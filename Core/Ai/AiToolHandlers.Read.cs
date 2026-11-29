@@ -280,7 +280,7 @@ internal static partial class AiToolHandlers
 
     /// <summary>
     /// 这个参数由「哪个选项参数的哪些值」启用（<c>null</c> = 不受选项管，任何选项下都可见）。
-    /// 与 <c>units.md</c> 的选项表同源（<see cref="KnowledgePack.EnabledOptions"/>），别各算一遍。
+    /// 与 <c>units_get</c> 的 <c>enabledWhen</c> 同源（<see cref="KnowledgePack.EnabledOptions"/>），别各算一遍。
     /// </summary>
     private static Dictionary<string, object?>? OptionScope(InputSpec input, UnitSpec spec)
     {

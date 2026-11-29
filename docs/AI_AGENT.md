@@ -214,8 +214,8 @@ ai/
   mcp.json                     # 服务配置（人可读，token 打码显示）
   knowledge/
     format.md                  # 动作 JSON 格式 + 校验器规则（内置常量，随程序重写）
-    units.md                   # 动作单元目录（启动时从 StepRegistry 生成）
-    examples.md                # 3 个完整示例（内置常量，随程序重写）
+    units.md                   # 动作单元索引（启动时从 StepRegistry 生成，一行一个单元；详情走 units_get）
+    examples.md                # 4 个完整示例 + 常用链路（内置常量，随程序重写）
     .version                   # 生成版本（程序集版本 + 动作单元数 + units.md 正文哈希）
   audit.log                    # 每次工具调用的审计行（轮转，最多 2MB）
   mcp-debug.log                # 只有 MCP SDK 的 Warning 以上（排错用，轮转 1MB）
@@ -313,10 +313,9 @@ staging/
 15. 枚举 / 多选参数用变量或取值 = error：下拉 / 勾选组只表达字面量，那种写法在编辑器里既显示不出
     也改不了（见 `PARAM_FORM.md` 决策 2）；要按条件选不同值请用「如果」
 
-**规则 14 的「应该填什么」在知识包里**：`UnitSpec.Inputs[].OptionParams` 声明「选项值 → 生效参数」，
-`units.md` 里排成「选项 → 生效参数」表、参数表的「可见条件」写 `operation in (relativeMove, drag)`，
-`ltools_units_get` 的每个参数带 `optionParams`（驱动键）与 `enabledWhen`（`{key, in}`）。
-三处同源（`KnowledgePack.OptionDriver` / `EnabledOptions`），agent 按它只填需要的参数就不会撞上这条 warning。
+**规则 14 的「应该填什么」在 `ltools_units_get`**：`UnitSpec.Inputs[].OptionParams` 声明「选项值 → 生效参数」，
+每个参数带回执里的 `optionParams`（驱动键）与 `enabledWhen`（`{key, in}`）；`units.md` 只是索引，不重复这张表
+（`KnowledgePack.OptionDriver` / `EnabledOptions` 是唯一实现），agent 按它只填需要的参数就不会撞上这条 warning。
 
 **「可见性」只有一个判定**：校验器（必填 / 参数是否生效）、引擎（`ResolveArgs` 解析哪些参数、
 是否报缺参）、参数对话框（显示哪几行）都调 `VisibleWhen.IsVisible`，别再各写一套。
@@ -389,7 +388,7 @@ mode=replace  → 校验 draft.baseActionId 仍存在、baseSourceHash 未变（
        stdio：命令 `"<exe>" --mcp-stdio`（command / args，桥自己读本机令牌，不需要 URL 和 Bearer）；
        两版都以「接上后先 `ltools_health`，写动作前读 `docs_get("format")` 和 `units_list`，写完我去面板采纳」收尾。
        **别再往里塞客户端 JSON 和逐条工作清单**（JSON 归「复制配置」，细节归知识包），改端口 / 重置令牌会重算；stdio 版没有令牌，`隐藏令牌` 置灰。
-     - 知识包：路径、「重新生成 units.md」、打开目录（内容太少，不单开一页）。
+     - 知识包：路径、「重新生成知识包」、打开目录（内容太少，不单开一页）。
   2. **审计**：最近 20 条工具调用，5 列表格（时间 / 工具 / 草稿 / 结果 / 耗时，表头即 DataGrid 列头；行由 `AiAudit.TailEntries` 解析定宽日志得到），「打开审计日志」按钮看完整 `ai/audit.log`。
 - **面板左栏「暂存区」页**（`Views/Controls/StashPane.xaml`，左栏第二个图标，第一项是动作面板）：
   - 卡片网格：图标 chip + 名称（超宽截断，ToolTip 给全名）+ 状态行 `草稿 / 已保存 / 已采纳 · N 步`；
@@ -411,7 +410,7 @@ mode=replace  → 校验 draft.baseActionId 仍存在、baseSourceHash 未变（
 | 新增/改动 | 说明 |
 |---|---|
 | `Core/Ai/DraftStore.cs`（新） | 草稿目录读写、revision 计算、CAS、history 轮转 |
-| `Core/Ai/KnowledgePack.cs`（新） | 从 `StepRegistry` 生成 `units.md`（含「选项 → 生效参数」表）；`format.md` / `examples.md` 是内置常量；三份都按内容比对重写 |
+| `Core/Ai/KnowledgePack.cs`（新） | 从 `StepRegistry` 生成 `units.md` 索引（一行一个单元：键 / 名称 / 参数键与选项 / 输出键，详情走 `units_get`）；`format.md` / `examples.md` 是内置常量；三份都按内容比对重写 |
 | `Core/Actions/ActionValidator.cs`（新） | §5.4 的规则 |
 | `Core/Ai/McpServer.cs`（新） | `ModelContextProtocol.AspNetCore` + `WebApplication`，后台线程，全部 `Dispatcher.InvokeAsync` |
 | `Core/Ai/AiSettings.cs`（新） | `ai/mcp.json` 读写，token 生成 |

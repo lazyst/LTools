@@ -32,7 +32,8 @@ internal static partial class AiToolHandlers
         try
         {
             var payload = body();
-            payload["ok"] = true;
+            // 工具自己的回执可能已经带了有意义的 ok（check 的「有没有 error」），别用「调用成功」把它盖掉。
+            payload.TryAdd("ok", true);
             AiAudit.Write(tool, draftId, "ok", Environment.TickCount64 - started);
             return Serialize(payload);
         }

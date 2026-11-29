@@ -1,10 +1,12 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using LTools.Core.Actions;
 using LTools.Core.Ai;
 
 namespace LTools.Core.SelfTest;
 
 /// <summary>
-/// 动作单元索引（<c>ltools_units_list</c>）的自检：类型标签、按类型反查，以及与单元声明的一致性。
+/// 动作单元索引（<c>ltools_units_list</c>）与知识包示例的自检：类型标签、按类型反查，以及示例里写的键 / 参数 / 选项是否真的存在。
 /// </summary>
 /// <remarks>
 /// 索引是 agent 找动作单元的唯一入口（「谁产数字」「谁能吃文本」都靠它），
@@ -23,6 +25,7 @@ internal static class KnowledgeSuite
         cases.Add(new("knowledge", "索引：按类型反查", FilterByType));
         cases.Add(new("knowledge", "索引：过滤词与反查是 AND", FilterCombines));
         cases.Add(new("knowledge", "索引：无命中返回空表", NoMatch));
+        cases.Add(new("knowledge", "示例：单元 / 参数 / 输出 / 选项都真的存在", ExamplesUseRealKeys));
     }
 
     private static void TypeTags()
@@ -127,6 +130,105 @@ internal static class KnowledgeSuite
         Check.Equal(0, Rows(none).Count, "未知类型不该返回行");
 
         Check.Equal(0, (int)Units("绝不存在的单元名", null, null)["count"]!, "查不到的关键词应返回 0 个");
+    }
+
+    /// <summary>
+    /// 知识包里的每段 JSON 示例都要真的能跑：单元键、参数键、<c>out</c> 键、写死的选项值都拿
+    /// <see cref="StepRegistry.Default"/> 现算。示例写错是 agent 最容易照抄出错的地方
+    /// （曾经把「选择文件」的选项写成 <c>file</c>、给 <c>flow.stop</c> 塞 <c>reason</c>）。
+    /// </summary>
+    private static void ExamplesUseRealKeys()
+    {
+        StepRegistry registry = StepRegistry.Default;
+        int blocks = 0, steps = 0;
+
+        foreach (string block in Blocks(KnowledgePack.FormatText).Concat(Blocks(KnowledgePack.ExamplesText)))
+        {
+            JsonDocument doc;
+            try
+            {
+                doc = JsonDocument.Parse(block);
+            }
+            catch (JsonException)
+            {
+                // 片段（例如「参数两态」那两行）不是完整 JSON，允许；但带步骤的段落必须能解析。
+                Check.False(block.Contains("\"unit\"", StringComparison.Ordinal), "知识包里有段示例不是合法 JSON");
+                continue;
+            }
+
+            using (doc)
+            {
+                blocks++;
+                foreach (JsonElement step in Steps(doc.RootElement))
+                {
+                    steps++;
+                    string unit = step.TryGetProperty("unit", out JsonElement key) ? key.GetString() ?? "" : "";
+                    if (!registry.TryGet(unit, out IStepUnit? impl))
+                    {
+                        Check.True(false, $"示例里的动作单元不存在：{unit}");
+                        continue;
+                    }
+
+                    UnitSpec spec = impl.Spec;
+                    if (step.TryGetProperty("in", out JsonElement args) && args.ValueKind == JsonValueKind.Object)
+                    {
+                        foreach (JsonProperty arg in args.EnumerateObject())
+                        {
+                            InputSpec? input = spec.Inputs.FirstOrDefault(i =>
+                                i.Key.Equals(arg.Name, StringComparison.OrdinalIgnoreCase));
+                            if (input == null)
+                            {
+                                if (!spec.DynamicInputs)
+                                    Check.True(false, $"{unit} 没有参数「{arg.Name}」");
+                                continue;
+                            }
+
+                            if (input.Options is { Count: > 0 } && arg.Value.ValueKind == JsonValueKind.String)
+                            {
+                                string value = arg.Value.GetString() ?? "";
+                                if (!input.Options.Contains(value, StringComparer.OrdinalIgnoreCase))
+                                    Check.True(false,
+                                        $"{unit}.{arg.Name} 的选项「{value}」不在 [{string.Join(", ", input.Options)}]");
+                            }
+                        }
+                    }
+
+                    if (step.TryGetProperty("out", out JsonElement outs) && outs.ValueKind == JsonValueKind.Object
+                        && !spec.DynamicInputs)
+                    {
+                        foreach (JsonProperty o in outs.EnumerateObject())
+                            if (!spec.Outputs.Any(x => x.Key.Equals(o.Name, StringComparison.OrdinalIgnoreCase)))
+                                Check.True(false, $"{unit} 没有输出「{o.Name}」");
+                    }
+                }
+            }
+        }
+
+        Check.True(blocks >= 6, $"知识包里应有至少 6 段完整示例（实际 {blocks}）");
+        Check.True(steps >= 20, $"示例应覆盖若干步骤（实际 {steps}）");
+    }
+
+    /// <summary>抠出 ```json 代码块（只有这种块会被校验）。</summary>
+    private static IEnumerable<string> Blocks(string text) =>
+        Regex.Matches(text, "```json\\r?\\n(.*?)```", RegexOptions.Singleline)
+            .Select(m => m.Groups[1].Value);
+
+    /// <summary>递归找所有带 <c>unit</c> 的对象（含 then / else / body 里的子步骤）。</summary>
+    private static IEnumerable<JsonElement> Steps(JsonElement node)
+    {
+        if (node.ValueKind == JsonValueKind.Object)
+        {
+            if (node.TryGetProperty("unit", out _)) yield return node;
+            foreach (JsonProperty property in node.EnumerateObject())
+                foreach (JsonElement child in Steps(property.Value))
+                    yield return child;
+        }
+        else if (node.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement item in node.EnumerateArray())
+                foreach (JsonElement child in Steps(item))
+                    yield return child;
+        }
     }
 
     // ===== 小工具 =====

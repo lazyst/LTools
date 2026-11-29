@@ -2,7 +2,7 @@
 
 所有项目的重要更改都将记录在此文件中。
 
-## [未发布]
+## [v2.6.20] - 2026-11-29
 
 ### 💥 移除
 
@@ -16,6 +16,15 @@
 - **「运行命令」的工作目录先认动作自己的目录**：相对路径（如 `files`、`files/子目录`）先按 `actions/<id>` / `staging/<id>` 解析，再按数据根——草稿里与采纳后是同一个位置，所以写 `workdir: "files"` 即可。
 - **捕获输出自动按 UTF-8 → 系统 OEM 解码**：python / node / pwsh7 / git bash 的中文输出不再乱码，老 GBK 命令行程序也照旧。
 - **`ltools_actions_get` 带上动作目录与 `files/` 清单**：agent 一眼看出这个动作有没有带脚本 / 模板图（正式动作仍然只读）。
+
+### 🔧 改进
+
+- **AI 知识包精简（`ai/knowledge/`）**：`units.md` 从 129 KB 的「全量参数表」改成 14 KB 索引（一个动作单元一行：键、名称、参数键 / 选项 / 必填、输出键），细节按需 `ltools_units_get`；`format.md` 与 `examples.md` 重写去重，删掉与实现不符的说法。三份合计从约 157 KB 降到约 29 KB。
+
+### 🐞 修复
+
+- **`ltools_staging_check` / `ltools_subactions_check` 的 `ok` 永远是 `true`**：统一回执在调用成功时把工具自己的 `ok`（「有没有 error」）覆盖掉了，现在只在工具没给 `ok` 时才补；agent 不会再被一份其实有 error 的草稿骗过去。
+- 知识包示例里几处写错的地方一并修正：「选择文件」的选项应是 `openFile`（原写 `file`）、`flow.stop` 没有 `reason` 参数、子动作示例缺 `id`（文件名就是 id）。
 
 ## [v2.6.19] - 2026-11-28
 
