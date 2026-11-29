@@ -17,7 +17,7 @@ public sealed class ReadFileUnit : IStepUnit
         Name = "读取文件",
         Category = "文件",
         Icon = "read",
-        Description = "读取文本文件；相对路径按数据根 / 工作目录解析",
+        Description = "读取文本文件；相对路径按「工作目录」解析（默认 LTools 目录）",
         Kind = UnitKind.pure,
         Inputs = new[]
         {

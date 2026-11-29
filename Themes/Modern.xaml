@@ -52,8 +52,10 @@
 
     <!-- Markdown 链接（速记源码高亮与预览共用）：灰阶里的低饱和蓝，别用高饱和科技蓝 -->
     <Color x:Key="LinkColor">#3B6EA5</Color>
-    <!-- 正文编辑器选区：比 SelectedBgColor 深一档，否则选中的字看不出来 -->
-    <Color x:Key="EditorSelectionColor">#D4D4D8</Color>
+    <!-- 正文编辑器选区：比 SelectedBgColor 深一档，否则选中的字看不出来。
+         全局 TextBox 的 SelectionBrush 也用它（#D4D4D8 在白底上几乎看不见，用户报过），
+         正文色 #18181B 压在上面仍有约 8:1 对比，字不会被盖掉。 -->
+    <Color x:Key="EditorSelectionColor">#B4B4BE</Color>
 
     <!-- 滚动条 -->
     <Color x:Key="ScrollThumbColor">#CBCBD1</Color>
@@ -426,7 +428,7 @@
         <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
         <Setter Property="FontSize" Value="{StaticResource FontSizeBody}"/>
         <Setter Property="CaretBrush" Value="{StaticResource TextBrush}"/>
-        <Setter Property="SelectionBrush" Value="{StaticResource BorderStrongBrush}"/>
+        <Setter Property="SelectionBrush" Value="{StaticResource EditorSelectionBrush}"/>
         <Setter Property="VerticalContentAlignment" Value="Center"/>
         <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
         <Setter Property="Template">

@@ -16,7 +16,7 @@ namespace LTools.Core.Ai;
 /// <remarks>
 /// <para>
 /// 用官方 <c>ModelContextProtocol.AspNetCore</c> 起一个极简 WebApplication，工具面见 <see cref="AiTools"/>。
-/// 服务默认关闭；只有用户在设置 → AI 里打开才会启动。端口 / 令牌 / 审批模式都在 <see cref="AiSettings"/>。
+/// 服务默认开启，端口 / 令牌都在 <see cref="AiSettings"/>；用户在设置 → AI 里关掉才不启动。
 /// </para>
 /// <para>
 /// 安全边界：
@@ -24,7 +24,7 @@ namespace LTools.Core.Ai;
 /// <item>只绑定回环地址，拒绝非 loopback 的远端地址；</item>
 /// <item>每个请求校验 Bearer 令牌（定长时间比较），令牌不写日志；</item>
 /// <item>请求体上限 16 MB（容纳 base64 图片）；</item>
-/// <item>写工具另有 <c>AllowWrites</c> + 审批模式两道闸（见 <see cref="AiToolHandlers"/>）。</item>
+/// <item>写操作只能碰暂存区草稿；正式动作与子动作对 AI 只读，采纳只能由用户在面板点。</item>
 /// </list>
 /// </para>
 /// <para>
@@ -171,7 +171,8 @@ internal static class McpServer
                 };
                 options.ServerInstructions =
                     "先读 ltools_docs_get(\"format\")，再用 ltools_units_list / ltools_units_get 确认动作单元键。" +
-                    "只能改暂存区草稿（ltools_staging_*）；正式动作只读，采纳要先得到用户确认。";
+                    "你只能写暂存区草稿（ltools_staging_*），正式动作与子动作对你只读；" +
+                    "写完后告诉用户去面板左栏的暂存区采纳，你没有采纳能力。";
             })
             .WithHttpTransport(options => options.Stateless = true)
             .WithToolsFromAssembly(typeof(AiTools).Assembly);
@@ -242,8 +243,7 @@ internal static class McpServer
             if (t.IsFaulted) AppLog.Warn("Ai", $"MCP 服务意外结束：{t.Exception?.GetBaseException().Message}");
         }, TaskScheduler.Default);
 
-        AppLog.Info("Ai",
-            $"MCP 服务已启动：{url}{Route}（审批 {settings.ApprovalMode}，写入 {(settings.WritesAllowed ? "开" : "关")}）");
+        AppLog.Info("Ai", $"MCP 服务已启动：{url}{Route}（只读正式库，写草稿）");
     }
 
     private static string ProvidedToken(HttpContext ctx)

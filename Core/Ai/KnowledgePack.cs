@@ -240,7 +240,7 @@ internal static class KnowledgePack
 # LTools 动作格式
 
 > 随 LTools 分发，**每次启动按程序内置内容重写**（改规则请改源码 `Core/Ai/KnowledgePack.cs`）。
-> 动作只能经暂存区产出草稿，正式动作只读；全局子动作另有 `ltools_subactions_*`（写入门禁 + 审批）。
+> 动作只能经暂存区产出草稿，正式动作与全局子动作对你**只读**；采纳由用户在面板左栏的暂存区点。
 
 ## 1. 结构
 
@@ -304,8 +304,8 @@ internal static class KnowledgePack
 3. `ltools_staging_open(draftId)`：拿 `program`、`files`、`revision`、绝对目录 `directory`。
 4. 写草稿：`ltools_staging_write(draftId, program, expectedRevision)` 整份写，或直接改 `<directory>/program.json` 与 `files/`（`revision` 从文件内容重算）。**草稿目录就是工作区**：动作单元拼不出来的那一段写成脚本放进 `files/`（见 §6.1）。
 5. `ltools_staging_check(draftId)`：`ok` 为真 = 没有 error（等价于 `issues` 里没有 `error`，warning 可以留）。
-6. `ltools_staging_run(draftId, dryRun: true)`：干跑只算值（找图 / 识字 / 读文件 / 截图），**不动键鼠、不弹窗**（轨迹里 `status = skipped`）；参数与分支对了再去掉 `dryRun` 真跑。`ltools_run_output(runId)` 读轨迹，`inputs` 是变量展开后的参数。
-7. `ltools_staging_save(draftId, expectedRevision, summary?)` 冻结版本；最后让用户在**超级面板左栏的暂存区**采纳（`promote` 要人工确认）。
+6. `ltools_staging_run(draftId, dryRun: true)`：干跑只算值（找图 / 识字 / 读文件 / 截图），**不动键鼠、不弹窗**（轨迹里 `status = skipped`）；参数与分支对了再去掉 `dryRun` 真跑。**真跑会真的动键鼠**（没有确认框），只在确实要验证时做。`ltools_run_output(runId)` 读轨迹，`inputs` 是变量展开后的参数。
+7. 写完就交给用户：告诉他草稿标题，去**超级面板左栏的暂存区**采纳（采纳到场景 / 覆盖原动作都在那里点，**你没有采纳能力，也不用问他要不要采纳**）。`ltools_staging_save(draftId, expectedRevision, summary?)` 可选，给它标成「已保存」。
 
 ## 5. 校验器拦什么
 
@@ -360,10 +360,10 @@ internal static class KnowledgePack
 }
 ```
 
-- `id` 就是文件名（26 位小写 ULID，首字符 `0`–`7`）：新建时自己生成一个不重复的，`ltools_subactions_check` / `write` 都要它。
+- `id` 就是文件名（26 位小写 ULID，首字符 `0`–`7`）；你**不能新建**子动作，只在 `sub.run` 里引用已有的 id。
 - `input` = 调用方按名字传值，`output` = 按 `out` 映射写回调用方。调用：`{"unit":"sub.run","in":{"subAction":"<id>","who":"LTools"},"out":{"text":"greeting"}}`——参数名就是输入变量名，先 `ltools_subactions_get(id)` 看签名。
 - `flow.return` 结束子动作（已赋值的输出照常带回）；`break` / `continue` 不穿透到调用方。
-- 写入：`ltools_subactions_check` → `ltools_subactions_write(program, expectedRevision?)`；`revision` 是文件内容 sha256，对不上返回 `version_conflict`，重读再改。删除：`ltools_subactions_delete(id)`。
+- 你只能读：`ltools_subactions_list` / `get` 拿签名，`ltools_subactions_check` 校验一段定义。**写与删由用户在子动作库里做**；库里没有可复用的，就把步骤直接写进动作（或告诉用户「这段值得抽成子动作」）。
 """;
 
     /// <summary>手写的完整示例与常用链路（自测会拿它逐段校验）。</summary>

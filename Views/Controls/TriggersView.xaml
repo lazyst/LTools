@@ -175,7 +175,7 @@
                        Text="总开关关闭时全部不生效"/>
             <StackPanel Grid.Column="1" Orientation="Horizontal">
                 <Button x:Name="EmergencyButton" Style="{StaticResource MiniBtn}" Content="紧急禁用…"
-                        Click="Emergency_Click" ToolTip="暂停 / 恢复全部自动触发（数据根下的空文件）"/>
+                        Click="Emergency_Click" ToolTip="暂停 / 恢复全部自动触发（LTools 目录下的空文件）"/>
                 <Button Style="{StaticResource MiniBtn}" Content="复制" Margin="6,0,0,0" Click="CopyRule_Click"/>
                 <Button Style="{StaticResource MiniBtn}" Content="粘贴" Margin="6,0,0,0" Click="PasteRule_Click"/>
             </StackPanel>

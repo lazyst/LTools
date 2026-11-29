@@ -189,6 +189,28 @@ public partial class SuperPanelWindow
         ApplyPageMode();
     }
 
+    /// <summary>
+    /// 切到动作页，并把某个分组的块滚进视野（「采纳到场景」之后用）。
+    /// 面板刚建好 / 刚切页，布局还没落定，所以滚动的动作排到 Loaded 优先级。
+    /// </summary>
+    internal void ShowActionPage(string? groupId)
+    {
+        ShowActionsPage();
+        if (string.IsNullOrWhiteSpace(groupId)) return;
+
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+        {
+            foreach (var child in GlobalGroups.Children.OfType<FrameworkElement>())
+            {
+                if (child.Tag is PanelGroupDto group && group.Id == groupId)
+                {
+                    child.BringIntoView();
+                    return;
+                }
+            }
+        }));
+    }
+
     private void ShowActionsPage()
     {
         _stashMode = false;

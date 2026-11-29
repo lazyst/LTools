@@ -21,9 +21,12 @@ internal sealed class CommandRequest
 
     /// <summary>
     /// 动作自己的目录（<c>actions/&lt;id&gt;</c> / <c>staging/&lt;id&gt;</c>）：相对 <see cref="Workdir"/> 先按它解析，
-    /// 所以 <c>files</c> 在草稿与正式动作里是同一个目录。为空 = 只按数据根解析。
+    /// 所以 <c>files</c> 在草稿与正式动作里是同一个目录。为空 = 只按 LTools 目录解析。
     /// </summary>
     public string? ActionDir { get; init; }
+
+    /// <summary>相对 <see cref="Workdir"/> 按哪解析（用户可选的「解析基准」）。</summary>
+    public WorkdirBase Basis { get; init; } = WorkdirBase.auto;
 
     /// <summary>日志 / 报错里显示的名字。</summary>
     public string Label { get; init; } = "";
@@ -64,8 +67,8 @@ internal static class CommandRunner
         if (cmd.Length == 0)
             throw new InvalidOperationException($"缺少要执行的命令: {request.Label}");
 
-        // 一处解析：捕获与终端两条路都用同一个工作目录（相对路径先认动作自己的目录）。
-        string wd = AppPaths.ResolveWorkdir(request.Workdir, request.ActionDir);
+        // 一处解析：捕获与终端两条路都用同一个工作目录（基准由「解析基准」参数决定）。
+        string wd = AppPaths.ResolveWorkdir(request.Workdir, request.ActionDir, request.Basis);
 
         // 填了工作目录却不存在：直接报错。落在默认目录里跑只会得到「脚本找不到自己的文件」这种难查的失败。
         string rawWorkdir = (request.Workdir ?? "").Trim();

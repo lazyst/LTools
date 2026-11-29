@@ -42,7 +42,7 @@ public sealed class WebDownloadUnit : IStepUnit
             new InputSpec("url", "地址", ValueKind.text, InputEditor.text, Required: true,
                 Description: "完整 http(s)://… 地址；可写 ${变量}"),
             new InputSpec("savePath", "存到目录", ValueKind.text, InputEditor.folder, Required: true,
-                Description: "下载到哪个文件夹；相对路径按数据根解析"),
+                Description: "下载到哪个文件夹；相对路径按 LTools 目录解析"),
             new InputSpec("saveName", "文件名", ValueKind.text,
                 Description: "留空 = 按响应头 Content-Disposition 或网址最后一段推断；只取文件名，不会逃出目录"),
             new InputSpec("headers", "请求头", ValueKind.text, InputEditor.multiline,

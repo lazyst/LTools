@@ -26,10 +26,10 @@
             <StackPanel>
                 <Border Style="{StaticResource AiCard}" Margin="0,0,0,14">
                     <StackPanel>
-                        <CheckBox x:Name="EnabledBox" Content="启用本机 MCP 服务（让 AI 助手读写暂存区草稿）"
+                        <CheckBox x:Name="EnabledBox" Content="启用本机 MCP 服务"
                                   Checked="Settings_Changed" Unchecked="Settings_Changed"/>
                         <TextBlock Style="{StaticResource HintLabel}" TextWrapping="Wrap" Margin="22,4,0,0"
-                                   Text="服务只监听 127.0.0.1，需要访问令牌。正式动作对 AI 只读，AI 写出的内容先落在暂存区，由你确认后采纳。"/>
+                                   Text="服务只监听 127.0.0.1，需要访问令牌。AI 只能写暂存区的草稿，正式动作与子动作对它只读——采纳由你在面板左栏点。"/>
 
                         <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                             <Ellipse x:Name="StatusDot" Width="8" Height="8" VerticalAlignment="Center"
@@ -77,28 +77,6 @@
                         <TextBlock Style="{StaticResource HintLabel}" TextWrapping="Wrap" Margin="0,4,0,0"
                                    Text="令牌只存本机（ai/mcp.json），日志与回执里一律打码。重置后旧客户端要重新填。"/>
 
-                        <CheckBox x:Name="AllowWritesBox" Margin="0,14,0,0"
-                                  Content="允许 AI 写入（暂存区草稿的增删改、保存、试运行）"
-                                  Checked="Settings_Changed" Unchecked="Settings_Changed"/>
-
-                        <Grid Margin="0,8,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}" Text="审批模式"
-                                       VerticalAlignment="Center" Margin="0,0,10,0"/>
-                            <ComboBox Grid.Column="1" x:Name="ApprovalBox" Width="176"
-                                      VerticalAlignment="Center" SelectionChanged="Settings_Changed">
-                                <ComboBoxItem Content="只读"/>
-                                <ComboBoxItem Content="沙箱（采纳 / 删除需确认）"/>
-                                <ComboBoxItem Content="全部放行"/>
-                            </ComboBox>
-                            <TextBlock Grid.Column="2" x:Name="ApprovalHint" Style="{StaticResource HintLabel}"
-                                       VerticalAlignment="Center" Margin="12,0,0,0" TextWrapping="Wrap"/>
-                        </Grid>
-
                         <Grid Margin="0,12,0,0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto"/>
@@ -126,7 +104,7 @@
                     </StackPanel>
                 </Border>
 
-                <!-- 让 agent 帮你连接：一句提示词，粘过去 agent 就会自己接好并开始写动作 -->
+                <!-- 让 agent 帮你连接：一段提示词，粘过去 agent 就会自己接好 -->
                 <Border Style="{StaticResource AiCard}" Margin="0,0,0,14">
                     <StackPanel>
                         <Grid>
@@ -143,7 +121,7 @@
                                 <ComboBoxItem Content="stdio（命令行）" Tag="stdio"/>
                             </ComboBox>
                         </Grid>
-                        <TextBox x:Name="PromptBox" Margin="0,8,0,0" Height="170" MinHeight="140"
+                        <TextBox x:Name="PromptBox" Margin="0,8,0,0" Height="110" MinHeight="90"
                                  IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
                                  VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"
                                  FontFamily="Consolas" FontSize="{StaticResource FontSizeSecondary}"

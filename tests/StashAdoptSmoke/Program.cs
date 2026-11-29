@@ -1,0 +1,247 @@
+using System.IO;
+using System.Reflection;
+using System.Text;
+using System.Windows;
+using System.Windows.Controls;
+using LTools.Config;
+using LTools.Views.Controls;
+
+namespace StashAdoptSmoke;
+
+/// <summary>
+/// 暂存区采纳的冒烟（真实数据路径，无窗口交互）：
+/// 「采纳」只进动作库、「采纳到场景」顺手插磁贴、已采纳过的那份被复用（不造同名副本）、
+/// 以及卡片右键菜单的三项平级结构。
+/// </summary>
+/// <remarks>
+/// 配置与动作清单锚到 %TEMP%，草稿落在本冒烟自己的 bin 下（<c>AppPaths.DataRoot</c>），跑完即删。
+/// 用反射驱动 <c>LTools.dll</c> 里的 internal 类型。
+/// </remarks>
+internal static class Program
+{
+    private const BindingFlags Any =
+        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
+
+    private static readonly Assembly Lt = typeof(PanelConfig).Assembly;
+
+    private const string ProgramJson = """
+        {"name":"冒烟动作","steps":[{"unit":"ui.toast","in":{"text":"hi"}}]}
+        """;
+
+    private static int _pass, _fail;
+
+    [STAThread]
+    private static int Main()
+    {
+        Console.OutputEncoding = Encoding.UTF8;
+
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        app.Resources.MergedDictionaries.Add(new ResourceDictionary
+        {
+            Source = new Uri("pack://application:,,,/LTools;component/Themes/Modern.xaml", UriKind.Absolute),
+        });
+
+        string root = Path.Combine(Path.GetTempPath(), "ltools-stash-adopt-" + Guid.NewGuid().ToString("N")[..8]);
+        string configPath = Path.Combine(root, "LTools.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(configPath)!);
+
+        var configStore = Lt.GetType("LTools.Features.ConfigStore", true)!;
+        var actionStore = Lt.GetType("LTools.Core.Storage.ActionStore", true)!;
+        var panels = Lt.GetType("LTools.Features.Panel.PanelLibrary", true)!;
+        var drafts = Lt.GetType("LTools.Core.Ai.DraftStore", true)!;
+        var stashOps = Lt.GetType("LTools.Features.Panel.StashOps", true)!;
+        var registry = Lt.GetType("LTools.Features.ActionRegistry", true)!;
+
+        string oldConfig = (string)configStore.GetProperty("ConfigPath")!.GetValue(null)!;
+        string oldAnchor = (string)actionStore.GetProperty("Anchor")!.GetValue(null)!;
+
+        var createdDrafts = new List<string>();
+
+        try
+        {
+            SetStatic(actionStore, "Anchor", configPath);
+            Call(configStore, "Initialize", configPath);
+            Call(panels, "Initialize", configPath);
+
+            Run(root, configPath, panels, drafts, stashOps, registry, createdDrafts);
+        }
+        catch (Exception ex)
+        {
+            Check("没抛异常", false, ex.ToString());
+        }
+        finally
+        {
+            foreach (string id in createdDrafts)
+            {
+                try { Call(drafts, "Delete", id); } catch { /* 删不掉不影响结论 */ }
+            }
+
+            SetStatic(configStore, "ConfigPath", oldConfig);
+            SetStatic(actionStore, "Anchor", oldAnchor);
+            try { Directory.Delete(root, recursive: true); } catch { /* 临时目录 */ }
+        }
+
+        Console.WriteLine();
+        Console.WriteLine($"通过 {_pass} 条 · 失败 {_fail} 条");
+        return _fail == 0 ? 0 : 1;
+    }
+
+    private static void Run(string root, string configPath, Type panels, Type drafts, Type stashOps,
+        Type registry, List<string> createdDrafts)
+    {
+        // ---- 夹具：一个全局场景 + 两个分组 ----
+        var panel = (PanelConfig)Get<object?>(panels, "Current")!;
+        if (panel.Global.Scenes.Count == 0)
+            panel.Global.Scenes.Add(new PanelSceneDto { Id = NewId(), Name = "全局" });
+
+        var scene = panel.Global.Scenes[0];
+        while (scene.Groups.Count < 2)
+            scene.Groups.Add(new PanelGroupDto { Id = NewId(), Name = "分组" + (scene.Groups.Count + 1) });
+
+        var g1 = scene.Groups[0];
+        var g2 = scene.Groups[1];
+        Call(panels, "Save");
+
+        // ---- 草稿 ----
+        string draftId = CreateDraft(drafts, createdDrafts, "冒烟动作", copyFromActionId: null);
+
+        // ---- ① 采纳到场景：进动作库 + 插进分组末尾 ----
+        Call(stashOps, "Promote", draftId, "new", g1.Id);
+        int actions = CountActions(root, configPath);
+        Check(actions == 1, "采纳到场景：新建了一个动作（实际 " + actions + "）");
+        Check(g1.Actions.Count == 1, "采纳到场景：分组里多了一颗磁贴");
+
+        string actionId = g1.Actions[0];
+        Check(ActionName(registry, actionId) == "冒烟动作", "磁贴上挂的是这份草稿采纳出来的动作");
+        Check(PanelJsonContains(configPath, actionId), "面板结构已经落盘（panel.json 里能看到它）");
+
+        object meta = Call(drafts, "Find", draftId)!;
+        Check(Get<string?>(meta, "PromotedActionId") == actionId, "草稿记下了「已采纳到哪个动作」");
+
+        // ---- ② 再采纳到另一个场景：复用那一份，不多造同名动作 ----
+        Call(stashOps, "Promote", draftId, "new", g2.Id);
+        Check(CountActions(root, configPath) == 1, "第二次采纳到场景：没有再新建动作");
+        Check(g2.Actions.Count == 1 && g2.Actions[0] == actionId, "第二个分组里插的是同一颗动作的引用");
+        Check(g1.Actions.Count == 1, "第一个分组里的引用还在");
+
+        // ---- ③ 只「采纳」：不带分组，不应该动面板 ----
+        int tilesBefore = g1.Actions.Count + g2.Actions.Count;
+        Call(stashOps, "Promote", draftId, "new", null!);
+        Check(CountActions(root, configPath) == 2, "不带场景的「采纳」照旧新建动作（另存为新动作）");
+        Check(g1.Actions.Count + g2.Actions.Count == tilesBefore, "不带场景的「采纳」不往面板插磁贴");
+
+        // ---- ④ 卡片菜单：三项平级（用一份没采纳过的草稿看第一项） ----
+        var pane = new StashPane();
+
+        string freshId = CreateDraft(drafts, createdDrafts, "菜单草稿", copyFromActionId: null);
+        ContextMenu menu = BuildMenu(pane, drafts, freshId);
+        var headers = Headers(menu);
+        Check(headers.Contains("采纳"), "菜单有「采纳」");
+        Check(headers.Contains("采纳到场景"), "菜单有「采纳到场景」");
+        Check(!headers.Any(h => h.Contains("采纳为新动作")), "旧的「采纳为新动作…」已经拆掉");
+        Check(!headers.Any(h => h.StartsWith("覆盖", StringComparison.Ordinal)), "没有来源动作时不出现「覆盖…」");
+
+        var adoptNode = menu.Items.OfType<MenuItem>().First(i => (string)i.Header! == "采纳到场景");
+        Check(adoptNode.Items.Count == 1, "「采纳到场景」下只有一个全局场景");
+        var sceneNode = adoptNode.Items.OfType<MenuItem>().First();
+        Check(sceneNode.Header as string == scene.Name, "子菜单一级是场景名");
+        Check(sceneNode.Items.Count == 2, "子菜单二级是两个分组");
+        Check(sceneNode.Items.OfType<MenuItem>().All(i => i.Header as string != "上下文"), "只列全局场景");
+
+        // ---- ⑤ 已采纳过的草稿：第一项改叫「另存为新动作…」 ----
+        var promotedHeaders = Headers(BuildMenu(pane, drafts, draftId));
+        Check(promotedHeaders.Contains("另存为新动作…"), "已采纳过：第一项叫「另存为新动作…」");
+
+        // ---- ⑥ 有来源动作：第三项是「覆盖「X」…」 ----
+        string copyId = CreateDraft(drafts, createdDrafts, "副本草稿", copyFromActionId: actionId);
+        var copyHeaders = Headers(BuildMenu(pane, drafts, copyId));
+        Check(copyHeaders.Any(h => h == "覆盖「冒烟动作」…"), "有来源动作时出现「覆盖「X」…」");
+        Check(copyHeaders.IndexOf("采纳") < copyHeaders.FindIndex(h => h.StartsWith("覆盖", StringComparison.Ordinal)),
+            "覆盖排在采纳之后（破坏性操作不靠前）");
+    }
+
+    private static string CreateDraft(Type drafts, List<string> created, string title, string? copyFromActionId)
+    {
+        object meta = Call(drafts, "Create", title, null, copyFromActionId, "user")!;
+        string id = Get<string>(meta, "Id");
+        created.Add(id);
+
+        // 草稿内容直接写 program.json（revision 从文件内容重算，和 agent 用 fs 改文件是同一条路）。
+        File.WriteAllText((string)Call(drafts, "ProgramPath", id)!, ProgramJson, new UTF8Encoding(false));
+        return id;
+    }
+
+    private static ContextMenu BuildMenu(StashPane pane, Type drafts, string draftId)
+    {
+        var snapshot = Call(drafts, "Read", draftId)!;
+        object? program = Get<object?>(snapshot, "Program");
+        object meta = Call(drafts, "Find", draftId)!;
+
+        var method = pane.GetType().GetMethod("BuildCardMenu", Any)
+                     ?? throw new InvalidOperationException("没找到 StashPane.BuildCardMenu");
+        return (ContextMenu)method.Invoke(pane, new[] { meta, program })!;
+    }
+
+    private static List<string> Headers(ContextMenu menu) =>
+        menu.Items.OfType<MenuItem>()
+            .Select(i => i.Header as string ?? i.Header?.ToString() ?? "")
+            .ToList();
+
+    private static int CountActions(string root, string configPath) =>
+        Directory.Exists(Path.Combine(root, "actions"))
+            ? Directory.GetDirectories(Path.Combine(root, "actions")).Length
+            : 0;
+
+    private static string? ActionName(Type registry, string actionId)
+    {
+        object? action = Call(registry, "FindById", actionId);
+        return action == null ? null : Get<string?>(action, "Name");
+    }
+
+    private static bool PanelJsonContains(string configPath, string actionId)
+    {
+        // 锚点是 <root>/LTools.json，域文件在它同级的 configs/ 下。
+        string path = Path.Combine(Path.GetDirectoryName(configPath)!, "configs", "panel.json");
+        return File.Exists(path) && File.ReadAllText(path).Contains(actionId, StringComparison.Ordinal);
+    }
+
+    private static string NewId()
+    {
+        var factory = Lt.GetType("LTools.Core.IdFactory", true)!;
+        var method = factory.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)
+            .First(m => m.Name == "NewId");
+        var args = method.GetParameters().Select(_ => (object?)null).ToArray();
+        return (string)method.Invoke(null, args)!;
+    }
+
+    // ===== 反射小工具 =====
+
+    private static object? Call(Type type, string name, params object?[] args)
+    {
+        var methods = type.GetMethods(Any).Where(m => m.Name == name).ToList();
+        var method = methods.FirstOrDefault(m => m.GetParameters().Length == args.Length)
+                     ?? throw new InvalidOperationException($"{type.Name}.{name} 没有 {args.Length} 个参数的版本");
+        return method.Invoke(null, args);
+    }
+
+    private static T Get<T>(object target, string property)
+    {
+        // target 可以是实例，也可以是 Type（取静态属性）；别用 GetType() 去取静态属性——那会拿到 RuntimeType。
+        bool isStatic = target is Type;
+        Type type = isStatic ? (Type)target : target.GetType();
+        return (T)type.GetProperty(property, Any)!.GetValue(isStatic ? null : target)!;
+    }
+
+    private static void SetStatic(Type type, string property, object? value) =>
+        type.GetProperty(property, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)!
+            .SetValue(null, value);
+
+    private static void Check(string name, bool ok, string? detail = null)
+    {
+        if (ok) _pass++;
+        else _fail++;
+        Console.WriteLine((ok ? "[PASS] " : "[FAIL] ") + name + (ok || detail == null ? "" : "：" + detail));
+    }
+
+    private static void Check(bool ok, string name) => Check(name, ok);
+}

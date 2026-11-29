@@ -33,6 +33,12 @@ internal static class SuperPanel
     /// <summary>下一次建窗时直接停到暂存区（<see cref="ShowStash"/> 用；建好即复位）。</summary>
     private static bool _openOnStash;
 
+    /// <summary>
+    /// 下一次建窗时停在动作页、把某个分组的块滚进视野（「采纳到场景」之后用；建好即复位）。
+    /// 面板此刻已经关了，所以是「下次打开停在这里」，不在采纳的当口再弹一次窗。
+    /// </summary>
+    private static string? _openOnGroupId;
+
     static SuperPanel()
     {
         // 录制期间钩子透明，面板上的点击会被一起录进去：开始录制就关门 / 临时隐藏。
@@ -161,6 +167,24 @@ internal static class SuperPanel
     }
 
     /// <summary>
+    /// 「采纳到场景」之后：下一次打开面板停在动作页，并把那个分组滚进视野。
+    /// 面板已在的话当场切过去（不额外弹窗，调用方负责先关）。
+    /// </summary>
+    public static void OpenOnGroup(string? groupId)
+    {
+        if (string.IsNullOrWhiteSpace(groupId)) return;
+
+        var w = _window;
+        if (w != null)
+        {
+            w.ShowActionPage(groupId);
+            return;
+        }
+
+        _openOnGroupId = groupId;
+    }
+
+    /// <summary>
     /// 在光标处显示面板。
     /// </summary>
     /// <param name="contextHwnd">
@@ -182,7 +206,9 @@ internal static class SuperPanel
 
         // 建窗是异步的：把「是否停到暂存区」摘进局部变量，别让后续 Show 影响这一次
         bool openOnStash = _openOnStash;
+        string? openOnGroup = _openOnGroupId;
         _openOnStash = false;
+        _openOnGroupId = null;
 
         // 唤起瞬间记录光标位置（windowPin.toggle 等内部命令依赖该坐标）
         if (invokeX.HasValue && invokeY.HasValue) { _invokeX = invokeX.Value; _invokeY = invokeY.Value; }
@@ -237,6 +263,7 @@ internal static class SuperPanel
             win.Show();
             PublishMirror();   // 建窗后才有 HWND，这时推第一份镜像
             if (openOnStash) win.ShowStashPage();
+            else if (openOnGroup != null) win.ShowActionPage(openOnGroup);
             win.Activate();
             FloatingManager.RaiseAllAbove();
 

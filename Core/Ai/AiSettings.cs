@@ -7,27 +7,18 @@ using LTools.Core;
 
 namespace LTools.Core.Ai;
 
-/// <summary>外部 MCP 的审批模式。</summary>
-[JsonConverter(typeof(JsonStringEnumConverter))]
-internal enum AiApprovalMode
-{
-    /// <summary>只读：即使 <see cref="AiSettings.AllowWrites"/> 打开也不放行写操作。</summary>
-    readOnly,
-
-    /// <summary>沙箱（默认）：草稿 CRUD / save / run 放行；采纳与删除由 LTools 弹项目统一确认框。</summary>
-    sandbox,
-
-    /// <summary>全部放行（采纳与删除仍写审计）。只建议用户自己临时打开。</summary>
-    full,
-}
-
 /// <summary>
-/// AI 接入配置（<c>ai/mcp.json</c>）：总开关、端口、令牌、写权限与审批模式。
+/// AI 接入配置（<c>ai/mcp.json</c>）：总开关、端口、令牌。
 /// </summary>
 /// <remarks>
 /// <para>
 /// 这些字段**不进** 应用配置 <c>configs/</c>：它们是一个带令牌的本机服务配置，和用户动作清单是两回事；
-/// 而且授权开关只能由用户在设置窗口里改，MCP 工具没有任何写它的入口。
+/// 而且总开关只能由用户在设置窗口里改，MCP 工具没有任何写它的入口。
+/// </para>
+/// <para>
+/// **只有一个开关**：服务开着 = agent 能读正式库、写草稿、试运行；关掉 = 连不上。
+/// 没有「只读 / 采纳前确认」这类档位——真正的边界是「AI 碰不到正式库」（采纳只能由用户在面板点），
+/// 而写草稿是可丢弃的，不值得为它再设一道闸。
 /// </para>
 /// <para>
 /// 令牌只存本机、设置页可复制 / 重置、日志与 <c>health</c> 回执里永远打码。
@@ -38,23 +29,16 @@ internal sealed class AiSettings
     /// <summary>默认端口。避开 Quicker 的 18765，两个程序可以同时开。</summary>
     public const int DefaultPort = 18766;
 
-    public bool Enabled { get; set; }
+    /// <summary>总开关（默认开）：AI 客户端能连上这个本机服务。</summary>
+    public bool Enabled { get; set; } = true;
 
     public int Port { get; set; } = DefaultPort;
 
     /// <summary><c>lt_</c> + 32 字节十六进制；首次读取时自动生成。</summary>
     public string Token { get; set; } = "";
 
-    /// <summary>写操作总闸（默认关）。</summary>
-    public bool AllowWrites { get; set; }
-
-    public AiApprovalMode ApprovalMode { get; set; } = AiApprovalMode.sandbox;
-
     /// <summary>最近一次启动 / 工具调用的错误（只给设置页和 health 看，不含敏感内容）。</summary>
     public string? LastError { get; set; }
-
-    [JsonIgnore]
-    public bool WritesAllowed => AllowWrites && ApprovalMode != AiApprovalMode.readOnly;
 
     [JsonIgnore]
     public string MaskedToken => Mask(Token);

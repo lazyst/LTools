@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    冒烟「暂存区采纳」：采纳 / 采纳到场景 / 复用已采纳那份 / 菜单结构（仓库内，不进 CI）。
+    - 运行期把配置与动作清单锚到 %TEMP%，草稿走本冒烟自己的 bin（AppPaths.DataRoot），跑完即删
+    - 用反射驱动 LTools.dll 里的 internal 类型：DraftStore / StashOps / PanelLibrary / StashPane
+    跑之前先构建产品：
+        dotnet build -p:NoWin32Manifest=true
+        cd tests\StashAdoptSmoke ; dotnet run
+    详见 tests/README.md 与 AGENTS.md「没有测试项目」那一条。
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>StashAdoptSmoke</AssemblyName>
+    <RootNamespace>StashAdoptSmoke</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="LTools">
+      <HintPath>..\..\bin\Debug\net10.0-windows10.0.19041.0\LTools.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+
+</Project>

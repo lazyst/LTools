@@ -109,8 +109,12 @@ internal static class StashOps
         ToastService.Show("试运行中（停止热键可中止）", name, 3000, ToastKind.info);
     }
 
-    /// <summary>采纳草稿：<paramref name="mode"/> = <c>new</c>（新动作）/ <c>replace</c>（覆盖来源动作）。</summary>
-    public static void Promote(string id, string mode)
+    /// <summary>
+    /// 采纳草稿：<paramref name="mode"/> = <c>new</c>（新动作）/ <c>replace</c>（覆盖来源动作）。
+    /// <paramref name="groupId"/> 非空时顺手把动作插进那个分组（「采纳到场景」）——
+    /// 已经采纳过一次的直接复用那颗动作，不再造一个同名副本。
+    /// </summary>
+    public static void Promote(string id, string mode, string? groupId = null)
     {
         var meta = DraftStore.Find(id);
         if (meta == null) return;
@@ -145,21 +149,66 @@ internal static class StashOps
 
         try
         {
+            // 采纳到场景：PromotedActionId 还在且动作没被删 → 直接把那一份放上板，别再新建一个同名的。
+            if (groupId != null && !replace
+                && !string.IsNullOrWhiteSpace(meta.PromotedActionId)
+                && ActionRegistry.FindById(meta.PromotedActionId!) != null)
+            {
+                AddToGroup(groupId, meta.PromotedActionId!);
+                ToastService.Show($"已放入「{GroupPath(groupId)}」", "暂存区", 3500, ToastKind.success);
+                return;
+            }
+
             string? revision = DraftStore.Read(id).Revision;
             var result = DraftPromoter.Promote(id, replace ? "replace" : "new", revision);
+
             string toast = result.Created
                 ? $"已采纳为新动作「{title}」"
                 : $"已覆盖动作「{title}」";
-            string hint = result.Created
-                ? "已进动作库；要放上面板，在「动作管理」里拖进来。"
-                : "";
-            ToastService.Show(hint.Length > 0 ? toast + "。" + hint : toast, "暂存区", 3500, ToastKind.success);
+            if (groupId != null)
+            {
+                AddToGroup(groupId, result.ActionId);
+                toast += $"，已放入「{GroupPath(groupId)}」";
+            }
+            else if (result.Created)
+            {
+                toast += "。要放上面板：右键它「采纳到场景」，或在「动作管理」里拖进来。";
+            }
+
+            ToastService.Show(toast, "暂存区", 3500, ToastKind.success);
         }
         catch (Exception ex)
         {
             // 采纳失败一律用常驻提示：新建时面板还开着，模态框会被 Topmost 面板挡住；按草稿 id 去重。
             ToastService.Show(ex.Message, "采纳失败", ToastService.LongMs, ToastKind.error, key: "stash:" + id);
         }
+    }
+
+    /// <summary>把动作引用插到分组末尾（「采纳到场景」）。</summary>
+    private static void AddToGroup(string groupId, string actionId)
+    {
+        var group = PanelLibrary.FindGroup(groupId)
+                    ?? throw new ActionException("目标分组已经不在了（面板刚被改过？），刷新后再试");
+
+        if (!group.Actions.Contains(actionId))
+        {
+            group.Actions.Add(actionId);
+            PanelLibrary.Save();
+            ConfigStore.NotifyChanged();   // 面板结构变了，已打开的设置页要跟着刷
+        }
+    }
+
+    /// <summary>「场景 › 分组」的显示名（只查全局场景：采纳到场景也只列全局）。</summary>
+    private static string GroupPath(string groupId)
+    {
+        foreach (var scene in PanelLibrary.Current.Global.Scenes)
+        {
+            var group = scene.Groups.FirstOrDefault(g => g.Id == groupId);
+            if (group != null)
+                return $"{scene.Name} › {(string.IsNullOrWhiteSpace(group.Name) ? "未分组" : group.Name)}";
+        }
+
+        return (PanelLibrary.FindGroup(groupId)?.Name) is { Length: > 0 } name ? name : "分组";
     }
 
     /// <summary>删除一份草稿（先确认）。</summary>

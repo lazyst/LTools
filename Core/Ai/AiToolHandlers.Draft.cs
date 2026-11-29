@@ -15,7 +15,6 @@ internal static partial class AiToolHandlers
 
     public static Dictionary<string, object?> StagingCreate(string title, string? description, string? copyFromActionId)
     {
-        RequireWrites();
         var meta = AiUi.Run(() => DraftStore.Create(title, description, copyFromActionId, origin: "mcp"));
         return new Dictionary<string, object?>
         {
@@ -58,7 +57,6 @@ internal static partial class AiToolHandlers
 
     public static Dictionary<string, object?> StagingWrite(string draftId, JsonElement program, string? expectedRevision)
     {
-        RequireWrites();
         ActionProgram parsed = ParseProgram(program);
         string revision = DraftStore.WriteProgram(draftId, parsed, expectedRevision);
         return new Dictionary<string, object?>
@@ -67,51 +65,6 @@ internal static partial class AiToolHandlers
             ["revision"] = revision,
             ["name"] = parsed.Name,
             ["steps"] = parsed.Steps.Count,
-        };
-    }
-
-    public static Dictionary<string, object?> StagingReadFile(string draftId, string path)
-    {
-        byte[] bytes = DraftStore.ReadFile(draftId, path);
-        if (bytes.Length > 16 * 1024 * 1024)
-            throw new AiToolException("too_large", $"文件太大（{bytes.Length} 字节），不要通过 MCP 读它");
-
-        return new Dictionary<string, object?>
-        {
-            ["name"] = path,
-            ["bytes"] = bytes.Length,
-            ["base64"] = Convert.ToBase64String(bytes),
-        };
-    }
-
-    public static Dictionary<string, object?> StagingWriteFile(string draftId, string path, string contentBase64)
-    {
-        RequireWrites();
-        byte[] bytes;
-        try { bytes = Convert.FromBase64String((contentBase64 ?? "").Trim()); }
-        catch (FormatException) { throw new AiToolException("invalid_base64", "contentBase64 不是合法的 base64"); }
-
-        if (bytes.Length > 8 * 1024 * 1024)
-            throw new AiToolException("too_large", $"文件太大（{bytes.Length} 字节），单文件上限 8 MB");
-
-        string full = DraftStore.WriteFile(draftId, path, bytes);
-        return new Dictionary<string, object?>
-        {
-            ["name"] = path,
-            ["bytes"] = bytes.Length,
-            ["path"] = full,
-            ["revision"] = DraftStore.ComputeRevision(draftId),
-        };
-    }
-
-    public static Dictionary<string, object?> StagingDeleteFile(string draftId, string path)
-    {
-        RequireWrites();
-        bool deleted = DraftStore.DeleteFile(draftId, path);
-        return new Dictionary<string, object?>
-        {
-            ["deleted"] = deleted,
-            ["revision"] = DraftStore.ComputeRevision(draftId),
         };
     }
 
@@ -126,7 +79,6 @@ internal static partial class AiToolHandlers
 
     public static Dictionary<string, object?> StagingSave(string draftId, string expectedRevision, string? summary)
     {
-        RequireWrites();
         var meta = DraftStore.Save(draftId, expectedRevision, summary);
         return new Dictionary<string, object?>
         {
@@ -137,24 +89,9 @@ internal static partial class AiToolHandlers
         };
     }
 
-    public static Dictionary<string, object?> StagingReset(string draftId)
-    {
-        RequireWrites();
-        var meta = DraftStore.Reset(draftId);
-        return new Dictionary<string, object?>
-        {
-            ["draftId"] = draftId,
-            ["revision"] = DraftStore.ComputeRevision(draftId),
-            ["savedRevision"] = meta.SavedRevision,
-            ["editVersion"] = meta.EditVersion,
-        };
-    }
-
     public static Dictionary<string, object?> StagingDelete(string draftId)
     {
-        RequireWrites();
         var meta = DraftStore.Find(draftId) ?? throw new AiToolException("not_found", $"草稿不存在：{draftId}");
-        RequireConfirm("删除草稿", $"确定删除草稿「{meta.Title ?? meta.Id}」（{meta.Id}）？此操作不可恢复。", danger: true);
         DraftStore.Delete(draftId);
         return new Dictionary<string, object?> { ["deleted"] = true, ["draftId"] = draftId };
     }
@@ -245,28 +182,4 @@ internal static partial class AiToolHandlers
             ["state"] = run.State,
         };
     }
-
-    public static Dictionary<string, object?> StagingPromote(string draftId, string mode, string? expectedRevision)
-    {
-        RequireWrites();
-        mode = (mode ?? "").Trim().ToLowerInvariant();
-        if (mode is not ("new" or "replace"))
-            throw new AiToolException("invalid_mode", "mode 只能是 new 或 replace");
-
-        var meta = DraftStore.Find(draftId) ?? throw new AiToolException("not_found", $"草稿不存在：{draftId}");
-        RequireConfirm(
-            mode == "replace" ? "覆盖正式动作" : "采纳为新动作",
-            $"把草稿「{meta.Title ?? meta.Id}」（{meta.Id}）{(mode == "replace" ? "覆盖来源正式动作" : "采纳为一个新的正式动作")}？",
-            okText: mode == "replace" ? "覆盖动作" : "采纳");
-
-        var result = DraftPromoter.Promote(draftId, mode, expectedRevision);
-        return new Dictionary<string, object?>
-        {
-            ["actionId"] = result.ActionId,
-            ["created"] = result.Created,
-            ["importedImages"] = result.ImportedImages,
-            ["draftId"] = draftId,
-        };
-    }
-
 }

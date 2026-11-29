@@ -30,7 +30,7 @@ internal static class McpControl
     public static Task<McpState?> StatusAsync() =>
         AppRole.IsUiHost ? McpBridge.StatusAsync() : Task.FromResult<McpState?>(McpHost.Status());
 
-    /// <summary>保存开关 / 端口 / 写入 / 审批模式并重启服务；失败返回 null 并给原因。</summary>
+    /// <summary>保存开关 / 端口并重启服务；失败返回 null 并给原因。</summary>
     public static McpState? Apply(McpApplyRequest request, out string? error)
     {
         error = null;

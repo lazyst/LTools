@@ -4,7 +4,7 @@ using LTools.Core.Actions;
 
 namespace LTools.Features.Units.Apps;
 
-/// <summary>启动程序：按数据根 / 工作目录解析相对路径后启动，返回进程号。</summary>
+/// <summary>启动程序：按工作目录 / 解析基准定位相对路径后启动，返回进程号。</summary>
 public sealed class LaunchAppUnit : IStepUnit
 {
     public UnitSpec Spec { get; } = new()
@@ -13,13 +13,16 @@ public sealed class LaunchAppUnit : IStepUnit
         Name = "启动程序",
         Category = "窗口与程序",
         Icon = "play",
-        Description = "启动一个可执行文件；相对路径按数据根 / 工作目录解析",
+        Description = "启动一个可执行文件；相对路径按「工作目录」和「解析基准」定位",
         Inputs = new[]
         {
             new InputSpec("target", "程序", ValueKind.text, InputEditor.file, Required: true),
             new InputSpec("args", "参数", ValueKind.text, InputEditor.multiline),
             new InputSpec("workdir", "工作目录", ValueKind.text, InputEditor.folder,
-                Description: "启动程序的工作目录；相对路径先按动作自己的目录解析（如 files），再按数据根；留空 = 数据根"),
+                Description: "启动程序的工作目录；留空 = LTools 目录"),
+            new InputSpec("workdirBase", "解析基准", ValueKind.text, InputEditor.enumList,
+                Default: Value.FromText("auto"), Options: WorkdirBases.Options, Labels: WorkdirBases.Labels,
+                Description: WorkdirBases.Description),
         },
         Outputs = new[]
         {
@@ -37,7 +40,8 @@ public sealed class LaunchAppUnit : IStepUnit
         // 相对工作目录先认动作自己的目录（与「运行命令」同一条规则）：草稿里写 files，采纳后还是 files。
         string? resourceRoot = ctx.ResourceRoot;
         string workdir = AppPaths.ResolveWorkdir(args.Text("workdir"),
-            string.IsNullOrEmpty(resourceRoot) ? null : Path.GetDirectoryName(resourceRoot));
+            string.IsNullOrEmpty(resourceRoot) ? null : Path.GetDirectoryName(resourceRoot),
+            AppPaths.WorkdirBaseOf(args.Text("workdirBase")));
         // CreateProcess 解析相对 exe 用的是父进程 CWD，不是 WorkingDirectory；
         // 先解析成绝对路径，避免开机自启（CWD=System32）时找不到 resources\foo.exe。
         target = AppPaths.ResolveTarget(target, workdir);

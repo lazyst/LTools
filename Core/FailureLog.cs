@@ -126,7 +126,7 @@ internal static class FailureLog
         sb.AppendLine($"版本: {Version()}");
         sb.AppendLine($"系统: {RuntimeInformation.OSDescription} · {(Environment.Is64BitProcess ? "64 位" : "32 位")}");
         sb.AppendLine($"运行时: {RuntimeInformation.FrameworkDescription}");
-        sb.AppendLine($"数据根: {AppPaths.DataRoot}");
+        sb.AppendLine($"LTools 目录: {AppPaths.DataRoot}");
         sb.AppendLine($"日志: {(AppLog.Enabled ? "开启" : "关闭")} · 级别 {AppLog.Level}");
 
         sb.AppendLine();

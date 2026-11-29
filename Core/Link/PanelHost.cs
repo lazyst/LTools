@@ -117,7 +117,7 @@ internal static class PanelHost
 
             case PanelOps.StashPromote:
                 if (!string.IsNullOrEmpty(op.Id))
-                    StashCall(id => StashOps.Promote(id, op.Kind ?? "new"), op.Id);
+                    StashCall(id => StashOps.Promote(id, op.Kind ?? "new", op.GroupId), op.Id);
                 break;
 
             case PanelOps.StashDelete:

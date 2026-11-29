@@ -89,7 +89,7 @@
                     </Grid.ColumnDefinitions>
                     <TextBlock Style="{StaticResource SectionLabel}" Text="已录制的宏" VerticalAlignment="Center"/>
                     <Button Grid.Column="1" Style="{StaticResource MiniBtn}" Content="打开宏目录"
-                            Click="OpenFolder_Click" ToolTip="事件文件在数据根的 macros/ 下，可直接备份 / 拷走"/>
+                            Click="OpenFolder_Click" ToolTip="事件文件在 LTools 目录的 macros/ 下，可直接备份 / 拷走"/>
                 </Grid>
                 <Grid>
                     <Grid.ColumnDefinitions>

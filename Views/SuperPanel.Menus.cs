@@ -55,6 +55,11 @@ public partial class SuperPanelWindow
         // 照 Quicker「以暂存区方式编辑」：正式动作只读，先复制一份到暂存区再改
         AddMenuItem(menu, "在暂存区编辑…", () => EditInStash(id));
         AddMenuItem(menu, "导出动作…", () => ExportAction(tref));
+        AddMenuItem(menu, "打开动作目录", () =>
+        {
+            Features.SuperPanel.Close();
+            PanelActionOps.OpenDirectory(id);
+        });
         AddMenuItem(menu, "另存为子动作…", () => ToSubAction(tref));
         menu.Items.Add(new Separator());
         // 名字与 Id 是「拿出去用」的两样东西（写文档 / 贴给 AI / 绑别的东西），复制完面板不关。

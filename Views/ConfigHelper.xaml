@@ -1007,7 +1007,7 @@
                                           Checked="PinHistory_Changed" Unchecked="PinHistory_Changed"
                                           ToolTip="照 Snow Shot 的 pinned_history/keep_permanently"/>
                                 <TextBlock Style="{StaticResource HintLabel}" Margin="22,6,0,0" TextWrapping="Wrap"
-                                           Text="贴图历史存在数据根的 pins/ 里（随备份带上）。默认 30 天 / 200 条（沿用 LTools 既有口径，上游是 7 天 / 100 条）；关掉「永久保留」后按天数 → 条数 → 磁盘占用依次清理。"/>
+                                           Text="贴图历史存在 LTools 目录的 pins/ 里（随备份带上）。默认 30 天 / 200 条（沿用 LTools 既有口径，上游是 7 天 / 100 条）；关掉「永久保留」后按天数 → 条数 → 磁盘占用依次清理。"/>
 
                                 <Grid Margin="0,12,0,0">
                                     <Grid.ColumnDefinitions>
@@ -1880,7 +1880,7 @@
                                           Checked="CaptureHistory_Changed" Unchecked="CaptureHistory_Changed"
                                           ToolTip="照 Snow Shot 的 capture_history/keep_permanently"/>
                                 <TextBlock Style="{StaticResource HintLabel}" Margin="22,6,0,0" TextWrapping="Wrap"
-                                           Text="采集历史存在数据根的 captures/ 里（随备份带上）。关掉「永久保留」后按下面三条自动清理：先按天数，再按条数，最后按磁盘占用从最旧的开始丢。"/>
+                                           Text="采集历史存在 LTools 目录的 captures/ 里（随备份带上）。关掉「永久保留」后按下面三条自动清理：先按天数，再按条数，最后按磁盘占用从最旧的开始丢。"/>
 
                                 <Grid Margin="0,12,0,0">
                                     <Grid.ColumnDefinitions>
@@ -2000,7 +2000,7 @@
                                     </Grid.ColumnDefinitions>
                                     <Button Grid.Column="0" x:Name="OcrDownloadBtn" Style="{StaticResource Btn}"
                                             Content="下载模型" Padding="12,4" Click="OcrDownload_Click"
-                                            ToolTip="中号模型下载到数据根 ocr-models/，逐个文件校验长度与 SHA-256；超小号与小号随包内置，不用下载"/>
+                                            ToolTip="中号模型下载到 LTools 目录的 ocr-models/，逐个文件校验长度与 SHA-256；超小号与小号随包内置，不用下载"/>
                                     <TextBlock Grid.Column="1" x:Name="OcrModelStatus" Style="{StaticResource HintLabel}"
                                                Margin="10,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
                                                Text=""/>
@@ -2623,7 +2623,7 @@
                                           Checked="LogOption_Changed" Unchecked="LogOption_Changed"/>
                                 <TextBlock Style="{StaticResource HintLabel}" Margin="22,4,0,12"
                                            TextWrapping="Wrap"
-                                           Text="记录启动与环境、动作与流程执行、取值结果、设置变更和异常。日志按天写入数据根下的 logs 文件夹，只保存在本机，不会上传。"/>
+                                           Text="记录启动与环境、动作与流程执行、取值结果、设置变更和异常。日志按天写入 LTools 目录下的 logs 文件夹，只保存在本机，不会上传。"/>
                                 <Grid Margin="0,0,0,6">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="120"/>

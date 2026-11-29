@@ -133,8 +133,11 @@ internal static class Program
         Check(transformers > 0, $"高亮器挂到了正文视图上（LineTransformers={transformers}）");
 
         var selection = Prop(textArea, "SelectionBrush") as SolidColorBrush;
-        Check(selection?.Color == Color.FromRgb(0xD4, 0xD4, 0xD8),
-            $"选区用主题的 EditorSelectionColor（实际 {selection?.Color}）");
+        // 拿主题里的颜色比，别写死字面量：这个值按用户体验调过（#D4D4D8 → #B4B4BE），
+        // 写死的话改一次颜色就得改一次冒烟。
+        var expectedSelection = (Color)Application.Current.Resources["EditorSelectionColor"];
+        Check(selection?.Color == expectedSelection,
+            $"选区用主题的 EditorSelectionColor（实际 {selection?.Color}，期望 {expectedSelection}）");
 
         PropSet(title, "Text", "冒烟");
         PropSet(body, "Text", Sample);

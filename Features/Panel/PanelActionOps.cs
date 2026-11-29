@@ -291,6 +291,33 @@ internal static class PanelActionOps
     }
 
     /// <summary>
+    /// 在资源管理器里打开动作自己的目录（脚本 / 模板图都在 <c>actions/&lt;id&gt;/files/</c> 下）。
+    /// 面板磁贴与设置「场景」页的磁贴右键都调它。
+    /// </summary>
+    public static void OpenDirectory(string id)
+    {
+        try
+        {
+            string dir = Path.Combine(ActionStore.Root(ConfigStore.ConfigPath), id);
+            if (!Directory.Exists(dir))
+            {
+                ToastService.Show("动作目录还不存在（动作刚建、或已经被删掉）", "打开动作目录", 3000,
+                    ToastKind.warning);
+                return;
+            }
+
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{dir}\"")
+            {
+                UseShellExecute = true,
+            });
+        }
+        catch (Exception ex)
+        {
+            ToastService.Show("打开失败：" + ex.Message, "打开动作目录", 4000, ToastKind.error);
+        }
+    }
+
+    /// <summary>
     /// 子动作 → 新动作：先转成动作草稿，再在动作编辑器里让用户确认名称 / 图标后保存。
     /// 变量方向一律归「本地」（子动作的输入 / 输出是它独有的概念，见 <see cref="SubActionTransfer"/>）。
     /// </summary>

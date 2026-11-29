@@ -279,9 +279,8 @@ sealed class SubActionDef {
 - 动作 → 子动作：面板 / 动作管理磁贴右键「另存为子动作…」→ 打开子动作编辑器（标输入 / 输出）→ 落 `subactions/`。
 - 两边都是「另存一份」，原对象不动，之后各走各的。
 
-**AI 写入**（MCP）：`ltools_subactions_check(program)` / `ltools_subactions_write(program, expectedRevision?)` /
-`ltools_subactions_delete(id)`，与 `staging_promote` 同一套两道闸（`AllowWrites` + 审批模式）。
-写前跑 `ActionValidator.ValidateSubAction`（有 error 拒绝），`expectedRevision` = 文件内容 sha256（CAS）。
+**AI 与子动作**（MCP）：只有 `ltools_subactions_list` / `get` / `check` 三个只读工具——**AI 不能写子动作**
+（和正式动作同一条规则：AI 只写草稿，正式库只归人写）。`check` 跑的就是 `ActionValidator.ValidateSubAction`。
 校验在动作那套规则之外补三条：`flow.return` 只能出现在子动作里、输出变量必须有人赋值（warning）、
 自调用成环（按「正在写的这一份」算，不必先落盘）。
 

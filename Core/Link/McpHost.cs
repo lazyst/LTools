@@ -51,22 +51,18 @@ internal static class McpHost
         return new McpState(
             settings.Enabled,
             settings.Port,
-            settings.AllowWrites,
-            settings.ApprovalMode,
             settings.Token,
             McpServer.IsRunning,
             McpServer.RunningPort,
             McpServer.LastError ?? settings.LastError);
     }
 
-    /// <summary>保存四项然后重启（不等服务起来，状态靠轮询跟上）。</summary>
+    /// <summary>保存开关 / 端口然后重启（不等服务起来，状态靠轮询跟上）。</summary>
     public static McpState Save(McpApplyRequest request)
     {
         AiSettings settings = AiSettings.Load();
         settings.Enabled = request.Enabled;
         settings.Port = AiSettings.NormalizePort(request.Port);
-        settings.AllowWrites = request.AllowWrites;
-        settings.ApprovalMode = request.ApprovalMode;
         settings.LastError = null;
         settings.Save();
 

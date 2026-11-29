@@ -1,9 +1,22 @@
 namespace LTools.Core;
 
+/// <summary>相对工作目录按哪里解析（「运行命令」「启动程序」的「解析基准」参数）。</summary>
+internal enum WorkdirBase
+{
+    /// <summary>先动作目录（存在才算），再 LTools 目录。</summary>
+    auto,
+
+    /// <summary>就是动作目录（草稿是 staging/&lt;id&gt;，采纳后是 actions/&lt;id&gt;）。</summary>
+    action,
+
+    /// <summary>就是 LTools 目录（数据根：configs / actions / resources 所在的那一层）。</summary>
+    root,
+}
+
 /// <summary>
 /// 应用自身的目录约定。
 /// <see cref="AppDirectory"/> 是 exe 所在目录；<see cref="DataRoot"/> 是用户数据（配置 / 资源目录 / 速记）的共同根：
-/// dev 为仓库根（与 <see cref="ConfigLocator"/> 一致），prod 为 exe 同级。
+/// dev 为仓库根（与 <see cref="ConfigLocator"/> 一致），prod 为 exe 同级。界面上叫它「LTools 目录」。
 /// </summary>
 internal static class AppPaths
 {
@@ -75,20 +88,32 @@ internal static class AppPaths
 
     /// <summary>
     /// 解析动作的工作目录：空 → <see cref="DefaultWorkdir"/>；绝对路径原样；
-    /// 相对路径先按 <paramref name="actionDir"/>（动作自己的目录，<c>actions/&lt;id&gt;</c> 或 <c>staging/&lt;id&gt;</c>）解析，
-    /// 再按数据根解析，存在则用绝对路径。所以 <c>files</c> / <c>files/sub</c> 在草稿与正式动作里是同一个目录。
+    /// 相对路径按 <paramref name="basis"/> 决定基准（默认 <see cref="WorkdirBase.auto"/>：先
+    /// <paramref name="actionDir"/>（动作自己的目录，<c>actions/&lt;id&gt;</c> 或 <c>staging/&lt;id&gt;</c>）存在就用，
+    /// 再退到 LTools 目录）。所以 <c>files</c> / <c>files/sub</c> 在草稿与正式动作里是同一个目录。
     /// 斜杠 / 反斜杠均可（<see cref="Path.GetFullPath"/> 统一为系统分隔符）。
     /// </summary>
-    public static string ResolveWorkdir(string? workdir, string? actionDir = null)
+    public static string ResolveWorkdir(string? workdir, string? actionDir = null,
+        WorkdirBase basis = WorkdirBase.auto)
     {
         if (string.IsNullOrWhiteSpace(workdir)) return DefaultWorkdir();
         string w = workdir.Trim();
-        if (Path.IsPathRooted(w)) return w;
+        if (Path.IsPathRooted(w)) return w;   // 绝对路径永远按原样，不参与解析
+
         try
         {
-            if (!string.IsNullOrWhiteSpace(actionDir))
+            bool hasActionDir = !string.IsNullOrWhiteSpace(actionDir);
+
+            if (basis == WorkdirBase.action && hasActionDir)
+                return Path.GetFullPath(Path.Combine(actionDir!, w));
+
+            if (basis == WorkdirBase.root)
+                return Path.GetFullPath(Path.Combine(DataRoot, w));
+
+            // auto（以及「指定动作目录但没有动作目录」）：先动作目录，存在才算；再退到 LTools 目录。
+            if (hasActionDir)
             {
-                string own = Path.GetFullPath(Path.Combine(actionDir, w));
+                string own = Path.GetFullPath(Path.Combine(actionDir!, w));
                 if (Directory.Exists(own)) return own;
             }
 
@@ -97,6 +122,14 @@ internal static class AppPaths
         }
         catch { return w; }
     }
+
+    /// <summary>「解析基准」参数的文本 → 枚举（认不出按自动）。</summary>
+    public static WorkdirBase WorkdirBaseOf(string? text) => (text ?? "").Trim().ToLowerInvariant() switch
+    {
+        "action" => WorkdirBase.action,
+        "root" => WorkdirBase.root,
+        _ => WorkdirBase.auto,
+    };
 
     /// <summary>
     /// 解析相对目标：绝对路径原样；相对路径先按**数据根**解析（动作里自动转换出来的相对路径即相对数据根），

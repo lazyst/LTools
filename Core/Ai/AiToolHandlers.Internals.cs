@@ -75,24 +75,6 @@ internal static partial class AiToolHandlers
             ["parseError"] = parseError,
         };
 
-    private static void RequireWrites()
-    {
-        var settings = AiSettings.Load();
-        if (!settings.WritesAllowed)
-        {
-            throw new AiToolException("writes_disabled",
-                "写入没开启：让用户在 LTools 设置 → AI 里打开「允许写入」，并把审批模式从「只读」改掉");
-        }
-    }
-
-    private static void RequireConfirm(string action, string detail, bool danger = false, string? okText = null)
-    {
-        var settings = AiSettings.Load();
-        if (settings.ApprovalMode == AiApprovalMode.full) return;
-        if (!AiUi.Confirm(action, detail, danger, okText))
-            throw new AiToolException("denied", "用户拒绝了这次操作");
-    }
-
     private static string Serialize(object value) => JsonSerializer.Serialize(value, JsonOpt);
 
     private static string Error(string code, string message) =>

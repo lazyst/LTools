@@ -355,7 +355,7 @@ public partial class ConfigHelperWindow
         sb.AppendLine($"- 版本：{typeof(ConfigHelperWindow).Assembly.GetName().Version?.ToString(3) ?? "?"}");
         sb.AppendLine($"- 系统：{RuntimeInformation.OSDescription} · {(Environment.Is64BitProcess ? "64 位" : "32 位")}");
         sb.AppendLine($"- 运行时：{RuntimeInformation.FrameworkDescription}");
-        sb.AppendLine($"- 数据根：{AppPaths.DataRoot}");
+        sb.AppendLine($"- LTools 目录：{AppPaths.DataRoot}");
         sb.AppendLine($"- 日志：{(log.Enabled ? "开启" : "关闭")} · 级别 {log.Level} · " +
                       $"保留 {(log.RetentionDays > 0 ? log.RetentionDays + " 天" : "不清理")}");
 

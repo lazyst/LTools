@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using LTools.Core;
 using LTools.Core.Actions;
 
 namespace LTools.Features.Units.Apps;
@@ -30,7 +31,10 @@ public sealed class RunCommandUnit : IStepUnit
                 Default: Value.FromBool(false), VisibleWhen: "capture == false",
                 Description: "跑完不关窗口；捕获模式下没有窗口，这个选项不生效"),
             new InputSpec("workdir", "工作目录", ValueKind.text, InputEditor.folder,
-                Description: "命令的工作目录；相对路径先按动作自己的目录解析（如 files），再按数据根；留空 = 数据根"),
+                Description: "命令的工作目录；留空 = LTools 目录"),
+            new InputSpec("workdirBase", "解析基准", ValueKind.text, InputEditor.enumList,
+                Default: Value.FromText("auto"), Options: WorkdirBases.Options, Labels: WorkdirBases.Labels,
+                Description: WorkdirBases.Description),
         },
         Outputs = new[]
         {
@@ -53,6 +57,7 @@ public sealed class RunCommandUnit : IStepUnit
             Terminal = args.Text("terminal"),
             KeepWindow = args.Bool("keepWindow"),
             Workdir = args.Text("workdir"),
+            Basis = AppPaths.WorkdirBaseOf(args.Text("workdirBase")),
             ActionDir = string.IsNullOrEmpty(resourceRoot)
                 ? null
                 : Path.GetDirectoryName(resourceRoot),

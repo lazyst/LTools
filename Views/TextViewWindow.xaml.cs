@@ -17,7 +17,7 @@ namespace LTools.Views;
 /// <para>
 /// 显示模式：只读、不抢焦点（<see cref="Window.ShowActivated"/> = false），用户点进来仍能选中复制；
 /// 读取模式：可编辑，「确定」或 Ctrl+Enter 返回内容，Esc / 关闭 = 取消。
-/// 两种模式的外观差别集中在 <see cref="ApplyModeChrome"/>：标题栏徽标、正文底色、光标、底部按钮。
+/// 两种模式的外观差别集中在 <see cref="ApplyModeChrome"/>：标题栏徽标、正文底色、底部按钮。
 /// 位置尺寸由服务记住（最大化时存还原后的矩形）。
 /// </para>
 /// <para>
@@ -195,9 +195,11 @@ public partial class TextViewWindow : Window
             ? "可以改：点「确定」或 Ctrl+Enter 把内容交回流程，Esc 取消"
             : "只能看：可以全选复制，但改不了内容；Esc 或「关闭」关掉";
 
-        // 只读偏灰、没有文本光标、鼠标是箭头：一眼看出不是输入框（但仍能选中复制）。
+        // 只读偏灰、不给闪烁插入符：一眼看出不是输入框（但仍能选中复制）。
+        // 鼠标两种模式都给 I 形——正文是可选中的文本，箭头会让人以为选不了；
+        // 两种模式靠徽标 / 底色 / 按钮区分已经够了。
         BodyHost.Background = (Brush)FindResource(editable ? "SurfaceBrush" : "SurfaceAltBrush");
-        Body.Cursor = editable ? Cursors.IBeam : Cursors.Arrow;
+        Body.Cursor = Cursors.IBeam;
         Body.IsReadOnlyCaretVisible = false;
 
         OkBtn.Visibility = editable ? Visibility.Visible : Visibility.Collapsed;

@@ -1,7 +1,9 @@
+using System.Reflection;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using LTools.Core.Actions;
 using LTools.Core.Ai;
+using ModelContextProtocol.Server;
 
 namespace LTools.Core.SelfTest;
 
@@ -25,7 +27,33 @@ internal static class KnowledgeSuite
         cases.Add(new("knowledge", "索引：按类型反查", FilterByType));
         cases.Add(new("knowledge", "索引：过滤词与反查是 AND", FilterCombines));
         cases.Add(new("knowledge", "索引：无命中返回空表", NoMatch));
+        cases.Add(new("knowledge", "工具面：只写草稿，碰不到正式库", ToolSurface));
         cases.Add(new("knowledge", "示例：单元 / 参数 / 输出 / 选项都真的存在", ExamplesUseRealKeys));
+    }
+
+    /// <summary>
+    /// 「AI 只写草稿」这条规则的工具面守卫：没有任何工具能改正式动作 / 子动作。
+    /// 采纳只能由用户在面板点——工具面里出现 promote 就等于把这条规则作废了。
+    /// </summary>
+    private static void ToolSurface()
+    {
+        var names = typeof(AiTools).GetMethods()
+            .Select(m => m.GetCustomAttribute<McpServerToolAttribute>()?.Name)
+            .Where(n => !string.IsNullOrEmpty(n))
+            .Select(n => n!)
+            .ToList();
+
+        Check.True(names.Count > 0, "工具面应该是空的？");
+        Check.True(names.All(n => n.StartsWith("ltools_", StringComparison.Ordinal)), "工具名都以 ltools_ 开头");
+        Check.Equal(names.Count, names.Distinct().Count(), "工具名不能重复");
+
+        foreach (string banned in new[]
+                 {
+                     "ltools_staging_promote", "ltools_subactions_write", "ltools_subactions_delete",
+                     "ltools_staging_write_file", "ltools_staging_read_file", "ltools_staging_delete_file",
+                     "ltools_staging_reset",
+                 })
+            Check.True(!names.Contains(banned), $"工具面不该再有 {banned}（正式库只有人能写）");
     }
 
     private static void TypeTags()

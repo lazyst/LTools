@@ -18,6 +18,7 @@ internal static class HelperSuite
         cases.Add(new("helpers", "变量路径解析", ScopePaths));
         cases.Add(new("helpers", "等待上限：0 / -1 / 有限", TimeoutRules));
         cases.Add(new("helpers", "动作工作目录：先认动作自己的目录", WorkdirResolution));
+        cases.Add(new("helpers", "工作目录解析基准：自动 / 动作目录 / LTools 目录", WorkdirBasis));
         cases.Add(new("helpers", "命令输出解码：UTF-8 优先、OEM 兜底", CommandOutputDecoding));
     }
 
@@ -43,6 +44,58 @@ internal static class HelperSuite
             Check.Equal(abs, AppPaths.ResolveWorkdir(abs, actionDir), "绝对路径原样");
             Check.Equal(AppPaths.DefaultWorkdir(), AppPaths.ResolveWorkdir("  ", actionDir), "留空 = 默认工作目录，不跟着动作走");
             Check.Equal("no-such-dir", AppPaths.ResolveWorkdir("no-such-dir", actionDir), "哪都找不到时原样返回");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { /* 清理失败不影响结论 */ }
+        }
+    }
+
+    /// <summary>
+    /// 「解析基准」：<c>auto</c> = 先动作目录（存在才算）再 LTools 目录；<c>action</c> / <c>root</c> 是写死的单向，
+    /// 与目录存不存在无关（用户明确选了就按它算，找不到再由调用方报「工作目录不存在」）。
+    /// </summary>
+    private static void WorkdirBasis()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ltools-selftest", "basis-" + Guid.NewGuid().ToString("N")[..8]);
+        try
+        {
+            string actionDir = Path.Combine(root, "actions", "01abc");
+            string files = Path.Combine(actionDir, "files");
+            Directory.CreateDirectory(files);
+
+            // 动作目录里有 files：自动与「动作目录」一致。
+            Check.Equal(files, AppPaths.ResolveWorkdir("files", actionDir, WorkdirBase.auto), "自动：命中动作目录");
+            Check.Equal(files, AppPaths.ResolveWorkdir("files", actionDir, WorkdirBase.action), "指定动作目录");
+
+            // 指定 LTools 目录：不再看动作目录，直接拼在数据根下。
+            string underRoot = Path.GetFullPath(Path.Combine(AppPaths.DataRoot, "files"));
+            Check.Equal(underRoot, AppPaths.ResolveWorkdir("files", actionDir, WorkdirBase.root), "指定 LTools 目录");
+
+            // 动作目录里没有这个名字：自动那支退到 LTools 目录，那儿也没有就原样返回。
+            Check.Equal("no-such-dir", AppPaths.ResolveWorkdir("no-such-dir", actionDir, WorkdirBase.auto),
+                "自动：两处都没有就原样返回");
+
+            // 指定动作目录时不做存在性检查，缺了也照样按动作目录拼（报错交给调用方）。
+            string missing = Path.Combine(actionDir, "missing");
+            Check.Equal(missing, AppPaths.ResolveWorkdir("missing", actionDir, WorkdirBase.action),
+                "指定动作目录：不做存在性检查");
+
+            // 没有动作目录时（比如从面板直接跑、资源根为空）「动作目录」退回自动，不会崩。
+            Check.Equal(AppPaths.ResolveWorkdir("files", null, WorkdirBase.auto),
+                AppPaths.ResolveWorkdir("files", null, WorkdirBase.action),
+                "没有动作目录时「动作目录」退回自动");
+
+            // 绝对路径永远不受基准影响。
+            string abs = Path.Combine(root, "elsewhere");
+            Check.Equal(abs, AppPaths.ResolveWorkdir(abs, actionDir, WorkdirBase.root), "绝对路径无视基准");
+
+            // 参数文本 → 枚举：认不出（含空 / 变量求值失败）按自动。
+            Check.Equal(WorkdirBase.auto, AppPaths.WorkdirBaseOf(""), "空 = 自动");
+            Check.Equal(WorkdirBase.auto, AppPaths.WorkdirBaseOf(" AUTO "), "大小写与空白不影响自动");
+            Check.Equal(WorkdirBase.action, AppPaths.WorkdirBaseOf("action"), "action");
+            Check.Equal(WorkdirBase.root, AppPaths.WorkdirBaseOf("root"), "root");
+            Check.Equal(WorkdirBase.auto, AppPaths.WorkdirBaseOf("whatever"), "认不出 = 自动");
         }
         finally
         {

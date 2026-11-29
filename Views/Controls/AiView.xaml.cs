@@ -109,13 +109,6 @@ public partial class AiView : UserControl
 
             EnabledBox.IsChecked = _settings.Enabled;
             PortBox.Text = _settings.Port.ToString();
-            AllowWritesBox.IsChecked = _settings.AllowWrites;
-            ApprovalBox.SelectedIndex = _settings.ApprovalMode switch
-            {
-                AiApprovalMode.readOnly => 0,
-                AiApprovalMode.full => 2,
-                _ => 1,
-            };
             ShowTokenBox.IsChecked = false;
             TokenBox.Text = _settings.MaskedToken;
             CopyHint.Text = "";
@@ -140,8 +133,6 @@ public partial class AiView : UserControl
     {
         Enabled = state.Enabled,
         Port = state.Port,
-        AllowWrites = state.AllowWrites,
-        ApprovalMode = state.ApprovalMode,
         Token = state.Token,
         LastError = state.LastError,
     };
@@ -183,12 +174,6 @@ public partial class AiView : UserControl
     {
         bool running = state?.Running == true;
         int port = state?.RunningPort ?? 0;
-        string mode = _settings.ApprovalMode switch
-        {
-            AiApprovalMode.readOnly => "只读",
-            AiApprovalMode.full => "全部放行",
-            _ => "沙箱",
-        };
 
         EndpointText.Text = running ? $"http://127.0.0.1:{port}/mcp" : "服务未运行";
         StatusDot.Fill = (Brush)FindResource(running ? "SuccessBrush" : "HintTextBrush");
@@ -201,7 +186,7 @@ public partial class AiView : UserControl
         }
         else if (running)
         {
-            StatusText.Text = $"运行中 · 审批 {mode} · 写入 {(_settings.WritesAllowed ? "开" : "关")}";
+            StatusText.Text = "运行中";
             StatusText.Foreground = (Brush)FindResource("SecondaryTextBrush");
         }
         else if (!string.IsNullOrWhiteSpace(error))
@@ -214,13 +199,6 @@ public partial class AiView : UserControl
             StatusText.Text = state.Enabled ? "已启用，正在启动…" : "未启用";
             StatusText.Foreground = (Brush)FindResource("HintTextBrush");
         }
-
-        ApprovalHint.Text = _settings.ApprovalMode switch
-        {
-            AiApprovalMode.readOnly => "所有写工具都会拒绝（等同关闭写入）。",
-            AiApprovalMode.full => "采纳 / 删除不再弹确认（仍写审计）。",
-            _ => "草稿可改可跑；采纳 / 删除会弹确认框。",
-        };
     }
 
     // ============ 连接设置 ============
@@ -232,21 +210,14 @@ public partial class AiView : UserControl
     }
 
     /// <summary>
-    /// 四项一起保存（服务在执行器那边，保存完由它自己重启；状态靠 1 秒轮询跟上）。
+    /// 开关与端口一起保存（服务在执行器那边，保存完由它自己重启；状态靠 1 秒轮询跟上）。
     /// 失败一律把原因显示出来——别让开关看起来已经生效。
     /// </summary>
     private void ApplySettings()
     {
         var request = new McpApplyRequest(
             EnabledBox.IsChecked == true,
-            AiSettings.NormalizePort(int.TryParse(PortBox.Text.Trim(), out int typed) ? typed : _settings.Port),
-            AllowWritesBox.IsChecked == true,
-            ApprovalBox.SelectedIndex switch
-            {
-                0 => AiApprovalMode.readOnly,
-                2 => AiApprovalMode.full,
-                _ => AiApprovalMode.sandbox,
-            });
+            AiSettings.NormalizePort(int.TryParse(PortBox.Text.Trim(), out int typed) ? typed : _settings.Port));
 
         McpState? state = McpControl.Apply(request, out string? error);
         if (state == null)
@@ -365,9 +336,9 @@ public partial class AiView : UserControl
     }
 
     /// <summary>
-    /// 生成「让 agent 帮你连接」的接入提示词：**只要一句**——怎么连、接上后先干什么。
-    /// HTTP / stdio 各一份（下拉切换）；客户端 JSON 不塞进正文（那是「复制配置」按钮的事），
-    /// 工作细节让 AI 自己读知识包。
+    /// 生成「让 agent 帮你连接」的接入提示词：**只讲怎么连**——地址 / 令牌，或者 stdio 命令。
+    /// 不再附「接上后先干什么」那种工作指令：知识包与 MCP instructions 已经在 agent 手里，
+    /// 正文里重复一遍只会让这段提示词更难读（用户明确要求删掉）。
     /// </summary>
     /// <param name="hideToken">截图 / 分享时用占位符替换令牌（只影响 HTTP 版）。</param>
     private string BuildPrompt(bool hideToken)
@@ -375,12 +346,10 @@ public partial class AiView : UserControl
         if (PromptIsStdio)
         {
             return $"""
-                帮我把 LTools 的 MCP 服务接到你的客户端（stdio），然后用它帮我写动作。
+                帮我把 LTools 的 MCP 服务接到你的客户端（stdio）。
 
                 命令："{AiSettings.ToolsExePath}" --mcp-stdio
                 （客户端的 command / args 填这个；桥自己读本机令牌，不需要 URL 和 Bearer）
-
-                接上后先调 ltools_health；写动作前读 ltools_docs_get("format") 和 ltools_units_list，按动作单元定义写、别猜动作单元名。
                 """;
         }
 
@@ -388,12 +357,10 @@ public partial class AiView : UserControl
         string token = hideToken ? "<令牌>" : _settings.Token;
 
         return $"""
-            帮我把 LTools 的 MCP 服务接到你的客户端，然后用它帮我写动作。
+            帮我把 LTools 的 MCP 服务接到你的客户端。
 
             地址：{url}（Streamable HTTP、无状态）
             令牌：Authorization: Bearer {token}（也接受 X-LTools-Token 或 ?token=）
-
-            接上后先调 ltools_health；写动作前读 ltools_docs_get("format") 和 ltools_units_list，按动作单元定义写、别猜动作单元名。
             """;
     }
 

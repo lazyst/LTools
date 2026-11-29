@@ -322,6 +322,18 @@ txt 被拒。再用真 `CommandRunner.Run` 跑 `python -X utf8 run.py`、`workdi
 脚本在工作目录里写出的 `out.txt` 落在草稿 `files/` 里（证明相对工作目录先认动作自己的目录），
 中文输出按 UTF-8 解、不乱码；`workdir = no-such-dir` 明确报「工作目录不存在」而不是在默认目录里跑。
 
+### `StashAdoptSmoke`（暂存区采纳 / 采纳到场景）
+
+```powershell
+cd tests\StashAdoptSmoke
+dotnet run                                # 21 条，约 2 秒（不弹窗、不动键鼠）
+```
+
+配置与动作清单锚到 `%TEMP%`，草稿走本冒烟自己的 `bin`（`AppPaths.DataRoot`），跑完即删。
+用一个真草稿走真 `StashOps.Promote`：`采纳到场景` 会新建动作并插进分组末尾；**第二次采纳到另一个分组复用同一颗动作**
+（动作数不变、两个分组各一条引用）；不带分组的 `采纳` 只进动作库、不碰面板；卡片右键菜单三项平级
+（采纳 / 采纳到场景 / 覆盖「X」…），已采纳过时第一项叫「另存为新动作…」。
+
 ### `TableSmoke`（表格识别 `screen.table`）
 
 ```powershell

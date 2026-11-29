@@ -20,13 +20,13 @@ public sealed class OpenFileUnit : IStepUnit
         Name = "用默认程序打开文件",
         Category = "文件",
         Icon = "file",
-        Description = "按文件关联的默认程序打开文件（.xlsx 交给 Excel、.png 交给看图工具）；只处理文件，文件夹用「在资源管理器中定位 / 打开文件夹」，网址用「用浏览器打开网址」。相对路径按数据根 / 工作目录解析",
+        Description = "按文件关联的默认程序打开文件（.xlsx 交给 Excel、.png 交给看图工具）；只处理文件，文件夹用「在资源管理器中定位 / 打开文件夹」，网址用「用浏览器打开网址」。相对路径按「工作目录」解析",
         Inputs = new[]
         {
             new InputSpec("path", "文件", ValueKind.text, InputEditor.file, Required: true,
-                Description: "要打开的文件；可写数据根相对路径（如 resources\\报表.xlsx），或 ${变量}"),
+                Description: "要打开的文件；可写相对路径（如 resources\\报表.xlsx），或 ${变量}"),
             new InputSpec("workdir", "工作目录", ValueKind.text, InputEditor.folder,
-                Description: "相对路径的解析起点，留空 = 数据根。要带命令行参数启动 .exe 请用「启动程序」"),
+                Description: "相对路径的解析起点，留空 = LTools 目录。要带命令行参数启动 .exe 请用「启动程序」"),
         },
         Outputs = new[]
         {

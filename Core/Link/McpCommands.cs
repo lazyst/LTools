@@ -22,7 +22,7 @@ internal static class McpMethods
     /// <summary>当前配置 + 服务是否在跑（1 秒轮询用）。</summary>
     public const string Status = "mcp.status";
 
-    /// <summary>保存开关 / 端口 / 写入 / 审批模式，然后重启服务（不等它起来）。</summary>
+    /// <summary>保存开关 / 端口，然后重启服务（不等它起来）。</summary>
     public const string Apply = "mcp.apply";
 
     /// <summary>重置令牌（已有客户端会立刻断开）。</summary>
@@ -32,8 +32,8 @@ internal static class McpMethods
     public const string Knowledge = "mcp.knowledge";
 }
 
-/// <summary>要保存的四项（令牌不在里面：它只由 <see cref="McpMethods.ResetToken"/> 换）。</summary>
-internal sealed record McpApplyRequest(bool Enabled, int Port, bool AllowWrites, AiApprovalMode ApprovalMode);
+/// <summary>要保存的两项（令牌不在里面：它只由 <see cref="McpMethods.ResetToken"/> 换）。</summary>
+internal sealed record McpApplyRequest(bool Enabled, int Port);
 
 /// <summary>
 /// MCP 服务的完整状态：配置（含令牌，宿主拿它拼提示词 / 客户端 JSON）+ 是否在跑。
@@ -44,8 +44,6 @@ internal sealed record McpApplyRequest(bool Enabled, int Port, bool AllowWrites,
 internal sealed record McpState(
     bool Enabled,
     int Port,
-    bool AllowWrites,
-    AiApprovalMode ApprovalMode,
     string Token,
     bool Running,
     int RunningPort,

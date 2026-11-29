@@ -715,6 +715,10 @@ public partial class PanelManageView : UserControl
             export.Click += (_, _) => PanelActionOps.Export(Window.GetWindow(this), id);
             menu.Items.Add(export);
 
+            var openDir = new MenuItem { Header = "打开动作目录" };
+            openDir.Click += (_, _) => PanelActionOps.OpenDirectory(id);
+            menu.Items.Add(openDir);
+
             var toSubAction = new MenuItem { Header = "另存为子动作…" };
             toSubAction.Click += (_, _) => PanelActionOps.ToSubAction(Window.GetWindow(this), id);
             menu.Items.Add(toSubAction);

@@ -19,8 +19,7 @@ internal static partial class AiToolHandlers
     /// <remarks>
     /// 返回 <see cref="CallToolResult"/> 而不是 JSON 文本，是为了带一个 <c>image</c> 内容块：
     /// agent 看不见用户的屏幕（A4），不给它图就只能瞎猜坐标，也做不出「找图」的模板图。
-    /// 写入草稿与 <c>staging_write</c> 同口径（只要 <c>allowWrites</c>，不弹确认框）——
-    /// 截的图只是草稿文件，要用户采纳才会进正式动作。
+    /// 截的图只是草稿文件 / 共享素材，要用户采纳才会进正式动作。
     /// </remarks>
     public static CallToolResult Screenshot(string? draftId, string? source, string? region,
         string? name, int maxWidth)
@@ -29,7 +28,6 @@ internal static partial class AiToolHandlers
         long started = Environment.TickCount64;
         try
         {
-            RequireWrites();
             var shot = ScreenshotPayload(draftId, source, region, name, maxWidth);
             AiAudit.Write(Tool, draftId, "ok", Environment.TickCount64 - started);
             return new CallToolResult

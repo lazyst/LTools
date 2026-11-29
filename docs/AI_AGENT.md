@@ -194,7 +194,7 @@ agent/
 
 | | A 只读 + 手工复制 | **B 暂存区三层（推荐）** | C 加内置对话 |
 |---|---|---|---|
-| MCP 工具 | `units_*` / `actions_*` / `docs_get` | A + 暂存区 CRUD / check / save / run / promote | B + 会话、模型连接、流式 UI |
+| MCP 工具 | `units_*` / `actions_*` / `docs_get` | A + 暂存区 CRUD / check / save / run（**不含采纳**） | B + 会话、模型连接、流式 UI |
 | agent 写文件 | 自己用 fs 工具写任意路径 | 暂存目录（也可用 fs 工具写，revision 按内容重算） | 同 B |
 | 校验 | 无（跑到一半才炸） | `check` 静态校验 + 精确定位 + 可试运行 | 同 B |
 | 误改正式动作 | 靠模型自觉 | 结构上不可能：写入口只有草稿 | 同 B |
@@ -240,52 +240,43 @@ staging/
 - **草稿目录就是工作区**：`files/` 收图片、脚本（`.py` / `.js` / `.ps1` / `.sh` / `.bat` / `.cmd` / `.ahk` …）
   与文本数据（`.json` / `.csv` / `.txt` / `.md` …），单个 ≤ 4 MB、整个 `files/` ≤ 32 MB（`DraftStore.AssetExtensions`）；
   其它类型（安装包 / dll / 模型）直接拒。动作单元拼不出来的那一段写成脚本放进去，在草稿目录里先跑通，
-  再用「运行命令」复现同一条命令：`workdir` 写相对路径（如 `files`），先按 `actions/<id>` / `staging/<id>` 解析、
-  再按数据根，所以草稿与采纳后是同一个位置；捕获输出按 UTF-8 → 系统 OEM 自动解码。
+  再用「运行命令」复现同一条命令：`workdir` 写相对路径（如 `files`），`workdirBase` 留在 `auto` 就先按
+  `actions/<id>` / `staging/<id>` 解析、再按 LTools 目录，所以草稿与采纳后是同一个位置；捕获输出按 UTF-8 → 系统 OEM 自动解码。
 
-### 5.2 MCP 工具清单（v1，27 个）
+### 5.2 MCP 工具清单（21 个）
 
-| 工具 | 作用 | 写 | 审批 |
-|---|---|---|---|
-| `ltools_health` | 版本 / 开关 / 审批模式 / 草稿数 / 最近错误 + **环境信息**（OS / 提权 / 每块屏幕的物理矩形与工作区与 DPI / 虚拟桌面 / 光标 / 常用目录 / 默认 OCR 引擎） | | |
-| `ltools_docs_get(name)` | `format` / `units` / `examples` | | |
-| `ltools_units_list(query?, produces?, consumes?)` | 动作单元索引：每行带 `in` / `out` 两组**类型**（text / number / bool / list / object / any，去重后兼作数量），可按关键词过滤，也可按类型反查——`produces` = 它产得出这个类型，`consumes` = 它有参数吃这个类型（多值逗号 = 命中任一；`any` 只表示声明没限定类型，不参与具体类型命中） | | |
-| `ltools_units_get(key)` | 单个动作单元的完整 Input/Output 规格（`sub.run` 附带全部子动作签名）；每个参数带 `optionParams` / `enabledWhen`，说清「哪个选项要哪些参数」 | | |
-| `ltools_screenshot(draftId?, source?, region?, name?, maxWidth?)` | 截屏（整屏 / 前台窗口 / 固定区域），**图片随回执返回**；传 `draftId` 写进草稿 `files/`，不传写 `resources/images/`。回执含 `bounds`（截取矩形）与 `thumbnail.scale`，用来把图片坐标换算成屏幕物理像素 | ✓ | |
-| `ltools_uia_tree(title?, className?, depth?, limit?)` | 窗口的 UI Automation 控件树快照（名字 / 控件类型 / automationId / 类名 / 屏幕矩形 / 是否启用，扁平清单带 `path` 与 `depth`）；不传窗口用前台。给「文字点击」找名字、给「鼠标操作」找坐标 | | |
-| `ltools_actions_list(query?, limit?)` | 正式动作列表（Id/名称/图标/步骤数/来源） | | |
-| `ltools_actions_get(id)` | 正式动作的完整 Program + 动作目录 `dir` + `files/` 文件清单（只读） | | |
-| `ltools_subactions_list(query?, limit?)` | 全局子动作列表（id / 名称 / 输入 / 输出 / 步数） | | |
-| `ltools_subactions_get(id)` | 子动作完整定义 + revision（只读） | | |
-| `ltools_subactions_check(program)` | 子动作静态校验（与编辑器「校验」同一套） | | |
-| `ltools_subactions_write(program, expectedRevision?)` | 新建 / 整份写入子动作（CAS，写前自动校验） | ✓ | 人工确认 |
-| `ltools_subactions_delete(id)` | 删除子动作（先列出调用位置） | ✓ | 人工确认 |
-| `ltools_staging_list()` | 草稿列表 + 状态 | | |
-| `ltools_staging_create(title, description?, copyFromActionId?)` | 新建草稿（带复制来源） | ✓ | |
-| `ltools_staging_open(draftId)` | 草稿元数据 + program + 文件清单 + revision + **绝对目录** | | |
-| `ltools_staging_write(draftId, program?, expectedRevision?)` | 整份写入 program.json | ✓ | |
-| `ltools_staging_read_file` / `write_file` / `delete_file` | 草稿 `files/` 的读写（base64 / 路径白名单 / 扩展名与体积白名单） | ✓ | |
-| `ltools_staging_check(draftId)` | 静态校验，返回 issues/warnings/revision | | |
-| `ltools_staging_save(draftId, expectedRevision, summary?)` | 冻结为已保存版本（CAS） | ✓ | |
-| `ltools_staging_reset(draftId)` | 回到最近保存版本 | ✓ | |
-| `ltools_staging_delete(draftId)` | 删草稿（一次一个） | ✓ | 人工确认 |
-| `ltools_staging_run(draftId, startPath?, dryRun?)` | 后台运行工作副本，返回 `runId`；`dryRun: true` 只解析参数 + 跑取值动作单元，不动键鼠 / 不弹窗口 | | |
-| `ltools_run_output(runId, cursor?)` / `ltools_run_stop(runId)` | 读轨迹 / 停止 | | |
-| `ltools_staging_promote(draftId, mode:"new"\|"replace", expectedRevision)` | 草稿 → 正式动作 | ✓ | 人工确认（`full` 直通） |
+| 工具 | 作用 | 写 |
+|---|---|---|
+| `ltools_health` | 版本 / 是否启用 / 草稿数 / 最近错误 + **环境信息**（OS / 提权 / 每块屏幕的物理矩形与工作区与 DPI / 虚拟桌面 / 光标 / 常用目录 / 运行时 / 默认 OCR 引擎） | |
+| `ltools_docs_get(name)` | `format` / `units` / `examples` | |
+| `ltools_units_list(query?, produces?, consumes?)` | 动作单元索引：每行带 `in` / `out` 两组**类型**（text / number / bool / list / object / any，去重后兼作数量），可按关键词过滤，也可按类型反查——`produces` = 它产得出这个类型，`consumes` = 它有参数吃这个类型（多值逗号 = 命中任一；`any` 只表示声明没限定类型，不参与具体类型命中） | |
+| `ltools_units_get(key)` | 单个动作单元的完整 Input/Output 规格（`sub.run` 附带全部子动作签名）；每个参数带 `optionParams` / `enabledWhen`，说清「哪个选项要哪些参数」 | |
+| `ltools_screenshot(draftId?, source?, region?, name?, maxWidth?)` | 截屏（整屏 / 前台窗口 / 固定区域），**图片随回执返回**；传 `draftId` 写进草稿 `files/`，不传写 `resources/images/`。回执含 `bounds`（截取矩形）与 `thumbnail.scale`，用来把图片坐标换算成屏幕物理像素 | ✓ |
+| `ltools_uia_tree(title?, className?, depth?, limit?)` | 窗口的 UI Automation 控件树快照（名字 / 控件类型 / automationId / 类名 / 屏幕矩形 / 是否启用，扁平清单带 `path` 与 `depth`）；不传窗口用前台。给「文字点击」找名字、给「鼠标操作」找坐标 | |
+| `ltools_actions_list(query?, limit?)` | 正式动作列表（Id/名称/图标/步骤数/来源） | |
+| `ltools_actions_get(id)` | 正式动作的完整 Program + 动作目录 `dir` + `files/` 文件清单（只读） | |
+| `ltools_subactions_list(query?, limit?)` | 全局子动作列表（id / 名称 / 输入 / 输出 / 步数） | |
+| `ltools_subactions_get(id)` | 子动作完整定义 + revision（只读） | |
+| `ltools_subactions_check(program)` | 子动作静态校验（与编辑器「校验」同一套） | |
+| `ltools_staging_list()` | 草稿列表 + 状态 | |
+| `ltools_staging_create(title, description?, copyFromActionId?)` | 新建草稿（带复制来源） | ✓ |
+| `ltools_staging_open(draftId)` | 草稿元数据 + program + 文件清单 + revision + **绝对目录**（素材直接写 `<目录>/files/`，revision 从文件内容重算） | |
+| `ltools_staging_write(draftId, program?, expectedRevision?)` | 整份写入 program.json | ✓ |
+| `ltools_staging_check(draftId)` | 静态校验，返回 issues/warnings/revision | |
+| `ltools_staging_save(draftId, expectedRevision, summary?)` | 冻结为已保存版本（CAS） | ✓ |
+| `ltools_staging_delete(draftId)` | 删草稿（一次一个） | ✓ |
+| `ltools_staging_run(draftId, startPath?, dryRun?)` | 后台运行工作副本，返回 `runId`；`dryRun: true` 只解析参数 + 跑取值动作单元，不动键鼠 / 不弹窗口 | |
+| `ltools_run_output(runId, cursor?)` / `ltools_run_stop(runId)` | 读轨迹 / 停止 | |
 
-刻意**不做**的工具：删除/改写正式动作、改设置、执行任意命令、读写任意磁盘路径。
-全局子动作是唯一的例外：它不是用户的正式动作，另有独立的 `subactions_check / write / delete`
-（同样要写入开关 + 审批），改它影响所有调用方，所以覆盖前用 `expectedRevision` 做 CAS。
+刻意**不做**的工具：采纳（草稿 → 正式动作）、删除/改写正式动作或子动作、改设置、执行任意命令、读写任意磁盘路径。
+**AI 只写草稿，正式库一个字节都进不去**；采纳只能由用户在面板左栏的暂存区点（自测 `ToolSurface` 守着这条）。
+素材（图片 / 脚本 / 文本数据）走 agent 自己的 fs 工具写 `<目录>/files/`，所以没有 `staging_*_file` 这一组工具。
 
-### 5.3 审批模型
+### 5.3 权限模型
 
-沿用 Quicker 的两级闸门：
-
-- `AllowWrites`（默认 **false**）：总闸，关着时所有 `✓` 工具直接拒绝（错误码 `writes_disabled`）。
-- `ApprovalMode`：
-  - `readOnly`：只读（与关总闸等价，便于一键切回）
-  - `sandbox`（默认）：草稿 CRUD / save / run 放行；`promote`、`delete` 由 LTools 弹项目统一确认框（`ConfirmDialog`，经 `AiUi.Confirm` 从 MCP 线程投递到 UI 线程；无 Owner 时自动置顶）
-  - `full`：都放行（`promote` 仍写审计）
+- **只有一个开关** `Enabled`（默认 **true**）：开着 = agent 能读正式库、写草稿、试运行；关掉 = 连不上。
+- **没有** `AllowWrites` / `ApprovalMode`（原「只读 / 沙箱 / 全部放行」三档已删）：真正的边界是「AI 碰不到正式库」，
+  写草稿可丢弃，不值得再设一道闸；`staging_run` 的真跑也没有确认框（运行指示器 + 停止热键 + 结束提示与面板 / 快捷键一致）。
 - 令牌：首次启用时生成 `lt_` + 32 字节随机串，只在设置页可见/可复制/可重置；比较用定长时间；**日志里永远打码**。
 - 绑定 `127.0.0.1`，校验 `Origin`/`Host`，拒绝非 `application/json`，请求体大小上限（如 1MB）。
 - 审计：每行 `时间 工具 draftId 结果 耗时`；不记 program 内容。
@@ -348,6 +339,9 @@ staging/
 
 ### 5.6 采纳（promote）
 
+**采纳不在工具面里**：AI 只写草稿，正式库（动作 / 子动作）对它只读。采纳只有一处实现
+`Features/Panel/StashOps.Promote`，由用户在面板左栏暂存区的卡片右键点。核心仍是：
+
 ```
 mode=new      → ActionDto { Id=ActionRegistry.NextId(), Name/Icon/Description 取 program,
                             Type=composite, Program=program.Clone() } → ConfigStore.AddAction
@@ -357,12 +351,14 @@ mode=replace  → 校验 draft.baseActionId 仍存在、baseSourceHash 未变（
 
 - 图片：草稿 `files/x.png` 整体复制进 `actions/<动作id>/files/`，步骤里的 `files/x.png` **原样保留**
   （P2 起，不再改写路径、也不再搬进 `resources/images`）。动作运行时以该动作的 `files/` 作为
-  `ResourceRoot`，所以引用一直有效；删动作时整个目录进 `trash/`，图片跟着走。其它类型文件 v1 直接拒绝
-  （`check` 就报错），避免出现没人回收的孤儿。
+  `ResourceRoot`，所以引用一直有效；删动作时整个目录进 `trash/`，图片跟着走。
 - 采纳顺序：先把 `files/` 复制进动作目录，再 `Save()` 落盘（复制失败就放弃采纳，不留悬空引用）；
   最后 `ImageLibrary.CollectGarbage()` 回收不再被引用的共享模板。
-- 采纳后 `draft.json.promotedActionId` 记下来，草稿列表显示「已采纳 → 动作名」，允许再次采纳（会新建/覆盖）。
-- 悬浮项 / 菜单组引用：v1 不自动挂到面板，采纳后由用户在动作管理页拖进面板（避免 AI 擅自改布局）。
+- 采纳后 `draft.json.promotedActionId` 记下来，草稿列表显示「已采纳 → 动作名」；第一项由此改叫「另存为新动作…」。
+- **「采纳到场景」**（菜单第二项）：采纳后把动作引用插进一个全局分组（子菜单 全局 › 场景 › 分组，插到末尾），
+  并把面板记成「下次打开停在动作页、滚到那个分组」（`SuperPanel.OpenOnGroup`）。已采纳过的那份**直接复用**
+  `promotedActionId` 指的动作，不造同名副本。链路走 `panel.op stashPromote`，复用 `ActionOpRequest.GroupId`。
+- 「只采纳」不自动挂面板（避免 AI / 一次点击擅自改布局）；要上板就用「采纳到场景」或磁贴右键的「粘贴到…」。
 
 ### 5.6.1 服务启停（`McpServer.Apply` / `Stop`）
 
@@ -386,7 +382,8 @@ mode=replace  → 校验 draft.baseActionId 仍存在、baseSourceHash 未变（
      - 让 agent 帮你连接：只读多行框 + `复制连接说明` + `隐藏令牌`，右上「方式」下拉在 **HTTP / stdio 两份提示词**之间切换。每份**只有一句提示词**——
        HTTP：地址 `http://127.0.0.1:<端口>/mcp`（Streamable HTTP、无状态）、令牌 `Authorization: Bearer <令牌>`（`X-LTools-Token` / `?token=` 备选）；
        stdio：命令 `"<exe>" --mcp-stdio`（command / args，桥自己读本机令牌，不需要 URL 和 Bearer）；
-       两版都以「接上后先 `ltools_health`，写动作前读 `docs_get("format")` 和 `units_list`，写完我去面板采纳」收尾。
+       两版**都只讲怎么连**：第一句「帮我把 LTools 的 MCP 服务接到你的客户端。」+ 地址 / 令牌或命令，
+       **末尾不留任何工作指令**（「先调 health / 读 format / 写完去采纳」都在 MCP server instructions 与知识包里）。
        **别再往里塞客户端 JSON 和逐条工作清单**（JSON 归「复制配置」，细节归知识包），改端口 / 重置令牌会重算；stdio 版没有令牌，`隐藏令牌` 置灰。
      - 知识包：路径、「重新生成知识包」、打开目录（内容太少，不单开一页）。
   2. **审计**：最近 20 条工具调用，5 列表格（时间 / 工具 / 草稿 / 结果 / 耗时，表头即 DataGrid 列头；行由 `AiAudit.TailEntries` 解析定宽日志得到），「打开审计日志」按钮看完整 `ai/audit.log`。
@@ -395,9 +392,10 @@ mode=replace  → 校验 draft.baseActionId 仍存在、baseSourceHash 未变（
     空态一句「暂存区是空的 / 让 AI 助手写一个动作…」。
   - 页头：标题 + 草稿数、刷新、更多（打开暂存目录 / 清空暂存区 / AI 接入设置）。
   - 单击卡片 → **直接运行**这份草稿（照 Quicker）；要改内容走右键「在编辑器中打开」。
-  - 右键卡片 → 在编辑器中打开 / 试运行 / 采纳为新动作（再采纳）/ 覆盖原动作（仅 `baseActionId` 的草稿）/ 打开草稿目录 / 删除草稿 / 刷新。
+  - 右键卡片 → 在编辑器中打开 / 试运行 / **采纳** / **采纳到场景**（全局 › 场景 › 分组）/ **覆盖「X」…**（仅 `baseActionId` 的草稿）/ 打开草稿目录 / 删除草稿 / 刷新。
   - 右键空白 → 刷新 / 打开暂存目录 / 清空暂存区 / AI 接入设置。
-  - 采纳（新建）不弹确认（点菜单就是确认），面板不关，页内卡片立刻变「已采纳」；两种采纳失败都用常驻提示（`ToastService`，按草稿 id 去重），不弹原生框。
+  - 采纳不弹确认（点菜单就是确认）；「采纳」留在暂存区、卡片变「已采纳」，「采纳到场景」收掉面板、下次打开停在那个分组。
+    两种采纳失败都用常驻提示（`ToastService`，按草稿 id 去重），不弹原生框。
   - 需要交互 / 确认的（编辑器、覆盖原动作、删除、清空、试运行的校验确认）**先关面板再弹**（隐藏的 Topmost 面板会让模态框闪黑并挡住长按右键手势）；读草稿失败的页内轻提示留着面板，确认框传 null Owner、靠 `ShouldTopmost` 自己置顶。
   - 面板可见时 1 秒轮询草稿目录，签名含 `program.json` / `files` 的写入时间（agent 直接改文件也能看到）。
 - 配置里 `LastNavPage` 仍是设置页的导航（存**具体子页** tag：`ai-connect` / `ai-audit`，旧值 `ai` / `superpanel` 与已并页的 `ai-prompt` / `ai-knowledge` / `ai-stash` 会自动归一到连接 / 常规）；

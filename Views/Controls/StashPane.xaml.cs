@@ -10,6 +10,7 @@ using LTools.Core;
 using LTools.Core.Actions;
 using LTools.Core.Ai;
 using LTools.Core.Link;
+using LTools.Config;
 using LTools.Features;
 using LTools.Features.Panel;
 using LTools.Views;
@@ -262,10 +263,13 @@ public sealed partial class StashPane : UserControl
         Add(menu, "复制 Id", () => ClipboardCopy.Text(meta.Id, "StashPane.CopyId"));
         menu.Items.Add(new Separator());
 
-        Add(menu, meta.Status == DraftStatus.promoted ? "再次采纳为新动作…" : "采纳为新动作…",
+        // 三项平级：采纳（只进动作库）/ 采纳到场景（顺手放上板）/ 覆盖来源动作。
+        // 已采纳过的一份，第一项变成「另存为新动作…」——「采纳到场景」会复用那一份，不会多造副本。
+        Add(menu, meta.Status == DraftStatus.promoted ? "另存为新动作…" : "采纳",
             () => Promote(meta.Id, "new"));
+        AddAdoptToScene(menu, meta);
         if (!string.IsNullOrWhiteSpace(meta.BaseActionId))
-            Add(menu, "覆盖原动作…", () => Promote(meta.Id, "replace"));
+            Add(menu, $"覆盖「{SourceName(meta)}」…", () => Promote(meta.Id, "replace"));
 
         menu.Items.Add(new Separator());
         Add(menu, "打开草稿目录", () => OpenPath(DraftStore.DirectoryOf(meta.Id)));
@@ -275,6 +279,57 @@ public sealed partial class StashPane : UserControl
 
         menu.Placement = PlacementMode.MousePoint;
         return menu;
+    }
+
+    /// <summary>「覆盖「X」…」里的 X：来源动作名（动作已删就用 Id）。</summary>
+    private static string SourceName(DraftMeta meta)
+    {
+        string id = meta.BaseActionId ?? "";
+        return ActionRegistry.FindById(id)?.Name ?? id;
+    }
+
+    /// <summary>
+    /// 「采纳到场景」：全局 › 场景（可嵌套子场景）› 分组。
+    /// **只列全局场景**——上下文场景换了窗口就看不见，会让人以为采纳失败；放进上下文请用磁贴右键的「粘贴到…」。
+    /// </summary>
+    private void AddAdoptToScene(ContextMenu menu, DraftMeta meta)
+    {
+        var scenes = PanelLibrary.Current.Global.Scenes;
+        if (scenes.Count == 0) return;
+
+        var root = MenuFx.Submenu(menu, "采纳到场景");
+        int added = 0;
+        foreach (var scene in scenes.Where(s => s.ParentId == null))
+            added += AppendSceneGroups(root, scene, scenes, meta.Id);
+
+        if (added == 0) menu.Items.Remove(root);
+    }
+
+    /// <summary>把一个场景（以及它的子场景）的分组挂到 <paramref name="parent"/> 下；返回加了几个分组项。</summary>
+    private int AppendSceneGroups(ItemsControl parent, PanelSceneDto scene,
+        IReadOnlyList<PanelSceneDto> all, string draftId)
+    {
+        var children = all.Where(s => s.ParentId == scene.Id).ToList();
+        if (scene.Groups.Count == 0 && children.Count == 0) return 0;
+
+        var node = MenuFx.Submenu(parent, scene.Name);
+        int added = 0;
+        foreach (var group in scene.Groups)
+        {
+            string groupId = group.Id;
+            var item = new MenuItem
+            {
+                Header = string.IsNullOrWhiteSpace(group.Name) ? "未分组" : group.Name,
+                ToolTip = $"全局 · {scene.Name}",
+            };
+            item.Click += (_, _) => Dispatcher.InvokeAsync(() => AdoptToScene(draftId, groupId));
+            node.Items.Add(item);
+            added++;
+        }
+
+        foreach (var child in children) added += AppendSceneGroups(node, child, all, draftId);
+        if (added == 0) parent.Items.Remove(node);
+        return added;
     }
 
     private ContextMenu BuildPageMenu()
@@ -361,6 +416,24 @@ public sealed partial class StashPane : UserControl
 
         StashOps.Promote(id, mode);
         Reload(force: true);
+    }
+
+    /// <summary>
+    /// 「采纳到场景」：面板先收掉（采纳完要去动作页看结果），并记成「下次打开停在那个分组」。
+    /// 已经采纳过的那一份由 <see cref="StashOps.Promote"/> 复用，不会多造一个同名动作。
+    /// </summary>
+    private void AdoptToScene(string id, string groupId)
+    {
+        Features.SuperPanel.Close();
+        Features.SuperPanel.OpenOnGroup(groupId);
+
+        if (PreviewMode)
+        {
+            PanelHostBridge.TryActionOp(new ActionOpRequest(PanelOps.StashPromote, Id: id, Kind: "new", GroupId: groupId));
+            return;
+        }
+
+        StashOps.Promote(id, "new", groupId);
     }
 
     private void DeleteDraft(string id)

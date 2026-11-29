@@ -289,7 +289,7 @@ internal static class Program
                     if (request.Method == McpMethods.Status)
                     {
                         return Task.FromResult(LinkMessage.Response(request, new McpState(
-                            Enabled: false, Port: 19000, AllowWrites: true, ApprovalMode: AiApprovalMode.sandbox,
+                            Enabled: false, Port: 19000,
                             Token: "lt_smoke", Running: false, RunningPort: 0, LastError: null)));
                     }
                     if (request.Method == McpMethods.Apply
@@ -297,13 +297,13 @@ internal static class Program
                     {
                         mcpApplied.TrySetResult(mcpApply);
                         return Task.FromResult(LinkMessage.Response(request, new McpState(
-                            mcpApply.Enabled, mcpApply.Port, mcpApply.AllowWrites, mcpApply.ApprovalMode,
+                            mcpApply.Enabled, mcpApply.Port,
                             "lt_smoke", Running: true, mcpApply.Port, LastError: null)));
                     }
                     if (request.Method == McpMethods.ResetToken)
                     {
                         return Task.FromResult(LinkMessage.Response(request, new McpState(
-                            Enabled: true, Port: 19000, AllowWrites: false, ApprovalMode: AiApprovalMode.readOnly,
+                            Enabled: true, Port: 19000,
                             Token: "lt_new", Running: true, RunningPort: 19000, LastError: null)));
                     }
                     if (request.Method == McpMethods.Knowledge)
@@ -580,13 +580,12 @@ internal static class Program
                 mcpState?.ToString());
 
             McpState? mcpAppliedBack = McpBridge.Apply(
-                new McpApplyRequest(true, 19100, false, AiApprovalMode.full), out string? mcpApplyError);
+                new McpApplyRequest(true, 19100), out string? mcpApplyError);
             Check("AI 保存请求送到了执行器", mcpAppliedBack != null, mcpApplyError);
 
             Task mcpApplyDone = await Task.WhenAny(mcpApplied.Task, Task.Delay(2000));
-            Check("执行器收到要保存的四项", ReferenceEquals(mcpApplyDone, mcpApplied.Task)
-                && mcpApplied.Task.Result is { Enabled: true, Port: 19100, AllowWrites: false }
-                && mcpApplied.Task.Result.ApprovalMode == AiApprovalMode.full,
+            Check("执行器收到要保存的开关与端口", ReferenceEquals(mcpApplyDone, mcpApplied.Task)
+                && mcpApplied.Task.Result is { Enabled: true, Port: 19100 },
                 ReferenceEquals(mcpApplyDone, mcpApplied.Task) ? null : "2 秒内没收到");
             Check("保存后回的是新状态（服务已按新端口起）",
                 mcpAppliedBack is { Running: true, RunningPort: 19100 }, mcpAppliedBack?.ToString());
