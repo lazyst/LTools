@@ -18,9 +18,9 @@ public sealed class FindWindowUnit : IStepUnit
         Inputs = new[]
         {
             new InputSpec("title", "标题包含", ValueKind.text,
-                Pickers: PickerKind.variable | PickerKind.window | PickerKind.inline | PickerKind.clear),
+                Pickers: PickerKind.variable | PickerKind.window | PickerKind.clear),
             new InputSpec("class", "类名", ValueKind.text,
-                Pickers: PickerKind.variable | PickerKind.windowClass | PickerKind.inline | PickerKind.clear),
+                Pickers: PickerKind.variable | PickerKind.windowClass | PickerKind.clear),
         },
         Outputs = new[]
         {
@@ -132,9 +132,9 @@ public sealed class OperateWindowUnit : IStepUnit
                     ("restore", []),
                     ("resize", ["x", "y", "w", "h"]))),
             new InputSpec("title", "标题包含", ValueKind.text,
-                Pickers: PickerKind.variable | PickerKind.window | PickerKind.inline | PickerKind.clear),
+                Pickers: PickerKind.variable | PickerKind.window | PickerKind.clear),
             new InputSpec("class", "类名", ValueKind.text,
-                Pickers: PickerKind.variable | PickerKind.windowClass | PickerKind.inline | PickerKind.clear),
+                Pickers: PickerKind.variable | PickerKind.windowClass | PickerKind.clear),
             new InputSpec("x", "X", ValueKind.number, InputEditor.number),
             new InputSpec("y", "Y", ValueKind.number, InputEditor.number),
             new InputSpec("w", "宽", ValueKind.number, InputEditor.number),

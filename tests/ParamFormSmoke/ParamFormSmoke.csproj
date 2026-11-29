@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    参数表单冒烟：「内联取值」移除之后的「▾ 来源」弹层与表单构造。
+    - 弹层里不能再出现「取值动作单元 / 改参数… / 切回文本」这三行（那是已删的第二种值态）。
+    - 值仍是两态：字面量 / 变量；整串 ${名} 存成 {"var":…}。
+    - 条件参数（flow.if）右侧值行按比较方式收起，构造不抛。
+    构建产品之后：cd tests\ParamFormSmoke; dotnet run
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>ParamFormSmoke</AssemblyName>
+    <RootNamespace>ParamFormSmoke</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="LTools">
+      <HintPath>..\..\bin\Debug\net10.0-windows10.0.19041.0\LTools.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+
+</Project>

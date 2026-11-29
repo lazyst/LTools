@@ -42,7 +42,7 @@
 
 | 单元 | 驱动键 | 选项数 | 被选项收起的参数 | 判定 |
 |---|---|---|---|---|
-| `flow.if` / `flow.while` / `flow.waitFor` | `op` | 19 | 11 | 三处共用同一张比较表，**是复用不是重复**；不拆 |
+| `flow.if` / `flow.while` | `op` | 19 | 11 | 两处共用同一张比较表，**是复用不是重复**；不拆 |
 | `data.list` | `operation` | 13 | 21 | 同一份列表的查询 / 变换 / 聚合；不拆 |
 | `text.process` | `operation` | 12 | 23 | 同上；`split` / `join` 方向相反但靠 `text` / `list` 两个输入键区分，摘要能读懂 |
 | `input.mouse` | `operation` | 11 | 29 | 积木式坐标操作，共用 `x` / `y` / 按钮；不拆 |

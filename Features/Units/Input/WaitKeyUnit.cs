@@ -28,7 +28,7 @@ public sealed class WaitKeyUnit : IStepUnit
         Inputs = new[]
         {
             new InputSpec("keys", "按键", ValueKind.text, InputEditor.text,
-                Pickers: PickerKind.variable | PickerKind.keys | PickerKind.inline | PickerKind.clear,
+                Pickers: PickerKind.variable | PickerKind.keys | PickerKind.clear,
                 Description: "留空 = 任意键；写法同「模拟按键」：f2 / ctrl+s / esc / enter"),
             new InputSpec("swallow", "吞掉这个键", ValueKind.@bool, InputEditor.boolean,
                 Default: Value.FromBool(true), Advanced: true,

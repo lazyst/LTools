@@ -37,7 +37,7 @@ public sealed class ExplorerUnit : IStepUnit
                 Labels: OperationLabels),
             new InputSpec("path", "文件 / 文件夹", ValueKind.text, InputEditor.file, Required: true,
                 Pickers: PickerKind.variable | PickerKind.file | PickerKind.folder
-                    | PickerKind.inline | PickerKind.clear,
+                    | PickerKind.clear,
                 Description: "「定位文件」填文件路径（资源管理器会选中它）；「打开文件夹」填目录，或填文件由本步取它所在目录"),
         },
         Outputs = new[]

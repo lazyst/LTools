@@ -76,7 +76,7 @@ public static string DefaultWorkdir() => Directory.Exists(DataRoot) ? DataRoot
   `resources/` 下两个目录由备份 `.ltbak` 一起打包，`actions/` 也总是进备份，无需额外处理。
 - **动作目录孤儿图**：启动时 `Core/Storage/OrphanFiles.Collect` 扫 `actions/<id>/files/` 的图片，
   没有任何 `image` 参数引用的移进 `trash/<时间戳>/orphans/<id>/`（只搬不删）。只看
-  `ActionDto.Program`；出现 `${变量}` / `{"var": …}` / 内联取值这类动态引用时整个动作跳过。
+  `ActionDto.Program`；出现 `${变量}` / `{"var": …}` 这类动态引用时整个动作跳过。
 
 ---
 

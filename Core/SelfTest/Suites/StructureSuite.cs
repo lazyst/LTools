@@ -236,13 +236,6 @@ internal static class StructureSuite
         Check.True(variable.Frozen, "变量引用冻结");
         Check.Equal("n", variable.Read(() => StepArg.FromText("x"))?.VariablePath, "冻结时读回原引用");
 
-        // 取值动作单元：冻结，且原样返回同一个对象。
-        StepArg inline = StepArg.FromInline(Step.Of("data.time"));
-        var inlineState = new ArgFreezeState(inline);
-        Check.True(inlineState.Frozen, "取值冻结");
-        Check.True(ReferenceEquals(inline, inlineState.Read(() => StepArg.FromText("x"))),
-            "冻结时返回同一个引用对象");
-
         // 点「改用固定值」之后：读控件当前值，引用丢掉。
         variable.Thaw();
         Check.False(variable.Frozen, "解冻后不再冻结");
@@ -258,11 +251,6 @@ internal static class StructureSuite
     {
         Check.Equal("变量 ${n}", ArgFreeze.Source(StepArg.FromVar("n")), "变量的来源文案");
         Check.Equal("固定值", ArgFreeze.Source(StepArg.FromText("x")), "字面量的来源文案");
-
-        string inline = ArgFreeze.Source(StepArg.FromInline(Step.Of("data.time")));
-        Check.Contains(inline, "取值「", "取值的来源文案");
-        Check.Contains(inline, "」", "取值文案要收口，别把整句话拼坏");
-        Check.False(inline.Contains("${", StringComparison.Ordinal), "取值不是变量，不该带 ${}");
     }
 
     // ============ 失败分类（P5：retryOn / 提示文案） ============

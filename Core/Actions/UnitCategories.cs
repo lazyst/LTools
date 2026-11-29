@@ -1,7 +1,7 @@
 namespace LTools.Core.Actions;
 
 /// <summary>
-/// 动作单元的分类顺序（编辑器左栏与「内联取值」下拉共用一份）。
+/// 动作单元的分类顺序（编辑器左栏 / 分类导航 / 知识包共用一份）。
 /// </summary>
 /// <remarks>
 /// <para>

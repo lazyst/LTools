@@ -100,7 +100,7 @@ internal static class PanelDrop
 
     /// <summary>
     /// 面板里已经有动作的路径（用来去重）：扫所有动作的 <c>file.openFile</c> / <c>file.explorer</c>，
-    /// 只认**字面量**路径；带变量 / 内联取值的算不出来，当没有。
+    /// 只认**字面量**路径；带变量的算不出来，当没有。
     /// </summary>
     public static HashSet<string> ExistingPaths()
     {

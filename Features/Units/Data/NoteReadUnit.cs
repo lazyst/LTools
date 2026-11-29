@@ -18,7 +18,7 @@ public sealed class NoteReadUnit : IStepUnit
         Inputs = new[]
         {
             new InputSpec("category", "分类", ValueKind.text,
-                Pickers: PickerKind.variable | PickerKind.noteCategory | PickerKind.inline | PickerKind.clear),
+                Pickers: PickerKind.variable | PickerKind.noteCategory | PickerKind.clear),
             new InputSpec("filter", "关键字", ValueKind.text,
                 Description: "匹配标题或正文（包含即可，忽略大小写）；留空 = 该分类最近修改的一条"),
         },

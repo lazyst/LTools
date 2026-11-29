@@ -26,7 +26,7 @@ namespace LTools.Core.Actions;
 /// </code>
 /// <para>
 /// 参数值：文本写成 JSON 字符串（<c>"a\nb"</c>，换行 / 引号自动转义）、数字与布尔直接写、
-/// 列表 / 对象写紧凑 JSON、<c>${名字}</c> 是变量引用、<c>@{单元 key=值}</c> 是内联取值；
+/// 列表 / 对象写紧凑 JSON、<c>${名字}</c> 是变量引用；
 /// 不带引号的裸词按「数字 → true / false → 文本」依次尝试。
 /// </para>
 /// <para>
@@ -76,7 +76,7 @@ public static class StepText
         }
     }
 
-    /// <summary>一行里的「单元 + 参数 + 输出 + 属性」（内联取值复用，那时不带注释）。</summary>
+    /// <summary>一行里的「单元 + 参数 + 输出 + 属性」。</summary>
     private static void WriteHead(Step step, StringBuilder sb, bool comment)
     {
         sb.Append(step.Unit.Length == 0 ? "?" : step.Unit);
@@ -146,12 +146,6 @@ public static class StepText
         {
             case StepArgKind.variable:
                 sb.Append("${").Append(arg.VariablePath).Append('}');
-                break;
-
-            case StepArgKind.inline:
-                sb.Append("@{");
-                if (arg.InlineStep != null) WriteHead(arg.InlineStep, sb, comment: false);
-                sb.Append('}');
                 break;
 
             default:
@@ -550,7 +544,7 @@ public static class StepText
         }
     }
 
-    /// <summary>读一个参数值（字面量 / 变量 / 内联取值）。</summary>
+    /// <summary>读一个参数值（字面量 / 变量）。</summary>
     private static bool TryReadArg(string body, ref int i, out StepArg? arg, out string? error)
     {
         arg = null;
@@ -591,22 +585,6 @@ public static class StepText
                 return false;
             }
             arg = StepArg.FromVar(path);
-            return true;
-        }
-
-        if (c == '@' && i + 1 < body.Length && body[i + 1] == '{')
-        {
-            if (!TryReadInline(body, ref i, out string inner))
-            {
-                error = "内联取值缺少收尾的 }";
-                return false;
-            }
-            if (!TryParseStep(inner, out Step inline, out string? innerError))
-            {
-                error = "内联取值：" + innerError;
-                return false;
-            }
-            arg = StepArg.FromInline(inline);
             return true;
         }
 
@@ -671,44 +649,6 @@ public static class StepText
         {
             return false;
         }
-    }
-
-    /// <summary>读 <c>@{…}</c> 里那段（不含外层括号）。</summary>
-    private static bool TryReadInline(string s, ref int i, out string inner)
-    {
-        i += 2;
-        int start = i;
-        int depth = 1;
-        bool inString = false;
-
-        while (i < s.Length)
-        {
-            char c = s[i];
-            if (inString)
-            {
-                if (c == '\\') { i += 2; continue; }
-                if (c == '"') inString = false;
-                i++;
-                continue;
-            }
-
-            if (c == '"') { inString = true; i++; continue; }
-            if (c == '{') depth++;
-            else if (c == '}')
-            {
-                depth--;
-                if (depth == 0)
-                {
-                    inner = s[start..i];
-                    i++;
-                    return true;
-                }
-            }
-            i++;
-        }
-
-        inner = "";
-        return false;
     }
 
     /// <summary>读一段配平的 JSON（<c>[...]</c> 或 <c>{...}</c>，引号里的括号不算）。</summary>

@@ -67,7 +67,7 @@ internal sealed class ActionRunState
     private readonly record struct StepFrame(string Path, string Label, string UnitKey, string UnitName, long Started);
 
     /// <summary>
-    /// 进入一步（用于慢步骤看门狗）；嵌套调用（子动作 / 内联取值）只报最里面那一步。
+    /// 进入一步（用于慢步骤看门狗）；嵌套调用（子动作）只报最里面那一步。
     /// 没开看门狗时不做任何记录。
     /// </summary>
     public void PushStep(string path, string label, IStepUnit unit)

@@ -70,7 +70,7 @@ public sealed class StepContext
 
     internal ActionRunState State { get; }
 
-    /// <summary>写出一个输出；如果步骤没有把它映射到变量，则什么也不做（内联取值时收集起来）。</summary>
+    /// <summary>写出一个输出；如果步骤没有把它映射到变量，则什么也不做。</summary>
     public void SetOutput(string key, Value value) => _emit(key, value ?? Value.Empty);
 
     /// <summary>该输出是否映射到了变量（循环动作单元可用它避免无意义的赋值）。</summary>
@@ -128,9 +128,6 @@ public sealed class StepContext
 
     /// <summary>调用一个子动作（输入按变量名从 <paramref name="args"/> 取，输出按步骤 out 映射写回）。</summary>
     public void RunSubAction(string id, StepArgs args) => Engine.RunSubAction(this, id, args);
-
-    /// <summary>求值一个内联取值步骤。</summary>
-    public Value EvaluateInline(Step step) => Engine.EvaluateInline(step, this);
 
     /// <summary>重新求值当前步骤的参数（条件循环每轮都要重新取值）。</summary>
     internal StepArgs ResolveArgs() =>

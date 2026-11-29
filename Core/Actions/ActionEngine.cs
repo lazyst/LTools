@@ -403,39 +403,6 @@ public sealed class ActionEngine
         }
     }
 
-    /// <summary>求值一个内联取值步骤（Pure 动作单元）。</summary>
-    internal Value EvaluateInline(Step step, StepContext parent)
-    {
-        var unit = _registry.Get(step.Unit);
-        if (unit.Spec.Kind != UnitKind.pure)
-            throw new ActionException(
-                $"「{unit.Spec.Name}」不是取值动作单元，不能内联在值的位置");
-
-        var collected = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase);
-        var ctx = parent.ForStep(step, step.Out, (key, value) => collected[key] = value);
-        var args = ResolveArgs(step, unit.Spec, ctx);
-
-        parent.State.EnterStep();
-        try
-        {
-            unit.Execute(ctx, args);
-        }
-        catch (Exception ex) when (ex is not ActionAbortedException)
-        {
-            throw new ActionException($"取值「{unit.Spec.Name}」失败：{ex.Message}", ex);
-        }
-
-        if (collected.TryGetValue("value", out var structured)) return structured;
-
-        if (unit.Spec.Outputs.Count > 0 &&
-            collected.TryGetValue(unit.Spec.Outputs[0].Key, out var first))
-            return first;
-
-        if (collected.Count > 0) return collected.Values.First();
-
-        throw new ActionException($"取值动作单元「{unit.Spec.Name}」没有返回结果");
-    }
-
     internal StepArgs ResolveArgs(Step step, UnitSpec spec, StepContext ctx)
     {
         var values = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase);
@@ -544,32 +511,12 @@ public sealed class ActionEngine
     {
         foreach (var step in steps)
         {
-            var unit = _registry.Get(step.Unit);
-
-            foreach (var arg in step.In.Values)
-                if (arg.Kind == StepArgKind.inline)
-                    ValidateInline(arg.InlineStep!);
+            _ = _registry.Get(step.Unit);   // 未知动作单元在这里就报，别留到运行时
 
             ValidateSteps(step.Body);
             ValidateSteps(step.Then);
             ValidateSteps(step.Else);
         }
-    }
-
-    private void ValidateInline(Step step)
-    {
-        var unit = _registry.Get(step.Unit);
-        if (unit.Spec.Kind != UnitKind.pure)
-            throw new ActionException(
-                $"「{unit.Spec.Name}」不是取值动作单元，不能内联在值的位置");
-
-        // 内联取值只是一次算值，带子步骤同样没人执行（与步骤层的规则一致）。
-        if (StepBody.Problem(step, unit.Spec) is string inlineBody)
-            throw new ActionException(inlineBody);
-
-        foreach (var arg in step.In.Values)
-            if (arg.Kind == StepArgKind.inline)
-                ValidateInline(arg.InlineStep!);
     }
 
     private static void SeedVariables(IEnumerable<VariableDef> variables, VariableScope scope)

@@ -18,14 +18,13 @@ using Microsoft.Win32;
 namespace LTools.Views;
 
 /// <summary>
-/// 弹层里的一行（条目 / 分组标题 / 分隔线）：建行、高亮、上下移动、
-/// 按搜索词过滤与面包屑。
+/// 弹层里的一行（条目 / 分组标题 / 分隔线）：建行、高亮、上下移动与按搜索词过滤。
 /// </summary>
 public partial class ValueField
 {
     // ============ 菜单行 ============
 
-    private void AddHeader(string text, int page)
+    private void AddHeader(string text)
     {
         var label = new TextBlock
         {
@@ -36,10 +35,10 @@ public partial class ValueField
         };
         var host = new Border { Child = label };
         MenuList.Children.Add(host);
-        _rows.Add(new MenuRow(host, MenuRowKind.header, page));
+        _rows.Add(new MenuRow(host, MenuRowKind.header));
     }
 
-    private void AddSeparator(int page)
+    private void AddSeparator()
     {
         var host = new Border
         {
@@ -48,11 +47,10 @@ public partial class ValueField
             Background = (Brush)FindResource("BorderBrush"),
         };
         MenuList.Children.Add(host);
-        _rows.Add(new MenuRow(host, MenuRowKind.separator, page));
+        _rows.Add(new MenuRow(host, MenuRowKind.separator));
     }
 
-    private void AddItem(string glyph, string label, string detail, string search, Action run,
-        int page = 0, bool nav = false)
+    private void AddItem(string glyph, string label, string detail, string search, Action run)
     {
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) });
@@ -99,7 +97,7 @@ public partial class ValueField
             Background = Brushes.Transparent,
             Cursor = Cursors.Hand,
         };
-        var row = new MenuRow(host, MenuRowKind.item, page, search, run, nav);
+        var row = new MenuRow(host, MenuRowKind.item, search, run);
         host.MouseEnter += (_, _) => SetActive(row);
         host.MouseLeftButtonUp += (_, e) =>
         {
@@ -111,13 +109,11 @@ public partial class ValueField
         _rows.Add(row);
     }
 
-    /// <summary>
-    /// 执行一行：换页项（导航）保持弹层打开、就地换页；其余先关（紧接着可能弹对话框 / 框选）。
-    /// </summary>
+    /// <summary>执行一行：先关弹层（紧接着可能弹对话框 / 框选），再跑。</summary>
     private void Activate(MenuRow row)
     {
         if (row.Invoke == null) return;
-        if (!row.Nav) CloseMenuImmediately();
+        CloseMenuImmediately();
         row.Invoke();
     }
 
@@ -156,10 +152,7 @@ public partial class ValueField
 
     private void Search_Changed(object sender, TextChangedEventArgs e) => ApplyFilter(SearchBox.Text);
 
-    /// <summary>
-    /// 按当前页 / 搜索词决定哪些行可见：没搜索时只看当前页；**搜索时跨页匹配**
-    /// （在「取值动作单元」页也能直接搜到变量和选择方式）。
-    /// </summary>
+    /// <summary>按搜索词决定哪些行可见；没搜索时全显示。</summary>
     private void ApplyFilter(string query)
     {
         query = (query ?? "").Trim();
@@ -170,14 +163,10 @@ public partial class ValueField
         {
             if (!row.IsItem) continue;
 
-            bool visible = searching
-                ? row.Search.Contains(query, StringComparison.OrdinalIgnoreCase)
-                : row.Page == (_showingUnits ? 1 : 0);
-
-            // 「取值动作单元…」是换页入口：只在主列表、且没搜索时出现（搜索时动作单元自己就在结果里）。
-            if (row.Nav) visible = !searching && !_showingUnits;
-
-            row.Host.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+            row.Host.Visibility = !searching
+                || row.Search.Contains(query, StringComparison.OrdinalIgnoreCase)
+                    ? Visibility.Visible
+                    : Visibility.Collapsed;
         }
 
         // 标题 / 分隔线都是一段的分界：到下一个分界之前有可见条目才显示。
@@ -195,18 +184,7 @@ public partial class ValueField
             seen = false;
         }
 
-        UpdateCrumb();
         MoveActive(1);
-    }
-
-    /// <summary>面包屑：主列表写「来源」，二级页写「取值动作单元」并露出返回。</summary>
-    private void UpdateCrumb()
-    {
-        CrumbText.Text = _showingUnits ? "取值动作单元" : "来源";
-        BackButton.Visibility = _showingUnits ? Visibility.Visible : Visibility.Collapsed;
-        SearchBox.ToolTip = _showingUnits
-            ? "在取值动作单元里搜索（会连变量一起找）；点 ‹ 返回"
-            : "搜索变量、选择方式、取值动作单元";
     }
 
     private void Search_PreviewKeyDown(object sender, KeyEventArgs e)

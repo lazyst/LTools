@@ -299,7 +299,7 @@ staging/
 8. `files/` 里引用的图片不存在；引用了草稿外的绝对路径给警告
 9. 子动作调用指向不存在的 `SubActions` / 全局 `subactions`
 10. 宏引用不存在
-11. 内联 Pure 动作单元不能是 `action` 类型（会阻塞取值）
+11. 参数里内联了动作单元（`{"unit": …}` 已移除，要取值就写成单独一步、`out` 到变量）
 12. 预算：步数 / 嵌套深度 / 循环无界（`flow.while` 没有超时）给警告
 13. `out` 的键必须是该动作单元声明的输出键（拼错 = error：运行时只按动作单元自己调的键写入，
     映射里多出来的键永远匹配不上，变量一直停在默认值）；列表 / 对象输出写进数字 / 布尔变量 = warning
@@ -451,7 +451,8 @@ mode=replace  → 校验 draft.baseActionId 仍存在、baseSourceHash 未变（
 ```
 你是 LTools 动作编写助手。只能通过 staging_* 工具产出草稿，永远不要试图改正式动作。
 动作 = { name, icon, description, variables[], steps[] }；步骤 = { unit, in{}, out{}, body/then/else }。
-参数三态：字面量（文本支持 ${变量} 模板）/ {"var":"名字"} / 内联取值动作单元 {"unit":..., "in":{...}}。
+参数两态：字面量（文本支持 ${变量} 模板）/ {"var":"名字"}；参数里不能内联动作单元，
+      要先取一个值就写成一步、把它 out 到变量，下一步引用那个变量。
 流程：units_list → units_get → staging_create → staging_write → staging_check（改到 ok）→
       staging_save → staging_run（可选）→ 交给用户点「采纳」。
 找不到能力就说不支持，不要臆造动作单元键。

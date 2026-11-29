@@ -141,7 +141,7 @@ internal static class KnowledgePack
         md.AppendLine("> 本文件由 LTools 从 `StepRegistry` 自动生成，**不要手改**；升级后可能整份重写。");
         md.AppendLine("> 只需要查某个动作单元时，用 `ltools_units_get(key)` 拿它的完整规格；这里适合整段读 / grep。");
         md.AppendLine();
-        md.AppendLine($"共 {units.Count} 个动作单元。`pure` = 取值动作单元，可以内联在参数或条件里；`action` = 有副作用的普通步骤。");
+        md.AppendLine($"共 {units.Count} 个动作单元。`pure` = 取值动作单元（只算值、没有副作用，写成一步把结果 `out` 到变量）；`action` = 有副作用的普通步骤。");
         md.AppendLine();
         md.AppendLine("有选项参数的动作单元会先给一张「选项 → 生效参数」表；参数表的「可见条件」列写 " +
                       "`operation in (drag)` 这种形式。**只填当前选项那一行需要的参数**——" +
@@ -172,7 +172,7 @@ internal static class KnowledgePack
         md.AppendLine($"### `{spec.Key}` — {spec.Name}");
         md.AppendLine();
 
-        string flags = $"分类：{spec.Category} · 种类：{(spec.Kind == UnitKind.pure ? "pure（取值，可内联）" : "action（普通步骤）")}";
+        string flags = $"分类：{spec.Category} · 种类：{(spec.Kind == UnitKind.pure ? "pure（只算值）" : "action（普通步骤）")}";
         if (spec.Body == BodyKind.body) flags += " · 子步骤：`body`";
         else if (spec.Body == BodyKind.thenElse) flags += " · 子步骤：`then` / `else`";
         if (spec.DynamicInputs) flags += " · 允许声明之外的参数（按变量名传值）";
@@ -358,26 +358,26 @@ internal static class KnowledgePack
   `retry`（失败后最多再试几次，默认 0）+ `retryDelayMs`（两次尝试之间等多少毫秒，默认 500）。
   循环步骤（`flow.repeat` / `flow.forEach` / `flow.while`）另有一个参数 `intervalMs`（每轮间隔：两轮之间等多少毫秒，
   `0` = 不等；最后一轮跑完、或本轮「跳出循环」之后都不再等）——**要让循环慢下来用它，别指望 `delayMs`。**
-  「窗口 / 文字还没出来」这类问题优先用它，别手搭「循环 + 延迟 + 计数」；不想重试某一步而想等条件成立，
-  用 `flow.waitFor`（条件 + `timeoutMs` + `intervalMs`，输出 `ok` / `elapsed`）。
+  「窗口 / 文字还没出来」这类问题优先用它，别手搭「循环 + 延迟 + 计数」；找图 / 找文字 / 等窗口本身就有
+  `timeoutMs`（`-1` = 一直等到找到）与「直到找到」，其它条件用 `flow.repeat` + `flow.delay` + `flow.if` + `flow.break` 轮询。
 - 步骤执行前，`out` 映射到的变量会先被清成**该输出类型的零值**（`bool` → false、`number` → 0、
   `list` → 空、`object` → 空、`text` → 空）。所以「这次 operation 没写」的输出读到的是空值，
   不是上一步留下的旧值；参数在清空之前求值，`${同一个变量}` 当输入照常能读到旧值。
 
-## 2. 参数三态
+## 2. 参数两态
 
-`in` 里的每个值只有三种写法：
+`in` 里的每个值只有两种写法：
 
 ```json
 { "text": "字面量，支持 ${变量}" }
 { "text": { "var": "变量名" } }
-{ "text": { "unit": "screen.findText", "in": { "text": "确定" }, "out": { "x": "x" } } }
 ```
 
 - 字面量：字符串 / 数字 / 布尔 / 数组 / 对象。**文本里的 `${变量}` 会在运行时求值**（`$$` 转义成 `$`）。
   **整串只有一个 `${名字}` 时等同于 `{"var": "名字"}`**：拿到的是变量本身，列表 / 对象不会被压成文本；只有夹在文本里（`"共 ${count} 项"`）才是拼接。
 - `{"var": "名字"}`：与整串 `${名字}` 等价（写哪个都行），路径可写 `a.b[0]`。
-- `{"unit": ..., "in": {...}}`：内联一个 **pure** 取值动作单元，`action` 动作单元不能内联。
+- **要先取一个值再当参数，就把它写成单独一步**：`{"unit": "screen.findText", "in": {...}, "out": {"x": "foundX"}}`，
+  下一步用 `{"var": "foundX"}` 引用。参数里**不能**内联动作单元。
 - 例外：`Raw: true` 的代码参数（`script.ahk` 的 `code`）原样传入，里面的 `${…}` 不要求值。
 
 ### 2.1 参数类型与隐式转换
@@ -459,10 +459,10 @@ internal static class KnowledgePack
 - **字面量**类型不符（写死的字符串 / 数字 / 布尔）；枚举值不在 `options` 里
   - `${变量}` / `{"var":…}` **不**在这里查类型：运行时按参数声明类型转换（见 §2.1），
     「文本数字喂数字参数」是合法写法，不用先转一次
-- **枚举 / 多选参数写了变量或取值**：这两类只能填确定的值（要按条件选不同值，用 `flow.if` 分支写两套步骤）
+- **枚举 / 多选参数写了变量**：这两类只能填确定的值（要按条件选不同值，用 `flow.if` 分支写两套步骤）
 - `${变量}` 引用了未声明的变量
 - **`out` 的键不是该动作单元声明的输出键**（拼错时运行不会写任何东西，变量一直停在默认值）
-- 条件运算符 / 正则无效；子动作 / 宏不存在；内联了 `action` 动作单元；引用了不存在的草稿图片
+- 条件运算符 / 正则无效；子动作 / 宏不存在；参数里内联了动作单元；引用了不存在的草稿图片
 
 `warning`（不拦，但值得改）：
 

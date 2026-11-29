@@ -92,7 +92,7 @@ public sealed class ProcessUnit : IStepUnit
         Inputs = new[]
         {
             new InputSpec("name", "进程名", ValueKind.text, Required: true,
-                Pickers: PickerKind.variable | PickerKind.process | PickerKind.inline | PickerKind.clear),
+                Pickers: PickerKind.variable | PickerKind.process | PickerKind.clear),
             new InputSpec("operation", "操作", ValueKind.text, InputEditor.enumList,
                 Required: true, Default: Value.FromText("count"), Options: Operations),
         },

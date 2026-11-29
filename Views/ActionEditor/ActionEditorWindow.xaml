@@ -680,16 +680,10 @@
                     </StackPanel>
                     </ScrollViewer>
 
-                    <!-- 步骤参数抽屉：面包屑（可点回上一级）+ 表单本体（StepFormView）。
+                    <!-- 步骤参数抽屉：表单本体（StepFormView）。
                          表单与 StepEditorDialog 是同一份控件，这里只是换个宿主。 -->
                     <Grid x:Name="ParamsPage" Grid.Row="1" Visibility="Collapsed">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="*"/>
-                        </Grid.RowDefinitions>
-                        <StackPanel x:Name="DrawerBreadcrumb" Orientation="Horizontal"
-                                    Margin="12,0,12,4" Visibility="Collapsed"/>
-                        <ContentControl x:Name="DrawerHost" Grid.Row="1"/>
+                        <ContentControl x:Name="DrawerHost"/>
                     </Grid>
                 </Grid>
             </Border>

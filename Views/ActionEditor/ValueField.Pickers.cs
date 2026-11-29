@@ -107,7 +107,6 @@ public partial class ValueField
 
     private void RecordKey()
     {
-        _inline = null;
         HotkeyCapture.SetHotkey(KeyBox, "");
         KeyPopup.IsOpen = true;
         Dispatcher.BeginInvoke(new Action(() => KeyBox.Focus()), DispatcherPriority.Input);

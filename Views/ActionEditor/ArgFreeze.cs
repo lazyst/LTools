@@ -15,8 +15,8 @@ namespace LTools.Views;
 /// 只有真机点一遍才能验证。现在收成这个纯逻辑类：自测直接断言「三个状态 × 读回值 × 解冻后」。
 /// </para>
 /// <para>
-/// 三态指 <see cref="StepArgKind"/>：<see cref="StepArgKind.literal"/>（可编辑）、
-/// <see cref="StepArgKind.variable"/> 与 <see cref="StepArgKind.inline"/>（冻结）。
+/// 两态指 <see cref="StepArgKind"/>：<see cref="StepArgKind.literal"/>（可编辑）、
+/// <see cref="StepArgKind.variable"/>（冻结）。
 /// </para>
 /// </remarks>
 internal sealed class ArgFreezeState
@@ -113,11 +113,10 @@ internal static class ArgFreeze
         return new FrozenEditor(panel, () => state.Read(literalRead));
     }
 
-    /// <summary>「这个值从哪儿来」：<c>变量 ${x}</c> / <c>取值「截图」</c>。</summary>
+    /// <summary>「这个值从哪儿来」：<c>变量 ${x}</c> / <c>固定值</c>。</summary>
     public static string Source(StepArg arg) => arg.Kind switch
     {
         StepArgKind.variable => "变量 ${" + arg.VariablePath + "}",
-        StepArgKind.inline => "取值「" + StepSummary.Title(arg.InlineStep?.Unit ?? "") + "」",
         _ => "固定值",
     };
 }

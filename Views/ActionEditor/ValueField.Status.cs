@@ -19,7 +19,7 @@ namespace LTools.Views;
 
 /// <summary>
 /// 输入框下方那一行状态说明：该填什么 / 来自变量 X（类型 · 第 2 步写）/
-/// 取值还缺哪些必填参数 / 「这里写的是文本，不是变量」。
+/// 「这里写的是文本，不是变量」。
 /// </summary>
 public partial class ValueField
 {
@@ -37,19 +37,6 @@ public partial class ValueField
 
         string hint = _spec == null ? "" : InputHint.Of(_spec);
         StatusText.ToolTip = hint.Length > 0 ? hint : null;
-
-        if (_inline != null)
-        {
-            var spec = StepRegistry.Default.TryGet(_inline.Unit, out var unit) ? unit.Spec : null;
-            string name = spec?.Name ?? _inline.Unit;
-            var missing = MissingRequired(_inline, spec);
-            StatusText.Text = missing.Count > 0
-                ? $"取值：{name} · 还缺必填参数：{string.Join("、", missing)}"
-                : spec is { Inputs.Count: > 0 }
-                    ? $"取值：{name} · 点 ▾ 里的「改参数…」调整它"
-                    : $"取值：{name}（不需要参数）";
-            return;
-        }
 
         if (_boundVariable != null)
         {
@@ -99,27 +86,6 @@ public partial class ValueField
         {
             return "";
         }
-    }
-
-    /// <summary>
-    /// 取值动作单元还缺哪些必填参数：新用户从状态行就知道要先去点「改参数…」，
-    /// 而不是运行到一半才发现没填。
-    /// </summary>
-    private static List<string> MissingRequired(Step step, UnitSpec? spec)
-    {
-        var missing = new List<string>();
-        if (spec == null) return missing;
-
-        foreach (var input in spec.Inputs)
-        {
-            if (!input.Required) continue;
-            // 有默认值的参数没填也能跑（引擎回落到 Default），不算「还缺」。
-            if (input.Default != null) continue;
-            if (!StepSummary.IsVisible(input, step, spec)) continue;
-            if (!step.In.TryGetValue(input.Key, out var arg) || arg.IsEmpty) missing.Add(input.Label);
-        }
-
-        return missing;
     }
 
     private IReadOnlyList<VariableInfo> VariableInfos()

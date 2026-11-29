@@ -35,14 +35,12 @@ internal sealed record StepChoice(string Value, string Label, string Group = "")
 /// 菜单里只列这个参数适用的项（由 <see cref="InputSpec.PickerSet"/> 决定），不适用的根本不出现。
 /// </para>
 /// <para>
-/// 值语义没变，仍是 <see cref="StepArg"/> 的三态：字面量（可含 <c>${变量}</c>）、变量引用、
-/// 内联取值步骤。所以引擎、摘要、校验都不用改。
+/// 值语义没变，仍是 <see cref="StepArg"/> 的两态：字面量（可含 <c>${变量}</c>）、变量引用。
 /// </para>
 /// </remarks>
 public partial class ValueField : UserControl
 {
     private bool _loading;
-    private Step? _inline;
     private Value? _listLiteral;
     private InputSpec? _spec;
 
@@ -51,7 +49,6 @@ public partial class ValueField : UserControl
 
     private readonly List<MenuRow> _rows = new();
     private MenuRow? _active;
-    private bool _showingUnits;
 
     /// <summary>
     /// 弹层打开期间挂上的宿主窗口：<c>StaysOpen=True</c> 之后关闭由我们自己管
@@ -62,16 +59,14 @@ public partial class ValueField : UserControl
     /// <summary>当前是否被标成「必填但还空着」（改动内容后自动恢复）。</summary>
     private bool _missing;
 
-    /// <summary>菜单里一行：条目 / 分组标题 / 分隔线；<c>Page</c> 0 = 主列表、1 = 取值动作单元。</summary>
+    /// <summary>菜单里一行：条目 / 分组标题 / 分隔线。</summary>
     private enum MenuRowKind { item, header, separator }
 
     private sealed record MenuRow(
         Border Host,
         MenuRowKind Kind,
-        int Page,
         string Search = "",
-        Action? Invoke = null,
-        bool Nav = false)
+        Action? Invoke = null)
     {
         public bool IsItem => Kind == MenuRowKind.item;
     }
@@ -84,11 +79,7 @@ public partial class ValueField : UserControl
         {
             if (e.Key == Key.Escape) KeyPopup.IsOpen = false;
         }), handledEventsToo: true);
-        Menu.Closed += (_, _) =>
-        {
-            DetachMenuWindow();
-            _showingUnits = false;
-        };
+        Menu.Closed += (_, _) => DetachMenuWindow();
     }
 
     /// <summary>值变化（宿主用它刷新可见性 / 摘要 / 保存状态）。</summary>
@@ -113,14 +104,14 @@ public partial class ValueField : UserControl
         set
         {
             _spec = value;
-            Pickers = value?.PickerSet ?? (PickerKind.variable | PickerKind.inline | PickerKind.clear);
+            Pickers = value?.PickerSet ?? (PickerKind.variable | PickerKind.clear);
             ApplySpec();
         }
     }
 
     /// <summary>可用来源；默认由 <see cref="Spec"/> 推。</summary>
     public PickerKind Pickers { get; private set; } =
-        PickerKind.variable | PickerKind.inline | PickerKind.clear;
+        PickerKind.variable | PickerKind.clear;
 
     /// <summary>期望类型；数字 / 开关的字面量按它转换。</summary>
     public ValueKind? Type { get; set; }
@@ -146,7 +137,7 @@ public partial class ValueField : UserControl
     /// </summary>
     public bool VariableNameMode { get; set; }
 
-    /// <summary>内联取值编辑时可见的子动作库与变量（宿主透传）。</summary>
+    /// <summary>编辑器里可见的子动作库与变量（宿主透传）。</summary>
     internal ActionProgram? Program { get; set; }
 
     internal Func<IEnumerable<string>>? VariableNameSource { get; set; }
@@ -168,8 +159,6 @@ public partial class ValueField : UserControl
     {
         get
         {
-            if (_inline != null) return StepArg.FromInline(_inline);
-
             string text = (Box.Text ?? "").Trim();
 
             if (VariableNameMode)
@@ -206,7 +195,6 @@ public partial class ValueField : UserControl
         get => Box.Text ?? "";
         set
         {
-            _inline = null;
             _boundVariable = null;
             _listLiteral = null;
             Box.Text = value ?? "";
@@ -217,7 +205,6 @@ public partial class ValueField : UserControl
     /// <summary>把光标放进输入框（宿主打开对话框时用）。</summary>
     public void FocusEditor()
     {
-        // 输入框永远在（内联取值时是只读描述），点它就能切回写字。
         Box.Focus();
     }
 

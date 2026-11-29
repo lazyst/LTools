@@ -330,7 +330,7 @@ public partial class ActionEditorWindow
 
     /// <summary>
     /// 变量名在步骤里的引用：<b>写入</b> = <see cref="Step.Out"/> 映射到这个变量，
-    /// <b>读取</b> = 参数文本里的 <c>${名}</c>、变量取值、内联取值里的引用。
+    /// <b>读取</b> = 参数文本里的 <c>${名}</c>、变量取值。
     /// </summary>
     private (int Reads, int Writes) ReferenceStats(string name)
     {
@@ -347,7 +347,6 @@ public partial class ActionEditorWindow
         foreach (StepArg arg in step.In.Values) ScanArgReferences(arg, name, ref reads);
     }
 
-    /// <summary>内联取值步骤自己的输出变量不算「这个动作里的写入」，只继续找它读的变量。</summary>
     private static void ScanArgReferences(StepArg arg, string name, ref int reads)
     {
         switch (arg.Kind)
@@ -357,9 +356,6 @@ public partial class ActionEditorWindow
                 break;
             case StepArgKind.variable:
                 if (NameEquals(PathBase(arg.VariablePath), name)) reads++;
-                break;
-            case StepArgKind.inline when arg.InlineStep != null:
-                foreach (StepArg nested in arg.InlineStep.In.Values) ScanArgReferences(nested, name, ref reads);
                 break;
         }
     }
@@ -413,9 +409,6 @@ public partial class ActionEditorWindow
                     }
                     break;
                 }
-                case StepArgKind.inline when arg.InlineStep != null:
-                    RenameInStep(arg.InlineStep, oldName, newName, ref count);
-                    break;
             }
         }
     }

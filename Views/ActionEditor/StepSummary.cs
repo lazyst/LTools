@@ -75,7 +75,6 @@ internal static class StepSummary
         return arg.Kind switch
         {
             StepArgKind.variable => "${" + arg.VariablePath + "}",
-            StepArgKind.inline => Title(arg.InlineStep?.Unit ?? ""),
             _ => Quote(arg.Literal.AsText()),
         };
     }
@@ -89,8 +88,8 @@ internal static class StepSummary
     }
 
     /// <summary>
-    /// 枚举参数的摘要文本：字面量翻成中文名，变量 / 内联取值原样显示
-    /// （它们运行期才知道值，翻不了也不该翻）。
+    /// 枚举参数的摘要文本：字面量翻成中文名，变量原样显示
+    /// （运行期才知道值，翻不了也不该翻）。
     /// </summary>
     private static string OptionText(InputSpec input, StepArg arg) =>
         arg.Kind == StepArgKind.literal
@@ -202,19 +201,7 @@ internal static class StepSummary
         bool negate = step.In.TryGetValue("negate", out var n)
             && n.Kind == StepArgKind.literal
             && n.Literal.AsBool();
-        text = negate ? "非（" + text + "）" : text;
-
-        // 等待条件：补上「最多等多久」，否则摘要跟「如果」长得一样。
-        if (step.Unit != "flow.waitFor") return text;
-
-        string wait = step.In.TryGetValue("timeoutMs", out var t)
-            && t.Kind == StepArgKind.literal
-            ? t.Literal.AsText()
-            : "10000";
-
-        return double.TryParse(wait, NumberStyles.Float, CultureInfo.InvariantCulture, out double ms)
-            ? $"{text}（最多等 {ms / 1000:0.#} 秒）"
-            : $"{text}（最多等 {wait} 毫秒）";
+        return negate ? "非（" + text + "）" : text;
     }
 
     // —— VisibleWhen ——

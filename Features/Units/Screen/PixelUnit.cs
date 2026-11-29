@@ -18,9 +18,9 @@ public sealed class PixelUnit : IStepUnit
         Inputs = new[]
         {
             new InputSpec("x", "X", ValueKind.number, InputEditor.number, Required: true,
-                Pickers: PickerKind.variable | PickerKind.point | PickerKind.inline | PickerKind.clear),
+                Pickers: PickerKind.variable | PickerKind.point | PickerKind.clear),
             new InputSpec("y", "Y", ValueKind.number, InputEditor.number, Required: true,
-                Pickers: PickerKind.variable | PickerKind.point | PickerKind.inline | PickerKind.clear),
+                Pickers: PickerKind.variable | PickerKind.point | PickerKind.clear),
         },
         Outputs = new[]
         {

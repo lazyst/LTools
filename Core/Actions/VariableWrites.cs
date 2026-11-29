@@ -15,7 +15,7 @@ namespace LTools.Core.Actions;
 /// </para>
 /// <para>
 /// 设置变量的名字是**字面量**（<see cref="InputEditor.variable"/> 在文本类型下按名字存）；
-/// 写成变量 / 内联取值 / 带 <c>${…}</c> 的模板时运行期才知道写进哪个变量，这里认不出来，交给运行时。
+/// 写成变量 / 带 <c>${…}</c> 的模板时运行期才知道写进哪个变量，这里认不出来，交给运行时。
 /// </para>
 /// </remarks>
 internal static class VariableWrites
@@ -45,7 +45,7 @@ internal static class VariableWrites
 
     /// <summary>
     /// 改名同步：把「设置变量」的目标名一起改掉（输出映射由调用方自己改）。
-    /// 返回改动处数（0 / 1）；名字是变量 / 内联取值的动态目标不动。
+    /// 返回改动处数（0 / 1）；名字是变量的动态目标不动。
     /// </summary>
     public static int RenameTarget(Step step, string oldName, string newName)
     {

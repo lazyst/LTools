@@ -298,6 +298,18 @@ dotnet run                                # 69 条，约 12 秒
 ⑩ 完整创建：把 ⑨ 的表单结果交给 `PanelActionOps.AddSimple`，断言动作进了分组、
 动作体是一步「打开文件」、`actions/<id>/action.json` 真的落盘。
 
+### `ParamFormSmoke`（参数表单：「内联取值」移除后的两态与来源弹层）
+
+```powershell
+cd tests\ParamFormSmoke
+dotnet run                                # 14 条，约 2 秒
+```
+
+真开一扇 `StepEditorDialog`（`file.openFile`，带临时数据根与真资源字典），断言值只剩两态：
+变量读回 `{"var":"who"}` 且输入框显示 `${who}`、字面量原样；点「▾ 来源」弹层能打开，里面
+**只有**「文件… / 清空」，不再有「取值动作单元… / 改参数… / 切回文本」三条（那是已删的第二种值态）。
+再建一份 `flow.if` 表单，确认构造与读值都不抛。
+
 ### `TableSmoke`（表格识别 `screen.table`）
 
 ```powershell

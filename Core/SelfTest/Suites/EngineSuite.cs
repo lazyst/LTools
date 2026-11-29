@@ -49,11 +49,6 @@ internal static class EngineSuite
         cases.Add(new("engine", "重试条件：不在范围不重试", RetryOnSkips));
         cases.Add(new("engine", "重试条件：空 = 任何失败", RetryOnEmptyRetriesAny));
         cases.Add(new("engine", "上一次失败的步骤", LastErrorStepRecorded));
-        cases.Add(new("engine", "等待条件立即成立", WaitForImmediate));
-        cases.Add(new("engine", "等待条件每轮重新取值", WaitForReevaluates));
-        cases.Add(new("engine", "等待条件超时", WaitForTimeout));
-        cases.Add(new("engine", "等待条件：-1 一直等到成立、0 只判断一次", WaitForUnlimited));
-        cases.Add(new("engine", "干跑里条件不成立不算失败", WaitForDryRun));
         cases.Add(new("engine", "等待窗口：至少填标题或类名", WindowWaitNeedsTarget));
         cases.Add(new("engine", "等待窗口：等不到不算失败", WindowWaitMissingIsNotFailure));
         cases.Add(new("engine", "等待窗口：干跑不真的等", WindowWaitDryRunDoesNotBlock));
@@ -801,118 +796,6 @@ internal static class EngineSuite
         Check.Equal("未找到", result.Variables["why"].AsText(), "失败性质");
     }
 
-    // ============ 等待条件（flow.waitFor，P2） ============
-
-    private static void WaitForImmediate()
-    {
-        Step step = Step.Of("flow.waitFor")
-            .With("left", StepArg.FromText("abc"))
-            .WithText("op", "contains")
-            .With("right", StepArg.FromText("b"))
-            .With("timeoutMs", StepArg.FromNumber(1000))
-            .Output("ok", "waitOk")
-            .Output("elapsed", "waited");
-
-        ActionRunResult result = Run(Program(step));
-
-        Check.True(result.Ok, "条件本来就成立应立即成功：" + result.Error);
-        Check.True(result.Variables["waitOk"].AsBool(), "输出 ok = true");
-        Check.True(result.Variables["waited"].AsNumber() >= 0, "输出等了多少毫秒");
-        Check.Equal(1, result.Steps, "只算一步");
-    }
-
-    private static void WaitForReevaluates()
-    {
-        int tick = 0;
-        var counter = new FakeUnit("test.tick", "递增", UnitKind.pure,
-            outputs: new[] { new OutputSpec("value", "值", ValueKind.number) },
-            run: (ctx, _) => ctx.SetOutput("value", Value.FromNumber(++tick)));
-
-        Step inline = Step.Of("test.tick");
-        Step step = Step.Of("flow.waitFor")
-            .With("left", StepArg.FromInline(inline))
-            .WithText("op", "greaterOrEqual")
-            .With("right", StepArg.FromNumber(3))
-            .With("timeoutMs", StepArg.FromNumber(2000))
-            .With("intervalMs", StepArg.FromNumber(20))
-            .Output("ok", "waitOk");
-
-        ActionRunResult result = Run(Program(step), TestRegistry.Create(counter));
-
-        Check.True(result.Ok, "条件在超时前应成立：" + result.Error);
-        Check.True(counter.Calls >= 3, $"条件每轮都应重新求值（取值执行了 {counter.Calls} 次）");
-        Check.True(result.Variables["waitOk"].AsBool(), "输出 ok = true");
-    }
-
-    private static void WaitForTimeout()
-    {
-        Step step = Step.Of("flow.waitFor")
-            .WithText("left", "a")
-            .WithText("op", "equals")
-            .WithText("right", "b")
-            .With("timeoutMs", StepArg.FromNumber(150))
-            .With("intervalMs", StepArg.FromNumber(50))
-            .Output("ok", "waitOk");
-
-        ActionRunResult result = Run(Program(step));
-
-        Check.False(result.Ok, "一直不成立应超时失败");
-        Check.Contains(result.Error, "超时");
-        Check.False(result.Variables["waitOk"].AsBool(), "超时时也要把 ok = false 写进变量");
-    }
-
-    /// <summary>
-    /// 「最多等」是三值：<c>-1</c> = 一直等到成立（按停止热键结束）、<c>0</c> = 只判断一次。
-    /// 老实现 `Math.Clamp(…, 0, 1 小时)` 会把 -1 悄悄变成 0，写「一直等」的步骤当场失败。
-    /// </summary>
-    private static void WaitForUnlimited()
-    {
-        int tick = 0;
-        var counter = new FakeUnit("test.tick", "递增", UnitKind.pure,
-            outputs: new[] { new OutputSpec("value", "值", ValueKind.number) },
-            run: (ctx, _) => ctx.SetOutput("value", Value.FromNumber(++tick)));
-
-        Step waiting = Step.Of("flow.waitFor")
-            .With("left", StepArg.FromInline(Step.Of("test.tick")))
-            .WithText("op", "greaterOrEqual")
-            .With("right", StepArg.FromNumber(3))
-            .With("timeoutMs", StepArg.FromNumber(-1))
-            .With("intervalMs", StepArg.FromNumber(20))
-            .Output("ok", "waitOk");
-
-        ActionRunResult unlimited = Run(Program(waiting), TestRegistry.Create(counter));
-
-        Check.True(unlimited.Ok, "-1 应一直等到条件成立：" + unlimited.Error);
-        Check.True(counter.Calls >= 3, $"应等到第 3 轮（取值执行了 {counter.Calls} 次）");
-        Check.True(unlimited.Variables["waitOk"].AsBool(), "输出 ok = true");
-
-        Step once = Step.Of("flow.waitFor")
-            .WithText("left", "a")
-            .WithText("op", "equals")
-            .WithText("right", "b")
-            .With("timeoutMs", StepArg.FromNumber(0))
-            .Output("ok", "waitOk");
-
-        ActionRunResult single = Run(Program(once));
-
-        Check.False(single.Ok, "0 = 只判断一次，不成立就失败");
-        Check.Contains(single.Error, "只判断了一次");
-    }
-
-    private static void WaitForDryRun()
-    {
-        Step step = Step.Of("flow.waitFor")
-            .WithText("left", "a")
-            .WithText("op", "equals")
-            .WithText("right", "b")
-            .With("timeoutMs", StepArg.FromNumber(5000))
-            .Output("ok", "waitOk");
-
-        ActionRunResult result = Run(Program(step), null, new ActionRunOptions { DryRun = true });
-
-        Check.True(result.Ok, "干跑里条件不成立不该算失败（也不该真的等 5 秒）：" + result.Error);
-        Check.False(result.Variables["waitOk"].AsBool(), "ok = false");
-    }
 
     // ============ 等待窗口（window.wait，P5-B） ============
 

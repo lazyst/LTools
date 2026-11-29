@@ -8,7 +8,7 @@ namespace LTools.Features;
 /// </summary>
 /// <remarks>
 /// 路径在动作体的步骤参数里（启动程序 / 运行命令 / 用默认程序打开文件）。
-/// 只认字面量参数：变量 / 内联取值的实际值要运行后才知道。
+/// 只认字面量参数：变量的实际值要运行后才知道。
 /// </remarks>
 internal static class ActionReferences
 {

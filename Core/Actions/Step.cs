@@ -14,32 +14,30 @@ public enum FailMode
     @continue,
 }
 
-/// <summary>一个参数值的来源：字面量 / 变量 / 内联取值动作单元。</summary>
+/// <summary>一个参数值的来源：字面量 / 变量。</summary>
 [JsonConverter(typeof(JsonStringEnumConverter))]
 public enum StepArgKind
 {
     literal,
     variable,
-    inline,
 }
 
 /// <summary>
-/// 参数值。JSON 三态：
+/// 参数值。JSON 两态：
 /// <list type="bullet">
 /// <item><c>"文本"</c> / <c>42</c> / <c>true</c> / 数组 / 对象 — 字面量（文本支持 <c>${...}</c> 模板）</item>
 /// <item><c>{"var": "name"}</c> — 取变量（保留类型）</item>
-/// <item><c>{"unit": "screen.findImage", "in": {...}}</c> — 内联 Pure 动作单元</item>
 /// </list>
+/// 要「先用一个动作单元算出值再当参数」就写一步，把结果 <c>out</c> 到变量，这里引用那个变量。
 /// </summary>
 [JsonConverter(typeof(StepArgConverter))]
 public sealed class StepArg
 {
-    private StepArg(StepArgKind kind, Value? literal = null, string? variable = null, Step? inline = null)
+    private StepArg(StepArgKind kind, Value? literal = null, string? variable = null)
     {
         Kind = kind;
         Literal = literal ?? Value.Empty;
         VariablePath = variable ?? "";
-        InlineStep = inline;
     }
 
     public StepArgKind Kind { get; }
@@ -50,17 +48,13 @@ public sealed class StepArg
     /// <summary>变量路径（<see cref="StepArgKind.variable"/>），支持 <c>a.b[0]</c>。</summary>
     public string VariablePath { get; }
 
-    /// <summary>内联的取值步骤（<see cref="StepArgKind.inline"/>）。</summary>
-    public Step? InlineStep { get; }
-
     /// <summary>
-    /// 「等于没填」：空文本、空变量名、没挂取值步骤。
-    /// 必填校验与「取值动作单元还缺哪些参数」共用这一条，别各写一套。
+    /// 「等于没填」：空文本、空变量名。
+    /// 必填校验共用这一条，别各写一套。
     /// </summary>
     public bool IsEmpty => Kind switch
     {
         StepArgKind.variable => VariablePath.Trim().Length == 0,
-        StepArgKind.inline => InlineStep == null,
         _ => Literal.Kind == ValueKind.text && Literal.AsText().Length == 0,
     };
 
@@ -74,15 +68,10 @@ public sealed class StepArg
 
     public static StepArg FromVar(string path) => new(StepArgKind.variable, variable: path);
 
-    public static StepArg FromInline(Step step) =>
-        new(StepArgKind.inline, inline: step ?? throw new ArgumentNullException(nameof(step)));
-
-    /// <summary>深拷贝（内联步骤递归复制；字面量值本身不可变，直接共享）。</summary>
+    /// <summary>深拷贝（字面量值本身不可变，直接共享）。</summary>
     public StepArg Clone() => Kind switch
     {
         StepArgKind.variable => new StepArg(StepArgKind.variable, variable: VariablePath),
-        StepArgKind.inline => new StepArg(StepArgKind.inline,
-            inline: InlineStep?.Clone() ?? throw new ActionException("内联取值步骤为空")),
         _ => new StepArg(StepArgKind.literal, literal: Literal),
     };
 
@@ -97,8 +86,6 @@ public sealed class StepArg
     {
         StepArgKind.literal => renderLiteral ? RenderLiteral(Literal, ctx.Scope) : Literal,
         StepArgKind.variable => ctx.Scope.Resolve(VariablePath),
-        StepArgKind.inline => ctx.EvaluateInline(InlineStep
-            ?? throw new ActionException("内联取值步骤为空")),
         _ => Value.Empty,
     };
 
@@ -131,8 +118,7 @@ public sealed class StepArg
     public override string ToString() => Kind switch
     {
         StepArgKind.literal => $"\"{Literal.AsText()}\"",
-        StepArgKind.variable => "${" + VariablePath + "}",
-        _ => InlineStep?.Unit ?? "<inline>",
+        _ => "${" + VariablePath + "}",
     };
 }
 
@@ -311,11 +297,9 @@ public sealed class StepArgConverter : JsonConverter<StepArg>
         }
 
         if (root.TryGetProperty("unit", out _))
-        {
-            var step = root.Deserialize<Step>(options);
-            if (step == null) throw new JsonException("内联取值步骤为空");
-            return StepArg.FromInline(step);
-        }
+            throw new JsonException(
+                "参数里的 {\"unit\": …} 是已移除的「内联取值」：把它挪成独立的一步，" +
+                "结果用 out 写进变量，这里改成 {\"var\": \"变量名\"}");
 
         // 其余对象整体当字面量对象
         return StepArg.FromValue(ValueJsonConverter.FromElement(root));
@@ -329,10 +313,6 @@ public sealed class StepArgConverter : JsonConverter<StepArg>
                 writer.WriteStartObject();
                 writer.WriteString("var", value.VariablePath);
                 writer.WriteEndObject();
-                break;
-
-            case StepArgKind.inline:
-                JsonSerializer.Serialize(writer, value.InlineStep, options);
                 break;
 
             default:

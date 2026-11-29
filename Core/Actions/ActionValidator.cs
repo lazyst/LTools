@@ -44,7 +44,7 @@ internal sealed class ActionValidationResult
 /// <para>
 /// 规则来自 <see cref="UnitSpec"/> 的机器可读元数据（不是另写一份 YAML）：未知动作单元 / 未知参数、
 /// 必填缺失（只对 <see cref="VisibleWhen"/> 判定为可见的参数，与引擎 / 参数对话框同一条规则）、
-/// 字面量类型、枚举值、变量引用、条件运算符 / 正则、子动作与宏引用、内联取值动作单元、预算。
+/// 字面量类型、枚举值、变量引用、条件运算符 / 正则、子动作与宏引用、预算。
 /// </para>
 /// <para>
 /// 校验器<b>不执行</b>动作，也不做会阻塞的事（宏 / 子动作只读文件）。
@@ -463,42 +463,15 @@ internal static class ActionValidator
         if (arg.Kind == StepArgKind.variable)
             CheckVariable(arg.VariablePath, issuePath, label, input, produced, issues, isOutput: false);
 
-        // 内联取值动作单元
-        if (arg.Kind == StepArgKind.inline)
-        {
-            if (arg.InlineStep == null)
-            {
-                issues.Add(new ActionIssue(issuePath, label, step.Unit, input.Key,
-                    "内联取值步骤为空", IssueSeverity.error));
-                return;
-            }
-
-            if (!StepRegistry.Default.TryGet(arg.InlineStep.Unit, out var inlineUnit))
-            {
-                issues.Add(new ActionIssue(issuePath, label, arg.InlineStep.Unit, input.Key,
-                    $"内联取值引用了未知动作单元：{arg.InlineStep.Unit}", IssueSeverity.error));
-            }
-            else if (inlineUnit.Spec.Kind != UnitKind.pure)
-            {
-                issues.Add(new ActionIssue(issuePath, label, arg.InlineStep.Unit, input.Key,
-                    $"「{inlineUnit.Spec.Name}」不是取值动作单元，不能内联在值的位置", IssueSeverity.error));
-            }
-            else
-            {
-                ValidateStep(program, arg.InlineStep, issuePath, label, 1, produced, resourceRoot, draftCheck,
-                    allowReturn, resolveSubAction, issues);
-            }
-        }
-
         // 选项 / 多选参数只能存确定的值：编辑器的下拉与勾选组只认字面量，
-        // 用变量 / 取值驱动时那一行只能整行置灰（要靠「改用固定值」才能改）。
+        // 用变量驱动时那一行只能整行置灰（要靠「改用固定值」才能改）。
         // 这条按 error 拦，和 docs/PARAM_FORM.md 的决策 2 对齐。
         if (arg.Kind != StepArgKind.literal && input.Editor is InputEditor.enumList or InputEditor.flags)
         {
             string shape = input.Editor == InputEditor.enumList ? "选项" : "多选";
             issues.Add(new ActionIssue(issuePath, label, step.Unit, input.Key,
                 $"「{input.Label}」是{shape}参数，只能是确定的值；" +
-                "用变量 / 取值会让这一步在编辑器里没法显示和修改（要按条件选不同值请用「如果」）",
+                "用变量会让这一步在编辑器里没法显示和修改（要按条件选不同值请用「如果」）",
                 IssueSeverity.error));
         }
 

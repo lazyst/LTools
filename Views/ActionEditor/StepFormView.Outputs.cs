@@ -54,7 +54,7 @@ public partial class StepFormView
         }
 
         // 没有输出就别留一个空白的「输出变量」区（内置功能 / 没选子动作的调用子动作）。
-        OutputSection.Visibility = _inline || _outputs.Count + _dynamicOutputs.Count == 0
+        OutputSection.Visibility = _outputs.Count + _dynamicOutputs.Count == 0
             ? Visibility.Collapsed
             : Visibility.Visible;
         UpdateOutputHeader();

@@ -180,7 +180,7 @@ staging/  ai/  macros/  subactions/  速记/  logs/  ocr-models/   不变
   导出先写 `.part-*` 再替换，失败不留半个 zip。
 - **启动孤儿检查**：`Core/Storage/OrphanFiles.Collect`（`ConfigStore.Initialize` 里调用）扫
   `actions/<id>/files/` 的图片，把没有任何 `image` 参数引用的移进 `trash/<时间戳>/orphans/<id>/`（只搬不删）。
-  只处理有 `Program` 的动作；出现 `${变量}` / `{"var": …}` / 内联取值这类动态引用时整个动作跳过。
+  只处理有 `Program` 的动作；出现 `${变量}` / `{"var": …}` 这类动态引用时整个动作跳过。
 - **导出单个动作**：`BackupService.ExportAction` 打一个 `.ltact`（`manifest.json` + `action.json` + `files/…`），
   入口在面板磁贴右键与「动作管理」磁贴右键（`PanelActionOps.Export`，后台导出 + toast 报路径）。
 

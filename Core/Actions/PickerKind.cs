@@ -59,23 +59,20 @@ public enum PickerKind
     /// <summary>剪贴板历史里的一条记录（填它的 Id）。</summary>
     clipboardRecord = 1 << 15,
 
-    /// <summary>内联取值动作单元（读剪贴板 / 截图 / 找图…），运行到这里时现场取一个值。</summary>
-    inline = 1 << 16,
-
     /// <summary>清空当前值。</summary>
-    clear = 1 << 17,
+    clear = 1 << 16,
 
     /// <summary>
     /// 从候选列表里挑一项（按键 / 宏 / 子动作）。候选随用户数据变化（录了新宏、建了新子动作就变），
     /// 所以收进「▾ 来源 → 从列表选…」，不在行内再摆一个下拉。
     /// </summary>
-    choices = 1 << 18,
+    choices = 1 << 17,
 
     /// <summary>
     /// 在屏幕上点一个 UI Automation 控件，一次填好名称 / AutomationId / 控件类型 / 窗口类名
     /// （<c>ui.uia</c> 的定位条件）。见 <c>Views/ControlPickOverlay</c>。
     /// </summary>
-    control = 1 << 19,
+    control = 1 << 18,
 }
 
 /// <summary>没声明 <see cref="InputSpec.Pickers"/> 时，按编辑器形态推出的可用来源。</summary>
@@ -92,19 +89,19 @@ internal static class PickerDefaults
             // 按键 / 宏的候选会随用户数据变化：文本框 + ▾（从列表选…），不是纯枚举下拉。
             // 按键只要「一个键」（组合键的修饰键是另一个参数），所以不挂「录制按键」。
             InputEditor.key => PickerKind.variable | PickerKind.choices,
-            InputEditor.macro => PickerKind.variable | PickerKind.choices | PickerKind.inline,
+            InputEditor.macro => PickerKind.variable | PickerKind.choices,
             InputEditor.flags => PickerKind.none,
 
             // 「变量名」输入框：名字本身是数据，不能再嵌变量。
             InputEditor.variable when input.Type == ValueKind.text => PickerKind.none,
             InputEditor.variable => PickerKind.variable,
 
-            InputEditor.file => PickerKind.variable | PickerKind.file | PickerKind.inline,
-            InputEditor.folder => PickerKind.variable | PickerKind.folder | PickerKind.inline,
-            InputEditor.image => PickerKind.variable | PickerKind.image | PickerKind.inline,
-            InputEditor.region => PickerKind.variable | PickerKind.region | PickerKind.inline,
+            InputEditor.file => PickerKind.variable | PickerKind.file,
+            InputEditor.folder => PickerKind.variable | PickerKind.folder,
+            InputEditor.image => PickerKind.variable | PickerKind.image,
+            InputEditor.region => PickerKind.variable | PickerKind.region,
 
-            _ => PickerKind.variable | PickerKind.inline,
+            _ => PickerKind.variable,
         };
 
         return kind == PickerKind.none ? kind : kind | PickerKind.clear;

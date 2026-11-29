@@ -22,7 +22,7 @@ public sealed class OpenUrlUnit : IStepUnit
         Inputs = new[]
         {
             new InputSpec("url", "网址", ValueKind.text, InputEditor.text, Required: true,
-                Description: "完整网址，如 https://example.com；可写 ${变量} / 内联取值，也支持 mailto: 等系统协议"),
+                Description: "完整网址，如 https://example.com；可写 ${变量}，也支持 mailto: 等系统协议"),
         },
         Outputs = new[]
         {

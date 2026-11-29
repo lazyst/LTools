@@ -46,7 +46,7 @@ public sealed class ListUnit : IStepUnit
             new InputSpec("value", "值", Editor: InputEditor.text,
                 Description: "拆分时是要拆的文本；追加 / 查找时是那一项"),
             new InputSpec("separator", "分隔符", ValueKind.text,
-                Pickers: PickerKind.variable | PickerKind.separator | PickerKind.inline | PickerKind.clear,
+                Pickers: PickerKind.variable | PickerKind.separator | PickerKind.clear,
                 Default: Value.FromText(","),
                 Description: "拆分 / 拼接用的分隔符；换行写 \\n、制表符写 \\t，例如 , 或 \\r\\n"),
         },

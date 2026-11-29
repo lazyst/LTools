@@ -18,7 +18,7 @@ public sealed class TimeUnit : IStepUnit
         Inputs = new[]
         {
             new InputSpec("format", "格式", ValueKind.text,
-                Pickers: PickerKind.variable | PickerKind.timeFormat | PickerKind.inline | PickerKind.clear,
+                Pickers: PickerKind.variable | PickerKind.timeFormat | PickerKind.clear,
                 Default: Value.FromText("yyyy-MM-dd HH:mm:ss")),
             new InputSpec("offsetMs", "偏移毫秒", ValueKind.number, InputEditor.number,
                 Default: Value.FromNumber(0), Advanced: true),

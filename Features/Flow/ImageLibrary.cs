@@ -366,7 +366,7 @@ internal static class ImageLibrary
     {
         if (a == null) return;
 
-        // 所有动作单元的 image 参数（含嵌套块与内联取值步骤）
+        // 所有动作单元的 image 参数（含嵌套块）
         foreach (var step in ProgramWalker.AllSteps(a.Program))
             AddRef(ProgramWalker.LiteralText(step, "image"), live);
     }

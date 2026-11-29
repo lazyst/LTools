@@ -14,8 +14,8 @@ namespace LTools.Core.Storage;
 /// </summary>
 /// <remarks>
 /// <para>
-/// 引用来源是步骤的 <c>image</c> 参数（含嵌套块、内联取值步骤）。出现动态引用
-/// （<c>${变量}</c>、<c>{"var": …}</c>、内联取值动作单元）时**整个动作跳过**——算不准就不动它。
+/// 引用来源是步骤的 <c>image</c> 参数（含嵌套块）。出现动态引用
+/// （<c>${变量}</c>、<c>{"var": …}</c>）时**整个动作跳过**——算不准就不动它。
 /// </para>
 /// <para>
 /// 判定与运行期同一套路径语义：<c>files/x.png</c> 与裸 <c>x.png</c> 都先在本动作的
@@ -103,7 +103,7 @@ internal static class OrphanFiles
         foreach (var step in ProgramWalker.AllSteps(program))
         {
             if (!step.In.TryGetValue("image", out var arg)) continue;
-            if (arg.Kind != StepArgKind.literal) return false;   // 变量 / 内联取值：算不准
+            if (arg.Kind != StepArgKind.literal) return false;   // 变量：算不准
             string text = arg.Literal.AsText();
             if (text.Contains("${", StringComparison.Ordinal)) return false;
             if (!TryAddPath(text, referenced)) return false;     // 含 .. 之类不可信的路径

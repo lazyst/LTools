@@ -86,9 +86,6 @@ public partial class StepFormView
                 Margin = new Thickness(0, 0, 0, 4),
             });
         }
-
-        // 动态行是后建的：把宿主的内联取值钩子补上（为空时保持 null，退回弹窗口）。
-        RewireInlineEditors();
     }
 
     private FrameworkElement BuildRowFor(InputSpec spec, FrameworkElement editor)

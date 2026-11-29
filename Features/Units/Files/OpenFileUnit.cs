@@ -24,7 +24,7 @@ public sealed class OpenFileUnit : IStepUnit
         Inputs = new[]
         {
             new InputSpec("path", "文件", ValueKind.text, InputEditor.file, Required: true,
-                Description: "要打开的文件；可写数据根相对路径（如 resources\\报表.xlsx），或 ${变量} / 内联取值"),
+                Description: "要打开的文件；可写数据根相对路径（如 resources\\报表.xlsx），或 ${变量}"),
             new InputSpec("workdir", "工作目录", ValueKind.text, InputEditor.folder,
                 Description: "相对路径的解析起点，留空 = 数据根。要带命令行参数启动 .exe 请用「启动程序」"),
         },

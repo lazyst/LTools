@@ -12,8 +12,7 @@ namespace LTools.Views;
 /// <remarks>
 /// <para>
 /// 日常编辑走动作编辑器右栏的抽屉（<c>ActionEditorWindow.Drawer.cs</c>），不弹这个窗口；
-/// 它保留下来服务两类调用：<see cref="ValueField"/> 在抽屉之外（独立窗口里）编辑内联取值，
-/// 以及无头冒烟 / 未来别的宿主。
+/// 它保留下来服务无头冒烟 / 未来别的宿主。
 /// </para>
 /// <para>
 /// 表单本身不在这个文件里：<c>StepFormView.xaml(.cs)</c> 才是唯一实现，别在这里再写一份。
@@ -23,16 +22,16 @@ public partial class StepEditorDialog : Window
 {
     private readonly StepFormView _form;
 
-    public StepEditorDialog(Step step, bool inline = false,
+    public StepEditorDialog(Step step,
         ActionProgram? program = null, Func<IEnumerable<string>>? variableNames = null,
         string? resourceRoot = null, Func<IReadOnlyList<VariableInfo>>? variableInfos = null)
     {
         InitializeComponent();
         WindowChromeHelper.FixMaximize(this);
 
-        Title = inline ? "编辑取值" : "编辑步骤";
+        Title = "编辑步骤";
 
-        _form = new StepFormView(step, inline, program, variableNames, resourceRoot, variableInfos);
+        _form = new StepFormView(step, program, variableNames, resourceRoot, variableInfos);
         _form.Saved += () => DialogResult = true;
         _form.Cancelled += () => DialogResult = false;
         FormHost.Content = _form;

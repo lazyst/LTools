@@ -36,9 +36,9 @@ public sealed class WindowWaitUnit : IStepUnit
         Inputs = new[]
         {
             new InputSpec("title", "标题包含", ValueKind.text,
-                Pickers: PickerKind.variable | PickerKind.window | PickerKind.inline | PickerKind.clear),
+                Pickers: PickerKind.variable | PickerKind.window | PickerKind.clear),
             new InputSpec("class", "类名", ValueKind.text,
-                Pickers: PickerKind.variable | PickerKind.windowClass | PickerKind.inline | PickerKind.clear),
+                Pickers: PickerKind.variable | PickerKind.windowClass | PickerKind.clear),
             new InputSpec("timeoutMs", "最多等", ValueKind.number, InputEditor.number,
                 Default: Value.FromNumber(10_000),
                 Description: "最多等多久（毫秒）：0 = 只查一次；-1 = 一直等到出现（按停止热键结束）；最多 10 分钟"),

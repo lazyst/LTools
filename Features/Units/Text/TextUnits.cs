@@ -136,7 +136,7 @@ public sealed class ProcessTextUnit : IStepUnit
             new InputSpec("replace", "替换为", ValueKind.text,
                 Description: "替换成什么；留空 = 删掉"),
             new InputSpec("separator", "分隔符", ValueKind.text,
-                Pickers: PickerKind.variable | PickerKind.separator | PickerKind.inline | PickerKind.clear,
+                Pickers: PickerKind.variable | PickerKind.separator | PickerKind.clear,
                 Default: Value.FromText(","),
                 Description: "拆分 / 拼接用的分隔符；换行写 \\n、制表符写 \\t，例如 , 或 \\r\\n"),
             new InputSpec("start", "起始位置", ValueKind.number, InputEditor.number,

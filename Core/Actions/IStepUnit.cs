@@ -16,7 +16,7 @@ public interface IStepUnit
     void Execute(StepContext ctx, StepArgs args);
 }
 
-/// <summary>已解析的参数集合（字面量模板已渲染、变量已取值、内联取值已求值）。</summary>
+/// <summary>已解析的参数集合（字面量模板已渲染、变量已取值）。</summary>
 public sealed class StepArgs
 {
     private readonly Dictionary<string, Value> _values;

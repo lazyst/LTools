@@ -30,10 +30,6 @@ namespace LTools.Views;
 /// 不要 <c>DialogResult</c> / <c>Window.GetWindow</c> / <c>Close()</c>，
 /// 「保存 / 取消」一律通过 <see cref="Saved"/> / <see cref="Cancelled"/> 交给宿主处理。
 /// </para>
-/// <para>
-/// 内联取值由宿主下钻（<see cref="InlineEditor"/>）：抽屉里默认推入一层新表单并保留面包屑，
-/// 没接这个钩子（独立窗口）时退回弹一个 <see cref="StepEditorDialog"/>。
-/// </para>
 /// </remarks>
 public partial class StepFormView : UserControl
 {
@@ -45,7 +41,6 @@ public partial class StepFormView : UserControl
 
     private readonly Step _step;
     private readonly UnitSpec _spec;
-    private readonly bool _inline;
     private readonly List<Row> _rows = new();
     private readonly List<OutputRow> _outputs = new();
     private readonly List<(VariableDef Variable, ValueField Editor)> _dynamicInputs = new();
@@ -76,15 +71,15 @@ public partial class StepFormView : UserControl
     /// <summary>上一次生成动态输入 / 输出时用的子动作 Id（换了才重建）。</summary>
     private string _dynamicSubAction = "";
 
-    public StepFormView(Step step, bool inline = false,
+    public StepFormView(Step step,
         ActionProgram? program = null, Func<IEnumerable<string>>? variableNames = null,
         string? resourceRoot = null, Func<IReadOnlyList<VariableInfo>>? variableInfos = null)
     {
         InitializeComponent();
 
         // 必须在 BuildInputs 之前就位：「调用子动作」的子动作下拉、`InputEditor.variable`
-        // 的候选名、取值动作单元里再嵌一层编辑器都依赖它们。放在对象初始化器里会在构造
-        // 之后才赋值，表单已经按 null 建好（子动作就退化成只能手填 id 的空文本框）。
+        // 的候选名都依赖它们。放在对象初始化器里会在构造之后才赋值，表单已经按 null 建好
+        // （子动作就退化成只能手填 id 的空文本框）。
         Program = program;
         VariableNameSource = variableNames;
         VariableInfoSource = variableInfos;
@@ -92,7 +87,6 @@ public partial class StepFormView : UserControl
 
         _step = step.Clone();
         _spec = StepRegistry.Default.Get(_step.Unit).Spec;
-        _inline = inline;
 
         HeaderText.Text = _spec.Name;
         CategoryText.Text = _spec.Category ?? "";
@@ -106,12 +100,6 @@ public partial class StepFormView : UserControl
         BuildOutputs();
         BuildOptions();
 
-        if (inline)
-        {
-            OutputSection.Visibility = Visibility.Collapsed;
-            OptionSection.Visibility = Visibility.Collapsed;
-        }
-
         Loaded += (_, _) => FocusFirstEditor();
         PreviewKeyDown += StepFormView_PreviewKeyDown;
     }
@@ -121,35 +109,6 @@ public partial class StepFormView : UserControl
 
     /// <summary>用户按了「取消」（宿主负责关闭抽屉 / 窗口）。</summary>
     internal event Action? Cancelled;
-
-    /// <summary>
-    /// 宿主接管表单里某个参数的内联取值编辑：参数是「字段 / 当前内联步骤 / 参数标签」。
-    /// 抽屉接这个事件推入一层并保留面包屑；**为空时**让 <see cref="ValueField"/> 自己弹窗口
-    /// （模态壳 <see cref="StepEditorDialog"/> 就是这种情况）。
-    /// </summary>
-    internal Action<ValueField, Step, string>? InlineEditorRequested
-    {
-        get => _inlineHost;
-        set
-        {
-            _inlineHost = value;
-            RewireInlineEditors();
-        }
-    }
-
-    private Action<ValueField, Step, string>? _inlineHost;
-
-    /// <summary>
-    /// 把宿主钩子接到已经建好的每个值字段上（宿主通常在构造之后才挂钩子）。
-    /// 钩子为空时保持字段的 <c>InlineEditor</c> 为 null，<see cref="ValueField"/> 才会退回弹窗口。
-    /// </summary>
-    private void RewireInlineEditors()
-    {
-        foreach (Row row in _rows)
-            if (row.Editor.Field is { } field) field.InlineEditor = _inlineHost;
-
-        foreach (var (_, editor) in _dynamicInputs) editor.InlineEditor = _inlineHost;
-    }
 
     /// <summary>确定后的步骤（取消时为 null）。</summary>
     public Step? Result { get; private set; }
@@ -195,10 +154,10 @@ public partial class StepFormView : UserControl
     /// <summary>带类型 / 来源的变量表（▾ 菜单里显示「文本 · 第 2 步写」）。</summary>
     internal Func<IReadOnlyList<VariableInfo>>? VariableInfoSource { get; }
 
-    /// <summary>动作体（解析「本动作」子动作、内联取值编辑用，构造时就要给）。</summary>
+    /// <summary>动作体（解析「本动作」的子动作，构造时就要给）。</summary>
     internal ActionProgram? Program { get; }
 
-    /// <summary>草稿资源根（<c>staging/&lt;id&gt;/files</c>）：模板图缩略图与内联取值编辑器用它解析 <c>files/x.png</c>。</summary>
+    /// <summary>草稿资源根（<c>staging/&lt;id&gt;/files</c>）：模板图缩略图用它解析 <c>files/x.png</c>。</summary>
     internal string? ResourceRoot { get; }
 
 }

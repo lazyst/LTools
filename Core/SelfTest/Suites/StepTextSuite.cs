@@ -39,7 +39,8 @@ internal static class StepTextSuite
         Check.Equal(1, back[0].Then.Count, "满足时分支");
         Check.Equal(1, back[0].Else.Count, "否则分支");
         Check.Equal("带 \"引号\" 与\n换行", back[1].Note, "备注里的引号与换行应原样返回");
-        Check.Equal(StepArgKind.inline, back[3].In["value"].Kind, "内联取值应保留");
+        Check.Equal(StepArgKind.variable, back[3].In["value"].Kind, "变量引用应保留");
+        Check.Equal("v", back[3].In["value"].VariablePath, "变量名应原样返回");
     }
 
     private static void IndentError()
@@ -190,10 +191,13 @@ internal static class StepTextSuite
         loop.RetryDelayMs = 800;
         loop.Disabled = true;
 
-        Step inline = Step.Of("flow.set")
-            .WithText("name", "v")
-            .With("value", StepArg.FromInline(Step.Of("test.echo").WithText("text", "hi")));
+        Step withVariable = Step.Of("flow.set")
+            .WithText("name", "w")
+            .With("value", StepArg.FromVar("v"));
 
-        return new List<Step> { branch, loop, Step.Of("flow.delay").With("ms", StepArg.FromNumber(100)), inline };
+        return new List<Step>
+        {
+            branch, loop, Step.Of("flow.delay").With("ms", StepArg.FromNumber(100)), withVariable,
+        };
     }
 }

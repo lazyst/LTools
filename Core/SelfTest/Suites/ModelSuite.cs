@@ -11,7 +11,7 @@ internal static class ModelSuite
         cases.Add(new("model", "参数三态往返", ArgKindsRoundTrip));
         cases.Add(new("model", "整串变量写成字面量仍是字面量", LiteralVariableTextStaysLiteral));
         cases.Add(new("model", "空变量名报错", EmptyVariableNameFails));
-        cases.Add(new("model", "内联取值步骤往返", InlineStepRoundTrip));
+        cases.Add(new("model", "参数里的内联取值被拒绝", InlineArgRejected));
         cases.Add(new("model", "空值按空文本读", NullArgBecomesEmptyText));
         cases.Add(new("model", "不认识的键当对象字面量", UnknownObjectIsLiteral));
         cases.Add(new("model", "程序整体往返", ProgramRoundTrip));
@@ -58,25 +58,13 @@ internal static class ModelSuite
             "{\"var\": \"\"} 应报 JSON 错误");
     }
 
-    private static void InlineStepRoundTrip()
+    private static void InlineArgRejected()
     {
-        const string json = """
-        {
-          "unit": "flow.set",
-          "in": {
-            "name": "v",
-            "value": { "unit": "test.echo", "in": { "text": "hi" }, "out": { "text": "inline" } }
-          }
-        }
-        """;
-
-        Step step = JsonSerializer.Deserialize<Step>(json)!;
-        StepArg arg = step.In["value"];
-
-        Check.Equal(StepArgKind.inline, arg.Kind, "带 unit 的对象应读成内联取值");
-        Check.Equal("test.echo", arg.InlineStep?.Unit, "内联步骤的动作单元");
-        Check.Equal("inline", arg.InlineStep?.Out["text"], "内联步骤的输出映射");
-        Check.Contains(JsonSerializer.Serialize(step), "\"unit\":\"test.echo\"", "写回时保留内联步骤");
+        // 内联取值已移除：参数里的 {"unit": …} 要明确报错，别静默当成「对象字面量」。
+        Check.Throws<JsonException>(
+            () => JsonSerializer.Deserialize<Step>(
+                "{\"unit\":\"flow.set\",\"in\":{\"value\":{\"unit\":\"test.echo\",\"in\":{}}}}"),
+            "参数里的内联取值应被明确拒绝");
     }
 
     private static void NullArgBecomesEmptyText()
