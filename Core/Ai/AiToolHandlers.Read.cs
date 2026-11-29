@@ -100,7 +100,42 @@ internal static partial class AiToolHandlers
         try { payload["defaultOcrEngine"] = OcrEnginePreference.DefaultForNewProbe ?? "windows"; }
         catch (Exception ex) { AppLog.Warn("Ai", "读取默认 OCR 引擎失败：" + ex.Message); }
 
+        // 本机运行时：写脚本前得知道有没有 python / uv / node（只查 PATH 上有没有，不启动进程——health 要快）。
+        payload["runtimes"] = FindRuntimes();
+
         return payload;
+    }
+
+    private static Dictionary<string, string?> FindRuntimes()
+    {
+        string[] names = ["python", "python3", "uv", "node", "pwsh", "powershell", "cmd", "git", "bash", "wsl", "ffmpeg"];
+        string[] dirs = (Environment.GetEnvironmentVariable("PATH") ?? "")
+            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(d => d.Trim('"'))
+            .Where(d => d.Length > 1 && !d.StartsWith(@"\\", StringComparison.Ordinal))   // 跳过网络路径：health 要快
+            .ToArray();
+
+        var map = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        foreach (string name in names) map[name] = FindOnPath(dirs, name);
+        return map;
+    }
+
+    private static string? FindOnPath(string[] dirs, string name)
+    {
+        foreach (string dir in dirs)
+        {
+            foreach (string ext in new[] { ".exe", ".cmd", ".bat", "" })
+            {
+                try
+                {
+                    string candidate = Path.Combine(dir, name + ext);
+                    if (File.Exists(candidate)) return candidate;
+                }
+                catch { /* PATH 里的非法片段跳过 */ }
+            }
+        }
+
+        return null;
     }
 
     /// <summary>进程是否提权（UIA 读提权窗口需要，普通权限会拿到空树）。</summary>
@@ -294,12 +329,36 @@ internal static partial class AiToolHandlers
             ?? throw new AiToolException("not_found", $"正式动作不存在：{id}");
 
         var program = AiUi.Run(() => action.Program?.Clone());
+
+        // 动作自己的目录与文件清单：agent 才知道这个动作带没带脚本 / 模板图（正式动作只读，别去写它）。
+        string? filesDir = AiUi.Run(() => ActionStore.ResourceRootFor(action.Id));
+        string? dir = string.IsNullOrEmpty(filesDir) ? null : Path.GetDirectoryName(filesDir);
+        var files = new List<object>();
+        if (!string.IsNullOrEmpty(filesDir) && Directory.Exists(filesDir))
+        {
+            foreach (string file in Directory.EnumerateFiles(filesDir, "*", SearchOption.AllDirectories)
+                         .OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    files.Add(new Dictionary<string, object?>
+                    {
+                        ["name"] = Path.GetRelativePath(filesDir, file).Replace('\\', '/'),
+                        ["bytes"] = new FileInfo(file).Length,
+                    });
+                }
+                catch { /* 单个文件读不到时跳过 */ }
+            }
+        }
+
         return new Dictionary<string, object?>
         {
             ["id"] = action.Id,
             ["name"] = action.Name,
             ["icon"] = action.Icon,
             ["type"] = MacroAction.MacroIdOf(action) != null ? "macro" : "action",
+            ["dir"] = dir,
+            ["files"] = files,
             ["program"] = program,
         };
     }

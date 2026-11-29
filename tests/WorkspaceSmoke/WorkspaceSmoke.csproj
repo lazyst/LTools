@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    「草稿目录就是工作区」冒烟：
+    - 草稿 files/ 收脚本 / CSV，拒收 exe，也拒收超大文件；
+    - 「运行命令」的相对工作目录先认动作自己的目录（files），脚本在 files/ 里读写；
+    - 捕获输出按 UTF-8 解（python -X utf8 的中文不乱码）；
+    - 工作目录不存在时明确报错，不在默认目录里乱跑。
+    构建产品之后：cd tests\WorkspaceSmoke; dotnet run
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>WorkspaceSmoke</AssemblyName>
+    <RootNamespace>WorkspaceSmoke</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="LTools">
+      <HintPath>..\..\bin\Debug\net10.0-windows10.0.19041.0\LTools.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+
+</Project>

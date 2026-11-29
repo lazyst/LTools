@@ -130,11 +130,26 @@ internal static class DraftStore
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
-    /// <summary>v1 只接受图片进 <c>files/</c>，避免出现没人回收的孤儿资源。</summary>
-    private static readonly HashSet<string> ImageExtensions = new(StringComparer.OrdinalIgnoreCase)
+    /// <summary>
+    /// <c>files/</c> 能放哪些文件：图片（模板图 / 截图）+ 脚本 + 文本 / 数据。
+    /// 脚本必须允许——「动作目录就是工作区」时它就住在 <c>files/</c> 里，采纳 / 导出 / 备份都整目录带走。
+    /// </summary>
+    private static readonly HashSet<string> AssetExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
+        // 图片
         ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp",
+        // 脚本
+        ".py", ".js", ".mjs", ".cjs", ".ps1", ".sh", ".bat", ".cmd", ".ahk", ".vbs", ".lua", ".rb", ".pl",
+        // 文本 / 数据
+        ".json", ".csv", ".tsv", ".txt", ".md", ".xml", ".yaml", ".yml", ".ini", ".toml", ".sql",
+        ".html", ".htm", ".css", ".log",
     };
+
+    /// <summary>单个草稿文件的上限（4 MB）：脚本 / 数据足够，别把模型或安装包塞进来。</summary>
+    public const long MaxAssetBytes = 4 * 1024 * 1024;
+
+    /// <summary>一个草稿 <c>files/</c> 的总量上限（32 MB）。</summary>
+    public const long MaxDraftAssetBytes = 32 * 1024 * 1024;
 
     /// <summary>同一草稿的写操作串行化（MCP 回调线程与设置页可能同时动）。</summary>
     private static readonly Dictionary<string, object> Locks = new(StringComparer.OrdinalIgnoreCase);
@@ -456,7 +471,7 @@ internal static class DraftStore
         return File.ReadAllBytes(full);
     }
 
-    /// <summary>写草稿文件（v1 只允许图片扩展名）。返回写后的绝对路径。</summary>
+    /// <summary>写草稿文件（图片 / 脚本 / 文本数据；单文件与总量有上限）。返回写后的绝对路径。</summary>
     public static string WriteFile(string id, string relativePath, byte[] content)
     {
         if (content == null) throw new ArgumentNullException(nameof(content));
@@ -465,11 +480,22 @@ internal static class DraftStore
 
         string full = ResolveDraftFile(id, relativePath, mustExist: false);
         string ext = Path.GetExtension(full);
-        if (!ImageExtensions.Contains(ext))
-            throw new ActionException($"草稿资源 v1 只接受图片（{string.Join(" / ", ImageExtensions)}），收到「{ext}」");
+        if (!AssetExtensions.Contains(ext))
+            throw new ActionException(
+                $"草稿 files/ 只接受图片 / 脚本 / 文本数据（{string.Join(" ", AssetExtensions)}），收到「{ext}」");
+        if (content.LongLength > MaxAssetBytes)
+            throw new ActionException(
+                $"草稿文件太大（{content.LongLength / 1024 / 1024} MB）：单个文件上限 {MaxAssetBytes / 1024 / 1024} MB");
 
         lock (LockOf(id))
         {
+            long others = ListFiles(id)
+                .Where(f => !string.Equals(f.Name, RelativeOf(FilesDir(id), full), StringComparison.OrdinalIgnoreCase))
+                .Sum(f => f.Bytes);
+            if (others + content.LongLength > MaxDraftAssetBytes)
+                throw new ActionException(
+                    $"草稿 files/ 总量会超过 {MaxDraftAssetBytes / 1024 / 1024} MB：清理不用的素材，或把大文件放到动作目录外");
+
             System.IO.Directory.CreateDirectory(Path.GetDirectoryName(full)!);
             File.WriteAllBytes(full, content);
 

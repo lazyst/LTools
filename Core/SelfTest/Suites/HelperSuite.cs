@@ -1,4 +1,6 @@
+using System.Text;
 using LTools.Core.Actions;
+using LTools.Features;
 
 namespace LTools.Core.SelfTest;
 
@@ -15,6 +17,54 @@ internal static class HelperSuite
         cases.Add(new("helpers", "值转换与真值", ValueRules));
         cases.Add(new("helpers", "变量路径解析", ScopePaths));
         cases.Add(new("helpers", "等待上限：0 / -1 / 有限", TimeoutRules));
+        cases.Add(new("helpers", "动作工作目录：先认动作自己的目录", WorkdirResolution));
+        cases.Add(new("helpers", "命令输出解码：UTF-8 优先、OEM 兜底", CommandOutputDecoding));
+    }
+
+    /// <summary>
+    /// 「草稿目录就是工作区」：相对工作目录先按动作自己的目录解析（<c>files</c> 在草稿与采纳后同一个位置），
+    /// 再按数据根，最后原样返回交给 shell。
+    /// </summary>
+    private static void WorkdirResolution()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ltools-selftest", "workdir-" + Guid.NewGuid().ToString("N")[..8]);
+        try
+        {
+            string actionDir = Path.Combine(root, "actions", "01abc");
+            string files = Path.Combine(actionDir, "files");
+            string sub = Path.Combine(files, "sub");
+            Directory.CreateDirectory(sub);
+
+            Check.Equal(files, AppPaths.ResolveWorkdir("files", actionDir), "相对路径先按动作目录解析");
+            Check.Equal(sub, AppPaths.ResolveWorkdir("files/sub", actionDir), "子目录同样按动作目录解析");
+            Check.Equal(files, AppPaths.ResolveWorkdir(@"files\sub\..", actionDir), "反斜杠与 .. 都走 Path.GetFullPath");
+
+            string abs = Path.Combine(root, "elsewhere");
+            Check.Equal(abs, AppPaths.ResolveWorkdir(abs, actionDir), "绝对路径原样");
+            Check.Equal(AppPaths.DefaultWorkdir(), AppPaths.ResolveWorkdir("  ", actionDir), "留空 = 默认工作目录，不跟着动作走");
+            Check.Equal("no-such-dir", AppPaths.ResolveWorkdir("no-such-dir", actionDir), "哪都找不到时原样返回");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { /* 清理失败不影响结论 */ }
+        }
+    }
+
+    /// <summary>捕获输出的解码：UTF-8 解不通才走 OEM；GBK 的合法-UTF-8 字节不能被解成乱码。</summary>
+    private static void CommandOutputDecoding()
+    {
+        Check.Equal("", CommandRunner.DecodeOutput(Array.Empty<byte>()), "空输出");
+        Check.Equal("ok", CommandRunner.DecodeOutput("ok"u8.ToArray()), "ASCII 原样");
+        Check.Equal("中文 ok", CommandRunner.DecodeOutput(Encoding.UTF8.GetBytes("中文 ok")), "UTF-8 原样");
+        Check.Equal("中文", CommandRunner.DecodeOutput([0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes("中文")]), "去掉 BOM");
+
+        // 「中文」的 GBK 是 D6 D0 CE C4：这两个字节对**刚好是合法 UTF-8**（אτ），不能因此判成 UTF-8。
+        // 期望值取决于本机 OEM 代码页，所以只在中文 Windows（936）上断言具体文字。
+        byte[] gbk = [0xD6, 0xD0, 0xCE, 0xC4];
+        if (System.Globalization.CultureInfo.CurrentCulture.TextInfo.OEMCodePage == 936)
+            Check.Equal("中文", CommandRunner.DecodeOutput(gbk), "GBK 中文按 OEM 解，不被「合法 UTF-8」骗过去");
+
+        Check.Equal("中文", CommandRunner.DecodeOutput(Encoding.UTF8.GetBytes("中文")), "真 UTF-8 中文仍按 UTF-8");
     }
 
     /// <summary>「最多等待毫秒」的三种语义（<see cref="Timeouts"/>）：-1 是不限，0 是只做一次。</summary>

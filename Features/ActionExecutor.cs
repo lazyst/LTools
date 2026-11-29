@@ -5,6 +5,7 @@ using LTools.Core;
 using LTools.Core.Actions;
 using LTools.Core.Link;
 using LTools.Core.Running;
+using LTools.Core.Storage;
 using LTools.Features.Builtin;
 using LTools.Features.Running;
 
@@ -103,6 +104,8 @@ internal static class ActionExecutor
             Token = ctx?.Token ?? CancellationToken.None,
             CursorX = cursorX,
             CursorY = cursorY,
+            // 单步动作也要认动作自己的目录（files/ 里的模板图与脚本、相对工作目录都靠它）。
+            ResourceRoot = ActionStore.ResourceRootFor(action.Id),
         };
 
         ActionRunResult result = new ActionEngine(StepRegistry.Default).Run(program, options);

@@ -30,7 +30,7 @@ public sealed class RunCommandUnit : IStepUnit
                 Default: Value.FromBool(false), VisibleWhen: "capture == false",
                 Description: "跑完不关窗口；捕获模式下没有窗口，这个选项不生效"),
             new InputSpec("workdir", "工作目录", ValueKind.text, InputEditor.folder,
-                Description: "命令的工作目录；留空 = 程序所在目录"),
+                Description: "命令的工作目录；相对路径先按动作自己的目录解析（如 files），再按数据根；留空 = 数据根"),
         },
         Outputs = new[]
         {
@@ -44,12 +44,18 @@ public sealed class RunCommandUnit : IStepUnit
 
     public void Execute(StepContext ctx, StepArgs args)
     {
+        // 相对工作目录先认动作自己的目录：草稿里 files/run.py 与采纳后 actions/<id>/files/run.py 是同一个位置。
+        string? resourceRoot = ctx.ResourceRoot;
+
         var outcome = CommandRunner.Run(new CommandRequest
         {
             Command = args.Text("command"),
             Terminal = args.Text("terminal"),
             KeepWindow = args.Bool("keepWindow"),
             Workdir = args.Text("workdir"),
+            ActionDir = string.IsNullOrEmpty(resourceRoot)
+                ? null
+                : Path.GetDirectoryName(resourceRoot),
             Label = "运行命令",
             Capture = args.Bool("capture"),
         }, ProbeContext.Of(ctx));

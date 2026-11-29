@@ -302,13 +302,25 @@ dotnet run                                # 69 条，约 12 秒
 
 ```powershell
 cd tests\ParamFormSmoke
-dotnet run                                # 14 条，约 2 秒
+dotnet run                                # 21 条，约 2 秒
 ```
 
 真开一扇 `StepEditorDialog`（`file.openFile`，带临时数据根与真资源字典），断言值只剩两态：
 变量读回 `{"var":"who"}` 且输入框显示 `${who}`、字面量原样；点「▾ 来源」弹层能打开，里面
 **只有**「文件… / 清空」，不再有「取值动作单元… / 改参数… / 切回文本」三条（那是已删的第二种值态）。
 再建一份 `flow.if` 表单，确认构造与读值都不抛。
+
+### `WorkspaceSmoke`（草稿目录就是工作区）
+
+```powershell
+cd tests\WorkspaceSmoke
+dotnet run                                # 9 条，约 2 秒（要 PATH 上有 python，没有就跳过真实执行）
+```
+
+建一个真草稿：`files/run.py` / `files/data.csv` 写得进去（脚本与文本数据不再被拒），`tool.exe` 与 5 MB 的
+txt 被拒。再用真 `CommandRunner.Run` 跑 `python -X utf8 run.py`、`workdir = files`：
+脚本在工作目录里写出的 `out.txt` 落在草稿 `files/` 里（证明相对工作目录先认动作自己的目录），
+中文输出按 UTF-8 解、不乱码；`workdir = no-such-dir` 明确报「工作目录不存在」而不是在默认目录里跑。
 
 ### `TableSmoke`（表格识别 `screen.table`）
 

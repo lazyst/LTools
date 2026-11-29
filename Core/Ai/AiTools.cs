@@ -17,8 +17,9 @@ public sealed class AiTools
 {
     [McpServerTool(Name = "ltools_health"), Description(
         "检查 LTools 的 AI 接入状态：版本、开关、端口、审批模式、草稿数、最近错误，以及环境信息" +
-        "（操作系统 / 是否提权 / 每块屏幕的物理矩形与工作区与 DPI / 虚拟桌面 / 光标位置 / 常用目录 / 默认 OCR 引擎）。" +
-        "写坐标类动作（鼠标操作、屏幕区域、截图、图片点击）前先看它，别猜屏幕大小。不返回令牌。")]
+        "（操作系统 / 是否提权 / 每块屏幕的物理矩形与工作区与 DPI / 虚拟桌面 / 光标位置 / 常用目录 / 本机运行时 / 默认 OCR 引擎）。" +
+        "写坐标类动作（鼠标操作、屏幕区域、截图、图片点击）前先看它，别猜屏幕大小；" +
+        "要写脚本就先看 runtimes 里有没有 python / uv / node，别假设装了什么。不返回令牌。")]
     public static string Health() => AiToolHandlers.Call("ltools_health", null, AiToolHandlers.Health);
 
     [McpServerTool(Name = "ltools_docs_get"), Description(
@@ -83,7 +84,7 @@ public sealed class AiTools
         AiToolHandlers.Call("ltools_actions_list", null, () => AiToolHandlers.ActionsList(query, limit));
 
     [McpServerTool(Name = "ltools_actions_get"), Description(
-        "读一个正式动作的完整 ActionProgram（只读）。要修改请先复制到暂存区。")]
+        "读一个正式动作：完整 ActionProgram + 动作目录（dir）+ files/ 文件清单（只读）。要修改请先复制到暂存区。")]
     public static string ActionsGet(
         [Description("动作 Id，如 a3")] string id) =>
         AiToolHandlers.Call("ltools_actions_get", id, () => AiToolHandlers.ActionsGet(id));
@@ -153,18 +154,19 @@ public sealed class AiTools
             () => AiToolHandlers.StagingWrite(draftId, program, expectedRevision));
 
     [McpServerTool(Name = "ltools_staging_read_file"), Description(
-        "读草稿 files/ 下的图片，返回 base64 与字节数。")]
+        "读草稿 files/ 下的一个文件，返回 base64 与字节数。")]
     public static string StagingReadFile(
         [Description("草稿 id")] string draftId,
-        [Description("相对 files/ 的路径，如 shot.png")] string path) =>
+        [Description("相对 files/ 的路径，如 shot.png / run.py")] string path) =>
         AiToolHandlers.Call("ltools_staging_read_file", draftId,
             () => AiToolHandlers.StagingReadFile(draftId, path));
 
     [McpServerTool(Name = "ltools_staging_write_file"), Description(
-        "写草稿 files/ 下的图片（base64）。v1 只接受 png / jpg / jpeg / bmp / gif / webp。")]
+        "写草稿 files/ 下的文件（base64）：图片、脚本（.py/.js/.ps1/.sh/.bat/.cmd…）、文本 / 数据（.json/.csv/.txt…）。" +
+        "单个 ≤ 4 MB、整个 files/ ≤ 32 MB；脚本会随动作一起采纳 / 导出 / 备份。")]
     public static string StagingWriteFile(
         [Description("草稿 id")] string draftId,
-        [Description("相对 files/ 的路径，如 shot.png")] string path,
+        [Description("相对 files/ 的路径，如 shot.png / run.py")] string path,
         [Description("文件内容（base64）")] string contentBase64) =>
         AiToolHandlers.Call("ltools_staging_write_file", draftId,
             () => AiToolHandlers.StagingWriteFile(draftId, path, contentBase64));

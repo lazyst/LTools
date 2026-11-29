@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using System.Threading.Tasks;
 using LTools.Core;
+using LTools.Core.Actions;
 
 namespace LTools.Features;
 
@@ -17,6 +18,12 @@ internal sealed class CommandRequest
     public bool KeepWindow { get; init; }
 
     public string Workdir { get; init; } = "";
+
+    /// <summary>
+    /// 动作自己的目录（<c>actions/&lt;id&gt;</c> / <c>staging/&lt;id&gt;</c>）：相对 <see cref="Workdir"/> 先按它解析，
+    /// 所以 <c>files</c> 在草稿与正式动作里是同一个目录。为空 = 只按数据根解析。
+    /// </summary>
+    public string? ActionDir { get; init; }
 
     /// <summary>日志 / 报错里显示的名字。</summary>
     public string Label { get; init; } = "";
@@ -51,17 +58,22 @@ internal static class CommandRunner
 
     private static readonly Encoding? OemEncoding = CreateOemEncoding();
 
-    /// <summary>Git Bash / WSL 的管道输出是 UTF-8（无 BOM）。</summary>
-    private static readonly Encoding Utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
-
     public static CommandOutcome Run(CommandRequest request, RunContext? ctx)
     {
         string cmd = (request.Command ?? "").Trim();
         if (cmd.Length == 0)
             throw new InvalidOperationException($"缺少要执行的命令: {request.Label}");
 
+        // 一处解析：捕获与终端两条路都用同一个工作目录（相对路径先认动作自己的目录）。
+        string wd = AppPaths.ResolveWorkdir(request.Workdir, request.ActionDir);
+
+        // 填了工作目录却不存在：直接报错。落在默认目录里跑只会得到「脚本找不到自己的文件」这种难查的失败。
+        string rawWorkdir = (request.Workdir ?? "").Trim();
+        if (rawWorkdir.Length > 0 && !Directory.Exists(wd))
+            throw new ActionException($"工作目录不存在：{rawWorkdir}");
+
         if (request.Capture)
-            return Capture(request, cmd, ctx);
+            return Capture(request, cmd, wd, ctx);
 
         string terminal = request.Terminal ?? "direct";
 
@@ -70,11 +82,11 @@ internal static class CommandRunner
         {
             if (request.KeepWindow)
                 AppLog.Info("Action", $"「{request.Label}」终端为「直接运行」，没有窗口可保持，已忽略「保持窗口」");
-            ProcessLauncher.RunDirect(cmd, request.Workdir);
+            ProcessLauncher.RunDirect(cmd, wd);
             return new CommandOutcome { Captured = false };
         }
 
-        var r = TerminalLauncher.TryBuildLaunch(terminal, request.KeepWindow, cmd, request.Workdir);
+        var r = TerminalLauncher.TryBuildLaunch(terminal, request.KeepWindow, cmd, wd);
         if (!r.Ok)
         {
             if (r.Error == null) return new CommandOutcome { Captured = false }; // 空命令仅开 shell 无 exe
@@ -82,26 +94,26 @@ internal static class CommandRunner
             throw new InvalidOperationException(r.Error);
         }
 
-        Process.Start(ProcessLauncher.Build(r.Exe!, r.Args, r.Workdir));
+        Process.Start(ProcessLauncher.Build(r.Exe!, r.Args, wd));
         return new CommandOutcome { Captured = false };
     }
 
     // —— 捕获模式 ——
 
-    private static CommandOutcome Capture(CommandRequest request, string cmd, RunContext? ctx)
+    private static CommandOutcome Capture(CommandRequest request, string cmd, string wd, RunContext? ctx)
     {
         if (request.KeepWindow)
             AppLog.Info("Action", $"「{request.Label}」填了输出变量，改为后台捕获执行（不显示窗口），已忽略「保持窗口」");
 
-        string wd = AppPaths.ResolveWorkdir(request.Workdir);
         var psi = BuildCapturePsi(request, cmd, wd);
 
         using var process = Process.Start(psi)
             ?? throw new InvalidOperationException($"无法启动命令: {request.Label}");
 
-        // 先异步把两条流读空，避免子进程写满管道缓冲区后卡住
-        Task<string> stdoutTask = process.StandardOutput.ReadToEndAsync();
-        Task<string> stderrTask = process.StandardError.ReadToEndAsync();
+        // 先异步把两条流读空，避免子进程写满管道缓冲区后卡住。
+        // 读原始字节、自己解码（见 DecodeOutput）：管道里到底是 UTF-8 还是 GBK 不能靠终端类型猜。
+        Task<byte[]> stdoutTask = ReadBytesAsync(process.StandardOutput.BaseStream);
+        Task<byte[]> stderrTask = ReadBytesAsync(process.StandardError.BaseStream);
 
         long started = Environment.TickCount64;
         while (!process.HasExited)
@@ -126,8 +138,8 @@ internal static class CommandRunner
             }
         }
 
-        string stdout = Cap(stdoutTask.GetAwaiter().GetResult());
-        string stderr = Cap(stderrTask.GetAwaiter().GetResult());
+        string stdout = Cap(DecodeOutput(stdoutTask.GetAwaiter().GetResult()));
+        string stderr = Cap(DecodeOutput(stderrTask.GetAwaiter().GetResult()));
 
         return new CommandOutcome
         {
@@ -180,12 +192,7 @@ internal static class CommandRunner
                         break;
                 }
 
-                // Git Bash / WSL 固定 UTF-8；cmd 与 PowerShell 的管道输出跟随系统 OEM 代码页。
-                bool utf8 = terminal is "gitbash" or "wslbash";
-                psi.StandardOutputEncoding = utf8 ? Utf8NoBom : OemEncoding;
-                psi.StandardErrorEncoding = utf8 ? Utf8NoBom : OemEncoding;
-
-                if (!string.IsNullOrEmpty(wd) && Directory.Exists(wd))
+                if (!string.IsNullOrEmpty(wd))
                     psi.WorkingDirectory = wd;
                 return psi;
             }
@@ -197,9 +204,7 @@ internal static class CommandRunner
         // direct / cmd / wt（wt 只是终端宿主，捕获时不需要它）
         psi.FileName = "cmd.exe";
         psi.Arguments = "/d /s /c \"" + cmd + "\"";
-        psi.StandardOutputEncoding = OemEncoding;
-        psi.StandardErrorEncoding = OemEncoding;
-        if (!string.IsNullOrEmpty(wd) && Directory.Exists(wd))
+        if (!string.IsNullOrEmpty(wd))
             psi.WorkingDirectory = wd;
         return psi;
     }
@@ -212,6 +217,60 @@ internal static class CommandRunner
     private static string Cap(string text) => text.Length <= MaxCapturedChars
         ? text
         : text[..MaxCapturedChars] + "\n…（输出过长，已截断）";
+
+    /// <summary>
+    /// 管道输出解码：**UTF-8 优先**（python / node / pwsh7 / git bash / wsl 都是 UTF-8），
+    /// 解不通再按控制台 **OEM** 解（中文 Windows 上传统命令行程序是 GBK）。
+    /// 按终端类型猜编码这一步可以省掉：ASCII 两种都成立。
+    /// </summary>
+    /// <remarks>
+    /// GBK 的两字节序列**常常也刚好是合法 UTF-8**（「中文」的 GBK 是 D6 D0 CE C4，
+    /// 按 UTF-8 会解成希伯来字母 + 希腊字母），所以两边都解得通时比一下「谁更像中文」：
+    /// UTF-8 一个汉字都没有、OEM 有，就用 OEM。这条只影响「本身不是 UTF-8」的输出。
+    /// </remarks>
+    internal static string DecodeOutput(byte[] bytes)
+    {
+        if (bytes.Length == 0) return "";
+
+        int start = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF ? 3 : 0;
+        int count = bytes.Length - start;
+
+        string? utf8 = TryDecode(Utf8Strict, bytes, start, count);
+        string? oem = OemEncoding == null ? null : TryDecode(OemEncoding, bytes, start, count);
+
+        if (utf8 == null) return oem ?? Encoding.Default.GetString(bytes, start, count);
+        if (oem == null) return utf8;
+        return CountCjk(utf8) == 0 && CountCjk(oem) > 0 ? oem : utf8;
+    }
+
+    private static readonly Encoding Utf8Strict =
+        new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
+    private static string? TryDecode(Encoding encoding, byte[] bytes, int start, int count)
+    {
+        try { return encoding.GetString(bytes, start, count); }
+        catch (DecoderFallbackException) { return null; }
+    }
+
+    /// <summary>汉字 / 全角标点的个数（只用来判「这段更像中文还是更像乱码」）。</summary>
+    private static int CountCjk(string text)
+    {
+        int n = 0;
+        foreach (char c in text)
+        {
+            if ((c >= 0x4E00 && c <= 0x9FFF) || (c >= 0x3400 && c <= 0x4DBF) ||
+                (c >= 0x3000 && c <= 0x303F) || (c >= 0xFF00 && c <= 0xFFEF))
+                n++;
+        }
+        return n;
+    }
+
+    private static async Task<byte[]> ReadBytesAsync(Stream stream)
+    {
+        using var buffer = new MemoryStream();
+        await stream.CopyToAsync(buffer).ConfigureAwait(false);
+        return buffer.ToArray();
+    }
 
     private static Encoding? CreateOemEncoding()
     {

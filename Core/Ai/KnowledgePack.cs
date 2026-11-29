@@ -428,6 +428,8 @@ internal static class KnowledgePack
    还看不清屏幕就 `ltools_screenshot`（见 §5）：整屏 / 前台窗口 / 固定区域，图片会直接回到你的上下文里。
    要知道「那个按钮叫什么 / 在哪儿」就 `ltools_uia_tree`：控件树给 name / 控件类型 / automationId / 屏幕矩形，
    把 `name` 填进「文字点击」的文本，或把 `bounds` 中心当「鼠标操作」的坐标——**别靠猜**。
+   要写脚本（§5.1）先看 `environment.runtimes`：PATH 上有没有 `python` / `uv` / `node` / `pwsh` / `git` / `ffmpeg`
+   （只报路径，不启动进程）——**别假设装了哪个**，没有就换一条能走的路。
 1. `ltools_units_list` / `ltools_units_get`：先确认能力存在，别臆造动作单元键。
    列表每行的 `in` / `out` 是这个单元的输入 / 输出**类型**（去重后就是个数），所以先按类型把候选缩到两三个：
    「谁产数字」`produces:"number"`、「谁能吃文本」`consumes:"text"`；**不要拉全量 91 条再读**。
@@ -439,6 +441,8 @@ internal static class KnowledgePack
    - `ltools_staging_write(draftId, program, expectedRevision)`：整份写入；
    - 或直接编辑 `<dir>/program.json` 与 `<dir>/files/…`（agent 自己的 fs 工具）。
    哪条都行：`revision` 从文件内容重算，写之前拿最新 revision 再改。
+   **草稿目录就是工作区**：动作单元拼不出来的那一段就写成脚本放进 `files/`，在 `<dir>` 里先跑通，
+   再用「运行命令」复现同一条命令（见 §5.1）。
 5. `ltools_staging_check(draftId)`：改到 `ok: true`（`issues` 里的 `error` 必须清零，`warning` 可以留）。
 6. `ltools_staging_save(draftId, expectedRevision, summary?)`：冻结为已保存版本。
 7. `ltools_staging_run(draftId, startPath?, dryRun?)`：先 `dryRun: true` 干跑——只解析参数 + 跑取值动作单元
@@ -475,24 +479,43 @@ internal static class KnowledgePack
 子动作另有三条：`flow.return` 只能出现在子动作里（动作 / 草稿里是 error）、
 输出变量没有任何步骤赋值（warning）、子动作调用成环（error）。
 
-## 5. 图片
+## 5. 文件（图片 / 脚本 / 数据）
 
-草稿资源只接受图片：写到 `files/xxx.png`，步骤的 `image` 参数写 `files/xxx.png`。
-`ltools_staging_run` / 面板试运行 / 编辑器测试会把草稿的 `files/` 当作运行期资源根，所以**不用写绝对路径**；
-`files/xxx.png` 与裸 `xxx.png` 都先在那里找。
-采纳时整个 `files/` 会复制进 `actions/<动作id>/files/`，引用原样保留；正式运行时以该目录为资源根。
-其它类型文件 v1 直接拒绝。
+草稿 `files/` 接受**图片**（`.png .jpg .jpeg .bmp .gif .webp`）、**脚本**（`.py .js .mjs .cjs .ps1 .sh .bat .cmd .ahk .vbs .lua .rb .pl`）
+与**文本 / 数据**（`.json .csv .tsv .txt .md .xml .yaml .yml .ini .toml .sql .html .htm .css .log`）；
+单个 ≤ 4 MB、整个 `files/` ≤ 32 MB，其它类型（安装包 / dll / 模型）直接拒绝。
+采纳时整个 `files/` 会复制进 `actions/<动作id>/files/`，脚本 / 图片的引用原样保留；`ltools_staging_run` /
+面板试运行 / 编辑器测试都把 `files/` 当作运行期资源根，所以**不用写绝对路径**（`files/x.png` 与裸 `x.png` 都先在那里找）。
 
 要**产出**模板图就用 `ltools_screenshot`，别自己画：传 `draftId` 时它写进草稿 `files/`（返回 `files/shot-….png`），
 `source` = `screen`（整块虚拟桌面）/ `foreground`（前台窗口）/ `region`（固定区域，要 `x,y,w,h`）。
 图片本身会连同「截取矩形 + 缩略比」一起回到你的上下文里：照着图里要点的东西框一块 `region` 再截一次，
 就是「找图 / 图片点击」能用的模板图。坐标换算：屏幕物理像素 = 图片像素 ÷ `thumbnail.scale` + `bounds.left` / `bounds.top`。
 不传 `draftId` 时写进 `resources/images/`，返回值是文件名，正式动作的 `image` 也能直接用。
-写文件需要打开「允许写入」（与 `ltools_staging_write` 同一道闸）。
+
+### 5.1 把草稿目录当工作区（写脚本的流程）
+
+动作单元搞不定的算法（表格、PDF、特殊格式、批量重命名…）就直接写脚本，**目录就是你平时开发的那个目录**：
+
+1. 脚本放进 `files/`：`files/extract.py`。`<dir>` 是 `ltools_staging_open` 给的绝对目录。
+2. 在 `<dir>` 里用你的 shell 跑通：`cd <dir> && python files/extract.py <参数>`。报错就改，改到输出正确。
+3. 动作里用「运行命令」复现同一条命令，**工作目录写 `files`**，命令写 `python extract.py <参数>`；
+   要在子目录里跑就写 `files/子目录`。这个相对路径在草稿与采纳后的 `actions/<id>/files/` 里是同一个位置。
+4. 依赖不要装进 `files/`（会被复制 / 备份 / 导出）：用 `uv run --with openpyxl files/extract.py`，
+   或在脚本头写 PEP 723 的 `# /// script` 依赖块；需要长期共用的大环境放 `<数据根>/state/` 下。
+5. 「运行命令」勾上「捕获输出」，读 `stdout` / `stderr` / `exit` / `ok`；非 0 退出**不算这一步失败**，
+   要按失败处理就加一步「如果 `ok` 为假」分支，把 `stderr` 弹给用户或写进日志。
+6. 收尾删除调试产生的临时文件：`files/` 里只留动作真正要用的东西。
+
+编码：捕获输出按「UTF-8 → 系统 OEM」自动解码，python / node 输出中文不用自己转码；
+老的中文命令行程序（GBK）也不会乱码。中文 / 空格路径不需要自己加引号以外的处理（命令仍然是 shell 字符串，
+路径含空格时照常写引号）。
 
 ## 6. 纪律
 
-- 找不到能力就说不支持，**不要臆造动作单元键**，也不要试图写配置文件或 `actions/` 目录（正式动作只经用户采纳写入）。
+- **能力不够时先写脚本**（§5.1），真做不了才说不支持；永远不要臆造动作单元键，也不要写配置文件或 `actions/` 目录
+  （正式动作只经用户采纳写入）。脚本是最后一块拼图，不是第一选择：能用动作单元顺起来的流程就别写脚本
+  （面板里看得懂、能单独重试、拖位置）。
 - 不要为了一个功能另造一套循环 / 条件 / 取值——先看 `units.md` 里现成的动作单元。
 - 动作执行在后台线程；会动键鼠的步骤（点击、输入、窗口操作）要留出等待（`flow.delay` 或动作单元自带的超时 / 等待）。
 - 点不动就是没找对：先用 `ltools_uia_tree` 看控件树（名字 / 类型 / 矩形），再用 `ltools_screenshot` 看形状，
@@ -637,9 +660,103 @@ internal static class KnowledgePack
 
 `sum` 先由 `variables` 的默认值 0 初始化；循环里 `data.calc` 把结果写回**同一个**变量实现累加
 （`flow.set` 的 `append` 是文本拼接，不能当累加器）。没有百分比时 `nums` 为空列表，循环不执行，结果是 `0%`。
-纯求和不需要循环：`data.list(sum)` 一步就够（见 §5），这个例子保留是为了演示「循环里累加」。
+纯求和不需要循环：`data.list(sum)` 一步就够（见本文 §7），这个例子保留是为了演示「循环里累加」。
 
-## 5. 常用链路（照抄，不用先想类型）
+## 5. 安装 LTools 最新版（纯动作单元，不用脚本）
+
+从 GitHub Release 取最新 tag、下载 zip、解压到指定目录——三段现成单元就够。
+
+```json
+{
+  "name": "安装 LTools 最新版",
+  "description": "取最新 release、下载 zip、解压到目标目录（覆盖同名文件）",
+  "variables": [
+    { "key": "repo",   "type": "text", "default": "owner/LTools", "direction": "input" },
+    { "key": "target", "type": "text", "default": "", "direction": "input" },
+    { "key": "tag",    "type": "text", "default": "" },
+    { "key": "zip",    "type": "text", "default": "" }
+  ],
+  "steps": [
+    {
+      "unit": "web.request",
+      "in": {
+        "url": "https://api.github.com/repos/${repo}/releases/latest",
+        "headers": "Accept: application/vnd.github+json"
+      },
+      "out": { "json": "release" }
+    },
+    {
+      "unit": "web.download",
+      "in": {
+        "url": "https://github.com/${repo}/releases/download/${release.tag_name}/LTools-${release.tag_name}-win-x64.zip",
+        "savePath": { "var": "target" }
+      },
+      "out": { "file": "zip" }
+    },
+    {
+      "unit": "file.zip",
+      "in": { "operation": "unzip", "path": { "var": "zip" }, "target": { "var": "target" }, "overwrite": true }
+    }
+  ]
+}
+```
+
+`web.request` 能解析 JSON 时直接给 `json`（对象），`release.tag_name` 就是 tag；`target` 是目录，`web.download` 的
+`savePath` 收目录。要「先关掉旧版再解压」，在解压前加一步 `app.process(operation: "kill", name: "LTools")`。
+
+## 6. 用脚本处理动作单元做不了的格式（脚本 + 运行命令）
+
+「把 Excel 里金额列 3 < 金额 < 6 的行另存一张表」——`files/extract.py`（openpyxl）是脚本，
+动作只负责选文件、跑脚本、看结果。**开发时在草稿目录里 `cd <dir> && uv run --with openpyxl files/extract.py …`
+先跑通；写进「运行命令」时把「工作目录」设成 `files`，命令里的 `files/` 就去掉**（§5.1）。
+
+```json
+{
+  "name": "提取表格里的金额",
+  "description": "选中一个 xlsx，把金额列在 3 与 6 之间的行另存为 *_out.xlsx",
+  "variables": [
+    { "key": "input",  "type": "text", "default": "" },
+    { "key": "picked", "type": "bool", "default": false },
+    { "key": "stdout", "type": "text", "default": "" },
+    { "key": "stderr", "type": "text", "default": "" },
+    { "key": "ok",     "type": "bool", "default": false }
+  ],
+  "steps": [
+    {
+      "unit": "file.select",
+      "in": { "kind": "file", "filter": "Excel|*.xlsx", "title": "选要处理的表格" },
+      "out": { "path": "input", "found": "picked" }
+    },
+    {
+      "unit": "flow.if",
+      "in": { "left": { "var": "picked" }, "op": "isFalse" },
+      "then": [ { "unit": "flow.stop", "in": { "reason": "没有选文件" } } ]
+    },
+    {
+      "unit": "app.runCommand",
+      "in": {
+        "command": "uv run --with openpyxl extract.py \"${input}\"",
+        "workdir": "files",
+        "capture": true
+      },
+      "out": { "stdout": "stdout", "stderr": "stderr", "ok": "ok" }
+    },
+    {
+      "unit": "flow.if",
+      "in": { "left": { "var": "ok" }, "op": "isFalse" },
+      "then": [
+        { "unit": "ui.toast", "in": { "title": "脚本失败", "text": "${stderr}", "durationMs": 12000 } }
+      ]
+    },
+    { "unit": "ui.toast", "in": { "text": "完成：${stdout}", "durationMs": 6000 } }
+  ]
+}
+```
+
+要点：`workdir: "files"` 在草稿与采纳后是同一个目录；`capture: true` 才有 `stdout` / `stderr` / `ok`；
+非 0 退出**不算这一步失败**，所以用「如果 ok 为假」把 stderr 给用户看。
+
+## 7. 常用链路（照抄，不用先想类型）
 
 一行一条：左是「想做的事」，右是拼法。类型转换不用插步骤（见 `format.md` §2.1）；
 拿不准谁能吃 / 谁能产某个类型，用 `ltools_units_list(produces:"list")` / `(consumes:"number")` 反查。

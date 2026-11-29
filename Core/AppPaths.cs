@@ -75,16 +75,23 @@ internal static class AppPaths
 
     /// <summary>
     /// 解析动作的工作目录：空 → <see cref="DefaultWorkdir"/>；绝对路径原样；
-    /// 相对路径（如 <c>resources</c>、<c>resources/sub</c>）先按数据根解析，存在则用绝对路径。
+    /// 相对路径先按 <paramref name="actionDir"/>（动作自己的目录，<c>actions/&lt;id&gt;</c> 或 <c>staging/&lt;id&gt;</c>）解析，
+    /// 再按数据根解析，存在则用绝对路径。所以 <c>files</c> / <c>files/sub</c> 在草稿与正式动作里是同一个目录。
     /// 斜杠 / 反斜杠均可（<see cref="Path.GetFullPath"/> 统一为系统分隔符）。
     /// </summary>
-    public static string ResolveWorkdir(string? workdir)
+    public static string ResolveWorkdir(string? workdir, string? actionDir = null)
     {
         if (string.IsNullOrWhiteSpace(workdir)) return DefaultWorkdir();
         string w = workdir.Trim();
         if (Path.IsPathRooted(w)) return w;
         try
         {
+            if (!string.IsNullOrWhiteSpace(actionDir))
+            {
+                string own = Path.GetFullPath(Path.Combine(actionDir, w));
+                if (Directory.Exists(own)) return own;
+            }
+
             string candidate = Path.GetFullPath(Path.Combine(DataRoot, w));
             return Directory.Exists(candidate) ? candidate : w;
         }

@@ -223,7 +223,7 @@ staging/
   <draftId>/
     draft.json                 # 宿主状态：id/base/savedRevision/时间/来源（agent 不要改）
     program.json               # 工作副本：ActionProgram（agent 改这个）
-    files/                     # 工作副本资源（v1 只接受图片）
+    files/                     # 工作副本资源（图片 / 脚本 / 文本数据；单文件 ≤4 MB、整个 ≤32 MB）
     history/<yyyyMMdd-HHmmss>-<rev12>/
       program.json             # 快照：程序 + 当时的 files/（只留最近 3 份）
       files/
@@ -237,6 +237,11 @@ staging/
   （MCP 的 `staging_write` 或 agent 自己的 fs 工具）都能被 `check/save` 重算出来，**不依赖写入通道**。
 - 草稿不进正式配置。备份打包 `configs/` + `actions/` + `resources/` + `速记/` + `macros/` + `staging/`
   （见 `Core/BackupService.cs` 的 manifest `includes`），换机后未采纳的草稿不会丢。
+- **草稿目录就是工作区**：`files/` 收图片、脚本（`.py` / `.js` / `.ps1` / `.sh` / `.bat` / `.cmd` / `.ahk` …）
+  与文本数据（`.json` / `.csv` / `.txt` / `.md` …），单个 ≤ 4 MB、整个 `files/` ≤ 32 MB（`DraftStore.AssetExtensions`）；
+  其它类型（安装包 / dll / 模型）直接拒。动作单元拼不出来的那一段写成脚本放进去，在草稿目录里先跑通，
+  再用「运行命令」复现同一条命令：`workdir` 写相对路径（如 `files`），先按 `actions/<id>` / `staging/<id>` 解析、
+  再按数据根，所以草稿与采纳后是同一个位置；捕获输出按 UTF-8 → 系统 OEM 自动解码。
 
 ### 5.2 MCP 工具清单（v1，27 个）
 
@@ -249,7 +254,7 @@ staging/
 | `ltools_screenshot(draftId?, source?, region?, name?, maxWidth?)` | 截屏（整屏 / 前台窗口 / 固定区域），**图片随回执返回**；传 `draftId` 写进草稿 `files/`，不传写 `resources/images/`。回执含 `bounds`（截取矩形）与 `thumbnail.scale`，用来把图片坐标换算成屏幕物理像素 | ✓ | |
 | `ltools_uia_tree(title?, className?, depth?, limit?)` | 窗口的 UI Automation 控件树快照（名字 / 控件类型 / automationId / 类名 / 屏幕矩形 / 是否启用，扁平清单带 `path` 与 `depth`）；不传窗口用前台。给「文字点击」找名字、给「鼠标操作」找坐标 | | |
 | `ltools_actions_list(query?, limit?)` | 正式动作列表（Id/名称/图标/步骤数/来源） | | |
-| `ltools_actions_get(id)` | 正式动作的完整 Program（只读） | | |
+| `ltools_actions_get(id)` | 正式动作的完整 Program + 动作目录 `dir` + `files/` 文件清单（只读） | | |
 | `ltools_subactions_list(query?, limit?)` | 全局子动作列表（id / 名称 / 输入 / 输出 / 步数） | | |
 | `ltools_subactions_get(id)` | 子动作完整定义 + revision（只读） | | |
 | `ltools_subactions_check(program)` | 子动作静态校验（与编辑器「校验」同一套） | | |
@@ -259,7 +264,7 @@ staging/
 | `ltools_staging_create(title, description?, copyFromActionId?)` | 新建草稿（带复制来源） | ✓ | |
 | `ltools_staging_open(draftId)` | 草稿元数据 + program + 文件清单 + revision + **绝对目录** | | |
 | `ltools_staging_write(draftId, program?, expectedRevision?)` | 整份写入 program.json | ✓ | |
-| `ltools_staging_read_file` / `write_file` / `delete_file` | 草稿 `files/` 的读写（base64 / 路径白名单） | ✓ | |
+| `ltools_staging_read_file` / `write_file` / `delete_file` | 草稿 `files/` 的读写（base64 / 路径白名单 / 扩展名与体积白名单） | ✓ | |
 | `ltools_staging_check(draftId)` | 静态校验，返回 issues/warnings/revision | | |
 | `ltools_staging_save(draftId, expectedRevision, summary?)` | 冻结为已保存版本（CAS） | ✓ | |
 | `ltools_staging_reset(draftId)` | 回到最近保存版本 | ✓ | |

@@ -18,7 +18,8 @@ public sealed class LaunchAppUnit : IStepUnit
         {
             new InputSpec("target", "程序", ValueKind.text, InputEditor.file, Required: true),
             new InputSpec("args", "参数", ValueKind.text, InputEditor.multiline),
-            new InputSpec("workdir", "工作目录", ValueKind.text, InputEditor.folder),
+            new InputSpec("workdir", "工作目录", ValueKind.text, InputEditor.folder,
+                Description: "启动程序的工作目录；相对路径先按动作自己的目录解析（如 files），再按数据根；留空 = 数据根"),
         },
         Outputs = new[]
         {
@@ -33,7 +34,10 @@ public sealed class LaunchAppUnit : IStepUnit
         string target = args.Text("target").Trim();
         if (target.Length == 0) throw new ActionException("启动程序缺少「程序」");
 
-        string workdir = AppPaths.ResolveWorkdir(args.Text("workdir"));
+        // 相对工作目录先认动作自己的目录（与「运行命令」同一条规则）：草稿里写 files，采纳后还是 files。
+        string? resourceRoot = ctx.ResourceRoot;
+        string workdir = AppPaths.ResolveWorkdir(args.Text("workdir"),
+            string.IsNullOrEmpty(resourceRoot) ? null : Path.GetDirectoryName(resourceRoot));
         // CreateProcess 解析相对 exe 用的是父进程 CWD，不是 WorkingDirectory；
         // 先解析成绝对路径，避免开机自启（CWD=System32）时找不到 resources\foo.exe。
         target = AppPaths.ResolveTarget(target, workdir);
