@@ -38,6 +38,8 @@ public partial class SystemPickerDialog : Window
         Title = title;
         HintText.Text = hint;
         SearchBox.ToolTip = searchHint;
+        // 没宿主（流程 / 托盘打开的列表）时别让 CenterOwner 摆到屏幕左上角。
+        WindowSizing.CenterWhenNoOwner(this, owner);
         if (owner != null)
         {
             Owner = owner;

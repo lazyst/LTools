@@ -59,6 +59,7 @@ public partial class CaptureKeymapWindow : Window
             window.Topmost = owner.Topmost;
         }
 
+        WindowSizing.CenterWhenNoOwner(window, owner);
         window.ShowDialog();
     }
 

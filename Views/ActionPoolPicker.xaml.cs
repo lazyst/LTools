@@ -60,6 +60,7 @@ public partial class ActionPoolPicker : Window
         // **没有 owner 时不置顶**：当普通窗口显示（任务栏有按钮、能切走），
         // 靠 WindowFront 抢一次前台保证看得见。
         Topmost = owner?.Topmost ?? false;
+        WindowSizing.CenterWhenNoOwner(this, owner);
 
         if (owner != null)
         {

@@ -65,6 +65,7 @@ public partial class CaptureToolListWindow : Window
             ShowInTaskbar = owner is not { IsLoaded: true },
         };
 
+        WindowSizing.CenterWhenNoOwner(window, owner is { IsLoaded: true } ? owner : null);
         WindowFront.Attach(window);
         window.ShowDialog();
     }

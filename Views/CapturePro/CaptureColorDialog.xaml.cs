@@ -67,6 +67,7 @@ public partial class CaptureColorDialog : Window
             ShowInTaskbar = owner is not { IsLoaded: true },
         };
 
+        WindowSizing.CenterWhenNoOwner(window, owner is { IsLoaded: true } ? owner : null);
         WindowFront.Attach(window);
         bool ok = window.ShowDialog() == true;
         result = window._color;

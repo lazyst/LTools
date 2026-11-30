@@ -143,13 +143,49 @@ public static class WindowSizing
             new RoutedEventHandler(OnSizeChanged));
     }
 
+    /// <summary>
+    /// 没有宿主窗口时别用 <see cref="WindowStartupLocation.CenterOwner"/>：WPF 拿不到 <c>Owner</c>
+    /// 就把它当手动定位，窗口落到屏幕左上角（用户报过「面板右键删除动作，确认框出现在左上方」）。
+    /// 在 <c>Show()</c> / <c>ShowDialog()</c> 之前调这里，改成屏幕居中；有宿主时什么都不做。
+    /// </summary>
+    public static void CenterWhenNoOwner(Window window, Window? owner)
+    {
+        if (owner == null) window.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+    }
+
     private static void OnLoaded(object sender, RoutedEventArgs e)
     {
         if (sender is not Window window) return;
         // 拖动归拖动：允许一部分出界（见 Apply 的 moving）。打开时仍整块夹进工作区。
         window.LocationChanged += (_, _) => Apply(window, moving: true);
         window.StateChanged += (_, _) => OnStateChanged(window);
+        CenterIfOwnerMissing(window);
         Clamp(window);
+    }
+
+    /// <summary>
+    /// <see cref="WindowStartupLocation.CenterOwner"/> 但没有 <c>Owner</c> 时，WPF 把它当成手动定位、
+    /// 窗口落到屏幕左上角（用户报过「面板右键删除动作，确认框出现在左上方」）。
+    /// 这里是**全局兜底**：新窗口只要漏写 <c>WindowSizing.CenterWhenNoOwner</c> 也不会落错地方，
+    /// 顺便把「没有宿主的对话框要给任务栏按钮」也补上。只对「CenterOwner + 没有宿主」生效，
+    /// 别的窗口（工具层遮罩 / Toast / 代码算位置的浮窗）一律不碰。
+    /// </summary>
+    private static void CenterIfOwnerMissing(Window window)
+    {
+        if (window.WindowStartupLocation != WindowStartupLocation.CenterOwner) return;
+        if (window.Owner != null || window.WindowState != WindowState.Normal) return;
+
+        // 没有宿主的对话框是普通窗口：任务栏要有按钮（能切走再切回）。
+        if (!window.ShowInTaskbar) window.ShowInTaskbar = true;
+
+        Rect work = WorkArea(window);
+        double w = window.ActualWidth > 0 ? window.ActualWidth : window.Width;
+        double h = window.ActualHeight > 0 ? window.ActualHeight : window.Height;
+        if (double.IsNaN(w) || double.IsNaN(h) || w <= 0 || h <= 0) return;
+
+        window.WindowStartupLocation = WindowStartupLocation.Manual;
+        window.Left = work.Left + (work.Width - w) / 2;
+        window.Top = work.Top + (work.Height - h) / 2;
     }
 
     private static void OnSizeChanged(object sender, RoutedEventArgs e)

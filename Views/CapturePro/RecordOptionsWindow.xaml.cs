@@ -78,6 +78,7 @@ public partial class RecordOptionsWindow : Window
             Topmost = owner?.Topmost ?? false,
         };
 
+        WindowSizing.CenterWhenNoOwner(window, owner is { IsLoaded: true } ? owner : null);
         window.ShowDialog();
     }
 
@@ -94,6 +95,7 @@ public partial class RecordOptionsWindow : Window
             Topmost = owner?.Topmost ?? false,
         };
 
+        WindowSizing.CenterWhenNoOwner(window, owner is { IsLoaded: true } ? owner : null);
         return window.ShowDialog() == true;
     }
 

@@ -66,6 +66,7 @@ public partial class ControlTreeDialog : Window
             Topmost = owner?.Topmost ?? false,
             ShowInTaskbar = owner == null,
         };
+        WindowSizing.CenterWhenNoOwner(dialog, owner);
         WindowFront.Attach(dialog);
 
         return dialog.ShowDialog() == true ? dialog.Result : null;

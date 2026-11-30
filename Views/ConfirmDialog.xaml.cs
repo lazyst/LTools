@@ -131,8 +131,9 @@ public partial class ConfirmDialog : Window
         dlg.Topmost = ShouldTopmost(owner);
 
         // 没有宿主窗口（托盘 / MCP 回调 / 面板已关 / 流程运行）：给它任务栏按钮，
-        // 用户能像普通窗口一样从任务栏切回来。
+        // 用户能像普通窗口一样从任务栏切回来；居中到屏幕（CenterOwner 没 Owner 会落到左上角）。
         dlg.ShowInTaskbar = owner == null;
+        WindowSizing.CenterWhenNoOwner(dlg, owner);
 
         // 模态框在 ShowDialog() 里跑自己的消息循环，调用方补不了「显示之后」这一步。
         WindowFront.Attach(dlg);

@@ -56,6 +56,7 @@ public partial class CaptureShortcutsWindow : Window
             window.Topmost = owner.Topmost;
         }
 
+        WindowSizing.CenterWhenNoOwner(window, owner);
         window.ShowDialog();
     }
 

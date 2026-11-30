@@ -80,6 +80,7 @@ public partial class TranslationSettingsWindow : Window
             ShowInTaskbar = owner is not { IsLoaded: true },
         };
 
+        WindowSizing.CenterWhenNoOwner(window, owner is { IsLoaded: true } ? owner : null);
         WindowFront.Attach(window);
         return window.ShowDialog() == true;
     }

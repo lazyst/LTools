@@ -208,7 +208,7 @@ dotnet run                                # 14 条，约 2 秒
 
 ```powershell
 cd tests\TextWindowSmoke
-dotnet run                                # 26 条，约 8 秒
+dotnet run                                # 30 条，约 10 秒
 ```
 
 真开一扇 `TextViewWindow`（不注入键鼠）：默认不置顶、任务栏里有按钮；点标题栏图钉能翻转
@@ -224,6 +224,11 @@ dotnet run                                # 26 条，约 8 秒
 窗口中心点（没被挡板盖住）且**没有抢焦点**；读取模式抢到前台（用户能立刻打字）；
 `ui.input` 的输入框与 `ui.confirm` 的确认框同样第一次就在最前；这些窗口**都不强制置顶**
 （`Topmost = false`）且**任务栏有按钮**（`ShowInTaskbar = true`），能从任务栏切走 / 切回。
+最后一条验**没有宿主的确认框居中在屏幕上**（面板右键删除时面板已关、owner = null，
+`CenterOwner` 原本会把它摆到左上角）——它同时守着 `WindowSizing.CenterWhenNoOwner`
+与 `Loaded` 里的兜底 `CenterIfOwnerMissing`；再拿一个**故意漏写 `CenterWhenNoOwner`**
+的普通窗口（`WindowStartupLocation = CenterOwner`、没有 Owner、`ShowInTaskbar = false`）
+直接 `Show()`，断言它也被兜底居中并补上任务栏按钮——保证以后新窗口忘了写也不会踩同一个坑。
 
 ### `LinkSmoke`（进程间链路：真命名管道上的握手 / 请求 / 事件 / 超时）
 

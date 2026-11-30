@@ -40,6 +40,7 @@ public partial class FloatingToolbarLayoutWindow : Window
             Topmost = owner?.Topmost ?? false,
         };
 
+        WindowSizing.CenterWhenNoOwner(window, owner is { IsLoaded: true } ? owner : null);
         return window.ShowDialog() == true ? window.Result : null;
     }
 

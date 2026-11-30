@@ -23,6 +23,7 @@ public partial class ProgramDiffDialog : Window
 
         Title = title;
         Topmost = owner?.Topmost ?? false;
+        WindowSizing.CenterWhenNoOwner(this, owner);
         if (owner != null)
         {
             Owner = owner;

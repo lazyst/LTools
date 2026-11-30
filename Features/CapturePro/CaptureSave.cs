@@ -6,6 +6,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using LTools.Core;
 using LTools.Native;
+using LTools.Views;
 using LTools.Views.CapturePro;
 
 namespace LTools.Features.CapturePro;
@@ -44,6 +45,7 @@ internal static class CaptureSave
 
         var dialog = new CaptureSaveWindow(image, suggestedName, names);
         if (owner != null) dialog.Owner = owner;
+        WindowSizing.CenterWhenNoOwner(dialog, owner);
 
         dialog.ShowDialog();
         if (!dialog.Saved) return false;   // 取消 = 留在覆盖层继续改

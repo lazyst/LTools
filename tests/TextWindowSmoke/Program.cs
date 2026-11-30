@@ -49,6 +49,9 @@ internal static class Program
 
     private static int Run()
     {
+        // 产品在 App.OnStartup 里注册一次（窗口尺寸 / 位置约束 + CenterOwner 无 Owner 的兜底居中）。
+        WindowSizing.Attach();
+
         var window = new TextViewWindow("冒烟 · 文本窗口", "第一行\n第二行", editable: false,
             monospace: false, wrap: true, activate: false);
         window.Show();
@@ -89,10 +92,68 @@ internal static class Program
         Pump(120);
 
         FrontSection();
+        ConfirmCenterSection();
 
         Console.WriteLine();
         Console.WriteLine($"通过 {_pass} / 失败 {_fail}");
         return _fail == 0 ? 0 : 1;
+    }
+
+    /// <summary>
+    /// 没有宿主的确认框（面板右键删除动作时就是这条：面板已关、owner = null）要落在屏幕中间，
+    /// 不能跑到左上角——`CenterOwner` 找不到 Owner 时 WPF 会当手动定位、摆到 (0,0)。
+    /// </summary>
+    private static void ConfirmCenterSection()
+    {
+        var confirmType = typeof(TextViewWindow).Assembly.GetType("LTools.Views.ConfirmDialog")!;
+        var ctor = confirmType.GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic, null,
+            new[] { typeof(string), typeof(string), typeof(bool), typeof(bool), typeof(bool), typeof(string) },
+            null)!;
+
+        var dialog = (Window)ctor.Invoke(new object?[]
+            { "冒烟 · 删除", "要删除这个动作吗？", true, false, false, null });
+        dialog.Show();
+        Pump(350);
+
+        System.Windows.Rect work = SystemParameters.WorkArea;
+        double centerX = dialog.Left + dialog.ActualWidth / 2;
+        double centerY = dialog.Top + dialog.ActualHeight / 2;
+
+        Check("确认框没有落在屏幕左上角",
+            dialog.Left > work.Left + 40 && dialog.Top > work.Top + 40,
+            $"窗口 {dialog.Left:F0},{dialog.Top:F0} · 工作区 {work.Left:F0},{work.Top:F0}");
+        Check("无宿主的确认框居中在屏幕上",
+            Math.Abs(centerX - (work.Left + work.Width / 2)) < 80 &&
+            Math.Abs(centerY - (work.Top + work.Height / 2)) < 80,
+            $"中心 {centerX:F0},{centerY:F0} · 工作区中心 {work.Left + work.Width / 2:F0},{work.Top + work.Height / 2:F0}");
+
+        dialog.Close();
+        Pump(150);
+
+        // 全局兜底：以后新加窗口哪怕忘了写 CenterWhenNoOwner / ShowInTaskbar，
+        // WindowSizing 也要把它摆到屏幕中间并给任务栏按钮（这就是「根治」的那一层）。
+        var bare = new Window
+        {
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            WindowStyle = WindowStyle.None,
+            Width = 420,
+            Height = 260,
+            ShowInTaskbar = false,
+            Content = new System.Windows.Controls.TextBlock { Text = "冒烟 · 漏写 CenterScreen 的对话框" },
+        };
+        bare.Show();
+        Pump(300);
+
+        double bareX = bare.Left + bare.ActualWidth / 2;
+        double bareY = bare.Top + bare.ActualHeight / 2;
+        Check("漏写 CenterScreen 的新窗口也被兜底居中",
+            Math.Abs(bareX - (work.Left + work.Width / 2)) < 80 &&
+            Math.Abs(bareY - (work.Top + work.Height / 2)) < 80,
+            $"中心 {bareX:F0},{bareY:F0} · 工作区中心 {work.Left + work.Width / 2:F0},{work.Top + work.Height / 2:F0}");
+        Check("没有宿主的对话框兜底给任务栏按钮", bare.ShowInTaskbar);
+
+        bare.Close();
+        Pump(150);
     }
 
     /// <summary>

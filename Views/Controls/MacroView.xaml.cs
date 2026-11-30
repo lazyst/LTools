@@ -270,6 +270,7 @@ public partial class MacroView : UserControl
             Owner = window,
             Topmost = window?.Topmost ?? false,
         };
+        WindowSizing.CenterWhenNoOwner(dialog, window);
         dialog.ShowDialog();
 
         if (dialog.Result == null) return;   // 取消

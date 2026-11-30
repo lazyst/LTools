@@ -25,6 +25,7 @@ public partial class HotkeyGroupDialog : Window
     {
         var dlg = new HotkeyGroupDialog(group);
         if (owner != null) { dlg.Owner = owner; dlg.Topmost = owner.Topmost; }
+        WindowSizing.CenterWhenNoOwner(dlg, owner);
         return dlg.ShowDialog() == true ? (dlg.Editor.SelectedScope, dlg.Editor.SelectedFilter) : null;
     }
 

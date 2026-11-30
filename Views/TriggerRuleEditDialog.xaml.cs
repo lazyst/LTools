@@ -120,6 +120,7 @@ public partial class TriggerRuleEditDialog : Window
     {
         var dlg = new TriggerRuleEditDialog(rule);
         if (owner != null) { dlg.Owner = owner; dlg.Topmost = owner.Topmost; }
+        WindowSizing.CenterWhenNoOwner(dlg, owner);
         return dlg.ShowDialog() == true ? dlg.Result : null;
     }
 
