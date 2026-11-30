@@ -93,4 +93,3 @@ public sealed class CaptureScreenUnit : IStepUnit
     }
 }
 
-/// <summary>截图找图：OpenCV 模板匹配 + 多缩放候选 + 可等待。</summary>

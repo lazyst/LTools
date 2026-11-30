@@ -12,8 +12,8 @@ namespace LTools.Features;
 /// </summary>
 /// <remarks>
 /// <para>
-/// 定位复用「截图找图」的 <see cref="ImageProbe"/>（OpenCV 模板匹配 + 多缩放候选 + 可等待），
-/// 于是同一张模板在「截图找图」里调好的阈值 / 区域，原样填到本动作也能用。
+/// 定位复用「找图」的 <see cref="ImageProbe"/>（OpenCV 模板匹配 + 多缩放候选 + 可等待），
+/// 于是同一张模板在「找图」里调好的阈值 / 区域，原样填到本动作也能用。
 /// 命中坐标是虚拟桌面物理像素，与鼠标注入、截图一致。
 /// </para>
 /// <para>
@@ -96,7 +96,7 @@ internal sealed record ImageClickRequest
     /// <summary>动作 / 步骤名（只用于报错与日志）。</summary>
     public string Name { get; init; } = "";
 
-    /// <summary>模板图片路径（语义同「截图找图」）。</summary>
+    /// <summary>模板图片路径（语义同「找图」）。</summary>
     public string? Image { get; init; }
 
     /// <summary>搜索区域；默认前台窗口。</summary>

@@ -43,7 +43,7 @@ public static class Timeouts
     /// 否则按 <c>timeoutMs</c> 的三值。
     /// </summary>
     /// <remarks>
-    /// 命中类动作单元（截图找图 / 找文字 / 点击图片 / 点击文字）共用这一处，别各自读两个参数：
+    /// 命中类动作单元（找图 / 找文字 / 点击图片 / 点击文字）共用这一处，别各自读两个参数：
     /// 以前只有 <c>timeoutMs = -1</c> 才表示「一直找」，界面上得凭空记住一个负数；
     /// 现在多一个 <c>untilFound</c> 开关，勾上等同 -1，取消勾选回落到 <c>timeoutMs</c>。
     /// </remarks>

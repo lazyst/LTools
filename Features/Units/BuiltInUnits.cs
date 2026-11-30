@@ -96,6 +96,7 @@ public static class BuiltInUnits
         registry.Register(new OcrUnit());
         registry.Register(new TableUnit());
         registry.Register(new FindTextUnit());
+        registry.Register(new WaitChangeUnit());
         registry.Register(new PixelUnit());
         registry.Register(new ImageTransformUnit());
         registry.Register(new QrCodeGenUnit());

@@ -47,6 +47,7 @@ internal static class ScreenArgs
             Region = region,
             Rect = rect,
             TimeoutMs = Timeouts.FromArgs(args),
+            Gone = args.Has("gone") && args.Bool("gone"),
             IntervalMs = (int)Math.Clamp(
                 args.Has("intervalMs") ? args.Number("intervalMs") : 200, 50, 5_000),
             MinScore = Math.Clamp(args.Has("minScore") ? args.Number("minScore") : 0.85, 0.30, 0.99),

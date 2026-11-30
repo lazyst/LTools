@@ -125,6 +125,13 @@ internal static partial class Program
             .SetValue(null, false);
 
         // 只跑一段（调试用）：dotnet run --no-build -- split
+        if (_only == "wait")
+        {
+            WaitSection();
+            Console.WriteLine(_failed == 0 ? "wait-only：通过" : $"wait-only：{_failed} 条失败");
+            return _failed == 0 ? 0 : 1;
+        }
+
         if (_only == "nav")
         {
             NavSection();

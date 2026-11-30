@@ -89,8 +89,10 @@ internal static class ImageProbe
             var (found, x, y, w, h, score, _) =
                 MatchOnce(rx, ry, rw, rh, template, minScore, preferredScale, ctx);
             if (score > bestScore) bestScore = score;
-            if (found)
+            if (WaitMode.Satisfied(found, probe.Gone))
             {
+                // 等消失时「找不到」就是等到了，返回空命中（此刻它确实不在）。
+                if (!found) break;
                 return new ImageProbeResult
                 {
                     Hits = new[] { new ImageHit { X = x, Y = y, W = w, H = h, Score = score } },
@@ -158,7 +160,8 @@ internal static class ImageProbe
                 if (hit.Score > bestScore) bestScore = hit.Score;
 
             last = Dedupe(found, limit);
-            if (last.Count >= minCount)
+            // 等消失：一个都没有才算达成；等出现：命中数达到 minCount。
+            if (WaitMode.Reached(last.Count, probe.Gone, minCount))
                 return new ImageProbeResult { Hits = last, BestScore = bestScore };
 
             if (timeout == 0) break;

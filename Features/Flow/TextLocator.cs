@@ -84,10 +84,10 @@ internal static class TextLocator
 
     /// <summary>
     /// 在区域内找出所有命中（同一段文字出现多次）。命中数达到 <paramref name="minCount"/> 就返回，
-    /// 超时返回最后一次看到的那些——语义与「截图找图」的 <c>RunAll</c> 一致。
+    /// 超时返回最后一次看到的那些——语义与「找图」的 <c>RunAll</c> 一致。
     /// </summary>
     public static TextLookup LocateAll(string needle, ImageRegion region, int[]? rect, string? engine,
-        int timeoutMs, int intervalMs, bool exact, int minCount, RunContext? ctx)
+        int timeoutMs, int intervalMs, bool exact, int minCount, RunContext? ctx, bool gone = false)
     {
         var (rx, ry, rw, rh) = ScreenRegion.Resolve(region, rect);
         if (rw <= 0 || rh <= 0)
@@ -124,7 +124,9 @@ internal static class TextLocator
             }
 
             last = hits;
-            if (last.Count >= minCount) return new TextLookup { Hits = last, Seen = seen };
+            // 等消失：一个都没有才算达成；等出现：命中数达到 minCount。
+            if (WaitMode.Reached(hits.Count, gone, minCount))
+                return new TextLookup { Hits = last, Seen = seen };
 
             long remain = deadline - Environment.TickCount64;
             if (remain <= 0) break;

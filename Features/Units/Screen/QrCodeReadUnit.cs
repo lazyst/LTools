@@ -8,7 +8,7 @@ namespace LTools.Features.Units.Screen;
 /// <remarks>
 /// <para>
 /// 取值动作单元（<c>UnitKind.pure</c>），可以内联在参数里。找不到二维码只是
-/// <c>found = false</c>，**不报错**（与「查找窗口」「截图找图」的取值器同口径）；
+/// <c>found = false</c>，**不报错**（与「查找窗口」「找图」的取值器同口径）；
 /// 文件不存在才是 <see cref="ActionErrors.NotFound"/>。
 /// </para>
 /// <para>

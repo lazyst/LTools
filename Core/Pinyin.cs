@@ -5,8 +5,8 @@ namespace LTools.Core;
 /// </summary>
 /// <remarks>
 /// <para>
-/// 搜索框里一个汉字一个首字母，多个汉字连着打就是首字母串：`截图找图` → <c>jztz</c>，
-/// 所以 `jz` / `jztz` 都能命中。英文 / 数字原样保留（小写），空格与标点丢掉——
+/// 搜索框里一个汉字一个首字母，多个汉字连着打就是首字母串：`找文字` → <c>zwz</c>，
+/// 所以 `zw` / `zwz` 都能命中。英文 / 数字原样保留（小写），空格与标点丢掉——
 /// 「HTTP 请求」的首字母串是 <c>httpqq</c>，`http` 两种写法都命中。
 /// </para>
 /// <para>
@@ -99,7 +99,7 @@ internal static class Pinyin
         return sb.ToString();
     }
 
-    /// <summary>搜索框里的一段输入：去掉空白、转小写（用户打「jz tz」也当「jztz」）。</summary>
+    /// <summary>搜索框里的一段输入：去掉空白、转小写（用户打「zw z」也当「zwz」）。</summary>
     internal static string NormalizeQuery(string? query)
     {
         if (string.IsNullOrEmpty(query)) return "";

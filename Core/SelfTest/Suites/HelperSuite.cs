@@ -1,3 +1,5 @@
+using System.Drawing;
+using System.Drawing.Imaging;
 using System.Text;
 using LTools.Core.Actions;
 using LTools.Features;
@@ -25,6 +27,8 @@ internal static class HelperSuite
         cases.Add(new("helpers", "脚本变量交换：JSON 进 / JSON 出", ScriptVarBridge));
         cases.Add(new("helpers", "脚本单元地基：解释器探测 + 真 PowerShell 跑一段", ScriptHostBasics));
         cases.Add(new("helpers", "语法检查：PowerShell 真解析、Python 按语言查", ScriptCheckRules));
+        cases.Add(new("helpers", "等出现 / 等消失：done 的判定", WaitModeRules));
+        cases.Add(new("helpers", "区域差异：同图 / 改一块 / 尺寸不同 / 容差", ScreenDiffRules));
     }
 
     /// <summary>
@@ -530,6 +534,56 @@ internal static class HelperSuite
     }
 
     // ============ 工具 ============
+
+    // ============ 等待语义 / 区域差异 ============
+
+    private static void WaitModeRules()
+    {
+        Check.True(WaitMode.Satisfied(present: true, gone: false), "等出现：还在 = 等到了");
+        Check.False(WaitMode.Satisfied(present: false, gone: false), "等出现：不在 = 没等到");
+        Check.True(WaitMode.Satisfied(present: false, gone: true), "等消失：不在 = 等到了");
+        Check.False(WaitMode.Satisfied(present: true, gone: true), "等消失：还在 = 没等到");
+
+        // 「找全部」那一类循环：等出现要凑够个数，等消失要一个都没有。
+        Check.False(WaitMode.Reached(0, gone: false, minCount: 1), "等出现：0 个不够");
+        Check.True(WaitMode.Reached(2, gone: false, minCount: 2), "等出现：凑够 2 个");
+        Check.True(WaitMode.Reached(0, gone: true, minCount: 2), "等消失：一个都没有");
+        Check.False(WaitMode.Reached(1, gone: true, minCount: 1), "等消失：还剩 1 个不算");
+        Check.Equal("出现", WaitMode.Describe(false), "文案：不勾时说「出现」");
+        Check.Equal("消失", WaitMode.Describe(true), "文案：勾了说「消失」");
+    }
+
+    private static void ScreenDiffRules()
+    {
+        using Bitmap a = Solid(40, 40, Color.FromArgb(30, 30, 30));
+        using Bitmap b = Solid(40, 40, Color.FromArgb(30, 30, 30));
+
+        Check.True(ScreenDiff.Ratio(a, b) < 0.0001, "同色同尺寸 = 0");
+        Check.True(ScreenDiff.Ratio(a, b, tolerance: 0) < 0.0001, "容差 0 时同色仍是 0");
+
+        // 改上面 4 行 = 40×4 / (40×40) = 10%
+        using (var g = Graphics.FromImage(b)) g.FillRectangle(Brushes.White, 0, 0, 40, 4);
+        double ten = ScreenDiff.Ratio(a, b);
+        Check.True(Math.Abs(ten - 0.10) < 0.011, $"改 10% 的像素 → 约 0.1（实际 {ten:F3}）");
+        Check.True(Math.Abs(ScreenDiff.Ratio(a, b, step: 4) - 0.10) < 0.03, "步长 4 采样仍能测到 10%");
+
+        // 容差把「差一点点的颜色」吸收掉：差 20 × 3 = 60
+        using Bitmap c = Solid(40, 40, Color.FromArgb(50, 50, 50));
+        Check.True(ScreenDiff.Ratio(a, c, tolerance: 30) < 0.0001, "容差 30（=90）吸收差 60 的整块");
+        Check.True(ScreenDiff.Ratio(a, c, tolerance: 5) > 0.99, "容差调到 5（=15）时整块都算变了");
+
+        // 尺寸不同 = 变了（窗口被拉大 / 分辨率变了）
+        using Bitmap d = Solid(20, 20, Color.FromArgb(30, 30, 30));
+        Check.Equal(1.0, ScreenDiff.Ratio(a, d), "尺寸不同 = 1");
+    }
+
+    private static Bitmap Solid(int w, int h, Color color)
+    {
+        var bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+        using var g = Graphics.FromImage(bmp);
+        g.Clear(color);
+        return bmp;
+    }
 
     private static UnitSpec VisibilitySpec() => new()
     {

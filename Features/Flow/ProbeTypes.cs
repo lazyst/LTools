@@ -141,6 +141,9 @@ public sealed class Probe
     /// <summary>image / textSearch: 轮询间隔（ms）。</summary>
     public int IntervalMs { get; set; } = 200;
 
+    /// <summary>等它消失（默认等它出现）；见 <see cref="Core.Actions.WaitMode"/>。</summary>
+    public bool Gone { get; set; }
+
     /// <summary>image: 最低置信度（0..1）。</summary>
     public double MinScore { get; set; } = 0.85;
 
