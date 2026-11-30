@@ -45,6 +45,12 @@ internal static class AppState
     /// <summary>左键双击托盘图标的行为。读配置落在这里，双击回调（UI 线程）零磁盘 IO；设置页改值经 <see cref="Settings.SetTrayDoubleClick"/> 同步。</summary>
     public static TrayDoubleClickAction TrayDoubleClick = TrayDoubleClickAction.settings;
 
+    /// <summary>
+    /// 「Python 脚本」默认解释器（空 = 自动）：两个进程都从 <c>settings.json</c> 灌进这份缓存，
+    /// 动作单元与「检查语法」都读它，所以设置页改完立刻生效。
+    /// </summary>
+    public static string PythonInterpreter = "";
+
     /// <summary>「延时截图」先等多少秒（1–10，默认 3）。启动时从 <c>settings.json</c> 灌进来，设置页改值经 <see cref="Settings.SetScreenshotDelay"/> 同步。</summary>
     public static volatile int ScreenshotDelaySeconds = 3;
 
@@ -96,6 +102,7 @@ internal static class AppState
         EdgeWheelVolume = settings.EdgeWheelVolume;
         EdgeWheelVolumeEdge = (int)settings.EdgeWheelVolumeEdge;
         TrayDoubleClick = settings.TrayDoubleClick;
+        PythonInterpreter = (settings.PythonInterpreter ?? "").Trim();
         // 动作运行时档位（钩子 / 准入只读这份）：两个进程都从同一处灌。
         ActionRun = (settings.ActionRun ?? new Config.ActionRunFile()).ToConfig();
         ScreenshotDelaySeconds = Features.CapturePro.CaptureDelay.Normalize(

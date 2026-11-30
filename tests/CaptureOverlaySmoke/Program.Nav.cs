@@ -49,7 +49,7 @@ internal static partial class Program
 
             T Named<T>(string name) where T : class =>
                 (T)(settings.FindName(name) ?? throw new InvalidOperationException("找不到 " + name));
-            ScrollViewer Page(string name) => Named<ScrollViewer>(name);
+            FrameworkElement Page(string name) => Named<FrameworkElement>(name);
 
             // ============ ① 左栏结构 ============
             var navList = Named<StackPanel>("NavList");
@@ -98,14 +98,19 @@ internal static partial class Program
             string? OwnerPage(object control)
             {
                 DependencyObject? node = (DependencyObject)control;
+                string? viewer = null;
                 while (node != null)
                 {
-                    if (node is ScrollViewer viewer) return viewer.Name;
+                    // 页容器多数是 ScrollViewer，但「通用」页外面还包了一层 Grid（顶部有页内锚点条），
+                    // 所以先认「名字是 Page_* 的祖先」，认不到再退回最近的 ScrollViewer。
+                    if (node is FrameworkElement named && named.Name.StartsWith("Page_", StringComparison.Ordinal))
+                        return named.Name;
+                    if (node is ScrollViewer scroller) viewer ??= scroller.Name;
                     DependencyObject? next = System.Windows.LogicalTreeHelper.GetParent(node);
                     next ??= System.Windows.Media.VisualTreeHelper.GetParent(node);
                     node = next;
                 }
-                return null;
+                return viewer;
             }
 
             foreach (var (_, viewer, anchor) in pages)
@@ -125,6 +130,34 @@ internal static partial class Program
 
             Check(OwnerPage(Named<CheckBox>("CapsLockModifierBox")) == "Page_General",
                 "「通用」只剩工具开关 / 开机自启 / 运行提示 / 托盘");
+
+            // ============ ①c 通用页的页内锚点条（只定位、不切页） ============
+            Nav("general");
+            var generalNav = Named<WrapPanel>("GeneralNavHost");
+            var generalScroll = Named<ScrollViewer>("GeneralScroll");
+            var chips = generalNav.Children.OfType<Button>().ToList();
+            Check(string.Join(",", chips.Select(c => c.Content?.ToString()))
+                  == "工具开关,开机自启,运行提示,动作运行时,托盘图标,脚本",
+                "锚点条按小节顺序列出：" + string.Join(",", chips.Select(c => c.Content)));
+            Check(chips.Count > 0 && Equals(chips[0].Tag, "Active"), "刚进页时高亮第一段");
+            Check(generalScroll.VerticalOffset == 0, "刚进页时在顶部");
+
+            // 点最后一枚：把「脚本」滚到顶上，而且末尾留白得让它真能滚到顶
+            Button lastChip = chips[^1];
+            lastChip.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump(settings);
+            Check(generalScroll.VerticalOffset > 0,
+                $"点最后一个锚点会滚下去（实际 {generalScroll.VerticalOffset:F0}）");
+            Check(Equals(lastChip.Tag, "Active"), "点过的那一段高亮");
+            Save(RenderHi(settings), Path.Combine(_outDir, "settings-general-nav.png"));
+            Check(generalScroll.VerticalOffset >= generalScroll.ScrollableHeight - 1,
+                $"末尾留白让最后一段也能滚到顶（偏移 {generalScroll.VerticalOffset:F0} / 可滚 {generalScroll.ScrollableHeight:F0}）");
+
+            // 滚回顶部：高亮跟着回到第一段（用户自己拉滚动条也一样）
+            generalScroll.ScrollToTop();
+            Pump(settings);
+            Check(Equals(chips[0].Tag, "Active"), "滚回顶部后高亮回到第一段");
+            Save(RenderHi(settings), Path.Combine(_outDir, "settings-general.png"));
 
             // ============ ③ 点父项 → 默认子页「常规」 ============
             Nav("capture");

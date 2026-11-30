@@ -57,6 +57,17 @@ internal static class Settings
         Save(() => SettingsStore.Modify(s => s.TrayDoubleClick = action));
     }
 
+    /// <summary>
+    /// 改「Python 脚本」默认解释器（空 = 自动）。立即生效（同步 <see cref="AppState.PythonInterpreter"/>）并落盘。
+    /// </summary>
+    public static void SetPythonInterpreter(string path)
+    {
+        string value = (path ?? "").Trim();
+        AppState.PythonInterpreter = value;
+        AppLog.Info("Settings", value.Length == 0 ? "Python 解释器 = 自动" : $"Python 解释器 = {value}");
+        Save(() => SettingsStore.Modify(s => s.PythonInterpreter = value));
+    }
+
     /// <summary>改「延时截图」的等待秒数（1–10）。立即生效（同步 <see cref="AppState.ScreenshotDelaySeconds"/>）并落盘。</summary>
     public static void SetScreenshotDelay(int seconds)
     {

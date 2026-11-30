@@ -60,6 +60,7 @@ public partial class ConfigHelperWindow
         PopulatePinHistory();
         PopulateFloatingBar();
         PopulateSelectionExport();
+        PopulatePython();
     }
 
     /// <summary>

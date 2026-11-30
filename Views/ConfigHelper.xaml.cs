@@ -90,6 +90,20 @@ public partial class ConfigHelperWindow : Window
         InitializeComponent();
         WindowChromeHelper.FixMaximize(this);
         AttachMacroHotkeys();   // 「热键 → 键鼠宏」的两个录入框（在本窗口里，不再放在 MacroView）
+        BuildGeneralNav();      // 「通用」页顶部那排页内锚点（按小节标题生成，纯建控件）
+
+        // 「通用」页一显示就量一次（隐藏时量不到视口高，末尾留白会停在 0）。只投递一次，
+        // 不自排队：页面装得下 / 视口为 0 时 UpdateGeneralPad / SyncGeneralNav 自己会早退。
+        Page_General.IsVisibleChanged += (_, _) =>
+        {
+            if (!Page_General.IsVisible) return;
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+            {
+                if (!IsLoaded) return;
+                UpdateGeneralPad();
+                SyncGeneralNav();
+            }));
+        };
         // 启动时已经 Initialize / InitializeReadOnly 过（同一锚点）：只有锚点真变了才重做，否则每次
         // 打开设置都白跑一遍扫动作目录 / 修引用 / 播种（实测 200+ms，全压在 UI 线程上）。
         // 宿主里那份是只读的（写权归自己也只是「不修引用、不播种」），所以走 InitializeReadOnly。
@@ -172,6 +186,9 @@ public partial class ConfigHelperWindow : Window
             PopulateRunNotice();
             PopulateActionRun();
             PopulateTrayDoubleClick();
+            // 「通用」页的页内锚点：末尾留白与高亮都依赖真实视口高，布局完量一次。
+            UpdateGeneralPad();
+            SyncGeneralNav();
             // 自启状态：任务计划 COM 首次激活 / 一次链路往返都要百毫秒级，放线程池避免窗口白屏。
             // 查询期间保持 _initializing，免得用户此刻点开关与查询结果互相覆盖。
             AutoStartInfo? autoStart = null;

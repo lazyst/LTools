@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
 using LTools.Core;
 using LTools.Core.Actions;
 
@@ -15,6 +17,9 @@ internal enum ScriptLanguage
 
 /// <summary>一次脚本运行的结果。</summary>
 internal readonly record struct ScriptRunResult(CommandOutcome Outcome, int VariablesWritten);
+
+/// <summary>设置页「检测」找到的一条 Python：解释器路径 + 版本（跑不起来是空串）+ 来源（PATH / py 启动器 / 安装目录）。</summary>
+internal sealed record PythonCandidate(string Path, string Version, string Source);
 
 /// <summary>
 /// 「Python 脚本」与「PowerShell 脚本」共用的那一层：解释器探测、代码走标准输入、变量交换。
@@ -37,6 +42,11 @@ internal static class ScriptHost
 
     public const int MaxTimeoutMs = 3_600_000;
 
+    /// <summary>Python 探测不到的报错文案（单元与「检查语法」共用，别写两份）。</summary>
+    public const string PythonMissing =
+        "找不到 Python：装一个（python.org 或 winget install Python.Python.3），"
+        + "或在「解释器」里指向 python.exe（venv / conda 里的也行）";
+
     /// <summary>在 PATH 里找可执行文件（返回完整路径；找不到返回 null）。</summary>
     public static string? FindOnPath(string exe, string? path = null)
     {
@@ -58,10 +68,16 @@ internal static class ScriptHost
     }
 
     /// <summary>
-    /// Python 的解释器与固定参数：显式指定的 exe → PATH 里的 <c>python.exe</c> → Windows 的 <c>py -3</c>；
+    /// Python 的解释器与固定参数。优先级：步骤的「解释器」→ 设置里的默认解释器
+    /// （<paramref name="globalDefault"/>，空 = 自动）→ PATH 里的 <c>python.exe</c> → Windows 的 <c>py -3</c>；
     /// 都没有返回 null（由调用方给一句人话的报错）。
     /// </summary>
-    public static (string Exe, string Args)? ResolvePython(string? interpreter = null)
+    /// <remarks>
+    /// 设置里那条**不在了只记警告并退回自动**：路径失效不该让所有 Python 动作一起报废。
+    /// 每一级的 exe 都存在性检查（步骤填错要当场报，不能悄悄换成别的解释器去跑）。
+    /// </remarks>
+    public static (string Exe, string Args)? ResolvePython(string? interpreter = null,
+        string? globalDefault = null)
     {
         if (!string.IsNullOrWhiteSpace(interpreter))
         {
@@ -69,6 +85,13 @@ internal static class ScriptHost
             if (!File.Exists(exe))
                 throw ActionErrors.Precondition($"「解释器」指向的文件不存在：{exe}");
             return (exe, "-X utf8 -u -");
+        }
+
+        if (!string.IsNullOrWhiteSpace(globalDefault))
+        {
+            string exe = Environment.ExpandEnvironmentVariables(globalDefault.Trim().Trim('"'));
+            if (File.Exists(exe)) return (exe, "-X utf8 -u -");
+            AppLog.Warn("Action", $"设置里的 Python 解释器不在了，先按自动找：{exe}");
         }
 
         string? python = FindOnPath("python.exe");
@@ -82,6 +105,118 @@ internal static class ScriptHost
 
         return null;
     }
+
+    /// <summary>这台机器上能用的 Python（设置页「检测」用）：路径 + 版本 + 来源，按出现顺序去重。</summary>
+    /// <remarks>
+    /// 三个来源：PATH 上的 <c>python.exe</c> / <c>python3.exe</c>、<c>py -0p</c>（启动器登记的安装）、
+    /// 两个常见安装目录。版本靠真的跑一次 <c>python -c "print(sys.version…)"</c> ——
+    /// Store 的别名 stub 会跑不起来，那就标成空白（界面显示「无法运行」）。
+    /// </remarks>
+    public static List<PythonCandidate> DetectPython()
+    {
+        var found = new List<(string Path, string Source)>();
+
+        void Add(string? path, string source)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return;
+            string full;
+            try { full = Path.GetFullPath(path.Trim().Trim('"')); }
+            catch { return; }
+            if (!File.Exists(full)) return;
+            if (found.Any(f => string.Equals(f.Path, full, StringComparison.OrdinalIgnoreCase))) return;
+            found.Add((full, source));
+        }
+
+        Add(FindOnPath("python.exe"), "PATH");
+        Add(FindOnPath("python3.exe"), "PATH");
+
+        string? launcher = FindOnPath("py.exe") ?? Path.Combine(Environment.SystemDirectory, "py.exe");
+        if (File.Exists(launcher))
+        {
+            try
+            {
+                var outcome = CommandRunner.Run(new CommandRequest
+                {
+                    Command = $"\"{launcher}\" -0p",
+                    Terminal = "direct",
+                    Capture = true,
+                    TimeoutMs = 10_000,
+                    Label = "检测 Python",
+                }, null);
+                foreach (string path in ParsePyList(outcome.Stdout)) Add(path, "py 启动器");
+            }
+            catch
+            {
+                // 探测失败只说明这条来源没结果，其它来源照常。
+            }
+        }
+
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        foreach (string root in new[]
+                 {
+                     Path.Combine(local, "Programs", "Python"),
+                     Path.Combine(programFiles, "Python"),
+                 })
+        {
+            try
+            {
+                if (!Directory.Exists(root)) continue;
+                foreach (string dir in Directory.GetDirectories(root))
+                    Add(Path.Combine(dir, "python.exe"), "安装目录");
+            }
+            catch
+            {
+                // 目录没权限 / 读不了就跳过。
+            }
+        }
+
+        return found
+            .Select(f => new PythonCandidate(f.Path, ProbeVersion(f.Path), f.Source))
+            .ToList();
+    }
+
+    /// <summary>
+    /// 解析 <c>py -0p</c> 的输出：每行形如 <c> -V:3.14 *        C:\…\python.exe</c>。
+    /// 只认「盘符开头、到 .exe 结束」这一段——版本标记与星号都不参与，安装路径带空格也不怕。
+    /// </summary>
+    public static List<string> ParsePyList(string? output)
+    {
+        var list = new List<string>();
+        foreach (string line in (output ?? "").Split('\n'))
+        {
+            Match match = PyPathPattern.Match(line);
+            if (match.Success) list.Add(match.Value.Trim());
+        }
+
+        return list;
+    }
+
+    /// <summary>跑一次解释器拿版本号；跑不起来返回空串（Store 别名 stub 就是这样）。</summary>
+    public static string ProbeVersion(string exe)
+    {
+        try
+        {
+            string quoted = exe.Contains(' ') ? $"\"{exe}\"" : exe;
+            var outcome = CommandRunner.Run(new CommandRequest
+            {
+                Command = $"{quoted} -X utf8 -c \"import sys;print(sys.version.split()[0])\"",
+                Terminal = "direct",
+                Capture = true,
+                TimeoutMs = 10_000,
+                Label = "检测 Python 版本",
+            }, null);
+
+            return outcome.ExitCode == 0 ? outcome.Stdout.Trim() : "";
+        }
+        catch
+        {
+            return "";
+        }
+    }
+
+    private static readonly Regex PyPathPattern =
+        new(@"[A-Za-z]:\\[^\r\n]*?\.exe", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     /// <summary>PowerShell：优先 pwsh 7，其次系统自带的 5.1（Windows 一定有）。</summary>
     public static (string Exe, string Args) ResolvePowerShell()
@@ -108,9 +243,8 @@ internal static class ScriptHost
     {
         (string Exe, string Args) tool = language switch
         {
-            ScriptLanguage.python => ResolvePython(interpreter) ?? throw ActionErrors.Precondition(
-                "找不到 Python：装一个（python.org 或 winget install Python.Python.3），"
-                + "或在「解释器」里指向 python.exe（venv / conda 里的也行）"),
+            ScriptLanguage.python => ResolvePython(interpreter, AppState.PythonInterpreter)
+                ?? throw ActionErrors.Precondition(PythonMissing),
             _ => ResolvePowerShell(),
         };
 

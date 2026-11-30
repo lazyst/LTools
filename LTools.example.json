@@ -139,6 +139,7 @@
     "RetentionDays": 14
   },
   "TrayDoubleClick": "settings",
+  "PythonInterpreter": "",
   "Record": {
     "SystemAudio": true,
     "Microphone": false,

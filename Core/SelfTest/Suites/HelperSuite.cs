@@ -24,6 +24,7 @@ internal static class HelperSuite
         cases.Add(new("helpers", "标准输入：代码走管道（脚本单元的基础）", CommandStdin));
         cases.Add(new("helpers", "脚本变量交换：JSON 进 / JSON 出", ScriptVarBridge));
         cases.Add(new("helpers", "脚本单元地基：解释器探测 + 真 PowerShell 跑一段", ScriptHostBasics));
+        cases.Add(new("helpers", "语法检查：PowerShell 真解析、Python 按语言查", ScriptCheckRules));
     }
 
     /// <summary>
@@ -259,6 +260,33 @@ internal static class HelperSuite
             }
             Check.True(missing, "指定了解释器但文件不在要报错");
 
+            // 优先级：步骤的「解释器」> 设置里的默认 > 自动。
+            Check.Equal(fake, ScriptHost.ResolvePython(fake, null)!.Value.Exe, "步骤里填了就用它");
+            Check.Equal(fake, ScriptHost.ResolvePython("", fake)!.Value.Exe, "步骤留空跟随设置里的默认");
+
+            string gone = Path.Combine(dir, "gone.exe");
+            (string Exe, string Args)? fallback = ScriptHost.ResolvePython("", gone);
+            Check.True(fallback == null
+                    || !string.Equals(fallback.Value.Exe, gone, StringComparison.OrdinalIgnoreCase),
+                "设置里那条解释器没了要退回自动，不能拿着不存在的路径去跑");
+
+            // py 启动器输出的解析：真实格式带 [-64] / [-32] 标记，路径可能带空格。
+            var pyList = ScriptHost.ParsePyList(
+                " -V:3.14[-64] *   C:\\Users\\someone\\AppData\\Local\\Python\\pythoncore-3.14-64\\python.exe\r\n"
+                + " -V:3.13          D:\\Program Files\\Python313\\python.exe\r\n"
+                + " 这一行没有解释器路径\r\n");
+            Check.Equal(2, pyList.Count, "py -0p：每行取一个 .exe 路径");
+            Check.Equal(@"C:\Users\someone\AppData\Local\Python\pythoncore-3.14-64\python.exe", pyList[0],
+                "带 [-64] 标记与多级目录也取得对");
+            Check.Equal(@"D:\Program Files\Python313\python.exe", pyList[1], "路径带空格也完整");
+
+            // 真扫一遍本机（不假设装了什么）：每条都在、不重复、不抛。
+            List<PythonCandidate> detected = ScriptHost.DetectPython();
+            Check.True(detected.All(c => File.Exists(c.Path)), "检测出来的每一条路径都真的存在");
+            Check.Equal(detected.Count,
+                detected.Select(c => c.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count(),
+                "同一条解释器不会被列两遍");
+
             var scope = new VariableScope();
             scope.Set("who", Value.FromText("世界"));
             // 只断言 ASCII（路径）：中文是否乱码取决于这台机器的控制台代码页，
@@ -280,6 +308,43 @@ internal static class HelperSuite
         finally
         {
             try { Directory.Delete(dir, recursive: true); } catch { /* 清理失败不影响结论 */ }
+        }
+    }
+
+    /// <summary>
+    /// 「检查语法」按语言分流（<see cref="ScriptCheck"/>）：PowerShell 一定在，真解析一遍；
+    /// Python 有运行时就真解析，没有就给人话（两种都算通过——不把环境差异当失败）。
+    /// </summary>
+    private static void ScriptCheckRules()
+    {
+        // 分流本身（用户报过的那个 bug：Python 单元被当成 AHK 去解析）。
+        Check.Equal(CodeCheckKind.python, CodeCheck.KindOf("script.python"), "Python 单元用 Python 的检查器");
+        Check.Equal(CodeCheckKind.powershell, CodeCheck.KindOf("script.powershell"), "PowerShell 单元用 PowerShell 的检查器");
+        Check.Equal(CodeCheckKind.ahk, CodeCheck.KindOf("script.ahk"), "AHK 单元照旧");
+        Check.Equal(CodeCheckKind.csharp, CodeCheck.KindOf("script.csharp"), "C# 单元照旧");
+        Check.Equal(CodeCheckKind.none, CodeCheck.KindOf("text.process"), "没有检查器的单元 = 不显示按钮");
+        Check.Equal(CodeCheckKind.none, CodeCheck.KindOf(null), "空键 = 不显示按钮");
+
+        ScriptCheckResult ok = ScriptCheck.PowerShell("Write-Output 1\n");
+        Check.True(ok.Ok, "PowerShell 语法检查：正常代码通过（" + ok.Message + "）");
+
+        ScriptCheckResult bad = ScriptCheck.PowerShell("if ( {\n");
+        Check.True(!bad.Ok, "PowerShell 语法检查：坏代码要报错");
+        Check.True(bad.Message.Trim().Length > 0, "坏代码要带原因");
+
+        if (ScriptHost.ResolvePython() != null)
+        {
+            ScriptCheckResult pyOk = ScriptCheck.Python("import sys\nprint(sys.version)\n");
+            Check.True(pyOk.Ok, "Python 语法检查：正常代码通过（" + pyOk.Message + "）");
+
+            ScriptCheckResult pyBad = ScriptCheck.Python("def (:\n");
+            Check.True(!pyBad.Ok, "Python 语法检查：坏代码要报错");
+        }
+        else
+        {
+            ScriptCheckResult py = ScriptCheck.Python("print(1)\n");
+            Check.True(!py.Ok && py.Message.Contains("找不到 Python"),
+                "没装 Python 时「检查语法」要给一句人话");
         }
     }
 

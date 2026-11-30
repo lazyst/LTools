@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -10,17 +11,19 @@ namespace LTools.Views;
 /// <summary>
 /// 代码参数（<see cref="InputEditor.code"/>）：等宽多行编辑器 + 「检查语法」。
 /// 内容原样交给动作单元（声明里配 <see cref="InputSpec.Raw"/>，不走 <c>${变量}</c> 模板）。
-/// 「检查语法」按动作单元键分流：<c>script.ahk</c> 起 AHK /validate 进程，
-/// <c>script.csharp</c> 走进程内 Roslyn 编译（同步、无外部进程）。
 /// </summary>
+/// <remarks>
+/// 「检查语法」**按动作单元键分流**（<see cref="CodeCheck.KindOf"/>，实现在 <c>Features/Script/ScriptCheck.cs</c>）：
+/// C# 走进程内 Roslyn、AHK 起 <c>/validate</c>、Python 起 <c>ast.parse</c>、PowerShell 起 <c>Parser::ParseInput</c>。
+/// **别把「不是 C# 就当 AHK」**留在默认分支：Python 动作单元曾被拿去按 AHK 解析，一贴就报语法错，
+/// 而运行是对的（用户报过）。没有检查器的单元直接**不显示**这枚按钮。
+/// </remarks>
 internal sealed class CodeArgEditor : IArgEditor
 {
-    private const string CSharpUnitKey = "script.csharp";
-
     public CodeArgEditor(ArgEditorContext context)
     {
         FrameworkElement owner = context.Owner;
-        bool isCSharp = string.Equals(context.UnitKey, CSharpUnitKey, StringComparison.Ordinal);
+        CodeCheckKind kind = CodeCheck.KindOf(context.UnitKey);
 
         var box = new TextBox
         {
@@ -34,19 +37,16 @@ internal sealed class CodeArgEditor : IArgEditor
             MinHeight = 260,
             Padding = new Thickness(8, 6, 8, 6),
             VerticalContentAlignment = VerticalAlignment.Top,
-            ToolTip = isCSharp
-                ? "C# 代码。vars.Text(\"名\") 读变量、vars.SetText(\"名\", 值) 写回、vars.Print 输出、vars.CheckStop 响应停止热键。"
-                : "AHK v2 代码。LT_Var 读变量、LT_Set 写回变量、LT_Print 写标准输出。",
-        };
-
-        var check = new Button
-        {
-            Content = "检查语法",
-            Style = (Style)owner.FindResource("Btn"),
-            MinHeight = 28,
-            Padding = new Thickness(10, 2, 10, 2),
-            HorizontalAlignment = HorizontalAlignment.Left,
-            ToolTip = "只做语法检查，不会执行脚本（也不会产生任何副作用）",
+            ToolTip = kind switch
+            {
+                CodeCheckKind.csharp => "C# 代码。vars.Text(\"名\") 读变量、vars.SetText(\"名\", 值) 写回、vars.Print 输出、vars.CheckStop 响应停止热键。",
+                CodeCheckKind.ahk => "AHK v2 代码。LT_Var 读变量、LT_Set 写回变量、LT_Print 写标准输出。",
+                CodeCheckKind.python => "Python 代码（原样执行，不解析 ${变量}）。"
+                    + "读变量读 LTOOLS_VARS_IN 指向的 JSON，写回写到 LTOOLS_VARS_OUT。",
+                CodeCheckKind.powershell => "PowerShell 代码（原样执行，不解析 ${变量}）。"
+                    + "读变量读 LTOOLS_VARS_IN 指向的 JSON，写回写到 LTOOLS_VARS_OUT。",
+                _ => "代码原样交给动作单元（不解析 ${变量}）。",
+            },
         };
 
         var status = new TextBlock
@@ -57,55 +57,62 @@ internal sealed class CodeArgEditor : IArgEditor
             TextWrapping = TextWrapping.Wrap,
         };
 
-        check.Click += (_, _) =>
-        {
-            status.Foreground = (Brush)owner.FindResource("SecondaryTextBrush");
-            status.Text = "检查中…";
-            check.IsEnabled = false;
-            try
-            {
-                string text = box.Text ?? "";
-                if (isCSharp)
-                {
-                    CSharpCheckResult result = CSharpRunner.Check(text);
-                    Status(status, result.Ok, result.Ok ? "语法没问题" : result.Message);
-                }
-                else
-                {
-                    AhkCheckResult result = AhkRunner.Check(text);
-                    Status(status, result.Ok, result.Ok ? "语法没问题" : result.Message);
-                }
-            }
-            catch (Exception ex)
-            {
-                Status(status, false, ex.Message);
-            }
-            finally
-            {
-                check.IsEnabled = true;
-            }
-        };
-
-        var bar = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Margin = new Thickness(0, 6, 0, 0),
-        };
-        bar.Children.Add(check);
-        bar.Children.Add(status);
-
         var panel = new Grid();
         panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         panel.Children.Add(box);
-        Grid.SetRow(bar, 1);
-        panel.Children.Add(bar);
+
+        if (kind != CodeCheckKind.none)
+        {
+            var check = new Button
+            {
+                Content = "检查语法",
+                Style = (Style)owner.FindResource("Btn"),
+                MinHeight = 28,
+                Padding = new Thickness(10, 2, 10, 2),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                ToolTip = "只做语法检查，不会执行脚本（也不会产生任何副作用）",
+            };
+
+            // 放到后台：python / pwsh 起进程要几百毫秒，检查期间不能把编辑器线程顶住。
+            check.Click += async (_, _) =>
+            {
+                status.Foreground = (Brush)owner.FindResource("SecondaryTextBrush");
+                status.Text = "检查中…";
+                check.IsEnabled = false;
+                string text = box.Text ?? "";
+                try
+                {
+                    ScriptCheckResult result = await Task.Run(() => CodeCheck.Run(kind, text));
+                    Status(status, result.Ok, result.Message);
+                }
+                catch (Exception ex)
+                {
+                    Status(status, false, ex.Message);
+                }
+                finally
+                {
+                    check.IsEnabled = true;
+                }
+            };
+
+            var bar = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Margin = new Thickness(0, 6, 0, 0),
+            };
+            bar.Children.Add(check);
+            bar.Children.Add(status);
+            Grid.SetRow(bar, 1);
+            panel.Children.Add(bar);
+        }
 
         Element = panel;
         _box = box;
         box.TextChanged += (_, _) => context.Edited();
     }
 
+    /// <summary>检查算法在 <see cref="CodeCheck.Run"/>（按语言挑解析器）；这里只留界面。</summary>
     public FrameworkElement Element { get; }
 
     // 代码是原样文本：没有变量 / 取值三态，也不需要冻结。

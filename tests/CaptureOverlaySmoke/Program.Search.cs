@@ -81,6 +81,19 @@ internal static partial class Program
             Check(labels.Any(l => l.Contains("CapsLock")), "通用页的 CapsLock 开关进了索引");
             Check(labels.Contains("左键双击"), "通用页托盘的「左键双击」进了索引");
 
+            // 通用 → 「脚本」卡的 Python 解释器：第一项必须能退回「自动」，提示行要说清现在用哪个。
+            var pythonCombo = (ComboBox)(settings.FindName("PythonInterpreterCombo")
+                ?? throw new InvalidOperationException("找不到 Python 解释器下拉"));
+            var pythonHint = (TextBlock)(settings.FindName("PythonInterpreterHint")
+                ?? throw new InvalidOperationException("找不到 Python 解释器提示行"));
+            Check(pythonCombo.Items.Count >= 1, $"Python 解释器下拉至少有「自动」（实际 {pythonCombo.Items.Count} 项）");
+            Check(((pythonCombo.Items[0] as ComboBoxItem)?.Content as string ?? "").Contains("自动"),
+                "第一项是「自动」（用户永远能退回去）");
+            Check(pythonHint.Text.Trim().Length > 0, "提示行说清现在会用哪个解释器");
+            Check(labels.Any(l => l.Contains("Python 解释器")), "通用页的「Python 解释器」进了设置搜索");
+            Check(!labels.Any(l => l == "工具开关"),
+                "页内锚点条不进搜索索引（六段标题不该变成六条设置）");
+
             // ============ ② 输入 → 浮层结果 ============
             Query("停止");
             Check(popup.IsOpen, "有结果时浮层打开");
@@ -149,6 +162,18 @@ internal static partial class Program
             Check(settings.FindName("Page_HotkeysMacro") is ScrollViewer pageHotkeysMacro
                   && pageHotkeysMacro.Visibility == Visibility.Visible, "热键页切到「键鼠宏」子页");
             Check(highlight.Children.Count > 0, $"目标控件被高亮（高亮元素 {highlight.Children.Count}）");
+
+            // ============ ④c 跳到「通用」页深处：先把所在的那一段滚到顶上 ============
+            Query("Python 解释器");
+            Check(results.Items.Count > 0, "能搜到「Python 解释器」");
+            activate.Invoke(settings, new[] { results.Items[0]! });
+            Pump(settings);
+            Pump(settings);
+            var generalScroll = (ScrollViewer)(settings.FindName("GeneralScroll")
+                ?? throw new InvalidOperationException("找不到 GeneralScroll"));
+            Check(generalScroll.Visibility == Visibility.Visible, "跳到了通用页");
+            Check(generalScroll.VerticalOffset > 0,
+                $"「脚本」这一段先被滚到顶上（实际偏移 {generalScroll.VerticalOffset:F0}）");
 
             // ============ ④ 运行日志页的「停止运行热键」入口 ============
             typeof(LTools.Views.ConfigHelperWindow).GetMethod("ApplyNavPage", Inst)!

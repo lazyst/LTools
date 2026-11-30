@@ -103,6 +103,47 @@
             <Setter Property="Margin" Value="0,0,0,12"/>
         </Style>
 
+        <!-- 「通用」页顶部的页内锚点（chip）：点一下把对应的那一段滚到顶部，不切页、不藏内容。
+             当前所在段只画底部一条主色横线（不要底色块 / 描边，太重了）。
+             Tag="Active" 只给这个模板的触发器用（Btn 家族把 Tag 当悬停色，别套它）。 -->
+        <Style x:Key="AnchorChipBtn" TargetType="Button">
+            <Setter Property="Margin" Value="0,0,2,0"/>
+            <Setter Property="Padding" Value="12,5,12,7"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}"/>
+            <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource SubtleFocusVisual}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid Background="Transparent">
+                            <Border x:Name="bd" CornerRadius="{StaticResource CornerSm}"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="Transparent" BorderThickness="0"
+                                    Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <!-- 当前段：底部一条 2px 主色横线（贴着锚点条的底边，像页签） -->
+                            <Border x:Name="underline" Height="2" VerticalAlignment="Bottom"
+                                    Margin="8,0,8,-1" CornerRadius="1" Background="Transparent"
+                                    IsHitTestVisible="False"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{StaticResource HoverBgBrush}"/>
+                                <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+                            </Trigger>
+                            <Trigger Property="Tag" Value="Active">
+                                <Setter TargetName="underline" Property="Background" Value="{StaticResource PrimaryBrush}"/>
+                                <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- 设置搜索的一行：设置项名字 + 它在哪一页哪一张卡片 -->
         <DataTemplate x:Key="SearchResultTemplate">
             <StackPanel Margin="6,4">
@@ -366,171 +407,217 @@
             <!-- 右内容：所有页面同层，按导航切换可见性 -->
             <Grid Grid.Column="1">
                 <!-- ============ 通用 ============ -->
-                <ScrollViewer x:Name="Page_General" VerticalScrollBarVisibility="Auto"
-                              Visibility="Collapsed" Padding="20,14,20,14">
-                    <StackPanel>
-                        <TextBlock Style="{StaticResource SectionLabel}" Text="工具开关" Margin="0,0,0,8"/>
-                        <Border Style="{StaticResource CardBox}">
-                            <StackPanel>
-                                <CheckBox x:Name="CapsLockModifierBox" Content="CapsLock 可作为热键修饰键"
-                                          Checked="CapsLockModifierBox_Changed" Unchecked="CapsLockModifierBox_Changed"/>
-                                <TextBlock Style="{StaticResource HintLabel}" Margin="22,4,0,12"
-                                           Text="按住 CapsLock 配合其它键（CapsLock+字母 等）触发「热键」页里配好的动作，轻按发 Esc，灯保持关闭（Ctrl+CapsLock 可手动开关大写锁定）。关闭后 CapsLock 恢复原生大小写切换，带 CapsLock 前缀的绑定也随之不触发。"
-                                           TextWrapping="Wrap"/>
-                                <CheckBox x:Name="EdgeWheelVolumeBox" Content="屏幕边缘滚轮调音量"
-                                          Checked="EdgeWheelVolumeBox_Changed" Unchecked="EdgeWheelVolumeBox_Changed"/>
-                                <Grid x:Name="EdgeWheelEdgeRow" Margin="22,6,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="120"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
-                                               Text="算哪条边" VerticalAlignment="Center"/>
-                                    <ComboBox Grid.Column="1" x:Name="EdgeWheelEdgeCombo" MinHeight="32"
-                                              SelectionChanged="EdgeWheelEdge_Changed">
-                                        <ComboBoxItem Content="屏幕底部"/>
-                                        <ComboBoxItem Content="屏幕顶部"/>
-                                        <ComboBoxItem Content="上下都算"/>
-                                    </ComboBox>
-                                </Grid>
-                                <TextBlock x:Name="EdgeWheelVolumeHint" Style="{StaticResource HintLabel}"
-                                           Margin="22,6,0,0" TextWrapping="Wrap"
-                                           Text="鼠标停在光标所在显示器边缘 8px 内滚动滚轮 → 系统音量 ±1 档；其它位置的滚轮不受影响。多显示器只认光标所在的那块屏。"/>
-                            </StackPanel>
-                        </Border>
+                <Grid x:Name="Page_General" Visibility="Collapsed">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <!-- 页内导航（只定位、不切页）：这一页有 6 个模块、约三屏高，点一项就把那一段滚到顶部，
+                         滚动时高亮跟着走。条目按下面 StackPanel 里的 SectionLabel 标题生成，加一段设置不用改这里。 -->
+                    <Border Grid.Row="0" Background="{StaticResource SurfaceBrush}"
+                            BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1"
+                            Padding="20,6,20,0">
+                        <WrapPanel x:Name="GeneralNavHost" Orientation="Horizontal"/>
+                    </Border>
+                    <ScrollViewer Grid.Row="1" x:Name="GeneralScroll" VerticalScrollBarVisibility="Auto"
+                                  Padding="20,14,20,14"
+                                  ScrollChanged="GeneralScroll_ScrollChanged"
+                                  SizeChanged="GeneralScroll_SizeChanged">
+                        <StackPanel x:Name="GeneralStack">
+                            <TextBlock Style="{StaticResource SectionLabel}" Text="工具开关" Margin="0,0,0,8"/>
+                            <Border Style="{StaticResource CardBox}">
+                                <StackPanel>
+                                    <CheckBox x:Name="CapsLockModifierBox" Content="CapsLock 可作为热键修饰键"
+                                              Checked="CapsLockModifierBox_Changed" Unchecked="CapsLockModifierBox_Changed"/>
+                                    <TextBlock Style="{StaticResource HintLabel}" Margin="22,4,0,12"
+                                               Text="按住 CapsLock 配合其它键（CapsLock+字母 等）触发「热键」页里配好的动作，轻按发 Esc，灯保持关闭（Ctrl+CapsLock 可手动开关大写锁定）。关闭后 CapsLock 恢复原生大小写切换，带 CapsLock 前缀的绑定也随之不触发。"
+                                               TextWrapping="Wrap"/>
+                                    <CheckBox x:Name="EdgeWheelVolumeBox" Content="屏幕边缘滚轮调音量"
+                                              Checked="EdgeWheelVolumeBox_Changed" Unchecked="EdgeWheelVolumeBox_Changed"/>
+                                    <Grid x:Name="EdgeWheelEdgeRow" Margin="22,6,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
+                                                   Text="算哪条边" VerticalAlignment="Center"/>
+                                        <ComboBox Grid.Column="1" x:Name="EdgeWheelEdgeCombo" MinHeight="32"
+                                                  SelectionChanged="EdgeWheelEdge_Changed">
+                                            <ComboBoxItem Content="屏幕底部"/>
+                                            <ComboBoxItem Content="屏幕顶部"/>
+                                            <ComboBoxItem Content="上下都算"/>
+                                        </ComboBox>
+                                    </Grid>
+                                    <TextBlock x:Name="EdgeWheelVolumeHint" Style="{StaticResource HintLabel}"
+                                               Margin="22,6,0,0" TextWrapping="Wrap"
+                                               Text="鼠标停在光标所在显示器边缘 8px 内滚动滚轮 → 系统音量 ±1 档；其它位置的滚轮不受影响。多显示器只认光标所在的那块屏。"/>
+                                </StackPanel>
+                            </Border>
 
-                        <TextBlock Style="{StaticResource SectionLabel}" Text="开机自启" Margin="0,0,0,8"/>
-                        <Border Style="{StaticResource CardBox}">
-                            <StackPanel>
-                                <CheckBox x:Name="AutoStartBox" Content="开机自动启动（任务计划，静默提权）"
-                                          Checked="AutoStartBox_Changed" Unchecked="AutoStartBox_Changed"/>
-                                <TextBlock x:Name="AutoStartHint" Style="{StaticResource HintLabel}" Margin="22,4,0,0"
-                                           Text="通过任务计划程序创建 ONLOGON / 最高权限任务，开机无 UAC 弹窗。"
-                                           TextWrapping="Wrap"/>
-                                <Button x:Name="AutoStartFixButton" Style="{StaticResource Btn}" Content="改为当前程序"
-                                        Margin="22,8,0,2" HorizontalAlignment="Left" Padding="12,4"
-                                        Visibility="Collapsed" Click="AutoStartFix_Click"/>
-                            </StackPanel>
-                        </Border>
+                            <TextBlock Style="{StaticResource SectionLabel}" Text="开机自启" Margin="0,0,0,8"/>
+                            <Border Style="{StaticResource CardBox}">
+                                <StackPanel>
+                                    <CheckBox x:Name="AutoStartBox" Content="开机自动启动（任务计划，静默提权）"
+                                              Checked="AutoStartBox_Changed" Unchecked="AutoStartBox_Changed"/>
+                                    <TextBlock x:Name="AutoStartHint" Style="{StaticResource HintLabel}" Margin="22,4,0,0"
+                                               Text="通过任务计划程序创建 ONLOGON / 最高权限任务，开机无 UAC 弹窗。"
+                                               TextWrapping="Wrap"/>
+                                    <Button x:Name="AutoStartFixButton" Style="{StaticResource Btn}" Content="改为当前程序"
+                                            Margin="22,8,0,2" HorizontalAlignment="Left" Padding="12,4"
+                                            Visibility="Collapsed" Click="AutoStartFix_Click"/>
+                                </StackPanel>
+                            </Border>
 
-                        <TextBlock Style="{StaticResource SectionLabel}" Text="运行提示" Margin="0,4,0,8"/>
-                        <Border Style="{StaticResource CardBox}">
-                            <StackPanel>
-                                <Grid Margin="0,0,0,6">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="120"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
-                                               Text="动作结束后" VerticalAlignment="Center"/>
-                                    <ComboBox Grid.Column="1" x:Name="RunNoticeCombo" MinHeight="32"
-                                              SelectionChanged="RunNotice_Changed">
-                                        <ComboBoxItem Content="不提示（只看日志）"/>
-                                        <ComboBoxItem Content="只在失败时（推荐）"/>
-                                        <ComboBoxItem Content="成功也提示"/>
-                                    </ComboBox>
-                                </Grid>
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="120"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
-                                               Text="默认提示位置" VerticalAlignment="Center"/>
-                                    <ComboBox Grid.Column="1" x:Name="ToastPositionCombo" MinHeight="32"
-                                              SelectionChanged="RunNotice_Changed">
-                                        <ComboBoxItem Content="右下（推荐）"/>
-                                        <ComboBoxItem Content="左下"/>
-                                        <ComboBoxItem Content="底部居中"/>
-                                        <ComboBoxItem Content="右上"/>
-                                        <ComboBoxItem Content="左上"/>
-                                        <ComboBoxItem Content="顶部居中"/>
-                                    </ComboBox>
-                                </Grid>
-                                <TextBlock Style="{StaticResource HintLabel}" Margin="120,6,0,0"
-                                           TextWrapping="Wrap"
-                                           Text="失败提示常驻（点一下关，下一次运行自动替换），标题带「第 3 行 › 否则 › 第 1 行」这样的位置；按停止也会给一条。成功提示 2.5 秒后自动消失。「提示弹窗」步骤里位置选「跟随设置」时用这里的落点。"/>
-                            </StackPanel>
-                        </Border>
+                            <TextBlock Style="{StaticResource SectionLabel}" Text="运行提示" Margin="0,4,0,8"/>
+                            <Border Style="{StaticResource CardBox}">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
+                                                   Text="动作结束后" VerticalAlignment="Center"/>
+                                        <ComboBox Grid.Column="1" x:Name="RunNoticeCombo" MinHeight="32"
+                                                  SelectionChanged="RunNotice_Changed">
+                                            <ComboBoxItem Content="不提示（只看日志）"/>
+                                            <ComboBoxItem Content="只在失败时（推荐）"/>
+                                            <ComboBoxItem Content="成功也提示"/>
+                                        </ComboBox>
+                                    </Grid>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
+                                                   Text="默认提示位置" VerticalAlignment="Center"/>
+                                        <ComboBox Grid.Column="1" x:Name="ToastPositionCombo" MinHeight="32"
+                                                  SelectionChanged="RunNotice_Changed">
+                                            <ComboBoxItem Content="右下（推荐）"/>
+                                            <ComboBoxItem Content="左下"/>
+                                            <ComboBoxItem Content="底部居中"/>
+                                            <ComboBoxItem Content="右上"/>
+                                            <ComboBoxItem Content="左上"/>
+                                            <ComboBoxItem Content="顶部居中"/>
+                                        </ComboBox>
+                                    </Grid>
+                                    <TextBlock Style="{StaticResource HintLabel}" Margin="120,6,0,0"
+                                               TextWrapping="Wrap"
+                                               Text="失败提示常驻（点一下关，下一次运行自动替换），标题带「第 3 行 › 否则 › 第 1 行」这样的位置；按停止也会给一条。成功提示 2.5 秒后自动消失。「提示弹窗」步骤里位置选「跟随设置」时用这里的落点。"/>
+                                </StackPanel>
+                            </Border>
 
-                        <TextBlock Style="{StaticResource SectionLabel}" Text="动作运行时" Margin="0,4,0,8"/>
-                        <Border Style="{StaticResource CardBox}">
-                            <StackPanel>
-                                <Grid Margin="0,0,0,6">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="120"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
-                                               Text="运行期间" VerticalAlignment="Center"/>
-                                    <ComboBox Grid.Column="1" x:Name="ActionRunModeCombo" MinHeight="32"
-                                              SelectionChanged="ActionRun_Changed">
-                                        <ComboBoxItem Content="独占：LTools 整段让路（旧行为）"/>
-                                        <ComboBoxItem Content="继续使用 LTools（推荐）"/>
-                                        <ComboBoxItem Content="继续使用 + 排队"/>
-                                        <ComboBoxItem Content="并发运行"/>
-                                    </ComboBox>
-                                </Grid>
-                                <Grid Margin="0,0,0,6">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="120"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
-                                               Text="同时最多" VerticalAlignment="Center"/>
-                                    <StackPanel Grid.Column="1" Orientation="Horizontal">
-                                        <ComboBox x:Name="ActionRunMaxCombo" Width="88" MinHeight="32"
-                                                  SelectionChanged="ActionRun_Changed"/>
-                                        <TextBlock Text="个" VerticalAlignment="Center" Margin="8,0,0,0"/>
-                                    </StackPanel>
-                                </Grid>
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="120"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
-                                               Text="超额排队" VerticalAlignment="Center"/>
-                                    <StackPanel Grid.Column="1" Orientation="Horizontal">
-                                        <ComboBox x:Name="ActionRunQueueCombo" Width="88" MinHeight="32"
-                                                  SelectionChanged="ActionRun_Changed"/>
-                                        <TextBlock Text="个" VerticalAlignment="Center" Margin="8,0,0,0"/>
-                                    </StackPanel>
-                                </Grid>
-                                <TextBlock Style="{StaticResource HintLabel}" Margin="120,6,0,0"
-                                           TextWrapping="Wrap"
-                                           Text="「继续使用 LTools」= 动作在跑时面板 / 速记 / 内置功能照常可用，第二个动作被拒（有提示）；「+ 排队」= 前一个结束后自动接上；「并发」= 同时跑多个（同一动作也可以），键鼠注入按原语串行、不会错字。两个数字只在「并发」档可改。停止热键随时停全部；托盘右键可看「运行中的动作」。"/>
-                            </StackPanel>
-                        </Border>
+                            <TextBlock Style="{StaticResource SectionLabel}" Text="动作运行时" Margin="0,4,0,8"/>
+                            <Border Style="{StaticResource CardBox}">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
+                                                   Text="运行期间" VerticalAlignment="Center"/>
+                                        <ComboBox Grid.Column="1" x:Name="ActionRunModeCombo" MinHeight="32"
+                                                  SelectionChanged="ActionRun_Changed">
+                                            <ComboBoxItem Content="独占：LTools 整段让路（旧行为）"/>
+                                            <ComboBoxItem Content="继续使用 LTools（推荐）"/>
+                                            <ComboBoxItem Content="继续使用 + 排队"/>
+                                            <ComboBoxItem Content="并发运行"/>
+                                        </ComboBox>
+                                    </Grid>
+                                    <Grid Margin="0,0,0,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
+                                                   Text="同时最多" VerticalAlignment="Center"/>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                            <ComboBox x:Name="ActionRunMaxCombo" Width="88" MinHeight="32"
+                                                      SelectionChanged="ActionRun_Changed"/>
+                                            <TextBlock Text="个" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                        </StackPanel>
+                                    </Grid>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
+                                                   Text="超额排队" VerticalAlignment="Center"/>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                            <ComboBox x:Name="ActionRunQueueCombo" Width="88" MinHeight="32"
+                                                      SelectionChanged="ActionRun_Changed"/>
+                                            <TextBlock Text="个" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                        </StackPanel>
+                                    </Grid>
+                                    <TextBlock Style="{StaticResource HintLabel}" Margin="120,6,0,0"
+                                               TextWrapping="Wrap"
+                                               Text="「继续使用 LTools」= 动作在跑时面板 / 速记 / 内置功能照常可用，第二个动作被拒（有提示）；「+ 排队」= 前一个结束后自动接上；「并发」= 同时跑多个（同一动作也可以），键鼠注入按原语串行、不会错字。两个数字只在「并发」档可改。停止热键随时停全部；托盘右键可看「运行中的动作」。"/>
+                                </StackPanel>
+                            </Border>
 
-                        <TextBlock Style="{StaticResource SectionLabel}" Text="托盘图标" Margin="0,4,0,8"/>
-                        <Border Style="{StaticResource CardBox}">
-                            <StackPanel>
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="120"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
-                                               Text="左键双击" VerticalAlignment="Center"/>
-                                    <ComboBox Grid.Column="1" x:Name="TrayDoubleClickCombo" MinHeight="32"
-                                              SelectionChanged="TrayDoubleClick_Changed"
-                                              ToolTip="左键双击托盘图标时打开设置窗口并停到所选页面">
-                                        <ComboBoxItem Content="打开设置"/>
-                                        <ComboBoxItem Content="打开动作管理"/>
-                                        <ComboBoxItem Content="打开热键"/>
-                                        <ComboBoxItem Content="打开键鼠宏"/>
-                                        <ComboBoxItem Content="打开自动触发"/>
-                                        <ComboBoxItem Content="打开面板管理"/>
-                                    </ComboBox>
-                                </Grid>
-                                <TextBlock Style="{StaticResource HintLabel}" Margin="120,6,0,0"
-                                           TextWrapping="Wrap"
-                                           Text="「打开设置」停在上次看的页面，其余直接跳到对应页面；「打开面板管理」停在该分组上次停留的子页。右键单击仍是托盘菜单。"/>
-                            </StackPanel>
-                        </Border>
-                    </StackPanel>
-                </ScrollViewer>
+                            <TextBlock Style="{StaticResource SectionLabel}" Text="托盘图标" Margin="0,4,0,8"/>
+                            <Border Style="{StaticResource CardBox}">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
+                                                   Text="左键双击" VerticalAlignment="Center"/>
+                                        <ComboBox Grid.Column="1" x:Name="TrayDoubleClickCombo" MinHeight="32"
+                                                  SelectionChanged="TrayDoubleClick_Changed"
+                                                  ToolTip="左键双击托盘图标时打开设置窗口并停到所选页面">
+                                            <ComboBoxItem Content="打开设置"/>
+                                            <ComboBoxItem Content="打开动作管理"/>
+                                            <ComboBoxItem Content="打开热键"/>
+                                            <ComboBoxItem Content="打开键鼠宏"/>
+                                            <ComboBoxItem Content="打开自动触发"/>
+                                            <ComboBoxItem Content="打开面板管理"/>
+                                        </ComboBox>
+                                    </Grid>
+                                    <TextBlock Style="{StaticResource HintLabel}" Margin="120,6,0,0"
+                                               TextWrapping="Wrap"
+                                               Text="「打开设置」停在上次看的页面，其余直接跳到对应页面；「打开面板管理」停在该分组上次停留的子页。右键单击仍是托盘菜单。"/>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Style="{StaticResource SectionLabel}" Text="脚本" Margin="0,4,0,8"/>
+                            <Border Style="{StaticResource CardBox}">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
+                                                   Text="Python 解释器" VerticalAlignment="Center"/>
+                                        <ComboBox Grid.Column="1" x:Name="PythonInterpreterCombo" MinHeight="32"
+                                                  SelectionChanged="PythonInterpreter_Changed"
+                                                  ToolTip="「Python 脚本」默认用哪个解释器；步骤里的「解释器」留空就跟随这里"/>
+                                        <Button Grid.Column="2" x:Name="PythonDetectBtn" Style="{StaticResource Btn}"
+                                                Content="检测" MinHeight="28" Padding="10,2" Margin="8,0,0,0"
+                                                Click="DetectPython_Click"
+                                                ToolTip="扫描 PATH、py 启动器登记的安装与常见安装目录，并逐个试跑拿版本"/>
+                                        <Button Grid.Column="3" Style="{StaticResource Btn}" Content="浏览…"
+                                                MinHeight="28" Padding="10,2" Margin="6,0,0,0"
+                                                Click="BrowsePython_Click"
+                                                ToolTip="直接挑一个 python.exe（venv / conda 里的也行）"/>
+                                    </Grid>
+                                    <TextBlock x:Name="PythonInterpreterHint" Style="{StaticResource HintLabel}"
+                                               Margin="120,6,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Border>
+                            <!-- 末尾留白：让最后一个锚点也能滚到顶部（高度由 ConfigHelper.GeneralNav 按视口算） -->
+                            <Border x:Name="GeneralPad" Height="0"/>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
 
                 <!-- ============ 截图 Pro · 常规（延时 / 快门音 / 颜色 / 快捷键 / 点击行为） ============ -->
                 <ScrollViewer x:Name="Page_CaptureGeneral" VerticalScrollBarVisibility="Auto"

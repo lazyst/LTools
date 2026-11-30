@@ -278,6 +278,12 @@ public sealed class AppConfig
     public TrayDoubleClickAction TrayDoubleClick { get; set; } = TrayDoubleClickAction.settings;
 
     /// <summary>
+    /// 「Python 脚本」默认用哪个解释器：空 = 自动（PATH 上的 <c>python.exe</c> → <c>py -3</c>）；
+    /// 否则是 <c>python.exe</c> 的完整路径（venv / conda 里的也行）。步骤自己的「解释器」优先。
+    /// </summary>
+    public string PythonInterpreter { get; set; } = "";
+
+    /// <summary>
     /// 本次加载是否因用户配置不可读 / 损坏而回退到默认值。回退值只用于本次运行，
     /// 写盘前必须重新用 <see cref="LoadStrict"/> 读取，避免覆盖用户原文件。
     /// </summary>

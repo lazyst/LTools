@@ -160,6 +160,10 @@ public partial class ConfigHelperWindow
             return;
         }
 
+        // 「通用」页顶部的页内锚点条是入口、不是设置项：跳过它，否则六段标题都会被当成一条设置
+        // （和下面的 ItemsControl 同一个理由；它的标题本来就已经是各条目的分组名）。
+        if (ReferenceEquals(node, GeneralNavHost)) return;
+
         // 可交互控件自己就是一条；列 / 表里的内容不索引（那是用户数据，不是设置项）
         if (node is FrameworkElement element && TryDescribe(element, out string label))
         {

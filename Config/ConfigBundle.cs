@@ -112,6 +112,7 @@ internal static class ConfigBundle
         cfg.ActionRun = (settings.ActionRun ?? new ActionRunFile()).ToConfig();
         cfg.ToastPosition = settings.ToastPosition;
         cfg.TrayDoubleClick = settings.TrayDoubleClick;
+        cfg.PythonInterpreter = (settings.PythonInterpreter ?? "").Trim();
         cfg.Logging = settings.Logging ?? new LogConfig();
         cfg.Record = (settings.Record ?? new RecordOptions()).Normalized();
         cfg.Share = (settings.Share ?? new ShareOptions()).Normalized();
@@ -469,6 +470,7 @@ internal static class ConfigBundle
         ActionRun = ActionRunFile.From(cfg.ActionRun ?? ActionRunConfig.Default),
         ToastPosition = cfg.ToastPosition,
         TrayDoubleClick = cfg.TrayDoubleClick,
+        PythonInterpreter = cfg.PythonInterpreter,
         Logging = cfg.Logging ?? new LogConfig(),
         Record = cfg.Record ?? new RecordOptions(),
         Share = cfg.Share ?? new ShareOptions(),

@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using LTools.Core.Actions;
 using LTools.Core.Storage;
 using LTools.Features;
+using LTools.Features.Script;
 using LTools.Native;
 
 namespace LTools.Core.Ai;
@@ -99,6 +100,25 @@ internal static partial class AiToolHandlers
 
         // 本机运行时：写脚本前得知道有没有 python / uv / node（只查 PATH 上有没有，不启动进程——health 要快）。
         payload["runtimes"] = FindRuntimes();
+
+        // Python 解析到哪个：脚本动作与「检查语法」都用它（设置里的默认优先于 PATH）。不跑进程，只报路径与来源。
+        try
+        {
+            (string Exe, string Args)? python = ScriptHost.ResolvePython(null, AppState.PythonInterpreter);
+            payload["python"] = python == null
+                ? null
+                : new Dictionary<string, object?>
+                {
+                    ["path"] = python.Value.Exe,
+                    ["source"] = python.Value.Args.StartsWith("-3", StringComparison.Ordinal)
+                        ? "py -3"
+                        : ((AppState.PythonInterpreter ?? "").Trim().Length > 0 ? "settings" : "PATH"),
+                };
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("Ai", "读取 Python 解释器失败：" + ex.Message);
+        }
 
         return payload;
     }

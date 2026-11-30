@@ -247,7 +247,7 @@ staging/
 
 | 工具 | 作用 | 写 |
 |---|---|---|
-| `ltools_health` | 版本 / 是否启用 / 草稿数 / 最近错误 + **环境信息**（OS / 提权 / 每块屏幕的物理矩形与工作区与 DPI / 虚拟桌面 / 光标 / 常用目录 / 运行时 / 默认 OCR 引擎） | |
+| `ltools_health` | 版本 / 是否启用 / 草稿数 / 最近错误 + **环境信息**（OS / 提权 / 每块屏幕的物理矩形与工作区与 DPI / 虚拟桌面 / 光标 / 常用目录 / 运行时 / 默认 OCR 引擎 / `python` = 解析到的解释器路径与来源 settings·PATH·py） | |
 | `ltools_docs_get(name)` | `format` / `units` / `examples` | |
 | `ltools_units_list(query?, produces?, consumes?)` | 动作单元索引：每行带 `in` / `out` 两组**类型**（text / number / bool / list / object / any，去重后兼作数量），可按关键词过滤，也可按类型反查——`produces` = 它产得出这个类型，`consumes` = 它有参数吃这个类型（多值逗号 = 命中任一；`any` 只表示声明没限定类型，不参与具体类型命中） | |
 | `ltools_units_get(key)` | 单个动作单元的完整 Input/Output 规格（`sub.run` 附带全部子动作签名）；每个参数带 `optionParams` / `enabledWhen`，说清「哪个选项要哪些参数」 | |

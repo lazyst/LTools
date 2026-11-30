@@ -39,6 +39,12 @@ public sealed class SettingsFile
     /// <summary>左键双击托盘图标的行为（存 <see cref="TrayDoubleClickAction"/> 的英文键）。</summary>
     public TrayDoubleClickAction TrayDoubleClick { get; set; } = TrayDoubleClickAction.settings;
 
+    /// <summary>
+    /// 「Python 脚本」默认用哪个解释器：空 = 自动（PATH 上的 <c>python.exe</c> → <c>py -3</c>）；
+    /// 否则是 <c>python.exe</c> 的完整路径。设置页「通用 → 脚本」写它。
+    /// </summary>
+    public string PythonInterpreter { get; set; } = "";
+
     /// <summary>运行日志配置。</summary>
     public LogConfig Logging { get; set; } = new();
 

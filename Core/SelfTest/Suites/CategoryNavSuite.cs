@@ -29,6 +29,7 @@ internal static class CategoryNavSuite
         cases.Add(new("categoryNav", "分类显示名与兜底", LabelsAndFallback));
         cases.Add(new("categoryNav", "定位高亮（顶部 / 容差 / 中段 / 滚到底 / 空锚点）", ActiveIndex));
         cases.Add(new("categoryNav", "末尾留白高度", PadHeight));
+        cases.Add(new("categoryNav", "共用锚点判定：与分类导航 1:1 且不改变它的语义", SharedAnchors));
     }
 
     private static void Entries()
@@ -129,6 +130,38 @@ internal static class CategoryNavSuite
 
         // 补完后的总高正好 = 「最后一块顶部 + 一屏」，那个分类才滚得到顶部
         double pad = CategoryNav.PadHeight(400, 1000, 800);
+        Near(1200, 1000 + pad, "补完后总高 = 最后一块顶部(800) + 一屏(400)");
+    }
+
+    private static void SharedAnchors()
+    {
+        // 「通用」页的页内锚点条与分类导航共用 ScrollAnchors：与锚点 1:1（0 = 第一节）。
+        double[] tops = { 0, 300, 700 };
+
+        Check.Equal(0, ScrollAnchors.ActiveIndex(tops, 0, 500), "顶部 = 第一节");
+        Check.Equal(0, ScrollAnchors.ActiveIndex(tops, 250, 500), "还没到第二节 = 第一节");
+        Check.Equal(1, ScrollAnchors.ActiveIndex(tops, 295, 500), "容差内算第二节");
+        Check.Equal(1, ScrollAnchors.ActiveIndex(tops, 300, 500), "正好到第二节顶部");
+        Check.Equal(2, ScrollAnchors.ActiveIndex(tops, 700, 500), "第三节顶部");
+        Check.Equal(2, ScrollAnchors.ActiveIndex(tops, 5000, 500), "偏移超界夹到最后一节");
+        Check.Equal(0, ScrollAnchors.ActiveIndex(Array.Empty<double>(), 0, 0), "空锚点 = 第一节");
+        Check.Equal(0, ScrollAnchors.ActiveIndex(tops, 299, 500, tolerance: 0), "容差 0 时差 1px 不算到达");
+        Check.Equal(1, ScrollAnchors.ActiveIndex(tops, 300, 500, tolerance: 0), "容差 0 时正好到达算命中");
+
+        // 分类导航 = 同一份判定 + 一个「全部分类」前缀（顶部恒为 0，所以偏移 0 那一拍它自己处理）：
+        // 两处不会各走各的。
+        foreach (double offset in new double[] { 95, 100, 250, 300, 499, 10000 })
+        {
+            int shared = ScrollAnchors.ActiveIndex(tops, offset, 500);
+            Check.Equal(shared + 1, CategoryNav.ActiveIndex(tops, offset, 500),
+                $"偏移 {offset}：分类导航 = 共用判定 + 1");
+        }
+
+        Near(200, ScrollAnchors.PadHeight(400, 1000, 800), "最后一块 200 高 → 补 200");
+        Near(0, ScrollAnchors.PadHeight(400, 1000, 100), "最后一块比一屏还高 → 不留白");
+
+        // 补完后的总高正好 = 「最后一块顶部 + 一屏」，最后那一节才滚得到顶部。
+        double pad = ScrollAnchors.PadHeight(400, 1000, 800);
         Near(1200, 1000 + pad, "补完后总高 = 最后一块顶部(800) + 一屏(400)");
     }
 

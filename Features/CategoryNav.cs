@@ -108,31 +108,19 @@ internal static class CategoryNav
         // 不能因为「已经进了第一段」就把默认高亮让出去（默认项要稳）。
         if (offset <= 0.5) return 0;
 
-        int active = 0;
-        for (int i = 0; i < anchorTops.Count; i++)
-        {
-            if (anchorTops[i] - offset <= tolerance) active = i + 1;
-            else break;
-        }
-
-        // 最后一个分类本来滚不到顶部（留白还没算好）：滚到底就算它。
-        if (scrollableHeight > 0 && offset >= scrollableHeight - 1)
-            active = anchorTops.Count;
-
-        return Math.Clamp(active, 0, anchorTops.Count);
+        // 其余与「通用」页的页内锚点条共用同一份判定；这边前面多一项「全部分类」，
+        // 所以「一个分类都还没到」也落在它身上。
+        int index = ScrollAnchors.ActiveIndexOrNone(anchorTops, offset, scrollableHeight, tolerance);
+        return index < 0 ? 0 : index + 1;
     }
 
     /// <summary>
     /// 末尾留白高度：让最后一个分类的标题也能滚到视图顶部。纯函数。
-    /// 目标 = 「最后一块顶部 + 一屏 = 总内容高」，所以留白 = 视口高 − 最后一块的高。
+    /// 与「通用」页的页内锚点条共用 <see cref="ScrollAnchors.PadHeight"/>。
     /// </summary>
     /// <param name="viewportHeight">视口高。</param>
     /// <param name="contentWithoutPad">去掉留白后的内容总高。</param>
     /// <param name="lastTop">最后一个分类标题相对内容顶部的 Y。</param>
-    public static double PadHeight(double viewportHeight, double contentWithoutPad, double lastTop)
-    {
-        if (viewportHeight <= 0) return 0;
-        double lastBlock = Math.Max(0, contentWithoutPad - lastTop);
-        return Math.Max(0, viewportHeight - lastBlock);
-    }
+    public static double PadHeight(double viewportHeight, double contentWithoutPad, double lastTop) =>
+        ScrollAnchors.PadHeight(viewportHeight, contentWithoutPad, lastTop);
 }
