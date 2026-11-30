@@ -204,6 +204,9 @@
                                      Checked="Nav_Changed" Tag="actions"/>
                         <RadioButton Style="{StaticResource NavRow}" Content="子动作库"
                                      Checked="Nav_Changed" Tag="subactions"/>
+                        <!-- 操作指南：录完的操作指南都在这儿，关掉结果窗也能重新打开（不再只能重录一遍） -->
+                        <RadioButton Style="{StaticResource NavRow}" Content="操作指南"
+                                     Checked="Nav_Changed" Tag="guides"/>
                         <!-- 热键：二级分组（预设组 / 键鼠宏 / 截图热键），与面板管理 / AI / 日志共用一套机制。
                              2026-11-28：原「快捷键」页改名为「热键」，并把键鼠宏的录制 / 停止运行热键收进来 -->
                         <RadioButton x:Name="NavHotkeys" Style="{StaticResource NavRow}"
@@ -2642,6 +2645,9 @@
 
                 <!-- ============ 子动作库 ============ -->
                 <ContentControl x:Name="Host_SubActions" Visibility="Collapsed"/>
+
+                <!-- ============ 操作指南 ============ -->
+                <ContentControl x:Name="Host_Guides" Visibility="Collapsed"/>
 
                 <!-- ============ 面板管理 ============ -->
                 <ContentControl x:Name="Host_SuperPanel" Visibility="Collapsed"/>

@@ -213,7 +213,7 @@ public partial class ConfigHelperWindow
     /// <summary>一级导航的 tag（与 <c>ConfigHelper.xaml</c> 的 RadioButton 一一对应；五个父项不在此表）。</summary>
     private static readonly HashSet<string> FirstLevelNav = new(StringComparer.Ordinal)
     {
-        "general", "actions", "subactions", "ocr", "triggers", "terminals", "backup",
+        "general", "actions", "subactions", "guides", "ocr", "triggers", "terminals", "backup",
     };
 
     /// <summary>把某个二级下拉设为展开 / 收起，并记住这个状态。</summary>
@@ -416,6 +416,7 @@ public partial class ConfigHelperWindow
         Page_General.Visibility = tag == "general" ? Visibility.Visible : Visibility.Collapsed;
         Page_Actions.Visibility = tag == "actions" ? Visibility.Visible : Visibility.Collapsed;
         Host_SubActions.Visibility = tag == "subactions" ? Visibility.Visible : Visibility.Collapsed;
+        Host_Guides.Visibility = tag == "guides" ? Visibility.Visible : Visibility.Collapsed;
         // 「热键」三个同层子页：预设组（惰性 HotkeysView）/ 键鼠宏 / 截图热键
         Host_Hotkeys.Visibility = hotkeys && page == "groups" ? Visibility.Visible : Visibility.Collapsed;
         Page_HotkeysMacro.Visibility = hotkeys && page == "macro" ? Visibility.Visible : Visibility.Collapsed;
@@ -519,6 +520,7 @@ public partial class ConfigHelperWindow
         if (macros) Page_Macros.ShowPage(page);
         if (tag == "actions") PopulateActions();
         if (tag == "subactions") Page_SubActions.RefreshIfNeeded();
+        if (tag == "guides") Page_Guides.Reload();
         if (ai) Page_Ai.RefreshIfNeeded();
         if (hotkeys && page == "groups") Page_Hotkeys.RefreshIfNeeded();
         if (hotkeys && page == "macro") PopulateMacroHotkeys();

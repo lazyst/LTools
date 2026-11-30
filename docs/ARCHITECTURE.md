@@ -61,6 +61,7 @@ resources/
   images/            共享 / 历史模板图（P2 起新增的模板图优先放动作目录）
   user/              用户素材（永不自动删）
 trash/<时间戳>/<id>/  删除的动作目录（保留 30 天，可手工捞回）
+guides/<id>/         操作指南：guide.json（真源）+ images/ + 派生的 guide.md / guide.html（随备份走）
 state/values.json    跨动作状态（「存状态 / 读状态」动作单元；随备份走）
 state/trigger-history.jsonl  自动触发的运行 / 丢弃记录（500 条上限；state/ 是备份域，随备份走）
 state/run-history.jsonl  运行历史：每次运行一行（500 条上限；失败步骤分布与「复制摘要」都读它）

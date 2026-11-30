@@ -79,6 +79,7 @@ public partial class ConfigHelperWindow : Window
     private HotkeysView? _pageHotkeys;
     private MacroView? _pageMacros;
     private SubActionLibraryView? _pageSubActions;
+    private GuideLibraryView? _pageGuides;
     private PanelManageView? _pageSuperPanel;
     private TriggersView? _pageTriggers;
     private AiView? _pageAi;

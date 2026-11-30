@@ -159,6 +159,9 @@ internal static class BackupService
             plan.Domains.Add(new BackupDomain("notes", "速记", AppPaths.NotesDir));
         if (Directory.Exists(MacroStore.Dir))
             plan.Domains.Add(new BackupDomain("macros", "macros", MacroStore.Dir));
+        // 操作指南：录制生成的图文步骤，图片也是用户资产（换机后正文里还指着它们）。
+        if (Directory.Exists(AppPaths.GuidesDir))
+            plan.Domains.Add(new BackupDomain("guides", "guides", AppPaths.GuidesDir));
         if (Directory.Exists(DraftStore.Root))
             plan.Domains.Add(new BackupDomain("staging", "staging", DraftStore.Root));
         if (Directory.Exists(AppPaths.StateDir))

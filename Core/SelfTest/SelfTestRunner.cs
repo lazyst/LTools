@@ -81,6 +81,7 @@ internal static class SelfTestRunner
         SettingsSearchSuite.Register(cases);
         HotkeySuite.Register(cases);
         MacroSuite.Register(cases);
+        GuideSuite.Register(cases);
 
         var lines = new List<string>();
         var stopwatch = Stopwatch.StartNew();

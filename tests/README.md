@@ -457,6 +457,31 @@ dotnet run --no-build                     # 23 条，约 3 秒
 最后直接驱动「屏幕拖动…」的遮罩（不弹真遮罩）：按下定起点、终点跟着光标、松手才确认，
 只单击不取值；同时渲染一张 `%TEMP%\opencode\mouse-drag-smoke\picker-drag.png` 供人眼看。
 
+### `GuideSmoke`（操作指南：真抓屏 + 真录制 + 真渲染结果窗与设置页）
+
+```powershell
+dotnet build -p:NoWin32Manifest=true      # 先构建产品（同样直接引用 bin\Debug 里的 LTools.dll）
+cd tests\GuideSmoke
+dotnet run --no-build                     # 70 条，约 12 秒
+```
+
+不装钩子，直接调 `GuideRecorder.ObserveMouse/ObserveKey`（和真钩子同一条路），所以归类逻辑
+一段都不跳过。五段：① 抓图：`GuideShot.Capture` 抓一块真屏幕 → 画红圈 → 存 png，逐像素断言
+「点击位置 60px 内有一圈红、半径一半处是空的（是圈不是实心）」，`mark: false` 那张一个红点都没有；
+② 录制「点击 → 打两个字 → 再点击 → 把鼠标移开 → 滚两格」，读出 `guide.json` 断言四步、类型、坐标、
+窗口标题、**移开鼠标没把最后一下改判成拖动**、滚动并成一步且方向是向下 2 格、每步都有截图，
+`guide.md` / `guide.html` 也生成了；③ 同点连按两次 → 合成一步 `doubleClick`、只留第一张图；
+④ 真拖一段：类型是 `drag`、记下终点，截图里**起点一圈红、中间连到终点的线上有红、旁边是空的**
+（`drag.png` 留给人眼看）；⑤ 空录制 → 不留半份指南。
+再开一次真正的 `GuideWindow`：步骤卡片、标题框、摘要、三个按钮都在，**步骤列表只有一层滚动容器、
+可滚动高度 > 0、能滚到底**，滚动 / 输入那两行写着方向与字符数，底栏写着关掉后去哪儿再打开；
+再开设置里的 `GuideLibraryView`：
+「● 录制操作指南」按钮在、列出了录过的指南、写了份数、有封面缩略图、最新的一份排在最前；
+最后真开一次 `ConfigHelperWindow` 并 `ApplyNavPage("guides")`，断言左栏有一级项、页切出来了、
+宿主里装的确实是 `GuideLibraryView` 且列出了指南（导航接线断了这里就红）。
+再做一个浮条 `ShowPill` / `ContainsPoint` / `HidePill`。
+渲染 `window.png` / `library.png` / `pill.png` 供人眼看。数据根是冒烟自己的 bin 目录，跑完整体删掉。
+
 ### 写法约定
 
 - `Check(条件, "中文断言文案")`：失败只记一条，不中断（最后汇总失败数）。

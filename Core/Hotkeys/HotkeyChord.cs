@@ -155,6 +155,15 @@ internal readonly struct HotkeyChord
     public static string Format(string? text)
         => TryParse(text, out var chord, out _) ? chord.Display() : (text ?? "");
 
+    /// <summary>
+    /// 虚拟键码 → 显示名（<c>S</c> / <c>F5</c> / <c>Enter</c> / <c>NumPad1</c>）。
+    /// </summary>
+    /// <remarks>
+    /// 键名只有这一份：快捷键录入、操作指南的步骤明细都走它，别再各写一套 VK 名字表。
+    /// 认不出的键给 <c>0xXX</c>（比空白好排查）。
+    /// </remarks>
+    public static string NameOf(ushort vk) => MainKeyName(vk);
+
     private static string MainKeyName(ushort vk) => vk switch
     {
         >= 0x70 and <= 0x87 => "F" + (vk - 0x6F),

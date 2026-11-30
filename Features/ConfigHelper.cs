@@ -88,6 +88,14 @@ internal static class ConfigHelper
         EnsureWindow().NavigateToMacros();
     }
 
+    /// <summary>打开设置并切到「操作指南」（录完的指南关掉结果窗后从这里找回来）。</summary>
+    public static void OpenGuides()
+    {
+        if (Remote(SettingsActions.Open, "guides")) return;
+
+        EnsureWindow().NavigateTo("guides");
+    }
+
     /// <summary>
     /// 打开设置并切到「热键」分组的某个子页（<paramref name="page"/>：<c>groups</c> / <c>macro</c> / <c>capture</c>）。
     /// 「键鼠宏 → 设置」的指路按钮用它把用户送到录制 / 停止运行热键。

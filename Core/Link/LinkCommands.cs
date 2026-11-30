@@ -88,6 +88,11 @@ internal static class LinkMethods
     public const string EventCaptureWindow = "capture.window";
 
     /// <summary>
+    /// 打开一份操作指南（录制完在提权进程里写盘，窗口在宿主里）。负载 <see cref="GuideOpenEvent"/>。
+    /// </summary>
+    public const string EventGuideOpen = "guide.open";
+
+    /// <summary>
     /// 全局快捷键「整体挂起 + 只放行一条」（宿主 → 提权进程）：画布开着时全挂起、只留它自己那条。
     /// 负载 <see cref="InputSuspendEvent"/>。
     /// </summary>
@@ -233,6 +238,9 @@ internal sealed record CaptureDirectReply(bool Ok, string? Error);
 /// <see cref="Arg"/> / <see cref="Hwnd"/> 只给「贴图快捷键」用：动作名 + 哪张贴图。
 /// </summary>
 internal sealed record CaptureWindowEvent(string Target, string? Arg = null, long Hwnd = 0);
+
+/// <summary>要打开的那份操作指南（<c>guides/&lt;id&gt;/</c>）。</summary>
+internal sealed record GuideOpenEvent(string Id);
 
 /// <summary>全局快捷键的挂起状态：<see cref="OnlyRef"/> = 唯一还放行的那条（null = 全挂起）。</summary>
 internal sealed record InputSuspendEvent(bool Suspended, string? OnlyRef);

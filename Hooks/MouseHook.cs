@@ -5,6 +5,7 @@ using LTools.Core.Running;
 using LTools.Features;
 using LTools.Features.CapturePro;
 using LTools.Features.Floating;
+using LTools.Features.Guide;
 using LTools.Features.Running;
 using LTools.Native;
 
@@ -149,6 +150,14 @@ internal static class MouseHook
             // ——裸右键长按开面板 / 边缘滚轮音量都要能用（见 docs/RUN_INTEROP.md §6.5）。
             if (!RunHookPolicy.MouseGesturesEnabled(AppState.ActionRun, RunningActions.Count))
                 return Win32.CallNextHookEx(_handle, nCode, wParam, lParam);
+
+            // 操作指南录制：同样只观察并放行，跳过边缘滚轮音量 / 超级面板等全部 LTools 鼠标功能。
+            // 点录制浮条自己的按钮不算一步（录制器按矩形排除）。
+            if (GuideRecorder.IsRecording)
+            {
+                GuideRecorder.ObserveMouse((int)wParam, ms.Pt.X, ms.Pt.Y, (int)ms.MouseData);
+                return Win32.CallNextHookEx(_handle, nCode, wParam, lParam);
+            }
 
             // 录制透明模式：只观察并放行，跳过边缘滚轮音量 / 超级面板等全部 LTools 鼠标功能
             // ——保证「录到的鼠标事件 = 目标应用实际收到的」。

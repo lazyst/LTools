@@ -36,6 +36,7 @@ public partial class ConfigHelperWindow
     private HotkeysView Page_Hotkeys => _pageHotkeys ??= Mount(Host_Hotkeys, () => new HotkeysView());
     private MacroView Page_Macros => _pageMacros ??= Mount(Host_Macros, () => new MacroView());
     private SubActionLibraryView Page_SubActions => _pageSubActions ??= Mount(Host_SubActions, () => new SubActionLibraryView());
+    private GuideLibraryView Page_Guides => _pageGuides ??= Mount(Host_Guides, () => new GuideLibraryView());
     private PanelManageView Page_SuperPanel => _pageSuperPanel ??= Mount(Host_SuperPanel, () => new PanelManageView());
     private TriggersView Page_Triggers => _pageTriggers ??= Mount(Host_Triggers, () => new TriggersView());
     private AiView Page_Ai => _pageAi ??= Mount(Host_Ai, () => new AiView());

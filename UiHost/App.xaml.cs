@@ -364,6 +364,16 @@ public partial class App : Application
                 }));
                 break;
 
+            case LinkMethods.EventGuideOpen:
+                GuideOpenEvent? guideOpen = message.Read<GuideOpenEvent>();
+                if (guideOpen?.Id is not { Length: > 0 } guideId) return;
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    AppLog.Info("UiHost", $"打开操作指南（{guideId}）");
+                    Features.Guide.GuideWindows.OpenLocal(guideId);
+                }));
+                break;
+
             case LinkMethods.EventActionsChanged:
                 _ = ReloadAndRefreshAsync();
                 break;

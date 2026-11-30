@@ -206,6 +206,7 @@ LTools.exe --worker            （requireAdministrator 由任务计划 / UAC 拉
 | `actions/` `subactions/` `staging/` `resources/` `速记/` `trash/` | **UI** |
 | `share/`（清单 + 文件 + 收件箱） | **UI**（共享窗口回 UI 后） |
 | `macros/<id>.json`（事件本体） | **执行器** |
+| `guides/<id>/`（录制器写 + 结果窗改标题 / 说明 / 删步骤） | **两个都写**（录制器建目录、写图；宿主的结果窗在同一个目录里改 `guide.json` 并重写 `guide.md` / `guide.html`，录制结束后才开窗，不并发） |
 | `configs/macros.json`（元数据：名字 / 热键 / 回放设置） | **UI** |
 | `state/run-history.jsonl` `state/trigger-history.jsonl` `state/values.json` `state/auto-trigger-last-start.txt` | **执行器** |
 | `state/action-params.json` | **UI** |

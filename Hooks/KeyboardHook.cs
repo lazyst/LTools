@@ -4,6 +4,7 @@ using LTools.Core.Running;
 using LTools.Features;
 using LTools.Features.Builtin;
 using LTools.Features.CapturePro;
+using LTools.Features.Guide;
 using LTools.Features.Running;
 using LTools.Native;
 
@@ -178,6 +179,18 @@ internal static class KeyboardHook
             {
                 _capsPassedToCapture = false;
                 CapsLockStateMachine.ResyncLight();
+            }
+
+            // 操作指南录制：与宏录制互斥。录制期间所有键只观察、原样放行（CapsLock 也放行——
+            // 用户在操作别的程序），只有 Ctrl+Shift+F2 是停止键。必须排在宏录制热键**之前**，
+            // 否则录指南时按 Ctrl+F2 会顺手开始录一个宏。
+            if (GuideRecorder.HandleHotkey(vk, isDown, isUp))
+                return (IntPtr)1;
+
+            if (GuideRecorder.IsRecording)
+            {
+                GuideRecorder.ObserveKey(vk, isDown);
+                return Win32.CallNextHookEx(_handle, nCode, wParam, lParam);
             }
 
             // 宏录制热键（注入事件已在上方过滤，不会自触发）。

@@ -8,6 +8,7 @@ using System.Windows.Interop;
 using System.Windows.Media.Imaging;
 using LTools.Core;
 using LTools.Features.CapturePro;
+using LTools.Features.Guide;
 using LTools.Native;
 using LTools.Views;
 using LTools.Views.CapturePro;
@@ -55,6 +56,12 @@ internal static class FeatureCatalog
         L("ltools.record", "录制键鼠宏", "record",
             "开始 / 结束录制键鼠宏；录完自动生成一个「键鼠宏」动作",
             () => Ui(() => MacroRecorder.Toggle())),
+        L("ltools.guide", "录制操作指南", "record",
+            "开始 / 结束录制操作指南：把这次操作记成图文步骤（每步一张图），可导出 Markdown / HTML",
+            () => Ui(() => GuideRecorder.Toggle())),
+        L("ltools.guides", "操作指南", "note",
+            "打开操作指南列表：录过的指南都在这里，可以重新打开、导出 Markdown / HTML、复制给 AI 或删掉",
+            () => Ui(() => ConfigHelper.OpenGuides())),
         L("ltools.stop", "停止当前动作", "stop",
             "中止正在运行的自动化动作（与停止热键等效）",
             () => AutomationRunner.Stop()),

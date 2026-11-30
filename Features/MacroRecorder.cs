@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using LTools.Core;
+using LTools.Features.Guide;
 using LTools.Native;
 using LTools.Views;
 
@@ -132,6 +133,11 @@ internal static class MacroRecorder
         if (AutomationRunner.IsRunning)
         {
             TrayService.Notify("有动作正在运行，无法开始录制");
+            return;
+        }
+        if (GuideRecorder.IsRecording)
+        {
+            TrayService.Notify("正在录制操作指南，无法开始录制键鼠宏");
             return;
         }
 
@@ -291,7 +297,8 @@ internal static class MacroRecorder
     {
         bool canStop = _recording;
         bool canStart = !_recording && MacroSettings.Enabled
-                        && !MacroPlayer.IsPlaying && !AutomationRunner.IsRunning;
+                        && !MacroPlayer.IsPlaying && !AutomationRunner.IsRunning
+                        && !GuideRecorder.IsRecording;
 
         if (!canStop && !canStart)
         {

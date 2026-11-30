@@ -63,6 +63,9 @@ internal static class AppPaths
     /// <summary>录制的键鼠宏（一个宏一个 JSON 文件），位于数据根下，进备份。</summary>
     public static string MacrosDir => Path.Combine(DataRoot, "macros");
 
+    /// <summary>操作指南（一个指南一个目录：<c>guide.json</c> + <c>images/</c>），位于数据根下，进备份。</summary>
+    public static string GuidesDir => Path.Combine(DataRoot, "guides");
+
     /// <summary>采集历史（截图 / 录屏），位于数据根下，进备份。</summary>
     public static string CapturesDir => Path.Combine(DataRoot, "captures");
 

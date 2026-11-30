@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    操作指南冒烟：真抓屏 + 真落盘 + 真渲染结果窗。不进 CI。
+
+    - 直接引用 bin\Debug 下的 LTools.dll，用反射驱动 internal 的 GuideRecorder / GuideShot
+    - 抓屏只能在真桌面上跑：显式
+        dotnet build -p:NoWin32Manifest=true
+        cd tests\GuideSmoke
+        dotnet run
+    - 数据根 = 本冒烟自己的 bin（AppPaths 在非仓库布局下按 exe 同级算），跑完清掉
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>false</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>GuideSmoke</AssemblyName>
+    <RootNamespace>GuideSmoke</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="LTools">
+      <HintPath>..\..\bin\Debug\net10.0-windows10.0.19041.0\LTools.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+
+</Project>

@@ -206,6 +206,7 @@ internal static class LinkSuite
             LinkMethods.EventPanelDismiss, LinkMethods.EventInfoHelper, LinkMethods.EventPickerActive,
             LinkMethods.EventInputSwallow, LinkMethods.CaptureRun, LinkMethods.CaptureDirect,
             LinkMethods.EventCaptureRecordDone, LinkMethods.EventCaptureWindow, ActionMethods.SaveAll,
+            LinkMethods.EventGuideOpen,
             LinkMethods.EventInputSuspend, LinkMethods.EventPinState, LinkMethods.EventRecordKeys,
             LinkMethods.EventHotkeyCapture, SettingsMethods.Show, AppMethods.AutoStart,
             SubActionMethods.Save, SubActionMethods.Delete, LinkMethods.EventConfigReload,
