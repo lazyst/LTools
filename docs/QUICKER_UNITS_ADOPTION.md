@@ -159,7 +159,7 @@
 | 一个单元用 `operation` 混多种语义（`mouse` 19 参数、`fileOperation`、`windowOperations`、`imgProcess`、`chromecontrol` 27 参数） | 参数表单变成「13 个可能字段」且带多套失败语义；LTools 的 `file.open` 三合一已整体退役 | `AGENTS.md`：「别再往任何一个里加 `operation` 三选一」「要第四种打开目标就新建一个动作单元」 |
 | 输出靠用户在编辑器里把端口**手绑**到变量；失败靠每个单元一个 `stopIfFail` 布尔 | LTools 已有 `OutputSpec` 唯一来源（决定类型徽标与变量自动登记）、统一 `OnFail` / `Retry` / `RetryDelayMs` / `RetryOn`、`ActionErrors` 5 种性质与单点重试门禁 | `AGENTS.md`：输出声明、失败重试与等待条件、失败性质与「只重试某类失败」 |
 | `visibleExpression` / `variableMode` / `$$` / `$=` 各写一套 | LTools 已有唯一实现：`VisibleWhen` + `VisibilityModel` + `OptionParams`、`StepArg` 三态、`ArgFreeze`（非字面量开关保留原引用）、不可见参数运行时不解析 | `AGENTS.md`：参数显示规则唯一实现、冻结状态机 |
-| 叠脚本语言（C# / JS / Python） | LTools 已有 `script.ahk`（随包运行时 + 前言接管错误 + 行号换算 + 编码兜底）与表达式引擎；再加语言是重复建设且扩攻击面 | `AGENTS.md`：脚本动作单元 |
+| 叠脚本语言（C# / JS / Python） | LTools 已有 `script.ahk` / `script.csharp` / `script.python` / `script.powershell`——**按语言分单元**，后两个的代码走标准输入（不落文件）、变量经 JSON 交换；再叠 JS / Ruby 之类仍属重复建设 | `AGENTS.md`：脚本单元四个，按语言分 |
 | 自定义 XAML 窗口 / 内嵌浏览器 / React UI（`customwindow` / `custompanel` / `webview2` / `reactui`） | 需要整套窗口与前端子系统，且与 LTools 的 `DialogShell` / `WindowSizing` / 主题圆角三档 / 双 STA 线程模型冲突；成本高、收益不确定 | `AGENTS.md`：WPF 约定、窗口尺寸、 Modern.xaml |
 | 宿主生态步骤（`quickeroperations` / `runAction` / 动作库分享相关输出项） | 是 Quicker 自身面板 / 动作库能力；LTools 对应的是面板 / 悬浮 / 内置功能，模型完全不同 | `CONTEXT.md`：面板、悬浮项、内置功能 |
 | 「失败后停止」与「是否成功」输出耦合 | LTools 的失败已由引擎统一处理，步骤行状态用 `StepRowChip` 的 chip 表达，不往标题/摘要里拼状态 | `AGENTS.md`：步骤行状态是 chip |

@@ -167,7 +167,7 @@ agent/
 | Quicker 的做法 | 为什么不抄 |
 |---|---|
 | 内置对话 + 模型连接管理（`Quicker.Ai.Agent` 5MB + `frontend/ai-chat`） | 用户已明确选外部 agent；这套自研成本极高，且要和各家模型协议赛跑 |
-| C# 脚本动作（QkEval + 合同审查 + 运行记录） | LTools 没有脚本动作，只有 `script.ahk`（内联代码） |
+| C# 脚本动作（QkEval + 合同审查 + 运行记录） | LTools 有 `script.csharp`（进程内 Roslyn）与 `script.ahk` / `script.python` / `script.powershell`，都是内联代码、不落文件 |
 | 场景 / 触发器 / 页面 / 浏览器插件全套工具域 | LTools 对应物只有菜单组、超级面板、悬浮项，用少量工具就够 |
 | 加密 SQLite 存草稿（`actiondrafts.db` + `.qkey`） | 加密后 agent 无法用文件工具直接看；LTools 的草稿本来就是给 agent 看的目录 |
 

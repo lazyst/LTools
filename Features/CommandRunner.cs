@@ -28,6 +28,21 @@ internal sealed class CommandRequest
     /// <summary>相对 <see cref="Workdir"/> 按哪解析（用户可选的「解析基准」）。</summary>
     public WorkdirBase Basis { get; init; } = WorkdirBase.auto;
 
+    /// <summary>
+    /// 交给命令的标准输入（原样、UTF-8）。脚本单元把代码正文从这里喂给
+    /// <c>python -X utf8 -u -</c> / <c>pwsh -Command -</c>，所以不必先建文件。只在捕获模式生效。
+    /// </summary>
+    public string? Stdin { get; init; }
+
+    /// <summary>额外注入给子进程的环境变量（脚本的变量交换路径就靠它）。只在捕获模式生效。</summary>
+    public IReadOnlyDictionary<string, string>? Env { get; init; }
+
+    /// <summary>
+    /// 耐心上限（毫秒）：<c>&lt;= 0</c> = 没额外上限（有流程上下文时只认停止热键）。
+    /// 关闭上下文时仍然受 <see cref="MaxCaptureMs"/> 兜底。
+    /// </summary>
+    public int TimeoutMs { get; init; }
+
     /// <summary>日志 / 报错里显示的名字。</summary>
     public string Label { get; init; } = "";
 
@@ -58,6 +73,9 @@ internal static class CommandRunner
 
     /// <summary>没有流程上下文时，捕获型命令的最长等待时间。</summary>
     public const int MaxCaptureMs = 10 * 60 * 1000;
+
+    /// <summary>标准输入的上限：够贴一整个脚本，又不至于把大文件塞进配置。</summary>
+    public const int MaxStdinChars = 1_000_000;
 
     private static readonly Encoding? OemEncoding = CreateOemEncoding();
 
@@ -108,7 +126,27 @@ internal static class CommandRunner
         if (request.KeepWindow)
             AppLog.Info("Action", $"「{request.Label}」填了输出变量，改为后台捕获执行（不显示窗口），已忽略「保持窗口」");
 
+        string? stdin = request.Stdin;
+        if (stdin != null && stdin.Length > MaxStdinChars)
+            throw ActionErrors.Precondition(
+                $"要喂给命令的正文太长（{stdin.Length} 字符，上限 {MaxStdinChars / 1000} 千字符）：{request.Label}");
+
         var psi = BuildCapturePsi(request, cmd, wd);
+        if (request.Env != null)
+        {
+            foreach (var pair in request.Env)
+            {
+                if (string.IsNullOrEmpty(pair.Key)) continue;
+                psi.Environment[pair.Key] = pair.Value;
+            }
+        }
+
+        if (stdin != null)
+        {
+            psi.RedirectStandardInput = true;
+            // 管道里我们写的是 UTF-8：python - / pwsh -Command - 都按 UTF-8 读重定向的 stdin。
+            psi.StandardInputEncoding = new UTF8Encoding(false);
+        }
 
         using var process = Process.Start(psi)
             ?? throw new InvalidOperationException($"无法启动命令: {request.Label}");
@@ -117,6 +155,27 @@ internal static class CommandRunner
         // 读原始字节、自己解码（见 DecodeOutput）：管道里到底是 UTF-8 还是 GBK 不能靠终端类型猜。
         Task<byte[]> stdoutTask = ReadBytesAsync(process.StandardOutput.BaseStream);
         Task<byte[]> stderrTask = ReadBytesAsync(process.StandardError.BaseStream);
+
+        // 再把正文喂给标准输入并关掉（关闭 = EOF，解释器这才知道程序写完了）。
+        // 必须在两条读任务起好之后写：先写后读的话，输出多的命令会两边互等。
+        if (stdin != null)
+        {
+            try
+            {
+                process.StandardInput.Write(stdin);
+                process.StandardInput.Close();
+            }
+            catch (IOException)
+            {
+                // 子进程提前退出（参数错 / 解释器不存在）：半截 stdin 写不进去很正常，
+                // 真正的原因在 stderr 里，交给后面统一报错。
+            }
+        }
+
+        // 耐心上限：调用方给的更紧就用它；没有流程上下文时还得有 10 分钟兜底。
+        int limitMs = request.TimeoutMs > 0
+            ? Math.Min(request.TimeoutMs, MaxCaptureMs)
+            : (ctx == null ? MaxCaptureMs : 0);
 
         long started = Environment.TickCount64;
         while (!process.HasExited)
@@ -132,12 +191,13 @@ internal static class CommandRunner
             else
             {
                 Thread.Sleep(100);
-                if (Environment.TickCount64 - started > MaxCaptureMs)
-                {
-                    TryKill(process);
-                    throw new InvalidOperationException(
-                        $"命令运行超过 {MaxCaptureMs / 60000} 分钟，已中止: {request.Label}");
-                }
+            }
+
+            if (limitMs > 0 && Environment.TickCount64 - started > limitMs)
+            {
+                TryKill(process);
+                throw ActionErrors.Timeout(
+                    $"运行超过 {Math.Max(1, limitMs / 1000)} 秒，已中止: {request.Label}");
             }
         }
 

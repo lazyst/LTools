@@ -315,6 +315,9 @@ sealed class SubActionDef {
 | | `app.runCommand` 运行命令（→ 退出码/stdout/stderr） | runCommand |
 | | `app.process` 进程数量/进程号/结束进程 | Probe.process |
 | **脚本** | `script.ahk` 运行 AutoHotkey v2 脚本（随包运行时） | 新增（W7） |
+| | `script.csharp` 运行 C# 脚本（进程内 Roslyn，`vars` 读写变量） | 新增（W8） |
+| | `script.python` 运行 Python 代码（标准输入，变量经 JSON 交换；解释器自动探测 / 可指定） | 新增 |
+| | `script.powershell` 运行 PowerShell 代码（优先 pwsh 7、其次系统 5.1；变量交换同上） | 新增 |
 | **输入** | `input.sendKeys` 模拟按键（键 + 短按 / 按下 / 抬起 + 修饰键） | sendKeys |
 | | `input.mouse` 鼠标操作（移动 / 相对移动 / 点击 / 滚轮 / 按下 / 抬起 / 拖动；移动与相对移动可「逐渐移动到目标」） | mouse |
 | | `input.cursor` 读取光标位置（Pure） | 面板唤起坐标 |

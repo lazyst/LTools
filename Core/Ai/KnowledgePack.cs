@@ -333,6 +333,8 @@ internal static class KnowledgePack
 4. 「运行命令」勾 `capture: true` 才有 `stdout` / `stderr` / `exit` / `ok`；**非 0 退出不算这一步失败**，要当失败就加一步「如果 `ok` 为假」。
 5. 调试完删掉临时文件，`files/` 里只留动作真正要用的东西。
 
+短脚本用 `script.python` / `script.powershell`：`code` 是代码正文（不解析 `${变量}`），**不落文件**，报错行号就是写的那一行；变量用两个环境变量交换——`LTOOLS_VARS_IN` 是全部变量（JSON，只读），要写回就把 JSON 写到 `LTOOLS_VARS_OUT`（不写就什么都不变）。Python：`json.load(open(os.environ["LTOOLS_VARS_IN"], encoding="utf-8"))` → `json.dump({...}, open(os.environ["LTOOLS_VARS_OUT"], "w", encoding="utf-8"))`；PowerShell：`Get-Content $env:LTOOLS_VARS_IN -Raw | ConvertFrom-Json` → `@{...} | ConvertTo-Json | Set-Content $env:LTOOLS_VARS_OUT -Encoding utf8`。退出码非 0 = 这一步失败。**要长期维护的大脚本仍然放 `files/`** 用「运行命令」跑（随动作备份 / 导出、能单独改）。
+
 捕获输出按 UTF-8 → 系统 OEM 自动解码，中文不用自己转码；含空格的路径照常加引号。
 
 ## 7. 纪律

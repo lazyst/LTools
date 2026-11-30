@@ -1,6 +1,7 @@
 using System.Text;
 using LTools.Core.Actions;
 using LTools.Features;
+using LTools.Features.Script;
 
 namespace LTools.Core.SelfTest;
 
@@ -20,6 +21,9 @@ internal static class HelperSuite
         cases.Add(new("helpers", "动作工作目录：先认动作自己的目录", WorkdirResolution));
         cases.Add(new("helpers", "工作目录解析基准：自动 / 动作目录 / LTools 目录", WorkdirBasis));
         cases.Add(new("helpers", "命令输出解码：UTF-8 优先、OEM 兜底", CommandOutputDecoding));
+        cases.Add(new("helpers", "标准输入：代码走管道（脚本单元的基础）", CommandStdin));
+        cases.Add(new("helpers", "脚本变量交换：JSON 进 / JSON 出", ScriptVarBridge));
+        cases.Add(new("helpers", "脚本单元地基：解释器探测 + 真 PowerShell 跑一段", ScriptHostBasics));
     }
 
     /// <summary>
@@ -100,6 +104,173 @@ internal static class HelperSuite
         finally
         {
             try { Directory.Delete(root, recursive: true); } catch { /* 清理失败不影响结论 */ }
+        }
+    }
+
+    /// <summary>
+    /// 标准输入（`CommandRequest.Stdin`）：把一段文本喂给命令，关闭管道 = EOF。
+    /// 用系统自带的 <c>sort</c> 验证——它必须读完 stdin 才输出，最能说明「喂进去了、也关掉了」；
+    /// 不依赖 python / node 这类不保证存在的运行时。
+    /// </summary>
+    private static void CommandStdin()
+    {
+        var set = new CommandRequest
+        {
+            Command = "sort",
+            Terminal = "direct",
+            Capture = true,
+            Stdin = "b\na\n",
+        };
+        var outcome = CommandRunner.Run(set, null);
+        Check.True(outcome.Captured, "带标准输入时走捕获模式");
+        Check.Equal(0, outcome.ExitCode, "sort 正常退出");
+        // sort 用 CRLF 输出，比较前统一换行符。
+        Check.Equal("a\nb", outcome.Stdout.Replace("\r\n", "\n"), "命令读到了标准输入，且管道在末尾关掉（不然 sort 不会出结果）");
+
+        // 不填标准输入：保持以前的行为（stdin 不重定向）。
+        var plain = CommandRunner.Run(new CommandRequest
+        {
+            Command = "echo hi",
+            Terminal = "direct",
+            Capture = true,
+        }, null);
+        Check.Equal("hi", plain.Stdout.Trim(), "没填标准输入时照旧跑");
+
+        // 超过上限直接拒绝，不启动进程。
+        bool big = false;
+        try
+        {
+            CommandRunner.Run(new CommandRequest
+            {
+                Command = "sort",
+                Terminal = "direct",
+                Capture = true,
+                Stdin = new string('x', CommandRunner.MaxStdinChars + 1),
+            }, null);
+        }
+        catch (ActionException ex)
+        {
+            big = true;
+            Check.Contains(ex.Message, "太长");
+        }
+        Check.True(big, "标准输入超过上限要报错");
+    }
+
+    /// <summary>
+    /// 脚本变量交换（<see cref="ScriptVars"/>）：值以 JSON 进出、类型不丢；
+    /// 环境变量由 <see cref="CommandRunner"/> 注入子进程（用 cmd 自己回显路径验证）。
+    /// </summary>
+    private static void ScriptVarBridge()
+    {
+        var variables = new Dictionary<string, Value>
+        {
+            ["文本"] = Value.FromText("中文 ok"),
+            ["n"] = Value.FromNumber(41),
+            ["flag"] = Value.FromBool(true),
+        };
+
+        var env = ScriptVars.Prepare(variables, out string dir);
+        try
+        {
+            string inPath = env[ScriptVars.InEnv];
+            string outPath = env[ScriptVars.OutEnv];
+            Check.True(File.Exists(inPath), "in.json 写出来了");
+
+            string text = File.ReadAllText(inPath, Encoding.UTF8);
+            Check.Contains(text, "中文 ok", "中文原样写（没转成 \\u 转义）");
+            Check.Contains(text, "41", "数字按数字写");
+
+            // 模拟脚本：读 in.json、把结果写 out.json（Python / PowerShell 各两行就是全部）。
+            File.WriteAllText(outPath, """{"total": 42, "ok": true, "名字": "张三"}""", new UTF8Encoding(false));
+
+            var scope = new VariableScope();
+            int count = ScriptVars.Collect(outPath, scope, out string? error);
+            Check.Equal(3, count, "三对都写回");
+            Check.True(error == null, "正常读回没有错误");
+            Check.True(scope.TryGet("total", out Value total) && total.Kind == ValueKind.number,
+                "写回的是数字，不是文本");
+            Check.True(scope.TryGet("ok", out Value flag) && flag.Kind == ValueKind.@bool,
+                "写回的是布尔");
+            Check.True(scope.TryGet("名字", out Value name) && name.AsText() == "张三",
+                "中文变量名与值");
+
+            // 没写 out.json = 什么都不变，也不是错误。
+            File.Delete(outPath);
+            Check.Equal(0, ScriptVars.Collect(outPath, new VariableScope(), out string? none),
+                "脚本没写 out.json 就什么都不变");
+            Check.True(none == null, "没写不算错误");
+
+            // 坏 JSON：返回 0 + 原因（调用方只记警告，不判这一步失败）。
+            File.WriteAllText(outPath, "{ 这不是 JSON", new UTF8Encoding(false));
+            Check.Equal(0, ScriptVars.Collect(outPath, new VariableScope(), out string? bad), "坏 JSON 返回 0");
+            Check.True(bad != null, "坏 JSON 要给出原因");
+
+            // 环境变量真的到了子进程（脚本靠它找两个 JSON）。
+            var echo = CommandRunner.Run(new CommandRequest
+            {
+                Command = "echo %LTOOLS_VARS_OUT%",
+                Terminal = "direct",
+                Capture = true,
+                Env = env,
+            }, null);
+            Check.Equal(outPath, echo.Stdout.Trim(), "环境变量注入到了子进程");
+        }
+        finally
+        {
+            ScriptVars.Cleanup(dir);
+            Check.True(!Directory.Exists(dir), "临时目录清掉了（变量里可能有密码）");
+        }
+    }
+
+    /// <summary>
+    /// 脚本单元的地基（<see cref="ScriptHost"/>）：PATH 查找、PowerShell 一定找得到；
+    /// 并用真 PowerShell 跑一段「读 in.json → 写 out.json」的脚本，把编码 / 变量两条链路一起验证。
+    /// Python 不做真跑（不保证装了），只验「指定了解释器但文件不在」的报错。
+    /// </summary>
+    private static void ScriptHostBasics()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "ltools-selftest",
+            "host-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string fake = Path.Combine(dir, "python.exe");
+            File.WriteAllText(fake, "not really an exe");
+            Check.Equal(fake, ScriptHost.FindOnPath("python.exe", dir), "PATH 里按名字找到");
+            Check.True(ScriptHost.FindOnPath("nope-xyz.exe", dir) == null, "找不到返回 null");
+            Check.True(ScriptHost.FindOnPath("python.exe", ";") == null, "空 / 非法 PATH 项跳过");
+
+            var ps = ScriptHost.ResolvePowerShell();
+            Check.True(File.Exists(ps.Exe), "PowerShell 解析出来的 exe 真的存在");
+
+            bool missing = false;
+            try { ScriptHost.ResolvePython(Path.Combine(dir, "no-python.exe")); }
+            catch (ActionException ex)
+            {
+                missing = true;
+                Check.Contains(ex.Message, "不存在");
+            }
+            Check.True(missing, "指定了解释器但文件不在要报错");
+
+            var scope = new VariableScope();
+            scope.Set("who", Value.FromText("世界"));
+            var result = ScriptHost.Run(ScriptLanguage.powershell,
+                "Write-Output ('你好 ' + $env:LTOOLS_VARS_OUT)\n"
+                + "$v = Get-Content $env:LTOOLS_VARS_IN -Raw | ConvertFrom-Json\n"
+                + "@{ total = ([int]$v.who.Length + 40); who = $v.who } | ConvertTo-Json | "
+                + "Set-Content $env:LTOOLS_VARS_OUT -Encoding utf8\n",
+                null, dir, 60_000, scope, null);
+
+            Check.Equal(0, result.Outcome.ExitCode, "PowerShell 脚本正常结束");
+            Check.Contains(result.Outcome.Stdout, "你好", "中文输出没乱码");
+            Check.Equal(2, result.VariablesWritten, "out.json 里的两个变量都写回了");
+            Check.True(scope.TryGet("total", out Value total) && Math.Abs(total.NumberValue - 42) < 0.001,
+                "算出来的数字写回了（世界 = 2 个字，+40 = 42）");
+            Check.True(scope.TryGet("who", out Value who) && who.AsText() == "世界", "中文变量值写回了");
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { /* 清理失败不影响结论 */ }
         }
     }
 
