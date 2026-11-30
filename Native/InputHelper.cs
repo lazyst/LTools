@@ -251,9 +251,15 @@ internal static class InputHelper
 
     /// <summary>相对当前光标移动一段像素（可为负），原样送到目标程序。</summary>
     /// <remarks>
-    /// 别用 <c>mouse_event</c> 的相对移动：那条路径会经过系统鼠标加速曲线，
-    /// <c>dx=100</c> 不一定真走 100 像素。这里与 <see cref="MoveAbsolute"/> 走同一条
-    /// <c>SendInput</c> 路径（相对量不经加速），同样带 <c>extraInfo</c> 标记让钩子忽略注入。
+    /// <para>
+    /// **它会走系统的指针加速曲线**（和真实鼠标同一条路径）：开了「提高指针精确度」的机器上
+    /// <c>dx = 116</c> 实测只走 33 像素。「位移就是像素」要精确的话请按
+    /// 「当前光标 + 位移」用 <see cref="MoveToScreen"/> / <see cref="MoveAbsolute"/> 绝对定位
+    /// （<c>MouseUnit.MoveBy</c> 就是这么做的），这里只留作取不到光标时的兜底。
+    /// </para>
+    /// <para>
+    /// 相对量自带 <c>extraInfo</c> 标记让钩子忽略注入，<c>NOCOALESCE</c> 防止系统合并相邻移动。
+    /// </para>
     /// </remarks>
     public static void MoveRelative(int dx, int dy, IntPtr extraInfo = default)
     {

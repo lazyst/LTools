@@ -73,6 +73,13 @@ public enum PickerKind
     /// （<c>ui.uia</c> 的定位条件）。见 <c>Views/ControlPickOverlay</c>。
     /// </summary>
     control = 1 << 18,
+
+    /// <summary>
+    /// 在屏幕上按住拖一次：一次填好起点（<c>x</c>/<c>y</c>）与终点。
+    /// 回填按**用户点的是哪一格**分岔：从 <c>dx</c>/<c>dy</c> 进来写位移，从 <c>toX</c>/<c>toY</c> 进来写终点。
+    /// 拖动期间起点高亮、画一条到光标的连线，位移由取到的两个点算出来，用户不用自己减。
+    /// </summary>
+    drag = 1 << 19,
 }
 
 /// <summary>没声明 <see cref="InputSpec.Pickers"/> 时，按编辑器形态推出的可用来源。</summary>

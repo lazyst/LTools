@@ -88,6 +88,34 @@ public partial class ValueField
     }
 
     /// <summary>
+    /// 屏幕拖动：一次拿到起点与终点，宿主按参数形态填「起点 + 位移」或「起点 + 目标」。
+    /// 没有宿主时退回只填当前这一格（偏移量算差值、目标填终点、其余填起点）。
+    /// </summary>
+    private void PickDrag()
+    {
+        if (!ScreenPicker.TryPickDrag(Window.GetWindow(this), out int fromX, out int fromY, out int toX, out int toY))
+            return;
+
+        if (DragPicked != null)
+        {
+            DragPicked(fromX, fromY, toX, toY);
+            return;
+        }
+
+        string key = (_spec?.Key ?? "").ToLowerInvariant();
+        int value = key switch
+        {
+            "tox" => toX,
+            "toy" => toY,
+            "dx" => toX - fromX,
+            "dy" => toY - fromY,
+            "y" => fromY,
+            _ => fromX,
+        };
+        SetLiteral(value.ToString(CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>
     /// 选控件：一次填好名称 / AutomationId / 控件类型 / 窗口类名（<c>ui.uia</c> 的一整组定位条件）。
     /// 宿主要一次写多行，所以优先交给 <see cref="ControlPicked"/>；没有宿主时退回只填一个键。
     /// </summary>

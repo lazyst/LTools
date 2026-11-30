@@ -25,7 +25,7 @@ public sealed class MouseUnit : IStepUnit
     private static readonly string[] Operations =
     {
         "move", "relativeMove", "click", "doubleClick", "rightClick", "middleClick",
-        "wheelUp", "wheelDown", "down", "up", "drag",
+        "wheelUp", "wheelDown", "down", "up", "drag", "dragTo",
     };
 
     private static readonly string[] Buttons = { "left", "right", "middle", "x1", "x2" };
@@ -46,7 +46,7 @@ public sealed class MouseUnit : IStepUnit
         Name = "鼠标操作",
         Category = "键鼠与输入",
         Icon = "mouse",
-        Description = "移动 / 相对移动 / 点击 / 滚轮 / 按下 / 抬起 / 拖动；坐标留空表示当前位置",
+        Description = "移动 / 相对移动 / 点击 / 滚轮 / 按下 / 抬起 / 拖动（按位移，或拖到指定坐标）",
         Inputs = new[]
         {
             new InputSpec("operation", "操作", ValueKind.text, InputEditor.enumList,
@@ -62,23 +62,30 @@ public sealed class MouseUnit : IStepUnit
                     ("wheelDown", ["x", "y", "wheel", "wheelInterval"]),
                     ("down", ["button"]),
                     ("up", ["button"]),
-                    ("drag", ["x", "y", "dx", "dy", "button"]))),
+                    ("drag", ["x", "y", "dx", "dy", "button"]),
+                    ("dragTo", ["x", "y", "toX", "toY", "button"]))),
             // x/y 刻意不给 Default：默认 0 会把「留空 = 当前位置」变成「移到 (0,0)」。
             // 读取有 hasX 保护 + Num 兜底，不会被空文本触发「「」不是数字」。
             new InputSpec("x", "X", ValueKind.number, InputEditor.number,
                 Pickers: PickerKind.variable | PickerKind.point | PickerKind.clear,
-                Description: "屏幕绝对坐标 X；relativeMove / drag 时表示先定位到这个起点；按下 / 抬起不读坐标"),
+                Description: "屏幕绝对坐标 X；relativeMove / drag / dragTo 时表示先定位到这个起点；按下 / 抬起不读坐标"),
             new InputSpec("y", "Y", ValueKind.number, InputEditor.number,
                 Pickers: PickerKind.variable | PickerKind.point | PickerKind.clear,
                 Description: "屏幕绝对坐标 Y；与 X 要同时填或同时留空"),
             new InputSpec("dx", "X 偏移", ValueKind.number, InputEditor.number,
                 Default: Value.FromNumber(0),
-                Pickers: PickerKind.variable | PickerKind.clear,
-                Description: "相对当前光标的水平位移，可为负；拖动时它是拖动的位移"),
+                Pickers: PickerKind.variable | PickerKind.drag | PickerKind.clear,
+                Description: "相对当前光标的水平位移，可为负；拖动时它是拖动的位移（也可以直接「屏幕拖动…」一次填好起点与位移）"),
             new InputSpec("dy", "Y 偏移", ValueKind.number, InputEditor.number,
                 Default: Value.FromNumber(0),
-                Pickers: PickerKind.variable | PickerKind.clear,
+                Pickers: PickerKind.variable | PickerKind.drag | PickerKind.clear,
                 Description: "相对当前光标的垂直位移，可为负；拖动时它是拖动的位移"),
+            new InputSpec("toX", "目标 X", ValueKind.number, InputEditor.number,
+                Pickers: PickerKind.variable | PickerKind.point | PickerKind.drag | PickerKind.clear,
+                Description: "屏幕绝对坐标 X：拖到哪儿（「拖动到」必填，与目标 Y 一起填）"),
+            new InputSpec("toY", "目标 Y", ValueKind.number, InputEditor.number,
+                Pickers: PickerKind.variable | PickerKind.point | PickerKind.drag | PickerKind.clear,
+                Description: "屏幕绝对坐标 Y：拖到哪儿"),
             new InputSpec("button", "按键", ValueKind.text, InputEditor.enumList,
                 Default: Value.FromText("left"), Options: Buttons, Labels: ButtonLabels),
             new InputSpec("gradual", "逐渐移动到目标", ValueKind.@bool, InputEditor.boolean,
@@ -87,11 +94,11 @@ public sealed class MouseUnit : IStepUnit
             // steps / stepMs 的「gradual == true」是布尔附加条件，不能进 OptionParams，
             // 否则「移动 + 逐渐」时会被 operation 门槛判成不可见。
             new InputSpec("steps", "插值步数", ValueKind.number, InputEditor.number,
-                VisibleWhen: "gradual == true || operation == 'drag'",
+                VisibleWhen: "gradual == true || operation == 'drag' || operation == 'dragTo'",
                 Default: Value.FromNumber(20), Advanced: true,
                 Description: "拆成多少步；太少仍会被程序当成瞬移，太多会慢"),
             new InputSpec("stepMs", "每步间隔毫秒", ValueKind.number, InputEditor.number,
-                VisibleWhen: "gradual == true || operation == 'drag'",
+                VisibleWhen: "gradual == true || operation == 'drag' || operation == 'dragTo'",
                 Default: Value.FromNumber(15), Advanced: true,
                 Description: "每步之间等多久，可被停止热键中断；0 = 尽快发完"),
             new InputSpec("wheel", "滚轮格数", ValueKind.number, InputEditor.number,
@@ -138,10 +145,14 @@ public sealed class MouseUnit : IStepUnit
         int y = hasY ? (int)Math.Round(Num(args, "y")) : 0;
         int dx = (int)Math.Round(Num(args, "dx"));
         int dy = (int)Math.Round(Num(args, "dy"));
+        bool hasToX = readsCoords && args.Has("toX") && args.Text("toX").Trim().Length > 0;
+        bool hasToY = readsCoords && args.Has("toY") && args.Text("toY").Trim().Length > 0;
+        int toX = hasToX ? (int)Math.Round(Num(args, "toX")) : 0;
+        int toY = hasToY ? (int)Math.Round(Num(args, "toY")) : 0;
         int button = ButtonNumber(args.Text("button"));
         int steps = (int)Math.Clamp(Num(args, "steps", 20), 1, 600);
         int stepMs = (int)Math.Clamp(Num(args, "stepMs", 15), 0, 1000);
-        bool gradual = op is "drag"
+        bool gradual = op is "drag" or "dragTo"
             || (op is "move" or "relativeMove" && args.Bool("gradual"));
 
         switch (op)
@@ -213,6 +224,28 @@ public sealed class MouseUnit : IStepUnit
                 }
                 break;
 
+            case "dragTo":
+                // 拖到指定坐标：起点是 x/y（留空 = 当前位置），终点是 toX/toY。
+                if (!hasToX || !hasToY)
+                    throw ActionErrors.Precondition("「拖动到」要填目标坐标 X / Y（两者一起填）");
+                PreMove(ctx, hasX, x, y);
+                if (!Win32.GetCursorPos(out var from))
+                    throw new ActionException("取不到当前光标位置，无法拖动");
+                if (from.X == toX && from.Y == toY)
+                    throw new ActionException("目标位置与起点相同（只按住不放请用「按下 / 抬起」）");
+                MouseOps.Down(button);
+                try
+                {
+                    Wait(ctx, 10);
+                    MoveTo(ctx, toX, toY, gradual: true, steps, stepMs);
+                    Wait(ctx, 10);
+                }
+                finally
+                {
+                    MouseOps.Up(button);   // 失败 / 停止也必须抬起
+                }
+                break;
+
             default:
                 throw new ActionException($"未知鼠标操作：{op}");
         }
@@ -256,26 +289,26 @@ public sealed class MouseUnit : IStepUnit
         }
     }
 
-    /// <summary>相对移动：gradual 时按 dx/N 增量逐步发，末步自动补齐取整误差。</summary>
+    /// <summary>
+    /// 相对移动：按「当前光标 + 位移」算出目标点，走**绝对定位**。
+    /// </summary>
+    /// <remarks>
+    /// 相对注入（<c>MOUSEEVENTF_MOVE</c>）会走系统的指针加速曲线：开了「提高指针精确度」的机器上
+    /// <c>dx = 116</c> 实测只走 33 像素，和「位移就是像素」的说法对不上。绝对定位是 1:1 的，
+    /// 而且一样会发出中间的 <c>WM_MOUSEMOVE</c>（拖动 / 悬停需要的正是它）。
+    /// 取不到光标时才退回相对注入。
+    /// </remarks>
     private static void MoveBy(StepContext ctx, int dx, int dy, bool gradual, int steps, int stepMs)
     {
-        if (!gradual)
+        if (dx == 0 && dy == 0) return;
+        if (!Win32.GetCursorPos(out var from))
         {
-            if (dx != 0 || dy != 0) MouseOps.MoveRelative(dx, dy);
+            MouseOps.MoveRelative(dx, dy);
             Wait(ctx, 10);
             return;
         }
-        int sentX = 0, sentY = 0;
-        for (int i = 1; i <= steps; i++)
-        {
-            int tx = (int)Math.Round(dx * (double)i / steps);
-            int ty = (int)Math.Round(dy * (double)i / steps);
-            int ix = tx - sentX, iy = ty - sentY;
-            if (ix != 0 || iy != 0) MouseOps.MoveRelative(ix, iy);
-            sentX = tx;
-            sentY = ty;
-            Wait(ctx, stepMs);
-        }
+
+        MoveTo(ctx, from.X + dx, from.Y + dy, gradual, steps, stepMs);
     }
 
     private static void Wait(StepContext ctx, int ms)

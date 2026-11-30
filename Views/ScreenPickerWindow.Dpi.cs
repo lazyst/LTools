@@ -43,6 +43,12 @@ public partial class ScreenPickerWindow : Window
     private void PlaceInfo(Point dip)
     {
         InfoBox.Visibility = Visibility.Visible;
+
+        // Canvas 里的子元素不会因为文字变长自己重新量：量之前先把这一格标脏，
+        // 否则拿到的是上一次（更短）那行字的宽度，信息条会从右边溢出去。
+        InfoText.InvalidateMeasure();
+        InfoBox.InvalidateMeasure();
+        InfoText.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         InfoBox.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         double w = InfoBox.DesiredSize.Width;
         double h = InfoBox.DesiredSize.Height;

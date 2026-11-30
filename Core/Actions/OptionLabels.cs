@@ -98,6 +98,7 @@ internal static class OptionLabels
         ["down"] = "按下",
         ["up"] = "抬起",
         ["drag"] = "拖动",
+        ["dragTo"] = "拖动到",
 
         // —— 屏幕区域 ——
         ["interactive"] = "手动框选",

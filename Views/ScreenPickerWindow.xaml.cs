@@ -27,6 +27,7 @@ public partial class ScreenPickerWindow : Window
     private readonly BitmapSource _shot;
     private readonly System.Drawing.Rectangle _monitor;
     private readonly bool _wantColor;
+    private readonly bool _dragMode;
     private readonly string _pickHint = "";   // 调用方给的提示文字（「屏幕取点」的 hint 参数）
 
     /// <summary>取点结果（物理屏幕像素）。</summary>
@@ -43,12 +44,13 @@ public partial class ScreenPickerWindow : Window
     public bool Confirmed { get; private set; }
 
     public ScreenPickerWindow(BitmapSource shot, System.Drawing.Rectangle monitor, bool wantColor,
-        string hint = "")
+        string hint = "", bool dragMode = false)
     {
         InitializeComponent();
         _shot = shot;
         _monitor = monitor;
         _wantColor = wantColor;
+        _dragMode = dragMode;
         _pickHint = (hint ?? "").Trim();
 
         Shot.Source = shot;

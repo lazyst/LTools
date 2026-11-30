@@ -109,7 +109,7 @@ public partial class ValueField
         (Pickers & (PickerKind.file | PickerKind.folder | PickerKind.image | PickerKind.region
                     | PickerKind.window | PickerKind.windowClass | PickerKind.process
                     | PickerKind.point | PickerKind.color | PickerKind.keys
-                    | PickerKind.control)) != PickerKind.none;
+                    | PickerKind.control | PickerKind.drag)) != PickerKind.none;
 
     private void AddSelectionPickers()
     {
@@ -143,6 +143,10 @@ public partial class ValueField
 
         if (Pickers.HasFlag(PickerKind.color))
             AddItem("◐", "屏幕取色…", "填 #RRGGBB", "颜色 取色 color", PickColor);
+
+        if (Pickers.HasFlag(PickerKind.drag))
+            AddItem("↗", "屏幕拖动…", "按住拖一次：填起点与位移（或起点与目标）",
+                "拖动 拖拽 起点 位移 终点 drag", PickDrag);
 
         if (Pickers.HasFlag(PickerKind.keys))
             AddItem("⌨", "录制按键…", "按一下组合键，追加一行", "按键 录制 keys", RecordKey);

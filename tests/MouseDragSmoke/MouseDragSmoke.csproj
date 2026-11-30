@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    「鼠标操作」真注入冒烟：拖动到指定坐标（dragTo）真的从起点拖到终点，
+    按位移拖动（drag）仍走 dx / dy，目标没填 / 等于起点时明确报错。不进 CI。
+
+    - 直接引用 bin\Debug 下的 LTools.dll，用反射驱动 internal 的 AutomationRunner.TryRunProgram
+    - 真 SendInput：光标会被搬动，所以要显式跑：
+        dotnet build -p:NoWin32Manifest=true
+        cd tests\MouseDragSmoke
+        dotnet run
+    - 只在自己的窗口里拖（窗口置顶、白底），结束后把光标放回原处
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>MouseDragSmoke</AssemblyName>
+    <RootNamespace>MouseDragSmoke</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="LTools">
+      <HintPath>..\..\bin\Debug\net10.0-windows10.0.19041.0\LTools.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+
+</Project>

@@ -102,6 +102,7 @@ internal static class Program
         DrawerConditionSection();
         DirtySection();
         ElifSection();
+        MouseDragSection();
     }
 
     /// <summary>
@@ -573,6 +574,129 @@ internal static class Program
         editor.GetType()
             .GetField("_saved", Any)?.SetValue(editor, true);   // 关窗不再问「要不要保存」
         editor.Close();
+    }
+
+    /// <summary>
+    /// 鼠标拖动：新增「拖动到」之后两套参数不混着显示——目标坐标只在「拖动到」下出现，
+    /// 位移只在「拖动 / 相对移动」下出现；「X 偏移」与目标坐标都挂着「屏幕拖动…」
+    /// （按住拖一次就填好起点 + 位移 / 起点 + 目标，用户不用自己减坐标）。
+    /// </summary>
+    private static void MouseDragSection()
+    {
+        // ——— 拖动（按位移）：起点 + dx / dy ———
+        Step drag = new() { Unit = "input.mouse" };
+        drag.In["operation"] = StepArg.FromText("drag");
+
+        var dialog = new StepEditorDialog(drag);
+        dialog.Show();
+        dialog.UpdateLayout();
+
+        var form = FindFirst<StepFormView>(dialog);
+        Check(form != null, "「拖动」的表单建出来了");
+        if (form != null)
+        {
+            Check(RowVisible(form, "x") && RowVisible(form, "dx"), "「拖动」显示起点与位移");
+            Check(!RowVisible(form, "toX"), "「拖动」不显示目标坐标");
+
+            var dx = RowField(form, "dx");
+            Check(dx != null, "X 偏移是值字段");
+            if (dx != null)
+                Check(MenuLabels(dx).Contains("屏幕拖动…"), "X 偏移的 ▾ 里能「屏幕拖动…」一次填好起点与位移");
+
+            // 屏幕上拖一次 (100,100) → (250,180)：拖动填起点 + 位移
+            Call(form, "ApplyPickedDrag", RowSpec(form, "dx"), 100, 100, 250, 180);
+            Check(RowText(form, "x") == "100" && RowText(form, "y") == "100", "拖动：起点写进 X / Y");
+            Check(RowText(form, "dx") == "150" && RowText(form, "dy") == "80", "拖动：位移由两个点算出来");
+        }
+
+        dialog.Close();
+
+        // ——— 拖动到（目标坐标）：起点 + toX / toY ———
+        Step dragTo = new() { Unit = "input.mouse" };
+        dragTo.In["operation"] = StepArg.FromText("dragTo");
+
+        var second = new StepEditorDialog(dragTo);
+        second.Show();
+        second.UpdateLayout();
+
+        var form2 = FindFirst<StepFormView>(second);
+        Check(form2 != null, "「拖动到」的表单建出来了");
+        if (form2 != null)
+        {
+            Check(RowVisible(form2, "toX") && RowVisible(form2, "toY"), "「拖动到」显示目标坐标");
+            Check(!RowVisible(form2, "dx"), "「拖动到」不显示位移");
+
+            var toX = RowField(form2, "toX");
+            Check(toX != null, "目标 X 是值字段");
+            if (toX != null)
+                Check(MenuLabels(toX).Contains("屏幕拖动…"), "目标坐标也能「屏幕拖动…」");
+
+            // 同一个手势：拖动到填起点 + 目标，位移一格（默认 0）不被顺手改掉
+            Call(form2, "ApplyPickedDrag", RowSpec(form2, "toX"), 60, 70, 400, 300);
+            Check(RowText(form2, "x") == "60" && RowText(form2, "toX") == "400",
+                "拖动到：起点与目标各就各位");
+            Check(RowText(form2, "dx") == "0", "拖动到：不去碰位移那一格");
+        }
+
+        second.Close();
+    }
+
+    /// <summary>表单里某个参数行（按英文键找）；找不到返回 null。</summary>
+    private static FrameworkElement? RowHost(StepFormView form, string key)
+    {
+        if (Field(form, "_rows") is not System.Collections.IEnumerable rows) return null;
+        foreach (object row in rows)
+        {
+            if (Prop(row, "Spec") is not InputSpec spec) continue;
+            if (!string.Equals(spec.Key, key, StringComparison.OrdinalIgnoreCase)) continue;
+            return Prop(row, "Host") as FrameworkElement;
+        }
+
+        return null;
+    }
+
+    private static bool RowVisible(StepFormView form, string key)
+        => RowHost(form, key)?.Visibility == Visibility.Visible;
+
+    private static ValueField? RowField(StepFormView form, string key)
+    {
+        FrameworkElement? host = RowHost(form, key);
+        return host as ValueField ?? (host == null ? null : FindFirst<ValueField>(host));
+    }
+
+    /// <summary>某个参数行现在填的文本（没有这一行 / 没有值字段时是空串）。</summary>
+    private static string RowText(StepFormView form, string key)
+        => RowField(form, key)?.LiteralText ?? "";
+
+    /// <summary>某个参数行的声明（模拟「从这一格的 ▾ 里拖动取值」要用）。</summary>
+    private static InputSpec? RowSpec(StepFormView form, string key)
+    {
+        if (Field(form, "_rows") is not System.Collections.IEnumerable rows) return null;
+        foreach (object row in rows)
+        {
+            if (Prop(row, "Spec") is InputSpec spec &&
+                string.Equals(spec.Key, key, StringComparison.OrdinalIgnoreCase))
+                return spec;
+        }
+
+        return null;
+    }
+
+    /// <summary>打开值字段的「▾ 来源」、取回条目标题、再关掉（只读，不点任何条目）。</summary>
+    private static List<string> MenuLabels(ValueField field)
+    {
+        var labels = new List<string>();
+        var source = (Button?)typeof(ValueField).GetField("SourceButton", Any)?.GetValue(field);
+        var menu = (System.Windows.Controls.Primitives.Popup?)typeof(ValueField)
+            .GetField("Menu", Any)?.GetValue(field);
+        var list = (Panel?)typeof(ValueField).GetField("MenuList", Any)?.GetValue(field);
+        if (source == null || menu == null || list == null) return labels;
+
+        source.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Window.GetWindow(field)?.UpdateLayout();
+        labels = LabelsOf(list);
+        menu.IsOpen = false;
+        return labels;
     }
 
     private static object? Field(object target, string name) =>

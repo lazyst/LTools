@@ -21,11 +21,15 @@ public partial class ScreenPickerWindow : Window
     /// 顶部那句提示。调用方给了提示文字（「屏幕取点」的 <c>hint</c> 参数）就放在最前面，
     /// 后面仍跟着「怎么操作」——只写自定义那句话会让人不知道怎么确认 / 取消。
     /// </summary>
-    private string PointHint() => _wantColor
-        ? "单击取色 · 右键 / Esc 取消"
-        : _pickHint.Length > 0
-            ? _pickHint + " · 单击取点 · 右键 / Esc 取消"
-            : "单击取点 · 右键 / Esc 取消";
+    private string PointHint() => _dragMode
+        ? (_pickHint.Length > 0
+            ? _pickHint + " · 按住左键从起点拖到终点 · 右键 / Esc 取消"
+            : "按住左键从起点拖到终点 · 右键 / Esc 取消")
+        : _wantColor
+            ? "单击取色 · 右键 / Esc 取消"
+            : _pickHint.Length > 0
+                ? _pickHint + " · 单击取点 · 右键 / Esc 取消"
+                : "单击取点 · 右键 / Esc 取消";
 
     private void UpdateCrosshair(Point dip)
     {

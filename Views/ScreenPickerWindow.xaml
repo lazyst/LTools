@@ -9,6 +9,7 @@
         PreviewKeyDown="Window_KeyDown"
         PreviewMouseMove="Window_MouseMove"
         PreviewMouseLeftButtonDown="Window_MouseDown"
+        PreviewMouseLeftButtonUp="Window_MouseUp"
         PreviewMouseRightButtonDown="Window_Cancel"
         Loaded="Window_Loaded"
         views:WindowSizing.Mode="Overlay">
@@ -25,6 +26,15 @@
                   Visibility="Collapsed" IsHitTestVisible="False"/>
             <Line x:Name="CrossV" Stroke="#E6FFFFFF" StrokeThickness="1"
                   Visibility="Collapsed" IsHitTestVisible="False"/>
+
+            <!-- 拖动取值：起点 / 光标标记 + 一条虚线。只在「屏幕拖动…」时显示，
+                 起点一直是用户按下的那个点，不会跟着光标跑。 -->
+            <Line x:Name="DragLine" Stroke="#FF3B9CFF" StrokeThickness="1.5"
+                  StrokeDashArray="4 3" Visibility="Collapsed" IsHitTestVisible="False"/>
+            <Ellipse x:Name="DragFrom" Width="14" Height="14" Stroke="#FF3B9CFF" StrokeThickness="2"
+                     Fill="#403B9CFF" Visibility="Collapsed" IsHitTestVisible="False"/>
+            <Ellipse x:Name="DragTo" Width="10" Height="10" Stroke="#FF3B9CFF" StrokeThickness="2"
+                     Fill="#403B9CFF" Visibility="Collapsed" IsHitTestVisible="False"/>
 
             <!-- 放大镜：8 倍，中心十字（只在取色时显示；取点不显示，免得黑框挡住目标） -->
             <Border x:Name="MagBox" Width="132" Height="132" CornerRadius="6"

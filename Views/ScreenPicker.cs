@@ -76,11 +76,45 @@ internal static class ScreenPicker
     public static bool TryPickColor(Window? owner, out string hex, out int x, out int y)
         => PickPoint(owner, wantColor: true, "", out x, out y, out hex);
 
+    /// <summary>
+    /// 在屏幕上按住拖一次：一次拿到起点与终点（屏幕物理像素）。
+    /// 「拖动」的起点 + 位移、「拖动到」的起点 + 目标都由这两个点算出来，用户不用自己减坐标；
+    /// 拖动期间起点一直高亮，看得出来是从哪儿开始的。
+    /// </summary>
+    public static bool TryPickDrag(Window? owner, out int fromX, out int fromY, out int toX, out int toY)
+    {
+        fromX = fromY = toX = toY = 0;
+
+        ScreenPickerWindow? picker = ShowPicker(owner, wantColor: false, "", dragMode: true);
+        if (picker == null) return false;
+
+        fromX = picker.DragFromX;
+        fromY = picker.DragFromY;
+        toX = picker.DragToX;
+        toY = picker.DragToY;
+        return true;
+    }
+
     private static bool PickPoint(Window? owner, bool wantColor, string hint, out int x, out int y, out string hex)
     {
         x = y = 0;
         hex = "";
 
+        ScreenPickerWindow? picker = ShowPicker(owner, wantColor, hint, dragMode: false);
+        if (picker == null) return false;
+
+        x = picker.PointX;
+        y = picker.PointY;
+        hex = picker.Hex;
+        return true;
+    }
+
+    /// <summary>
+    /// 收起自己的窗口 → 拍下光标所在显示器 → 弹遮罩等用户点 / 拖。
+    /// 取消（Esc / 右键 / 关窗）返回 <c>null</c>。
+    /// </summary>
+    private static ScreenPickerWindow? ShowPicker(Window? owner, bool wantColor, string hint, bool dragMode)
+    {
         var restore = TransientMinimize.MinimizeAll(owner);
         var toasts = ToastService.SuppressForCapture();
         try
@@ -90,20 +124,15 @@ internal static class ScreenPicker
             using var bmp = ScreenCapture.Capture(monitor.X, monitor.Y, monitor.Width, monitor.Height);
             var shot = ToBitmapSource(bmp);
 
-            var picker = new ScreenPickerWindow(shot, monitor, wantColor, hint);
+            var picker = new ScreenPickerWindow(shot, monitor, wantColor, hint, dragMode);
             picker.ShowDialog();
-            if (!picker.Confirmed) return false;
-
-            x = picker.PointX;
-            y = picker.PointY;
-            hex = picker.Hex;
-            return true;
+            return picker.Confirmed ? picker : null;
         }
         catch (Exception ex)
         {
-            CrashLog.Write("ScreenPicker.Point", ex);
-            TrayService.Notify("屏幕取点失败：" + ex.Message);
-            return false;
+            CrashLog.Write(dragMode ? "ScreenPicker.Drag" : "ScreenPicker.Point", ex);
+            TrayService.Notify((dragMode ? "屏幕拖动" : "屏幕取点") + "失败：" + ex.Message);
+            return null;
         }
         finally
         {

@@ -28,6 +28,7 @@ public partial class StepFormView
             ResourceRoot = ResourceRoot,
             Captured = ApplyPickedRegion,
             PointPicked = (x, y) => ApplyPickedPoint(input, x, y),
+            DragPicked = (fx, fy, tx, ty) => ApplyPickedDrag(input, fx, fy, tx, ty),
             ControlPicked = ApplyPickedControl,
             UnitKey = _spec.Key,
         };

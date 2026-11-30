@@ -26,6 +26,7 @@ internal static class ContractSuite
         cases.Add(new("contract", "图片路径参数声明成文本", ImagePathTypes));
         cases.Add(new("contract", "枚举选项值都能被派发", OptionDispatch));
         cases.Add(new("contract", "鼠标滚轮按格发、带每格间隔", WheelInterval));
+        cases.Add(new("contract", "拖动到指定坐标是独立操作", DragToSpec));
         cases.Add(new("contract", "执行前把 out 变量清成零值", OutputsCleared));
         cases.Add(new("contract", "预清不影响自我赋值与追加", AppendStillWorks));
     }
@@ -133,8 +134,33 @@ internal static class ContractSuite
         Check.False(VisibleWhen.IsVisible(interval, click.In, spec), "其它操作不显示每格间隔");
     }
 
-    private static void AlwaysTrueFoundDocs()
+    /// <summary>
+    /// 「拖动到」是独立操作：终点 <c>toX</c> / <c>toY</c> 只在它下面可见，
+    /// 位移 <c>dx</c> / <c>dy</c> 只在「相对移动 / 拖动」下可见——两套参数不混着显示。
+    /// 两个参数都挂了「屏幕拖动…」：拖一次就同时填好起点与终点 / 位移。
+    /// </summary>
+    private static void DragToSpec()
     {
+        UnitSpec spec = StepRegistry.Default.Get("input.mouse").Spec;
+        InputSpec operation = spec.Inputs.Single(i => i.Key == "operation");
+        InputSpec toX = spec.Inputs.Single(i => i.Key == "toX");
+        InputSpec dx = spec.Inputs.Single(i => i.Key == "dx");
+
+        Check.Equal("拖动到", OptionLabels.For(operation, "dragTo"), "dragTo 的中文名");
+
+        Step dragTo = Step.Of("input.mouse").WithText("operation", "dragTo");
+        Check.True(VisibleWhen.IsVisible(toX, dragTo.In, spec), "「拖动到」显示目标坐标");
+        Check.False(VisibleWhen.IsVisible(dx, dragTo.In, spec), "「拖动到」不显示位移");
+
+        Step drag = Step.Of("input.mouse").WithText("operation", "drag");
+        Check.True(VisibleWhen.IsVisible(dx, drag.In, spec), "「拖动」显示位移");
+        Check.False(VisibleWhen.IsVisible(toX, drag.In, spec), "「拖动」不显示目标坐标");
+
+        Check.True(dx.PickerSet.HasFlag(PickerKind.drag), "位移参数能「屏幕拖动…」一次填好起点与位移");
+        Check.True(toX.PickerSet.HasFlag(PickerKind.drag), "目标坐标也能「屏幕拖动…」");
+    }
+
+    private static void AlwaysTrueFoundDocs()    {
         foreach (string key in new[] { "crypto.encrypt", "web.download", "ui.textWindow" })
         {
             string doc = Doc(StepRegistry.Default.Get(key).Spec, "found");

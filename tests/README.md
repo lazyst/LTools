@@ -441,6 +441,22 @@ dotnet run --no-build                     # 27 条，约 5 秒
 `meta.Content = mouse` 回显「仅鼠标」、没设过回显「跟随默认」。
 只注入 `F24`（几乎没人绑定）与「移动到某点」，**不点击、不滚轮**，结束时把光标放回原处。
 
+### `MouseDragSmoke`（鼠标拖动：`dragTo` 拖到指定坐标 + `drag` 按位移）
+
+```powershell
+dotnet build -p:NoWin32Manifest=true      # 先构建产品（同样直接引用 bin\Debug 里的 LTools.dll）
+cd tests\MouseDragSmoke
+dotnet run --no-build                     # 23 条，约 3 秒
+```
+
+**真 `SendInput`**：光标会被搬动、左键会真按下，所以只在自己的一块置顶白底窗口里拖，结束时把光标放回原处。
+`dragTo`（`x/y` 起点 + `toX/toY` 终点）要真的拖过去：光标停在目标点、窗口收到「按下在起点 /
+中间一路的移动 / 抬起在终点」三条证据，跑完左键已松开；`drag`（起点 + `dx/dy`）拖完光标正好落在
+起点 + 位移上——相对位移走绝对定位（`MOUSEEVENTF_MOVE` 会被系统的指针加速曲线缩掉，实测
+`dx = 116` 只走 33 像素）。两种填错都要当场失败并说清原因：`dragTo` 没填目标坐标、目标就是起点。
+最后直接驱动「屏幕拖动…」的遮罩（不弹真遮罩）：按下定起点、终点跟着光标、松手才确认，
+只单击不取值；同时渲染一张 `%TEMP%\opencode\mouse-drag-smoke\picker-drag.png` 供人眼看。
+
 ### 写法约定
 
 - `Check(条件, "中文断言文案")`：失败只记一条，不中断（最后汇总失败数）。

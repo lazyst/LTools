@@ -95,6 +95,12 @@ public partial class ValueField : UserControl
     /// <summary>要在屏幕上取点：参数是屏幕坐标，宿主一次填好同组的 x / y。</summary>
     public event Action<int, int>? PointPicked;
 
+    /// <summary>
+    /// 在屏幕上按住拖了一次：一次给出起点与终点，宿主按参数形态填好
+    /// 「起点 + 位移」（拖动 / 相对移动）或「起点 + 目标」（拖动到）。
+    /// </summary>
+    public event Action<int, int, int, int>? DragPicked;
+
     /// <summary>在屏幕上选了一个控件：宿主一次填好名称 / AutomationId / 类型 / 窗口类名。</summary>
     public event Action<PickedControl>? ControlPicked;
 

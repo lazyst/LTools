@@ -49,20 +49,50 @@ public partial class StepFormView
     /// </summary>
     private void ApplyPickedPoint(InputSpec source, int x, int y)
     {
-        bool wrote = false;
-        foreach (var (key, value) in new[] { ("x", x), ("y", y) })
-        {
-            var spec = _spec.Inputs.FirstOrDefault(i =>
-                string.Equals(i.Key, key, StringComparison.OrdinalIgnoreCase));
-            if (spec == null || !_fieldSetters.TryGetValue(spec.Key, out var set)) continue;
-            set(value.ToString(CultureInfo.InvariantCulture));
-            wrote = true;
-        }
+        bool wrote = WriteField("x", x);
+        wrote |= WriteField("y", y);
 
         if (!wrote && _fieldSetters.TryGetValue(source.Key, out var self))
             self(x.ToString(CultureInfo.InvariantCulture));
 
         OnEdited();
+    }
+
+    /// <summary>
+    /// 屏幕上按住拖了一次：起点写进 <c>x</c> / <c>y</c>，然后按**用户点的是哪一格**分岔——
+    /// 从「目标 X / Y」进来的（拖动到）写终点，从「X / Y 偏移」进来的（拖动 / 相对移动）写位移。
+    /// 一个「鼠标操作」同时有这两组参数，所以不能按「有没有 toX」判，要看来源。
+    /// </summary>
+    private void ApplyPickedDrag(InputSpec source, int fromX, int fromY, int toX, int toY)
+    {
+        WriteField("x", fromX);
+        WriteField("y", fromY);
+
+        bool wantsTarget = string.Equals(source.Key, "toX", StringComparison.OrdinalIgnoreCase)
+                           || string.Equals(source.Key, "toY", StringComparison.OrdinalIgnoreCase);
+        if (wantsTarget)
+        {
+            WriteField("toX", toX);
+            WriteField("toY", toY);
+        }
+        else
+        {
+            WriteField("dx", toX - fromX);
+            WriteField("dy", toY - fromY);
+        }
+
+        OnEdited();
+    }
+
+    /// <summary>按参数英文键写一行的文本值；这个动作单元没有那一行（或没有值字段）时返回 false。</summary>
+    private bool WriteField(string key, int value)
+    {
+        var spec = _spec.Inputs.FirstOrDefault(i =>
+            string.Equals(i.Key, key, StringComparison.OrdinalIgnoreCase));
+        if (spec == null || !_fieldSetters.TryGetValue(spec.Key, out var set)) return false;
+
+        set(value.ToString(CultureInfo.InvariantCulture));
+        return true;
     }
 
 }
