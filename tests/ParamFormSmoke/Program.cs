@@ -96,9 +96,65 @@ internal static class Program
         ConditionFormSection();
 
         DrawerSection();
+        DrawerNavSection();
         DrawerConditionSection();
         DirtySection();
         ElifSection();
+    }
+
+    /// <summary>
+    /// 上一步 / 下一步：保存当前步骤后打开相邻步骤，列表高亮也必须跟着走
+    /// （以前高亮停在上一步，看起来像「打开的是第 1 步、选中的却是第 2 步」）。
+    /// </summary>
+    private static void DrawerNavSection()
+    {
+        var program = new ActionProgram { Name = "导航冒烟" };
+        program.Steps.Add(new Step { Unit = "flow.delay", In = { ["ms"] = StepArg.FromNumber(100) } });
+        program.Steps.Add(new Step { Unit = "flow.delay", In = { ["ms"] = StepArg.FromNumber(200) } });
+
+        var editor = new ActionEditorWindow("冒烟", new ActionDto { Name = "导航", Program = program });
+        editor.Show();
+        editor.UpdateLayout();
+
+        var live = (ActionProgram?)Field(editor, "_program");
+        Check(live?.Steps.Count == 2, "编辑器里是两步");
+        if (live == null) { editor.Close(); return; }
+
+        Call(editor, "OpenRootEdit", live.Steps[0], live.Steps, 0);
+        editor.UpdateLayout();
+
+        var host = (ContentControl?)Field(editor, "DrawerHost");
+        var list = (ListBox?)Field(editor, "StepList");
+        var form = host?.Content as StepFormView;
+        Check(form != null && list != null, "抽屉与步骤列表都在");
+        if (form == null || list == null) { editor.Close(); return; }
+
+        // 下一步：打开第 2 步，高亮也到第 2 步
+        Call(form, "Next_Click", form, new RoutedEventArgs());
+        editor.UpdateLayout();
+
+        object? frame = Field(editor, "_frame");
+        var opened = host?.Content as StepFormView;
+        var selected = list.SelectedItem as StepRow;
+        Check(frame != null && Prop(frame, "Index") is 1, "下一步：抽屉打开的是第 2 步");
+        Check(opened != null && !ReferenceEquals(opened, form), "下一步：换了一张表单");
+        Check(selected != null && ReferenceEquals(selected.Step, live.Steps[1]),
+            "下一步：列表高亮跟着到第 2 步");
+        Check(opened != null && ReferenceEquals(Prop(frame!, "Original"), live.Steps[1]),
+            "下一步：抽屉的原始步骤是第 2 步");
+
+        // 上一步：回第 1 步，高亮也回第 1 步
+        if (opened != null) Call(opened, "Prev_Click", opened, new RoutedEventArgs());
+        editor.UpdateLayout();
+
+        frame = Field(editor, "_frame");
+        selected = list.SelectedItem as StepRow;
+        Check(frame != null && Prop(frame, "Index") is 0, "上一步：抽屉打开的是第 1 步");
+        Check(selected != null && ReferenceEquals(selected.Step, live.Steps[0]),
+            "上一步：列表高亮跟着回第 1 步");
+
+        editor.GetType().GetField("_saved", Any)?.SetValue(editor, true);
+        editor.Close();
     }
 
     /// <summary>参数抽屉里的条件组：改完保存要写回步骤（不是只改表单里的副本）。</summary>

@@ -277,6 +277,12 @@ public partial class ActionEditorWindow
                 }
 
                 OpenRootEdit(next.Step, next.Owner, next.Index);
+
+                // 高亮跟着正在编辑的那一步走：以前列表还停在上一步上，
+                // 看起来就是「打开的是第 1 步、选中的却是第 2 步」。
+                StepList.SelectedItems.Clear();
+                StepList.SelectedItems.Add(next);
+                StepList.ScrollIntoView(next);
                 return;
             }
 
