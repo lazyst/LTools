@@ -37,10 +37,14 @@ public partial class ActionEditorWindow
     private void CaptureBaseline() => _baseline = Snapshot();
 
     /// <summary>
-    /// 有没有改动。右栏抽屉里还开着没保存的表单也算「有」——
-    /// 不然点 ✕ 会静默丢掉正在编辑的那一步（表单里的内容还没进 <see cref="_program"/>）。
+    /// 有没有改动。右栏抽屉里真的改过表单才算——
+    /// 只是双击打开看一眼（表单内容没变）不算，否则关编辑器时会被白问一句。
+    /// 打开抽屉后表单里的内容还没进 <see cref="_program"/>，所以不能用 <see cref="Snapshot"/> 判断，
+    /// 要看表单自己的 <see cref="StepFormView.HasEdits"/>。
     /// </summary>
-    private bool IsDirty() => DrawerOpen || !string.Equals(_baseline, Snapshot(), StringComparison.Ordinal);
+    private bool IsDirty() =>
+        _frame?.Form.HasEdits == true
+        || !string.Equals(_baseline, Snapshot(), StringComparison.Ordinal);
 
     /// <summary>
     /// 当前内容的一份可比较快照。取的就是保存会写进去的东西：

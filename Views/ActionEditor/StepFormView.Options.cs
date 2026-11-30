@@ -21,23 +21,48 @@ public partial class StepFormView
 
     private void BuildOptions()
     {
-        FailBox.SelectedIndex = _step.OnFail == FailMode.@continue ? 1 : 0;
-        DelayBox.Text = _step.DelayMs > 0
-            ? _step.DelayMs.ToString(CultureInfo.InvariantCulture) : "";
-        RetryBox.Text = _step.Retry > 0
-            ? _step.Retry.ToString(CultureInfo.InvariantCulture) : "";
-        RetryDelayBox.Text = _step.RetryDelayMs == Step.DefaultRetryDelayMs
-            ? "" : _step.RetryDelayMs.ToString(CultureInfo.InvariantCulture);
+        // 反填也是「改控件」：期间不许标脏（否则打开表单就显示有改动）。
+        _syncing = true;
+        try
+        {
+            FailBox.SelectedIndex = _step.OnFail == FailMode.@continue ? 1 : 0;
+            DelayBox.Text = _step.DelayMs > 0
+                ? _step.DelayMs.ToString(CultureInfo.InvariantCulture) : "";
+            RetryBox.Text = _step.Retry > 0
+                ? _step.Retry.ToString(CultureInfo.InvariantCulture) : "";
+            RetryDelayBox.Text = _step.RetryDelayMs == Step.DefaultRetryDelayMs
+                ? "" : _step.RetryDelayMs.ToString(CultureInfo.InvariantCulture);
 
-        // 「只重试」是可编辑下拉：常用组合一点就有，特殊的组合（precondition,unknown）可以直接写。
-        RetryOnBox.Items.Clear();
-        foreach (string preset in new[] { "notFound", "timeout", "notFound,timeout", "precondition" })
-            RetryOnBox.Items.Add(preset);
-        RetryOnBox.Text = ActionErrors.Normalize(_step.RetryOn);
+            // 「只重试」是可编辑下拉：常用组合一点就有，特殊的组合（precondition,unknown）可以直接写。
+            RetryOnBox.Items.Clear();
+            foreach (string preset in new[] { "notFound", "timeout", "notFound,timeout", "precondition" })
+                RetryOnBox.Items.Add(preset);
+            RetryOnBox.Text = ActionErrors.Normalize(_step.RetryOn);
 
-        DisabledBox.IsChecked = _step.Disabled;
-        NoteBox.Text = _step.Note ?? "";
-        SyncRetryOnRow();
+            DisabledBox.IsChecked = _step.Disabled;
+            NoteBox.Text = _step.Note ?? "";
+            SyncRetryOnRow();
+        }
+        finally { _syncing = false; }
+    }
+
+    /// <summary>步骤选项改了（失败策略 / 延迟 / 重试 / 跳过 / 备注）：只标脏，不重建输出。</summary>
+    private void Option_Changed(object sender, RoutedEventArgs e) => OptionChanged();
+
+    private void OptionChanged()
+    {
+        if (_syncing) return;
+        HasEdits = true;
+    }
+
+    /// <summary>
+    /// 「只重试」是 <c>IsEditable</c> 的 ComboBox：手打文本不会发 <c>SelectionChanged</c>，
+    /// 要挂模板里那个输入框冒上来的 <c>TextChanged</c> 才知道用户改了。
+    /// </summary>
+    private void AttachOptionTracking()
+    {
+        RetryOnBox.AddHandler(TextBoxBase.TextChangedEvent,
+            new TextChangedEventHandler((_, _) => OptionChanged()));
     }
 
     /// <summary>
@@ -52,7 +77,11 @@ public partial class StepFormView
         => int.TryParse(RetryBox.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int n)
             ? Math.Max(0, n) : 0;
 
-    private void RetryBox_TextChanged(object sender, TextChangedEventArgs e) => SyncRetryOnRow();
+    private void RetryBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        SyncRetryOnRow();
+        OptionChanged();
+    }
 
     private void FocusFirstEditor()
     {

@@ -1,7 +1,9 @@
+using System.IO;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using LTools.Core.Actions;
 using LTools.Features;
 using LTools.Views;
@@ -95,6 +97,7 @@ internal static class Program
 
         DrawerSection();
         DrawerConditionSection();
+        DirtySection();
         ElifSection();
     }
 
@@ -122,6 +125,18 @@ internal static class Program
         var host = (ContentControl?)Field(editor, "DrawerHost");
         var form = host?.Content as StepFormView;
         Check(form != null, "抽屉里放的是参数表单");
+        Check(Prop(form!, "HasEdits") is false, "打开条件表单不算改动");
+        SavePng(editor, "condition-drawer.png");
+
+        var leftField = form == null ? null : FindAll<ValueField>(form).FirstOrDefault(f => f.Spec?.Key == "left");
+        var rightField = form == null ? null : FindAll<ValueField>(form).FirstOrDefault(f => f.Spec?.Key == "right");
+        Check(leftField?.ActualWidth >= 190, $"左值不再被挤成几个字符宽（实际 {leftField?.ActualWidth:F0}）");
+        Check(rightField?.ActualWidth >= 380, $"右值独占一行（实际 {rightField?.ActualWidth:F0}）");
+        if (rightField != null)
+        {
+            Check(Grid.GetRow(rightField) == 1 && Grid.GetColumnSpan(rightField) == 3,
+                "右值在条件行的第二行、横跨整行");
+        }
         var view = form == null ? null : FindFirst<ConditionSetView>(form);
         Check(view != null, "「如果」的参数抽屉里有条件编辑器");
 
@@ -177,6 +192,8 @@ internal static class Program
             dialog.Close();
             return;
         }
+
+        SavePng(dialog, "condition-editor.png");
 
         var rowsHost = (Panel?)view.FindName("RowsHost");
         var matchHost = (FrameworkElement?)view.FindName("MatchHost");
@@ -234,6 +251,48 @@ internal static class Program
         Check(output.Rows.Count == 2, "完全没填的行保存时丢掉");
 
         dialog.Close();
+    }
+
+    /// <summary>
+    /// 「只是双击看一眼」不算改动：抽屉开着、表单一个字没动，关闭编辑器不该问「要不要保存」。
+    /// 反过来，改了步骤选项（这里用「备注」）要算改动。
+    /// </summary>
+    private static void DirtySection()
+    {
+        var program = new ActionProgram { Name = "脏检查冒烟" };
+        program.Steps.Add(new Step { Unit = "flow.delay", In = { ["ms"] = StepArg.FromNumber(100) } });
+
+        var editor = new ActionEditorWindow("冒烟", new ActionDto { Name = "脏检查", Program = program });
+        editor.Show();
+        editor.UpdateLayout();
+
+        var live = (ActionProgram?)Field(editor, "_program");
+        Check(live?.Steps.Count == 1, "编辑器里就这一步");
+        if (live == null)
+        {
+            editor.Close();
+            return;
+        }
+
+        Call(editor, "OpenRootEdit", live.Steps[0], live.Steps, 0);
+        editor.UpdateLayout();
+
+        var host = (ContentControl?)Field(editor, "DrawerHost");
+        var form = host?.Content as StepFormView;
+        Check(form != null, "抽屉里有表单");
+        Check(Prop(form!, "HasEdits") is false, "刚打开表单不算改动");
+        Check(CallResult(editor, "IsDirty") is false, "抽屉开着看一眼不算未保存改动");
+
+        var note = (TextBox?)Field(form!, "NoteBox");
+        Check(note != null, "表单里有备注框");
+        if (note != null) note.Text = "看一眼顺便改一个字";
+        editor.UpdateLayout();
+
+        Check(Prop(form!, "HasEdits") is true, "改备注算改动");
+        Check(CallResult(editor, "IsDirty") is true, "有改动时 IsDirty 为真");
+
+        editor.GetType().GetField("_saved", Any)?.SetValue(editor, true);
+        editor.Close();
     }
 
     /// <summary>
@@ -363,10 +422,39 @@ internal static class Program
     private static object? Field(object target, string name) =>
         target.GetType().GetField(name, Any)?.GetValue(target);
 
+    private static object? Prop(object target, string name) =>
+        target.GetType().GetProperty(name, Any)?.GetValue(target);
+
     private static void Call(object target, string name, params object?[] args) =>
         target.GetType()
             .GetMethod(name, Any)?
             .Invoke(target, args);
+
+    private static object? CallResult(object target, string name, params object?[] args) =>
+        target.GetType()
+            .GetMethod(name, Any)?
+            .Invoke(target, args);
+
+    /// <summary>把窗内容渲染成 png（人工看一眼布局用；不参与断言）。</summary>
+    private static void SavePng(Window window, string name)
+    {
+        if (window.Content is not FrameworkElement content) return;
+        int w = (int)Math.Ceiling(content.ActualWidth);
+        int h = (int)Math.Ceiling(content.ActualHeight);
+        if (w <= 0 || h <= 0) return;
+
+        var bitmap = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(content);
+
+        string dir = Path.Combine(Path.GetTempPath(), "opencode", "param-form-smoke");
+        Directory.CreateDirectory(dir);
+        string file = Path.Combine(dir, name);
+        using FileStream stream = File.Create(file);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        encoder.Save(stream);
+        Console.WriteLine("    png: " + file);
+    }
 
     private const System.Reflection.BindingFlags Any =
         System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic

@@ -114,6 +114,8 @@ public partial class StepFormView : UserControl
             BuildOptions();
         }
 
+        AttachOptionTracking();
+
         Loaded += (_, _) => FocusFirstEditor();
         PreviewKeyDown += StepFormView_PreviewKeyDown;
     }

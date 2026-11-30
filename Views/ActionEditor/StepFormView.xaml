@@ -72,7 +72,8 @@
                                 <TextBlock Text="失败时" VerticalAlignment="Center" Margin="0,0,12,0"
                                            Foreground="{StaticResource SecondaryTextBrush}"/>
                                 <ComboBox x:Name="FailBox" Grid.Column="1" HorizontalAlignment="Left"
-                                          MinWidth="110" MinHeight="28">
+                                          MinWidth="110" MinHeight="28"
+                                          SelectionChanged="Option_Changed">
                                     <ComboBoxItem Content="停止整个动作"/>
                                     <ComboBoxItem Content="记录后继续"/>
                                 </ComboBox>
@@ -89,7 +90,8 @@
                                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                     <TextBox x:Name="DelayBox" Width="64" MinHeight="28"
                                              controls:TextBoxClear.Attach="False"
-                                             controls:TextBoxPlaceholder.Text="0"/>
+                                             controls:TextBoxPlaceholder.Text="0"
+                                             TextChanged="Option_Changed"/>
                                     <TextBlock Text="毫秒" VerticalAlignment="Center" Margin="6,0,0,0"
                                                Foreground="{StaticResource HintTextBrush}"/>
                                 </StackPanel>
@@ -111,7 +113,8 @@
                                                Foreground="{StaticResource SecondaryTextBrush}"/>
                                     <TextBox x:Name="RetryDelayBox" Width="72" MinHeight="28" Margin="6,0,0,0"
                                              controls:TextBoxClear.Attach="False"
-                                             controls:TextBoxPlaceholder.Text="500"/>
+                                             controls:TextBoxPlaceholder.Text="500"
+                                             TextChanged="Option_Changed"/>
                                     <TextBlock Text="毫秒" VerticalAlignment="Center" Margin="6,0,0,0"
                                                Foreground="{StaticResource HintTextBrush}"/>
                                 </StackPanel>
@@ -135,10 +138,11 @@
                             </Grid>
                         </StackPanel>
 
-                        <CheckBox x:Name="DisabledBox" Content="跳过这一步（保留配置）" Margin="0,10,0,0"/>
+                        <CheckBox x:Name="DisabledBox" Content="跳过这一步（保留配置）" Margin="0,10,0,0"
+                                  Checked="Option_Changed" Unchecked="Option_Changed"/>
 
                         <TextBlock Text="备注" Foreground="{StaticResource SecondaryTextBrush}" Margin="0,10,0,4"/>
-                        <TextBox x:Name="NoteBox" MinHeight="28"/>
+                        <TextBox x:Name="NoteBox" MinHeight="28" TextChanged="Option_Changed"/>
                     </StackPanel>
                 </Border>
             </StackPanel>

@@ -52,7 +52,6 @@ public partial class ConditionSetView : UserControl
         public required ValueField Left { get; init; }
         public required ComboBox Op { get; init; }
         public required ValueField Right { get; init; }
-        public required ColumnDefinition RightColumn { get; init; }
         public required CheckBox Negate { get; init; }
     }
 
@@ -94,16 +93,21 @@ public partial class ConditionSetView : UserControl
 
     // ============ 行 ============
 
+    /// <summary>
+    /// 一行条件占两行：上面「左值 + 比较方式 + 取反 / 删除」，下面「右值」。
+    /// 抽屉默认只有 440 宽，一排三个输入框会把左值 / 右值挤到只剩几个字符；
+    /// 右值单独占一整行（横跨所有列），左值也不会再被取反 / 删除挤掉一大截。
+    /// 一元判断没有右值，下面那一行自然收成 0 高，又回到一行。
+    /// </summary>
     private void AddRow(ConditionRow source)
     {
         var grid = new Grid { Margin = new Thickness(0, 0, 0, 6) };
-        var leftColumn = new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) };
-        var rightColumn = new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) };
-        grid.ColumnDefinitions.Add(leftColumn);
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        grid.ColumnDefinitions.Add(rightColumn);
+        var valueColumn = new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) };
+        grid.ColumnDefinitions.Add(valueColumn);
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
         ValueField left = MakeField(ConditionSpecs.Left, "左值");
         left.Margin = new Thickness(0, 0, 6, 0);
@@ -112,7 +116,9 @@ public partial class ConditionSetView : UserControl
 
         var op = new ComboBox
         {
-            MinWidth = 116,
+            // 固定一个够放最长选项（「大于等于」「匹配正则」）的宽度：Auto 列按内容撑开的话
+            // 会把左值挤窄一截。
+            MinWidth = 104,
             MinHeight = 28,
             Margin = new Thickness(0, 0, 6, 0),
             VerticalAlignment = VerticalAlignment.Center,
@@ -122,9 +128,12 @@ public partial class ConditionSetView : UserControl
         Grid.SetColumn(op, 1);
         grid.Children.Add(op);
 
+        // 右值占满整行：它通常是最长的那一段（路径 / 变量表达式）。
         ValueField right = MakeField(ConditionSpecs.Right, "右值");
-        right.Margin = new Thickness(0, 0, 6, 0);
-        Grid.SetColumn(right, 2);
+        right.Margin = new Thickness(0, 6, 0, 0);
+        Grid.SetRow(right, 1);
+        Grid.SetColumn(right, 0);
+        Grid.SetColumnSpan(right, 3);
         grid.Children.Add(right);
 
         var negate = new CheckBox
@@ -134,8 +143,6 @@ public partial class ConditionSetView : UserControl
             Margin = new Thickness(0, 0, 6, 0),
             ToolTip = ConditionSpecs.Negate.Description,
         };
-        Grid.SetColumn(negate, 3);
-        grid.Children.Add(negate);
 
         var remove = new Button
         {
@@ -148,8 +155,16 @@ public partial class ConditionSetView : UserControl
             VerticalAlignment = VerticalAlignment.Center,
             ToolTip = "删掉这一行条件",
         };
-        Grid.SetColumn(remove, 4);
-        grid.Children.Add(remove);
+
+        var tools = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        tools.Children.Add(negate);
+        tools.Children.Add(remove);
+        Grid.SetColumn(tools, 2);
+        grid.Children.Add(tools);
 
         var row = new Row
         {
@@ -157,7 +172,6 @@ public partial class ConditionSetView : UserControl
             Left = left,
             Op = op,
             Right = right,
-            RightColumn = rightColumn,
             Negate = negate,
         };
 
@@ -249,11 +263,9 @@ public partial class ConditionSetView : UserControl
 
     private void UpdateRowShape(Row row)
     {
+        // 一元判断没有右值：收起来，下面那一行自然变 0 高（取反 / 删除跨两行不受影响）。
         bool needsRight = FlowUnits.Compare.NeedsRight(OpOf(row));
         row.Right.Visibility = needsRight ? Visibility.Visible : Visibility.Collapsed;
-        row.RightColumn.Width = needsRight
-            ? new GridLength(1, GridUnitType.Star)
-            : new GridLength(0);
 
         if (!_loading) Notify();
     }
