@@ -41,9 +41,11 @@ public partial class ActionEditorWindow
     /// 只是双击打开看一眼（表单内容没变）不算，否则关编辑器时会被白问一句。
     /// 打开抽屉后表单里的内容还没进 <see cref="_program"/>，所以不能用 <see cref="Snapshot"/> 判断，
     /// 要看表单自己的 <see cref="StepFormView.HasEdits"/>。
+    /// **还没进主栏的新步骤（<c>DrawerKind.add</c>）不算**：它不属于这个动作，
+    /// 用户换目标 / 关窗就是不要这一步了。
     /// </summary>
     private bool IsDirty() =>
-        _frame?.Form.HasEdits == true
+        (_frame?.Kind == DrawerKind.edit && _frame.Form.HasEdits)
         || !string.Equals(_baseline, Snapshot(), StringComparison.Ordinal);
 
     /// <summary>

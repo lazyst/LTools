@@ -25,6 +25,7 @@ internal static class ContractSuite
         cases.Add(new("contract", "恒真的 found 说明了失败语义", AlwaysTrueFoundDocs));
         cases.Add(new("contract", "图片路径参数声明成文本", ImagePathTypes));
         cases.Add(new("contract", "枚举选项值都能被派发", OptionDispatch));
+        cases.Add(new("contract", "鼠标滚轮按格发、带每格间隔", WheelInterval));
         cases.Add(new("contract", "执行前把 out 变量清成零值", OutputsCleared));
         cases.Add(new("contract", "预清不影响自我赋值与追加", AppendStillWorks));
     }
@@ -108,6 +109,28 @@ internal static class ContractSuite
         Check.Equal("移动", OptionLabels.For(op, "move"),
             "file.operation 的 move 不该跟着鼠标的「移动到」");
         Check.Equal("复制", OptionLabels.For(op, "copy"), "其余选项仍走全局表");
+    }
+
+    /// <summary>
+    /// 滚轮不会再合成一条大 delta：一格一条消息，多出来的「每格间隔」只在两种滚轮操作下可见。
+    /// </summary>
+    private static void WheelInterval()
+    {
+        UnitSpec spec = StepRegistry.Default.Get("input.mouse").Spec;
+        InputSpec interval = spec.Inputs.Single(i => i.Key == "wheelInterval");
+
+        Check.True(interval.Advanced, "「每格间隔」收在高级参数里");
+        Check.True(interval.Default != null && Math.Abs(interval.Default.AsNumber() - 20) < 0.001,
+            "默认 20 毫秒");
+
+        foreach (string op in new[] { "wheelUp", "wheelDown" })
+        {
+            Step step = Step.Of("input.mouse").WithText("operation", op);
+            Check.True(VisibleWhen.IsVisible(interval, step.In, spec), $"「{op}」显示每格间隔");
+        }
+
+        Step click = Step.Of("input.mouse").WithText("operation", "click");
+        Check.False(VisibleWhen.IsVisible(interval, click.In, spec), "其它操作不显示每格间隔");
     }
 
     private static void AlwaysTrueFoundDocs()

@@ -247,10 +247,10 @@
 
         <controls:TitleBar Grid.Row="0" x:Name="TitleBar"/>
 
-        <Grid Grid.Row="1">
+        <Grid Grid.Row="1" x:Name="EditorColumns">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="242" MinWidth="200"/>
-                <ColumnDefinition Width="*" MinWidth="360"/>
+                <ColumnDefinition x:Name="LeftColumn" Width="242" MinWidth="200"/>
+                <ColumnDefinition x:Name="StepsColumn" Width="*" MinWidth="360"/>
                 <ColumnDefinition x:Name="RightColumn" Width="360" MinWidth="240"/>
             </Grid.ColumnDefinitions>
 
@@ -625,6 +625,7 @@
                           ResizeBehavior="PreviousAndCurrent" ResizeDirection="Columns"
                           Background="Transparent" Cursor="SizeWE" Panel.ZIndex="10"
                           ToolTip="拖动调整右侧参数栏的宽度"
+                          DragDelta="RightSplitter_DragDelta"
                           DragCompleted="RightSplitter_DragCompleted"/>
 
             <!-- ============ 右：变量 + 动作属性 / 步骤参数（抽屉） ============ -->

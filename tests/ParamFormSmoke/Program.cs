@@ -97,6 +97,8 @@ internal static class Program
 
         DrawerSection();
         DrawerNavSection();
+        DrawerWidthSection();
+        DrawerAddSection();
         DrawerConditionSection();
         DirtySection();
         ElifSection();
@@ -152,6 +154,104 @@ internal static class Program
         Check(frame != null && Prop(frame, "Index") is 0, "上一步：抽屉打开的是第 1 步");
         Check(selected != null && ReferenceEquals(selected.Step, live.Steps[0]),
             "上一步：列表高亮跟着回第 1 步");
+
+        editor.GetType().GetField("_saved", Any)?.SetValue(editor, true);
+        editor.Close();
+    }
+
+    /// <summary>
+    /// 右栏最大宽度：窗口只有 1046 宽时，记着的 720 必须收回去，
+    /// 不能让「左栏 242 + 中栏 360 + 右栏 720」超出窗口、把右侧裁掉。
+    /// </summary>
+    private static void DrawerWidthSection()
+    {
+        var program = new ActionProgram { Name = "右栏宽度冒烟" };
+        program.Steps.Add(new Step { Unit = "flow.delay", In = { ["ms"] = StepArg.FromNumber(100) } });
+
+        var editor = new ActionEditorWindow("冒烟", new ActionDto { Name = "右栏宽度", Program = program });
+        editor.Show();
+        editor.Width = 1046;
+        editor.UpdateLayout();
+
+        var live = (ActionProgram?)Field(editor, "_program");
+        Check(live != null, "编辑器里有这一步");
+        if (live == null) { editor.Close(); return; }
+
+        Call(editor, "OpenRootEdit", live.Steps[0], live.Steps, 0);
+        editor.UpdateLayout();
+
+        // 用户上次在大窗口里把抽屉拖到 720；这次窗口只有 1046 宽。
+        editor.GetType().GetField("_drawerWidth", Any)?.SetValue(editor, 720.0);
+        Call(editor, "ApplyDrawerWidth");
+        editor.UpdateLayout();
+
+        var columns = (Grid?)Field(editor, "EditorColumns");
+        var left = (ColumnDefinition?)Field(editor, "LeftColumn");
+        var steps = (ColumnDefinition?)Field(editor, "StepsColumn");
+        var right = (ColumnDefinition?)Field(editor, "RightColumn");
+        Check(columns != null && left != null && steps != null && right != null, "三栏都在");
+        if (columns == null || left == null || steps == null || right == null)
+        {
+            editor.Close();
+            return;
+        }
+
+        double total = left.ActualWidth + steps.ActualWidth + right.ActualWidth;
+        Check(total <= columns.ActualWidth + 1.0,
+            $"三栏不超出窗口（{total:F0} <= {columns.ActualWidth:F0}）");
+        Check(right.ActualWidth <= columns.ActualWidth - 242 - 360 + 1.0,
+            $"右栏收到放得下的宽度（{right.ActualWidth:F0}）");
+        Check(steps.ActualWidth >= 359.0,
+            $"中栏没被压到 MinWidth 以下（{steps.ActualWidth:F0}）");
+        SavePng(editor, "drawer-width-clamped.png");
+
+        // 窗口拉大后按记着的 720 恢复（不是一直停在被夹小的值上）。
+        editor.Width = 1400;
+        editor.UpdateLayout();
+        Check(Math.Abs(right.ActualWidth - 720) < 1.0,
+            $"窗口拉大后按偏好恢复 720（实际 {right.ActualWidth:F0}）");
+
+        editor.GetType().GetField("_saved", Any)?.SetValue(editor, true);
+        editor.Close();
+    }
+
+    /// <summary>
+    /// 还没进主栏的新步骤：换目标 / 关编辑器都不算「未保存改动」，也不弹「放弃当前编辑？」。
+    /// </summary>
+    private static void DrawerAddSection()
+    {
+        var program = new ActionProgram { Name = "新步骤冒烟" };
+        var editor = new ActionEditorWindow("冒烟", new ActionDto { Name = "新步骤", Program = program });
+        editor.Show();
+        editor.UpdateLayout();
+
+        var live = (ActionProgram?)Field(editor, "_program");
+        Check(live != null, "编辑器建得出来");
+        if (live == null) { editor.Close(); return; }
+
+        // 左键点「如果」：没有默认参数，只开右栏表单，还没进主栏
+        Call(editor, "AddInDrawer", "flow.if", live.Steps, 0);
+        editor.UpdateLayout();
+
+        var host = (ContentControl?)Field(editor, "DrawerHost");
+        var form = host?.Content as StepFormView;
+        Check(form != null, "「如果」在右栏开了新步骤表单");
+        if (form == null) { editor.Close(); return; }
+
+        var note = (TextBox?)Field(form, "NoteBox");
+        if (note != null) note.Text = "填了点东西";
+        editor.UpdateLayout();
+        Check(Prop(form, "HasEdits") is true, "新步骤表单确实改过");
+        Check(CallResult(editor, "IsDirty") is false, "没进主栏的新步骤不算未保存改动");
+
+        // 再点左栏另一个动作单元：直接换掉，不弹确认
+        Call(editor, "AddInDrawer", "flow.delay", live.Steps, 0);
+        editor.UpdateLayout();
+
+        object? frame = Field(editor, "_frame");
+        Check(frame != null && (string?)Prop(frame, "UnitKey") == "flow.delay",
+            "直接换成新的步骤表单");
+        Check(live.Steps.Count == 0, "两个新步骤都没进主栏");
 
         editor.GetType().GetField("_saved", Any)?.SetValue(editor, true);
         editor.Close();

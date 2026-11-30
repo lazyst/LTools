@@ -58,8 +58,8 @@ public sealed class MouseUnit : IStepUnit
                     ("doubleClick", ["x", "y"]),
                     ("rightClick", ["x", "y"]),
                     ("middleClick", ["x", "y"]),
-                    ("wheelUp", ["x", "y", "wheel"]),
-                    ("wheelDown", ["x", "y", "wheel"]),
+                    ("wheelUp", ["x", "y", "wheel", "wheelInterval"]),
+                    ("wheelDown", ["x", "y", "wheel", "wheelInterval"]),
                     ("down", ["button"]),
                     ("up", ["button"]),
                     ("drag", ["x", "y", "dx", "dy", "button"]))),
@@ -96,7 +96,11 @@ public sealed class MouseUnit : IStepUnit
                 Description: "每步之间等多久，可被停止热键中断；0 = 尽快发完"),
             new InputSpec("wheel", "滚轮格数", ValueKind.number, InputEditor.number,
                 Default: Value.FromNumber(3),
-                Description: "滚动多少格；正数向上 / 向前，负数向下 / 向后"),
+                Description: "滚动多少格（= 真实滚轮拨几下）；向上 / 向前用「向上滚」、向下 / 向后用「向下滚」"),
+            new InputSpec("wheelInterval", "每格间隔毫秒", ValueKind.number, InputEditor.number,
+                Default: Value.FromNumber(20), Advanced: true,
+                Description: "两格之间等多久（0 = 尽快发完）。滚轮按「一格一条消息」发，间隔给目标程序留出处理时间；" +
+                             "某些窗口只滚一格 / 滚动被吃掉 / 走平滑滚动时，调大这个值（一般 20–60）"),
             new InputSpec("target", "目标窗口", ValueKind.text, InputEditor.text,
                 Pickers: PickerKind.variable | PickerKind.window | PickerKind.clear,
                 Description: "可选：窗口标题（包含匹配）。填了就先把它切到前台再动鼠标（鼠标本身仍用全局光标）；留空 = 当前前台"),
@@ -174,12 +178,12 @@ public sealed class MouseUnit : IStepUnit
 
             case "wheelUp":
                 PreMove(ctx, hasX, x, y);
-                MouseOps.Perform(MouseActionKind.wheelUp, WheelDelta(args));
+                Wheel(ctx, up: true, args);
                 break;
 
             case "wheelDown":
                 PreMove(ctx, hasX, x, y);
-                MouseOps.Perform(MouseActionKind.wheelDown, WheelDelta(args));
+                Wheel(ctx, up: false, args);
                 break;
 
             case "down":
@@ -302,10 +306,25 @@ public sealed class MouseUnit : IStepUnit
         _ => 1,
     };
 
-    private static int WheelDelta(StepArgs args)
+    /// <summary>
+    /// 滚轮：一格一条 <c>WM_MOUSEWHEEL</c>（delta = 120），按「每格间隔」发。
+    /// </summary>
+    /// <remarks>
+    /// 以前把 N 格合成一条 delta = N×120 的消息：有的程序按 <c>delta / 120</c> 滚 N 行，
+    /// 有的只认一条消息滚一格，有的走平滑滚动 / 按事件限速，于是同一个动作在不同窗口里表现不一样。
+    /// 拆成一格一条最接近真实滚轮，间隔还给目标程序留出处理时间；循环走 <see cref="Wait"/>
+    /// 所以停止热键仍然能在滚动途中生效。
+    /// </remarks>
+    private static void Wheel(StepContext ctx, bool up, StepArgs args)
     {
-        double notches = Math.Clamp(Num(args, "wheel", 3), 1, 100);
-        return (int)Math.Round(notches * 120);
+        int notches = (int)Math.Clamp(Num(args, "wheel", 3), 1, 100);
+        int interval = (int)Math.Clamp(Num(args, "wheelInterval", 20), 0, 1000);
+
+        for (int i = 0; i < notches; i++)
+        {
+            if (i > 0 && interval > 0) Wait(ctx, interval);
+            MouseOps.Perform(up ? MouseActionKind.wheelUp : MouseActionKind.wheelDown, 120);
+        }
     }
 }
 

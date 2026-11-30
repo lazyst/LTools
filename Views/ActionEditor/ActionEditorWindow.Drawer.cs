@@ -94,9 +94,11 @@ public partial class ActionEditorWindow
     /// <summary>拖完分隔条：只记「抽屉打开时」的宽度（关着抽屉拖的是变量页，仍按 360 收）。</summary>
     private void RightSplitter_DragCompleted(object sender, DragCompletedEventArgs e)
     {
+        ClampRightColumn();
         if (!DrawerOpen) return;
 
-        double width = Math.Clamp(RightColumn.ActualWidth, MinDrawerWidth, MaxDrawerWidth);
+        double width = CurrentRightWidth();
+        width = Math.Clamp(width, MinDrawerWidth, Math.Min(MaxDrawerWidth, MaxFittingRightWidth()));
         if (Math.Abs(width - _drawerWidth) < 0.5) return;
 
         _drawerWidth = width;
@@ -109,6 +111,41 @@ public partial class ActionEditorWindow
             // 记不住宽度不是错误：这次照样是用户拖出来的宽度，下次回到默认值而已。
             AppLog.Warn("Editor", $"记抽屉宽度失败：{ex.Message}");
         }
+    }
+
+    /// <summary>
+    /// 拖动分隔条时也夹一下：<c>GridSplitter</c> 只保证中栏不小于它的 MinWidth，
+    /// 右栏继续往右拉会把三栏总宽撑出窗口，多出来的部分直接被裁掉（右栏右侧看不见、按钮点不到）。
+    /// </summary>
+    private void RightSplitter_DragDelta(object sender, DragDeltaEventArgs e) => ClampRightColumn();
+
+    /// <summary>右栏当前宽度（拖分隔条时它是绝对像素，平时按实际布局取）。</summary>
+    private double CurrentRightWidth() =>
+        RightColumn.Width.IsAbsolute ? RightColumn.Width.Value : RightColumn.ActualWidth;
+
+    /// <summary>
+    /// 右栏现在最多能有多宽：窗口内容宽度 − 左栏 − 步骤列表的最小宽度。
+    /// 兜底给 <see cref="MinDrawerWidth"/>（窗口窄到极限时宁可挤中栏，也别让右栏整块被裁掉）。
+    /// </summary>
+    private double MaxFittingRightWidth()
+    {
+        double total = EditorColumns.ActualWidth;
+        if (total <= 0) return MaxDrawerWidth;
+
+        double left = LeftColumn.ActualWidth > 0 ? LeftColumn.ActualWidth : LeftColumn.Width.Value;
+        return Math.Max(MinDrawerWidth, total - left - StepsColumn.MinWidth);
+    }
+
+    /// <summary>按偏好宽度放出抽屉，但不超过当前窗口放得下的宽度。</summary>
+    private void ApplyDrawerWidth() =>
+        RightColumn.Width = new GridLength(
+            Math.Clamp(_drawerWidth, MinDrawerWidth, MaxFittingRightWidth()));
+
+    /// <summary>窗口变窄 / 拖分隔条时把右栏收回到放得下的宽度（不覆盖用户记下的偏好）。</summary>
+    private void ClampRightColumn()
+    {
+        double fit = MaxFittingRightWidth();
+        if (CurrentRightWidth() > fit) RightColumn.Width = new GridLength(fit);
     }
 
     /// <summary>保存过程中重入保护（保存会重建步骤列表，行事件可能再回来一次）。</summary>
@@ -200,7 +237,7 @@ public partial class ActionEditorWindow
         VariablesPage.Visibility = Visibility.Collapsed;
         if (ParamsTab.IsChecked != true) ParamsTab.IsChecked = true;
 
-        RightColumn.Width = new GridLength(_drawerWidth);
+        ApplyDrawerWidth();
     }
 
     /// <summary>收起抽屉：右栏回到「变量」与原来的宽度。</summary>
@@ -342,6 +379,14 @@ public partial class ActionEditorWindow
     /// <summary>抽屉里已经有表单改过内容时，换目标先问一句（别静默丢掉刚填的东西）。</summary>
     private bool ConfirmReplaceDrawer()
     {
+        // 还没进主栏的**新步骤**：点别处就是「不要这一步了」，直接收掉，不用问
+        // （这一步压根还没进动作，问「放弃当前编辑？」只会挡住用户）。
+        if (_frame?.Kind == DrawerKind.add)
+        {
+            CloseDrawer();
+            return true;
+        }
+
         if (_frame?.Form.HasEdits != true) return true;
 
         return ConfirmDialog.Confirm(this, "放弃当前编辑？",

@@ -153,6 +153,14 @@ public partial class ActionEditorWindow : Window
         // 输出在动作里没有落点，所以不给这个选项。方向解释挂在每行的下拉上（见 AddVariableRow）。
         RightColumn.Width = new GridLength(VariablesColumnWidth);
         SetupDrawerWidth();
+
+        // 窗口变窄时把右栏收回到放得下的宽度：三栏总宽超过窗口时，多出来的部分会被直接裁掉
+        // （右栏右侧看不见、按钮点不到）。抽屉开着就按偏好重算，关着就只往下夹。
+        EditorColumns.SizeChanged += (_, _) =>
+        {
+            if (DrawerOpen) ApplyDrawerWidth();
+            else ClampRightColumn();
+        };
         if (!_isSubAction)
         {
             VariablesHint.Text =
