@@ -109,23 +109,30 @@ internal static class HelperSuite
 
     /// <summary>
     /// 标准输入（`CommandRequest.Stdin`）：把一段文本喂给命令，关闭管道 = EOF。
-    /// 用系统自带的 <c>sort</c> 验证——它必须读完 stdin 才输出，最能说明「喂进去了、也关掉了」；
-    /// 不依赖 python / node 这类不保证存在的运行时。
     /// </summary>
+    /// <remarks>
+    /// 探针用 PowerShell 的 <c>[Console]::In.ReadToEnd()</c>：它只做「把 stdin 原样读回来」，
+    /// 而且必须等到 EOF 才返回——正好同时验证「喂进去了」和「末尾关掉了」。
+    /// **别再用 <c>sort</c> 当探针**：CI（en-US runner）上它一声不响地什么都不输出，
+    /// 而 PowerShell 是 Windows 自带的、行为与 PATH 无关。
+    /// </remarks>
     private static void CommandStdin()
     {
-        var set = new CommandRequest
+        const string probe = "\"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" "
+            + "-NoProfile -NonInteractive -Command \"[Console]::In.ReadToEnd()\"";
+
+        var outcome = CommandRunner.Run(new CommandRequest
         {
-            Command = "sort",
+            Command = probe,
             Terminal = "direct",
             Capture = true,
             Stdin = "b\na\n",
-        };
-        var outcome = CommandRunner.Run(set, null);
+        }, null);
         Check.True(outcome.Captured, "带标准输入时走捕获模式");
-        Check.Equal(0, outcome.ExitCode, "sort 正常退出");
-        // sort 用 CRLF 输出，比较前统一换行符。
-        Check.Equal("a\nb", outcome.Stdout.Replace("\r\n", "\n"), "命令读到了标准输入，且管道在末尾关掉（不然 sort 不会出结果）");
+        Check.Equal(0, outcome.ExitCode, "探针正常退出");
+        Check.Equal("", outcome.Stderr.Trim(), "探针没有报错（解释器找不到会在这里现形）");
+        Check.Equal("b\na", outcome.Stdout.Replace("\r\n", "\n"),
+            "标准输入原样到达子进程，且末尾管道关掉（不然 ReadToEnd 会一直等）");
 
         // 不填标准输入：保持以前的行为（stdin 不重定向）。
         var plain = CommandRunner.Run(new CommandRequest
@@ -142,7 +149,7 @@ internal static class HelperSuite
         {
             CommandRunner.Run(new CommandRequest
             {
-                Command = "sort",
+                Command = probe,
                 Terminal = "direct",
                 Capture = true,
                 Stdin = new string('x', CommandRunner.MaxStdinChars + 1),
@@ -254,19 +261,21 @@ internal static class HelperSuite
 
             var scope = new VariableScope();
             scope.Set("who", Value.FromText("世界"));
+            // 只断言 ASCII（路径）：中文是否乱码取决于这台机器的控制台代码页，
+            // 中文本身走 JSON 文件的那条路验证（值写回的作用域断言在下面）。
             var result = ScriptHost.Run(ScriptLanguage.powershell,
-                "Write-Output ('你好 ' + $env:LTOOLS_VARS_OUT)\n"
+                "Write-Output $env:LTOOLS_VARS_OUT\n"
                 + "$v = Get-Content $env:LTOOLS_VARS_IN -Raw | ConvertFrom-Json\n"
                 + "@{ total = ([int]$v.who.Length + 40); who = $v.who } | ConvertTo-Json | "
                 + "Set-Content $env:LTOOLS_VARS_OUT -Encoding utf8\n",
                 null, dir, 60_000, scope, null);
 
             Check.Equal(0, result.Outcome.ExitCode, "PowerShell 脚本正常结束");
-            Check.Contains(result.Outcome.Stdout, "你好", "中文输出没乱码");
+            Check.Contains(result.Outcome.Stdout, "out.json", "脚本的 stdout 收到了（代码确实从标准输入进去了）");
             Check.Equal(2, result.VariablesWritten, "out.json 里的两个变量都写回了");
             Check.True(scope.TryGet("total", out Value total) && Math.Abs(total.NumberValue - 42) < 0.001,
                 "算出来的数字写回了（世界 = 2 个字，+40 = 42）");
-            Check.True(scope.TryGet("who", out Value who) && who.AsText() == "世界", "中文变量值写回了");
+            Check.True(scope.TryGet("who", out Value who) && who.AsText() == "世界", "中文变量值（走 UTF-8 的 JSON，不经控制台）写回了");
         }
         finally
         {
