@@ -56,7 +56,11 @@ internal static class TextWindowService
                 if (append) existing.AppendContent(text);
                 else existing.SetContent(text);
                 if (!string.IsNullOrWhiteSpace(title)) existing.Title = title.Trim();
-                if (activate) existing.Activate();
+
+                // 复用也要提到最前：别的程序可能已经盖在它上面了（用户刚点回流程）。
+                // 显示模式不抢焦点，读取模式要（用户马上要打字）。
+                if (activate) WindowFront.Bring(existing);
+                else WindowFront.RaiseNoActivate(existing);
                 return existing;
             }
         }
@@ -77,12 +81,21 @@ internal static class TextWindowService
         };
 
         if (key.Length > 0) ByKey[key] = window;
+
+        // 第一次显示要自己提到最前：LTools 常驻，宿主第一次开窗时前台往往还是别的程序，
+        // 前台锁会把新窗口压在它后面（用户报过「第一次运行文本窗口不在顶层」）。
+        // 显示模式不抢焦点、读取模式要抢——两条路分开走，见 WindowFront 的说明。
         window.Show();
         if (activate)
         {
-            window.Activate();
+            WindowFront.Bring(window);
             window.Focus();
         }
+        else
+        {
+            WindowFront.ShowNoActivate(window);
+        }
+
         return window;
     }
 

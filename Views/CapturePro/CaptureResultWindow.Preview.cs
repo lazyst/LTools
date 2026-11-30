@@ -214,7 +214,7 @@ public partial class CaptureResultWindow : Window
 
         if (_floating == null)
         {
-            _floating = new CaptureOriginalPreviewWindow(_image, _scale);
+            _floating = new CaptureOriginalPreviewWindow(_image, _scale) { Owner = this };
             _floating.CloseRequested += () => OriginalToggle.IsChecked = false;
             _floating.Closed += (_, _) =>
             {

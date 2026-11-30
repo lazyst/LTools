@@ -41,8 +41,11 @@ internal static class ChoiceWindowService
             return app.Dispatcher.Invoke(() => Open(title, message, options, buttons, selectMode));
 
         var window = new ChoiceWindow(title, message, options, buttons, selectMode);
+
+        // 窗口归宿主，宿主平时不在前台：第一次弹框时前台锁会把 Activate() 压回去，
+        // 框就开在别的程序后面（用户以为「按了没反应」）。统一走 WindowFront。
         window.Show();
-        window.Activate();
+        WindowFront.Bring(window);
         window.Focus();
         return window;
     }

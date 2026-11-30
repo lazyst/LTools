@@ -5,7 +5,7 @@
         xmlns:controls="clr-namespace:LTools.Views.Controls"
         Title="识别结果" Width="720" Height="620" MinWidth="460" MinHeight="320"
         WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True" Background="Transparent"
-        ShowInTaskbar="True" Topmost="True" WindowStartupLocation="Manual"
+        ShowInTaskbar="True" WindowStartupLocation="Manual"
         FontFamily="{StaticResource UiFont}" FontSize="{StaticResource FontSizeBody}"
         Foreground="{StaticResource TextBrush}">
     <!-- 识别结果窗（照 Snow Shot 的 screenshotrecognitionwindow）：无边框置顶、贴选区摆位、

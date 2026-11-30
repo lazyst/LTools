@@ -430,6 +430,12 @@ internal static class Win32
     /// <summary>SetWindowPos 的 HWND_TOPMOST。</summary>
     public static readonly IntPtr HwndTopmost = new(-1);
 
+    /// <summary>
+    /// SetWindowPos 的 HWND_NOTOPMOST：取消置顶，并把窗口放到**所有非置顶窗口之上**
+    /// （「不抢焦点但要在最前」就靠它收尾）。
+    /// </summary>
+    public static readonly IntPtr HwndNoTopmost = new(-2);
+
     [DllImport("user32.dll")]
     public static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 

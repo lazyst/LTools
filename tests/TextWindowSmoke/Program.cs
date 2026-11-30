@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -21,6 +22,13 @@ internal static class Program
     private static int Main(string[] args)
     {
         Console.OutputEncoding = System.Text.Encoding.UTF8;
+
+        // 子进程：摆一个「用户正在用的别的程序」的窗口并顶到前台，父进程据此验「新窗口有没有被它盖住」。
+        if (args.Length > 0 && string.Equals(args[0], "host", StringComparison.OrdinalIgnoreCase))
+        {
+            Host();
+            return 0;
+        }
 
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         app.Resources.MergedDictionaries.Add(new ResourceDictionary
@@ -80,9 +88,176 @@ internal static class Program
         window.Close();
         Pump(120);
 
+        FrontSection();
+
         Console.WriteLine();
         Console.WriteLine($"通过 {_pass} / 失败 {_fail}");
         return _fail == 0 ? 0 : 1;
+    }
+
+    /// <summary>
+    /// 第一次显示就要在最前（用户报过：启动 LTools 后第一次运行动作，弹出的文本窗口被前面的程序盖住；
+    /// 第二次 / 打开过设置之后再运行就正常——那就是前台锁把第一次 Show 压回了后面）。
+    /// </summary>
+    /// <remarks>
+    /// 挡板必须是**另一个进程**的窗口：同一个进程里自己已经是「前台进程」，新窗口本来就能显示在最前，
+    /// 复现不出来。这里拉一个子进程（<c>host</c> 参数）摆一扇盖住屏幕中央的窗口并抢到前台，
+    /// 再从 <c>TextWindowService</c> 开文本窗口——那正是宿主第一次开窗、自己不是前台进程的时刻。
+    /// 断言用 <c>WindowFromPoint</c> 命中窗口中心点：被盖住时命中的是挡板。
+    /// </remarks>
+    private static void FrontSection()
+    {
+        using var blocker = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "host")
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+        })!;
+
+        IntPtr blockerHwnd = IntPtr.Zero;
+        try
+        {
+            string? ready = blocker.StandardOutput.ReadLine();
+            if (ready != null && ready.StartsWith("READY ", StringComparison.Ordinal))
+            {
+                string[] parts = ready.Split(' ');
+                if (parts.Length >= 2) blockerHwnd = new IntPtr(long.Parse(parts[1]));
+            }
+
+            Pump(400);
+            Check("子进程窗口成了前台（模拟用户正在用别的程序）",
+                blockerHwnd != IntPtr.Zero && GetForegroundWindow() == blockerHwnd,
+                $"挡板 {blockerHwnd}，现在的前台 {ForegroundTitle()}");
+
+            var service = typeof(TextViewWindow).Assembly.GetType("LTools.Features.TextWindowService")!;
+            var open = service.GetMethod("Open", BindingFlags.Static | BindingFlags.Public)!;
+
+            // 显示模式：不抢焦点，但要看得见地浮在最前。
+            var shown = open.Invoke(null, new object?[]
+            {
+                "smoke-front", "冒烟 · 最前", "第一次显示就要在最前", false, false, false, false,
+            }) as TextViewWindow;
+            Pump(400);
+
+            Check("显示模式：服务开出了文本窗口", shown != null && shown.IsVisible);
+            if (shown != null)
+            {
+                IntPtr shownHwnd = new WindowInteropHelper(shown).Handle;
+                IntPtr hit = WindowFromPoint(CenterOf(shownHwnd));
+                Check("显示模式：第一次显示就在最前（前面的窗口盖不住它）", hit == shownHwnd,
+                    $"中心点命中 {hit}，文本窗口 {shownHwnd}");
+                Check("显示模式：没有抢焦点（前台仍是挡板）", GetForegroundWindow() == blockerHwnd,
+                    "前台 = " + ForegroundTitle());
+                Check("显示模式：不强制置顶 + 任务栏有按钮", !shown.Topmost && shown.ShowInTaskbar);
+                shown.Close();
+                Pump(150);
+            }
+
+            // 读取模式：要能立刻打字，必须真抢到前台。
+            var read = open.Invoke(null, new object?[]
+            {
+                "smoke-read", "冒烟 · 读取", "可以改", true, false, false, true,
+            }) as TextViewWindow;
+            Pump(400);
+
+            Check("读取模式：服务开出了可编辑窗口", read != null && read.IsVisible && read.IsEditable);
+            if (read != null)
+            {
+                IntPtr readHwnd = new WindowInteropHelper(read).Handle;
+                Check("读取模式：抢到了前台（用户能立刻打字）", GetForegroundWindow() == readHwnd,
+                    "前台 = " + ForegroundTitle());
+                Check("读取模式：不强制置顶 + 任务栏有按钮", !read.Topmost && read.ShowInTaskbar);
+                read.Close();
+                Pump(150);
+            }
+
+            // 没 Owner 的确认框也不该强制置顶（用户可从任务栏切走 / 切回来）。
+            var confirmType = typeof(TextViewWindow).Assembly.GetType("LTools.Views.ConfirmDialog")!;
+            var should = confirmType.GetMethod("ShouldTopmost", BindingFlags.Static | BindingFlags.NonPublic)!;
+            Check("无 Owner 的确认框不置顶", should.Invoke(null, new object?[] { null }) is false);
+
+            // 输入框（ui.input，宿主替流程弹的那扇）与确认框（ui.confirm / ui.select）同理：
+            // 第一次就要在最前，不然用户不知道流程在等他。
+            var input = InputDialog.ShowNonModal("冒烟 · 输入", "提示", "abc");
+            Pump(400);
+            IntPtr inputHwnd = new WindowInteropHelper(input).Handle;
+            Check("输入框：第一次显示就在最前", WindowFromPoint(CenterOf(inputHwnd)) == inputHwnd,
+                $"中心点命中 {WindowFromPoint(CenterOf(inputHwnd))}，输入框 {inputHwnd}");
+            Check("输入框：抢到了前台", GetForegroundWindow() == inputHwnd, "前台 = " + ForegroundTitle());
+            Check("输入框：不强制置顶 + 任务栏有按钮", !input.Topmost && input.ShowInTaskbar);
+            input.Close();
+            Pump(150);
+
+            var choiceService = typeof(TextViewWindow).Assembly.GetType("LTools.Features.ChoiceWindowService")!;
+            var choiceOpen = choiceService.GetMethod("Open", BindingFlags.Static | BindingFlags.Public)!;
+            var choiceClose = choiceService.GetMethod("Close", BindingFlags.Static | BindingFlags.Public)!;
+            object? choice = choiceOpen.Invoke(null, new object?[]
+            {
+                "冒烟 · 确认", "要选吗", new List<string>(), new List<string> { "确定", "取消" }, false,
+            });
+            Pump(400);
+            if (choice is Window choiceWindow)
+            {
+                IntPtr choiceHwnd = new WindowInteropHelper(choiceWindow).Handle;
+                Check("确认框：第一次显示就在最前",
+                    WindowFromPoint(CenterOf(choiceHwnd)) == choiceHwnd,
+                    $"中心点命中 {WindowFromPoint(CenterOf(choiceHwnd))}，确认框 {choiceHwnd}");
+                Check("确认框：抢到了前台", GetForegroundWindow() == choiceHwnd, "前台 = " + ForegroundTitle());
+                Check("确认框：不强制置顶 + 任务栏有按钮",
+                    !choiceWindow.Topmost && choiceWindow.ShowInTaskbar);
+                choiceClose.Invoke(null, new[] { choice });
+                Pump(150);
+            }
+            else
+            {
+                Check("确认框：服务开出了窗口", false);
+            }
+        }
+        finally
+        {
+            try { blocker.Kill(entireProcessTree: true); } catch { /* 已经退出 */ }
+        }
+    }
+
+    /// <summary>子进程：摆一扇盖住屏幕中央、抢到前台的窗口，告诉父进程它的 HWND，然后跑消息泵。</summary>
+    private static void Host()
+    {
+        var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
+        var window = new Window
+        {
+            Title = "TextWindow Front Blocker",
+            WindowStyle = WindowStyle.None,
+            Background = System.Windows.Media.Brushes.MidnightBlue,
+            Width = 1000,
+            Height = 700,
+            WindowStartupLocation = WindowStartupLocation.CenterScreen,
+            ShowInTaskbar = false,
+        };
+        window.Show();
+
+        // 子进程同样没有前台权限：用产品那把「真抢前台」(SetForegroundWindow + AttachThreadInput)。
+        var front = typeof(TextViewWindow).Assembly.GetType("LTools.Views.WindowFront")!;
+        front.GetMethod("Bring", BindingFlags.Static | BindingFlags.Public)!
+            .Invoke(null, new object?[] { window });
+
+        IntPtr hwnd = new WindowInteropHelper(window).Handle;
+        Console.WriteLine($"READY {hwnd.ToInt64()} {GetForegroundWindow().ToInt64()}");
+        Console.Out.Flush();
+
+        app.Run(window);
+    }
+
+    private static Point32 CenterOf(IntPtr hwnd)
+    {
+        GetWindowRect(hwnd, out Rect rect);
+        return new Point32 { X = (rect.Left + rect.Right) / 2, Y = (rect.Top + rect.Bottom) / 2 };
+    }
+
+    private static string ForegroundTitle()
+    {
+        IntPtr hwnd = GetForegroundWindow();
+        var sb = new System.Text.StringBuilder(256);
+        GetWindowText(hwnd, sb, sb.Capacity);
+        return $"{hwnd} 「{sb}」";
     }
 
     /// <summary>
@@ -136,11 +311,27 @@ internal static class Program
         public int Bottom;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Point32
+    {
+        public int X;
+        public int Y;
+    }
+
     [DllImport("user32.dll")]
     private static extern bool GetWindowRect(IntPtr hWnd, out Rect rect);
 
     [DllImport("user32.dll")]
     private static extern bool IsIconic(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr WindowFromPoint(Point32 point);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder text, int count);
 
     private static void Check(string what, bool ok, string? detail = null)
     {

@@ -6,7 +6,7 @@
         xmlns:controls="clr-namespace:LTools.Views.Controls"
         Width="480" MinWidth="360" MaxHeight="640"
         SizeToContent="Height"
-        WindowStartupLocation="CenterScreen" ShowInTaskbar="False" Topmost="True"
+        WindowStartupLocation="CenterScreen" ShowInTaskbar="True"
         WindowStyle="None" Style="{StaticResource ModernWindow}"
         Background="{StaticResource BgBrush}" Foreground="{StaticResource TextBrush}"
         FontFamily="{StaticResource UiFont}" FontSize="{StaticResource FontSizeBody}"

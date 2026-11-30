@@ -48,7 +48,9 @@ internal sealed class CaptureOriginalPreviewWindow : Window
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
-        Topmost = true;
+        // 不置顶：它是结果窗 / 拼图窗的附属预览（Owner 让它在宿主之上），
+        // 别的程序切到前台时跟着宿主一起让开，别浮在所有窗口上面。
+        Topmost = false;
         ShowActivated = false;
         AllowsTransparency = true;
         Background = Brushes.Transparent;

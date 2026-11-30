@@ -73,6 +73,12 @@ public partial class InputDialog : Window
         var dlg = new InputDialog(title, prompt, defaultValue, variables, multiline);
         if (owner != null) { dlg.Owner = owner; dlg.Topmost = owner.Topmost; }
         if (topmost) dlg.Topmost = true;
+
+        // 没有宿主（流程 / 托盘）：普通窗口，任务栏有按钮、能切走；靠 WindowFront 抢一次前台。
+        dlg.ShowInTaskbar = owner == null;
+
+        // 模态框在 ShowDialog() 里跑自己的消息循环，调用方补不了「显示之后再提到最前」。
+        WindowFront.Attach(dlg);
         dlg.ShowDialog();
         return (dlg._ok, dlg.Value);
     }
@@ -90,8 +96,10 @@ public partial class InputDialog : Window
             ShowInTaskbar = true,
             WindowStartupLocation = WindowStartupLocation.CenterScreen,
         };
+
+        // 宿主平时不在前台：第一次弹框时 Activate() 会被前台锁压回去，框开在别的程序后面。
         dlg.Show();
-        dlg.Activate();
+        WindowFront.Bring(dlg);
         dlg.Focus();
         return dlg;
     }

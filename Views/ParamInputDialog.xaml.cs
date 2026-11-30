@@ -67,11 +67,13 @@ public partial class ParamInputDialog : Window
         else
         {
             // 面板 / 快捷键 / 悬浮触发时没有宿主窗口：居中到屏幕（CenterOwner 没有 owner 不可靠），
-            // 并且置顶——否则参数框可能停在别的窗口下面，用户以为「按了没反应」。
+            // 并且像普通窗口一样给任务栏按钮——不强制置顶，靠 WindowFront 抢一次前台。
             dialog.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            dialog.ShowInTaskbar = true;
         }
 
         dialog.Topmost = ConfirmDialog.ShouldTopmost(owner);
+        WindowFront.Attach(dialog);
         return dialog.ShowDialog() == true ? dialog.Values : null;
     }
 

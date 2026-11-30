@@ -38,10 +38,13 @@ public partial class CaptureColorPresetsWindow : Window
     {
         var window = new CaptureColorPresetsWindow
         {
+            // 不强制置顶：跟随宿主（覆盖层是置顶的就置顶）；没有宿主就是普通窗口，任务栏有按钮。
             Owner = owner is { IsLoaded: true } ? owner : null,
-            Topmost = owner?.Topmost ?? true,
+            Topmost = owner?.Topmost ?? false,
+            ShowInTaskbar = owner is not { IsLoaded: true },
         };
 
+        WindowFront.Attach(window);
         window.ShowDialog();
     }
 

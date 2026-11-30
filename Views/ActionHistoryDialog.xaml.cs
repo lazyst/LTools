@@ -35,8 +35,19 @@ public partial class ActionHistoryDialog : Window
 
         _current = current;
         Title = $"历史版本 · {current.Name}";
-        if (owner != null) Owner = owner;
-        else Topmost = true;
+
+        // 不强制置顶：有 owner 跟随它，没有 owner 就当普通窗口（任务栏有按钮、能切走），
+        // 靠 WindowFront 抢一次前台保证看得见。
+        Topmost = owner?.Topmost ?? false;
+        if (owner != null)
+        {
+            Owner = owner;
+        }
+        else
+        {
+            ShowInTaskbar = true;
+            WindowFront.Attach(this);
+        }
 
         HeaderText.Text = $"动作「{current.Name}」最近 {ActionHistory.Keep} 次改动前的版本。";
         HintText.Text = "恢复会把这份内容写回动作（当前版本会自动进历史，恢复错了还能退回来）。"

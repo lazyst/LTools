@@ -13,7 +13,10 @@ public partial class ScreenPickerWindow : Window
     private void Window_Loaded(object sender, RoutedEventArgs e)
     {
         PinToMonitor();
-        Activate();
+
+        // 遮罩在宿主里弹，宿主平时不在前台：光 Activate() 会被前台锁压回去，
+        // Esc 要按两次才有反应。走 WindowFront 真抢一次前台（Topmost 保证它本来就在最前）。
+        WindowFront.Bring(this);
         Focus();
 
         UpdateLayout();

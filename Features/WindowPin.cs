@@ -14,10 +14,6 @@ internal static class WindowPin
 {
     private const int GwlExstyle = -20;
     private const int WsExTopmost = 0x8;
-    private static readonly IntPtr HwndTopmost = new(-1);
-    private static readonly IntPtr HwndNoTopmost = new(-2);
-    private const uint SwpNosize = 0x0001;
-    private const uint SwpNomove = 0x0002;
 
     /// <summary>切换光标下窗口置顶状态。</summary>
     public static void ToggleAtCursor(int x, int y)
@@ -37,13 +33,13 @@ internal static class WindowPin
         bool isPinned = (GetWindowLong(hwnd, GwlExstyle) & WsExTopmost) != 0;
         if (isPinned)
         {
-            Win32.SetWindowPos(hwnd, HwndNoTopmost, 0, 0, 0, 0, SwpNomove | SwpNosize);
+            Win32.SetWindowPos(hwnd, Win32.HwndNoTopmost, 0, 0, 0, 0, Win32.SwpNomove | Win32.SwpNosize);
             WindowPinFrames.Remove(hwnd);
             Notify("已取消置顶");
         }
         else
         {
-            Win32.SetWindowPos(hwnd, HwndTopmost, 0, 0, 0, 0, SwpNomove | SwpNosize);
+            Win32.SetWindowPos(hwnd, Win32.HwndTopmost, 0, 0, 0, 0, Win32.SwpNomove | Win32.SwpNosize);
             // 置顶状态本身在窗口管理器里看不出来，配一条高亮边框提示「这个窗口被钉住了」
             WindowPinFrames.Add(hwnd);
             Notify("已置顶窗口");

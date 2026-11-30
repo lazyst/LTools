@@ -42,6 +42,46 @@ internal static class WindowFront
         window.Dispatcher.BeginInvoke(new Action(() => Nudge(window)), DispatcherPriority.Background);
     }
 
+    /// <summary>
+    /// 显示到最前，**但不抢焦点**（显示模式的文本窗口 / 非阻塞提示）。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 不能走 <see cref="Bring"/>：那里面会 <c>Activate()</c>，而「显示」这类窗口
+    /// （<c>ShowActivated = false</c>）本来就是让用户接着在别的程序里操作，抢焦点会打断他。
+    /// </para>
+    /// <para>
+    /// 只借 z 序：先把窗口抬进置顶带、再放回非置顶层——`HWND_NOTOPMOST` 会把它放在
+    /// **所有普通窗口之上**，于是进程第一次开窗（不是前台进程、前台锁压着）也不会被
+    /// 当前前台窗口盖住。全程 <c>SWP_NOACTIVATE</c>，焦点仍在原来的程序上。
+    /// </para>
+    /// </remarks>
+    public static void ShowNoActivate(Window window)
+    {
+        if (!window.IsVisible) window.Show();
+        RaiseNoActivate(window);
+
+        // 第一次 Show 时窗口还在布局阶段：等一帧再确认（那时 HWND 已经真的可见）。
+        window.Dispatcher.BeginInvoke(new Action(() => RaiseNoActivate(window)), DispatcherPriority.Background);
+    }
+
+    /// <summary>已经显示的窗口：不抢焦点地提到最前（复用同一个 key 的文本窗口时用）。</summary>
+    public static void RaiseNoActivate(Window window)
+    {
+        if (!window.IsVisible) return;
+
+        IntPtr hwnd = new WindowInteropHelper(window).Handle;
+        if (hwnd == IntPtr.Zero) return;
+
+        // 用户自己钉住的窗口已经在置顶层，别去动它。
+        if (window.Topmost) return;
+
+        Win32.SetWindowPos(hwnd, Win32.HwndTopmost, 0, 0, 0, 0,
+            Win32.SwpNomove | Win32.SwpNosize | Win32.SwpNoactivate);
+        Win32.SetWindowPos(hwnd, Win32.HwndNoTopmost, 0, 0, 0, 0,
+            Win32.SwpNomove | Win32.SwpNosize | Win32.SwpNoactivate);
+    }
+
     /// <summary>给模态窗口（<c>ShowDialog</c>）用：窗口真正显示后再提到最前。</summary>
     /// <remarks>
     /// 模态窗口在 <c>ShowDialog()</c> 里跑自己的消息循环，调用方没法在它显示之后再补一次

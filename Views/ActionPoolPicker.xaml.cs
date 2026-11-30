@@ -49,7 +49,7 @@ public partial class ActionPoolPicker : Window
     /// <summary>是否按过「确定」（双击 / Enter 也算）。取消时把 <see cref="Result"/> 清空，调用方只看它。</summary>
     private bool _accepted;
 
-    /// <param name="owner">可以为 null（超级面板先关面板再开选择器）；无 Owner 时按置顶处理。</param>
+    /// <param name="owner">可以为 null（超级面板先关面板再开选择器）；无 Owner 时是普通窗口（任务栏有按钮）。</param>
     public ActionPoolPicker(Window? owner, string title, string? preselectId = null)
     {
         InitializeComponent();
@@ -57,8 +57,19 @@ public partial class ActionPoolPicker : Window
         Title = title;
         // 继承 owner 的 Topmost：从超级面板（Topmost）打开时盖住同时置顶的设置窗口，
         // 避免被设置盖住 + 设置又被模态禁用的死锁（设置页 3 处调用点同此理）。
-        // 没有 owner（面板已收）时就直接置顶。
-        Topmost = owner?.Topmost ?? true;
+        // **没有 owner 时不置顶**：当普通窗口显示（任务栏有按钮、能切走），
+        // 靠 WindowFront 抢一次前台保证看得见。
+        Topmost = owner?.Topmost ?? false;
+
+        if (owner != null)
+        {
+            Owner = owner;
+        }
+        else
+        {
+            ShowInTaskbar = true;
+            WindowFront.Attach(this);
+        }
 
         _recent = LoadRecent();
         _searchDebounce = new SearchDebounce(150, ApplySearch);

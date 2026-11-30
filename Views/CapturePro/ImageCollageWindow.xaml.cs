@@ -617,7 +617,7 @@ public partial class ImageCollageWindow : Window
         double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
         if (!(scale > 0.1)) scale = 1;
 
-        var preview = new CaptureOriginalPreviewWindow(item.Source, scale);
+        var preview = new CaptureOriginalPreviewWindow(item.Source, scale) { Owner = this };
         preview.Closed += (_, _) =>
         {
             _preview = null;

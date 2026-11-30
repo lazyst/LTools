@@ -160,8 +160,11 @@ public partial class CaptureResultWindow : Window
     {
         var window = new CaptureResultWindow(image, engine, entry, area, copyWhenReady,
             translateWhenReady, quick);
+
+        // 普通窗口（不置顶、任务栏有按钮，能从任务栏切走 / 切回来）；
+        // 第一次显示自己提到最前，否则宿主的首次开窗会被前台程序盖住。
         window.Show();
-        window.Activate();
+        WindowFront.Bring(window);
         window.Focus();
         if (!string.IsNullOrEmpty(initialTab)) window.SelectTab(initialTab);
     }

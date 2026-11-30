@@ -65,8 +65,11 @@ public partial class SimpleActionDialog : Window
         var dialog = new SimpleActionDialog(kind, existing)
         {
             Owner = owner,
-            Topmost = owner == null,
+            // 不强制置顶：有 owner 跟随它；没有 owner 就是普通窗口（任务栏有按钮、能切走）。
+            Topmost = owner?.Topmost ?? false,
+            ShowInTaskbar = owner == null,
         };
+        WindowFront.Attach(dialog);
         return dialog.ShowDialog() == true ? dialog.Result : null;
     }
 

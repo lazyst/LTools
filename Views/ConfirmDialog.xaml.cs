@@ -5,7 +5,8 @@ namespace LTools.Views;
 /// <summary>通用确认/提示对话框（替代原生 MessageBox）。危险动作用红按钮；
 /// 速记保存场景支持「保存 / 不保存 / 取消」三选。</summary>
 /// <remarks>
-/// 无 Owner（托盘 / MCP 回调 / 面板已关闭）时自动置顶，免得确认框被别的窗口盖住，见 <see cref="ShouldTopmost"/>。
+/// **不强制置顶**：有 Owner 时跟随它（面板 / 贴图是置顶的），没有 Owner 时是普通窗口
+/// （任务栏有按钮、能切走）——靠 <see cref="WindowFront"/> 抢一次前台保证看得见，见 <see cref="ShouldTopmost"/>。
 /// 全项目除启动期单实例提示（WPF 还没起来）外一律走这里，别再调 <c>MessageBox</c>。
 /// </remarks>
 public partial class ConfirmDialog : Window
@@ -117,15 +118,24 @@ public partial class ConfirmDialog : Window
     }
 
     /// <summary>
-    /// 确认框该不该置顶：有 Owner 就跟随它（面板是 Topmost 时别掉到它后面）；
-    /// <b>没有 Owner</b>（托盘 / MCP 回调 / 面板已关闭）就自己置顶——那时没有任何 LTools 窗口能把它带上来。
+    /// 确认框该不该置顶：只跟随有 Owner 的宿主窗口（面板 / 贴图是置顶的，别掉到它们后面）。
+    /// <b>没有 Owner</b> 时**不置顶**——像普通窗口一样出现在任务栏、能从任务栏切走 / 切回来，
+    /// 靠 <see cref="WindowFront"/> 抢一次前台保证看得见（以前无 Owner 就强制置顶，用户切到
+    /// 别的程序它一直压在上面）。
     /// </summary>
-    internal static bool ShouldTopmost(Window? owner) => owner?.Topmost ?? true;
+    internal static bool ShouldTopmost(Window? owner) => owner?.Topmost ?? false;
 
     private static void ApplyOwner(ConfirmDialog dlg, Window? owner)
     {
         if (owner != null) dlg.Owner = owner;
         dlg.Topmost = ShouldTopmost(owner);
+
+        // 没有宿主窗口（托盘 / MCP 回调 / 面板已关 / 流程运行）：给它任务栏按钮，
+        // 用户能像普通窗口一样从任务栏切回来。
+        dlg.ShowInTaskbar = owner == null;
+
+        // 模态框在 ShowDialog() 里跑自己的消息循环，调用方补不了「显示之后」这一步。
+        WindowFront.Attach(dlg);
     }
 
     private void Ok_Click(object sender, RoutedEventArgs e)

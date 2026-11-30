@@ -61,9 +61,12 @@ public partial class ControlTreeDialog : Window
         var dialog = new ControlTreeDialog(hwnd, windowTitle, windowClass)
         {
             Owner = owner,
-            // 宿主是置顶的点选遮罩：不置顶会被它整块盖住
-            Topmost = owner?.Topmost ?? true,
+            // 宿主是置顶的点选遮罩时跟随它（不置顶会被它整块盖住）；
+            // 没有宿主就不置顶——普通窗口（任务栏有按钮、能切走），靠 WindowFront 抢前台。
+            Topmost = owner?.Topmost ?? false,
+            ShowInTaskbar = owner == null,
         };
+        WindowFront.Attach(dialog);
 
         return dialog.ShowDialog() == true ? dialog.Result : null;
     }

@@ -12,7 +12,7 @@ namespace LTools.Views;
 /// </remarks>
 public partial class ProgramDiffDialog : Window
 {
-    /// <param name="owner">宿主窗口；空 = 置顶（面板已关 / 无窗口上下文时用，规则同 <c>ConfirmDialog.ShouldTopmost</c>：无 Owner 才置顶）。</param>
+    /// <param name="owner">宿主窗口；空 = 当普通窗口显示（任务栏有按钮、能切走），不强制置顶。</param>
     /// <param name="title">窗标题。</param>
     /// <param name="summary">一句话说明这次对比的是哪两份内容。</param>
     /// <param name="okText">确认按钮文案（「覆盖」/「恢复此版本」）。</param>
@@ -22,8 +22,16 @@ public partial class ProgramDiffDialog : Window
         InitializeComponent();
 
         Title = title;
-        if (owner != null) Owner = owner;
-        else Topmost = true;
+        Topmost = owner?.Topmost ?? false;
+        if (owner != null)
+        {
+            Owner = owner;
+        }
+        else
+        {
+            ShowInTaskbar = true;
+            WindowFront.Attach(this);
+        }
 
         HeaderText.Text = summary;
         OkBtn.Content = okText;
