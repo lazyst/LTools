@@ -25,27 +25,28 @@ internal static class StepBody
         int body = step.Body.Count;
         int then = step.Then.Count;
         int otherwise = step.Else.Count;
+        int elif = step.Elif.Sum(b => b.Steps.Count);
 
         switch (spec.Body)
         {
             case BodyKind.none:
             {
-                int stray = body + then + otherwise;
+                int stray = body + then + otherwise + elif;
                 if (stray == 0) return null;
                 return $"「{spec.Name}」不带子步骤，这一步下面的 {stray} 步不会执行（分支 / 循环请用「如果」或循环步骤）";
             }
 
             case BodyKind.body:
             {
-                int stray = then + otherwise;
+                int stray = then + otherwise + elif;
                 if (stray == 0) return null;
-                return $"「{spec.Name}」只有循环体，没有「满足时 / 否则」分支，这里有 {stray} 步没地方执行";
+                return $"「{spec.Name}」只有循环体，没有「满足时 / 否则如果 / 否则」分支，这里有 {stray} 步没地方执行";
             }
 
             default:
             {
                 if (body == 0) return null;
-                return $"「{spec.Name}」用「满足时 / 否则」两个分支，不认循环体，这里有 {body} 步没地方执行";
+                return $"「{spec.Name}」用「满足时 / 否则如果 / 否则」分支，不认循环体，这里有 {body} 步没地方执行";
             }
         }
     }
@@ -85,6 +86,11 @@ internal static class StepBody
     {
         if (step.Body.Count > 0) yield return (step.Body, "循环体");
         if (step.Then.Count > 0) yield return (step.Then, "满足时");
+        for (int i = 0; i < step.Elif.Count; i++)
+        {
+            if (step.Elif[i].Steps.Count > 0)
+                yield return (step.Elif[i].Steps, $"否则如果 {i + 1}");
+        }
         if (step.Else.Count > 0) yield return (step.Else, "否则");
     }
 }

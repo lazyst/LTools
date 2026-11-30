@@ -26,18 +26,6 @@ internal static class FlowUnits
     /// <summary>条件比较（<c>flow.if</c> / <c>flow.while</c> 共用）。</summary>
     internal static class Compare
     {
-        /// <summary>带条件参数（<c>left</c> / <c>op</c> / <c>right</c> / <c>negate</c>）的动作单元。</summary>
-        /// <remarks>
-        /// 校验器与步骤摘要靠它认「这是不是一个条件」，别再各处硬编码单元键——
-        /// 新增一个用同样四个参数的动作单元时只改这一处。
-        /// </remarks>
-        public static readonly string[] ConditionUnits = { "flow.if", "flow.while" };
-
-        /// <summary>这个动作单元是不是用 <c>left</c> / <c>op</c> / <c>right</c> / <c>negate</c> 判条件。</summary>
-        public static bool IsConditionUnit(string? unit) =>
-            !string.IsNullOrEmpty(unit) &&
-            ConditionUnits.Contains(unit, StringComparer.OrdinalIgnoreCase);
-
         /// <summary>需要「右值」的比较方式（其余是一元判断，右值不显示）。</summary>
         public static readonly string[] BinaryOps =
         {
@@ -52,22 +40,43 @@ internal static class FlowUnits
             "lessOrEqual", "isTrue", "isFalse", "found", "notFound", "active", "notActive",
         };
 
+        /// <summary>比较方式是否需要右值。</summary>
+        public static bool NeedsRight(string op) =>
+            BinaryOps.Contains(op ?? "", StringComparer.OrdinalIgnoreCase);
+
         /// <summary>
-        /// 「右值」的可见性声明（P4）：选项 → 启用的参数。二元比较启用 <c>right</c>，
-        /// 一元判断（为真 / 为空 / 找到…）不启用——写进 <see cref="InputSpec.OptionParams"/> 后
-        /// 知识包里也能导出成「选项 → 生效参数」表格，不再是一长串 <c>op == 'x' || …</c>。
+        /// 一组条件是否成立：<see cref="ConditionMatch.all"/> 全中才算（且），
+        /// <see cref="ConditionMatch.any"/> 任一命中就算（或）。按行短路，空组 = 不成立。
         /// </summary>
-        public static IReadOnlyDictionary<string, IReadOnlyList<string>> OptionMap()
+        /// <param name="set">条件组（步骤 / 否则如果那一支的）。</param>
+        /// <param name="ctx">求值作用域（变量在这里读）。</param>
+        /// <param name="label">出错时指路用的位置（「如果」/「否则如果 1」/「条件循环」）。</param>
+        public static bool Satisfied(ConditionSet? set, StepContext ctx, string label)
         {
-            var map = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
-            foreach (string op in Ops)
+            if (set == null || set.Rows.Count == 0) return false;
+
+            bool any = set.Match == ConditionMatch.any;
+            for (int i = 0; i < set.Rows.Count; i++)
             {
-                map[op] = BinaryOps.Contains(op, StringComparer.OrdinalIgnoreCase)
-                    ? new[] { "right" }
-                    : Array.Empty<string>();
+                bool hit = Row(set.Rows[i], ctx, label, i + 1);
+                if (any && hit) return true;
+                if (!any && !hit) return false;
             }
 
-            return map;
+            return !any;
+        }
+
+        private static bool Row(ConditionRow row, StepContext ctx, string label, int number)
+        {
+            string op = (row.Op ?? "").Trim();
+            if (op.Length == 0)
+                throw new ActionException($"「{label}」的第 {number} 个条件还没选比较方式");
+
+            Value left = row.Left?.Resolve(ctx) ?? Value.Empty;
+            Value right = row.Right?.Resolve(ctx) ?? Value.Empty;
+
+            bool ok = Test(left, op, right);
+            return row.Negate ? !ok : ok;
         }
 
         public static bool Test(Value left, string op, Value right)
@@ -176,24 +185,6 @@ internal static class FlowUnits
         }
     }
 
-    private static InputSpec ConditionLeft() =>
-        new("left", "左值", Editor: InputEditor.condition, Required: true,
-            Description: "要判断的值。判断变量就点右侧「变量」按钮插入 ${变量名}，或把来源切到「变量」（直接写变量名会被当成文本）");
-
-    private static InputSpec ConditionOp() =>
-        new("op", "比较", ValueKind.text, InputEditor.enumList, Required: true,
-            Default: Value.FromText("equals"), Options: Compare.Ops,
-            OptionParams: Compare.OptionMap());
-
-    private static InputSpec ConditionRight() =>
-        new("right", "右值", Editor: InputEditor.condition,
-            Description: "拿左值跟它比。同样可以点「变量」按钮 / 切到「变量」来比较另一个变量");
-
-    private static InputSpec ConditionNegate() =>
-        new("negate", "对结果取反", ValueKind.@bool, InputEditor.boolean,
-            Default: Value.FromBool(false),
-            Description: "勾上就把比较结果反过来：成立变不成立、不成立变成立");
-
     /// <summary>循环类步骤的「每轮间隔」：两轮之间歇一下（0 = 不等）。</summary>
     /// <remarks>
     /// 不是步骤选项里的「执行后等待」（那个永远只管这一步本身，循环上是整段跑完后等一次）。
@@ -254,16 +245,29 @@ internal static class FlowUnits
             Name = "如果",
             Category = "流程",
             Icon = "if",
-            Description = "条件成立走 then，否则走 else",
+            Description = "按顺序判：满足时 / 否则如果… / 否则，走第一个成立的那一支（条件是条件组，可多行、全部或任一满足）",
             Body = BodyKind.thenElse,
-            Inputs = new[] { ConditionLeft(), ConditionOp(), ConditionRight(), ConditionNegate() },
+            Conditioned = true,
         };
 
         public void Execute(StepContext ctx, StepArgs args)
         {
-            bool ok = Compare.Test(args.Get("left"), args.Text("op"), args.Get("right"));
-            if (args.Bool("negate")) ok = !ok;
-            ctx.RunBody(ok ? ctx.Step.Then : ctx.Step.Else);
+            if (Compare.Satisfied(ctx.Step.When, ctx, "如果"))
+            {
+                ctx.RunBody(ctx.Step.Then);
+                return;
+            }
+
+            int number = 0;
+            foreach (Branch branch in ctx.Step.Elif)
+            {
+                number++;
+                if (!Compare.Satisfied(branch.When, ctx, $"否则如果 {number}")) continue;
+                ctx.RunElif(branch.Steps, number);
+                return;
+            }
+
+            ctx.RunBody(ctx.Step.Else);
         }
     }
 
@@ -362,9 +366,10 @@ internal static class FlowUnits
             Name = "条件循环",
             Category = "流程",
             Icon = "while",
-            Description = "条件成立时重复执行循环体",
+            Description = "条件成立时重复执行循环体（条件是条件组，可多行、全部或任一满足）",
             Body = BodyKind.body,
-            Inputs = new[] { ConditionLeft(), ConditionOp(), ConditionRight(), ConditionNegate(), LoopInterval() },
+            Conditioned = true,
+            Inputs = new[] { LoopInterval() },
             Outputs = new[]
             {
                 new OutputSpec("index", "下标", ValueKind.number, "i", Description: "当前循环下标，从 0 开始；循环结束后保留最后一轮的值"),
@@ -382,16 +387,14 @@ internal static class FlowUnits
                 ctx.EnterIteration();
                 ctx.SetOutput("index", Value.FromNumber(i));
 
-                bool ok = Compare.Test(current.Get("left"), current.Text("op"), current.Get("right"));
-                if (current.Bool("negate")) ok = !ok;
-                if (!ok) break;
+                // 条件在每轮重新取值（变量可能已被循环体改掉）。
+                if (!Compare.Satisfied(ctx.Step.When, ctx, "条件循环")) break;
 
                 // 「每轮间隔」只在确定这一轮要跑时等：条件已经不成立的那一轮不会多等一次。
                 if (i > 0) ctx.WaitLoopInterval(Interval(current));
 
                 if (!ctx.RunLoopIteration()) break;
 
-                // 条件要在每轮重新取值（变量可能已被循环体改掉）。
                 current = ctx.ResolveArgs();
             }
         }

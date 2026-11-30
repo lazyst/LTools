@@ -652,7 +652,7 @@ agent 看不见用户的屏幕（A4）：「找图」「图片点击」需要模
 ```
 flow.set name="n" value=3                       # 设置变量
 screen.capture source="screen" -> file=shot     # 截图
-flow.if left="${n}" op="greaterThan" right=0    # 如果
+flow.if left=${n} op="greaterOrEqual" right=1 and left=${n} op="lessOrEqual" right=10   # 如果
   ui.toast text="有值 # 不是注释"
 else
   flow.delay ms=100 @note="第一行\n第二行" @onFail=continue @delay=250
@@ -660,6 +660,8 @@ flow.repeat times=2                             # 重复
   text.send text=@{screen.findImage image="files/a.png"}
 ui.toast text="跳过我" @disabled
 ```
+
+（2026-12-01 起条件写成条件组：多行条件用 `and` / `or` 连接，见 `docs/ACTION_SYSTEM.md` §3.4。）
 
 | 部分 | 写法 |
 |---|---|

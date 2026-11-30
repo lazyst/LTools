@@ -345,6 +345,19 @@ public partial class ActionEditorWindow
             if (NameEquals(write.Name, name)) writes++;
 
         foreach (StepArg arg in step.In.Values) ScanArgReferences(arg, name, ref reads);
+
+        // 条件组（如果 / 条件循环）与每一支「否则如果」的条件：左值 / 右值都能是变量
+        ScanConditionSet(step.When, name, ref reads);
+        foreach (Branch branch in step.Elif) ScanConditionSet(branch.When, name, ref reads);
+    }
+
+    private static void ScanConditionSet(ConditionSet set, string name, ref int reads)
+    {
+        foreach (ConditionRow row in set.Rows)
+        {
+            if (row.Left != null) ScanArgReferences(row.Left, name, ref reads);
+            if (row.Right != null) ScanArgReferences(row.Right, name, ref reads);
+        }
     }
 
     private static void ScanArgReferences(StepArg arg, string name, ref int reads)
@@ -389,27 +402,42 @@ public partial class ActionEditorWindow
         count += VariableWrites.RenameTarget(step, oldName, newName);
 
         foreach (string key in step.In.Keys.ToList())
+            step.In[key] = RenameArg(step.In[key], oldName, newName, ref count);
+
+        RenameConditionSet(step.When, oldName, newName, ref count);
+        foreach (Branch branch in step.Elif) RenameConditionSet(branch.When, oldName, newName, ref count);
+    }
+
+    private static void RenameConditionSet(ConditionSet set, string oldName, string newName, ref int count)
+    {
+        foreach (ConditionRow row in set.Rows)
         {
-            StepArg arg = step.In[key];
-            switch (arg.Kind)
+            if (row.Left != null) row.Left = RenameArg(row.Left, oldName, newName, ref count);
+            if (row.Right != null) row.Right = RenameArg(row.Right, oldName, newName, ref count);
+        }
+    }
+
+    /// <summary>把一个参数里对旧变量名的引用改掉（字面量里的 <c>${旧名}</c> / 变量取值）。</summary>
+    private static StepArg RenameArg(StepArg arg, string oldName, string newName, ref int count)
+    {
+        switch (arg.Kind)
+        {
+            case StepArgKind.literal:
             {
-                case StepArgKind.literal:
-                {
-                    Value renamed = RenameValue(arg.Literal, oldName, newName, ref count);
-                    if (!ReferenceEquals(renamed, arg.Literal)) step.In[key] = StepArg.FromValue(renamed);
-                    break;
-                }
-                case StepArgKind.variable:
-                {
-                    string path = RenamePath(arg.VariablePath, oldName, newName);
-                    if (!string.Equals(path, arg.VariablePath, StringComparison.Ordinal))
-                    {
-                        step.In[key] = StepArg.FromVar(path);
-                        count++;
-                    }
-                    break;
-                }
+                Value renamed = RenameValue(arg.Literal, oldName, newName, ref count);
+                return ReferenceEquals(renamed, arg.Literal) ? arg : StepArg.FromValue(renamed);
             }
+
+            case StepArgKind.variable:
+            {
+                string path = RenamePath(arg.VariablePath, oldName, newName);
+                return string.Equals(path, arg.VariablePath, StringComparison.Ordinal)
+                    ? arg
+                    : StepArg.FromVar(path);
+            }
+
+            default:
+                return arg;
         }
     }
 

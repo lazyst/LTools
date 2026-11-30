@@ -17,8 +17,10 @@ namespace LTools.Core.Actions;
 /// <para>格式（<c>#</c> 之前是内容、之后到行尾是注释；写的时候会在行尾带动作单元的中文名）：</para>
 /// <code>
 /// screen.capture source="screen" -> file=shot            # 截图
-/// flow.if left="${count}" op="greaterThan" right="0"     # 如果
+/// flow.if left=${count} op="greaterOrEqual" right=1 and left=${count} op="lessOrEqual" right=10   # 如果
 ///   text.send text="hello"
+/// elif left=${mode} op="equals" right="retry" or left=${count} op="greater" right="99"
+///   ui.toast text="重试"
 /// else
 ///   ui.toast text="空"
 /// flow.repeat times="3"                                  # 重复
@@ -48,6 +50,9 @@ public static class StepText
     /// <summary><c>else</c> 关键字（「否则」分支的标记行）。</summary>
     public const string ElseKeyword = "else";
 
+    /// <summary><c>elif</c> 关键字：「否则如果」那一支的头。</summary>
+    public const string ElifKeyword = "elif";
+
     // ============ 写 ============
 
     /// <summary>把一串步骤写成文本（每行以 <c>\n</c> 结尾、末尾也有一个；贴进对话或记事本都正常）。</summary>
@@ -68,6 +73,13 @@ public static class StepText
 
             if (step.Body.Count > 0) WriteSteps(step.Body, indent + IndentSpaces, sb);
             if (step.Then.Count > 0) WriteSteps(step.Then, indent + IndentSpaces, sb);
+            foreach (Branch branch in step.Elif)
+            {
+                sb.Append(' ', indent).Append(ElifKeyword);
+                WriteConditions(branch.When, sb);
+                sb.Append('\n');
+                WriteSteps(branch.Steps, indent + IndentSpaces, sb);
+            }
             if (step.Else.Count > 0)
             {
                 sb.Append(' ', indent).Append(ElseKeyword).Append('\n');
@@ -76,16 +88,15 @@ public static class StepText
         }
     }
 
-    /// <summary>一行里的「单元 + 参数 + 输出 + 属性」。</summary>
+    /// <summary>一行里的「单元 + 参数 + 条件 + 输出 + 属性」。</summary>
     private static void WriteHead(Step step, StringBuilder sb, bool comment)
     {
         sb.Append(step.Unit.Length == 0 ? "?" : step.Unit);
+        WriteArgs(OrderedArgs(step), sb);
 
-        foreach (var (key, arg) in OrderedArgs(step))
-        {
-            sb.Append(' ').Append(key).Append('=');
-            WriteArg(arg, sb);
-        }
+        UnitSpec? spec = null;
+        if (StepRegistry.Default.TryGet(step.Unit, out var unit)) spec = unit.Spec;
+        if (spec?.Conditioned == true) WriteConditions(step.When, sb);
 
         List<string> outs = step.Out.Where(p => p.Value.Length > 0)
             .Select(p => p.Key).OrderBy(k => k, StringComparer.Ordinal).ToList();
@@ -113,8 +124,7 @@ public static class StepText
             sb.Append(" @retryOn=").Append(ActionErrors.Normalize(step.RetryOn));
         if (step.Disabled) sb.Append(" @disabled");
 
-        if (comment && StepRegistry.Default.TryGet(step.Unit, out var unit))
-            sb.Append("   # ").Append(unit.Spec.Name);
+        if (comment && spec != null) sb.Append("   # ").Append(spec.Name);
     }
 
     /// <summary>
@@ -138,6 +148,42 @@ public static class StepText
         foreach (var pair in step.In.Where(p => !written.Contains(p.Key))
                      .OrderBy(p => p.Key, StringComparer.Ordinal))
             yield return (pair.Key, pair.Value);
+    }
+
+    /// <summary>把一组参数按 <c> key=值</c> 写进一行。</summary>
+    private static void WriteArgs(IEnumerable<(string Key, StepArg Arg)> args, StringBuilder sb)
+    {
+        foreach (var (key, arg) in args)
+        {
+            sb.Append(' ').Append(key).Append('=');
+            WriteArg(arg, sb);
+        }
+    }
+
+    /// <summary>
+    /// 条件组写成 <c> left=… op=… right=… and left=… op=…</c>：一行只出现一种连接词
+    /// （<c>and</c> = 全部满足、<c>or</c> = 任一满足），混着写请拆成嵌套的「如果」。
+    /// </summary>
+    private static void WriteConditions(ConditionSet set, StringBuilder sb)
+    {
+        string join = set.Match == ConditionMatch.any ? " or " : " and ";
+        for (int i = 0; i < set.Rows.Count; i++)
+        {
+            if (i > 0) sb.Append(join);
+            else sb.Append(' ');
+
+            ConditionRow row = set.Rows[i];
+            sb.Append("left=");
+            WriteArg(row.Left ?? StepArg.FromText(""), sb);
+            sb.Append(" op=");
+            WriteArg(StepArg.FromText(row.Op ?? ""), sb);
+            if (row.Right != null && !row.Right.IsEmpty)
+            {
+                sb.Append(" right=");
+                WriteArg(row.Right, sb);
+            }
+            if (row.Negate) sb.Append(" negate=true");
+        }
     }
 
     private static void WriteArg(StepArg arg, StringBuilder sb)
@@ -205,6 +251,44 @@ public static class StepText
 
         foreach (var (no, indent, body) in lines)
         {
+            if (TryKeyword(body, ElifKeyword, out string elifArgs))
+            {
+                while (stack.Count > 1 && stack[^1].OwnerIndent > indent) stack.RemoveAt(stack.Count - 1);
+
+                Frame frame = stack[^1];
+                if (frame.Owner == null || frame.OwnerIndent != indent)
+                {
+                    error = $"第 {no} 行：{ElifKeyword} 前面没有它对应的「如果」";
+                    return false;
+                }
+
+                BodyKind? elifKind = SpecOf(frame.Owner)?.Body;
+                if (elifKind != null && elifKind != BodyKind.thenElse)
+                {
+                    error = $"第 {no} 行：「{frame.Owner.Unit}」没有「否则如果」分支（它只有循环体）";
+                    return false;
+                }
+                if (frame.ElseSeen)
+                {
+                    error = $"第 {no} 行：{ElifKeyword} 不能写在 {ElseKeyword} 之后";
+                    return false;
+                }
+
+                if (!TryParseConditionSet(elifArgs, out ConditionSet when, out string? conditionError))
+                {
+                    error = $"第 {no} 行：{conditionError}";
+                    return false;
+                }
+
+                var branch = new Branch();
+                branch.When.CopyFrom(when);
+                frame.Owner.Elif.Add(branch);
+
+                stack[^1] = new Frame(indent, branch.Steps, frame.Owner) { ElseSeen = frame.ElseSeen };
+                lastStep = null;
+                continue;
+            }
+
             if (body.Equals(ElseKeyword, StringComparison.OrdinalIgnoreCase))
             {
                 while (stack.Count > 1 && stack[^1].OwnerIndent > indent) stack.RemoveAt(stack.Count - 1);
@@ -336,7 +420,13 @@ public static class StepText
         }
         step.Unit = unit;
 
+        bool conditioned = StepRegistry.Default.TryGet(unit, out var unitSpec) && unitSpec.Spec.Conditioned;
+
         bool inOutputs = false;
+        var row = new ConditionRow();
+        bool rowOpen = false;
+        string? join = null;
+
         while (true)
         {
             SkipSpaces(body, ref i);
@@ -361,16 +451,185 @@ public static class StepText
                 continue;
             }
 
-            if (!TryReadParam(step, body, ref i, out error)) return false;
+            // 条件组的连接词：and = 全部满足、or = 任一满足（同一行只允许一种）
+            if (conditioned && TryReadJoin(body, ref i, out string separator))
+            {
+                if (!rowOpen)
+                {
+                    error = "条件连接词 and / or 前面没有条件";
+                    return false;
+                }
+                if (join == null) join = separator;
+                else if (!string.Equals(join, separator, StringComparison.Ordinal))
+                {
+                    error = "同一行条件只能全用 and 或者全用 or，混用请拆成嵌套的「如果」";
+                    return false;
+                }
+
+                step.When.Rows.Add(row);
+                row = new ConditionRow();
+                rowOpen = false;
+                continue;
+            }
+
+            if (!TryReadParam(step, body, ref i, out string key, out error)) return false;
+
+            // 条件键从参数里拿走：条件不是步骤参数，不进 in
+            if (!conditioned || !IsConditionKey(key)) continue;
+
+            StepArg arg = step.In[key];
+            step.In.Remove(key);
+            if (!ApplyConditionKey(row, key, arg, out error)) return false;
+            rowOpen = true;
+        }
+
+        if (conditioned)
+        {
+            if (rowOpen) step.When.Rows.Add(row);
+            if (join == "or") step.When.Match = ConditionMatch.any;
         }
 
         return true;
     }
 
-    private static bool TryReadParam(Step step, string body, ref int i, out string? error)
+    private static bool IsConditionKey(string key) =>
+        key.Equals("left", StringComparison.OrdinalIgnoreCase)
+        || key.Equals("op", StringComparison.OrdinalIgnoreCase)
+        || key.Equals("right", StringComparison.OrdinalIgnoreCase)
+        || key.Equals("negate", StringComparison.OrdinalIgnoreCase);
+
+    private static bool ApplyConditionKey(ConditionRow row, string key, StepArg arg, out string? error)
     {
         error = null;
-        string key = ReadUntil(body, ref i, '=');
+        switch (key.ToLowerInvariant())
+        {
+            case "left":
+                row.Left = arg;
+                return true;
+
+            case "right":
+                row.Right = arg;
+                return true;
+
+            case "op":
+                if (arg.Kind != StepArgKind.literal)
+                {
+                    error = "比较方式只能是固定值（不能是变量）";
+                    return false;
+                }
+                row.Op = arg.Literal.AsText().Trim();
+                return true;
+
+            default:   // negate
+                if (arg.Kind != StepArgKind.literal)
+                {
+                    error = "「negate」只能是 true / false";
+                    return false;
+                }
+                try
+                {
+                    row.Negate = arg.Literal.AsBool();
+                    return true;
+                }
+                catch (ActionException ex)
+                {
+                    error = ex.Message;
+                    return false;
+                }
+        }
+    }
+
+    /// <summary>行首是不是条件连接词（<c>and</c> / <c>or</c>）；是就吃掉它。</summary>
+    private static bool TryReadJoin(string body, ref int i, out string join)
+    {
+        join = "";
+        if (i >= body.Length) return false;
+
+        bool isAnd = body.AsSpan(i).StartsWith("and", StringComparison.OrdinalIgnoreCase);
+        bool isOr = body.AsSpan(i).StartsWith("or", StringComparison.OrdinalIgnoreCase);
+        if (!isAnd && !isOr) return false;
+
+        int length = isAnd ? 3 : 2;
+        if (i + length > body.Length) return false;
+        if (i + length < body.Length && !char.IsWhiteSpace(body[i + length])) return false;
+
+        join = isAnd ? "and" : "or";
+        i += length;
+        return true;
+    }
+
+    /// <summary>行首是不是某个关键字（后面要么结束、要么空白）；是就给出后面的内容。</summary>
+    private static bool TryKeyword(string body, string keyword, out string rest)
+    {
+        rest = "";
+        if (!body.StartsWith(keyword, StringComparison.OrdinalIgnoreCase)) return false;
+        if (body.Length == keyword.Length) return true;
+        if (!char.IsWhiteSpace(body[keyword.Length])) return false;
+        rest = body[keyword.Length..].Trim();
+        return true;
+    }
+
+    /// <summary>
+    /// 解析「如果」/「否则如果」那一行的条件组（<c>left=… op=… right=… and …</c>），语法与步骤参数一致。
+    /// </summary>
+    private static bool TryParseConditionSet(string text, out ConditionSet set, out string? error)
+    {
+        set = new ConditionSet();
+        error = null;
+
+        var scratch = new Step();
+        var row = new ConditionRow();
+        bool rowOpen = false;
+        string? join = null;
+
+        int i = 0;
+        while (true)
+        {
+            SkipSpaces(text, ref i);
+            if (i >= text.Length) break;
+
+            if (TryReadJoin(text, ref i, out string separator))
+            {
+                if (!rowOpen)
+                {
+                    error = "条件连接词 and / or 前面没有条件";
+                    return false;
+                }
+                if (join == null) join = separator;
+                else if (!string.Equals(join, separator, StringComparison.Ordinal))
+                {
+                    error = "同一行条件只能全用 and 或者全用 or，混用请拆成嵌套的「如果」";
+                    return false;
+                }
+
+                set.Rows.Add(row);
+                row = new ConditionRow();
+                rowOpen = false;
+                continue;
+            }
+
+            if (!TryReadParam(scratch, text, ref i, out string key, out error)) return false;
+            if (!IsConditionKey(key))
+            {
+                error = $"「elif」只带条件，没有参数「{key}」";
+                return false;
+            }
+
+            StepArg arg = scratch.In[key];
+            scratch.In.Remove(key);
+            if (!ApplyConditionKey(row, key, arg, out error)) return false;
+            rowOpen = true;
+        }
+
+        if (rowOpen) set.Rows.Add(row);
+        if (join == "or") set.Match = ConditionMatch.any;
+        return true;
+    }
+
+    private static bool TryReadParam(Step step, string body, ref int i, out string key, out string? error)
+    {
+        error = null;
+        key = ReadUntil(body, ref i, '=');
         if (key.Length == 0)
         {
             error = "参数缺少名字";

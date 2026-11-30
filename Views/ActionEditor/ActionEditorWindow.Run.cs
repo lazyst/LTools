@@ -312,6 +312,8 @@ public partial class ActionEditorWindow
             string path = prefix.Length == 0 ? $"/steps/{i}" : $"{prefix}/{i}";
             output.Add((path, step));
             WalkPaths(step.Then, $"{path}/then", output);
+            for (int b = 0; b < step.Elif.Count; b++)
+                WalkPaths(step.Elif[b].Steps, $"{path}/elif{b + 1}", output);
             WalkPaths(step.Else, $"{path}/else", output);
             WalkPaths(step.Body, $"{path}/body", output);
         }

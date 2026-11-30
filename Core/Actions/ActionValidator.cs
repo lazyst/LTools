@@ -250,6 +250,25 @@ internal static class ActionValidator
         if (step.Disabled)
             return;
 
+        // —— 条件组：带条件的单元必须填，其余单元不许有 ——
+        if (spec.Conditioned)
+            ValidateConditions(step.When, path, label, step.Unit, "条件", produced, issues);
+        else if (!step.When.IsEmpty)
+        {
+            issues.Add(new ActionIssue($"{path}/when", label, step.Unit, "",
+                $"「{spec.Name}」不带条件，这里写的条件不会生效（条件是「如果」「条件循环」的）",
+                IssueSeverity.error));
+        }
+
+        // —— 否则如果：每一支的条件组单独校验 ——
+        for (int i = 0; i < step.Elif.Count; i++)
+        {
+            Branch branch = step.Elif[i];
+            string where = $"{label} › 否则如果 {i + 1}";
+            ValidateConditions(branch.When, $"{path}/elif{i + 1}", where, step.Unit,
+                "否则如果", produced, issues);
+        }
+
         // 「返回」只结束子动作；放在动作里运行时直接报错，静态就能拦。
         if (!allowReturn && step.Unit.Equals("flow.return", StringComparison.OrdinalIgnoreCase))
         {
@@ -263,6 +282,16 @@ internal static class ActionValidator
         {
             if (spec.Inputs.Any(i => string.Equals(i.Key, key, StringComparison.OrdinalIgnoreCase))) continue;
             if (spec.DynamicInputs) continue;
+
+            // 旧写法（条件曾是 in 里的 left / op / right / negate）：说清怎么改，别只说「检查拼写」
+            if (spec.Conditioned && key is "left" or "op" or "right" or "negate")
+            {
+                issues.Add(new ActionIssue($"{path}/in/{key}", label, step.Unit, key,
+                    "「如果 / 条件循环」的条件现在写在 when 里（条件组），旧的 left / op / right 不再生效——" +
+                    "在编辑器里重新设置一下这一支的条件",
+                    IssueSeverity.error));
+                continue;
+            }
 
             issues.Add(new ActionIssue($"{path}/in/{key}", label, step.Unit, key,
                 $"「{spec.Name}」没有参数「{key}」（检查拼写）", IssueSeverity.error));
@@ -308,9 +337,6 @@ internal static class ActionValidator
 
         // —— 输出映射 ——
         ValidateOutputs(program, step, spec, path, label, issues);
-
-        // —— 条件 ——
-        ValidateCondition(step, path, label, produced, issues);
 
         // —— 子动作 / 宏 ——
         ValidateReference(step, path, label, resolveSubAction, issues);
@@ -597,46 +623,80 @@ internal static class ActionValidator
         }
     }
 
-    private static void ValidateCondition(Step step, string path, string label,
-        HashSet<string> produced, List<ActionIssue> issues)
+    private static void ValidateConditions(ConditionSet set, string path, string label, string unit,
+        string what, HashSet<string> produced, List<ActionIssue> issues)
     {
-        if (!FlowUnits.Compare.IsConditionUnit(step.Unit)) return;
+        if (set.Rows.Count == 0)
+        {
+            issues.Add(new ActionIssue($"{path}/when", label, unit, "",
+                $"「{what}」还没有条件（至少加一行）", IssueSeverity.error));
+            return;
+        }
 
-        string op = ProgramWalker.LiteralText(step, "op")?.Trim() ?? "";
-        if (op.Length == 0)
+        for (int i = 0; i < set.Rows.Count; i++)
         {
-            issues.Add(new ActionIssue($"{path}/in/op", label, step.Unit, "op",
-                "条件缺少比较方式", IssueSeverity.error));
-        }
-        else if (!FlowUnits.Compare.Ops.Contains(op, StringComparer.OrdinalIgnoreCase))
-        {
-            issues.Add(new ActionIssue($"{path}/in/op", label, step.Unit, "op",
-                $"未知比较方式：{op}（可用：{string.Join(" / ", FlowUnits.Compare.Ops)}）", IssueSeverity.error));
-        }
-        else if (op.Equals("regex", StringComparison.OrdinalIgnoreCase))
-        {
-            string pattern = ProgramWalker.LiteralText(step, "right") ?? "";
-            if (pattern.Length > 0 && !pattern.Contains("${"))
+            ConditionRow row = set.Rows[i];
+            string at = $"{path}/when/rows/{i}";
+            string name = $"第 {i + 1} 个条件";
+
+            if (row.IsBlank)
             {
-                try { _ = new Regex(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant); }
-                catch (ArgumentException ex)
+                issues.Add(new ActionIssue(at, label, unit, "",
+                    $"「{what}」{name}是空的（删掉它或者填上）", IssueSeverity.error));
+                continue;
+            }
+
+            string op = (row.Op ?? "").Trim();
+            if (op.Length == 0)
+            {
+                issues.Add(new ActionIssue($"{at}/op", label, unit, "op",
+                    $"「{what}」{name}还没选比较方式", IssueSeverity.error));
+            }
+            else if (!FlowUnits.Compare.Ops.Contains(op, StringComparer.OrdinalIgnoreCase))
+            {
+                issues.Add(new ActionIssue($"{at}/op", label, unit, "op",
+                    $"「{what}」{name}的比较方式「{op}」不认识（可用：{string.Join(" / ", FlowUnits.Compare.Ops)}）",
+                    IssueSeverity.error));
+            }
+            else if (FlowUnits.Compare.NeedsRight(op) && (row.Right == null || row.Right.IsEmpty))
+            {
+                issues.Add(new ActionIssue($"{at}/right", label, unit, "right",
+                    $"「{what}」{name}的「{OptionLabels.Of(op)}」需要右值", IssueSeverity.error));
+            }
+            else if (op.Equals("regex", StringComparison.OrdinalIgnoreCase)
+                     && row.Right is { Kind: StepArgKind.literal })
+            {
+                string pattern = row.Right.Literal.AsText();
+                if (pattern.Length > 0 && !pattern.Contains("${"))
                 {
-                    issues.Add(new ActionIssue($"{path}/in/right", label, step.Unit, "right",
-                        $"正则表达式无效：{ex.Message}", IssueSeverity.error));
+                    try { _ = new Regex(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant); }
+                    catch (ArgumentException ex)
+                    {
+                        issues.Add(new ActionIssue($"{at}/right", label, unit, "right",
+                            $"「{what}」{name}的正则表达式无效：{ex.Message}", IssueSeverity.error));
+                    }
                 }
             }
-        }
 
-        // 左值写成了变量名本身（"found" 而不是 ${found}）：运行时会把它当一段文本，
-        // 条件于是恒定成立 / 恒定不成立——用户报过「怎么判断都进 then」。
-        string left = ProgramWalker.LiteralText(step, "left")?.Trim() ?? "";
-        if (left.Length > 0 && !left.Contains("${") && produced.Contains(RootName(left))
-            && string.Equals(left, RootName(left), StringComparison.OrdinalIgnoreCase))
-        {
-            issues.Add(new ActionIssue($"{path}/in/left", label, step.Unit, "left",
-                $"左值写成了文本「{left}」，变量表里有同名变量——要判断这个变量请写成 ${{{left}}}，" +
-                "或把值的来源切到「变量」（现在只会拿这段文本去比，结果不会随变量变化）",
-                IssueSeverity.warning));
+            if (row.Left == null || row.Left.IsEmpty)
+            {
+                issues.Add(new ActionIssue($"{at}/left", label, unit, "left",
+                    $"「{what}」{name}缺少左值", IssueSeverity.error));
+                continue;
+            }
+
+            // 左值写成了变量名本身（"found" 而不是 ${found}）：运行时会把它当一段文本，
+            // 条件于是恒定成立 / 恒定不成立——用户报过「怎么判断都进 then」。
+            if (row.Left.Kind != StepArgKind.literal) continue;
+            string left = row.Left.Literal.AsText().Trim();
+            if (left.Length > 0 && !left.Contains("${") && produced.Contains(RootName(left))
+                && string.Equals(left, RootName(left), StringComparison.OrdinalIgnoreCase))
+            {
+                issues.Add(new ActionIssue($"{at}/left", label, unit, "left",
+                    $"左值写成了文本「{left}」，变量表里有同名变量——要判断这个变量请用「▾ 来源」选它（写成 ${{{left}}}），" +
+                    "现在只会拿这段文本去比，结果不会随变量变化",
+                    IssueSeverity.warning));
+            }
         }
     }
 

@@ -39,6 +39,11 @@ internal static class ProgramWalker
 
             CollectSteps(step.Body, path + "/body", label + " › 循环体", depth + 1, output);
             CollectSteps(step.Then, path + "/then", label + " › 满足时", depth + 1, output);
+            for (int i = 0; i < step.Elif.Count; i++)
+            {
+                CollectSteps(step.Elif[i].Steps, $"{path}/elif{i + 1}",
+                    $"{label} › 否则如果 {i + 1}", depth + 1, output);
+            }
             CollectSteps(step.Else, path + "/else", label + " › 否则", depth + 1, output);
             index++;
         }

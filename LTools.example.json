@@ -22,8 +22,10 @@
               "keepWindow": true
             },
             "out": {},
+            "when": { "match": "all", "rows": [] },
             "body": [],
             "then": [],
+            "elif": [],
             "else": [],
             "disabled": false,
             "onFail": "stop",
@@ -51,8 +53,10 @@
               "title": "LTools"
             },
             "out": {},
+            "when": { "match": "all", "rows": [] },
             "body": [],
             "then": [],
+            "elif": [],
             "else": [],
             "disabled": false,
             "onFail": "stop",

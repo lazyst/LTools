@@ -71,7 +71,7 @@ public partial class ActionEditorWindow
 
             BodyKind body = SpecOf(step)?.Body ?? BodyKind.none;
             bool hasChildren = body != BodyKind.none
-                && step.Body.Count + step.Then.Count + step.Else.Count > 0;
+                && step.Body.Count + step.Then.Count + step.Else.Count + step.Elif.Count > 0;
             bool collapsed = hasChildren && _collapsed.Contains(step);
 
             _rows.Add(MakeRow(step, list, i, depth, hasChildren, collapsed));
@@ -88,8 +88,16 @@ public partial class ActionEditorWindow
             if (body == BodyKind.thenElse)
             {
                 AddBranch(step.Then, depth + 1, "真分支为空 · 选中这一行后从左侧添加");
-                // 「否则」这一行就是假分支的开头：选中它再加步骤要落进 else 里。
-                // （标记行以前没有 Owner，加进去的步骤会跑到动作末尾，看起来像「否则里什么都没执行」。）
+                for (int b = 0; b < step.Elif.Count; b++)
+                {
+                    Branch branch = step.Elif[b];
+                    string condition = branch.When.IsEmpty
+                        ? "" : StepSummary.ConditionText(branch.When);
+                    _rows.Add(MarkerRow(
+                        condition.Length == 0 ? $"否则如果 {b + 1}（未设置条件）" : $"否则如果 {condition}",
+                        depth, branch.Steps, 0, branch, step));
+                    AddBranch(branch.Steps, depth + 1, "这一支为空 · 选中这一行后从左侧添加");
+                }
                 _rows.Add(MarkerRow("否则", depth, step.Else, 0));
                 AddBranch(step.Else, depth + 1, "假分支为空 · 选中这一行后从左侧添加");
                 _rows.Add(MarkerRow("结束如果", depth, list, i + 1));
@@ -106,6 +114,7 @@ public partial class ActionEditorWindow
     private static int DescendantCount(Step step) =>
         step.Then.Sum(s => 1 + DescendantCount(s))
         + step.Else.Sum(s => 1 + DescendantCount(s))
+        + step.Elif.Sum(b => b.Steps.Sum(s => 1 + DescendantCount(s)))
         + step.Body.Sum(s => 1 + DescendantCount(s));
 
     private void AddBranch(List<Step> branch, int depth, string emptyHint)
@@ -153,10 +162,18 @@ public partial class ActionEditorWindow
             Chips = StepRowChips.Describe(step),
             HasChildren = hasChildren,
             IsCollapsed = collapsed,
+            CanAddElif = spec?.Body == BodyKind.thenElse,
             IssueMark = mark,
             IssueBrush = markBrush,
             IssueTip = markTip,
         };
+    }
+
+    /// <summary>行内「＋」：给这条「如果」加一路「否则如果」，加完直接打开条件框。</summary>
+    private void AddElif_Click(object sender, RoutedEventArgs e)
+    {
+        StepRow? row = RowOf(sender);
+        if (row?.Step != null) AddElif(row.Step);
     }
 
     /// <summary>折叠箭头：收起 / 展开这一块（子步骤不占行，选中项与滚动位置尽量保留）。</summary>
@@ -175,7 +192,8 @@ public partial class ActionEditorWindow
     private void CollapseAll()
     {
         foreach (var (step, _) in AllSteps())
-            if (step.Body.Count + step.Then.Count + step.Else.Count > 0) _collapsed.Add(step);
+            if (step.Body.Count + step.Then.Count + step.Else.Count
+                + step.Elif.Sum(b => b.Steps.Count) > 0) _collapsed.Add(step);
         ReloadRows();
     }
 
@@ -204,6 +222,7 @@ public partial class ActionEditorWindow
             into.Add((step, new List<Step>(ancestors)));
             ancestors.Add(step);
             CollectAll(step.Then, ancestors, into);
+            foreach (Branch branch in step.Elif) CollectAll(branch.Steps, ancestors, into);
             CollectAll(step.Else, ancestors, into);
             CollectAll(step.Body, ancestors, into);
             ancestors.RemoveAt(ancestors.Count - 1);
@@ -214,13 +233,16 @@ public partial class ActionEditorWindow
     /// 标记行（否则 / 结束如果 / 结束循环）：<c>Owner</c> / <c>Index</c> 决定「选中这一行再加步骤」落到哪里——
     /// 「否则」= 假分支开头，「结束如果」「结束循环」= 这一块之后的下一行。
     /// </summary>
-    private static StepRow MarkerRow(string text, int depth, List<Step>? owner = null, int index = 0) => new()
+    private static StepRow MarkerRow(string text, int depth, List<Step>? owner = null, int index = 0,
+        Branch? branch = null, Step? branchOwner = null) => new()
     {
         Depth = depth,
         IsMarker = true,
         MarkerText = text,
         Owner = owner,
         Index = index,
+        Branch = branch,
+        BranchOwner = branchOwner,
     };
 
     private StepRow? SelectedRow() => StepList.SelectedItem as StepRow;
@@ -306,6 +328,9 @@ public partial class ActionEditorWindow
     {
         if (!StepRegistry.Default.TryGet(unitKey, out var unit)) return null;
 
+        // 带条件的单元（如果 / 条件循环）没有默认条件可填，一律打开表单让用户写一行
+        if (unit.Spec.Conditioned) return null;
+
         Step step = Step.Of(unitKey);
         foreach (var input in unit.Spec.Inputs)
         {
@@ -332,8 +357,93 @@ public partial class ActionEditorWindow
 
         // 只有真的双击在某一行上才编辑：点在列表空白处时不要拿「当前选中行」凑数
         StepRow? row = RowAt(e.OriginalSource as DependencyObject);
+
+        // 「否则如果」标记行双击 = 改这一支的条件（它不是步骤，走另一个编辑器）
+        if (row?.Branch != null && row.BranchOwner != null)
+        {
+            EditElif(row.BranchOwner, row.Branch);
+            return;
+        }
+
         if (row?.Step == null || row.Owner == null) return;
         EditSelected(row);
+    }
+
+    /// <summary>加一路「否则如果」，加完立刻打开条件编辑器。</summary>
+    private void AddElif(Step step)
+    {
+        if (!YieldDrawerFor(step, "加一路「否则如果」")) return;
+
+        PushUndo("加一路否则如果");
+        var branch = new Branch();
+        step.Elif.Add(branch);
+        ReloadRows();
+
+        // 用户取消 = 不留下一支没有条件的空分支（校验器会把它算成一个错误）
+        if (!EditElif(step, branch, undo: false))
+        {
+            step.Elif.Remove(branch);
+            ReloadRows();
+        }
+    }
+
+    /// <summary>
+    /// 编辑一支「否则如果」的条件（复用步骤表单，只显示条件那几行）。
+    /// 返回 false = 用户取消 / 没填；<paramref name="undo"/> 由调用方决定（加支时已经记过一份）。
+    /// </summary>
+    private bool EditElif(Step owner, Branch branch, bool undo = true)
+    {
+        if (undo && !YieldDrawerFor(owner, "改这一支条件")) return false;
+
+        var draft = new Step { Unit = owner.Unit };
+        draft.When.CopyFrom(branch.When);
+
+        var dialog = new StepEditorDialog(draft, program: _program, variableNames: VariableNames,
+            resourceRoot: ResourceRoot, variableInfos: VariableInfos, conditionOnly: true)
+        {
+            Owner = this,
+        };
+        if (dialog.ShowDialog() != true || dialog.Result == null) return false;
+
+        if (undo) PushUndo("修改否则如果条件");
+        branch.When.CopyFrom(dialog.Result.When);
+        ReloadRows();
+        return true;
+    }
+
+    /// <summary>删掉一支「否则如果」（连着它的子步骤一起）。</summary>
+    private void DeleteElif(Step owner, Branch branch)
+    {
+        if (!YieldDrawerFor(owner, "删掉这一支")) return;
+
+        if (branch.Steps.Count > 0 && !ConfirmDialog.Confirm(this, "删除这一支",
+                $"这一支「否则如果」里有 {branch.Steps.Count} 步，会一起删除。", danger: true))
+            return;
+
+        PushUndo("删除否则如果");
+        owner.Elif.Remove(branch);
+        _collapsed.Remove(owner);
+        ReloadRows();
+    }
+
+    /// <summary>
+    /// 正要改的这一步，是不是右侧抽屉里正在编辑的那一份？是就先收掉抽屉。
+    /// </summary>
+    /// <remarks>
+    /// 抽屉里是打开时的副本，保存时会把整步换回去（<c>owner[i] = result</c>），
+    /// 期间加的「否则如果」/ 改的子步骤会被静默盖掉。有未保存的改动先问一句。
+    /// </remarks>
+    private bool YieldDrawerFor(Step step, string what)
+    {
+        if (_frame?.Original == null || !ReferenceEquals(_frame.Original, step)) return true;
+
+        if (_frame.Form.HasEdits
+            && !ConfirmDialog.Confirm(this, "放弃当前编辑？",
+                $"右侧还有一步没保存，{what}会丢掉那部分改动。", danger: true, okText: "放弃并继续"))
+            return false;
+
+        CloseDrawer();
+        return true;
     }
 
     /// <summary>按钮所在的那一行（行内按钮的 DataContext 就是 <see cref="StepRow"/>）。</summary>
@@ -380,7 +490,8 @@ public partial class ActionEditorWindow
     {
         if (row?.Step == null || row.Owner == null) return;
 
-        if (row.Step.Body.Count + row.Step.Then.Count + row.Step.Else.Count > 0
+        if (row.Step.Body.Count + row.Step.Then.Count + row.Step.Else.Count
+            + row.Step.Elif.Sum(b => b.Steps.Count) > 0
             && !ConfirmDialog.Confirm(this, "删除步骤",
                 $"「{StepSummary.Title(row.Step)}」带有子步骤，会一起删除。", danger: true))
             return;

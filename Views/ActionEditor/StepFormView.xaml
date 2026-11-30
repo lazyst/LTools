@@ -27,6 +27,18 @@
                 <TextBlock x:Name="DescText" Style="{StaticResource HintLabel}"
                            TextWrapping="Wrap" Margin="0,3,0,0"/>
 
+                <!-- 条件组：只有带条件的单元（如果 / 条件循环）才有；由 StepFormView 按 UnitSpec.Conditioned 填 -->
+                <Border x:Name="ConditionSection" Margin="0,16,0,0"
+                        BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0"
+                        Padding="0,12,0,0">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource SectionLabel}" Text="条件" Margin="0,0,0,3"/>
+                        <TextBlock Style="{StaticResource HintLabel}" TextWrapping="Wrap"
+                                   Text="多行条件按下面的「组合」判断：全部满足 = 且、任一满足 = 或。要 A 且（B 或 C）这种混用，请把「如果」套起来。"/>
+                        <StackPanel x:Name="ConditionHost" Margin="0,6,0,0"/>
+                    </StackPanel>
+                </Border>
+
                 <StackPanel x:Name="Form" Margin="0,12,0,0"/>
 
                 <Border x:Name="OutputSection" Margin="0,16,0,0"

@@ -144,7 +144,7 @@ internal static class KnowledgePack
         md.AppendLine("按类型反查用 `ltools_units_list(produces: \"number\")` / `(consumes: \"text\")`。");
         md.AppendLine();
         md.AppendLine("记法：`键[:类型][!][选项/…]`，`!` = 必填，选项是**写进 JSON 的英文值**；`→ …` 是能 `out` 的键；");
-        md.AppendLine("`取值` = 只算值、没有副作用（写成一步、把结果 `out` 到变量）；`body` / `then,else` = 这一行要带子步骤。");
+        md.AppendLine("`取值` = 只算值、没有副作用（写成一步、把结果 `out` 到变量）；`body` / `then,elif,else` = 这一行要带子步骤。");
         md.AppendLine();
 
         foreach (var group in units.GroupBy(u => u.Spec.Category))
@@ -165,12 +165,13 @@ internal static class KnowledgePack
         md.Append("- `").Append(spec.Key).Append("` ").Append(spec.Name);
         if (spec.Kind == UnitKind.pure) md.Append(" · 取值");
         if (spec.Body == BodyKind.body) md.Append(" · body");
-        else if (spec.Body == BodyKind.thenElse) md.Append(" · then,else");
+        else if (spec.Body == BodyKind.thenElse) md.Append(" · then,elif,else");
+        if (spec.Conditioned) md.Append(" · 条件在 when（match + rows）");
 
         md.Append(" — ");
         if (spec.Inputs.Count == 0 && !spec.DynamicInputs)
         {
-            md.Append("无参数");
+            md.Append(spec.Conditioned ? "条件见 when" : "无参数");
         }
         else
         {
@@ -258,7 +259,8 @@ internal static class KnowledgePack
 ```
 
 - `variables[].type`：`text` / `number` / `bool` / `list` / `object`；`direction`：`input`（运行前弹一次参数框、记住填过的值）/ `local`（默认，不问）/ `output`（只在子动作里有意义，见 §8）。
-- `steps` 是普通数组，控制流也是普通步骤：`flow.if` 的分支放 `then` / `else`，循环体放 `body`。
+- `steps` 是普通数组，控制流也是普通步骤：`flow.if` 的分支放 `then` / `elif` / `else`（`elif` 是数组，每项 `{"when": {...}, "steps": [...]}`，按顺序判定、第一个成立的执行），循环体放 `body`。
+- **条件是条件组，不是步骤参数**：`flow.if` / `flow.while` 用步骤字段 `when`，形状是 `{"match": "all|any", "rows": [{"left": ..., "op": "equals", "right": ..., "negate": false}]}`。`match` 省略 = `all`（全部满足 / 且），`any` = 任一满足（或）；一元判断（`isEmpty` / `isTrue` / `found` …）不写 `right`；`negate` 把这一行的结论取反。多行就是「数值范围」这类条件，`A 且 (B 或 C)` 请用嵌套的 `flow.if`。它们的 `in` 里没有 `left` / `op` / `right`。
 - 步骤字段：`unit` / `in` / `out` / `note` / `disabled` / `onFail`（`stop` 默认、`continue`）/ `delayMs`（成功后等多少毫秒）/ `retry` + `retryDelayMs`（失败后重试，默认 0 次 / 500 ms）；循环步骤另有 `intervalMs`（两轮之间等，`0` = 不等）。
 - `out` 映射到的变量在这一步执行前会清成零值（`bool` false、`number` 0、`list` / `object` 空、`text` 空），所以「这次没写」读到的是空值，不是旧值；参数在清空之前求值，`${同名变量}` 当输入照常能读旧值。
 - 变量可以先不声明：`out` / `flow.set` 运行时会创建它，只是变量表里看不到（`check` 给 warning）。声明了更清楚，参数框也才知道要问什么。
@@ -468,14 +470,16 @@ internal static class KnowledgePack
       "in": { "kind": "openFile", "filter": "Excel|*.xlsx", "title": "选要处理的表格" },
       "out": { "path": "input", "found": "picked" }
     },
-    { "unit": "flow.if", "in": { "left": { "var": "picked" }, "op": "isFalse" },
+    { "unit": "flow.if",
+      "when": { "rows": [ { "left": { "var": "picked" }, "op": "isFalse" } ] },
       "then": [ { "unit": "flow.stop" } ] },
     {
       "unit": "app.runCommand",
       "in": { "command": "uv run --with openpyxl extract.py \"${input}\"", "workdir": "files", "capture": true },
       "out": { "stdout": "stdout", "stderr": "stderr", "ok": "ok" }
     },
-    { "unit": "flow.if", "in": { "left": { "var": "ok" }, "op": "isFalse" },
+    { "unit": "flow.if",
+      "when": { "rows": [ { "left": { "var": "ok" }, "op": "isFalse" } ] },
       "then": [ { "unit": "ui.toast", "in": { "title": "脚本失败", "text": "${stderr}", "durationMs": 12000 } } ] },
     { "unit": "ui.toast", "in": { "text": "完成：${stdout}", "durationMs": 6000 } }
   ]

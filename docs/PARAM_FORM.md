@@ -107,15 +107,19 @@ new InputSpec("operation", "操作", ValueKind.text, InputEditor.enumList,
 ### 4.3 例外：布尔 / 跨键条件
 
 旧 `VisibleWhen` 里绝大多数驱动键是枚举（`operation` / `mode` / `region` / `source` /
-`method`），迁到 `OptionParams`；剩下 5 处（4 类）保留 `VisibleWhen` 作为附加条件：
+`method`），迁到 `OptionParams`；剩下 3 处（3 类）保留 `VisibleWhen` 作为附加条件：
 
 - `input.mouse` 的 `steps` / `stepMs`：`gradual == true || operation == 'drag'`
 - `file.selectedFiles` 的 `waitMs`：`useClipboardFallback == true`（高级参数）
 - 程序 / 应用类动作单元的 `keepWindow`：`capture == false`
-- `flow.if` / `flow.while` 的 `right`：由 `Compare.BinaryOps` 生成，保持 `VisibleWhen`
 
-`flow.if` 的 `right` 仍由 `Compare.Ops` / `Compare.BinaryOps` 两个数组一起决定，不迁到
-`OptionParams`（它同时驱动摘要与静态校验，单独迁会拆散同一份语义）。
+**条件不再是参数**（2026-12-01）：`flow.if` / `flow.while` 的条件搬进步骤自己的
+`Step.When`（`ConditionSet`：`match` + `rows`，见 `docs/ACTION_SYSTEM.md` §3.4），
+`in` 里不再有 `left` / `op` / `right` / `negate`。条件编辑器是独立的
+`Views/ActionEditor/ConditionSetView`（`UnitSpec.Conditioned` 为真时由
+`StepFormView` 挂上去），参数表单不再为它们生成「右值行」；条件三行的声明
+（`ConditionSpecs.Left/Op/Right`）与 `Compare.Ops` / `Compare.BinaryOps` 仍然只有一份，
+编辑器与知识包共用。
 
 ### 4.4 声明校验
 

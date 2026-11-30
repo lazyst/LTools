@@ -516,6 +516,7 @@ public sealed class ActionEngine
             ValidateSteps(step.Body);
             ValidateSteps(step.Then);
             ValidateSteps(step.Else);
+            foreach (Branch branch in step.Elif) ValidateSteps(branch.Steps);
         }
     }
 

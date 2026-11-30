@@ -350,10 +350,14 @@ public partial class ActionEditorWindow
     {
         if (ReferenceEquals(step.Then, list) || ReferenceEquals(step.Else, list)
             || ReferenceEquals(step.Body, list)) return true;
+        foreach (Branch branch in step.Elif)
+            if (ReferenceEquals(branch.Steps, list)) return true;
 
         foreach (var child in step.Then) if (ContainsList(child, list)) return true;
         foreach (var child in step.Else) if (ContainsList(child, list)) return true;
         foreach (var child in step.Body) if (ContainsList(child, list)) return true;
+        foreach (Branch branch in step.Elif)
+            foreach (Step child in branch.Steps) if (ContainsList(child, list)) return true;
 
         return false;
     }

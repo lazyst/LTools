@@ -90,20 +90,236 @@ internal static class Program
         menu.IsOpen = false;
         dialog.Close();
 
-        // ——— 条件表单：右值行按比较方式收起，构造不抛 ———
-        Step cond = new() { Unit = "flow.if" };
-        cond.In["left"] = StepArg.FromVar("x");
-        cond.In["op"] = StepArg.FromText("isEmpty");
-        var condDialog = new StepEditorDialog(cond);
-        condDialog.Show();
-        condDialog.UpdateLayout();
-        var fields = FindAll<ValueField>(condDialog);
-        Check(fields.Count > 0, "条件表单也建得出来");
-        Check(fields.All(f => f.Value.Kind != StepArgKind.variable
-                             || f.Value.VariablePath == "x"), "参数读回不串值");
-        condDialog.Close();
+        // ——— 条件组编辑器：多行 / 组合方式 / 一元判断收起右值 ———
+        ConditionFormSection();
 
         DrawerSection();
+        DrawerConditionSection();
+        ElifSection();
+    }
+
+    /// <summary>参数抽屉里的条件组：改完保存要写回步骤（不是只改表单里的副本）。</summary>
+    private static void DrawerConditionSection()
+    {
+        var program = new ActionProgram { Name = "条件抽屉" };
+        var chain = new Step { Unit = "flow.if" };
+        chain.When.Rows.Add(ConditionRow.Of(StepArg.FromVar("x"), "equals", StepArg.FromText("a")));
+        chain.Then.Add(new Step { Unit = "flow.delay", In = { ["ms"] = StepArg.FromNumber(10) } });
+        program.Steps.Add(chain);
+
+        var editor = new ActionEditorWindow("冒烟", new ActionDto { Name = "条件抽屉", Program = program });
+        editor.Show();
+        editor.UpdateLayout();
+
+        // 编辑器自己复制了一份动作（_program），抽屉里的步骤是那一份
+        var live = (ActionProgram?)Field(editor, "_program");
+        Check(live?.Steps.Count == 1, "编辑器里有这一步");
+        if (live == null) { editor.Close(); return; }
+
+        Call(editor, "OpenRootEdit", live.Steps[0], live.Steps, 0);
+        editor.UpdateLayout();
+
+        var host = (ContentControl?)Field(editor, "DrawerHost");
+        var form = host?.Content as StepFormView;
+        Check(form != null, "抽屉里放的是参数表单");
+        var view = form == null ? null : FindFirst<ConditionSetView>(form);
+        Check(view != null, "「如果」的参数抽屉里有条件编辑器");
+
+        if (view != null)
+        {
+            var matchBox = (ComboBox?)view.FindName("MatchBox");
+            if (matchBox != null) matchBox.SelectedIndex = 1;
+
+            var add = (Button?)view.FindName("AddButton");
+            add?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+            var rowsHost = (Panel?)view.FindName("RowsHost");
+            if (rowsHost?.Children.Count == 2 && rowsHost.Children[1] is Grid added)
+            {
+                if (added.Children[0] is ValueField left) left.Value = StepArg.FromVar("y");
+            }
+        }
+
+        editor.UpdateLayout();
+        if (form != null) Call(form, "Ok_Click", form, new RoutedEventArgs());
+        editor.UpdateLayout();
+
+        Check(live.Steps[0].When.Rows.Count == 2,
+            $"保存后两行条件写回步骤（实际 {live.Steps[0].When.Rows.Count}）");
+        Check(live.Steps[0].When.Match == ConditionMatch.any, "组合方式写回步骤");
+        Check(host?.Content == null, "保存后抽屉收起");
+
+        editor.GetType().GetField("_saved", Any)?.SetValue(editor, true);
+        editor.Close();
+    }
+
+    /// <summary>
+    /// 条件组（<see cref="ConditionSetView"/>）：一支「如果」可以是多行条件 + 全部/任一满足，
+    /// 一元判断不显示右值，空白行保存时丢掉。
+    /// </summary>
+    private static void ConditionFormSection()
+    {
+        var set = new ConditionSet();
+        set.Rows.Add(ConditionRow.Of(StepArg.FromVar("x"), "greaterOrEqual", StepArg.FromNumber(1)));
+        set.Rows.Add(ConditionRow.Of(StepArg.FromVar("x"), "lessOrEqual", StepArg.FromNumber(10)));
+
+        var step = new Step { Unit = "flow.if" };
+        step.When.CopyFrom(set);
+
+        var dialog = new StepEditorDialog(step);
+        dialog.Show();
+        dialog.UpdateLayout();
+
+        var view = FindFirst<ConditionSetView>(dialog);
+        Check(view != null, "条件组编辑器建得出来");
+        if (view == null)
+        {
+            dialog.Close();
+            return;
+        }
+
+        var rowsHost = (Panel?)view.FindName("RowsHost");
+        var matchHost = (FrameworkElement?)view.FindName("MatchHost");
+        var matchBox = (ComboBox?)view.FindName("MatchBox");
+        Check(rowsHost?.Children.Count == 2, $"两行条件（实际 {rowsHost?.Children.Count}）");
+        Check(matchHost?.Visibility == Visibility.Visible, "两行以上才显示组合方式");
+        Check(matchBox?.SelectedIndex == 0, "默认「全部满足」");
+
+        // 每行 = 左值 / 比较方式 / 右值 / 取反 / 删除
+        var fields = FindAll<ValueField>(dialog);
+        Check(fields.Count == 4, $"两行共四个值字段（实际 {fields.Count}）");
+        Check(fields.All(f => f.Value.Kind != StepArgKind.variable
+                             || f.Value.VariablePath == "x"), "左值 / 右值读回不串值");
+
+        // 第一行改成「为真」：右值收起
+        var firstRow = (Grid?)rowsHost!.Children[0];
+        var opBox = (ComboBox?)firstRow?.Children[1];
+        Check(opBox != null, "每行有比较方式下拉");
+        if (opBox != null)
+        {
+            foreach (object item in opBox.Items)
+            {
+                if (item is ComboBoxItem { Tag: "isTrue" }) opBox.SelectedItem = item;
+            }
+        }
+
+        dialog.UpdateLayout();
+        var firstRight = (ValueField?)firstRow?.Children[2];
+        Check(firstRight?.Visibility == Visibility.Collapsed, "一元判断不显示右值");
+
+        // 组合方式切到「任一满足」+ 再加一行
+        if (matchBox != null) matchBox.SelectedIndex = 1;
+        var addButton = (Button?)view.FindName("AddButton");
+        addButton?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        dialog.UpdateLayout();
+        Check(rowsHost.Children.Count == 3, "「＋ 再加一个条件」真的加了一行");
+
+        // 新加的一行填上左值（不填就是空行，保存时会被丢掉）
+        var thirdRow = (Grid?)rowsHost.Children[2];
+        var thirdLeft = (ValueField?)thirdRow?.Children[0];
+        if (thirdLeft != null) thirdLeft.Value = StepArg.FromVar("y");
+
+        var output = new ConditionSet();
+        view.Sync(output);
+        Check(output.Match == ConditionMatch.any, "组合方式写回条件组");
+        Check(output.Rows.Count == 3, "三行都写回");
+        Check(output.Rows[0].Right == null, "一元判断不写右值");
+        Check(output.Rows[1].Right is { } r && Math.Abs(r.Literal.AsNumber() - 10) < 0.001,
+            "第二行的右值保留");
+
+        // 空行（没填左值 / 右值）保存时丢掉
+        if (thirdLeft != null) thirdLeft.Value = StepArg.FromText("");
+        output.Rows.Clear();
+        view.Sync(output);
+        Check(output.Rows.Count == 2, "完全没填的行保存时丢掉");
+
+        dialog.Close();
+    }
+
+    /// <summary>
+    /// 「否则如果」：编辑器里每一支是**一行标记**（双击改条件）+ 缩进在它下面的子步骤；
+    /// 只改条件的那扇框（<c>conditionOnly</c>）不该出现输出与失败策略 / 延迟这些步骤选项。
+    /// </summary>
+    private static void ElifSection()
+    {
+        var program = new ActionProgram { Name = "否则如果冒烟" };
+
+        Step chain = new() { Unit = "flow.if" };
+        chain.When.Rows.Add(ConditionRow.Of(StepArg.FromVar("x"), "equals", StepArg.FromText("a")));
+        chain.Then.Add(Step.Of("flow.set").WithText("name", "flag").WithText("value", "A"));
+
+        var elif = new Branch();
+        elif.When.Rows.Add(ConditionRow.Of(StepArg.FromVar("x"), "equals", StepArg.FromText("b")));
+        elif.Steps.Add(Step.Of("flow.set").WithText("name", "flag").WithText("value", "B"));
+        chain.Elif.Add(elif);
+
+        chain.Else.Add(Step.Of("flow.set").WithText("name", "flag").WithText("value", "C"));
+        program.Steps.Add(chain);
+
+        var editor = new ActionEditorWindow("冒烟", new ActionDto { Name = "否则如果冒烟", Program = program });
+        editor.Show();
+        editor.UpdateLayout();
+        Call(editor, "ReloadRows", (object?)null);
+        editor.UpdateLayout();
+
+        var list = (ListBox?)Field(editor, "StepList");
+        Check(list != null, "编辑器有步骤列表");
+        List<StepRow> rows = list?.Items.Cast<StepRow>().ToList() ?? new();
+        Check(rows.Count == 7,
+            $"如果 + 3 步 + 3 行标记（实际 {rows.Count} 行：{string.Join(" | ", rows.Select(r => r.MarkerText.Length > 0 ? r.MarkerText : r.Title))}）");
+
+        StepRow? marker = rows.FirstOrDefault(r => r.IsMarker && r.Branch != null);
+        Check(marker != null, "「否则如果」是一行标记（不是普通步骤）");
+        Check(marker?.MarkerText.Contains("否则如果", StringComparison.Ordinal) == true,
+            $"标记行写着「否则如果」（实际「{marker?.MarkerText}」）");
+        Check(marker?.MarkerText.Contains("b", StringComparison.Ordinal) == true,
+            "标记行带着这一支自己的条件");
+        Check(ReferenceEquals(marker?.BranchOwner, (Field(editor, "_program") as ActionProgram)?.Steps[0]),
+            "标记行认得出自己属于哪个「如果」");
+
+        StepRow? child = rows.FirstOrDefault(r =>
+            r.Step != null && r.Step.In.TryGetValue("value", out StepArg? v) && v.Literal.AsText() == "B");
+        Check(child != null, "这一支的子步骤也列出来了");
+        Check(child?.Depth == 1, $"子步骤缩进在标记下面（实际深度 {child?.Depth}）");
+        Check(rows.Any(r => r.IsMarker && r.MarkerText == "结束如果"), "链尾还有「结束如果」");
+
+        Check(rows[0].CanAddElif && rows[0].AddElifVisibility == Visibility.Visible,
+            "「如果」行有行内「＋」入口（不用记右键菜单）");
+        Check(!rows[1].CanAddElif && rows[1].AddElifVisibility == Visibility.Collapsed,
+            "普通步骤没有「＋」入口");
+        Check(list != null && FindAll<Button>(list).Any(b =>
+                (b.ToolTip as string)?.Contains("否则如果", StringComparison.Ordinal) == true),
+            "「＋」按钮真的在列表里，悬停写明是「否则如果」");
+
+        Call(editor, "CollapseAll");
+        editor.UpdateLayout();
+        List<StepRow> folded = list?.Items.Cast<StepRow>().ToList() ?? new();
+        Check(folded.Count == 1 && folded[0].IsCollapsed, "折叠后只剩一行（子步骤与整条分支链都收起来）");
+        Check((Field(editor, "StepCountText") as TextBlock)?.Text == "4 步",
+            "折叠不影响步数统计（如果 + 3 支各 1 步）");
+
+        // 只改条件：没有输入 / 输出 / 失败策略 / 延迟 / 重试这些步骤选项
+        var draft = new Step { Unit = "flow.if" };
+        draft.When.Rows.Add(ConditionRow.Of(StepArg.FromVar("x"), "equals", StepArg.FromText("b")));
+
+        var dialog = new StepEditorDialog(draft, conditionOnly: true);
+        dialog.Show();
+        dialog.UpdateLayout();
+
+        var form = FindFirst<StepFormView>(dialog);
+        Check(form != null, "条件框里放的是参数表单");
+        Check((Field(form!, "OutputSection") as FrameworkElement)?.Visibility == Visibility.Collapsed,
+            "条件框不显示输出");
+        Check((Field(form!, "OptionSection") as FrameworkElement)?.Visibility == Visibility.Collapsed,
+            "条件框不显示失败策略 / 延迟 / 重试");
+        Check(FindAll<ValueField>(dialog).Count >= 2 && FindAll<ComboBox>(dialog).Any(),
+            "条件的左值 / 比较方式 / 右值都在");
+
+        dialog.Close();
+
+        editor.GetType()
+            .GetField("_saved", Any)?.SetValue(editor, true);   // 关窗不再问「要不要保存」
+        editor.Close();
     }
 
     /// <summary>参数抽屉：开一步、改完保存 → 写回原位并收起（内联层删掉之后只剩一层）。</summary>

@@ -254,6 +254,7 @@ internal static partial class AiToolHandlers
             ["category"] = spec.Category,
             ["kind"] = spec.Kind.ToString(),
             ["body"] = spec.Body.ToString(),
+            ["conditions"] = spec.Conditioned,
             ["dynamicInputs"] = spec.DynamicInputs,
             ["description"] = spec.Description,
             ["inputs"] = spec.Inputs.Select(input => new Dictionary<string, object?>

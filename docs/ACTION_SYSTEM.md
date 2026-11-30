@@ -224,7 +224,9 @@ interface IStepUnit {
       ] },
 
     { "unit": "flow.if",
-      "in": { "left": { "var": "n" }, "op": "greater", "right": 0 },
+      "when": { "match": "all", "rows": [
+        { "left": { "var": "n" }, "op": "greaterOrEqual", "right": 1 },
+        { "left": { "var": "n" }, "op": "lessOrEqual", "right": 10 } ] },
       "then": [ { "unit": "ui.toast", "in": { "text": "已整理 ${n} 个文件" } } ] }
   ]
 }
@@ -233,6 +235,12 @@ interface IStepUnit {
 参数值两态：`"字面量"`（含 `${}` 模板）/ `{ "var": "name" }`。
 比 Quicker 的 `{value}/{varKey}` 多一个「裸字符串即字面量」的写法，手写配置更省事。
 （第三种「内联取值」`{ "unit": … }` 已移除：要取值就写成一步、`out` 到变量。）
+
+**条件组（`when`）**：`flow.if` / `flow.while` 的条件不是参数，而是步骤自己的 `when`：
+`{"match": "all|any", "rows": [{"left", "op", "right", "negate"}]}`。`match` 省略 = `all`（且），
+`any` = 任一满足（或）；一元判断（`isEmpty` / `isTrue` / `found` …）不写 `right`；`negate` 取反该行。
+多行覆盖「数值范围」这类条件；`A 且 (B 或 C)` 用嵌套的 `flow.if`（条件组刻意不做嵌套分组）。
+`elif` 的每一支同样是条件组（`{"when": {...}, "steps": [...]}`）。
 
 ### 3.5 子动作（函数）
 
@@ -335,7 +343,7 @@ sealed class SubActionDef {
 | | `screen.findText` 找文字 → 对象（同上；`match=exact` 只认完整的词） | Probe.textSearch |
 | | `screen.pixel` 取色 → 对象 | Probe.color |
 | **流程** | `flow.set` 赋值/追加 | FlowNode.set |
-| | `flow.if` 条件（then/else） | FlowNode.if |
+| | `flow.if` 条件（then/elif/else，条件是 `when` 里的条件组） | FlowNode.if |
 | | `flow.repeat` / `flow.forEach` / `flow.while` 循环 | FlowNode.loop |
 | | `flow.break` / `flow.continue` / `flow.stop` / `flow.delay` | 同名节点 / DelayMs |
 | | `flow.lastError` 最近一次错误 | RunContext.LastError |
@@ -406,9 +414,9 @@ Excel COM 那类）不做——那些用「运行脚本」或外部工具接，�
 | `ActionDto { Type=launchApp, Target, Args, Workdir }` | `steps:[{unit:"app.launch", in:{target,args,workdir}}]` |
 | `openFile / openFolder / openUrl` | `file.openFile` / `file.explorer`（`operation=open`） / `web.open`；旧的三合一 `file.open` 已整体退役 |
 | `composite.Steps[]`（内嵌快照） | 逐个铺平成 `steps[]`；`OnFail` → 步骤的 `onFail` |
-| `composite.Flow[]` | `flow.*` 动作单元；`Then/Else/Body` → `then/else/body` |
+| `composite.Flow[]` | `flow.*` 动作单元；`Then/Elif/Else/Body` → `then/elif/else/body` |
 | `Probe`（条件 / set 右值） | 字面量 / `{var}` / 内联 Pure 动作单元 `{unit, in}` |
-| `Condition` | `flow.if` / `flow.while` 的 `left` / `op` / `right` / `negate` |
+| `Condition` | `flow.if` / `flow.while` 的 `when`（条件组：`match` = `all` / `any` + `rows`，每行 `left` / `op` / `right` / `negate`） |
 | `Condition.Bind` | 先 `flow.set` 存进变量，条件改用 `{var}` |
 | `ActionDto.OutputVar` | 该步骤 `out: { "value": 变量 }` |
 | `VarValue` 的 `X/Y/W/H/Score/File` | 对象成员 `x/y/w/h/score/file` |

@@ -110,8 +110,17 @@ internal static class ModelSuite
         loop.Body.Add(Step.Of("test.echo").WithText("text", "${cur}").Output("text", "last"));
         loop.Then.Add(Step.Of("flow.break"));
 
-        Step choice = Step.Of("flow.if").With("left", StepArg.FromText("a")).WithText("op", "isEmpty");
+        Step choice = Step.Of("flow.if");
+        choice.When.Match = ConditionMatch.any;
+        choice.When.Rows.Add(ConditionRow.Of(StepArg.FromText("a"), "isEmpty"));
+        choice.When.Rows.Add(ConditionRow.Of(StepArg.FromVar("b"), "equals", StepArg.FromNumber(2), negate: true));
         choice.Else.Add(Step.Of("flow.set").WithText("name", "x").WithText("value", "1"));
+
+        var elif = new Branch();
+        elif.When.Rows.Add(ConditionRow.Of(StepArg.FromText("b"), "equals", StepArg.FromText("c")));
+        elif.Steps.Add(Step.Of("flow.set").WithText("name", "x").WithText("value", "2"));
+        choice.Elif.Add(elif);
+
         program.Steps.Add(loop);
         program.Steps.Add(choice);
 
@@ -125,6 +134,13 @@ internal static class ModelSuite
         Check.Equal(1, back.Steps[0].Body.Count, "循环体");
         Check.Equal(1, back.Steps[0].Then.Count, "条件分支（then）");
         Check.Equal(1, back.Steps[1].Else.Count, "条件分支（else）");
+        Check.Equal(1, back.Steps[1].Elif.Count, "条件分支（elif）");
+        Check.Equal(ConditionMatch.any, back.Steps[1].When.Match, "组合方式");
+        Check.Equal(2, back.Steps[1].When.Rows.Count, "条件行数");
+        Check.Equal("b", back.Steps[1].When.Rows[1].Left?.VariablePath, "条件左值（变量引用）");
+        Check.True(back.Steps[1].When.Rows[1].Negate, "条件取反");
+        Check.Equal("c", back.Steps[1].Elif[0].When.Rows[0].Right?.Literal.AsText(), "否则如果的条件");
+        Check.Equal(1, back.Steps[1].Elif[0].Steps.Count, "否则如果的子步骤");
         Check.Equal(FailMode.@continue, back.Steps[0].OnFail, "失败策略");
         Check.Equal(20, back.Steps[0].DelayMs, "步骤延迟");
         Check.Equal(2, back.Steps[0].Retry, "重试次数");

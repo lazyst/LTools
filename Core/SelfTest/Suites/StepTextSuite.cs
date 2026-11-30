@@ -11,6 +11,8 @@ internal static class StepTextSuite
     public static void Register(List<SelfTestCase> cases)
     {
         cases.Add(new("steptext", "完整往返", RoundTrip));
+        cases.Add(new("steptext", "否则如果往返与顺序", ElifRoundTrip));
+        cases.Add(new("steptext", "多行条件与 and / or", ConditionsRoundTrip));
         cases.Add(new("steptext", "缩进错误报行号", IndentError));
         cases.Add(new("steptext", "孤立的否则", OrphanElse));
         cases.Add(new("steptext", "注释与空行忽略", CommentsIgnored));
@@ -32,15 +34,132 @@ internal static class StepTextSuite
         Check.Contains(text, "@retryDelay=800", "重试间隔应写成属性");
         Check.Contains(text, "@disabled", "跳过应写成属性");
         Check.Contains(text, "\n  ", "子步骤应缩进");
+        Check.Contains(text, "left=\"a\" op=\"equals\" right=\"b\"", "条件写在步骤同一行");
 
         Check.True(StepText.TryParse(text, out List<Step> back, out string? error), "应能读回：" + error);
         Check.Equal(text, StepText.Write(back), "读回再写出应与原文一字不差");
         Check.Equal(4, back.Count, "顶层步骤数");
         Check.Equal(1, back[0].Then.Count, "满足时分支");
         Check.Equal(1, back[0].Else.Count, "否则分支");
+        Check.Equal(1, back[0].When.Rows.Count, "条件行读回");
+        Check.Equal(ConditionMatch.all, back[0].When.Match, "单个条件默认全部满足");
+        Check.Equal("b", back[0].When.Rows[0].Right?.Literal.AsText(), "条件右值原样返回");
         Check.Equal("带 \"引号\" 与\n换行", back[1].Note, "备注里的引号与换行应原样返回");
         Check.Equal(StepArgKind.variable, back[3].In["value"].Kind, "变量引用应保留");
         Check.Equal("v", back[3].In["value"].VariablePath, "变量名应原样返回");
+    }
+
+    private static void ElifRoundTrip()
+    {
+        string text = string.Join('\n',
+            "flow.if left=${a} op=equals right=1",
+            "  flow.set name=flag value=A",
+            "elif left=${a} op=equals right=2",
+            "  flow.set name=flag value=B",
+            "else",
+            "  flow.set name=flag value=C");
+
+        Check.True(StepText.TryParse(text, out List<Step> steps, out string? error),
+            "否则如果应能解析：" + error);
+        Check.Equal(1, steps.Count, "解析出一个如果");
+        Check.Equal(1, steps[0].Then.Count, "满足时 1 步");
+        Check.Equal(1, steps[0].Elif.Count, "一条否则如果");
+        Check.Equal(1, steps[0].Elif[0].Steps.Count, "否则如果 1 步");
+        Check.Equal(1, steps[0].Else.Count, "否则 1 步");
+        Check.Equal("2", steps[0].Elif[0].When.Rows[0].Right?.Literal.AsText(), "否则如果的条件跟着那一支");
+        Check.Equal(ConditionMatch.all, steps[0].When.Match, "没写连接词 = 全部满足");
+
+        string written = StepText.Write(steps);
+        Check.Contains(written, "elif left=${a}", "写出来带 elif 头");
+        Check.True(StepText.TryParse(written, out List<Step> twice, out string? againError),
+            "写出来的还能读回来：" + againError);
+        Check.Equal(written, StepText.Write(twice), "写 → 读 → 写 应稳定");
+
+        // 顺序：else 之后不能再有 elif
+        bool late = StepText.TryParse(string.Join('\n',
+            "flow.if left=${a} op=equals right=1",
+            "  flow.set name=flag value=A",
+            "else",
+            "  flow.set name=flag value=E",
+            "elif left=${a} op=equals right=2"), out _, out string? lateError);
+        Check.False(late, "else 后面的 elif 应报错");
+        Check.Contains(lateError, "elif");
+        // 只有循环体的单元不能带否则如果
+        bool loop = StepText.TryParse(string.Join('\n',
+            "flow.repeat count=2",
+            "  flow.set name=flag value=A",
+            "elif left=${a} op=equals right=2"), out _, out string? loopError);
+        Check.False(loop, "循环单元后面的 elif 应报错");
+        Check.Contains(loopError, "否则如果");
+
+        // 嵌套：一支「否则如果」里再放一个带「否则如果」的「如果」
+        string nested = string.Join('\n',
+            "flow.if left=${a} op=equals right=1",
+            "  flow.set name=flag value=A",
+            "elif left=${a} op=equals right=2",
+            "  flow.if left=${b} op=equals right=1",
+            "    flow.set name=flag value=B1",
+            "  elif left=${b} op=equals right=2",
+            "    flow.set name=flag value=B2",
+            "  else",
+            "    flow.set name=flag value=B3");
+        Check.True(StepText.TryParse(nested, out List<Step> inner, out string? nestedError),
+            "嵌套的否则如果应能解析：" + nestedError);
+        Step? innerIf = inner.Count == 1 && inner[0].Elif.Count == 1
+            ? inner[0].Elif[0].Steps.FirstOrDefault() : null;
+        Check.Equal("flow.if", innerIf?.Unit ?? "", "里层是一个「如果」");
+        Check.Equal(1, innerIf?.Elif.Count ?? -1, "里层的否则如果挂在里层「如果」上（不是外层）");
+        Check.True(StepText.TryParse(StepText.Write(inner), out List<Step> twiceInner, out string? againError2),
+            "嵌套的写出来还能读回来：" + againError2);
+        Check.Equal(StepText.Write(inner), StepText.Write(twiceInner), "嵌套写 → 读 → 写 应稳定");
+    }
+
+    /// <summary>多行条件：and / or 连同条件行、取反、以及和普通参数共存。</summary>
+    private static void ConditionsRoundTrip()
+    {
+        string text = string.Join('\n',
+            "flow.if left=${count} op=greaterOrEqual right=1 and left=${count} op=lessOrEqual right=10",
+            "  flow.set name=flag value=in",
+            "elif left=${mode} op=equals right=retry or left=${count} op=greater right=99",
+            "  flow.set name=flag value=retry",
+            "else",
+            "  flow.set name=flag value=out");
+
+        Check.True(StepText.TryParse(text, out List<Step> steps, out string? error),
+            "多行条件应能解析：" + error);
+        Check.Equal(2, steps[0].When.Rows.Count, "if 有两行条件");
+        Check.Equal(ConditionMatch.all, steps[0].When.Match, "and = 全部满足");
+        Check.Equal(2, steps[0].Elif[0].When.Rows.Count, "否则如果也有两行条件");
+        Check.Equal(ConditionMatch.any, steps[0].Elif[0].When.Match, "or = 任一满足");
+        Check.Equal("lessOrEqual", steps[0].When.Rows[1].Op, "第二行的比较方式");
+
+        string written = StepText.Write(steps);
+        Check.Contains(written, " and ", "写出用 and 连接");
+        Check.Contains(written, " or ", "写出用 or 连接");
+        Check.True(StepText.TryParse(written, out List<Step> twice, out string? again),
+            "写出来的还能读回来：" + again);
+        Check.Equal(written, StepText.Write(twice), "写 → 读 → 写 应稳定");
+
+        // 混用 and / or 直接报错，提示拆成嵌套
+        bool mixed = StepText.TryParse(
+            "flow.if left=${a} op=equals right=1 and left=${b} op=equals right=2 or left=${c} op=equals right=3",
+            out _, out string? mixedError);
+        Check.False(mixed, "and / or 混用应报错");
+        Check.Contains(mixedError, "嵌套");
+
+        // 取反跟着那一行
+        Check.True(StepText.TryParse("flow.if left=${a} op=equals right=1 negate=true",
+                out List<Step> negated, out string? negateError),
+            "取反应能解析：" + negateError);
+        Check.True(negated[0].When.Rows.Count == 1 && negated[0].When.Rows[0].Negate, "negate 落在这一行");
+
+        // 条件循环：普通参数与条件可以共存（参数进 in，条件进 when）
+        Check.True(StepText.TryParse("flow.while intervalMs=100 left=${n} op=less right=4",
+                out List<Step> loops, out string? loopError),
+            "条件循环的写法：普通参数与条件共存：" + loopError);
+        Check.Equal(1, loops[0].When.Rows.Count, "条件进 when");
+        Check.True(loops[0].When.Rows[0].Right != null, "右值跟着条件");
+        Check.True(loops[0].In.ContainsKey("intervalMs"), "普通参数照旧进 in");
     }
 
     private static void IndentError()
@@ -171,10 +290,8 @@ internal static class StepTextSuite
     // ============ 工具 ============
     private static List<Step> Fixture()
     {
-        Step branch = Step.Of("flow.if")
-            .With("left", StepArg.FromText("a"))
-            .WithText("op", "equals")
-            .With("right", StepArg.FromText("b"));
+        Step branch = Step.Of("flow.if");
+        branch.When.Rows.Add(ConditionRow.Of(StepArg.FromText("a"), "equals", StepArg.FromText("b")));
         branch.Then.Add(Step.Of("flow.set").WithText("name", "v").WithText("value", "1"));
         branch.Else.Add(Step.Of("flow.set").WithText("name", "v").WithText("value", "2"));
 

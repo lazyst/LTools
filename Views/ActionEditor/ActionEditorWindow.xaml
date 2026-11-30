@@ -80,10 +80,11 @@
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="26"/>
                             <ColumnDefinition Width="26"/>
+                            <ColumnDefinition Width="26"/>
                         </Grid.ColumnDefinitions>
 
                         <!-- 选中指示：最左侧 3px 主色竖条（压在内边距上，不挤布局） -->
-                        <Border x:Name="AccentBar" Grid.ColumnSpan="9" Width="3"
+                        <Border x:Name="AccentBar" Grid.ColumnSpan="10" Width="3"
                                 HorizontalAlignment="Left" CornerRadius="1.5" Margin="-5,0,0,0"
                                 Background="Transparent" IsHitTestVisible="False" Panel.ZIndex="1"/>
 
@@ -154,11 +155,17 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
 
-                        <Button Grid.Column="7" Style="{StaticResource BtnGhost}" Content="✎" Padding="0"
+                        <!-- 「如果」才有：加一路「否则如果」（加在「否则」之前），加完直接改条件 -->
+                        <Button Grid.Column="7" Style="{StaticResource BtnGhost}" Content="＋" Padding="0"
+                                Width="24" Height="24" FontSize="{StaticResource FontSizeSecondary}"
+                                VerticalAlignment="Center" ToolTip="加一路「否则如果」（加在「否则」之前）"
+                                Visibility="{Binding AddElifVisibility}" Click="AddElif_Click"/>
+
+                        <Button Grid.Column="8" Style="{StaticResource BtnGhost}" Content="✎" Padding="0"
                                 Width="24" Height="24" FontSize="{StaticResource FontSizeSecondary}"
                                 VerticalAlignment="Center" ToolTip="编辑（双击行亦可）"
                                 Visibility="{Binding ButtonVisibility}" Click="EditStep_Click"/>
-                        <Button Grid.Column="8" Style="{StaticResource BtnGhost}" Content="✕" Padding="0"
+                        <Button Grid.Column="9" Style="{StaticResource BtnGhost}" Content="✕" Padding="0"
                                 Width="24" Height="24" FontSize="{StaticResource FontSizeHint}"
                                 VerticalAlignment="Center" ToolTip="删除（含子步骤）"
                                 Visibility="{Binding ButtonVisibility}" Click="DeleteStep_Click"/>

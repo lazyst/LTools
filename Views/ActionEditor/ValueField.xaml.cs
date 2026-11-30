@@ -10,6 +10,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using LTools.Views.Controls;
 using LTools.Core;
 using LTools.Core.Actions;
 using LTools.Features;
@@ -112,6 +113,25 @@ public partial class ValueField : UserControl
     /// <summary>可用来源；默认由 <see cref="Spec"/> 推。</summary>
     public PickerKind Pickers { get; private set; } =
         PickerKind.variable | PickerKind.clear;
+
+    /// <summary>
+    /// 紧凑行：不显示下面的状态说明行（条件行那种「一排三个控件」的排布用；
+    /// 该填什么仍挂在输入框的 ToolTip 上）。
+    /// </summary>
+    public bool Compact
+    {
+        set
+        {
+            StatusText.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
+            Box.ToolTip = value && _spec != null ? InputHint.Of(_spec) : null;
+        }
+    }
+
+    /// <summary>输入框的占位文字（紧凑行给「左值 / 右值」这种标签用）。</summary>
+    public string Placeholder
+    {
+        set => TextBoxPlaceholder.SetText(Box, value);
+    }
 
     /// <summary>期望类型；数字 / 开关的字面量按它转换。</summary>
     public ValueKind? Type { get; set; }

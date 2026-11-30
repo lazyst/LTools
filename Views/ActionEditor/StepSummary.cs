@@ -31,7 +31,7 @@ internal static class StepSummary
     {
         if (!StepRegistry.Default.TryGet(step.Unit, out var unit)) return "";
 
-        if (FlowUnits.Compare.IsConditionUnit(step.Unit)) return ConditionText(step);
+        if (unit.Spec.Conditioned) return ConditionText(step.When);
         if (step.Unit == "sub.run") return SubActionText(step);
         if (step.Unit == MacroAction.UnitKey) return MacroText(step);
         if (step.Unit == "input.sendKeys") return KeyText(step);
@@ -187,21 +187,39 @@ internal static class StepSummary
         && arg.Literal.Kind == ValueKind.text
         && arg.Literal.AsText().Length == 0;
 
-    private static string ConditionText(Step step)
+    /// <summary>
+    /// 一组条件的一行摘要：多行之间按组合方式用「且 / 或」连起来。
+    /// 空组（没填 / 刚加的一行）返回空串，别摘出「 等于」这种半截话。
+    /// </summary>
+    public static string ConditionText(ConditionSet set)
     {
-        string left = step.In.TryGetValue("left", out var l) ? ArgText(l) : "";
-        string op = step.In.TryGetValue("op", out var o) ? o.Literal.AsText() : "equals";
-        string right = step.In.TryGetValue("right", out var r) ? ArgText(r) : "";
+        var parts = new List<string>();
+        foreach (ConditionRow row in set.Rows)
+        {
+            string one = ConditionText(row);
+            if (one.Length > 0) parts.Add(one);
+        }
+
+        if (parts.Count == 0) return "";
+        string join = set.Match == ConditionMatch.any ? " 或 " : " 且 ";
+        return string.Join(join, parts);
+    }
+
+    /// <summary>一行比较的摘要（与「如果」第一支同一套写法）。</summary>
+    public static string ConditionText(ConditionRow row)
+    {
+        string left = ArgText(row.Left);
+        string op = (row.Op ?? "").Trim();
+        if (op.Length == 0) op = "equals";
+        string right = ArgText(row.Right);
         string label = OptionLabels.Of(op);
 
         string text = UnaryOps.Contains(op) || right.Length == 0
             ? $"{left} {label}"
             : $"{left} {label} {right}";
 
-        bool negate = step.In.TryGetValue("negate", out var n)
-            && n.Kind == StepArgKind.literal
-            && n.Literal.AsBool();
-        return negate ? "非（" + text + "）" : text;
+        if (left.Length == 0 && right.Length == 0) return "";
+        return row.Negate ? "非（" + text + "）" : text;
     }
 
     // —— VisibleWhen ——

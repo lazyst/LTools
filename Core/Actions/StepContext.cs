@@ -96,6 +96,15 @@ public sealed class StepContext
             Label.Length == 0 ? branchLabel : $"{Label} › {branchLabel}");
     }
 
+    /// <summary>执行一条「否则如果」分支（条件已判过）；路径与标签带上是第几支。</summary>
+    public void RunElif(IReadOnlyList<Step> steps, int number)
+    {
+        string label = $"否则如果 {number}";
+        Engine.RunSteps(steps, this,
+            $"{Path}/elif{number}",
+            Label.Length == 0 ? label : $"{Label} › {label}");
+    }
+
     /// <summary>
     /// 跑一轮循环体：「继续下一次」/「跳出循环」在这里收掉（不再往上冒）。
     /// </summary>

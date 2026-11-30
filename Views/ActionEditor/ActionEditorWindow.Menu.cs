@@ -65,6 +65,8 @@ public partial class ActionEditorWindow
         else if (row?.Step != null && row.Owner != null)
         {
             Item(menu, "编辑…", () => EditSelected(row), "Enter");
+            if (SpecOf(row.Step)?.Body == BodyKind.thenElse)
+                Item(menu, "加一路「否则如果」…", () => AddElif(row.Step!));
             menu.Items.Add(new Separator());
             Item(menu, "复制一份", DuplicateSelected, "Ctrl+D");
             Item(menu, "复制", CopySelected, "Ctrl+C");
@@ -88,7 +90,8 @@ public partial class ActionEditorWindow
                 ToggleDisabledSelected, "Space");
             menu.Items.Add(new Separator());
 
-            int children = row.Step.Body.Count + row.Step.Then.Count + row.Step.Else.Count;
+            int children = row.Step.Body.Count + row.Step.Then.Count + row.Step.Else.Count
+                           + row.Step.Elif.Sum(b => b.Steps.Count);
             if (children > 0)
             {
                 Item(menu, _collapsed.Contains(row.Step)
@@ -106,6 +109,13 @@ public partial class ActionEditorWindow
         else if (row?.Owner != null)
         {
             // 否则 / 结束如果 / 结束循环 / 空分支占位：只有「往这个位置加」有意义
+            if (row.Branch != null && row.BranchOwner != null)
+            {
+                Item(menu, "编辑这一支的条件…", () => EditElif(row.BranchOwner, row.Branch));
+                Item(menu, "删除这一支", () => DeleteElif(row.BranchOwner, row.Branch));
+                menu.Items.Add(new Separator());
+            }
+
             Item(menu, "粘贴到此处", () => PasteAt(row.Owner!, row.Index),
                 "Ctrl+V", _stepClipboard.Count > 0);
             Item(menu, "粘贴步骤（文本）到此处", PasteStepsFromText,
@@ -276,7 +286,8 @@ public partial class ActionEditorWindow
             .ToList();
 
         int withChildren = roots.Count(r =>
-            r.Step!.Body.Count + r.Step.Then.Count + r.Step.Else.Count > 0);
+            r.Step!.Body.Count + r.Step.Then.Count + r.Step.Else.Count
+            + r.Step.Elif.Sum(b => b.Steps.Count) > 0);
 
         string message = roots.Count == 1
             ? $"「{StepSummary.Title(roots[0].Step!)}」带有子步骤，会一起删除。"
@@ -310,6 +321,13 @@ public partial class ActionEditorWindow
     /// <summary><paramref name="ancestor"/> 的分支里（任意深度）有没有 <paramref name="candidate"/>。</summary>
     private static bool ContainsStep(Step ancestor, Step candidate)
     {
+        foreach (Branch branch in ancestor.Elif)
+        {
+            foreach (Step child in branch.Steps)
+            {
+                if (ReferenceEquals(child, candidate) || ContainsStep(child, candidate)) return true;
+            }
+        }
         foreach (Step child in ancestor.Then)
         {
             if (ReferenceEquals(child, candidate) || ContainsStep(child, candidate)) return true;

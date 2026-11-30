@@ -283,6 +283,18 @@ public sealed class StepRow
 
     public bool IsMarker { get; init; }
 
+    /// <summary>「否则如果」标记行对应的分支（普通标记行为 null）；双击它改条件。</summary>
+    public Branch? Branch { get; init; }
+
+    /// <summary>这个分支属于哪个「如果」步骤（删除 / 加支时用）。</summary>
+    public Step? BranchOwner { get; init; }
+
+    /// <summary>能加「否则如果」的块（只有「如果」）：行内给一个常驻的「＋」入口。</summary>
+    public bool CanAddElif { get; init; }
+
+    public Visibility AddElifVisibility =>
+        CanAddElif ? Visibility.Visible : Visibility.Collapsed;
+
     public bool IsPlaceholder { get; init; }
 
     public string MarkerText { get; init; } = "";

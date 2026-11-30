@@ -57,7 +57,11 @@ public partial class StepFormView
     private void FocusFirstEditor()
     {
         var first = _rows.FirstOrDefault(r => r.Host.Visibility == Visibility.Visible);
-        if (first == null) return;
+        if (first == null)
+        {
+            _conditions?.FocusFirst();
+            return;
+        }
 
         if (first.Editor.Field is { } value) value.FocusEditor();
         else if (first.Editor.Element is TextBox box) { box.Focus(); box.SelectAll(); }

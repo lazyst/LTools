@@ -175,6 +175,12 @@ public sealed class UnitSpec
     public BodyKind Body { get; init; } = BodyKind.none;
 
     /// <summary>
+    /// 这一种步骤带条件组（<see cref="Step.When"/>）：<c>flow.if</c> / <c>flow.while</c>。
+    /// 条件不是参数，所以不在 <see cref="Inputs"/> 里；编辑器凭这一位决定要不要画条件编辑器。
+    /// </summary>
+    public bool Conditioned { get; init; }
+
+    /// <summary>
     /// 允许步骤携带声明之外的参数（如「调用子动作」按输入变量名传值）。
     /// 这些参数照常求值，但不在 <see cref="Inputs"/> 里，编辑器需要另行生成表单。
     /// </summary>

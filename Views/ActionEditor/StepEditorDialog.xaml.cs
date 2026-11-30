@@ -24,14 +24,15 @@ public partial class StepEditorDialog : Window
 
     public StepEditorDialog(Step step,
         ActionProgram? program = null, Func<IEnumerable<string>>? variableNames = null,
-        string? resourceRoot = null, Func<IReadOnlyList<VariableInfo>>? variableInfos = null)
+        string? resourceRoot = null, Func<IReadOnlyList<VariableInfo>>? variableInfos = null,
+        bool conditionOnly = false)
     {
         InitializeComponent();
         WindowChromeHelper.FixMaximize(this);
 
-        Title = "编辑步骤";
+        Title = conditionOnly ? "编辑条件" : "编辑步骤";
 
-        _form = new StepFormView(step, program, variableNames, resourceRoot, variableInfos);
+        _form = new StepFormView(step, program, variableNames, resourceRoot, variableInfos, conditionOnly);
         _form.Saved += () => DialogResult = true;
         _form.Cancelled += () => DialogResult = false;
         FormHost.Content = _form;

@@ -127,7 +127,7 @@ public sealed class StepArg
 /// </summary>
 /// <remarks>
 /// 控制流不是节点图：<c>if</c> / 循环就是普通步骤，分支体放在 <see cref="Then"/> /
-/// <see cref="Else"/> / <see cref="Body"/> 里，编辑器和执行器都只处理一种递归。
+/// <see cref="Elif"/> / <see cref="Else"/> / <see cref="Body"/> 里，编辑器和执行器都只处理一种递归。
 /// </remarks>
 public sealed class Step
 {
@@ -143,17 +143,30 @@ public sealed class Step
     [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
     public Dictionary<string, string> Out { get; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// 条件组：只有 <c>flow.if</c> / <c>flow.while</c>（<see cref="UnitSpec.Conditioned"/>）用；
+    /// 其余单元是空组。条件和步骤参数无关，不放在 <see cref="In"/> 里。
+    /// </summary>
+    [JsonPropertyName("when")]
+    [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
+    public ConditionSet When { get; } = new();
+
     /// <summary>循环体。</summary>
     [JsonPropertyName("body")]
     [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
     public List<Step> Body { get; } = new();
 
-    /// <summary>条件为真。</summary>
+    /// <summary>条件为真（第一支）。</summary>
     [JsonPropertyName("then")]
     [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
     public List<Step> Then { get; } = new();
 
-    /// <summary>条件为假。</summary>
+    /// <summary>「否则如果…」：按顺序判定，第一个成立的执行；条件在 <see cref="Branch.When"/>。</summary>
+    [JsonPropertyName("elif")]
+    [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
+    public List<Branch> Elif { get; } = new();
+
+    /// <summary>条件为假（最后一支，可空）。</summary>
     [JsonPropertyName("else")]
     [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
     public List<Step> Else { get; } = new();
@@ -221,7 +234,7 @@ public sealed class Step
     public IEnumerable<Step> SelfAndDescendants()
     {
         yield return this;
-        foreach (var child in Body.Concat(Then).Concat(Else))
+        foreach (var child in Body.Concat(Then).Concat(Else).Concat(Elif.SelectMany(b => b.Steps)))
             foreach (var step in child.SelfAndDescendants())
                 yield return step;
     }
@@ -243,11 +256,35 @@ public sealed class Step
 
         foreach (var pair in In) clone.In[pair.Key] = pair.Value.Clone();
         foreach (var pair in Out) clone.Out[pair.Key] = pair.Value;
+        clone.When.CopyFrom(When);
 
         foreach (var child in Body) clone.Body.Add(child.Clone());
         foreach (var child in Then) clone.Then.Add(child.Clone());
+        foreach (Branch branch in Elif) clone.Elif.Add(branch.Clone());
         foreach (var child in Else) clone.Else.Add(child.Clone());
 
+        return clone;
+    }
+}
+
+/// <summary>
+/// 「否则如果…」的一支：条件组 + 子步骤（与「如果」本身同一套比较方式与组合方式）。
+/// </summary>
+public sealed class Branch
+{
+    [JsonPropertyName("when")]
+    [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
+    public ConditionSet When { get; } = new();
+
+    [JsonPropertyName("steps")]
+    [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
+    public List<Step> Steps { get; } = new();
+
+    public Branch Clone()
+    {
+        var clone = new Branch();
+        clone.When.CopyFrom(When);
+        foreach (Step step in Steps) clone.Steps.Add(step.Clone());
         return clone;
     }
 }
@@ -307,6 +344,13 @@ public sealed class StepArgConverter : JsonConverter<StepArg>
 
     public override void Write(Utf8JsonWriter writer, StepArg value, JsonSerializerOptions options)
     {
+        // 条件行里「不用的那一侧」是 null（一元判断没有右值），照实写 null 就行。
+        if (value == null)
+        {
+            writer.WriteNullValue();
+            return;
+        }
+
         switch (value.Kind)
         {
             case StepArgKind.variable:

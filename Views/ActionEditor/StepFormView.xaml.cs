@@ -73,7 +73,8 @@ public partial class StepFormView : UserControl
 
     public StepFormView(Step step,
         ActionProgram? program = null, Func<IEnumerable<string>>? variableNames = null,
-        string? resourceRoot = null, Func<IReadOnlyList<VariableInfo>>? variableInfos = null)
+        string? resourceRoot = null, Func<IReadOnlyList<VariableInfo>>? variableInfos = null,
+        bool conditionOnly = false)
     {
         InitializeComponent();
 
@@ -97,8 +98,21 @@ public partial class StepFormView : UserControl
             ? Visibility.Collapsed : Visibility.Visible;
 
         BuildInputs();
-        BuildOutputs();
-        BuildOptions();
+        if (_spec.Conditioned) BuildConditions();
+        else ConditionSection.Visibility = Visibility.Collapsed;
+
+        if (conditionOnly)
+        {
+            // 只改条件（「否则如果」那一支）：没有输入、输出，也没有失败策略 / 延迟 / 重试这些步骤选项。
+            Form.Visibility = Visibility.Collapsed;
+            OutputSection.Visibility = Visibility.Collapsed;
+            OptionSection.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            BuildOutputs();
+            BuildOptions();
+        }
 
         Loaded += (_, _) => FocusFirstEditor();
         PreviewKeyDown += StepFormView_PreviewKeyDown;

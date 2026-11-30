@@ -313,10 +313,14 @@ public partial class ActionEditorWindow
             if (ReferenceEquals(step.Then, target) || ReferenceEquals(step.Else, target)
                 || ReferenceEquals(step.Body, target))
                 return true;
+            foreach (Branch branch in step.Elif)
+                if (ReferenceEquals(branch.Steps, target)) return true;
 
             if (ContainsList(step.Then, target) || ContainsList(step.Else, target)
                 || ContainsList(step.Body, target))
                 return true;
+            foreach (Branch branch in step.Elif)
+                if (ContainsList(branch.Steps, target)) return true;
         }
 
         return false;

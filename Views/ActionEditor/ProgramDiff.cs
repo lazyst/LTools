@@ -168,7 +168,40 @@ internal static class ProgramDiff
             lines.Add(new DiffLine(DiffKind.changed, depth,
                 $"{title}：备注「{StepSummary.Quote(before.Note)}」→「{StepSummary.Quote(after.Note)}」"));
 
+        // 条件组（如果 / 条件循环）：整组写成一行摘要来比，多行与组合方式都在里面
+        if (spec?.Conditioned == true)
+        {
+            string was = StepSummary.ConditionText(before.When);
+            string now = StepSummary.ConditionText(after.When);
+            if (!string.Equals(was, now, StringComparison.Ordinal))
+            {
+                lines.Add(new DiffLine(DiffKind.changed, depth,
+                    $"{title}：条件 {Show(was)} → {Show(now)}"));
+            }
+        }
+
         CompareSteps(before.Then, after.Then, depth + 1, lines);
+        int elifs = Math.Max(before.Elif.Count, after.Elif.Count);
+        for (int i = 0; i < elifs; i++)
+        {
+            List<Step> left = i < before.Elif.Count ? before.Elif[i].Steps : new List<Step>();
+            List<Step> right = i < after.Elif.Count ? after.Elif[i].Steps : new List<Step>();
+
+            if (i >= before.Elif.Count)
+                lines.Add(new DiffLine(DiffKind.added, depth + 1, $"否则如果 {i + 1}：新增这一支"));
+            else if (i >= after.Elif.Count)
+                lines.Add(new DiffLine(DiffKind.removed, depth + 1, $"否则如果 {i + 1}：删掉这一支"));
+            else if (!string.Equals(
+                         StepSummary.ConditionText(before.Elif[i].When),
+                         StepSummary.ConditionText(after.Elif[i].When), StringComparison.Ordinal))
+            {
+                lines.Add(new DiffLine(DiffKind.changed, depth + 1,
+                    $"否则如果 {i + 1}：{StepSummary.ConditionText(before.Elif[i].When)} → " +
+                    StepSummary.ConditionText(after.Elif[i].When)));
+            }
+
+            CompareSteps(left, right, depth + 2, lines);
+        }
         CompareSteps(before.Else, after.Else, depth + 1, lines);
         CompareSteps(before.Body, after.Body, depth + 1, lines);
     }
@@ -233,6 +266,9 @@ internal static class ProgramDiff
 
     private static bool SameKey(string? a, string? b) =>
         string.Equals(a ?? "", b ?? "", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>空条件在差异里写成「还没有条件」，别留一段空白。</summary>
+    private static string Show(string text) => text.Length == 0 ? "（还没有条件）" : text;
 
     private static string DirectionName(VariableDirection direction) => direction switch
     {

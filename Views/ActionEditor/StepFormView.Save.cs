@@ -21,6 +21,16 @@ public partial class StepFormView
     private bool TrySave()
     {
         SyncStepArgs();
+        SyncConditions();
+
+        // 带条件的单元（如果 / 条件循环）：一行条件都没有就别关框，先填一行
+        if (_spec.Conditioned && _step.When.Rows.Count == 0)
+        {
+            ProblemText.Text = "还没有条件：至少填一行（左值 + 比较方式）";
+            ProblemText.ToolTip = ProblemText.Text;
+            ProblemText.Visibility = Visibility.Visible;
+            return false;
+        }
 
         var missing = new List<InputSpec>();
         foreach (var row in _rows)

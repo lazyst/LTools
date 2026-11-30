@@ -14,6 +14,8 @@ internal static class EngineSuite
         cases.Add(new("engine", "模板渲染变量与列表下标", TemplateRender));
         cases.Add(new("engine", "整串变量保留列表类型", WholeVariableKeepsType));
         cases.Add(new("engine", "如果否则分支", IfElse));
+        cases.Add(new("engine", "如果 / 否则如果 / 否则", IfElifElse));
+        cases.Add(new("engine", "条件组：范围 / 或 / 取反 / 循环", ConditionGroups));
         cases.Add(new("engine", "重复指定次数", Repeat));
         cases.Add(new("engine", "遍历列表项与下标", ForEach));
         cases.Add(new("engine", "条件循环", While));
@@ -96,10 +98,7 @@ internal static class EngineSuite
 
     private static void IfElse()
     {
-        Step hit = Step.Of("flow.if")
-            .With("left", StepArg.FromText("abc"))
-            .WithText("op", "equals")
-            .With("right", StepArg.FromText("abc"));
+        Step hit = Condition("abc", "equals", "abc");
         hit.Then.Add(Write("flag", "then"));
         hit.Else.Add(Write("flag", "else"));
 
@@ -107,16 +106,125 @@ internal static class EngineSuite
         Check.True(yes.Ok, "条件成立应成功：" + yes.Error);
         Check.Equal("then", yes.Variables["flag"].AsText(), "条件成立应走满足时分支");
 
-        Step miss = Step.Of("flow.if")
-            .With("left", StepArg.FromText("abc"))
-            .WithText("op", "equals")
-            .With("right", StepArg.FromText("abd"));
+        Step miss = Condition("abc", "equals", "abd");
         miss.Then.Add(Write("flag", "then"));
         miss.Else.Add(Write("flag", "else"));
 
         ActionRunResult no = Run(Program(miss));
         Check.True(no.Ok, "条件不成立应成功：" + no.Error);
         Check.Equal("else", no.Variables["flag"].AsText(), "条件不成立应走否则分支");
+    }
+
+    /// <summary>一串「如果 / 否则如果 / 否则」：按顺序判，第一个成立的执行。</summary>
+    private static void IfElifElse()
+    {
+        static Branch Arm(string value, string result)
+        {
+            var branch = new Branch();
+            branch.When.Rows.Add(ConditionRow.Of(
+                StepArg.FromText(value), "equals", StepArg.FromText(result)));
+            branch.Steps.Add(Write("flag", result));
+            return branch;
+        }
+
+        static Step Chain(string value)
+        {
+            Step step = Condition(value, "equals", "A");
+            step.Then.Add(Write("flag", "A"));
+            step.Elif.Add(Arm(value, "B"));
+            step.Elif.Add(Arm(value, "C"));
+            step.Else.Add(Write("flag", "none"));
+            return step;
+        }
+
+        ActionRunResult a = Run(Program(Chain("A")));
+        Check.True(a.Ok, "if/elif：A 应成功：" + a.Error);
+        Check.Equal("A", a.Variables["flag"].AsText(), "命中 if 那一支");
+
+        ActionRunResult b = Run(Program(Chain("B")));
+        Check.True(b.Ok, "if/elif：B 应成功：" + b.Error);
+        Check.Equal("B", b.Variables["flag"].AsText(), "走第一条否则如果");
+
+        ActionRunResult c = Run(Program(Chain("C")));
+        Check.True(c.Ok, "if/elif：C 应成功：" + c.Error);
+        Check.Equal("C", c.Variables["flag"].AsText(), "走第二条否则如果");
+
+        ActionRunResult other = Run(Program(Chain("Z")));
+        Check.True(other.Ok, "if/elif：都不命中应成功：" + other.Error);
+        Check.Equal("none", other.Variables["flag"].AsText(), "都不命中走否则");
+
+        // 没填比较方式的「否则如果」要明确报是哪一支，而不是含糊的引擎错误
+        Step broken = Condition("a", "equals", "b");
+        broken.Then.Add(Write("flag", "then"));
+        var empty = new Branch();
+        empty.When.Rows.Add(new ConditionRow { Left = StepArg.FromText("a") });
+        empty.Steps.Add(Write("flag", "elif"));
+        broken.Elif.Add(empty);
+        broken.Else.Add(Write("flag", "else"));
+
+        ActionRunResult bad = Run(Program(broken));
+        Check.True(!bad.Ok, "否则如果 没填比较方式应失败");
+        Check.Contains(bad.Error, "否则如果 1");
+    }
+
+    /// <summary>条件组：数值范围（且）、任一满足（或）、逐行取反。</summary>
+    private static void ConditionGroups()
+    {
+        static Step Range()
+        {
+            Step step = Step.Of("flow.if");
+            step.When.Rows.Add(ConditionRow.Of(StepArg.FromVar("count"), "greaterOrEqual", StepArg.FromNumber(1)));
+            step.When.Rows.Add(ConditionRow.Of(StepArg.FromVar("count"), "lessOrEqual", StepArg.FromNumber(10)));
+            step.Then.Add(Write("flag", "in"));
+            step.Else.Add(Write("flag", "out"));
+            return step;
+        }
+
+        static ActionProgram Ranged(int count) =>
+            Program(new[] { Var("count", ValueKind.number, Value.FromNumber(count)) }, Range());
+
+        ActionRunResult inRange = Run(Ranged(5));
+        Check.True(inRange.Ok, "范围判断应成功：" + inRange.Error);
+        Check.Equal("in", inRange.Variables["flag"].AsText(), "1 ≤ 5 ≤ 10 → 满足");
+
+        Check.Equal("out", Run(Ranged(11)).Variables["flag"].AsText(), "11 > 10 → 不满足");
+        Check.Equal("out", Run(Ranged(0)).Variables["flag"].AsText(), "0 < 1 → 不满足");
+
+        // 任一满足（或）：mode = any
+        static Step Any(string value)
+        {
+            Step step = Step.Of("flow.if");
+            step.When.Match = ConditionMatch.any;
+            step.When.Rows.Add(ConditionRow.Of(StepArg.FromText(value), "equals", StepArg.FromText("A")));
+            step.When.Rows.Add(ConditionRow.Of(StepArg.FromText(value), "equals", StepArg.FromText("B")));
+            step.Then.Add(Write("flag", "yes"));
+            step.Else.Add(Write("flag", "no"));
+            return step;
+        }
+
+        Check.Equal("yes", Run(Program(Any("A"))).Variables["flag"].AsText(), "或：命中第一行");
+        Check.Equal("yes", Run(Program(Any("B"))).Variables["flag"].AsText(), "或：命中第二行");
+        Check.Equal("no", Run(Program(Any("C"))).Variables["flag"].AsText(), "或：都不命中");
+
+        // 逐行取反 + 一元判断：count 不为空 且 不是 3
+        Step mixed = Step.Of("flow.if");
+        mixed.When.Rows.Add(ConditionRow.Of(StepArg.FromVar("count"), "isNotEmpty"));
+        mixed.When.Rows.Add(ConditionRow.Of(StepArg.FromVar("count"), "equals", StepArg.FromNumber(3), negate: true));
+        mixed.Then.Add(Write("flag", "ok"));
+        mixed.Else.Add(Write("flag", "bad"));
+
+        Check.Equal("ok", Run(Program(new[] { Var("count", ValueKind.number, Value.FromNumber(5)) }, mixed))
+            .Variables["flag"].AsText(), "取反：5 不是 3 → 满足");
+        Check.Equal("bad", Run(Program(new[] { Var("count", ValueKind.number, Value.FromNumber(3)) }, mixed))
+            .Variables["flag"].AsText(), "取反：3 是 3 → 不满足");
+    }
+
+    private static Step Condition(string left, string op, string? right = null)
+    {
+        Step step = Step.Of("flow.if");
+        step.When.Rows.Add(ConditionRow.Of(StepArg.FromText(left), op,
+            right == null ? null : StepArg.FromText(right)));
+        return step;
     }
 
     private static void Repeat()
@@ -156,9 +264,8 @@ internal static class EngineSuite
         VariableDef[] variables = { Var("go", ValueKind.@bool, Value.FromBool(true)) };
         FakeUnit mark = TestRegistry.Mark();
 
-        Step loop = Step.Of("flow.while")
-            .WithVar("left", "go")
-            .WithText("op", "isTrue");
+        Step loop = Step.Of("flow.while");
+        loop.When.Rows.Add(ConditionRow.Of(StepArg.FromVar("go"), "isTrue"));
         loop.Body.Add(Step.Of("test.mark"));
         loop.Body.Add(Write("go", "false"));
 
@@ -429,10 +536,7 @@ internal static class EngineSuite
         repeatWithDelay.DelayMs = 250;
 
         // 循环体里的「如果」配执行后等待：它是普通步骤，两轮各等一次。
-        Step bodyIf = Step.Of("flow.if")
-            .With("left", StepArg.FromText("a"))
-            .WithText("op", "equals")
-            .With("right", StepArg.FromText("a"));
+        Step bodyIf = Condition("a", "equals", "a");
         bodyIf.DelayMs = 250;
         bodyIf.Then.Add(Step.Of("test.mark"));
         Step repeatWithIf = Step.Of("flow.repeat").With("count", StepArg.FromNumber(2));
@@ -452,10 +556,8 @@ internal static class EngineSuite
             outputs: new[] { new OutputSpec("value", "值", ValueKind.number) },
             run: (ctx, args) => ctx.SetOutput("value", Value.FromNumber(args.Number("value") + 1)));
         Step whileInterval = Step.Of("flow.while")
-            .WithVar("left", "n")
-            .WithText("op", "less")
-            .With("right", StepArg.FromNumber(4))
             .With("intervalMs", StepArg.FromNumber(200));
+        whileInterval.When.Rows.Add(ConditionRow.Of(StepArg.FromVar("n"), "less", StepArg.FromNumber(4)));
         whileInterval.Body.Add(Step.Of("test.inc").WithVar("value", "n").Output("value", "n"));
 
         // 第一轮就跳出：一次间隔都不该等（间隔只发生在两轮之间）。

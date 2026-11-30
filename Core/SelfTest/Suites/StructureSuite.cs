@@ -13,7 +13,7 @@ internal static class StructureSuite
     {
         cases.Add(new("structure", "可见性：选项门槛与附加条件", Visibility));
         cases.Add(new("structure", "可见性：声明自检拦坏声明", VisibilityLint));
-        cases.Add(new("structure", "可见性：右值只给二元比较", ConditionRight));
+        cases.Add(new("structure", "条件：右值只给二元比较", ConditionRight));
         cases.Add(new("structure", "子步骤：声明之外的子列表", BodyRules));
         cases.Add(new("structure", "子步骤：位置与首条问题", BodyFirstProblem));
         cases.Add(new("structure", "子步骤：步骤文本解析拒绝", BodyStepText));
@@ -88,24 +88,30 @@ internal static class StructureSuite
     {
         StepRegistry.Default.TryGet("flow.if", out var unit);
         UnitSpec spec = unit.Spec;
-        InputSpec right = spec.Inputs.First(i => i.Key == "right");
 
-        Check.True(VisibleWhen.IsVisible(right, Args(("op", "equals")), spec), "等于：要右值");
-        Check.True(VisibleWhen.IsVisible(right, Args(("op", "regex")), spec), "正则：要右值");
-        Check.False(VisibleWhen.IsVisible(right, Args(("op", "isTrue")), spec), "为真：不要右值");
-        Check.False(VisibleWhen.IsVisible(right, Args(("op", "isEmpty")), spec), "为空：不要右值");
-        Check.True(VisibleWhen.IsVisible(right, Args(), spec), "没写比较方式时按默认（等于）要右值");
-        Check.True(VisibleWhen.IsVisible(right, Args(("op", "weird")), spec), "认不出的旧比较方式不藏参数");
+        // 条件不是步骤参数：in 里不再有 left / op / right / negate
+        Check.True(spec.Conditioned, "flow.if 带条件组");
+        Check.False(spec.Inputs.Any(i => i.Key is "left" or "op" or "right" or "negate"),
+            "条件不再声明成参数");
 
-        // 框选 / 摘要靠它把配套枚举切到「会显示该参数」的选项。
-        Check.True(VisibleWhen.TryGetOptionFor(right, spec, out string key, out string value),
-            "右值能反查到驱动选项");
-        Check.Equal("op", key, "驱动键是比较方式");
-        Check.True(FlowUnits.Compare.BinaryOps.Contains(value), $"反查到的应是二元比较（实际「{value}」）");
+        // 比较方式的候选与「要不要右值」都只有一份
+        Check.Equal(string.Join(",", FlowUnits.Compare.Ops),
+            string.Join(",", ConditionsOpOptions()), "条件编辑器的比较方式就是 Compare.Ops");
 
-        // 一元判断没有附加条件了（P4 起走 OptionParams），声明里不该再留长达十几项的字符串。
-        Check.True(string.IsNullOrWhiteSpace(right.VisibleWhen), "右值的可见性改由 OptionParams 声明");
+        foreach (string op in FlowUnits.Compare.Ops)
+        {
+            bool binary = FlowUnits.Compare.BinaryOps.Contains(op, StringComparer.OrdinalIgnoreCase);
+            Check.Equal(binary, FlowUnits.Compare.NeedsRight(op), $"「{op}」要不要右值");
+        }
+
+        // 条件行三个值字段的声明（编辑器与知识包共用）
+        Check.True(ConditionSpecs.Left.Required, "左值必填");
+        Check.True(ConditionSpecs.Op.Default != null, "比较方式有默认值（等于）");
+        Check.True(ConditionSpecs.Right.Type == null, "右值不限类型（任意值都能比）");
     }
+
+    private static IEnumerable<string> ConditionsOpOptions() =>
+        ConditionSpecs.Op.Options ?? Array.Empty<string>();
 
     // ============ 子步骤 ============
 

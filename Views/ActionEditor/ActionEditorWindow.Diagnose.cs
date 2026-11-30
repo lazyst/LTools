@@ -188,6 +188,8 @@ public partial class ActionEditorWindow
         if (!includeDescendants) return;
 
         foreach (Step child in step.Then) CollectIssues(child, true, output);
+        foreach (Branch branch in step.Elif)
+            foreach (Step child in branch.Steps) CollectIssues(child, true, output);
         foreach (Step child in step.Else) CollectIssues(child, true, output);
         foreach (Step child in step.Body) CollectIssues(child, true, output);
     }
