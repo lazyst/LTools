@@ -77,11 +77,8 @@ public partial class QuickNoteWindow
     /// </summary>
     private bool PasteInPreview()
     {
-        double offset = PreviewBox.VerticalOffset;
         if (!PasteImageFromClipboard()) return false;
-        EnterPreview();
-        PreviewBox.UpdateLayout();
-        PreviewBox.ScrollToVerticalOffset(offset);
+        EnterPreview();   // 重渲染；它自己会保住预览的滚动位置（不会再跳回顶部）
         return true;
     }
 

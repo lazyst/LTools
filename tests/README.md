@@ -484,6 +484,22 @@ dotnet run --no-build                     # 70 条，约 12 秒
 再做一个浮条 `ShowPill` / `ContainsPoint` / `HidePill`。
 渲染 `window.png` / `library.png` / `pill.png` 供人眼看。数据根是冒烟自己的 bin 目录，跑完整体删掉。
 
+### `NotePreviewSmoke`（速记：编辑 ↔ 预览切换保持滚动位置）
+
+```powershell
+dotnet build -p:NoWin32Manifest=true      # 先构建产品（同样直接引用 bin\Debug 里的 LTools.dll）
+cd tests\NotePreviewSmoke
+dotnet run --no-build                     # 13 条，约 10 秒
+```
+
+真开一扇 `QuickNoteWindow`（真 AvalonEdit 正文 + 真 RichTextBox 预览，数据根是它自己的临时目录），
+塞一篇 60 段 / 180 行的 Markdown，编辑区滚到 90 行附近，然后走 `Ctrl+P` 那条路来回切：
+① 进预览后 `VerticalOffset > 0`、预览顶部那一块的源码行号与编辑区顶部行号相差不超过 4 行；
+② 预览里再往下滚 700px，切回源码后编辑区也跟着下去并与预览顶部对齐，**插入点不许被搬走**；
+③ 再切回预览仍对得上；④ 回到开头来回切仍在开头（不许平白滚 4px）；
+⑤ 空笔记切过去只显示「还没有内容」占位。
+渲染 `%TEMP%\opencode\note-preview-shots\preview.png` 供人眼看。
+
 ### 写法约定
 
 - `Check(条件, "中文断言文案")`：失败只记一条，不中断（最后汇总失败数）。

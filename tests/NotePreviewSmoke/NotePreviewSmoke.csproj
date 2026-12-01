@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    速记冒烟：编辑 ↔ 预览切换时保持滚动位置（2026-12-02）。不进 CI。
+
+    - 直接引用 bin\Debug 下的 LTools.dll，用反射开 internal 的 QuickNoteWindow
+    - 真窗口 + 真 AvalonEdit + 真 RichTextBox：滚动位置只能靠真布局量
+        dotnet build -p:NoWin32Manifest=true
+        cd tests\NotePreviewSmoke
+        dotnet run
+    - 数据根是本冒烟自己的临时目录，跑完删掉
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>false</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>NotePreviewSmoke</AssemblyName>
+    <RootNamespace>NotePreviewSmoke</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="LTools">
+      <HintPath>..\..\bin\Debug\net10.0-windows10.0.19041.0\LTools.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+
+</Project>
