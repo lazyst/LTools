@@ -90,7 +90,7 @@ internal static class RecordTrimSession
     /// </para>
     /// </remarks>
     public static bool Export(CaptureEntry entry, string output, TrimRange range, bool hasAudio,
-        out string error, Int32Rect anchor = default, bool loop = true)
+        out string error, Int32Rect anchor = default, bool loop = true, bool fast = false)
     {
         error = "";
 
@@ -121,6 +121,7 @@ internal static class RecordTrimSession
             Range = range,
             Target = format,
             Loop = loop,
+            TrimMode = fast ? VideoTrimMode.StreamCopy : VideoTrimMode.Precise,
             Output = output,
         };
 

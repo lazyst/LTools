@@ -15,6 +15,16 @@ internal enum VideoTaskKind
 }
 
 /// <summary>
+/// 裁剪怎么剪：<see cref="Precise"/> = 重编码（切点精确到帧）；
+/// <see cref="StreamCopy"/> = 直接剪字节（秒出、画质零损失，但切点落在关键帧上，可能比选区早几秒）。
+/// </summary>
+internal enum VideoTrimMode
+{
+    Precise,
+    StreamCopy,
+}
+
+/// <summary>
 /// 一次视频任务：几路输入 → 一个成品。**纯数据**，不带路径判断、不碰进程。
 /// </summary>
 /// <remarks>
@@ -49,6 +59,9 @@ internal sealed record VideoJob
 
     /// <summary>动图是否循环（GIF / APNG / WebP）。</summary>
     public bool Loop { get; init; } = true;
+
+    /// <summary>裁剪口径：精确重编码 / 直接剪字节。</summary>
+    public VideoTrimMode TrimMode { get; init; } = VideoTrimMode.Precise;
 
     /// <summary>目标体积（MB）；0 = 按默认质量，不压。</summary>
     public int TargetSizeMb { get; init; }
@@ -92,6 +105,16 @@ internal sealed record VideoJob
         && Inputs.Count == 1
         && Range.IsFullRange(Math.Max(Range.EndMs, DurationsMs.FirstOrDefault()))
         && VideoPresets.FormatOf(Inputs[0]) == Target;
+
+    /// <summary>
+    /// 能不能「剪字节不重编码」：同格式 MP4、不改倍速、不压体积。
+    /// 动图 / 换格式 / 改倍速都必须重编码（时间戳和编码器都得换）。
+    /// </summary>
+    public bool CanStreamCopy => Kind == VideoTaskKind.Trim && TargetSizeMb <= 0
+        && Inputs.Count == 1
+        && Target == RecordFormat.Mp4
+        && VideoPresets.FormatOf(Inputs[0]) == RecordFormat.Mp4
+        && Math.Abs(Range.Speed - 1.0) < 0.0001;
 
     /// <summary>
     /// 能不能这么干：合并至少两路、动图只做单路、按体积压只对 MP4。

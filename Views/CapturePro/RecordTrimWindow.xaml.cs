@@ -36,6 +36,7 @@ public partial class RecordTrimWindow : Window
     private double _speed = 1.0;
 
     private bool _hasAudio;
+    private bool _inUpdateTexts;
     private bool _playing;
     private bool _busy;
     private bool _ready;
@@ -228,16 +229,39 @@ public partial class RecordTrimWindow : Window
 
     private void UpdateTexts()
     {
+        if (_inUpdateTexts) return;   // SetIsChecked 会回调 Fast_Changed → 别再绕回来
+        _inUpdateTexts = true;
+        try
+        {
+            UpdateTextsCore();
+        }
+        finally
+        {
+            _inUpdateTexts = false;
+        }
+    }
+
+    private void UpdateTextsCore()
+    {
         var range = Range;
         StartText.Text = RecordTrim.FormatSeconds(_startMs);
         EndText.Text = RecordTrim.FormatSeconds(_endMs);
         RangeText.Text =
             $"选区 {RecordTrim.FormatSeconds(range.SourceMs)} · 成品 {RecordTrim.FormatSeconds(range.OutputMs)}";
         OutputText.Text =
-            $"{_entry.Width} × {_entry.Height} · {RecordTrim.SpeedText(range.Speed)} · {_hasAudio switch { true => "带声音", _ => "无音轨" }}";
+            $"{_entry.Width} × {_entry.Height} · {RecordTrim.SpeedText(range.Speed)} · {_hasAudio switch { true => "带声音", _ => "无音轨" }}"
+            + (FastOn ? " · 快速（切在关键帧）" : "");
         BadgeText.Text = $"{RecordTrim.SpeedText(range.Speed)} · {RecordPlan.FormatClock(range.OutputMs)}";
         BadgeBox.Visibility = Visibility.Visible;
+
+        // 「快速」只在能剪字节时可选：同格式 MP4 + 不换速（动图 / 换格式天然要重编码）
+        bool canFast = RecordTrimSession.ExtensionOf(_entry) == "mp4" && Math.Abs(range.Speed - 1.0) < 0.0001;
+        FastBox.IsEnabled = canFast;
+        if (!canFast && FastOn) FastBox.IsChecked = false;
     }
+
+    /// <summary>「快速（不重编码）」勾着没有。</summary>
+    private bool FastOn => FastBox.IsChecked == true;
 
     private TrimRange Range => RecordTrim.Normalize(_startMs, _endMs, _speed, _durationMs);
 
@@ -352,6 +376,9 @@ public partial class RecordTrimWindow : Window
         UpdateTexts();
     }
 
+    /// <summary>「快速（不重编码）」勾上 / 取消：只改导出提示，不动时间轴。</summary>
+    private void Fast_Changed(object sender, RoutedEventArgs e) => UpdateTexts();
+
     // ============ 出口 ============
 
     private void Cancel_Click(object sender, RoutedEventArgs e)
@@ -418,6 +445,7 @@ public partial class RecordTrimWindow : Window
 
         var range = Range;
         bool hasAudio = _hasAudio;
+        bool fast = FastOn;
 
         string output = destination
             ?? RecordTrimSession.TempOutput(RecordTrimSession.ExtensionOf(_entry));
@@ -438,7 +466,7 @@ public partial class RecordTrimWindow : Window
             catch (Exception) { /* 窗口已经关了：用主屏 */ }
 
             bool ok = RecordTrimSession.Export(_entry, output, range, hasAudio, out string error, anchor,
-                AppState.Record.LoopAnimated);
+                AppState.Record.LoopAnimated, fast);
 
             Dispatcher.BeginInvoke(() =>
             {

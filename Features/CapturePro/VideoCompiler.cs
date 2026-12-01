@@ -50,6 +50,22 @@ internal static class VideoCompiler
         RecordFormat source = VideoPresets.FormatOf(input);
         bool hasAudio = job.HasAudio.Count > 0 && job.HasAudio[0];
 
+        // 快速无损：直接剪字节（秒出、画质零损失）。切点落在关键帧上，起点可能比选区早一点。
+        if (job.TrimMode == VideoTrimMode.StreamCopy && job.CanStreamCopy)
+        {
+            return new[]
+            {
+                "-y", "-hide_banner", "-loglevel", "error", "-nostats",
+                "-ss", Seconds(job.Range.StartMs / 1000.0),
+                "-to", Seconds(job.Range.EndMs / 1000.0),
+                "-i", input,
+                "-c", "copy",
+                "-avoid_negative_ts", "make_zero",
+                "-movflags", "+faststart",
+                job.PartPath,
+            };
+        }
+
         // 同格式 MP4：沿用调好的那条（输入侧 seek + 输出侧 -t 收口），只有「按体积压」要换码率
         if (job.Target == RecordFormat.Mp4 && source == RecordFormat.Mp4 && job.TargetSizeMb <= 0)
             return RecordTrim.ExportArgs(input, job.PartPath, job.Range, hasAudio);

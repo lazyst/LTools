@@ -129,6 +129,9 @@
 所以「裁剪」和将来的「合并 / 转格式 / 压缩」共用一套参数。
 
 - `Kind`：`Trim`（单路取区间）、`Merge`（多路拼接）、`Convert`（全片换格式）。
+- **裁剪双口径**：`TrimMode.StreamCopy` = 直接 `-c copy` 剪字节（秒出、画质零损失，切点落在
+  关键帧上、起点可能比选区早几秒）；`Precise` = 重编码（切点精确到帧）。剪辑窗口上的
+  「快速（不重编码）」只在**同格式 MP4 + 不换速**时可选，换速 / 动图 / 换格式自动退回精确。
 - 同格式 MP4 裁剪仍是 `RecordTrim.ExportArgs`、同格式动图仍是 `RecordTrim.AnimatedExportArgs`
   （调过很多次才对的两条，原样复用，自检里逐字比对）；新加的只有「换格式」与「合并」。
 - 合并：每路先 `scale … force_original_aspect_ratio=decrease` + `pad` + `setsar=1` + 统一 `fps`，

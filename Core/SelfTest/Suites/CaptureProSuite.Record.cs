@@ -544,6 +544,23 @@ internal static partial class CaptureProSuite
             string.Join(" ", VideoCompiler.Args(trim)), "MP4 裁剪参数与旧实现逐字一致");
         Check.Equal(@"C:\x\out.mp4.part.mp4", trim.PartPath, "先写 .part 再改名");
 
+        // 快速无损：同格式 MP4 + 不换速 → 直接剪字节；换速 / 动图都得重编码
+        Check.True(trim.CanStreamCopy, "同格式 MP4 裁剪可以剪字节");
+        Check.False((trim with { Range = new TrimRange(500, 2500, 2.0) }).CanStreamCopy, "换倍速必须重编码");
+        Check.False((trim with { Target = RecordFormat.Gif }).CanStreamCopy, "换格式必须重编码");
+
+        var fastTrim = trim with { TrimMode = VideoTrimMode.StreamCopy };
+        string fastArgs = string.Join(" ", VideoCompiler.Args(fastTrim));
+        Check.True(fastArgs.Contains("-c copy", StringComparison.Ordinal), "快速裁剪直接 -c copy");
+        Check.False(fastArgs.Contains("libx264", StringComparison.Ordinal), "快速裁剪不重编码");
+        Check.False(fastArgs.Contains("-crf", StringComparison.Ordinal), "快速裁剪不带质量参数");
+        Check.True(fastArgs.Contains("-avoid_negative_ts make_zero", StringComparison.Ordinal),
+            "剪字节时把起点时间戳归零");
+
+        var slowTrim = trim with { TrimMode = VideoTrimMode.StreamCopy, Range = new TrimRange(500, 2500, 2.0) };
+        Check.True(string.Join(" ", VideoCompiler.Args(slowTrim)).Contains("libx264", StringComparison.Ordinal),
+            "要了快速但条件不满足时自动退回精确重编码");
+
         var gifTrim = new VideoJob
         {
             Kind = VideoTaskKind.Trim,

@@ -295,6 +295,22 @@ internal static class Program
         {
             "-hide_banner", "-loglevel", "error", "-i", mp4FromGif, "-map", "0:v", "-c", "copy", "-f", "null", "-",
         }).Code == 0);
+
+        // 14) 快速无损裁剪：同格式 MP4 直接剪字节（不重编码）
+        string fastOut = Path.Combine(dir, "trim-fast.mp4");
+        object fastJob = MakeJob("Trim", new[] { mixed }, new[] { 2000 }, new[] { true },
+            "Mp4", 0, 0, fastOut);
+        jobType.GetProperty("Range")!.SetValue(fastJob,
+            Activator.CreateInstance(_asm.GetType("LTools.Features.CapturePro.TrimRange", true)!, 200, 1200, 1.0)!);
+        jobType.GetProperty("TrimMode")!.SetValue(fastJob,
+            Enum.Parse(_asm.GetType("LTools.Features.CapturePro.VideoTrimMode", true)!, "StreamCopy"));
+
+        (code, log) = Shoot(fastOut, fastJob);
+        Check("快速无损裁剪（-c copy，不重编码）", code == 0 && Bytes(fastOut) > 1024, log);
+        Check("剪字节的成品带音轨（没有把音频丢掉）", FfmpegArgs(new[]
+        {
+            "-hide_banner", "-loglevel", "error", "-i", fastOut, "-map", "0:a", "-c", "copy", "-f", "null", "-",
+        }).Code == 0);
     }
 
     // ============ 工具 ============
