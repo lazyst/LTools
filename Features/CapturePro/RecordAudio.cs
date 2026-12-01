@@ -217,6 +217,10 @@ internal sealed class RecordAudio : IDisposable
             {
                 if (_closed) return;
 
+                // 录制时钟还没走（编码器仍在启动）：这段声音不属于成品。
+                // 丢掉它，音轨第一帧才和视频第一帧对齐，不会整体提前。
+                if (!_controller.HasStarted) return;
+
                 // 暂停：这段既不算进视频，也不该进音轨（与视频时间轴同一个判定）
                 if (_controller.IsPaused) return;
 

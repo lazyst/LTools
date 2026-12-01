@@ -414,7 +414,14 @@ internal static partial class CaptureProSuite
         var controller = new RecordController();
         Check.False(controller.HasStarted, "建出来还没开始计时（面板在等用户点录制）");
         Check.Equal(0, controller.ElapsedMs, "没开始时时长就是 0");
+
+        // 起点从 Start 那一刻算：面板待命 / 编码器启动的耗时不进成品时间轴（音轨在起点前的采样也丢掉）
+        Thread.Sleep(40);
+        Check.Equal(0, controller.ElapsedMs, "Start 之前等的那一段不计时");
         controller.Start();
+        controller.Start();
+        Check.True(controller.HasStarted, "Start 之后才算开始");
+        Check.True(controller.ElapsedMs < 40, "Start 幂等：重复调用不挪起点");
         Thread.Sleep(25);
         controller.Pause();
         Thread.Sleep(120);

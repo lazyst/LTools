@@ -202,6 +202,17 @@ internal static partial class CaptureProSuite
         Check.True(RecordEncoders.IsHevc("hevc_amf"), "AMF HEVC 是 HEVC");
         Check.False(RecordEncoders.IsHevc("h264_nvenc"), "H.264 不是 HEVC");
 
+        // 探测按 ffmpeg 路径缓存：面板待命时 Prewarm 先跑一遍，点「开始」时 Probe 拿的是同一次结果，
+        // 不会为了再探一遍把开录挡住一两秒。
+        string missingFfmpeg = Path.Combine(Path.GetTempPath(),
+            "ltools-no-ffmpeg-" + Guid.NewGuid().ToString("N") + ".exe");
+        RecordEncoders.Prewarm(missingFfmpeg);
+        var warmedProbe = RecordEncoders.Probe(missingFfmpeg);
+        var againProbe = RecordEncoders.Probe(missingFfmpeg);
+        Check.True(ReferenceEquals(warmedProbe, againProbe),
+            "编码器探测只做一次（预热与正式探测共用同一份结果）");
+        Check.Equal(0, warmedProbe.Count, "探测不存在的 ffmpeg 返回空清单，不抛");
+
         // 参数表：编解码器名必须和「用哪个编码器」一致
         foreach (string encoder in new[]
                  {

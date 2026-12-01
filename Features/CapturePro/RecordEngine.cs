@@ -54,6 +54,15 @@ internal sealed class RecordEngine
         area => ScreenCapture.Capture(area.X, area.Y, area.Width, area.Height);
 
     /// <summary>
+    /// 编码器进程起来、还没抓第一帧时回调一次（硬件编码器失败重开时会再回调，调用方自己幂等）。
+    /// </summary>
+    /// <remarks>
+    /// 录制时钟从这里才开始走（<see cref="RecordController.Start"/>）：进程启动 / 编码器初始化的耗时不进
+    /// 成品时间轴，视频开头也就不会是一段冻结画面。回调里别做重活，它挡着第一帧。
+    /// </remarks>
+    internal Action? OnReady { get; set; }
+
+    /// <summary>
     /// 跟随鼠标时的「这一帧抓哪儿」（物理像素）。null = 固定抓 <c>area</c>。
     /// 返回的尺寸可以和成品不同：<see cref="CaptureLoop"/> 会缩放到 <c>area</c> 的尺寸再写进编码器。
     /// </summary>
@@ -150,6 +159,10 @@ internal sealed class RecordEngine
 
             _process.BeginErrorReadLine();
             _input = _process.StandardInput.BaseStream;
+
+            // 编码器就绪：这时才开始计时 + 切界面状态，第一帧紧接着就抓
+            try { OnReady?.Invoke(); }
+            catch (Exception ex) { AppLog.Warn("CapturePro.Record", "录制起点回调失败：" + ex.Message); }
 
             CaptureLoop();
 

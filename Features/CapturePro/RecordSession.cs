@@ -83,6 +83,10 @@ internal static class RecordSession
                 "没找到 ffmpeg：发布包里的 runtime\\ffmpeg\\ffmpeg.exe 不在了，也可以装一个 ffmpeg 放进 PATH"
                 + "（开发环境跑 tools\\fetch-ffmpeg.ps1 重新下载）");
 
+        // 硬件编码器探测要起六个 ffmpeg 试编（约一两秒，一次进程只跑一次）：趁框选 / 面板待命 /
+        // 倒计时这些「用户还在操作」的时段先探，点「开始」时直接拿结果——否则这几秒会结结实实挡在开录前面。
+        RecordEncoders.Prewarm(ffmpeg);
+
         var area = fixedArea ?? PickArea(app, plan, owner);
         if (area.Width < 2 || area.Height < 2) return new RecordOutcome();   // 用户取消了框选
 
@@ -126,10 +130,8 @@ internal static class RecordSession
             return new RecordOutcome();
         }
 
-        controller.Start();
-        bar?.BeginRecording();
-
-        // 编码器：先探测这台机器哪些硬件编码器真能开（一次进程只探一次），再按意图挑
+        // 编码器：探测在面板待命期间已经跑起来了（见上面的 Prewarm），这里通常直接拿到结果，
+        // 再按意图挑一个；进程真的起不来时 RecordEngine 会换软件编码器重开一次
         string encoder = RecordEncoders.Pick(plan.Options.Codec, RecordEncoders.Probe(ffmpeg));
 
         // 摄像头：先要面板空闲期预览里那个（已经开着、方向也是用户刚摆好的），
@@ -171,6 +173,23 @@ internal static class RecordSession
         var border = ShowBorder(viewport);
         var tracker = new RecordTracker(border, controller, motion, area, viewport);
         if (motion != null) engine.FollowArea = () => tracker.CurrentArea;
+
+        // 录制时钟与「录制中」外观都从编码器就绪那一刻才算：面板 / 编码器启动的耗时不进成品时间轴，
+        // 视频开头也就不会是一段冻结画面。切界面状态要截冻结画面 + 建标注层，投递过去别挡第一帧。
+        bool started = false;
+        engine.OnReady = () =>
+        {
+            if (started) return;   // 硬件编码器失败重开时会再回调一次，只认第一次
+            started = true;
+
+            controller.Start();
+
+            var panel = bar;
+            if (panel == null) return;
+
+            try { app.Dispatcher.BeginInvoke(new Action(panel.BeginRecording)); }
+            catch (Exception ex) { AppLog.Warn("CapturePro.Record", "切换面板录制态失败：" + ex.Message); }
+        };
 
         bool ok;
         try

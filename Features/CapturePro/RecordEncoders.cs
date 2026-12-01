@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Threading.Tasks;
 using LTools.Core;
 
 namespace LTools.Features.CapturePro;
@@ -16,7 +17,8 @@ namespace LTools.Features.CapturePro;
 /// <c>Error creating a MFX session</c>）。所以分两层：
 /// </para>
 /// <list type="number">
-/// <item>启动录制前 <see cref="Probe"/> 逐个试一段 0.1 秒的黑场（约 100ms/个，一次进程只跑一次并缓存）；</item>
+/// <item><see cref="Prewarm"/> 在定区域 / 面板待命 / 倒计时期间就把探测跑起来（约 1.5 秒，一次进程只跑一次）；
+/// <see cref="Probe"/> 拿同一份结果，所以用户点「开始」后不必再等探测；</item>
 /// <item>真录的时候若硬件编码器仍然开不起来，<see cref="RecordEngine"/> 用 <see cref="Fallback"/> 重开一次——</item>
 /// </list>
 /// <para>任何一层都不该让用户丢录像：硬件路径只是「更快」，软件路径永远兜底。</para>
@@ -35,29 +37,44 @@ internal static class RecordEncoders
     };
 
     private static readonly object Gate = new();
-    private static string? _probedFor;
-    private static IReadOnlyCollection<string> _available = Array.Empty<string>();
+
+    /// <summary>按 ffmpeg 路径缓存的探测任务：并发调用共用同一次探测，不会各跑一遍。</summary>
+    private static readonly Dictionary<string, Task<IReadOnlyCollection<string>>> Probes =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 提前把探测跑起来（面板待命 / 倒计时期间调）：点「开始」时 <see cref="Probe"/> 直接拿结果。
+    /// 已经在探 / 探过了就什么都不做。
+    /// </summary>
+    public static void Prewarm(string ffmpeg) => ProbeTask(ffmpeg);
 
     /// <summary>硬件编码器（按 <see cref="Candidates"/> 顺序）——只有真的能开起来才在里面。</summary>
-    public static IReadOnlyCollection<string> Probe(string ffmpeg)
+    /// <remarks>在 <see cref="Prewarm"/> 之后调通常立刻返回；没预热过就当场探（阻塞到探完）。</remarks>
+    public static IReadOnlyCollection<string> Probe(string ffmpeg) => ProbeTask(ffmpeg).GetAwaiter().GetResult();
+
+    private static Task<IReadOnlyCollection<string>> ProbeTask(string ffmpeg)
     {
         lock (Gate)
         {
-            if (_probedFor == ffmpeg) return _available;
+            if (Probes.TryGetValue(ffmpeg, out var running)) return running;
 
-            var ok = new List<string>();
-            foreach (string encoder in Candidates)
-                if (CanEncode(ffmpeg, encoder)) ok.Add(encoder);
-
-            _probedFor = ffmpeg;
-            _available = ok;
-
-            if (ok.Count > 0) AppLog.Info("CapturePro.Record", "可用硬件编码器：" + string.Join(", ", ok));
-            return ok;
+            var task = Task.Run(() => ProbeCore(ffmpeg));
+            Probes[ffmpeg] = task;
+            return task;
         }
     }
 
-    /// <summary>某个硬件编码器能不能开起来（128×128 两帧黑场，<c>-f null</c> 不落盘）。</summary>
+    private static IReadOnlyCollection<string> ProbeCore(string ffmpeg)
+    {
+        var ok = new List<string>();
+        foreach (string encoder in Candidates)
+            if (CanEncode(ffmpeg, encoder)) ok.Add(encoder);
+
+        if (ok.Count > 0) AppLog.Info("CapturePro.Record", "可用硬件编码器：" + string.Join(", ", ok));
+        return ok;
+    }
+
+    /// <summary>某个硬件编码器能不能开起来（256×256 两帧黑场，<c>-f null</c> 不落盘）。</summary>
     public static bool CanEncode(string ffmpeg, string encoder)
     {
         try

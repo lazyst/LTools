@@ -6,6 +6,9 @@
 
 - 内置功能 `ltools.record` / `common.record` → `RecordPlan.FromSettings(AppState.Record)`（可被功能参数逐次覆盖）。
 - `RecordPlan.PromptStart` + `RecordStartGate`：先摆面板，点开始才倒计时；倒计时结束同一条面板切录制态。
+- 开录前没有任何「等一会」的固定开销：硬件编码器探测（`RecordEncoders.Prewarm`，六个编码器各试编两帧，
+  约一两秒，一进程只跑一次）在**定区域时**就丢到后台跑，框选 / 面板待命 / 倒计时期间正好探完，
+  点「开始」时 `Probe` 拿的是同一份缓存结果。
 - 格式：MP4（H.264 / HEVC）、GIF、APNG、WebP；Motion 格式的成品扩展名必须跟着走
   （`CaptureCatalog.NormalizeExtension` 认 `gif / apng / webp / mp4`）。切动图时禁用麦克风与扬声器。
 - 帧率 5–60（默认 30），倒计时 0–10（默认 3）。系统声音默认开。
@@ -13,6 +16,9 @@
 ## 2. 录制
 
 - `RecordEngine` / `RecordSession` / `RecordController`。
+- **计时从编码器就绪那一刻起**：`RecordController.Start()` 由 `RecordEngine.OnReady`（编码器进程起来、
+  还没抓第一帧）触发，面板待命 / 探测 / 进程启动的耗时不进成品时间轴，视频开头也就不是一段冻结画面。
+  音轨在起点之前的采样直接丢掉（`RecordAudio` 的 `HasStarted` 判定），音画才对得上。
 - MP4 写分片（`+frag_keyframe+empty_moov`），收尾用 `RecordPlan.RemuxArgs` 重封装；失败沿用分片文件。
 - 启动时 `RecordRecovery.Sweep()` 把 `cache/record/` 残片收进采集历史（别搬进录制会话开场清理）。
 - 区域边框 `RecordBorderWindow` 用 `SetWindowRgn` 抠「回」字（2 物理像素 + 1 像素透明缝），
@@ -26,7 +32,7 @@
 
 `RecordEncoders` 是唯一口径：
 
-- `Probe()` 黑场试编一次并缓存（一进程一次）。
+- `Probe()` 黑场试编一次并缓存（一进程一次，按 ffmpeg 路径）；`Prewarm()` 就是提前触发这一次。
 - `Pick()` 按格式**前缀**认（`h264_nvenc` / `hevc_amf`）；`Arguments()` 是唯一参数表（HEVC 打 `hvc1`）。
 - 硬件开不起来 `Fallback()` 换同格式软件编码器重跑一次；实际用到的编码器由 `RecordOutcome.Encoder` 回传。
 - 顺序：NVENC → AMF → QSV，都没有用 `libx264` / `libx265`。
