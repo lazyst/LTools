@@ -8217,7 +8217,7 @@ internal static partial class Program
         Save(Render(opt), Path.Combine(_outDir, "record-options.png"));
         opt.Close();
 
-        // ---- ② 裁剪 / 倍速（轻选区条：预览 + 选区条 + 一条动作栏） ----
+        // ---- ② 裁剪 / 倍速（剪映式：预览 + 轨道 + 一条动作栏） ----
         var trimType = asm.GetType("LTools.Views.CapturePro.RecordTrimWindow")!;
         var timelineType = asm.GetType("LTools.Features.CapturePro.TrimTimeline")!;
         var trim = (Window)Activator.CreateInstance(trimType, AnyCtor, null, new[] { entry }, null)!;
@@ -8236,10 +8236,20 @@ internal static partial class Program
         Check(((Button)Field(trim, "PlayBtn")).IsEnabled,
             "预览打开后「试看」要跟着亮（MediaOpened 里得重算一次按钮）");
 
-        // 选区条：一条 46 高的轨道 + 两个抓手 + 四条倍速胶囊 + 「更多」+ 导出选项弹层
+        // 轨道：缩略图 + 两个抓手 + 始终可见的游标把手 + 四条倍速胶囊 + 导出选项弹层
         var track = (Canvas)Field(trim, "Track");
-        Check(track.ActualHeight >= 40, $"选区条够高（{track.ActualHeight:0}）");
+        Check(track.ActualHeight >= 56, $"轨道够高（{track.ActualHeight:0}）");
         Check(Field(trim, "StartGrip") is Thumb && Field(trim, "EndGrip") is Thumb, "两个抓手都在");
+
+        var cursor = (Thumb)Field(trim, "CursorGrip");
+        var strip = (UniformGrid)Field(trim, "Strip");
+        double cursorBottom = Canvas.GetTop(cursor) + cursor.Height;
+        double stripTop = Canvas.GetTop(strip);
+        Check(cursor.Visibility == Visibility.Visible, "游标把手始终可见");
+        Check(cursor.Height >= 14, $"游标把手够高好点（{cursor.Height:0}）");
+        Check(cursorBottom <= stripTop + 1,
+            $"游标把手比缩略图高一截（把手底 {cursorBottom:0} / 缩略图顶 {stripTop:0}）");
+
         var speedPanel = (StackPanel)Field(trim, "SpeedPanel");
         Check(speedPanel.Children.Count == 4, $"倍速胶囊 4 档（实际 {speedPanel.Children.Count}）");
         Check(Field(trim, "OptionsPopup") is Popup, "导出选项收在弹层里");
@@ -8247,8 +8257,8 @@ internal static partial class Program
         object timeline = Field(trim, "_timeline")!;
         int duration = TrimDuration(timeline);
         Check(duration > 0, $"时间轴拿到片长（{duration} ms）");
-        var (selStart, selEnd) = TrimSelection(timeline);
-        Check(selStart == 0 && selEnd == duration, "整片默认全选");
+        Check(TrimPieces(timeline) == 1, "打开时是一整段");
+        Check(TrimKeptMs(timeline) == duration, "保留时长 = 全片");
         Check(((TextBlock)Field(trim, "StartText")).Text == "00:00.000", "起点时间码从零开始");
         Check(((TextBlock)Field(trim, "EndText")).Text == RecordTrimText(duration),
             $"终点时间码 = 片长（{((TextBlock)Field(trim, "EndText")).Text}）");
@@ -8266,10 +8276,10 @@ internal static partial class Program
             "预览不可用时导出仍然可用");
         Check(!((Button)Field(trim, "PlayBtn")).IsEnabled, "预览不可用时只禁用播放");
 
-        // 预览不可用时选区条也得能定位（否则「拖不动」= 整窗死）
+        // 预览不可用时游标也得能定位（否则「拖不动」= 整窗死）
         InvokeWith(trim, "Seek", 200);
         Pump(trim);
-        Check((int)Field(trim, "_playheadMs") > 0, "预览不可用时选区条仍然能定位播放头");
+        Check((int)Field(trim, "_playheadMs") > 0, "预览不可用时轨道仍然能定位游标");
 
         trimType.GetField("_ready", Any)!.SetValue(trim, true);
         trimType.GetMethod("SetBusy", Any)!.Invoke(trim, new object[] { false });
@@ -8281,37 +8291,54 @@ internal static partial class Program
         Check(Math.Abs((double)Field(trim, "_speed") - 2.0) < 0.001, "点 2.0 胶囊");
         Check(((TextBlock)Field(trim, "OutputText")).Text.Contains("2.0x"), "动作栏写明倍速");
         Check(((TextBlock)Field(trim, "BadgeText")).Text.Contains("2.0x"), "画面角标也写明倍速");
-        Check(TrimSelection(Field(trim, "_timeline")!).Item2 == duration,
-            "改倍速不动源时间轴选区（照上游：时间码保持原时间）");
+        Check(TrimKeptMs(Field(trim, "_timeline")!) == duration,
+            "改倍速不动源时间轴（保留时长保持原时间）");
 
-        // ---- 拖抓手：只改起止，播放头跟着抓手走 ----
-        string before = ((TextBlock)Field(trim, "RangeText")).Text;
+        // ---- 游标把手：拖它移动游标（点轨道只选段）----
+        var scrub = (DispatcherTimer)Field(trim, "_scrubTimer")!;
+        InvokeWith(trim, "Seek", 0);
+        int beforeMs = (int)Field(trim, "_playheadMs")!;
+        InvokeWith(trim, "CursorGrip_DragStarted", cursor,
+            new System.Windows.Controls.Primitives.DragStartedEventArgs(0, 0));
+        Check(scrub.IsEnabled, "按下游标把手就开始节流定位");
+        InvokeWith(trim, "CursorGrip_DragDelta", cursor,
+            new System.Windows.Controls.Primitives.DragDeltaEventArgs(80, 0));
+        Pump(trim);
+        Check((int)Field(trim, "_playheadMs")! > beforeMs,
+            $"往右拖把手，游标跟着走（{beforeMs} → {Field(trim, "_playheadMs")} ms）");
+        Check(Canvas.GetLeft(cursor) > 0, "把手跟着游标走");
+        InvokeWith(trim, "CursorGrip_DragCompleted", cursor,
+            new System.Windows.Controls.Primitives.DragCompletedEventArgs(0, 0, false));
+        Check(!scrub.IsEnabled, "松手停掉节流");
+
+        // ---- 拖抓手：只改起止，游标跟着抓手走 ----
+        int before = TrimKeptMs(Field(trim, "_timeline")!);
         InvokeWith(trim, "StartGrip_DragDelta", null!,
             new System.Windows.Controls.Primitives.DragDeltaEventArgs(30, 0));
         Pump(trim);
         timeline = Field(trim, "_timeline")!;
-        int startMs = TrimSelection(timeline).Item1;
+        int startMs = TrimStart(timeline);
         Check(startMs > 0, $"拖起点抓手改起点（{startMs} ms）");
-        Check(((TextBlock)Field(trim, "StartText")).Text != "00:00.000", "起点时间码跟着变");
-        Check(((TextBlock)Field(trim, "RangeText")).Text != before, "选区文案跟着变");
-        Check((int)Field(trim, "_playheadMs") == startMs, "拖动起点抓手：播放头停在抓手那儿");
+        Check(((TextBlock)Field(trim, "EndText")).Text == RecordTrimText(TrimKeptMs(timeline)),
+            $"轨道终点时间码跟着变（{((TextBlock)Field(trim, "EndText")).Text}）");
+        Check(TrimKeptMs(timeline) < before, $"保留时长跟着变短（{TrimKeptMs(timeline)} ms）");
+        Check((int)Field(trim, "_playheadMs") == 0, "拖动起点抓手：游标停在轨道开头");
         Check(((Border)Field(trim, "GripTip")).Visibility == Visibility.Visible, "拖动时浮出时间码");
 
         // 往左拖到底：夹在 0，不会出现负时间
         InvokeWith(trim, "StartGrip_DragDelta", null!,
             new System.Windows.Controls.Primitives.DragDeltaEventArgs(-1000, 0));
         Pump(trim);
-        Check(TrimSelection(Field(trim, "_timeline")!).Item1 == 0, "往左拖到底夹在 0");
+        Check(TrimStart(Field(trim, "_timeline")!) == 0, "往左拖到底夹在 0");
 
         // 终点抓手不许压到起点上
         InvokeWith(trim, "EndGrip_DragDelta", null!,
             new System.Windows.Controls.Primitives.DragDeltaEventArgs(-100000, 0));
         Pump(trim);
-        var (clampedStart, clampedEnd) = TrimSelection(Field(trim, "_timeline")!);
-        Check(clampedEnd - clampedStart >= 16, "终点抓手压不到起点（至少留一帧）");
+        timeline = Field(trim, "_timeline")!;
+        Check(TrimEnd(timeline) - TrimStart(timeline) >= 16, "终点抓手压不到起点（至少留一帧）");
 
         // ---- 拖抓手：定位节流在跑，松手补最后一帧（报过的「画面不跟手」）----
-        var scrub = (DispatcherTimer)Field(trim, "_scrubTimer")!;
         Check(!(bool)Field(trim, "_playing")!, "拖动时没有在播");
         InvokeWith(trim, "Grip_DragStarted", Field(trim, "StartGrip")!,
             new System.Windows.Controls.Primitives.DragStartedEventArgs(0, 0));
@@ -8323,7 +8350,7 @@ internal static partial class Program
             "松手把排队的定位立刻落地（不停在旧帧上）");
         Check(((Border)Field(trim, "GripTip")).Visibility == Visibility.Collapsed, "松手收起时间码");
 
-        // ---- 试看：从播放头播，不从开头重来 ----
+        // ---- 试看：从游标播，不从开头重来 ----
         trimType.GetField("_timeline", Any)!.SetValue(trim,
             timelineType.GetMethod("FromRange")!.Invoke(null, new object[] { duration, 0, duration }));
         InvokeWith(trim, "LayoutTrack");
@@ -8331,71 +8358,67 @@ internal static partial class Program
 
         int middle = Math.Max(1, duration / 2);
         InvokeWith(trim, "Seek", middle);
-        Check((int)Field(trim, "_playheadMs") == middle, $"播放头挪到中段（{middle} ms）");
+        Check((int)Field(trim, "_playheadMs") == middle, $"游标挪到中段（{middle} ms）");
         InvokeWith(trim, "Play_Click", null!, new RoutedEventArgs());
         Check((bool)Field(trim, "_playing")!, "点了试看就在播");
         Check((int)Field(trim, "_playheadMs") == middle,
-            $"从中间播而不是回到开头（播放头 {Field(trim, "_playheadMs")} ms）");
+            $"从中间播而不是回到开头（游标 {Field(trim, "_playheadMs")} ms）");
         InvokeWith(trim, "Stop");
         Pump(trim);
 
-        // ---- 在选区条上拖一段 → 「删掉这段」→ 撤销（轻选区条上的段模型）----
+        // ---- 分割 → 选段 → 删除（剪映式）----
         int quarter = Math.Max(2, duration / 4);
-        var rangeLayer = (Canvas)Field(trim, "RangeLayer");
-        var rangeText = (TextBlock)Field(trim, "RangeText");
-        var deleteBtn = (Button)Field(trim, "DeleteRangeBtn");
-
-        // 拖完松开 = 设好起止并重排（真拖鼠标要 GetPosition，这里直接设状态）
-        SetField(trimType, trim, "_rangeStart", quarter);
-        SetField(trimType, trim, "_rangeEnd", duration - quarter);
-        InvokeWith(trim, "LayoutTrack");
-        Pump(trim);
-
-        Check(rangeLayer.Children.Count == 1, $"拖出来的范围画在选区条上（实际 {rangeLayer.Children.Count}）");
-        Check(rangeText.Text.Contains("选了"), $"文案写明选了哪一段（{rangeText.Text}）");
-        Check(deleteBtn.IsEnabled, "「删掉这段」可点");
-        Check((deleteBtn.Content?.ToString() ?? "").Contains("删掉"), "按钮写明清空动作");
-
-        InvokeWith(trim, "DeleteSelectedRange");
+        InvokeWith(trim, "Seek", quarter);
+        InvokeWith(trim, "SplitAtPlayhead");
         Pump(trim);
         timeline = Field(trim, "_timeline")!;
-        Check(TrimKeptCount(timeline) == 2, $"删掉中间一段后剩两段保留（实际 {TrimKeptCount(timeline)}）");
-        Check(TrimKeptMs(timeline) == 2 * quarter,
-            $"保留时长 = 全片减去删掉的那段（{TrimKeptMs(timeline)} / {2 * quarter}）");
-        Check(rangeLayer.Children.Count == 0, "删完范围框收掉");
-        Check(!((CheckBox)Field(trim, "FastBox")).IsEnabled, "删了中间段就不能「快速（不重编码）」");
-        Check(((TextBlock)Field(trim, "RangeText")).Text.Contains("删了 1 段"),
-            $"选区条文案写明删了几段（{rangeText.Text}）");
+        Check(TrimPieces(timeline) == 2, $"分割 → 两段（实际 {TrimPieces(timeline)}）");
+        Check((int)Field(trim, "_selected")! == 1, "分割后选中的是后半段");
 
-        // 红段右上角有一个还原钮
-        var cutButtons = (Canvas)Field(trim, "CutButtons");
-        Check(cutButtons.Children.Count == 1, $"删除段上有还原钮（实际 {cutButtons.Children.Count}）");
+        var rangeText = (TextBlock)Field(trim, "RangeText");
+        Check(rangeText.Text.Contains("第 2 / 2 段"), $"文案写明选中第几段（{rangeText.Text}）");
+
+        var deleteBtn = (Button)Field(trim, "DeletePieceBtn");
+        Check(deleteBtn.IsEnabled, "选中后「删除」可点");
+
+        InvokeWith(trim, "DeletePressed");
+        Pump(trim);
+        timeline = Field(trim, "_timeline")!;
+        Check(TrimPieces(timeline) == 1 && TrimKeptMs(timeline) == quarter,
+            $"删掉后半段，只剩前半段（{TrimKeptMs(timeline)} / {quarter}）");
+        Check((int)Field(trim, "_playheadMs") == 0, "游标落到留下的那一段");
 
         InvokeWith(trim, "Undo");
+        InvokeWith(trim, "Undo");
         Pump(trim);
-        Check(TrimKeptMs(Field(trim, "_timeline")!) == duration, "撤销回到全片");
+        timeline = Field(trim, "_timeline")!;
+        Check(TrimPieces(timeline) == 1 && TrimKeptMs(timeline) == duration, "撤销（删段 + 分割）回到一整段");
 
-        // ---- I / O 只标一端：给一根竖线，别让按键看起来没反应 ----
-        SetField(trimType, trim, "_rangeStart", quarter);
-        SetField(trimType, trim, "_rangeEnd", null);
+        // ---- 切两刀删中间：两段保留，导出走分段删除 ----
+        InvokeWith(trim, "Seek", quarter);
+        InvokeWith(trim, "SplitAtPlayhead");
+        InvokeWith(trim, "Seek", duration - quarter);
+        InvokeWith(trim, "SplitAtPlayhead");
+        Pump(trim);
+        Check(TrimPieces(Field(trim, "_timeline")!) == 3, "切两刀 → 三段");
+
+        SetField(trimType, trim, "_selected", 1);
+        InvokeWith(trim, "DeleteSelectedPiece");
+        Pump(trim);
+        timeline = Field(trim, "_timeline")!;
+        Check(TrimPieces(timeline) == 2, $"删中间一段 → 两段保留（实际 {TrimPieces(timeline)}）");
+        Check(TrimKeptMs(timeline) == 2 * quarter, $"保留头尾（{TrimKeptMs(timeline)} / {2 * quarter}）");
+        Check(TrimDeletedCount(timeline) == 1, "补集里正好一段删除");
+        Check(!((CheckBox)Field(trim, "FastBox")).IsEnabled, "删了中间段就不能「快速（不重编码）」");
+        Check(((TextBlock)Field(trim, "RangeText")).Text.Contains("第 2 / 2 段"),
+            $"删完选中留在后一段（{((TextBlock)Field(trim, "RangeText")).Text}）");
+
+        // 截图：两段 + 选中描边 + 游标把手
+        InvokeWith(trim, "Seek", quarter + Math.Max(1, quarter / 2));
         InvokeWith(trim, "LayoutTrack");
         Pump(trim);
-        Check(rangeLayer.Children.Count == 1, "只标一端也画出来");
-        Check(rangeText.Text.Contains("起点"), $"文案提示再按 O（{rangeText.Text}）");
-        Check(!deleteBtn.IsEnabled, "只有一端时删不了");
-
-        // 截图：一段红条 + 一段框住的待删范围，两种状态都看得到
-        int half = quarter + Math.Max(1, (duration - 2 * quarter) / 2);
-        SetField(trimType, trim, "_rangeStart", quarter);
-        SetField(trimType, trim, "_rangeEnd", half);
-        InvokeWith(trim, "DeleteSelectedRange");
-        InvokeWith(trim, "Seek", half + 1);
-        SetField(trimType, trim, "_rangeStart", half + 1);
-        SetField(trimType, trim, "_rangeEnd", duration - quarter);
-        InvokeWith(trim, "LayoutTrack");
-        Pump(trim);
-        Check(TrimKeptCount(Field(trim, "_timeline")!) == 2 && rangeLayer.Children.Count == 1,
-            "红段与待删范围能同时出现");
+        Check(Canvas.GetLeft(cursor) > 0 && Canvas.GetTop(cursor) == 0,
+            "游标把手跟着游标，顶在轨道上沿");
 
         Save(Render(trim), Path.Combine(_outDir, "record-trim.png"));
         trim.Close();
@@ -8404,15 +8427,17 @@ internal static partial class Program
     private static int TrimDuration(object timeline) =>
         (int)timeline.GetType().GetProperty("DurationMs")!.GetValue(timeline)!;
 
-    private static (int Start, int End) TrimSelection(object timeline)
-    {
-        object value = timeline.GetType().GetProperty("Selection")!.GetValue(timeline)!;
-        var type = value.GetType();
-        return ((int)type.GetField("Item1")!.GetValue(value)!, (int)type.GetField("Item2")!.GetValue(value)!);
-    }
+    private static int TrimPieces(object timeline) =>
+        ((System.Collections.ICollection)timeline.GetType().GetProperty("Pieces")!.GetValue(timeline)!).Count;
 
-    private static int TrimKeptCount(object timeline) =>
-        ((System.Collections.ICollection)timeline.GetType().GetProperty("KeptRanges")!.GetValue(timeline)!).Count;
+    private static int TrimStart(object timeline) =>
+        (int)timeline.GetType().GetProperty("FirstPieceStart")!.GetValue(timeline)!;
+
+    private static int TrimEnd(object timeline) =>
+        (int)timeline.GetType().GetProperty("LastPieceEnd")!.GetValue(timeline)!;
+
+    private static int TrimDeletedCount(object timeline) =>
+        ((System.Collections.ICollection)timeline.GetType().GetProperty("DeletedRanges")!.GetValue(timeline)!).Count;
 
     private static int TrimKeptMs(object timeline) =>
         (int)timeline.GetType().GetProperty("KeptMs")!.GetValue(timeline)!;

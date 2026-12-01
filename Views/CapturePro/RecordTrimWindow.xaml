@@ -10,9 +10,9 @@
         Background="{StaticResource BgBrush}" Foreground="{StaticResource TextBrush}"
         FontFamily="{StaticResource UiFont}" FontSize="{StaticResource FontSizeBody}"
         views:WindowSizing.Mode="Main">
-    <!-- 裁剪 + 倍速（轻选区条）：
-         上面预览，中间一条大选区条（缩略图 + 两个抓手 + 删除段），下面一条动作栏。
-         区间是源时间的半开区间，倍速只影响导出与试看；导出选项收进弹层，默认不占地方。 -->
+    <!-- 裁剪 + 倍速（剪映式轨道）：
+         上面预览，中间一条轨道（缩略图 + 两个抓手 + 游标把手 + 一段段片段），下面一条动作栏。
+         轨道上是留下的段，段与段之间的空隙就是删掉的内容；倍速只影响导出与试看。 -->
     <shell:WindowChrome.WindowChrome>
         <shell:WindowChrome CaptionHeight="36" ResizeBorderThickness="6"
                             GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
@@ -40,6 +40,46 @@
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Bd" Property="Background"
+                                        Value="{StaticResource PrimaryHoverBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 游标把手：轨道上方始终可见、比缩略图高一截，拖动它移动游标 -->
+        <Style x:Key="CursorHandle" TargetType="Thumb">
+            <Setter Property="Width" Value="32"/>
+            <Setter Property="Height" Value="18"/>
+            <Setter Property="Cursor" Value="SizeWE"/>
+            <Setter Property="ToolTip" Value="拖动移动游标（方向键也能走）"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource SubtleFocusVisual}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Thumb">
+                        <Grid Background="Transparent">
+                            <Border x:Name="Bd" CornerRadius="3,3,3,0"
+                                    Background="{StaticResource PrimaryBrush}"
+                                    BorderBrush="#F4F4F5" BorderThickness="0,0,0,1"
+                                    Margin="0,0,0,4">
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center"
+                                            VerticalAlignment="Center">
+                                    <Rectangle Width="1.5" Height="7" Fill="#B3FFFFFF"
+                                               RadiusX="1" RadiusY="1"/>
+                                    <Rectangle Width="1.5" Height="7" Fill="#B3FFFFFF"
+                                               RadiusX="1" RadiusY="1" Margin="3,0,0,0"/>
+                                </StackPanel>
+                            </Border>
+                            <!-- 往左下收成一点，落在游标线上 -->
+                            <Path x:Name="Tip" Data="M4,12 L14,12 L6,18 Z"
+                                  Fill="{StaticResource PrimaryBrush}"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background"
+                                        Value="{StaticResource PrimaryHoverBrush}"/>
+                                <Setter TargetName="Tip" Property="Fill"
                                         Value="{StaticResource PrimaryHoverBrush}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
@@ -101,34 +141,6 @@
                 </Setter.Value>
             </Setter>
         </Style>
-
-        <!-- 删除段右上角的还原钮（选区条上唯一的可点小圆） -->
-        <Style x:Key="CutClose" TargetType="Button">
-            <Setter Property="Width" Value="16"/>
-            <Setter Property="Height" Value="16"/>
-            <Setter Property="MinWidth" Value="0"/>
-            <Setter Property="MinHeight" Value="0"/>
-            <Setter Property="Padding" Value="0"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="FocusVisualStyle" Value="{StaticResource SubtleFocusVisual}"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" CornerRadius="8" Background="#F2FFFFFF"
-                                BorderBrush="{StaticResource DangerBorderBrush}" BorderThickness="1">
-                            <TextBlock Text="✕" FontSize="8" HorizontalAlignment="Center"
-                                       VerticalAlignment="Center" Foreground="{StaticResource DangerBrush}"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background"
-                                        Value="{StaticResource DangerBgBrush}"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
     </Window.Resources>
 
     <Grid>
@@ -172,34 +184,32 @@
             </Grid>
         </Border>
 
-        <!-- ============ 选区条 ============ -->
+        <!-- ============ 轨道 ============ -->
         <Border Grid.Row="2" Padding="16,10,16,4">
             <Grid>
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="46"/>
+                    <RowDefinition Height="64"/>
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
-                <Border x:Name="TrackHost" Height="46" CornerRadius="{StaticResource CornerMd}"
+                <Border x:Name="TrackHost" Height="64" CornerRadius="{StaticResource CornerMd}"
                         Background="{StaticResource SurfaceAltBrush}"
                         BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
                     <Canvas x:Name="Track" ClipToBounds="True" Background="Transparent"
                             SizeChanged="Track_SizeChanged"
-                            MouseLeftButtonDown="Track_MouseDown" MouseMove="Track_MouseMove"
-                            MouseLeftButtonUp="Track_MouseUp" LostMouseCapture="Track_LostMouseCapture">
+                            MouseLeftButtonDown="Track_MouseDown">
                         <UniformGrid x:Name="Strip" Rows="1"/>
-                        <Border x:Name="DimLeft" Background="{StaticResource BgBrush}" Opacity="0.78"
-                                IsHitTestVisible="False"/>
-                        <Border x:Name="DimRight" Background="{StaticResource BgBrush}" Opacity="0.78"
-                                IsHitTestVisible="False"/>
-                        <!-- 拖出来的「准备删掉」范围：压在缩略图上、红色删除段下面 -->
-                        <Canvas x:Name="RangeLayer" IsHitTestVisible="False"/>
-                        <Canvas x:Name="CutLayer" IsHitTestVisible="False"/>
-                        <Canvas x:Name="CutButtons"/>
-                        <!-- 播放头：1px 白 + 1px 黑边，深色缩略图和浅色画面上都看得见 -->
+                        <!-- 段之间的缝与选中段的描边（画在缩略图上、游标下面） -->
+                        <Canvas x:Name="PieceLayer" IsHitTestVisible="False"/>
+                        <!-- 游标：1px 白 + 1px 黑边，深色缩略图和浅色画面上都看得见 -->
                         <Border x:Name="PlayheadBar" Width="2" Background="#F4F4F5"
                                 BorderBrush="{StaticResource TextBrush}" BorderThickness="0,0,1,0"
                                 IsHitTestVisible="False"/>
+                        <!-- 游标把手：始终可见、比缩略图高；拖它移动游标（点轨道只选段） -->
+                        <Thumb x:Name="CursorGrip" Style="{StaticResource CursorHandle}"
+                               DragStarted="CursorGrip_DragStarted"
+                               DragDelta="CursorGrip_DragDelta"
+                               DragCompleted="CursorGrip_DragCompleted"/>
                         <Thumb x:Name="StartGrip" Style="{StaticResource GripStyle}"
                                DragDelta="StartGrip_DragDelta" DragStarted="Grip_DragStarted"
                                DragCompleted="Grip_DragCompleted"/>
@@ -249,10 +259,12 @@
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Button x:Name="PlayBtn" Content="▶ 试看" Style="{StaticResource BarButton}"
                             Click="Play_Click"/>
-                    <Button x:Name="DeleteRangeBtn" Content="✂ 删掉这段" Style="{StaticResource BtnDanger}"
-                            Padding="10,4" MinHeight="28"
-                            Margin="6,0,0,0" Click="DeleteRange_Click"
-                            ToolTip="在选区条上拖出要删的范围，或把播放头放好按 I / O 标起止，再按 Delete"/>
+                    <Button x:Name="SplitBtn" Content="✂ 分割" Style="{StaticResource BarButton}"
+                            Margin="6,0,0,0" Click="Split_Click"
+                            ToolTip="在游标处把这一段切成两段（S）"/>
+                    <Button x:Name="DeletePieceBtn" Content="删除" Style="{StaticResource BtnDanger}"
+                            Padding="10,4" MinHeight="28" Margin="6,0,0,0" Click="DeletePiece_Click"
+                            ToolTip="删掉选中的一段（Delete），后面的段会接上来"/>
                 </StackPanel>
 
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="14,0,0,0"

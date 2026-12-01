@@ -108,24 +108,25 @@
 
 ## 8. 裁剪与倍速
 
-### 8.0 剪辑窗口（轻选区条）
+### 8.0 剪辑窗口（剪映式轨道）
 
-`Views/CapturePro/RecordTrimWindow.*`：上面预览，中间一条大选区条，下面一条动作栏；
+`Views/CapturePro/RecordTrimWindow.*`：上面预览，中间一条轨道，下面一条动作栏；
 导出选项收进弹层，默认不占地方。
 
-- 选区条上拖一段就是「要删掉的范围」：淡红底 + 红色虚线框（已删的段是实心红斜纹），中心行写明
-  `选了 00:04.2 → 00:11.8 · 00:07`，按 `Delete` 或点「删掉这段」就删掉（红斜纹 + 右上角 ✕ 还原）。
-  两头抓手裁片头片尾，`I` / `O` 在播放头标范围的起止（精度靠方向键），撤销栈存快照（最多 20 步）。
-  状态都在 `TrimTimeline`（`Features/CapturePro/TrimTimeline.cs`）：连续覆盖 `[0, 片长)`、每段「保留 / 删除」。
-- 选区条里是 12 帧缩略图（`RecordFilmstrip`）：每帧一条 `-ss … -frames:v 1` 快 seek，
-  后台取、取到一张摆一张，取不到就保持纯色轨道；选区外压暗，播放头 1px 白 + 1px 黑边。
+- 轨道上是一段段留下的片段，剪辑照剪映：游标放好点「✂ 分割」（或 `S`）切一刀，点一段选中
+  （白描边），按 `Delete` 或「删除」删掉它，后面的段接上来；两头的抓手只改片头 / 片尾。
+  撤销栈存快照（最多 20 步）。状态都在 `TrimTimeline`（`Features/CapturePro/TrimTimeline.cs`）：
+  段按顺序首尾相接、轨道时长 = 各段之和，段与原片之间的空隙就是删掉的内容（导出时作为 cuts）。
+- 游标：轨道上沿始终有一个把手（比缩略图高一截），拖它移动游标；点轨道只选段，
+  双击顺便把游标放到那儿；`←` `→` 走 100ms（Shift 1s，刚碰过抓手就微调抓手）。
+- 轨道里是 12 帧缩略图（`RecordFilmstrip`）：每帧一条 `-ss … -frames:v 1` 快 seek，
+  后台取、取到一张摆一张，取不到就保持纯色；段与段之间留 2px 缝，选中的段描一圈。
 - 倍速是 4 个胶囊（0.5 / 1 / 1.5 / 2）+「更多」（其余 5 档）；成品时长实时算在动作栏与画面角标上。
-- 键盘：空格 试看 / 暂停、← → 播放头 ±100ms（Shift ±1s；刚碰过抓手就微调抓手）、
-  `I` / `O` 标范围、Delete 删范围（播放头停在红段上就还原）、Ctrl+Z 撤销、Enter 存进采集历史、
-  Esc 先收范围再关窗。
-- 导出：只剩一段保留 → `Trim`（所有格式都能剪）；有中间删除段 → `Cut`
+- 键盘：空格 试看 / 暂停、`←` `→` 游标 ±100ms、`S` 分割、Delete 删选中段、Ctrl+Z 撤销、
+  Enter 存进采集历史、Esc 先取消选中再关窗。
+- 导出：没有删除段（只裁两头 / 只分割）→ `Trim`（所有格式都能剪）；删中间留下两段以上 → `Cut`
   （`VideoCompiler.CutArgs`，只支持 MP4，动图只给两头裁）。「快速（不重编码）」只在
-  「一段保留 + 同格式 MP4 + 1.0x + 不压体积」时可勾。
+  「没有删除段 + 同格式 MP4 + 1.0x + 不压体积」时可勾。
 
 ### 8.1 导出参数
 
@@ -141,13 +142,13 @@
   登记历史时时长 / 尺寸用 `RecordProbe` 读到的文件事实。
 - `MediaElement` 必须 `LoadedBehavior="Manual"` + 设完 `Source` 调一次 `Pause()` 踢开文件
   （只设 Source 不会打开文件；`Pause` 起播又会让之后 `Play` 抛 `NotSupportedException`）。
-- **试看从播放头起播**：播放头在保留段里就从那儿播（点了选区中段不该被拽回开头），
-  停在片尾 / 删除段里才回第一段保留；`SyncPlayhead` 用 `TrimTimeline.NextKept` 跳过删除段，
+- **试看从游标起播**：游标在段里就从那儿播（点了轨道中段不该被拽回开头），停在轨道末尾才回开头；
+  `SyncPlayhead` 用 `TrimTimeline.TimelineOf` 发现游标进了被删掉的缝，就跳到 `NextPieceStart`，
   预览与成品一致。
 - **定位是异步的**：设完 `Position` 立刻 `Play()` 会被 MediaElement 丢掉，于是从头播（「裁剪后试看还是完整视频」）。
   正确顺序是「先 Play 再定位」，或等定位落地再起播。
-- **拖抓手要跟手**：连续设 `Position` 同样会被丢掉，最后停在拖之前的那一帧。拖动中由 `_scrubTimer`
-  节流（70 ms）落地，`DragCompleted` 再补一次准的；播放头 `_playheadMs` 直接跟着抓手走，不等解码。
+- **拖抓手 / 拖游标要跟手**：连续设 `Position` 同样会被丢掉，最后停在拖之前的那一帧。拖动中由 `_scrubTimer`
+  节流（70 ms）落地，`DragCompleted` 再补一次准的；游标 `_playheadMs` 直接跟着把手 / 抓手走，不等解码。
 
 ### 8.2 视频任务底座（`VideoJob` / `VideoCompiler` / `VideoPresets`）
 
@@ -168,11 +169,11 @@
 - 按目标体积压：`MB × 8192 ÷ 秒数` 扣掉音轨后写成 `-b:v`（夹 150 kbps–40 Mbps），只对 MP4。
   剪辑窗上的档位是「原始画质 / 压到一半 / 压到 1/4」（`RecordTrim.SizeRatio`），目标 MB 由原片字节数算；
   选了压缩就只能重编码，「快速」自动置灰。
-- **分段删除**：剪辑窗在选区条上拖一段（或 `I` / `O` 标起止），按 Delete / 「删掉这段」就删掉；
-  `TrimTimeline.RemoveRange` 把它从保留内容里切走，红斜纹段右上角 ✕ 还原，Ctrl+Z 撤销。
-  导出时 `VideoJob.Cuts` 直接取 `TrimTimeline.DeletedRanges`，交给 `RecordTrim.KeepSegments` 取补集
-  （删除段先夹回片长、合并重叠），每段 `trim`/`atrim` + `setpts=PTS-STARTPTS`（时间戳归零）后再 `concat`，
-  倍速在拼接后统一 `setpts` / `atempo`。只对 MP4（动图不支持），且至少要留下点什么——整条删光直接拦住。
+- **分段删除**：轨道上「分割」切段 → 点选 → Delete（`TrimTimeline.RemoveAt`，后面的段接上来），
+  导出时 `VideoJob.Cuts` 直接取 `TrimTimeline.DeletedRanges`（轨道空隙的补集），交给
+  `RecordTrim.KeepSegments` 取补集（删除段先夹回片长、合并重叠），每段 `trim`/`atrim` +
+  `setpts=PTS-STARTPTS`（时间戳归零）后再 `concat`，倍速在拼接后统一 `setpts` / `atempo`。
+  只对 MP4（动图不支持），且至少要留下一段——删最后一段直接拦住。
 - `Validate()` 只判形状（不读盘），文件在不在问 `MissingInput()`——自检因此不用先造素材。
 - **每条录屏条目都要有封面帧**（采集历史的卡片预览）：正常录制的封面是抓帧时留下的第一帧
   （`RecordEngine.Poster`，随 `CreateRecord` 一起落成 `thumbnails/<id>.png`）；只有文件没有内存帧的路径

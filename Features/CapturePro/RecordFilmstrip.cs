@@ -11,7 +11,7 @@ using LTools.Core;
 namespace LTools.Features.CapturePro;
 
 /// <summary>
-/// 剪辑窗口选区条上的胶片缩略图：按片长均匀取 <see cref="Count"/> 帧。
+/// 剪辑窗口轨道上的胶片缩略图：按片长均匀取 <see cref="Count"/> 帧。
 /// </summary>
 /// <remarks>
 /// <para>
@@ -28,7 +28,7 @@ internal static class RecordFilmstrip
     /// <summary>取几帧（与窗口上的固定格子数一致）。</summary>
     public const int Count = 12;
 
-    /// <summary>每帧抽出来的像素宽（选区条高 46，按 2× 取够 DPI 用）。</summary>
+    /// <summary>每帧抽出来的像素宽（缩略图高 46，按 2× 取够 DPI 用）。</summary>
     public const int FrameWidth = 112;
 
     /// <summary>第 <paramref name="index"/> 帧取哪一刻：每格的中心，避开开头的过渡帧。</summary>
@@ -91,6 +91,31 @@ internal static class RecordFilmstrip
         finally
         {
             try { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+            catch (Exception) { /* 删不掉就留给 CleanRenderDir */ }
+        }
+    }
+
+    /// <summary>临时取一帧（窗口按段重排缩略图时用；取完就把临时文件删掉）。</summary>
+    public static BitmapSource? Grab(string ffmpeg, string video, int atMs)
+    {
+        if (!File.Exists(video)) return null;
+
+        string file = Path.Combine(RecordRecovery.RenderDir,
+            "grab-" + IdFactory.ShortId() + ".jpg");
+
+        try
+        {
+            Directory.CreateDirectory(RecordRecovery.RenderDir);
+            return Extract(ffmpeg, video, Math.Max(0, atMs), file) ? LoadFrame(file) : null;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("CapturePro.Filmstrip", "取帧失败：" + ex.Message);
+            return null;
+        }
+        finally
+        {
+            try { if (File.Exists(file)) File.Delete(file); }
             catch (Exception) { /* 删不掉就留给 CleanRenderDir */ }
         }
     }

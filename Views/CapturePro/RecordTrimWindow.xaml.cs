@@ -8,6 +8,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using LTools.Core;
 using LTools.Features.CapturePro;
@@ -16,17 +17,17 @@ using Microsoft.Win32;
 namespace LTools.Views.CapturePro;
 
 /// <summary>
-/// 录完之后的裁剪 / 倍速窗口（轻选区条）：预览 + 一条大选区条 + 一条动作栏。
+/// 录完之后的裁剪 / 倍速窗口：预览 + 一条轨道 + 一条动作栏，剪辑方式照剪映。
 /// </summary>
 /// <remarks>
 /// <para>
-/// 时间轴是**源时间**：拖抓手只改起止，不改倍速；倍速只影响成品时长与预览速度。
-/// 选区条上拖一段就是「要删掉的范围」（按 Delete 或点「删掉这段」），两头抓手裁片头片尾，
-/// 已删除的段是红斜纹、右上角 ✕ 还原；状态全在 <see cref="TrimTimeline"/> 里。
+/// 轨道上是一段段「保留」的片段（<see cref="TrimTimeline"/>）：点「分割」在游标处切开、
+/// 点一段选中、按 Delete 删掉（后面的段接上来）。轨道时长 = 各段之和，被删掉的部分就是
+/// 轨道上的缝；导出的 <c>cuts</c> 由 <see cref="TrimTimeline.DeletedRanges"/> 给出。
 /// </para>
 /// <para>
 /// 导出**永远写新文件**，原片不动；导出期间按钮禁用并显示「正在导出…」，
-/// 失败只写状态行（不弹模态框，用户可以改一下区间再试）。
+/// 失败只写状态行（不弹模态框，用户可以改一下再试）。
 /// </para>
 /// </remarks>
 public partial class RecordTrimWindow : Window
@@ -38,12 +39,21 @@ public partial class RecordTrimWindow : Window
     private readonly DispatcherTimer _timer;
     private readonly DispatcherTimer _scrubTimer;
 
-    /// <summary>撤销栈（快照；最多 20 步）。</summary>
-    private readonly List<TrimTimeline> _undo = new();
+    /// <summary>撤销栈（时间轴 + 选中段快照；最多 20 步）。</summary>
+    private readonly List<EditState> _undo = new();
+
+    /// <summary>撤销栈里的一步：删段 / 分割会改变段号，撤销要连选中一起还原。</summary>
+    private readonly record struct EditState(TrimTimeline Timeline, int Selected);
 
     private readonly List<Image> _frames = new();
 
+    /// <summary>缩略图缓存：按原片毫秒（50ms 对齐）存，切段 / 删段后不用重取。</summary>
+    private readonly Dictionary<int, BitmapSource> _frameCache = new();
+
     private TrimTimeline _timeline = TrimTimeline.Empty;
+
+    /// <summary>选中的段（-1 = 没选）。</summary>
+    private int _selected = -1;
 
     private double _speed = 1.0;
     private bool _hasAudio;
@@ -62,6 +72,9 @@ public partial class RecordTrimWindow : Window
     private DispatcherTimer? _openWatchdog;
 
     private CancellationTokenSource? _stripCts;
+
+    /// <summary>缩略图刷新代次：切段 / 删段后旧的取帧结果要丢掉。</summary>
+    private int _stripGeneration;
 
     /// <summary>最近碰过的抓手：方向键微调它，而不是播放头。</summary>
     private Thumb? _focusGrip;
@@ -158,9 +171,9 @@ public partial class RecordTrimWindow : Window
         _timeline = TrimTimeline.FromRange(duration, 0, duration);
 
         LayoutTrack();
-        Seek(_timeline.FirstKeptStart);
+        Seek(0);
         SetBusy(false);
-        StartFilmstrip(path, duration);
+        RefreshFilmstrip();
     }
 
     private void Window_Closed(object? sender, EventArgs e)
@@ -184,18 +197,19 @@ public partial class RecordTrimWindow : Window
         if (Preview.NaturalDuration.HasTimeSpan)
         {
             int real = (int)Preview.NaturalDuration.TimeSpan.TotalMilliseconds;
-            if (real > 0 && Math.Abs(real - _timeline.DurationMs) > 500)
+            if (real > 0 && Math.Abs(real - _timeline.SourceMs) > 500)
             {
-                var (start, end) = _timeline.Selection;
-                _timeline = TrimTimeline.FromRange(real, start, end);
+                _timeline = TrimTimeline.FromRange(real, 0, real);
+                _selected = -1;
                 LayoutTrack();
+                RefreshFilmstrip();
             }
         }
 
         Preview.SpeedRatio = _speed;
 
-        // 定格第一帧：Pause 起播不会自己播，先把播放头摆到选区起点
-        Seek(_playheadMs > 0 ? _playheadMs : _timeline.FirstKeptStart);
+        // 定格第一帧：Pause 起播不会自己播，先把播放头摆到打开时那个位置
+        Seek(_playheadMs);
 
         UpdateTexts();
 
@@ -219,30 +233,67 @@ public partial class RecordTrimWindow : Window
     private void Preview_MediaEnded(object sender, RoutedEventArgs e)
     {
         Stop();
-        Seek(_timeline.FirstKeptStart);
+        Seek(0);
     }
 
     // ============ 胶片缩略图 ============
 
-    private void StartFilmstrip(string path, int durationMs)
+    /// <summary>
+    /// 按**轨道时间**取 12 帧（删段之后帧会跟着前移）；已经在缓存里的直接摆，缺的再后台取。
+    /// </summary>
+    private void RefreshFilmstrip()
     {
         string? ffmpeg = RecordPlan.FindFfmpeg();
-        if (ffmpeg == null || durationMs <= 0) return;
+        string path = PathOfEntry;
+        if (ffmpeg == null || _timeline.DurationMs <= 0 || !File.Exists(path)) return;
 
+        try { _stripCts?.Cancel(); } catch (Exception) { /* 已经结束 */ }
+        _stripCts?.Dispose();
         _stripCts = new CancellationTokenSource();
+
         CancellationToken token = _stripCts.Token;
+        int generation = ++_stripGeneration;
 
-        _ = RecordFilmstrip.LoadAsync(ffmpeg, path, durationMs, RecordFilmstrip.Count, (index, frame) =>
+        var wanted = new List<(int Slot, int SourceMs)>();
+        for (int i = 0; i < _frames.Count; i++)
         {
-            if (token.IsCancellationRequested) return;
+            int slot = i;
+            int timelineMs = (int)((long)_timeline.DurationMs * (2 * slot + 1) / (2 * _frames.Count));
+            int sourceMs = RoundTo(_timeline.SourceAt(timelineMs), 50);
 
-            Dispatcher.BeginInvoke(() =>
+            if (_frameCache.TryGetValue(sourceMs, out BitmapSource? cached))
+            {
+                _frames[slot].Source = cached;
+            }
+            else
+            {
+                _frames[slot].Source = null;
+                wanted.Add((slot, sourceMs));
+            }
+        }
+
+        if (wanted.Count == 0) return;
+
+        _ = System.Threading.Tasks.Task.Run(() =>
+        {
+            foreach (var (slot, sourceMs) in wanted)
             {
                 if (token.IsCancellationRequested) return;
-                if (index >= 0 && index < _frames.Count) _frames[index].Source = frame;
-            });
-        }, token);
+
+                BitmapSource? frame = RecordFilmstrip.Grab(ffmpeg, path, sourceMs);
+                if (frame == null) continue;
+
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (token.IsCancellationRequested || generation != _stripGeneration) return;
+                    if (slot < _frames.Count) _frames[slot].Source = frame;
+                    if (_frameCache.Count < 240) _frameCache[sourceMs] = frame;
+                });
+            }
+        });
     }
+
+    private static int RoundTo(int value, int step) => (int)Math.Round(value / (double)step) * step;
 
     // ============ 文案与可用性 ============
 
@@ -252,34 +303,28 @@ public partial class RecordTrimWindow : Window
         _inUpdate = true;
         try
         {
-            var (start, end) = _timeline.Selection;
-            int keptMs = _timeline.KeptMs;
+            int durationMs = _timeline.DurationMs;
             int outputMs = _timeline.OutputMs(_speed);
-            int cuts = _timeline.DeletedRanges.Count(r => r.StartMs > start && r.EndMs < end);
+            bool selected = _selected >= 0 && _selected < _timeline.Pieces.Count;
+            int selectedMs = selected ? _timeline.Pieces[_selected].LengthMs : 0;
 
-            StartText.Text = RecordTrim.FormatSeconds(start);
-            EndText.Text = RecordTrim.FormatSeconds(end);
+            StartText.Text = RecordTrim.FormatSeconds(0);
+            EndText.Text = RecordTrim.FormatSeconds(durationMs);
 
-            bool range = HasRange;
-            RangeText.Foreground = range
+            RangeText.Foreground = selected
                 ? (Brush)FindResource("TextBrush")
                 : (Brush)FindResource("HintTextBrush");
 
-            RangeText.Text = _timeline.DurationMs <= 0
+            RangeText.Text = durationMs <= 0
                 ? "原片还没打开"
-                : range
-                    ? $"选了 {RecordTrim.FormatSeconds(RangeFrom)} → {RecordTrim.FormatSeconds(RangeTo)}"
-                        + $" · {RecordPlan.FormatClock(RangeTo - RangeFrom)} · 按 Delete 删掉"
-                    : _rangeStart is int mark
-                        ? $"起点 {RecordTrim.FormatSeconds(mark)} · 再按 O 定终点"
-                        : _rangeEnd is int endMark
-                            ? $"终点 {RecordTrim.FormatSeconds(endMark)} · 再按 I 定起点"
-                            : cuts > 0
-                                ? $"保留 {RecordTrim.FormatSeconds(keptMs)} · 删了 {cuts} 段"
-                                : $"保留 {RecordTrim.FormatSeconds(keptMs)}";
+                : selected
+                    ? $"第 {_selected + 1} / {_timeline.Pieces.Count} 段 · {RecordTrim.FormatSeconds(selectedMs)} · 按 Delete 删掉"
+                    : _timeline.Pieces.Count > 1
+                        ? $"{_timeline.Pieces.Count} 段 · 轨道 {RecordTrim.FormatSeconds(durationMs)} · 点一段选中"
+                        : $"整段 {RecordTrim.FormatSeconds(durationMs)} · 把游标放好点「分割」";
 
             PreviewTime.Text = $"{RecordTrim.FormatSeconds(_playheadMs)} / "
-                + RecordTrim.FormatSeconds(_timeline.DurationMs);
+                + RecordTrim.FormatSeconds(durationMs);
             BadgeText.Text = $"{RecordTrim.SpeedText(_speed)} · {RecordPlan.FormatClock(outputMs)}";
             BadgeBox.Visibility = _canExport ? Visibility.Visible : Visibility.Collapsed;
 
@@ -295,10 +340,8 @@ public partial class RecordTrimWindow : Window
             FormatHint.Text = $"输出跟随源：{extension.ToUpperInvariant()} · {_width} × {_height}"
                 + (_hasAudio ? " · 带声音" : " · 无音轨");
 
-            DeleteRangeBtn.IsEnabled = !_busy && _canExport && range;
-            DeleteRangeBtn.Content = range
-                ? $"✂ 删掉 {RecordPlan.FormatClock(RangeTo - RangeFrom)}"
-                : "✂ 删掉这段";
+            SplitBtn.IsEnabled = !_busy && _canExport && durationMs > 0;
+            DeletePieceBtn.IsEnabled = !_busy && _canExport && _timeline.CanRemove(_selected);
             UpdateSpeedUi();
         }
         finally
@@ -307,17 +350,17 @@ public partial class RecordTrimWindow : Window
         }
     }
 
-    /// <summary>「快速（不重编码）」勾着没有：只有一段保留（不删中间）、同格式 MP4、1.0x、不压体积。</summary>
+    /// <summary>「快速（不重编码）」勾着没有：没有删除段、同格式 MP4、1.0x、不压体积。</summary>
     private bool FastOn => FastBox.IsChecked == true;
 
     private bool CanFast => _canExport
         && RecordTrimSession.ExtensionOf(_entry) == "mp4"
-        && _timeline.KeptRanges.Count == 1
+        && ExportCuts() == null
         && Math.Abs(_speed - 1.0) < 0.0001
         && TargetMb == 0;
 
     /// <summary>能不能分段删除：只有 MP4 记录（分段删除走 filter_complex + concat，动图不支持）。</summary>
-    private bool CanCut => _canExport && _timeline.DurationMs > 0
+    private bool CanCut => _canExport && _timeline.SourceMs > 0
         && RecordTrimSession.ExtensionOf(_entry) == "mp4";
 
     /// <summary>
@@ -458,17 +501,16 @@ public partial class RecordTrimWindow : Window
             return;
         }
 
-        // 「从中间播」：点了选区中段（或拖抓手停在那儿）再按试看，就从播放头接着播
-        int from = _timeline.NextKept(_playheadMs);
-        if (from >= _timeline.LastKeptEnd) from = _timeline.FirstKeptStart;
+        // 游标停在轨道末尾就从开头放；否则接着游标放
+        int start = _playheadMs >= _timeline.DurationMs ? 0 : _playheadMs;
 
-        Seek(from);                       // 暂停状态下定位是可靠的：先把静止帧摆到那儿
+        Seek(start);                      // 暂停状态下定位是可靠的：先把静止帧摆到那儿
         Preview.SpeedRatio = _speed;
         Preview.Play();
 
-        // MediaElement 的定位是异步的：设完 Position 立刻 Play 会被它丢掉，于是从头播
-        // （「裁剪后试看还是完整视频」就是这个）。起播之后再定位一次，落地的是这一帧。
-        try { Preview.Position = TimeSpan.FromMilliseconds(from); }
+        // MediaElement 的定位是异步的：设完 Position 立刻 Play 会被它丢掉，于是从头播。
+        // 起播之后再定位一次，落地的是这一帧。
+        try { Preview.Position = TimeSpan.FromMilliseconds(_timeline.SourceAt(start)); }
         catch (Exception ex) { AppLog.Warn("CapturePro.Trim", "起播定位失败：" + ex.Message); }
 
         _playing = true;
@@ -481,19 +523,23 @@ public partial class RecordTrimWindow : Window
     {
         if (!_playing || _busy) return;
 
-        UpdatePlayhead();
-
         int pos = (int)Preview.Position.TotalMilliseconds;
 
-        // 只播保留段：删掉的段在成品里不存在，预览也不该播它
-        if (pos >= _timeline.LastKeptEnd)
+        // 播到轨道末尾：回到开头接着放
+        if (pos >= _timeline.LastPieceEnd)
         {
-            Seek(_timeline.FirstKeptStart);
+            Seek(0);
             return;
         }
 
-        int next = _timeline.NextKept(pos);
-        if (next != pos) Seek(next);
+        // 跨过被删掉的部分：跳到下一段的开头（缝里的画面在成品里不存在，不该播）
+        if (_timeline.TimelineOf(pos) < 0)
+        {
+            Seek(_timeline.TimelineOf(_timeline.NextPieceStart(pos)));
+            return;
+        }
+
+        UpdatePlayhead();
     }
 
     private void Stop()
@@ -513,12 +559,12 @@ public partial class RecordTrimWindow : Window
         _playheadMs = Math.Clamp(ms, 0, Math.Max(0, _timeline.DurationMs));
 
         // 只有「真能放」的时候才去动 MediaElement；预览放不出来时，
-        // 选区条、播放头照样要跟着指针走（否则整扇窗口看起来是死的）
+        // 轨道、播放头照样要跟着指针走（否则整扇窗口看起来是死的）
         if (_ready)
         {
             try
             {
-                Preview.Position = TimeSpan.FromMilliseconds(_playheadMs);
+                Preview.Position = TimeSpan.FromMilliseconds(_timeline.SourceAt(_playheadMs));
             }
             catch (Exception ex)
             {
@@ -545,82 +591,70 @@ public partial class RecordTrimWindow : Window
         Seek(target);
     }
 
-    // ============ 删一段 / 还原 / 撤销 ============
+    // ============ 分割 / 删段 / 撤销 ============
 
-    private void DeleteRange_Click(object sender, RoutedEventArgs e) => DeleteSelectedRange();
+    private void Split_Click(object sender, RoutedEventArgs e) => SplitAtPlayhead();
 
-    /// <summary>删掉拖出来的那一段（或 I / O 标的两点之间）。</summary>
-    private void DeleteSelectedRange()
+    /// <summary>在游标处把这一段切成两段，并选中切出来的后半段。</summary>
+    private void SplitAtPlayhead()
     {
         if (_busy || !_canExport) return;
 
-        if (!HasRange)
+        TrimTimeline next = _timeline.Split(_playheadMs);
+        if (ReferenceEquals(next, _timeline))
         {
-            ShowStatus("先在选区条上拖一段，或把播放头放好按 I / O 标起止");
+            ShowStatus("游标正好在段的边界上，不用分割");
             return;
         }
 
-        int from = RangeFrom;
-        int to = RangeTo;
+        PushUndo();
+        _timeline = next;
+        _selected = _timeline.PieceIndexAt(_playheadMs);
+        ClearStatus();
+        LayoutTrack();
+    }
 
-        if (!_timeline.CanRemoveRange(from, to))
+    private void DeletePiece_Click(object sender, RoutedEventArgs e) => DeleteSelectedPiece();
+
+    /// <summary>删掉选中的一段；后面的段接上来，游标落到留下的那一段上。</summary>
+    private void DeleteSelectedPiece()
+    {
+        if (_busy || !_canExport) return;
+
+        if (!_timeline.CanRemove(_selected))
         {
-            ShowStatus("不能把整条都删光");
+            ShowStatus(_timeline.Pieces.Count <= 1
+                ? "只剩一段了：先把游标放好点「分割」，再删掉不要的那段"
+                : "先在轨道上点一段选中，再按 Delete");
             return;
         }
 
-        TrimTimeline next = _timeline.RemoveRange(from, to);
-
-        // 中间删一段要重编码拼接（只有 MP4）；动图只能删两头
-        if (next.KeptRanges.Count > 1 && !CanCut)
+        // 动图只能裁两头；删掉中间的一段会留下两段以上，要重编码拼接（只有 MP4）
+        if (_timeline.Pieces.Count > 2 &&
+            RecordTrimSession.ExtensionOf(_entry) != "mp4")
         {
             ShowStatus("动图只能删两头；删中间的一段只支持 MP4");
             return;
         }
 
         PushUndo();
-        _timeline = next;
-        ResetRange();
+        _timeline = _timeline.RemoveAt(_selected);
+
+        // 删掉的是最后一段就选中新的最后一段
+        _selected = Math.Clamp(_selected, 0, Math.Max(0, _timeline.Pieces.Count - 1));
+        _playheadMs = _timeline.TimelineStartOf(_selected);
+
         ClearStatus();
         LayoutTrack();
+        ScrubTo(_playheadMs, immediate: true);
+        RefreshFilmstrip();
     }
 
-    /// <summary>Delete 键：有框选就删框选；播放头停在红段上就顺手还原。</summary>
-    private void DeletePressed()
-    {
-        if (_busy || !_canExport) return;
-
-        if (HasRange)
-        {
-            DeleteSelectedRange();
-            return;
-        }
-
-        if (_timeline.SegmentAt(_playheadMs) is { Keep: false })
-        {
-            PushUndo();
-            _timeline = _timeline.Toggle(_playheadMs);
-            ClearStatus();
-            LayoutTrack();
-            return;
-        }
-
-        ShowStatus("先在选区条上拖一段，或把播放头放好按 I / O 标起止");
-    }
-
-    private void RestoreAt(int ms)
-    {
-        if (_busy) return;
-
-        PushUndo();
-        _timeline = _timeline.Toggle(ms + 1);
-        ClearStatus();
-        LayoutTrack();
-    }
+    private void DeletePressed() => DeleteSelectedPiece();
 
     private void PushUndo()
     {
-        _undo.Add(_timeline);
+        _undo.Add(new EditState(_timeline, _selected));
         if (_undo.Count > 20) _undo.RemoveAt(0);
     }
 
@@ -628,10 +662,17 @@ public partial class RecordTrimWindow : Window
     {
         if (_busy || _undo.Count == 0) return;
 
-        _timeline = _undo[^1];
+        EditState state = _undo[^1];
         _undo.RemoveAt(_undo.Count - 1);
+
+        _timeline = state.Timeline;
+        _selected = state.Selected;
+        _playheadMs = Math.Clamp(_playheadMs, 0, _timeline.DurationMs);
+
         ClearStatus();
         LayoutTrack();
+        ScrubTo(_playheadMs, immediate: true);
+        RefreshFilmstrip();
     }
 
     // ============ 键盘 ============
@@ -642,9 +683,9 @@ public partial class RecordTrimWindow : Window
         {
             if (OptionsPopup.IsOpen) OptionsPopup.IsOpen = false;
             else if (SpeedPopup.IsOpen) SpeedPopup.IsOpen = false;
-            else if (_rangeStart is not null || _rangeEnd is not null)
+            else if (_selected >= 0)
             {
-                ResetRange();
+                _selected = -1;
                 ClearStatus();
                 LayoutTrack();
             }
@@ -655,7 +696,7 @@ public partial class RecordTrimWindow : Window
 
         if (_busy) return;
 
-        // 导出弹层里的下拉 / 输入框要用方向键，别被播放头抢走
+        // 导出弹层里的下拉 / 输入框要用方向键，别被游标抢走
         if (Keyboard.FocusedElement is ComboBox or ComboBoxItem or TextBoxBase) return;
 
         bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
@@ -674,16 +715,18 @@ public partial class RecordTrimWindow : Window
                 if (_focusGrip == StartGrip)
                 {
                     PushUndo();
-                    _timeline = _timeline.WithStart(_timeline.FirstKeptStart + direction * step);
-                    _playheadMs = _timeline.FirstKeptStart;
+                    _timeline = _timeline.WithStart(_timeline.FirstPieceStart + direction * step);
+                    _playheadMs = 0;
                     LayoutTrack();
+                    ScrubTo(0);
                 }
                 else if (_focusGrip == EndGrip)
                 {
                     PushUndo();
-                    _timeline = _timeline.WithEnd(_timeline.LastKeptEnd + direction * step);
-                    _playheadMs = _timeline.LastKeptEnd;
+                    _timeline = _timeline.WithEnd(_timeline.LastPieceEnd + direction * step);
+                    _playheadMs = _timeline.DurationMs;
                     LayoutTrack();
+                    ScrubTo(_playheadMs);
                 }
                 else
                 {
@@ -693,22 +736,13 @@ public partial class RecordTrimWindow : Window
                 e.Handled = true;
                 break;
 
+            case Key.S:
+                SplitAtPlayhead();
+                e.Handled = true;
+                break;
+
             case Key.Delete:
                 DeletePressed();
-                e.Handled = true;
-                break;
-
-            case Key.I:
-                SetRangeStart();
-                ClearStatus();
-                LayoutTrack();
-                e.Handled = true;
-                break;
-
-            case Key.O:
-                SetRangeEnd();
-                ClearStatus();
-                LayoutTrack();
                 e.Handled = true;
                 break;
 
@@ -730,17 +764,22 @@ public partial class RecordTrimWindow : Window
 
     // ============ 导出 ============
 
-    /// <summary>导出用的区间：只剩一段保留就是普通裁剪，否则按整片 + 删除段。</summary>
+    /// <summary>导出用的区间：没有真正删掉东西就是普通裁剪，否则按整片 + 删除段。</summary>
     private TrimRange ExportRange()
     {
         var kept = _timeline.KeptRanges;
-        if (kept.Count == 1) return new TrimRange(kept[0].StartMs, kept[0].EndMs, _speed);
-        return new TrimRange(0, _timeline.DurationMs, _speed);
+        if (kept.Count > 0 && ExportCuts() == null)
+            return new TrimRange(kept[0].StartMs, kept[^1].EndMs, _speed);
+
+        return new TrimRange(0, _timeline.SourceMs, _speed);
     }
 
-    /// <summary>有中间删除段才走「分段删除」；只有两头裁切时还是普通裁剪。</summary>
-    private IReadOnlyList<(int StartMs, int EndMs)>? ExportCuts() =>
-        _timeline.KeptRanges.Count > 1 ? _timeline.DeletedRanges : null;
+    /// <summary>真的删掉过东西（有缝）才走「分段删除」；只分割、没删的段不算。</summary>
+    private IReadOnlyList<(int StartMs, int EndMs)>? ExportCuts()
+    {
+        var deleted = _timeline.DeletedRanges;
+        return deleted.Count > 0 ? deleted : null;
+    }
 
     private void Options_Click(object sender, RoutedEventArgs e)
     {
@@ -821,11 +860,11 @@ public partial class RecordTrimWindow : Window
         bool hasAudio = _hasAudio;
         int targetMb = TargetMb;
         bool fast = FastOn && targetMb == 0;
-        int durationMs = _timeline.DurationMs;
+        int durationMs = _timeline.SourceMs;
 
         if (cuts != null && RecordTrimSession.ExtensionOf(_entry) != "mp4")
         {
-            ShowStatus("分段删除只支持 MP4；动图只能拖两头裁");
+            ShowStatus("分段删除只支持 MP4；动图只能裁两头");
             return;
         }
 
@@ -875,7 +914,8 @@ public partial class RecordTrimWindow : Window
 
         PlayBtn.IsEnabled = !busy && _ready;
         PlayOverlay.IsEnabled = !busy && _ready;
-        DeleteRangeBtn.IsEnabled = !busy && _canExport && HasRange;
+        SplitBtn.IsEnabled = !busy && _canExport && _timeline.DurationMs > 0;
+        DeletePieceBtn.IsEnabled = !busy && _canExport && _timeline.CanRemove(_selected);
 
         StartGrip.IsEnabled = !busy;
         EndGrip.IsEnabled = !busy;

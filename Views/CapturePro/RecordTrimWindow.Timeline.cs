@@ -9,27 +9,17 @@ using LTools.Features.CapturePro;
 namespace LTools.Views.CapturePro;
 
 /// <summary>
-/// 剪辑窗口的选区条：缩略图 / 压暗 / 删除段 / 待删范围 / 播放头，以及抓手与选区条上的拖动。
+/// 剪辑窗口的轨道：缩略图、段之间的缝、选中段描边、游标与把手，以及抓手与轨道上的点选。
 /// </summary>
 public partial class RecordTrimWindow
 {
-    /// <summary>选区条上拖出来的、准备删掉的一段（源时间）；两个都为 null = 没框选。</summary>
-    private int? _rangeStart;
-    private int? _rangeEnd;
-
-    /// <summary>正在拖范围（按下记起点，移动改终点）。</summary>
-    private bool _draggingRange;
+    /// <summary>轨道顶部留给游标把手的空档（把手比缩略图高一截）。</summary>
+    private const double CursorLane = 18;
 
     /// <summary>这一次拖抓手已经记过撤销快照（点一下没拖就不占撤销栈）。</summary>
     private bool _gripPushed;
 
-    /// <summary>删除段的斜纹底（红 + 透明），只画在选区内部。</summary>
-    private readonly Brush _hatch = BuildHatch();
-
-    /// <summary>待删范围的底（淡红）；边和虚线用 DangerBrush，红色只表示「会被删掉」。</summary>
-    private readonly Brush _rangeFill = Freeze(new SolidColorBrush(Color.FromArgb(0x26, 0xDC, 0x26, 0x26)));
-
-    // ============ 选区条 ============
+    // ============ 轨道 ============
 
     private void Track_SizeChanged(object sender, SizeChangedEventArgs e)
     {
@@ -40,143 +30,108 @@ public partial class RecordTrimWindow
         LayoutTrack();
     }
 
-    /// <summary>按当前时间轴摆放缩略图、压暗、删除段、切点、抓手与播放头。</summary>
+    /// <summary>按当前时间轴摆放缩略图、段缝、选中描边、抓手、游标与把手。</summary>
     private void LayoutTrack()
     {
         double width = Track.ActualWidth;
         double height = Track.ActualHeight;
         if (width <= 0 || height <= 0) return;
 
+        double lane = Math.Min(CursorLane, height / 3);
+        double stripHeight = Math.Max(1, height - lane);
+
         Strip.Width = width;
-        Strip.Height = height;
+        Strip.Height = stripHeight;
         Canvas.SetLeft(Strip, 0);
-        Canvas.SetTop(Strip, 0);
+        Canvas.SetTop(Strip, lane);
 
-        var (start, end) = _timeline.Selection;
-        double startX = XOf(start);
-        double endX = XOf(end);
+        LayoutPieces(width, lane, stripHeight);
 
-        DimLeft.Width = Math.Max(0, startX);
-        DimLeft.Height = height;
-        Canvas.SetLeft(DimLeft, 0);
-        Canvas.SetTop(DimLeft, 0);
+        StartGrip.Height = stripHeight;
+        Canvas.SetLeft(StartGrip, 0);
+        Canvas.SetTop(StartGrip, lane);
 
-        DimRight.Width = Math.Max(0, width - endX);
-        DimRight.Height = height;
-        Canvas.SetLeft(DimRight, endX);
-        Canvas.SetTop(DimRight, 0);
+        EndGrip.Height = stripHeight;
+        Canvas.SetLeft(EndGrip, Math.Max(0, width - EndGrip.Width));
+        Canvas.SetTop(EndGrip, lane);
 
-        LayoutCuts(width, height, start, end);
-        LayoutRange(width, height);
-
-        StartGrip.Height = height;
-        Canvas.SetLeft(StartGrip, Math.Clamp(startX - StartGrip.Width / 2, 0, Math.Max(0, width - StartGrip.Width)));
-        Canvas.SetTop(StartGrip, 0);
-
-        EndGrip.Height = height;
-        Canvas.SetLeft(EndGrip, Math.Clamp(endX - EndGrip.Width / 2, 0, Math.Max(0, width - EndGrip.Width)));
-        Canvas.SetTop(EndGrip, 0);
-
-        PlayheadBar.Height = height;
-        Canvas.SetTop(PlayheadBar, 0);
+        // 游标线从把手底下一直穿到轨道底部
+        PlayheadBar.Height = Math.Max(1, height - lane + 4);
+        Canvas.SetTop(PlayheadBar, Math.Max(0, lane - 4));
+        Canvas.SetTop(CursorGrip, 0);
         UpdatePlayhead();
 
         UpdateTexts();
     }
 
-    /// <summary>选区内部的删除段画红斜纹 + 右上角 ✕；两头的裁切交给压暗。</summary>
-    private void LayoutCuts(double width, double height, int start, int end)
+    /// <summary>
+    /// 段与段之间留一条 2px 的缝；选中的段描一圈（白 2px + 黑 1px，深浅画面上都看得见）。
+    /// </summary>
+    private void LayoutPieces(double width, double top, double height)
     {
-        CutLayer.Children.Clear();
-        CutButtons.Children.Clear();
-        CutLayer.Width = width;
-        CutLayer.Height = height;
-        CutButtons.Width = width;
-        CutButtons.Height = height;
+        PieceLayer.Children.Clear();
+        PieceLayer.Width = width;
+        PieceLayer.Height = height;
+        Canvas.SetLeft(PieceLayer, 0);
+        Canvas.SetTop(PieceLayer, top);
 
-        Brush danger = TryFindResource("DangerBrush") as Brush ?? Brushes.IndianRed;
+        Brush gap = TryFindResource("SurfaceAltBrush") as Brush ?? Brushes.WhiteSmoke;
 
-        foreach (var (from, to) in _timeline.DeletedRanges)
+        for (int i = 1; i < _timeline.Pieces.Count; i++)
         {
-            if (from <= start || to >= end) continue;
-
-            double left = XOf(from);
-            double right = XOf(to);
-
-            var bar = new Border
+            double x = XOf(_timeline.TimelineStartOf(i));
+            var separator = new Border
             {
-                Width = Math.Max(2, right - left),
+                Width = 2,
                 Height = height,
-                Background = _hatch,
-                BorderBrush = danger,
-                BorderThickness = new Thickness(1, 0, 1, 0),
+                Background = gap,
             };
-            Canvas.SetLeft(bar, left);
-            Canvas.SetTop(bar, 0);
-            CutLayer.Children.Add(bar);
-
-            var close = new Button
-            {
-                Style = (Style)FindResource("CutClose"),
-                ToolTip = "还原这一段",
-            };
-            close.Click += (_, _) => RestoreAt(from);
-            Canvas.SetLeft(close, Math.Clamp(right - 18, 0, Math.Max(0, width - 18)));
-            Canvas.SetTop(close, 2);
-            CutButtons.Children.Add(close);
-        }
-    }
-
-    /// <summary>拖出来的「准备删掉」范围：淡红底 + 红色虚线框（和已删的实心斜纹区分开）。</summary>
-    private void LayoutRange(double width, double height)
-    {
-        RangeLayer.Children.Clear();
-        RangeLayer.Width = width;
-        RangeLayer.Height = height;
-
-        Brush danger = TryFindResource("DangerBrush") as Brush ?? Brushes.IndianRed;
-
-        if (HasRange)
-        {
-            double left = XOf(RangeFrom);
-            double right = XOf(RangeTo);
-
-            var box = new System.Windows.Shapes.Rectangle
-            {
-                Width = Math.Max(4, right - left),
-                Height = Math.Max(4, height - 3),
-                Fill = _rangeFill,
-                Stroke = danger,
-                StrokeThickness = 2,
-                StrokeDashArray = new DoubleCollection { 4, 3 },
-                RadiusX = 3,
-                RadiusY = 3,
-            };
-            Canvas.SetLeft(box, left);
-            Canvas.SetTop(box, 1.5);
-            RangeLayer.Children.Add(box);
-            return;
+            Canvas.SetLeft(separator, Math.Clamp(x - 1, 0, Math.Max(0, width - 2)));
+            Canvas.SetTop(separator, 0);
+            PieceLayer.Children.Add(separator);
         }
 
-        // 按了 I / O 只标了一端：给一根红竖线，别让按键看起来没反应
-        if ((_rangeStart ?? _rangeEnd) is not int mark) return;
+        if (_selected < 0 || _selected >= _timeline.Pieces.Count) return;
 
-        var line = new System.Windows.Shapes.Rectangle
+        Brush dark = TryFindResource("TextBrush") as Brush ?? Brushes.Black;
+        Brush light = TryFindResource("BgBrush") as Brush ?? Brushes.White;
+
+        int start = _timeline.TimelineStartOf(_selected);
+        double left = XOf(start);
+        double right = XOf(start + _timeline.Pieces[_selected].LengthMs);
+
+        var outer = new System.Windows.Shapes.Rectangle
         {
-            Width = 2,
-            Height = height,
-            Fill = danger,
+            Width = Math.Max(4, right - left),
+            Height = Math.Max(4, height),
+            Stroke = dark,
+            StrokeThickness = 1,
+            RadiusX = 3,
+            RadiusY = 3,
         };
-        Canvas.SetLeft(line, Math.Clamp(XOf(mark) - 1, 0, Math.Max(0, width - 2)));
-        Canvas.SetTop(line, 0);
-        RangeLayer.Children.Add(line);
+        Canvas.SetLeft(outer, left + 0.5);
+        Canvas.SetTop(outer, 0.5);
+        PieceLayer.Children.Add(outer);
+
+        var inner = new System.Windows.Shapes.Rectangle
+        {
+            Width = Math.Max(2, right - left - 3),
+            Height = Math.Max(2, height - 3),
+            Stroke = light,
+            StrokeThickness = 2,
+            RadiusX = 3,
+            RadiusY = 3,
+        };
+        Canvas.SetLeft(inner, left + 2);
+        Canvas.SetTop(inner, 2);
+        PieceLayer.Children.Add(inner);
     }
 
-    private double XOf(int ms)
+    private double XOf(int timelineMs)
     {
         double width = Track.ActualWidth;
         if (width <= 0 || _timeline.DurationMs <= 0) return 0;
-        return width * Math.Clamp(ms, 0, _timeline.DurationMs) / _timeline.DurationMs;
+        return width * Math.Clamp(timelineMs, 0, _timeline.DurationMs) / _timeline.DurationMs;
     }
 
     private int MsAt(double x)
@@ -192,15 +147,61 @@ public partial class RecordTrimWindow
         if (width <= 0) return;
 
         // 播着的时候以播放器的真实位置为准；没播 / 放不出来时用用户拖到的位置
-        if (_playing && _ready) _playheadMs = (int)Preview.Position.TotalMilliseconds;
-        Canvas.SetLeft(PlayheadBar, Math.Clamp(XOf(_playheadMs) - 1, 0, Math.Max(0, width - 2)));
+        if (_playing && _ready)
+        {
+            int source = (int)Preview.Position.TotalMilliseconds;
+            int timeline = _timeline.TimelineOf(source);
+            if (timeline >= 0) _playheadMs = timeline;
+        }
+
+        double x = XOf(_playheadMs);
+        Canvas.SetLeft(PlayheadBar, Math.Clamp(x - 1, 0, Math.Max(0, width - 2)));
+
+        // 把手贴在游标线右侧（左下角那一点压在线上）；快到右边缘就贴边收住
+        double handle = CursorGrip.Width > 0 ? CursorGrip.Width : 32;
+        const double tip = 6;
+        Canvas.SetLeft(CursorGrip, Math.Clamp(x - tip, 0, Math.Max(0, width - handle)));
+    }
+
+    // ============ 游标把手 ============
+
+    private void CursorGrip_DragStarted(object sender, DragStartedEventArgs e)
+    {
+        if (_playing) Stop();
+
+        _focusGrip = null;
+        _scrubTimer.Start();
+    }
+
+    /// <summary>拖把手 = 移动游标（画面按 70ms 节流跟着走）。</summary>
+    private void CursorGrip_DragDelta(object sender, DragDeltaEventArgs e)
+    {
+        if (_busy || _timeline.DurationMs <= 0) return;
+
+        double width = Track.ActualWidth;
+        if (width <= 0) return;
+
+        int delta = (int)Math.Round(e.HorizontalChange * _timeline.DurationMs / width);
+        if (delta == 0) return;
+
+        _playheadMs = Math.Clamp(_playheadMs + delta, 0, _timeline.DurationMs);
+        UpdatePlayhead();
+        PreviewTime.Text = $"{RecordTrim.FormatSeconds(_playheadMs)} / "
+            + RecordTrim.FormatSeconds(_timeline.DurationMs);
+        ScrubTo(_playheadMs);
+    }
+
+    private void CursorGrip_DragCompleted(object sender, DragCompletedEventArgs e)
+    {
+        _scrubTimer.Stop();
+        ScrubTo(_playheadMs, immediate: true);
     }
 
     // ============ 抓手 ============
 
     private void StartGrip_DragDelta(object sender, DragDeltaEventArgs e)
     {
-        if (_busy) return;
+        if (_busy || _timeline.Pieces.Count == 0) return;
 
         double width = Track.ActualWidth;
         if (width <= 0) return;
@@ -212,18 +213,18 @@ public partial class RecordTrimWindow
             _gripPushed = true;
         }
 
-        _timeline = _timeline.WithStart(_timeline.FirstKeptStart + delta);
+        _timeline = _timeline.WithStart(_timeline.Pieces[0].StartMs + delta);
 
         _focusGrip = StartGrip;
-        _playheadMs = _timeline.FirstKeptStart;
+        _playheadMs = 0;
         LayoutTrack();
-        ShowGripTip(_timeline.FirstKeptStart);
-        ScrubTo(_playheadMs);
+        ShowGripTip(0);
+        ScrubTo(0);
     }
 
     private void EndGrip_DragDelta(object sender, DragDeltaEventArgs e)
     {
-        if (_busy) return;
+        if (_busy || _timeline.Pieces.Count == 0) return;
 
         double width = Track.ActualWidth;
         if (width <= 0) return;
@@ -235,149 +236,69 @@ public partial class RecordTrimWindow
             _gripPushed = true;
         }
 
-        _timeline = _timeline.WithEnd(_timeline.LastKeptEnd + delta);
+        _timeline = _timeline.WithEnd(_timeline.Pieces[^1].EndMs + delta);
 
         _focusGrip = EndGrip;
-        _playheadMs = _timeline.LastKeptEnd;
+        _playheadMs = _timeline.DurationMs;
         LayoutTrack();
-        ShowGripTip(_timeline.LastKeptEnd);
-        ScrubTo(_playheadMs);
+        ShowGripTip(_timeline.DurationMs);
+        ScrubTo(_timeline.DurationMs);
     }
 
     private void Grip_DragStarted(object sender, DragStartedEventArgs e)
     {
+        if (_playing) Stop();
+
         _gripPushed = false;
-        ResetRange();
         _scrubTimer.Start();
         _focusGrip = sender as Thumb;
-        ScrubTo(_focusGrip == StartGrip ? _timeline.FirstKeptStart : _timeline.LastKeptEnd, immediate: true);
+        ScrubTo(_focusGrip == StartGrip ? 0 : _timeline.DurationMs, immediate: true);
     }
 
     private void Grip_DragCompleted(object sender, DragCompletedEventArgs e)
     {
         _scrubTimer.Stop();
         HideGripTip();
-        ScrubTo(_focusGrip == StartGrip ? _timeline.FirstKeptStart : _timeline.LastKeptEnd, immediate: true);
+        ScrubTo(_focusGrip == StartGrip ? 0 : _timeline.DurationMs, immediate: true);
+        RefreshFilmstrip();
     }
 
     /// <summary>拖动时在抓手上方浮出时间码（长片靠它看清落到哪一毫秒）。</summary>
-    private void ShowGripTip(int ms)
+    private void ShowGripTip(int timelineMs)
     {
-        GripTipText.Text = RecordTrim.FormatSeconds(ms);
+        GripTipText.Text = RecordTrim.FormatSeconds(timelineMs);
         GripTip.Visibility = Visibility.Visible;
 
-        double x = XOf(ms);
+        double x = XOf(timelineMs);
         Canvas.SetLeft(GripTip, Math.Clamp(x - GripTip.Width / 2, 0,
             Math.Max(0, Track.ActualWidth - GripTip.Width)));
-        Canvas.SetTop(GripTip, 3);
+        Canvas.SetTop(GripTip, CursorLane + 3);
     }
 
     private void HideGripTip() => GripTip.Visibility = Visibility.Collapsed;
 
-    // ============ 待删范围 ============
+    // ============ 轨道上的点选 ============
 
-    private bool HasRange =>
-        _rangeStart is not null && _rangeEnd is not null && RangeTo - RangeFrom >= RecordTrim.MinDurationMs;
-
-    private int RangeFrom => Math.Min(_rangeStart ?? 0, _rangeEnd ?? 0);
-
-    private int RangeTo => Math.Max(_rangeStart ?? 0, _rangeEnd ?? 0);
-
-    private void ResetRange()
-    {
-        _rangeStart = null;
-        _rangeEnd = null;
-    }
-
-    /// <summary>I / O：在播放头标范围的一端（先后顺序无所谓，取两点之间）。</summary>
-    private void SetRangeStart() => _rangeStart = _playheadMs;
-
-    private void SetRangeEnd() => _rangeEnd = _playheadMs;
-
-    // ============ 选区条上的点 / 拖 ============
-
+    /// <summary>点一段选中它；双击顺便把游标放到那儿（移动游标主要靠上面的把手）。</summary>
     private void Track_MouseDown(object sender, MouseButtonEventArgs e)
     {
         if (_busy || _timeline.DurationMs <= 0) return;
 
-        Point point = e.GetPosition(Track);
-        int ms = MsAt(point.X);
+        int ms = MsAt(e.GetPosition(Track).X);
 
-        _rangeStart = ms;
-        _rangeEnd = ms;
-        _draggingRange = true;
         _focusGrip = null;
-        HideGripTip();
+        SelectPieceAt(ms);
+        if (e.ClickCount == 2) Seek(ms);
 
-        Track.CaptureMouse();
-        LayoutTrack();
         e.Handled = true;
     }
 
-    private void Track_MouseMove(object sender, MouseEventArgs e)
+    private void SelectPieceAt(int timelineMs)
     {
-        if (_busy || !_draggingRange) return;
+        int index = _timeline.PieceIndexAt(timelineMs);
+        if (index < 0) return;
 
-        _rangeEnd = MsAt(e.GetPosition(Track).X);
+        _selected = index;
         LayoutTrack();
-    }
-
-    private void Track_MouseUp(object sender, MouseButtonEventArgs e)
-    {
-        if (!_draggingRange)
-        {
-            EndTrackDrag();
-            return;
-        }
-
-        int ms = MsAt(e.GetPosition(Track).X);
-        _draggingRange = false;
-
-        // 没拖出一段（只是点了一下）：不框选，只把播放头挪过去
-        if (!HasRange)
-        {
-            ResetRange();
-            Seek(ms);
-        }
-
-        LayoutTrack();
-        EndTrackDrag();
-    }
-
-    private void Track_LostMouseCapture(object sender, MouseEventArgs e) => EndTrackDrag();
-
-    private void EndTrackDrag()
-    {
-        if (Track.IsMouseCaptured) Track.ReleaseMouseCapture();
-        _draggingRange = false;
-    }
-
-    /// <summary>删除段的斜纹：红底 + 斜线，按 8×8 平铺。</summary>
-    private static Brush BuildHatch()
-    {
-        var group = new DrawingGroup();
-        group.Children.Add(new GeometryDrawing(
-            new SolidColorBrush(Color.FromArgb(0x55, 0xDC, 0x26, 0x26)), null,
-            new RectangleGeometry(new Rect(0, 0, 8, 8))));
-
-        var lines = new GeometryGroup();
-        lines.Children.Add(new LineGeometry(new Point(0, 8), new Point(8, 0)));
-        group.Children.Add(new GeometryDrawing(null,
-            new Pen(new SolidColorBrush(Color.FromArgb(0xAA, 0xDC, 0x26, 0x26)), 2), lines));
-
-        var brush = new DrawingBrush(group)
-        {
-            TileMode = TileMode.Tile,
-            Viewport = new Rect(0, 0, 8, 8),
-            ViewportUnits = BrushMappingMode.Absolute,
-        };
-        brush.Freeze();
-        return brush;
-    }
-
-    private static Brush Freeze(SolidColorBrush brush)
-    {
-        brush.Freeze();
-        return brush;
     }
 }
