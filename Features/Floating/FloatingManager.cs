@@ -66,14 +66,12 @@ internal static class FloatingManager
             return;
         }
 
-        string name = BindingRef.Name(actionId);
         var existing = FloatingLibrary.FindByAction(actionId);
         if (existing != null)
         {
             if (!Windows.ContainsKey(existing.Id))
             {
                 CreateWindow(existing);
-                ToastService.Show($"已显示悬浮「{name}」");
                 return;
             }
 
@@ -86,7 +84,6 @@ internal static class FloatingManager
             {
                 Close(existing.Id);
             }
-            ToastService.Show($"已取消悬浮「{name}」");
             return;
         }
 
@@ -99,7 +96,6 @@ internal static class FloatingManager
         }
 
         CreateWindow(item);
-        ToastService.Show($"已悬浮「{name}」");
     }
 
     /// <summary>「悬浮此分组」：把分组里的动作一起放上桌面（已在别处悬浮的动作会跳过）。</summary>
@@ -121,9 +117,6 @@ internal static class FloatingManager
         }
 
         CreateWindow(item);
-        ToastService.Show(item.Members.Count > 1
-            ? $"已悬浮分组「{group.Name}」（{item.Members.Count} 个动作）"
-            : "已悬浮该分组的唯一动作");
     }
 
     /// <summary>能否「悬浮此分组」：至少有一个动作还没被悬浮。</summary>
@@ -153,7 +146,6 @@ internal static class FloatingManager
     {
         OnUi(() =>
         {
-            bool any = Windows.Count > 0 || FloatingLibrary.Items.Count > 0;
             foreach (var w in Windows.Values.ToList())
             {
                 try { w.Close(); } catch { /* 已关 */ }
@@ -161,7 +153,6 @@ internal static class FloatingManager
             Windows.Clear();
             FloatingLibrary.Items.Clear();
             PublishMirror();
-            if (any) ToastService.Show("已关闭全部悬浮项");
         });
     }
 
@@ -320,7 +311,6 @@ internal static class FloatingManager
                 SnapToEdges(target);
                 target.SyncPosition();
                 RefreshItem(target.ItemId);
-                ToastService.Show($"已合并为悬浮分组（{merged.Members.Count} 个动作）");
                 return;
             }
         }

@@ -165,7 +165,7 @@
                                 Width="24" Height="24" FontSize="{StaticResource FontSizeSecondary}"
                                 VerticalAlignment="Center" ToolTip="编辑（双击行亦可）"
                                 Visibility="{Binding ButtonVisibility}" Click="EditStep_Click"/>
-                        <Button Grid.Column="9" Style="{StaticResource BtnGhost}" Content="✕" Padding="0"
+                        <Button Grid.Column="9" Style="{StaticResource BtnGhostDanger}" Content="✕" Padding="0"
                                 Width="24" Height="24" FontSize="{StaticResource FontSizeHint}"
                                 VerticalAlignment="Center" ToolTip="删除（含子步骤）"
                                 Visibility="{Binding ButtonVisibility}" Click="DeleteStep_Click"/>

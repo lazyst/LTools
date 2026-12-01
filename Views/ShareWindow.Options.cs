@@ -74,8 +74,6 @@ public partial class ShareWindow : Window
         ShareOptions next = Clone(current);
         next.Port = port;
         ApplyOptions(next);
-
-        if (notify) ToastService.Show($"端口改成 {port}", null, 1800, ToastKind.success);
     }
 
     private void CommitUploadLimit(bool notify)
@@ -94,8 +92,6 @@ public partial class ShareWindow : Window
         ShareOptions next = Clone(current);
         next.MaxUploadMb = mb;
         ApplyOptions(next);
-
-        if (notify) ToastService.Show($"上传上限改成 {mb} MB", null, 1800, ToastKind.success);
     }
 
     private void ApplyOptions(ShareOptions next)
@@ -134,7 +130,6 @@ public partial class ShareWindow : Window
         }
 
         ApplyOptions(Clone(ShareServer.Options, inboxDir: folder));
-        ToastService.Show("收到的内容改存到 " + folder, null, 2200, ToastKind.success);
     }
 
     /// <summary>恢复默认：回共享区的 <c>inbox/</c>。</summary>
@@ -143,7 +138,6 @@ public partial class ShareWindow : Window
         if (ShareServer.Options.InboxDir.Length == 0) return;
 
         ApplyOptions(Clone(ShareServer.Options, inboxDir: ""));
-        ToastService.Show("收到的内容回到共享区的 inbox", null, 1800, ToastKind.success);
     }
 
     private void ShowSettingsHint(string message)

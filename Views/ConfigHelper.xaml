@@ -2861,7 +2861,7 @@
                             <Button Style="{StaticResource BtnGhost}" Content="复制摘要" MinWidth="80"
                                     Margin="0,0,8,0" Click="RunHistoryCopy_Click"
                                     ToolTip="把统计、失败步骤分布与最近 50 条明细复制成 markdown（可直接贴给 AI 或提 issue）"/>
-                            <Button Style="{StaticResource BtnGhost}" Content="清空" MinWidth="60"
+                            <Button Style="{StaticResource BtnGhostDanger}" Content="清空" MinWidth="60"
                                     Click="RunHistoryClear_Click"
                                     ToolTip="只删运行历史，不动失败报告与日志文件"/>
                         </StackPanel>

@@ -177,7 +177,7 @@ public partial class CaptureHistoryWindow
 
             // 转格式：只列「不是现在这个格式」的几种
             RecordFormat current = VideoPresets.FormatOf(entry.File);
-            var convert = new MenuItem { Header = "转成其他格式" };
+            var convert = MenuFx.Create("转成其他格式");
             foreach (RecordFormat target in VideoPresets.All)
             {
                 if (target == current) continue;
@@ -238,8 +238,8 @@ public partial class CaptureHistoryWindow
             return;
         }
 
-        if (NativeClipboard.SetImage(image)) ToastService.Show("已复制图片", "采集历史", 1400);
-        else ToastService.Show("复制失败（剪贴板被占用）", "采集历史", 0, ToastKind.error);
+        if (!NativeClipboard.SetImage(image))
+            ToastService.Show("复制失败（剪贴板被占用）", "采集历史", 0, ToastKind.error);
     }
 
     private void CopyText(CaptureEntry entry)
@@ -251,8 +251,8 @@ public partial class CaptureHistoryWindow
             return;
         }
 
-        if (NativeClipboard.SetText(text)) ToastService.Show("已复制识别文字", "采集历史", 1400);
-        else ToastService.Show("复制失败（剪贴板被占用）", "采集历史", 0, ToastKind.error);
+        if (!NativeClipboard.SetText(text))
+            ToastService.Show("复制失败（剪贴板被占用）", "采集历史", 0, ToastKind.error);
     }
 
     private void CopyPath(CaptureEntry entry)
@@ -264,8 +264,8 @@ public partial class CaptureHistoryWindow
             return;
         }
 
-        if (NativeClipboard.SetText(path)) ToastService.Show("已复制图片路径", "采集历史", 1400);
-        else ToastService.Show("复制失败（剪贴板被占用）", "采集历史", 0, ToastKind.error);
+        if (!NativeClipboard.SetText(path))
+            ToastService.Show("复制失败（剪贴板被占用）", "采集历史", 0, ToastKind.error);
     }
 
     private void Reveal(CaptureEntry entry)
@@ -335,12 +335,7 @@ public partial class CaptureHistoryWindow
         if (CapturePinManager.PinHistory(entry) == null)
         {
             ToastService.Show("图片文件不见了，没法贴回屏幕", "采集历史", 2200, ToastKind.error);
-            return;
         }
-
-        // 按原选区贴回的会正好盖在当初那块；长截图 / 老记录居中贴到光标所在屏
-        ToastService.Show(entry.CanPin ? "已按原选区贴到屏幕" : "已居中贴到屏幕",
-            "采集历史", 1600);
     }
 
     private void StitchEntry(CaptureEntry entry)
@@ -417,7 +412,6 @@ public partial class CaptureHistoryWindow
         _bytes.Clear();
         _slides.Clear();
         Reload();
-        ToastService.Show($"已刷新 · 共 {_all.Count} 条", "采集历史", 1400);
     }
 
     private void OpenDir_Click(object sender, RoutedEventArgs e)
@@ -680,10 +674,7 @@ public partial class CaptureHistoryWindow
         if (shown == 0)
         {
             ToastService.Show("选中的记录里没有可贴回的图片", "采集历史", 2200, ToastKind.error);
-            return;
         }
-
-        ToastService.Show($"已贴回 {shown} 张", "采集历史", 1600);
     }
 
     /// <summary>删除全部勾选（键盘 Delete 与选择栏按钮共用）。</summary>

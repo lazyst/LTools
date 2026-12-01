@@ -548,7 +548,7 @@ public partial class PanelManageView : UserControl
 
         var del = new Button
         {
-            Style = (Style)FindResource("MiniBtn"),
+            Style = (Style)FindResource("BtnGhostDanger"),
             Content = "删除分组",
             ToolTip = "只删除分组，不删除动作",
             Margin = new Thickness(4, 0, 0, 0),

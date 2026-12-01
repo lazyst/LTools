@@ -65,7 +65,8 @@ internal static partial class Program
         var closeField = menuFx.GetField("HoverCloseMs", TrayAnyStatic)!;
         int openDefault = (int)openField.GetValue(null)!;
         int closeDefault = (int)closeField.GetValue(null)!;
-        Check(openDefault == 0, $"悬停展开没有延迟（{openDefault}ms）");
+        Check(openDefault > 0 && openDefault <= 400,
+            $"悬停展开留一小段停留（{openDefault}ms，不是一碰就弹）");
         Check(closeDefault > 0, $"移出后有收起宽限（{closeDefault}ms）");
 
         var work = SystemParameters.WorkArea;

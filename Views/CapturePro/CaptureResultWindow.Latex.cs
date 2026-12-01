@@ -43,7 +43,7 @@ public partial class CaptureResultWindow
     private void CopyLatex()
     {
         string text = LatexView.SelectionLength > 0 ? LatexView.SelectedText : LatexView.Text;
-        Copy(text, "LaTeX 源码");
+        Copy(text);
     }
 
     private void LatexView_TextChanged(object sender, TextChangedEventArgs e)

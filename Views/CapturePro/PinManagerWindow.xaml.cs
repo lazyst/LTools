@@ -530,8 +530,8 @@ public partial class PinManagerWindow : Window
                 ToastService.Show("图片文件不见了", "贴图管理", 1800, ToastKind.error);
                 return;
             }
-            if (NativeClipboard.SetText(path)) ToastService.Show("已复制图片路径", "贴图管理", 1400);
-            else ToastService.Show("复制失败（剪贴板被占用）", "贴图管理", 0, ToastKind.error);
+            if (!NativeClipboard.SetText(path))
+                ToastService.Show("复制失败（剪贴板被占用）", "贴图管理", 0, ToastKind.error);
         };
         menu.Items.Add(copyPath);
 
@@ -592,10 +592,6 @@ public partial class PinManagerWindow : Window
         if (opened == 0 && rows.All(row => row.Record.ClosedAt.Length == 0))
         {
             ToastService.Show("选中的贴图都已经在屏幕上了", "贴图管理", 2000);
-        }
-        else
-        {
-            ToastService.Show($"已贴回 {rows.Count} 张", "贴图管理", 1800);
         }
 
         Reload();

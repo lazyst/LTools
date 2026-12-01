@@ -121,9 +121,11 @@ public partial class CapturePinWindow
                 if (images.Length == 0) return;
 
                 int copied = PinCopyCache.Copy(images);
-                ToastService.Show(copied > 0 ? $"已复制 {copied} 个文件到剪贴板" : "复制文件失败",
-                    "贴图", copied > 0 ? 2600 : 3600,
-                    copied > 0 ? ToastKind.success : ToastKind.warning, key: "pin-copy-files");
+                if (copied == 0)
+                {
+                    ToastService.Show("复制文件失败", "贴图", 3600, ToastKind.warning, key: "pin-copy-files");
+                }
+
                 return;
             }
         }

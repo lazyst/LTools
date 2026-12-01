@@ -196,8 +196,6 @@ public partial class GuideWindow : Window
 
             target = UniqueFolder(target);
             CopyDirectory(source, target);
-            ToastService.Show("已导出到 " + target, "操作指南",
-                ToastService.LongMs, ToastKind.success, onClick: () => OpenInExplorer(target));
         }
         catch (Exception ex)
         {
@@ -214,7 +212,6 @@ public partial class GuideWindow : Window
         {
             // 剪贴板里用绝对路径：贴到别处时图片还能显示（相对路径只在指南目录里有效）。
             Clipboard.SetText(GuideDocument.Markdown(_dto, GuideStore.DirOf(_dto.Id)));
-            ToastService.Show("已复制 Markdown", "操作指南", 1600, ToastKind.success);
         }
         catch (Exception ex)
         {
@@ -229,8 +226,6 @@ public partial class GuideWindow : Window
         try
         {
             Clipboard.SetText(GuideDocument.AiText(_dto, GuideStore.DirOf(_dto.Id)));
-            ToastService.Show("已复制（正文 + 操作明细），直接贴给 agent 即可", "操作指南",
-                2200, ToastKind.success);
         }
         catch (Exception ex)
         {
@@ -253,7 +248,6 @@ public partial class GuideWindow : Window
         _saveTimer.Stop();
         GuideStore.Delete(id);
         Close();
-        ToastService.Show("已删除这份操作指南", "操作指南", 1800);
     }
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();

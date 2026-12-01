@@ -205,7 +205,7 @@
                                     </ContextMenu>
                                 </Button.ContextMenu>
                             </Button>
-                            <Button Style="{StaticResource MiniBtn}" Content="删除" Margin="4,0,0,0"
+                            <Button Style="{StaticResource BtnGhostDanger}" Content="删除" Margin="4,0,0,0"
                                     Click="DeleteScene_Click"/>
                         </StackPanel>
                     </Grid>

@@ -33,7 +33,7 @@ public partial class CaptureResultWindow : Window
                 TableCopySelection();
                 break;
             case "qr":
-                Copy(_result?.QrText, "二维码内容");
+                Copy(_result?.QrText);
                 break;
             case "markdown":
                 CopyConversion(asHtml: false);
@@ -53,33 +53,31 @@ public partial class CaptureResultWindow : Window
                 {
                     if (TranslationStore.CopyAsImage && RenderTranslationImage() is { } image)
                     {
-                        if (NativeClipboard.SetImage(image))
-                            ToastService.Show("已复制译文图", "识别结果", 1600);
-                        else
+                        if (!NativeClipboard.SetImage(image))
                             ToastService.Show("复制失败（剪贴板被占用）", "识别结果", 0,
                                 ToastKind.error);
                         break;
                     }
 
-                    Copy(string.Join("\r\n", _translatedLines), "译文");
+                    Copy(string.Join("\r\n", _translatedLines));
                     break;
                 }
 
                 // 有选区就复制选中的，没有就整份（与上游识别窗的复制语义一致）
                 if (_model == null)
                 {
-                    Copy(_result?.Text, "识别文字");
+                    Copy(_result?.Text);
                 }
                 else
                 {
-                    Copy(_model.HasSelection ? _model.SelectionText() : _model.AllText, "识别文字");
+                    Copy(_model.HasSelection ? _model.SelectionText() : _model.AllText);
                 }
 
                 break;
         }
     }
 
-    private static void Copy(string? text, string what)
+    private static void Copy(string? text)
     {
         if (string.IsNullOrEmpty(text))
         {
@@ -87,8 +85,8 @@ public partial class CaptureResultWindow : Window
             return;
         }
 
-        if (NativeClipboard.SetText(text)) ToastService.Show($"已复制{what}", "识别结果", 1600);
-        else ToastService.Show("复制失败（剪贴板被占用）", "识别结果", 0, ToastKind.error);
+        if (!NativeClipboard.SetText(text))
+            ToastService.Show("复制失败（剪贴板被占用）", "识别结果", 0, ToastKind.error);
     }
 
     /// <summary>
@@ -103,7 +101,6 @@ public partial class CaptureResultWindow : Window
             return;
         }
 
-        string name = asHtml ? "HTML" : "Markdown";
         string selected = ConversionPage.SelectedText;
 
         string text = selected.Length > 0 ? selected : (asHtml ? _conversion.Html : _conversion.Markdown);
@@ -127,8 +124,7 @@ public partial class CaptureResultWindow : Window
             ok = NativeClipboard.SetText(text);
         }
 
-        if (ok) ToastService.Show($"已复制{name}", "识别结果", 1600);
-        else ToastService.Show("复制失败（剪贴板被占用）", "识别结果", 0, ToastKind.error);
+        if (!ok) ToastService.Show("复制失败（剪贴板被占用）", "识别结果", 0, ToastKind.error);
     }
 
     private static string EscapeHtml(string text) => text

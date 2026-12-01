@@ -14,44 +14,33 @@ namespace LTools.Views.Controls;
 /// <remarks>
 /// <para>
 /// 指针**斜着**从父项走向子菜单时，中途一定会划过相邻的菜单项。没有这个通道时：
-/// ① <see cref="MenuFx"/> 的「悬停立即展开」会当场把邻项的子菜单顶出来（用户根本没想选它）；
-/// ② 邻项被点亮、父项的子菜单被 WPF 的 <c>MenuShowDelay</c>（默认 400ms）收起，
-/// 指针走到一半子菜单就没了。
+/// ① 邻项的悬停计时器会当场把它的子菜单顶出来（用户根本没想选它）；
+/// ② 父项的子菜单被收起，指针走到一半子菜单就没了。
 /// </para>
 /// <para>
 /// 通道里只做三件事：不换子菜单、压掉被划过那一项的高亮（<see cref="MenuFx.ConePassOver"/>）、
-/// 顶住 WPF 的收起计时器（它会把 <c>IsSubmenuOpen</c> 改回 false，这里再打开）。
-/// 指针到了子菜单里不会拆锥——它转成「回程待命」，从子菜单沿原路返回一级菜单时用的正是同一条
-/// 通道（2026-11-26 修：以前一进子菜单就拆，回来的路上没人保护，慢了就被 <see cref="MenuFx.HoverCloseMs"/>
-/// 收掉子菜单）；指针回到父项、离开通道、或者进到下一级子菜单时，锥才让位。
-/// 在通道里**停住**超过 <see cref="DwellMs"/> 说明用户其实想选指针下那一项，也让它接管。
+/// 顶住收起计时器。**停在通道里多久都不让位**——指针还在通往子菜单的直线上，用户只是慢了半拍，
+/// 这不是「想选邻项」；主流菜单（Windows / macOS / VS Code）也都不在通道里超时换项。
+/// 指针回到父项、进到子菜单、或者明确走出通道，锥才让位；走出通道时由 <see cref="HandOff"/>
+/// 把选择权交给指针下的那一项。
+/// </para>
+/// <para>
+/// 锥顶在指针还停在父项上时一直跟着指针更新，离开父项那一刻才固定——三角形表示的是
+/// 「从哪儿出发去子菜单」，不是「子菜单打开时指针在哪」。
 /// </para>
 /// <para>
 /// 坐标一律屏幕**物理像素**（<c>PointToScreen</c> 与 <c>GetCursorPos</c> 同一套，与截图 / 鼠标注入一致）。
 /// 几何部分是纯函数（<see cref="InTriangle"/> / <see cref="NearEdge"/>），<c>--selftest</c> 直接断言；
-/// 真机行为（斜穿不换项 / 停住让位）靠仓库外的 <c>menu-cone-smoke</c>。
+/// 真机行为（斜穿不换项 / 停住不换项）靠仓库外的 <c>MenuConeSmoke</c>。
 /// </para>
 /// </remarks>
 internal static class MenuCone
 {
-    /// <summary>在通道里停住多久就当成「想选指针下这一项」（毫秒）。可写字段：冒烟会临时调。</summary>
-    internal static int DwellMs = 450;
-
-    /// <summary>
-    /// 在通道里停住多久就把指针下那一项**点亮**（毫秒，早于 <see cref="DwellMs"/>）。
-    /// </summary>
-    /// <remarks>
-    /// 两件事分开：还在移动时压住高亮（邻项闪一下像「菜单换项」），一停下来就点亮（用户看得见
-    /// 悬停在哪），但**子菜单要等到 <see cref="DwellMs"/> 才换**——不然斜穿途中慢一拍就把通道
-    /// 里的子菜单收掉了，用户还得回头重新悬停父项。
-    /// </remarks>
-    internal static int HighlightMs = 200;
-
     /// <summary>轮询间隔（毫秒）：30ms 足够跟手，又不至于占满 Dispatcher。</summary>
     private const int WatchMs = 30;
 
-    /// <summary>硬上限：万一几何算错 / 窗口状态异常，锥也不能一直压着菜单（毫秒）。</summary>
-    private const int MaxHoldMs = 2500;
+    /// <summary>子菜单迟迟量不出尺寸时的兜底（毫秒）：几何不可用，锥只能放弃。</summary>
+    private const int GeometryWaitMs = 2500;
 
     /// <summary>锥底向两侧各外扩多少（物理像素）：手抖出边一点点仍然算在通道里。</summary>
     internal const double Spread = 16;
@@ -62,9 +51,7 @@ internal static class MenuCone
     private static Point _baseA;
     private static Point _baseB;
     private static Point _apex;
-    private static Point _last;
     private static bool _ready;
-    private static int _stillMs;
     private static int _heldMs;
     private static MenuItem? _skimmed;
     private static DispatcherTimer? _watch;
@@ -76,13 +63,21 @@ internal static class MenuCone
     /// 子菜单刚打开：布锥。
     /// </summary>
     /// <remarks>
-    /// 锥顶取**这一刻**的指针位置（悬停 / 点开父项时它一定在父项里），**不要**在
-    /// <c>MouseLeave</c> 里再更新：WPF 的 <c>MouseLeave</c> 会晚一拍（实测指针已经走到目标项上才发），
-    /// 锥顶会落到「要去的下一个项」上，锥就再也放不开了。
+    /// 锥顶取**这一刻**的指针位置（悬停 / 点开父项时它一定在父项里），之后在
+    /// <see cref="Tick"/> 里、指针还停在父项上时持续更新；离开父项那一刻才固定。
     /// </remarks>
     public static void Arm(MenuItem owner)
     {
         if (ReferenceEquals(_owner, owner)) return;
+
+        // 指针还在通往当前子菜单的通道里时，WPF 自己的 400ms 悬停计时器可能把邻项弹出来；
+        // 那一下会走到这里：不接管，把邻项收回去，继续守当前这条锥。
+        if (BlocksOpen(owner))
+        {
+            MenuFx.CancelDelayedOpen(owner);
+            owner.IsSubmenuOpen = false;
+            return;
+        }
 
         // 祖先的 SubmenuOpened 会在 WPF 重开它那层 popup 时再来一次：多级菜单里指针已经在
         // 更深的子菜单（三级）里，这时**不能让浅层的锥盖掉深层的**——否则 `Tick` 会按一级的
@@ -94,9 +89,7 @@ internal static class MenuCone
 
         _owner = owner;
         _apex = Pointer();
-        _last = _apex;
         _ready = false;
-        _stillMs = 0;
         _heldMs = 0;
 
         _watch ??= NewWatch();
@@ -110,6 +103,16 @@ internal static class MenuCone
     public static void Forget(MenuItem owner)
     {
         if (ReferenceEquals(_owner, owner)) Disarm();
+    }
+
+    /// <summary>
+    /// 用户**点了**父项：点击是明确意图，优先于通道——收掉当前锥，别再挡住这一项展开。
+    /// </summary>
+    public static void Override(MenuItem owner)
+    {
+        if (_owner == null) return;
+        if (!ReferenceEquals(_owner, owner) && !SameLevel(_owner, owner)) return;
+        Disarm();
     }
 
     /// <summary>锥正在「压着」这个父项（它的子菜单要留着，别让 <see cref="MenuFx"/> 的收起宽限收掉）。</summary>
@@ -206,7 +209,7 @@ internal static class MenuCone
 
     /// <summary>指针（屏幕物理像素）。</summary>
     private static Point Pointer() =>
-        Win32.GetCursorPos(out var pt) ? new Point(pt.X, pt.Y) : _last;
+        Win32.GetCursorPos(out var pt) ? new Point(pt.X, pt.Y) : _apex;
 
     /// <summary>锥是否覆盖指针；顺带给出「在父项上」「已经在子菜单里」两个短路条件。</summary>
     private static bool Inside(out bool inOwner, out bool inChild)
@@ -265,51 +268,33 @@ internal static class MenuCone
             return;
         }
 
-        var p = Pointer();
-        if (p != _last)
-        {
-            _stillMs = 0;
-            _last = p;
-        }
-        else
-        {
-            _stillMs += WatchMs;
-        }
-
         // 子菜单还没量出尺寸（刚打开那一两拍）：先等几何，别急着判断
         EnsureGeometry();
         if (!_ready)
         {
-            if (_heldMs >= MaxHoldMs) Disarm();
+            if (_heldMs >= GeometryWaitMs) Disarm();
             return;
         }
 
-        bool inOwner = _ownerRect.Contains(p);
-        bool inChild = _childRect.Contains(p);
+        var p = Pointer();
+
+        // 在父项上：锥保持待命，锥顶跟着指针走（用户可能换个角度出发）
+        if (_ownerRect.Contains(p))
+        {
+            _apex = p;
+            _heldMs = 0;
+            SetSkimmed(null);
+            return;
+        }
 
         // 已经在子菜单里：锥进入「回程待命」，**不要拆掉**。
         // 从子菜单沿原路回到一级菜单用的正是这条通道：拆了就没有谁保护它——MenuFx 的
         // HoverCloseMs 宽限一到就把子菜单收掉，用户看到的就是「从二级往回走，菜单自己关了」。
         // 指针进了下一级子菜单时，那一级的 Arm 会 Disarm 这一条。
-        if (inChild)
+        if (_childRect.Contains(p))
         {
             _heldMs = 0;
             SetSkimmed(null);
-            return;
-        }
-
-        // 在父项上：锥保持待命（不计超时——用户可能慢慢挑，随时会斜穿出去）
-        if (inOwner)
-        {
-            _heldMs = 0;
-            SetSkimmed(null);
-            return;
-        }
-
-        // 兜底：几何再准也不能一直压着菜单
-        if (_heldMs >= MaxHoldMs)
-        {
-            HandOff(owner, null, p);
             return;
         }
 
@@ -320,18 +305,20 @@ internal static class MenuCone
             return;
         }
 
-        // 在通道里：顶住 WPF 的收起（它 400ms 后会把 IsSubmenuOpen 改回 false）
+        // 在通道里：顶住 WPF 的收起（它 400ms 后会把 IsSubmenuOpen 改回 false）。
+        // 停多久都不换项——用户只是慢，不是想选指针下那一项。
         if (!owner.IsSubmenuOpen) owner.IsSubmenuOpen = true;
 
         var hit = ItemAt(p, owner);
-        // 停住就点亮（不再压高亮），但子菜单仍等 DwellMs 才让位。
-        SetSkimmed(_stillMs >= HighlightMs ? null : hit);
+        SetSkimmed(hit);
 
-        // WPF 自己的 400ms 悬停展开也压掉：通道里不许冒出第二个子菜单
-        if (hit != null && hit.IsSubmenuOpen) hit.IsSubmenuOpen = false;
-
-        // 停住了：用户其实想选指针下这一项，让位
-        if (_stillMs >= DwellMs && hit != null) HandOff(owner, hit, p);
+        // 通道里不许冒出第二个子菜单：停掉 WPF 的 400ms 悬停展开计时器；
+        // 万一它已经打开，再关掉兜底。
+        if (hit != null)
+        {
+            MenuFx.CancelDelayedOpen(hit);
+            if (hit.IsSubmenuOpen) hit.IsSubmenuOpen = false;
+        }
     }
 
     /// <summary>
@@ -371,7 +358,6 @@ internal static class MenuCone
         SetSkimmed(null);
         _owner = null;
         _ready = false;
-        _stillMs = 0;
         _heldMs = 0;
         Stop();
     }

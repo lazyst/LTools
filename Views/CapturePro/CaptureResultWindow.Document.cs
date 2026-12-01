@@ -56,11 +56,7 @@ public partial class CaptureResultWindow
             return;
         }
 
-        if (NativeClipboard.SetHtmlAndText(html, text))
-        {
-            ToastService.Show(selected.Length > 0 ? "已复制选中那段" : "已复制整份文档", "识别结果", 1600);
-        }
-        else
+        if (!NativeClipboard.SetHtmlAndText(html, text))
         {
             ToastService.Show("复制失败（剪贴板被占用）", "识别结果", 0, ToastKind.error);
         }

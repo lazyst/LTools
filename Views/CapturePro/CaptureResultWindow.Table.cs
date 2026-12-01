@@ -251,13 +251,7 @@ public partial class CaptureResultWindow
             return;
         }
 
-        if (NativeClipboard.SetHtmlAndText(html, text))
-        {
-            ToastService.Show(
-                string.Format(CultureInfo.CurrentCulture, "已复制表格 {0} × {1}", range.RowCount,
-                    range.ColumnCount), "识别结果", 1600);
-        }
-        else
+        if (!NativeClipboard.SetHtmlAndText(html, text))
         {
             ToastService.Show("复制失败（剪贴板被占用）", "识别结果", 0, ToastKind.error);
         }
@@ -520,17 +514,15 @@ public partial class CaptureResultWindow
     private void TableCopyHtml_Click(object sender, RoutedEventArgs e)
     {
         if (_tableDocument.IsEmpty) return;
-        if (NativeClipboard.SetText(_tableDocument.ToHtml()))
-            ToastService.Show("已复制表格 HTML", "识别结果", 1600);
-        else ToastService.Show("复制失败（剪贴板被占用）", "识别结果", 0, ToastKind.error);
+        if (!NativeClipboard.SetText(_tableDocument.ToHtml()))
+            ToastService.Show("复制失败（剪贴板被占用）", "识别结果", 0, ToastKind.error);
     }
 
     private void TableCopyTsv_Click(object sender, RoutedEventArgs e)
     {
         if (_tableDocument.IsEmpty) return;
-        if (NativeClipboard.SetText(_tableDocument.ToTsv()))
-            ToastService.Show("已复制表格 TSV", "识别结果", 1600);
-        else ToastService.Show("复制失败（剪贴板被占用）", "识别结果", 0, ToastKind.error);
+        if (!NativeClipboard.SetText(_tableDocument.ToTsv()))
+            ToastService.Show("复制失败（剪贴板被占用）", "识别结果", 0, ToastKind.error);
     }
 
     private void TableExport_Click(object sender, RoutedEventArgs e) => TableExport();

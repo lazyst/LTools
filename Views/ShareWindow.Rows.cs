@@ -56,7 +56,6 @@ public partial class ShareWindow : Window
             }
 
             Copy(item.Path);
-            ToastService.Show("路径已复制", null, 1600, ToastKind.success);
             return;
         }
 
@@ -106,7 +105,6 @@ public partial class ShareWindow : Window
             }
 
             Copy(File.ReadAllText(path));
-            ToastService.Show("已复制到剪贴板", null, 1600, ToastKind.success);
         }
         catch (Exception ex)
         {

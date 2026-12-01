@@ -50,9 +50,16 @@
   别就地写 5 / 9 / 12 / 14。窗口圆角交给 DWM（`WindowCorners`）；最大化时边框与圆角归零；
   标题栏按钮方角满铺（最大化后能甩到右上角点关闭）。
 - `MenuItem` 模板必须保留 `PART_Popup`（双向绑 `IsSubmenuOpen`）、勾选列、箭头列；
-  子菜单父项走 `MenuFx.Submenu()`（悬停立即展开，260ms 宽限收起）。
-- 「预测锥」`Views/Controls/MenuCone.cs`：斜穿相邻项不换子菜单、划过项压高亮、停住让位、
-  `HandOff` 前 `owner.Focus()`、结束显式收子菜单并补高亮。改菜单后跑 `tests/MenuConeSmoke` 与 `tests/PanelDragSmoke` ⑥⑦。
+  子菜单父项走 `MenuFx.Submenu()`（悬停停留 260ms 展开、点了立即展开，离开后 260ms 收起）。
+- 「预测锥」`Views/Controls/MenuCone.cs`：斜穿相邻项不换子菜单、划过项压高亮、**停在通道里多久都不让位**
+  （明确走出通道才交给指针下那一项；**点击邻项优先于通道**，`MenuCone.Override`）；锥顶在指针离开父项前
+  一直跟着指针；`HandOff` 前 `owner.Focus()`、结束显式收子菜单并补高亮。通道里还会停掉 WPF 自己的
+  400ms 悬停展开计时器，邻项不会闪一下再收。改菜单后跑 `tests/MenuConeSmoke` 与 `tests/PanelDragSmoke` ⑥⑦。
+- **删除 / 清空 / 移除类按钮一律红色**：`BtnDanger` / `BtnGhostDanger` / `BarBtnDanger`（红字红边），
+  图标按钮也是；别用 `BtnGhost` / `MiniBtn`。
+- **提示卡片只报「看不见的结果」**：启动、失败 / 警告、长任务完成（录屏保存、合并、导出、试运行）、
+  排队 / 停止、被拦下的无效操作。截图成功与取消、复制、对话框另存、贴图、删除、调大小 / 透明度这些
+  一眼看得见的常规操作不要再 `ToastService.Show`。
 - `ComboBox` 模板必须保留 `PART_EditableTextBox`，且选中项 `ContentSite` 带 `ContentTemplateSelector`
   （否则 `DisplayMemberPath` 显示成 `ToString()`）。
 - 下拉折线箭头只有 `ChevronDownGeometry` 一份；别写 `Content="▾"`。

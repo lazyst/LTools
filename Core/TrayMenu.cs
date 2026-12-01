@@ -26,7 +26,7 @@ namespace LTools.Core;
 /// <para>
 /// 两条既定做法：① 本项目 MenuItem 模板只呈现 Header、不呈现 Icon，状态点必须放进 Header 的
 /// <c>StackPanel</c>，所有条目共用这一列（文字不因开关状态左右跳动）；② 截图相关的入口收在
-/// 「截图」二级菜单里，父项走 <see cref="MenuFx.Submenu"/>（悬停立即展开，不等系统的菜单延迟）。
+/// 「截图」二级菜单里，父项走 <see cref="MenuFx.Submenu"/>（悬停停留 260ms 展开，点了立即展开）。
 /// </para>
 /// </remarks>
 internal sealed class TrayMenu

@@ -146,7 +146,6 @@ public partial class SuperPanelWindow
         {
             if (PanelHostBridge.TryActionOp(new ActionOpRequest(PanelOps.Float, Id: actionId)))
             {
-                ToastService.Show("已交给主程序切换悬浮", "面板", 2000, ToastKind.success, key: "panel:float");
                 return;
             }
         }
@@ -199,7 +198,6 @@ public partial class SuperPanelWindow
         {
             if (PanelHostBridge.TryActionOp(new ActionOpRequest(PanelOps.FloatGroup, GroupId: group.Id)))
             {
-                ToastService.Show("已交给主程序悬浮这个分组", "面板", 2000, ToastKind.success, key: "panel:float");
                 return;
             }
         }
@@ -290,7 +288,6 @@ public partial class SuperPanelWindow
         group.Actions.Add(reference);
         PanelLibrary.Save();
         RebuildAll();
-        ToastService.Show($"已加入「{group.Name}」", BindingRef.Name(reference), 2000, ToastKind.success);
     }
 
     private ContextMenu NewTrackedMenu()
@@ -694,7 +691,6 @@ public partial class SuperPanelWindow
         {
             DraftStore.Create(action.Name, action.Program?.Description, actionId, "user");
             ShowStashPage();
-            ToastService.Show("已复制到暂存区；改完再决定是否覆盖原动作", action.Name, 3000, ToastKind.success);
         }
         catch (Exception ex)
         {

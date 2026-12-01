@@ -154,7 +154,6 @@ internal static class PanelHost
         {
             DraftStore.Create(action.Name, action.Program?.Description, actionId, "user");
             PanelLauncher.ShowStash();
-            ToastService.Show("已复制到暂存区；改完再决定是否覆盖原动作", action.Name, 3000, ToastKind.success);
         }
         catch (Exception ex)
         {

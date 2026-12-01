@@ -50,9 +50,6 @@ internal static class CaptureSave
         dialog.ShowDialog();
         if (!dialog.Saved) return false;   // 取消 = 留在覆盖层继续改
 
-        ToastService.Show($"{Path.GetFileName(dialog.SavedPath)} · {CaptureCatalog.FormatBytes(new FileInfo(dialog.SavedPath).Length)}",
-            "已保存", 3000, ToastKind.success, key: "capture-save",
-            onClick: () => RevealInExplorer(dialog.SavedPath), actionText: "打开文件夹");
         return true;
     }
 
@@ -107,9 +104,6 @@ internal static class CaptureSave
             return false;
         }
 
-        ToastService.Show($"{Path.GetFileName(dialog.FileName)} · {CaptureCatalog.FormatBytes(new FileInfo(dialog.FileName).Length)}",
-            "已保存", 3000, ToastKind.success, key: "capture-save",
-            onClick: () => RevealInExplorer(dialog.FileName), actionText: "打开文件夹");
         return true;
     }
 
@@ -355,10 +349,7 @@ internal static class CaptureSave
 
         try
         {
-            var saved = SaveManyTo(dialog.FolderName, images);
-            ToastService.Show($"已保存 {saved.Count} 张到 {Path.GetFileName(dialog.FolderName)}",
-                "批量另存", 3000, ToastKind.success, key: "capture-save-many",
-                onClick: () => RevealInExplorer(saved[0]), actionText: "打开文件夹");
+            SaveManyTo(dialog.FolderName, images);
             return true;
         }
         catch (Exception ex)

@@ -131,9 +131,7 @@ public partial class GlobalCanvasWindow
         if (color is not { } picked) return;
 
         string hex = PickerColor.Hex(picked);
-        if (NativeClipboard.SetText(hex))
-            ToastService.Show($"已复制 {hex}", "取色", 1600);
-        else
+        if (!NativeClipboard.SetText(hex))
             ToastService.Show("复制颜色失败（剪贴板被占用）", "取色", 0, ToastKind.error);
 
         var target = _colorTarget;

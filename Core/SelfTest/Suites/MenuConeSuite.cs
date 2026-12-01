@@ -6,7 +6,7 @@ namespace LTools.Core.SelfTest;
 
 /// <summary>
 /// 右键菜单「预测锥」的纯几何（<see cref="MenuCone"/>）：三角包含 + 子菜单相邻那条边的锥底。
-/// 不碰窗口、不动鼠标——真机行为（斜穿不换项 / 停住让位）靠仓库外的 <c>menu-cone-smoke</c>。
+/// 不碰窗口、不动鼠标——真机行为（斜穿不换项 / 停住不换项）靠仓库外的 <c>MenuConeSmoke</c>。
 /// </summary>
 internal static class MenuConeSuite
 {
@@ -14,7 +14,7 @@ internal static class MenuConeSuite
     {
         cases.Add(new("menuCone", "三角包含：内部 / 边上 / 外侧 / 退化", Triangle));
         cases.Add(new("menuCone", "锥底取子菜单与父项相邻的那条边（左右上下）", NearEdge));
-        cases.Add(new("menuCone", "锥底外扩常量与停住宽限", Constants));
+        cases.Add(new("menuCone", "锥底外扩常量与悬停展开延迟", Constants));
     }
 
     private static void Triangle()
@@ -80,9 +80,7 @@ internal static class MenuConeSuite
     private static void Constants()
     {
         Check.True(MenuCone.Spread > 0, "外扩量必须是正数（手抖出边一点点仍算在通道里）");
-        Check.True(MenuCone.DwellMs >= 300, "停住让位的宽限别太短（默认 450ms，覆盖 WPF 的 400ms）");
-        Check.True(MenuCone.HighlightMs > 0 && MenuCone.HighlightMs < MenuCone.DwellMs,
-            "先点亮（HighlightMs）、后让位（DwellMs）：两件事别并成一个");
-        Check.True(MenuCone.HighlightMs >= 150, "点亮别太快（斜穿邻项时不该闪）");
+        Check.True(MenuFx.HoverOpenMs > 0, "悬停展开要留一小段停留时间（不能鼠标路过就弹）");
+        Check.True(MenuFx.HoverOpenMs <= 400, "停留时间别超过系统的菜单延迟（默认 260ms）");
     }
 }

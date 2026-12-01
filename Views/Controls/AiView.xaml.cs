@@ -241,10 +241,7 @@ public partial class AiView : UserControl
             return;
         }
 
-        int before = _settings.Port;
         ApplySettings();
-        if (_settings.Port == port && port != before)
-            ToastService.Show($"MCP 服务改用端口 {port}", "AI 接入", 2500, ToastKind.success);
     }
 
     private void ShowToken_Changed(object sender, RoutedEventArgs e)
@@ -259,7 +256,6 @@ public partial class AiView : UserControl
         {
             Clipboard.SetText(_settings.Token);
             CopyHint.Text = "令牌已复制";
-            ToastService.Show("访问令牌已复制到剪贴板", "AI 接入", 2000, ToastKind.success);
         }
         catch (Exception ex)
         {
@@ -292,7 +288,6 @@ public partial class AiView : UserControl
         {
             Clipboard.SetText(_settings.ClientConfigJson(kind));
             CopyHint.Text = kind == "stdio" ? "命令已复制（填 command / args）" : "配置已复制";
-            ToastService.Show("客户端配置已复制（记得先启用服务）", "AI 接入", 2500, ToastKind.success);
         }
         catch (Exception ex)
         {
@@ -370,7 +365,6 @@ public partial class AiView : UserControl
         {
             Clipboard.SetText(PromptBox.Text ?? "");
             PromptHint.Text = "已复制，粘给 AI 即可";
-            ToastService.Show("连接说明已复制", "AI 接入", 2500, ToastKind.success);
         }
         catch (Exception ex)
         {

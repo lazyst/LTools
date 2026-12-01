@@ -106,7 +106,6 @@ public partial class CaptureRecordWindow : Window
                 try
                 {
                     CaptureCatalog.Remove(last.Id);
-                    ToastService.Show("已删除刚录的文件", "录屏", 2200, ToastKind.info);
                 }
                 catch (Exception ex)
                 {

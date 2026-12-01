@@ -501,12 +501,7 @@ public partial class CapturePinWindow
         {
             var images = CapturePinManager.Selected.Select(p => p.Image).ToArray();
             int copied = PinCopyCache.Copy(images);
-            if (copied > 0)
-            {
-                ToastService.Show($"已复制 {copied} 个文件到剪贴板", "贴图", 2600, ToastKind.success,
-                    key: "pin-copy-files");
-            }
-            else
+            if (copied == 0)
             {
                 ToastService.Show("复制文件失败", "贴图", 3600, ToastKind.warning, key: "pin-copy-files");
             }
@@ -580,8 +575,7 @@ public partial class CapturePinWindow
         // 这样「复制贴图 → 贴剪贴板」能贴回现在这个位置，圆角 / 阴影 / 棋盘格也一起回来（照上游）。
         var capture = new ClipboardCapture(PhysicalArea(), _appearance,
             _checkerboard || _appearance.HasShape);
-        if (CaptureSave.CopyImage(ComposeContent(), ExportSettings.ScenarioCopyPinned, default, capture))
-            ToastService.Show("贴图已复制", "贴图", 1600);
-        else ToastService.Show("复制贴图失败", "贴图", 0, ToastKind.error);
+        if (!CaptureSave.CopyImage(ComposeContent(), ExportSettings.ScenarioCopyPinned, default, capture))
+            ToastService.Show("复制贴图失败", "贴图", 0, ToastKind.error);
     }
 }

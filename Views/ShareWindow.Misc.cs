@@ -26,7 +26,6 @@ public partial class ShareWindow : Window
         if (sender is Button { CommandParameter: string url } && url.Length > 0)
         {
             Copy(url);
-            ToastService.Show("地址已复制：" + url, null, 2200, ToastKind.success);
         }
     }
 

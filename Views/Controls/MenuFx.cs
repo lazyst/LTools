@@ -9,34 +9,33 @@ using System.Windows.Threading;
 namespace LTools.Views.Controls;
 
 /// <summary>
-/// 菜单里的「父项 → 子菜单」：点一下就展开，悬停立即展开（不等系统的菜单延迟）。
+/// 菜单里的「父项 → 子菜单」：点一下就展开，悬停短暂停留后展开（和主流菜单一致，不等系统的 400ms）。
 /// </summary>
 /// <remarks>
 /// <para>
 /// 悬浮项右键菜单与「模拟按键」的分类下拉共用这一份实现——两处的坑完全一样，别再各写一套。
 /// </para>
 /// <para>
-/// WPF 默认只在悬停时展开子菜单，而且要走系统的「菜单延迟」（<c>SPI_GETMENUSHOWDELAY</c>，
-/// 默认 400ms），实测点完一项再滑到带箭头的项要等半秒，跟手很差；点父项本身毫无反应
-/// （「菜单点不动」最容易被当成 bug 的地方）。现在 <see cref="HoverOpenMs"/> = 0：
-/// <c>MouseEnter</c> 里立即展开，同时挂上 <c>Click</c>。
+/// 悬停延迟 <see cref="HoverOpenMs"/> = 260ms：WPF 默认要等系统的 <c>MenuShowDelay</c>
+/// （默认 400ms），点父项本身又毫无反应（「菜单点不动」最容易被当成 bug 的地方）。
+/// 现在点了立即展开；悬停走 260ms——比系统快，又不会像「立即展开」那样，鼠标只是路过
+/// 就把一路上的子菜单全弹出来。
 /// </para>
 /// <para>
-/// 但「立即展开」会让**斜穿**相邻项变成一次次误切换：指针从父项往子菜单走时必然划过几个邻项。
-/// 通道由 <see cref="MenuCone"/>（预测锥 / safe triangle）负责，这里只在每个钩子上问它一句——
-/// 悬停能不能开（<c>BlocksOpen</c>）、宽限计时器要不要让路（<c>HoldsOwner</c>）、锥送出去了没（<c>Forget</c>）。
+/// 斜穿相邻项时由 <see cref="MenuCone"/>（预测锥 / safe triangle）罩着：通道里不展开邻项、
+/// 不换子菜单，停多久都不换；明确走出通道后才交给指针下那一项。
 /// </para>
 /// </remarks>
 internal static class MenuFx
 {
     /// <summary>
-    /// 悬停多久展开子菜单（毫秒）。0 = 立即（默认）。
+    /// 悬停多久展开子菜单（毫秒，默认 260；点了立即展开）。
     /// </summary>
     /// <remarks>
-    /// 打开仍然立即——滑到父项上就该看见子菜单，不要等。给容错的旋钮是 <see cref="HoverCloseMs"/>。
-    /// 用可写字段而不是 <c>const</c>：冒烟要临时调大它来验收起宽限。
+    /// 别改回 0：立即展开会让鼠标竖着扫过菜单时一路弹出子菜单，用户根本没想选。
+    /// 主流菜单也会留这一小段停留时间。用可写字段而不是 <c>const</c>：冒烟要临时调。
     /// </remarks>
-    internal static int HoverOpenMs = 0;
+    internal static int HoverOpenMs = 260;
 
     /// <summary>
     /// 指针离开「父项 + 子菜单」多久才收起（毫秒，默认 260）。
@@ -57,8 +56,24 @@ internal static class MenuFx
     /// </summary>
     internal static MenuItem Submenu(ItemsControl menu, object header)
     {
+        var mi = Create(header);
+        menu.Items.Add(mi);
+        return mi;
+    }
+
+    /// <summary>
+    /// 建一个带子菜单的父项，但不挂进容器（调用方自己 <c>Items.Add</c>）。
+    /// 给「先建好、后面按条件再挂」的菜单用（动作编辑器插步骤的分类菜单）。
+    /// </summary>
+    internal static MenuItem Create(object header)
+    {
         var mi = new MenuItem { Header = header };
-        mi.Click += (_, _) => mi.IsSubmenuOpen = true;
+        mi.Click += (_, _) =>
+        {
+            // 点击优先于预测锥：用户在通道里明确点了一项，就让它展开，别被 Tick / Arm 收回去
+            MenuCone.Override(mi);
+            mi.IsSubmenuOpen = true;
+        };
 
         DispatcherTimer? openTimer = null;
         DispatcherTimer? closeTimer = null;
@@ -71,7 +86,7 @@ internal static class MenuFx
             if (!mi.IsSubmenuOpen) mi.IsSubmenuOpen = true;
         }
 
-        // 悬停展开：默认立即（HoverOpenMs = 0），滑到父项上就看见子菜单
+        // 悬停展开：停一小会儿（默认 260ms），点了立即展开
         mi.MouseEnter += (_, _) =>
         {
             closeTimer?.Stop();
@@ -121,7 +136,6 @@ internal static class MenuFx
             MenuCone.Forget(mi);
         };
 
-        menu.Items.Add(mi);
         return mi;
 
         // 收起也要自己管：子菜单一开，WPF 就把「离开父项 → 撤高亮 + 收子菜单」挂到
@@ -201,6 +215,26 @@ internal static class MenuFx
         typeof(MenuItem)
             .GetField("IsHighlightedPropertyKey", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)
             ?.GetValue(null) as DependencyPropertyKey;
+
+    /// <summary>
+    /// WPF 自己的「悬停展开」计时器（<c>MenuItem</c> 私有字段）：指针在预测锥里路过邻项时，
+    /// 它会按 <c>MenuShowDelay</c>（默认 400ms）把邻项的子菜单弹出来。这里只停计时器，
+    /// 不改 WPF 状态——比重开 / 重关 <c>IsSubmenuOpen</c> 稳，不会闪。
+    /// </summary>
+    private static readonly FieldInfo? OpenTimerField =
+        typeof(MenuItem).GetField("_openHierarchyTimer", BindingFlags.NonPublic | BindingFlags.Instance);
+
+    internal static void CancelDelayedOpen(MenuItem item)
+    {
+        try
+        {
+            if (OpenTimerField?.GetValue(item) is DispatcherTimer { IsEnabled: true } timer) timer.Stop();
+        }
+        catch
+        {
+            // 反射被裁剪 / 字段改名：退回调用方的 IsSubmenuOpen 兜底
+        }
+    }
 
     /// <summary>
     /// 把指针下这一项点亮（指针确实在它上面时）。

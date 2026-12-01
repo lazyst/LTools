@@ -125,11 +125,11 @@ public partial class CaptureResultWindow : Window
                 _model.SelectAll();
                 break;
             case Key.C when ctrl:
-                Copy(_model.HasSelection ? _model.SelectionText() : _model.AllText, "识别文字");
+                Copy(_model.HasSelection ? _model.SelectionText() : _model.AllText);
                 break;
             case Key.X when ctrl:
                 if (!_model.HasSelection) break;
-                Copy(_model.SelectionText(), "识别文字");
+                Copy(_model.SelectionText());
                 _model.DeleteSelection();
                 break;
             case Key.V when ctrl:

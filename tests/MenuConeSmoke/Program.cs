@@ -27,7 +27,8 @@ internal static class Program
     private struct POINT { public int X, Y; }
 
     private const uint MouseEventMove = 0x0001;
-
+    private const uint MouseEventLeftDown = 0x0002;
+    private const uint MouseEventLeftUp = 0x0004;
     private static int _pass, _fail;
     private static MethodInfo _submenu = null!;
     private static Assembly _lt = null!;
@@ -87,10 +88,11 @@ internal static class Program
         var cRect = Rect(c);
         Console.WriteLine($"菜单项 A={Fmt(aRect)} B={Fmt(bRect)} C={Fmt(cRect)}");
 
-        // ① 悬停 A → 立即开
+        // ① 悬停 A → 短暂停留后展开
         MoveTo(Center(aRect));
-        Pump(250);
-        Check("悬停父项立即展开子菜单", a.IsSubmenuOpen, $"A.sub={a.IsSubmenuOpen} B.sub={b.IsSubmenuOpen}");
+        Pump(450);
+        Check("悬停父项展开子菜单（260ms 停留，不是一碰就弹）", a.IsSubmenuOpen,
+            $"A.sub={a.IsSubmenuOpen} B.sub={b.IsSubmenuOpen}");
         Check("没有打开邻项的子菜单", !b.IsSubmenuOpen && !c.IsSubmenuOpen);
 
         var child = PopupChild(a);
@@ -133,17 +135,23 @@ internal static class Program
             $"A.sub={a.IsSubmenuOpen} B.sub={b.IsSubmenuOpen} cone={ConeState()}");
 
         // ⑥ 这次「斜穿时停在邻项右侧」——那一点在锥形通道里：
-        //    短停子菜单要保住；停过宽限说明用户真想选 B，让位
+        //    停多久都不能换项（主流菜单的 safe triangle 也没有超时），明确走到邻项才换
         var skim = new Point(bRect.Right - 20, bRect.Top + bRect.Height / 2);
         MoveTo(skim);
         Pump(140);
-        Check("停在锥内（邻项上）子菜单暂时保持", a.IsSubmenuOpen && !b.IsSubmenuOpen,
+        Check("停在锥内（邻项上）子菜单保持", a.IsSubmenuOpen && !b.IsSubmenuOpen,
             $"停 140ms：A.sub={a.IsSubmenuOpen} B.sub={b.IsSubmenuOpen} at={skim.X:0},{skim.Y:0}");
         Check("被划过的邻项不上色（ConePassOver 生效）", b.IsHighlighted && PassOver(b) && BackOf(b) == Colors.Transparent,
             $"B.IsHighlighted={b.IsHighlighted} passOver={PassOver(b)} bg={BackOf(b)}");
         Pump(520);
-        Check("停住超过宽限后让位给邻项", b.IsSubmenuOpen,
+        Check("在锥内停 660ms 也不让位", a.IsSubmenuOpen && !b.IsSubmenuOpen,
             $"停 660ms：A.sub={a.IsSubmenuOpen} B.sub={b.IsSubmenuOpen}");
+
+        // 通道里**点击**邻项 = 明确意图，优先于预测锥：B 应当展开
+        ClickAt(new Point(bRect.Left + 12, bRect.Top + bRect.Height / 2));
+        Pump(350);
+        Check("锥内点击邻项也能展开（点击优先于通道）", !a.IsSubmenuOpen && b.IsSubmenuOpen,
+            $"点击后：A.sub={a.IsSubmenuOpen} B.sub={b.IsSubmenuOpen}");
         Check("让位后原来的父项也撤了高亮", !a.IsHighlighted, $"A.hl={a.IsHighlighted} A.bg={BackOf(a)}");
 
         // ⑦ 从菜单里横向走出去：锥顶住过 WPF 的收起计时器，所以离开时必须自己把子菜单收掉，
@@ -209,29 +217,28 @@ internal static class Program
         }
 
         // ⑩ 指针停在**叶子**项上（没有子菜单）、而且这一点在锥形通道里（靠右半边）：
-        //    停住约 200ms 就该点亮自己（不再压高亮），但子菜单要到 450ms 才让位；
-        //    让位之后高亮必须还在（WPF 不会补发 MouseEnter）。
+        //    通道里既不换子菜单，也不点亮它——停在通道里不是「选中这一项」；
+        //    明确移到通道外的左半边才让位。
         MoveTo(Center(aRect));
         Pump(350);
         Check("⑩ 前置：A 的子菜单又开了", a.IsSubmenuOpen, $"A.sub={a.IsSubmenuOpen}");
 
         var leafRect = Rect(leaf);
         MoveTo(new Point(leafRect.Right - 20, leafRect.Top + leafRect.Height / 2));
-        Pump(320);
-        Check("⑩ 停在锥内的叶子项上：先亮起来", leaf.IsHighlighted && !PassOver(leaf)
-              && BackOf(leaf) != Colors.Transparent,
-            $"320ms：leaf.hl={leaf.IsHighlighted} passOver={PassOver(leaf)} bg={BackOf(leaf)}");
-        Check("⑩ 亮起来时子菜单还没换（等 450ms 的停住判定）", a.IsSubmenuOpen,
-            $"320ms：A.sub={a.IsSubmenuOpen}");
+        Pump(640);
+        Check("⑩ 停在锥内的叶子项上：子菜单不换", a.IsSubmenuOpen, $"640ms：A.sub={a.IsSubmenuOpen}");
+        Check("⑩ 锥内不点亮叶子项", PassOver(leaf) && BackOf(leaf) == Colors.Transparent,
+            $"leaf.passOver={PassOver(leaf)} bg={BackOf(leaf)}");
 
-        Pump(320);
-        Check("⑩ 停过宽限后子菜单让位", !a.IsSubmenuOpen, $"640ms：A.sub={a.IsSubmenuOpen}");
-        Check("⑩ 让位之后叶子项仍然亮着", leaf.IsHighlighted && !PassOver(leaf)
+        MoveTo(new Point(leafRect.Left + 12, leafRect.Top + leafRect.Height / 2));
+        Pump(450);
+        Check("⑩ 走出通道后子菜单让位", !a.IsSubmenuOpen, $"A.sub={a.IsSubmenuOpen}");
+        Check("⑩ 让位之后叶子项亮着", leaf.IsHighlighted && !PassOver(leaf)
               && BackOf(leaf) != Colors.Transparent,
-            $"640ms：leaf.hl={leaf.IsHighlighted} passOver={PassOver(leaf)} bg={BackOf(leaf)}");
+            $"leaf.hl={leaf.IsHighlighted} passOver={PassOver(leaf)} bg={BackOf(leaf)}");
         Check("⑩ 移走的父项不再亮着（子菜单关了，高亮也要跟着撤）",
             !a.IsHighlighted && BackOf(a) == Colors.Transparent,
-            $"640ms：A.hl={a.IsHighlighted} A.bg={BackOf(a)}");
+            $"A.hl={a.IsHighlighted} A.bg={BackOf(a)}");
 
         menu.IsOpen = false;
     }
@@ -278,6 +285,13 @@ internal static class Program
         SetCursorPos((int)Math.Round(physical.X), (int)Math.Round(physical.Y));
         mouse_event(MouseEventMove, 1, 0, 0, IntPtr.Zero);
         mouse_event(MouseEventMove, -1, 0, 0, IntPtr.Zero);
+    }
+
+    private static void ClickAt(Point physical)
+    {
+        MoveTo(physical);
+        mouse_event(MouseEventLeftDown, 0, 0, 0, IntPtr.Zero);
+        mouse_event(MouseEventLeftUp, 0, 0, 0, IntPtr.Zero);
     }
 
     private static void Pump(int ms)

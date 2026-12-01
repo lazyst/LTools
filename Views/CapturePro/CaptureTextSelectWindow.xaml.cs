@@ -352,8 +352,6 @@ public partial class CaptureTextSelectWindow : Window
             return;
         }
 
-        string preview = text.Length > 24 ? text[..24] + "…" : text;
-        ToastService.Show($"已复制：{preview}", "屏幕选字", 1800, ToastKind.success);
         CloseWith(true);
     }
 

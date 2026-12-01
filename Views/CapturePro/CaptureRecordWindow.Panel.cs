@@ -850,7 +850,6 @@ public partial class CaptureRecordWindow
             if (dlg.ShowDialog(this) != true) return;
 
             System.IO.File.Copy(path, dlg.FileName, overwrite: true);
-            ToastService.Show("已另存到 " + dlg.FileName, "录屏", 2600, ToastKind.success);
         }
         catch (Exception ex)
         {
@@ -865,7 +864,6 @@ public partial class CaptureRecordWindow
         try
         {
             Clipboard.SetText(CaptureCatalog.FilePath(entry));
-            ToastService.Show("已复制录屏文件路径", "录屏", 1800, ToastKind.success);
         }
         catch (Exception ex)
         {

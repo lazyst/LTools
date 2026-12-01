@@ -113,7 +113,7 @@ internal static class ScreenshotProbe
         if (indicator.WasShowing && !ctx.Wait(80))
             throw new FlowAbortException("已停止", userCancelled: true);
 
-        // 提示卡片同理（「已取消截图」那类卡片会落进画面角落）。
+        // 提示卡片同理（屏幕角落里的提示卡会落进画面）。
         using var suppressed = ToastService.SuppressForCapture();
         using Bitmap bmp = ScreenCapture.Capture(x, y, w, h);
         string file = ImageLibrary.SaveCapture(bmp);

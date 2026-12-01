@@ -86,7 +86,6 @@ public partial class GuideLibraryView : UserControl
 
         GuideStore.Delete(row.Id);
         Reload();
-        ToastService.Show("已删除这份操作指南", "操作指南", 1800);
     }
 
     private void GuideList_MouseDoubleClick(object sender, MouseButtonEventArgs e)

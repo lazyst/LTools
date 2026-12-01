@@ -252,7 +252,6 @@ internal static class RecordSession
         if (controller.Cancelled)
         {
             DeleteAudio(audio);
-            ToastService.Show("已取消录屏", "录屏", 1600, ToastKind.info);
             return new RecordOutcome();
         }
 
@@ -286,7 +285,6 @@ internal static class RecordSession
         if (file.Length == 0)
         {
             DeleteAudio(audio);
-            ToastService.Show("已丢弃这次录屏", "录屏", 2000, ToastKind.info);
             return new RecordOutcome();
         }
 

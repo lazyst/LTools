@@ -208,9 +208,6 @@ internal sealed class MacroDataPicker : Grid
         _text = result.Data.Serialize();
         Update();
         Changed?.Invoke();
-
-        ToastService.Show($"已录制 {result.Data.Summary}", "键鼠回放", 2400, ToastKind.success,
-            key: "macro:recorded");
     }
 
     /// <summary>
@@ -295,9 +292,6 @@ internal sealed class MacroDataPicker : Grid
         _text = data.Serialize();
         Update();
         Changed?.Invoke();
-
-        ToastService.Show($"已复制「{action.Name}」的录制数据（{data.Summary}）", "键鼠回放",
-            2600, ToastKind.success, key: "macro:copied");
     }
 
     private void Clear()

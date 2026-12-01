@@ -303,7 +303,7 @@ public partial class CaptureResultWindow : Window
             _copyWhenReady = false;
             if (result.Ok && _model != null)
             {
-                if (_model.AllText.Length > 0) Copy(_model.AllText, "识别文字");
+                if (_model.AllText.Length > 0) Copy(_model.AllText);
                 else ToastService.Show("没有识别到文字", "识别结果", 1600, ToastKind.warning);
             }
         }
@@ -366,7 +366,7 @@ public partial class CaptureResultWindow : Window
     private void CopyRecognizedText()
     {
         if (_model is not { } model) return;
-        if (model.AllText.Length > 0) Copy(model.AllText, "识别文字");
+        if (model.AllText.Length > 0) Copy(model.AllText);
         else ToastService.Show("没有识别到文字", "识别结果", 1600, ToastKind.warning);
     }
 

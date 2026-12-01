@@ -83,9 +83,6 @@ public partial class ActionEditorWindow
             step.In[MacroAction.DataKey] = StepArg.FromText(result.Data.Serialize());
             ReloadRows();
             UpdateMacroPanel();
-
-            ToastService.Show($"已重新录制 {result.Data.Summary}", "键鼠回放", 2600,
-                ToastKind.success, key: "macro:recorded");
         }));
     }
 

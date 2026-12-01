@@ -802,9 +802,7 @@ public partial class RecordTrimWindow : Window
         Export(path =>
         {
             string final = RecordTrimSession.Remember(_entry, path, ExportRange()) ?? path;
-            if (RecordTrimSession.CopyToClipboard(final))
-                Toast("已复制裁剪结果到剪贴板", "复制成功");
-            else
+            if (!RecordTrimSession.CopyToClipboard(final))
                 Toast("复制到剪贴板失败（可以改用「另存为…」）", "复制失败");
         });
     }
@@ -833,7 +831,7 @@ public partial class RecordTrimWindow : Window
 
         if (dialog.ShowDialog(this) != true) return;
 
-        Export(path => Toast("已保存：" + path, "裁剪完成", path), destination: dialog.FileName);
+        Export(_ => { }, destination: dialog.FileName);
     }
 
     private void Keep_Click(object sender, RoutedEventArgs e)

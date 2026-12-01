@@ -64,7 +64,6 @@ internal static class StashOps
         {
             DraftStore.WriteProgram(id, result.Program);
             DraftStore.Save(id, null, "在编辑器中修改");
-            ToastService.Show("草稿已更新（AI 下次读取会拿到这一版）", result.Name, 2500, ToastKind.success);
         }
         catch (Exception ex)
         {
@@ -155,27 +154,13 @@ internal static class StashOps
                 && ActionRegistry.FindById(meta.PromotedActionId!) != null)
             {
                 AddToGroup(groupId, meta.PromotedActionId!);
-                ToastService.Show($"已放入「{GroupPath(groupId)}」", "暂存区", 3500, ToastKind.success);
                 return;
             }
 
             string? revision = DraftStore.Read(id).Revision;
             var result = DraftPromoter.Promote(id, replace ? "replace" : "new", revision);
 
-            string toast = result.Created
-                ? $"已采纳为新动作「{title}」"
-                : $"已覆盖动作「{title}」";
-            if (groupId != null)
-            {
-                AddToGroup(groupId, result.ActionId);
-                toast += $"，已放入「{GroupPath(groupId)}」";
-            }
-            else if (result.Created)
-            {
-                toast += "。要放上面板：右键它「采纳到场景」，或在「动作管理」里拖进来。";
-            }
-
-            ToastService.Show(toast, "暂存区", 3500, ToastKind.success);
+            if (groupId != null) AddToGroup(groupId, result.ActionId);
         }
         catch (Exception ex)
         {
@@ -198,19 +183,6 @@ internal static class StashOps
         }
     }
 
-    /// <summary>「场景 › 分组」的显示名（只查全局场景：采纳到场景也只列全局）。</summary>
-    private static string GroupPath(string groupId)
-    {
-        foreach (var scene in PanelLibrary.Current.Global.Scenes)
-        {
-            var group = scene.Groups.FirstOrDefault(g => g.Id == groupId);
-            if (group != null)
-                return $"{scene.Name} › {(string.IsNullOrWhiteSpace(group.Name) ? "未分组" : group.Name)}";
-        }
-
-        return (PanelLibrary.FindGroup(groupId)?.Name) is { Length: > 0 } name ? name : "分组";
-    }
-
     /// <summary>删除一份草稿（先确认）。</summary>
     public static void Delete(string id)
     {
@@ -226,7 +198,6 @@ internal static class StashOps
         try
         {
             DraftStore.Delete(id);
-            ToastService.Show("草稿已删除", "暂存区", 2000, ToastKind.success);
         }
         catch (Exception ex)
         {
@@ -249,13 +220,11 @@ internal static class StashOps
                 danger: true))
             return;
 
-        int deleted = 0;
         foreach (var meta in metas)
         {
-            try { DraftStore.Delete(meta.Id); deleted++; }
+            try { DraftStore.Delete(meta.Id); }
             catch (Exception ex) { AppLog.Warn("Stash", $"删除草稿 {meta.Id} 失败：{ex.Message}"); }
         }
-        ToastService.Show($"已删除 {deleted} 份草稿", "清空暂存区", 2500, ToastKind.success);
     }
 
     /// <summary>校验没通过时列出前几条。返回 true = 用户选择「仍然继续」。</summary>

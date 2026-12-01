@@ -79,8 +79,6 @@ internal static class CaptureWindows
         var pin = CapturePinManager.RestoreLastClosed();
         if (pin == null)
             ToastService.Show("还没有关掉的贴图可以恢复", "贴图", 2000, ToastKind.warning);
-        else
-            ToastService.Show("已贴回上一张关闭的贴图", "贴图", 1600, ToastKind.success);
     }
 
     /// <summary>「隐藏 / 显示所有贴图」：一次收起、再一次放回（不关窗、不写历史）。</summary>

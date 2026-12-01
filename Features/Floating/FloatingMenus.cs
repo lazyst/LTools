@@ -83,7 +83,6 @@ internal static class FloatingMenus
         {
             item.PositionLocked = !item.PositionLocked;
             AppLog.Info("Floating", $"锁定位置 = {item.PositionLocked}（{item.Id}）");
-            ToastService.Show(item.PositionLocked ? "已锁定位置，拖动不会移动" : "已解锁位置，可以拖动了");
         };
         menu.Items.Add(locked);
 
@@ -193,14 +192,12 @@ internal static class FloatingMenus
     {
         item.Size = Math.Clamp(size, 28, 96);
         FloatingManager.RefreshItem(item.Id);
-        ToastService.Show($"按钮大小：{item.Size:0} px");
     }
 
     private static void SetOpacity(FloatingItemDto item, double opacity)
     {
         item.Opacity = Math.Clamp(opacity, 0.3, 1);
         FloatingManager.RefreshItem(item.Id);
-        ToastService.Show($"不透明度：{item.Opacity * 100:0}%");
     }
 
     private static void SetVertical(FloatingItemDto item, bool vertical)
@@ -208,7 +205,6 @@ internal static class FloatingMenus
         if (item.Vertical == vertical) return;
         item.Vertical = vertical;
         FloatingManager.RefreshItem(item.Id);
-        ToastService.Show(vertical ? "已改为竖排" : "已改为横排");
     }
 
     /// <summary>拆出指定动作（分组只剩一个成员时自动退化成单个悬浮项）。</summary>
@@ -219,7 +215,6 @@ internal static class FloatingMenus
 
         FloatingManager.RefreshItem(item.Id);
         FloatingManager.RefreshItem(single.Id);
-        ToastService.Show($"已把「{name}」拆成独立悬浮");
     }
 
     /// <summary>整组拆成独立悬浮项（成员按分组方向依次排开）。</summary>
@@ -230,6 +225,5 @@ internal static class FloatingMenus
 
         FloatingManager.Close(item.Id);
         foreach (var single in singles) FloatingManager.RefreshItem(single.Id);
-        ToastService.Show($"已拆分为 {singles.Count} 个独立悬浮项");
     }
 }

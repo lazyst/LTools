@@ -319,9 +319,6 @@ public partial class CapturePinWindow
 
         var result = CapturePinManager.ToggleOthersForShake(this);
         if (!result.Changed) return;
-
-        ToastService.Show(result.Showed ? "已显示其他贴图" : "已隐藏其他贴图", "贴图", 3000,
-            ToastKind.success, key: "pin-shake");
     }
 
     /// <summary>打断正在进行的拖动 / 多选（进穿透前调）。</summary>

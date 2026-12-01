@@ -578,17 +578,12 @@ internal static class FeatureCatalog
             captured = PickRegion(out recording);
         }
 
-        // 用户在覆盖层里点了「录屏」：这不是取消，录屏已经在后台开跑，别再弹「已取消截图」。
+        // 用户在覆盖层里点了「录屏」：这不是取消，录屏已经在后台开跑。
         if (recording) return;
 
-        if (!captured)
-        {
-            ToastService.Show("已取消截图", null, 1600, ToastKind.info);
-            return;
-        }
+        if (!captured) return;                  // 普通取消：静默，不弹提示
 
         if (image != null) NativeClipboard.SetImage(image);
-        ToastService.Show("已截图并复制到剪贴板", "截图", 1800, ToastKind.success);
     }
 
     private static BitmapSource? CaptureForeground()
@@ -612,7 +607,7 @@ internal static class FeatureCatalog
     /// <summary>
     /// 交互框选。返回 true = 拿到了成品（复制 / 贴图 / 另存为 / 识别都已经在宿主里做完）；
     /// 返回 false 有两种完全不同的意思，由 <paramref name="recording"/> 区分：
-    /// 真的取消（要给一句「已取消截图」），还是已经交给录屏（这时什么都不用说）。
+    /// 真的取消（静默收摊），还是已经交给录屏（这时也什么都不用说）。
     /// </summary>
     /// <remarks>
     /// <paramref name="pending"/> 是快捷入口的「选完就做」（照 Snow Shot 的
@@ -646,7 +641,8 @@ internal static class FeatureCatalog
     /// </summary>
     /// <remarks>
     /// 照 Snow Shot 的 <c>beginCapture(action)</c>：「截图并贴图」这类入口拖完就直接完成，
-    /// 中间没有「点工具条」这一步。取消时照上游静默（只有普通截图才说「已取消截图」）。
+    /// 中间没有「点工具条」这一步。所有入口成功后都静默（贴图 / 另存为 / 快速保存 / 复制 / 识别
+    /// 自己就是反馈），取消也静默。
     /// 「延时截图」先按设置里的秒数等，等完再弹覆盖层——等待期间不摆任何窗口。
     /// </remarks>
     private static void CaptureWith(CaptureOverlayWindow.PendingAction pending, bool delay = false)
@@ -657,19 +653,10 @@ internal static class FeatureCatalog
             if (!CaptureDelay.Wait(AppState.ScreenshotDelaySeconds)) return;
         }
 
-        bool captured = PickRegion(out bool recording, pending);
+        PickRegion(out bool recording, pending);
         if (recording) return;                       // 已交给录屏，不是取消
 
-        if (pending == CaptureOverlayWindow.PendingAction.None)
-        {
-            if (!captured) ToastService.Show("已取消截图", null, 1600, ToastKind.info);
-            return;
-        }
-
-        // 上游这几个入口成功后都不弹 toast（贴图 / 另存为 / 快速保存 / 识别自己就是反馈），
-        // 只有「复制」在 LTools 里多一句提示，免得用户不知道到底复制了没有。
-        if (pending == CaptureOverlayWindow.PendingAction.Copy && captured)
-            ToastService.Show("已复制到剪贴板", "截图", 1600, ToastKind.success);
+        // 成功与取消都静默：动作本身（贴图 / 另存为 / 复制到剪贴板）就是反馈
     }
 
     /// <summary>「截取当前显示器」：光标所在那块屏，不弹覆盖层（照上游 <c>captureCurrentMonitor</c>）。</summary>

@@ -451,8 +451,6 @@ public partial class CapturePinWindow
         if (text.Length == 0) return;
 
         NativeClipboard.SetText(text);
-        ToastService.Show($"已复制 {text.Length} 字", "贴图文字", 1800, ToastKind.success,
-            key: "pin-ocr-copy");
     }
 
     /// <summary>取消隐形文字层的选区（chip 上的 ✕）。</summary>
@@ -746,8 +744,6 @@ public partial class CapturePinWindow
         if (text.Length == 0) return;
 
         NativeClipboard.SetText(text);
-        ToastService.Show($"已复制这一行（{text.Length} 字）", "贴图文字", 1600, ToastKind.success,
-            key: "pin-ocr");
     }
 
     private void OnOcrSelectionChanged()
@@ -804,8 +800,6 @@ public partial class CapturePinWindow
         if (text.Length == 0) return;
 
         NativeClipboard.SetText(text);
-        ToastService.Show($"已复制 {text.Length} 字", "贴图文字", 1800, ToastKind.success,
-            key: "pin-ocr-copy");
     }
 
     /// <summary>复制识别出的全部文字。</summary>
@@ -814,8 +808,6 @@ public partial class CapturePinWindow
         if (_ocrText.Length == 0) return;
 
         NativeClipboard.SetText(_ocrText);
-        ToastService.Show($"已复制全文（{_ocrText.Length} 字）", "贴图文字", 1800, ToastKind.success,
-            key: "pin-ocr-copy");
     }
 
 

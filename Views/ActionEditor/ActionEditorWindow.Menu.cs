@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using LTools.Core.Actions;
 using LTools.Features;
+using LTools.Views.Controls;
 
 namespace LTools.Views;
 
@@ -161,14 +162,14 @@ public partial class ActionEditorWindow
     /// <summary>按分类列全部动作单元，点了就插到 <paramref name="list"/> 的第 <paramref name="index"/> 项之前。</summary>
     private static MenuItem InsertUnitMenu(string header, List<Step> list, int index)
     {
-        var root = new MenuItem { Header = header };
+        var root = MenuFx.Create(header);
 
         foreach (var group in StepRegistry.Default.Units
                      .GroupBy(u => u.Spec.Category ?? "")
                      .OrderBy(g => UnitCategories.Rank(g.Key))
                      .ThenBy(g => g.Key, StringComparer.CurrentCulture))
         {
-            var category = new MenuItem { Header = group.Key.Length == 0 ? "其它" : group.Key };
+            var category = MenuFx.Create(group.Key.Length == 0 ? "其它" : group.Key);
             foreach (var unit in group.OrderBy(u => u.Spec.Name, StringComparer.CurrentCulture))
                 category.Items.Add(UnitItem(unit.Spec, list, index));
 

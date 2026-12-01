@@ -361,8 +361,8 @@ public partial class CaptureViewerWindow : Window
     {
         if (_image == null) return;
 
-        if (NativeClipboard.SetImage(_image)) ToastService.Show("已复制图片", "查看大图", 1400);
-        else ToastService.Show("复制失败（剪贴板被占用）", "查看大图", 0, ToastKind.error);
+        if (!NativeClipboard.SetImage(_image))
+            ToastService.Show("复制失败（剪贴板被占用）", "查看大图", 0, ToastKind.error);
     }
 
     private void CopyText_Click(object sender, RoutedEventArgs e)
@@ -374,8 +374,8 @@ public partial class CaptureViewerWindow : Window
             return;
         }
 
-        if (NativeClipboard.SetText(text)) ToastService.Show("已复制识别文字", "查看大图", 1400);
-        else ToastService.Show("复制失败（剪贴板被占用）", "查看大图", 0, ToastKind.error);
+        if (!NativeClipboard.SetText(text))
+            ToastService.Show("复制失败（剪贴板被占用）", "查看大图", 0, ToastKind.error);
     }
 
     private void Reveal_Click(object sender, RoutedEventArgs e)

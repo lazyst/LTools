@@ -88,17 +88,13 @@ internal static class PanelActionOps
     /// <summary>复制引用：剪贴板里放「同一个动作再放一处」，粘到别的分组 / 场景后两边永远是同一个动作。</summary>
     public static void CopyReference(string reference)
     {
-        var entry = ActionClipboard.CopyReference(reference);
-        ToastService.Show("已复制引用；到目标分组右键「粘贴」或「粘贴到…」", entry.Name,
-            2500, ToastKind.success, key: "panel:clipboard");
+        ActionClipboard.CopyReference(reference);
     }
 
     /// <summary>复制为副本：剪贴板里放「粘贴时现复制一份」，副本带新的 Id / 名字与它自己的 files/。</summary>
     public static void CopyCopy(string actionId)
     {
-        var entry = ActionClipboard.CopyCopy(actionId);
-        ToastService.Show("已复制为副本；粘贴时会新建一个动作", entry.Name,
-            2500, ToastKind.success, key: "panel:clipboard");
+        ActionClipboard.CopyCopy(actionId);
     }
 
     /// <summary>
@@ -136,8 +132,6 @@ internal static class PanelActionOps
             InsertAt(group, index, reference);
             PanelLibrary.Save();
             ConfigStore.NotifyChanged();   // 面板结构变了，已打开的设置页要跟着刷
-            ToastService.Show($"已在「{group.Name}」里加了一份引用", name,
-                2000, ToastKind.success, key: "panel:paste");
             return true;
         }
 
@@ -153,8 +147,6 @@ internal static class PanelActionOps
         InsertAt(group, index, copyDto.Id);
         PanelLibrary.Save();
         ConfigStore.NotifyChanged();
-        ToastService.Show($"已复制为「{copyDto.Name}」并放进「{group.Name}」", "粘贴副本",
-            3000, ToastKind.success, key: "panel:paste");
         return true;
     }
 
@@ -276,17 +268,12 @@ internal static class PanelActionOps
         string name = action.Name;
         Task.Run(() => BackupService.ExportAction(id, dest)).ContinueWith(t =>
         {
-            if (t.IsFaulted)
-            {
-                string msg = t.Exception?.GetBaseException().Message ?? "未知错误";
-                ToastService.Show($"导出失败：{msg}", name, ToastService.LongMs, ToastKind.error,
-                    onClick: () => { try { System.Diagnostics.Process.Start("explorer.exe", AppPaths.DataRoot); } catch { } },
-                    actionText: "打开数据目录");
-            }
-            else
-            {
-                ToastService.Show($"已导出到 {dest}", name, 3000, ToastKind.success);
-            }
+            if (!t.IsFaulted) return;
+
+            string msg = t.Exception?.GetBaseException().Message ?? "未知错误";
+            ToastService.Show($"导出失败：{msg}", name, ToastService.LongMs, ToastKind.error,
+                onClick: () => { try { System.Diagnostics.Process.Start("explorer.exe", AppPaths.DataRoot); } catch { } },
+                actionText: "打开数据目录");
         }, TaskScheduler.FromCurrentSynchronizationContext());
     }
 
@@ -335,8 +322,6 @@ internal static class PanelActionOps
             return false;
         }
 
-        ToastService.Show($"已新建动作「{saved.Name}」，在动作管理里能看到它。",
-            "另存为动作", 3000, ToastKind.success);
         return true;
     }
 
@@ -365,9 +350,6 @@ internal static class PanelActionOps
         }
 
         ConfigStore.NotifyChanged();   // 子动作库已建页时跟着刷新
-        ToastService.Show(
-            $"已新建子动作「{dlg.SubResult.Name}」（{dlg.SubResult.Id}），在设置 → 子动作库里能看到它。",
-            "另存为子动作", 3000, ToastKind.success);
         return true;
     }
 

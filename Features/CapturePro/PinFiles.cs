@@ -272,11 +272,7 @@ internal static class PinFiles
                     ToastService.Show("这些文件都读不出来" + Suffix(names), "贴图", 0, ToastKind.error,
                         key: "pin-files");
                 }
-                else if (names.Length == 0)
-                {
-                    ToastService.Show($"已贴出 {pinned} 张", "贴图", 2400, ToastKind.success, key: "pin-files");
-                }
-                else
+                else if (names.Length > 0)
                 {
                     ToastService.Show($"已贴出 {pinned} 张，{names.Length} 个读不出来{Suffix(names)}",
                         "贴图", 4000, ToastKind.warning, key: "pin-files");

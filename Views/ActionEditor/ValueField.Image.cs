@@ -91,7 +91,6 @@ public partial class ValueField
 
             // 只取图：搜索区域是另一个参数，绝不顺手改它（框选模板图 ≠ 限定搜索区域）。
             // 想「只在这块里找」就单独去「区域」那一条框一次。
-            ToastService.Show("模板图已取；搜索区域没变", "模板图", 2500, ToastKind.info);
         }
         catch (Exception ex)
         {

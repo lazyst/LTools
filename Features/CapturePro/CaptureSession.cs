@@ -121,7 +121,7 @@ internal static class CaptureSession
     /// </summary>
     /// <param name="exit">
     /// 这条出口是什么：<see cref="CaptureExit.Recording"/> 时返回 null 但**不是**取消
-    /// （用户点了「录屏」，录屏已经在后台开跑）。调用方别把这种情况当成「已取消截图」。
+    /// （用户点了「录屏」，录屏已经在后台开跑）。调用方别把这种情况当成取消。
     /// </param>
     /// <param name="wantImage">
     /// 调用方还要成品图（「截图」取值器要把它存成 png 交给流程）：宿主把它写进
@@ -343,9 +343,6 @@ internal static class CaptureSession
             try
             {
                 CaptureSave.CopyImage(result.Image, ExportSettings.ScenarioCopyScrolling, names);
-                ToastService.Show(
-                    $"{result.Image.PixelWidth} × {result.Image.PixelHeight} px 已复制到剪贴板",
-                    "长截图", 3000, ToastKind.success);
             }
             catch (Exception ex)
             {
