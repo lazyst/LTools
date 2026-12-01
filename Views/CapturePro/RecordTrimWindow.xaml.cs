@@ -67,6 +67,10 @@ public partial class RecordTrimWindow : Window
             SpeedBox.Items.Add(RecordTrim.SpeedText(speed));
         SpeedBox.SelectedIndex = Math.Max(0, Array.IndexOf(RecordTrim.Speeds, 1.0));
 
+        foreach (string label in RecordTrim.SizeLabels)
+            SizeBox.Items.Add(label);
+        SizeBox.SelectedIndex = 0;
+
         _durationMs = Math.Max(0, entry.DurationMs);
         _startMs = 0;
         _endMs = _durationMs;
@@ -250,18 +254,48 @@ public partial class RecordTrimWindow : Window
             $"选区 {RecordTrim.FormatSeconds(range.SourceMs)} · 成品 {RecordTrim.FormatSeconds(range.OutputMs)}";
         OutputText.Text =
             $"{_entry.Width} × {_entry.Height} · {RecordTrim.SpeedText(range.Speed)} · {_hasAudio switch { true => "带声音", _ => "无音轨" }}"
-            + (FastOn ? " · 快速（切在关键帧）" : "");
+            + (TargetMb > 0 ? $" · 压到约 {TargetMb} MB" : FastOn ? " · 快速（切在关键帧）" : "");
         BadgeText.Text = $"{RecordTrim.SpeedText(range.Speed)} · {RecordPlan.FormatClock(range.OutputMs)}";
         BadgeBox.Visibility = Visibility.Visible;
 
-        // 「快速」只在能剪字节时可选：同格式 MP4 + 不换速（动图 / 换格式天然要重编码）
-        bool canFast = RecordTrimSession.ExtensionOf(_entry) == "mp4" && Math.Abs(range.Speed - 1.0) < 0.0001;
+        // 「快速」只在能剪字节时可选：同格式 MP4 + 不换速 + 不压体积（动图 / 换格式天然要重编码）
+        bool canFast = RecordTrimSession.ExtensionOf(_entry) == "mp4"
+                       && Math.Abs(range.Speed - 1.0) < 0.0001
+                       && TargetMb == 0;
         FastBox.IsEnabled = canFast;
         if (!canFast && FastOn) FastBox.IsChecked = false;
     }
 
     /// <summary>「快速（不重编码）」勾着没有。</summary>
     private bool FastOn => FastBox.IsChecked == true;
+
+    /// <summary>
+    /// 按目标体积压：0 = 不压；1 = 压到原片一半；2 = 压到四分之一。
+    /// 目标值由原片字节数算出来，原片不在 / 读不到就不压（导出本身也会因此失败）。
+    /// </summary>
+    private int TargetMb
+    {
+        get
+        {
+            if (SizeBox.SelectedIndex <= 0) return 0;
+
+            try
+            {
+                long bytes = new System.IO.FileInfo(PathOfEntry).Length;
+                if (bytes <= 0) return 0;
+
+                return Math.Max(1, (int)Math.Ceiling(bytes / 1024.0 / 1024.0 * RecordTrim.SizeRatio(SizeBox.SelectedIndex)));
+            }
+            catch (Exception)
+            {
+                return 0;
+            }
+        }
+    }
+
+    /// <summary>换目标体积：要压就得重编码，「快速」自动让位。</summary>
+    private void Size_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e) =>
+        UpdateTexts();
 
     private TrimRange Range => RecordTrim.Normalize(_startMs, _endMs, _speed, _durationMs);
 
@@ -445,7 +479,8 @@ public partial class RecordTrimWindow : Window
 
         var range = Range;
         bool hasAudio = _hasAudio;
-        bool fast = FastOn;
+        int targetMb = TargetMb;
+        bool fast = FastOn && targetMb == 0;
 
         string output = destination
             ?? RecordTrimSession.TempOutput(RecordTrimSession.ExtensionOf(_entry));
@@ -466,7 +501,7 @@ public partial class RecordTrimWindow : Window
             catch (Exception) { /* 窗口已经关了：用主屏 */ }
 
             bool ok = RecordTrimSession.Export(_entry, output, range, hasAudio, out string error, anchor,
-                AppState.Record.LoopAnimated, fast);
+                AppState.Record.LoopAnimated, fast, targetMb);
 
             Dispatcher.BeginInvoke(() =>
             {

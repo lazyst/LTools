@@ -122,6 +122,9 @@
                     <CheckBox x:Name="FastBox" Margin="10,0,0,0" VerticalAlignment="Center"
                               Content="快速（不重编码）" Checked="Fast_Changed" Unchecked="Fast_Changed"
                               ToolTip="直接剪字节：秒出、画质零损失，但切点落在关键帧上（起点可能比选区早几秒）；改倍速或换格式时自动走精确模式"/>
+                    <ComboBox x:Name="SizeBox" Width="104" Margin="10,0,0,0" VerticalAlignment="Center"
+                              SelectionChanged="Size_Changed"
+                              ToolTip="按目标体积压缩（重编码成 H.264）：压到原片的一半 / 四分之一"/>
                 </StackPanel>
 
                 <TextBlock x:Name="OutputText" Grid.Column="2" VerticalAlignment="Center" Margin="14,0,10,0"

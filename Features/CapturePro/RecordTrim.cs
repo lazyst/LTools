@@ -41,6 +41,17 @@ internal static class RecordTrim
     public const double MinSpeed = 0.25;
     public const double MaxSpeed = 3.0;
 
+    /// <summary>「按目标体积压」的档位文案（0 = 不压）。与 <see cref="SizeRatio"/> 一一对应。</summary>
+    public static readonly IReadOnlyList<string> SizeLabels = new[] { "原始画质", "压到一半", "压到 1/4" };
+
+    /// <summary>档位对应的体积比例（0 = 不压）。</summary>
+    public static double SizeRatio(int index) => index switch
+    {
+        1 => 0.5,
+        2 => 0.25,
+        _ => 0,
+    };
+
     /// <summary>最短可选区间（一帧 60fps 也放得下）。</summary>
     public const int MinDurationMs = 16;
 

@@ -561,6 +561,14 @@ internal static partial class CaptureProSuite
         Check.True(string.Join(" ", VideoCompiler.Args(slowTrim)).Contains("libx264", StringComparison.Ordinal),
             "要了快速但条件不满足时自动退回精确重编码");
 
+        // 按目标体积压：档位比例 + 压的时候不能剪字节
+        Check.Equal(0.0, RecordTrim.SizeRatio(0), "原始画质 = 不压");
+        Check.Equal(0.5, RecordTrim.SizeRatio(1), "压到一半");
+        Check.Equal(0.25, RecordTrim.SizeRatio(2), "压到四分之一");
+        Check.False((trim with { TargetSizeMb = 10 }).CanStreamCopy, "压体积必须重编码");
+        Check.True(string.Join(" ", VideoCompiler.Args(trim with { TargetSizeMb = 2 }))
+            .Contains("-b:v", StringComparison.Ordinal), "裁剪也能按目标体积压");
+
         var gifTrim = new VideoJob
         {
             Kind = VideoTaskKind.Trim,
