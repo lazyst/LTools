@@ -6,12 +6,13 @@ using System.Linq;
 
 namespace LTools.Features.CapturePro;
 
-/// <summary>视频任务要做什么：裁剪 / 合并 / 转格式（裁剪 + 全片换格式就是转格式）。</summary>
+/// <summary>视频任务要做什么：裁剪 / 合并 / 转格式（裁剪 + 全片换格式就是转格式）/ 分段删除。</summary>
 internal enum VideoTaskKind
 {
     Trim,
     Merge,
     Convert,
+    Cut,
 }
 
 /// <summary>
@@ -54,6 +55,9 @@ internal sealed record VideoJob
     /// <summary>源时间轴上的区间 + 倍速（只对单路输入有意义）。</summary>
     public TrimRange Range { get; init; } = new(0, 0, 1);
 
+    /// <summary>分段删除：要删掉的几段（源时间轴，毫秒）。只对 <see cref="VideoTaskKind.Cut"/> 有用。</summary>
+    public IReadOnlyList<(int StartMs, int EndMs)> Cuts { get; init; } = Array.Empty<(int, int)>();
+
     /// <summary>成品格式。</summary>
     public RecordFormat Target { get; init; } = RecordFormat.Mp4;
 
@@ -81,11 +85,14 @@ internal sealed record VideoJob
     public string PartPath =>
         Output + ".part." + VideoPresets.Extension(Target);
 
-    /// <summary>成品时长（毫秒）：裁剪按区间换算倍速，合并 / 转格式把各路加起来。</summary>
+    /// <summary>成品时长（毫秒）：裁剪按区间换算倍速，合并 / 转格式把各路加起来，分段删除按保留段算。</summary>
     public int OutputMs => Kind switch
     {
         VideoTaskKind.Merge => DurationsMs.Sum(d => Math.Max(0, d)),
         VideoTaskKind.Convert => Math.Max(0, DurationsMs.FirstOrDefault()),
+        VideoTaskKind.Cut => (int)Math.Round(
+            RecordTrim.KeptMs(RecordTrim.KeepSegments(DurationsMs.FirstOrDefault(), Cuts))
+            / Math.Max(0.05, Range.Speed)),
         _ => Range.OutputMs,
     };
 
@@ -94,6 +101,7 @@ internal sealed record VideoJob
     {
         VideoTaskKind.Merge => DurationsMs.Sum(d => Math.Max(0, d)),
         VideoTaskKind.Convert => Math.Max(0, DurationsMs.FirstOrDefault()),
+        VideoTaskKind.Cut => Math.Max(1, DurationsMs.FirstOrDefault()),
         _ => Math.Max(1, Range.EndMs - Range.StartMs),
     };
 
@@ -127,6 +135,14 @@ internal sealed record VideoJob
         if (Inputs.Count == 0) return "没有输入文件";
 
         if (Kind == VideoTaskKind.Merge && Inputs.Count < 2) return "合并至少要两条";
+
+        if (Kind == VideoTaskKind.Cut)
+        {
+            if (Inputs.Count != 1) return "分段删除只对单条录屏";
+            if (Cuts.Count == 0) return "还没有要删的段落";
+            if (RecordTrim.KeepSegments(DurationsMs.FirstOrDefault(), Cuts).Count == 0) return "整条都被删光了";
+            if (Target != RecordFormat.Mp4) return "分段删除只支持 MP4";
+        }
 
         bool animated = Target != RecordFormat.Mp4;
         if (animated && Inputs.Count > 1) return "动图（GIF / APNG / WebP）只能一条一条处理";

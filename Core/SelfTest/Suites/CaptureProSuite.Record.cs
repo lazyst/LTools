@@ -692,7 +692,69 @@ internal static partial class CaptureProSuite
         string kbps = string.Join(" ", VideoCompiler.Args(compressed));
         Check.True(kbps.Contains("-b:v 8000k", StringComparison.Ordinal), "按体积压时写码率而不是 CRF");
         Check.False(kbps.Contains("-crf", StringComparison.Ordinal), "给了码率就不再写 CRF");
+
+        // ---- 分段删除：补集 + 逐段 trim 再 concat ----
+        Check.Equal("0-10000", SegmentsText(RecordTrim.KeepSegments(10000, Array.Empty<(int, int)>())),
+            "没标红段就是整条保留");
+        Check.Equal("0-2000 4000-10000", SegmentsText(RecordTrim.KeepSegments(10000, new[] { (2000, 4000) })),
+            "删掉中间一段 → 留下前后两段");
+        Check.Equal("0-2000 4000-6000 8000-10000",
+            SegmentsText(RecordTrim.KeepSegments(10000, new[] { (6000, 8000), (2000, 4000) })),
+            "乱序的删除段先排好再取补集");
+        Check.Equal("0-2000 5000-10000",
+            SegmentsText(RecordTrim.KeepSegments(10000, new[] { (2000, 5000), (3000, 4000) })),
+            "重叠的删除段合并成一段");
+        Check.Equal("500-9500", SegmentsText(RecordTrim.KeepSegments(10000, new[] { (-1000, 500), (9500, 99999) })),
+            "越界的删除段夹回片长");
+        Check.Equal(0, RecordTrim.KeepSegments(10000, new[] { (0, 10000) }).Count, "整条都删光就是空的");
+
+        var cut = new VideoJob
+        {
+            Kind = VideoTaskKind.Cut,
+            Inputs = new[] { @"C:\x\a.mp4" },
+            DurationsMs = new[] { 10000 },
+            HasAudio = new[] { false },
+            Range = new TrimRange(0, 10000, 1.0),
+            Cuts = new[] { (2000, 4000) },
+            Target = RecordFormat.Mp4,
+            Output = @"C:\x\cut.mp4",
+        };
+
+        Check.Equal(8000, cut.OutputMs, "分段删除的成品时长是保留段之和");
+        Check.Equal(10000, cut.SourceMs, "进度按整条源时长走（ffmpeg 要过一遍全片）");
+        Check.Equal("", cut.Validate(), "单路分段删除合法");
+
+        string cutArgs = string.Join(" ", VideoCompiler.Args(cut));
+        Check.True(cutArgs.Contains("trim=start=0:end=2", StringComparison.Ordinal), "第一段从 0 到 2 秒");
+        Check.True(cutArgs.Contains("trim=start=4:end=10", StringComparison.Ordinal), "第二段从 4 秒到片尾");
+        Check.True(cutArgs.Contains("setpts=PTS-STARTPTS", StringComparison.Ordinal), "每段时间戳归零");
+        Check.True(cutArgs.Contains("concat=n=2:v=1:a=0", StringComparison.Ordinal), "没音轨只拼画面");
+        Check.True(cutArgs.Contains("-an", StringComparison.Ordinal), "没有音频流");
+        Check.True(cutArgs.Contains("-t 8", StringComparison.Ordinal), "输出侧 -t 收口到保留时长");
+
+        var cutAudio = cut with { HasAudio = new[] { true } };
+        string cutAudioArgs = string.Join(" ", VideoCompiler.Args(cutAudio));
+        Check.True(cutAudioArgs.Contains("atrim=start=4:end=10", StringComparison.Ordinal), "音频也按段剪");
+        Check.True(cutAudioArgs.Contains("concat=n=2:v=1:a=1", StringComparison.Ordinal), "音视频一起拼");
+        Check.True(cutAudioArgs.Contains("-map [v] -map [a]", StringComparison.Ordinal), "音视频都接上");
+
+        var cutSpeed = cut with { HasAudio = new[] { true }, Range = new TrimRange(0, 10000, 2.0) };
+        Check.Equal(4000, cutSpeed.OutputMs, "倍速按保留时长换算成品");
+        string cutSpeedArgs = string.Join(" ", VideoCompiler.Args(cutSpeed));
+        Check.True(cutSpeedArgs.Contains("setpts=PTS/2", StringComparison.Ordinal), "拼接完再按倍速改时间戳");
+        Check.True(cutSpeedArgs.Contains("atempo=2", StringComparison.Ordinal), "声音也跟着加速");
+
+        Check.True(cut with { Cuts = Array.Empty<(int, int)>() } is var noCut
+                   && noCut.Validate().Contains("还没有", StringComparison.Ordinal), "没标红段直接拒绝");
+        Check.True(cut with { Cuts = new[] { (0, 10000) } } is var allCut
+                   && allCut.Validate().Contains("删光", StringComparison.Ordinal), "整条删光直接拒绝");
+        Check.True(cut with { Target = RecordFormat.Gif } is var gifCut
+                   && gifCut.Validate().Contains("只支持 MP4", StringComparison.Ordinal), "动图不能分段删除");
     }
+
+    /// <summary>把保留段写成 <c>0-2000 4000-10000</c>，断言里一眼能看出补集对不对。</summary>
+    private static string SegmentsText(IReadOnlyList<(int StartMs, int EndMs)> segments) =>
+        string.Join(" ", segments.Select(s => $"{s.StartMs}-{s.EndMs}"));
 
     /// <summary>
     /// 暂停不计时 + 采集历史里录屏条目的形状 / 文案。

@@ -79,6 +79,7 @@
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
                 <Canvas x:Name="Timeline" Height="40" ClipToBounds="True"
@@ -88,6 +89,7 @@
                             VerticalAlignment="Center"/>
                     <Border x:Name="SelectionBar" Height="10" CornerRadius="5" Background="{StaticResource PrimaryBrush}"
                             Opacity="0.35"/>
+                    <Canvas x:Name="CutLayer" IsHitTestVisible="False"/>
                     <Border x:Name="PlayheadBar" Width="2" Background="{StaticResource TextBrush}"/>
                     <Thumb x:Name="StartGrip" Style="{StaticResource GripStyle}" DragDelta="StartGrip_DragDelta"/>
                     <Thumb x:Name="EndGrip" Style="{StaticResource GripStyle}" DragDelta="EndGrip_DragDelta"/>
@@ -101,6 +103,16 @@
                     <TextBlock x:Name="EndText" FontFamily="{StaticResource MonoFont}" FontSize="12"
                                Foreground="{StaticResource HintTextBrush}" HorizontalAlignment="Right"/>
                 </Grid>
+
+                <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,8,0,0">
+                    <Button x:Name="CutBtn" Content="✂ 删掉这段" Style="{StaticResource TrimButton}"
+                            Click="Cut_Click"
+                            ToolTip="把当前选区标成要删掉的段落（时间轴上变红）。标完选区回到全片，可以接着标下一段；导出时跳过所有标红的段落"/>
+                    <Button x:Name="UndoCutBtn" Content="撤销删除" Style="{StaticResource TrimButton}" Margin="6,0,0,0"
+                            Click="UndoCut_Click" ToolTip="撤销最后一次「删掉这段」"/>
+                    <TextBlock x:Name="CutText" Margin="12,0,0,0" VerticalAlignment="Center" FontSize="12"
+                               Foreground="{StaticResource HintTextBrush}" TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
             </Grid>
         </Border>
 

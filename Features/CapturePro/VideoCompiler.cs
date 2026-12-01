@@ -39,8 +39,78 @@ internal static class VideoCompiler
     {
         VideoTaskKind.Merge => MergeArgs(job),
         VideoTaskKind.Convert => ConvertArgs(job),
+        VideoTaskKind.Cut => CutArgs(job),
         _ => TrimArgs(job),
     };
+
+    // ============ 分段删除 ============
+
+    /// <summary>
+    /// 删掉中间几段：把保留的每一段 <c>trim</c> 出来（时间戳归零），再按路交错 <c>concat</c>。
+    /// 只保留一段时退化成普通裁剪。音频同样分段 <c>atrim</c>（没有音轨就只拼画面）。
+    /// </summary>
+    private static IReadOnlyList<string> CutArgs(VideoJob job)
+    {
+        string input = job.Inputs[0];
+        int duration = Math.Max(0, job.DurationsMs.FirstOrDefault());
+        var kept = RecordTrim.KeepSegments(duration, job.Cuts);
+
+        if (kept.Count == 0) throw new InvalidOperationException("整条都被删光了");
+
+        bool hasAudio = job.HasAudio.Count > 0 && job.HasAudio[0];
+        double speed = Math.Abs(job.Range.Speed - 1.0) > 0.0001 ? job.Range.Speed : 1.0;
+
+        var args = new List<string> { "-y", "-hide_banner", "-loglevel", "error", "-nostats", "-i", input };
+
+        var filters = new List<string>();
+        for (int i = 0; i < kept.Count; i++)
+        {
+            filters.Add($"[0:v]trim=start={Seconds(kept[i].StartMs / 1000.0)}:end={Seconds(kept[i].EndMs / 1000.0)},"
+                + $"setpts=PTS-STARTPTS[v{i}]");
+        }
+
+        string concatOut = speed > 1.0 || speed < 1.0 ? "[vc]" : "[v]";
+        string concatInputs = string.Concat(Enumerable.Range(0, kept.Count).Select(i => $"[v{i}]"));
+
+        if (!hasAudio)
+        {
+            filters.Add(concatInputs + $"concat=n={kept.Count}:v=1:a=0{concatOut}");
+            if (concatOut != "[v]")
+                filters.Add($"[vc]setpts=PTS/{speed.ToString("0.####", CultureInfo.InvariantCulture)}[v]");
+
+            args.AddRange(new[] { "-filter_complex", string.Join(";", filters), "-map", "[v]", "-an" });
+        }
+        else
+        {
+            for (int i = 0; i < kept.Count; i++)
+            {
+                filters.Add($"[0:a]atrim=start={Seconds(kept[i].StartMs / 1000.0)}:end={Seconds(kept[i].EndMs / 1000.0)},"
+                    + $"asetpts=PTS-STARTPTS[a{i}]");
+            }
+
+            filters.Add(string.Concat(Enumerable.Range(0, kept.Count).Select(i => $"[v{i}][a{i}]"))
+                + $"concat=n={kept.Count}:v=1:a=1{concatOut}[ac]");
+
+            if (concatOut != "[v]")
+            {
+                filters.Add($"[vc]setpts=PTS/{speed.ToString("0.####", CultureInfo.InvariantCulture)}[v]");
+                filters.Add("[ac]" + string.Join(",", RecordTrim.AtempoChain(speed)
+                    .Select(f => "atempo=" + f.ToString("0.####", CultureInfo.InvariantCulture))) + "[a]");
+            }
+            else
+            {
+                filters.Add("[ac]anull[a]");
+            }
+
+            args.AddRange(new[] { "-filter_complex", string.Join(";", filters), "-map", "[v]", "-map", "[a]" });
+        }
+
+        args.AddRange(new[] { "-t", Seconds(job.OutputMs / 1000.0) });
+        AddVideoEncoder(args, job, hasAudio);
+        AddAudio(args, job, hasAudio, 1.0);   // 倍速在上面已经按段处理过
+        args.AddRange(new[] { "-movflags", "+faststart", job.PartPath });
+        return args;
+    }
 
     // ============ 裁剪 ============
 

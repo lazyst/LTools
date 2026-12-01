@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 using LTools.Core;
 using LTools.Features.CapturePro;
@@ -40,6 +42,9 @@ public partial class RecordTrimWindow : Window
     private bool _playing;
     private bool _busy;
     private bool _ready;
+
+    /// <summary>标成「要删掉」的段落（源时间轴毫秒，按起点升序）。空 = 普通裁剪。</summary>
+    private readonly List<(int StartMs, int EndMs)> _cuts = new();
 
     /// <summary>能不能导出：只看「原片在 + 有片长」，**不看预览能不能放**。
     /// 预览依赖系统解码器（HEVC 之类常常没有），导出走 ffmpeg 完全不受影响。</summary>
@@ -213,11 +218,46 @@ public partial class RecordTrimWindow : Window
         Canvas.SetLeft(EndGrip, endX - EndGrip.Width / 2);
         Canvas.SetTop(EndGrip, (Timeline.Height - EndGrip.Height) / 2);
 
+        LayoutCuts(width);
+
         PlayheadBar.Height = Timeline.Height;
         Canvas.SetTop(PlayheadBar, 0);
         UpdatePlayhead();
 
         UpdateTexts();
+    }
+
+    /// <summary>按当前时长把「要删掉」的段落画成红条（时间轴上的第二层，不接鼠标）。</summary>
+    private void LayoutCuts(double width)
+    {
+        CutLayer.Children.Clear();
+        CutLayer.Width = width;
+        CutLayer.Height = Timeline.Height;
+
+        if (_durationMs <= 0) return;
+
+        Brush brush = TryFindResource("DangerBrush") as Brush ?? Brushes.IndianRed;
+        double height = Math.Max(8, Timeline.Height - 12);
+
+        foreach (var (start, end) in _cuts)
+        {
+            double left = width * Math.Clamp(start, 0, _durationMs) / _durationMs;
+            double right = width * Math.Clamp(end, 0, _durationMs) / _durationMs;
+
+            var bar = new Border
+            {
+                Width = Math.Max(2, right - left),
+                Height = height,
+                CornerRadius = new CornerRadius(3),
+                Background = brush,
+                Opacity = 0.7,
+                ToolTip = "要删掉的段落",
+            };
+
+            Canvas.SetLeft(bar, left);
+            Canvas.SetTop(bar, (Timeline.Height - height) / 2);
+            CutLayer.Children.Add(bar);
+        }
     }
 
     private void UpdatePlayhead()
@@ -250,24 +290,60 @@ public partial class RecordTrimWindow : Window
         var range = Range;
         StartText.Text = RecordTrim.FormatSeconds(_startMs);
         EndText.Text = RecordTrim.FormatSeconds(_endMs);
-        RangeText.Text =
-            $"选区 {RecordTrim.FormatSeconds(range.SourceMs)} · 成品 {RecordTrim.FormatSeconds(range.OutputMs)}";
+
+        int keptMs = KeptSourceMs;
+        int outputMs = KeptOutputMs;
+
+        RangeText.Text = _cuts.Count > 0
+            ? $"保留 {RecordTrim.FormatSeconds(keptMs)} · 成品 {RecordTrim.FormatSeconds(outputMs)} · 删了 {_cuts.Count} 段"
+            : $"选区 {RecordTrim.FormatSeconds(range.SourceMs)} · 成品 {RecordTrim.FormatSeconds(range.OutputMs)}";
         OutputText.Text =
             $"{_entry.Width} × {_entry.Height} · {RecordTrim.SpeedText(range.Speed)} · {_hasAudio switch { true => "带声音", _ => "无音轨" }}"
             + (TargetMb > 0 ? $" · 压到约 {TargetMb} MB" : FastOn ? " · 快速（切在关键帧）" : "");
-        BadgeText.Text = $"{RecordTrim.SpeedText(range.Speed)} · {RecordPlan.FormatClock(range.OutputMs)}";
+        BadgeText.Text = $"{RecordTrim.SpeedText(range.Speed)} · {RecordPlan.FormatClock(outputMs)}";
         BadgeBox.Visibility = Visibility.Visible;
 
-        // 「快速」只在能剪字节时可选：同格式 MP4 + 不换速 + 不压体积（动图 / 换格式天然要重编码）
+        // 「快速」只在能剪字节时可选：同格式 MP4 + 不换速 + 不压体积 + 没标红段
+        // （动图 / 换格式 / 分段删除天然要重编码）
         bool canFast = RecordTrimSession.ExtensionOf(_entry) == "mp4"
                        && Math.Abs(range.Speed - 1.0) < 0.0001
-                       && TargetMb == 0;
+                       && TargetMb == 0
+                       && _cuts.Count == 0;
         FastBox.IsEnabled = canFast;
         if (!canFast && FastOn) FastBox.IsChecked = false;
+
+        CutText.Text = !CanCut
+            ? "分段删除只支持 MP4"
+            : _cuts.Count > 0
+                ? $"已删 {_cuts.Count} 段 · 保留 {RecordTrim.FormatSeconds(keptMs)}"
+                : "把选区标成不要的段落，导出时跳过";
+
+        CutBtn.IsEnabled = !_busy && CanCut;
+        UndoCutBtn.IsEnabled = !_busy && _cuts.Count > 0;
     }
 
     /// <summary>「快速（不重编码）」勾着没有。</summary>
     private bool FastOn => FastBox.IsChecked == true;
+
+    /// <summary>能不能标红：只有 MP4 记录（分段删除走 filter_complex + concat，动图不支持）。</summary>
+    private bool CanCut => _canExport && RecordTrimSession.ExtensionOf(_entry) == "mp4";
+
+    /// <summary>导出时实际要删的段落：标红的 + 抓手裁掉的两头。</summary>
+    private IReadOnlyList<(int StartMs, int EndMs)> CutsForExport()
+    {
+        var cuts = new List<(int StartMs, int EndMs)>(_cuts);
+        if (_startMs > 0) cuts.Add((0, _startMs));
+        if (_endMs < _durationMs) cuts.Add((_endMs, _durationMs));
+        return cuts;
+    }
+
+    /// <summary>留下的源时长（毫秒）：没标红就是选区长度，标红了按补集算。</summary>
+    private int KeptSourceMs => _cuts.Count == 0
+        ? Math.Max(0, _endMs - _startMs)
+        : RecordTrim.KeptMs(RecordTrim.KeepSegments(_durationMs, CutsForExport()));
+
+    /// <summary>成品时长（毫秒）：保留的源时长按倍速换算。</summary>
+    private int KeptOutputMs => (int)Math.Round(KeptSourceMs / Math.Max(0.05, _speed));
 
     /// <summary>
     /// 按目标体积压：0 = 不压；1 = 压到原片一半；2 = 压到四分之一。
@@ -413,6 +489,45 @@ public partial class RecordTrimWindow : Window
     /// <summary>「快速（不重编码）」勾上 / 取消：只改导出提示，不动时间轴。</summary>
     private void Fast_Changed(object sender, RoutedEventArgs e) => UpdateTexts();
 
+    // ============ 分段删除 ============
+
+    private void Cut_Click(object sender, RoutedEventArgs e)
+    {
+        if (_busy || !CanCut) return;
+
+        int start = Math.Clamp(_startMs, 0, _durationMs);
+        int end = Math.Clamp(_endMs, 0, _durationMs);
+        if (end - start < RecordTrim.MinDurationMs)
+        {
+            CutText.Text = "选区太短，删不了";
+            return;
+        }
+
+        var candidate = new List<(int StartMs, int EndMs)>(_cuts) { (start, end) };
+        if (RecordTrim.KeepSegments(_durationMs, candidate).Count == 0)
+        {
+            CutText.Text = "不能把整条都删光";
+            return;
+        }
+
+        _cuts.Add((start, end));
+
+        // 标完一段就把抓手收回全片：否则再点一下就又把同一段标一遍
+        _startMs = 0;
+        _endMs = _durationMs;
+
+        LayoutTimeline();
+        Seek(start);
+    }
+
+    private void UndoCut_Click(object sender, RoutedEventArgs e)
+    {
+        if (_busy || _cuts.Count == 0) return;
+
+        _cuts.RemoveAt(_cuts.Count - 1);
+        LayoutTimeline();
+    }
+
     // ============ 出口 ============
 
     private void Cancel_Click(object sender, RoutedEventArgs e)
@@ -482,6 +597,10 @@ public partial class RecordTrimWindow : Window
         int targetMb = TargetMb;
         bool fast = FastOn && targetMb == 0;
 
+        // 标了红段才走分段删除（保留段拼起来）；否则还是普通裁剪
+        IReadOnlyList<(int StartMs, int EndMs)>? cuts = _cuts.Count > 0 ? CutsForExport() : null;
+        int durationMs = _durationMs;
+
         string output = destination
             ?? RecordTrimSession.TempOutput(RecordTrimSession.ExtensionOf(_entry));
         SetBusy(true);
@@ -501,7 +620,7 @@ public partial class RecordTrimWindow : Window
             catch (Exception) { /* 窗口已经关了：用主屏 */ }
 
             bool ok = RecordTrimSession.Export(_entry, output, range, hasAudio, out string error, anchor,
-                AppState.Record.LoopAnimated, fast, targetMb);
+                AppState.Record.LoopAnimated, fast, targetMb, cuts, durationMs);
 
             Dispatcher.BeginInvoke(() =>
             {
@@ -529,6 +648,9 @@ public partial class RecordTrimWindow : Window
         CopyBtn.IsEnabled = !busy && _canExport;
         SaveAsBtn.IsEnabled = !busy && _canExport;
         KeepBtn.IsEnabled = !busy && _canExport;
+
+        CutBtn.IsEnabled = !busy && CanCut;
+        UndoCutBtn.IsEnabled = !busy && _cuts.Count > 0;
 
         // 只有「播放预览」需要解码器；导出走 ffmpeg，预览放不出来也照样能导
         PlayBtn.IsEnabled = !busy && _ready;

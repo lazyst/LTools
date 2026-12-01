@@ -8016,6 +8016,48 @@ internal static partial class Program
         Check((int)Field(trim, "_endMs") - (int)Field(trim, "_startMs") >= 16,
             "终点抓手压不到起点（至少留一帧）");
 
+        // ---- 分段删除：把中间一段标成「要删掉」，保留时长与成品时长跟着变 ----
+        Check(((Button)Field(trim, "CutBtn")).IsEnabled, "MP4 记录可以「删掉这段」");
+        Check(!((Button)Field(trim, "UndoCutBtn")).IsEnabled, "还没标红段时「撤销删除」是灰的");
+
+        int quarter = duration / 4;
+        SetField(trimType, trim, "_startMs", quarter);
+        SetField(trimType, trim, "_endMs", duration - quarter);
+        InvokeWith(trim, "LayoutTimeline");
+        Pump(trim);
+        Check(((TextBlock)Field(trim, "RangeText")).Text.Contains("选区"),
+            $"没标红段时文案说选区（{((TextBlock)Field(trim, "RangeText")).Text}）");
+
+        InvokeWith(trim, "Cut_Click", null!, new RoutedEventArgs());
+        Pump(trim);
+
+        var cuts = (System.Collections.ICollection)Field(trim, "_cuts")!;
+        Check(cuts.Count == 1, $"标红一段（实际 {cuts.Count} 段）");
+        Check((int)Field(trim, "_startMs") == 0 && (int)Field(trim, "_endMs") == duration,
+            "标完一段后选区收回全片（不会一按又标一遍）");
+        Check(((TextBlock)Field(trim, "CutText")).Text.Contains("已删 1 段"),
+            $"提示行写明已删几段（{((TextBlock)Field(trim, "CutText")).Text}）");
+        Check(((TextBlock)Field(trim, "RangeText")).Text.Contains("删了 1 段"),
+            $"时间轴文案写明删了几段（{((TextBlock)Field(trim, "RangeText")).Text}）");
+        Check(((TextBlock)Field(trim, "RangeText")).Text.Contains("保留 " + RecordTrimText(2 * quarter)),
+            $"保留时长 = 全片减去删掉的那段（{((TextBlock)Field(trim, "RangeText")).Text}）");
+        Check(!((CheckBox)Field(trim, "FastBox")).IsEnabled, "标了红段就不能「快速（不重编码）」");
+        Check(((Button)Field(trim, "UndoCutBtn")).IsEnabled, "标红段后「撤销删除」可用");
+
+        InvokeWith(trim, "UndoCut_Click", null!, new RoutedEventArgs());
+        Pump(trim);
+        Check(((System.Collections.ICollection)Field(trim, "_cuts")!).Count == 0, "撤销删除把标红段去掉");
+        Check(((TextBlock)Field(trim, "RangeText")).Text.Contains("选区"), "撤销后文案回到选区");
+
+        // 截图里留一段红条（顺带再看一眼撤销后重标是好的）
+        SetField(trimType, trim, "_startMs", quarter);
+        SetField(trimType, trim, "_endMs", duration - quarter);
+        InvokeWith(trim, "LayoutTimeline");
+        Pump(trim);
+        InvokeWith(trim, "Cut_Click", null!, new RoutedEventArgs());
+        Pump(trim);
+        Check(((System.Collections.ICollection)Field(trim, "_cuts")!).Count == 1, "撤销后能重新标一段");
+
         Save(Render(trim), Path.Combine(_outDir, "record-trim.png"));
         trim.Close();
     }

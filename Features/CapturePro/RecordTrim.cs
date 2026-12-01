@@ -262,4 +262,49 @@ internal static class RecordTrim
 
         return candidate;
     }
+
+    /// <summary>
+    /// 分段删除：给「要删掉的几段」，返回**保留下来的几段**（升序、不重叠、丢掉空段）。
+    /// </summary>
+    /// <remarks>
+    /// 删除段先夹到 <c>[0, duration]</c> 再合并重叠（用户可能连点两次同一段），
+    /// 然后取补集。全删光返回空列表——调用方要拦住这种导出。
+    /// </remarks>
+    public static IReadOnlyList<(int StartMs, int EndMs)> KeepSegments(
+        int durationMs, IReadOnlyList<(int StartMs, int EndMs)> cuts)
+    {
+        int duration = Math.Max(0, durationMs);
+        if (duration == 0) return Array.Empty<(int, int)>();
+
+        var ranges = new List<(int Start, int End)>();
+        foreach (var (start, end) in cuts)
+        {
+            int from = Math.Clamp(Math.Min(start, end), 0, duration);
+            int to = Math.Clamp(Math.Max(start, end), 0, duration);
+            if (to > from) ranges.Add((from, to));
+        }
+
+        if (ranges.Count == 0) return new[] { (0, duration) };
+
+        ranges.Sort((a, b) => a.Start.CompareTo(b.Start));
+
+        var kept = new List<(int Start, int End)>();
+        int cursor = 0;
+        foreach (var (start, end) in ranges)
+        {
+            if (start > cursor) kept.Add((cursor, start));
+            cursor = Math.Max(cursor, end);
+        }
+
+        if (cursor < duration) kept.Add((cursor, duration));
+        return kept;
+    }
+
+    /// <summary>保留段加起来多长（毫秒）。</summary>
+    public static int KeptMs(IReadOnlyList<(int StartMs, int EndMs)> segments)
+    {
+        int total = 0;
+        foreach (var (start, end) in segments) total += Math.Max(0, end - start);
+        return total;
+    }
 }

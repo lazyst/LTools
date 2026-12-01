@@ -311,6 +311,30 @@ internal static class Program
         {
             "-hide_banner", "-loglevel", "error", "-i", fastOut, "-map", "0:a", "-c", "copy", "-f", "null", "-",
         }).Code == 0);
+
+        // 15) 分段删除：删掉中间一段，留下前后两段拼起来（mixed 带音轨，长度以文件为准）
+        int srcMs = DurationOf(mixed);
+        int from = srcMs * 20 / 100;
+        int to = srcMs * 60 / 100;
+
+        string cutOut = Path.Combine(dir, "cut.mp4");
+        object cutJob = MakeJob("Cut", new[] { mixed }, new[] { srcMs }, new[] { true },
+            "Mp4", 0, 0, cutOut);
+        jobType.GetProperty("Range")!.SetValue(cutJob,
+            Activator.CreateInstance(_asm.GetType("LTools.Features.CapturePro.TrimRange", true)!, 0, srcMs, 1.0)!);
+        jobType.GetProperty("Cuts")!.SetValue(cutJob, new[] { (from, to) });
+
+        (code, log) = Shoot(cutOut, cutJob);
+        Check($"分段删除（源 {srcMs} ms，删掉 {from}–{to} ms）", code == 0 && Bytes(cutOut) > 1024, log);
+
+        int cutOutMs = DurationOf(cutOut);
+        int keptMs = srcMs - (to - from);
+        Check($"删完只剩约 {keptMs} ms",
+            cutOutMs >= keptMs - 150 && cutOutMs <= keptMs + 250, "读到 " + cutOutMs + " ms");
+        Check("分段删除后仍带音轨（逐段 atrim 再拼）", FfmpegArgs(new[]
+        {
+            "-hide_banner", "-loglevel", "error", "-i", cutOut, "-map", "0:a", "-c", "copy", "-f", "null", "-",
+        }).Code == 0);
     }
 
     // ============ 工具 ============

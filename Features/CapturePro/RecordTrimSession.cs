@@ -91,7 +91,7 @@ internal static class RecordTrimSession
     /// </remarks>
     public static bool Export(CaptureEntry entry, string output, TrimRange range, bool hasAudio,
         out string error, Int32Rect anchor = default, bool loop = true, bool fast = false,
-        int targetSizeMb = 0)
+        int targetSizeMb = 0, IReadOnlyList<(int StartMs, int EndMs)>? cuts = null, int durationMs = 0)
     {
         error = "";
 
@@ -112,17 +112,21 @@ internal static class RecordTrimSession
         string extension = ExtensionOf(entry);
         RecordFormat format = RecordPlan.ParseFormat(extension);
 
+        bool cut = cuts != null && cuts.Count > 0;
+
         // 一次裁剪就是一条「视频任务」：参数拼装在 VideoCompiler，这里只管路径、进度与登记
         var job = new VideoJob
         {
-            Kind = VideoTaskKind.Trim,
+            Kind = cut ? VideoTaskKind.Cut : VideoTaskKind.Trim,
             Inputs = new[] { input },
-            DurationsMs = new[] { Math.Max(0, entry.DurationMs) },
+            DurationsMs = new[] { durationMs > 0 ? durationMs : Math.Max(0, entry.DurationMs) },
             HasAudio = new[] { hasAudio },
             Range = range,
+            Cuts = cuts ?? Array.Empty<(int, int)>(),
             Target = format,
             Loop = loop,
-            TrimMode = fast ? VideoTrimMode.StreamCopy : VideoTrimMode.Precise,
+            // 分段删除要逐段 trim 再拼，剪字节没有意义
+            TrimMode = fast && !cut ? VideoTrimMode.StreamCopy : VideoTrimMode.Precise,
             TargetSizeMb = Math.Max(0, targetSizeMb),
             Output = output,
         };
@@ -141,7 +145,7 @@ internal static class RecordTrimSession
             File.Delete(part);
 
             var outcome = RecordRenderRunner.Run(ffmpeg, TempDirOf(input), anchor,
-                Math.Max(1, range.EndMs - range.StartMs), VideoCompiler.Compile(job));
+                job.SourceMs, VideoCompiler.Compile(job));
 
             if (!outcome.Ok)
             {
