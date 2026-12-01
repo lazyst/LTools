@@ -7875,6 +7875,95 @@ internal static partial class Program
 
         Save(Render(window), Path.Combine(_outDir, "history-record.png"));
 
+        // ⑤ 裁剪 / 合并 / 转格式的成品只有文件、没有内存帧：登记时必须从成品里取一帧当封面
+        string trimSource = Path.Combine(_outDir, "trim-source.mp4");
+        File.Copy(moved, trimSource, true);
+
+        var trimType = asm.GetType("LTools.Features.CapturePro.RecordTrimSession")!;
+        string? trimmed = (string?)trimType.GetMethod("RememberFile")!.Invoke(null,
+            new object[] { trimSource, "录屏 · 裁剪", 320, 240, 800 });
+        Check(trimmed != null && File.Exists(trimmed!), "裁剪成品登记进采集历史");
+        if (trimmed != null)
+        {
+            string trimId = Path.GetFileNameWithoutExtension(trimmed);
+            string trimThumb = (string)catalogType.GetMethod("ThumbPath")!
+                .Invoke(null, new object[] { trimId })!;
+            Check(File.Exists(trimThumb) && new FileInfo(trimThumb).Length > 0,
+                "裁剪成品也有封面帧（从成品视频取第 1 秒）：" + trimThumb);
+        }
+
+        Pump(window);
+
+        // ⑥ 封面晚到：登记时先发通知、图后落盘，卡片也要自己补上预览（不能把空预览钉死）
+        string lateSource = Path.Combine(_outDir, "late-cover.mp4");
+        File.Copy(moved, lateSource, true);
+
+        object? late = catalogType.GetMethod("CreateRecord")!.Invoke(null,
+            new object[] { 320, 240, "录屏 · 裁剪", "mp4", 800, lateSource, null });
+        Pump(window);
+
+        object? RowOf(string recordId)
+        {
+            foreach (object row in cards.Items)
+            {
+                object e = row.GetType().GetProperty("Entry")!.GetValue(row)!;
+                if ((string)e.GetType().GetProperty("Id")!.GetValue(e)! == recordId) return row;
+            }
+            return null;
+        }
+
+        if (late != null)
+        {
+            string lateId = (string)entryType.GetProperty("Id")!.GetValue(late)!;
+            object? early = RowOf(lateId);
+            Check(early != null, "封面没到之前这条也在列表里");
+            Check(early != null && !(bool)early.GetType().GetProperty("HasThumb")!.GetValue(early)!,
+                "封面还没落盘：卡片先写「没有封面帧」");
+
+            catalogType.GetMethod("SaveAssets")!.Invoke(null, new object[] { late, BuildShot(320, 240) });
+            Pump(window);
+
+            object? refreshed = RowOf(lateId);
+            Check(refreshed != null && (bool)refreshed.GetType().GetProperty("HasThumb")!.GetValue(refreshed)!,
+                "封面写好后列表自己补上预览（不用手动刷新）");
+        }
+
+        // ⑦ 通知顺序：CreateRecord 发 Changed 时缩略图已经在盘上——列表第一眼就有封面，不闪一下空的
+        string orderSource = Path.Combine(_outDir, "notify-order.mp4");
+        File.Copy(moved, orderSource, true);
+
+        bool thumbAtNotify = false;
+        string? probed = null;
+        Action probeChanged = () =>
+        {
+            if (probed != null) return;
+
+            foreach (object e in (System.Collections.IEnumerable)catalogType
+                .GetMethod("Load")!.Invoke(null, null)!)
+            {
+                if ((string)e.GetType().GetProperty("Source")!.GetValue(e)! != "录屏 · 顺序") continue;
+
+                probed = (string)e.GetType().GetProperty("Id")!.GetValue(e)!;
+                thumbAtNotify = File.Exists((string)catalogType.GetMethod("ThumbPath")!
+                    .Invoke(null, new object[] { probed })!);
+                return;
+            }
+        };
+
+        var changed = catalogType.GetEvent("Changed", BindingFlags.Public | BindingFlags.Static)!;
+        changed.AddEventHandler(null, probeChanged);
+        try
+        {
+            catalogType.GetMethod("CreateRecord")!.Invoke(null,
+                new object[] { 320, 240, "录屏 · 顺序", "mp4", 800, orderSource, BuildShot(320, 240) });
+        }
+        finally
+        {
+            changed.RemoveEventHandler(null, probeChanged);
+        }
+
+        Check(probed != null && thumbAtNotify, "通知发出来的时候缩略图已经在盘上（卡片第一眼就有封面）");
+
         // ④ 录屏选项 / 裁剪倍速两个新窗口的结构与联动
         RecordPanels(asm, entry);
 

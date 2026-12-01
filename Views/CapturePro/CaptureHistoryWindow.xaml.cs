@@ -261,7 +261,12 @@ public partial class CaptureHistoryWindow : Window
         if (_slides.TryGetValue(entry.Id, out var cached)) return cached;
 
         var slides = HistorySlides.Load(entry, 400, thumb);
-        _slides[entry.Id] = slides;
+
+        // 封面还没写出来的那份预览别缓存：录屏 / 裁剪成品登记时列表先收到一次通知，
+        // 图可能晚几毫秒才落盘——缓存住空预览，卡片就一直是「没有封面帧」，
+        // 直到手动刷新或重开窗口（2026-12-02 报的「存进采集历史后没有封面帧」）。
+        if (slides.Exists(slide => slide.Image != null)) _slides[entry.Id] = slides;
+
         return slides;
     }
 

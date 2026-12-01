@@ -531,7 +531,16 @@ internal static class CaptureCatalog
                 AppLog.Warn("CaptureCatalog.CreateRecord", "录制文件落盘失败：" + ex.Message);
                 return null;
             }
+        }
 
+        // 封面必须赶在 Changed 之前落盘：列表一收到通知就去读 thumbnails/<id>.png，
+        // 晚一步写出来，卡片上就是「没有封面帧」（裁剪窗开着采集历史时最明显）。
+        // 写图是慢活（全尺寸 PNG），放在锁外：别把采集历史的查询挡在后面。
+        if (poster != null) WriteAssets(entry, poster);
+
+        lock (Gate)
+        {
+            var items = LoadUnsafe();
             items.Insert(0, entry);
             if (CaptureHistoryStore.Enabled)
             {
@@ -542,12 +551,32 @@ internal static class CaptureCatalog
             }
         }
 
-        if (poster != null) SaveAssets(entry, poster);
         return entry;
     }
 
     /// <summary>把成品图与缩略图落盘（可放后台线程；<paramref name="image"/> 必须已 Freeze）。</summary>
     public static void SaveAssets(CaptureEntry entry, BitmapSource image)
+    {
+        if (!WriteAssets(entry, image)) return;
+
+        // 写图期间这条被删了：别留下孤儿文件
+        lock (Gate)
+        {
+            if (LoadUnsafe().All(e => e.Id != entry.Id))
+            {
+                DeleteFile(AssetPath(entry.Id));
+                DeleteFile(ThumbPath(entry.Id));
+                return;
+            }
+        }
+
+        Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// 只写文件、不发通知：<see cref="CreateRecord"/> 要靠它把封面赶在 <c>Changed</c> 之前写好。
+    /// </summary>
+    private static bool WriteAssets(CaptureEntry entry, BitmapSource image)
     {
         try
         {
@@ -565,22 +594,12 @@ internal static class CaptureCatalog
                 WritePng(ThumbPath(entry.Id), thumb);
             }
 
-            // 写图期间这条被删了：别留下孤儿文件
-            lock (Gate)
-            {
-                if (LoadUnsafe().All(e => e.Id != entry.Id))
-                {
-                    DeleteFile(AssetPath(entry.Id));
-                    DeleteFile(ThumbPath(entry.Id));
-                    return;
-                }
-            }
-
-            Changed?.Invoke();
+            return true;
         }
         catch (Exception ex)
         {
             AppLog.Warn("CaptureCatalog.SaveAssets", "写采集图片失败：" + ex.Message);
+            return false;
         }
     }
 
