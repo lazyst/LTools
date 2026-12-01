@@ -17,6 +17,7 @@ internal static class FeatureSuite
         cases.Add(new("features", "目录：每条功能都有分类，同一分类连续写、一段不超过 12 条", Layout));
         cases.Add(new("features", "目录：LTools 功能按六个模块分（顺序固定）", LtoolsGroups));
         cases.Add(new("features", "菜单分组：按分类切出来，顺序就是目录顺序", Grouping));
+        cases.Add(new("features", "面板「内置功能」页：九条入口、顺序固定、分类连续", FeaturesPage));
     }
 
     private static void Layout()
@@ -75,8 +76,8 @@ internal static class FeatureSuite
             .ToList();
 
         Check.Equal("面板与窗口", groups[0].Key, "第一组是面板与窗口");
-        Check.Equal("打开超级面板,打开暂存区,打开速记,打开设置,局域网共享", groups[0].Names,
-            "面板与窗口里的顺序");
+        Check.Equal("打开超级面板,打开暂存区,打开速记,打开设置,局域网共享,键鼠宏,辅助工具",
+            groups[0].Names, "面板与窗口里的顺序");
 
         Check.Equal("截图", groups[1].Key, "第二组是截图");
         Check.Equal(10, groups[1].Names.Split(',').Length, "截图一组 10 条（再多就该再拆了）");
@@ -95,5 +96,38 @@ internal static class FeatureSuite
         // 常用功能那边照旧按自己的分类走，别被这次改动带跑
         var common = FeatureCatalog.InGroup(FeatureGroup.Common).Select(d => d.Category).Distinct().ToList();
         Check.True(common.Contains("工具") && common.Contains("屏幕"), "常用功能的分类还在");
+    }
+
+    /// <summary>
+    /// 面板左栏「内置功能」页：只列会开窗口的那几条，顺序 = 页面顺序，分类必须连续
+    /// （页面按分类插小标题，同一分类分成两段就会出两个标题）。
+    /// </summary>
+    private static void FeaturesPage()
+    {
+        var items = FeatureCatalog.OnFeaturesPage;
+        Check.Equal("采集历史,贴图管理,打开速记,打开设置,局域网共享,键鼠宏,辅助工具,操作指南",
+            string.Join(",", items.Select(d => d.Name)), "内置功能页的八条与顺序");
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        string? current = null;
+        foreach (var def in items)
+        {
+            Check.True(def.Group == FeatureGroup.Ltools, $"{def.Id} 属于 LTools 功能");
+            Check.True(FeatureCatalog.Find(def.Id) == def, $"{def.Id} 就在目录里（页面不另造条目）");
+            if (def.Category == current) continue;
+            Check.False(seen.Contains(def.Category), $"「{def.Category}」在页面上只有一段（{def.Id} 又绕回去了）");
+            seen.Add(def.Category);
+            current = def.Category;
+        }
+
+        // 一下就做完的动作不进这一页：截图 / 贴图 / 录制 / 停止 / 退出；
+        // 「运行中的动作」的数据在提权执行器，宿主页里开出来是空的，也不进。
+        var ids = items.Select(d => d.Id).ToList();
+        foreach (string id in new[]
+                 {
+                     "common.capture", "ltools.captureCopy", "ltools.pinToggleAll",
+                     "ltools.record", "ltools.exit", "ltools.runs",
+                 })
+            Check.False(ids.Contains(id), $"{id} 不该进内置功能页");
     }
 }

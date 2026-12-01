@@ -49,8 +49,16 @@ public partial class SuperPanelWindow : Window
     private int _interactCount;
     private ContextMenu? _openMenu;
 
-    /// <summary>主区停在「暂存区」页（左栏第二个入口）。仅本次打开有效，不落盘。</summary>
-    private bool _stashMode;
+    /// <summary>面板主区停在哪一页（左栏三个入口）。只在窗口关闭时落盘，切页不落盘。</summary>
+    private PanelPage _page = PanelPage.Actions;
+
+    /// <summary>左栏三个入口对应的页。</summary>
+    private enum PanelPage
+    {
+        Actions,
+        Stash,
+        Features,
+    }
 
     /// <summary>
     /// 只读预览（普通权限宿主）：配置写不了、编辑器 / 设置 / 暂存区都在主程序里，所以本窗口
@@ -106,9 +114,14 @@ public partial class SuperPanelWindow : Window
         _globalRatio = Math.Clamp(panel.Preferences.GlobalRatio, 0.15, 0.85);
         ApplySplitRatio();
 
-        // 上次停留的页（动作面板 / 暂存区）：别每次打开都回到动作面板。
-        // XAML 默认是动作面板，暂存区在 Loaded 里再切（此时窗口还没显示，切了不闪）。
-        _stashMode = string.Equals(panel.Preferences.LastPage, "stash", StringComparison.OrdinalIgnoreCase);
+        // 上次停留的页（动作面板 / 暂存区 / 内置功能）：别每次打开都回到动作面板。
+        // XAML 默认是动作面板，其余页在 Loaded 里再切（此时窗口还没显示，切了不闪）。
+        _page = panel.Preferences.LastPage?.ToLowerInvariant() switch
+        {
+            "stash" => PanelPage.Stash,
+            "features" => PanelPage.Features,
+            _ => PanelPage.Actions,
+        };
 
         // 只读预览（宿主）：暂存区页照样能看，但卡片背后的写操作要经 panel.op 转给主程序。
         StashView.PreviewMode = _preview;
@@ -285,7 +298,12 @@ public partial class SuperPanelWindow : Window
             dirty = true;
         }
 
-        string page = _stashMode ? "stash" : "actions";
+        string page = _page switch
+        {
+            PanelPage.Stash => "stash",
+            PanelPage.Features => "features",
+            _ => "actions",
+        };
         if (!string.Equals(prefs.LastPage, page, StringComparison.OrdinalIgnoreCase))
         {
             prefs.LastPage = page;

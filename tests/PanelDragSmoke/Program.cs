@@ -9,6 +9,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using LTools.Config;
 using LTools.Features;
@@ -245,7 +246,7 @@ internal static class Program
                             string.Join(" / ", cats));
 
                         int total = other.Items.OfType<MenuItem>().Sum(m => m.Items.Count);
-                        Check("⑥ 六类合起来还是全部功能（29 项）", total == 29, total.ToString());
+                        Check("⑥ 六类合起来还是全部功能（31 项）", total == 31, total.ToString());
 
                         var shot = other.Items.OfType<MenuItem>().FirstOrDefault(m => m.Header as string == "截图");
                         Check("⑥「截图」一类 10 项", shot?.Items.Count == 10, $"{(shot?.Items.Count ?? -1)}");
@@ -354,6 +355,46 @@ internal static class Program
                     Pump(panel, 150);
                 }
             }
+
+            // ---- ⑫ 左栏「内置功能」页：列的是宿主侧会开窗口的那八条，点一行就打开 ----
+            var featuresPane = (FrameworkElement)panelType.GetField("FeaturesPane", Any)!.GetValue(panel)!;
+            var actionsPane = (FrameworkElement)panelType.GetField("ActionsPane", Any)!.GetValue(panel)!;
+            var navFeatures = (Button)panelType.GetField("NavFeaturesBtn", Any)!.GetValue(panel)!;
+            var featuresList = (Panel)panelType.GetField("FeaturesList", Any)!.GetValue(panel)!;
+
+            string RowName(Button row) => ((Grid)row.Content).Children.OfType<StackPanel>().First()
+                .Children.OfType<TextBlock>().First().Text;
+
+            Check("⑫ 内置功能页默认是收起的", featuresPane.Visibility == Visibility.Collapsed);
+
+            panelType.GetMethod("NavFeatures_Click", Any)!
+                .Invoke(panel, new object?[] { navFeatures, new RoutedEventArgs() });
+            Pump(panel, 250);
+
+            var rows = featuresList.Children.OfType<Button>().ToList();
+            Check("⑫ 点左栏「内置功能」切到第三页",
+                featuresPane.Visibility == Visibility.Visible
+                && actionsPane.Visibility == Visibility.Collapsed
+                && navFeatures.Tag as string == "Selected",
+                $"pane={featuresPane.Visibility} actions={actionsPane.Visibility} tag={navFeatures.Tag}");
+
+            Check("⑫ 功能页八行入口", rows.Count == 8, rows.Count.ToString());
+            Check("⑫ 顺序按页面清单（第一行是采集历史）", rows.Count > 0 && RowName(rows[0]) == "采集历史",
+                rows.Count > 0 ? RowName(rows[0]) : "(空)");
+            Check("⑫ 每行都写了名称与说明",
+                rows.All(r => RowName(r).Length > 0
+                    && ((Grid)r.Content).Children.OfType<StackPanel>().First().Children.OfType<TextBlock>().Count() == 2));
+            Check("⑫ 功能页按分类插小标题",
+                featuresList.Children.OfType<TextBlock>().Any(t => t.Text == "画布与历史"));
+
+            SaveShot(panel, Path.Combine(Path.GetTempPath(), "opencode", "panel-drag-smoke", "panel-features.png"));
+
+            panelType.GetMethod("ShowActionsPage", Any)!.Invoke(panel, null);
+            Pump(panel, 250);
+            Check("⑫ 回动作面板：功能页收起、左栏选中态还回去",
+                featuresPane.Visibility == Visibility.Collapsed
+                && actionsPane.Visibility == Visibility.Visible
+                && navFeatures.Tag == null);
 
             // ---- ⑨ 简单动作表单：七种预设都能建出完整表单（不弹模态）----
             Type simpleActions = Lt.GetType("LTools.Features.Panel.SimpleActions", true)!;
@@ -630,6 +671,32 @@ internal static class Program
         stop.Start();
         Dispatcher.PushFrame(frame);
         stop.Stop();
+    }
+
+    /// <summary>把一个窗口画成 PNG（给人看，不做断言；失败只打一行）。</summary>
+    private static void SaveShot(Window window, string path)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var dpi = VisualTreeHelper.GetDpi(window);
+            var bmp = new RenderTargetBitmap(
+                (int)Math.Ceiling(window.ActualWidth * dpi.DpiScaleX),
+                (int)Math.Ceiling(window.ActualHeight * dpi.DpiScaleY),
+                96 * dpi.DpiScaleX, 96 * dpi.DpiScaleY, PixelFormats.Pbgra32);
+
+            bmp.Render(window);
+
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(bmp));
+            using var file = File.Create(path);
+            encoder.Save(file);
+            Console.WriteLine("截图：" + path);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("截图失败：" + ex.Message);
+        }
     }
 
     // ============ 反射小工具 ============

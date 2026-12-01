@@ -102,6 +102,39 @@
             <Setter Property="HorizontalContentAlignment" Value="Left"/>
         </Style>
 
+        <!-- 内置功能页的一行：透明底、悬停浅灰圆角（和磁贴一个手感，但整行可点） -->
+        <Style x:Key="FeatureRowBtn" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="8,6"/>
+            <Setter Property="Margin" Value="0,1"/>
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="6"
+                                Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background"
+                                        Value="{StaticResource HoverBgBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="bd" Property="Background"
+                                        Value="{StaticResource PressedBgBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- 分组导航条：一小条 = 一个分组，悬停就把视图切到那个分组（照 Quicker 面板左缘的分组导航） -->
         <Style x:Key="GroupBarBtn" TargetType="Button">
             <Setter Property="Width" Value="18"/>
@@ -298,6 +331,12 @@
                                 AutomationProperties.Name="暂存区">
                             <TextBlock Text="&#xE77F;" FontFamily="Segoe MDL2 Assets" FontSize="16"/>
                         </Button>
+                        <Button x:Name="NavFeaturesBtn" Style="{StaticResource RailBtn}"
+                                Click="NavFeatures_Click"
+                                ToolTip="内置功能：采集历史、贴图管理、速记、设置…都从这里进"
+                                AutomationProperties.Name="内置功能">
+                            <TextBlock Text="&#xE71D;" FontFamily="Segoe MDL2 Assets" FontSize="16"/>
+                        </Button>
                     </StackPanel>
                 </DockPanel>
             </Border>
@@ -425,6 +464,15 @@
 
             <!-- ============ 暂存区（左栏第二个入口，照 Quicker：草稿在面板里，不在设置里） ============ -->
             <controls:StashPane x:Name="StashView" Grid.Row="1" Grid.Column="1" Visibility="Collapsed"/>
+
+            <!-- ============ 内置功能（左栏第三个入口）：从功能目录生成的窗口 / 工具清单，点一行就打开 ============ -->
+            <Border x:Name="FeaturesPane" Grid.Row="1" Grid.Column="1" Visibility="Collapsed"
+                    Background="{StaticResource SurfaceBrush}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                              Padding="10,8,10,12">
+                    <StackPanel x:Name="FeaturesList"/>
+                </ScrollViewer>
+            </Border>
 
             <!-- 拖动幽灵 / 占位层（覆盖全窗口，不挡鼠标） -->
             <Canvas x:Name="GhostLayer" Grid.RowSpan="2" Grid.ColumnSpan="2" IsHitTestVisible="False"/>

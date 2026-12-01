@@ -84,8 +84,8 @@ public partial class SuperPanelWindow
     private void Window_KeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Escape) { RequestEscape(); e.Handled = true; return; }
-        // 暂存区页没有可键盘选中的磁贴：别让方向键 / Enter 去碰被遮住的正式动作
-        if (_stashMode) return;
+        // 暂存区 / 内置功能页没有可键盘选中的磁贴：别让方向键 / Enter 去碰被遮住的正式动作
+        if (_page != PanelPage.Actions) return;
         // Ctrl+V：剪贴板里的文件 / 文件夹 → 动作。输入框里的粘贴不抢（那是普通文本粘贴）。
         if (e.Key == Key.V && (Keyboard.Modifiers & ModifierKeys.Control) != 0
             && e.OriginalSource is not TextBox)
@@ -168,6 +168,9 @@ public partial class SuperPanelWindow
     /// <summary>左栏「暂存区」：主区切成草稿卡片页（照 Quicker：暂存区是面板的一页）。</summary>
     private void NavStash_Click(object sender, RoutedEventArgs e) => ShowStashPage();
 
+    /// <summary>左栏「内置功能」：主区切成功能清单页（会开窗口的那几条，点一行就打开）。</summary>
+    private void NavFeatures_Click(object sender, RoutedEventArgs e) => ShowFeaturesPage();
+
     /// <summary>
     /// 左栏底部「截图」：收起面板，再按内置功能 <c>common.capture</c> 走一遍框选（默认范围 = 框选区域）。
     /// </summary>
@@ -185,7 +188,14 @@ public partial class SuperPanelWindow
     /// <summary>切到暂存区页（<see cref="Features.SuperPanel.ShowStash"/> 也从这里进来）。</summary>
     internal void ShowStashPage()
     {
-        _stashMode = true;
+        _page = PanelPage.Stash;
+        ApplyPageMode();
+    }
+
+    /// <summary>切到内置功能页。</summary>
+    internal void ShowFeaturesPage()
+    {
+        _page = PanelPage.Features;
         ApplyPageMode();
     }
 
@@ -213,24 +223,136 @@ public partial class SuperPanelWindow
 
     private void ShowActionsPage()
     {
-        _stashMode = false;
+        _page = PanelPage.Actions;
         ApplyPageMode();
     }
 
     private void ApplyPageMode()
     {
-        ActionsPane.Visibility = _stashMode ? Visibility.Collapsed : Visibility.Visible;
-        StashView.Visibility = _stashMode ? Visibility.Visible : Visibility.Collapsed;
+        ActionsPane.Visibility = _page == PanelPage.Actions ? Visibility.Visible : Visibility.Collapsed;
+        StashView.Visibility = _page == PanelPage.Stash ? Visibility.Visible : Visibility.Collapsed;
+        FeaturesPane.Visibility = _page == PanelPage.Features ? Visibility.Visible : Visibility.Collapsed;
 
-        NavActionsBtn.Tag = _stashMode ? null : "Selected";
-        NavStashBtn.Tag = _stashMode ? "Selected" : null;
+        NavActionsBtn.Tag = _page == PanelPage.Actions ? "Selected" : null;
+        NavStashBtn.Tag = _page == PanelPage.Stash ? "Selected" : null;
+        NavFeaturesBtn.Tag = _page == PanelPage.Features ? "Selected" : null;
 
-        // 搜索只搜正式动作：停在草稿页时把搜索框收起来，免得输进去什么也搜不到
-        SearchHost.Visibility = _stashMode ? Visibility.Collapsed : Visibility.Visible;
+        // 搜索只搜正式动作：停在暂存区 / 内置功能页时把搜索框收起来，免得输进去什么也搜不到
+        SearchHost.Visibility = _page == PanelPage.Actions ? Visibility.Visible : Visibility.Collapsed;
 
-        StashView.SetActive(_stashMode);
-        if (_stashMode) StashView.Reload(force: true);
-        else FocusSearch();
+        StashView.SetActive(_page == PanelPage.Stash);
+
+        switch (_page)
+        {
+            case PanelPage.Stash:
+                StashView.Reload(force: true);
+                break;
+            case PanelPage.Features:
+                BuildFeaturesPage();
+                break;
+            default:
+                FocusSearch();
+                break;
+        }
+    }
+
+    // ============ 内置功能页 ============
+
+    /// <summary>
+    /// 从 <see cref="FeatureCatalog.OnFeaturesPage"/> 生成清单：分类变成小标题，一行一个入口。
+    /// 每次进页重建（只有八行，比维护"哪条变了"便宜）。
+    /// </summary>
+    private void BuildFeaturesPage()
+    {
+        FeaturesList.Children.Clear();
+
+        FeaturesList.Children.Add(new TextBlock
+        {
+            Text = "点一行就打开。想把它放到磁贴 / 快捷键，用右键「添加」里的同一份目录。",
+            FontSize = (double)FindResource("FontSizeHint"),
+            Foreground = Res("HintTextBrush"),
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(2, 0, 2, 6),
+        });
+
+        string category = "";
+        foreach (var def in FeatureCatalog.OnFeaturesPage)
+        {
+            if (!string.Equals(def.Category, category, StringComparison.Ordinal))
+            {
+                category = def.Category;
+                FeaturesList.Children.Add(new TextBlock
+                {
+                    Text = category,
+                    FontSize = (double)FindResource("FontSizeHint"),
+                    Foreground = Res("SecondaryTextBrush"),
+                    Margin = new Thickness(2, 8, 0, 2),
+                });
+            }
+
+            FeaturesList.Children.Add(FeatureRow(def));
+        }
+    }
+
+    /// <summary>内置功能页的一行：图标 + 名字 + 一句说明；点了就收起面板再运行它。</summary>
+    private Button FeatureRow(FeatureDef def)
+    {
+        var icon = new TextBlock
+        {
+            Text = IconCatalog.GetGlyph(def.Icon),
+            FontFamily = new FontFamily("Segoe MDL2 Assets"),
+            FontSize = 14,
+            Foreground = Res("SecondaryTextBrush"),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 9, 0),
+        };
+
+        var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        texts.Children.Add(new TextBlock
+        {
+            Text = def.Name,
+            FontSize = (double)FindResource("FontSizeBody"),
+            Foreground = Res("TextBrush"),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        });
+        texts.Children.Add(new TextBlock
+        {
+            Text = def.Description,
+            FontSize = (double)FindResource("FontSizeHint"),
+            Foreground = Res("HintTextBrush"),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        });
+
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        Grid.SetColumn(texts, 1);
+        grid.Children.Add(icon);
+        grid.Children.Add(texts);
+
+        var row = new Button
+        {
+            Style = (Style)FindResource("FeatureRowBtn"),
+            Content = grid,
+            ToolTip = def.Description,
+        };
+        AutomationProperties.SetName(row, def.Name);
+        row.Click += (_, _) => OpenFeature(def);
+
+        return row;
+    }
+
+    /// <summary>
+    /// 点内置功能页的一行：和磁贴一样先用后收（钉住时留着），再交给 <see cref="FeatureRunner"/>。
+    /// </summary>
+    private void OpenFeature(FeatureDef def)
+    {
+        // 非钉住时这扇面板马上就收了：把记住的页改回动作面板，免得下次一开面板停在功能页上。
+        // （钉住的不改——它不收，改了就与实际显示对不上。）
+        if (!_pinned) _page = PanelPage.Actions;
+
+        Features.SuperPanel.CloseAfterUse();
+        FeatureRunner.TryRun(def.DefaultReference, _invokeX, _invokeY);
     }
 
     /// <summary>左栏暂存区入口的提示带上草稿数（卡片数由 <see cref="StashPane"/> 报回来）。</summary>

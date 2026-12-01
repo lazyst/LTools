@@ -58,6 +58,12 @@ internal static class FeatureCatalog
         L("ltools.share", "面板与窗口", "局域网共享", "window",
             "在本机和同网段设备之间收发文字 / 文件：别的设备用浏览器打开一条固定地址即可",
             () => LTools.Core.UiHostProcess.ShowShareWindow()),
+        L("ltools.macros", "面板与窗口", "键鼠宏", "keyboard",
+            "管理录好的键鼠宏：改名字、换快捷键、回放、删除",
+            () => Ui(() => ConfigHelper.OpenMacros())),
+        L("ltools.infoHelper", "面板与窗口", "辅助工具", "magnifier",
+            "把窗口 / 区域 / 坐标 / 颜色 / 截图取成一张可复制的文本卡（贴给 AI 写动作）",
+            () => Ui(() => InfoHelperWindow.Toggle())),
 
         // ============ LTools 功能 · 截图（拖完选区立刻做一件事） ============
         L("ltools.captureDelay", "截图", "延时截图", "clock",
@@ -334,6 +340,35 @@ internal static class FeatureCatalog
 
     private static readonly Dictionary<string, FeatureDef> ById =
         Defs.ToDictionary(d => d.Id, StringComparer.Ordinal);
+
+    /// <summary>
+    /// 面板左栏「内置功能」页的条目 Id：**会开窗口 / 一眼能看出结果**的那几条。
+    /// 顺序就是页面顺序（分类要连续——页面上按分类插小标题，见 <see cref="OnFeaturesPage"/>）。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 没放进来的是「一下就做完」的动作（截图、贴图、录制、停止、退出…）：它们本来就在
+    /// 面板磁贴 / 快捷键上用，塞进这一页只会让人多翻一屏。
+    /// </para>
+    /// <para>
+    /// 这一页开在**宿主**里，所以只收宿主侧的窗口。「运行中的动作」的数据在提权执行器
+    /// （<see cref="Views.RunningActionsWindow"/> 与注册表同进程），宿主里开出来是空的，
+    /// 它的入口仍然只在托盘。
+    /// </para>
+    /// </remarks>
+    private static readonly string[] FeaturesPageOrder =
+    {
+        "ltools.captureHistory", "ltools.pinManager",
+        "ltools.note", "ltools.settings", "ltools.share",
+        "ltools.macros", "ltools.infoHelper",
+        "ltools.guides",
+    };
+
+    private static readonly FeatureDef[] FeaturesPage =
+        FeaturesPageOrder.Select(ById.GetValueOrDefault).OfType<FeatureDef>().ToArray();
+
+    /// <summary>面板「内置功能」页的条目（按页面顺序；分类连续）。</summary>
+    public static IReadOnlyList<FeatureDef> OnFeaturesPage => FeaturesPage;
 
     public static IReadOnlyList<FeatureDef> All => Defs;
 
