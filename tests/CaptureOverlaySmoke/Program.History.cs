@@ -14,8 +14,8 @@ using LTools.Views.CapturePro;
 namespace CaptureOverlaySmoke;
 
 /// <summary>
-/// 采集历史页（P7-f，照上游 <c>screenshothistorypagewidget</c>）：页头计数 / 来源多选 /
-/// 日期范围 / 关键词 / 分页 / 勾选选择栏 / 批量贴回 / 卡片更多菜单 / 查看大图 / 删除与清空。
+/// 采集历史页（P7-f，照上游 <c>screenshothistorypagewidget</c>）：页头计数 / 左栏分类（类型 + 截图完成方式）/
+/// 日期档 / 关键词 / 分页 / 勾选选择栏 / 批量贴回 / 卡片更多菜单 / 查看大图 / 删除与清空。
 /// </summary>
 /// <remarks>
 /// 全程用真的 <c>CaptureCatalog</c>（真写 <c>captures/</c>）与真窗口：造 22 条记录（16 复制 +
@@ -189,54 +189,91 @@ internal static partial class Program
             Wait(window, 320);
             Check(cards.Items.Count == 20, "清空搜索恢复第一页 20 条");
 
-            // ---- 来源多选 ----
-            var sourceHost = (StackPanel)Field(window, "SourceListHost");
-            var sourceChecks = sourceHost.Children.OfType<CheckBox>().ToList();
-            Check(sourceChecks.Count == 8, $"来源筛选列 5 个上游来源 + 识别 / 录屏 / 其它（实际 {sourceChecks.Count}）");
+            // ---- 左栏分类（2026-12-02 改版）：类型 + 截图的完成方式，行尾带条数 ----
+            var navHost = (StackPanel)Field(window, "NavHost");
+            string NavLabel(Button row) => ((Grid)row.Content).Children.OfType<TextBlock>().First().Text;
+            string NavCount(Button row) => ((Grid)row.Content).Children.OfType<TextBlock>().Last().Text;
+            List<Button> NavRows() => navHost.Children.OfType<Button>().ToList();
+            Button NavRow(string label) => NavRows().First(row => NavLabel(row) == label);
 
-            sourceChecks.First(c => (string)c.Tag! == "clipboard").IsChecked = true;
+            Check(string.Join(",", NavRows().Select(NavLabel)) ==
+                  "全部,截图,复制到剪贴板,另存为文件,截取当前显示器,截取前台窗口,贴到屏幕,识别,录屏",
+                $"左栏九行（实际 {string.Join(" / ", NavRows().Select(NavLabel))}）");
+            Check(NavCount(NavRow("全部")) == "22", $"「全部」22 条（{NavCount(NavRow("全部"))}）");
+            Check(NavCount(NavRow("截图")) == "20",
+                $"「截图」= 六种完成方式之和（{NavCount(NavRow("截图"))}）");
+            Check(NavCount(NavRow("复制到剪贴板")) == "16", $"复制 16 条（{NavCount(NavRow("复制到剪贴板"))}）");
+            Check(NavCount(NavRow("贴到屏幕")) == "1" && NavCount(NavRow("识别")) == "1"
+                  && NavCount(NavRow("录屏")) == "1", "贴图 / 识别 / 录屏 各 1 条");
+            Check(!NavRows().Any(row => NavLabel(row) == "其它"), "一条都没有的「其它」不占位");
+            Check(NavRow("全部").Tag as string == "Selected", "默认选中「全部」");
+
+            // 点「贴到屏幕」：只剩那一条，数字与列表对得上
+            NavRow("贴到屏幕").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Pump(window);
-            Check(cards.Items.Count == 16, $"只筛剪贴板 → 16 条（实际 {cards.Items.Count}）");
-            Check(((TextBlock)Field(window, "SourceFilterText")).Text == "复制到剪贴板",
-                "来源按钮写明当前筛选");
+            Check(cards.Items.Count == 1, $"点「贴到屏幕」→ 1 条（实际 {cards.Items.Count}）");
+            Check(countText.Text.Contains("筛选出 1 条"), $"页头写筛选结果（{countText.Text}）");
+            Check(NavRow("贴到屏幕").Tag as string == "Selected" && NavRow("全部").Tag == null,
+                "左栏选中态跟着走");
 
-            sourceChecks.First(c => (string)c.Tag! == "record").IsChecked = true;
+            // 点「截图」：六种完成方式合起来 20 条
+            NavRow("截图").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Pump(window);
-            Check(cards.Items.Count == 17, $"再勾上录屏 → 17 条（实际 {cards.Items.Count}）");
-            Check(((TextBlock)Field(window, "SourceFilterText")).Text.StartsWith("已选 2 项"),
-                "多选时按钮写「已选 2 项」");
+            Check(cards.Items.Count == 20 && rangeText.Text == "1-20 / 共 20 条",
+                $"点「截图」→ 20 条（{rangeText.Text}）");
 
-            sourceHost.Children.OfType<Button>().First()
-                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            // 回「全部」：换分类不该改变行尾数字
+            NavRow("全部").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Pump(window);
-            Check(cards.Items.Count == 20 && ((TextBlock)Field(window, "SourceFilterText")).Text == "全部来源",
-                "「全部来源」清掉多选");
+            Check(cards.Items.Count == 20 && rangeText.Text == "1-20 / 共 22 条",
+                $"回「全部」→ 22 条（{rangeText.Text}）");
+            Check(NavCount(NavRow("全部")) == "22", "换分类不改变行尾数字");
 
-            // ---- 日期范围（含两端，筛空走第二档空态） ----
+            // ---- 日期档：全部时间 / 今天 / 最近 7 天 / 最近 30 天 / 自定义 ----
+            var dateHost = (StackPanel)Field(window, "DatePresetHost");
+            var chips = dateHost.Children.OfType<Button>().ToList();
+            var customRow = (Border)Field(window, "CustomDateRow");
+
+            Check(string.Join(",", chips.Select(chip => (string)chip.Content)) ==
+                  "全部时间,今天,最近 7 天,最近 30 天,自定义…",
+                $"五个日期档（{string.Join(" / ", chips.Select(chip => (string)chip.Content))}）");
+            Check(chips[0].Tag as string == "Selected", "默认停在「全部时间」");
+            Check(customRow.Visibility == Visibility.Collapsed, "「自定义」那行日期框默认收起");
+
+            chips[1].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));   // 今天
+            Pump(window);
+            Check(chips[1].Tag as string == "Selected" && chips[0].Tag == null, "点「今天」它点亮");
+            Check(cards.Items.Count == 20 && rangeText.Text == "1-20 / 共 22 条",
+                $"今天的记录都在（{rangeText.Text}）");
+
+            chips[2].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));   // 最近 7 天
+            Pump(window);
+            Check(rangeText.Text == "1-20 / 共 22 条", $"最近 7 天包含今天这批（{rangeText.Text}）");
+
+            chips[4].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));   // 自定义
+            Pump(window);
+            Check(customRow.Visibility == Visibility.Visible, "点「自定义」展开两个日期框");
+
             var dateStart = (DatePicker)Field(window, "DateStart");
             var dateEnd = (DatePicker)Field(window, "DateEnd");
-            var clearDate = (Button)Field(window, "ClearDateBtn");
-            Check(clearDate.Visibility == Visibility.Collapsed, "没筛日期时不显示清空日期按钮");
-
-            dateStart.SelectedDate = DateTime.Today;
-            dateEnd.SelectedDate = DateTime.Today;
-            Pump(window);
-            Check(cards.Items.Count == 20, "起始日 = 结束日 = 今天：今天的记录都在");
+            Check(dateStart.SelectedDate == DateTime.Today.AddDays(-6) && dateEnd.SelectedDate == DateTime.Today,
+                "第一次进「自定义」先给个能用的范围（最近 7 天）");
 
             dateStart.SelectedDate = DateTime.Today.AddDays(-2);
             dateEnd.SelectedDate = DateTime.Today.AddDays(-1);
             Pump(window);
             Check(cards.Items.Count == 0 && emptyPanel.Visibility == Visibility.Visible,
-                "日期范围落在昨天以前 → 筛空");
+                "日期落在昨天以前 → 筛空");
             Check(((TextBlock)Field(window, "EmptyTitle")).Text == "没有符合条件的截图",
                 "第二档空态文案是「没有符合条件的截图」");
-            Check(clearDate.Visibility == Visibility.Visible, "筛了日期就出现清空日期按钮");
+            Check(NavCount(NavRow("全部")) == "0", "左栏数字跟着日期走（现在是 0）");
 
-            InvokeWith(window, "ClearDate_Click", null, null);
+            InvokeWith(window, "ClearDate_Click", null, null);   // 清空 = 回「全部时间」
             Pump(window);
-            Check(cards.Items.Count == 20 && clearDate.Visibility == Visibility.Collapsed,
-                "清掉日期恢复，清空按钮跟着收起");
-
+            Check(cards.Items.Count == 20 && rangeText.Text == "1-20 / 共 22 条",
+                $"清掉日期恢复 22 条（{rangeText.Text}）");
+            Check(chips[0].Tag as string == "Selected" && customRow.Visibility == Visibility.Collapsed,
+                "清掉日期回到「全部时间」、自定义行收起");
             // ---- 勾选：单条 / 全选本页 / 取消选择 ----
             var rowChecks = FindAll<CheckBox>(cards);
             Check(rowChecks.Count == 20, $"每张卡片一个勾选框（实际 {rowChecks.Count}）");

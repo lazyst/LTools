@@ -80,6 +80,84 @@ internal static partial class CaptureProSuite
         Check.Equal("", CaptureDateRange.Empty.Describe(), "都不填没有文案");
         Check.True(CaptureDateRange.Empty.IsEmpty, "都不填 = 未筛选");
 
+        // ============ 左栏：一级是类型，二级是截图的完成方式 ============
+        var nav = CaptureHistorySource.Nav;
+        Check.Equal("全部,截图,复制到剪贴板,另存为文件,截取当前显示器,截取前台窗口,贴到屏幕,其它,识别,录屏",
+            string.Join(",", nav.Select(item => item.Label)), "左栏的顺序");
+
+        // 一级只有四行：类型互斥，「贴图」是截图的一种完成方式，不能跟类型并列（否则数字加不起来）
+        Check.Equal("全部,截图,识别,录屏",
+            string.Join(",", nav.Where(item => item.Level == 0).Select(item => item.Label)),
+            "一级只有「全部 / 截图 / 识别 / 录屏」");
+
+        int shotAt = nav.ToList().FindIndex(item => item.Key == CaptureHistorySource.KindShot);
+        Check.Equal("复制到剪贴板,另存为文件,截取当前显示器,截取前台窗口,贴到屏幕,其它",
+            string.Join(",", nav.Skip(shotAt + 1).TakeWhile(item => item.Level == 1).Select(item => item.Label)),
+            "截图下面六条来源（顺序固定）");
+
+        Check.Equal(0, nav[0].Sources.Count, "「全部」不按来源筛");
+        Check.Equal(CaptureHistorySource.Any, nav[0].Key, "「全部」的 key 是空串");
+        Check.Equal(nav[0], CaptureHistorySource.Find(null), "空 key 取到「全部」");
+        Check.Equal(nav[0], CaptureHistorySource.Find("nope"), "陌生 key 也回到「全部」");
+
+        foreach (var item in nav.Where(item => item.Level == 1))
+            Check.Equal(1, item.Sources.Count, $"「{item.Label}」只筛自己那一条来源");
+
+        Check.Equal(6, CaptureHistorySource.ShotSources.Count, "截图 = 六种完成方式");
+        Check.Equal(nav.Count, nav.Select(item => item.Key).Distinct().Count(), "左栏 key 不重复");
+
+        // ============ 左栏的计数：只吃日期 + 关键词，且「行尾数字 = 点进去的条数」 ============
+        var shot = Entry("a", CaptureCatalog.KindShot, "复制", "2026-11-19T08:30:05", text: "hello world");
+        var saved = Entry("b", CaptureCatalog.KindShot, "另存为", "2026-11-10T09:00:00");
+        var record = Entry("c", CaptureCatalog.KindRecord, "录屏", "2026-10-01T23:00:00");
+        var plain = Entry("d", CaptureCatalog.KindShot, "复制", "坏时间");
+        var all = new List<CaptureEntry> { shot, saved, record, plain };
+
+        var counts = CaptureHistoryQuery.CountBySource(all, CaptureDateRange.Empty, "");
+        Check.Equal(2, counts[CaptureHistorySource.Clipboard], "两条「复制」");
+        Check.Equal(3, CaptureHistorySource.CountOf(CaptureHistorySource.Find(CaptureHistorySource.KindShot), counts),
+            "截图 = 复制 2 + 另存为 1");
+        Check.Equal(1, CaptureHistorySource.CountOf(CaptureHistorySource.Find(CaptureHistorySource.Record), counts),
+            "录屏 1 条");
+        Check.Equal(0, CaptureHistorySource.CountOf(CaptureHistorySource.Find(CaptureHistorySource.Pinned), counts),
+            "没有贴图的行显示 0");
+        Check.Equal(4, CaptureHistorySource.CountOf(nav[0], counts), "「全部」= 所有来源相加");
+
+        Check.Equal(1, CaptureHistorySource.CountOf(nav[0],
+            CaptureHistoryQuery.CountBySource(all, new CaptureDateRange(day1, day10), "")),
+            "日期参与计数（11-01 ~ 11-10 只有一条）");
+        Check.Equal(1, CaptureHistorySource.CountOf(nav[0],
+            CaptureHistoryQuery.CountBySource(all, CaptureDateRange.Empty, "录屏")),
+            "关键词参与计数");
+
+        // 这条最重要：每一行点进去的条数必须等于行尾的数字，否则左栏就是在撒谎
+        foreach (var item in nav)
+        {
+            int filtered = new CaptureHistoryQuery { Sources = item.Sources }.Apply(all).Count;
+            Check.Equal(CaptureHistorySource.CountOf(item, counts), filtered,
+                $"「{item.Label}」行尾数字 = 点进去的条数");
+        }
+
+        // ============ 日期快捷档 ============
+        var today = new DateTime(2026, 12, 1);
+        var last7 = CaptureDatePresets.RangeOf(CaptureDatePreset.Last7, today)!.Value;
+        Check.Equal(today, last7.Start!.Value.AddDays(6), "最近 7 天含今天（共 7 天）");
+        Check.Equal(today, last7.End!.Value, "最近 7 天到今天就停");
+        Check.True(last7.Contains(today.AddDays(-6)) && !last7.Contains(today.AddDays(-7)),
+            "最近 7 天：边界内外各一天");
+        Check.Equal(today, CaptureDatePresets.RangeOf(CaptureDatePreset.Today, today)!.Value.Start!.Value,
+            "今天 = 单日");
+        Check.Equal(today, CaptureDatePresets.RangeOf(CaptureDatePreset.Today, today)!.Value.End!.Value,
+            "今天 = 单日（终点）");
+        Check.Equal(today.AddDays(-29), CaptureDatePresets.RangeOf(CaptureDatePreset.Last30, today)!.Value.Start!.Value,
+            "最近 30 天从 29 天前起");
+        Check.True(CaptureDatePresets.RangeOf(CaptureDatePreset.All, today)!.Value.IsEmpty, "全部时间 = 不设范围");
+        Check.True(CaptureDatePresets.RangeOf(CaptureDatePreset.Custom, today) == null,
+            "自定义不在这里算（它用两个日期框）");
+        Check.Equal(5, CaptureDatePresets.All.Count, "五个日期档");
+        Check.Equal("最近 7 天", CaptureDatePresets.LabelOf(CaptureDatePreset.Last7), "档位有中文名");
+        Check.Equal("全部时间", CaptureDatePresets.LabelOf((CaptureDatePreset)99), "认不出的档按全部时间");
+
         // ============ 时间解析：只认 catalog.json 的固定格式 ============
         Check.True(CaptureHistoryQuery.TryParseTime("2026-11-19T08:30:05", out var parsed),
             "标准时间戳解析成功");
@@ -89,12 +167,6 @@ internal static partial class CaptureProSuite
         Check.False(CaptureHistoryQuery.TryParseTime(null, out _), "空时间戳解析失败");
 
         // ============ 筛选 ============
-        var shot = Entry("a", CaptureCatalog.KindShot, "复制", "2026-11-19T08:30:05", text: "hello world");
-        var saved = Entry("b", CaptureCatalog.KindShot, "另存为", "2026-11-10T09:00:00");
-        var record = Entry("c", CaptureCatalog.KindRecord, "录屏", "2026-10-01T23:00:00");
-        var plain = Entry("d", CaptureCatalog.KindShot, "复制", "坏时间");
-        var all = new List<CaptureEntry> { shot, saved, record, plain };
-
         Check.True(CaptureHistoryQuery.All.Matches(shot), "不筛时全部命中");
         Check.False(CaptureHistoryQuery.All.IsFiltered, "不筛时不算「已筛选」");
 

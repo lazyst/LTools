@@ -11,8 +11,8 @@
         FontFamily="{StaticResource UiFont}" FontSize="{StaticResource FontSizeBody}"
         views:WindowSizing.Mode="Main">
     <!-- 采集历史（照 Snow Shot 的 screenshothistorypagewidget）：
-         页头（标题 + 计数 + 清空 / 刷新 / 打开目录）→ 筛选（来源多选 + 日期范围 + 搜索）→
-         选择栏（有选中才出现）→ 卡片列表（宽布局：左详情 + 右 260×156 预览）→ 分页。 -->
+         页头（标题 + 计数 + 清空 / 刷新 / 打开目录）→ 筛选（日期快捷档 + 搜索；来源在左栏）→
+         选择栏（有选中才出现）→ 左栏分类 + 卡片列表（左详情 + 右 200×120 预览）→ 分页。 -->
     <shell:WindowChrome.WindowChrome>
         <shell:WindowChrome CaptionHeight="36" ResizeBorderThickness="6"
                             GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
@@ -42,44 +42,83 @@
             </Setter>
         </Style>
 
-        <!-- 筛选框按钮（与输入框同高同圆角）；IsChecked = 弹层打开 -->
-        <Style x:Key="FilterButton" TargetType="ToggleButton">
-            <Setter Property="Height" Value="30"/>
-            <Setter Property="MinWidth" Value="140"/>
-            <Setter Property="MaxWidth" Value="220"/>
-            <Setter Property="Padding" Value="10,0"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+        <!-- 日期快捷档：小胶囊，选中（Tag=Selected）时浅灰底 + 描边 + 深色字 -->
+        <Style x:Key="DateChip" TargetType="Button">
+            <Setter Property="Height" Value="26"/>
+            <Setter Property="MinWidth" Value="0"/>
+            <Setter Property="MinHeight" Value="0"/>
+            <Setter Property="Padding" Value="9,0"/>
+            <Setter Property="Margin" Value="0,0,4,0"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}"/>
             <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
-            <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}"/>
-            <Setter Property="FocusVisualStyle" Value="{StaticResource SubtleFocusVisual}"/>
+            <Setter Property="FontSize" Value="{StaticResource FontSizeHint}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
             <Setter Property="Template">
                 <Setter.Value>
-                    <ControlTemplate TargetType="ToggleButton">
-                        <Border x:Name="Bd"
-                                Background="{StaticResource SurfaceBrush}"
-                                BorderBrush="{StaticResource BorderBrush}"
-                                BorderThickness="1" CornerRadius="{StaticResource CornerSm}">
-                            <Grid Margin="{TemplateBinding Padding}">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <ContentPresenter VerticalAlignment="Center"
-                                                  HorizontalAlignment="Left"/>
-                                <Path Grid.Column="1" VerticalAlignment="Center" Margin="8,0,0,0"
-                                      Data="M 0,0 L 4,4 L 8,0" Stroke="{StaticResource SecondaryTextBrush}"
-                                      StrokeThickness="1.4" StrokeStartLineCap="Round"
-                                      StrokeEndLineCap="Round"/>
-                            </Grid>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="{StaticResource CornerSm}" SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              Margin="{TemplateBinding Padding}"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource SurfaceAltBrush}"/>
+                                <Setter TargetName="Bd" Property="Background"
+                                        Value="{StaticResource HoverBgBrush}"/>
+                                <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
                             </Trigger>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource BorderStrongBrush}"/>
+                            <Trigger Property="Tag" Value="Selected">
+                                <Setter TargetName="Bd" Property="Background"
+                                        Value="{StaticResource SurfaceAltBrush}"/>
+                                <Setter TargetName="Bd" Property="BorderBrush"
+                                        Value="{StaticResource BorderBrush}"/>
+                                <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 左栏一行（类型 / 来源）：整行可点，悬停浅灰，选中（Tag=Selected）留底色 -->
+        <Style x:Key="NavRow" TargetType="Button">
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="MinWidth" Value="0"/>
+            <Setter Property="MinHeight" Value="0"/>
+            <Setter Property="Padding" Value="8,0"/>
+            <Setter Property="Margin" Value="0,1"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+            <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
+            <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}"/>
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="5"
+                                Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background"
+                                        Value="{StaticResource HoverBgBrush}"/>
+                            </Trigger>
+                            <Trigger Property="Tag" Value="Selected">
+                                <Setter TargetName="Bd" Property="Background"
+                                        Value="{StaticResource SurfaceAltBrush}"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -126,7 +165,7 @@
         <!-- 卡片：白底 + 描边，悬停提亮一档（卡片底色会把 ListBox 的选中底色盖住，
              所以高亮只能写在这里，别指望全局 ListItemTemplate） -->
         <DataTemplate x:Key="CaptureCard">
-            <Border x:Name="Card" Margin="0,0,0,12" Padding="18,16"
+            <Border x:Name="Card" Margin="0,0,0,10" Padding="14,12"
                     Background="{StaticResource SurfaceBrush}"
                     BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
                     CornerRadius="{StaticResource CornerMd}"
@@ -207,7 +246,7 @@
                         </StackPanel>
                     </StackPanel>
 
-                    <Border x:Name="PreviewBox" Grid.Column="1" Width="260" Height="156"
+                    <Border x:Name="PreviewBox" Grid.Column="1" Width="200" Height="120"
                             Background="{StaticResource SurfaceAltBrush}"
                             BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
                             CornerRadius="{StaticResource CornerSm}" ClipToBounds="True"
@@ -315,35 +354,28 @@
             </StackPanel>
         </Grid>
 
-        <!-- 筛选：来源多选 + 日期范围 + 搜索 -->
-        <Grid Grid.Row="2" Margin="18,10,18,0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="Auto"/>
-            </Grid.ColumnDefinitions>
+        <!-- 筛选：日期快捷档 + 搜索（分类在左栏，这里不再有来源下拉） -->
+        <StackPanel Grid.Row="2" Margin="18,10,18,0">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
 
-            <ToggleButton x:Name="SourceFilterBtn" Style="{StaticResource FilterButton}"
-                          Click="SourceFilter_Click">
-                <TextBlock x:Name="SourceFilterText" Text="全部来源"/>
-            </ToggleButton>
+                <StackPanel x:Name="DatePresetHost" Orientation="Horizontal" VerticalAlignment="Center"/>
 
-            <Popup x:Name="SourcePopup" PlacementTarget="{Binding ElementName=SourceFilterBtn}"
-                   Placement="Bottom" StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">
-                <Border Background="{StaticResource SurfaceBrush}"
-                        BorderBrush="{StaticResource BorderStrongBrush}" BorderThickness="1"
-                        CornerRadius="{StaticResource CornerMd}" Padding="6" MinWidth="200"
-                        Margin="0,4,0,0">
-                    <StackPanel x:Name="SourceListHost"/>
-                </Border>
-            </Popup>
+                <TextBox x:Name="SearchBox" Grid.Column="1" Width="220" Height="30"
+                         VerticalAlignment="Center" controls:TextBoxPlaceholder.Text="搜索文字 / 来源…"
+                         TextChanged="SearchBox_TextChanged"/>
+            </Grid>
 
-            <Border Grid.Column="1" Margin="8,0,0,0" Height="30" Padding="8,0"
+            <!-- 自定义：挑到这一档才展开，还是原来那两个日期框 -->
+            <Border x:Name="CustomDateRow" Margin="0,8,0,0" Height="30" Padding="8,0"
+                    HorizontalAlignment="Left"
                     Background="{StaticResource SurfaceBrush}"
                     BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
                     CornerRadius="{StaticResource CornerSm}"
-                    ToolTip="按采集日期筛选（含两端）">
+                    ToolTip="按采集日期筛选（含两端）" Visibility="Collapsed">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock Text="日期" Margin="0,0,6,0" VerticalAlignment="Center"
                                FontSize="{StaticResource FontSizeHint}"
@@ -360,14 +392,10 @@
                                 controls:TextBoxClear.Attach="False" ToolTip="结束日期（含当天）"/>
                     <Button x:Name="ClearDateBtn" Style="{StaticResource HeaderIconButton}" Width="24" Height="24"
                             FontSize="10" Content="&#xE711;" Margin="2,0,0,0"
-                            Click="ClearDate_Click" ToolTip="清空日期范围" Visibility="Collapsed"/>
+                            Click="ClearDate_Click" ToolTip="清掉日期、回到「全部时间」"/>
                 </StackPanel>
             </Border>
-
-            <TextBox x:Name="SearchBox" Grid.Column="3" Width="220" Height="30"
-                     VerticalAlignment="Center" controls:TextBoxPlaceholder.Text="搜索文字 / 来源…"
-                     TextChanged="SearchBox_TextChanged"/>
-        </Grid>
+        </StackPanel>
 
         <!-- 选择栏：有选中才出现（照上游 selectionBar） -->
         <Border x:Name="SelectionBar" Grid.Row="3" Margin="18,10,18,0" Padding="14,8"
@@ -391,23 +419,39 @@
             </Grid>
         </Border>
 
-        <!-- 卡片列表 + 空态 -->
+        <!-- 左栏分类 + 卡片列表 / 空态 -->
         <Grid Grid.Row="4" Margin="0,12,0,0">
-            <ScrollViewer x:Name="HistoryScroll" VerticalScrollBarVisibility="Auto"
-                          HorizontalScrollBarVisibility="Disabled" Padding="18,0,18,0">
-                <ItemsControl x:Name="CardList" ItemTemplate="{StaticResource CaptureCard}"/>
-            </ScrollViewer>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="200"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
 
-            <StackPanel x:Name="EmptyPanel" HorizontalAlignment="Center" VerticalAlignment="Center"
-                        MaxWidth="380" Visibility="Collapsed">
-                <TextBlock Text="&#xE8B9;" FontFamily="Segoe MDL2 Assets" FontSize="40"
-                           HorizontalAlignment="Center" Foreground="{StaticResource HintTextBrush}"/>
-                <TextBlock x:Name="EmptyTitle" Text="还没有截图历史" Margin="0,14,0,0"
-                           FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-                <TextBlock x:Name="EmptyText" Text="复制或贴到屏幕的截图会出现在这里" Margin="0,6,0,0"
-                           TextAlignment="Center" TextWrapping="Wrap"
-                           Foreground="{StaticResource SecondaryTextBrush}"/>
-            </StackPanel>
+            <!-- 左栏：类型（全部 / 截图 / 识别 / 录屏）与截图下的完成方式；
+                 行尾数字 = 当前日期 + 关键词下的条数（点哪行都点得出来那么多） -->
+            <Border Grid.Column="0" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,1,0">
+                <ScrollViewer x:Name="NavScroll" VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled" Padding="10,0,8,8">
+                    <StackPanel x:Name="NavHost"/>
+                </ScrollViewer>
+            </Border>
+
+            <Grid Grid.Column="1">
+                <ScrollViewer x:Name="HistoryScroll" VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled" Padding="14,0,18,0">
+                    <ItemsControl x:Name="CardList" ItemTemplate="{StaticResource CaptureCard}"/>
+                </ScrollViewer>
+
+                <StackPanel x:Name="EmptyPanel" HorizontalAlignment="Center" VerticalAlignment="Center"
+                            MaxWidth="380" Visibility="Collapsed">
+                    <TextBlock Text="&#xE8B9;" FontFamily="Segoe MDL2 Assets" FontSize="40"
+                               HorizontalAlignment="Center" Foreground="{StaticResource HintTextBrush}"/>
+                    <TextBlock x:Name="EmptyTitle" Text="还没有截图历史" Margin="0,14,0,0"
+                               FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                    <TextBlock x:Name="EmptyText" Text="复制或贴到屏幕的截图会出现在这里" Margin="0,6,0,0"
+                               TextAlignment="Center" TextWrapping="Wrap"
+                               Foreground="{StaticResource SecondaryTextBrush}"/>
+                </StackPanel>
+            </Grid>
         </Grid>
 
         <!-- 分页（照上游 AdPagination：10 / 20 / 50，靠右） -->

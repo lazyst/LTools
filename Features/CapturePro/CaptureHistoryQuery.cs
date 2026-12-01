@@ -6,6 +6,13 @@ using System.Linq;
 namespace LTools.Features.CapturePro;
 
 /// <summary>
+/// 采集历史左栏的一行：<paramref name="Level"/> 0 = 类型，1 = 该类型下的来源。
+/// <paramref name="Sources"/> 是这一行筛的来源键；空 = 不按来源筛（「全部」）。
+/// </summary>
+internal sealed record CaptureHistoryNavItem(
+    string Key, string Label, int Level, IReadOnlyList<string> Sources);
+
+/// <summary>
 /// 采集历史的「来源」分组（照上游 <c>screenshothistorypagewidget.cpp</c> 的 <c>sourceKey</c>）。
 /// </summary>
 /// <remarks>
@@ -62,6 +69,64 @@ internal static class CaptureHistorySource
         };
     }
 
+    /// <summary>左栏的「全部」：空 key = 不按来源筛。</summary>
+    public const string Any = "";
+
+    /// <summary>左栏「截图」这一类的 key（复合行：不含单一来源，是下面几条的并集）。</summary>
+    public const string KindShot = "shot";
+
+    /// <summary>「截图」下面的几条来源（完成方式）；识别不在这里的「其它」也归截图。</summary>
+    public static readonly IReadOnlyList<string> ShotSources = new[]
+    {
+        Clipboard, File, Pinned, CurrentMonitor, FocusedWindow, Other,
+    };
+
+    /// <summary>
+    /// 窗口左栏的固定顺序：类型（层级 0，互斥、能相加）与其下的来源（层级 1）。
+    /// 来源只挂在截图下面——识别 / 录屏各自只有一条来源，再分一层是多余的。
+    /// </summary>
+    public static readonly IReadOnlyList<CaptureHistoryNavItem> Nav = new[]
+    {
+        new CaptureHistoryNavItem(Any, "全部", 0, Array.Empty<string>()),
+        new CaptureHistoryNavItem(KindShot, "截图", 0, ShotSources),
+        new CaptureHistoryNavItem(Clipboard, "复制到剪贴板", 1, new[] { Clipboard }),
+        new CaptureHistoryNavItem(File, "另存为文件", 1, new[] { File }),
+        new CaptureHistoryNavItem(CurrentMonitor, "截取当前显示器", 1, new[] { CurrentMonitor }),
+        new CaptureHistoryNavItem(FocusedWindow, "截取前台窗口", 1, new[] { FocusedWindow }),
+        new CaptureHistoryNavItem(Pinned, "贴到屏幕", 1, new[] { Pinned }),
+        new CaptureHistoryNavItem(Other, "其它", 1, new[] { Other }),
+        new CaptureHistoryNavItem(Recognize, "识别", 0, new[] { Recognize }),
+        new CaptureHistoryNavItem(Record, "录屏", 0, new[] { Record }),
+    };
+
+    /// <summary>按 key 取左栏的一行；认不出返回「全部」。</summary>
+    public static CaptureHistoryNavItem Find(string? key)
+    {
+        foreach (var item in Nav)
+        {
+            if (string.Equals(item.Key, key ?? Any, StringComparison.Ordinal)) return item;
+        }
+        return Nav[0];
+    }
+
+    /// <summary>这一行在给定计数下有多少条（「全部」= 所有来源相加）。</summary>
+    public static int CountOf(CaptureHistoryNavItem item, IReadOnlyDictionary<string, int> counts)
+    {
+        if (item.Sources.Count == 0)
+        {
+            int sum = 0;
+            foreach (int value in counts.Values) sum += value;
+            return sum;
+        }
+
+        int total = 0;
+        foreach (string key in item.Sources)
+        {
+            if (counts.TryGetValue(key, out int n)) total += n;
+        }
+        return total;
+    }
+
     /// <summary>来源的中文名；认不出的键原样返回（绝不返回空串）。</summary>
     public static string LabelOf(string? key)
     {
@@ -113,6 +178,53 @@ internal readonly record struct CaptureDateRange(DateTime? Start, DateTime? End)
     private static string Text(DateTime day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 }
 
+/// <summary>日期快捷档：左栏上的 <c>全部时间 / 今天 / 最近 7 天 / 最近 30 天 / 自定义</c>。</summary>
+internal enum CaptureDatePreset
+{
+    All,
+    Today,
+    Last7,
+    Last30,
+    Custom,
+}
+
+/// <summary>日期快捷档 ↔ 日期范围（纯函数，自检直接喂一个「今天」）。</summary>
+internal static class CaptureDatePresets
+{
+    /// <summary>界面上的顺序与文案（<see cref="CaptureDatePreset.Custom"/> 之后自己挑两个日期）。</summary>
+    public static readonly IReadOnlyList<(CaptureDatePreset Preset, string Label)> All = new[]
+    {
+        (CaptureDatePreset.All, "全部时间"),
+        (CaptureDatePreset.Today, "今天"),
+        (CaptureDatePreset.Last7, "最近 7 天"),
+        (CaptureDatePreset.Last30, "最近 30 天"),
+        (CaptureDatePreset.Custom, "自定义…"),
+    };
+
+    /// <summary>
+    /// 档位对应的范围（两端含）；<see cref="CaptureDatePreset.Custom"/> 返回 null——那一档用两个日期框，
+    /// 调用方自己读控件。
+    /// </summary>
+    public static CaptureDateRange? RangeOf(CaptureDatePreset preset, DateTime today) => preset switch
+    {
+        CaptureDatePreset.Today => new CaptureDateRange(today.Date, today.Date),
+        CaptureDatePreset.Last7 => new CaptureDateRange(today.Date.AddDays(-6), today.Date),
+        CaptureDatePreset.Last30 => new CaptureDateRange(today.Date.AddDays(-29), today.Date),
+        CaptureDatePreset.All => CaptureDateRange.Empty,
+        _ => null,
+    };
+
+    /// <summary>说给用户听的名字（空 / 认不出按「全部时间」）。</summary>
+    public static string LabelOf(CaptureDatePreset preset)
+    {
+        foreach (var (p, label) in All)
+        {
+            if (p == preset) return label;
+        }
+        return All[0].Label;
+    }
+}
+
 /// <summary>
 /// 采集历史的筛选条件（来源多选 + 日期范围 + 关键词）与分页规则。
 /// </summary>
@@ -152,6 +264,30 @@ internal sealed class CaptureHistoryQuery
     /// <summary>按筛选条件过滤（保持输入顺序，即时间倒序）。</summary>
     public List<CaptureEntry> Apply(IEnumerable<CaptureEntry> entries) =>
         entries.Where(Matches).ToList();
+
+    /// <summary>
+    /// 按来源计数：只吃 <b>日期 + 关键词</b>（不看当前选中的类型 / 来源），左栏行尾的数字靠它。
+    /// </summary>
+    /// <remarks>
+    /// 计数与筛选共用同一个 <see cref="Matches"/>：左栏写「截图 96」就一定能点出 96 条，
+    /// 不会出现「数字对不上」。
+    /// </remarks>
+    public static Dictionary<string, int> CountBySource(
+        IEnumerable<CaptureEntry> entries, CaptureDateRange range, string? text)
+    {
+        var query = new CaptureHistoryQuery { Range = range.Ordered(), Text = text ?? "" };
+        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+
+        foreach (var entry in entries)
+        {
+            if (!query.Matches(entry)) continue;
+
+            string key = CaptureHistorySource.KeyOf(entry);
+            counts[key] = counts.TryGetValue(key, out int n) ? n + 1 : 1;
+        }
+
+        return counts;
+    }
 
     /// <summary>关键词命中：类型 / 完成动作 / 时间文案 / 识别文字（忽略大小写）。</summary>
     public static bool MatchesText(CaptureEntry entry, string? query)

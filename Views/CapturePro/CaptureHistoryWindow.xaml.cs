@@ -5,9 +5,11 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using LTools.Config;
 using LTools.Core;
@@ -20,12 +22,16 @@ namespace LTools.Views.CapturePro;
 
 /// <summary>
 /// 采集历史（照 Snow Shot 的 <c>screenshothistorypagewidget</c>）：页头（标题 + 计数 + 清空 / 刷新 /
-/// 打开目录）→ 筛选（来源多选 + 日期范围 + 搜索）→ 选择栏（有选中才出现）→ 卡片列表 → 分页。
+/// 打开目录）→ 筛选（日期快捷档 + 搜索）→ 选择栏（有选中才出现）→ 左栏分类 + 卡片列表 → 分页。
 /// </summary>
 /// <remarks>
 /// <para>
-/// 卡片是「左详情 + 右 260 × 156 预览」的宽布局（上游 <c>kPreviewWidth</c> / <c>kPreviewHeight</c>）；
-/// 勾选框是批量操作的入口，不是行选中。双击卡片 = 编辑，中键 = 复制，点预览 = 看大图。
+/// 左栏一级是类型（全部 / 截图 / 识别 / 录屏，互斥、能相加），二级只挂在截图下面（六种完成方式）；
+/// 行尾数字 = 当前日期 + 关键词下的条数，点哪行就拿到那么多条（计数与筛选走同一个 <c>Matches</c>）。
+/// </para>
+/// <para>
+/// 卡片是「左详情 + 右 200 × 120 预览」的宽布局（上游 <c>kPreviewWidth</c> / <c>kPreviewHeight</c> 缩了一档，
+/// 给左栏腾地方）；勾选框是批量操作的入口，不是行选中。双击卡片 = 编辑，中键 = 复制，点预览 = 看大图。
 /// </para>
 /// <para>
 /// 筛选 / 分页全是 <see cref="CaptureHistoryQuery"/> / <see cref="CaptureHistoryPaging"/> 的纯函数，
@@ -46,7 +52,18 @@ public partial class CaptureHistoryWindow : Window
     /// <summary>勾选中的记录 id（跨页保留，照上游 <c>m_selectedRecordIds</c>）。</summary>
     private readonly HashSet<string> _selected = new(StringComparer.Ordinal);
 
-    private readonly HashSet<string> _sources = new(StringComparer.Ordinal);
+    /// <summary>左栏当前选中哪一行（「全部」/ 类型 / 来源）；只筛来源，日期与关键词另算。</summary>
+    private CaptureHistoryNavItem _nav = CaptureHistorySource.Find(CaptureHistorySource.Any);
+
+    /// <summary>日期快捷档（默认「全部时间」；自定义那一档用两个日期框）。</summary>
+    private CaptureDatePreset _datePreset = CaptureDatePreset.All;
+
+    /// <summary>日期档的按钮与它对应的档位（点亮 / 重建时按这一份走）。</summary>
+    private readonly List<(Button Chip, CaptureDatePreset Preset)> _dateChips = new();
+
+    /// <summary>左栏当前摆出来的行（选中态与冒烟定位都靠它）。</summary>
+    private readonly List<(Button Row, CaptureHistoryNavItem Item)> _navRows = new();
+
     private readonly SearchDebounce _debounce;
 
     private List<CaptureEntry> _all = new();
@@ -65,7 +82,8 @@ public partial class CaptureHistoryWindow : Window
         CardList.ItemsSource = _rows;
         _debounce = new SearchDebounce(150, () => ApplyFilter(resetPage: true));
 
-        BuildSourceMenu();
+        BuildDateChips();
+        BuildNav();
 
         Loaded += OnLoaded;
         Closed += OnClosed;
@@ -179,7 +197,8 @@ public partial class CaptureHistoryWindow : Window
 
         var query = new CaptureHistoryQuery
         {
-            Sources = _sources.ToArray(),
+            // 左栏一行就是一组来源（「全部」是空集合 = 不按来源筛）
+            Sources = _nav.Sources,
             Range = CurrentRange(),
             Text = SearchBox.Text ?? "",
         };
@@ -196,12 +215,19 @@ public partial class CaptureHistoryWindow : Window
         UpdatePager();
         UpdateSelectionBar();
         UpdateDateState();
+
+        // 左栏的数字只吃日期 + 关键词：换类型 / 来源时数字不该跟着变（点了「截图 20」就该看到 20 条）
+        UpdateNav(CaptureHistoryQuery.CountBySource(_all, CurrentRange(), SearchBox.Text));
     }
 
     private CaptureDateRange CurrentRange()
     {
         if (!_loaded) return CaptureDateRange.Empty;
-        return new CaptureDateRange(DateStart.SelectedDate, DateEnd.SelectedDate).Ordered();
+
+        if (_datePreset == CaptureDatePreset.Custom)
+            return new CaptureDateRange(DateStart.SelectedDate, DateEnd.SelectedDate).Ordered();
+
+        return CaptureDatePresets.RangeOf(_datePreset, DateTime.Today) ?? CaptureDateRange.Empty;
     }
 
     private void BuildPage()
@@ -228,13 +254,13 @@ public partial class CaptureHistoryWindow : Window
 
     /// <summary>
     /// 这一条预览的轮播（成品图 + 每块屏幕）：卡片翻页与查看器共用，按条目缓存。
-    /// 缩略图解码宽度给 520（260 的 2 倍，125% 屏上也清楚）。
+    /// 缩略图解码宽度给 400（预览 200 的 2 倍，125% 屏上也清楚）。
     /// </summary>
     private List<HistorySlide> SlidesFor(CaptureEntry entry, BitmapSource? thumb)
     {
         if (_slides.TryGetValue(entry.Id, out var cached)) return cached;
 
-        var slides = HistorySlides.Load(entry, 520, thumb);
+        var slides = HistorySlides.Load(entry, 400, thumb);
         _slides[entry.Id] = slides;
         return slides;
     }
@@ -293,7 +319,7 @@ public partial class CaptureHistoryWindow : Window
         EmptyTitle.Text = empty ? "还没有截图历史" : "没有符合条件的截图";
         EmptyText.Text = empty
             ? "复制或贴到屏幕的截图会出现在这里"
-            : "换一个来源或日期范围看看";
+            : "换一个分类或日期看看";
     }
 
     // ============ 分页 ============
@@ -398,92 +424,145 @@ public partial class CaptureHistoryWindow : Window
         DateEnd.SelectedDate = null;
         _suppress = false;
 
+        // 清掉日期 = 回到「全部时间」，别把人留在空的「自定义」档里
+        _datePreset = CaptureDatePreset.All;
         ApplyFilter(resetPage: true);
     }
 
-    private void UpdateDateState() =>
-        ClearDateBtn.Visibility = CurrentRange().IsEmpty ? Visibility.Collapsed : Visibility.Visible;
-
-    /// <summary>来源筛选弹层：第一行「全部来源」，下面一条一个勾选框（照上游 <c>AdSelect</c> 多选）。</summary>
-    private void BuildSourceMenu()
+    /// <summary>日期快捷档：「全部时间 / 今天 / 最近 7 天 / 最近 30 天 / 自定义…」。</summary>
+    private void BuildDateChips()
     {
-        SourceListHost.Children.Clear();
+        DatePresetHost.Children.Clear();
+        _dateChips.Clear();
 
-        var all = new Button
+        foreach (var (preset, label) in CaptureDatePresets.All)
         {
-            Content = "全部来源",
-            Style = (Style)FindResource("BtnGhost"),
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = HorizontalAlignment.Left,
-            Margin = new Thickness(0, 0, 0, 4),
-        };
-
-        all.Click += (_, _) =>
-        {
-            _sources.Clear();
-            SyncSourceChecks();
-            UpdateSourceFilterText();
-            ApplyFilter(resetPage: true);
-        };
-
-        SourceListHost.Children.Add(all);
-
-        foreach (var (key, label) in CaptureHistorySource.All)
-        {
-            var check = new CheckBox
+            var chip = new Button
             {
                 Content = label,
-                Tag = key,
-                Margin = new Thickness(4, 3, 4, 3),
+                Style = (Style)FindResource("DateChip"),
+                ToolTip = preset == CaptureDatePreset.Custom
+                    ? "自己挑起止日期（含两端）"
+                    : "按采集日期筛选：" + label,
             };
 
-            check.Checked += SourceCheck_Changed;
-            check.Unchecked += SourceCheck_Changed;
-            SourceListHost.Children.Add(check);
+            AutomationProperties.SetName(chip, "日期：" + label);
+            chip.Click += (_, _) => ChooseDatePreset(preset);
+
+            _dateChips.Add((chip, preset));
+            DatePresetHost.Children.Add(chip);
         }
     }
 
-    private void SourceFilter_Click(object sender, RoutedEventArgs e) =>
-        SourcePopup.IsOpen = SourceFilterBtn.IsChecked == true;
-
-    private void SourceCheck_Changed(object sender, RoutedEventArgs e)
+    private void ChooseDatePreset(CaptureDatePreset preset)
     {
-        if (!_loaded || _suppress) return;
-
-        _sources.Clear();
-        foreach (var check in SourceListHost.Children.OfType<CheckBox>())
+        if (!_loaded) return;
+        if (preset == CaptureDatePreset.Custom && _datePreset == CaptureDatePreset.Custom)
         {
-            if (check.IsChecked == true && check.Tag is string key) _sources.Add(key);
+            // 已经在自定义档：再点一下只是把日期框重新露出来（不重置用户挑的日期）
+            UpdateDateState();
+            return;
         }
 
-        UpdateSourceFilterText();
+        _datePreset = preset;
+
+        // 第一次切到「自定义」：给个能直接用的范围（最近 7 天），别让人面对两个空框
+        if (preset == CaptureDatePreset.Custom && DateStart.SelectedDate == null && DateEnd.SelectedDate == null)
+        {
+            _suppress = true;
+            DateStart.SelectedDate = DateTime.Today.AddDays(-6);
+            DateEnd.SelectedDate = DateTime.Today;
+            _suppress = false;
+        }
+
         ApplyFilter(resetPage: true);
     }
 
-    private void SyncSourceChecks()
+    /// <summary>日期档位点亮 + 「自定义」那行日期框的收放。</summary>
+    private void UpdateDateState()
     {
-        _suppress = true;
-        foreach (var check in SourceListHost.Children.OfType<CheckBox>())
-        {
-            check.IsChecked = check.Tag is string key && _sources.Contains(key);
-        }
-        _suppress = false;
+        foreach (var (chip, preset) in _dateChips)
+            chip.Tag = preset == _datePreset ? "Selected" : null;
+
+        CustomDateRow.Visibility =
+            _datePreset == CaptureDatePreset.Custom ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void UpdateSourceFilterText()
+    // ============ 左栏（类型 / 来源） ============
+
+    /// <summary>左栏骨架：按固定顺序摆一遍（数字要等 Reload 才有）。</summary>
+    private void BuildNav() =>
+        UpdateNav(new Dictionary<string, int>(StringComparer.Ordinal));
+
+    /// <summary>
+    /// 重建左栏：行尾数字 = 当前<b>日期 + 关键词</b>下的条数（换类型 / 来源时数字不跟着变）；
+    /// 一条都没有的档不占位，但当前选中的那一行永远留着（删空了也看得见自己停在哪）。
+    /// </summary>
+    private void UpdateNav(IReadOnlyDictionary<string, int> counts)
     {
-        SourceFilterText.Text = _sources.Count switch
+        NavHost.Children.Clear();
+        _navRows.Clear();
+
+        foreach (var item in CaptureHistorySource.Nav)
         {
-            0 => "全部来源",
-            1 => CaptureHistorySource.LabelOf(_sources.First()),
-            _ => $"已选 {_sources.Count} 项",
+            int count = CaptureHistorySource.CountOf(item, counts);
+            bool selected = string.Equals(item.Key, _nav.Key, StringComparison.Ordinal);
+            if (count == 0 && !selected) continue;
+
+            var row = NavRow(item, count, selected);
+            _navRows.Add((row, item));
+            NavHost.Children.Add(row);
+        }
+    }
+
+    private Button NavRow(CaptureHistoryNavItem item, int count, bool selected)
+    {
+        var label = new TextBlock
+        {
+            Text = item.Label,
+            TextTrimming = TextTrimming.CharacterEllipsis,
         };
 
-        SourceFilterBtn.ToolTip = _sources.Count == 0
-            ? "按来源筛选（可多选）"
-            : "已选：" + string.Join("、", _sources.Select(CaptureHistorySource.LabelOf)) + "（点开可改）";
+        var number = new TextBlock
+        {
+            Text = count.ToString(CultureInfo.InvariantCulture),
+            FontSize = (double)FindResource("FontSizeHint"),
+            Foreground = (Brush)FindResource("HintTextBrush"),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(6, 0, 0, 0),
+        };
+
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(number, 1);
+        grid.Children.Add(label);
+        grid.Children.Add(number);
+
+        var row = new Button
+        {
+            Style = (Style)FindResource("NavRow"),
+            Content = grid,
+            // 来源行缩进一级；样式只管外观，层级只改内边距
+            Padding = new Thickness(item.Level == 0 ? 8 : 20, 0, 8, 0),
+            Tag = selected ? "Selected" : null,
+            ToolTip = item.Level == 1 ? $"{item.Label}（{count} 条）" : item.Label,
+        };
+
+        AutomationProperties.SetName(row, item.Label);
+        row.Click += (_, _) => ChooseNav(item);
+        return row;
     }
 
+    private void ChooseNav(CaptureHistoryNavItem item)
+    {
+        if (!_loaded) return;
+        if (string.Equals(item.Key, _nav.Key, StringComparison.Ordinal)) return;
+
+        _nav = item;
+        ApplyFilter(resetPage: true);
+        HistoryScroll.ScrollToTop();
+    }
     // ============ 勾选 ============
 
     private void RowCheck_Changed(object sender, RoutedEventArgs e)
