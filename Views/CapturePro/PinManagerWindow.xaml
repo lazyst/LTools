@@ -10,13 +10,24 @@
         Background="{StaticResource BgBrush}" Foreground="{StaticResource TextBrush}"
         FontFamily="{StaticResource UiFont}" FontSize="{StaticResource FontSizeBody}"
         views:WindowSizing.Mode="Main">
-    <!-- 贴图管理（照 snow-shot 的 PinnedWindowManagementPageWidget）：
-         标题 + 计数、来源多选 / 日期范围、选择栏（全选本页 / 批量贴回 / 删除）、
-         卡片网格（缩略图 + 时间 + 来源 + 分组 + 关闭状态）、分页（10 / 20 / 50）。 -->
+    <!-- 贴图管理（2026-12-02 改版，与「采集历史」同一套骨架）：
+         页头（标题 + 计数，右侧文字样式 / 刷新 / 清空）、日期快捷档 + 来源筛选、
+         选择栏（全选本页 / 取消选择 / 批量贴到屏幕 / 删除选中）、左栏分组 + 卡片网格、分页。
+         左栏列出 pins.json 里出现过的**所有分组**（关掉的贴图也算），所以「66」不会因为
+         最后一张关掉就从这里消失。 -->
     <shell:WindowChrome.WindowChrome>
         <shell:WindowChrome CaptionHeight="36" ResizeBorderThickness="6"
                             GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
     </shell:WindowChrome.WindowChrome>
+
+    <Window.Resources>
+        <!-- 卡片上的小图标按钮（⋯ / 删除）：24×24，字形按钮的窄版 -->
+        <Style x:Key="CardIcon" TargetType="Button" BasedOn="{StaticResource HeaderIconButton}">
+            <Setter Property="Width" Value="26"/>
+            <Setter Property="Height" Value="26"/>
+            <Setter Property="FontSize" Value="12"/>
+        </Style>
+    </Window.Resources>
 
     <Grid Background="{StaticResource BgBrush}">
         <Grid.RowDefinitions>
@@ -30,65 +41,82 @@
 
         <controls:TitleBar Grid.Row="0"/>
 
-        <!-- 标题 + 计数 + 页面级操作 -->
-        <Border Grid.Row="1" Padding="16,12,16,4">
+        <!-- 页头：标题 + 计数，右侧「文字样式…」/ 刷新 / 清空 -->
+        <Grid Grid.Row="1" Margin="18,14,18,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <StackPanel>
+                <TextBlock Text="贴图管理" FontSize="20" FontWeight="SemiBold"/>
+                <TextBlock x:Name="CountText" Margin="0,3,0,0" FontSize="{StaticResource FontSizeHint}"
+                           Foreground="{StaticResource SecondaryTextBrush}" Text="0 张贴图"
+                           ToolTip="这里含已经关掉的贴图：勾上再点「批量贴到屏幕」就能按原来的位置贴回来"/>
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
+                <Button x:Name="TextStyleBtn" Style="{StaticResource BtnGhost}" Content="文字样式…"
+                        MinWidth="96" ToolTip="贴图文字的默认样式（最大宽 / 字体 / 字号 / 字色 / 底色）"
+                        Click="TextStyle_Click"/>
+                <Button x:Name="RefreshBtn" Style="{StaticResource HeaderIconButton}"
+                        Content="&#xE72C;" Margin="8,0,0,0" Click="Refresh_Click"
+                        ToolTip="重新读 pins/ 里的贴图记录"/>
+                <Button x:Name="DeleteAllBtn" Style="{StaticResource HeaderIconButton}"
+                        Content="&#xE74D;" Margin="4,0,0,0" Foreground="{StaticResource DangerBrush}"
+                        Click="DeleteAll_Click"
+                        ToolTip="删除全部贴图记录与图片（屏幕上的贴图也会关掉）"/>
+            </StackPanel>
+        </Grid>
+
+        <!-- 筛选：日期快捷档 + 来源（分组在左栏） -->
+        <StackPanel Grid.Row="2" Margin="18,10,18,0">
             <Grid>
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
 
-                <TextBlock Text="贴图管理" FontSize="{StaticResource FontSizeTitle}"
-                           FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <StackPanel x:Name="DatePresetHost" Orientation="Horizontal" VerticalAlignment="Center"/>
 
-                <TextBlock x:Name="CountText" Grid.Column="1" Margin="12,0,0,0"
-                           VerticalAlignment="Center"
-                           FontSize="{StaticResource FontSizeHint}"
-                           Foreground="{StaticResource SecondaryTextBrush}"
-                           Text="0 张贴图"
-                           ToolTip="这里含已经关掉的贴图：勾上再点「批量贴到屏幕」就能按原来的位置贴回来"/>
-
-                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button x:Name="TextStyleBtn" Style="{StaticResource BtnGhost}" Content="文字样式…"
-                            MinWidth="96" ToolTip="贴图文字的默认样式（最大宽 / 字体 / 字号 / 字色 / 底色）"
-                            Click="TextStyle_Click"/>
-                    <Button x:Name="RefreshBtn" Style="{StaticResource BtnGhost}" Content="刷新"
-                            MinWidth="70" Margin="8,0,0,0" ToolTip="重新读 pins/ 里的贴图记录"
-                            Click="Refresh_Click"/>
-                    <Button x:Name="DeleteAllBtn" Style="{StaticResource BtnGhostDanger}" Content="删除全部"
-                            MinWidth="86" Margin="8,0,0,0"
-                            ToolTip="删除全部贴图记录与图片（屏幕上的贴图也会关掉）"
-                            Click="DeleteAll_Click"/>
-                </StackPanel>
+                <Button x:Name="SourceFilterBtn" Grid.Column="1" Style="{StaticResource BtnGhost}"
+                        Content="全部来源" MinWidth="128" VerticalAlignment="Center"
+                        ToolTip="按来源筛选（可多选）" Click="SourceFilter_Click"/>
             </Grid>
-        </Border>
 
-        <!-- 筛选：来源多选 + 日期范围 -->
-        <Border Grid.Row="2" Padding="16,4,16,8">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Button x:Name="SourceFilterBtn" Style="{StaticResource BtnGhost}" Content="全部来源"
-                        MinWidth="128" ToolTip="按来源筛选（可多选）" Click="SourceFilter_Click"/>
-
-                <TextBlock Text="日期" Margin="16,0,6,0" VerticalAlignment="Center"
-                           FontSize="{StaticResource FontSizeHint}"
-                           Foreground="{StaticResource SecondaryTextBrush}"/>
-
-                <DatePicker x:Name="StartDate" Width="132" Height="30" VerticalContentAlignment="Center"
-                            SelectedDateChanged="Date_Changed" ToolTip="起始日期（含当天）"/>
-                <TextBlock Text="—" Margin="6,0" VerticalAlignment="Center"
-                           Foreground="{StaticResource SecondaryTextBrush}"/>
-                <DatePicker x:Name="EndDate" Width="132" Height="30" VerticalContentAlignment="Center"
-                            SelectedDateChanged="Date_Changed" ToolTip="结束日期（含当天）"/>
-
-                <Button x:Name="ClearDateBtn" Style="{StaticResource BtnGhost}" Content="清除日期"
-                        MinWidth="84" Margin="8,0,0,0" Click="ClearDate_Click"/>
-            </StackPanel>
-        </Border>
+            <!-- 自定义：挑到这一档才展开两个日期框 -->
+            <Border x:Name="CustomDateRow" Margin="0,8,0,0" Height="30" Padding="8,0"
+                    HorizontalAlignment="Left"
+                    Background="{StaticResource SurfaceBrush}"
+                    BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                    CornerRadius="{StaticResource CornerSm}"
+                    ToolTip="按贴图日期筛选（含两端）" Visibility="Collapsed">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="日期" Margin="0,0,6,0" VerticalAlignment="Center"
+                               FontSize="{StaticResource FontSizeHint}"
+                               Foreground="{StaticResource SecondaryTextBrush}"/>
+                    <DatePicker x:Name="DateStart" Width="118" BorderThickness="0"
+                                Background="Transparent" FontSize="12"
+                                SelectedDateChanged="Date_Changed"
+                                controls:TextBoxClear.Attach="False" ToolTip="起始日期（含当天）"/>
+                    <TextBlock Text="–" Margin="4,0" VerticalAlignment="Center"
+                               Foreground="{StaticResource HintTextBrush}"/>
+                    <DatePicker x:Name="DateEnd" Width="118" BorderThickness="0"
+                                Background="Transparent" FontSize="12"
+                                SelectedDateChanged="Date_Changed"
+                                controls:TextBoxClear.Attach="False" ToolTip="结束日期（含当天）"/>
+                    <Button x:Name="ClearDateBtn" Style="{StaticResource HeaderIconButton}" Width="24" Height="24"
+                            FontSize="10" Content="&#xE711;" Margin="2,0,0,0"
+                            Click="ClearDate_Click" ToolTip="清掉日期、回到「全部时间」"/>
+                </StackPanel>
+            </Border>
+        </StackPanel>
 
         <!-- 选择栏（有选中项才出现） -->
-        <Border x:Name="SelectionBar" Grid.Row="3" Visibility="Collapsed"
-                Background="{StaticResource SurfaceAltBrush}" Padding="16,6" Margin="0,0,0,4">
+        <Border x:Name="SelectionBar" Grid.Row="3" Margin="18,10,18,0" Padding="14,8"
+                Background="{StaticResource SurfaceAltBrush}"
+                BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                CornerRadius="{StaticResource CornerMd}" Visibility="Collapsed">
             <Grid>
                 <TextBlock x:Name="SelectionText" VerticalAlignment="Center"
                            FontSize="{StaticResource FontSizeHint}"
@@ -109,109 +137,118 @@
             </Grid>
         </Border>
 
-        <!-- 卡片网格 -->
-        <Grid Grid.Row="4" Margin="16,0,16,0">
-            <ScrollViewer x:Name="CardScroll" VerticalScrollBarVisibility="Auto"
-                          HorizontalScrollBarVisibility="Disabled">
-                <ItemsControl x:Name="CardList">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <WrapPanel Orientation="Horizontal"/>
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <Border x:Name="Card" Width="250" Margin="0,0,10,10"
-                                    BorderThickness="1"
-                                    CornerRadius="{StaticResource CornerMd}" ClipToBounds="True">
-                                <Border.Style>
-                                    <Style TargetType="Border">
-                                        <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}"/>
-                                        <Setter Property="Background" Value="{StaticResource SurfaceBrush}"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding Selected}" Value="True">
-                                                <Setter Property="BorderBrush" Value="{StaticResource PrimaryBrush}"/>
-                                                <Setter Property="Background" Value="{StaticResource SurfaceAltBrush}"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Border.Style>
+        <!-- 左栏分组 + 卡片网格 / 空态 -->
+        <Grid Grid.Row="4" Margin="0,12,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="200"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
 
-                                <StackPanel>
-                                    <Grid Height="132" Background="{StaticResource SurfaceAltBrush}">
-                                        <Image Source="{Binding Thumb}" Stretch="Uniform"
-                                               RenderOptions.BitmapScalingMode="HighQuality"/>
-                                        <Border HorizontalAlignment="Left" VerticalAlignment="Top"
-                                                Margin="6" Padding="4,0" CornerRadius="{StaticResource CornerSm}"
-                                                Background="{StaticResource SurfaceBrush}" Opacity="0.92">
-                                            <CheckBox IsChecked="{Binding Selected, Mode=TwoWay}"
-                                                      VerticalAlignment="Center"
-                                                      Click="CardSelect_Click"
-                                                      ToolTip="选择这条（批量操作）"/>
-                                        </Border>
-                                        <Border HorizontalAlignment="Right" VerticalAlignment="Top"
-                                                Margin="6" Padding="6,1" CornerRadius="{StaticResource CornerSm}"
-                                                Background="{StaticResource SurfaceBrush}" Opacity="0.92">
-                                            <TextBlock Text="{Binding SourceText}"
-                                                       FontSize="{StaticResource FontSizeHint}"
-                                                       Foreground="{StaticResource SecondaryTextBrush}"/>
-                                        </Border>
-                                    </Grid>
+            <!-- 左栏：分组（全部分组 / 默认 / 66…，行尾是当前日期 + 来源下的条数） -->
+            <Border Grid.Column="0" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,1,0">
+                <ScrollViewer x:Name="GroupNavScroll" VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled" Padding="10,0,8,8">
+                    <StackPanel x:Name="GroupNavHost"/>
+                </ScrollViewer>
+            </Border>
 
-                                    <StackPanel Margin="10,8,10,10">
-                                        <DockPanel>
-                                            <TextBlock Text="{Binding StatusText}" DockPanel.Dock="Right"
-                                                       FontSize="{StaticResource FontSizeHint}"
-                                                       Foreground="{Binding StatusBrush}"/>
-                                            <TextBlock Text="{Binding TimeText}" FontWeight="SemiBold"
+            <Grid Grid.Column="1" Margin="16,0,18,0">
+                <ScrollViewer x:Name="CardScroll" VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled">
+                    <ItemsControl x:Name="CardList">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel Orientation="Horizontal"/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border x:Name="Card" Width="220" Margin="0,0,10,10"
+                                        BorderThickness="1"
+                                        CornerRadius="{StaticResource CornerMd}" ClipToBounds="True">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}"/>
+                                            <Setter Property="Background" Value="{StaticResource SurfaceBrush}"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Selected}" Value="True">
+                                                    <Setter Property="BorderBrush" Value="{StaticResource PrimaryBrush}"/>
+                                                    <Setter Property="Background" Value="{StaticResource SurfaceAltBrush}"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+
+                                    <StackPanel>
+                                        <Grid Height="124" Background="{StaticResource SurfaceAltBrush}">
+                                            <Image Source="{Binding Thumb}" Stretch="Uniform" Margin="2"
+                                                   RenderOptions.BitmapScalingMode="HighQuality"/>
+                                            <Border HorizontalAlignment="Left" VerticalAlignment="Top"
+                                                    Margin="6" Padding="3,1" CornerRadius="{StaticResource CornerSm}"
+                                                    Background="{StaticResource SurfaceBrush}" Opacity="0.92">
+                                                <CheckBox IsChecked="{Binding Selected, Mode=TwoWay}"
+                                                          VerticalAlignment="Center"
+                                                          Click="CardSelect_Click"
+                                                          ToolTip="选择这条（批量操作）"/>
+                                            </Border>
+                                            <Border HorizontalAlignment="Right" VerticalAlignment="Top"
+                                                    Margin="6" Padding="6,1" CornerRadius="{StaticResource CornerSm}"
+                                                    Background="{StaticResource SurfaceBrush}" Opacity="0.92">
+                                                <TextBlock Text="{Binding StatusText}"
+                                                           FontSize="{StaticResource FontSizeHint}"
+                                                           Foreground="{Binding StatusBrush}"/>
+                                            </Border>
+                                        </Grid>
+
+                                        <StackPanel Margin="10,8,10,10">
+                                            <TextBlock Text="{Binding TimeText}" FontSize="13" FontWeight="SemiBold"
                                                        TextTrimming="CharacterEllipsis"/>
-                                        </DockPanel>
+                                            <TextBlock Text="{Binding InfoText}" Margin="0,3,0,0"
+                                                       FontSize="{StaticResource FontSizeHint}"
+                                                       Foreground="{StaticResource SecondaryTextBrush}"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       ToolTip="{Binding InfoText}"/>
 
-                                        <TextBlock Text="{Binding InfoText}" Margin="0,3,0,0"
-                                                   FontSize="{StaticResource FontSizeHint}"
-                                                   Foreground="{StaticResource SecondaryTextBrush}"
-                                                   TextTrimming="CharacterEllipsis"
-                                                   ToolTip="{Binding InfoText}"/>
-
-                                        <DockPanel Margin="0,8,0,0">
-                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                                <Button Content="⋯" Width="30" Height="26"
+                                            <DockPanel Margin="0,8,0,0">
+                                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                    <Button Content="&#xE712;" Style="{StaticResource CardIcon}"
+                                                            ToolTip="更多操作" Click="CardMore_Click"/>
+                                                    <Button Content="&#xE74D;" Style="{StaticResource CardIcon}"
+                                                            Margin="2,0,0,0"
+                                                            Foreground="{StaticResource DangerBrush}"
+                                                            ToolTip="删除这条记录（屏幕上的贴图一起关掉）"
+                                                            Click="CardDelete_Click"/>
+                                                </StackPanel>
+                                                <Button Content="{Binding ShowLabel}" MinWidth="76" Height="26"
+                                                        HorizontalAlignment="Left"
                                                         Style="{StaticResource BtnGhost}"
-                                                        FontFamily="Segoe UI Symbol"
-                                                        ToolTip="更多操作" Click="CardMore_Click"/>
-                                                <Button Content="删除" MinWidth="56" Height="26" Margin="4,0,0,0"
-                                                        Style="{StaticResource BtnGhostDanger}"
-                                                        Click="CardDelete_Click"/>
-                                            </StackPanel>
-                                            <Button Content="{Binding ShowLabel}" MinWidth="76" Height="26"
-                                                    HorizontalAlignment="Left"
-                                                    Style="{StaticResource BtnGhost}"
-                                                    ToolTip="贴回屏幕（按记录里的位置与尺寸）"
-                                                    Click="CardShow_Click"/>
-                                        </DockPanel>
+                                                        ToolTip="贴回屏幕（按记录里的位置与尺寸）"
+                                                        Click="CardShow_Click"/>
+                                            </DockPanel>
+                                        </StackPanel>
                                     </StackPanel>
-                                </StackPanel>
-                            </Border>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </ScrollViewer>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
 
-            <StackPanel x:Name="EmptyPanel" HorizontalAlignment="Center" VerticalAlignment="Center"
-                        Visibility="Collapsed" IsHitTestVisible="False" MaxWidth="360">
-                <TextBlock x:Name="EmptyTitle" Text="还没有贴图" HorizontalAlignment="Center"
-                           FontSize="{StaticResource FontSizeTitle}"
-                           Foreground="{StaticResource SecondaryTextBrush}"/>
-                <TextBlock x:Name="EmptyDescription" Margin="0,8,0,0" TextAlignment="Center"
-                           TextWrapping="Wrap"
-                           FontSize="{StaticResource FontSizeHint}"
-                           Foreground="{StaticResource HintTextBrush}"
-                           Text="贴到屏幕上的图会出现在这里。"/>
-            </StackPanel>
+                <StackPanel x:Name="EmptyPanel" HorizontalAlignment="Center" VerticalAlignment="Center"
+                            Visibility="Collapsed" IsHitTestVisible="False" MaxWidth="360">
+                    <TextBlock x:Name="EmptyTitle" Text="还没有贴图" HorizontalAlignment="Center"
+                               FontSize="{StaticResource FontSizeTitle}"
+                               Foreground="{StaticResource SecondaryTextBrush}"/>
+                    <TextBlock x:Name="EmptyDescription" Margin="0,8,0,0" TextAlignment="Center"
+                               TextWrapping="Wrap"
+                               FontSize="{StaticResource FontSizeHint}"
+                               Foreground="{StaticResource HintTextBrush}"
+                               Text="贴到屏幕上的图会出现在这里。"/>
+                </StackPanel>
+            </Grid>
         </Grid>
 
         <!-- 分页 -->
-        <Border Grid.Row="5" Background="{StaticResource SurfaceAltBrush}" Padding="16,8" Margin="0,8,0,0">
+        <Border Grid.Row="5" Background="{StaticResource SurfaceAltBrush}" Padding="18,8" Margin="0,8,0,0">
             <Grid>
                 <TextBlock x:Name="PageInfo" VerticalAlignment="Center"
                            FontSize="{StaticResource FontSizeHint}"

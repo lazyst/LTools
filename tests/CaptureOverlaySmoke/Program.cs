@@ -349,6 +349,13 @@ internal static partial class Program
             return _failed == 0 ? 0 : 1;
         }
 
+        if (_only == "pinmanager")
+        {
+            PinManagerSection(BuildShot(320, 240));
+            Console.WriteLine(_failed == 0 ? "pinmanager-only：通过" : $"pinmanager-only：{_failed} 条失败");
+            return _failed == 0 ? 0 : 1;
+        }
+
         if (_only == "pinrecognition")
         {
             PinRecognitionSection(BuildShot(320, 240));
@@ -6833,6 +6840,12 @@ internal static partial class Program
         Check(cards.Items.Count == 3, $"管理页读出三条贴图（实际 {cards.Items.Count}）");
         Check(((TextBlock)Field(window, "CountText")).Text.Contains("3"), "标题旁显示总数");
         Check(empty.Visibility == Visibility.Collapsed, "有记录时不显示空态");
+
+        // 左栏：分组来自 pins.json 的记录（关掉的也算），行尾是当前日期 + 来源下的条数
+        var groupNav = (Panel)Field(window, "GroupNavHost");
+        Check(groupNav.Children.Count == 2, $"左栏是「全部分组 + 默认」两行（实际 {groupNav.Children.Count}）");
+        Check(((Button)groupNav.Children[0]).Tag as string == "Selected", "默认选中「全部分组」");
+
         Check(pageInfo.Text == "1-3 / 共 3 条", $"分页信息按当前页报（{pageInfo.Text}）");
         Check(selectionBar.Visibility == Visibility.Collapsed, "没选东西时不显示选择栏");
 
@@ -6866,8 +6879,14 @@ internal static partial class Program
         Check((string)cards.Items[0].GetType().GetProperty("SourceText")!.GetValue(cards.Items[0])! == "剪贴板",
             "筛出来的就是剪贴板那条");
 
-        // ---- 日期范围：今天之后 = 没有匹配（第二档空态）；清除日期回到上面那一条 ----
-        ((DatePicker)Field(window, "StartDate")).SelectedDate = DateTime.Today.AddDays(1);
+        // ---- 日期：选「自定义…」才展开两个日期框；挑到未来 = 没有匹配（空态） ----
+        var presetType = asm.GetType("LTools.Features.CapturePro.CaptureDatePreset")!;
+        InvokeWith(window, "ChooseDatePreset", Enum.Parse(presetType, "Custom"));
+        Pump(window);
+        Check(((FrameworkElement)Field(window, "CustomDateRow")).Visibility == Visibility.Visible,
+            "选「自定义…」才展开日期框");
+
+        ((DatePicker)Field(window, "DateStart")).SelectedDate = DateTime.Today.AddDays(1);
         Pump(window);
         Check(cards.Items.Count == 0 && empty.Visibility == Visibility.Visible,
             "日期筛空时显示空态");
@@ -6875,6 +6894,8 @@ internal static partial class Program
             "空态文案区分「还没有贴图」与「没有匹配的贴图」");
         InvokeWith(window, "ClearDate_Click", null, null);
         Pump(window);
+        Check(((FrameworkElement)Field(window, "CustomDateRow")).Visibility == Visibility.Collapsed,
+            "清日期回到「全部时间」并收起日期框");
         Check(cards.Items.Count == 1, "清除日期后回到来源筛选的结果");
 
         filterSet.Clear();
@@ -6914,6 +6935,16 @@ internal static partial class Program
             BindingFlags.NonPublic)!.Invoke(null, new[] { firstPin.Current, (object)"组B" });
         InvokeWith(window, "Reload");
         Pump(window);
+
+        // 左栏跟着多一行「组B」；点一个分组只留那组，点「全部分组」回来
+        Check(groupNav.Children.Count == 3, $"移到新分组后左栏多一行（实际 {groupNav.Children.Count}）");
+        ((Button)groupNav.Children[2]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Pump(window);
+        Check(cards.Items.Count == 1, $"点左栏「组B」只剩那条（实际 {cards.Items.Count}）");
+        ((Button)groupNav.Children[0]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Pump(window);
+        Check(cards.Items.Count == 3, "点「全部分组」又回到三条");
+
         InvokeWith(window, "SelectPage_Click", null, null);
         Pump(window);
         Check(!batchBtn.IsEnabled, "混组的选中项不能批量贴回（按钮置灰）");

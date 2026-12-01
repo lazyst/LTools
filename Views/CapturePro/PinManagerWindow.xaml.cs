@@ -105,6 +105,13 @@ public partial class PinManagerWindow : Window
     private readonly HashSet<string> _selected = new(StringComparer.Ordinal);
     private readonly HashSet<string> _sources = new(StringComparer.Ordinal);
     private readonly Dictionary<string, BitmapSource?> _thumbs = new(StringComparer.Ordinal);
+    private readonly List<(Button Chip, CaptureDatePreset Preset)> _dateChips = new();
+
+    /// <summary>左栏选中的分组（<c>null</c> = 全部分组）。分组来自 pins.json 的记录，关掉的贴图也算。</summary>
+    private string? _group;
+
+    /// <summary>日期快捷档（默认「全部时间」；自定义档才读两个日期框）。</summary>
+    private CaptureDatePreset _datePreset = CaptureDatePreset.All;
 
     private int _page = 1;
     private int _pageSize = 20;
@@ -160,8 +167,69 @@ public partial class PinManagerWindow : Window
         }
         SelectPageSize(_pageSize);
 
+        BuildDatePresets();
+        UpdateDateState();
+
         PinStore.Changed += Store_Changed;
         Reload();
+    }
+
+    // ============ 日期快捷档 ============
+
+    private void BuildDatePresets()
+    {
+        _dateChips.Clear();
+        DatePresetHost.Children.Clear();
+
+        foreach (var (preset, label) in CaptureDatePresets.All)
+        {
+            var chip = new Button
+            {
+                Content = label,
+                Style = (Style)FindResource("DateChip"),
+                ToolTip = preset == CaptureDatePreset.Custom
+                    ? "自己挑起止日期（含两端）"
+                    : "按贴图日期筛选：" + label,
+            };
+
+            System.Windows.Automation.AutomationProperties.SetName(chip, "日期：" + label);
+            chip.Click += (_, _) => ChooseDatePreset(preset);
+
+            _dateChips.Add((chip, preset));
+            DatePresetHost.Children.Add(chip);
+        }
+    }
+
+    private void ChooseDatePreset(CaptureDatePreset preset)
+    {
+        if (!_loaded) return;
+
+        if (preset == CaptureDatePreset.Custom && _datePreset == CaptureDatePreset.Custom)
+        {
+            UpdateDateState();     // 已经在自定义档：再点一下只是把日期框重新露出来
+            return;
+        }
+
+        _datePreset = preset;
+        UpdateDateState();
+        ClearSelection();
+        ApplyFilter(resetPage: true);
+    }
+
+    private void UpdateDateState()
+    {
+        foreach (var (chip, preset) in _dateChips)
+            chip.Tag = preset == _datePreset ? "Selected" : null;
+
+        CustomDateRow.Visibility = _datePreset == CaptureDatePreset.Custom
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+    }
+
+    private void ClearSelection()
+    {
+        _selected.Clear();
+        foreach (var row in _all) row.Selected = false;
     }
 
     private void OnClosed(object? sender, EventArgs e) => PinStore.Changed -= Store_Changed;
@@ -207,17 +275,108 @@ public partial class PinManagerWindow : Window
 
     private void ApplyFilter(bool resetPage)
     {
+        var (start, end) = DateRange();
+
         _filtered.Clear();
-        DateTime? start = StartDate?.SelectedDate;
-        DateTime? end = EndDate?.SelectedDate;
         foreach (var row in _all)
-            if (PinStore.Matches(row.Record, _sources, start, end)) _filtered.Add(row);
+        {
+            if (!PinStore.Matches(row.Record, _sources, start, end)) continue;
+            if (_group != null && !PinGroups.Same(row.Record.Group, _group)) continue;
+            _filtered.Add(row);
+        }
 
         if (resetPage) _page = 1;
+        BuildGroupNav(start, end);
+
         _page = Math.Clamp(_page, 1, PinStore.PageCount(_filtered.Count, _pageSize));
         RenderPage();
         UpdateHeader();
         UpdateSelectionBar();
+    }
+
+    /// <summary>当前日期档对应的范围（自定义档读两个日期框，其余按快捷档算）。</summary>
+    private (DateTime? Start, DateTime? End) DateRange()
+    {
+        if (_datePreset == CaptureDatePreset.Custom)
+            return (DateStart.SelectedDate, DateEnd.SelectedDate);
+
+        var range = CaptureDatePresets.RangeOf(_datePreset, DateTime.Today) ?? CaptureDateRange.Empty;
+        return (range.Start, range.End);
+    }
+
+    // ============ 左栏分组 ============
+
+    /// <summary>
+    /// 左栏「全部分组 / 默认 / 66…」：条数只吃日期 + 来源（换分组时数字不该变），
+    /// 组名来自 pins.json 的记录——关掉的贴图仍带着分组，所以组名不会因为最后一张关掉就消失。
+    /// </summary>
+    private void BuildGroupNav(DateTime? start, DateTime? end)
+    {
+        var pool = _all.Where(row => PinStore.Matches(row.Record, _sources, start, end)).ToList();
+
+        var groups = new List<string> { PinGroups.Default };
+        foreach (var row in pool)
+        {
+            string name = row.Record.GroupText;
+            if (PinGroups.Find(name, groups) == null) groups.Add(name);
+        }
+
+        // 选中的组被删空了：回「全部分组」
+        if (_group != null && PinGroups.Find(_group, groups) == null) _group = null;
+
+        GroupNavHost.Children.Clear();
+        GroupRows.Clear();
+        GroupNavHost.Children.Add(GroupRow(null, "全部分组", pool.Count));
+
+        foreach (string name in groups)
+        {
+            int count = pool.Count(row => PinGroups.Same(row.Record.Group, name));
+            GroupNavHost.Children.Add(GroupRow(name, name, count));
+        }
+
+        foreach (var (button, group) in GroupRows)
+            button.Tag = SameGroup(group, _group) ? "Selected" : null;
+    }
+
+    private readonly List<(Button Button, string? Group)> GroupRows = new();
+
+    private static bool SameGroup(string? a, string? b) =>
+        a == null || b == null ? a == null && b == null : PinGroups.Same(a, b);
+
+    private Button GroupRow(string? group, string label, int count)
+    {
+        var content = new DockPanel { LastChildFill = true };
+        var number = new TextBlock
+        {
+            Text = count.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            FontSize = (double)FindResource("FontSizeHint"),
+            Foreground = (Brush)FindResource("HintTextBrush"),
+            MinWidth = 16,
+            TextAlignment = TextAlignment.Right,
+        };
+        DockPanel.SetDock(number, Dock.Right);
+        content.Children.Add(number);
+        content.Children.Add(new TextBlock { Text = label, TextTrimming = TextTrimming.CharacterEllipsis });
+
+        var button = new Button
+        {
+            Content = content,
+            Style = (Style)FindResource("NavRow"),
+            ToolTip = group == null ? "不按分组筛" : "只看分组「" + group + "」",
+        };
+        button.Click += (_, _) => ChooseGroup(group);
+
+        GroupRows.Add((button, group));
+        return button;
+    }
+
+    private void ChooseGroup(string? group)
+    {
+        if (SameGroup(_group, group)) return;
+
+        _group = group;
+        ClearSelection();
+        ApplyFilter(resetPage: true);
     }
 
     private void RenderPage()
@@ -232,7 +391,7 @@ public partial class PinManagerWindow : Window
         EmptyTitle.Text = _all.Count == 0 ? "还没有贴图" : "没有匹配的贴图";
         EmptyDescription.Text = _all.Count == 0
             ? "贴到屏幕上的图会出现在这里。"
-            : "换个来源或日期范围再试试。";
+            : "换个分组、来源或日期范围再试试。";
 
         PageInfo.Text = _filtered.Count == 0
             ? "0-0 / 共 0 条"
@@ -245,7 +404,8 @@ public partial class PinManagerWindow : Window
 
     private void UpdateHeader()
     {
-        CountText.Text = $"{_all.Count} 张贴图";
+        int open = _all.Count(row => row.OpenNow);
+        CountText.Text = open > 0 ? $"{_all.Count} 张贴图 · 在屏幕 {open}" : $"{_all.Count} 张贴图";
         DeleteAllBtn.IsEnabled = _all.Count > 0;
         UpdateSourceButton();
     }
@@ -528,7 +688,7 @@ public partial class PinManagerWindow : Window
 
     private void Date_Changed(object sender, SelectionChangedEventArgs e)
     {
-        if (!_loaded || _suppressEvents) return;
+        if (!_loaded || _suppressEvents || _datePreset != CaptureDatePreset.Custom) return;
         _selected.Clear();
         foreach (var row in _all) row.Selected = false;
         ApplyFilter(resetPage: true);
@@ -537,9 +697,12 @@ public partial class PinManagerWindow : Window
     private void ClearDate_Click(object sender, RoutedEventArgs e)
     {
         _suppressEvents = true;
-        StartDate.SelectedDate = null;
-        EndDate.SelectedDate = null;
+        DateStart.SelectedDate = null;
+        DateEnd.SelectedDate = null;
         _suppressEvents = false;
+
+        _datePreset = CaptureDatePreset.All;
+        UpdateDateState();
         ApplyFilter(resetPage: true);
     }
 
