@@ -35,6 +35,9 @@ internal sealed class RecordController
     private volatile bool _cancel;
     private volatile string _stopReason = "";
 
+    /// <summary>按下「停止 / 取消」的那一刻（tick）；-1 = 还在录。冻住计时，收尾的耗时不进录制时长。</summary>
+    private long _stoppedAt = -1;
+
     public bool IsPaused
     {
         get { lock (_gate) return _pauseStarted >= 0; }
@@ -77,7 +80,7 @@ internal sealed class RecordController
         return true;
     }
 
-    public void Stop() => _stop = true;
+    public void Stop() => StopWithReason("");
 
     /// <summary>
     /// 带原因地收尾（磁盘快满 / 自动停止）：原因会随结果提示一并告诉用户，
@@ -87,13 +90,20 @@ internal sealed class RecordController
     public void StopWithReason(string reason)
     {
         if (!string.IsNullOrWhiteSpace(reason)) _stopReason = reason.Trim();
+
+        // 计时停在按下去那一刻：收尾（重封装 / 混音）还要几百毫秒，不能算进录了多久
+        lock (_gate) _stoppedAt = _stoppedAt >= 0 ? _stoppedAt : Now;
         _stop = true;
     }
 
     /// <summary>谁让它停的（空 = 用户点的停止 / 正常结束）。</summary>
     public string StopReason => _stopReason;
 
-    public void Cancel() => _cancel = true;
+    public void Cancel()
+    {
+        lock (_gate) _stoppedAt = _stoppedAt >= 0 ? _stoppedAt : Now;
+        _cancel = true;
+    }
 
     /// <summary>面板先摆出来时，这一刻才真正开始计时（之后 <see cref="ActiveTicks"/> 才有意义）。</summary>
     public void Start()
@@ -110,7 +120,7 @@ internal sealed class RecordController
         get { lock (_gate) return _origin >= 0; }
     }
 
-    /// <summary>活动时长（已经扣掉暂停），单位是 <see cref="Stopwatch"/> tick。</summary>
+    /// <summary>活动时长（已经扣掉暂停），单位是 <see cref="Stopwatch"/> tick。按下停止之后冻住。</summary>
     public long ActiveTicks
     {
         get
@@ -119,7 +129,7 @@ internal sealed class RecordController
             {
                 if (_origin < 0) return 0;
 
-                long now = Now;
+                long now = _stoppedAt >= 0 ? Math.Min(_stoppedAt, Now) : Now;
                 long paused = _pausedTicks + (_pauseStarted >= 0 ? now - _pauseStarted : 0);
                 return Math.Max(0, now - paused);
             }

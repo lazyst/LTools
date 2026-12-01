@@ -307,6 +307,13 @@ internal static partial class Program
             return _failed == 0 ? 0 : 1;
         }
 
+        if (_only == "wgc")
+        {
+            WgcSection();
+            Console.WriteLine(_failed == 0 ? "wgc-only：通过" : $"wgc-only：{_failed} 条失败");
+            return _failed == 0 ? 0 : 1;
+        }
+
         if (_only == "drawing")
         {
             DrawingSection();
@@ -772,6 +779,9 @@ internal static partial class Program
 
         // ============ 录屏设置（P9-g）：回显 / 改动落盘 / 归一 / 全局默认值进计划 ============
         RecordSettingsSection();
+
+        // ============ WGC 抓屏：能不能开 / 合成器推帧 / 每帧成本 / 真录制端到端 ============
+        WgcSection();
 
         // ============ 绘制行为（P9-b）：设置页 / 清单窗口 / 组首按钮 / 自动选中 / 快速选择 ============
         DrawingSection();

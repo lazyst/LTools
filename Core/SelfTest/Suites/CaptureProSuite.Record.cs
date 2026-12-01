@@ -548,6 +548,15 @@ internal static partial class CaptureProSuite
         Check.False(controller.Cancelled, "完成 != 取消");
         Check.Equal("", controller.StopReason, "用户点的停止没有原因（结果提示不用多一句）");
 
+        // 停止之后计时冻住：收尾（重封装 / 混音）那几百毫秒不算进「录了多久」
+        long atStop = controller.ElapsedMs;
+        Thread.Sleep(60);
+        Check.Equal(atStop, controller.ElapsedMs, "停止之后时长不再走");
+
+        controller.StopWithReason("磁盘快满了");
+        Check.Equal(atStop, controller.ElapsedMs, "再停一次也不挪冻住的时刻");
+        Check.Equal("磁盘快满了", controller.StopReason, "后一次带原因仍改说明");
+
         // 自动停止（磁盘快满）：带上原因，界面据此说明「为什么自己停了」
         var stopped = new RecordController();
         stopped.Start();

@@ -19,6 +19,7 @@
 - **计时从编码器就绪那一刻起**：`RecordController.Start()` 由 `RecordEngine.OnReady`（编码器进程起来、
   还没抓第一帧）触发，面板待命 / 探测 / 进程启动的耗时不进成品时间轴，视频开头也就不是一段冻结画面。
   音轨在起点之前的采样直接丢掉（`RecordAudio` 的 `HasStarted` 判定），音画才对得上。
+  按下停止 / 取消时计时同样冻住（`_stoppedAt`）：收尾要重封装 / 混音几百毫秒，不算进「录了多久」。
 - **一次录制一个会话目录** `cache/record/<会话>/`：分片 `video.mp4` + `audio-*.wav` + 收尾中间产物
   `final.mp4` / `bar.mp4`；方法退出即整目录删掉。恢复只认会话里的 `video.mp4` 与老布局根上的
   `rec-<id>.mp4`（`RecordRecovery.IsRecoverableFragment`）；渲染临时产物在 `cache/render/`，两边互不可见。
@@ -27,6 +28,26 @@
 - **磁盘保护**：开录前余量 < 500 MB 直接拒绝、< 2 GB 提示还能录多久（`RecordStorage.EstimatedMbPerMinute`）；
   录制中每 5s 查一次，< 200 MB 由 `RecordController.StopWithReason("磁盘快满了")` 优雅停止，再走上面的抢救路径。
 - **抓帧瞬时失败**（分辨率切换 / 驱动抖动）：连续失败 ≤ 10 帧按补帧继续，超过才判这一轮失败。
+- **抓屏引擎 `WgcCapture`（WGC / `Windows.Graphics.Capture`）**，按**显示器**抓、由桌面合成器推帧，
+  读回在 `FrameArrived` 回调（线程池）里做，`Grab(rect)` 只「裁 + 拷」；实测整屏 1920×1080
+  每帧 4–5 ms（GDI `BitBlt` 是 33 ms，30fps 的预算正好被它吃满）。开不起来（远程桌面 / 老系统 /
+  D3D 设备起不来）就整段回退 GDI，`WgcCapture.TryCreate` 的 `problem` 进日志。
+  - **建会话要 400 ms 上下**：`RecordSession` 在倒计时 / 摆面板期间用后台任务先 `TryCreate`
+    （只建设备与采集项），到 `RecordEngine.CaptureLoop` 开头才 `Start()` 开始推帧——
+    别让这几百毫秒挡在开录第一帧前面。
+  - **帧节奏 `RecordEngine.WaitUntil`**：先睡到只差 1.5 ms，最后一段用 `SpinWait` 自旋。
+    只靠 `Sleep` 对齐不了 60fps（实测每睡一次晚 0.5–1.5 ms，1080p60 会被拖成 ~50fps）。
+    录制期间 `timeBeginPeriod(1)` 把系统计时粒度从 15.6 ms 降到 1 ms，退出时还原。
+  - 合成器**只在画面有变化时推帧**：静止桌面推得很少，`Grab` / `CopyTo` 复用最近一帧（内容仍然对），
+    所以录制时钟照样按帧率写帧；冒烟里用 60Hz 闪的色块量推帧速度。
+  - 录制主路径走 `CopyTo(rect, buffer, stride)`：像素从最近的帧**直接拷进帧缓冲**，
+    不建位图、不中转（1080p 每帧 8 MB，省下的两份拷贝就是帧率的余量）。
+  - 光标由 `RecordEffects` 自己画，`session.IsCursorCaptureEnabled = false`（别让系统叠第二个）；
+    Win11 的黄框 `IsBorderRequired` 用反射关掉（老 SDK 没这个属性）。
+  - 跟随鼠标挪出这块显示器时 `Grab` 返回 `null`，这一帧回退 GDI。
+  - **实测上限（1920×1080 @ 60Hz）**：抓帧 1.2 ms + 合成 2.2 ms + 写管道 1.2 ms ≈ 5 ms/帧，
+    1080p60 能跑到真实时间的九成上下（约 55fps，成品时长/实际时长 0.9+）。剩下的一截卡在
+    「读回每帧要新分配一张 `SoftwareBitmap`」——下一步换成 D3D staging 纹理直接读进复用缓冲。
 - 「窗口」录制取 `ForegroundAppCache.LastExternal`（最近一个外部前台窗口）：从面板 / 菜单触发时
   前台是 LTools 自己，不能把自己录进去。
 - MP4 写分片（`+frag_keyframe+empty_moov`），收尾用 `RecordPlan.FinalizeArgs` 重封装；失败沿用分片文件。
@@ -110,5 +131,7 @@
 - `--selftest` 的录屏组（设置归一 / 质量换算 / 清晰度 / 进度条 / 跟随算法 / 恢复白名单 / 磁盘估算 / 动图裁剪参数）。
 - `tests/RecordFfmpegSmoke`：换 ffmpeg 后跑（真命令：rawvideo / 混音 / GIF / APNG / WebP / 进度条 / 裁剪倍速 /
   残片读时长 / GIF·WebP 裁剪保持格式）。
-- `tests/CaptureOverlaySmoke` 的 `record*` / `webcam` / `render` / `recordsettings` 段。
+- `tests/CaptureOverlaySmoke` 的 `record*` / `webcam` / `render` / `recordsettings` 段；
+  `wgc` 段用真屏幕量「建会话耗时 / 推帧速度 / 每帧成本 / 对 GDI 的倍数」并跑一遍真 WGC 录制，
+  WGC 开不起来（远程桌面等）时打印原因并跳过（回退 GDI 是设计行为）。
 - 真机：录音设备切换、摄像头、长录制残片恢复。

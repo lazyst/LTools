@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using LTools.Core;
 using LTools.Features;
@@ -134,8 +135,26 @@ internal static class RecordSession
             }
         }
 
-        if (plan.Countdown > 0 && !RunCountdown(area, plan.Countdown))
+        // 抓屏引擎也先建起来：WGC 建 D3D 设备 + 采集项实测要 400 ms 上下，
+        // 让它和倒计时 / 摄像头 / 声音并行跑，别挡在开录第一帧前面（和编码器预热同一个道理）。
+        var captureTask = Task.Run(() =>
         {
+            var tried = WgcCapture.TryCreate(area, out string? problem);
+            if (tried == null)
+                AppLog.Info("CapturePro.Record", "抓屏：GDI BitBlt（WGC 不可用：" + problem + "）");
+            return tried;
+        });
+
+        bool countdownOk = plan.Countdown <= 0 || RunCountdown(area, plan.Countdown);
+
+        // 倒计时（以及上面那些等待）期间已经建好了，这里只是取结果；起不来就是 GDI
+        IRecordCapture? capture = null;
+        try { capture = captureTask.Result; }
+        catch (Exception ex) { AppLog.Warn("CapturePro.Record", "抓屏引擎预热失败：" + ex.Message); }
+
+        if (!countdownOk)
+        {
+            capture?.Dispose();
             CloseBar(bar);
             return new RecordOutcome();
         }
@@ -205,11 +224,19 @@ internal static class RecordSession
         try
         {
             RecordWheelFeed.SetActive(true);
+
+            // 建好的抓屏交给引擎（Run 退出时由它释放）；交出去之后 capture 置空，别重复释放
+            engine.UseCapture(capture);
+            capture = null;
+
             ok = engine.Run();
         }
         finally
         {
             RecordWheelFeed.SetActive(false);
+
+            // 还没交给引擎（上面几步抛了）：自己收掉，别留着 D3D 设备
+            try { capture?.Dispose(); } catch (Exception ex) { AppLog.Warn("CapturePro.Record", "关抓屏失败：" + ex.Message); }
 
             // 抓帧循环不论怎么退出（完成 / 取消 / 异常），看护线程与边框都得收掉
             tracker.Stop();

@@ -25,6 +25,23 @@ internal sealed record ScreenGeometry(
 /// </remarks>
 internal static class Screens
 {
+    /// <summary>显示器矩形的物理像素（虚拟桌面坐标）。</summary>
+    public readonly record struct MonitorRect(int Left, int Top, int Width, int Height);
+
+    /// <summary>包含这个点（或离它最近）的显示器句柄。</summary>
+    public static IntPtr MonitorAt(int x, int y) =>
+        Win32.MonitorFromPoint(new Win32.Point { X = x, Y = y }, Win32.MonitorDefaultToNearest);
+
+    /// <summary>显示器整块矩形（物理像素）；读不出来返回全 0。</summary>
+    public static MonitorRect MonitorBounds(IntPtr monitor)
+    {
+        var info = new Win32.MonitorInfo { cbSize = Marshal.SizeOf<Win32.MonitorInfo>() };
+        if (!Win32.GetMonitorInfo(monitor, ref info)) return default;
+
+        return new MonitorRect(info.rcMonitor.Left, info.rcMonitor.Top,
+            info.rcMonitor.Right - info.rcMonitor.Left, info.rcMonitor.Bottom - info.rcMonitor.Top);
+    }
+
     /// <summary>当前所有显示器（顺序按系统枚举，至少一块）。</summary>
     public static List<ScreenGeometry> All()
     {

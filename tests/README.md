@@ -51,6 +51,7 @@ dotnet run --no-build -- behavior     # 只跑一段（改哪块跑哪段）
 | `history` / `hidetotop` / `pinocr` / `clipboardmeta` | 采集历史 / 贴图收顶部 / 贴图识别 / 剪贴板元数据 |
 | `record` / `webcam` / `autohide` / `render` / `globalscreen`(`globalcanvas`) | 录屏：区域框 / 选项 / 画中画 / 自动收起 / 后期渲染 / 全屏画布 |
 | `recordsettings` | 录屏设置：设置页回显 / 改动落 `settings.json` / 归一 / 全局默认值进计划 |
+| `wgc` | WGC 抓屏：建会话耗时 / 合成器推帧速度（60Hz 色块）/ 每帧成本与对照 GDI / 通道顺序与坐标 / 越界回退 / 真 WGC 录制 + ffmpeg 解码 / 1080p60 成品时长验收（开不起来时打印原因并跳过） |
 | `keys` / `shortcuts` / `export` / `sound` / `captureEntry` / `releaseAction` | 键名 / 全局快捷键 / 导出 / 快门音 / 采集入口 / 释放动作 |
 | `tray` | 托盘菜单：顶层条目与顺序 / 截图项收进二级菜单 / 真鼠标悬停展开与移开收起 |
 | `nav` | 设置左栏「截图 Pro」分组：结构 / 八个子页可见性 / **「文字识别」是一级页且与截图 Pro 互斥** / **「热键」父项 + 三个子页（预设组 / 键鼠宏 / 截图热键），全局截图热键入口已搬出截图 Pro 常规页** / 记住上次子页 / 展开与当前页落盘 / **重开设置后按记录展开、点一下收起、再点一下展开** / 控件归属子页 |

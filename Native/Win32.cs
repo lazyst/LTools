@@ -685,6 +685,15 @@ internal static class Win32
     [DllImport("winmm.dll", EntryPoint = "mciSendStringW", CharSet = CharSet.Unicode, ExactSpelling = true)]
     public static extern int MciSendString(string command, StringBuilder? buffer, int bufferSize, IntPtr hwnd);
 
+    // —— 计时粒度（录屏抓帧）——
+    // 系统默认计时粒度 15.6 ms：60fps 每帧 16.7 ms 的预算里只要剩 12 ms 要 Sleep，
+    // 就会被拖成 15.6 ms（实测正好把 1080p60 卡在 50fps）。录制期间降到 1 ms，退出时还原。
+    [DllImport("winmm.dll", EntryPoint = "timeBeginPeriod", ExactSpelling = true)]
+    public static extern uint TimeBeginPeriod(uint milliseconds);
+
+    [DllImport("winmm.dll", EntryPoint = "timeEndPeriod", ExactSpelling = true)]
+    public static extern uint TimeEndPeriod(uint milliseconds);
+
     // —— 拖文件进窗口（提权进程）——
     // WPF 的 AllowDrop 走 OLE，UIPI 会拦住「低完整性 → 高完整性」的拖放，所以
     // requireAdministrator 下从资源管理器拖过来的文件永远收不到。老式 WM_DROPFILES 是窗口消息，

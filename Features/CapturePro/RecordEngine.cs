@@ -63,8 +63,11 @@ internal sealed class RecordEngine
     private volatile object? _currentArea;
 
     /// <summary>抓一帧（默认真抓屏幕那块区域；冒烟注入合成画面）。调用方负责 Dispose。</summary>
-    internal Func<Int32Rect, System.Drawing.Bitmap> FrameSource =
-        area => ScreenCapture.Capture(area.X, area.Y, area.Width, area.Height);
+    internal Func<Int32Rect, System.Drawing.Bitmap> FrameSource;
+
+    /// <summary>WGC 抓屏（能用时）；null = 走 GDI BitBlt。懒启动，冒烟换掉 <see cref="FrameSource"/> 时不会碰它。</summary>
+    private IRecordCapture? _capture;
+    private bool _captureTried;
 
     /// <summary>
     /// 编码器进程起来、还没抓第一帧时回调一次（硬件编码器失败重开时会再回调，调用方自己幂等）。
@@ -92,6 +95,45 @@ internal sealed class RecordEngine
         _plan = plan;
         _encoder = encoder;
         _camera = camera;
+
+        // 默认抓屏：先用 WGC（按显示器、帧由合成器推），不可用自动回退 GDI BitBlt
+        FrameSource = GrabFrame;
+    }
+
+    /// <summary>默认抓屏：懒启动 WGC，失败 / 不在同一块显示器时逐帧回退 GDI。</summary>
+    private System.Drawing.Bitmap GrabFrame(Int32Rect rect)
+    {
+        EnsureCapture();
+
+        return _capture?.Grab(rect)
+            ?? ScreenCapture.Capture(rect.X, rect.Y, rect.Width, rect.Height);
+    }
+
+    /// <summary>
+    /// 抓屏引擎就位（只建不推帧）；建不起来就一直是 GDI。
+    /// 预热过的（<see cref="UseCapture"/>）什么都不做。
+    /// </summary>
+    private void EnsureCapture()
+    {
+        if (_captureTried) return;
+        _captureTried = true;
+
+        // 冒烟换掉了 FrameSource：别去碰真屏幕
+        if (FrameSource != GrabFrame) return;
+
+        _capture = WgcCapture.TryCreate(_area, out string? problem);
+        if (_capture == null)
+            AppLog.Info("CapturePro.Record", "抓屏：GDI BitBlt（WGC 不可用：" + problem + "）");
+    }
+
+    /// <summary>
+    /// 接管一份**已经建好**的抓屏引擎（调用方在倒计时 / 摆面板的时段先建，省掉开录那 400 ms）。
+    /// <c>null</c> = 已经确认只能走 GDI，别再试。所有权归引擎：<see cref="Run"/> 退出时释放。
+    /// </summary>
+    internal void UseCapture(IRecordCapture? capture)
+    {
+        _capture = capture;
+        _captureTried = true;
     }
 
     private string _encoder;
@@ -101,6 +143,14 @@ internal sealed class RecordEngine
 
     /// <summary>最近一帧实际抓的区域（跟随鼠标时会走）。</summary>
     public Int32Rect CurrentArea => _currentArea is Int32Rect area ? area : _area;
+
+    // 每帧三段的累计耗时（Stopwatch 刻度）：冒烟用它说明「60fps 的预算花在哪儿了」。
+    internal long GrabTicks;
+    internal long ComposeTicks;
+    internal long WriteTicks;
+    internal long WaitTicks;
+    internal long LoopTicks;
+    internal int DupFrames;
 
     /// <summary>写进视频的帧数（含补帧）。</summary>
     public int Frames { get; private set; }
@@ -137,6 +187,9 @@ internal sealed class RecordEngine
         finally
         {
             DisposeScaler();
+
+            try { _capture?.Dispose(); } catch { /* 已经关过 */ }
+            _capture = null;
         }
     }
 
@@ -145,6 +198,12 @@ internal sealed class RecordEngine
         _error = null;
         Frames = 0;
         Poster = null;
+        GrabTicks = 0;
+        ComposeTicks = 0;
+        WriteTicks = 0;
+        WaitTicks = 0;
+        LoopTicks = 0;
+        DupFrames = 0;
 
         lock (_errGate) _errors.Clear();
     }
@@ -209,6 +268,38 @@ internal sealed class RecordEngine
 
     private void CaptureLoop()
     {
+        // 抓屏引擎到这里才开始推帧：预热的那份（倒计时里建好的）也走这一句，幂等
+        EnsureCapture();
+        _capture?.Start();
+
+        // 帧节奏靠 Sleep 对齐，而系统默认的计时粒度是 15.6 ms：1080p60 每帧只剩 12 ms 要等，
+        // Sleep(12) 会被拖成 15.6 ms，60fps 就卡在 50fps。录制期间把粒度降到 1 ms（退出时还原）。
+        Win32.TimeBeginPeriod(1);
+        try
+        {
+            CaptureFrames();
+        }
+        finally
+        {
+            Win32.TimeEndPeriod(1);
+        }
+    }
+
+    private void CaptureFrames()
+    {
+        long loopStarted = Stopwatch.GetTimestamp();
+        try
+        {
+            CaptureFramesCore();
+        }
+        finally
+        {
+            LoopTicks = Stopwatch.GetTimestamp() - loopStarted;
+        }
+    }
+
+    private void CaptureFramesCore()
+    {
         int width = Math.Max(2, _area.Width);
         int height = Math.Max(2, _area.Height);
         int stride = width * 4;
@@ -235,8 +326,7 @@ internal sealed class RecordEngine
             double active = _controller.ActiveTicks;
             if (active + 0.5 < nextAt)
             {
-                int wait = (int)Math.Ceiling((nextAt - active) * 1000 / Stopwatch.Frequency);
-                Thread.Sleep(Math.Clamp(wait, 1, 20));
+                WaitUntil(nextAt);
                 continue;
             }
 
@@ -247,6 +337,8 @@ internal sealed class RecordEngine
                 var next = FollowArea();
                 if (next.Width >= 2 && next.Height >= 2) rect = next;
             }
+
+            long t0 = Stopwatch.GetTimestamp();
 
             if (!Grab(buffer, width, height, rect))
             {
@@ -262,13 +354,22 @@ internal sealed class RecordEngine
 
             _currentArea = rect;
 
+            long t1 = Stopwatch.GetTimestamp();
+
             // 摄像头画中画 + 键鼠特效都画在这一份帧上，再整帧交给编码器
             composer?.Apply(rect, (long)(frame * 1000.0 / _fps));
 
             Poster ??= ToSource(buffer, width, height);
             last ??= buffer;
 
+            long t2 = Stopwatch.GetTimestamp();
+
             if (!Write(buffer)) return;
+
+            long t3 = Stopwatch.GetTimestamp();
+            GrabTicks += t1 - t0;
+            ComposeTicks += t2 - t1;
+            WriteTicks += t3 - t2;
 
             Frames++;
             frame++;
@@ -280,6 +381,7 @@ internal sealed class RecordEngine
             {
                 if (!Write(last)) return;
                 Frames++;
+                DupFrames++;
                 frame++;
                 nextAt = frame * ticksPerFrame;
                 dup++;
@@ -295,11 +397,47 @@ internal sealed class RecordEngine
     }
 
     /// <summary>
+    /// 等到 <paramref name="deadline"/>（<see cref="Stopwatch"/> 刻度）：先睡到只差 1.5 ms，再自旋对齐。
+    /// </summary>
+    /// <remarks>
+    /// 只靠 <c>Thread.Sleep</c> 对齐不了 60fps：实测每睡一次都晚 0.5–1.5 ms，
+    /// 一帧晚一点点、累起来就是 1080p60 掉到 50fps（工作面其实只要 2–5 ms）。
+    /// 最后那一小段用 <c>SpinWait</c>（纯用户态、不叫系统调用），误差落在 0.2 ms 以内。
+    /// </remarks>
+    private void WaitUntil(double deadline)
+    {
+        long started = Stopwatch.GetTimestamp();
+
+        try
+        {
+            while (!_controller.Finished && !_controller.IsPaused)
+            {
+                double left = deadline - _controller.ActiveTicks;
+                if (left <= 0) return;
+
+                double ms = left * 1000 / Stopwatch.Frequency;
+                if (ms > 2) Thread.Sleep(Math.Min((int)(ms - 1.5), 50));
+                else Thread.SpinWait(200);
+            }
+        }
+        finally
+        {
+            WaitTicks += Stopwatch.GetTimestamp() - started;
+        }
+    }
+
+    /// <summary>
     /// 抓一帧塞进紧排的 BGRA 缓冲（锁定位图的 stride 可能比 <c>宽 × 4</c> 大）。
     /// 抓到的尺寸和成品不同（跟随鼠标换到更大的区域 / 显示器比选区小时）先缩放到成品尺寸。
     /// </summary>
     private bool Grab(byte[] buffer, int width, int height, Int32Rect rect)
     {
+        // 常态（抓的尺寸就是成品尺寸）：让抓屏引擎直接把像素拷进帧缓冲，
+        // 不建位图、不中转——1080p60 每帧 8 MB，省下的两次拷贝与两份分配就是帧率的余量。
+        if (_capture != null && rect.Width == width && rect.Height == height
+            && _capture.CopyTo(rect, buffer, width * 4))
+            return true;
+
         try
         {
             using var captured = FrameSource(rect);
