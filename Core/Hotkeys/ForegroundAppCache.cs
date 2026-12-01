@@ -24,6 +24,7 @@ internal static class ForegroundAppCache
 
     private static IntPtr _hwnd;
     private static ForegroundApp? _app;
+    private static ForegroundApp? _lastExternal;   // 最近一个「用户在用」的外部窗口（不是 LTools / 桌面 / 任务栏）
     private static IntPtr _pending;
     private static int _resolving;
     private static IntPtr _hook;
@@ -60,6 +61,22 @@ internal static class ForegroundAppCache
         }
     }
 
+    /// <summary>
+    /// 最近一个**外部**前台窗口（不是 LTools 自己、不是桌面 / 任务栏）。
+    /// 「窗口」录制用它取目标：从面板 / 菜单 / 托盘触发时，前台已经是 LTools 自己，
+    /// 用户要录的显然是切面板之前那个窗口。
+    /// </summary>
+    public static ForegroundApp? LastExternal
+    {
+        get { lock (Gate) return _lastExternal; }
+    }
+
+    /// <summary>
+    /// 能不能当「用户正在用的外部窗口」（纯函数，自检直接断言）：不是自己、有类名、不是 shell 壳窗口。
+    /// </summary>
+    internal static bool IsExternalTarget(bool ownWindow, string? className) =>
+        !ownWindow && !string.IsNullOrWhiteSpace(className) && !ForegroundApp.IsShellClassName(className!);
+
     /// <summary>开始跟踪（托盘起来之后调用一次）。</summary>
     public static void Start()
     {
@@ -68,6 +85,7 @@ internal static class ForegroundAppCache
             _hwnd = Win32.GetForegroundWindow();
             _pending = _hwnd;
             _app = null;
+            _lastExternal = null;
             _notifiedHwnd = _hwnd;   // 启动时的前台窗口不算「切换」：初始解析静默
         }
         ScheduleResolve();
@@ -135,7 +153,14 @@ internal static class ForegroundAppCache
                 {
                     previous = _app;
                     bool stillCurrent = _hwnd == hwnd;   // 解析期间又切了窗口，旧结果就别用
-                    if (stillCurrent) _app = app;
+                    if (stillCurrent)
+                    {
+                        _app = app;
+
+                        // 「窗口」录制的目标：只记外部的那个（自己的面板、桌面、任务栏都不算）
+                        if (IsExternalTarget(app != null && ForegroundApp.IsOwnWindow(app.Hwnd), app?.ClassName))
+                            _lastExternal = app;
+                    }
                     // 只有「前台窗口真的换了 + 解析出快照」才通知一次：Current 的补解析、
                     // 系统对同一窗口重复发的 WinEvent 都不再惊动订阅者（自动触发的
                     // window.foreground 曾因此在没换程序时反复误触发）。

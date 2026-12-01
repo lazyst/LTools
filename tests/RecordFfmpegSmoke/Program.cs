@@ -196,6 +196,25 @@ internal static class Program
         File.WriteAllBytes(cut, bytes.Take(bytes.Length / 2).ToArray());
         (code, log) = FfmpegArgs(new[] { "-hide_banner", "-i", cut });
         Check("残片能被 ffmpeg 识别（恢复链路的前提）", !log.Contains("Permission denied") && log.Contains("Duration", StringComparison.OrdinalIgnoreCase), log);
+
+        // 11) 中断抢救：残片也要能读出时长（RecordProbe 是「编码中断」进历史的依据）
+        int cutMs = (int)Call("LTools.Features.CapturePro.RecordProbe", "ParseDurationMs", log)!;
+        Check("残片也能读出时长（中断抢救的依据）", cutMs > 0, "读到 " + cutMs + " ms");
+
+        // 12) 动图记录的裁剪：输出仍是原格式（不能落成 .mp4）
+        object gifFormat = Enum.Parse(_asm.GetType("LTools.Features.CapturePro.RecordFormat", true)!, "Gif");
+
+        string gifCut = Path.Combine(dir, "trim.gif");
+        var gifTrim = (IReadOnlyList<string>)Call("LTools.Features.CapturePro.RecordTrim",
+            "AnimatedExportArgs", gif, gifCut, gifFormat, range, true)!;
+        (code, log) = FfmpegArgs(gifTrim);
+        Check("GIF 裁剪后仍是 GIF（两遍调色板）", code == 0 && IsGif(gifCut), log);
+
+        string webpCut = Path.Combine(dir, "trim.webp");
+        var webpTrim = (IReadOnlyList<string>)Call("LTools.Features.CapturePro.RecordTrim",
+            "AnimatedExportArgs", webpPath, webpCut, webp, range, true)!;
+        (code, log) = FfmpegArgs(webpTrim);
+        Check("WebP 裁剪后仍是动图 WebP", code == 0 && IsAnimatedWebp(webpCut), log);
     }
 
     // ============ 工具 ============
@@ -313,6 +332,19 @@ internal static class Program
     }
 
     private static long Bytes(string path) => File.Exists(path) ? new FileInfo(path).Length : 0;
+
+    /// <summary>是不是 GIF 文件头（<c>GIF87a</c> / <c>GIF89a</c>）。</summary>
+    private static bool IsGif(string path)
+    {
+        if (!File.Exists(path)) return false;
+
+        byte[] head = new byte[6];
+        using var stream = File.OpenRead(path);
+        if (stream.Read(head, 0, head.Length) != head.Length) return false;
+
+        string signature = Encoding.ASCII.GetString(head);
+        return signature is "GIF87a" or "GIF89a";
+    }
 
     /// <summary>WebP 是「动图」还是「一张静态图」：看容器里有没有 ANIM / ANMF 块。</summary>
     private static bool IsAnimatedWebp(string path)

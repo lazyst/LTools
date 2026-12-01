@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Text;
+using LTools.Features;
 using LTools.Features.CapturePro;
 using LTools.Native;
 
@@ -79,7 +80,7 @@ internal static class ScreenSnapTargets
 
         // 被 DWM「隐身」的窗口（最小化到别的虚拟桌面、UWP 的休眠壳）IsWindowVisible 仍是 true，
         // 不排掉会吸到屏幕上看不见的东西。只查顶层窗口：子窗口不单独隐身。
-        if (topLevel && IsCloaked(hwnd)) return false;
+        if (topLevel && WindowFinder.IsCloaked(hwnd)) return false;
 
         if (Win32.GetWindowLongPtr(hwnd, Win32.GwlExstyle).ToInt64() is long ex
             && (ex & Win32.WsExTransparent) != 0
@@ -158,7 +159,7 @@ internal static class ScreenSnapTargets
                 if (!TryBounds(hwnd, out var r) || !r.Contains(point)) return true;
 
                 // 命中之后再查 cloaked（每次移动只多一次 DWM 调用），排掉看不见的壳窗口
-                if (IsCloaked(hwnd)) return true;
+                if (WindowFinder.IsCloaked(hwnd)) return true;
 
                 found = hwnd;
                 return false;   // EnumWindows 按 z 序从前往后，第一个命中的就是最上面的
@@ -181,19 +182,7 @@ internal static class ScreenSnapTargets
         return (ex & Win32.WsExLayered) != 0 && (ex & Win32.WsExTransparent) != 0;
     }
 
-    /// <summary>DWM 的「隐身」标记：<c>IsWindowVisible</c> 为 true 但画面上不存在。</summary>
-    private static bool IsCloaked(IntPtr hwnd)
-    {
-        try
-        {
-            return Win32.DwmGetWindowAttributeInt(hwnd, Win32.DwmwaCloaked,
-                out int cloaked, sizeof(int)) == 0 && cloaked != 0;
-        }
-        catch
-        {
-            return false;
-        }
-    }
+
 
     private static string Shorten(string s) => s.Length <= 28 ? s : s[..28] + "…";
 }

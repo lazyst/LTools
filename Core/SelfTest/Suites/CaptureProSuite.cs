@@ -103,6 +103,10 @@ internal static partial class CaptureProSuite
         cases.Add(new("capturePro", "录屏：跟随鼠标（移植上游用例）", RecordFollow));
         cases.Add(new("capturePro", "录屏：空闲区域框的拖拽几何", RecordRegion));
         cases.Add(new("capturePro", "录屏：中断残片的尺寸 / 时长解析", RecordRecoveryProbe));
+        cases.Add(new("capturePro", "录屏：缓存目录与恢复白名单", RecordRecoveryWhitelist));
+        cases.Add(new("capturePro", "录屏：磁盘余量与体积粗估", RecordStorageBudget));
+        cases.Add(new("capturePro", "录屏：窗口目标不录自己", RecordWindowTarget));
+        cases.Add(new("capturePro", "录屏：动图记录裁剪保持原格式", RecordAnimatedTrim));
         cases.Add(new("capturePro", "录屏：选项 / 编码器 / 混音参数", RecordOptionsRules));
         cases.Add(new("capturePro", "录屏：设置默认值 / 质量换算 / 清晰度 / 进度条", RecordSettingsRules));
         cases.Add(new("capturePro", "录屏：特效几何 / 画中画落点", RecordEffectRules));

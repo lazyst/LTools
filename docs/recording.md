@@ -19,7 +19,17 @@
 - **计时从编码器就绪那一刻起**：`RecordController.Start()` 由 `RecordEngine.OnReady`（编码器进程起来、
   还没抓第一帧）触发，面板待命 / 探测 / 进程启动的耗时不进成品时间轴，视频开头也就不是一段冻结画面。
   音轨在起点之前的采样直接丢掉（`RecordAudio` 的 `HasStarted` 判定），音画才对得上。
-- MP4 写分片（`+frag_keyframe+empty_moov`），收尾用 `RecordPlan.RemuxArgs` 重封装；失败沿用分片文件。
+- **一次录制一个会话目录** `cache/record/<会话>/`：分片 `video.mp4` + `audio-*.wav` + 收尾中间产物
+  `final.mp4` / `bar.mp4`；方法退出即整目录删掉。恢复只认会话里的 `video.mp4` 与老布局根上的
+  `rec-<id>.mp4`（`RecordRecovery.IsRecoverableFragment`）；渲染临时产物在 `cache/render/`，两边互不可见。
+- **中断不丢**：`engine.Run()` 失败但已经写出帧时，静默重封装成 MP4、以「录屏（编码中断）」进采集历史；
+  连登记都失败才保留会话目录并在提示里给路径。
+- **磁盘保护**：开录前余量 < 500 MB 直接拒绝、< 2 GB 提示还能录多久（`RecordStorage.EstimatedMbPerMinute`）；
+  录制中每 5s 查一次，< 200 MB 由 `RecordController.StopWithReason("磁盘快满了")` 优雅停止，再走上面的抢救路径。
+- **抓帧瞬时失败**（分辨率切换 / 驱动抖动）：连续失败 ≤ 10 帧按补帧继续，超过才判这一轮失败。
+- 「窗口」录制取 `ForegroundAppCache.LastExternal`（最近一个外部前台窗口）：从面板 / 菜单触发时
+  前台是 LTools 自己，不能把自己录进去。
+- MP4 写分片（`+frag_keyframe+empty_moov`），收尾用 `RecordPlan.FinalizeArgs` 重封装；失败沿用分片文件。
 - 启动时 `RecordRecovery.Sweep()` 把 `cache/record/` 残片收进采集历史（别搬进录制会话开场清理）。
 - 区域边框 `RecordBorderWindow` 用 `SetWindowRgn` 抠「回」字（2 物理像素 + 1 像素透明缝），
   不用分层窗口（个别系统上 `WDA_EXCLUDEFROMCAPTURE` 不生效，红边会进成品）。
@@ -80,6 +90,10 @@
 - 音轨一律重编码（切点不在音频包边界）；`1.0x` 全片直接复制字节；导出永远写新文件；
 - 预览只是锦上添花：导出 / 另存 / 复制只看 `_canExport`（原片在 + 有片长），`_ready` 只控制「播放」。
   系统缺解码器时只收掉播放并写明原因，窗口不能变死。
+- **输出格式跟随源记录**（mp4 / gif / apng / webp）：全区间 1.0x 直接复制字节，不再一律落成 `.mp4`；
+  动图走 `RecordTrim.AnimatedExportArgs`——用 `trim` 滤镜在解码后取区间（动图解封装器 seek 之后
+  `libwebp_anim` 会一个字节都不写），GIF 走两遍调色板、APNG / WebP 用同族编码器，一律 `-an`。
+  登记历史时时长 / 尺寸用 `RecordProbe` 读到的文件事实。
 - `MediaElement` 必须 `LoadedBehavior="Manual"` + 设完 `Source` 调一次 `Pause()` 踢开文件
   （只设 Source 不会打开文件；`Pause` 起播又会让之后 `Play` 抛 `NotSupportedException`）。
 
@@ -93,7 +107,8 @@
 
 ## 10. 验证
 
-- `--selftest` 的录屏组（设置归一 / 质量换算 / 清晰度 / 进度条 / 跟随算法）。
-- `tests/RecordFfmpegSmoke`：换 ffmpeg 后跑（真命令：rawvideo / 混音 / GIF / APNG / WebP / 进度条 / 裁剪倍速）。
+- `--selftest` 的录屏组（设置归一 / 质量换算 / 清晰度 / 进度条 / 跟随算法 / 恢复白名单 / 磁盘估算 / 动图裁剪参数）。
+- `tests/RecordFfmpegSmoke`：换 ffmpeg 后跑（真命令：rawvideo / 混音 / GIF / APNG / WebP / 进度条 / 裁剪倍速 /
+  残片读时长 / GIF·WebP 裁剪保持格式）。
 - `tests/CaptureOverlaySmoke` 的 `record*` / `webcam` / `render` / `recordsettings` 段。
 - 真机：录音设备切换、摄像头、长录制残片恢复。

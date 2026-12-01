@@ -33,6 +33,7 @@ internal sealed class RecordController
 
     private volatile bool _stop;
     private volatile bool _cancel;
+    private volatile string _stopReason = "";
 
     public bool IsPaused
     {
@@ -77,6 +78,20 @@ internal sealed class RecordController
     }
 
     public void Stop() => _stop = true;
+
+    /// <summary>
+    /// 带原因地收尾（磁盘快满 / 自动停止）：原因会随结果提示一并告诉用户，
+    /// 别让「自己停了」看起来像用户点了停止。
+    /// </summary>
+    /// <remarks>不重载 <see cref="Stop"/>：反射调 <c>Stop</c> 的冒烟会撞上二义性。</remarks>
+    public void StopWithReason(string reason)
+    {
+        if (!string.IsNullOrWhiteSpace(reason)) _stopReason = reason.Trim();
+        _stop = true;
+    }
+
+    /// <summary>谁让它停的（空 = 用户点的停止 / 正常结束）。</summary>
+    public string StopReason => _stopReason;
 
     public void Cancel() => _cancel = true;
 

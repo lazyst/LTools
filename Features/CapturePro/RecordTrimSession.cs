@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
-using System.Text;
 using System.Windows;
 using LTools.Core;
 using LTools.Native;
@@ -19,8 +17,12 @@ namespace LTools.Features.CapturePro;
 /// 这样录制结束时的「录完直接裁剪」与采集历史里的「裁剪…」走的是同一条路。
 /// </para>
 /// <para>
-/// 导出**永远写新文件**（<c>&lt;名字&gt;-裁剪.mp4</c>，重名加序号），原片不动——
+/// 导出**永远写新文件**（<c>&lt;名字&gt;-裁剪.&lt;原格式&gt;</c>，重名加序号），原片不动——
 /// 与上游「Publication uses temporary files and never replaces a source」一致。
+/// </para>
+/// <para>
+/// 输出格式跟随源记录（MP4 / GIF / APNG / WebP）：动图记录不能写成 <c>.mp4</c>，
+/// 以前全区间复制会出现「.mp4 名字里装着 GIF 字节」的坏文件。
 /// </para>
 /// </remarks>
 internal static class RecordTrimSession
@@ -32,14 +34,19 @@ internal static class RecordTrimSession
         window.Show();
     }
 
+    /// <summary>源记录的扩展名（小写、不含点；默认 mp4）。</summary>
+    public static string ExtensionOf(CaptureEntry entry) =>
+        CaptureCatalog.NormalizeRecordExtension(CaptureCatalog.ExtensionOf(entry.File));
+
     /// <summary>
-    /// 导出用的临时路径（<c>cache/record</c>）：成功后再由 <see cref="Remember"/> 搬进采集历史，
-    /// 或由「另存为」直接写到用户选的位置。
+    /// 导出用的临时路径（<c>cache/render</c>，与录制会话目录分开——开录像时不会把这里清掉）。
+    /// 成功后再由 <see cref="Remember"/> 搬进采集历史，或由「另存为」直接写到用户选的位置。
     /// </summary>
-    public static string TempOutput()
+    public static string TempOutput(string extension)
     {
-        Directory.CreateDirectory(RecordRecovery.TempDir);
-        return Path.Combine(RecordRecovery.TempDir, "trim-" + IdFactory.ShortId() + ".mp4");
+        Directory.CreateDirectory(RecordRecovery.RenderDir);
+        RecordRecovery.CleanRenderDir(TimeSpan.FromDays(1));
+        return Path.Combine(RecordRecovery.RenderDir, "trim-" + IdFactory.ShortId() + "." + extension);
     }
 
     public static string BaseName(CaptureEntry entry)
@@ -50,70 +57,40 @@ internal static class RecordTrimSession
     }
 
     /// <summary>
-    /// 片长（毫秒）：优先用采集历史里记的时长，没有再用 ffmpeg 读（老记录 / 外部文件）。
+    /// 打开剪辑窗口时探一次：时长 / 尺寸 / 有没有音轨都以**文件**为准
+    /// （历史里记的时长可能是「帧数 ÷ 帧率」，抓帧掉过帧时比文件长）。
+    /// 读不出来返回空值，调用方退回历史里的记录。
     /// </summary>
-    public static int DurationOf(CaptureEntry entry)
-    {
-        if (entry.DurationMs > 0) return entry.DurationMs;
-
-        string? ffmpeg = RecordPlan.FindFfmpeg();
-        if (ffmpeg == null) return 0;
-
-        string info = RunInfo(ffmpeg, CaptureCatalog.FilePath(entry));
-        return ParseDurationMs(info);
-    }
-
-    /// <summary>有没有音轨（导出时决定 <c>-c:a copy</c> 还是 <c>-an</c>）。</summary>
-    public static bool HasAudio(CaptureEntry entry)
+    public static RecordMediaInfo Probe(CaptureEntry entry)
     {
         string? ffmpeg = RecordPlan.FindFfmpeg();
-        if (ffmpeg == null) return false;
+        if (ffmpeg == null) return RecordMediaInfo.Empty;
 
-        return HasAudioStream(RunInfo(ffmpeg, CaptureCatalog.FilePath(entry)));
+        return RecordProbe.Read(ffmpeg, CaptureCatalog.FilePath(entry));
     }
 
     /// <summary>从 ffmpeg 的流信息里判有没有音频（<c>Stream #0:1: Audio: aac…</c>）。</summary>
-    internal static bool HasAudioStream(string info)
-    {
-        foreach (string line in info.Split('\n'))
-            if (line.Contains("Stream #", StringComparison.Ordinal)
-                && line.Contains(": Audio:", StringComparison.Ordinal))
-                return true;
-
-        return false;
-    }
+    internal static bool HasAudioStream(string info) => RecordProbe.HasAudioStream(info);
 
     /// <summary>从 <c>Duration: 00:01:23.45</c> 解析毫秒；解析不出返回 0。</summary>
-    internal static int ParseDurationMs(string info)
-    {
-        int at = info.IndexOf("Duration:", StringComparison.Ordinal);
-        if (at < 0) return 0;
-
-        string text = info.Substring(at + "Duration:".Length, Math.Min(24, info.Length - at - 9)).Trim();
-        int comma = text.IndexOf(',');
-        if (comma > 0) text = text[..comma];
-
-        var parts = text.Split(':');
-        if (parts.Length != 3) return 0;
-
-        if (!int.TryParse(parts[0], out int hours)) return 0;
-        if (!int.TryParse(parts[1], out int minutes)) return 0;
-        if (!double.TryParse(parts[2], System.Globalization.NumberStyles.Float,
-                System.Globalization.CultureInfo.InvariantCulture, out double seconds)) return 0;
-
-        return (int)Math.Round(((hours * 60 + minutes) * 60 + seconds) * 1000);
-    }
+    internal static int ParseDurationMs(string info) => RecordProbe.ParseDurationMs(info);
 
     /// <summary>
-    /// 导出裁剪结果。全片 + 1.0x 直接复制字节（上游同样的「复用原文件」），
-    /// 其余重编码。返回 false 时 <paramref name="error"/> 是给用户看的说明。
+    /// 导出裁剪结果。全片 + 1.0x 直接复制字节（上游同样的「复用原文件」），其余重编码。
+    /// 返回 false 时 <paramref name="error"/> 是给用户看的说明。
     /// </summary>
     /// <remarks>
+    /// <para>
     /// 重编码走与录屏收尾同一个渲染进度对话框（上游 <c>RecordingTrimSession</c> 也共用
     /// <c>RecordingRenderDialog</c>）：能看进度、能取消，失败后能重试 / 保留源文件 / 丢弃。
+    /// </para>
+    /// <para>
+    /// 输出格式跟随源记录：MP4 走 <see cref="RecordTrim.ExportArgs"/>，动图走
+    /// <see cref="RecordTrim.AnimatedExportArgs"/>（GIF 两遍调色板、APNG / WebP 同族编码器）。
+    /// </para>
     /// </remarks>
     public static bool Export(CaptureEntry entry, string output, TrimRange range, bool hasAudio,
-        out string error, Int32Rect anchor = default)
+        out string error, Int32Rect anchor = default, bool loop = true)
     {
         error = "";
 
@@ -131,26 +108,31 @@ internal static class RecordTrimSession
             return false;
         }
 
+        string extension = ExtensionOf(entry);
+        RecordFormat format = RecordPlan.ParseFormat(extension);
+        bool animated = format != RecordFormat.Mp4;
+
         try
         {
             if (range.IsFullRange(Math.Max(range.EndMs, entry.DurationMs)))
             {
+                // 全片 + 1.0x：按**源格式**复制，别把 GIF 的字节写进 .mp4 文件名
                 File.Copy(input, output, true);
                 return true;
             }
 
             // 先写 .part 再改名：导出中途失败不会留下一个看起来正常的半成品
-            string part = output + ".part.mp4";
+            string part = output + ".part." + extension;
             File.Delete(part);
 
-            var outcome = RecordRenderRunner.Run(ffmpeg, RecordTrimSession.TempDirOf(input), anchor,
+            var args = animated
+                ? RecordTrim.AnimatedExportArgs(input, part, format, range, loop)
+                : RecordTrim.ExportArgs(input, part, range, hasAudio);
+
+            var outcome = RecordRenderRunner.Run(ffmpeg, TempDirOf(input), anchor,
                 Math.Max(1, range.EndMs - range.StartMs), new[]
                 {
-                    new RecordRenderStep
-                    {
-                        Args = RecordTrim.ExportArgs(input, part, range, hasAudio),
-                        ExpectedFile = part,
-                    },
+                    new RecordRenderStep { Args = args, ExpectedFile = part },
                 });
 
             if (!outcome.Ok)
@@ -204,51 +186,25 @@ internal static class RecordTrimSession
         }
     }
 
-    private static string RunInfo(string ffmpeg, string input)
-    {
-        if (!File.Exists(input)) return "";
-
-        try
-        {
-            var info = new ProcessStartInfo(ffmpeg)
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardError = true,
-                RedirectStandardOutput = true,
-            };
-            foreach (string arg in new[] { "-hide_banner", "-i", input })
-                info.ArgumentList.Add(arg);
-
-            using var process = Process.Start(info);
-            if (process == null) return "";
-
-            var text = new StringBuilder();
-            process.ErrorDataReceived += (_, e) => { if (e.Data != null) text.AppendLine(e.Data); };
-            process.BeginErrorReadLine();
-
-            if (!process.WaitForExit(15000))
-            {
-                try { process.Kill(entireProcessTree: true); } catch { /* 已经退出 */ }
-            }
-
-            return text.ToString();
-        }
-        catch (Exception ex)
-        {
-            AppLog.Warn("CapturePro.Trim", "读取视频信息失败：" + ex.Message);
-            return "";
-        }
-    }
-
     /// <summary>采集历史里的一条记录（导出成功后登记，让裁剪结果也能在历史里找到）。</summary>
     /// <returns>成品在采集历史里的路径；登记失败返回 null（临时文件保持原样）。</returns>
     public static string? Remember(CaptureEntry source, string tempFile, TrimRange range)
     {
         try
         {
-            var entry = CaptureCatalog.CreateRecord(source.Width, source.Height, "录屏 · 裁剪", "mp4",
-                range.OutputMs, tempFile, null);
+            string extension = CaptureCatalog.NormalizeRecordExtension(CaptureCatalog.ExtensionOf(tempFile));
+
+            // 时长 / 尺寸同样以文件为准（倍速后的成品时长和区间算出来的会差几毫秒）
+            var info = RecordPlan.FindFfmpeg() is { } ffmpeg
+                ? RecordProbe.Read(ffmpeg, tempFile)
+                : RecordMediaInfo.Empty;
+
+            int durationMs = info.DurationMs > 0 ? info.DurationMs : range.OutputMs;
+            int width = info.HasVideo ? info.Width : source.Width;
+            int height = info.HasVideo ? info.Height : source.Height;
+
+            var entry = CaptureCatalog.CreateRecord(width, height, "录屏 · 裁剪", extension,
+                durationMs, tempFile, null);
 
             return entry == null ? null : CaptureCatalog.FilePath(entry);
         }

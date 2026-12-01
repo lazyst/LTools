@@ -90,16 +90,26 @@ internal static class RecordSession
         var area = fixedArea ?? PickArea(app, plan, owner);
         if (area.Width < 2 || area.Height < 2) return new RecordOutcome();   // 用户取消了框选
 
-        string temp = TempPath("mp4");
-        try
+        // 磁盘余量先看一眼：录到一半才发现写不下，是最气人的失败方式
+        long free = RecordStorage.FreeBytes(AppPaths.DataRoot);
+        if (free > 0 && free < RecordStorage.MinFreeBytes)
+            throw new InvalidOperationException(
+                "磁盘剩余空间不足 500 MB，先清理一下再录屏（录屏要先写进缓存目录）");
+
+        if (free > 0 && free < RecordStorage.WarnFreeBytes)
         {
-            Directory.CreateDirectory(TempDir);
-            CleanTemp();
+            int left = RecordStorage.MinutesLeft(free, plan.Options.VideoQuality,
+                RecordOptions.ClarityHeight(plan.Options.Clarity), plan.EffectiveFps);
+            ToastService.Show(
+                $"磁盘只剩 {free / (1024.0 * 1024 * 1024):0.0} GB，按当前画质大约还能录 {left} 分钟",
+                "录屏", 4200, ToastKind.warning);
         }
-        catch (Exception ex)
-        {
-            AppLog.Warn("CapturePro.Record", "准备录制缓存失败：" + ex.Message);
-        }
+
+        // 一次录制一个会话目录（分片 / 两路 WAV / 收尾中间产物都在里面）；
+        // 方法退出时整目录收掉——成品已经搬进采集历史，剩下的都是临时文件。
+        using var session = SessionScope.Begin();
+        string dir = session.Dir;
+        string temp = Path.Combine(dir, RecordRecovery.FragmentName);
 
         var controller = new RecordController();
         var gate = plan.PromptStart ? new RecordStartGate() : null;
@@ -146,7 +156,7 @@ internal static class RecordSession
         RecordAudio? audio = null;
         if (plan.Options.HasAudio)
         {
-            audio = RecordAudio.Start(TempDir, plan.Options, controller);
+            audio = RecordAudio.Start(dir, plan.Options, controller);
             if (audio.Warning != null && !audio.Any)
                 ToastService.Show("没有录到声音：" + audio.Warning, "录屏", 3600, ToastKind.warning);
             else if (audio.Warning != null)
@@ -214,7 +224,6 @@ internal static class RecordSession
 
         if (controller.Cancelled)
         {
-            DeleteFile(temp);
             DeleteAudio(audio);
             ToastService.Show("已取消录屏", "录屏", 1600, ToastKind.info);
             return new RecordOutcome();
@@ -222,7 +231,10 @@ internal static class RecordSession
 
         if (!ok || engine.Frames == 0)
         {
-            DeleteFile(temp);
+            // 有帧 = 录到过东西：分片本来就能播，抢救进历史，别把整段丢掉
+            if (engine.Frames > 0)
+                return Salvage(ffmpeg, dir, temp, area, plan, engine, audio, controller, session);
+
             DeleteAudio(audio);
             throw new InvalidOperationException("录屏失败：" + (engine.Error ?? "没有录到画面"));
         }
@@ -242,7 +254,8 @@ internal static class RecordSession
         }
 
         // 收尾（重封装 + 混音）走渲染进度对话框：失败 / 取消停在那儿等用户选重试 / 保留源文件 / 丢弃
-        string file = FinalizeWithProgress(ffmpeg, temp, area, engine.DurationMs, plan, trackPaths, trackGains);
+        string file = FinalizeWithProgress(ffmpeg, dir, temp, area, engine.DurationMs, plan,
+            trackPaths, trackGains);
         if (file.Length == 0)
         {
             DeleteAudio(audio);
@@ -254,7 +267,7 @@ internal static class RecordSession
 
         if (plan.IsAnimated)
         {
-            string target = TempPath(plan.Extension);
+            string target = Path.Combine(dir, "anim." + plan.Extension);
             if (TryConvertAnimated(ffmpeg, file, plan, target, out string convertError))
             {
                 DeleteFile(temp);
@@ -270,16 +283,24 @@ internal static class RecordSession
             }
         }
 
-        var entry = CaptureCatalog.CreateRecord(area.Width, area.Height, "录屏", extension,
-            engine.DurationMs, file, engine.Poster);
+        // 时长 / 尺寸以文件为准（抓帧掉过帧时「帧数 ÷ 帧率」会比文件长）
+        var media = RecordProbe.Read(ffmpeg, file);
+        int durationMs = media.DurationMs > 0 ? media.DurationMs : engine.DurationMs;
+        int width = media.HasVideo ? media.Width : area.Width;
+        int height = media.HasVideo ? media.Height : area.Height;
+
+        var entry = CaptureCatalog.CreateRecord(width, height, "录屏", extension,
+            durationMs, file, engine.Poster);
 
         // 音轨只是混音素材，成品出来就删
         DeleteAudio(audio);
 
         if (entry == null)
         {
-            DeleteFile(file);
-            throw new InvalidOperationException("录制文件保存失败（写不进 captures/records）");
+            // 目录写不进去（磁盘满 / 权限）：保住会话目录，至少让用户知道文件在哪
+            session.Keep();
+            throw new InvalidOperationException(
+                "录制文件保存失败（写不进 captures/records），文件还在：" + file);
         }
 
         var extras = new List<string>();
@@ -288,10 +309,17 @@ internal static class RecordSession
         extras.Add(RecordEncoders.Label(engine.Encoder));
 
         ToastService.Show(
-            $"{RecordPlan.FormatClock(engine.DurationMs)} · {area.Width} × {area.Height} · {string.Join(" · ", extras)}"
+            $"{RecordPlan.FormatClock(durationMs)} · {width} × {height} · {string.Join(" · ", extras)}"
             + " · 已存进采集历史",
             "录屏", 3600, ToastKind.success,
             onClick: OpenRecordsFolder, actionText: "打开文件夹");
+
+        // 不是用户点的停止（磁盘快满 / 自动停止）：结果提示之外再说一句为什么停了
+        if (controller.StopReason.Length > 0)
+        {
+            ToastService.Show(controller.StopReason + "，已自动停止并保存", "录屏", 4200, ToastKind.warning,
+                onClick: OpenRecordsFolder, actionText: "打开文件夹", key: "record-stop-reason");
+        }
 
         if (plan.Options.TrimAfterRecord && extension == "mp4") OpenTrim(entry);
 
@@ -313,6 +341,100 @@ internal static class RecordSession
             Path = CaptureCatalog.FilePath(entry),
             Encoder = engine.Encoder,
         };
+    }
+
+    /// <summary>
+    /// 录制中途失败（编码器挂掉 / 驱动重置 / 磁盘写满）：已经写出的分片本来就能播，
+    /// 重封装后作为「录屏（编码中断）」进采集历史——不能因为收尾失败就把录到的东西删了。
+    /// </summary>
+    /// <remarks>
+    /// 连重封装也失败就直接用分片；连登记都写不进去（磁盘满 / 目录不可写）时<b>不删</b>会话目录，
+    /// 提示里给出文件路径，让人还有机会自己救。
+    /// </remarks>
+    private static RecordOutcome Salvage(string ffmpeg, string dir, string temp, Int32Rect area,
+        RecordPlan plan, RecordEngine engine, RecordAudio? audio, RecordController controller,
+        SessionScope session)
+    {
+        DeleteAudio(audio);
+
+        string final = Path.Combine(dir, "salvage.mp4");
+        string file = temp;
+        if (RunFfmpeg(ffmpeg, RecordPlan.FinalizeArgs(temp, final), out string remuxError)
+            && File.Exists(final) && new FileInfo(final).Length > 0)
+        {
+            file = final;
+        }
+        else if (remuxError.Length > 0)
+        {
+            AppLog.Warn("CapturePro.Record", "中断抢救重封装失败（沿用分片）：" + remuxError);
+        }
+
+        var media = RecordProbe.Read(ffmpeg, file);
+        int durationMs = media.DurationMs > 0 ? media.DurationMs : engine.DurationMs;
+        int width = media.HasVideo ? media.Width : area.Width;
+        int height = media.HasVideo ? media.Height : area.Height;
+
+        string reason = controller.StopReason.Length > 0 ? controller.StopReason
+            : engine.Error ?? "编码中断";
+
+        var entry = CaptureCatalog.CreateRecord(width, height, "录屏（编码中断）", "mp4",
+            durationMs, file, engine.Poster);
+
+        if (entry == null)
+        {
+            session.Keep();
+            AppLog.Warn("CapturePro.Record", "中断抢救没能写进采集历史，保留缓存文件：" + file);
+            ToastService.Show($"录制中断，没能存进采集历史；文件还在：{file}", "录屏", 6000, ToastKind.error);
+            return new RecordOutcome { Path = file, Encoder = engine.Encoder };
+        }
+
+        ToastService.Show(
+            $"{reason} · 已保存中断前 {RecordPlan.FormatClock(durationMs)}",
+            "录屏", 4600, ToastKind.warning,
+            onClick: OpenRecordsFolder, actionText: "打开文件夹", key: "record-salvaged");
+
+        return new RecordOutcome
+        {
+            Entry = entry,
+            Path = CaptureCatalog.FilePath(entry),
+            Encoder = engine.Encoder,
+        };
+    }
+
+    /// <summary>
+    /// 一次录制的临时会话目录：建目录 + 清理过期会话，方法退出时整目录删掉
+    /// （成品已经搬进采集历史；<see cref="Keep"/> 之后留给抢救失败时手动救）。
+    /// </summary>
+    private sealed class SessionScope : IDisposable
+    {
+        private bool _keep;
+
+        private SessionScope(string dir) => Dir = dir;
+
+        public string Dir { get; }
+
+        public static SessionScope Begin()
+        {
+            string dir = RecordRecovery.NewSessionDir();
+            RecordRecovery.CleanSessionDirs(dir, TimeSpan.FromDays(1));
+            return new SessionScope(dir);
+        }
+
+        public void Keep() => _keep = true;
+
+        public void Dispose()
+        {
+            if (_keep) return;
+
+            try
+            {
+                if (Directory.Exists(Dir)) Directory.Delete(Dir, recursive: true);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("CapturePro.Record", "清理录制缓存失败：" + ex.Message);
+            }
+        }
     }
 
     /// <summary>录完直接开裁剪 / 倍速窗口（窗口只能在 UI 线程上建，这里只投递不等待）。</summary>
@@ -391,8 +513,9 @@ internal static class RecordSession
 
             case RecordMode.Window:
             {
-                IntPtr hwnd = Win32.GetForegroundWindow();
-                if (hwnd == IntPtr.Zero) throw new InvalidOperationException("没有前台窗口可录");
+                // 从面板 / 菜单 / 托盘触发时前台已经是 LTools 自己：用「最近一个外部前台窗口」
+                // （ForegroundAppCache 在后台线程维护）当目标，别再录到自己身上。
+                IntPtr hwnd = WindowTarget();
 
                 var (x, y, w, h) = WindowFinder.GetVisibleBounds(hwnd);
                 if (w <= 0 || h <= 0) throw new InvalidOperationException("前台窗口不可见，无法录制");
@@ -402,6 +525,28 @@ internal static class RecordSession
             default:
                 return ScreenPicker.TryPickRegion(owner, out var area, out _) ? area : Int32Rect.Empty;
         }
+    }
+
+    /// <summary>
+    /// 「窗口」录制的目标：优先用缓存里最近一个外部前台窗口（不是 LTools、不是桌面 / 任务栏），
+    /// 兜底才看当前前台窗口；两边都指向自己时报错，而不是默默录到自己。
+    /// </summary>
+    private static IntPtr WindowTarget()
+    {
+        // 1) 缓存里最近一个外部前台窗口（最准：就是用户切面板之前那个）
+        IntPtr hwnd = ForegroundAppCache.LastExternal?.Hwnd ?? IntPtr.Zero;
+        if (hwnd != IntPtr.Zero && (!Win32.IsWindow(hwnd) || Win32.IsIconic(hwnd))) hwnd = IntPtr.Zero;
+
+        // 2) 还没有记录（刚启动就点录屏）：按 z 序找最上面的外部窗口
+        if (hwnd == IntPtr.Zero) hwnd = WindowFinder.TopExternal();
+
+        // 3) 兜底才用当前前台窗口
+        if (hwnd == IntPtr.Zero) hwnd = Win32.GetForegroundWindow();
+
+        if (hwnd == IntPtr.Zero || ForegroundApp.IsOwnWindow(hwnd))
+            throw new InvalidOperationException("没有可录的前台窗口：切到要录的窗口再试一次");
+
+        return hwnd;
     }
 
     // ============ 倒计时 ============
@@ -688,7 +833,8 @@ internal static class RecordSession
         {
             if (plan.Format == RecordFormat.Gif)
             {
-                string palette = TempPath("png");
+                // 调色板放在成品旁边（同一个会话目录，跟着会话一起清掉）
+                string palette = Path.ChangeExtension(output, ".palette.png");
                 int clarity = RecordOptions.AnimatedClarityHeight(plan.Options.AnimatedClarity);
                 try
                 {
@@ -781,12 +927,6 @@ internal static class RecordSession
 
     // ============ 文件 ============
 
-    /// <summary>录制缓存目录（与 <see cref="RecordRecovery"/> 共用同一个，恢复残片时才找得到）。</summary>
-    private static string TempDir => RecordRecovery.TempDir;
-
-    private static string TempPath(string extension) =>
-        Path.Combine(TempDir, "rec-" + IdFactory.ShortId() + "." + extension);
-
     /// <summary>
     /// 把录好的分片 MP4（+ 音轨）重新封装成普通 faststart MP4，**带渲染进度对话框**。
     /// </summary>
@@ -799,11 +939,12 @@ internal static class RecordSession
     /// 返回成品路径；返回空串 = 用户选了「丢弃」（调用方把这轮录制整体扔掉）。
     /// 选「保留源文件」或没有界面时沿用分片 MP4——它本身是完整的，别为了「格式更好」把已经录到的东西丢了。
     /// </para>
+    /// <para>中间产物都写在<paramref name="dir"/>（这次录制的会话目录）里，跟着会话一起被清掉。</para>
     /// </remarks>
-    private static string FinalizeWithProgress(string ffmpeg, string temp, Int32Rect area, int durationMs,
-        RecordPlan plan, IReadOnlyList<string> trackPaths, IReadOnlyList<int> trackGains)
+    private static string FinalizeWithProgress(string ffmpeg, string dir, string temp, Int32Rect area,
+        int durationMs, RecordPlan plan, IReadOnlyList<string> trackPaths, IReadOnlyList<int> trackGains)
     {
-        string final = Path.Combine(TempDir, "rec-" + IdFactory.ShortId() + ".final.mp4");
+        string final = Path.Combine(dir, "final.mp4");
 
         var steps = new List<RecordRenderStep>
         {
@@ -817,7 +958,7 @@ internal static class RecordSession
 
         // 「后期处理 → 进度条」要等录完才知道总时长，所以放在收尾之后单独过一遍
         // （见 RecordPlan.ProgressBarArgs；播放时间那一档是边录边画的，不进这一步）。
-        string bar = Path.Combine(TempDir, "rec-" + IdFactory.ShortId() + ".bar.mp4");
+        string bar = Path.Combine(dir, "bar.mp4");
         bool progressBar = plan.Options.PostProcessing && plan.Options.PostProcessingProgressBar;
         if (progressBar)
         {
@@ -829,7 +970,7 @@ internal static class RecordSession
             });
         }
 
-        var outcome = RecordRenderRunner.Run(ffmpeg, TempDir, area, durationMs, steps);
+        var outcome = RecordRenderRunner.Run(ffmpeg, temp, area, durationMs, steps);
 
         string produced = progressBar && File.Exists(bar) && new FileInfo(bar).Length > 0 ? bar : final;
         if (outcome.Ok && File.Exists(produced) && new FileInfo(produced).Length > 0)
@@ -861,16 +1002,6 @@ internal static class RecordSession
         if (audio == null) return;
 
         foreach (var track in audio.Tracks) DeleteFile(track.Path);
-    }
-
-    /// <summary>清掉上一次没删干净的临时文件（进程被杀 / 断电）。</summary>
-    private static void CleanTemp()
-    {
-        foreach (string file in Directory.EnumerateFiles(TempDir))
-        {
-            try { File.Delete(file); }
-            catch (Exception ex) { AppLog.Warn("CapturePro.Record", "清理录制缓存失败：" + ex.Message); }
-        }
     }
 
     private static void DeleteFile(string path)

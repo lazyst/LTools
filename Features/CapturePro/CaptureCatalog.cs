@@ -329,6 +329,9 @@ internal static class CaptureCatalog
         }
     }
 
+    /// <summary>录屏 / 裁剪成品的扩展名归一：只认 <c>gif</c> / <c>apng</c> / <c>webp</c> / <c>mp4</c>，其余当 mp4。</summary>
+    public static string NormalizeRecordExtension(string? extension) => NormalizeExtension(extension);
+
     private static string NormalizeExtension(string? extension)
     {
         string ext = (extension ?? "").Trim().ToLowerInvariant();

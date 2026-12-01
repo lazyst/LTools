@@ -117,11 +117,12 @@ public partial class RecordTrimWindow : Window
         };
         _openWatchdog.Start();
 
-        // 时长 / 音轨：记录里有就用记录的，没有才去问 ffmpeg（可能要一两百毫秒）
-        if (_durationMs <= 0) _durationMs = RecordTrimSession.DurationOf(_entry);
+        // 时长 / 音轨：以文件为准（历史里记的可能是「帧数 ÷ 帧率」，抓帧掉过帧时比文件长）
+        var media = RecordTrimSession.Probe(_entry);
+        if (_durationMs <= 0) _durationMs = media.DurationMs > 0 ? media.DurationMs : _entry.DurationMs;
         if (_durationMs <= 0) _durationMs = 1000;
 
-        _hasAudio = RecordTrimSession.HasAudio(_entry);
+        _hasAudio = media.HasAudio;
         _canExport = true;
 
         _startMs = 0;
@@ -373,14 +374,23 @@ public partial class RecordTrimWindow : Window
 
     private void SaveAs_Click(object sender, RoutedEventArgs e)
     {
+        // 保存格式跟随源记录：动图记录的成品不能落成 .mp4
+        string extension = RecordTrimSession.ExtensionOf(_entry);
+
         var dialog = new SaveFileDialog
         {
             Title = "保存裁剪结果",
-            Filter = "MP4 视频 (*.mp4)|*.mp4",
-            DefaultExt = ".mp4",
+            Filter = extension switch
+            {
+                "gif" => "GIF 动图 (*.gif)|*.gif",
+                "apng" => "APNG 动图 (*.apng)|*.apng",
+                "webp" => "WebP 动图 (*.webp)|*.webp",
+                _ => "MP4 视频 (*.mp4)|*.mp4",
+            },
+            DefaultExt = "." + extension,
             AddExtension = true,
             OverwritePrompt = true,
-            FileName = RecordTrimSession.BaseName(_entry) + "-裁剪.mp4",
+            FileName = RecordTrimSession.BaseName(_entry) + "-裁剪." + extension,
             InitialDirectory = CaptureCatalog.RecordsDir,
         };
 
@@ -409,7 +419,8 @@ public partial class RecordTrimWindow : Window
         var range = Range;
         bool hasAudio = _hasAudio;
 
-        string output = destination ?? RecordTrimSession.TempOutput();
+        string output = destination
+            ?? RecordTrimSession.TempOutput(RecordTrimSession.ExtensionOf(_entry));
         SetBusy(true);
 
         System.Threading.Tasks.Task.Run(() =>
@@ -426,7 +437,8 @@ public partial class RecordTrimWindow : Window
             }
             catch (Exception) { /* 窗口已经关了：用主屏 */ }
 
-            bool ok = RecordTrimSession.Export(_entry, output, range, hasAudio, out string error, anchor);
+            bool ok = RecordTrimSession.Export(_entry, output, range, hasAudio, out string error, anchor,
+                AppState.Record.LoopAnimated);
 
             Dispatcher.BeginInvoke(() =>
             {

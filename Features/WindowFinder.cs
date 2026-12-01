@@ -113,4 +113,53 @@ internal static class WindowFinder
         if (hasClass) return $"类名为 {className}";
         return "任意窗口";
     }
+
+    /// <summary>
+    /// 最上面的**外部**顶层窗口（z 序第一个）：跳过本进程、不可见、最小化、DWM 隐身、桌面 / 任务栏。
+    /// 「窗口」录制在前台就是 LTools 自己时的兜底；找不到返回 <see cref="IntPtr.Zero"/>。
+    /// </summary>
+    public static IntPtr TopExternal()
+    {
+        uint self = (uint)Environment.ProcessId;
+        IntPtr best = IntPtr.Zero;
+
+        Win32.EnumWindows((hwnd, _) =>
+        {
+            if (!AcceptableExternalWindow(IsOwnProcess(hwnd, self), Win32.IsWindowVisible(hwnd),
+                    Win32.IsIconic(hwnd), IsCloaked(hwnd), GetClass(hwnd)))
+                return true;
+
+            best = hwnd;
+            return false;
+        }, IntPtr.Zero);
+
+        return best;
+    }
+
+    /// <summary>外部窗口候选判定（纯函数，自检直接断言）。</summary>
+    internal static bool AcceptableExternalWindow(bool ownProcess, bool visible, bool minimized,
+        bool cloaked, string? className) =>
+        !ownProcess && visible && !minimized && !cloaked
+        && !string.IsNullOrWhiteSpace(className) && !ForegroundApp.IsShellClassName(className!);
+
+    /// <summary>句柄是否属于本进程。</summary>
+    internal static bool IsOwnProcess(IntPtr hwnd, uint selfPid)
+    {
+        Win32.GetWindowThreadProcessId(hwnd, out uint pid);
+        return pid != 0 && pid == selfPid;
+    }
+
+    /// <summary>DWM 的「隐身」标记：<c>IsWindowVisible</c> 为 true 但画面上不存在。</summary>
+    public static bool IsCloaked(IntPtr hwnd)
+    {
+        try
+        {
+            return Win32.DwmGetWindowAttributeInt(hwnd, Win32.DwmwaCloaked,
+                out int cloaked, sizeof(int)) == 0 && cloaked != 0;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
 }

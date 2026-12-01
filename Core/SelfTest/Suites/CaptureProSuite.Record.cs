@@ -4,6 +4,7 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using LTools.Core;
 using LTools.Features;
 using LTools.Features.CapturePro;
 using LTools.Views.CapturePro;
@@ -405,6 +406,109 @@ internal static partial class CaptureProSuite
     }
 
     /// <summary>
+    /// 录制缓存的目录约定：恢复只认会话里的 <c>video.mp4</c> 与老布局的 <c>rec-&lt;hex&gt;.mp4</c>；
+    /// 裁剪 / 转格式的临时文件绝不能当成「上次中断的录屏」。
+    /// </summary>
+    private static void RecordRecoveryWhitelist()
+    {
+        string root = Path.Combine("cache", "record");
+
+        Check.True(RecordRecovery.IsRecoverableFragment(Path.Combine(root, "rec-abc123def456", "video.mp4")),
+            "会话目录里的分片要恢复");
+        Check.True(RecordRecovery.IsRecoverableFragment(Path.Combine(root, "rec-abc123def456.mp4")),
+            "老布局留在根上的分片也认");
+
+        Check.False(RecordRecovery.IsRecoverableFragment(Path.Combine(root, "rec-abc123def456", "final.mp4")),
+            "收尾中间产物不是残片");
+        Check.False(RecordRecovery.IsRecoverableFragment(Path.Combine(root, "rec-abc123def456", "bar.mp4")),
+            "进度条中间产物不是残片");
+        Check.False(RecordRecovery.IsRecoverableFragment(Path.Combine(root, "rec-abc123def456", "audio-mic.wav")),
+            "音轨不是残片");
+        Check.False(RecordRecovery.IsRecoverableFragment(Path.Combine(root, "rec-abc123def456.mp4.fixed.mp4")),
+            "重封装结果不是残片");
+        Check.False(RecordRecovery.IsRecoverableFragment(Path.Combine(RecordRecovery.RenderDir, "trim-abc123.mp4")),
+            "渲染临时目录的文件一律不恢复");
+        Check.False(RecordRecovery.IsRecoverableFragment(null), "空路径不算");
+    }
+
+    /// <summary>
+    /// 磁盘余量门槛与体积粗估：阈值要有序，估算要随质量 / 分辨率 / 帧率单调。
+    /// </summary>
+    private static void RecordStorageBudget()
+    {
+        Check.True(RecordStorage.StopFreeBytes < RecordStorage.MinFreeBytes,
+            "自动停止线要低于开录门槛（否则刚开录就停）");
+        Check.True(RecordStorage.MinFreeBytes < RecordStorage.WarnFreeBytes, "提示线要高于开录门槛");
+
+        int low = RecordStorage.EstimatedMbPerMinute(50, 1080, 30);
+        int mid = RecordStorage.EstimatedMbPerMinute(80, 1080, 30);
+        int high = RecordStorage.EstimatedMbPerMinute(95, 1080, 30);
+        Check.True(low < mid && mid < high, $"质量越高体积越大（{low} / {mid} / {high}）");
+
+        Check.True(RecordStorage.EstimatedMbPerMinute(80, 720, 30) < mid, "分辨率越低体积越小");
+        Check.True(RecordStorage.EstimatedMbPerMinute(80, 1080, 60) > mid, "帧率越高体积越大");
+
+        Check.Equal(0, RecordStorage.MinutesLeft(0, 80, 1080, 30), "余量未知时不给分钟数");
+        Check.True(RecordStorage.MinutesLeft(RecordStorage.WarnFreeBytes, 80, 1080, 30) > 0,
+            "有余量就能算出还能录几分钟");
+    }
+
+    /// <summary>
+    /// 「窗口」录制的目标判定：自己的窗口 / 桌面 / 任务栏 / 隐身窗口都不算外部前台窗口。
+    /// </summary>
+    private static void RecordWindowTarget()
+    {
+        Check.True(ForegroundAppCache.IsExternalTarget(false, "Chrome_WidgetWin_1"), "普通程序窗口可以录");
+        Check.False(ForegroundAppCache.IsExternalTarget(true, "Chrome_WidgetWin_1"), "自己的窗口不能当目标");
+        Check.False(ForegroundAppCache.IsExternalTarget(false, "Shell_TrayWnd"), "任务栏不算");
+        Check.False(ForegroundAppCache.IsExternalTarget(false, "Progman"), "桌面不算");
+        Check.False(ForegroundAppCache.IsExternalTarget(false, ""), "没类名的不算");
+
+        Check.True(WindowFinder.AcceptableExternalWindow(false, true, false, false, "Notepad"),
+            "本来就能录：外部、可见、没最小化、没隐身");
+        Check.False(WindowFinder.AcceptableExternalWindow(true, true, false, false, "Notepad"),
+            "自己的进程不算");
+        Check.False(WindowFinder.AcceptableExternalWindow(false, false, false, false, "Notepad"),
+            "不可见不算");
+        Check.False(WindowFinder.AcceptableExternalWindow(false, true, true, false, "Notepad"),
+            "最小化不算");
+        Check.False(WindowFinder.AcceptableExternalWindow(false, true, false, true, "Notepad"),
+            "DWM 隐身不算");
+        Check.False(WindowFinder.AcceptableExternalWindow(false, true, false, false, "WorkerW"),
+            "桌面壳窗口不算");
+    }
+
+    /// <summary>
+    /// 动图记录的裁剪：输出仍是原格式（GIF 两遍调色板 / APNG / WebP 同族编码器），不再一律 mp4。
+    /// </summary>
+    private static void RecordAnimatedTrim()
+    {
+        var range = new TrimRange(0, 2000, 2.0);
+
+        string gif = string.Join(" ", RecordTrim.AnimatedExportArgs("in.gif", "out.gif", RecordFormat.Gif, range));
+        Check.True(gif.Contains("palettegen", StringComparison.Ordinal), "GIF 走两遍调色板");
+        Check.True(gif.Contains("paletteuse", StringComparison.Ordinal), "GIF 用调色板上色");
+        Check.True(gif.Contains("-an", StringComparison.Ordinal), "动图没有音轨");
+        Check.True(gif.Contains("-t", StringComparison.Ordinal), "输出侧 -t 收口");
+        Check.True(gif.Contains("trim=start=0:end=2", StringComparison.Ordinal),
+            "用 trim 滤镜取区间（动图解封装器 seek 之后会坏）");
+        Check.False(gif.Contains("-ss", StringComparison.Ordinal), "不用输入侧 -ss");
+
+        string webp = string.Join(" ", RecordTrim.AnimatedExportArgs(
+            "in.webp", "out.webp", RecordFormat.Webp, range));
+        Check.True(webp.Contains("libwebp_anim", StringComparison.Ordinal), "WebP 用动图编码器");
+
+        string apng = string.Join(" ", RecordTrim.AnimatedExportArgs(
+            "in.apng", "out.apng", RecordFormat.Apng, range));
+        Check.True(apng.Contains("apng", StringComparison.Ordinal), "APNG 用 apng 编码器");
+
+        Check.Equal("gif", CaptureCatalog.NormalizeRecordExtension("GIF"), "扩展名归一认大小写");
+        Check.Equal("mp4", CaptureCatalog.NormalizeRecordExtension("mkv"), "认不出的当 mp4");
+        Check.Equal("webp", RecordTrimSession.ExtensionOf(new CaptureEntry { File = "records/x.WEBP" }),
+            "裁剪输出跟随源记录格式");
+    }
+
+    /// <summary>
     /// 暂停不计时 + 采集历史里录屏条目的形状 / 文案。
     /// 计时断言只比「墙钟 − 活动时长 ≥ 暂停时长」，不给机器快慢留坑。
     /// </summary>
@@ -442,6 +546,14 @@ internal static partial class CaptureProSuite
         controller.Stop();
         Check.True(controller.Finished, "点完成后就结束");
         Check.False(controller.Cancelled, "完成 != 取消");
+        Check.Equal("", controller.StopReason, "用户点的停止没有原因（结果提示不用多一句）");
+
+        // 自动停止（磁盘快满）：带上原因，界面据此说明「为什么自己停了」
+        var stopped = new RecordController();
+        stopped.Start();
+        stopped.StopWithReason("磁盘快满了");
+        Check.Equal("磁盘快满了", stopped.StopReason, "自动停止带原因");
+        Check.True(stopped.Finished, "带原因同样算结束");
 
         // 采集历史的录屏条目
         var record = new CaptureEntry

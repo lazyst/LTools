@@ -46,6 +46,19 @@ internal sealed class RecordEngine
     private Stream? _input;
     private volatile string? _error;
 
+    /// <summary>抓帧连续失败的次数：前几帧当作瞬时抖动补上一帧，别为一次失败丢掉整段。</summary>
+    private int _grabFailures;
+
+    private const int MaxGrabFailures = 10;
+
+    /// <summary>上次查磁盘余量的时刻（每 5s 一次，别每帧都问系统）。</summary>
+    private long _diskCheckedAt;
+    private int _diskWarned;
+
+    /// <summary>跟随鼠标时缩放的目标位图 / 画笔：尺寸不变就复用（以前每帧新建，4K 下光分配就受不了）。</summary>
+    private System.Drawing.Bitmap? _scaleTarget;
+    private System.Drawing.Graphics? _scaleGraphics;
+
     /// <summary>装箱的 <see cref="Int32Rect"/>：引用赋值是原子的，跨线程读不会读到半截。</summary>
     private volatile object? _currentArea;
 
@@ -108,16 +121,23 @@ internal sealed class RecordEngine
     /// </remarks>
     public bool Run()
     {
-        if (TryRunOnce(_encoder)) return true;
+        try
+        {
+            if (TryRunOnce(_encoder)) return true;
 
-        if (!RecordEncoders.IsHardware(_encoder) || Frames > 0 || _controller.Finished) return false;
+            if (!RecordEncoders.IsHardware(_encoder) || Frames > 0 || _controller.Finished) return false;
 
-        string fallback = RecordEncoders.Fallback(_encoder);
-        AppLog.Warn("CapturePro.Record", $"{_encoder} 打不开（{_error}），改用 {fallback} 重录");
+            string fallback = RecordEncoders.Fallback(_encoder);
+            AppLog.Warn("CapturePro.Record", $"{_encoder} 打不开（{_error}），改用 {fallback} 重录");
 
-        Reset();
-        _encoder = fallback;
-        return TryRunOnce(fallback);
+            Reset();
+            _encoder = fallback;
+            return TryRunOnce(fallback);
+        }
+        finally
+        {
+            DisposeScaler();
+        }
     }
 
     private void Reset()
@@ -204,6 +224,8 @@ internal sealed class RecordEngine
 
         while (!_controller.Finished)
         {
+            CheckDisk();
+
             if (_controller.IsPaused)
             {
                 Thread.Sleep(40);
@@ -226,7 +248,18 @@ internal sealed class RecordEngine
                 if (next.Width >= 2 && next.Height >= 2) rect = next;
             }
 
-            if (!Grab(buffer, width, height, rect)) return;
+            if (!Grab(buffer, width, height, rect))
+            {
+                // 抓帧瞬时失败（切换分辨率 / 驱动抖动）：缓冲区里还是上一帧，当作补帧继续；
+                // 连续失败太多才判这一轮失败——别为了一次抖动丢掉整段录制。
+                if (++_grabFailures > MaxGrabFailures) return;
+                _error = null;
+            }
+            else
+            {
+                _grabFailures = 0;
+            }
+
             _currentArea = rect;
 
             // 摄像头画中画 + 键鼠特效都画在这一份帧上，再整帧交给编码器
@@ -270,38 +303,32 @@ internal sealed class RecordEngine
         try
         {
             using var captured = FrameSource(rect);
-            System.Drawing.Bitmap? resized = captured.Width == width && captured.Height == height
-                ? null
-                : Resize(captured, width, height);
+
+            // 尺寸一致就用抓到的这张（它归 using 管）；不一致才缩到复用的目标位图上（别 dispose）
+            var bitmap = captured.Width == width && captured.Height == height
+                ? captured
+                : ScaleInto(captured, width, height);
+
+            var box = new System.Drawing.Rectangle(0, 0, width, height);
+            var data = bitmap.LockBits(box, ImageLockMode.ReadOnly,
+                System.Drawing.Imaging.PixelFormat.Format32bppArgb);
 
             try
             {
-                var bitmap = resized ?? captured;
-                var box = new System.Drawing.Rectangle(0, 0, width, height);
-                var data = bitmap.LockBits(box, ImageLockMode.ReadOnly,
-                    System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-
-                try
+                int stride = width * 4;
+                if (data.Stride == stride)
                 {
-                    int stride = width * 4;
-                    if (data.Stride == stride)
-                    {
-                        Marshal.Copy(data.Scan0, buffer, 0, buffer.Length);
-                    }
-                    else
-                    {
-                        for (int y = 0; y < height; y++)
-                            Marshal.Copy(IntPtr.Add(data.Scan0, y * data.Stride), buffer, y * stride, stride);
-                    }
+                    Marshal.Copy(data.Scan0, buffer, 0, buffer.Length);
                 }
-                finally
+                else
                 {
-                    bitmap.UnlockBits(data);
+                    for (int y = 0; y < height; y++)
+                        Marshal.Copy(IntPtr.Add(data.Scan0, y * data.Stride), buffer, y * stride, stride);
                 }
             }
             finally
             {
-                resized?.Dispose();
+                bitmap.UnlockBits(data);
             }
 
             return true;
@@ -313,18 +340,52 @@ internal sealed class RecordEngine
         }
     }
 
-    /// <summary>等比拉伸到成品尺寸（只在跟随鼠标跨显示器 / 选区比屏幕大时用）。</summary>
-    private static System.Drawing.Bitmap Resize(System.Drawing.Bitmap source, int width, int height)
+    /// <summary>
+    /// 等比拉伸到成品尺寸（只在跟随鼠标跨显示器 / 选区比屏幕大时用）。
+    /// 目标位图与画笔按尺寸复用：以前每帧新建，4K 选区下光分配 + 建 Graphics 就够呛。
+    /// </summary>
+    private System.Drawing.Bitmap ScaleInto(System.Drawing.Bitmap source, int width, int height)
     {
-        var target = new System.Drawing.Bitmap(width, height,
-            System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        if (_scaleTarget == null || _scaleGraphics == null
+            || _scaleTarget.Width != width || _scaleTarget.Height != height)
+        {
+            DisposeScaler();
+            _scaleTarget = new System.Drawing.Bitmap(width, height,
+                System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            _scaleGraphics = System.Drawing.Graphics.FromImage(_scaleTarget);
+            _scaleGraphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;
+            _scaleGraphics.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighSpeed;
+        }
 
-        using var graphics = System.Drawing.Graphics.FromImage(target);
-        graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;
-        graphics.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighSpeed;
-        graphics.DrawImage(source, new System.Drawing.Rectangle(0, 0, width, height));
+        _scaleGraphics.DrawImage(source, new System.Drawing.Rectangle(0, 0, width, height));
+        return _scaleTarget;
+    }
 
-        return target;
+    private void DisposeScaler()
+    {
+        try { _scaleGraphics?.Dispose(); } catch { /* 已经释放 */ }
+        try { _scaleTarget?.Dispose(); } catch { /* 已经释放 */ }
+        _scaleGraphics = null;
+        _scaleTarget = null;
+    }
+
+    /// <summary>
+    /// 每 5s 查一次磁盘余量：低于硬线就主动收尾（剩下的交给 RecordSession 抢救 / 保存），
+    /// 别等到 ffmpeg 写失败才发现——那时候连收尾空间都没有。
+    /// </summary>
+    private void CheckDisk()
+    {
+        long now = Environment.TickCount64;
+        if (now - _diskCheckedAt < 5000) return;
+        _diskCheckedAt = now;
+
+        long free = RecordStorage.FreeBytes(AppPaths.DataRoot);
+        if (free <= 0 || free >= RecordStorage.StopFreeBytes) return;
+
+        _controller.StopWithReason("磁盘快满了");
+        if (Interlocked.Exchange(ref _diskWarned, 1) == 0)
+            AppLog.Warn("CapturePro.Record",
+                $"录制中磁盘只剩 {free / (1024 * 1024)} MB，已主动停止并保存已录内容");
     }
 
     private bool Write(byte[] buffer)

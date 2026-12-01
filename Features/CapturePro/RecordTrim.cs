@@ -160,6 +160,77 @@ internal static class RecordTrim
         return args;
     }
 
+    /// <summary>
+    /// 动图记录（GIF / APNG / WebP）的裁剪 / 倍速导出：**输出仍是原格式**。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 用 <c>trim</c> 滤镜在**解码之后**取区间，不用输入侧 <c>-ss</c>：
+    /// 动图的解封装器（webp / apng）seek 之后帧时间戳会乱，<c>libwebp_anim</c> 会直接报
+    /// “Cannot allocate memory” 并且一个字节都不写（实测）。<c>setpts</c> 再压缩时间轴
+    /// （<c>1.0x</c> 只把起点归零），输出侧 <c>-t</c> 收口；动图没有音轨，一律 <c>-an</c>。
+    /// </para>
+    /// <para>
+    /// GIF 走一条命令里的两遍调色板（<c>split</c> → <c>palettegen</c> → <c>paletteuse</c>）：
+    /// 调色板取自**裁剪后的那一段**，比先转 mp4 再转回来少一次有损。
+    /// APNG / WebP 用同族编码器（<c>apng</c> / <c>libwebp_anim</c>）。
+    /// </para>
+    /// </remarks>
+    public static IReadOnlyList<string> AnimatedExportArgs(string input, string output, RecordFormat format,
+        TrimRange range, bool loop = true)
+    {
+        var args = new List<string>
+        {
+            "-y", "-hide_banner", "-loglevel", "error", "-nostats",
+            "-i", input,
+            "-an",
+            "-t", Seconds(range.OutputMs / 1000.0),
+        };
+
+        var chain = new List<string>
+        {
+            $"trim=start={Seconds(range.StartMs / 1000.0)}:end={Seconds(range.EndMs / 1000.0)}",
+        };
+
+        chain.Add(Math.Abs(range.Speed - 1.0) > 0.0001
+            ? string.Create(CultureInfo.InvariantCulture,
+                $"setpts=(PTS-STARTPTS)/{range.Speed.ToString("0.####", CultureInfo.InvariantCulture)}")
+            : "setpts=PTS-STARTPTS");
+
+        string pre = string.Join(",", chain) + ",";
+
+        if (format == RecordFormat.Gif)
+        {
+            args.AddRange(new[]
+            {
+                "-filter_complex",
+                $"[0:v]{pre}split[a][b];[a]palettegen=stats_mode=diff[p];"
+                + "[b][p]paletteuse=dither=sierra2_4a:diff_mode=rectangle",
+                "-loop", loop ? "0" : "1",
+                output,
+            });
+            return args;
+        }
+
+        args.AddRange(new[] { "-vf", string.Join(",", chain) });
+
+        if (format == RecordFormat.Apng)
+        {
+            args.AddRange(new[] { "-plays", loop ? "0" : "1", "-c:v", "apng" });
+        }
+        else
+        {
+            args.AddRange(new[]
+            {
+                "-c:v", "libwebp_anim", "-lossless", "0", "-q:v", "75",
+                "-loop", loop ? "0" : "1",
+            });
+        }
+
+        args.Add(output);
+        return args;
+    }
+
     private static IEnumerable<string> Filters(IReadOnlyList<double> chain)
     {
         foreach (double factor in chain)
