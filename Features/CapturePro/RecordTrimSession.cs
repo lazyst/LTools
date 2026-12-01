@@ -193,7 +193,15 @@ internal static class RecordTrimSession
 
     /// <summary>采集历史里的一条记录（导出成功后登记，让裁剪结果也能在历史里找到）。</summary>
     /// <returns>成品在采集历史里的路径；登记失败返回 null（临时文件保持原样）。</returns>
-    public static string? Remember(CaptureEntry source, string tempFile, TrimRange range)
+    public static string? Remember(CaptureEntry source, string tempFile, TrimRange range) =>
+        RememberFile(tempFile, "录屏 · 裁剪", source.Width, source.Height, range.OutputMs);
+
+    /// <summary>
+    /// 把任意成品登记进采集历史：时长 / 尺寸以**文件**为准，读不出来才用调用方给的估算值。
+    /// </summary>
+    /// <param name="action">来源栏上的动作（<c>录屏 · 裁剪</c> / <c>录屏 · 合并</c>）。</param>
+    public static string? RememberFile(string tempFile, string action,
+        int fallbackWidth = 0, int fallbackHeight = 0, int fallbackDurationMs = 0)
     {
         try
         {
@@ -204,18 +212,18 @@ internal static class RecordTrimSession
                 ? RecordProbe.Read(ffmpeg, tempFile)
                 : RecordMediaInfo.Empty;
 
-            int durationMs = info.DurationMs > 0 ? info.DurationMs : range.OutputMs;
-            int width = info.HasVideo ? info.Width : source.Width;
-            int height = info.HasVideo ? info.Height : source.Height;
+            int durationMs = info.DurationMs > 0 ? info.DurationMs : Math.Max(0, fallbackDurationMs);
+            int width = info.HasVideo ? info.Width : fallbackWidth;
+            int height = info.HasVideo ? info.Height : fallbackHeight;
 
-            var entry = CaptureCatalog.CreateRecord(width, height, "录屏 · 裁剪", extension,
+            var entry = CaptureCatalog.CreateRecord(width, height, action, extension,
                 durationMs, tempFile, null);
 
             return entry == null ? null : CaptureCatalog.FilePath(entry);
         }
         catch (Exception ex)
         {
-            AppLog.Warn("CapturePro.Trim", "登记裁剪结果失败：" + ex.Message);
+            AppLog.Warn("CapturePro.Trim", "登记" + action + "结果失败：" + ex.Message);
             return null;
         }
     }

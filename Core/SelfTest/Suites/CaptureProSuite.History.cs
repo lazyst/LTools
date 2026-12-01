@@ -178,6 +178,15 @@ internal static partial class CaptureProSuite
         Check.Equal("a", picked[0].Id, "先取最新的那条");
         Check.Equal("c", picked[1].Id, "再取较旧的");
 
+        // 合并：只认录屏，且至少两条
+        var secondRecord = Entry("e", CaptureCatalog.KindRecord, "录屏", "2026-10-02T08:00:00");
+        var withTwoRecords = new List<CaptureEntry> { shot, record, secondRecord };
+        var twoRecords = new HashSet<string>(StringComparer.Ordinal) { "c", "e" };
+        Check.Equal(2, CaptureHistoryPaging.RecordCount(withTwoRecords, twoRecords), "数出选中的两条录屏");
+        Check.True(CaptureHistoryPaging.AnyMergeable(withTwoRecords, twoRecords), "两条录屏可以合并");
+        Check.False(CaptureHistoryPaging.AnyMergeable(all, onlyRecordSelected), "只有一条录屏不能合并");
+        Check.False(CaptureHistoryPaging.AnyMergeable(all, imageSelected), "只有图片时不能合并");
+
         // ============ 压到几块屏（照上游 record.displays.size()） ============
         var screens = new (int Left, int Top, int Width, int Height)[]
         {

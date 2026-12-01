@@ -263,6 +263,14 @@ internal static class CaptureHistoryPaging
     public static bool AnyStitchable(IEnumerable<CaptureEntry> entries, ICollection<string> selected) =>
         entries.Any(entry => selected.Contains(entry.Id) && !entry.IsRecord);
 
+    /// <summary>选中项里有几条录屏（合并至少两条）。</summary>
+    public static int RecordCount(IEnumerable<CaptureEntry> entries, ICollection<string> selected) =>
+        entries.Count(entry => selected.Contains(entry.Id) && entry.IsRecord);
+
+    /// <summary>选中的录屏够不够合并。</summary>
+    public static bool AnyMergeable(IEnumerable<CaptureEntry> entries, ICollection<string> selected) =>
+        RecordCount(entries, selected) >= 2;
+
     /// <summary>按时间倒序取出选中的记录（批量动作要按这个顺序做）。</summary>
     public static List<CaptureEntry> Selected(IEnumerable<CaptureEntry> entries,
         ICollection<string> selected) =>

@@ -462,7 +462,137 @@ public partial class CaptureHistoryWindow
         pin.Click += (_, _) => PinSelected(selected);
         menu.Items.Add(pin);
 
+        int records = CaptureHistoryPaging.RecordCount(selected, _selected);
+        if (records > 0)
+        {
+            var merge = new MenuItem
+            {
+                Header = $"合并视频（{records} 条）",
+                IsEnabled = CaptureHistoryPaging.AnyMergeable(selected, _selected),
+            };
+            merge.Click += (_, _) => MergeSelected(selected);
+            menu.Items.Add(merge);
+        }
+
         return menu;
+    }
+
+    /// <summary>
+    /// 把选中的几条录屏接成一条：先探每路的时长 / 尺寸 / 音轨，再交给
+    /// <see cref="VideoCompiler"/> 拼命令、走同一套渲染进度窗，成功后登记进采集历史。
+    /// </summary>
+    private void MergeSelected(List<CaptureEntry> selected)
+    {
+        var records = selected.Where(entry => entry.IsRecord).ToList();
+        if (records.Count < 2)
+        {
+            ToastService.Show("合并至少要选两条录屏", "采集历史", 2200, ToastKind.warning);
+            return;
+        }
+
+        string? ffmpeg = RecordPlan.FindFfmpeg();
+        if (ffmpeg == null)
+        {
+            ToastService.Show("没找到 ffmpeg，合并跑不了", "采集历史", 2600, ToastKind.error);
+            return;
+        }
+
+        var paths = records.Select(CaptureCatalog.FilePath).ToList();
+        int count = records.Count;
+
+        // 渲染进度窗要摆在采集历史所在那块屏上（窗口只能在 UI 线程上问坐标）
+        Int32Rect anchor = default;
+        try { anchor = new Int32Rect((int)Left, (int)Top, (int)ActualWidth, (int)ActualHeight); }
+        catch (Exception) { /* 还没布局：让它自己居中 */ }
+
+        // 探片 / 拼命令 / 跑 ffmpeg 全在后台：进度窗要能在 UI 线程上刷新、接取消
+        System.Threading.Tasks.Task.Run(() =>
+        {
+            string? error = null;
+            string output = "";
+
+            try
+            {
+                output = RecordTrimSession.TempOutput("mp4");
+
+                var infos = paths.Select(path => RecordProbe.Read(ffmpeg, path)).ToList();
+                int broken = infos.FindIndex(info => !info.HasVideo);
+                if (broken >= 0)
+                {
+                    error = "这条录屏读不出来（文件可能不在了）：" + Path.GetFileName(paths[broken]);
+                    return;
+                }
+
+                // 统一到最大的一块画布 + 最快的那个帧率（只缩不放，尽量不糊）
+                int width = infos.Max(info => info.Width);
+                int height = infos.Max(info => info.Height);
+                int fps = RecordPlan.NormalizeFps((int)Math.Round(infos.Max(info => info.Fps)));
+
+                var job = new VideoJob
+                {
+                    Kind = VideoTaskKind.Merge,
+                    Inputs = paths,
+                    DurationsMs = infos.Select(info => info.DurationMs).ToList(),
+                    HasAudio = infos.Select(info => info.HasAudio).ToList(),
+                    Target = RecordFormat.Mp4,
+                    Width = width,
+                    Height = height,
+                    Fps = fps,
+                    Output = output,
+                };
+
+                if (job.MissingInput() is { } missing)
+                {
+                    error = "原片不在了：" + Path.GetFileName(missing);
+                    return;
+                }
+
+                var outcome = RecordRenderRunner.Run(ffmpeg, Path.GetDirectoryName(paths[0]) ?? output,
+                    anchor, job.SourceMs, VideoCompiler.Compile(job));
+
+                if (!outcome.Ok)
+                {
+                    try { File.Delete(job.PartPath); } catch { /* 没有就算了 */ }
+
+                    if (!outcome.Discarded && !outcome.Cancelled)
+                        error = "合并没有完成：" + outcome.Error;
+
+                    return;
+                }
+
+                if (!File.Exists(job.PartPath) || new FileInfo(job.PartPath).Length == 0)
+                {
+                    try { File.Delete(job.PartPath); } catch { /* 没有就算了 */ }
+                    error = "合并结果为空";
+                    return;
+                }
+
+                File.Move(job.PartPath, output, true);
+
+                if (RecordTrimSession.RememberFile(output, "录屏 · 合并", width, height, job.OutputMs) == null)
+                    error = "合并完成但没能登记进历史，文件在：" + output;
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("CapturePro.History", "合并录屏失败：" + ex.Message);
+                error = "合并失败：" + ex.Message;
+
+                try { if (output.Length > 0) File.Delete(output + ".part.mp4"); } catch { /* 没有就算了 */ }
+            }
+
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (error != null)
+                {
+                    ToastService.Show(error, "采集历史", 4200,
+                        error.StartsWith("合并完成但", StringComparison.Ordinal) ? ToastKind.warning : ToastKind.error);
+                    return;
+                }
+
+                Reload();
+                ToastService.Show($"已合并 {count} 条录屏", "采集历史", 2000);
+            }));
+        });
     }
 
     private void StitchSelected(List<CaptureEntry> selected)

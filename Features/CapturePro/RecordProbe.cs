@@ -8,8 +8,8 @@ using LTools.Core;
 
 namespace LTools.Features.CapturePro;
 
-/// <summary>一个视频文件能被读出来的事实：尺寸 / 时长 / 有没有音轨。</summary>
-internal sealed record RecordMediaInfo(int Width, int Height, int DurationMs, bool HasAudio)
+/// <summary>一个视频文件能被读出来的事实：尺寸 / 时长 / 有没有音轨 / 帧率。</summary>
+internal sealed record RecordMediaInfo(int Width, int Height, int DurationMs, bool HasAudio, double Fps = 0)
 {
     public static readonly RecordMediaInfo Empty = new(0, 0, 0, false);
 
@@ -39,6 +39,9 @@ internal static class RecordProbe
     private static readonly Regex VideoSizeRe = new(
         @"Video:.*?(\d{2,5})x(\d{2,5})", RegexOptions.CultureInvariant);
 
+    private static readonly Regex FpsRe = new(
+        @"(\d+(?:\.\d+)?)\s*fps", RegexOptions.CultureInvariant);
+
     /// <summary>读一个文件的时长 / 尺寸 / 音轨；读不出来返回 <see cref="RecordMediaInfo.Empty"/>。</summary>
     public static RecordMediaInfo Read(string ffmpeg, string path) =>
         TryParse(RunInfo(ffmpeg, path), out var info) ? info : RecordMediaInfo.Empty;
@@ -55,8 +58,20 @@ internal static class RecordProbe
         if (!int.TryParse(size.Groups[2].Value, out int height)) return false;
         if (width < 2 || height < 2) return false;
 
-        info = new RecordMediaInfo(width, height, ParseDurationMs(text), HasAudioStream(text));
+        info = new RecordMediaInfo(width, height, ParseDurationMs(text), HasAudioStream(text), ParseFps(text));
         return true;
+    }
+
+    /// <summary>帧率（<c>…, 30 fps, 30 tbr, …</c>）；解析不出 / 明显离谱返回 0。</summary>
+    public static double ParseFps(string? output)
+    {
+        var fps = FpsRe.Match(output ?? "");
+        if (!fps.Success) return 0;
+
+        return double.TryParse(fps.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture,
+                   out double value) && value > 0.5 && value < 1000
+            ? value
+            : 0;
     }
 
     /// <summary>只读时长（毫秒）：没有 Duration 行 / 是 <c>N/A</c> 都返回 0。</summary>

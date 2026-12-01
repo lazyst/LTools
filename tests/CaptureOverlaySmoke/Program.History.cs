@@ -283,6 +283,36 @@ internal static partial class Program
             InvokeWith(window, "Deselect_Click", null, null);
             Pump(window);
 
+            // ---- 合并视频：批量菜单里的第三项，只对录屏、且至少两条 ----
+            var selectedSet = (System.Collections.Generic.HashSet<string>)windowType
+                .GetField("_selected", Private)!.GetValue(window)!;
+            var loaded = (System.Collections.IList)catalogType.GetMethod("Load")!.Invoke(null, null)!;
+            string? recordId = null;
+            foreach (var item in loaded)
+            {
+                if ((string)item.GetType().GetProperty("Kind")!.GetValue(item)! != "record") continue;
+                recordId = (string)item.GetType().GetProperty("Id")!.GetValue(item)!;
+                break;
+            }
+
+            Check(recordId != null, "目录里有一条录屏可以勾");
+            if (recordId != null)
+            {
+                selectedSet.Clear();
+                selectedSet.Add(recordId);
+                Pump(window);
+
+                var mergeMenu = (ContextMenu)InvokeValue(window, "BuildBatchMenu");
+                var mergeItems = mergeMenu.Items.OfType<MenuItem>().ToList();
+                Check(mergeItems.Count == 3, $"勾一条录屏时批量菜单三项（实际 {mergeItems.Count}）");
+                Check(((string)mergeItems[2].Header!).Contains("合并视频（1 条）"),
+                    $"合并项写明条数（{mergeItems[2].Header}）");
+                Check(!mergeItems[2].IsEnabled, "只有一条录屏时「合并视频」置灰");
+
+                selectedSet.Clear();
+                Pump(window);
+            }
+
             // ---- 卡片「更多」菜单（上游七项 + 本地那几项） ----
             var all = (System.Collections.IList)catalogType.GetMethod("Load")!.Invoke(null, null)!;
             object? shotEntry = null;

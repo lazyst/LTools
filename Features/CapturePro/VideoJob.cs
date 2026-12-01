@@ -179,8 +179,4 @@ internal static class VideoPresets
         double video = totalKbps - (hasAudio ? AudioKbps : 0);
         return (int)Math.Clamp(video, 150, 40000);
     }
-
-    /// <summary>目标体积的文案：<c>约 25 MB</c>。</summary>
-    public static string SizeText(int megabytes) =>
-        megabytes.ToString(CultureInfo.InvariantCulture) + " MB";
 }

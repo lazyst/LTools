@@ -403,6 +403,12 @@ internal static partial class CaptureProSuite
             "读不出来就返回 false（残片会被清掉）");
         Check.False(RecordRecovery.TryParseProbe("Duration: 00:00:01.00\n  Stream: Video: h264, 0x0",
             out _, out _, out _), "尺寸为 0 也算读不出来");
+
+        // 帧率：合并时按最快的那个统一（读不出来就回默认）
+        Check.True(RecordProbe.TryParse(output, out var info), "整段信息也解析得出来");
+        Check.Equal(30.0, info.Fps, "读到 30 fps");
+        Check.Equal(59.94, RecordProbe.ParseFps("… 1920x1080, 59.94 fps, 59.94 tbr, …"), "小数帧率");
+        Check.Equal(0.0, RecordProbe.ParseFps("Duration: 00:00:01.00"), "没有 fps 就是 0");
     }
 
     /// <summary>
