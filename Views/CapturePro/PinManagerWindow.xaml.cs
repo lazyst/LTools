@@ -273,7 +273,7 @@ public partial class PinManagerWindow : Window
         bool sameGroup = SelectedRows().Select(row => row.Record.Group).Distinct().Count() <= 1;
         BatchPinBtn.IsEnabled = count > 0 && sameGroup;
         BatchPinBtn.ToolTip = sameGroup
-            ? "把选中的贴图重新贴回屏幕（按记录里的位置与尺寸）"
+            ? "把选中的贴图重新贴回屏幕（按记录里的位置与尺寸；关掉的贴图也在这个列表里）"
             : "选中的贴图不在同一分组：请只选同一组再批量贴回";
         DeleteSelectedBtn.IsEnabled = count > 0;
     }

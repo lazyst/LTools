@@ -7,7 +7,16 @@
 - 数据：`pins/pins.json` + `assets/<id>.png` + `thumbnails/`；`PinStore.Maintain` 跟宿主启动跑。
 - 窗口：`Views/CapturePro/CapturePinWindow.*`——查看 / 缩放 / 拖动 / 改尺寸 / 透明度 / 点击穿透 / 收顶部 /
   分组 / 文本与 OCR / 实时贴图 / 导出 / 菜单 / 快捷键。
-- 关闭的贴图可以「恢复上一张」（`PinnedHistoryStore`）；「贴图管理」列出全部并可批量操作。
+- 关闭的贴图**记录还在** `pins/pins.json`（受 `PinnedHistoryStore` 的保留策略管，默认 30 天 / 200 条），
+  所以既能「恢复上一张」，也能在「贴图管理」里列出来批量贴回。
+- **分组只是「显隐开关 + 组内叠放顺序」**（`PinGroups` / `PinStackOrder`，窗口左上角挂组名徽标）：
+  「分组 → 只看某组」把别的组藏起来（不是关掉），组内后来贴的排最前，拖动顺序会记住。
+  它**不是**一整套可以一键贴上 / 收起的东西——最后一张属于该组的贴图关掉后，组名会从菜单里消失
+  （`CapturePinManager.Forget` 清空组；记录里仍留着 `Group`）。
+- 想把一整组的图贴回来：`贴图管理` 里那几条记录一直在（受「贴图历史」保留策略管），
+  勾选后「批量贴到屏幕」（要求同一分组，按记录里的位置与尺寸贴回），或单张「贴回」；
+  只想恢复最近一张可用快捷键「恢复上一张关闭的贴图」（默认 `Ctrl+F3`，也登记为内置功能
+  `ltools.pinRestoreLast`）。贴回来之后组名会重新出现在「分组」菜单里。
 - 内容身份 `PinContentIdentity`；重复贴同一张可以合并 / 复用。
 - 拖出为文件走 `PinDragExport` + `%TEMP%\ltools-drag`；复制缓存 `cache/pin-copy`，清理保留 30 分钟内的。
 - 无焦点窗口的快捷键：先在同一张贴图上点一下（`PinShortcutRoute.Engage`）且指针还在上面才响应，

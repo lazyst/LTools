@@ -46,7 +46,8 @@
                            VerticalAlignment="Center"
                            FontSize="{StaticResource FontSizeHint}"
                            Foreground="{StaticResource SecondaryTextBrush}"
-                           Text="0 张贴图"/>
+                           Text="0 张贴图"
+                           ToolTip="这里含已经关掉的贴图：勾上再点「批量贴到屏幕」就能按原来的位置贴回来"/>
 
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button x:Name="TextStyleBtn" Style="{StaticResource BtnGhost}" Content="文字样式…"
@@ -100,7 +101,7 @@
                             MinWidth="86" Margin="8,0,0,0" Click="Deselect_Click"/>
                     <Button x:Name="BatchPinBtn" Style="{StaticResource BtnGhost}" Content="批量贴到屏幕"
                             MinWidth="112" Margin="8,0,0,0"
-                            ToolTip="把选中的贴图重新贴回屏幕（要求同一分组）"
+                            ToolTip="把选中的贴图重新贴回屏幕（要求同一分组；关掉的贴图也在这个列表里）"
                             Click="BatchPin_Click"/>
                     <Button x:Name="DeleteSelectedBtn" Style="{StaticResource BtnGhostDanger}" Content="删除选中"
                             MinWidth="92" Margin="8,0,0,0" Click="DeleteSelected_Click"/>

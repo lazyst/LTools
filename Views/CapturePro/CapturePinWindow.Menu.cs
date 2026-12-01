@@ -352,6 +352,11 @@ public partial class CapturePinWindow
         var root = MenuFx.Submenu(menu, "分组");
         root.IsEnabled = !_live;               // 实时贴图换组 = 藏起来，等于把「跟着看」关掉了
 
+        // 分组只是「显隐开关 + 组内叠放顺序」，不是一整套可以整体贴回 / 收起的东西：
+        // 最后一张关掉后组名会从这份菜单消失（记录里还留着），要贴回来走贴图管理或恢复上一张。
+        root.ToolTip = "分组 = 显隐开关（只看某组）+ 组内叠放顺序；关掉最后一张贴图，这个组名会消失，"
+            + "贴回来用「贴图管理 → 批量贴到屏幕」或快捷键「恢复上一张关闭的贴图」（默认 Ctrl+F3）";
+
         foreach (var name in CapturePinManager.Groups)
         {
             string target = name;
