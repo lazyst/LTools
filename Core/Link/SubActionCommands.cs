@@ -4,7 +4,7 @@ namespace LTools.Core.Link;
 
 /// <summary>
 /// 全局子动作库写入的方法名（**执行器 → 宿主**）：<c>subactions/</c> 的写者是普通权限宿主
-/// （<c>docs/PROCESS_SPLIT.md</c> §15.3：目录族跟着它的界面走，落盘那一步先转过去）。
+/// （<c>docs/architecture.md</c>：目录族跟着它的界面走，落盘那一步先转过去）。
 /// </summary>
 /// <remarks>
 /// 与 <see cref="ActionMethods"/> 同一套思路，但子动作是**一个文件一个定义**（没有清单），

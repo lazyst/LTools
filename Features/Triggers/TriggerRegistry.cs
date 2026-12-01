@@ -47,7 +47,7 @@ internal static class TriggerRegistry
     /// <summary>
     /// 按当前 <see cref="File"/> 重建可投递规则表（保存配置后调用）。
     /// <c>Kind</c> 只用于**分流**：<see cref="TriggerScheduler"/> 排 <c>timer</c> / <c>startup</c>，
-    /// 事件源投 <c>event</c>；这里不再按 Kind 过滤，事件规则也要在快照里（§13.3）。
+    /// 事件源投 <c>event</c>；这里不再按 Kind 过滤，事件规则也要在快照里。
     /// </summary>
     public static void Rebuild()
     {

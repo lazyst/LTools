@@ -19,7 +19,7 @@ namespace LTools.Core.Share;
 /// </summary>
 /// <remarks>
 /// <para>
-/// 只有本机跑服务，其他设备用浏览器打开固定地址。安全边界见 <c>docs/LAN_SHARE.md</c> §8：
+/// 只有本机跑服务，其他设备用浏览器打开固定地址。安全边界见 <c>docs/share.md</c>：
 /// 默认关闭、只接受选中网卡的同一子网、浏览器只读、令牌可选。
 /// </para>
 /// <para>

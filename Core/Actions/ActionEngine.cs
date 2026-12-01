@@ -238,7 +238,7 @@ public sealed class ActionEngine
     /// </summary>
     /// <remarks>
     /// 「声明了但这个 operation 没写」的输出以前会读到**上一步的旧值**，而且不报错
-    /// （<c>docs/UNIT_CONTRACT_AUDIT.md</c> §3）。参数在清空**之前**求值，所以把变量同时当输入、
+    /// （<c>docs/action-units.md</c>）。参数在清空**之前**求值，所以把变量同时当输入、
     /// 或 <c>flow.set</c> 的自我赋值 / 追加都不受影响；干跑跳过的步骤不清（没执行就不该看起来像写了空）。
     /// </remarks>
     private static void ClearOutputs(Step step, UnitSpec spec, StepContext ctx)

@@ -3,7 +3,7 @@ using LTools.Config;
 namespace LTools.Features;
 
 /// <summary>
-/// 自动触发的事件源（窗口切换、剪贴板变化、文件系统变化，见 <c>docs/AUTO_TRIGGER.md</c> §13）。
+/// 自动触发的事件源（窗口切换、剪贴板变化、文件系统变化，见 <c>docs/triggers.md</c>）。
 /// </summary>
 /// <remarks>
 /// <para>

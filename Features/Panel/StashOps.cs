@@ -11,7 +11,7 @@ namespace LTools.Features.Panel;
 /// </summary>
 /// <remarks>
 /// <para>
-/// 面板搬家的过渡期（<c>docs/PROCESS_SPLIT.md</c> §14）里，暂存区页在普通权限宿主里也能看，
+/// 面板搬家的过渡期（<c>docs/architecture.md</c>）里，暂存区页在普通权限宿主里也能看，
 /// 但草稿目录的写入、编辑器、自动化试运行都只在提权进程做。为了不写两份逻辑，
 /// 卡片背后的操作抽到这里：宿主经 <c>panel.op stash.*</c> 转给提权进程，提权侧再调同一份。
 /// </para>

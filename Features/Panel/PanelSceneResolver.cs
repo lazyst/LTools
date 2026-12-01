@@ -14,7 +14,7 @@ namespace LTools.Features.Panel;
 internal sealed record PanelResolveResult(PanelSceneDto? Scene, bool ShowHint, bool Blocked);
 
 /// <summary>
-/// 按前台窗口选择上下文场景（规则见 <c>docs/PANEL_REDESIGN.md</c> §4）。
+/// 按前台窗口选择上下文场景（规则见 <c>docs/panel.md</c>）。
 /// 只在面板唤起时调用一次；钉住期间不跟随前台变化。
 /// </summary>
 internal static class PanelSceneResolver

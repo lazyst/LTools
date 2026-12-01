@@ -20,7 +20,7 @@ using LTools.Views.Controls;
 namespace LTools.Views;
 
 /// <summary>
-/// 动作面板窗口（设计见 <c>docs/PANEL_REDESIGN.md</c>）。
+/// 动作面板窗口（设计见 <c>docs/panel.md</c>）。
 /// 上下双区：全局区（可切换场景）+ 上下文区（唤起瞬间按前台窗口解析）。
 /// </summary>
 /// <remarks>

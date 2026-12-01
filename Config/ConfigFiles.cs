@@ -7,7 +7,7 @@ using LTools.Features.CapturePro;
 
 namespace LTools.Config;
 
-// 配置分域（见 docs/ARCHITECTURE.md §2）：一个文件一个属主。
+// 配置分域（见 docs/architecture.md）：一个文件一个属主。
 // 这些类型只负责「磁盘形状」，字段含义仍以 AppConfig 上的注释为准。
 
 /// <summary><c>config/settings.json</c>：全局行为配置。</summary>
@@ -30,7 +30,7 @@ public sealed class SettingsFile
     /// <summary>动作运行结束后的提示策略。</summary>
     public RunNoticeMode RunNotice { get; set; } = RunNoticeMode.onFailure;
 
-    /// <summary>动作运行时的档位与上限（独占 / 互操作 / 排队 / 并发），见 <c>docs/RUN_INTEROP.md</c>。</summary>
+    /// <summary>动作运行时的档位与上限（独占 / 互操作 / 排队 / 并发），见 <c>docs/runtime.md</c>。</summary>
     public ActionRunFile ActionRun { get; set; } = new();
 
     /// <summary>「提示弹窗」的默认落点。</summary>
@@ -92,7 +92,7 @@ public sealed class SettingsFile
 }
 
 /// <summary>
-/// <c>settings.json</c> 的 <c>actionRun</c>：动作运行时的档位与上限（见 <c>docs/RUN_INTEROP.md</c> §2.3）。
+/// <c>settings.json</c> 的 <c>actionRun</c>：动作运行时的档位与上限（见 <c>docs/runtime.md</c>）。
 /// </summary>
 /// <remarks>
 /// **一个枚举而不是三个布尔**：四档是互斥的产品档位，布尔组合会拼出没人要的状态。

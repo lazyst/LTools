@@ -12,7 +12,7 @@ namespace RunConcurrencySmoke;
 
 /// <summary>
 /// 运行内核的端到端冒烟：真 <see cref="RunCoordinator"/> + 真专用线程 + 假动作（<c>flow.delay</c>）。
-/// 不注入键鼠、不弹窗口（钩子行为见 <c>docs/RUN_INTEROP.md</c> §13 的真机清单）。
+/// 不注入键鼠、不弹窗口（钩子行为见 <c>docs/runtime.md</c> 的真机清单）。
 /// </summary>
 internal static class Program
 {

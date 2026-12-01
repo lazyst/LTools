@@ -491,7 +491,7 @@ internal static class ActionValidator
 
         // 选项 / 多选参数只能存确定的值：编辑器的下拉与勾选组只认字面量，
         // 用变量驱动时那一行只能整行置灰（要靠「改用固定值」才能改）。
-        // 这条按 error 拦，和 docs/PARAM_FORM.md 的决策 2 对齐。
+        // 这条按 error 拦，和 docs/params.md 的决策 2 对齐。
         if (arg.Kind != StepArgKind.literal && input.Editor is InputEditor.enumList or InputEditor.flags)
         {
             string shape = input.Editor == InputEditor.enumList ? "选项" : "多选";

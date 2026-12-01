@@ -10,7 +10,7 @@ using LTools.Native;
 namespace LTools.Features;
 
 /// <summary>
-/// 前台进程切换事件源（<c>window.foreground</c>，见 <c>docs/AUTO_TRIGGER.md</c> §13.4/13.5/13.7）。
+/// 前台进程切换事件源（<c>window.foreground</c>，见 <c>docs/triggers.md</c>/13.5/13.7）。
 /// 订阅 <see cref="ForegroundAppCache.ForegroundChanged"/>（后台解析完成后才触发，回调里不查
 /// <c>Process.MainModule</c>），命中时构造一条 <see cref="TriggerEvent"/> 交给统一投递，
 /// **不自己筛规则、不自己调动作执行链、不自己判安全策略**。
@@ -132,7 +132,7 @@ internal sealed class WindowForegroundSource : ITriggerSource
             EventType = "window.foreground",
             Fields = fields,
             Values = values,
-            Foreground = cur,     // §13.3：作用范围用切换后的窗口快照
+            Foreground = cur,     // 作用范围用切换后的窗口快照
             OwnEvent = own,
         });
     }

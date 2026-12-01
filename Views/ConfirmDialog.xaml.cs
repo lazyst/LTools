@@ -98,10 +98,10 @@ public partial class ConfirmDialog : Window
         }
     }
 
-    /// <summary>单按钮提示。</summary>
-    public static void Info(Window? owner, string title, string message)
+    /// <summary>单按钮提示（<paramref name="message"/> 允许为空，显示成空白正文）。</summary>
+    public static void Info(Window? owner, string title, string? message)
     {
-        var dlg = new ConfirmDialog(title, message, false, true, false, null);
+        var dlg = new ConfirmDialog(title, message ?? "", false, true, false, null);
         ApplyOwner(dlg, owner);
         dlg.ShowDialog();
     }

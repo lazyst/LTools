@@ -18,7 +18,7 @@ jobs:
       - run: dotnet restore
       - run: dotnet build -c Release --no-restore
       # 回归门禁：跑构建产物里的自测入口（纯逻辑，不碰键鼠 / 网络 / 用户配置）。
-      # 失败时把报告打到日志里，否则只能看到一个退出码（见 docs/ACTION_SYSTEM_OPTIMIZATION.md P0）。
+      # 失败时把报告打到日志里，否则只能看到一个退出码（见 docs/testing.md）。
       - name: selftest
         shell: pwsh
         run: |

@@ -3,7 +3,7 @@ using System.Collections.Generic;
 namespace LTools.Features;
 
 /// <summary>
-/// 内置图标目录（对应计划 §3.1）。使用 Windows 自带 Segoe MDL2 Assets 字体
+/// 内置图标目录（对应计划）。使用 Windows 自带 Segoe MDL2 Assets 字体
 /// （Win10/11 均可用），动作存图标名称 Id；渲染时取对应字形码点。
 /// 名称→码点映射在此固定；后续可改用 Segoe Fluent Icons（Win11）扩展。
 /// </summary>

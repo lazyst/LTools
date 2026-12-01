@@ -51,7 +51,7 @@ public enum WindowActionKind
     resize,
 }
 
-/// <summary>sendText 发送方式（§3.2.2）。</summary>
+/// <summary>sendText 发送方式。</summary>
 [JsonConverter(typeof(JsonStringEnumConverter))]
 public enum SendTextMode
 {
@@ -92,7 +92,7 @@ public static class WindowActionLabel
 }
 
 /// <summary>
-/// 动作数据模型（对应计划 §2）。一个 Action = 全局动作清单中的一项，
+/// 动作数据模型（对应计划）。一个 Action = 全局动作清单中的一项，
 /// 超级面板格子、快捷键绑定与悬浮项都只引用其 <see cref="Id"/>。
 /// </summary>
 /// <remarks>

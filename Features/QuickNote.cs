@@ -41,7 +41,7 @@ internal static class QuickNote
 
     /// <summary>CapsLock+N 切换：已打开则关闭，否则打开。</summary>
     /// <remarks>
-    /// 窗口归**普通权限宿主**（<c>docs/PROCESS_SPLIT.md</c> §15.4 第 1 步）：提权进程只把「开关速记」转过去，
+    /// 窗口归**普通权限宿主**（<c>docs/architecture.md</c>）：提权进程只把「开关速记」转过去，
     /// 宿主还没连上就先记着（连上补发）——不在提权进程里开第二份，否则 <c>速记/</c> 会有两个写者。
     /// </remarks>
     public static void Toggle()

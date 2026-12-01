@@ -1,0 +1,92 @@
+# WPF 与界面约定
+
+一句话：**窗口尺寸、置前、主题、输入框、菜单、搜索都有唯一实现；新增窗口照抄最近的一扇。**
+
+## 1. 代码组织
+
+- 1000 行以上的窗口按职责拆 `partial`（`Views/SuperPanel.*.cs`、`Views/ActionEditor/ActionEditorWindow.*.cs`）：
+  主文件只留字段 / 构造函数 / 窗口事件，其余按「构建 / 导航 / 菜单」「步骤 / 拖动 / 变量 / 试运行」分文件。
+- 共用小工具各只有一份，别再写第 N 份：
+  `VisualTree.FindAncestor<T>` / `IsInside`、`ThemeBrush.Frozen/Pen/DashPen`、`AtomicFile`、
+  `JsonlHistory<T>`、`HistoryPrune`、`ConfigStore.Anchor`、`FrameCursors.For`、`Native/KeyState`。
+  目录名取 `AppPaths` 的属性，别现拼 `Path.Combine(DataRoot, "x")`。
+- `GlobalUsings.cs` 已把 `Button` / `Key` / `MessageBox` 统一到 WPF；不要引 WinForms。
+  文件夹选择用 `Microsoft.Win32.OpenFolderDialog`。
+- 加共用件前先确认它是「同一语义的第 N 份」，不是就别抽。
+
+## 2. 窗口尺寸
+
+`Views/WindowSizing.cs`（`App.OnStartup` 挂一次类处理器）：
+
+- 25 个窗口在 XAML 声明 `views:WindowSizing.Mode`：`Dialog`（SizeToContent）/ `Main`（固定尺寸）/
+  `Overlay`（全屏遮罩 / 悬浮 / Toast / 提示，完全不干预）。没声明的按属性推断。
+- 每次 `Loaded/SizeChanged/LocationChanged/StateChanged` 按**所在显示器工作区**重算：
+  整块夹取（含 24 DIP 留白）用于打开与 Dialog 内容变高；宽松夹取（至少留 80 DIP + 标题栏不出顶边）
+  用于用户拖动、Main 改尺寸、状态切换还原。
+- 边界取有符号值（越过边缘按 0），窗口不会彻底消失；`KeepVisible` 比窗口大时按窗口尺寸算。
+- `Dialog` 设 `MaxHeight/MaxWidth`（内容是 `*` 滚动）；`Main` 只夹宽高与位置、**不设 MaxHeight**；`Overlay` 跳过。
+- `Main` 默认尺寸 = 工作区 × 0.75，只放大不缩小，`SizeApplied` 保证只跑一次；`Manual` 豁免。
+- 状态切换必须幂等：`NormalBounds` 记正常态几何，`WasNonNormal` + `IsIconic` 期间整段跳过夹取，
+  `RestoreNormalBounds` 原样恢复；`SaveNormalBounds` 拒绝小于 Min 尺寸。
+- `CenterOwner` 但没有 Owner 时必须自己居中：`WindowSizing.CenterWhenNoOwner(window, owner)`；
+  `Loaded` 里有全局兜底 `CenterIfOwnerMissing`（补 `ShowInTaskbar = true`）。
+- 改夹取前跑 `sizing-min-smoke` / `sizing-fix-smoke`（仓库外）与 `tests/TextWindowSmoke`。
+
+## 3. 置前与置顶
+
+- 「第一次打开落在当前窗口后面」用 `Views/WindowFront`：`Show` / `Bring`（激活 → Background 再确认 →
+  借 Topmost 抬一次再翻回原值 → `WindowAction.ActivateNoWait`）。判断「已在前面」只认 `GetForegroundWindow`。
+- 模态窗口用 `WindowFront.Attach(window)`（挂 `Loaded` / `ContentRendered`）。
+- 不抢焦点但要在最前：`ShowNoActivate()` / `RaiseNoActivate()`（TOPMOST → NOTOPMOST，不 `Activate`）；
+  用户钉住的窗口（`Topmost=true`）直接返回。
+- **常驻 Topmost 只给工具层**：面板 / 悬浮 / 贴图 / 全屏覆盖层 / Toast / 运行指示器 / 鼠标提示 / 截图内部小窗。
+  普通弹窗 `Topmost = owner?.Topmost ?? false`，无 Owner 时 `ShowInTaskbar = true`，显示后抢一次前台。
+- 覆盖层 / Toast / 贴图这类 `WS_EX_NOACTIVATE` 窗口不要接 `WindowFront`。
+- 置顶小窗挂 `Views/StayClickable.cs`（被 `WM_ENABLE(0)` 后自愈），别靠等模态窗口关掉。
+
+## 4. 主题与控件
+
+- 圆角三档：`CornerSm 4`（控件）/ `CornerMd 6`（容器 / 菜单 / 搜索框）/ `CornerLg 8`（浮层 / 窗口）。
+  别就地写 5 / 9 / 12 / 14。窗口圆角交给 DWM（`WindowCorners`）；最大化时边框与圆角归零；
+  标题栏按钮方角满铺（最大化后能甩到右上角点关闭）。
+- `MenuItem` 模板必须保留 `PART_Popup`（双向绑 `IsSubmenuOpen`）、勾选列、箭头列；
+  子菜单父项走 `MenuFx.Submenu()`（悬停立即展开，260ms 宽限收起）。
+- 「预测锥」`Views/Controls/MenuCone.cs`：斜穿相邻项不换子菜单、划过项压高亮、停住让位、
+  `HandOff` 前 `owner.Focus()`、结束显式收子菜单并补高亮。改菜单后跑 `tests/MenuConeSmoke` 与 `tests/PanelDragSmoke` ⑥⑦。
+- `ComboBox` 模板必须保留 `PART_EditableTextBox`，且选中项 `ContentSite` 带 `ContentTemplateSelector`
+  （否则 `DisplayMemberPath` 显示成 `ToString()`）。
+- 下拉折线箭头只有 `ChevronDownGeometry` 一份；别写 `Content="▾"`。
+- 字形按钮必须把 `FontFamily` 写在 TextBlock 的局部值上（全局 TextBlock 样式会压过继承）。
+- 输入框的清除 ×（`TextBoxClear`）与占位文字（`TextBoxPlaceholder`）是模板触发器：
+  附加属性 `Property=` 不带括号、`Binding Path=` 带括号；`PART_ContentHost` 不加 `Margin`；
+  `ComboBox` 的编辑框两个都关。
+- 搜索输入统一 150ms 防抖（`SearchDebounce`）；带 ↑↓ / Enter 的搜索框读结果前先 `Flush()`。
+- `DataGrid` 行高全局 30；模板列别堆两行；每列写 `MinWidth` + 横向滚动；
+  `PreviewMouseLeftButtonDown` 先 `cell.Focus()`（否则第一次点不中）。
+- 表格内的滚轮：内层 `ScrollViewer` 会标 `Handled`，需要转发的页自己挂 `PreviewMouseWheel`（照 `AuditGrid` / `PathsGrid`）。
+
+## 5. 列表与导航
+
+- 列表行操作列 = 行右侧常驻小图标 + 双击整行编辑；动作标识走 `CommandParameter`（别用 `Tag`，
+  `BtnGhost` 把 `Tag` 当悬停色）。低频操作收进 `⋯` 现建菜单。
+- 双击语义抽纯判定函数便于自测（`DoubleClickEditRow` / `IsRowIconDoubleClick` / `SnapshotDoubleClickValue` …）。
+- 设置左栏是「主导航 + 二级下拉」：`NavFamilyOf` / `SubPageOf` / `NavTagOf` / `DefaultSubPage` + 四张 `switch` 表；
+  子项各有 `GroupName`，切页要清另外几组；父项点击 = 进组 / 展开收起（`PreviewMouseLeftButtonUp`），
+  **绝不 `e.Handled = true`**（会卡住鼠标捕获）。
+- 记住上次子页 / 展开状态（`ui.json`）；启动时当前页所在分组一定展开。
+- 设置页搜索：索引从逻辑树自动抓（`SectionLabel` 当分组；`Grid` 里的 `SectionLabel` 是行标签）；
+  Popup 用 `StaysOpen=True` + 手动关闭；点结果走 `PreviewMouseLeftButtonUp` + `ContainerFromElement`。
+
+## 6. 对话框
+
+- `controls:DialogShell` = 标题栏 36 / `*` 滚动内容 / `Auto` 常驻按钮栏；`Footer` 放按钮栏。
+  大多数 Dialog 窗口用它；`ChoiceWindow` / `StepEditorDialog` 刻意保留手写三行。
+- 别把「确定 / 取消」放进滚动区；`HorizontalScrollBarVisibility="Disabled"`。
+- 普通弹窗别强制置顶（见第 3 节）。
+
+## 7. 硬约束
+
+- 新增窗口：声明 `Mode`、设 `ShowInTaskbar` / `CenterWhenNoOwner`、想清楚是否置顶、是否接 `WindowFront`。
+- 别改全局 `ListItemTemplate` 来修某个列表的高亮（画在卡片上）。
+- 别在 XAML 里手叠占位层 / 清除按钮，走附加属性。
+- 改主题模板前跑对应冒烟（`param-form` / `capture-overlay` / `panel-drag` / `menu-cone`）。

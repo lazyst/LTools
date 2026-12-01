@@ -36,7 +36,7 @@ internal static class ActionLibrary
 
     /// <summary>把当前清单按 Id 排序后写回 <c>actions/</c>（内容没变的目录不会重写）。</summary>
     /// <remarks>
-    /// <c>actions/</c> 的物理写者是普通权限宿主（<c>docs/PROCESS_SPLIT.md</c> §15.3）：整份清单先转给它，
+    /// <c>actions/</c> 的物理写者是普通权限宿主（<c>docs/architecture.md</c>）：整份清单先转给它，
     /// 由它写目录 + 搬 trash；宿主没起 / 出错才本地写（降级不丢改动）。
     /// </remarks>
     public static void Save(string configPath)

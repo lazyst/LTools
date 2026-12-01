@@ -11,7 +11,7 @@ using LTools.Features.CapturePro;
 
 namespace LTools.Config;
 
-/// <summary>超级面板配置（计划 §5）。</summary>
+/// <summary>超级面板配置。</summary>
 public sealed class SuperPanelConfig
 {
     /// <summary>独立全局开关。</summary>
@@ -90,7 +90,7 @@ public sealed class AppConfig
     /// <summary>全局快捷键（预设组 + 绑定 + 默认名单），落在 <c>configs/hotkeys.json</c>。</summary>
     public HotkeyFile Hotkeys { get; set; } = new();
 
-    /// <summary>全局动作清单（计划 §2）。面板 / 快捷键 / 悬浮都引用这里的 Id。</summary>
+    /// <summary>全局动作清单。面板 / 快捷键 / 悬浮都引用这里的 Id。</summary>
     public List<ActionDto> Actions { get; set; } = new();
 
     /// <summary>超级面板开关与长按阈值（面板结构本身见 <see cref="Panel"/>）。</summary>
@@ -99,13 +99,13 @@ public sealed class AppConfig
     /// <summary>动作面板配置（全局区 + 上下文区）。</summary>
     public PanelConfig? Panel { get; set; }
 
-    /// <summary>悬浮动作 / 悬浮分组（桌面上的置顶按钮，设计见 <c>docs/FLOATING.md</c>）。</summary>
+    /// <summary>悬浮动作 / 悬浮分组（桌面上的置顶按钮，设计见 <c>docs/floating.md</c>）。</summary>
     public FloatingConfig? Floating { get; set; }
 
     /// <summary>键鼠宏录制配置。</summary>
     public MacroConfig Macros { get; set; } = new();
 
-    /// <summary>自动触发规则（<c>configs/triggers.json</c>，见 <c>docs/AUTO_TRIGGER.md</c>）。</summary>
+    /// <summary>自动触发规则（<c>configs/triggers.json</c>，见 <c>docs/triggers.md</c>）。</summary>
     public TriggersFile Triggers { get; set; } = new();
 
     /// <summary>运行日志配置。</summary>
@@ -114,7 +114,7 @@ public sealed class AppConfig
     /// <summary>录屏的默认开关（声音 / 摄像头 / 特效 / 编码器 / 录完裁剪），见 <c>RecordOptions</c>。</summary>
     public RecordOptions Record { get; set; } = new();
 
-    /// <summary>局域网共享（端口 / 是否在共享 / 接收方式 / 上传上限 / 可选令牌），见 <c>docs/LAN_SHARE.md</c>。</summary>
+    /// <summary>局域网共享（端口 / 是否在共享 / 接收方式 / 上传上限 / 可选令牌），见 <c>docs/share.md</c>。</summary>
     public ShareOptions Share { get; set; } = new();
 
     /// <summary>终端路径覆盖（如 gitbash）。</summary>
@@ -267,7 +267,7 @@ public sealed class AppConfig
 
     /// <summary>
     /// 动作运行时的档位与上限（独占 / 互操作 / 排队 / 并发）。
-    /// 运行期缓存是 <see cref="AppState.ActionRun"/>；钩子只读那份，见 <c>docs/RUN_INTEROP.md</c>。
+    /// 运行期缓存是 <see cref="AppState.ActionRun"/>；钩子只读那份，见 <c>docs/runtime.md</c>。
     /// </summary>
     public ActionRunConfig ActionRun { get; set; } = ActionRunConfig.Default;
 

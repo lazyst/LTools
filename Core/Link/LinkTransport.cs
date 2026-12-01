@@ -14,11 +14,11 @@ namespace LTools.Core.Link;
 /// 为什么是宿主做服务端：Windows 的强制完整性控制不允许中完整性进程写高完整性的命名管道，
 /// 所以「提权进程做服务端 + 普通权限 UI 做客户端」在连接阶段就会 <c>Access denied</c>。
 /// 反过来（中完整性宿主做服务端、高完整性提权进程做客户端）两个方向都放得行。
-/// 见 <c>docs/PROCESS_SPLIT.md</c> §5.1。
+/// 见 <c>docs/architecture.md</c>。
 /// </para>
 /// <para>
 /// 第一条消息必须是 <see cref="LinkHello"/>（协议版本 + 令牌），否则拒绝——挡的是「别的会话 /
-/// 意外的进程连进来」，**挡不住同用户的注入**（见 <c>docs/PROCESS_SPLIT.md</c> §8）。
+/// 意外的进程连进来」，**挡不住同用户的注入**（见 <c>docs/architecture.md</c>）。
 /// </para>
 /// </remarks>
 internal sealed class LinkServer : IAsyncDisposable
@@ -168,7 +168,7 @@ internal sealed class LinkServer : IAsyncDisposable
 /// 拆分后的方向是「**宿主（普通权限）做服务端，提权进程做客户端**」：Windows 的强制完整性控制
 /// 不允许中完整性进程写高完整性的命名管道，而高完整性进程可以读写中完整性的对象。
 /// 所以宿主建管道（中完整性），提权进程连上去并用 <see cref="PanelHost"/> 应答命令。
-/// 详见 <c>docs/PROCESS_SPLIT.md</c> §5.1。
+/// 详见 <c>docs/architecture.md</c>。
 /// </remarks>
 internal sealed class LinkClient : IAsyncDisposable
 {

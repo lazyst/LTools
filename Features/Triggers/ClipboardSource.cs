@@ -12,14 +12,14 @@ using LTools.Native;
 namespace LTools.Features;
 
 /// <summary>
-/// 剪贴板变化事件源（<c>clipboard.change</c>，见 <c>docs/AUTO_TRIGGER.md</c> §13.4/13.5/13.7）。
+/// 剪贴板变化事件源（<c>clipboard.change</c>，见 <c>docs/triggers.md</c>/13.5/13.7）。
 /// 一个 <c>HWND_MESSAGE</c> 消息窗订阅 <c>WM_CLIPBOARDUPDATE</c>（照 <c>MacroHotkey</c>）；
 /// 回调只把工作投递到后台线程，读剪贴板 / 构造事件都在后台，别堵消息泵。
 /// </summary>
 /// <remarks>
 /// <para>
 /// 一次复制常会产生多条 <c>WM_CLIPBOARDUPDATE</c>（每个格式一条），用 40ms 的合并窗口
-/// 让它们只读一次剪贴板；规则级洪泛仍由 <c>DebounceMs</c> 收（§13.7）。
+/// 让它们只读一次剪贴板；规则级洪泛仍由 <c>DebounceMs</c> 收。
 /// </para>
 /// <para>
 /// LTools 自己写剪贴板（发送文本 / 粘贴 / 复制文件 / 还原快照）由
@@ -162,7 +162,7 @@ internal sealed class ClipboardSource : ITriggerSource
             EventType = "clipboard.change",
             Fields = fields,
             Values = values,
-            Foreground = null,   // §13.3：用命中瞬间的 ForegroundAppCache.Current
+            Foreground = null,   // 用命中瞬间的 ForegroundAppCache.Current
             OwnEvent = own,
         });
     }

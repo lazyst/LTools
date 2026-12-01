@@ -1,0 +1,102 @@
+# 超级面板
+
+一句话：**面板只当启动器：执行动作、开设置 / 暂存区、管动作与分组；操作完就收。窗口在宿主，结构也由宿主落盘。**
+
+## 1. 入口与归属
+
+- 「显示 / 切换 / 显示暂存区」一律走 `Features/PanelLauncher`（`Show` / `Toggle` / `ShowStash`）。
+  **别直接调 `Features.SuperPanel`**——那只是宿主进程里建窗的类。
+- 面板在宿主（普通权限）；宿主没连上时入口先记着、连上补发；宿主连不上时磁贴点击**拦下**，不本地执行。
+- 面板的「预览」只挡「要转给执行器去做」的操作，**纯显示不要挡**（例如未配置提示）。
+- 左栏：动作面板 / 暂存区 / 设置 / 截图（截图是动作不是页）。设置与暂存区都在宿主里就地开。
+
+## 2. 结构
+
+`Config/PanelConfig.cs`：`Global` + `Context` 两个区域，各含场景（`Scenes`）与 `Common` 分组；
+场景有 `Match`（路径 / 进程 / 标题 / 类名）。
+
+- 分组在区域内从上到下平铺；左缘一列小横条只是**滚动锚点**：悬停把该分组标题滚到顶，不切页、不重建、不落盘。
+  末尾「＋」新建分组；搜索时隐藏导航条。
+- 锚点实现要点：末尾留白让最后一个分组也能滚到顶；刚新建高度未量时只重试一次（50ms）；
+  **绝不用 `BeginInvoke` 自我排队**（不可滚动时会无限排队卡死 UI）。
+- 面板上下文取「按下时鼠标下的窗口」并先激活它（`Win32.TopLevelWindowAtCursor` + `ActivateNoWait`）；
+  桌面 / 任务栏只当上下文、不激活。键盘入口用前台窗口。
+- 场景匹配由 `PanelSceneResolver`；上下文场景随前台切换。
+
+## 3. 交互
+
+- 空白拖动 = `DragMove`（>4px，且不在磁贴 / 按钮 / 输入框 / 滚动条上）；中键点空白关闭。
+- 右键统一由窗口 `ContextMenuOpening` 兜底；有自己菜单的控件（磁贴 / 场景标签 / 分组导航条）继续挂 `ContextMenu`，
+  `FindContextMenuOwner` 保证不抢。
+- 关闭：Esc、✕、右键菜单「关闭面板」、`CapsLock+T`；**钉住 = 工具盘**：执行动作、右键编辑 / 删除 / 导出、Esc、
+  中键空白都不收。打开编辑器 / 对话框时只隐藏让开（`StepAside`），关掉后自己回来。
+- 外部点击由钩子按宿主推来的状态判：**一对 down + up 都在面板外**才关；别用「窗口失活」。
+- 「在暂存区编辑…」建好草稿后发 `panel.stash` 切页；点悬浮按钮也算点到面板外（`PanelLauncher.Dismiss()`）。
+- 分组名可见可编辑：TextBox + 铅笔 + 右键重命名，Enter 保存 / Esc 还原 / 失焦保存。
+
+## 4. 拖动排序
+
+`Views/Controls/TileDragSort.cs` + `DragFx` / `DragVisuals`：4px 起拖、源位置虚线占位、幽灵跟随、实时插入、
+220ms 让位、Esc 取消。面板与面板管理共用一套。
+
+- `ReleaseMouseCapture()` 会同步派发挂起的 MouseMove：清理状态必须在释放**之前**，提交要有重入保护。
+- 幽灵不要用 `RenderTargetBitmap` 快照（个别环境空白），由 `TileGhostBody` 现建同款内容。
+- 落点按容器矩形算（`ContainsPoint`），别用 `InputHitTest` / `IsMouseOver`（占位是 `IsHitTestVisible=false`，
+  会穿过去导致占位闪）。
+
+## 5. 复制 / 粘贴
+
+- 磁贴右键：「复制引用」/「复制为副本」；目标分组右键：「粘贴」/「粘贴到…」（区域 › 场景 › 分组）。
+- 剪贴板是进程内静态 `ActionClipboard`（不落盘，关掉 LTools 就没了）。内置功能只能复制引用。
+- 「粘贴」真正落数据：引用 = 插一个 Id；副本 = `ActionDuplicator`（新 Id + 命名「X 副本 / X 副本 2」+ 带走 `files/`，
+  内容相同的素材走硬链接）。
+- 副本不带快捷键 / 悬浮 / 触发规则；宏动作连宏一起复制。
+- 菜单项只在剪贴板非空时加；没有可粘分组的「粘贴到…」整支抽掉。
+- 实现只有 `Features/Panel/ActionClipboard.cs` + `PanelActionOps` + `Views/Controls/PanelPasteMenu.cs`。
+
+## 6. 从文件 / 文件夹建动作
+
+- 拖进面板或 `Ctrl+V` 投文件：一个路径 = 一个简单动作。文件夹 → `file.explorer(open)`，文件 → `file.openFile`。
+- 名称去扩展名、图标按扩展名、文件夹排在文件前、同批与已有动作去重、找不到的跳过并计数。
+- 落位是「光标下磁贴的前后」，虚线占位与拖动排序共用 `TileLayout.InsertIndex`。
+- 探测存在性时「目录也算存在」（只写 `File.Exists` 会把文件夹当找不到）。
+- 右键菜单没有「从文件创建」：建单个用「新建简单动作 ▸」，批量直接拖。
+
+## 7. 简单动作
+
+`Features/Panel/SimpleActions.cs` + `Views/SimpleActionDialog`：7 种预设——打开文件 / 打开文件夹 / 启动程序 /
+打开网址 / 回放键鼠宏 / 运行命令 / 模拟按键。
+
+- 它是真动作：1 步 `Program` + `ActionDto.SimpleKind`；执行只看 `Program`。
+- 新建：右键「新建简单动作 ▸」→ `PanelActionOps.AddSimple` → 表单 → `ActionWrites.Add`。
+- 编辑：`PanelActionOps.Edit` 按 `KindOf` 分流——简单动作开极简表单，组合动作开编辑器。
+- 要加步骤必须先「转换为组合动作…」（保存时清掉 `SimpleKind`）。
+- 动作管理「类型」列显示 宏 / 简单动作 / 组合动作。
+
+## 8. 面板管理（设置 → 面板）
+
+`Views/Controls/PanelManageView`：左侧场景列表、右侧详情；匹配条件默认折叠成一行摘要；动作管理（分组 + 磁贴）常驻。
+切场景重置折叠态，新建上下文 / 子场景直接展开。分组名同样可见可编辑。
+
+## 9. 暂存区
+
+- 卡片 = 草稿（`DraftStore.List()`）；单击直接运行，编辑在右键「在编辑器中打开」。
+- 采纳三项平级：`采纳`（只进动作库）/ `采纳到场景`（全局场景 › 分组，插到末尾）/ `覆盖「X」…`（有来源动作时才出现）。
+- 已采纳过：第一项叫「另存为新动作…」；「采纳到场景」复用 `PromotedActionId`，只插引用。
+- 「采纳到场景」只列全局场景；要放上下文场景用磁贴右键「粘贴到…」。
+- 采纳后把面板记成「下次打开停在动作页、滚到那个分组」。
+- 写操作只有一份实现 `Features/Panel/StashOps.cs`（宿主经 `panel.op` 调用）。
+- 要弹模态框先关面板（`Features.SuperPanel.Close()`）；页内轻提示保留面板，确认框不拿面板当 Owner。
+
+## 10. 记住状态
+
+`PanelPreferencesDto`：宽高、显示分组标题、紧凑磁贴、全局占比、`LastPage`（`actions` / `stash`）。
+`LastPage` 只在关窗时写回（与尺寸 / 分割比例同一个 dirty + `PanelLibrary.Save()`），切页不落盘。
+未配置提示的 `HintDismissed` 也在关窗写回；设置里可「重新显示未配置提示」。
+
+## 11. 硬约束
+
+- 面板结构改动（拖磁贴 / 分组改名 / 增删场景）由宿主直接落 `panel.json`；执行器改的那份走 `data.write`，
+  宿主只在「对端写的」时重读，避免打断正在拖的磁贴。
+- 动作级操作走 `ActionWrites`（`action.*`）；只有悬浮 / 宏 / 暂存区仍走 `panel.op`。
+- 改菜单 / `MenuFx` 后跑 `tests/MenuConeSmoke` 与 `tests/PanelDragSmoke`。

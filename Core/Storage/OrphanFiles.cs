@@ -9,7 +9,7 @@ using LTools.Features;
 namespace LTools.Core.Storage;
 
 /// <summary>
-/// 动作目录孤儿图回收（见 <c>docs/ARCHITECTURE.md</c> P5）：<c>actions/&lt;id&gt;/files/</c> 里
+/// 动作目录孤儿图回收（见 <c>docs/architecture.md</c> P5）：<c>actions/&lt;id&gt;/files/</c> 里
 /// 没有任何步骤引用的图片移进 <c>trash/&lt;时间戳&gt;/orphans/&lt;id&gt;/</c>，**不直接删**。
 /// </summary>
 /// <remarks>

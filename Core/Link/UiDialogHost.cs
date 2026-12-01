@@ -17,7 +17,7 @@ namespace LTools.Core.Link;
 /// <remarks>
 /// <para>
 /// 动作在提权进程里执行，界面归这里——所以它是「执行器 → 宿主」的请求处理端，
-/// 与 <see cref="PanelHost"/>（宿主 → 执行器）方向相反。见 <c>docs/PROCESS_SPLIT.md</c> §15.2。
+/// 与 <see cref="PanelHost"/>（宿主 → 执行器）方向相反。见 <c>docs/architecture.md</c>。
 /// </para>
 /// <para>
 /// 窗口一律**非模态** + 等 <c>Closed</c>：模态框会把 UI 线程卡在自己的消息循环里，
@@ -29,7 +29,7 @@ internal static class UiDialogHost
     private static readonly ConcurrentDictionary<string, Action> Open = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// 交互框**同时只显示一个**（见 <c>docs/RUN_INTEROP.md</c> §7.1）：并发时两个 <c>ui.input</c>
+    /// 交互框**同时只显示一个**（见 <c>docs/runtime.md</c>）：并发时两个 <c>ui.input</c>
     /// 同时弹出来，用户分不清哪个属于哪个动作。等待前一个关掉的请求标题加「（等前一个输入框）」。
     /// </summary>
     private static readonly SemaphoreSlim Gate = new(1, 1);

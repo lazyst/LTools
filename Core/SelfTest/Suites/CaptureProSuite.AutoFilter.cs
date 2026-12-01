@@ -12,7 +12,7 @@ namespace LTools.Core.SelfTest;
 /// 夹具是代码画出来的合成界面（面板 / 标题 / 消息框 / 照片 / 头像 / 图标 / 三点菜单 /
 /// 段落），期望值是上游 <c>visual-region-detector</c>（Rust，commit 637f8ca）跑同一份
 /// 像素得到的完整列表——顺序、坐标、类型都要一致，否则就是移植走样。
-/// 对账步骤见 <c>docs/CAPTURE_PARITY.md</c>。
+/// 对账步骤见 <c>docs/capture.md</c>。
 /// </remarks>
 internal static partial class CaptureProSuite
 {

@@ -249,7 +249,7 @@ internal sealed class CaptureCanvas : FrameworkElement
         DrawAutoFilter(dc);
 
         // 选中的那些：各自一圈虚线（与上游 selection_elements 的逐条轮廓一致）；
-        // 八个把手只在**单条**选中时出现（多选整体缩放还没做，见 docs/CAPTURE_PARITY.md）
+        // 八个把手只在**单条**选中时出现（多选整体缩放还没做，见 docs/capture.md）
         var selection = SelectedIndices.Count > 0
             ? SelectedIndices
             : SelectedIndex >= 0 ? new[] { SelectedIndex } : Array.Empty<int>();

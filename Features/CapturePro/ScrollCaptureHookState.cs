@@ -45,7 +45,7 @@ internal static class ScrollCaptureHookState
     private static Action? _wheel;   // 滚轮落在窗口里 → UI 线程安排抓帧
     private static Action<Key>? _key;
 
-    /// <summary>钩子线程读一次就够（只读快照，见 docs/THREADING.md）。</summary>
+    /// <summary>钩子线程读一次就够（只读快照，见 docs/architecture.md）。</summary>
     public static bool Active => Volatile.Read(ref _active) != 0;
 
     /// <summary>进入长截图（UI 线程）。<paramref name="onWheel"/> 在 UI 线程被调。</summary>

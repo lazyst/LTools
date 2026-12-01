@@ -10,7 +10,7 @@ using LTools.Views.CapturePro;
 namespace LTools.Core.Link;
 
 /// <summary>
-/// 截图的**宿主侧**：覆盖层 / 结果窗 / 贴图 / 采集历史都跑在这里（`docs/PROCESS_SPLIT.md` §15.4 第 3 步）。
+/// 截图的**宿主侧**：覆盖层 / 结果窗 / 贴图 / 采集历史都跑在这里（`docs/architecture.md`）。
 /// </summary>
 /// <remarks>
 /// <para>

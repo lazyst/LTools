@@ -4,7 +4,7 @@ namespace LTools.Core.Running;
 
 /// <summary>
 /// 「动作运行时」的四档（`configs/settings.json` 的 `ActionRun.Mode`）：
-/// 独占（旧行为）/ 互操作 / 排队 / 并发。见 <c>docs/RUN_INTEROP.md</c>。
+/// 独占（旧行为）/ 互操作 / 排队 / 并发。见 <c>docs/runtime.md</c>。
 /// </summary>
 public enum ActionRunMode
 {

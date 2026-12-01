@@ -32,7 +32,7 @@ namespace LTools.Views.CapturePro;
 /// 丢到后台线程，算完回 UI 线程填内容（与编辑器试运行的轨迹上屏同一套思路）。
 /// </para>
 /// <para>
-/// 架构差异（写进 <c>docs/SCREEN_CAPTURE_PRO.md</c> §5）：上游的识别窗是 Qt 的无边框 Tool 窗，
+/// 架构差异（写进 <c>docs/capture.md</c>）：上游的识别窗是 Qt 的无边框 Tool 窗，
 /// 它自己贴住选区；本项目覆盖层在「识别」时已经关闭，所以窗口自带「复制 / 关闭 / 显示原图」
 /// 这几个出口，而不是依赖覆盖层的工具条。
 /// </para>
@@ -332,7 +332,7 @@ public partial class CaptureResultWindow : Window
     /// <remarks>
     /// <c>quick_*</c> 只在「快速识别」入口生效（上游 <c>m_ocrFromQuickOcrAction</c>）；
     /// 「并结束截图」在本项目里 = 复制完关掉结果窗——覆盖层在识别开始前就已经关闭，
-    /// 这里没有第二个「截图会话」可结束（写进 <c>docs/CAPTURE_PARITY.md</c> §5）。
+    /// 这里没有第二个「截图会话」可结束（写进 <c>docs/capture.md</c>）。
     /// </remarks>
     private void RunAutomaticAction()
     {

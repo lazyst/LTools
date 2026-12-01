@@ -32,7 +32,7 @@ internal enum DocumentExportKind
 /// <para>
 /// **PDF 的平台桥**：.NET 没有内置 PDF 写手，这里调用系统自带的 Microsoft Edge / Chrome
 /// 的 headless 打印（<c>--print-to-pdf</c>）把同一份 HTML 转成 PDF；找不到浏览器时明确报错，
-/// 不假装导出成功（见 <c>docs/SCREEN_CAPTURE_PRO.md</c> §5 的平台差异表）。
+/// 不假装导出成功（见 <c>docs/capture.md</c> 的平台差异表）。
 /// </para>
 /// </remarks>
 internal static class DocumentExport

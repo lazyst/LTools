@@ -44,7 +44,7 @@ internal sealed class ConversionBlock
 /// <remarks>
 /// <para>
 /// 上游这两页走 Snow Shot 私有云的视觉模型（`markdownRequested` / `htmlRequested`），
-/// 云端模型不可复刻（见 <c>docs/CAPTURE_PARITY.md</c> §5）。这里用「本地派生」替代：
+/// 云端模型不可复刻（见 <c>docs/capture.md</c>）。这里用「本地派生」替代：
 /// 行高相对中位数判标题层级、纵向间距判段落、行首记号判列表、<see cref="OcrTable"/> 的聚类结果当表格——
 /// 形状与上游一致（标题 / 段落 / 列表 / 表格、可复制源码），但**没有语义理解**（不会替你总结 / 补全）。
 /// </para>

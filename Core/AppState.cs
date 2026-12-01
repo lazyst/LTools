@@ -39,7 +39,7 @@ internal static class AppState
     /// <summary>超级面板是否启用（与上面的开关相互独立）。</summary>
     public static volatile bool IsSuperPanelEnabled = true;
 
-    /// <summary>超级面板长按阈值（ms，可调 100–800）。裸右键按住超过此值弹面板（计划 §5.1，阶段 5）。</summary>
+    /// <summary>超级面板长按阈值（ms，可调 100–800）。裸右键按住超过此值弹面板。</summary>
     public static volatile int SuperPanelThresholdMs = 250;
 
     /// <summary>左键双击托盘图标的行为。读配置落在这里，双击回调（UI 线程）零磁盘 IO；设置页改值经 <see cref="Settings.SetTrayDoubleClick"/> 同步。</summary>
@@ -56,7 +56,7 @@ internal static class AppState
 
     /// <summary>
     /// 动作运行期的档位与上限（运行期缓存）：钩子 / 准入只读这一份，设置页写完就地刷。
-    /// 见 <c>docs/RUN_INTEROP.md</c> §2.3；落盘在 <c>configs/settings.json</c> 的 <c>actionRun</c>。
+    /// 见 <c>docs/runtime.md</c>；落盘在 <c>configs/settings.json</c> 的 <c>actionRun</c>。
     /// </summary>
     public static volatile Running.ActionRunConfig ActionRun = Running.ActionRunConfig.Default;
 

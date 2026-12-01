@@ -52,7 +52,7 @@ internal static class ActionExecutor
     /// <summary>
     /// 按引用运行，并带上初始变量（自动触发的事件输出 / <c>ActionParam</c>）。
     /// 内置功能引用（<c>common.*</c> / <c>ltools.*</c>）走 <see cref="FeatureRunner"/>，
-    /// 不接变量：<paramref name="initialVariables"/> 只对动作有效。见 <c>docs/AUTO_TRIGGER.md</c> §13.3。
+    /// 不接变量：<paramref name="initialVariables"/> 只对动作有效。见 <c>docs/triggers.md</c>。
     /// </summary>
     public static RunSubmission RunRef(string reference, int cursorX, int cursorY,
         IReadOnlyDictionary<string, Value>? initialVariables)

@@ -1,0 +1,98 @@
+# 参数与参数表单
+
+一句话：**参数声明（`InputSpec`）决定控件、取值来源与可见性；表单只是渲染它，不另写规则。**
+
+## 1. 声明
+
+```csharp
+new InputSpec("timeoutMs", "最多等待", ValueKind.number, InputEditor.number,
+    Default: Value.FromNumber(0),
+    Description: "0 = 只找一次；-1 = 一直等；最多 10 分钟",
+    Advanced: false,
+    VisibleWhen: "untilFound == false",
+    Pickers: PickerKind.none)
+```
+
+字段：`Key` / `Label` / `Type` / `Editor` / `Required` / `Default` / `VisibleWhen` / `Options` / `Labels` /
+`Raw` / `Description` / `Advanced` / `Pickers` / `OptionParams`。
+
+- `Editor` 决定控件：text / multiline / code / number / boolean / enumList / file / folder / image / key / flags /
+  macro / region / variable …
+- `Advanced: true` 的参数收进「▸ 高级参数（N）」；**超时这类用户必须看见的不要设 Advanced**。
+- `Description` 是输入框下方的「该填什么」；没写时由 `InputHint` 按类型给默认说明。下拉与开关默认不挂说明。
+
+## 2. 值形态
+
+- 只有两态：字面量（可写 `${变量}` 模板）与变量引用（`{"var":"a.b[0]"}`）。
+- **整串 `${名}`** 存成变量引用并保留原类型；夹在文本里是拼接。运行时也按这个规则求值。
+- 参数框 / 表单必须保留用户写的引用，不能在打开后「确定」一次就变成固定值——这是 `ArgFreeze` 的职责（见第 5 节）。
+
+## 3. ValueField（每个参数一行）
+
+`Views/ActionEditor/ValueField.*`：常驻文本输入框 + 右侧「▾ 来源」按钮。
+
+- 除 `boolean` / `flags` / `code` 与 `enumList`（纯下拉、不可编辑）外，所有参数都走它。
+- 输入框永远可见，可直接写字面量 / 变量 / 模板；图片缩略图在下方单独一行，区域不再画胶囊。
+- 「▾」打开可搜索弹层：变量（名字 + 类型 + 谁写进来的）、选择文件 / 文件夹 / 图片 / 窗口 / 进程、
+  屏幕区域 / 取点 / 取色 / 屏幕拖动、录制按键、速记分类、时间格式、文件筛选、分隔符、清空。
+- 弹层只列这个参数适用的项：`InputSpec.Pickers`（`PickerKind`，flags）声明，未声明按 `InputEditor` 推默认
+  （`PickerDefaults.For`）。新增参数只在默认不够时补 `Pickers:`，**别在 UI 里按 key 判断**。
+- 按钮 `Focusable=False`，点它不抢输入框焦点与选区。
+- 状态行只由 `ValueField.StatusText` 决定：该填什么 / 来自变量 X（类型 · 第 2 步写）/ 必填未填 / 这里是文本不是变量。
+  所以调用方不要再给 `ValueField` 外套一行 `InputHint`。
+
+## 4. 可见性
+
+唯一模型在 `Core/Actions/VisibilityModel.cs`，`VisibleWhen` 只是门面：
+
+1. 选项门槛：驱动参数的 `OptionParams`（`OptionMap.Of(("click", ["x","y"]), …)`）；
+2. 参数自己的附加条件：`key == 'value'`、`key in ('a','b')`、`||` 连接、裸 `true/false`。
+
+两项 AND；一句都解析不了按可见处理。**枚举驱动一律写 `OptionParams`**，`VisibleWhen` 只留它表达不了的
+（布尔开关、跨键 OR）。运行时、校验器、参数对话框、保存时同步全调同一份 `IsVisible`。
+
+## 5. 非字面量冻结
+
+`Views/ActionEditor/ArgFreeze.cs`：`boolean` / `enumList` / `flags` 只能表达字面量；值来自变量或取值时，
+控件置灰只读并写「来自变量 ${x}」，读回时**原样返回那个 `StepArg`**。
+
+- 要换成固定值必须由用户点「改用固定值」（只有它 `Thaw()`）。
+- `enumList` 冻结时 `SelectedIndex = -1`，点「改用固定值」才落到第一项。
+- 「值从哪儿来」的文案只有 `ArgFreeze.Source` 一处。
+
+## 6. 枚举
+
+- `Options`、`VisibleWhen`、单元实现一律用英文键；界面中文由 `OptionLabels`（全局）+ `InputSpec.Labels`（私有覆盖）。
+- 同一个键在不同单元含义不同时用 `Labels` 覆盖（`add` = 加法 / 追加一项）。
+- 下拉遇到不在 `Options` 里的旧值要原样保留并标「未知选项」，不能静默落到第一项。
+- **选项值的大小写就是配置里的真实值**：先 `ToLowerInvariant()` 再 `switch` 时，`case` 也必须小写。
+
+## 7. 屏幕区域 / 取点 / 拖动
+
+- `InputEditor.region` 就是普通输入框，框选入口只有「▾ 来源 → 屏幕区域…」→ `ScreenPicker.TryPickRegion`。
+  框完先写文本、再把配套枚举切到 `rect`（顺序反了会被当隐藏行丢掉）。
+- 取点：`PickerKind.point`，一次填好同组 `x` / `y`。
+- 拖动：`PickerKind.drag`，遮罩按下定起点、松手确认，单击不取值；回填按用户点的那一格分岔
+  （`dx/dy` → 起点 + 位移，`toX/toY` → 起点 + 目标）。
+- 从「▾」进取点 / 框选 / 点窗口前，弹层必须同步隐藏（`CloseMenuImmediately`），否则会被拍进冻结画面。
+- 屏幕取点不显示放大镜，只有取色才显示。
+
+## 8. 参数对话框
+
+- 日常编辑：编辑器右栏抽屉（见 [action-editor.md](action-editor.md)），`StepFormView` 只回传
+  `Saved` / `Cancelled` / `NavigateDelta` / `ContinueAdding`，不设 `DialogResult`、不关窗。
+- 独立使用：`StepEditorDialog` 薄壳。
+- 保存只有一条路径 `TrySave()`：校验必填 → 写 `Out` / 失败策略 / 延迟 / 跳过 / 备注。
+- Enter / Esc 由表单自己收（多行框里 Enter 是换行）；**别给按钮挂 `IsDefault` / `IsCancel`**。
+- 目标步骤在编辑期间被撤销 / 删除 / 拖动过：提示「步骤已经变了」，不按旧下标写。
+
+## 9. 动作参数
+
+运行前问值（变量表方向 = 输入）见 [actions.md](actions.md) 第 8 节；`ParamInputDialog` 是唯一窗口。
+
+## 10. 硬约束
+
+- 新增参数只加 `InputSpec`；别在 UI 里按 key 写特殊逻辑。
+- 不要引入「变量驱动时全显示」的分支，那会让可见性失效。
+- 改变可见性 / 冻结 / 输出声明的行为时，先确认校验器、引擎、对话框说的是同一件事。
+- 参数表单新增外部依赖必须走 `StepFormView` 构造参数（表单在构造函数里就建好了）。

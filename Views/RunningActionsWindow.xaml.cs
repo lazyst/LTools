@@ -10,7 +10,7 @@ using LTools.Features.Running;
 namespace LTools.Views;
 
 /// <summary>
-/// 「运行中的动作」窗口：逐项看 / 逐项停 / 全部停止。见 <c>docs/RUN_INTEROP.md</c> §8.2。
+/// 「运行中的动作」窗口：逐项看 / 逐项停 / 全部停止。见 <c>docs/runtime.md</c>。
 /// </summary>
 /// <remarks>
 /// <para>

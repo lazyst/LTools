@@ -13,7 +13,7 @@ namespace LTools.Views;
 /// </summary>
 /// <remarks>
 /// 两项都是**导出**选项，落 <c>configs/ui.json</c> 的 <c>CaptureSelection</c>（与圆角 / 阴影同一份），
-/// 覆盖层打开时读一次；覆盖层的预览不压缩（见 <c>docs/CAPTURE_PARITY.md</c> §5）。
+/// 覆盖层打开时读一次；覆盖层的预览不压缩（见 <c>docs/capture.md</c>）。
 /// </remarks>
 public partial class ConfigHelperWindow
 {

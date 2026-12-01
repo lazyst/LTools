@@ -57,7 +57,7 @@ internal sealed class PinFileItem
 /// </para>
 /// <para>
 /// 平台差异：<c>webp</c> / <c>jxl</c> / <c>avif</c> 认扩展名，但能否解码取决于系统装了哪个
-/// WIC 编解码器；HTML / Markdown 不做富文本排版，贴成等宽原文（见 <c>docs/CAPTURE_PARITY.md</c> §5）。
+/// WIC 编解码器；HTML / Markdown 不做富文本排版，贴成等宽原文（见 <c>docs/capture.md</c>）。
 /// </para>
 /// </remarks>
 internal static class PinFiles

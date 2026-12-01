@@ -23,7 +23,7 @@ namespace LTools.Views.Controls;
 ///   <item>场景：左边场景列表，右边详情——匹配条件**默认折叠成一行**，动作管理（分组 + 磁贴）常驻；</item>
 ///   <item>禁止弹出：禁止列表。</item>
 /// </list>
-/// 设计见 <c>docs/PANEL_REDESIGN.md</c> §5.1。
+/// 设计见 <c>docs/panel.md</c>。
 /// </summary>
 public partial class PanelManageView : UserControl
 {

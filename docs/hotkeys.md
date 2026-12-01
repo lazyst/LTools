@@ -1,0 +1,94 @@
+# CapsLock、钩子与热键
+
+一句话：**CapsLock 只有两种结局——轻按发 Esc、按住当修饰键；所有「要什么效果」都写成动作再绑热键。**
+
+## 1. CapsLock
+
+`Core/CapsLockStateMachine.cs` 只保留四件事：
+
+- 轻按（按住期间没按别的键）→ 发 Esc；
+- 按住 → `AppState.CapsLockIsDown = true`，配合其它键交给 `HotkeyRegistry` 匹配；
+- 按住期间按了任何别的键 → `AppState.OtherKeyPressed = true`，松开时不再补 Esc；
+- `Ctrl+CapsLock` 切灯；平时保持关闭，`WatchdogTick` / `ResyncLight` 收回。
+
+**别再往里加手势。** 旧的「CapsLock + 鼠标」已改成内置功能 `common.windowPin`。
+
+## 2. 钩子
+
+`Hooks/` 是纯 P/Invoke，跑在 `HookDispatcher` 专用 STA 线程：
+
+- 回调不碰 WPF、不 `Invoke` / 等 UI、不阻塞 >300ms；阻塞操作走后台线程。
+- 忽略 `LLKHF_INJECTED`（防自注入递归）。
+- 吞掉 keydown 必须吞掉配对 keyup（`AppState.SwallowedVks`）。
+- 前台进程 / 标题只在 `ForegroundAppCache` 的后台线程取；钩子只做字符串比较，取不到就放行。
+- 热键录入期间 `HotkeyCapture.IsCapturing`：CapsLock 必须放行给录入框（否则录不出 `capslock+h`），
+  录入结束由 `ResyncLight` 收拾一次灯。
+- `MouseHook` 只保留两件事：裸右键长按 = 面板；屏幕边缘滚轮 = 音量（`EdgeWheelVolume` / `EdgeWheelVolumeEdge`，
+  按光标所在显示器的 `rcMonitor` 判边）。别再加写死的手势分支。
+
+## 3. 热键
+
+`configs/hotkeys.json` = 预设组 + 绑定 + 全局默认名单。绑定只存 `Chord`（规范化小写，如 `capslock+s`）+ `ActionId`。
+
+- 匹配在透明分支之后、`CapsLockStateMachine.TryHandle` 之前；**修饰键精确匹配**，按「组顺序 → 绑定顺序」取第一条。
+  命中吞键并投递动作，没命中照常下传。
+- 单键（`f8` / `a` / `space`）合法：命中会吞掉那个键，风险提示只放在录入处（`IsBare` 时弹一次确认）。
+- **单键锁存只能靠 keyup 清**：`HotkeyRegistry.KeyUp` 必须排在注入过滤之后、所有会提前 return 的分支之前
+  （自动化 / 录入 / 录制）。`TryFire` 内另有一层自愈。
+- 空 `Chord` 是合法状态（有动作、还没想好键）：显示「（未设置）」，不进命中表，不算冲突。
+- 冲突：`FindConflicts` 只算已启用组里的重复组合键，两条都标红；不精确算两份范围是否重叠（宁可多报）。
+- `HotkeyRegistry.Revision`：保存 / 导入 / 播种 / 删动作后 `Load` 递增，热键页只在落后时重建。
+
+## 4. 生效范围
+
+优先级 **绑定 > 组 > 全局默认**（`AppFilterMatch.Allows`）：
+
+- 绑定自己设了范围就只按绑定；「跟随组」才看组；组「跟随全局默认」才落到全局名单。
+- 组的「所有窗口」= 组内绑定不看全局名单。
+- 编辑 UI 只有 `Views/Controls/AppScopeEditor`（绑定与组共用，第一档文案由调用方给）。
+- 名单是「一行一个输入框 + 每行一个删除」：加行 / 点选 / Enter 都只往列表加一行，唯一删除入口是行尾 ✕
+  （所以行内输入框要关 `TextBoxClear`）。
+- 不硬排除 LTools 自己的窗口；默认「所有窗口」时快捷键在自己的窗口里也生效。要挡就写进名单
+  （`LTools.exe` / 标题 / 类名），别加 `IsOwnWindow` 短路。
+
+## 5. 录入
+
+- 组合键录入：`Views/HotkeyEditDialog` 自己的录制框（支持 `capslock` 前缀），显示 `HotkeyChord.Format`、存 `Normalize`。
+- 其它录入框（宏录制 / 停止运行、模拟按键、截图快捷键）共用 `HotkeyCapture`，它们不支持 capslock 前缀，
+  按到 CapsLock 要明确提示「不支持 CapsLock」，不能静默录成别的键。
+- 录入框在宿主、钩子在执行器：`HotkeyCapture.Publish()` 在「要不要让路」变化时经 `input.capture` 推过去；
+  断开链路要 `ResetRemote()`。新的录入 UI 走 `HotkeyCapture.Attach` 或 `PushSuspend` / `PopSuspend`，
+  **别只写 `HotkeyRegistry.Suspended`**（那是进程内开关）。
+
+## 6. 播种
+
+`Features/HotkeySeeding`（`SeedVersion = 3`）：首次启动写入「CapsLock 经典」组并记版本，用户删掉的条目不会因重启回来。
+
+- 20 条全部是内置功能引用（`ltools.panel` / `ltools.note` / `common.quickSearch` / `common.magnifier` /
+  `ltools.settings` + 光标移动 / 文本选择 / 删除与撤销 15 条），**不生成任何动作**。
+- `CapsLock+Space` 故意留空。
+- 内置组不可删除（`HotkeyGroup.BuiltIn` + `HotkeySeeding.IsBuiltInGroup`）；`StampBuiltIns` 给老配置补标记（幂等）。
+
+## 7. 设置页
+
+「热键」是二级分组，三个子页：
+
+- `hotkeys-groups`：预设组 + 热键表（默认）。表格每列写 `MinWidth`，启用勾选框在 `PreviewMouseLeftButtonDown`
+  里先 `cell.Focus()`，否则第一次点不到；`BindingRow` 实现 `INotifyPropertyChanged`，点击即写回 + 保存。
+- `hotkeys-macro`：录制 / 停止运行两个全局热键（唯一写入口 `MacroSettings.SaveAndReload`）。
+- `hotkeys-capture`：截图 / 延时 / 录屏入口与已绑摘要。
+
+设置里统一叫「热键」；「覆盖层内快捷键」是另一个概念（在截图 Pro 的常规页）。
+
+## 8. 托盘双击与前台缓存
+
+- 托盘左键双击按 `settings.json` 的 `TrayDoubleClick` 分发（`Core/TrayDoubleClickAction` 0–5，与下拉顺序一一对应）；
+  `superpanel` / `macros` 传父项 tag，由导航落到该组上次的子页。右键单击仍是托盘菜单。
+- `ForegroundAppCache`：`SetWinEventHook(EVENT_SYSTEM_FOREGROUND)` 只负责通知换窗口，解析在后台线程；
+  按窗口句柄去重（同一窗口的补解析 / 重复事件不再通知）。
+
+## 9. 硬约束
+
+- 别在钩子里查进程 / 读文件 / 等锁；需要状态就用 `HookMirror` 快照。
+- 别把 CapsLock 的手势加回来；新效果 = 新动作 + 绑定。
+- 改 `IdFactory` / `HotkeyFile.Normalize` 前跑 `--selftest --filter hotkeys` 与 `tests/HotkeyScopeSmoke`。

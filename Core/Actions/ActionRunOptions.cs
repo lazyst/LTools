@@ -49,7 +49,7 @@ public sealed class ActionRunOptions
     /// <summary>
     /// 运行开始前注入的初始变量（自动触发的事件输出 / <c>ActionParam</c>）。
     /// 只覆盖变量表里**已声明**的同名变量，按声明类型 Coerce；未声明的忽略并记一条诊断日志。
-    /// 编辑器试运行不传，行为不变。见 <c>docs/AUTO_TRIGGER.md</c> §13.3。
+    /// 编辑器试运行不传，行为不变。见 <c>docs/triggers.md</c>。
     /// </summary>
     public IReadOnlyDictionary<string, Value>? InitialVariables { get; init; }
 

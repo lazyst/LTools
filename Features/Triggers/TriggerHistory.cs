@@ -7,7 +7,7 @@ using LTools.Core.Storage;
 
 namespace LTools.Features;
 
-/// <summary>触发记录的一行（<c>state/trigger-history.jsonl</c>，见 <c>docs/AUTO_TRIGGER.md</c> §13.9）。</summary>
+/// <summary>触发记录的一行（<c>state/trigger-history.jsonl</c>，见 <c>docs/triggers.md</c>）。</summary>
 internal sealed class TriggerRecord
 {
     public string Time { get; set; } = "";

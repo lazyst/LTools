@@ -181,7 +181,7 @@
             </StackPanel>
         </Grid>
 
-        <!-- ============ 触发记录（只读，默认折叠；见 docs/AUTO_TRIGGER.md §13.9） ============ -->
+        <!-- ============ 触发记录（只读，默认折叠；见 docs/triggers.md） ============ -->
         <Expander Grid.Row="4" Margin="0,10,0,0" Foreground="{StaticResource TextBrush}"
                   Expanded="History_Expanded">
             <Expander.Header>

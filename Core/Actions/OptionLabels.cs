@@ -195,7 +195,7 @@ internal static class OptionLabels
         ["active"] = "已激活",
         ["notActive"] = "未激活",
 
-        // —— 自动触发：事件类型（docs/AUTO_TRIGGER.md §13.6；表格「触发方式」列用短名）——
+        // —— 自动触发：事件类型（docs/triggers.md；表格「触发方式」列用短名）——
         ["window.foreground"] = "窗口切换",
         ["clipboard.change"] = "剪贴板",
         ["file.change"] = "文件",

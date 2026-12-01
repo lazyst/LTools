@@ -15,7 +15,7 @@ namespace LTools.Features.CapturePro;
 /// <para>
 /// 所以这一页只做**源码**，绝不假渲染：按 TeX 特征（命令名 / 上下标 / `$…$` / `\begin{…}`）从当前的识别行里
 /// 挑出公式行；一行都不像公式时退回「整段识别文字」，并在页脚说明这是整理前的原文。
-/// 渲染留作可配端点（写进 <c>docs/CAPTURE_PARITY.md</c> §5）。
+/// 渲染留作可配端点（写进 <c>docs/capture.md</c>）。
 /// </para>
 /// <para>纯函数，不碰 WPF：<c>--selftest</c> 直接断言。</para>
 /// </remarks>

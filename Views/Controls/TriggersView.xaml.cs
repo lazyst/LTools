@@ -18,7 +18,7 @@ using LTools.Features.Builtin;
 namespace LTools.Views.Controls;
 
 /// <summary>
-/// 设置 → 自动触发：单页表格（见 <c>docs/AUTO_TRIGGER.md</c> §9）。
+/// 设置 → 自动触发：单页表格（见 <c>docs/triggers.md</c>）。
 /// </summary>
 /// <remarks>
 /// <para>
@@ -28,7 +28,7 @@ namespace LTools.Views.Controls;
 /// </para>
 /// <para>
 /// 三种触发方式（定时 / 启动后 / 事件）都在表格里显示；事件规则的参数由编辑对话框按
-/// <c>docs/AUTO_TRIGGER.md</c> §13.5 动态生成；三个事件源（窗口 / 剪贴板 / 文件）已接入。
+/// <c>docs/triggers.md</c> 动态生成；三个事件源（窗口 / 剪贴板 / 文件）已接入。
 /// </para>
 /// </remarks>
 public partial class TriggersView : UserControl
@@ -395,7 +395,7 @@ public partial class TriggersView : UserControl
                         if (Source.OnlyFirstStartToday) parts.Add("仅每日首次");
                         if (Source.OnlyOnAutoStart) parts.Add("仅开机自启时");
                         break;
-                    default:   // @event：事件名 + 按 §13.5 拼的参数 + 命中即停
+                    default:   // @event：事件名 + 按参数拼的条件 + 命中即停
                         parts.Add(EventTypeName);
                         parts.AddRange(EventParamSummary());
                         if (Source.SkipFurther) parts.Add("命中即停");
@@ -406,7 +406,7 @@ public partial class TriggersView : UserControl
         }
 
         /// <summary>
-        /// 按 <c>docs/AUTO_TRIGGER.md</c> §13.5 把事件参数拼成几段短文本。
+        /// 按 <c>docs/triggers.md</c> 把事件参数拼成几段短文本。
         /// 只列「条件类」参数：<c>excludeOwn</c> / <c>ignoreOwnWrites</c> / <c>includeSubdirectories</c>
         /// 这类布尔默认项不进摘要（否则每行都挂一串 true，反而看不出用户设了什么）。
         /// </summary>

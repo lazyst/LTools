@@ -1,0 +1,114 @@
+# 截图 Pro
+
+一句话：**覆盖层框选 → 标注 / 识别 → 完成动作；历史、贴图与所有窗口都在宿主进程。**
+
+## 1. 入口与分流
+
+只有两个入口：
+
+- `CaptureSession.TryCapture(...)`：交互覆盖层；`selectionOnly: true` 时退化成「只取一块区域」（参数框选用）。
+- `CaptureSession.CaptureDirect(area, source, scenario)`：直接抓一块，不弹覆盖层。
+
+它们按进程身份分流：宿主本地跑；执行器走 `CaptureBridge`（`capture.run` / `capture.direct`），
+没连上或出错就地降级。**成品图不跨进程传**：调用方要图就传 `wantImage`，宿主存 `cache/screenshots/` 只带路径回来。
+
+- **截图前默认不收起 LTools 自己的窗口**（面板 / 悬浮 / 贴图要能被截进去）。只有编辑器发起的截图
+  （`RunSource.Editor/SubAction`）和参数框选才收（`hideOwnWindows`）。
+- 提示卡片 / 运行指示器用 `ToastService.SuppressForCapture()` / `RecordingIndicatorWindow.SuppressForCapture()` 收起。
+- 出口是三态 `CaptureExit`（捕获 / 取消 / 交给录屏）。「交给录屏」返回 null 但不是取消，调用方要看 `exit`。
+
+## 2. 覆盖层
+
+`Views/CapturePro/CaptureOverlayWindow.*` + `Features/CapturePro/CaptureDocument` + `SelectionShape`。
+
+- 40% 黑遮罩；选区形状四档：矩形 / 折线 / 曲线 / 自由绘制（枚举顺序照上游，快捷键轮换 = 下一档）。
+  曲线 / 自由绘制走向心 Catmull-Rom；自由绘制松手前 RDP 化简。外接框用 `SelectionShape.SmoothBounds` 采样算，
+  **别用 `Geometry.Bounds`**（会大一圈，导出多透明边）。圆角只对矩形生效。
+- 多块选区：加 / 减；拖动只动命中的那一块（按它自己的框钳位置），按住 Space 才整体挪；
+  外接框每次按并集重算。
+- 智能选区：靠截图吸附（`SnapProbe` / `SnapTree`）——**懒下钻**，只沿光标那条支路逐层展开并缓存；
+  跨进程取树走 raw COM 缓存请求（`UiaSnapSource`，一层一次调用）。别退回「进窗口就 BFS 整棵树」。
+  UIA 没回来 / 读不到要写「识别控件中…」/ 具体原因，不能静默。
+- 背景不透明度与版面压缩**只在导出生效**：预览不压缩，信息条报原尺寸。
+- 光标是单独一份快照（`CursorCapture` + `CaptureDocument.DrawCursor`），预览与导出共用这一处合成；
+  信息条右端开关 + `` ` `` 只切「这一张画不画」，不再去隐藏系统光标。
+- 「重新截图」是原位重抓：只换底图，保留选区 / 标注 / 撤销栈 / 样式；作废旧像素上的二维码 / 打码 / 智能选区结果。
+
+## 3. 标注
+
+`Features/CapturePro/Annotations.cs` 有 19 种标注：画笔、形状、箭头、直线、折线、文字、序号、马赛克、滤镜、
+聚光、测距、测角、括号、气泡、放大镜、荧光笔 / 荧光块、水印、橡皮（点选 / 矩形 / 画笔）、自动打码（滤镜）。
+构造统一走 `MarkFactory`，样式在 `MarkStyles` / 各 `*Style`。
+
+- 撤销 / 重做是快照栈（内存 50，历史落盘 20）。
+- 自动打码复用 `AutoFilter*`，识别范围 = 当前选区（编辑窗是整张图）。
+- 文字就地编辑；序号自动递增；水印 / 放大镜参数在工具栏参数行。
+
+## 4. 工具条
+
+- 默认布局照上游 `defaultPositions()`：10 格（选择 ｜ 形状 ｜ 括号 / 测角 / 测距 / 直线 / 箭头 ｜ 画笔 ｜
+  放大镜 / 聚光 / 荧光 ｜ 文字 ｜ 气泡 / 序号 ｜ 滤镜 ｜ 橡皮 ｜ 水印）。
+- 一格 = 一个按钮 + 悬停二级条；按钮露 position 的最后一项，点它就是当前工具，**不循环切换**。
+- 完成动作是「叠」不是「组」：每叠只露最后一项，悬停弹整叠；只有「取消」前有一条竖线。
+  识别那一叠的其它动作只是同一个结果窗的页签（`overlay.ResultTab`）。
+- 布局存 `configs/settings.json` 的工具条段；老配置只迁移「上一版 17 格默认原文」，用户动过就保留。
+- 参数条是 `WrapPanel`，被窗口宽度夹住时换行。
+
+## 5. 信息条与取色卡
+
+- 选区信息条：尺寸、坐标、光标开关、重新截图、二维码；只读信息，不放完成动作。
+- 取色 / 坐标卡跟着光标（选择与取色工具下），11×11 源像素按 12 倍最近邻放大 + 坐标 + 色带；
+  显隐时机由 `screenshot_ui/color_picker_display_mode` 决定；光标在工具条 / 信息条 / 输入框上时收起。
+- 色值写法只有 `ColorText`（hex / 无井号 / rgb / hsl / hsb；8 位一律 `#RRGGBBAA`）。取色弹窗
+  （`CaptureColorDialog`）有 S×V 板、色相条、透明度条、格式下拉与输入框。
+
+## 6. 结果窗
+
+`Views/CapturePro/CaptureResultWindow.*`：页签 = 文本 / 表格 / 文档 / 二维码 / Markdown / HTML / LaTeX。
+
+- 成品图 = 选区原图铺满 + 按行盖底色 + 文字按原位画回（`OcrImageRenderer.Render(..., includeSource: true)`）。
+- 「原文预览」默认在右侧内嵌一栏（可拖），可弹出成小窗；能 1:1 就 1:1（宽度够左右并列，否则上下）。
+- 无边框窗自己量边 / 角改尺寸；最大化铺满工作区（不用 `WindowState`）；`ShowInTaskbar` 必须为 true。
+- 表格页是唯一一套可编辑表格（`CaptureTableGrid`）：单击进编辑、Tab 折行、合并 / 拆分 / 撤销 / 右键菜单。
+- 翻译 / 排版 / 标点是结果窗内的工具条，模型与语言设置在截图 Pro 设置里。
+
+## 7. 采集历史
+
+`Features/CapturePro/CaptureCatalog` → `captures/`：
+
+- 每条记录存：成品图、整屏底图 `displays/<id>.png` + 屏幕矩形 + 每块屏幕矩形、选区（加 / 减 + 矩形 / 点列 + 平滑）、
+  标注与撤销 / 重做栈（`MarkCodec`）、样式、光标快照。
+- 卡片与大图是同一组轮播：第一张成品图 + 每块屏一张原始屏幕（从整屏图裁）；箭头 / ←→ 翻张。
+- 「重新编辑」走 `TryReopen`，注入底图 + 选区 + 外观 + 标注 + 撤销栈 + 该屏 DPI 比例。
+- 覆盖层里 `,` / `.` 翻历史：`,` 更早、`.` 更新，0 = 刚才这次，两头停住不循环；换进来的是整屏冻结画面，
+  并恢复选区 / 外观 / 标注 / 撤销栈。
+- 保留策略（条数 / 天数 / 磁盘上限）在 `HistoryPrune`，默认值留在各自 store；删除 / 清空 / 孤儿扫描带上
+  `displays/` 与 `cursor/`。
+
+## 8. 快捷键
+
+`Features/CapturePro/CaptureShortcutTable.cs` 四张表是唯一来源（覆盖层 / 绘图 / 贴图 / 录屏），
+默认值照上游；用户改动只写 `settings.json` 的 `CaptureShortcuts`（缺项 = 默认，空列表 = 明确不绑）。
+**别在覆盖层 / 录屏条 / 贴图窗里写死键**：要效果就加表项 + 一个动作，设置窗自动多一行。
+
+## 9. 识别与转换
+
+- OCR 双引擎：PP-OCRv6（超小 / 小号随包，中号下载到 `ocr-models/`）与 Windows OCR。
+  全局模型档 `settings.json` 的 `TextRecognition.ModelType`；新建步骤按它预选（`OcrEnginePreference`）。
+- 表格识别是独立单元 `screen.table`，取图与 OCR 共用 `ScreenBitmap` / `TableReader`；线检测在 `TableLines`（纯几何可自测）。
+- 二维码生成 / 识别走 `ZXing.Net` + `QrCodeAlgorithms`；LaTeX / Markdown / HTML 转换在 `ConversionDocument`。
+
+## 10. 与上游（Snow Shot）的口径
+
+- 1:1 只算「同一操作得到同一结果」；平台差异（Windows 与 macOS 权限、系统 API）不算偏差。
+- 上游有、LTools 没有对应能力的键不注册（贴图旋转翻转 / 动图播放 / 打印 / 调整大小 / 销毁 / 批量拼图、云上传），
+  不给按了没反应的键。
+- 本地只有 GDI 一种截图 / 录屏实现，`api_mode` 不落成下拉。
+- 详细的逐项对照随代码维护在 `docs/capture.md` 本节与 `tests/CaptureOverlaySmoke` 的断言里，不再单独维护外部对照表。
+
+## 11. 验证
+
+- `LTools.exe --selftest --filter capturePro`（几何 / 像素 / 序列化 / 快捷键表 / 工具布局 / 标注往返）。
+- `tests/CaptureOverlaySmoke` 的段（`behavior` / `drawing` / `regiondrag` / `smart` / `recapture` / `result` /
+  `historydisplay` / `picker` / `tray` / `nav` …），全量约 10 分钟。
+- 真机：125% / 100% 缩放、带指针截图、Esc 退出确认、另存 PDF、长截图间隔。

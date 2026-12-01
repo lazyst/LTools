@@ -11,7 +11,7 @@ namespace LTools.Features;
 /// <remarks>
 /// <para>
 /// 三个输入类动作单元（<c>input.sendKeys</c> / <c>text.send</c> / <c>input.mouse</c>）的可选参数，
-/// 留空 = 当前前台（与以前一致）。见 <c>docs/RUN_INTEROP.md</c> §7.2。
+/// 留空 = 当前前台（与以前一致）。见 <c>docs/runtime.md</c>。
 /// </para>
 /// <para>
 /// **不假装成功**：找不到窗口 → <see cref="ActionErrors.NotFound"/>；找到了但没能切到前台

@@ -50,7 +50,7 @@ internal enum PinShortcutAction
 /// <para>
 /// **只列真能做的事**：上游有、LTools 贴图还没有的能力（旋转 / 翻转 / 还原变换、
 /// 动图播放控制、打印、重新调整窗口大小、销毁窗口）不在这里出现，写进
-/// <c>docs/CAPTURE_PARITY.md</c> §5 的平台差异——宁可少一条，也不放一条按了没反应的键。
+/// <c>docs/capture.md</c> 的平台差异——宁可少一条，也不放一条按了没反应的键。
 /// </para>
 /// <para>
 /// 贴图窗是 <c>WS_EX_NOACTIVATE</c>（点一下不抢前台，后续注入的键鼠不落到贴图上），

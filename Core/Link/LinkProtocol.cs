@@ -32,7 +32,7 @@ internal static class LinkNames
 }
 
 /// <summary>
-/// 界面进程 ↔ 提权执行器之间的一条消息（见 <c>docs/PROCESS_SPLIT.md</c> §5）。
+/// 界面进程 ↔ 提权执行器之间的一条消息（见 <c>docs/architecture.md</c>）。
 /// </summary>
 /// <remarks>
 /// 线上形状是 <c>{"id":1,"kind":"request","method":"run","ok":true,"payload":{…}}</c>，

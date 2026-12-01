@@ -7,7 +7,7 @@ using LTools.Features;
 namespace LTools.Views.Controls;
 
 /// <summary>
-/// 内置图标网格选择器（计划 §3.1 / §10.1）：40 个 Segoe MDL2 字形铺成网格，
+/// 内置图标网格选择器：40 个 Segoe MDL2 字形铺成网格，
 /// 点击选中，「不使用图标」清空选择。选中值通过 <see cref="SelectedIcon"/> 属性双向绑定。
 /// </summary>
 public partial class IconPicker : UserControl

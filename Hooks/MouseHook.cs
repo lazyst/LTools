@@ -147,7 +147,7 @@ internal static class MouseHook
                 return Win32.CallNextHookEx(_handle, nCode, wParam, lParam);
 
             // 动作运行期间：只有回退档（独占）整段让路；其余档鼠标手势照常
-            // ——裸右键长按开面板 / 边缘滚轮音量都要能用（见 docs/RUN_INTEROP.md §6.5）。
+            // ——裸右键长按开面板 / 边缘滚轮音量都要能用（见 docs/runtime.md）。
             if (!RunHookPolicy.MouseGesturesEnabled(AppState.ActionRun, RunningActions.Count))
                 return Win32.CallNextHookEx(_handle, nCode, wParam, lParam);
 

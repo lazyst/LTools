@@ -5,7 +5,7 @@ using LTools.Core.Running;
 
 namespace LTools.Views;
 
-/// <summary>ConfigHelperWindow 的「动作运行时」（通用页）：档位 + 两个上限。见 <c>docs/RUN_INTEROP.md</c> §2.3。</summary>
+/// <summary>ConfigHelperWindow 的「动作运行时」（通用页）：档位 + 两个上限。见 <c>docs/runtime.md</c>。</summary>
 public partial class ConfigHelperWindow
 {
     /// <summary>把配置里的档位 / 上限回填到控件（回填期间不触发保存）。只读 settings 域。</summary>

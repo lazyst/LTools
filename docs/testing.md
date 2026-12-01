@@ -1,0 +1,73 @@
+# 自测与冒烟
+
+一句话：**纯逻辑进 `--selftest`（CI 门禁），真窗口 / 真注入 / 真进程进 `tests/`（不进 CI）。**
+
+## 1. 自测
+
+```powershell
+dotnet build -c Release
+LTools.exe --selftest                                  # 退出码非 0 = 失败
+LTools.exe --selftest --filter capturePro --verbose     # 只跑一组
+```
+
+- 代码在 `Core/SelfTest/`（`Suites/*.cs`，按功能分文件）；报告写到 `%TEMP%\ltools-selftest\report.txt`。
+- 纯逻辑：几何、像素、归一化、解析、字节序列、序列化往返、声明校验。不碰真窗口 / 真鼠标 / 真实剪贴板。
+- 主要分组：`engine` / `model` / `validator` / `steptext` / `structure` / `contract` / `declaration` /
+  `templates` / `purity` / `helpers` / `json` / `list` / `markdown` / `hotkeys` / `macro` / `note` /
+  `capturePro` / `categoryNav` / `menuCone` / `snapTree` / `tableDetect` / `uiaPick` / `findTargets` /
+  `panelClipboard` / `panelDrop` / `panelHint` / `tileLayout` / `simpleAction` / `actionParams` /
+  `settingsSearch` / `share` / `guide` / `infoHelper` / `knowledge` / `textWindow` / `link` / `features`，
+  以及运行内核的 `runAdmission` / `runCore` / `runGate` / `runHook` / `runQueue` / `runTarget` / `runLog` / …
+- `--selftest` 在 `OnStartup` 最前面分流（不建托盘 / 钩子 / 互斥体）；退出码靠 `Environment.ExitCode`。
+
+**改引擎 / 校验器 / `StepText` / 动作单元声明时先加或改断言。**
+
+## 2. 冒烟
+
+`tests/README.md` 是权威清单与跑法。通用：
+
+```powershell
+cd tests\<工程>
+dotnet build -v q
+dotnet run --no-build              # 全量
+dotnet run --no-build -- <段名>     # 只跑一段
+```
+
+| 工程 | 覆盖 |
+| --- | --- |
+| `CaptureOverlaySmoke` | 截图 / 贴图 / 录屏 / 结果窗 / 采集历史（段：`behavior` `drawing` `smart` `record` `result` …） |
+| `PanelDragSmoke` / `PanelClipboardSmoke` / `PanelHostSmoke` / `StashAdoptSmoke` | 面板拖放 / 复制粘贴 / 宿主只读 / 采纳 |
+| `MenuConeSmoke` | 右键菜单预测锥 |
+| `ParamFormSmoke` | 参数表单两态与来源弹层 |
+| `HotkeyScopeSmoke` | 热键生效范围与对话框 |
+| `MacroPlaybackSmoke` | 宏回放内容（真注入 + 真钩子） |
+| `MouseDragSmoke` | `dragTo` / `drag` 与拖动取值器 |
+| `RunConcurrencySmoke` / `IndicatorSmoke` | 并发运行 / 运行指示器 |
+| `LinkSmoke` | 链路握手 / 请求 / 事件 / 面板命令 / 交互回传 |
+| `TextWindowSmoke` | 文本窗口置前 / 最小化 / 居中兜底 |
+| `TableSmoke` / `FindTargetsSmoke` | 表格识别 / 多目标定位 |
+| `UiaPickSmoke` | 控件树与控件选择（两个进程） |
+| `QuickNoteSmoke` / `NotePreviewSmoke` | 速记编辑 / 预览与滚动位置 |
+| `GuideSmoke` | 操作指南录制与渲染 |
+| `ShareSmoke` | 局域网共享（真 Kestrel / 真拖放 / `--uihost`） |
+| `RecordFfmpegSmoke` | 录屏 ffmpeg 命令 |
+| `WorkspaceSmoke` | 草稿工作区与相对工作目录 |
+
+## 3. 写法约定
+
+- `Check(条件, "中文断言文案")`：失败只记一条、不中断，最后汇总。
+- 反射驱动 internal 类型（`Field` / `Member` / `Invoke` / `CallStatic`），**不复制产品代码**；
+  带可选参数的方法一律 `CallStatic`（反射不补默认值）。
+- 断言「看得见的行为」：几何、像素、落盘字节、控件状态、光标 / 窗口真实响应。
+- 每段自带 `-- <段名>` 入口；改哪块跑哪段。
+- 需要配置的段把 `ConfigStore.ConfigPath` 指到临时目录，跑完恢复并 `Invalidate()`。
+
+## 4. 手工验收
+
+自动化覆盖不到的仍要真机点：
+
+- 125% / 100% 缩放下的截图与拖边框；
+- 速记里的中文输入法组字；
+- 带指针截图、Esc 退出确认、另存 PDF、长截图间隔；
+- 快捷键录入（按住 CapsLock 再按 H）、组生效范围；
+- 托盘菜单、开机自启、共享的真手机访问。

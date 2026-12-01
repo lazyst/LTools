@@ -22,7 +22,7 @@ namespace LTools.Features.Units.Web;
 /// <para>
 /// 输出形状按采纳文档固定为 <c>value</c> / <c>list</c> / <c>count</c> / <c>found</c>；
 /// 不设 <c>mode = single/list</c>（少一个语义分叉，要单个就用 <c>value</c>），
-/// 也不设 <c>encoding</c>（传进来的已经是解码好的文本）。见 §9.5 偏差。
+/// 也不设 <c>encoding</c>（传进来的已经是解码好的文本）。
 /// </para>
 /// </remarks>
 public sealed class HtmlUnit : IStepUnit

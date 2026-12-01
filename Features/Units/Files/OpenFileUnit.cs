@@ -10,7 +10,7 @@ namespace LTools.Features.Units.Files;
 /// <remarks>
 /// 只管「文件」这一件事：文件夹走 <c>file.explorer</c>，网址走 <c>web.open</c>。
 /// 旧的 <c>file.open</c> 是这三种职责合并出来的三合一动作单元，已整体退役，
-/// 不认旧字段、不留别名、不写迁移器（见 <c>docs/ACTION_SYSTEM.md</c>）。
+/// 不认旧字段、不留别名、不写迁移器（见 <c>docs/actions.md</c>）。
 /// </remarks>
 public sealed class OpenFileUnit : IStepUnit
 {

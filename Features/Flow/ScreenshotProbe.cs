@@ -61,7 +61,7 @@ internal static class ScreenshotProbe
     {
         // 自动化指示器是置顶窗口，会被截进画面：截图前收起，结束再恢复。
         using var _ = RecordingIndicatorWindow.SuppressForCapture();
-        // 覆盖层在宿主里（`docs/PROCESS_SPLIT.md` §15.4）：要点图就用 wantImage 让它存成 png，
+        // 覆盖层在宿主里（`docs/architecture.md`）：要点图就用 wantImage 让它存成 png，
         // 把路径带回来；成品图本身不跨进程传。
         // LTools 自己的窗口默认**不收**（面板 / 悬浮 / 贴图就该能被截进去），只有编辑器试运行时才收。
         CaptureOutcome? outcome = CaptureSession.TryCapture(null, out var exit, wantImage: true,

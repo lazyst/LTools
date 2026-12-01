@@ -25,14 +25,14 @@ namespace LTools.Features;
 /// <para>
 /// 并发：<see cref="AutomationRunner"/> 的 <c>_running</c> 在已有运行时会静默丢弃，
 /// 故自动触发自己先查 <see cref="AutomationRunner.IsRunning"/>：命中时已有自动化在跑就丢弃并记日志
-/// （规格 §6「建议一条规则同时只跑一个实例」）。内置功能走 <see cref="FeatureRunner"/> 不受该锁限制。
+/// （规格「建议一条规则同时只跑一个实例」）。内置功能走 <see cref="FeatureRunner"/> 不受该锁限制。
 /// </para>
 /// </remarks>
 internal static class TriggerService
 {
     private static readonly object Gate = new();
     private static TriggerScheduler? _scheduler;
-    // 三个事件源在 Start 里按 §13.2 顺序注册；Reload / Stop / Start 都遍历它。
+    // 三个事件源在 Start 里按顺序注册；Reload / Stop / Start 都遍历它。
     private static readonly List<ITriggerSource> _sources = new();
     private static bool _started;
 
@@ -133,7 +133,7 @@ internal static class TriggerService
             TriggerRegistry.Load(AppConfig.Load(configPath));
             _scheduler = new TriggerScheduler(_firstStartToday, _launchedByAutoStart);
             _scheduler.Start(Fire);
-            // 三个事件源按 §13.2 顺序注册（窗口 → 剪贴板 → 文件）。只建一次，
+            // 三个事件源按顺序注册（窗口 → 剪贴板 → 文件）。只建一次，
             // Stop 后再 Start 复用实例（各实现的 Start 会重建订阅）。
             if (_sources.Count == 0)
             {
@@ -194,13 +194,13 @@ internal static class TriggerService
     internal static void Fire(TriggerRule rule) => FireRule(rule, null, null);
 
     /// <summary>
-    /// 事件源的统一入口（§13.3）：一次事件按 <see cref="TriggerRegistry.Active"/> 顺序
+    /// 事件源的统一入口：一次事件按 <see cref="TriggerRegistry.Active"/> 顺序
     /// 筛出所有匹配的事件规则，逐条走同一套安全检查；某条 <c>SkipFurther</c> = true
     /// 且成功投递后停止遍历后续规则。定时 / 启动后规则不受影响。
     /// </summary>
     internal static void FireEvent(TriggerEvent ev)
     {
-        // 通用变量在这里统一补，事件源只管自己那几个（§13.4）。
+        // 通用变量在这里统一补，事件源只管自己那几个。
         var baseVars = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase);
         foreach (var (key, value) in ev.Values) baseVars[key] = value;
         baseVars["triggerEventType"] = Value.FromText(ev.EventType);
@@ -217,7 +217,7 @@ internal static class TriggerService
     }
 
     /// <summary>
-    /// 把 <c>ActionParam</c> 的文本模板按事件输出变量插值，作为 <c>triggerParam</c> 一并注入（§13.3）。
+    /// 把 <c>ActionParam</c> 的文本模板按事件输出变量插值，作为 <c>triggerParam</c> 一并注入。
     /// 只做 <c>${键}</c> 的字面替换——事件输出变量都是扁平文本，不需要成员路径解析。
     /// </summary>
     private static IReadOnlyDictionary<string, Value> WithActionParam(
@@ -301,7 +301,7 @@ internal static class TriggerService
         }
         finally
         {
-            // 触发记录：运行 / 丢弃 + 原因都记（§13.9）。记日志失败不能反过来影响投递结果。
+            // 触发记录：运行 / 丢弃 + 原因都记。记日志失败不能反过来影响投递结果。
             try
             {
                 TriggerHistory.Record(

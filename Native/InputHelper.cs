@@ -184,7 +184,7 @@ internal static class InputHelper
     /// <summary>
     /// 字符能否用键入方式发送（<c>VkKeyScanW</c> 对当前键盘布局可映射）。
     /// 中文 / emoji / 布局外字符返回 false——键入式只能打可映射字符：
-    /// <c>type</c> 模式遇 false 报错（§12），<c>auto</c> 模式改走 Unicode 注入。
+    /// <c>type</c> 模式遇 false 报错，<c>auto</c> 模式改走 Unicode 注入。
     /// </summary>
     public static bool CanType(char ch) => (short)VkKeyScanW(ch) != -1;
 
@@ -199,7 +199,7 @@ internal static class InputHelper
     /// <b>绕过键盘布局与输入法</b>（输入法只拦截 <c>WM_KEYDOWN</c>→<c>WM_CHAR</c> 的转换，
     /// 直接发 <c>WM_CHAR</c> 跳过该步骤）——中文/英文/emoji 均可发送，<b>不碰剪贴板</b>。
     /// <c>\n</c> 转 Enter、<c>\t</c> 转 Tab（VK 按键，应用解释更可靠）。
-    /// 对应 sendText 的 auto 模式（§3.2.2），解决「纯 ASCII 键入受输入法干扰」。
+    /// 对应 sendText 的 auto 模式，解决「纯 ASCII 键入受输入法干扰」。
     /// </summary>
     /// <remarks>
     /// 批量构造 INPUT 数组分批发送（每批 500 INPUT ≈ 250 字符），避免单次 SendInput 数组过大。

@@ -6,7 +6,7 @@ namespace LTools.Config;
 /// <remarks>
 /// 照 Snow Shot 的 <c>pinned_history/*</c>。默认值与上游不同（LTools 沿用既有的 30 天 / 200 条，
 /// 避免升级时把用户已有的贴图历史删掉；上游默认 7 天 / 100 条），可在设置页改。
-/// 上游的 <c>compression_level</c> 不落开关：贴图资产一律无损 png（见 <c>docs/CAPTURE_PARITY.md</c> §5）。
+/// 上游的 <c>compression_level</c> 不落开关：贴图资产一律无损 png（见 <c>docs/capture.md</c>）。
 /// </remarks>
 public sealed class PinnedHistoryFile
 {

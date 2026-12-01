@@ -102,7 +102,7 @@ internal static class NativeClipboard
     /// <summary>
     /// 剪贴板当前的逻辑格式清单（<c>text</c> / <c>image</c> / <c>files</c>，分号分隔）。
     /// 自动触发的剪贴板事件源用它填 <c>Fields["formats"]</c> 与 <c>triggerClipboardFormats</c>；
-    /// HTML / RTF 按 <c>text</c> 归类（§13.5 只认三种），PNG 按 <c>image</c>。
+    /// HTML / RTF 按 <c>text</c> 归类（ 只认三种），PNG 按 <c>image</c>。
     /// </summary>
     public static string FormatTags()
     {

@@ -1,0 +1,87 @@
+# AI 接入（MCP）
+
+一句话：**agent 能读正式动作库、写草稿、干跑；正式动作只归人改，采纳只能由用户在面板点。**
+
+## 1. 配置
+
+`ai/mcp.json`（`Core/Ai/AiSettings.cs`，不进 `configs/`）：
+
+- `Enabled`（默认开）：关掉 = 连不上。
+- `Port`（默认 18766，避开 Quicker 的 18765）。
+- `Token`：`lt_` + 32 字节十六进制，首次读取自动生成；日志 / health 一律打码。
+- 只有一个开关，没有「审批模式」：边界是「AI 碰不到正式库」，草稿可丢弃。
+
+## 2. 服务
+
+- `Core/Ai/McpServer.cs`：Kestrel 只绑 `http://127.0.0.1:<port>`，Streamable HTTP、无状态；
+  Host 校验 + Bearer 定长比较。
+- `Stop()` **不能在调用线程上等关停**（`StopAsync` 的续体会排回 Dispatcher，UI 线程会死锁）；
+  只把关停排后台。`Apply()` 也由后台线程调，先有界等旧端口释放。
+- stdio 桥：`LTools.exe --mcp-stdio` 在 `OnStartup` 最前面分流，逐行转发 JSON-RPC；
+  它不复制状态，所以必须先在设置里启用服务。
+
+## 3. 工具
+
+21 个（`Core/Ai/AiTools.cs`）：
+
+`ltools_health`、`ltools_docs_get`、`ltools_units_list`、`ltools_units_get`、`ltools_screenshot`、
+`ltools_uia_tree`、`ltools_actions_list`、`ltools_actions_get`、`ltools_subactions_list`、
+`ltools_subactions_get`、`ltools_subactions_check`、`ltools_staging_list`、`ltools_staging_create`、
+`ltools_staging_open`、`ltools_staging_write`、`ltools_staging_check`、`ltools_staging_save`、
+`ltools_staging_delete`、`ltools_staging_run`、`ltools_run_output`、`ltools_run_stop`。
+
+- 只读：动作 / 子动作 / 单元 / 文档 / 健康。
+- 写：只写 `staging/`。
+- `ltools_screenshot` 是唯一返回图片内容的工具（文本 + 图片块）；回执带 `bounds` 与 `thumbnail.scale`，
+  agent 用「图片像素 ÷ scale + left/top」换算屏幕物理像素。
+- `ltools_uia_tree` 给控件名与矩形（导航用）；`depth` 默认 12、`limit` 默认 300、4 秒预算。
+- `ltools_health` 带环境：OS / 是否提权 / 虚拟桌面 / 每块屏 `dpi` / 光标 / 数据目录 / 默认 OCR 引擎。
+
+## 4. 知识包
+
+`Core/Ai/KnowledgePack.cs` 写 `ai/knowledge/`：
+
+- `units.md`：单元索引（键、名称、参数键 / 类型 / 必填 / 选项、输出键）。
+- `format.md`：JSON 形状与工作流；`examples.md`：示例。
+- `.version`：程序集版本 + 单元数 + `units.md` 哈希。任何单元声明变了都会按内容重写；**手改会被恢复**。
+- 详情按需 `units_get`（`optionParams` / `enabledWhen` 来自 `EnabledOptions` 一处）。
+
+## 5. 草稿
+
+`Core/Ai/DraftStore.cs`：`staging/<draftId>/`
+
+```text
+program.json   唯一内容真源（ActionProgram：名称 / 图标 / 说明 / 变量 / 步骤）
+draft.json     宿主状态（来源动作、已采纳动作 Id、上次 revision）
+files/         图片 / 脚本 / 文本数据（单个 ≤ 4 MB，整夹 ≤ 32 MB）
+```
+
+- `revision = sha256(规范化 program + 排序后的 files 内容哈希)`，**必须能从文件内容重算**：
+  agent 用自己的 fs 工具改 `program.json` 与 `staging_write` 走同一条 CAS。
+- `files/` 允许的扩展名只有 `DraftStore.AssetExtensions`（图片 + `.py/.js/.ps1/.sh/.bat/.cmd/.ahk` + 文本数据），
+  其它类型（安装包 / dll / 模型）直接拒。
+- 工作目录：`workdir` 相对路径先认 `actions/<id>` / `staging/<id>`，再退 LTools 目录（`AppPaths.ResolveWorkdir`）。
+- 采纳：`DraftPromoter` 把 `files/*` 复制进 `actions/<id>/files/`，保留 `files/x.png` 引用，
+  内容相同的素材走硬链接。**采纳动作只在面板点**（工具面没有 promote）。
+
+## 6. 试运行与干跑
+
+- `ltools_staging_run(dryRun: true)`：只解析参数 + 跑取值单元，不注入键鼠、不弹窗，轨迹记 `skipped`。
+- 真跑与面板 / 快捷键跑动作同一套保险（运行指示器 + 停止热键 + 结果提示），没有额外确认框。
+- 跳过步骤的输出是空的，依赖它的步骤可能报错——那是预期，不传染跳过。
+
+## 7. 界面
+
+- 「AI 接入」页在宿主，但不拥有 `ai/`：页面只经 `Features/McpControl`
+  （`mcp.status` / `apply` / `resetToken` / `knowledge`），状态轮询要异步。
+- 「让 agent 帮你连接」只给连接方式（HTTP 地址 / 令牌，或 stdio 命令）；客户端 JSON 归「复制配置」。
+- 审计表 `AuditGrid` 5 列（时间 / 工具 / 草稿 / 结果 / 耗时），表格内滚轮转交给页面。
+- 暂存区在面板左栏（见 [panel.md](panel.md) 第 9 节），不在设置里。
+
+## 8. 硬约束
+
+- 新增工具不得提供「改正式动作」入口；要改就走草稿。
+- 令牌 / 日志 / health 不泄露明文；不把 `Environment.ProcessPath`（宿主里是 `UiHost.exe`）当作 `LTools.exe`，
+  stdio 命令用 `AiSettings.ToolsExePath`。
+- `using ModelContextProtocol.Protocol` 里也有 `LogLevel`，日志 API 要写全限定名。
+- 验证：`--selftest --filter knowledge`，以及真实 MCP 客户端连一次走完「health → units → staging → 采纳」。

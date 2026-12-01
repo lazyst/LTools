@@ -74,7 +74,7 @@ public sealed class CSharpHost
 
     /// <summary>
     /// 协作式停止点。Roslyn 不会强制中断纯 CPU 紧密循环，脚本里的长循环要自己调它；
-    /// 见 <c>docs/ROSLYN_AND_UNITS_PLAN.md</c> §9.2 的已知限制。
+    /// 见 <c>docs/action-units.md</c> 的已知限制。
     /// </summary>
     public void CheckStop() => _token.ThrowIfCancellationRequested();
 
@@ -178,7 +178,7 @@ internal static class CSharpRunner
             if (timeoutMs > 0)
             {
                 // Roslyn 不会强制中断纯 CPU 紧密循环：超时后只能不再等它，并记一条 warn。
-                // 脚本线程可能在后台继续占用 CPU 直到进程退出（见 §9.2 已知限制）。
+                // 脚本线程可能在后台继续占用 CPU 直到进程退出（已知限制）。
                 if (!task.Wait(timeoutMs, token))
                 {
                     linked.Cancel();

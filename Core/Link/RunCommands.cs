@@ -4,7 +4,7 @@ using LTools.Core.Actions;
 namespace LTools.Core.Link;
 
 /// <summary>
-/// 跨进程试运行的方法名（<c>docs/PROCESS_SPLIT.md</c> §15.4 第 5 步）：编辑器在宿主里，
+/// 跨进程试运行的方法名（<c>docs/architecture.md</c>）：编辑器在宿主里，
 /// 「▶ 测试」要真注入键鼠、与真实运行共用那把互斥，只能在提权进程里跑。
 /// </summary>
 /// <remarks>

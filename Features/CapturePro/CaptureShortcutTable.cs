@@ -115,7 +115,7 @@ internal static class CaptureShortcutTable
 
         // ---- 贴图窗口（pin_to_screen_shortcuts/*）----
         // 只列真能做的事：上游的打印 / 旋转翻转 / 还原变换 / 动图播放控制 / 调整窗口大小 /
-        // 销毁窗口在 LTools 贴图上还没有对应能力，不注册（见 docs/CAPTURE_PARITY.md §5）。
+        // 销毁窗口在 LTools 贴图上还没有对应能力，不注册（见 docs/capture.md）。
         new CaptureShortcutEntry(CaptureShortcutScope.PinToScreen, "copy_to_clipboard", "复制图片", new[] { "Ctrl+C" }),
         new CaptureShortcutEntry(CaptureShortcutScope.PinToScreen, "copy_original_content", "复制原文", new[] { "Ctrl+Shift+C" }),
         new CaptureShortcutEntry(CaptureShortcutScope.PinToScreen, "save_as_file", "另存为", new[] { "Ctrl+S" }),

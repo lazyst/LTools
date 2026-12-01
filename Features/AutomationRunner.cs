@@ -22,7 +22,7 @@ namespace LTools.Features;
 /// </para>
 /// <para>
 /// 线程模型：每个运行一条后台线程（<see cref="RunCoordinator"/> 创建）；停止令牌、
-/// 「按住不放」的登记、日志 run id 都按运行隔离（见 <c>docs/RUN_INTEROP.md</c> §4）。
+/// 「按住不放」的登记、日志 run id 都按运行隔离（见 <c>docs/runtime.md</c>）。
 /// </para>
 /// </remarks>
 internal static class AutomationRunner
@@ -47,7 +47,7 @@ internal static class AutomationRunner
     /// <summary>
     /// 编辑器「试运行」/ MCP / 子动作：跑一份内存里的动作（**不必先保存**），轨迹与结果回调给调用方。
     /// </summary>
-    /// <returns>false = 已有动作在运行（试运行不排队，见 docs/RUN_INTEROP.md §3.4）。</returns>
+    /// <returns>false = 已有动作在运行（试运行不排队，见 docs/runtime.md）。</returns>
     /// <remarks>
     /// 试运行是调试态，结束**一定**给提示（成功也弹，2.5 秒消失；失败常驻）——
     /// 否则「改一步、跑一下」时只能盯着状态行，看不到真实运行时的样子。

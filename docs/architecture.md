@@ -1,0 +1,151 @@
+# 架构
+
+一句话：**提权执行器 `LTools.exe` 负责钩子、注入、动作运行与数据属主；普通权限 `UiHost.exe` 负责全部窗口与交互，两边用命名管道通信。**
+窗口放在普通权限进程，是因为主程序 `requireAdministrator`，UIPI 会拦掉资源管理器拖进提权窗口的拖放。
+
+## 1. 进程
+
+| 进程 | 清单 | 负责 |
+| --- | --- | --- |
+| `LTools.exe` | `requireAdministrator` | 单实例、托盘、键鼠钩子、动作引擎、宏录制/回放、自动触发、MCP 服务、数据写入 |
+| `UiHost.exe` | `asInvoker` | 面板、设置、速记、截图 Pro、动作编辑器、辅助工具、共享窗口、运行指示器以外的全部窗口 |
+
+- 拉起宿主只有一条路：`Core/UiHostProcess.Start()` → `Native/ShellToken`（复制 Explorer 的非提权令牌 +
+  `CreateProcessWithTokenW`）。`ShellToken` 失败才退回 `explorer.exe`；**别改直接 `CreateProcess`**（会继承高完整性令牌，拖放又坏）。
+- 两个进程的窗口意图只靠：命名互斥体 `Local\LToolsUiHost` + `<数据根>/ui-host/intent.txt`（`run` / `show` / `stop`，
+  宿主 400ms 轮询、执行完删除）。**不要加第二套意图 IPC**。
+- `UiHost.exe` 必须和 `LTools.exe` 同目录：开发构建由 `UiHost.csproj` 的 `CopyToAppFolder` 拷贝，
+  发布由 `LTools.csproj` 的 `PublishUiHost` 带上。
+- 宿主的 `ProjectReference` **不能加 `Private=false`**：主题按 `pack://application:,,,/LTools;component/Themes/Modern.xaml`
+  加载，程序集不在 deps.json 里会启动即崩。
+
+## 2. 线程
+
+| 线程 | 内容 |
+| --- | --- |
+| 主 UI 线程（WPF Dispatcher） | 全部窗口、托盘、动作库、配置 |
+| `Hooks/HookDispatcher`（专用 STA） | 安装/派发 `WH_KEYBOARD_LL` / `WH_MOUSE_LL`，纯消息泵 |
+
+- 钩子回调**不跑**在主 UI 线程：不碰 WPF、不 `Invoke`/等 UI、不阻塞 >300ms。
+- WPF 副作用一律 `Ui.Post`（只排队）；只读 UI 状态走 `HookMirror` 不可变快照；改钩子线程自己的状态走
+  `HookDispatcher.Post`。`MouseHook` 的长按计时用 `System.Threading.Timer`（钩子线程没有 Dispatcher 泵）。
+- 动作在后台线程执行（MTA）。需要 STA 的 COM 走 `Native/StaRunner`（每次一条临时 STA 线程）。
+
+## 3. 启动顺序（执行器）
+
+`--selftest` 与 `--mcp-stdio` 在 `OnStartup` 最前面分流（不建托盘 / 钩子 / 互斥体）。
+
+1. `Ui.Initialize` → 未捕获异常兜底 → 单实例互斥体 → 托盘 → 看门狗（2s）
+2. `ConfigLocator.FindPath` → `MacroStore.RetireLegacyMacroActions` → `AppConfig.Load` → `AppLog.Configure`
+3. `AppState.ApplySettings` → `ConfigStore.Initialize` → `LinkWorker.Start()`（链路服务端 + 令牌）
+4. `MacroHost.Start` → `DataBridge.Attach`（配置转发写）→ 悬浮 / 设置 / 资源 / 宏 / 模板图回收
+5. 知识包、MCP、`UiHostProcess.Start`、OCR 预热排后台；`FloatingManager.Initialize`
+6. `HookDispatcher.Start()` → `ForegroundAppCache.Start()` → `TriggerService.Start`
+7. 悬浮工具条、拖拽临时目录清理等收尾
+
+**顺序有意义**：重活必须在装钩子之前做完（否则启动瞬间输入被顶住）；钩子必须在 `ForegroundAppCache` 与动作清单就绪后装。
+
+## 4. 链路
+
+- 传输：命名管道，执行器做**服务端**、宿主做**客户端**（中完整性进程写不了高完整性的管道）。
+  令牌在 `<数据根>/state/worker.token`（32 位小写十六进制），握手时定长比较。
+- 协议：`LinkMethods` 一张常量表 + DTO。请求 / 答复带超时（默认 5s），另有单向事件。
+- 读循环只负责收发：处理器一律投线程池（`LinkChannel.Dispatch` → `Task.Run`）。处理器常要再向对端发请求，
+  在读循环上同步等答复会自锁。处理器要回 UI 线程用 `Ui.Enqueue`（没有 dispatcher 就地执行、绝不丢）。
+- 链路断开：执行器侧请求失败要**显式降级或明确报错**，别假装成功；宿主的「先记着、连上补发」只给面板 / 速记 / 设置这类入口用。
+
+主要命令（详见 `Core/Link/LinkCommands.cs`）：
+
+| 方向 | 方法 |
+| --- | --- |
+| 宿主 → 执行器 | `run.action`、`action.add/update/delete/duplicate`、`panel.snapshot`、`panel.op`、`run.program`、`run.stop`、`macro.*`、`subaction.save/delete`、`note.write`、`capture.run/direct/window`、`input.capture`、`app.autostart`、`app.clearHistory`、`mcp.*` |
+| 执行器 → 宿主 | `panel.show/toggle/stash/dismiss/state`、`ui.input/choice/textWindow/selectFile/pickPoint/cancel`、`input.picker`、`input.swallow`、`input.suspend`、`note.toggle`、`info.toggle`、`settings.show`、`guide.open`、`config.changed` |
+
+## 5. 身份与写权
+
+- `Core/AppRole.IsUiHost` 回答「窗口 / 交互归谁」；只有 `UiHost.App.OnStartup` 最前面调 `MarkUiHost()`。
+- `ConfigStore.ReadOnly` 只回答「这个进程能不能写配置」。**新代码判身份一律用 `AppRole.IsUiHost`**，
+  别拿 `ReadOnly` 兼职。
+- 宿主启动先 `ConfigStore.UsePathOnly`，再后台 `ConfigStore.InitializeReadOnly`（读得到动作 / 面板，
+  一个字都不写：不修引用、不播种、不清 trash）；同时灌好 `AppState` 运行期缓存。
+- 宿主和主程序一样要注册 `ComboBoxAssist.Register()` / `WindowCorners.Attach()` / `WindowSizing.Attach()`。
+
+## 6. 配置域
+
+`configs/` 七个文件，每域一个属主；`AppConfig` 只是内存聚合视图，`ConfigBundle` 负责合并读、只写变更的域。
+
+| 文件 | 内容 | 写入口 |
+| --- | --- | --- |
+| `settings.json` | 全局行为、运行提示、动作运行档、录屏/截图默认值、共享、脚本解释器 | `SettingsStore` |
+| `ui.json` | 导航页、展开分组、最近使用、编辑器折叠、各类窗口偏好 | `UiStore` |
+| `hotkeys.json` | 预设组 + 绑定 + 全局默认白/黑名单 | `HotkeyStore` |
+| `panel.json` | 场景 / 分组 / 磁贴 / 面板尺寸 / 上次页 | `PanelStore` |
+| `floating.json` | 悬浮偏好（悬浮项本身不落盘） | `FloatingStore` |
+| `macros.json` | 宏设置 + 宏元数据（事件在 `macros/<id>.json`） | `MacroFileStore` |
+| `triggers.json` | 自动触发总开关 + 规则 | `TriggerStore` |
+
+- 物理写者是宿主：`ConfigBundle.WriteIfChanged` 先问 `ConfigBundle.RemoteWriter`（`DataBridge.TryWriteConfig`），
+  宿主 `DataHost` 只接受 `DomainFiles` 里的七个文件名（临时文件 + 整体替换）。失败返回 false → 本地写，
+  降级只影响「谁写」，不丢改动。
+- 新增写配置的代码只走 `ConfigStore` / `*Store.Modify` / `ConfigIO`，别自己拼 `configs/xxx.json` 落盘。
+- 宿主写完：`DataHost.RefreshRuntime` 刷自己那份 → `config.changed` 通知执行器 `ConfigStore.ReloadRuntime`。
+  执行器自己发起的写入走 `RemoteWriter`，宿主写、不通知。
+- 磁盘被整份换过（导入备份 / 设置「重新加载」）走 `ConfigStore.Reload()`，由它广播 `config.reload`。
+- 不做向后兼容：格式变了直接改读写代码与 `LTools.example.json`，不写迁移器、不认旧字段、不留别名。
+
+## 7. 数据根
+
+`AppPaths.DataRoot`：dev = 仓库根（含 `LTools.csproj`），prod = exe 同级。目录一律取 `AppPaths` 的属性，别现拼。
+
+```text
+configs/            七个域文件
+actions/<id>/       action.json + files/ + history/
+subactions/<id>.json
+staging/<id>/       草稿：program.json + draft.json + files/
+macros/<id>.json    宏事件
+captures/  pins/    采集历史 / 贴图（归宿主）
+guides/<id>/        操作指南
+速记/<分类>/*.md
+state/              values.json / run-history.jsonl / trigger-history.jsonl / action-params.json / worker.token / auto-trigger-last-start.txt
+resources/          images/（程序生成、可回收）+ user/（用户素材、永不删）
+cache/              screenshots/（运行期截图）、editor/（自动存盘）、record/、info-helper/、pin-copy/
+logs/               ltools-*.log、action-*.log、last-failure.log
+trash/<时间戳>/      删除的动作 / 孤儿文件（保留 30 天）
+ai/                 令牌、审计、知识包
+share/              共享清单、files/、inbox/
+ui-host/            intent.txt
+ocr-models/         需下载的 OCR 模型
+```
+
+日志：`AppLog` 异步写、单文件 20 MB 滚动 `.1/.2`、队列上限 2 万行；宿主写 `ltools-uihost-*.log`
+（两进程共用一份会互相锁死）。滚动 / 清理 / 尾巴只写在 `Core/LogFiles`。失败报告见 [runtime.md](runtime.md)。
+
+## 8. 资源四分法
+
+| 位置 | 用途 | 生命周期 |
+| --- | --- | --- |
+| `actions/<id>/files/` | 动作独占的模板图、脚本、数据 | 随动作删除/备份 |
+| `resources/images/` | 程序生成的共享图 | 按引用回收 |
+| `resources/user/` | 用户素材 | 永不自删 |
+| `cache/screenshots/` | 「截图」步骤运行期输出 | 下次运行/启动整体清空 |
+
+图片在值模型里一律是 png 文件路径，没有「图片类型」。新增同类资源照这四分法放，并把引用扫进回收逻辑。
+
+## 9. 改造阶段（代码注释里按这些编号引用）
+
+| 阶段 | 内容 | 状态 |
+| --- | --- | --- |
+| P1 | 配置分域（7 个 `configs/*.json`） | 完成 |
+| P2 | 一个动作一个目录（`actions/<id>/`） | 完成 |
+| P3 | 按域 store、删除顺序、自动快照 | 完成 |
+| P4 | 菜单组并入 `hotkeys.json` | 完成 |
+| P5 | 资源目录与备份（含单动作 `.ltact`） | 完成 |
+| M2 / M3 | 配置与动作写入转宿主、窗口搬宿主、链路命令成型 | 完成 |
+
+## 10. 硬约束
+
+- 别把窗口搬回提权进程，也别把钩子搬回 UI 线程。
+- 别在链路读循环上同步等对端；处理器一律投线程池，回 UI 用 `Ui.Enqueue`。
+- 别在宿主里直接 `ConfigStore.AddAction` / `PanelLibrary.Save` 之类写动作结构（除面板结构本身就是宿主属主）。
+- 新增第八个配置域：`ConfigBundle.DomainFiles` + `DomainPaths` + `ConfigDomain` + 示例文件一起加。
+- 新增数据目录：`AppPaths` 加属性、`.gitignore` 加带前导斜杠的一行、备份白名单按需加一行。

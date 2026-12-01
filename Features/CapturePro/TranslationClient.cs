@@ -51,7 +51,7 @@ internal sealed record TranslationResult(bool Ok, IReadOnlyList<string> Lines, s
 /// 照上游 <c>translationservice</c> / <c>translationjob</c> 的语义：**按行翻译、行数对齐**，
 /// 这样译文能摆回原来的行框里（<c>ScreenshotOcrTextLayer</c> 的 overlay translation）。
 /// 上游自带 DeepL / 百度 / 有道等多套协议与私有云的快速翻译；这里只留一个 OpenAI 兼容端点
-/// （自建网关、代理、本地模型都通），见 <c>docs/CAPTURE_PARITY.md</c> §5 的平台差异。
+/// （自建网关、代理、本地模型都通），见 <c>docs/capture.md</c> 的平台差异。
 /// </para>
 /// <para>
 /// 请求 / 解析都是纯函数（<see cref="BuildBody"/> / <see cref="TryParseLines"/> /

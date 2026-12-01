@@ -2,7 +2,7 @@ namespace LTools.Core.SelfTest;
 
 /// <summary>
 /// 自测断言（<c>LTools.exe --selftest</c> 用）。只记「通过 / 失败」与失败详情，
-/// 不引第三方测试框架：见 <c>docs/ACTION_SYSTEM_OPTIMIZATION.md</c> P0 的决策表。
+/// 不引第三方测试框架：见 <c>docs/testing.md</c> P0 的决策表。
 /// </summary>
 internal static class Check
 {

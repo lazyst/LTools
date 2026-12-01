@@ -1,0 +1,94 @@
+# 运行期：并发、输入闸、日志
+
+一句话：**所有「开一次运行」都交给 `RunCoordinator`；能不能开只在 `RunAdmission` 判。**
+
+## 1. 入口
+
+- `Features/Running/RunCoordinator`：`SubmitAction` / `SubmitTrial` / `Submit` / `Drain` / `Cancel` / `CancelAll` /
+  `CancelTrials` / `Snapshot`。
+- 登记表 `RunningActions` 按 `runId`；同一个动作可以有多份（`#2` / `#3`）。
+- 钩子、面板、悬浮、托盘、自动触发**只提交**，不自己判准入。结果（`RunSubmission`）由协调器统一提示。
+- 试运行（编辑器 / MCP / 子动作）与正式运行共用 `AutomationRunner.RunCore`。
+
+## 2. 四档与上限
+
+`configs/settings.json` 的 `ActionRun.Mode`（运行期缓存 `AppState.ActionRun`，钩子只读这份）：
+
+| 档 | 行为 |
+| --- | --- |
+| `exclusive` | 运行中整段让路，第二个直接拒绝（产品回退档） |
+| `interop` | 第二个可以开，但不提示 |
+| `queue` | 第二个排队，前一个结束自动开始 |
+| `concurrent` | 上限内并行，超出排队（默认） |
+
+- 上限只在 `RunLimits` 一处：并发 32 / 队列 32，默认 32 / 8。
+- 准入顺序：试运行 / MCP / 子动作忙时直接拒 → 自动触发忙时直接拒 → 并发允许且有位 → 同名已在队列 → 队列有位 → 拒。
+- 「同一个动作」不是「同一份运行」：同动作可以并行，队列去重只约束排队。
+
+## 3. 钩子让路与停止
+
+- `Features/RunHookPolicy`（纯函数）：热键是否接管、CapsLock 是否补 Esc、鼠标手势是否让路、忙提示节流。
+  **别往 `KeyboardHook` / `MouseHook` 里写 `if (IsRunning)` 分支。**
+- `Features/StopKeyRouter`：动作与宏回放共用一个组合键、一份吞键配对状态（默认 `Ctrl+F3`）。
+  别在两边各存「已吞 keydown」标志。
+
+## 4. 输入闸
+
+- `Core/InputGate` 是原语级：一次按键 / 点击 / 拖动 / 一次发送 / 一次剪贴板 / 整段宏回放。
+- 新增注入入口必须先 `using var gate = InputGate.Enter(...)` 再动键鼠。
+- 动作运行线程不占整段闸（否则并发没意义）；**试运行整段独占**。等锁时可被停止热键取消。
+- `Features/InputHoldState` 登记按住的鼠标 / 键盘键；`RunCore.finally` 调 `ReleaseAll()` 兜底释放，
+  避免中途失败 / 停止后左键一直按着。宏回放有自己的 `finally`，不接这里。
+
+## 5. 每次运行各一份
+
+`RunSession` / `ActionRunState` 持有：按住状态、日志 `runId`（`AppLog.BeginRun`，`AsyncLocal`）、
+失败报告、toast key（`run:<runId>`）、运行历史行、轨迹、预算。**别改回全局单份。**
+
+## 6. 可见性
+
+- 指示器栈 `RecordingIndicatorWindow` 在注册表所在进程直接读 `RunningActions.Snapshot()`；
+  自动化态去掉 `WS_EX_TRANSPARENT` 才能点 ✕。
+- `Views/RunningActionsWindow` 与托盘计数（`TrayMenu.TooltipText`）同样直接读注册表；
+  **不要加 `runs.list` / `runs.stop` 链路命令**。跨进程只有试运行（`run.program` / `run.stop` + 事件）。
+- 截图前收起指示器用 `using var _ = RecordingIndicatorWindow.SuppressForCapture()`；
+  「本来在不在显示」看 `CaptureSuppression.WasShowing`。**别用空文本「恢复」**，那会留一条空指示条。
+- 编辑器「停止」只停试运行（`CancelTrials`），别调 `AutomationRunner.Stop()`（那是停全部 + 清队列）。
+
+## 7. 交互窗口串行
+
+- 宿主 `Core/Link/UiDialogHost` 一把闸：`ui.input` / `confirm` / `select` / 文本窗口读取 / 文件框 / 取点。
+- 参数框在 `AutomationRunner.AskParameters` 另有一把闸（`ParamGate`）。
+- 排队时标题加「（等前一个输入框）」；等待期间收到 `ui.cancel` 直接给「取消」。
+- 交互窗口一律非模态；停止热键 / 超时要能关窗。
+
+## 8. 目标窗口
+
+`Features/RunTarget.Activate` 是唯一实现（`input.sendKeys` / `text.send` / `input.mouse` 的可选参数）。
+找不到 = 「未找到」性质；切不到前台就失败，绝不打到别的程序。只有「当前前台」，不做后台注入。
+
+## 9. 结果提示
+
+`AutomationRunner.NotifyFinished`：
+
+- 失败：`ToastKind.error` + `ToastService.LongMs`（15 秒，会自己消失），标题带失败位置，
+  点击打开 `logs/last-failure.log`，key = `run:<runId>`。
+- 成功：按 `AppConfig.RunNotice`（默认只在失败时提示）；停止给 2 秒 info。
+- 编辑器试运行强制提示（成功 2.5 秒 / 失败 LongMs），便于就地验证。
+- 不要再退回 `TrayService.Notify` / `MouseTip`；不要再给内部提示传 0 时长。
+
+## 10. 日志与历史
+
+- 应用日志 `logs/ltools-yyyyMMdd.log`（宿主 `ltools-uihost-*`），行首 `[run-xxxxxx]`；单文件 20 MB 滚动。
+- 失败报告 `logs/last-failure.log`：错误 / 环境 / 轨迹 / 按 runId 过滤的日志，保留最近 5 份。
+- 运行历史 `state/run-history.jsonl`：一次运行一行（时间 / runId / 动作 / 来源 / 结果 / 耗时 / 步数 /
+  失败位置 / 单元 / 错误截断），上限 500，倒序；只在 `RunCore` 的 `finally` 记，干跑不记。
+- 成功 / 失败 / 停止统计与失败步骤分布是纯函数 `RunHistory.Summarize`，界面只显示。
+- 失败报告答「这一次为什么失败」，运行历史答「最近老在哪儿失败」，别混。
+
+## 11. 硬约束
+
+- 新增运行入口：`RunCoordinator.Submit*`，别自己起线程绕过登记。
+- 新增注入入口：先进 `InputGate`，并想清楚停止热键怎么中断。
+- 新增「读一次就记住」的运行期缓存：在 `Core/RuntimeRefresh` 登记，否则设置改了另一个进程看不到。
+- 任何跨进程交互都走 `UiBridge` / `UiDialogHost`，别在动作单元里直接造窗口（宿主连不上才允许本地回落）。

@@ -5,7 +5,7 @@ using System.Windows.Input;
 namespace LTools.Features;
 
 /// <summary>
-/// 按键 stroke 解析与格式化（§3.2.1）。
+/// 按键 stroke 解析与格式化。
 /// stroke = 修饰键组 + 主键，形如 "ctrl+shift+k"、"alt+p"、"s"、"f5"。
 /// 修饰键别名：ctrl/control、shift、alt/menu、win/meta（不区分大小写）。
 /// 主键：单字符（a-z/0-9/符号）、功能键名（f1..f24、enter/return、tab、esc/escape、space、

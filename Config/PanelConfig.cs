@@ -3,7 +3,7 @@ using System.Collections.Generic;
 namespace LTools.Config;
 
 /// <summary>
-/// 超级面板（动作面板）配置。设计见 <c>docs/PANEL_REDESIGN.md</c>。
+/// 超级面板（动作面板）配置。设计见 <c>docs/panel.md</c>。
 /// 动作本体仍在 <see cref="AppConfig.Actions"/>，这里只存动作 Id 引用。
 /// </summary>
 public sealed class PanelConfig

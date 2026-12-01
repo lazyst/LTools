@@ -38,7 +38,7 @@ public enum RunSource
     SubAction,
 }
 
-/// <summary>运行历史的一行（<c>state/run-history.jsonl</c>，见 <c>docs/ACTION_EDITOR_REVIEW.md</c> §6.17）。</summary>
+/// <summary>运行历史的一行（<c>state/run-history.jsonl</c>，见 <c>docs/action-editor.md</c>）。</summary>
 internal sealed class RunRecord
 {
     /// <summary><c>yyyy-MM-dd HH:mm:ss</c>（本地时间）。</summary>

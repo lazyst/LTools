@@ -12,7 +12,7 @@ namespace LTools.Features;
 /// </para>
 /// <para>
 /// 动作优先：只要有任何动作在跑就停动作（<c>AutomationRunner.Stop</c> 本身也会停宏回放）；
-/// 只有宏在回放时才单独停宏。见 <c>docs/RUN_INTEROP.md</c> §6.6。
+/// 只有宏在回放时才单独停宏。见 <c>docs/runtime.md</c>。
 /// </para>
 /// </remarks>
 internal static class StopKeyRouter

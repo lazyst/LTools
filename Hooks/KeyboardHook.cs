@@ -61,7 +61,7 @@ internal static class KeyboardHook
     /// 直接指定「抬起要吞掉」的那个键（状态在别处已经采样过）。
     /// </summary>
     /// <remarks>
-    /// 窗口在宿主、钩子在这里（<c>docs/PROCESS_SPLIT.md</c> §15.4）：宿主关窗那一刻用
+    /// 窗口在宿主、钩子在这里（<c>docs/architecture.md</c>）：宿主关窗那一刻用
     /// <see cref="Win32.GetAsyncKeyState"/> 采样，再经链路把键号送过来，由这里只做「上膛」。
     /// 别让它再采样一次——跨进程要几毫秒，手快的时候键已经抬起了。
     /// </remarks>
@@ -270,7 +270,7 @@ internal static class KeyboardHook
                 AppState.OtherKeyPressed = true;
 
             // 分发到状态机（CapsLock 单击 Esc / Ctrl+CapsLock 切灯）。
-            // 动作运行中轻按不补 Esc（那一下会打进目标程序），见 docs/RUN_INTEROP.md §6.3。
+            // 动作运行中轻按不补 Esc（那一下会打进目标程序），见 docs/runtime.md。
             if (CapsLockStateMachine.TryHandle(vk, isDown, isUp,
                     RunHookPolicy.CapsLockTapSendsEsc(running), out bool swallow))
             {

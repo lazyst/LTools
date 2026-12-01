@@ -8,7 +8,7 @@ using LTools.Core.Running;
 namespace LTools.Features.Running;
 
 /// <summary>
-/// 运行的唯一入口：准入 → 开专用线程 / 排队 / 拒绝；出队；停止。见 <c>docs/RUN_INTEROP.md</c> §3。
+/// 运行的唯一入口：准入 → 开专用线程 / 排队 / 拒绝；出队；停止。见 <c>docs/runtime.md</c>。
 /// </summary>
 /// <remarks>
 /// <para>
@@ -134,7 +134,7 @@ internal static class RunCoordinator
 
     /// <summary>
     /// 「被拒 / 已排队」的提示节流：**只压快捷键**（按住连发会一秒刷几十条），
-    /// 面板 / 悬浮点一下是人主动操作，照常提示。见 <c>docs/RUN_INTEROP.md</c> §6.4。
+    /// 面板 / 悬浮点一下是人主动操作，照常提示。见 <c>docs/runtime.md</c>。
     /// </summary>
     private static bool ShouldNotifyBusy(RunJob job)
     {

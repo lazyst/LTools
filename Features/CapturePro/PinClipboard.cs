@@ -20,7 +20,7 @@ namespace LTools.Features.CapturePro;
 /// 剪贴板里若带着 <see cref="CaptureClipboard"/> 写的**外观 / 落位**元数据（LTools 自己复制过截图 /
 /// 贴图），就按原位置 + 原外观贴回；文件被改过、桌面变了、图像素尺寸对不上都退回常规的「居中贴」。
 /// 上游还会渲染剪贴板里的 HTML（<c>text/html</c>）；本地没有 HTML 排版引擎，
-/// 取 <c>text/plain</c> 作为平台差异（见 <c>docs/CAPTURE_PARITY.md</c>）。
+/// 取 <c>text/plain</c> 作为平台差异（见 <c>docs/capture.md</c>）。
 /// </para>
 /// </remarks>
 internal static class PinClipboard

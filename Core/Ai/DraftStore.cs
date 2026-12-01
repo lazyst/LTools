@@ -94,7 +94,7 @@ internal sealed class DraftConflictException : Exception
 }
 
 /// <summary>
-/// 暂存区：AI 写出来的动作草稿。目录布局见 <c>docs/AI_AGENT.md</c> §5.1。
+/// 暂存区：AI 写出来的动作草稿。目录布局见 <c>docs/ai.md</c>。
 /// </summary>
 /// <remarks>
 /// <para>

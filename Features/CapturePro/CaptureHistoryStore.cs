@@ -13,7 +13,7 @@ namespace LTools.Features.CapturePro;
 /// 上游默认值逐字照 <c>storage/configurationschema.cpp</c>：enabled = true、
 /// keep_permanently = false、retention_days = 7、max_entries = 100、max_disk_mib = 1024；
 /// 范围照 <c>CaptureHistoryPolicy</c>（1–365 天 / 1–1000 条 / 128–10240 MiB）。
-/// 上游的 <c>compression_level</c> 不落成开关：历史资产一律存无损 png（见 §5）。
+/// 上游的 <c>compression_level</c> 不落成开关：历史资产一律存无损 png（）。
 /// </remarks>
 internal sealed record CaptureHistoryPolicy(bool Enabled, bool KeepPermanently, int RetentionDays,
     int MaxEntries, int MaxDiskMiB)

@@ -1,0 +1,81 @@
+# 存储、资源与备份
+
+一句话：**一个文件一个属主；Id 只有一处生成；写盘先 tmp 再替换；资源按引用回收；不做向后兼容。**
+
+## 1. Id
+
+`Core/Ids.cs` 的 `IdFactory`：
+
+- 落盘 / 跨文件引用的实体一律 `NewId()` = **ULID**（26 位小写 Crockford Base32，时间有序）：
+  动作、宏、子动作、草稿、预设组 / 绑定、触发规则、场景 / 分组、悬浮项。
+- 运行期 / 临时路径用 `ShortId()`。
+- `NewId(isUsed)` 自带碰撞重试；写入侧「新建」一律「不存在才写」。
+- `Create()` 必须**大端**写（最高 5 bit 在最左）；写成小端会让时间序倒置、`IsValid` 认不出自己的 Id。
+- 不做向后兼容：旧格式只当普通字符串键读，不解析、不重命名、不写迁移器、不留别名。
+
+## 2. 原子写
+
+`Core/AtomicFile`：建目录 → 写 `.tmp` → 整体替换 → 失败删 tmp。数据根落盘都用它，别再手写这三行。
+
+配置文件：`ConfigBundle.WriteJson` 一处；坏文件按域备份为 `.bad-<时间戳>`（每域只留 3 份）。
+备份导入的 `.bak-*` 也只留 3 份。
+
+## 3. 动作目录
+
+`Core/Storage/ActionStore`：`actions/<id>/action.json` + `files/` + `history/`。
+
+- **`actions/` 目录存在（含空）就是权威**：删光动作不会被示例或旧清单复活。
+- 写入口 `ActionStore.WriteIfChanged`：读到旧内容 → 相同直接返回 → 不同先 `CaptureBeforeChange` 再写。
+- 自动快照只在 `ActionHistory`：`history/<yyyyMMdd-HHmmss-fff>-<内容哈希8>.json`，时间排序、哈希去重、
+  只存 `action.json`（不复制 `files/`），保留 10 份；失败只记 warn，不挡保存。
+- 删除走 `ActionRemoval`，顺序固定：内存清单 → 快捷键绑定 + 面板槽位 → 动作目录 →
+  宏 / 模板图 / 悬浮项 / 触发引用回收。
+- 启动时 `ActionRemoval.RepairReferences` 按磁盘动作目录清悬空引用（在动作库 / 面板加载之前跑）。
+- 复制走 `ActionDuplicator`：新 Id + 命名 `CopyNaming` + `CopyFilesFrom`（内容相同走硬链接）。
+- 写目标文件前先删旧名字：硬链接会连带改掉另一个动作的模板图。
+
+## 4. 资源
+
+| 位置 | 内容 | 回收 |
+| --- | --- | --- |
+| `actions/<id>/files/` | 动作独占的模板图、脚本、数据 | 随动作删除 / 备份 |
+| `resources/images/` | 程序生成的共享图 | `ImageLibrary.CollectGarbage` |
+| `resources/user/` | 用户素材 | 永不自删 |
+| `cache/screenshots/` | 「截图」步骤运行期输出 | 下次运行 / 启动清空 |
+
+- 运行时资源根：正式运行与编辑器都传 `ActionStore.ResourceRootFor(id)`（= 该动作 `files/`）；
+  草稿传 `staging/<id>/files`。图片可写 `files/x.png` 或裸文件名。
+- 引用从动作体（`ActionDto.Program`）与全局子动作里扫（`ProgramWalker`）；
+  新增「会引用文件」的参数时，要在 `ImageLibrary` / `MacroStore.CollectGarbage` 里按参数名接上。
+- 动作目录里的孤儿图由 `OrphanFiles.Collect` 移进 `trash/<时间戳>/orphans/<id>/`（只搬不删）；
+  出现 `${变量}` / `{"var":…}` 动态引用的动作整个跳过。
+- `trash/` 保留 30 天（`ActionStore.PruneTrash`）。
+
+## 5. 备份
+
+`Core/BackupService` 的 `BackupDomain` 表 = 导出内容 = 体积估算 = manifest 的 `includes`（同源）。
+
+- 无条件：`configs/`。
+- 目录存在就带：`actions/` / `subactions/` / `state/` / `macros/` / `staging/` / `captures/` / `pins/` / `guides/`。
+- 可选（导出页勾选）：`resources/`、`速记/`。
+- 永不进包：`cache/` `ai/` `logs/` `trash/`。
+- 导入按 `includes` 整体替换（不是只替换勾选项）；导出先写 `.part-*` 再替换，失败不留半个 zip。
+- 格式标识：完整备份 `.ltbak`（`ltools-backup`）；单动作 `.ltact`（`ltools-action`）=
+  `manifest.json` + `action.json` + `files/`。`.ltact` 不是完整备份，`Inspect` 会拒绝。
+- 新增要备份的目录：在 `BackupDomain` 表加一行，别散写判断。
+
+## 6. 子动作
+
+`subactions/<id>.json`，一个子动作一个文件；写 `.tmp` 再替换，坏文件改名 `*.json.bad-<时间戳>`（留 3 份）。
+`SubActionStore.Load` 是唯一解析入口；本类之外改了目录要 `Invalidate()`。
+落盘归宿主（`SubActionBridge`），读各读各的。
+
+## 7. 配置
+
+见 [architecture.md](architecture.md) 第 6 节：七域、按 store 写、宿主是物理写者、`config.changed` 通知。
+
+## 8. 硬约束
+
+- 新增数据目录：`AppPaths` 加属性、`.gitignore` 加带前导斜杠的一行、备份白名单按需加一行。
+- 别在 `Config/` 源码目录旁边建单数 `config/`（Windows 大小写不敏感，会撞源码目录）。
+- 改 `IdFactory` / `HotkeyFile.Normalize` 前跑 `--selftest` 与相关冒烟。

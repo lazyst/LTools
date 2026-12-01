@@ -6,7 +6,7 @@ using LTools.Features.Units.Apps;
 namespace LTools.Core.SelfTest;
 
 /// <summary>
-/// <c>app.process</c> 的 <c>kill</c>：杀完读回真实状态（<c>docs/UNIT_CONTRACT_AUDIT.md</c> 建议 7）。
+/// <c>app.process</c> 的 <c>kill</c>：杀完读回真实状态（<c>docs/action-units.md</c> 建议 7）。
 /// </summary>
 /// <remarks>
 /// 以前 <c>Kill</c> 外面套 <c>catch { }</c>，杀不掉也报成功。这里拿一份**自己名字的 PING 副本**

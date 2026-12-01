@@ -7,7 +7,7 @@ namespace LTools.Core.Link;
 /// </summary>
 /// <remarks>
 /// 与面板那批（宿主 → 执行器）方向相反：这里是执行器**发请求**、宿主弹窗并回值。
-/// 见 <c>docs/PROCESS_SPLIT.md</c> §15.2。
+/// 见 <c>docs/architecture.md</c>。
 /// </remarks>
 internal static class UiMethods
 {

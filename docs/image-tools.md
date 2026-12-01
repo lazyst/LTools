@@ -1,0 +1,56 @@
+# 图片工具
+
+一句话：编辑、拼图、切图、长截图、PDF、二维码与文本转换都围绕同一份 `CaptureDocument` / 位图，窗口在宿主。
+
+## 1. 图片编辑
+
+`Views/CapturePro/ImageEditWindow.*` + `Features/CapturePro/ImageEdit/`。
+
+- **没有顶部工具行**：`CaptureToolbar` 的 `ToolbarMode.Edit` 浮在画布上（锚图片右下，放不下翻到上方 / 左侧；
+  用户拖过就保持，双击工具条空白复位），缩放条贴底居中。
+- 「平移」是编辑窗专属的第 0 格，只在这个模式建；勾平移或换绘图工具都退出裁剪模式。
+- 坐标是图像像素；命中容差按缩放折算（`Slop(dips) = dips / max(0.05, zoom)`），空心形状只命中描边。
+- 标注构造只走 `MarkFactory`（与覆盖层同一份）。
+- 文字就地编辑；裁剪在 `.Crop.cs`；导出在 `.Export.cs`。
+- 「识别」把整张底图（不带标注）交给统一结果窗；「自动打码」复用覆盖层的 `AutoFilter*`，
+  识别范围是整张图，落普通 `Mark.Filter`。
+- 参数条 `WrapPanel` 换行；摆位时 `Toolbar.FitWidth(width)`。
+
+## 2. 拼图
+
+`Views/CapturePro/ImageCollageWindow` + `CollageCanvas` / `CollagePdfTemplateCanvas`，代码在 `Features/CapturePro/Collage/`。
+
+- 多张图按模板排布；背景色走 `ColorText` 的薄壳；可导出 PNG 或 PDF（模板画布负责分页）。
+- 「看原图」复用 `CaptureOriginalPreviewWindow`（与识别结果窗同一个窗口，改它要两边都成立）。
+
+## 3. 切图与长截图
+
+- 切图：`SplitPreviewCanvas` + `Features/CapturePro/Split/`，按行 / 列 / 网格切并导出。
+- 长截图：`Features/CapturePro/Scroll*`（`ScrollCaptureHookState` / `ScrollLayout` / `ScrollStitch` /
+  `ScrollCadence`）——滚动时抓帧、按重叠拼接；间隔可调。
+
+## 4. PDF
+
+`Features/CapturePro/ScreenshotPdf.cs`：纸张（A4 纵 / 横 / 图片尺寸）、边距、质量；导出走 `Pdf` 目录。
+PDF 与图片导出共用 `CaptureSave` / `ExportSettings` / `ExportNames`。
+
+## 5. 二维码
+
+- 生成 / 识别：`image.qrcodeGen` / `image.qrcodeRead`，实现 `Features/Units/Screen/QrCodeAlgorithms.cs`（GDI+ 位图）。
+- 覆盖层会自动扫选区里的二维码（`QrScan`）；重新截图后要重扫。
+- 识别结果窗有二维码页签。
+
+## 6. 表格与文本转换
+
+- 表格识别见 [capture.md](capture.md) 第 9 节；表格文档 `TableDocument` 负责 Markdown / CSV / JSON / HTML / TSV 导出。
+- 文本转换：`ConversionDocument`（Markdown / HTML / LaTeX / 纯文本）+ `DocumentExport`（docx / pdf / md / html / tex）。
+- 翻译：`TranslationClient` / `TranslationLanguages` / `TranslationLayout`，结果窗里选语言后翻译。
+
+## 7. 硬约束
+
+- 新增工具只加 `ToolCatalog` 条目与 `MarkFactory` 的构造分支，别在窗口里写第二套手势。
+- 编辑窗的识别 / 打码必须复用覆盖层实现，别再写一份。
+- 改 `ImageEditWindow` 时注意 `x:Name="Canvas"` 会遮住 `Canvas` 类型（写全 `System.Windows.Controls.Canvas.…`），
+  `ToolStyle` 的字段名 `Style` 会隐藏 `FrameworkElement.Style`（编辑窗里叫 `CurrentStyle`）。
+- 验证：`--selftest --filter capturePro` + `tests/CaptureOverlaySmoke` 的 `split` / `collage` / `collagepdf` /
+  `result` / `export` 段。

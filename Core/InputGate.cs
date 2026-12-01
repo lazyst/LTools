@@ -17,7 +17,7 @@ internal enum InputKind
 
 /// <summary>
 /// 注入闸：**一次按键 / 一次点击 / 一次拖动 / 一次文本 / 一次剪贴板操作** 之间互斥；
-/// 试运行可以整段独占（见 <c>docs/RUN_INTEROP.md</c> §5）。
+/// 试运行可以整段独占（见 <c>docs/runtime.md</c>）。
 /// </summary>
 /// <remarks>
 /// <para>

@@ -1,0 +1,81 @@
+# 构建、发布、依赖
+
+一句话：**0 错 0 警；构建前先停掉正在跑的 LTools；发布必须显式写 `LTools.csproj`。**
+
+## 1. 命令
+
+```bash
+# 开发构建（剥掉 requireAdministrator 清单，免 UAC 快速启动）
+dotnet build -p:NoWin32Manifest=true
+
+# Release（带提权清单，全局钩子需要管理员）
+dotnet build -c Release
+
+# 发布独立部署（内嵌运行时）；必须显式写 LTools.csproj
+dotnet publish LTools.csproj -c Release -r win-x64 --self-contained true -o publish
+```
+
+- 构建前：`Stop-Process -Name LTools`。输出被占用会刷 `MSB3026` 重试、最终 `MSB3027`。
+- 输出：`bin/Debug/net10.0-windows10.0.19041.0/LTools.exe`；TFM 带 Windows SDK 投影（OCR 用 `Windows.Media.Ocr`）。
+- 仓库同时有 `.sln` 与 `.csproj`；省略项目名会去构建 sln，配 `-o` 触发 `NETSDK1194`。
+- `UiHost.exe` 与 `LTools.exe` 必须同目录：开发由 `UiHost.csproj` 的 `CopyToAppFolder`，
+  发布由 `LTools.csproj` 的 `PublishUiHost` 带上。
+
+## 2. CI
+
+- `build.yml`：push / PR 到 `master` → `dotnet restore` → `dotnet build -c Release --no-restore` →
+  `LTools.exe --selftest`（退出码非 0 即失败，失败先打印报告）。只验证不产出。
+- `release.yml`：推 `v*` tag → `tools/fetch-ffmpeg.ps1` → `dotnet publish … -o publish` →
+  打包 `LTools-<tag>-win-x64.zip` 与 `.7z` 上传到该 tag 的 Release；发布说明自动取 commits。
+- 发版靠打 tag，不手工传包。
+
+## 3. 发布包构成
+
+self-contained 解压约 400 MB、zip 约 170 MB、7z 约 112 MB。大头：
+
+- `ffmpeg.exe`（gyan.dev essentials，录屏必需）；`OpenCvSharpExtern.dll`（模板匹配）；
+  `Microsoft.Windows.SDK.NET.dll`（OCR 的 WinRT 投影）；ONNX Runtime + SkiaSharp + PP-OCRv6 模型；
+  Roslyn（`script.csharp`）；.NET 运行时 + WPF。
+
+注意：
+
+- **别为了包小改 frame-dependent**：Windows 只自带 .NET Framework 4.8，用户还要另装 Desktop Runtime。
+- `RemoveUnusedDesktopPartsOnPublish` 删 WinForms 三件与除 `zh-Hans` 外的卫星资源，**必须排在 `PublishUiHost` 之后**。
+- **`Accessibility.dll` 绝不能删**：它不是 WinForms，是 WPF `Popup` 的运行时依赖，缺了任何右键菜单 / 下拉 / ToolTip
+  一开就崩。发布目标里有断言守着。
+- `opencv_videoio_ffmpeg` 只服务 `VideoCapture/VideoWriter`，本项目不用，构建 / 发布后删除；
+  要加视频功能时得同时去掉那个 target。
+- RapidOcrNet 自带的 v5 模型会被拷进输出目录，构建 / 发布后有 target 清理。
+
+## 4. 依赖
+
+| 包 | 用途 |
+| --- | --- |
+| `H.NotifyIcon.Wpf` 2.4.1 | 托盘图标 |
+| `OpenCvSharp4` 4.13 | 模板匹配 |
+| `FlaUI.UIA3` 5.0 | UI Automation（控件操作 / 选中文本 / 吸附） |
+| `RapidOcrNet` 4.2 | PP-OCRv6 推理（ONNX + SkiaSharp） |
+| `NAudio` 2.2.1 | 录屏环回 / 麦克风 |
+| `ModelContextProtocol.AspNetCore` 2.3.0 | MCP 服务 |
+| `Cronos` 0.13.0 | Cron 解析 |
+| `Microsoft.CodeAnalysis.CSharp.Scripting` 5.9.0 | `script.csharp`（固定引用集，不开放任意 `AddReferences`） |
+| `ZXing.Net` 0.16.11 | 二维码 |
+| `HtmlAgilityPack` 1.13.1 | `web.html` |
+| `AvalonEdit` 6.3.1.120 | 速记 Markdown 源码编辑器 |
+| `Markdig` 1.6.0 | 速记预览（只取 AST，FlowDocument 自己映射） |
+
+随包运行时：`runtime/autohotkey/AutoHotkey64.exe`（`tools/fetch-autohotkey.ps1`）、
+`runtime/ffmpeg/ffmpeg.exe`（**不进仓库**，`tools/fetch-ffmpeg.ps1`），许可证与出处见 `licenses/`。
+
+## 5. 清单与 DPI
+
+- `app.manifest`：`requireAdministrator` + Win10/11 兼容 + `PerMonitorV2`。
+- Debug 构建剥掉清单后，由 `Core/DpiInitializer` 的 `[ModuleInitializer]` 在 Main 前
+  `SetProcessDpiAwarenessContext(-4)` 补设。
+- UIA 走 FlaUI 托管包；.NET Core 的 MSBuild 不支持 COM 引用，不要再加 `UIAutomationClient`。
+
+## 6. 源码与仓库
+
+- UTF-8 无 BOM。`.gitattributes` 只有 `Assets/Ocr/** -text`：模型按字节长度判断「就位没有」，
+  被 LF/CRLF 转换会「模型在包里、程序说没就位」或识别成乱码。
+- 运行时数据（`configs/` `actions/` `state/` `速记/` `logs/` `cache/` `trash/` `ai/` `staging/` 等）已 gitignore。

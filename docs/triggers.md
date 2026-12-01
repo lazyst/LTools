@@ -1,0 +1,82 @@
+# 自动触发
+
+一句话：**规则可以按时间 / 启动 / 事件触发一个动作或内置功能；总开关默认关。**
+
+## 1. 配置
+
+`configs/triggers.json`（`Config/Triggers.cs`）：`Enabled`（总开关，默认关）+ `Rules[]`。
+
+`TriggerRule` 字段按三种 `Kind` 分组：
+
+| Kind | 字段 |
+| --- | --- |
+| `timer` | `IntervalMs` / `DailyAt`（HH:mm）/ `Cron`，三选一，优先级 Cron > 间隔 > 每天时刻 |
+| `startup` | `DelaySeconds` / `OnlyFirstStartToday` / `OnlyOnAutoStart` |
+| `event` | `EventType` + `Params` |
+
+公共：`Note` / `Enabled` / `ActionRef`（动作 Id 或内置功能引用）/ `ActionParam` / `Scope` /
+`DelayMs` / `DebounceMs` / `ThrottleMs` / `SkipFurther` / `LastEditTimeUtc`。
+
+## 2. 运行期
+
+`Features/Triggers/`：
+
+- `TriggerRegistry` 只读快照；`TriggerScheduler` 用 1 秒 `System.Threading.Timer`（**不用 DispatcherTimer**）；
+  `TriggerService` 总入口。
+- 事件源三个：`WindowForegroundSource` / `ClipboardSource` / `FileSource`，接口
+  `ITriggerSource.Start(Action<TriggerEvent>) / Reload() / Stop()`。
+- `EventMatcher` 条件匹配，`CronSchedule`（Cronos）解析，`TriggerHistory` 记录。
+- `Start` 在 `ForegroundAppCache.Start()` 之后；退出时 `Stop` 不在 UI 线程等后台关停。
+
+## 3. 事件投递
+
+- 事件源只订阅系统事件，命中就交给 `TriggerService.FireEvent`；**不自己筛规则、不自己调执行链、不自己判安全策略**。
+- `FireEvent` 按 `Active` 顺序筛规则：事件类型 + `Params` 条件（AND、分号多值 OR、`regex:` 前缀）；
+  `excludeOwn` / `ignoreOwnWrites` / `includeSubdirectories` / `path` / `filter` 是事件源消费的控制键，不参与条件。
+- `OwnEvent` 默认排除。某条 `SkipFurther=true` 且成功投递即停。
+- `ActionParam` 按 `${键}` 插值成 `triggerParam`，连同 `triggerEventType` / `triggerEventTime` 与事件源变量，
+  经 `ActionRunOptions.InitialVariables` 注入：只覆盖已声明变量、按类型 Coerce，未声明的忽略并记日志。
+- 内置功能引用走 `FeatureRunner`，不接变量。
+
+## 4. 窗口 / 进程切换
+
+- `WindowForegroundSource` 自己维护 `_last`（上一个真实前台应用），只在进程名变化时投递一次；
+  `prevProcess` 等一律取自 `_last`。别用缓存里的 `previous` 快照（可能是桌面 / 任务栏 / 自己）。
+- 三类透明：shell 窗口（桌面 / 任务栏 / 开始菜单 / 通知区）不投递也不推进 `_last`；解析失败不投递；
+  LTools 自己的窗口仍投递（保留 `OwnEvent` / `excludeOwn` 语义）但不推进 `_last`。
+- `ForegroundAppCache.ForegroundChanged` 按窗口句柄去重；同进程多窗口切换按设计不投递，要这个粒度得另开事件类型。
+
+## 5. 安全
+
+- 总开关默认关。
+- 紧急禁用 = 数据根 `disable-auto-trigger.txt` 存在（空文件即可）+ 托盘菜单同源切换；每次投递前检查。
+- 动作引用在 `AutomationRunner.IsRunning` 时丢弃并记 warning；内置功能不受该锁。
+- 作用范围走 `AppFilterMatch.AllowsScope`（名单空 = 不过滤；取不到前台程序放行）。
+- 自动触发**永不弹参数框**。
+
+## 6. 启动选项
+
+- `OnlyFirstStartToday`：`state/auto-trigger-last-start.txt` 记当天日期（别放 `cache/`）。
+- `OnlyOnAutoStart`：任务计划带 `--autostart`（`AutoStartService` 写任务 XML）。
+- 两条件 AND；不满足时整条不排程。
+
+## 7. 历史
+
+`state/trigger-history.jsonl`（`JsonlHistory`）：500 条、倒序、`state/` 是备份域。每次 `FireRule` 用 try/finally
+记「运行 / 丢弃 + 原因」，同秒限流。设置页只读展开。
+
+## 8. 界面
+
+- 一级页「自动触发」= `Views/Controls/TriggersView` 表格 + `Views/TriggerRuleEditDialog`。
+- 保存走 `TriggerService.Reload`（立即生效 + 重算排程 + 通知事件源）+ `TriggerStore.Modify`。
+- 编辑对话框是 760 左右分栏（左：说明 / 启用 / 方式 / 动作 / 动作参数；右：参数区 / 作用范围 / 高级）。
+  字段能选就别让用户抄：可编辑下拉 + 预设、目录浏览、变量插入、窗口 / 进程点选器。
+- `ActionParam` / `SkipFurther` 只在事件规则显示，保存时也只对 `event` 写入。
+- 表格操作列 5 个常驻图标 `✎ ⧉ ✕ ↑ ↓` + 双击整行编辑；判定抽纯函数便于自测。
+
+## 9. 硬约束
+
+- `DomainPaths` 必须包含 `triggers.json`，否则配置每次都会整份扩写。
+- 新增事件类型：只改 `EventParams` 表与事件源，别在 `TriggerService` 里写 `if (type == …)`。
+- 事件类型中文短名只在 `OptionLabels`；编辑对话框的长名另有一份，两者别混用。
+- 删动作由 `ActionRemoval` 清悬空触发引用并 `ReloadFromDisk`。

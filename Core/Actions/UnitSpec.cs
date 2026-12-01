@@ -103,7 +103,7 @@ public enum BodyKind
 /// 选项可见参数：写在**枚举驱动参数**上，键 = 选项值（英文键），值 = 该选项启用哪些参数键。
 /// 用户选了这个选项，只显示集合里的参数输入框。一个动作单元最多一个驱动键；没被任何选项列出的
 /// 参数不归它管（始终可见）。布尔 / 跨键的附加条件仍写 <see cref="VisibleWhen"/>，两者按 AND 求值。
-/// 规格见 <c>docs/PARAM_FORM.md</c>。
+/// 规格见 <c>docs/params.md</c>。
 /// </param>
 public sealed record InputSpec(
     string Key,

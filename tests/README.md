@@ -177,7 +177,7 @@ dotnet run -- --uihost                    # 再加一段：拉起 UiHost.exe，�
 `--explorer` 段：开资源管理器（临时目录）、用产品的 `ControlTargets.Snapshot` 找文件行、
 真鼠标拖进共享窗口。**两条结论都靠它验过**：非提权（用 `explorer.exe <exe> --log --explorer`
 从资源管理器启动这个冒烟）能拖进来；冒烟自己提权跑时 Explorer 的拖放被 UIPI 拦住，
-这是 UIPI 的系统限制（也正因为如此，产品窗口都住在普通权限宿主里），见 `docs/LAN_SHARE.md` §3.2.1。
+这是 UIPI 的系统限制（也正因为如此，产品窗口都住在普通权限宿主里），见 `docs/share.md`。
 `--log` 把输出写进 `%TEMP%\opencode\share-smoke\report.txt`（从资源管理器启动时没有控制台可看）。
 
 ### `RunConcurrencySmoke`（运行内核：并发 / 上限 / 队列 / 逐项停 / 全停 / 运行历史）
@@ -191,7 +191,7 @@ dotnet run                                # 39 条，约 10 秒
 独占档拒绝第二个、并发档两个不同动作重叠、同一动作两份（`#2` 标签）、队列先进先出 + 同名不重复入队、
 按 `runId` 停一个（另一个照跑）、全停并清空队列、试运行忙碌直接拒、默认为「并发运行」+ 上限 32、
 托盘提示随后台运行数变化、运行历史按 `runId` 分开记（同名副本可区分）。
-钩子 / 前台 / 指示器的点击行为只能真机验（见 `docs/RUN_INTEROP.md` §13.1）。
+钩子 / 前台 / 指示器的点击行为只能真机验（见 `docs/runtime.md`）。
 
 ### `IndicatorSmoke`（运行指示器：没有运行时收起 / 恢复不留空条）
 

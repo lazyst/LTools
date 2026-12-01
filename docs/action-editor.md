@@ -1,0 +1,100 @@
+# 动作编辑器
+
+一句话：**左工具箱、中步骤树、右「变量 / 参数」两页；所有结构改动先进撤销栈。**
+
+## 1. 窗口结构
+
+- XAML：`Views/ActionEditor/ActionEditorWindow.xaml`，`MinWidth 1046` / `MinHeight 560`。
+- 逻辑按职责拆 `partial`：`Toolbox` / `Steps` / `DragSort` / `Drawer` / `Variables` / `History` / `Dirty` /
+  `Autosave` / `Diagnose` / `Search` / `Run` / `StepText` / `Templates` / `CategoryNav` / `Macro` / `Menu`。
+- 右栏两页：变量表（360）与参数抽屉（打开 440，收起回 360；拖宽记 `ui.json` 的 `EditorDrawerWidth`，钳 300–720）。
+  记下的是偏好，真正设宽度一律经 `ApplyDrawerWidth()` / `MaxFittingRightWidth()` 夹到窗口内。
+- 编辑器**不置顶**（写动作常要切到别的程序取坐标），但 `ShowInTaskbar` 且在宿主之上。
+
+## 2. 工具箱（左栏）
+
+- 分类顺序见 [action-units.md](action-units.md)。分类标题整条可点，右侧「全部展开 / 全部收起」。
+- 折叠状态存 `ui.json` 的 `ToolboxCollapsedGroups`，进程内共享，换动作 / 重开编辑器都沿用；搜索时忽略折叠。
+- 搜索：原样子串 **或** 拼音首字母（`jt` → 截图）。`Core/Pinyin.cs` 只收项目里出现过的汉字，多音字按词取值。
+  新加单元名字里出现表外字时，冒烟 `[拼音]` 会报出来。
+- 三段顺序：收藏 → 最近使用 → 分类。搜索时只留分类。
+- 收藏 / 最近存 `ui.json`（`FavoriteUnits` / `RecentUnits`），进程内静态缓存，只写自己那几个字段。
+  「最近」在真正插入步骤时记一次，去重顶前，最多 8 条、显示 6 条。
+- 左缘 34px 分类导航条：**只把分类标题滚到顶部**，不筛选、不切页、不落盘；放不下时自己滚；
+  「全部分类」回顶部；量坐标在 `GeneralStack` 同级的滚动内容里量。
+- 拖入 / `Ctrl+点击` 单元：落点只有 `TryResolveDrop`；「按默认参数直接插入」只有 `BuildDefaultStep`，
+  有可见必填项没默认值时改开表单。拖完那一下补发的 `Click` 用 `_suppressUnitClick` 吞掉。
+
+## 3. 步骤树
+
+- 行模型 `StepRow` / `MarkerRow`（否则 / 结束如果 / 结束循环 / elif 也是插入点，带 `Owner` + `Index`）。
+- 折叠是 `_collapsed`（按 `Step` 引用，本次编辑有效，不写 JSON）；折叠块只出一行，步号仍连续。
+- 行内状态是 chip：`StepRowChips.Describe` 唯一来源（跳过 → 失败继续 → `⟳3` → 延迟 → 备注），纯数据不带 Brush。
+- 选中态画在行卡片上（`DataTrigger` 绑定祖先 `ListBoxItem.IsSelected`），不要改全局 `ListItemTemplate`。
+- 结构改动前一律 `PushUndo`（步骤树快照，最多 50 步；变量表不进快照）。撤销 / 重做同时恢复步骤 + 变量原文。
+- 多选：`SelectionMode=Extended`；按住已选中行拖动 = 整组移动；`DragRowsFor` 是唯一判定；
+  落位统一 `MoveStepsTo`（保持相对顺序、拒绝拖进自己分支、顺序没变不记撤销）。
+- 删除跳过「被另一个选中步骤包含」的后代；行内按钮按 `DataContext` 认行，不能只看选中项。
+- 右键菜单在 `PreviewMouseRightButtonDown` 里装好（在 `ContextMenuOpening` 里现赋第一次不会弹）。
+- 起拖时先落定状态再 `Mouse.Capture(null)`（释放会同步派发挂起的 MouseMove）。
+
+## 4. 参数抽屉
+
+- 打开类型：编辑已有步骤、在插入点新增、从工具箱拖入后打开。
+- 保存统一 `TrySave()`；上一步 / 下一步 / 保存并继续添加由抽屉驱动（表单只回传意图）。
+- 「还没进主栏的新步骤」（`Kind == add`）不算未保存改动，换目标 / 关窗直接丢掉。
+- 换步骤编辑时若有未保存编辑，先问「放弃当前编辑？」。
+- 保存落位前用 `IsLiveList` + `DrawerFrame.Original` 确认目标还在。
+
+## 5. 变量表
+
+- 每行两行卡片：名称（伸缩列）→ 类型 / 方向 / 默认值 → 来源小字。没有全局表头，文案放占位与 ToolTip。
+- 方向：`local` / `input` / `output`；动作里没有输出落点（只有输入与本地），子动作才有输出。
+- 列表 / 对象默认值用多行框，按 `ListText` 显示与解析，填错拦住保存。
+- 改名同步覆盖三处：`Out` 映射、`${旧名}`（含 `旧名.成员` / `旧名[0]`）、变量引用；`$$` 转义不动。
+  同步每键跑，但步骤列表只在名称框失焦后重建一次。
+- 删除仍被步骤写入的变量要先改步骤；`AutoType=false`（用户手动改过类型）不被声明覆盖。
+- 来源（`第 2 步 · 截图（输出 file）`）由 `VariableWrites` 推。
+
+## 6. 校验与试运行
+
+- 「校验」把问题列在步骤列表下方：错误在前，点一条展开祖先并选中；行首 `✕` / `！`，折叠块合并子步骤问题。
+  问题绑 `Step` 对象引用，不绑路径 / 下标。
+- 试运行跑 `_program.Clone()` + 当前变量表（不必先保存），走 `ProgramRunner`（编辑器在宿主时转给执行器）。
+- 轨迹在后台线程入队，120ms 攒批上屏，按路径聚合；点轨迹行定位步骤，失败自动选中。
+- 变量快照两列（本次 / 上次），双击复制本次值；「上次」只在同一窗口内记。
+- 「运行选中的 N 步」拼临时动作：未选中的顶层步骤置 `Disabled` 补位；含分支时压紧并注明按临时编号。
+- 关闭编辑器必须 `ProgramRunner.Stop()`，否则试运行会在窗口消失后继续动键鼠。
+
+## 7. 保存、脏检查、自动存盘
+
+- 打开时 `CaptureBaseline()` 快照（名称 / 图标 / 说明 / 变量表 / 步骤 JSON）；关窗比对，脏就三选一
+  （保存 / 不保存 / 取消）。
+- 「保存」走与「确定」同一个 `Commit()`；校验不过就 `e.Cancel` 留在窗口里。
+- 自动存盘：每 10 秒写 `cache/editor/<id>.json`，只有已有 Id 的动作 / 子动作才存；恢复是灌回编辑器、
+  仍算脏，恢复前 `PushUndo("恢复自动存盘")`。提交 / 取消 / 关闭各路径都要 `ForgetAutosave()`。
+- 同一个动作 / 子动作只开一个编辑器（`Views/SingleEditor.cs`）：已开着就拉到前面并返回 `null`（按取消处理）。
+  键：`action:<Id>` / `draft:<files 路径>` / `subaction:<Id>`；新建动作不参与去重。
+- 动作说明写在变量页名称下方，进 `Snapshot()`；悬停提示用 `BindingRef.Detail`，菜单 / 日志仍用 `Describe`。
+
+## 8. 模板块
+
+空动作时中间显示「从模板开始」（`ActionTemplates` 四条）：点一下追加到末尾 + 补变量声明。
+模板就是普通步骤（进撤销栈、能拖动 / 删除 / 试运行），没有第二套模板引擎；必须「点完就能跑」。
+
+## 9. 步骤文本
+
+右键「复制为文本」/「粘贴步骤（文本）」与 `Ctrl+Shift+C / V`；格式见 [actions.md](actions.md) 第 7 节。
+普通 `Ctrl+C / V` 仍是内部步骤剪贴板，两者别混。
+
+## 10. 宏横幅
+
+按 `MacroAction.MacroIdOf` 判断：显示宏名 / 时长 / 事件数 +「重新录制」「键鼠宏设置」。
+重录沿用同一个宏 Id；关窗时若仍在重录先 `MacroRecorder.Stop(force: true)`。
+
+## 11. 硬约束
+
+- 1000 行以上窗口按职责拆 `partial`，主文件只留字段 / 构造 / 窗口事件。
+- 任何结构性改动先 `PushUndo`；所有校验只有 `TrySave()` 一条路径。
+- 不要在编辑器里直接写动作（走 `ActionWrites`）；不要直接写配置（走 store）。
+- `ValueField` / `StepFormView` 单文件 < 300 行，新方法放对应 partial。

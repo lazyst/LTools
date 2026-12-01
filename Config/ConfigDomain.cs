@@ -3,7 +3,7 @@ using System;
 namespace LTools.Config;
 
 /// <summary>
-/// 配置域（见 <c>docs/ARCHITECTURE.md</c> P3）：一次写入只碰被点的那个文件。
+/// 配置域（见 <c>docs/architecture.md</c> P3）：一次写入只碰被点的那个文件。
 /// </summary>
 /// <remarks>
 /// 用法：单域走 <see cref="DomainStores"/> 里对应的 store；只有「菜单组 + 动作清单」这种
@@ -35,7 +35,7 @@ internal enum ConfigDomain
     /// <summary><c>actions/&lt;id&gt;/action.json</c>：动作目录（写回经 <c>ActionStore.SaveAll</c>）。</summary>
     actions = 1 << 6,
 
-    /// <summary><c>configs/triggers.json</c>：自动触发规则（见 <c>docs/AUTO_TRIGGER.md</c>）。</summary>
+    /// <summary><c>configs/triggers.json</c>：自动触发规则（见 <c>docs/triggers.md</c>）。</summary>
     triggers = 1 << 7,
 
     all = settings | ui | hotkeys | panel | floating | macros | actions | triggers,

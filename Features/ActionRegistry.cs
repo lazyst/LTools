@@ -7,7 +7,7 @@ using LTools.Core.Storage;
 namespace LTools.Features;
 
 /// <summary>
-/// 全局动作清单（对应计划 §2）。超级面板格子、快捷键绑定、悬浮项、子步骤
+/// 全局动作清单（对应计划）。超级面板格子、快捷键绑定、悬浮项、子步骤
 /// 都只存「动作 Id 引用」，执行时通过本表解析为 <see cref="ActionDto"/>。
 /// 启动时由 <see cref="ActionLibrary"/> 从 <c>actions/&lt;id&gt;/action.json</c> 加载。
 /// </summary>

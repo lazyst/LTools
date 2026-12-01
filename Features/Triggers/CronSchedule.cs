@@ -5,7 +5,7 @@ using LTools.Core;
 namespace LTools.Features;
 
 /// <summary>
-/// Cron 表达式的统一解析 / 求下次触发（<c>docs/AUTO_TRIGGER.md</c> §13.8）。
+/// Cron 表达式的统一解析 / 求下次触发（<c>docs/triggers.md</c>）。
 /// <see cref="TriggerScheduler"/> 排程与 <c>TriggerRuleEditDialog</c> 的保存校验都调这里，
 /// 别各写一套解析（否则界面放行的表达式运行期才炸）。引擎用 Quicker 同款 <c>Cronos</c>。
 /// </summary>

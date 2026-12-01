@@ -5,7 +5,7 @@ namespace LTools.Core.Link;
 
 /// <summary>
 /// 动作库写入的方法名（**执行器 → 宿主**）：<c>actions/</c> 的写者是普通权限宿主
-/// （<c>docs/PROCESS_SPLIT.md</c> §15.3：目录族跟着它的界面走，落盘那一步先转过去）。
+/// （<c>docs/architecture.md</c>：目录族跟着它的界面走，落盘那一步先转过去）。
 /// </summary>
 /// <remarks>
 /// 只翻「谁落盘」：执行器照旧在内存里增删改（`ConfigStore.AddAction` / `UpdateAction` /

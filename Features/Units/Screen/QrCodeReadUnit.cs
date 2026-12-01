@@ -41,7 +41,7 @@ public sealed class QrCodeReadUnit : IStepUnit
                 Description: "识别到的文本；没识别到为空"),
             new OutputSpec("text", "文本", ValueKind.text, Description: "同「内容」，方便直接当文本用"),
             new OutputSpec("list", "全部", ValueKind.list,
-                Description: "识别到的码文本列表（本批最多 1 项，见 §9.5 偏差）"),
+                Description: "识别到的码文本列表（本批最多 1 项）"),
             new OutputSpec("count", "数量", ValueKind.number, "qrCount",
                 Description: "识别到的码数量（0 / 1）"),
             new OutputSpec("type", "码制", ValueKind.text, Description: "如 QR_CODE；没识别到为空"),

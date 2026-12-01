@@ -22,7 +22,7 @@ internal enum AdmissionOutcome
 /// <remarks>
 /// <para>顺序就是优先级：试运行与自动触发不排队 → 空闲直开 → 并发档未满直开（同一动作也算）
 /// → 队列里已有同名就拒 → 队列未满就排 → 否则拒。</para>
-/// <para>**不看是不是同一个动作**：同一动作允许并发多份（见 <c>docs/RUN_INTEROP.md</c> §16）。
+/// <para>**不看是不是同一个动作**：同一动作允许并发多份（见 <c>docs/runtime.md</c>）。
 /// 「队列里同名只留一条」只约束还在排队的那一条。</para>
 /// </remarks>
 internal static class RunAdmission
@@ -37,7 +37,7 @@ internal static class RunAdmission
         if (source is RunSource.Editor or RunSource.Mcp or RunSource.SubAction)
             return runningCount > 0 ? AdmissionOutcome.RefuseFull : AdmissionOutcome.Start;
 
-        // 自动触发不排队：后台联动连环触发只会更难排查（见 docs/AUTO_TRIGGER.md）。
+        // 自动触发不排队：后台联动连环触发只会更难排查（见 docs/triggers.md）。
         if (source == RunSource.Trigger && runningCount > 0)
             return AdmissionOutcome.RefuseFull;
 

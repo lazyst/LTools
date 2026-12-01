@@ -12,7 +12,7 @@ using LTools.Native;
 namespace LTools.Core.Storage;
 
 /// <summary>
-/// 动作目录（见 <c>docs/ARCHITECTURE.md</c> P2）：一个动作一个目录。
+/// 动作目录（见 <c>docs/architecture.md</c> P2）：一个动作一个目录。
 /// <code>
 /// actions/&lt;id&gt;/action.json   动作体（名称 / 图标 / 说明 / 变量 / 步骤）
 /// actions/&lt;id&gt;/files/        该动作自己的模板图 / 脚本（草稿采纳时整体搬进来）

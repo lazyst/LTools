@@ -6,7 +6,7 @@ namespace LTools.Core;
 /// <remarks>
 /// <para>
 /// 以前到处用 <see cref="Features.ConfigStore.ReadOnly"/> 兼职这件事（「只读 = 我是宿主」），
-/// 那是巧合：写权正在往宿主翻（<c>docs/PROCESS_SPLIT.md</c> §15.3），设置 / 编辑器搬过去之后
+/// 那是巧合：写权正在往宿主翻（<c>docs/architecture.md</c>），设置 / 编辑器搬过去之后
 /// 宿主变成写者、执行器只剩读缓存，<c>ReadOnly</c> 的含义会整个反过来——而「窗口 / 交互归谁」
 /// 一点都不变。所以**身份判断一律用它**，<c>ReadOnly</c> 只回答「这个进程能不能写配置」。
 /// </para>

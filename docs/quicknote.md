@@ -1,0 +1,71 @@
+# 速记
+
+一句话：**`速记/<分类>/<创建日> <标题>.md` 是唯一真源；预览只是派生，图片放在同名 `.files/` 目录。**
+
+## 1. 数据
+
+- 目录 `AppPaths.NotesDir`；扩展名只在 `NoteRepository.Extension`（`.md`）一处。
+- 文件名 = `<yyyy-MM-dd> <标题>.md`；分类为空 = 未分类；`Save` 自动建目录。
+- 旧 `.txt` 由 `MigrateTxtToMd` 在启动与打开窗口时一次性改名（被占用的下次重试并提示），**不做双读**。
+- 列表摘要 `NoteRepository.Snippet`：跳过与文件名重复的标题行、去 Markdown 记号、最长 60 字、只读前 4 KB。
+
+## 2. 窗口
+
+`Views/QuickNote.xaml`：分类下拉、搜索、笔记列表、标题、正文、Markdown 工具行、预览切换。
+
+- 默认**不置顶**；标题栏图钉翻转后经 `TopmostChanged` 写回 `ui.json` 的 `QuickNoteTopmost`。
+- `ShowInTaskbar="True"`（无边框窗没有任务栏按钮时，最小化后会留在屏幕左下角）。
+- 不画系统阴影（`Win32.TryDisableWindowShadow`），别另加 `DropShadowEffect`（会丢 DWM 圆角）。
+- 双击列表某行把焦点拉回正文；`Ctrl+Del` 才删速记。
+
+## 3. 编辑
+
+- 正文是 AvalonEdit，Markdown 源码；高亮定义按主题现拼（`MarkdownHighlighting`，不落 `.xshd`）。
+- 书写辅助（`QuickNote.Editing.cs`）：Enter 续列表 / 引用、空项退出、Tab / Shift+Tab 缩进两格、
+  Ctrl+B/I/E/K、一行工具栏（按钮 `Focusable=False`，不抢选区）。
+- `Ctrl+S` 保存正文；改正文标脏。
+
+## 4. 图片附件
+
+`QuickNote.Attachments.cs` + `NoteRepository`：
+
+- 存到与笔记同目录的 `<笔记名>.files/`，正文插**相对路径**；路径含空格 / 括号时用 `<…>` 包起来。
+- 粘贴认三种剪贴板形态：DIB / Bitmap、只有 `PNG` 注册格式（浏览器「复制图片」）、图片文件的 `FileDrop`。
+  只看 `Clipboard.ContainsImage()` 会漏。
+- 右键「粘贴」走 `PasteMenu_Click`（有图存附件、没图才贴文本）；**别用 `ApplicationCommands.Paste`**。
+- 预览里也要接住粘图：落盘后重渲染并保住滚动位置。
+- 改名 / 换分类时 `.files/` 跟正文一起搬；删笔记连目录一起删；新笔记未保存时先放 `.draft-<时间戳>.files`，
+  启动清掉超过 7 天的。
+- 冗余清理只有 `NoteRepository.CollectAttachmentGarbage`：没有同名 `.md` 的夹子 / 正文没引用的图**只搬不删**
+  （进 `trash/`，保留 30 天）；非图片与 `.draft-*` 不碰。
+
+## 5. 预览
+
+- `Ctrl+P` 切只读预览：`MarkdownRender` 把 Markdig AST 映射成 FlowDocument，每块 `Tag = 源码行号`。
+- **双击预览块才回源码**（单击只做选中 / 点链接）；判定在 `TryJumpFromPreviewPoint`。
+- 选区透明度不要设 1（否则选区色把字盖住，看起来「选不中」）；预览里点另一条笔记仍停在预览。
+- 编辑 ↔ 预览切换按**源码行号**对齐滚动位置（`TopSourceLine` / `TopPreviewLine`），别按比例；
+  切回源码只滚视线、不搬插入点。
+- 预览里 `Ctrl+F` 查找条：`Collect` 一次走完每个 `Run`；命中用自绘 Canvas 高亮（WPF 无焦点选中不画出来）；
+  Enter / Shift+Enter 下一个，Esc 先关查找条再退预览。
+
+## 6. 动作单元
+
+- `data.noteWrite` 写：方式 = 新建 / 追加。追加先找目标（`target` → 同分类最近一条 → 新建），
+  `stamp` 时插入时间标题，换行跟随旧正文。
+- `Images` 参数把图片复制进 `.files/` 并改写正文（出现原路径就原地换，没有就补末尾）；
+  源图缺失抛 `ActionErrors.Precondition`。「截图 → 写速记」必须带 `Images`。
+- `data.noteRead` 读：取最近修改的一条；没匹配只是 `found = false` / `count = 0`。
+- 薄封装只有 `Features/NoteActions.cs` 一份（动作单元与「速记」取值器共用）。
+
+## 7. 归属
+
+- 窗口与 `速记/` 的写者在宿主：`QuickNote.Toggle()` 在执行器只发 `note.toggle`；
+  `noteWrite` 走 `note.write`（宿主 `NoteHost`）。转出去后宿主报错就直接抛、不回退。
+- `noteRead` 两边各读同一批文件。
+- 建目录 / 迁移 / 清孤儿附件跟宿主启动跑，执行器启动不再初始化速记。
+
+## 8. 验证
+
+`--selftest --filter note` + `tests/QuickNoteSmoke`（100 条）+ `tests/NotePreviewSmoke`（滚动位置）。
+中文输入法组字仍需真机。

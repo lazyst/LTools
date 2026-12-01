@@ -5,7 +5,7 @@ namespace LTools.Core.Actions;
 /// <summary>
 /// 参数显示规则的唯一入口：先按驱动键的 <see cref="InputSpec.OptionParams"/>
 /// （选项可见参数）做门槛，再按参数自己的 <see cref="InputSpec.VisibleWhen"/> 做附加条件。
-/// 规格见 <c>docs/PARAM_FORM.md</c>。
+/// 规格见 <c>docs/params.md</c>。
 /// </summary>
 /// <remarks>
 /// <para>

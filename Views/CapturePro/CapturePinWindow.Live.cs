@@ -14,7 +14,7 @@ namespace LTools.Views.CapturePro;
 /// 实时贴图：内容交给 DWM 缩略图，我们只负责跟住源窗口、判状态、必要时退回逐帧抓图。
 /// </summary>
 /// <remarks>
-/// 规律与踩过的坑（缩略图宿主、命中测试、哨兵矩形、句柄重建）写在 <c>docs/SCREEN_CAPTURE_PRO.md</c>，
+/// 规律与踩过的坑（缩略图宿主、命中测试、哨兵矩形、句柄重建）写在 <c>docs/capture.md</c>，
 /// 这里只保留实现。
 /// </remarks>
 public partial class CapturePinWindow

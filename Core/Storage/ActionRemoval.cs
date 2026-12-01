@@ -10,7 +10,7 @@ using LTools.Features.Panel;
 namespace LTools.Core.Storage;
 
 /// <summary>
-/// 删除动作的显式顺序，以及引用缺席时的幂等修复（见 <c>docs/ARCHITECTURE.md</c> P3）。
+/// 删除动作的显式顺序，以及引用缺席时的幂等修复（见 <c>docs/architecture.md</c> P3）。
 /// </summary>
 /// <remarks>
 /// <para>

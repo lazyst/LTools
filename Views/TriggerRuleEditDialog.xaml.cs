@@ -13,8 +13,8 @@ using LTools.Features.Builtin;
 namespace LTools.Views;
 
 /// <summary>
-/// 编辑一条自动触发规则（见 <c>docs/AUTO_TRIGGER.md</c> §9 / §13.6）。
-/// 三种触发方式共用一个对话框：事件类型的参数表按 §13.5 动态生成，新增事件类型只改一张表。
+/// 编辑一条自动触发规则（见 <c>docs/triggers.md</c>）。
+/// 三种触发方式共用一个对话框：事件类型的参数表按事件类型动态生成，新增事件类型只改一张表。
 /// 能通过 GUI 点选的一律给选择入口（系统窗口 / 进程 / 目录 / 常用值下拉 / 多选勾选），
 /// 正则、说明这类本质自由的才留纯文本；下拉都可编辑，手填永远兜底。
 /// </summary>
@@ -30,7 +30,7 @@ public partial class TriggerRuleEditDialog : Window
         string Key, string Label, bool IsBool, string Default, string Hint,
         ParamMode Mode = ParamMode.Text);
 
-    /// <summary>三个事件类型的参数表单（§13.5）。新增事件类型只改这张表，不动 XAML。</summary>
+    /// <summary>三个事件类型的参数表单。新增事件类型只改这张表，不动 XAML。</summary>
     private static readonly Dictionary<string, ParamSpec[]> EventParams = new(StringComparer.OrdinalIgnoreCase)
     {
         ["window.foreground"] = new[]
@@ -184,7 +184,7 @@ public partial class TriggerRuleEditDialog : Window
 
     private void EventType_Changed(object sender, SelectionChangedEventArgs e) => RebuildParamRows();
 
-    /// <summary>按当前事件类型重建参数行（§13.5）。已有 Params 值回填，没填的用默认值。</summary>
+    /// <summary>按当前事件类型重建参数行。已有 Params 值回填，没填的用默认值。</summary>
     private void RebuildParamRows()
     {
         _paramReads.Clear();
@@ -640,7 +640,7 @@ public partial class TriggerRuleEditDialog : Window
         {
             eventType = SelectedEventType();
             eventParams = CollectParams();
-            // 文件系统事件的 path 必填（§13.5：路径不存在 / 无权限时规则停用并提示，不静默失败）。
+            // 文件系统事件的 path 必填（：路径不存在 / 无权限时规则停用并提示，不静默失败）。
             if (eventType == "file.change" &&
                 (eventParams == null || !eventParams.TryGetValue("path", out var p) || string.IsNullOrWhiteSpace(p)))
             {
@@ -659,7 +659,7 @@ public partial class TriggerRuleEditDialog : Window
 
         if (tag == "timer")
         {
-            // 三种时间源互斥且优先级 Cron > 间隔 > 每天时刻（§13.8）。
+            // 三种时间源互斥且优先级 Cron > 间隔 > 每天时刻。
             string cronText = CronBox.Text.Trim();
             string intervalText = IntervalBox.Text.Trim();
             string dailyText = DailyBox.Text.Trim();

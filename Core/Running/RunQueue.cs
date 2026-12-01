@@ -5,7 +5,7 @@ namespace LTools.Core.Running;
 
 /// <summary>
 /// 一条排队中的运行：**只存 Id**，不存动作本体 / 参数值——排队期间动作可能被改、被删，
-/// 参数框要等轮到它时才弹（见 <c>docs/RUN_INTEROP.md</c> §3.5）。
+/// 参数框要等轮到它时才弹（见 <c>docs/runtime.md</c>）。
 /// </summary>
 internal sealed record RunRequest(
     string ActionId,

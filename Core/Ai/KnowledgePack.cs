@@ -9,7 +9,7 @@ namespace LTools.Core.Ai;
 /// </summary>
 /// <remarks>
 /// <para>
-/// 目录见 <c>docs/AI_AGENT.md</c> §5.1：
+/// 目录见 <c>docs/ai.md</c>：
 /// <code>
 /// ai/knowledge/
 ///   format.md   动作 JSON 格式与工作流（内置常量）
@@ -258,7 +258,7 @@ internal static class KnowledgePack
 }
 ```
 
-- `variables[].type`：`text` / `number` / `bool` / `list` / `object`；`direction`：`input`（运行前弹一次参数框、记住填过的值）/ `local`（默认，不问）/ `output`（只在子动作里有意义，见 §8）。
+- `variables[].type`：`text` / `number` / `bool` / `list` / `object`；`direction`：`input`（运行前弹一次参数框、记住填过的值）/ `local`（默认，不问）/ `output`（只在子动作里有意义，见）。
 - `steps` 是普通数组，控制流也是普通步骤：`flow.if` 的分支放 `then` / `elif` / `else`（`elif` 是数组，每项 `{"when": {...}, "steps": [...]}`，按顺序判定、第一个成立的执行），循环体放 `body`。
 - **条件是条件组，不是步骤参数**：`flow.if` / `flow.while` 用步骤字段 `when`，形状是 `{"match": "all|any", "rows": [{"left": ..., "op": "equals", "right": ..., "negate": false}]}`。`match` 省略 = `all`（全部满足 / 且），`any` = 任一满足（或）；一元判断（`isEmpty` / `isTrue` / `found` …）不写 `right`；`negate` 把这一行的结论取反。多行就是「数值范围」这类条件，`A 且 (B 或 C)` 请用嵌套的 `flow.if`。它们的 `in` 里没有 `left` / `op` / `right`。
 - 步骤字段：`unit` / `in` / `out` / `note` / `disabled` / `onFail`（`stop` 默认、`continue`）/ `delayMs`（成功后等多少毫秒）/ `retry` + `retryDelayMs`（失败后重试，默认 0 次 / 500 ms）；循环步骤另有 `intervalMs`（两轮之间等，`0` = 不等）。
@@ -304,7 +304,7 @@ internal static class KnowledgePack
 1. `ltools_units_list` / `ltools_units_get`：确认能力与参数，**不要臆造动作单元键**。列表可按类型反查（`produces` / `consumes`）；`units_get` 的 `optionParams` 说明「哪个选项要哪些参数」，**只填当前选项要用的**（别的填了不生效，`check` 给 warning）。
 2. `ltools_staging_create(title, description?, copyFromActionId?)`：新草稿；改用户已有动作就传 `copyFromActionId`。
 3. `ltools_staging_open(draftId)`：拿 `program`、`files`、`revision`、绝对目录 `directory`。
-4. 写草稿：`ltools_staging_write(draftId, program, expectedRevision)` 整份写，或直接改 `<directory>/program.json` 与 `files/`（`revision` 从文件内容重算）。**草稿目录就是工作区**：动作单元拼不出来的那一段写成脚本放进 `files/`（见 §6.1）。
+4. 写草稿：`ltools_staging_write(draftId, program, expectedRevision)` 整份写，或直接改 `<directory>/program.json` 与 `files/`（`revision` 从文件内容重算）。**草稿目录就是工作区**：动作单元拼不出来的那一段写成脚本放进 `files/`（）。
 5. `ltools_staging_check(draftId)`：`ok` 为真 = 没有 error（等价于 `issues` 里没有 `error`，warning 可以留）。
 6. `ltools_staging_run(draftId, dryRun: true)`：干跑只算值（找图 / 识字 / 读文件 / 截图），**不动键鼠、不弹窗**（轨迹里 `status = skipped`）；参数与分支对了再去掉 `dryRun` 真跑。**真跑会真的动键鼠**（没有确认框），只在确实要验证时做。`ltools_run_output(runId)` 读轨迹，`inputs` 是变量展开后的参数。
 7. 写完就交给用户：告诉他草稿标题，去**超级面板左栏的暂存区**采纳（采纳到场景 / 覆盖原动作都在那里点，**你没有采纳能力，也不用问他要不要采纳**）。`ltools_staging_save(draftId, expectedRevision, summary?)` 可选，给它标成「已保存」。
@@ -446,7 +446,7 @@ internal static class KnowledgePack
 }
 ```
 
-要点：`data.calc` 的 `a` / `b` 是数字参数，正则取出的 `2.7` 直接喂进去就行（§3）；`sum` 由变量默认值 0 开始；
+要点：`data.calc` 的 `a` / `b` 是数字参数，正则取出的 `2.7` 直接喂进去就行；`sum` 由变量默认值 0 开始；
 `group: 1` 让正则只留数字部分。纯求和不用循环（`data.list(sum)` 一步就够），这里是为了演示循环里累加。
 
 ## 4. 脚本处理动作单元做不了的格式

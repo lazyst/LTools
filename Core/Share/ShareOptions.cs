@@ -18,7 +18,7 @@ public enum ShareInbound
 }
 
 /// <summary>
-/// 局域网共享的配置（<c>configs/settings.json</c> 的 <c>Share</c> 段，见 <c>docs/LAN_SHARE.md</c>）。
+/// 局域网共享的配置（<c>configs/settings.json</c> 的 <c>Share</c> 段，见 <c>docs/share.md</c>）。
 /// </summary>
 /// <remarks>
 /// 只有 7 个字段，不单开配置文件：它不是带令牌的本机服务，和 <see cref="Ai.AiSettings"/> 不同。

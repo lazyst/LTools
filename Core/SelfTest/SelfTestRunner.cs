@@ -15,7 +15,7 @@ internal sealed record SelfTestCase(string Group, string Name, Action Body);
 /// 之所以做成程序内的命令行开关（而不是新建测试工程）：主项目在仓库根，默认 <c>**/*.cs</c>
 /// 会把 <c>tools/**</c> 编进主程序；跨工程又拿不到 <c>internal</c>（要加 <c>InternalsVisibleTo</c>）。
 /// 这里与 <c>--perf</c> / <c>--mcp-stdio</c> 同一套「分流 + <c>Shutdown(exitCode)</c>」模式，
-/// CI 直接跑构建产物。决策与验收见 <c>docs/ACTION_SYSTEM_OPTIMIZATION.md</c> P0。
+/// CI 直接跑构建产物。决策与验收见 <c>docs/testing.md</c> P0。
 /// </para>
 /// <para>
 /// 约定：只跑纯逻辑——不创建窗口、不装钩子、不碰键鼠、不发网络请求、不读写用户配置。

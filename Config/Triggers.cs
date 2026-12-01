@@ -18,7 +18,7 @@ public enum TriggerKind
 }
 
 /// <summary>
-/// 一条自动触发规则（见 <c>docs/AUTO_TRIGGER.md</c> §4）。
+/// 一条自动触发规则（见 <c>docs/triggers.md</c>）。
 /// 三种触发方式（定时 / 启动后 / 事件）共用这一份字段，按类型分流、不按类型分表。
 /// </summary>
 public sealed class TriggerRule
@@ -41,7 +41,7 @@ public sealed class TriggerRule
     /// <summary>每天 HH:mm（24 小时，本地时区）。</summary>
     public string? DailyAt { get; set; }
 
-    /// <summary>完整 Cron 表达式（5 段或 6 段含秒，见 docs/AUTO_TRIGGER.md §13.8）；与间隔 / 每天时刻三选一。</summary>
+    /// <summary>完整 Cron 表达式（5 段或 6 段含秒，见 docs/triggers.md）；与间隔 / 每天时刻三选一。</summary>
     public string? Cron { get; set; }
 
     // —— 启动后 ——
@@ -64,7 +64,7 @@ public sealed class TriggerRule
     /// <summary>动作 Id 或内置功能引用（<c>id#key=value</c>）；只存引用，不存动作本体。</summary>
     public string ActionRef { get; set; } = "";
 
-    /// <summary>传给动作的参数模板（${键} 插值成 triggerParam，见 docs/AUTO_TRIGGER.md §13.3）。</summary>
+    /// <summary>传给动作的参数模板（${键} 插值成 triggerParam，见 docs/triggers.md）。</summary>
     public string? ActionParam { get; set; }
 
     /// <summary>作用范围；null / 空 = 不过滤。复用快捷键的 <see cref="AppFilter"/>。</summary>
@@ -110,7 +110,7 @@ public sealed class TriggerRule
     };
 }
 
-/// <summary><c>configs/triggers.json</c>：自动触发规则（见 <c>docs/AUTO_TRIGGER.md</c>）。</summary>
+/// <summary><c>configs/triggers.json</c>：自动触发规则（见 <c>docs/triggers.md</c>）。</summary>
 public sealed class TriggersFile
 {
     public int SchemaVersion { get; set; } = ConfigBundle.SchemaVersion;

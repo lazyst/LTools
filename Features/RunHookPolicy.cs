@@ -13,7 +13,7 @@ namespace LTools.Features;
 /// <para>
 /// 纯函数 → <c>--selftest</c> 直接断言，不必伪造钩子事件（照 <c>DoubleClickEditRow</c> /
 /// <c>MenuCone</c> 的路子）。判定结果只影响「这条按键 / 手势归谁」，开跑 / 排队 / 拒绝
-/// 仍在 <c>RunCoordinator.Submit</c> 一处（见 <c>docs/RUN_INTEROP.md</c> §3.6 / §6.2）。
+/// 仍在 <c>RunCoordinator.Submit</c> 一处（见 <c>docs/runtime.md</c>）。
 /// </para>
 /// </remarks>
 internal static class RunHookPolicy

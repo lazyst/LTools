@@ -24,7 +24,7 @@ internal readonly record struct TrimRange(int StartMs, int EndMs, double Speed)
 /// </summary>
 /// <remarks>
 /// <para>
-/// 照 Snow Shot 的裁剪规格（<c>docs/recording-trimming.md</c>）：源时间轴上的半开区间、
+/// 照 Snow Shot 的裁剪规格（<c>docs/recording.md</c>）：源时间轴上的半开区间、
 /// 倍速档位 0.25–3.0、<c>1.0x</c> 全片直接复用原文件、声音用**有界的 <c>atempo</c> 串联**
 /// （单级只接受 0.5–2.0，超出就拆成两级乘起来），画面用 <c>setpts</c>。
 /// </para>

@@ -9,7 +9,7 @@ using LTools.Core.Actions;
 namespace LTools.Features;
 
 /// <summary>
-/// 文件系统变化事件源（<c>file.change</c>，见 <c>docs/AUTO_TRIGGER.md</c> §13.4/13.5/13.7）。
+/// 文件系统变化事件源（<c>file.change</c>，见 <c>docs/triggers.md</c>/13.5/13.7）。
 /// 按 <c>(path, filter, includeSubdirectories)</c> 分组共用 <see cref="FileSystemWatcher"/>；
 /// watcher 回调在后台线程，命中时构造一条 <see cref="TriggerEvent"/> 交给统一投递，
 /// **不自己筛规则**（<c>events</c> / <c>pathMatch</c> 由 <see cref="EventMatcher"/> 判）。
@@ -17,7 +17,7 @@ namespace LTools.Features;
 /// <remarks>
 /// <para>
 /// 一次保存常产生多条 <c>changed</c>，这里用 120ms 的同路径同类型合并窗口收一次；
-/// 规则级洪泛仍由 <c>DebounceMs</c> 收（§13.7）。网络盘 / 回收站移动同理。
+/// 规则级洪泛仍由 <c>DebounceMs</c> 收。网络盘 / 回收站移动同理。
 /// </para>
 /// <para>
 /// 监听目录不存在 / 无权限时**不静默失败**：不为该规则建 watcher（本次运行内等效停用），
@@ -157,7 +157,7 @@ internal sealed class FileSource : ITriggerSource
             EventType = "file.change",
             Fields = fields,
             Values = values,
-            Foreground = null,   // §13.3：用命中瞬间的 ForegroundAppCache.Current
+            Foreground = null,   // 用命中瞬间的 ForegroundAppCache.Current
             OwnEvent = false,
         });
     }

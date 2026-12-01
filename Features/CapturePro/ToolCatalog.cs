@@ -392,7 +392,7 @@ internal static class ToolCatalog
     /// 全屏画布是**透明的实时表面**，没有截图底图：放大镜 / 马赛克 / 矩形滤镜 / 画笔滤镜 /
     /// 自动打码 / 矩形橡皮 / 画笔橡皮都要从底图取像素（橡皮还原的就是底图），所以不提供。
     /// 上游同样 <c>showMagnifierTool = false</c> 并关掉自动打码；其余依赖底图的项按同一口径收掉，
-    /// 记在 <c>docs/CAPTURE_PARITY.md</c> 的平台差异里。
+    /// 记在 <c>docs/capture.md</c> 的平台差异里。
     /// </remarks>
     private static readonly CaptureTool[] GlobalCanvasTools =
     {

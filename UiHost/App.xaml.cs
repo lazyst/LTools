@@ -23,7 +23,7 @@ namespace LTools.UiHost;
 /// <para>
 /// 为什么单独一个进程：主程序是 <c>requireAdministrator</c>，而 Explorer 不会把文件拖给提权窗口（UIPI），
 /// 面板 / 速记 / 设置 / 截图 / 编辑器 / 共享窗口因此都活在这个 asInvoker 进程里。
-/// 它不装钩子、不跑动作、不加载键鼠注入——那些归提权主程序（见 <c>docs/PROCESS_SPLIT.md</c>）。
+/// 它不装钩子、不跑动作、不加载键鼠注入——那些归提权主程序（见 <c>docs/architecture.md</c>）。
 /// </para>
 /// <para>
 /// 生命周期：主程序「运行中」时拉起（隐藏）；托盘 / 内置功能再点共享就是 <c>show</c>；
@@ -110,7 +110,7 @@ public partial class App : Application
     /// 只读加载配置（面板 / 动作只读，写入归提权进程），同时初始化宿主的资产。
     /// </summary>
     /// <remarks>
-    /// 宿主的写入面（<c>docs/PROCESS_SPLIT.md</c> §7 / §15）：<c>速记/</c> 完全归宿主；
+    /// 宿主的写入面（<c>docs/architecture.md</c>）：<c>速记/</c> 完全归宿主；
     /// <c>configs/*.json</c> 与 <c>actions/*.json</c> 由宿主落盘（执行器转交，见 <see cref="DataHost"/> /
     /// <see cref="ActionHost"/>）；<c>captures/</c> 与 <c>cache/screenshots/</c> 跟着截图流程归宿主（M3-3）。
     /// <c>subactions/</c> <c>staging/</c> 仍归执行器。
@@ -138,7 +138,7 @@ public partial class App : Application
         }
 
         // 采集历史 / 录屏残片也归宿主（截图流程在宿主里跑）：剪枝 + 把上次没封装的 MP4 收进历史。
-        // 这两件事都写 `captures/`，所以跟着宿主启动走，提权进程不再碰（见 docs/PROCESS_SPLIT.md §15.4）。
+        // 这两件事都写 `captures/`，所以跟着宿主启动走，提权进程不再碰（见 docs/architecture.md）。
         _ = Task.Run(BootCaptureHistory);
 
         // 面板可能在这一步之前就被唤起了（主程序启动后立刻按了唤起键）：配置读好之后重建一次，
@@ -174,7 +174,7 @@ public partial class App : Application
 
     /// <summary>
     /// 起链路服务端。**宿主做服务端**：中完整性进程建管道，提权进程作为客户端连上来
-    /// （中完整性写不了高完整性的管道，反过来可以，见 docs/PROCESS_SPLIT.md §5.1）。
+    /// （中完整性写不了高完整性的管道，反过来可以，见 docs/architecture.md）。
     /// </summary>
     private void StartLink()    {
         string? token = LinkToken.Read();

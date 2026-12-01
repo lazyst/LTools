@@ -1,0 +1,113 @@
+# 动作系统
+
+一句话：**动作 = 变量表 + 步骤树；步骤 = 一个动作单元 + 参数 + 输出映射。一个解释器，没有第二套。**
+
+## 1. 数据模型
+
+```text
+ActionDto          Id（ULID）/ Name / Icon / Program / SimpleKind（可空）
+ActionProgram      Description / Variables[] / Steps[]
+Step               Unit / In{} / Out{} / When / Body / Then / Elif[] / Else[]
+                   Note / Disabled / OnFail / DelayMs / Retry / RetryDelayMs / RetryOn
+VariableDef        Key / Type / Default / Label / Direction（local / input / output）
+StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
+```
+
+- `ActionDto` **没有** `Type`；宏动作 = 1 步 `input.macro`，宏 Id 在参数 `macroId` 里。
+- `SimpleKind` 只记「用哪种简单动作预设建的」，决定面板「编辑」开哪种表单；执行只看 `Program`。
+- 值只有五种：text / number / bool / list / object。列表 / 对象的文本写法见 `ListText`（换行或逗号分隔）。
+- 整串 `${名}` 按引用求值（保留类型），夹在文本里是拼接；这条运行时也成立。
+
+## 2. 引擎
+
+`Core/Actions/ActionEngine.cs`：递归跑步骤树，`Core/Actions/Step.cs` 是唯一模型。
+
+- **步骤身份是路径**：`/steps/2/then/0`，同时给人话标签 `第 3 行 › 否则 › 第 1 行`；用户可见的位置文案一律用标签。
+- **执行前清输出**：这一步 `out` 映射到的变量先清成该输出类型的零值（bool=false、number=0、list/object 空、
+  text/any 空串）。参数在清空之前求值，所以自我赋值 / 追加不受影响；干跑跳过的不清。
+- **不可见参数不解析**：先按 `VisibleWhen` 判定，不可见时不读用户写的值（残留的坏变量不拖垮这一步），
+  按 `Default` 回落；只有「可见 + 必填 + 没值」才报缺参。
+- **失败重试**：`Step.Retry`（默认 0）+ `RetryDelayMs`（默认 500），最多 10 次；`RetryOn`
+  （`notFound,timeout,…`）为空 = 任何失败都重试。控制信号（停止 / `break` / `continue` / `return`）从不重试。
+- **预算**：`ActionRunOptions` 的 `MaxSteps`（10 万）、`MaxLoopIterations`（2 万）、`MaxDuration`（30 分钟）。
+- **慢步骤只报告不打断**：默认 30s 一条 warning + 指示器脚注；绝不超时强杀（正在注入键鼠时强杀会失控）。
+  带循环 / 轮询的单元必须走 `ctx.Wait` / `ctx.EnterIteration`（停止响应 < 500ms）。
+- **干跑**（`DryRun`）：只解析参数、跑 `RunsInDryRun` 为真的单元，轨迹记 `skipped`，不注入键鼠、不弹窗、不清运行期截图。
+- **试运行 / 正式运行共用** `AutomationRunner.RunCore`（单次运行状态、停止热键、结果提示、运行历史都在这里收口）。
+
+## 3. 失败语义
+
+- 性质只有 5 种：`unknown` / `timeout` / `notFound` / `precondition` / `aborted`，判定与文案只在 `ActionErrors` 一处。
+- 单元只在语义明确处抛 `ActionErrors.NotFound/Timeout/Precondition`，其余 `new ActionException`；**不按错误文本猜性质**。
+- 等待类（`window.wait`、`screen.waitChange`、`input.waitKey`、两个找单元）：**超时不是失败**，返回
+  `done = false` / `changed = false` / `found = false`；命中类点击（点图 / 点字）找不到 = 这一步失败。
+- `timeoutMs` 三个值：`0` 只做一次、`-1` 一直等到成功或停止、其余 1–600000。统一走 `Timeouts`，
+  四个命中类另有「一直等（untilFound）」和「等它消失（gone）」开关。
+
+## 4. 条件
+
+- `flow.if` / `flow.while` 用 `Step.When`；`Branch.When` 同型。`ConditionSet { Match: all|any, Rows[] }`。
+- `UnitSpec.Conditioned` 是「这个单元有条件」的唯一判定；`in` 里没有 `left/op/right/negate`。
+- 引擎只调 `FlowUnits.Compare.Satisfied`（按行短路、空组不成立）；`Truthy` 只认
+  true/false/1/0/yes/no/on/off 与非空列表/对象，别的文本报错。
+- 「如果」支持 `elif…`：`Step.Then` 是第一支，`Step.Elif` 是一串分支，`Step.Else` 可选。
+  编辑器的「否则如果」、`ProgramWalker` 的 `/elif1`、`StepText` 的 `elif` 都在这一份列表上。
+- 条件组不做嵌套分组：`A 且 (B 或 C)` 用嵌套「如果」。
+
+## 5. 子动作
+
+`Core/Actions/SubActionStore.cs`：`subactions/<id>.json`，一个子动作一个文件（文件名就是 Id）。
+
+- 没有动作内子动作、没有嵌套、没有别名。参数名 = 输入变量名，输出按 `out` 写回。
+- `flow.return` 只用于子动作；`break` / `continue` 不许穿透到调用方。
+- 试运行走 `SubActionRunner`（摊平成 `ActionProgram` 复用 `TryRunProgram`）。
+- 子动作 ↔ 动作互转走 `SubActionTransfer`：只搬变量与步骤，变量方向一律 `local`，不搬 Id 与图片。
+- 落盘归宿主（`SubActionBridge` / `SubActionHost`），读各读各的。
+
+## 6. 校验
+
+`ActionValidator` 与引擎共用 `StepBody`（子步骤归属）与可见性判定。
+
+- `out` 的键必须是该单元 `Outputs` 里的键（拼错 = error）。
+- 当前选项不支持的参数 = warning；枚举 / 多选参数填了变量或取值 = error。
+- `flow.return` 出现在动作里 = error；子动作输出变量没人赋值 = warning；自调用成环按「正在写的这一份」算。
+- 结果是可点击诊断列表（见 [action-editor.md](action-editor.md)），不是弹框。
+
+## 7. 步骤文本（DSL）
+
+`Core/Actions/StepText.cs` 是唯一实现（`Write` / `TryParse`）；落盘仍是 `action.json`，DSL 只是交换格式。
+
+```text
+flow.if left="${计数}" op=>= right=3
+    ui.toast text="完成"
+elif
+    ui.toast text="继续"
+else
+    flow.stop
+```
+
+- 参数按 `InputSpec` 顺序写；声明外的键按名字排序；输出按键排序 → 同一份动作每次写出来完全一样。
+- 文本用 JSON 字符串（中文不转义）；列表 / 对象写紧凑 JSON；`${名}` = 变量。
+- `@note` / `@disabled` / `@onFail=continue` / `@delay` / `@retry` / `@retryDelay` 是步骤附加属性。
+- 读要宽容（公共缩进、空行、注释、顺序），但缩进与 `else` 用栈严格归属；未知单元照读照写。
+- 改语法只改 `StepText`，并跑冒烟里的往返断言（含真实动作库逐份往返）。
+
+## 8. 动作参数
+
+- 面板 / 快捷键 / 悬浮 / 编辑器试运行在运行前弹 `ParamInputDialog`，只问变量表里**方向 = 输入**的变量。
+- 值经 `ActionRunOptions.InitialVariables` 注入，引擎只覆盖已声明的同名变量并按类型 Coerce。
+- **自动触发不弹窗**（四参 `RunRef` 不经过这里）。问参数必须在 UI 线程，且 `HotkeyRegistry.Suspended`。
+- 记忆在 `state/action-params.json`（按动作 Id 整组替换），删动作时 `Forget`。
+- 「这个动作要填参数」的文案只有 `ActionParams.Describe` 一处，磁贴 / 悬浮 / 动作管理 / 选择器预览共用。
+
+## 9. 存储
+
+见 [storage.md](storage.md)：`actions/<id>/action.json` + `files/` + `history/`；写入口 `ActionStore`；
+自动快照只在 `ActionStore.WriteIfChanged` 一处；删除走 `ActionRemoval`（顺序固定）。
+
+## 10. 硬约束
+
+- 新功能 = 新增一个 `IStepUnit`，别往 `ActionExecutor` 加按类型分支。
+- 一个单元一种语义：别加 `operation` 三合一（历史教训见 `file.open` 退役）；要第四种行为就新建单元。
+- 别在 UI 里另写「可变参数 / 输出类型 / 变量中文名」的第二份实现。
+- 改引擎 / 校验器 / `StepText` / 单元声明时先加 `--selftest` 断言。

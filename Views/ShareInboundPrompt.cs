@@ -20,7 +20,7 @@ internal enum InboundAnswer
 }
 
 /// <summary>
-/// 「需要确认」模式下，对方发来内容时在本机弹一次确认框（见 <c>docs/LAN_SHARE.md</c> §3.3）。
+/// 「需要确认」模式下，对方发来内容时在本机弹一次确认框（见 <c>docs/share.md</c>）。
 /// </summary>
 /// <remarks>
 /// <para>

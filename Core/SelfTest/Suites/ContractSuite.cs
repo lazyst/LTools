@@ -5,7 +5,7 @@ using LTools.Features.Units.Text;
 namespace LTools.Core.SelfTest;
 
 /// <summary>
-/// 动作单元契约（<c>docs/UNIT_CONTRACT_AUDIT.md</c> 建议 1-8）：说明写清「哪个 operation 写哪个输出」，
+/// 动作单元契约（<c>docs/action-units.md</c> 建议 1-8）：说明写清「哪个 operation 写哪个输出」，
 /// 声明了 <c>found</c> 的单元每步都写它，恒真的 <c>found</c> 说明失败语义，
 /// 引擎在每一步执行前把 <c>out</c> 映射到的变量清成零值。
 /// </summary>

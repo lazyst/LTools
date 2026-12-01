@@ -5,7 +5,7 @@ using LTools.Features;
 namespace LTools.Core.Link;
 
 /// <summary>
-/// 链路两端约定的方法名与负载形状（见 <c>docs/PROCESS_SPLIT.md</c> §5）。
+/// 链路两端约定的方法名与负载形状（见 <c>docs/architecture.md</c>）。
 /// </summary>
 /// <remarks>
 /// 这一轮只落「面板 / 动作」这一小段（拆分后第一个搬进宿主的窗口）。

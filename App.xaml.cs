@@ -174,7 +174,7 @@ public partial class App : Application
         // 停止录制的兜底热键：消息窗口必须在钩子安装前建好（注册时不能再建窗口）。
         MacroHotkey.Initialize();
 
-        // —— 内部动作注册（动作系统 §7）——
+        // —— 内部动作注册（动作系统）——
 
         // 一宏一动作：回收不再被任何动作步骤引用的宏文件（含旧版本遗留的孤儿文件）。
         MacroStore.CollectGarbage();

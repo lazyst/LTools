@@ -10,7 +10,7 @@ namespace LTools.Features;
 /// <para>
 /// 宿主连着 → 发 <c>panel.show</c> / <c>panel.toggle</c>；刚启动还没连上 → <see cref="LinkWorker"/>
 /// 记着，连上后补发（不会丢那一下）。提权进程不再自己开面板：它只负责执行动作（<c>run.action</c>），
-/// 界面归宿主。见 <c>docs/PROCESS_SPLIT.md</c> §14。
+/// 界面归宿主。见 <c>docs/architecture.md</c>。
 /// </para>
 /// <para>
 /// **所有**「显示 / 切换面板」的入口都走这里，别直接调 <see cref="SuperPanel"/>——那是宿主进程内部

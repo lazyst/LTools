@@ -459,7 +459,7 @@ internal sealed class LiveThumbnail : IDisposable
                 // 画归 DWM，这里什么都不画——但**必须** BeginPaint / EndPaint 把更新区验证掉。
                 // 只 `return 0` 的话这块窗口的更新区永远是脏的，系统会不停地再发 WM_PAINT：
                 // 消息队列被刷满、UI 线程 100% 空转，`DispatcherPriority.Background` 永远排不到
-                // （冒烟里表现为「开始实时之后卡死」，见 docs/SCREEN_CAPTURE_PRO.md §17 坑 75）。
+                // （冒烟里表现为「开始实时之后卡死」，见 docs/capture.md 坑 75）。
                 if (BeginPaint(hwnd, out var paint) != IntPtr.Zero) EndPaint(hwnd, ref paint);
                 return IntPtr.Zero;
             case WmErasebkgnd:

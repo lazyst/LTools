@@ -62,7 +62,7 @@ internal static class AppFilterMatch
     }
 
     /// <summary>
-    /// 自动触发的作用范围判定（包一层给 <c>TriggerService</c> 用，见 <c>docs/AUTO_TRIGGER.md</c> §8）：
+    /// 自动触发的作用范围判定（包一层给 <c>TriggerService</c> 用，见 <c>docs/triggers.md</c>）：
     /// 名单为空 = 不过滤；取不到前台程序 = 放行；否则按名单匹配（进程 / 标题 / 类名）。
     /// 自己的窗口由事件源的 <c>excludeOwn</c> 单独控制，这里只按名单判定；名单为空时全放行
     /// （快捷键侧也不再硬排除自己的窗口，两边都不靠 <c>IsOwnWindow</c> 短路）。

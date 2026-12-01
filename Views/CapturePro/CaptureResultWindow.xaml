@@ -240,7 +240,7 @@
                     <local:CaptureConversionView x:Name="ConversionPage" Visibility="Collapsed"/>
 
                     <!-- LaTeX：上游 LaTeX 模式 = 视觉模型给源码 + 内置 MicroTeX 渲染预览图。
-                         本地两样都没有（见 docs/CAPTURE_PARITY.md §5），所以这一页只给**源码**：
+                         本地两样都没有（见 docs/capture.md），所以这一页只给**源码**：
                          从识别行里按 TeX 特征挑公式行，可划选 / 复制；不做假渲染。 -->
                     <Grid x:Name="LatexPage" Visibility="Collapsed">
                         <Grid.RowDefinitions>

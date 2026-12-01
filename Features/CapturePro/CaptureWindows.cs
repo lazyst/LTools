@@ -14,7 +14,7 @@ namespace LTools.Features.CapturePro;
 /// <remarks>
 /// <para>
 /// 这些窗口与它们写的域（<c>captures/</c> <c>pins/</c>）都在普通权限宿主里
-/// （<c>docs/PROCESS_SPLIT.md</c> §15.4 第 3 步）。托盘菜单、内置功能、面板磁贴都只调
+/// （<c>docs/architecture.md</c>）。托盘菜单、内置功能、面板磁贴都只调
 /// <see cref="Open"/>——宿主里直接开，提权进程里过链路（<see cref="CaptureWindowBridge"/>），
 /// 宿主没连上才就地降级开一份（与面板 / 速记 / 辅助工具同一套口径）。
 /// </para>

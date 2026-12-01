@@ -7,13 +7,13 @@ namespace LTools.Features;
 
 /// <summary>
 /// 自动触发的后台排程器：一条 <see cref="System.Threading.Timer"/> 每秒检查一次到期规则，
-/// 不碰 WPF、不用 DispatcherTimer 干重活（见 <c>docs/AUTO_TRIGGER.md</c> §6）。
+/// 不碰 WPF、不用 DispatcherTimer 干重活（见 <c>docs/triggers.md</c>）。
 /// </summary>
 /// <remarks>
 /// <para>
 /// 排「定时（Cron / 固定间隔 / 每天时刻）」与「启动后（延迟一次性）」两类；事件源由
 /// <see cref="ITriggerSource"/> 投递，不进这张表。<see cref="TriggerRegistry.Active"/> 已按优先级排好，
-/// 到期列表沿用该顺序。Cron 解析统一走 <see cref="CronSchedule"/>（§13.8）。
+/// 到期列表沿用该顺序。Cron 解析统一走 <see cref="CronSchedule"/>。
 /// </para>
 /// <para>
 /// <c>SkipFurther</c>（命中后不再判断后续规则）只适用于事件规则：定时 / 启动后各自独立到期，
@@ -70,7 +70,7 @@ internal sealed class TriggerScheduler
         var list = new List<Entry>();
         foreach (var rule in TriggerRegistry.Active)
         {
-            // 事件规则由事件源投递，不进排程表（§13.3）。
+            // 事件规则由事件源投递，不进排程表。
             if (rule.Kind == TriggerKind.@event) continue;
             // 「启动后」的两个启动选项在本次启动不满足时整条不排程（不是命中时再丢）。
             if (!StartupAllowed(rule)) continue;
@@ -111,7 +111,7 @@ internal sealed class TriggerScheduler
                 return now.AddSeconds(Math.Max(0, r.DelaySeconds));
 
             case TriggerKind.timer:
-                // 三种时间源互斥且优先级 Cron > 间隔 > 每天时刻（§13.8）。
+                // 三种时间源互斥且优先级 Cron > 间隔 > 每天时刻。
                 if (!string.IsNullOrWhiteSpace(r.Cron)) return CronSchedule.Next(r.Cron, now);
                 if (r.IntervalMs is > 0) return now.AddMilliseconds(r.IntervalMs.Value);
                 if (TryDaily(r.DailyAt, out int hh, out int mm))

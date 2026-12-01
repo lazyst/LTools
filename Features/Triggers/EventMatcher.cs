@@ -6,7 +6,7 @@ using LTools.Config;
 namespace LTools.Features;
 
 /// <summary>
-/// 事件规则的条件匹配（§13.3 / §13.5）：事件类型 + <c>Params</c>（键之间 AND，
+/// 事件规则的条件匹配：事件类型 + <c>Params</c>（键之间 AND，
 /// 值内分号多值 OR，单项支持 <c>regex:</c> 前缀，否则按包含匹配）。
 /// 三个事件源共用这一套，别各写一份。作用范围不在这里判——统一由
 /// <see cref="TriggerService"/> 的投递检查处理（避免两套语义）。
@@ -39,7 +39,7 @@ internal static class EventMatcher
             foreach (var (k, v) in ev.Fields)
                 if (Eq(k, key)) { actual = v ?? ""; break; }
 
-            // §13.5：剪贴板非文本格式时 text 条件「不参与」（不阻止命中）；
+            // 剪贴板非文本格式时 text 条件「不参与」（不阻止命中）；
             // 想只监听图片 / 文件就用 formats 条件。
             if (Eq(rule.EventType ?? "", "clipboard.change") && Eq(key, "text")
                 && actual.Length == 0) continue;

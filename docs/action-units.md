@@ -1,0 +1,110 @@
+# 动作单元
+
+一句话：**一个单元一个文件、一个 `IStepUnit`、一份 `UnitSpec`；声明是唯一来源，UI 不另写一份。**
+
+## 1. 契约
+
+```csharp
+interface IStepUnit { UnitSpec Spec { get; } void Execute(StepContext ctx, StepArgs args); }
+
+UnitSpec
+  Key           稳定身份，`domain.name`，永不改（配置 / 快捷键 / 面板 / 悬浮 / AI 草稿都按它认）
+  Name          这一步做什么（短，够工具箱一行放下）
+  Category      编辑器分类（见第 3 节）
+  Icon          IconCatalog 里的图标键
+  Description   一句话说明
+  Kind          action（有副作用）| pure（取值 / 计算）
+  Body          none | body（循环体）| thenElse（分支）
+  Conditioned   是否带条件组（flow.if / flow.while）
+  DynamicInputs 参数随数据变化（如「调用子动作」）
+  DryRun        干跑是否执行；不写按 Kind 推
+  Inputs[]      InputSpec
+  Outputs[]     OutputSpec
+```
+
+`InputSpec`：键、标签、类型、编辑器、必填、默认值、选项、选项可见参数、可见条件、高级参数、取值来源、说明。
+`OutputSpec`：键、标签、类型、默认变量名、说明。
+
+- 注册统一在 `Features/Units/BuiltInUnits.RegisterAll` 与 `Core/Actions/FlowUnits`；新增单元只加一行。
+- 目录按实现领域分（`Features/Units/Text|Files|Screen|…`），编辑器分类由 `UnitSpec.Category` 决定，两者不必一致。
+
+## 2. 命名与输出
+
+- `Name` 说「做什么」，不说「它是个什么控件」：`ui.input` = 获取用户输入、`ui.confirm` = 询问确认。
+  只改 `Name`，`Key` 永远不动。名字要短到工具箱一行放得下。
+- 输出类型 / 说明只来自 `OutputSpec`；变量中文名只在 `ValueKindText.Of`，默认变量名只在 `OutputNaming.Suggest`。
+- 「这一步写了哪个变量」只有一个判定：`VariableWrites`（`Step.Out` + 设置变量的 `name` 字面量）。
+- 图片在值模型里是 png 文件路径，没有图片类型。
+
+## 3. 分类顺序
+
+`Core/Actions/UnitCategories.Order`（左栏 / 分类导航 / 知识包共用）：
+
+1. 键鼠与输入 → 2. 流程 → 3. 文本与数据 → 4. 剪贴板 → 5. 文件 → 6. 网络 → 7. 窗口与程序 → 8. 屏幕 → 9. 界面 → 10. 脚本
+
+不在表里的分类排在最后。动作 JSON 不存分类，旧动作不受影响。
+
+## 4. 单元清单
+
+以 `StepRegistry.Default` 为准（当前 95 个）；`--selftest --filter declaration` 守「键唯一 / 形状 / 声明完整」，
+`ai/knowledge/units.md` 是同源的自动生成索引（含参数与输出，改完代码自动重写）。
+
+- **键鼠与输入**：`input.sendKeys` 模拟按键、`input.mouse` 鼠标操作、`input.clickImage` 图片点击、
+  `input.clickText` 文字点击、`input.cursor` 光标位置、`input.waitKey` 等待按键、`input.waitClipboard` 等待剪贴板变化、
+  `input.macro` 回放宏、`text.send` 发送文本、`text.selection` 读取选中文本
+- **流程**：`flow.set` 设置变量、`flow.if` 如果、`flow.repeat` 重复、`flow.forEach` 遍历列表、
+  `flow.while` 条件循环、`flow.break` 跳出循环、`flow.continue` 跳到下一次、`flow.stop` 停止、
+  `flow.return` 结束子动作、`flow.delay` 等待、`sub.run` 调用子动作、`flow.lastError` 最近一次错误、
+  `flow.lastErrorStep` 上一次失败的步骤、`app.log` 输出日志
+- **文本与数据**：`text.process` 文本处理、`text.regex` 正则提取、`text.hash` 文本哈希、`text.encode` 编解码、
+  `data.calc` 计算、`data.number` 数字换算、`data.random` 随机、`data.time` 时间、`data.json` 读取 JSON、
+  `data.jsonEncode` JSON 序列化、`data.list` 列表操作、`data.noteRead` 读速记、`data.noteWrite` 写速记、
+  `state.get` 读状态、`state.set` 存状态、`crypto.encrypt` 加密、`crypto.decrypt` 解密
+- **剪贴板**：`text.clipboard` 剪贴板文字、`clipboard.image` 剪贴板图片、`clipboard.files` 剪贴板文件、
+  `clipboard.history` 剪贴板历史、`clipboard.clear` 清空剪贴板
+- **文件**：`file.openFile` 用默认程序打开文件、`file.explorer` 在资源管理器中定位 / 打开文件夹、
+  `file.read`、`file.write`、`file.operation`、`file.list`、`file.exists` 路径信息、`file.select` 选择文件、
+  `file.selection` 选中的文件、`file.explorerPath` 资源管理器路径、`file.folderPath` 系统文件夹、
+  `file.hash`、`file.zip`、`file.tempPath`、`path.parts`、`image.info`
+- **网络**：`web.open` 用浏览器打开网址、`web.request` HTTP 请求、`web.download`、`web.html` HTML 提取
+- **窗口与程序**：`app.launch` 启动程序、`app.runCommand` 运行命令、`app.process` 进程操作、
+  `window.find`、`window.foreground`、`window.operate` 窗口操作、`window.wait` 等待窗口、`window.message`
+- **屏幕**：`screen.capture` 截图、`screen.ocr` 文字识别、`screen.table` 表格识别、`screen.findImage` 找图、
+  `screen.findText` 找文字、`screen.pickPoint` 屏幕取点、`screen.pixel` 取像素颜色、
+  `screen.waitChange` 等待区域变化、`image.transform` 图片处理、`image.qrcodeGen`、`image.qrcodeRead`
+- **界面**：`ui.input` 获取用户输入、`ui.select` 让用户选择、`ui.confirm` 询问确认、`ui.toast` 显示提示、
+  `ui.textWindow` 文本窗口、`ui.uia` 控件操作
+- **脚本**：`script.ahk`、`script.csharp`、`script.python`、`script.powershell`
+
+「打开」类只有三个、各自单一职责：`file.openFile`（默认程序打开文件）、`file.explorer`（定位 / 打开文件夹）、
+`web.open`（浏览器打开网址）。别再往里加 `operation` 三选一。
+
+## 5. 取值器
+
+`Features/Flow/*Probe` 是「取一个值」的实现（截图、找图、找字、OCR、窗口、进程、剪贴板、选中文字…），
+动作单元与参数表单共用。新增取值方式时：
+
+- 取值实现放 `Features/Flow`，抛 `FlowException` / `FlowAbortException`；
+- 单元侧经 `ProbeContext.Evaluate` 翻译成引擎认识的异常（否则停止热键会被记成失败并进重试）；
+- 区域语义共用 `ScreenRegion`，鼠标注入共用 `Features/MouseOps`，模板匹配共用 `ImageProbe`，文字定位共用 `TextLocator`。
+
+## 6. 干跑
+
+`UnitSpec.DryRun` 不写时按 `Kind` 推：`pure` 照跑、`action` 跳过。例外：
+
+- 流程控制 + `sub.run` 显式 true（不跑连变量都求不出来）；
+- `ui.input` / `file.select` 显式 false（纯取值但会弹模态框）；
+- `screen.capture` 照跑，但交互框选退化成整屏；
+- `flow.delay` 不跑（干跑不等）。
+
+## 7. 新增单元的清单
+
+1. 在 `Features/Units/<领域>/` 新建一个文件，一个单元一个文件。
+2. 写 `UnitSpec`：`Key`、`Name`、`Category`、`Icon`、`Description`、`Inputs`、`Outputs`、`Kind`。
+3. 在 `BuiltInUnits.RegisterAll` 注册一行。
+4. 输出写在 `Outputs`，并在 `Execute` 里每个分支都写掉（引擎只清零值，不替你补）。
+5. 可选参数给 `Default`，读取时用安全取数（空文本不能直接 `args.Number`）。
+6. 需要「一直等」就给 `untilFound` / `timeoutMs`，走 `Timeouts.FromArgs`。
+7. 需要新图标就加 `IconCatalog`，并确认码点是已收录的 Segoe 字形。
+8. 跑 `--selftest --filter declaration` 与 `--filter contract`；必要时在 `ContractSuite` 补「枚举值能被派发」。
+9. `ai/knowledge/units.md` 会按内容哈希自动重写，不用手改。

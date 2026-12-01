@@ -48,7 +48,7 @@ internal static class ConfigStore
     /// <remarks>
     /// 与 <see cref="UsePathOnly"/> 的区别：那个只记路径（界面宿主只需要 settings 域）；
     /// 这个要真把面板 / 动作 / 快捷键读进内存（宿主显示面板要用），但仍然一个字都不写。
-    /// 见 <c>docs/PROCESS_SPLIT.md</c> §7 的「一个文件一个写者」。
+    /// 见 <c>docs/architecture.md</c> 的「一个文件一个写者」。
     /// 启动时放在后台跑（不挡链路），所以**加锁**：用户早于它打开面板 / 设置时，另一条线程会在这里等。
     /// </remarks>
     internal static void InitializeReadOnly(string configPath)

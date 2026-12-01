@@ -15,7 +15,7 @@ namespace LTools.Views.CapturePro;
 /// 上游 LaTeX 模式 = 视觉模型吐源码 + 内置 MicroTeX 渲染预览（<c>screenshotlatexrenderer</c>）。
 /// 本地没有 MicroTeX 等价引擎，也没有公式视觉模型，所以**只做源码**：
 /// 按 TeX 特征挑公式行（<see cref="LatexSource"/>），一行都不像公式时退回整段识别文字并在页脚说明。
-/// 这是明确的平台差异，写进 <c>docs/CAPTURE_PARITY.md</c> §5；等有可配端点再补渲染。
+/// 这是明确的平台差异，写进 <c>docs/capture.md</c>；等有可配端点再补渲染。
 /// </para>
 /// <para>
 /// 源码是只读文本框：能划选、能只复制挑中的几行（与「辅助工具」的卡片同一口径），

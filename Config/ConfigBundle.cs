@@ -16,7 +16,7 @@ using LTools.Features.CapturePro;
 namespace LTools.Config;
 
 /// <summary>
-/// 配置分域读写（见 <c>docs/ARCHITECTURE.md</c> P1 / P2）：
+/// 配置分域读写（见 <c>docs/architecture.md</c> P1 / P2）：
 /// 全局配置拆成 <c>configs/</c> 下的 7 个域文件，动作各自一个目录 <c>actions/&lt;id&gt;/</c>。
 /// （目录名用复数的 <c>configs</c>：Windows 大小写不敏感，单数会撞上源码目录 <c>Config/</c>。）
 /// </summary>

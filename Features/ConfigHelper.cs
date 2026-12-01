@@ -10,7 +10,7 @@ namespace LTools.Features;
 /// </summary>
 /// <remarks>
 /// <para>
-/// **窗口只在普通权限宿主里**（`docs/PROCESS_SPLIT.md` §15.4 第 5 步）。提权进程里的入口
+/// **窗口只在普通权限宿主里**（`docs/architecture.md`）。提权进程里的入口
 /// （托盘 / CapsLock+\ / 托盘双击 / `--perf`）只发一条 <see cref="SettingsMethods.Show"/> 意图，
 /// 由宿主按自己的身份开 / 切 / 定位那一页；因此下面每个公开方法两边都能调，调用点不必再判断身份。
 /// </para>

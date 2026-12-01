@@ -1,0 +1,93 @@
+# 录屏
+
+一句话：**点「录屏」只摆面板，点开始才倒计时；录制、编码、混音、特效、裁剪每件事只有一个实现。**
+
+## 1. 入口与计划
+
+- 内置功能 `ltools.record` / `common.record` → `RecordPlan.FromSettings(AppState.Record)`（可被功能参数逐次覆盖）。
+- `RecordPlan.PromptStart` + `RecordStartGate`：先摆面板，点开始才倒计时；倒计时结束同一条面板切录制态。
+- 格式：MP4（H.264 / HEVC）、GIF、APNG、WebP；Motion 格式的成品扩展名必须跟着走
+  （`CaptureCatalog.NormalizeExtension` 认 `gif / apng / webp / mp4`）。切动图时禁用麦克风与扬声器。
+- 帧率 5–60（默认 30），倒计时 0–10（默认 3）。系统声音默认开。
+
+## 2. 录制
+
+- `RecordEngine` / `RecordSession` / `RecordController`。
+- MP4 写分片（`+frag_keyframe+empty_moov`），收尾用 `RecordPlan.RemuxArgs` 重封装；失败沿用分片文件。
+- 启动时 `RecordRecovery.Sweep()` 把 `cache/record/` 残片收进采集历史（别搬进录制会话开场清理）。
+- 区域边框 `RecordBorderWindow` 用 `SetWindowRgn` 抠「回」字（2 物理像素 + 1 像素透明缝），
+  不用分层窗口（个别系统上 `WDA_EXCLUDEFROMCAPTURE` 不生效，红边会进成品）。
+- 跟随鼠标：`RecordFollow`（50ms 半衰期、外侧 1/12 重居中、0.5px 吸附、快跳先追上）。只有这一份。
+- 录制期标注层 `RecordAnnotationWindow`：没选工具时全透明 + `WS_EX_TRANSPARENT`；
+  选中工具时铺 alpha 2 的输入面并去掉穿透位。标注层从「区域定下来」就存在（空闲也能先画），
+  区域变化重建走 150ms 防抖。
+
+## 3. 编码器
+
+`RecordEncoders` 是唯一口径：
+
+- `Probe()` 黑场试编一次并缓存（一进程一次）。
+- `Pick()` 按格式**前缀**认（`h264_nvenc` / `hevc_amf`）；`Arguments()` 是唯一参数表（HEVC 打 `hvc1`）。
+- 硬件开不起来 `Fallback()` 换同格式软件编码器重跑一次；实际用到的编码器由 `RecordOutcome.Encoder` 回传。
+- 顺序：NVENC → AMF → QSV，都没有用 `libx264` / `libx265`。
+
+## 4. 声音
+
+`RecordAudio`（NAudio）：环回 + 麦克风各写一条 WAV（增益可调），暂停丢缓冲、收尾按活动时长补齐。
+混音只在 `RecordPlan.FinalizeArgs`：单轨 `-map`、双轨 `amix`（先 `aresample=48000` + `channel_layouts=stereo`）
+→ AAC 192k；混完删临时 WAV。分离音轨由 `separateTracks` 决定。
+
+## 5. 特效
+
+`RecordEffects` / `RecordEffectsMath`（每帧 `GetAsyncKeyState` / `GetCursorPos` 轮询，不挂钩子线程），
+由 `RecordComposer.Apply` 叠进 BGRA 帧：
+
+- 涟漪 600ms 7→40；鼠标高亮默认半径 41；拖尾 500ms / 50 点；按键停留 1200ms + 淡出 400ms；
+- 摄像头画中画（形状 / 方向 / 偏移）与后期处理（进度条）也在合成器里。
+
+叠加层 `RecordComposer.Create` 永远建（录制中随时可能开特效）。
+
+## 6. 面板
+
+`Views/CapturePro/CaptureRecordWindow.*`：两行。
+
+- 第一行：拖动把手 → 蓝色导出开关 → 选择工具 → 分隔线 → 九个绘制工具 → 分隔线 → 撤销 / 重做 →
+  分隔线 → 开始 / 暂停 / 时长 / 麦克风 / 扬声器 → 分隔线 → 文件夹 / 红 ✕ / 裁剪 / 另存 / 复制。
+- 第二行：格式胶囊 → 激光色 + 5 色卡 → 点击色 + 5 色卡 → 光标 / 键盘 / 跟随 / 相机 / 后期 → 延迟胶囊 +
+  特效设置 + 齿轮。
+- 状态只在 `SyncUi()` 一处：开始 / 录制 / 暂停 / 空闲置灰，麦克风 / 扬声器开关，撤销重做空栈灰。
+- 色卡：触发器 28 外框 + 内 18 色块；`alpha = 0` 画对角红线；选中只换 28 格底色。
+- 面板上不允许有假按钮：色卡写回 `LaserColor` / `ClickColor`，悬停弹层写回鼠标 / 点击 / 滚动开关，
+  延迟胶囊点一下归零 / 滚轮 ±1，特效设置真开 `RecordOptionsWindow`。
+
+## 7. 区域框
+
+`Views/CapturePro/RecordRegionWindow` + `RecordRegionGeometry`：蓝框、边缘 6 逻辑像素可抓、右下 32 像素圆钮挪动、
+最小 10 物理像素、拖过对边会翻面。命中靠分层窗口的像素 alpha（中间不画 = 点击穿透）。
+`CaptureMouse()` 抓在窗口上，所以移动 / 抬起也挂窗口；位移用 `GetCursorPos` 物理像素。
+
+## 8. 裁剪与倍速
+
+`RecordTrim.ExportArgs`：
+
+- `-ss` / `-to` 必须在 `-i` 之前（源时间），输出侧再给一个 `-t` 收口；
+- 音轨一律重编码（切点不在音频包边界）；`1.0x` 全片直接复制字节；导出永远写新文件；
+- 预览只是锦上添花：导出 / 另存 / 复制只看 `_canExport`（原片在 + 有片长），`_ready` 只控制「播放」。
+  系统缺解码器时只收掉播放并写明原因，窗口不能变死。
+- `MediaElement` 必须 `LoadedBehavior="Manual"` + 设完 `Source` 调一次 `Pause()` 踢开文件
+  （只设 Source 不会打开文件；`Pause` 起播又会让之后 `Play` 抛 `NotSupportedException`）。
+
+## 9. 默认值与设置
+
+- 默认值在 `configs/settings.json` 的 `Record` 段（`RecordOptions`，运行期 `AppState.Record`）。
+- 设置页改动**只有一条写入口** `RecordSettings.Modify`（克隆 → 改 → `Normalized()` → 刷缓存 → 只写 settings）。
+- 「录屏选项…」窗口只改这次录什么，保存时 `CopySettingsFrom(previous)` 把全局字段搬回。
+- 换算只在一处：质量 → crf（`RecordOptions.CrfOf`）、清晰度只往下缩（`ScaleFilter`）、
+  文件名模板每对花括号是一段日期格式（`FileNameFor`）、进度条（`ProgressBarArgs`）。
+
+## 10. 验证
+
+- `--selftest` 的录屏组（设置归一 / 质量换算 / 清晰度 / 进度条 / 跟随算法）。
+- `tests/RecordFfmpegSmoke`：换 ffmpeg 后跑（真命令：rawvideo / 混音 / GIF / APNG / WebP / 进度条 / 裁剪倍速）。
+- `tests/CaptureOverlaySmoke` 的 `record*` / `webcam` / `render` / `recordsettings` 段。
+- 真机：录音设备切换、摄像头、长录制残片恢复。

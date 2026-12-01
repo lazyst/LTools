@@ -11,7 +11,7 @@ namespace LTools.Core.Actions;
 /// </para>
 /// <para>
 /// 分类名会显示在界面上（左栏标题、取值下拉的「分类 · 名称」），改动时同步
-/// <c>README</c> / <c>docs/ACTION_SYSTEM.md</c> 的分类表；动作 JSON 里不存分类，旧动作不受影响。
+/// <c>README</c> / <c>docs/actions.md</c> 的分类表；动作 JSON 里不存分类，旧动作不受影响。
 /// </para>
 /// </remarks>
 internal static class UnitCategories

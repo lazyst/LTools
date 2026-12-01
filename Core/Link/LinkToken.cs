@@ -14,7 +14,7 @@ namespace LTools.Core.Link;
 /// 界面进程还能用它重连；只有文件缺失 / 内容不合法时才重新生成。
 /// </para>
 /// <para>
-/// 安全边界见 <c>docs/PROCESS_SPLIT.md</c> §8：文件只给当前用户读，能挡别的用户与误连，
+/// 安全边界见 <c>docs/architecture.md</c>：文件只给当前用户读，能挡别的用户与误连，
 /// **挡不住同用户的注入**。真正收窄命令面 / 审计在后续步骤做。
 /// </para>
 /// </remarks>

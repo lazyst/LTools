@@ -6,7 +6,7 @@ namespace LTools.Config;
 /// <remarks>
 /// 照 Snow Shot 的 <c>capture_history/*</c>：开关 / 永久保留 / 保留天数 / 条数上限 / 磁盘上限。
 /// 上游还有 <c>compression_level</c>（low / medium / high），本项目历史资产一律存无损 png、
-/// 不做二次有损编码，所以不落成开关（见 <c>docs/CAPTURE_PARITY.md</c> §5）。
+/// 不做二次有损编码，所以不落成开关（见 <c>docs/capture.md</c>）。
 /// </remarks>
 public sealed class CaptureHistoryFile
 {

@@ -11,7 +11,7 @@ namespace LTools.Core.Link;
 /// <remarks>
 /// <para>
 /// 方向是「宿主（普通权限）做服务端、提权进程做客户端」——中完整性进程不能写高完整性的命名管道，
-/// 反过来可以（见 <see cref="LinkServer"/> 的说明与 <c>docs/PROCESS_SPLIT.md</c> §5.1）。
+/// 反过来可以（见 <see cref="LinkServer"/> 的说明与 <c>docs/architecture.md</c>）。
 /// </para>
 /// <para>
 /// 宿主可能晚启动 / 重启：这里带退避重连（250ms → 最多 5s）。启动与关停都不阻塞 UI；

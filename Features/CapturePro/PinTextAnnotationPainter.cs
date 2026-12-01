@@ -12,7 +12,7 @@ namespace LTools.Features.CapturePro;
 /// <para>
 /// **高亮在下、线标注在上**：上游用 <c>CompositionMode_Multiply</c> 叠高亮，WPF 没有等价的
 /// 逐像素混合，所以高亮画在文字**下面**、不透明色按 alpha 0.5 近似（见
-/// <see cref="HighlightColor"/>，已登记进 <c>docs/CAPTURE_PARITY.md</c> §5）。
+/// <see cref="HighlightColor"/>，已登记进 <c>docs/capture.md</c>）。
 /// </para>
 /// <para>
 /// 线标注复用形状族的笔迹实现（<see cref="ShapeInk.DrawStroke"/>）：实 / 虚 / 点线与

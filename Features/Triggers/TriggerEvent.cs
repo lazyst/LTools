@@ -7,7 +7,7 @@ using LTools.Native;
 namespace LTools.Features;
 
 /// <summary>
-/// 一次系统事件的上下文（§13.3）。事件源只负责把它交给
+/// 一次系统事件的上下文。事件源只负责把它交给
 /// <see cref="TriggerService.FireEvent"/>，不自己筛选规则、不自己调动作执行链。
 /// </summary>
 internal sealed class TriggerEvent
@@ -25,7 +25,7 @@ internal sealed class TriggerEvent
     public IReadOnlyDictionary<string, string> Fields { get; init; } =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>注入动作的事件输出变量（键 = 变量名，见 §13.4）。</summary>
+    /// <summary>注入动作的事件输出变量（键 = 变量名）。</summary>
     public IReadOnlyDictionary<string, Value> Values { get; init; } =
         new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase);
 

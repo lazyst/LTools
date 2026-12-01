@@ -9,7 +9,7 @@ using LTools.Features;
 namespace LTools.Views;
 
 /// <summary>
-/// 组合键可视化选键对话框（交付后 UX 优化，§12）。
+/// 组合键可视化选键对话框。
 /// 替代原 InputDialog 裸文本框——提供修饰键复选 + 特殊键表格 + 预览实时校验，
 /// 解决用户「不知道能输什么键名」的发现性问题。
 /// </summary>

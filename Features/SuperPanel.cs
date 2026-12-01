@@ -10,7 +10,7 @@ using LTools.Views;
 namespace LTools.Features;
 
 /// <summary>
-/// 动作面板控制器（设计见 <c>docs/PANEL_REDESIGN.md</c>）。
+/// 动作面板控制器（设计见 <c>docs/panel.md</c>）。
 /// </summary>
 /// <remarks>
 /// <para>

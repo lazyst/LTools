@@ -4,7 +4,7 @@
     运行内核的端到端冒烟（仓库外跑，不进 CI）：
     - 真起 RunCoordinator + 专用线程跑假动作（flow.delay），验并发 / 上限 / 同动作两份 /
       队列 / 停止一个 / 停止全部 / 试运行拒绝 / 运行历史；
-    - 不注入键鼠、不弹窗口：钩子行为仍需真机点（见 docs/RUN_INTEROP.md §13）。
+    - 不注入键鼠、不弹窗口：钩子行为仍需真机点（见 docs/runtime.md）。
     - 跑之前先构建产品：dotnet build -p:NoWin32Manifest=true
         cd tests\RunConcurrencySmoke；dotnet run
   -->

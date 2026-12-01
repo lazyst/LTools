@@ -8,7 +8,7 @@ using LTools.Features.Builtin;
 namespace LTools.Features.Panel;
 
 /// <summary>
-/// 动作面板配置的加载 / 迁移 / 保存与结构操作（设计见 <c>docs/PANEL_REDESIGN.md</c>）。
+/// 动作面板配置的加载 / 迁移 / 保存与结构操作（设计见 <c>docs/panel.md</c>）。
 /// </summary>
 /// <remarks>
 /// <para>
