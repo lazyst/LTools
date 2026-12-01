@@ -174,6 +174,21 @@ public partial class CaptureHistoryWindow
             var trim = new MenuItem { Header = "裁剪 / 倍速…" };
             trim.Click += (_, _) => TrimEntry(entry);
             menu.Items.Add(trim);
+
+            // 转格式：只列「不是现在这个格式」的几种
+            RecordFormat current = VideoPresets.FormatOf(entry.File);
+            var convert = new MenuItem { Header = "转成其他格式" };
+            foreach (RecordFormat target in VideoPresets.All)
+            {
+                if (target == current) continue;
+
+                RecordFormat wanted = target;
+                var item = new MenuItem { Header = RecordPlan.FormatName(wanted) };
+                item.Click += (_, _) => ConvertEntry(entry, wanted);
+                convert.Items.Add(item);
+            }
+
+            if (convert.Items.Count > 0) menu.Items.Add(convert);
         }
 
         menu.Items.Add(new Separator());
@@ -490,94 +505,135 @@ public partial class CaptureHistoryWindow
             return;
         }
 
-        string? ffmpeg = RecordPlan.FindFfmpeg();
-        if (ffmpeg == null)
-        {
-            ToastService.Show("没找到 ffmpeg，合并跑不了", "采集历史", 2600, ToastKind.error);
-            return;
-        }
-
         var paths = records.Select(CaptureCatalog.FilePath).ToList();
         int count = records.Count;
 
-        // 渲染进度窗要摆在采集历史所在那块屏上（窗口只能在 UI 线程上问坐标）
+        RunVideoTask(ffmpeg =>
+        {
+            var infos = paths.Select(path => RecordProbe.Read(ffmpeg, path)).ToList();
+
+            int broken = infos.FindIndex(info => !info.HasVideo);
+            if (broken >= 0)
+                return (null, "这条录屏读不出来（文件可能不在了）：" + Path.GetFileName(paths[broken]));
+
+            // 统一到最大的一块画布 + 最快的那个帧率（只缩不放，尽量不糊）
+            var job = new VideoJob
+            {
+                Kind = VideoTaskKind.Merge,
+                Inputs = paths,
+                DurationsMs = infos.Select(info => info.DurationMs).ToList(),
+                HasAudio = infos.Select(info => info.HasAudio).ToList(),
+                Target = RecordFormat.Mp4,
+                Width = infos.Max(info => info.Width),
+                Height = infos.Max(info => info.Height),
+                Fps = RecordPlan.NormalizeFps((int)Math.Round(infos.Max(info => info.Fps))),
+                Output = RecordTrimSession.TempOutput("mp4"),
+            };
+
+            return job.MissingInput() is { } missing
+                ? (null, "原片不在了：" + Path.GetFileName(missing))
+                : (job, null);
+        }, "录屏 · 合并", $"已合并 {count} 条录屏");
+    }
+
+    /// <summary>
+    /// 把一条录屏转成另一种格式（MP4 ⇄ GIF / APNG / WebP）：动图按 15fps、宽度不超过 960；
+    /// 其余交给 <see cref="VideoCompiler"/>，成功登记进采集历史。
+    /// </summary>
+    private void ConvertEntry(CaptureEntry entry, RecordFormat target)
+    {
+        string input = CaptureCatalog.FilePath(entry);
+        bool animated = VideoPresets.IsAnimated(target);
+
+        RunVideoTask(ffmpeg =>
+        {
+            var info = RecordProbe.Read(ffmpeg, input);
+            if (!info.HasVideo)
+                return (null, "这条录屏读不出来（文件可能不在了）：" + Path.GetFileName(input));
+
+            var job = new VideoJob
+            {
+                Kind = VideoTaskKind.Convert,
+                Inputs = new[] { input },
+                DurationsMs = new[] { info.DurationMs },
+                HasAudio = new[] { info.HasAudio },
+                Target = target,
+                Width = animated ? Math.Min(info.Width, VideoPresets.AnimatedMaxWidth) : 0,
+                Fps = animated
+                    ? VideoPresets.AnimatedMaxFps
+                    : RecordPlan.NormalizeFps((int)Math.Round(info.Fps)),
+                Output = RecordTrimSession.TempOutput(VideoPresets.Extension(target)),
+            };
+
+            return job.MissingInput() is { } missing
+                ? (null, "原片不在了：" + Path.GetFileName(missing))
+                : (job, null);
+        }, "录屏 · 转格式", $"已转成 {RecordPlan.FormatName(target)}");
+    }
+
+    /// <summary>
+    /// 跑一条视频任务：后台探片 / 拼命令 / 跑 ffmpeg（进度窗要能在 UI 线程上刷新、接取消），
+    /// 成功后把成品登记进采集历史并刷新列表。<paramref name="build"/> 返回 null 表示前置没过。
+    /// </summary>
+    private void RunVideoTask(Func<string, (VideoJob? Job, string? Error)> build, string action, string doneText)
+    {
+        string? ffmpeg = RecordPlan.FindFfmpeg();
+        if (ffmpeg == null)
+        {
+            ToastService.Show("没找到 ffmpeg，这个操作跑不了", "采集历史", 2600, ToastKind.error);
+            return;
+        }
+
+        // 渲染进度窗摆在采集历史所在那块屏上（窗口只能在 UI 线程上问坐标）
         Int32Rect anchor = default;
         try { anchor = new Int32Rect((int)Left, (int)Top, (int)ActualWidth, (int)ActualHeight); }
         catch (Exception) { /* 还没布局：让它自己居中 */ }
 
-        // 探片 / 拼命令 / 跑 ffmpeg 全在后台：进度窗要能在 UI 线程上刷新、接取消
         System.Threading.Tasks.Task.Run(() =>
         {
             string? error = null;
-            string output = "";
+            string part = "";
 
             try
             {
-                output = RecordTrimSession.TempOutput("mp4");
-
-                var infos = paths.Select(path => RecordProbe.Read(ffmpeg, path)).ToList();
-                int broken = infos.FindIndex(info => !info.HasVideo);
-                if (broken >= 0)
+                var (job, buildError) = build(ffmpeg);
+                if (job == null)
                 {
-                    error = "这条录屏读不出来（文件可能不在了）：" + Path.GetFileName(paths[broken]);
+                    error = buildError ?? "没法开工";
                     return;
                 }
 
-                // 统一到最大的一块画布 + 最快的那个帧率（只缩不放，尽量不糊）
-                int width = infos.Max(info => info.Width);
-                int height = infos.Max(info => info.Height);
-                int fps = RecordPlan.NormalizeFps((int)Math.Round(infos.Max(info => info.Fps)));
+                part = job.PartPath;
 
-                var job = new VideoJob
-                {
-                    Kind = VideoTaskKind.Merge,
-                    Inputs = paths,
-                    DurationsMs = infos.Select(info => info.DurationMs).ToList(),
-                    HasAudio = infos.Select(info => info.HasAudio).ToList(),
-                    Target = RecordFormat.Mp4,
-                    Width = width,
-                    Height = height,
-                    Fps = fps,
-                    Output = output,
-                };
-
-                if (job.MissingInput() is { } missing)
-                {
-                    error = "原片不在了：" + Path.GetFileName(missing);
-                    return;
-                }
-
-                var outcome = RecordRenderRunner.Run(ffmpeg, Path.GetDirectoryName(paths[0]) ?? output,
+                var outcome = RecordRenderRunner.Run(ffmpeg,
+                    Path.GetDirectoryName(job.Inputs[0]) ?? job.Output,
                     anchor, job.SourceMs, VideoCompiler.Compile(job));
 
                 if (!outcome.Ok)
                 {
-                    try { File.Delete(job.PartPath); } catch { /* 没有就算了 */ }
+                    try { File.Delete(part); } catch { /* 没有就算了 */ }
 
-                    if (!outcome.Discarded && !outcome.Cancelled)
-                        error = "合并没有完成：" + outcome.Error;
-
+                    if (!outcome.Discarded && !outcome.Cancelled) error = "没有完成：" + outcome.Error;
                     return;
                 }
 
-                if (!File.Exists(job.PartPath) || new FileInfo(job.PartPath).Length == 0)
+                if (!File.Exists(part) || new FileInfo(part).Length == 0)
                 {
-                    try { File.Delete(job.PartPath); } catch { /* 没有就算了 */ }
-                    error = "合并结果为空";
+                    try { File.Delete(part); } catch { /* 没有就算了 */ }
+                    error = "结果是空的";
                     return;
                 }
 
-                File.Move(job.PartPath, output, true);
+                File.Move(part, job.Output, true);
 
-                if (RecordTrimSession.RememberFile(output, "录屏 · 合并", width, height, job.OutputMs) == null)
-                    error = "合并完成但没能登记进历史，文件在：" + output;
+                if (RecordTrimSession.RememberFile(job.Output, action, job.Width, job.Height, job.OutputMs) == null)
+                    error = "完成但没能登记进历史，文件在：" + job.Output;
             }
             catch (Exception ex)
             {
-                AppLog.Warn("CapturePro.History", "合并录屏失败：" + ex.Message);
-                error = "合并失败：" + ex.Message;
-
-                try { if (output.Length > 0) File.Delete(output + ".part.mp4"); } catch { /* 没有就算了 */ }
+                AppLog.Warn("CapturePro.History", action + "失败：" + ex.Message);
+                error = "失败：" + ex.Message;
+                try { if (part.Length > 0) File.Delete(part); } catch { /* 没有就算了 */ }
             }
 
             Dispatcher.BeginInvoke(new Action(() =>
@@ -585,12 +641,12 @@ public partial class CaptureHistoryWindow
                 if (error != null)
                 {
                     ToastService.Show(error, "采集历史", 4200,
-                        error.StartsWith("合并完成但", StringComparison.Ordinal) ? ToastKind.warning : ToastKind.error);
+                        error.StartsWith("完成但", StringComparison.Ordinal) ? ToastKind.warning : ToastKind.error);
                     return;
                 }
 
                 Reload();
-                ToastService.Show($"已合并 {count} 条录屏", "采集历史", 2000);
+                ToastService.Show(doneText, "采集历史", 2000);
             }));
         });
     }

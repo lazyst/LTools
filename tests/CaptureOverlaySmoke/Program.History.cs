@@ -347,6 +347,17 @@ internal static partial class Program
                 "录屏卡片有「播放」「裁剪 / 倍速…」");
             Check(!recordHeaders.Contains("复制识别文字"), "录屏没有「复制识别文字」");
 
+            // 转格式：只列「不是现在这个格式」的几种（种子里的录屏是 MP4）
+            var convertItem = recordMenu.Items.OfType<MenuItem>()
+                .FirstOrDefault(i => (string)i.Header! == "转成其他格式");
+            Check(convertItem != null, "录屏卡片有「转成其他格式」");
+            if (convertItem != null)
+            {
+                var targets = convertItem.Items.OfType<MenuItem>().Select(i => (string)i.Header!).ToList();
+                Check(string.Join("|", targets) == "GIF|APNG|WebP",
+                    $"MP4 记录的转格式只列另外三种（{string.Join(" / ", targets)}）");
+            }
+
             var recognizeMenu = (ContextMenu)InvokeValue(window, "BuildCardMenu", recognizeEntry!);
             Check(recognizeMenu.Items.OfType<MenuItem>().Any(i => (string)i.Header! == "复制识别文字"),
                 "识别条目多一项「复制识别文字」");
