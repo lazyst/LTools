@@ -172,10 +172,6 @@ public partial class App : Application
         // 钩子回调第一时间被服务。顺带也保证 AppState / 动作清单在钩子首次回调前已就绪。
         var cfgPath = ConfigLocator.FindPath();
 
-        // 旧版「宏动作」（Type = "macro"）已经没有对应类型：连同宏文件一起移进 trash/，
-        // 必须在读配置之前做——否则 ActionStore 会把它当成空动作读进来再写回去。
-        MacroStore.RetireLegacyMacroActions(cfgPath);
-
         var cfg = AppConfig.Load(cfgPath);
 
         // 运行日志：启动即按配置开启，后续设置页改动会即时生效。放在重活最前面，
@@ -223,17 +219,14 @@ public partial class App : Application
         // 找图模板的两个子目录：images（程序生成、可回收）/ user（用户素材、永不回收）
         ImageLibrary.EnsureDir();
         MacroSettings.Load(cfg);
-        MacroStore.Ensure();
-        // 录制即生成动作：录完的宏自动挂成一个「回放宏」动作并放进面板（见 MacroAction）。
-        MacroRecorder.MacroSaved += OnMacroSaved;
+        // 录制即动作：热键 / 托盘录完直接挂成一个「键鼠回放」动作并放进面板（见 MacroAction）。
+        // 编辑器发起的录制（宏数据填进那一步）由 MacroHost 经链路送回宿主，不在这里建动作。
+        MacroRecorder.Recorded += OnMacroRecorded;
 
         // 停止录制的兜底热键：消息窗口必须在钩子安装前建好（注册时不能再建窗口）。
         MacroHotkey.Initialize();
 
         // —— 内部动作注册（动作系统）——
-
-        // 一宏一动作：回收不再被任何动作步骤引用的宏文件（含旧版本遗留的孤儿文件）。
-        MacroStore.CollectGarbage();
 
         // 模板截图同理：删动作 / 换模板后旧 shot-*.png 没有别处回收，启动时按引用清一次。
         ImageLibrary.CollectGarbage();
@@ -330,30 +323,33 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// 宏保存完成（后台线程）：把它挂成动作（新建或覆盖同名宏动作），并放进面板
-    /// （见 <see cref="MacroAction.Attach"/> / <see cref="MacroAction.PlaceOnPanel"/>）。
+    /// 录制完成（UI 线程）：热键 / 托盘发起的那条把它挂成动作并放进面板
+    /// （见 <see cref="MacroAction.Attach"/> / <see cref="MacroAction.PlaceOnPanel"/>）；
+    /// 编辑器发起的录制（<see cref="MacroRecordTarget.Step"/>）不在这里处理。
     /// <c>ConfigStore</c> / <c>ActionRegistry</c> 非线程安全，必须回到 UI 线程。
     /// </summary>
-    private static void OnMacroSaved(string id)
+    private static void OnMacroRecorded(MacroRecordResult result)
     {
+        if (result.Target != MacroRecordTarget.Action) return;
+
         Application.Current?.Dispatcher.BeginInvoke(() =>
         {
             try
             {
-                string name = MacroStore.MetaOf(id)?.Name ?? ("宏 " + id);
-                string? actionId = MacroAction.Attach(id, name);
+                string name = MacroAction.DefaultName();
+                string? actionId = MacroAction.Attach(result.Data, name);
                 if (actionId == null) return;
 
                 string? group = MacroAction.PlaceOnPanel(actionId);
                 string where = group == null ? "已在面板里" : $"已放进面板「{group}」";
-                ToastService.Show($"{name}\n{where} · 右键磁贴可试放 / 重新录制",
-                    "键鼠宏已录好", 6000, ToastKind.success, key: "macro:saved",
-                    onClick: ConfigHelper.OpenMacros, actionText: "打开键鼠宏设置");
+                ToastService.Show($"{name}\n{where} · 单击磁贴回放，右键可编辑",
+                    "键鼠回放已录好", 6000, ToastKind.success, key: "macro:saved",
+                    onClick: ConfigHelper.OpenMacros, actionText: "打开键鼠回放设置");
             }
             catch (Exception ex)
             {
-                CrashLog.Write("App.OnMacroSaved", ex);
-                ToastService.Show("宏已保存，但没能挂成动作：" + ex.Message, "键鼠宏",
+                CrashLog.Write("App.OnMacroRecorded", ex);
+                ToastService.Show("录制已完成，但没能挂成动作：" + ex.Message, "键鼠回放",
                     ToastService.LongMs, ToastKind.error, key: "macro:saved");
             }
         });

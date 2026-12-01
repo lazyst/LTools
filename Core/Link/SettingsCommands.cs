@@ -29,7 +29,7 @@ internal static class SettingsActions
 }
 
 /// <summary>
-/// 一次「开设置」的意图。<see cref="Target"/> 是导航 tag（<c>actions</c> / <c>macros-list</c> /
+/// 一次「开设置」的意图。<see cref="Target"/> 是导航 tag（<c>actions</c> / <c>macros</c> /
 /// <c>panel.scene</c>…），为空 = 停在上次记住的页。
 /// </summary>
 internal sealed record SettingsOpenRequest(string Action, string? Target = null);

@@ -328,7 +328,7 @@ internal static partial class AiToolHandlers
                 ["id"] = a.Id,
                 ["name"] = a.Name,
                 ["icon"] = a.Icon,
-                ["type"] = MacroAction.MacroIdOf(a) != null ? "macro" : "action",
+                ["type"] = MacroAction.IsMacro(a) ? "macro" : "action",
                 ["stepCount"] = a.Program?.Steps.Count,
             })
             .ToList());
@@ -374,7 +374,7 @@ internal static partial class AiToolHandlers
             ["id"] = action.Id,
             ["name"] = action.Name,
             ["icon"] = action.Icon,
-            ["type"] = MacroAction.MacroIdOf(action) != null ? "macro" : "action",
+            ["type"] = MacroAction.IsMacro(action) ? "macro" : "action",
             ["dir"] = dir,
             ["files"] = files,
             ["program"] = program,

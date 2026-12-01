@@ -15,7 +15,7 @@ public sealed record SubActionReference(string ActionId, string ActionName, stri
 /// 全局子动作库：一个子动作一个 JSON 文件，放在数据根 <c>subactions/&lt;id&gt;.json</c>。
 /// </summary>
 /// <remarks>
-/// 与 <c>macros/*.json</c> 同一套约定：文件名就是 id，元数据都在文件内。
+/// 文件名就是 id，元数据都在文件内（与 <c>guides/</c> 同一套约定）。
 /// <b>一个文件 = 一个子动作</b>，没有嵌套；id 就是文件名，也是动作里 <c>sub.run</c> 的参数。
 /// <para>
 /// 整库在进程内缓存（<see cref="Invalidate"/>）：动作在循环里调上千次也只读一次盘。

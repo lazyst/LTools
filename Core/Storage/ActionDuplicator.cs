@@ -42,23 +42,6 @@ internal static class ActionDuplicator
         if (Directory.Exists(source))
             ActionStore.CopyFilesFrom(anchorPath, copy.Id, source);
 
-        // 宏动作：副本要有自己的那份录制。共用同一个 macroId 时，在任一份上「重新录制」
-        // 会把另一份也悄悄改掉（宏就是那个动作的全部内容），所以这里把宏也复制一份。
-        if (MacroAction.MacroIdOf(copy) is { } macroId && MacroStore.Load(macroId) is { } macro)
-        {
-            try
-            {
-                macro.Id = MacroStore.NewId();
-                macro.Name = copy.Name;
-                MacroStore.Save(macro);
-                copy.Program = MacroAction.ProgramFor(macro.Id);
-            }
-            catch (Exception ex)
-            {
-                // 复制宏失败就别把副本挂到一个半成品上：保持共用原宏（行为同「复制引用」），只记一条日志
-                AppLog.Warn("ActionDuplicator", $"复制宏 {macroId} 失败，副本继续共用原宏：{ex.Message}");
-            }
-        }
 
         return copy;
     }

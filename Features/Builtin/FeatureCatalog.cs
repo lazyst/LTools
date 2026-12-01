@@ -58,8 +58,8 @@ internal static class FeatureCatalog
         L("ltools.share", "面板与窗口", "局域网共享", "window",
             "在本机和同网段设备之间收发文字 / 文件：别的设备用浏览器打开一条固定地址即可",
             () => LTools.Core.UiHostProcess.ShowShareWindow()),
-        L("ltools.macros", "面板与窗口", "键鼠宏", "keyboard",
-            "管理录好的键鼠宏：改名字、换快捷键、回放、删除",
+        L("ltools.macros", "面板与窗口", "键鼠回放", "keyboard",
+            "录制键鼠操作并回放：录制热键、采样与回放默认值都在这",
             () => Ui(() => ConfigHelper.OpenMacros())),
         L("ltools.infoHelper", "面板与窗口", "辅助工具", "magnifier",
             "把窗口 / 区域 / 坐标 / 颜色 / 截图取成一张可复制的文本卡（贴给 AI 写动作）",
@@ -131,8 +131,8 @@ internal static class FeatureCatalog
             () => CaptureWindows.Open(CaptureWindows.History)),
 
         // ============ LTools 功能 · 录制与指南 ============
-        L("ltools.record", "录制与指南", "录制键鼠宏", "record",
-            "开始 / 结束录制键鼠宏；录完自动生成一个「键鼠宏」动作",
+        L("ltools.record", "录制与指南", "录制键鼠回放", "record",
+            "开始 / 结束录制键鼠回放；录完自动生成一个「键鼠回放」动作",
             () => Ui(() => MacroRecorder.Toggle())),
         L("ltools.guide", "录制与指南", "录制操作指南", "record",
             "开始 / 结束录制操作指南：把这次操作记成图文步骤（每步一张图），可导出 Markdown / HTML",

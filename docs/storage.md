@@ -48,7 +48,7 @@
 - 运行时资源根：正式运行与编辑器都传 `ActionStore.ResourceRootFor(id)`（= 该动作 `files/`）；
   草稿传 `staging/<id>/files`。图片可写 `files/x.png` 或裸文件名。
 - 引用从动作体（`ActionDto.Program`）与全局子动作里扫（`ProgramWalker`）；
-  新增「会引用文件」的参数时，要在 `ImageLibrary` / `MacroStore.CollectGarbage` 里按参数名接上。
+  新增「会引用文件」的参数时，要在 `ImageLibrary` 里按参数名接上（键鼠回放数据内联在步骤里，不参与回收）。
 - 动作目录里的孤儿图由 `OrphanFiles.Collect` 移进 `trash/<时间戳>/orphans/<id>/`（只搬不删）；
   出现 `${变量}` / `{"var":…}` 动态引用的动作整个跳过。
 - `trash/` 保留 30 天（`ActionStore.PruneTrash`）。
@@ -58,7 +58,7 @@
 `Core/BackupService` 的 `BackupDomain` 表 = 导出内容 = 体积估算 = manifest 的 `includes`（同源）。
 
 - 无条件：`configs/`。
-- 目录存在就带：`actions/` / `subactions/` / `state/` / `macros/` / `staging/` / `captures/` / `pins/` / `guides/`。
+- 目录存在就带：`actions/` / `subactions/` / `state/` / `staging/` / `captures/` / `pins/` / `guides/`。
 - 可选（导出页勾选）：`resources/`、`速记/`。
 - 永不进包：`cache/` `ai/` `logs/` `trash/`。
 - 导入按 `includes` 整体替换（不是只替换勾选项）；导出先写 `.part-*` 再替换，失败不留半个 zip。

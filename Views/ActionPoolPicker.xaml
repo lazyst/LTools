@@ -16,7 +16,7 @@
     </shell:WindowChrome.WindowChrome>
 
     <Window.Resources>
-        <!-- 列表行：图标 chip + 名称 + 右侧次要信息（步数 / 宏），选中 = 淡底 + 左缘竖条 -->
+        <!-- 列表行：图标 chip + 名称 + 右侧次要信息（步数 / 回放），选中 = 淡底 + 左缘竖条 -->
         <DataTemplate x:Key="RowTemplate">
             <Grid>
                 <Grid.ColumnDefinitions>

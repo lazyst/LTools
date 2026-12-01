@@ -83,7 +83,7 @@
 ## 8. 托盘双击与前台缓存
 
 - 托盘左键双击按 `settings.json` 的 `TrayDoubleClick` 分发（`Core/TrayDoubleClickAction` 0–5，与下拉顺序一一对应）；
-  `superpanel` / `macros` 传父项 tag，由导航落到该组上次的子页。右键单击仍是托盘菜单。
+  `superpanel` 传父项 tag，由导航落到该组上次的子页；`macros` 直接打开「键鼠回放」页。右键单击仍是托盘菜单。
 - `ForegroundAppCache`：`SetWinEventHook(EVENT_SYSTEM_FOREGROUND)` 只负责通知换窗口，解析在后台线程；
   按窗口句柄去重（同一窗口的补解析 / 重复事件不再通知）。
 

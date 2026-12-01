@@ -7,13 +7,13 @@ using LTools.Features;
 namespace LTools.Views;
 
 /// <summary>
-/// 设置「热键 → 键鼠宏」子页：录制 / 停止运行两个全局热键。
+/// 设置「热键 → 键鼠回放」子页：录制 / 停止运行两个全局热键。
 /// </summary>
 /// <remarks>
 /// <para>
-/// 这两个键以前在「键鼠宏 → 设置」里，2026-11-28 随「热键」分组一起收归到这里；
+/// 这两个键以前在「键鼠回放 → 设置」里，2026-11-28 随「热键」分组一起收归到这里；
 /// 唯一写入口仍是 <c>configs/macros.json</c>（<see cref="MacroSettings.SaveAndReload"/> → <c>MacroFileStore</c>），
-/// 「键鼠宏 → 设置」只留一个指路按钮，不再放第二份录入框。
+/// 「键鼠回放 → 设置」只留一个指路按钮，不再放第二份录入框。
 /// </para>
 /// <para>
 /// 停止运行热键与宏回放 / 动作自动化共用同一个值（见 <see cref="MacroSettings.PlaybackStopHotkey"/>），

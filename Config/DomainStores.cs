@@ -75,7 +75,7 @@ internal static class FloatingStore
         => ConfigIO.ModifyDomain(path, ConfigDomain.floating, ConfigBundle.ToFloating, change, ConfigBundle.WriteFloating);
 }
 
-/// <summary><c>configs/macros.json</c>：宏设置 + 宏元数据（事件本体仍在 <c>macros/&lt;id&gt;.json</c>）。</summary>
+/// <summary><c>configs/macros.json</c>：键鼠回放的录制 / 回放设置。</summary>
 internal static class MacroFileStore
 {
     public static void Modify(Action<MacroFile> change)

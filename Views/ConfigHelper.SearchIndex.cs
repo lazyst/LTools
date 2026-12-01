@@ -17,7 +17,7 @@ namespace LTools.Views;
 /// 6 个惰性页在这一步才实例化（索引本身也是它们第一次被建出来的时机），之后一直复用。
 /// </para>
 /// <para>
-/// 跳过 <see cref="ItemsControl"/>（宏列表 / 快捷键表 / 触发规则 / 采集历史这些是用户数据，
+/// 跳过 <see cref="ItemsControl"/>（快捷键表 / 触发规则 / 采集历史这些是用户数据，
 /// 不是设置项），只索引 CheckBox / RadioButton / ComboBox / TextBox / Button / Expander。
 /// 跳转与高亮在 <c>ConfigHelper.Search.cs</c>，匹配规则在 <c>Core/SettingsSearch.cs</c>。
 /// </para>
@@ -43,7 +43,7 @@ public partial class ConfigHelperWindow
         var collect = new SearchCollect();
         try
         {
-            // 页面标题从导航读（含父项前缀，如「键鼠宏 · 设置」），不在 Core 里再维护一份中文名表
+            // 页面标题从导航读（含父项前缀，如「键鼠回放 · 设置」），不在 Core 里再维护一份中文名表
             Dictionary<string, string> titles = BuildNavTitles();
             foreach ((string tag, FrameworkElement root) in EnumerateSearchRoots())
             {
@@ -95,7 +95,7 @@ public partial class ConfigHelperWindow
         yield return ("capture-record", Page_CaptureRecord);
         yield return ("capture-history", Page_CaptureHistory);
         yield return ("capture-output", Page_Output);
-        // 键鼠宏 / 面板管理 / AI 各自有同层子页，由控件自己给出各自的根
+        // 键鼠回放 / 面板管理 / AI 各自有同层子页，由控件自己给出各自的根
         foreach (var root in Page_Macros.SearchRoots()) yield return root;
         yield return ("triggers", Page_Triggers);
         foreach (var root in Page_SuperPanel.SearchRoots()) yield return root;

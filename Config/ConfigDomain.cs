@@ -29,7 +29,7 @@ internal enum ConfigDomain
     /// <summary><c>configs/floating.json</c>：悬浮项偏好。</summary>
     floating = 1 << 4,
 
-    /// <summary><c>configs/macros.json</c>：宏设置 + 元数据。</summary>
+    /// <summary><c>configs/macros.json</c>：键鼠回放的录制 / 回放设置。</summary>
     macros = 1 << 5,
 
     /// <summary><c>actions/&lt;id&gt;/action.json</c>：动作目录（写回经 <c>ActionStore.SaveAll</c>）。</summary>

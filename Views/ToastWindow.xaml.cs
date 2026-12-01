@@ -110,7 +110,7 @@ public partial class ToastWindow : Window
         }
     }
 
-    /// <summary>主操作按钮上的文字（「查看日志」「打开键鼠宏设置」…）；为空时用「查看详情」。</summary>
+    /// <summary>主操作按钮上的文字（「查看日志」「打开键鼠回放设置」…）；为空时用「查看详情」。</summary>
     public string ActionText
     {
         get => _actionText;

@@ -5,7 +5,7 @@ using LTools.Core.Link;
 namespace LTools.Features;
 
 /// <summary>
-/// 宏录制的唯一 UI 入口：编辑器宏横幅与「键鼠宏」页的录制按钮都走它。
+/// 键鼠回放录制的唯一 UI 入口：动作编辑器与面板的录制按钮都走它。
 /// </summary>
 /// <remarks>
 /// <para>
@@ -25,8 +25,11 @@ internal static class MacroRecording
     /// <summary>录制结束（没录到内容也算结束）。</summary>
     public static event Action? Stopped;
 
-    /// <summary>宏已保存（宏 Id）。</summary>
-    public static event Action<string>? Saved;
+    /// <summary>
+    /// 录完的数据（只对「编辑器里那一步」的录制发出）：按 <see cref="MacroRecordResult.Ticket"/>
+    /// 认领，别把别人发起的录制填进自己这一步。
+    /// </summary>
+    public static event Action<MacroRecordResult>? Recorded;
 
     static MacroRecording()
     {
@@ -34,29 +37,33 @@ internal static class MacroRecording
         {
             MacroBridge.Started += () => Started?.Invoke();
             MacroBridge.Stopped += () => Stopped?.Invoke();
-            MacroBridge.Saved += id => Saved?.Invoke(id);
+            MacroBridge.Recorded += result => Recorded?.Invoke(result);
         }
         else
         {
             MacroRecorder.RecordingStarted += () => Started?.Invoke();
             MacroRecorder.RecordingStopped += () => Stopped?.Invoke();
-            MacroRecorder.MacroSaved += id => Saved?.Invoke(id);
+            MacroRecorder.Recorded += result =>
+            {
+                // 热键 / 托盘那条（Action）归 App 建动作，编辑器不用管。
+                if (result.Target == MacroRecordTarget.Step) Recorded?.Invoke(result);
+            };
         }
     }
 
     public static bool IsRecording => AppRole.IsUiHost ? MacroBridge.IsRecording : MacroRecorder.IsRecording;
 
-    /// <summary>开始录制（<paramref name="id"/> 非空 = 重新录制到那个宏）。</summary>
-    public static bool StartInto(string? id, string? name, out string? error)
+    /// <summary>
+    /// 录制并填进编辑器里那一步。票号由调用方生成、原样带回；
+    /// 录制被拒时返回 false（原因可能是空：执行器那边已经提示过）。
+    /// </summary>
+    public static bool StartForStep(string ticket, out string? error)
     {
         error = null;
+        if (AppRole.IsUiHost) return MacroBridge.StartForStep(ticket, out error);
 
-        if (AppRole.IsUiHost) return MacroBridge.StartInto(id, name, out error);
-
-        if (string.IsNullOrWhiteSpace(id)) MacroRecorder.Start();
-        else MacroRecorder.StartInto(id, name);
-
-        // 具体原因 MacroRecorder 已经弹过托盘提示（宏功能关了 / 正在回放 / 有动作在跑）：
+        MacroRecorder.StartForStep(ticket);
+        // 具体原因 MacroRecorder 已经弹过托盘提示（功能关了 / 正在回放 / 有动作在跑）：
         // 返回 false + 空原因，调用方就别再弹第二张卡片。
         return MacroRecorder.IsRecording;
     }

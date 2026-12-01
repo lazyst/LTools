@@ -40,6 +40,7 @@ public partial class StepFormView
             InputEditor.enumList => new EnumArgEditor(context),
             InputEditor.flags => new FlagsArgEditor(context),
             InputEditor.code => new CodeArgEditor(context),
+            InputEditor.macroData => new MacroDataArgEditor(context),
             _ => new ValueArgEditor(context),
         };
     }

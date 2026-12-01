@@ -20,15 +20,15 @@ internal static class SimpleActionSuite
         cases.Add(new("simpleAction", "打开文件夹：一步 file.explorer（operation=open）", OpenFolder));
         cases.Add(new("simpleAction", "启动程序：一步 app.launch + 参数", LaunchApp));
         cases.Add(new("simpleAction", "打开网址：一步 web.open", OpenUrl));
-        cases.Add(new("simpleAction", "回放宏：一步 input.macro", ReplayMacro));
         cases.Add(new("simpleAction", "运行命令：窗口 / 后台两种方式", RunCommand));
+        cases.Add(new("simpleAction", "键鼠回放：一步 input.macro（数据 + 回放参数）", ReplayMacro));
         cases.Add(new("simpleAction", "模拟按键：一步 input.sendKeys（短按 + 修饰键）", SendKeys));
-        cases.Add(new("simpleAction", "每种预设建出来的步骤都通过校验（回放宏只差宏文件）", AllKindsValidate));
+        cases.Add(new("simpleAction", "每种预设建出来的步骤都通过校验", AllKindsValidate));
         cases.Add(new("simpleAction", "读回：Build → ValuesOf 往返一致", RoundTrip));
         cases.Add(new("simpleAction", "默认名称：文件名 / 文件夹 / 网址主机 / 命令首行 / 组合键", DefaultNames));
         cases.Add(new("simpleAction", "编辑保留表单不管的参数（工作目录）", PreserveUntouched));
         cases.Add(new("simpleAction", "标记：Clone 带着走，未知标记 = 组合动作", Marker));
-        cases.Add(new("simpleAction", "宏动作与简单动作标记共存（结构判定仍认得出）", MacroCoexists));
+        cases.Add(new("simpleAction", "键鼠回放动作：结构判定与数据往返", MacroCoexists));
     }
 
     private static void Catalog()
@@ -84,14 +84,6 @@ internal static class SimpleActionSuite
         Check.Equal("https://example.com/page", step.In["url"].Literal.AsText(), "url 原样");
     }
 
-    private static void ReplayMacro()
-    {
-        Step step = BuildOne(SimpleActions.ReplayMacro, Values(("macroId", "m1")));
-
-        Check.Equal("input.macro", step.Unit, "用「回放宏」");
-        Check.Equal("m1", step.In["macroId"].Literal.AsText(), "macroId 原样");
-    }
-
     private static void RunCommand()
     {
         Step window = BuildOne(SimpleActions.RunCommand,
@@ -108,6 +100,33 @@ internal static class SimpleActionSuite
         Check.True(capture.In["capture"].Literal.AsBool(), "后台方式 = 捕获");
         Check.False(capture.In["keepWindow"].Literal.AsBool(), "后台方式没有窗口");
     }
+
+    private static void ReplayMacro()
+    {
+        var kind = SimpleActions.Find(SimpleActions.ReplayMacro);
+        Check.True(kind != null, "目录里有键鼠回放");
+        if (kind == null) return;
+
+        Step step = BuildOne(kind.Key, Sample(kind));
+
+        Check.Equal("input.macro", step.Unit, "用「键鼠回放」单元");
+        Check.Equal(1, MacroData.Parse(step.In[MacroAction.DataKey].Literal.AsText())?.Events.Count ?? -1,
+            "录制数据原样写进 data");
+        Check.Equal(1.5, step.In["speed"].Literal.AsNumber(), "速度");
+        Check.Equal(2.0, step.In["loops"].Literal.AsNumber(), "循环");
+        Check.Equal(300.0, step.In["countdownMs"].Literal.AsNumber(), "倒计时");
+        Check.Equal(200.0, step.In["gapMs"].Literal.AsNumber(), "循环间隔");
+        Check.Equal("mouse", step.In["content"].Literal.AsText(), "回放内容");
+    }
+
+    /// <summary>一段能通过校验的最小录制数据（一个按键事件）。</summary>
+    private static string MacroText() => new MacroData
+    {
+        DurationMs = 100,
+        DesktopWidth = 1920,
+        DesktopHeight = 1080,
+        Events = { new MacroEvent { TimeMs = 0, Kind = MacroEventKind.KeyDown, Vk = 0x41 } },
+    }.Serialize();
 
     private static void SendKeys()
     {
@@ -127,16 +146,9 @@ internal static class SimpleActionSuite
             program.Name = kind.Name;
             ActionValidationResult result = ActionValidator.Validate(program);
 
-            // 「回放宏」会去磁盘上找宏文件；自测不写用户数据，所以这里只接受「宏不存在」这一条。
             var errors = result.Issues
                 .Where(i => i.Severity == IssueSeverity.error)
                 .ToList();
-            if (kind.Key == SimpleActions.ReplayMacro)
-            {
-                Check.Equal(1, errors.Count, "回放宏：只有「宏不存在」一条错误");
-                Check.Contains(errors.FirstOrDefault()?.Message, "宏不存在", "回放宏：错在宏文件");
-                errors.Clear();
-            }
 
             Check.Equal(0, errors.Count, $"{kind.Name}：没有校验错误");
             if (errors.Count > 0)
@@ -180,9 +192,7 @@ internal static class SimpleActionSuite
         Check.Equal("echo hi", Name(SimpleActions.RunCommand, ("command", "echo hi")), "命令首行");
         Check.Equal("Ctrl+Shift+S",
             Name(SimpleActions.SendKeys, ("key", "s"), ("mods", "ctrl+shift")), "组合键");
-        Check.Equal("我的宏", SimpleActions.DefaultName(
-            SimpleActions.Find(SimpleActions.ReplayMacro)!, new Dictionary<string, string>(), "我的宏"),
-            "宏名优先");
+        Check.Equal("键鼠回放", Name(SimpleActions.ReplayMacro), "键鼠回放没有别的名字可用种类名");
     }
 
     private static void PreserveUntouched()
@@ -226,15 +236,24 @@ internal static class SimpleActionSuite
 
     private static void MacroCoexists()
     {
+        var data = new MacroData
+        {
+            DurationMs = 1200,
+            DesktopWidth = 1920,
+            DesktopHeight = 1080,
+            Events = { new MacroEvent { TimeMs = 10, Kind = MacroEventKind.MouseMove, X = 5, Y = 6 } },
+        };
         var action = new ActionDto
         {
-            Name = "回放宏",
+            Name = "键鼠回放",
+            // 与 MacroAction.Attach 同一条约定：录出来的动作带简单动作标记。
             SimpleKind = SimpleActions.ReplayMacro,
-            Program = MacroAction.ProgramFor("m1"),
+            Program = MacroAction.ProgramFor(data, MacroPlayback.Default),
         };
 
-        Check.Equal("m1", MacroAction.MacroIdOf(action), "结构判定仍认得出宏");
-        Check.Equal(SimpleActions.ReplayMacro, SimpleActions.KindOf(action)?.Key, "同时是简单动作");
+        Check.True(MacroAction.IsMacro(action), "结构判定认得出键鼠回放");
+        Check.Equal(SimpleActions.ReplayMacro, SimpleActions.KindOf(action)?.Key, "它同时是简单动作");
+        Check.Equal(data.Events.Count, MacroAction.DataOf(action)?.Events.Count ?? -1, "数据读得回来");
     }
 
     // ============ 样例 ============
@@ -254,8 +273,10 @@ internal static class SimpleActionSuite
         SimpleActions.OpenFolder => Values(("path", @"C:\Work\项目A")),
         SimpleActions.LaunchApp => Values(("target", @"C:\Tools\app.exe"), ("args", "--fast")),
         SimpleActions.OpenUrl => Values(("url", "https://example.com/page")),
-        SimpleActions.ReplayMacro => Values(("macroId", "m1")),
         SimpleActions.RunCommand => Values(("command", "echo hi"), ("terminal", "cmd"), ("capture", "false")),
+        SimpleActions.ReplayMacro => Values(
+            (MacroAction.DataKey, MacroText()), ("speed", "1.5"), ("loops", "2"),
+            ("countdownMs", "300"), ("gapMs", "200"), ("content", "mouse")),
         SimpleActions.SendKeys => Values(("key", "s"), ("mods", "ctrl+shift")),
         _ => Values(),
     };

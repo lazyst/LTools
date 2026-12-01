@@ -38,6 +38,8 @@ public partial class ActionEditorWindow
         _number = 0;
         Walk(_program.Steps, 0);
 
+        UpdateMacroPanel();
+
         int total = _program.Steps.Sum(s => s.SelfAndDescendants().Count());
         bool empty = total == 0;
         EmptyHint.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;

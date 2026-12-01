@@ -13,7 +13,7 @@ VariableDef        Key / Type / Default / Label / Direction（local / input / ou
 StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
 ```
 
-- `ActionDto` **没有** `Type`；宏动作 = 1 步 `input.macro`，宏 Id 在参数 `macroId` 里。
+- `ActionDto` **没有** `Type`；键鼠回放 = 1 步 `input.macro`，录制数据就在这一步的 `data` 参数里（见 [macros.md](macros.md)）。
 - `SimpleKind` 只记「用哪种简单动作预设建的」，决定面板「编辑」开哪种表单；执行只看 `Program`。
 - 值只有五种：text / number / bool / list / object。列表 / 对象的文本写法见 `ListText`（换行或逗号分隔）。
 - 整串 `${名}` 按引用求值（保留类型），夹在文本里是拼接；这条运行时也成立。

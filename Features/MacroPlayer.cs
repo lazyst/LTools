@@ -34,23 +34,24 @@ internal static class MacroPlayer
     public static bool IsPlaying => Volatile.Read(ref _playing) != 0;
 
     /// <summary>同步回放（供 <see cref="ActionExecutor"/> 在后台线程按步骤顺序调用）。</summary>
-    public static void PlaySync(MacroDto macro) => PlaySync(macro, MacroStore.PlaybackOf(macro.Id));
+    public static void PlaySync(MacroData macro) => PlaySync(macro, MacroPlayback.Default);
 
     /// <summary>
     /// 同步回放并使用调用方给出的回放参数（供动作编辑器「试放」：界面上的速度 / 循环 /
     /// 倒计时可能尚未保存，不能从元数据读取）。仍会注册停止热键并支持中途停止。
     /// </summary>
-    public static void PlaySync(MacroDto macro, MacroStore.MacroPlayback options)
+    public static void PlaySync(MacroData macro, MacroPlayback options)
     {
         if (Interlocked.Exchange(ref _playing, 1) != 0)
-            throw new InvalidOperationException("已有宏正在回放");
+            throw new InvalidOperationException("已有键鼠回放正在进行");
 
         _stop = false;
         _wake.Reset();
 
         var started = Stopwatch.StartNew();
         AppLog.Info("Macro",
-            $"回放「{macro.Name}」· {macro.Events?.Count ?? 0} 个事件 · 循环 {(options.Loops < 0 ? "无限" : options.Loops.ToString())} · 速度 {options.Speed:0.##}x · 内容 {MacroPlaybackContents.Label(options.Content)}");
+            $"回放键鼠数据 · {macro.Events.Count} 个事件 · 循环 {(options.Loops < 0 ? "无限" : options.Loops.ToString())} · 速度 {options.Speed:0.##}x · 内容 {MacroPlaybackContents.Label(options.Content)}"
+            + (options.GapMs > 0 ? $" · 间隔 {options.GapMs}ms" : ""));
 
         try
         {
@@ -59,7 +60,7 @@ internal static class MacroPlayer
                 MacroPlaybackContents.CountAccepted(macro.Events, options.Content) == 0)
             {
                 throw new InvalidOperationException(
-                    $"宏「{macro.Name}」里没有{ContentWord(options.Content)}事件（回放内容 = {MacroPlaybackContents.Label(options.Content)}）");
+                    $"这段键鼠数据里没有{ContentWord(options.Content)}事件（回放内容 = {MacroPlaybackContents.Label(options.Content)}）");
             }
 
             RegisterStopHotkey(options);
@@ -69,16 +70,16 @@ internal static class MacroPlayer
                 : $"（{MacroPlaybackContents.Label(options.Content)}）";
             ToastService.Show(
                 options.Loops < 0
-                    ? $"「{macro.Name}」{suffix}无限循环中 · 按 {MacroSettings.PlaybackStopHotkeyDisplay} 停止"
-                    : $"「{macro.Name}」{suffix}回放中 · 按 {MacroSettings.PlaybackStopHotkeyDisplay} 停止",
-                "键鼠宏", ToastService.LongMs, ToastKind.info, key: PlayKey);
+                    ? $"键鼠回放{suffix}无限循环中 · 按 {MacroSettings.PlaybackStopHotkeyDisplay} 停止"
+                    : $"键鼠回放{suffix}回放中 · 按 {MacroSettings.PlaybackStopHotkeyDisplay} 停止",
+                "键鼠回放", ToastService.LongMs, ToastKind.info, key: PlayKey);
             // 整段回放占住注入闸：两段宏交错会变成乱码；等待锁期间按停止热键照样能打断。
             using (LTools.Core.InputGate.Enter(LTools.Core.InputKind.Macro))
-                PlayCore(macro, options);            AppLog.Info("Macro", $"回放结束「{macro.Name}」· {started.ElapsedMilliseconds} ms");
+                PlayCore(macro, options);            AppLog.Info("Macro", $"回放结束 · {started.ElapsedMilliseconds} ms");
         }
         catch (Exception ex)
         {
-            AppLog.Error("Macro", $"回放失败「{macro.Name}」", ex);
+            AppLog.Error("Macro", "回放键鼠数据失败", ex);
             Volatile.Write(ref _playing, 0);
             throw;
         }
@@ -94,16 +95,16 @@ internal static class MacroPlayer
 
     /// <summary>
     /// 回放开始前注册系统停止热键；被其他程序占用时不影响回放——
-    /// 键盘钩子的 <see cref="StopKeyRouter"/> 仍会先一步吞掉该组合键并停止宏。
+    /// 键盘钩子的 <see cref="StopKeyRouter"/> 仍会先一步吞掉该组合键并停止回放。
     /// 无限循环时额外提示一次，避免用户以为「按了没反应」。
     /// </summary>
-    private static void RegisterStopHotkey(MacroStore.MacroPlayback options)
+    private static void RegisterStopHotkey(MacroPlayback options)
     {
         if (!MacroHotkey.RegisterPlaybackStop() && options.Loops < 0)
             ToastService.Show(
                 $"系统热键 {MacroSettings.PlaybackStopHotkeyDisplay} 被其他程序占用；"
-                + "LTools 键盘钩子仍会在按下该组合键时停止宏。",
-                "键鼠宏", 6000, ToastKind.warning, key: "macro:play:hotkey");
+                + "LTools 键盘钩子仍会在按下该组合键时停止回放。",
+                "键鼠回放", 6000, ToastKind.warning, key: "macro:play:hotkey");
     }
 
     /// <summary>请求停止回放；回放线程会在下一个等待点退出并释放按键。</summary>
@@ -114,7 +115,7 @@ internal static class MacroPlayer
         _wake.Set();
     }
 
-    private static void PlayCore(MacroDto macro, MacroStore.MacroPlayback options)
+    private static void PlayCore(MacroData macro, MacroPlayback options)
     {
         var keys = new Dictionary<ushort, bool>();
         var buttons = new HashSet<int>();
@@ -127,7 +128,7 @@ internal static class MacroPlayer
                 Countdown(options.CountdownMs);
 
             var sw = Stopwatch.StartNew();
-            var events = macro.Events ?? new List<MacroEvent>();
+            var events = macro.Events;
             bool infinite = options.Loops < 0;
             int loops = infinite ? int.MaxValue : Math.Clamp(options.Loops, 1, 99);
 
@@ -155,6 +156,9 @@ internal static class MacroPlayer
                 // 每轮之间补足录制时长里末尾的静默（DurationMs 可能大于最后一个事件的时间）。
                 // 无限循环每轮都要补，保持节奏一致。
                 if ((infinite || lap < loops - 1) && !WaitUntil(sw, (int)(macro.DurationMs / speed))) break;
+
+                // 「循环间隔」：两轮之间再多等一会儿（真实时间，不跟着速度缩放）。
+                if (options.GapMs > 0 && (infinite || lap < loops - 1) && !WaitMore(options.GapMs)) break;
             }
         }
         finally
@@ -185,6 +189,22 @@ internal static class MacroPlayer
             if (remain <= 0) return true;
 
             // 大间隔用可中断等待；最后几毫秒自旋，避免 Thread.Sleep 的 ~15ms 粒度。
+            if (remain > 4) _wake.Wait(remain - 3);
+            else Thread.SpinWait(200);
+        }
+    }
+
+    /// <summary>额外等一段真实时间（轮与轮之间的间隔）；可被 <see cref="Stop"/> 立即唤醒。</summary>
+    private static bool WaitMore(int ms)
+    {
+        var sw = Stopwatch.StartNew();
+        while (true)
+        {
+            if (_stop) return false;
+
+            int remain = ms - (int)sw.ElapsedMilliseconds;
+            if (remain <= 0) return true;
+
             if (remain > 4) _wake.Wait(remain - 3);
             else Thread.SpinWait(200);
         }
@@ -241,7 +261,7 @@ internal static class MacroPlayer
 
     /// <summary>
     /// 录制时与回放时的虚拟桌面坐标映射。分辨率 / 显示器布局变了就按比例缩放，
-    /// 否则原样使用；旧宏（未记录桌面尺寸）按原坐标回放。
+    /// 否则原样使用；没记录桌面尺寸的数据（0）按原坐标回放。
     /// </summary>
     private readonly struct ScreenMap
     {
@@ -257,7 +277,7 @@ internal static class MacroPlayer
             _scale = scale;
         }
 
-        public static ScreenMap For(MacroDto macro)
+        public static ScreenMap For(MacroData macro)
         {
             int dstL = Win32.GetSystemMetrics(Win32.SmXVirtualscreen);
             int dstT = Win32.GetSystemMetrics(Win32.SmYVirtualscreen);

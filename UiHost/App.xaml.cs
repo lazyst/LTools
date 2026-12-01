@@ -401,8 +401,7 @@ public partial class App : Application
 
             case MacroMethods.EventStarted:
             case MacroMethods.EventStopped:
-            case MacroMethods.EventSaved:
-            case MacroMethods.EventPlayed:
+            case MacroMethods.EventRecorded:
                 // 录制 / 试放的生命周期：把藏起来的窗口显示回来、刷新横幅与列表摘要。
                 MacroBridge.OnEvent(message);
                 break;

@@ -5,7 +5,7 @@ using LTools.Core.Actions;
 namespace LTools.Views;
 
 /// <summary>
-/// 值字段（文本 / 多行 / 数字 / 文件 / 文件夹 / 图片 / 区域 / 按键 / 宏 / 子动作 / 变量名…）：
+/// 值字段（文本 / 多行 / 数字 / 文件 / 文件夹 / 图片 / 区域 / 按键 / 子动作 / 变量名…）：
 /// 唯一能表达三态的控件——输入框永远在，来源收进右侧「▾」。
 /// </summary>
 internal sealed class ValueArgEditor : IArgEditor
@@ -33,7 +33,7 @@ internal sealed class ValueArgEditor : IArgEditor
         if (context.DragPicked != null) field.DragPicked += context.DragPicked;
         if (context.ControlPicked != null) field.ControlPicked += context.ControlPicked;
 
-        // 候选型参数（按键 / 宏 / 子动作）：候选随用户数据变化，收进 ▾ 的「从列表选…」，
+        // 候选型参数（按键 / 子动作）：候选随用户数据变化，收进 ▾ 的「从列表选…」，
         // 行内不再摆下拉。
         if (context.Choices != null) field.ChoiceSource = context.Choices;
 

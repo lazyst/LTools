@@ -96,9 +96,9 @@ public static class WindowActionLabel
 /// 超级面板格子、快捷键绑定与悬浮项都只引用其 <see cref="Id"/>。
 /// </summary>
 /// <remarks>
-/// 动作只有一种形状：<see cref="Program"/>（变量表 + 步骤）。键鼠宏也不例外——
-/// 一个宏就是一个「1 步 · 回放宏」的动作（<c>input.macro</c>），宏的事件本体在
-/// <c>macros/&lt;id&gt;.json</c>，由步骤的 <c>macroId</c> 参数引用。
+/// 动作只有一种形状：<see cref="Program"/>（变量表 + 步骤）。键鼠回放也不例外——
+/// 一个键鼠回放就是一个「1 步 · 键鼠回放」的动作（<c>input.macro</c>），录制数据就在
+/// 那一步的 <c>data</c> 参数里（见 <see cref="LTools.Features.MacroData"/>）。
 /// </remarks>
 public sealed class ActionDto
 {

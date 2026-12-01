@@ -32,7 +32,7 @@ internal static class InputHint
             InputEditor.file => "文件路径；点右侧 ▾ 选文件，或写 ${变量}",
             InputEditor.folder => "文件夹路径；点右侧 ▾ 选文件夹，或写 ${变量}",
             InputEditor.image => "图片文件路径（png / jpg）；点右侧 ▾ 框选 / 换图，或写 ${变量}",
-            InputEditor.macro => "宏 Id；点右侧 ▾ →「从列表选…」挑一个（在「设置 → 键鼠宏」里录制）",
+            InputEditor.macroData => "点「录制」现录一段，或「从键鼠回放复制」拿别的动作里那份（复制，不是引用）",
             InputEditor.region => "屏幕区域 x,y,w,h；点右侧 ▾ 框选一块",
             InputEditor.variable => "变量名（只填名字，不用 ${}）",
             InputEditor.condition => "写文本、用 ${变量}，或点右侧 ▾ 换成变量 / 取值动作单元",

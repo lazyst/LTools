@@ -17,7 +17,7 @@ public enum ActionErrorKind
     /// <summary>等到了上限还没等到（等待 / 轮询超时、HTTP 超时）。</summary>
     timeout,
 
-    /// <summary>要找的目标不存在（窗口 / 文字 / 模板图 / 文件 / 宏）。</summary>
+    /// <summary>要找的目标不存在（窗口 / 文字 / 模板图 / 文件）。</summary>
     notFound,
 
     /// <summary>前置条件不满足（缺参数、缺依赖、状态不对、系统不支持）。</summary>

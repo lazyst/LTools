@@ -172,7 +172,7 @@ public partial class ValueField : UserControl
     internal Func<IReadOnlyList<VariableInfo>>? VariableInfoSource { get; set; }
 
     /// <summary>
-    /// 「从列表选…」的候选（按键分组 / 已录制的宏 / 子动作库）。
+    /// 「从列表选…」的候选（按键分组 / 子动作库）。
     /// 只在 <see cref="PickerKind.choices"/> 出现在 <see cref="Pickers"/> 里时用。
     /// </summary>
     internal Func<IEnumerable<StepChoice>>? ChoiceSource { get; set; }

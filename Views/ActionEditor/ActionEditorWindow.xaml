@@ -343,7 +343,7 @@
                                    Foreground="{StaticResource HintTextBrush}" Visibility="Collapsed"/>
                     </Grid>
 
-                    <!-- 宏动作横幅：这个动作就是一段录制的宏（单步「回放宏」），重录 / 调参不在这里改步骤 -->
+                    <!-- 键鼠回放横幅：这个动作就是一段录制（单步「键鼠回放」），显示数据摘要与回放参数 -->
                     <Border x:Name="MacroPanel" DockPanel.Dock="Top" Visibility="Collapsed"
                             Margin="0,0,0,8" Padding="10,8" CornerRadius="6"
                             Background="{StaticResource SurfaceAltBrush}"
@@ -364,11 +364,11 @@
                             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                 <Button Style="{StaticResource BtnGhost}" Content="● 重新录制…"
                                         MinHeight="24" Padding="8,2" Click="MacroRerecord_Click"
-                                        ToolTip="重新录一遍，覆盖这段宏（名称、面板 / 快捷键上的引用都不变）"/>
-                                <Button Style="{StaticResource BtnGhost}" Content="键鼠宏设置"
+                                        ToolTip="重新录一遍，替换这一步的数据（动作名与面板 / 快捷键上的引用都不变）"/>
+                                <Button Style="{StaticResource BtnGhost}" Content="键鼠回放设置"
                                         MinHeight="24" Padding="8,2" Margin="6,0,0,0"
                                         Click="MacroSettings_Click"
-                                        ToolTip="录制热键、回放参数、改名 / 删除宏"/>
+                                        ToolTip="录制热键、默认回放参数与采样上限"/>
                             </StackPanel>
                         </Grid>
                     </Border>

@@ -16,7 +16,7 @@ namespace LTools.Core;
 /// <summary>
 /// 配置备份（导出 / 导入 .ltbak）：一个 zip 同时打包 <c>configs/</c>（分域配置；旧备份是单文件
 /// <c>LTools.json</c>）+ 动作目录 <c>actions/</c>（动作体与它自己的模板图）+ 用户资源目录
-/// <c>resources/</c> + 速记目录 <c>速记/</c> + 宏事件目录 <c>macros/</c> + AI 暂存区 <c>staging/</c>。
+/// <c>resources/</c> + 速记目录 <c>速记/</c> + AI 暂存区 <c>staging/</c>。
 /// 打包哪些目录由<b>目录白名单</b>（<see cref="BackupDomain"/>）决定，manifest 的 <c>includes</c>
 /// 也只声明实际打进包里的域；<c>cache/</c>、<c>ai/</c>、<c>logs/</c> 这类运行数据永远不进备份。
 /// 导入为整体替换（仅替换备份包含的项），旧数据先改名为 <c>.bak-时间戳</c>；
@@ -96,7 +96,6 @@ internal static class BackupService
         public List<string> Includes { get; init; } = new();
         public bool HasResources { get; init; }
         public bool HasNotes { get; init; }
-        public bool HasMacros { get; init; }
         public bool HasStaging { get; init; }
         public bool HasActions { get; init; }
         public bool HasState { get; init; }
@@ -112,7 +111,6 @@ internal static class BackupService
         public BackupManifestInfo Manifest { get; init; } = new();
         public bool IncludeResources { get; init; }
         public bool IncludeNotes { get; init; }
-        public bool IncludeMacros { get; init; }
         public bool IncludeStaging { get; init; }
 
         /// <summary>备份里带了 <c>state/</c> 跨动作状态。</summary>
@@ -144,7 +142,7 @@ internal static class BackupService
 
     /// <summary>
     /// 按目录白名单决定这次打包什么：配置 / 动作总是带上；资源目录、速记按勾选；
-    /// 宏事件与 AI 暂存区存在就带上（用户感受不到这两个选项）。
+    /// AI 暂存区存在就带上（用户感受不到这个选项）。
     /// </summary>
     private static ExportPlan BuildPlan(bool includeResources, bool includeNotes)
     {
@@ -157,8 +155,6 @@ internal static class BackupService
             plan.Domains.Add(new BackupDomain("resources", "resources", AppPaths.ResourceDir));
         if (includeNotes)
             plan.Domains.Add(new BackupDomain("notes", "速记", AppPaths.NotesDir));
-        if (Directory.Exists(MacroStore.Dir))
-            plan.Domains.Add(new BackupDomain("macros", "macros", MacroStore.Dir));
         // 操作指南：录制生成的图文步骤，图片也是用户资产（换机后正文里还指着它们）。
         if (Directory.Exists(AppPaths.GuidesDir))
             plan.Domains.Add(new BackupDomain("guides", "guides", AppPaths.GuidesDir));
@@ -271,7 +267,6 @@ internal static class BackupService
             var includes = manifest.Includes ?? new List<string>();
             bool hasResources = includes.Contains("resources", StringComparer.OrdinalIgnoreCase);
             bool hasNotes = includes.Contains("notes", StringComparer.OrdinalIgnoreCase);
-            bool hasMacros = includes.Contains("macros", StringComparer.OrdinalIgnoreCase);
             bool hasStaging = includes.Contains("staging", StringComparer.OrdinalIgnoreCase);
             bool hasState = includes.Contains("state", StringComparer.OrdinalIgnoreCase);
             bool hasSubActions = includes.Contains("subactions", StringComparer.OrdinalIgnoreCase)
@@ -313,7 +308,6 @@ internal static class BackupService
                     Includes = includes,
                     HasResources = hasResources,
                     HasNotes = hasNotes,
-                    HasMacros = hasMacros,
                     HasStaging = hasStaging,
                     HasActions = hasActions,
                     HasState = hasState,
@@ -321,7 +315,6 @@ internal static class BackupService
                 },
                 IncludeResources = hasResources,
                 IncludeNotes = hasNotes,
-                IncludeMacros = hasMacros,
                 IncludeStaging = hasStaging,
                 IncludeState = hasState,
                 IncludeConfig = hasConfigDir,
@@ -373,10 +366,6 @@ internal static class BackupService
             // 3) 速记
             if (preview.IncludeNotes)
                 ReplaceDir(Path.Combine(preview.StagingDir, "速记"), AppPaths.NotesDir, ts, restores);
-
-            // 4) 宏事件文件
-            if (preview.IncludeMacros)
-                ReplaceDir(Path.Combine(preview.StagingDir, "macros"), MacroStore.Dir, ts, restores);
 
             // 5) AI 暂存区草稿（含 history；排除 ai/ 里的令牌）
             if (preview.IncludeStaging)

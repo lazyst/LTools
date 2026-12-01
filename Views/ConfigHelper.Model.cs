@@ -66,7 +66,7 @@ public partial class ConfigHelperWindow
         {
             Id = a.Id;
             Name = a.Name;
-            TypeLabel = MacroAction.MacroIdOf(a) != null ? "宏"
+            TypeLabel = MacroAction.IsMacro(a) ? "键鼠回放"
                 : SimpleActions.KindOf(a) != null ? "简单动作" : "组合动作";
             Glyph = IconCatalog.GetGlyph(a.Icon);
             Summary = ProgramSummary(a) + ParamSuffix(a);
@@ -89,7 +89,7 @@ public partial class ConfigHelperWindow
             return count == 0 ? "" : $" · 参数 {count}";
         }
 
-        /// <summary>动作体：简单动作显示预设名（打开文件…），宏动作显示时长与事件数，其余显示步骤总数。</summary>
+        /// <summary>动作体：简单动作显示预设名（打开文件…），键鼠回放显示时长与事件数，其余显示步骤总数。</summary>
         private static string ProgramSummary(ActionDto a)
         {
             if (MacroAction.SummaryOf(a) is { } macro) return macro;

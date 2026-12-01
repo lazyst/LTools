@@ -1,58 +1,97 @@
-# 键鼠宏
+# 键鼠回放
 
-一句话：**宏 = 一段带时间戳的键鼠事件；一个宏就是一个「1 步 · `input.macro`」的动作。**
+一句话：**一段录制就是「键鼠回放」步骤里的一个文本参数；键鼠回放是一个简单动作（1 步 `input.macro`），也可以是组合动作里的一步。**
+
+没有宏文件、没有宏清单、没有 Id 引用：数据内联在步骤的 `data` 里，复制动作 / 复制步骤就是复制文本，
+删动作就是删数据，不存在孤儿文件与引用回收。
 
 ## 1. 数据
 
-- 事件：`macros/<id>.json`（`MacroDto`：版本、Id、名称、创建时间、时长、录制时桌面矩形、事件数组）。
-  事件是 `t`（毫秒）/ `k`（种类）/ `v`（虚拟键）/ `x` `y`（鼠标）/ `d`（滚轮 / 按键）/ `f`（标志）。
-- 元数据：`configs/macros.json` 的 `Macros.Items`（名称、时长、事件数、大小、更新时间、每宏回放参数）。
-- `MacroStore` 带进程内缓存；**本类之外改了 `configs/macros.json` 要 `Invalidate()`**。
-- 回收：`MacroStore.CollectGarbage` 在启动与删除动作时按引用清孤儿宏文件。
+`Features/MacroTypes.cs`：
+
+- `MacroData`：`DurationMs` + 录制时虚拟桌面矩形（左 / 上 / 宽 / 高）+ `List<MacroEvent>`。
+- `MacroEvent`：`TimeMs` / `Kind` / `Vk` / `X` / `Y` / `Data` / `Flags`（struct，录制回调里高频追加）。
+- 编码（`Serialize` / `Parse`）是一段紧凑文本，第一行 `v1 时长 左,上,宽,高`，
+  之后每行 `时间 类型 虚键 x y 数据 标志`。解析用 span、不分配；残行跳过，能放多少放多少；
+  头里的时长是 0 时退到最后一个事件的时间。空 / 认不出 = `null`。
+- 超过 `MacroData.TooLargeChars`（2,000,000 字符）时校验器给 warning：动作文件与历史都会很大。
+
+`configs/macros.json` 只剩**设置**（`MacroConfig`：开关 / 两个热键 / 采样 / 上限 / 回放默认值），
+由 `MacroSettings` 读进运行期缓存，供钩子回调只读访问。
 
 ## 2. 录制
 
-- 入口：`MacroRecorder.Start/Stop/StartInto`；透明录制——钩子只观察放行，跳过 CapsLock、热键、鼠标手势。
-- 录制热键（默认 `Ctrl+F2`）在 `MacroHotkey`；**不要在录制器中再挂一套钩子**。
-- 停止 = 录制热键 / 界面按钮；`MacroRecorder.MacroSaved(id)` 是唯一完成信号。
-- 录制时窗口要让开：`MacroRecording.Started/Stopped` 是广播事件（不带 token），每个开着宏相关窗口的地方
-  自己订阅并 `Ui.Post` 后再摸窗口。面板的让开在 `SuperPanel` 静态构造里订阅，别放回录制器。
-- 与操作指南录制互斥（两边 `Start` 互查）。
+- 入口只有 `MacroRecorder`（执行器里，要钩子）：
+  - `Start()` / `Toggle()`：热键、托盘、面板菜单 —— 录完**新建一个键鼠回放动作**。
+  - `StartForStep(ticket)`：动作编辑器里「录制 / 重新录制」—— 录完把数据交给那一步。
+- 透明录制：钩子只观察放行，跳过 CapsLock、热键、鼠标手势；与操作指南录制互斥。
+- 停止 = 录制热键 / 界面按钮。`Stop` 不落盘，只触发 `Recorded(MacroRecordResult)`：
+  结果里带 `Data` / `Target`（`Action` / `Step`）/ `Ticket`。
+- 生命周期（`RecordingStarted` / `RecordingStopped` / `Recorded`）是**广播**：热键发起的录制，
+  开着的编辑器同样要跟着让开；订阅者一律经 `MacroRecording`（进程无关的那一层）再 `Ui.Post` 摸窗口。
+
+### 两条回传路径
+
+| 发起方 | 路径 |
+| --- | --- |
+| 热键 / 托盘 / 面板（`Action`） | `App.OnMacroRecorded` → `MacroAction.Attach` + `PlaceOnPanel` → toast |
+| 编辑器那一步（`Step`，宿主里） | `MacroRecorder` → `MacroHost` → 链路 `macro.recorded`（带票号）→ `MacroBridge` → `MacroRecording.Recorded` → `MacroDataArgEditor` 认领 |
+
+票号由发起方生成、原样带回：**只有生成它的那个编辑器 / 那一步认领**，别的窗口看到的是「有人录了一段」而已。
 
 ## 3. 回放
 
-- `MacroPlayer.PlaySync` / `Play`：按事件时间戳注入；停止走 `StopKeyRouter`（与动作共用一个键）。
-- 事件按录制时的桌面矩形换算坐标；每个事件都进 `InputGate`（整段宏回放占一份）。
-- 回放内容（全部 / 仅键盘 / 仅鼠标）**只在回放侧过滤**：唯一实现 `MacroPlaybackContents`，
-  唯一过滤点 `MacroPlayer.PlayCore`。录制永远整段录。过滤后一条不剩要明确报「宏里没有键盘 / 鼠标事件」。
-- 循环：`MacroPlayback.Loops`，`-1` = 无限（只存在于每个宏）；全局默认只有 1–99。
-- 录制里没有「启动热键」：回放就是跑一个「回放宏」动作。
+- 步骤单元 `input.macro`（`Features/Units/Input/MacroUnit.cs`）：参数 `data`（`InputEditor.macroData`，
+  必填）/ `speed` / `loops` / `gapMs` / `countdownMs` / `content`。没有数据 = `ActionErrors.Precondition`（这一跑不了）。
+- `MacroPlayer.PlaySync(data, playback)`：按时间戳注入；停止走 `StopKeyRouter`（与动作共用一个停止热键）。
+- 坐标按「录制时桌面矩形 → 当前虚拟桌面」等比换算；没记录尺寸的数据（0）按原坐标放。
+- 整段回放占住 `InputGate`；每个事件也照常进闸。
+- 「回放内容」（全部 / 仅键盘 / 仅鼠标）**只在回放侧过滤**：唯一实现 `MacroPlaybackContents`，
+  唯一过滤点 `MacroPlayer.PlayCore`。录制永远整段录，过滤后一条不剩要明确报「没有键盘 / 鼠标事件」。
+- 循环 `loops`，`-1` = 无限（按停止热键结束）；两轮之间先补足录制末尾静默，再按 `gapMs`（循环间隔，真实时间、不随速度缩放）多等一会儿。
+- 试放：`MacroPlaybackRunner.PlayAction(actionId)`（面板磁贴右键「▶ 试放」）；它不写运行历史、不进重试。
 
-## 4. 每宏设置
+`MacroPlayback`（record struct）就是这几个参数，`Normalized()` 负责夹区间：
 
-`Views/MacroPlaybackDialog` 改倒计时 / 速度（0.1–5）/ 循环（含无限）/ 回放内容。
-写盘走 `MacroStore.SavePlaybackSettings(id, name, override)`；字段 `null` = 跟随全局默认。
-`MacroStore.PlaybackOf` 负责回落并 clamp。别再把这些参数搬回全局或另存一份。
+| 字段 | 合法区间 | 默认 |
+| --- | --- | --- |
+| `Speed` | 0.1–5 | 1 |
+| `Loops` | 1–99，`-1` = 无限 | 1 |
+| `GapMs` | 0–60,000 | 0 |
+| `CountdownMs` | 0–10,000 | 0 |
+| `Content` | 全部 / 仅键盘 / 仅鼠标 | 全部 |
 
-## 5. 宏 ↔ 动作
+## 4. 设置只是初值
 
-- `MacroAction.MacroIdOf` 是「这是不是一个宏」的唯一判定（单步 + `input.macro` + 字面量 `macroId`）。
-- `MacroAction.Attach`：新建或更新「回放宏」动作，并把 `SimpleKind` 设成 `replayMacro`。
-- 录制完成闭环只有一条：`MacroSaved` → `App.OnMacroSaved` → `Attach` + `PlaceOnPanel`（当前全局场景第一个分组）→ toast。
-- 删宏 = 删引用它的动作 + 删事件文件 + 删元数据（`MacroStore.Delete`）；删动作由 GC 回收宏文件。
-- 复制动作时宏一起复制（新建一份同名录制并把 `macroId` 指过去）；复制失败退回共用原宏，别挂半成品。
+`MacroView`（设置 →「键鼠回放」）改的是**全局默认**：录制新数据时由 `MacroPlayback.FromSettings()`
+写进那一步，之后改设置**不影响已有步骤**。每段的微调都在动作自己的表单（简单动作表单 / 那一步的参数）上。
+
+## 5. 键鼠回放 ↔ 动作
+
+- **键鼠回放是简单动作**：`SimpleActions.ReplayMacro`（`SimpleKind = "replayMacro"`），
+  单元 `input.macro`，参数 `data` / `speed` / `loops` / `gapMs` / `countdownMs` / `content`。
+  面板 / 动作管理里的「编辑」走 `SimpleActionDialog`（数据行 + 回放参数），与「打开网址」同一条路。
+- 要加步骤 / 变量 / 分支：先「转换为组合动作」（清掉 `SimpleKind`），进三栏编辑器；
+  之后它就是普通组合动作，`input.macro` 只是其中一步。
+- `MacroAction.IsMacro` / `StepOf`：结构判定（单步 + `input.macro`），给界面用（回放卡片、摘要、试放、重录横幅）。
+- `MacroAction.DataOf` / `PlaybackOf` / `ProgramFor(data, playback)`：动作 ↔ 数据的唯一桥梁。
+- `MacroAction.Attach(data, name)`：新建**简单动作**（数据 + `FromSettings()` 初值 + `SimpleKind`）并放进面板当前场景第一个分组。
+- 组合动作里要用别的键鼠回放数据：**从宏动作读取（复制文本）**，不是引用；之后各改各的。
+- 不做旧数据迁移：老 `macroId` 步骤解析不出数据，显示「还没有录制数据」，重录即可。
 
 ## 6. 界面
 
-- 设置 →「键鼠宏」两个子页：「录制的宏」（列表占满、自己滚，不套外层 ScrollViewer）/「设置」。
-- 列表：名称可编辑、试放、回放设置、重新录制、删除。**改名 / 删除 / 试放走 `MacroWrites`**（属主是执行器）。
-- 试放的忙 / 缺文件检查与失败提示只有 `MacroWrites.PlayLocal` 一份，面板「试放」也走它。
-- 从本页发起录制 / 试放前把设置窗口藏起来（窗口会被录进去），结束再 `Show()` 回来。
-- 动作编辑器有宏横幅：宏名 / 时长 / 事件数 +「重新录制」「键鼠宏设置」；重录沿用同一个宏 Id。
+- **简单动作表单**（`Views/SimpleActionDialog`，键鼠回放这一支）：名称、录制数据（摘要 +「● 录制」+「▾ 来源」）、
+  速度 / 循环 / 倒计时 / 回放内容；录制期间窗口自己藏起来，录完填回数据行。
+- **组合编辑器**（转换为组合动作之后）：`data` 参数用 `Views/MacroDataPicker` 这一行（与简单动作表单同一份实现）；
+  动作编辑器横幅（`ActionEditorWindow.Macro.cs`）显示数据摘要 + 回放参数，「重新录制」按票号写回 `data`。
+- `Views/ActionEditor/MacroDataArgEditor.cs` 只是把 `MacroDataPicker` 接成参数编辑器的适配层。
+- 面板磁贴右键：「▶ 试放」「● 录制键鼠回放…」。
+- 设置 →「键鼠回放」：录制 / 回放默认值 / 高级（采样与上限）+ 去「热键 → 键鼠回放」改两个全局热键。
 
 ## 7. 硬约束
 
-- 生命周期事件是广播、不带 token；订阅者一律 `Ui.Post` 再摸窗口。
-- 别在录制侧丢事件（录完改不回来）；别在 `MacroUnit` 另加参数。
-- 回放参数只有一份来源：`MacroStore.PlaybackOf`。
-- 验证：`--selftest --filter macro` + `tests/MacroPlaybackSmoke` + 真机回放。
+- 生命周期事件是广播、不带 token；只有 `Recorded` 带票号，认领靠票号。
+- 别在录制侧丢事件（录完改不回来）；别把回放数据另存一份（没有第二份来源）。
+- 组装回放参数只有 `MacroAction.PlaybackOf` / `MacroPlayback.Normalized` 一处。
+- 验证：`--selftest --filter macro` + `tests/MacroPlaybackSmoke` + `tests/LinkSmoke`（录制命令往返）+ 真机回放。

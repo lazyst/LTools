@@ -95,6 +95,10 @@ internal static class Program
         // ——— 条件组编辑器：多行 / 组合方式 / 一元判断收起右值 ———
         ConditionFormSection();
 
+        MacroDataSection();
+
+        SimpleMacroFormSection();
+
         DrawerSection();
         DrawerNavSection();
         DrawerWidthSection();
@@ -103,6 +107,129 @@ internal static class Program
         DirtySection();
         ElifSection();
         MouseDragSection();
+    }
+
+    /// <summary>
+    /// 键鼠回放的数据参数：自定义编辑器（摘要 + ● 录制 + ▾ 来源），
+    /// 不把整段文本摊进输入框，读回时原样吐出来（表单确认不会丢数据）。
+    /// </summary>
+    private static void MacroDataSection()
+    {
+        var data = new MacroData
+        {
+            DurationMs = 1234,
+            DesktopWidth = 1920,
+            DesktopHeight = 1080,
+            Events =
+            {
+                new MacroEvent { TimeMs = 0, Kind = MacroEventKind.KeyDown, Vk = 0x41 },
+                new MacroEvent { TimeMs = 40, Kind = MacroEventKind.KeyUp, Vk = 0x41 },
+            },
+        };
+        string text = data.Serialize();
+
+        Step step = new() { Unit = "input.macro" };
+        step.In["data"] = StepArg.FromText(text);
+
+        var dialog = new StepEditorDialog(step);
+        dialog.Show();
+        dialog.UpdateLayout();
+
+        var buttons = FindAll<Button>(dialog).Select(b => b.Content as string).ToList();
+        Check(buttons.Contains("● 录制"), "键鼠回放这一步有「● 录制」");
+        Check(buttons.Contains("▾ 来源"), "键鼠回放这一步有「▾ 来源」");
+
+        var texts = FindAll<TextBlock>(dialog).Select(t => t.Text).ToList();
+        Check(texts.Any(t => t.Contains("事件") && t.Contains("秒")), "摘要写出时长与事件数");
+        Check(texts.All(t => !t.Contains("v1 ")), "不把整段数据摊进输入框");
+
+        object? form = Field(dialog, "_form");
+        object? rows = form == null ? null : Field(form, "_rows");
+        object? dataRow = null;
+        if (rows is System.Collections.IEnumerable enumerable)
+        {
+            foreach (object row in enumerable)
+            {
+                object? spec = row.GetType().GetProperty("Spec", Any)?.GetValue(row);
+                if (spec?.GetType().GetProperty("Key")?.GetValue(spec) as string != "data") continue;
+                dataRow = row;
+                break;
+            }
+        }
+
+        Check(dataRow != null, "表单里有 data 那一行");
+        if (dataRow != null)
+        {
+            object? editor = dataRow.GetType().GetProperty("Editor", Any)?.GetValue(dataRow);
+            object? arg = editor?.GetType().GetMethod("Read", Any)?.Invoke(editor, null);
+            object? back = arg?.GetType().GetProperty("Literal", Any)?.GetValue(arg);
+            string? backText = back?.GetType().GetMethod("AsText")?.Invoke(back, null) as string;
+            Check(backText == text, "读回的就是那段数据（原样，不截断）");
+        }
+
+        dialog.Close();
+
+        // 没录过的步骤：表单照样建得出来，摘要说「还没有录制数据」。
+        var empty = new StepEditorDialog(new Step { Unit = "input.macro" });
+        empty.Show();
+        empty.UpdateLayout();
+        Check(FindAll<TextBlock>(empty).Any(t => t.Text.Contains("还没有录制数据")),
+            "空数据也有明确的提示");
+        empty.Close();
+    }
+
+    /// <summary>
+    /// 键鼠回放的**简单动作表单**（`SimpleActionDialog`）：数据行 + 回放参数，不再进三栏编辑器。
+    /// </summary>
+    private static void SimpleMacroFormSection()
+    {
+        var data = new MacroData
+        {
+            DurationMs = 12_300,
+            DesktopWidth = 1920,
+            DesktopHeight = 1080,
+            Events =
+            {
+                new MacroEvent { TimeMs = 0, Kind = MacroEventKind.KeyDown, Vk = 0x41 },
+                new MacroEvent { TimeMs = 40, Kind = MacroEventKind.MouseMove, X = 400, Y = 300 },
+                new MacroEvent { TimeMs = 80, Kind = MacroEventKind.KeyUp, Vk = 0x41 },
+            },
+        };
+        var program = new ActionProgram { Name = "录制 12-02 10:30" };
+        program.Steps.Add(Step.Of("input.macro")
+            .WithText("data", data.Serialize())
+            .With("speed", StepArg.FromNumber(2))
+            .With("loops", StepArg.FromNumber(3))
+            .With("countdownMs", StepArg.FromNumber(500))
+            .WithText("content", "keyboard"));
+        var action = new ActionDto
+        {
+            Id = "a-macro",
+            Name = "录制 12-02 10:30",
+            SimpleKind = "replayMacro",
+            Program = program,
+        };
+
+        Type actions = typeof(SimpleActionDialog).Assembly
+            .GetType("LTools.Features.Panel.SimpleActions", true)!;
+        var catalog = ((System.Collections.IEnumerable)actions
+                .GetField("Catalog", Any | System.Reflection.BindingFlags.Static)!.GetValue(null)!)
+            .Cast<object>().ToList();
+        object kind = catalog.Single(k =>
+            (string)k.GetType().GetProperty("Name")!.GetValue(k)! == "键鼠回放");
+
+        object dialog = typeof(SimpleActionDialog).GetConstructors(Any).Single()
+            .Invoke(new object?[] { kind, action });
+        var window = (Window)dialog;
+        window.Show();
+        window.UpdateLayout();
+
+        var form = window.FindName("FormHost") as StackPanel;
+        Check(form is { Children.Count: >= 7 }, $"简单动作表单行数够（实际 {form?.Children.Count ?? -1}）");
+        Check(FindAll<TextBlock>(window).Any(t => t.Text.Contains("事件")), "数据行写出时长与事件数");
+
+        SavePng(window, "simple-macro.png");
+        window.Close();
     }
 
     /// <summary>

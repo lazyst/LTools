@@ -8,12 +8,12 @@ namespace LTools.Views;
 
 /// <summary>
 /// 参数行的取值来源：「当前值」（步骤里存的，取不到就用声明的默认值）与
-/// 「从列表选…」的候选（按键 / 宏 / 子动作）。冻结处理见 <see cref="ArgFreeze"/>。
+/// 「从列表选…」的候选（按键 / 子动作）。冻结处理见 <see cref="ArgFreeze"/>。
 /// </summary>
 public partial class StepFormView
 {
     /// <summary>
-    /// 「从列表选…」的候选来源：按键（按键盘分区）、已录制的宏、子动作库。
+    /// 「从列表选…」的候选来源：按键（按键盘分区）、子动作库。
     /// 返回 null = 这个参数不是候选型。
     /// </summary>
     private Func<IEnumerable<StepChoice>>? ChoiceSourceFor(InputSpec input)
@@ -22,10 +22,6 @@ public partial class StepFormView
             return () => KeyCatalog.Groups.SelectMany(group =>
                 group.Keys.Select(key =>
                     new StepChoice(key.Value, key.Label, group.Name)));
-
-        if (input.Editor == InputEditor.macro)
-            return () => MacroStore.List().Select(m =>
-                new StepChoice(m.Id, m.Name, $"{m.DurationText} · {m.EventCount} 事件"));
 
         if (_step.Unit == "sub.run" && string.Equals(input.Key, "subAction", StringComparison.OrdinalIgnoreCase))
             return () => SubActionChoices().Select(c => new StepChoice(c.Id, c.Display, SubActionSource(c.Id)));

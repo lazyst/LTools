@@ -19,7 +19,7 @@ internal static class PerfRunner
     // 用具体子页 tag，避免 NavigateTo 落到「上次停留子页」造成每轮切的不是同一页。
     private static readonly string[] Tags =
     {
-        "actions", "hotkeys", "macros-list", "superpanel-scenes", "ai-connect",
+        "actions", "hotkeys", "macros", "superpanel-scenes", "ai-connect",
         "triggers", "logs-recent", "subactions", "terminals", "general", "backup",
     };
 

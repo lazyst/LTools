@@ -211,7 +211,7 @@ internal static partial class Program
             Check(string.Join(",", hotkeyItems.Select(i => i.Tag)) ==
                   "hotkeys-groups,hotkeys-macro,hotkeys-capture",
                 "热键子页顺序：" + string.Join(",", hotkeyItems.Select(i => i.Tag)));
-            Check(string.Join(",", hotkeyItems.Select(i => i.Content?.ToString())) == "预设组,键鼠宏,截图热键",
+            Check(string.Join(",", hotkeyItems.Select(i => i.Content?.ToString())) == "预设组,键鼠回放,截图热键",
                 "热键子页中文名：" + string.Join(",", hotkeyItems.Select(i => i.Content)));
             Check(hotkeyItems.All(i => i.GroupName == "subnav-hotkeys"), "热键子项同一 GroupName（互斥）");
 
@@ -229,13 +229,13 @@ internal static partial class Program
             Save(RenderHi(settings), Path.Combine(_outDir, "settings-hotkeys-groups.png"));
 
             Nav("hotkeys-macro");
-            Check(Page("Page_HotkeysMacro").Visibility == Visibility.Visible, "「键鼠宏」子页可见");
+            Check(Page("Page_HotkeysMacro").Visibility == Visibility.Visible, "「键鼠回放」子页可见");
             Check(Named<ContentControl>("Host_Hotkeys").Visibility == Visibility.Collapsed
-                  && Page("Page_HotkeysCapture").Visibility == Visibility.Collapsed, "「键鼠宏」：另两页收起");
-            Check(hotkeyItems[1].IsChecked == true && hotkeyItems[0].IsChecked != true, "「键鼠宏」子项高亮");
+                  && Page("Page_HotkeysCapture").Visibility == Visibility.Collapsed, "「键鼠回放」：另两页收起");
+            Check(hotkeyItems[1].IsChecked == true && hotkeyItems[0].IsChecked != true, "「键鼠回放」子项高亮");
             var recordBox = settings.FindName("MacroRecordHotkeyBox") as TextBox;
             var playBox = settings.FindName("MacroPlayHotkeyBox") as TextBox;
-            Check(recordBox != null && playBox != null, "键鼠宏子页有录制 / 停止运行两个热键框");
+            Check(recordBox != null && playBox != null, "键鼠回放子页有录制 / 停止运行两个热键框");
             if (recordBox != null)
                 Check(OwnerPage(recordBox) == "Page_HotkeysMacro", "录制热键框在 Page_HotkeysMacro 里");
             Save(RenderHi(settings), Path.Combine(_outDir, "settings-hotkeys-macro.png"));

@@ -28,10 +28,10 @@ internal sealed class SettingsEntry
         KeywordKey = SettingsSearch.Normalize(keywords);
     }
 
-    /// <summary>导航 tag（如 <c>macros-settings</c>）。</summary>
+    /// <summary>导航 tag（如 <c>macros</c>）。</summary>
     public string Tag { get; }
 
-    /// <summary>页面显示名（如「键鼠宏 · 设置」）。</summary>
+    /// <summary>页面显示名（如「键鼠回放 · 设置」）。</summary>
     public string Page { get; }
 
     /// <summary>卡片 / 分组标题（可能为空）。</summary>
@@ -76,7 +76,7 @@ internal readonly record struct SettingsHit(SettingsEntry Entry, int Score);
 /// <para>
 /// 打分只分五档：标签开头 &gt; 标签包含 &gt; 别名 &gt; 卡片标题 &gt; 页面名。
 /// 查询按空格拆词，每个词都必须命中（AND），分数取各词最高档的平均——这样
-/// 「宏 停止」会同时收窄到宏页里与停止相关的项，而不是把整个宏页顶上来。
+/// 「录制 停止」会同时收窄到录制页里与停止相关的项，而不是把整页顶上来。
 /// </para>
 /// </remarks>
 internal static class SettingsSearch

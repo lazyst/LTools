@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using LTools.Core;
 using LTools.Core.Actions;
 using LTools.Features;
 using LTools.Features.Panel;
@@ -14,7 +15,7 @@ namespace LTools.Views;
 internal sealed record SimpleActionEdit(string Name, Dictionary<string, string> Values, bool Convert);
 
 /// <summary>
-/// 简单动作的极简表单：一种预设只问它自己的那一两个参数（文件 / 文件夹 / 程序 / 网址 / 宏…）。
+/// 简单动作的极简表单：一种预设只问它自己的那一两个参数（文件 / 文件夹 / 程序 / 网址 / 命令…）。
 /// </summary>
 /// <remarks>
 /// <para>
@@ -30,18 +31,23 @@ public partial class SimpleActionDialog : Window
 {
     private readonly SimpleActions.Kind _kind;
     private readonly ActionDto? _existing;
-    private readonly List<MacroMeta> _macros;
 
     private TextBox? _nameBox;
     private TextBox? _text;
     private TextBox? _extra;
     private TextBox? _keyBox;
-    private ComboBox? _macroBox;
     private ComboBox? _terminalBox;
     private ComboBox? _modeBox;
+    private MacroDataPicker? _macroData;
+    private TextBox? _speedBox;
+    private TextBox? _loopsBox;
+    private TextBox? _gapBox;
+    private TextBox? _countdownBox;
+    private ComboBox? _contentBox;
 
     private bool _nameTouched;
     private bool _settingName;
+    private bool _macroHidden;
 
     private SimpleActionDialog(SimpleActions.Kind kind, ActionDto? existing)
     {
@@ -49,7 +55,6 @@ public partial class SimpleActionDialog : Window
 
         _kind = kind;
         _existing = existing;
-        _macros = MacroStore.List();
         _nameTouched = existing != null;   // 已有动作的名字是用户的，不跟着参数变
 
         Title = (existing == null ? "新建简单动作 · " : "编辑简单动作 · ") + kind.Name;
@@ -57,6 +62,20 @@ public partial class SimpleActionDialog : Window
         ConvertBtn.Visibility = existing == null ? Visibility.Collapsed : Visibility.Visible;
 
         BuildForm();
+
+        if (kind.Key == SimpleActions.ReplayMacro)
+        {
+            // 录制期间窗口必须藏起来（钩子透明，会把这里的点击也录进去）。
+            MacroRecording.Started += OnRecordingStarted;
+            MacroRecording.Stopped += OnRecordingStopped;
+            Closed += (_, _) =>
+            {
+                MacroRecording.Started -= OnRecordingStarted;
+                MacroRecording.Stopped -= OnRecordingStopped;
+                _macroData?.DetachWindow();
+                if (_macroHidden) MacroRecording.Stop(force: true);
+            };
+        }
     }
 
     /// <summary>弹出表单；取消返回 null。</summary>
@@ -86,7 +105,7 @@ public partial class SimpleActionDialog : Window
         _nameBox = new TextBox
         {
             MinHeight = 30,
-            Text = _existing?.Name ?? SimpleActions.DefaultName(_kind, values, MacroNameOf(values)),
+            Text = _existing?.Name ?? SimpleActions.DefaultName(_kind, values),
         };
         _nameBox.TextChanged += (_, _) =>
         {
@@ -116,11 +135,6 @@ public partial class SimpleActionDialog : Window
             case SimpleActions.OpenUrl:
                 _text = TextRow("网址", values["url"], "如 https://example.com");
                 break;
-
-            case SimpleActions.ReplayMacro:
-                AddMacroRow(values["macroId"]);
-                break;
-
             case SimpleActions.RunCommand:
                 _text = TextRow("命令", values["command"], "一行或多行；按下面选的终端执行", multiline: true);
                 AddTerminalRow(values["terminal"]);
@@ -133,6 +147,16 @@ public partial class SimpleActionDialog : Window
                 HotkeyCapture.SetHotkey(_keyBox, ChordOf(values));
                 HotkeyCapture.Attach(_keyBox, _ => RefreshName());
                 break;
+
+            case SimpleActions.ReplayMacro:
+                AddMacroDataRow(values[MacroAction.DataKey]);
+                _speedBox = TextRow("速度倍率", values["speed"], "0.1–5；1 = 按录制时的节奏");
+                _loopsBox = TextRow("循环次数", values["loops"],
+                    "1–99；-1 = 一直循环（按停止运行热键结束）");
+                _gapBox = TextRow("循环间隔", values["gapMs"], "毫秒（0–60000）；两轮之间额外等多久，0 = 紧接下一轮");
+                _countdownBox = TextRow("开始前倒计时", values["countdownMs"], "毫秒；0 = 立刻开始");
+                AddContentRow(values["content"]);
+                break;
         }
 
         FormHost.Children.Add(new TextBlock
@@ -143,7 +167,7 @@ public partial class SimpleActionDialog : Window
             Margin = new Thickness(0, 2, 0, 0),
         });
 
-        // 新建时默认名跟着第一个字段走（回放宏会带出选中的宏名）
+        // 新建时默认名跟着第一个字段走（取文件名的词干、网址的主机名、命令第一行…）
         RefreshName();
     }
 
@@ -226,44 +250,64 @@ public partial class SimpleActionDialog : Window
         };
     }
 
-    private void AddMacroRow(string selectedId)
+    /// <summary>「键鼠回放」的数据行：摘要 + 录制 / 来源；数据不在输入框里摊开。</summary>
+    private void AddMacroDataRow(string data)
     {
-        var host = FieldHost("宏");
-
-        var box = new ComboBox { MinHeight = 30 };
-        foreach (var macro in _macros)
+        var host = FieldHost("录制数据");
+        _macroData = new MacroDataPicker(this, data, _existing?.Id);
+        _macroData.Changed += OnMacroDataChanged;
+        host.Children.Add(_macroData);
+        host.Children.Add(new TextBlock
         {
-            box.Items.Add(new ComboBoxItem
-            {
-                Content = string.IsNullOrWhiteSpace(macro.Name) ? macro.Id : macro.Name,
-                Tag = macro.Id,
-            });
-        }
-
-        bool missing = selectedId.Length > 0 && _macros.All(m => m.Id != selectedId);
-        if (missing)
-        {
-            // 宏文件被删了也别静默换成第一项：原样留住，用户看得到问题
-            box.Items.Add(new ComboBoxItem { Content = "（宏文件缺失：" + selectedId + "）", Tag = selectedId });
-        }
-        if (box.Items.Count == 0)
-            box.Items.Add(new ComboBoxItem { Content = "（还没有录制的宏）", Tag = "" });
-
-        SelectTag(box, selectedId);
-        box.SelectionChanged += (_, _) => RefreshName();
-        host.Children.Add(box);
-        if (_macros.Count == 0)
-        {
-            host.Children.Add(new TextBlock
-            {
-                Text = "还没有录制的宏：先到「设置 → 键鼠宏」录制一段。",
-                Style = (Style)FindResource("HintLabel"),
-                TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 4, 0, 0),
-            });
-        }
+            Text = "点「录制」现录一段，或「▾ 来源」里从别的键鼠回放复制一份（复制，不是引用）。",
+            Style = (Style)FindResource("HintLabel"),
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 4, 0, 0),
+        });
         FormHost.Children.Add(host);
-        _macroBox = box;
+    }
+
+    /// <summary>录到数据后：名字还没被用户改过，就跟着换成「录制 MM-dd HH:mm:ss」。</summary>
+    private void OnMacroDataChanged()
+    {
+        if (_nameTouched || _nameBox == null || string.IsNullOrEmpty(_macroData?.Data)) return;
+
+        _settingName = true;
+        _nameBox.Text = MacroAction.DefaultName();
+        _settingName = false;
+    }
+
+    /// <summary>录制的窗口让开：录制期间钩子透明，表单上的点击会被一起录进去。</summary>
+    private void OnRecordingStarted()
+    {
+        if (_macroHidden) return;
+        _macroHidden = true;
+        try { Hide(); }
+        catch (Exception ex) { CrashLog.Write("SimpleActionDialog.Recording", ex); }
+    }
+
+    private void OnRecordingStopped()
+    {
+        if (!_macroHidden) return;
+        _macroHidden = false;
+        try
+        {
+            Show();
+            Activate();
+        }
+        catch (Exception ex) { CrashLog.Write("SimpleActionDialog.Recording", ex); }
+    }
+
+    private void AddContentRow(string selected)
+    {
+        var host = FieldHost("回放内容");
+        var box = new ComboBox { MinHeight = 30 };
+        foreach (string key in MacroPlaybackContents.Keys)
+            box.Items.Add(new ComboBoxItem { Content = MacroPlaybackContents.Labels[key], Tag = key });
+        SelectTag(box, selected);
+        host.Children.Add(box);
+        FormHost.Children.Add(host);
+        _contentBox = box;
     }
 
     private void AddTerminalRow(string selected)
@@ -325,11 +369,6 @@ public partial class SimpleActionDialog : Window
             case SimpleActions.OpenUrl:
                 values["url"] = _text?.Text.Trim() ?? "";
                 break;
-
-            case SimpleActions.ReplayMacro:
-                values["macroId"] = TagOf(_macroBox);
-                break;
-
             case SimpleActions.RunCommand:
                 values["command"] = _text?.Text.Trim() ?? "";
                 values["terminal"] = TagOf(_terminalBox) is { Length: > 0 } terminal ? terminal : "direct";
@@ -344,6 +383,17 @@ public partial class SimpleActionDialog : Window
                 values["mods"] = mods;
                 break;
             }
+
+            case SimpleActions.ReplayMacro:
+                values[MacroAction.DataKey] = _macroData?.Data ?? "";
+                values["speed"] = _speedBox?.Text.Trim() ?? "";
+                values["loops"] = _loopsBox?.Text.Trim() ?? "";
+                values["countdownMs"] = _countdownBox?.Text.Trim() ?? "";
+                values["gapMs"] = _gapBox?.Text.Trim() ?? "";
+                values["content"] = TagOf(_contentBox) is { Length: > 0 } content
+                    ? content
+                    : MacroPlaybackContents.AllId;
+                break;
         }
 
         return values;
@@ -354,18 +404,12 @@ public partial class SimpleActionDialog : Window
         if (_nameBox == null || _nameTouched) return;
 
         var values = ReadValues();
-        string name = SimpleActions.DefaultName(_kind, values, MacroNameOf(values));
+        string name = SimpleActions.DefaultName(_kind, values);
         if (name.Length == 0 || name == _nameBox.Text) return;
 
         _settingName = true;
         _nameBox.Text = name;
         _settingName = false;
-    }
-
-    private string? MacroNameOf(IReadOnlyDictionary<string, string> values)
-    {
-        string id = values.TryGetValue("macroId", out string? value) ? value : "";
-        return id.Length == 0 ? null : _macros.FirstOrDefault(m => m.Id == id)?.Name;
     }
 
     // ============ 确定 / 转换 ============
@@ -396,7 +440,7 @@ public partial class SimpleActionDialog : Window
         }
 
         string name = _nameBox?.Text.Trim() ?? "";
-        if (name.Length == 0) name = SimpleActions.DefaultName(_kind, values, MacroNameOf(values));
+        if (name.Length == 0) name = SimpleActions.DefaultName(_kind, values);
         if (name.Length == 0) name = _kind.Name;
 
         return new SimpleActionEdit(name, values, convert);
@@ -412,9 +456,10 @@ public partial class SimpleActionDialog : Window
             SimpleActions.OpenFolder when Get("path").Length == 0 => "先选一个文件夹。",
             SimpleActions.LaunchApp when Get("target").Length == 0 => "先选要启动的程序。",
             SimpleActions.OpenUrl when Get("url").Length == 0 => "先填要打开的网址。",
-            SimpleActions.ReplayMacro when Get("macroId").Length == 0 => "先选一个录好的宏。",
             SimpleActions.RunCommand when Get("command").Length == 0 => "填要运行的命令。",
             SimpleActions.SendKeys when Get("key").Length == 0 => "点按键框，然后按下要发送的组合键。",
+            SimpleActions.ReplayMacro when Get(MacroAction.DataKey).Length == 0 =>
+                "先录一段：点「● 录制」，或「▾ 来源」里从别的键鼠回放复制一份。",
             _ => null,
         };
     }

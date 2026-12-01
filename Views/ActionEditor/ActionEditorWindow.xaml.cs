@@ -205,7 +205,7 @@ public partial class ActionEditorWindow : Window
             if (_running) ProgramRunner.Stop();
             MacroRecording.Started -= OnMacroRecordingStarted;
             MacroRecording.Stopped -= OnMacroRecordingStopped;
-            MacroRecording.Saved -= OnMacroSavedRefresh;
+
             // 关窗时还在重录（窗口是藏起来的，用户看不到）：先收尾保存，别留下无界面的录制。
             if (_macroHidden && MacroRecording.IsRecording)
             {
@@ -217,7 +217,7 @@ public partial class ActionEditorWindow : Window
 
         MacroRecording.Started += OnMacroRecordingStarted;
         MacroRecording.Stopped += OnMacroRecordingStopped;
-        MacroRecording.Saved += OnMacroSavedRefresh;
+
 
         Loaded += (_, _) =>
         {

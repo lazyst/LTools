@@ -74,12 +74,12 @@ internal static class GuideRecorder
 
         if (MacroRecorder.IsRecording)
         {
-            TrayService.Notify("正在录制键鼠宏，先停掉它再录操作指南");
+            TrayService.Notify("正在录制键鼠回放，先停掉它再录操作指南");
             return;
         }
         if (MacroPlayer.IsPlaying)
         {
-            TrayService.Notify("键鼠宏正在回放，无法开始录制操作指南");
+            TrayService.Notify("键鼠回放正在进行，无法开始录制操作指南");
             return;
         }
         if (AutomationRunner.IsRunning)

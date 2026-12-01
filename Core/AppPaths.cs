@@ -60,9 +60,6 @@ internal static class AppPaths
     /// <summary>AI 草稿暂存区（采纳后才进 <c>actions/</c>），位于数据根下，不进备份。</summary>
     public static string StagingDir => Path.Combine(DataRoot, "staging");
 
-    /// <summary>录制的键鼠宏（一个宏一个 JSON 文件），位于数据根下，进备份。</summary>
-    public static string MacrosDir => Path.Combine(DataRoot, "macros");
-
     /// <summary>操作指南（一个指南一个目录：<c>guide.json</c> + <c>images/</c>），位于数据根下，进备份。</summary>
     public static string GuidesDir => Path.Combine(DataRoot, "guides");
 

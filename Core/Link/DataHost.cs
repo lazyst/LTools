@@ -71,9 +71,8 @@ internal static class DataHost
     /// <item><c>settings.json</c> → <see cref="AppState.ApplySettings(Config.SettingsFile)"/>
     /// （延时 / 录屏默认 / 导出场景 / 终端路径）。只读这一个域，别整份 <c>AppConfig.Load</c> 去扫动作目录。</item>
     /// <item><c>panel.json</c> → 超级面板那两个开关（托盘「启用超级面板」就是这条路径）。
-    /// 结构上**只有执行器写的那一份要重读**（宏录完放磁贴 / 删动作清磁贴，它改的是自己那份镜像）；
+    /// 结构上**只有执行器写的那一份要重读**（录完键鼠回放放磁贴 / 删动作清磁贴，它改的是自己那份镜像）；
     /// 宿主自己的写入不重读——那份结构就是它刚改完的，重读反而会把正在拖的磁贴打回去。</item>
-    /// <item><c>macros.json</c> → 作废 <see cref="MacroStore"/> 的元数据缓存（录制完成是执行器写的）。</item>
     /// </list>
     /// <para>
     /// 新增一个「宿主读一次就记住」的域状态时在这里加一行；动作 / 快捷键的悬空引用走
@@ -89,12 +88,10 @@ internal static class DataHost
             else if (Same(name, "panel.json"))
             {
                 AppState.ApplySuperPanel(PanelStore.Read(ConfigStore.ConfigPath).SuperPanel);
-                // 执行器改的面板结构（宏录完放磁贴 / 删动作清磁贴）：宿主这份是权威副本，要跟着换，
+                // 执行器改的面板结构（录完键鼠回放放磁贴 / 删动作清磁贴）：宿主这份是权威副本，要跟着换，
                 // 否则下一次面板保存会把它刚放进去的磁贴覆盖掉。
                 if (fromPeer) Ui.Enqueue(PanelLibrary.Reload);
             }
-            else if (Same(name, "macros.json"))
-                MacroStore.Invalidate();
 
             RuntimeRefresh.Invalidate(name);
         }

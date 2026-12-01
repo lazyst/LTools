@@ -29,10 +29,10 @@ internal static class SettingsSearchSuite
         Entry("general", "通用", "工具开关", "启用 CapsLock 修饰键", 0),
         Entry("general", "通用", "工具开关", "屏幕边缘音量", 1),
         Entry("hotkeys", "快捷键", "", "新建绑定", 2),
-        Entry("macros-settings", "键鼠宏 · 设置", "录制", "启用键鼠宏", 3),
-        Entry("macros-settings", "键鼠宏 · 设置", "录制", "停止运行热键", 4),
-        Entry("macros-settings", "键鼠宏 · 设置", "录制", "录制 / 停止热键", 5),
-        Entry("macros-settings", "键鼠宏 · 设置", "回放默认值", "开始前倒计时", 6),
+        Entry("macros", "键鼠回放 · 设置", "录制", "启用键鼠回放", 3),
+        Entry("macros", "键鼠回放 · 设置", "录制", "停止运行热键", 4),
+        Entry("macros", "键鼠回放 · 设置", "录制", "录制 / 停止热键", 5),
+        Entry("macros", "键鼠回放 · 设置", "回放默认值", "开始前倒计时", 6),
         Entry("capture-ocr", "截图 Pro · 文字识别", "识别模型", "识别语言", 7, "ocr"),
         Entry("triggers", "自动触发", "触发条件", "停止条件", 8),
     };
@@ -79,7 +79,7 @@ internal static class SettingsSearchSuite
     {
         var entries = Sample();
         var only = SettingsSearch.Match(entries, "停止").Select(h => h.Entry.Label).ToList();
-        var narrowed = SettingsSearch.Match(entries, "宏 停止").Select(h => h.Entry.Label).ToList();
+        var narrowed = SettingsSearch.Match(entries, "录制 停止").Select(h => h.Entry.Label).ToList();
 
         Check.True(only.Count >= 2, "单词命中多条");
         Check.True(narrowed.Count < only.Count, "加上第二个词会收窄");
@@ -132,7 +132,7 @@ internal static class SettingsSearchSuite
 
         var entries = new List<SettingsEntry>
         {
-            Entry("macros-settings", "键鼠宏 · 设置", "录制", "停止运行热键", 0,
+            Entry("macros", "键鼠回放 · 设置", "录制", "停止运行热键", 0,
                 SettingsSearch.AliasesFor("停止运行热键")),
         };
         Check.Equal("停止运行热键", SettingsSearch.Match(entries, "暂停").Single().Entry.Label, "别名能搜到");

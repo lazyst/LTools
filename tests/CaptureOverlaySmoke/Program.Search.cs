@@ -12,7 +12,7 @@ namespace CaptureOverlaySmoke;
 
 /// <summary>
 /// 设置搜索（2026-11-22）：索引从页面逻辑树自动抓、结果浮层、回车跳到那一页的那一项并高亮，
-/// 以及「停止运行热键」出现在「热键 → 键鼠宏」与运行日志页的入口。
+/// 以及「停止运行热键」出现在「热键 → 键鼠回放」与运行日志页的入口。
 /// </summary>
 /// <remarks>
 /// 与 <c>NavSection</c> 同一套做法：把 <c>ConfigStore.ConfigPath</c> 指到本段自己的临时目录，
@@ -77,7 +77,7 @@ internal static partial class Program
             Check(entries.Count > 150, $"索引条目数 > 150（实际 {entries.Count}）");
 
             var labels = entries.Cast<object>().Select(LabelOf).ToList();
-            Check(labels.Contains("停止运行热键"), "热键 → 键鼠宏的停止键进了索引");
+            Check(labels.Contains("停止运行热键"), "热键 → 键鼠回放的停止键进了索引");
             Check(labels.Any(l => l.Contains("CapsLock")), "通用页的 CapsLock 开关进了索引");
             Check(labels.Contains("左键双击"), "通用页托盘的「左键双击」进了索引");
 
@@ -155,12 +155,12 @@ internal static partial class Program
             Pump(settings);
 
             Check((string)type.GetField("_currentNav", Inst)!.GetValue(settings)! == "hotkeys-macro",
-                "跳到热键 · 键鼠宏：" + type.GetField("_currentNav", Inst)!.GetValue(settings));
+                "跳到热键 · 键鼠回放：" + type.GetField("_currentNav", Inst)!.GetValue(settings));
             Check(!popup.IsOpen, "跳转后浮层收起");
             Check(string.IsNullOrEmpty(searchBox.Text), "跳转后搜索框清空（好接着搜下一个）");
 
             Check(settings.FindName("Page_HotkeysMacro") is ScrollViewer pageHotkeysMacro
-                  && pageHotkeysMacro.Visibility == Visibility.Visible, "热键页切到「键鼠宏」子页");
+                  && pageHotkeysMacro.Visibility == Visibility.Visible, "热键页切到「键鼠回放」子页");
             Check(highlight.Children.Count > 0, $"目标控件被高亮（高亮元素 {highlight.Children.Count}）");
 
             // ============ ④c 跳到「通用」页深处：先把所在的那一段滚到顶上 ============
@@ -187,7 +187,7 @@ internal static partial class Program
             gotoMacros!.Invoke(settings, new object?[] { null, new RoutedEventArgs() });
             Pump(settings);
             Check((string)type.GetField("_currentNav", Inst)!.GetValue(settings)! == "hotkeys-macro",
-                "入口跳到热键 · 键鼠宏");
+                "入口跳到热键 · 键鼠回放");
         }
         finally
         {

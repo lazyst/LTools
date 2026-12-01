@@ -42,8 +42,11 @@ public enum InputEditor
     /// <summary>多选（存 <c>a+b</c>，按 <see cref="InputSpec.Options"/> 的顺序拼），画成一排勾选框。</summary>
     flags,
 
-    /// <summary>键鼠宏：下拉列出已录制的宏（值仍是宏 Id）。</summary>
-    macro,
+    /// <summary>
+    /// 键鼠回放的录制数据：只读摘要 + 「录制 / 从键鼠回放复制 / 清空」，
+    /// 不把那一大段文本摊进输入框（见 Views/ActionEditor/MacroDataArgEditor.cs）。
+    /// </summary>
+    macroData,
     /// <summary>
     /// 屏幕区域 <c>x,y,w,h</c>：文本 + 「框选…」按钮，拖一块屏幕自动填进来。
     /// 配套的枚举参数（<c>region</c> / <c>mode</c>）由参数对话框按 <c>VisibleWhen</c> 自动切到 <c>rect</c>。

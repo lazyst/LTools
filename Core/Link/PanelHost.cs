@@ -99,8 +99,7 @@ internal static class PanelHost
                 break;
 
             case PanelOps.RecordMacro:
-                if (!string.IsNullOrEmpty(op.Id)) MacroRecorder.StartInto(op.Id, op.Name);
-                else MacroRecorder.Start();
+                MacroRecorder.Start();
                 break;
 
             case PanelOps.EditInStash:
@@ -134,11 +133,11 @@ internal static class PanelHost
         }
     }
 
-    /// <summary>试放一个宏：与设置页「试放」同一条路（面板先收起、后台回放、失败只提示）。</summary>
-    private static void ReplayMacro(string macroId)
+    /// <summary>试放一个键鼠回放动作（面板先收起、后台回放、失败只提示）。</summary>
+    private static void ReplayMacro(string actionId)
     {
-        if (MacroWrites.Play(macroId, out string? error)) return;
-        ToastService.Show(error ?? "没能开始试放", "键鼠宏", ToastService.LongMs, ToastKind.error,
+        if (MacroPlaybackRunner.PlayAction(actionId, out string? error)) return;
+        ToastService.Show(error ?? "没能开始试放", "键鼠回放", ToastService.LongMs, ToastKind.error,
             key: "macro:play:hint");
     }
 

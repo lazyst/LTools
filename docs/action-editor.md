@@ -87,10 +87,12 @@
 右键「复制为文本」/「粘贴步骤（文本）」与 `Ctrl+Shift+C / V`；格式见 [actions.md](actions.md) 第 7 节。
 普通 `Ctrl+C / V` 仍是内部步骤剪贴板，两者别混。
 
-## 10. 宏横幅
+## 10. 键鼠回放横幅
 
-按 `MacroAction.MacroIdOf` 判断：显示宏名 / 时长 / 事件数 +「重新录制」「键鼠宏设置」。
-重录沿用同一个宏 Id；关窗时若仍在重录先 `MacroRecorder.Stop(force: true)`。
+按 `MacroAction.IsMacro` 判断：显示数据摘要 / 回放参数 +「重新录制」「键鼠回放设置」。
+只有**组合动作**里的那一步（含「转换为组合动作」过来的键鼠回放）才走这里；作为简单动作时编辑开
+`SimpleActionDialog`，不进三栏编辑器。
+重录用票号写回那一步的 `data`；关窗时若仍在重录先 `MacroRecording.Stop(force: true)`。
 
 ## 11. 硬约束
 

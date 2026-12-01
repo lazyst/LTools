@@ -35,12 +35,11 @@ public partial class SuperPanelWindow
         if (FeatureCatalog.IsFeatureRef(id)) return BuildFeatureMenu(tref);
 
         var menu = new ContextMenu();
-        // 宏动作（单步「回放宏」）：磁贴就是宏，右键直接试放 / 重录，不必进编辑器。
+        // 键鼠回放动作（单步「键鼠回放」）：磁贴就是一段录制，右键直接试放，不必进编辑器。
         var action = ActionRegistry.FindById(id);
-        if (MacroAction.MacroIdOf(action) is { } macroId)
+        if (MacroAction.IsMacro(action))
         {
-            AddMenuItem(menu, "▶ 试放宏", () => PlayMacro(macroId));
-            AddMenuItem(menu, "● 重新录制…", () => RerecordMacro(macroId, action?.Name));
+            AddMenuItem(menu, "▶ 试放", () => PlayMacro(action!));
             menu.Items.Add(new Separator());
         }
 
@@ -159,10 +158,10 @@ public partial class SuperPanelWindow
     private bool IsFloating(string actionId) =>
         _preview ? PanelHostBridge.IsFloating(actionId) : FloatingLibrary.IsFloating(actionId);
 
-    // ============ 键鼠宏（磁贴 / 分组菜单） ============
+    // ============ 键鼠回放（磁贴 / 分组菜单） ============
 
     /// <summary>
-    /// 面板里「录制键鼠宏」：先收起面板（录制期间钩子透明，面板上的点击也会被录进去），
+    /// 面板里「录制键鼠回放」：先收起面板（录制期间钩子透明，面板上的点击也会被录进去），
     /// 停止后自动挂成动作并放进面板（见 <see cref="MacroAction"/>）。
     /// </summary>
     private void RecordMacro()
@@ -178,49 +177,19 @@ public partial class SuperPanelWindow
         MacroRecorder.Start();
     }
 
-    /// <summary>试放一个宏：面板先收起，回放放后台线程（失败只提示，不抛到 UI）。</summary>
-    private void PlayMacro(string macroId)
+    /// <summary>试放一段键鼠回放：面板先收起，回放放后台线程（失败只提示，不抛到 UI）。</summary>
+    private void PlayMacro(ActionDto action)
     {
         Features.SuperPanel.Close();
         if (_preview)
         {
-            PanelHostBridge.TryActionOp(new ActionOpRequest(PanelOps.ReplayMacro, Id: macroId));
+            PanelHostBridge.TryActionOp(new ActionOpRequest(PanelOps.ReplayMacro, Id: action.Id));
             return;
         }
 
-        var macro = MacroStore.Load(macroId);
-        if (macro == null)
-        {
-            ToastService.Show("宏文件已不存在（通常随引用它的动作一起删除），请重新录制", "键鼠宏",
-                ToastService.LongMs, ToastKind.error, key: "macro:play:hint");
-            return;
-        }
-        Task.Run(() =>
-        {
-            try
-            {
-                MacroPlayer.PlaySync(macro, MacroStore.PlaybackOf(macroId));
-            }
-            catch (Exception ex)
-            {
-                AppLog.Error("Macro", $"试放失败「{macro.Name}」", ex);
-                ToastService.Show("试放失败：" + ex.Message, "键鼠宏", ToastService.LongMs,
-                    ToastKind.error, key: "macro:play:hint");
-            }
-        });
-    }
-
-    /// <summary>重新录制：沿用同一个宏与动作（面板 / 快捷键上的引用不用重放）。</summary>
-    private void RerecordMacro(string macroId, string? name)
-    {
-        Features.SuperPanel.Close();
-        if (_preview)
-        {
-            PanelHostBridge.TryActionOp(new ActionOpRequest(PanelOps.RecordMacro, Id: macroId, Name: name));
-            return;
-        }
-
-        MacroRecorder.StartInto(macroId, name);
+        if (MacroPlaybackRunner.PlayAction(action.Id, out string? error)) return;
+        ToastService.Show(error ?? "没能开始试放", "键鼠回放", ToastService.LongMs,
+            ToastKind.error, key: "macro:play:hint");
     }
 
     /// <summary>「悬浮此分组」：把整组动作一起放上桌面（面板同样不关）。</summary>
@@ -251,7 +220,7 @@ public partial class SuperPanelWindow
         AddSimpleMenu(menu, group);
         AddMenuItem(menu, "新建组合动作…", () => NewActionFor(group));
         AddMenuItem(menu, "从动作池选择…", () => PickExistingFor(group));
-        AddMenuItem(menu, "● 录制键鼠宏…", RecordMacro);
+        AddMenuItem(menu, "● 录制键鼠回放…", RecordMacro);
         menu.Items.Add(new Separator());
         AddFeatureMenus(menu, group);
         TrackInteract(menu);
@@ -338,7 +307,7 @@ public partial class SuperPanelWindow
         AddSimpleMenu(menu, group);
         AddMenuItem(menu, "新建组合动作…", () => NewActionFor(group));
         AddMenuItem(menu, "从动作池选择…", () => PickExistingFor(group));
-        AddMenuItem(menu, "● 录制键鼠宏…", RecordMacro);
+        AddMenuItem(menu, "● 录制键鼠回放…", RecordMacro);
         PanelPasteMenu.Append(menu, group, PasteIntoGroup);
         menu.Items.Add(new Separator());
         AddFeatureMenus(menu, group);

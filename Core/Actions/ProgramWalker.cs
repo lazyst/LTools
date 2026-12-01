@@ -4,7 +4,7 @@ namespace LTools.Core.Actions;
 /// 遍历一个动作体（<see cref="ActionProgram"/>）里的全部步骤，以及带位置标签的步骤清单。
 /// </summary>
 /// <remarks>
-/// 资源回收（模板图 / 宏文件）、引用统计与静态校验都要看全所有步骤，
+/// 资源回收（模板图）、引用统计与静态校验都要看全所有步骤，
 /// 漏掉任何一层就会误删还在用的文件。
 /// </remarks>
 internal static class ProgramWalker

@@ -36,9 +36,9 @@
 `--selftest` 与 `--mcp-stdio` 在 `OnStartup` 最前面分流（不建托盘 / 钩子 / 互斥体）。
 
 1. `Ui.Initialize` → 未捕获异常兜底 → 单实例互斥体 → 托盘 → 看门狗（2s）
-2. `ConfigLocator.FindPath` → `MacroStore.RetireLegacyMacroActions` → `AppConfig.Load` → `AppLog.Configure`
+2. `ConfigLocator.FindPath` → `AppConfig.Load` → `AppLog.Configure`
 3. `AppState.ApplySettings` → `ConfigStore.Initialize` → `LinkWorker.Start()`（链路服务端 + 令牌）
-4. `MacroHost.Start` → `DataBridge.Attach`（配置转发写）→ 悬浮 / 设置 / 资源 / 宏 / 模板图回收
+4. `MacroHost.Start` → `DataBridge.Attach`（配置转发写）→ 悬浮 / 设置 / 资源 / 模板图回收
 5. 知识包、MCP、`UiHostProcess.Start`、OCR 预热排后台；`FloatingManager.Initialize`
 6. `HookDispatcher.Start()` → `ForegroundAppCache.Start()` → `TriggerService.Start`
 7. 悬浮工具条、拖拽临时目录清理等收尾
@@ -82,7 +82,7 @@
 | `hotkeys.json` | 预设组 + 绑定 + 全局默认白/黑名单 | `HotkeyStore` |
 | `panel.json` | 场景 / 分组 / 磁贴 / 面板尺寸 / 上次页 | `PanelStore` |
 | `floating.json` | 悬浮偏好（悬浮项本身不落盘） | `FloatingStore` |
-| `macros.json` | 宏设置 + 宏元数据（事件在 `macros/<id>.json`） | `MacroFileStore` |
+| `macros.json` | 键鼠回放的录制 / 回放设置（数据在步骤参数里） | `MacroFileStore` |
 | `triggers.json` | 自动触发总开关 + 规则 | `TriggerStore` |
 
 - 物理写者是宿主：`ConfigBundle.WriteIfChanged` 先问 `ConfigBundle.RemoteWriter`（`DataBridge.TryWriteConfig`），
@@ -103,7 +103,6 @@ configs/            七个域文件
 actions/<id>/       action.json + files/ + history/
 subactions/<id>.json
 staging/<id>/       草稿：program.json + draft.json + files/
-macros/<id>.json    宏事件
 captures/  pins/    采集历史 / 贴图（归宿主）
 guides/<id>/        操作指南
 速记/<分类>/*.md

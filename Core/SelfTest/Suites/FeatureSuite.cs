@@ -76,7 +76,7 @@ internal static class FeatureSuite
             .ToList();
 
         Check.Equal("面板与窗口", groups[0].Key, "第一组是面板与窗口");
-        Check.Equal("打开超级面板,打开暂存区,打开速记,打开设置,局域网共享,键鼠宏,辅助工具",
+        Check.Equal("打开超级面板,打开暂存区,打开速记,打开设置,局域网共享,键鼠回放,辅助工具",
             groups[0].Names, "面板与窗口里的顺序");
 
         Check.Equal("截图", groups[1].Key, "第二组是截图");
@@ -90,7 +90,7 @@ internal static class FeatureSuite
 
         Check.Equal("画布与历史", groups[4].Key, "第五组是画布与历史");
         Check.Equal("录制与指南", groups[5].Key, "第六组是录制与指南");
-        Check.Equal("录制键鼠宏,录制操作指南,操作指南", groups[5].Names, "录制与指南里的顺序");
+        Check.Equal("录制键鼠回放,录制操作指南,操作指南", groups[5].Names, "录制与指南里的顺序");
 
         Check.Equal("系统", groups[6].Key, "第七组是系统");
         Check.Equal("停止当前动作,暂停 / 恢复全局快捷键,切换 CapsLock 修饰键,打开日志目录,退出 LTools",
@@ -114,7 +114,7 @@ internal static class FeatureSuite
 
         Check.Equal(
             "画布与历史:采集历史,全屏画布|贴图:贴图管理|图片工具:图片编辑,切图,拼图|录屏:录屏|"
-            + "面板与窗口:打开速记,打开设置,局域网共享,键鼠宏,辅助工具|录制与指南:操作指南",
+            + "面板与窗口:打开速记,打开设置,局域网共享,键鼠回放,辅助工具|录制与指南:操作指南",
             string.Join("|", sections.Select(s => s.Title + ":" + Names(s.Ids))),
             "内置功能页的分组标题与条目");
 

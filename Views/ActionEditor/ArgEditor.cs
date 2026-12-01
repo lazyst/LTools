@@ -66,7 +66,7 @@ internal sealed class ArgEditorContext
     /// <summary>注册「按文本写入固定区域参数」（框选结果落到 <c>x,y,w,h</c>）。</summary>
     public required Action<Action<string>> RegisterRect { get; init; }
 
-    /// <summary>「从列表选…」的候选（按键 / 宏 / 子动作）；null = 这个参数不是候选型。</summary>
+    /// <summary>「从列表选…」的候选（按键 / 子动作）；null = 这个参数不是候选型。</summary>
     public Func<IEnumerable<StepChoice>>? Choices { get; init; }
 
     public ActionProgram? Program { get; init; }

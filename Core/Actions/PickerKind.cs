@@ -63,7 +63,7 @@ public enum PickerKind
     clear = 1 << 16,
 
     /// <summary>
-    /// 从候选列表里挑一项（按键 / 宏 / 子动作）。候选随用户数据变化（录了新宏、建了新子动作就变），
+    /// 从候选列表里挑一项（按键 / 子动作）。候选随用户数据变化（建了新子动作就变），
     /// 所以收进「▾ 来源 → 从列表选…」，不在行内再摆一个下拉。
     /// </summary>
     choices = 1 << 17,
@@ -93,10 +93,9 @@ internal static class PickerDefaults
         PickerKind kind = input.Editor switch
         {
             InputEditor.enumList or InputEditor.boolean => PickerKind.none,
-            // 按键 / 宏的候选会随用户数据变化：文本框 + ▾（从列表选…），不是纯枚举下拉。
+            // 按键的候选会随用户数据变化：文本框 + ▾（从列表选…），不是纯枚举下拉。
             // 按键只要「一个键」（组合键的修饰键是另一个参数），所以不挂「录制按键」。
             InputEditor.key => PickerKind.variable | PickerKind.choices,
-            InputEditor.macro => PickerKind.variable | PickerKind.choices,
             InputEditor.flags => PickerKind.none,
 
             // 「变量名」输入框：名字本身是数据，不能再嵌变量。

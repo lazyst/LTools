@@ -109,8 +109,7 @@ public partial class ActionPoolPicker : Window
                      .OrderBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase))
         {
             ActionProgram? program = a.Program;
-            string? macroId = MacroAction.MacroIdOf(a);
-            bool macro = macroId != null;
+            bool macro = MacroAction.IsMacro(a);
 
             var row = new ActionRow
             {
@@ -118,9 +117,9 @@ public partial class ActionPoolPicker : Window
                 Name = string.IsNullOrWhiteSpace(a.Name) ? a.Id : a.Name,
                 Glyph = IconCatalog.GetGlyph(a.Icon),
                 IsMacro = macro,
-                TypeLabel = macro ? "宏" : "动作",
+                TypeLabel = macro ? "键鼠回放" : "动作",
                 Description = macro
-                    ? MacroAction.SummaryOf(a) ?? "宏文件缺失"
+                    ? MacroAction.SummaryOf(a) ?? "还没有录制数据"
                     : program?.Description ?? "",
                 StepCount = program?.Steps.Count ?? 0,
             };
@@ -133,7 +132,7 @@ public partial class ActionPoolPicker : Window
                 row.ParamHint = ActionParams.Describe(a);
             }
 
-            row.RightText = macro ? "宏" : row.StepCount > 0 ? $"{row.StepCount} 步" : "";
+            row.RightText = macro ? "回放" : row.StepCount > 0 ? $"{row.StepCount} 步" : "";
             row.Summary = BuildSearchText(row);
             _all.Add(row);
         }
@@ -320,9 +319,9 @@ public partial class ActionPoolPicker : Window
 
         if (_current.IsMacro)
         {
-            // 宏动作只有一个「回放宏」步骤，把宏的时长 / 事件数说清楚比列步骤有用。
-            AddSection("键鼠宏");
-            AddMuted(_current.Description.Length > 0 ? _current.Description : "宏文件缺失");
+            // 键鼠回放动作只有一个「键鼠回放」步骤，把时长 / 事件数说清楚比列步骤有用。
+            AddSection("键鼠回放");
+            AddMuted(_current.Description.Length > 0 ? _current.Description : "还没有录制数据");
             AddPickerHint();
             return;
         }

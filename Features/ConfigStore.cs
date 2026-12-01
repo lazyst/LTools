@@ -42,7 +42,7 @@ internal static class ConfigStore
     internal static void UsePathOnly(string configPath) => ConfigPath = configPath;
 
     /// <summary>
-    /// 只读初始化（普通权限宿主用）：加载动作库 / 面板 / 快捷键 / 宏元数据，**不修引用、不播种快捷键、
+    /// 只读初始化（普通权限宿主用）：加载动作库 / 面板 / 快捷键，**不修引用、不播种快捷键、
     /// 不清 trash、不写任何文件**；之后的 <see cref="Save"/> 会被拒绝（写入归主程序）。
     /// </summary>
     /// <remarks>
@@ -65,8 +65,7 @@ internal static class ConfigStore
             // 宿主自己写完 settings.json 后再调一次（见 DataHost）。
             AppState.ApplySettings(cfg);
             PanelLibrary.LoadReadOnly(configPath);
-            MacroStore.Invalidate();   // 下一次访问按 ConfigPath 现读（只读）
-            // 宏页（设置 → 键鼠宏，M3-5c-3b 起在宿主里）要显示热键 / 回放默认值，和回放对话框的
+                // 宏页（设置 → 键鼠回放，M3-5c-3b 起在宿主里）要显示热键 / 回放默认值，和回放对话框的
             // 「留空 = 跟随默认」提示同源。
             MacroSettings.Load(cfg);
             // 悬浮的**偏好**（设置 → 面板管理要编辑它、并写回 floating.json）。悬浮项本身只在
@@ -183,7 +182,6 @@ internal static class ConfigStore
         HotkeyRegistry.Load(cfg);          // 钩子线程下一次按键就用新组合键
         AppState.ApplySettings(cfg);       // 延时 / 录屏默认 / 导出场景 / 托盘双击…
         TriggerService.Reload(cfg.Triggers ?? new TriggersFile());
-        MacroStore.Invalidate();           // 宏元数据（macros.json）可能整个换过
         MacroSettings.Load(cfg);
         SubActionStore.Invalidate();       // 导入备份会整份换掉 subactions/
     }
@@ -255,8 +253,8 @@ internal static class ConfigStore
         NotifyChanged();
     }
 
-    /// <summary>从清单删除动作（同时清掉快捷键 / 面板 / 触发规则 / 悬浮引用，并回收宏与模板图）。</summary>
-    /// <remarks>用 finally 保证通知在 <see cref="ActionRemoval.Remove"/> 全部收尾（含宏回收）之后发出，
+    /// <summary>从清单删除动作（同时清掉快捷键 / 面板 / 触发规则 / 悬浮引用，并回收模板图）。</summary>
+    /// <remarks>用 finally 保证通知在 <see cref="ActionRemoval.Remove"/> 全部收尾（含模板图回收）之后发出，
     /// 订阅者读到的才是新数据；回收中途抛异常也别让已建设置页停在旧快照上。</remarks>
     public static bool RemoveAction(string id)
     {

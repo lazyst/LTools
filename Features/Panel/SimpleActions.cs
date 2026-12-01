@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using LTools.Core.Actions;
@@ -45,8 +46,8 @@ internal static class SimpleActions
             "启动一个程序，可以带命令行参数"),
         new(OpenUrl, "打开网址", "globe", "web.open",
             "用默认浏览器打开一个网址"),
-        new(ReplayMacro, "回放键鼠宏", "record", "input.macro",
-            "回放一段已经录好的键鼠宏"),
+        new(ReplayMacro, "键鼠回放", "record", MacroAction.UnitKey,
+            "录制一段键盘 / 鼠标操作，点一下原样回放"),
         new(RunCommand, "运行命令", "terminal", "app.runCommand",
             "在终端里运行一条命令（窗口 / 后台两种方式）"),
         new(SendKeys, "模拟按键", "keyboard", "input.sendKeys",
@@ -85,15 +86,27 @@ internal static class SimpleActions
                 values["url"] = Text(step, "url");
                 break;
 
-            case ReplayMacro:
-                values["macroId"] = Text(step, "macroId");
-                break;
-
             case RunCommand:
                 values["command"] = Text(step, "command");
                 values["terminal"] = Or(Text(step, "terminal"), "direct");
                 values["capture"] = Text(step, "capture") == "true" ? "true" : "false";
                 break;
+
+            case ReplayMacro:
+            {
+                // 新建时用设置页那套全局默认当初值；已有动作读它自己那一步（之后改设置不影响它）。
+                MacroPlayback playback = action == null
+                    ? MacroPlayback.FromSettings()
+                    : MacroAction.PlaybackOf(action.Program);
+
+                values[MacroAction.DataKey] = Text(step, MacroAction.DataKey);
+                values["speed"] = playback.Speed.ToString("0.##", CultureInfo.InvariantCulture);
+                values["loops"] = playback.Loops.ToString(CultureInfo.InvariantCulture);
+                values["countdownMs"] = playback.CountdownMs.ToString(CultureInfo.InvariantCulture);
+                values["gapMs"] = playback.GapMs.ToString(CultureInfo.InvariantCulture);
+                values["content"] = MacroPlaybackContents.Id(playback.Content);
+                break;
+            }
 
             case SendKeys:
                 values["key"] = Text(step, "key");
@@ -131,8 +144,7 @@ internal static class SimpleActions
     }
 
     /// <summary>默认名称：路径取文件名（去扩展名）、网址取主机名、命令取第一行…</summary>
-    public static string DefaultName(Kind kind, IReadOnlyDictionary<string, string> values,
-        string? macroName = null)
+    public static string DefaultName(Kind kind, IReadOnlyDictionary<string, string> values)
     {
         string name = kind.Key switch
         {
@@ -140,7 +152,6 @@ internal static class SimpleActions
             OpenFolder => Leaf(Get(values, "path")),
             LaunchApp => FileStem(Get(values, "target")),
             OpenUrl => Host(Get(values, "url")),
-            ReplayMacro => macroName?.Trim() ?? "",
             RunCommand => FirstLine(Get(values, "command")),
             SendKeys => ChordText(values),
             _ => "",
@@ -150,8 +161,7 @@ internal static class SimpleActions
     }
 
     /// <summary>动作体说明（动作选择器 / 导出 / 悬停提示都看它）。</summary>
-    public static string Describe(Kind kind, IReadOnlyDictionary<string, string> values,
-        string? macroName = null)
+    public static string Describe(Kind kind, IReadOnlyDictionary<string, string> values)
     {
         return kind.Key switch
         {
@@ -159,9 +169,9 @@ internal static class SimpleActions
             OpenFolder => Get(values, "path"),
             LaunchApp => Join(Get(values, "target"), Get(values, "args")),
             OpenUrl => Get(values, "url"),
-            ReplayMacro => "回放宏：" + (string.IsNullOrWhiteSpace(macroName) ? Get(values, "macroId") : macroName!.Trim()),
             RunCommand => Get(values, "command"),
             SendKeys => "按键 " + ChordText(values),
+            ReplayMacro => MacroData.Parse(Get(values, MacroAction.DataKey))?.Summary ?? "还没有录制数据",
             _ => "",
         };
     }
@@ -188,10 +198,6 @@ internal static class SimpleActions
                 Optional(step, "url", Get(values, "url"), required: true);
                 break;
 
-            case ReplayMacro:
-                Optional(step, "macroId", Get(values, "macroId"), required: true);
-                break;
-
             case RunCommand:
             {
                 Optional(step, "command", Get(values, "command"), required: true);
@@ -207,7 +213,28 @@ internal static class SimpleActions
                 step.WithText("action", "tap");
                 Optional(step, "mods", Get(values, "mods"));
                 break;
+
+            case ReplayMacro:
+            {
+                // 数据是一整段文本（末尾带换行，别 Trim）；空也写（交给校验器 / 运行时报「还没有录制数据」）。
+                Optional(step, MacroAction.DataKey, Raw(values, MacroAction.DataKey), required: true);
+                step.With("speed", StepArg.FromNumber(Math.Clamp(Num(values, "speed", 1), 0.1, 5)));
+                double loops = Math.Clamp(Num(values, "loops", 1), -1, 99);
+                step.With("loops", StepArg.FromNumber(loops == 0 ? 1 : loops));
+                step.With("countdownMs", StepArg.FromNumber(Math.Clamp(Num(values, "countdownMs", 0), 0, 10_000)));
+                step.With("gapMs", StepArg.FromNumber(Math.Clamp(Num(values, "gapMs", 0), 0, 60_000)));
+                step.WithText("content", Or(Get(values, "content"), MacroPlaybackContents.AllId));
+                break;
+            }
         }
+    }
+
+    private static double Num(IReadOnlyDictionary<string, string> values, string key, double fallback)
+    {
+        string text = Get(values, key);
+        if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double value)) return value;
+        if (double.TryParse(text, NumberStyles.Float, CultureInfo.CurrentCulture, out value)) return value;
+        return fallback;
     }
 
     /// <summary>必填参数永远写（空也写，交给校验器 / 运行时报「没填」）；可选参数空就不落盘。</summary>
@@ -225,6 +252,10 @@ internal static class SimpleActions
 
     private static string Get(IReadOnlyDictionary<string, string> values, string key) =>
         values.TryGetValue(key, out string? value) ? (value ?? "").Trim() : "";
+
+    /// <summary>原样取值（数据文本末尾的换行有意义，别 Trim）。</summary>
+    private static string Raw(IReadOnlyDictionary<string, string> values, string key) =>
+        values.TryGetValue(key, out string? value) ? value ?? "" : "";
 
     private static string Or(string value, string fallback) => value.Length > 0 ? value : fallback;
 

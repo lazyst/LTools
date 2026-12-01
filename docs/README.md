@@ -22,7 +22,7 @@
 | 参数表单、取值来源、可见性、参数对话框 | [params.md](params.md) |
 | 并发运行、输入闸、停止热键、日志与历史 | [runtime.md](runtime.md) |
 | CapsLock、钩子、热键、生效范围 | [hotkeys.md](hotkeys.md) |
-| 键鼠宏：录制、回放、存储 | [macros.md](macros.md) |
+| 键鼠回放：录制、回放、数据存哪 | [macros.md](macros.md) |
 | 自动触发：事件源、Cron、安全 | [triggers.md](triggers.md) |
 | 内置功能目录（面板 / 快捷键 / 悬浮的入口） | [builtin.md](builtin.md) |
 | 超级面板、场景、暂存区、复制粘贴、简单动作 | [panel.md](panel.md) |

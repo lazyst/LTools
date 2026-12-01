@@ -44,10 +44,10 @@ internal sealed class ActionValidationResult
 /// <para>
 /// 规则来自 <see cref="UnitSpec"/> 的机器可读元数据（不是另写一份 YAML）：未知动作单元 / 未知参数、
 /// 必填缺失（只对 <see cref="VisibleWhen"/> 判定为可见的参数，与引擎 / 参数对话框同一条规则）、
-/// 字面量类型、枚举值、变量引用、条件运算符 / 正则、子动作与宏引用、预算。
+/// 字面量类型、枚举值、变量引用、条件运算符 / 正则、子动作引用、键鼠回放数据、预算。
 /// </para>
 /// <para>
-/// 校验器<b>不执行</b>动作，也不做会阻塞的事（宏 / 子动作只读文件）。
+/// 校验器<b>不执行</b>动作，也不做会阻塞的事（子动作只读文件）。
 /// </para>
 /// </remarks>
 internal static class ActionValidator
@@ -727,18 +727,24 @@ internal static class ActionValidator
 
         if (step.Unit.Equals("input.macro", StringComparison.OrdinalIgnoreCase))
         {
-            string? id = ProgramWalker.LiteralText(step, "macroId")?.Trim();
-            if (string.IsNullOrEmpty(id))
+            // 录制数据内联在这一步里：没有数据就跑不了（组合动作里新加的那一步最容易漏录）。
+            string? data = ProgramWalker.LiteralText(step, "data");
+            if (string.IsNullOrEmpty(data))
             {
-                if (step.In.ContainsKey("macroId"))
-                    issues.Add(new ActionIssue($"{path}/in/macroId", label, step.Unit, "macroId",
-                        "宏 id 不是字面量，静态校验不了", IssueSeverity.warning));
+                if (step.In.ContainsKey("data"))
+                    issues.Add(new ActionIssue($"{path}/in/data", label, step.Unit, "data",
+                        "录制数据不是字面量，静态校验不了", IssueSeverity.warning));
+                else
+                    issues.Add(new ActionIssue($"{path}/in/data", label, step.Unit, "data",
+                        "还没有录制数据：在编辑器里点「录制」，或从别的键鼠回放复制一份",
+                        IssueSeverity.error));
                 return;
             }
 
-            if (MacroStore.Load(id) == null)
-                issues.Add(new ActionIssue($"{path}/in/macroId", label, step.Unit, "macroId",
-                    $"宏不存在：{id}", IssueSeverity.error));
+            if (data.Length > MacroData.TooLargeChars)
+                issues.Add(new ActionIssue($"{path}/in/data", label, step.Unit, "data",
+                    $"这段录制约 {data.Length / 1024} KB，动作文件与历史都会很大；建议分两段录",
+                    IssueSeverity.warning));
         }
     }
 

@@ -44,20 +44,21 @@ internal static class MacroRecorder
     private static volatile bool _capsSwallowedDown;   // 录制中吞掉的 CapsLock 仍处于按下状态
     private static bool _stopScheduled;               // 达事件上限后只排一次 Stop（Gate 内读写）
 
-    // 录制目标：非空表示覆盖同一宏（「重新录制」）；null 表示新建宏。
-    private static string? _recordTargetId;
-    private static string? _recordName;          // 覆盖录制时保留原名称；null = 用默认时间戳名
+    // 这次录制给谁：新建一个键鼠回放动作，还是填进编辑器里那一步（见 MacroRecordTarget）。
+    // 编辑器用 ticket 认领结果：录制是进程内唯一的，窗口却可能不止一个。
+    private static MacroRecordTarget _target = MacroRecordTarget.Action;
+    private static string? _ticket;
 
     // —— 录制状态事件（供设置页 / 指示器同步）——
-    // 由 Raise / RaiseSaved 统一 Ui.Post 到主 UI 线程触发；宏保存完成事件来自后台线程，同样经 Post。
+    // 由 Raise / RaiseRecorded 统一 Ui.Post 到主 UI 线程触发。
     public static event Action? RecordingStarted;
     public static event Action? RecordingStopped;
 
     /// <summary>
-    /// 宏保存完成（后台线程触发）：参数是宏 Id。订阅方负责把它挂成动作并放进面板
-    /// （见 <see cref="MacroAction.Attach"/>）。
+    /// 录制完成（UI 线程触发）：带整段数据。订阅方按 <see cref="MacroRecordResult.Target"/> 分工——
+    /// 新建动作（<see cref="MacroRecordTarget.Action"/>）或填进编辑器那一步（<c>Step</c>）。
     /// </summary>
-    public static event Action<string>? MacroSaved;
+    public static event Action<MacroRecordResult>? Recorded;
 
     // 录制开始时的虚拟桌面矩形：回放换分辨率 / 换显示器布局时按比例缩放鼠标坐标。
     private static int _deskLeft, _deskTop, _deskWidth, _deskHeight;
@@ -106,15 +107,15 @@ internal static class MacroRecorder
     public static void Start() => Start(0);
 
     /// <summary>开始录制；<paramref name="rawTime"/> 为热键事件的钩子时间（保留触发前的等待时长）。</summary>
-    public static void Start(uint rawTime) => StartCore(rawTime, null, null);
+    public static void Start(uint rawTime) => StartCore(rawTime, MacroRecordTarget.Action, null);
 
     /// <summary>
-    /// 开始录制并覆盖已有宏（「重新录制」）：<paramref name="targetId"/> 非空时沿用同一个宏，
-    /// 事件文件整体替换，宏动作不用重建（面板 / 快捷键上的引用保持有效）。
+    /// 开始录制，结果交给编辑器里那一步（「录制 / 重新录制」）：<paramref name="ticket"/> 原样带回，
+    /// 让发起的那一个编辑器认领数据；不新建动作。
     /// </summary>
-    public static void StartInto(string targetId, string? name) => StartCore(0, targetId, name);
+    public static void StartForStep(string? ticket) => StartCore(0, MacroRecordTarget.Step, ticket);
 
-    private static void StartCore(uint rawTime, string? targetId, string? name)
+    private static void StartCore(uint rawTime, MacroRecordTarget target, string? ticket)
     {
         if (_recording) return;
 
@@ -122,12 +123,12 @@ internal static class MacroRecorder
         // TrayService / ToastService 都是「任意线程可调、内部自派发」，钩子线程也能直接调。
         if (!MacroSettings.Enabled)
         {
-            TrayService.Notify("键鼠宏已停用，无法录制（在设置 → 键鼠宏里打开）");
+            TrayService.Notify("键鼠回放已停用，无法录制（在设置 → 键鼠回放里打开）");
             return;
         }
         if (MacroPlayer.IsPlaying)
         {
-            TrayService.Notify("宏正在回放，无法开始录制");
+            TrayService.Notify("键鼠回放正在运行，无法开始录制");
             return;
         }
         if (AutomationRunner.IsRunning)
@@ -137,7 +138,7 @@ internal static class MacroRecorder
         }
         if (GuideRecorder.IsRecording)
         {
-            TrayService.Notify("正在录制操作指南，无法开始录制键鼠宏");
+            TrayService.Notify("正在录制操作指南，无法开始录制键鼠回放");
             return;
         }
 
@@ -149,8 +150,8 @@ internal static class MacroRecorder
             _downKeys.Clear();
             _downButtons.Clear();
             _capsSwallowedDown = false;
-            _recordTargetId = string.IsNullOrWhiteSpace(targetId) ? null : targetId;
-            _recordName = string.IsNullOrWhiteSpace(name) ? null : name;
+            _target = target;
+            _ticket = ticket;
             // 以热键事件的系统 tick 作为零点：录制开始后到第一个输入的停顿也会被回放。
             _startRaw = rawTime != 0 ? rawTime : unchecked((uint)Environment.TickCount);
             _lastEventMs = 0;
@@ -168,8 +169,10 @@ internal static class MacroRecorder
 
         // 兜底停止通道：系统级热键要碰 HwndSource，必须回 UI 线程注册。
         Ui.Post(MacroHotkey.Register);
-        Trace($"start target={targetId ?? "-"}");
-        AppLog.Info("Macro", $"开始录制（{(string.IsNullOrEmpty(targetId) ? "新建" : "覆盖 " + targetId)}）");
+        Trace($"start target={target}");
+        AppLog.Info("Macro", target == MacroRecordTarget.Step
+            ? "开始录制（填进编辑器那一步）"
+            : "开始录制（新建键鼠回放动作）");
 
         // 创建窗口可能触发 WPF 首帧初始化，放到消息泵之后，避免占用钩子回调。
         // 同时清掉可能残留的右键长按手势状态：录制期间钩子透明，这些待处理状态
@@ -185,20 +188,21 @@ internal static class MacroRecorder
         Raise(RecordingStarted);
     }
 
-    /// <summary>停止录制：补齐未释放的键/鼠标键，快照后自动命名并保存（不弹命名框）。</summary>
+    /// <summary>停止录制：补齐未释放的键/鼠标键，快照后交给订阅方（不弹命名框、不落文件）。</summary>
     /// <param name="force">跳过开录防抖（会话结束等必须收尾的场景）。</param>
     /// <remarks>
     /// 阶段 2：可能被 UI 线程（托盘 / 设置页）或钩子线程（录制热键 / 事件上限）同时调用。
     /// <see cref="Gate"/> 内只做「翻状态 + 补齐 + 拷快照」，与钩子线程的 ObserveKey/ObserveMouse
-    /// 严格串行；日志、UI 副作用、生命周期事件、后台落盘全部移到锁外，且 WPF 副作用走
+    /// 严格串行；日志、UI 副作用、生命周期事件全部移到锁外，且 WPF 副作用走
     /// <see cref="Ui.Post"/> 只排队不等待，绝不占用钩子回调。
     /// </remarks>
     public static void Stop(bool force = false)
     {
         if (!_recording) return;
 
-        MacroDto? snapshot = null;
-        string? targetId = null;
+        MacroData? snapshot = null;
+        MacroRecordTarget target = MacroRecordTarget.Action;
+        string? ticket = null;
         int elapsedMs, eventCount;
         bool debounced;
 
@@ -225,18 +229,15 @@ internal static class MacroRecorder
                 _downButtons.Clear();
 
                 eventCount = _events.Count;
-                targetId = _recordTargetId;
-                string? recordName = _recordName;
-                _recordTargetId = null;
-                _recordName = null;
+                target = _target;
+                ticket = _ticket;
+                _target = MacroRecordTarget.Action;
+                _ticket = null;
 
                 if (eventCount > 0)
                 {
-                    snapshot = new MacroDto
+                    snapshot = new MacroData
                     {
-                        Id = "",   // Id 在后台落盘线程生成（避免在钩子回调里做 File.Exists）
-                        Name = recordName ?? ("录制 " + DateTime.Now.ToString("MM-dd HH:mm:ss")),
-                        CreatedAt = DateTime.Now.ToString("O"),
                         DurationMs = closeAt,
                         DesktopLeft = _deskLeft,
                         DesktopTop = _deskTop,
@@ -255,7 +256,7 @@ internal static class MacroRecorder
             return;
         }
 
-        // ↓ 锁外：日志 / UI 副作用 / 事件 / 后台落盘，都不占用钩子回调。
+        // ↓ 锁外：日志 / UI 副作用 / 事件，都不占用钩子回调。
         Trace($"stop elapsed={elapsedMs} events={eventCount} force={force}\n{ShortStack()}");
         AppLog.Info("Macro", $"停止录制 · {elapsedMs} ms · {eventCount} 个事件");
 
@@ -266,31 +267,17 @@ internal static class MacroRecorder
 
         if (snapshot == null)
         {
-            TrayService.Notify("宏录制已停止：没有录制到内容");
+            TrayService.Notify("录制已停止：没有录制到内容");
             return;
         }
 
-        Task.Run(() =>
-        {
-            try
-            {
-                snapshot.Id = string.IsNullOrEmpty(targetId) ? MacroStore.NewId() : targetId;
-                MacroStore.Save(snapshot);
-                AppLog.Info("Macro", $"宏已保存「{snapshot.Name}」({snapshot.Id}) · {snapshot.Events.Count} 个事件");
-                RaiseSaved(snapshot.Id);   // 同样经 Ui.Post 回 UI 线程
-            }
-            catch (Exception ex)
-            {
-                AppLog.Error("Macro", "宏保存失败", ex);
-                CrashLog.Write("MacroRecorder.Save", ex);
-                ToastService.Show("宏保存失败，详见崩溃日志", "键鼠宏", ToastService.LongMs, ToastKind.error);
-            }
-        });
+        AppLog.Info("Macro", $"录制完成 · {snapshot.Events.Count} 个事件 · 时长 {snapshot.DurationMs} ms");
+        RaiseRecorded(new MacroRecordResult(snapshot, target, ticket));
     }
 
     /// <summary>
     /// 钩子回调内调用：识别录制热键。命中返回 true（吞掉该键），未命中返回 false。
-    /// 录制中是「停止」；没录制时是「开始录一个新宏」。两条都只在 <see cref="MacroSettings.Enabled"/>
+    /// 录制中是「停止」；没录制时是「开始录一段新的键鼠回放」。两条都只在 <see cref="MacroSettings.Enabled"/>
     /// 打开、且没有宏在回放 / 动作在运行时才认。
     /// </summary>
     public static bool HandleHotkey(ushort vk, bool isDown, bool isUp, uint rawTime)
@@ -314,9 +301,9 @@ internal static class MacroRecorder
             if (!_recordHotkeyDown && ModifiersDown(MacroSettings.RecordHotkeyModifiers))
             {
                 _recordHotkeyDown = true;
-                // 录制中 → 停止；否则新建一个宏。
+                // 录制中 → 停止；否则新建一段录制。
                 if (_recording) Stop();
-                else StartCore(rawTime, null, null);
+                else StartCore(rawTime, MacroRecordTarget.Action, null);
             }
             return _recordHotkeyDown;   // 已锁存：吞掉自动重复
         }
@@ -500,15 +487,15 @@ internal static class MacroRecorder
         });
     }
 
-    private static void RaiseSaved(string id)
+    private static void RaiseRecorded(MacroRecordResult result)
     {
-        var evt = MacroSaved;
+        var evt = Recorded;
         if (evt == null) return;
         Ui.Post(() =>
         {
-            foreach (Action<string> h in evt.GetInvocationList())
+            foreach (Action<MacroRecordResult> h in evt.GetInvocationList())
             {
-                try { h(id); } catch (Exception ex) { CrashLog.Write("MacroRecorder.MacroSaved", ex); }
+                try { h(result); } catch (Exception ex) { CrashLog.Write("MacroRecorder.Recorded", ex); }
             }
         });
     }

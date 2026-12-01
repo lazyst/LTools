@@ -17,7 +17,7 @@ new InputSpec("timeoutMs", "最多等待", ValueKind.number, InputEditor.number,
 `Raw` / `Description` / `Advanced` / `Pickers` / `OptionParams`。
 
 - `Editor` 决定控件：text / multiline / code / number / boolean / enumList / file / folder / image / key / flags /
-  macro / region / variable …
+  macroData / region / variable …
 - `Advanced: true` 的参数收进「▸ 高级参数（N）」；**超时这类用户必须看见的不要设 Advanced**。
 - `Description` 是输入框下方的「该填什么」；没写时由 `InputHint` 按类型给默认说明。下拉与开关默认不挂说明。
 

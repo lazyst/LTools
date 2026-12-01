@@ -33,5 +33,3 @@ public sealed class CursorUnit : IStepUnit
         ctx.SetOutput("value", UnitValues.Point(point.X, point.Y));
     }
 }
-
-/// <summary>回放录制的键鼠宏。</summary>

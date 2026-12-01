@@ -319,8 +319,8 @@ internal static class ImageLibrary
     /// <summary>
     /// 按引用回收程序生成的截图：删除不被任何找图 / 变量赋值 / 条件 / 循环条件引用的 <c>shot-*.png</c>。
     ///
-    /// 与 <see cref="MacroStore.CollectGarbage"/> 同一套思路（引用来自所有动作，含组合里的嵌套节点与
-    /// 旧 Steps），在「启动」「删除动作」与「每次流程运行开始时」各跑一次。只扫 <see cref="Dir"/>，
+    /// 引用来自所有动作（含组合里的嵌套节点与旧 Steps），
+    /// 在「启动」「删除动作」与「每次流程运行开始时」各跑一次。只扫 <see cref="Dir"/>，
     /// 用户素材目录 <see cref="UserDir"/> 整个不在回收范围内；<see cref="Dir"/> 里也仍按
     /// <see cref="ShotPrefix"/> 过滤，避免误删用户以前直接放在 images 下的图。
     /// </summary>

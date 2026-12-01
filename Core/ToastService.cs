@@ -105,7 +105,7 @@ internal static class ToastService
     /// <param name="durationMs">≤ 0 = 不自动关闭；**内部调用一律用 <see cref="DefaultDurationMs"/> / <see cref="LongMs"/>**，别传 0。</param>
     /// <param name="key">去重键：同一个键的提示就地更新并累计次数。</param>
     /// <param name="onClick">底部主操作按钮执行什么（例如打开运行记录）。<b>正文点击不会执行它</b>。</param>
-    /// <param name="actionText">主操作按钮上的文字（「查看日志」「打开键鼠宏设置」…）；为空用「查看详情」。</param>
+    /// <param name="actionText">主操作按钮上的文字（「查看日志」「打开键鼠回放设置」…）；为空用「查看详情」。</param>
     public static void Show(string text, string? title, int durationMs, ToastKind kind,
         string? key = null, Action? onClick = null, string? actionText = null,
         ToastPosition position = ToastPosition.bottomRight)

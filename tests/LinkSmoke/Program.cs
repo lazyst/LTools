@@ -19,6 +19,9 @@ internal static class Program
 {
     private sealed record Echo(string Text);
 
+    /// <summary>假执行器录出来的数据：两个事件，够断言「解得回来」。</summary>
+    private const string SmokeMacroData = "v1 100 0,0,1920,1080\n0 0 65 0 0 0 0\n40 1 65 0 0 0 0\n";
+
     private static int _pass, _fail;
     private static readonly ConcurrentQueue<string> _serverEvents = new();
     private static readonly ConcurrentQueue<string> _clientEvents = new();
@@ -153,9 +156,6 @@ internal static class Program
         var runDone = new TaskCompletionSource<RunDoneEvent>(TaskCreationOptions.RunContinuationsAsynchronously);
         var added = new TaskCompletionSource<ActionDto>(TaskCreationOptions.RunContinuationsAsynchronously);
         var macroStarted = new TaskCompletionSource<MacroRecordRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var macroPlayRequest = new TaskCompletionSource<MacroPlayRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var macroRenamed = new TaskCompletionSource<MacroRenameRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var macroDeleted = new TaskCompletionSource<MacroDeleteRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
         var mcpApplied = new TaskCompletionSource<McpApplyRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
         var opsSeen = new ConcurrentQueue<ActionOpRequest>();
         var autoSeen = new ConcurrentQueue<AppAutoStartRequest>();
@@ -202,7 +202,7 @@ internal static class Program
                 if (message.Method == RunMethods.EventDone && message.Read<RunDoneEvent>() is { } done)
                     runDone.TrySetResult(done);
                 if (message.Method is MacroMethods.EventStarted or MacroMethods.EventStopped
-                    or MacroMethods.EventSaved or MacroMethods.EventPlayed)
+                    or MacroMethods.EventRecorded)
                     MacroBridge.OnEvent(message);
             });
         server.Start();
@@ -237,7 +237,8 @@ internal static class Program
                         return Task.FromResult(LinkMessage.Response(request, new RunProgramReply(true, null)));
                     }
 
-                    // 宏录制（宿主 → 执行器）：录制要钩子，生命周期按事件广播回来。
+                    // 录制（宿主 → 执行器）：钩子在执行器那侧；生命周期按事件广播回来，
+                    // 录完的数据带票号回给发起它的编辑器。
                     if (request.Method == MacroMethods.Record
                         && request.Read<MacroRecordRequest>() is { } macroRecord)
                     {
@@ -250,40 +251,16 @@ internal static class Program
                                 // 真实录制不会一开就停：留一点时间，测试才能看到「正在录制」这个中间态。
                                 await Task.Delay(150);
                                 await channel.NotifyAsync(MacroMethods.EventStopped);
-                                await channel.NotifyAsync(MacroMethods.EventSaved,
-                                    new MacroSavedEvent(macroRecord.Id ?? ""));
+                                await channel.NotifyAsync(MacroMethods.EventRecorded,
+                                    new MacroRecordedEvent(SmokeMacroData, macroRecord.Ticket ?? ""));
                             }
-                            catch (Exception ex) { Console.WriteLine("推宏录制事件失败：" + ex.Message); }
+                            catch (Exception ex) { Console.WriteLine("推录制事件失败：" + ex.Message); }
                         });
                         return Task.FromResult(LinkMessage.Response(request, new MacroRecordReply(true, null)));
                     }
 
-                    // 试放（宿主 → 执行器）：开始答复立刻回，跑完单独广播。
-                    if (request.Method == MacroMethods.Play
-                        && request.Read<MacroPlayRequest>() is { } macroPlay)
-                    {
-                        macroPlayRequest.TrySetResult(macroPlay);
-                        _ = Task.Run(async () =>
-                        {
-                            try { await channel.NotifyAsync(MacroMethods.EventPlayed, new MacroPlayEvent(null)); }
-                            catch (Exception ex) { Console.WriteLine("推试放事件失败：" + ex.Message); }
-                        });
-                        return Task.FromResult(LinkMessage.Response(request, new MacroPlayReply(true, null)));
-                    }
-
-                    // 宏改名 / 删宏（宿主 → 执行器）：要连带改动作，属主在执行器。
-                    if (request.Method == MacroMethods.Rename
-                        && request.Read<MacroRenameRequest>() is { } macroRename)
-                    {
-                        macroRenamed.TrySetResult(macroRename);
+                    if (request.Method == MacroMethods.Stop)
                         return Task.FromResult(LinkMessage.Response(request));
-                    }
-                    if (request.Method == MacroMethods.Delete
-                        && request.Read<MacroDeleteRequest>() is { } macroDelete)
-                    {
-                        macroDeleted.TrySetResult(macroDelete);
-                        return Task.FromResult(LinkMessage.Response(request, new MacroDeleteReply(2, null)));
-                    }
 
                     // AI 接入（宿主 → 执行器）：配置 / 服务 / 知识包都在执行器，宿主只发命令。
                     if (request.Method == McpMethods.Status)
@@ -370,8 +347,8 @@ internal static class Program
             // ---- 悬浮 / 宏 / 暂存区：宿主里也统一走 panel.op（不在宿主里碰钩子 / 悬浮窗 / staging）----
             Check("悬浮被接管", PanelHostBridge.TryActionOp(new ActionOpRequest(PanelOps.Float, Id: "01nothing")));
             Check("悬浮整组被接管", PanelHostBridge.TryActionOp(new ActionOpRequest(PanelOps.FloatGroup, GroupId: "g1")));
-            Check("试放宏被接管", PanelHostBridge.TryActionOp(new ActionOpRequest(PanelOps.ReplayMacro, Id: "m1")));
-            Check("录制宏被接管", PanelHostBridge.TryActionOp(new ActionOpRequest(PanelOps.RecordMacro, Id: "m1", Name: "报表宏")));
+            Check("试放键鼠回放被接管", PanelHostBridge.TryActionOp(new ActionOpRequest(PanelOps.ReplayMacro, Id: "a1")));
+            Check("录制键鼠回放被接管", PanelHostBridge.TryActionOp(new ActionOpRequest(PanelOps.RecordMacro)));
             Check("在暂存区编辑被接管", PanelHostBridge.TryActionOp(new ActionOpRequest(PanelOps.EditInStash, Id: "01nothing")));
             Check("暂存区打开草稿被接管", PanelHostBridge.TryActionOp(new ActionOpRequest(PanelOps.StashOpen, Id: "d1")));
             Check("暂存区试运行被接管", PanelHostBridge.TryActionOp(new ActionOpRequest(PanelOps.StashRun, Id: "d1")));
@@ -397,8 +374,8 @@ internal static class Program
                         PanelOps.StashDelete, PanelOps.StashClear, PanelOps.FloatCloseAll,
                     }.OrderBy(s => s, StringComparer.Ordinal)),
                 string.Join(",", seen));
-            Check("宏 Id / 名字原样",
-                opsSeen.Any(o => o.Op == PanelOps.RecordMacro && o.Id == "m1" && o.Name == "报表宏"));
+            Check("试放的动作原样",
+                opsSeen.Any(o => o.Op == PanelOps.ReplayMacro && o.Id == "a1"));
             Check("采纳方式原样",
                 opsSeen.Any(o => o.Op == PanelOps.StashPromote && o.Id == "d1" && o.Kind == "replace"));
 
@@ -505,22 +482,24 @@ internal static class Program
                 && runDone.Task.IsCompletedSuccessfully && runDone.Task.Result.Token == "t9",
                 ReferenceEquals(runDoneArrived, runDone.Task) ? null : "2 秒内没收到");
 
-            // 宏录制：编辑器在宿主里，录制要在执行器（钩子那侧）做，生命周期按事件广播回来。
+            // 键鼠回放录制：编辑器在宿主里，录制要在执行器（钩子那侧）做，
+            // 生命周期按事件广播回来，录完的数据带票号回给发起的那一步。
             MacroBridge.Attach(server);
             var macroRecordingStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var macroStopped = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var macroSaved = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var macroRecorded = new TaskCompletionSource<MacroRecordResult>(TaskCreationOptions.RunContinuationsAsynchronously);
             MacroBridge.Started += () => macroRecordingStarted.TrySetResult(true);
             MacroBridge.Stopped += () => macroStopped.TrySetResult(true);
-            MacroBridge.Saved += id => macroSaved.TrySetResult(id);
+            MacroBridge.Recorded += result => macroRecorded.TrySetResult(result);
 
-            bool macroOk = MacroBridge.StartInto("m1", "冒烟宏", out string? macroError);
-            Check("宏录制请求送到了执行器", macroOk, macroError);
+            bool macroOk = MacroBridge.StartForStep("t1", out string? macroError);
+            Check("录制请求送到了执行器", macroOk, macroError);
             Check("宿主记着「正在录制」", MacroBridge.IsRecording);
 
             Task macroStartDone = await Task.WhenAny(macroStarted.Task, Task.Delay(2000));
-            Check("执行器收到宏 Id / 名字", ReferenceEquals(macroStartDone, macroStarted.Task)
-                && macroStarted.Task.Result.Id == "m1" && macroStarted.Task.Result.Name == "冒烟宏",
+            Check("执行器收到目标与票号", ReferenceEquals(macroStartDone, macroStarted.Task)
+                && macroStarted.Task.Result.Target == MacroRecordTargetText.Step
+                && macroStarted.Task.Result.Ticket == "t1",
                 ReferenceEquals(macroStartDone, macroStarted.Task) ? null : "2 秒内没收到");
 
             Task macroBegan = await Task.WhenAny(macroRecordingStarted.Task, Task.Delay(2000));
@@ -532,45 +511,17 @@ internal static class Program
                 ReferenceEquals(macroStopDone, macroStopped.Task) ? null : "2 秒内没收到");
             Check("结束之后不再算录制中", !MacroBridge.IsRecording);
 
-            Task macroSavedDone = await Task.WhenAny(macroSaved.Task, Task.Delay(2000));
-            Check("宏已保存通知回来了", ReferenceEquals(macroSavedDone, macroSaved.Task)
-                && macroSaved.Task.Result == "m1",
-                ReferenceEquals(macroSavedDone, macroSaved.Task) ? null : "2 秒内没收到");
+            Task recordedDone = await Task.WhenAny(macroRecorded.Task, Task.Delay(2000));
+            Check("录制数据带票号回来了", ReferenceEquals(recordedDone, macroRecorded.Task)
+                && macroRecorded.Task.Result.Ticket == "t1"
+                && macroRecorded.Task.Result.Target == MacroRecordTarget.Step,
+                ReferenceEquals(recordedDone, macroRecorded.Task) ? null : "2 秒内没收到");
+            Check("录制数据解得开（2 个事件）",
+                macroRecorded.Task.IsCompletedSuccessfully && macroRecorded.Task.Result.Data.Events.Count == 2,
+                macroRecorded.Task.IsCompletedSuccessfully ? macroRecorded.Task.Result.Data.Events.Count.ToString() : null);
 
-            // 试放：开始答复立刻回，跑完单独广播（窗口据此恢复显示）。
-            var macroPlayed = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
-            MacroBridge.Played += error => macroPlayed.TrySetResult(error);
-
-            bool playOk = MacroBridge.Play("m1", out string? playError);
-            Check("试放请求送到了执行器", playOk, playError);
-
-            Task playReqDone = await Task.WhenAny(macroPlayRequest.Task, Task.Delay(2000));
-            Check("执行器收到要试放的宏", ReferenceEquals(playReqDone, macroPlayRequest.Task)
-                && macroPlayRequest.Task.Result.Id == "m1",
-                ReferenceEquals(playReqDone, macroPlayRequest.Task) ? null : "2 秒内没收到");
-
-            Task playedDone = await Task.WhenAny(macroPlayed.Task, Task.Delay(2000));
-            Check("试放结束通知回来了", ReferenceEquals(playedDone, macroPlayed.Task)
-                && macroPlayed.Task.Result == null,
-                ReferenceEquals(playedDone, macroPlayed.Task) ? null : "2 秒内没收到");
-
-            // 改名 / 删宏：会连带改动作，内容属主是执行器。
-            bool renameOk = MacroBridge.Rename("m1", "冒烟宏改名", out string? renameError);
-            Check("宏改名请求送到了执行器", renameOk, renameError);
-
-            Task renamedDone = await Task.WhenAny(macroRenamed.Task, Task.Delay(2000));
-            Check("执行器收到新名字", ReferenceEquals(renamedDone, macroRenamed.Task)
-                && macroRenamed.Task.Result.Name == "冒烟宏改名",
-                ReferenceEquals(renamedDone, macroRenamed.Task) ? null : "2 秒内没收到");
-
-            bool deleteOk = MacroBridge.Delete("m1", out int deletedActions, out string? deleteError);
-            Check("删宏请求送到了执行器", deleteOk, deleteError);
-            Check("删宏答复带上一起删掉的动作数", deleteOk && deletedActions == 2, deletedActions.ToString());
-
-            Task deletedDone = await Task.WhenAny(macroDeleted.Task, Task.Delay(2000));
-            Check("执行器收到要删的宏", ReferenceEquals(deletedDone, macroDeleted.Task)
-                && macroDeleted.Task.Result.Id == "m1",
-                ReferenceEquals(deletedDone, macroDeleted.Task) ? null : "2 秒内没收到");
+            // 关编辑器时的兜底：结束录制不该抛（没在录也只是发一条空命令）。
+            MacroBridge.Stop();
 
             // AI 接入：MCP 服务 / ai/ 只有执行器一个写者，宿主看状态、存四项、重置令牌、重建知识包。
             McpBridge.Attach(server);

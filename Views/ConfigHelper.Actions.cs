@@ -32,7 +32,7 @@ public partial class ConfigHelperWindow
 
     /// <summary>
     /// 数据真变时重建全量行 + 「引用位置」下拉，再投影一次。
-    /// 建行很贵（<see cref="ActionReferenceIndex.DescribeAll"/> 扫全部场景分组 + 宏摘要 + 步骤数），
+    /// 建行很贵（<see cref="ActionReferenceIndex.DescribeAll"/> 扫全部场景分组 + 键鼠回放摘要 + 步骤数），
     /// 所以搜索 / 下拉切换只走 <see cref="ApplyActionFilter"/>，不重新建行、不读配置。
     /// </summary>
     private void PopulateActions()

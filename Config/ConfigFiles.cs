@@ -206,7 +206,7 @@ public sealed class FloatingFile
     public FloatingConfig? Floating { get; set; }
 }
 
-/// <summary><c>config/macros.json</c>：宏设置 + 元数据（事件本体在 <c>macros/&lt;id&gt;.json</c>）。</summary>
+/// <summary><c>config/macros.json</c>：键鼠回放的录制 / 回放设置。</summary>
 public sealed class MacroFile
 {
     public int SchemaVersion { get; set; } = ConfigBundle.SchemaVersion;

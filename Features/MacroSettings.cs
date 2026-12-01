@@ -53,21 +53,21 @@ internal static class MacroSettings
 
     /// <summary>
     /// 停止运行热键（宏回放与动作自动化共用同一个值；只在运行期间占用）。
-    /// 改的是「运行中怎么停」，不是宏专属设置——宏设置页只是它的唯一写入口。
+    /// 改的是「运行中怎么停」，不是键鼠回放专属设置——「键鼠回放」设置页只是它的唯一写入口。
     /// </summary>
     public static string PlaybackStopHotkey { get; private set; } = DefaultPlaybackStopHotkey;
 
-    /// <summary>回放前倒计时的全局默认值（ms，0 = 立即回放；宏元数据未设置时使用）。</summary>
+    /// <summary>回放前倒计时的全局默认值（ms，0 = 立即回放；录制时写进新步骤）。</summary>
     public static int PlaybackCountdownMs { get; private set; }
 
-    /// <summary>默认回放速度倍率（宏未设置专属速度时使用）。double 不能标 volatile，且只在回放后台线程读。</summary>
+    /// <summary>默认回放速度倍率（录制时写进新步骤）。double 不能标 volatile，且只在回放后台线程读。</summary>
     public static double DefaultSpeed { get; private set; } = 1.0;
 
-    /// <summary>默认回放循环次数（宏未单独设置时使用，1–99）。</summary>
+    /// <summary>默认回放循环次数（录制时写进新步骤，1–99）。</summary>
     public static int PlayLoops { get; private set; } = 1;
 
     private static volatile int _playbackContent;   // MacroPlaybackContent（volatile 字段不能是枚举，按 int 存）
-    /// <summary>回放内容的全局默认值（宏未单独设置时使用）。</summary>
+    /// <summary>回放内容的全局默认值（录制时写进新步骤）。</summary>
     public static MacroPlaybackContent PlaybackContent => (MacroPlaybackContent)_playbackContent;
 
     public static string RecordHotkeyDisplay => FormatHotkey(RecordHotkey);
@@ -122,7 +122,7 @@ internal static class MacroSettings
 
     /// <summary>
     /// 只写 <c>configs/macros.json</c> 的全局设置，然后立刻重载运行期缓存（钩子下一次按键就是新值）。
-    /// 「键鼠宏 → 设置」与「热键 → 键鼠宏」共用这一份写入口，别再各写一遍。
+    /// 「键鼠回放 → 设置」与「热键 → 键鼠回放」共用这一份写入口，别再各写一遍。
     /// </summary>
     public static void SaveAndReload(Action<MacroConfig> change)
     {

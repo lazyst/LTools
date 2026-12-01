@@ -132,10 +132,10 @@ public partial class ConfigHelperWindow
         if (Page_LogsRecent.Visibility == Visibility.Visible) RefreshLogPreview();
     }
 
-    /// <summary>「停止运行热键」只有一个写入口（键鼠宏 → 设置）；这里只负责跳过去。</summary>
+    /// <summary>「停止运行热键」只有一个写入口（键鼠回放 → 设置）；这里只负责跳过去。</summary>
     private void OpenStopHotkeySettings_Click(object sender, RoutedEventArgs e)
     {
-        // 停止运行热键已搬到「热键 → 键鼠宏」（与录制热键同一页），别再跳「键鼠宏 → 设置」。
+        // 停止运行热键已搬到「热键 → 键鼠回放」（与录制热键同一页），别再跳「键鼠回放 → 设置」。
         SelectNavItem("hotkeys-macro");
         ApplyNavPage("hotkeys-macro");
     }
@@ -361,7 +361,7 @@ public partial class ConfigHelperWindow
 
         int bindings = cfg.Hotkeys.Groups.Sum(g => g.Bindings.Count);
         sb.AppendLine($"- 配置：动作 {cfg.Actions.Count} · 热键 {cfg.Hotkeys.Groups.Count} 组 / {bindings} 条 · " +
-                      $"宏 {cfg.Macros.Items.Count} · 草稿 {DraftStore.List().Count}");
+                      $"草稿 {DraftStore.List().Count}");
         sb.AppendLine();
 
         // 失败报告的头部就是「时间 / 运行 / 动作 / 位置 / 错误 / 步数」，取前几行足够。

@@ -46,10 +46,6 @@ public partial class ConfigHelperWindow
     private void NavAi_MouseUp(object sender, MouseButtonEventArgs e) =>
         ToggleNavGroup(FamilyAi);
 
-    /// <summary>「键鼠宏」父项点击：已在该分组里时 = 展开 / 收起。</summary>
-    private void NavMacros_MouseUp(object sender, MouseButtonEventArgs e) =>
-        ToggleNavGroup(FamilyMacros);
-
     /// <summary>「运行日志」父项点击：已在该分组里时 = 展开 / 收起。</summary>
     private void NavLogs_MouseUp(object sender, MouseButtonEventArgs e) =>
         ToggleNavGroup(FamilyLogs);
@@ -87,17 +83,15 @@ public partial class ConfigHelperWindow
         NavList.Children.OfType<RadioButton>()
             .Concat(SuperPanelSubNav.Children.OfType<RadioButton>())
             .Concat(AiSubNav.Children.OfType<RadioButton>())
-            .Concat(MacrosSubNav.Children.OfType<RadioButton>())
             .Concat(CaptureSubNav.Children.OfType<RadioButton>())
             .Concat(HotkeysSubNav.Children.OfType<RadioButton>())
             .Concat(LogsSubNav.Children.OfType<RadioButton>());
 
-    // 六个分组共用一套机制：下面四张表把 family 映射到各自的父项 / 下拉容器 / 箭头，
+    // 五个分组共用一套机制：下面四张表把 family 映射到各自的父项 / 下拉容器 / 箭头，
     // 新增分组只加行，别再写 family == FamilyAi ? A : B 这种二元判断（第三组起就会落到 superpanel 上）。
     private RadioButton NavGroupItem(string family) => family switch
     {
         FamilyAi => NavAi,
-        FamilyMacros => NavMacros,
         FamilyLogs => NavLogs,
         FamilyCapture => NavCapture,
         FamilyHotkeys => NavHotkeys,
@@ -107,7 +101,6 @@ public partial class ConfigHelperWindow
     private StackPanel NavGroupPanel(string family) => family switch
     {
         FamilyAi => AiSubNav,
-        FamilyMacros => MacrosSubNav,
         FamilyLogs => LogsSubNav,
         FamilyCapture => CaptureSubNav,
         FamilyHotkeys => HotkeysSubNav,
@@ -117,7 +110,6 @@ public partial class ConfigHelperWindow
     private Border NavGroupHost(string family) => family switch
     {
         FamilyAi => AiSubNavHost,
-        FamilyMacros => MacrosSubNavHost,
         FamilyLogs => LogsSubNavHost,
         FamilyCapture => CaptureSubNavHost,
         FamilyHotkeys => HotkeysSubNavHost,
@@ -127,7 +119,6 @@ public partial class ConfigHelperWindow
     private TextBlock NavGroupChevron(string family) => family switch
     {
         FamilyAi => NavAiChevron,
-        FamilyMacros => NavMacrosChevron,
         FamilyLogs => NavLogsChevron,
         FamilyCapture => NavCaptureChevron,
         FamilyHotkeys => NavHotkeysChevron,
@@ -139,7 +130,6 @@ public partial class ConfigHelperWindow
     {
         "superpanel" or "superpanel-general" or "superpanel-scenes" or "superpanel-blocked" => FamilySuperPanel,
         "ai" or "ai-connect" or "ai-audit" => FamilyAi,
-        "macros" or "macros-list" or "macros-settings" => FamilyMacros,
         "capture" or "capture-general" or "capture-behavior" or "capture-drawing"
             or "capture-overlay" or "capture-pin" or "capture-record"
             or "capture-history" or "capture-output" => FamilyCapture,
@@ -156,8 +146,6 @@ public partial class ConfigHelperWindow
         (FamilySuperPanel, _) => "general",
         (FamilyAi, "ai-audit") => "audit",
         (FamilyAi, _) => "connect",
-        (FamilyMacros, "macros-settings") => "settings",
-        (FamilyMacros, _) => "list",
         (FamilyLogs, "logs-recent") => "recent",
         (FamilyLogs, "logs-history") => "history",
         (FamilyCapture, "capture-behavior") => "behavior",
@@ -177,7 +165,6 @@ public partial class ConfigHelperWindow
     private static string NavTagOf(string family, string page) => family switch
     {
         FamilyAi => "ai-" + page,
-        FamilyMacros => "macros-" + page,
         FamilyLogs => "logs-" + page,
         FamilyCapture => "capture-" + page,
         FamilyHotkeys => "hotkeys-" + page,
@@ -193,7 +180,6 @@ public partial class ConfigHelperWindow
     private static string DefaultSubPage(string family) => family switch
     {
         FamilyAi => "connect",
-        FamilyMacros => "list",
         FamilyLogs => "settings",
         FamilyCapture => "general",
         FamilyHotkeys => "groups",
@@ -213,7 +199,7 @@ public partial class ConfigHelperWindow
     /// <summary>一级导航的 tag（与 <c>ConfigHelper.xaml</c> 的 RadioButton 一一对应；五个父项不在此表）。</summary>
     private static readonly HashSet<string> FirstLevelNav = new(StringComparer.Ordinal)
     {
-        "general", "actions", "subactions", "guides", "ocr", "triggers", "terminals", "backup",
+        "general", "actions", "subactions", "guides", "ocr", "macros", "triggers", "terminals", "backup",
     };
 
     /// <summary>把某个二级下拉设为展开 / 收起，并记住这个状态。</summary>
@@ -408,7 +394,6 @@ public partial class ConfigHelperWindow
         string page = family == null ? "" : SubPageOf(family, tag);
         bool superPanel = family == FamilySuperPanel;
         bool ai = family == FamilyAi;
-        bool macros = family == FamilyMacros;
         bool logs = family == FamilyLogs;
         bool capture = family == FamilyCapture;
         bool hotkeys = family == FamilyHotkeys;
@@ -417,7 +402,7 @@ public partial class ConfigHelperWindow
         Page_Actions.Visibility = tag == "actions" ? Visibility.Visible : Visibility.Collapsed;
         Host_SubActions.Visibility = tag == "subactions" ? Visibility.Visible : Visibility.Collapsed;
         Host_Guides.Visibility = tag == "guides" ? Visibility.Visible : Visibility.Collapsed;
-        // 「热键」三个同层子页：预设组（惰性 HotkeysView）/ 键鼠宏 / 截图热键
+        // 「热键」三个同层子页：预设组（惰性 HotkeysView）/ 键鼠回放 / 截图热键
         Host_Hotkeys.Visibility = hotkeys && page == "groups" ? Visibility.Visible : Visibility.Collapsed;
         Page_HotkeysMacro.Visibility = hotkeys && page == "macro" ? Visibility.Visible : Visibility.Collapsed;
         Page_HotkeysCapture.Visibility = hotkeys && page == "capture" ? Visibility.Visible : Visibility.Collapsed;
@@ -432,7 +417,7 @@ public partial class ConfigHelperWindow
         Page_CaptureRecord.Visibility = capture && page == "record" ? Visibility.Visible : Visibility.Collapsed;
         Page_CaptureHistory.Visibility = capture && page == "history" ? Visibility.Visible : Visibility.Collapsed;
         Page_Output.Visibility = capture && page == "output" ? Visibility.Visible : Visibility.Collapsed;
-        Host_Macros.Visibility = macros ? Visibility.Visible : Visibility.Collapsed;
+        Host_Macros.Visibility = tag == "macros" ? Visibility.Visible : Visibility.Collapsed;
         Host_Triggers.Visibility = tag == "triggers" ? Visibility.Visible : Visibility.Collapsed;
         Host_SuperPanel.Visibility = superPanel ? Visibility.Visible : Visibility.Collapsed;
         Page_Terminals.Visibility = tag == "terminals" ? Visibility.Visible : Visibility.Collapsed;
@@ -449,8 +434,8 @@ public partial class ConfigHelperWindow
         // 诊断采样：单个 tag 的整次切页（含惰性建页 / Reload / 动画注册）
         using var perfSeg = PerfProbe.Measure("nav:" + tag);
 
-        // 父项（superpanel / ai / macros / capture / logs / hotkeys）落到该分组上次所在的子页
-        if (tag is FamilySuperPanel or FamilyAi or FamilyMacros or FamilyLogs or FamilyCapture or FamilyHotkeys)
+        // 父项（superpanel / ai / capture / logs / hotkeys）落到该分组上次所在的子页
+        if (tag is FamilySuperPanel or FamilyAi or FamilyLogs or FamilyCapture or FamilyHotkeys)
             tag = NavTagOf(tag, _lastSubPage[tag]);
 
         _navApplied = true;   // 显式导航已发生：取消排队中的「启动后恢复」，别把页改回去
@@ -460,7 +445,6 @@ public partial class ConfigHelperWindow
         if (family != null) _lastSubPage[family] = page;
         bool superPanel = family == FamilySuperPanel;
         bool ai = family == FamilyAi;
-        bool macros = family == FamilyMacros;
         bool logs = family == FamilyLogs;
         bool capture = family == FamilyCapture;
         bool hotkeys = family == FamilyHotkeys;
@@ -470,16 +454,14 @@ public partial class ConfigHelperWindow
         // 进哪个分组就展开 + 点亮哪个；离开不自动收起（展开状态由用户点父项决定，记进配置）
         if (superPanel) SyncNavGroup(FamilySuperPanel, page);
         if (ai) SyncNavGroup(FamilyAi, page);
-        if (macros) SyncNavGroup(FamilyMacros, page);
         if (logs) SyncNavGroup(FamilyLogs, page);
         if (capture) SyncNavGroup(FamilyCapture, page);
         if (hotkeys) SyncNavGroup(FamilyHotkeys, page);
-        // 六套子项各有 GroupName（subnav / subnav-ai / subnav-macros / subnav-capture / subnav-hotkeys / subnav-logs），
+        // 五套子项各有 GroupName（subnav / subnav-ai / subnav-capture / subnav-hotkeys / subnav-logs），
         // 跨组不会自动互斥：切到别处时清掉不在当前分组的子项，否则左边栏会同时高亮多项。
         // 「上次子页」保留在 _lastSubPage 里，点回父项时还落在那儿。
         if (!superPanel) ClearSubNav(FamilySuperPanel);
         if (!ai) ClearSubNav(FamilyAi);
-        if (!macros) ClearSubNav(FamilyMacros);
         if (!logs) ClearSubNav(FamilyLogs);
         if (!capture) ClearSubNav(FamilyCapture);
         if (!hotkeys) ClearSubNav(FamilyHotkeys);
@@ -513,11 +495,10 @@ public partial class ConfigHelperWindow
         if (!_restoringNav) ScheduleNavPersist();
 
         // 只实例化 + 载入「当前显示的那一页」：其余惰性页一律不碰（B 方案）。
-        // 二级子页（superpanel / macros / ai）由 ShowPage 触发创建，首次载入走 RefreshIfNeeded
+        // 二级子页（superpanel / ai）由 ShowPage 触发创建，首次载入走 RefreshIfNeeded
         // （已建过就跳过，数据真变时由 RefreshCreatedPages 统一 Reload），避免每次切页整表重建。
         if (superPanel) Page_SuperPanel.ShowPage(page);
         if (ai) Page_Ai.ShowPage(page);
-        if (macros) Page_Macros.ShowPage(page);
         if (tag == "actions") PopulateActions();
         if (tag == "subactions") Page_SubActions.RefreshIfNeeded();
         if (tag == "guides") Page_Guides.Reload();
@@ -525,7 +506,7 @@ public partial class ConfigHelperWindow
         if (hotkeys && page == "groups") Page_Hotkeys.RefreshIfNeeded();
         if (hotkeys && page == "macro") PopulateMacroHotkeys();
         if (hotkeys && page == "capture") PopulateCaptureShortcuts();
-        if (macros) Page_Macros.RefreshIfNeeded();
+        if (tag == "macros") Page_Macros.RefreshIfNeeded();
         if (tag == "triggers") Page_Triggers.RefreshIfNeeded();
         if (superPanel) Page_SuperPanel.Reload();
         // AI 页的 1 秒状态刷新只在可见时跑；用字段访问，别为没打开过的页强建视图。
@@ -603,7 +584,7 @@ public partial class ConfigHelperWindow
         Topmost = false;
     }
 
-    /// <summary>从托盘「键鼠宏…」跳过来：停在该分组上次停留的子页（首次默认「录制的宏」）。</summary>
+    /// <summary>从托盘「键鼠回放…」跳过来：直接切到「键鼠回放」页。</summary>
     public void NavigateToMacros()
     {
         if (_pagesReady)
@@ -618,8 +599,8 @@ public partial class ConfigHelperWindow
 
     /// <summary>
     /// 打开设置并跳到指定导航页（双击托盘图标用）。一级页 tag 直接跳；
-    /// 父项 tag（<c>superpanel</c> / <c>ai</c> / <c>macros</c> / <c>logs</c>）由 <see cref="ApplyNavPage"/>
-    /// 落到该组 <c>_lastSubPage</c> 记住的子页——双击「打开面板管理」「键鼠宏」就停在上次停留的子页。
+    /// 父项 tag（<c>superpanel</c> / <c>ai</c> / <c>logs</c>）由 <see cref="ApplyNavPage"/>
+    /// 落到该组 <c>_lastSubPage</c> 记住的子页——双击「打开面板管理」就停在上次停留的子页。
     /// </summary>
     public void NavigateTo(string tag)
     {

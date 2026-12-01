@@ -51,7 +51,7 @@ UnitSpec
 
 - **键鼠与输入**：`input.sendKeys` 模拟按键、`input.mouse` 鼠标操作、`input.clickImage` 图片点击、
   `input.clickText` 文字点击、`input.cursor` 光标位置、`input.waitKey` 等待按键、`input.waitClipboard` 等待剪贴板变化、
-  `input.macro` 回放宏、`text.send` 发送文本、`text.selection` 读取选中文本
+  `input.macro` 键鼠回放、`text.send` 发送文本、`text.selection` 读取选中文本
 - **流程**：`flow.set` 设置变量、`flow.if` 如果、`flow.repeat` 重复、`flow.forEach` 遍历列表、
   `flow.while` 条件循环、`flow.break` 跳出循环、`flow.continue` 跳到下一次、`flow.stop` 停止、
   `flow.return` 结束子动作、`flow.delay` 等待、`sub.run` 调用子动作、`flow.lastError` 最近一次错误、

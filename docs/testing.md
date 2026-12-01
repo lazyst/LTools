@@ -40,7 +40,7 @@ dotnet run --no-build -- <段名>     # 只跑一段
 | `MenuConeSmoke` | 右键菜单预测锥 |
 | `ParamFormSmoke` | 参数表单两态与来源弹层 |
 | `HotkeyScopeSmoke` | 热键生效范围与对话框 |
-| `MacroPlaybackSmoke` | 宏回放内容（真注入 + 真钩子） |
+| `MacroPlaybackSmoke` | 键鼠回放内容与设置初值（真注入 + 真钩子） |
 | `MouseDragSmoke` | `dragTo` / `drag` 与拖动取值器 |
 | `RunConcurrencySmoke` / `IndicatorSmoke` | 并发运行 / 运行指示器 |
 | `LinkSmoke` | 链路握手 / 请求 / 事件 / 面板命令 / 交互回传 |

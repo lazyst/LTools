@@ -12,6 +12,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using LTools.Config;
+using LTools.Core.Actions;
 using LTools.Features;
 using LTools.Views.Controls;
 
@@ -228,7 +229,7 @@ internal static class Program
                         var names = simple.Items.OfType<MenuItem>().Select(m => m.Header as string).ToList();
                         Check("⑧ 简单动作子菜单有七项", names.Count == 7, string.Join(" / ", names));
                         foreach (string expected in new[]
-                                 { "打开文件", "打开文件夹", "启动程序", "打开网址", "回放键鼠宏", "运行命令", "模拟按键" })
+                                 { "打开文件", "打开文件夹", "启动程序", "打开网址", "键鼠回放", "运行命令", "模拟按键" })
                             Check($"⑧ 简单动作含「{expected}」", names.Contains(expected));
                     }
 
@@ -448,6 +449,60 @@ internal static class Program
                     (bool)edit.GetType().GetProperty("Convert")!.GetValue(edit)! == false);
             }
             openWindow.Close();
+
+            // ⑨ 键鼠回放同样是简单动作：表单里是「数据行 + 回放参数」，读值原样带回
+            {
+                object replayKind = catalog.Single(k =>
+                    (string)k.GetType().GetProperty("Name")!.GetValue(k)! == "键鼠回放");
+                var macroData = new MacroData
+                {
+                    DurationMs = 1200,
+                    DesktopWidth = 1920,
+                    DesktopHeight = 1080,
+                    Events = { new MacroEvent { TimeMs = 0, Kind = MacroEventKind.KeyDown, Vk = 0x41 } },
+                };
+                var macroProgram = new ActionProgram { Name = "录制 12-02 10:30" };
+                macroProgram.Steps.Add(Step.Of("input.macro")
+                    .WithText("data", macroData.Serialize())
+                    .With("speed", StepArg.FromNumber(2))
+                    .With("loops", StepArg.FromNumber(3))
+                    .With("gapMs", StepArg.FromNumber(250))
+                    .With("countdownMs", StepArg.FromNumber(500))
+                    .WithText("content", "keyboard"));
+                var macroAction = new ActionDto
+                {
+                    Id = "a-macro",
+                    Name = "录制 12-02 10:30",
+                    SimpleKind = "replayMacro",
+                    Program = macroProgram,
+                };
+
+                object macroDialog = dialogType.GetConstructors(Any).Single()
+                    .Invoke(new object?[] { replayKind, macroAction });
+                var macroWindow = (Window)macroDialog;
+                var macroForm = macroWindow.FindName("FormHost") as StackPanel;
+                Check("⑨ 键鼠回放表单建得出来", macroForm is { Children.Count: >= 6 },
+                    macroForm == null ? "FormHost=null" : $"rows={macroForm.Children.Count}");
+
+                object? picker = macroWindow.GetType().GetField("_macroData", Any)!.GetValue(macroWindow);
+                Check("⑨ 键鼠回放有数据行", picker != null);
+                Check("⑨ 数据行读出录好的那段",
+                    picker?.GetType().GetProperty("Data")?.GetValue(picker) as string == macroData.Serialize());
+
+                object? macroEdit = macroWindow.GetType().GetMethod("TryBuild", Any)!
+                    .Invoke(macroWindow, new object?[] { true, false });
+                Check("⑨ 键鼠回放：读得出结果", macroEdit != null);
+                if (macroEdit != null)
+                {
+                    var macroValues = (Dictionary<string, string>)macroEdit.GetType()
+                        .GetProperty("Values")!.GetValue(macroEdit)!;
+                    Check("⑨ 数据原样（含换行）", macroValues["data"] == macroData.Serialize());
+                    Check("⑨ 回放参数原样", macroValues["speed"] == "2" && macroValues["loops"] == "3"
+                        && macroValues["gapMs"] == "250" && macroValues["countdownMs"] == "500"
+                        && macroValues["content"] == "keyboard");
+                }
+                macroWindow.Close();
+            }
 
             // ⑩ 完整创建：表单结果 → AddSimple → 动作进分组 + 落盘（不经过模态框）
             if (edit != null)

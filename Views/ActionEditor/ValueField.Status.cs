@@ -68,7 +68,7 @@ public partial class ValueField
     }
 
     /// <summary>
-    /// 当前值正好是某个候选项（宏 / 子动作存的是 Id）：状态行补一句「已选 …」，
+    /// 当前值正好是某个候选项（子动作存的是 Id）：状态行补一句「已选 …」，
     /// 输入框里仍然是真实存进步骤的值，不玩「显示名 ≠ 存的值」。
     /// </summary>
     private string ChoiceLabelOf(string literal)

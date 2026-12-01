@@ -135,20 +135,49 @@ internal static class StepSummary
     }
 
     /// <summary>
-    /// 「回放宏」步骤的摘要：宏名字 + 时长（比裸宏 Id 有用）。宏文件没了就说清楚，
-    /// 而不是显示一个看不懂的 Id。
+    /// 「键鼠回放」步骤的摘要：时长 + 事件数 + 非默认的回放参数（比裸数据有用）。
+    /// 还没有数据就说清楚。
     /// </summary>
     private static string MacroText(Step step)
     {
-        if (!step.In.TryGetValue("macroId", out var arg)) return "";
+        if (!step.In.TryGetValue("data", out var arg)) return "（还没有录制数据）";
         if (arg.Kind != StepArgKind.literal) return ArgText(arg);
 
-        string id = arg.Literal.AsText().Trim();
-        if (id.Length == 0) return "（未选择宏）";
+        MacroData? data = MacroData.Parse(arg.Literal.AsText());
+        if (data == null || data.IsEmpty) return "（还没有录制数据）";
 
-        var meta = MacroStore.MetaOf(id);
-        if (meta == null) return "宏文件缺失";
-        return $"{meta.Name} · {meta.DurationText}";
+        var parts = new List<string> { data.Summary };
+
+        MacroPlayback playback = MacroPlaybackOf(step);
+        if (Math.Abs(playback.Speed - 1) > 0.001) parts.Add($"{playback.Speed:0.##}×");
+        if (playback.Loops < 0) parts.Add("无限循环");
+        else if (playback.Loops > 1) parts.Add($"{playback.Loops} 次");
+        if (playback.CountdownMs > 0) parts.Add($"倒计时 {playback.CountdownMs / 1000.0:0.#} 秒");
+        if (playback.GapMs > 0) parts.Add($"间隔 {playback.GapMs / 1000.0:0.#} 秒");
+        if (playback.Content != MacroPlaybackContent.All)
+            parts.Add(MacroPlaybackContents.Label(playback.Content));
+
+        return string.Join(" · ", parts);
+    }
+
+    /// <summary>那一步的回放参数（读不到按默认）。</summary>
+    private static MacroPlayback MacroPlaybackOf(Step step)
+    {
+        double Number(string key, double fallback) =>
+            step.In.TryGetValue(key, out var arg) && arg.Kind == StepArgKind.literal
+            && arg.Literal.Kind == ValueKind.number
+                ? arg.Literal.AsNumber()
+                : fallback;
+
+        return new MacroPlayback(
+            Number("speed", 1),
+            (int)Number("loops", 1),
+            (int)Number("countdownMs", 0),
+            MacroPlaybackContents.Parse(step.In.TryGetValue("content", out var content) &&
+                                        content.Kind == StepArgKind.literal
+                ? content.Literal.AsText()
+                : ""),
+            (int)Number("gapMs", 0)).Normalized();
     }
 
     /// <summary>

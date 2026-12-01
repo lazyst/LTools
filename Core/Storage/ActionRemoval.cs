@@ -23,7 +23,7 @@ namespace LTools.Core.Storage;
 ///       <see cref="PanelLibrary.RemoveActionReferences"/> / <see cref="TriggerStore"/>，
 ///       只写 <c>hotkeys.json</c> / <c>panel.json</c> / <c>triggers.json</c>）；</item>
 /// <item>动作目录（<see cref="ConfigStore.Save"/>，写 <c>actions/</c>）；</item>
-/// <item>宏 / 模板图 / 悬浮项按引用回收（动作目录已经不在，回收不会误伤别的动作）。</item>
+/// <item>模板图与悬浮项按引用回收（动作目录已经不在，回收不会误伤别的动作）。</item>
 /// </list>
 /// <para>
 /// 若在第 2 步之后崩溃：面板少了槽位、动作还在——用户重新加回槽位即可（不会指向不存在的动作）。
@@ -38,7 +38,7 @@ internal static class ActionRemoval
         string name = ActionRegistry.DisplayName(id);
         string refs = PanelLibrary.DescribeReferences(id);
         return $"确定删除「{name}」吗？\n\n面板引用：{refs}\n" +
-               "删除会一并清掉面板磁贴、快捷键绑定、触发规则与悬浮项，并回收不再被引用的宏与模板图。";
+               "删除会一并清掉面板磁贴、快捷键绑定、触发规则与悬浮项，并回收不再被引用的模板图。";
     }
 
     /// <summary>删除动作；返回是否确实存在。顺序见类型注释。</summary>
@@ -55,8 +55,6 @@ internal static class ActionRemoval
 
         ConfigStore.Save();                               // 先落「动作没了」，再做回收
 
-        // 一宏一动作：动作删除后按引用回收宏文件（仍被其它动作 / 子动作引用的宏会保留）。
-        MacroStore.CollectGarbage();
         // 模板图同理：被删动作独占的 shot-*.png 立刻回收，不必等下次启动。
         ImageLibrary.CollectGarbage();
         // 悬浮项按引用回收：动作没了，按钮也跟着消失（分组空了整项移除）。

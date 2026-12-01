@@ -337,10 +337,10 @@ internal static class PanelOps
     /// <summary>关掉桌面上全部悬浮项（设置 → 面板管理那个「全部关闭」按钮）。</summary>
     public const string FloatCloseAll = "floatCloseAll";
 
-    /// <summary>试放一个宏。</summary>
+    /// <summary>试放一个键鼠回放（<see cref="ActionOpRequest.Id"/> = 动作 Id）。</summary>
     public const string ReplayMacro = "replayMacro";
 
-    /// <summary>开始录制宏（带 <see cref="ActionOpRequest.Id"/> = 重新录制到那个宏）。</summary>
+    /// <summary>开始录制键鼠回放（录完新建一个动作；编辑器里的「重新录制」走 <c>macro.record</c>）。</summary>
     public const string RecordMacro = "recordMacro";
 
     /// <summary>把动作复制进暂存区（草稿写 staging/）并打开暂存区。</summary>
@@ -364,8 +364,8 @@ internal static class PanelOps
 
 /// <summary>
 /// 一次面板操作。字段按操作取用：悬浮整组 / 暂存区建草稿要 <see cref="GroupId"/>；
-/// 悬浮 / 编辑草稿 / 试放宏 / 重新录制要 <see cref="Id"/>；暂存区采纳要 <see cref="Kind"/>；
-/// 重新录制还要 <see cref="Name"/>（宏名）。
+/// 悬浮 / 编辑草稿 / 试放键鼠回放要 <see cref="Id"/>；暂存区采纳要 <see cref="Kind"/>；
+/// 录制键鼠回放不用 <see cref="Id"/> / <see cref="Name"/>。
 /// </summary>
 internal sealed record ActionOpRequest(
     string Op,

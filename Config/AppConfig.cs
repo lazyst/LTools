@@ -21,7 +21,7 @@ public sealed class SuperPanelConfig
     public int LongPressThresholdMs { get; set; } = 250;
 }
 
-/// <summary>键鼠宏录制配置（见 <c>Features/MacroRecorder.cs</c>）。</summary>
+/// <summary>键鼠回放录制配置（见 <c>Features/MacroRecorder.cs</c>）。</summary>
 public sealed class MacroConfig
 {
     /// <summary>总开关：关闭后录制热键完全不介入。</summary>
@@ -32,11 +32,11 @@ public sealed class MacroConfig
 
     /// <summary>
     /// 停止运行热键（如 <c>ctrl+f3</c>）：宏回放与动作自动化运行期间共用，只在运行期间占用。
-    /// 设置界面在「键鼠宏 → 设置」，但它的作用范围不止宏（见 <c>AutomationRunner.HandleStopHotkey</c>）。
+    /// 设置界面在「键鼠回放」，但它的作用范围不止回放（见 <c>AutomationRunner.HandleStopHotkey</c>）。
     /// </summary>
     public string PlaybackStopHotkey { get; set; } = "ctrl+f3";
 
-    /// <summary>回放前倒计时的全局默认值（ms，0 = 立即回放；宏可单独覆盖）。</summary>
+    /// <summary>回放前倒计时的全局默认值（ms，0 = 立即回放；录制时写进新步骤）。</summary>
     public int CountdownMs { get; set; } = 0;
 
     /// <summary>鼠标移动最小采样间隔（ms）。</summary>
@@ -45,26 +45,20 @@ public sealed class MacroConfig
     /// <summary>鼠标移动最小位移（px）。</summary>
     public int MouseSamplePx { get; set; } = 1;
 
-    /// <summary>单个宏最大事件数。</summary>
+    /// <summary>单次录制的最大事件数。</summary>
     public int MaxEvents { get; set; } = 200_000;
 
-    /// <summary>回放速度倍率的全局默认值（宏可单独覆盖）。</summary>
+    /// <summary>回放速度倍率的全局默认值（录制时写进新步骤）。</summary>
     public double DefaultSpeed { get; set; } = 1.0;
 
-    /// <summary>回放循环次数的全局默认值（1 = 只回放一次，1–99；宏可单独覆盖或设为无限）。</summary>
+    /// <summary>回放循环次数的全局默认值（1 = 只回放一次，1–99；-1 = 无限）。</summary>
     public int Loops { get; set; } = 1;
 
     /// <summary>
-    /// 回放内容的全局默认值：<c>all</c> 全部 / <c>keyboard</c> 仅键盘 / <c>mouse</c> 仅鼠标
-    /// （宏可单独覆盖；解析与中文名见 <see cref="Features.MacroPlaybackContents"/>）。
+    /// 回放内容的全局默认值：<c>all</c> 全部 / <c>keyboard</c> 仅键盘 / <c>mouse</c> 仅鼠标。
+    /// 只在录制新数据 / 新建「键鼠回放」步骤时当**初值**写进步骤，之后改这里不影响已有步骤。
     /// </summary>
     public string PlaybackContent { get; set; } = "all";
-
-    /// <summary>上次录制的宏 Id。</summary>
-    public string? LastMacroId { get; set; }
-
-    /// <summary>宏元数据清单（事件本体在 <c>macros/&lt;id&gt;.json</c>）。</summary>
-    public List<MacroMeta> Items { get; set; } = new();
 }
 
 /// <summary>运行日志配置（见 <see cref="AppLog"/>）：写入数据根下 <c>logs/</c>，按天分文件。</summary>
@@ -102,7 +96,7 @@ public sealed class AppConfig
     /// <summary>悬浮动作 / 悬浮分组（桌面上的置顶按钮，设计见 <c>docs/floating.md</c>）。</summary>
     public FloatingConfig? Floating { get; set; }
 
-    /// <summary>键鼠宏录制配置。</summary>
+    /// <summary>键鼠回放录制配置。</summary>
     public MacroConfig Macros { get; set; } = new();
 
     /// <summary>自动触发规则（<c>configs/triggers.json</c>，见 <c>docs/triggers.md</c>）。</summary>

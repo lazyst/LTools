@@ -75,10 +75,10 @@ internal sealed class TrayMenu
         }
 
         Menu.Items.Add(new Separator());
-        var macroItem = NewItem("开始 / 停止录制宏", () => MacroRecorder.Toggle());
+        var macroItem = NewItem("开始 / 停止录制键鼠回放", () => MacroRecorder.Toggle());
         _macroText = TextOf(macroItem);
         Menu.Items.Add(macroItem);
-        Menu.Items.Add(NewItem("键鼠宏…", ConfigHelper.OpenMacros));
+        Menu.Items.Add(NewItem("键鼠回放…", ConfigHelper.OpenMacros));
 
         Menu.Items.Add(new Separator());
         Menu.Items.Add(NewItem("启用 CapsLock 修饰键", Settings.ToggleCapsLockModifier,
@@ -142,12 +142,12 @@ internal sealed class TrayMenu
     }
 
     /// <summary>
-    /// 宏菜单标题跟随录制状态：录制中显示「■ 停止录制宏（热键）」，让托盘始终是一个可用的停止入口。
+    /// 宏菜单标题跟随录制状态：录制中显示「■ 停止录制键鼠回放（热键）」，让托盘始终是一个可用的停止入口。
     /// </summary>
     internal void RefreshMacro() =>
         _macroText.Text = MacroRecorder.IsRecording
-            ? $"■ 停止录制宏（{MacroSettings.RecordHotkeyDisplay}）"
-            : $"● 开始录制宏（{MacroSettings.RecordHotkeyDisplay}）";
+            ? $"■ 停止录制键鼠回放（{MacroSettings.RecordHotkeyDisplay}）"
+            : $"● 开始录制键鼠回放（{MacroSettings.RecordHotkeyDisplay}）";
 
     /// <summary>「暂停自动触发」标题跟随紧急禁用状态（绿 / 橙点由状态点列表达）。</summary>
     internal void RefreshTrigger() =>

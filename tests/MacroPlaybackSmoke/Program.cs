@@ -7,11 +7,11 @@ using System.Windows.Controls;
 using LTools.Features;
 
 /// <summary>
-/// 键鼠宏「回放内容」的端到端冒烟：真注入 + 真键盘钩子 + 真光标。
+/// 键鼠回放「回放内容」的端到端冒烟：真注入 + 真键盘钩子 + 真光标。
 /// </summary>
 /// <remarks>
 /// <para>
-/// 只测「过滤到底有没有生效」，不测 UI：一段宏里同时有按键与鼠标移动，
+/// 只测「过滤到底有没有生效」与「设置 → 步骤初值」这条链，不测 UI 交互：一段录制里同时有按键与鼠标移动，
 /// 分别用「全部 / 仅键盘 / 仅鼠标」放一遍，看注入侧真的发生了什么——
 /// 键盘侧靠本进程装的 <c>WH_KEYBOARD_LL</c> 数注入事件（钩子能看到 <c>LLKHF_INJECTED</c> 的事件），
 /// 鼠标侧靠 <c>GetCursorPos</c>。
@@ -32,7 +32,6 @@ internal static class Program
     private static MethodInfo _playSync = null!;
     private static MethodInfo _playerStop = null!;
     private static PropertyInfo _playingProp = null!;
-    private static Type _playbackType = null!;
 
     [STAThread]
     private static int Main()
@@ -40,7 +39,6 @@ internal static class Program
         Console.OutputEncoding = System.Text.Encoding.UTF8;
 
         Assembly asm = Assembly.LoadFrom(Path.Combine(AppContext.BaseDirectory, "LTools.dll"));
-        _playbackType = asm.GetType("LTools.Features.MacroStore+MacroPlayback", throwOnError: true)!;
         Type player = asm.GetType("LTools.Features.MacroPlayer", throwOnError: true)!;
         _playSync = player
             .GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)
@@ -57,10 +55,13 @@ internal static class Program
         GetCursorPos(out POINT origin);
         (int targetX, int targetY) = OffsetPoint(origin, 40, 30);
 
-        var macro = new MacroDto
+        var macro = new MacroData
         {
-            Name = "回放内容冒烟",
             DurationMs = 160,
+            DesktopLeft = GetSystemMetrics(SmXVirtualScreen),
+            DesktopTop = GetSystemMetrics(SmYVirtualScreen),
+            DesktopWidth = GetSystemMetrics(SmCxVirtualScreen),
+            DesktopHeight = GetSystemMetrics(SmCyVirtualScreen),
             Events =
             {
                 new MacroEvent { TimeMs = 0, Kind = MacroEventKind.KeyDown, Vk = F24 },
@@ -71,6 +72,8 @@ internal static class Program
 
         try
         {
+            DataRoundTrip(macro);
+
             // —— 仅键盘：鼠标事件不注入，按键照旧 ——
             SetCursorPos(origin.X, origin.Y);
             Thread.Sleep(150);
@@ -105,9 +108,8 @@ internal static class Program
             Check(SeenCount(F24) >= 2, $"全部：按键照放（收到 {SeenCount(F24)} 个 F24）");
 
             // —— 这一类一条都没有：必须明确失败，不假装放完了 ——
-            var keysOnly = new MacroDto
+            var keysOnly = new MacroData
             {
-                Name = "只有键盘",
                 DurationMs = 60,
                 Events =
                 {
@@ -117,17 +119,16 @@ internal static class Program
             };
             string? error = TryPlay(keysOnly, MacroPlaybackContent.Mouse);
             Check(error?.Contains("没有鼠标事件", StringComparison.Ordinal) == true,
-                $"只有键盘的宏选「仅鼠标」要明确失败：{error ?? "<没有抛>"}");
+                $"只有键盘的录制选「仅鼠标」要明确失败：{error ?? "<没有抛>"}");
 
-            var mouseOnly = new MacroDto
+            var mouseOnly = new MacroData
             {
-                Name = "只有鼠标",
                 DurationMs = 60,
                 Events = { new MacroEvent { TimeMs = 0, Kind = MacroEventKind.MouseMove, X = targetX, Y = targetY } },
             };
             error = TryPlay(mouseOnly, MacroPlaybackContent.Keyboard);
             Check(error?.Contains("没有键盘事件", StringComparison.Ordinal) == true,
-                $"只有鼠标的宏选「仅键盘」要明确失败：{error ?? "<没有抛>"}");
+                $"只有鼠标的录制选「仅键盘」要明确失败：{error ?? "<没有抛>"}");
 
             // 失败之后回放器要能继续用（_playing 已复位）
             ClearSeen();
@@ -157,7 +158,7 @@ internal static class Program
             Check(infinite.Wait(3000), "无限循环：按停止后回放线程退出");
             Check(!IsPlaying(), "无限循环：已经停了");
 
-            ConfigRoundTrip(asm);
+            SettingsRoundTrip(asm);
             SettingsPage(asm);
         }
         finally
@@ -170,14 +171,46 @@ internal static class Program
         return _failed == 0 ? 0 : 1;
     }
 
-    // ============ 回放 ============
+    // ============ 数据 / 回放 ============
 
-    private static object Playback(MacroPlaybackContent content, int loops = 1)
-        => Activator.CreateInstance(_playbackType, 1.0, loops, 0, content)!;
+    /// <summary>录制数据就在步骤参数里：编码 → 解码要一模一样（含多屏负坐标）。</summary>
+    private static void DataRoundTrip(MacroData original)
+    {
+        var multiScreen = new MacroData
+        {
+            DurationMs = 1234,
+            DesktopLeft = -1920,
+            DesktopTop = 0,
+            DesktopWidth = 3840,
+            DesktopHeight = 1080,
+            Events =
+            {
+                new MacroEvent { TimeMs = 0, Kind = MacroEventKind.KeyDown, Vk = F24, Flags = 1 },
+                new MacroEvent { TimeMs = 40, Kind = MacroEventKind.MouseMove, X = -1500, Y = 900 },
+                new MacroEvent { TimeMs = 80, Kind = MacroEventKind.KeyUp, Vk = F24, Flags = 1 },
+            },
+        };
+
+        MacroData? back = MacroData.Parse(multiScreen.Serialize());
+        Check(back != null && back.Events.Count == multiScreen.Events.Count, "编码后解得回来，事件条数不变");
+        if (back == null) return;
+
+        Check(back.DesktopLeft == -1920 && back.DesktopWidth == 3840, "录制的桌面尺寸原样（多屏负坐标）");
+        Check(back.Events[1].X == -1500 && back.Events[1].Y == 900, "鼠标坐标原样（含多屏偏移）");
+        Check(back.Events[0].Vk == F24 && back.Events[0].Kind == MacroEventKind.KeyDown, "按键原样");
+        Check(back.DurationMs == 1234, "时长原样");
+
+        /* 回放用的这段按当前桌面录制：回放器据此算缩放，坐标才不会被改写。 */
+        MacroData? current = MacroData.Parse(original.Serialize());
+        Check(current != null && current.Events.Count == original.Events.Count, "当前桌面的那段也能往返");
+    }
+
+    private static MacroPlayback Playback(MacroPlaybackContent content, int loops = 1)
+        => new(1.0, loops, 0, content);
 
     private static bool IsPlaying() => (bool)_playingProp.GetValue(null)!;
 
-    private static void Play(MacroDto macro, MacroPlaybackContent content, string what)
+    private static void Play(MacroData macro, MacroPlaybackContent content, string what)
     {
         try
         {
@@ -189,7 +222,7 @@ internal static class Program
         }
     }
 
-    private static string? TryPlay(MacroDto macro, MacroPlaybackContent content)
+    private static string? TryPlay(MacroData macro, MacroPlaybackContent content)
     {
         try
         {
@@ -202,13 +235,13 @@ internal static class Program
         return null;
     }
 
-    // ============ 配置往返 ============
+    // ============ 设置 → 步骤初值 ============
 
     /// <summary>
-    /// 全局默认（<c>settings.json</c> 的 <c>macros.playbackContent</c>）+ 每宏覆盖（<c>macros.json</c> 的 <c>content</c>）：
-    /// 读得到、写得回、取消覆盖后跟随默认。
+    /// 设置页只存全局默认，录制时写进新步骤：改设置不该改到已有步骤。
+    /// 这里读一份只带 <c>Macros</c> 的临时配置，确认运行期设置与 <see cref="MacroPlayback.FromSettings"/> 对得上。
     /// </summary>
-    private static void ConfigRoundTrip(Assembly asm)
+    private static void SettingsRoundTrip(Assembly asm)
     {
         string root = Path.Combine(Path.GetTempPath(), "ltools-macro-content-" + Guid.NewGuid().ToString("N")[..8]);
         string anchor = Path.Combine(root, "LTools.json");
@@ -216,75 +249,53 @@ internal static class Program
         Directory.CreateDirectory(configs);
 
         Type configStore = asm.GetType("LTools.Features.ConfigStore", true)!;
-        Type macroStore = asm.GetType("LTools.Features.MacroStore", true)!;
         Type macroSettings = asm.GetType("LTools.Features.MacroSettings", true)!;
 
         string oldConfig = (string)configStore.GetProperty("ConfigPath")!.GetValue(null)!;
         try
         {
-            string macrosFile = Path.Combine(configs, "macros.json");
-            File.WriteAllText(macrosFile, """
+            File.WriteAllText(Path.Combine(configs, "macros.json"), """
                 {
                   "SchemaVersion": 4,
-                  "Macros": {
-                    "PlaybackContent": "keyboard",
-                    "Items": [
-                      { "Id": "m1", "Name": "只放鼠标", "Content": "mouse" },
-                      { "Id": "m2", "Name": "跟随默认" }
-                    ]
-                  }
+                  "Macros": { "PlaybackContent": "keyboard", "DefaultSpeed": 2.0, "Loops": 3 }
                 }
                 """);
 
             configStore.GetProperty("ConfigPath")!.SetValue(null, anchor);
-            macroStore.GetMethod("Invalidate", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)!
-                .Invoke(null, null);
 
-            // 让运行期设置读这份临时配置（全局默认 = 仅键盘）
             var cfg = LTools.Config.AppConfig.Load(anchor);
             macroSettings.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)
                 .First(m => m.Name == "Load")
                 .Invoke(null, new object[] { cfg });
 
-            Check(ContentOf(macroStore, "m1") == "Mouse", $"每宏覆盖：m1 = 仅鼠标（实际 {ContentOf(macroStore, "m1")}）");
-            Check(ContentOf(macroStore, "m2") == "Keyboard",
-                $"跟随全局：m2 = 全局默认的仅键盘（实际 {ContentOf(macroStore, "m2")}）");
+            Check(PlaybackContentOf(macroSettings) == "Keyboard", "设置里的回放内容读进运行期缓存");
 
-            // 写回：把 m1 改成仅键盘 → 落盘与读回都要变
-            SavePlayback(macroStore, "m1", "keyboard");
-            Check(File.ReadAllText(macrosFile).Contains("\"Content\": \"keyboard\"", StringComparison.Ordinal),
-                "写回后 macros.json 里有 content = keyboard");
-            Check(ContentOf(macroStore, "m1") == "Keyboard", "改完读回来是仅键盘");
+            MacroPlayback initial = MacroPlayback.FromSettings();
+            Check(initial.Content == MacroPlaybackContent.Keyboard, "新步骤的初值 = 设置里的回放内容");
+            Check(Math.Abs(initial.Speed - 2.0) < 0.001, $"新步骤的初值 = 设置里的速度（实际 {initial.Speed}）");
+            Check(initial.Loops == 3, $"新步骤的初值 = 设置里的循环次数（实际 {initial.Loops}）");
 
-            // 取消覆盖（null）→ 字段不再落盘，读回来跟全局默认
-            SavePlayback(macroStore, "m1", null);
-            Check(!File.ReadAllText(macrosFile).Contains("\"Content\"", StringComparison.Ordinal),
-                "取消覆盖后不再写 content 字段");
-            Check(ContentOf(macroStore, "m1") == "Keyboard", "取消覆盖后跟随全局（仅键盘）");
+            // 已有步骤各存一份值：之后改设置不影响它
+            MacroPlayback stored = initial;
+            File.WriteAllText(Path.Combine(configs, "macros.json"),
+                """{ "SchemaVersion": 4, "Macros": { "PlaybackContent": "mouse" } }""");
+            macroSettings.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)
+                .First(m => m.Name == "Load")
+                .Invoke(null, new object[] { LTools.Config.AppConfig.Load(anchor) });
+
+            Check(stored.Content == MacroPlaybackContent.Keyboard && stored.Speed == 2.0,
+                "改设置不影响已有步骤（步骤里那份是独立的）");
+            Check(MacroPlayback.FromSettings().Content == MacroPlaybackContent.Mouse, "再录一段才用新设置");
         }
         catch (Exception ex)
         {
-            Check(false, "配置往返不该抛异常：" + ex);
+            Check(false, "设置往返不该抛异常：" + ex);
         }
         finally
         {
             configStore.GetProperty("ConfigPath")!.SetValue(null, oldConfig);
             try { Directory.Delete(root, recursive: true); } catch { /* 临时目录 */ }
         }
-    }
-
-    private static string ContentOf(Type macroStore, string id)
-    {
-        object playback = macroStore.GetMethod("PlaybackOf")!.Invoke(null, new object?[] { id })!;
-        return playback.GetType().GetProperty("Content")!.GetValue(playback)!.ToString()!;
-    }
-
-    private static void SavePlayback(Type macroStore, string id, string? content)
-    {
-        Type overrideType = macroStore.GetNestedType("MacroPlaybackOverride",
-            BindingFlags.Public | BindingFlags.NonPublic)!;
-        object overrides = Activator.CreateInstance(overrideType, new object?[] { null, null, null, content })!;
-        macroStore.GetMethod("SavePlaybackSettings")!.Invoke(null, new object?[] { id, null, overrides });
     }
 
     // ============ 设置页 ============
@@ -309,7 +320,7 @@ internal static class Program
 
         Directory.CreateDirectory(configs);
         File.WriteAllText(macrosFile, """
-            { "SchemaVersion": 4, "Macros": { "PlaybackContent": "keyboard", "Items": [] } }
+            { "SchemaVersion": 4, "Macros": { "PlaybackContent": "keyboard" } }
             """);
 
         Type configStore = asm.GetType("LTools.Features.ConfigStore", true)!;
@@ -347,22 +358,7 @@ internal static class Program
 
             combo.SelectedIndex = 0;
             Check(PlaybackContentOf(macroSettings) == "All", "切回「全部」也立刻生效");
-
-            // 每宏「回放设置…」：下拉回显要和 meta.Content 对上（0 = 跟随默认）
-            Type dialogType = asm.GetType("LTools.Views.MacroPlaybackDialog", throwOnError: true)!;
-            ConstructorInfo ctor = dialogType
-                .GetConstructors(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-                .First(c => c.GetParameters().Length == 3);
-
-            var dialog = (Window)ctor.Invoke(new object?[]
-                { "m1", "名字", new MacroMeta { Id = "m1", Content = "mouse" } });
-            var dialogBox = (ComboBox)dialog.FindName("ContentBox")!;
-            Check(dialogBox.Items.Count == 4, $"对话框四档都在（实际 {dialogBox.Items.Count} 项）");
-            Check(dialogBox.SelectedIndex == 3, $"对话框回显「仅鼠标」（实际第 {dialogBox.SelectedIndex} 项）");
-
-            var inheritDialog = (Window)ctor.Invoke(new object?[] { "m1", "名字", new MacroMeta { Id = "m1" } });
-            var inheritBox = (ComboBox)inheritDialog.FindName("ContentBox")!;
-            Check(inheritBox.SelectedIndex == 0, $"没单独设置时回显「跟随默认」（实际第 {inheritBox.SelectedIndex} 项）");
+            Check(!text.Contains("\"Items\"", StringComparison.Ordinal), "设置文件里没有宏清单（数据内联在步骤里）");
         }
         catch (Exception ex)
         {

@@ -32,11 +32,10 @@ namespace LTools.Views;
 /// </summary>
 public partial class ConfigHelperWindow : Window
 {
-    // 二级下拉导航的父项（AppConfig.NavExpandedGroups 里也用这些值；五个分组共用一套机制）
+    // 二级下拉导航的父项（AppConfig.NavExpandedGroups 里也用这些值；五组共用一套机制）
     private const string FamilySuperPanel = "superpanel";
     private const string FamilyAi = "ai";
     private const string FamilyLogs = "logs";
-    private const string FamilyMacros = "macros";
     private const string FamilyCapture = "capture";
     private const string FamilyHotkeys = "hotkeys";
 
@@ -58,13 +57,12 @@ public partial class ConfigHelperWindow : Window
     private bool _syncingNav;            // 程序化点亮二级导航时不重复导航
     private bool _restoringNav;          // 恢复上次导航时不写盘、不播动画
     private string _currentNav = "";     // 当前导航 tag（具体子页，如 ai-audit）
-    private readonly HashSet<string> _expandedGroups = new();   // 展开着的二级分组（superpanel / ai / macros / logs / capture）
+    private readonly HashSet<string> _expandedGroups = new();   // 展开着的二级分组（superpanel / ai / logs / capture / hotkeys）
     // 每个二级分组上次所在的子页：点父项切进来时回到这里，而不是永远回第一页
     private readonly Dictionary<string, string> _lastSubPage = new()
     {
         [FamilySuperPanel] = "general",
         [FamilyAi] = "connect",
-        [FamilyMacros] = "list",
         [FamilyLogs] = "settings",
         [FamilyCapture] = "general",
         [FamilyHotkeys] = "groups",
@@ -90,7 +88,7 @@ public partial class ConfigHelperWindow : Window
         using var perfSeg = PerfProbe.Measure("ctor:total");
         InitializeComponent();
         WindowChromeHelper.FixMaximize(this);
-        AttachMacroHotkeys();   // 「热键 → 键鼠宏」的两个录入框（在本窗口里，不再放在 MacroView）
+        AttachMacroHotkeys();   // 「热键 → 键鼠回放」的两个录入框（在本窗口里，不再放在 MacroView）
         BuildGeneralNav();      // 「通用」页顶部那排页内锚点（按小节标题生成，纯建控件）
 
         // 「通用」页一显示就量一次（隐藏时量不到视口高，末尾留白会停在 0）。只投递一次，
@@ -120,7 +118,7 @@ public partial class ConfigHelperWindow : Window
         // 动作管理：搜索每敲一键只重启 150ms 计时，停手后投影一次（不重新建行 / 读配置）。
         _actionFilterDebounce = new SearchDebounce(150, ApplyActionFilter);
 
-        // 一次业务操作可能连着发好几条通知（删宏 → 删动作 → 回收），150ms 合批只刷一次。
+        // 一次业务操作可能连着发好几条通知（删动作 → 回收模板图），150ms 合批只刷一次。
         _refreshDebounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
         _refreshDebounce.Tick += (_, _) => { _refreshDebounce.Stop(); RefreshCreatedPages(); };
         ConfigStore.Changed += OnConfigChanged;
