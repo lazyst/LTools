@@ -17,7 +17,7 @@ namespace LTools.Hooks;
 /// 职责：
 /// - 屏幕边缘滚轮 → 系统音量调节（<see cref="Volume"/>；开关与边见设置「通用」）
 /// - 裸右键长按 → 唤起超级面板；短按还原原生右键菜单
-/// - 面板 / 悬浮窗菜单的点外关闭
+/// - 面板 / 悬浮窗 / 贴图的菜单的点外关闭
 /// </summary>
 /// <remarks>
 /// <para>
@@ -167,9 +167,10 @@ internal static class MouseHook
                 return Win32.CallNextHookEx(_handle, nCode, wParam, lParam);
             }
 
-            // 面板 / 悬浮菜单的 UI 状态：只读一次不可变镜像，后面全部是纯整数比较。
+            // 面板 / 悬浮 / 贴图菜单的 UI 状态：只读一次不可变镜像，后面全部是纯整数比较。
             var panel = HookMirror.Panel;
             var floating = HookMirror.Float;
+            var pin = HookMirror.Pin;
 
             switch ((int)wParam)
             {
@@ -235,6 +236,14 @@ internal static class MouseHook
 
                         // 右键点在悬浮菜单里面：交给菜单自己处理，别起长按手势
                         if (floating.MenuOpen) break;
+
+                        // 贴图菜单（贴图在宿主里）：这一下交给菜单 / 点到的窗口自己，别起长按手势；
+                        // 关不关由宿主按「点下面那个窗口是不是菜单」判，见 CapturePinManager.CloseMenuOnClick。
+                        if (pin.MenuOpen)
+                        {
+                            LinkWorker.ReportPinMenuClick(ms.Pt.X, ms.Pt.Y);
+                            break;
+                        }
                     }
                     // 裸右键长按手势：开关开 且 面板未打开时，整组吞掉 down/up。
                     // 面板开在宿主进程里，钩子这边靠宿主推来的状态（`panel.state`）判断。
@@ -255,6 +264,13 @@ internal static class MouseHook
                     break;
 
                 case Win32.WmLbuttondown:
+                    // 贴图菜单开着：把坐标交回宿主判「点在菜单里还是外面」（贴图的窗口在那边）。
+                    // 这一支不吞键——点在菜单项上要照常点下去，点在外面要照常交给光标下那个窗口。
+                    if (pin.MenuOpen)
+                    {
+                        LinkWorker.ReportPinMenuClick(ms.Pt.X, ms.Pt.Y);
+                        break;
+                    }
                     // 悬浮窗右键菜单开着：点菜单外就关掉，并把这一下放行给光标下窗口。
                     // 判定 + 关闭都在 UI 线程做（这一支不吞键，用真实 WPF 状态最准）。
                     if (floating.MenuOpen)

@@ -208,6 +208,7 @@ internal static class LinkSuite
             LinkMethods.EventCaptureRecordDone, LinkMethods.EventCaptureWindow, ActionMethods.SaveAll,
             LinkMethods.EventGuideOpen,
             LinkMethods.EventInputSuspend, LinkMethods.EventPinState, LinkMethods.EventRecordKeys,
+            LinkMethods.EventPinMenu, LinkMethods.EventPinMenuClick,
             LinkMethods.EventHotkeyCapture, SettingsMethods.Show, AppMethods.AutoStart,
             SubActionMethods.Save, SubActionMethods.Delete, LinkMethods.EventConfigReload,
             RunMethods.Program, RunMethods.Stop, RunMethods.EventTrace, RunMethods.EventSlow,
@@ -503,6 +504,25 @@ internal static class LinkSuite
         PinStateEvent? pinState = RoundTrip(LinkMessage.Request(39, LinkMethods.EventPinState,
             new PinStateEvent(0x1234, PinStates.Engage))).Read<PinStateEvent>();
         Check.True(pinState is { Hwnd: 0x1234, State: "engage" }, "贴图接管状态往返");
+
+        // 贴图右键菜单（贴图在宿主、钩子在执行器）：只推开 / 关，点击坐标反向送回来。
+        Check.Equal("pin.menu", LinkMethods.EventPinMenu, "贴图菜单状态方法名");
+        Check.Equal("pin.menuClick", LinkMethods.EventPinMenuClick, "贴图菜单点击方法名");
+        PinMenuEvent? pinMenu = RoundTrip(LinkMessage.Request(41, LinkMethods.EventPinMenu,
+            new PinMenuEvent(true))).Read<PinMenuEvent>();
+        Check.True(pinMenu?.Open == true, "贴图菜单状态往返");
+        PinMenuClickEvent? pinClick = RoundTrip(LinkMessage.Request(42, LinkMethods.EventPinMenuClick,
+            new PinMenuClickEvent(11, 22))).Read<PinMenuClickEvent>();
+        Check.True(pinClick is { X: 11, Y: 22 }, "贴图菜单点击坐标往返");
+
+        // 落到镜像上：钩子线程就按这份决定要不要把点击送回去。
+        Features.CapturePro.PinMenuMirror.Apply(true);
+        Check.True(Features.HookMirror.Pin.MenuOpen, "镜像：贴图菜单开着");
+        Features.CapturePro.PinMenuMirror.Apply(false);
+        Check.False(Features.HookMirror.Pin.MenuOpen, "镜像：菜单关掉");
+        Features.CapturePro.PinMenuMirror.Apply(true);
+        Features.CapturePro.PinMenuMirror.Drop();
+        Check.False(Features.HookMirror.Pin.MenuOpen, "宿主断开：菜单状态作废");
 
         // 录屏条快照（录屏条在宿主、钩子在执行器）：状态字段一个都不能丢。
         Check.Equal("record.keys", LinkMethods.EventRecordKeys, "录屏快捷键状态方法名");        var keys = new RecordKeysEvent(true, Recording: true, Paused: false, Busy: false,

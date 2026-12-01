@@ -111,6 +111,18 @@ internal static class LinkMethods
     public const string EventPinState = "input.pin";
 
     /// <summary>
+    /// 贴图的右键菜单开 / 关了（宿主 → 提权进程）：钩子据此知道「这一下点击要不要送回去判」。
+    /// 负载 <see cref="PinMenuEvent"/>。
+    /// </summary>
+    public const string EventPinMenu = "pin.menu";
+
+    /// <summary>
+    /// 贴图菜单开着时的一下鼠标按下（提权进程 → 宿主）：负载 <see cref="PinMenuClickEvent"/>，
+    /// 宿主按真实 WPF 状态判「点在菜单里还是外面」并关掉菜单。
+    /// </summary>
+    public const string EventPinMenuClick = "pin.menuClick";
+
+    /// <summary>
     /// 录屏条当前的快捷键快照（宿主 → 提权进程）：指针在不在条上、录制处在什么状态。
     /// 负载 <see cref="RecordKeysEvent"/>。
     /// </summary>
@@ -250,6 +262,26 @@ internal sealed record InputCaptureEvent(bool Capturing);
 
 /// <summary>一张贴图的状态变化（<see cref="State"/> 取值见 <c>PinStates</c>）。</summary>
 internal sealed record PinStateEvent(long Hwnd, string State);
+
+/// <summary>
+/// 贴图的右键菜单开 / 关了（宿主 → 提权进程）。
+/// </summary>
+/// <remarks>
+/// 只带一个「开着没」：贴图不抢焦点，菜单 popup 拿不到「窗口之外」的鼠标捕获，WPF 自己的点外关闭
+/// 永远不触发；钩子只是**发现者**——菜单开着时把每一下按下的坐标送回去（<see cref="PinMenuClickEvent"/>），
+/// 关不关由宿主按真实 WPF 状态判。钩子这边算矩形会在「菜单被别的窗口盖住」时判错。
+/// </remarks>
+internal sealed record PinMenuEvent(bool Open);
+
+/// <summary>
+/// 贴图菜单开着时的一下鼠标按下（提权进程 → 宿主）：屏幕物理像素坐标。
+/// </summary>
+/// <remarks>
+/// 钩子不在自己的线程上判几何：宿主是窗口的东家，<c>WindowFromPoint</c> 能看出这一下到底给了谁
+/// （菜单自己 / 盖在菜单上面的别的窗口 / 贴图本体），据此决定关不关。判定落在
+/// <c>CapturePinManager.CloseMenuOnClick</c>，冒烟直接调它验行为。
+/// </remarks>
+internal sealed record PinMenuClickEvent(int X, int Y);
 
 /// <summary>贴图接管状态里的三种变化。</summary>
 internal static class PinStates

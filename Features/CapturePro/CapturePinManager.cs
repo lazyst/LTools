@@ -1,7 +1,10 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Media.Imaging;
+using LTools.Core.Link;
+using LTools.Native;
 using LTools.Views.CapturePro;
 
 namespace LTools.Features.CapturePro;
@@ -66,6 +69,54 @@ internal static class CapturePinManager
     /// <summary>这张贴图现在该不该看得见（分组过滤）。</summary>
     public static bool IsShown(CapturePinWindow pin) =>
         ActiveGroup == null || PinGroups.Same(pin.Group, ActiveGroup);
+
+    // ============ 右键菜单的「点外关闭」 ============
+    //
+    // 贴图是 WS_EX_NOACTIVATE：菜单 popup 拿不到「窗口之外」的鼠标捕获，WPF 自己那套
+    // 「点外部关菜单」在它身上永远不触发（与悬浮窗 / 面板同一个坑）。
+    // 判定交给执行器的全局鼠标钩子（那边本来就在看每一次点击）：菜单开着时钩子把每一下按下的
+    // **坐标**送回来（`pin.menuClick`），这里按真实的 WPF 状态判「这一下是不是给了菜单」；
+    // 菜单开 / 关推给执行器（`pin.menu`），钩子据此知道要不要送回坐标。
+
+    /// <summary>某张贴图的右键菜单弹出来了（窗口在 <c>Opened</c> 里调）。</summary>
+    internal static void MenuOpened() => InputBridge.PinMenu(true);
+
+    /// <summary>某张菜单关掉了（窗口在 <c>Closed</c> 里调）：都关了才告诉执行器。</summary>
+    internal static void MenuClosed()
+    {
+        if (IsMenuOpen) return;      // 还有别的菜单开着
+        InputBridge.PinMenu(false);
+    }
+
+    /// <summary>有没有贴图菜单开着。</summary>
+    internal static bool IsMenuOpen => Pins.Any(pin => pin.IsMenuOpen);
+
+    /// <summary>关掉所有开着的贴图菜单。</summary>
+    internal static void CloseOpenMenu()
+    {
+        foreach (var pin in Pins.ToArray()) pin.CloseMenuNow();
+        MenuClosed();
+    }
+
+    /// <summary>
+    /// 钩子送回来的一下鼠标按下（物理屏幕像素）：这一下没给菜单就关掉，返回是否真的关掉了。
+    /// </summary>
+    /// <remarks>
+    /// 判定「给没给菜单」问的是每张贴图窗口的<b>真实状态</b>（菜单窗口就在这个点上没有），
+    /// 不是矩形：菜单被别的窗口盖住时（最大化窗口、别的置顶窗口），那一下其实给了盖在上面的窗，
+    /// 只按矩形算会永远认为「点在菜单里」，菜单就再也关不掉（用户报过：点 OpenChamber 关不掉）。
+    /// 判定放在这里（不在钩子里），冒烟可以直接调它验行为。
+    /// </remarks>
+    internal static bool CloseMenuOnClick(int screenX, int screenY)
+    {
+        if (!IsMenuOpen) return false;
+
+        // 菜单里：交给菜单自己（点菜单项照常生效）
+        if (Pins.Any(pin => pin.IsMenuOpen && pin.MenuHoldsPoint(screenX, screenY))) return false;
+
+        CloseOpenMenu();
+        return true;
+    }
 
     /// <summary>
     /// 把一张图贴到屏幕上（内容正好盖住它截下来的那块区域）。
@@ -835,5 +886,8 @@ internal static class CapturePinManager
                 if (!other.IsVisible || other.HideToTopSuppressed)
                     other.ResumeHideToTop();
         }
+
+        // 关掉的这张正开着菜单：没有菜单了就把「点外关闭」的轮询停掉
+        MenuClosed();
     }
 }

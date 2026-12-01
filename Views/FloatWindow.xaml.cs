@@ -13,6 +13,7 @@ using LTools.Features;
 using LTools.Features.Builtin;
 using LTools.Features.Floating;
 using LTools.Native;
+using LTools.Views.Controls;
 
 namespace LTools.Views;
 
@@ -314,7 +315,7 @@ public partial class FloatWindow : Window
         // 阶段 2：菜单开合 / 子菜单展开都要把矩形重推给钩子镜像（钩子线程只读纯数据快照）。
         // Popup 的 HWND 可能晚一拍才建好，所以排到 Background 再量；到时读的仍是当前状态。
         menu.Opened += (_, _) => PublishMenuMirror();
-        foreach (var item in Descendants(menu.Items))
+        foreach (var item in MenuGeometry.Descendants(menu.Items))
         {
             item.SubmenuOpened += (_, _) => PublishMenuMirror();
             item.SubmenuClosed += (_, _) => PublishMenuMirror();
@@ -363,85 +364,25 @@ public partial class FloatWindow : Window
     }
 
     /// <summary>
-    /// 这个点是否落在开着的菜单里（**物理屏幕像素**，直接跟钩子给的坐标比）。
+    /// 这一下点击是不是真的给了菜单（**物理屏幕像素**，直接跟钩子给的坐标比）。
     /// 用 popup 的窗口矩形而不是 DIP 换算：钩子拿到的是设备像素。
     /// </summary>
     /// <remarks>
+    /// <para>
     /// **子菜单是另一个 popup 窗口**：只查根菜单矩形的话，点「按钮大小 / 方向 / 拆分为…」的
     /// 子项会被当成「点菜单外面」——钩子先把菜单关掉，这一下点击就丢了，
-    /// 表现就是「子菜单里的项点了没反应」。所以要把所有**已展开**的子菜单矩形一起算进来。
+    /// 表现就是「子菜单里的项点了没反应」。
+    /// </para>
+    /// <para>
+    /// 矩形还不够：菜单被别的置顶窗口压住时，那一下其实给了上面那扇窗，矩形却还说「在菜单里」，
+    /// 菜单就再也关不掉。<see cref="MenuGeometry.HoldsPoint"/> 会再问一次点下面是哪扇窗。
+    /// </para>
     /// </remarks>
-    internal bool MenuContains(int screenX, int screenY)
-    {
-        var menu = _menu;
-        if (menu == null || !menu.IsOpen) return false;
-        try
-        {
-            if (ContainsScreenPoint(menu, screenX, screenY)) return true;
+    internal bool MenuHoldsPoint(int screenX, int screenY) =>
+        MenuGeometry.HoldsPoint(_menu, screenX, screenY);
 
-            foreach (var item in Descendants(menu.Items))
-            {
-                if (!item.IsSubmenuOpen) continue;
-                if (item.Template?.FindName("PART_Popup", item) is Popup { Child: Visual child }
-                    && ContainsScreenPoint(child, screenX, screenY))
-                {
-                    return true;
-                }
-            }
-        }
-        catch { /* 拿不到矩形就当不在菜单里，宁可关掉 */ }
-        return false;
-    }
-
-    private static IEnumerable<MenuItem> Descendants(ItemCollection items)
-    {
-        foreach (var entry in items)
-        {
-            if (entry is not MenuItem item) continue;
-            yield return item;
-            foreach (var child in Descendants(item.Items)) yield return child;
-        }
-    }
-
-    private static bool ContainsScreenPoint(Visual visual, int screenX, int screenY)
-    {
-        if (PresentationSource.FromVisual(visual) is not HwndSource source || source.Handle == IntPtr.Zero)
-            return false;
-        if (!Win32.GetWindowRect(source.Handle, out Win32.Rect rect)) return false;
-        return screenX >= rect.Left && screenX < rect.Right
-            && screenY >= rect.Top && screenY < rect.Bottom;
-    }
-
-    /// <summary>
-    /// 当前打开的右键菜单（含已展开子菜单）的物理屏幕像素矩形，供钩子线程的纯数据镜像使用
-    /// （阶段 2）。只能在主 UI 线程调用；拿不到窗口矩形就跳过那一项。
-    /// </summary>
-    internal HookMirror.Rect[] OpenMenuRects()
-    {
-        var menu = _menu;
-        if (menu == null || !menu.IsOpen) return Array.Empty<HookMirror.Rect>();
-        var list = new List<HookMirror.Rect>();
-        try
-        {
-            if (ScreenRectOf(menu) is { } root) list.Add(root);
-            foreach (var item in Descendants(menu.Items))
-            {
-                if (!item.IsSubmenuOpen) continue;
-                if (item.Template?.FindName("PART_Popup", item) is Popup { Child: Visual child }
-                    && ScreenRectOf(child) is { } sub) list.Add(sub);
-            }
-        }
-        catch { /* 拿不到矩形就跳过，别让整份快照失败 */ }
-        return list.ToArray();
-    }
-
-    private static HookMirror.Rect? ScreenRectOf(Visual visual)
-    {
-        var source = PresentationSource.FromVisual(visual) as HwndSource;
-        if (source == null || source.Handle == IntPtr.Zero) return null;
-        if (!Win32.GetWindowRect(source.Handle, out Win32.Rect r)) return null;
-        return new HookMirror.Rect(r.Left, r.Top, r.Right, r.Bottom);
-    }
+    /// <summary>当前打开的右键菜单（含已展开子菜单）的物理屏幕像素矩形，供钩子线程的纯数据镜像。</summary>
+    internal HookMirror.Rect[] OpenMenuRects() => MenuGeometry.Rects(_menu);
 
     /// <summary>由鼠标钩子调用：点外部时关掉菜单。</summary>
     internal void CloseMenuNow() => CloseMenu();

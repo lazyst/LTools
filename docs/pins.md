@@ -26,6 +26,13 @@
 - 无焦点窗口的快捷键：先在同一张贴图上点一下（`PinShortcutRoute.Engage`）且指针还在上面才响应，
   否则会吞掉用户在别的程序里打的 W/A/S/D/L。匹配在执行器（影子 target），命中后经
   `capture.window pinShortcut` 转回宿主执行。
+- **右键菜单的「点外关闭」靠执行器的鼠标钩子发现、宿主判定**：贴图是 `WS_EX_NOACTIVATE`，菜单 popup
+  拿不到「窗口之外」的鼠标捕获，WPF 那套点外部关闭永远不触发（用户报过「只能点图片关」）。
+  现在菜单开 / 关推给执行器（`pin.menu` → `HookMirror.Pin`），钩子在菜单开着时把每一下按下的**坐标**
+  送回来（`pin.menuClick`），宿主 `CapturePinManager.CloseMenuOnClick` 判「这一下是不是给了菜单」再关。
+  判定用真实窗口（`MenuGeometry.HoldsPoint`：矩形命中 + `WindowFromPoint` 点下面是菜单自己）——
+  只按矩形算，菜单被别的窗口压住时会永远认为「点在菜单里」，菜单再也关不掉（用户报过：点 OpenChamber
+  关不掉）。**别再改回 UI 线程轮询 `GetAsyncKeyState`**：快一点的单击会被漏掉，也看不出点给了哪扇窗。
 
 ## 2. 全屏画布
 

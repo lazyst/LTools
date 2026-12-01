@@ -328,6 +328,14 @@ public partial class App : Application
                 Dispatcher.BeginInvoke(new Action(() => Features.SuperPanel.CloseAfterUse()));
                 break;
 
+            // 贴图菜单开着时钩子把每一下按下的坐标送回来：宿主按真实 WPF 状态判「点菜单里还是外面」。
+            case LinkMethods.EventPinMenuClick:
+                PinMenuClickEvent? pinClick = message.Read<PinMenuClickEvent>();
+                if (pinClick == null) return;
+                Dispatcher.BeginInvoke(new Action(() =>
+                    Features.CapturePro.CapturePinManager.CloseMenuOnClick(pinClick.X, pinClick.Y)));
+                break;
+
             case NoteMethods.Toggle:
                 Dispatcher.BeginInvoke(new Action(() =>
                 {

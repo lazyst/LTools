@@ -263,9 +263,9 @@ internal static class FloatingManager
     /// <summary>有没有悬浮窗的右键菜单开着。</summary>
     internal static bool IsMenuOpen => Windows.Values.Any(w => w.IsMenuOpen);
 
-    /// <summary>这个点是否落在某个开着的菜单里（物理屏幕像素）。</summary>
-    internal static bool MenuContains(int screenX, int screenY) =>
-        Windows.Values.Any(w => w.IsMenuOpen && w.MenuContains(screenX, screenY));
+    /// <summary>这一下点击是不是真的给了某个开着的菜单（物理屏幕像素）。</summary>
+    internal static bool MenuHoldsPoint(int screenX, int screenY) =>
+        Windows.Values.Any(w => w.IsMenuOpen && w.MenuHoldsPoint(screenX, screenY));
 
     /// <summary>关掉所有开着的悬浮菜单。</summary>
     internal static void CloseOpenMenu()
@@ -275,12 +275,12 @@ internal static class FloatingManager
     }
 
     /// <summary>
-    /// 钩子用：这一下点击若落在菜单外就关掉菜单。返回是否真的关掉了。
+    /// 钩子用：这一下点击若没给菜单就关掉菜单。返回是否真的关掉了。
     /// 判定放在这里（而不是钩子里），冒烟可以直接调它验行为。
     /// </summary>
     internal static bool CloseMenuIfOutside(int screenX, int screenY)
     {
-        if (!IsMenuOpen || MenuContains(screenX, screenY)) return false;
+        if (!IsMenuOpen || MenuHoldsPoint(screenX, screenY)) return false;
         CloseOpenMenu();
         PublishMirror();   // 阶段 2：成功关掉菜单后再推一次，钩子镜像立刻清掉矩形
         return true;

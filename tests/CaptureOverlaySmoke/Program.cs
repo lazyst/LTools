@@ -33,6 +33,9 @@ internal static partial class Program
     private static extern bool SetCursorPos(int x, int y);
 
     [DllImport("user32.dll")]
+    private static extern bool GetCursorPos(out POINT point);
+
+    [DllImport("user32.dll")]
     private static extern void mouse_event(uint flags, int dx, int dy, uint data, UIntPtr extra);
 
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
@@ -354,6 +357,18 @@ internal static partial class Program
             PinManagerSection(BuildShot(320, 240));
             Console.WriteLine(_failed == 0 ? "pinmanager-only：通过" : $"pinmanager-only：{_failed} 条失败");
             return _failed == 0 ? 0 : 1;
+        }
+
+        if (_only == "pinmenu")
+        {
+            // 这一段会开真菜单 + 推 DispatcherFrame：异常 / 关闭都容易卡在 Dispatcher 里，
+            // 所以只在这一段走 Environment.Exit（默认段仍走 app.Shutdown）。
+            int code = 0;
+            try { PinMenuSection(BuildShot(320, 240)); }
+            catch (Exception ex) { code = 1; Console.WriteLine("EX  " + ex.Message); }
+            Console.WriteLine(_failed == 0 && code == 0 ? "pinmenu-only：通过" : $"pinmenu-only：{_failed} 条失败");
+            Environment.Exit(_failed == 0 && code == 0 ? 0 : 1);
+            return 1;
         }
 
         if (_only == "pinrecognition")
@@ -6794,6 +6809,152 @@ internal static partial class Program
         foreach (var item in openList.Cast<object>().ToList()) ((Window)item).Close();
     }
 
+    /// <summary>
+    /// 贴图右键菜单的「点外关闭」（2026-12-02 用户报：点外部关不掉，只有点图片才关；点 OpenChamber 又关不掉）。
+    /// 贴图是 <c>WS_EX_NOACTIVATE</c>，菜单 popup 拿不到「窗口之外」的鼠标捕获，WPF 自己那套永远不触发；
+    /// 现在由执行器的全局鼠标钩子把每一下按下的坐标送回来（<c>pin.menuClick</c>），
+    /// 这里按**真实 WPF 状态**（点下面最上层的窗口是不是菜单）判关不关。
+    /// </summary>
+    private static void PinMenuSection(BitmapSource image)
+    {
+        const BindingFlags Stat = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+        const BindingFlags Any = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+        var asm = typeof(CaptureOverlayWindow).Assembly;
+        var manager = asm.GetType("LTools.Features.CapturePro.CapturePinManager")!;
+        var bridge = asm.GetType("LTools.Core.Link.InputBridge")!;
+        var store = asm.GetType("LTools.Features.CapturePro.PinStore")!;
+        store.GetMethod("Clear")!.Invoke(null, null);
+
+        object Call(string name, params object[] args) => manager.GetMethod(name, Stat)!.Invoke(null, args)!;
+        object Get(string name) => manager.GetProperty(name, Stat)!.GetValue(null)!;
+
+        // 钩子那边靠这条状态决定「要不要把点击坐标送回来」
+        bool published() => (bool)bridge.GetProperty("PinMenuOpen", Stat)!.GetValue(null)!;
+
+        var pin = (Window)Call("Pin", image, new Int32Rect(240, 240, image.PixelWidth, image.PixelHeight),
+            "screenshot", null)!;
+        Pump(pin);
+
+        var pinType = pin.GetType();
+        ContextMenu? Menu() => (ContextMenu?)pinType.GetField("_menu", Any)!.GetValue(pin);
+
+        // 菜单开在光标处：把光标摆到一个确定位置，菜单矩形就从那儿开始
+        GetCursorPos(out var before);
+        const int anchorX = 520, anchorY = 320;
+        SetCursorPos(anchorX, anchorY);
+
+        Window? cover = null;
+        try
+        {
+            pinType.GetMethod("ShowPinMenuAtCursor", Any)!.Invoke(pin, null);
+            Nudge(pin);
+
+            Check(Menu() is { IsOpen: true }, "右键菜单弹出来了");
+            Check((bool)Get("IsMenuOpen"), "管理器知道有菜单开着");
+            Check(published(), "菜单开着的状态推给了执行器（钩子据此送回坐标）");
+
+            // 菜单里：交给菜单自己，不关
+            Check(!(bool)Call("CloseMenuOnClick", anchorX + 24, anchorY + 12), "点菜单里面不算「点外面」");
+            Check(Menu() is { IsOpen: true }, "点菜单里菜单还开着");
+            Check(published(), "点菜单里状态不变（还是开着）");
+
+            // 子菜单是另一个 popup 窗口：点它的项不能当成「点外面」（否则子菜单里的项点了没反应）
+            var zoom = MenuItems(Menu()!.Items).FirstOrDefault(i => (i.Header as string) == "缩放");
+            var subPopup = zoom?.Template?.FindName("PART_Popup", zoom) as Popup;
+            if (zoom == null || subPopup == null || subPopup.Child is not Visual subChild)
+            {
+                Check(false, "右键菜单里找不到「缩放」子菜单");
+            }
+            else
+            {
+                zoom.IsSubmenuOpen = true;
+                Nudge(pin);
+                var subRect = VisualRect(subChild);
+                Check((bool)Call("CloseMenuOnClick", subRect.X + 10, subRect.Y + 8) == false,
+                    "点子菜单里也不算「点外面」");
+                Check(Menu() is { IsOpen: true }, "点子菜单里菜单还开着");
+                zoom.IsSubmenuOpen = false;
+                Nudge(pin);
+            }
+
+            // 贴图本体上（菜单外面）：关掉——这一下给了贴图窗口，不是菜单
+            Check((bool)Call("CloseMenuOnClick", 260, 260), "点贴图本体上关掉菜单");
+            Check(Menu() is { IsOpen: false }, "菜单真的关了");
+            Check(!(bool)Get("IsMenuOpen"), "管理器报没有菜单");
+            Check(!published(), "菜单关掉的状态也推给了执行器");
+
+            // 没有菜单时什么都不做
+            Check(!(bool)Call("CloseMenuOnClick", 20, 20), "没有菜单时不算关掉什么");
+
+            // 再开一次：状态要能重新推上去（否则「开 → 关 → 开」之后钩子就再也不送了）
+            pinType.GetMethod("ShowPinMenuAtCursor", Any)!.Invoke(pin, null);
+            Nudge(pin);
+            Check(Menu() is { IsOpen: true } && published(), "再开一次状态又推上去了");
+
+            // —— 用户报的那一种：菜单被别的窗口压住 ——
+            // 菜单被盖住时那一下点击其实给了上面那扇窗，只按矩形算会永远「在菜单里」，菜单再也关不掉。
+            var menuRect = VisualRect(Menu()!);
+            int cx = menuRect.X + 12, cy = menuRect.Y + 8;
+            cover = new Window
+            {
+                WindowStyle = WindowStyle.None,
+                ShowInTaskbar = false,
+                ShowActivated = false,
+                WindowStartupLocation = WindowStartupLocation.Manual,
+                Left = 0, Top = 0, Width = 200, Height = 140,
+                Content = new Border { Background = Brushes.Transparent },
+            };
+            cover.Show();
+            Nudge(cover);
+
+            // 按物理像素摆到位再顶到 topmost 带最前面（Window.Left/Top 是 DIP，缩放屏上对不准）
+            IntPtr coverHwnd = new System.Windows.Interop.WindowInteropHelper(cover).Handle;
+            SetWindowPos(coverHwnd, new IntPtr(-1) /* HWND_TOPMOST */, cx - 4, cy - 4, 200, 140,
+                0x0010 /* SWP_NOACTIVATE */ | 0x0040 /* SWP_SHOWWINDOW */);
+            Pump(cover);
+
+            // 先确认这套「盖住」真的成立（不然下面的断言测的不是那件事）
+            IntPtr under = WindowFromPoint(new POINT { X = cx, Y = cy });
+            if (under != coverHwnd)
+                Check(false, $"盖住的窗口没能真的在最上面（点下面的是 0x{under.ToInt64():X}，盖住的是 0x{coverHwnd.ToInt64():X}）");
+            else
+                Check(true, "菜单确实被别的小窗口压住了");
+
+            Check((bool)Call("CloseMenuOnClick", cx, cy), "菜单被盖住时点那里也算「点外面」（用户报过这条）");
+            Check(Menu() is { IsOpen: false }, "被盖住的菜单关掉了");
+            Check(!published(), "被盖住的菜单关掉后状态也清零");
+        }
+        finally
+        {
+            cover?.Close();
+            SetCursorPos(before.X, before.Y);   // 别把用户的鼠标留在半路
+            pin.Close();
+            store.GetMethod("Clear")!.Invoke(null, null);
+        }
+    }
+
+    private static IEnumerable<MenuItem> MenuItems(ItemCollection items)
+    {
+        foreach (var entry in items)
+        {
+            if (entry is not MenuItem item) continue;
+            yield return item;
+            foreach (var child in MenuItems(item.Items)) yield return child;
+        }
+    }
+
+    private static Int32Rect VisualRect(Visual visual)
+    {
+        var source = PresentationSource.FromVisual(visual) as System.Windows.Interop.HwndSource;
+        if (source != null && GetWindowRect(source.Handle, out WindowRect rect))
+            return new Int32Rect(rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top);
+        return new Int32Rect(0, 0, 0, 0);
+    }
+
+    /// <summary>
+    /// 贴图管理页：左栏分组 / 日期快捷档 / 来源筛选 / 卡片 / 批量与删除 / 分页。
+    /// </summary>
     private static void PinManagerSection(BitmapSource image)
     {
         var asm = typeof(CaptureOverlayWindow).Assembly;

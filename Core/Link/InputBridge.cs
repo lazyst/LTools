@@ -44,6 +44,13 @@ internal static class InputBridge
             try { _link?.NotifyAsync(LinkMethods.EventHotkeyCapture, new InputCaptureEvent(true)); }
             catch (Exception ex) { AppLog.Warn("Link", $"补发快捷键录入状态失败：{ex.Message}"); }
         }
+
+        // 贴图的右键菜单可能正开着：钩子那边断线时按「菜单没开」处理过，这里补回来。
+        if (_pinMenu)
+        {
+            try { _link?.NotifyAsync(LinkMethods.EventPinMenu, new PinMenuEvent(true)); }
+            catch (Exception ex) { AppLog.Warn("Link", $"补发贴图菜单状态失败：{ex.Message}"); }
+        }
     }
 
     /// <summary>
@@ -81,6 +88,27 @@ internal static class InputBridge
     {
         try { _link?.NotifyAsync(LinkMethods.EventPinState, new PinStateEvent(hwnd, state)); }
         catch (Exception ex) { AppLog.Warn("Link", $"通知贴图接管状态失败：{ex.Message}"); }
+    }
+
+    private static bool _pinMenu;
+
+    /// <summary>贴图右键菜单开着（宿主侧记的状态；冒烟与断线补发都读它）。</summary>
+    internal static bool PinMenuOpen => _pinMenu;
+
+    /// <summary>
+    /// 贴图的右键菜单开 / 关了（贴图窗口在宿主，钩子在提权进程）。
+    /// </summary>
+    /// <remarks>
+    /// 只发开 / 关两个边沿：钩子只在菜单开着时才把点击坐标送回来，不开着一条消息都不发，
+    /// 所以一次普通点击不会多出任何链路开销。断线重连要补一次（<see cref="PushCurrent"/>）——
+    /// 不然菜单在断线期间开着的话，钩子那边永远以为没开，菜单就再也关不掉了。
+    /// </remarks>
+    public static void PinMenu(bool open)
+    {
+        if (_pinMenu == open) return;
+        _pinMenu = open;
+        try { _link?.NotifyAsync(LinkMethods.EventPinMenu, new PinMenuEvent(open)); }
+        catch (Exception ex) { AppLog.Warn("Link", $"通知贴图菜单状态失败：{ex.Message}"); }
     }
 
     /// <summary>

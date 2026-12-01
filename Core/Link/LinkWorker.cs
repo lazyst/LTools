@@ -108,6 +108,19 @@ internal static class LinkWorker
     }
 
     /// <summary>
+    /// 贴图菜单开着时来了一下鼠标按下：把坐标交给宿主，由它按真实 WPF 状态判「点在菜单里还是外面」。
+    /// </summary>
+    /// <remarks>
+    /// 从鼠标钩子线程调用：只排队发一条通知，不等答复（钩子不能阻塞）。没连上就丢掉——
+    /// 菜单在宿主里，宿主不在就没人能关它。
+    /// </remarks>
+    public static void ReportPinMenuClick(int x, int y)
+    {
+        if (Volatile.Read(ref _client) is not { IsOpen: true }) return;
+        _ = NotifyAsync(LinkMethods.EventPinMenuClick, new PinMenuClickEvent(x, y));
+    }
+
+    /// <summary>
     /// 把「开关速记」交给宿主（窗口只有一个家，见 <see cref="Features.QuickNote.Toggle"/>）。
     /// 没连上同样先记着，连上后补发。
     /// </summary>
@@ -178,7 +191,7 @@ internal static class LinkWorker
     }
 
     /// <summary>
-    /// 宿主发来的事件：面板 / 点选器状态（钩子靠它们让开「长按右键 = 面板」手势）、
+    /// 宿主发来的事件：面板 / 点选器 / 贴图菜单状态（钩子靠它们让开「长按右键 = 面板」这类手势）、
     /// 遮罩关窗要吞掉的抬起、录屏跑完的通知。
     /// </summary>
     private static void HandleHostEvent(LinkMessage message)
@@ -205,6 +218,9 @@ internal static class LinkWorker
             else if (message.Method == LinkMethods.EventPinState
                      && message.Read<PinStateEvent>() is { } pin)
                 Features.CapturePro.PinShortcutRoute.ApplyState(pin.Hwnd, pin.State);
+            else if (message.Method == LinkMethods.EventPinMenu
+                     && message.Read<PinMenuEvent>() is { } pinMenu)
+                Features.CapturePro.PinMenuMirror.Apply(pinMenu.Open);
             else if (message.Method == LinkMethods.EventRecordKeys
                      && message.Read<RecordKeysEvent>() is { } recordKeys)
                 Features.CapturePro.RecordShortcutRoute.ApplyState(recordKeys);
@@ -272,6 +288,7 @@ internal static class LinkWorker
                     InputGuard.Reset();                          // 画布 / 快捷键挂起是宿主推来的，一起作废
                     Features.HotkeyCapture.ResetRemote();        // 宿主里的录入框状态同理
                     Features.CapturePro.PinShortcutRoute.DropRemote();   // 宿主里的贴图影子也作废
+                    Features.CapturePro.PinMenuMirror.Drop();     // 贴图菜单开合是宿主推来的，一起作废
                     Features.CapturePro.RecordShortcutRoute.DropRemote(); // 录屏条的快捷键盘快照同理
                     try { await client.DisposeAsync().ConfigureAwait(false); } catch { /* 已断开 */ }
                 }

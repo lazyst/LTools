@@ -47,19 +47,20 @@
 
 ## 4. 链路
 
-- 传输：命名管道，执行器做**服务端**、宿主做**客户端**（中完整性进程写不了高完整性的管道）。
+- 传输：命名管道，宿主做**服务端**、执行器做**客户端**（高完整性的执行器能连上低完整性的宿主，
+  反过来低完整性进程拿不到高完整性管道的写权限）。
   令牌在 `<数据根>/state/worker.token`（32 位小写十六进制），握手时定长比较。
 - 协议：`LinkMethods` 一张常量表 + DTO。请求 / 答复带超时（默认 5s），另有单向事件。
 - 读循环只负责收发：处理器一律投线程池（`LinkChannel.Dispatch` → `Task.Run`）。处理器常要再向对端发请求，
   在读循环上同步等答复会自锁。处理器要回 UI 线程用 `Ui.Enqueue`（没有 dispatcher 就地执行、绝不丢）。
-- 链路断开：执行器侧请求失败要**显式降级或明确报错**，别假装成功；宿主的「先记着、连上补发」只给面板 / 速记 / 设置这类入口用。
+- 链路断开：执行器侧请求失败要**显式降级或明确报错**，别假装成功；执行器的「先记着、连上补发」只给面板 / 速记 / 设置这类入口用。
 
 主要命令（详见 `Core/Link/LinkCommands.cs`）：
 
 | 方向 | 方法 |
 | --- | --- |
-| 宿主 → 执行器 | `run.action`、`action.add/update/delete/duplicate`、`panel.snapshot`、`panel.op`、`run.program`、`run.stop`、`macro.*`、`subaction.save/delete`、`note.write`、`capture.run/direct/window`、`input.capture`、`app.autostart`、`app.clearHistory`、`mcp.*` |
-| 执行器 → 宿主 | `panel.show/toggle/stash/dismiss/state`、`ui.input/choice/textWindow/selectFile/pickPoint/cancel`、`input.picker`、`input.swallow`、`input.suspend`、`note.toggle`、`info.toggle`、`settings.show`、`guide.open`、`config.changed` |
+| 宿主 → 执行器 | `run.action`、`action.add/update/delete/duplicate`、`panel.snapshot`、`panel.op`、`run.program`、`run.stop`、`macro.*`、`app.autostart`、`app.clearHistory`、`mcp.*`、`panel.state`、`input.picker`、`input.swallow`、`input.suspend`、`input.capture`、`input.pin`、`record.keys`、`pin.menu`、`config.changed` |
+| 执行器 → 宿主 | `panel.show/toggle/stash/dismiss`、`ui.input/choice/textWindow/selectFile/pickPoint/cancel`、`note.toggle`、`note.write`、`info.toggle`、`settings.show`、`guide.open`、`subaction.save/delete`、`capture.run/direct/window`、`capture.recordDone`、`pin.menuClick`、`client.ready`、`actions.changed`、`config.reload` |
 
 ## 5. 身份与写权
 

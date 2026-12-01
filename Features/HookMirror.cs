@@ -9,7 +9,7 @@ namespace LTools.Features;
 /// 访问会抛「另一个线程拥有该对象」）。主 UI 线程在状态变化时发布一份不可变快照，钩子线程
 /// 只读快照做同步吞 / 放判定；所有 UI 副作用走 <see cref="Ui.Post"/> 排回去，不等待。
 ///
-/// 面板与悬浮各一份独立快照：两边由各自的 UI 代码推送，互不覆盖，也不需要跨模块聚合。
+/// 面板、悬浮、贴图各一份独立快照：三方由各自的 UI 代码推送，互不覆盖，也不需要跨模块聚合。
 /// 面板窗口矩形不进快照：只存 HWND，判「点外部」时钩子线程自己 <c>GetWindowRect</c>（纯 Win32），
 /// 窗口移动 / 缩放会自动反映，不必为每次布局变化推送。
 /// </summary>
@@ -45,16 +45,34 @@ internal static class HookMirror
         public static readonly FloatSnapshot Empty = new();
     }
 
+    /// <summary>
+    /// 贴图镜像：贴图窗口在宿主里，宿主推来「有没有右键菜单开着」。
+    /// </summary>
+    /// <remarks>
+    /// 只记开 / 关，不记矩形：要不要关由宿主按**真实 WPF 状态**判（点下面最上层的窗口是不是菜单），
+    /// 钩子这边只负责在菜单开着时把每一下按下的坐标送回去。矩形判定在「菜单被别的窗口盖住」
+    /// 时会算错（用户报过：点 OpenChamber 关不掉贴图菜单）。
+    /// </remarks>
+    public sealed class PinSnapshot
+    {
+        public bool MenuOpen;
+
+        public static readonly PinSnapshot Empty = new();
+    }
+
     private static PanelSnapshot _panel = PanelSnapshot.Empty;
     private static FloatSnapshot _float = FloatSnapshot.Empty;
+    private static PinSnapshot _pin = PinSnapshot.Empty;
 
     /// <summary>钩子线程读：一次 volatile 引用读，之后全是纯字段 / 数组访问。</summary>
     public static PanelSnapshot Panel => System.Threading.Volatile.Read(ref _panel);
     public static FloatSnapshot Float => System.Threading.Volatile.Read(ref _float);
+    public static PinSnapshot Pin => System.Threading.Volatile.Read(ref _pin);
 
     /// <summary>主 UI 线程写：整份替换，绝不在原对象上改字段。</summary>
     public static void PublishPanel(PanelSnapshot s) => System.Threading.Volatile.Write(ref _panel, s);
     public static void PublishFloat(FloatSnapshot s) => System.Threading.Volatile.Write(ref _float, s);
+    public static void PublishPin(PinSnapshot s) => System.Threading.Volatile.Write(ref _pin, s);
 
     /// <summary>点是否落在面板窗口矩形内。句柄失效时 GetWindowRect 返回 false，按「不在」处理。</summary>
     public static bool PanelContains(int x, int y)

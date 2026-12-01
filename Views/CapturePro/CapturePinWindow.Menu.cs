@@ -53,6 +53,24 @@ public partial class CapturePinWindow
 
     // ============ 右键菜单 ============
 
+    /// <summary>右键菜单现在是否开着（管理器 / 钩子的「点外关闭」要用）。</summary>
+    internal bool IsMenuOpen => _menu is { IsOpen: true };
+
+    /// <summary>
+    /// 这一下点击（物理屏幕像素）是不是**真的**给了这张菜单：点在菜单窗口里，而且菜单就压在这个点上。
+    /// </summary>
+    internal bool MenuHoldsPoint(int screenX, int screenY) =>
+        MenuGeometry.HoldsPoint(_menu, screenX, screenY);
+
+    /// <summary>由钩子送回来的点击调：关掉菜单。</summary>
+    internal void CloseMenuNow()
+    {
+        var menu = _menu;
+        if (menu == null || !menu.IsOpen) return;
+
+        try { menu.IsOpen = false; } catch (Exception) { /* 已经关了 */ }
+    }
+
     /// <summary>
     /// 菜单在**按下时**装好：WPF 的菜单服务在 <c>ContextMenuOpening</c> 触发时已经取过菜单，
     /// 那里现赋的话第一次右键只会存下菜单、不弹出（与步骤列表同一个坑）。
@@ -83,6 +101,14 @@ public partial class CapturePinWindow
         _menu?.IsOpen = false;
 
         var menu = new ContextMenu { PlacementTarget = this };
+
+        // 贴图是 WS_EX_NOACTIVATE：菜单 popup 拿不到「窗口之外」的鼠标捕获，WPF 自己的
+        // 「点外部关闭」永远不触发（与悬浮窗 / 面板同一个坑）。菜单开 / 关推给执行器的鼠标钩子，
+        // 由它把每一下按下的坐标送回来判，见 CapturePinManager 的「点外关闭」。
+        // 子菜单是另一个 popup 窗口，但活不过根菜单：状态只按根菜单的开 / 关发，
+        // 判断「点在菜单里」时 MenuGeometry.HoldsPoint 会把已展开的子菜单一起算进来。
+        menu.Opened += (_, _) => CapturePinManager.MenuOpened();
+        menu.Closed += (_, _) => CapturePinManager.MenuClosed();
 
         // 实时贴图：最上面一个「转成普通贴图」的出口，其余会破坏「跟着刷新」的项一律置灰
         if (_live)
