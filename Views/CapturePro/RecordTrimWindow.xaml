@@ -4,28 +4,32 @@
         xmlns:views="clr-namespace:LTools.Views"
         xmlns:controls="clr-namespace:LTools.Views.Controls"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
-        Title="裁剪 · 倍速" Width="960" Height="640" MinWidth="760" MinHeight="520"
+        Title="裁剪 · 倍速" Width="960" Height="640" MinWidth="880" MinHeight="560"
         WindowStartupLocation="CenterScreen" ShowInTaskbar="True"
         WindowStyle="None" Style="{StaticResource ModernWindow}"
         Background="{StaticResource BgBrush}" Foreground="{StaticResource TextBrush}"
         FontFamily="{StaticResource UiFont}" FontSize="{StaticResource FontSizeBody}"
         views:WindowSizing.Mode="Main">
-    <!-- 裁剪 + 倍速：上面预览，中间时间轴（两个抓手定起止），下面倍速与出口。
-         区间是源时间的半开区间（[起, 止)），时间码保留毫秒；倍速只影响导出与预览，不改源时间。 -->
+    <!-- 裁剪 + 倍速（轻选区条）：
+         上面预览，中间一条大选区条（缩略图 + 两个抓手 + 删除段），下面一条动作栏。
+         区间是源时间的半开区间，倍速只影响导出与试看；导出选项收进弹层，默认不占地方。 -->
     <shell:WindowChrome.WindowChrome>
         <shell:WindowChrome CaptionHeight="36" ResizeBorderThickness="6"
                             GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
     </shell:WindowChrome.WindowChrome>
 
     <Window.Resources>
+        <!-- 抓手：12 宽、跟轨道一样高，两条握把纹 -->
         <Style x:Key="GripStyle" TargetType="Thumb">
-            <Setter Property="Width" Value="16"/>
-            <Setter Property="Height" Value="32"/>
+            <Setter Property="Width" Value="12"/>
+            <Setter Property="Focusable" Value="True"/>
             <Setter Property="Cursor" Value="SizeWE"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Thumb">
-                        <Border x:Name="Bd" CornerRadius="5" Background="{StaticResource PrimaryBrush}">
+                        <Border x:Name="Bd" CornerRadius="{StaticResource CornerSm}"
+                                Background="{StaticResource PrimaryBrush}"
+                                BorderBrush="#F4F4F5" BorderThickness="1">
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center"
                                         VerticalAlignment="Center">
                                 <Rectangle Width="1.5" Height="12" Fill="#B3FFFFFF" RadiusX="1" RadiusY="1"/>
@@ -35,7 +39,8 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource PrimaryHoverBrush}"/>
+                                <Setter TargetName="Bd" Property="Background"
+                                        Value="{StaticResource PrimaryHoverBrush}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -43,9 +48,86 @@
             </Setter>
         </Style>
 
-        <Style x:Key="TrimButton" TargetType="Button" BasedOn="{StaticResource Btn}">
-            <Setter Property="Padding" Value="14,6"/>
-            <Setter Property="MinWidth" Value="86"/>
+        <Style x:Key="BarButton" TargetType="Button" BasedOn="{StaticResource Btn}">
+            <Setter Property="MinHeight" Value="28"/>
+            <Setter Property="Padding" Value="10,3"/>
+            <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}"/>
+        </Style>
+
+        <Style x:Key="SpeedPill" TargetType="Button" BasedOn="{StaticResource Btn}">
+            <Setter Property="MinWidth" Value="42"/>
+            <Setter Property="MinHeight" Value="26"/>
+            <Setter Property="Padding" Value="8,2"/>
+            <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}"/>
+        </Style>
+
+        <!-- 黑色主按钮的左半（右半是下拉箭头），悬停由 Tag 换底色 -->
+        <Style x:Key="SplitMain" TargetType="Button" BasedOn="{StaticResource Btn}">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Foreground" Value="{StaticResource OnPrimaryTextBrush}"/>
+            <Setter Property="Tag" Value="{StaticResource PrimaryHoverBrush}"/>
+            <Setter Property="Padding" Value="12,0"/>
+            <Setter Property="MinHeight" Value="28"/>
+            <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}"/>
+        </Style>
+
+        <Style x:Key="SplitArrow" TargetType="Button" BasedOn="{StaticResource SplitMain}">
+            <Setter Property="Padding" Value="8,0"/>
+            <Setter Property="MinWidth" Value="26"/>
+        </Style>
+
+        <!-- 预览中央的圆形播放钮 -->
+        <Style x:Key="CirclePlay" TargetType="Button">
+            <Setter Property="Width" Value="42"/>
+            <Setter Property="Height" Value="42"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource SubtleFocusVisual}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" CornerRadius="21" Background="#B3000000">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#CC000000"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.3"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 删除段右上角的还原钮（选区条上唯一的可点小圆） -->
+        <Style x:Key="CutClose" TargetType="Button">
+            <Setter Property="Width" Value="16"/>
+            <Setter Property="Height" Value="16"/>
+            <Setter Property="MinWidth" Value="0"/>
+            <Setter Property="MinHeight" Value="0"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource SubtleFocusVisual}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" CornerRadius="8" Background="#F2FFFFFF"
+                                BorderBrush="{StaticResource DangerBorderBrush}" BorderThickness="1">
+                            <TextBlock Text="✕" FontSize="8" HorizontalAlignment="Center"
+                                       VerticalAlignment="Center" Foreground="{StaticResource DangerBrush}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background"
+                                        Value="{StaticResource DangerBgBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
     </Window.Resources>
 
@@ -55,70 +137,107 @@
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
         <controls:TitleBar Grid.Row="0"/>
 
+        <!-- ============ 预览 ============ -->
         <Border Grid.Row="1" Background="#0F0F13">
             <Grid>
                 <MediaElement x:Name="Preview" LoadedBehavior="Manual" ScrubbingEnabled="True"
-                              Stretch="Uniform" MediaOpened="Preview_MediaOpened" MediaFailed="Preview_MediaFailed"
-                              MediaEnded="Preview_MediaEnded"/>
+                              Stretch="Uniform" MediaOpened="Preview_MediaOpened"
+                              MediaFailed="Preview_MediaFailed" MediaEnded="Preview_MediaEnded"/>
                 <TextBlock x:Name="PreviewHint" Text="正在打开视频…" Foreground="#9CA3AF" FontSize="13"
                            HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                <Border x:Name="BadgeBox" Background="#B3000000" CornerRadius="4" Padding="8,4"
-                        HorizontalAlignment="Right" VerticalAlignment="Top" Margin="10"
+
+                <Button x:Name="PlayOverlay" Style="{StaticResource CirclePlay}"
+                        HorizontalAlignment="Center" VerticalAlignment="Center"
+                        Click="Play_Click" ToolTip="试看（空格）">
+                    <TextBlock x:Name="PlayGlyph" Text="▶" FontFamily="Segoe UI Symbol"
+                               FontSize="15" Foreground="#F4F4F5"/>
+                </Button>
+
+                <Border x:Name="BadgeBox" Background="#B3000000" CornerRadius="{StaticResource CornerSm}"
+                        Padding="8,3" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="12"
                         Visibility="Collapsed">
                     <TextBlock x:Name="BadgeText" Foreground="#F4F4F5" FontSize="11"/>
+                </Border>
+
+                <Border Background="#B3000000" CornerRadius="{StaticResource CornerSm}" Padding="8,3"
+                        HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="12">
+                    <TextBlock x:Name="PreviewTime" Foreground="#F4F4F5" FontSize="12"
+                               FontFamily="{StaticResource MonoFont}"/>
                 </Border>
             </Grid>
         </Border>
 
-        <Border Grid.Row="2" Padding="18,12,18,8">
+        <!-- ============ 选区条 ============ -->
+        <Border Grid.Row="2" Padding="16,10,16,4">
             <Grid>
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="46"/>
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
-                <Canvas x:Name="Timeline" Height="40" ClipToBounds="True"
-                        MouseLeftButtonDown="Timeline_MouseDown" MouseMove="Timeline_MouseMove"
-                        Background="Transparent">
-                    <Border x:Name="TrackBar" Height="6" CornerRadius="3" Background="{StaticResource SurfaceAltBrush}"
-                            VerticalAlignment="Center"/>
-                    <Border x:Name="SelectionBar" Height="10" CornerRadius="5" Background="{StaticResource PrimaryBrush}"
-                            Opacity="0.35"/>
-                    <Canvas x:Name="CutLayer" IsHitTestVisible="False"/>
-                    <Border x:Name="PlayheadBar" Width="2" Background="{StaticResource TextBrush}"/>
-                    <Thumb x:Name="StartGrip" Style="{StaticResource GripStyle}" DragDelta="StartGrip_DragDelta"
-                           DragStarted="Grip_DragStarted" DragCompleted="Grip_DragCompleted"/>
-                    <Thumb x:Name="EndGrip" Style="{StaticResource GripStyle}" DragDelta="EndGrip_DragDelta"
-                           DragStarted="Grip_DragStarted" DragCompleted="Grip_DragCompleted"/>
-                </Canvas>
+                <Border x:Name="TrackHost" Height="46" CornerRadius="{StaticResource CornerMd}"
+                        Background="{StaticResource SurfaceAltBrush}"
+                        BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                    <Canvas x:Name="Track" ClipToBounds="True" Background="Transparent"
+                            SizeChanged="Track_SizeChanged"
+                            MouseLeftButtonDown="Track_MouseDown" MouseMove="Track_MouseMove"
+                            MouseLeftButtonUp="Track_MouseUp" LostMouseCapture="Track_LostMouseCapture">
+                        <UniformGrid x:Name="Strip" Rows="1"/>
+                        <Border x:Name="DimLeft" Background="{StaticResource BgBrush}" Opacity="0.78"
+                                IsHitTestVisible="False"/>
+                        <Border x:Name="DimRight" Background="{StaticResource BgBrush}" Opacity="0.78"
+                                IsHitTestVisible="False"/>
+                        <!-- 拖出来的「准备删掉」范围：压在缩略图上、红色删除段下面 -->
+                        <Canvas x:Name="RangeLayer" IsHitTestVisible="False"/>
+                        <Canvas x:Name="CutLayer" IsHitTestVisible="False"/>
+                        <Canvas x:Name="CutButtons"/>
+                        <!-- 播放头：1px 白 + 1px 黑边，深色缩略图和浅色画面上都看得见 -->
+                        <Border x:Name="PlayheadBar" Width="2" Background="#F4F4F5"
+                                BorderBrush="{StaticResource TextBrush}" BorderThickness="0,0,1,0"
+                                IsHitTestVisible="False"/>
+                        <Thumb x:Name="StartGrip" Style="{StaticResource GripStyle}"
+                               DragDelta="StartGrip_DragDelta" DragStarted="Grip_DragStarted"
+                               DragCompleted="Grip_DragCompleted"/>
+                        <Thumb x:Name="EndGrip" Style="{StaticResource GripStyle}"
+                               DragDelta="EndGrip_DragDelta" DragStarted="Grip_DragStarted"
+                               DragCompleted="Grip_DragCompleted"/>
+                        <Border x:Name="GripTip" Background="{StaticResource PrimaryBrush}"
+                                CornerRadius="{StaticResource CornerSm}" Padding="6,2" Width="76"
+                                Visibility="Collapsed" IsHitTestVisible="False">
+                            <TextBlock x:Name="GripTipText" Foreground="{StaticResource OnPrimaryTextBrush}"
+                                       FontFamily="{StaticResource MonoFont}" FontSize="11"
+                                       TextAlignment="Center"/>
+                        </Border>
+                    </Canvas>
+                </Border>
 
-                <Grid Grid.Row="1" Margin="0,6,0,0">
-                    <TextBlock x:Name="StartText" FontFamily="{StaticResource MonoFont}" FontSize="12"
-                               Foreground="{StaticResource HintTextBrush}" HorizontalAlignment="Left"/>
-                    <TextBlock x:Name="RangeText" FontFamily="{StaticResource MonoFont}" FontSize="12"
-                               HorizontalAlignment="Center"/>
-                    <TextBlock x:Name="EndText" FontFamily="{StaticResource MonoFont}" FontSize="12"
-                               Foreground="{StaticResource HintTextBrush}" HorizontalAlignment="Right"/>
+                <Grid Grid.Row="1" Margin="2,6,2,0">
+                    <TextBlock x:Name="StartText" FontFamily="{StaticResource MonoFont}" FontSize="13"
+                               Foreground="{StaticResource SecondaryTextBrush}" HorizontalAlignment="Left"/>
+                    <TextBlock x:Name="RangeText" FontSize="12"
+                               Foreground="{StaticResource HintTextBrush}" HorizontalAlignment="Center"/>
+                    <TextBlock x:Name="EndText" FontFamily="{StaticResource MonoFont}" FontSize="13"
+                               Foreground="{StaticResource SecondaryTextBrush}" HorizontalAlignment="Right"/>
                 </Grid>
-
-                <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,8,0,0">
-                    <Button x:Name="CutBtn" Content="✂ 删掉这段" Style="{StaticResource TrimButton}"
-                            Click="Cut_Click"
-                            ToolTip="把当前选区标成要删掉的段落（时间轴上变红）。标完选区回到全片，可以接着标下一段；导出时跳过所有标红的段落"/>
-                    <Button x:Name="UndoCutBtn" Content="撤销删除" Style="{StaticResource TrimButton}" Margin="6,0,0,0"
-                            Click="UndoCut_Click" ToolTip="撤销最后一次「删掉这段」"/>
-                    <TextBlock x:Name="CutText" Margin="12,0,0,0" VerticalAlignment="Center" FontSize="12"
-                               Foreground="{StaticResource HintTextBrush}" TextTrimming="CharacterEllipsis"/>
-                </StackPanel>
             </Grid>
         </Border>
 
-        <Border Grid.Row="3" Background="{StaticResource SurfaceAltBrush}" Padding="18,10">
+        <!-- ============ 状态行（只有出错 / 拦截时才出现） ============ -->
+        <Border x:Name="StatusBar" Grid.Row="3" Background="{StaticResource DangerBgBrush}"
+                BorderBrush="{StaticResource DangerBorderBrush}" BorderThickness="0,1,0,0"
+                Padding="16,6" Visibility="Collapsed">
+            <TextBlock x:Name="StatusText" Foreground="{StaticResource DangerBrush}"
+                       FontSize="{StaticResource FontSizeSecondary}" TextWrapping="Wrap"/>
+        </Border>
+
+        <!-- ============ 动作栏 ============ -->
+        <Border Grid.Row="4" Background="{StaticResource SurfaceAltBrush}"
+                BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="16,9">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
@@ -127,33 +246,78 @@
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
 
-                <Button x:Name="PlayBtn" Grid.Column="0" Content="▶ 试看" Style="{StaticResource TrimButton}"
-                        Click="Play_Click" ToolTip="从播放头开始播（播放头不在选区里才回起点）；再点一次暂停"/>
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="8,0,0,0">
-                    <ComboBox x:Name="SpeedBox" Width="92" VerticalAlignment="Center"
-                              SelectionChanged="Speed_Changed"
-                              ToolTip="导出与试看的倍速；源时间轴与时间码不变"/>
-                    <CheckBox x:Name="FastBox" Margin="10,0,0,0" VerticalAlignment="Center"
-                              Content="快速（不重编码）" Checked="Fast_Changed" Unchecked="Fast_Changed"
-                              ToolTip="直接剪字节：秒出、画质零损失，但切点落在关键帧上（起点可能比选区早几秒）；改倍速或换格式时自动走精确模式"/>
-                    <ComboBox x:Name="SizeBox" Width="104" Margin="10,0,0,0" VerticalAlignment="Center"
-                              SelectionChanged="Size_Changed"
-                              ToolTip="按目标体积压缩（重编码成 H.264）：压到原片的一半 / 四分之一"/>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="PlayBtn" Content="▶ 试看" Style="{StaticResource BarButton}"
+                            Click="Play_Click"/>
+                    <Button x:Name="DeleteRangeBtn" Content="✂ 删掉这段" Style="{StaticResource BtnDanger}"
+                            Padding="10,4" MinHeight="28"
+                            Margin="6,0,0,0" Click="DeleteRange_Click"
+                            ToolTip="在选区条上拖出要删的范围，或把播放头放好按 I / O 标起止，再按 Delete"/>
                 </StackPanel>
 
-                <TextBlock x:Name="OutputText" Grid.Column="2" VerticalAlignment="Center" Margin="14,0,10,0"
-                           Foreground="{StaticResource HintTextBrush}" FontSize="12"
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="14,0,0,0"
+                            VerticalAlignment="Center">
+                    <StackPanel x:Name="SpeedPanel" Orientation="Horizontal"/>
+                    <Button x:Name="SpeedMoreBtn" Content="更多" Style="{StaticResource SpeedPill}"
+                            Margin="4,0,0,0" Click="SpeedMore_Click" ToolTip="全部倍速档"/>
+                    <Popup x:Name="SpeedPopup" PlacementTarget="{Binding ElementName=SpeedMoreBtn}"
+                           Placement="Top" StaysOpen="False" AllowsTransparency="True"
+                           PopupAnimation="Fade">
+                        <Border Style="{StaticResource MenuCard}" Padding="4" Margin="0,4,0,0">
+                            <StackPanel x:Name="SpeedMoreList"/>
+                        </Border>
+                    </Popup>
+                </StackPanel>
+
+                <TextBlock x:Name="OutputText" Grid.Column="2" VerticalAlignment="Center"
+                           Margin="16,0,12,0" FontFamily="{StaticResource MonoFont}" FontSize="13"
+                           Foreground="{StaticResource SecondaryTextBrush}"
                            TextTrimming="CharacterEllipsis"/>
 
-                <StackPanel Grid.Column="3" Orientation="Horizontal">
-                    <Button x:Name="CancelBtn" Content="取消" Style="{StaticResource TrimButton}"
-                            Click="Cancel_Click"/>
-                    <Button x:Name="CopyBtn" Content="复制" Style="{StaticResource TrimButton}" Margin="8,0,0,0"
-                            Click="Copy_Click" ToolTip="导出到剪贴板（文件形式）"/>
-                    <Button x:Name="SaveAsBtn" Content="另存为…" Style="{StaticResource TrimButton}" Margin="8,0,0,0"
-                            Click="SaveAs_Click"/>
-                    <Button x:Name="KeepBtn" Content="存进采集历史" Style="{StaticResource Btn}" Margin="8,0,0,0"
-                            Padding="14,6" MinWidth="112" Click="Keep_Click"/>
+                <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="OptionsBtn" Content="导出选项" Style="{StaticResource BarButton}"
+                            Click="Options_Click"/>
+                    <Popup x:Name="OptionsPopup" PlacementTarget="{Binding ElementName=OptionsBtn}"
+                           Placement="Top" StaysOpen="False" AllowsTransparency="True"
+                           PopupAnimation="Fade">
+                        <Border Style="{StaticResource MenuCard}" Width="268" Padding="12" Margin="0,4,0,0">
+                            <StackPanel>
+                                <TextBlock Text="导出选项" Style="{StaticResource SectionLabel}"
+                                           Margin="0,0,0,8"/>
+                                <TextBlock Text="体积" Style="{StaticResource HintLabel}" Margin="0,0,0,3"/>
+                                <ComboBox x:Name="SizeBox" SelectionChanged="Size_Changed"/>
+                                <CheckBox x:Name="FastBox" Margin="0,10,0,0" Content="快速（不重编码）"
+                                          Checked="Fast_Changed" Unchecked="Fast_Changed"
+                                          ToolTip="直接剪字节：秒出、画质零损失，但切点落在关键帧上（起点可能比选区早几秒）；改倍速或换格式时自动走精确模式"/>
+                                <TextBlock x:Name="FormatHint" Style="{StaticResource HintLabel}"
+                                           TextWrapping="Wrap" Margin="0,10,0,0"/>
+                                <TextBlock Text="导出永远写新文件，原片不动。"
+                                           Style="{StaticResource HintLabel}" TextWrapping="Wrap"
+                                           Margin="0,4,0,0"/>
+                            </StackPanel>
+                        </Border>
+                    </Popup>
+
+                    <Border x:Name="KeepHost" Background="{StaticResource PrimaryBrush}"
+                            CornerRadius="{StaticResource CornerSm}" Margin="8,0,0,0" Height="30">
+                        <StackPanel Orientation="Horizontal">
+                            <Button x:Name="KeepBtn" Content="存进采集历史" Style="{StaticResource SplitMain}"
+                                    Click="Keep_Click" ToolTip="导出后登记进采集历史（Enter）"/>
+                            <Border Width="1" Background="#33FFFFFF" Margin="0,7"/>
+                            <Button x:Name="KeepMoreBtn" Style="{StaticResource SplitArrow}"
+                                    Click="KeepMore_Click" ToolTip="另存为… / 复制">
+                                <Path Data="{StaticResource ChevronDownGeometry}" Width="8" Height="4"
+                                      Stretch="None" StrokeThickness="1.4"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                                <Button.ContextMenu>
+                                    <ContextMenu x:Name="KeepMenu">
+                                        <MenuItem Header="另存为…" Click="SaveAs_Click"/>
+                                        <MenuItem Header="复制到剪贴板" Click="Copy_Click"/>
+                                    </ContextMenu>
+                                </Button.ContextMenu>
+                            </Button>
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
             </Grid>
         </Border>

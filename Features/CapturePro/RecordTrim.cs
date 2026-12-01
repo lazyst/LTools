@@ -75,33 +75,6 @@ internal static class RecordTrim
     public static string SpeedText(double speed) =>
         speed.ToString("0.0#", CultureInfo.InvariantCulture) + "x";
 
-    /// <summary>
-    /// 「试看」从哪儿开始：播放头落在选区里就从那儿接着播，否则回选区起点。
-    /// </summary>
-    /// <remarks>
-    /// 点了时间轴中段再按试看，不该被拽回开头——那是「从中间播放」的唯一入口。
-    /// 播放头停在终点（或选区外）时没有可播的，回起点重放。
-    /// </remarks>
-    public static int PlayFrom(int startMs, int endMs, int playheadMs)
-    {
-        int start = Math.Max(0, startMs);
-        int end = Math.Max(start, endMs);
-        return playheadMs >= start && playheadMs < end ? playheadMs : start;
-    }
-
-    /// <summary>
-    /// 试看时跳过「要删掉的段落」：播放头落进某条删掉的区间就跳到它的末尾，否则原样返回。
-    /// （时间轴上标红的段在成品里不存在，预览也不该播它。）
-    /// </summary>
-    public static int SkipCuts(IReadOnlyList<(int StartMs, int EndMs)> cuts, int positionMs)
-    {
-        foreach (var (start, end) in cuts)
-        {
-            if (positionMs >= start && positionMs < end) return end;
-        }
-        return positionMs;
-    }
-
     /// <summary>秒数文案：<c>mm:ss.mmm</c>（裁剪时间码要看到毫秒）。</summary>
     public static string FormatSeconds(int ms)
     {

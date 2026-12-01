@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Windows;
 using System.Windows.Media;
@@ -136,6 +137,100 @@ internal static partial class CaptureProSuite
             "  Stream #0:0[0x1](und): Video: h264 (High), yuv420p, 1920x1080, 30 fps"), "只有视频流");
         Check.Equal(0, RecordTrimSession.ParseDurationMs("garbage"), "读不出时长返回 0");
         Check.Equal(0, RecordTrimSession.ParseDurationMs("Duration: N/A, start: 0"), "N/A 也返回 0");
+    }
+
+    /// <summary>
+    /// 剪辑窗口的段模型：抓手两头裁切、拖一段删掉、红段还原、播放跳删除段，
+    /// 以及导出时保留段与 <see cref="RecordTrim.KeepSegments"/> 的补集一致。
+    /// </summary>
+    private static void RecordTrimTimeline()
+    {
+        // ---- 抓手 = 两头删掉、中间保留 ----
+        var full = TrimTimeline.FromRange(10_000, 2_000, 8_000);
+        Check.Equal(3, full.Segments.Count, "两头裁切 → 删 / 留 / 删 三段");
+        Check.Equal((2_000, 8_000), full.Selection, "选区 = 第一段保留的起点到最后一个保留的终点");
+        Check.Equal(6_000, full.KeptMs, "保留时长");
+        Check.Equal(3_000, full.OutputMs(2.0), "成品时长按倍速换算");
+        Check.Equal(2, full.DeletedRanges.Count, "两头各一段删除");
+        Check.Equal(1, full.KeptRanges.Count, "只剩一段保留");
+
+        int cursor = 0;
+        foreach (var segment in full.Segments)
+        {
+            Check.Equal(cursor, segment.StartMs, "段首尾相接");
+            cursor = segment.EndMs;
+        }
+        Check.Equal(10_000, cursor, "段覆盖到片尾");
+
+        // ---- 拖一段删掉：保留变两段，补集与 KeepSegments 一致 ----
+        var deleted = full.RemoveRange(4_000, 5_000);
+        Check.Equal(2, deleted.KeptRanges.Count, "删中间一段 → 两段保留");
+        Check.Equal(5_000, deleted.KeptMs, "保留 6 秒减去删掉的 1 秒");
+        Check.Equal((4_000, 5_000), deleted.DeletedRanges.Single(r => r.StartMs == 4_000),
+            "删除段就是拖出来的那一段");
+        Check.Equal(
+            string.Join(",", RecordTrim.KeepSegments(10_000, deleted.DeletedRanges)),
+            string.Join(",", deleted.KeptRanges),
+            "保留段与 KeepSegments 的补集一致");
+
+        // 跨过已删段再删一段：按并集算，不会重复删
+        var across = deleted.RemoveRange(3_500, 6_500);
+        Check.Equal(2, across.KeptRanges.Count, "跨过已删段再删 → 还是两段");
+        Check.Equal(3_000, across.KeptMs, "保留 = 2000–3500 + 6500–8000");
+
+        // ---- 需要时能拒绝：删光 / 小于一帧 ----
+        Check.True(ReferenceEquals(full.RemoveRange(0, 10_000), full), "不能把整条都删光");
+        Check.False(full.CanRemoveRange(0, 10_000), "CanRemoveRange 也说不行");
+        Check.False(full.CanRemoveRange(4_000, 4_010), "小于一帧不删");
+        Check.True(full.CanRemoveRange(0, 2_000), "删掉片头可以");
+
+        // 越界夹到片内
+        var whole = TrimTimeline.FromRange(10_000, 0, 10_000);
+        Check.Equal((1_000, 10_000), whole.RemoveRange(-500, 1_000).Selection, "删片头（越界夹取）");
+        Check.Equal((0, 9_000), whole.RemoveRange(9_000, 99_999).Selection, "删片尾（越界夹取）");
+
+        // ---- 红段右上角 ✕：还原 ----
+        var restored = deleted.Toggle(4_500);
+        Check.Equal(1, restored.KeptRanges.Count, "还原后回到一段保留");
+        Check.Equal(6_000, restored.KeptMs, "还原后保留 = 原选区");
+
+        var head = TrimTimeline.FromRange(10_000, 2_000, 10_000);
+        Check.Equal(10_000, head.Toggle(0).KeptMs, "片头红段点 ✕ 也能还原");
+
+        // ---- 抓手改两头 ----
+        var trimmed = full.WithStart(1_000).WithEnd(9_000);
+        Check.Equal((1_000, 9_000), trimmed.Selection, "两个抓手都跟手");
+        Check.Equal(8_000, trimmed.KeptMs, "保留时长跟着变");
+        Check.Equal(0, full.WithStart(-500).Selection.StartMs, "起点负数夹到 0");
+        Check.Equal(10_000, full.WithEnd(99_999).Selection.EndMs, "终点不越过片长");
+        Check.Equal(RecordTrim.MinDurationMs, full.WithStart(99_999).KeptMs, "起点推过头也至少留一帧");
+
+        // ---- 试看：跳过删除段，片尾回最后保留点 ----
+        Check.Equal(3_000, deleted.NextKept(3_000), "在保留段里原样返回");
+        Check.Equal(5_000, deleted.NextKept(4_500), "落在删除段里跳到它的末尾");
+        Check.Equal(deleted.LastKeptEnd, deleted.NextKept(9_999), "片尾返回最后保留点");
+
+        // ---- 只给保留段重建：空隙算删除 ----
+        var fromKept = TrimTimeline.FromKept(10_000, new[] { (2_000, 4_000), (6_000, 8_000) });
+        Check.Equal(2, fromKept.KeptRanges.Count, "两段保留");
+        Check.Equal(4_000, fromKept.KeptMs, "保留加起来 4 秒");
+        Check.Equal(3, fromKept.DeletedRanges.Count, "空隙算删除（头 / 中 / 尾）");
+
+        // ---- 空片 / 零长度 ----
+        Check.Equal(0, TrimTimeline.FromRange(0, 0, 0).Segments.Count, "零长度片没有段");
+        Check.Equal(0, TrimTimeline.Empty.KeptMs, "空时间轴没有保留");
+        Check.Equal(RecordTrim.MinDurationMs, TrimTimeline.FromRange(10_000, 9_000, 1_000).KeptMs,
+            "倒置区间由 Normalize 推开（至少留一帧）");
+
+        // ---- 胶片缩略图：每帧一条快 seek，宽度按选区条 ----
+        string args = string.Join(" ", RecordFilmstrip.FrameArgs("in.mp4", 1_500, "f.jpg"));
+        Check.True(args.Contains("-ss 1.5"), "按秒定位");
+        Check.True(args.IndexOf("-ss", StringComparison.Ordinal)
+            < args.IndexOf("-i in.mp4", StringComparison.Ordinal), "seek 在 -i 之前（快 seek，不整片解码）");
+        Check.True(args.Contains("-frames:v 1"), "只取一帧");
+        Check.True(args.Contains("scale=112:-2"), "缩到选区条的宽度");
+        Check.Equal(416, RecordFilmstrip.SampleMs(10_000, 12, 0), "第一格取 0.4 秒附近");
+        Check.Equal(9_583, RecordFilmstrip.SampleMs(10_000, 12, 11), "最后一格取 9.58 秒附近");
     }
 
     /// <summary>

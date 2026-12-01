@@ -693,15 +693,6 @@ internal static partial class CaptureProSuite
         Check.True(kbps.Contains("-b:v 8000k", StringComparison.Ordinal), "按体积压时写码率而不是 CRF");
         Check.False(kbps.Contains("-crf", StringComparison.Ordinal), "给了码率就不再写 CRF");
 
-        // ---- 试看：从中间播 + 跳过标红段 ----
-        Check.Equal(3000, RecordTrim.PlayFrom(2000, 6000, 3000), "播放头在选区里：从它那儿接着播");
-        Check.Equal(2000, RecordTrim.PlayFrom(2000, 6000, 0), "播放头在选区外：回选区起点");
-        Check.Equal(2000, RecordTrim.PlayFrom(2000, 6000, 1999), "差一毫秒也算选区外");
-        Check.Equal(2000, RecordTrim.PlayFrom(2000, 6000, 6000), "播放头停在终点没得播：回起点");
-        Check.Equal(2500, RecordTrim.SkipCuts(new[] { (2000, 2500) }, 2200), "播进删掉的段落：跳到它尾巴");
-        Check.Equal(3000, RecordTrim.SkipCuts(new[] { (2000, 2500) }, 3000), "不在删掉的段落里：原样返回");
-        Check.Equal(1000, RecordTrim.SkipCuts(Array.Empty<(int, int)>(), 1000), "没标红段：原样返回");
-
         // ---- 封面帧：只有文件没有内存帧的路径靠它 ----
         string posterArgs = string.Join(" ", RecordPoster.Args(@"C:\x\a.mp4", @"C:\x\p.png", 1.0));
         Check.True(posterArgs.Contains("-ss 1 ", StringComparison.Ordinal), "从第 1 秒取帧（开头常是黑场）");

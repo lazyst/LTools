@@ -347,6 +347,15 @@ internal static class Program
         (code, log) = FfmpegArgs((IReadOnlyList<string>)Call(
             "LTools.Features.CapturePro.RecordPoster", "Args", mixed, posterShort, 0)!);
         Check("短片从第 0 帧取封面", code == 0 && IsPng(posterShort), log);
+
+        // 17) 剪辑窗口的胶片缩略图：每帧一条快 seek（-ss 在 -i 之前），真取 6 张
+        int clipMs = DurationOf(mp4);
+        int stripFrames = 0;
+        Action<int, System.Windows.Media.Imaging.BitmapSource> onFrame = (_, _) => stripFrames++;
+        Type stripType = _asm.GetType("LTools.Features.CapturePro.RecordFilmstrip", throwOnError: true)!;
+        stripType.GetMethod("Load")!.Invoke(null,
+            new object?[] { _ff, mp4, clipMs, 6, onFrame, CancellationToken.None });
+        Check("胶片缩略图取到 6 帧", stripFrames == 6, $"实际 {stripFrames} 帧（片长 {clipMs} ms）");
     }
 
     // ============ 工具 ============
