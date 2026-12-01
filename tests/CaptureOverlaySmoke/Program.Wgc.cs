@@ -295,19 +295,19 @@ internal static partial class Program
         // 计时粒度实验：Sleep 的实测精度决定 60fps 能不能对齐（临时诊断）
 
         int gen2Before = GC.CollectionCount(2);
-        var fast60 = Shoot("record-wgc-60", screen, 60, 2000, fast);
+        var fast60 = Shoot("record-wgc-60", screen, 60, 5000, fast);
         int gen2After = GC.CollectionCount(2);
         Console.WriteLine($"  · 60fps / {screen.Width}×{screen.Height}：真实 {fast60.Elapsed} ms → 成品 {fast60.Duration} ms，" +
                           $"写出 {fast60.Frames} 帧（编码器 {fast}，gen2 GC {gen2After - gen2Before} 次）");
         Console.WriteLine("  · 60fps 每帧成本：" + fast60.Cost);
 
         Check(fast60.Ok, $"60fps 录制跑完（错误：{fast60.Error ?? "无"}）");
-        Check(fast60.Frames >= 60, $"60fps 两秒录到足够帧（{fast60.Frames}）");
+        Check(fast60.Frames >= 250, $"60fps 五秒录到足够帧（{fast60.Frames}）");
 
-        // 跟不上时循环会把时间轴往前跳（成品比实际短）——这条是「60fps 真的做到了」的判据。
-        // 实测 1080p60 跑到真实时间的九成上下（约 55fps）：读回每帧要新分配一张 SoftwareBitmap，
-        // 再叠上合成与写管道，剩下的余量只够这个数；掉三分之一以上才是真回退。
-        Check(fast60.Duration >= fast60.Elapsed * 0.85,
+        // 跟不上时循环会把时间轴往前跳（成品比实际短，音画也会错开）——这条是「60fps 真的做到了」的判据。
+        // 抓帧 / 合成 / 写管道串起来 5 ms 一帧，剩下的余量留给补帧：差的那几帧写成重复帧，
+        // 时间轴一分不丢，成品时长和真实时间对得上。
+        Check(fast60.Duration >= fast60.Elapsed * 0.95,
             $"60fps 成品时长跟得上真实时间（{fast60.Duration} ms / {fast60.Elapsed} ms）");
     }
 

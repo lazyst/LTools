@@ -51,6 +51,12 @@ internal sealed class RecordEngine
 
     private const int MaxGrabFailures = 10;
 
+    /// <summary>
+    /// 一次最多补几帧（补满才认「机器真的跟不上」直接对时间轴）。30 帧 = 60fps 下半秒：
+    /// 开场等第一帧、系统卡一下都能靠补帧把时间轴对齐，成品时长才和真实时间一致。
+    /// </summary>
+    private const int MaxDuplicateFrames = 30;
+
     /// <summary>上次查磁盘余量的时刻（每 5s 一次，别每帧都问系统）。</summary>
     private long _diskCheckedAt;
     private int _diskWarned;
@@ -375,9 +381,12 @@ internal sealed class RecordEngine
             frame++;
             nextAt = frame * ticksPerFrame;
 
-            // 抓帧慢了（大屏 / 别处占 CPU）：补上一帧，别让时间轴跑快
+            // 落后就补上一帧（同一张画面再写一次，比丢时间便宜得多）：开场抓不到帧、系统卡一下，
+            // 都靠它把时间轴对齐，成品时长才和真实时间一致。真的补满一屏还追不上（机器彻底跟不上）
+            // 才直接对时间轴——那种情况下丢几帧总比无限补帧卡死好。
             int dup = 0;
-            while (dup < 4 && !_controller.Finished && _controller.ActiveTicks > nextAt + ticksPerFrame)
+            while (dup < MaxDuplicateFrames && !_controller.Finished
+                   && _controller.ActiveTicks > nextAt + ticksPerFrame)
             {
                 if (!Write(last)) return;
                 Frames++;
