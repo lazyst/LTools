@@ -83,7 +83,11 @@ internal sealed class FeatureDef
 
     public required FeatureGroup Group { get; init; }
 
-    /// <summary>常用功能下的分类（工具 / 光标移动 / 文本选择 / 删除与撤销 / 剪贴板 / 系统 / 媒体 / 屏幕）；LTools 功能留空。</summary>
+    /// <summary>
+    /// 菜单里的分类（常用功能：工具 / 光标移动 / 文本选择 / 删除与撤销 / 剪贴板 / 系统 / 媒体 / 屏幕；
+    /// LTools 功能：面板与窗口 / 截图 / 贴图 / 画布与历史 / 录制与指南 / 系统）。
+    /// 面板右键与「＋」添加菜单都按它再分一层，**同组内同一分类必须连续写**（见 <c>--selftest --filter features</c>）。
+    /// </summary>
     public string Category { get; init; } = "";
 
     public required string Name { get; init; }

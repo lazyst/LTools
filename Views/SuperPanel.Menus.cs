@@ -279,20 +279,34 @@ public partial class SuperPanelWindow
         if (PanelActionOps.AddSimple(null, group, kind) != null) RebuildAll();
     }
 
-    /// <summary>「常用功能 ▸」/「LTools 功能 ▸」：常用功能再按分类分一层，点叶子直接加一颗磁贴。</summary>
+    /// <summary>
+    /// 「常用功能 ▸」/「LTools 功能 ▸」：两组都按 <see cref="FeatureDef.Category"/> 再分一层，
+    /// 点叶子直接往这颗分组里加一块磁贴。
+    /// </summary>
     private void AddFeatureMenus(ItemsControl menu, PanelGroupDto group)
     {
-        var common = MenuFx.Submenu(menu, "常用功能");
-        foreach (var byCategory in FeatureCatalog.InGroup(FeatureGroup.Common)
-                     .GroupBy(d => d.Category))
+        AddFeatureGroup(menu, group, FeatureGroup.Common);
+        AddFeatureGroup(menu, group, FeatureGroup.Ltools);
+    }
+
+    private void AddFeatureGroup(ItemsControl menu, PanelGroupDto group, FeatureGroup which)
+    {
+        var defs = FeatureCatalog.InGroup(which).ToList();
+        if (defs.Count == 0) return;
+
+        var root = MenuFx.Submenu(menu, FeatureCatalog.GroupName(which));
+        foreach (var byCategory in defs.GroupBy(d => d.Category))
         {
-            var cat = MenuFx.Submenu(common, byCategory.Key);
+            if (byCategory.Key.Length == 0)
+            {
+                // 没写分类的（以后新加的漏了）直接挂在父项下，别造一个没名字的子菜单
+                foreach (var def in byCategory) AddFeatureItem(root, group, def);
+                continue;
+            }
+
+            var cat = MenuFx.Submenu(root, byCategory.Key);
             foreach (var def in byCategory) AddFeatureItem(cat, group, def);
         }
-
-        var ltools = MenuFx.Submenu(menu, "LTools 功能");
-        foreach (var def in FeatureCatalog.InGroup(FeatureGroup.Ltools))
-            AddFeatureItem(ltools, group, def);
     }
 
     private void AddFeatureItem(ItemsControl parent, PanelGroupDto group, FeatureDef def)

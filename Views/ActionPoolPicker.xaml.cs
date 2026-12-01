@@ -141,17 +141,16 @@ public partial class ActionPoolPicker : Window
         // 内置功能（常用功能 / LTools 功能）：不是动作、不可编辑，选中后直接放进面板 / 快捷键
         foreach (var def in FeatureCatalog.All)
         {
+            string group = FeatureCatalog.GroupName(def.Group);
             var row = new ActionRow
             {
                 Id = def.DefaultReference,
                 Name = def.Name,
                 Glyph = IconCatalog.GetGlyph(def.Icon),
-                TypeLabel = def.Group == FeatureGroup.Ltools ? "LTools 功能" : "功能 · " + def.Category,
+                TypeLabel = def.Category.Length > 0 ? "功能 · " + def.Category : group,
                 Description = def.Description,
                 IsFeature = true,
-                Section = def.Group == FeatureGroup.Ltools
-                    ? "LTools 功能"
-                    : "常用功能 · " + def.Category,
+                Section = def.Category.Length > 0 ? group + " · " + def.Category : group,
             };
             foreach (var p in def.Params) row.Params.Add($"{p.Label}：{p.Default}");
             row.RightText = def.HasParams ? $"{def.Params.Length} 个参数" : "";

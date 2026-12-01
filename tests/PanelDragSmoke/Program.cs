@@ -234,6 +234,24 @@ internal static class Program
                     var top = menu.Items.OfType<MenuItem>().FirstOrDefault(m => m.Header as string == "常用功能");
                     var other = menu.Items.OfType<MenuItem>().FirstOrDefault(m => m.Header as string == "LTools 功能");
                     Check("⑥ 菜单里有「常用功能」子菜单", top != null);
+
+                    // 「LTools 功能」不再一页平铺 29 项：按模块再分一层（2026-12-01）
+                    Check("⑥ 菜单里有「LTools 功能」子菜单", other != null);
+                    if (other != null)
+                    {
+                        var cats = other.Items.OfType<MenuItem>().Select(m => m.Header as string).ToList();
+                        Check("⑥「LTools 功能」按模块分六类",
+                            string.Join(",", cats) == "面板与窗口,截图,贴图,画布与历史,录制与指南,系统",
+                            string.Join(" / ", cats));
+
+                        int total = other.Items.OfType<MenuItem>().Sum(m => m.Items.Count);
+                        Check("⑥ 六类合起来还是全部功能（29 项）", total == 29, total.ToString());
+
+                        var shot = other.Items.OfType<MenuItem>().FirstOrDefault(m => m.Header as string == "截图");
+                        Check("⑥「截图」一类 10 项", shot?.Items.Count == 10, $"{(shot?.Items.Count ?? -1)}");
+                        Check("⑥「截图」里第一条是「延时截图」",
+                            shot?.Items.OfType<MenuItem>().FirstOrDefault()?.Header as string == "延时截图");
+                    }
                     if (top != null)
                     {
                         MoveTo(Center(Rect(top)));
