@@ -121,6 +121,22 @@
 - `MediaElement` 必须 `LoadedBehavior="Manual"` + 设完 `Source` 调一次 `Pause()` 踢开文件
   （只设 Source 不会打开文件；`Pause` 起播又会让之后 `Play` 抛 `NotSupportedException`）。
 
+### 8.1 视频任务底座（`VideoJob` / `VideoCompiler` / `VideoPresets`）
+
+裁剪只是「视频任务」的一种。`VideoJob` 描述「几路输入 → 一个成品」（区间 + 倍速、目标格式、
+目标体积、成品尺寸 / 帧率），`VideoCompiler` 是**唯一**把任务翻成 ffmpeg 命令的地方，
+`VideoPresets` 管扩展名 ↔ 格式、动图上限、按体积换算码率。`RecordTrimSession` 现在也走它，
+所以「裁剪」和将来的「合并 / 转格式 / 压缩」共用一套参数。
+
+- `Kind`：`Trim`（单路取区间）、`Merge`（多路拼接）、`Convert`（全片换格式）。
+- 同格式 MP4 裁剪仍是 `RecordTrim.ExportArgs`、同格式动图仍是 `RecordTrim.AnimatedExportArgs`
+  （调过很多次才对的两条，原样复用，自检里逐字比对）；新加的只有「换格式」与「合并」。
+- 合并：每路先 `scale … force_original_aspect_ratio=decrease` + `pad` + `setsar=1` + 统一 `fps`，
+  再 `concat`；**带声音时必须按路交错喂 `[v0][a0][v1][a1]`**（只给 `[v0][v1]` 再声明 `a=1` 会直接失败），
+  缺音轨的那几路补 `anullsrc`（长度＝那一路的时长）。合并一律重编码，不赌各路参数一致。
+- 按目标体积压：`MB × 8192 ÷ 秒数` 扣掉音轨后写成 `-b:v`（夹 150 kbps–40 Mbps），只对 MP4。
+- `Validate()` 只判形状（不读盘），文件在不在问 `MissingInput()`——自检因此不用先造素材。
+
 ## 9. 默认值与设置
 
 - 默认值在 `configs/settings.json` 的 `Record` 段（`RecordOptions`，运行期 `AppState.Record`）。
@@ -131,7 +147,8 @@
 
 ## 10. 验证
 
-- `--selftest` 的录屏组（设置归一 / 质量换算 / 清晰度 / 进度条 / 跟随算法 / 恢复白名单 / 磁盘估算 / 动图裁剪参数）。
+- `--selftest` 的录屏组（设置归一 / 质量换算 / 清晰度 / 进度条 / 跟随算法 / 恢复白名单 / 磁盘估算 /
+  动图裁剪参数 / 视频任务的裁剪·合并·转格式命令行）。
 - `tests/RecordFfmpegSmoke`：换 ffmpeg 后跑（真命令：rawvideo / 混音 / GIF / APNG / WebP / 进度条 / 裁剪倍速 /
   残片读时长 / GIF·WebP 裁剪保持格式）。
 - `tests/CaptureOverlaySmoke` 的 `record*` / `webcam` / `render` / `recordsettings` 段；

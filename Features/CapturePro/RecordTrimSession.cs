@@ -110,11 +110,23 @@ internal static class RecordTrimSession
 
         string extension = ExtensionOf(entry);
         RecordFormat format = RecordPlan.ParseFormat(extension);
-        bool animated = format != RecordFormat.Mp4;
+
+        // 一次裁剪就是一条「视频任务」：参数拼装在 VideoCompiler，这里只管路径、进度与登记
+        var job = new VideoJob
+        {
+            Kind = VideoTaskKind.Trim,
+            Inputs = new[] { input },
+            DurationsMs = new[] { Math.Max(0, entry.DurationMs) },
+            HasAudio = new[] { hasAudio },
+            Range = range,
+            Target = format,
+            Loop = loop,
+            Output = output,
+        };
 
         try
         {
-            if (range.IsFullRange(Math.Max(range.EndMs, entry.DurationMs)))
+            if (job.IsByteCopy)
             {
                 // 全片 + 1.0x：按**源格式**复制，别把 GIF 的字节写进 .mp4 文件名
                 File.Copy(input, output, true);
@@ -122,18 +134,11 @@ internal static class RecordTrimSession
             }
 
             // 先写 .part 再改名：导出中途失败不会留下一个看起来正常的半成品
-            string part = output + ".part." + extension;
+            string part = job.PartPath;
             File.Delete(part);
 
-            var args = animated
-                ? RecordTrim.AnimatedExportArgs(input, part, format, range, loop)
-                : RecordTrim.ExportArgs(input, part, range, hasAudio);
-
             var outcome = RecordRenderRunner.Run(ffmpeg, TempDirOf(input), anchor,
-                Math.Max(1, range.EndMs - range.StartMs), new[]
-                {
-                    new RecordRenderStep { Args = args, ExpectedFile = part },
-                });
+                Math.Max(1, range.EndMs - range.StartMs), VideoCompiler.Compile(job));
 
             if (!outcome.Ok)
             {

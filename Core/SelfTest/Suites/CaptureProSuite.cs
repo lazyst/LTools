@@ -111,6 +111,7 @@ internal static partial class CaptureProSuite
         cases.Add(new("capturePro", "录屏：设置默认值 / 质量换算 / 清晰度 / 进度条", RecordSettingsRules));
         cases.Add(new("capturePro", "录屏：特效几何 / 画中画落点", RecordEffectRules));
         cases.Add(new("capturePro", "录屏：裁剪 / 倍速 / 导出参数", RecordTrimRules));
+        cases.Add(new("capturePro", "视频：裁剪 / 合并 / 转格式的命令行", RecordVideoJobs));
         cases.Add(new("capturePro", "文字族：字号 / 字体 / 粗斜 / 对齐 / 描边 / 背景胶囊", TextStyles));
         cases.Add(new("capturePro", "样式：选中标注后切族并写回", SelectionStyles));
         cases.Add(new("capturePro", "多选：选区切族 / 框选命中", SelectionMulti));

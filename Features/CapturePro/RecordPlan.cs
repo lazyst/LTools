@@ -96,14 +96,8 @@ internal sealed class RecordPlan
         }
     }
 
-    /// <summary>成品扩展名（不含点）。</summary>
-    public string Extension => Format switch
-    {
-        RecordFormat.Gif => "gif",
-        RecordFormat.Apng => "apng",
-        RecordFormat.Webp => "webp",
-        _ => "mp4",
-    };
+    /// <summary>成品扩展名（不含点）。口径在 <see cref="VideoPresets.Extension"/>。</summary>
+    public string Extension => VideoPresets.Extension(Format);
 
     public static RecordPlan FromValues(string? mode, string? format, int fps, int countdown,
         bool? followMouse = null, RecordOptions? options = null)
@@ -146,13 +140,7 @@ internal sealed class RecordPlan
         _ => RecordMode.Region,
     };
 
-    public static RecordFormat ParseFormat(string? value) => value?.Trim().ToLowerInvariant() switch
-    {
-        "gif" => RecordFormat.Gif,
-        "apng" => RecordFormat.Apng,
-        "webp" => RecordFormat.Webp,
-        _ => RecordFormat.Mp4,
-    };
+    public static RecordFormat ParseFormat(string? value) => VideoPresets.Parse(value);
 
     public static int NormalizeFps(int fps) =>
         Math.Clamp(fps <= 0 ? DefaultFps : fps, MinFps, MaxFps);

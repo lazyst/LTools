@@ -509,6 +509,161 @@ internal static partial class CaptureProSuite
     }
 
     /// <summary>
+    /// 视频任务底座（<see cref="VideoJob"/> / <see cref="VideoCompiler"/> / <see cref="VideoPresets"/>）：
+    /// 裁剪仍走原来调好的参数，合并 / 换格式是新增的两套——参数形状全部在这里钉住。
+    /// </summary>
+    private static void RecordVideoJobs()
+    {
+        // 格式口径只有一份：扩展名 ↔ 枚举
+        Check.Equal("apng", VideoPresets.Extension(RecordFormat.Apng), "APNG 的扩展名是 apng");
+        Check.Equal(RecordFormat.Webp, VideoPresets.Parse("WEBP"), "扩展名反推认大小写");
+        Check.Equal(RecordFormat.Gif, VideoPresets.FormatOf(@"C:\x\a.gif"), "从路径取格式");
+        Check.Equal(RecordFormat.Mp4, VideoPresets.FormatOf(@"C:\x\a.mkv"), "认不出的按 MP4");
+        Check.Equal(RecordFormat.Apng, RecordPlan.ParseFormat("apng"), "RecordPlan 与 VideoPresets 同一口径");
+
+        // 同格式裁剪：必须和原来调好的那条一模一样（这条是回归护栏）
+        var range = new TrimRange(500, 2500, 1.0);
+        var trim = new VideoJob
+        {
+            Kind = VideoTaskKind.Trim,
+            Inputs = new[] { @"C:\x\a.mp4" },
+            DurationsMs = new[] { 4000 },
+            HasAudio = new[] { true },
+            Range = range,
+            Target = RecordFormat.Mp4,
+            Output = @"C:\x\out.mp4",
+        };
+
+        Check.Equal(string.Join(" ", RecordTrim.ExportArgs(@"C:\x\a.mp4", trim.PartPath, range, true)),
+            string.Join(" ", VideoCompiler.Args(trim)), "MP4 裁剪参数与旧实现逐字一致");
+        Check.Equal(@"C:\x\out.mp4.part.mp4", trim.PartPath, "先写 .part 再改名");
+
+        var gifTrim = new VideoJob
+        {
+            Kind = VideoTaskKind.Trim,
+            Inputs = new[] { @"C:\x\a.gif" },
+            DurationsMs = new[] { 4000 },
+            HasAudio = new[] { false },
+            Range = range,
+            Target = RecordFormat.Gif,
+            Output = @"C:\x\out.gif",
+        };
+        Check.Equal(
+            string.Join(" ", RecordTrim.AnimatedExportArgs(@"C:\x\a.gif", gifTrim.PartPath, RecordFormat.Gif, range)),
+            string.Join(" ", VideoCompiler.Args(gifTrim)), "动图裁剪参数与旧实现逐字一致");
+
+        // 换格式：MP4 → GIF 走调色板、没音轨；GIF → MP4 用 trim 滤镜（动图 seek 会坏）且没有 -ss
+        var toGif = new VideoJob
+        {
+            Kind = VideoTaskKind.Convert,
+            Inputs = new[] { @"C:\x\a.mp4" },
+            DurationsMs = new[] { 3000 },
+            HasAudio = new[] { true },
+            Target = RecordFormat.Gif,
+            Fps = 12,
+            Output = @"C:\x\out.gif",
+        };
+        string gif = string.Join(" ", VideoCompiler.Args(toGif));
+        Check.True(gif.Contains("palettegen", StringComparison.Ordinal), "MP4 转 GIF 走两遍调色板");
+        Check.True(gif.Contains("fps=12", StringComparison.Ordinal), "按要求的帧率出图");
+        Check.True(gif.Contains("-an", StringComparison.Ordinal), "动图不带音轨");
+
+        var gifToMp4 = new VideoJob
+        {
+            Kind = VideoTaskKind.Convert,
+            Inputs = new[] { @"C:\x\a.gif" },
+            DurationsMs = new[] { 3000 },
+            HasAudio = new[] { false },
+            Target = RecordFormat.Mp4,
+            Output = @"C:\x\out.mp4",
+        };
+        string mp4 = string.Join(" ", VideoCompiler.Args(gifToMp4));
+        Check.True(mp4.Contains("trim=start=0", StringComparison.Ordinal), "动图转 MP4 用 trim 滤镜取全片");
+        Check.False(mp4.Contains("-ss ", StringComparison.Ordinal), "动图不用输入侧 -ss");
+        Check.True(mp4.Contains("-movflags +faststart", StringComparison.Ordinal), "MP4 带 faststart");
+
+        // 合并：统一尺寸与帧率、再 concat；两路都有声音就带上音频链
+        var merge = new VideoJob
+        {
+            Kind = VideoTaskKind.Merge,
+            Inputs = new[] { @"C:\x\a.mp4", @"C:\x\b.mp4" },
+            DurationsMs = new[] { 2000, 3000 },
+            HasAudio = new[] { true, true },
+            Target = RecordFormat.Mp4,
+            Width = 1281,
+            Height = 721,
+            Fps = 30,
+            Output = @"C:\x\合并.mp4",
+        };
+
+        Check.Equal(5000, merge.OutputMs, "合并后的时长是各路之和");
+        Check.Equal("", merge.Validate(), "两路合并合法");
+        Check.Equal((1280, 720), merge.EvenSize(), "尺寸往下取偶（yuv420p 要偶数）");
+
+        string both = string.Join(" ", VideoCompiler.Args(merge));
+        Check.True(both.Contains("scale=1280:720:force_original_aspect_ratio=decrease", StringComparison.Ordinal),
+            "每路先缩放到统一尺寸");
+        Check.True(both.Contains("pad=1280:720", StringComparison.Ordinal), "差的比例补边");
+        Check.True(both.Contains("setsar=1", StringComparison.Ordinal), "统一像素宽高比");
+        Check.True(both.Contains("concat=n=2:v=1:a=1", StringComparison.Ordinal), "两路带声音一起拼");
+        Check.True(both.Contains("-map [v] -map [a]", StringComparison.Ordinal), "音视频都接上");
+        Check.True(both.Contains("-t 5", StringComparison.Ordinal), "输出侧 -t 收口到总时长");
+
+        // 都没声音：只拼画面
+        var silent = new VideoJob
+        {
+            Kind = VideoTaskKind.Merge,
+            Inputs = new[] { @"C:\x\a.mp4", @"C:\x\b.mp4" },
+            DurationsMs = new[] { 1000, 1000 },
+            HasAudio = new[] { false, false },
+            Target = RecordFormat.Mp4,
+            Width = 640,
+            Height = 480,
+            Output = @"C:\x\out.mp4",
+        };
+        string noAudio = string.Join(" ", VideoCompiler.Args(silent));
+        Check.True(noAudio.Contains("concat=n=2:v=1:a=0", StringComparison.Ordinal), "没声音就只拼画面");
+        Check.True(noAudio.Contains("-an", StringComparison.Ordinal), "没有音频流");
+
+        // 一路有一路没有：缺的那路补静音，序号不能错位
+        var mixed = new VideoJob
+        {
+            Kind = VideoTaskKind.Merge,
+            Inputs = new[] { @"C:\x\a.mp4", @"C:\x\b.mp4" },
+            DurationsMs = new[] { 1200, 3400 },
+            HasAudio = new[] { true, false },
+            Target = RecordFormat.Mp4,
+            Width = 800,
+            Height = 600,
+            Output = @"C:\x\out.mp4",
+        };
+        string withSilence = string.Join(" ", VideoCompiler.Args(mixed));
+        Check.True(withSilence.Contains("anullsrc=r=48000:cl=stereo", StringComparison.Ordinal), "缺音轨的那路补静音");
+        Check.True(withSilence.Contains("-t 3.4", StringComparison.Ordinal), "静音长度就是那一路的时长");
+        Check.True(withSilence.Contains("[2:a]aresample=48000", StringComparison.Ordinal), "静音源的序号接在真输入后面");
+        Check.True(withSilence.Contains("concat=n=2:v=1:a=1", StringComparison.Ordinal), "补完静音后仍然两路齐");
+
+        // 不合法的组合：说清楚为什么
+        Check.True(merge with { Inputs = new[] { @"C:\x\a.mp4" } } is var one
+                   && one.Validate().Contains("至少要两条", StringComparison.Ordinal), "合并只有一路直接拒绝");
+        Check.True(toGif with { Inputs = new[] { @"C:\x\a.mp4", @"C:\x\b.mp4" } } is var two
+                   && two.Validate().Contains("动图", StringComparison.Ordinal), "动图不能两路合并");
+        Check.True(toGif with { TargetSizeMb = 10 } is var sized
+                   && sized.Validate().Contains("按体积", StringComparison.Ordinal), "按体积压缩只对 MP4");
+
+        // 按目标体积换算码率：10 MB / 10 秒、带音轨 = 8192 - 192 kbps
+        Check.Equal(8000, VideoPresets.TargetKbps(10, 10, hasAudio: true), "目标体积换算码率");
+        Check.Equal(8192, VideoPresets.TargetKbps(10, 10, hasAudio: false), "没音轨就不用扣");
+        Check.Equal(0, VideoPresets.TargetKbps(0, 10, true), "没设目标体积就是 0");
+        Check.Equal(150, VideoPresets.TargetKbps(1, 3600, true), "码率有下限（太低没法看）");
+
+        var compressed = merge with { TargetSizeMb = 10, DurationsMs = new[] { 5000, 5000 } };
+        string kbps = string.Join(" ", VideoCompiler.Args(compressed));
+        Check.True(kbps.Contains("-b:v 8000k", StringComparison.Ordinal), "按体积压时写码率而不是 CRF");
+        Check.False(kbps.Contains("-crf", StringComparison.Ordinal), "给了码率就不再写 CRF");
+    }
+
+    /// <summary>
     /// 暂停不计时 + 采集历史里录屏条目的形状 / 文案。
     /// 计时断言只比「墙钟 − 活动时长 ≥ 暂停时长」，不给机器快慢留坑。
     /// </summary>

@@ -215,6 +215,86 @@ internal static class Program
             "AnimatedExportArgs", webpPath, webpCut, webp, range, true)!;
         (code, log) = FfmpegArgs(webpTrim);
         Check("WebP 裁剪后仍是动图 WebP", code == 0 && IsAnimatedWebp(webpCut), log);
+
+        // 13) 视频任务底座：合并 / 换格式（VideoJob + VideoCompiler 拼出来的真命令）
+        var jobType = _asm.GetType("LTools.Features.CapturePro.VideoJob", true)!;
+        var kindType = _asm.GetType("LTools.Features.CapturePro.VideoTaskKind", true)!;
+        var formatType = _asm.GetType("LTools.Features.CapturePro.RecordFormat", true)!;
+
+        object MakeJob(string kind, string[] inputs, int[] durations, bool[] audio,
+            string target, int width, int height, string output)
+        {
+            object job = Activator.CreateInstance(jobType)!;
+
+            void Set(string name, object value)
+            {
+                // init-only 属性在反射里照样能写（编译期限制，不是运行期限制）
+                jobType.GetProperty(name)!.SetValue(job, value);
+            }
+
+            Set("Kind", Enum.Parse(kindType, kind));
+            Set("Inputs", inputs);
+            Set("DurationsMs", durations);
+            Set("HasAudio", audio);
+            Set("Target", Enum.Parse(formatType, target));
+            Set("Width", width);
+            Set("Height", height);
+            Set("Fps", 15);
+            Set("Output", output);
+            return job;
+        }
+
+        // 尺寸不同的第二路（合并必须先统一尺寸 + 补边）
+        string other = Path.Combine(dir, "other.mp4");
+        (code, log) = Ffmpeg("-y -hide_banner -loglevel error -f lavfi "
+            + "-i testsrc=size=320x240:rate=15:duration=1 -c:v libx264 -pix_fmt yuv420p " + other);
+        Check("造一路 320×240 的素材（合并用）", code == 0 && Bytes(other) > 1024, log);
+
+        // 编译出来的命令写的是 .part：产品的 RecordTrimSession 成功后才改名，这里照做一遍
+        string PartOf(object job) => (string)jobType.GetProperty("PartPath")!.GetValue(job)!;
+
+        (int Code, string Log) Shoot(string output, object job)
+        {
+            string part = PartOf(job);
+            try { File.Delete(part); } catch { /* 没有就算了 */ }
+
+            var run = FfmpegArgs((IReadOnlyList<string>)Call(
+                "LTools.Features.CapturePro.VideoCompiler", "Args", job)!);
+
+            if (run.Code == 0 && File.Exists(part)) File.Move(part, output, true);
+            return run;
+        }
+
+        string merged = Path.Combine(dir, "merged.mp4");
+        (code, log) = Shoot(merged, MakeJob("Merge", new[] { mp4, other }, new[] { 2000, 1000 },
+            new[] { false, false }, "Mp4", 320, 240, merged));
+        Check("两路不同尺寸合并（缩放 + 补边 + concat）", code == 0 && Bytes(merged) > 1024, log);
+        int mergedMs = DurationOf(merged);
+        Check("合并后时长 = 两路之和（约 3 秒）", mergedMs >= 2500 && mergedMs <= 3300, "读到 " + mergedMs + " ms");
+
+        string mergedAudio = Path.Combine(dir, "merged-audio.mp4");
+        (code, log) = Shoot(mergedAudio, MakeJob("Merge", new[] { mixed, mp4 }, new[] { 2000, 2000 },
+            new[] { true, false }, "Mp4", 160, 120, mergedAudio));
+        Check("一路有声音、一路没声音也能合并（缺的补静音）", code == 0 && Bytes(mergedAudio) > 1024, log);
+        Check("合并产物真的带音轨", FfmpegArgs(new[]
+        {
+            "-hide_banner", "-loglevel", "error", "-i", mergedAudio,
+            "-map", "0:a", "-c", "copy", "-f", "null", "-",
+        }).Code == 0);
+
+        string gifFromMp4 = Path.Combine(dir, "converted.gif");
+        (code, log) = Shoot(gifFromMp4, MakeJob("Convert", new[] { mp4 }, new[] { 2000 },
+            new[] { false }, "Gif", 0, 0, gifFromMp4));
+        Check("MP4 转 GIF（两遍调色板）", code == 0 && IsGif(gifFromMp4), log);
+
+        string mp4FromGif = Path.Combine(dir, "converted.mp4");
+        (code, log) = Shoot(mp4FromGif, MakeJob("Convert", new[] { gif }, new[] { 2000 },
+            new[] { false }, "Mp4", 0, 0, mp4FromGif));
+        Check("GIF 转 MP4（trim 滤镜、不用输入侧 -ss）", code == 0 && Bytes(mp4FromGif) > 1024, log);
+        Check("转出来的 MP4 有画面", FfmpegArgs(new[]
+        {
+            "-hide_banner", "-loglevel", "error", "-i", mp4FromGif, "-map", "0:v", "-c", "copy", "-f", "null", "-",
+        }).Code == 0);
     }
 
     // ============ 工具 ============
@@ -229,6 +309,13 @@ internal static class Program
         if (m == null) throw new InvalidOperationException($"找不到 {type}.{method}（{args.Length} 参）");
 
         return m.Invoke(null, args);
+    }
+
+    /// <summary>用产品的 <c>RecordProbe.Read</c> 读片长（顺带验证它自己能用）。</summary>
+    private static int DurationOf(string path)
+    {
+        object? info = Call("LTools.Features.CapturePro.RecordProbe", "Read", _ff, path);
+        return info == null ? 0 : (int)info.GetType().GetProperty("DurationMs")!.GetValue(info)!;
     }
 
     private static (int Code, string Log) Ffmpeg(string line) => FfmpegArgs(SplitArgs(line));
