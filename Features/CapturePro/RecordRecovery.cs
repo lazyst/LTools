@@ -240,7 +240,7 @@ internal static class RecordRecovery
             }
 
             var entry = CaptureCatalog.CreateRecord(info.Width, info.Height, "录屏（中断后恢复）", "mp4",
-                info.DurationMs, candidate, poster: null);
+                info.DurationMs, candidate, poster: RecordPoster.Grab(ffmpeg, candidate));
             if (entry == null)
             {
                 Delete(fixedFile);

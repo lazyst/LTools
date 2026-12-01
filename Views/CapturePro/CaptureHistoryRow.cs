@@ -19,11 +19,6 @@ namespace LTools.Views.CapturePro;
 /// </remarks>
 internal sealed class CaptureHistoryRow : INotifyPropertyChanged
 {
-    /// <summary>预览图尺寸（照上游 <c>kPreviewWidth</c> / <c>kPreviewHeight</c>）。</summary>
-    public const int PreviewWidth = 260;
-
-    public const int PreviewHeight = 156;
-
     private bool _selected;
 
     private readonly IReadOnlyList<HistorySlide> _slides;

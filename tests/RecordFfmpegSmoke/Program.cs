@@ -335,6 +335,18 @@ internal static class Program
         {
             "-hide_banner", "-loglevel", "error", "-i", cutOut, "-map", "0:a", "-c", "copy", "-f", "null", "-",
         }).Code == 0);
+
+        // 16) 封面帧：只有文件没有内存帧的路径（恢复 / 裁剪 / 合并 / 转格式）靠这条真命令取一帧
+        string posterPng = Path.Combine(dir, "poster.png");
+        (code, log) = FfmpegArgs((IReadOnlyList<string>)Call(
+            "LTools.Features.CapturePro.RecordPoster", "Args", mp4, posterPng, 1.0)!);
+        Check("封面帧参数能从视频里取出一张 PNG", code == 0 && IsPng(posterPng), log);
+
+        // 太短的片子（1 秒处没帧）：退回首帧也能取到
+        string posterShort = Path.Combine(dir, "poster-short.png");
+        (code, log) = FfmpegArgs((IReadOnlyList<string>)Call(
+            "LTools.Features.CapturePro.RecordPoster", "Args", mixed, posterShort, 0)!);
+        Check("短片从第 0 帧取封面", code == 0 && IsPng(posterShort), log);
     }
 
     // ============ 工具 ============
@@ -471,6 +483,18 @@ internal static class Program
 
         string signature = Encoding.ASCII.GetString(head);
         return signature is "GIF87a" or "GIF89a";
+    }
+
+    /// <summary>是不是 PNG 文件头（<c>\x89PNG</c>）。</summary>
+    private static bool IsPng(string path)
+    {
+        if (!File.Exists(path)) return false;
+
+        byte[] head = new byte[4];
+        using var stream = File.OpenRead(path);
+        if (stream.Read(head, 0, head.Length) != head.Length) return false;
+
+        return head[0] == 0x89 && head[1] == (byte)'P' && head[2] == (byte)'N' && head[3] == (byte)'G';
     }
 
     /// <summary>WebP 是「动图」还是「一张静态图」：看容器里有没有 ANIM / ANMF 块。</summary>

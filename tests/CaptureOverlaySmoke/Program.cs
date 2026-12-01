@@ -7766,6 +7766,11 @@ internal static partial class Program
             "mp4 落盘：" + (File.Exists(outFile) ? new FileInfo(outFile).Length + " 字节" : "没有文件"));
         Check(engineType.GetProperty("Poster")!.GetValue(engine) != null, "抓到封面帧");
 
+        // 只有文件、没有内存帧的路径（中断恢复 / 裁剪 / 合并 / 转格式）走 RecordPoster 取封面
+        var posterFromFile = asm.GetType("LTools.Features.CapturePro.RecordPoster")!
+            .GetMethod("Grab")!.Invoke(null, new object[] { ffmpeg, outFile });
+        Check(posterFromFile != null, "从成品视频里取得到封面帧（恢复 / 裁剪成品用）");
+
         var probe = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(ffmpeg,
             $"-v error -i \"{outFile}\" -f null -")
         {
@@ -7841,6 +7846,11 @@ internal static partial class Program
         string moved = (string)catalogType.GetMethod("FilePath")!.Invoke(null, new[] { entry })!;
         Check(File.Exists(moved), "录制文件搬进 captures/records：" + moved);
         Check(!File.Exists(outFile), "临时文件已经搬走");
+
+        // 封面帧真的落成缩略图：采集历史的卡片靠它显示预览（没有就写「没有封面帧」）
+        string thumbPath = (string)catalogType.GetMethod("ThumbPath")!.Invoke(null, new object[] { id })!;
+        Check(File.Exists(thumbPath) && new FileInfo(thumbPath).Length > 0,
+            "录屏条目落盘了封面图（缩略图）：" + thumbPath);
         Check((string)catalogType.GetMethod("SummaryOf")!.Invoke(null, new[] { entry })! == "MP4 · 录屏",
             "摘要写「格式 · 完成动作」");
 
@@ -8002,6 +8012,7 @@ internal static partial class Program
         Check(startMs > 0, $"拖起点抓手改起点（{startMs} ms）");
         Check(((TextBlock)Field(trim, "StartText")).Text != "00:00.000", "起点时间码跟着变");
         Check(((TextBlock)Field(trim, "RangeText")).Text != before, "选区文案跟着变");
+        Check((int)Field(trim, "_playheadMs") == startMs, "拖动起点抓手：播放头停在抓手那儿");
 
         // 往左拖到底：夹在 0，不会出现负时间
         InvokeWith(trim, "StartGrip_DragDelta", null!,
@@ -8015,6 +8026,38 @@ internal static partial class Program
         Pump(trim);
         Check((int)Field(trim, "_endMs") - (int)Field(trim, "_startMs") >= 16,
             "终点抓手压不到起点（至少留一帧）");
+
+        // ---- 拖抓手：定位节流在跑，松手补最后一帧（2026-12-02 报的「画面不跟手」）----
+        var scrub = (DispatcherTimer)Field(trim, "_scrubTimer")!;
+        Check((bool)Field(trim, "_playing")! == false, "拖动时没有在播");
+        Check((int)Field(trim, "_playheadMs") == (int)Field(trim, "_endMs"),
+            "拖动终点抓手：播放头停在抓手那儿");
+
+        InvokeWith(trim, "Grip_DragStarted", trimType.GetField("StartGrip", Any)!.GetValue(trim)!,
+            new System.Windows.Controls.Primitives.DragStartedEventArgs(0, 0));
+        Check(scrub.IsEnabled, "按下抓手就开始节流定位");
+        InvokeWith(trim, "Grip_DragCompleted", trimType.GetField("StartGrip", Any)!.GetValue(trim)!,
+            new System.Windows.Controls.Primitives.DragCompletedEventArgs(0, 0, false));
+        Check(!scrub.IsEnabled, "松手停掉节流");
+        Check(trimType.GetField("_scrubTarget", Any)!.GetValue(trim) == null,
+            "松手把排队的定位立刻落地（不停在旧帧上）");
+
+        // ---- 试看：从播放头播，不从开头重来 ----
+        SetField(trimType, trim, "_startMs", 0);
+        SetField(trimType, trim, "_endMs", duration);
+        InvokeWith(trim, "LayoutTimeline");
+        Pump(trim);
+
+        int middle = Math.Max(1, duration / 2);
+        InvokeWith(trim, "Seek", middle);            // 点一下时间轴中段
+        Check((int)Field(trim, "_playheadMs") == middle, $"播放头挪到中段（{middle} ms）");
+
+        InvokeWith(trim, "Play_Click", null!, new RoutedEventArgs());
+        Check((bool)Field(trim, "_playing")!, "点了试看就在播");
+        Check((int)Field(trim, "_playheadMs") == middle,
+            $"从中间播而不是回到开头（播放头 {Field(trim, "_playheadMs")} ms）");
+        InvokeWith(trim, "Stop");
+        Pump(trim);
 
         // ---- 分段删除：把中间一段标成「要删掉」，保留时长与成品时长跟着变 ----
         Check(((Button)Field(trim, "CutBtn")).IsEnabled, "MP4 记录可以「删掉这段」");

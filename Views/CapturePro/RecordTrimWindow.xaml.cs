@@ -56,6 +56,12 @@ public partial class RecordTrimWindow : Window
 
     private double _dragMsPerPixel;
 
+    /// <summary>拖抓手时的定位节流（连续设 Position 会被 MediaElement 丢掉）。</summary>
+    private readonly DispatcherTimer _scrubTimer;
+
+    /// <summary>等落地的那一帧（毫秒）；null = 没有排队的定位。</summary>
+    private int? _scrubTarget;
+
     /// <summary>预览「打开超时」看门狗：4 秒还没 MediaOpened 就把原因写出来。</summary>
     private DispatcherTimer? _openWatchdog;
 
@@ -67,6 +73,11 @@ public partial class RecordTrimWindow : Window
 
         _timer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(50) };
         _timer.Tick += (_, _) => SyncPlayhead();
+
+        // 拖抓手时每 70ms 才把一次定位交给 MediaElement：连续设 Position 会被它丢掉，
+        // 最后停在拖之前的那一帧（「抓手拖了但画面不动」）。
+        _scrubTimer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(70) };
+        _scrubTimer.Tick += (_, _) => FlushScrub();
 
         foreach (double speed in RecordTrim.Speeds)
             SpeedBox.Items.Add(RecordTrim.SpeedText(speed));
@@ -81,7 +92,12 @@ public partial class RecordTrimWindow : Window
         _endMs = _durationMs;
 
         Loaded += Window_Loaded;
-        Closed += (_, _) => _openWatchdog?.Stop();
+        Closed += (_, _) =>
+        {
+            _openWatchdog?.Stop();
+            _scrubTimer.Stop();
+            _timer.Stop();
+        };
         SizeChanged += (_, _) => LayoutTimeline();
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape && !_busy) Close(); };
 
@@ -380,8 +396,9 @@ public partial class RecordTrimWindow : Window
         int delta = (int)Math.Round(e.HorizontalChange * _dragMsPerPixel);
         _startMs = Math.Clamp(_startMs + delta, 0, Math.Max(0, _endMs - RecordTrim.MinDurationMs));
 
+        _playheadMs = _startMs;          // 播放头跟着抓手走，抓手上方就是那一帧
         LayoutTimeline();
-        Seek(_startMs);
+        ScrubTo(_startMs);
     }
 
     private void EndGrip_DragDelta(object sender, DragDeltaEventArgs e)
@@ -389,8 +406,47 @@ public partial class RecordTrimWindow : Window
         int delta = (int)Math.Round(e.HorizontalChange * _dragMsPerPixel);
         _endMs = Math.Clamp(_endMs + delta, _startMs + RecordTrim.MinDurationMs, _durationMs);
 
+        _playheadMs = _endMs;
         LayoutTimeline();
-        Seek(_endMs);
+        ScrubTo(_endMs);
+    }
+
+    // ============ 拖抓手时的定位 ============
+
+    /// <summary>
+    /// 抓住抓手那一刻先定位一次（立刻看到抓手所在的那一帧），拖动中由 <see cref="_scrubTimer"/> 节流落地。
+    /// </summary>
+    private void Grip_DragStarted(object sender, DragStartedEventArgs e)
+    {
+        _scrubTimer.Start();
+        ScrubTo(GripOf(sender), immediate: true);
+    }
+
+    /// <summary>松手：停节流，补一次准的定位——最后停下的那一帧必须对得上抓手。</summary>
+    private void Grip_DragCompleted(object sender, DragCompletedEventArgs e)
+    {
+        _scrubTimer.Stop();
+        ScrubTo(GripOf(sender), immediate: true);
+    }
+
+    private int GripOf(object sender) =>
+        sender is Thumb { Name: nameof(StartGrip) } ? _startMs : _endMs;
+
+    /// <summary>
+    /// 把「停在 <paramref name="ms"/> 那一帧」排上：拖动中每 ~70ms 落地一次。
+    /// 连续 SetValue(Position) 会被 MediaElement 丢掉，最后停在拖之前的旧帧上（用户报的「不跟手」）。
+    /// </summary>
+    private void ScrubTo(int ms, bool immediate = false)
+    {
+        _scrubTarget = Math.Clamp(ms, 0, Math.Max(0, _durationMs));
+        if (immediate) FlushScrub();
+    }
+
+    private void FlushScrub()
+    {
+        if (_scrubTarget is not int target) return;
+        _scrubTarget = null;
+        Seek(target);
     }
 
     /// <summary>点 / 拖时间轴 = 把预览定位到那儿（抓手自己捕获鼠标，这里的移动不会打断它）。</summary>
@@ -447,9 +503,17 @@ public partial class RecordTrimWindow : Window
             return;
         }
 
-        Seek(_startMs);
+        // 「从中间播」：点了时间轴中段（或拖抓手停在那儿）再按试看，就从播放头接着播
+        int from = RecordTrim.SkipCuts(_cuts, RecordTrim.PlayFrom(_startMs, _endMs, _playheadMs));
+
+        Seek(from);                       // 暂停状态下定位是可靠的：先把静止帧摆到那儿
         Preview.SpeedRatio = _speed;
         Preview.Play();
+
+        // MediaElement 的定位是异步的：设完 Position 立刻 Play 会被它丢掉，于是从头播
+        // （「裁剪后试看还是完整视频」就是这个）。起播之后再定位一次，落地的是这一帧。
+        try { Preview.Position = TimeSpan.FromMilliseconds(from); }
+        catch (Exception ex) { AppLog.Warn("CapturePro.Trim", "起播定位失败：" + ex.Message); }
 
         _playing = true;
         PlayBtn.Content = "⏸ 暂停";
@@ -461,6 +525,14 @@ public partial class RecordTrimWindow : Window
         if (!_playing || _busy) return;
 
         UpdatePlayhead();
+
+        // 标红（要删掉）的段在成品里不存在：播到里面就跳过去，预览与成品一致
+        if (_cuts.Count > 0)
+        {
+            int pos = (int)Preview.Position.TotalMilliseconds;
+            int next = RecordTrim.SkipCuts(_cuts, pos);
+            if (next != pos) Seek(next);
+        }
 
         // 只播选区：到头就回到起点（不越界，也不把用户丢进没选中的部分）
         if (Preview.Position.TotalMilliseconds >= _endMs) Seek(_startMs);

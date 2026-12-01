@@ -91,8 +91,10 @@
                             Opacity="0.35"/>
                     <Canvas x:Name="CutLayer" IsHitTestVisible="False"/>
                     <Border x:Name="PlayheadBar" Width="2" Background="{StaticResource TextBrush}"/>
-                    <Thumb x:Name="StartGrip" Style="{StaticResource GripStyle}" DragDelta="StartGrip_DragDelta"/>
-                    <Thumb x:Name="EndGrip" Style="{StaticResource GripStyle}" DragDelta="EndGrip_DragDelta"/>
+                    <Thumb x:Name="StartGrip" Style="{StaticResource GripStyle}" DragDelta="StartGrip_DragDelta"
+                           DragStarted="Grip_DragStarted" DragCompleted="Grip_DragCompleted"/>
+                    <Thumb x:Name="EndGrip" Style="{StaticResource GripStyle}" DragDelta="EndGrip_DragDelta"
+                           DragStarted="Grip_DragStarted" DragCompleted="Grip_DragCompleted"/>
                 </Canvas>
 
                 <Grid Grid.Row="1" Margin="0,6,0,0">
@@ -126,7 +128,7 @@
                 </Grid.ColumnDefinitions>
 
                 <Button x:Name="PlayBtn" Grid.Column="0" Content="▶ 试看" Style="{StaticResource TrimButton}"
-                        Click="Play_Click" ToolTip="从选区起点开始播放（再点一次暂停）"/>
+                        Click="Play_Click" ToolTip="从播放头开始播（播放头不在选区里才回起点）；再点一次暂停"/>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="8,0,0,0">
                     <ComboBox x:Name="SpeedBox" Width="92" VerticalAlignment="Center"
                               SelectionChanged="Speed_Changed"

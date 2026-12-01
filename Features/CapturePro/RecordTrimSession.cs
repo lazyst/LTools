@@ -215,16 +215,20 @@ internal static class RecordTrimSession
             string extension = CaptureCatalog.NormalizeRecordExtension(CaptureCatalog.ExtensionOf(tempFile));
 
             // 时长 / 尺寸同样以文件为准（倍速后的成品时长和区间算出来的会差几毫秒）
-            var info = RecordPlan.FindFfmpeg() is { } ffmpeg
-                ? RecordProbe.Read(ffmpeg, tempFile)
-                : RecordMediaInfo.Empty;
+            string? ffmpeg = RecordPlan.FindFfmpeg();
+
+            var info = ffmpeg != null ? RecordProbe.Read(ffmpeg, tempFile) : RecordMediaInfo.Empty;
 
             int durationMs = info.DurationMs > 0 ? info.DurationMs : Math.Max(0, fallbackDurationMs);
             int width = info.HasVideo ? info.Width : fallbackWidth;
             int height = info.HasVideo ? info.Height : fallbackHeight;
 
+            // 成品只有文件、没有内存帧（裁剪 / 合并 / 转格式都是）：从视频里取一帧当封面，
+            // 否则采集历史里这条卡片就是「没有封面帧」。必须在 CreateRecord 之前取——它会把文件搬走。
+            var poster = ffmpeg != null ? RecordPoster.Grab(ffmpeg, tempFile) : null;
+
             var entry = CaptureCatalog.CreateRecord(width, height, action, extension,
-                durationMs, tempFile, null);
+                durationMs, tempFile, poster);
 
             return entry == null ? null : CaptureCatalog.FilePath(entry);
         }

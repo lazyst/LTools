@@ -120,6 +120,13 @@
   登记历史时时长 / 尺寸用 `RecordProbe` 读到的文件事实。
 - `MediaElement` 必须 `LoadedBehavior="Manual"` + 设完 `Source` 调一次 `Pause()` 踢开文件
   （只设 Source 不会打开文件；`Pause` 起播又会让之后 `Play` 抛 `NotSupportedException`）。
+- **试看从播放头起播**（`RecordTrim.PlayFrom`）：播放头在选区里就从那儿播，点了时间轴中段不该被拽回开头；
+  停在终点 / 选区外才回起点。标红（要删掉）的段在成品里不存在，`SyncPlayhead` 用 `RecordTrim.SkipCuts`
+  跳过去，预览与成品一致。
+- **定位是异步的**：设完 `Position` 立刻 `Play()` 会被 MediaElement 丢掉，于是从头播（「裁剪后试看还是完整视频」）。
+  正确顺序是「先 Play 再定位」，或等定位落地再起播。
+- **拖抓手要跟手**：连续设 `Position` 同样会被丢掉，最后停在拖之前的那一帧。拖动中由 `_scrubTimer`
+  节流（70 ms）落地，`DragCompleted` 再补一次准的；播放头 `_playheadMs` 直接跟着抓手走，不等解码。
 
 ### 8.1 视频任务底座（`VideoJob` / `VideoCompiler` / `VideoPresets`）
 
@@ -146,6 +153,10 @@
   每段 `trim`/`atrim` + `setpts=PTS-STARTPTS`（时间戳归零）后再 `concat`，倍速在拼接后统一 `setpts` / `atempo`。
   只对 MP4（动图不支持），且至少要留下点什么——整条删光直接拦住。
 - `Validate()` 只判形状（不读盘），文件在不在问 `MissingInput()`——自检因此不用先造素材。
+- **每条录屏条目都要有封面帧**（采集历史的卡片预览）：正常录制的封面是抓帧时留下的第一帧
+  （`RecordEngine.Poster`，随 `CreateRecord` 一起落成 `thumbnails/<id>.png`）；只有文件没有内存帧的路径
+  （中断恢复 / 裁剪 / 合并 / 转格式）用 `RecordPoster.Grab(ffmpeg, file)` 取第 1 秒那一帧
+  （不到 1 秒的片子退回首帧）。取帧失败只是没有封面，不挡收尾。
 - **采集历史里合并录屏**：批量菜单第三项「合并视频（N 条）」，只在选中 ≥2 条录屏时可用。
   先按 `RecordProbe` 探每路的时长 / 尺寸 / 音轨 / 帧率，统一到**最大的画布 + 最快的帧率**
   （只缩不放），再走同一套渲染进度窗；成功后台线程里搬进 `captures/records` 并 `Reload()`。
