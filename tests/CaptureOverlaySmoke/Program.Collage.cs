@@ -17,7 +17,7 @@ using LTools.Views.CapturePro;
 namespace CaptureOverlaySmoke;
 
 /// <summary>
-/// P6-c 图像拼接窗（照 snow-shot 的 <c>ImageStitchingWindow</c> + <c>ImageStitchingEditorWidget</c>）：
+/// P6-c 拼图窗（照 snow-shot 的 <c>ImageStitchingWindow</c> + <c>ImageStitchingEditorWidget</c>）：
 /// 空态 / 装图 / 表单（方向 / 尺寸方式 / 宫格 / 边距 px·% / 背景色与取色弹层）/
 /// 真鼠标拖动·把手缩放·拖到另一张交换 / 缩略图交换 / 滚轮缩放·中键平移·F 适应 /
 /// 复制到剪贴板 / 保存落盘逐像素 / 清空与关窗确认 / 会话复用。
@@ -126,7 +126,7 @@ internal static partial class Program
             var copyBtn = (Button)Field(window, "CopyBtn")!;
             var saveBtn = (Button)Field(window, "SaveBtn")!;
 
-            Check(window.Title == "图像拼接", "拼图窗标题：" + window.Title);
+            Check(window.Title == "拼图", "拼图窗标题：" + window.Title);
             Check(emptyState.Visibility == Visibility.Visible, "没有图时显示空态");
             Check(preview.Visibility == Visibility.Collapsed, "没有图时不画画布");
             Check(thumbnailRow.Visibility == Visibility.Collapsed, "没有图时不摆缩略图条");
@@ -644,10 +644,10 @@ internal static partial class Program
             ((Button)Field(window3, "ClearBtn")!).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             clearDriver.Stop();
             Pump(window3);
-            Check(clearConfirmed, "清空前会确认「将从此图像拼接中移除全部图像」");
+            Check(clearConfirmed, "清空前会确认「将从此拼图中移除全部图像」");
             Check(total3.Text == "共 0 张图像", "清空后 0 张：" + total3.Text);
 
-            // 有图关窗：先问「放弃此图像拼接？」，选取消就留着
+            // 有图关窗：先问「放弃此拼图？」，选取消就留着
             InvokeWith(window3, "PresentFiles", (IReadOnlyList<string>)new[] { fileA });
             Check(WaitFor(window3, () => total3.Text == "共 1 张图像", 15000), "再装一张图");
 
@@ -671,14 +671,14 @@ internal static partial class Program
             closeDriver.Start();
             window3.Close();
             Pump(window3);
-            Check(closeAsked && window3.IsVisible, "关窗先问「放弃此图像拼接？」，点取消就留着");
+            Check(closeAsked && window3.IsVisible, "关窗先问「放弃此拼图？」，点取消就留着");
 
             window3.Close();
             Pump(window3);
             closeDriver.Stop();
             Check(!window3.IsVisible, "再关一次并确认 → 窗口关掉");
 
-            // 会话复用：连点两次「图像拼接…」只留一个空窗
+            // 会话复用：连点两次「拼图…」只留一个空窗
             var openList = (System.Collections.IList)sessionType
                 .GetField("Open", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
             Check(openList.Count == 0, "关掉的窗口从登记表里摘掉");
@@ -686,7 +686,7 @@ internal static partial class Program
             sessionType.GetMethod("OpenEmpty", Stat)!.Invoke(null, null);
             sessionType.GetMethod("OpenEmpty", Stat)!.Invoke(null, null);
             Pump(window);
-            Check(openList.Count == 1, $"托盘「图像拼接…」连点两次只留一个空窗（实际 {openList.Count}）");
+            Check(openList.Count == 1, $"托盘「拼图…」连点两次只留一个空窗（实际 {openList.Count}）");
 
             // 不是图片的文件：不新建窗、也不把空窗关掉
             string text = Path.Combine(dir, "not-image.txt");

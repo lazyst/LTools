@@ -10,7 +10,7 @@ using LTools.Views.CapturePro;
 namespace LTools.Features.CapturePro.Collage;
 
 /// <summary>
-/// 拼接窗的入口：托盘「图像拼接…」、贴图右键、采集历史、拖放 / 关联打开，以及需要「把这张图
+/// 拼接窗的入口：托盘「拼图…」、贴图右键、采集历史、拖放 / 关联打开，以及需要「把这张图
 /// 拿去拼」的其它功能。
 /// </summary>
 /// <remarks>
@@ -23,7 +23,7 @@ internal static class CollageSession
 {
     private static readonly List<ImageCollageWindow> Open = new();
 
-    /// <summary>打开一个空窗（托盘「图像拼接…」）；已经有窗口就把它拿到前台。</summary>
+    /// <summary>打开一个空窗（托盘「拼图…」）；已经有窗口就把它拿到前台。</summary>
     public static void OpenEmpty()
     {
         if (!Ui.IsUiThread)
@@ -57,7 +57,7 @@ internal static class CollageSession
         var images = paths.Where(PinFiles.IsImage).ToList();
         if (images.Count == 0)
         {
-            ToastService.Show("没有可拼接的图像文件", "图像拼接", 2800, ToastKind.warning,
+            ToastService.Show("没有可拼接的图像文件", "拼图", 2800, ToastKind.warning,
                 key: "image-collage-open");
             return;
         }

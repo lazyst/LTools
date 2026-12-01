@@ -57,14 +57,14 @@ internal static class FeatureSuite
 
     private static void LtoolsGroups()
     {
-        // 顺序就是菜单里的顺序：面板与窗口 → 截图 → 贴图 → 画布与历史 → 录制与指南 → 系统
-        var expected = new[] { "面板与窗口", "截图", "贴图", "画布与历史", "录制与指南", "系统" };
+        // 顺序就是菜单里的顺序：面板与窗口 → 截图 → 贴图 → 图片工具 → 画布与历史 → 录制与指南 → 系统
+        var expected = new[] { "面板与窗口", "截图", "贴图", "图片工具", "画布与历史", "录制与指南", "系统" };
         var actual = FeatureCatalog.InGroup(FeatureGroup.Ltools)
             .Select(d => d.Category)
             .Distinct()
             .ToList();
 
-        Check.Equal(string.Join(",", expected), string.Join(",", actual), "六个模块且顺序固定");
+        Check.Equal(string.Join(",", expected), string.Join(",", actual), "七个模块且顺序固定");
     }
 
     private static void Grouping()
@@ -85,13 +85,16 @@ internal static class FeatureSuite
         Check.Equal("贴图", groups[2].Key, "第三组是贴图");
         Check.Equal(4, groups[2].Names.Split(',').Length, "贴图一组 4 条");
 
-        Check.Equal("画布与历史", groups[3].Key, "第四组是画布与历史");
-        Check.Equal("录制与指南", groups[4].Key, "第五组是录制与指南");
-        Check.Equal("录制键鼠宏,录制操作指南,操作指南", groups[4].Names, "录制与指南里的顺序");
+        Check.Equal("图片工具", groups[3].Key, "第四组是图片工具");
+        Check.Equal("图片编辑,切图,拼图", groups[3].Names, "图片工具里的顺序（编辑 → 切图 → 拼图）");
 
-        Check.Equal("系统", groups[5].Key, "第六组是系统");
+        Check.Equal("画布与历史", groups[4].Key, "第五组是画布与历史");
+        Check.Equal("录制与指南", groups[5].Key, "第六组是录制与指南");
+        Check.Equal("录制键鼠宏,录制操作指南,操作指南", groups[5].Names, "录制与指南里的顺序");
+
+        Check.Equal("系统", groups[6].Key, "第七组是系统");
         Check.Equal("停止当前动作,暂停 / 恢复全局快捷键,切换 CapsLock 修饰键,打开日志目录,退出 LTools",
-            groups[5].Names, "系统里的顺序（停止在前）");
+            groups[6].Names, "系统里的顺序（停止在前）");
 
         // 常用功能那边照旧按自己的分类走，别被这次改动带跑
         var common = FeatureCatalog.InGroup(FeatureGroup.Common).Select(d => d.Category).Distinct().ToList();
@@ -99,35 +102,53 @@ internal static class FeatureSuite
     }
 
     /// <summary>
-    /// 面板左栏「内置功能」页：只列会开窗口的那几条，顺序 = 页面顺序，分类必须连续
-    /// （页面按分类插小标题，同一分类分成两段就会出两个标题）。
+    /// 面板左栏「内置功能」页：分组标题写死在页面清单里，条目都来自目录，
+    /// 只收会开窗口的那几条（一下就做完的动作留在磁贴 / 快捷键上）。
     /// </summary>
     private static void FeaturesPage()
     {
-        var items = FeatureCatalog.OnFeaturesPage;
-        Check.Equal("采集历史,贴图管理,打开速记,打开设置,局域网共享,键鼠宏,辅助工具,操作指南",
-            string.Join(",", items.Select(d => d.Name)), "内置功能页的八条与顺序");
+        var sections = FeatureCatalog.FeaturesPageSections;
 
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        string? current = null;
-        foreach (var def in items)
+        string Names(IReadOnlyList<string> ids) =>
+            string.Join(",", ids.Select(id => FeatureCatalog.Find(id)?.Name ?? "（缺 " + id + "）"));
+
+        Check.Equal(
+            "画布与历史:采集历史,全屏画布|贴图:贴图管理|图片工具:图片编辑,切图,拼图|录屏:录屏|"
+            + "面板与窗口:打开速记,打开设置,局域网共享,键鼠宏,辅助工具|录制与指南:操作指南",
+            string.Join("|", sections.Select(s => s.Title + ":" + Names(s.Ids))),
+            "内置功能页的分组标题与条目");
+
+        var ids = sections.SelectMany(s => s.Ids).ToList();
+        Check.Equal(ids.Count, ids.Distinct().Count(), "同一功能不会在两节里各出现一次");
+
+        foreach (string id in ids)
         {
-            Check.True(def.Group == FeatureGroup.Ltools, $"{def.Id} 属于 LTools 功能");
-            Check.True(FeatureCatalog.Find(def.Id) == def, $"{def.Id} 就在目录里（页面不另造条目）");
-            if (def.Category == current) continue;
-            Check.False(seen.Contains(def.Category), $"「{def.Category}」在页面上只有一段（{def.Id} 又绕回去了）");
-            seen.Add(def.Category);
-            current = def.Category;
+            var def = FeatureCatalog.Find(id);
+            Check.True(def != null, $"{id} 就在目录里（页面不另造条目）");
+            Check.True(FeatureCatalog.OnFeaturesPage.Contains(def!), $"{id} 也在平铺清单里");
         }
 
-        // 一下就做完的动作不进这一页：截图 / 贴图 / 录制 / 停止 / 退出；
+        // 一下就做完的动作不进这一页：截图 / 贴图 / 录制宏 / 停止 / 退出；
         // 「运行中的动作」的数据在提权执行器，宿主页里开出来是空的，也不进。
-        var ids = items.Select(d => d.Id).ToList();
         foreach (string id in new[]
                  {
                      "common.capture", "ltools.captureCopy", "ltools.pinToggleAll",
                      "ltools.record", "ltools.exit", "ltools.runs",
                  })
             Check.False(ids.Contains(id), $"{id} 不该进内置功能页");
+
+        // 2026-12-02：图片编辑 / 切图 / 拼图 / 全屏画布 / 录屏以前面板里根本没有入口
+        foreach (string id in new[]
+                 {
+                     "ltools.imageEdit", "ltools.split", "ltools.collage",
+                     "ltools.globalCanvas", "common.record",
+                 })
+            Check.True(ids.Contains(id), $"{id} 面板里能直接找到");
+
+        // 托盘「截图」子菜单与页面的入口是同一份目录，别再出现「托盘有、面板没有」
+        var tray = FeatureCatalog.CaptureMenuOrder.Where(id => id != null).Select(id => id!).ToList();
+        Check.True(tray.Contains("ltools.imageEdit") && tray.Contains("ltools.split") && tray.Contains("ltools.collage"),
+            "托盘「截图」子菜单也列出图片编辑 / 切图 / 拼图");
+        Check.True(tray.All(id => FeatureCatalog.Find(id) != null), "托盘清单里的 Id 全在目录里");
     }
 }

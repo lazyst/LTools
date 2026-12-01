@@ -259,8 +259,8 @@ public partial class SuperPanelWindow
     // ============ 内置功能页 ============
 
     /// <summary>
-    /// 从 <see cref="FeatureCatalog.OnFeaturesPage"/> 生成清单：分类变成小标题，一行一个入口。
-    /// 每次进页重建（只有八行，比维护"哪条变了"便宜）。
+    /// 从 <see cref="FeatureCatalog.FeaturesPageSections"/> 生成清单：每节一个小标题，一行一个入口。
+    /// 每次进页重建（只有十来行，比维护"哪条变了"便宜）。
     /// </summary>
     private void BuildFeaturesPage()
     {
@@ -275,22 +275,18 @@ public partial class SuperPanelWindow
             Margin = new Thickness(2, 0, 2, 6),
         });
 
-        string category = "";
-        foreach (var def in FeatureCatalog.OnFeaturesPage)
+        foreach (var section in FeatureCatalog.FeaturesPageSections)
         {
-            if (!string.Equals(def.Category, category, StringComparison.Ordinal))
+            FeaturesList.Children.Add(new TextBlock
             {
-                category = def.Category;
-                FeaturesList.Children.Add(new TextBlock
-                {
-                    Text = category,
-                    FontSize = (double)FindResource("FontSizeHint"),
-                    Foreground = Res("SecondaryTextBrush"),
-                    Margin = new Thickness(2, 8, 0, 2),
-                });
-            }
+                Text = section.Title,
+                FontSize = (double)FindResource("FontSizeHint"),
+                Foreground = Res("SecondaryTextBrush"),
+                Margin = new Thickness(2, 8, 0, 2),
+            });
 
-            FeaturesList.Children.Add(FeatureRow(def));
+            foreach (string id in section.Ids)
+                if (FeatureCatalog.Find(id) is { } def) FeaturesList.Children.Add(FeatureRow(def));
         }
     }
 

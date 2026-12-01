@@ -21,7 +21,7 @@ using LTools.Views.Controls;
 namespace LTools.Views.CapturePro;
 
 /// <summary>
-/// 图像拼接窗（照 snow-shot 的 <c>ImageStitchingWindow</c> + <c>ImageStitchingEditorWidget</c>）：
+/// 拼图窗（照 snow-shot 的 <c>ImageStitchingWindow</c> + <c>ImageStitchingEditorWidget</c>）：
 /// 左边是拼接预览（棋盘格 + 背景 + 逐图裁剪绘制 + 选中框 / 八把手 + 两条浮动工具条）
 /// 加一条缩略图，右边是布局表单，底部是尺寸 / 张数 + 取消 / 图像编辑 / 复制 / 保存。
 /// </summary>
@@ -103,7 +103,7 @@ public partial class ImageCollageWindow : Window
 
     // ============ 入口 ============
 
-    /// <summary>空窗（托盘「图像拼接…」）：设置取上次的，画布等第一张图。</summary>
+    /// <summary>空窗（托盘「拼图…」）：设置取上次的，画布等第一张图。</summary>
     internal void PresentEmpty()
     {
         SetStatus("", StatusKind.None);
@@ -587,7 +587,7 @@ public partial class ImageCollageWindow : Window
     {
         if (_exporting || _confirming || _closing || _doc.IsEmpty) return;
 
-        if (!ConfirmDialog.Confirm(this, "清空全部图像？", "将从此图像拼接中移除全部图像",
+        if (!ConfirmDialog.Confirm(this, "清空全部图像？", "将从此拼图中移除全部图像",
                 danger: true, okText: "全部清空"))
             return;
 
@@ -658,7 +658,7 @@ public partial class ImageCollageWindow : Window
         bool accepts = !_loading && !_exporting && !_closing &&
                        e.Data.GetDataPresent(DataFormats.FileDrop);
         e.Effects = accepts ? DragDropEffects.Copy : DragDropEffects.None;
-        DropHintTitle.Text = "松开鼠标，将图像添加到图像拼接";
+        DropHintTitle.Text = "松开鼠标，将图像添加到拼图";
         DropHint.Visibility = accepts ? Visibility.Visible : Visibility.Collapsed;
         e.Handled = true;
     }
@@ -798,8 +798,8 @@ public partial class ImageCollageWindow : Window
             bool discard;
             try
             {
-                discard = ConfirmDialog.Confirm(this, "放弃此图像拼接？",
-                    "将放弃此图像拼接中的图像和编辑", danger: true, okText: "放弃");
+                discard = ConfirmDialog.Confirm(this, "放弃此拼图？",
+                    "将放弃此拼图中的图像和编辑", danger: true, okText: "放弃");
             }
             finally
             {

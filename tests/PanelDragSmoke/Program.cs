@@ -241,12 +241,12 @@ internal static class Program
                     if (other != null)
                     {
                         var cats = other.Items.OfType<MenuItem>().Select(m => m.Header as string).ToList();
-                        Check("⑥「LTools 功能」按模块分六类",
-                            string.Join(",", cats) == "面板与窗口,截图,贴图,画布与历史,录制与指南,系统",
+                        Check("⑥「LTools 功能」按模块分七类",
+                            string.Join(",", cats) == "面板与窗口,截图,贴图,图片工具,画布与历史,录制与指南,系统",
                             string.Join(" / ", cats));
 
                         int total = other.Items.OfType<MenuItem>().Sum(m => m.Items.Count);
-                        Check("⑥ 六类合起来还是全部功能（31 项）", total == 31, total.ToString());
+                        Check("⑥ 七类合起来还是全部功能（34 项）", total == 34, total.ToString());
 
                         var shot = other.Items.OfType<MenuItem>().FirstOrDefault(m => m.Header as string == "截图");
                         Check("⑥「截图」一类 10 项", shot?.Items.Count == 10, $"{(shot?.Items.Count ?? -1)}");
@@ -356,7 +356,7 @@ internal static class Program
                 }
             }
 
-            // ---- ⑫ 左栏「内置功能」页：列的是宿主侧会开窗口的那八条，点一行就打开 ----
+            // ---- ⑫ 左栏「内置功能」页：列的是宿主侧会开窗口 / 一眼看出结果的那几组，点一行就打开 ----
             var featuresPane = (FrameworkElement)panelType.GetField("FeaturesPane", Any)!.GetValue(panel)!;
             var actionsPane = (FrameworkElement)panelType.GetField("ActionsPane", Any)!.GetValue(panel)!;
             var navFeatures = (Button)panelType.GetField("NavFeaturesBtn", Any)!.GetValue(panel)!;
@@ -378,14 +378,20 @@ internal static class Program
                 && navFeatures.Tag as string == "Selected",
                 $"pane={featuresPane.Visibility} actions={actionsPane.Visibility} tag={navFeatures.Tag}");
 
-            Check("⑫ 功能页八行入口", rows.Count == 8, rows.Count.ToString());
+            Check("⑫ 功能页 13 行入口", rows.Count == 13, rows.Count.ToString());
             Check("⑫ 顺序按页面清单（第一行是采集历史）", rows.Count > 0 && RowName(rows[0]) == "采集历史",
                 rows.Count > 0 ? RowName(rows[0]) : "(空)");
             Check("⑫ 每行都写了名称与说明",
                 rows.All(r => RowName(r).Length > 0
                     && ((Grid)r.Content).Children.OfType<StackPanel>().First().Children.OfType<TextBlock>().Count() == 2));
-            Check("⑫ 功能页按分类插小标题",
-                featuresList.Children.OfType<TextBlock>().Any(t => t.Text == "画布与历史"));
+            Check("⑫ 功能页按分组插小标题",
+                featuresList.Children.OfType<TextBlock>().Any(t => t.Text == "画布与历史")
+                && featuresList.Children.OfType<TextBlock>().Any(t => t.Text == "图片工具")
+                && featuresList.Children.OfType<TextBlock>().Any(t => t.Text == "录屏"));
+            Check("⑫ 图片编辑 / 切图 / 拼图 / 录屏 都在页上",
+                new[] { "图片编辑", "切图", "拼图", "录屏" }
+                    .All(name => rows.Any(r => RowName(r) == name)),
+                string.Join(",", rows.Select(RowName)));
 
             SaveShot(panel, Path.Combine(Path.GetTempPath(), "opencode", "panel-drag-smoke", "panel-features.png"));
 

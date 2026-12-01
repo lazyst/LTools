@@ -409,7 +409,7 @@ internal static class CollagePdfExport
         int pages = writer.Object($"<< /Type /Pages /Count {written.Count} /Kids [{kids}] >>");
         int root = writer.Object($"<< /Type /Catalog /Pages {pages} 0 R >>");
         string created = DateTime.UtcNow.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture);
-        int info = writer.Object("<< /Title " + PdfString("图像拼接") + " /Creator " +
+        int info = writer.Object("<< /Title " + PdfString("拼图") + " /Creator " +
                                  PdfString("LTools") + " /CreationDate (D:" + created + "Z) >>");
         if (!writer.Finish(root, info))
         {

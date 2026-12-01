@@ -9,7 +9,7 @@ using LTools.Features.CapturePro.Collage;
 namespace LTools.Core.SelfTest;
 
 /// <summary>
-/// 图像拼接的纯逻辑：布局几何（纵向 / 横向 / 宫格 / 统一与原始尺寸 / 边距间距）、设置与背景色、
+/// 拼图的纯逻辑：布局几何（纵向 / 横向 / 宫格 / 统一与原始尺寸 / 边距间距）、设置与背景色、
 /// 文档的增删换序与手摆位置、成品渲染的逐像素结果。
 /// </summary>
 /// <remarks>

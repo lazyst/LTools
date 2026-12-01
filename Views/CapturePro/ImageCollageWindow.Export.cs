@@ -21,7 +21,7 @@ namespace LTools.Views.CapturePro;
 /// 避免中途改设置让「画出来的是哪一份」说不清。
 /// </para>
 /// <para>
-/// 复制 / 保存成功照上游直接关窗（<see cref="FinishExportAndClose"/>，不走「放弃图像拼接？」确认）；
+/// 复制 / 保存成功照上游直接关窗（<see cref="FinishExportAndClose"/>，不走「放弃拼图？」确认）；
 /// 失败只在页脚说一句、窗口留着，用户还能改设置重试。图像编辑不关窗——编辑窗是另一个窗口，
 /// 用户可能还要接着拼。
 /// </para>
@@ -68,7 +68,7 @@ public partial class ImageCollageWindow
         var settings = _doc.Settings;
 
         _exporting = true;
-        SetStatus("正在准备图像拼接…", StatusKind.Progress);
+        SetStatus("正在准备拼图…", StatusKind.Progress);
         UpdateChrome();
 
         Task.Run(() => CollageRender.Render(items, settings, layout)).ContinueWith(task =>
@@ -84,7 +84,7 @@ public partial class ImageCollageWindow
                 if (image == null)
                 {
                     UpdateChrome();
-                    SetStatus("无法准备图像拼接图像以供导出", StatusKind.Error);
+                    SetStatus("无法准备要导出的拼图", StatusKind.Error);
                     if (error != null)
                         AppLog.Warn("CapturePro.Collage", "拼接导出失败：" + error.Message);
                     return;
@@ -108,7 +108,7 @@ public partial class ImageCollageWindow
 
     private void CopyImage(BitmapSource image)
     {
-        SetStatus("正在复制图像拼接…", StatusKind.Progress);
+        SetStatus("正在复制拼图…", StatusKind.Progress);
 
         if (CollageExport.Copy(image))
         {
@@ -117,7 +117,7 @@ public partial class ImageCollageWindow
         }
 
         UpdateChrome();
-        SetStatus("图像拼接过大，无法复制到剪贴板。请保存为文件", StatusKind.Error);
+        SetStatus("拼图过大，无法复制到剪贴板。请保存为文件", StatusKind.Error);
     }
 
     private void SaveImage(BitmapSource image)
@@ -138,11 +138,11 @@ public partial class ImageCollageWindow
         UpdateChrome();
         SetStatus("", StatusKind.None);
 
-        if (!ImageEditSession.OpenImage(image, "图像拼接"))
+        if (!ImageEditSession.OpenImage(image, "拼图"))
             SetStatus("无法打开图像编辑窗", StatusKind.Error);
     }
 
-    /// <summary>导出成功后照上游关窗：跳过「放弃此图像拼接？」确认，顺手把设置写盘。</summary>
+    /// <summary>导出成功后照上游关窗：跳过「放弃此拼图？」确认，顺手把设置写盘。</summary>
     private void FinishExportAndClose()
     {
         SetStatus("", StatusKind.None);

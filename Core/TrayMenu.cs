@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using LTools.Features;
+using LTools.Features.Builtin;
 using LTools.Features.CapturePro;
 using LTools.Features.CapturePro.Collage;
 using LTools.Features.CapturePro.ImageEdit;
@@ -57,16 +58,21 @@ internal sealed class TrayMenu
         Menu.Items.Add(NewItem("局域网共享…", () => LTools.Core.UiHostProcess.ShowShareWindow()));
 
         // 截图相关的入口收进二级菜单：平铺出来要占 5 行，日常更常用的其实是「截图」本身。
+        // 清单来自 FeatureCatalog.CaptureMenuOrder（与面板「内置功能」页同一份目录），
+        // 别在这里另写一遍名字与顺序——否则托盘有、面板没有的问题还会再长出来。
         var capture = MenuFx.Submenu(Menu, HeaderRow("截图"));
-        capture.Items.Add(NewItem("截图…", () => RunCaptureFeature("common.capture")));
-        capture.Items.Add(NewItem("延时截图…", () => RunCaptureFeature("ltools.captureDelay")));
-        capture.Items.Add(new Separator());
-        capture.Items.Add(NewItem("采集历史…", () => CaptureWindows.Open(CaptureWindows.History)));
-        capture.Items.Add(NewItem("贴图管理…", () => CaptureWindows.Open(CaptureWindows.PinManager)));
-        capture.Items.Add(new Separator());
-        capture.Items.Add(NewItem("图片编辑…", () => CaptureWindows.Open(CaptureWindows.ImageEdit)));
-        capture.Items.Add(NewItem("切图…", () => CaptureWindows.Open(CaptureWindows.Split)));
-        capture.Items.Add(NewItem("图像拼接…", () => CaptureWindows.Open(CaptureWindows.Collage)));
+        foreach (string? id in FeatureCatalog.CaptureMenuOrder)
+        {
+            if (id == null)
+            {
+                capture.Items.Add(new Separator());
+                continue;
+            }
+
+            string reference = id;
+            string label = FeatureCatalog.Name(reference) + "…";
+            capture.Items.Add(NewItem(label, () => RunCaptureFeature(reference)));
+        }
 
         Menu.Items.Add(new Separator());
         var macroItem = NewItem("开始 / 停止录制宏", () => MacroRecorder.Toggle());

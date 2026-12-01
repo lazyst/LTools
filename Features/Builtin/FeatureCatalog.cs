@@ -111,6 +111,17 @@ internal static class FeatureCatalog
             "一键把屏幕上的贴图全收起来，再按一次放回来",
             () => CaptureWindows.Open(CaptureWindows.PinToggleAll)),
 
+        // ============ LTools 功能 · 图片工具 ============
+        L("ltools.imageEdit", "图片工具", "图片编辑", "edit",
+            "打开图片编辑器：在图上标注 / 裁剪 / 调整，也能从空白开始画一张",
+            () => CaptureWindows.Open(CaptureWindows.ImageEdit)),
+        L("ltools.split", "图片工具", "切图", "window",
+            "把一张长图按等分 / 网格切成多张，预览后批量保存",
+            () => CaptureWindows.Open(CaptureWindows.Split)),
+        L("ltools.collage", "图片工具", "拼图", "image",
+            "把多张图拼成一张：垂直 / 水平 / 宫格，可逐张旋转翻转、拖动摆位，也能导出 PDF",
+            () => CaptureWindows.Open(CaptureWindows.Collage)),
+
         // ============ LTools 功能 · 画布与历史 ============
         L("ltools.globalCanvas", "画布与历史", "全屏画布", "edit",
             "在光标所在显示器上开一块透明画布，随手标注 / 激光笔指引；开着时再按一次切「点击穿透」（画布不挡下面的程序）",
@@ -342,13 +353,13 @@ internal static class FeatureCatalog
         Defs.ToDictionary(d => d.Id, StringComparer.Ordinal);
 
     /// <summary>
-    /// 面板左栏「内置功能」页的条目 Id：**会开窗口 / 一眼能看出结果**的那几条。
-    /// 顺序就是页面顺序（分类要连续——页面上按分类插小标题，见 <see cref="OnFeaturesPage"/>）。
+    /// 面板左栏「内置功能」页：一行 = 一张卡片（图标 + 名字 + 一句说明），点了就打开。
     /// </summary>
     /// <remarks>
     /// <para>
-    /// 没放进来的是「一下就做完」的动作（截图、贴图、录制、停止、退出…）：它们本来就在
-    /// 面板磁贴 / 快捷键上用，塞进这一页只会让人多翻一屏。
+    /// 这一页是**给人找功能的目录**，不是完整的动作池：只收「会开一扇窗 / 一眼能看出结果」的条目，
+    /// 一下就做完的动作（截图、贴图、录制宏、停止、退出…）留在磁贴与快捷键上。
+    /// 小标题写在这里而不是复用分类名：同一分类在页面上可能想换个说法（「屏幕」里只放录屏时叫「录屏」）。
     /// </para>
     /// <para>
     /// 这一页开在**宿主**里，所以只收宿主侧的窗口。「运行中的动作」的数据在提权执行器
@@ -356,19 +367,41 @@ internal static class FeatureCatalog
     /// 它的入口仍然只在托盘。
     /// </para>
     /// </remarks>
-    private static readonly string[] FeaturesPageOrder =
+    public readonly record struct FeaturesPageSection(string Title, IReadOnlyList<string> Ids);
+
+    private static readonly FeaturesPageSection[] FeaturesPageSectionsValue =
     {
-        "ltools.captureHistory", "ltools.pinManager",
-        "ltools.note", "ltools.settings", "ltools.share",
-        "ltools.macros", "ltools.infoHelper",
-        "ltools.guides",
+        new("画布与历史", new[] { "ltools.captureHistory", "ltools.globalCanvas" }),
+        new("贴图", new[] { "ltools.pinManager" }),
+        new("图片工具", new[] { "ltools.imageEdit", "ltools.split", "ltools.collage" }),
+        new("录屏", new[] { "common.record" }),
+        new("面板与窗口", new[] { "ltools.note", "ltools.settings", "ltools.share",
+                                  "ltools.macros", "ltools.infoHelper" }),
+        new("录制与指南", new[] { "ltools.guides" }),
     };
 
-    private static readonly FeatureDef[] FeaturesPage =
-        FeaturesPageOrder.Select(ById.GetValueOrDefault).OfType<FeatureDef>().ToArray();
+    /// <summary>面板「内置功能」页的分组（小标题 + 条目 Id）。</summary>
+    public static IReadOnlyList<FeaturesPageSection> FeaturesPageSections => FeaturesPageSectionsValue;
 
-    /// <summary>面板「内置功能」页的条目（按页面顺序；分类连续）。</summary>
+    private static readonly FeatureDef[] FeaturesPage = FeaturesPageSectionsValue
+        .SelectMany(section => section.Ids)
+        .Select(ById.GetValueOrDefault)
+        .OfType<FeatureDef>()
+        .ToArray();
+
+    /// <summary>面板「内置功能」页的条目（按页面顺序，平铺）。</summary>
     public static IReadOnlyList<FeatureDef> OnFeaturesPage => FeaturesPage;
+
+    /// <summary>
+    /// 托盘「截图」子菜单的条目（<c>null</c> = 分隔线）：与面板同一份目录，这里只定
+    /// 「放哪几项、哪几处分隔」——托盘和面板再也不会一处有、一处没有。
+    /// </summary>
+    public static readonly string?[] CaptureMenuOrder =
+    {
+        "common.capture", "ltools.captureDelay", null,
+        "ltools.captureHistory", "ltools.pinManager", null,
+        "ltools.imageEdit", "ltools.split", "ltools.collage",
+    };
 
     public static IReadOnlyList<FeatureDef> All => Defs;
 

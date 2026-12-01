@@ -2,6 +2,21 @@
 
 一句话：编辑、拼图、切图、长截图、PDF、二维码与文本转换都围绕同一份 `CaptureDocument` / 位图，窗口在宿主。
 
+## 0. 入口（2026-12-02 起同源）
+
+三扇窗都登记成内置功能，**名字与顺序只写一份**（`FeatureCatalog`）：
+
+| 功能 | Id | 托盘「截图」子菜单 | 面板「内置功能 → 图片工具」 | 磁贴 / 热键 / 悬浮 |
+| --- | --- | --- | --- | --- |
+| 图片编辑 | `ltools.imageEdit` | ✓ | ✓ | ✓ |
+| 切图 | `ltools.split` | ✓ | ✓ | ✓ |
+| 拼图 | `ltools.collage` | ✓ | ✓ | ✓ |
+
+- 托盘菜单由 `FeatureCatalog.CaptureMenuOrder` 生成，面板「内置功能」页由 `FeaturesPageSections` 生成；
+  新增入口只改这两处，别在 `TrayMenu` 或页面里再写一遍名字。
+- 打开窗口一律走 `CaptureWindows.Open`（宿主里直接开、提权进程过链路），见 `docs/architecture.md`。
+- 术语只认 `CONTEXT.md`：**拼图**（不是「图像拼接」）、**切图**、**图片编辑**。
+
 ## 1. 图片编辑
 
 `Views/CapturePro/ImageEditWindow.*` + `Features/CapturePro/ImageEdit/`。

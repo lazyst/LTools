@@ -5,7 +5,7 @@
         xmlns:controls="clr-namespace:LTools.Views.Controls"
         xmlns:cp="clr-namespace:LTools.Views.CapturePro"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
-        Title="图像拼接" Width="1200" Height="800" MinWidth="900" MinHeight="600"
+        Title="拼图" Width="1200" Height="800" MinWidth="900" MinHeight="600"
         WindowStartupLocation="CenterScreen" ShowInTaskbar="True"
         WindowStyle="None" Style="{StaticResource ModernWindow}"
         Background="{StaticResource BgBrush}" Foreground="{StaticResource TextBrush}"
@@ -13,7 +13,7 @@
         views:WindowSizing.Mode="Main"
         AllowDrop="True" DragOver="Window_DragOver" DragLeave="Window_DragLeave"
         Drop="Window_Drop" PreviewKeyDown="Window_KeyDown">
-    <!-- 图像拼接窗（照 snow-shot 的 ImageStitchingWindow + ImageStitchingEditorWidget）：
+    <!-- 拼图窗（照 snow-shot 的 ImageStitchingWindow + ImageStitchingEditorWidget）：
          左边是拼接预览画布（棋盘格 + 背景 + 逐图裁剪绘制 + 选中框 / 八把手 + 两条浮动工具条）
          加一条 108×84 的缩略图；右边固定 340 宽的表单（图像类型 / 布局方向 / 行列 /
          图像尺寸 / 外边框 / 图像间距 / 背景颜色 / PDF 设置），底部是「W × H px · 总计 N 张图像」
@@ -246,7 +246,7 @@
                     <!-- 空态（上游 collageEmptyState） -->
                     <Grid x:Name="EmptyState" Background="Transparent">
                         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                            <TextBlock Text="添加图像以创建图像拼接" FontSize="20" FontWeight="SemiBold"
+                            <TextBlock Text="添加图像以创建拼图" FontSize="20" FontWeight="SemiBold"
                                        HorizontalAlignment="Center" Foreground="{StaticResource TextBrush}"/>
                             <TextBlock Text="将图像文件拖到此处，或选择“添加图像”" Margin="0,8,0,0"
                                        FontSize="{StaticResource FontSizeHint}" HorizontalAlignment="Center"
@@ -262,7 +262,7 @@
                             Margin="12" BorderThickness="2" BorderBrush="{StaticResource PrimaryBrush}"
                             CornerRadius="8" Background="#CCFFFFFF">
                         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                            <TextBlock x:Name="DropHintTitle" Text="松开鼠标，将图像添加到图像拼接"
+                            <TextBlock x:Name="DropHintTitle" Text="松开鼠标，将图像添加到拼图"
                                        FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center"
                                        Foreground="{StaticResource PrimaryBrush}"/>
                         </StackPanel>

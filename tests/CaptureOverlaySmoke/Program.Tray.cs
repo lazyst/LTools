@@ -45,7 +45,7 @@ internal static partial class Program
         };
         Check(stable.SequenceEqual(expectedTop), "托盘顶层条目 / 顺序：" + string.Join(" | ", stable));
         Check(!top.Contains("采集历史…") && !top.Contains("贴图管理…") && !top.Contains("图片编辑…")
-              && !top.Contains("切图…") && !top.Contains("图像拼接…"),
+              && !top.Contains("切图…") && !top.Contains("拼图…"),
             "截图相关的管理窗口不再平铺在顶层");
 
         var captureItem = menu.Items.OfType<MenuItem>().Single(i => Text(i.Header) == "截图");
@@ -54,7 +54,7 @@ internal static partial class Program
         {
             "截图…", "延时截图…", "—",
             "采集历史…", "贴图管理…", "—",
-            "图片编辑…", "切图…", "图像拼接…",
+            "图片编辑…", "切图…", "拼图…",
         };
         Check(sub.SequenceEqual(expectedSub), "「截图」二级菜单条目 / 顺序：" + string.Join(" | ", sub));
         Check(captureItem.Items.OfType<MenuItem>().All(i => i.Items.Count == 0), "子菜单里的都是叶子项");
