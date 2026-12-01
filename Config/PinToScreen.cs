@@ -82,16 +82,14 @@ public sealed class PinToScreenFile
     public bool? ShowWindowButtons { get; set; } = true;
 
     /// <summary>
-    /// 贴图创建时后台先识别一次文字（照上游 <c>pin_to_screen/automatic_text_recognition</c>）。
-    /// 识别结果给「显示文字」与隐形文字层复用，点菜单时不用再等。缺省 = 开。
-    /// </summary>
-    public bool? AutomaticTextRecognition { get; set; } = true;
-
-    /// <summary>
     /// 什么时候能在贴图上直接划选识别出的文字：<c>only_when_displayed</c>（只在「显示文字」里）/
     /// <c>always</c>（照上游 <c>pin_to_screen/text_selection_on_recognition_results</c>，
     /// 在图片上叠一层隐形文字层，直接拖选 + 复制）。缺省 = <c>always</c>。
     /// </summary>
+    /// <remarks>
+    /// 贴图**不做自动文字识别**（用户要求）：还没有识别结果时这层不铺，第一次「显示文字」
+    /// 之后才有字可划。
+    /// </remarks>
     public string? TextSelectionOnRecognitionResults { get; set; } = "always";
 
     /// <summary>

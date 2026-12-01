@@ -175,8 +175,8 @@
         </Image>
 
         <!-- 文字识别层（P4-j）：把识别出的文字按原图行框铺回原图上（原图作底 + 每行估出的
-             底色与文字），可拖动选择、复制。贴图不抢焦点，键盘复制走不到这里，所以复制入口
-             放在下面那条状态条与右键菜单上（照上游 show_text_recognition_results）。 -->
+             底色与文字），可拖动选择、双击一行复制。贴图不抢焦点，键盘复制走不到这里，
+             所以复制 / 退出入口在右键菜单上（照上游 show_text_recognition_results）。 -->
         <local:CaptureOcrCanvas x:Name="OcrCanvas" Visibility="Collapsed" Cursor="IBeam"
                                 HorizontalAlignment="Left" VerticalAlignment="Top"/>
 
@@ -226,25 +226,8 @@
                 Visibility="Collapsed">
             <TextBlock x:Name="ViewHintText" FontSize="11" Foreground="#E4E4E7"/>
         </Border>
-        <!-- 文字层状态条：识别进度 / 行数 / 已选字数，外加「复制所选 / 复制全文 / 退出」三个
-             鼠标可达的出口（贴图收不到键盘，Ctrl+C 用不了）。 -->
-        <Border x:Name="OcrBar" Background="#E6101014" CornerRadius="6" Padding="8,4" Margin="6"
-                HorizontalAlignment="Center" VerticalAlignment="Bottom"
-                BorderBrush="#40FFFFFF" BorderThickness="1" Visibility="Collapsed">
-            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <TextBlock x:Name="OcrBarText" FontSize="11" Foreground="#E4E4E7"
-                           VerticalAlignment="Center" Margin="0,0,8,2"/>
-                <Button x:Name="OcrCopySelectionBtn" Style="{StaticResource PinBarBtn}"
-                        Content="复制所选" Click="OcrCopySelection_Click"
-                        ToolTip="把拖选中的文字复制到剪贴板"/>
-                <Button x:Name="OcrCopyAllBtn" Style="{StaticResource PinBarBtn}"
-                        Content="复制全文" Click="OcrCopyAll_Click"
-                        ToolTip="把识别出的全部文字复制到剪贴板"/>
-                <Button x:Name="OcrExitBtn" Style="{StaticResource PinBarBtn}" Margin="0"
-                        Content="退出文字层" Click="OcrExit_Click"
-                        ToolTip="退出文字层，回到可拖动的贴图"/>
-            </WrapPanel>
-        </Border>
+        <!-- 文字层的出口都在右键菜单与双击上（照上游：贴图上没有常驻底栏）：
+             「显示文字」再点一次退出、双击一行直接复制、菜单里有复制所选 / 复制全部。 -->
 
         <!-- 隐形文字层选区旁的工具栏（P9-d2 / P9-d3）：贴图不抢焦点，键盘 Ctrl+C
              走不到这里，所以复制出口跟着选区走（照上游 SelectionOnly 层的复制默认项）。

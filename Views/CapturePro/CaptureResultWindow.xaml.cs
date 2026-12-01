@@ -271,7 +271,7 @@ public partial class CaptureResultWindow : Window
         OcrCanvas.SetFillStyle(TextRecognitionStore.FillStyle);
         OcrCanvas.SetHighlightText(TextRecognitionStore.ShowTextHighlighting);
         OcrCanvas.SelectionChanged += RefreshStatus;
-        OcrCanvas.LineEditRequested += _ => RefreshStatus();
+        OcrCanvas.LineDoubleClicked += _ => RefreshStatus();
 
         // 默认排版 / 标点先应用一次（上游 applyInitialTransforms：进文字编辑就生效）
         ApplyInitialTransforms();

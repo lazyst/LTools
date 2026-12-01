@@ -85,13 +85,29 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         InvalidateVisual();
     }
 
+    /// <summary>
+    /// 文字层用原图作底（照上游 <c>OcrPresentationMode::BackgroundAndText</c>）：
+    /// 原图 + 每行估出来的底色 / 模糊块 + 重画的文字。关着（默认）铺白纸，
+    /// 那是「纯文本结果页」的容器底色（识别结果窗那种没有原图的页）。
+    /// </summary>
+    /// <param name="on">开着时必须有源图（<see cref="SetSourceImage"/>），没给就退回白纸。</param>
+    public void SetImageBase(bool on)
+    {
+        if (ImageBase == on) return;
+        ImageBase = on;
+        InvalidateVisual();
+    }
+
+    /// <summary>文字层的底图是不是原图（否则白纸）。</summary>
+    public bool ImageBase { get; private set; }
+
     /// <summary>源图像素宽高（决定画布大小）。</summary>
     public int ImageWidth { get; private set; } = 1;
 
     public int ImageHeight { get; private set; } = 1;
 
-    /// <summary>双击某一行（界面据此弹整行编辑）。</summary>
-    public event Action<int>? LineEditRequested;
+    /// <summary>双击某一行（贴图据此「选整行 + 复制」，结果窗只是刷新状态）。</summary>
+    public event Action<int>? LineDoubleClicked;
 
     /// <summary>用户改了选区 / 文字（界面据此刷新状态行）。</summary>
     public event Action? SelectionChanged;
@@ -275,12 +291,13 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
     {
         var bounds = new Rect(0, 0, ImageWidth * Zoom, ImageHeight * Zoom);
 
-        // 译文画进原图时底图是截图本身（上游 originalImageTranslation 的画布），
-        // 否则是白纸（文字层本身就是「重排后的文字」，与上游识别内容页的容器底色一致）。
+        // 译文画进原图时底图是截图本身（上游 originalImageTranslation 的画布）。
+        // 文字层默认也用原图作底（上游 OcrPresentationMode::BackgroundAndText）：原图 + 每行填充 + 文字，
+        // 看起来就是「同一张图，字更清楚」；没有原图才退回白纸（纯文本结果页）。
         // 隐形文字层什么都不铺：底下的原图就是底图（照上游 SelectionOnly）。
         if (!SelectionOnly)
         {
-            if (TranslationOnImage && _sourceImage is ImageSource source)
+            if ((ImageBase || TranslationOnImage) && _sourceImage is ImageSource source)
                 dc.DrawImage(source, bounds);
             else
                 dc.DrawRectangle(Brushes.White, null, bounds);
@@ -319,7 +336,12 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         // 2) 反向文字遮罩：整块压暗、字形区域留空（上游 setTextHighlighting 的 viewport - textRegions）
         if (!SelectionOnly && HighlightText) DrawTextHighlight(dc, layer, text);
 
-        // 3) 文字（+ 悬停虚线框）
+        // 3) 悬停：整行铺一层更淡的高亮（系统文本选择的观感；虚线框像「贴纸」）。
+        //    压在文字下面画，字本身不受影响。
+        if (!SelectionOnly && _translation == null && _hoverLine >= 0 && _hoverLine < layer.Count)
+            dc.DrawRectangle(new SolidColorBrush(PrimaryColor(0.12)), null, BoxOf(layer[_hoverLine]));
+
+        // 4) 文字
         for (int i = 0; i < layer.Count && !SelectionOnly; i++)
         {
             OcrTextLine line = layer[i];
@@ -336,12 +358,6 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
             dc.PushClip(new RectangleGeometry(box));
             dc.DrawText(formatted, origin);
             dc.Pop();
-
-            if (i == _hoverLine && _translation == null)
-            {
-                var pen = new Pen(PrimaryBrush(), 1.2) { DashStyle = DashStyles.Dot };
-                dc.DrawRectangle(null, pen, box);
-            }
         }
 
         if (_translation == null && _model != null && _model.HasSelection)
@@ -587,8 +603,9 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
 
         if (e.ClickCount >= 2)
         {
+            // 照上游：双击 = 选中整行（贴图那边顺手复制这一行；结果窗只是刷新状态）
             _model.SelectLine(line);
-            if (!SelectionOnly) LineEditRequested?.Invoke(line);   // 隐形层没有编辑框：双击只是选整行
+            LineDoubleClicked?.Invoke(line);
             _dragLine = -1;
             e.Handled = true;
             return;

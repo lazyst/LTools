@@ -35,6 +35,55 @@ public partial class App : Application
     private TrayMenu? _trayMenu;
     private DispatcherTimer? _watchdog;
 
+    /// <summary>
+    /// 正在跑的那份 LTools 是哪一份（版本 + 路径 + 构建时间）。
+    /// </summary>
+    /// <remarks>
+    /// 写进单实例提示：用户常「改了新构建直接双击、跑的其实是旧进程」——提示里报路径与构建时间，
+    /// 一眼就能看出测的是不是刚构建的那个 exe。
+    /// </remarks>
+    private static string DescribeRunningInstances()
+    {
+        try
+        {
+            int self = Environment.ProcessId;
+            var parts = new System.Collections.Generic.List<string>();
+            foreach (System.Diagnostics.Process process in System.Diagnostics.Process.GetProcessesByName("LTools"))
+            {
+                using (process)
+                {
+                    if (process.Id == self) continue;
+
+                    string? path = null;
+                    try { path = process.MainModule?.FileName; } catch { /* 读不到就只报 pid */ }
+                    if (path == null)
+                    {
+                        parts.Add($"pid {process.Id}");
+                        continue;
+                    }
+
+                    string version = "";
+                    string built = "";
+                    try
+                    {
+                        version = System.Diagnostics.FileVersionInfo.GetVersionInfo(path).FileVersion ?? "";
+                        built = File.GetLastWriteTime(path).ToString("MM-dd HH:mm");
+                    }
+                    catch { /* 版本 / 时间读不到就算了 */ }
+
+                    parts.Add($"{version}（{path}{ (built.Length > 0 ? "，" + built : "") }）");
+                }
+            }
+
+            return parts.Count > 0 ? string.Join("；", parts) : "另一个 LTools 进程";
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("App", $"读正在运行的 LTools 失败：{ex.Message}");
+            return "另一个 LTools 进程";
+        }
+    }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -67,13 +116,20 @@ public partial class App : Application
         _singleInstanceMutex = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out bool createdNew);
         if (!createdNew)
         {
-            // 常见误用：已经有一个 LTools 在跑（比如改了新版本直接双击），单实例互斥体会让
-            // 本次启动静默退出——用户会以为在测新版本，其实测的是旧进程。必须提示。
+            // 已经有一个 LTools 在跑（常见：改了新构建直接双击，跑的还是旧进程）。
+            // **这一步必须在任何副作用之前**：托盘 / 钩子 / 链路令牌 / 拉起宿主都在下面，
+            // 第二个进程一旦做了那些事，正在跑的那份就会「快捷键不灵、长按右键不出面板、托盘打不开」。
+            string running = DescribeRunningInstances();
+            // 这里 AppLog 还没配（它排在单实例检查之后）：信息只能进提示框，别写日志。
             MessageBox.Show(
-                "LTools 已经在运行，本次启动已退出。\n\n" +
+                $"LTools 已经在运行，本次启动已退出。\n\n正在运行：{running}\n\n" +
                 "如果要换用新构建：请先从托盘菜单「退出 LTools」，再重新启动。",
                 "LTools", MessageBoxButton.OK, MessageBoxImage.Information);
+
+            // Shutdown 在这一拍（消息泵还没跑起来）并不可靠：必须真的结束进程，
+            // 否则留一个没有托盘、没有钩子的空壳，用户会以为「点了没反应」。
             Shutdown(0);
+            Environment.Exit(0);
             return;
         }
 

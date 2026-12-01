@@ -33,6 +33,17 @@
   判定用真实窗口（`MenuGeometry.HoldsPoint`：矩形命中 + `WindowFromPoint` 点下面是菜单自己）——
   只按矩形算，菜单被别的窗口压住时会永远认为「点在菜单里」，菜单再也关不掉（用户报过：点 OpenChamber
   关不掉）。**别再改回 UI 线程轮询 `GetAsyncKeyState`**：快一点的单击会被漏掉，也看不出点给了哪扇窗。
+- **显示文字**（`CapturePinWindow.Ocr.cs` + `Features/CapturePro/PinOcr.cs`，照 Snow Shot 的
+  `show_text_recognition_results`）：右键 →「显示文字」才识别，**贴图不自动识别**（不预取、不建设置项）；
+  识别结果留着，退出再进不重跑。
+  - 文字层 = **原图作底 + 每行填充 + 重画的文字**（上游 `OcrPresentationMode::BackgroundAndText`），
+    不是白纸页；悬停整行淡高亮、拖选/全选与复制同系统文本选择。
+  - **双击一行 = 选整行并直接复制**（上游 `mouseDoubleClickEvent` 就是「选整行 + 复制」），贴图不抢焦点，
+    这是最快的取字路径。
+  - **文字层上没有常驻底栏**（照上游）：复制所选 / 复制全部在右键菜单里，「显示文字」再点一次退出。
+  - 隐性文字层（`text_selection_on_recognition_results = always`）复用同一份结果：原图不变、字能直接划选；
+    没有结果时不铺（因为不自动识别）。
+  - 识别引擎 / 填充样式 / 文字遮罩这些全局项在 `text_recognition` 设置里（`Config/TextRecognition.cs`）。
 
 ## 2. 全屏画布
 

@@ -4,7 +4,7 @@ namespace LTools.Features.CapturePro;
 
 /// <summary>
 /// 贴图文字层所处的阶段（照上游 <c>m_ocrMode</c> / <c>m_recognitionSession</c> 的几态，
-/// 收成一份菜单与状态条都能直接用的枚举）。
+/// 收成一份菜单能直接用的枚举）。
 /// </summary>
 internal enum PinOcrPhase
 {
@@ -26,7 +26,7 @@ internal enum PinOcrPhase
 
 /// <summary>
 /// 贴图「显示文字识别结果」（P4-j，照 Snow Shot 的 <c>show_text_recognition_results</c>）的纯逻辑：
-/// 尺寸门槛、阶段推导、菜单 / 状态条的文案与可用性。
+/// 尺寸门槛、阶段推导、菜单文案与可用性。
 /// </summary>
 /// <remarks>
 /// 真窗口那一段（识别 → 铺文字层 → 拖动选择 → 复制、OCR 模式里禁用拖动 / 滚轮）在
@@ -69,19 +69,4 @@ internal static class PinOcr
 
     /// <summary>菜单项是否勾上（只有真的铺着文字层时勾）。</summary>
     public static bool MenuChecked(PinOcrPhase phase) => phase == PinOcrPhase.Ready;
-
-    /// <summary>
-    /// 贴图上那条小状态条的字：识别中 / 结果行数 / 已选几个字 / 没找到 / 尺寸过大。
-    /// </summary>
-    public static string BarText(PinOcrPhase phase, int lines, int selectedChars)
-    {
-        if (phase == PinOcrPhase.Busy) return BusyLabel;
-        if (phase == PinOcrPhase.TooLarge) return TooLargeLabel + "（上限 3840×2160）";
-        if (phase == PinOcrPhase.Empty) return EmptyHint;
-        if (phase != PinOcrPhase.Ready) return "";
-
-        return selectedChars > 0
-            ? $"已选 {selectedChars} 字 · 点「复制所选」或右键复制"
-            : $"{Math.Max(0, lines)} 行 · 拖动选择文字";
-    }
 }

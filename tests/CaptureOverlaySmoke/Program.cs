@@ -120,12 +120,8 @@ internal static partial class Program
         _outDir = Path.Combine(Path.GetTempPath(), "opencode", "capture-overlay-smoke", "out");
         Directory.CreateDirectory(_outDir);
 
-        // 贴图「出现时自动识别一次」（P9-d2）默认开着：真跑 OCR 会让冒烟变慢、还依赖系统语言包。
-        // 冒烟统一关掉它，需要识别结果的段自己灌夹具（OcrFixture / ApplyHiddenOcrResult）。
-        typeof(CapturePinWindow).Assembly
-            .GetType("LTools.Views.CapturePro.CapturePinWindow")!
-            .GetField("AutoOcrEnabled", BindingFlags.Static | BindingFlags.NonPublic)!
-            .SetValue(null, false);
+        // 贴图**不做**自动文字识别：需要识别结果的段自己灌夹具（OcrFixture + ApplyOcrResult /
+        // ApplyHiddenOcrResult），不会再跑真 OCR。
 
         // 只跑一段（调试用）：dotnet run --no-build -- split
         if (_only == "wait")

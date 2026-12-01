@@ -140,8 +140,7 @@ public partial class CapturePinWindow : Window
         // 否则置顶的贴图看得见却点不动（点它是「贴图工具条」的入口）。
         StayClickable.Attach(this);
 
-        // 出现之后静默识别一次（照上游 automatic_text_recognition）：点「显示文字」/ 划选都不必再等。
-        Loaded += (_, _) => StartAutoRecognize();
+        // 贴图**不**做后台文字识别：第一次点「显示文字」才去识别（用户要求：贴图不要自动识别）。
 
         // 贴图不抢焦点，键只能由全局钩子按「指针停在这张贴图上」投递（见 PinShortcutRoute）。
         Loaded += (_, _) => PinShortcutRoute.Register(_hwnd, PerformShortcut);

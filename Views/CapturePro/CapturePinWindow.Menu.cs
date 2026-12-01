@@ -204,6 +204,7 @@ public partial class CapturePinWindow
             IsCheckable = ocrPhase != PinOcrPhase.TooLarge,
             IsChecked = PinOcr.MenuChecked(ocrPhase),
             IsEnabled = !_live && PinOcr.MenuEnabled(ocrPhase),
+            ToolTip = "按原图行框把识别出的文字铺回去（原图作底）；双击一行可直接复制，再点一次退出",
         };
         ocr.Click += (_, _) => ToggleOcrMode();
         menu.Items.Add(ocr);

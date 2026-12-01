@@ -82,16 +82,14 @@ internal static partial class Program
         Window? pin = null;
         Window? dup = null;
         Window? big = null;
-        bool savedAutoOcr = (bool)pinType.GetField("AutoOcrEnabled", Stat)!.GetValue(null)!;
 
         configPathSet.Invoke(null, new object[] { configPath });
         Invalidate();
 
         try
         {
-            // 回到上游默认（划选「始终」、自动识别开、自动缩小开、重复内容「抖一下」）
+            // 回到上游默认（划选「始终」、自动缩小开、重复内容「抖一下」）
             PinSet("SetTextSelectionMode", "always");
-            PinSet("SetAutomaticTextRecognition", true);
             PinSet("SetAutoResizeWindow", true);
             PinSet("SetDuplicateMode", "shake_window");
             Invalidate();
@@ -148,19 +146,18 @@ internal static partial class Program
             Check(!Hidden(), "贴图划选：还没识别时不铺隐形层");
             Check(hiddenBar.Visibility == Visibility.Collapsed, "贴图划选：没选区时 chip 不出现");
 
-            // 灌夹具 + 走自动识别那条路（临时打开全局开关，与真设置同一条 StartAutoRecognize）
+            // 灌夹具：贴图不再自动识别，结果直接按「只铺隐形层」那条路进来（同一个 StoreOcrResult）
             object fixture = Fixture("第一行文字\n第二行文字\n第三行文字",
                 Line("第一行文字", 24, 40, 200, 28),
                 Line("第二行文字", 24, 90, 220, 28),
                 Line("第三行文字", 24, 140, 180, 28));
             type.GetField("OcrFixture", Inst)!.SetValue(pin, fixture);
-            pinType.GetField("AutoOcrEnabled", Stat)!.SetValue(null, true);
 
-            Call("StartAutoRecognize");
+            Call("ApplyHiddenOcrResult", fixture);
             Wait(180);
             Layout();
 
-            Check(Phase() == "Ready", $"贴图划选：自动识别跑出结果（实际 {Phase()}）");
+            Check(Phase() == "Ready", $"贴图划选：有了识别结果（实际 {Phase()}）");
             Check(Hidden(), "贴图划选：识别完成后铺了隐形文字层");
             Check(canvas.Visibility == Visibility.Visible, "贴图划选：隐形文字层画布显示出来");
             Check((bool)canvasType.GetProperty("SelectionOnly", Inst)!.GetValue(canvas)!,
@@ -354,7 +351,6 @@ internal static partial class Program
         }
         finally
         {
-            pinType.GetField("AutoOcrEnabled", Stat)!.SetValue(null, savedAutoOcr);
 
             try { if (pin != null && pin.IsVisible) pin.GetType().GetMethod("RequestUserClose", Inst)!.Invoke(pin, null); }
             catch { /* 已经关了 */ }

@@ -1045,11 +1045,7 @@
                                 </Grid>
 
                                 <TextBlock Style="{StaticResource SectionLabel}" Margin="0,14,0,0"
-                                           Text="识别与重复内容"/>
-                                <CheckBox x:Name="PinAutoOcrBox" Margin="0,6,0,0"
-                                          Content="贴图出现时先识别一次文字"
-                                          ToolTip="照上游 pin_to_screen/automatic_text_recognition（默认开）：贴上来就在后台认一次，「显示文字」与划选都不必再等"
-                                          Checked="PinWindowToggle_Changed" Unchecked="PinWindowToggle_Changed"/>
+                                           Text="划选与重复内容"/>
                                 <CheckBox x:Name="PinAutoResizeBox" Margin="0,8,0,0"
                                           Content="贴图比屏幕大时自动缩小"
                                           ToolTip="照上游 pin_to_screen/auto_resize_window（默认开）：关掉之后按原始尺寸贴出，可能超出屏幕"
@@ -1068,7 +1064,7 @@
                                                Text="识别结果可划选" VerticalAlignment="Center"/>
                                     <ComboBox Grid.Column="1" x:Name="PinTextSelectionCombo" MinHeight="32"
                                               SelectionChanged="PinWindowSelect_Changed"
-                                              ToolTip="照上游 pin_to_screen/text_selection_on_recognition_results：「始终」在图片上直接拖选文字，不必先进文字层"/>
+                                              ToolTip="照上游 pin_to_screen/text_selection_on_recognition_results：「始终」在图片上直接拖选文字，不必先进文字层（贴图不自动识别，第一次「显示文字」之后才有字可划）"/>
                                 </Grid>
 
                                 <Grid Margin="0,8,0,0">

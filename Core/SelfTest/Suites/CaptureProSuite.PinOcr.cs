@@ -4,7 +4,7 @@ namespace LTools.Core.SelfTest;
 
 /// <summary>
 /// 贴图「显示文字识别结果」（P4-j，照上游 <c>show_text_recognition_results</c> / 
-/// <c>screenshotOcrImageWithinPixelLimit</c>）：尺寸门槛、阶段推导、菜单与状态条文案。
+/// <c>screenshotOcrImageWithinPixelLimit</c>）：尺寸门槛、阶段推导、菜单文案。
 /// </summary>
 /// <remarks>
 /// 真窗口那一段（识别 → 铺文字层 → 拖动选择 → 复制、OCR 模式里禁用拖动 / 滚轮）在仓库外
@@ -49,18 +49,5 @@ internal static partial class CaptureProSuite
         Check.False(PinOcr.MenuChecked(PinOcrPhase.Idle), "没铺不勾");
         Check.False(PinOcr.MenuChecked(PinOcrPhase.Empty), "没结果不勾");
         Check.False(PinOcr.MenuChecked(PinOcrPhase.TooLarge), "超限不勾");
-
-        // 状态条：识别中 / 行数 / 已选字数 / 没找到 / 尺寸过大
-        Check.Equal(PinOcr.BusyLabel, PinOcr.BarText(PinOcrPhase.Busy, 0, 0), "状态条：识别中");
-        Check.Equal(PinOcr.EmptyHint, PinOcr.BarText(PinOcrPhase.Empty, 0, 0), "状态条：没找到文字");
-        Check.Equal(PinOcr.TooLargeLabel + "（上限 3840×2160）",
-            PinOcr.BarText(PinOcrPhase.TooLarge, 0, 0), "状态条：尺寸过大带上限");
-        Check.Equal("", PinOcr.BarText(PinOcrPhase.Idle, 0, 0), "状态条：空闲为空");
-        Check.Equal("12 行 · 拖动选择文字", PinOcr.BarText(PinOcrPhase.Ready, 12, 0),
-            "状态条：有结果时报行数");
-        Check.Equal("已选 5 字 · 点「复制所选」或右键复制", PinOcr.BarText(PinOcrPhase.Ready, 12, 5),
-            "状态条：有选区时报字数");
-        Check.Equal("0 行 · 拖动选择文字", PinOcr.BarText(PinOcrPhase.Ready, -3, 0),
-            "状态条：行数不会为负");
     }
 }

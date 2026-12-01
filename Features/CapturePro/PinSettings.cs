@@ -215,13 +215,7 @@ internal static class PinSettings
     public static void SetConfirmBeforeClosingWindow(bool on) =>
         Save(file => file.ConfirmBeforeClosingWindow = on);
 
-    // ============ 自动识别 / 划选 / 重复内容 / 自动缩小 ============
-
-    /// <summary>贴图创建时后台先识别一次文字（缺省 = 开）。</summary>
-    public static bool AutomaticTextRecognition => Snapshot().AutomaticTextRecognition ?? true;
-
-    public static void SetAutomaticTextRecognition(bool on) =>
-        Save(file => file.AutomaticTextRecognition = on);
+    // ============ 划选 / 重复内容 / 自动缩小 ============
 
     /// <summary>识别结果什么时候能划选（<c>only_when_displayed</c> / <c>always</c>，缺省 always）。</summary>
     public static string TextSelectionMode =>
@@ -467,7 +461,6 @@ internal static class PinSettings
                 target.MouseWheelOpacityStep = next.MouseWheelOpacityStep;
                 target.ShowWindowButtons = next.ShowWindowButtons;
                 target.ConfirmBeforeClosingWindow = next.ConfirmBeforeClosingWindow;
-                target.AutomaticTextRecognition = next.AutomaticTextRecognition;
                 target.TextSelectionOnRecognitionResults = next.TextSelectionOnRecognitionResults;
                 target.DuplicateContentAction = next.DuplicateContentAction;
                 target.AutoResizeWindow = next.AutoResizeWindow;
@@ -499,7 +492,6 @@ internal static class PinSettings
         file.MouseWheelOpacityStep = NormalizeStep(file.MouseWheelOpacityStep, DefaultOpacityStep);
         file.ShowWindowButtons ??= true;
         file.ConfirmBeforeClosingWindow ??= false;
-        file.AutomaticTextRecognition ??= true;
         file.TextSelectionOnRecognitionResults = NormalizeTextSelection(file.TextSelectionOnRecognitionResults);
         file.DuplicateContentAction = NormalizeDuplicateAction(file.DuplicateContentAction);
         file.AutoResizeWindow ??= true;
@@ -534,7 +526,6 @@ internal static class PinSettings
         MouseWheelOpacityStep = file.MouseWheelOpacityStep,
         MouseWheelZoomStep = file.MouseWheelZoomStep,
         ShowWindowButtons = file.ShowWindowButtons,
-        AutomaticTextRecognition = file.AutomaticTextRecognition,
         TextSelectionOnRecognitionResults = file.TextSelectionOnRecognitionResults,
         DuplicateContentAction = file.DuplicateContentAction,
         AutoResizeWindow = file.AutoResizeWindow,

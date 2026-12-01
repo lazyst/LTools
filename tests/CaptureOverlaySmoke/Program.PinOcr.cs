@@ -114,11 +114,6 @@ internal static partial class Program
 
         var canvas = Field(pin, "OcrCanvas")!;
         var canvasType = canvas.GetType();
-        var bar = (FrameworkElement)Field(pin, "OcrBar")!;
-        var barText = (TextBlock)Field(pin, "OcrBarText")!;
-        var copySelBtn = (Button)Field(pin, "OcrCopySelectionBtn")!;
-        var copyAllBtn = (Button)Field(pin, "OcrCopyAllBtn")!;
-        var exitBtn = (Button)Field(pin, "OcrExitBtn")!;
 
         double scale = (double)Field(pin, "_scale")!;
         if (scale <= 0) scale = 1;
@@ -153,16 +148,16 @@ internal static partial class Program
             Check(Phase() == "Ready", $"贴图文字：识别结果已就绪（实际 {Phase()}）");
             Check(LineCount() == 3, $"贴图文字：铺了 3 行（实际 {LineCount()}）");
             Check(FullText() == "第一行文字\n第二行文字\n第三行文字", "贴图文字：全文按行拼起来");
-            Check(bar.Visibility == Visibility.Visible, "贴图文字：图下方的状态条出来了");
-            Check(barText.Text == "3 行 · 拖动选择文字", $"贴图文字：状态条报行数（实际「{barText.Text}」）");
-            Check(copySelBtn.IsEnabled == false, "贴图文字：没选区时「复制所选」不可点");
-            Check(copyAllBtn.IsEnabled, "贴图文字：有结果时「复制全文」可点");
+            // 照上游：贴图上的文字层没有常驻底栏（出口在右键菜单与双击上）
+            Check(pin.FindName("OcrBar") == null, "贴图文字：文字层没有常驻底栏");
 
             var canvasElement = (FrameworkElement)canvas;
             Check(canvasElement.Visibility == Visibility.Visible, "贴图文字：文字层画布显示出来了");
             Check(canvasElement.IsHitTestVisible, "贴图文字：文字层能接鼠标（要划选）");
             Check((int)canvasType.GetProperty("ImageWidth", Inst)!.GetValue(canvas)! == image.PixelWidth,
                 "贴图文字：画布宽度 = 源图像素宽");
+            Check((bool)canvasType.GetProperty("ImageBase", Inst)!.GetValue(canvas)!,
+                "贴图文字：原图作底（上游 BackgroundAndText，不是白纸页）");
 
             double expectedZoom = 1.0 / scale;
             double zoom = (double)canvasType.GetProperty("Zoom", Inst)!.GetValue(canvas)!;
@@ -216,17 +211,16 @@ internal static partial class Program
             string selection = (string)model.GetType().GetMethod("SelectionText", Inst)!
                 .Invoke(model, null)!;
             Check(selection.Length > 0, $"贴图文字：选中了「{selection}」");
-            Check(barText.Text.Contains("已选"), $"贴图文字：状态条报已选字数（「{barText.Text}」）");
 
             var shot = Render(pin);
             Save(shot, System.IO.Path.Combine(_outDir, "pin-ocr.png"));
 
-            // 上游进入文字层会隐藏画布内容、识别内容页用自己的容器底色：这里必须是白纸页，
-            // 而不是原图（原图那块左上角是深色底）
+            // 上游进入文字层是「原图 + 每行填充 + 文字」（OcrPresentationMode::BackgroundAndText）：
+            // 这里必须是原图那块（左上角是深色底），而不是白纸页
             var pagePixel = new byte[4];
             shot.CopyPixels(new Int32Rect(3, 3, 1, 1), pagePixel, 4, 0);
-            Check(pagePixel[0] > 235 && pagePixel[1] > 235 && pagePixel[2] > 235,
-                $"贴图文字：文字层是白纸页、不画原图（{pagePixel[2]},{pagePixel[1]},{pagePixel[0]}）");
+            Check(pagePixel[2] < 120 && pagePixel[1] < 120 && pagePixel[0] < 120,
+                $"贴图文字：文字层用原图作底、不铺白纸（{pagePixel[2]},{pagePixel[1]},{pagePixel[0]}）");
 
             // ============ 复制所选 / 复制全文 ============
             try { Clipboard.Clear(); } catch { /* 被别的程序占着 */ }
@@ -234,26 +228,44 @@ internal static partial class Program
             Wait(120);
             Check(Clip() == selection, $"贴图文字：复制所选拿到「{selection}」");
 
+            // ============ 双击一行：选整行 + 直接复制（照上游 mouseDoubleClickEvent） ============
+            try { Clipboard.Clear(); } catch { /* 被别的程序占着 */ }
+            SetCursorPos(ox + 60, oy + 54);          // 第 1 行
+            Wait(60);
+            for (int i = 0; i < 2; i++)
+            {
+                mouse_event(0x0002 /* 左键按下 */, 0, 0, 0, UIntPtr.Zero);
+                Wait(20);
+                mouse_event(0x0004 /* 左键抬起 */, 0, 0, 0, UIntPtr.Zero);
+                Wait(60);
+            }
+
+            Wait(200);
+            Check(Clip() == "第一行文字", $"贴图文字：双击一行直接复制（「{Clip()}」）");
+            Check((string)model.GetType().GetMethod("SelectionText", Inst)!.Invoke(model, null)! == "第一行文字",
+                "贴图文字：双击后选中了整行");
+
             var selectAll = model.GetType().GetMethod("SelectAll", Inst)!;
             selectAll.Invoke(model, null);
             Wait(80);
-            Check(barText.Text.Contains("已选"), "贴图文字：全选之后状态条也报已选");
+            Check((bool)model.GetType().GetProperty("HasSelection", Inst)!.GetValue(model)!,
+                "贴图文字：全选之后有选区");
 
             try { Clipboard.Clear(); } catch { /* 被别的程序占着 */ }
             Call("CopyOcrAll");
             Wait(120);
             Check(Clip() == FullText(), "贴图文字：复制全文拿到整段文字");
 
-            // ============ 状态条上的「退出文字层」 ============
-            exitBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            // ============ 退出文字层（「显示文字」再点一次 / 指针动作的快捷键） ============
+            Call("ToggleOcrMode");
             Wait(120);
-            Check(!Mode(), "贴图文字：点「退出文字层」回到可拖动的贴图");
+            Check(!Mode(), "贴图文字：再点一次「显示文字」退出，回到可拖动的贴图");
             // 退出文字层后若「识别结果可划选」开着（P9-d2 默认「始终」），画布会切成隐形文字层
-            // （只画选区、原图照旧），所以这里不是「画布收起」，而是「不再铺白纸文字层」。
+            // （只画选区、原图照旧），所以这里不是「画布收起」，而是「文字层不再铺」。
             bool hiddenAfterExit = (bool)canvasType.GetProperty("SelectionOnly", Inst)!.GetValue(canvas)!;
             Check(canvasElement.Visibility == Visibility.Collapsed || hiddenAfterExit,
-                "贴图文字：退出后不再铺白纸文字层（收起或转成隐形划选层）");
-            Check(bar.Visibility == Visibility.Collapsed, "贴图文字：退出后状态条收起");
+                "贴图文字：退出后文字层不再铺（收起或转成隐形划选层）");
+
 
             // ============ 指针动作（双击 / 中键设置）：走缓存秒开 ============
             object textRecognition = Enum.Parse(actionType, "TextRecognition");
@@ -264,21 +276,18 @@ internal static partial class Program
             Check(Phase() == "Ready" && LineCount() == 3,
                 $"贴图文字：再进时直接用缓存（{Phase()} / {LineCount()} 行）");
 
-            // ============ 状态条上的按钮要用真鼠标点（贴图不抢焦点，这是主出口） ============
-            var barPoint = exitBtn.TranslatePoint(
-                new Point(exitBtn.ActualWidth / 2, exitBtn.ActualHeight / 2), pin);
-            SetCursorPos((int)Math.Round((pin.Left + barPoint.X) * scale),
-                (int)Math.Round((pin.Top + barPoint.Y) * scale));
-            Wait(80);
-            mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
-            Wait(40);
-            mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+            // ============ 真鼠标右键菜单里退出（贴图不抢焦点，右键菜单是主出口） ============
+            Call("BuildMenu");
+            var exitMenu = (ContextMenu?)type.GetField("_menu", Inst)!.GetValue(pin);
+            var exitItem = exitMenu == null ? null : Item(exitMenu, "显示文字");
+            Check(exitItem is { IsChecked: true }, "贴图文字：文字层开着时菜单项勾上（再点即退出）");
+            if (exitItem != null) exitItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             Wait(150);
-            Check(!Mode(), "贴图文字：真鼠标点状态条「退出文字层」能退出");
+            Check(!Mode(), "贴图文字：点菜单「显示文字」能退出");
 
-            object textRecognition2 = Enum.Parse(actionType, "TextRecognition");
-            type.GetMethod("ExecutePointerAction", Inst)!.Invoke(pin, new[] { textRecognition2 });
+            Call("ToggleOcrMode");
             Wait(80);
+            Check(Mode(), "贴图文字：再进一次（缓存秒开）");
             Call("ToggleOcrMode");
             Check(!Mode(), "贴图文字：再点一次菜单也能退出");
         }

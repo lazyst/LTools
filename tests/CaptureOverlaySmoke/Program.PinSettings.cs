@@ -77,7 +77,6 @@ internal static partial class Program
             Check(Text("ZoomMode") == "mouse_position", "滚轮缩放锚点默认光标位置");
             Check(Number("ZoomStepPercent") == 10, "滚轮缩放步长默认 10%");
             Check(Number("OpacityStepPercent") == 5, "滚轮不透明度步长默认 5%");
-            Check(Flag("AutomaticTextRecognition"), "贴图默认自动识别一次文字（上游 true）");
             Check(Text("TextSelectionMode") == "always", "识别结果默认「始终」可划选（上游 always）");
             Check(Text("DuplicateMode") == "shake_window", "贴到重复内容默认「抖一下」（上游 shake_window）");
             Check(Flag("AutoResizeWindow"), "贴图超大默认自动缩小（上游 true）");
@@ -116,19 +115,16 @@ internal static partial class Program
             Check(File.ReadAllText(settingsFile).Contains("\"BorderColor\": \"#010203FF\""),
                 "颜色按 #RRGGBBAA 落盘");
 
-            // P9-d2 四项：写入即落盘 + 归一化
-            Set("SetAutomaticTextRecognition", false);
+            // P9-d2 三项：写入即落盘 + 归一化
             Set("SetTextSelectionMode", "only_when_displayed");
             Set("SetDuplicateMode", "restore_last_closed_window");
             Set("SetAutoResizeWindow", false);
             Invalidate();
-            Check(!Flag("AutomaticTextRecognition"), "关掉自动识别存得住");
             Check(Text("TextSelectionMode") == "only_when_displayed", "划选模式写成 only_when_displayed");
             Check(!Flag("SelectsOnImage"), "only_when_displayed = 不在图片上直接划选");
             Check(Text("DuplicateMode") == "restore_last_closed_window", "重复内容写成贴回最近关闭");
             Check(!Flag("AutoResizeWindow"), "关掉自动缩小存得住");
             string json2 = File.ReadAllText(settingsFile);
-            Check(json2.Contains("\"AutomaticTextRecognition\": false"), "settings.json 写着 AutomaticTextRecognition = false");
             Check(json2.Contains("\"TextSelectionOnRecognitionResults\": \"only_when_displayed\""),
                 "settings.json 写着 TextSelectionOnRecognitionResults");
             Check(json2.Contains("\"DuplicateContentAction\": \"restore_last_closed_window\""),
@@ -141,7 +137,6 @@ internal static partial class Program
             Invalidate();
             Check(Text("TextSelectionMode") == "always", "认不出的划选模式回落「始终」");
             Check(Text("DuplicateMode") == "shake_window", "认不出的重复内容回落「抖一下」");
-            Set("SetAutomaticTextRecognition", true);
             Set("SetAutoResizeWindow", true);
             Invalidate();
 
@@ -197,8 +192,7 @@ internal static partial class Program
             Check(Label("PinBorderColorText")?.Text == "#DBDBDBFF", "边框色回显 #DBDBDBFF");
             Check(Label("PinLockedShadowColorText")?.Text == "#FAAD14FF", "锁定阴影色回显 #FAAD14FF");
 
-            // P9-d2 四项在设置页的控件
-            Check(Box("PinAutoOcrBox")?.IsChecked == true, "「贴图出现时先识别一次」回显为勾上");
+            // P9-d2 三项在设置页的控件
             Check(Box("PinAutoResizeBox")?.IsChecked == true, "「贴图比屏幕大时自动缩小」回显为勾上");
             Check(Combo("PinTextSelectionCombo")?.Items.Count == 2, "划选下拉两项");
             Check(Combo("PinTextSelectionCombo")?.SelectedItem is ComboBoxItem { Tag: "always" },
@@ -206,13 +200,6 @@ internal static partial class Program
             Check(Combo("PinDuplicateCombo")?.Items.Count == 4, "重复内容下拉四项");
             Check(Combo("PinDuplicateCombo")?.SelectedItem is ComboBoxItem { Tag: "shake_window" },
                 "重复内容回显「抖一下」");
-
-            Box("PinAutoOcrBox")!.IsChecked = false;
-            Pump(settings);
-            Check(!Flag("AutomaticTextRecognition"), "取消「自动识别」立刻写进设置");
-            Box("PinAutoOcrBox")!.IsChecked = true;
-            Pump(settings);
-            Check(Flag("AutomaticTextRecognition"), "勾上「自动识别」立刻写回");
 
             Box("PinAutoResizeBox")!.IsChecked = false;
             Pump(settings);

@@ -17,9 +17,9 @@ namespace LTools.Views.CapturePro;
 /// </summary>
 /// <remarks>
 /// <para>
-/// **文字层**（<c>show_text_recognition_results</c>，P4-j）：白纸页作底、每行按原图行框铺回去，
-/// 可拖动选择、复制；上游是把识别内容窗按原图几何嵌进贴图并隐藏画布内容，LTools 用同一块
-/// <see cref="CaptureOcrCanvas"/> 实现，坐标 = 源图像素 × (<c>_zoom / _scale</c>)。
+/// **文字层**（<c>show_text_recognition_results</c>，P4-j）：原图作底、每行按原图行框铺回去
+/// （照上游 <c>OcrPresentationMode::BackgroundAndText</c>：原图 + 每行填充 + 重画的文字），
+/// 可拖动选择、复制、双击一行直接复制。坐标 = 源图像素 × (<c>_zoom / _scale</c>)。
 /// </para>
 /// <para>
 /// **隐形文字层**（<c>text_selection_on_recognition_results = always</c>，P9-d2）：不换底、不画字，
@@ -27,12 +27,12 @@ namespace LTools.Views.CapturePro;
 /// 两套形态共用同一份 <see cref="OcrTextEditModel"/>，切换时只是换画布的渲染模式。
 /// </para>
 /// <para>
-/// **识别只跑一次**：贴图出现在屏幕上之后按 <see cref="PinSettings.AutomaticTextRecognition"/>
-/// 静默预取（照上游 <c>automatic_text_recognition</c>），点菜单 / 划选都不必再等。
+/// **识别只按需跑**：贴图贴上来**不做**任何后台识别（用户要求：贴图不要自动文字识别）。
+/// 第一次点「显示文字」才去识别，结果留着，退出再进不必重跑。识别完的隐形文字层同样复用这份结果。
 /// </para>
 /// <para>
 /// **鼠标可达的出口**：贴图不抢焦点（<c>WS_EX_NOACTIVATE</c>），键盘 Ctrl+C 走不到这里，
-/// 所以复制放在图下方的状态条（文字层）、选区旁的小按钮（隐形层）与右键菜单上。
+/// 所以出口都挂在右键菜单与双击上（文字层），隐形层另有选区旁的小按钮（照上游：贴图上没有常驻底栏）。
 /// </para>
 /// </remarks>
 public partial class CapturePinWindow
@@ -55,8 +55,6 @@ public partial class CapturePinWindow
     // —— 隐形文字层（识别结果可直接划选）——
 
     private bool _hiddenTextSelection;
-    private int _autoRun;                    // 静默预取自己的轮次（与显式识别互不打断）
-    private bool _autoOcrStarted;
     private string _hiddenText = "";         // 当前选中的文字（chip 显隐 / 冒烟断言用）
 
     // —— 快速文字标注（P9-d3，照上游 screenshotpinnedtextannotation.cpp）——
@@ -79,9 +77,6 @@ public partial class CapturePinWindow
     /// <summary>冒烟夹具：给一份结果就不跑真 OCR（与 <see cref="CapturePinWindow.LiveFrame"/> 同一套做法）。</summary>
     internal RecognizeResult? OcrFixture = null;
 
-    /// <summary>冒烟夹具：关掉自动识别（真跑 OCR 会让冒烟变慢、依赖系统语言包）。</summary>
-    internal static bool AutoOcrEnabled = true;
-
     /// <summary>文字层开着没有（贴图右键菜单里叫「显示文字」）。</summary>
     internal bool OcrMode => _ocrMode;
 
@@ -91,7 +86,7 @@ public partial class CapturePinWindow
     /// <summary>隐形文字层当前选中的文字（空串 = 没选）。</summary>
     internal string HiddenSelectionText => _hiddenText;
 
-    /// <summary>菜单 / 状态条用的阶段（超出识别上限时直接是「尺寸过大」）。</summary>
+    /// <summary>菜单用的阶段（超出识别上限时直接是「尺寸过大」）。</summary>
     internal PinOcrPhase OcrPhase =>
         OcrCanRecognize ? _ocrPhase : PinOcrPhase.TooLarge;
 
@@ -116,29 +111,6 @@ public partial class CapturePinWindow
 
     /// <summary>样式面板正在编辑的工具（<c>null</c> = 没开）。</summary>
     internal PinTextAnnotationTool? AnnotationTool => _annotationTool;
-
-    // ============ 自动识别（静默预取） ============
-
-    /// <summary>
-    /// 贴图出现在屏幕上之后跑一次静默识别（照上游 <c>automatic_text_recognition</c>）。
-    /// 只在设置开着、尺寸没过上限、还没有结果时跑；结果回来铺隐形文字层（设置允许时）。
-    /// </summary>
-    internal void StartAutoRecognize()
-    {
-        if (_autoOcrStarted) return;
-        if (!AutoOcrEnabled || !PinSettings.AutomaticTextRecognition) return;   // 关着：等设置打开再来一次
-        if (!OcrCanRecognize) return;
-
-        _autoOcrStarted = true;
-
-        if (_ocrModel != null && _ocrPhase == PinOcrPhase.Ready)
-        {
-            SyncHiddenTextLayer();
-            return;
-        }
-
-        _ = RecognizeAsync(silent: true);
-    }
 
     // ============ 文字层开关 ============
 
@@ -180,10 +152,10 @@ public partial class CapturePinWindow
         if (_ocrModel != null && _ocrPhase == PinOcrPhase.Ready)
         {
             ShowOcrLayer();
-            RefreshOcrBar();
             return;
         }
 
+        ToastService.Show("正在识别文字…", "贴图文字", 1400, ToastKind.info, key: "pin-ocr");
         _ = RecognizeAsync();
     }
 
@@ -198,7 +170,6 @@ public partial class CapturePinWindow
 
         OcrCanvas.Visibility = Visibility.Collapsed;
         OcrCanvas.SetSelectionOnly(false);
-        OcrBar.Visibility = Visibility.Collapsed;
 
         ApplyCursor();
         RefreshHoverChrome();
@@ -218,23 +189,15 @@ public partial class CapturePinWindow
         _ocrText = "";
         OcrCanvas.Visibility = Visibility.Collapsed;
         OcrCanvas.SetSelectionOnly(false);
-        OcrBar.Visibility = Visibility.Collapsed;
     }
 
     // ============ 识别 ============
 
-    /// <summary>后台跑一次识别（用的是「新建 OCR 取值」同一套引擎偏好）。</summary>
-    /// <param name="silent">
-    /// 静默预取：不显示「正在识别…」、不弹空结果提示，结果只用来铺隐形文字层。
-    /// </param>
-    private async Task RecognizeAsync(bool silent = false)
+    /// <summary>后台跑一次识别（用的是「新建 OCR 取值」同一套引擎偏好）。只按需跑，不预取。</summary>
+    private async Task RecognizeAsync()
     {
-        int run = silent ? ++_autoRun : ++_ocrRun;
-        if (!silent)
-        {
-            _ocrPhase = PinOcrPhase.Busy;
-            RefreshOcrBar();
-        }
+        int run = ++_ocrRun;
+        _ocrPhase = PinOcrPhase.Busy;
 
         var image = _content;
         string? engine = OcrEnginePreference.DefaultForNewProbe;
@@ -249,23 +212,22 @@ public partial class CapturePinWindow
         {
             // CaptureRecognize 自己说不抛，这里只是兜底：把后台异常变成一条状态，不炸窗口
             CrashLog.Write("CapturePro.PinOcr", ex);
-            if (silent ? run != _autoRun : run != _ocrRun) return;
-            if (!silent && _ocrMode)
+            if (run != _ocrRun) return;
+            if (_ocrMode)
             {
                 _ocrPhase = PinOcrPhase.Empty;
                 ToastService.Show("文字识别失败：" + ex.Message, "贴图文字", 3600, ToastKind.error,
                     key: "pin-ocr");
-                RefreshOcrBar();
             }
 
             return;
         }
 
-        if (silent ? run != _autoRun : run != _ocrRun) return;
+        if (run != _ocrRun) return;
         if (!IsVisible) return;
-        if (!silent && !_ocrMode) return;
+        if (!_ocrMode) return;
 
-        StoreOcrResult(result, silent);
+        StoreOcrResult(result, show: true);
     }
 
     /// <summary>
@@ -274,13 +236,13 @@ public partial class CapturePinWindow
     internal void ApplyOcrResult(RecognizeResult result)
     {
         if (!_ocrMode) return;
-        StoreOcrResult(result, silent: false);
+        StoreOcrResult(result, show: true);
     }
 
     /// <summary>把一份识别结果只铺进隐形文字层（冒烟夹具用：不经过异步）。</summary>
-    internal void ApplyHiddenOcrResult(RecognizeResult result) => StoreOcrResult(result, silent: true);
+    internal void ApplyHiddenOcrResult(RecognizeResult result) => StoreOcrResult(result, show: false);
 
-    private void StoreOcrResult(RecognizeResult result, bool silent)
+    private void StoreOcrResult(RecognizeResult result, bool show)
     {
         var layer = result.TextLayer.Count > 0 ? result.TextLayer : OcrTextLayer.FromLines(result.Lines);
         if (layer.Count == 0)
@@ -290,7 +252,7 @@ public partial class CapturePinWindow
             _ocrText = "";
             ClearAnnotations(persist: true);    // 没有文字就没有标注
 
-            if (silent)
+            if (!show)
             {
                 SyncHiddenTextLayer();
                 return;
@@ -299,7 +261,6 @@ public partial class CapturePinWindow
             _ocrPhase = PinOcrPhase.Empty;
             OcrCanvas.Visibility = Visibility.Collapsed;
             ToastService.Show(PinOcr.EmptyHint, "贴图文字", 2600, ToastKind.warning, key: "pin-ocr");
-            RefreshOcrBar();
             return;
         }
 
@@ -315,17 +276,16 @@ public partial class CapturePinWindow
 
         BindAnnotations();                      // 源文本到位：绑定 / 校验标注（贴回时按指纹恢复）
 
-        if (silent)
+        if (!show)
         {
             SyncHiddenTextLayer();
             return;
         }
 
         ShowOcrLayer();
-        RefreshOcrBar();
     }
 
-    /// <summary>把缓存的结果铺成文字层（白纸底 + 每行文字 + 状态条）。</summary>
+    /// <summary>把缓存的结果铺成文字层（原图作底 + 每行填充与文字）。</summary>
     private void ShowOcrLayer()
     {
         if (_ocrModel == null || _ocrLayer.Count == 0) return;
@@ -333,6 +293,7 @@ public partial class CapturePinWindow
         OcrCanvas.SetSelectionOnly(false);
         OcrCanvas.Attach(_ocrModel, _ocrLayer, _content.PixelWidth, _content.PixelHeight);
         OcrCanvas.SetSourceImage(_content);
+        OcrCanvas.SetImageBase(true);      // 原图作底（不是白纸）：字更清楚，图还是那张图
         OcrCanvas.SetFillBackground(true);
         OcrCanvas.SetFillStyle(TextRecognitionStore.FillStyle);
         OcrCanvas.SetHighlightText(TextRecognitionStore.ShowTextHighlighting);
@@ -770,11 +731,27 @@ public partial class CapturePinWindow
         if (_ocrSubscribed) return;
         _ocrSubscribed = true;
         OcrCanvas.SelectionChanged += OnOcrSelectionChanged;
+        OcrCanvas.LineDoubleClicked += OnOcrLineDoubleClicked;
+    }
+
+    /// <summary>
+    /// 双击一行：选中整行并**直接复制**（照上游 <c>mouseDoubleClickEvent</c> 的
+    /// 「选整行 + copyVisibleContentToClipboard」）。贴图不抢焦点，这是最快的取字路径。
+    /// </summary>
+    private void OnOcrLineDoubleClicked(int line)
+    {
+        if (!_ocrMode || _ocrModel == null) return;      // 隐形文字层双击只是选整行，不弹窗不复制
+        string text = _ocrModel.SelectionText();
+        if (text.Length == 0 && line >= 0 && line < _ocrModel.LineCount) text = _ocrModel.Lines[line];
+        if (text.Length == 0) return;
+
+        NativeClipboard.SetText(text);
+        ToastService.Show($"已复制这一行（{text.Length} 字）", "贴图文字", 1600, ToastKind.success,
+            key: "pin-ocr");
     }
 
     private void OnOcrSelectionChanged()
     {
-        RefreshOcrBar();
         RefreshHiddenBar();
     }
 
@@ -791,17 +768,13 @@ public partial class CapturePinWindow
                 BindAnnotations();              // 指纹跟着新文本走（同一份源重复绑定是空操作）
             }
         }
-
-        RefreshOcrBar();
         RefreshHiddenBar();
     }
 
-    /// <summary>文字层的显隐与状态条（阶段一变就调）。</summary>
+    /// <summary>文字层的显隐（阶段一变就调）。</summary>
     private void ApplyOcrChrome()
     {
         OcrCanvas.Visibility = _ocrMode && _ocrModel != null ? Visibility.Visible : Visibility.Collapsed;
-        OcrBar.Visibility = _ocrMode ? Visibility.Visible : Visibility.Collapsed;
-        RefreshOcrBar();
     }
 
     /// <summary>
@@ -821,27 +794,10 @@ public partial class CapturePinWindow
         if (_hiddenTextSelection) RefreshHiddenBar();
     }
 
-    private void RefreshOcrBar()
-    {
-        if (!_ocrMode)
-        {
-            OcrBar.Visibility = Visibility.Collapsed;
-            return;
-        }
-
-        // 条比贴图还宽就会溢出被裁掉：限宽 + 自动换行（贴图常比这条状态条窄）
-        OcrBar.MaxWidth = Math.Max(140, Width - 12);
-
-        int selected = _ocrModel?.SelectionText().Length ?? 0;
-        OcrBarText.Text = PinOcr.BarText(OcrPhase, OcrLineCount, selected);
-        OcrCopySelectionBtn.IsEnabled = _ocrModel is { HasSelection: true };
-        OcrCopyAllBtn.IsEnabled = _ocrText.Length > 0;
-        OcrBar.Visibility = Visibility.Visible;
-    }
 
     // ============ 复制 ============
 
-    /// <summary>复制拖选中的文字（右键菜单与状态条共用）。</summary>
+    /// <summary>复制拖选中的文字（右键菜单用）。</summary>
     private void CopyOcrSelection()
     {
         string text = _ocrModel?.SelectionText() ?? "";
@@ -862,11 +818,6 @@ public partial class CapturePinWindow
             key: "pin-ocr-copy");
     }
 
-    private void OcrCopySelection_Click(object sender, RoutedEventArgs e) => CopyOcrSelection();
-
-    private void OcrCopyAll_Click(object sender, RoutedEventArgs e) => CopyOcrAll();
-
-    private void OcrExit_Click(object sender, RoutedEventArgs e) => ExitOcrMode();
 
     private void HiddenCopy_Click(object sender, RoutedEventArgs e) => CopyHiddenSelection();
 
@@ -897,11 +848,10 @@ public partial class CapturePinWindow
         RefreshHiddenBar();
     }
 
-    /// <summary>关窗前把在途识别作废（手柄 / 状态条都是本窗口的控件，不用单独收）。</summary>
+    /// <summary>关窗前把在途识别作废（手柄 / 选区工具条都是本窗口的控件，不用单独收）。</summary>
     private void ShutdownOcr()
     {
         _ocrRun++;
-        _autoRun++;
         _ocrMode = false;
         _hiddenTextSelection = false;
     }

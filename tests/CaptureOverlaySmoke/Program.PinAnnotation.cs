@@ -90,15 +90,12 @@ internal static partial class Program
         Window? pin = null;
         Window? restored = null;
         Window? mismatch = null;
-        bool savedAutoOcr = (bool)pinType.GetField("AutoOcrEnabled", Stat)!.GetValue(null)!;
-
         configPathSet.Invoke(null, new object[] { configPath });
         Invalidate();
 
         try
         {
             PinSet("SetTextSelectionMode", "always");
-            PinSet("SetAutomaticTextRecognition", true);
             PinSet("SetQuickAnnotationForSelectedText", true);
             Invalidate();
 
@@ -149,13 +146,11 @@ internal static partial class Program
             var strikeBtn = (Button)Field(pin, "HiddenStrikeBtn")!;
             var styleBtn = (Button)Field(pin, "HiddenStyleBtn")!;
 
-            type.GetField("OcrFixture", Inst)!.SetValue(pin,
-                Fixture("第一行文字\n第二行文字",
-                    Line("第一行文字", 24, 40, 200, 28),
-                    Line("第二行文字", 24, 90, 220, 28)));
-            pinType.GetField("AutoOcrEnabled", Stat)!.SetValue(null, true);
-
-            Call("StartAutoRecognize");
+            object fixture = Fixture("第一行文字\n第二行文字",
+                Line("第一行文字", 24, 40, 200, 28),
+                Line("第二行文字", 24, 90, 220, 28));
+            type.GetField("OcrFixture", Inst)!.SetValue(pin, fixture);
+            Call("ApplyHiddenOcrResult", fixture);
             Wait(200);
             Layout();
             Check(Phase() == "Ready", $"快速标注：识别结果就位（实际 {Phase()}）");
@@ -314,21 +309,19 @@ internal static partial class Program
 
             Window RestoreWith(string text, object[] lines)
             {
-                // 自动识别先关掉：否则 Show() → Loaded 会抢先用真 OCR 跑一次（夹具还没灌），
-                // 那一轮空结果会在夹具到达前就把隐形层状态定死。真实贴回是「先 Show、后交载荷」，
-                // 这里把顺序固定成「关自动识别 → 灌夹具 → 交载荷 → 开自动识别 → 跑一次」。
-                pinType.GetField("AutoOcrEnabled", Stat)!.SetValue(null, false);
+                // 贴图不再自动识别：Show() 之后不会有真 OCR 抢跑，直接「灌夹具 → 交标注载荷 →
+                // 按真实顺序把结果铺进去」。真实贴回也是「先 Show、后交载荷、识别结果回来再校验」。
                 var w = manager.GetMethod("Pin")!.Invoke(null,
                         new object[] { image, new Int32Rect(900, 200, image.PixelWidth, image.PixelHeight), "screenshot", null })
                     as Window;
                 if (w == null) return null!;
                 created.Add((string)w.GetType().GetProperty("PinId", Inst)!.GetValue(w)!);
                 var wt = w.GetType();
-                wt.GetField("OcrFixture", Inst)!.SetValue(w, Fixture(text, lines));
+                object fixture = Fixture(text, lines);
+                wt.GetField("OcrFixture", Inst)!.SetValue(w, fixture);
                 // 真实贴回顺序：先交标注载荷（还没识别），识别结果回来再校验
                 wt.GetMethod("RestoreAnnotations", Inst)!.Invoke(w, new object?[] { saved });
-                pinType.GetField("AutoOcrEnabled", Stat)!.SetValue(null, true);
-                wt.GetMethod("StartAutoRecognize", Inst)!.Invoke(w, null);
+                wt.GetMethod("ApplyHiddenOcrResult", Inst)!.Invoke(w, new object[] { fixture });
                 Pump(w);
                 return w;
             }
@@ -363,8 +356,6 @@ internal static partial class Program
         }
         finally
         {
-            pinType.GetField("AutoOcrEnabled", Stat)!.SetValue(null, savedAutoOcr);
-
             foreach (Window? window in new[] { pin, restored, mismatch })
             {
                 try
