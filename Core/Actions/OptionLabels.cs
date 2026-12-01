@@ -114,11 +114,8 @@ internal static class OptionLabels
         // —— 图片来源（文字识别）——
         ["image"] = "图片",
 
-        // —— 识别引擎 ——
-        ["windows"] = "Windows 自带",
-        ["v6tiny"] = "PP-OCRv6 快速",
-        ["v6small"] = "PP-OCRv6 高精度",
-        ["v6medium"] = "PP-OCRv6 最高精度",
+        // 识别引擎（windows / v6tiny …）不在这里登记：带「识别引擎」的四个动作单元各自挂
+        // OcrEngines.Labels，叫法只有 Features/Flow/OcrEngines.cs 一份。
 
         // —— 图片格式（image.transform）——
         ["png"] = "PNG（保留透明）",

@@ -205,12 +205,14 @@ internal static partial class CaptureProSuite
         });
         Check.True(escape.ToHtml().Contains("&lt;a&amp;b&gt;"), "HTML 转义 & < >");
 
-        // 引擎名字（与设置页下拉的叫法一致）
+        // 引擎名字（设置页下拉、步骤下拉、结果窗共用 OcrEngines 一份）
         Check.Equal("系统 OCR", CaptureRecognize.EngineLabel(null), "null = 系统 OCR");
         Check.Equal("系统 OCR", CaptureRecognize.EngineLabel("windows"), "windows = 系统 OCR");
-        Check.Equal("PP-OCRv6 快速", CaptureRecognize.EngineLabel("v6tiny"), "v6tiny 的显示名");
-        Check.Equal("PP-OCRv6 高精度", CaptureRecognize.EngineLabel("v6small"), "v6small 的显示名");
-        Check.Equal("PP-OCRv6 最高精度", CaptureRecognize.EngineLabel("v6medium"), "v6medium 的显示名");
+        Check.Equal("跟随全局设置", CaptureRecognize.EngineLabel("auto"), "auto = 跟随全局设置");
+        Check.Equal("PP-OCRv6 超小", CaptureRecognize.EngineLabel("v6tiny"), "v6tiny 的显示名");
+        Check.Equal("PP-OCRv6 小", CaptureRecognize.EngineLabel("v6small"), "v6small 的显示名");
+        Check.Equal("PP-OCRv6 中", CaptureRecognize.EngineLabel("v6medium"), "v6medium 的显示名");
+        Check.Equal("v7beta", CaptureRecognize.EngineLabel("v7beta"), "认不出的引擎键原样显示");
 
         // 成品位图 → GDI+ 位图（OCR 与二维码两套底层都吃 Bitmap）
         var pixels = new byte[4 * 3 * 4];

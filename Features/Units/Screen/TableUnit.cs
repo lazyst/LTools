@@ -23,8 +23,6 @@ namespace LTools.Features.Units.Screen;
 /// </remarks>
 public sealed class TableUnit : IStepUnit
 {
-    private static readonly string[] Engines = { "windows", "v6tiny", "v6small", "v6medium" };
-
     /// <summary>图片来源：图片（默认，来自「截图」或文件）/ 前台窗口 / 整个屏幕 / 固定区域。</summary>
     private static readonly string[] Sources = { "image", "foreground", "screen", "rect" };
 
@@ -52,8 +50,10 @@ public sealed class TableUnit : IStepUnit
             new InputSpec("image", "图片", Editor: InputEditor.image, Required: true),
             new InputSpec("rect", "固定区域", ValueKind.text, InputEditor.region),
             new InputSpec("engine", "识别引擎", ValueKind.text, InputEditor.enumList,
-                Default: Value.FromText("v6small"), Options: Engines,
-                Description: "表格建议用 PP-OCRv6：词框更细，列分得更准（系统 OCR 的粗词框容易把窄列并掉）"),
+                Default: Value.FromText(OcrEngines.Default),
+                Options: OcrEngines.Keys, Labels: OcrEngines.Labels,
+                Description: "跟随全局设置 = 用「设置 → 通用 → 截图 Pro · 文字识别」里选的模型档。" +
+                    "表格建议用 PP-OCRv6：词框更细，列分得更准（系统 OCR 的粗词框容易把窄列并掉）"),
             new InputSpec("detect", "识别方式", ValueKind.text, InputEditor.enumList,
                 Default: Value.FromText("auto"), Options: Detects,
                 Description: "自动 = 有表格线就按线、没有就按文字位置聚类；只认线框 = 找不到线就算没表格；只按文字位置 = 不看线"),

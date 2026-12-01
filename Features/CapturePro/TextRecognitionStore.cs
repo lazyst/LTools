@@ -46,8 +46,8 @@ internal static class TextRecognitionStore
     /// <summary>打开识别结果时先显示原图（上游 <c>show_original_image</c> 默认关）。</summary>
     public const bool DefaultShowOriginalPreview = false;
 
-    /// <summary>模型档的全部取值（下拉顺序同上游）。</summary>
-    public static readonly string[] ModelTypes = { ModelExtraSmall, ModelSmall, ModelMedium };
+    /// <summary>模型档的全部取值（下拉顺序同上游，与 <see cref="OcrEngines.Tiers"/> 同一份）。</summary>
+    public static readonly string[] ModelTypes = BuildModelTypes();
 
     private static readonly object Gate = new();
     private static TextRecognitionFile? _cached;
@@ -200,6 +200,13 @@ internal static class TextRecognitionStore
         PaddleOcr.Tier tier = PaddleOcr.TierOf(NormalizeModelType(model));
         if (PaddleOcr.IsReady(tier)) return PaddleOcr.EngineKey(tier);
         return PaddleOcr.IsReady(PaddleOcr.Tier.Tiny) ? PaddleOcr.EngineKey(PaddleOcr.Tier.Tiny) : null;
+    }
+
+    private static string[] BuildModelTypes()
+    {
+        var keys = new string[OcrEngines.Tiers.Length];
+        for (int i = 0; i < keys.Length; i++) keys[i] = OcrEngines.Tiers[i].ModelType;
+        return keys;
     }
 
     private static TextRecognitionFile Snapshot()

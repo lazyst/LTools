@@ -2072,10 +2072,7 @@
                                                Text="模型档" VerticalAlignment="Center"/>
                                     <ComboBox Grid.Column="1" x:Name="OcrModelCombo" MinHeight="32"
                                               SelectionChanged="CaptureOcr_Changed"
-                                              ToolTip="OCR 模型的版本与大小（照上游 text_recognition/model_type）：超小号与小号随包内置，中号按需下载">
-                                        <ComboBoxItem Content="超小号 V6（随包）"/>
-                                        <ComboBoxItem Content="小号 V6（随包 · 默认）"/>
-                                        <ComboBoxItem Content="中号 V6（约 133 MB · 按需下载）"/>
+                                              ToolTip="OCR 模型的版本与大小（照上游 text_recognition/model_type）：超小与小随包内置（小是默认档），中按需下载。选项文案由 Features/Flow/OcrEngines.cs 生成">
                                     </ComboBox>
                                 </Grid>
 

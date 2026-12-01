@@ -8,8 +8,6 @@ namespace LTools.Features.Units.Screen;
 /// <summary>找文字：区域截图 → 带坐标 OCR → 按包含匹配。</summary>
 public sealed class FindTextUnit : IStepUnit
 {
-    private static readonly string[] Engines = { "windows", "v6tiny", "v6small", "v6medium" };
-
     public UnitSpec Spec { get; } = new()
     {
         Key = "screen.findText",
@@ -39,7 +37,9 @@ public sealed class FindTextUnit : IStepUnit
                 Default: Value.FromText("contains"), Options: new[] { "contains", "exact" },
                 Description: "包含 = 「保存」也命中「保存并关闭」；完全一致 = 只认完整的一个词（「保存 (Ctrl+S)」仍算）"),
             new InputSpec("engine", "识别引擎", ValueKind.text, InputEditor.enumList,
-                Default: Value.FromText("v6small"), Options: Engines),
+                Default: Value.FromText(OcrEngines.Default),
+                Options: OcrEngines.Keys, Labels: OcrEngines.Labels,
+                Description: "跟随全局设置 = 用「设置 → 通用 → 截图 Pro · 文字识别」里选的模型档；也可以在这一步固定一档"),
             new InputSpec("gone", "等它消失", ValueKind.@bool, InputEditor.boolean,
                 Default: Value.FromBool(false),
                 Description: "勾上就等这段文字从屏幕上消失（比如「正在加载…」）；不勾就等它出现。" +

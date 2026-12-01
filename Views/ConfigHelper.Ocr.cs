@@ -18,9 +18,9 @@ namespace LTools.Views;
 /// 这里的控件只做「回显 + 落盘」，不自己存一份。
 /// </para>
 /// <para>
-/// 模型档下拉直接对应上游的 <c>extra_small</c> / <c>small</c> / <c>medium</c>；
-/// 超小号与小号随包内置（小号是默认档），只有中号要下载（<see cref="OcrModelStore"/>），
-/// 所以卡片里带「下载模型」按钮与进度条——这也是全项目唯一的模型下载入口。
+/// 模型档下拉直接对应上游的 <c>extra_small</c> / <c>small</c> / <c>medium</c>（选项由
+/// <see cref="OcrEngines"/> 生成）；超小与小随包内置（小是默认档），只有中要下载
+/// （<see cref="OcrModelStore"/>），所以卡片里带「下载模型」按钮与进度条——这也是全项目唯一的模型下载入口。
 /// </para>
 /// </remarks>
 public partial class ConfigHelperWindow
@@ -30,6 +30,7 @@ public partial class ConfigHelperWindow
     /// <summary>把这一卡片刷成当前设置（调用方负责 <c>_initializing</c>）。</summary>
     private void PopulateOcr()
     {
+        BuildOcrModelItems();
         OcrFormattingCombo.SelectedIndex = IndexOf(OcrFormatting.Keys, TextRecognitionStore.Formatting);
         OcrPunctuationCombo.SelectedIndex = IndexOf(OcrPunctuation.Keys, TextRecognitionStore.Punctuation);
         OcrModelCombo.SelectedIndex = IndexOf(TextRecognitionStore.ModelTypes,
@@ -48,6 +49,23 @@ public partial class ConfigHelperWindow
         OcrPreviewBox.IsChecked = TextRecognitionStore.ShowOriginalPreview;
 
         RefreshOcrModelStatus();
+    }
+
+    /// <summary>
+    /// 模型档下拉的选项由 <see cref="OcrEngines.Tiers"/> 生成：档位键与叫法只有那一份，
+    /// 与动作步骤的「识别引擎」、识别结果窗的引擎名一致。
+    /// </summary>
+    private void BuildOcrModelItems()
+    {
+        if (OcrModelCombo.Items.Count == OcrEngines.Tiers.Length) return;
+
+        OcrModelCombo.Items.Clear();
+        foreach (OcrTier tier in OcrEngines.Tiers)
+            OcrModelCombo.Items.Add(new System.Windows.Controls.ComboBoxItem
+            {
+                Content = OcrEngines.ModelLabel(tier.ModelType),
+                Tag = tier.ModelType,
+            });
     }
 
     /// <summary>某个键在顺序表里的下标（找不到按 0）。</summary>

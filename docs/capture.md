@@ -105,7 +105,7 @@
 
 ## 9. 识别与转换
 
-- OCR 双引擎：PP-OCRv6（超小 / 小号随包，中号下载到 `ocr-models/`）与 Windows OCR。
+- OCR 双引擎：PP-OCRv6（超小 / 小随包，中下载到 `ocr-models/`）与 Windows OCR；档位、引擎键与界面叫法只有 `Features/Flow/OcrEngines.cs` 一份。
   全局模型档 `settings.json` 的 `TextRecognition.ModelType`；新建步骤按它预选（`OcrEnginePreference`）。
 - 表格识别是独立单元 `screen.table`，取图与 OCR 共用 `ScreenBitmap` / `TableReader`；线检测在 `TableLines`（纯几何可自测）。
 - 二维码生成 / 识别走 `ZXing.Net` + `QrCodeAlgorithms`；LaTeX / Markdown / HTML 转换在 `ConversionDocument`。

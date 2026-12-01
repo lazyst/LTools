@@ -44,6 +44,46 @@ internal static partial class CaptureProSuite
         Check.Equal("extra_small", TextRecognitionStore.ModelTypes[0], "下拉第一项是超小号");
         Check.Equal("medium", TextRecognitionStore.ModelTypes[2], "下拉最后一项是中号");
 
+        // —— 引擎叫法：设置页、步骤下拉、结果窗共用 OcrEngines 一份 ——
+        Check.Equal(5, OcrEngines.Keys.Length, "识别引擎五个取值：跟随全局 + 系统 + 三档");
+        Check.Equal("auto", OcrEngines.Default, "新建步骤的识别引擎默认跟随全局设置");
+        Check.Equal("auto", OcrEngines.Keys[0], "下拉第一项是跟随全局设置");
+        Check.Equal("windows", OcrEngines.Keys[1], "下拉第二项是系统 OCR");
+        Check.Equal("PP-OCRv6 超小", OcrEngines.Label("v6tiny"), "v6tiny = PP-OCRv6 超小");
+        Check.Equal("PP-OCRv6 小", OcrEngines.Label("v6small"), "v6small = PP-OCRv6 小");
+        Check.Equal("PP-OCRv6 中", OcrEngines.Label("v6medium"), "v6medium = PP-OCRv6 中");
+        Check.Equal("跟随全局设置", OcrEngines.Label("AUTO"), "跟随全局设置大小写不敏感");
+        Check.Equal("系统 OCR", OcrEngines.Label(""), "空引擎 = 系统 OCR");
+        Check.Equal("PP-OCRv6 超小（随包）", OcrEngines.ModelLabel("extra_small"), "超小档随包");
+        Check.Equal("PP-OCRv6 小（随包 · 默认）", OcrEngines.ModelLabel("small"), "小档随包且是默认档");
+        Check.Equal("PP-OCRv6 中（需下载）", OcrEngines.ModelLabel("medium"), "中档需下载");
+        Check.Equal(PaddleOcr.Tier.Small, PaddleOcr.TierOf("small"), "档位键 small → 小档");
+        Check.Equal(PaddleOcr.Tier.Small, PaddleOcr.TierOf("huge"), "认不出的档位键落到小档");
+        Check.Equal(PaddleOcr.Tier.Medium, PaddleOcr.ParseTier("v6medium"), "引擎键 v6medium → 中档");
+        Check.Equal(PaddleOcr.Tier.Medium, PaddleOcr.ParseTier("medium"), "档位键也能当引擎键用");
+        Check.Equal(null, PaddleOcr.ParseTier("windows"), "windows = 系统 OCR（没有档位）");
+        Check.Equal(PaddleOcr.ParseTier(TextRecognitionStore.EngineForModelType(TextRecognitionStore.ModelType)),
+            PaddleOcr.ParseTier(OcrEngines.FollowGlobal), "auto 落到设置里的模型档");
+
+        // 四个带「识别引擎」的动作单元共用同一份取值与默认值
+        foreach (var (unitKey, inputKey) in new[]
+                 {
+                     ("screen.ocr", "engine"), ("screen.findText", "engine"),
+                     ("screen.table", "engine"), ("input.clickText", "ocrEngine"),
+                 })
+        {
+            Check.True(LTools.Core.Actions.StepRegistry.Default.TryGet(unitKey, out var unit),
+                $"{unitKey} 已注册");
+            var input = System.Linq.Enumerable.FirstOrDefault(unit!.Spec.Inputs, i => i.Key == inputKey);
+            Check.True(input != null, $"{unitKey} 有「{inputKey}」参数");
+            if (input == null) continue;
+
+            Check.Equal(OcrEngines.Default, input.Default?.AsText() ?? "", $"{unitKey} 的引擎默认跟随全局");
+            Check.Equal(OcrEngines.Keys.Length, input.Options?.Count ?? 0, $"{unitKey} 的引擎下拉用同一份取值");
+            Check.Equal("PP-OCRv6 小", LTools.Core.Actions.OptionLabels.For(input, "v6small"),
+                $"{unitKey} 的引擎名走 OcrEngines");
+        }
+
         // —— 模型随包：超小与小号都在安装包里，默认档（小号）不需要下载 ——
         // 注意：这两条也守着「.gitattributes 把 Assets/Ocr 标成二进制」——被换行转换过的
         // 字典长度对不上清单，这里会直接红。

@@ -3474,7 +3474,7 @@ internal static partial class Program
         Set(result, "Table", table);
         Set(result, "QrText", "https://example.com/ltools");
         Set(result, "QrType", "QR_CODE");
-        Set(result, "Engine", "PP-OCRv6 快速");
+        Set(result, "Engine", "PP-OCRv6 超小");
         Set(result, "ElapsedMs", 1234L);
         Set(result, "Error", "");
 

@@ -114,15 +114,8 @@ internal static class CaptureRecognize
         };
     }
 
-    /// <summary>引擎参数 → 界面上的名字（与设置页下拉的叫法一致）。</summary>
-    public static string EngineLabel(string? engine) => engine?.Trim().ToLowerInvariant() switch
-    {
-        "v6tiny" => "PP-OCRv6 快速",
-        "v6small" => "PP-OCRv6 高精度",
-        "v6medium" => "PP-OCRv6 最高精度",
-        "windows" or null or "" => "系统 OCR",
-        _ => engine!.Trim(),
-    };
+    /// <summary>引擎参数 → 界面上的名字（与设置页、步骤下拉共用 <see cref="OcrEngines.Label"/>）。</summary>
+    public static string EngineLabel(string? engine) => OcrEngines.Label(engine);
 
     /// <summary>
     /// 把成品位图转成 GDI+ 位图（OCR 与二维码两套底层都吃 <see cref="Bitmap"/>）。

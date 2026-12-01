@@ -166,7 +166,11 @@ internal static partial class Program
 
             Check(Combo("OcrFormattingCombo")?.SelectedIndex == 3, "排版回显「智能排版」");
             Check(Combo("OcrPunctuationCombo")?.SelectedIndex == 2, "标点回显「全角标点」");
-            Check(Combo("OcrModelCombo")?.SelectedIndex == 0, "模型档回显「超小号 V6」");
+            Check(Combo("OcrModelCombo")?.SelectedIndex == 0, "模型档回显「PP-OCRv6 超小（随包）」");
+            // 下拉选项由 OcrEngines 生成（不写在 XAML 里），叫法与步骤下拉、结果窗同一份
+            Check((Combo("OcrModelCombo")?.Items[1] as ComboBoxItem)?.Content as string == "PP-OCRv6 小（随包 · 默认）",
+                "模型档第二项叫「PP-OCRv6 小（随包 · 默认）」（"
+                + ((Combo("OcrModelCombo")?.Items[1] as ComboBoxItem)?.Content as string) + "）");
             Check(Combo("OcrResizeCombo")?.SelectedIndex == 1, "检测缩放回显「放大短边」");
             Check(Combo("OcrProcessingCombo")?.SelectedIndex == 1, "检测处理回显「速度优先」");
             Check(Combo("OcrFillCombo")?.SelectedIndex == 1, "填充样式回显「模糊」");
@@ -178,44 +182,44 @@ internal static partial class Program
 
             bool tinyReady = Ready("Tiny");
             Check((Btn("OcrDownloadBtn")?.Content as string) == "随包内置",
-                "超小号档随包，按钮写「随包内置」（" + (Btn("OcrDownloadBtn")?.Content as string) + "）");
-            Check(Btn("OcrDownloadBtn")?.IsEnabled == false, "超小号档不需要下载，按钮置灰");
+                "超小档随包，按钮写「随包内置」（" + (Btn("OcrDownloadBtn")?.Content as string) + "）");
+            Check(Btn("OcrDownloadBtn")?.IsEnabled == false, "超小档不需要下载，按钮置灰");
             Check((Label("OcrModelStatus")?.Text ?? "").Contains("随包内置"),
-                "状态行写明超小号档随包（" + (Label("OcrModelStatus")?.Text ?? "") + "）");
+                "状态行写明超小档随包（" + (Label("OcrModelStatus")?.Text ?? "") + "）");
             Check(tinyReady, "超小档在安装包里就位");
 
             Combo("OcrModelCombo")!.SelectedIndex = 1;   // small
             Pump(settings);
-            Check(Text("ModelType") == "small", "下拉切「小号 V6」立刻写进设置");
+            Check(Text("ModelType") == "small", "下拉切「PP-OCRv6 小」立刻写进设置");
             bool smallReady = Ready("Small");
-            Check(!CanDownload("Small"), "小号档随包内置，不再提供下载");
-            Check(smallReady, "小号档在安装包里就位（打包漏了模型会被这条抓住）");
+            Check(!CanDownload("Small"), "小档随包内置，不再提供下载");
+            Check(smallReady, "小档在安装包里就位（打包漏了模型会被这条抓住）");
             Check((Btn("OcrDownloadBtn")?.Content as string) == "随包内置",
-                "小号档的按钮写「随包内置」（" + (Btn("OcrDownloadBtn")?.Content as string) + "）");
-            Check(Btn("OcrDownloadBtn")?.IsEnabled == false, "小号档随包，按钮置灰");
+                "小档的按钮写「随包内置」（" + (Btn("OcrDownloadBtn")?.Content as string) + "）");
+            Check(Btn("OcrDownloadBtn")?.IsEnabled == false, "小档随包，按钮置灰");
             Check((Label("OcrModelStatus")?.Text ?? "").Contains("随包内置"),
-                "状态行写明小号档随包（" + (Label("OcrModelStatus")?.Text ?? "") + "）");
+                "状态行写明小档随包（" + (Label("OcrModelStatus")?.Text ?? "") + "）");
             Check((Label("OcrModelStatus")?.Text ?? "").Contains(TierName("Small")),
-                "状态行写着小号档的名字");
+                "状态行写着小档的名字");
 
-            // 默认档（small）必须能直接给出引擎键，不用退到超小号
+            // 默认档（small）必须能直接给出引擎键，不用退到超小档
             var engineForModel = paddleType.GetMethod("EngineKey", Stat)!;
             var defaultTier = paddleType.GetMethod("TierOf", Stat)!
                 .Invoke(null, new object?[] { Text("ModelType") })!;
             Check((string)engineForModel.Invoke(null, new[] { defaultTier })! == "v6small",
-                "默认模型档 = 小号 V6（引擎键 v6small）");
+                "默认模型档 = PP-OCRv6 小（引擎键 v6small）");
             var dirOf = modelStoreType.GetMethod("DirOf", Stat)!;
             string bundledDir = Path.Combine(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory),
                 "Assets", "Ocr", "ppocrv6");
             Check(dirOf.Invoke(null, new[] { defaultTier })!.ToString() == bundledDir,
-                "小号档就用安装包里那份目录，不去数据根找");
+                "小档就用安装包里那份目录，不去数据根找");
 
             Combo("OcrModelCombo")!.SelectedIndex = 2;   // medium
             Pump(settings);
-            Check(Text("ModelType") == "medium", "下拉切「中号 V6」立刻写进设置");
-            Check(CanDownload("Medium"), "中号档可以下载");
+            Check(Text("ModelType") == "medium", "下拉切「PP-OCRv6 中」立刻写进设置");
+            Check(CanDownload("Medium"), "中档可以下载");
             Check((Label("OcrModelStatus")?.Text ?? "").Contains(TierName("Medium")),
-                "状态行写着中号档的名字");
+                "状态行写着中档的名字");
 
             Combo("OcrFillCombo")!.SelectedIndex = 0;
             Pump(settings);

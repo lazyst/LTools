@@ -17,7 +17,7 @@ public sealed class FolderPathUnit : IStepUnit
         "windows", "startup", "userProfile", "dataRoot",
     };
 
-    /// <summary><c>windows</c> 在全局表里是「Windows 自带」（OCR 引擎），这里要改成目录。</summary>
+    /// <summary>这个动作单元里的 <c>windows</c> 指系统目录，不是 OCR 的「系统 OCR」。</summary>
     private static readonly Dictionary<string, string> FolderLabels = new(StringComparer.OrdinalIgnoreCase)
     {
         ["windows"] = "Windows 目录",

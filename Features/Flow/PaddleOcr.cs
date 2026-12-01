@@ -69,38 +69,29 @@ internal static class PaddleOcr
     private static DateTime _lastUseUtc;
     private static Timer? _idleTimer;
 
-    /// <summary>把配置里的引擎名解析成档位；返回 null 表示用系统 OCR。</summary>
-    public static Tier? ParseTier(string? value) => value?.Trim().ToLowerInvariant() switch
+    /// <summary>
+    /// 把配置里的引擎名解析成档位；返回 null 表示用系统 OCR。
+    /// <c>auto</c>（跟随全局设置）按设置里的模型档现算，档位键与引擎键都认。
+    /// </summary>
+    public static Tier? ParseTier(string? value)
     {
-        "v6tiny" or "tiny" or "extra_small" => Tier.Tiny,
-        "v6small" or "small" => Tier.Small,
-        "v6medium" or "medium" => Tier.Medium,
-        _ => null,
-    };
+        string key = (value ?? "").Trim();
+        if (key.Length == 0 || key.Equals(OcrEngines.Windows, StringComparison.OrdinalIgnoreCase)) return null;
+
+        if (key.Equals(OcrEngines.FollowGlobal, StringComparison.OrdinalIgnoreCase))
+            return ParseTier(TextRecognitionStore.EngineForModelType(TextRecognitionStore.ModelType));
+
+        return OcrEngines.TierOfEngine(key)?.Tier;
+    }
 
     /// <summary>全局模型档（<c>extra_small</c> / <c>small</c> / <c>medium</c>）→ 档位。</summary>
-    public static Tier TierOf(string? modelType) => modelType?.Trim().ToLowerInvariant() switch
-    {
-        TextRecognitionStore.ModelMedium => Tier.Medium,
-        TextRecognitionStore.ModelExtraSmall => Tier.Tiny,
-        _ => Tier.Small,
-    };
+    public static Tier TierOf(string? modelType) => OcrEngines.TierOfModel(modelType)?.Tier ?? Tier.Small;
 
     /// <summary>档位 → 配置里的引擎键（与步骤参数 <c>engine</c> 同一套写法）。</summary>
-    public static string EngineKey(Tier tier) => tier switch
-    {
-        Tier.Tiny => "v6tiny",
-        Tier.Medium => "v6medium",
-        _ => "v6small",
-    };
+    public static string EngineKey(Tier tier) => OcrEngines.TierOfTier(tier).EngineKey;
 
-    /// <summary>档位的显示名（日志 / 提示用）。</summary>
-    public static string DisplayName(Tier tier) => tier switch
-    {
-        Tier.Tiny => "PP-OCRv6 快速",
-        Tier.Medium => "PP-OCRv6 最高精度",
-        _ => "PP-OCRv6 高精度",
-    };
+    /// <summary>档位的显示名（与设置页、步骤下拉同一个叫法）。</summary>
+    public static string DisplayName(Tier tier) => OcrEngines.TierOfTier(tier).Name;
 
     /// <summary>该档位的模型是否就位。</summary>
     public static bool IsReady(Tier tier) => tier switch
@@ -208,10 +199,10 @@ internal static class PaddleOcr
     private static string MissingModelMessage(Tier tier) => tier switch
     {
         Tier.Medium =>
-            "PP-OCRv6 中档模型还没下载：在「设置 → 通用 → 截图 Pro · 文字识别」里点「下载模型」，或把模型档改成「小 V6」。",
+            "PP-OCRv6 中档模型还没下载：在「设置 → 通用 → 截图 Pro · 文字识别」里点「下载模型」，或把模型档改成「PP-OCRv6 小」。",
         Tier.Small =>
-            "PP-OCRv6 小档模型还没下载：在「设置 → 通用 → 截图 Pro · 文字识别」里点「下载模型」，或把模型档改成「超小 V6」。",
-        _ => "内置的 PP-OCRv6 快速模型缺失，请重新解压完整安装包（Assets\\Ocr\\ppocrv6）。",
+            "PP-OCRv6 小档模型还没下载：在「设置 → 通用 → 截图 Pro · 文字识别」里点「下载模型」，或把模型档改成「PP-OCRv6 超小」。",
+        _ => "内置的 PP-OCRv6 超小档模型缺失，请重新解压完整安装包（Assets\\Ocr\\ppocrv6）。",
     };
 
     private static RapidOcr GetEngine(Tier tier, RapidOcrOptions options)
