@@ -208,18 +208,25 @@ internal static class PuritySuite
             {
                 new("count", ValueKind.number, VariableDirection.local, "1", "手动创建", false, "count"),
             },
+            new List<SubActionDef> { new() { Id = "print", Name = "打印" } },
             "删除步骤");
 
         EditorUndoState clone = state.DeepClone();
 
         Check.Equal(state.Steps.Count, clone.Steps.Count, "步骤数量一致");
         Check.Equal(state.Variables.Count, clone.Variables.Count, "变量数量一致");
+        Check.Equal(state.SubActions.Count, clone.SubActions.Count, "动作内子动作数量一致");
         Check.Equal("删除步骤", clone.Label, "标签一起复制");
 
         // 步骤是深拷贝：改克隆里的参数不影响原来那份。
         Check.False(ReferenceEquals(state.Steps[0], clone.Steps[0]), "步骤对象不是同一个");
         clone.Steps[0].WithText("ms", "2000");
         Check.Equal("1000", state.Steps[0].In["ms"].Literal.AsText(), "改克隆不影响原快照");
+
+        // 动作内子动作也要深拷贝：改克隆里的名字不影响原快照。
+        Check.False(ReferenceEquals(state.SubActions[0], clone.SubActions[0]), "子动作对象不是同一个");
+        clone.SubActions[0].Name = "改过的名字";
+        Check.Equal("打印", state.SubActions[0].Name, "改克隆不影响原快照");
 
         // 变量行是不可变 record，但列表本身要各自一份。
         Check.False(ReferenceEquals(state.Variables, clone.Variables), "变量列表不是同一个");

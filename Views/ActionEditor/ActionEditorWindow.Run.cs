@@ -269,6 +269,28 @@ public partial class ActionEditorWindow
         program.Variables.Clear();
         foreach (var variable in variables) program.Variables.Add(variable.Clone());
 
+        // 试运行动作内子动作：让它能调用同一动作里的其他本地子动作（含自己）。
+        if (_isLocalSub && _localOwner != null)
+        {
+            program.SubActions.Clear();
+            foreach (var sub in _localOwner.SubActions)
+            {
+                if (string.Equals(sub.Id, _program.Id, StringComparison.OrdinalIgnoreCase)) continue;
+                program.SubActions.Add(sub.Clone());
+            }
+
+            var current = new SubActionDef
+            {
+                Id = _program.Id,
+                Name = _program.Name,
+                Icon = _program.Icon,
+                Description = _program.Description,
+            };
+            foreach (var variable in program.Variables) current.Variables.Add(variable.Clone());
+            foreach (var step in program.Steps) current.Steps.Add(step.Clone());
+            program.SubActions.Add(current);
+        }
+
         // 子动作试运行时填的输入值写进这一次运行的默认值（不改编辑器里的变量表）。
         if (inputs != null)
         {

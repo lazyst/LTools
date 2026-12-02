@@ -37,6 +37,13 @@ public partial class ActionEditorWindow
     /// <summary>构造末尾调：认 Id、记正式文件路径、起 10 秒计时器。</summary>
     private void SetupAutosave()
     {
+        // 动作内子动作没有独立文件：自动存盘由外层动作统一负责，这里不写。
+        if (_isLocalSub)
+        {
+            _autosaveId = null;
+            return;
+        }
+
         _autosaveId = _isSubAction ? _subDef?.Id : _draft?.Id;
         if (string.IsNullOrWhiteSpace(_autosaveId))
         {
@@ -82,6 +89,7 @@ public partial class ActionEditorWindow
         foreach (var variable in ReadVariables(tolerant: true) ?? new List<VariableDef>())
             program.Variables.Add(variable);
         foreach (var step in _program.Steps) program.Steps.Add(step.Clone());
+        foreach (var sub in _program.SubActions) program.SubActions.Add(sub.Clone());
 
         return program;
     }

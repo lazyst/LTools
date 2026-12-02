@@ -37,7 +37,7 @@ public partial class ActionEditorWindow
 
     /// <summary>当前内容的一份撤销快照。</summary>
     private EditorUndoState CaptureState(string label) =>
-        new(CloneSteps(_program.Steps), CaptureVariables(), label);
+        new(CloneSteps(_program.Steps), CaptureVariables(), CloneSubActions(_program.SubActions), label);
 
     private void Undo()
     {
@@ -98,11 +98,20 @@ public partial class ActionEditorWindow
         return copy;
     }
 
+    private static List<SubActionDef> CloneSubActions(List<SubActionDef> subActions)
+    {
+        var copy = new List<SubActionDef>(subActions.Count);
+        foreach (var sub in subActions) copy.Add(sub.Clone());
+        return copy;
+    }
+
     /// <summary>恢复一份快照：步骤树与变量表一起回到当时的样子。</summary>
     private void ApplyState(EditorUndoState state)
     {
         _program.Steps.Clear();
         foreach (Step step in state.Steps) _program.Steps.Add(step.Clone());
+        _program.SubActions.Clear();
+        foreach (var sub in state.SubActions) _program.SubActions.Add(sub.Clone());
         RestoreVariables(state.Variables);
         ReloadRows();
     }

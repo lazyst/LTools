@@ -35,6 +35,8 @@ public partial class ActionEditorWindow : Window
     private readonly ActionDto? _draft;
     private readonly SubActionDef? _subDef;
     private readonly bool _isSubAction;
+    private readonly bool _isLocalSub;
+    private readonly ActionProgram? _localOwner;
     private readonly ActionProgram _program;
     private readonly ObservableCollection<StepRow> _rows = new();
     private readonly List<VariableRowUi> _variables = new();
@@ -107,7 +109,39 @@ public partial class ActionEditorWindow : Window
         return new ActionEditorWindow(title, null, def);
     }
 
-    private ActionEditorWindow(string title, ActionDto? existing, SubActionDef? subAction)
+    /// <summary>
+    /// 编辑一个**动作内**子动作：id 用动作内 slug（如 <c>sub1</c>），不写全局库；
+    /// 保存后由调用方放回 <see cref="ActionProgram.SubActions"/>。
+    /// </summary>
+    public static ActionEditorWindow ForLocalSubAction(string title, SubActionDef? existing, ActionProgram owner)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+
+        var def = existing?.Clone() ?? new SubActionDef();
+        if (string.IsNullOrWhiteSpace(def.Id)) def.Id = NextLocalId(owner);
+        return new ActionEditorWindow(title, null, def, owner);
+    }
+
+    /// <summary>
+    /// 动作内下一个可用的 slug：<c>sub-xxxxxx</c>。
+    /// 带随机后缀，避免「删掉 sub1 再新建一个」把旧的悬空引用悄悄接走。
+    /// </summary>
+    private static string NextLocalId(ActionProgram owner)
+    {
+        var used = new HashSet<string>(
+            owner.SubActions.Select(s => (s.Id ?? "").Trim()), StringComparer.OrdinalIgnoreCase);
+
+        for (int i = 0; i < 100; i++)
+        {
+            string id = "sub-" + Guid.NewGuid().ToString("N")[..6];
+            if (!used.Contains(id)) return id;
+        }
+
+        return "sub-" + Guid.NewGuid().ToString("N");
+    }
+
+    private ActionEditorWindow(string title, ActionDto? existing, SubActionDef? subAction,
+        ActionProgram? localOwner = null)
     {
         InitializeComponent();
         WindowChromeHelper.FixMaximize(this);
@@ -115,6 +149,11 @@ public partial class ActionEditorWindow : Window
 
         _subDef = subAction;
         _isSubAction = subAction != null;
+        _localOwner = localOwner;
+        _isLocalSub = localOwner != null;
+
+        // 全局子动作里不能再嵌套动作内子动作；只有动作编辑器给这个入口。
+        LocalSubActionsButton.Visibility = _isSubAction ? Visibility.Collapsed : Visibility.Visible;
 
         if (_isSubAction)
         {
@@ -131,7 +170,7 @@ public partial class ActionEditorWindow : Window
             _draft = null;
 
             IconSection.Visibility = Visibility.Collapsed;
-            CodeHint.Text = "调用名：" + _program.Id;
+            CodeHint.Text = (_isLocalSub ? "动作内调用名：" : "调用名：") + _program.Id;
             CodeHint.Visibility = Visibility.Visible;
             EmptyHint.Text = "（空子动作）从左侧点一个动作单元开始，例如：设置变量 → 提示弹窗";
         }

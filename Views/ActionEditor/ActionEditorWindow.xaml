@@ -704,6 +704,10 @@
                            VerticalAlignment="Center" FontSize="{StaticResource FontSizeHint}"
                            Foreground="{StaticResource HintTextBrush}"/>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button x:Name="LocalSubActionsButton" Style="{StaticResource BtnGhost}"
+                            Content="子动作…" Width="92" MinHeight="32" Margin="0,0,8,0"
+                            Click="LocalSubActions_Click"
+                            ToolTip="管理只属于这个动作的子动作（随动作保存 / 分享，不进公共子动作库）"/>
                     <Button Style="{StaticResource BtnGhost}" Content="校验" Width="80" MinHeight="32"
                             Margin="0,0,8,0" Click="Validate_Click"
                             ToolTip="按与 AI 草稿相同的规则静态检查变量 / 参数 / 引用"/>

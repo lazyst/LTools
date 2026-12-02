@@ -72,6 +72,8 @@ public partial class ActionEditorWindow
 
         // 步骤是纯数据（Step 自带 JSON 形状），直接序列化比手写比较稳。
         sb.Append(JsonSerializer.Serialize(_program.Steps, ConfigBundle.Options));
+        // 动作内子动作也是这份动作的一部分：改了它同样要问「保存」。
+        sb.Append(JsonSerializer.Serialize(_program.SubActions, ConfigBundle.Options));
         return sb.ToString();
     }
 

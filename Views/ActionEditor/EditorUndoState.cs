@@ -25,21 +25,23 @@ internal sealed record VariableDraft(
     string LastName);
 
 /// <summary>
-/// 一次编辑动作的快照：步骤树 + 变量表 + 这次操作叫什么。
+/// 一次编辑动作的快照：步骤树 + 变量表 + 动作内子动作 + 这次操作叫什么。
 /// </summary>
 /// <remarks>
 /// 以前只快照步骤（<c>CloneSteps</c>），撤销一次「删除步骤」只把步骤放回来，
 /// 变量表还是删完之后的样子——删掉的步骤写出的变量、用户当时刚加的变量都对不上。
-/// 现在两边一起进快照（原文进，不解析），撤销 / 重做是同一个 <see cref="DeepClone"/>。
+/// 现在连同动作内子动作一起进快照（原文进，不解析），撤销 / 重做是同一个 <see cref="DeepClone"/>。
 /// </remarks>
 internal sealed record EditorUndoState(
     List<Step> Steps,
     List<VariableDraft> Variables,
+    List<SubActionDef> SubActions,
     string Label)
 {
-    /// <summary>再拷一份（撤销 / 重做互相搬运时用，避免两边共享同一批步骤对象）。</summary>
+    /// <summary>再拷一份（撤销 / 重做互相搬运时用，避免两边共享同一批对象）。</summary>
     public EditorUndoState DeepClone() => new(
         Steps.Select(step => step.Clone()).ToList(),
         new List<VariableDraft>(Variables),
+        SubActions.Select(sub => sub.Clone()).ToList(),
         Label);
 }

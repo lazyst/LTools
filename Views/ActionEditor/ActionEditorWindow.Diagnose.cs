@@ -68,7 +68,10 @@ public partial class ActionEditorWindow
         def.Steps.Clear();
         foreach (var step in _program.Steps) def.Steps.Add(step);
 
-        return ActionValidator.ValidateSubAction(def, null);
+        // 动作内子动作要能解析同一动作里的其他本地子动作，不能只查全局库。
+        return _isLocalSub
+            ? ActionValidator.ValidateLocalSubAction(def, _localOwner, null)
+            : ActionValidator.ValidateSubAction(def, null);
     }
 
     /// <summary>
