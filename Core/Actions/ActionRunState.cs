@@ -4,7 +4,9 @@ namespace LTools.Core.Actions;
 internal sealed class ActionRunState
 {
     private readonly ActionRunOptions _options;
-    private readonly DateTime _deadline;
+    private readonly object _clockGate = new();
+    private DateTime _deadline;
+    private long _pausedAt;
     private int _steps;
     private int _iterations;
 
@@ -32,6 +34,44 @@ internal sealed class ActionRunState
     public int MaxLoopIterations => _options.MaxLoopIterations;
 
     public int StepCount => _steps;
+
+    /// <summary>
+    /// 暂停运行时长计时（<c>ui.xaml</c> 等窗口期间）。
+    /// </summary>
+    /// <remarks>
+    /// 单次运行有 30 分钟上限；用户把窗口开着去泡茶不该算进动作自己的时长。
+    /// 暂停期间 <see cref="EnterStep"/> / <see cref="EnterIteration"/> 不判超时，
+    /// 恢复时把暂停时长补回截止时间。可嵌套（记录第一次暂停的时刻）。
+    /// </remarks>
+    public void PauseDeadline()
+    {
+        lock (_clockGate)
+        {
+            if (_pausedAt == 0) _pausedAt = Environment.TickCount64;
+        }
+    }
+
+    /// <summary>恢复运行时长计时；没暂停过就是 no-op。</summary>
+    public void ResumeDeadline()
+    {
+        lock (_clockGate)
+        {
+            if (_pausedAt == 0) return;
+            long elapsed = Environment.TickCount64 - _pausedAt;
+            _pausedAt = 0;
+            if (elapsed > 0) _deadline = _deadline.AddMilliseconds(elapsed);
+        }
+    }
+
+    /// <summary>是否已经超过单次运行上限（暂停期间永远返回 false）。</summary>
+    private bool DeadlineExpired()
+    {
+        lock (_clockGate)
+        {
+            if (_pausedAt != 0) return false;
+            return DateTime.UtcNow > _deadline;
+        }
+    }
 
     public string LastError { get; private set; } = "";
 
@@ -127,7 +167,7 @@ internal sealed class ActionRunState
             throw new ActionAbortedException($"执行步数超过上限（{_options.MaxSteps} 步），已自动停止");
 
         // 每 32 步检查一次时钟，避免热循环里频繁取时间。
-        if ((_steps & 31) == 0 && DateTime.UtcNow > _deadline)
+        if ((_steps & 31) == 0 && DeadlineExpired())
             throw new ActionAbortedException(
                 $"执行时间超过上限（{_options.MaxDuration.TotalMinutes:0} 分钟），已自动停止");
 
@@ -140,7 +180,7 @@ internal sealed class ActionRunState
         if (Token.IsCancellationRequested)
             throw new ActionAbortedException("已停止", userCancelled: true);
 
-        if ((++_iterations & 31) == 0 && DateTime.UtcNow > _deadline)
+        if ((++_iterations & 31) == 0 && DeadlineExpired())
             throw new ActionAbortedException(
                 $"执行时间超过上限（{_options.MaxDuration.TotalMinutes:0} 分钟），已自动停止");
     }

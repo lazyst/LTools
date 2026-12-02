@@ -306,6 +306,44 @@ internal static class LinkSuite
             .Read<UiPickPointReply>();
         Check.True(pickReply is { Ok: true, X: 1280, Y: 720 }, "取点的坐标往返");
 
+        // —— 用户 XAML 窗口（执行器 ↔ 宿主）——
+        var xamlNames = new[] { UiXamlMethods.Open, UiXamlMethods.Event, UiXamlMethods.Closed,
+            UiXamlMethods.Close, UiXamlMethods.Patch };
+        Check.Equal(xamlNames.Length, new HashSet<string>(xamlNames, StringComparer.Ordinal).Count,
+            "用户界面方法名互不相同");
+        Check.True(xamlNames.All(n => n.StartsWith("ui.window.", StringComparison.Ordinal)),
+            "用户界面方法名都有 ui.window. 前缀");
+
+        UiWindowOpenRequest? open = RoundTrip(LinkMessage.Request(26, UiXamlMethods.Open,
+            new UiWindowOpenRequest("s1", "demo", "<Window/>",
+                new Dictionary<string, Value> { ["标题"] = Value.FromText("打印助手") },
+                Mode: "wait", TickMs: 250, TickAction: "tick"))).Read<UiWindowOpenRequest>();
+        Check.Equal("s1", open?.SessionId, "开窗：会话 id 原样");
+        Check.Equal("打印助手", open?.State["标题"].AsText(), "开窗：状态值原样");
+        Check.Equal(250, open?.TickMs ?? -1, "开窗：定时原样");
+
+        UiWindowEvent? uiEvent = RoundTrip(LinkMessage.Request(27, UiXamlMethods.Event,
+            new UiWindowEvent("s1", "click", "保存", "sub:save", Value.FromText("x"), 2,
+                new List<string> { @"C:\a.png" },
+                new Dictionary<string, Value> { ["标题"] = Value.FromText("新") })))
+            .Read<UiWindowEvent>();
+        Check.True(uiEvent is { Kind: "click", Control: "保存", Action: "sub:save", Index: 2 },
+            "窗口事件：类型 / 控件 / DSL / 下标原样");
+        Check.Equal("新", uiEvent?.State?["标题"].AsText(), "窗口事件：整份状态原样");
+        Check.Equal(1, uiEvent?.Files?.Count ?? -1, "窗口事件：拖入文件原样");
+
+        UiWindowPatch? patch = RoundTrip(LinkMessage.Request(28, UiXamlMethods.Patch,
+            new UiWindowPatch("s1", new Dictionary<string, Value> { ["计数"] = Value.FromNumber(3) })))
+            .Read<UiWindowPatch>();
+        Check.Equal(3d, patch?.State["计数"].AsNumber() ?? -1, "状态回写原样");
+
+        UiWindowReply? windowReply = RoundTrip(LinkMessage.Response(
+                LinkMessage.Request(29, UiXamlMethods.Open),
+                new UiWindowReply("closed", new Dictionary<string, Value> { ["结果"] = Value.FromText("ok") })))
+            .Read<UiWindowReply>();
+        Check.True(windowReply is { Reason: "closed" }, "关窗答复：原因原样");
+        Check.Equal("ok", windowReply?.State?["结果"].AsText(), "关窗答复：最终状态原样");
+
         // —— 配置写入转交（执行器 → 宿主，M2-a）——
         Check.Equal("data.write", DataMethods.Write, "配置写入方法名");
 

@@ -1,0 +1,33 @@
+using System.Windows;
+
+namespace LTools.Features.UserUi;
+
+/// <summary>
+/// 用户 XAML 的附加属性：给元素挂一条事件脚本。
+/// </summary>
+/// <remarks>
+/// 用法：<c>&lt;Button lt:Att.Action="sub:print"&gt;</c>。默认事件按控件类型推断
+/// （按钮 = 点击、列表 = 选择变化、输入框 = 文本变化），要别的就在
+/// <see cref="EventProperty"/> 里写事件名。
+/// 动作 DSL 只有四种：<c>close</c>、<c>close:key</c>、<c>sub:slug</c>、<c>set:key=value</c>。
+/// </remarks>
+public static class Att
+{
+    public static readonly DependencyProperty ActionProperty = DependencyProperty.RegisterAttached(
+        "Action", typeof(string), typeof(Att), new PropertyMetadata(""));
+
+    public static readonly DependencyProperty EventProperty = DependencyProperty.RegisterAttached(
+        "Event", typeof(string), typeof(Att), new PropertyMetadata(""));
+
+    public static string GetAction(DependencyObject element) =>
+        (string?)element?.GetValue(ActionProperty) ?? "";
+
+    public static void SetAction(DependencyObject element, string value) =>
+        element?.SetValue(ActionProperty, value ?? "");
+
+    public static string GetEvent(DependencyObject element) =>
+        (string?)element?.GetValue(EventProperty) ?? "";
+
+    public static void SetEvent(DependencyObject element, string value) =>
+        element?.SetValue(EventProperty, value ?? "");
+}

@@ -251,6 +251,10 @@ internal static class LinkWorker
                 CaptureBridge.OnRecordingFinished();
             else if (message.Method == LinkMethods.EventConfigChanged)
                 ConfigChangedHost.OnEvent(message);
+            else if (message.Method == UiXamlMethods.Event)
+                Features.UserUi.UiXamlBridge.HandleHostEvent(message);
+            else if (message.Method == UiXamlMethods.Closed)
+                Features.UserUi.UiXamlBridge.HandleHostClosed(message);
         }
         catch (Exception ex)
         {

@@ -67,6 +67,26 @@ StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
 - 子动作 ↔ 动作互转走 `SubActionTransfer`：只搬变量与步骤，变量方向一律 `local`，不搬 Id 与图片。
 - 落盘归宿主（`SubActionBridge` / `SubActionHost`），读各读各的。
 
+## 5.5 用户界面（`ui.xaml`）
+
+`Features/Units/Ui/UserXamlUnit.cs` + `Features/UserUi/`：用户写一段 XAML，窗口在**宿主**（asInvoker）
+渲染，事件逻辑回到**执行器**调用同一动作里的子动作。
+
+- 输入：`xaml`（Raw，根必须是 `<Window>`）、`data`（窗口键=变量名，一行一个或 JSON 对象；空 = 同名变量全部带入）、
+  `mode`（`wait` / `show` / `close`）、`key`（同键只留一扇，默认动作 Id）、`tickMs` / `tickAction`。
+- 输出：`result`（关窗时的整份窗口状态）、`closed`。
+- 事件属性：`lt:Att.Action="sub:print"`，默认按控件推断事件；要别的写 `lt:Att.Event="doubleclick"`
+  （支持 click / doubleclick / selectionchanged / textchanged / checked / unchecked / valuechanged /
+  loaded / keydown / keyup / drop / mousewheel）。
+- DSL 一条属性只做一件事：`close`、`close:key`、`sub:slug`、`set:key=value`。
+- 子动作只收它声明为 `input` 的键；同名状态自动传入，另注入 `uiControl` / `uiKind` / `uiValue` /
+  `uiIndex` / `uiFiles`（声明了才收得到）。`output` 变量合并回窗口状态并立即 `ui.window.patch`。
+- 链路：执行器 → 宿主 `ui.window.open` / `ui.window.close` / `ui.window.patch`；
+  宿主 → 执行器 `ui.window.event` / `ui.window.closed`。宿主没连上时**明确失败**，不降级。
+- 窗口都非模态；停止热键关窗并中止运行。等待窗口期间暂停 30 分钟运行上限（`ActionRunState.PauseDeadline`）。
+- XAML 只放行 WPF + `LTools.Features.UserUi` / `LTools.Ui`：拒绝 `x:Class` / `x:Code` / `x:Static` /
+  未知 `clr-namespace`；加载后按程序集再校验一遍可视树。主题资源在解析前注入窗口。
+
 ## 6. 校验
 
 `ActionValidator` 与引擎共用 `StepBody`（子步骤归属）与可见性判定。

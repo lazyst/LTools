@@ -76,6 +76,7 @@ internal static class SelfTestRunner
         TextWindowSuite.Register(cases);
         MarkdownSuite.Register(cases);
         JsonSuite.Register(cases);
+        UserUiSuite.Register(cases);
         ContractSuite.Register(cases);
         ProcessSuite.Register(cases);
         SettingsSearchSuite.Register(cases);

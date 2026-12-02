@@ -26,6 +26,7 @@ public static class BuiltInUnits
         // —— 界面 / 文本 ——
         registry.Register(new ToastUnit());
         registry.Register(new UserInputUnit());
+        registry.Register(new UserXamlUnit());
         registry.Register(new ConfirmUnit());
         registry.Register(new SelectUnit());
         registry.Register(new TextWindowUnit());

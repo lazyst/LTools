@@ -80,6 +80,7 @@
     <InternalsVisibleTo Include="RunConcurrencySmoke" />
     <!-- 运行指示器的冒烟（tests/IndicatorSmoke）：要往注册表里放一个假运行。 -->
     <InternalsVisibleTo Include="IndicatorSmoke" />
+    <InternalsVisibleTo Include="UserUiSmoke" />
   </ItemGroup>
 
   <ItemGroup>

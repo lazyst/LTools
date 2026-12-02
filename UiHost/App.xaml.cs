@@ -198,6 +198,7 @@ public partial class App : Application
             ProgramRunBridge.Attach(server);
             ActionEditBridge.Attach(server);
             MacroBridge.Attach(server);
+            Features.UserUi.UiXamlHost.Attach(server);
             ConfigChangedBridge.Attach(server);
             McpBridge.Attach(server);
             AppBridge.Attach(server);
@@ -230,6 +231,7 @@ public partial class App : Application
     private static Task<LinkMessage> HandleRequest(LinkChannel channel, LinkMessage request)
     {
         Task<LinkMessage>? handled = UiDialogHost.TryHandleAsync(request)
+            ?? Features.UserUi.UiXamlHost.TryHandleAsync(request)
             ?? DataHost.TryHandleAsync(request)
             ?? NoteHost.TryHandleAsync(request)
             ?? ActionHost.TryHandleAsync(request)
@@ -241,7 +243,13 @@ public partial class App : Application
     private void OnLinkClientChanged(bool connected)
     {
         AppLog.Info("UiHost", connected ? "主程序已连接" : "主程序已断开");
-        if (!connected) { _panelState = null; return; }
+        if (!connected)
+        {
+            _panelState = null;
+            // 执行器没了，窗口里的按钮再点也没人处理：全部收掉，别留一扇死窗口。
+            Features.UserUi.UiXamlHost.CloseAll("主程序断开");
+            return;
+        }
 
         // 新连上的客户端还不知道面板开着没 / 钉住没：整份补一次（内容没变时 PushPanelState 自己会跳过）。
         _panelState = null;
@@ -290,6 +298,12 @@ public partial class App : Application
 
     private void OnLinkEvent(LinkMessage message)
     {
+        if (message.Method == UiXamlMethods.Patch)
+        {
+            Features.UserUi.UiXamlHost.OnEvent(message);
+            return;
+        }
+
         switch (message.Method)
         {
             case LinkMethods.EventClientReady:

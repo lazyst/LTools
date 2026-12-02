@@ -337,6 +337,51 @@ public sealed class ActionEngine
         return resolver(id);
     }
 
+    /// <summary>
+    /// 直接跑一个子动作并把它声明为 <c>output</c> 的变量收成字典（界面事件用）。
+    /// </summary>
+    /// <remarks>
+    /// 复用 <see cref="RunSubAction"/> 的校验 / 深度限制 / 错误包装，不另写一套；
+    /// 调用方的「输出映射」在这里就是「输出变量名 → 同名变量」，跑完从作用域读回来。
+    /// </remarks>
+    internal Dictionary<string, Value> RunSubActionWithInputs(
+        ActionRunState state, string id, IReadOnlyDictionary<string, Value> inputs)
+    {
+        SubActionDef def = ResolveSubAction(state, id)
+            ?? throw new ActionException($"找不到子动作：{id}");
+
+        var outputs = def.Variables
+            .Where(v => v.Direction == VariableDirection.output)
+            .Select(v => (v.Key ?? "").Trim())
+            .Where(k => k.Length > 0)
+            .ToList();
+
+        var outMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string key in outputs) outMap[key] = key;
+
+        var scope = new VariableScope();
+        var caller = new StepContext(this, state, scope, new Step { Unit = "<ui-event>" }, outMap,
+            (key, value) =>
+            {
+                if (outMap.TryGetValue(key, out string? name)) scope.Set(name, value);
+            })
+        {
+            Path = "/ui",
+            Label = "界面事件",
+            Depth = 1,
+        };
+
+        var values = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase);
+        foreach (KeyValuePair<string, Value> pair in inputs) values[pair.Key] = pair.Value;
+        RunSubAction(caller, id, new StepArgs(values, values.Keys));
+
+        var result = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase);
+        foreach (string key in outputs)
+            if (scope.TryGetLocal(key, out Value? value) && value != null)
+                result[key] = value;
+        return result;
+    }
+
     /// <summary>调用一个子动作：新作用域、按输入变量名传值、输出按步骤的 out 映射写回。</summary>
     internal void RunSubAction(StepContext caller, string id, StepArgs args)
     {
