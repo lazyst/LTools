@@ -141,7 +141,8 @@
         <Setter Property="ItemsPanel">
             <Setter.Value>
                 <ItemsPanelTemplate>
-                    <StackPanel Orientation="Horizontal"/>
+                    <!-- 等分整条宽度：控制比文字宽时不该在右边留一截空底。 -->
+                    <UniformGrid Rows="1"/>
                 </ItemsPanelTemplate>
             </Setter.Value>
         </Setter>
@@ -150,6 +151,7 @@
                 <Style TargetType="ListBoxItem">
                     <Setter Property="Padding" Value="10,4"/>
                     <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+                    <Setter Property="HorizontalContentAlignment" Value="Center"/>
                     <Setter Property="Template">
                         <Setter.Value>
                             <ControlTemplate TargetType="ListBoxItem">
