@@ -828,6 +828,8 @@ public partial class CaptureOverlayWindow
 
                 _scroll.Finish();       // 收尾（固定条已经算在 Extent 里，重复调用无害）
                 image = _scroll.Render();
+                AppLog.Info("CapturePro.Scroll",
+                    $"编辑/切图出口 {exit}：成品 {image.PixelWidth}×{image.PixelHeight}（画布 {_scroll.OutputWidth}×{_scroll.OutputHeight}）");
             }
         }
         catch (Exception ex)

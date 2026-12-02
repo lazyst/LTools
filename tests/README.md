@@ -48,6 +48,7 @@ dotnet run --no-build -- behavior     # 只跑一段（改哪块跑哪段）
 | `smart` | 智能选区：悬停预选 / 滚轮换层 / Tab 切整窗 / 单击确认 / 手框 / 右键退出（命中路径用 `SnapProbe.Pin` 注入，不依赖真实 UIA） |
 | `historydisplay` | 采集历史轮播：底图落盘 / 每块屏裁图 / 卡片与大图翻张 / 重新编辑还原选区·外观·标注·撤销栈 |
 | `split` / `collage` / `collagepdf` | 切图 / 拼图 / 拼图 PDF |
+| `scrolledit` | 长截图小面板的「编辑」（笔）：交出的图 = 整张长图 / 编辑窗底图 = 长图 / 1920×4000 整张都画进视口（画布元素 = 视口、缩放走 `CaptureCanvas.View`） |
 | `history` / `hidetotop` / `pinocr` / `clipboardmeta` | 采集历史 / 贴图收顶部 / 贴图识别 / 剪贴板元数据 |
 | `pinmanager` | 贴图管理页：左栏分组（来自 pins.json，含已关闭）/ 日期快捷档 / 来源筛选 / 批量贴回与混组置灰 / 删除 / 分页 |
 | `pinmenu` | 贴图右键菜单的「点外关闭」：菜单开着时状态推给执行器 / 点菜单里不关 / 点贴图本体上关 / 菜单被别的窗口压住时也能关 |

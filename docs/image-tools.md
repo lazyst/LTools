@@ -25,6 +25,10 @@
   用户拖过就保持，双击工具条空白复位），缩放条贴底居中。
 - 「平移」是编辑窗专属的第 0 格，只在这个模式建；勾平移或换绘图工具都退出裁剪模式。
 - 坐标是图像像素；命中容差按缩放折算（`Slop(dips) = dips / max(0.05, zoom)`），空心形状只命中描边。
+- 镜头（缩放 / 平移）走 `CaptureCanvas.View`：**画布元素恒为视口大小**，绘制时推一个矩阵。
+  别把元素撑成图片尺寸再套 `RenderTransform`——WPF 会把这种超大可视层裁掉一大块，
+  长截图（1920×4000）在编辑窗里只剩中间一小段，看着像「只交了一屏」。裁剪 / 撤销 / 改窗口尺寸
+  之后都要重设元素尺寸（`ResizeCanvasToViewport`）。
 - 标注构造只走 `MarkFactory`（与覆盖层同一份）。
 - 文字就地编辑；裁剪在 `.Crop.cs`；导出在 `.Export.cs`。
 - 「识别」把整张底图（不带标注）交给统一结果窗；「自动打码」复用覆盖层的 `AutoFilter*`，
@@ -87,4 +91,4 @@ PDF 与图片导出共用 `CaptureSave` / `ExportSettings` / `ExportNames`。
 - 改 `ImageEditWindow` 时注意 `x:Name="Canvas"` 会遮住 `Canvas` 类型（写全 `System.Windows.Controls.Canvas.…`），
   `ToolStyle` 的字段名 `Style` 会隐藏 `FrameworkElement.Style`（编辑窗里叫 `CurrentStyle`）。
 - 验证：`--selftest --filter capturePro` + `tests/CaptureOverlaySmoke` 的 `split` / `collage` / `collagepdf` /
-  `result` / `export` 段。
+  `result` / `export` / `scrolledit` 段。

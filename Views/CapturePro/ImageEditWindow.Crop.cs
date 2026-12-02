@@ -50,8 +50,7 @@ public partial class ImageEditWindow
         if (cropped)
         {
             Canvas.Document = _doc.Doc;
-            Canvas.Width = _doc.Width;
-            Canvas.Height = _doc.Height;
+            ResizeCanvasToViewport();
             SelectMark(-1);
             Canvas.InvalidateVisual();
             KeepCameraAfterResize();

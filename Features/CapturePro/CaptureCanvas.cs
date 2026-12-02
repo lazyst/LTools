@@ -183,8 +183,20 @@ internal sealed class CaptureCanvas : FrameworkElement
     /// <summary>
     /// 画布 → 窗口 DIP 的视图矩阵（全屏画布的缩放 / 平移）。
     /// 默认 <see cref="Matrix.Identity"/> = 截图覆盖层那种 1:1 平铺，行为完全不变。
+    /// 换矩阵时元素本身不用改尺寸：绘制时推这个矩阵，元素保持视口大小。
     /// </summary>
-    public Matrix View { get; set; } = Matrix.Identity;
+    public Matrix View
+    {
+        get => _view;
+        set
+        {
+            if (value == _view) return;
+            _view = value;
+            InvalidateVisual();
+        }
+    }
+
+    private Matrix _view = Matrix.Identity;
 
     /// <summary>
     /// 换掉传给标注渲染器的「画布矩形」：水印平铺范围 / 聚光压暗范围按它算。

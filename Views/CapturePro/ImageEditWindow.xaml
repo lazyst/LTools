@@ -107,14 +107,10 @@
               PreviewMouseMove="Surface_MouseMove"
               MouseLeave="Surface_MouseLeave">
 
+            <!-- 镜头不在 XAML 上：缩放 / 平移由 CaptureCanvas.View 在绘制时推矩阵，
+                 元素本身恒为视口大小（撑成图片尺寸会被 WPF 裁掉一大块，长截图只剩一段）。 -->
             <Grid x:Name="ContentHost" HorizontalAlignment="Left" VerticalAlignment="Top"
-                  RenderTransformOrigin="0,0" IsHitTestVisible="False">
-                <Grid.RenderTransform>
-                    <TransformGroup>
-                        <ScaleTransform x:Name="ZoomScale" ScaleX="1" ScaleY="1"/>
-                        <TranslateTransform x:Name="PanOffset"/>
-                    </TransformGroup>
-                </Grid.RenderTransform>
+                  IsHitTestVisible="False">
                 <cap:CaptureCanvas x:Name="Canvas" IsHitTestVisible="False"
                                    ShowSelectionChrome="False"/>
             </Grid>

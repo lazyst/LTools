@@ -329,6 +329,9 @@ internal static class CaptureSession
         if (scrollExit != CaptureOverlayWindow.ScrollExit.Copy)
         {
             string name = $"长截图 {DateTime.Now:HHmmss}";
+            AppLog.Info("CapturePro.Scroll",
+                $"长截图出口 {scrollExit}：交给窗口的图 {result.Image.PixelWidth}×{result.Image.PixelHeight}，" +
+                $"选区 {result.Area.X},{result.Area.Y} {result.Area.Width}×{result.Area.Height}，完成方式 {finish}");
             if (scrollExit == CaptureOverlayWindow.ScrollExit.Edit)
                 ImageEditSession.OpenImage(result.Image, name);
             else

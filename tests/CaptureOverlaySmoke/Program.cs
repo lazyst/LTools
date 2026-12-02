@@ -472,6 +472,13 @@ internal static partial class Program
             return _failed == 0 ? 0 : 1;
         }
 
+        if (_only == "scrolledit")
+        {
+            ScrollEditSection();
+            Console.WriteLine(_failed == 0 ? "scrolledit-only：通过" : $"scrolledit-only：{_failed} 项失败");
+            return _failed == 0 ? 0 : 1;
+        }
+
         if (_only == "selectionexport")
         {
             SelectionExportSection();
@@ -717,6 +724,9 @@ internal static partial class Program
 
         // ============ 长截图（合成帧驱动，不滚真桌面） ============
         Scroll();
+
+        // ============ 长截图面板「编辑」：整张长图交给图片编辑窗 ============
+        ScrollEditSection();
 
         // ============ 屏幕选字 ============
         TextSelect();
@@ -2645,6 +2655,152 @@ internal static partial class Program
         Check(!(bool)fields.GetField("_scrollMode", Private)!.GetValue(window)!, "放弃后回到普通框选");
         Check(toolbar is { Visibility: Visibility.Visible }, "回到框选后工具栏又出来");
         window.Close();
+    }
+
+    /// <summary>
+    /// 长截图小面板上的「编辑」（笔）：点下去必须把**整张长图**交给图片编辑窗——
+    /// 不是第一屏、也不是拼接前那张冻结画面。这里走真覆盖层 + 真 ScrollStitch + 真编辑窗。
+    /// </summary>
+    private static void ScrollEditSection()
+    {
+        const int width = 200, viewHeight = 300, step = 100, steps = 6;
+        int product = viewHeight + steps * step;
+        // 4×4 一块的哈希纹理：每一块都不同（渐变页每 256 行一循环，原生引擎会当成重复内容）
+        var page = NewTexturedPage(width, product, seed: 21);
+
+        var asm = typeof(CaptureOverlayWindow).Assembly;
+        // 走工厂：DLL 在就用 Snow Shot 原生引擎，不在退回 C# 实现（两种都要能交出整张长图）
+        var factory = asm.GetType("LTools.Features.CapturePro.ScrollStitchFactory")!;
+        var axisType = asm.GetType("LTools.Features.CapturePro.StitchAxis")!;
+        var stitch = factory.GetMethod("Create",
+            BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!
+            .Invoke(null, new[] { Enum.Parse(axisType, "Vertical") })!;
+        var stitchType = stitch.GetType();
+        stitchType.GetMethod("Start")!.Invoke(stitch, new object[] { View(page, 0, viewHeight) });
+        for (int i = 1; i <= steps; i++)
+            stitchType.GetMethod("Append")!.Invoke(stitch, new object[] { View(page, i * step, viewHeight) });
+
+        var shot = BuildShot(1600, 900);
+        var window = NewOverlay(shot, new System.Drawing.Rectangle(0, 0, 1600, 900));
+        window.Show();
+        Pump(window);
+
+        var sel = new Rect(200, 150, 400, 300);
+        SetSelection(window, sel);
+        Pump(window);
+
+        var fields = typeof(CaptureOverlayWindow);
+        fields.GetField("_scrollMode", Private)!.SetValue(window, true);
+        fields.GetField("_scrollRect", Private)!.SetValue(window, sel);
+        fields.GetField("_scrollWidth", Private)!.SetValue(window, width);
+        fields.GetField("_scrollHeight", Private)!.SetValue(window, product);
+        fields.GetField("_scrollShown", Private)!.SetValue(window, product);
+        fields.GetField("_scrollView", Private)!.SetValue(window, viewHeight);
+        fields.GetField("_scrollReady", Private)!.SetValue(window, true);
+        fields.GetField("_scroll", Private)!.SetValue(window, stitch);
+        Invoke(window, "ApplyScrollChrome");
+        Pump(window);
+
+        // 点面板上的笔：出口是「编辑」，成品必须是整张长图
+        ((Button)Field(window, "ScrollEditBtn")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Pump(window);
+
+        var after = window.GetType()
+            .GetProperty("ScrollAfter", BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance)!
+            .GetValue(window)!;
+        Check(after.ToString() == "Edit", "笔按钮：出口是「编辑」（ScrollAfter = Edit）");
+
+        if (window.ResultImage is not { } image)
+        {
+            Check(false, "笔按钮没交出成品图");
+            return;
+        }
+
+        Check(image.PixelWidth == width && image.PixelHeight == product,
+            $"笔按钮交出的是整张长图（{width} × {product}，实际 {image.PixelWidth} × {image.PixelHeight}）");
+
+        // 编辑窗真的吃得下这张长图：底图 = 长图，信息行报同一个尺寸
+        var edit = new ImageEditWindow();
+        edit.Show();
+        Pump(edit);
+        edit.PresentImage(image, "长截图 probe", null);
+        Pump(edit);
+
+        var doc = Field(edit, "_doc")!;
+        var docImage = (BitmapSource?)doc.GetType().GetProperty("Image")!.GetValue(doc);
+        Check(docImage != null && docImage.PixelWidth == width && docImage.PixelHeight == product,
+            $"编辑窗里的底图 = 整张长图（实际 {docImage?.PixelWidth} × {docImage?.PixelHeight}）");
+        var info = (TextBlock)Field(edit, "InfoText")!;
+        Check(info.Text.Contains($"× {product}"), "信息行报长图尺寸：" + info.Text);
+        Save(Render(edit), Path.Combine(_outDir, "scroll-edit.png"));
+
+        // 真机尺寸：1920 宽 × 4000 高的长图（用户报的就是「只有第一屏」）。
+        // 按真实路径来：**新开一个编辑窗**再装图，不是往已有窗口里塞第二张。
+        edit.Close();
+        var fresh = new ImageEditWindow();
+        fresh.Show();
+        Pump(fresh);
+        var narrow = (TextBlock)Field(fresh, "InfoText")!;
+
+        const int bigH = 4000;
+        var big = NewBandedPage(1920, bigH);
+        fresh.PresentImage(big, "长截图 big", null);
+        Pump(fresh);
+        // 大图要等 WPF 把布局 / 渲染走完几轮再看，否则量到的是半成品
+        for (int i = 0; i < 6; i++) { Thread.Sleep(80); Pump(fresh); }
+
+        var freshDoc = Field(fresh, "_doc")!;
+        var bigImage = (BitmapSource?)freshDoc.GetType().GetProperty("Image")!.GetValue(freshDoc);
+        Check(bigImage != null && bigImage.PixelWidth == 1920 && bigImage.PixelHeight == bigH,
+            $"编辑窗吃得下 1920 × {bigH}（实际 {bigImage?.PixelWidth} × {bigImage?.PixelHeight}）");
+        Check(narrow.Text.Contains($"1920 × {bigH}"), $"信息行报 1920 × {bigH}：" + narrow.Text);
+
+        // 画面必须**整张**画出来：元素保持视口大小，缩放走画布自己的 View
+        // （以前把元素撑成图片尺寸再套 RenderTransform，WPF 会把超大层裁掉一大块，
+        //   长截图在编辑窗里只画出中间一小段 —— 用户看到的就是「只有第一屏」）。
+        var canvas = (FrameworkElement)Field(fresh, "Canvas")!;
+        var surface = (FrameworkElement)Field(fresh, "Surface")!;
+        Check(Math.Abs(canvas.ActualWidth - surface.ActualWidth) < 1
+              && Math.Abs(canvas.ActualHeight - surface.ActualHeight) < 1,
+            $"画布元素 = 视口大小（{canvas.ActualWidth:0} × {canvas.ActualHeight:0}）");
+        var view = (Matrix)canvas.GetType().GetProperty("View")!.GetValue(canvas)!;
+        var zoom = (double)fresh.GetType().GetField("_zoom", Private)!.GetValue(fresh)!;
+        Check(Math.Abs(view.M11 - zoom) < 1e-6 && Math.Abs(view.M22 - zoom) < 1e-6,
+            $"画的缩放 = 镜头缩放（View {view.M11:0.###} vs {zoom:0.###}）");
+
+        // 整张图落在视口里：zoom 是「适应窗口」算出来的，图宽 × zoom 不能超过视口
+        Check(1920 * view.M11 <= surface.ActualWidth + 1 && bigH * view.M22 <= surface.ActualHeight + 1,
+            $"整张图装得进视口（{1920 * view.M11:0} × {bigH * view.M22:0}）");
+
+        // 逐条带抽检「画出来的画面」：8 条带的中心都得是对色。
+        // 只量元素尺寸挡不住「画了一半」——这一条才是用户看到的那张图。
+        var rendered = Render(fresh);
+        var surfaceOrigin = surface.TranslatePoint(new Point(0, 0), (UIElement)fresh.Content);
+        var palette = new (byte R, byte G, byte B)[]
+        {
+            (220, 40, 40), (230, 140, 30), (220, 210, 40), (60, 180, 60),
+            (40, 190, 190), (40, 90, 220), (150, 60, 210), (220, 60, 160),
+        };
+        int painted = 0;
+        var pixel = new byte[4];
+        for (int i = 0; i < palette.Length; i++)
+        {
+            int x = (int)Math.Round(surfaceOrigin.X + view.OffsetX + 480 * view.M11);
+            int y = (int)Math.Round(surfaceOrigin.Y + view.OffsetY
+                + (i + 0.5) * bigH / palette.Length * view.M22);
+            // 落在窗口外的采样点 = 这条带没画出来（旧画法整张只画了一角，点全在窗口外）
+            if (x < 0 || y < 0 || x >= rendered.PixelWidth || y >= rendered.PixelHeight) continue;
+            rendered.CopyPixels(new Int32Rect(x, y, 1, 1), pixel, 4, 0);
+            if (Math.Abs(pixel[2] - palette[i].R) <= 12
+                && Math.Abs(pixel[1] - palette[i].G) <= 12
+                && Math.Abs(pixel[0] - palette[i].B) <= 12)
+                painted++;
+        }
+        Check(painted == palette.Length,
+            $"整张图都画出来了（{painted}/{palette.Length} 条带对色）");
+
+        Save(rendered, Path.Combine(_outDir, "scroll-edit-big.png"));
+        fresh.Close();
     }
 
     /// <summary>
@@ -6154,7 +6310,8 @@ internal static partial class Program
         var infoText = (TextBlock)Field(window, "InfoText");
         var zoomText = (TextBlock)Field(window, "ZoomText");
         var notice = (TextBlock)Field(window, "NoticeText");
-        var zoomScale = (ScaleTransform)Field(window, "ZoomScale");
+        // 镜头现在是画布自己的 View（元素保持视口大小），缩放从 _zoom 读
+        double CamZoom() => (double)Field(window, "_zoom");
         var surface = (UIElement)Field(window, "Surface");
         var cropLayer = Field(window, "CropLayer");
         var toolbar = Field(window, "Toolbar");
@@ -6195,23 +6352,23 @@ internal static partial class Program
         Check(zoomText.Text.EndsWith("%"), "缩放读数带百分号：" + zoomText.Text);
 
         double dpi = (double)Field(window, "_dpi");
-        double fitZoom = zoomScale.ScaleX;
+        double fitZoom = CamZoom();
         Check(fitZoom > 1, $"小图按适应窗口放大（{zoomText.Text}）");
 
         // ---- 100% = 1 图像像素对 1 物理像素 ----
         actualBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Pump(window);
-        Check(Math.Abs(zoomScale.ScaleX * dpi - 1) < 0.02,
-            $"100% 时 1 图像像素 = 1 物理像素（缩放 {zoomScale.ScaleX:0.###} × DPI {dpi:0.##}）");
+        Check(Math.Abs(CamZoom() * dpi - 1) < 0.02,
+            $"100% 时 1 图像像素 = 1 物理像素（缩放 {CamZoom():0.###} × DPI {dpi:0.##}）");
 
         // ---- 滚轮缩放（以光标为锚，一格 1.15 倍）----
-        double before = zoomScale.ScaleX;
+        double before = CamZoom();
         Wheel(surface, 120);
         Pump(window);
-        Check(zoomScale.ScaleX > before + 1e-6, $"滚轮向上放大（{before:0.###} → {zoomScale.ScaleX:0.###}）");
+        Check(CamZoom() > before + 1e-6, $"滚轮向上放大（{before:0.###} → {CamZoom():0.###}）");
         Wheel(surface, -120);
         Pump(window);
-        Check(Math.Abs(zoomScale.ScaleX - before) < 1e-6, "滚轮向下缩回原比例");
+        Check(Math.Abs(CamZoom() - before) < 1e-6, "滚轮向下缩回原比例");
 
         // ---- 裁剪行：悬停导引线 / 红带 / 「N px」----
         cropRowsBtn.IsChecked = true;
@@ -6229,9 +6386,9 @@ internal static partial class Program
         var strip = (Rect)cropLayer.GetType().GetProperty("Strip")!.GetValue(cropLayer)!;
         int stripPixels = (int)cropLayer.GetType().GetProperty("Pixels")!.GetValue(cropLayer)!;
         Check(stripPixels == 40, $"条带报 40 px（实际 {stripPixels}）");
-        Check(Math.Abs(strip.Height - 40 * zoomScale.ScaleX) < 1.5,
+        Check(Math.Abs(strip.Height - 40 * CamZoom()) < 1.5,
             $"红带高度 = 40 图像像素 × 缩放（{strip.Height:0.#} DIP）");
-        Check(strip.Width > 0 && Math.Abs(strip.Width - 320 * zoomScale.ScaleX) < 1.5,
+        Check(strip.Width > 0 && Math.Abs(strip.Width - 320 * CamZoom()) < 1.5,
             "红带横跨整张图");
         Save(CropElement(window, (FrameworkElement)cropLayer),
             Path.Combine(dir, "crop-strip.png"));
@@ -10400,6 +10557,71 @@ internal static partial class Program
                 pixels[i] = (byte)((y * 7) & 0xFF);
                 pixels[i + 1] = (byte)((x * 11 + y * 3) & 0xFF);
                 pixels[i + 2] = (byte)((y * 13) & 0xFF);
+                pixels[i + 3] = 0xFF;
+            }
+        }
+
+        var image = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, pixels, stride);
+        image.Freeze();
+        return image;
+    }
+
+    /// <summary>8 条彩色横带 + 黑框：一眼看出编辑窗是「整张缩进去」还是「只画了一角」。</summary>
+    private static BitmapSource NewBandedPage(int width, int height)
+    {
+        int stride = width * 4;
+        var pixels = new byte[stride * height];
+        var colors = new (byte R, byte G, byte B)[]
+        {
+            (220, 40, 40), (230, 140, 30), (220, 210, 40), (60, 180, 60),
+            (40, 190, 190), (40, 90, 220), (150, 60, 210), (220, 60, 160),
+        };
+
+        for (int y = 0; y < height; y++)
+        {
+            int band = Math.Min(colors.Length - 1, y * colors.Length / height);
+            var color = colors[band];
+            bool frame = y < 12 || y >= height - 12;
+            for (int x = 0; x < width; x++)
+            {
+                int i = y * stride + x * 4;
+                bool edge = frame || x < 12 || x >= width - 12;
+                // Bgra32：内存里是 B、G、R、A（元组里写的是人看的 R、G、B）
+                pixels[i] = edge ? (byte)0 : color.B;
+                pixels[i + 1] = edge ? (byte)0 : color.G;
+                pixels[i + 2] = edge ? (byte)0 : color.R;
+                pixels[i + 3] = 0xFF;
+            }
+        }
+
+        var image = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, pixels, stride);
+        image.Freeze();
+        return image;
+    }
+
+    /// <summary>
+    /// 合成一页「有唯一纹理」的整页：每 4×4 像素一块，灰度由 (x/4, y/4, seed) 的哈希决定。
+    /// 与 Snow Shot 自带夹具（<c>stitcher_cache_tests.rs</c> 的 texture）同一个做法——
+    /// 渐变 / 条纹页每 256 行一循环，原生引擎会认成重复内容。
+    /// </summary>
+    private static BitmapSource NewTexturedPage(int width, int height, int seed)
+    {
+        int stride = width * 4;
+        var pixels = new byte[stride * height];
+
+        for (int y = 0; y < height; y++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                uint hash = (uint)((x / 4) * 0xc2b2ae35) ^ (uint)((y / 4) * 0x27d4eb2d) ^ (uint)seed;
+                hash ^= hash >> 16;
+                hash *= 0x7feb352d;
+                byte gray = (byte)(hash >> 24);
+
+                int i = y * stride + x * 4;
+                pixels[i] = gray;
+                pixels[i + 1] = gray;
+                pixels[i + 2] = gray;
                 pixels[i + 3] = 0xFF;
             }
         }

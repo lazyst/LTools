@@ -84,6 +84,7 @@ public partial class ImageEditWindow : Window
         Loaded += Window_Loaded;
         SizeChanged += (_, _) =>
         {
+            ResizeCanvasToViewport();
             ClampOffset();
             ApplyCamera();
             PlaceOverlay();
@@ -186,10 +187,12 @@ public partial class ImageEditWindow : Window
         _doc.Load(image, fileName ?? "", sourcePath);
         _applying = false;
 
+        AppLog.Info("ImageEditWindow.PresentImage",
+            $"打开图片：{image.PixelWidth}×{image.PixelHeight}（{fileName}）");
+
         Canvas.Document = _doc.Doc;
-        Canvas.Width = image.PixelWidth;
-        Canvas.Height = image.PixelHeight;
         Canvas.ShowSelectionChrome = false;
+        ResizeCanvasToViewport();
 
         _fitted = false;
         EmptyState.Visibility = Visibility.Collapsed;
@@ -279,16 +282,31 @@ public partial class ImageEditWindow : Window
 
     private void ApplyCamera()
     {
-        ZoomScale.ScaleX = _zoom;
-        ZoomScale.ScaleY = _zoom;
-        PanOffset.X = _offset.X;
-        PanOffset.Y = _offset.Y;
+        // 镜头交给画布自己的 View（绘制时推一个矩阵），元素本身保持**视口大小**：
+        // 把元素撑成图片尺寸（长截图动辄 1920×4000）再套 RenderTransform，WPF 会把这种
+        // 超大可视层的渲染裁掉一大块——编辑窗里只画出中间一小段，就是用户报的「只有第一屏」。
+        Canvas.View = new Matrix(_zoom, 0, 0, _zoom, _offset.X, _offset.Y);
 
         UpdateCropLayer();
         UpdateChrome();
 
         // 就地输入框跟着镜头走（缩放 / 平移时用户可能正在打字）
         if (_textEditing) PlaceTextEntry(_textOrigin);
+    }
+
+    /// <summary>
+    /// 画布元素 = 视口大小（图片尺寸不参与元素的布局），缩放 / 平移由
+    /// <see cref="CaptureCanvas.View"/> 在绘制里完成。
+    /// </summary>
+    private void ResizeCanvasToViewport()
+    {
+        if (Surface.ActualWidth < 1 || Surface.ActualHeight < 1) return;
+
+        Canvas.Width = Surface.ActualWidth;
+        Canvas.Height = Surface.ActualHeight;
+        ContentHost.Width = Surface.ActualWidth;
+        ContentHost.Height = Surface.ActualHeight;
+        Canvas.InvalidateMeasure();
     }
 
     /// <summary>把内容夹在视口里：比视口小就居中，比视口大就不许露出空白。</summary>
@@ -603,10 +621,7 @@ public partial class ImageEditWindow : Window
         Canvas.Document = _doc.Doc;
 
         if (_doc.HasImage)
-        {
-            Canvas.Width = _doc.Width;
-            Canvas.Height = _doc.Height;
-        }
+            ResizeCanvasToViewport();
 
         // 选中项可能被删掉 / 撤销掉了，按现存下标重新收一遍
         SelectMarks(_selected.ToArray());
