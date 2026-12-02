@@ -43,6 +43,7 @@ dotnet run --no-build -- <段名>     # 只跑一段
 | `MacroPlaybackSmoke` | 键鼠回放内容与设置初值（真注入 + 真钩子） |
 | `MouseDragSmoke` | `dragTo` / `drag` 与拖动取值器 |
 | `RunConcurrencySmoke` / `IndicatorSmoke` | 并发运行 / 运行指示器 |
+| `UiGallery` | UiKit 组件外观 / 主题 / 分段等分（出 PNG，不进 CI） |
 | `LinkSmoke` | 链路握手 / 请求 / 事件 / 面板命令 / 交互回传 |
 | `TextWindowSmoke` | 文本窗口置前 / 最小化 / 居中兜底 |
 | `TableSmoke` / `FindTargetsSmoke` | 表格识别 / 多目标定位 |

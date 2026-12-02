@@ -200,6 +200,17 @@ dotnet run                                # 39 条，约 10 秒
 托盘提示随后台运行数变化、运行历史按 `runId` 分开记（同名副本可区分）。
 钩子 / 前台 / 指示器的点击行为只能真机验（见 `docs/runtime.md`）。
 
+### `UiGallery`（UiKit 视觉画廊：真实组件离屏出图）
+
+```powershell
+cd tests\UiGallery
+dotnet run                                # 4 条断言 + PNG，约 1 秒
+```
+
+用真实的 `LTools.UiKit` + `Modern.xaml` 渲染整张画廊，输出 `%TEMP%\opencode\ui-gallery\ui-kit.png`。
+改组件模板 / 主题 token 后肉眼看一眼；同时回归 `Segmented` 每段等宽并铺满整条、
+不带 `Style` 的 `Button` 必须走主题（透明底，不是 WPF 默认灰）。
+
 ### `IndicatorSmoke`（运行指示器：没有运行时收起 / 恢复不留空条）
 
 ```powershell
