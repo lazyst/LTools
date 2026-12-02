@@ -185,7 +185,7 @@ public partial class CaptureOverlayWindow
         // 智能选区预选态：光标就是「十字 + 单击确认」，不该出现缩放 / 移动的箭头
         if (SmartPreviewActive)
         {
-            Cursor = Cursors.Cross;
+            Cursor = CrossCursor;
             return;
         }
 
@@ -196,14 +196,14 @@ public partial class CaptureOverlayWindow
         if (_moveMode)
         {
             bool overSelection = IsValid(_sel) && SelectionSet.Contains(_regions, p, _selStyle.CornerRadius);
-            Cursor = CanDragFrameHandle(hit) || overSelection ? Cursors.SizeAll : Cursors.Cross;
+            Cursor = CanDragFrameHandle(hit) || overSelection ? Cursors.SizeAll : CrossCursor;
             return;
         }
 
         // 选中标注的把手比框选的边更「当前」：先把光标摆对，不然看不出能拉
         if (markHit is not (FrameHandle.None or FrameHandle.Move))
         {
-            Cursor = FrameCursors.For(markHit, Cursors.Cross, Cursors.SizeAll);
+            Cursor = FrameCursors.For(markHit, CrossCursor, Cursors.SizeAll);
             return;
         }
 
@@ -221,7 +221,7 @@ public partial class CaptureOverlayWindow
         // 走到边上还是十字，看不出那里能拉伸。关掉「快速选择修改」时非「选择」工具不给抓。
         if (CanDragFrameHandle(hit))
         {
-            Cursor = FrameCursors.For(hit, Cursors.Cross, Cursors.SizeAll);
+            Cursor = FrameCursors.For(hit, CrossCursor, Cursors.SizeAll);
             return;
         }
 
@@ -231,10 +231,10 @@ public partial class CaptureOverlayWindow
             // 单块矩形 + 选择工具：外面那圈阴影也是「挪整块」的抓手（见 SelectionSet.MovesOnOutsideDrag），
             // 光标跟着说清楚——否则用户只会看到箭头，不知道那里能拖
             CaptureTool.Select when SelectionSet.MovesOnOutsideDrag(_regions, true, false, false) => Cursors.SizeAll,
-            CaptureTool.Select when !IsValid(_sel) => Cursors.Cross,
+            CaptureTool.Select when !IsValid(_sel) => CrossCursor,
             CaptureTool.Select => _doc.HitTest(p, MarkHitSlop) >= 0 ? Cursors.SizeAll : Cursors.Arrow,
             CaptureTool.Text => Cursors.IBeam,
-            _ => Cursors.Cross,
+            _ => CrossCursor,
         };
     }
 }

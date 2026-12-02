@@ -4,7 +4,7 @@
         xmlns:views="clr-namespace:LTools.Views"
         Title="屏幕选字" WindowStyle="None" ResizeMode="NoResize"
         ShowInTaskbar="False" Topmost="True" WindowStartupLocation="Manual"
-        Background="#0B0B0E" Cursor="Cross" UseLayoutRounding="True"
+        Background="#0B0B0E" UseLayoutRounding="True"
         SnapsToDevicePixels="True" Focusable="True"
         PreviewKeyDown="Window_KeyDown"
         PreviewMouseMove="Window_MouseMove"

@@ -41,7 +41,7 @@ public partial class GlobalCanvasWindow
         CancelGesture();
 
         _pickerSampling = true;
-        Surface.Cursor = Cursors.Cross;
+        Surface.Cursor = CrossCursor;
 
         // 抓桌面时先把自己隐掉：Opacity 0 立刻生效（Render 优先级），抓完原样恢复
         double saved = Opacity;

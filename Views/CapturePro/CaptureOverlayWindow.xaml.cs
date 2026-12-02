@@ -210,6 +210,10 @@ public partial class CaptureOverlayWindow : Window
         PinToMonitor();
         SyncDocumentScale();
 
+        // 十字准星要按**这块屏**的缩放烘（PinToMonitor 之后才知道 DPI），
+        // 不能等第一次 MouseMove：鼠标一进覆盖层就得看得见。
+        Cursor = CrossCursor;
+
         // 覆盖层在宿主里弹（截图热键 / 参数框选），宿主平时不在前台：只 Activate() 会被
         // 前台锁压回去，Esc / 键盘快捷键要按两次才有反应。Topmost 保证画面本来就在最前，
         // 这里要的是键盘焦点——走 WindowFront 真抢一次。

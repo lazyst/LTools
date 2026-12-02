@@ -609,11 +609,14 @@ public partial class GlobalCanvasWindow
     /// <summary>命中容差：屏幕上的手感保持不变（除以缩放）。</summary>
     private double Slop(double dips) => dips / Math.Max(0.05, _zoom);
 
+    /// <summary>画布也是暗底：十字用自绘的那张（白线 + 黑描边），系统纯黑十字看不见。</summary>
+    private Cursor CrossCursor => CaptureCrossCursor.Get(Surface);
+
     private void UpdateCanvasCursor()
     {
         Surface.Cursor = _tool == CaptureTool.Text ? Cursors.IBeam
             : _tool is CaptureTool.Select ? Cursors.Arrow
-            : ToolCatalog.WantsCrossCursor(_tool) ? Cursors.Cross
+            : ToolCatalog.WantsCrossCursor(_tool) ? CrossCursor
             : Cursors.Arrow;
     }
 

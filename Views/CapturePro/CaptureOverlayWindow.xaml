@@ -6,7 +6,7 @@
         xmlns:cp="clr-namespace:LTools.Views.CapturePro"
         Title="截图" WindowStyle="None" ResizeMode="NoResize"
         ShowInTaskbar="False" Topmost="True" WindowStartupLocation="Manual"
-        AllowsTransparency="True" Background="Transparent" Cursor="Cross" UseLayoutRounding="True"
+        AllowsTransparency="True" Background="Transparent" UseLayoutRounding="True"
         SnapsToDevicePixels="True" Focusable="True"
         PreviewKeyDown="Window_KeyDown"
         PreviewKeyUp="Window_KeyUp"

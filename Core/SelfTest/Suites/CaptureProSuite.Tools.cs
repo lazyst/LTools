@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Threading;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using LTools.Features;
@@ -124,6 +125,28 @@ internal static partial class CaptureProSuite
         Check.False(ToolCatalog.WantsCrossCursor(CaptureTool.Select), "选择用箭头");
         Check.False(ToolCatalog.WantsCrossCursor(CaptureTool.Text), "文字用 I 形");
         Check.True(ToolCatalog.WantsCrossCursor(CaptureTool.Shape), "形状用十字");
+
+        // 十字准星是自绘的（白线 + 黑描边）：系统 `Cursors.Cross` 是纯黑细十字，
+        // 压在选区外那层 50% 的压暗蒙层上就看不见了（照上游的 crosshair 图）
+        {
+            var art = CaptureCrossCursor.Artwork(32);
+            int At(int x, int y) => (y * 32 + x) * 4;
+
+            Check.Equal((byte)0xFF, art[At(16, 16)], "准星中心是白的");
+            Check.Equal((byte)0xFF, art[At(15, 16)], "准星横线是白的");
+            Check.Equal((byte)0xFF, art[At(16, 15)], "准星竖线是白的");
+            Check.Equal((byte)0x00, art[At(15, 15)], "白线外面一圈是黑的（亮底也看得见）");
+            Check.Equal((byte)0x00, art[At(1, 1) + 3], "准星四角透明");
+            Check.Equal((byte)0xFF, art[At(0, 16) + 3], "准星横线通到边上（整根，不是短十字）");
+
+            Check.True(CaptureCrossCursor.IsCustom(CaptureCrossCursor.Get(1.25)),
+                "按缩放烘出来的光标是可用的位图光标");
+            Check.True(ReferenceEquals(CaptureCrossCursor.Get(1.25), CaptureCrossCursor.Get(1.25)),
+                "同一档缩放只烘一张");
+            Check.False(ReferenceEquals(CaptureCrossCursor.Get(1d), CaptureCrossCursor.Get(1.25)),
+                "不同缩放各一张（Windows 光标是物理像素）");
+            Check.False(CaptureCrossCursor.IsCustom(Cursors.Cross), "系统十字不算自绘");
+        }
 
         // 点一下不该留下 0 像素标注：手绘 1 DIP 就算，形状要 4 DIP
         Check.Equal(1d, ToolCatalog.MinimumSize(CaptureTool.Pen), "手绘的最小尺寸");

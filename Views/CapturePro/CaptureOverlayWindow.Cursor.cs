@@ -1,5 +1,6 @@
 using System;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using LTools.Core;
@@ -26,6 +27,12 @@ namespace LTools.Views.CapturePro;
 /// </remarks>
 public partial class CaptureOverlayWindow
 {
+    /// <summary>
+    /// 十字准星（自绘：白线 + 黑描边）。系统的 <see cref="Cursors.Cross"/> 是纯黑细十字，
+    /// 压在选区外的压暗蒙层上就看不见了——上游同样内置一张准星图。
+    /// </summary>
+    private Cursor CrossCursor => CaptureCrossCursor.Get(this);
+
     /// <summary>
     /// 抓一张光标快照（形状 + 热点）灌进文档；<paramref name="visible"/> = 新截图默认画不画。
     /// 取不到光标（远端会话 / 系统把指针藏了）时开关置灰，成品里自然也没有。

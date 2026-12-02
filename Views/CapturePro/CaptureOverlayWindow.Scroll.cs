@@ -245,7 +245,7 @@ public partial class CaptureOverlayWindow
 
         Root.Background = _scrollSavedBackground ?? Brushes.Transparent;
         Surface.Visibility = _scrollSavedSurface;
-        Cursor = _scrollSavedCursor ?? Cursors.Cross;
+        Cursor = _scrollSavedCursor ?? CrossCursor;
         _scrollSavedBackground = null;
         _scrollSavedCursor = null;
     }

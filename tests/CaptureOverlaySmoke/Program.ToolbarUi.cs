@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -201,6 +202,19 @@ internal static partial class Program
         InvokeWith(window, "SetTool", Tool("Eraser"));
         Pump(window);
         Save(CropElement(window, toolbar), Path.Combine(_outDir, "toolbar-ui-eraser.png"));
+
+        // 十字准星是自绘的：系统 `Cursors.Cross` 是纯黑细十字，压在 50% 的压暗蒙层上就看不见
+        // （用户报的「选区后鼠标移到蒙层上不见了」）。走真实那条取光标的路：RefreshCursor。
+        var crossType = typeof(CaptureOverlayWindow).Assembly
+            .GetType("LTools.Views.CapturePro.CaptureCrossCursor")!;
+        bool IsCustomCursor() => (bool)crossType
+            .GetMethod("IsCustom", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)!
+            .Invoke(null, new object?[] { window.Cursor })!;
+
+        InvokeWith(window, "SetTool", Tool("Shape"));
+        Pump(window);
+        InvokeWith(window, "RefreshCursor", new Point(-50, -50));     // 选区外（蒙层）那一点
+        Check(IsCustomCursor(), "蒙层上的十字是自绘准星（白线 + 黑描边），不是系统纯黑十字");
         window.Close();
 
         // ============ ③ 图片编辑窗：把手 + 移动画布 + 选择元素 ============

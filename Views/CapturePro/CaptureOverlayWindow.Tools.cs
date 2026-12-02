@@ -355,7 +355,7 @@ public partial class CaptureOverlayWindow
             // 切到取色 / 选择工具之后马上摆好色卡（别等用户先动一下鼠标）
             if (_tool is CaptureTool.Picker or CaptureTool.Select) ShowPickerAt(p);
         }
-        else Cursor = _tool == CaptureTool.Text ? Cursors.IBeam : Cursors.Cross;
+        else Cursor = _tool == CaptureTool.Text ? Cursors.IBeam : CrossCursor;
     }
 
     /// <summary>

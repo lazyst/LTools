@@ -54,7 +54,7 @@ public partial class CaptureOverlayWindow
             // 取色：光标旁跟一块色卡，不参与吸附 / 悬停探测
             if (_tool == CaptureTool.Picker)
             {
-                Cursor = Cursors.Cross;
+                Cursor = CrossCursor;
                 return;
             }
 

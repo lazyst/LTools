@@ -194,7 +194,7 @@ public partial class CaptureOverlayWindow
             _origin = p;
             _smart.BeginPress(p, _smart.CurrentSelection);
             _drag = DragMode.SmartPress;
-            StartDrag(e, Cursors.Cross);
+            StartDrag(e, CrossCursor);
             return;
         }
 
@@ -217,7 +217,7 @@ public partial class CaptureOverlayWindow
         if (!_moveMode && markHandle is not (FrameHandle.None or FrameHandle.Move))
         {
             BeginMarkResize(p, markHandle);
-            StartDrag(e, FrameCursors.For(markHandle, Cursors.Cross, Cursors.SizeAll));
+            StartDrag(e, FrameCursors.For(markHandle, CrossCursor, Cursors.SizeAll));
             return;
         }
 
@@ -250,7 +250,7 @@ public partial class CaptureOverlayWindow
             _drag = DragMode.Resize;
             _handle = hit;
             RebuildSnapLines();
-            StartDrag(e, FrameCursors.For(hit, Cursors.Cross, Cursors.SizeAll));
+            StartDrag(e, FrameCursors.For(hit, CrossCursor, Cursors.SizeAll));
             return;
         }
 
@@ -293,7 +293,7 @@ public partial class CaptureOverlayWindow
                 if (shiftToggle)
                 {
                     BeginMarkMarquee(p);
-                    StartDrag(e, Cursors.Cross);
+                    StartDrag(e, CrossCursor);
                     return;
                 }
 
@@ -324,7 +324,7 @@ public partial class CaptureOverlayWindow
 
             BeginToolGesture(p, e.ClickCount);
             bool dragging = _drag is DragMode.Draw or DragMode.Erase;
-            Cursor = _tool == CaptureTool.Text ? Cursors.IBeam : Cursors.Cross;
+            Cursor = _tool == CaptureTool.Text ? Cursors.IBeam : CrossCursor;
             if (dragging) CaptureMouse();
             UpdateChrome();
             e.Handled = true;
@@ -408,7 +408,7 @@ public partial class CaptureOverlayWindow
             SelectionShape.Append(_lasso, p);
             _drag = DragMode.Lasso;
             SetHover(null);
-            StartDrag(e, Cursors.Cross);
+            StartDrag(e, CrossCursor);
             return;
         }
 
@@ -416,7 +416,7 @@ public partial class CaptureOverlayWindow
         SetHover(null);
 
         RebuildSnapLines();   // 用按下那一刻的命中做吸附，拖动期间不再重算
-        StartDrag(e, Cursors.Cross);
+        StartDrag(e, CrossCursor);
     }
 
     /// <summary>

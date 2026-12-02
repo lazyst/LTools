@@ -85,6 +85,9 @@ public partial class CaptureTextSelectWindow : Window
         PinToMonitor();
         SyncScale();
 
+        // 这块窗口也是暗底（#0B0B0E）：十字要用自绘的那张，系统纯黑十字看不见
+        Cursor = CaptureCrossCursor.Get(this);
+
         Activate();
         Focus();
 
