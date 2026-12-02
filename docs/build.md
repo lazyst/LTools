@@ -65,7 +65,15 @@ self-contained 解压约 400 MB、zip 约 170 MB、7z 约 112 MB。大头：
 | `Markdig` 1.6.0 | 速记预览（只取 AST，FlowDocument 自己映射） |
 
 随包运行时：`runtime/autohotkey/AutoHotkey64.exe`（`tools/fetch-autohotkey.ps1`）、
-`runtime/ffmpeg/ffmpeg.exe`（**不进仓库**，`tools/fetch-ffmpeg.ps1`），许可证与出处见 `licenses/`。
+`runtime/ffmpeg/ffmpeg.exe`（**不进仓库**，`tools/fetch-ffmpeg.ps1`）、
+`runtime/snow/snow_stitch_images_c.dll`（**不进仓库**，`tools/fetch-snow-engine.ps1`，
+长截图的拼接引擎，GPL-3.0-or-later，出处见 `licenses/SnowShot-NOTICE.txt`），
+许可证与出处见 `licenses/`。
+
+拼接引擎是唯一需要原生编译的依赖：脚本按固定 tag 取 Snow Shot 源码、只编拼接这条 crate 链，
+要求 `git` / `rustup` / `gcc` 在 PATH 上（用 gnu target 是因为不需要 Visual Studio 的 linker）。
+DLL 不在也能构建 / 运行，长截图自动退回 C# 实现，只是快滚时更容易认不出重叠。
+发布包要带上它，`release.yml` 里先跑这个脚本。
 
 ## 5. 清单与 DPI
 

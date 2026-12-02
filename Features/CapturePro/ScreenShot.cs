@@ -212,26 +212,42 @@ internal static class ScreenShot
     }
 
     /// <summary>
-    /// 长截图的一帧：从**目标窗口**（<c>PrintWindow</c> 整窗）里裁出 <paramref name="area"/> 那块。
-    /// 覆盖层这时盖满全屏，抓屏幕只会抓到自己，所以帧一律从窗口自己取（窗口被挡住也画得出来）。
+    /// 长截图的一帧：**优先抓屏幕上那块选区**，抓不到再从目标窗口的 <c>PrintWindow</c> 里裁。
     /// </summary>
     /// <remarks>
     /// <para>
-    /// 选区必须**整块落在窗口里**（<see cref="PinLive.Intersect"/> 的 source 与 area 等宽等高），
-    /// 否则说明框跨到了别的窗口 / 桌面上，这一帧不可信：返回 <c>null</c>，调用方不接。
-    /// </para>
-    /// <para>
-    /// 窗口最小化 / 关掉 / 抓不到都返回 <c>null</c>（<c>PrintWindow</c> 在这种状态下给不出内容）。
-    /// </para>
-    /// <para>
-    /// <c>PrintWindow</c> 画不出内容时（UWP / 硬件加速窗口常常只给一张纯白或纯黑）回退到**抓屏幕**：
     /// 长截图期间覆盖层是透明壳（<c>Root.Background = Transparent</c>、冻结画面收起），选区里看到的
-    /// 就是页面本身；选区边框与状态面板都摆在选区外面，不会落进这一块。
+    /// 就是页面本身；屏幕抓取拿到的是**真正当前的画面**，而且不要求选区整块落在某个窗口里
+    /// （框到窗口边缘也能截）。snow-shot 的滚动抓帧同样是对「屏幕上的选区」开流，不是对窗口。
+    /// </para>
+    /// <para>
+    /// 屏幕这一帧是纯白 / 纯黑 / 全透明（真的空白，或者选区落在了没窗户的桌面上）时，才退回
+    /// <c>PrintWindow</c>：它对 UWP / 硬件加速窗口常常就画一张白纸，但屏幕被别的置顶窗挡住时
+    /// 它是唯一能拿到内容的路径。这条路径要求选区整块落在窗口里，否则不接（返回 <c>null</c>）。
+    /// </para>
+    /// <para>
+    /// 窗口最小化 / 关掉 / 抓不到、且屏幕也没内容时返回 <c>null</c>，调用方跳过这一帧。
     /// </para>
     /// </remarks>
     public static BitmapSource? CaptureRegion(IntPtr hwnd, Int32Rect area)
     {
-        if (hwnd == IntPtr.Zero || area.Width <= 0 || area.Height <= 0) return null;
+        if (area.Width <= 0 || area.Height <= 0) return null;
+
+        // ① 屏幕：不依赖窗口矩形，透明壳下面就是页面。
+        try
+        {
+            using var screen = ScreenCapture.Capture(area.X, area.Y, area.Width, area.Height);
+            var shot = ScreenPicker.ToBitmapSource(screen);
+            shot.Freeze();
+            if (!LooksBlank(shot)) return shot;
+        }
+        catch (Exception ex)
+        {
+            LogMiss("屏幕抓取失败：" + ex.Message);
+        }
+
+        // ② PrintWindow 兜底：屏幕上是空白（被挡住 / 选区跨到桌面）时才走。
+        if (hwnd == IntPtr.Zero) return null;
         if (!Win32.IsWindow(hwnd)) { LogMiss("窗口不见了"); return null; }
         if (Win32.IsIconic(hwnd)) { LogMiss("窗口最小化了"); return null; }
         if (!Win32.GetWindowRect(hwnd, out var rect)) { LogMiss("读不到窗口矩形"); return null; }
@@ -253,7 +269,6 @@ internal static class ScreenShot
             return null;
         }
 
-        BitmapSource? windowFrame = null;
         try
         {
             using var bitmap = ScreenCapture.CaptureWindow(hwnd);
@@ -264,49 +279,37 @@ internal static class ScreenShot
 
             var frame = new CroppedBitmap(source, crop.Source);
             frame.Freeze();
-            windowFrame = frame;
-            if (!LooksBlank(frame)) return frame;
+            return frame;
         }
         catch (Exception ex)
         {
-            // 正被销毁 / 提权窗口 / 没有可见尺寸：走下面的屏幕回退
             LogMiss("PrintWindow 失败：" + ex.Message);
-        }
-
-        // PrintWindow 不给内容（整帧一种颜色）：抓屏幕上的同一块。抓不到就把窗口帧原样交出去，
-        // 别让本来能拼的窗口因为一次回退失败整段退出。
-        try
-        {
-            using var screen = ScreenCapture.Capture(area.X, area.Y, area.Width, area.Height);
-            var shot = ScreenPicker.ToBitmapSource(screen);
-            shot.Freeze();
-
-            if (Interlocked.Exchange(ref _screenFallbackLogged, 1) == 0)
-                AppLog.Info("CapturePro.Scroll", "PrintWindow 这一帧没有内容，改用屏幕抓取（抓不到内容的窗口）");
-
-            return shot;
-        }
-        catch (Exception ex)
-        {
-            LogMiss("屏幕回退失败：" + ex.Message);
-            return windowFrame;
+            return null;
         }
     }
 
-    private static int _screenFallbackLogged;
-    private static int _captureMissLogged;
+    private static long _captureMissLoggedTick;
 
-    /// <summary>抓帧被拒（几何 / 状态）只记第一次：长截图每滚一格都要抓，不能刷日志。</summary>
+    /// <summary>抓帧被拒（几何 / 状态）最多每 5 秒记一次：连续抓帧每帧都失败，别把日志刷爆。</summary>
     private static void LogMiss(string why)
     {
-        if (Interlocked.Exchange(ref _captureMissLogged, 1) == 0)
-            AppLog.Warn("CapturePro.Scroll", "抓帧被拒：" + why);
+        long now = Environment.TickCount64;
+        long last = Interlocked.Read(ref _captureMissLoggedTick);
+        if (now - last < 5000) return;
+        if (Interlocked.CompareExchange(ref _captureMissLoggedTick, now, last) != last) return;
+        AppLog.Warn("CapturePro.Scroll", "抓帧被拒：" + why);
     }
 
     /// <summary>
-    /// 整帧几乎是同一种颜色：<c>PrintWindow</c> 对 UWP / 硬件加速窗口常常只画一张白纸
-    /// （照片 / 设置 / 商店这类 ApplicationFrameWindow 实测九成以上是纯白）。
+    /// 整帧是**同一种颜色**、而且这种颜色接近纯白 / 纯黑 / 全透明 —— 也就是「没画出来」，
+    /// 而不是「一页内容恰好很素」。
     /// </summary>
+    /// <remarks>
+    /// <c>PrintWindow</c> 对 UWP / 硬件加速窗口常常只画一张白纸（照片 / 设置 / 商店这类
+    /// ApplicationFrameWindow 实测九成以上是纯白）；纯黑 / 全透明也是同一类失败。
+    /// 只判「均匀」不够：深色主题整页、大面积留白的页面都可能取样点几乎同色，
+    /// 那会把真实画面误判成空白、退回更旧的 <c>PrintWindow</c> 帧。
+    /// </remarks>
     internal static bool LooksBlank(BitmapSource frame)
     {
         BitmapSource source = frame.Format == PixelFormats.Bgra32
@@ -323,7 +326,9 @@ internal static class ScreenShot
             source.CopyPixels(buffer, stride, 0);
 
             const int grid = 24;
-            int r0 = -1, g0 = 0, b0 = 0;
+            int first = -1;
+            int minB = 255, minG = 255, minR = 255;
+            int maxB = 0, maxG = 0, maxR = 0;
             for (int gy = 0; gy < grid; gy++)
             {
                 int y = Math.Min(height - 1, gy * height / grid);
@@ -331,23 +336,27 @@ internal static class ScreenShot
                 {
                     int x = Math.Min(width - 1, gx * width / grid);
                     int i = y * stride + x * 4;
-                    if (r0 < 0)
-                    {
-                        b0 = buffer[i];
-                        g0 = buffer[i + 1];
-                        r0 = buffer[i + 2];
-                        continue;
-                    }
+                    if (first < 0) first = i;
 
-                    // 容一点点渲染噪声：同一种底色的页面差值都在个位数
-                    if (Math.Abs(buffer[i + 2] - r0) > 6 ||
-                        Math.Abs(buffer[i + 1] - g0) > 6 ||
-                        Math.Abs(buffer[i] - b0) > 6)
-                        return false;
+                    byte b = buffer[i], g = buffer[i + 1], r = buffer[i + 2];
+                    if (b < minB) minB = b;
+                    if (g < minG) minG = g;
+                    if (r < minR) minR = r;
+                    if (b > maxB) maxB = b;
+                    if (g > maxG) maxG = g;
+                    if (r > maxR) maxR = r;
                 }
             }
 
-            return true;
+            // 容一点点渲染噪声：同一种底色的页面差值都在个位数
+            const int tolerance = 6;
+            if (maxB - minB > tolerance || maxG - minG > tolerance || maxR - minR > tolerance)
+                return false;
+
+            // 均匀，但只有接近纯白 / 纯黑 / 全透明才算「没画出来」。
+            int alpha = buffer[first + 3];
+            int luminance = (buffer[first + 2] * 299 + buffer[first + 1] * 587 + buffer[first] * 114) / 1000;
+            return alpha <= 8 || luminance >= 244 || luminance <= 12;
         }
         finally
         {

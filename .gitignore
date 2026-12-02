@@ -88,4 +88,6 @@ ocr-models/
 
 # 随包 ffmpeg（约 100 MB，录屏用），由 tools/fetch-ffmpeg.ps1 下载，不进仓库
 /runtime/ffmpeg/
+# 随包长截图拼接引擎（约 6 MB，Snow Shot 的 snow-stitch-images-c），由 tools/fetch-snow-engine.ps1 编译，不进仓库
+/runtime/snow/
 

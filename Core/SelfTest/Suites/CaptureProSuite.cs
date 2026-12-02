@@ -94,6 +94,7 @@ internal static partial class CaptureProSuite
         cases.Add(new("capturePro", "长截图：拼接与面板落点", ScrollBuild));
         cases.Add(new("capturePro", "长截图：固定页脚与就地预览", ScrollSticky));
         cases.Add(new("capturePro", "长截图：横向拼接", ScrollHorizontal));
+        cases.Add(new("capturePro", "长截图：原生引擎整页回放（逐像素）", ScrollNativeEngine));
         cases.Add(new("capturePro", "长截图：自动滚动的自适应节奏", ScrollCadenceRules));
         cases.Add(new("capturePro", "长截图：真实页面形态（snow-shot 夹具）", ScrollRealPages));
         cases.Add(new("capturePro", "长截图：整页切帧回放（逐像素）", ScrollReplay));

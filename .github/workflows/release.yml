@@ -24,6 +24,13 @@ jobs:
         shell: pwsh
         run: ./tools/fetch-ffmpeg.ps1
 
+      # 长截图的拼接引擎不进仓库（约 6 MB，Snow Shot 的 snow-stitch-images-c），发布前现编。
+      # 缺了它长截图会退回 C# 实现（快滚容易漏段），所以编不出来就让 job 失败，别发出残缺的包。
+      # windows-latest 自带 rustup 与 MinGW gcc；工具链由脚本自己装。
+      - name: Build snow stitch engine
+        shell: pwsh
+        run: ./tools/fetch-snow-engine.ps1
+
       # 独立部署：内嵌 .NET 运行时，用户免装 .NET 即可运行
       # 显式指定 csproj：目录里同时有 .sln 与 .csproj，不指定时 dotnet 会去构建 sln，
       # 搭配 -o 会触发 NETSDK1194（“--output 不支持构建 solution”）

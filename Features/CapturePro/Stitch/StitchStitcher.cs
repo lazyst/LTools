@@ -150,8 +150,8 @@ internal sealed class StitchStitcher
 
         AcceptedCount++;
 
-        // 参考帧的像素（也就是它的准备数据）马上要变。
-        _cache.InvalidateReference();
+        // 参考帧换成「与这一帧对齐的合成帧」：特征点可以直接沿用这一帧的，不用再检测一次。
+        _cache.AdoptIncomingAsReference();
         _previousRaw = incoming;
 
         ViewportTransition transition = _state.Transition(accepted.Value);

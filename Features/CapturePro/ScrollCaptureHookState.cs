@@ -49,14 +49,14 @@ internal static class ScrollCaptureHookState
     private static int _top;
     private static int _right;
     private static int _bottom;      // 目标窗口矩形（虚拟桌面物理像素，与截图 / 注入同一套坐标）
-    private static Action? _wheel;   // 滚轮落在窗口里 → UI 线程安排抓帧
+    private static Action<int>? _wheel;   // 滚轮落在窗口里 → UI 线程安排抓帧（int = 原始 delta，正数往上）
     private static Action<Key>? _key;
 
     /// <summary>钩子线程读一次就够（只读快照，见 docs/architecture.md）。</summary>
     public static bool Active => Volatile.Read(ref _active) != 0;
 
-    /// <summary>进入长截图（UI 线程）。<paramref name="onWheel"/> 在 UI 线程被调。</summary>
-    public static void Start(int left, int top, int right, int bottom, Action onWheel, Action<Key> onKey)
+    /// <summary>进入长截图（UI 线程）。<paramref name="onWheel"/> 在 UI 线程被调，参数是滚轮 delta。</summary>
+    public static void Start(int left, int top, int right, int bottom, Action<int> onWheel, Action<Key> onKey)
     {
         Volatile.Write(ref _left, left);
         Volatile.Write(ref _top, top);
@@ -81,15 +81,17 @@ internal static class ScrollCaptureHookState
     }
 
     /// <summary>
-    /// 钩子线程：滚轮落在目标窗口里就把「该抓帧了」排给 UI 线程。事件本身照常下传（页面自己滚）。
+    /// 钩子线程：滚轮落在目标窗口里就排给 UI 线程（带 delta）。返回 true = 这一格归拼接流程，
+    /// 调用方要把它吞掉——由宿主重新投递给页面，焦点 / 覆盖层在哪都不影响滚动。
     /// </summary>
-    public static void ObserveWheel(int x, int y)
+    public static bool ObserveWheel(int x, int y, int delta)
     {
         var sink = Volatile.Read(ref _wheel);
-        if (sink == null) return;
-        if (x < Volatile.Read(ref _left) || x >= Volatile.Read(ref _right)) return;
-        if (y < Volatile.Read(ref _top) || y >= Volatile.Read(ref _bottom)) return;
-        Ui.Post(sink);
+        if (sink == null) return false;
+        if (x < Volatile.Read(ref _left) || x >= Volatile.Read(ref _right)) return false;
+        if (y < Volatile.Read(ref _top) || y >= Volatile.Read(ref _bottom)) return false;
+        Ui.Post(() => sink(delta));
+        return true;
     }
 
     /// <summary>
@@ -116,12 +118,12 @@ internal static class ScrollCaptureHookState
     /// 提权进程的钩子观察到的输入（经链路送回宿主，UI 线程调用）：一格滚轮 / Esc / Enter / 空格。
     /// 覆盖层注册的回调就在本进程里，直接转给它们。
     /// </summary>
-    public static void RemoteInput(string kind)
+    public static void RemoteInput(string kind, int delta)
     {
         if (kind == ScrollInputKinds.Wheel)
         {
             var wheel = Volatile.Read(ref _wheel);
-            if (wheel != null) wheel();
+            if (wheel != null) wheel(delta);
             return;
         }
 

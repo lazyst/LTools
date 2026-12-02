@@ -338,8 +338,9 @@ internal sealed record RecordKeysEvent(
 /// </summary>
 internal sealed record ScrollCaptureEvent(bool Active, int Left = 0, int Top = 0, int Right = 0, int Bottom = 0);
 
-/// <summary>钩子观察到的长截图输入（提权进程 → 宿主）。<see cref="Kind"/> 取值见 <see cref="ScrollInputKinds"/>。</summary>
-internal sealed record ScrollInputEvent(string Kind);
+/// <summary>钩子观察到的长截图输入（提权进程 → 宿主）。<see cref="Kind"/> 取值见 <see cref="ScrollInputKinds"/>；
+/// <see cref="Delta"/> 只对滚轮有效（原始 WHEEL_DELTA，正数往上）。</summary>
+internal sealed record ScrollInputEvent(string Kind, int Delta = 0);
 
 /// <summary>长截图输入的来源：手动滚轮 / 完成 / 放弃 / 开关自动滚动。</summary>
 internal static class ScrollInputKinds

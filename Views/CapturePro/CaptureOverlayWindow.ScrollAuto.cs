@@ -6,12 +6,12 @@ using LTools.Features.CapturePro;
 namespace LTools.Views.CapturePro;
 
 /// <summary>
-/// 长截图的自动滚动：投一格 → 等落定 → 抓帧 → 拼接，节奏按实测成本 + 退避算出来；
+/// 长截图的自动滚动：按节奏替用户投滚轮，抓帧与拼接由常驻流水线自己做；
 /// 连同面板上的自动滚动 / 方向按钮与状态行文案。
 /// </summary>
 /// <remarks>
 /// 用户自己滚的路线在 <c>CaptureOverlayWindow.Scroll.cs</c>；这里只负责「替用户滚」那一半，
-/// 以及两种路线共用的状态行。节奏算法见 <see cref="ScrollCadence"/>。
+/// 以及两种路线共用的状态行。投递节奏见 <see cref="ScrollCadence"/>。
 /// </remarks>
 public partial class CaptureOverlayWindow
 {
@@ -53,6 +53,8 @@ public partial class CaptureOverlayWindow
         _scrollAutoInterval = ScreenshotBehavior.ScrollingAutoScrollIntervalMs;
         _scrollStill = 0;                  // 上一轮停在「到底」的计数别带过来，不然一开就停
         _scrollMiss = 0;
+        _scrollAutoPosts = 0;
+        _scrollLastGrowthTick = Environment.TickCount64;
         _scrollAutoClock.Reset();
         UpdateScrollAutoChrome();
         UpdateScrollStatus();
@@ -71,7 +73,7 @@ public partial class CaptureOverlayWindow
         else if (was) UpdateScrollStatus();
     }
 
-    /// <summary>投一格 + 安排抓帧；正在抓就等这一轮结束（<see cref="ScrollStep"/> 收尾会再排）。</summary>
+    /// <summary>投一格滚轮，然后按节奏排下一格。抓帧是常驻流水线在跑，这里不需要（也不能）触发抓帧。</summary>
     private void AutoScrollKick()
     {
         if (!_scrollAuto || !_scrollMode || !_scrollReady) return;
@@ -81,10 +83,11 @@ public partial class CaptureOverlayWindow
             return;
         }
 
-        if (_scrollBusy)
+        // 到底 / 页面不配合：投了好几格，画布一直没变长。
+        if (_scrollAutoPosts >= 2 &&
+            Environment.TickCount64 - _scrollLastGrowthTick > ScrollAutoMaxIdleMs)
         {
-            // 上一轮还没回来：等一会儿再投（别让节奏链在这里断掉）
-            ArmAutoScroll();
+            StopAutoScroll("页面没有新内容了（到底了，或者这个窗口抓不到画面），自动滚动已停");
             return;
         }
 
@@ -95,10 +98,9 @@ public partial class CaptureOverlayWindow
             return;
         }
 
+        _scrollAutoPosts++;
         _scrollAutoClock.Restart();
-        _scrollPending++;
-        _scrollDirty = true;
-        ScheduleScroll();
+        ArmAutoScroll();
     }
 
     /// <summary>按当前节奏安排下一格：间隔由 <see cref="ScrollCadence"/> 按实测成本 + 退避算出来。</summary>
@@ -106,8 +108,9 @@ public partial class CaptureOverlayWindow
     {
         if (!_scrollAuto || !_scrollMode) return;
 
+        // 抓帧是常驻流水线，投完滚轮不用再等「落定」，所以 overhead 是 0。
         _scrollAutoInterval = _scrollCadence.NextInterval(
-            ScreenshotBehavior.ScrollingAutoScrollIntervalMs, ScrollSettleMs);
+            ScreenshotBehavior.ScrollingAutoScrollIntervalMs, 0);
 
         if (_scrollAutoTimer == null)
         {
@@ -120,9 +123,9 @@ public partial class CaptureOverlayWindow
             _scrollAutoTimer = timer;
         }
 
-        // 节奏算的是「两次投滚轮之间」的间隔：抓帧 + 拼接已经花掉的时间要扣掉，
-        // 否则每格的实际周期 = 间隔 + 成本，节奏会越滚越慢（snow-shot 那边是定时器固定节拍，不存在这笔账）。
-        // 下限 25ms：上一轮还在抓帧（`_scrollBusy`）时别把定时器排成 1ms 空转。
+        // 节奏算的是「两次投滚轮之间」的间隔：投递本身花掉的时间要扣掉，
+        // 否则每格的实际周期 = 间隔 + 投递耗时，节奏会越滚越慢。
+        // 下限 25ms：别把定时器排成 1ms 空转。
         double spent = _scrollAutoClock.IsRunning ? _scrollAutoClock.Elapsed.TotalMilliseconds : 0;
         int wait = (int)Math.Round(Math.Max(0, _scrollAutoInterval - spent));
 

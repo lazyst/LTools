@@ -41,13 +41,27 @@
 ## 3. 切图与长截图
 
 - 切图：`SplitPreviewCanvas` + `Features/CapturePro/Split/`，按行 / 列 / 网格切并导出。
-- 长截图：`Features/CapturePro/Scroll*`（`ScrollCaptureHookState` / `ScrollLayout` / `ScrollStitch` /
-  `ScrollCadence`）——滚动时抓帧、按重叠拼接；间隔可调。帧从目标窗口取（`ScreenShot.CaptureRegion`
-  的 `PrintWindow`）；整帧只有一种颜色（UWP / 硬件加速窗口的典型产物）时回退抓屏幕，覆盖层这时是
-  透明壳，选区里看到的就是页面本身。
+- 长截图：`Features/CapturePro/IScrollStitch`（接口）+ 两个实现：`SnowScrollStitch`（**默认**，
+  Snow Shot 的 `snow-stitch-images-c` 原生引擎，`snow_stitch_images_c.dll`）与 `ScrollStitch`
+  （C# 净土实现，DLL 不在时回退）。工厂 `ScrollStitchFactory` 按 DLL 能否加载挑一个，
+  `AppLog` 里会写「拼接引擎：…」一行，排查时先看这句。`ScrollCaptureHookState` / `ScrollLayout` /
+  `ScrollCadence` 仍归抓帧侧；进长截图就开一条 **连续抓帧**的后台流水线
+  （`CaptureOverlayWindow.Scroll.cs` 的 `ScrollStreamLoop`）：抓一帧 → 拼一帧，
+  周期按实测「抓帧 + 拼接」成本自适应（33 ms 上限，约 20–30 帧/秒）。**抓帧跟滚轮事件完全解耦**——
+  滚轮、触控板、拖滚动条、PageDown 都一样，快滚也是每一帧都进拼接器（snow-shot 的
+  `ScreenshotScrollingPipeline` 就是这个模型）。
+- 原生引擎（`Native/SnowStitch.cs` 是 C API 绑定）包办运动估计（ORB 描述子）、候选打分（SSIM）、
+  参考帧合成、分块画布和四方向扩展（上 / 下 / 左 / 右）；实测 1758×798 一帧 **16–22 ms**，
+  比 C# 实现快一个数量级，快滚不再漏段。它要求帧间**至少 48 行重叠**（上游默认），
+  跳得太远的帧会返回 `Unmatched`（界面上算「认不出重叠」），不会硬拼出错位。
+- 抓帧优先**抓屏幕上的选区**（长截图期间覆盖层是透明壳，选区里看到的就是页面本身），`PrintWindow`
+  作回退——Chromium 的 `PrintWindow` 常常只给一张不更新的缓存帧，滚动后还是旧画面。
 - 长截图的输入是**跨进程**的：覆盖层在宿主、钩子在提权进程，`ScrollCaptureHookState.Start` 经
-  `scroll.capture` 把观察范围推过去，钩子观察到的滚轮 / Esc / Enter / 空格再经 `scroll.input` 送回
-  宿主。两个方向的滚轮都会触发抓帧；往回滚只保持已有内容，不会重复拼接。
+  `scroll.capture` 把观察范围推给钩子，钩子观察到的滚轮 / Esc / Enter / 空格再经 `scroll.input` 送回
+  宿主。真实滚轮**放行给页面**（只观察、不吞），只用于日志 / 状态行，不触发抓帧。
+- 往上滚是「在画布前面补一段」（Prepend），往下滚是「在末尾接一段」（Append）；两个方向由引擎自己
+  判定（`ExtendedTop` / `ExtendedBottom`），LTools 只把 `added_rows` 翻成状态行的位移。
+  C# 实现同样两个方向，但它按行轮廓匹配，快滚时更容易认不出。
 
 ## 4. PDF
 

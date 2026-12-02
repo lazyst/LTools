@@ -551,7 +551,7 @@ LT_Set("结果", 名字 . "！")
 | `trash\` | 删除的动作目录、孤儿图 | 保留 30 天，可手工捞回 |
 | `staging\` | AI 暂存区草稿 | 随采纳 / 删除变化，进备份 |
 
-程序目录下另有随包运行时 `runtime\autohotkey\`（AutoHotkey v2）与 `licenses\`（第三方许可证和源码出处）。它们随构建 / 发布一起拷贝，**不要**把用户脚本或素材放进去；更新 AHK 用 `tools\fetch-autohotkey.ps1`。
+程序目录下另有随包运行时 `runtime\autohotkey\`（AutoHotkey v2）、`runtime\snow\`（长截图拼接引擎，Snow Shot 的 `snow-stitch-images-c`）与 `licenses\`（第三方许可证和源码出处）。它们随构建 / 发布一起拷贝，**不要**把用户脚本或素材放进去；更新 AHK 用 `tools\fetch-autohotkey.ps1`，重编拼接引擎用 `tools\fetch-snow-engine.ps1`。
 
 ### 12.2 备份与恢复
 

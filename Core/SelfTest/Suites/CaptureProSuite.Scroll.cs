@@ -62,18 +62,18 @@ internal static partial class CaptureProSuite
     /// </summary>
     private static void ScrollHookInput()
     {
-        int wheels = 0;
+        int wheelDelta = 0;
         var keys = new List<ScrollCaptureHookState.Key>();
 
-        ScrollCaptureHookState.Start(10, 20, 300, 400, () => wheels++, key => keys.Add(key));
+        ScrollCaptureHookState.Start(10, 20, 300, 400, delta => wheelDelta += delta, key => keys.Add(key));
         Check.True(ScrollCaptureHookState.Active, "进入长截图后钩子状态是「在观察」");
 
-        ScrollCaptureHookState.RemoteInput(ScrollInputKinds.Wheel);
-        Check.Equal(1, wheels, "钩子送回一格滚轮 → 抓帧回调被调一次");
+        ScrollCaptureHookState.RemoteInput(ScrollInputKinds.Wheel, -120);
+        Check.Equal(-120, wheelDelta, "钩子送回一格滚轮 → 抓帧回调收到 delta");
 
-        ScrollCaptureHookState.RemoteInput(ScrollInputKinds.Finish);
-        ScrollCaptureHookState.RemoteInput(ScrollInputKinds.Cancel);
-        ScrollCaptureHookState.RemoteInput(ScrollInputKinds.AutoScroll);
+        ScrollCaptureHookState.RemoteInput(ScrollInputKinds.Finish, 0);
+        ScrollCaptureHookState.RemoteInput(ScrollInputKinds.Cancel, 0);
+        ScrollCaptureHookState.RemoteInput(ScrollInputKinds.AutoScroll, 0);
         Check.Equal(3, keys.Count, "完成 / 放弃 / 开关自动滚动各转一次");
         Check.Equal(ScrollCaptureHookState.Key.Finish, keys[0], "Enter = 完成");
         Check.Equal(ScrollCaptureHookState.Key.Cancel, keys[1], "Esc = 放弃");
@@ -82,8 +82,8 @@ internal static partial class CaptureProSuite
         ScrollCaptureHookState.Stop();
         Check.False(ScrollCaptureHookState.Active, "退出长截图后不再观察");
 
-        ScrollCaptureHookState.RemoteInput(ScrollInputKinds.Wheel);
-        Check.Equal(1, wheels, "退出后送来的滚轮被丢掉");
+        ScrollCaptureHookState.RemoteInput(ScrollInputKinds.Wheel, -120);
+        Check.Equal(-120, wheelDelta, "退出后送来的滚轮被丢掉");
     }
 
     private static BitmapSource SolidFrame(int width, int height, byte r, byte g, byte b)
@@ -171,6 +171,23 @@ internal static partial class CaptureProSuite
         Check.True(RowAt(longImage, longImage.PixelHeight - 1)
                 .SequenceEqual(RowAt(page, longImage.PixelHeight - 1)), "最后一行与整页一致");
 
+        // 从页面中间开始、一路往上补：每一帧的新内容都要接在**前面**，而且顺序不能颠倒。
+        // 画布分块后「头块还有空位 + 还要再开新块」正好是容易写反的那条路径。
+        var upPage = NewScrollPage(620);
+        var up = new ScrollStitch();
+        up.Start(Frame(upPage, 300));
+        Check.Equal(ViewHeight, up.Extent, "往上补：起点是一屏");
+        Check.Equal(100, up.Append(Frame(upPage, 200)) ?? -1, "往上滚 100 行（正数）");
+        Check.Equal(ViewHeight + 100, up.Extent, "往上补：画布在前面变长");
+        Check.Equal(100, up.Append(Frame(upPage, 100)) ?? -1, "再往上 100 行");
+        Check.Equal(100, up.Append(Frame(upPage, 0)) ?? -1, "再往上 100 行到顶");
+        Check.Equal(ViewHeight + 300, up.Extent, "补到整页开头");
+        var upImage = up.Render();
+        for (int y = 0; y < upImage.PixelHeight; y += 29)
+            Check.True(RowAt(upImage, y).SequenceEqual(RowAt(upPage, y)), $"往上补第 {y} 行与整页一致");
+        Check.True(RowAt(upImage, upImage.PixelHeight - 1)
+                .SequenceEqual(RowAt(upPage, upImage.PixelHeight - 1)), "往上补：最后一行与整页一致");
+
         var preview = stitch.Preview(30, 200);
         Check.True(preview.PixelWidth <= 30 && preview.PixelHeight <= 200, "预览装进框里");
         Check.True(preview.PixelHeight >= 100, $"预览按比例缩小（{longImage.PixelHeight} 行 → {preview.PixelHeight}）");
@@ -208,6 +225,97 @@ internal static partial class CaptureProSuite
 
         var inClamp = ScrollLayout.PlaceIn(new Rect(0, 0, 1920, 1040), bar, view);
         Check.True(inClamp.Right <= 1920 && inClamp.Bottom <= 1040, "窗口放满 → 夹回右下角");
+    }
+
+    /// <summary>
+    /// 长截图：**原生引擎**（Snow Shot 的 <c>snow_stitch_images_c</c>）走一遍整页回放——
+    /// 往下接、往回滚不长、往上补、横向接、超长收尾。DLL 不在（CI / 用户机器没跑
+    /// <c>tools\fetch-snow-engine.ps1</c>）时整组跳过，只守住「能退回 C# 实现」。
+    /// </summary>
+    private static void ScrollNativeEngine()
+    {
+        if (!SnowScrollStitch.Available)
+        {
+            Check.Contains(ScrollStitchFactory.Backend, "C# 净土实现", "没有原生 DLL → 退回 C# 实现");
+            Check.True(ScrollStitchFactory.Create(StitchAxis.Vertical) is ScrollStitch, "退回的实现就是 ScrollStitch");
+            return;
+        }
+
+        Check.Contains(ScrollStitchFactory.Backend, "Snow Shot", "原生 DLL 在 → 用 Snow Shot 引擎");
+
+        // 往下接：每帧 60 行，重叠 180 行（引擎默认最少 48 行）
+        var page = NewScrollPage(900, seed: 3);
+        using (var stitch = new SnowScrollStitch(StitchAxis.Vertical))
+        {
+            stitch.Start(Frame(page, 0));
+            Check.Equal(ViewHeight, stitch.Extent, "原生：起点 = 第一帧高度");
+            Check.Equal(ScrollWidth, stitch.OutputWidth, "原生：宽度 = 帧宽");
+
+            for (int offset = 60; offset <= 540; offset += 60)
+                Check.Equal(-60, stitch.Append(Frame(page, offset)) ?? 1, $"原生：往下滚 60 行（到 {offset}）");
+
+            Check.Equal(ViewHeight + 540, stitch.Extent, "原生：长度 = 滚动距离 + 一屏");
+            Check.Equal(0, stitch.Append(Frame(page, 540)) ?? 1, "原生：重复帧 = 没动");
+            Check.Equal(ViewHeight + 540, stitch.Extent, "原生：没动就不接");
+            Check.Equal(0, stitch.Append(Frame(page, 480)) ?? 1, "原生：往回滚 60 行不接新内容（落下的是已覆盖帧）");
+            Check.Equal(ViewHeight + 540, stitch.Extent, "原生：往回滚不改成品长度");
+
+            var image = stitch.Render();
+            Check.Equal(ScrollWidth, image.PixelWidth, "原生：成品宽 = 帧宽");
+            Check.Equal(ViewHeight + 540, image.PixelHeight, "原生：成品高");
+            for (int y = 0; y < image.PixelHeight; y += 37)
+                Check.True(RowAt(image, y).SequenceEqual(RowAt(page, y)), $"原生：第 {y} 行与整页一致");
+            Check.True(RowAt(image, image.PixelHeight - 1)
+                    .SequenceEqual(RowAt(page, image.PixelHeight - 1)), "原生：最后一行与整页一致");
+
+            var preview = stitch.Preview(30, 200);
+            Check.True(preview.PixelWidth <= 30 && preview.PixelHeight <= 200
+                       && preview.PixelHeight >= 100, "原生：预览按比例缩进框里");
+        }
+
+        // 从页面中间一路往上补：新内容接在前面，顺序不能颠倒
+        var upPage = NewScrollPage(620, seed: 5);
+        using (var up = new SnowScrollStitch(StitchAxis.Vertical))
+        {
+            up.Start(Frame(upPage, 300));
+            Check.Equal(100, up.Append(Frame(upPage, 200)) ?? -1, "原生：往上滚 100 行（正数）");
+            Check.Equal(100, up.Append(Frame(upPage, 100)) ?? -1, "原生：再往上 100 行");
+            Check.Equal(100, up.Append(Frame(upPage, 0)) ?? -1, "原生：再往上到页首");
+            Check.Equal(ViewHeight + 300, up.Extent, "原生：往上一共补了 300 行");
+
+            var image = up.Render();
+            Check.Equal(ViewHeight + 300, image.PixelHeight, "原生：往上补的成品高");
+            for (int y = 0; y < image.PixelHeight; y += 29)
+                Check.True(RowAt(image, y).SequenceEqual(RowAt(upPage, y)), $"原生：往上补第 {y} 行与整页一致");
+        }
+
+        // 横向：往右接列
+        var wide = NewWideScrollPage(760, seed: 9);
+        using (var across = new SnowScrollStitch(StitchAxis.Horizontal))
+        {
+            across.Start(ColFrame(wide, 0));
+            Check.Equal(-60, across.Append(ColFrame(wide, 60)) ?? 1, "原生：往右接 60 列（负数）");
+            Check.Equal(-60, across.Append(ColFrame(wide, 120)) ?? 1, "原生：往右再接 60 列");
+            Check.Equal(ViewHeight + 120, across.Extent, "原生：横向长度 = 列数");
+            Check.Equal(ViewHeight + 120, across.OutputWidth, "原生：横向成品宽 = 拼接长度");
+
+            var image = across.Render();
+            Check.Equal(ViewHeight + 120, image.PixelWidth, "原生：横向成品宽");
+            for (int x = 0; x < image.PixelWidth; x += 23)
+                Check.True(ColumnAt(image, x).SequenceEqual(ColumnAt(wide, x)), $"原生：第 {x} 列与整页一致");
+        }
+
+        // 长度上限：到顶就 Full，一直滚也不会吃满内存
+        var tall = NewScrollPage(900, seed: 11);
+        using (var limited = new ScrollStitch(StitchAxis.Vertical, 600))
+        {
+            limited.Start(Frame(tall, 0));
+            for (int offset = 100; !limited.Full && offset <= 600; offset += 100)
+            {
+                if (limited.Append(Frame(tall, offset)) is null) break;
+            }
+            Check.True(limited.Full, "C# 实现：滚到上限后 Full = true");
+        }
     }
 
     /// <summary>

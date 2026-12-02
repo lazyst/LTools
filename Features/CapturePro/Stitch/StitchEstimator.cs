@@ -12,8 +12,15 @@ internal sealed class MotionEstimatorOptions
     /// <summary>相似度分块边长（像素）。</summary>
     public int TileSize { get; init; } = 32;
 
-    /// <summary>每帧最多用多少个特征点。</summary>
-    public int MaxFeatures { get; init; } = 2500;
+    /// <summary>
+    /// 每帧最多用多少个特征点。
+    /// </summary>
+    /// <remarks>
+    /// Snow Shot 用 2500，那是 Rust + SIMD 的预算；LTools 是托管代码、单线程特征匹配是 O(n²)，
+    /// 2500 在 4 核笔记本上一帧要 300–700 ms（长截图快滚时跟不上）。1000 个特征对整页正文
+    /// （几百行文字）已经远远够用，匹配成本降到 ~1/6，位移识别在夹具与真机页面上仍然稳定。
+    /// </remarks>
+    public int MaxFeatures { get; init; } = 1000;
 
     /// <summary>允许的最大位移占一屏的比例（超过就当「换页了」）。</summary>
     public float MaxMotionRatio { get; init; } = 0.6f;
@@ -137,6 +144,22 @@ internal sealed class EstimationCache
     {
         ReferenceGray = null;
         ReferenceFeatures = null;
+        FullReferenceFeatures = null;
+    }
+
+    /// <summary>
+    /// 接上一帧之后，新的合成参考帧**与上一帧输入对齐**（同一个视口）。它的特征点就是上一帧
+    /// 输入的特征点，不必再检测一遍参考帧——这一步直接砍掉每帧一半的 ORB 成本。
+    /// </summary>
+    /// <remarks>
+    /// 合成参考帧 = 旧参考帧按位移挪一段 + 这一帧重画带，两者都是「现在这个视口」的像素，
+    /// 和 <see cref="PreviousFeatures"/> 的坐标一致；灰度图仍要按新参考帧重取（几毫秒）。
+    /// 全分辨率特征只有在降采样认不出时才会用到，这里一并作废，让它按需重算。
+    /// </remarks>
+    public void AdoptIncomingAsReference()
+    {
+        ReferenceGray = null;
+        ReferenceFeatures = PreviousFeatures;
         FullReferenceFeatures = null;
     }
 }
@@ -380,13 +403,10 @@ internal sealed class StitchEstimator
         }
         else
         {
-            List<BinaryFeature>? referenceResult = null;
-            List<BinaryFeature>? incomingResult = null;
-            Parallel.Invoke(
-                () => referenceResult = Detect(reference, pyramid, sampling),
-                () => incomingResult = Detect(incoming, pyramid, sampling));
-            referenceFeatures = referenceResult ?? new List<BinaryFeature>();
-            incomingSet = incomingResult ?? new List<BinaryFeature>();
+            // 两个检测各自已经按行 / 按特征点并行了；再在外面 Parallel.Invoke 一层，
+            // 在 4 核机器上会互相抢线程（实测反而更慢），所以串行调两次。
+            referenceFeatures = Detect(reference, pyramid, sampling);
+            incomingSet = Detect(incoming, pyramid, sampling);
             if (full)
                 cache.FullReferenceFeatures = referenceFeatures;
             else

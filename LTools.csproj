@@ -117,6 +117,16 @@
     <Content Include="licenses\**\*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
+    <!-- 长截图的拼接引擎：Snow Shot 的 snow-stitch-images-c（GPL-3.0-or-later）。
+         原生 DLL 由 tools\fetch-snow-engine.ps1 编出来放进 runtime\snow\（不进仓库）；
+         文件不在时构建照常成功，运行时退回 C# 实现（SnowScrollStitch.Available = false）。
+         许可证与源码出处见 licenses\SnowShot-NOTICE.txt。 -->
+    <Content Include="runtime\snow\snow_stitch_images_c.dll"
+             Condition="Exists('runtime\snow\snow_stitch_images_c.dll')"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest">
+      <Link>snow_stitch_images_c.dll</Link>
+    </Content>
     <!-- 只随包分发示例配置 LTools.example.json，绝不生成用户配置——
          否则用户用新版 zip 解压覆盖旧版时会把已有的用户配置冲掉。
          运行时若 configs/ 缺失，ConfigBundle 回退读同目录示例作为默认值，

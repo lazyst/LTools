@@ -118,17 +118,17 @@ internal static class MouseHook
             if (TakePendingRelease((int)wParam))
                 return (IntPtr)1;
 
-            // 长截图期间：全部让路（页面自己收滚轮才滚得动），只把落**在目标窗口里**的滚轮
-            // 「观察」一份交给拼接流程触发抓帧——不吞、不改，页面收到的仍是真正的滚轮。
-            // 必须排在「点击窗口选取」之前：截图会话全程开着那条让路，排在它后面就永远到不了。
-            // 也必须排在注入过滤**之前**：只按 dwExtraInfo 挡自己（自动滚动投出去的真滚轮带
-            // MouseOps.Tag），否则触控板驱动 / 远程桌面 / 脚本发的滚轮（LLMHF_INJECTED 但没标记）
-            // 全部观察不到 → 页面滚了、长图却不长，而且没有任何报错。分支里只「观察 + 放行」，
-            // 不注入、不吞，所以提前于注入过滤不会带回自注入递归。
+            // 长截图期间：滚轮照常给页面（页面自己滚），只把落**在目标窗口里**的真实滚轮观察一份，
+            // 交给拼接流程触发抓帧。带 LLMHF_INJECTED 的是自动滚动 / 脚本注入的，放行但不重复观察。
+            // 必须排在「点击窗口选取」之前，也必须排在注入过滤之前：否则触控板 / 远程桌面的滚轮观察不到。
             if (ScrollCaptureHookState.Active)
             {
-                if ((int)wParam == Win32.WmMousewheel && ms.ExtraInfo != InjectedTag)
-                    ScrollCaptureHookState.ObserveWheel(ms.Pt.X, ms.Pt.Y);
+                if ((int)wParam == Win32.WmMousewheel && (ms.Flags & Win32.LlmhfInjected) == 0)
+                {
+                    int delta = (short)((ms.MouseData >> 16) & 0xFFFF);
+                    ScrollCaptureHookState.ObserveWheel(ms.Pt.X, ms.Pt.Y, delta);
+                }
+
                 return Win32.CallNextHookEx(_handle, nCode, wParam, lParam);
             }
 

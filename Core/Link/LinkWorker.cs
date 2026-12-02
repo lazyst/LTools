@@ -234,7 +234,7 @@ internal static class LinkWorker
                     AppLog.Info("Link", $"长截图：观察滚轮（窗口 {scroll.Left},{scroll.Top}–{scroll.Right},{scroll.Bottom}）");
                     Features.CapturePro.ScrollCaptureHookState.Start(
                         scroll.Left, scroll.Top, scroll.Right, scroll.Bottom,
-                        () => ReportScrollInput(ScrollInputKinds.Wheel),
+                        delta => ReportScrollInput(ScrollInputKinds.Wheel, delta),
                         key => ReportScrollInput(key switch
                         {
                             Features.CapturePro.ScrollCaptureHookState.Key.Finish => ScrollInputKinds.Finish,
@@ -261,10 +261,10 @@ internal static class LinkWorker
     /// <summary>
     /// 长截图的滚轮 / 键（钩子线程 → 宿主 UI 线程）：断线时丢掉，宿主那边的模式也一起没了。
     /// </summary>
-    private static void ReportScrollInput(string kind)
+    private static void ReportScrollInput(string kind, int delta = 0)
     {
         if (Volatile.Read(ref _client) is not { IsOpen: true }) return;
-        _ = NotifyAsync(LinkMethods.EventScrollInput, new ScrollInputEvent(kind));
+        _ = NotifyAsync(LinkMethods.EventScrollInput, new ScrollInputEvent(kind, delta));
     }
 
     private static async Task RunAsync(CancellationToken token)

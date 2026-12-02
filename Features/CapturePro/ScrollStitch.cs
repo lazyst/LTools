@@ -42,7 +42,7 @@ internal enum StitchAxis
 /// <c>--selftest</c> 用合成帧直接断言。
 /// </para>
 /// </remarks>
-internal sealed class ScrollStitch
+internal sealed class ScrollStitch : IScrollStitch
 {
     /// <summary>长度上限里至少也要留这么多线（帧窄到内存上限小于这个数时以它为准）。</summary>
     public const int MinOverlap = 24;
@@ -92,6 +92,11 @@ internal sealed class ScrollStitch
 
     /// <summary>拼接方向（决定「线」是行还是列）。</summary>
     public StitchAxis Axis => _axis;
+
+    /// <summary>C# 实现没有原生资源要释放；实现 <see cref="IDisposable"/> 是为了和原生引擎同一个形状。</summary>
+    public void Dispose()
+    {
+    }
 
     /// <summary>帧宽（物理像素）；第一帧进来之后才有值。</summary>
     public int FrameWidth { get; private set; }

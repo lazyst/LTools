@@ -339,7 +339,7 @@ public partial class App : Application
                 ScrollInputEvent? scrollInput = message.Read<ScrollInputEvent>();
                 if (scrollInput?.Kind is not { Length: > 0 } scrollKind) return;
                 Dispatcher.BeginInvoke(new Action(() =>
-                    Features.CapturePro.ScrollCaptureHookState.RemoteInput(scrollKind)));
+                    Features.CapturePro.ScrollCaptureHookState.RemoteInput(scrollKind, scrollInput.Delta)));
                 break;
 
             case NoteMethods.Toggle:

@@ -1,0 +1,43 @@
+Snow Shot stitch engine — third-party notice
+============================================
+
+Binary
+------
+File: runtime/snow/snow_stitch_images_c.dll (built locally by tools/fetch-snow-engine.ps1;
+not committed to the repository, copied next to LTools.exe as snow_stitch_images_c.dll)
+
+Source
+------
+Snow Shot (https://github.com/mg-chao/snow-shot)
+Tag: v1.7.1_snow-shot
+Commit: 4304778d6b69a912f6232a5bd93a4e78777ce547
+Crate: snow-crates/crates/snow-stitch-images-c (C API)
+Depends on: snow-stitch-images, snow-core, snow-media, snow-memory (same tag)
+
+Build
+-----
+`pwsh -File tools/fetch-snow-engine.ps1` clones the tag above, trims the workspace to
+the stitching chain, adds `cdylib` to the C API crate, and builds it with Rust
+1.100.1 for x86_64-pc-windows-gnu. The resulting DLL statically links the GCC runtime,
+so it depends only on DLLs shipped with Windows.
+
+License
+-------
+The snow-crates/ component of Snow Apps is licensed under
+GPL-3.0-or-later (see the upstream LICENSE.md). LTools is licensed under
+GPL-3.0-or-later as well (see LICENSE), so the two are compatible; the full
+upstream license text is the same GNU GPL v3 that ships in LICENSE.
+
+Usage
+-----
+LTools feeds screen frames into this engine for long screenshots (scrolling capture),
+see Features/CapturePro/SnowScrollStitch.cs and Native/SnowStitch.cs. The engine does
+motion estimation (ORB descriptors), candidate scoring (SSIM), reference-frame
+synthesis and tiled canvas composition. When the DLL is absent, LTools falls back to
+its own C# implementation (Features/CapturePro/ScrollStitch.cs).
+
+Modifications
+-------------
+None to the C API surface: the only change made while building is the `crate-type`
+addition above (staticlib/rlib -> staticlib/rlib/cdylib) and the workspace `members`
+list, so that no other Snow Shot component is compiled. No Rust source is modified.

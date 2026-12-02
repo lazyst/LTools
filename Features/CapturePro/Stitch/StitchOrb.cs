@@ -182,18 +182,20 @@ internal sealed class OrbDetection
             if (required[level]) blurred[level] = StitchOrb.Blur(Levels[level]);
         });
 
-        var features = new List<OrbFeature>(keypoints.Count);
-        foreach (var keypoint in keypoints)
+        // 描述子逐个独立：几千个特征在 8 核上平行算，比串行快一个数量级。
+        var features = new OrbFeature[keypoints.Count];
+        Parallel.For(0, keypoints.Count, index =>
         {
+            var keypoint = keypoints[index];
             var image = blurred[keypoint.Octave] ?? throw new InvalidOperationException("选中的层没有模糊图");
-            features.Add(new OrbFeature
+            features[index] = new OrbFeature
             {
                 Keypoint = keypoint,
                 Descriptor = StitchOrb.Describe(image, keypoint),
-            });
-        }
+            };
+        });
 
-        return features;
+        return new List<OrbFeature>(features);
     }
 }
 
@@ -236,6 +238,7 @@ internal static class StitchOrb
     private static readonly (sbyte X, sbyte Y)[] Pattern = DecodePattern();
 
     private static readonly float DegreesPerRadian = (float)(180.0 / Math.PI);
+    private const float RadiansPerDegree = (float)(Math.PI / 180.0);
     private static readonly float AtanP1 = BitConverter.Int32BitsToSingle(unchecked((int)0x3f7ff219)) * DegreesPerRadian;
     private static readonly float AtanP3 = BitConverter.Int32BitsToSingle(unchecked((int)0xbea6d05c)) * DegreesPerRadian;
     private static readonly float AtanP5 = BitConverter.Int32BitsToSingle(unchecked((int)0x3e1f5003)) * DegreesPerRadian;
@@ -342,34 +345,38 @@ internal static class StitchOrb
     }
 
     /// <summary>旋转 BRIEF 描述子（32 字节 = 256 位）。</summary>
+    /// <remarks>
+    /// 每个特征算 512 个采样点：局部函数会被编译成一次分配 + 每点一次委托调用（每帧几千次），
+    /// 这里全部摊平；采样坐标相对中心点算一次基准偏移，内层只用整数加减。
+    /// </remarks>
     public static byte[] Describe(OrbImage image, OrbKeypoint keypoint)
     {
-        const float radiansPerDegree = (float)(Math.PI / 180.0);
         float scale = 1f / OrbPyramidPlan.ScaleForLevel(keypoint.Octave);
         int centerX = CvRound(keypoint.X * scale);
         int centerY = CvRound(keypoint.Y * scale);
-        float radians = keypoint.Angle * radiansPerDegree;
+        float radians = keypoint.Angle * RadiansPerDegree;
         float cosine = MathF.Cos(radians);
         float sine = MathF.Sin(radians);
         byte[] pixels = image.Pixels;
         int width = image.Width;
-
-        int Sample(int index)
-        {
-            var point = Pattern[index];
-            int x = CvRound(point.X * cosine - point.Y * sine);
-            int y = CvRound(point.X * sine + point.Y * cosine);
-            return pixels[(centerY + y) * width + centerX + x];
-        }
+        int root = centerY * width + centerX;
 
         var bytes = new byte[32];
+        int patternIndex = 0;
         for (int index = 0; index < 32; index++)
         {
-            int baseIndex = index * 16;
             int value = 0;
             for (int bit = 0; bit < 8; bit++)
             {
-                if (Sample(baseIndex + bit * 2) < Sample(baseIndex + bit * 2 + 1))
+                var first = Pattern[patternIndex++];
+                var second = Pattern[patternIndex++];
+
+                int firstX = CvRound(first.X * cosine - first.Y * sine);
+                int firstY = CvRound(first.X * sine + first.Y * cosine);
+                int secondX = CvRound(second.X * cosine - second.Y * sine);
+                int secondY = CvRound(second.X * sine + second.Y * cosine);
+
+                if (pixels[root + firstY * width + firstX] < pixels[root + secondY * width + secondX])
                     value |= 1 << bit;
             }
 
@@ -686,17 +693,21 @@ internal static class StitchOrb
 
     private static bool MayPassFast9x16(int width, byte[] pixels, int x, int y, short threshold)
     {
-        short center = pixels[y * width + x];
+        // 圆上 0/4/8/12 这四个点（上、右、下、左）。这个早期排除占了 FAST 的绝大多数像素，
+        // 原来每个像素都 stackalloc 一个数组再 foreach，开销比判断本身还大。
+        int row = y * width + x;
+        short center = pixels[row];
         int dark = 0;
         int bright = 0;
-        foreach (int index in stackalloc int[] { 0, 4, 8, 12 })
-        {
-            var (offsetX, offsetY) = Circle[index];
-            short sample = pixels[(y + offsetY) * width + x + offsetX];
-            short difference = (short)(center - sample);
-            if (difference > threshold) dark++;
-            if (-difference > threshold) bright++;
-        }
+
+        short difference = (short)(center - pixels[row + 3 * width]);
+        if (difference > threshold) dark++; else if (-difference > threshold) bright++;
+        difference = (short)(center - pixels[row + 3]);
+        if (difference > threshold) dark++; else if (-difference > threshold) bright++;
+        difference = (short)(center - pixels[row - 3 * width]);
+        if (difference > threshold) dark++; else if (-difference > threshold) bright++;
+        difference = (short)(center - pixels[row - 3]);
+        if (difference > threshold) dark++; else if (-difference > threshold) bright++;
 
         return dark >= 2 || bright >= 2;
     }

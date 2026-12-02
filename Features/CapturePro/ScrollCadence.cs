@@ -16,9 +16,9 @@ namespace LTools.Features.CapturePro;
 ///    滚得越快越拼不上，慢下来反而能接住。
 /// </para>
 /// <para>
-/// 为什么不照抄 FPS：snow-shot 是「连续抓帧 + 邮箱丢旧帧」的流式管道，帧率就是节奏；
-/// 我们是「投一格 → 等落定 → 抓帧 → 拼接」的步进循环，**间隔**才是能直接用的量。
-/// 换算关系仍是 <c>间隔 ≈ 1000 / 可持续帧率</c>，两边口径一致。
+/// 抓帧本身是常驻的连续流水线（见 <c>CaptureOverlayWindow.Scroll.cs</c> 的
+/// <c>ScrollStreamLoop</c>），帧率由那条流水线自己按实测成本调；这里算的是
+/// **自动滚动两次投滚轮之间隔多久**，两者不要混在一起。
 /// </para>
 /// <para>
 /// 纯逻辑（不碰窗口、不碰计时器），<c>--selftest</c> 用假耗时直接断言。
@@ -94,8 +94,8 @@ internal sealed class ScrollCadence
 
     /// <summary>
     /// 下一格滚轮该等多久（毫秒）。
-    /// <paramref name="userInterval"/> = 用户/默认的节奏，<paramref name="overheadMs"/> = 投完滚轮还要等的
-    /// 落定时间（<c>ScrollSettleMs</c>）：成本与落定都算进这一格里，才不会被「等页面落定」吃掉余量。
+    /// <paramref name="userInterval"/> = 用户/默认的节奏，<paramref name="overheadMs"/> = 额外要留的余量
+    /// （连续抓帧时传 0；成本已经由流水线自己消化）。
     /// </summary>
     public int NextInterval(int userInterval, int overheadMs)
     {

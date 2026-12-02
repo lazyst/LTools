@@ -186,12 +186,24 @@ internal sealed class TiledCanvas
     }
 
     /// <summary>在前面补上 <paramref name="frame"/> 的 [<paramref name="start"/>, <paramref name="end"/>) 这一段。</summary>
-    /// <remarks>头块没写满就先把它已有的内容往后挪，再写进新的这一段（同样避免空容量越滚越多）。</remarks>
+    /// <remarks>
+    /// <para>
+    /// 头块没写满就先把它已有的内容往后挪，把空位让给这一段的**尾部**（同样避免空容量越滚越多）；
+    /// 剩下靠前的部分再一块一块插到最前面。
+    /// </para>
+    /// <para>
+    /// 必须从尾部往前取：先写尾部、再把它前面的块插到最前面，拼出来才是
+    /// <c>frame[start..end] + 旧画布</c> 的**正序**。早先按头部往后取、把后续块插到最前，
+    /// 会把一段内容前后颠倒——从下往上截的长图出现重复 / 错位就是这个原因。
+    /// </para>
+    /// </remarks>
     public void PrependAxis(StitchFrame frame, int start, int end)
     {
         ValidateRange(frame, start, end);
-        int source = start;
         int remaining = end - start;
+        int sourceEnd = end;                    // 从尾部往前消费（exclusive）
+        Extent += remaining;
+
         while (remaining > 0)
         {
             Block? first = _blocks.Count > 0 ? _blocks[0] : null;
@@ -199,21 +211,19 @@ internal sealed class TiledCanvas
             {
                 int take = Math.Min(TileSpan - first.Units, remaining);
                 ShiftRight(first, take);
-                WriteBlock(first, 0, frame, source, take);
+                WriteBlock(first, 0, frame, sourceEnd - take, take);
                 first.Units += take;
-                source += take;
+                sourceEnd -= take;
                 remaining -= take;
-                Extent += take;
                 continue;
             }
 
             int create = Math.Min(TileSpan, remaining);
             var block = new Block(new byte[(long)TileSpan * UnitBytes], create);
-            WriteBlock(block, 0, frame, source, create);
+            WriteBlock(block, 0, frame, sourceEnd - create, create);
             _blocks.Insert(0, block);
-            source += create;
+            sourceEnd -= create;
             remaining -= create;
-            Extent += create;
         }
     }
 
