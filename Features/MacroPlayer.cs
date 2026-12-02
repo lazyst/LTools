@@ -39,6 +39,8 @@ internal static class MacroPlayer
     /// <summary>
     /// 同步回放并使用调用方给出的回放参数（供动作编辑器「试放」：界面上的速度 / 循环 /
     /// 倒计时可能尚未保存，不能从元数据读取）。仍会注册停止热键并支持中途停止。
+    /// 回放本身**不弹提示**：动作步骤有运行指示器的停止热键，试放也由用户主动发起；
+    /// 右下角再挂一条「键鼠回放中」只会挡视线。
     /// </summary>
     public static void PlaySync(MacroData macro, MacroPlayback options)
     {
@@ -64,18 +66,12 @@ internal static class MacroPlayer
             }
 
             RegisterStopHotkey(options);
-            // 回放期间挂一条常驻提示（含停止热键），结束时收掉：用户随时知道「怎么停」。
-            string suffix = options.Content == MacroPlaybackContent.All
-                ? ""
-                : $"（{MacroPlaybackContents.Label(options.Content)}）";
-            ToastService.Show(
-                options.Loops < 0
-                    ? $"键鼠回放{suffix}无限循环中 · 按 {MacroSettings.PlaybackStopHotkeyDisplay} 停止"
-                    : $"键鼠回放{suffix}回放中 · 按 {MacroSettings.PlaybackStopHotkeyDisplay} 停止",
-                "键鼠回放", ToastService.LongMs, ToastKind.info, key: PlayKey);
+
             // 整段回放占住注入闸：两段宏交错会变成乱码；等待锁期间按停止热键照样能打断。
             using (LTools.Core.InputGate.Enter(LTools.Core.InputKind.Macro))
-                PlayCore(macro, options);            AppLog.Info("Macro", $"回放结束 · {started.ElapsedMilliseconds} ms");
+                PlayCore(macro, options);
+
+            AppLog.Info("Macro", $"回放结束 · {started.ElapsedMilliseconds} ms");
         }
         catch (Exception ex)
         {
@@ -86,12 +82,8 @@ internal static class MacroPlayer
         finally
         {
             MacroHotkey.UnregisterPlaybackStop();
-            ToastService.Close(PlayKey);
         }
     }
-
-    /// <summary>回放期间那条常驻提示的 key（结束时按它收掉）。</summary>
-    private const string PlayKey = "macro:play";
 
     /// <summary>
     /// 回放开始前注册系统停止热键；被其他程序占用时不影响回放——

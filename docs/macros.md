@@ -44,6 +44,7 @@
 - 步骤单元 `input.macro`（`Features/Units/Input/MacroUnit.cs`）：参数 `data`（`InputEditor.macroData`，
   必填）/ `speed` / `loops` / `gapMs` / `countdownMs` / `content`。没有数据 = `ActionErrors.Precondition`（这一跑不了）。
 - `MacroPlayer.PlaySync(data, playback)`：按时间戳注入；停止走 `StopKeyRouter`（与动作共用一个停止热键）。
+  回放本身不弹「键鼠回放中」提示（动作步骤有运行指示器，试放也是用户主动发起）；只有停止热键被别的程序占用时才会提示。
 - 坐标按「录制时桌面矩形 → 当前虚拟桌面」等比换算；没记录尺寸的数据（0）按原坐标放。
 - 整段回放占住 `InputGate`；每个事件也照常进闸。
 - 「回放内容」（全部 / 仅键盘 / 仅鼠标）**只在回放侧过滤**：唯一实现 `MacroPlaybackContents`，
