@@ -1,0 +1,35 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:ui="clr-namespace:LTools.UiKit">
+
+    <!-- 用户 XAML 会自动合并这一份（见 UiXamlLoader.InjectTheme）。 -->
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="pack://application:,,,/LTools.Ui;component/Themes/Generic.xaml"/>
+    </ResourceDictionary.MergedDictionaries>
+
+    <Style x:Key="LtCard" TargetType="{x:Type ui:Card}"/>
+    <Style x:Key="LtBadge" TargetType="{x:Type ui:Badge}"/>
+
+    <Style x:Key="LtHeading" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="20"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+    </Style>
+
+    <Style x:Key="LtMuted" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
+        <Setter Property="FontSize" Value="12"/>
+    </Style>
+
+    <Style x:Key="LtDanger" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource DangerBrush}"/>
+    </Style>
+
+    <Style x:Key="LtToolbarButton" TargetType="Button">
+        <Setter Property="MinHeight" Value="30"/>
+        <Setter Property="MinWidth" Value="72"/>
+        <Setter Property="Padding" Value="12,3"/>
+        <Setter Property="Margin" Value="0,0,8,0"/>
+    </Style>
+
+</ResourceDictionary>

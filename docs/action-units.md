@@ -46,7 +46,7 @@ UnitSpec
 
 ## 4. 单元清单
 
-以 `StepRegistry.Default` 为准（当前 95 个）；`--selftest --filter declaration` 守「键唯一 / 形状 / 声明完整」，
+以 `StepRegistry.Default` 为准（当前 99 个）；`--selftest --filter declaration` 守「键唯一 / 形状 / 声明完整」，
 `ai/knowledge/units.md` 是同源的自动生成索引（含参数与输出，改完代码自动重写）。
 
 - **键鼠与输入**：`input.sendKeys` 模拟按键、`input.mouse` 鼠标操作、`input.clickImage` 图片点击、
@@ -71,9 +71,10 @@ UnitSpec
   `window.find`、`window.foreground`、`window.operate` 窗口操作、`window.wait` 等待窗口、`window.message`
 - **屏幕**：`screen.capture` 截图、`screen.ocr` 文字识别、`screen.table` 表格识别、`screen.findImage` 找图、
   `screen.findText` 找文字、`screen.pickPoint` 屏幕取点、`screen.pixel` 取像素颜色、
-  `screen.waitChange` 等待区域变化、`image.transform` 图片处理、`image.qrcodeGen`、`image.qrcodeRead`
+  `screen.waitChange` 等待区域变化、`image.transform` 图片处理、`image.compose` 拼图、`image.crop` 按比例裁剪、
+  `image.print` 打印图片、`image.qrcodeGen`、`image.qrcodeRead`
 - **界面**：`ui.input` 获取用户输入、`ui.select` 让用户选择、`ui.confirm` 询问确认、`ui.toast` 显示提示、
-  `ui.textWindow` 文本窗口、`ui.uia` 控件操作
+  `ui.textWindow` 文本窗口、`ui.uia` 控件操作、`ui.xaml` 用户自定义界面
 - **脚本**：`script.ahk`、`script.csharp`、`script.python`、`script.powershell`
 
 「打开」类只有三个、各自单一职责：`file.openFile`（默认程序打开文件）、`file.explorer`（定位 / 打开文件夹）、

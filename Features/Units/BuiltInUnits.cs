@@ -100,6 +100,9 @@ public static class BuiltInUnits
         registry.Register(new WaitChangeUnit());
         registry.Register(new PixelUnit());
         registry.Register(new ImageTransformUnit());
+        registry.Register(new ImageComposeUnit());
+        registry.Register(new ImageCropUnit());
+        registry.Register(new ImagePrintUnit());
         registry.Register(new QrCodeGenUnit());
         registry.Register(new QrCodeReadUnit());
 

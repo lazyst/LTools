@@ -79,12 +79,12 @@ StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
   （支持 click / doubleclick / selectionchanged / textchanged / checked / unchecked / valuechanged /
   loaded / keydown / keyup / drop / mousewheel）。
 - DSL 一条属性只做一件事：`close`、`close:key`、`sub:slug`、`set:key=value`。
-- 子动作只收它声明为 `input` 的键；同名状态自动传入，另注入 `uiControl` / `uiKind` / `uiValue` /
-  `uiIndex` / `uiFiles`（声明了才收得到）。`output` 变量合并回窗口状态并立即 `ui.window.patch`。
+- `output` 变量合并回窗口状态并立即 `ui.window.patch`。事件调用会先把窗口里**所有同名变量**带进子动作
+  （输入只读、输出合并回去），所以「在事件里改 `图片`」只要把它声明成 `output`，不用再编一对 `图片 / 图片新`。
 - 链路：执行器 → 宿主 `ui.window.open` / `ui.window.close` / `ui.window.patch`；
   宿主 → 执行器 `ui.window.event` / `ui.window.closed`。宿主没连上时**明确失败**，不降级。
 - 窗口都非模态；停止热键关窗并中止运行。等待窗口期间暂停 30 分钟运行上限（`ActionRunState.PauseDeadline`）。
-- XAML 只放行 WPF + `LTools.Features.UserUi` / `LTools.Ui`：拒绝 `x:Class` / `x:Code` / `x:Static` /
+- XAML 只放行 WPF + `LTools.Features.UserUi` / `LTools.UiKit`（程序集 `LTools.Ui`）：拒绝 `x:Class` / `x:Code` / `x:Static` /
   未知 `clr-namespace`；加载后按程序集再校验一遍可视树。主题资源在解析前注入窗口。
 
 ## 6. 校验

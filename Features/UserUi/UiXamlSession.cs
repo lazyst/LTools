@@ -157,21 +157,22 @@ internal sealed class UiXamlSession
             return;
         }
 
+        // 事件子动作的「同名变量」全部从窗口状态带入（输入只读、输出合并回去）；
+        // 这样在事件里改一个键就不用再编一对「图片 / 图片新」。
         var declared = new HashSet<string>(
             def.Variables
-                .Where(v => v.Direction == VariableDirection.input)
                 .Select(v => (v.Key ?? "").Trim())
                 .Where(k => k.Length > 0),
             StringComparer.OrdinalIgnoreCase);
 
         var args = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase);
-        foreach (KeyValuePair<string, Value> pair in Injected(windowEvent))
-            if (declared.Contains(pair.Key)) args[pair.Key] = pair.Value;
-
         Dictionary<string, Value> snapshot = Snapshot();
         foreach (string key in declared)
-            if (!args.ContainsKey(key) && snapshot.TryGetValue(key, out Value? value))
+            if (snapshot.TryGetValue(key, out Value? value))
                 args[key] = value;
+
+        foreach (KeyValuePair<string, Value> pair in Injected(windowEvent))
+            if (declared.Contains(pair.Key)) args[pair.Key] = pair.Value;
 
         Dictionary<string, Value> outputs = _engine.RunSubActionWithInputs(_state, slug, args);
         if (outputs.Count > 0)

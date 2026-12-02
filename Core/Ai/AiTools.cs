@@ -24,7 +24,8 @@ public sealed class AiTools
     public static string Health() => AiToolHandlers.Call("ltools_health", null, AiToolHandlers.Health);
 
     [McpServerTool(Name = "ltools_docs_get"), Description(
-        "读随包分发的知识文件：format（动作 JSON 格式与工作流）/ units（全部动作单元目录）/ examples（完整示例）。")]
+        "读随包分发的知识文件：format（动作 JSON 格式与工作流）/ units（全部动作单元目录）/ examples（完整示例）" +
+        " / ui（ui.xaml 用户界面的写法与组件目录）。")]
     public static string DocsGet(
         [Description("format / units / examples")] string name) =>
         AiToolHandlers.Call("ltools_docs_get", null, () => AiToolHandlers.DocsGet(name));
@@ -61,8 +62,7 @@ public sealed class AiTools
         [Description("附带回执的图片最大宽度，默认 1600；0 = 不缩（原图）")] int maxWidth = 1600) =>
         AiToolHandlers.Screenshot(draftId, source, region, name, maxWidth);
 
-    [McpServerTool(Name = "ltools_uia_tree"), Description(
-        "读一个窗口的 UI Automation 控件树快照（只读）：名称 / 控件类型 / automationId / 类名 / 屏幕矩形 / " +
+    [McpServerTool(Name = "ltools_uia_tree"), Description(        "读一个窗口的 UI Automation 控件树快照（只读）：名称 / 控件类型 / automationId / 类名 / 屏幕矩形 / " +
         "是否启用，每个元素带 path 与 depth。不传窗口就用前台窗口；找不到就退回前台并在 note 里说明。" +
         "用它找「按名字点」的目标：把元素的 name 填进「文字点击」，或把 bounds 中心当「鼠标操作」的坐标。" +
         "depth 默认 12（上限 12；想省 token 就调小，Chromium 类应用要 8–10 层才到真正的内容），" +
@@ -109,6 +109,16 @@ public sealed class AiTools
         [Description("完整子动作定义（JSON 对象或 JSON 字符串：id / name / variables / steps）")]
         JsonElement program) =>
         AiToolHandlers.Call("ltools_subactions_check", null, () => AiToolHandlers.SubActionsCheck(program));
+
+    [McpServerTool(Name = "ltools_ui_preview"), Description(
+        "把一段用户界面 XAML 离屏渲染成 PNG（**图片直接附在回执里**，你能看见），用来检查布局。" +
+        "只读：不显示窗口、不创建会话、不执行事件。xaml 的根必须是 <Window>；data 可选，" +
+        "是「窗口键 → 示例值」的 JSON 对象（没给的键用「示例文本」）。" +
+        "事件属性写 lt:Att.Action=\"sub:名字\"，支持 close / close:键 / sub:子动作 / set:键=值。")]
+    public static CallToolResult UiPreview(
+        [Description("完整的 XAML（根节点 <Window>）")] string xaml,
+        [Description("可选：窗口键 → 示例值（JSON 对象）")] JsonElement? data = null) =>
+        AiToolHandlers.UiPreview(xaml, data);
 
     [McpServerTool(Name = "ltools_staging_list"), Description(
         "列出暂存区草稿：标题、来源动作、更新时间、状态（草稿 / 已保存 / 已采纳）。")]

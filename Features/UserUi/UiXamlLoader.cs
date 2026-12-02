@@ -13,7 +13,7 @@ namespace LTools.Features.UserUi;
 /// </summary>
 /// <remarks>
 /// <para>
-/// 只放行 WPF 自带类型 + <c>LTools</c> / <c>LTools.Ui</c>：根必须是 <c>Window</c>，
+/// 只放行 WPF 自带类型 + <c>LTools</c> / <c>LTools.UiKit</c>（程序集 <c>LTools.Ui</c>）：根必须是 <c>Window</c>，
 /// 不许 <c>x:Class</c> / <c>x:Code</c> / <c>x:Static</c> / 任意 <c>clr-namespace</c>，
 /// 页面里的对象在加载后再按程序集校验一遍。解析失败把行号带回去，别只说「XAML 有错」。
 /// </para>
@@ -40,6 +40,7 @@ internal static class UiXamlLoader
         "System.ObjectModel",
         "mscorlib",
         "LTools",
+        "LTools.Ui",
     };
 
     /// <summary>x: 命名空间里允许出现的指令（其余会绕过对象模型，直接拒绝）。</summary>
@@ -150,6 +151,41 @@ internal static class UiXamlLoader
         return keys.ToList();
     }
 
+    /// <summary>XAML 里声明的事件 DSL（<c>lt:Att.Action</c>），按出现顺序。</summary>
+    public static IReadOnlyList<string> ActionReferences(string xaml)
+    {
+        var actions = new List<string>();
+        try
+        {
+            var settings = new XmlReaderSettings
+            {
+                DtdProcessing = DtdProcessing.Prohibit,
+                XmlResolver = null,
+            };
+            using var reader = XmlReader.Create(new System.IO.StringReader(xaml ?? ""), settings);
+            var document = new XmlDocument { XmlResolver = null };
+            document.Load(reader);
+
+            foreach (XmlNode node in document.GetElementsByTagName("*"))
+            {
+                if (node is not XmlElement element) continue;
+
+                foreach (XmlAttribute attribute in element.Attributes)
+                {
+                    if (attribute.LocalName != "Action") continue;
+                    if (!IsUserUiNamespace(attribute.NamespaceURI)) continue;
+                    if (attribute.Value.Trim().Length > 0) actions.Add(attribute.Value);
+                }
+            }
+        }
+        catch
+        {
+            // 语法错误由 Sanitize / Load 报；这里只是给编辑器做引用检查。
+        }
+
+        return actions;
+    }
+
     // ============ 检查 ============
 
     private static string? Inspect(XmlElement element)
@@ -167,6 +203,14 @@ internal static class UiXamlLoader
 
             if (ValueUsesBannedExtension(element, attribute.Value) is { } banned)
                 return $"XAML 里不允许使用 {banned}。";
+
+            // 资源字典只能从随包分发的主题加载：任意程序集的 BAML 等于把别人的代码带进来。
+            if (element.LocalName == "ResourceDictionary"
+                && attribute.LocalName == "Source"
+                && !IsAllowedResourceSource(attribute.Value))
+            {
+                return $"XAML 里不允许加载外部资源字典：{attribute.Value}";
+            }
 
             // 没有命名空间的普通属性（Width / Content / Click…）交给 WPF 自己的解析器。
             if (an.Length == 0 || attribute.Name == "xmlns" || an == "http://www.w3.org/2000/xmlns/")
@@ -225,14 +269,28 @@ internal static class UiXamlLoader
         return null;
     }
 
+    private static bool IsAllowedResourceSource(string? source)
+    {
+        source = (source ?? "").Trim();
+        return source.Length == 0
+            || source.StartsWith("pack://application:,,,/LTools;", StringComparison.OrdinalIgnoreCase)
+            || source.StartsWith("pack://application:,,,/LTools.Ui;", StringComparison.OrdinalIgnoreCase)
+            || source.StartsWith("/LTools;component/", StringComparison.OrdinalIgnoreCase)
+            || source.StartsWith("/LTools.Ui;component/", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsUserUiNamespace(string ns) =>
+        string.Equals(ns, UserUiNs, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(ns, "clr-namespace:LTools.Features.UserUi", StringComparison.OrdinalIgnoreCase);
+
     private static bool AllowedElementNamespace(string ns) =>
         ns.Length == 0
         || ns == PresentationNs
         || ns == XamlNs
         || string.Equals(ns, UserUiNs, StringComparison.OrdinalIgnoreCase)
         || string.Equals(ns, "clr-namespace:LTools.Features.UserUi", StringComparison.OrdinalIgnoreCase)
-        || string.Equals(ns, "clr-namespace:LTools.Ui;assembly=LTools.Ui", StringComparison.OrdinalIgnoreCase)
-        || string.Equals(ns, "clr-namespace:LTools.Ui", StringComparison.OrdinalIgnoreCase);
+        || string.Equals(ns, "clr-namespace:LTools.UiKit;assembly=LTools.Ui", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(ns, "clr-namespace:LTools.UiKit", StringComparison.OrdinalIgnoreCase);
 
     private static string? CheckTree(DependencyObject root)
     {
@@ -287,6 +345,7 @@ internal static class UiXamlLoader
             dictionary.PrependChild(merged);
 
         AddSource(document, merged, "pack://application:,,,/LTools;component/Themes/Modern.xaml");
+        AddSource(document, merged, "pack://application:,,,/LTools.Ui;component/Themes/Ui.xaml");
     }
 
     private static void AddSource(XmlDocument document, XmlElement merged, string source)

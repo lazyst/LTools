@@ -33,6 +33,13 @@ public partial class StepFormView
             UnitKey = _spec.Key,
         };
 
+        // ui.xaml 的 XAML 参数用专门的编辑器（校验 / 预览 / 模板 / 导入导出）。
+        if (string.Equals(_spec.Key, "ui.xaml", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(input.Key, "xaml", StringComparison.OrdinalIgnoreCase))
+        {
+            return new XamlArgEditor(context);
+        }
+
         // 不认识的形态一律落到值字段——它是唯一能表达三态、也唯一带「该填什么」状态行的控件。
         return input.Editor switch
         {

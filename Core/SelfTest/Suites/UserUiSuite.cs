@@ -23,12 +23,17 @@ internal static class UserUiSuite
         cases.Add(new SelfTestCase("ui", "XAML 净化：拒绝 x:Class", RejectsClass));
         cases.Add(new SelfTestCase("ui", "XAML 净化：拒绝 x:Static", RejectsStatic));
         cases.Add(new SelfTestCase("ui", "XAML 净化：拒绝未知 clr-namespace", RejectsNamespace));
+        cases.Add(new SelfTestCase("ui", "XAML 净化：拒绝外部资源字典", RejectsExternalDictionary));
         cases.Add(new SelfTestCase("ui", "XAML 引用键扫描", FindsReferencedKeys));
         cases.Add(new SelfTestCase("ui", "XAML 加载：窗口 + 附加事件 + 主题资源", LoadsSimpleWindow));
         cases.Add(new SelfTestCase("ui", "绑定对象：属性与通知", UiObjectProperties));
         cases.Add(new SelfTestCase("ui", "状态转换：Value ⇄ 绑定对象", ValueRoundTrip));
         cases.Add(new SelfTestCase("ui", "窗口事件：按钮点击 / 文本回写", WindowPublishesEvent));
         cases.Add(new SelfTestCase("ui", "事件子动作：输入注入 / 输出收成字典", SubActionInputsAndOutputs));
+        cases.Add(new SelfTestCase("ui", "组件库：Card / Badge / ImageList 能加载", LoadsUiKit));
+        cases.Add(new SelfTestCase("ui", "MCP：ltools_ui_preview 离屏出图", PreviewToolRenders));
+        cases.Add(new SelfTestCase("ui", "知识包：ui.md 写了组件与预览工具", UiKnowledgeExists));
+        cases.Add(new SelfTestCase("ui", "样张：图片打印助手能通过校验", SampleActionIsValid));
     }
 
     private static void RejectsClass()
@@ -45,6 +50,20 @@ internal static class UserUiSuite
             out string? error);
         Check.True(cleaned == null, "x:Static 不该通过");
         Check.Contains(error, "x:Static");
+    }
+
+    private static void RejectsExternalDictionary()
+    {
+        string xaml = """
+            <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
+                <Window.Resources>
+                    <ResourceDictionary Source="pack://application:,,,/Evil;component/Themes/Evil.xaml"/>
+                </Window.Resources>
+            </Window>
+            """;
+        string? cleaned = UiXamlLoader.Sanitize(xaml, out string? error);
+        Check.True(cleaned == null, "外部资源字典不该通过");
+        Check.Contains(error, "资源字典");
     }
 
     private static void RejectsNamespace()
@@ -156,6 +175,117 @@ internal static class UserUiSuite
         Check.Equal(2, back.Members["列表"].AsList().Count, "列表往返");
     }
 
+    private static void SampleActionIsValid()
+    {
+        string? file = FindSample();
+        if (file == null)
+        {
+            Check.Note("没有找到 docs/samples/图片打印助手/action.json，跳过样张校验");
+            return;
+        }
+
+        var dto = System.Text.Json.JsonSerializer.Deserialize<LTools.Features.ActionDto>(
+            System.IO.File.ReadAllText(file), LTools.Config.ConfigBundle.Options);
+        Check.True(dto != null, "样张 JSON 应能读取");
+        if (dto == null) return;
+
+        Check.Equal("图片打印助手", dto.Name, "样张名称");
+        Check.True(dto.Program != null, "样张应有动作体");
+        if (dto.Program == null) return;
+
+        Check.True(dto.Program.SubActions.Count >= 9, "样张应有动作内子动作");
+        Check.True(dto.Program.Steps.Any(s => s.Unit == "ui.xaml"), "样张应包含 ui.xaml 步骤");
+
+        var validation = LTools.Core.Actions.ActionValidator.Validate(dto.Program);
+        string errors = string.Join("；", validation.Issues
+            .Where(i => i.Severity == LTools.Core.Actions.IssueSeverity.error)
+            .Select(i => $"{i.Label}: {i.Message}"));
+        Check.True(validation.Ok, "样张应通过校验：" + errors);
+    }
+
+    private static string? FindSample()
+    {
+        string? dir = AppContext.BaseDirectory;
+        for (int i = 0; i < 8 && !string.IsNullOrEmpty(dir); i++)
+        {
+            string candidate = System.IO.Path.Combine(dir, "docs", "samples", "图片打印助手", "action.json");
+            if (System.IO.File.Exists(candidate)) return candidate;
+            dir = System.IO.Path.GetDirectoryName(dir.TrimEnd(System.IO.Path.DirectorySeparatorChar));
+        }
+
+        return null;
+    }
+
+    private static void UiKnowledgeExists()
+    {
+        string text = LTools.Core.Ai.KnowledgePack.Read("ui");
+        Check.Contains(text, "ltools_ui_preview");
+        Check.Contains(text, "ui:Card");
+        Check.Contains(text, "sub:");
+    }
+
+    private static void PreviewToolRenders()
+    {
+        const string xaml = """
+            <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:ui="clr-namespace:LTools.UiKit;assembly=LTools.Ui"
+                    Title="预览工具" Width="420" Height="260">
+                <ui:Card Header="示例">
+                    <StackPanel>
+                        <TextBlock Text="{Binding 标题}"/>
+                        <ui:Badge Tone="success">已完成</ui:Badge>
+                    </StackPanel>
+                </ui:Card>
+            </Window>
+            """;
+
+        ModelContextProtocol.Protocol.CallToolResult result =
+            LTools.Core.Ai.AiToolHandlers.UiPreview(xaml, null);
+
+        Check.False(result.IsError == true, "预览工具应成功");
+        Check.True(result.Content.Count >= 2, "回执应带文本 + 图片");
+    }
+
+    private static void LoadsUiKit()
+    {
+        string xaml = """
+            <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:ui="clr-namespace:LTools.UiKit;assembly=LTools.Ui"
+                    Title="组件库" Width="480" Height="360">
+                <ui:Card Header="图片">
+                    <StackPanel>
+                        <ui:Badge Tone="success">已完成</ui:Badge>
+                        <ui:Toolbar>
+                            <Button Content="打印"/>
+                            <Button Content="取消"/>
+                        </ui:Toolbar>
+                        <ui:ImageList ItemsSource="{Binding 图片}" Height="120"/>
+                    </StackPanel>
+                </ui:Card>
+            </Window>
+            """;
+
+        Window? window = UiXamlLoader.Load(xaml, out string? error);
+        Check.True(window != null, "组件库 XAML 应能加载：" + error);
+        if (window == null) return;
+
+        try
+        {
+            var card = FindType<LTools.UiKit.Card>(window);
+            Check.True(card != null, "应能找到 Card");
+            card!.Measure(new Size(480, 360));
+            Check.True(card.Template != null, "Card 应套上默认样式");
+            Check.True(FindType<LTools.UiKit.Badge>(window) != null, "应能找到 Badge");
+            Check.True(FindType<LTools.UiKit.ImageList>(window) != null, "应能找到 ImageList");
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
     private static void SubActionInputsAndOutputs()
     {
         var program = new ActionProgram();
@@ -241,6 +371,17 @@ internal static class UserUiSuite
 
         foreach (object? child in LogicalTreeHelper.GetChildren(root))
             if (child is DependencyObject dependencyObject && FindNamed<T>(dependencyObject, name) is { } found)
+                return found;
+
+        return null;
+    }
+
+    private static T? FindType<T>(DependencyObject root) where T : DependencyObject
+    {
+        if (root is T match) return match;
+
+        foreach (object? child in LogicalTreeHelper.GetChildren(root))
+            if (child is DependencyObject dependencyObject && FindType<T>(dependencyObject) is { } found)
                 return found;
 
         return null;

@@ -1,0 +1,336 @@
+{
+  "Id": "sample-image-print",
+  "Name": "图片打印助手",
+  "Icon": "image",
+  "Program": {
+    "id": "sample-image-print",
+    "name": "图片打印助手",
+    "icon": "image",
+    "description": "示例动作：收图 → 排序 → 旋转 / 裁剪 / 合并 → 打印 / 另存。界面用 ui.xaml，事件逻辑全部是动作内子动作。",
+    "variables": [
+      { "key": "标题", "type": "text", "default": "图片打印助手" },
+      { "key": "图片", "type": "list" },
+      { "key": "当前下标", "type": "number", "default": 0 },
+      { "key": "当前图片", "type": "text" },
+      { "key": "裁剪", "type": "text", "default": "0,0,1,1" },
+      { "key": "状态", "type": "text", "default": "先点「添加图片」，或用拖入（示例用按钮）。" },
+      { "key": "选择路径", "type": "text" },
+      { "key": "文件名", "type": "text" },
+      { "key": "已选择", "type": "bool", "default": false },
+      { "key": "旋转后", "type": "text" },
+      { "key": "裁剪后", "type": "text" },
+      { "key": "合并后", "type": "text" },
+      { "key": "合并宽", "type": "number", "default": 0 },
+      { "key": "合并高", "type": "number", "default": 0 },
+      { "key": "另存路径", "type": "text" },
+      { "key": "另存已选", "type": "bool", "default": false },
+      { "key": "另存成功", "type": "bool", "default": false },
+      { "key": "打印成功", "type": "bool", "default": false },
+      { "key": "打印页数", "type": "number", "default": 0 },
+      { "key": "结果", "type": "object" },
+      { "key": "已关闭", "type": "bool", "default": false }
+    ],
+    "steps": [
+      {
+        "unit": "ui.xaml",
+        "in": {
+          "xaml": "<Window xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\" xmlns:lt=\"clr-namespace:LTools.Features.UserUi;assembly=LTools\" xmlns:ui=\"clr-namespace:LTools.UiKit;assembly=LTools.Ui\" Title=\"图片打印助手\" Width=\"920\" Height=\"660\" Background=\"{StaticResource BgBrush}\" Foreground=\"{StaticResource TextBrush}\" FontFamily=\"{StaticResource UiFont}\" FontSize=\"{StaticResource FontSizeBody}\"><Grid Margin=\"16\"><Grid.RowDefinitions><RowDefinition Height=\"Auto\"/><RowDefinition Height=\"*\"/><RowDefinition Height=\"Auto\"/></Grid.RowDefinitions><DockPanel Grid.Row=\"0\"><StackPanel Orientation=\"Horizontal\" VerticalAlignment=\"Center\"><TextBlock Text=\"{Binding 标题}\" Style=\"{StaticResource LtHeading}\"/><ui:Badge Content=\"{Binding 图片.Count}\" Tone=\"info\" Margin=\"12,2,0,0\" VerticalAlignment=\"Center\"/></StackPanel><ui:Toolbar HorizontalAlignment=\"Right\"><Button Content=\"添加图片\" Style=\"{StaticResource LtToolbarButton}\" lt:Att.Action=\"sub:add\"/><Button Content=\"上移\" Style=\"{StaticResource LtToolbarButton}\" lt:Att.Action=\"sub:up\"/><Button Content=\"下移\" Style=\"{StaticResource LtToolbarButton}\" lt:Att.Action=\"sub:down\"/><Button Content=\"旋转\" Style=\"{StaticResource LtToolbarButton}\" lt:Att.Action=\"sub:rotate\"/><Button Content=\"裁剪\" Style=\"{StaticResource LtToolbarButton}\" lt:Att.Action=\"sub:crop\"/><Button Content=\"合并\" Style=\"{StaticResource LtToolbarButton}\" lt:Att.Action=\"sub:compose\"/><Button Content=\"另存\" Style=\"{StaticResource LtToolbarButton}\" lt:Att.Action=\"sub:save\"/></ui:Toolbar></DockPanel><Grid Grid.Row=\"1\" Margin=\"0,12,0,12\"><Grid.ColumnDefinitions><ColumnDefinition Width=\"280\"/><ColumnDefinition Width=\"*\"/></Grid.ColumnDefinitions><ListBox x:Name=\"图片列表\" ItemsSource=\"{Binding 图片}\" SelectedIndex=\"{Binding 当前下标}\" BorderThickness=\"0\" Background=\"Transparent\" ScrollViewer.HorizontalScrollBarVisibility=\"Disabled\" lt:Att.Action=\"sub:select\"><ListBox.ItemTemplate><DataTemplate><StackPanel Width=\"240\" Margin=\"2\"><Border Background=\"{DynamicResource SurfaceAltBrush}\" CornerRadius=\"6\" Height=\"132\"><Image Source=\"{Binding}\" Stretch=\"UniformToFill\" Margin=\"2\"/></Border><TextBlock Text=\"{Binding}\" TextTrimming=\"CharacterEllipsis\" FontSize=\"11\" Foreground=\"{DynamicResource SecondaryTextBrush}\" Margin=\"0,4,0,0\"/></StackPanel></DataTemplate></ListBox.ItemTemplate></ListBox><Grid Grid.Column=\"1\" Margin=\"16,0,0,0\"><Grid.RowDefinitions><RowDefinition Height=\"*\"/><RowDefinition Height=\"Auto\"/></Grid.RowDefinitions><Border Background=\"{DynamicResource SurfaceAltBrush}\" CornerRadius=\"8\" Padding=\"8\"><ui:ImagePreview Source=\"{Binding 当前图片}\" Placeholder=\"选中一张图片后在这里预览\"/></Border><ui:CropBox Grid.Row=\"1\" Height=\"130\" Margin=\"0,10,0,0\" Source=\"{Binding 当前图片}\" Crop=\"{Binding 裁剪}\"/></Grid></Grid><DockPanel Grid.Row=\"2\"><TextBlock Text=\"{Binding 状态}\" VerticalAlignment=\"Center\" Style=\"{StaticResource LtMuted}\" TextWrapping=\"Wrap\" MaxWidth=\"520\"/><StackPanel Orientation=\"Horizontal\" HorizontalAlignment=\"Right\"><Button Content=\"打印\" MinWidth=\"96\" MinHeight=\"34\" Style=\"{StaticResource BtnPrimary}\" lt:Att.Action=\"sub:print\"/><Button Content=\"关闭\" MinWidth=\"88\" MinHeight=\"34\" Margin=\"10,0,0,0\" Style=\"{StaticResource BtnGhost}\" lt:Att.Action=\"close\"/></StackPanel></DockPanel></Grid></Window>",
+          "mode": "wait"
+        },
+        "out": {
+          "result": "结果",
+          "closed": "已关闭"
+        }
+      }
+    ],
+    "subActions": [
+      {
+        "id": "add",
+        "name": "添加图片",
+        "description": "选一张图，追加到列表末尾",
+        "variables": [
+          { "key": "图片", "type": "list", "direction": "output" },
+          { "key": "当前图片", "type": "text", "direction": "output" },
+          { "key": "状态", "type": "text", "direction": "output" },
+          { "key": "选择路径", "type": "text", "direction": "local" },
+          { "key": "文件名", "type": "text", "direction": "local" },
+          { "key": "已选择", "type": "bool", "direction": "local" }
+        ],
+        "steps": [
+          {
+            "unit": "file.select",
+            "in": {
+              "kind": "openFile",
+              "title": "选择图片",
+              "filter": "图片|*.png;*.jpg;*.jpeg;*.bmp;*.webp|所有文件|*.*"
+            },
+            "out": { "path": "选择路径", "found": "已选择" }
+          },
+          {
+            "unit": "flow.if",
+            "when": { "rows": [ { "left": { "var": "已选择" }, "op": "isTrue" } ] },
+            "then": [
+              {
+                "unit": "path.parts",
+                "in": { "operation": "parse", "path": { "var": "选择路径" } },
+                "out": { "name": "文件名" }
+              },
+              {
+                "unit": "data.list",
+                "in": {
+                  "operation": "add",
+                  "list": { "var": "图片" },
+                  "value": { "var": "选择路径" }
+                },
+                "out": { "list": "图片" }
+              },
+              {
+                "unit": "flow.set",
+                "in": { "name": "当前图片", "value": { "var": "选择路径" } }
+              },
+              {
+                "unit": "flow.set",
+                "in": { "name": "状态", "value": "已添加 ${文件名}（共 ${图片.count} 张）" }
+              }
+            ],
+            "else": [
+              {
+                "unit": "flow.set",
+                "in": { "name": "状态", "value": "没有选择图片。" }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "select",
+        "name": "选择当前图片",
+        "variables": [
+          { "key": "uiValue", "type": "text", "direction": "input" },
+          { "key": "uiIndex", "type": "number", "direction": "input" },
+          { "key": "当前图片", "type": "text", "direction": "output" },
+          { "key": "当前下标", "type": "number", "direction": "output" },
+          { "key": "状态", "type": "text", "direction": "output" }
+        ],
+        "steps": [
+          {
+            "unit": "flow.set",
+            "in": { "name": "当前图片", "value": { "var": "uiValue" } }
+          },
+          {
+            "unit": "flow.set",
+            "in": { "name": "当前下标", "value": { "var": "uiIndex" } }
+          },
+          {
+            "unit": "flow.set",
+            "in": { "name": "状态", "value": "已选中第 ${uiIndex} 张。" }
+          }
+        ]
+      },
+      {
+        "id": "up",
+        "name": "上移",
+        "variables": [
+          { "key": "图片", "type": "list", "direction": "output" },
+          { "key": "当前下标", "type": "number", "direction": "output" },
+          { "key": "当前图片", "type": "text", "direction": "output" },
+          { "key": "状态", "type": "text", "direction": "output" }
+        ],
+        "steps": [
+          {
+            "unit": "script.csharp",
+            "in": {
+              "code": "var list = vars.Get(\"图片\").AsList().Select(v => v.AsText()).ToList();\nint i = (int)vars.Number(\"当前下标\");\nint j = i - 1;\nif (i > 0 && j < list.Count) {\n    (list[i], list[j]) = (list[j], list[i]);\n    vars.Set(\"图片\", Value.FromList(list.Select(Value.FromText)));\n    vars.SetNumber(\"当前下标\", j);\n    vars.SetText(\"当前图片\", list[j]);\n    vars.SetText(\"状态\", \"已上移。\");\n} else {\n    vars.SetText(\"状态\", \"已经是第一张了。\");\n}\nreturn list.Count;"
+            }
+          }
+        ]
+      },
+      {
+        "id": "down",
+        "name": "下移",
+        "variables": [
+          { "key": "图片", "type": "list", "direction": "output" },
+          { "key": "当前下标", "type": "number", "direction": "output" },
+          { "key": "当前图片", "type": "text", "direction": "output" },
+          { "key": "状态", "type": "text", "direction": "output" }
+        ],
+        "steps": [
+          {
+            "unit": "script.csharp",
+            "in": {
+              "code": "var list = vars.Get(\"图片\").AsList().Select(v => v.AsText()).ToList();\nint i = (int)vars.Number(\"当前下标\");\nint j = i + 1;\nif (i >= 0 && j < list.Count) {\n    (list[i], list[j]) = (list[j], list[i]);\n    vars.Set(\"图片\", Value.FromList(list.Select(Value.FromText)));\n    vars.SetNumber(\"当前下标\", j);\n    vars.SetText(\"当前图片\", list[j]);\n    vars.SetText(\"状态\", \"已下移。\");\n} else {\n    vars.SetText(\"状态\", \"已经是最后一张了。\");\n}\nreturn list.Count;"
+            }
+          }
+        ]
+      },
+      {
+        "id": "rotate",
+        "name": "旋转当前图片",
+        "variables": [
+          { "key": "当前图片", "type": "text", "direction": "output" },
+          { "key": "图片", "type": "list", "direction": "output" },
+          { "key": "当前下标", "type": "number", "direction": "output" },
+          { "key": "旋转后", "type": "text", "direction": "output" },
+          { "key": "状态", "type": "text", "direction": "output" }
+        ],
+        "steps": [
+          {
+            "unit": "image.transform",
+            "in": {
+              "image": { "var": "当前图片" },
+              "operation": "rotate",
+              "angle": 90
+            },
+            "out": { "file": "旋转后" }
+          },
+          {
+            "unit": "script.csharp",
+            "in": {
+              "code": "var list = vars.Get(\"图片\").AsList().Select(v => v.AsText()).ToList();\nint i = (int)vars.Number(\"当前下标\");\nvar rotated = vars.Text(\"旋转后\");\nif (i >= 0 && i < list.Count && rotated.Length > 0) {\n    list[i] = rotated;\n    vars.Set(\"图片\", Value.FromList(list.Select(Value.FromText)));\n    vars.SetText(\"当前图片\", rotated);\n    vars.SetText(\"状态\", \"已旋转第 \" + i + \" 张。\");\n}\nreturn list.Count;"
+            }
+          }
+        ]
+      },
+      {
+        "id": "crop",
+        "name": "裁剪当前图片",
+        "variables": [
+          { "key": "当前图片", "type": "text", "direction": "output" },
+          { "key": "裁剪", "type": "text", "direction": "output" },
+          { "key": "图片", "type": "list", "direction": "output" },
+          { "key": "当前下标", "type": "number", "direction": "output" },
+          { "key": "裁剪后", "type": "text", "direction": "output" },
+          { "key": "状态", "type": "text", "direction": "output" }
+        ],
+        "steps": [
+          {
+            "unit": "image.crop",
+            "in": {
+              "image": { "var": "当前图片" },
+              "crop": { "var": "裁剪" }
+            },
+            "out": { "file": "裁剪后" }
+          },
+          {
+            "unit": "script.csharp",
+            "in": {
+              "code": "var list = vars.Get(\"图片\").AsList().Select(v => v.AsText()).ToList();\nint i = (int)vars.Number(\"当前下标\");\nvar cropped = vars.Text(\"裁剪后\");\nif (i >= 0 && i < list.Count && cropped.Length > 0) {\n    list[i] = cropped;\n    vars.Set(\"图片\", Value.FromList(list.Select(Value.FromText)));\n    vars.SetText(\"当前图片\", cropped);\n    vars.SetText(\"裁剪\", \"0,0,1,1\");\n    vars.SetText(\"状态\", \"已按选区裁剪。\");\n}\nreturn list.Count;"
+            }
+          }
+        ]
+      },
+      {
+        "id": "compose",
+        "name": "合并图片",
+        "variables": [
+          { "key": "图片", "type": "list", "direction": "output" },
+          { "key": "合并后", "type": "text", "direction": "output" },
+          { "key": "合并宽", "type": "number", "direction": "output" },
+          { "key": "合并高", "type": "number", "direction": "output" },
+          { "key": "当前图片", "type": "text", "direction": "output" },
+          { "key": "状态", "type": "text", "direction": "output" }
+        ],
+        "steps": [
+          {
+            "unit": "image.compose",
+            "in": {
+              "images": { "var": "图片" },
+              "layout": "vertical",
+              "gap": 8
+            },
+            "out": { "file": "合并后", "width": "合并宽", "height": "合并高" }
+          },
+          {
+            "unit": "flow.set",
+            "in": { "name": "当前图片", "value": { "var": "合并后" } }
+          },
+          {
+            "unit": "flow.set",
+            "in": { "name": "状态", "value": "已合并 ${图片.count} 张为 ${合并宽}×${合并高}。" }
+          }
+        ]
+      },
+      {
+        "id": "print",
+        "name": "打印",
+        "variables": [
+          { "key": "图片", "type": "list", "direction": "input" },
+          { "key": "打印成功", "type": "bool", "direction": "output" },
+          { "key": "打印页数", "type": "number", "direction": "output" },
+          { "key": "状态", "type": "text", "direction": "output" }
+        ],
+        "steps": [
+          {
+            "unit": "flow.if",
+            "when": { "rows": [ { "left": { "var": "图片" }, "op": "isNotEmpty" } ] },
+            "then": [
+              {
+                "unit": "image.print",
+                "in": { "images": { "var": "图片" }, "copies": 1 },
+                "out": { "ok": "打印成功", "pages": "打印页数" }
+              },
+              {
+                "unit": "flow.set",
+                "in": { "name": "状态", "value": "已发送 ${打印页数} 页到打印机。" }
+              }
+            ],
+            "else": [
+              {
+                "unit": "flow.set",
+                "in": { "name": "状态", "value": "没有图片可打印。" }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "save",
+        "name": "另存当前图片",
+        "variables": [
+          { "key": "当前图片", "type": "text", "direction": "input" },
+          { "key": "另存路径", "type": "text", "direction": "local" },
+          { "key": "另存已选", "type": "bool", "direction": "local" },
+          { "key": "另存成功", "type": "bool", "direction": "output" },
+          { "key": "状态", "type": "text", "direction": "output" }
+        ],
+        "steps": [
+          {
+            "unit": "file.select",
+            "in": {
+              "kind": "saveFile",
+              "title": "另存图片",
+              "filter": "PNG|*.png|JPEG|*.jpg|所有文件|*.*"
+            },
+            "out": { "path": "另存路径", "found": "另存已选" }
+          },
+          {
+            "unit": "flow.if",
+            "when": { "rows": [ { "left": { "var": "另存已选" }, "op": "isTrue" } ] },
+            "then": [
+              {
+                "unit": "file.operation",
+                "in": {
+                  "operation": "copy",
+                  "path": { "var": "当前图片" },
+                  "target": { "var": "另存路径" },
+                  "overwrite": true
+                },
+                "out": { "ok": "另存成功" }
+              },
+              {
+                "unit": "flow.set",
+                "in": { "name": "状态", "value": "已另存到 ${另存路径}。" }
+              }
+            ],
+            "else": [
+              {
+                "unit": "flow.set",
+                "in": { "name": "状态", "value": "已取消另存。" }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

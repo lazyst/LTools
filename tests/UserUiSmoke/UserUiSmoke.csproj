@@ -23,6 +23,8 @@
       <HintPath>..\..\bin\Debug\net10.0-windows10.0.19041.0\LTools.dll</HintPath>
       <Private>true</Private>
     </Reference>
+    <!-- 用户 XAML 的主题字典在 LTools.Ui 里；测试也要把它列进 deps，否则 pack URI 找不到。 -->
+    <ProjectReference Include="..\..\LTools.Ui\LTools.Ui.csproj" />
   </ItemGroup>
 
 </Project>

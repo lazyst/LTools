@@ -37,6 +37,9 @@ internal static class KnowledgePack
 
     public static string ExamplesPath => Path.Combine(Dir, "examples.md");
 
+    /// <summary>用户界面（<c>ui.xaml</c>）的写法与组件目录。</summary>
+    public static string UiPath => Path.Combine(Dir, "ui.md");
+
     private static string VersionPath => Path.Combine(Dir, ".version");
 
     /// <summary>确保知识包存在且与当前程序一致。可在后台线程调用。</summary>
@@ -55,6 +58,7 @@ internal static class KnowledgePack
             WriteIfDifferent(UnitsPath, units);
             WriteIfDifferent(FormatPath, FormatText);
             WriteIfDifferent(ExamplesPath, ExamplesText);
+            WriteIfDifferent(UiPath, UiText);
 
             string version = CurrentVersion(units);
             string previous = File.Exists(VersionPath) ? File.ReadAllText(VersionPath, Encoding.UTF8).Trim() : "";
@@ -75,6 +79,7 @@ internal static class KnowledgePack
         File.WriteAllText(UnitsPath, units, Utf8);
         File.WriteAllText(FormatPath, FormatText, Utf8);
         File.WriteAllText(ExamplesPath, ExamplesText, Utf8);
+        File.WriteAllText(UiPath, UiText, Utf8);
         File.WriteAllText(VersionPath, CurrentVersion(units), Utf8);
         return StepRegistry.Default.Units.Count;
     }
@@ -98,7 +103,7 @@ internal static class KnowledgePack
         File.WriteAllText(path, content, Utf8);
     }
 
-    /// <summary>读一个知识文件（<c>format</c> / <c>units</c> / <c>examples</c>），不存在时先补齐。</summary>
+    /// <summary>读一个知识文件（<c>format</c> / <c>units</c> / <c>examples</c> / <c>ui</c>），不存在时先补齐。</summary>
     public static string Read(string name)
     {
         Ensure();
@@ -107,7 +112,8 @@ internal static class KnowledgePack
             "format" => FormatPath,
             "units" => UnitsPath,
             "examples" => ExamplesPath,
-            _ => throw new ArgumentException($"未知的知识文件：{name}（可用 format / units / examples）"),
+            "ui" => UiPath,
+            _ => throw new ArgumentException($"未知的知识文件：{name}（可用 format / units / examples / ui）"),
         };
 
         return File.Exists(path)
@@ -503,5 +509,92 @@ internal static class KnowledgePack
 | 等窗口 / 等文字 | `window.wait(title)` / `screen.findText(untilFound: true)`；等待类超时是 `found = false`，要不要算失败用「如果」判 |
 | 数字格式化 | `data.number(operation: "round" / "thousands" / "percent", digits)` |
 | 列表去重 / 排序 / 聚合 | `data.list(operation: "unique" / "sort" / "sum" / "avg")`；聚合结果在 `number`，格式化文本在 `text` |
+""";
+
+    /// <summary>用户界面（<c>ui.xaml</c>）的写法、事件 DSL 与组件目录。</summary>
+    internal const string UiText = """
+# 用户界面（ui.xaml）
+
+> 由 LTools 随程序分发。界面在普通权限宿主（`UiHost.exe`）里渲染，事件逻辑回到执行器执行。
+
+## 1. 什么时候用
+
+需要卡片、图片列表、预览、工具栏、拖拽排序这类「像应用一样」的窗口时，用 `ui.xaml`。
+它不是网页，也不是 C# 窗体：写一段 WPF XAML，根必须是 `<Window>`，逻辑放进**动作内子动作**。
+
+## 2. 最小例子
+
+```json
+{
+  "unit": "ui.xaml",
+  "in": {
+    "xaml": "<Window xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\" xmlns:lt=\"clr-namespace:LTools.Features.UserUi;assembly=LTools\" Title=\"示例\" Width=\"420\" Height=\"260\"><StackPanel Margin=\"16\"><TextBlock Text=\"{Binding 标题}\"/><Button Content=\"打印\" lt:Att.Action=\"sub:print\"/></StackPanel></Window>",
+    "data": { "标题": "title" },
+    "mode": "wait"
+  },
+  "out": { "result": "uiResult", "closed": "closed" }
+}
+```
+
+- `data`：窗口键 → 动作变量名。不写 = 动作里的变量按同名全部带进窗口。
+- `mode`：`wait`（等关窗，默认）/ `show`（显示后继续）/ `close`（关掉同键窗口）。
+- `key`：同一键只留一扇；默认动作 Id。
+- 输出：`result` 是关窗时的整份窗口状态（对象），`closed` 是布尔。
+
+## 3. 状态与绑定
+
+窗口的 `DataContext` 是一个按键取值的对象，直接写 `{Binding 名字}`：
+
+- 文本 / 数字 / 布尔 / 列表 / 对象都能绑；列表元素也是按键取值。
+- 输入框建议 `Text="{Binding 标题, UpdateSourceTrigger=PropertyChanged}"`。
+- 点击 / 选择前会把控件里的值写回状态，所以子动作拿到的是屏幕上的最新值。
+- 子动作输出新键会自动写回窗口（`ui.window.patch`）。
+
+## 4. 事件
+
+```xml
+<Button Content="打印" lt:Att.Action="sub:print"/>
+<Button Content="取消" lt:Att.Action="close"/>
+<Button Content="关闭预览" lt:Att.Action="close:preview"/>
+<Button Content="清空" lt:Att.Action="set:标题="/>
+<ListBox ItemsSource="{Binding 图片}" DisplayMemberPath="name"
+         lt:Att.Action="sub:pick"/>
+```
+
+- 默认事件按控件推断：按钮 = 点击、列表 = 选择变化、输入框 = 文本变化、滑块 = 值变化。
+- 要别的写 `lt:Att.Event`：`doubleclick` / `selectionchanged` / `textchanged` / `checked` /
+  `unchecked` / `valuechanged` / `loaded` / `keydown` / `keyup` / `drop` / `mousewheel`。
+- DSL 一条属性只做一件事：`close`、`close:键`、`sub:子动作`、`set:键=值`。
+- 事件发给子动作的额外输入（子动作声明了才收得到）：`uiControl` / `uiKind` / `uiValue` /
+  `uiIndex` / `uiFiles`。子动作的 `output` 变量合并回窗口状态。
+
+## 5. 组件库（xmlns:ui="clr-namespace:LTools.UiKit;assembly=LTools.Ui"）
+
+| 组件 | 用途 |
+|---|---|
+| `<ui:Card Header="标题">` | 带标题的卡片 |
+| `<ui:Toolbar>` | 横向工具栏 |
+| `<ui:Badge Tone="neutral/info/success/warning/error">` | 胶囊徽标 |
+| `<ui:EmptyState Title Description Glyph>` | 空状态 |
+| `<ui:Segmented ItemsSource SelectedIndex>` | 分段控件 |
+| `<ui:ImageList ItemsSource>` | 图片缩略图列表（元素用 `path` / `name`） |
+| `<ui:ImagePreview Source>` | 等比预览一张图 |
+| `<ui:CropBox Source Crop>` | 裁剪框（`Crop` 是 0–1 的 Rect） |
+| `<ui:Icon Data / Glyph>` | 几何图形或字体图标 |
+| `<ui:Field Header Hint>` | 表单字段 |
+
+主题色直接写 `{DynamicResource TextBrush}` / `{DynamicResource SurfaceBrush}` /
+`{DynamicResource BorderBrush}` / `{DynamicResource PrimaryBrush}` 等；宿主已合并主题字典。
+
+## 6. 安全限制
+
+- 根必须是 `<Window>`；不许 `x:Class`、`x:Code`、`x:Static`，不许任意 `clr-namespace`。
+- 只放行 WPF 自带类型 + `LTools.Features.UserUi` / `LTools.UiKit`。
+- 窗口非模态；停止热键会关窗并中止动作。等待期间不占 30 分钟运行上限。
+
+## 7. 预览
+
+写完先用 `ltools_ui_preview(xaml, data?)` 离屏渲染成 PNG 看一眼；
+它不显示窗口、不执行事件。模板 / 校验 / 导入导出在动作编辑器的 XAML 参数里。
 """;
 }

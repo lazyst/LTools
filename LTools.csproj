@@ -69,6 +69,18 @@
     <None Remove="UiHost\**" />
     <Content Remove="UiHost\**" />
     <EmbeddedResource Remove="UiHost\**" />
+    <!-- LTools.Ui 是独立组件库工程：源码不要卷进主程序。 -->
+    <Compile Remove="LTools.Ui\**" />
+    <Page Remove="LTools.Ui\**" />
+    <ApplicationDefinition Remove="LTools.Ui\**" />
+    <Resource Remove="LTools.Ui\**" />
+    <None Remove="LTools.Ui\**" />
+    <Content Remove="LTools.Ui\**" />
+    <EmbeddedResource Remove="LTools.Ui\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="LTools.Ui\LTools.Ui.csproj" />
   </ItemGroup>
 
   <ItemGroup>

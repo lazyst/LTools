@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    用户界面组件库（ui.xaml 的 <ui:Card> / <ui:Toolbar> …）。
+    只依赖 WPF，不引用 LTools，避免和执行器形成环；颜色 / 字体全部走 DynamicResource，
+    由宿主（UiHost.exe）的主题提供。默认样式在 Themes/Generic.xaml，WPF 自动加载。
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>LTools.Ui</AssemblyName>
+    <RootNamespace>LTools.Ui</RootNamespace>
+  </PropertyGroup>
+
+</Project>

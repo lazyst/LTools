@@ -25,6 +25,7 @@
 21 个（`Core/Ai/AiTools.cs`）：
 
 `ltools_health`、`ltools_docs_get`、`ltools_units_list`、`ltools_units_get`、`ltools_screenshot`、
+`ltools_ui_preview`、
 `ltools_uia_tree`、`ltools_actions_list`、`ltools_actions_get`、`ltools_subactions_list`、
 `ltools_subactions_get`、`ltools_subactions_check`、`ltools_staging_list`、`ltools_staging_create`、
 `ltools_staging_open`、`ltools_staging_write`、`ltools_staging_check`、`ltools_staging_save`、
@@ -32,8 +33,9 @@
 
 - 只读：动作 / 子动作 / 单元 / 文档 / 健康。
 - 写：只写 `staging/`。
-- `ltools_screenshot` 是唯一返回图片内容的工具（文本 + 图片块）；回执带 `bounds` 与 `thumbnail.scale`，
-  agent 用「图片像素 ÷ scale + left/top」换算屏幕物理像素。
+- `ltools_screenshot` 与 `ltools_ui_preview` 会返回图片内容（文本 + 图片块）；`ltools_screenshot` 的回执带
+  `bounds` 与 `thumbnail.scale`，agent 用「图片像素 ÷ scale + left/top」换算屏幕物理像素；
+  `ltools_ui_preview` 把用户界面 XAML 离屏渲染成 PNG（不显示窗口、不跑事件）。
 - `ltools_uia_tree` 给控件名与矩形（导航用）；`depth` 默认 12、`limit` 默认 300、4 秒预算。
 - `ltools_health` 带环境：OS / 是否提权 / 虚拟桌面 / 每块屏 `dpi` / 光标 / 数据目录 / 默认 OCR 引擎。
 

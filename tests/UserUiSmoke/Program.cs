@@ -5,8 +5,12 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Threading;
+using System.IO;
+using System.Text.Json;
+using LTools.Config;
 using LTools.Core.Actions;
 using LTools.Core.Link;
+using LTools.Features;
 using LTools.Features.UserUi;
 
 namespace UserUiSmoke;
@@ -138,8 +142,100 @@ internal static class Program
             UiXamlHost.Published -= OnPublished;
         }
 
+        RunSample(window);
         Console.WriteLine($"通过 {_pass}，失败 {_fail}");
         return _fail == 0 ? 0 : 1;
+    }
+
+    /// <summary>验收样张「图片打印助手」：真窗口能摆出来，列表 / 按钮 / 关闭 DSL 都在。</summary>
+    private static void RunSample(Window? owner)
+    {
+        string? sample = FindSample();
+        if (sample == null)
+        {
+            Check("找到样张 action.json", false, "docs/samples/图片打印助手/action.json");
+            return;
+        }
+
+        var dto = JsonSerializer.Deserialize<ActionDto>(File.ReadAllText(sample), ConfigBundle.Options);
+        Step? uiStep = dto?.Program?.Steps.FirstOrDefault(s => s.Unit == "ui.xaml");
+        string xaml = uiStep?.In.TryGetValue("xaml", out StepArg? arg) == true
+            ? arg.Literal.AsText()
+            : "";
+        Check("样张有 ui.xaml", xaml.Length > 0, "xaml 为空");
+        if (xaml.Length == 0) return;
+
+        var state = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["标题"] = Value.FromText("图片打印助手"),
+            ["图片"] = Value.FromList(new[]
+            {
+                Value.FromText(@"C:\Windows\Web\Wallpaper\Windows\img0.jpg"),
+                Value.FromText(@"C:\Windows\Web\Wallpaper\Windows\img1.jpg"),
+            }),
+            ["当前下标"] = Value.FromNumber(0),
+            ["当前图片"] = Value.FromText(@"C:\Windows\Web\Wallpaper\Windows\img0.jpg"),
+            ["裁剪"] = Value.FromText("0,0,1,1"),
+            ["状态"] = Value.FromText("样张冒烟"),
+        };
+
+        Window? sampleWindow = UiXamlLoader.Load(xaml, out string? error);
+        Check("样张窗口能加载", sampleWindow != null, error);
+        if (sampleWindow == null) return;
+
+        var request = new UiWindowOpenRequest("sample", "sample", xaml, state);
+        var host = new UiXamlHostWindow(sampleWindow, request);
+        UiWindowEvent? clicked = null;
+        void OnPublished(UiWindowEvent e) => clicked = e;
+
+        UiXamlHost.Published += OnPublished;
+        try
+        {
+            host.Show(owner);
+            Pump(250);
+
+            var list = Find<ListBox>(sampleWindow, "图片列表");
+            Check("样张图片列表", list?.Items.Count == 2, list?.Items.Count.ToString());
+            Check("样张有打印按钮", FindButton(sampleWindow, "打印") != null, "没找到");
+            var close = FindButton(sampleWindow, "关闭");
+            Check("样张有关闭按钮", close != null, "没找到");
+
+            if (close != null)
+            {
+                close.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, close));
+                Check("关闭按钮走 close DSL", clicked?.Action == "close", clicked?.Action);
+            }
+        }
+        finally
+        {
+            UiXamlHost.Published -= OnPublished;
+            host.Close("smoke");
+        }
+    }
+
+    private static string? FindSample()
+    {
+        string? dir = AppContext.BaseDirectory;
+        for (int i = 0; i < 8 && !string.IsNullOrEmpty(dir); i++)
+        {
+            string candidate = Path.Combine(dir, "docs", "samples", "图片打印助手", "action.json");
+            if (File.Exists(candidate)) return candidate;
+            dir = Path.GetDirectoryName(dir.TrimEnd(Path.DirectorySeparatorChar));
+        }
+
+        return null;
+    }
+
+    private static Button? FindButton(DependencyObject root, string content)
+    {
+        if (root is Button button && string.Equals(button.Content as string, content, StringComparison.Ordinal))
+            return button;
+
+        foreach (object? child in LogicalTreeHelper.GetChildren(root))
+            if (child is DependencyObject dependencyObject && FindButton(dependencyObject, content) is { } found)
+                return found;
+
+        return null;
     }
 
     private static T? Find<T>(DependencyObject root, string name) where T : FrameworkElement
