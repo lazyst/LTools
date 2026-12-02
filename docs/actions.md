@@ -58,8 +58,11 @@ StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
 
 `Core/Actions/SubActionStore.cs`：`subactions/<id>.json`，一个子动作一个文件（文件名就是 Id）。
 
-- 没有动作内子动作、没有嵌套、没有别名。参数名 = 输入变量名，输出按 `out` 写回。
-- `flow.return` 只用于子动作；`break` / `continue` 不许穿透到调用方。
+- **动作内子动作**：`ActionProgram.subActions[]`，只属于这个动作，随动作保存 / 备份 / 分享；
+  `id` 是动作内 slug（如 `print`），不是全局 ULID。`sub.run` 解析时本地优先，找不到再查全局库。
+  编辑器里右键步骤 →「调用子动作」的选择器分「动作内 / 全局」两组。
+- 全局子动作没有嵌套、没有别名。参数名 = 输入变量名，输出按 `out` 写回。
+- `flow.return` 在两种子动作里都合法；`break` / `continue` 不许穿透到调用方。
 - 试运行走 `SubActionRunner`（摊平成 `ActionProgram` 复用 `TryRunProgram`）。
 - 子动作 ↔ 动作互转走 `SubActionTransfer`：只搬变量与步骤，变量方向一律 `local`，不搬 Id 与图片。
 - 落盘归宿主（`SubActionBridge` / `SubActionHost`），读各读各的。

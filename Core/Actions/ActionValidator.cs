@@ -71,8 +71,70 @@ internal static class ActionValidator
     /// 编辑器校验传 false，找不到只报 warning（可能引用共享模板或用户素材）。
     /// </param>
     public static ActionValidationResult Validate(ActionProgram? program, string? revision = null,
-        string? resourceRoot = null, bool draftCheck = false) =>
-        ValidateCore(program, revision, resourceRoot, draftCheck, allowReturn: false, resolveSubAction: null);
+        string? resourceRoot = null, bool draftCheck = false)
+    {
+        if (program == null)
+            return ValidateCore(null, revision, resourceRoot, draftCheck, allowReturn: false,
+                resolveSubAction: null);
+
+        Func<string, SubActionDef?> resolve = LocalResolver(program);
+        var issues = new List<ActionIssue>();
+        issues.AddRange(ValidateCore(program, revision, resourceRoot, draftCheck, allowReturn: false,
+            resolveSubAction: resolve).Issues);
+        issues.AddRange(ValidateLocalSubActions(program, revision, resourceRoot, draftCheck, resolve));
+
+        return new ActionValidationResult { Revision = revision, Issues = issues };
+    }
+
+    /// <summary>动作内子动作优先、再查全局的解析器；校验与运行共用同一套顺序。</summary>
+    internal static Func<string, SubActionDef?> LocalResolver(ActionProgram program)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+
+        return id =>
+        {
+            string key = (id ?? "").Trim();
+            if (key.Length == 0) return null;
+
+            foreach (var local in program.SubActions)
+            {
+                if (string.Equals((local.Id ?? "").Trim(), key, StringComparison.OrdinalIgnoreCase))
+                    return local;
+            }
+
+            return SubActionStore.Load(key);
+        };
+    }
+
+    /// <summary>按动作内子动作逐个校验；id 必须非空且在同一动作内唯一。</summary>
+    private static List<ActionIssue> ValidateLocalSubActions(ActionProgram program, string? revision,
+        string? resourceRoot, bool draftCheck, Func<string, SubActionDef?> resolve)
+    {
+        var issues = new List<ActionIssue>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var sub in program.SubActions)
+        {
+            string id = (sub.Id ?? "").Trim();
+            if (id.Length == 0)
+            {
+                issues.Add(new ActionIssue("/subActions", "动作内子动作", "", "id",
+                    "动作内子动作缺少 id（本地用 slug，如 print）", IssueSeverity.error));
+                continue;
+            }
+
+            if (!seen.Add(id))
+            {
+                issues.Add(new ActionIssue("/subActions", "动作内子动作", "", id,
+                    $"动作内子动作「{id}」重复（同一动作内 id 必须唯一）", IssueSeverity.error));
+                continue;
+            }
+
+            issues.AddRange(ValidateSubActionCore(sub, revision, resourceRoot, draftCheck, resolve).Issues);
+        }
+
+        return issues;
+    }
 
     /// <summary>
     /// 校验一个子动作定义（写盘前 / AI 写入前）：动作那一套规则，加上子动作自己的规则。
@@ -83,6 +145,36 @@ internal static class ActionValidator
     /// </remarks>
     public static ActionValidationResult ValidateSubAction(SubActionDef? def, string? revision = null)
     {
+        string id = (def?.Id ?? "").Trim();
+
+        SubActionDef? Resolve(string target)
+        {
+            string key = (target ?? "").Trim();
+            if (key.Length == 0) return null;
+            if (def != null && string.Equals(key, id, StringComparison.OrdinalIgnoreCase)) return def;
+            return SubActionStore.Load(key);
+        }
+
+        return ValidateSubActionCore(def, revision, resourceRoot: null, draftCheck: false, Resolve);
+    }
+
+    /// <summary>
+    /// 校验一个动作内子动作（它属于 <paramref name="owner"/>）：解析顺序与动作一致，
+    /// 图片按动作 / 草稿的资源根检查。
+    /// </summary>
+    public static ActionValidationResult ValidateLocalSubAction(SubActionDef? def, ActionProgram? owner,
+        string? revision = null, string? resourceRoot = null, bool draftCheck = false)
+    {
+        Func<string, SubActionDef?> resolve = owner != null
+            ? LocalResolver(owner)
+            : target => SubActionStore.Load(target);
+
+        return ValidateSubActionCore(def, revision, resourceRoot, draftCheck, resolve);
+    }
+
+    private static ActionValidationResult ValidateSubActionCore(SubActionDef? def, string? revision,
+        string? resourceRoot, bool draftCheck, Func<string, SubActionDef?> resolveSubAction)
+    {
         var issues = new List<ActionIssue>();
         if (def == null)
         {
@@ -92,7 +184,8 @@ internal static class ActionValidator
 
         string id = (def.Id ?? "").Trim();
         if (id.Length == 0)
-            issues.Add(new ActionIssue("", "", "", "id", "子动作缺少 id（文件名就是 id）", IssueSeverity.error));
+            issues.Add(new ActionIssue("", "", "", "id",
+                "子动作缺少 id（全局是文件名，动作内是 slug）", IssueSeverity.error));
 
         // 子动作与动作同构：包成 ActionProgram 就能复用整套步骤 / 变量校验。
         var program = new ActionProgram
@@ -105,11 +198,8 @@ internal static class ActionValidator
         foreach (var variable in def.Variables) program.Variables.Add(variable.Clone());
         foreach (var step in def.Steps) program.Steps.Add(step.Clone());
 
-        SubActionDef? Resolve(string target) =>
-            string.Equals(target, id, StringComparison.OrdinalIgnoreCase) ? def : SubActionStore.Load(target);
-
-        var result = ValidateCore(program, revision, resourceRoot: null, draftCheck: false,
-            allowReturn: true, resolveSubAction: Resolve);
+        var result = ValidateCore(program, revision, resourceRoot, draftCheck,
+            allowReturn: true, resolveSubAction: resolveSubAction);
         issues.AddRange(result.Issues);
 
         // 输出变量没人写：调用方拿到的永远是默认值（多半是忘了赋值，或把方向写成了「输出」却当本地用）。

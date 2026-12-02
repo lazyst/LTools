@@ -109,13 +109,39 @@ public partial class StepFormView
     private List<SubChoice> SubActionChoices()
     {
         var list = new List<SubChoice>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        // 动作内子动作排前面，并标明归属；同 id 的全局项不再重复出现。
+        foreach (var def in Program?.SubActions ?? Enumerable.Empty<SubActionDef>())
+        {
+            string id = (def.Id ?? "").Trim();
+            if (id.Length == 0 || !seen.Add(id)) continue;
+            list.Add(new SubChoice(id, Label(def) + "（动作内）"));
+        }
+
         foreach (var def in SubActionStore.LoadAll())
-            list.Add(new SubChoice(def.Id, Label(def)));
+        {
+            string id = (def.Id ?? "").Trim();
+            if (id.Length == 0 || !seen.Add(id)) continue;
+            list.Add(new SubChoice(id, Label(def)));
+        }
 
         return list;
     }
 
-    private static SubActionDef? ResolveSubAction(string id) => SubActionStore.Load(id);
+    private SubActionDef? ResolveSubAction(string id)
+    {
+        string key = (id ?? "").Trim();
+        if (key.Length == 0) return null;
+
+        foreach (var local in Program?.SubActions ?? Enumerable.Empty<SubActionDef>())
+        {
+            if (string.Equals((local.Id ?? "").Trim(), key, StringComparison.OrdinalIgnoreCase))
+                return local;
+        }
+
+        return SubActionStore.Load(key);
+    }
 
     private static string Label(SubActionDef def) =>
         string.IsNullOrWhiteSpace(def.Name) ? def.Id : def.Name;

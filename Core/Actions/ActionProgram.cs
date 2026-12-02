@@ -100,6 +100,10 @@ public sealed class SubActionDef
 
 /// <summary>
 /// 一个动作：变量表 + 步骤列表（+ 元数据）。与子动作同构，差别只是子动作的变量带输入/输出标记。
+/// <para>
+/// 动作还可以带 <see cref="SubActions"/>：只属于这个动作的私有子动作。它们随动作分享，
+/// 不进入全局 <see cref="SubActionStore"/>，所以界面事件不会污染公共子动作库。
+/// </para>
 /// </summary>
 public sealed class ActionProgram
 {
@@ -123,7 +127,18 @@ public sealed class ActionProgram
     [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
     public List<Step> Steps { get; } = new();
 
-    /// <summary>深拷贝（变量、步骤全部复制）。</summary>
+    /// <summary>
+    /// 动作内子动作：只属于这个动作，随动作保存 / 备份 / 分享。
+    /// <para>
+    /// <see cref="SubActionDef.Id"/> 是**动作内的 slug**（如 <c>print</c>），不是全局 ULID；
+    /// 全局子动作仍然由 <see cref="SubActionStore"/> 生成 ULID。引用时本地优先，找不到再查全局。
+    /// </para>
+    /// </summary>
+    [JsonPropertyName("subActions")]
+    [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
+    public List<SubActionDef> SubActions { get; } = new();
+
+    /// <summary>深拷贝（变量、步骤、动作内子动作全部复制）。</summary>
     public ActionProgram Clone()
     {
         var clone = new ActionProgram
@@ -136,6 +151,7 @@ public sealed class ActionProgram
 
         foreach (var variable in Variables) clone.Variables.Add(variable.Clone());
         foreach (var step in Steps) clone.Steps.Add(step.Clone());
+        foreach (var subAction in SubActions) clone.SubActions.Add(subAction.Clone());
 
         return clone;
     }

@@ -100,7 +100,7 @@ public partial class ActionEditorWindow
             .ToList();
     }
 
-    private static bool Matches(Step step, string[] words)
+    private bool Matches(Step step, string[] words)
     {
         string haystack = SearchText(step);
         foreach (string word in words)
@@ -108,12 +108,12 @@ public partial class ActionEditorWindow
         return true;
     }
 
-    private static string SearchText(Step step)
+    private string SearchText(Step step)
     {
         var sb = new StringBuilder(96);
         sb.Append(StepSummary.Title(step)).Append(' ')
           .Append(step.Unit).Append(' ')
-          .Append(StepSummary.Describe(step)).Append(' ');
+          .Append(StepSummary.Describe(step, _program)).Append(' ');
 
         if (!string.IsNullOrWhiteSpace(step.Note)) sb.Append(step.Note).Append(' ');
 

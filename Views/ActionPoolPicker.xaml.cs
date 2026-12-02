@@ -127,7 +127,7 @@ public partial class ActionPoolPicker : Window
             if (program != null)
             {
                 foreach (var step in program.Steps.Take(PreviewSteps))
-                    row.Steps.Add((StepSummary.Title(step), StepSummary.Describe(step)));
+                    row.Steps.Add((StepSummary.Title(step), StepSummary.Describe(step, program)));
                 foreach (var variable in program.Variables) row.Variables.Add(variable.Key);
                 row.ParamHint = ActionParams.Describe(a);
             }

@@ -21,6 +21,9 @@ internal static class ValidatorSuite
         cases.Add(new("validator", "编辑器缺图片只是提醒", MissingImageEditor));
         cases.Add(new("validator", "返回只能用在子动作里", ReturnInAction));
         cases.Add(new("validator", "子动作自调用成环", SubActionCycle));
+        cases.Add(new("validator", "动作内子动作可被 sub.run 解析", LocalSubActionResolved));
+        cases.Add(new("validator", "动作内子动作 id 重复", LocalSubActionDuplicate));
+        cases.Add(new("validator", "动作内子动作自调用成环", LocalSubActionCycle));
         cases.Add(new("validator", "重试次数超范围", RetryOutOfRange));
         cases.Add(new("validator", "块步骤上重试给提醒", RetryOnBlock));
         cases.Add(new("validator", "超大动作给提醒", LargeAction));
@@ -139,6 +142,53 @@ internal static class ValidatorSuite
         ActionValidationResult result = ActionValidator.ValidateSubAction(def);
 
         Check.False(result.Ok, "子动作调用自己应是错误：" + Describe(result));
+    }
+
+    private static void LocalSubActionResolved()
+    {
+        var local = new SubActionDef { Id = "print", Name = "打印" };
+        local.Variables.Add(Var("x", ValueKind.text));
+        local.Steps.Add(Step.Of("flow.set").WithText("name", "x").WithText("value", "1"));
+
+        var program = Program(Step.Of("sub.run").WithText("subAction", "print"));
+        program.SubActions.Add(local);
+
+        ActionValidationResult result = ActionValidator.Validate(program);
+
+        Check.True(result.Ok, "本地子动作应能被 sub.run 解析：" + Describe(result));
+    }
+
+    private static void LocalSubActionDuplicate()
+    {
+        var first = new SubActionDef { Id = "print", Name = "打印一" };
+        first.Steps.Add(Step.Of("flow.set").WithText("name", "x").WithText("value", "1"));
+        first.Variables.Add(Var("x", ValueKind.text));
+
+        var second = new SubActionDef { Id = "print", Name = "打印二" };
+        second.Steps.Add(Step.Of("flow.set").WithText("name", "y").WithText("value", "2"));
+        second.Variables.Add(Var("y", ValueKind.text));
+
+        var program = Program();
+        program.SubActions.Add(first);
+        program.SubActions.Add(second);
+
+        ActionValidationResult result = ActionValidator.Validate(program);
+
+        Check.False(result.Ok, "本地子动作 id 重复应是错误：" + Describe(result));
+        Check.True(Has(result, IssueSeverity.error, "/subActions"), "位置应指向 subActions：" + Describe(result));
+    }
+
+    private static void LocalSubActionCycle()
+    {
+        var local = new SubActionDef { Id = "loop", Name = "本地递归" };
+        local.Steps.Add(Step.Of("sub.run").WithText("subAction", "loop"));
+
+        var program = Program();
+        program.SubActions.Add(local);
+
+        ActionValidationResult result = ActionValidator.Validate(program);
+
+        Check.False(result.Ok, "本地子动作自调用应是错误：" + Describe(result));
     }
 
     private static void RetryOutOfRange()

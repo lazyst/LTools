@@ -141,7 +141,7 @@ public partial class ActionEditorWindow
         UnitSpec? spec = SpecOf(step);
         string title = spec?.Name ?? step.Unit;
 
-        string summary = StepSummary.Describe(step);
+        string summary = StepSummary.Describe(step, _program);
         if (collapsed)
         {
             string folded = $"已折叠 {DescendantCount(step)} 步";

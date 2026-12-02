@@ -334,6 +334,15 @@ internal static class PanelActionOps
         var action = ActionRegistry.FindById(id);
         if (action == null) return false;
 
+        // 全局子动作没有 subActions[]：硬转会把动作内子动作丢掉，先在入口拦住。
+        if (action.Program?.SubActions.Count > 0)
+        {
+            ConfirmDialog.Info(owner, "另存为子动作",
+                "这个动作里有动作内子动作，全局子动作不支持再嵌套。" +
+                "请先把它们提升为全局子动作（或删除），再另存为全局子动作。");
+            return false;
+        }
+
         var def = SubActionTransfer.FromAction(action, SubActionStore.NewId());
         var dlg = ActionEditorWindow.ForSubAction("动作另存为子动作", def);
         dlg.Owner = owner;

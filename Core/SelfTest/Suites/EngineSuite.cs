@@ -28,6 +28,7 @@ internal static class EngineSuite
         cases.Add(new("engine", "步数预算", StepBudget));
         cases.Add(new("engine", "循环轮次预算", LoopBudget));
         cases.Add(new("engine", "子动作调用与作用域隔离", SubAction));
+        cases.Add(new("engine", "动作内子动作本地优先", LocalSubAction));
         cases.Add(new("engine", "子动作递归深度上限", SubActionDepth));
         cases.Add(new("engine", "从指定步骤开始", StartPath));
         cases.Add(new("engine", "干跑跳过动作单元", DryRun));
@@ -409,6 +410,49 @@ internal static class EngineSuite
         Check.True(result.Ok, "子动作应成功：" + result.Error);
         Check.Equal("你好 阿呆", result.Variables["out"].AsText(), "输入按名字传入、输出按 out 映射写回");
         Check.False(result.Variables.ContainsKey("private"), "子动作的内部变量不该漏到调用方作用域");
+    }
+
+    private static void LocalSubAction()
+    {
+        var local = new SubActionDef { Id = "print", Name = "本地打印" };
+        local.Variables.Add(new VariableDef
+        {
+            Key = "who", Type = ValueKind.text, Direction = VariableDirection.input,
+        });
+        local.Variables.Add(new VariableDef
+        {
+            Key = "msg", Type = ValueKind.text, Direction = VariableDirection.output,
+        });
+        local.Steps.Add(Step.Of("test.echo").WithText("text", "本地 ${who}").Output("text", "msg"));
+
+        Step call = Step.Of("sub.run")
+            .WithText("subAction", "print")
+            .WithText("who", "阿呆")
+            .Output("msg", "out");
+
+        var program = Program(call);
+        program.SubActions.Add(local);
+
+        // 同 id 的全局子动作：本地必须盖住它，证明解析顺序。
+        var global = new SubActionDef { Id = "print", Name = "全局打印" };
+        global.Variables.Add(new VariableDef
+        {
+            Key = "who", Type = ValueKind.text, Direction = VariableDirection.input,
+        });
+        global.Variables.Add(new VariableDef
+        {
+            Key = "msg", Type = ValueKind.text, Direction = VariableDirection.output,
+        });
+        global.Steps.Add(Step.Of("test.echo").WithText("text", "全局 ${who}").Output("text", "msg"));
+
+        var options = new ActionRunOptions
+        {
+            SubActionResolver = id => id == "print" ? global : null,
+        };
+        ActionRunResult result = Run(program, null, options);
+
+        Check.True(result.Ok, "动作内子动作应成功：" + result.Error);
+        Check.Equal("本地 阿呆", result.Variables["out"].AsText(), "本地子动作应优先于同 id 的全局子动作");
     }
 
     private static void SubActionDepth()

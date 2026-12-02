@@ -30,8 +30,17 @@ public partial class StepFormView
     }
 
     /// <summary>子动作在哪儿定义的（副标题用）。</summary>
-    private static string SubActionSource(string id) =>
-        SubActionStore.Load(id) == null ? "未找到" : "全局子动作库";
+    private string SubActionSource(string id)
+    {
+        string key = (id ?? "").Trim();
+        foreach (var local in Program?.SubActions ?? Enumerable.Empty<SubActionDef>())
+        {
+            if (string.Equals((local.Id ?? "").Trim(), key, StringComparison.OrdinalIgnoreCase))
+                return "动作内子动作";
+        }
+
+        return SubActionStore.Load(key) == null ? "未找到" : "全局子动作库";
+    }
 
     /// <summary>这一行现在该填什么：步骤里存的值，没有就用声明的默认值。</summary>
     private StepArg? CurrentArg(InputSpec input)

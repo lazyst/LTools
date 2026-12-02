@@ -100,6 +100,11 @@ internal static class OrphanFiles
         foreach (var variable in program.Variables)
             if (!TryAddVariableDefault(variable, referenced)) return false;
 
+        // 动作内子动作的默认值同理；它们的步骤已经由 AllSteps 覆盖。
+        foreach (var subAction in program.SubActions)
+            foreach (var variable in subAction.Variables)
+                if (!TryAddVariableDefault(variable, referenced)) return false;
+
         foreach (var step in ProgramWalker.AllSteps(program))
         {
             if (!step.In.TryGetValue("image", out var arg)) continue;

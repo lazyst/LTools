@@ -9,11 +9,15 @@ namespace LTools.Core.Actions;
 /// </remarks>
 internal static class ProgramWalker
 {
-    /// <summary>动作体里所有步骤（含嵌套块）。</summary>
+    /// <summary>动作体里所有步骤（含嵌套块与动作内子动作）。</summary>
     public static IEnumerable<Step> AllSteps(ActionProgram? program)
     {
         if (program == null) yield break;
         foreach (var step in Walk(program.Steps)) yield return step;
+
+        // 动作内子动作也会引用模板图 / 文件；漏掉它们，资源回收会误删。
+        foreach (var subAction in program.SubActions)
+            foreach (var step in Walk(subAction.Steps)) yield return step;
     }
 
     /// <summary>一个全局子动作里的所有步骤（含嵌套块）。</summary>

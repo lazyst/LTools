@@ -72,6 +72,9 @@
 `SubActionStore.Load` 是唯一解析入口；本类之外改了目录要 `Invalidate()`。
 落盘归宿主（`SubActionBridge`），读各读各的。
 
+动作内子动作不在这里：它们存在 `actions/<id>/action.json` 的 `subActions[]` 里，
+随动作目录备份 / 分享 / 删除，不产生孤儿文件。
+
 ## 7. 配置
 
 见 [architecture.md](architecture.md) 第 6 节：七域、按 store 写、宿主是物理写者、`config.changed` 通知。

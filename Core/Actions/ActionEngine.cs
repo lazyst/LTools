@@ -325,6 +325,14 @@ public sealed class ActionEngine
         id = (id ?? "").Trim();
         if (id.Length == 0) return null;
 
+        // 动作内子动作优先：它们只属于本次运行的动作，不经过全局库。
+        // 本地 id 是 slug（如 print），全局是 ULID，两者实际不会撞；撞了也按本地算。
+        foreach (var local in state.Program.SubActions)
+        {
+            if (string.Equals((local.Id ?? "").Trim(), id, StringComparison.OrdinalIgnoreCase))
+                return local;
+        }
+
         var resolver = state.Options.SubActionResolver ?? SubActionStore.Load;
         return resolver(id);
     }

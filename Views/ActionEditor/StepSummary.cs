@@ -27,12 +27,15 @@ internal static class StepSummary
         StepRegistry.Default.TryGet(unitKey, out var unit) ? unit.Spec.Name : unitKey;
 
     /// <summary>参数摘要（不含动作单元名）。</summary>
-    public static string Describe(Step step)
+    /// <param name="program">
+    /// 当前动作；传了才能把「调用子动作」解析到动作内子动作并显示它的名字（不传只查全局库）。
+    /// </param>
+    public static string Describe(Step step, ActionProgram? program = null)
     {
         if (!StepRegistry.Default.TryGet(step.Unit, out var unit)) return "";
 
         if (unit.Spec.Conditioned) return ConditionText(step.When);
-        if (step.Unit == "sub.run") return SubActionText(step);
+        if (step.Unit == "sub.run") return SubActionText(step, program);
         if (step.Unit == MacroAction.UnitKey) return MacroText(step);
         if (step.Unit == "input.sendKeys") return KeyText(step);
 
@@ -184,7 +187,7 @@ internal static class StepSummary
     /// 「调用子动作」步骤的摘要：子动作名字 + 前两个输入（比裸 id 有用）。
     /// 子动作被删了就直说，而不是显示一个看不懂的 id。
     /// </summary>
-    private static string SubActionText(Step step)
+    private static string SubActionText(Step step, ActionProgram? program = null)
     {
         if (!step.In.TryGetValue("subAction", out var arg)) return "";
         if (arg.Kind != StepArgKind.literal) return ArgText(arg);
@@ -192,7 +195,7 @@ internal static class StepSummary
         string id = arg.Literal.AsText().Trim();
         if (id.Length == 0) return "（未选择子动作）";
 
-        var def = SubActionStore.Load(id);
+        var def = ResolveSubAction(id, program);
         if (def == null) return $"⚠ 找不到：{id}";
 
         string name = string.IsNullOrWhiteSpace(def.Name) ? id : def.Name;
@@ -209,6 +212,21 @@ internal static class StepSummary
         }
 
         return parts.Count == 0 ? name : $"{name}（{string.Join("，", parts)}）";
+    }
+
+    /// <summary>本地优先、全局兜底：与引擎 / 校验器同一套解析顺序。</summary>
+    private static SubActionDef? ResolveSubAction(string id, ActionProgram? program)
+    {
+        string key = (id ?? "").Trim();
+        if (key.Length == 0) return null;
+
+        foreach (var local in program?.SubActions ?? Enumerable.Empty<SubActionDef>())
+        {
+            if (string.Equals((local.Id ?? "").Trim(), key, StringComparison.OrdinalIgnoreCase))
+                return local;
+        }
+
+        return SubActionStore.Load(key);
     }
 
     private static bool IsEmpty(StepArg arg) =>
