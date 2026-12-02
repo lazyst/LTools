@@ -34,6 +34,9 @@ internal static class UserUiSuite
         cases.Add(new SelfTestCase("ui", "MCP：ltools_ui_preview 离屏出图", PreviewToolRenders));
         cases.Add(new SelfTestCase("ui", "知识包：ui.md 写了组件与预览工具", UiKnowledgeExists));
         cases.Add(new SelfTestCase("ui", "样张：图片打印助手能通过校验", SampleActionIsValid));
+        cases.Add(new SelfTestCase("ui", "校验：XAML 里的 sub: 引用必须存在", XamlReferencesAreChecked));
+        cases.Add(new SelfTestCase("ui", "校验：XAML 写坏会报出来", BrokenXamlIsReported));
+        cases.Add(new SelfTestCase("ui", "动作内子动作：改 id 同步引用", RenamesLocalReferences));
     }
 
     private static void RejectsClass()
@@ -173,6 +176,56 @@ internal static class UserUiSuite
         Check.Equal(2d, back.Members["数量"].AsNumber(), "数字往返");
         Check.True(back.Members["开关"].AsBool(), "布尔往返");
         Check.Equal(2, back.Members["列表"].AsList().Count, "列表往返");
+    }
+
+    private static void XamlReferencesAreChecked()
+    {
+        var program = new ActionProgram { Id = "xaml-check", Name = "XAML 校验" };
+        program.Steps.Add(Step.Of("ui.xaml").WithText("xaml",
+            "<Window xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" " +
+            "xmlns:lt=\"clr-namespace:LTools.Features.UserUi;assembly=LTools\">" +
+            "<Button lt:Att.Action=\"sub:print\"/></Window>"));
+
+        var result = LTools.Core.Actions.ActionValidator.Validate(program);
+        string messages = string.Join("；", result.Issues.Select(i => i.Message));
+        Check.True(!result.Ok, "缺失的 sub: 引用应报错");
+        Check.Contains(messages, "sub:print");
+
+        // 附加属性在 XML 里的名字是整体「Att.Action」，扫描器不能只认「Action」。
+        var references = UiXamlLoader.ActionReferences(program.Steps[0].In["xaml"].Literal.AsText());
+        Check.Equal(1, references.Count, "扫描器应找到一条事件 DSL");
+        Check.Equal("sub:print", references.FirstOrDefault(), "扫描器应拿到事件值");
+    }
+
+    private static void BrokenXamlIsReported()
+    {
+        var program = new ActionProgram { Id = "xaml-bad", Name = "XAML 写坏" };
+        program.Steps.Add(Step.Of("ui.xaml").WithText("xaml", "<Window><Grid></Window>"));
+
+        var result = LTools.Core.Actions.ActionValidator.Validate(program);
+        string messages = string.Join("；", result.Issues.Select(i => i.Message));
+        Check.True(!result.Ok, "坏 XAML 应报错");
+        Check.Contains(messages, "XAML");
+    }
+
+    private static void RenamesLocalReferences()
+    {
+        var program = new ActionProgram { Id = "rename-test", Name = "改名" };
+        program.SubActions.Add(new SubActionDef { Id = "print", Name = "打印" });
+        program.Steps.Add(Step.Of("sub.run").WithText("subAction", "print"));
+        program.Steps.Add(Step.Of("ui.xaml")
+            .WithText("tickAction", "sub:print")
+            .WithText("xaml",
+                "<Window xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" " +
+                "xmlns:lt=\"clr-namespace:LTools.Features.UserUi;assembly=LTools\">" +
+                "<Button lt:Att.Action=\"sub:print\"/></Window>"));
+
+        int refs = LocalSubActionRename.Apply(program, "print", "print2");
+        Check.Equal(3, refs, "三处引用都要改");
+        Check.Equal("print2", program.Steps[0].In["subAction"].Literal.AsText(), "sub.run 改到新 id");
+        Check.Equal("print2", program.Steps[1].In["tickAction"].Literal.AsText(), "tickAction 去掉 sub: 前缀改新 id");
+        Check.Contains(program.Steps[1].In["xaml"].Literal.AsText(), "sub:print2");
+        Check.NotContains(program.Steps[1].In["xaml"].Literal.AsText(), "sub:print\"");
     }
 
     private static void SampleActionIsValid()

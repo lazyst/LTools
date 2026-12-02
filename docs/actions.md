@@ -94,6 +94,8 @@ StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
 - `out` 的键必须是该单元 `Outputs` 里的键（拼错 = error）。
 - 当前选项不支持的参数 = warning；枚举 / 多选参数填了变量或取值 = error。
 - `flow.return` 出现在动作里 = error；子动作输出变量没人赋值 = warning；自调用成环按「正在写的这一份」算。
+- `ui.xaml` 的 XAML 字面量要能过净化（XML / 白名单 / 外部资源字典），`sub:` 与 `tickAction` 引用的子动作必须存在；
+  变量拼出来的 XAML 到运行期才知道，静态不猜。
 - 结果是可点击诊断列表（见 [action-editor.md](action-editor.md)），不是弹框。
 
 ## 7. 步骤文本（DSL）

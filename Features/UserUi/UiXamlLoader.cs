@@ -172,7 +172,9 @@ internal static class UiXamlLoader
 
                 foreach (XmlAttribute attribute in element.Attributes)
                 {
-                    if (attribute.LocalName != "Action") continue;
+                    // XAML 里的附加属性是 「Att.Action」 这个整体当属性名；
+                    // 手写 <lt:Att.Action> 元素时才会出现单独的 Action 节点。
+                    if (attribute.LocalName is not ("Att.Action" or "Action")) continue;
                     if (!IsUserUiNamespace(attribute.NamespaceURI)) continue;
                     if (attribute.Value.Trim().Length > 0) actions.Add(attribute.Value);
                 }

@@ -62,6 +62,40 @@ public partial class LocalSubActionsDialog : Window
         List.SelectedItem = dlg.SubResult;
     }
 
+    private void Rename_Click(object sender, RoutedEventArgs e)
+    {
+        SubActionDef? selected = Selected;
+        if (selected == null) return;
+
+        string oldId = (selected.Id ?? "").Trim();
+        var (ok, value) = InputDialog.Show(this, "改动作内 id",
+            $"「{oldId}」的新 id（字母 / 数字 / _ / -，动作内唯一）", oldId);
+        if (!ok) return;
+
+        string newId = (value ?? "").Trim();
+        if (newId.Length == 0 || newId == oldId) return;
+        if (!newId.All(ch => char.IsLetterOrDigit(ch) || ch == '_' || ch == '-'))
+        {
+            ConfirmDialog.Info(this, "改动作内 id", "id 只能用字母、数字、下划线和连字符。");
+            return;
+        }
+
+        if (_owner.SubActions.Any(s => !ReferenceEquals(s, selected)
+                && string.Equals((s.Id ?? "").Trim(), newId, StringComparison.OrdinalIgnoreCase)))
+        {
+            ConfirmDialog.Info(this, "改动作内 id", $"动作内已经有 id「{newId}」了。");
+            return;
+        }
+
+        int refs = LocalSubActionRename.Apply(_owner, oldId, newId);
+        selected.Id = newId;
+        Refresh();
+        List.SelectedItem = selected;
+
+        if (refs > 0)
+            ConfirmDialog.Info(this, "改动作内 id", $"已改名为「{newId}」，并同步了 {refs} 处引用。");
+    }
+
     private void Delete_Click(object sender, RoutedEventArgs e)
     {
         SubActionDef? selected = Selected;

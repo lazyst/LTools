@@ -22,6 +22,9 @@
                         Click="Add_Click"/>
                 <Button Style="{StaticResource BtnGhost}" Content="编辑…" MinWidth="74"
                         Margin="8,0,0,0" Click="Edit_Click"/>
+                <Button Style="{StaticResource BtnGhost}" Content="改 id…" MinWidth="74"
+                        Margin="8,0,0,0" Click="Rename_Click"
+                        ToolTip="改动作内 slug，并同步 sub.run 与 ui.xaml 里的 sub: 引用"/>
                 <Button Style="{StaticResource BtnGhost}" Content="删除" MinWidth="74"
                         Margin="8,0,0,0" Click="Delete_Click"/>
                 <Button Style="{StaticResource BtnPrimary}" Content="关闭" MinWidth="74"

@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using LTools.Features;
+using LTools.Features.UserUi;
 
 namespace LTools.Core.Actions;
 
@@ -793,6 +794,9 @@ internal static class ActionValidator
     private static void ValidateReference(Step step, string path, string label,
         Func<string, SubActionDef?>? resolveSubAction, List<ActionIssue> issues)
     {
+        if (step.Unit.Equals("ui.xaml", StringComparison.OrdinalIgnoreCase))
+            ValidateUserXaml(step, path, label, resolveSubAction, issues);
+
         if (step.Unit.Equals("sub.run", StringComparison.OrdinalIgnoreCase))
         {
             string? id = ProgramWalker.LiteralText(step, "subAction")?.Trim();
@@ -936,6 +940,56 @@ internal static class ActionValidator
 
     private static SubActionDef? ResolveSubAction(string id, Func<string, SubActionDef?>? resolveSubAction) =>
         resolveSubAction != null ? resolveSubAction(id) : SubActionStore.Load(id);
+
+    /// <summary>
+    /// <c>ui.xaml</c> 的静态检查：XAML 字面量要过净化（XML / 白名单 / 外部资源字典），
+    /// <c>sub:</c> 与 <c>tickAction</c> 引用的子动作必须能解析。只查字面量——变量拼出来的到运行期才知道。
+    /// </summary>
+    private static void ValidateUserXaml(Step step, string path, string label,
+        Func<string, SubActionDef?>? resolveSubAction, List<ActionIssue> issues)
+    {
+        // 必填 / 类型由参数校验负责；这里只查字面量：变量拼出来的到运行期才知道。
+        if (!step.In.TryGetValue("xaml", out StepArg? arg)) return;
+        if (arg.Kind != StepArgKind.literal) return;
+
+        string xaml = arg.Literal.AsText().Trim();
+        if (xaml.Length == 0)
+        {
+            issues.Add(new ActionIssue($"{path}/in/xaml", label, step.Unit, "xaml",
+                "ui.xaml 需要一段 XAML（根节点是 <Window>）", IssueSeverity.error));
+            return;
+        }
+
+        if (UiXamlLoader.Sanitize(xaml, out string? error) == null)
+        {
+            issues.Add(new ActionIssue($"{path}/in/xaml", label, step.Unit, "xaml",
+                error ?? "XAML 不合法", IssueSeverity.error));
+            return;
+        }
+
+        var reported = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string action in UiXamlLoader.ActionReferences(xaml))
+        {
+            string text = action.Trim();
+            if (!text.StartsWith("sub:", StringComparison.OrdinalIgnoreCase)) continue;
+
+            string id = text[4..].Trim();
+            if (id.Length == 0 || !reported.Add(id)) continue;
+            if (ResolveSubAction(id, resolveSubAction) != null) continue;
+
+            issues.Add(new ActionIssue($"{path}/in/xaml", label, step.Unit, "xaml",
+                $"XAML 里引用了 sub:{id}，但动作里没有这个子动作", IssueSeverity.error));
+        }
+
+        string tick = (ProgramWalker.LiteralText(step, "tickAction") ?? "").Trim();
+        if (tick.Length > 0)
+        {
+            string id = tick.StartsWith("sub:", StringComparison.OrdinalIgnoreCase) ? tick[4..].Trim() : tick;
+            if (id.Length > 0 && !reported.Contains(id) && ResolveSubAction(id, resolveSubAction) == null)
+                issues.Add(new ActionIssue($"{path}/in/tickAction", label, step.Unit, "tickAction",
+                    $"找不到子动作：{id}", IssueSeverity.error));
+        }
+    }
 
     private static IEnumerable<string> CalledSubActions(SubActionDef def)
     {

@@ -22,7 +22,7 @@
 
 ## 3. 工具
 
-21 个（`Core/Ai/AiTools.cs`）：
+22 个（`Core/Ai/AiTools.cs`）：
 
 `ltools_health`、`ltools_docs_get`、`ltools_units_list`、`ltools_units_get`、`ltools_screenshot`、
 `ltools_ui_preview`、
