@@ -128,8 +128,13 @@ internal static partial class Program
             .SelectMany(p => p.Children.OfType<RadioButton>())
             .Where(b => b.Content is string).ToList();
         var rectChip = chips.FirstOrDefault(b => (string)b.Content == "矩形");
-        Check(rectChip != null && Math.Abs(rectChip.Height - 26) < 0.01,
-            $"参数胶囊 26 高（实际 {rectChip?.Height:0}）");
+        // 形状 / 描边 / 笔触 / 填充的选项现在是图标格（照 Snow Shot 的样式行）
+        var iconChip = paramRow.Children.OfType<Panel>()
+            .SelectMany(p => p.Children.OfType<RadioButton>())
+            .FirstOrDefault(b => b.Content is System.Windows.Shapes.Path);
+        Check(iconChip != null && Math.Abs(iconChip.Width - 26) < 0.01 && Math.Abs(iconChip.Height - 26) < 0.01,
+            $"参数图标格 26×26（实际 {iconChip?.Width:0}×{iconChip?.Height:0}）");
+        Check(rectChip == null, "形状选项不再是文字胶囊（改成图标）");
 
         var swatches = paramRow.Children.OfType<Panel>()
             .SelectMany(p => p.Children.OfType<RadioButton>())
@@ -144,11 +149,58 @@ internal static partial class Program
         Check(paramRow.Children.OfType<Border>().Any(b => b.Visibility == Visibility.Visible),
             "参数条有可见的分组竖线");
 
-        // 留两张对照图（形状 / 箭头），出问题时直接看
+        // 留对照图（形状 / 箭头 / 文字 / 放大镜 / 橡皮），出问题时直接看
         Save(CropElement(window, toolbar), Path.Combine(_outDir, "toolbar-ui-shape.png"));
         InvokeWith(window, "SetTool", Tool("Arrow"));
         Pump(window);
         Save(CropElement(window, toolbar), Path.Combine(_outDir, "toolbar-ui-arrow.png"));
+        InvokeWith(window, "SetTool", Tool("Text"));
+        Pump(window);
+        Save(CropElement(window, toolbar), Path.Combine(_outDir, "toolbar-ui-text.png"));
+        Save(Render(window), Path.Combine(_outDir, "toolbar-ui-text-screen.png"));
+
+        // 三行都靠右对齐：参数条比工具条宽时向右对齐、多出来的宽度往左长，
+        // 上排工具条按内容收宽，不会拖出一条空白（照上游每行 AlignRight）。
+        var chromeBar = (Border)Field(toolbar, "Chrome")!;
+        var paramPanel = (Border)Field(toolbar, "ParamBar")!;
+        double RightEdge(Border bar) => bar.TranslatePoint(new Point(bar.ActualWidth, 0), (UIElement)toolbar).X;
+        double chromeRight = RightEdge(chromeBar);
+        Check(Math.Abs(chromeRight - RightEdge(paramPanel)) < 0.6,
+            $"参数条与工具条右边缘对齐（{RightEdge(paramPanel):0.#} / {chromeRight:0.#}）");
+        Check(Math.Abs(toolbar.ActualWidth - paramPanel.ActualWidth) < 0.6,
+            $"整条宽度 = 最宽那排（{toolbar.ActualWidth:0.#} / {paramPanel.ActualWidth:0.#}）");
+        Check(chromeBar.ActualWidth < toolbar.ActualWidth - 1,
+            $"工具条按内容收宽，右边没有空白条（{chromeBar.ActualWidth:0.#} / {toolbar.ActualWidth:0.#}）");
+
+        // 参数条更宽时向左伸：工具条（上排）仍居中在选区下方，不被整条宽度带偏
+        var selectionNow = (Rect?)typeof(CaptureOverlayWindow)
+            .GetField("_sel", Private)!.GetValue(window);
+        if (selectionNow is { } selNow && selNow.Width > 0)
+        {
+            double chromeCenter = chromeBar.TranslatePoint(
+                new Point(chromeBar.ActualWidth / 2, 0), (UIElement)window).X;
+            double selCenter = selNow.Left + selNow.Width / 2;
+            Check(Math.Abs(chromeCenter - selCenter) <= 2,
+                $"工具条仍居中在选区下方（{chromeCenter:0.#} / {selCenter:0.#}）");
+        }
+
+        // 末尾不能留悬空的分组竖线（参数条的最后一格后面不该再有一条线）
+        var paramChildren = paramRow.Children.Cast<FrameworkElement>().ToList();
+        int lastParam = paramChildren.FindLastIndex(child =>
+            child.Visibility == Visibility.Visible && child.Tag as string != "param-sep");
+        Check(lastParam >= 0 && paramChildren.Skip(lastParam + 1)
+                .All(child => child.Visibility != Visibility.Visible),
+            "参数条末尾没有悬空的分组竖线");
+        InvokeWith(window, "SetTool", Tool("Arrow"));
+        Pump(window);
+        Check(Math.Abs(RightEdge(chromeBar) - RightEdge(paramPanel)) < 0.6,
+            $"参数条换排后仍与工具条右对齐（{RightEdge(paramPanel):0.#} / {RightEdge(chromeBar):0.#}）");
+        InvokeWith(window, "SetTool", Tool("Magnifier"));
+        Pump(window);
+        Save(CropElement(window, toolbar), Path.Combine(_outDir, "toolbar-ui-magnifier.png"));
+        InvokeWith(window, "SetTool", Tool("Eraser"));
+        Pump(window);
+        Save(CropElement(window, toolbar), Path.Combine(_outDir, "toolbar-ui-eraser.png"));
         window.Close();
 
         // ============ ③ 图片编辑窗：把手 + 移动画布 + 选择元素 ============

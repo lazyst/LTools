@@ -9143,6 +9143,13 @@ internal static partial class Program
         Check(WidthText(paramRow) == "4", $"参数条跟着换成形状的 4（实际 {WidthText(paramRow)}）");
 
         // ---- P2-b：形状族的参数行（形状 / 描边 / 笔触 / 填充色 / 填充 / 圆角）----
+        // 枚举一格一格是图标（照 Snow Shot 的样式行），按参数名找那一排、按 ToolTip 认值。
+        var paramHosts = (System.Collections.IDictionary)toolbar.GetType()
+            .GetField("_paramHosts", Private)!.GetValue(toolbar)!;
+        var paramType = typeof(CaptureOverlayWindow).Assembly.GetType("LTools.Features.CapturePro.ToolParam")!;
+
+        StackPanel? ParamHost(string name) => paramHosts[Enum.Parse(paramType, name)] as StackPanel;
+
         StackPanel? Host(string label) =>
             paramRow?.Children.OfType<StackPanel>().FirstOrDefault(host =>
                 host.Visibility == Visibility.Visible &&
@@ -9154,33 +9161,52 @@ internal static partial class Program
                 .Select(chip => chip.Content?.ToString() ?? "")
                 .ToList() ?? new List<string>();
 
-        Check(Host("形状") != null, "形状工具的参数行有「形状」那一排");
-        Check(string.Join(",", ChipTexts("形状")) == "矩形,椭圆,菱形",
-            "形状：矩形 / 椭圆 / 菱形（思考气泡不在形状工具里）：" + string.Join(",", ChipTexts("形状")));
-        Check(ChipTexts("形状", false).Contains("思考"), "思考气泡那个胶囊做出来了，只是这一格藏起来");
-        Check(string.Join(",", ChipTexts("描边")) == "实线,虚线,点线", "描边三档：" + string.Join(",", ChipTexts("描边")));
-        Check(string.Join(",", ChipTexts("笔触")) == "干净,手绘,涂鸦", "笔触三档：" + string.Join(",", ChipTexts("笔触")));
-        Check(string.Join(",", ChipTexts("填充")) == "无,实心,斜线,交叉", "填充四档（无 = 上游 Border）：" + string.Join(",", ChipTexts("填充")));
-        Check(Host("填充色") != null, "填充色单独一排（与描边色分开）");
-        Check(StepText(paramRow, "圆角") == "6", $"圆角默认 6（实际 {StepText(paramRow, "圆角")}）");
+        List<RadioButton> OptionChips(string param, bool visibleOnly = true) =>
+            ParamHost(param)?.Children.OfType<RadioButton>()
+                .Where(chip => !visibleOnly || chip.Visibility == Visibility.Visible)
+                .ToList() ?? new List<RadioButton>();
 
-        // 真点一下「椭圆」胶囊：样式跟着改，参数条选中态跟手
-        var ellipseChip = Host("形状")!.Children.OfType<RadioButton>()
-            .First(chip => (chip.Content?.ToString() ?? "") == "椭圆");
+        List<string> OptionTips(string param, bool visibleOnly = true) =>
+            OptionChips(param, visibleOnly).Select(chip => chip.ToolTip?.ToString() ?? "").ToList();
+
+        string? StepValue(Panel host) =>
+            host.Children.OfType<TextBlock>().FirstOrDefault(text => text.FontSize >= 12.5)?.Text;
+
+        Check(ParamHost("ShapeKind") != null, "形状工具的参数行有「形状」那一排（图标）");
+        Check(string.Join(",", OptionTips("ShapeKind")) == "形状：矩形,形状：椭圆,形状：菱形",
+            "形状：矩形 / 椭圆 / 菱形（思考气泡不在形状工具里）：" + string.Join(",", OptionTips("ShapeKind")));
+        Check(OptionChips("ShapeKind", false).Any(chip => (chip.ToolTip?.ToString() ?? "") == "形状：思考"),
+            "思考气泡那个格子做出来了，只是这一格藏起来");
+        Check(OptionChips("ShapeKind").All(chip => chip.Content is System.Windows.Shapes.Path),
+            "形状选项是图标而不是文字胶囊");
+        Check(string.Join(",", OptionTips("StrokeStyle")) == "描边：实线,描边：虚线,描边：点线",
+            "描边三档：" + string.Join(",", OptionTips("StrokeStyle")));
+        Check(string.Join(",", OptionTips("Rendering")) == "笔触：干净,笔触：手绘,笔触：涂鸦",
+            "笔触三档：" + string.Join(",", OptionTips("Rendering")));
+        Check(string.Join(",", OptionTips("FillStyle")) == "填充：无,填充：实心,填充：斜线,填充：交叉",
+            "填充四档（无 = 上游 Border）：" + string.Join(",", OptionTips("FillStyle")));
+        Check(Host("填充色") != null, "填充色单独一排（与描边色分开）");
+        Check(ParamHost("CornerRadius")!.Children.OfType<System.Windows.Shapes.Path>().Any(),
+            "圆角那一格用圆角图标代替文字");
+        Check(StepValue(ParamHost("CornerRadius")!) == "6",
+            $"圆角默认 6（实际 {StepValue(ParamHost("CornerRadius")!)}）");
+
+        // 真点一下「椭圆」：样式跟着改，参数条选中态跟手
+        var ellipseChip = OptionChips("ShapeKind")[1];
         Check(ellipseChip.IsChecked != true, "默认不是椭圆");
         ellipseChip.IsChecked = true;
         Pump(window);
         Check(Style().GetType().GetProperty("ShapeKind")!.GetValue(Style())!.ToString() == "Ellipse",
             "点「椭圆」把形状改成了椭圆");
-        Check(ellipseChip.IsChecked == true, "点过之后胶囊是选中态");
+        Check(ellipseChip.IsChecked == true, "点过之后那一格是选中态");
 
         // 气泡族：多出「思考」这一档
         Select("SpeechBubble");
-        Check(ChipTexts("形状").Contains("思考"), "气泡工具的形状里有「思考气泡」：" + string.Join(",", ChipTexts("形状")));
-        Check(ChipTexts("填充").Count == 4, "气泡也有整套填充");
+        Check(OptionTips("ShapeKind").Contains("形状：思考"),
+            "气泡工具的形状里有「思考气泡」：" + string.Join(",", OptionTips("ShapeKind")));
+        Check(OptionChips("FillStyle").Count == 4, "气泡也有整套填充");
         Select("Shape");
-        Host("形状")!.Children.OfType<RadioButton>().First(chip => (chip.Content?.ToString() ?? "") == "矩形")
-            .IsChecked = true;
+        OptionChips("ShapeKind")[0].IsChecked = true;
         Pump(window);
         Check(Style().GetType().GetProperty("ShapeKind")!.GetValue(Style())!.ToString() == "Rectangle",
             "点回「矩形」把形状恢复成矩形（不给后面的断言留奇怪状态）");
@@ -9292,17 +9318,15 @@ internal static partial class Program
         emphasis[1].RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         Pump(window);
 
-        // 水平对齐：三个胶囊（上游只有水平，没有垂直）
-        Check(string.Join(",", ChipTexts("对齐")) == "左,中,右",
-            $"对齐是左 / 中 / 右（实际 {string.Join(",", ChipTexts("对齐"))}）");
+        // 水平对齐：三个图标（上游只有水平，没有垂直）
+        Check(string.Join(",", OptionTips("TextAlign")) == "对齐：左,对齐：中,对齐：右",
+            $"对齐是左 / 中 / 右（实际 {string.Join(",", OptionTips("TextAlign"))}）");
         var alignProp = textStyle.GetType().GetProperty("TextAlign")!;
-        var centerChip = Host("对齐")!.Children.OfType<RadioButton>()
-            .First(chip => (chip.Content?.ToString() ?? "") == "中");
+        var centerChip = OptionChips("TextAlign")[1];
         centerChip.IsChecked = true;
         Pump(window);
         Check(alignProp.GetValue(textStyle)!.ToString() == "Center", "点「中」= 居中");
-        Host("对齐")!.Children.OfType<RadioButton>()
-            .First(chip => (chip.Content?.ToString() ?? "") == "左").IsChecked = true;
+        OptionChips("TextAlign")[0].IsChecked = true;
         Pump(window);
 
         // 描边宽度 + 描边色
@@ -9320,9 +9344,10 @@ internal static partial class Program
 
         // 背景：填充色 / 填充方式 / 圆角
         Check(Host("填充色") != null, "文字有「填充色」（= 背景色）一格");
-        Check(string.Join(",", ChipTexts("填充")) == "无,实心,斜线,交叉",
-            $"填充方式是 无 / 实心 / 斜线 / 交叉（实际 {string.Join(",", ChipTexts("填充"))}）");
-        Check(StepText(paramRow, "圆角") == "6", $"背景圆角默认 6（实际 {StepText(paramRow, "圆角")}）");
+        Check(string.Join(",", OptionTips("FillStyle")) == "填充：无,填充：实心,填充：斜线,填充：交叉",
+            $"填充方式是 无 / 实心 / 斜线 / 交叉（实际 {string.Join(",", OptionTips("FillStyle"))}）");
+        Check(StepValue(ParamHost("CornerRadius")!) == "6",
+            $"背景圆角默认 6（实际 {StepValue(ParamHost("CornerRadius")!)}）");
 
         Select("Shape");
         Check(StepText(paramRow, "字号") == null, "形状没有字号（文字族的格子收起来了）");
@@ -9369,6 +9394,14 @@ internal static partial class Program
                 host.Visibility == Visibility.Visible &&
                 host.Children.OfType<TextBlock>().Any(text => text.Text == label));
         bool Shows(string label) => Host(label) != null;
+
+        FrameworkElement? ParamHost(string name)
+        {
+            var map = (System.Collections.IDictionary)toolbar.GetType()
+                .GetField("_paramHosts", Private)!.GetValue(toolbar)!;
+            var type = typeof(CaptureOverlayWindow).Assembly.GetType("LTools.Features.CapturePro.ToolParam")!;
+            return map[Enum.Parse(type, name)] as FrameworkElement;
+        }
 
         void Select(string name)
         {
@@ -9417,7 +9450,7 @@ internal static partial class Program
         Check(Shows("线宽") && StepText(paramRow, "线宽") == "7",
             $"参数行显示这一条自己的线宽 7（实际 {StepText(paramRow, "线宽")}）");
         Check(Shows("起点") && Shows("终点"), "参数行切到箭头族（起点 / 终点端点）");
-        Check(!Shows("形状"), "参数行不再显示画笔 / 形状那些格子");
+        Check(ParamHost("ShapeKind")?.Visibility != Visibility.Visible, "参数行不再显示画笔 / 形状那些格子");
 
         var display = Member(window, "_selectionStyle");
         Check(display != null, "选中时有一份显示样式（参数行改的是它，不是创建样式）");
@@ -9476,7 +9509,7 @@ internal static partial class Program
         SelectMark(marks.Count - 1);
 
         Check(CurrentTool() == "Pen", $"选中形状时工具还停在画笔（实际 {CurrentTool()}）");
-        Check(Shows("形状"), "参数行切到形状族（形状胶囊）");
+        Check(ParamHost("ShapeKind")?.Visibility == Visibility.Visible, "参数行切到形状族（形状图标）");
         Check(!Shows("起点"), "形状族没有箭头的端点格子");
         Check(StepText(paramRow, "线宽") == "9", $"显示这条形状自己的线宽 9（实际 {StepText(paramRow, "线宽")}）");
         Check(Math.Abs((double)Prop(shapeStyle, "Width")! - 4) < 1e-6,
@@ -9803,14 +9836,25 @@ internal static partial class Program
             .Select(button => button.Content?.ToString() ?? "")
             .ToList();
 
+        // 图标型参数格（形状 / 徽标 / 连接 / 箭头…）：按参数名找那一排，按 ToolTip 认值
+        var paramHosts = (System.Collections.IDictionary)toolbar.GetType()
+            .GetField("_paramHosts", Private)!.GetValue(toolbar)!;
+        var paramType = typeof(CaptureOverlayWindow).Assembly.GetType("LTools.Features.CapturePro.ToolParam")!;
+        FrameworkElement? ParamHost(string name) => paramHosts[Enum.Parse(paramType, name)] as FrameworkElement;
+        List<RadioButton> Options(string name) =>
+            (ParamHost(name) as Panel)?.Children.OfType<RadioButton>().ToList() ?? new List<RadioButton>();
+        List<string> OptionTips(string name) =>
+            Options(name).Select(button => button.ToolTip?.ToString() ?? "").ToList();
+
         // 序号（上游 buildSequenceNumberFamily）：色 / 徽标 / 写法 / 下一个号码 / 字号 / 字体 /
         // 线宽 / 填充色 / 填充方式 = 9 格
         Select("Serial");
         Check(Visible() == 9, $"序号参数行是 9 格（颜色 / 徽标 / 写法 / 序号 / 字号 / 字体 / 线宽 / 填充色 / 填充），实际 {Visible()}");
         var serialChips = Chips();
-        Check(serialChips.Contains("空心圆") && serialChips.Contains("实心圆") &&
-              serialChips.Contains("空心方") && serialChips.Contains("实心方") && serialChips.Contains("圆圈"),
-            "序号有五种徽标胶囊：" + string.Join(" / ", serialChips));
+        Check(OptionTips("BadgeShape").SequenceEqual(
+                new[] { "徽标：空心圆", "徽标：实心圆", "徽标：空心方", "徽标：实心方", "徽标：圆圈" })
+              && Options("BadgeShape").All(button => button.Content is System.Windows.Shapes.Path),
+            "序号有五种徽标图标：" + string.Join(" / ", OptionTips("BadgeShape")));
         Check(serialChips.Contains("1") && serialChips.Contains("I") && serialChips.Contains("a") &&
               serialChips.Contains("A") && serialChips.Contains("一"),
             "序号有五种写法胶囊：1 / I / a / A / 一");
@@ -9833,9 +9877,10 @@ internal static partial class Program
         Select("Magnifier");
         Check(Visible() == 9,
             $"放大镜参数行是 9 格（形状 / 颜色 / 线宽 / 倍率 / 连接 / 源轮廓 / 箭头比例 / 端点 / 圆角），实际 {Visible()}");
-        var magnifierChips = Chips();
-        Check(magnifierChips.Contains("无") && magnifierChips.Contains("引导线") && magnifierChips.Contains("渐变"),
-            "放大镜有连接方式胶囊：" + string.Join(" / ", magnifierChips));
+        var connections = Options("Connection");
+        Check(connections.Count == 3 && connections.All(button => button.Content is System.Windows.Shapes.Path),
+            "放大镜连接方式是三格图标：" + string.Join(" / ", OptionTips("Connection")));
+        Check(connections.Count == 3 && connections[2].IsChecked == true, "连接方式默认「渐变」（第三格）");
         Check(paramRow.Children.OfType<StackPanel>().Any(panel =>
                 panel.Visibility == Visibility.Visible &&
                 panel.Children.OfType<TextBlock>().Any(text => text.Text == "源轮廓")),
@@ -9863,11 +9908,13 @@ internal static partial class Program
         Select("Arrow");
         Check(Visible() == 11,
             $"箭头参数行是 11 格（颜色 / 线宽 / 线型 / 笔触 / 类型 / 外描边宽 / 外描边色 / 箭头比例 / 起点 / 杆型 / 终点），实际 {Visible()}");
-        var arrowChips = Chips();
-        Check(arrowChips.Contains("直线") && arrowChips.Contains("曲线") && arrowChips.Contains("折线"),
-            "箭头有三种类型胶囊：" + string.Join(" / ", arrowChips));
-        Check(arrowChips.Contains("等宽") && arrowChips.Contains("渐宽"),
-            "箭头有杆型胶囊：等宽 / 渐宽");
+        Check(OptionTips("ArrowKind").SequenceEqual(
+                new[] { "箭头类型：直线", "箭头类型：曲线", "箭头类型：折线" }),
+            "箭头有三种类型图标：" + string.Join(" / ", OptionTips("ArrowKind")));
+        Check(Options("ArrowKind").All(button => button.Content is System.Windows.Shapes.Path),
+            "箭头类型是图标而不是文字胶囊");
+        Check(OptionTips("ArrowShaftType").SequenceEqual(new[] { "杆型：等宽", "杆型：渐宽" }),
+            "箭头有杆型图标：等宽 / 渐宽");
         Check(StepText(paramRow, "箭头比例") == "1.0×",
             $"箭头比例默认 1.0×（实际 {StepText(paramRow, "箭头比例")}）");
         Check(StepText(paramRow, "外描边") == "0", $"外描边默认 0（实际 {StepText(paramRow, "外描边")}）");
@@ -9946,17 +9993,15 @@ internal static partial class Program
         // 橡皮：模式一格；换成画笔橡皮后多出宽度一格，且默认笔头是 30
         Select("Eraser");
         Check(Visible() == 1, $"橡皮参数行只有模式一格，实际 {Visible()}");
-        var eraserChips = Chips();
-        Check(eraserChips.Contains("橡皮") && eraserChips.Contains("矩形橡皮") && eraserChips.Contains("画笔橡皮"),
-            "橡皮模式胶囊齐全：" + string.Join(" / ", eraserChips));
+        var eraserChips = Options("EraserMode");
+        Check(eraserChips.Count == 3 && eraserChips.All(button => button.Content is System.Windows.Shapes.Path),
+            "橡皮模式是三个图标：" + string.Join(" / ", OptionTips("EraserMode")));
 
-        var brushChip = paramRow.Children.OfType<StackPanel>()
-            .SelectMany(panel => panel.Children.OfType<RadioButton>())
-            .First(button => (button.Content?.ToString() ?? "") == "画笔橡皮");
+        var brushChip = eraserChips[2];
         brushChip.IsChecked = true;
         Pump(window);
         Check(toolbar.GetType().GetProperty("CurrentTool", Private)?.GetValue(toolbar)?.ToString() == "BrushEraser",
-            "点「画笔橡皮」胶囊 = 换工具");
+            "点「画笔橡皮」那一格 = 换工具");
         Check(Visible() == 2, $"画笔橡皮参数行是 2 格（模式 / 宽度），实际 {Visible()}");
         Check(StepText(paramRow, "线宽") == "30", $"画笔橡皮默认笔头 30（实际 {StepText(paramRow, "线宽")}）");
 

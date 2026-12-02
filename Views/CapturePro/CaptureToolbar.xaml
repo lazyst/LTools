@@ -101,6 +101,34 @@
                 </Setter>
             </Style>
 
+            <!-- 图标型枚举（形状 / 描边 / 笔触 / 填充 / 线型 / 画笔）：26 的方格，图标 18，
+                 选中同样是浅蓝底 + 主色图标（照上游样式行的 radio 选项） -->
+            <Style x:Key="ChoiceIcon" TargetType="RadioButton">
+                <Setter Property="Width" Value="26"/>
+                <Setter Property="Height" Value="26"/>
+                <Setter Property="Margin" Value="2,0"/>
+                <Setter Property="Foreground" Value="{StaticResource ChromeInk}"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="RadioButton">
+                            <Border x:Name="Chip" Background="Transparent" CornerRadius="6">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Chip" Property="Background" Value="{StaticResource ChromeHover}"/>
+                                </Trigger>
+                                <Trigger Property="IsChecked" Value="True">
+                                    <Setter TargetName="Chip" Property="Background" Value="{StaticResource CapturePrimaryBg}"/>
+                                    <Setter Property="Foreground" Value="{StaticResource CapturePrimary}"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
             <!-- 多选胶囊（粗体 / 斜体）：可以同时按下，外观与 ChoiceChip 一致 -->
             <Style x:Key="ToggleChip" TargetType="ToggleButton">
                 <Setter Property="Height" Value="26"/>
@@ -195,11 +223,13 @@
         </ResourceDictionary>
     </UserControl.Resources>
 
-    <!-- 两条独立的面板（照 Snow Shot）：上排工具 / 完成动作，下排当前工具的样式。
-         面板之间隔 6，各有自己的圆角与阴影；参数条只在当前工具有样式时才显示。
-         按钮在 code-behind 里按 ToolCatalog 生成（新增工具只改表），这里只给外观与两个容器。 -->
+    <!-- 三块面板（照 Snow Shot）：上排工具 / 完成动作，下排当前工具的样式 / 移动参数。
+         面板之间隔 6，各有自己的圆角与阴影；**每条都按内容收宽并靠右对齐**——
+         参数条比工具条宽时向左伸，工具条那排不会拖出一条空白（上游每行都是 AlignRight）。
+         按钮在 code-behind 里按 ToolCatalog 生成（新增工具只改表），这里只给外观与容器。 -->
     <StackPanel>
         <Border x:Name="Chrome" Style="{StaticResource BarPanel}" Padding="12,4" Cursor="SizeAll"
+                HorizontalAlignment="Right"
                 MouseLeftButtonDown="Chrome_MouseDown"
                 MouseMove="Chrome_MouseMove"
                 MouseLeftButtonUp="Chrome_MouseUp"
@@ -208,7 +238,7 @@
         </Border>
 
         <Border x:Name="ParamBar" Style="{StaticResource BarPanel}" Padding="8,4"
-                Margin="0,6,0,0" HorizontalAlignment="Left" Cursor="Arrow">
+                Margin="0,6,0,0" HorizontalAlignment="Right" Cursor="Arrow">
             <!-- 参数条也用 WrapPanel：整条被窗口宽度夹住时**换行**，不把右边的控件裁掉
                  （StackPanel 会直接溢出，窄窗口里最后几项点不到） -->
             <WrapPanel x:Name="ParamRow" Orientation="Horizontal"/>
@@ -218,7 +248,7 @@
              加区 / 减区 / 四种区域形状 / 紧凑布局 + 间距 / 背景不透明度 + 背景模糊 /
              光标 · 重新截图 · 二维码 / 物理 · 逻辑像素 / 隐藏信息条。 -->
         <Border x:Name="MoveBar" Style="{StaticResource BarPanel}" Padding="8,4"
-                Margin="0,6,0,0" HorizontalAlignment="Left" Cursor="Arrow" Visibility="Collapsed">
+                Margin="0,6,0,0" HorizontalAlignment="Right" Cursor="Arrow" Visibility="Collapsed">
             <WrapPanel x:Name="MoveRow" Orientation="Horizontal"/>
         </Border>
     </StackPanel>

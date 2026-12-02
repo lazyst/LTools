@@ -478,11 +478,17 @@ public partial class CaptureToolbar
 
         AddHost(ToolParam.TextEmphasis, Emphasis());
 
-        AddHost(ToolParam.TextAlign, Chips("对齐",
+        AddHost(ToolParam.TextAlign, IconChips(
             new[] { TextAlign.Left, TextAlign.Center, TextAlign.Right },
             () => _style?.TextAlign ?? TextAlign.Left,
             v => { if (_style != null) _style.TextAlign = v; },
-            ShapeLabel.Chip, ShapeLabel.Name, "textAlign"));
+            v => Icon(v switch
+            {
+                TextAlign.Center => "IconAlignCenter",
+                TextAlign.Right => "IconAlignRight",
+                _ => "IconAlignLeft",
+            }),
+            ShapeLabel.Name, "textAlign"));
 
         AddHost(ToolParam.TextStrokeWidth, Step("描边", 0, TextInk.MaxStrokeWidth, 1,
             () => _style?.TextStrokeWidth ?? 0,
@@ -514,59 +520,84 @@ public partial class CaptureToolbar
         AddParamSeparator();
 
         // 形状族（上游 buildShapeFamily）：形状选择 / 描边线型 / 笔触风格 / 填充 / 圆角
-        AddHost(ToolParam.ShapeKind, Chips("形状",
+        // 枚举全部用图标（照上游样式行），不占文字地方；名字进 ToolTip。
+        AddHost(ToolParam.ShapeKind, IconChips(
             new[] { ShapeKind.Rectangle, ShapeKind.Ellipse, ShapeKind.Diamond, ShapeKind.ThoughtBubble },
             () => _style?.ShapeKind ?? ShapeKind.Rectangle,
             v => { if (_style != null) _style.ShapeKind = v; },
-            ShapeLabel.Chip, ShapeLabel.Name, "shapeKind",
+            v => Icon(v switch
+            {
+                ShapeKind.Ellipse => "IconShapeEllipse",
+                ShapeKind.Diamond => "IconShapeDiamond",
+                ShapeKind.ThoughtBubble => "IconShapeBubble",
+                _ => "IconShapeRect",
+            }),
+            ShapeLabel.Name, "shapeKind",
             // 思考气泡只在气泡工具里出现（上游 buildShapeSelector 的第 4 项）
             v => v != ShapeKind.ThoughtBubble || ParamTool == CaptureTool.SpeechBubble));
 
-        AddHost(ToolParam.StrokeStyle, Chips("描边",
+        AddHost(ToolParam.StrokeStyle, IconChips(
             new[] { StrokeKind.Solid, StrokeKind.Dashed, StrokeKind.Dotted },
             () => _style?.StrokeStyle ?? StrokeKind.Solid,
             v => { if (_style != null) _style.StrokeStyle = v; },
-            ShapeLabel.Chip, ShapeLabel.Name));
+            v => v switch
+            {
+                StrokeKind.Dashed => StrokeSample("IconStrokeDashed", 2),
+                StrokeKind.Dotted => StrokeSample("IconStrokeDotted", 2, new[] { 0.0, 2.0 }),
+                _ => StrokeSample("IconStrokeSolid", 1.6),
+            },
+            ShapeLabel.Name, "strokeStyle"));
 
-        AddHost(ToolParam.Rendering, Chips("笔触",
+        AddHost(ToolParam.Rendering, IconChips(
             new[] { StrokeRendering.Architect, StrokeRendering.Artist, StrokeRendering.Cartoonist },
             () => _style?.Rendering ?? StrokeRendering.Architect,
             v => { if (_style != null) _style.Rendering = v; },
-            ShapeLabel.Chip, ShapeLabel.Name));
+            v => StrokeSample(v switch
+            {
+                StrokeRendering.Artist => "IconBrushArtist",
+                StrokeRendering.Cartoonist => "IconBrushCartoonist",
+                _ => "IconBrushClean",
+            }, 1.25),
+            ShapeLabel.Name, "rendering"));
 
         AddHost(ToolParam.FillColor, ColorRow("填充色", "captureFillColor",
             () => _style?.FillColor ?? ToolStyle.DefaultFillColor,
             c => { if (_style != null) _style.FillColor = c; },
             ColorPresetFamily.Fill));
 
-        AddHost(ToolParam.FillStyle, Chips("填充",
+        AddHost(ToolParam.FillStyle, IconChips(
             new[] { FillKind.None, FillKind.Solid, FillKind.Line, FillKind.CrossLine },
             () => _style?.FillStyle ?? FillKind.None,
             v => { if (_style != null) _style.FillStyle = v; },
-            ShapeLabel.Chip, ShapeLabel.Name));
+            FillStyleIcon,
+            ShapeLabel.Name, "fillStyle"));
 
         AddHost(ToolParam.CornerRadius, Step("圆角", 0, TextInk.MaxCornerRadius, 2,
             () => _style?.CornerRadius ?? 6, v => { if (_style != null) _style.CornerRadius = v; },
-            v => v.ToString("0"), 6));
+            v => v.ToString("0"), 6, icon: "IconCornerRadius"));
 
         AddParamSeparator();
 
-        AddHost(ToolParam.LineType, Chips("线型",
+        AddHost(ToolParam.LineType, IconChips(
             new[] { LineType.Straight, LineType.Curve },
             () => _style?.LineType ?? LineType.Curve,
             v => { if (_style != null) _style.LineType = v; },
-            ShapeLabel.Chip, ShapeLabel.Name));
+            v => Icon(v == LineType.Straight ? "IconLineStraight" : "IconLineCurved"),
+            v => v == LineType.Straight ? "直线" : "曲线",
+            "lineType"));
 
-        AddHost(ToolParam.BrushMode, Chips("画笔",
+        AddHost(ToolParam.BrushMode, IconChips(
             new[] { BrushMode.Regular, BrushMode.PressureSensitive },
             () => _style?.BrushMode ?? BrushMode.Regular,
             v => { if (_style != null) _style.BrushMode = v; },
-            ShapeLabel.Chip, ShapeLabel.Name));
+            v => Icon(v == BrushMode.Regular ? "IconBrushRegular" : "IconBrushPressure"),
+            v => v == BrushMode.Regular ? "画笔：普通" : "画笔：随压感",
+            "brushMode"));
 
         AddParamSeparator();
 
-        // 序号的徽标类型与数字写法（枚举用文字胶囊：图标认不出「空心方 / 罗马数字」）
-        AddHost(ToolParam.BadgeShape, Chips("徽标",
+        // 序号的徽标类型（图标）与数字写法（写法还是文字：罗马数字 / 大小写字母认图标不如认字）
+        AddHost(ToolParam.BadgeShape, IconChips(
             new[]
             {
                 SerialBadge.OutlinedCircle, SerialBadge.SolidCircle,
@@ -574,7 +605,15 @@ public partial class CaptureToolbar
             },
             () => _style?.Badge ?? SerialBadge.OutlinedCircle,
             v => { if (_style != null) _style.Badge = v; },
-            SerialLabel.Chip, SerialLabel.Name, "badgeShape"));
+            v => Icon(v switch
+            {
+                SerialBadge.SolidCircle => "IconBadgeSolidCircle",
+                SerialBadge.OutlinedSquare => "IconBadgeOutlinedSquare",
+                SerialBadge.SolidSquare => "IconBadgeSolidSquare",
+                SerialBadge.Circle => "IconBadgeCircle",
+                _ => "IconBadgeOutlinedCircle",
+            }),
+            SerialLabel.Name, "badgeShape"));
 
         AddHost(ToolParam.Numbering, Chips("写法",
             new[]
@@ -638,11 +677,17 @@ public partial class CaptureToolbar
             () => _style?.Factor ?? 2, v => { if (_style != null) _style.Factor = v; },
             v => v.ToString("0.#") + "×", 2));
 
-        AddHost(ToolParam.Connection, Chips("连接",
+        AddHost(ToolParam.Connection, IconChips(
             new[] { MagnifierConnection.None, MagnifierConnection.LeaderLine, MagnifierConnection.Gradient },
             () => _style?.Connection ?? MagnifierConnection.Gradient,
             v => { if (_style != null) _style.Connection = v; },
-            MagnifierLabel.Chip, MagnifierLabel.Name, "magnifierConnection"));
+            v => Icon(v switch
+            {
+                MagnifierConnection.LeaderLine => "IconConnectLeader",
+                MagnifierConnection.Gradient => "IconConnectGradient",
+                _ => "IconConnectNone",
+            }),
+            MagnifierLabel.Name, "magnifierConnection"));
 
         AddHost(ToolParam.SourceOutline, Toggle("源轮廓",
             () => _style?.SourceOutline ?? true,
@@ -663,11 +708,17 @@ public partial class CaptureToolbar
 
         // ============ 箭头族（上游 buildArrowFamily） ============
         // 顺序：类型（3）→ 外描边（宽 + 色）→ 箭头比例 → 起止端点 → 杆型
-        AddHost(ToolParam.ArrowKind, Chips("类型",
+        AddHost(ToolParam.ArrowKind, IconChips(
             new[] { ArrowType.Straight, ArrowType.Curve, ArrowType.Elbow },
             () => _style?.ArrowKind ?? ArrowType.Curve,
             v => { if (_style != null) _style.ArrowKind = v; },
-            ShapeLabel.Chip, ShapeLabel.Name, "arrowKind"));
+            v => Icon(v switch
+            {
+                ArrowType.Straight => "IconArrowStraight",
+                ArrowType.Elbow => "IconArrowElbow",
+                _ => "IconArrowCurved",
+            }),
+            ShapeLabel.Name, "arrowKind"));
 
         AddHost(ToolParam.ArrowOutlineWidth, Step("外描边", 0, ArrowSpec.MaxOutlineWidth, 1,
             () => _style?.ArrowOutlineWidth ?? 0,
@@ -685,11 +736,12 @@ public partial class CaptureToolbar
             v => { if (_style != null) _style.StartArrowhead = v; },
             MeasureLabel.Chip, MeasureLabel.Name));
 
-        AddHost(ToolParam.ArrowShaftType, Chips("杆型",
+        AddHost(ToolParam.ArrowShaftType, IconChips(
             new[] { ArrowShaft.Plain, ArrowShaft.Tapered },
             () => _style?.ArrowShaftType ?? ArrowShaft.Plain,
             v => { if (_style != null) _style.ArrowShaftType = v; },
-            ShapeLabel.Chip, ShapeLabel.Name, "arrowShaft"));
+            v => Icon(v == ArrowShaft.Tapered ? "IconShaftTapered" : "IconShaftPlain"),
+            ShapeLabel.Name, "arrowShaft"));
 
         AddHost(ToolParam.EndArrowhead, Picker("终点",
             ArrowGeometry.Heads,
@@ -774,11 +826,17 @@ public partial class CaptureToolbar
 
         // ============ 橡皮族（上游 buildEraserFamily） ============
         // 三种模式共用一个选择器：点另一个模式就是换工具（上游 modeSelector 同一语义）
-        AddHost(ToolParam.EraserMode, Chips("模式",
+        AddHost(ToolParam.EraserMode, IconChips(
             new[] { CaptureTool.Eraser, CaptureTool.RectEraser, CaptureTool.BrushEraser },
             () => _tool,
             v => { if (v != _tool) ToolChanged?.Invoke(v); },
-            EraserLabel.Chip, EraserLabel.Name, "eraserMode"));
+            v => Icon(v switch
+            {
+                CaptureTool.RectEraser => "IconRectEraser",
+                CaptureTool.BrushEraser => "IconBrushEraser",
+                _ => "IconEraser",
+            }),
+            EraserLabel.Name, "eraserMode"));
     }
 
     // ============ 「只取选区」的确认按钮（只有参数框选用） ============

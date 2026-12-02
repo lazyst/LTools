@@ -5,6 +5,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
@@ -66,6 +67,134 @@ public partial class CaptureToolbar
 
         return host;
     }
+
+    /// <summary>
+    /// 图标型枚举（照 Snow Shot 的样式行）：一排 26 的方格、图标 18，点了就换（单选）。
+    /// 与 <see cref="Chips{T}"/> 同一套「_syncing 防回环」；<paramref name="icon"/> 给每个值造图标。
+    /// <paramref name="visible"/> 非空时按它显隐单个格子（思考气泡只在气泡工具里出现）。
+    /// </summary>
+    private FrameworkElement IconChips<T>(T[] values, Func<T> get, Action<T> set,
+        Func<T, UIElement> icon, Func<T, string> tip, string group, Func<T, bool>? visible = null)
+    {
+        var host = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+
+        var chips = new List<(RadioButton Button, T Value)>();
+        foreach (var value in values)
+        {
+            var chip = new RadioButton
+            {
+                Style = (Style)FindResource("ChoiceIcon"),
+                GroupName = "captureChoice" + group,
+                Content = icon(value),
+                ToolTip = tip(value),
+                Tag = value,
+            };
+            chip.Checked += (_, _) =>
+            {
+                if (_syncing) return;
+                set(value);
+                StyleChanged?.Invoke();
+            };
+            chips.Add((chip, value));
+            host.Children.Add(chip);
+        }
+
+        _refreshers.Add(() =>
+        {
+            var current = get();
+            _syncing = true;
+            foreach (var (button, value) in chips)
+            {
+                bool shown = visible?.Invoke(value) ?? true;
+                button.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+                button.IsChecked = shown && EqualityComparer<T>.Default.Equals(value, current);
+            }
+            _syncing = false;
+        });
+
+        return host;
+    }
+
+    /// <summary>图标资源 → 18 的图标（颜色跟随所在按钮的前景）。</summary>
+    private UIElement Icon(string key) => new ShapePath
+    {
+        Data = (Geometry)FindResource(key),
+        Style = (Style)FindResource("IconPathSm"),
+    };
+
+    /// <summary>线型样本（实线 / 虚线 / 点线）：描边而不是填充，虚线用 <see cref="Shape.StrokeDashArray"/>。</summary>
+    private UIElement StrokeSample(string key, double thickness, double[]? dashes = null)
+    {
+        var path = new ShapePath
+        {
+            Data = (Geometry)FindResource(key),
+            Style = (Style)FindResource("IconStrokePath"),
+            StrokeThickness = thickness,
+            StrokeDashCap = PenLineCap.Round,
+        };
+        if (dashes != null) path.StrokeDashArray = new DoubleCollection(dashes);
+        return path;
+    }
+
+    /// <summary>
+    /// 填充方式的小样（照上游 <c>drawFillStyleIcon</c>）：1.25 的圆角方框 + 单向 / 交叉斜线，
+    /// 「实心」直接把方框填满；颜色都跟随按钮前景，选中时变主色。
+    /// </summary>
+    private UIElement FillStyleIcon(FillKind kind)
+    {
+        var grid = new Grid { Width = 18, Height = 18 };
+        var frame = new Rectangle
+        {
+            Width = 15,
+            Height = 15,
+            RadiusX = 3.2,
+            RadiusY = 3.2,
+            StrokeThickness = 1.3,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        frame.SetBinding(Shape.StrokeProperty, ForegroundBinding());
+        grid.Children.Add(frame);
+
+        if (kind == FillKind.None) return grid;
+
+        if (kind == FillKind.Solid)
+        {
+            frame.SetBinding(Shape.FillProperty, ForegroundBinding());
+            return grid;
+        }
+
+        var hatch = new ShapePath
+        {
+            Data = HatchGeometry(kind),
+            StrokeThickness = 1,
+            StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round,
+            Clip = new RectangleGeometry(new Rect(1.5, 1.5, 15, 15), 3.2, 3.2),
+        };
+        hatch.SetBinding(Shape.StrokeProperty, ForegroundBinding());
+        grid.Children.Add(hatch);
+        return grid;
+    }
+
+    /// <summary>方框里的斜线（<see cref="FillKind.Line"/> 单向、<see cref="FillKind.CrossLine"/> 交叉）。</summary>
+    private static Geometry HatchGeometry(FillKind kind)
+    {
+        var group = new GeometryGroup();
+        for (int i = -3; i <= 4; i++)
+        {
+            double x = i * 4.0;
+            group.Children.Add(new LineGeometry(new Point(x, 16.5), new Point(x + 15, 1.5)));
+            if (kind == FillKind.CrossLine)
+                group.Children.Add(new LineGeometry(new Point(x, 1.5), new Point(x + 15, 16.5)));
+        }
+        return group;
+    }
+
+    private static Binding ForegroundBinding() => new("Foreground")
+    {
+        RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(ButtonBase), 1),
+    };
 
     /// <summary>
     /// 自动打码的「填充区域」下拉：按识别到的类型一次填满
@@ -145,6 +274,7 @@ public partial class CaptureToolbar
 
     private void AddHost(ToolParam param, FrameworkElement host)
     {
+        host.Tag = param;            // 冒烟 / 调试按参数名找格子（图标型参数没有文字标签）
         _paramHosts[param] = host;
         ParamRow.Children.Add(host);
     }
@@ -174,8 +304,10 @@ public partial class CaptureToolbar
             {
                 for (int i = from; i >= 0 && i < ParamRow.Children.Count; i += step)
                 {
-                    if (ReferenceEquals(ParamRow.Children[i], sep)) continue;
-                    if (ParamRow.Children[i] is FrameworkElement { Visibility: Visibility.Visible }) return true;
+                    // 别的竖线不算「有参数」：否则末尾会串出一排悬空的线
+                    if (ParamRow.Children[i] is not FrameworkElement element) continue;
+                    if (element.Tag as string == "param-sep") continue;
+                    if (element.Visibility == Visibility.Visible) return true;
                 }
                 return false;
             }
@@ -196,7 +328,8 @@ public partial class CaptureToolbar
     };
 
     private FrameworkElement Step(string label, double min, double max, double step,
-        Func<double> get, Action<double> set, Func<double, string> format, double reset)
+        Func<double> get, Action<double> set, Func<double, string> format, double reset,
+        string? icon = null)
     {
         // 透明底色：整格（不只是字形）都能滚轮 / 点击，不然「点在数字旁边空白处」没反应
         var host = new StackPanel
@@ -205,7 +338,18 @@ public partial class CaptureToolbar
             VerticalAlignment = VerticalAlignment.Center,
             Background = Brushes.Transparent,
         };
-        host.Children.Add(Label(label));
+        if (icon != null)
+        {
+            var glyph = (ShapePath)Icon(icon);
+            glyph.Margin = new Thickness(0, 0, 2, 0);
+            // 这一格不是按钮，图标颜色得自己给（IconPathSm 默认绑祖先按钮的前景）
+            glyph.Fill = (Brush)FindResource("ChromeInk");
+            host.Children.Add(glyph);
+        }
+        else
+        {
+            host.Children.Add(Label(label));
+        }
 
         var value = new TextBlock
         {

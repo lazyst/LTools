@@ -335,17 +335,28 @@ public partial class CaptureToolbar : UserControl
     {
         FitWidth(width);
         Remeasure();
-        double left = Math.Max(8, (width - What(ActualWidth, DesiredSize.Width)) / 2);
+        double w = What(ActualWidth, DesiredSize.Width);
+        double left = Math.Max(8, (width - ChromeWidth(w)) / 2 - (w - ChromeWidth(w)));
         double top = Math.Max(8, height - What(ActualHeight, DesiredSize.Height) - 20);
         if (Parent is Canvas)
         {
             Canvas.SetLeft(this, left);
             Canvas.SetTop(this, top);
+            _anchorRight = left + w;
+            _lastWidth = w;
         }
     }
 
+    /// <summary>上排工具条的宽度（每行靠右对齐，居中要按它算，不能按最宽那条）。</summary>
+    private double ChromeWidth(double fallback)
+    {
+        double chromeW = What(Chrome.ActualWidth, Chrome.DesiredSize.Width);
+        return chromeW <= 0 || chromeW > fallback ? fallback : chromeW;
+    }
+
     /// <summary>
-    /// 贴到选区<b>下方</b>并水平居中（照 snow-shot：工具条跟着框走，不再钉在屏幕底部）。
+    /// 贴到选区<b>下方</b>并水平居中（照 snow-shot：工具条跟着框走，不再钉在屏幕底部）；
+    /// 居中只按<b>上排工具条</b>算，参数条更宽时向左伸，右边缘与工具条齐平。
     /// 下方放不下就翻到选区上方。
     /// </summary>
     /// <param name="selection">选区（窗口 DIP 坐标）。</param>
@@ -358,13 +369,16 @@ public partial class CaptureToolbar : UserControl
         double w = What(ActualWidth, DesiredSize.Width);
         double h = What(ActualHeight, DesiredSize.Height);
 
+        // 每行都靠右对齐（照上游 AlignRight）：拿**上排工具条**的宽度去居中，
+        // 参数条更宽时向左伸出去，上排不会因为「容器按最宽那条算」被带偏。
+        double chromeW = ChromeWidth(w);
+
         // Snow Shot：工具条贴选区外沿 6px（`kToolbarGap`），不是 8。
         const double gap = 6;
         const double edge = 8;
 
-        double left = selection.Left + (selection.Width - w) / 2;
+        double left = selection.Left + (selection.Width - chromeW) / 2 - (w - chromeW);
         left = Math.Clamp(left, edge, Math.Max(edge, width - w - edge));
-
         double top = selection.Bottom + gap;
 
         if (top + h > height - edge)
@@ -379,8 +393,14 @@ public partial class CaptureToolbar : UserControl
         {
             Canvas.SetLeft(this, left);
             Canvas.SetTop(this, top);
+            _anchorRight = left + w;
+            _lastWidth = w;
         }
     }
+
+    /// <summary>上一次的右边缘 / 宽度：切工具让参数条变宽变窄时，右边缘钉住不动（多出来的宽度往左长）。</summary>
+    private double _anchorRight = double.NaN;
+    private double _lastWidth = double.NaN;
 
     /// <summary>
     /// 窗口比工具栏还窄时按窗口收窄，上排的 <c>WrapPanel</c> 才会折成两行 / 多行。
@@ -408,8 +428,16 @@ public partial class CaptureToolbar : UserControl
         if (double.IsNaN(left)) left = 0;
         if (double.IsNaN(top)) top = 0;
 
-        Canvas.SetLeft(this, Math.Clamp(left, 0, Math.Max(0, width - w)));
+        // 三行都是靠右对齐：宽度变了（切工具 / 参数条换了一排）就把右边缘钉住，
+        // 让多出来的宽度往左长——上排工具条不会被带着往右跑，也不会在容器里留一条空白。
+        if (!double.IsNaN(_anchorRight) && !double.IsNaN(_lastWidth) && Math.Abs(w - _lastWidth) > 0.5)
+            left = _anchorRight - w;
+
+        left = Math.Clamp(left, 0, Math.Max(0, width - w));
+        Canvas.SetLeft(this, left);
         Canvas.SetTop(this, Math.Clamp(top, 0, Math.Max(0, height - h)));
+        _anchorRight = left + w;
+        _lastWidth = w;
     }
 
     /// <summary>
