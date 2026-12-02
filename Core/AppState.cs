@@ -40,7 +40,7 @@ internal static class AppState
     public static volatile bool IsSuperPanelEnabled = true;
 
     /// <summary>超级面板长按阈值（ms，可调 100–800）。裸右键按住超过此值弹面板。</summary>
-    public static volatile int SuperPanelThresholdMs = 250;
+    public static volatile int SuperPanelThresholdMs = 150;
 
     /// <summary>左键双击托盘图标的行为。读配置落在这里，双击回调（UI 线程）零磁盘 IO；设置页改值经 <see cref="Settings.SetTrayDoubleClick"/> 同步。</summary>
     public static TrayDoubleClickAction TrayDoubleClick = TrayDoubleClickAction.settings;

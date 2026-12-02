@@ -69,7 +69,7 @@
   ],
   "SuperPanel": {
     "Enabled": true,
-    "LongPressThresholdMs": 250
+    "LongPressThresholdMs": 150
   },
   "Panel": {
     "Preferences": {

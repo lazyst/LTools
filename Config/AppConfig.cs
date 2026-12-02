@@ -18,7 +18,7 @@ public sealed class SuperPanelConfig
     public bool Enabled { get; set; } = true;
 
     /// <summary>长按阈值（ms，可调 100–800）。</summary>
-    public int LongPressThresholdMs { get; set; } = 250;
+    public int LongPressThresholdMs { get; set; } = 150;
 }
 
 /// <summary>键鼠回放录制配置（见 <c>Features/MacroRecorder.cs</c>）。</summary>
