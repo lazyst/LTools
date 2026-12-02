@@ -51,6 +51,13 @@ internal static class InputBridge
             try { _link?.NotifyAsync(LinkMethods.EventPinMenu, new PinMenuEvent(true)); }
             catch (Exception ex) { AppLog.Warn("Link", $"补发贴图菜单状态失败：{ex.Message}"); }
         }
+
+        // 长截图可能正开着：断线期间钩子按「没在观察」处理过，这里补回来。
+        if (_scroll is { Active: true } scroll)
+        {
+            try { _link?.NotifyAsync(LinkMethods.EventScrollCapture, scroll); }
+            catch (Exception ex) { AppLog.Warn("Link", $"补发长截图输入状态失败：{ex.Message}"); }
+        }
     }
 
     /// <summary>
@@ -122,5 +129,26 @@ internal static class InputBridge
     {
         try { _link?.NotifyAsync(LinkMethods.EventRecordKeys, snapshot); }
         catch (Exception ex) { AppLog.Warn("Link", $"通知录屏快捷键状态失败：{ex.Message}"); }
+    }
+
+    private static ScrollCaptureEvent? _scroll;
+
+    /// <summary>
+    /// 长截图进入 / 退出（覆盖层在宿主、钩子在提权进程）：把「在观察」与目标窗口矩形推过去。
+    /// 钩子按这份状态观察滚轮、接管 Esc / Enter / 空格；观察到的输入再由执行器送回来
+    /// （<see cref="LinkMethods.EventScrollInput"/>）。只在真的变了时发。
+    /// </summary>
+    public static void SetScrollCapture(bool active, int left, int top, int right, int bottom)
+    {
+        var state = new ScrollCaptureEvent(active, left, top, right, bottom);
+        if (_scroll == state) return;
+        _scroll = state;
+
+        AppLog.Info("Link", active
+            ? $"长截图：钩子开始观察滚轮（窗口 {left},{top}–{right},{bottom}）"
+            : "长截图：钩子停止观察滚轮");
+
+        try { _link?.NotifyAsync(LinkMethods.EventScrollCapture, state); }
+        catch (Exception ex) { AppLog.Warn("Link", $"通知长截图输入状态失败：{ex.Message}"); }
     }
 }

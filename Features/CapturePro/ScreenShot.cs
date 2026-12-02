@@ -223,20 +223,37 @@ internal static class ScreenShot
     /// <para>
     /// 窗口最小化 / 关掉 / 抓不到都返回 <c>null</c>（<c>PrintWindow</c> 在这种状态下给不出内容）。
     /// </para>
+    /// <para>
+    /// <c>PrintWindow</c> 画不出内容时（UWP / 硬件加速窗口常常只给一张纯白或纯黑）回退到**抓屏幕**：
+    /// 长截图期间覆盖层是透明壳（<c>Root.Background = Transparent</c>、冻结画面收起），选区里看到的
+    /// 就是页面本身；选区边框与状态面板都摆在选区外面，不会落进这一块。
+    /// </para>
     /// </remarks>
     public static BitmapSource? CaptureRegion(IntPtr hwnd, Int32Rect area)
     {
         if (hwnd == IntPtr.Zero || area.Width <= 0 || area.Height <= 0) return null;
-        if (!Win32.IsWindow(hwnd) || Win32.IsIconic(hwnd)) return null;
-        if (!Win32.GetWindowRect(hwnd, out var rect)) return null;
+        if (!Win32.IsWindow(hwnd)) { LogMiss("窗口不见了"); return null; }
+        if (Win32.IsIconic(hwnd)) { LogMiss("窗口最小化了"); return null; }
+        if (!Win32.GetWindowRect(hwnd, out var rect)) { LogMiss("读不到窗口矩形"); return null; }
 
         var windowRect = new Int32Rect(rect.Left, rect.Top,
             Math.Max(0, rect.Right - rect.Left), Math.Max(0, rect.Bottom - rect.Top));
-        if (windowRect.Width <= 0 || windowRect.Height <= 0) return null;
+        if (windowRect.Width <= 0 || windowRect.Height <= 0) { LogMiss("窗口没有可见尺寸"); return null; }
 
-        if (PinLive.Intersect(windowRect, area) is not LiveCrop crop) return null;
-        if (crop.Source.Width != area.Width || crop.Source.Height != area.Height) return null;
+        if (PinLive.Intersect(windowRect, area) is not LiveCrop crop)
+        {
+            LogMiss($"选区不在窗口里：窗口 {windowRect.X},{windowRect.Y} {windowRect.Width}×{windowRect.Height}，" +
+                    $"选区 {area.X},{area.Y} {area.Width}×{area.Height}");
+            return null;
+        }
 
+        if (crop.Source.Width != area.Width || crop.Source.Height != area.Height)
+        {
+            LogMiss($"选区跨出了窗口：裁到 {crop.Source.Width}×{crop.Source.Height}，选区 {area.Width}×{area.Height}");
+            return null;
+        }
+
+        BitmapSource? windowFrame = null;
         try
         {
             using var bitmap = ScreenCapture.CaptureWindow(hwnd);
@@ -247,11 +264,94 @@ internal static class ScreenShot
 
             var frame = new CroppedBitmap(source, crop.Source);
             frame.Freeze();
-            return frame;
+            windowFrame = frame;
+            if (!LooksBlank(frame)) return frame;
         }
-        catch
+        catch (Exception ex)
         {
-            return null;    // 正被销毁 / 提权窗口 / 没有可见尺寸：这一帧没有内容
+            // 正被销毁 / 提权窗口 / 没有可见尺寸：走下面的屏幕回退
+            LogMiss("PrintWindow 失败：" + ex.Message);
+        }
+
+        // PrintWindow 不给内容（整帧一种颜色）：抓屏幕上的同一块。抓不到就把窗口帧原样交出去，
+        // 别让本来能拼的窗口因为一次回退失败整段退出。
+        try
+        {
+            using var screen = ScreenCapture.Capture(area.X, area.Y, area.Width, area.Height);
+            var shot = ScreenPicker.ToBitmapSource(screen);
+            shot.Freeze();
+
+            if (Interlocked.Exchange(ref _screenFallbackLogged, 1) == 0)
+                AppLog.Info("CapturePro.Scroll", "PrintWindow 这一帧没有内容，改用屏幕抓取（抓不到内容的窗口）");
+
+            return shot;
+        }
+        catch (Exception ex)
+        {
+            LogMiss("屏幕回退失败：" + ex.Message);
+            return windowFrame;
+        }
+    }
+
+    private static int _screenFallbackLogged;
+    private static int _captureMissLogged;
+
+    /// <summary>抓帧被拒（几何 / 状态）只记第一次：长截图每滚一格都要抓，不能刷日志。</summary>
+    private static void LogMiss(string why)
+    {
+        if (Interlocked.Exchange(ref _captureMissLogged, 1) == 0)
+            AppLog.Warn("CapturePro.Scroll", "抓帧被拒：" + why);
+    }
+
+    /// <summary>
+    /// 整帧几乎是同一种颜色：<c>PrintWindow</c> 对 UWP / 硬件加速窗口常常只画一张白纸
+    /// （照片 / 设置 / 商店这类 ApplicationFrameWindow 实测九成以上是纯白）。
+    /// </summary>
+    internal static bool LooksBlank(BitmapSource frame)
+    {
+        BitmapSource source = frame.Format == PixelFormats.Bgra32
+            ? frame
+            : new FormatConvertedBitmap(frame, PixelFormats.Bgra32, null, 0);
+
+        int width = source.PixelWidth, height = source.PixelHeight;
+        if (width < 2 || height < 2) return true;
+
+        int stride = width * 4;
+        byte[] buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(stride * height);
+        try
+        {
+            source.CopyPixels(buffer, stride, 0);
+
+            const int grid = 24;
+            int r0 = -1, g0 = 0, b0 = 0;
+            for (int gy = 0; gy < grid; gy++)
+            {
+                int y = Math.Min(height - 1, gy * height / grid);
+                for (int gx = 0; gx < grid; gx++)
+                {
+                    int x = Math.Min(width - 1, gx * width / grid);
+                    int i = y * stride + x * 4;
+                    if (r0 < 0)
+                    {
+                        b0 = buffer[i];
+                        g0 = buffer[i + 1];
+                        r0 = buffer[i + 2];
+                        continue;
+                    }
+
+                    // 容一点点渲染噪声：同一种底色的页面差值都在个位数
+                    if (Math.Abs(buffer[i + 2] - r0) > 6 ||
+                        Math.Abs(buffer[i + 1] - g0) > 6 ||
+                        Math.Abs(buffer[i] - b0) > 6)
+                        return false;
+                }
+            }
+
+            return true;
+        }
+        finally
+        {
+            System.Buffers.ArrayPool<byte>.Shared.Return(buffer);
         }
     }
 

@@ -4,6 +4,7 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using LTools.Core.Link;
 using LTools.Features;
 using LTools.Features.CapturePro;
 using LTools.Views.CapturePro;
@@ -40,6 +41,90 @@ internal static partial class CaptureProSuite
         // 中间一段在动（视频 / 光标闪烁 / 加载中的图）：按候选打分，照样认得位移
         var animated = PaintBand(Frame(page, 60), ViewHeight / 3, 20, 0xFF);
         Check.Equal(-60, ShiftOf(Frame(page, 0), animated), "一段画面在动也能认出位移");
+    }
+
+    /// <summary>
+    /// 长截图的一帧能不能当内容：纯白 / 纯黑 / 整帧一种颜色 = <c>PrintWindow</c> 没画出来，
+    /// 要走屏幕回退；有一点点深浅变化就不能误判（空白长图就是这么来的）。
+    /// </summary>
+    private static void ScrollFrameContent()
+    {
+        Check.True(ScreenShot.LooksBlank(SolidFrame(64, 48, 0xFF, 0xFF, 0xFF)),
+            "纯白帧 = 没内容（UWP / 硬件加速窗口的 PrintWindow 就画这个）");
+        Check.True(ScreenShot.LooksBlank(SolidFrame(64, 48, 0, 0, 0)), "纯黑帧 = 没内容");
+        Check.False(ScreenShot.LooksBlank(GradientFrame(64, 48)), "有一点深浅变化就是内容");
+        Check.False(ScreenShot.LooksBlank(Frame(NewScrollPage(420), 0)), "真实页面帧不是空白");
+    }
+
+    /// <summary>
+    /// 长截图：钩子侧的观察范围与「观察到的输入」分发。覆盖层在宿主、钩子在提权进程，
+    /// 只传矩形和字符串；这里守住本地这一半（进入 / 退出 / 四个来源）。
+    /// </summary>
+    private static void ScrollHookInput()
+    {
+        int wheels = 0;
+        var keys = new List<ScrollCaptureHookState.Key>();
+
+        ScrollCaptureHookState.Start(10, 20, 300, 400, () => wheels++, key => keys.Add(key));
+        Check.True(ScrollCaptureHookState.Active, "进入长截图后钩子状态是「在观察」");
+
+        ScrollCaptureHookState.RemoteInput(ScrollInputKinds.Wheel);
+        Check.Equal(1, wheels, "钩子送回一格滚轮 → 抓帧回调被调一次");
+
+        ScrollCaptureHookState.RemoteInput(ScrollInputKinds.Finish);
+        ScrollCaptureHookState.RemoteInput(ScrollInputKinds.Cancel);
+        ScrollCaptureHookState.RemoteInput(ScrollInputKinds.AutoScroll);
+        Check.Equal(3, keys.Count, "完成 / 放弃 / 开关自动滚动各转一次");
+        Check.Equal(ScrollCaptureHookState.Key.Finish, keys[0], "Enter = 完成");
+        Check.Equal(ScrollCaptureHookState.Key.Cancel, keys[1], "Esc = 放弃");
+        Check.Equal(ScrollCaptureHookState.Key.AutoScroll, keys[2], "空格 = 开关自动滚动");
+
+        ScrollCaptureHookState.Stop();
+        Check.False(ScrollCaptureHookState.Active, "退出长截图后不再观察");
+
+        ScrollCaptureHookState.RemoteInput(ScrollInputKinds.Wheel);
+        Check.Equal(1, wheels, "退出后送来的滚轮被丢掉");
+    }
+
+    private static BitmapSource SolidFrame(int width, int height, byte r, byte g, byte b)
+    {
+        int stride = width * 4;
+        var pixels = new byte[stride * height];
+        for (int i = 0; i < pixels.Length; i += 4)
+        {
+            pixels[i] = b;
+            pixels[i + 1] = g;
+            pixels[i + 2] = r;
+            pixels[i + 3] = 0xFF;
+        }
+
+        var image = BitmapSource.Create(width, height, 96, 96,
+            PixelFormats.Bgra32, null, pixels, stride);
+        image.Freeze();
+        return image;
+    }
+
+    private static BitmapSource GradientFrame(int width, int height)
+    {
+        int stride = width * 4;
+        var pixels = new byte[stride * height];
+        for (int y = 0; y < height; y++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                int i = y * stride + x * 4;
+                byte v = (byte)(x * 255 / Math.Max(1, width - 1));
+                pixels[i] = v;
+                pixels[i + 1] = v;
+                pixels[i + 2] = v;
+                pixels[i + 3] = 0xFF;
+            }
+        }
+
+        var image = BitmapSource.Create(width, height, 96, 96,
+            PixelFormats.Bgra32, null, pixels, stride);
+        image.Freeze();
+        return image;
     }
 
     /// <summary>把两帧喂给新的拼接器，返回第二帧的位移（<c>null</c> = 认不出）。</summary>

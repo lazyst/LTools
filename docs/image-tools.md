@@ -42,7 +42,12 @@
 
 - 切图：`SplitPreviewCanvas` + `Features/CapturePro/Split/`，按行 / 列 / 网格切并导出。
 - 长截图：`Features/CapturePro/Scroll*`（`ScrollCaptureHookState` / `ScrollLayout` / `ScrollStitch` /
-  `ScrollCadence`）——滚动时抓帧、按重叠拼接；间隔可调。
+  `ScrollCadence`）——滚动时抓帧、按重叠拼接；间隔可调。帧从目标窗口取（`ScreenShot.CaptureRegion`
+  的 `PrintWindow`）；整帧只有一种颜色（UWP / 硬件加速窗口的典型产物）时回退抓屏幕，覆盖层这时是
+  透明壳，选区里看到的就是页面本身。
+- 长截图的输入是**跨进程**的：覆盖层在宿主、钩子在提权进程，`ScrollCaptureHookState.Start` 经
+  `scroll.capture` 把观察范围推过去，钩子观察到的滚轮 / Esc / Enter / 空格再经 `scroll.input` 送回
+  宿主。两个方向的滚轮都会触发抓帧；往回滚只保持已有内容，不会重复拼接。
 
 ## 4. PDF
 

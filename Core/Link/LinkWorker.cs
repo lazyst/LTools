@@ -224,6 +224,29 @@ internal static class LinkWorker
             else if (message.Method == LinkMethods.EventRecordKeys
                      && message.Read<RecordKeysEvent>() is { } recordKeys)
                 Features.CapturePro.RecordShortcutRoute.ApplyState(recordKeys);
+            else if (message.Method == LinkMethods.EventScrollCapture
+                     && message.Read<ScrollCaptureEvent>() is { } scroll)
+            {
+                // 长截图在宿主里跑、钩子在这里：宿主推来「在观察 + 目标窗口矩形」，滚轮只观察不吞，
+                // 观察到的输入再送回宿主触发抓帧（静态状态不跨进程，只让宿主设是没用的）。
+                if (scroll.Active)
+                {
+                    AppLog.Info("Link", $"长截图：观察滚轮（窗口 {scroll.Left},{scroll.Top}–{scroll.Right},{scroll.Bottom}）");
+                    Features.CapturePro.ScrollCaptureHookState.Start(
+                        scroll.Left, scroll.Top, scroll.Right, scroll.Bottom,
+                        () => ReportScrollInput(ScrollInputKinds.Wheel),
+                        key => ReportScrollInput(key switch
+                        {
+                            Features.CapturePro.ScrollCaptureHookState.Key.Finish => ScrollInputKinds.Finish,
+                            Features.CapturePro.ScrollCaptureHookState.Key.Cancel => ScrollInputKinds.Cancel,
+                            _ => ScrollInputKinds.AutoScroll,
+                        }));
+                }
+                else
+                {
+                    Features.CapturePro.ScrollCaptureHookState.Stop();
+                }
+            }
             else if (message.Method == LinkMethods.EventCaptureRecordDone)
                 CaptureBridge.OnRecordingFinished();
             else if (message.Method == LinkMethods.EventConfigChanged)
@@ -233,6 +256,15 @@ internal static class LinkWorker
         {
             AppLog.Warn("Link", $"处理宿主事件失败（{message.Method}）：{ex.Message}");
         }
+    }
+
+    /// <summary>
+    /// 长截图的滚轮 / 键（钩子线程 → 宿主 UI 线程）：断线时丢掉，宿主那边的模式也一起没了。
+    /// </summary>
+    private static void ReportScrollInput(string kind)
+    {
+        if (Volatile.Read(ref _client) is not { IsOpen: true }) return;
+        _ = NotifyAsync(LinkMethods.EventScrollInput, new ScrollInputEvent(kind));
     }
 
     private static async Task RunAsync(CancellationToken token)
@@ -290,6 +322,7 @@ internal static class LinkWorker
                     Features.CapturePro.PinShortcutRoute.DropRemote();   // 宿主里的贴图影子也作废
                     Features.CapturePro.PinMenuMirror.Drop();     // 贴图菜单开合是宿主推来的，一起作废
                     Features.CapturePro.RecordShortcutRoute.DropRemote(); // 录屏条的快捷键盘快照同理
+                    Features.CapturePro.ScrollCaptureHookState.Stop();    // 长截图观察也是宿主推来的
                     try { await client.DisposeAsync().ConfigureAwait(false); } catch { /* 已断开 */ }
                 }
             }

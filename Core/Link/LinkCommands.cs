@@ -128,6 +128,22 @@ internal static class LinkMethods
     /// </summary>
     public const string EventRecordKeys = "record.keys";
 
+    /// <summary>
+    /// 长截图占用输入（宿主 → 提权进程）：滚轮照常给页面（页面自己滚），钩子只把落在目标窗口里的
+    /// 滚轮**观察**一份送回来触发抓帧；Esc / Enter / 空格归拼接流程。负载 <see cref="ScrollCaptureEvent"/>。
+    /// </summary>
+    /// <remarks>
+    /// 长截图在宿主里跑、钩子在提权进程里，所以「在观察长截图」这件事必须过链路——
+    /// 光在宿主里设静态状态，钩子那一侧读不到，滚轮永远触发不了抓帧（用户报「只能截一帧」）。
+    /// </remarks>
+    public const string EventScrollCapture = "scroll.capture";
+
+    /// <summary>
+    /// 钩子观察到的长截图输入（提权进程 → 宿主）：一格真滚轮 / Esc / Enter / 空格。
+    /// 负载 <see cref="ScrollInputEvent"/>，取值见 <see cref="ScrollInputKinds"/>。
+    /// </summary>
+    public const string EventScrollInput = "scroll.input";
+
     /// <summary>提权进程连上并握手完成（宿主收到后拉快照 / 重建界面）。</summary>
     public const string EventClientReady = "client.ready";
 
@@ -315,6 +331,24 @@ internal sealed record RecordKeysEvent(
     bool CanUndo,
     bool CanRedo,
     bool DrawingAllowed);
+
+/// <summary>
+/// 长截图占用输入（宿主 → 提权进程）：<see cref="Active"/> 时钩子只观察目标窗口里的滚轮，
+/// 并把 Esc / Enter / 空格交给拼接流程；矩形是目标窗口（虚拟桌面物理像素，与截图 / 注入同一套）。
+/// </summary>
+internal sealed record ScrollCaptureEvent(bool Active, int Left = 0, int Top = 0, int Right = 0, int Bottom = 0);
+
+/// <summary>钩子观察到的长截图输入（提权进程 → 宿主）。<see cref="Kind"/> 取值见 <see cref="ScrollInputKinds"/>。</summary>
+internal sealed record ScrollInputEvent(string Kind);
+
+/// <summary>长截图输入的来源：手动滚轮 / 完成 / 放弃 / 开关自动滚动。</summary>
+internal static class ScrollInputKinds
+{
+    public const string Wheel = "wheel";
+    public const string Finish = "finish";
+    public const string Cancel = "cancel";
+    public const string AutoScroll = "auto";
+}
 
 /// <summary>
 /// 执行一个动作 / 内置功能。引用形如 <c>01abc…</c>（动作 Id）或 <c>common.capture</c>（内置功能）。

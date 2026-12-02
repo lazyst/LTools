@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using LTools.Core;
+using LTools.Core.Link;
 using LTools.Native;
 
 namespace LTools.Features.CapturePro;
@@ -20,6 +21,12 @@ namespace LTools.Features.CapturePro;
 /// 顺手**观察**一份（不吞、不改），滚轮落在目标窗口里就 <see cref="Ui.Post"/> 回 UI 线程抓一帧。
 /// 观察范围用**目标窗口矩形**而不是选区：页面本身是整窗滚动的，光标滑出选区也不该漏帧。
 /// 注入的滚轮（自动滚动自己发的）带 <see cref="MouseOps.Tag"/>，钩子那边已经过滤掉了。
+/// </para>
+/// <para>
+/// <b>跨进程</b>：覆盖层在界面宿主、钩子在提权进程。宿主的 <see cref="Start"/> 会把「在观察」
+/// 与目标窗口矩形经链路推过去（<see cref="InputBridge.SetScrollCapture"/>），提权进程的钩子读到状态
+/// 后把观察到的滚轮 / 键再送回宿主（<see cref="RemoteInput"/>）——两边的静态状态**不在一个进程里**，
+/// 只在一边设是没用的（用户报过「长截图只能截一帧」就是这么来的）。
 /// </para>
 /// </remarks>
 internal static class ScrollCaptureHookState
@@ -58,14 +65,19 @@ internal static class ScrollCaptureHookState
         Volatile.Write(ref _wheel, onWheel);
         Volatile.Write(ref _key, onKey);
         Volatile.Write(ref _active, 1);
+
+        // 钩子在提权进程：把观察范围推过去。执行器里收到这条时只是「本地起观察」，不再往回发。
+        if (AppRole.IsUiHost) InputBridge.SetScrollCapture(true, left, top, right, bottom);
     }
 
     /// <summary>退出长截图（UI 线程；幂等）。</summary>
     public static void Stop()
     {
-        Volatile.Write(ref _active, 0);
+        bool was = Interlocked.Exchange(ref _active, 0) != 0;
         Volatile.Write(ref _wheel, null);
         Volatile.Write(ref _key, null);
+
+        if (was && AppRole.IsUiHost) InputBridge.SetScrollCapture(false, 0, 0, 0, 0);
     }
 
     /// <summary>
@@ -98,6 +110,30 @@ internal static class ScrollCaptureHookState
         // down 才转给流程；up 只负责一起吞掉（否则页面 / 输入法会收到半截按键）
         if (isDown && !isUp) Ui.Post(() => sink(key));
         return true;
+    }
+
+    /// <summary>
+    /// 提权进程的钩子观察到的输入（经链路送回宿主，UI 线程调用）：一格滚轮 / Esc / Enter / 空格。
+    /// 覆盖层注册的回调就在本进程里，直接转给它们。
+    /// </summary>
+    public static void RemoteInput(string kind)
+    {
+        if (kind == ScrollInputKinds.Wheel)
+        {
+            var wheel = Volatile.Read(ref _wheel);
+            if (wheel != null) wheel();
+            return;
+        }
+
+        var sink = Volatile.Read(ref _key);
+        if (sink == null) return;
+
+        switch (kind)
+        {
+            case ScrollInputKinds.Finish: sink(Key.Finish); break;
+            case ScrollInputKinds.Cancel: sink(Key.Cancel); break;
+            case ScrollInputKinds.AutoScroll: sink(Key.AutoScroll); break;
+        }
     }
 
     /// <summary>Ctrl + C：和「完成」同一个出口（面板按钮的 ToolTip 就是这么写的）。</summary>

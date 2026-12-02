@@ -152,12 +152,13 @@ dotnet run --no-build                     # 39 条，约 2 秒
 cd tests\ShareSmoke
 dotnet run                                # 90 条，约 10 秒（中间有几次真的拖鼠标）
 dotnet run -- --explorer                  # 再加一段：真开资源管理器，把文件拖进窗口（提权时收不到，断言的是这一点）
-dotnet run -- --uihost                    # 再加一段：拉起 UiHost.exe，真拖一个文件进去（两个都开时共 98 条）
+dotnet run -- --uihost                    # 再加一段：拉起 UiHost.exe，真拖一个文件进去，再验关窗不退宿主
 ```
 
 `--uihost` 是**跨进程**那段：按产品那条路拉起 `UiHost.exe`（`Native/ShellToken` 复制 Explorer
 的令牌，普通权限；不是提权运行时退回 `explorer.exe`），断言「窗口出来 / `TokenElevation == 0` /
-没把资源管理器叫到前台（窗口条数不变）/ 真资源管理器拖进去后 `share/items.json` 多一条」。
+没把资源管理器叫到前台（窗口条数不变）/ 真资源管理器拖进去后 `share/items.json` 多一条 /
+**关掉共享窗之后宿主还活着、还能再打开**（关窗不能把面板 / 截图 / 设置一起带走）」。
 它会往真实共享区加一条，跑完把 `items.json` 原样还原。
 
 临时数据根（`%TEMP%`），反射启动 `ShareServer`（随机端口），断言：页面与 `/api/state`、

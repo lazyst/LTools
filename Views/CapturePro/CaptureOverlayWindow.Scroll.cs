@@ -77,6 +77,7 @@ public partial class CaptureOverlayWindow
     private DispatcherTimer? _scrollTimer;      // 等页面落定 → 抓帧
     private DispatcherTimer? _scrollAutoTimer;  // 自动滚动的下一格
     private int _scrollFinishTries;             // 完成时等「路上那一帧」落地试了几次
+    private int _scrollWheelSeen;               // 收到几格手动滚轮（日志 / 排查用）
 
     // 透明壳：进去时的窗口外观与光标，退出来原样还回去
     private Brush? _scrollSavedBackground;
@@ -139,6 +140,8 @@ public partial class CaptureOverlayWindow
         _scrollMode = true;
         _scrollReady = false;
         _scrollTarget = hwnd;
+        AppLog.Info("CapturePro.Scroll",
+            $"进入长截图：目标窗口 0x{hwnd.ToInt64():X}，选区 {area.X},{area.Y} {area.Width}×{area.Height}");
         _scrollRect = sel;
         _scrollView = _scrollAxis == StitchAxis.Vertical ? area.Height : area.Width;
         _scrollWidth = area.Width;
@@ -155,6 +158,7 @@ public partial class CaptureOverlayWindow
         _scrollRealWheel = false;
         _scrollCursorMoved = false;
         _scrollFinishTries = 0;
+        _scrollWheelSeen = 0;
         _scrollAutoInterval = ScreenshotBehavior.ScrollingAutoScrollIntervalMs;
         _scrollCadence.Reset();
         StopAutoTimer();
@@ -240,6 +244,9 @@ public partial class CaptureOverlayWindow
     {
         if (!_scrollMode) return;
 
+        if (_scrollWheelSeen++ == 0)
+            AppLog.Info("CapturePro.Scroll", "收到第一格手动滚轮（钩子观察 → 链路 → 抓帧）");
+
         if (_scrollAuto)
         {
             UpdateScrollStatus("自动滚动中：按空格停下就能自己滚");
@@ -289,6 +296,7 @@ public partial class CaptureOverlayWindow
         }
         catch (Exception ex)
         {
+            AppLog.Warn("CapturePro.Scroll", $"首帧抓取失败：{ex.Message}");
             CrashLog.Write("CapturePro.ScrollStart", ex);
         }
 
@@ -297,6 +305,8 @@ public partial class CaptureOverlayWindow
 
         if (preview == null)
         {
+            AppLog.Info("CapturePro.Scroll",
+                $"首帧没有内容：窗口 0x{hwnd.ToInt64():X}，区域 {area.X},{area.Y} {area.Width}×{area.Height}");
             ExitScrollMode("没抓到页面画面（这个窗口可能不允许后台截取），已回到普通截图");
             return;
         }
@@ -719,6 +729,8 @@ public partial class CaptureOverlayWindow
         }
 
         _doc.Area = new Int32Rect(_doc.Area.X, _doc.Area.Y, image.PixelWidth, image.PixelHeight);
+        AppLog.Info("CapturePro.Scroll",
+            $"完成：成品 {image.PixelWidth}×{image.PixelHeight}（一屏 {_scrollView} 高，滚轮 {_scrollWheelSeen} 格）");
 
         ExitScrollMode();
         ScrollAfter = exit;

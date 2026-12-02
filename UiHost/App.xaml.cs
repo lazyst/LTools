@@ -34,9 +34,7 @@ namespace LTools.UiHost;
 public partial class App : Application
 {
     private Mutex? _mutex;
-    private ShareWindow? _window;
     private DispatcherTimer? _watch;
-    private bool _quitting;
 
     // 与提权主程序的链路（过渡期：宿主做服务端、提权进程连上来；拉面板快照验证 + 为下一步渲染做准备）。
     private LinkServer? _link;
@@ -336,6 +334,14 @@ public partial class App : Application
                     Features.CapturePro.CapturePinManager.CloseMenuOnClick(pinClick.X, pinClick.Y)));
                 break;
 
+            // 长截图：钩子观察到的滚轮 / 键送回来，转给覆盖层注册的回调（必须在 UI 线程）。
+            case LinkMethods.EventScrollInput:
+                ScrollInputEvent? scrollInput = message.Read<ScrollInputEvent>();
+                if (scrollInput?.Kind is not { Length: > 0 } scrollKind) return;
+                Dispatcher.BeginInvoke(new Action(() =>
+                    Features.CapturePro.ScrollCaptureHookState.RemoteInput(scrollKind)));
+                break;
+
             case NoteMethods.Toggle:
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
@@ -494,51 +500,21 @@ public partial class App : Application
         switch (intent)
         {
             case UiHostProcess.StopIntent:
-                _quitting = true;
+                // 宿主只跟主程序退出：关掉服务、结束进程，窗口随之收掉。
                 _watch?.Stop();
                 ShareServer.Stop();
-                _window?.Close();
                 Shutdown();
                 return true;
 
             case UiHostProcess.ShowIntent:
-                ShowWindow();
+                ShareWindow.ShowOrActivate();
                 return true;
 
             case UiHostProcess.RunIntent:
-                _window?.Hide();
+                ShareWindow.HideIfOpen();
                 return true;
         }
 
         return false;
-    }
-
-    private void ShowWindow()
-    {
-        if (_window == null || !_window.IsLoaded)
-        {
-            _window = new ShareWindow();
-            _window.Closing += Window_Closing;
-        }
-
-        // 关窗只是 Hide：再来一次要能重新显示（Show 里带「没显示就 Show」），
-        // 而且助手是后台进程，第一次 Show 同样会被前台锁压在别的窗口后面。
-        WindowFront.Show(_window);
-    }
-
-    private void Window_Closing(object? sender, CancelEventArgs e)
-    {
-        if (_quitting) return;
-
-        // 关窗不停止共享：窗口藏起来，服务继续跑（下次从托盘 / 内置功能唤起）。
-        if (ShareServer.IsRunning)
-        {
-            e.Cancel = true;
-            _window?.Hide();
-            return;
-        }
-
-        // 服务已经停了：关掉窗口之后这个进程没有任何作用，跟着退出。
-        Dispatcher.BeginInvoke(new Action(Shutdown), DispatcherPriority.Background);
     }
 }

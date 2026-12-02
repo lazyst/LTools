@@ -70,6 +70,22 @@ internal static class UiHostSmoke
             DragSmoke.DragFileInto(check, temp, hwnd, "宿主拖我.txt");
 
             check(ItemsContain(itemsPath, "宿主拖我.txt"), "真资源管理器拖进宿主窗口：文件进了共享区");
+
+            // 关掉共享窗不该把宿主带走：面板 / 截图 / 速记 / 设置都住在它里面
+            // （用户报过：从面板打开局域网共享，关掉之后所有窗口都打不开）。
+            IntPtr share = WaitWindow("局域网共享", 6000);
+            check(share != IntPtr.Zero, "共享窗口找得到");
+            if (share != IntPtr.Zero)
+            {
+                PostMessage(share, WmClose, IntPtr.Zero, IntPtr.Zero);
+                for (int i = 0; i < 30 && IsWindowVisible(share); i++) Thread.Sleep(100);
+
+                check(Process.GetProcessesByName("UiHost").Length > 0, "关掉共享窗之后宿主没有退出");
+
+                WriteIntent(intentPath, "show");
+                IntPtr again = WaitWindow("局域网共享", 8000);
+                check(again != IntPtr.Zero, "关掉之后还能再打开共享窗");
+            }
         }
         finally
         {
@@ -87,6 +103,33 @@ internal static class UiHostSmoke
             }
             catch { /* 还原失败不该让整段变红 */ }
         }
+    }
+
+    /// <summary>等一个标题包含 <paramref name="titlePart"/> 的可见顶层窗口。</summary>
+    private static IntPtr WaitWindow(string titlePart, int timeoutMs)
+    {
+        IntPtr found = IntPtr.Zero;
+        var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+
+        while (DateTime.UtcNow < deadline)
+        {
+            EnumWindows((hwnd, _) =>
+            {
+                if (!IsWindowVisible(hwnd)) return true;
+
+                var title = new StringBuilder(256);
+                GetWindowTextW(hwnd, title, title.Capacity);
+                if (!title.ToString().Contains(titlePart, StringComparison.Ordinal)) return true;
+
+                found = hwnd;
+                return false;
+            }, IntPtr.Zero);
+
+            if (found != IntPtr.Zero) return found;
+            Thread.Sleep(150);
+        }
+
+        return found;
     }
 
     /// <summary>走产品那条路拉起宿主（复制 Explorer 的令牌）；不是提权进程时返回 false。</summary>
@@ -136,6 +179,17 @@ internal static class UiHostSmoke
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetClassNameW(IntPtr hwnd, StringBuilder text, int size);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowTextW(IntPtr hwnd, StringBuilder text, int size);
+
+    [DllImport("user32.dll")]
+    private static extern bool PostMessage(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindow(IntPtr hwnd);
+
+    private const uint WmClose = 0x0010;
 
     private static void WriteIntent(string path, string intent)
     {

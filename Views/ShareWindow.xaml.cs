@@ -96,13 +96,21 @@ public partial class ShareWindow : Window
     {
         if (_open is { IsLoaded: true })
         {
-            if (_open.WindowState == WindowState.Minimized) _open.WindowState = WindowState.Normal;
-            _open.Activate();
+            WindowFront.Show(_open);
             return;
         }
 
         _open = new ShareWindow();
-        _open.Show();
+        WindowFront.Show(_open);
+    }
+
+    /// <summary>
+    /// 共享窗开着就藏起来（宿主收到「运行动作」意图时用）：不关窗、不停止共享。
+    /// 关窗由用户自己点，宿主不替它决定进程去留。
+    /// </summary>
+    public static void HideIfOpen()
+    {
+        if (_open is { IsLoaded: true, IsVisible: true }) _open.Hide();
     }
 
     private void OnServerChanged()
