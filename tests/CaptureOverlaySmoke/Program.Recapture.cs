@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using LTools.Features.CapturePro;
@@ -63,14 +64,19 @@ internal static partial class Program
             PumpFor(100);
             Check(Marks() == marksBefore + 1, "重抓前先画一笔");
 
-            // 入口照上游样式条：在选区信息条右端（「显示光标 / 重新截图」），不在完成动作那一叠里
-            var cursorBtn = (FrameworkElement)Field(overlay, "SelCursorBtn");
-            var recaptureBtn = (FrameworkElement)Field(overlay, "SelRecaptureBtn");
-            Check(cursorBtn.ToolTip is string ctip && ctip.Contains("显示光标"),
-                "信息条上有「显示光标」：" + cursorBtn.ToolTip);
-            Check(recaptureBtn.ToolTip is string rtip && rtip.Contains("Alt+R"),
-                "信息条上有「重新截图」，说明带快捷键：" + recaptureBtn.ToolTip);
-            Check(recaptureBtn.Opacity == 1, "空闲时不是灰的");
+            // 入口照上游 move action family：在「移动参数条」上（光标 / 重新截图 / 二维码），
+            // 信息条右端不再有这两个按钮，完成动作那一叠里也没有
+            var toolbar = (FrameworkElement)Field(overlay, "Toolbar")!;
+            var moveRow = (WrapPanel)Field(toolbar, "MoveRow")!;
+            var recaptureBtn = moveRow.Children.OfType<Button>()
+                .First(b => (b.ToolTip?.ToString() ?? "").Contains("重新截图"));
+            var cursorToggle = moveRow.Children.OfType<ToggleButton>()
+                .First(b => (b.ToolTip?.ToString() ?? "").Contains("显示光标"));
+            Check(cursorToggle.ToolTip is string ctip && ctip.Contains("显示光标"),
+                "移动参数条上有「显示光标」：" + cursorToggle.ToolTip);
+            Check(recaptureBtn.ToolTip is string rtip && rtip.Contains("重新截图"),
+                "移动参数条上有「重新截图」：" + recaptureBtn.ToolTip);
+            Check(recaptureBtn.IsEnabled, "空闲时不是灰的");
             Check(((FrameworkElement)Field(overlay, "SelBar")).Visibility == Visibility.Visible,
                 "有选区、「选择」工具下信息条可见");
 
@@ -89,7 +95,7 @@ internal static partial class Program
             Check(Marks() == marksBefore + 1, "标注还在");
             Check((bool)Prop("CanUndo"), "撤销栈还在（重抓不算一次编辑）");
             Check(!(bool)Field(overlay, "_recaptureBusy"), "重抓结束、按钮恢复");
-            Check(recaptureBtn.Opacity == 1, "重抓结束后「重新截图」又亮回来");
+            Check(recaptureBtn.IsEnabled, "重抓结束后「重新截图」又亮回来");
 
             // 选区外那块：和第一次抓帧一样（覆盖层压暗没有进画面）
             double[] after = Block(baseAfter, 24, 24, 32);

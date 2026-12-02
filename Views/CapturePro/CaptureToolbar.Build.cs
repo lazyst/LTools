@@ -47,6 +47,99 @@ public partial class CaptureToolbar
         _panBtn = button;
     }
 
+    /// <summary>
+    /// 截图覆盖层的「移动」工具（照上游 <c>Move</c> 那一格）：拖动选区 / 在空白处拖出新选区，
+    /// **不点选标注**——想选标注就切下一格「选择元素」。它排在「选择元素」前面（与上游一致）。
+    /// </summary>
+    private void BuildMoveButton()
+    {
+        var button = new RadioButton
+        {
+            Style = (Style)FindResource("ToolBtn"),
+            GroupName = "captureTool",
+            ToolTip = "移动（拖动选区；在空白处拖出新选区；不点选标注）",
+            Content = new ShapePath
+            {
+                Data = (Geometry)FindResource("IconMove"),
+                Style = (Style)FindResource("IconPath"),
+            },
+        };
+        button.Click += (_, _) =>
+        {
+            if (_moveBtn?.IsChecked == true) MoveRequested?.Invoke();
+        };
+
+        ToolRow.Children.Insert(0, button);
+        _moveBtn = button;
+    }
+
+    /// <summary>
+    /// 拖动把手（照上游 <c>kDragHandleWidth</c> = 18、图标 18、后面留 4）：
+    /// 六点小图标，整条工具条仍然可以拖，这里给一个「看得出能拖」的入口。
+    /// </summary>
+    private void BuildDragGrip()
+    {
+        var icon = new ShapePath
+        {
+            Data = (Geometry)FindResource("IconDragHandle"),
+            Width = 18,
+            Height = 18,
+            Stretch = Stretch.Uniform,
+            Fill = new SolidColorBrush(Color.FromRgb(0xA1, 0xA1, 0xAA)),
+            IsHitTestVisible = false,
+        };
+
+        var grip = new Border
+        {
+            Width = 18,
+            Height = 32,
+            Margin = new Thickness(0, 0, 4, 0),
+            Background = Brushes.Transparent,
+            Cursor = Cursors.SizeAll,
+            ToolTip = "拖动工具条（双击空白处复位）",
+            Child = icon,
+        };
+
+        // 悬停稍微加深，告诉用户这里是「把手」而不是一个按钮
+        grip.MouseEnter += (_, _) => icon.Fill = new SolidColorBrush(Color.FromRgb(0x5A, 0x5A, 0x60));
+        grip.MouseLeave += (_, _) => icon.Fill = new SolidColorBrush(Color.FromRgb(0xA1, 0xA1, 0xAA));
+
+        ToolRow.Children.Insert(0, grip);
+        _dragGrip = grip;
+    }
+
+    /// <summary>移动模式开 / 关（开 = 取消所有工具选中、参数条收起，覆盖层只挪选区）。</summary>
+    internal void SetMove(bool active)
+    {
+        if (_moveBtn == null) return;
+
+        _syncing = true;
+        if (active)
+        {
+            foreach (var cell in _cells) cell.Button.IsChecked = false;
+            _moveBtn.IsChecked = true;
+        }
+        else
+        {
+            _moveBtn.IsChecked = false;
+        }
+        _syncing = false;
+
+        if (active)
+        {
+            _styleOverride = null;
+            _toolOverride = null;
+            _stylePeers = null;
+            ParamBar.Visibility = Visibility.Collapsed;
+            ShowMoveBar(true);
+        }
+        else
+        {
+            ShowMoveBar(false);
+            ApplyParamVisibility(_tool);
+        }
+    }
+
     /// <summary>平移模式开 / 关（开 = 取消所有绘图工具的选中态、参数条收起）。</summary>
     internal void SetPan(bool active)
     {
@@ -92,7 +185,8 @@ public partial class CaptureToolbar
     private void BuildCells(ToolLayout layout)
     {
         _layout = layout;
-        int index = _panBtn != null ? 1 : 0;      // 平移格固定在 0 号位
+        // 拖动把手 + 平移 / 移动格固定在格子前面（编辑窗是「平移」，覆盖层是「移动」）
+        int index = (_dragGrip != null ? 1 : 0) + (_panBtn != null ? 1 : 0) + (_moveBtn != null ? 1 : 0);
 
         bool canvasMode = _mode == ToolbarMode.GlobalCanvas;
         int visibleGroups = layout.Groups.Count(g =>

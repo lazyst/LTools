@@ -74,14 +74,14 @@ internal static partial class Program
         Pump(plain);
 
         var plainToolbar = Field(plain, "Toolbar") as FrameworkElement;
-        var plainShapeBar = Field(plain, "ShapeBar") as FrameworkElement;
+        var plainMoveBar = Field(plainToolbar!, "MoveBar") as FrameworkElement;
         Check(plainToolbar is { Visibility: Visibility.Visible }, "普通截图框完摆工具条");
-        Check(plainShapeBar is { Visibility: Visibility.Visible }, "普通截图框完摆形状条");
+        Check(plainMoveBar is { Visibility: Visibility.Visible }, "普通截图框完摆移动参数条");
 
         plain.Close();
         Pump(plain);
 
-        // ---------- 2) 截图并贴图：工具条 / 形状条都不摆，选区落定就贴图并关窗 ----------
+        // ---------- 2) 截图并贴图：工具条 / 移动参数条都不摆，选区落定就贴图并关窗 ----------
         var pin = Make(Pending("Pin"));
         pin.Show();
         Pump(pin);
@@ -93,9 +93,9 @@ internal static partial class Program
         Pump(pin);
 
         var pinToolbar = Field(pin, "Toolbar") as FrameworkElement;
-        var pinShapeBar = Field(pin, "ShapeBar") as FrameworkElement;
+        var pinMoveBar = Field(pinToolbar!, "MoveBar") as FrameworkElement;
         Check(pinToolbar?.Visibility != Visibility.Visible, "pending 时不摆工具条（照上游 suppressCaptureToolbar）");
-        Check(pinShapeBar?.Visibility != Visibility.Visible, "pending 时不摆形状条");
+        Check(pinMoveBar?.IsVisible != true, "pending 时不摆移动参数条（工具条整条收起）");
 
         Invoke(pin, "FirePendingAction");
         Pump(pin);

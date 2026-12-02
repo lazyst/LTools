@@ -472,6 +472,20 @@ internal static partial class Program
             return _failed == 0 ? 0 : 1;
         }
 
+        if (_only == "toolbarui")
+        {
+            ToolbarUiSection();
+            Console.WriteLine(_failed == 0 ? "toolbarui-only：通过" : $"toolbarui-only：{_failed} 项失败");
+            return _failed == 0 ? 0 : 1;
+        }
+
+        if (_only == "qr")
+        {
+            QrSection();
+            Console.WriteLine(_failed == 0 ? "qr-only：通过" : $"qr-only：{_failed} 项失败");
+            return _failed == 0 ? 0 : 1;
+        }
+
         if (_only == "scrolledit")
         {
             ScrollEditSection();
@@ -724,6 +738,9 @@ internal static partial class Program
 
         // ============ 长截图（合成帧驱动，不滚真桌面） ============
         Scroll();
+
+        // ============ 工具条外观：拖动把手 / 移动 + 选择元素 / 样式行尺寸 ============
+        ToolbarUiSection();
 
         // ============ 长截图面板「编辑」：整张长图交给图片编辑窗 ============
         ScrollEditSection();
@@ -1102,30 +1119,33 @@ internal static partial class Program
     /// </summary>
     private static void SelectionShapes(CaptureOverlayWindow window, FieldInfo selField, object doc)
     {
-        var shapeBar = Field(window, "ShapeBar") as Border;
-        var shapeRect = Field(window, "ShapeRect") as RadioButton;
-        var shapeLasso = Field(window, "ShapeLasso") as RadioButton;
-        var shapePolyline = Field(window, "ShapePolyline") as RadioButton;
+        // 区域形状现在在「移动参数条」里（照 Snow Shot 的 move action family），
+        // 顶部那条单独的文字形状条已经撤掉，避免两套入口。
+        var toolbar = Field(window, "Toolbar")!;
+        var moveBar = Field(toolbar, "MoveBar") as Border;
+        var moveRow = Field(toolbar, "MoveRow") as WrapPanel;
+        var regionButtons = moveRow?.Children.OfType<RadioButton>()
+            .Where(rb => rb.GroupName == "captureRegionType").ToList() ?? new List<RadioButton>();
+        var shapeRect = regionButtons.ElementAtOrDefault(0);
+        var shapePolyline = regionButtons.ElementAtOrDefault(1);
+        var shapeLasso = regionButtons.ElementAtOrDefault(3);
         var shapes = typeof(CaptureOverlayWindow).Assembly.GetType("LTools.Features.CapturePro.SelectionMode")!;
         var regionsField = typeof(CaptureOverlayWindow).GetField("_regions", Private)!;
         var surface = Field(window, "Surface")!;
 
         System.Collections.IList Regions() => (System.Collections.IList)regionsField.GetValue(window)!;
 
-        // 1. 没选区时形状条出现，三个按钮都在，默认矩形
+        // 1. 没选区时移动参数条也在（打开就停在「移动」，参数条常驻）
         Invoke(window, "ClearSelection");
         Pump(window);
         Check(Regions().Count == 0 && selField.GetValue(window) == null, "开头是「没有选区」");
 
-        Check(shapeBar != null && shapeBar.Visibility == Visibility.Visible, "没选区时形状条出现");
-        var labels = new List<string>();
-        if (shapeBar?.Child is StackPanel strip)
-            foreach (var child in strip.Children)
-                if (child is RadioButton rb) labels.Add(rb.Content?.ToString() ?? "");
-        Check(labels.SequenceEqual(new[] { "矩形", "折线", "曲线", "自由绘制" }),
-            "形状条是矩形 / 折线 / 曲线 / 自由绘制：" + string.Join("/", labels));
+        Check(moveBar != null && moveBar.Visibility == Visibility.Visible, "没选区时移动参数条也在");
+        Check(regionButtons.Count == 4, $"移动参数条有 4 个区域形状（实际 {regionButtons.Count}）");
+        Check(regionButtons.All(rb => !string.IsNullOrWhiteSpace(rb.ToolTip?.ToString())),
+            "四个形状都有提示");
         Check(shapeRect?.IsChecked == true, "默认是矩形");
-        if (shapeBar != null) Save(CropElement(window, shapeBar), Path.Combine(_outDir, "shapebar.png"));
+        if (moveBar != null) Save(CropElement(window, moveBar), Path.Combine(_outDir, "movebar.png"));
 
         // 2. 套索：圈一圈松手 = 闭合的多边形选区
         InvokeWith(window, "SetSelectionShape", Enum.Parse(shapes, "Lasso"));
@@ -1151,8 +1171,8 @@ internal static partial class Program
         var bounds = selField.GetValue(window) as Rect?;
         Check(bounds is Rect b && b.Width >= 559 && b.Width < 700 && b.Height >= 369 && b.Height < 500,
             "选区外接框跟点列对得上（平滑曲线会外凸一点）：" + bounds);
-        Check(shapeBar?.Visibility == Visibility.Visible,
-            "框过之后形状条仍然在（它就是「下一块的形状」）");
+        Check(moveBar?.Visibility == Visibility.Visible,
+            "框过之后移动参数条仍然在（它就是「下一块的形状」）");
 
         var geometry = surface.GetType().GetProperty("SelectionGeometry")!.GetValue(surface) as Geometry;
         Check(geometry != null, "画面拿到合起来的几何（按形状挖洞 / 画框）");
@@ -1210,12 +1230,12 @@ internal static partial class Program
         Pump(window);
         Check(Regions().Count == 2, "换回矩形也不动已有选区");
         Check(shapeRect?.IsChecked == true, "「矩形」重新点亮");
-        Check(shapeBar?.Visibility == Visibility.Visible, "有选区时形状条也在");
+        Check(moveBar?.Visibility == Visibility.Visible, "有选区时移动参数条也在");
 
         Invoke(window, "ClearSelection");
         Pump(window);
         Check(Regions().Count == 0 && selField.GetValue(window) == null, "清掉选区后没有区域");
-        Check(shapeBar?.Visibility == Visibility.Visible, "清掉选区后形状条还在");
+        Check(moveBar?.Visibility == Visibility.Visible, "清掉选区后移动参数条还在");
         Check((Geometry?)surface.GetType().GetProperty("SelectionGeometry")!.GetValue(surface) == null,
             "画面不再有选区几何");
 
@@ -1374,7 +1394,7 @@ internal static partial class Program
 
         int Cells() => CellList().Count;
         List<RadioButton> CellList() => row.Children.OfType<RadioButton>()
-            .Where(b => b.GroupName == "captureTool").ToList();
+            .Where(b => b.GroupName == "captureTool" && b.Tag != null).ToList();
         string Current() => toolbar.GetType().GetProperty("CurrentTool", Private)!.GetValue(toolbar)!.ToString()!;
         static bool BadgeShown(RadioButton cell) =>
             cell.Content is Grid { Children.Count: > 1 } grid &&
@@ -1543,7 +1563,7 @@ internal static partial class Program
         var covered = new HashSet<string>();
         if (toolRow != null)
             foreach (var child in toolRow.Children)
-                if (child is RadioButton { GroupName: "captureTool" } cell)
+                if (child is RadioButton { GroupName: "captureTool" } cell && cell.Tag != null)
                 {
                     cells++;
                     if (cell.Tag?.GetType().GetProperty("Tools")?.GetValue(cell.Tag) is System.Collections.IEnumerable tools)
@@ -6335,7 +6355,8 @@ internal static partial class Program
             "没图时工具条收起（照上游：有图才摆调色板）");
         Check(zoomText.Text.Length == 0 && infoText.Text.Length == 0, "没图时状态栏是空的");
         Check(panBtn.IsChecked == true, "打开就是「平移」模式（上游默认 Mode::Pan）");
-        Check(ReferenceEquals(toolRow.Children[0], panBtn), "平移格排在最前面");
+        Check(ReferenceEquals(toolRow.Children[0], Field(toolbar, "_dragGrip")), "拖动把手在最前面");
+        Check(ReferenceEquals(toolRow.Children[1], panBtn), "平移格排在工具格前面（把手的下一格）");
         Check(toolRow.Children.OfType<ToggleButton>().Count() >= 2, "裁剪格是两条可勾选的开关");
 
         // ---- 打开图片（后台解码 → 空态收起 → 自动适应窗口）----
@@ -9768,7 +9789,8 @@ internal static partial class Program
         Check(paramRow != null, "参数行（ParamRow）存在");
         if (paramRow == null) return;
 
-        int Visible() => paramRow.Children.OfType<FrameworkElement>().Count(c => c.Visibility == Visibility.Visible);
+        int Visible() => paramRow.Children.OfType<FrameworkElement>()
+            .Count(c => c.Visibility == Visibility.Visible && c.Tag as string != "param-sep");
         var toolType = typeof(CaptureOverlayWindow).Assembly.GetType("LTools.Features.CapturePro.CaptureTool")!;
         void Select(string name)
         {
@@ -10286,7 +10308,7 @@ internal static partial class Program
         var fx = Field(window, "_smartFx")!;
         var surface = Field(window, "Surface")!;
         var toolbar = (FrameworkElement)Field(window, "Toolbar")!;
-        var shapeBar = (FrameworkElement)Field(window, "ShapeBar")!;
+        var moveBar = (FrameworkElement)Field(toolbar, "MoveBar")!;
         var selBar = (FrameworkElement)Field(window, "SelBar")!;
         var hint = (TextBlock)Field(window, "HintText")!;
         var wText = (TextBlock)Field(window, "SelWText")!;
@@ -10351,7 +10373,7 @@ internal static partial class Program
         Check(Prop(smart, "CurrentSelection")!.Equals(Dip(boxButton)), "预选几何 = 按钮那块");
         Check((string)Prop(window, "SmartTargetLabel") == "按钮", "预选标签取到「按钮」");
         Check(toolbar.Visibility != Visibility.Visible, "预选时不摆主工具条");
-        Check(shapeBar.Visibility != Visibility.Visible, "预选时不摆形状条");
+        Check(!moveBar.IsVisible, "预选时不摆移动参数条");
         Check(hint.Text.Contains("智能选区") && hint.Text.Contains("子元素") && hint.Text.Contains("单击确认"),
             "提示写明「智能选区 · 子元素 · 单击确认」：" + hint.Text);
 
@@ -10733,9 +10755,10 @@ internal static partial class Program
         Invoke(window, "SyncArea");
         Pump(window);
 
+        // 二维码开关搬到了「移动参数条」上（默认就停在移动），不再是信息条右端的按钮
         var toolbar = Field(window, "Toolbar")!;
-        var qrBtn = (ToggleButton)toolbar.GetType().GetField("_qrBtn", Private)!.GetValue(toolbar)!;
-        Check(qrBtn.Visibility == Visibility.Visible, "「选择」工具下「显示二维码」按钮出现");
+        var qrBtn = (ToggleButton)toolbar.GetType().GetField("_moveQr", Private)!.GetValue(toolbar)!;
+        Check(qrBtn.IsVisible, "移动参数条上「显示二维码」按钮出现");
         Check(!qrBtn.IsEnabled, "还没扫完时按钮是灰的");
 
         var hits = (System.Collections.IList)Field(window, "_qrHits")!;
@@ -10830,12 +10853,12 @@ internal static partial class Program
         Hover(new Point(window.ActualWidth - 30, window.ActualHeight - 30));
         Check(WaitFor(window, () => !BubbleOpen(), 3000), "指针离开 250ms 后气泡自己收起");
 
-        // 换工具：标记与按钮一起收（只有「选择」工具下才有二维码）
+        // 换工具：标记收起，移动参数条也整条收起（二维码开关自然跟着不见）
         var toolType = typeof(CaptureOverlayWindow).Assembly.GetType("LTools.Features.CapturePro.CaptureTool")!;
         InvokeWith(window, "SetTool", Enum.Parse(toolType, "Pen"));
         Pump(window);
         Check(markers.All(m => m.Visibility != Visibility.Visible), "画笔画标注时标记收起");
-        Check(qrBtn.Visibility == Visibility.Collapsed, "非「选择」工具下按钮也收起");
+        Check(!qrBtn.IsVisible, "换工具后移动参数条收起，二维码按钮也看不见");
 
         InvokeWith(window, "SetTool", Enum.Parse(toolType, "Select"));
         Pump(window);

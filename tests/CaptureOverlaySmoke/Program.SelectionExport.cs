@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media.Imaging;
 using LTools.Views.CapturePro;
 
@@ -41,60 +42,53 @@ internal static partial class Program
 
         try
         {
-            // ============ ① 设置页：默认值 / 回显 / 落盘 ============
-            var settings = new LTools.Views.ConfigHelperWindow(Path.Combine(root, "LTools.json"));
+            // ============ ① 移动参数条 → ui.json（背景 / 紧凑已经搬到工具条上，设置页那张卡撤掉了） ============
+            var probeShot = BuildShot(400, 200);
+            var probe = NewOverlay(probeShot, new System.Drawing.Rectangle(0, 0, 400, 200));
             try
             {
-                settings.Show();
-                Pump(settings);
-                typeof(LTools.Views.ConfigHelperWindow).GetField("_initializing", Inst)!
-                    .SetValue(settings, false);
-                typeof(LTools.Views.ConfigHelperWindow).GetMethod("PopulateSelectionExport", Inst)!
-                    .Invoke(settings, null);
+                probe.Show();
+                Pump(probe);
 
-                var slider = (Slider)settings.FindName("CaptureBackgroundOpacitySlider")!;
-                var text = (TextBlock)settings.FindName("CaptureBackgroundOpacityText")!;
-                var compact = (CheckBox)settings.FindName("CaptureCompactionBox")!;
-                var spacing = (TextBox)settings.FindName("CaptureCompactionSpacingBox")!;
+                var probeToolbar = (FrameworkElement)Field(probe, "Toolbar")!;
+                var moveRow = (WrapPanel)Field(probeToolbar, "MoveRow")!;
+                var compactToggle = moveRow.Children.OfType<ToggleButton>()
+                    .First(b => (b.ToolTip?.ToString() ?? "").Contains("紧凑布局"));
+                var spacingBtn = moveRow.Children.OfType<Button>()
+                    .First(b => (b.ToolTip?.ToString() ?? "").Contains("布局间距"));
+                var opacityBtn = moveRow.Children.OfType<Button>()
+                    .First(b => (b.ToolTip?.ToString() ?? "").Contains("背景不透明度"));
 
-                Check(Math.Abs(slider.Value) < 0.01, "背景不透明度默认 0");
-                Check(text.Text == "0%", "摘要写 0%（实际 " + text.Text + "）");
-                Check(compact.IsChecked == false, "版面压缩默认关");
-                Check(spacing.Text == "0", "压缩留白默认 0（实际 " + spacing.Text + "）");
+                Check(spacingBtn != null && opacityBtn != null, "移动参数条上有「布局间距 / 背景不透明度」");
+                Check(compactToggle.IsChecked == false, "版面压缩默认关");
 
-                slider.Value = 40;
-                Pump(settings);
-                flush.Invoke(null, null);
-                Check(SelectionField(uiFile, "BackgroundOpacityPercent") == "40",
-                    "滑到 40 就落盘（实际 " + SelectionField(uiFile, "BackgroundOpacityPercent") + "）");
-                Check(text.Text == "40%", "摘要跟着滑条走");
-
-                compact.IsChecked = true;
-                spacing.Text = "6";
-                typeof(LTools.Views.ConfigHelperWindow).GetMethod("CaptureCompactionSpacing_Changed", Inst)!
-                    .Invoke(settings, new object?[] { null, new RoutedEventArgs() });
-                Pump(settings);
+                compactToggle.IsChecked = true;
+                compactToggle.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                Pump(probe);
                 flush.Invoke(null, null);
                 Check(SelectionField(uiFile, "LayoutCompaction") == "true", "压缩开关落盘");
-                Check(SelectionField(uiFile, "LayoutCompactionSpacing") == "6", "留白落盘");
 
-                spacing.Text = "999";
-                typeof(LTools.Views.ConfigHelperWindow).GetMethod("CaptureCompactionSpacing_Changed", Inst)!
-                    .Invoke(settings, new object?[] { null, new RoutedEventArgs() });
-                Check(spacing.Text == "100", "留白夹到 100（实际 " + spacing.Text + "）");
+                InvokeValue(probe, "OnCompactionSpacingRequested", 999);
+                Pump(probe);
+                flush.Invoke(null, null);
+                Check(SelectionField(uiFile, "LayoutCompactionSpacing") == "100",
+                    "留白夹到 100（实际 " + SelectionField(uiFile, "LayoutCompactionSpacing") + "）");
+
+                InvokeValue(probe, "OnBackgroundOpacityRequested", 40);
+                Pump(probe);
+                flush.Invoke(null, null);
+                Check(SelectionField(uiFile, "BackgroundOpacityPercent") == "40",
+                    "不透明度落盘（实际 " + SelectionField(uiFile, "BackgroundOpacityPercent") + "）");
 
                 // 回到 6 / 0：下面用真覆盖层验压缩导出（背景留到第 ③ 步单独测）
-                spacing.Text = "6";
-                typeof(LTools.Views.ConfigHelperWindow).GetMethod("CaptureCompactionSpacing_Changed", Inst)!
-                    .Invoke(settings, new object?[] { null, new RoutedEventArgs() });
-                slider.Value = 0;
+                InvokeValue(probe, "OnCompactionSpacingRequested", 6);
+                InvokeValue(probe, "OnBackgroundOpacityRequested", 0);
                 flush.Invoke(null, null);
             }
             finally
             {
-                settings.Close();
+                probe.Close();
             }
-
             // ============ ② 真覆盖层：两块选区压缩导出 ============
             var shot = BuildShot(500, 250);
             var window = NewOverlay(shot, new System.Drawing.Rectangle(0, 0, 500, 250));

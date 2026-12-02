@@ -100,11 +100,11 @@ public partial class CaptureOverlayWindow
         }
     }
 
-    /// <summary>重抓期间把两个入口一起置灰（信息条上的「重新截图」与完成动作里的二维码）。</summary>
+    /// <summary>重抓期间把移动参数条上的「重新截图」与二维码一起置灰。</summary>
     private void SetRecaptureChrome(bool busy)
     {
         Toolbar.SetRecaptureBusy(busy);
-        SelRecaptureBtn.Opacity = busy ? 0.45 : 1;
+        UpdateMoveBar();
     }
 
     /// <summary>

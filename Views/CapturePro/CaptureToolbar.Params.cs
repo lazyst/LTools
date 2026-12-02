@@ -45,9 +45,9 @@ public partial class CaptureToolbar
         var box = new TextBox
         {
             Width = 74,
-            Height = 22,
-            FontSize = 12,
-            Padding = new Thickness(6, 1, 6, 1),
+            Height = 28,
+            FontSize = 13,
+            Padding = new Thickness(8, 2, 8, 2),
             VerticalContentAlignment = VerticalAlignment.Center,
             Background = new SolidColorBrush(Color.FromRgb(0xF7, 0xF8, 0xFA)),
             BorderBrush = new SolidColorBrush(Color.FromRgb(0xD9, 0xD9, 0xD9)),
@@ -195,9 +195,9 @@ public partial class CaptureToolbar
         var box = new TextBox
         {
             Width = width,
-            Height = 22,
-            FontSize = 12,
-            Padding = new Thickness(6, 1, 6, 1),
+            Height = 28,
+            FontSize = 13,
+            Padding = new Thickness(8, 2, 8, 2),
             VerticalContentAlignment = VerticalAlignment.Center,
             Background = new SolidColorBrush(Color.FromRgb(0xF7, 0xF8, 0xFA)),
             BorderBrush = new SolidColorBrush(Color.FromRgb(0xD9, 0xD9, 0xD9)),
@@ -415,9 +415,9 @@ public partial class CaptureToolbar
         var box = new TextBox
         {
             Width = 54,
-            Height = 22,
-            FontSize = 12,
-            Padding = new Thickness(6, 1, 6, 1),
+            Height = 28,
+            FontSize = 13,
+            Padding = new Thickness(8, 2, 8, 2),
             VerticalContentAlignment = VerticalAlignment.Center,
             Background = new SolidColorBrush(Color.FromRgb(0xF7, 0xF8, 0xFA)),
             BorderBrush = new SolidColorBrush(Color.FromRgb(0xD9, 0xD9, 0xD9)),
@@ -689,9 +689,9 @@ public partial class CaptureToolbar
 
         var search = new TextBox
         {
-            Height = 24,
-            FontSize = 12,
-            Padding = new Thickness(6, 1, 6, 1),
+            Height = 28,
+            FontSize = 13,
+            Padding = new Thickness(8, 2, 8, 2),
             VerticalContentAlignment = VerticalAlignment.Center,
             Background = new SolidColorBrush(Color.FromRgb(0xF7, 0xF8, 0xFA)),
             BorderBrush = new SolidColorBrush(Color.FromRgb(0xD9, 0xD9, 0xD9)),

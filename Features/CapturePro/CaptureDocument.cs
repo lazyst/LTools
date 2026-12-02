@@ -30,7 +30,45 @@ internal sealed class CaptureDocument
     }
 
     /// <summary>冻结的整屏图像（物理像素，左上角 = <see cref="Monitor"/> 的左上角）。</summary>
-    public BitmapSource Base { get; private set; }
+    public BitmapSource Base
+    {
+        get => _base;
+        private set
+        {
+            _base = value;
+            _previewBlur = null;      // 换底图 = 前面那两张缓存都作废
+            _exportBlur = null;
+        }
+    }
+
+    private BitmapSource _base = null!;
+    private BitmapSource? _previewBlur;
+    private int _previewBlurPercent = -1;
+    private BitmapSource? _exportBlur;
+    private int _exportBlurPercent = -1;
+
+    /// <summary>
+    /// 选区背景要垫的那张底图（按 <paramref name="percent"/> 模糊后缓存）。
+    /// 预览用缩小图（拉到画布上画），导出用原尺寸：**两种用途各一份缓存**，别互相顶掉。
+    /// </summary>
+    public BitmapSource BackgroundBase(SelectionStyle style, bool preview)
+    {
+        int percent = style.BackgroundBlur;
+        if (percent <= 0) return Base;
+
+        if (preview)
+        {
+            if (_previewBlur != null && _previewBlurPercent == percent) return _previewBlur;
+            _previewBlur = SelectionBlur.ForPreview(Base, percent);
+            _previewBlurPercent = percent;
+            return _previewBlur;
+        }
+
+        if (_exportBlur != null && _exportBlurPercent == percent) return _exportBlur;
+        _exportBlur = SelectionBlur.Blur(Base, percent);
+        _exportBlurPercent = percent;
+        return _exportBlur;
+    }
 
     /// <summary>这块显示器的物理像素矩形（屏幕绝对坐标）。</summary>
     public Int32Rect Monitor { get; private set; }
@@ -426,7 +464,7 @@ internal sealed class CaptureDocument
         {
             dc.PushOpacity(style.BackgroundOpacity / 100.0);
             PushContent(dc, dx - effect, dy - effect);
-            dc.DrawImage(Base, Canvas);
+            dc.DrawImage(BackgroundBase(style, preview: false), Canvas);
             dc.Pop();
             dc.Pop();
             dc.Pop();
@@ -437,6 +475,15 @@ internal sealed class CaptureDocument
 
         return Finish(visual, result.PixelWidth, result.PixelHeight);
     }
+
+    /// <summary>
+    /// 紧凑布局现在会把选区的整段空白压成多大（内容像素；没有可压缩的空白 = null）。
+    /// 覆盖层画的是实时桌面、没法把压缩结果直接铺在屏幕上，所以参数条用它给一句即时反馈。
+    /// </summary>
+    public Int32Rect? CompactedOutputSize() =>
+        CompactionPlanFor(Area, Style.Clamp()) is { } plan
+            ? new Int32Rect(0, 0, plan.Width, plan.Height)
+            : null;
 
     /// <summary>多块加区在内容像素下的外接框（压缩方案只认加区，减区跟着它自己那块一起搬）。</summary>
     private LayoutCompaction.Plan? CompactionPlanFor(Int32Rect area, SelectionStyle style)
@@ -493,7 +540,7 @@ internal sealed class CaptureDocument
                 {
                     dc.PushOpacity(style.BackgroundOpacity / 100.0);
                     PushContent(dc, dx - effect - tile.Dx, dy - effect - tile.Dy);
-                    dc.DrawImage(Base, Canvas);
+                    dc.DrawImage(BackgroundBase(style, preview: false), Canvas);
                     dc.Pop();
                     dc.Pop();
                     dc.Pop();

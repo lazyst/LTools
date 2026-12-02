@@ -49,14 +49,11 @@ public partial class CaptureOverlayWindow
         SyncCursorChrome();
     }
 
-    /// <summary>把文档里的光标状态同步到选区信息条（有没有 / 画不画）。</summary>
+    /// <summary>光标状态变了：画面重画，移动参数条上的「显示光标」跟着点亮 / 置灰。</summary>
     private void SyncCursorChrome()
     {
-        SelCursorBtn.Opacity = _doc.CursorAvailable ? 1 : 0.45;
-        SelCursorBtn.ToolTip = _doc.CursorAvailable
-            ? "显示光标（`）：把鼠标指针画进成品"
-            : "这一张没取到鼠标指针（远端会话 / 光标已隐藏）";
-        SelCursorIcon.Fill = new SolidColorBrush(_doc.CursorVisible ? BarPrimary : Colors.White);
+        Surface.InvalidateVisual();
+        UpdateMoveBar();
     }
 
     /// <summary>

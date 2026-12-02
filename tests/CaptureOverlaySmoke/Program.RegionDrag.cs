@@ -22,7 +22,6 @@ internal static partial class Program
     private static void RegionDragSection()
     {
         const BindingFlags Inst = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-
         var shot = BuildShot(900, 700);
         var window = NewOverlay(shot, new System.Drawing.Rectangle(0, 0, 900, 700));
 
@@ -109,7 +108,7 @@ internal static partial class Program
 
             // ============ ② Shift + 拖第二块（与第一块不相交） ============
             Key(0x10, true);    // Shift
-            Drag(new Point(560, 380), new Point(740, 560));
+            Drag(new Point(560, 60), new Point(740, 300));
             Key(0x10, false);
 
             Check(Regions().Count == 2, $"Shift 加区得到第二块（实际 {Regions().Count} 块）");

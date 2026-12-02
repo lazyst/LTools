@@ -52,19 +52,25 @@ internal static partial class Program
             bool available() => (bool)Prop("CursorAvailable");
             bool visible() => (bool)Prop("CursorVisible");
 
-            // 入口在选区信息条右端（照上游样式条：显示光标 / 重新截图），不在「识别」那一叠里
-            var toolbar = (FrameworkElement)Field(overlay, "Toolbar");
-            var cursorBtn = (FrameworkElement)Field(overlay, "SelCursorBtn");
-            var recaptureBtn = (FrameworkElement)Field(overlay, "SelRecaptureBtn");
-            var cursorIcon = (System.Windows.Shapes.Path)Field(overlay, "SelCursorIcon");
+            // 入口在「移动参数条」上（照上游 move action family），不在信息条右端、也不在「识别」那一叠
+            var toolbar = (FrameworkElement)Field(overlay, "Toolbar")!;
+            var moveRow = (WrapPanel)Field(toolbar, "MoveRow")!;
+            var cursorBtn = moveRow.Children.OfType<ToggleButton>()
+                .First(b => (b.ToolTip?.ToString() ?? "").Contains("显示光标"));
             Check(cursorBtn.ToolTip is string tip && tip.Contains("显示光标"),
-                "信息条上有「显示光标」：" + cursorBtn.ToolTip);
-            Check(recaptureBtn.ToolTip is string rtip && rtip.Contains("Alt+R"),
-                "信息条上有「重新截图」：" + recaptureBtn.ToolTip);
+                "移动参数条上有「显示光标」：" + cursorBtn.ToolTip);
             Check(ByName(toolbar, "CaptureCursorBtn") == null,
                 "工具条的完成动作里没有「显示光标」了（别再塞进识别那一叠）");
 
-            Color fill() => (cursorIcon.Fill as SolidColorBrush)?.Color ?? Colors.Transparent;
+            bool lit() => cursorBtn.IsChecked == true;
+
+            // 走真点击那条处理（ToggleButton 的 Click → 覆盖层切光标）
+            void ClickCursor()
+            {
+                cursorBtn.IsChecked = !(cursorBtn.IsChecked == true);
+                cursorBtn.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                PumpFor(120);
+            }
 
             // 注入光标：偏移 (40, 30)，20 × 20 的纯红块
             var patch = Solid(20, 20, Colors.Red);
@@ -73,8 +79,8 @@ internal static partial class Program
             PumpFor(120);
             Check(available(), "注入之后有指针可画");
             Check(visible(), "默认按传进来的 visible 打开");
-            Check(cursorBtn.Opacity == 1 && fill() == Color.FromRgb(0x16, 0x77, 0xFF),
-                $"信息条上的「显示光标」跟着亮：opacity={cursorBtn.Opacity} fill={fill()}");
+            Check(lit(),
+                "移动参数条上的「显示光标」跟着亮");
 
             // 成品：偏移 (40,30) 处应当是红块（不是红块说明没画进去）
             var rendered = (BitmapSource)Call("Render")!;
@@ -86,27 +92,27 @@ internal static partial class Program
                 $"指针只画在自己那一块（(100,100) = #{outside.R:X2}{outside.G:X2}{outside.B:X2}）");
 
             // 信息条上点一下 = 关掉：成品里那块红没了（走的就是真点击那条处理）
-            InvokeValue(overlay, "HandleSelectionBarClick", cursorBtn);
+            ClickCursor();
             PumpFor(120);
 
             Check(!visible(), "点一下就不再画");
-            Check(fill() == Colors.White, $"关掉之后图标回到白色（{fill()}）");
+            Check(!lit(), "关掉之后按钮灭");
             var without = (BitmapSource)Call("Render")!;
             Color gone = PixelAt(without, 48, 38);
             Check(!(gone.R > 200 && gone.G < 60 && gone.B < 60),
                 $"关掉之后成品里没有指针（(48,38) = #{gone.R:X2}{gone.G:X2}{gone.B:X2}）");
 
             // 再点一下 = 打开；快捷键 toggle_cursor_visibility（`）也能切
-            InvokeValue(overlay, "HandleSelectionBarClick", cursorBtn);
+            ClickCursor();
             PumpFor(80);
             Check(visible(), "再点一下又打开了");
 
             Invoke(overlay, "ToggleCursorVisibility");
             PumpFor(80);
-            Check(!visible() && fill() == Colors.White, "快捷键切完信息条上的图标跟着灭");
+            Check(!visible() && !lit(), "快捷键切完移动参数条上的按钮跟着灭");
             Invoke(overlay, "ToggleCursorVisibility");
             PumpFor(80);
-            Check(visible() && fill() == Color.FromRgb(0x16, 0x77, 0xFF), "快捷键也能再打开");
+            Check(visible() && lit(), "快捷键也能再打开");
 
             // 换底图（LoadBase，翻采集历史走的就是它）会把旧指针清掉
             Call("LoadBase", shot, new Int32Rect(area.X, area.Y, area.Width, area.Height), 1.0,

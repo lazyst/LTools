@@ -13,14 +13,10 @@ public partial class CaptureOverlayWindow
 {
     // ============ 选区形状：矩形 / 自由 / 折线 ============
 
-    /// <summary>形状条上的一下：换「下一块的形状」（已有选区不动，加区 / 减区可以是不同形状）。</summary>
-    private void Shape_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is not FrameworkElement { Tag: string tag }) return;
-        if (!Enum.TryParse<SelectionMode>(tag, out var mode)) return;
-        SetSelectionShape(mode);
-    }
-
+    /// <summary>
+    /// 换「下一块选区的形状」（移动参数条那 4 个图标 / 快捷键）。
+    /// 已有选区不动——加区 / 减区可以是不同形状。
+    /// </summary>
     private void SetSelectionShape(SelectionMode mode)
     {
         if (_shape == mode) return;
@@ -41,15 +37,6 @@ public partial class CaptureOverlayWindow
         var list = new List<Point>(_selPoly);
         if (_selPolyCursor is Point cursor) list.Add(cursor);
         return list.Count >= 1 ? list.ToArray() : null;
-    }
-
-    /// <summary>形状条上点亮当前形状（程序化改 IsChecked 不会触发 Click）。</summary>
-    private void SyncShapeButtons()
-    {
-        ShapeRect.IsChecked = _shape == SelectionMode.Rect;
-        ShapePolyline.IsChecked = _shape == SelectionMode.Polyline;
-        ShapeCurve.IsChecked = _shape == SelectionMode.Curve;
-        ShapeLasso.IsChecked = _shape == SelectionMode.Lasso;
     }
 
     /// <summary>

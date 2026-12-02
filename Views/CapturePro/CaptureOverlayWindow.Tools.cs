@@ -27,6 +27,12 @@ public partial class CaptureOverlayWindow
     private int _selectedIndex = -1;
 
     /// <summary>
+    /// 「移动」模式（照上游 <c>Move</c> 工具）：只拖 / 改选区，**不点选标注**。
+    /// 打开方式是工具条最左边那格（在「选择元素」前面）；切任何工具都会退出。
+    /// </summary>
+    private bool _moveMode;
+
+    /// <summary>
     /// 选中的标注（多选；顺序即加入顺序，最后一个就是主选中项 <see cref="_selectedIndex"/>）。
     /// 单选也走它，所以「有没有选中」只有一个真源。
     /// </summary>
@@ -54,6 +60,7 @@ public partial class CaptureOverlayWindow
     {
         Toolbar.Init(_styles, _tool, pickMode: SelectionOnly);
         Toolbar.ToolChanged += SetTool;
+        Toolbar.MoveRequested += EnterMoveMode;
         Toolbar.ActionRequested += OnToolbarAction;
         Toolbar.StyleChanged += () =>
         {
@@ -70,6 +77,9 @@ public partial class CaptureOverlayWindow
         // 「只取选区」的确认按钮长在工具条里（只有参数框选会露出这组）
         Toolbar.PickConfirmed += () => Accept(FinishKind.Copy);
         Toolbar.PickCancelled += Cancel;
+
+        // 移动参数条（加区 / 减区 / 形状 / 紧凑 / 背景 / 光标 / 重拍 / 二维码 / 单位 / 隐藏信息条）
+        WireMoveBar();
     }
 
     /// <summary>
@@ -189,6 +199,10 @@ public partial class CaptureOverlayWindow
 
     private void SetTool(CaptureTool tool)
     {
+        // 「移动」模式下再选任何工具（包括同一个「选择元素」）= 退出移动模式
+        ExitMoveMode();
+        _armedRegion = null;      // 换工具 = 丢掉「下一次加区 / 减区」
+
         if (_tool == tool) return;
 
         // 预选态换工具 = 进入编辑：这块预选就地变成普通选区，智能选区暂停
@@ -205,6 +219,29 @@ public partial class CaptureOverlayWindow
         UpdateCursorForTool();
         UpdateToolPreview();
         UpdateChrome();
+    }
+
+    /// <summary>
+    /// 工具条的「移动」：只挪 / 改选区，不点选标注（照 Snow Shot 的 Move 工具）。
+    /// 手势仍走「选择」那一套，只是按下时跳过标注命中（见 <c>Selection.cs</c> 的 `_moveMode` 判断）。
+    /// </summary>
+    private void EnterMoveMode()
+    {
+        if (_tool != CaptureTool.Select) SetTool(CaptureTool.Select);
+
+        _moveMode = true;
+        if (_selectedIndex >= 0) SelectMark(-1);   // 移动不带着标注选中
+        Toolbar.SetMove(true);
+        UpdateCursorForTool();
+        UpdateChrome();
+    }
+
+    /// <summary>退出「移动」模式（切工具 / 换历史记录都要清掉，别留下「按钮灭了但还在移动模式」）。</summary>
+    private void ExitMoveMode()
+    {
+        if (!_moveMode) return;
+        _moveMode = false;
+        Toolbar.SetMove(false);
     }
 
     /// <summary>
@@ -290,10 +327,14 @@ public partial class CaptureOverlayWindow
         _originRegions = null;
         _liveRect = null;
         _replaceOnCommit = false;
+        _armedRegion = null;
         _lasso.Clear();
         _sel = null;
         CancelSelectionPolyline();
-        SetTool(CaptureTool.Select);     // 工具也回到「选择」：再框一块就是从头开始
+        // 清掉选区 = 回到「移动」（照 Snow Shot：工具永远停在 Move，参数条也跟着回来）；
+        // 贴图内标注 / 只取选区没有移动参数条，仍回到「选择」。
+        if (EditOnly || SelectionOnly) SetTool(CaptureTool.Select);
+        else EnterMoveMode();
         _doc.Area = default;             // 选区也没了：别让「有区域、没框」的中间态留在文档里
         _doc.Regions = null;
         _doc.ClearMarks();

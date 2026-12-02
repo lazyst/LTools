@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using LTools.Features.CapturePro;
 
 namespace LTools.Core.SelfTest;
@@ -119,5 +120,60 @@ internal static partial class CaptureProSuite
         var plainDoc = doc.Render();
         Check.Equal(110, plainDoc.PixelWidth, "关掉压缩：宽度回到 110");
         Check.True(AlphaAt(plainDoc, 20, 5) < 32, "关掉压缩：中间那片空白仍在");
+
+        // ============ ⑤ 背景模糊：夹取 / 强度映射 / 像素 / 预览缓存 ============
+        Check.Equal(100, (SelectionStyle.None with { BackgroundBlur = 150 }).Clamp().BackgroundBlur,
+            "背景模糊上限 100");
+        Check.Equal(0, (SelectionStyle.None with { BackgroundBlur = -5 }).Clamp().BackgroundBlur,
+            "背景模糊下限 0");
+        Check.Equal(0, SelectionStyle.None.BackgroundBlur, "默认不模糊");
+
+        Check.Equal(0, SelectionBlur.Radius(0, 1000, 600), "0% 不模糊（半径 0）");
+        Check.Equal(12, SelectionBlur.Radius(100, 1000, 600), "100% = 短边的 2%（600 × 0.02 = 12）");
+        Check.Equal(1, SelectionBlur.Radius(1, 1000, 600), "强度再小也至少糊 1 像素");
+        Check.Equal(12, SelectionBlur.Radius(150, 1000, 600), "超过 100 按 100 算");
+
+        var split = SplitBitmap(200, 40);
+        Check.Equal((byte)0x00, Pixel(split, 0, 20).R, "原始图左半边是黑的");
+        var blurredSplit = SelectionBlur.Blur(split, 100);
+        byte seam = Pixel(blurredSplit, 99, 20).R;
+        Check.True(seam is > 0x10 and < 0xF0, $"黑白分界被糊开了（分界处 R={seam}）");
+        Check.Equal((byte)0x00, Pixel(blurredSplit, 0, 20).R, "离分界够远的地方保持原色");
+
+        var blurDoc = new CaptureDocument(SplitBitmap(1200, 400), new Int32Rect(0, 0, 1200, 400), 1.0)
+        {
+            Area = new Int32Rect(0, 0, 1200, 400),
+            Style = SelectionStyle.None with { BackgroundBlur = 40 },
+        };
+        var exportBase = blurDoc.BackgroundBase(blurDoc.Style, preview: false);
+        Check.True(!ReferenceEquals(exportBase, blurDoc.Base) && exportBase.PixelWidth == 1200,
+            "导出用的模糊底图仍是原尺寸");
+        Check.True(ReferenceEquals(exportBase, blurDoc.BackgroundBase(blurDoc.Style, preview: false)),
+            "导出那份模糊结果有缓存（同一张图不重算）");
+        var previewBase = blurDoc.BackgroundBase(blurDoc.Style, preview: true);
+        Check.True(previewBase.PixelWidth <= SelectionBlur.PreviewMaxSide,
+            $"预览先缩到最长边 {SelectionBlur.PreviewMaxSide}（实际 {previewBase.PixelWidth}）");
+        Check.True(ReferenceEquals(previewBase, blurDoc.BackgroundBase(blurDoc.Style, preview: true)),
+            "预览那份也有自己的缓存（不被导出顶掉）");
+        Check.True(ReferenceEquals(blurDoc.BackgroundBase(SelectionStyle.None, preview: true), blurDoc.Base),
+            "不模糊时直接用原图（不复制）");
+    }
+
+    /// <summary>左半边黑、右半边白（测模糊把分界糊开）。</summary>
+    private static BitmapSource SplitBitmap(int width, int height)
+    {
+        var pixels = new byte[width * height * 4];
+        for (int y = 0; y < height; y++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                int i = (y * width + x) * 4;
+                byte value = x < width / 2 ? (byte)0x00 : (byte)0xFF;
+                pixels[i] = value; pixels[i + 1] = value; pixels[i + 2] = value; pixels[i + 3] = 0xFF;
+            }
+        }
+        var bitmap = BitmapSource.Create(width, height, 96, 96, PixelFormats.Pbgra32, null, pixels, width * 4);
+        bitmap.Freeze();
+        return bitmap;
     }
 }

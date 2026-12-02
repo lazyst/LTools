@@ -30,13 +30,6 @@ public partial class ConfigHelperWindow
         CaptureToolbarSizeCombo.SelectedIndex =
             OverlayUiSettings.ToolbarSize == OverlayUiSettings.ToolbarSmall ? 1 : 0;
 
-        CaptureRegionTypeCombo.SelectedIndex = SelectionStore.RegionType switch
-        {
-            LTools.Features.CapturePro.SelectionMode.Polyline => 1,
-            LTools.Features.CapturePro.SelectionMode.Curve => 2,
-            LTools.Features.CapturePro.SelectionMode.Lasso => 3,
-            _ => 0,
-        };
 
         CaptureTransitionCombo.SelectedIndex = OverlayUiSettings.SelectionTransition switch
         {
@@ -44,8 +37,6 @@ public partial class ConfigHelperWindow
             SelectionTransition.None => 2,
             _ => 0,
         };
-
-        CaptureUnitCombo.SelectedIndex = OverlayUiSettings.LogicalUnits ? 1 : 0;
 
         CapturePickerModeCombo.SelectedIndex = OverlayUiSettings.ColorPickerDisplayMode switch
         {
@@ -68,7 +59,6 @@ public partial class ConfigHelperWindow
         CaptureHintOpacitySlider.Value = OverlayUiSettings.ShortcutHintOpacity;
         CaptureHintOpacityText.Text = OverlayUiSettings.ShortcutHintOpacity + "%";
 
-        CaptureHideSelectionBarBox.IsChecked = OverlayUiSettings.SelectionToolbarHidden;
         CaptureShowEditBarBox.IsChecked = OverlayUiSettings.ShowEditSelectionToolbar;
         CaptureAreaHintBox.IsChecked = OverlayUiSettings.AreaTypeHintEnabled;
         CaptureGuidesDefaultBox.IsChecked = OverlayUiSettings.ShowGuidesByDefault;
@@ -112,22 +102,10 @@ public partial class ConfigHelperWindow
 
     // ============ 下拉 / 勾选 ============
 
-    /// <summary>选区形状（落 <c>ui.json</c> 的 <c>CaptureSelection.RegionType</c>，覆盖层下次打开就用它）。</summary>
-    private void CaptureRegionType_Changed(object sender, SelectionChangedEventArgs e)
-    {
-        if (_initializing) return;
-
-        SelectionStore.SetRegionType(CaptureRegionTypeCombo.SelectedIndex switch
-        {
-            1 => LTools.Features.CapturePro.SelectionMode.Polyline,
-            2 => LTools.Features.CapturePro.SelectionMode.Curve,
-            3 => LTools.Features.CapturePro.SelectionMode.Lasso,
-            _ => LTools.Features.CapturePro.SelectionMode.Rect,
-        });
-    }
 
     private void CaptureOverlayUi_Changed(object sender, RoutedEventArgs e)
-    {        if (_initializing) return;
+    {
+        if (_initializing) return;
 
         OverlayUiSettings.SetToolbarSize(CaptureToolbarSizeCombo.SelectedIndex == 1
             ? OverlayUiSettings.ToolbarSmall
@@ -139,10 +117,6 @@ public partial class ConfigHelperWindow
             2 => SelectionTransition.None,
             _ => SelectionTransition.Soft,
         });
-
-        OverlayUiSettings.SetSelectionDisplayUnit(CaptureUnitCombo.SelectedIndex == 1
-            ? OverlayUiSettings.UnitLogical
-            : OverlayUiSettings.UnitPhysical);
 
         OverlayUiSettings.SetColorPickerDisplayMode(CapturePickerModeCombo.SelectedIndex switch
         {
@@ -164,7 +138,6 @@ public partial class ConfigHelperWindow
             ? OverlayUiSettings.CoordRelative
             : OverlayUiSettings.CoordGlobal);
 
-        OverlayUiSettings.SetSelectionToolbarHidden(CaptureHideSelectionBarBox.IsChecked == true);
         OverlayUiSettings.SetShowEditSelectionToolbar(CaptureShowEditBarBox.IsChecked == true);
         OverlayUiSettings.SetAreaTypeHintEnabled(CaptureAreaHintBox.IsChecked == true);
         OverlayUiSettings.SetShowGuidesByDefault(CaptureGuidesDefaultBox.IsChecked == true);

@@ -21,7 +21,6 @@ public partial class CaptureOverlayWindow
     {
         Rect sel = _scrollRect;
 
-        ShapeBar.Visibility = Visibility.Collapsed;
         HideSelectionBar();
         Toolbar.Visibility = Visibility.Collapsed;
         TextEntry.Visibility = Visibility.Collapsed;

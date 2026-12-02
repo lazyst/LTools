@@ -230,14 +230,7 @@ internal sealed class CaptureCanvas : FrameworkElement
     {
         var canvas = CanvasOverride ?? doc.Canvas;
 
-        // 底图：位图物理像素，按文档换算成 DIP 整块铺满窗口（全屏画布没有底图）
-        if (ShowBase) dc.DrawImage(doc.Base, canvas);
-
-        // 鼠标指针（照上游 capture_cursor）：属于「冻结画面」的一部分，画在底图上面、标注下面
-        if (ShowBase) doc.DrawCursor(dc);
-
-        // 标注：裁到选区，显示与导出看到的是同一块内容（多块 / 自由 / 折线 / 挖洞按合并几何裁）
-        // 图片编辑窗（ShowSelectionChrome = false）整张图就是文档，不裁也不压暗。
+        // 选区（合并几何）：标注裁剪、压暗、选区框、背景垫片都按它算
         Geometry? selectionGeo = null;
         if (ShowSelectionChrome)
         {
@@ -246,6 +239,19 @@ internal sealed class CaptureCanvas : FrameworkElement
                 selectionGeo = new RectangleGeometry(Selection);
         }
 
+        // 底图：位图物理像素，按文档换算成 DIP 整块铺满窗口（全屏画布没有底图）
+        if (ShowBase) dc.DrawImage(doc.Base, canvas);
+
+        // 鼠标指针（照上游 capture_cursor）：属于「冻结画面」的一部分，画在底图上面、标注下面
+        if (ShowBase) doc.DrawCursor(dc);
+
+        // 选区背景（不透明度 / 背景模糊，照上游 <c>renderScreenshotSelectionBackground</c>）：
+        // 垫在成品后面的那张底图只从「形状外那一圈」（圆角外 + 阴影留白）露出来，
+        // 所以预览就画这一圈——所见 = 导出时圆角外的那片毛玻璃。
+        if (ShowBase && selectionGeo != null) DrawBackgroundBand(dc, doc, canvas, selectionGeo);
+
+        // 标注：裁到选区，显示与导出看到的是同一块内容（多块 / 自由 / 折线 / 挖洞按合并几何裁）
+        // 图片编辑窗（ShowSelectionChrome = false）整张图就是文档，不裁也不压暗。
         if (selectionGeo != null) dc.PushClip(selectionGeo);
         bool dragging = Previews is { Count: > 0 };
         for (int i = 0; i < doc.Marks.Count; i++)
@@ -355,6 +361,35 @@ internal sealed class CaptureCanvas : FrameworkElement
                 dc.DrawGeometry(null, PendingPen, line);
             }
         }
+    }
+
+    /// <summary>
+    /// 选区背景那一圈（照上游 <c>background_opacity_percent</c> + <c>background_blur_percent</c>）：
+    /// 「形状外扩 <see cref="SelectionStyle.EffectWidth"/> 的框」减去「圆角后的形状」，
+    /// 里面按不透明度铺一层（模糊过的）底图。导出时这一圈正是成品里能看见背景的地方。
+    /// </summary>
+    private static void DrawBackgroundBand(DrawingContext dc, CaptureDocument doc, Rect canvas,
+        Geometry selection)
+    {
+        var style = doc.Style.Clamp();
+        if (style.BackgroundOpacity <= 0) return;
+
+        var bounds = selection.Bounds;
+        Geometry rounded = SelectionEffects.Round(selection, bounds, style.EffectiveRadius(bounds));
+
+        // 外沿是成品的矩形边（导出时整张成品都是「背景 + 被内容盖住的部分」），
+        // 不是阴影形状本身——否则预览的角上会少一块导出时其实看得见的背景。
+        double effect = Math.Max(0, style.EffectWidth);
+        Rect frame = new(bounds.X - effect, bounds.Y - effect,
+            bounds.Width + effect * 2, bounds.Height + effect * 2);
+        var band = new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(frame), rounded);
+        if (band.IsEmpty()) return;
+
+        dc.PushClip(band);
+        dc.PushOpacity(style.BackgroundOpacity / 100.0);
+        dc.DrawImage(doc.BackgroundBase(style, preview: true), canvas);
+        dc.Pop();
+        dc.Pop();
     }
 
     /// <summary>

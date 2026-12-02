@@ -165,21 +165,21 @@ internal static partial class Program
                     : "";
             }
 
-            // ============ ① 形状条：四档 + 顺序（照上游 ScreenshotRegionTypeControl） ============
-            var shapeBar = (Border)Field(window, "ShapeBar")!;
-            var labels = ((StackPanel)shapeBar.Child).Children.OfType<RadioButton>()
-                .Select(r => r.Content?.ToString() ?? "").ToList();
-            Check(labels.SequenceEqual(new[] { "矩形", "折线", "曲线", "自由绘制" }),
-                "形状条是矩形 / 折线 / 曲线 / 自由绘制：" + string.Join("/", labels));
-            Check(((RadioButton)Field(window, "ShapeCurve")!).GroupName == "capShape",
-                "曲线按钮与其它三档同一组（互斥）");
-            if (shapeBar.Visibility == Visibility.Visible)
-                Save(CropElement(window, shapeBar), Path.Combine(_outDir, "shapebar-4.png"));
+            // ============ ① 移动参数条上的四档形状 + 顺序（照上游 ScreenshotRegionTypeControl） ============
+            var toolbar = Field(window, "Toolbar")!;
+            var moveBar = (Border)Field(toolbar, "MoveBar")!;
+            var regionButtons = ((WrapPanel)Field(toolbar, "MoveRow")!).Children.OfType<RadioButton>()
+                .Where(r => r.GroupName == "captureRegionType").ToList();
+            Check(regionButtons.Count == 4,
+                $"移动参数条有 4 个区域形状（矩形 / 折线 / 曲线 / 自由）：实际 {regionButtons.Count}");
+            Check(regionButtons.All(r => !string.IsNullOrWhiteSpace(r.ToolTip?.ToString())),
+                "四档都有提示");
+            var curveButton = regionButtons[2];
 
             // ============ ② 曲线：真鼠标逐点单击 + Enter 收尾 ============
             Shape("Curve");
             Check(Field(window, "_shape")!.ToString() == "Curve", "切到曲线");
-            Check(((RadioButton)Field(window, "ShapeCurve")!).IsChecked == true, "「曲线」按钮点亮");
+            Check(curveButton.IsChecked == true, "「曲线」按钮点亮");
             Check(SavedRegionType() == "curve", "曲线落盘成 region_type = curve（实际 " + SavedRegionType() + "）");
 
             Click(Screen(200, 150));
@@ -302,33 +302,12 @@ internal static partial class Program
             Invoke(window, "ClearSelection");
             Pump(window);
             Check(Regions().Count == 0 && Sel() == null, "取消选区之后什么都没留下");
-            Check(shapeBar.Visibility == Visibility.Visible, "没选区时形状条又出现");
+            Check(moveBar.Visibility == Visibility.Visible, "没选区时移动参数条又出现");
 
-            // ============ ⑧ 设置页回显：上次用的形状 ============
+            // ============ ⑧ 形状跨会话记住（形状在移动参数条上，不再有设置页下拉） ============
             InvokeWith(window, "SetSelectionShape", Enum.Parse(shapes, "Curve"));
             flush.Invoke(null, null);
-
-            var settings = new LTools.Views.ConfigHelperWindow(Path.Combine(root, "LTools.json"));
-            try
-            {
-                settings.Show();
-                Pump(settings);
-                typeof(LTools.Views.ConfigHelperWindow).GetField("_initializing", Inst)!
-                    .SetValue(settings, false);
-                typeof(LTools.Views.ConfigHelperWindow).GetMethod("PopulateOverlayUi", Inst)!
-                    .Invoke(settings, null);
-
-                var combo = (ComboBox)settings.FindName("CaptureRegionTypeCombo")!;
-                Check(combo.SelectedIndex == 2,
-                    $"设置页回显上次的曲线（实际第 {combo.SelectedIndex} 项）");
-                var items = combo.Items.Cast<ComboBoxItem>().Select(i => i.Content?.ToString() ?? "").ToList();
-                Check(items.Count == 4 && items[0].StartsWith("矩形") && items[2].StartsWith("曲线"),
-                    "设置页四档顺序：矩形 / 折线 / 曲线 / 自由绘制");
-            }
-            finally
-            {
-                settings.Close();
-            }
+            Check(SavedRegionType() == "curve", "曲线落盘成 region_type = curve（实际 " + SavedRegionType() + "）");
         }
         finally
         {

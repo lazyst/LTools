@@ -203,6 +203,7 @@ public partial class CaptureOverlayWindow
         SyncArea();
 
         // 上游 setMoveTool：换进来先落在「选择」工具上
+        ExitMoveMode();
         _tool = CaptureTool.Select;
         Toolbar.Sync(_tool);
         SelectMark(-1);
@@ -236,6 +237,7 @@ public partial class CaptureOverlayWindow
         _doc.ImportHistory(live.Marks, live.Undo, live.Redo);
         _sel = live.Selection;
         _tool = live.Tool;
+        ExitMoveMode();
         Toolbar.Sync(_tool);
 
         SelectMark(-1);

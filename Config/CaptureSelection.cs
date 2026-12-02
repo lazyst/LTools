@@ -52,6 +52,12 @@ public sealed class CaptureSelectionFile
     /// </summary>
     public int BackgroundOpacityPercent { get; set; }
 
+    /// <summary>
+    /// 选区背景模糊（0–100，默认 0 = 不模糊）：垫在后面的底图先模糊再画，
+    /// 照上游 <c>screenshot_selection/background_blur_percent</c>。
+    /// </summary>
+    public int BackgroundBlurPercent { get; set; }
+
     /// <summary>导出时压缩选区里的空白（照上游 <c>screenshot_selection/layout_compaction_enabled</c>，默认关）。</summary>
     public bool? LayoutCompaction { get; set; }
 
@@ -101,5 +107,8 @@ public sealed class CaptureSelectionPreset
 
     /// <summary>当时选的背景不透明度（0–100；0 = 不垫背景）。</summary>
     public int BackgroundOpacityPercent { get; set; }
+
+    /// <summary>当时选的背景模糊（0–100；0 = 不模糊）。</summary>
+    public int BackgroundBlurPercent { get; set; }
 }
 

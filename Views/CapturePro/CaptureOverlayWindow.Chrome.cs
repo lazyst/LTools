@@ -100,18 +100,7 @@ public partial class CaptureOverlayWindow
         Surface.InvalidateVisual();
         if (_guidesVisible) UpdateGuideColors();   // 选区变了：选区中心那条要重新取样反色
         RefreshAutoFilterAvailability();     // 「填充区域」跟着选区 / 识别结果走
-
-        // 形状条 = 「下一块的形状」，**框过之后也常驻**：加区 / 减区也要先选形状。
-        // 只在拖动 / 画标注、折线待收尾、贴图内标注、翻历史、打字、智能选区预选时收起来。
-        // 快捷入口（选完就执行）同样不摆：这一次没有「下一块」。
-        bool shapeBar = !pending && _drag == DragMode.None && !_textEditing && !EditOnly &&
-                        !BrowsingHistory && !smart && !HasPending;
-        ShapeBar.Visibility = shapeBar ? Visibility.Visible : Visibility.Collapsed;
-        if (shapeBar)
-        {
-            SyncShapeButtons();
-            PlaceShapeBar();
-        }
+        UpdateMoveBar();                     // 移动参数条（光标 / 二维码 / 单位 / 紧凑…）的画面状态
 
         if (!hasSelection)
         {
@@ -289,16 +278,6 @@ public partial class CaptureOverlayWindow
         double w = HintBox.DesiredSize.Width;
         Canvas.SetLeft(HintBox, Math.Max(12, (ActualWidth - w) / 2));
         Canvas.SetTop(HintBox, 26);
-    }
-
-    /// <summary>形状条居中摆在提示下面（提示会按窗口宽度换行，所以每次都现量）。</summary>
-    private void PlaceShapeBar()
-    {
-        ShapeBar.InvalidateMeasure();
-        ShapeBar.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        double w = ShapeBar.DesiredSize.Width;
-        Canvas.SetLeft(ShapeBar, Math.Max(12, (ActualWidth - w) / 2));
-        Canvas.SetTop(ShapeBar, 64);
     }
 
     /// <summary>顶部提示：把「现在能做什么」和「识别到了没有」放在一句话里。</summary>

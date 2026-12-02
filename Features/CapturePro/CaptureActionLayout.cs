@@ -56,7 +56,6 @@ internal sealed class CaptureActionLayout
         CaptureActionTool.Markdown,
         CaptureActionTool.Latex,
         CaptureActionTool.Html,
-        CaptureActionTool.QrCode,
         CaptureActionTool.Record,
         CaptureActionTool.Pin,
         CaptureActionTool.Live,
@@ -103,7 +102,7 @@ internal sealed class CaptureActionLayout
             // 加上「文本识别」：**按钮上露的是这一叠的最后一项 = 文本识别**，点它就是文本识别；
             // 悬停弹出整叠（按 position 反过来排）：文本识别 / 表格识别 / 文档识别 / 二维码识别 /
             // LaTeX 公式 / 转 Markdown / 转 HTML / 显示二维码。
-            Stack(CaptureActionTool.QrCode, CaptureActionTool.Html, CaptureActionTool.Markdown,
+            Stack(CaptureActionTool.Html, CaptureActionTool.Markdown,
                 CaptureActionTool.Latex, CaptureActionTool.Barcode, CaptureActionTool.Document,
                 CaptureActionTool.Table, CaptureActionTool.Recognize),
             Stack(CaptureActionTool.Record),
@@ -128,7 +127,6 @@ internal sealed class CaptureActionLayout
         CaptureActionTool.Markdown => "convert-to-markdown",
         CaptureActionTool.Latex => "latex-recognition",
         CaptureActionTool.Html => "convert-to-html",
-        CaptureActionTool.QrCode => "qrcode",
         CaptureActionTool.Record => "record-screen",
         CaptureActionTool.Pin => "pin-to-screen",
         CaptureActionTool.Live => "pin-live",
@@ -164,7 +162,6 @@ internal sealed class CaptureActionLayout
         CaptureActionTool.Markdown => "转 Markdown",
         CaptureActionTool.Latex => "LaTeX 公式识别",
         CaptureActionTool.Html => "转 HTML",
-        CaptureActionTool.QrCode => "显示二维码",
         CaptureActionTool.Record => "录屏",
         CaptureActionTool.Pin => "贴图到屏幕",
         CaptureActionTool.Live => "实时贴图",
@@ -345,7 +342,6 @@ internal enum CaptureActionTool
     Markdown,
     Latex,
     Html,
-    QrCode,
     Record,
     Pin,
     Live,

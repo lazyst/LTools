@@ -149,12 +149,49 @@ public partial class CaptureToolbar
         ParamRow.Children.Add(host);
     }
 
+    /// <summary>
+    /// 参数组之间的竖线（照 Snow Shot 的样式行分组）。左右都露出参数时才显示，
+    /// 换了工具之后由 <see cref="RefreshParamSeparators"/> 重算——只露一半的组之间不该有根悬空的线。
+    /// </summary>
+    private void AddParamSeparator()
+    {
+        var line = new Border { Style = (Style)FindResource("ParamSeparator"), Tag = "param-sep" };
+        _paramSeps.Add(line);
+        ParamRow.Children.Add(line);
+    }
+
+    private readonly List<Border> _paramSeps = new();
+
+    /// <summary>两侧都有可见参数才露这条竖线。</summary>
+    private void RefreshParamSeparators()
+    {
+        foreach (var sep in _paramSeps)
+        {
+            int at = ParamRow.Children.IndexOf(sep);
+            if (at < 0) continue;
+
+            bool HasVisible(int from, int step)
+            {
+                for (int i = from; i >= 0 && i < ParamRow.Children.Count; i += step)
+                {
+                    if (ReferenceEquals(ParamRow.Children[i], sep)) continue;
+                    if (ParamRow.Children[i] is FrameworkElement { Visibility: Visibility.Visible }) return true;
+                }
+                return false;
+            }
+
+            sep.Visibility = HasVisible(at - 1, -1) && HasVisible(at + 1, 1)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        }
+    }
+
     private static TextBlock Label(string text) => new()
     {
         Text = text,
-        Foreground = new SolidColorBrush(Color.FromRgb(0xA1, 0xA1, 0xAA)),
+        Foreground = new SolidColorBrush(Color.FromRgb(0x71, 0x71, 0x7A)),
         FontSize = 12,
-        Margin = new Thickness(10, 0, 6, 0),
+        Margin = new Thickness(5, 0, 3, 0),
         VerticalAlignment = VerticalAlignment.Center,
     };
 
@@ -172,9 +209,9 @@ public partial class CaptureToolbar
 
         var value = new TextBlock
         {
-            Foreground = new SolidColorBrush(Color.FromRgb(0xE4, 0xE4, 0xE7)),
-            FontSize = 12,
-            MinWidth = 40,
+            Foreground = new SolidColorBrush(Color.FromRgb(0x27, 0x27, 0x2A)),
+            FontSize = 13,
+            MinWidth = 32,
             TextAlignment = TextAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
             Background = Brushes.Transparent,

@@ -167,6 +167,7 @@ internal static class SelectionStore
             file.BorderColor = ToolStyleFormat.Hex(clamped.BorderColor);
             file.BorderType = clamped.BorderType == SelectionBorderType.Border ? "border" : "shadow";
             file.BackgroundOpacityPercent = clamped.BackgroundOpacity;
+            file.BackgroundBlurPercent = clamped.BackgroundBlur;
             MarkDirty();
         }
     }
@@ -180,6 +181,19 @@ internal static class SelectionStore
             var file = Load();
             if (file.BackgroundOpacityPercent == value) return;
             file.BackgroundOpacityPercent = value;
+            MarkDirty();
+        }
+    }
+
+    /// <summary>选区背景模糊（0–100，0 = 不模糊）。</summary>
+    public static void SetBackgroundBlur(int percent)
+    {
+        int value = Math.Clamp(percent, 0, 100);
+        lock (Gate)
+        {
+            var file = Load();
+            if (file.BackgroundBlurPercent == value) return;
+            file.BackgroundBlurPercent = value;
             MarkDirty();
         }
     }
@@ -371,6 +385,7 @@ internal static class SelectionStore
                 ? SelectionBorderType.Border
                 : SelectionBorderType.Shadow,
             BackgroundOpacity = file.BackgroundOpacityPercent,
+            BackgroundBlur = file.BackgroundBlurPercent,
         }.Clamp();
     }
 
@@ -392,6 +407,7 @@ internal static class SelectionStore
                 ? SelectionBorderType.Border
                 : SelectionBorderType.Shadow,
             BackgroundOpacity = dto.BackgroundOpacityPercent,
+            BackgroundBlur = dto.BackgroundBlurPercent,
         }.Clamp();
 
         return new SelectionPreset(dto.Name, new Int32Rect(dto.X, dto.Y, dto.Width, dto.Height), style,
@@ -414,6 +430,7 @@ internal static class SelectionStore
         BorderColor = ToolStyleFormat.Hex(style.BorderColor),
         BorderType = style.BorderType == SelectionBorderType.Border ? "border" : "shadow",
         BackgroundOpacityPercent = style.BackgroundOpacity,
+        BackgroundBlurPercent = style.BackgroundBlur,
     };
 
     private static SmartSelectionMode ParseSmart(string? value) => value switch

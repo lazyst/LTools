@@ -69,6 +69,12 @@ internal sealed record SelectionStyle
     /// </summary>
     public int BackgroundOpacity { get; init; }
 
+    /// <summary>
+    /// 选区背景模糊（0–100，照上游 <c>background_blur_percent</c>）：垫在后面的那张底图先模糊再画，
+    /// 于是圆角外的上下文是「毛玻璃」而不是原图。0 = 不模糊；背景不透明度为 0 时它没有意义。
+    /// </summary>
+    public int BackgroundBlur { get; init; }
+
     /// <summary>当前生效的影响颜色。</summary>
     public Color EffectColor => BorderType == SelectionBorderType.Border ? BorderColor : ShadowColor;
 
@@ -82,6 +88,7 @@ internal sealed record SelectionStyle
         ShadowWidth = Math.Clamp(ShadowWidth, 0, EffectWidthMax),
         BorderWidth = Math.Clamp(BorderWidth, 0, EffectWidthMax),
         BackgroundOpacity = Math.Clamp(BackgroundOpacity, 0, 100),
+        BackgroundBlur = Math.Clamp(BackgroundBlur, 0, 100),
     };
 
     /// <summary>换当前生效的影响宽度（不动另一种）。</summary>

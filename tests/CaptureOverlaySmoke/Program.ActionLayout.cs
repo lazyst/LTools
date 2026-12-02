@@ -100,7 +100,7 @@ internal static partial class Program
 
             var defaultOrder = new[]
             {
-                "QrCode", "Html", "Markdown", "Latex", "Barcode", "Document", "Table", "Recognize",
+                "Html", "Markdown", "Latex", "Barcode", "Document", "Table", "Recognize",
                 "Record", "Live", "Pin", "Translate", "Scroll",
                 "Print", "QuickSave", "SaveAs", "More", "Cancel", "Copy",
             };
@@ -133,8 +133,8 @@ internal static partial class Program
             var recognizeStack = stacks.First(p => StackRow(p).Children.OfType<Button>()
                 .Any(b => (b.ToolTip?.ToString() ?? "").Contains("文本识别")));
             var recognizeRow = StackRow(recognizeStack);
-            Check(recognizeRow.Children.Count == 8,
-                $"识别那一叠含入口一共八个（文本 / 表格 / 文档 / 二维码 / LaTeX / Markdown / HTML / 显示二维码），实际 {recognizeRow.Children.Count}");
+            Check(recognizeRow.Children.Count == 7,
+                $"识别那一叠含入口一共七个（文本 / 表格 / 文档 / 二维码 / LaTeX / Markdown / HTML），实际 {recognizeRow.Children.Count}");
             var popupButtons = recognizeRow.Children.OfType<Button>().ToList();
             Check((popupButtons[0].ToolTip?.ToString() ?? "").Contains("文本识别"),
                 "弹层最左边是入口「文本识别」（照上游 popoverItemIds）");
@@ -165,9 +165,9 @@ internal static partial class Program
             // ============ ② 编辑器：行 = 目录默认顺序，第一行不能「另起一组」 ============
             editor = OpenEditor();
             var rows = Rows(editor);
-            Check(rows.Count == 19, $"编辑器列出 19 个动作（实际 {rows.Count}）");
+            Check(rows.Count == 18, $"编辑器列出 18 个动作（实际 {rows.Count}）");
             Check(string.Join(",", rows.Select(r => r.Tag?.ToString())) ==
-                  "qrcode,convert-to-html,convert-to-markdown,latex-recognition,barcode-recognition,document-recognition,"
+                  "convert-to-html,convert-to-markdown,latex-recognition,barcode-recognition,document-recognition,"
                   + "table-recognition,recognize,record-screen,pin-live,pin-to-screen,"
                   + "text-translation,scrolling-screenshot,print,quick-save,save-as-file,more,cancel,copy",
                 "编辑器行顺序照默认布局（识别那一叠按 position 排）：" + string.Join(",", rows.Select(r => r.Tag)));
@@ -192,15 +192,15 @@ internal static partial class Program
             var recordRow = rows.First(r => (string?)r.Tag == "record-screen");
             VisibleBox(recordRow).IsChecked = false;
             Pump(editor);
-            Check(Rows(editor).Count == 19, "收起不等于从清单里删掉（行还在，只是勾掉）");
+            Check(Rows(editor).Count == 18, "收起不等于从清单里删掉（行还在，只是勾掉）");
 
             // 保存（Ok_Click 会设 DialogResult，Show 出来的窗口设不了，所以直接走 Save）
             windowType.GetMethod("Save", Inst)!.Invoke(editor, null);
             editor.Close();
             editor = null;
 
-            Check((int)layoutType.GetProperty("VisibleCount", Inst)!.GetValue(CurrentLayout())! == 18,
-                "收起录屏后可见 18 个");
+            Check((int)layoutType.GetProperty("VisibleCount", Inst)!.GetValue(CurrentLayout())! == 17,
+                "收起录屏后可见 17 个");
 
             // ============ ④ 落盘：ui.json 两个字段 ============
             string json = File.ReadAllText(uiFile);

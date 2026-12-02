@@ -179,6 +179,11 @@ public partial class CaptureOverlayWindow : Window
         // 鼠标指针单独存一份（照上游 screenshot/capture_cursor）：底图保持干净，覆盖层里能随时开关
         LoadCursorSnapshot(ScreenshotBehavior.CaptureCursor);
         InitQr();
+        // 照 Snow Shot：打开就停在「移动」，移动参数条常驻（「选择元素」是第二个工具）。
+        // 但「记住上次工具」开着、上次又是绘图工具时，上游直接激活那个工具
+        // （ScreenshotToolPalette::activateRememberedDrawingTool）；移动只是没有可恢复工具时的默认。
+        // 贴图内标注 / 只取选区没有移动参数条，仍停在「选择」。
+        if (!EditOnly && !SelectionOnly && _tool == CaptureTool.Select) EnterMoveMode();
         DpiChanged += (_, _) => { PinToMonitor(); SyncDocumentScale(); };
         _release = new MouseReleaseGate(this);
         UpdateCursorForTool();

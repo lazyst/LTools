@@ -24,6 +24,9 @@ internal sealed class CaptureStyleDto
 
     public int BackgroundOpacity { get; set; }
 
+    /// <summary>背景模糊（0–100，照上游 <c>background_blur_percent</c>）。</summary>
+    public int BackgroundBlur { get; set; }
+
     /// <summary>导出时压缩选区里的整段空白（照上游 <c>layoutCompaction.enabled</c>）。</summary>
     public bool CompactLayout { get; set; }
 
@@ -49,6 +52,7 @@ internal sealed class CaptureStyleDto
             BorderColor = ToolStyleFormat.Hex(clamped.BorderColor),
             BorderType = clamped.BorderType == SelectionBorderType.Border ? "border" : "shadow",
             BackgroundOpacity = clamped.BackgroundOpacity,
+            BackgroundBlur = clamped.BackgroundBlur,
             CompactLayout = compactLayout,
             CompactSpacing = compactSpacing,
         };
@@ -72,6 +76,7 @@ internal sealed class CaptureStyleDto
                 ? SelectionBorderType.Border
                 : SelectionBorderType.Shadow,
             BackgroundOpacity = BackgroundOpacity,
+            BackgroundBlur = BackgroundBlur,
         }.Clamp();
     }
 }

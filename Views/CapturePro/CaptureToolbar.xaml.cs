@@ -71,6 +71,12 @@ public partial class CaptureToolbar : UserControl
     /// <summary>图片编辑窗的「平移」工具（上游 <c>MoveToolPresentation::Pan</c>）：本窗独有的第 0 格。</summary>
     private RadioButton? _panBtn;
 
+    /// <summary>截图覆盖层的「移动」工具（上游 <c>Move</c>）：排在「选择元素」前面。</summary>
+    private RadioButton? _moveBtn;
+
+    /// <summary>拖动把手（六点图标；工具条整条也能拖，这个只是看得见的入口）。</summary>
+    private Border? _dragGrip;
+
     /// <summary>图片编辑窗的两个裁剪模式（可勾，互斥；再点一次 = 退出裁剪）。</summary>
     private ToggleButton? _cropRowsBtn, _cropColumnsBtn;
 
@@ -168,6 +174,9 @@ public partial class CaptureToolbar : UserControl
     /// <summary>图片编辑窗点了「平移」：宿主进入平移模式（绘图工具全部取消选中）。</summary>
     internal event Action? PanRequested;
 
+    /// <summary>截图覆盖层点了「移动」：宿主进入移动模式（只挪选区，不点选标注）。</summary>
+    internal event Action? MoveRequested;
+
     /// <summary>图片编辑窗勾了裁剪行 / 裁剪列（null = 退出裁剪，回到默认工具）。</summary>
     internal event Action<CropAxis?>? CropRequested;
 
@@ -198,10 +207,13 @@ public partial class CaptureToolbar : UserControl
         _pickMode = pickMode;
 
         if (_mode == ToolbarMode.Edit) BuildPanButton();
+        else if (_mode == ToolbarMode.Capture && !_pickMode) BuildMoveButton();
+        BuildDragGrip();
 
         BuildCells(ToolLayoutStore.Current);
         BuildActions();
         BuildParams();
+        BuildMoveBar();
 
         Sync(current);
         RefreshValues();
@@ -242,10 +254,10 @@ public partial class CaptureToolbar : UserControl
             c.Button.IsChecked = ReferenceEquals(c, cell);
         }
         if (_panBtn != null) _panBtn.IsChecked = false;    // 选了绘图工具 = 退出平移
+        if (_moveBtn != null) _moveBtn.IsChecked = false;  // 选了绘图工具 = 退出「移动」
         _syncing = false;
 
         ApplyParamVisibility(tool);
-        ApplyQrVisibility();
         RefreshValues();
     }
 
@@ -281,6 +293,7 @@ public partial class CaptureToolbar : UserControl
             host.Visibility = ToolCatalog.Uses(tool, param) ? Visibility.Visible : Visibility.Collapsed;
 
         ParamBar.Visibility = ToolCatalog.Of(tool).Params.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        RefreshParamSeparators();
     }
 
     /// <summary>改主色：选中标注时只改显示样式（合并回创建样式由覆盖层做，含「共享颜色」传播）。</summary>

@@ -22,15 +22,15 @@
             </Style>
 
             <Style x:Key="StepBtn" TargetType="Button">
-                <Setter Property="Width" Value="18"/>
-                <Setter Property="Height" Value="18"/>
+                <Setter Property="Width" Value="22"/>
+                <Setter Property="Height" Value="22"/>
                 <Setter Property="Foreground" Value="{StaticResource ChromeInk}"/>
-                <Setter Property="FontSize" Value="12"/>
+                <Setter Property="FontSize" Value="14"/>
                 <Setter Property="Cursor" Value="Hand"/>
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="Button">
-                            <Border x:Name="Bd" Background="{StaticResource ChromeWell}" CornerRadius="4">
+                            <Border x:Name="Bd" Background="{StaticResource ChromeWell}" CornerRadius="6">
                                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
                             <ControlTemplate.Triggers>
@@ -43,23 +43,27 @@
                 </Setter>
             </Style>
 
+            <!-- 参数格的色板（照 Snow Shot 的 18–20 号色点）：外圈 2px 选中环，里面 14 的实色圆 -->
             <Style x:Key="ColorChip" TargetType="RadioButton">
-                <Setter Property="Width" Value="14"/>
-                <Setter Property="Height" Value="14"/>
+                <Setter Property="Width" Value="18"/>
+                <Setter Property="Height" Value="18"/>
                 <Setter Property="Margin" Value="2,0"/>
                 <Setter Property="Cursor" Value="Hand"/>
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="RadioButton">
-                            <Ellipse x:Name="Chip" Fill="{TemplateBinding Background}"
-                                     Stroke="{StaticResource ChromeStroke}" StrokeThickness="1"/>
+                            <Grid Width="18" Height="18">
+                                <Border x:Name="Ring" CornerRadius="9" BorderThickness="2" BorderBrush="Transparent"/>
+                                <Ellipse x:Name="Chip" Margin="3" Fill="{TemplateBinding Background}"
+                                         Stroke="#26000000" StrokeThickness="1"/>
+                            </Grid>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="Chip" Property="Stroke" Value="#80000000"/>
+                                    <Setter TargetName="Ring" Property="BorderBrush" Value="#33000000"/>
                                 </Trigger>
                                 <Trigger Property="IsChecked" Value="True">
-                                    <Setter TargetName="Chip" Property="Stroke" Value="{StaticResource CapturePrimary}"/>
-                                    <Setter TargetName="Chip" Property="StrokeThickness" Value="2"/>
+                                    <Setter TargetName="Ring" Property="BorderBrush" Value="{StaticResource CapturePrimary}"/>
+                                    <Setter TargetName="Chip" Property="Stroke" Value="Transparent"/>
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
@@ -67,19 +71,20 @@
                 </Setter>
             </Style>
 
-            <!-- 枚举型参数（序号形状 / 数字写法 / 滤镜类型）的小胶囊：文字比图形省地方 -->
+            <!-- 枚举型参数（形状 / 描边 / 属性…）的小胶囊：26 高、12 号字（上游样式行 28 那一档，带文字标签时略收） -->
             <Style x:Key="ChoiceChip" TargetType="RadioButton">
-                <Setter Property="Height" Value="16"/>
-                <Setter Property="Margin" Value="1,0"/>
+                <Setter Property="Height" Value="26"/>
+                <Setter Property="MinWidth" Value="26"/>
+                <Setter Property="Margin" Value="2,0"/>
                 <Setter Property="Padding" Value="6,0"/>
-                <Setter Property="FontSize" Value="11"/>
-                <Setter Property="Foreground" Value="{StaticResource ChromeInkDim}"/>
+                <Setter Property="FontSize" Value="12"/>
+                <Setter Property="Foreground" Value="{StaticResource ChromeInk}"/>
                 <Setter Property="Cursor" Value="Hand"/>
                 <Setter Property="VerticalContentAlignment" Value="Center"/>
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="RadioButton">
-                            <Border x:Name="Chip" Background="Transparent" CornerRadius="4" Padding="{TemplateBinding Padding}">
+                            <Border x:Name="Chip" Background="Transparent" CornerRadius="6" Padding="{TemplateBinding Padding}">
                                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
                             <ControlTemplate.Triggers>
@@ -98,18 +103,18 @@
 
             <!-- 多选胶囊（粗体 / 斜体）：可以同时按下，外观与 ChoiceChip 一致 -->
             <Style x:Key="ToggleChip" TargetType="ToggleButton">
-                <Setter Property="Height" Value="16"/>
-                <Setter Property="MinWidth" Value="18"/>
-                <Setter Property="Margin" Value="1,0"/>
-                <Setter Property="Padding" Value="4,0"/>
-                <Setter Property="FontSize" Value="11"/>
-                <Setter Property="Foreground" Value="{StaticResource ChromeInkDim}"/>
+                <Setter Property="Height" Value="26"/>
+                <Setter Property="MinWidth" Value="30"/>
+                <Setter Property="Margin" Value="2,0"/>
+                <Setter Property="Padding" Value="6,0"/>
+                <Setter Property="FontSize" Value="12"/>
+                <Setter Property="Foreground" Value="{StaticResource ChromeInk}"/>
                 <Setter Property="Cursor" Value="Hand"/>
                 <Setter Property="VerticalContentAlignment" Value="Center"/>
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="ToggleButton">
-                            <Border x:Name="Chip" Background="Transparent" CornerRadius="4" Padding="{TemplateBinding Padding}">
+                            <Border x:Name="Chip" Background="Transparent" CornerRadius="6" Padding="{TemplateBinding Padding}">
                                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
                             <ControlTemplate.Triggers>
@@ -126,13 +131,22 @@
                 </Setter>
             </Style>
 
+            <!-- 参数条里的分组竖线：1×20，两侧 8（上游 STYLE_GROUP_SPACING = 8） -->
+            <Style x:Key="ParamSeparator" TargetType="Border">
+                <Setter Property="Width" Value="1"/>
+                <Setter Property="Height" Value="20"/>
+                <Setter Property="Background" Value="{StaticResource CaptureBorder}"/>
+                <Setter Property="Margin" Value="5,0"/>
+                <Setter Property="VerticalAlignment" Value="Center"/>
+            </Style>
+
             <!-- 「只取选区」（参数框选）的两个文字按钮：只在 SelectionOnly 时露出，
                  跟着工具条一起走（工具条本来就贴着选区摆）。图标格放不下「使用这块区域」这几个字。 -->
             <Style x:Key="PickBtn" TargetType="Button">
-                <Setter Property="Height" Value="24"/>
+                <Setter Property="Height" Value="28"/>
                 <Setter Property="Padding" Value="10,0"/>
                 <Setter Property="Margin" Value="4,0,0,0"/>
-                <Setter Property="FontSize" Value="12"/>
+                <Setter Property="FontSize" Value="13"/>
                 <Setter Property="Foreground" Value="{StaticResource ChromeInk}"/>
                 <Setter Property="Cursor" Value="Hand"/>
                 <Setter Property="Focusable" Value="False"/>
@@ -193,11 +207,19 @@
             <WrapPanel x:Name="ToolRow" Orientation="Horizontal"/>
         </Border>
 
-        <Border x:Name="ParamBar" Style="{StaticResource BarPanel}" Padding="10,4"
+        <Border x:Name="ParamBar" Style="{StaticResource BarPanel}" Padding="8,4"
                 Margin="0,6,0,0" HorizontalAlignment="Left" Cursor="Arrow">
             <!-- 参数条也用 WrapPanel：整条被窗口宽度夹住时**换行**，不把右边的控件裁掉
                  （StackPanel 会直接溢出，窄窗口里最后几项点不到） -->
             <WrapPanel x:Name="ParamRow" Orientation="Horizontal"/>
+        </Border>
+
+        <!-- 移动参数条（照 Snow Shot 的 move action family）：只在「移动」工具下露出——
+             加区 / 减区 / 四种区域形状 / 紧凑布局 + 间距 / 背景不透明度 + 背景模糊 /
+             光标 · 重新截图 · 二维码 / 物理 · 逻辑像素 / 隐藏信息条。 -->
+        <Border x:Name="MoveBar" Style="{StaticResource BarPanel}" Padding="8,4"
+                Margin="0,6,0,0" HorizontalAlignment="Left" Cursor="Arrow" Visibility="Collapsed">
+            <WrapPanel x:Name="MoveRow" Orientation="Horizontal"/>
         </Border>
     </StackPanel>
 </UserControl>

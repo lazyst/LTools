@@ -189,13 +189,11 @@ internal static partial class Program
 
             Check(Combo("CaptureToolbarSizeCombo")?.SelectedIndex == 0, "工具条尺寸回显「标准」");
             Check(Combo("CaptureTransitionCombo")?.SelectedIndex == 0, "过渡回显「柔和」");
-            Check(Combo("CaptureUnitCombo")?.SelectedIndex == 0, "单位回显「物理像素」");
             Check(Combo("CapturePickerModeCombo")?.SelectedIndex == 0, "取色显示回显「选区外不显示」");
             Check(Combo("CapturePickerFormatCombo")?.SelectedIndex == 0, "取色格式回显「HEX」");
             Check(Combo("CapturePickerFormatCombo")?.Items.Count == 5,
                 "取色格式下拉有 5 种写法（HEX / 无井号 / RGB / HSL / HSB）");
             Check(Combo("CapturePickerCoordCombo")?.SelectedIndex == 0, "取色坐标回显「全局」");
-            Check(Box("CaptureHideSelectionBarBox")?.IsChecked == false, "「隐藏信息条」回显为不勾");
             Check(Box("CaptureShowEditBarBox")?.IsChecked == true, "「选择工具下也显示」回显为勾上");
             Check(Box("CaptureAreaHintBox")?.IsChecked == true, "「区域类型提示」回显为勾上");
             Check(Box("CaptureGuidesDefaultBox")?.IsChecked == true, "「默认显示参考线」回显为勾上");
@@ -216,10 +214,6 @@ internal static partial class Program
             Pump(settings);
             Check(TransitionName() == "Fast", "下拉切「快速」立刻写进设置");
 
-            Combo("CaptureUnitCombo")!.SelectedIndex = 1;
-            Pump(settings);
-            Check(Text("UnitLabel") == "dp", "下拉切「逻辑像素」立刻写进设置");
-
             Combo("CapturePickerModeCombo")!.SelectedIndex = 2;
             Pump(settings);
             Check(Text("ColorPickerDisplayMode") == "always_hide", "下拉切「总是不显示」立刻写进设置");
@@ -231,10 +225,6 @@ internal static partial class Program
             Combo("CapturePickerCoordCombo")!.SelectedIndex = 1;
             Pump(settings);
             Check(Flag("RelativePickerCoordinates"), "下拉切「相对选区」立刻写进设置");
-
-            Box("CaptureHideSelectionBarBox")!.IsChecked = true;
-            Pump(settings);
-            Check(Flag("SelectionToolbarHidden"), "勾上「隐藏信息条」立刻写进设置");
 
             Box("CaptureShowEditBarBox")!.IsChecked = false;
             Pump(settings);

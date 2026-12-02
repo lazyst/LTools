@@ -192,6 +192,14 @@ public partial class CaptureOverlayWindow
         FrameHandle hit = HitTest(p);
         FrameHandle markHit = MarkHandleAt(p);
 
+        // 「移动」模式：选区里 / 边框上是抓手，外面还是十字——标注一律不抢光标
+        if (_moveMode)
+        {
+            bool overSelection = IsValid(_sel) && SelectionSet.Contains(_regions, p, _selStyle.CornerRadius);
+            Cursor = CanDragFrameHandle(hit) || overSelection ? Cursors.SizeAll : Cursors.Cross;
+            return;
+        }
+
         // 选中标注的把手比框选的边更「当前」：先把光标摆对，不然看不出能拉
         if (markHit is not (FrameHandle.None or FrameHandle.Move))
         {
@@ -229,18 +237,4 @@ public partial class CaptureOverlayWindow
             _ => Cursors.Cross,
         };
     }
-
-    /// <summary>事件源是否来自「选区形状」那条（点它不能当成开始框选）。</summary>
-    private bool IsOnShapeBar(DependencyObject? source)
-    {
-        while (source != null)
-        {
-            if (ReferenceEquals(source, ShapeBar)) return true;
-            source = source is Visual or System.Windows.Media.Media3D.Visual3D
-                ? VisualTreeHelper.GetParent(source)
-                : LogicalTreeHelper.GetParent(source);
-        }
-        return false;
-    }
-
 }

@@ -547,12 +547,17 @@ public partial class ConfigHelperWindow
         _navDirty = false;   // 已经进后台写队列，关窗不用再补一次
         string nav = _pendingNav, path = ConfigPath;
         var groups = _pendingGroups;   // 捕获快照，别让 UI 线程后续改动影响这次写
-        _ = Task.Run(() =>
+        // 连点几下会排好几个后台写：串成一条链按顺序落盘。
+        // 各写各的快照时，先排队的任务可能后落盘，把新页盖回旧页。
+        _navWrite = _navWrite.ContinueWith(_ =>
         {
             try { WriteNav(nav, groups, path); }
             catch (Exception ex) { AppLog.Warn("Nav", "写 ui.json 失败：" + ex.Message); }
-        });
+        }, TaskScheduler.Default);
     }
+
+    /// <summary>上一次后台写（只用来把多次切页按顺序串起来）。</summary>
+    private Task _navWrite = Task.CompletedTask;
 
     /// <summary>从面板跳转过来：切到「面板管理 → 场景」并选中指定场景。</summary>
     public void NavigateToPanelScene(string? sceneId)

@@ -22,12 +22,12 @@ internal static partial class CaptureProSuite
 
         var defaults = CaptureActionLayout.Default();
         Check.Equal(9, defaults.Groups.Count, "默认分 9 叠（中间一条竖线不算一叠）");
-        Check.Equal(19, defaults.VisibleCount, "默认 19 个动作全在工具条上");
+        Check.Equal(18, defaults.VisibleCount, "默认 18 个动作全在工具条上");
         Check.Equal(0, defaults.Hidden.Count, "默认一个都不收起来");
         Check.Equal(1, defaults.Positions.Count(p => p.IsSeparator), "默认只有一条竖线（照上游：取消前面）");
-        Check.Equal("qrcode,convert-to-html,convert-to-markdown,latex-recognition,barcode-recognition,document-recognition,table-recognition,recognize",
+        Check.Equal("convert-to-html,convert-to-markdown,latex-recognition,barcode-recognition,document-recognition,table-recognition,recognize",
             string.Join(",", defaults.Groups[0].Select(CaptureActionLayout.KeyOf)),
-            "第一叠：显示二维码 + 转 HTML / Markdown + LaTeX / 二维码 / 文档 / 表格识别 + 文本识别（按钮露最后一项 = 文本识别，悬停展开整叠）");
+            "第一叠：转 HTML / Markdown + LaTeX / 二维码 / 文档 / 表格识别 + 文本识别（按钮露最后一项 = 文本识别，悬停展开整叠）");
         Check.Equal(CaptureActionTool.Recognize, defaults.Groups[0][^1],
             "第一叠的按钮是「文本识别」（点它就是文本识别）");
         Check.Equal("cancel", string.Join(",", defaults.Groups[^2].Select(CaptureActionLayout.KeyOf)),
@@ -35,7 +35,7 @@ internal static partial class CaptureProSuite
         Check.Equal("copy", string.Join(",", defaults.Groups[^1].Select(CaptureActionLayout.KeyOf)),
             "最后一叠：复制（与取消相邻、中间没有竖线，照上游）");
         Check.Equal(
-            "显示二维码 转 HTML 转 Markdown LaTeX 公式识别 二维码识别 文档识别 表格识别 文本识别 │ 录屏 │ 实时贴图 贴图到屏幕 │ 识别并翻译 │ 长截图 │ 打印 快速保存 另存为 │ 更多 │ | │ 取消 │ 复制",
+            "转 HTML 转 Markdown LaTeX 公式识别 二维码识别 文档识别 表格识别 文本识别 │ 录屏 │ 实时贴图 贴图到屏幕 │ 识别并翻译 │ 长截图 │ 打印 快速保存 另存为 │ 更多 │ | │ 取消 │ 复制",
             defaults.Describe(), "摘要把每一叠与中文名都写出来（竖线写 |）");
 
         // ============ 键往返 ============
@@ -45,36 +45,36 @@ internal static partial class CaptureProSuite
                 $"{CaptureActionLayout.LabelOf(tool)} 的键能认回来");
         Check.True(CaptureActionLayout.ToolOf("not-a-tool") is null, "认不出的键给 null（不做兼容 / 别名）");
         Check.True(CaptureActionLayout.ToolOf("") is null, "空键给 null");
-        Check.Equal(19, CaptureActionLayout.Catalog.Count, "目录 19 个动作");
+        Check.Equal(18, CaptureActionLayout.Catalog.Count, "目录 18 个动作");
 
         // ============ 归一：未知键丢掉 / 重复只算一次 / 空组丢掉 ============
 
         var parsed = CaptureActionLayout.Normalize(
-            new[] { "recognize,qrcode,not-a-tool", "", "qrcode,record-screen", "pin-to-screen" },
+            new[] { "recognize,convert-to-html,not-a-tool", "", "convert-to-html,record-screen", "pin-to-screen" },
             new[] { "print", "print", "recognize", "bogus" },
             appendMissing: false);
 
         Check.Equal(3, parsed.Groups.Count, "未知键 / 空行丢掉后剩 3 组");
-        Check.Equal("recognize,qrcode", string.Join(",", parsed.Groups[0].Select(CaptureActionLayout.KeyOf)),
-            "重复的 qrcode 只留第一次");
+        Check.Equal("recognize,convert-to-html", string.Join(",", parsed.Groups[0].Select(CaptureActionLayout.KeyOf)),
+            "重复的 convert-to-html 只留第一次");
         Check.Equal("record-screen", string.Join(",", parsed.Groups[1].Select(CaptureActionLayout.KeyOf)),
-            "第二组只剩 record-screen（qrcode 已在第一组算过）");
+            "第二组只剩 record-screen（convert-to-html 已在第一组算过）");
         Check.Equal("pin-to-screen", string.Join(",", parsed.Groups[2].Select(CaptureActionLayout.KeyOf)),
             "第三组原样");
         Check.True(parsed.Hidden.Contains(CaptureActionTool.Print), "隐藏的 print 认出来了");
         Check.False(parsed.Hidden.Contains(CaptureActionTool.Recognize),
             "既在位置里又在隐藏里 → 按位置算（照上游 normalizedLayout）");
-        Check.False(parsed.Hidden.Contains(CaptureActionTool.QrCode), "认不出的隐藏键丢掉");
+        Check.False(parsed.Hidden.Contains(CaptureActionTool.Html), "认不出的隐藏键丢掉");
         Check.Equal(5, parsed.VisibleCount + parsed.Hidden.Count,
             "appendMissing = false：只认写下来的那几个");
 
         // Parse = Normalize + 把目录里新增、两处都没提到的动作按默认分组补回来
         var appended = CaptureActionLayout.Parse(
-            new[] { "recognize,qrcode,not-a-tool", "", "qrcode,record-screen", "pin-to-screen" },
+            new[] { "recognize,convert-to-html,not-a-tool", "", "convert-to-html,record-screen", "pin-to-screen" },
             new[] { "print", "print", "recognize", "bogus" });
         Check.True(appended.Groups.SelectMany(g => g).Contains(CaptureActionTool.Copy),
             "没提到的 copy 自动补回来（新版加动作不用改配置文件）");
-        Check.Equal(19, appended.VisibleCount + appended.Hidden.Count,
+        Check.Equal(18, appended.VisibleCount + appended.Hidden.Count,
             "补回来之后每个动作要么可见要么隐藏");
         Check.Equal(3, appended.Groups.Count,
             "补回来的动作并进最后一叠（3 叠原有，不再各起一叠）");
@@ -108,7 +108,7 @@ internal static partial class CaptureProSuite
         var lines = defaults.ToLines();
         var hidden = defaults.ToHidden();
         Check.Equal(10, lines.Count, "一行一叠（竖线也占一行）");
-        Check.Equal("qrcode,convert-to-html,convert-to-markdown,latex-recognition,barcode-recognition,document-recognition,table-recognition,recognize", lines[0], "第一行就是第一叠");
+        Check.Equal("convert-to-html,convert-to-markdown,latex-recognition,barcode-recognition,document-recognition,table-recognition,recognize", lines[0], "第一行就是第一叠");
         Check.Equal("-", lines[7], "第八行是那条竖线");
         Check.Equal(0, hidden.Count, "没有隐藏项时是空集合");
         Check.Equal(defaults.Describe(), CaptureActionLayout.Parse(lines, hidden).Describe(),
@@ -153,8 +153,6 @@ internal static partial class CaptureProSuite
             "编辑模式没有「更多」");
         Check.False(CaptureToolbar.ActionAvailableIn(CaptureActionTool.Cancel, CaptureToolbar.ToolbarMode.Edit),
             "编辑模式没有取消（Esc 只退裁剪）");
-        Check.False(CaptureToolbar.ActionAvailableIn(CaptureActionTool.QrCode, CaptureToolbar.ToolbarMode.Edit),
-            "编辑模式没有二维码开关");
         Check.False(CaptureToolbar.ActionAvailableIn(CaptureActionTool.Translate, CaptureToolbar.ToolbarMode.Edit),
             "编辑模式没有「识别并翻译」（图片编辑窗里没有识别流程）");
 

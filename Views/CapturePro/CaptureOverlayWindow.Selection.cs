@@ -151,10 +151,9 @@ public partial class CaptureOverlayWindow
             return;
         }
 
-        // 浮动工具栏 / 选区形状条都是普通控件：点它们不能当成开始框选或画标注
-        // （「只取选区」的确认按钮就长在工具条里，一起走这一条）
+        // 浮动工具栏是普通控件：点它不能当成开始框选或画标注
+        // （「只取选区」的确认按钮、移动参数条都长在工具条里，一起走这一条）
         if (IsOnToolbar(e.OriginalSource as DependencyObject)) return;
-        if (IsOnShapeBar(e.OriginalSource as DependencyObject)) return;
 
         // 点在文字输入框里 = 只是挪光标
         if (IsOnTextEntry(e.OriginalSource as DependencyObject)) return;
@@ -186,6 +185,7 @@ public partial class CaptureOverlayWindow
 
         // 智能选区预选态（上游 handleIntelligentSelectionPress）：按下只记账——
         // 松手还在这一块里 = 确认；拖动超过阈值 = 从按下点开始手拖框选。
+        // 上游不看当前工具（「移动」是默认工具，预选照样能单击确认），这里也别用 _moveMode 挡。
         if (_smartPreviewActive)
         {
             _pressAt = p;
@@ -214,7 +214,7 @@ public partial class CaptureOverlayWindow
         // 0. 选中标注的把手优先：用户刚把它选上，这一下的意图就是改它的大小
         //    （框选的八个把手仍在，只是让位给「正在编辑的那一条」）
         FrameHandle markHandle = MarkHandleAt(p);
-        if (markHandle is not (FrameHandle.None or FrameHandle.Move))
+        if (!_moveMode && markHandle is not (FrameHandle.None or FrameHandle.Move))
         {
             BeginMarkResize(p, markHandle);
             StartDrag(e, FrameCursors.For(markHandle, Cursors.Cross, Cursors.SizeAll));
@@ -224,7 +224,7 @@ public partial class CaptureOverlayWindow
         // 0.5 放大镜的镜头：镜头与源**分开定位**，按在镜头本体（源区域之外）或下方的移动手柄
         //     上只挪镜头；按在源区域里 = 整块挪动（交给下面的 BeginMarkDrag，MoveBy 两个中心一起走）。
         //     上游命中顺序：移动手柄 → 源区域（= 元素） → 镜头（= 只动镜头）。
-        if (BeginMagnifierLensDrag(p))
+        if (!_moveMode && BeginMagnifierLensDrag(p))
         {
             StartDrag(e, Cursors.SizeAll);
             return;
@@ -255,12 +255,13 @@ public partial class CaptureOverlayWindow
         }
 
         // 2. 选区内：选择工具拖标注，其余工具画标注
-        if (inside)
+        //    （移动参数条上按了「加区 / 减区」时跳过这里：那一下是要画一块新的）
+        if (inside && _armedRegion == null)
         {
             int markHit = _doc.HitTest(p, MarkHitSlop);
 
             // 2a. Shift+点选标注 = 加入 / 移出选区（上游 toggle_selection；橡皮 / 水印 / 自动打码不让）
-            if (markHit >= 0 && shiftToggle)
+            if (markHit >= 0 && shiftToggle && !_moveMode)
             {
                 ToggleMarkSelection(markHit);
                 e.Handled = true;
@@ -271,6 +272,7 @@ public partial class CaptureOverlayWindow
             {
                 // 双击 = 完成：快捷入口（截图并贴图 / 识别…）优先走它自己的默认出口；
                 // 普通截图按设置（默认「复制到剪贴板」，照上游 handleUnhandledLeftDoubleClick）。
+                // 「移动」模式也照样完成——上游双击走 mouse operation 表，不看当前工具。
                 if (e.ClickCount == 2)
                 {
                     if (HasPending) Accept(DefaultFinish);
@@ -279,7 +281,7 @@ public partial class CaptureOverlayWindow
                     return;
                 }
 
-                if (markHit >= 0)
+                if (markHit >= 0 && !_moveMode)
                 {
                     BeginMarkDrag(p, markHit);
                     StartDrag(e, Cursors.SizeAll);
@@ -333,9 +335,21 @@ public partial class CaptureOverlayWindow
         bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
         bool alt = (Keyboard.Modifiers & ModifierKeys.Alt) != 0;
 
+        // 「加区 / 减区」是按了移动参数条上的按钮：这一次用它，用掉就清（Esc 是「退出截图」，
+        // 留一个看不见的模式会把人困住）。修饰键那两条路照旧。
+        RegionMode? armed = _regions.Count == 0 ? null : _armedRegion;
+        if (_armedRegion != null)
+        {
+            _armedRegion = null;
+            UpdateChrome();
+        }
+
+        bool addRegion = shift || armed == RegionMode.Add;
+        bool subtractRegion = alt || armed == RegionMode.Subtract;
+
         // 3a. 压暗的阴影上拖动 = 挪整块选区（照 Snow Shot：单块矩形 + 移动工具时，外面那圈也是抓手）。
         //     多块 / 挖洞 / 自由 / 折线仍然「外面 = 重新框选」，Shift / Alt 仍优先当加区 / 减区。
-        if (SelectionSet.MovesOnOutsideDrag(_regions, _tool == CaptureTool.Select, shift, alt))
+        if (SelectionSet.MovesOnOutsideDrag(_regions, _tool == CaptureTool.Select, addRegion, subtractRegion))
         {
             _moveFromShadow = true;
             _dragRegion = -1;
@@ -361,11 +375,11 @@ public partial class CaptureOverlayWindow
             _squareDrag = CaptureShortcutTable.Held(CaptureShortcutScope.Screenshot,
                 "keep_selection_width_and_height_consistent");
         }
-        else if (alt)
+        else if (subtractRegion)
         {
             _mode = RegionMode.Subtract;
         }
-        else if (shift)
+        else if (addRegion)
         {
             _mode = RegionMode.Add;
         }

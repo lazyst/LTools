@@ -103,7 +103,6 @@ public partial class CaptureToolbar
                 "LaTeX 公式识别：把选区里的公式认成 LaTeX 源码", CaptureAction.ConvertLatex),
             CaptureActionTool.Html => ActionButton("IconHtml",
                 "转 HTML：按版面把文字认成 HTML 源码", CaptureAction.ConvertHtml),
-            CaptureActionTool.QrCode => QrButton(),
             CaptureActionTool.Record => ActionButton("IconRecord",
                 "录屏：把当前选区录成 MP4（3 秒倒计时后开始，控制条上可暂停 / 完成 / 取消）",
                 CaptureAction.Record),
@@ -384,59 +383,32 @@ public partial class CaptureToolbar
         };
     }
 
-    /// <summary>重抓期间置灰二维码（上游 <c>setRecaptureBusy</c>；信息条上的「重新截图」由覆盖层自己置灰）。</summary>
+    /// <summary>重抓期间置灰二维码（上游 <c>setRecaptureBusy</c>；移动参数条上的「重新截图」一起置灰）。</summary>
     internal void SetRecaptureBusy(bool busy)
     {
-        if (_qrBtn != null) _qrBtn.IsEnabled = !busy && _qrAvailable;
+        _recaptureBusy = busy;
+        if (_moveQr != null) _moveQr.IsEnabled = !busy && _qrAvailable;
+        if (_moveRecapture != null) _moveRecapture.IsEnabled = !busy;
     }
 
-    /// <summary>
-    /// 「显示二维码」（照 Snow Shot 的 <c>m_showQrCodeButton</c>）：只在「选择」工具下露出来，
-    /// **可勾选**（勾上 = 标记显示中），识别不到码 / 还没扫完时禁用、原因进 ToolTip。
-    /// </summary>
-    private ToggleButton QrButton()
-    {
-        var button = new ToggleButton
-        {
-            Style = (Style)FindResource("BarToggle"),
-            Focusable = false,
-            IsEnabled = false,
-            ToolTip = "显示二维码",
-            Content = new ShapePath
-            {
-                Data = (Geometry)FindResource("IconScanQr"),
-                Style = (Style)FindResource("IconPath"),
-            },
-        };
-        button.Click += (_, _) => QrVisibilityRequested?.Invoke(button.IsChecked == true);
-        _qrBtn = button;
-        return button;
-    }
-
-    private ToggleButton? _qrBtn;
     private bool _actionsVisible = true;
+    private bool _recaptureBusy;
     private bool _qrAvailable;
     private bool _qrVisible = true;
     private string _qrError = "";
 
     /// <summary>覆盖层告诉我们「二维码能不能看 / 是不是正在看 / 出没出错」（照上游 <c>setQrCodeState</c>）。</summary>
+    /// <remarks>按钮在移动参数条上（照上游就在 move action family 里）。</remarks>
     internal void SetQrState(bool available, bool visible, string error)
     {
         _qrAvailable = available;
         _qrVisible = visible;
         _qrError = error ?? "";
-        if (_qrBtn == null) return;
+        if (_moveQr == null) return;
 
-        _qrBtn.IsEnabled = available;
-        _qrBtn.IsChecked = available && visible;
-        _qrBtn.ToolTip = _qrError.Length > 0 ? _qrError : "显示二维码（自动识别到的码；Esc 退出）";
-    }
-
-    /// <summary>「显示二维码」只服务「选择」工具（画标注时它没有意义），完成动作收起时一起收。</summary>
-    private void ApplyQrVisibility()
-    {
-        bool show = _actionsVisible && _tool == CaptureTool.Select;
-        if (_qrBtn != null) _qrBtn.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        _moveQr.IsEnabled = available && !_recaptureBusy;
+        _moveQr.IsChecked = available && visible;
+        _moveQr.ToolTip = _qrError.Length > 0 ? _qrError : "显示二维码（自动识别到的码；Esc 退出）";
     }
 
     private Button ActionButton(string icon, string tip, CaptureAction action, bool primary = false,
@@ -466,7 +438,6 @@ public partial class CaptureToolbar
         var visibility = visible ? Visibility.Visible : Visibility.Collapsed;
         foreach (var part in _actionParts) part.Visibility = visibility;
         if (!visible) foreach (var popup in _actionPopups) popup.IsOpen = false;
-        ApplyQrVisibility();     // 二维码按钮另有「只在使用选择工具时」这一层
     }
 
     private Button? _undoBtn, _redoBtn;
@@ -496,6 +467,8 @@ public partial class CaptureToolbar
             SetPrimaryColor,
             () => ColorPresets.ForTool(ParamTool)));
 
+        AddParamSeparator();
+
         // 文字族（上游 buildTextFamily）：字色 → 字号 + 字体族 → 粗 / 斜 → 水平对齐 →
         // 描边宽度 + 描边色 → 背景填充色 + 填充方式 → 背景圆角。
         // 顺序就是上游从左到右的顺序；别的工具用不到的格子收起来不占位。
@@ -521,6 +494,8 @@ public partial class CaptureToolbar
             c => { if (_style != null) _style.StrokeColor = c; },
             ColorPresetFamily.Stroke));
 
+        AddParamSeparator();
+
         // 线宽 / 字号 / 块大小 / 透明度
         AddHost(ToolParam.Width, Step("线宽", 1, 50, 1,
             () => _style?.Width ?? 4, v => { if (_style != null) _style.Width = v; },
@@ -535,6 +510,8 @@ public partial class CaptureToolbar
         AddHost(ToolParam.Opacity, Step("透明度", 10, 90, 5,
             () => (_style?.Opacity ?? 0.35) * 100, v => { if (_style != null) _style.Opacity = v / 100; },
             v => v.ToString("0") + "%", 35));
+
+        AddParamSeparator();
 
         // 形状族（上游 buildShapeFamily）：形状选择 / 描边线型 / 笔触风格 / 填充 / 圆角
         AddHost(ToolParam.ShapeKind, Chips("形状",
@@ -572,6 +549,8 @@ public partial class CaptureToolbar
             () => _style?.CornerRadius ?? 6, v => { if (_style != null) _style.CornerRadius = v; },
             v => v.ToString("0"), 6));
 
+        AddParamSeparator();
+
         AddHost(ToolParam.LineType, Chips("线型",
             new[] { LineType.Straight, LineType.Curve },
             () => _style?.LineType ?? LineType.Curve,
@@ -583,6 +562,8 @@ public partial class CaptureToolbar
             () => _style?.BrushMode ?? BrushMode.Regular,
             v => { if (_style != null) _style.BrushMode = v; },
             ShapeLabel.Chip, ShapeLabel.Name));
+
+        AddParamSeparator();
 
         // 序号的徽标类型与数字写法（枚举用文字胶囊：图标认不出「空心方 / 罗马数字」）
         AddHost(ToolParam.BadgeShape, Chips("徽标",
@@ -613,6 +594,8 @@ public partial class CaptureToolbar
         AddHost(ToolParam.SerialFontSize, Step("字号", SerialSpec.MinFontSize, SerialSpec.MaxFontSize, 2,
             () => _style?.FontSize ?? 24, v => { if (_style != null) _style.FontSize = v; },
             v => v.ToString("0"), 24));
+
+        AddParamSeparator();
 
         // 滤镜类型与强度
         AddHost(ToolParam.FilterKind, Chips("类型",
@@ -646,6 +629,8 @@ public partial class CaptureToolbar
 
         AddHost(ToolParam.FillRegions, FillRegions());
 
+        AddParamSeparator();
+
         // ============ 放大镜族（上游 buildMagnifierFamily） ============
         // 顺序：形状（3，没有思考气泡）→ 色 → 线宽 → 倍率 → 连接方式 → 源轮廓 →
         // 箭头比例 → 引导线端点 → 圆角
@@ -673,6 +658,8 @@ public partial class CaptureToolbar
             () => _style?.EndpointStyle ?? Arrowhead.None,
             v => { if (_style != null) _style.EndpointStyle = v; },
             MeasureLabel.Chip, MeasureLabel.Name));
+
+        AddParamSeparator();
 
         // ============ 箭头族（上游 buildArrowFamily） ============
         // 顺序：类型（3）→ 外描边（宽 + 色）→ 箭头比例 → 起止端点 → 杆型
@@ -710,6 +697,8 @@ public partial class CaptureToolbar
             v => { if (_style != null) _style.EndArrowhead = v; },
             MeasureLabel.Chip, MeasureLabel.Name));
 
+        AddParamSeparator();
+
         // ============ 水印族（上游 buildWatermarkFamily） ============
         // 顺序：色 → 文字 → 字号 + 字体族 → 模板 → 角度 → 间距 → 不透明度
         AddHost(ToolParam.WatermarkText, Text("文字",
@@ -731,6 +720,8 @@ public partial class CaptureToolbar
             () => (_style?.WatermarkOpacity ?? 0.16) * 100,
             v => { if (_style != null) _style.WatermarkOpacity = v / 100; },
             v => v.ToString("0") + "%", 16));
+
+        AddParamSeparator();
 
         // ============ 测距族（上游 buildDistanceFamily） ============
         // 顺序：描边（色 / 线宽）→ 实测值 → 单位 → 小数位 → 端点比例 → 端点样式
@@ -760,6 +751,8 @@ public partial class CaptureToolbar
             v => { if (_style != null) _style.EndpointStyle = v; },
             MeasureLabel.Chip, MeasureLabel.Name));
 
+        AddParamSeparator();
+
         // ============ 测角族（上游 buildAngleFamily） ============
         AddHost(ToolParam.AngleKind, Chips("类型",
             new[] { AngleKind.Directed, AngleKind.Interior },
@@ -776,6 +769,8 @@ public partial class CaptureToolbar
         AddHost(ToolParam.AngleDecimals, DecimalsRow("小数位",
             () => _style?.AngleDecimals ?? 0,
             v => { if (_style != null) _style.AngleDecimals = v; }, "angleDecimals"));
+
+        AddParamSeparator();
 
         // ============ 橡皮族（上游 buildEraserFamily） ============
         // 三种模式共用一个选择器：点另一个模式就是换工具（上游 modeSelector 同一语义）
