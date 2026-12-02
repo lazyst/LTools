@@ -588,6 +588,9 @@ internal static class KnowledgePack
 | `<ui:Icon Data / Glyph>` | 几何图形或字体图标 |
 | `<ui:Field Header Hint>` | 表单字段 |
 
+- 不带 `Style` 的 `<Button>` / `<TextBox>` / `<ListBox>` 已跟随 LTools 主题，别再手写配色。
+- 工具条按钮写 `Style="{StaticResource LtToolbarButton}"`（等宽、带间距）；主按钮 `BtnPrimary`、次按钮 `BtnGhost`。
+
 主题色直接写 `{DynamicResource TextBrush}` / `{DynamicResource SurfaceBrush}` /
 `{DynamicResource BorderBrush}` / `{DynamicResource PrimaryBrush}` 等；宿主已合并主题字典。
 
@@ -595,7 +598,7 @@ internal static class KnowledgePack
 
 - 根必须是 `<Window>`；不许 `x:Class`、`x:Code`、`x:Static`，不许任意 `clr-namespace`。
 - 只放行 WPF 自带类型 + `LTools.Features.UserUi` / `LTools.UiKit`。
-- 窗口非模态；停止热键会关窗并中止动作。等待期间不占 30 分钟运行上限。
+- 窗口非模态；停止热键会关窗并中止动作。等待期间不占 30 分钟运行上限、不报慢步骤，运行指示器也收起。
 
 ## 7. 预览
 

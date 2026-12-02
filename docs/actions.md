@@ -88,6 +88,8 @@ StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
 - `ui.window.patch` 对列表**原地同步**（不重建 `ItemsSource`），应用期间不回发事件、也不让控件把临时值写回状态；
   列表项被替换时由绑定的下标把选中拉回去，避免「旋转」这类更新把窗口卷进「补丁 → 选择事件 → 补丁」的回环。
 - 事件子动作失败会在宿主弹错误提示（带事件名与异常），不再只写日志。
+- 主题：用户窗口自动合并 `Modern.xaml` + `LTools.Ui/Themes/Ui.xaml`；不带 `Style` 的
+  `Button` / `TextBox` / `ListBox` 已跟随主题，工具条按钮用 `LtToolbarButton`（主按钮 `BtnPrimary`、次按钮 `BtnGhost`）。
 - 链路：执行器 → 宿主 `ui.window.open` / `ui.window.close` / `ui.window.patch`；
   宿主 → 执行器 `ui.window.event` / `ui.window.closed`。宿主没连上时**明确失败**，不降级。
 - 窗口都非模态；停止热键关窗并中止运行。等待窗口期间走 `ActionRunState.WaitForUser()`：

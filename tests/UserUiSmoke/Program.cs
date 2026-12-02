@@ -111,6 +111,9 @@ internal static class Program
 
             Check("初始值绑定到输入框", box.Text == "旧标题", box.Text);
             Check("列表条数", list.Items.Count == 2, list.Items.Count.ToString());
+            Check("用户按钮套上主题样式（透明底）",
+                button.Background is System.Windows.Media.SolidColorBrush { Color.A: 0 },
+                button.Background?.ToString() ?? "null");
 
             box.Text = "新标题";
             button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, button));
