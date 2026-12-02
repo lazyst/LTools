@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using LTools.Core.Actions;
 using LTools.Core.Link;
 using LTools.Features.UserUi;
@@ -28,6 +29,9 @@ internal static class UserUiSuite
         cases.Add(new SelfTestCase("ui", "XAML 加载：窗口 + 附加事件 + 主题资源", LoadsSimpleWindow));
         cases.Add(new SelfTestCase("ui", "绑定对象：属性与通知", UiObjectProperties));
         cases.Add(new SelfTestCase("ui", "状态转换：Value ⇄ 绑定对象", ValueRoundTrip));
+        cases.Add(new SelfTestCase("ui", "状态补丁：列表原地同步，不换实例", MergeKeepsList));
+        cases.Add(new SelfTestCase("ui", "CropBox：拖框写回绑定的字符串", CropBoxWritesBack));
+        cases.Add(new SelfTestCase("ui", "CropBox：整图时拖动是重新框选", CropBoxHitTest));
         cases.Add(new SelfTestCase("ui", "窗口事件：按钮点击 / 文本回写", WindowPublishesEvent));
         cases.Add(new SelfTestCase("ui", "事件子动作：输入注入 / 输出收成字典", SubActionInputsAndOutputs));
         cases.Add(new SelfTestCase("ui", "组件库：Card / Badge / ImageList 能加载", LoadsUiKit));
@@ -36,6 +40,12 @@ internal static class UserUiSuite
         cases.Add(new SelfTestCase("ui", "样张：图片打印助手能通过校验", SampleActionIsValid));
         cases.Add(new SelfTestCase("ui", "校验：XAML 里的 sub: 引用必须存在", XamlReferencesAreChecked));
         cases.Add(new SelfTestCase("ui", "校验：XAML 写坏会报出来", BrokenXamlIsReported));
+        cases.Add(new SelfTestCase("ui", "键盘事件：Ctrl+V 写成可比较的文本", DescribesKeys));
+        cases.Add(new SelfTestCase("ui", "窗口事件：uiFiles / uiKey 注入", InjectsEventPayload));
+        cases.Add(new SelfTestCase("ui", "样张：拖入与 Ctrl+V 都有子动作", SampleHasDropAndPaste));
+        cases.Add(new SelfTestCase("ui", "样张：旋转子动作能跑通", SampleRotateRuns));
+        cases.Add(new SelfTestCase("ui", "样张：裁剪子动作与空选区提示", SampleCropRuns));
+        cases.Add(new SelfTestCase("ui", "窗口事件：宿主的改值先进子动作", EventStateFeedsSubAction));
         cases.Add(new SelfTestCase("ui", "动作内子动作：改 id 同步引用", RenamesLocalReferences));
     }
 
@@ -178,6 +188,71 @@ internal static class UserUiSuite
         Check.Equal(2, back.Members["列表"].AsList().Count, "列表往返");
     }
 
+    private static void CropBoxWritesBack()
+    {
+        var state = new UiObject(new Dictionary<string, Value>
+        {
+            ["裁剪"] = Value.FromText("0,0,1,1"),
+        });
+
+        var box = new LTools.UiKit.CropBox { DataContext = state };
+        System.Windows.Data.BindingOperations.SetBinding(box, LTools.UiKit.CropBox.CropProperty,
+            new System.Windows.Data.Binding("裁剪") { Mode = System.Windows.Data.BindingMode.TwoWay });
+
+        // 拖框时控件给 Crop 赋新值：必须走 SetCurrentValue，SetValue 会把绑定顶掉。
+        box.Crop = new Rect(0.1, 0.2, 0.5, 0.4);
+
+        string text = state.Get("裁剪") as string ?? "";
+        Check.True(text != "0,0,1,1", "拖框后绑定的字符串应更新（当前：" + text + "）");
+        Check.True(System.Windows.Data.BindingOperations.IsDataBound(box,
+            LTools.UiKit.CropBox.CropProperty), "Crop 的绑定不该被清掉");
+    }
+
+    private static void CropBoxHitTest()
+    {
+        var image = new Rect(0, 0, 200, 100);
+        Check.Equal(LTools.UiKit.CropBox.DragMode.Create,
+            LTools.UiKit.CropBox.HitTestCrop(new Point(100, 50), image, image),
+            "整图裁剪点中间应重新框选（否则第一次拖拽永远没反应）");
+
+        var half = new Rect(40, 20, 60, 40);
+        Check.Equal(LTools.UiKit.CropBox.DragMode.Move,
+            LTools.UiKit.CropBox.HitTestCrop(new Point(70, 40), half, image), "已有选区里拖动应移动");
+        Check.Equal(LTools.UiKit.CropBox.DragMode.TopLeft,
+            LTools.UiKit.CropBox.HitTestCrop(new Point(41, 21), half, image), "角上应缩放");
+    }
+
+    private static void MergeKeepsList()
+    {
+        var root = new UiObject(new Dictionary<string, Value>
+        {
+            ["图片"] = Value.FromList(new[] { Value.FromText("a.png"), Value.FromText("b.png") }),
+            ["当前下标"] = Value.FromNumber(0),
+        });
+
+        var list = root.Get("图片") as UiList;
+        Check.True(list != null, "列表应转成 UiList");
+
+        root.Merge(new Dictionary<string, Value>
+        {
+            ["图片"] = Value.FromList(new[] { Value.FromText("a2.png"), Value.FromText("b.png") }),
+            ["当前下标"] = Value.FromNumber(0),
+        });
+
+        Check.True(ReferenceEquals(list, root.Get("图片")), "补丁不该换掉列表实例（否则 ItemsSource 重建）");
+        Check.Equal("a2.png", list![0] as string, "变化项原地替换");
+        Check.Equal("b.png", list[1] as string, "没变的项保持原值");
+        Check.Equal(2, list.Count, "长度不变");
+
+        root.Merge(new Dictionary<string, Value>
+        {
+            ["图片"] = Value.FromList(new[] { Value.FromText("a2.png") }),
+        });
+
+        Check.True(ReferenceEquals(list, root.Get("图片")), "变短也不换实例");
+        Check.Equal(1, list.Count, "多余项删掉");
+    }
+
     private static void XamlReferencesAreChecked()
     {
         var program = new ActionProgram { Id = "xaml-check", Name = "XAML 校验" };
@@ -206,6 +281,241 @@ internal static class UserUiSuite
         string messages = string.Join("；", result.Issues.Select(i => i.Message));
         Check.True(!result.Ok, "坏 XAML 应报错");
         Check.Contains(messages, "XAML");
+    }
+
+    private static void DescribesKeys()
+    {
+        Check.Equal("Ctrl+V", UiKeyText.Describe(Key.V, ModifierKeys.Control), "Ctrl+V");
+        Check.Equal("Ctrl+Shift+S",
+            UiKeyText.Describe(Key.S, ModifierKeys.Control | ModifierKeys.Shift), "修饰键顺序固定");
+        Check.Equal("F5", UiKeyText.Describe(Key.F5, ModifierKeys.None), "无修饰键只有键名");
+    }
+
+    private static void InjectsEventPayload()
+    {
+        var windowEvent = new UiWindowEvent("s", "drop", null, "sub:addFiles", null, -1,
+            new List<string> { @"C:\a.png" }, null, "Ctrl+V");
+        Dictionary<string, Value> injected = UiXamlSession.Injected(windowEvent);
+
+        Check.Equal(1, injected["uiFiles"].AsList().Count, "uiFiles 原样");
+        Check.Equal(@"C:\a.png", injected["uiFiles"].AsList()[0].AsText(), "uiFiles 路径");
+        Check.Equal("Ctrl+V", injected["uiKey"].AsText(), "uiKey 原样");
+        Check.Equal("drop", injected["uiKind"].AsText(), "uiKind 原样");
+    }
+
+    private static void SampleHasDropAndPaste()
+    {
+        string? file = FindSample();
+        if (file == null)
+        {
+            Check.Note("没有找到样张，跳过拖入 / 粘贴检查");
+            return;
+        }
+
+        var dto = System.Text.Json.JsonSerializer.Deserialize<LTools.Features.ActionDto>(
+            System.IO.File.ReadAllText(file), LTools.Config.ConfigBundle.Options);
+        ActionProgram? program = dto?.Program;
+        Check.True(program != null, "样张应有动作体");
+        if (program == null) return;
+
+        var ids = program.SubActions.Select(sub => (sub.Id ?? "").Trim()).ToList();
+        Check.True(ids.Contains("addFiles"), "拖入要有 addFiles 子动作");
+        Check.True(ids.Contains("paste"), "Ctrl+V 要有 paste 子动作");
+
+        Step? uiStep = program.Steps.FirstOrDefault(s => s.Unit == "ui.xaml");
+        string xaml = uiStep != null && uiStep.In.TryGetValue("xaml", out StepArg? arg)
+            ? arg.Literal.AsText()
+            : "";
+        Check.Contains(xaml, "lt:Att.Event=\"drop\"");
+        Check.Contains(xaml, "lt:Att.Event=\"keydown\"");
+        Check.Contains(xaml, "sub:addFiles");
+        Check.Contains(xaml, "sub:paste");
+    }
+
+    private static void SampleRotateRuns()
+    {
+        string? file = FindSample();
+        if (file == null)
+        {
+            Check.Note("没有找到样张，跳过旋转检查");
+            return;
+        }
+
+        var dto = System.Text.Json.JsonSerializer.Deserialize<LTools.Features.ActionDto>(
+            System.IO.File.ReadAllText(file), LTools.Config.ConfigBundle.Options);
+        ActionProgram? program = dto?.Program;
+        Check.True(program != null, "样张应有动作体");
+        if (program == null) return;
+
+        string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(),
+            "ltools-rotate-" + Guid.NewGuid().ToString("N")[..8]);
+        System.IO.Directory.CreateDirectory(dir);
+
+        try
+        {
+            string source = System.IO.Path.Combine(dir, "a.png");
+            using (var mat = new OpenCvSharp.Mat(40, 20, OpenCvSharp.MatType.CV_8UC3,
+                       new OpenCvSharp.Scalar(0, 0, 255)))
+            {
+                OpenCvSharp.Cv2.ImWrite(source, mat);
+            }
+
+            var state = new ActionRunState(new ActionRunOptions(), program);
+            Dictionary<string, Value> outputs = new ActionEngine().RunSubActionWithInputs(state, "rotate",
+                new Dictionary<string, Value>
+                {
+                    ["当前图片"] = Value.FromText(source),
+                    ["图片"] = Value.FromList(new[] { Value.FromText(source) }),
+                    ["当前下标"] = Value.FromNumber(0),
+                });
+
+            string rotated = outputs["图片"].AsList()[0].AsText();
+            Check.True(rotated.Length > 0 && rotated != source, "列表项应换成旋转后的文件");
+            Check.Equal(rotated, outputs["当前图片"].AsText(), "当前图片跟着换");
+            Check.Contains(outputs["状态"].AsText(), "已旋转");
+        }
+        finally
+        {
+            try { System.IO.Directory.Delete(dir, recursive: true); } catch { /* 测试临时目录 */ }
+        }
+    }
+
+    private static void SampleCropRuns()
+    {
+        string? file = FindSample();
+        if (file == null)
+        {
+            Check.Note("没有找到样张，跳过裁剪检查");
+            return;
+        }
+
+        var dto = System.Text.Json.JsonSerializer.Deserialize<LTools.Features.ActionDto>(
+            System.IO.File.ReadAllText(file), LTools.Config.ConfigBundle.Options);
+        ActionProgram? program = dto?.Program;
+        Check.True(program != null, "样张应有动作体");
+        if (program == null) return;
+
+        string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(),
+            "ltools-crop-" + Guid.NewGuid().ToString("N")[..8]);
+        System.IO.Directory.CreateDirectory(dir);
+
+        try
+        {
+            string source = System.IO.Path.Combine(dir, "a.png");
+            using (var mat = new OpenCvSharp.Mat(20, 40, OpenCvSharp.MatType.CV_8UC3,
+                       new OpenCvSharp.Scalar(0, 0, 255)))
+            {
+                OpenCvSharp.Cv2.ImWrite(source, mat);
+            }
+
+            var engine = new ActionEngine();
+            var state = new ActionRunState(new ActionRunOptions(), program);
+
+            Dictionary<string, Value> outputs = engine.RunSubActionWithInputs(state, "crop",
+                new Dictionary<string, Value>
+                {
+                    ["当前图片"] = Value.FromText(source),
+                    ["图片"] = Value.FromList(new[] { Value.FromText(source) }),
+                    ["当前下标"] = Value.FromNumber(0),
+                    ["裁剪"] = Value.FromText("0.5,0,0.5,1"),
+                });
+
+            Check.True(outputs["裁剪后"].AsText().Length > 0
+                && System.IO.File.Exists(outputs["裁剪后"].AsText()), "裁剪应产出新文件");
+            Check.Equal(outputs["裁剪后"].AsText(), outputs["图片"].AsList()[0].AsText(), "列表项换成裁剪后的文件");
+            Check.Equal("0,0,1,1", outputs["裁剪"].AsText(), "裁剪后选区复位");
+
+            // 没拖选区：给提示、直接返回，不能把整张图当成裁剪结果。
+            var guardedState = new ActionRunState(new ActionRunOptions(), program);
+            Dictionary<string, Value> guarded = engine.RunSubActionWithInputs(guardedState, "crop",
+                new Dictionary<string, Value>
+                {
+                    ["当前图片"] = Value.FromText(source),
+                    ["图片"] = Value.FromList(new[] { Value.FromText(source) }),
+                    ["当前下标"] = Value.FromNumber(0),
+                    ["裁剪"] = Value.FromText("0,0,1,1"),
+                });
+
+            Check.True(!guarded.TryGetValue("裁剪后", out Value? cropped) || cropped.AsText().Length == 0,
+                "空选区不该产出裁剪文件");
+            Check.Contains(guarded["状态"].AsText(), "拖出裁剪区域");
+        }
+        finally
+        {
+            try { System.IO.Directory.Delete(dir, recursive: true); } catch { /* 测试临时目录 */ }
+        }
+    }
+
+    private static void EventStateFeedsSubAction()
+    {
+        string? file = FindSample();
+        if (file == null)
+        {
+            Check.Note("没有找到样张，跳过事件状态检查");
+            return;
+        }
+
+        var dto = System.Text.Json.JsonSerializer.Deserialize<LTools.Features.ActionDto>(
+            System.IO.File.ReadAllText(file), LTools.Config.ConfigBundle.Options);
+        ActionProgram? program = dto?.Program;
+        Check.True(program != null, "样张应有动作体");
+        if (program == null) return;
+
+        string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(),
+            "ltools-event-" + Guid.NewGuid().ToString("N")[..8]);
+        System.IO.Directory.CreateDirectory(dir);
+
+        try
+        {
+            string source = System.IO.Path.Combine(dir, "a.png");
+            using (var mat = new OpenCvSharp.Mat(20, 40, OpenCvSharp.MatType.CV_8UC3,
+                       new OpenCvSharp.Scalar(0, 0, 255)))
+            {
+                OpenCvSharp.Cv2.ImWrite(source, mat);
+            }
+
+            var engine = new ActionEngine();
+            var runState = new ActionRunState(new ActionRunOptions(), program);
+            var context = new StepContext(engine, runState, new VariableScope(),
+                new Step { Unit = "selftest" });
+
+            var initial = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["裁剪"] = Value.FromText("0,0,1,1"),
+                ["当前图片"] = Value.FromText(source),
+                ["图片"] = Value.FromList(new[] { Value.FromText(source) }),
+                ["当前下标"] = Value.FromNumber(0),
+                ["状态"] = Value.FromText("初始"),
+            };
+
+            var session = new UiXamlSession(context, "selftest-event", "k", initial, "");
+            try
+            {
+                // 宿主里用户拖出选区：事件带整份状态，子动作必须读到这里的 0.5,0,0.5,1，
+                // 而不是会话里开窗时的 0,0,1,1。
+                var eventState = new Dictionary<string, Value>(initial, StringComparer.OrdinalIgnoreCase)
+                {
+                    ["裁剪"] = Value.FromText("0.5,0,0.5,1"),
+                };
+
+                session.Enqueue(new UiWindowEvent("selftest-event", "click", null, "sub:crop",
+                    null, -1, null, eventState));
+                session.Stop();   // 排空队列
+
+                Dictionary<string, Value> after = session.Snapshot();
+                Check.Contains(after["状态"].AsText(), "已按选区",
+                    "子动作应读到事件里的新选区（实际：" + after["状态"].AsText() + "）");
+                Check.Equal("0,0,1,1", after["裁剪"].AsText(), "裁剪后选区复位");
+            }
+            finally
+            {
+                session.Stop();
+            }
+        }
+        finally
+        {
+            try { System.IO.Directory.Delete(dir, recursive: true); } catch { /* 测试临时目录 */ }
+        }
     }
 
     private static void RenamesLocalReferences()

@@ -28,6 +28,11 @@ internal sealed class UiObject : ICustomTypeDescriptor, INotifyPropertyChanged
     private readonly Dictionary<string, string> _names = new(StringComparer.OrdinalIgnoreCase);
     private PropertyDescriptorCollection? _properties;
 
+    /// <summary>模型写入期间（<see cref="SuppressWrites"/>）忽略控件写回的临时值。</summary>
+    private int _suppressWrites;
+
+    private readonly HashSet<string> _suppressedNames = new(StringComparer.OrdinalIgnoreCase);
+
     public UiObject()
     {
     }
@@ -56,6 +61,15 @@ internal sealed class UiObject : ICustomTypeDescriptor, INotifyPropertyChanged
 
         if (!_values.TryGetValue(name, out object? current) || !SameValue(current, value))
         {
+            // 列表原地同步：换掉 UiList 实例会让 ItemsSource 整个重建——缩略图重解码、
+            // 选中项丢失再恢复，还会触发 SelectionChanged 把事件又送回执行器（来回成环）。
+            if (current is UiList target && value is UiList source)
+            {
+                SyncList(target, source);
+                _names[name] = name;
+                return;
+            }
+
             _values[name] = value;
             _names[name] = name;
             _properties = null;
@@ -68,11 +82,86 @@ internal sealed class UiObject : ICustomTypeDescriptor, INotifyPropertyChanged
         }
     }
 
+    /// <summary>把新的列表内容并进现有实例：同下标只换变化项，长度差补删。</summary>
+    private static void SyncList(UiList target, UiList source)
+    {
+        for (int i = 0; i < source.Count; i++)
+        {
+            if (i < target.Count)
+            {
+                if (!Equals(target[i], source[i])) target[i] = source[i];
+            }
+            else
+            {
+                target.Add(source[i]);
+            }
+        }
+
+        while (target.Count > source.Count)
+            target.RemoveAt(target.Count - 1);
+    }
+
     /// <summary>把一份状态合并进来（<c>ui.window.patch</c>）；没出现的键保持原值。</summary>
     public void Merge(IReadOnlyDictionary<string, Value> values)
     {
         foreach (KeyValuePair<string, Value> pair in values)
             Set(pair.Key, UiValueMap.ToClr(pair.Value));
+    }
+
+    /// <summary>
+    /// 写模型期间忽略控件 / 绑定写回来的临时值（典型：换列表项时 Selector 顺手把
+    /// <c>SelectedIndex = -1</c> 写回状态）。作用域结束后把这些键再通知一遍，
+    /// 绑定就会按模型里的值把控件拉回正确状态。
+    /// </summary>
+    internal IDisposable SuppressWrites()
+    {
+        _suppressWrites++;
+        return new WriteScope(this);
+    }
+
+    /// <summary>绑定（<see cref="UiPropertyDescriptor"/>）写回；模型更新期间只记下键名。</summary>
+    internal void SetFromBinding(string name, object? value)
+    {
+        name = (name ?? "").Trim();
+        if (name.Length == 0) return;
+
+        if (_suppressWrites > 0)
+        {
+            _suppressedNames.Add(name);
+            return;
+        }
+
+        Set(name, value);
+    }
+
+    private void ResumeWrites()
+    {
+        if (--_suppressWrites > 0) return;
+        if (_suppressedNames.Count == 0) return;
+
+        string[] names = _suppressedNames.ToArray();
+        _suppressedNames.Clear();
+        _properties = null;
+
+        foreach (string name in names)
+        {
+            if (!_values.ContainsKey(name)) continue;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+        }
+    }
+
+    private sealed class WriteScope : IDisposable
+    {
+        private UiObject? _owner;
+
+        public WriteScope(UiObject owner) => _owner = owner;
+
+        public void Dispose()
+        {
+            UiObject? owner = _owner;
+            _owner = null;
+            owner?.ResumeWrites();
+        }
     }
 
     /// <summary>取当前状态的快照（事件发给执行器用）。</summary>
@@ -151,7 +240,7 @@ internal sealed class UiObject : ICustomTypeDescriptor, INotifyPropertyChanged
 
         public override object? GetValue(object? component) => _owner.Get(Name);
 
-        public override void SetValue(object? component, object? value) => _owner.Set(Name, value);
+        public override void SetValue(object? component, object? value) => _owner.SetFromBinding(Name, value);
 
         public override void ResetValue(object component) { }
 

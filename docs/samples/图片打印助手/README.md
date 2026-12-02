@@ -9,9 +9,11 @@
 2. 在动作编辑器里打开，点「试运行」。
 3. 窗口里：
 
-| 按钮 | 做什么 |
+| 入口 | 做什么 |
 | --- | --- |
 | 添加图片 | `file.select` 选一张图，追加到列表 |
+| 拖进左侧区域 | `drop` → `uiFiles`，`addFiles` 过滤图片后追加 |
+| Ctrl+V | `keydown` → `uiKey`，`paste` 读剪贴板图片（截图 / 复制的图片文件）追加 |
 | 上移 / 下移 | `script.csharp` 交换列表顺序，并更新当前图片 |
 | 旋转 | `image.transform(rotate: 90)`，替换列表里的当前图片 |
 | 裁剪 | `image.crop` 用 `CropBox` 的归一化选区裁剪，替换当前图片 |
@@ -24,10 +26,12 @@
 
 - `program.variables`：窗口状态（`图片` / `当前图片` / `当前下标` / `裁剪` / `状态`）。
 - `program.steps[0]`：`ui.xaml`，`data` 留空 = 所有同名变量带进窗口。
-- `program.subActions[]`：`add` / `select` / `up` / `down` / `rotate` / `crop` / `compose` / `print` / `save`。
+- `program.subActions[]`：`add` / `addFiles` / `paste` / `select` / `up` / `down` / `rotate` / `crop` /
+  `compose` / `print` / `save`。
 
 ## 注意
 
 - 打印用的是**默认打印机**（`image.print` 不弹对话框）；没有打印机时会明确报错。
 - 示例里的图片路径来自 `file.select`，不会随 `.ltact` 打包；界面 XAML 与子动作会随动作保存 / 分享。
-- 窗口里的 `CropBox` 输出的是 0–1 的归一化矩形，`image.crop` 直接吃这个格式。
+- 窗口里的 `CropBox` 输出的是 0–1 的归一化矩形，`image.crop` 直接吃这个格式；
+  要先在图上拖出选区（默认整图时拖里面就是重新框选），没拖就点「裁剪」会提示先选区域。

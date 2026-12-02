@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Threading;
 using System.IO;
 using System.Text.Json;
@@ -39,6 +41,7 @@ internal static class Program
                 <TextBox x:Name="标题框" Text="{Binding 标题, UpdateSourceTrigger=PropertyChanged}"/>
                 <Button x:Name="保存" Content="保存" lt:Att.Action="sub:save" Margin="0,8"/>
                 <ListBox x:Name="列表" Height="90" ItemsSource="{Binding 图片}"
+                         SelectedIndex="{Binding 当前下标}"
                          DisplayMemberPath="name" lt:Att.Action="sub:pick"/>
             </StackPanel>
         </Window>
@@ -75,6 +78,7 @@ internal static class Program
     {
         var state = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase)
         {
+            ["当前下标"] = Value.FromNumber(0),
             ["标题"] = Value.FromText("旧标题"),
             ["图片"] = Value.FromList(new[]
             {
@@ -129,6 +133,34 @@ internal static class Program
             host.Apply(new Dictionary<string, Value> { ["标题"] = Value.FromText("补丁") });
             Pump(80);
             Check("状态补丁写回控件", box.Text == "补丁", box.Text);
+
+            // 回归：「旋转」这种子动作会回发整份状态。列表被换实例 → ItemsSource 重建、
+            // 选中项丢失再恢复 → SelectionChanged 又发回执行器，形成「补丁 → 事件 → 补丁」。
+            object? itemsSource = list.ItemsSource;
+            int appliedEvents = 0;
+            void CountEvent(UiWindowEvent _) => appliedEvents++;
+
+            UiXamlHost.Published += CountEvent;
+            try
+            {
+                host.Apply(new Dictionary<string, Value>
+                {
+                    ["图片"] = Value.FromList(new[]
+                    {
+                        Value.Object(("name", Value.FromText("a2.png"))),
+                        Value.Object(("name", Value.FromText("b.png"))),
+                    }),
+                });
+                Pump(80);
+            }
+            finally
+            {
+                UiXamlHost.Published -= CountEvent;
+            }
+
+            Check("补丁不换列表实例", ReferenceEquals(list.ItemsSource, itemsSource), "ItemsSource 被换掉了");
+            Check("补丁不回发事件", appliedEvents == 0, "补丁期间发了 " + appliedEvents + " 个事件");
+            Check("补丁后选中项还在", list.SelectedIndex == 1, list.SelectedIndex.ToString());
 
             host.Close("用户关闭");
             Pump(80);
@@ -193,12 +225,83 @@ internal static class Program
         {
             host.Show(owner);
             Pump(250);
-
+            SavePng(sampleWindow, "sample-window.png");
             var list = Find<ListBox>(sampleWindow, "图片列表");
             Check("样张图片列表", list?.Items.Count == 2, list?.Items.Count.ToString());
             Check("样张有打印按钮", FindButton(sampleWindow, "打印") != null, "没找到");
+            var crop = FindType<LTools.UiKit.CropBox>(sampleWindow);
+            Check("样张有裁剪框", crop != null, "没找到");
+            if (crop != null)
+            {
+                crop.UpdateLayout();
+                var center = crop.TranslatePoint(
+                    new Point(crop.ActualWidth / 2, crop.ActualHeight / 2), sampleWindow);
+                object? hit = sampleWindow.InputHitTest(center);
+                Check("裁剪框能被鼠标命中",
+                    hit is DependencyObject element
+                    && (ReferenceEquals(element, crop) || crop.IsAncestorOf(element)),
+                    hit?.GetType().Name ?? "没有命中");
+
+                // 拖框 → 状态 → 样张的 crop 子动作 → 补丁回窗口：预览必须换成裁剪文件。
+                crop.Crop = new Rect(0.5, 0, 0.5, 1);
+                Pump(30);
+
+                object context = sampleWindow.DataContext;
+                string cropText = TypeDescriptor.GetProperties(context)["裁剪"]?.GetValue(context) as string ?? "";
+                Check("拖框把选区写回状态", cropText != "0,0,1,1", cropText);
+
+                ActionProgram? program = dto?.Program;
+                Check("样张有动作体", program != null, "没有");
+                if (program != null)
+                {
+                    var engine = new LTools.Core.Actions.ActionEngine();
+                    var runState = new LTools.Core.Actions.ActionRunState(
+                        new LTools.Core.Actions.ActionRunOptions(), program);
+                    Dictionary<string, Value> outputs = engine.RunSubActionWithInputs(runState, "crop",
+                        new Dictionary<string, Value>
+                        {
+                            ["当前图片"] = Value.FromText(@"C:\Windows\Web\Wallpaper\Windows\img0.jpg"),
+                            ["图片"] = Value.FromList(new[]
+                            {
+                                Value.FromText(@"C:\Windows\Web\Wallpaper\Windows\img0.jpg"),
+                            }),
+                            ["当前下标"] = Value.FromNumber(0),
+                            ["裁剪"] = Value.FromText(cropText),
+                        });
+
+                    string cropped = outputs["裁剪后"].AsText();
+                    Check("裁剪产出新文件", cropped.Length > 0 && File.Exists(cropped), cropped);
+
+                    host.Apply(outputs);
+                    Pump(60);
+                    string shown = TypeDescriptor.GetProperties(sampleWindow.DataContext)["当前图片"]
+                        ?.GetValue(sampleWindow.DataContext) as string ?? "";
+                    Check("裁剪后预览换成新文件", shown == cropped, shown);
+                }
+            }
+
             var close = FindButton(sampleWindow, "关闭");
             Check("样张有关闭按钮", close != null, "没找到");
+
+            FrameworkElement? drop = FindByEvent(sampleWindow, "drop");
+            Check("样张有拖入区域", drop != null, "没找到");
+            Check("拖入区域接受文件", drop?.AllowDrop == true, "AllowDrop 没打开");
+            Check("拖入走 sub:addFiles", drop != null && Att.GetAction(drop) == "sub:addFiles",
+                drop == null ? "" : Att.GetAction(drop));
+
+            FrameworkElement? keys = FindByEvent(sampleWindow, "keydown");
+            Check("样张有按键区域", keys != null, "没找到");            PresentationSource? source = PresentationSource.FromVisual(sampleWindow);
+            if (keys != null && source != null)
+            {
+                var keyArgs = new KeyEventArgs(Keyboard.PrimaryDevice, source, Environment.TickCount, Key.V)
+                {
+                    RoutedEvent = Keyboard.KeyDownEvent,
+                };
+                keys.RaiseEvent(keyArgs);
+                Pump(60);
+                Check("按键走 sub:paste", clicked?.Action == "sub:paste", clicked?.Action);
+                Check("按键带来键名", clicked?.Key?.EndsWith("V") == true, clicked?.Key);
+            }
 
             if (close != null)
             {
@@ -238,6 +341,22 @@ internal static class Program
         return null;
     }
 
+    /// <summary>找声明了某个事件的元素（<c>lt:Att.Event</c>）。</summary>
+    private static FrameworkElement? FindByEvent(DependencyObject root, string kind)
+    {
+        if (root is FrameworkElement element
+            && string.Equals(Att.GetEvent(element).Trim(), kind, StringComparison.OrdinalIgnoreCase))
+        {
+            return element;
+        }
+
+        foreach (object? child in LogicalTreeHelper.GetChildren(root))
+            if (child is DependencyObject dependencyObject && FindByEvent(dependencyObject, kind) is { } found)
+                return found;
+
+        return null;
+    }
+
     private static T? Find<T>(DependencyObject root, string name) where T : FrameworkElement
     {
         if (root is T match && match.Name == name) return match;
@@ -247,6 +366,36 @@ internal static class Program
                 return found;
 
         return null;
+    }
+
+    private static T? FindType<T>(DependencyObject root) where T : DependencyObject
+    {
+        if (root is T match) return match;
+
+        for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(root); i++)
+            if (FindType<T>(System.Windows.Media.VisualTreeHelper.GetChild(root, i)) is { } found)
+                return found;
+
+        return null;
+    }
+
+    private static void SavePng(Window window, string name)
+    {
+        if (window.Content is not FrameworkElement content) return;
+        int w = (int)Math.Ceiling(content.ActualWidth);
+        int h = (int)Math.Ceiling(content.ActualHeight);
+        if (w <= 0 || h <= 0) return;
+
+        var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(
+            w, h, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+        bitmap.Render(content);
+
+        string dir = Path.Combine(Path.GetTempPath(), "opencode", "user-ui-smoke");
+        Directory.CreateDirectory(dir);
+        using FileStream stream = File.Create(Path.Combine(dir, name));
+        var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
+        encoder.Save(stream);
     }
 
     private static void Pump(int milliseconds)

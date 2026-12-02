@@ -26,6 +26,9 @@ internal static class UiXamlMethods
 
     /// <summary>执行器 → 宿主：把新状态写回窗口（子动作改了变量）。</summary>
     public const string Patch = "ui.window.patch";
+
+    /// <summary>执行器 → 宿主：窗口事件里的子动作失败了（宿主提示用户，别静默）。</summary>
+    public const string Error = "ui.window.error";
 }
 
 /// <summary>
@@ -46,7 +49,8 @@ internal sealed record UiWindowReply(string Reason, Dictionary<string, Value>? S
 
 /// <summary>
 /// 窗口事件。<see cref="Action"/> 是元素上声明的 DSL（<c>close</c> / <c>sub:slug</c> /
-/// <c>set:key=value</c>）；<see cref="State"/> 是事件发生时的整份状态。
+/// <c>set:key=value</c>）；<see cref="State"/> 是事件发生时的整份状态；
+/// <see cref="Key"/> 只给键盘事件，形如 <c>Ctrl+V</c>。
 /// </summary>
 internal sealed record UiWindowEvent(
     string SessionId,
@@ -56,10 +60,14 @@ internal sealed record UiWindowEvent(
     Value? Value,
     int Index = -1,
     List<string>? Files = null,
-    Dictionary<string, Value>? State = null);
+    Dictionary<string, Value>? State = null,
+    string? Key = null);
 
 /// <summary>状态回写：子动作输出 / <c>set:</c> 之后的新状态。</summary>
 internal sealed record UiWindowPatch(string SessionId, Dictionary<string, Value> State);
+
+/// <summary>窗口事件失败：宿主据此提示用户（不静默丢事件）。</summary>
+internal sealed record UiWindowError(string SessionId, string Message);
 
 /// <summary>关窗请求：按 <see cref="SessionId"/> 或按 <see cref="Key"/> 找窗口（都空 = 关全部）。</summary>
 internal sealed record UiWindowCloseRequest(

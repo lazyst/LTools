@@ -325,17 +325,23 @@ internal static class LinkSuite
         UiWindowEvent? uiEvent = RoundTrip(LinkMessage.Request(27, UiXamlMethods.Event,
             new UiWindowEvent("s1", "click", "保存", "sub:save", Value.FromText("x"), 2,
                 new List<string> { @"C:\a.png" },
-                new Dictionary<string, Value> { ["标题"] = Value.FromText("新") })))
+                new Dictionary<string, Value> { ["标题"] = Value.FromText("新") },
+                "Ctrl+V")))
             .Read<UiWindowEvent>();
         Check.True(uiEvent is { Kind: "click", Control: "保存", Action: "sub:save", Index: 2 },
             "窗口事件：类型 / 控件 / DSL / 下标原样");
         Check.Equal("新", uiEvent?.State?["标题"].AsText(), "窗口事件：整份状态原样");
         Check.Equal(1, uiEvent?.Files?.Count ?? -1, "窗口事件：拖入文件原样");
+        Check.Equal("Ctrl+V", uiEvent?.Key, "窗口事件：按键原样");
 
         UiWindowPatch? patch = RoundTrip(LinkMessage.Request(28, UiXamlMethods.Patch,
             new UiWindowPatch("s1", new Dictionary<string, Value> { ["计数"] = Value.FromNumber(3) })))
             .Read<UiWindowPatch>();
         Check.Equal(3d, patch?.State["计数"].AsNumber() ?? -1, "状态回写原样");
+
+        UiWindowError? uiError = RoundTrip(LinkMessage.Request(281, UiXamlMethods.Error,
+            new UiWindowError("s1", "子动作炸了"))).Read<UiWindowError>();
+        Check.True(uiError is { SessionId: "s1", Message: "子动作炸了" }, "窗口事件失败原样");
 
         UiWindowReply? windowReply = RoundTrip(LinkMessage.Response(
                 LinkMessage.Request(29, UiXamlMethods.Open),

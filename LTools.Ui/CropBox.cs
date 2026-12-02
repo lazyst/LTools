@@ -16,7 +16,7 @@ public class CropBox : Control
 {
     private const double Handle = 10;
 
-    private enum DragMode { None, Create, Move, Left, Right, Top, Bottom, TopLeft, TopRight, BottomLeft, BottomRight }
+    internal enum DragMode { None, Create, Move, Left, Right, Top, Bottom, TopLeft, TopRight, BottomLeft, BottomRight }
 
     private DragMode _mode;
     private Point _start;
@@ -177,7 +177,7 @@ public class CropBox : Control
         if (IsMouseCaptured) ReleaseMouseCapture();
     }
 
-    private static DragMode HitTestCrop(Point point, Rect crop, Rect image)
+    internal static DragMode HitTestCrop(Point point, Rect crop, Rect image)
     {
         bool left = Math.Abs(point.X - crop.Left) <= Handle;
         bool right = Math.Abs(point.X - crop.Right) <= Handle;
@@ -192,7 +192,11 @@ public class CropBox : Control
         if (right) return DragMode.Right;
         if (top) return DragMode.Top;
         if (bottom) return DragMode.Bottom;
-        if (crop.Contains(point)) return DragMode.Move;
+
+        // 整图裁剪没有可移动的余量：点里面也按「重新框选」，否则第一次拖拽永远没反应。
+        if (crop.Contains(point) && (crop.Width < image.Width * 0.999 || crop.Height < image.Height * 0.999))
+            return DragMode.Move;
+
         return DragMode.Create;
     }
 

@@ -39,16 +39,32 @@ internal static class UiXamlHost
         _ => null,
     };
 
-    /// <summary>执行器 → 宿主的单向通知（<c>ui.window.patch</c>）。</summary>
+    /// <summary>执行器 → 宿主的单向通知（<c>ui.window.patch</c> / <c>ui.window.error</c>）。</summary>
     public static void OnEvent(LinkMessage message)
     {
-        if (message.Method != UiXamlMethods.Patch) return;
+        switch (message.Method)
+        {
+            case UiXamlMethods.Patch:
+            {
+                UiWindowPatch? patch = message.Read<UiWindowPatch>();
+                if (patch == null || patch.SessionId.Length == 0) return;
+                if (!BySession.TryGetValue(patch.SessionId, out UiXamlHostWindow? window)) return;
 
-        UiWindowPatch? patch = message.Read<UiWindowPatch>();
-        if (patch == null || patch.SessionId.Length == 0) return;
-        if (!BySession.TryGetValue(patch.SessionId, out UiXamlHostWindow? window)) return;
+                Ui.Post(() => window.Apply(patch.State ?? new Dictionary<string, Value>()));
+                return;
+            }
 
-        Ui.Post(() => window.Apply(patch.State ?? new Dictionary<string, Value>()));
+            case UiXamlMethods.Error:
+            {
+                // 事件子动作失败：用户点了按钮却什么都没发生，只写日志等于静默丢事件。
+                UiWindowError? error = message.Read<UiWindowError>();
+                if (error == null || error.Message.Length == 0) return;
+
+                Ui.Post(() => ToastService.Show(error.Message, "窗口事件失败",
+                    ToastService.LongMs, ToastKind.error));
+                return;
+            }
+        }
     }
 
     /// <summary>宿主 UI 线程上发一条窗口事件给执行器。</summary>

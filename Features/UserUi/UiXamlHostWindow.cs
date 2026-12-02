@@ -32,6 +32,7 @@ internal sealed class UiXamlHostWindow
     private DispatcherTimer? _tick;
     private string _closeReason = "closed";
     private int _closed;
+    private bool _applying;
 
     private readonly TaskCompletionSource<bool> _shown =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -109,7 +110,21 @@ internal sealed class UiXamlHostWindow
     }
 
     /// <summary>把新状态写回窗口（<c>ui.window.patch</c>）。</summary>
-    public void Apply(IReadOnlyDictionary<string, Value> state) => _state.Merge(state);
+    public void Apply(IReadOnlyDictionary<string, Value> state)
+    {
+        // 写模型期间控件会顺势改绑定（清选中、换列表项）：这些不是用户操作，
+        // 既不能回发事件，也不能反过来改模型。
+        _applying = true;
+        try
+        {
+            using (_state.SuppressWrites())
+                _state.Merge(state);
+        }
+        finally
+        {
+            _applying = false;
+        }
+    }
 
     /// <summary>关窗；<paramref name="state"/> 先写回再关。</summary>
     public void Close(string reason, IReadOnlyDictionary<string, Value>? state = null)
@@ -206,11 +221,13 @@ internal sealed class UiXamlHostWindow
                 break;
 
             case "keydown":
-                element.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler((_, _) => Fire("keyDown", element, Att.GetAction(element))), handledEventsToo: true);
+                element.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler((_, e) =>
+                    Fire("keyDown", element, Att.GetAction(element), key: UiKeyText.Describe(e))), handledEventsToo: true);
                 break;
 
             case "keyup":
-                element.AddHandler(UIElement.KeyUpEvent, new KeyEventHandler((_, _) => Fire("keyUp", element, Att.GetAction(element))), handledEventsToo: true);
+                element.AddHandler(UIElement.KeyUpEvent, new KeyEventHandler((_, e) =>
+                    Fire("keyUp", element, Att.GetAction(element), key: UiKeyText.Describe(e))), handledEventsToo: true);
                 break;
 
             case "drop":
@@ -245,10 +262,12 @@ internal sealed class UiXamlHostWindow
         _ => "click",
     };
 
-    private void Fire(string kind, FrameworkElement? element, string? action, List<string>? files = null)
+    private void Fire(string kind, FrameworkElement? element, string? action, List<string>? files = null,
+        string? key = null)
     {
         string text = (action ?? "").Trim();
         if (text.Length == 0 && kind != "tick") return;
+        if (_applying) return;
 
         // 事件前把整扇窗口里「会改值的控件」都写回一次绑定源：TextBox 默认 LostFocus，
         // 但用户点按钮时焦点可能还没挪走；用得到的状态必须是屏幕上的最新值。
@@ -268,7 +287,8 @@ internal sealed class UiXamlHostWindow
             UiValueMap.ToValue(value),
             index,
             files,
-            _state.Snapshot());
+            _state.Snapshot(),
+            key);
 
         UiXamlHost.Publish(request);
     }

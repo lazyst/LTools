@@ -547,7 +547,7 @@ internal static class KnowledgePack
 
 - 文本 / 数字 / 布尔 / 列表 / 对象都能绑；列表元素也是按键取值。
 - 输入框建议 `Text="{Binding 标题, UpdateSourceTrigger=PropertyChanged}"`。
-- 点击 / 选择前会把控件里的值写回状态，所以子动作拿到的是屏幕上的最新值。
+- 点击 / 选择前会把控件里的值写回状态；事件带着整份状态过来，所以子动作拿到的是屏幕上的最新值。
 - 子动作输出新键会自动写回窗口（`ui.window.patch`）。
 
 ## 4. 事件
@@ -566,7 +566,12 @@ internal static class KnowledgePack
   `unchecked` / `valuechanged` / `loaded` / `keydown` / `keyup` / `drop` / `mousewheel`。
 - DSL 一条属性只做一件事：`close`、`close:键`、`sub:子动作`、`set:键=值`。
 - 事件发给子动作的额外输入（子动作声明了才收得到）：`uiControl` / `uiKind` / `uiValue` /
-  `uiIndex` / `uiFiles`。子动作的 `output` 变量合并回窗口状态。
+  `uiIndex` / `uiFiles`（拖入的文件路径）/ `uiKey`（键盘事件，如 `Ctrl+V`）。子动作的 `output` 变量合并回窗口状态。
+- 事件发生时宿主会把**整份窗口状态**一起带来：输入框、`CropBox` 里用户改过的值，子动作直接就能读到。
+- 拖入：给接收区域写 `lt:Att.Event="drop"`，子动作声明 `uiFiles` 就能拿到路径。
+- 快捷键：给窗口写 `lt:Att.Event="keydown"`，子动作用 `uiKey` 判断，比如 `equals Ctrl+V`。
+- 列表的选中项请绑到变量上（`SelectedIndex="{Binding 下标}"`）：补丁原地更新列表，选中靠这个绑定维持。
+- 事件子动作失败会在宿主弹错误提示（带事件名与异常），不会静默。
 
 ## 5. 组件库（xmlns:ui="clr-namespace:LTools.UiKit;assembly=LTools.Ui"）
 

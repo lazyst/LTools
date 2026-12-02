@@ -88,6 +88,13 @@ internal static class UiXamlBridge
         _ = LinkWorker.NotifyAsync(UiXamlMethods.Patch, new UiWindowPatch(sessionId, ToDictionary(state)));
     }
 
+    /// <summary>事件子动作失败：让宿主提示用户，不要只留在日志里。</summary>
+    public static void ReportError(string sessionId, string message)
+    {
+        if (!LinkWorker.IsConnected) return;
+        _ = LinkWorker.NotifyAsync(UiXamlMethods.Error, new UiWindowError(sessionId, message));
+    }
+
     /// <summary>宿主发来的窗口事件（在链路读线程上，只入队，不执行）。</summary>
     public static void HandleHostEvent(LinkMessage message)
     {

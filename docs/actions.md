@@ -79,8 +79,13 @@ StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
   （支持 click / doubleclick / selectionchanged / textchanged / checked / unchecked / valuechanged /
   loaded / keydown / keyup / drop / mousewheel）。
 - DSL 一条属性只做一件事：`close`、`close:key`、`sub:slug`、`set:key=value`。
+- 事件子动作用得到的额外输入（声明了才收得到）：`uiControl` / `uiKind` / `uiValue` / `uiIndex` /
+  `uiFiles`（拖入的文件路径）/ `uiKey`（键盘事件，形如 `Ctrl+V`，修饰键顺序固定 Ctrl→Shift→Alt→Win）。
 - `output` 变量合并回窗口状态并立即 `ui.window.patch`。事件调用会先把窗口里**所有同名变量**带进子动作
   （输入只读、输出合并回去），所以「在事件里改 `图片`」只要把它声明成 `output`，不用再编一对 `图片 / 图片新`。
+- `ui.window.patch` 对列表**原地同步**（不重建 `ItemsSource`），应用期间不回发事件、也不让控件把临时值写回状态；
+  列表项被替换时由绑定的下标把选中拉回去，避免「旋转」这类更新把窗口卷进「补丁 → 选择事件 → 补丁」的回环。
+- 事件子动作失败会在宿主弹错误提示（带事件名与异常），不再只写日志。
 - 链路：执行器 → 宿主 `ui.window.open` / `ui.window.close` / `ui.window.patch`；
   宿主 → 执行器 `ui.window.event` / `ui.window.closed`。宿主没连上时**明确失败**，不降级。
 - 窗口都非模态；停止热键关窗并中止运行。等待窗口期间暂停 30 分钟运行上限（`ActionRunState.PauseDeadline`）。

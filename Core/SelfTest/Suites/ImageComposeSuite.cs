@@ -12,6 +12,40 @@ internal static class ImageComposeSuite
     public static void Register(List<SelfTestCase> cases)
     {
         cases.Add(new SelfTestCase("image", "拼图：纵向 / 网格尺寸", ComposeVertical));
+        cases.Add(new SelfTestCase("image", "裁剪：归一化矩形", CropNormalized));
+    }
+
+    private static void CropNormalized()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "ltools-crop-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(dir);
+
+        try
+        {
+            string source = Path.Combine(dir, "a.png");
+            using (var mat = new Mat(20, 40, MatType.CV_8UC3, new Scalar(0, 0, 255))) Cv2.ImWrite(source, mat);
+
+            string output = Path.Combine(dir, "out.png");
+            var program = new ActionProgram { Id = "crop-test", Name = "裁剪测试" };
+            program.Steps.Add(Step.Of("image.crop")
+                .WithText("image", source)
+                .WithText("crop", "0.5,0,0.5,1")
+                .WithText("target", output)
+                .Output("file", "file")
+                .Output("width", "width")
+                .Output("height", "height"));
+
+            ActionRunResult result = new ActionEngine(StepRegistry.Default).Run(program);
+
+            Check.True(result.Completed, "裁剪应成功：" + result.Error + " / " + result.Exception);
+            Check.True(File.Exists(output), "输出文件应存在");
+            Check.Equal(20d, result.Variables["width"].AsNumber(), "右半宽");
+            Check.Equal(20d, result.Variables["height"].AsNumber(), "高度不变");
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { /* 测试临时目录 */ }
+        }
     }
 
     private static void ComposeVertical()

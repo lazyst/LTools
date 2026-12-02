@@ -39,6 +39,8 @@ internal sealed class UiXamlSession
     private readonly BlockingCollection<UiWindowEvent> _queue = new();
     private readonly Thread _worker;
     private int _stopping;
+    private string _lastError = "";
+    private long _lastErrorAt;
 
     public UiXamlSession(StepContext context, string sessionId, string key,
         IReadOnlyDictionary<string, Value> initial, string tickAction)
@@ -93,18 +95,33 @@ internal sealed class UiXamlSession
 
     private void Loop()
     {
+        // Stop() 只 CompleteAdding：已经入队的事件要跑完（最后一条也可能是用户操作），
+        // 队列空了 GetConsumingEnumerable 自己结束。
         foreach (UiWindowEvent windowEvent in _queue.GetConsumingEnumerable())
         {
-            if (Volatile.Read(ref _stopping) != 0 && _queue.Count == 0) break;
-
             try { Handle(windowEvent); }
             catch (OperationCanceledException) { return; }
             catch (ActionAbortedException) { return; }
             catch (Exception ex)
             {
                 AppLog.Warn("Ui", $"窗口事件「{windowEvent.Kind}」执行失败：{ex.Message}");
+                ReportFailure(windowEvent, ex);
             }
         }
+    }
+
+    /// <summary>把失败送到宿主（定时事件每下都炸时不刷屏：同一条 3 秒内只报一次）。</summary>
+    private void ReportFailure(UiWindowEvent windowEvent, Exception ex)
+    {
+        string message = $"「{windowEvent.Kind}」事件执行失败：{ex.Message}";
+        long now = Environment.TickCount64;
+
+        if (string.Equals(message, _lastError, StringComparison.Ordinal) && now - _lastErrorAt < 3_000)
+            return;
+
+        _lastError = message;
+        _lastErrorAt = now;
+        UiXamlBridge.ReportError(_sessionId, message);
     }
 
     private void Handle(UiWindowEvent windowEvent)
@@ -157,6 +174,15 @@ internal sealed class UiXamlSession
             return;
         }
 
+        // 宿主侧窗口才是用户改值的源头（拖框、输入框、选中项）：事件带的整份状态先并回来，
+        // 否则子动作读到的永远是会话里的旧值（裁剪总拿到 0,0,1,1 就是这个原因）。
+        if (windowEvent.State is { Count: > 0 } eventState)
+        {
+            lock (_gate)
+                foreach (KeyValuePair<string, Value> pair in eventState)
+                    _values[pair.Key] = pair.Value;
+        }
+
         // 事件子动作的「同名变量」全部从窗口状态带入（输入只读、输出合并回去）；
         // 这样在事件里改一个键就不用再编一对「图片 / 图片新」。
         var declared = new HashSet<string>(
@@ -175,12 +201,13 @@ internal sealed class UiXamlSession
             if (declared.Contains(pair.Key)) args[pair.Key] = pair.Value;
 
         Dictionary<string, Value> outputs = _engine.RunSubActionWithInputs(_state, slug, args);
-        if (outputs.Count > 0)
-        {
-            lock (_gate)
-                foreach (KeyValuePair<string, Value> pair in outputs)
-                    _values[pair.Key] = pair.Value;
-        }
+
+        // 没有输出就没有状态变化：别回发整份状态（键盘事件这类高频事件不值得每下都走一遍链路）。
+        if (outputs.Count == 0) return;
+
+        lock (_gate)
+            foreach (KeyValuePair<string, Value> pair in outputs)
+                _values[pair.Key] = pair.Value;
 
         UiXamlBridge.Patch(_sessionId, Snapshot());
     }
@@ -197,12 +224,12 @@ internal sealed class UiXamlSession
         UiXamlBridge.Patch(_sessionId, Snapshot());
     }
 
-    private Dictionary<string, Value> Snapshot()
+    internal Dictionary<string, Value> Snapshot()
     {
         lock (_gate) return new Dictionary<string, Value>(_values, StringComparer.OrdinalIgnoreCase);
     }
 
-    private static Dictionary<string, Value> Injected(UiWindowEvent windowEvent) =>
+    internal static Dictionary<string, Value> Injected(UiWindowEvent windowEvent) =>
         new(StringComparer.OrdinalIgnoreCase)
         {
             ["uiControl"] = Value.FromText(windowEvent.Control ?? ""),
@@ -211,5 +238,6 @@ internal sealed class UiXamlSession
             ["uiIndex"] = Value.FromNumber(windowEvent.Index),
             ["uiFiles"] = Value.FromList(
                 (windowEvent.Files ?? new List<string>()).Select(Value.FromText)),
+            ["uiKey"] = Value.FromText(windowEvent.Key ?? ""),
         };
 }
