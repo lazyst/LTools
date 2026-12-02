@@ -21,6 +21,8 @@
   150–250 ms），30 fps 的快滚也接得住。DLL 不在时自动退回原来的 C# 实现（`ScrollStitch`），
   两条路同一个接口（`IScrollStitch`），日志里会写用的是哪一个。引擎源码由
   `tools/fetch-snow-engine.ps1` 按固定 tag 现编，二进制不进仓库。
+  引擎源码（5 个 crate，逐字节原样）已随仓库放进 `vendor/snow-engine/`，构建只编这一份——
+  上游删库 / 停更 / 闭源都不影响我们，GPL 要求的「对应源码」也随项目一起提供。
 - **LTools 的许可证改为 GPL-3.0-or-later**：上面那个引擎是 GPL-3.0-or-later，与 GPL-2.0 不兼容，
   按你的决定把本项目一起升到 GPL-3.0（`LICENSE` 换成 GPLv3 全文，出处见
   `licenses/SnowShot-NOTICE.txt`）。

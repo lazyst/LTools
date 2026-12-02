@@ -70,8 +70,11 @@ self-contained 解压约 400 MB、zip 约 170 MB、7z 约 112 MB。大头：
 长截图的拼接引擎，GPL-3.0-or-later，出处见 `licenses/SnowShot-NOTICE.txt`），
 许可证与出处见 `licenses/`。
 
-拼接引擎是唯一需要原生编译的依赖：脚本按固定 tag 取 Snow Shot 源码、只编拼接这条 crate 链，
-要求 `git` / `rustup` / `gcc` 在 PATH 上（用 gnu target 是因为不需要 Visual Studio 的 linker）。
+拼接引擎是唯一需要原生编译的依赖：源码就放在 `vendor/snow-engine/`（上游
+`v1.7.1_snow-shot` 的 5 个 crate，逐字节原样，只有两处构建元数据不同），
+`tools/fetch-snow-engine.ps1` 直接编这一份——**上游删库 / 停更都不影响构建**，
+只有拉 crates.io 依赖需要网。要求 `rustup` 与 `gcc` 在 PATH 上（用 gnu target 是因为
+不需要 Visual Studio 的 linker）；升级上游用 `-Tag 新版本 -Upstream`。
 DLL 不在也能构建 / 运行，长截图自动退回 C# 实现，只是快滚时更容易认不出重叠。
 发布包要带上它，`release.yml` 里先跑这个脚本。
 
