@@ -53,6 +53,8 @@
   **不要加 `runs.list` / `runs.stop` 链路命令**。跨进程只有试运行（`run.program` / `run.stop` + 事件）。
 - 截图前收起指示器用 `using var _ = RecordingIndicatorWindow.SuppressForCapture()`；
   「本来在不在显示」看 `CaptureSuppression.WasShowing`。**别用空文本「恢复」**，那会留一条空指示条。
+- 全部运行都在等用户操作（`WaitingForUser`：`ui.xaml` 窗口 / 参数框）时指示器收起；
+  有「正在停止」这类说明时仍显示。多运行混排时，等用户的那行写成「等待操作」。
 - 编辑器「停止」只停试运行（`CancelTrials`），别调 `AutomationRunner.Stop()`（那是停全部 + 清队列）。
 
 ## 7. 交互窗口串行
@@ -62,7 +64,8 @@
 - 排队时标题加「（等前一个输入框）」；等待期间收到 `ui.cancel` 直接给「取消」。
 - 交互窗口一律非模态；停止热键 / 超时要能关窗。
 - `ui.xaml` 的窗口不占这把闸：每扇窗口一个事件队列 + 一个 worker，串行跑事件子动作；
-  `wait` 阻塞的是步骤线程，不是宿主 UI 线程。停止热键先关窗再中止，等待期间暂停 30 分钟运行上限。
+  `wait` 阻塞的是步骤线程，不是宿主 UI 线程。停止热键先关窗再中止；等待期间走
+  `ActionRunState.WaitForUser()`，不计 30 分钟运行上限与慢步骤，运行指示器也收起。
 
 ## 8. 目标窗口
 

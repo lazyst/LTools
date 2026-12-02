@@ -43,6 +43,7 @@ internal static class EngineSuite
         cases.Add(new("engine", "慢步骤报警一次", SlowStepReported));
         cases.Add(new("engine", "同一行慢步骤只报一次", SlowStepOncePerPath));
         cases.Add(new("engine", "快步骤不报警", SlowStepFast));
+        cases.Add(new("engine", "等待用户期间不报慢步骤", UserWaitPausesSlowWatch));
         cases.Add(new("engine", "关掉看门狗不报警", SlowStepOff));
         cases.Add(new("engine", "重试后成功", RetrySucceeds));
         cases.Add(new("engine", "重试用尽按失败策略收尾", RetryExhausted));
@@ -766,6 +767,55 @@ internal static class EngineSuite
 
         Check.True(result.Ok, "快步骤应成功：" + result.Error);
         Check.Equal(0, reports.Count, "20 毫秒的步骤不该报慢");
+    }
+
+    /// <summary>
+    /// 等用户（窗口动作 / 参数框）不是慢步骤：等待期不报；恢复后按实际执行时间算。
+    /// </summary>
+    private static void UserWaitPausesSlowWatch()
+    {
+        // 只看等待期：跑 1.5 秒但整段都在等用户，不该报。
+        var waitingReports = new List<SlowStepInfo>();
+        int waits = 0;
+        var waitUnit = new FakeUnit("test.wait", "等用户", run: (ctx, _) =>
+        {
+            using (ctx.State.WaitForUser()) Thread.Sleep(1500);
+        });
+        var waitingOptions = new ActionRunOptions
+        {
+            SlowStepWarn = TimeSpan.FromMilliseconds(100),
+            OnSlowStep = info => { lock (waitingReports) waitingReports.Add(info); },
+            OnUserWait = value => { if (value) Interlocked.Increment(ref waits); else Interlocked.Decrement(ref waits); },
+        };
+
+        ActionRunResult result = Run(Program(Step.Of("test.wait")),
+            TestRegistry.Create(waitUnit), waitingOptions);
+
+        Check.True(result.Ok, "等用户不应中断运行：" + result.Error);
+        Check.Equal(0, waitingReports.Count, "等待期不计慢步骤");
+        Check.Equal(0, Volatile.Read(ref waits), "等待结束后状态复位");
+
+        // 恢复后再跑 1 秒：报一次，且耗时不含前面等用户的 0.8 秒。
+        var afterReports = new List<SlowStepInfo>();
+        var afterUnit = new FakeUnit("test.wait", "等用户", run: (ctx, _) =>
+        {
+            using (ctx.State.WaitForUser()) Thread.Sleep(800);
+            Thread.Sleep(1000);
+        });
+        var afterOptions = new ActionRunOptions
+        {
+            SlowStepWarn = TimeSpan.FromMilliseconds(100),
+            OnSlowStep = info => { lock (afterReports) afterReports.Add(info); },
+        };
+
+        ActionRunResult after = Run(Program(Step.Of("test.wait")),
+            TestRegistry.Create(afterUnit), afterOptions);
+
+        Check.True(after.Ok, "等待后继续执行应成功：" + after.Error);
+        Check.Equal(1, afterReports.Count, "恢复后跑满阈值应恰好报一次");
+        if (afterReports.Count > 0)
+            Check.True(afterReports[0].Elapsed < TimeSpan.FromMilliseconds(700),
+                "报告耗时不该包含等待用户的 0.8 秒（实际 " + afterReports[0].Elapsed.TotalMilliseconds.ToString("F0") + " ms）");
     }
 
     private static void SlowStepOff()

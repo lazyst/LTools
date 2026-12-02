@@ -88,6 +88,26 @@ internal static class Program
             Pump(200);
             Check("作用域结束后恢复", RecordingIndicatorWindow.IsAutomationShowing);
 
+            // 窗口动作 / 参数框在等用户：屏幕上的窗口就是反馈，别再挂「自动化中」。
+            run.WaitingForUser = true;
+            RecordingIndicatorWindow.ShowAutomation();
+            Pump(200);
+            Check("全部在等用户操作时收起运行指示器", !RecordingIndicatorWindow.IsAutomationShowing);
+
+            run.WaitingForUser = false;
+            RecordingIndicatorWindow.ShowAutomation();
+            Pump(200);
+            Check("恢复执行后指示器回来", RecordingIndicatorWindow.IsAutomationShowing);
+
+            // 「正在停止」这类说明仍要显示（用户按了停止得看见反馈）。
+            run.WaitingForUser = true;
+            RecordingIndicatorWindow.ShowAutomation("正在停止 · 等待当前步骤返回");
+            Pump(200);
+            Check("等用户时仍显示停止提示", RecordingIndicatorWindow.IsAutomationShowing);
+            run.WaitingForUser = false;
+            RecordingIndicatorWindow.ShowAutomation();
+            Pump(100);
+
             // 运行结束：指示器必须自己收起（不靠调用方记得）。
             RunningActions.Remove(run);
             RecordingIndicatorWindow.HideAutomation();

@@ -76,6 +76,12 @@ internal sealed class ActionRunSession
     /// <summary>指示器 / 运行列表显示用（只写一个 int，读不需要锁）。</summary>
     public int Step { get; set; }
 
+    /// <summary>
+    /// 正在等用户操作（窗口开着 / 参数框）：运行指示器不再显示「自动化中」，
+    /// 时间也不计入慢步骤。由 <see cref="ActionRunOptions.OnUserWait"/> 切换。
+    /// </summary>
+    public volatile bool WaitingForUser;
+
     public volatile bool StopRequested;
 
     /// <summary>这次运行自己的失败报告路径（失败时才有）。</summary>

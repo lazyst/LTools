@@ -154,7 +154,17 @@ internal static class AutomationRunner
             // 参数框等到「真正要跑」才问：排队期间动作可能已经被改，排队也不该先弹框。
             if (job.NeedsAsk && !job.DryRun && job.InitialVariables == null)
             {
-                IReadOnlyDictionary<string, Value>? values = AskParameters(session);
+                // 参数框也是「等用户」：别在框后面挂一条「自动化中」。
+                session.WaitingForUser = true;
+                IReadOnlyDictionary<string, Value>? values;
+                try { values = AskParameters(session); }
+                finally
+                {
+                    session.WaitingForUser = false;
+                    try { RecordingIndicatorWindow.ShowAutomation(); }
+                    catch (Exception ex) { AppLog.Debug("Flow", $"更新运行指示器失败：{ex.Message}"); }
+                }
+
                 if (values == null)
                 {
                     result = ActionRunResult.Success(new Dictionary<string, Value>(), 0,
@@ -217,6 +227,12 @@ internal static class AutomationRunner
                     if ((step % 5) == 0) RecordingIndicatorWindow.ShowAutomation();
                 },
                 OnSlowStep = info => ReportSlowStep(session, info, job.Notify, job.SlowStep),
+                OnUserWait = waiting =>
+                {
+                    session.WaitingForUser = waiting;
+                    try { RecordingIndicatorWindow.ShowAutomation(); }
+                    catch (Exception ex) { AppLog.Debug("Flow", $"更新运行指示器失败：{ex.Message}"); }
+                },
             };
 
             result = new ActionEngine(StepRegistry.Default).Run(job.Program, options);
@@ -289,6 +305,7 @@ internal static class AutomationRunner
 
             // 跨步骤「按下 / 抬起」的兜底：只放**自己这一份**按着的键（并发时别放掉别人的）。
             session.Hold.ReleaseAll();
+            session.WaitingForUser = false;
 
             MacroHotkey.UnregisterPlaybackStop();
             RunningActions.Remove(session);
@@ -437,6 +454,9 @@ internal static class AutomationRunner
     private static void ReportSlowStep(ActionRunSession session, SlowStepInfo info, bool notify,
         Action<SlowStepInfo>? forward)
     {
+        // 已经进入「等用户」了（计时器这一拍刚好晚到）：这不是慢，是人在操作。
+        if (session.WaitingForUser) return;
+
         int seconds = Math.Max(1, (int)Math.Round(info.Elapsed.TotalSeconds));
 
         AppLog.Warn("Flow",

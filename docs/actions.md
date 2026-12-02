@@ -32,6 +32,8 @@ StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
 - **预算**：`ActionRunOptions` 的 `MaxSteps`（10 万）、`MaxLoopIterations`（2 万）、`MaxDuration`（30 分钟）。
 - **慢步骤只报告不打断**：默认 30s 一条 warning + 指示器脚注；绝不超时强杀（正在注入键鼠时强杀会失控）。
   带循环 / 轮询的单元必须走 `ctx.Wait` / `ctx.EnterIteration`（停止响应 < 500ms）。
+- **等用户不算执行**：`ui.xaml` 窗口 / 参数框期间走 `ActionRunState.WaitForUser()`，时间不计入慢步骤与运行时长；
+  全部运行都在等用户时，屏幕顶部的运行指示器自动收起。
 - **干跑**（`DryRun`）：只解析参数、跑 `RunsInDryRun` 为真的单元，轨迹记 `skipped`，不注入键鼠、不弹窗、不清运行期截图。
 - **试运行 / 正式运行共用** `AutomationRunner.RunCore`（单次运行状态、停止热键、结果提示、运行历史都在这里收口）。
 
@@ -88,7 +90,8 @@ StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
 - 事件子动作失败会在宿主弹错误提示（带事件名与异常），不再只写日志。
 - 链路：执行器 → 宿主 `ui.window.open` / `ui.window.close` / `ui.window.patch`；
   宿主 → 执行器 `ui.window.event` / `ui.window.closed`。宿主没连上时**明确失败**，不降级。
-- 窗口都非模态；停止热键关窗并中止运行。等待窗口期间暂停 30 分钟运行上限（`ActionRunState.PauseDeadline`）。
+- 窗口都非模态；停止热键关窗并中止运行。等待窗口期间走 `ActionRunState.WaitForUser()`：
+  不计 30 分钟运行上限、不报慢步骤，屏幕顶部的运行指示器收起（用户自己的窗口就是反馈）。
 - XAML 只放行 WPF + `LTools.Features.UserUi` / `LTools.UiKit`（程序集 `LTools.Ui`）：拒绝 `x:Class` / `x:Code` / `x:Static` /
   未知 `clr-namespace`；加载后按程序集再校验一遍可视树。主题资源在解析前注入窗口。
 

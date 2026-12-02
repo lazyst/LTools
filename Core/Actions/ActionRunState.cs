@@ -7,6 +7,7 @@ internal sealed class ActionRunState
     private readonly object _clockGate = new();
     private DateTime _deadline;
     private long _pausedAt;
+    private int _pauseDepth;
     private int _steps;
     private int _iterations;
 
@@ -35,31 +36,92 @@ internal sealed class ActionRunState
 
     public int StepCount => _steps;
 
-    /// <summary>
-    /// 暂停运行时长计时（<c>ui.xaml</c> 等窗口期间）。
-    /// </summary>
-    /// <remarks>
-    /// 单次运行有 30 分钟上限；用户把窗口开着去泡茶不该算进动作自己的时长。
-    /// 暂停期间 <see cref="EnterStep"/> / <see cref="EnterIteration"/> 不判超时，
-    /// 恢复时把暂停时长补回截止时间。可嵌套（记录第一次暂停的时刻）。
-    /// </remarks>
-    public void PauseDeadline()
+    /// <summary>正在等用户操作（<c>ui.xaml</c> 窗口 / 参数框）：这段时间不属于动作的执行时间。</summary>
+    public bool IsWaitingForUser
     {
-        lock (_clockGate)
-        {
-            if (_pausedAt == 0) _pausedAt = Environment.TickCount64;
-        }
+        get { lock (_clockGate) return _pauseDepth > 0; }
     }
 
-    /// <summary>恢复运行时长计时；没暂停过就是 no-op。</summary>
-    public void ResumeDeadline()
+    /// <summary>
+    /// 进入「等用户」阶段：暂停运行时长与慢步骤计时，并通知运行侧（<see cref="ActionRunOptions.OnUserWait"/>）。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 单次运行有 30 分钟上限；用户把窗口开着去泡茶不该算进动作自己的时长，也不该被报成「慢步骤」。
+    /// 暂停期间 <see cref="EnterStep"/> / <see cref="EnterIteration"/> 不判超时；
+    /// 恢复时把暂停时长补回截止时间，并把每个慢步骤帧的起点往后挪同样的时长。
+    /// </para>
+    /// <para>返回的作用域可以嵌套（<c>using</c> 释放）；只有最外层切换才回调。</para>
+    /// </remarks>
+    public IDisposable WaitForUser()
     {
+        bool entered;
         lock (_clockGate)
         {
-            if (_pausedAt == 0) return;
-            long elapsed = Environment.TickCount64 - _pausedAt;
-            _pausedAt = 0;
-            if (elapsed > 0) _deadline = _deadline.AddMilliseconds(elapsed);
+            entered = _pauseDepth++ == 0;
+            if (entered) _pausedAt = Environment.TickCount64;
+        }
+
+        if (entered)
+        {
+            // 记下「此刻已经存在的帧」：恢复时只把这些帧的起点后移，等待期间才开始的事件子动作不挪。
+            lock (_slowLock) _pauseFrameLimit = _frameSeq;
+            NotifyUserWait(true);
+        }
+
+        return new UserWaitScope(this);
+    }
+
+    private void EndUserWait()
+    {
+        long paused = 0;
+        long frameLimit = 0;
+        bool exited;
+        lock (_clockGate)
+        {
+            if (_pauseDepth == 0) return;
+            if (--_pauseDepth > 0) return;
+
+            exited = true;
+            if (_pausedAt != 0)
+            {
+                frameLimit = _pauseFrameLimit;
+                paused = Environment.TickCount64 - _pausedAt;
+                _pausedAt = 0;
+                if (paused > 0) _deadline = _deadline.AddMilliseconds(paused);
+            }
+        }
+
+        if (paused > 0)
+        {
+            lock (_slowLock)
+            {
+                for (int i = 0; i < _slowFrames.Count; i++)
+                    if (_slowFrames[i].Seq <= frameLimit)
+                        _slowFrames[i] = _slowFrames[i] with { Started = _slowFrames[i].Started + paused };
+            }
+        }
+
+        if (exited) NotifyUserWait(false);
+    }
+
+    private void NotifyUserWait(bool waiting)
+    {
+        try { _options.OnUserWait?.Invoke(waiting); }
+        catch { /* 提示失败不该影响运行 */ }
+    }
+
+    private sealed class UserWaitScope : IDisposable
+    {
+        private ActionRunState? _owner;
+
+        public UserWaitScope(ActionRunState owner) => _owner = owner;
+
+        public void Dispose()
+        {
+            ActionRunState? owner = _owner;
+            _owner = null;
+            owner?.EndUserWait();
         }
     }
 
@@ -68,7 +130,7 @@ internal sealed class ActionRunState
     {
         lock (_clockGate)
         {
-            if (_pausedAt != 0) return false;
+            if (_pauseDepth > 0) return false;
             return DateTime.UtcNow > _deadline;
         }
     }
@@ -103,8 +165,11 @@ internal sealed class ActionRunState
     private readonly object _slowLock = new();
     private readonly List<StepFrame> _slowFrames = new();
     private readonly HashSet<string> _slowReported = new(StringComparer.Ordinal);
+    private long _frameSeq;
+    private long _pauseFrameLimit;
 
-    private readonly record struct StepFrame(string Path, string Label, string UnitKey, string UnitName, long Started);
+    private readonly record struct StepFrame(string Path, string Label, string UnitKey, string UnitName,
+        long Started, long Seq);
 
     /// <summary>
     /// 进入一步（用于慢步骤看门狗）；嵌套调用（子动作）只报最里面那一步。
@@ -115,7 +180,8 @@ internal sealed class ActionRunState
         if (_options.OnSlowStep == null || _options.SlowStepWarn <= TimeSpan.Zero) return;
 
         lock (_slowLock)
-            _slowFrames.Add(new StepFrame(path, label, unit.Spec.Key, unit.Spec.Name, Environment.TickCount64));
+            _slowFrames.Add(new StepFrame(path, label, unit.Spec.Key, unit.Spec.Name,
+                Environment.TickCount64, ++_frameSeq));
     }
 
     /// <summary>离开一步。</summary>
@@ -138,6 +204,9 @@ internal sealed class ActionRunState
 
     private void CheckSlowStep()
     {
+        // 等用户的时候不算慢：帧起点在恢复时统一后移，别在这里报「卡住了」。
+        if (IsWaitingForUser) return;
+
         SlowStepInfo info;
         lock (_slowLock)
         {

@@ -103,6 +103,14 @@ public partial class RecordingIndicatorWindow : Window
             return;
         }
 
+        // 全都在等用户操作（窗口动作 / 参数框）：屏幕上的窗口就是反馈，
+        // 再挂一条「自动化中」只会碍眼。有「正在停止」这类说明时仍然显示。
+        if (string.IsNullOrWhiteSpace(note) && AllWaitingForUser())
+        {
+            HideAutomation();
+            return;
+        }
+
         _automation = true;
         _automationNote = note;
         _timer?.Stop();
@@ -229,11 +237,16 @@ public partial class RecordingIndicatorWindow : Window
         foreach (ActionRunSession session in runs.Take(MaxRows))
         {
             bool stopping = session.StopRequested || session.Cts.IsCancellationRequested;
-            string step = session.Step > 0 ? $" · 第 {session.Step} 步" : "";
+            string state = stopping
+                ? " · 正在停止"
+                : session.WaitingForUser
+                    ? " · 等待操作"
+                    : session.Step > 0 ? $" · 第 {session.Step} 步" : "";
+
             rows.Add(new RunRow
             {
                 RunId = session.RunId,
-                Text = session.Label + step + (stopping ? " · 正在停止" : ""),
+                Text = session.Label + state,
             });
         }
 
@@ -244,8 +257,15 @@ public partial class RecordingIndicatorWindow : Window
         MoreText.Text = more > 0 ? $"还有 {more} 个" : "";
 
         AutomationFoot.Text = string.IsNullOrWhiteSpace(_automationNote)
-            ? $"按 {MacroSettings.PlaybackStopHotkeyDisplay} 停止全部 · 运行时鼠标类步骤可能相互影响"
+            ? $"按 {MacroSettings.PlaybackStopHotkeyDisplay} 停止"
             : _automationNote!;
+    }
+
+    /// <summary>所有运行都在等用户操作（窗口 / 参数框）：没有需要展示的自动化进度。</summary>
+    private static bool AllWaitingForUser()
+    {
+        IReadOnlyList<ActionRunSession> runs = RunningActions.Snapshot();
+        return runs.Count > 0 && runs.All(run => run.WaitingForUser);
     }
 
     private void StopRun_Click(object sender, RoutedEventArgs e)

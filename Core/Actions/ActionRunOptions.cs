@@ -86,4 +86,10 @@ public sealed class ActionRunOptions
     /// **不要在这里做重活**，抛出的异常会被引擎吞掉。
     /// </summary>
     public Action<SlowStepInfo>? OnSlowStep { get; init; }
+
+    /// <summary>
+    /// 进入 / 离开「等用户操作」阶段（<c>ui.xaml</c> 窗口、参数框）。
+    /// 运行侧据此把指示器从「自动化中」切成安静态；这段时间也不计入慢步骤与运行时长。
+    /// </summary>
+    public Action<bool>? OnUserWait { get; init; }
 }

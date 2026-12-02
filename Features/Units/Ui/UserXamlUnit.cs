@@ -109,7 +109,8 @@ public sealed class UserXamlUnit : IStepUnit
         var session = new UiXamlSession(ctx, sessionId, key, state, tickAction);
         bool waiting = mode != "show";
 
-        if (waiting) ctx.State.PauseDeadline();
+        // 窗口开着等用户：不计运行时长、不计慢步骤（用户去泡茶也不该报「卡住」）。
+        using IDisposable? userWait = waiting ? ctx.State.WaitForUser() : null;
 
         try
         {
@@ -139,11 +140,7 @@ public sealed class UserXamlUnit : IStepUnit
         }
         finally
         {
-            if (waiting)
-            {
-                session.Stop();
-                ctx.State.ResumeDeadline();
-            }
+            session.Stop();
         }
     }
 
