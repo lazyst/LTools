@@ -18,6 +18,26 @@ public partial class ActionEditorWindow
 
         // 步骤摘要、「调用子动作」的可选列表都按名字读当前程序，重建一次行即可。
         ReloadRows();
+
+        // 子动作页开着：列表跟着刷新；正在编辑的那条被删了就回动作。
+        if (SubListPane.Visibility == Visibility.Visible && _actionProgram != null)
+        {
+            if (_subDef != null && _isLocalSub && !_actionProgram.SubActions.Contains(_subDef))
+            {
+                if (SwitchToAction())
+                {
+                    _switching = true;
+                    try { TargetNav.SelectedIndex = 0; }
+                    finally { _switching = false; }
+                    SetPageChrome(toolbox: true);
+                }
+            }
+            else if (TargetNav.SelectedIndex == 1)
+            {
+                ShowSubPage(local: true);
+            }
+        }
+
         SetStatus($"动作内子动作：{_program.SubActions.Count} 个", hint: true);
     }
 }

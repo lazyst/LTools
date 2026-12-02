@@ -1,10 +1,7 @@
 using System;
 using System.ComponentModel;
-using System.Text;
-using System.Text.Json;
 using System.Windows;
 using System.Windows.Threading;
-using LTools.Config;
 using LTools.Core.Actions;
 
 namespace LTools.Views;
@@ -14,10 +11,10 @@ namespace LTools.Views;
 /// </summary>
 /// <remarks>
 /// <para>
-/// 打开编辑器时记一份内容快照，关闭时（标题栏 ✕ / Esc / 取消）比对：不一样就问一句
-/// 「保存 / 不保存 / 取消」（<see cref="ConfirmDialog.ConfirmDiscard"/>）。
-/// 用快照而不是逐处打脏标记：改动入口很多（名称 / 图标 / 变量表 / 步骤 / 撤销），
-/// 漏一个就会静默丢改动；快照还会自动把「改完又改回来」当成没改。
+/// 打开时记下**模型签名**（名称 / 图标 / 说明 / 变量 / 步骤；动作连动作内子动作一起算），
+/// 关闭时（标题栏 ✕ / Esc / 取消）再比一次：不一样就问「保存 / 不保存 / 取消」
+/// （<see cref="ConfirmDialog.ConfirmDiscard"/>）。比较模型而不是界面：界面只是模型的一个视图，
+/// 换编辑目标、抽屉开关都不该影响「有没有改」。
 /// </para>
 /// <para>
 /// 选「保存」走与「确定」相同的 <see cref="Commit"/>（校验不过就留在编辑器里）。
@@ -27,54 +24,46 @@ namespace LTools.Views;
 /// </remarks>
 public partial class ActionEditorWindow
 {
-    /// <summary>打开时的内容快照（名称 / 图标 / 变量表 / 步骤）；和它一样就是「没改过」。</summary>
-    private string _baseline = "";
+    /// <summary>动作（或独立子动作窗口）打开时的模型签名。</summary>
+    private string _actionBaseline = "";
+
+    private string _subBaseline = "";
 
     /// <summary>已经收进 <see cref="Result"/>（点过确定，或关闭时选了保存）：之后关闭不再追问。</summary>
     private bool _saved;
 
     /// <summary>载入完成后记基线：此刻的样子就是「没改过」。</summary>
-    private void CaptureBaseline() => _baseline = Snapshot();
+    private void CaptureBaseline()
+    {
+        SyncCurrentTarget();   // 先把界面（名称去空格 / 图标默认值）落进模型，再记签名
+        if (_actionProgram != null) _actionBaseline = Signature(_actionProgram);
+        else if (_subDef != null) _subBaseline = Signature(_subDef);
+    }
 
     /// <summary>
     /// 有没有改动。右栏抽屉里真的改过表单才算——
     /// 只是双击打开看一眼（表单内容没变）不算，否则关编辑器时会被白问一句。
-    /// 打开抽屉后表单里的内容还没进 <see cref="_program"/>，所以不能用 <see cref="Snapshot"/> 判断，
-    /// 要看表单自己的 <see cref="StepFormView.HasEdits"/>。
+    /// 打开抽屉后表单里的内容还没进 <see cref="_program"/>，要看表单自己的
+    /// <see cref="StepFormView.HasEdits"/>。
     /// **还没进主栏的新步骤（<c>DrawerKind.add</c>）不算**：它不属于这个动作，
     /// 用户换目标 / 关窗就是不要这一步了。
     /// </summary>
-    private bool IsDirty() =>
-        (_frame?.Kind == DrawerKind.edit && _frame.Form.HasEdits)
-        || !string.Equals(_baseline, Snapshot(), StringComparison.Ordinal);
-
-    /// <summary>
-    /// 当前内容的一份可比较快照。取的就是保存会写进去的东西：
-    /// 名称 / 图标 / 变量表每一行（名字·类型·方向·默认值）/ 步骤树。
-    /// </summary>
-    private string Snapshot()
+    private bool IsDirty()
     {
-        var sb = new StringBuilder();
-        sb.Append(NameBox.Text ?? "").Append('\n');
-        sb.Append(IconPicker.SelectedIcon ?? "").Append('\n');
-        sb.Append(DescriptionBox.Text ?? "").Append('\n');
+        if (_frame?.Kind == DrawerKind.edit && _frame.Form.HasEdits) return true;
 
-        foreach (var row in _variables)
+        SyncCurrentTarget();   // 变量表 / 名称还在界面上，先同步进模型
+
+        if (_actionProgram != null)
         {
-            sb.Append(row.Name.Text ?? "").Append('\u001f')
-                .Append((row.Type.SelectedItem as KindChoice)?.Kind)
-                .Append('\u001f')
-                .Append((row.Direction?.SelectedItem as DirectionChoice)?.Direction)
-                .Append('\u001f')
-                .Append(row.Default.Text ?? "")
-                .Append('\n');
+            if (!string.Equals(_actionBaseline, Signature(_actionProgram), StringComparison.Ordinal))
+                return true;
+
+            return GlobalSubsChanged();
         }
 
-        // 步骤是纯数据（Step 自带 JSON 形状），直接序列化比手写比较稳。
-        sb.Append(JsonSerializer.Serialize(_program.Steps, ConfigBundle.Options));
-        // 动作内子动作也是这份动作的一部分：改了它同样要问「保存」。
-        sb.Append(JsonSerializer.Serialize(_program.SubActions, ConfigBundle.Options));
-        return sb.ToString();
+        return _subDef != null
+            && !string.Equals(_subBaseline, Signature(_subDef), StringComparison.Ordinal);
     }
 
     protected override void OnClosing(CancelEventArgs e)

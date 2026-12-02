@@ -101,6 +101,7 @@ internal static class Program
 
         DrawerSection();
         DrawerNavSection();
+        TargetNavSection();
         DrawerWidthSection();
         DrawerAddSection();
         DrawerConditionSection();
@@ -659,6 +660,77 @@ internal static class Program
             "条件的左值 / 比较方式 / 右值都在");
 
         dialog.Close();
+
+        editor.GetType()
+            .GetField("_saved", Any)?.SetValue(editor, true);   // 关窗不再问「要不要保存」
+        editor.Close();
+    }
+
+    /// <summary>
+    /// 左栏导航：动作单元 / 子动作 / 公共子动作。切到子动作时中间栏要换成那条子动作的步骤，
+    /// 改完切回动作要写回 SubActions（不能把动作的步骤顶掉）。
+    /// </summary>
+    private static void TargetNavSection()
+    {
+        var program = new ActionProgram { Name = "导航动作" };
+        program.Steps.Add(new Step { Unit = "flow.delay", In = { ["ms"] = StepArg.FromNumber(100) } });
+
+        var local = new SubActionDef { Id = "sub-nav001", Name = "本地子动作" };
+        local.Variables.Add(new VariableDef
+        {
+            Key = "x", Type = ValueKind.text, Direction = VariableDirection.local,
+        });
+        local.Steps.Add(new Step { Unit = "ui.toast", In = { ["text"] = StepArg.FromText("hi") } });
+        program.SubActions.Add(local);
+
+        var editor = new ActionEditorWindow("冒烟", new ActionDto { Name = "导航动作", Program = program });
+        editor.Show();
+        editor.UpdateLayout();
+
+        var nav = (ListBox?)Field(editor, "TargetNav");
+        var subs = (ListBox?)Field(editor, "SubActionList");
+        var steps = (ListBox?)Field(editor, "StepList");
+        var header = (TextBlock?)Field(editor, "StepsHeader");
+        var nameBox = (TextBox?)Field(editor, "NameBox");
+
+        Check(nav != null && subs != null && steps != null && header != null && nameBox != null,
+            "导航控件都在");
+        if (nav == null || subs == null || steps == null || header == null || nameBox == null)
+        {
+            editor.Close();
+            return;
+        }
+
+        nav.SelectedIndex = 1;
+        editor.UpdateLayout();
+
+        Check(subs.Items.Count == 1, $"子动作页列出 1 条（实际 {subs.Items.Count}）");
+        Check(nameBox.Text == "导航动作", $"只切列表不换编辑目标（实际「{nameBox.Text}」）");
+
+        subs.SelectedIndex = 0;
+        editor.UpdateLayout();
+        Check(header.Text.Contains("子动作"), $"中间栏标题带子动作（实际「{header.Text}」）");
+        Check(nameBox.Text == "本地子动作", $"点击后名称框切到子动作（实际「{nameBox.Text}」）");
+        Check(steps.Items.Count == local.Steps.Count, "中间栏是子动作的步骤");
+        SavePng(editor, "target-nav.png");
+
+        nameBox.Text = "本地子动作（改）";
+        nav.SelectedIndex = 0;
+        editor.UpdateLayout();
+
+        Check(header.Text == "步骤", $"切回动作标题复原（实际「{header.Text}」）");
+        Check(nameBox.Text == "导航动作", $"名称框切回动作（实际「{nameBox.Text}」）");
+
+        var live = (ActionProgram?)Field(editor, "_program");
+        Check(live != null && live.Steps.Count == 1 && live.Steps[0].Unit == "flow.delay",
+            "动作的步骤没有被子动作顶掉");
+        Check(live != null && live.SubActions.Count == 1 && live.SubActions[0].Name == "本地子动作（改）",
+            $"子动作的改动写回了 SubActions（实际「{live?.SubActions.FirstOrDefault()?.Name}」）");
+
+        nav.SelectedIndex = 2;
+        editor.UpdateLayout();
+        int global = SubActionStore.LoadAll().Count;
+        Check(subs.Items.Count == global, $"公共子动作页列出 {global} 条（实际 {subs.Items.Count}）");
 
         editor.GetType()
             .GetField("_saved", Any)?.SetValue(editor, true);   // 关窗不再问「要不要保存」

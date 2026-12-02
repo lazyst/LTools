@@ -22,6 +22,8 @@
       <HintPath>..\..\bin\Debug\net10.0-windows10.0.19041.0\LTools.dll</HintPath>
       <Private>true</Private>
     </Reference>
+    <!-- 左栏导航用 LTools.UiKit 的 Segmented：主题来自 LTools.Ui，得进 deps 才加载得到。 -->
+    <ProjectReference Include="..\..\LTools.Ui\LTools.Ui.csproj" />
   </ItemGroup>
 
 </Project>

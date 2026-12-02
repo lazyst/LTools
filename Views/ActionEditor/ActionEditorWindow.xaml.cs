@@ -33,11 +33,23 @@ namespace LTools.Views;
 public partial class ActionEditorWindow : Window
 {
     private readonly ActionDto? _draft;
-    private readonly SubActionDef? _subDef;
-    private readonly bool _isSubAction;
-    private readonly bool _isLocalSub;
-    private readonly ActionProgram? _localOwner;
-    private readonly ActionProgram _program;
+
+    /// <summary>当前编辑目标（动作 / 动作内子动作 / 公共子动作）。切换时整套 UI 跟着重建。</summary>
+    private ActionProgram _program;
+
+    /// <summary>动作本体；独立子动作窗口（<see cref="ForSubAction"/> / <see cref="ForLocalSubAction"/>）为 null。</summary>
+    private readonly ActionProgram? _actionProgram;
+
+    /// <summary>当前子动作；动作模式为 null。</summary>
+    private SubActionDef? _subDef;
+
+    /// <summary>当前子动作是动作内的（false = 公共子动作）。</summary>
+    private bool _isLocalSub;
+
+    /// <summary>本地子动作所属的动作（校验 / 试运行解析同动作其他子动作用）。</summary>
+    private ActionProgram? _localOwner;
+
+    private bool _isSubAction => _subDef != null;
     private readonly ObservableCollection<StepRow> _rows = new();
     private readonly List<VariableRowUi> _variables = new();
     private readonly DragVisuals _dragGhost;
@@ -148,7 +160,6 @@ public partial class ActionEditorWindow : Window
         _toolboxSearchDebounce = new SearchDebounce(150, BuildToolbox);
 
         _subDef = subAction;
-        _isSubAction = subAction != null;
         _localOwner = localOwner;
         _isLocalSub = localOwner != null;
 
@@ -187,6 +198,10 @@ public partial class ActionEditorWindow : Window
             _draft.Program = _program;
         }
 
+        // 只有「编辑动作」这扇窗口有导航；独立子动作窗口保持原样（左栏工具箱）。
+        _actionProgram = _isSubAction ? null : _program;
+        TargetNav.Visibility = _actionProgram != null ? Visibility.Visible : Visibility.Collapsed;
+
         // 「方向」两种编辑器都有，但含义不同：子动作是 输入 / 本地 / 输出（子动作的参数与回传），
         // 动作只有 输入 / 本地——输入 = 运行前问你（面板 / 快捷键 / 悬浮都会弹参数框，填过的记住），
         // 输出在动作里没有落点，所以不给这个选项。方向解释挂在每行的下拉上（见 AddVariableRow）。
@@ -208,6 +223,7 @@ public partial class ActionEditorWindow : Window
         }
 
         if (!string.IsNullOrWhiteSpace(title)) Title = title;
+        _baseTitle = Title;
         NameBox.Text = _isSubAction ? _program.Name : _draft!.Name;
         DescriptionBox.Text = _program.Description ?? "";
         string? icon = _isSubAction ? _program.Icon : _draft!.Icon;
@@ -265,6 +281,10 @@ public partial class ActionEditorWindow : Window
             // 自动存盘要在窗口显示之后再问（对话框要宿主窗口），而且让 Show 先返回，打开动作不卡。
             Dispatcher.BeginInvoke(new Action(TryRestoreAutosave), DispatcherPriority.Background);
         };
+
+        // 导航在字段都就绪之后再落选中项（SelectionChanged 会去读 _actionProgram / 各面板）。
+        _navReady = true;
+        if (_actionProgram != null) TargetNav.SelectedIndex = 0;
     }
 
     /// <summary>确定后的动作；取消时为 null。</summary>

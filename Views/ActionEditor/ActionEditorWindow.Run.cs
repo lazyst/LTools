@@ -38,6 +38,10 @@ public partial class ActionEditorWindow
         // 抽屉里还开着一步表单：先按它自己的「确定」收尾（校验不过就留在编辑器里）。
         if (!TryCommitDrawer()) return false;
 
+        // 正在看子动作：先切回动作（子动作内容落回 SubActions），保存的仍是这个动作。
+        if (_subDef != null && _actionProgram != null && !SwitchToAction()) return false;
+        if (!SaveGlobalSubs()) return false;
+
         // 子步骤只属于「如果」/ 循环：别的步骤下面挂着步骤时引擎不会执行它们，
         // 保存前就拦下来（粘贴、导入、手改 JSON 都可能带进来）。
         if (StepBody.FirstProblem(_program.Steps) is string bodyProblem)

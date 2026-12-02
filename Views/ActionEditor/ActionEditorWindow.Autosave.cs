@@ -66,6 +66,8 @@ public partial class ActionEditorWindow
     private void WriteAutosave()
     {
         if (_autosaveId == null) return;
+        // 正在看子动作：_program 不是这份动作，别把子动作当成动作写进自动存盘。
+        if (_subDef != null) return;
         if (_saved || !IsDirty()) return;
 
         EditorAutosave.Write(_autosaveId, CaptureProgram());
