@@ -1,11 +1,14 @@
+using System.Diagnostics;
 using LTools.Core.Actions;
 using LTools.Features.Script;
+using LTools.Features.Units.Script;
 
 namespace LTools.Core.SelfTest;
 
 /// <summary>
-/// C# 脚本层（<c>script.csharp</c>）：声明、语法检查、返回值类型保真、变量读写、
-/// 编译错误行号、停止点。只跑进程内编译 / 求值，不碰键鼠 / 窗口 / 网络 / 用户配置。
+/// C# 脚本层（<c>script.csharp</c> / <c>script.dotnet</c>）：声明、语法检查、返回值类型保真、变量读写、
+/// 编译错误行号、停止点、普通权限宿主协议。只跑进程内编译 / 求值与短命宿主进程，
+/// 不创建窗口、不碰键鼠 / 网络 / 用户配置。
 /// </summary>
 internal static class CSharpSuite
 {
@@ -15,10 +18,21 @@ internal static class CSharpSuite
     {
         cases.Add(new("csharp", "script.csharp 声明完整", Declaration));
         cases.Add(new("csharp", "语法检查：合法 / 非法 / 不执行脚本", CheckSyntax));
+        cases.Add(new("csharp", "引用：Http / WPF / #r / 缺失 / NuGet", References));
+        cases.Add(new("csharp", "内存编译缓存命中", CompileCache));
         cases.Add(new("csharp", "返回值与类型保真", ReturnValues));
+        cases.Add(new("csharp", "await 与 Task 返回值", AsyncValues));
         cases.Add(new("csharp", "变量读写按类型保真", Variables));
+        cases.Add(new("csharp", "ctx：状态 / 日志 / 临时目录 / 子动作边界", Context));
+        cases.Add(new("csharp", "独立 STA 线程", UiThread));
+        cases.Add(new("csharp", "普通权限宿主：变量 / 状态 / STA / 硬超时", Host));
+        cases.Add(new("csharp", "动作单元三种运行方式", UnitModes));
+        cases.Add(new("csharp", "ctx.Call 调当前动作的子动作", SubActionCall));
+        cases.Add(new("csharp", "script.dotnet 参数拆分", DotNetArguments));
+        cases.Add(new("csharp", "script.dotnet 语法检查跳过 #: 指令", DotNetCheck));
         cases.Add(new("csharp", "编译错误带用户行号", CompileErrors));
         cases.Add(new("csharp", "停止点响应取消", StopPoint));
+        cases.Add(new("csharp", "编译耗时提示（不验收）", Timing));
     }
 
     private static CSharpRunResult Run(string code, CancellationToken token = default) =>
@@ -39,6 +53,14 @@ internal static class CSharpSuite
 
         InputSpec timeout = spec.Inputs.Single(i => i.Key == "timeoutMs");
         Check.False(timeout.Advanced, "timeoutMs 必须是可见参数");
+
+        InputSpec permission = spec.Inputs.Single(i => i.Key == "permission");
+        Check.Equal("inherit", permission.Default?.AsText(), "默认继承权限");
+        Check.True(permission.Options?.Contains("normal") == true, "有普通权限选项");
+
+        InputSpec thread = spec.Inputs.Single(i => i.Key == "thread");
+        Check.Equal("background", thread.Default?.AsText(), "默认后台线程");
+        Check.True(spec.Inputs.Single(i => i.Key == "references").Advanced, "引用收进高级参数");
 
         Check.True(spec.Outputs.Any(o => o.Key == "value"), "声明 value 输出");
         Check.True(spec.Outputs.Any(o => o.Key == "stdout"), "声明 stdout 输出");
@@ -80,6 +102,267 @@ internal static class CSharpSuite
         Check.Equal(2, list.Value.Items.Count, "列表项数保真");
     }
 
+    private static void References()
+    {
+        CSharpRunResult http = Run(
+            "var client = new System.Net.Http.HttpClient(); return client.GetType().Name;");
+        Check.Equal("HttpClient", http.Value.AsText(), "按需补 System.Net.Http");
+
+        CSharpCheckResult wpf = CSharpRunner.Check(
+            "using System.Windows; return typeof(Window).Name;", uiThread: true);
+        Check.True(wpf.Ok, "WPF 引用应能编译：" + wpf.Message);
+
+        string xml = typeof(System.Xml.Linq.XElement).Assembly.Location.Replace('\\', '/');
+        CSharpRunResult reference = Run(
+            $"#r \"{xml}\"\nreturn new System.Xml.Linq.XElement(\"a\").Name.LocalName;");
+        Check.Equal("a", reference.Value.AsText(), "#r 应加载本地 DLL");
+
+        CSharpCheckResult missing = CSharpRunner.Check("#r \"Z:/nope/missing.dll\"\nreturn 1;");
+        Check.Contains(missing.Message, "引用不存在", "缺失引用要报路径");
+
+        CSharpCheckResult nuget = CSharpRunner.Check("#r \"nuget:Newtonsoft.Json\"\nreturn 1;");
+        Check.Contains(nuget.Message, "NuGet", "进程内 NuGet 要明确拒绝");
+    }
+
+    private static void CompileCache()
+    {
+        ScriptCompiler.ResetCacheForTests();
+        Run("return 11;");
+        Run("return 11;");
+        Check.Equal(1, ScriptCompiler.CompileCount, "同一段代码第二次运行不应再编译");
+    }
+
+    private static void AsyncValues()
+    {
+        CSharpRunResult awaited = Run("return await System.Threading.Tasks.Task.FromResult(7);");
+        Check.Equal(7d, awaited.Value.AsNumber(), "top-level await 返回值");
+
+        CSharpRunResult task = Run("return System.Threading.Tasks.Task.FromResult(8);");
+        Check.Equal(8d, task.Value.AsNumber(), "返回 Task<T> 时宿主等待并取值");
+    }
+
+    private static void Context()
+    {
+        var scope = new VariableScope();
+        var services = new MemoryScriptServices(Path.GetTempPath());
+        CSharpRunResult result = CSharpRunner.RunCore(new ScriptExecution
+        {
+            Code = "ctx.StateSetText(\"k\", \"v\"); ctx.Vars.SetText(\"a\", \"b\");"
+                   + " ctx.Log(\"ctx test\");"
+                   + " return ctx.StateGet(\"k\").AsText() + \"/\" + vars.Text(\"a\")"
+                   + " + \"/\" + (System.IO.Directory.Exists(ctx.TempDir) ? \"dir\" : \"nodir\");",
+            Variables = new ScopeVariableStore(scope),
+            Services = services,
+            TimeoutMs = 10_000,
+        });
+        Check.Equal("v/b/dir", result.Value.AsText(), "ctx 状态 / 变量 / 临时目录");
+
+        CSharpRunResult call = CSharpRunner.RunCore(new ScriptExecution
+        {
+            Code = "return ctx.Call(\"nope\", new { x = 1 }).Count;",
+            Variables = new ScopeVariableStore(new VariableScope()),
+            Services = services,
+            TimeoutMs = 10_000,
+        });
+        Check.Contains(call.Error ?? "", "没有动作引擎", "没有引擎时 ctx.Call 要明确拒绝");
+    }
+
+    private static void UiThread()
+    {
+        ScriptThreadResult<bool> run = ScriptThread.Run(
+            () => Task.FromResult(
+                Thread.CurrentThread.GetApartmentState() == ApartmentState.STA),
+            5_000, default);
+        Check.False(run.TimedOut, "STA 线程不应超时");
+        Check.False(run.Cancelled, "STA 线程不应被取消");
+        Check.True(run.Value, "脚本线程必须是 STA");
+    }
+
+    private static void Host()
+    {
+        try
+        {
+            HostCore();
+        }
+        catch (Exception ex)
+        {
+            throw new Exception("宿主用例失败：" + ex);
+        }
+    }
+
+    private static void HostCore()
+    {
+        string token = Guid.NewGuid().ToString("N");
+        var scope = new VariableScope();
+        scope.Set("input", Value.FromText("x"));
+        var services = new MemoryScriptServices(Path.GetTempPath());
+
+        using (var client = ScriptHostClient.Start(token, services, default, deElevate: false))
+        {
+            CSharpRunResult result = client.RunScript(
+                "vars.SetText(\"output\", vars.Text(\"input\") + \"!\");"
+                + " ctx.StateSetText(\"s\", \"1\");"
+                + " return vars.Text(\"output\");",
+                Array.Empty<string>(), null, null, false, 15_000, scope, default);
+            Check.Equal("x!", result.Value.AsText(), "宿主变量往返");
+            Check.True(scope.TryGet("output", out Value output), "变量应写回作用域");
+            Check.Equal("x!", output.AsText(), "写回的变量值");
+            Check.True(result.Error == null, "宿主执行不应失败：" + result.Error);
+        }
+
+        using (var client = ScriptHostClient.Start(
+                   Guid.NewGuid().ToString("N"), services, default, deElevate: false))
+        {
+            CSharpRunResult result = client.RunScript(
+                "return System.Threading.Thread.CurrentThread.GetApartmentState().ToString();",
+                Array.Empty<string>(), null, null, true, 15_000, new VariableScope(), default);
+            Check.Equal("STA", result.Value.AsText(), "宿主 UI 线程必须是 STA");
+        }
+
+        using (var client = ScriptHostClient.Start(
+                   Guid.NewGuid().ToString("N"), services, default, deElevate: false))
+        {
+            CSharpRunResult result = client.RunScript(
+                "return ctx.Call(\"x\", null).Count;", Array.Empty<string>(), null, null, false,
+                10_000, new VariableScope(), default);
+            Check.Contains(result.Error ?? "", "不支持 ctx.Call", "普通权限模式要拒绝 ctx.Call");
+        }
+
+        using (var client = ScriptHostClient.Start(
+                   Guid.NewGuid().ToString("N"), services, default, deElevate: false))
+        {
+            CSharpRunResult result = client.RunScript(
+                "while (true) { }", Array.Empty<string>(), null, null, false, 1_000,
+                new VariableScope(), default);
+            Check.True(result.TimedOut, "普通权限模式超时必须硬杀");
+        }
+    }
+
+    private static void UnitModes()
+    {
+        var unit = new CSharpScriptUnit();
+
+        var inheritScope = new VariableScope();
+        StepContext inherit = Context(inheritScope);
+        unit.Execute(inherit, Args(
+            ("code", "vars.SetText(\"a\", \"1\"); return 1;"),
+            ("permission", "inherit")));
+        Check.Equal("inherit", TextOf(inheritScope, "mode"), "inherit 模式");
+        Check.Equal("1", TextOf(inheritScope, "a"), "inherit 写变量");
+        Check.True(BoolOf(inheritScope, "ok"), "inherit 成功");
+
+        var normalScope = new VariableScope();
+        StepContext normal = Context(normalScope);
+        unit.Execute(normal, Args(
+            ("code", "vars.SetText(\"b\", \"2\"); return 3;"),
+            ("permission", "normal")));
+        Check.Equal("normal", TextOf(normalScope, "mode"), "normal 模式");
+        Check.Equal("2", TextOf(normalScope, "b"), "normal 写变量");
+        Check.Equal(3d, normalScope.TryGet("value", out Value value) ? value.AsNumber() : -1,
+            "normal 返回值");
+        Check.True(BoolOf(normalScope, "ok"), "normal 成功");
+
+        var uiScope = new VariableScope();
+        StepContext ui = Context(uiScope);
+        unit.Execute(ui, Args(
+            ("code", "return System.Threading.Thread.CurrentThread.GetApartmentState().ToString();"),
+            ("permission", "normal"),
+            ("thread", "ui")));
+        Check.Equal("STA", TextOf(uiScope, "value"), "normal + ui 是 STA");
+        Check.Equal("ui", TextOf(uiScope, "mode"), "ui 模式");
+
+        var badScope = new VariableScope();
+        StepContext bad = Context(badScope);
+        bool rejected = false;
+        try
+        {
+            unit.Execute(bad, Args(
+                ("code", "return 1;"),
+                ("permission", "inherit"),
+                ("thread", "ui")));
+        }
+        catch (ActionException ex) when (ex.Kind == ActionErrorKind.precondition)
+        {
+            rejected = true;
+        }
+
+        Check.True(rejected, "inherit + ui 必须被拒绝");
+    }
+
+    private static void DotNetArguments()
+    {
+        List<string> args = DotNetScriptUnit.SplitArguments("--name \"hello world\" plain");
+        Check.Equal(3, args.Count, "参数个数");
+        Check.Equal("--name", args[0], "第一个参数");
+        Check.Equal("hello world", args[1], "引号里的空格保留");
+        Check.Equal("plain", args[2], "普通参数");
+        Check.Equal(0, DotNetScriptUnit.SplitArguments("   ").Count, "空白 = 无参数");
+    }
+
+    private static void DotNetCheck()
+    {
+        Check.Equal(CodeCheckKind.csharpFile, CodeCheck.KindOf("script.dotnet"),
+            "script.dotnet 走文件应用检查");
+        ScriptCheckResult result = CodeCheck.Run(
+            CodeCheckKind.csharpFile,
+            "#:property TargetFramework=net10.0-windows\n#:package Foo@1.2.3\nreturn 1;");
+        Check.True(result.Ok, "#: 指令不应让 Roslyn 语法检查失败：" + result.Message);
+    }
+
+    private static void SubActionCall()
+    {
+        var program = new ActionProgram { Id = "selftest" };
+        var sub = new SubActionDef { Id = "echo", Name = "echo" };
+        sub.Variables.Add(new VariableDef { Key = "who", Direction = VariableDirection.input });
+        sub.Variables.Add(new VariableDef { Key = "text", Direction = VariableDirection.output });
+        var set = new Step { Unit = "flow.set" };
+        set.In["name"] = StepArg.FromText("text");
+        set.In["value"] = StepArg.FromText("hi ${who}");
+        sub.Steps.Add(set);
+        program.SubActions.Add(sub);
+
+        var scope = new VariableScope();
+        StepContext ctx = Context(scope, program);
+        new CSharpScriptUnit().Execute(ctx, Args(
+            ("permission", "inherit"),
+            ("code", "return ctx.Call(\"echo\", new { who = \"LTools\" })[\"text\"].AsText();")));
+
+        Check.Equal("hi LTools", TextOf(scope, "value"), "ctx.Call 子动作输出");
+        Check.True(BoolOf(scope, "ok"), "ctx.Call 成功");
+    }
+
+    private static StepContext Context(VariableScope scope, ActionProgram? program = null)
+    {
+        program ??= new ActionProgram { Id = "selftest" };
+        var state = new ActionRunState(new ActionRunOptions(), program);
+        var outputs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["mode"] = "mode",
+            ["ok"] = "ok",
+            ["value"] = "value",
+            ["text"] = "text",
+        };
+        return new StepContext(new ActionEngine(), state, scope,
+            new Step { Unit = "script.csharp" }, outputs,
+            (key, value) =>
+            {
+                if (outputs.TryGetValue(key, out string? name)) scope.Set(name, value);
+            });
+    }
+
+    private static StepArgs Args(params (string Key, string Value)[] pairs)
+    {
+        var values = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase);
+        foreach ((string key, string value) in pairs) values[key] = Value.FromText(value);
+        return new StepArgs(values, values.Keys);
+    }
+
+    private static string TextOf(VariableScope scope, string key) =>
+        scope.TryGet(key, out Value value) ? value.AsText() : "";
+
+    private static bool BoolOf(VariableScope scope, string key) =>
+        scope.TryGet(key, out Value value) && value.AsBool();
+
     private static void CompileErrors()
     {
         CSharpRunResult result = Run("int a = 1;\nint b = ;");
@@ -93,5 +376,20 @@ internal static class CSharpSuite
         cts.Cancel();
         CSharpRunResult result = Run("vars.CheckStop(); return 1;", cts.Token);
         Check.True(result.Cancelled, "vars.CheckStop 应把停止转成中止而不是失败");
+    }
+
+    private static void Timing()
+    {
+        ScriptCompiler.ResetCacheForTests();
+        var watch = Stopwatch.StartNew();
+        Run("return 42;");
+        long cold = watch.ElapsedMilliseconds;
+        watch.Restart();
+        Run("return 42;");
+        long warm = watch.ElapsedMilliseconds;
+        watch.Restart();
+        for (int i = 0; i < 100; i++) Run("return 42;");
+        long hundred = watch.ElapsedMilliseconds;
+        Check.Note($"C# 编译：冷 {cold} ms / 进程内缓存后 {warm} ms / 100 次 {hundred} ms");
     }
 }

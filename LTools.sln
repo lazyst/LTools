@@ -9,6 +9,10 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "UiHost", "UiHost\UiHost.csp
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LTools.Ui", "LTools.Ui\LTools.Ui.csproj", "{516A726C-12A9-4EC9-86F9-38037D05F58D}"
 EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "ScriptHost", "ScriptHost", "{3C4FCE86-20A0-3C6E-EB25-20A70C298191}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LTools.ScriptHost", "ScriptHost\LTools.ScriptHost.csproj", "{4671150B-67BC-4AF4-8B0C-198F44A798ED}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -55,8 +59,23 @@ Global
 		{516A726C-12A9-4EC9-86F9-38037D05F58D}.Release|x64.Build.0 = Release|Any CPU
 		{516A726C-12A9-4EC9-86F9-38037D05F58D}.Release|x86.ActiveCfg = Release|Any CPU
 		{516A726C-12A9-4EC9-86F9-38037D05F58D}.Release|x86.Build.0 = Release|Any CPU
+		{4671150B-67BC-4AF4-8B0C-198F44A798ED}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{4671150B-67BC-4AF4-8B0C-198F44A798ED}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{4671150B-67BC-4AF4-8B0C-198F44A798ED}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{4671150B-67BC-4AF4-8B0C-198F44A798ED}.Debug|x64.Build.0 = Debug|Any CPU
+		{4671150B-67BC-4AF4-8B0C-198F44A798ED}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{4671150B-67BC-4AF4-8B0C-198F44A798ED}.Debug|x86.Build.0 = Debug|Any CPU
+		{4671150B-67BC-4AF4-8B0C-198F44A798ED}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{4671150B-67BC-4AF4-8B0C-198F44A798ED}.Release|Any CPU.Build.0 = Release|Any CPU
+		{4671150B-67BC-4AF4-8B0C-198F44A798ED}.Release|x64.ActiveCfg = Release|Any CPU
+		{4671150B-67BC-4AF4-8B0C-198F44A798ED}.Release|x64.Build.0 = Release|Any CPU
+		{4671150B-67BC-4AF4-8B0C-198F44A798ED}.Release|x86.ActiveCfg = Release|Any CPU
+		{4671150B-67BC-4AF4-8B0C-198F44A798ED}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{4671150B-67BC-4AF4-8B0C-198F44A798ED} = {3C4FCE86-20A0-3C6E-EB25-20A70C298191}
 	EndGlobalSection
 EndGlobal

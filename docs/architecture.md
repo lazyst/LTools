@@ -1,6 +1,6 @@
 # 架构
 
-一句话：**提权执行器 `LTools.exe` 负责钩子、注入、动作运行与数据属主；普通权限 `UiHost.exe` 负责全部窗口与交互，两边用命名管道通信。**
+一句话：**提权执行器 `LTools.exe` 负责钩子、注入、动作运行与数据属主；普通权限 `UiHost.exe` 负责全部窗口与交互，`LTools.ScriptHost.exe` 按需跑普通权限脚本，三方用命名管道通信。**
 窗口放在普通权限进程，是因为主程序 `requireAdministrator`，UIPI 会拦掉资源管理器拖进提权窗口的拖放。
 
 ## 1. 进程
@@ -9,6 +9,7 @@
 | --- | --- | --- |
 | `LTools.exe` | `requireAdministrator` | 单实例、托盘、键鼠钩子、动作引擎、宏录制/回放、自动触发、MCP 服务、数据写入 |
 | `UiHost.exe` | `asInvoker` | 面板、设置、速记、截图 Pro、动作编辑器、辅助工具、共享窗口、运行指示器以外的全部窗口 |
+| `LTools.ScriptHost.exe` | `asInvoker` | `script.csharp` 的普通权限模式（可带 STA/UI 线程）与 `script.dotnet` 的普通权限子进程 |
 
 - 拉起宿主只有一条路：`Core/UiHostProcess.Start()` → `Native/ShellToken`（复制 Explorer 的非提权令牌 +
   `CreateProcessWithTokenW`）。`ShellToken` 失败才退回 `explorer.exe`；**别改直接 `CreateProcess`**（会继承高完整性令牌，拖放又坏）。
@@ -16,6 +17,9 @@
   宿主 400ms 轮询、执行完删除）。**不要加第二套意图 IPC**。
 - `UiHost.exe` 必须和 `LTools.exe` 同目录：开发构建由 `UiHost.csproj` 的 `CopyToAppFolder` 拷贝，
   发布由 `LTools.csproj` 的 `PublishUiHost` 带上。
+- `LTools.ScriptHost.exe` 同样必须同目录：开发由 `ScriptHost` 的 `CopyToAppFolder` 拷贝，发布由
+  `PublishScriptHost` 带上。它由 `Native/ShellToken` 用 Explorer 令牌启动，管道由宿主创建，
+  父进程连接；句柄绑在 Job Object 上，LTools 退出时不留下孤儿。
 - 宿主的 `ProjectReference` **不能加 `Private=false`**：主题按 `pack://application:,,,/LTools;component/Themes/Modern.xaml`
   加载，程序集不在 deps.json 里会启动即崩。
 

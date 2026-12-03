@@ -211,6 +211,16 @@ dotnet run                                # 4 条断言 + PNG，约 1 秒
 改组件模板 / 主题 token 后肉眼看一眼；同时回归 `Segmented` 每段等宽并铺满整条、
 不带 `Style` 的 `Button` 必须走主题（透明底，不是 WPF 默认灰）。
 
+### `ScriptSmoke`（C# 脚本：普通权限宿主 / WPF 窗口 / dotnet 文件应用）
+
+```powershell
+cd tests\ScriptSmoke
+dotnet run                                # 4 条，约 5–10 秒
+```
+
+先构建产品（`dotnet build -p:NoWin32Manifest=true`），冒烟会把 `LTools.ScriptHost.exe` 拷到自己的输出目录。
+需要管理员：普通权限用例要真的用 Explorer 令牌启动宿主；非管理员只跑 `script.dotnet` 的 inherit 分支。
+
 ### `IndicatorSmoke`（运行指示器：没有运行时收起 / 恢复不留空条）
 
 ```powershell

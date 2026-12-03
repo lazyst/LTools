@@ -4,24 +4,44 @@ using LTools.Features.Script;
 namespace LTools.Features.Units.Script;
 
 /// <summary>
-/// 运行 C# 脚本（<c>script.csharp</c>）。进程内 Roslyn，与 <see cref="AhkScriptUnit"/> 并存。
+/// 运行 C# 脚本（<c>script.csharp</c>）。默认在 LTools 进程内跑；可选普通权限独立进程。
 /// </summary>
 /// <remarks>
 /// <para>
 /// 脚本通过 globals 的 <c>vars</c> 与流程交互：<c>vars.Text / Number / Flag / Get</c> 读变量、
 /// <c>vars.SetText / SetNumber / SetFlag / SetList / Set</c> 写回变量（类型保真）、
 /// <c>vars.Print</c> 写输出、<c>vars.CheckStop()</c> 响应停止热键。
-/// 最后一行表达式或 <c>return</c> 的值成为输出 <c>value</c>。
+/// 上下文 <c>ctx</c> 提供状态、子动作、日志、资源根与临时目录。
 /// </para>
 /// <para>
 /// 失败语义与其它步骤一致：编译 / 运行错误抛 <see cref="ActionException"/>（编译错误带用户行号），
 /// 超时按 <see cref="ActionErrors.Timeout"/> 标性质，停止抛 <see cref="ActionAbortedException"/>
 /// （不是失败），统一走提示 / 轨迹链。
 /// </para>
+/// <para>
+/// UI 线程只能在普通权限宿主里开：LTools.exe 是提权进程，脚本窗口留在那里会得到提权窗口，
+/// 资源管理器拖放和 UiHost 自动化都会失效。
+/// </para>
 /// </remarks>
 public sealed class CSharpScriptUnit : IStepUnit
 {
     private const int DefaultTimeoutMs = 60_000;
+
+    private static readonly string[] Permissions = { "inherit", "normal" };
+
+    private static readonly Dictionary<string, string> PermissionLabels = new(StringComparer.Ordinal)
+    {
+        ["inherit"] = "继承 LTools（管理员）",
+        ["normal"] = "普通权限（独立进程）",
+    };
+
+    private static readonly string[] Threads = { "background", "ui" };
+
+    private static readonly Dictionary<string, string> ThreadLabels = new(StringComparer.Ordinal)
+    {
+        ["background"] = "后台线程",
+        ["ui"] = "UI 线程（STA，仅普通权限）",
+    };
 
     public UnitSpec Spec { get; } = new()
     {
@@ -29,17 +49,26 @@ public sealed class CSharpScriptUnit : IStepUnit
         Name = "C# 脚本",
         Category = "脚本",
         Icon = "script",
-        Description = "运行 C# 脚本；vars 读 / 写变量、vars.Print 输出、vars.CheckStop 响应停止热键",
+        Description = "运行 C# 脚本；vars 读写变量，ctx 提供状态 / 子动作 / 日志；可选普通权限独立进程",
         Kind = UnitKind.action,
         DryRun = false,
         Inputs = new[]
         {
             new InputSpec("code", "代码", ValueKind.text, InputEditor.code,
                 Required: true, Raw: true,
-                Description: "C# 脚本；最后一行表达式或 return 的值成为输出 value。vars.Text(\"名\") 读变量、vars.SetText(\"名\", 值) 写回"),
+                Description: "C# 脚本；最后一行表达式或 return 的值成为输出 value。vars.Text(\"名\") 读变量、vars.SetText(\"名\", 值) 写回；ctx.StateSet / ctx.Call 见文档"),
+            new InputSpec("permission", "权限", ValueKind.text, InputEditor.enumList,
+                Default: Value.FromText("inherit"), Options: Permissions, Labels: PermissionLabels,
+                Description: "继承 LTools：在管理员进程内跑，能调子动作、能操作提权窗口；普通权限：独立进程，可硬超时，不能操作提权窗口"),
+            new InputSpec("thread", "线程", ValueKind.text, InputEditor.enumList,
+                Default: Value.FromText("background"), Options: Threads, Labels: ThreadLabels,
+                Description: "后台线程：普通脚本；UI 线程：能创建 WPF 窗口（需要 STA），只能配「普通权限」"),
+            new InputSpec("references", "引用", ValueKind.text, InputEditor.multiline,
+                Advanced: true,
+                Description: "每行一个 DLL 路径（相对动作 files/）；代码里也可以写 #r \"路径\"。不支持 NuGet，需 NuGet 用「C# 文件应用」"),
             new InputSpec("timeoutMs", "超时毫秒", ValueKind.number, InputEditor.number,
                 Default: Value.FromNumber(DefaultTimeoutMs),
-                Description: "0 / -1 = 不限制；其余夹到 1–600000 毫秒。纯 CPU 紧密循环无法强制中断（脚本里用 vars.CheckStop）"),
+                Description: "0 / -1 = 不限制；其余夹到 1–600000 毫秒。普通权限模式超时会结束脚本进程；继承模式纯 CPU 循环只能靠 vars.CheckStop"),
         },
         Outputs = new[]
         {
@@ -50,6 +79,8 @@ public sealed class CSharpScriptUnit : IStepUnit
             new OutputSpec("found", "有结果", ValueKind.@bool, Description: "脚本是否返回了非空值"),
             new OutputSpec("ok", "成功", ValueKind.@bool,
                 Description: "脚本是否正常结束（无编译 / 运行错误 / 超时）"),
+            new OutputSpec("mode", "运行方式", ValueKind.text,
+                Description: "inherit = 提权进程内；normal = 普通权限后台；ui = 普通权限 UI 线程"),
         },
     };
 
@@ -59,11 +90,40 @@ public sealed class CSharpScriptUnit : IStepUnit
         if (string.IsNullOrWhiteSpace(code))
             throw new ActionException("脚本内容为空");
 
+        string permission = Normalize(args, "permission", "inherit", Permissions, "权限");
+        string thread = Normalize(args, "thread", "background", Threads, "线程");
+        bool uiThread = thread == "ui";
+
+        if (uiThread && permission != "normal")
+            throw ActionErrors.Precondition(
+                "UI 线程只能用「普通权限（独立进程）」运行：LTools 是提权进程，脚本窗口留在那里会变成提权窗口");
+
         int timeoutMs = args.Has("timeoutMs")
             ? Timeouts.Normalize(args.Number("timeoutMs"))
             : DefaultTimeoutMs;
 
-        CSharpRunResult result = CSharpRunner.Run(code, ctx.Scope, timeoutMs, ctx.Token);
+        IReadOnlyList<string> references = ScriptCompiler.ParseReferences(
+            args.Has("references") ? args.Text("references") : null);
+
+        string mode = permission == "normal" ? (uiThread ? "ui" : "normal") : "inherit";
+        ctx.SetOutput("mode", Value.FromText(mode));
+
+        CSharpRunResult result;
+        if (permission == "normal")
+        {
+            var services = new EngineScriptServices(ctx, tempDir: "");
+            using ScriptHostClient client = ScriptHostClient.Start(
+                Guid.NewGuid().ToString("N"), services, ctx.Token);
+            result = client.RunScript(
+                code, references, ctx.ResourceRoot, services.FilesDir, uiThread, timeoutMs,
+                ctx.Scope, ctx.Token);
+        }
+        else
+        {
+            result = CSharpRunner.Run(
+                code, ctx.Scope, timeoutMs, ctx.Token, references, ctx.ResourceRoot,
+                context: ctx, uiThread: false);
+        }
 
         // 失败时也写输出，方便看脚本跑到哪一步（与 script.ahk 同口径）。
         ctx.SetOutput("stdout", Value.FromText(string.Join("\n", result.Printed)));
@@ -78,5 +138,14 @@ public sealed class CSharpScriptUnit : IStepUnit
             throw ActionErrors.Timeout(result.Error ?? "脚本执行超时");
         if (result.Error != null)
             throw new ActionException(result.Error);
+    }
+
+    private static string Normalize(
+        StepArgs args, string key, string fallback, IReadOnlyList<string> allowed, string label)
+    {
+        string value = args.Has(key) ? args.Text(key).Trim().ToLowerInvariant() : fallback;
+        if (allowed.Contains(value, StringComparer.Ordinal)) return value;
+        throw ActionErrors.Precondition(
+            $"{label}只能是 {string.Join(" / ", allowed)}，实际是「{value}」");
     }
 }

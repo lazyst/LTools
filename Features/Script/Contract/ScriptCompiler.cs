@@ -1,0 +1,390 @@
+using System.Globalization;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using LTools.Core.Actions;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Scripting;
+using Microsoft.CodeAnalysis.Scripting;
+
+namespace LTools.Features.Script;
+
+/// <summary>语法检查结果；<see cref="Message"/> 只失败时有内容。</summary>
+internal sealed class CSharpCheckResult
+{
+    public bool Ok { get; init; }
+
+    public string Message { get; init; } = "";
+}
+
+/// <summary>一次脚本编译需要的材料（不含运行期上下文）。</summary>
+internal sealed class ScriptCompileOptions
+{
+    public required string Code { get; init; }
+
+    public IReadOnlyList<string> References { get; init; } = Array.Empty<string>();
+
+    public string? BaseDirectory { get; init; }
+
+    /// <summary>代码或运行模式需要 WPF 程序集（PresentationFramework / PresentationCore / WindowsBase）。</summary>
+    public bool Wpf { get; init; }
+}
+
+/// <summary>
+/// Roslyn 脚本编译层：默认引用、<c>#r</c>、显式引用、按需框架程序集、内存脚本缓存。
+/// </summary>
+/// <remarks>
+/// <para>
+/// 默认引用只放「几乎每个脚本都会碰到」的框架程序集；Http / Xml / WPF 按代码里出现的命名空间
+/// 或运行模式按需加，避免把整个 TPA 塞进编译拖慢首次运行。
+/// </para>
+/// <para>
+/// <c>#r</c> 由 Roslyn 的 <see cref="ScriptMetadataResolver"/> 按动作资源根解析；显式引用列表
+/// 在这里先校验存在性，路径不存在要报「引用不存在」而不是让 Roslyn 丢一句英文错误。
+/// </para>
+/// </remarks>
+internal static class ScriptCompiler
+{
+    private const int MaxCachedScripts = 32;
+
+    private static readonly string[] Imports =
+    {
+        "System", "System.Collections.Generic", "System.Linq", "System.IO",
+        "System.Text", "System.Text.RegularExpressions", "System.Text.Json",
+        "System.Threading", "System.Threading.Tasks", "LTools.Core.Actions",
+    };
+
+    private static readonly Regex ReferenceDirective = new(
+        @"^\s*#r\s+""(?<path>[^""]+)""", RegexOptions.Multiline | RegexOptions.Compiled);
+
+    private static readonly object CacheGate = new();
+    private static readonly Dictionary<string, Script<object?>> ScriptCache = new(StringComparer.Ordinal);
+    private static readonly List<string> CacheOrder = new();
+
+    private static readonly Lazy<IReadOnlyDictionary<string, string>> Tpa =
+        new(ReadTrustedPlatformAssemblies, LazyThreadSafetyMode.ExecutionAndPublication);
+
+    private static int _compileCount;
+
+    /// <summary>实际创建过多少个 Script（缓存命中不增加）；自测用。</summary>
+    internal static int CompileCount => Volatile.Read(ref _compileCount);
+
+    internal static void ResetCacheForTests()
+    {
+        lock (CacheGate)
+        {
+            ScriptCache.Clear();
+            CacheOrder.Clear();
+        }
+
+        Interlocked.Exchange(ref _compileCount, 0);
+    }
+
+    /// <summary>启动时后台跑一次，把冷编译的 JIT 挪出 UI 线程。</summary>
+    public static void Warmup()
+    {
+        try
+        {
+            _ = Create(new ScriptCompileOptions { Code = "1 + 1" }).Compile();
+        }
+        catch
+        {
+            // 预热失败不影响功能；真正的错误在用户运行时再报。
+        }
+    }
+
+    /// <summary>只编译、不执行脚本（参数对话框的「检查语法」）。</summary>
+    public static CSharpCheckResult Check(ScriptCompileOptions request)
+    {
+        try
+        {
+            Diagnostic[] errors = Create(request).Compile()
+                .Where(d => d.Severity == DiagnosticSeverity.Error)
+                .ToArray();
+            return new CSharpCheckResult
+            {
+                Ok = errors.Length == 0,
+                Message = errors.Length == 0 ? "语法没问题" : Describe(errors),
+            };
+        }
+        catch (Exception ex)
+        {
+            return new CSharpCheckResult { Ok = false, Message = ex.Message };
+        }
+    }
+
+    /// <summary>按代码内容 / 运行模式决定要不要补 Http / Xml / WPF 引用。</summary>
+    public static ScriptCompileOptions ForCode(
+        string code, IReadOnlyList<string>? references, string? baseDirectory, bool uiThread)
+    {
+        string text = code ?? "";
+        bool wpf = uiThread
+                   || text.Contains("System.Windows", StringComparison.Ordinal)
+                   || text.Contains("PresentationFramework", StringComparison.Ordinal);
+        bool http = text.Contains("System.Net.Http", StringComparison.Ordinal)
+                    || text.Contains("HttpClient", StringComparison.Ordinal);
+        bool xml = text.Contains("System.Xml", StringComparison.Ordinal);
+
+        var all = new List<string>();
+        if (references != null) all.AddRange(references);
+        all.AddRange(DefaultReferencePaths(wpf, http, xml));
+
+        return new ScriptCompileOptions
+        {
+            Code = text,
+            References = all,
+            BaseDirectory = baseDirectory,
+            Wpf = wpf,
+        };
+    }
+
+    /// <summary>把步骤上的「引用」多行文本拆成路径列表；空行与 # 开头的注释忽略。</summary>
+    public static List<string> ParseReferences(string? text)
+    {
+        var list = new List<string>();
+        foreach (string raw in (text ?? "").Split('\n'))
+        {
+            string line = raw.Trim().Trim('"');
+            if (line.Length == 0 || line.StartsWith("#", StringComparison.Ordinal)) continue;
+            list.Add(line);
+        }
+
+        return list;
+    }
+
+    /// <summary>取（或编译并缓存）脚本；返回的 Script 可重复执行。</summary>
+    public static Script<object?> GetOrCreate(ScriptCompileOptions request, out bool cacheHit)
+    {
+        string key = CacheKey(request);
+        lock (CacheGate)
+        {
+            if (ScriptCache.TryGetValue(key, out Script<object?>? cached))
+            {
+                Touch(key);
+                cacheHit = true;
+                return cached;
+            }
+        }
+
+        cacheHit = false;
+        Interlocked.Increment(ref _compileCount);
+        Script<object?> script = Create(request);
+
+        lock (CacheGate)
+        {
+            if (ScriptCache.TryGetValue(key, out Script<object?>? raced))
+            {
+                Touch(key);
+                return raced;
+            }
+
+            ScriptCache[key] = script;
+            CacheOrder.Add(key);
+            while (CacheOrder.Count > MaxCachedScripts)
+            {
+                string oldest = CacheOrder[0];
+                CacheOrder.RemoveAt(0);
+                ScriptCache.Remove(oldest);
+            }
+        }
+
+        return script;
+    }
+
+    private static Script<object?> Create(ScriptCompileOptions request)
+    {
+        string baseDir = string.IsNullOrWhiteSpace(request.BaseDirectory)
+            ? AppContext.BaseDirectory
+            : Path.GetFullPath(request.BaseDirectory);
+
+        List<string> paths = ResolvePaths(request, baseDir);
+        MetadataReference[] references = paths
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(CreateReference)
+            .ToArray();
+
+        ScriptOptions options = ScriptOptions.Default
+            .WithReferences(references)
+            .WithImports(Imports)
+            .WithFilePath(Path.Combine(baseDir, "script.csx"))
+            .WithMetadataResolver(ScriptMetadataResolver.Default.WithBaseDirectory(baseDir))
+            .WithSourceResolver(ScriptSourceResolver.Default.WithBaseDirectory(baseDir));
+
+        return CSharpScript.Create<object?>(request.Code ?? "", options, typeof(CSharpGlobals));
+    }
+
+    private static List<string> ResolvePaths(ScriptCompileOptions request, string baseDir)
+    {
+        var paths = new List<string>();
+        if (request.References != null) paths.AddRange(request.References);
+
+        foreach (Match match in ReferenceDirective.Matches(request.Code ?? ""))
+        {
+            string raw = match.Groups["path"].Value.Trim();
+            if (raw.StartsWith("nuget:", StringComparison.OrdinalIgnoreCase))
+            {
+                throw ActionErrors.Precondition(
+                    "进程内脚本不支持 NuGet（#r \"nuget:...\"）；把 DLL 放进动作 files/ 后引用，"
+                    + "或改用「C# 文件应用」（script.dotnet）");
+            }
+
+            string path = Environment.ExpandEnvironmentVariables(raw.Trim().Trim('"'));
+            if (!Path.IsPathRooted(path)) path = Path.Combine(baseDir, path);
+            path = Path.GetFullPath(path);
+            if (!File.Exists(path))
+                throw ActionErrors.Precondition($"引用不存在：{path}");
+
+            paths.Add(path);
+        }
+
+        // 显式引用列表里的相对路径按资源根解析；不存在的当场报，别让 Roslyn 丢英文错误。
+        var resolved = new List<string>();
+        foreach (string raw in paths)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) continue;
+            string path = Environment.ExpandEnvironmentVariables(raw.Trim().Trim('"'));
+            if (!Path.IsPathRooted(path)) path = Path.Combine(baseDir, path);
+            path = Path.GetFullPath(path);
+            if (!File.Exists(path))
+                throw ActionErrors.Precondition($"引用不存在：{path}");
+            resolved.Add(path);
+        }
+
+        return resolved;
+    }
+
+    private static MetadataReference CreateReference(string path)
+    {
+        // Roslyn 的 CreateFromFile 会当场读文件；按「路径 + mtime + 长度」缓存，DLL 被替换后
+        // 下一次编译拿到新的 MetadataReference，而不是旧内容。
+        string key = path;
+        try
+        {
+            var info = new FileInfo(path);
+            if (info.Exists)
+                key = $"{path}|{info.Length}|{info.LastWriteTimeUtc.Ticks}";
+        }
+        catch
+        {
+            // 读不到文件信息：只用路径作键，编译阶段会报真正的错。
+        }
+
+        return MetadataReferences.GetOrAdd(key, _ => MetadataReference.CreateFromFile(path));
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, MetadataReference>
+        MetadataReferences = new(StringComparer.OrdinalIgnoreCase);
+
+    private static List<string> DefaultReferencePaths(bool wpf, bool http, bool xml)
+    {
+        var paths = new List<string>
+        {
+            typeof(object).Assembly.Location,
+            typeof(Enumerable).Assembly.Location,
+            typeof(Regex).Assembly.Location,
+            typeof(System.Text.Json.JsonDocument).Assembly.Location,
+            typeof(CSharpHost).Assembly.Location,
+        };
+
+        AddIfPresent(paths, "System.Security.Principal.Windows");
+        AddIfPresent(paths, "System.Net.Primitives");
+
+        if (http) AddIfPresent(paths, "System.Net.Http");
+        if (xml)
+        {
+            AddIfPresent(paths, "System.Xml.ReaderWriter");
+            AddIfPresent(paths, "System.Xml.Linq");
+        }
+
+        if (wpf)
+        {
+            foreach (string name in new[]
+                     {
+                         "PresentationFramework", "PresentationCore", "WindowsBase", "System.Xaml",
+                     })
+            {
+                string? path = FindInTpa(name);
+                if (path == null)
+                    throw ActionErrors.Precondition(
+                        $"找不到 WPF 程序集 {name}：这台机器的 .NET 桌面运行时可能不完整");
+                paths.Add(path);
+            }
+        }
+
+        return paths;
+    }
+
+    private static void AddIfPresent(List<string> paths, string simpleName)
+    {
+        string? path = FindInTpa(simpleName);
+        if (path != null) paths.Add(path);
+    }
+
+    private static string? FindInTpa(string simpleName) =>
+        Tpa.Value.TryGetValue(simpleName, out string? path) ? path : null;
+
+    private static IReadOnlyDictionary<string, string> ReadTrustedPlatformAssemblies()
+    {
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") is not string raw) return map;
+
+        foreach (string path in raw.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            string name = Path.GetFileNameWithoutExtension(path);
+            if (name.Length > 0) map[name] = path;
+        }
+
+        return map;
+    }
+
+    private static string CacheKey(ScriptCompileOptions request)
+    {
+        var builder = new StringBuilder();
+        builder.Append(request.Code).Append('\u0001').Append(request.Wpf ? '1' : '0');
+        builder.Append('\u0001').Append(typeof(CSharpHost).Assembly.GetName().Version);
+        builder.Append('\u0001').Append(typeof(object).Assembly.GetName().Version);
+        foreach (string path in (request.References ?? Array.Empty<string>())
+                     .Where(p => !string.IsNullOrWhiteSpace(p))
+                     .Select(Path.GetFullPath)
+                     .Distinct(StringComparer.OrdinalIgnoreCase)
+                     .OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+        {
+            builder.Append('\u0001').Append(path);
+            try
+            {
+                var info = new FileInfo(path);
+                if (info.Exists)
+                    builder.Append('|').Append(info.Length).Append('|').Append(info.LastWriteTimeUtc.Ticks);
+            }
+            catch
+            {
+                // 路径不可读：只把路径放进键里，编译阶段会报真正的错。
+            }
+        }
+
+        byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(builder.ToString()));
+        return Convert.ToHexString(hash);
+    }
+
+    private static void Touch(string key)
+    {
+        CacheOrder.Remove(key);
+        CacheOrder.Add(key);
+    }
+
+    /// <summary>编译错误文案：Roslyn 直接给脚本行号，不需要 AhkRunner 的 UserLineOffset 换算。</summary>
+    internal static string Describe(IEnumerable<Diagnostic> errors)
+    {
+        var lines = new List<string>();
+        foreach (Diagnostic diagnostic in errors
+                     .Where(d => d.Severity == DiagnosticSeverity.Error)
+                     .Take(5))
+        {
+            int line = diagnostic.Location.GetLineSpan().StartLinePosition.Line + 1;
+            lines.Add($"第 {line} 行：{diagnostic.GetMessage(CultureInfo.InvariantCulture)}");
+        }
+
+        return lines.Count == 0 ? "编译失败" : string.Join("；", lines);
+    }
+}

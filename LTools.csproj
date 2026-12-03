@@ -32,7 +32,8 @@
     <!-- 自动触发二期：完整 Cron 解析 / 排程（Quicker 同款引擎，支持 5 段与 6 段含秒、CronFormat.IncludeSeconds） -->
     <PackageReference Include="Cronos" Version="0.13.0" />
     <!-- C# 脚本动作单元（script.csharp）：进程内 Roslyn 脚本层，MIT，net10.0 兼容。
-         固定引用集见 Features/Script/CSharpRunner.cs，不开放任意 AddReferences。 -->
+         引用规则与编译缓存见 Features/Script/Contract/ScriptCompiler.cs；普通权限模式由
+         ScriptHost/LTools.ScriptHost.csproj 使用同一份 Contract 源码。 -->
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Scripting" Version="5.9.0" />
     <!-- 二维码生成 / 识别（image.qrcodeGen / image.qrcodeRead）：net5.0+ 主包只含核心类，
          PNG 由本项目自己画 / 存（ImageLibrary），不引 ZXing.Net.Bindings.* 的 System.Drawing 绑定包。 -->
@@ -69,6 +70,14 @@
     <None Remove="UiHost\**" />
     <Content Remove="UiHost\**" />
     <EmbeddedResource Remove="UiHost\**" />
+    <!-- ScriptHost 是普通权限脚本宿主，源码与主程序隔离（通过 Contract 共享源码链接）。 -->
+    <Compile Remove="ScriptHost\**" />
+    <Page Remove="ScriptHost\**" />
+    <ApplicationDefinition Remove="ScriptHost\**" />
+    <Resource Remove="ScriptHost\**" />
+    <None Remove="ScriptHost\**" />
+    <Content Remove="ScriptHost\**" />
+    <EmbeddedResource Remove="ScriptHost\**" />
     <!-- LTools.Ui 是独立组件库工程：源码不要卷进主程序。 -->
     <Compile Remove="LTools.Ui\**" />
     <Page Remove="LTools.Ui\**" />
@@ -93,6 +102,7 @@
     <!-- 运行指示器的冒烟（tests/IndicatorSmoke）：要往注册表里放一个假运行。 -->
     <InternalsVisibleTo Include="IndicatorSmoke" />
     <InternalsVisibleTo Include="UserUiSmoke" />
+    <InternalsVisibleTo Include="ScriptSmoke" />
   </ItemGroup>
 
   <ItemGroup>
@@ -206,6 +216,14 @@
     <Delete Files="@(_RoslynSatellitesPublish)" />
   </Target>
 
+  <!-- 开发构建：先把普通权限脚本宿主编出来，它会自己拷进 LTools 的输出目录。 -->
+  <Target Name="BuildScriptHost" BeforeTargets="Build"
+          Condition="'$(DesignTimeBuild)' != 'true'">
+    <MSBuild Projects="$(MSBuildProjectDirectory)\ScriptHost\LTools.ScriptHost.csproj"
+             Targets="Build"
+             Properties="Configuration=$(Configuration)" />
+  </Target>
+
   <!-- 发布时带上界面宿主（UiHost.exe）：先发到 obj 下的临时目录，只把 UiHost.* 拷进
        publish，免得把 LTools 自己与整套依赖再复制一遍（两个 exe 共用同一份依赖与数据根）。 -->
   <Target Name="PublishUiHost" AfterTargets="Publish">
@@ -217,6 +235,21 @@
     </ItemGroup>
     <Copy SourceFiles="@(_UiHostPublish)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
     <Message Importance="high" Text="界面宿主已发布到 $(PublishDir)" />
+  </Target>
+
+  <!-- 普通权限脚本宿主：和 UiHost 一样先发到 obj 临时目录，只拷 LTools.ScriptHost.*，
+       共用 publish 目录里已有的运行时与 Roslyn 依赖。 -->
+  <Target Name="PublishScriptHost" AfterTargets="Publish">
+    <MSBuild Projects="$(MSBuildProjectDirectory)\ScriptHost\LTools.ScriptHost.csproj"
+             Targets="Restore;Publish"
+             Properties="Configuration=$(Configuration);RuntimeIdentifier=$(RuntimeIdentifier);SelfContained=$(SelfContained);PublishDir=$(MSBuildProjectDirectory)\obj\scripthost-publish\" />
+    <ItemGroup>
+      <_ScriptHostPublish Include="$(MSBuildProjectDirectory)\obj\scripthost-publish\LTools.ScriptHost.*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_ScriptHostPublish)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
+    <Error Condition="!Exists('$(PublishDir)LTools.ScriptHost.exe')"
+           Text="发布目录里少了 LTools.ScriptHost.exe：普通权限 C# 脚本会无法运行。" />
+    <Message Importance="high" Text="普通权限脚本宿主已发布到 $(PublishDir)" />
   </Target>
 
   <!-- WindowsDesktop 共享框架会把 WinForms 一起带进 self-contained 发布：System.Windows.Forms*.dll

@@ -1,0 +1,111 @@
+# C# 脚本
+
+C# 脚本有两个动作单元：`script.csharp`（脚本层，默认在 LTools 进程内或普通权限宿主里跑）和
+`script.dotnet`（.NET 10 文件应用，`dotnet run --file`）。两者都不做常驻服务；长期服务属于 Feature。
+
+## 1. 运行方式
+
+`script.csharp` 由两个参数决定怎么跑：
+
+| permission | thread | 进程 | 令牌 | 硬超时 | `ctx.Call` |
+| --- | --- | --- | --- | --- | --- |
+| `inherit`（默认） | `background` | `LTools.exe` | 管理员 | 否 | 能 |
+| `normal` | `background` | `LTools.ScriptHost.exe` | 当前用户（普通） | 能 | 不能 |
+| `normal` | `ui` | `LTools.ScriptHost.exe` | 当前用户（普通） | 能 | 不能 |
+| `inherit` | `ui` | 拒绝 | - | - | - |
+
+- **为什么 UI 只能在普通权限里**：`LTools.exe` 是 `requireAdministrator`，脚本窗口留在那里会变成提权窗口；
+  资源管理器拖放、UiHost 自动化都会被 UIPI 挡住。UI 线程模式在独立 STA 线程上装
+  `DispatcherSynchronizationContext`，脚本里的 `await` 回到同一线程。
+- **普通权限不是沙箱**：它只是降权。脚本仍能读写当前用户的数据，也能联网；不能操作提权窗口。
+- 普通权限模式每次运行起一个宿主进程，编译缓存只在本次会话内；大量重复脚本优先用 `inherit`。
+- **inherit 的硬超时**：纯 CPU 紧密循环只能靠 `vars.CheckStop()` / `ctx.CheckStop()` 协作退出；
+  普通权限模式由父进程杀整棵进程树，能真正超时。
+
+## 2. `vars`（与旧脚本兼容）
+
+| 成员 | 作用 |
+| --- | --- |
+| `vars.Get(name)` | 读成 `Value`（未定义 = 空文本） |
+| `vars.Text / Number / Flag / Items` | 按类型读 |
+| `vars.Set(name, value)` | 写回变量，类型保真 |
+| `vars.SetText / SetNumber / SetFlag / SetList` | 常用写入 |
+| `vars.Print(text)` | 写输出的 `stdout`（每行一条） |
+| `vars.CheckStop()` | 响应停止热键 / 超时 |
+
+## 3. `ctx`
+
+`ctx.Vars` 与 `vars` 是同一个对象。
+
+| 成员 | 作用 |
+| --- | --- |
+| `ctx.StateGet / StateTryGet / StateSet / StateSetText / StateRemove` | `state/values.json` 的跨动作状态；键名全局共享 |
+| `ctx.Call(id, new { ... })` | 调当前动作内的子动作，返回输出字典；只允许 `ActionProgram.SubActions`，不放开全局子动作库 |
+| `ctx.Log / Warn / Error` | 写 `AppLog` 的 `Script` 分类与本次运行日志 |
+| `ctx.FilesDir` | 动作的 `files/`（草稿是资源根；没有资源根时为空） |
+| `ctx.DataRoot` / `ctx.TempDir` | 数据根 / 本次运行临时目录（结束清理） |
+| `ctx.Token` / `ctx.CheckStop()` | 取消 |
+
+普通权限模式下 `ctx.Call` 直接报错：子动作必须由提权进程执行，不能把提权能力借给低权限脚本。
+
+## 4. 引用
+
+- 默认引用：CoreLib、Linq、Regex、Json、LTools，以及 `System.Security.Principal.Windows`。
+- 代码里出现 `System.Net.Http` / `HttpClient` 时补 `System.Net.Http`；出现 `System.Xml` 时补 Xml；
+  出现 `System.Windows` 或 `thread=ui` 时补 WPF。
+- 代码里可以写 `#r "路径"`；路径相对动作 `files/`。
+- 步骤参数「引用」每行一个 DLL 路径；也可以用变量模板。
+- **不支持进程内 NuGet**：`#r "nuget:..."` 会明确报错。需要 NuGet 用 `script.dotnet`。
+
+语法检查（编辑器里的「检查语法」）与运行使用同一套引用与资源根，不会出现「检查报错、运行正常」。
+
+## 4.1 编译缓存
+
+- 进程内 LRU（32 条）：键 = 代码 hash + 引用路径 / mtime / 长度 + 默认导入 + LTools 版本。
+- 只缓存**编译成功**的脚本；失败不缓存。
+- 实测：冷编译约 0.3–1.4 秒（首次 JIT 偏高），缓存命中后约 1–2 毫秒（`--selftest --filter 编译耗时` 会打印）。
+- **不落磁盘**：磁盘缓存只在进程重启后的第一次省一次编译，却要自己 emit / 加载 / 处理集合与版本失效，
+  收益与风险不成比例。进程内缓存已经覆盖循环、界面事件这类重复运行。
+
+## 5. 超时、取消、输出
+
+- `timeoutMs`：0 / -1 = 不限制；其余夹到 1–600000 毫秒。
+- 停止热键：`inherit` 通过 `CancellationToken` 协作停止；`normal` 先 `cancel`，2 秒不退就杀进程树。
+- 输出：`value`（类型保真）、`stdout`、`text`、`found`、`ok`、`mode`（`inherit` / `normal` / `ui`）。
+- 失败语义与其他步骤一致：编译 / 运行错误是 `ActionException`，超时是 `ActionErrors.Timeout`，
+  用户停止是 `ActionAbortedException`（不是失败）。
+
+## 6. 普通权限宿主
+
+`LTools.ScriptHost.exe`：
+
+- `asInvoker`，和 `LTools.exe` / `UiHost.exe` 同目录；开发构建由 `ScriptHost` 的 `CopyToAppFolder` 拷贝，
+  发布由 `LTools.csproj` 的 `PublishScriptHost` 带上。
+- 由 `Native/ShellToken` 以 Explorer 令牌启动；找不到普通权限 Explorer 时报前置条件错误，
+  **不会静默回退到提权**。
+- 命名管道由宿主创建（普通权限），父进程连接；`PipeOptions.CurrentUserOnly` + 随机 token 握手。
+- 宿主挂在 Job Object 上（`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`）：LTools 退出时不会留下孤儿进程。
+- 宿主临时目录：`%TEMP%/LTools/script/<runId>`；脚本结束 / 进程退出时删除。
+- 宿主与主程序共享 `Features/Script/Contract/` 的源码（`Value`、`CSharpHost`、`CSharpContext`、
+  `ScriptCompiler`、`ScriptExecutor`），两边脚本写法一致。
+
+## 7. `script.dotnet`
+
+- 代码写成临时 `app.cs`，用 `dotnet run --file <path> -- <args>` 运行；支持 `#:package` / `#:property` / WPF。
+- 需要 .NET 10 SDK：找不到 SDK 或只有旧版 SDK 时报前置条件错误。
+- `permission` 与 `script.csharp` 相同；`normal` 通过宿主的 `exec` 以普通权限启动 `dotnet`。
+- 输出 `stdout` / `stderr` / `exit` / `ok` / `value`；非 0 退出让这一步失败。
+- 它是前台子进程；取消 / 超时杀进程树。不做后台服务生命周期。
+
+## 8. 已知限制
+
+- `inherit` 模式仍以管理员执行任意代码；导入共享动作时要看清 `permission`。
+- `normal` 模式不能 `ctx.Call`，也不能操作提权窗口。
+- 普通权限宿主读不到动作 `files/` 以外的提权资源；这是 Windows 的完整性级别，不是 LTools 的额外限制。
+- WPF 窗口在脚本返回后随 STA 线程结束；要长期窗口用 `ui.xaml`。
+
+## 9. 验证
+
+- 纯逻辑：`LTools.exe --selftest --filter csharp`。
+- 端到端：`cd tests/ScriptSmoke; dotnet build -v q; dotnet run --no-build`
+  （普通权限令牌、WPF 窗口、dotnet inherit/normal；需要管理员，非管理员只跑 inherit）。

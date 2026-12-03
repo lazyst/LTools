@@ -1,0 +1,299 @@
+using System.Collections;
+using System.Globalization;
+using System.Reflection;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using LTools.Core.Actions;
+
+namespace LTools.Features.Script;
+
+/// <summary>
+/// 脚本能看到的变量表。进程内是 <see cref="VariableScope"/> 的适配器，普通权限宿主是字典。
+/// </summary>
+internal interface IScriptVariableStore
+{
+    bool TryGet(string name, out Value value);
+
+    void Set(string name, Value value);
+}
+
+/// <summary>
+/// 脚本上下文背后的宿主能力。进程内直接接引擎 / 状态库 / 日志；普通权限宿主走 IPC。
+/// </summary>
+internal interface IScriptServices
+{
+    string DataRoot { get; }
+
+    string? FilesDir { get; }
+
+    string TempDir { get; }
+
+    bool TryGetState(string key, out Value value);
+
+    void SetState(string key, Value value);
+
+    bool RemoveState(string key);
+
+    void Log(string level, string message);
+
+    IReadOnlyDictionary<string, Value> Call(string subActionId, IReadOnlyDictionary<string, Value> inputs);
+}
+
+/// <summary>
+/// 脚本里唯一能碰到的变量宿主：按名读写运行变量、写输出、检查停止。
+/// 通过 Roslyn globals 的 <c>vars</c> 暴露；脚本不需要（也不该）直接引用引擎类型。
+/// </summary>
+public sealed class CSharpHost
+{
+    private readonly IScriptVariableStore _store;
+    private readonly CancellationToken _token;
+    private readonly List<string> _printed = new();
+
+    internal CSharpHost(IScriptVariableStore store, CancellationToken token)
+    {
+        _store = store;
+        _token = token;
+    }
+
+    public Value Get(string name) => _store.TryGet(name, out Value value) ? value : Value.Empty;
+
+    public string Text(string name) => Get(name).AsText();
+
+    public double Number(string name) => Get(name).AsNumber();
+
+    public bool Flag(string name) => Get(name).AsBool();
+
+    public IReadOnlyList<Value> Items(string name) => Get(name).AsList();
+
+    public void Set(string name, Value value) => _store.Set(name, value);
+
+    public void SetText(string name, string text) => Set(name, Value.FromText(text));
+
+    public void SetNumber(string name, double number) => Set(name, Value.FromNumber(number));
+
+    public void SetFlag(string name, bool flag) => Set(name, Value.FromBool(flag));
+
+    public void SetList(string name, params string[] items) =>
+        Set(name, Value.FromList(items.Select(Value.FromText)));
+
+    /// <summary>往标准输出写一行（对应输出的 <c>stdout</c>）。</summary>
+    public void Print(string text) => _printed.Add(text ?? "");
+
+    /// <summary>
+    /// 协作式停止点。Roslyn 不会强制中断纯 CPU 紧密循环，脚本里的长循环要自己调它；
+    /// 普通权限模式由宿主进程兜底硬杀。
+    /// </summary>
+    public void CheckStop() => _token.ThrowIfCancellationRequested();
+
+    internal IReadOnlyList<string> Printed => _printed;
+}
+
+/// <summary>
+/// 脚本上下文：变量之外的宿主能力（状态、子动作、日志、路径、取消）。
+/// 通过 Roslyn globals 的 <c>ctx</c> 暴露；<see cref="Vars"/> 与 <c>vars</c> 是同一个对象。
+/// </summary>
+public sealed class CSharpContext
+{
+    private readonly IScriptServices _services;
+
+    internal CSharpContext(CSharpHost vars, IScriptServices services, CancellationToken token)
+    {
+        Vars = vars;
+        _services = services;
+        Token = token;
+    }
+
+    /// <summary>与 globals 里的 <c>vars</c> 是同一个对象。</summary>
+    public CSharpHost Vars { get; }
+
+    /// <summary>本次运行的停止令牌（停止热键 / 超时）。</summary>
+    public CancellationToken Token { get; }
+
+    public void CheckStop() => Token.ThrowIfCancellationRequested();
+
+    public string DataRoot => _services.DataRoot;
+
+    /// <summary>动作的 <c>files/</c>（草稿是资源根）；没有资源根时为空。</summary>
+    public string? FilesDir => _services.FilesDir;
+
+    /// <summary>本次运行专用临时目录；运行结束由宿主清理。</summary>
+    public string TempDir => _services.TempDir;
+
+    public Value StateGet(string key) =>
+        _services.TryGetState(key, out Value value) ? value : Value.Empty;
+
+    public bool StateTryGet(string key, out Value value) => _services.TryGetState(key, out value);
+
+    public void StateSet(string key, Value value) => _services.SetState(key, value);
+
+    public void StateSetText(string key, string text) => _services.SetState(key, Value.FromText(text));
+
+    public bool StateRemove(string key) => _services.RemoveState(key);
+
+    public void Log(string text) => _services.Log("info", text ?? "");
+
+    public void Warn(string text) => _services.Log("warn", text ?? "");
+
+    public void Error(string text) => _services.Log("error", text ?? "");
+
+    /// <summary>
+    /// 调用当前动作里的子动作。只允许动作内声明的子动作，不放开全局子动作库。
+    /// 普通权限模式暂不支持（会抛出可读错误）。
+    /// </summary>
+    public IReadOnlyDictionary<string, Value> Call(string subActionId, object? inputs = null) =>
+        _services.Call(subActionId, ScriptValues.ToValueMap(inputs));
+}
+
+/// <summary>Roslyn globals：脚本里用 <c>vars</c> / <c>ctx</c> 访问宿主对象。</summary>
+public sealed class CSharpGlobals
+{
+    public CSharpHost vars { get; set; } = null!;
+
+    public CSharpContext ctx { get; set; } = null!;
+}
+
+/// <summary>一次 C# 脚本执行的结果。</summary>
+internal sealed class CSharpRunResult
+{
+    public Value Value { get; init; } = Value.Empty;
+
+    public IReadOnlyList<string> Printed { get; init; } = Array.Empty<string>();
+
+    /// <summary>失败说明（编译错误带用户行号）；null = 成功。</summary>
+    public string? Error { get; init; }
+
+    public bool TimedOut { get; init; }
+
+    public bool Cancelled { get; init; }
+}
+
+/// <summary>任意 .NET 对象 → 五种值之一；脚本 API 的输入输出都经过这里。</summary>
+internal static class ScriptValues
+{
+    internal static readonly JsonSerializerOptions Json = new()
+    {
+        Converters = { new ValueJsonConverter() },
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
+    /// <summary>任意 .NET 对象 → Value；类型保真，不做文本压平。</summary>
+    public static Value ToValue(object? result)
+    {
+        if (result == null) return Value.Empty;
+        if (result is Value value) return value;
+        if (result is string text) return Value.FromText(text);
+        if (result is bool flag) return Value.FromBool(flag);
+        if (result is sbyte or byte or short or ushort or int or uint or long or ulong
+            or float or double or decimal)
+            return Value.FromNumber(Convert.ToDouble(result, CultureInfo.InvariantCulture));
+        if (result is JsonElement element) return ValueJsonConverter.FromElement(element);
+        if (result is IDictionary<string, Value> valueMap) return Value.FromObject(valueMap);
+
+        if (result is IDictionary dictionary)
+        {
+            var members = new List<KeyValuePair<string, Value>>();
+            foreach (DictionaryEntry entry in dictionary)
+            {
+                if (entry.Key is not string key) continue;
+                members.Add(new KeyValuePair<string, Value>(key, ToValue(entry.Value)));
+            }
+
+            return Value.FromObject(members);
+        }
+
+        if (result is IEnumerable sequence)
+        {
+            var items = new List<Value>();
+            foreach (object? item in sequence) items.Add(ToValue(item));
+            return Value.FromList(items);
+        }
+
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(JsonSerializer.Serialize(result, Json));
+            return ValueJsonConverter.FromElement(document.RootElement);
+        }
+        catch (Exception)
+        {
+            return Value.FromText(result.ToString() ?? "");
+        }
+    }
+
+    /// <summary>值相等（含列表 / 对象递归）；宿主回传变量时用来只写回真正变了的键。</summary>
+    public static bool ValueEquals(Value left, Value right)
+    {
+        if (ReferenceEquals(left, right)) return true;
+        if (left.Kind != right.Kind) return false;
+
+        switch (left.Kind)
+        {
+            case ValueKind.text:
+                return string.Equals(left.AsText(), right.AsText(), StringComparison.Ordinal);
+            case ValueKind.number:
+                return left.NumberValue.Equals(right.NumberValue);
+            case ValueKind.@bool:
+                return left.BoolValue == right.BoolValue;
+            case ValueKind.list:
+                if (left.Items.Count != right.Items.Count) return false;
+                for (int i = 0; i < left.Items.Count; i++)
+                    if (!ValueEquals(left.Items[i], right.Items[i])) return false;
+                return true;
+            case ValueKind.@object:
+                if (left.Members.Count != right.Members.Count) return false;
+                foreach (KeyValuePair<string, Value> pair in left.Members)
+                {
+                    if (!right.Members.TryGetValue(pair.Key, out Value? other)) return false;
+                    if (!ValueEquals(pair.Value, other)) return false;
+                }
+
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>脚本里 <c>ctx.Call("id", new { who = "x" })</c> 的输入 → 字典。</summary>
+    public static IReadOnlyDictionary<string, Value> ToValueMap(object? inputs)
+    {
+        var result = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase);
+        if (inputs == null) return result;
+
+        if (inputs is IReadOnlyDictionary<string, Value> readOnlyValues)
+        {
+            foreach (KeyValuePair<string, Value> pair in readOnlyValues) result[pair.Key] = pair.Value;
+            return result;
+        }
+
+        if (inputs is IDictionary<string, Value> values)
+        {
+            foreach (KeyValuePair<string, Value> pair in values) result[pair.Key] = pair.Value;
+            return result;
+        }
+
+        if (inputs is IDictionary dictionary)
+        {
+            foreach (DictionaryEntry entry in dictionary)
+            {
+                if (entry.Key is string key) result[key] = ToValue(entry.Value);
+            }
+
+            return result;
+        }
+
+        if (inputs is IEnumerable<KeyValuePair<string, object?>> pairs)
+        {
+            foreach (KeyValuePair<string, object?> pair in pairs) result[pair.Key] = ToValue(pair.Value);
+            return result;
+        }
+
+        foreach (PropertyInfo property in inputs.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        {
+            if (!property.CanRead) continue;
+            result[property.Name] = ToValue(property.GetValue(inputs));
+        }
+
+        return result;
+    }
+}

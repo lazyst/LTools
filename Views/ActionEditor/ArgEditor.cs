@@ -78,6 +78,9 @@ internal sealed class ArgEditorContext
     /// <summary>草稿资源根（模板图缩略图认 <c>files/x.png</c>）。</summary>
     public string? ResourceRoot { get; init; }
 
+    /// <summary>读同一步骤里另一个参数的原始字面量（C# 检查语法时拿 references）。</summary>
+    public Func<string, StepArg?>? StepArg { get; init; }
+
     /// <summary>在「区域」参数上框选了一块（写 <c>rect</c> 并切 <c>region</c>；模板图框选不触发）。</summary>
     public Action<Int32Rect>? Captured { get; init; }
 

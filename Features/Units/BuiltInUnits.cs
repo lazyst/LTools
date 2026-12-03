@@ -70,6 +70,7 @@ public static class BuiltInUnits
         // —— 脚本 ——
         registry.Register(new AhkScriptUnit());
         registry.Register(new CSharpScriptUnit());
+        registry.Register(new DotNetScriptUnit());
         registry.Register(new PythonScriptUnit());
         registry.Register(new PowerShellScriptUnit());
 

@@ -15,12 +15,13 @@ internal readonly record struct ScriptCheckResult(bool Ok, string Message)
 }
 
 /// <summary>
-/// 「Python 脚本」「PowerShell 脚本」的语法检查（编辑器里那枚「检查语法」按钮）。
+/// 脚本类动作单元的语法检查（编辑器里那枚「检查语法」按钮）。
 /// </summary>
 /// <remarks>
 /// <para>
-/// 都走 <see cref="CommandRunner"/> 的捕获模式，代码经**标准输入**交给解释器——不落临时文件，
+/// Python / PowerShell 走 <see cref="CommandRunner"/> 的捕获模式，代码经**标准输入**交给解释器——不落临时文件，
 /// 也不执行用户代码：Python 只做 <c>ast.parse</c>，PowerShell 只做 <c>Parser::ParseInput</c>。
+/// C# / 文件应用的检查在 <see cref="CodeCheck"/> 里分流到 Roslyn。
 /// </para>
 /// <para>
 /// PowerShell 的检查脚本用 <c>-EncodedCommand</c>（base64）传：检查脚本里有 <c>;</c> <c>|</c> <c>[ref]</c>，
@@ -118,9 +119,14 @@ internal enum CodeCheckKind
     none,
     ahk,
     csharp,
+    csharpFile,
     python,
     powershell,
 }
+
+/// <summary>语法检查的附加材料：C# 的引用列表、资源根与是否 UI 线程（决定补 WPF 引用）。</summary>
+internal readonly record struct CodeCheckOptions(
+    string? References, string? BaseDirectory, bool UiThread = false);
 
 /// <summary>
 /// 代码参数「检查语法」的分流：**按动作单元键**，别按「不是 C# 就当 AHK」兜底。
@@ -136,20 +142,32 @@ internal static class CodeCheck
     {
         "script.ahk" => CodeCheckKind.ahk,
         "script.csharp" => CodeCheckKind.csharp,
+        "script.dotnet" => CodeCheckKind.csharpFile,
         "script.python" => CodeCheckKind.python,
         "script.powershell" => CodeCheckKind.powershell,
         _ => CodeCheckKind.none,
     };
 
     /// <summary>按语言检查；AHK / C# 那两套结果类型不同，在这里收成一种。</summary>
-    public static ScriptCheckResult Run(CodeCheckKind kind, string code) => kind switch
+    public static ScriptCheckResult Run(
+        CodeCheckKind kind, string code, CodeCheckOptions options = default) => kind switch
     {
         CodeCheckKind.ahk => Wrap(AhkRunner.Check(code)),
-        CodeCheckKind.csharp => Wrap(CSharpRunner.Check(code)),
+        CodeCheckKind.csharp => Wrap(CSharpRunner.Check(
+            code, ScriptCompiler.ParseReferences(options.References), options.BaseDirectory,
+            options.UiThread)),
+        CodeCheckKind.csharpFile => Wrap(CSharpRunner.Check(
+            StripFileAppDirectives(code), ScriptCompiler.ParseReferences(options.References),
+            options.BaseDirectory)),
         CodeCheckKind.python => ScriptCheck.Python(code),
         CodeCheckKind.powershell => ScriptCheck.PowerShell(code),
         _ => ScriptCheckResult.Pass,
     };
+
+    /// <summary>文件应用里的 <c>#:package</c> / <c>#:property</c> 由 dotnet 处理，Roslyn 不认识。</summary>
+    private static string StripFileAppDirectives(string code) =>
+        string.Join("\n", (code ?? "").Split('\n')
+            .Select(line => line.TrimStart().StartsWith("#:", StringComparison.Ordinal) ? "" : line));
 
     private static ScriptCheckResult Wrap(AhkCheckResult result) =>
         new(result.Ok, result.Ok ? "语法没问题" : result.Message);

@@ -18,6 +18,7 @@
 | 进程 / 线程 / 链路 / 配置域 / 数据根 | [architecture.md](architecture.md) |
 | 动作模型、引擎、校验、条件、步骤文本、子动作 | [actions.md](actions.md) |
 | 动作单元契约、分类、清单、取值器 | [action-units.md](action-units.md) |
+| C# 脚本：vars / ctx / 引用 / 普通权限宿主 / 文件应用 | [script.md](script.md) |
 | 动作编辑器、工具箱、抽屉、撤销、试用 | [action-editor.md](action-editor.md) |
 | 参数表单、取值来源、可见性、参数对话框 | [params.md](params.md) |
 | 并发运行、输入闸、停止热键、日志与历史 | [runtime.md](runtime.md) |
@@ -52,6 +53,7 @@
 | `Features/` | 功能模块与动作单元（`Features/Units/`） |
 | `Views/` | WPF 窗口与共用控件 |
 | `UiHost/` | 普通权限界面宿主（独立 exe） |
+| `ScriptHost/` | 普通权限 C# 脚本宿主（独立 exe） |
 | `Config/` | 配置模型与按域读写 |
 | `Themes/` | 主题与控件样式 |
 | `tests/` | 端到端冒烟（不进产品编译） |

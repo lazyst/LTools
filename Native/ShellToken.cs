@@ -4,6 +4,9 @@ using System.Runtime.InteropServices;
 
 namespace LTools.Native;
 
+/// <summary>用普通权限令牌启动的进程；<see cref="ProcessHandle"/> / <see cref="ThreadHandle"/> 由调用方关闭。</summary>
+internal readonly record struct ShellProcess(int Pid, IntPtr ProcessHandle, IntPtr ThreadHandle);
+
 /// <summary>
 /// 以 **Explorer（普通权限）的令牌** 启动一个进程。
 /// </summary>
@@ -33,6 +36,24 @@ internal static class ShellToken
     /// <summary>在 Explorer 的令牌下启动 <paramref name="path"/>（失败返回 false，调用方自己兜底）。</summary>
     public static bool Start(string path)
     {
+        bool ok = Start(path, null, null, out ShellProcess process);
+        if (ok)
+        {
+            CloseHandle(process.ThreadHandle);
+            CloseHandle(process.ProcessHandle);
+        }
+
+        return ok;
+    }
+
+    /// <summary>
+    /// 在 Explorer 的令牌下启动 <paramref name="path"/>，可带命令行参数与工作目录。
+    /// 成功时把进程句柄交给调用方（用于 Job Object / 提前关闭），调用方负责 CloseHandle。
+    /// </summary>
+    public static bool Start(
+        string path, string? arguments, string? workDirectory, out ShellProcess process)
+    {
+        process = default;
         if (!File.Exists(path)) return false;
 
         int session = Process.GetCurrentProcess().SessionId;
@@ -41,15 +62,15 @@ internal static class ShellToken
         {
             if (shell.SessionId != session) continue;
 
-            IntPtr process = IntPtr.Zero;
+            IntPtr processHandle = IntPtr.Zero;
             IntPtr token = IntPtr.Zero;
             IntPtr primary = IntPtr.Zero;
             try
             {
-                process = OpenProcess(ProcessQueryLimitedInformation, false, shell.Id);
-                if (process == IntPtr.Zero) continue;
+                processHandle = OpenProcess(ProcessQueryLimitedInformation, false, shell.Id);
+                if (processHandle == IntPtr.Zero) continue;
 
-                if (!OpenProcessToken(process, TokenQuery | TokenDuplicate, out token)) continue;
+                if (!OpenProcessToken(processHandle, TokenQuery | TokenDuplicate, out token)) continue;
 
                 // 用户可能「以管理员身份」跑过 Explorer（罕见）：那个令牌是提权的，拿它启动的助手
                 // 照样收不到拖放。跳过它，找下一个普通权限的 Explorer。
@@ -58,8 +79,9 @@ internal static class ShellToken
                 if (!DuplicateTokenEx(token, TokenAllAccess, IntPtr.Zero, SecurityImpersonation, TokenPrimary, out primary)) continue;
 
                 var startup = new STARTUPINFO { cb = Marshal.SizeOf<STARTUPINFO>() };
-                string commandLine = "\"" + path + "\"";
-                string workdir = Path.GetDirectoryName(path) ?? "";
+                string commandLine = Quote(path);
+                if (!string.IsNullOrWhiteSpace(arguments)) commandLine += " " + arguments;
+                string workdir = workDirectory ?? Path.GetDirectoryName(path) ?? "";
 
                 if (!CreateProcessWithTokenW(primary, 0, null, commandLine, CreateUnicodeEnvironment,
                         IntPtr.Zero, workdir, ref startup, out PROCESS_INFORMATION info))
@@ -67,8 +89,7 @@ internal static class ShellToken
                     continue;
                 }
 
-                CloseHandle(info.hThread);
-                CloseHandle(info.hProcess);
+                process = new ShellProcess(info.dwProcessId, info.hProcess, info.hThread);
                 return true;
             }
             catch
@@ -79,12 +100,22 @@ internal static class ShellToken
             {
                 if (primary != IntPtr.Zero) CloseHandle(primary);
                 if (token != IntPtr.Zero) CloseHandle(token);
-                if (process != IntPtr.Zero) CloseHandle(process);
+                if (processHandle != IntPtr.Zero) CloseHandle(processHandle);
                 shell.Dispose();
             }
         }
 
         return false;
+    }
+
+    /// <summary>Windows 命令行参数的最简引号：路径 / 管道名 / GUID 里不会有需要反斜杠转义的引号。</summary>
+    public static string Quote(string value) => "\"" + (value ?? "").Replace("\"", "\\\"") + "\"";
+
+    /// <summary>关闭 <see cref="Start(string, string?, string?, out ShellProcess)"/> 返回的句柄。</summary>
+    public static void Close(ShellProcess process)
+    {
+        if (process.ThreadHandle != IntPtr.Zero) CloseHandle(process.ThreadHandle);
+        if (process.ProcessHandle != IntPtr.Zero) CloseHandle(process.ProcessHandle);
     }
 
     /// <summary>令牌是不是提权的（TokenElevation 非 0）。查询失败按「提权」处理，免得拿到坏令牌。</summary>

@@ -75,7 +75,8 @@ UnitSpec
   `image.print` 打印图片、`image.qrcodeGen`、`image.qrcodeRead`
 - **界面**：`ui.input` 获取用户输入、`ui.select` 让用户选择、`ui.confirm` 询问确认、`ui.toast` 显示提示、
   `ui.textWindow` 文本窗口、`ui.uia` 控件操作、`ui.xaml` 用户自定义界面
-- **脚本**：`script.ahk`、`script.csharp`、`script.python`、`script.powershell`
+- **脚本**：`script.ahk`、`script.csharp`、`script.dotnet`、`script.python`、`script.powershell`
+  （C# 的 vars / ctx / 引用 / 普通权限宿主见 [script.md](script.md)）
 
 「打开」类只有三个、各自单一职责：`file.openFile`（默认程序打开文件）、`file.explorer`（定位 / 打开文件夹）、
 `web.open`（浏览器打开网址）。别再往里加 `operation` 三选一。

@@ -1,0 +1,502 @@
+using System.Diagnostics;
+using System.IO;
+using System.IO.Pipes;
+using LTools.Core;
+using LTools.Core.Actions;
+using LTools.Native;
+
+namespace LTools.Features.Script;
+
+/// <summary>普通权限子进程的执行结果（script.dotnet 用）。</summary>
+internal sealed class ProcessRunResult
+{
+    public string Stdout { get; init; } = "";
+
+    public string Stderr { get; init; } = "";
+
+    public int ExitCode { get; init; }
+
+    public bool TimedOut { get; init; }
+
+    public bool Cancelled { get; init; }
+
+    public string? Error { get; init; }
+}
+
+/// <summary>
+/// 一次普通权限脚本宿主的会话：命名管道 + 令牌 + Job Object。
+/// </summary>
+/// <remarks>
+/// <para>
+/// 宿主是 asInvoker，经 <see cref="ShellToken"/> 以 Explorer 令牌启动；父进程是管理员，
+/// 所以脚本看到的不是提权令牌。连接使用 <see cref="PipeOptions.CurrentUserOnly"/>，
+/// 再加一次随机 token 握手。
+/// </para>
+/// <para>
+/// 超时 / 取消先发 <c>cancel</c>，等 2 秒；不退就杀整棵进程树。宿主进程同时挂在 Job Object 上，
+/// LTools 自己退出时也不会留下孤儿脚本。
+/// </para>
+/// </remarks>
+internal sealed class ScriptHostClient : IDisposable
+{
+    private const int HelloTimeoutMs = 30_000;
+    private const int KillGraceMs = 2_000;
+
+    private readonly NamedPipeClientStream _pipe;
+    private readonly StreamReader _reader;
+    private readonly StreamWriter _writer;
+    private readonly object _writeGate = new();
+    private readonly CancellationTokenSource _session = new();
+    private readonly TaskCompletionSource<ScriptMessage> _hello =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource<ScriptMessage> _scriptResult =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource<ScriptMessage> _processResult =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly Process? _process;
+    private readonly JobObject? _job;
+    private readonly IScriptServices? _services;
+    private bool _disposed;
+
+    private ScriptHostClient(
+        NamedPipeClientStream pipe, Process? process, JobObject? job, IScriptServices? services)
+    {
+        _pipe = pipe;
+        _process = process;
+        _job = job;
+        _services = services;
+        _reader = new StreamReader(pipe, new System.Text.UTF8Encoding(false), false, 4096, leaveOpen: true);
+        _writer = new StreamWriter(pipe, new System.Text.UTF8Encoding(false), 4096, leaveOpen: true);
+    }
+
+    private void BeginReading() => _ = Task.Run(ReadLoop);
+
+    public static ScriptHostClient Start(
+        string token, IScriptServices? services, CancellationToken cancellation, bool deElevate = true)
+    {
+        string hostPath = ResolveHostPath();
+        if (!File.Exists(hostPath))
+            throw ActionErrors.Precondition(
+                $"找不到普通权限脚本宿主：{hostPath}（它必须和 LTools.exe 同目录）");
+        string hostDir = Path.GetDirectoryName(hostPath) ?? AppPaths.AppDirectory;
+
+        string pipeName = "LToolsScript." + Guid.NewGuid().ToString("N");
+        var pipe = new NamedPipeClientStream(
+            ".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+
+        Process? process;
+        JobObject? job = null;
+        if (deElevate)
+        {
+            string arguments =
+                $"--pipe {ShellToken.Quote(pipeName)} --token {ShellToken.Quote(token)} "
+                + $"--parent {Environment.ProcessId}";
+
+            if (!ShellToken.Start(hostPath, arguments, hostDir, out ShellProcess started))
+            {
+                pipe.Dispose();
+                throw ActionErrors.Precondition(
+                    "无法以普通权限启动脚本宿主：找不到非提权的 Explorer，或被系统策略拦下");
+            }
+
+            job = JobObject.TryCreateAndAssign(started.ProcessHandle);
+            ShellToken.Close(started);
+
+            try
+            {
+                process = Process.GetProcessById(started.Pid);
+            }
+            catch (ArgumentException)
+            {
+                process = null;
+            }
+        }
+        else
+        {
+            // 自测 / 冒烟用：直接启动，继承当前令牌，只验证协议本身。
+            var start = new ProcessStartInfo(hostPath)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                WorkingDirectory = hostDir,
+            };
+            start.ArgumentList.Add("--pipe");
+            start.ArgumentList.Add(pipeName);
+            start.ArgumentList.Add("--token");
+            start.ArgumentList.Add(token);
+            start.ArgumentList.Add("--parent");
+            start.ArgumentList.Add(Environment.ProcessId.ToString());
+            process = Process.Start(start);
+            if (process == null)
+            {
+                pipe.Dispose();
+                throw ActionErrors.Precondition("启动脚本宿主失败");
+            }
+
+            try
+            {
+                job = JobObject.TryCreateAndAssign(process.Handle);
+            }
+            catch
+            {
+                // 拿不到句柄就算了，后面仍有 Kill 兜底。
+            }
+        }
+
+        var client = new ScriptHostClient(pipe, process, job, services);
+        try
+        {
+            try
+            {
+                pipe.Connect(HelloTimeoutMs);
+            }
+            catch (TimeoutException)
+            {
+                string detail = client.ProcessDetail();
+                client.Dispose();
+                throw ActionErrors.Precondition("脚本宿主没有在 30 秒内连上来" + detail);
+            }
+
+            client.BeginReading();
+            ScriptMessage hello = client.WaitHello(token, cancellation);
+            if (hello.elevated == true)
+            {
+                AppLog.Warn("Script", "脚本宿主报告自己是提权令牌：普通权限模式没有生效");
+            }
+
+            return client;
+        }
+        catch
+        {
+            client.Dispose();
+            throw;
+        }
+    }
+
+    public CSharpRunResult RunScript(
+        string code, IReadOnlyList<string> references, string? baseDirectory, string? filesDir,
+        bool uiThread, int timeoutMs, VariableScope scope, CancellationToken token)
+    {
+        Dictionary<string, Value> initial = scope.Flatten();
+        string runId = Guid.NewGuid().ToString("N");
+
+        Send(new ScriptMessage
+        {
+            kind = "run",
+            code = code,
+            references = references.ToList(),
+            baseDir = baseDirectory,
+            filesDir = filesDir,
+            ui = uiThread,
+            timeoutMs = timeoutMs,
+            vars = initial,
+            dataRoot = AppPaths.DataRoot,
+            runId = runId,
+        });
+
+        ScriptMessage? message = Wait(_scriptResult, timeoutMs, token);
+        if (message == null)
+        {
+            return token.IsCancellationRequested
+                ? new CSharpRunResult { Cancelled = true, Error = "已停止" }
+                : TimedOut(timeoutMs);
+        }
+
+        ApplyVariables(scope, initial, message.finalVars);
+        return new CSharpRunResult
+        {
+            Value = message.value ?? Value.Empty,
+            Printed = message.printed ?? (IReadOnlyList<string>)Array.Empty<string>(),
+            Error = message.error,
+            TimedOut = message.timedOut == true,
+            Cancelled = message.cancelled == true,
+        };
+    }
+
+    public ProcessRunResult RunProcess(
+        string exe, IReadOnlyList<string> args, string? workDirectory, int timeoutMs,
+        CancellationToken token)
+    {
+        Send(new ScriptMessage
+        {
+            kind = "exec",
+            exe = exe,
+            args = args.ToList(),
+            workDir = workDirectory,
+            timeoutMs = timeoutMs,
+        });
+
+        ScriptMessage? message = Wait(_processResult, timeoutMs, token);
+        if (message == null)
+        {
+            return token.IsCancellationRequested
+                ? new ProcessRunResult { Cancelled = true, Error = "已停止" }
+                : new ProcessRunResult
+                {
+                    TimedOut = true,
+                    Error = $"命令执行超时（{timeoutMs} 毫秒）",
+                };
+        }
+
+        return new ProcessRunResult
+        {
+            Stdout = message.stdout ?? "",
+            Stderr = message.stderr ?? "",
+            ExitCode = message.exitCode ?? -1,
+            TimedOut = message.timedOut == true,
+            Cancelled = message.cancelled == true,
+            Error = message.error,
+        };
+    }
+
+    private static string ResolveHostPath()
+    {
+        string? assemblyDir = Path.GetDirectoryName(typeof(CSharpRunner).Assembly.Location);
+        foreach (string? dir in new[] { AppPaths.AppDirectory, assemblyDir, AppContext.BaseDirectory })
+        {
+            if (string.IsNullOrWhiteSpace(dir)) continue;
+            string candidate = Path.Combine(dir, "LTools.ScriptHost.exe");
+            if (File.Exists(candidate)) return candidate;
+        }
+
+        return Path.Combine(AppPaths.AppDirectory, "LTools.ScriptHost.exe");
+    }
+
+    private static void ApplyVariables(
+        VariableScope scope, IReadOnlyDictionary<string, Value> initial,
+        IReadOnlyDictionary<string, Value>? final)
+    {
+        if (final == null) return;
+        foreach (KeyValuePair<string, Value> pair in final)
+        {
+            if (initial.TryGetValue(pair.Key, out Value? before)
+                && ScriptValues.ValueEquals(before, pair.Value))
+                continue;
+            scope.Set(pair.Key, pair.Value);
+        }
+    }
+
+    private string ProcessDetail()
+    {
+        string detail = "";
+        try
+        {
+            if (_process != null && _process.HasExited)
+                detail = $"（宿主已退出，代码 {_process.ExitCode}）";
+        }
+        catch
+        {
+            // 进程对象拿不到状态：不加细节。
+        }
+
+        try
+        {
+            string log = Path.Combine(Path.GetTempPath(), "LTools", "script-host-error.log");
+            var info = new FileInfo(log);
+            if (info.Exists && (DateTime.UtcNow - info.LastWriteTimeUtc).TotalMinutes < 2)
+            {
+                string first = File.ReadAllText(log).Split('\n').FirstOrDefault()?.Trim() ?? "";
+                if (first.Length > 0) detail += "；宿主错误：" + first;
+            }
+        }
+        catch
+        {
+            // 日志读不出来就算了。
+        }
+
+        return detail;
+    }
+
+    private ScriptMessage WaitHello(string token, CancellationToken cancellation)
+    {
+        ScriptMessage hello;
+        try
+        {
+            if (!_hello.Task.Wait(HelloTimeoutMs, cancellation))
+                throw ActionErrors.Precondition("脚本宿主握手超时");
+            hello = _hello.Task.GetAwaiter().GetResult();
+        }
+        catch (AggregateException ex)
+        {
+            throw ActionErrors.Precondition($"脚本宿主握手失败：{ex.GetBaseException().Message}");
+        }
+
+        if (!string.Equals(hello.token, token, StringComparison.Ordinal))
+        {
+            throw ActionErrors.Precondition("脚本宿主交上来的令牌对不上，已拒绝这次会话");
+        }
+
+        return hello;
+    }
+
+    private ScriptMessage? Wait(
+        TaskCompletionSource<ScriptMessage> source, int timeoutMs, CancellationToken token)
+    {
+        int wait = timeoutMs > 0 ? timeoutMs + 5_000 : Timeout.Infinite;
+        try
+        {
+            if (!source.Task.Wait(wait, token)) return null;
+            return source.Task.GetAwaiter().GetResult();
+        }
+        catch (OperationCanceledException)
+        {
+            Abort();
+            return null;
+        }
+        catch (AggregateException ex)
+        {
+            throw ActionErrors.Precondition($"脚本宿主失败：{ex.GetBaseException().Message}");
+        }
+    }
+
+    private CSharpRunResult TimedOut(int timeoutMs)
+    {
+        Abort();
+        return new CSharpRunResult
+        {
+            TimedOut = true,
+            Error = $"脚本执行超时（{timeoutMs} 毫秒），已结束普通权限宿主",
+        };
+    }
+
+    private void Abort()
+    {
+        Send(new ScriptMessage { kind = "cancel" });
+        long deadline = Environment.TickCount64 + KillGraceMs;
+        while (Environment.TickCount64 < deadline)
+        {
+            if (_scriptResult.Task.IsCompleted || _processResult.Task.IsCompleted) return;
+            Thread.Sleep(50);
+        }
+
+        KillHost();
+    }
+
+    private void KillHost()
+    {
+        try
+        {
+            if (_process is { HasExited: false }) _process.Kill(entireProcessTree: true);
+        }
+        catch
+        {
+            // 已经退出 / 没有权限（Job Object 关闭时会再兜一次）。
+        }
+    }
+
+    private void Send(ScriptMessage message)
+    {
+        try
+        {
+            ScriptProtocol.Write(_writer, _writeGate, message);
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
+        {
+            _scriptResult.TrySetException(new ActionException($"脚本宿主连接已断开：{ex.Message}"));
+            _processResult.TrySetException(new ActionException($"脚本宿主连接已断开：{ex.Message}"));
+        }
+    }
+
+    private void ReadLoop()
+    {
+        try
+        {
+            while (!_session.IsCancellationRequested)
+            {
+                ScriptMessage? message = ScriptProtocol.Read(_reader);
+                if (message == null) break;
+
+                switch (message.kind)
+                {
+                    case "hello":
+                        _hello.TrySetResult(message);
+                        break;
+
+                    case "log":
+                        _services?.Log(message.level ?? "info", message.message ?? "");
+                        break;
+
+                    case "state.get":
+                        AnswerState(message, () =>
+                        {
+                            Value stateValue = Value.Empty;
+                            bool found = _services != null
+                                         && _services.TryGetState(message.key ?? "", out stateValue);
+                            return (found, stateValue);
+                        });
+                        break;
+
+                    case "state.set":
+                        _services?.SetState(message.key ?? "", message.value ?? Value.Empty);
+                        AnswerState(message, () => (true, Value.Empty));
+                        break;
+
+                    case "state.remove":
+                        bool removed = _services?.RemoveState(message.key ?? "") == true;
+                        AnswerState(message, () => (removed, Value.Empty));
+                        break;
+
+                    case "result":
+                        _scriptResult.TrySetResult(message);
+                        break;
+
+                    case "process-result":
+                        _processResult.TrySetResult(message);
+                        break;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
+        {
+            // 管道关闭：下面统一给等待方一个明确的失败。
+        }
+        finally
+        {
+            _hello.TrySetException(new ActionException("脚本宿主没有发握手就退出了"));
+            _scriptResult.TrySetException(new ActionException("脚本宿主意外退出"));
+            _processResult.TrySetException(new ActionException("脚本宿主意外退出"));
+        }
+    }
+
+    private void AnswerState(ScriptMessage request, Func<(bool Found, Value Value)> answer)
+    {
+        try
+        {
+            (bool found, Value value) = answer();
+            Send(new ScriptMessage
+            {
+                kind = "state.result",
+                requestId = request.requestId,
+                found = found,
+                value = value,
+            });
+        }
+        catch (Exception ex)
+        {
+            Send(new ScriptMessage
+            {
+                kind = "state.result",
+                requestId = request.requestId,
+                found = false,
+                error = ex.Message,
+            });
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+
+        Send(new ScriptMessage { kind = "shutdown" });
+        _disposed = true;
+        _session.Cancel();
+        KillHost();
+        _job?.Dispose();
+
+        try { _pipe.Dispose(); } catch { }
+        try { _reader.Dispose(); } catch { }
+        try { _writer.Dispose(); } catch { }
+        _process?.Dispose();
+        _session.Dispose();
+    }
+}

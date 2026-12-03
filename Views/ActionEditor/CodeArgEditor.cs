@@ -14,7 +14,8 @@ namespace LTools.Views;
 /// </summary>
 /// <remarks>
 /// 「检查语法」**按动作单元键分流**（<see cref="CodeCheck.KindOf"/>，实现在 <c>Features/Script/ScriptCheck.cs</c>）：
-/// C# 走进程内 Roslyn、AHK 起 <c>/validate</c>、Python 起 <c>ast.parse</c>、PowerShell 起 <c>Parser::ParseInput</c>。
+/// C# 走进程内 Roslyn（含 DLL 引用）、C# 文件应用剥掉 <c>#:</c> 指令后走同一套检查、AHK 起 <c>/validate</c>、
+/// Python 起 <c>ast.parse</c>、PowerShell 起 <c>Parser::ParseInput</c>。
 /// **别把「不是 C# 就当 AHK」**留在默认分支：Python 动作单元曾被拿去按 AHK 解析，一贴就报语法错，
 /// 而运行是对的（用户报过）。没有检查器的单元直接**不显示**这枚按钮。
 /// </remarks>
@@ -39,7 +40,8 @@ internal sealed class CodeArgEditor : IArgEditor
             VerticalContentAlignment = VerticalAlignment.Top,
             ToolTip = kind switch
             {
-                CodeCheckKind.csharp => "C# 代码。vars.Text(\"名\") 读变量、vars.SetText(\"名\", 值) 写回、vars.Print 输出、vars.CheckStop 响应停止热键。",
+                CodeCheckKind.csharp => "C# 代码。vars.Text(\"名\") 读变量、vars.SetText(\"名\", 值) 写回、vars.Print 输出、vars.CheckStop 响应停止热键；ctx 提供状态 / 子动作 / 日志。",
+                CodeCheckKind.csharpFile => "C# 文件应用（dotnet run）：支持 #:package / #:property / WPF；代码在独立进程里运行。",
                 CodeCheckKind.ahk => "AHK v2 代码。LT_Var 读变量、LT_Set 写回变量、LT_Print 写标准输出。",
                 CodeCheckKind.python => "Python 代码（原样执行，不解析 ${变量}）。"
                     + "读变量读 LTOOLS_VARS_IN 指向的 JSON，写回写到 LTOOLS_VARS_OUT。",
@@ -83,7 +85,12 @@ internal sealed class CodeArgEditor : IArgEditor
                 string text = box.Text ?? "";
                 try
                 {
-                    ScriptCheckResult result = await Task.Run(() => CodeCheck.Run(kind, text));
+                    string references = context.StepArg?.Invoke("references")?.Literal.AsText() ?? "";
+                    bool uiThread = string.Equals(
+                        context.StepArg?.Invoke("thread")?.Literal.AsText(), "ui",
+                        StringComparison.OrdinalIgnoreCase);
+                    var options = new CodeCheckOptions(references, context.ResourceRoot, uiThread);
+                    ScriptCheckResult result = await Task.Run(() => CodeCheck.Run(kind, text, options));
                     Status(status, result.Ok, result.Message);
                 }
                 catch (Exception ex)

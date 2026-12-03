@@ -1,0 +1,162 @@
+using System.Security.Principal;
+using LTools.Core.Actions;
+using LTools.Features.Units.Script;
+
+namespace ScriptSmoke;
+
+/// <summary>
+/// C# 脚本增强的端到端冒烟：真的起普通权限宿主、真的开 WPF 窗口、真的跑 dotnet 文件应用。
+/// </summary>
+internal static class Program
+{
+    private static int _failed;
+
+    private static int Main()
+    {
+        Console.OutputEncoding = System.Text.Encoding.UTF8;
+
+        if (IsElevated())
+        {
+            Run("普通权限：令牌 / 变量", NormalHost);
+            Run("普通权限 + UI：WPF 窗口", NormalUiWindow);
+        }
+        else
+        {
+            Console.WriteLine("SKIP 普通权限宿主（当前冒烟进程不是管理员，de-elevation 不可用）");
+        }
+
+        Run("script.dotnet：继承权限", DotNetInherit);
+        if (IsElevated()) Run("script.dotnet：普通权限", DotNetNormal);
+        else Console.WriteLine("SKIP script.dotnet：普通权限（当前冒烟进程不是管理员，de-elevation 不可用）");
+
+        Console.WriteLine(_failed == 0 ? "全部通过" : $"{_failed} 项失败");
+        return _failed == 0 ? 0 : 1;
+    }
+
+    private static void NormalHost()
+    {
+        var scope = new VariableScope();
+        StepContext ctx = Context(scope);
+        new CSharpScriptUnit().Execute(ctx, Args(
+            ("permission", "normal"),
+            ("code",
+                "var id = System.Security.Principal.WindowsIdentity.GetCurrent();"
+                + " vars.SetText(\"who\", \"host\");"
+                + " return new System.Security.Principal.WindowsPrincipal(id)"
+                + "   .IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);")));
+
+        Check(TextOf(scope, "mode") == "normal", "mode=normal");
+        Check(TextOf(scope, "who") == "host", "变量从宿主写回");
+        Check(TextOf(scope, "value") == "false", "普通权限宿主不是管理员");
+    }
+
+    private static void NormalUiWindow()
+    {
+        var scope = new VariableScope();
+        StepContext ctx = Context(scope);
+        new CSharpScriptUnit().Execute(ctx, Args(
+            ("permission", "normal"),
+            ("thread", "ui"),
+            ("timeoutMs", "30000"),
+            ("code",
+                "var w = new System.Windows.Window { Width = 160, Height = 100, Title = \"script smoke\" };"
+                + " w.Show();"
+                + " w.Dispatcher.BeginInvoke(new System.Action(() => w.Close()),"
+                + "   System.Windows.Threading.DispatcherPriority.Background);"
+                + " return w.Dispatcher.CheckAccess() ? \"ui-ok\" : \"wrong-thread\";")));
+
+        Check(TextOf(scope, "mode") == "ui", "mode=ui");
+        Check(TextOf(scope, "value") == "ui-ok", "窗口在 UI 线程创建");
+        Check(BoolOf(scope, "ok"), "UI 脚本成功");
+    }
+
+    private static void DotNetInherit()
+    {
+        var scope = new VariableScope();
+        StepContext ctx = Context(scope);
+        new DotNetScriptUnit().Execute(ctx, Args(
+            ("permission", "inherit"),
+            ("timeoutMs", "120000"),
+            ("arguments", "world"),
+            ("code", "Console.WriteLine(\"dotnet-ok \" + (args.Length > 0 ? args[0] : \"\"));")));
+
+        Check(TextOf(scope, "stdout").Contains("dotnet-ok world", StringComparison.Ordinal),
+            "inherit：dotnet 输出");
+        Check(BoolOf(scope, "ok"), "inherit：退出码 0");
+    }
+
+    private static void DotNetNormal()
+    {
+        var scope = new VariableScope();
+        StepContext ctx = Context(scope);
+        new DotNetScriptUnit().Execute(ctx, Args(
+            ("permission", "normal"),
+            ("timeoutMs", "120000"),
+            ("arguments", "host"),
+            ("code", "Console.WriteLine(\"dotnet-ok \" + (args.Length > 0 ? args[0] : \"\"));")));
+
+        Check(TextOf(scope, "stdout").Contains("dotnet-ok host", StringComparison.Ordinal),
+            "normal：dotnet 输出");
+        Check(BoolOf(scope, "ok"), "normal：退出码 0");
+    }
+
+    private static StepContext Context(VariableScope scope)
+    {
+        var program = new ActionProgram { Id = "script-smoke" };
+        var state = new ActionRunState(new ActionRunOptions(), program);
+        var outputs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["value"] = "value",
+            ["stdout"] = "stdout",
+            ["stderr"] = "stderr",
+            ["exit"] = "exit",
+            ["ok"] = "ok",
+            ["mode"] = "mode",
+        };
+        return new StepContext(new ActionEngine(), state, scope, new Step { Unit = "smoke" },
+            outputs, (key, value) =>
+            {
+                if (outputs.TryGetValue(key, out string? name)) scope.Set(name, value);
+            });
+    }
+
+    private static StepArgs Args(params (string Key, string Value)[] pairs)
+    {
+        var values = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase);
+        foreach ((string key, string value) in pairs) values[key] = Value.FromText(value);
+        return new StepArgs(values, values.Keys);
+    }
+
+    private static string TextOf(VariableScope scope, string key) =>
+        scope.TryGet(key, out Value value) ? value.AsText() : "";
+
+    private static bool BoolOf(VariableScope scope, string key) =>
+        scope.TryGet(key, out Value value) && value.AsBool();
+
+    private static void Run(string name, Action body)
+    {
+        try
+        {
+            body();
+            Console.WriteLine("ok   " + name);
+        }
+        catch (Exception ex)
+        {
+            _failed++;
+            Console.WriteLine("FAIL " + name + "：" + ex);
+        }
+    }
+
+    private static void Check(bool ok, string what)
+    {
+        if (ok) return;
+        _failed++;
+        Console.WriteLine("  · " + what);
+    }
+
+    private static bool IsElevated()
+    {
+        using WindowsIdentity identity = WindowsIdentity.GetCurrent();
+        return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
+    }
+}

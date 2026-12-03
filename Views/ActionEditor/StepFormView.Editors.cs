@@ -26,6 +26,7 @@ public partial class StepFormView
             VariableNames = VariableNameSource,
             VariableInfos = VariableInfoSource,
             ResourceRoot = ResourceRoot,
+            StepArg = key => _step.In.TryGetValue(key, out StepArg? arg) ? arg : null,
             Captured = ApplyPickedRegion,
             PointPicked = (x, y) => ApplyPickedPoint(input, x, y),
             DragPicked = (fx, fy, tx, ty) => ApplyPickedDrag(input, fx, fy, tx, ty),

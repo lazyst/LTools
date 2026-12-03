@@ -1,0 +1,169 @@
+using System.Globalization;
+using System.Reflection;
+using System.Text.RegularExpressions;
+using LTools.Core.Actions;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Scripting;
+using Microsoft.CodeAnalysis.Scripting;
+
+namespace LTools.Features.Script;
+
+/// <summary>一次脚本执行的全部输入；进程内与普通权限宿主共用。</summary>
+internal sealed class ScriptExecution
+{
+    public required string Code { get; init; }
+
+    public IReadOnlyList<string> References { get; init; } = Array.Empty<string>();
+
+    public string? BaseDirectory { get; init; }
+
+    public bool UiThread { get; init; }
+
+    public int TimeoutMs { get; init; }
+
+    public required IScriptVariableStore Variables { get; init; }
+
+    public required IScriptServices Services { get; init; }
+
+    public CancellationToken Token { get; init; }
+}
+
+/// <summary>
+/// 编译并执行一段脚本：诊断、返回值、超时、取消对进程内和宿主保持同一套语义。
+/// </summary>
+internal static class ScriptExecutor
+{
+    public static CSharpRunResult Execute(ScriptExecution request)
+    {
+        var host = new CSharpHost(request.Variables, request.Token);
+        var context = new CSharpContext(host, request.Services, request.Token);
+        var globals = new CSharpGlobals { vars = host, ctx = context };
+
+        try
+        {
+            ScriptCompileOptions options = ScriptCompiler.ForCode(
+                request.Code, request.References, request.BaseDirectory, request.UiThread);
+            Script<object?> script = ScriptCompiler.GetOrCreate(options, out _);
+
+            Diagnostic[] errors = script.Compile()
+                .Where(d => d.Severity == DiagnosticSeverity.Error)
+                .ToArray();
+            if (errors.Length > 0)
+                return Failure(ScriptCompiler.Describe(errors), host.Printed);
+
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(request.Token);
+            if (request.TimeoutMs > 0) linked.CancelAfter(request.TimeoutMs);
+
+            object? value;
+            if (request.UiThread)
+            {
+                ScriptThreadResult<object?> run = ScriptThread.Run(
+                    async () => await UnwrapAsync(
+                        (await script.RunAsync(globals, linked.Token)).ReturnValue, linked.Token),
+                    request.TimeoutMs, request.Token);
+                if (run.Cancelled)
+                    return new CSharpRunResult { Cancelled = true, Error = "已停止", Printed = host.Printed };
+                if (run.TimedOut)
+                    return Timeout(request.TimeoutMs, host.Printed);
+                if (run.Error != null) throw run.Error;
+                value = run.Value;
+            }
+            else
+            {
+                Task<ScriptState<object?>> task = script.RunAsync(globals, linked.Token);
+                ScriptState<object?> state;
+                if (request.TimeoutMs > 0)
+                {
+                    if (!task.Wait(request.TimeoutMs, request.Token))
+                    {
+                        linked.Cancel();
+                        return Timeout(request.TimeoutMs, host.Printed);
+                    }
+
+                    state = task.GetAwaiter().GetResult();
+                }
+                else
+                {
+                    state = task.GetAwaiter().GetResult();
+                }
+
+                value = state.ReturnValue;
+            }
+
+            value = Unwrap(value, request.TimeoutMs, request.Token);
+            return new CSharpRunResult
+            {
+                Value = ScriptValues.ToValue(value),
+                Printed = host.Printed,
+            };
+        }
+        catch (OperationCanceledException) when (request.Token.IsCancellationRequested)
+        {
+            return new CSharpRunResult { Cancelled = true, Error = "已停止", Printed = host.Printed };
+        }
+        catch (OperationCanceledException)
+        {
+            return Timeout(request.TimeoutMs, host.Printed);
+        }
+        catch (TimeoutException)
+        {
+            return Timeout(request.TimeoutMs, host.Printed);
+        }
+        catch (CompilationErrorException ex)
+        {
+            return Failure(ScriptCompiler.Describe(ex.Diagnostics), host.Printed);
+        }
+        catch (Exception ex)
+        {
+            return Failure(DescribeRuntime(ex), host.Printed);
+        }
+    }
+
+    private static CSharpRunResult Failure(string message, IReadOnlyList<string> printed) =>
+        new() { Error = message, Printed = printed };
+
+    private static CSharpRunResult Timeout(int timeoutMs, IReadOnlyList<string> printed) =>
+        new()
+        {
+            TimedOut = true,
+            Error = $"脚本执行超时（{timeoutMs} 毫秒）",
+            Printed = printed,
+        };
+
+    /// <summary>脚本最后一行是 <c>Task</c> / <c>Task&lt;T&gt;</c> 时等它完成再取值。</summary>
+    private static object? Unwrap(object? value, int timeoutMs, CancellationToken token)
+    {
+        if (value is not Task task) return value;
+
+        if (timeoutMs > 0)
+        {
+            if (!task.Wait(timeoutMs, token)) throw new TimeoutException();
+        }
+
+        // GetAwaiter().GetResult() 会原样抛出脚本里的异常（不是 AggregateException）。
+        task.GetAwaiter().GetResult();
+        return ResultOf(task);
+    }
+
+    /// <summary>UI 线程版：在同一个 Dispatcher 上等 Task，避免线程关掉后 Task 还挂在消息泵上。</summary>
+    private static async Task<object?> UnwrapAsync(object? value, CancellationToken token)
+    {
+        if (value is not Task task) return value;
+        await task.WaitAsync(token);
+        return ResultOf(task);
+    }
+
+    private static object? ResultOf(Task task)
+    {
+        PropertyInfo? result = task.GetType().GetProperty("Result", BindingFlags.Public | BindingFlags.Instance);
+        return result?.GetValue(task);
+    }
+
+    /// <summary>运行时错误：Roslyn 堆栈里通常有 Submission#0.cs:line N，能取就带上。</summary>
+    private static string DescribeRuntime(Exception ex)
+    {
+        string message = ex.InnerException?.Message ?? ex.Message;
+        Match match = Regex.Match(ex.StackTrace ?? "", @":line (\d+)");
+        return match.Success ? $"第 {match.Groups[1].Value} 行：{message}" : message;
+    }
+}

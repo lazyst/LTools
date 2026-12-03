@@ -20,6 +20,8 @@ dotnet publish LTools.csproj -c Release -r win-x64 --self-contained true -o publ
 - 仓库同时有 `.sln` 与 `.csproj`；省略项目名会去构建 sln，配 `-o` 触发 `NETSDK1194`。
 - `UiHost.exe` 与 `LTools.exe` 必须同目录：开发由 `UiHost.csproj` 的 `CopyToAppFolder`，
   发布由 `LTools.csproj` 的 `PublishUiHost` 带上。
+- `LTools.ScriptHost.exe` 同理：开发由 `ScriptHost` 的 `CopyToAppFolder`，发布由 `PublishScriptHost`
+  带上；它和主程序共用同一份 Roslyn / 运行时依赖。
 
 ## 2. CI
 
@@ -35,12 +37,12 @@ self-contained 解压约 400 MB、zip 约 170 MB、7z 约 112 MB。大头：
 
 - `ffmpeg.exe`（gyan.dev essentials，录屏必需）；`OpenCvSharpExtern.dll`（模板匹配）；
   `Microsoft.Windows.SDK.NET.dll`（OCR 的 WinRT 投影）；ONNX Runtime + SkiaSharp + PP-OCRv6 模型；
-  Roslyn（`script.csharp`）；.NET 运行时 + WPF。
+  Roslyn（`script.csharp` / `script.dotnet` 的宿主）；.NET 运行时 + WPF。
 
 注意：
 
 - **别为了包小改 frame-dependent**：Windows 只自带 .NET Framework 4.8，用户还要另装 Desktop Runtime。
-- `RemoveUnusedDesktopPartsOnPublish` 删 WinForms 三件与除 `zh-Hans` 外的卫星资源，**必须排在 `PublishUiHost` 之后**。
+- `RemoveUnusedDesktopPartsOnPublish` 删 WinForms 三件与除 `zh-Hans` 外的卫星资源，**必须排在 `PublishUiHost` / `PublishScriptHost` 之后**。
 - **`Accessibility.dll` 绝不能删**：它不是 WinForms，是 WPF `Popup` 的运行时依赖，缺了任何右键菜单 / 下拉 / ToolTip
   一开就崩。发布目标里有断言守着。
 - `opencv_videoio_ffmpeg` 只服务 `VideoCapture/VideoWriter`，本项目不用，构建 / 发布后删除；
@@ -58,7 +60,7 @@ self-contained 解压约 400 MB、zip 约 170 MB、7z 约 112 MB。大头：
 | `NAudio` 2.2.1 | 录屏环回 / 麦克风 |
 | `ModelContextProtocol.AspNetCore` 2.3.0 | MCP 服务 |
 | `Cronos` 0.13.0 | Cron 解析 |
-| `Microsoft.CodeAnalysis.CSharp.Scripting` 5.9.0 | `script.csharp`（固定引用集，不开放任意 `AddReferences`） |
+| `Microsoft.CodeAnalysis.CSharp.Scripting` 5.9.0 | `script.csharp` / `LTools.ScriptHost.exe`（按需引用，支持 `#r` 与显式 DLL） |
 | `ZXing.Net` 0.16.11 | 二维码 |
 | `HtmlAgilityPack` 1.13.1 | `web.html` |
 | `AvalonEdit` 6.3.1.120 | 速记 Markdown 源码编辑器 |
