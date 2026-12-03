@@ -95,10 +95,12 @@ resolver = "3"
     # 编译。产物放临时目录，别在仓库里留 target\。
     # --locked：编 vendor 那份时用它自己的 Cargo.lock，构建过程不改文件（依赖钉死）。
     # 走 -Upstream 时是新 clone，lock 要先按裁剪后的 members 收敛一次，就不能加 --locked。
-    $locked = if ($useVendored) { @('--locked') } else { @() }
+    $cargoArgs = @('build', '--release')
+    if ($useVendored) { $cargoArgs += '--locked' }
+    $cargoArgs += @('--manifest-path', $manifest, '-p', 'snow-stitch-images-c', '--target', $Target)
     Write-Host "编译 snow-stitch-images-c（release，约 1–2 分钟）…"
     $env:CARGO_TARGET_DIR = Join-Path $temp 'target'
-    & cargo "+$Toolchain" build --release @locked --manifest-path $manifest -p snow-stitch-images-c --target $Target
+    & cargo "+$Toolchain" @cargoArgs
     if ($LASTEXITCODE -ne 0) { throw "cargo build 失败" }
 
     $built = Join-Path $temp "target\$Target\release\snow_stitch_images_c.dll"
