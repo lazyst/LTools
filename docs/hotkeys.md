@@ -34,12 +34,29 @@
 - 匹配在透明分支之后、`CapsLockStateMachine.TryHandle` 之前；**修饰键精确匹配**，按「组顺序 → 绑定顺序」取第一条。
   命中吞键并投递动作；按住 CapsLock（修饰键模式）时没命中也要吞，避免退化成单独那个键；
   没按住 CapsLock 的未命中才照常下传。
+- 录制默认走透明分支（热键不介入）；打开「录制时保留快捷键」后，匹配被提到录制分支里：
+  被 LTools 吃掉的键不进宏，其余键仍然只观察放行（见 `docs/macros.md`）。
 - 单键（`f8` / `a` / `space`）合法：命中会吞掉那个键，风险提示只放在录入处（`IsBare` 时弹一次确认）。
 - **单键锁存只能靠 keyup 清**：`HotkeyRegistry.KeyUp` 必须排在注入过滤之后、所有会提前 return 的分支之前
   （自动化 / 录入 / 录制）。`TryFire` 内另有一层自愈。
 - 空 `Chord` 是合法状态（有动作、还没想好键）：显示「（未设置）」，不进命中表，不算冲突。
 - 冲突：`FindConflicts` 只算已启用组里的重复组合键，两条都标红；不精确算两份范围是否重叠（宁可多报）。
 - `HotkeyRegistry.Revision`：保存 / 导入 / 播种 / 删动作后 `Load` 递增，热键页只在落后时重建。
+
+键鼠回放的三个全局热键（`MacroSettings`，存在 `configs/macros.json`）走同一套 `HotkeyChord` 解析，
+默认 `CapsLock+F2`（录制）/ `CapsLock+F3`（停普通动作 + 宏回放）/ `CapsLock+F4`（只停常驻动作）：
+
+- CapsLock 前缀**不交给 `RegisterHotKey`**（系统不认，硬注册会抢走裸 F2/F3/F4），只由键盘钩子匹配：
+  录制热键在 `MacroRecorder.HandleHotkey`，停止热键在 `StopKeyRouter`。
+- 匹配 CapsLock 用键盘钩子记下的物理按下态（`AppState.CapsLockPhysicallyDown`，注入事件不参与），
+  再用 `GetAsyncKeyState(VkCapital)` 兜底：录制 / 独占运行期间 CapsLock 被吞掉、状态机上的
+  「按下」标记不更新，靠状态机会让停止键失灵。
+- 非 CapsLock 的自定义组合仍在运行期间 `RegisterHotKey` 一份兜底（`MacroHotkey`）；
+  停止普通与停止常驻是两个独立的注册 id，不互相注销。
+- 停止热键也做**精确**匹配：修饰键多按不算，`F4` 与 `CapsLock+F4` 互不顶替。
+  `RegisterHotKey` 不认 CapsLock，所以同一主键已有 CapsLock 组合时不再注册裸键，交给钩子区分。
+- 旧默认（`ctrl+f2` / `ctrl+f3`）由 `MacroSettings.MigrateLegacyDefaults` 一次性迁移：
+  只改仍等于旧默认（或空）的值，`HotkeyDefaultsVersion` 记一次；用户自定义过的保持不动。
 
 ## 4. 生效范围
 
@@ -56,8 +73,10 @@
 ## 5. 录入
 
 - 组合键录入：`Views/HotkeyEditDialog` 自己的录制框（支持 `capslock` 前缀），显示 `HotkeyChord.Format`、存 `Normalize`。
-- 其它录入框（宏录制 / 停止运行、模拟按键、截图快捷键）共用 `HotkeyCapture`，它们不支持 capslock 前缀，
+- 其它录入框（模拟按键、截图快捷键）共用 `HotkeyCapture`，它们不支持 capslock 前缀，
   按到 CapsLock 要明确提示「不支持 CapsLock」，不能静默录成别的键。
+- 宏的三个热键（录制 / 停止普通 / 停止常驻）用 `HotkeyCapture.Attach(..., allowCapsLock: true)`：
+  先按住 CapsLock 再按主键就录成 `capslock+…`，与「快捷键」页的写法一致。
 - 录入框在宿主、钩子在执行器：`HotkeyCapture.Publish()` 在「要不要让路」变化时经 `input.capture` 推过去；
   断开链路要 `ResetRemote()`。新的录入 UI 走 `HotkeyCapture.Attach` 或 `PushSuspend` / `PopSuspend`，
   **别只写 `HotkeyRegistry.Suspended`**（那是进程内开关）。
@@ -77,7 +96,7 @@
 
 - `hotkeys-groups`：预设组 + 热键表（默认）。表格每列写 `MinWidth`，启用勾选框在 `PreviewMouseLeftButtonDown`
   里先 `cell.Focus()`，否则第一次点不到；`BindingRow` 实现 `INotifyPropertyChanged`，点击即写回 + 保存。
-- `hotkeys-macro`：录制 / 停止运行两个全局热键（唯一写入口 `MacroSettings.SaveAndReload`）。
+- `hotkeys-macro`：录制 / 停止普通 / 停止常驻三个全局热键（唯一写入口 `MacroSettings.SaveAndReload`）。
 - `hotkeys-capture`：截图 / 延时 / 录屏入口与已绑摘要。
 
 设置里统一叫「热键」；「覆盖层内快捷键」是另一个概念（在截图 Pro 的常规页）。

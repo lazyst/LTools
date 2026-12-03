@@ -81,7 +81,7 @@ internal static class RunningActions
         return true;
     }
 
-    /// <summary>停全部（停止热键 / 退出 / 编辑器「停止」）。返回请求停掉的条数。</summary>
+    /// <summary>停全部普通运行（「全部停止」/ 退出 / 普通停止键的队列清理）。返回请求停掉的条数。</summary>
     public static int CancelAll()
     {
         int cancelled = 0;

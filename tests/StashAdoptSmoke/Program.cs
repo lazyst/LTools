@@ -150,12 +150,12 @@ internal static class Program
 
         // ---- ⑤ 已采纳过的草稿：第一项改叫「另存为新动作…」 ----
         var promotedHeaders = Headers(BuildMenu(pane, drafts, draftId));
-        Check(promotedHeaders.Contains("另存为新动作…"), "已采纳过：第一项叫「另存为新动作…」");
+        Check(promotedHeaders.Contains("另存为新动作"), "已采纳过：第一项叫「另存为新动作」");
 
         // ---- ⑥ 有来源动作：第三项是「覆盖「X」…」 ----
         string copyId = CreateDraft(drafts, createdDrafts, "副本草稿", copyFromActionId: actionId);
         var copyHeaders = Headers(BuildMenu(pane, drafts, copyId));
-        Check(copyHeaders.Any(h => h == "覆盖「冒烟动作」…"), "有来源动作时出现「覆盖「X」…」");
+        Check(copyHeaders.Any(h => h == "覆盖「冒烟动作」"), "有来源动作时出现「覆盖「X」」");
         Check(copyHeaders.IndexOf("采纳") < copyHeaders.FindIndex(h => h.StartsWith("覆盖", StringComparison.Ordinal)),
             "覆盖排在采纳之后（破坏性操作不靠前）");
     }

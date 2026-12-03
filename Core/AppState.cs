@@ -11,8 +11,14 @@ namespace LTools.Core;
 internal static class AppState
 {
     // —— CapsLock 状态机（钩子线程写；设置页 HotkeyEditDialog 与自动化停止时会读）——
-    /// <summary>CapsLock 是否处于按下态。</summary>
+    /// <summary>CapsLock 是否处于按下态（状态机的逻辑状态：录制 / 独占运行时不更新）。</summary>
     public static volatile bool CapsLockIsDown;
+
+    /// <summary>
+    /// CapsLock 物理键是否按着（键盘钩子每个 CapsLock 事件都更新，录制 / 独占运行吞键也照样记）。
+    /// 停止热键的 <c>capslock+</c> 前缀读它，避免状态机不更新时按停止键没反应。
+    /// </summary>
+    public static volatile bool CapsLockPhysicallyDown;
 
     /// <summary>CapsLock 按下时刻（Environment.TickCount）。</summary>
     public static volatile int CapsLockPressTime;

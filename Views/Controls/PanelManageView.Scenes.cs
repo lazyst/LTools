@@ -171,7 +171,7 @@ public partial class PanelManageView : UserControl
         var commonGroups = PanelLibrary.Current.Context.Common;
         if (commonGroups.Count > 0) AddSimpleMenu(commonMenu, commonGroups[0]);
         AddMenuItems(commonMenu,
-            ("新建组合动作…", () =>
+            ("新建组合动作", () =>
             {
                 var groups = PanelLibrary.Current.Context.Common;
                 if (groups.Count > 0) AddActionToGroup(groups[0]);

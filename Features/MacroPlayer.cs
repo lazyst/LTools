@@ -31,7 +31,14 @@ internal static class MacroPlayer
     // 写 1 = Interlocked.Exchange，写 0 = Volatile.Write，读 = Volatile.Read。
     private static int _playing;
 
+    // 这一段回放属于常驻运行（1）/ 普通运行（0）：常驻停止键只停自己那一份回放。
+    private static int _playingResident;
+
     public static bool IsPlaying => Volatile.Read(ref _playing) != 0;
+
+    /// <summary>正在回放的是不是常驻动作里的宏步骤（常驻停止键据此决定要不要停回放）。</summary>
+    public static bool IsPlayingResident =>
+        IsPlaying && Volatile.Read(ref _playingResident) != 0;
 
     /// <summary>同步回放（供 <see cref="ActionExecutor"/> 在后台线程按步骤顺序调用）。</summary>
     public static void PlaySync(MacroData macro) => PlaySync(macro, MacroPlayback.Default);
@@ -43,10 +50,15 @@ internal static class MacroPlayer
     /// 右下角再挂一条「键鼠回放中」只会挡视线。
     /// </summary>
     public static void PlaySync(MacroData macro, MacroPlayback options)
+        => PlaySync(macro, options, resident: false);
+
+    /// <summary>回放这一段；<paramref name="resident"/> = 属于常驻动作（常驻停止键可以单独停它）。</summary>
+    public static void PlaySync(MacroData macro, MacroPlayback options, bool resident)
     {
         if (Interlocked.Exchange(ref _playing, 1) != 0)
             throw new InvalidOperationException("已有键鼠回放正在进行");
 
+        Volatile.Write(ref _playingResident, resident ? 1 : 0);
         _stop = false;
         _wake.Reset();
 
@@ -82,6 +94,7 @@ internal static class MacroPlayer
         finally
         {
             MacroHotkey.UnregisterPlaybackStop();
+            Volatile.Write(ref _playingResident, 0);
         }
     }
 

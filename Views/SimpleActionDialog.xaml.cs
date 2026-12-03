@@ -152,7 +152,7 @@ public partial class SimpleActionDialog : Window
                 AddMacroDataRow(values[MacroAction.DataKey]);
                 _speedBox = TextRow("速度倍率", values["speed"], "0.1–5；1 = 按录制时的节奏");
                 _loopsBox = TextRow("循环次数", values["loops"],
-                    "1–99；-1 = 一直循环（按停止运行热键结束）");
+                    "1–99；-1 = 一直循环（按停止热键结束）");
                 _gapBox = TextRow("循环间隔", values["gapMs"], "毫秒（0–60000）；两轮之间额外等多久，0 = 紧接下一轮");
                 _countdownBox = TextRow("开始前倒计时", values["countdownMs"], "毫秒；0 = 立刻开始");
                 AddContentRow(values["content"]);

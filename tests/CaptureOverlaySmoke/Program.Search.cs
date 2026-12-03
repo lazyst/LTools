@@ -12,7 +12,7 @@ namespace CaptureOverlaySmoke;
 
 /// <summary>
 /// 设置搜索（2026-11-22）：索引从页面逻辑树自动抓、结果浮层、回车跳到那一页的那一项并高亮，
-/// 以及「停止运行热键」出现在「热键 → 键鼠回放」与运行日志页的入口。
+/// 以及「停止普通热键」出现在「热键 → 键鼠回放」与运行日志页的入口。
 /// </summary>
 /// <remarks>
 /// 与 <c>NavSection</c> 同一套做法：把 <c>ConfigStore.ConfigPath</c> 指到本段自己的临时目录，
@@ -77,7 +77,7 @@ internal static partial class Program
             Check(entries.Count > 150, $"索引条目数 > 150（实际 {entries.Count}）");
 
             var labels = entries.Cast<object>().Select(LabelOf).ToList();
-            Check(labels.Contains("停止运行热键"), "热键 → 键鼠回放的停止键进了索引");
+            Check(labels.Contains("停止普通热键"), "热键 → 键鼠回放的停止键进了索引");
             Check(labels.Any(l => l.Contains("CapsLock")), "通用页的 CapsLock 开关进了索引");
             Check(labels.Contains("左键双击"), "通用页托盘的「左键双击」进了索引");
 
@@ -99,7 +99,7 @@ internal static partial class Program
             Check(popup.IsOpen, "有结果时浮层打开");
             Check(results.Items.Count >= 2, $"「停止」至少命中两条（实际 {results.Items.Count}）");
             var stopLabels = results.Items.Cast<object>().Select(LabelOf).ToList();
-            Check(stopLabels[0] == "停止运行热键", "标签开头命中的排第一：" + string.Join(" / ", stopLabels.Take(4)));
+            Check(stopLabels[0] == "停止普通热键", "标签开头命中的排第一：" + string.Join(" / ", stopLabels.Take(4)));
             Check(stopLabels.Contains("录制 / 停止热键"), "录制热键也在结果里");
 
             Query("托盘");
@@ -147,8 +147,8 @@ internal static partial class Program
             }
 
             // ============ ④ 回车跳转：切页 + 展开 + 高亮 ============
-            Query("停止运行热键");
-            Check(results.Items.Count > 0, "能搜到停止运行热键");
+            Query("停止普通热键");
+            Check(results.Items.Count > 0, "能搜到停止普通热键");
             object first = results.Items[0]!;
             activate.Invoke(settings, new[] { first });
             Pump(settings);
@@ -175,7 +175,7 @@ internal static partial class Program
             Check(generalScroll.VerticalOffset > 0,
                 $"「脚本」这一段先被滚到顶上（实际偏移 {generalScroll.VerticalOffset:F0}）");
 
-            // ============ ④ 运行日志页的「停止运行热键」入口 ============
+            // ============ ④ 运行日志页的「停止普通热键」入口 ============
             typeof(LTools.Views.ConfigHelperWindow).GetMethod("ApplyNavPage", Inst)!
                 .Invoke(settings, new object[] { "logs-settings" });
             Pump(settings);

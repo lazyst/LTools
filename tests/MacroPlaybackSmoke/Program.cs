@@ -30,8 +30,11 @@ internal static class Program
 
     private static int _failed;
     private static MethodInfo _playSync = null!;
+    private static MethodInfo _playSyncResident = null!;
     private static MethodInfo _playerStop = null!;
+    private static MethodInfo _stopResident = null!;
     private static PropertyInfo _playingProp = null!;
+    private static PropertyInfo _isPlayingResident = null!;
 
     [STAThread]
     private static int Main()
@@ -43,6 +46,13 @@ internal static class Program
         _playSync = player
             .GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)
             .First(m => m.Name == "PlaySync" && m.GetParameters().Length == 2);
+        _playSyncResident = player
+            .GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)
+            .First(m => m.Name == "PlaySync" && m.GetParameters().Length == 3);
+        _isPlayingResident = player.GetProperty("IsPlayingResident",
+            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)!;
+        _stopResident = asm.GetType("LTools.Features.AutomationRunner", throwOnError: true)!
+            .GetMethod("StopResident", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)!;
         _playerStop = player.GetMethod("Stop", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)!;
         _playingProp = player.GetProperty("IsPlaying",
             BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -158,6 +168,26 @@ internal static class Program
             Check(infinite.Wait(3000), "无限循环：按停止后回放线程退出");
             Check(!IsPlaying(), "无限循环：已经停了");
 
+            // —— 常驻停止键：只停常驻那一份回放（普通宏回放不该被它停） ——
+            ClearSeen();
+            var resident = Task.Run(() =>
+            {
+                try
+                {
+                    _playSyncResident.Invoke(null,
+                        new object[] { macro, Playback(MacroPlaybackContent.Keyboard, -1), true });
+                }
+                catch (TargetInvocationException)
+                {
+                    // 被常驻停止键打断是正常收尾
+                }
+            });
+            Thread.Sleep(500);
+            Check(IsPlayingResident(), "常驻宏回放：IsPlayingResident 标记为真");
+            _stopResident.Invoke(null, null);
+            Check(resident.Wait(3000), "常驻停止键：回放线程退出");
+            Check(!IsPlaying() && !IsPlayingResident(), "常驻停止键：回放状态与常驻标记都清掉");
+
             SettingsRoundTrip(asm);
             SettingsPage(asm);
         }
@@ -209,6 +239,8 @@ internal static class Program
         => new(1.0, loops, 0, content);
 
     private static bool IsPlaying() => (bool)_playingProp.GetValue(null)!;
+
+    private static bool IsPlayingResident() => (bool)_isPlayingResident.GetValue(null)!;
 
     private static void Play(MacroData macro, MacroPlaybackContent content, string what)
     {
@@ -359,6 +391,17 @@ internal static class Program
             combo.SelectedIndex = 0;
             Check(PlaybackContentOf(macroSettings) == "All", "切回「全部」也立刻生效");
             Check(!text.Contains("\"Items\"", StringComparison.Ordinal), "设置文件里没有宏清单（数据内联在步骤里）");
+
+            var keep = (CheckBox)view.FindName("KeepHotkeysCheck")!;
+            Check(keep != null, "设置页有「录制时保留快捷键」");
+            Check(keep!.IsChecked == false, "默认透明录制（保留快捷键关闭）");
+            keep.IsChecked = true;
+            string updated = File.ReadAllText(macrosFile);
+            Check(updated.Contains("\"KeepHotkeysWhileRecording\": true", StringComparison.Ordinal),
+                "打开后立刻写进 macros.json");
+            Check(KeepHotkeysOf(macroSettings), "运行期设置立刻生效");
+            keep.IsChecked = false;
+            Check(!KeepHotkeysOf(macroSettings), "关回去也立刻生效");
         }
         catch (Exception ex)
         {
@@ -381,6 +424,10 @@ internal static class Program
     private static string PlaybackContentOf(Type macroSettings)
         => macroSettings.GetProperty("PlaybackContent", BindingFlags.Public | BindingFlags.Static)!
             .GetValue(null)!.ToString()!;
+
+    private static bool KeepHotkeysOf(Type macroSettings)
+        => (bool)macroSettings.GetProperty("KeepHotkeysWhileRecording",
+            BindingFlags.Public | BindingFlags.Static)!.GetValue(null)!;
 
     // ============ 断言 ============
 

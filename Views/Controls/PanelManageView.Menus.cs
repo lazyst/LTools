@@ -35,6 +35,8 @@ public partial class PanelManageView : UserControl
         {
             if (header == "-") { menu.Items.Add(new Separator()); continue; }
             var mi = new MenuItem { Header = header };
+            if (header.StartsWith("删除", StringComparison.Ordinal))
+                mi.Style = menu.TryFindResource("MenuItemDanger") as Style;
             if (invoke != null)
                 mi.Click += (_, _) => Application.Current.Dispatcher.InvokeAsync(invoke);
             else
@@ -52,11 +54,11 @@ public partial class PanelManageView : UserControl
     {
         var menu = new ContextMenu();
         var groups = GroupsOfSelectedScene();
-        // 详情页空白处：默认落到本场景的第一个分组（与「新建组合动作…」同一个落点）
+        // 详情页空白处：默认落到本场景的第一个分组（与「新建组合动作」同一个落点）
         if (groups.Count > 0) AddSimpleMenu(menu, groups[0]);
 
         AddMenuItems(menu,
-            ("新建组合动作…", () => NewActionForSelectedScene()),
+            ("新建组合动作", () => NewActionForSelectedScene()),
             ("新建分组", AddGroupToSelectedScene));
         PanelPasteMenu.Append(menu, groups.Count > 0 ? groups[0] : null, PasteIntoGroup);
         return menu;
@@ -83,13 +85,13 @@ public partial class PanelManageView : UserControl
         var items = new List<(string, Action?)>
         {
             ("重命名场景", () => RenameScene(scene)),
-            ("新建组合动作…", () => NewActionForScene(scene)),
+            ("新建组合动作", () => NewActionForScene(scene)),
             ("新建分组", () => AddGroupToScene(scene)),
             ("-", null),
         };
         if (!isGlobal) items.Add(("新建窗口子场景", () => CreateChildScene(scene)));
         items.Add(("-", null));
-        items.Add(("删除场景…", () => DeleteScene(scene)));
+        items.Add(("删除场景", () => DeleteScene(scene)));
         return Menu(items.ToArray());
     }
 
@@ -99,11 +101,11 @@ public partial class PanelManageView : UserControl
         AddMenuItems(menu, ("重命名分组", () => RenameGroup(group)));
         AddSimpleMenu(menu, group);
         AddMenuItems(menu,
-            ("新建组合动作…", () => AddActionToGroup(group)),
-            ("从动作池选择…", () => AddExistingToGroup(group)));
+            ("新建组合动作", () => AddActionToGroup(group)),
+            ("从动作池选择", () => AddExistingToGroup(group)));
         PanelPasteMenu.Append(menu, group, PasteIntoGroup);
         menu.Items.Add(new Separator());
-        AddMenuItems(menu, ("删除分组…", () => DeleteGroup(groups, group)));
+        AddMenuItems(menu, ("删除分组", () => DeleteGroup(groups, group)));
         return menu;
     }
 

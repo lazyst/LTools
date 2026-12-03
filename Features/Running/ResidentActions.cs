@@ -15,7 +15,7 @@ namespace LTools.Features.Running;
 /// 直接拒绝并提示，而不是像普通运行那样开 #2 / #3。
 /// </para>
 /// <para>
-/// 停止热键会停全部运行；常驻也可以在运行列表里按 <see cref="RunCoordinator.CancelRun"/> 单独停。
+/// 常驻停止键 / 「全部停止」会停常驻；也可以在运行列表里按 <see cref="RunCoordinator.CancelRun"/> 单独停。
 /// </para>
 /// </remarks>
 internal static class ResidentActions

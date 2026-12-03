@@ -30,11 +30,11 @@ internal static class AutomationRunner
     /// <summary>是否有自动化正在运行（钩子 / 宏热键读取；并发时 = 有任何一个在跑）。</summary>
     public static bool IsRunning => RunningActions.IsAny;
 
-    /// <summary>
-    /// 是否有任何动作在跑（普通 + 常驻）。停止热键 / 「停止当前动作」用它：
-    /// 只有常驻在跑时也必须能停，否则无限运行的界面自动化没有应急出口。
-    /// </summary>
+    /// <summary>是否有任何动作在跑（普通 + 常驻）。</summary>
     public static bool IsAnyRunning => RunningActions.IsAny || ResidentActions.IsAny;
+
+    /// <summary>是否有常驻动作在跑（常驻停止热键读取）。</summary>
+    public static bool IsAnyResident => ResidentActions.IsAny;
 
     /// <summary>
     /// 由 <see cref="ActionExecutor"/> 在**调用线程**（通常是 UI 线程）先调用：
@@ -81,31 +81,47 @@ internal static class AutomationRunner
         return RunCoordinator.SubmitTrial(job, out _);
     }
 
-    /// <summary>
-    /// 停止全部运行（停止热键 / 宏回放停止 / 编辑器「停止」/ 托盘）：
-    /// 普通与常驻都停，常驻不能成为停止键的盲区。
-    /// </summary>
-    public static void Stop()
+    /// <summary>停止全部运行（「停止当前动作」/ 退出类明确操作）：普通与常驻都停。</summary>
+    public static void Stop() => StopCore(stopNormal: true, stopResident: true);
+
+    /// <summary>只停普通运行 + 宏回放（普通停止热键，默认 CapsLock+F3）。</summary>
+    public static void StopNormal() => StopCore(stopNormal: true, stopResident: false);
+
+    /// <summary>只停常驻运行（常驻停止热键，默认 CapsLock+F4）。</summary>
+    public static void StopResident() => StopCore(stopNormal: false, stopResident: true);
+
+    private static void StopCore(bool stopNormal, bool stopResident)
     {
-        AppLog.Info("Flow", "收到停止请求");
+        AppLog.Info("Flow", stopResident && !stopNormal ? "收到停止常驻请求" : "收到停止请求");
 
         // 让用户看见「按了、正在等当前步骤返回」：不可取消的长调用（UIA / OCR / 大文件）
         // 只能等它自己收尾，光按停止没有任何视觉反馈会让人以为键没生效。
-        try
+        // 常驻运行不进顶部指示器，停它时也别为它留下一条「正在停止」永远收不回去。
+        if (stopNormal && RunningActions.IsAny)
         {
-            RecordingIndicatorWindow.ShowAutomation(
-                $"正在停止 · 等待当前步骤返回 · {MacroSettings.PlaybackStopHotkeyDisplay}");
-        }
-        catch (Exception ex)
-        {
-            AppLog.Debug("Flow", $"更新运行指示器失败：{ex.Message}");
+            try
+            {
+                RecordingIndicatorWindow.ShowAutomation(
+                    $"正在停止 · 等待当前步骤返回 · {MacroSettings.PlaybackStopHotkeyDisplay}");
+            }
+            catch (Exception ex)
+            {
+                AppLog.Debug("Flow", $"更新运行指示器失败：{ex.Message}");
+            }
         }
 
-        int stopped = RunCoordinator.CancelAll(out int queued);
-        MacroPlayer.Stop();   // 动作里的宏步骤也要停
+        int stopped = 0;
+        int queued = 0;
+        if (stopNormal) stopped += RunCoordinator.CancelNormal(out queued);
+        if (stopResident) stopped += RunCoordinator.CancelResident();
+
+        // 宏回放跟普通停止键走；常驻停止键只在正在放的是常驻动作里的宏时才停它。
+        bool stopMacro = MacroPlayer.IsPlaying
+                         && (stopNormal || (stopResident && MacroPlayer.IsPlayingResident));
+        if (stopMacro) MacroPlayer.Stop();
 
         // 「按了要有反应」：实际停掉了东西才提示（重复按停止不刷屏）。
-        if (stopped > 0 || queued > 0)
+        if (stopped > 0 || queued > 0 || stopMacro)
         {
             string text = stopped > 0 ? $"已停止 {stopped} 个" : "已停止";
             if (queued > 0) text += $" · 清空队列 {queued} 项";
@@ -213,9 +229,10 @@ internal static class AutomationRunner
             if (foreground != null)
                 AppLog.Info("Flow", $"前台：{foreground.ExeName} · {foreground.Title}");
 
-            // 常驻可能跑几天：不要为它长期占着全局停止热键（会吞掉用户的组合键）。
-            // 它里面的宏步骤由 MacroPlayer 自己按播放期注册 / 注销。
-            if (!resident) MacroHotkey.RegisterPlaybackStop();
+            // CapsLock 组合只走钩子（RegisterHotKey 不支持），不会抢裸 F2/F3/F4；
+            // 非 CapsLock 的自定义组合仍在运行期间注册系统热键兜底。
+            if (resident) MacroHotkey.RegisterResidentStop();
+            else MacroHotkey.RegisterPlaybackStop();
             if (!resident) RecordingIndicatorWindow.ShowAutomation();
             if (session.Cts.Token.WaitHandle.WaitOne(80))
                 throw new FlowAbortException("已停止", userCancelled: true);
@@ -325,7 +342,8 @@ internal static class AutomationRunner
             session.Hold.ReleaseAll();
             session.WaitingForUser = false;
 
-            if (!resident) MacroHotkey.UnregisterPlaybackStop();
+            if (resident) MacroHotkey.UnregisterResidentStop();
+            else MacroHotkey.UnregisterPlaybackStop();
             if (resident)
             {
                 ResidentActions.Remove(session);

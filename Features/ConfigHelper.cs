@@ -98,7 +98,7 @@ internal static class ConfigHelper
 
     /// <summary>
     /// 打开设置并切到「热键」分组的某个子页（<paramref name="page"/>：<c>groups</c> / <c>macro</c> / <c>capture</c>）。
-    /// 「键鼠回放 → 设置」的指路按钮用它把用户送到录制 / 停止运行热键。
+    /// 「键鼠回放 → 设置」的指路按钮用它把用户送到录制 / 停止热键。
     /// </summary>
     public static void OpenHotkeys(string page = "groups")
     {

@@ -223,6 +223,26 @@ internal static class Program
         Check("停止热键：普通与常驻都停",
             WaitFor(() => RunningActions.Count == 0 && ResidentActions.Count == 0, 5000));
 
+        // 两套停止键：普通键只停普通（含队列），常驻键只停常驻。
+        ActionDto residentOnly = Make("只停常驻", 5000);
+        residentOnly.Program!.Resident = true;
+        Check("停止拆分：常驻开跑", Submit(residentOnly) == RunSubmission.Started);
+        Check("停止拆分：常驻已登记", WaitFor(() => ResidentActions.Count == 1));
+
+        ActionDto normalOnly = Make("只停普通", 5000);
+        Check("停止拆分：普通开跑", Submit(normalOnly) == RunSubmission.Started);
+        Check("停止拆分：两份并存",
+            WaitFor(() => RunningActions.Count == 1 && ResidentActions.Count == 1));
+
+        AutomationRunner.StopNormal();
+        Check("普通停止键：普通停了、常驻还在",
+            WaitFor(() => RunningActions.Count == 0 && ResidentActions.Count == 1, 5000),
+            $"normal={RunningActions.Count} resident={ResidentActions.Count}");
+
+        AutomationRunner.StopResident();
+        Check("常驻停止键：常驻也停了",
+            WaitFor(() => ResidentActions.Count == 0, 5000), $"resident={ResidentActions.Count}");
+
         ActionDto triggered = Make("常驻触发", 100);
         triggered.Program!.Resident = true;
         Check("常驻：事件 / 定时触发被拒",

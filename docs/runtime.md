@@ -32,16 +32,23 @@
 - 常驻在跑时，试运行 / MCP / 自动触发照常可以开（它们只看 `RunningActions`）。
 - 事件 / 定时不能拉起常驻动作，**「启动后」可以**（开机自动恢复常驻）；运行时会拒事件 / 定时，触发器编辑按类型放行。
 - 常驻只给**正式运行**；编辑器 / MCP / 子动作的试运行永远不是常驻，安全预算照旧。
-- 停止热键（`Ctrl+F3`）会停常驻：`AutomationRunner.IsAnyRunning` 把普通 + 常驻都算上，停止走 `CancelAll`。
+- 停止常驻用**常驻停止键**（默认 `CapsLock+F4`，`AutomationRunner.StopResident` → `RunCoordinator.CancelResident`），
+  只停 `ResidentActions`，不碰普通运行与队列；普通停止键（默认 `CapsLock+F3`）反过来只停普通 + 宏回放。
+  常驻动作里正在放宏时，F4 也会停那段回放（`MacroPlayer.IsPlayingResident`），但不会停普通动作的宏。
+  「全部停止」/ 托盘 / 退出仍走 `CancelAll`（两边都停）。
 
 ## 3. 钩子让路与停止
 
 - `Features/RunHookPolicy`（纯函数）：热键是否接管、CapsLock 是否补 Esc、鼠标手势是否让路、忙提示节流。
   **别往 `KeyboardHook` / `MouseHook` 里写 `if (IsRunning)` 分支。**
-- `Features/StopKeyRouter`：动作与宏回放共用一个组合键、一份吞键配对状态（默认 `Ctrl+F3`）。
-  别在两边各存「已吞 keydown」标志。
-- 停止热键停**全部运行**（普通 + 常驻）：`StopKeyRouter` / `MacroHotkey` 用 `AutomationRunner.IsAnyRunning`，
-  `AutomationRunner.Stop` → `RunCoordinator.CancelAll`。常驻不能成为停止键的盲区（无限 UI 自动化要能随时停）。
+- `Features/StopKeyRouter`：普通停止键（默认 `CapsLock+F3`）停普通动作 + 宏回放，常驻停止键
+  （默认 `CapsLock+F4`）只停常驻；两组各一份吞键配对状态，别在两边各存「已吞 keydown」标志。
+  匹配是**精确**的（修饰键 + CapsLock 必须完全一致）：`F4` 不会顶替 `CapsLock+F4`。
+- CapsLock 前缀只走钩子（`RegisterHotKey` 不支持）；匹配读钩子记的 `AppState.CapsLockPhysicallyDown`
+  （`GetAsyncKeyState` 兜底），录制 / 独占运行期间状态机不更新也不影响。
+  非 CapsLock 的自定义停止键仍由 `MacroHotkey` 注册系统热键兜底（普通 / 常驻两个 id）。
+- `AutomationRunner.StopNormal` / `StopResident` 分别调 `RunCoordinator.CancelNormal` / `CancelResident`；
+  `Stop`（托盘 / 「全部停止」/ 退出）仍是 `CancelAll`。常驻不能成为停止键的盲区，但也不该被普通停止键误停。
 
 ## 4. 输入闸
 
@@ -68,7 +75,8 @@
   「本来在不在显示」看 `CaptureSuppression.WasShowing`。**别用空文本「恢复」**，那会留一条空指示条。
 - 全部运行都在等用户操作（`WaitingForUser`：`ui.xaml` 窗口 / 参数框）时指示器收起；
   有「正在停止」这类说明时仍显示。多运行混排时，等用户的那行写成「等待操作」。
-- 编辑器「停止」只停试运行（`CancelTrials`）；`AutomationRunner.Stop()` 停全部（普通 + 常驻，停止热键 / 宏回放 / 托盘）。
+- 编辑器「停止」只停试运行（`CancelTrials`）；`AutomationRunner.Stop()` 停全部（普通 + 常驻，
+  托盘 / 「全部停止」/ 退出）。停止热键走 `StopNormal` / `StopResident`，各停各的。
 
 ## 7. 交互窗口串行
 

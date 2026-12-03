@@ -21,7 +21,8 @@ internal static class MacroHotkey
 {
     private const int WmHotkey = 0x0312;
     private const int HotkeyId = 0x4C54;          // 'LT'
-    private const int HotkeyIdPlayback = 0x4C55;  // 'LU'：停止宏回放
+    private const int HotkeyIdPlayback = 0x4C55;  // 'LU'：停止普通动作 / 宏回放
+    private const int HotkeyIdResident = 0x4C56;  // 'LV'：停止常驻动作
     private const uint ModAlt = 0x0001;
     private const uint ModControl = 0x0002;
     private const uint ModShift = 0x0004;
@@ -30,12 +31,19 @@ internal static class MacroHotkey
 
     private static volatile HwndSource? _source;
 
-    // 停止运行热键的引用计数：自动化流程注册后，流程内的宏步骤也会注册 / 注销，
+    // 普通停止热键的引用计数：自动化流程注册后，流程内的宏步骤也会注册 / 注销，
     // 简单「后注册者注销」会把流程剩余部分的停止出口提前拆掉。
     // 这个键是宏回放与动作自动化共用的（见 MacroSettings.PlaybackStopHotkey）。
     private static readonly object _playbackStopLock = new();
     private static int _playbackStopRefs;
     private static bool _playbackStopRegistered;
+    private static bool _playbackStopHookOnly;   // CapsLock 前缀 / 与 CapsLock 组合同主键：只走钩子
+
+    // 常驻停止热键同理：只在有常驻运行时注册；CapsLock 前缀只走钩子。
+    private static readonly object _residentStopLock = new();
+    private static int _residentStopRefs;
+    private static bool _residentStopRegistered;
+    private static bool _residentStopHookOnly;
 
     /// <summary>开始录制后调用：把当前录制热键注册到系统。失败（被别的程序占用等）不影响钩子路径。</summary>
     public static void Register()
@@ -48,6 +56,10 @@ internal static class MacroHotkey
 
             ushort vk = MacroSettings.RecordHotkeyVk;
             if (vk == 0) return;
+
+            // RegisterHotKey 不支持 CapsLock；硬注册会把裸 F2 抢过来，系统里所有 F2 都失灵。
+            // CapsLock 前缀只走低级键盘钩子（MacroRecorder.HandleHotkey）。
+            if (MacroSettings.RecordHotkeyCapsLock) return;
 
             uint mods = ToModFlags(MacroSettings.RecordHotkeyModifiers) | ModNoRepeat;
             if (!Win32.RegisterHotKey(_source.Handle, HotkeyId, mods, vk))
@@ -77,7 +89,8 @@ internal static class MacroHotkey
     }
 
     /// <summary>
-    /// 回放开始前注册「停止回放」热键（宏面板可配置，默认 Ctrl+F3）。只在回放期间占用，结束立即释放。
+    /// 普通停止热键的兜底注册（宏 / 动作共用，默认 CapsLock+F3）：CapsLock 前缀只走键盘钩子，
+    /// 其余组合在运行期间注册、结束立即释放。
     /// </summary>
     /// <returns>注册是否成功；失败（被其他程序占用）时回放仍可依赖键盘钩子停止，不阻止回放启动。</returns>
     public static bool RegisterPlaybackStop()
@@ -85,13 +98,28 @@ internal static class MacroHotkey
         lock (_playbackStopLock)
         {
             _playbackStopRefs++;
-            if (_playbackStopRefs > 1) return _playbackStopRegistered;
+            if (_playbackStopRefs > 1) return _playbackStopRegistered || _playbackStopHookOnly;
 
+            _playbackStopHookOnly = false;
             try
             {
+                if (MacroSettings.PlaybackStopCapsLock)
+                {
+                    _playbackStopHookOnly = true;   // 钩子负责，别注册裸 F3
+                    return true;
+                }
                 if (_source == null) return false;
                 ushort vk = MacroSettings.PlaybackStopVk;
                 if (vk == 0) return false;
+
+                // RegisterHotKey 不认 CapsLock：若另一个停止键是同一主键的 CapsLock 组合，
+                // 系统热键会把 CapsLock+F4 也当成裸 F4 触发，抢走另一个停止键。交给钩子精确区分。
+                if (SharesVkWithCapsStop(vk))
+                {
+                    _playbackStopHookOnly = true;
+                    return true;
+                }
+
                 uint mods = ToModFlags(MacroSettings.PlaybackStopModifiers) | ModNoRepeat;
                 // 被其他程序占用时返回 false 即可：调用方会依赖键盘钩子停止，不写崩溃日志。
                 _playbackStopRegistered = Win32.RegisterHotKey(_source.Handle, HotkeyIdPlayback, mods, vk);
@@ -100,6 +128,45 @@ internal static class MacroHotkey
             catch (Exception ex)
             {
                 CrashLog.Write("MacroHotkey.RegisterPlaybackStop", ex);
+                return false;
+            }
+        }
+    }
+
+    /// <summary>常驻运行开始时注册「停止常驻」兜底热键；CapsLock 前缀只走钩子，返回 true。</summary>
+    public static bool RegisterResidentStop()
+    {
+        lock (_residentStopLock)
+        {
+            _residentStopRefs++;
+            if (_residentStopRefs > 1) return _residentStopRegistered || _residentStopHookOnly;
+
+            _residentStopHookOnly = false;
+            try
+            {
+                if (MacroSettings.ResidentStopCapsLock)
+                {
+                    _residentStopHookOnly = true;
+                    return true;
+                }
+                if (_source == null) return false;
+                ushort vk = MacroSettings.ResidentStopVk;
+                if (vk == 0) return false;
+
+                // 同上：别把另一个 CapsLock 组合的同一个主键抢成裸键。
+                if (SharesVkWithCapsStop(vk))
+                {
+                    _residentStopHookOnly = true;
+                    return true;
+                }
+
+                uint mods = ToModFlags(MacroSettings.ResidentStopModifiers) | ModNoRepeat;
+                _residentStopRegistered = Win32.RegisterHotKey(_source.Handle, HotkeyIdResident, mods, vk);
+                return _residentStopRegistered;
+            }
+            catch (Exception ex)
+            {
+                CrashLog.Write("MacroHotkey.RegisterResidentStop", ex);
                 return false;
             }
         }
@@ -126,6 +193,33 @@ internal static class MacroHotkey
             finally
             {
                 _playbackStopRegistered = false;
+                _playbackStopHookOnly = false;
+            }
+        }
+    }
+
+    /// <summary>常驻运行结束时释放「停止常驻」兜底热键。</summary>
+    public static void UnregisterResidentStop()
+    {
+        lock (_residentStopLock)
+        {
+            if (_residentStopRefs <= 0) return;
+            _residentStopRefs--;
+            if (_residentStopRefs > 0) return;
+
+            try
+            {
+                if (_source != null && _residentStopRegistered)
+                    Win32.UnregisterHotKey(_source.Handle, HotkeyIdResident);
+            }
+            catch (Exception ex)
+            {
+                CrashLog.Write("MacroHotkey.UnregisterResidentStop", ex);
+            }
+            finally
+            {
+                _residentStopRegistered = false;
+                _residentStopHookOnly = false;
             }
         }
     }
@@ -158,9 +252,19 @@ internal static class MacroHotkey
         if (msg == WmHotkey && wParam.ToInt32() == HotkeyIdPlayback)
         {
             handled = true;
-            // 流程内的宏停止热键由流程接管：停止整个流程（并连带停止正在回放的宏）。
-            if (AutomationRunner.IsAnyRunning) AutomationRunner.Stop();
-            else if (MacroPlayer.IsPlaying) MacroPlayer.Stop();
+            // 普通停止键：停普通动作 + 宏回放，不碰常驻。
+            // 再核一次现场组合：系统热键不认 CapsLock，别让 CapsLock+F4 走成裸 F4。
+            if (MacroSettings.IsPlaybackStopChordDown(MacroSettings.PlaybackStopVk))
+                AutomationRunner.StopNormal();
+            return IntPtr.Zero;
+        }
+
+        if (msg == WmHotkey && wParam.ToInt32() == HotkeyIdResident)
+        {
+            handled = true;
+            if (MacroSettings.IsResidentStopChordDown(MacroSettings.ResidentStopVk)
+                && AutomationRunner.IsAnyResident)
+                AutomationRunner.StopResident();
             return IntPtr.Zero;
         }
 
@@ -169,10 +273,20 @@ internal static class MacroHotkey
             handled = true;
             // 刚开录的 300ms 内忽略：如果系统把「开始录制那一下」也派生成 WM_HOTKEY，
             // 会立刻把刚开的录制停掉。真正要停止时早已超过这个窗口。
-            if (MacroRecorder.IsRecording && MacroRecorder.ElapsedMs > 300) MacroRecorder.Stop();
+            if (MacroRecorder.IsRecording && MacroRecorder.ElapsedMs > 300
+                && MacroSettings.IsRecordChordDown(MacroSettings.RecordHotkeyVk))
+                MacroRecorder.Stop();
         }
         return IntPtr.Zero;
     }
+
+    /// <summary>
+    /// 这个主键是否已经被某个 CapsLock 组合的停止键占用。`RegisterHotKey` 无法表达 CapsLock，
+    /// 同一个主键再注册裸键就会把 CapsLock 那一下也抢过来（默认 F4 / CapsLock+F4 就是这样）。
+    /// </summary>
+    private static bool SharesVkWithCapsStop(ushort vk)
+        => (MacroSettings.PlaybackStopCapsLock && MacroSettings.PlaybackStopVk == vk)
+        || (MacroSettings.ResidentStopCapsLock && MacroSettings.ResidentStopVk == vk);
 
     private static uint ToModFlags(ushort[] modifiers)
     {

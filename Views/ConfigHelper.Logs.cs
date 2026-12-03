@@ -124,7 +124,8 @@ public partial class ConfigHelperWindow
             _ => 2,
         };
         _loadingLog = false;
-        StopHotkeyText.Text = MacroSettings.PlaybackStopHotkeyDisplay;
+        StopHotkeyText.Text = $"{MacroSettings.PlaybackStopHotkeyDisplay}（普通） · "
+            + $"{MacroSettings.ResidentStopHotkeyDisplay}（常驻）";
         RefreshLogPage(log);
         // 日志预览要 ReadTail(5000) 整份扫一遍日志文件；「日志设置」子页可见时预览框并不显示，
         // 别白读。切到「最近日志」页时 ApplyNavPage 会再调一次 PopulateLogging，那时才首刷，
@@ -132,10 +133,10 @@ public partial class ConfigHelperWindow
         if (Page_LogsRecent.Visibility == Visibility.Visible) RefreshLogPreview();
     }
 
-    /// <summary>「停止运行热键」只有一个写入口（键鼠回放 → 设置）；这里只负责跳过去。</summary>
+    /// <summary>「停止普通 / 停止常驻热键」只有一个写入口（热键 → 键鼠回放）；这里只负责跳过去。</summary>
     private void OpenStopHotkeySettings_Click(object sender, RoutedEventArgs e)
     {
-        // 停止运行热键已搬到「热键 → 键鼠回放」（与录制热键同一页），别再跳「键鼠回放 → 设置」。
+        // 停止热键已搬到「热键 → 键鼠回放」（与录制热键同一页），别再跳「键鼠回放 → 设置」。
         SelectNavItem("hotkeys-macro");
         ApplyNavPage("hotkeys-macro");
     }

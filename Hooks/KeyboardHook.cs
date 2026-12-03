@@ -77,6 +77,9 @@ internal static class KeyboardHook
         if (_handle != IntPtr.Zero) return;
         _proc = HookCallback;
         _procHandle = GCHandle.Alloc(_proc);
+        // 钩子重装 / 启动前按着的 CapsLock 收不到 down：从干净的物理态开始，
+        // 由 MacroSettings.IsCapsLockHeld 的 GetAsyncKeyState 兜底。
+        AppState.CapsLockPhysicallyDown = false;
         var hMod = Win32.GetModuleHandle(null);
         _handle = Win32.SetWindowsHookEx(Win32.WhKeyboardLl, _proc!, hMod, 0);
         if (_handle == IntPtr.Zero)
@@ -88,6 +91,7 @@ internal static class KeyboardHook
     /// <summary>卸载钩子。</summary>
     public static void Uninstall()
     {
+        AppState.CapsLockPhysicallyDown = false;
         if (_handle != IntPtr.Zero)
         {
             Win32.UnhookWindowsHookEx(_handle);
@@ -131,6 +135,11 @@ internal static class KeyboardHook
                 return Win32.CallNextHookEx(_handle, nCode, wParam, lParam);
             }
 
+            // CapsLock 的物理按下态：录制 / 独占运行会把 CapsLock 吞掉、状态机不更新，
+            // 但停止热键的 capslock+ 前缀仍要认得出。只认物理事件（注入的在上面已过滤）。
+            if (vk == Win32.VkCapital && (isDown || isUp))
+                AppState.CapsLockPhysicallyDown = isDown;
+
             // 长截图期间：Esc / Enter / 空格归拼接流程（吞掉，别让页面自己响应），其余按键照常。
             if (ScrollCaptureHookState.HandleKey(vk, isDown, isUp)) return (IntPtr)1;
 
@@ -163,7 +172,7 @@ internal static class KeyboardHook
             }
 
             // 热键录入期间：按键交给焦点对话框自己处理，LTools 的全局热键 / CapsLock 状态机让路，
-            // 避免「录入 Ctrl+F2 时反而启动了宏录制」。
+            // 避免「录入 CapsLock+F2 时反而启动了宏录制」。
             // **CapsLock 也要放行**：录入框要把 CapsLock 当「capslock+」前缀记下来
             //（HotkeyEditDialog 一直是这么设计的）；以前在这里一律吞掉，结果「录不到 CapsLock」。
             // 放行会让系统按物理按键切一次灯，录入结束后由 ResyncLight 按当前设置收回来。
@@ -183,7 +192,7 @@ internal static class KeyboardHook
 
             // 操作指南录制：与宏录制互斥。录制期间所有键只观察、原样放行（CapsLock 也放行——
             // 用户在操作别的程序），只有 Ctrl+Shift+F2 是停止键。必须排在宏录制热键**之前**，
-            // 否则录指南时按 Ctrl+F2 会顺手开始录一个宏。
+            // 否则录指南时按 CapsLock+F2 会顺手开始录一个宏。
             if (GuideRecorder.HandleHotkey(vk, isDown, isUp))
                 return (IntPtr)1;
 
@@ -197,11 +206,17 @@ internal static class KeyboardHook
             if (MacroRecorder.HandleHotkey(vk, isDown, isUp, kb.Time))
                 return (IntPtr)1;
 
-            // 录制透明模式：CapsLock 不录入、不生效；其余键只观察后原样放行，
-            // 跳过 CapsLock 状态机 / 菜单 / 鼠标模式 / vim 编辑等全部 LTools 键盘功能。
-            // CapsLock 需单独处理：录制中吞掉；若录制在按住时结束，随后的 keyup 也补吞，
+            // 录制时的键盘处理：
+            // - 默认透明：CapsLock 不录入、不生效，其余键只观察后原样放行，跳过全部 LTools 键盘功能。
+            // - 保留快捷键（设置里打开）：CapsLock 与已绑定热键照常工作，被 LTools 吃掉的键不录进宏；
+            //   其余键仍然只观察放行。鼠标手势始终透明。
+            // CapsLock 在透明模式下单独处理：录制中吞掉；若录制在按住时结束，随后的 keyup 也补吞，
             // 避免「down 被吞、up 放行」造成系统按键状态失衡。
-            if (vk == Win32.VkCapital && MacroRecorder.ShouldHandleCapsLock)
+            bool keepHotkeys = MacroRecorder.IsRecording
+                               && MacroSettings.KeepHotkeysWhileRecording
+                               && !InputGuard.Suspended;
+
+            if (!keepHotkeys && vk == Win32.VkCapital && MacroRecorder.ShouldHandleCapsLock)
             {
                 bool capsSwallow = MacroRecorder.HandleCapsLock(isDown);
                 if (capsSwallow)
@@ -213,10 +228,54 @@ internal static class KeyboardHook
                 return Win32.CallNextHookEx(_handle, nCode, wParam, lParam);
             }
 
-            if (MacroRecorder.IsRecording)
+            if (MacroRecorder.IsRecording && !keepHotkeys)
             {
                 MacroRecorder.ObserveKey(vk, isDown, kb.Time, kb.Flags);
                 return Win32.CallNextHookEx(_handle, nCode, wParam, lParam);
+            }
+
+            if (keepHotkeys)
+            {
+                if (vk == Win32.VkCapital)
+                {
+                    // 不录 CapsLock；继续走下面的状态机，让它当修饰键（录制中不补 Esc）。
+                }
+                else if (isDown)
+                {
+                    if (HotkeyRegistry.Suspended)
+                    {
+                        AppState.OtherKeyPressed = true;
+                    }
+                    else
+                    {
+                        string? hotkeyAction = HotkeyRegistry.TryFire(vk);
+                        if (hotkeyAction != null && BindingRef.Exists(hotkeyAction))
+                        {
+                            AppState.OtherKeyPressed = true;
+                            MarkSwallowed(vk);
+                            ActionExecutor.RunRef(hotkeyAction, 0, 0, RunSource.Hotkey);
+                            return (IntPtr)1;
+                        }
+
+                        // 按住 CapsLock 的未绑定组合也按常态吞掉，不退化成单键，也不进录制。
+                        if (CapsLockStateMachine.ShouldSwallowWhileHeld(vk, isDown: true))
+                        {
+                            AppState.OtherKeyPressed = true;
+                            MarkSwallowed(vk);
+                            return (IntPtr)1;
+                        }
+                    }
+
+                    MacroRecorder.ObserveKey(vk, true, kb.Time, kb.Flags);
+                    return Win32.CallNextHookEx(_handle, nCode, wParam, lParam);
+                }
+                else if (isUp)
+                {
+                    // 被 LTools 吃掉的键：配对 keyup 也吞掉，不录进宏。
+                    if (AppState.SwallowedVks.Remove((int)vk)) return (IntPtr)1;
+                    MacroRecorder.ObserveKey(vk, false, kb.Time, kb.Flags);
+                    return Win32.CallNextHookEx(_handle, nCode, wParam, lParam);
+                }
             }
 
             // 录屏面板快捷键（照上游 screenrecordingshortcutcontroller.cpp）：面板刻意不抢焦点
@@ -279,9 +338,11 @@ internal static class KeyboardHook
             }
 
             // 分发到状态机（CapsLock 单击 Esc / Ctrl+CapsLock 切灯）。
-            // 动作运行中轻按不补 Esc（那一下会打进目标程序），见 docs/runtime.md。
+            // 动作运行中轻按不补 Esc（那一下会打进目标程序），见 docs/runtime.md；
+            // 录制中也不补（保留快捷键模式下 CapsLock 只是修饰键，别往目标程序打一个 Esc）。
             if (CapsLockStateMachine.TryHandle(vk, isDown, isUp,
-                    RunHookPolicy.CapsLockTapSendsEsc(running), out bool swallow))
+                    !MacroRecorder.IsRecording && RunHookPolicy.CapsLockTapSendsEsc(running),
+                    out bool swallow))
             {
                 return swallow ? (IntPtr)1 : Win32.CallNextHookEx(_handle, nCode, wParam, lParam);
             }

@@ -8,7 +8,7 @@ using LTools.Features.Panel;
 namespace LTools.Views.Controls;
 
 /// <summary>
-/// 面板里的「粘贴 / 粘贴到…」菜单项：超级面板与设置 → 场景页共用这一份。
+/// 面板里的「粘贴 / 粘贴到」菜单项：超级面板与设置 → 场景页共用这一份。
 /// </summary>
 /// <remarks>
 /// <para>
@@ -16,14 +16,14 @@ namespace LTools.Views.Controls;
 /// 不留灰掉的「粘贴」，否则每个分组菜单里都挂着一行永远点不动的项。
 /// </para>
 /// <para>
-/// 「粘贴到…」是两级菜单（<b>区域 › 场景 › 分组</b>，上下文子场景再嵌一层），
+/// 「粘贴到」是两级菜单（<b>区域 › 场景 › 分组</b>，上下文子场景再嵌一层），
 /// 跨场景粘贴不用先切过去；两边都走 <see cref="MenuFx.Submenu"/>，所以悬停用的是同一套预测锥。
 /// </para>
 /// </remarks>
 internal static class PanelPasteMenu
 {
     /// <summary>
-    /// 把「粘贴」与「粘贴到…」追加到菜单末尾。
+    /// 把「粘贴」与「粘贴到」追加到菜单末尾。
     /// </summary>
     /// <param name="menu">目标菜单（分组菜单 / 空白处菜单 / 磁贴菜单都可以）。</param>
     /// <param name="current">「粘贴」直接落进去的分组；null = 这一处没有「当前分组」，第一项置灰。</param>
@@ -42,12 +42,12 @@ internal static class PanelPasteMenu
             IsEnabled = current != null,
             ToolTip = current != null
                 ? $"粘到「{current.Name}」"
-                : "这里没有可粘的分组，用下面的「粘贴到…」选一个",
+                : "这里没有可粘的分组，用下面的「粘贴到」选一个",
         };
         if (current != null) here.Click += (_, _) => paste(current, index);
         menu.Items.Add(here);
 
-        var root = MenuFx.Submenu(menu, "粘贴到…");
+        var root = MenuFx.Submenu(menu, "粘贴到");
         var panel = PanelLibrary.Current;
         AddArea(root, "全局", panel.Global.Scenes, paste);
         AddArea(root, "上下文", panel.Context.Scenes, paste);
@@ -57,7 +57,7 @@ internal static class PanelPasteMenu
             foreach (var group in panel.Context.Common) AddGroup(common, group, "通用", paste);
         }
 
-        // 一个分组都没有（全新配置、场景被清空）：别留一个点开是空的「粘贴到…」
+        // 一个分组都没有（全新配置、场景被清空）：别留一个点开是空的「粘贴到」
         if (root.Items.Count == 0) menu.Items.Remove(root);
         return true;
     }

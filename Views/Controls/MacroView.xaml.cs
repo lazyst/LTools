@@ -50,6 +50,7 @@ public partial class MacroView : UserControl
         try
         {
             EnabledCheck.IsChecked = m.Enabled;
+            KeepHotkeysCheck.IsChecked = m.KeepHotkeysWhileRecording;
             CountdownBox.Text = m.CountdownMs.ToString();
             SpeedBox.Text = m.DefaultSpeed.ToString("0.##");
             LoopsBox.Text = m.Loops.ToString();
@@ -82,6 +83,14 @@ public partial class MacroView : UserControl
         if (_loading) return;
         bool enabled = EnabledCheck.IsChecked == true;
         Save(m => m.Enabled = enabled);
+    }
+
+    /// <summary>录制时是否保留 LTools 键盘快捷键：关闭 = 透明录制（默认）。</summary>
+    private void KeepHotkeys_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        bool keep = KeepHotkeysCheck.IsChecked == true;
+        Save(m => m.KeepHotkeysWhileRecording = keep);
     }
 
     /// <summary>数字框：失焦即按上下限夹回并写盘，填错就还原成当前值。</summary>
@@ -157,7 +166,7 @@ public partial class MacroView : UserControl
         }
     }
 
-    /// <summary>去「热键 → 键鼠回放」改录制 / 停止运行热键（本页不再放录入框，避免两处各存一份）。</summary>
+    /// <summary>去「热键 → 键鼠回放」改录制 / 停止热键（本页不再放录入框，避免两处各存一份）。</summary>
     private void OpenHotkeySettings_Click(object sender, RoutedEventArgs e)
         => ConfigHelper.OpenHotkeys("macro");
 }

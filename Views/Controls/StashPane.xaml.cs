@@ -264,16 +264,16 @@ public sealed partial class StashPane : UserControl
         menu.Items.Add(new Separator());
 
         // 三项平级：采纳（只进动作库）/ 采纳到场景（顺手放上板）/ 覆盖来源动作。
-        // 已采纳过的一份，第一项变成「另存为新动作…」——「采纳到场景」会复用那一份，不会多造副本。
-        Add(menu, meta.Status == DraftStatus.promoted ? "另存为新动作…" : "采纳",
+        // 已采纳过的一份，第一项变成「另存为新动作」——「采纳到场景」会复用那一份，不会多造副本。
+        Add(menu, meta.Status == DraftStatus.promoted ? "另存为新动作" : "采纳",
             () => Promote(meta.Id, "new"));
         AddAdoptToScene(menu, meta);
         if (!string.IsNullOrWhiteSpace(meta.BaseActionId))
-            Add(menu, $"覆盖「{SourceName(meta)}」…", () => Promote(meta.Id, "replace"));
+            Add(menu, $"覆盖「{SourceName(meta)}」", () => Promote(meta.Id, "replace"));
 
         menu.Items.Add(new Separator());
         Add(menu, "打开草稿目录", () => OpenPath(DraftStore.DirectoryOf(meta.Id)));
-        Add(menu, "删除草稿…", () => DeleteDraft(meta.Id));
+        Add(menu, "删除草稿", () => DeleteDraft(meta.Id));
         menu.Items.Add(new Separator());
         Add(menu, "刷新", () => Reload(force: true));
 
@@ -281,7 +281,7 @@ public sealed partial class StashPane : UserControl
         return menu;
     }
 
-    /// <summary>「覆盖「X」…」里的 X：来源动作名（动作已删就用 Id）。</summary>
+    /// <summary>「覆盖「X」」里的 X：来源动作名（动作已删就用 Id）。</summary>
     private static string SourceName(DraftMeta meta)
     {
         string id = meta.BaseActionId ?? "";
@@ -290,7 +290,7 @@ public sealed partial class StashPane : UserControl
 
     /// <summary>
     /// 「采纳到场景」：全局 › 场景（可嵌套子场景）› 分组。
-    /// **只列全局场景**——上下文场景换了窗口就看不见，会让人以为采纳失败；放进上下文请用磁贴右键的「粘贴到…」。
+    /// **只列全局场景**——上下文场景换了窗口就看不见，会让人以为采纳失败；放进上下文请用磁贴右键的「粘贴到」。
     /// </summary>
     private void AddAdoptToScene(ContextMenu menu, DraftMeta meta)
     {
@@ -340,8 +340,8 @@ public sealed partial class StashPane : UserControl
         Add(menu, "刷新", () => Reload(force: true));
         Add(menu, "打开暂存目录", () => OpenPath(DraftStore.Root));
         menu.Items.Add(new Separator());
-        Add(menu, "清空暂存区…", ClearAll);
-        Add(menu, "AI 接入设置…", () =>
+        Add(menu, "清空暂存区", ClearAll);
+        Add(menu, "AI 接入设置", () =>
         {
             Features.SuperPanel.Close();
             Features.ConfigHelper.OpenAi();
@@ -371,6 +371,8 @@ public sealed partial class StashPane : UserControl
     private void Add(ContextMenu menu, string header, Action invoke)
     {
         var item = new MenuItem { Header = header };
+        if (header.StartsWith("删除", StringComparison.Ordinal))
+            item.Style = menu.TryFindResource("MenuItemDanger") as Style;
         item.Click += (_, _) => Dispatcher.InvokeAsync(invoke);
         menu.Items.Add(item);
     }

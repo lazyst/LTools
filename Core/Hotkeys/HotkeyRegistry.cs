@@ -183,20 +183,7 @@ internal static class HotkeyRegistry
 
     /// <summary>修饰键是否与这条组合键**完全一致**（多按一个 Ctrl 就不算命中）。</summary>
     private static bool ModifiersMatch(HotkeyChord chord)
-    {
-        KeyMods mods = KeyState.Modifiers();
-        bool ctrl = (mods & KeyMods.Ctrl) != 0;
-        bool shift = (mods & KeyMods.Shift) != 0;
-        bool alt = (mods & KeyMods.Alt) != 0;
-        bool win = (mods & KeyMods.Win) != 0;
-        bool caps = AppState.CapsLockIsDown && AppState.CapsLockModifier;
-
-        return ctrl == chord.HasCtrl
-            && shift == chord.HasShift
-            && alt == chord.HasAlt
-            && win == chord.HasWin
-            && caps == chord.CapsLock;
-    }
+        => chord.ModifiersMatch(KeyState.Modifiers(), AppState.CapsLockIsDown && AppState.CapsLockModifier);
 
 
 

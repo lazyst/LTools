@@ -235,7 +235,9 @@ internal static partial class Program
             Check(hotkeyItems[1].IsChecked == true && hotkeyItems[0].IsChecked != true, "「键鼠回放」子项高亮");
             var recordBox = settings.FindName("MacroRecordHotkeyBox") as TextBox;
             var playBox = settings.FindName("MacroPlayHotkeyBox") as TextBox;
-            Check(recordBox != null && playBox != null, "键鼠回放子页有录制 / 停止运行两个热键框");
+            var residentStopBox = settings.FindName("MacroResidentStopHotkeyBox") as TextBox;
+            Check(recordBox != null && playBox != null && residentStopBox != null,
+                "键鼠回放子页有录制 / 停止普通 / 停止常驻三个热键框");
             if (recordBox != null)
                 Check(OwnerPage(recordBox) == "Page_HotkeysMacro", "录制热键框在 Page_HotkeysMacro 里");
             Save(RenderHi(settings), Path.Combine(_outDir, "settings-hotkeys-macro.png"));

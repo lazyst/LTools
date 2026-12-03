@@ -218,11 +218,17 @@ internal static class Program
                     var simple = menu.Items.OfType<MenuItem>().FirstOrDefault(m => m.Header as string == "新建简单动作");
                     Check("⑧ 菜单里有「新建简单动作 ▸」", simple != null);
                     Check("⑧ 菜单里有「新建组合动作…」",
-                        menu.Items.OfType<MenuItem>().Any(m => m.Header as string == "新建组合动作…"));
+                        menu.Items.OfType<MenuItem>().Any(m => m.Header as string == "新建组合动作"));
                     Check("⑧ 菜单里没有「从文件创建动作…」",
                         !menu.Items.OfType<MenuItem>().Any(m => (m.Header as string)?.StartsWith("从文件") == true));
                     Check("⑧ 菜单里没有「从文件夹创建动作…」",
                         !menu.Items.OfType<MenuItem>().Any(m => (m.Header as string)?.StartsWith("从文件夹") == true));
+                    Check("⑧ 右键菜单不再用省略号",
+                        menu.Items.OfType<MenuItem>().All(m => !(m.Header as string ?? "").EndsWith("…", StringComparison.Ordinal)));
+                    var deleteGroup = menu.Items.OfType<MenuItem>()
+                        .FirstOrDefault(m => (m.Header as string)?.StartsWith("删除", StringComparison.Ordinal) == true);
+                    Check("⑧ 删除项用红色菜单样式",
+                        deleteGroup?.Style == panel.TryFindResource("MenuItemDanger") as Style);
 
                     if (simple != null)
                     {

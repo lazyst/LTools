@@ -6,7 +6,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using LTools.Native;
 
 namespace LTools.Features;
 
@@ -25,9 +24,14 @@ internal static class HotkeyCapture
 {
     private sealed class State
     {
-        public State(TextBox box) => Box = box;
+        public State(TextBox box, bool allowCapsLock)
+        {
+            Box = box;
+            AllowCapsLock = allowCapsLock;
+        }
 
         public TextBox Box { get; }
+        public bool AllowCapsLock { get; }
         public Action<string>? OnCommitted;
         public string BeforeRaw = "";
         public string LastRaw = "";
@@ -122,14 +126,15 @@ internal static class HotkeyCapture
     }
 
     /// <summary>给文本框装上录制式热键录入行为（只读、点击或聚焦开始监听）。</summary>
-    /// <param name="onCommitted">录到有效组合并结束时回调（参数为 canonical 值，如 <c>ctrl+f4</c>）。</param>
-    public static void Attach(TextBox box, Action<string>? onCommitted = null)
+    /// <param name="onCommitted">录到有效组合并结束时回调（参数为 canonical 值，如 <c>capslock+f2</c>）。</param>
+    /// <param name="allowCapsLock">是否允许录 CapsLock 前缀（宏录制 / 停止热键用）。</param>
+    public static void Attach(TextBox box, Action<string>? onCommitted = null, bool allowCapsLock = false)
     {
-        var state = new State(box) { OnCommitted = onCommitted };
+        var state = new State(box, allowCapsLock) { OnCommitted = onCommitted };
         box.IsReadOnly = true;
         box.IsUndoEnabled = false;
         box.Cursor = Cursors.Hand;
-        box.ToolTip = "点击后直接按下组合键；Esc 取消，Tab 结束";
+        box.ToolTip = TooltipFor(state);
 
         box.PreviewMouseLeftButtonDown += (_, e) =>
         {
@@ -146,6 +151,11 @@ internal static class HotkeyCapture
             if (state.Capturing) e.Handled = true;
         };
     }
+
+    private static string TooltipFor(State s) =>
+        s.AllowCapsLock
+            ? "点击后直接按下组合键（可先按住 CapsLock）；Esc 取消，Tab 结束"
+            : "点击后直接按下组合键；Esc 取消，Tab 结束";
 
     private static void Begin(State s)
     {
@@ -166,7 +176,7 @@ internal static class HotkeyCapture
 
         if (s.Box.TryFindResource("AccentBrush") is Brush accent) s.Box.BorderBrush = accent;
         if (s.Box.TryFindResource("LightAccentBrush") is Brush bg) s.Box.Background = bg;
-        s.Box.ToolTip = "点击后直接按下组合键；Esc 取消，Tab 结束";
+        s.Box.ToolTip = TooltipFor(s);
         s.Box.Text = "请按下组合键…";
         Publish();
     }
@@ -182,7 +192,7 @@ internal static class HotkeyCapture
         else s.Box.BorderBrush = (Brush)s.Border!;
         if (s.Background == DependencyProperty.UnsetValue) s.Box.ClearValue(Control.BackgroundProperty);
         else s.Box.Background = (Brush)s.Background!;
-        s.Box.ToolTip = "点击后直接按下组合键；Esc 取消，Tab 结束";
+        s.Box.ToolTip = TooltipFor(s);
         // 取消或没录到有效组合：恢复进入录入前的值；录到过则保留最后一次有效值
         // （避免「先按对 Ctrl+F2，又误按一个无效键，最后离开时把正确值丢掉」）。
         if (commit && s.Accepted)
@@ -223,13 +233,18 @@ internal static class HotkeyCapture
 
         e.Handled = true;
 
-        // CapsLock：这里的录入框（宏热键 / 模拟按键 / 截图快捷键）解析不了 capslock 前缀，
-        // 所以既不能当主键（那会录成「单按 CapsLock」），也不能悄悄丢掉（那会录成不带
-        // CapsLock 的另一个键）——明确说一声，让用户松开重录。
-        // 「快捷键」页的绑定有自己的一套录入（HotkeyEditDialog），CapsLock 前缀在那边录。
+        // CapsLock：允许前缀的录入框（宏热键）先记下，等主键一起提交；
+        // 其它录入框解析不了 capslock 前缀，明确提示松开重录，别静默丢掉。
         if (key == Key.CapsLock)
         {
-            ShowCapsUnsupported(s);
+            if (!s.AllowCapsLock)
+            {
+                ShowCapsUnsupported(s);
+                return;
+            }
+
+            s.Box.Text = "CapsLock+…";
+            s.Box.ToolTip = "继续按主键；Esc 取消";
             return;
         }
 
@@ -239,8 +254,9 @@ internal static class HotkeyCapture
             return;
         }
 
-        // CapsLock 还按着就按了主键：前缀存不下来，别静默录成「只有主键」。
-        if (KeyState.IsDown(Win32.VkCapital))
+        // CapsLock 还按着就按了主键：允许前缀的框把它一起录进去，否则别静默录成「只有主键」。
+        bool capsHeld = MacroSettings.IsCapsLockHeld();
+        if (capsHeld && !s.AllowCapsLock)
         {
             ShowCapsUnsupported(s);
             return;
@@ -250,6 +266,7 @@ internal static class HotkeyCapture
         if (vk == 0) return;
 
         string stroke = KeyStroke.Format(Keyboard.Modifiers, vk);
+        if (capsHeld) stroke = "capslock+" + stroke;
         if (!MacroSettings.TryParseHotkey(stroke, out _, out _, out var err))
         {
             s.Box.Text = "不可用：" + err;
@@ -257,7 +274,7 @@ internal static class HotkeyCapture
             return;
         }
 
-        s.LastRaw = stroke;   // KeyStroke.Format 已是 canonical 小写（ctrl+f4）
+        s.LastRaw = stroke;   // KeyStroke.Format 已是 canonical 小写（capslock+f2）
         s.Accepted = true;
         // 录到有效组合立即结束录入：释放钩子拦截，新热键可马上使用；
         // 同时通过 OnCommitted 让宿主立即持久化（全局热键不依赖动作保存）。
@@ -272,7 +289,7 @@ internal static class HotkeyCapture
     private static void ShowCapsUnsupported(State s)
     {
         s.Box.Text = "不支持 CapsLock";
-        s.Box.ToolTip = "这个录入框不支持 CapsLock 前缀（只有「快捷键」页的绑定可以按 CapsLock 组合键）。请松开 CapsLock 再录。";
+        s.Box.ToolTip = "这个录入框不支持 CapsLock 前缀（宏热键与「快捷键」页支持）。请松开 CapsLock 再录。";
     }
 
     /// <summary>修饰键单独按下时的提示（把刚按下的那个键也算进去）。</summary>

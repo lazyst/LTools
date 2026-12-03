@@ -47,6 +47,21 @@
                     <Grid Style="{StaticResource FieldRow}">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="150"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Style="{StaticResource FieldLabel}" Text="录制时保留快捷键"/>
+                        <CheckBox Grid.Column="1" x:Name="KeepHotkeysCheck"
+                                  Content="允许 CapsLock / 已绑定热键照常工作"
+                                  VerticalAlignment="Center"
+                                  Checked="KeepHotkeys_Changed" Unchecked="KeepHotkeys_Changed"/>
+                    </Grid>
+                    <TextBlock Style="{StaticResource HintLabel}" TextWrapping="Wrap"
+                               Margin="150,0,0,8"
+                               Text="默认关闭 = 透明录制：录制期间 LTools 全部暂停，录到的就是目标程序实际收到的键。打开后 CapsLock 与已绑定热键照常工作，被 LTools 吃掉的键不会录进宏；鼠标手势仍然暂停。"/>
+
+                    <Grid Style="{StaticResource FieldRow}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="150"/>
                             <ColumnDefinition Width="Auto"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
@@ -54,10 +69,10 @@
                         <Button Grid.Column="1" Style="{StaticResource BtnGhost}" Content="打开热键设置…"
                                 MinHeight="30" Padding="12,3" HorizontalAlignment="Left"
                                 Click="OpenHotkeySettings_Click"
-                                ToolTip="录制 / 停止、停止运行这两个全局热键在「热键 → 键鼠回放」里改"/>
+                                ToolTip="录制 / 停止普通 / 停止常驻三个全局热键在「热键 → 键鼠回放」里改"/>
                         <TextBlock Grid.Column="2" Style="{StaticResource HintLabel}"
                                    Margin="12,0,0,0" VerticalAlignment="Center"
-                                   Text="录制 / 停止运行热键统一在「热键 → 键鼠回放」里设置"/>
+                                   Text="录制 / 停止普通 / 停止常驻热键统一在「热键 → 键鼠回放」里设置"/>
                     </Grid>
 
                     <TextBlock Style="{StaticResource HintLabel}" TextWrapping="Wrap"

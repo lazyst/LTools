@@ -88,7 +88,7 @@ public partial class ConfigHelperWindow : Window
         using var perfSeg = PerfProbe.Measure("ctor:total");
         InitializeComponent();
         WindowChromeHelper.FixMaximize(this);
-        AttachMacroHotkeys();   // 「热键 → 键鼠回放」的两个录入框（在本窗口里，不再放在 MacroView）
+        AttachMacroHotkeys();   // 「热键 → 键鼠回放」的三个录入框（在本窗口里，不再放在 MacroView）
         BuildGeneralNav();      // 「通用」页顶部那排页内锚点（按小节标题生成，纯建控件）
 
         // 「通用」页一显示就量一次（隐藏时量不到视口高，末尾留白会停在 0）。只投递一次，

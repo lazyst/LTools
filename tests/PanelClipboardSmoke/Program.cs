@@ -131,7 +131,7 @@ internal static class Program
         Check("粘贴项标题带动作名", here?.Header as string == "粘贴「复制源」", $"实际「{here?.Header}」");
 
         var to = menu.Items.OfType<MenuItem>().LastOrDefault();
-        Check("有「粘贴到…」", to?.Header as string == "粘贴到…", $"实际「{to?.Header}」");
+        Check("有「粘贴到」", to?.Header as string == "粘贴到", $"实际「{to?.Header}」");
         if (to != null)
         {
             var heads = Descendants(to).Select(m => m.Header as string).ToList();

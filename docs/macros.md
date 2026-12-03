@@ -16,15 +16,20 @@
   头里的时长是 0 时退到最后一个事件的时间。空 / 认不出 = `null`。
 - 超过 `MacroData.TooLargeChars`（2,000,000 字符）时校验器给 warning：动作文件与历史都会很大。
 
-`configs/macros.json` 只剩**设置**（`MacroConfig`：开关 / 两个热键 / 采样 / 上限 / 回放默认值），
-由 `MacroSettings` 读进运行期缓存，供钩子回调只读访问。
+`configs/macros.json` 只剩**设置**（`MacroConfig`：开关 / 三个热键 / 采样 / 上限 / 回放默认值），
+由 `MacroSettings` 读进运行期缓存，供钩子回调只读访问。三个热键都有 CapsLock 前缀子段的解析结果
+（`RecordHotkeyCapsLock` / `PlaybackStopCapsLock` / `ResidentStopCapsLock`），默认分别是
+`capslock+f2`（录制）、`capslock+f3`（停普通动作 + 宏回放）、`capslock+f4`（只停常驻动作）。
 
 ## 2. 录制
 
 - 入口只有 `MacroRecorder`（执行器里，要钩子）：
   - `Start()` / `Toggle()`：热键、托盘、面板菜单 —— 录完**新建一个键鼠回放动作**。
   - `StartForStep(ticket)`：动作编辑器里「录制 / 重新录制」—— 录完把数据交给那一步。
-- 透明录制：钩子只观察放行，跳过 CapsLock、热键、鼠标手势；与操作指南录制互斥。
+- 透明录制（默认）：钩子只观察放行，跳过 CapsLock、热键、鼠标手势；与操作指南录制互斥。
+- `MacroConfig.KeepHotkeysWhileRecording`（设置 →「键鼠回放」）打开后，录制期间 CapsLock 与已绑定
+  LTools 热键照常工作：被 LTools 吃掉的键**不录进宏**，其余键照旧录；鼠标手势仍透明。
+  默认关闭，录到的输入与目标程序实际收到的一致。
 - 停止 = 录制热键 / 界面按钮。`Stop` 不落盘，只触发 `Recorded(MacroRecordResult)`：
   结果里带 `Data` / `Target`（`Action` / `Step`）/ `Ticket`。
 - 生命周期（`RecordingStarted` / `RecordingStopped` / `Recorded`）是**广播**：热键发起的录制，
@@ -43,7 +48,9 @@
 
 - 步骤单元 `input.macro`（`Features/Units/Input/MacroUnit.cs`）：参数 `data`（`InputEditor.macroData`，
   必填）/ `speed` / `loops` / `gapMs` / `countdownMs` / `content`。没有数据 = `ActionErrors.Precondition`（这一跑不了）。
-- `MacroPlayer.PlaySync(data, playback)`：按时间戳注入；停止走 `StopKeyRouter`（与动作共用一个停止热键）。
+- `MacroPlayer.PlaySync(data, playback[, resident])`：按时间戳注入。停止走 `StopKeyRouter` 的**普通停止键**
+  （默认 `CapsLock+F3`，与普通动作共用）；常驻停止键（`CapsLock+F4`）只停 `resident: true` 的那段回放，
+  不会误停普通动作里的宏。`resident` 由 `StepContext.Resident`（本次运行为常驻）传入。
   回放本身不弹「键鼠回放中」提示（动作步骤有运行指示器，试放也是用户主动发起）；只有停止热键被别的程序占用时才会提示。
 - 坐标按「录制时桌面矩形 → 当前虚拟桌面」等比换算；没记录尺寸的数据（0）按原坐标放。
 - 整段回放占住 `InputGate`；每个事件也照常进闸。
@@ -88,7 +95,7 @@
   动作编辑器横幅（`ActionEditorWindow.Macro.cs`）显示数据摘要 + 回放参数，「重新录制」按票号写回 `data`。
 - `Views/ActionEditor/MacroDataArgEditor.cs` 只是把 `MacroDataPicker` 接成参数编辑器的适配层。
 - 面板磁贴右键：「▶ 试放」「● 录制键鼠回放…」。
-- 设置 →「键鼠回放」：录制 / 回放默认值 / 高级（采样与上限）+ 去「热键 → 键鼠回放」改两个全局热键。
+- 设置 →「键鼠回放」：录制（含「录制时保留快捷键」）/ 回放默认值 / 高级（采样与上限）+ 去「热键 → 键鼠回放」改三个全局热键。
 
 ## 7. 硬约束
 

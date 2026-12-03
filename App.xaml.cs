@@ -218,6 +218,13 @@ public partial class App : Application
         ResourceDir.Ensure();
         // 找图模板的两个子目录：images（程序生成、可回收）/ user（用户素材、永不回收）
         ImageLibrary.EnsureDir();
+        // 旧默认热键（Ctrl+F2 / Ctrl+F3）一次性迁到 CapsLock 组合：只改仍等于旧默认的值，
+        // 用户自定义过的不动。配置读坏时不写盘（原文件要留给用户恢复）。
+        if (!cfg.LoadFailed && MacroSettings.NeedsLegacyDefaultMigration(cfg.Macros)
+            && MacroSettings.MigrateLegacyDefaults(cfgPath))
+        {
+            cfg = AppConfig.Load(cfgPath);
+        }
         MacroSettings.Load(cfg);
         // 录制即动作：热键 / 托盘录完直接挂成一个「键鼠回放」动作并放进面板（见 MacroAction）。
         // 编辑器发起的录制（宏数据填进那一步）由 MacroHost 经链路送回宿主，不在这里建动作。

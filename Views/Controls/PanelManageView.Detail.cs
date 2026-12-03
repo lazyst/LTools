@@ -664,7 +664,7 @@ public partial class PanelManageView : UserControl
             var def = FeatureCatalog.Find(FeatureRef.IdOf(id));
             if (def is { HasParams: true })
             {
-                var param = new MenuItem { Header = "参数…" };
+                var param = new MenuItem { Header = "参数" };
                 param.Click += (_, _) => EditFeatureParams(group, index, id);
                 menu.Items.Add(param);
                 menu.Items.Add(new Separator());
@@ -685,12 +685,12 @@ public partial class PanelManageView : UserControl
         };
 
         var simple = SimpleActions.KindOf(a);
-        var edit = new MenuItem { Header = simple != null ? "编辑简单动作…" : "编辑…" };
+        var edit = new MenuItem { Header = simple != null ? "编辑简单动作" : "编辑" };
         edit.Click += (_, _) => { if (PanelActionOps.Edit(Window.GetWindow(this), id)) RefreshAll(); };
         menu.Items.Add(edit);
         if (simple != null)
         {
-            var convert = new MenuItem { Header = "转换为组合动作…" };
+            var convert = new MenuItem { Header = "转换为组合动作" };
             convert.Click += (_, _) =>
             {
                 if (PanelActionOps.ConvertToComposite(Window.GetWindow(this), id)) RefreshAll();
@@ -711,7 +711,7 @@ public partial class PanelManageView : UserControl
 
         if (a != null)
         {
-            var export = new MenuItem { Header = "导出动作…" };
+            var export = new MenuItem { Header = "导出动作" };
             export.Click += (_, _) => PanelActionOps.Export(Window.GetWindow(this), id);
             menu.Items.Add(export);
 
@@ -719,7 +719,7 @@ public partial class PanelManageView : UserControl
             openDir.Click += (_, _) => PanelActionOps.OpenDirectory(id);
             menu.Items.Add(openDir);
 
-            var toSubAction = new MenuItem { Header = "另存为子动作…" };
+            var toSubAction = new MenuItem { Header = "另存为子动作" };
             toSubAction.Click += (_, _) => PanelActionOps.ToSubAction(Window.GetWindow(this), id);
             menu.Items.Add(toSubAction);
         }
@@ -727,7 +727,8 @@ public partial class PanelManageView : UserControl
         menu.Items.Add(remove);
         if (a != null)
         {
-            var del = new MenuItem { Header = "删除动作…" };
+            var del = new MenuItem { Header = "删除动作" };
+            del.Style = (Style)FindResource("MenuItemDanger");
             del.Click += (_, _) => { if (PanelActionOps.Delete(Window.GetWindow(this), id)) RefreshAll(); };
             menu.Items.Add(del);
         }
@@ -795,8 +796,8 @@ public partial class PanelManageView : UserControl
                 menu.Items.Add(mi);
             }
             AddSimpleMenu(menu, group);
-            Add("新建组合动作…", () => PanelActionOps.AddNew(owner, group));
-            Add("从动作池选择…", () => PanelActionOps.AddExisting(owner, group));
+            Add("新建组合动作", () => PanelActionOps.AddNew(owner, group));
+            Add("从动作池选择", () => PanelActionOps.AddExisting(owner, group));
             menu.PlacementTarget = btn;
             menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
             menu.IsOpen = true;

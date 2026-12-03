@@ -225,8 +225,8 @@ internal static class ConfigBundle
 
     /// <summary>
     /// 只读 <c>configs/macros.json</c>（不读其它域、不扫 <c>actions/</c>）。
-    /// 「热键 → 键鼠回放」子页回填两个全局热键用：整份 <see cref="AppConfig.Load"/> 会顺带
-    /// 解析一遍动作目录，而这一页只关心那两个字段。缺文件回落与 <see cref="LoadCore"/> 一致。
+    /// 「热键 → 键鼠回放」子页回填三个全局热键用：整份 <see cref="AppConfig.Load"/> 会顺带
+    /// 解析一遍动作目录，而这一页只关心那几个字段。缺文件回落与 <see cref="LoadCore"/> 一致。
     /// </summary>
     internal static MacroFile ReadMacros(string anchorPath)
     {

@@ -156,7 +156,8 @@ internal static class SettingsSearch
     /// </summary>
     public static string AliasesFor(string label) => label switch
     {
-        "停止运行热键" => "停止 暂停 中止 中断 abort stop",
+        "停止普通热键" => "停止 暂停 中止 中断 abort stop",
+        "停止常驻热键" => "常驻 停止 resident",
         "录制 / 停止热键" => "录制 record",
         "左键双击" => "托盘 tray",
         _ => "",

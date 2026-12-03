@@ -1,4 +1,7 @@
+using System;
 using System.Collections.Generic;
+using System.IO;
+using LTools.Config;
 using LTools.Core.Actions;
 using LTools.Features;
 using LTools.Features.Units.Input;
@@ -23,6 +26,10 @@ internal static class MacroSuite
         cases.Add(new("macro", "回放参数：夹回合法区间", PlaybackNormalized));
         cases.Add(new("macro", "回放步骤：参数表与默认值", UnitSpecs));
         cases.Add(new("macro", "回放步骤：没数据 = 校验错误", ValidateWithoutData));
+        cases.Add(new("macro", "热键：默认值与 CapsLock 前缀解析", HotkeyDefaults));
+        cases.Add(new("macro", "热键：旧默认一次性迁移，自定义值不动", LegacyHotkeyMigration));
+        cases.Add(new("macro", "录制：默认不保留 LTools 快捷键（透明录制）", RecordingKeepHotkeysDefault));
+        cases.Add(new("macro", "停止热键：F4 与 CapsLock+F4 不互相顶替", StopHotkeysAreDistinct));
     }
 
     private static void ParseAndId()
@@ -240,6 +247,155 @@ internal static class MacroSuite
 
         ActionValidationResult ok = ActionValidator.Validate(program);
         Check.False(HasIssue(ok, "data", IssueSeverity.error), "有数据就不再报 data 的错");
+    }
+
+    /// <summary>
+    /// 三个热键的默认值都是 CapsLock 组合；解析走 <see cref="HotkeyChord"/>，
+    /// <see cref="MacroSettings.Load"/> 预解析出的 VK / caps 标记要和录入框、钩子一致。
+    /// </summary>
+    private static void HotkeyDefaults()
+    {
+        var config = new MacroConfig();
+        Check.Equal("capslock+f2", config.RecordHotkey, "录制默认 CapsLock+F2");
+        Check.Equal("capslock+f3", config.PlaybackStopHotkey, "普通停止默认 CapsLock+F3");
+        Check.Equal("capslock+f4", config.ResidentStopHotkey, "常驻停止默认 CapsLock+F4");
+
+        Check.True(MacroSettings.TryParseHotkey("capslock+f2", out ushort rv, out ushort[] rm,
+            out bool rc, out string rerr), $"录制热键能解析：{rerr}");
+        Check.Equal((ushort)0x71, rv, "F2 的 VK");
+        Check.Equal(0, rm.Length, "没有其它修饰键");
+        Check.True(rc, "带 CapsLock 前缀");
+
+        Check.True(MacroSettings.TryParseHotkey("capslock+f3", out ushort pv, out _, out bool pc, out _),
+            "普通停止能解析");
+        Check.Equal((ushort)0x72, pv, "F3 的 VK");
+        Check.True(pc, "带 CapsLock 前缀");
+
+        Check.True(MacroSettings.TryParseHotkey("capslock+f4", out ushort sv, out _, out bool sc, out _),
+            "常驻停止能解析");
+        Check.Equal((ushort)0x73, sv, "F4 的 VK");
+        Check.True(sc, "带 CapsLock 前缀");
+
+        // 非 CapsLock 的写法仍然支持（老配置 / 用户自定义），且不会被当成 caps 前缀
+        Check.True(MacroSettings.TryParseHotkey("ctrl+f2", out ushort cv, out ushort[] cm,
+            out bool cc, out _), "ctrl+f2 仍能解析");
+        Check.Equal((ushort)0x71, cv, "主键 F2");
+        Check.Equal(1, cm.Length, "一个 Ctrl");
+        Check.False(cc, "没有 CapsLock 前缀");
+        Check.Equal("CapsLock+F3", MacroSettings.FormatHotkey("capslock+f3"), "显示写成 CapsLock+F3");
+
+        // 物理按下态由钩子写（录制 / 独占运行吞掉 CapsLock 时也写）：不看状态机也要认得出。
+        bool wasDown = AppState.CapsLockPhysicallyDown;
+        try
+        {
+            AppState.CapsLockPhysicallyDown = true;
+            Check.True(MacroSettings.IsCapsLockHeld(), "钩子记下的物理按下态能命中");
+            Check.False(MacroSettings.ChordModifiersDown(Array.Empty<ushort>(), capsLock: false),
+                "按住 CapsLock 时裸 F4 不命中（不能顶替 CapsLock+F4）");
+            Check.True(MacroSettings.ChordModifiersDown(Array.Empty<ushort>(), capsLock: true),
+                "CapsLock 前缀命中");
+        }
+        finally
+        {
+            AppState.CapsLockPhysicallyDown = wasDown;
+        }
+    }
+
+    /// <summary>
+    /// 录制默认走透明模式：不保留 LTools 快捷键，录到的就是目标程序实际收到的输入。
+    /// 用户可在「键鼠回放 → 设置」打开；这里只钉住默认值，避免以后改配置时悄悄变默认。
+    /// </summary>
+    private static void RecordingKeepHotkeysDefault()
+    {
+        Check.False(new MacroConfig().KeepHotkeysWhileRecording,
+            "默认 KeepHotkeysWhileRecording = false（透明录制）");
+    }
+
+    /// <summary>
+    /// 用户报过：同时绑定 <c>F4</c> 与 <c>CapsLock+F4</c> 时，按 CapsLock+F4 触发的是 F4。
+    /// 停止热键必须和快捷键一样做「修饰键 + CapsLock 完全一致」匹配。
+    /// </summary>
+    private static void StopHotkeysAreDistinct()
+    {
+        bool wasCaps = AppState.CapsLockPhysicallyDown;
+        try
+        {
+            var cfg = new AppConfig();
+            cfg.Macros ??= new MacroConfig();
+            cfg.Macros.PlaybackStopHotkey = "f4";
+            cfg.Macros.ResidentStopHotkey = "capslock+f4";
+            MacroSettings.Load(cfg);
+
+            AppState.CapsLockPhysicallyDown = true;
+            Check.False(MacroSettings.IsPlaybackStopChordDown(0x73),
+                "按住 CapsLock 时不命中裸 F4");
+            Check.True(MacroSettings.IsResidentStopChordDown(0x73),
+                "按住 CapsLock 时命中 CapsLock+F4");
+
+            AppState.CapsLockPhysicallyDown = false;
+            Check.True(MacroSettings.IsPlaybackStopChordDown(0x73),
+                "没按 CapsLock 时命中裸 F4");
+            Check.False(MacroSettings.IsResidentStopChordDown(0x73),
+                "没按 CapsLock 时不命中 CapsLock+F4");
+        }
+        finally
+        {
+            AppState.CapsLockPhysicallyDown = wasCaps;
+            MacroSettings.Load(new AppConfig());
+        }
+    }
+
+    /// <summary>
+    /// 升级路径：只有仍等于旧默认（<c>ctrl+f2</c> / <c>ctrl+f3</c>）或为空的值迁到新默认；
+    /// 用户改过的保持不动，迁移只跑一次（<see cref="MacroConfig.HotkeyDefaultsVersion"/>）。
+    /// </summary>
+    private static void LegacyHotkeyMigration()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ltools-selftest",
+            "macro-migrate-" + Guid.NewGuid().ToString("N"));
+        string anchor = Path.Combine(root, "LTools.json");
+        try
+        {
+            // 旧版配置：两个值还是旧默认，常驻键不存在。
+            MacroFileStore.Modify(anchor, file => file.Macros = new MacroConfig
+            {
+                RecordHotkey = "ctrl+f2",
+                PlaybackStopHotkey = "ctrl+f3",
+                ResidentStopHotkey = "",
+                HotkeyDefaultsVersion = 0,
+            });
+
+            Check.True(MacroSettings.NeedsLegacyDefaultMigration(MacroFileStore.Read(anchor).Macros),
+                "旧默认配置需要迁移");
+            Check.True(MacroSettings.MigrateLegacyDefaults(anchor), "第一次迁移有写盘");
+
+            MacroConfig m = MacroFileStore.Read(anchor).Macros;
+            Check.Equal("capslock+f2", m.RecordHotkey, "旧录制默认迁到 CapsLock+F2");
+            Check.Equal("capslock+f3", m.PlaybackStopHotkey, "旧停止默认迁到 CapsLock+F3");
+            Check.Equal("capslock+f4", m.ResidentStopHotkey, "常驻键补默认");
+            Check.Equal(1, m.HotkeyDefaultsVersion, "迁移版本写进去");
+
+            Check.False(MacroSettings.NeedsLegacyDefaultMigration(m), "迁移过的配置不再需要迁");
+            Check.False(MacroSettings.MigrateLegacyDefaults(anchor), "第二次不该再写盘");
+
+            // 用户自定义过的值（即使 version 被重置）保持原样。
+            MacroFileStore.Modify(anchor, file =>
+            {
+                file.Macros.RecordHotkey = "alt+f9";
+                file.Macros.PlaybackStopHotkey = "ctrl+shift+f8";
+                file.Macros.HotkeyDefaultsVersion = 0;
+            });
+            MacroSettings.MigrateLegacyDefaults(anchor);
+
+            MacroConfig custom = MacroFileStore.Read(anchor).Macros;
+            Check.Equal("alt+f9", custom.RecordHotkey, "自定义录制键不动");
+            Check.Equal("ctrl+shift+f8", custom.PlaybackStopHotkey, "自定义停止键不动");
+            Check.Equal(1, custom.HotkeyDefaultsVersion, "迁移标记照常写下");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { /* 临时目录清不掉不影响断言 */ }
+        }
     }
 
     private static InputSpec? InputOf(UnitSpec spec, string key)

@@ -44,22 +44,22 @@ public partial class SuperPanelWindow
         }
 
         var simple = SimpleActions.KindOf(action);
-        AddMenuItem(menu, simple != null ? "编辑简单动作…" : "编辑…", () => EditAction(tref));
+        AddMenuItem(menu, simple != null ? "编辑简单动作" : "编辑", () => EditAction(tref));
         if (simple != null)
-            AddMenuItem(menu, "转换为组合动作…", () => ConvertAction(tref));
+            AddMenuItem(menu, "转换为组合动作", () => ConvertAction(tref));
         // 两种复制：引用 = 同一个动作再放一处；副本 = 现复制一份新动作（各走各的）。
         AddMenuItem(menu, "复制引用", () => PanelActionOps.CopyReference(id));
         AddMenuItem(menu, "复制为副本", () => PanelActionOps.CopyCopy(id));
         PanelPasteMenu.Append(menu, tref.Group, PasteIntoGroup, tref.Index + 1);
         // 照 Quicker「以暂存区方式编辑」：正式动作只读，先复制一份到暂存区再改
-        AddMenuItem(menu, "在暂存区编辑…", () => EditInStash(id));
-        AddMenuItem(menu, "导出动作…", () => ExportAction(tref));
+        AddMenuItem(menu, "在暂存区编辑", () => EditInStash(id));
+        AddMenuItem(menu, "导出动作", () => ExportAction(tref));
         AddMenuItem(menu, "打开动作目录", () =>
         {
             Features.SuperPanel.Close();
             PanelActionOps.OpenDirectory(id);
         });
-        AddMenuItem(menu, "另存为子动作…", () => ToSubAction(tref));
+        AddMenuItem(menu, "另存为子动作", () => ToSubAction(tref));
         menu.Items.Add(new Separator());
         // 名字与 Id 是「拿出去用」的两样东西（写文档 / 贴给 AI / 绑别的东西），复制完面板不关。
         AddMenuItem(menu, "复制名称", () => ClipboardCopy.Text(action?.Name ?? id, "SuperPanel.CopyName"));
@@ -71,7 +71,7 @@ public partial class SuperPanelWindow
         AddMenuItem(menu, label, () => ToggleFloat(id));
         menu.Items.Add(new Separator());
         AddMenuItem(menu, "从此组移除", () => RemoveFromGroup(tref));
-        AddMenuItem(menu, "删除动作…", () => DeleteAction(tref.ActionId!));
+        AddMenuItem(menu, "删除动作", () => DeleteAction(tref.ActionId!), danger: true);
         return menu;
     }
 
@@ -83,7 +83,7 @@ public partial class SuperPanelWindow
         var menu = new ContextMenu();
 
         if (def is { HasParams: true })
-            AddMenuItem(menu, "参数…", () => EditFeatureParams(tref));
+            AddMenuItem(menu, "参数", () => EditFeatureParams(tref));
 
         string summary = FeatureCatalog.ParamSummary(id);
         var info = new MenuItem
@@ -216,9 +216,9 @@ public partial class SuperPanelWindow
     {
         var menu = new ContextMenu();
         AddSimpleMenu(menu, group);
-        AddMenuItem(menu, "新建组合动作…", () => NewActionFor(group));
-        AddMenuItem(menu, "从动作池选择…", () => PickExistingFor(group));
-        AddMenuItem(menu, "● 录制键鼠回放…", RecordMacro);
+        AddMenuItem(menu, "新建组合动作", () => NewActionFor(group));
+        AddMenuItem(menu, "从动作池选择", () => PickExistingFor(group));
+        AddMenuItem(menu, "● 录制键鼠回放", RecordMacro);
         menu.Items.Add(new Separator());
         AddFeatureMenus(menu, group);
         TrackInteract(menu);
@@ -302,19 +302,19 @@ public partial class SuperPanelWindow
     {
         var menu = NewTrackedMenu();
         AddSimpleMenu(menu, group);
-        AddMenuItem(menu, "新建组合动作…", () => NewActionFor(group));
-        AddMenuItem(menu, "从动作池选择…", () => PickExistingFor(group));
-        AddMenuItem(menu, "● 录制键鼠回放…", RecordMacro);
+        AddMenuItem(menu, "新建组合动作", () => NewActionFor(group));
+        AddMenuItem(menu, "从动作池选择", () => PickExistingFor(group));
+        AddMenuItem(menu, "● 录制键鼠回放", RecordMacro);
         PanelPasteMenu.Append(menu, group, PasteIntoGroup);
         menu.Items.Add(new Separator());
         AddFeatureMenus(menu, group);
         menu.Items.Add(new Separator());
         AddFloatGroupItem(menu, group);
         menu.Items.Add(new Separator());
-        AddMenuItem(menu, "重命名分组…", () => BeginRenameGroup(group, global));
-        AddMenuItem(menu, "删除分组…", () => DeleteGroupFromPanel(group, global));
+        AddMenuItem(menu, "重命名分组", () => BeginRenameGroup(group, global));
+        AddMenuItem(menu, "删除分组", () => DeleteGroupFromPanel(group, global), danger: true);
         menu.Items.Add(new Separator());
-        AddMenuItem(menu, "在设置中管理…", () => OpenSceneSettings(group, global));
+        AddMenuItem(menu, "在设置中管理", () => OpenSceneSettings(group, global));
         return menu;
     }
 
@@ -342,8 +342,8 @@ public partial class SuperPanelWindow
         if (target != null)
         {
             AddSimpleMenu(menu, target);
-            AddMenuItem(menu, "新建组合动作…", () => NewActionFor(target));
-            AddMenuItem(menu, "从动作池选择…", () => PickExistingFor(target));
+            AddMenuItem(menu, "新建组合动作", () => NewActionFor(target));
+            AddMenuItem(menu, "从动作池选择", () => PickExistingFor(target));
             PanelPasteMenu.Append(menu, target, PasteIntoGroup);
             menu.Items.Add(new Separator());
             AddFeatureMenus(menu, target);
@@ -354,13 +354,13 @@ public partial class SuperPanelWindow
         {
             AddFloatGroupItem(menu, group);
             menu.Items.Add(new Separator());
-            AddMenuItem(menu, "重命名分组…", () => BeginRenameGroup(group, global));
-            AddMenuItem(menu, "删除分组…", () => DeleteGroupFromPanel(group, global));
+            AddMenuItem(menu, "重命名分组", () => BeginRenameGroup(group, global));
+            AddMenuItem(menu, "删除分组", () => DeleteGroupFromPanel(group, global), danger: true);
             menu.Items.Add(new Separator());
         }
 
         AddMenuItem(menu, "新建分组", () => AddGroupToZone(global));
-        AddMenuItem(menu, "在设置中管理…", () => OpenSceneSettings(group, global));
+        AddMenuItem(menu, "在设置中管理", () => OpenSceneSettings(group, global));
         menu.Items.Add(new Separator());
         AddPanelCommands(menu);
 
@@ -388,17 +388,17 @@ public partial class SuperPanelWindow
         };
         pin.Click += (_, _) => Defer(() => SetPinned(!_pinned));
         menu.Items.Add(pin);
-        AddMenuItem(menu, "面板设置…", () => OpenScenePage(PanelLibrary.ActiveGlobalScene()?.Id));
+        AddMenuItem(menu, "面板设置", () => OpenScenePage(PanelLibrary.ActiveGlobalScene()?.Id));
         AddMenuItem(menu, "关闭面板", () => Features.SuperPanel.Close());
     }
 
     private ContextMenu BuildGlobalSceneMenu(PanelSceneDto scene)
     {
         var menu = NewTrackedMenu();
-        AddMenuItem(menu, "编辑场景…", () => OpenScenePage(scene.Id));
+        AddMenuItem(menu, "编辑场景", () => OpenScenePage(scene.Id));
         AddMenuItem(menu, "新建全局场景", NewGlobalSceneFromPanel);
         menu.Items.Add(new Separator());
-        AddMenuItem(menu, "删除场景…", () => DeleteSceneFromPanel(scene));
+        AddMenuItem(menu, "删除场景", () => DeleteSceneFromPanel(scene), danger: true);
         return menu;
     }
 
@@ -407,12 +407,12 @@ public partial class SuperPanelWindow
         var menu = NewTrackedMenu();
         if (scene == null)
         {
-            AddMenuItem(menu, "编辑通用分组…", () => OpenScenePage(PanelManageView.CommonKey));
+            AddMenuItem(menu, "编辑通用分组", () => OpenScenePage(PanelManageView.CommonKey));
             AddMenuItem(menu, "新建上下文场景", NewContextSceneFromPanel);
             return menu;
         }
 
-        AddMenuItem(menu, "编辑场景…", () => OpenScenePage(scene.Id));
+        AddMenuItem(menu, "编辑场景", () => OpenScenePage(scene.Id));
         AddMenuItem(menu, "新建上下文场景", NewContextSceneFromPanel);
         menu.Items.Add(new Separator());
         AddMenuItem(menu, "改为显示通用", () =>
@@ -421,7 +421,7 @@ public partial class SuperPanelWindow
             BuildContext();
             ContextScroll.ScrollToTop();
         });
-        AddMenuItem(menu, "删除场景…", () => DeleteSceneFromPanel(scene));
+        AddMenuItem(menu, "删除场景", () => DeleteSceneFromPanel(scene), danger: true);
         return menu;
     }
 
@@ -544,9 +544,11 @@ public partial class SuperPanelWindow
         box.Loaded += (_, _) => { box.Focus(); box.SelectAll(); };
     }
 
-    private void AddMenuItem(ContextMenu menu, string header, Action invoke)
+    private void AddMenuItem(ContextMenu menu, string header, Action invoke, bool danger = false)
     {
         var mi = new MenuItem { Header = header };
+        if (danger || header.StartsWith("删除", StringComparison.Ordinal))
+            mi.Style = menu.TryFindResource("MenuItemDanger") as Style;
         // 菜单项 Click 内同步打开模态框会与菜单关闭冲突，推迟到下一 Dispatcher 周期
         mi.Click += (_, _) => Defer(invoke);
         menu.Items.Add(mi);

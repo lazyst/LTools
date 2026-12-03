@@ -1280,6 +1280,16 @@
         </Setter>
     </Style>
 
+    <!-- 破坏性菜单项（删除动作 / 删除分组）：字红，底仍是普通 hover，别整条铺红。 -->
+    <Style x:Key="MenuItemDanger" TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
+        <Setter Property="Foreground" Value="{StaticResource DangerBrush}"/>
+        <Style.Triggers>
+            <Trigger Property="IsHighlighted" Value="True">
+                <Setter Property="Foreground" Value="{StaticResource DangerHoverBrush}"/>
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
     <!-- ============================================================
          分隔条
          ============================================================ -->

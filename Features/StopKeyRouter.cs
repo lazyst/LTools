@@ -1,41 +1,70 @@
+using LTools.Core;
+using LTools.Features.Running;
+
 namespace LTools.Features;
 
 /// <summary>
-/// 停止热键的唯一路由：动作运行与宏回放共用同一个组合键，吞键配对状态**只有一份**。
+/// 停止热键的唯一路由：普通动作 / 宏回放一个键，常驻动作另一个键；吞键配对状态各一份。
 /// </summary>
 /// <remarks>
 /// <para>
-/// 以前键盘钩子里是三元表达式（有动作运行时问动作、否则问宏），两边各存一个「已吞 keydown」
-/// 标志：并发之后「宏在动作步骤里回放」两边同时为真，keyup 会漏吞、把半截组合键漏给目标程序。
+/// CapsLock 前缀无法用 <c>RegisterHotKey</c> 注册，所以这里匹配物理键状态（包括 CapsLock），
+/// 是默认 <c>CapsLock+F3</c> / <c>CapsLock+F4</c> 的主路径；<c>MacroHotkey</c> 的系统热键只是
+/// 非 CapsLock 自定义组合的兜底。
 /// </para>
 /// <para>
-/// 动作优先：只要有任何动作在跑（普通或常驻）就停动作（<c>AutomationRunner.Stop</c> 本身也会停宏回放）；
-/// 只有宏在回放时才单独停宏。见 <c>docs/runtime.md</c>。
+/// 只停在跑的那一类：普通键遇到只有常驻时给一次提示，反过来也一样；动作全停用运行列表 /
+/// 「全部停止」，不在停止键里偷偷扩大范围。
 /// </para>
 /// </remarks>
 internal static class StopKeyRouter
 {
-    private static volatile bool _swallowed;
+    private static volatile bool _swallowedNormal;
+    private static volatile bool _swallowedResident;
 
-    /// <summary>钩子里的兜底出口（系统热键注册被别的程序占用时仍能停）。</summary>
+    /// <summary>钩子里的停止入口。</summary>
     public static bool HandleKey(ushort vk, bool isDown, bool isUp)
     {
-        if (vk != MacroSettings.PlaybackStopVk) return false;
+        bool normalKey = vk == MacroSettings.PlaybackStopVk;
+        bool residentKey = vk == MacroSettings.ResidentStopVk;
+        if (!normalKey && !residentKey) return false;
 
         if (isUp)
         {
-            if (!_swallowed) return false;
-            _swallowed = false;
+            bool swallowed = (normalKey && _swallowedNormal) || (residentKey && _swallowedResident);
+            if (normalKey) _swallowedNormal = false;
+            if (residentKey) _swallowedResident = false;
+            return swallowed;
+        }
+
+        if (!isDown) return false;
+
+        bool anyNormal = RunningActions.IsAny;
+        bool anyResident = ResidentActions.IsAny;
+        bool macro = MacroPlayer.IsPlaying;
+        if (!anyNormal && !anyResident && !macro) return false;
+
+        bool normalHit = normalKey && MacroSettings.IsPlaybackStopChordDown(vk);
+        bool residentHit = residentKey && MacroSettings.IsResidentStopChordDown(vk);
+        if (!normalHit && !residentHit) return false;
+
+        if (normalHit)
+        {
+            _swallowedNormal = true;
+            AppState.OtherKeyPressed = true;   // CapsLock 只是修饰键，别在抬起时补一下 Esc
+            if (anyNormal || macro) AutomationRunner.StopNormal();
+            else if (anyResident) ShowHint($"常驻动作请按 {MacroSettings.ResidentStopHotkeyDisplay} 停止");
             return true;
         }
 
-        bool running = AutomationRunner.IsAnyRunning;
-        if (!isDown || (!running && !MacroPlayer.IsPlaying)) return false;
-        if (!MacroSettings.AreModifiersDown(MacroSettings.PlaybackStopModifiers)) return false;
-
-        _swallowed = true;
-        if (running) AutomationRunner.Stop();
-        else MacroPlayer.Stop();
+        _swallowedResident = true;
+        AppState.OtherKeyPressed = true;
+        if (anyResident) AutomationRunner.StopResident();
+        else if (anyNormal) ShowHint($"普通动作请按 {MacroSettings.PlaybackStopHotkeyDisplay} 停止");
         return true;
     }
+
+    /// <summary>按错停止键时给一次提示；用固定 key 去重，连按不会堆卡片。</summary>
+    private static void ShowHint(string text) =>
+        ToastService.Show(text, "停止热键", 2500, ToastKind.info, key: "run:stopHint");
 }

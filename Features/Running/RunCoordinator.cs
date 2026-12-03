@@ -299,6 +299,19 @@ internal static class RunCoordinator
         return cancelled;
     }
 
+    /// <summary>只停普通运行 + 清队列（普通停止热键）。</summary>
+    public static int CancelNormal(out int queued)
+    {
+        int cancelled = RunningActions.CancelAll();
+        queued = RunQueue.Clear();
+        if (queued > 0)
+            AppLog.Info("Flow", $"已清空运行队列（{queued} 项）");
+        return cancelled;
+    }
+
+    /// <summary>只停常驻运行（常驻停止热键）；不碰普通运行与队列。</summary>
+    public static int CancelResident() => ResidentActions.CancelAll();
+
     /// <summary>停全部（普通 + 常驻）+ 清队列（「全部停止」/ 退出）。返回停掉的运行数。</summary>
     public static int CancelAll() => CancelAll(out _);
 

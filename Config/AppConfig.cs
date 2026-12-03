@@ -27,14 +27,29 @@ public sealed class MacroConfig
     /// <summary>总开关：关闭后录制热键完全不介入。</summary>
     public bool Enabled { get; set; } = true;
 
-    /// <summary>停止录制热键（如 <c>ctrl+f2</c>，仅在录制期间临时注册）。</summary>
-    public string RecordHotkey { get; set; } = "ctrl+f2";
+    /// <summary>
+    /// 录制时保留 LTools 的键盘快捷键（CapsLock 组合 / 已绑定热键）。默认关闭 = 透明录制：
+    /// 录制期间 LTools 全部暂停，录到的就是目标程序实际收到的键。
+    /// 打开后被 LTools 吃掉的键不会被录进宏；鼠标手势仍然暂停。
+    /// </summary>
+    public bool KeepHotkeysWhileRecording { get; set; }
+
+    /// <summary>停止录制热键（默认 <c>capslock+f2</c>；CapsLock 前缀只在键盘钩子里匹配）。</summary>
+    public string RecordHotkey { get; set; } = "capslock+f2";
 
     /// <summary>
-    /// 停止运行热键（如 <c>ctrl+f3</c>）：宏回放与动作自动化运行期间共用，只在运行期间占用。
-    /// 设置界面在「键鼠回放」，但它的作用范围不止回放（见 <c>AutomationRunner.HandleStopHotkey</c>）。
+    /// 停止普通动作 / 宏回放的热键（默认 <c>capslock+f3</c>）。常驻动作另用 <see cref="ResidentStopHotkey"/>。
     /// </summary>
-    public string PlaybackStopHotkey { get; set; } = "ctrl+f3";
+    public string PlaybackStopHotkey { get; set; } = "capslock+f3";
+
+    /// <summary>停止常驻动作的热键（默认 <c>capslock+f4</c>）：只停 <c>ResidentActions</c>。</summary>
+    public string ResidentStopHotkey { get; set; } = "capslock+f4";
+
+    /// <summary>
+    /// 热键默认值迁移版本：0 = 旧默认（ctrl+f2 / ctrl+f3），1 = 已迁移到 CapsLock 组合。
+    /// 只迁移仍等于旧默认的值，用户自定义过的不动。
+    /// </summary>
+    public int HotkeyDefaultsVersion { get; set; }
 
     /// <summary>回放前倒计时的全局默认值（ms，0 = 立即回放；录制时写进新步骤）。</summary>
     public int CountdownMs { get; set; } = 0;

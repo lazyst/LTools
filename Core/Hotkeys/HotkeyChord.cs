@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using LTools.Features;
+using LTools.Native;
 
 namespace LTools.Core;
 
@@ -49,6 +50,31 @@ internal readonly struct HotkeyChord
     public bool IsBare => Modifiers.Length == 0 && !CapsLock;
 
     private bool Has(ushort vk) => Modifiers.Contains(vk);
+
+    /// <summary>
+    /// 现场修饰键是否与这条组合键**完全一致**（多按 / 少按都不算），CapsLock 单独判。
+    /// 快捷键与键鼠的录制 / 停止热键共用这一条规则，避免 <c>F4</c> 把 <c>CapsLock+F4</c> 也吃掉。
+    /// </summary>
+    public bool ModifiersMatch(KeyMods mods, bool capsHeld)
+        => CapsLock == capsHeld && ModifiersMatch(Modifiers, mods);
+
+    /// <summary>只判 Ctrl / Shift / Alt / Win 是否与配置完全一致（不涉及 CapsLock）。</summary>
+    public static bool ModifiersMatch(ushort[] modifiers, KeyMods mods)
+    {
+        KeyMods required = KeyMods.None;
+        foreach (ushort m in modifiers) required |= ModGroup(m);
+        return required == mods;
+    }
+
+    /// <summary>修饰键 VK → 分组（左 / 右 / 通用三份都算同一组）。</summary>
+    private static KeyMods ModGroup(ushort vk) => vk switch
+    {
+        0x11 or 0xA2 or 0xA3 => KeyMods.Ctrl,
+        0x10 or 0xA0 or 0xA1 => KeyMods.Shift,
+        0x12 or 0xA4 or 0xA5 => KeyMods.Alt,
+        0x5B or 0x5C => KeyMods.Win,
+        _ => KeyMods.None,
+    };
 
     /// <summary>
     /// 解析快捷键字符串。允许单键（<c>f9</c>、<c>a</c>、<c>space</c> 都行）——单键会在所有程序里

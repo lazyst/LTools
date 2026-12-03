@@ -58,6 +58,6 @@ public sealed class MacroUnit : IStepUnit
             MacroPlaybackContents.Parse(args.Text("content")),
             (int)args.Number("gapMs")).Normalized();
 
-        MacroPlayer.PlaySync(data, playback);
+        MacroPlayer.PlaySync(data, playback, ctx.Resident);
     }
 }

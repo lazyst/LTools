@@ -208,7 +208,7 @@
                         <RadioButton Style="{StaticResource NavRow}" Content="操作指南"
                                      Checked="Nav_Changed" Tag="guides"/>
                         <!-- 热键：二级分组（预设组 / 键鼠回放 / 截图热键），与面板管理 / AI / 日志共用一套机制。
-                             2026-11-28：原「快捷键」页改名为「热键」，并把键鼠回放的录制 / 停止运行热键收进来 -->
+                             2026-11-28：原「快捷键」页改名为「热键」，并把键鼠回放的录制 / 停止热键收进来 -->
                         <RadioButton x:Name="NavHotkeys" Style="{StaticResource NavRow}"
                                      Checked="Nav_Changed" Tag="hotkeys"
                                      PreviewMouseLeftButtonUp="NavHotkeys_MouseUp">
@@ -537,7 +537,7 @@
                                     </Grid>
                                     <TextBlock Style="{StaticResource HintLabel}" Margin="120,6,0,0"
                                                TextWrapping="Wrap"
-                                               Text="「继续使用 LTools」= 动作在跑时面板 / 速记 / 内置功能照常可用，第二个动作被拒（有提示）；「+ 排队」= 前一个结束后自动接上；「并发」= 同时跑多个（同一动作也可以），键鼠注入按原语串行、不会错字。两个数字只在「并发」档可改。停止热键随时停全部；托盘右键可看「运行中的动作」。"/>
+                                               Text="「继续使用 LTools」= 动作在跑时面板 / 速记 / 内置功能照常可用，第二个动作被拒（有提示）；「+ 排队」= 前一个结束后自动接上；「并发」= 同时跑多个（同一动作也可以），键鼠注入按原语串行、不会错字。两个数字只在「并发」档可改。普通停止键停普通动作与宏回放，常驻停止键只停常驻；「全部停止」才两边都停，托盘右键可看「运行中的动作」。"/>
                                 </StackPanel>
                             </Border>
 
@@ -2260,7 +2260,7 @@
                 <!-- ============ 热键 · 预设组（HotkeysView：整张预设组 / 绑定表） ============ -->
                 <ContentControl x:Name="Host_Hotkeys" Visibility="Collapsed"/>
 
-                <!-- ============ 热键 · 键鼠回放（录制 / 停止运行热键，从「键鼠回放 → 设置」搬来） ============ -->
+                <!-- ============ 热键 · 键鼠回放（录制 / 停止普通 / 停止常驻热键，从「键鼠回放 → 设置」搬来） ============ -->
                 <ScrollViewer x:Name="Page_HotkeysMacro" VerticalScrollBarVisibility="Auto"
                               HorizontalScrollBarVisibility="Disabled"
                               Visibility="Collapsed" Padding="20,14,20,14">
@@ -2270,7 +2270,7 @@
                             <StackPanel>
                                 <TextBlock Style="{StaticResource HintLabel}" TextWrapping="Wrap"
                                            Margin="0,0,0,10"
-                                           Text="录制与停止运行是 LTools 自己的全局热键；「启用键鼠回放」和「回放默认值」（倒计时 / 速度 / 循环 / 回放内容）仍在「键鼠回放 → 设置」里。"/>
+                                           Text="录制与停止是 LTools 自己的全局热键；「启用键鼠回放」和「回放默认值」（倒计时 / 速度 / 循环 / 回放内容）仍在「键鼠回放 → 设置」里。"/>
 
                                 <Grid Margin="0,0,0,8">
                                     <Grid.ColumnDefinitions>
@@ -2292,17 +2292,31 @@
                                         <ColumnDefinition Width="220"/>
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Style="{StaticResource SectionLabel}" Text="停止运行热键"
+                                    <TextBlock Style="{StaticResource SectionLabel}" Text="停止普通热键"
                                                VerticalAlignment="Center"/>
                                     <TextBox Grid.Column="1" x:Name="MacroPlayHotkeyBox"/>
                                     <TextBlock Grid.Column="2" Style="{StaticResource HintLabel}"
                                                Margin="12,0,0,0" VerticalAlignment="Center"
-                                               Text="键鼠回放与动作运行期间都生效（只在运行期间占用）"/>
+                                               Text="停普通动作 + 宏回放（只在运行期间占用）"/>
+                                </Grid>
+
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="150"/>
+                                        <ColumnDefinition Width="220"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Style="{StaticResource SectionLabel}" Text="停止常驻热键"
+                                               VerticalAlignment="Center"/>
+                                    <TextBox Grid.Column="1" x:Name="MacroResidentStopHotkeyBox"/>
+                                    <TextBlock Grid.Column="2" Style="{StaticResource HintLabel}"
+                                               Margin="12,0,0,0" VerticalAlignment="Center"
+                                               Text="只停常驻动作，不碰普通动作与队列（只在有常驻时生效）"/>
                                 </Grid>
 
                                 <TextBlock Style="{StaticResource HintLabel}" Margin="150,0,0,4"
                                            TextWrapping="Wrap"
-                                           Text="热键也可以只按一个键（如 F8、Pause）。单键会在所有程序里吞掉那个按键——用字母 / 数字时请只在临时场景下用，默认的 Ctrl+F2 / Ctrl+F3 更安全。"/>
+                                           Text="热键也可以只按一个键（如 F8、Pause）。单键会在所有程序里吞掉那个按键——用字母 / 数字时请只在临时场景下用，默认的 CapsLock+F2 / F3 / F4 更安全。"/>
                             </StackPanel>
                         </Border>
                     </StackPanel>
@@ -2655,7 +2669,7 @@
                             </StackPanel>
                         </Border>
 
-                        <!-- 停止键管的是所有运行，不只键鼠回放：放在日志页也能被找到，并给一条回键鼠回放设置的入口 -->
+                        <!-- 停止键分普通 / 常驻两套（宏回放跟普通走）：放在日志页也能被找到，并给一条回键鼠回放设置的入口 -->
                         <TextBlock Style="{StaticResource SectionLabel}" Text="运行与停止" Margin="0,4,0,8"/>
                         <Border Style="{StaticResource CardBox}">
                             <StackPanel>
@@ -2665,12 +2679,12 @@
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
-                                               Text="停止运行热键" VerticalAlignment="Center"/>
+                                               Text="停止热键" VerticalAlignment="Center"/>
                                     <TextBlock Grid.Column="1" x:Name="StopHotkeyText" VerticalAlignment="Center"/>
                                 </Grid>
                                 <TextBlock Style="{StaticResource HintLabel}" TextWrapping="Wrap"
                                            Margin="120,0,0,8"
-                                           Text="键鼠回放与动作自动化运行期间按它停止（只在运行期间占用）。它与「热键 → 键鼠回放」里的停止键是同一个值，改一处两边都生效。"/>
+                                           Text="普通动作 / 宏回放与常驻动作各有自己的停止键（默认 CapsLock+F3 / CapsLock+F4，只在有运行时生效）。它们与「热键 → 键鼠回放」里的两个停止键是同一份值，改一处两边都生效。"/>
                                 <Button Style="{StaticResource BtnGhost}" Content="去热键设置…"
                                         HorizontalAlignment="Left" MinWidth="120"
                                         Click="OpenStopHotkeySettings_Click"/>

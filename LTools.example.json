@@ -125,8 +125,11 @@
   },
   "Macros": {
     "Enabled": true,
-    "RecordHotkey": "ctrl+f2",
-    "PlaybackStopHotkey": "ctrl+f3",
+    "KeepHotkeysWhileRecording": false,
+    "RecordHotkey": "capslock+f2",
+    "PlaybackStopHotkey": "capslock+f3",
+    "ResidentStopHotkey": "capslock+f4",
+    "HotkeyDefaultsVersion": 1,
     "CountdownMs": 0,
     "MouseSampleMs": 8,
     "MouseSamplePx": 1,

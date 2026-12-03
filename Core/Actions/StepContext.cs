@@ -53,6 +53,12 @@ public sealed class StepContext
     /// <summary>干跑（不注入键鼠、不弹窗口），见 <see cref="ActionRunOptions.DryRun"/>。</summary>
     public bool DryRun => State.Options.DryRun;
 
+    /// <summary>
+    /// 本次是常驻运行（<see cref="ActionRunOptions.Unlimited"/> 只给常驻正式运行）。
+    /// 宏回放据此记住「这一段属于常驻」，常驻停止键只停自己那一份回放。
+    /// </summary>
+    public bool Resident => State.Options.Unlimited;
+
     /// <summary>截图前收不收 LTools 自己的窗口（只有编辑器试运行才收）。</summary>
     public bool HideOwnWindows => State.Options.HideOwnWindows;
 

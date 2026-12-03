@@ -298,9 +298,11 @@ internal static class MacroRecorder
 
         if (isDown)
         {
-            if (!_recordHotkeyDown && ModifiersDown(MacroSettings.RecordHotkeyModifiers))
+            if (!_recordHotkeyDown && MacroSettings.IsRecordChordDown(vk))
             {
                 _recordHotkeyDown = true;
+                // CapsLock 只是当修饰键用：抬起时别补一下 Esc 打进前台程序。
+                if (MacroSettings.RecordHotkeyCapsLock) AppState.OtherKeyPressed = true;
                 // 录制中 → 停止；否则新建一段录制。
                 if (_recording) Stop();
                 else StartCore(rawTime, MacroRecordTarget.Action, null);
@@ -436,9 +438,6 @@ internal static class MacroRecorder
             Ui.Post(() => Stop(force: true));
         }
     }
-
-    private static bool ModifiersDown(ushort[] modifiers)
-        => MacroSettings.AreModifiersDown(modifiers);
 
     /// <summary>
     /// 录制生命周期跟踪：写 <c>%TEMP%\LTools-macro.log</c>（后台线程写，绝不占用钩子回调）。

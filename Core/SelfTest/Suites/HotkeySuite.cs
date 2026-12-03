@@ -209,6 +209,18 @@ internal static class HotkeySuite
         // 录入框不会产出这种写法（按 CapsLock 只当前缀），手写配置才可能遇到。
         Check.True(HotkeyChord.TryParse("capslock", out var bareCaps, out _), "只有 capslock 时解析成单键");
         Check.True(bareCaps.IsBare && bareCaps.Vk == Win32.VkCapital, "它是主键 CapsLock，不是前缀");
+
+        // 精确匹配：F4 与 CapsLock+F4 / Ctrl+F4 不能互相顶替（用户报过 CapsLock+F4 触发 F4）。
+        Check.True(HotkeyChord.TryParse("f4", out var f4, out _), "f4 能解析");
+        Check.True(HotkeyChord.TryParse("ctrl+f4", out var ctrlF4, out _), "ctrl+f4 能解析");
+        Check.True(f4.ModifiersMatch(KeyMods.None, capsHeld: false), "裸 F4：没修饰键、没按 CapsLock");
+        Check.False(f4.ModifiersMatch(KeyMods.None, capsHeld: true), "按住 CapsLock 时裸 F4 不命中");
+        Check.False(f4.ModifiersMatch(KeyMods.Ctrl, capsHeld: false), "多按 Ctrl 时裸 F4 不命中");
+        Check.True(caps.ModifiersMatch(KeyMods.None, capsHeld: true), "CapsLock+H：按住 CapsLock 命中");
+        Check.False(caps.ModifiersMatch(KeyMods.None, capsHeld: false), "CapsLock+H：没按 CapsLock 不命中");
+        Check.True(ctrlF4.ModifiersMatch(KeyMods.Ctrl, capsHeld: false), "Ctrl+F4：Ctrl 命中");
+        Check.False(ctrlF4.ModifiersMatch(KeyMods.Ctrl | KeyMods.Shift, capsHeld: false),
+            "Ctrl+Shift+F4 不命中 Ctrl+F4（修饰键必须完全一致）");
     }
 
     /// <summary>内置预设组：播种的两个组不可删除，用户自建的组可以删。</summary>
