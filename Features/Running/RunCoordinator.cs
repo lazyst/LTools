@@ -25,7 +25,8 @@ internal static class RunCoordinator
 {
     /// <summary>真实动作的提交（内置功能不走这里）。</summary>
     public static RunSubmission SubmitAction(ActionDto action, int cursorX, int cursorY,
-        IReadOnlyDictionary<string, Value>? initialVariables, RunSource source)
+        IReadOnlyDictionary<string, Value>? initialVariables, RunSource source,
+        bool allowResident = false)
     {
         if (action?.Program == null)
         {
@@ -45,6 +46,7 @@ internal static class RunCoordinator
             InitialVariables = initialVariables,
             Source = source,
             Resident = action.Program.Resident,
+            AllowResident = allowResident,
             Notify = true,
             CursorX = cursorX,
             CursorY = cursorY,
@@ -161,14 +163,22 @@ internal static class RunCoordinator
         {
             if (ResidentActions.IsRunning(job.ActionId))
             {
-                ToastService.Show($"「{job.Name}」是常驻动作，已经在运行", "动作被拒绝",
-                    ToastService.DefaultDurationMs, ToastKind.info, key: "run:resident");
+                if (job.AllowResident)
+                {
+                    // 「启动后」规则：用户可能已经手动拉起来了，静默跳过，别在开机时弹「已在运行」。
+                    AppLog.Info("Flow", $"启动后规则：常驻「{job.Name}」已经在运行，跳过");
+                }
+                else
+                {
+                    ToastService.Show($"「{job.Name}」是常驻动作，已经在运行", "动作被拒绝",
+                        ToastService.DefaultDurationMs, ToastKind.info, key: "run:resident");
+                }
                 return RunSubmission.Rejected;
             }
 
-            if (job.Source == RunSource.Trigger)
+            if (job.Source == RunSource.Trigger && !job.AllowResident)
             {
-                AppLog.Warn("Flow", $"常驻动作「{job.Name}」不能由自动触发起动（请手动启动）");
+                AppLog.Warn("Flow", $"常驻动作「{job.Name}」只能由「启动后」触发拉起（事件 / 定时已拒绝）");
                 return RunSubmission.Rejected;
             }
 

@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json.Serialization;
 using LTools.Core;
 
 namespace LTools.Config;
@@ -33,6 +34,13 @@ public sealed class TriggerRule
     public bool Enabled { get; set; } = true;
 
     public TriggerKind Kind { get; set; } = TriggerKind.timer;
+
+    /// <summary>
+    /// 这条规则能不能拉起常驻动作：只有「启动后」允许（开机自动恢复常驻）；
+    /// 事件 / 定时仍拒绝，避免用户停掉后被反复拉起或叠出多份。
+    /// </summary>
+    [JsonIgnore]
+    public bool CanStartResident => Kind == TriggerKind.startup;
 
     // —— 定时 ——
     /// <summary>固定间隔（毫秒）；与 <see cref="DailyAt"/> / <see cref="Cron"/> 三选一。</summary>

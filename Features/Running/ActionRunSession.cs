@@ -26,6 +26,12 @@ internal sealed class RunJob
     /// <summary>常驻运行：不设时长 / 步数预算，不占普通运行的准入与队列。</summary>
     public bool Resident { get; init; }
 
+    /// <summary>
+    /// 允许这次「触发」来源拉起常驻动作。只有「启动后」规则会置 true；
+    /// 事件 / 定时触发仍拒绝常驻，避免用户停了又被拉起来。
+    /// </summary>
+    public bool AllowResident { get; init; }
+
     public Action<SlowStepInfo>? SlowStep { get; init; }
     public int CursorX { get; init; }
     public int CursorY { get; init; }

@@ -319,8 +319,12 @@ internal static class TriggerService
     {
         // 引擎的单实例锁在已有运行时会静默丢弃并弹「已有自动化正在运行」；
         // 自动触发是无人值守的，那条提示没人看，故自己先查并记日志（内置功能不受该锁限制）。
+        // 「启动后 + 常驻」不占普通运行的槽位，别的动作在跑也照常拉起。
         bool isFeature = BindingRef.IsFeature(rule.ActionRef);
-        if (!isFeature && AutomationRunner.IsRunning)
+        bool residentStartup = rule.CanStartResident
+            && !isFeature
+            && ActionRegistry.FindById(rule.ActionRef)?.Program?.Resident == true;
+        if (!isFeature && !residentStartup && AutomationRunner.IsRunning)
         {
             AppLog.Warn("Triggers", $"已有自动化正在运行，跳过规则「{rule.Note}」");
             return false;
@@ -328,7 +332,10 @@ internal static class TriggerService
 
         try
         {
-            if (ActionExecutor.RunRef(rule.ActionRef, 0, 0, vars) == LTools.Core.Running.RunSubmission.NotFound)
+            // 只有「启动后」允许拉起常驻动作；事件 / 定时仍由 SubmitResident 拒绝。
+            bool allowResident = rule.CanStartResident;
+            if (ActionExecutor.RunRef(rule.ActionRef, 0, 0, vars, allowResident)
+                == LTools.Core.Running.RunSubmission.NotFound)
             {
                 AppLog.Warn("Triggers", $"规则「{rule.Note}」的动作引用无效：{rule.ActionRef}");
                 return false;

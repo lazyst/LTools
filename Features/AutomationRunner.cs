@@ -198,6 +198,7 @@ internal static class AutomationRunner
                     DryRun = job.DryRun,
                     Source = job.Source,
                     Resident = job.Resident,
+                    AllowResident = job.AllowResident,
                     SlowStep = job.SlowStep,
                     CursorX = job.CursorX,
                     CursorY = job.CursorY,

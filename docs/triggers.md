@@ -51,8 +51,8 @@
 - 总开关默认关。
 - 紧急禁用 = 数据根 `disable-auto-trigger.txt` 存在（空文件即可）+ 托盘菜单同源切换；每次投递前检查。
 - 动作引用在 `AutomationRunner.IsRunning` 时丢弃并记 warning；内置功能不受该锁。
-- **常驻动作不能被自动触发**（事件 / 定时 / 启动都拒）：运行时 `RunCoordinator` 直接拒绝并记日志，
-  触发器编辑保存时也会提示。常驻动作请手动启动，避免用户停了又被事件拉起来、或叠出多份常驻。
+- **常驻动作只能由「启动后」触发**：事件 / 定时在运行时被 `RunCoordinator` 拒绝并记日志，
+  触发器编辑保存时也会提示。这样开机能把常驻拉起来，又不会在用户停掉后被事件反复拉起、或叠出多份常驻。
 - 作用范围走 `AppFilterMatch.AllowsScope`（名单空 = 不过滤；取不到前台程序放行）。
 - 自动触发**永不弹参数框**。
 
@@ -61,6 +61,7 @@
 - `OnlyFirstStartToday`：`state/auto-trigger-last-start.txt` 记当天日期（别放 `cache/`）。
 - `OnlyOnAutoStart`：任务计划带 `--autostart`（`AutoStartService` 写任务 XML）。
 - 两条件 AND；不满足时整条不排程。
+- 「启动后」可以选常驻动作：开机延迟拉起，实现无限自动化自动恢复；事件 / 定时仍拒绝常驻。
 
 ## 7. 历史
 

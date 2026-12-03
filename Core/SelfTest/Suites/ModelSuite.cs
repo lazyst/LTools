@@ -1,4 +1,5 @@
 using System.Text.Json;
+using LTools.Config;
 using LTools.Core.Actions;
 
 namespace LTools.Core.SelfTest;
@@ -16,6 +17,7 @@ internal static class ModelSuite
         cases.Add(new("model", "不认识的键当对象字面量", UnknownObjectIsLiteral));
         cases.Add(new("model", "程序整体往返", ProgramRoundTrip));
         cases.Add(new("model", "重试设置随克隆复制", RetrySurvivesClone));
+        cases.Add(new("model", "触发器：只有启动后允许常驻", TriggerResidentPermission));
     }
 
     private static void ArgKindsRoundTrip()
@@ -163,5 +165,13 @@ internal static class ModelSuite
         Check.Equal(3, copy.Retry, "克隆应带上重试次数");
         Check.Equal(1200, copy.RetryDelayMs, "克隆应带上重试间隔");
         Check.Equal(Step.DefaultRetryDelayMs, Step.Of("test.echo").RetryDelayMs, "默认间隔");
+    }
+
+    /// <summary>常驻动作只能被「启动后」拉起：事件 / 定时仍拒绝。</summary>
+    private static void TriggerResidentPermission()
+    {
+        Check.True(new TriggerRule { Kind = TriggerKind.startup }.CanStartResident, "启动后允许");
+        Check.False(new TriggerRule { Kind = TriggerKind.@event }.CanStartResident, "事件拒绝");
+        Check.False(new TriggerRule { Kind = TriggerKind.timer }.CanStartResident, "定时拒绝");
     }
 }

@@ -225,8 +225,15 @@ internal static class Program
 
         ActionDto triggered = Make("常驻触发", 100);
         triggered.Program!.Resident = true;
-        Check("常驻：自动触发被拒",
+        Check("常驻：事件 / 定时触发被拒",
             RunCoordinator.SubmitAction(triggered, 0, 0, null, RunSource.Trigger) == RunSubmission.Rejected);
+
+        ActionDto startup = Make("启动常驻", 100);
+        startup.Program!.Resident = true;
+        Check("常驻：启动后触发允许",
+            RunCoordinator.SubmitAction(startup, 0, 0, null, RunSource.Trigger, allowResident: true)
+                == RunSubmission.Started);
+        Check("常驻：启动后触发跑完", WaitFor(() => ResidentActions.Count == 0, 3000));
 
         RunCoordinator.CancelAll();
         Check("全部停止：常驻也停", WaitFor(() => ResidentActions.Count == 0, 5000));

@@ -55,7 +55,7 @@ internal static class ActionExecutor
     /// 不接变量：<paramref name="initialVariables"/> 只对动作有效。见 <c>docs/triggers.md</c>。
     /// </summary>
     public static RunSubmission RunRef(string reference, int cursorX, int cursorY,
-        IReadOnlyDictionary<string, Value>? initialVariables)
+        IReadOnlyDictionary<string, Value>? initialVariables, bool allowResident = false)
     {
         if (string.IsNullOrWhiteSpace(reference)) return RunSubmission.NotFound;
         if (FeatureRunner.TryRun(reference, cursorX, cursorY)) return RunSubmission.Feature;
@@ -63,7 +63,7 @@ internal static class ActionExecutor
         var action = ActionRegistry.FindById(reference);
         if (action == null) return RunSubmission.NotFound;
 
-        return Run(action, cursorX, cursorY, initialVariables, RunSource.Trigger);
+        return Run(action, cursorX, cursorY, initialVariables, RunSource.Trigger, allowResident);
     }
 
     public static void Run(ActionDto action, int cursorX, int cursorY) =>
@@ -74,12 +74,12 @@ internal static class ActionExecutor
     /// </summary>
     public static RunSubmission Run(ActionDto action, int cursorX, int cursorY,
         IReadOnlyDictionary<string, Value>? initialVariables,
-        RunSource source = RunSource.Manual)
+        RunSource source = RunSource.Manual, bool allowResident = false)
     {
         // 从 CapsLock 菜单启动时 CapsLock 仍可能处于按下态；运行期间钩子会屏蔽 CapsLock，
         // 若不在启动前清掉，状态机可能一直认为它按着（见 AutomationRunner.PrepareToRun）。
         AutomationRunner.PrepareToRun();
-        return RunCoordinator.SubmitAction(action, cursorX, cursorY, initialVariables, source);
+        return RunCoordinator.SubmitAction(action, cursorX, cursorY, initialVariables, source, allowResident);
     }
 
     /// <summary>

@@ -634,9 +634,9 @@ public partial class TriggerRuleEditDialog : Window
             return;
         }
 
-        if (ActionRegistry.FindById(_actionRef)?.Program?.Resident == true)
+        if (tag != "startup" && ActionRegistry.FindById(_actionRef)?.Program?.Resident == true)
         {
-            ShowError("这个动作是「常驻运行」，不能由自动触发启动；请手动启动，或换成普通动作。");
+            ShowError("这个动作是「常驻运行」，只能由「启动后」触发；事件 / 定时请手动启动或换成普通动作。");
             return;
         }
 
