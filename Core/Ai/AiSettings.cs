@@ -29,13 +29,19 @@ internal sealed class AiSettings
     /// <summary>默认端口。避开 Quicker 的 18765，两个程序可以同时开。</summary>
     public const int DefaultPort = 18766;
 
-    /// <summary>总开关（默认开）：AI 客户端能连上这个本机服务。</summary>
-    public bool Enabled { get; set; } = true;
+    /// <summary>总开关（默认关）：用户主动启用后 AI 客户端才能连上这个本机服务。</summary>
+    public bool Enabled { get; set; } = false;
 
     public int Port { get; set; } = DefaultPort;
 
     /// <summary><c>lt_</c> + 32 字节十六进制；首次读取时自动生成。</summary>
     public string Token { get; set; } = "";
+
+    /// <summary>
+    /// 允许 MCP 真跑草稿（默认关）：关着时 <c>ltools_staging_run</c> 只接受 <c>dryRun: true</c>。
+    /// 真跑会以 LTools 的权限执行草稿里的命令 / 脚本，所以必须由用户在设置页显式打开。
+    /// </summary>
+    public bool AllowRealRun { get; set; } = false;
 
     /// <summary>最近一次启动 / 工具调用的错误（只给设置页和 health 看，不含敏感内容）。</summary>
     public string? LastError { get; set; }
@@ -57,33 +63,87 @@ internal sealed class AiSettings
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
-    /// <summary>读配置；不存在 / 损坏时给默认值，并确保令牌已生成。</summary>
+    /// <summary>
+    /// 读配置；文件不存在时给默认值并生成令牌。**已存在但读不出来时绝不覆盖原文件**：
+    /// 一次短暂读锁 / 手改坏了 JSON，不应该把用户的令牌和开关一起清掉。
+    /// </summary>
     public static AiSettings Load()
     {
         lock (Gate)
         {
+            string path = PathOnDisk;
+            if (!File.Exists(path))
+            {
+                var fresh = new AiSettings { Token = NewToken() };
+                try { fresh.Save(); }
+                catch (Exception ex) { AppLog.Warn("Ai", $"创建 ai/mcp.json 失败：{ex.Message}"); }
+                return fresh;
+            }
+
             AiSettings settings;
             try
             {
-                string path = PathOnDisk;
-                settings = File.Exists(path)
-                    ? JsonSerializer.Deserialize<AiSettings>(File.ReadAllText(path, Encoding.UTF8), Json) ?? new AiSettings()
-                    : new AiSettings();
+                settings = JsonSerializer.Deserialize<AiSettings>(File.ReadAllText(path, Encoding.UTF8), Json)
+                           ?? throw new InvalidDataException("解析结果为空");
             }
             catch (Exception ex)
             {
-                AppLog.Warn("Ai", $"ai/mcp.json 解析失败，使用默认配置：{ex.Message}");
-                settings = new AiSettings();
+                // 不 Save：保留原文件，用户修好 / 解除占用后还能恢复；令牌也不会被换掉。
+                AppLog.Warn("Ai", $"ai/mcp.json 读取失败，使用内存默认值（不改写原文件）：{ex.Message}");
+                return new AiSettings { LastError = $"ai/mcp.json 读取失败：{ex.Message}" };
             }
 
             settings.Port = NormalizePort(settings.Port);
             if (string.IsNullOrWhiteSpace(settings.Token))
             {
                 settings.Token = NewToken();
-                settings.Save();
+                try { settings.Save(); }
+                catch (Exception ex) { AppLog.Warn("Ai", $"写入 ai/mcp.json 失败：{ex.Message}"); }
             }
 
             return settings;
+        }
+    }
+
+    /// <summary>
+    /// 只读加载（stdio 桥用）：不生成令牌、不写文件。读不到 / 没有令牌时返回 null 并给原因。
+    /// </summary>
+    public static AiSettings? TryLoad(out string? error)
+    {
+        error = null;
+        lock (Gate)
+        {
+            string path = PathOnDisk;
+            if (!File.Exists(path))
+            {
+                error = "ai/mcp.json 不存在：先启动 LTools 并在 设置 → AI 接入 里启用服务";
+                return null;
+            }
+
+            try
+            {
+                AiSettings? settings = JsonSerializer.Deserialize<AiSettings>(
+                    File.ReadAllText(path, Encoding.UTF8), Json);
+                if (settings == null || string.IsNullOrWhiteSpace(settings.Token))
+                {
+                    error = "ai/mcp.json 里没有访问令牌：先在 设置 → AI 接入 里启用服务";
+                    return null;
+                }
+
+                if (!settings.Enabled)
+                {
+                    error = "MCP 服务未启用：先在 设置 → AI 接入 打开「启用本机 MCP 服务」";
+                    return null;
+                }
+
+                settings.Port = NormalizePort(settings.Port);
+                return settings;
+            }
+            catch (Exception ex)
+            {
+                error = "ai/mcp.json 读取失败：" + ex.Message;
+                return null;
+            }
         }
     }
 
@@ -133,7 +193,7 @@ internal sealed class AiSettings
     }
 
     /// <summary>
-    /// <c>LTools.exe</c> 的完整路径（stdio 桥要拉起它）。
+    /// <c>LTools.exe</c> 的完整路径（提权主程序；仅用于说明 / 兼容已提权客户端）。
     /// </summary>
     /// <remarks>
     /// **别用 <c>Environment.ProcessPath</c>**：AI 页在宿主里时那是 <c>UiHost.exe</c>，
@@ -146,6 +206,23 @@ internal sealed class AiSettings
         {
             string candidate = System.IO.Path.Combine(AppPaths.AppDirectory, "LTools.exe");
             return System.IO.File.Exists(candidate) ? candidate : Environment.ProcessPath ?? "LTools.exe";
+        }
+    }
+
+    /// <summary>
+    /// stdio 桥的启动程序：**必须用 asInvoker 的 <c>UiHost.exe</c>**。
+    /// </summary>
+    /// <remarks>
+    /// <c>LTools.exe</c> 的清单是 <c>requireAdministrator</c>；普通权限的 MCP 客户端用
+    /// <c>CreateProcess</c> 拉起它只会得到 <c>ERROR_ELEVATION_REQUIRED (740)</c>，不会自动弹 UAC。
+    /// 桥只做 stdin → localhost HTTP 的字节转发，不需要管理员权限。
+    /// </remarks>
+    public static string StdioExePath
+    {
+        get
+        {
+            string candidate = System.IO.Path.Combine(AppPaths.AppDirectory, "UiHost.exe");
+            return System.IO.File.Exists(candidate) ? candidate : ToolsExePath;
         }
     }
 
@@ -185,8 +262,8 @@ internal sealed class AiSettings
 url = "{{url}}"
 http_headers = { Authorization = "Bearer {{token}}" }
 """,
-            // stdio：客户端拉起桥进程，桥自己读本机令牌，所以只要命令 + 参数
-            "stdio" => $"\"{ToolsExePath}\" --mcp-stdio",
+            // stdio：客户端拉起 asInvoker 的桥进程，桥自己读本机令牌，所以只要命令 + 参数
+            "stdio" => $"\"{StdioExePath}\" --mcp-stdio",
             _ => $$"""
 {
   "mcpServers": {

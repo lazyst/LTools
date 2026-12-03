@@ -27,7 +27,7 @@ public sealed class AiTools
         "读随包分发的知识文件：format（动作 JSON 格式与工作流）/ units（全部动作单元目录）/ examples（完整示例）" +
         " / ui（ui.xaml 用户界面的写法与组件目录）。")]
     public static string DocsGet(
-        [Description("format / units / examples")] string name) =>
+        [Description("format / units / examples / ui")] string name) =>
         AiToolHandlers.Call("ltools_docs_get", null, () => AiToolHandlers.DocsGet(name));
 
     [McpServerTool(Name = "ltools_units_list"), Description(
@@ -130,7 +130,7 @@ public sealed class AiTools
     public static string StagingCreate(
         [Description("草稿标题")] string title,
         [Description("可选：一句话说明")] string? description = null,
-        [Description("可选：从哪个正式动作复制")] string? copyFromActionId = null) =>
+        [Description("可选：从哪个正式动作复制（program 与它的 files/ 一起复制成草稿）")] string? copyFromActionId = null) =>
         AiToolHandlers.Call("ltools_staging_create", null,
             () => AiToolHandlers.StagingCreate(title, description, copyFromActionId));
 
@@ -151,10 +151,14 @@ public sealed class AiTools
             () => AiToolHandlers.StagingWrite(draftId, program, expectedRevision));
 
     [McpServerTool(Name = "ltools_staging_check"), Description(
-        "静态校验草稿：返回 ok、revision、issues（path / label / message / severity）。error 必须清零才能运行 / 采纳。")]
+        "静态校验草稿：返回 ok、revision、issues（path / label / message / severity）。" +
+        "默认同时检查脚本语法（script.python / powershell / csharp / dotnet / ahk，不执行脚本），" +
+        "checkScripts=false 只做结构校验。error 必须清零才能运行 / 采纳。")]
     public static string StagingCheck(
-        [Description("草稿 id")] string draftId) =>
-        AiToolHandlers.Call("ltools_staging_check", draftId, () => AiToolHandlers.StagingCheck(draftId));
+        [Description("草稿 id")] string draftId,
+        [Description("可选：检查脚本语法，默认 true")] bool checkScripts = true) =>
+        AiToolHandlers.Call("ltools_staging_check", draftId,
+            () => AiToolHandlers.StagingCheck(draftId, checkScripts));
 
     [McpServerTool(Name = "ltools_staging_save"), Description(
         "把当前内容冻结为已保存版本（CAS），并记一份 history（只留最近 3 份）。")]
@@ -172,16 +176,18 @@ public sealed class AiTools
         AiToolHandlers.Call("ltools_staging_delete", draftId, () => AiToolHandlers.StagingDelete(draftId));
 
     [McpServerTool(Name = "ltools_staging_run"), Description(
-        "后台试运行草稿（会真的动键鼠）。已有自动化在跑时返回 busy，不排队。返回 runId。" +
-        "dryRun=true 只解析参数 + 跑取值动作单元（找图 / 识字 / 读文件 / 截图），" +
-        "会动键鼠或弹窗口的步骤跳过（轨迹里 status = skipped）——先用它验证参数与流程，确认没问题再真跑。")]
+        "后台试运行草稿。默认 dryRun=true：只解析参数 + 跑取值动作单元（找图 / 识字 / 读文件 / 截图），" +
+        "会动键鼠、弹窗口或执行脚本的步骤跳过（轨迹里 status = skipped）——先用它验证参数与流程。" +
+        "dryRun=false 会真的动键鼠、执行草稿里的命令 / 脚本，需要用户在 设置 → AI 接入 打开「允许 AI 真跑」；" +
+        "已有自动化在跑时返回 busy，不排队。返回 runId。")]
     public static string StagingRun(
         [Description("草稿 id")] string draftId,
         [Description("可选：只从某个顶层步骤路径开始，如 /steps/2")] string? startPath = null,
         [Description("可选：期望的当前 revision")] string? expectedRevision = null,
-        [Description("可选：干跑（不注入键鼠、不弹窗口），默认 false")] bool dryRun = false) =>
+        [Description("可选：干跑（不注入键鼠、不弹窗口、不执行脚本），默认 true")] bool dryRun = true,
+        [Description("可选：输入变量，JSON 对象「变量名 → 值」")] JsonElement? inputs = null) =>
         AiToolHandlers.Call("ltools_staging_run", draftId,
-            () => AiToolHandlers.StagingRun(draftId, startPath, expectedRevision, dryRun));
+            () => AiToolHandlers.StagingRun(draftId, startPath, expectedRevision, dryRun, inputs));
 
     [McpServerTool(Name = "ltools_run_output"), Description(
         "按 cursor 分页读试运行轨迹与结果。next 是下一次的 cursor。" +

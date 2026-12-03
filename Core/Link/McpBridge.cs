@@ -52,9 +52,23 @@ internal static class McpBridge
     public static McpState? Apply(McpApplyRequest request, out string? error) =>
         Request(McpMethods.Apply, request, out error)?.Read<McpState>();
 
+    /// <summary>保存四项并重启（异步；UI 线程用）。</summary>
+    public static async Task<(McpState? State, string? Error)> ApplyAsync(McpApplyRequest request)
+    {
+        var (reply, error) = await RequestAsync(McpMethods.Apply, request).ConfigureAwait(false);
+        return (reply?.Read<McpState>(), error);
+    }
+
     /// <summary>重置令牌；返回的状态里带新令牌。</summary>
     public static McpState? ResetToken(out string? error) =>
         Request(McpMethods.ResetToken, null, out error)?.Read<McpState>();
+
+    /// <summary>重置令牌（异步；UI 线程用）。</summary>
+    public static async Task<(McpState? State, string? Error)> ResetTokenAsync()
+    {
+        var (reply, error) = await RequestAsync(McpMethods.ResetToken, null).ConfigureAwait(false);
+        return (reply?.Read<McpState>(), error);
+    }
 
     /// <summary>重建知识包；<paramref name="units"/> = 写进去的动作单元数。</summary>
     public static bool RegenerateKnowledge(out int units, out string? error)
@@ -68,33 +82,37 @@ internal static class McpBridge
         return true;
     }
 
+    /// <summary>重建知识包（异步；UI 线程用）。</summary>
+    public static async Task<(bool Ok, int Units, string? Error)> RegenerateKnowledgeAsync()
+    {
+        var (reply, error) = await RequestAsync(McpMethods.Knowledge, null).ConfigureAwait(false);
+        McpKnowledgeReply? knowledge = reply?.Read<McpKnowledgeReply>();
+        return knowledge == null ? (false, 0, error) : (true, knowledge.Units, null);
+    }
+
     /// <summary>发一条要答复的请求；失败（没连上 / 被拒 / 超时）返回 null 并给原因。</summary>
     private static LinkMessage? Request(string method, object? payload, out string? error)
     {
-        error = null;
+        var (reply, message) = RequestAsync(method, payload).GetAwaiter().GetResult();
+        error = message;
+        return reply;
+    }
 
+    private static async Task<(LinkMessage? Reply, string? Error)> RequestAsync(string method, object? payload)
+    {
         LinkServer? link = _link;
         if (link == null || !link.IsConnected)
-        {
-            error = "主程序没连上";
-            return null;
-        }
+            return (null, "主程序没连上");
 
         try
         {
-            LinkMessage reply = link.RequestAsync(method, payload, timeoutMs: WriteTimeoutMs)
-                .GetAwaiter().GetResult();
-            if (!reply.Ok)
-            {
-                error = reply.Error ?? "主程序拒绝了这次改动";
-                return null;
-            }
-            return reply;
+            LinkMessage reply = await link.RequestAsync(method, payload, timeoutMs: WriteTimeoutMs)
+                .ConfigureAwait(false);
+            return reply.Ok ? (reply, null) : (null, reply.Error ?? "主程序拒绝了这次改动");
         }
         catch (Exception ex)
         {
-            error = ex.Message;
-            return null;
+            return (null, ex.Message);
         }
     }
 }

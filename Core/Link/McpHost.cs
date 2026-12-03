@@ -50,6 +50,7 @@ internal static class McpHost
         AiSettings settings = AiSettings.Load();
         return new McpState(
             settings.Enabled,
+            settings.AllowRealRun,
             settings.Port,
             settings.Token,
             McpServer.IsRunning,
@@ -62,6 +63,7 @@ internal static class McpHost
     {
         AiSettings settings = AiSettings.Load();
         settings.Enabled = request.Enabled;
+        settings.AllowRealRun = request.AllowRealRun;
         settings.Port = AiSettings.NormalizePort(request.Port);
         settings.LastError = null;
         settings.Save();

@@ -6,7 +6,7 @@ using System.Text.Json;
 namespace LTools.Core.Ai;
 
 /// <summary>
-/// stdio 桥：<c>LTools.exe --mcp-stdio</c> 把 stdin 上的 MCP JSON-RPC 逐行转发给本机 HTTP 服务。
+/// stdio 桥：<c>UiHost.exe --mcp-stdio</c> 把 stdin 上的 MCP JSON-RPC 逐行转发给本机 HTTP 服务。
 /// </summary>
 /// <remarks>
 /// <para>
@@ -14,8 +14,13 @@ namespace LTools.Core.Ai;
 /// 所有状态仍在正在运行的 LTools 进程里，桥只做字节转发。因此必须先启用「本机 MCP 服务」。
 /// </para>
 /// <para>
-/// MCP 的 stdio 传输是「一行一条 JSON」，响应是 SSE（<c>data: {...}</c>），这里把 <c>data:</c> 后的
-/// 内容原样写到 stdout；通知（202、无正文）不回写。stdout 只能有协议数据，错误一律走 stderr。
+/// 入口在 <c>UiHost.exe</c>（asInvoker），不是 <c>LTools.exe</c>：后者的清单是
+/// <c>requireAdministrator</c>，普通权限的客户端用 <c>CreateProcess</c> 拉不起来。
+/// </para>
+/// <para>
+/// MCP 的 stdio 传输是「一行一条 JSON」；Streamable HTTP 的响应通常是 SSE（<c>data: {...}</c>），
+/// 这里把 <c>data:</c> 后的内容原样写到 stdout；如果服务直接回 <c>application/json</c>，整份正文也会转发。
+/// 通知（202、无正文）不回写。stdout 只能有协议数据，错误一律走 stderr。
 /// </para>
 /// </remarks>
 internal static class McpStdioBridge
@@ -37,14 +42,13 @@ internal static class McpStdioBridge
         }
         catch { /* 没有控制台句柄时忽略 */ }
 
-        var settings = AiSettings.Load();
-        if (!settings.Enabled)
+        var settings = AiSettings.TryLoad(out string? settingsError);
+        if (settings == null)
         {
-            Console.Error.WriteLine("LTools: MCP 服务未启用。先在 设置 → AI 接入 打开「启用本机 MCP 服务」。");
+            Console.Error.WriteLine("LTools: " + (settingsError ?? "读不到 MCP 配置。"));
             return 2;
         }
 
-        string url = $"http://127.0.0.1:{settings.Port}/mcp";
         using var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
 
         string? line;
@@ -52,6 +56,11 @@ internal static class McpStdioBridge
         {
             line = line.Trim();
             if (line.Length == 0) continue;
+
+            // 令牌 / 端口可能在桥运行期间被用户改过：每条请求前重读一次，客户端不必重启。
+            AiSettings current = AiSettings.TryLoad(out _) ?? settings;
+            settings = current;
+            string url = $"http://127.0.0.1:{settings.Port}/mcp";
 
             try
             {
@@ -71,6 +80,21 @@ internal static class McpStdioBridge
                 }
 
                 using var stream = response.Content.ReadAsStream();
+                string? mediaType = response.Content.Headers.ContentType?.MediaType;
+
+                // 单次 JSON 响应（服务端不一定总用 SSE）：整份正文就是一条 JSON-RPC 消息。
+                if (string.Equals(mediaType, "application/json", StringComparison.OrdinalIgnoreCase))
+                {
+                    using var jsonReader = new StreamReader(stream, Encoding.UTF8);
+                    string json = (jsonReader.ReadToEnd() ?? "").Trim();
+                    if (json.Length > 0)
+                    {
+                        Console.Out.WriteLine(json);
+                        Console.Out.Flush();
+                    }
+                    continue;
+                }
+
                 using var reader = new StreamReader(stream, Encoding.UTF8);
                 string? payload;
                 while ((payload = reader.ReadLine()) != null)

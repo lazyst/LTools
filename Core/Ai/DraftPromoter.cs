@@ -20,12 +20,16 @@ internal sealed class PromoteResult
 /// <remarks>
 /// <para>
 /// 这里复刻 Quicker 的三层结构：正式动作<b>只能</b>由用户确认后的采纳产生，MCP 没有直接写正式库的工具。
-/// 写入统一走 <see cref="ConfigStore"/>（内部 Load → 改 → Save），避免和设置页并发保存互相覆盖。
+/// 写入统一走 <see cref="ConfigStore"/>（内部按需重新加载 → 改 → 保存），避免和设置页并发保存互相覆盖。
 /// </para>
 /// <para>
 /// 图片：草稿 <c>staging/&lt;id&gt;/files/</c> 整体复制进 <c>actions/&lt;actionId&gt;/files/</c>，
 /// 步骤里的 <c>files/x.png</c> 原样保留——不再改写路径，也不再搬进共享的 <c>resources/images</c>。
 /// 删除动作时整个目录进 <c>trash/</c>，图片跟着走，不需要按引用扫描孤儿。
+/// </para>
+/// <para>
+/// 采纳是两阶段的：先把草稿 files/ 复制到临时目录，再换目录 + 更新动作；任何一步失败都恢复原文件、
+/// 撤掉内存里的动作登记。**不能先 AddAction 再复制**：复制失败会留下一个引用了不存在文件的动作。
 /// </para>
 /// </remarks>
 internal static class DraftPromoter
@@ -51,9 +55,10 @@ internal static class DraftPromoter
 
         var validation = ActionValidator.Validate(snapshot.Program, snapshot.Revision, DraftStore.FilesDir(draftId),
             draftCheck: true);
-        if (!validation.Ok)
+        var issues = validation.Issues.Concat(DraftStore.ValidateAssets(draftId)).ToList();
+        if (issues.Any(i => i.Severity == IssueSeverity.error))
         {
-            string detail = string.Join("；", validation.Issues
+            string detail = string.Join("；", issues
                 .Where(i => i.Severity == IssueSeverity.error)
                 .Take(5)
                 .Select(i => $"{i.Label}{i.Message}"));
@@ -61,73 +66,190 @@ internal static class DraftPromoter
         }
 
         var program = snapshot.Program.Clone();
-
         string title = string.IsNullOrWhiteSpace(program.Name) ? meta.Title ?? "AI 动作" : program.Name.Trim();
         bool replace = mode.Equals("replace", StringComparison.OrdinalIgnoreCase);
-        string actionId;
-        var imported = new List<string>();
         string draftFiles = DraftStore.FilesDir(draftId);
 
-        if (replace)
+        PromoteResult result = replace
+            ? Replace(meta, program, title, draftFiles)
+            : CreateNew(program, title, draftFiles);
+
+        // 动作已经引用自己的 files/，这里回收不会误删它；顺手清掉不再被引用的共享模板。
+        ImageLibrary.CollectGarbage();
+        try { DraftStore.MarkPromoted(draftId, result.ActionId); }
+        catch (Exception ex) { AppLog.Warn("Ai", $"采纳草稿 {draftId} 成功，但记录采纳状态失败：{ex.Message}"); }
+
+        return result;
+    }
+
+    private static PromoteResult CreateNew(ActionProgram program, string title, string draftFiles)
+    {
+        string anchor = ConfigStore.ConfigPath;
+        string actionId = ActionRegistry.NextId();
+        program.Id = actionId;
+
+        var action = new ActionDto
         {
-            string? baseId = meta.BaseActionId;
-            if (string.IsNullOrWhiteSpace(baseId))
-                throw new ActionException("这个草稿不是从正式动作复制的，只能「另存为新动作」");
+            Id = actionId,
+            Name = title,
+            Icon = string.IsNullOrWhiteSpace(program.Icon) ? IconCatalog.Default : program.Icon,
+            Program = program,
+        };
 
-            var existing = AiUi.Run(() => ActionRegistry.FindById(baseId))
-                ?? throw new ActionException($"原动作已删除（{baseId}），请另存为新动作");
-
-            if (string.IsNullOrWhiteSpace(meta.BaseSourceHash))
-                throw new ActionException("草稿没有记录来源动作的内容哈希，请另存为新动作");
-
-            string currentHash = DraftStore.HashProgram(existing.Program
-                ?? new LTools.Core.Actions.ActionProgram());
-            if (!string.Equals(currentHash, meta.BaseSourceHash, StringComparison.OrdinalIgnoreCase))
-                throw new ActionException("原动作在你复制之后已被修改，覆盖会丢掉那些改动；请另存为新动作");
+        bool committed = false;
+        try
+        {
+            // 先复制文件：失败时还没有任何动作登记，直接清目录即可。
+            var imported = Directory.Exists(draftFiles)
+                ? ActionStore.CopyFilesFrom(anchor, actionId, draftFiles)
+                : new List<string>();
 
             AiUi.Run(() =>
             {
-                var update = existing.Clone();
+                if (!ConfigStore.AddAction(action)) throw new ActionException("新建动作失败（名称不能为空）");
+                ConfigStore.Save();
+            });
+
+            committed = true;
+            AppLog.Info("Ai", $"采纳草稿 → 新动作 {actionId}「{title}」");
+            return new PromoteResult { ActionId = actionId, Created = true, ImportedImages = imported };
+        }
+        finally
+        {
+            if (!committed)
+            {
+                try { ActionRegistry.Remove(actionId); } catch { /* 已不在表里 */ }
+                try { ConfigStore.NotifyChanged(); } catch { /* 通知失败不掩盖原异常 */ }
+                try { System.IO.Directory.Delete(ActionStore.ActionDir(anchor, actionId), recursive: true); }
+                catch { /* 回滚失败也别掩盖原始异常 */ }
+            }
+        }
+    }
+
+    private static PromoteResult Replace(DraftMeta meta, ActionProgram program, string title, string draftFiles)
+    {
+        string? baseId = meta.BaseActionId;
+        if (string.IsNullOrWhiteSpace(baseId))
+            throw new ActionException("这个草稿不是从正式动作复制的，只能「另存为新动作」");
+
+        var existing = AiUi.Run(() => ActionRegistry.FindById(baseId))
+            ?? throw new ActionException($"原动作已删除（{baseId}），请另存为新动作");
+
+        if (string.IsNullOrWhiteSpace(meta.BaseSourceHash))
+            throw new ActionException("草稿没有记录来源动作的内容哈希，请另存为新动作");
+
+        var original = AiUi.Run(() => existing.Clone());
+        string currentHash = DraftStore.HashActionContent(existing.Id, original.Program ?? new ActionProgram());
+        if (!string.Equals(currentHash, meta.BaseSourceHash, StringComparison.OrdinalIgnoreCase))
+            throw new ActionException("原动作在你复制之后已被修改，覆盖会丢掉那些改动；请另存为新动作");
+
+        string anchor = ConfigStore.ConfigPath;
+        string actionId = existing.Id;
+        string actionDir = ActionStore.ActionDir(anchor, actionId);
+        string currentFiles = ActionStore.FilesDir(anchor, actionId);
+        string suffix = Guid.NewGuid().ToString("N")[..8];
+        string newFiles = Path.Combine(actionDir, ".files-new-" + suffix);
+        string oldFiles = Path.Combine(actionDir, ".files-old-" + suffix);
+
+        bool oldMoved = false;
+        bool newMoved = false;
+        bool committed = false;
+        try
+        {
+            System.IO.Directory.CreateDirectory(actionDir);
+            CopyDirectory(draftFiles, newFiles);
+
+            if (System.IO.Directory.Exists(currentFiles))
+            {
+                System.IO.Directory.Move(currentFiles, oldFiles);
+                oldMoved = true;
+            }
+
+            System.IO.Directory.Move(newFiles, currentFiles);
+            newMoved = true;
+
+            program.Id = actionId;
+            AiUi.Run(() =>
+            {
+                var update = original.Clone();
                 update.Name = title;
                 if (!string.IsNullOrWhiteSpace(program.Icon)) update.Icon = program.Icon;
-                program.Id = update.Id;
                 update.Program = program;
-                // 先把草稿 files/ 搬进动作目录再落盘：复制失败会放弃采纳，不留「引用了不存在的图」的动作。
-                imported.AddRange(ActionStore.CopyFilesFrom(ConfigStore.ConfigPath, update.Id, draftFiles));
                 ConfigStore.UpdateAction(update);
                 ConfigStore.Save();
             });
 
-            actionId = existing.Id;
-            AppLog.Info("Ai", $"采纳草稿 {draftId} → 覆盖动作 {actionId}「{title}」");
-        }
-        else
-        {
-            var created = AiUi.Run(() =>
+            committed = true;
+            AppLog.Info("Ai", $"采纳草稿 → 覆盖动作 {actionId}「{title}」");
+            return new PromoteResult
             {
-                var action = new ActionDto
-                {
-                    Name = title,
-                    Icon = string.IsNullOrWhiteSpace(program.Icon) ? IconCatalog.Default : program.Icon,
-                    Program = program,
-                };
-                if (!ConfigStore.AddAction(action)) throw new ActionException("新建动作失败（名称不能为空）");
-                // 复制来源的草稿会把旧动作 Id 带在 program 里；生成新 Id 后对齐，避免动作体指向别的动作。
-                program.Id = action.Id;
-                action.Program = program;
-                imported.AddRange(ActionStore.CopyFilesFrom(ConfigStore.ConfigPath, action.Id, draftFiles));
-                ConfigStore.Save();
-                return action;
-            });
-
-            actionId = created.Id;
-            AppLog.Info("Ai", $"采纳草稿 {draftId} → 新动作 {actionId}「{title}」");
+                ActionId = actionId,
+                Created = false,
+                ImportedImages = ListFiles(currentFiles),
+            };
         }
+        finally
+        {
+            if (!committed)
+            {
+                // 先把文件恢复到覆盖前：原动作仍指向旧内容。
+                try
+                {
+                    if (newMoved && System.IO.Directory.Exists(currentFiles))
+                        System.IO.Directory.Delete(currentFiles, recursive: true);
+                    if (oldMoved && System.IO.Directory.Exists(oldFiles))
+                        System.IO.Directory.Move(oldFiles, currentFiles);
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Error("Ai", $"采纳回滚 files/ 失败（{actionId}）：{ex.Message}", ex);
+                }
 
-        // 动作已经引用自己的 files/，这里回收不会误删它；顺手清掉不再被引用的共享模板。
-        ImageLibrary.CollectGarbage();
-        DraftStore.MarkPromoted(draftId, actionId);
+                // 内存里的 UpdateAction 已经发过变更通知；Save 失败时把旧动作放回去。
+                try { AiUi.Run(() => ConfigStore.UpdateAction(original)); }
+                catch { /* 回滚通知失败不掩盖原异常 */ }
+            }
+            else
+            {
+                try
+                {
+                    if (System.IO.Directory.Exists(oldFiles))
+                        System.IO.Directory.Delete(oldFiles, recursive: true);
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Warn("Ai", $"采纳后清理旧 files/ 失败（{actionId}）：{ex.Message}");
+                }
+            }
 
-        return new PromoteResult { ActionId = actionId, Created = !replace, ImportedImages = imported };
+            try
+            {
+                if (System.IO.Directory.Exists(newFiles))
+                    System.IO.Directory.Delete(newFiles, recursive: true);
+            }
+            catch { /* 临时目录留着不影响动作 */ }
+        }
+    }
+
+    private static void CopyDirectory(string source, string destination)
+    {
+        System.IO.Directory.CreateDirectory(destination);
+        if (!System.IO.Directory.Exists(source)) return;
+
+        foreach (string file in System.IO.Directory.EnumerateFiles(source))
+            File.Copy(file, Path.Combine(destination, Path.GetFileName(file)), overwrite: true);
+        foreach (string dir in System.IO.Directory.EnumerateDirectories(source))
+            CopyDirectory(dir, Path.Combine(destination, Path.GetFileName(dir)));
+    }
+
+    private static List<string> ListFiles(string dir)
+    {
+        var list = new List<string>();
+        if (!System.IO.Directory.Exists(dir)) return list;
+
+        foreach (string file in System.IO.Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
+            list.Add("files/" + Path.GetRelativePath(dir, file).Replace('\\', '/'));
+        list.Sort(StringComparer.OrdinalIgnoreCase);
+        return list;
     }
 }

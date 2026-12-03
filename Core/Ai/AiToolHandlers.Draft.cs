@@ -1,7 +1,9 @@
+using System.Text;
 using System.Text.Json;
 using LTools.Core.Actions;
 using LTools.Core.Storage;
 using LTools.Features;
+using LTools.Features.Script;
 using LTools.Native;
 
 namespace LTools.Core.Ai;
@@ -68,13 +70,22 @@ internal static partial class AiToolHandlers
         };
     }
 
-    public static Dictionary<string, object?> StagingCheck(string draftId)
+    public static Dictionary<string, object?> StagingCheck(string draftId, bool checkScripts = true)
     {
         var snapshot = DraftStore.Read(draftId);
-        var result = ActionValidator.Validate(snapshot.Program, snapshot.Revision, DraftStore.FilesDir(draftId),
-        draftCheck: true);
+        var validation = ActionValidator.Validate(snapshot.Program, snapshot.Revision, DraftStore.FilesDir(draftId),
+            draftCheck: true);
+        var issues = validation.Issues.Concat(DraftStore.ValidateAssets(draftId));
+        if (checkScripts && snapshot.Program != null)
+            issues = issues.Concat(ScriptIssues(snapshot.Program, draftId));
 
-        return CheckPayload(result, result.Ok && snapshot.Program != null, snapshot.Error);
+        var merged = new ActionValidationResult
+        {
+            Revision = validation.Revision,
+            Issues = issues.ToList(),
+        };
+
+        return CheckPayload(merged, merged.Ok && snapshot.Program != null, snapshot.Error);
     }
 
     public static Dictionary<string, object?> StagingSave(string draftId, string expectedRevision, string? summary)
@@ -96,9 +107,87 @@ internal static partial class AiToolHandlers
         return new Dictionary<string, object?> { ["deleted"] = true, ["draftId"] = draftId };
     }
 
-    public static Dictionary<string, object?> StagingRun(string draftId, string? startPath,
-        string? expectedRevision, bool dryRun = false)
+    /// <summary>试运行输入变量：JSON 对象「变量名 → 值」；不传 = 用声明里的默认值。</summary>
+    private static IReadOnlyDictionary<string, Value>? ParseInputs(JsonElement? inputs)
     {
+        if (inputs == null) return null;
+        if (inputs is not { ValueKind: JsonValueKind.Object } obj)
+            throw new AiToolException("invalid_inputs", "inputs 必须是 JSON 对象：{\"变量名\": 值}");
+
+        var values = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase);
+        foreach (JsonProperty property in obj.EnumerateObject())
+            values[property.Name] = JsonToValue(property.Value);
+        return values;
+    }
+
+    /// <summary>
+    /// 脚本类步骤的语法检查（不执行脚本）。字面量代码 / 草稿 files/ 里的脚本文件才查；
+    /// 变量里拼出来的代码查不了，直接跳过。检查器缺失或解释器不存在按 error 报——运行时同样会失败。
+    /// </summary>
+    private static IEnumerable<ActionIssue> ScriptIssues(ActionProgram program, string draftId)
+    {
+        var steps = new List<(Step Step, string Path, string Label, int Depth)>();
+        ProgramWalker.CollectSteps(program.Steps, "/steps", "", 1, steps);
+        foreach (SubActionDef sub in program.SubActions)
+            ProgramWalker.CollectSteps(sub.Steps, $"/subActions/{sub.Id}", sub.Name ?? "", 1, steps);
+
+        string filesDir = DraftStore.FilesDir(draftId);
+        foreach ((Step step, string path, string label, _) in steps)
+        {
+            CodeCheckKind kind = CodeCheck.KindOf(step.Unit);
+            if (kind == CodeCheckKind.none) continue;
+
+            string code = Literal(step, "code");
+            if (string.IsNullOrWhiteSpace(code) && step.In.TryGetValue("file", out StepArg? fileArg)
+                && fileArg is { Kind: StepArgKind.literal })
+            {
+                string file = fileArg.Literal.AsText().Trim();
+                if (file.Length > 0)
+                {
+                    string relative = file.Replace('\\', '/');
+                    if (relative.StartsWith("files/", StringComparison.OrdinalIgnoreCase))
+                        relative = relative[6..];
+                    string full = Path.IsPathRooted(file)
+                        ? file
+                        : Path.Combine(filesDir, relative.Replace('/', Path.DirectorySeparatorChar));
+                    if (File.Exists(full))
+                    {
+                        try { code = File.ReadAllText(full, Encoding.UTF8); }
+                        catch { /* 读不到交给下面的空代码跳过；文件问题由资产/图片检查报 */ }
+                    }
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(code)) continue;
+
+            // 引用里的 ${…} 运行期才求值，检查时拿不到真实路径：这些行不参与检查（与编辑器一致）。
+            string? references = Literal(step, "references");
+            if (!string.IsNullOrWhiteSpace(references))
+                references = string.Join("\n", references
+                    .Split('\n')
+                    .Where(line => !line.Contains("${", StringComparison.Ordinal)));
+
+            bool uiThread = string.Equals(Literal(step, "thread"), "ui", StringComparison.OrdinalIgnoreCase);
+            ScriptCheckResult result = CodeCheck.Run(kind, code,
+                new CodeCheckOptions(references, filesDir, uiThread));
+            if (!result.Ok)
+                yield return new ActionIssue(path, label, step.Unit, "code",
+                    $"脚本语法检查失败：{result.Message}", IssueSeverity.error);
+        }
+    }
+
+    private static string Literal(Step step, string key) =>
+        step.In.TryGetValue(key, out StepArg? arg) && arg is { Kind: StepArgKind.literal }
+            ? arg.Literal.AsText()
+            : "";
+
+    public static Dictionary<string, object?> StagingRun(string draftId, string? startPath,
+        string? expectedRevision, bool dryRun = true, JsonElement? inputs = null)
+    {
+        if (!dryRun && !AiSettings.Load().AllowRealRun)
+            throw new AiToolException("real_run_disabled",
+                "真跑没有启用：先在 设置 → AI 接入 打开「允许 AI 真跑」，或改用 dryRun: true。");
+
         var snapshot = DraftStore.Read(draftId);
         if (snapshot.Program == null)
             throw new AiToolException("invalid_program", snapshot.Error ?? "草稿内容不完整，无法试运行");
@@ -108,12 +197,17 @@ internal static partial class AiToolHandlers
             throw new DraftConflictException("草稿内容已被改动（期望的 revision 与当前不一致），先重新读取");
 
         var validation = ActionValidator.Validate(snapshot.Program, snapshot.Revision, DraftStore.FilesDir(draftId),
-        draftCheck: true);
-        if (!validation.Ok)
+            draftCheck: true);
+        var assetIssues = DraftStore.ValidateAssets(draftId);
+        var allIssues = validation.Issues
+            .Concat(assetIssues)
+            .Concat(ScriptIssues(snapshot.Program, draftId))
+            .ToList();
+        if (allIssues.Any(i => i.Severity == IssueSeverity.error))
         {
-            var errors = validation.Issues.Where(i => i.Severity == IssueSeverity.error).Take(5).ToList();
+            var errors = allIssues.Where(i => i.Severity == IssueSeverity.error).Take(5).ToList();
             string detail = string.Join("；", errors.Select(i => $"{i.Label}{i.Message}"));
-            throw new AiToolException("check_failed", $"静态校验有 {validation.Errors} 个 error，先修好再试运行：{detail}");
+            throw new AiToolException("check_failed", $"静态校验有 {errors.Count} 个 error，先修好再试运行：{detail}");
         }
 
         string name = string.IsNullOrWhiteSpace(snapshot.Program.Name)
@@ -122,7 +216,8 @@ internal static partial class AiToolHandlers
 
         // 草稿里的图写在 files/x.png：把草稿目录当资源根，试运行就不用写绝对路径。
         var run = AiRuns.Start(draftId, name, snapshot.Program.Clone(), startPath,
-            DraftStore.FilesDir(draftId), notify: false, dryRun: dryRun);
+            DraftStore.FilesDir(draftId), notify: false, dryRun: dryRun,
+            source: RunSource.Mcp, initialVariables: ParseInputs(inputs));
         if (run == null)
             throw new AiToolException("busy", "已有自动化正在运行，等它结束再试（不排队，避免两套键鼠注入打架）");
 
@@ -169,6 +264,7 @@ internal static partial class AiToolHandlers
             }).ToList(),
             ["next"] = next,
             ["hasMore"] = hasMore,
+            ["truncated"] = run.TracesTruncated,
         };
     }
 

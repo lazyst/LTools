@@ -266,7 +266,7 @@ internal static class Program
                     if (request.Method == McpMethods.Status)
                     {
                         return Task.FromResult(LinkMessage.Response(request, new McpState(
-                            Enabled: false, Port: 19000,
+                            Enabled: false, AllowRealRun: false, Port: 19000,
                             Token: "lt_smoke", Running: false, RunningPort: 0, LastError: null)));
                     }
                     if (request.Method == McpMethods.Apply
@@ -274,13 +274,13 @@ internal static class Program
                     {
                         mcpApplied.TrySetResult(mcpApply);
                         return Task.FromResult(LinkMessage.Response(request, new McpState(
-                            mcpApply.Enabled, mcpApply.Port,
+                            mcpApply.Enabled, mcpApply.AllowRealRun, mcpApply.Port,
                             "lt_smoke", Running: true, mcpApply.Port, LastError: null)));
                     }
                     if (request.Method == McpMethods.ResetToken)
                     {
                         return Task.FromResult(LinkMessage.Response(request, new McpState(
-                            Enabled: true, Port: 19000,
+                            Enabled: true, AllowRealRun: false, Port: 19000,
                             Token: "lt_new", Running: true, RunningPort: 19000, LastError: null)));
                     }
                     if (request.Method == McpMethods.Knowledge)
@@ -531,7 +531,7 @@ internal static class Program
                 mcpState?.ToString());
 
             McpState? mcpAppliedBack = McpBridge.Apply(
-                new McpApplyRequest(true, 19100), out string? mcpApplyError);
+                new McpApplyRequest(true, true, 19100), out string? mcpApplyError);
             Check("AI 保存请求送到了执行器", mcpAppliedBack != null, mcpApplyError);
 
             Task mcpApplyDone = await Task.WhenAny(mcpApplied.Task, Task.Delay(2000));

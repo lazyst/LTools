@@ -15,11 +15,12 @@ namespace LTools.Core.Ai;
 ///   format.md   动作 JSON 格式与工作流（内置常量）
 ///   units.md    从 StepRegistry 自动生成的动作单元索引（详情走 units_get）
 ///   examples.md 4 个完整示例 + 常用链路（内置常量）
+///   ui.md       ui.xaml 用户界面的写法与组件目录（内置常量）
 ///   .version    生成版本（程序集版本 + 动作单元数 + units.md 正文哈希）
 /// </code>
 /// </para>
 /// <para>
-/// 三份文件都**按内容比对重写**（<see cref="Ensure"/>）：手改过的、旧版本留下的都会恢复成本程序内置的内容。
+/// 四份文件都**按内容比对重写**（<see cref="Ensure"/>）：手改过的、旧版本留下的都会恢复成本程序内置的内容。
 /// AI 面向的规则必须和当前二进制一致，留着旧规则只会让 agent 写出程序不再接受的步骤。
 /// </para>
 /// <para>
@@ -42,14 +43,30 @@ internal static class KnowledgePack
 
     private static string VersionPath => Path.Combine(Dir, ".version");
 
+    /// <summary>Ensure / Regenerate 的进程内串行锁：docs_get 可能并发，不能同时写四份文件。</summary>
+    private static readonly object Gate = new();
+
+    /// <summary>本进程是否已经成功核对过知识包（启动一次即可；手改在下次启动 / 重新生成时恢复）。</summary>
+    private static bool _ensured;
+
     /// <summary>确保知识包存在且与当前程序一致。可在后台线程调用。</summary>
     /// <remarks>
     /// 以前只写缺失的文件：手改 / 旧版本留下的 <c>format.md</c>、<c>examples.md</c> 会一直生效，
-    /// agent 照着过时的规则写动作，而程序已经不再接受那套写法。现在三份都按内容比对，
-    /// **内置版本永远赢**（只多一次读文件的开销，几毫秒）。
+    /// agent 照着过时的规则写动作，而程序已经不再接受那套写法。现在四份都按内容比对，
+    /// **内置版本永远赢**；首次成功后本进程不再重复读文件，<c>Regenerate</c> 会强制重写。
     /// </remarks>
     public static void Ensure()
     {
+        lock (Gate)
+        {
+            EnsureCore();
+        }
+    }
+
+    private static void EnsureCore()
+    {
+        if (_ensured) return;
+
         try
         {
             System.IO.Directory.CreateDirectory(Dir);
@@ -63,7 +80,9 @@ internal static class KnowledgePack
             string version = CurrentVersion(units);
             string previous = File.Exists(VersionPath) ? File.ReadAllText(VersionPath, Encoding.UTF8).Trim() : "";
             if (!string.Equals(previous, version, StringComparison.Ordinal))
-                File.WriteAllText(VersionPath, version, Utf8);
+                AtomicFile.WriteAllText(VersionPath, version);
+
+            _ensured = true;
         }
         catch (Exception ex)
         {
@@ -71,20 +90,24 @@ internal static class KnowledgePack
         }
     }
 
-    /// <summary>强制重写三份知识文件（设置页「重新生成」）。返回写入的动作单元数。</summary>
+    /// <summary>强制重写四份知识文件（设置页「重新生成」）。返回写入的动作单元数。</summary>
     public static int Regenerate()
     {
-        System.IO.Directory.CreateDirectory(Dir);
-        string units = BuildUnitsMarkdown();
-        File.WriteAllText(UnitsPath, units, Utf8);
-        File.WriteAllText(FormatPath, FormatText, Utf8);
-        File.WriteAllText(ExamplesPath, ExamplesText, Utf8);
-        File.WriteAllText(UiPath, UiText, Utf8);
-        File.WriteAllText(VersionPath, CurrentVersion(units), Utf8);
-        return StepRegistry.Default.Units.Count;
+        lock (Gate)
+        {
+            System.IO.Directory.CreateDirectory(Dir);
+            string units = BuildUnitsMarkdown();
+            AtomicFile.WriteAllText(UnitsPath, units);
+            AtomicFile.WriteAllText(FormatPath, FormatText);
+            AtomicFile.WriteAllText(ExamplesPath, ExamplesText);
+            AtomicFile.WriteAllText(UiPath, UiText);
+            AtomicFile.WriteAllText(VersionPath, CurrentVersion(units));
+            _ensured = true;
+            return StepRegistry.Default.Units.Count;
+        }
     }
 
-    /// <summary>内容不同才写：避免每次启动都重写三份文件（也保住文件的修改时间）。</summary>
+    /// <summary>内容不同才写：避免每次启动都重写四份文件（也保住文件的修改时间）。</summary>
     private static void WriteIfDifferent(string path, string content)
     {
         if (File.Exists(path))
@@ -100,13 +123,28 @@ internal static class KnowledgePack
             }
         }
 
-        File.WriteAllText(path, content, Utf8);
+        AtomicFile.WriteAllText(path, content);
+    }
+
+    /// <summary>知识包版本（<c>.version</c> 的内容；还没生成时返回空串）。</summary>
+    public static string VersionText
+    {
+        get
+        {
+            try
+            {
+                return File.Exists(VersionPath) ? File.ReadAllText(VersionPath, Encoding.UTF8).Trim() : "";
+            }
+            catch
+            {
+                return "";
+            }
+        }
     }
 
     /// <summary>读一个知识文件（<c>format</c> / <c>units</c> / <c>examples</c> / <c>ui</c>），不存在时先补齐。</summary>
     public static string Read(string name)
     {
-        Ensure();
         string path = name.Trim().ToLowerInvariant() switch
         {
             "format" => FormatPath,
@@ -116,9 +154,18 @@ internal static class KnowledgePack
             _ => throw new ArgumentException($"未知的知识文件：{name}（可用 format / units / examples / ui）"),
         };
 
-        return File.Exists(path)
-            ? File.ReadAllText(path, Encoding.UTF8)
-            : throw new FileNotFoundException($"知识文件不存在：{path}");
+        lock (Gate)
+        {
+            if (!_ensured || !File.Exists(path))
+            {
+                _ensured = false;
+                EnsureCore();
+            }
+
+            return File.Exists(path)
+                ? File.ReadAllText(path, Encoding.UTF8)
+                : throw new FileNotFoundException($"知识文件不存在：{path}");
+        }
     }
 
     // ============ units.md ============
@@ -150,7 +197,8 @@ internal static class KnowledgePack
         md.AppendLine("按类型反查用 `ltools_units_list(produces: \"number\")` / `(consumes: \"text\")`。");
         md.AppendLine();
         md.AppendLine("记法：`键[:类型][!][选项/…]`，`!` = 必填，选项是**写进 JSON 的英文值**；`→ …` 是能 `out` 的键；");
-        md.AppendLine("`取值` = 只算值、没有副作用（写成一步、把结果 `out` 到变量）；`body` / `then,elif,else` = 这一行要带子步骤。");
+        md.AppendLine("`取值` = 只算值、没有副作用（写成一步、把结果 `out` 到变量）；`body` / `then,elif,else` = 这一行要带子步骤；");
+        md.AppendLine("`干跑跳过` = MCP dryRun 不执行这一步（会动键鼠 / 弹窗 / 跑脚本）。");
         md.AppendLine();
 
         foreach (var group in units.GroupBy(u => u.Spec.Category))
@@ -173,6 +221,7 @@ internal static class KnowledgePack
         if (spec.Body == BodyKind.body) md.Append(" · body");
         else if (spec.Body == BodyKind.thenElse) md.Append(" · then,elif,else");
         if (spec.Conditioned) md.Append(" · 条件在 when（match + rows）");
+        if (!spec.RunsInDryRun) md.Append(" · 干跑跳过");
 
         md.Append(" — ");
         if (spec.Inputs.Count == 0 && !spec.DynamicInputs)
@@ -238,8 +287,6 @@ internal static class KnowledgePack
         _ => "any",
     };
 
-    private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
-
     // ============ 手写部分 ============
 
     /// <summary>手写的「格式与工作流」。<c>internal</c> 是为了让自测直接读它（不为测试写文件）。</summary>
@@ -264,7 +311,7 @@ internal static class KnowledgePack
 }
 ```
 
-- `variables[].type`：`text` / `number` / `bool` / `list` / `object`；`direction`：`input`（运行前弹一次参数框、记住填过的值）/ `local`（默认，不问）/ `output`（只在子动作里有意义，见）。
+- `variables[].type`：`text` / `number` / `bool` / `list` / `object`；`direction`：`input`（运行前弹一次参数框、记住填过的值）/ `local`（默认，不问）/ `output`（只在子动作里有意义，见第 8 节）。
 - `steps` 是普通数组，控制流也是普通步骤：`flow.if` 的分支放 `then` / `elif` / `else`（`elif` 是数组，每项 `{"when": {...}, "steps": [...]}`，按顺序判定、第一个成立的执行），循环体放 `body`。
 - **条件是条件组，不是步骤参数**：`flow.if` / `flow.while` 用步骤字段 `when`，形状是 `{"match": "all|any", "rows": [{"left": ..., "op": "equals", "right": ..., "negate": false}]}`。`match` 省略 = `all`（全部满足 / 且），`any` = 任一满足（或）；一元判断（`isEmpty` / `isTrue` / `found` …）不写 `right`；`negate` 把这一行的结论取反。多行就是「数值范围」这类条件，`A 且 (B 或 C)` 请用嵌套的 `flow.if`。它们的 `in` 里没有 `left` / `op` / `right`。
 - 步骤字段：`unit` / `in` / `out` / `note` / `disabled` / `onFail`（`stop` 默认、`continue`）/ `delayMs`（成功后等多少毫秒）/ `retry` + `retryDelayMs`（失败后重试，默认 0 次 / 500 ms）；循环步骤另有 `intervalMs`（两轮之间等，`0` = 不等）。
@@ -308,16 +355,16 @@ internal static class KnowledgePack
 0. `ltools_health`：坐标类动作（鼠标 / 区域 / 截图 / 图片点击）先看 `environment`——屏幕物理矩形与 `scale`、虚拟桌面、光标、常用目录；要写脚本先看 `runtimes`（有没有 python / uv / node）。坐标一律**物理像素**；图片像素 → 屏幕物理像素 = 图片像素 ÷ `thumbnail.scale` + `bounds.left/top`。
    不知道按钮叫什么 / 在哪儿：`ltools_uia_tree` 拿控件名与矩形，或 `ltools_screenshot` 看图——**别猜坐标**。
 1. `ltools_units_list` / `ltools_units_get`：确认能力与参数，**不要臆造动作单元键**。列表可按类型反查（`produces` / `consumes`）；`units_get` 的 `optionParams` 说明「哪个选项要哪些参数」，**只填当前选项要用的**（别的填了不生效，`check` 给 warning）。
-2. `ltools_staging_create(title, description?, copyFromActionId?)`：新草稿；改用户已有动作就传 `copyFromActionId`。
+2. `ltools_staging_create(title, description?, copyFromActionId?)`：新草稿；改用户已有动作就传 `copyFromActionId`（program 与那个动作的 `files/` 会一起复制成独立副本）。
 3. `ltools_staging_open(draftId)`：拿 `program`、`files`、`revision`、绝对目录 `directory`。
-4. 写草稿：`ltools_staging_write(draftId, program, expectedRevision)` 整份写，或直接改 `<directory>/program.json` 与 `files/`（`revision` 从文件内容重算）。**草稿目录就是工作区**：动作单元拼不出来的那一段写成脚本放进 `files/`（）。
-5. `ltools_staging_check(draftId)`：`ok` 为真 = 没有 error（等价于 `issues` 里没有 `error`，warning 可以留）。
-6. `ltools_staging_run(draftId, dryRun: true)`：干跑只算值（找图 / 识字 / 读文件 / 截图），**不动键鼠、不弹窗**（轨迹里 `status = skipped`）；参数与分支对了再去掉 `dryRun` 真跑。**真跑会真的动键鼠**（没有确认框），只在确实要验证时做。`ltools_run_output(runId)` 读轨迹，`inputs` 是变量展开后的参数。
+4. 写草稿：`ltools_staging_write(draftId, program, expectedRevision)` 整份写，或直接改 `<directory>/program.json` 与 `files/`（`revision` 从文件内容重算）。**草稿目录就是工作区**：动作单元拼不出来的那一段写成脚本放进 `files/`（见 6.1）。
+5. `ltools_staging_check(draftId, checkScripts?)`：`ok` 为真 = 没有 error（等价于 `issues` 里没有 `error`，warning 可以留）。默认同时检查 `script.*` 的语法（`checkScripts=false` 只查结构）与 `files/` 的类型 / 大小。
+6. `ltools_staging_run(draftId, dryRun: true)`：干跑只算值（找图 / 识字 / 读文件 / 截图），**不动键鼠、不弹窗**（轨迹里 `status = skipped`）；参数与分支对了再真跑。**真跑会真的动键鼠、执行草稿里的命令 / 脚本**，并且需要用户在设置 → AI 接入里打开「允许 AI 真跑」；没打开时只能干跑。`ltools_run_output(runId)` 读轨迹，`inputs` 是变量展开后的参数。
 7. 写完就交给用户：告诉他草稿标题，去**超级面板左栏的暂存区**采纳（采纳到场景 / 覆盖原动作都在那里点，**你没有采纳能力，也不用问他要不要采纳**）。`ltools_staging_save(draftId, expectedRevision, summary?)` 可选，给它标成「已保存」。
 
 ## 5. 校验器拦什么
 
-**error**（必须清零才能保存）：未知动作单元 / 未知参数；可见的必填缺失；写死的值类型不符；枚举值不在选项里；枚举 / 多选参数写了变量（要按条件选就写两个 `flow.if` 分支）；`${变量}` 未声明；`out` 的键不是该单元声明的输出键；条件运算符 / 正则无效；子动作 / 宏不存在；参数里内联了动作单元；引用的草稿图片不存在。
+**error**（必须清零才能保存）：未知动作单元 / 未知参数；可见的必填缺失；写死的值类型不符；枚举值不在选项里；枚举 / 多选参数写了变量（要按条件选就写两个 `flow.if` 分支）；`${变量}` 未声明；`out` 的键不是该单元声明的输出键；条件运算符 / 正则无效；子动作 / 宏不存在；参数里内联了动作单元；引用的草稿图片不存在；脚本语法错误（`checkScripts=true`）；`files/` 文件类型 / 大小超过上限。
 
 **warning**（不拦，值得改）：当前选项不支持的参数（运行按默认值，等于没写）；列表 / 对象输出写进 `number` / `bool` 变量；`out` 写到变量表里没有的变量。
 
@@ -327,7 +374,7 @@ internal static class KnowledgePack
 
 ## 6. 文件与脚本
 
-草稿 `files/` 收**图片**（`.png .jpg .jpeg .bmp .gif .webp`）、**脚本**（`.py .js .ps1 .sh .bat .cmd .ahk …`）与**文本数据**（`.json .csv .txt .md .xml .yaml .ini .sql .html …`），单个 ≤ 4 MB、整个 ≤ 32 MB。采纳时整目录复制进 `actions/<id>/files/`，**运行时以它为资源根**：`files/x.png` 与裸 `x.png` 都先在那里找，所以别写绝对路径。
+草稿 `files/` 收**图片**（`.png .jpg .jpeg .bmp .gif .webp`）、**脚本**（`.py .js .ps1 .sh .bat .cmd .ahk …`）与**文本数据**（`.json .csv .txt .md .xml .yaml .ini .sql .html …`），单张图片 ≤ 16 MB、其它单个文件 ≤ 4 MB、整个 ≤ 64 MB。采纳时整目录复制进 `actions/<id>/files/`，**运行时以它为资源根**：`files/x.png` 与裸 `x.png` 都先在那里找，所以别写绝对路径。
 
 模板图用 `ltools_screenshot` 产：传 `draftId` 写进草稿 `files/`（返回 `files/shot-….png`），`source` = `screen` / `foreground` / `region`（后者要 `x,y,w,h`）；不传 `draftId` 写 `resources/images/`。
 

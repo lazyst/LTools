@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -36,6 +37,8 @@ public partial class AiView : UserControl
     private AiSettings _settings = new();
     private bool _loading;
     private bool _loaded;
+    private bool _reloading;
+    private bool _applying;
     private bool _polling;
     private string _page = "connect";
 
@@ -97,31 +100,39 @@ public partial class AiView : UserControl
         yield return ("ai-audit", Page_Audit);
     }
 
-    /// <summary>设置页导航到「AI」时调用：重读配置。</summary>
-    public void Reload()
+    /// <summary>设置页导航到「AI」时调用：重读配置（异步，绝不阻塞 UI 线程）。</summary>
+    public async void Reload()
     {
+        if (_reloading) return;
+        _reloading = true;
         _loaded = true;
         _loading = true;
         try
         {
-            McpState? state = McpControl.Status();
+            McpState? state = await McpControl.StatusAsync();
+            if (!IsLoaded) return;
+
             if (state != null) _settings = FromState(state);
 
             EnabledBox.IsChecked = _settings.Enabled;
+            AllowRealRunBox.IsChecked = _settings.AllowRealRun;
             PortBox.Text = _settings.Port.ToString();
             ShowTokenBox.IsChecked = false;
             TokenBox.Text = _settings.MaskedToken;
             CopyHint.Text = "";
 
             StdioHintText.Text = $"只支持 stdio 的客户端：在上面的下拉选「stdio（命令行）」，把复制到的命令填进 command / args。" +
-                                 $"桥会拉起 \"{AiSettings.ToolsExePath}\" 并转发给本机服务（所以 LTools 要先开着、服务已启用）。";
+                                 $"桥由普通权限的 \"{AiSettings.StdioExePath}\" 拉起并转发给本机服务（所以 LTools 要先开着、服务已启用）。";
 
-            KnowledgePathText.Text = Path.Combine(KnowledgePack.Dir, "format.md · units.md · examples.md");
+            KnowledgePathText.Text = string.Join("  ·  ",
+                "format.md", "units.md", "examples.md", "ui.md");
+            KnowledgePathText.ToolTip = KnowledgePack.Dir;
             RefreshStatus(state);
         }
         finally
         {
             _loading = false;
+            _reloading = false;
         }
 
         RefreshPrompt();
@@ -132,6 +143,7 @@ public partial class AiView : UserControl
     private static AiSettings FromState(McpState state) => new()
     {
         Enabled = state.Enabled,
+        AllowRealRun = state.AllowRealRun,
         Port = state.Port,
         Token = state.Token,
         LastError = state.LastError,
@@ -203,36 +215,48 @@ public partial class AiView : UserControl
 
     // ============ 连接设置 ============
 
-    private void Settings_Changed(object sender, RoutedEventArgs e)
+    private async void Settings_Changed(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
-        ApplySettings();
+        await ApplySettingsAsync();
     }
 
     /// <summary>
     /// 开关与端口一起保存（服务在执行器那边，保存完由它自己重启；状态靠 1 秒轮询跟上）。
-    /// 失败一律把原因显示出来——别让开关看起来已经生效。
+    /// 失败一律把原因显示出来——别让开关看起来已经生效。异步走链路，别卡 UI。
     /// </summary>
-    private void ApplySettings()
+    private async Task ApplySettingsAsync()
     {
-        var request = new McpApplyRequest(
-            EnabledBox.IsChecked == true,
-            AiSettings.NormalizePort(int.TryParse(PortBox.Text.Trim(), out int typed) ? typed : _settings.Port));
-
-        McpState? state = McpControl.Apply(request, out string? error);
-        if (state == null)
+        if (_applying) return;
+        _applying = true;
+        try
         {
-            ToastService.Show("保存 AI 接入设置失败：" + (error ?? "不知道原因"), "AI 接入", 4000, ToastKind.error);
-            return;
-        }
+            var request = new McpApplyRequest(
+                EnabledBox.IsChecked == true,
+                AllowRealRunBox.IsChecked == true,
+                AiSettings.NormalizePort(int.TryParse(PortBox.Text.Trim(), out int typed) ? typed : _settings.Port));
 
-        _settings = FromState(state);
-        PortBox.Text = _settings.Port.ToString();
-        RefreshStatus(state);
-        RefreshPrompt();   // 端口 / 令牌变了，「让 agent 帮你连接」的说明要跟着换
+            (McpState? state, string? error) = await McpControl.ApplyAsync(request);
+            if (state == null)
+            {
+                ToastService.Show("保存 AI 接入设置失败：" + (error ?? "不知道原因"), "AI 接入", 4000, ToastKind.error);
+                return;
+            }
+
+            _settings = FromState(state);
+            EnabledBox.IsChecked = _settings.Enabled;
+            AllowRealRunBox.IsChecked = _settings.AllowRealRun;
+            PortBox.Text = _settings.Port.ToString();
+            RefreshStatus(state);
+            RefreshPrompt();   // 端口 / 令牌变了，「让 agent 帮你连接」的说明要跟着换
+        }
+        finally
+        {
+            _applying = false;
+        }
     }
 
-    private void ApplyPort_Click(object sender, RoutedEventArgs e)
+    private async void ApplyPort_Click(object sender, RoutedEventArgs e)
     {
         if (!int.TryParse(PortBox.Text.Trim(), out int port) || port is < 1024 or > 65535)
         {
@@ -241,7 +265,7 @@ public partial class AiView : UserControl
             return;
         }
 
-        ApplySettings();
+        await ApplySettingsAsync();
     }
 
     private void ShowToken_Changed(object sender, RoutedEventArgs e)
@@ -263,11 +287,11 @@ public partial class AiView : UserControl
         }
     }
 
-    private void ResetToken_Click(object sender, RoutedEventArgs e)
+    private async void ResetToken_Click(object sender, RoutedEventArgs e)
     {
         if (!AiUi.Confirm("重置令牌", "重置后已连接的 AI 客户端会立刻断开，需要重新填新令牌。继续？")) return;
 
-        McpState? state = McpControl.ResetToken(out string? error);
+        (McpState? state, string? error) = await McpControl.ResetTokenAsync();
         if (state == null)
         {
             ToastService.Show("重置失败：" + (error ?? "不知道原因"), "AI 接入", 3000, ToastKind.error);
@@ -325,7 +349,7 @@ public partial class AiView : UserControl
         HideTokenBox.IsEnabled = !stdio;
         HideTokenBox.ToolTip = stdio ? "stdio 的提示词里没有令牌" : "截图 / 分享时勾上：令牌位置换成占位符";
         PromptHint.Text = stdio
-            ? "stdio 由客户端拉起 LTools.exe --mcp-stdio，桥自己读本机令牌。"
+            ? "stdio 由客户端拉起 UiHost.exe --mcp-stdio，桥自己读本机令牌。"
             : "整段粘给 AI 助手即可。这段说明含访问令牌，只粘给你信任的客户端。";
         RefreshPrompt();
     }
@@ -343,7 +367,7 @@ public partial class AiView : UserControl
             return $"""
                 帮我把 LTools 的 MCP 服务接到你的客户端（stdio）。
 
-                命令："{AiSettings.ToolsExePath}" --mcp-stdio
+                命令："{AiSettings.StdioExePath}" --mcp-stdio
                 （客户端的 command / args 填这个；桥自己读本机令牌，不需要 URL 和 Bearer）
                 """;
         }
@@ -355,7 +379,7 @@ public partial class AiView : UserControl
             帮我把 LTools 的 MCP 服务接到你的客户端。
 
             地址：{url}（Streamable HTTP、无状态）
-            令牌：Authorization: Bearer {token}（也接受 X-LTools-Token 或 ?token=）
+            令牌：Authorization: Bearer {token}（也接受 X-LTools-Token）
             """;
     }
 
@@ -374,15 +398,16 @@ public partial class AiView : UserControl
 
     // ============ 知识包 / 审计 ============
 
-    private void RegenerateKnowledge_Click(object sender, RoutedEventArgs e)
+    private async void RegenerateKnowledge_Click(object sender, RoutedEventArgs e)
     {
-        if (!McpControl.RegenerateKnowledge(out int count, out string? error))
+        (bool ok, int count, string? error) = await McpControl.RegenerateKnowledgeAsync();
+        if (!ok)
         {
             ToastService.Show("生成失败：" + (error ?? "不知道原因"), "知识包", 4000, ToastKind.error);
             return;
         }
 
-        ToastService.Show($"知识包已重建（format / units / examples · {count} 个动作单元）", "知识包", 2500, ToastKind.success);
+        ToastService.Show($"知识包已重建（format / units / examples / ui · {count} 个动作单元）", "知识包", 2500, ToastKind.success);
     }
 
     private void OpenKnowledge_Click(object sender, RoutedEventArgs e)

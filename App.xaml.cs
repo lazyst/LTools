@@ -104,6 +104,7 @@ public partial class App : Application
         }
 
         // —— stdio 桥（LTools.exe --mcp-stdio）：只转发 JSON-RPC，不建托盘 / 钩子 / 单实例互斥体 ——
+        // 默认入口是 asInvoker 的 UiHost.exe；这里保留同一模式，供已提权的客户端或手工调试使用。
         if (McpStdioBridge.IsRequested(e.Args))
         {
             Shutdown(McpStdioBridge.Run());
@@ -244,7 +245,7 @@ public partial class App : Application
         ImageLibrary.ClearCaptures();
 
         // AI 接入：知识包随动作单元清单变化重建（后台线程，别拖住启动）；MCP 服务默认关闭，
-        // 只有用户在设置里打开才会在后台起 HTTP 服务（启动失败只记配置里的 LastError）。
+        // 用户在设置里主动启用后才在后台起 HTTP 服务（启动失败只记配置里的 LastError）。
         _ = Task.Run(KnowledgePack.Ensure);
         _ = Task.Run(McpServer.Apply);
         // 局域网共享：上次开着就把共享服务拉起来（窗口保持隐藏）。只读 settings 域，不扫动作目录。

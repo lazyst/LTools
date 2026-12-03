@@ -16,7 +16,7 @@ namespace LTools.Core.Ai;
 /// <remarks>
 /// <para>
 /// 用官方 <c>ModelContextProtocol.AspNetCore</c> 起一个极简 WebApplication，工具面见 <see cref="AiTools"/>。
-/// 服务默认开启，端口 / 令牌都在 <see cref="AiSettings"/>；用户在设置 → AI 里关掉才不启动。
+/// 服务默认关闭，端口 / 令牌都在 <see cref="AiSettings"/>；用户在设置 → AI 里打开后才启动。
 /// </para>
 /// <para>
 /// 安全边界：
@@ -253,9 +253,7 @@ internal static class McpServer
             return auth[7..].Trim();
 
         string header = ctx.Request.Headers["X-LTools-Token"].ToString();
-        if (header.Length > 0) return header.Trim();
-
-        return ctx.Request.Query["token"].ToString();
+        return header.Length > 0 ? header.Trim() : "";
     }
 
     /// <summary>MCP 排错用：SDK / ASP.NET 的日志写到 <c>ai/mcp-debug.log</c>（WinExe 没有控制台）。</summary>

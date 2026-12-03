@@ -61,7 +61,8 @@ internal static class AutomationRunner
     /// </remarks>
     public static bool TryRunProgram(string name, ActionProgram program, string? startPath,
         Action<StepTrace>? trace, Action<ActionRunResult>? completed, string? resourceRoot = null,
-        bool dryRun = false, RunSource source = RunSource.Manual, Action<SlowStepInfo>? slowStep = null)
+        bool dryRun = false, RunSource source = RunSource.Manual, Action<SlowStepInfo>? slowStep = null,
+        IReadOnlyDictionary<string, Value>? initialVariables = null)
     {
         var job = new RunJob
         {
@@ -74,6 +75,7 @@ internal static class AutomationRunner
             DryRun = dryRun,
             Source = source,
             SlowStep = slowStep,
+            InitialVariables = initialVariables,
             Notify = false,
             NoticeOverride = dryRun ? null : RunNoticeMode.always,
         };

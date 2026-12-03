@@ -28,6 +28,8 @@ internal static class KnowledgeSuite
         cases.Add(new("knowledge", "索引：过滤词与反查是 AND", FilterCombines));
         cases.Add(new("knowledge", "索引：无命中返回空表", NoMatch));
         cases.Add(new("knowledge", "工具面：只写草稿，碰不到正式库", ToolSurface));
+        cases.Add(new("knowledge", "文档：四份知识文件都读得到", DocsRead));
+        cases.Add(new("knowledge", "索引：runsInDryRun 与声明一致", RunsInDryRunFlag));
         cases.Add(new("knowledge", "示例：单元 / 参数 / 输出 / 选项都真的存在", ExamplesUseRealKeys));
     }
 
@@ -54,6 +56,43 @@ internal static class KnowledgeSuite
                      "ltools_staging_reset",
                  })
             Check.True(!names.Contains(banned), $"工具面不该再有 {banned}（正式库只有人能写）");
+    }
+
+    /// <summary>
+    /// 四份知识文件都要能通过 <c>ltools_docs_get</c> 读到：agent 只认工具回执，
+    /// 文件在磁盘上但工具读不出来等于没有。顺带确认 <c>ui</c> 不再漏在工具说明之外。
+    /// </summary>
+    private static void DocsRead()
+    {
+        foreach (string name in new[] { "format", "units", "examples", "ui" })
+        {
+            Dictionary<string, object?> payload = AiToolHandlers.DocsGet(name);
+            Check.Equal(name, (string?)payload["name"], $"docs_get({name}) 返回的名字");
+            Check.True(payload["content"] is string content && content.Length > 200,
+                $"docs_get({name}) 的内容太短：知识包没生成？");
+            Check.True(payload.ContainsKey("version"), $"docs_get({name}) 应带版本号");
+        }
+
+        // ui.md 是 ui.xaml 的唯一写法说明，缺了 agent 只能臆造控件。
+        string ui = (string)AiToolHandlers.DocsGet("ui")["content"]!;
+        Check.True(ui.Contains("ui.xaml", StringComparison.OrdinalIgnoreCase), "ui.md 应说明 ui.xaml");
+        Check.True(ui.Contains("StackPanel", StringComparison.OrdinalIgnoreCase), "ui.md 应列出可用控件（至少 StackPanel）");
+    }
+
+    /// <summary>索引里的 <c>runsInDryRun</c> 必须和动作单元声明一致，agent 据此决定干跑值不值得试。</summary>
+    private static void RunsInDryRunFlag()
+    {
+        var expected = StepRegistry.Default.Units
+            .ToDictionary(u => u.Spec.Key, u => u.Spec.RunsInDryRun, StringComparer.OrdinalIgnoreCase);
+
+        foreach (Dictionary<string, object?> row in Rows(Units(null, null, null)))
+        {
+            string key = (string)row["key"]!;
+            Check.Equal(expected[key], (bool)row["runsInDryRun"]!, $"单元「{key}」的 runsInDryRun 与声明不一致");
+        }
+
+        Check.True(expected.Values.Count(v => !v) > 0, "应该存在干跑会跳过的动作单元");
+        Check.True(expected.Values.Any(v => v), "应该存在干跑可执行的取值动作单元");
     }
 
     private static void TypeTags()

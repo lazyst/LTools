@@ -23,6 +23,23 @@
 - **面板磁贴运行角标**：动作运行时右上角亮绿点，同一动作多份显示数字；右键多出「停止运行」，
   停掉该动作的普通 + 常驻全部份数并撤掉队列里排着的那一条，面板不关。
 
+### 🔒 AI 接入加固
+
+- **MCP 服务默认关闭**，设置里显式启用后才监听；新增「允许 AI 真跑」（默认关），关着时
+  `ltools_staging_run` 只接受 `dryRun: true`，真跑直接返回 `real_run_disabled`。
+- **草稿复制 / 采纳做成事务**：`copyFromActionId` 连来源动作的 `files/` 一起真复制（不是硬链接）；
+  采纳先准备文件、备份旧目录、再换目录 + 更新动作，任一步失败恢复原文件与内存登记。
+- **草稿资产审计**：图片 ≤ 16 MB、脚本 / 文本单文件 ≤ 4 MB、整夹 ≤ 64 MB，类型白名单；
+  `staging_check` / `staging_run` / 采纳前重扫，绕开 `staging_write` 用自带 fs 直写也拦得住。
+- **脚本语法预检**：`staging_check` 默认检查 `script.*` 的代码 / `files/` 脚本（不执行），
+  `checkScripts=false` 只做结构校验。`staging_run` 新增 `inputs`，默认干跑。
+- **stdio 桥改由 asInvoker 的 `UiHost.exe --mcp-stdio` 承载**：普通权限客户端可直接拉起，
+  不再需要管理员权限；令牌只认 `Authorization` / `X-LTools-Token`，去掉 `?token=`。
+- **知识包四份**（`format` / `units` / `examples` / `ui`）：加锁、原子写、内容比对防手改；
+  `docs_get` / `units_get` 补齐 `ui`、`runsInDryRun`。知识包生成、设置页保存 / 重置 / 重建全部异步，不再卡 UI。
+- **常驻动作与试运行互斥**：已有常驻动作在跑时 `staging_run` 返回 busy；面板试运行改记 `RunSource.Panel`。
+- 启动时 `ai/mcp.json` 读不出来不再覆盖原文件 / 换令牌，stdio 桥用只读加载。
+
 ## [v2.6.27] - 2026-12-03
 
 ### ✨ 新增

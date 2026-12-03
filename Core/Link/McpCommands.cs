@@ -28,12 +28,12 @@ internal static class McpMethods
     /// <summary>重置令牌（已有客户端会立刻断开）。</summary>
     public const string ResetToken = "mcp.resetToken";
 
-    /// <summary>重建知识包（<c>ai/knowledge/*.md</c> 三份）。</summary>
+    /// <summary>重建知识包（<c>ai/knowledge/*.md</c> 四份）。</summary>
     public const string Knowledge = "mcp.knowledge";
 }
 
-/// <summary>要保存的两项（令牌不在里面：它只由 <see cref="McpMethods.ResetToken"/> 换）。</summary>
-internal sealed record McpApplyRequest(bool Enabled, int Port);
+/// <summary>要保存的几项（令牌不在里面：它只由 <see cref="McpMethods.ResetToken"/> 换）。</summary>
+internal sealed record McpApplyRequest(bool Enabled, bool AllowRealRun, int Port);
 
 /// <summary>
 /// MCP 服务的完整状态：配置（含令牌，宿主拿它拼提示词 / 客户端 JSON）+ 是否在跑。
@@ -43,6 +43,7 @@ internal sealed record McpApplyRequest(bool Enabled, int Port);
 /// </remarks>
 internal sealed record McpState(
     bool Enabled,
+    bool AllowRealRun,
     int Port,
     string Token,
     bool Running,

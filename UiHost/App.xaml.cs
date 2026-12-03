@@ -8,6 +8,7 @@ using System.Windows;
 using System.Windows.Threading;
 using LTools.Config;
 using LTools.Core;
+using LTools.Core.Ai;
 using LTools.Core.Link;
 using LTools.Core.Share;
 using LTools.Features;
@@ -45,6 +46,14 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+
+        // stdio 桥（UiHost.exe --mcp-stdio）：只转发 JSON-RPC，不建窗口 / 不抢单实例互斥体。
+        // 必须在 AppRole / Mutex 之前分流：桥进程和常驻宿主是两个身份。
+        if (McpStdioBridge.IsRequested(e.Args))
+        {
+            Shutdown(McpStdioBridge.Run());
+            return;
+        }
 
         // 身份先定：本进程是界面宿主（窗口 / 交互归我们），与「能不能写配置」是两件事。
         AppRole.MarkUiHost();

@@ -158,6 +158,24 @@ internal static class Program
         Check(copyHeaders.Any(h => h == "覆盖「冒烟动作」"), "有来源动作时出现「覆盖「X」」");
         Check(copyHeaders.IndexOf("采纳") < copyHeaders.FindIndex(h => h.StartsWith("覆盖", StringComparison.Ordinal)),
             "覆盖排在采纳之后（破坏性操作不靠前）");
+
+        // ---- ⑦ 复制动作 → 草稿：files/ 真复制过来；来源后来改过就拒绝覆盖 ----
+        string actionFiles = Path.Combine(root, "actions", actionId, "files");
+        Directory.CreateDirectory(actionFiles);
+        File.WriteAllText(Path.Combine(actionFiles, "run.py"), "print(1)\n", new UTF8Encoding(false));
+
+        string fileCopyId = CreateDraft(drafts, createdDrafts, "带文件副本", copyFromActionId: actionId);
+        string draftFiles = (string)Call(drafts, "FilesDir", fileCopyId)!;
+        Check(File.Exists(Path.Combine(draftFiles, "run.py")), "复制动作到草稿时 files/ 一起带过来");
+        Check(!string.Equals(Path.GetFullPath(Path.Combine(draftFiles, "run.py")),
+                Path.GetFullPath(Path.Combine(actionFiles, "run.py")), StringComparison.OrdinalIgnoreCase),
+            "草稿文件是独立副本，不是指回正式动作");
+
+        // 改了来源动作的脚本（program 不变），来源哈希含 files 变化 → 覆盖必须拦住。
+        File.WriteAllText(Path.Combine(actionFiles, "run.py"), "print(2)\n", new UTF8Encoding(false));
+        var promoter = Lt.GetType("LTools.Core.Ai.DraftPromoter", true)!;
+        string changed = Rejects(() => Call(promoter, "Promote", fileCopyId, "replace", null!));
+        Check(changed.Contains("已被修改"), "来源动作的 files 改过之后拒绝覆盖：" + changed);
     }
 
     private static string CreateDraft(Type drafts, List<string> created, string title, string? copyFromActionId)
@@ -236,8 +254,18 @@ internal static class Program
         type.GetProperty(property, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)!
             .SetValue(null, value);
 
-    private static void Check(string name, bool ok, string? detail = null)
+    private static string Rejects(Action action)
     {
+        try { action(); }
+        catch (TargetInvocationException ex) when (ex.InnerException != null)
+        {
+            return ex.InnerException.GetType().Name + "：" + ex.InnerException.Message;
+        }
+        catch (Exception ex) { return ex.GetType().Name + "：" + ex.Message; }
+        return "（没有报错）";
+    }
+
+    private static void Check(string name, bool ok, string? detail = null)    {
         if (ok) _pass++;
         else _fail++;
         Console.WriteLine((ok ? "[PASS] " : "[FAIL] ") + name + (ok || detail == null ? "" : "：" + detail));

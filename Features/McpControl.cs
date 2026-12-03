@@ -15,8 +15,8 @@ namespace LTools.Features;
 /// 直接调 <see cref="McpHost"/>。两条分支只在这里分，别在页面里各判一次身份。
 /// </para>
 /// <para>
-/// 状态查询有两个入口：<see cref="Status"/> 给「打开页面 / 改完设置」用（同步，往返是亚毫秒级），
-/// <see cref="StatusAsync"/> 给 1 秒轮询用（**别在 UI 线程上同步等轮询**，对端忙一下面板就跟着卡）。
+/// 状态查询有两个入口：<see cref="Status"/> 给非 UI 调用方（自测 / 冒烟，同步往返）用，
+/// <see cref="StatusAsync"/> 给设置页（打开、改完设置、1 秒轮询都用它，**别在 UI 线程上同步等链路**）。
 /// 拿不到一律 null——页面按「看不到服务状态」显示。
 /// </para>
 /// </remarks>
@@ -40,6 +40,15 @@ internal static class McpControl
         catch (Exception ex) { error = ex.Message; return null; }
     }
 
+    /// <summary>保存开关 / 端口并重启服务（异步；UI 线程用，别同步等链路）。</summary>
+    public static async Task<(McpState? State, string? Error)> ApplyAsync(McpApplyRequest request)
+    {
+        if (AppRole.IsUiHost) return await McpBridge.ApplyAsync(request).ConfigureAwait(false);
+
+        try { return (await Task.Run(() => McpHost.Save(request)).ConfigureAwait(false), null); }
+        catch (Exception ex) { return (null, ex.Message); }
+    }
+
     /// <summary>重置令牌；返回的状态里带新令牌。</summary>
     public static McpState? ResetToken(out string? error)
     {
@@ -48,6 +57,15 @@ internal static class McpControl
 
         try { return McpHost.ResetToken(); }
         catch (Exception ex) { error = ex.Message; return null; }
+    }
+
+    /// <summary>重置令牌（异步；UI 线程用）。</summary>
+    public static async Task<(McpState? State, string? Error)> ResetTokenAsync()
+    {
+        if (AppRole.IsUiHost) return await McpBridge.ResetTokenAsync().ConfigureAwait(false);
+
+        try { return (await Task.Run(McpHost.ResetToken).ConfigureAwait(false), null); }
+        catch (Exception ex) { return (null, ex.Message); }
     }
 
     /// <summary>重建知识包；<paramref name="units"/> = 写进去的动作单元数。</summary>
@@ -68,5 +86,14 @@ internal static class McpControl
             error = ex.Message;
             return false;
         }
+    }
+
+    /// <summary>重建知识包（异步；UI 线程用）。</summary>
+    public static async Task<(bool Ok, int Units, string? Error)> RegenerateKnowledgeAsync()
+    {
+        if (AppRole.IsUiHost) return await McpBridge.RegenerateKnowledgeAsync().ConfigureAwait(false);
+
+        try { return (true, await Task.Run(McpHost.RegenerateKnowledge).ConfigureAwait(false), null); }
+        catch (Exception ex) { return (false, 0, ex.Message); }
     }
 }

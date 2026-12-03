@@ -31,6 +31,9 @@ internal sealed class AiRun
 
     public double ElapsedMs { get; set; }
 
+    /// <summary>轨迹超过 <c>MaxTraces</c> 被截断（agent 可据此知道回执不完整）。</summary>
+    public bool TracesTruncated { get; set; }
+
     public List<StepTrace> Traces { get; } = new();
 }
 
@@ -63,7 +66,9 @@ internal static class AiRuns
     /// 让 agent 敢试——真试运行要抢用户的键鼠，成本太高。
     /// </param>
     public static AiRun? Start(string draftId, string name, ActionProgram program, string? startPath,
-                               string? resourceRoot = null, bool notify = false, bool dryRun = false)
+                               string? resourceRoot = null, bool notify = false, bool dryRun = false,
+                               RunSource source = RunSource.Mcp,
+                               IReadOnlyDictionary<string, Value>? initialVariables = null)
     {
         var run = new AiRun { Id = NewId(), DraftId = draftId, Name = name, DryRun = dryRun };
 
@@ -75,7 +80,11 @@ internal static class AiRuns
             {
                 lock (Gate)
                 {
-                    if (run.Traces.Count >= MaxTraces) return;
+                    if (run.Traces.Count >= MaxTraces)
+                    {
+                        run.TracesTruncated = true;
+                        return;
+                    }
                     run.Traces.Add(trace);
                     if (trace.Status == StepTraceStatus.skipped) run.Skipped++;
                 }
@@ -95,7 +104,8 @@ internal static class AiRuns
             },
             resourceRoot,
             dryRun,
-            RunSource.Mcp);
+            source,
+            initialVariables: initialVariables);
 
         if (!started) return null;
 

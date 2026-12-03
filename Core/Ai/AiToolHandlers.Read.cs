@@ -28,6 +28,7 @@ internal static partial class AiToolHandlers
             ["draftCount"] = DraftStore.List().Count,
             ["stagingRoot"] = DraftStore.Root,
             ["knowledgeDir"] = KnowledgePack.Dir,
+            ["knowledgeVersion"] = KnowledgePack.VersionText,
             ["lastError"] = McpServer.LastError ?? settings.LastError,
             ["environment"] = EnvironmentInfo(),
         };
@@ -165,6 +166,7 @@ internal static partial class AiToolHandlers
         return new Dictionary<string, object?>
         {
             ["name"] = name,
+            ["version"] = KnowledgePack.VersionText,
             ["content"] = KnowledgePack.Read(name),
         };
     }
@@ -209,6 +211,7 @@ internal static partial class AiToolHandlers
                 ["name"] = u.Spec.Name,
                 ["category"] = u.Spec.Category,
                 ["kind"] = u.Spec.Kind.ToString(),
+                ["runsInDryRun"] = u.Spec.RunsInDryRun,
                 ["description"] = u.Spec.Description,
                 ["in"] = u.In,
                 ["out"] = u.Out,
@@ -256,6 +259,7 @@ internal static partial class AiToolHandlers
             ["body"] = spec.Body.ToString(),
             ["conditions"] = spec.Conditioned,
             ["dynamicInputs"] = spec.DynamicInputs,
+            ["runsInDryRun"] = spec.RunsInDryRun,
             ["description"] = spec.Description,
             ["inputs"] = spec.Inputs.Select(input => new Dictionary<string, object?>
             {

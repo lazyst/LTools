@@ -100,7 +100,7 @@ internal static class StashOps
         if (!validation.Ok && !ShowIssues(validation, "还不能试运行")) return;
 
         string name = string.IsNullOrWhiteSpace(program.Name) ? "AI 草稿" : program.Name;
-        if (AiRuns.Start(id, name, program, null, filesDir, notify: true) == null)
+        if (AiRuns.Start(id, name, program, null, filesDir, notify: true, source: RunSource.Panel) == null)
         {
             ToastService.Show("已有自动化在运行，等它结束再试", "试运行", 3000, ToastKind.warning);
             return;

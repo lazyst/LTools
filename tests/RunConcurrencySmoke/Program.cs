@@ -206,8 +206,8 @@ internal static class Program
             $"any={AutomationRunner.IsAnyRunning} normal={AutomationRunner.IsRunning}");
 
         bool trial = AutomationRunner.TryRunProgram("常驻旁的试运行", FakeProgram(100), null, null, null);
-        Check("常驻：试运行照常能开", trial);
-        Check("常驻：试运行跑完", WaitFor(() => RunningActions.Count == 0, 3000));
+        Check("常驻：试运行被拒（输入会互相干扰）", !trial);
+        Check("常驻：被拒后普通注册表仍空", RunningActions.Count == 0);
 
         ActionDto viaTrigger = Make("常驻旁的事件", 200);
         Check("常驻：普通自动触发照常开",

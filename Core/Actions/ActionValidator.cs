@@ -1060,6 +1060,10 @@ internal static class ActionValidator
                 string full = Path.Combine(resourceRoot, relative.Replace('/', Path.DirectorySeparatorChar));
                 if (File.Exists(full)) return;
 
+                // 草稿 files/ 没有时，仍可能引用共享模板（resources/images / resources/user / 数据根）。
+                // 运行时 Resolve 会继续找这些位置，采纳后也能用；draftCheck 只拦“到哪儿都找不到”。
+                if (File.Exists(ImageLibrary.Resolve(image, resourceRoot))) return;
+
                 if (draftCheck)
                 {
                     issues.Add(new ActionIssue(issuePath, label, unit, "image",
@@ -1067,10 +1071,8 @@ internal static class ActionValidator
                     return;
                 }
 
-                // 编辑器 / 正式动作：动作目录里没有就按常规顺序找（共享模板、用户素材）。
-                if (!File.Exists(ImageLibrary.Resolve(image, resourceRoot)))
-                    issues.Add(new ActionIssue(issuePath, label, unit, "image",
-                        $"找不到图片：{image}", IssueSeverity.warning));
+                issues.Add(new ActionIssue(issuePath, label, unit, "image",
+                    $"找不到图片：{image}", IssueSeverity.warning));
                 return;
             }
 

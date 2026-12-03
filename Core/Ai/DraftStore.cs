@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using LTools.Config;
 using LTools.Core.Actions;
+using LTools.Core.Storage;
 using LTools.Features;
 
 namespace LTools.Core.Ai;
@@ -103,7 +104,7 @@ internal sealed class DraftConflictException : Exception
 /// staging/&lt;draftId&gt;/
 ///   draft.json      宿主状态（本类维护，agent 不要改）
 ///   program.json    工作副本：ActionProgram（agent 改这个）
-///   files/          草稿资源（v1 只接受图片）
+///   files/          草稿资源（图片 / 脚本 / 文本数据）
 ///   history/&lt;时间戳-rev&gt;/program.json + files/  最近 3 份已保存版本
 /// </code>
 /// </para>
@@ -140,16 +141,30 @@ internal static class DraftStore
         ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp",
         // 脚本
         ".py", ".js", ".mjs", ".cjs", ".ps1", ".sh", ".bat", ".cmd", ".ahk", ".vbs", ".lua", ".rb", ".pl",
+        ".cs", ".csx", ".csproj", ".sln", ".props", ".targets",
         // 文本 / 数据
         ".json", ".csv", ".tsv", ".txt", ".md", ".xml", ".yaml", ".yml", ".ini", ".toml", ".sql",
         ".html", ".htm", ".css", ".log",
     };
 
-    /// <summary>单个草稿文件的上限（4 MB）：脚本 / 数据足够，别把模型或安装包塞进来。</summary>
+    /// <summary>单个脚本 / 数据文件的上限（4 MB）：别把模型或安装包塞进来。</summary>
     public const long MaxAssetBytes = 4 * 1024 * 1024;
 
-    /// <summary>一个草稿 <c>files/</c> 的总量上限（32 MB）。</summary>
-    public const long MaxDraftAssetBytes = 32 * 1024 * 1024;
+    /// <summary>单张图片的上限（16 MB）：4K 截图全分辨率 PNG 经常超过 4 MB。</summary>
+    public const long MaxImageBytes = 16 * 1024 * 1024;
+
+    /// <summary>一个草稿 <c>files/</c> 的总量上限（64 MB）。</summary>
+    public const long MaxDraftAssetBytes = 64 * 1024 * 1024;
+
+    private static readonly HashSet<string> ImageExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp",
+    };
+
+    private static bool IsImageAsset(string extension) => ImageExtensions.Contains(extension);
+
+    private static long MaxBytesFor(string extension) =>
+        IsImageAsset(extension) ? MaxImageBytes : MaxAssetBytes;
 
     /// <summary>同一草稿的写操作串行化（MCP 回调线程与设置页可能同时动）。</summary>
     private static readonly Dictionary<string, object> Locks = new(StringComparer.OrdinalIgnoreCase);
@@ -302,14 +317,15 @@ internal static class DraftStore
         {
             source = ActionRegistry.FindById(copyFromActionId.Trim())
                 ?? throw new ActionException($"要复制的动作不存在：{copyFromActionId}");
+            if (MacroAction.IsMacro(source))
+                throw new ActionException("键鼠回放动作不能复制成动作草稿：它的数据在宏步骤里，先转成组合动作再编辑");
         }
 
         ActionProgram program;
-        string? baseHash = null;
         if (source != null)
         {
-            program = source.Program?.Clone() ?? new ActionProgram();
-            baseHash = HashProgram(program);
+            program = source.Program?.Clone()
+                ?? throw new ActionException($"动作 {source.Id} 没有可编辑的动作体");
             if (string.IsNullOrWhiteSpace(program.Name)) program.Name = source.Name;
         }
         else
@@ -323,25 +339,51 @@ internal static class DraftStore
 
         string id = NewId();
         string dir = DirectoryOf(id);
-        System.IO.Directory.CreateDirectory(dir);
-        System.IO.Directory.CreateDirectory(FilesDir(id));
-
-        string now = Now();
-        var meta = new DraftMeta
+        bool committed = false;
+        try
         {
-            Id = id,
-            Title = title,
-            CreatedAt = now,
-            UpdatedAt = now,
-            BaseActionId = source?.Id,
-            BaseSourceHash = baseHash,
-            Origin = origin,
-        };
+            System.IO.Directory.CreateDirectory(dir);
+            System.IO.Directory.CreateDirectory(FilesDir(id));
 
-        WriteJson(MetaPath(id), meta, createNew: true);
-        WriteJson(ProgramPath(id), program, createNew: true);
-        AppLog.Info("Ai", $"新建草稿 {id}：{title}{(source != null ? $"（复制自 {source.Id}）" : "")}");
-        return meta;
+            // 改已有动作时连它的 files/ 一起复制：草稿检查（draftCheck）要求图片在草稿 files/ 里，
+            // 只复制 program 会让所有带模板图 / 脚本的动作一创建就校验失败。
+            // 必须是真复制，不能硬链接：草稿里改脚本 / 图片不能反过来改到正式动作。
+            if (source != null)
+            {
+                string? sourceFiles = ActionStore.ResourceRootFor(source.Id);
+                if (!string.IsNullOrEmpty(sourceFiles) && System.IO.Directory.Exists(sourceFiles))
+                    CopyDir(sourceFiles, FilesDir(id));
+            }
+
+            string now = Now();
+            var meta = new DraftMeta
+            {
+                Id = id,
+                Title = title,
+                CreatedAt = now,
+                UpdatedAt = now,
+                BaseActionId = source?.Id,
+                // 来源哈希要含 files：只在 program 没变、但用户换了模板图 / 脚本时，覆盖也必须拦住。
+                BaseSourceHash = source != null ? HashContent(program, FilesDir(id)) : null,
+                Origin = origin,
+            };
+
+            // 先写工作副本，最后写 draft.json：列表只认有 draft.json 的完整草稿。
+            WriteJson(ProgramPath(id), program, createNew: true);
+            WriteJson(MetaPath(id), meta, createNew: true);
+            committed = true;
+
+            AppLog.Info("Ai", $"新建草稿 {id}：{title}{(source != null ? $"（复制自 {source.Id}）" : "")}");
+            return meta;
+        }
+        finally
+        {
+            if (!committed)
+            {
+                try { System.IO.Directory.Delete(dir, recursive: true); }
+                catch { /* 回滚失败也别掩盖原始异常 */ }
+            }
+        }
     }
 
     /// <summary>删掉草稿目录（不可恢复）。调用方负责人工确认。</summary>
@@ -483,9 +525,9 @@ internal static class DraftStore
         if (!AssetExtensions.Contains(ext))
             throw new ActionException(
                 $"草稿 files/ 只接受图片 / 脚本 / 文本数据（{string.Join(" ", AssetExtensions)}），收到「{ext}」");
-        if (content.LongLength > MaxAssetBytes)
+        if (content.LongLength > MaxBytesFor(ext))
             throw new ActionException(
-                $"草稿文件太大（{content.LongLength / 1024 / 1024} MB）：单个文件上限 {MaxAssetBytes / 1024 / 1024} MB");
+                $"草稿文件太大（{content.LongLength / 1024 / 1024} MB）：该类型上限 {MaxBytesFor(ext) / 1024 / 1024} MB");
 
         lock (LockOf(id))
         {
@@ -528,6 +570,47 @@ internal static class DraftStore
         return true;
     }
 
+    /// <summary>
+    /// 草稿资产审计：文件类型 / 单文件大小 / 草稿总量。check / run / promote 共用。
+    /// </summary>
+    /// <remarks>
+    /// 通过 MCP 写文件会当场拒绝；但 <c>staging_open</c> 给了绝对目录，agent 用自己的 fs 直接写就能绕过，
+    /// 所以检查 / 采纳前必须再扫一遍。否则一个几 GB 的文件或安装包会被原样复制进正式动作。
+    /// </remarks>
+    public static IReadOnlyList<ActionIssue> ValidateAssets(string id)
+    {
+        var issues = new List<ActionIssue>();
+        long total = 0;
+
+        foreach (DraftFile file in ListFiles(id))
+        {
+            total += file.Bytes;
+            string ext = Path.GetExtension(file.Name);
+            if (!AssetExtensions.Contains(ext))
+            {
+                issues.Add(new ActionIssue($"/files/{file.Name}", "草稿文件", "", file.Name,
+                    $"不允许的文件类型「{ext}」；只接受图片 / 脚本 / 文本数据", IssueSeverity.error));
+                continue;
+            }
+
+            if (file.Bytes > MaxBytesFor(ext))
+            {
+                issues.Add(new ActionIssue($"/files/{file.Name}", "草稿文件", "", file.Name,
+                    $"文件太大（{file.Bytes / 1024 / 1024} MB）：该类型上限 {MaxBytesFor(ext) / 1024 / 1024} MB",
+                    IssueSeverity.error));
+            }
+        }
+
+        if (total > MaxDraftAssetBytes)
+        {
+            issues.Add(new ActionIssue("/files", "草稿文件", "", "files",
+                $"files/ 总量 {total / 1024 / 1024} MB，超过上限 {MaxDraftAssetBytes / 1024 / 1024} MB",
+                IssueSeverity.error));
+        }
+
+        return issues;
+    }
+
     /// <summary>把相对 <c>files/</c> 的路径解析成绝对路径（拒绝越界路径）。</summary>
     public static string ResolveDraftFile(string id, string relativePath, bool mustExist)
     {
@@ -557,23 +640,33 @@ internal static class DraftStore
         string programPath = ProgramPath(id);
         if (!File.Exists(programPath)) return null;
 
-        byte[] canonical;
+        ActionProgram? program;
         try
         {
-            var program = JsonSerializer.Deserialize<ActionProgram>(File.ReadAllText(programPath, Encoding.UTF8), Json);
+            program = JsonSerializer.Deserialize<ActionProgram>(File.ReadAllText(programPath, Encoding.UTF8), Json);
             if (program == null) return null;
-            canonical = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(program, Json));
         }
         catch
         {
             return null;
         }
 
+        return HashContent(program, FilesDir(id));
+    }
+
+    /// <summary>
+    /// 动作内容哈希：<c>sha256(规范化 program + 排序后的 files 清单与内容哈希)</c>。
+    /// 草稿 revision 与「来源动作是否被改过」共用同一套，避免一个含文件、一个不含文件。
+    /// </summary>
+    public static string HashContent(ActionProgram program, string? filesDir)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+
+        byte[] canonical = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(program, Json));
         using var sha = SHA256.Create();
         HashSegment(sha, "program.json", canonical);
 
-        string filesDir = FilesDir(id);
-        if (System.IO.Directory.Exists(filesDir))
+        if (!string.IsNullOrWhiteSpace(filesDir) && System.IO.Directory.Exists(filesDir))
         {
             var names = System.IO.Directory
                 .EnumerateFiles(filesDir, "*", SearchOption.AllDirectories)
@@ -592,6 +685,10 @@ internal static class DraftStore
         sha.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
         return Convert.ToHexString(sha.Hash!).ToLowerInvariant();
     }
+
+    /// <summary>正式动作的内容哈希（含动作自己的 <c>files/</c>）。</summary>
+    public static string HashActionContent(string actionId, ActionProgram program) =>
+        HashContent(program, ActionStore.ResourceRootFor(actionId));
 
     /// <summary>一个 Program 的内容哈希（promote 判断来源动作是否被用户改过）。</summary>
     public static string HashProgram(ActionProgram program)

@@ -63,9 +63,11 @@ internal static class RunCoordinator
 
         lock (StartGate)
         {
-            if (RunningActions.Count > 0)
+            if (RunningActions.Count > 0 || ResidentActions.IsAny)
             {
-                error = "已有动作正在运行，先等它结束或按停止";
+                error = ResidentActions.IsAny && RunningActions.Count == 0
+                    ? "已有常驻动作正在运行，先停掉再试运行"
+                    : "已有动作正在运行，先等它结束或按停止";
                 return false;
             }
 
