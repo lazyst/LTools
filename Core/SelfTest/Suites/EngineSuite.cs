@@ -1,4 +1,6 @@
 using LTools.Core.Actions;
+using LTools.Features;
+using LTools.Features.Units.Windows;
 
 namespace LTools.Core.SelfTest;
 
@@ -53,9 +55,12 @@ internal static class EngineSuite
         cases.Add(new("engine", "重试条件：不在范围不重试", RetryOnSkips));
         cases.Add(new("engine", "重试条件：空 = 任何失败", RetryOnEmptyRetriesAny));
         cases.Add(new("engine", "上一次失败的步骤", LastErrorStepRecorded));
-        cases.Add(new("engine", "等待窗口：至少填标题或类名", WindowWaitNeedsTarget));
+        cases.Add(new("engine", "等待窗口：至少填标题 / 进程名 / 类名", WindowWaitNeedsTarget));
         cases.Add(new("engine", "等待窗口：等不到不算失败", WindowWaitMissingIsNotFailure));
         cases.Add(new("engine", "等待窗口：干跑不真的等", WindowWaitDryRunDoesNotBlock));
+        cases.Add(new("engine", "等待窗口：五种条件与进程名判定", WindowWaitConditions));
+        cases.Add(new("engine", "等待窗口：按进程名找不存在的进程", WindowWaitByProcess));
+        cases.Add(new("engine", "等待窗口：未知条件报错", WindowWaitUnknownCondition));
     }
 
     // ============ 用例 ============
@@ -1047,6 +1052,73 @@ internal static class EngineSuite
         Check.True(result.Ok, "干跑不该失败：" + result.Error);
         Check.False(result.Variables["waitFound"].AsBool(), "干跑查一次就是没找到");
         Check.True(elapsed < 3000, $"干跑不该真的等 30 秒（实际 {elapsed} ms）");
+    }
+
+    /// <summary>五种等待条件的判定与进程名归一（纯函数，不依赖屏幕上真有什么窗口）。</summary>
+    private static void WindowWaitConditions()
+    {
+        Check.Equal(WindowWaitCondition.appear, WindowWaitUnit.ParseCondition(null), "没填条件按「出现」");
+        Check.Equal(WindowWaitCondition.gone, WindowWaitUnit.ParseCondition(" GONE "), "英文键不区分大小写");
+        Check.Equal(WindowWaitCondition.foreground, WindowWaitUnit.ParseCondition("foreground"), "成为前台");
+        Check.Equal(WindowWaitCondition.minimized, WindowWaitUnit.ParseCondition("minimized"), "最小化");
+        Check.Equal(WindowWaitCondition.restored, WindowWaitUnit.ParseCondition("restored"), "恢复");
+
+        Check.True(WindowWaitUnit.Satisfied(WindowWaitCondition.appear, 1, false, false, true), "出现：有窗口就算到");
+        Check.False(WindowWaitUnit.Satisfied(WindowWaitCondition.appear, 0, false, false, true), "出现：没有窗口不算");
+        Check.True(WindowWaitUnit.Satisfied(WindowWaitCondition.gone, 0, false, false, false), "消失：一个都没有才算到");
+        Check.False(WindowWaitUnit.Satisfied(WindowWaitCondition.gone, 1, false, true, false), "消失：还有窗口不算");
+        Check.True(WindowWaitUnit.Satisfied(WindowWaitCondition.foreground, 1, true, false, true), "前台：前台窗口匹配");
+        Check.False(WindowWaitUnit.Satisfied(WindowWaitCondition.foreground, 1, false, false, true), "前台：有窗口但不在前台");
+        Check.True(WindowWaitUnit.Satisfied(WindowWaitCondition.minimized, 2, false, true, true), "最小化：任意一个最小化");
+        Check.False(WindowWaitUnit.Satisfied(WindowWaitCondition.minimized, 1, false, false, true), "最小化：都不最小化");
+        Check.True(WindowWaitUnit.Satisfied(WindowWaitCondition.restored, 2, false, true, true), "恢复：有没最小化的就行");
+        Check.False(WindowWaitUnit.Satisfied(WindowWaitCondition.restored, 1, false, true, false), "恢复：全都最小化不算");
+
+        Check.Throws<ActionException>(() => WindowWaitUnit.ParseCondition("bogus"), "未知条件要报错");
+
+        Check.Equal("Notepad", WindowFinder.NormalizeExe(" Notepad.EXE "), "进程名去掉 .exe 与空白");
+        Check.Equal("", WindowFinder.NormalizeExe("   "), "空进程名仍是空");
+    }
+
+    /// <summary>只填进程名也算指定了目标；找不到就是 done = false，不报错。</summary>
+    private static void WindowWaitByProcess()
+    {
+        var registry = new StepRegistry();
+        registry.Register(new LTools.Features.Units.Windows.WindowWaitUnit());
+
+        Step step = Step.Of("window.wait")
+            .WithText("exe", "ltools-selftest-no-such-process")
+            .WithText("condition", "minimized")
+            .With("timeoutMs", StepArg.FromNumber(0))
+            .Output("done", "waitDone")
+            .Output("count", "waitCount")
+            .Output("foreground", "waitForeground")
+            .Output("exe", "waitExe");
+
+        ActionRunResult result = Run(Program(step), registry);
+
+        Check.True(result.Ok, "只填进程名也算指定了目标：" + result.Error);
+        Check.False(result.Variables["waitDone"].AsBool(), "没有这个进程：没等到最小化");
+        Check.Equal(0, result.Variables["waitCount"].AsNumber(), "匹配数为 0");
+        Check.False(result.Variables["waitForeground"].AsBool(), "前台窗口不是它");
+        Check.Equal("", result.Variables["waitExe"].AsText(), "没找到时进程名为空");
+    }
+
+    private static void WindowWaitUnknownCondition()
+    {
+        var registry = new StepRegistry();
+        registry.Register(new LTools.Features.Units.Windows.WindowWaitUnit());
+
+        Step step = Step.Of("window.wait")
+            .WithText("title", "LTools 自测里不存在的窗口标题 0xNOPE")
+            .WithText("condition", "bogus")
+            .With("timeoutMs", StepArg.FromNumber(0));
+
+        ActionRunResult result = Run(Program(step), registry);
+
+        Check.False(result.Ok, "未知条件要报错");
+        Check.Equal(ActionErrorKind.precondition, result.ErrorKind, "未知条件是前置条件");
+        Check.Contains(result.Error, "未知等待条件");
     }
 
     // ============ 工具 ============

@@ -11,7 +11,7 @@ namespace LTools.Features;
 /// </summary>
 /// <remarks>
 /// <para>
-/// 目标窗口按 <see cref="WindowFinder"/> 的规则匹配（标题包含 + 类名精确，命中最上面那个），
+/// 目标窗口按 <see cref="WindowFinder"/> 的规则匹配（标题包含 + 进程名 + 类名，命中最上面那个），
 /// 与条件里的「窗口」取值器一致，因此「如果 窗口在前台」和「切换到前台」指的是同一个窗口。
 /// </para>
 /// <para>
@@ -31,14 +31,16 @@ internal static class WindowAction
     public static VarValue Run(WindowActionRequest request)
     {
         string title = (request.Title ?? "").Trim();
+        string exe = (request.Exe ?? "").Trim();
         string cls = (request.Class ?? "").Trim();
-        if (title.Length == 0 && cls.Length == 0)
+        if (title.Length == 0 && exe.Length == 0 && cls.Length == 0)
             throw ActionErrors.Precondition($"「{request.Name}」还没有指定目标窗口");
 
-        IntPtr hwnd = WindowFinder.Find(title, cls, out string matched);
+        var query = new WindowQuery(title, cls, exe);
+        IntPtr hwnd = WindowFinder.Find(query, out string matched);
         if (hwnd == IntPtr.Zero)
             throw ActionErrors.NotFound(
-                $"找不到窗口：{WindowFinder.Describe(title, cls)}（可能已关闭，或标题变了）");
+                $"找不到窗口：{WindowFinder.Describe(query)}（可能已关闭，或标题变了）");
 
         WindowActionKind op = request.Op;
         string label = WindowFinder.GetText(hwnd) is { Length: > 0 } t ? Trim(t) : WindowFinder.GetClass(hwnd);
@@ -239,6 +241,9 @@ internal sealed record WindowActionRequest
 
     /// <summary>目标窗口类名（精确匹配，一般留空）。</summary>
     public string? Class { get; init; }
+
+    /// <summary>目标窗口进程名（<c>notepad</c> / <c>notepad.exe</c>，空 = 不按进程过滤）。</summary>
+    public string? Exe { get; init; }
 
     /// <summary>操作（默认切到前台）。</summary>
     public WindowActionKind Op { get; init; } = WindowActionKind.activate;

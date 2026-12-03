@@ -1,28 +1,35 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Text;
 using LTools.Native;
 
 namespace LTools.Features;
 
 /// <summary>
-/// 按「标题包含 / 类名精确」查找可见的顶层窗口。
+/// 按「标题包含 / 类名精确 / 进程名」查找顶层窗口。
 /// </summary>
 /// <remarks>
-/// 条件里的「窗口」取值器与「窗口操作」动作共用这一套匹配语义，避免两处行为不一致：
-/// 标题按包含、不区分大小写；类名按完全相等、不区分大小写；两者都留空 = 任意可见窗口。
+/// 条件里的「窗口」取值器与窗口动作共用这一套匹配语义，避免几处行为不一致：
+/// 标题按包含、不区分大小写；类名按完全相等、不区分大小写；进程名可写 <c>notepad</c> 或
+/// <c>notepad.exe</c>（不区分大小写，读不到进程名的窗口不算命中）；多个条件按 AND 组合。
+/// 默认只看可见窗口，<see cref="WindowQuery.IncludeHidden"/> 时才把隐藏窗口算进来。
 /// <see cref="Win32.EnumWindows"/> 按 z 序回调，因此命中的是**最上面**的那个窗口。
 /// </remarks>
 internal static class WindowFinder
 {
     /// <summary>找第一个匹配的可见窗口；找不到返回 <see cref="IntPtr.Zero"/>。</summary>
     public static IntPtr Find(string? titleFragment, string? className) =>
-        Find(titleFragment, className, out _);
+        Find(new WindowQuery(titleFragment, className), out _);
 
     /// <summary>找第一个匹配的可见窗口，并带回它的实际标题（日志 / 提示用）。</summary>
-    public static IntPtr Find(string? titleFragment, string? className, out string matchedTitle)
+    public static IntPtr Find(string? titleFragment, string? className, out string matchedTitle) =>
+        Find(new WindowQuery(titleFragment, className), out matchedTitle);
+
+    /// <summary>按完整条件找第一个匹配的窗口。</summary>
+    public static IntPtr Find(WindowQuery query, out string matchedTitle)
     {
-        List<IntPtr> all = FindAll(titleFragment, className, 1);
+        List<IntPtr> all = FindAll(query, 1);
         matchedTitle = all.Count > 0 ? GetText(all[0]) : "";
         return all.Count > 0 ? all[0] : IntPtr.Zero;
     }
@@ -31,15 +38,19 @@ internal static class WindowFinder
     /// 所有匹配的可见顶层窗口（z 序，最上面那个在前）。同一个程序开了多个同类窗口时，
     /// 调用方（<c>ui.uia</c>）按顺序挨个找控件，别只认最上面那个。
     /// </summary>
-    public static List<IntPtr> FindAll(string? titleFragment, string? className, int cap = 4)
+    public static List<IntPtr> FindAll(string? titleFragment, string? className, int cap = 4) =>
+        FindAll(new WindowQuery(titleFragment, className), cap);
+
+    /// <summary>按完整条件列出匹配的顶层窗口（z 序）。</summary>
+    public static List<IntPtr> FindAll(WindowQuery query, int cap = 4)
     {
         var list = new List<IntPtr>();
         if (cap <= 0) return list;
 
         Win32.EnumWindows((hwnd, _) =>
         {
-            if (!Win32.IsWindowVisible(hwnd)) return true;
-            if (!Matches(hwnd, titleFragment, className, out string _)) return true;
+            if (!query.IncludeHidden && !Win32.IsWindowVisible(hwnd)) return true;
+            if (!Matches(hwnd, query, out string _)) return true;
 
             list.Add(hwnd);
             return list.Count < cap;
@@ -49,19 +60,56 @@ internal static class WindowFinder
     }
 
     /// <summary>窗口是否满足匹配条件（<paramref name="title"/> 为该窗口的实际标题）。</summary>
-    public static bool Matches(IntPtr hwnd, string? titleFragment, string? className, out string title)
+    public static bool Matches(IntPtr hwnd, string? titleFragment, string? className, out string title) =>
+        Matches(hwnd, new WindowQuery(titleFragment, className), out title);
+
+    /// <summary>窗口是否满足完整条件。</summary>
+    public static bool Matches(IntPtr hwnd, WindowQuery query, out string title)
     {
         title = GetText(hwnd);
 
-        if (!string.IsNullOrWhiteSpace(titleFragment) &&
-            !title.Contains(titleFragment, StringComparison.OrdinalIgnoreCase))
+        if (!string.IsNullOrWhiteSpace(query.Title) &&
+            !title.Contains(query.Title, StringComparison.OrdinalIgnoreCase))
             return false;
 
-        if (!string.IsNullOrWhiteSpace(className) &&
-            !string.Equals(GetClass(hwnd), className, StringComparison.OrdinalIgnoreCase))
+        if (!string.IsNullOrWhiteSpace(query.Class) &&
+            !string.Equals(GetClass(hwnd), query.Class, StringComparison.OrdinalIgnoreCase))
             return false;
+
+        // 读不到进程名（高权限 / 已退出）的窗口无法确认，按「不匹配」处理：
+        // 否则「等某个程序」会误命中系统里任意一个读不到进程名的窗口。
+        if (!string.IsNullOrWhiteSpace(query.Exe))
+        {
+            string actual = NormalizeExe(GetProcessName(hwnd));
+            if (actual.Length == 0 ||
+                !string.Equals(actual, NormalizeExe(query.Exe), StringComparison.OrdinalIgnoreCase))
+                return false;
+        }
 
         return true;
+    }
+
+    /// <summary>窗口所属进程名（<c>notepad.exe</c>）；读不到返回空串。</summary>
+    public static string GetProcessName(IntPtr hwnd)
+    {
+        try
+        {
+            Win32.GetWindowThreadProcessId(hwnd, out uint pid);
+            if (pid == 0) return "";
+            using var process = Process.GetProcessById((int)pid);
+            return process.ProcessName + ".exe";
+        }
+        catch (Exception)
+        {
+            return "";
+        }
+    }
+
+    /// <summary>比较进程名时去掉 <c>.exe</c> 与首尾空白（<c>notepad</c> 与 <c>notepad.exe</c> 等价）。</summary>
+    internal static string NormalizeExe(string? exe)
+    {
+        string text = (exe ?? "").Trim();
+        return text.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? text[..^4].Trim() : text;
     }
 
     /// <summary>读窗口标题（无标题返回空串）。</summary>
@@ -102,16 +150,18 @@ internal static class WindowFinder
         return (0, 0, 0, 0);
     }
 
-    /// <summary>把匹配条件说成一句人话（「标题包含「记事本」」）。</summary>
-    public static string Describe(string? titleFragment, string? className)
-    {
-        bool hasTitle = !string.IsNullOrWhiteSpace(titleFragment);
-        bool hasClass = !string.IsNullOrWhiteSpace(className);
+    /// <summary>把匹配条件说成一句人话（「标题包含「记事本」且进程 notepad.exe」）。</summary>
+    public static string Describe(string? titleFragment, string? className) =>
+        Describe(new WindowQuery(titleFragment, className));
 
-        if (hasTitle && hasClass) return $"标题包含「{titleFragment}」且类名为 {className}";
-        if (hasTitle) return $"标题包含「{titleFragment}」";
-        if (hasClass) return $"类名为 {className}";
-        return "任意窗口";
+    /// <summary>把完整条件说成一句人话。</summary>
+    public static string Describe(WindowQuery query)
+    {
+        var parts = new List<string>(3);
+        if (!string.IsNullOrWhiteSpace(query.Title)) parts.Add($"标题包含「{query.Title}」");
+        if (!string.IsNullOrWhiteSpace(query.Exe)) parts.Add($"进程 {NormalizeExe(query.Exe)}.exe");
+        if (!string.IsNullOrWhiteSpace(query.Class)) parts.Add($"类名为 {query.Class}");
+        return parts.Count == 0 ? "任意窗口" : string.Join(" 且 ", parts);
     }
 
     /// <summary>
@@ -163,3 +213,15 @@ internal static class WindowFinder
         }
     }
 }
+
+/// <summary>
+/// 窗口匹配条件：标题包含 / 类名 / 进程名（AND），是否把隐藏窗口算进来。
+/// </summary>
+/// <remarks>
+/// 几个窗口动作单元共用它，别各自拼一组参数：匹配语义只有 <see cref="WindowFinder"/> 一份。
+/// </remarks>
+internal readonly record struct WindowQuery(
+    string? Title = null,
+    string? Class = null,
+    string? Exe = null,
+    bool IncludeHidden = false);

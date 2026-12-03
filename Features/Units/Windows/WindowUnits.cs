@@ -4,7 +4,7 @@ using LTools.Native;
 
 namespace LTools.Features.Units.Windows;
 
-/// <summary>按标题 / 类名查找窗口（与「窗口操作」「条件」共用一套匹配语义）。</summary>
+/// <summary>按标题 / 进程名 / 类名查找窗口（与「窗口操作」「条件」共用一套匹配语义）。</summary>
 public sealed class FindWindowUnit : IStepUnit
 {
     public UnitSpec Spec { get; } = new()
@@ -13,18 +13,22 @@ public sealed class FindWindowUnit : IStepUnit
         Name = "查找窗口",
         Category = "窗口与程序",
         Icon = "window",
-        Description = "标题包含 + 类名精确，命中最上面的可见窗口",
+        Description = "标题包含 + 进程名 + 类名（AND），命中最上面的可见窗口",
         Kind = UnitKind.pure,
         Inputs = new[]
         {
             new InputSpec("title", "标题包含", ValueKind.text,
                 Pickers: PickerKind.variable | PickerKind.window | PickerKind.clear),
+            new InputSpec("exe", "进程名", ValueKind.text,
+                Pickers: PickerKind.variable | PickerKind.process | PickerKind.clear,
+                Description: "如 notepad 或 notepad.exe；与标题 / 类名同时填时都要满足"),
             new InputSpec("class", "类名", ValueKind.text,
                 Pickers: PickerKind.variable | PickerKind.windowClass | PickerKind.clear),
         },
         Outputs = new[]
         {
             new OutputSpec("title", "实际标题", ValueKind.text, "windowTitle", Description: "找到的窗口标题"),
+            new OutputSpec("exe", "进程名", ValueKind.text, "windowExe", Description: "找到的窗口的进程名"),
             new OutputSpec("found", "找到", ValueKind.@bool, "windowFound", Description: "是否找到窗口"),
             new OutputSpec("active", "在前台", ValueKind.@bool, Description: "该窗口是否在前台"),
             new OutputSpec("handle", "句柄", ValueKind.number, Description: "窗口句柄"),
@@ -35,15 +39,18 @@ public sealed class FindWindowUnit : IStepUnit
     public void Execute(StepContext ctx, StepArgs args)
     {
         string title = args.Text("title").Trim();
+        string exe = args.Text("exe").Trim();
         string cls = args.Text("class").Trim();
-        if (title.Length == 0 && cls.Length == 0)
-            throw new ActionException("查找窗口至少要填「标题包含」或「类名」");
+        if (title.Length == 0 && exe.Length == 0 && cls.Length == 0)
+            throw new ActionException("查找窗口至少要填「标题包含」「进程名」「类名」之一");
 
-        IntPtr hwnd = WindowFinder.Find(title, cls, out string matched);
+        var query = new WindowQuery(title, cls, exe);
+        IntPtr hwnd = WindowFinder.Find(query, out string matched);
         bool found = hwnd != IntPtr.Zero;
         bool active = found && hwnd == Win32.GetForegroundWindow();
 
         ctx.SetOutput("title", Value.FromText(matched));
+        ctx.SetOutput("exe", Value.FromText(found ? WindowFinder.GetProcessName(hwnd) : ""));
         ctx.SetOutput("found", Value.FromBool(found));
         ctx.SetOutput("active", Value.FromBool(active));
         ctx.SetOutput("handle", Value.FromNumber(hwnd.ToInt64()));
@@ -120,7 +127,7 @@ public sealed class OperateWindowUnit : IStepUnit
         Name = "窗口操作",
         Category = "窗口与程序",
         Icon = "windowAction",
-        Description = "按标题 / 类名找到窗口后切前台、最大化、最小化、还原或调整大小；读回真实状态",
+        Description = "按标题 / 进程名 / 类名找到窗口后切前台、最大化、最小化、还原或调整大小；读回真实状态",
         Inputs = new[]
         {
             new InputSpec("operation", "操作", ValueKind.text, InputEditor.enumList,
@@ -133,6 +140,9 @@ public sealed class OperateWindowUnit : IStepUnit
                     ("resize", ["x", "y", "w", "h"]))),
             new InputSpec("title", "标题包含", ValueKind.text,
                 Pickers: PickerKind.variable | PickerKind.window | PickerKind.clear),
+            new InputSpec("exe", "进程名", ValueKind.text,
+                Pickers: PickerKind.variable | PickerKind.process | PickerKind.clear,
+                Description: "如 notepad 或 notepad.exe；与标题 / 类名同时填时都要满足"),
             new InputSpec("class", "类名", ValueKind.text,
                 Pickers: PickerKind.variable | PickerKind.windowClass | PickerKind.clear),
             new InputSpec("x", "X", ValueKind.number, InputEditor.number),
@@ -153,9 +163,10 @@ public sealed class OperateWindowUnit : IStepUnit
     public void Execute(StepContext ctx, StepArgs args)
     {
         string title = args.Text("title").Trim();
+        string exe = args.Text("exe").Trim();
         string cls = args.Text("class").Trim();
-        if (title.Length == 0 && cls.Length == 0)
-            throw new ActionException("窗口操作至少要填「标题包含」或「类名」");
+        if (title.Length == 0 && exe.Length == 0 && cls.Length == 0)
+            throw new ActionException("窗口操作至少要填「标题包含」「进程名」「类名」之一");
 
         string op = args.Text("operation").Trim().ToLowerInvariant();
         WindowActionKind kind = op switch
@@ -188,6 +199,7 @@ public sealed class OperateWindowUnit : IStepUnit
             Name = "窗口操作",
             Title = title,
             Class = cls,
+            Exe = exe,
             Op = kind,
             Rect = rect,
         });

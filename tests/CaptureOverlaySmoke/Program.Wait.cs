@@ -104,7 +104,7 @@ internal static partial class Program
             new[] { ("found", ValueKind.@bool), ("done", ValueKind.@bool) },
             MakeStep("window.wait",
                 ("title", StepArg.FromText("LTools 冒烟·等待")),
-                ("gone", StepArg.FromBool(true)),
+                ("condition", StepArg.FromText("gone")),
                 ("timeoutMs", StepArg.FromNumber(3000)))
             .Output("found", "found")
             .Output("done", "done"));
@@ -134,7 +134,7 @@ internal static partial class Program
             new[] { ("found", ValueKind.@bool), ("done", ValueKind.@bool) },
             MakeStep("window.wait",
                 ("title", StepArg.FromText("LTools 冒烟·不消失")),
-                ("gone", StepArg.FromBool(true)),
+                ("condition", StepArg.FromText("gone")),
                 ("timeoutMs", StepArg.FromNumber(500)))
             .Output("found", "found")
             .Output("done", "done"));
@@ -143,6 +143,104 @@ internal static partial class Program
             "窗口一直在：done = false");
         Check(stayed.Variables.TryGetValue("found", out var stayedFound) && stayedFound.AsBool(),
             "窗口一直在：found = true（能看出它还在）");
+
+        // ④-b 条件扩展：最小化 / 恢复 / 成为前台，以及按进程名定位
+        stuck.WindowState = WindowState.Minimized;
+        Pump(stuck);
+        Thread.Sleep(350);
+        Pump(stuck);
+
+        ActionRunResult minimized = RunWait(
+            new[] { ("found", ValueKind.@bool), ("done", ValueKind.@bool), ("minimized", ValueKind.@bool) },
+            MakeStep("window.wait",
+                ("title", StepArg.FromText("LTools 冒烟·不消失")),
+                ("condition", StepArg.FromText("minimized")),
+                ("timeoutMs", StepArg.FromNumber(3000)))
+            .Output("found", "found")
+            .Output("done", "done")
+            .Output("minimized", "minimized"));
+        Check(minimized.Ok, "等窗口最小化：跑成功");
+        Check(minimized.Variables.TryGetValue("done", out var minimizedDone) && minimizedDone.AsBool(),
+            "等窗口最小化：等到了");
+        Check(minimized.Variables.TryGetValue("minimized", out var minimizedFlag) && minimizedFlag.AsBool(),
+            "最小化输出 = true");
+
+        stuck.WindowState = WindowState.Normal;
+        stuck.Activate();
+        Pump(stuck);
+        Thread.Sleep(350);
+        Pump(stuck);
+
+        ActionRunResult restored = RunWait(
+            new[] { ("found", ValueKind.@bool), ("done", ValueKind.@bool), ("minimized", ValueKind.@bool) },
+            MakeStep("window.wait",
+                ("title", StepArg.FromText("LTools 冒烟·不消失")),
+                ("condition", StepArg.FromText("restored")),
+                ("timeoutMs", StepArg.FromNumber(3000)))
+            .Output("found", "found")
+            .Output("done", "done")
+            .Output("minimized", "minimized"));
+        Check(restored.Ok, "等窗口恢复：跑成功");
+        Check(restored.Variables.TryGetValue("done", out var restoredDone) && restoredDone.AsBool(),
+            "等窗口恢复：等到了（不是最小化）");
+        Check(restored.Variables.TryGetValue("minimized", out var restoredFlag) && !restoredFlag.AsBool(),
+            "恢复后最小化输出 = false");
+
+        // 成为前台：拿当前真正的前台窗口来比（冒烟进程不一定抢得到前台，别拿 Activate 赌）。
+        IntPtr fgHwnd = (IntPtr)InvokeStatic("LTools.Native.Win32", "GetForegroundWindow")!;
+        string fgClass = fgHwnd != IntPtr.Zero
+            ? (string)InvokeStatic("LTools.Features.WindowFinder", "GetClass", fgHwnd)!
+            : "";
+        Check(fgClass.Length > 0, "拿得到当前前台窗口的类名");
+
+        ActionRunResult foreground = RunWait(
+            new[] { ("found", ValueKind.@bool), ("done", ValueKind.@bool), ("foreground", ValueKind.@bool) },
+            MakeStep("window.wait",
+                ("class", StepArg.FromText(fgClass)),
+                ("condition", StepArg.FromText("foreground")),
+                ("timeoutMs", StepArg.FromNumber(3000)))
+            .Output("found", "found")
+            .Output("done", "done")
+            .Output("foreground", "foreground"));
+        Check(foreground.Ok, "等窗口成为前台：跑成功");
+        Check(foreground.Variables.TryGetValue("done", out var fgDone) && fgDone.AsBool(),
+            "等窗口成为前台：前台窗口本身就匹配，立刻等到");
+        Check(foreground.Variables.TryGetValue("foreground", out var fgFlag) && fgFlag.AsBool(),
+            "前台输出 = true");
+
+        // 按进程名定位：本进程的窗口能等得到，进程名读回来带 .exe。
+        string selfExe = Process.GetCurrentProcess().ProcessName;
+        ActionRunResult byExe = RunWait(
+            new[] { ("found", ValueKind.@bool), ("exe", ValueKind.text), ("count", ValueKind.number) },
+            MakeStep("window.wait",
+                ("title", StepArg.FromText("LTools 冒烟·不消失")),
+                ("exe", StepArg.FromText(selfExe)),
+                ("condition", StepArg.FromText("appear")),
+                ("timeoutMs", StepArg.FromNumber(2000)))
+            .Output("found", "found")
+            .Output("exe", "exe")
+            .Output("count", "count"));
+        Check(byExe.Ok
+              && byExe.Variables.TryGetValue("found", out var exeFound) && exeFound.AsBool(),
+            "按进程名定位：找到本进程的窗口");
+        Check(byExe.Variables.TryGetValue("exe", out var exeName)
+              && string.Equals(exeName.AsText(), selfExe + ".exe", StringComparison.OrdinalIgnoreCase),
+            $"输出带 .exe 的进程名（实际「{(byExe.Variables.TryGetValue("exe", out var shown) ? shown.AsText() : "")}」）");
+        Check(byExe.Variables.TryGetValue("count", out var exeCount) && exeCount.AsNumber() >= 1,
+            "匹配数 ≥ 1");
+
+        ActionRunResult noExe = RunWait(
+            new[] { ("done", ValueKind.@bool), ("count", ValueKind.number) },
+            MakeStep("window.wait",
+                ("exe", StepArg.FromText("ltools-smoke-no-such-process")),
+                ("condition", StepArg.FromText("appear")),
+                ("timeoutMs", StepArg.FromNumber(0)))
+            .Output("done", "done")
+            .Output("count", "count"));
+        Check(noExe.Ok
+              && noExe.Variables.TryGetValue("done", out var noExeDone) && !noExeDone.AsBool()
+              && noExe.Variables.TryGetValue("count", out var noExeCount) && noExeCount.AsNumber() == 0,
+            "不存在的进程名：done = false、匹配数 0（不是报错）");
 
         stuck.Close();
         Pump(stuck);

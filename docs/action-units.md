@@ -68,7 +68,9 @@ UnitSpec
   `file.hash`、`file.zip`、`file.tempPath`、`path.parts`、`image.info`
 - **网络**：`web.open` 用浏览器打开网址、`web.request` HTTP 请求、`web.download`、`web.html` HTML 提取
 - **窗口与程序**：`app.launch` 启动程序、`app.runCommand` 运行命令、`app.process` 进程操作、
-  `window.find`、`window.foreground`、`window.operate` 窗口操作、`window.wait` 等待窗口、`window.message`
+  `window.find` 查找窗口、`window.foreground` 前台窗口、`window.operate` 窗口操作、
+  `window.wait` 等待窗口（出现 / 消失 / 成为前台 / 最小化 / 恢复；定位条件 = 标题包含 + 进程名 + 类名
+  （AND），默认只找可见窗口，可勾「包含隐藏窗口」）、`window.message`
 - **屏幕**：`screen.capture` 截图、`screen.ocr` 文字识别、`screen.table` 表格识别、`screen.findImage` 找图、
   `screen.findText` 找文字、`screen.pickPoint` 屏幕取点、`screen.pixel` 取像素颜色、
   `screen.waitChange` 等待区域变化、`image.transform` 图片处理、`image.compose` 拼图、`image.crop` 按比例裁剪、
