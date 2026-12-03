@@ -11,7 +11,7 @@ public sealed class UserInputUnit : IStepUnit
     public UnitSpec Spec { get; } = new()
     {
         Key = "ui.input",
-        Name = "获取用户输入",
+        Name = "用户输入",
         Category = "界面",
         Icon = "input",
         Description = "向用户要一段文本（一次一个值；要问几项就多写几步）；取消时 found = false",

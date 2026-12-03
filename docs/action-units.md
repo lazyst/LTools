@@ -30,7 +30,7 @@ UnitSpec
 
 ## 2. 命名与输出
 
-- `Name` 说「做什么」，不说「它是个什么控件」：`ui.input` = 获取用户输入、`ui.confirm` = 询问确认。
+- `Name` 说「做什么」，不说「它是个什么控件」：`ui.input` = 用户输入、`ui.confirm` = 用户确认。
   只改 `Name`，`Key` 永远不动。名字要短到工具箱一行放得下。
 - 输出类型 / 说明只来自 `OutputSpec`；变量中文名只在 `ValueKindText.Of`，默认变量名只在 `OutputNaming.Suggest`。
 - 「这一步写了哪个变量」只有一个判定：`VariableWrites`（`Step.Out` + 设置变量的 `name` 字面量）。
@@ -75,7 +75,7 @@ UnitSpec
   `screen.findText` 找文字、`screen.pickPoint` 屏幕取点、`screen.pixel` 取像素颜色、
   `screen.waitChange` 等待区域变化、`image.transform` 图片处理、`image.compose` 拼图、`image.crop` 按比例裁剪、
   `image.print` 打印图片、`image.qrcodeGen`、`image.qrcodeRead`
-- **界面**：`ui.input` 获取用户输入、`ui.select` 让用户选择、`ui.confirm` 询问确认、`ui.toast` 显示提示、
+- **界面**：`ui.input` 用户输入、`ui.select` 用户选择、`ui.confirm` 用户确认、`ui.toast` 显示提示、
   `ui.textWindow` 文本窗口、`ui.uia` 控件操作、`ui.xaml` 用户自定义界面
   （窗口默认进任务栏、不挂 Owner；显式 `ShowInTaskbar="False"` 的窗口最小化会被还原并提示一次，
   否则关掉任务栏按钮后就没法找回来）

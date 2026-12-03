@@ -20,6 +20,7 @@ internal static class HotkeySuite
         cases.Add(new("hotkeys", "组的归一口径（名单只在白 / 黑名单时保留）", GroupNormalize));
         cases.Add(new("hotkeys", "生效范围的显示文案", Describe));
         cases.Add(new("hotkeys", "capslock 前缀的组合键解析", CapsLockChord));
+        cases.Add(new("hotkeys", "按住 CapsLock 时未绑定的键要吞掉", CapsLockSwallow));
         cases.Add(new("hotkeys", "内置预设组不可删除（BuiltIn 标记 / 默认名兜底 / 克隆保留）", BuiltInGroups));
     }
 
@@ -211,6 +212,41 @@ internal static class HotkeySuite
     }
 
     /// <summary>内置预设组：播种的两个组不可删除，用户自建的组可以删。</summary>
+    /// <summary>
+    /// 用户报的预期：CapsLock 当修饰键时，按下的组合没绑定也要吞掉，
+    /// 不能退化成单独那个键（CapsLock+C 不该输入 c）。
+    /// </summary>
+    private static void CapsLockSwallow()
+    {
+        bool modifier = AppState.CapsLockModifier;
+        bool down = AppState.CapsLockIsDown;
+        try
+        {
+            AppState.CapsLockModifier = true;
+            AppState.CapsLockIsDown = true;
+            Check.True(CapsLockStateMachine.ShouldSwallowWhileHeld(0x43, isDown: true),
+                "按住 CapsLock 时未绑定的 C 要吞");
+            Check.False(CapsLockStateMachine.ShouldSwallowWhileHeld(0x43, isDown: false),
+                "keyup 交给 SwallowedVks 配对吞，不在这里判");
+            Check.False(CapsLockStateMachine.ShouldSwallowWhileHeld(Win32.VkCapital, isDown: true),
+                "CapsLock 自己由状态机处理");
+
+            AppState.CapsLockIsDown = false;
+            Check.False(CapsLockStateMachine.ShouldSwallowWhileHeld(0x43, isDown: true),
+                "没按住 CapsLock，普通按键照常下传");
+
+            AppState.CapsLockIsDown = true;
+            AppState.CapsLockModifier = false;
+            Check.False(CapsLockStateMachine.ShouldSwallowWhileHeld(0x43, isDown: true),
+                "CapsLock 不是修饰键时不吞");
+        }
+        finally
+        {
+            AppState.CapsLockModifier = modifier;
+            AppState.CapsLockIsDown = down;
+        }
+    }
+
     private static void BuiltInGroups()
     {
         Check.True(LTools.Features.HotkeySeeding.IsBuiltInGroup(new HotkeyGroup { Name = "CapsLock 经典" }),

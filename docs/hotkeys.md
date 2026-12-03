@@ -8,7 +8,8 @@
 
 - 轻按（按住期间没按别的键）→ 发 Esc；
 - 按住 → `AppState.CapsLockIsDown = true`，配合其它键交给 `HotkeyRegistry` 匹配；
-- 按住期间按了任何别的键 → `AppState.OtherKeyPressed = true`，松开时不再补 Esc；
+- 按住期间按了任何别的键 → `AppState.OtherKeyPressed = true`，松开时不再补 Esc；该键（含没绑定的组合）
+  一律吞掉，不能退化成单独那个键。
 - `Ctrl+CapsLock` 切灯；平时保持关闭，`WatchdogTick` / `ResyncLight` 收回。
 
 **别再往里加手势。** 旧的「CapsLock + 鼠标」已改成内置功能 `common.windowPin`。
@@ -31,7 +32,8 @@
 `configs/hotkeys.json` = 预设组 + 绑定 + 全局默认名单。绑定只存 `Chord`（规范化小写，如 `capslock+s`）+ `ActionId`。
 
 - 匹配在透明分支之后、`CapsLockStateMachine.TryHandle` 之前；**修饰键精确匹配**，按「组顺序 → 绑定顺序」取第一条。
-  命中吞键并投递动作，没命中照常下传。
+  命中吞键并投递动作；按住 CapsLock（修饰键模式）时没命中也要吞，避免退化成单独那个键；
+  没按住 CapsLock 的未命中才照常下传。
 - 单键（`f8` / `a` / `space`）合法：命中会吞掉那个键，风险提示只放在录入处（`IsBare` 时弹一次确认）。
 - **单键锁存只能靠 keyup 清**：`HotkeyRegistry.KeyUp` 必须排在注入过滤之后、所有会提前 return 的分支之前
   （自动化 / 录入 / 录制）。`TryFire` 内另有一层自愈。

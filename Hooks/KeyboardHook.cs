@@ -265,9 +265,18 @@ internal static class KeyboardHook
             }
 
             // CapsLock 按住期间按了别的键 → 这次不算「轻按」，keyup 不发 Esc。
-            // 未绑定快捷键的键也走这里（它们照常传给前台程序，只是不再算单击）。
+            // （没按住 CapsLock 的未绑定键照常传给前台，只是不再算单击。）
             if (isDown && vk != Win32.VkCapital && AppState.CapsLockIsDown)
                 AppState.OtherKeyPressed = true;
+
+            // CapsLock 当修饰键：按住时按下的其它键一律吞掉。绑定过的已经在上面 TryFire 命中时吞了；
+            // 没绑定的也要吞，否则会退化成单独那个键（CapsLock+C 变成输入 c）。
+            // 快捷键挂起时（录入 / 覆盖层让路）不吞，让焦点窗口正常收键。
+            if (!HotkeyRegistry.Suspended && CapsLockStateMachine.ShouldSwallowWhileHeld(vk, isDown))
+            {
+                MarkSwallowed(vk);
+                return (IntPtr)1;
+            }
 
             // 分发到状态机（CapsLock 单击 Esc / Ctrl+CapsLock 切灯）。
             // 动作运行中轻按不补 Esc（那一下会打进目标程序），见 docs/runtime.md。

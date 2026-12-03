@@ -500,7 +500,8 @@ _不要用_：组作用范围、组条件、组过滤
 ## 开关
 
 **CapsLock 修饰键**：
-接管 CapsLock 的总开关：轻按发 Esc、按住配合其它键触发热键、灯保持关闭（`Ctrl+CapsLock` 手动开灯）。
+接管 CapsLock 的总开关：轻按发 Esc、按住配合其它键触发热键、没绑定的组合也吞掉（不退化成单键）、
+灯保持关闭（`Ctrl+CapsLock` 手动开灯）。
 关闭后 CapsLock 走原生大小写切换，带 `CapsLock` 前缀的绑定不匹配。
 _不要用_：CapsLock 增强、CapsLock 键功能、工具总开关
 
