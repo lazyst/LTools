@@ -19,6 +19,13 @@ public static class Att
     public static readonly DependencyProperty EventProperty = DependencyProperty.RegisterAttached(
         "Event", typeof(string), typeof(Att), new PropertyMetadata(""));
 
+    /// <summary>
+    /// 连点合并窗口（毫秒，默认 0 = 每个事件都执行）。只对点击 / 双击 / 拖入 / 勾选生效：
+    /// 窗口内同一控件的同一种事件只跑第一次，后面的丢掉——「删除」「提交」这类按钮防手抖。
+    /// </summary>
+    public static readonly DependencyProperty DebounceProperty = DependencyProperty.RegisterAttached(
+        "Debounce", typeof(string), typeof(Att), new PropertyMetadata("0"));
+
     public static string GetAction(DependencyObject element) =>
         (string?)element?.GetValue(ActionProperty) ?? "";
 
@@ -30,4 +37,10 @@ public static class Att
 
     public static void SetEvent(DependencyObject element, string value) =>
         element?.SetValue(EventProperty, value ?? "");
+
+    public static string GetDebounce(DependencyObject element) =>
+        (string?)element?.GetValue(DebounceProperty) ?? "0";
+
+    public static void SetDebounce(DependencyObject element, string value) =>
+        element?.SetValue(DebounceProperty, value ?? "0");
 }

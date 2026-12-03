@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
+using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -46,6 +47,7 @@ internal static class UserUiSuite
         cases.Add(new SelfTestCase("ui", "样张：旋转子动作能跑通", SampleRotateRuns));
         cases.Add(new SelfTestCase("ui", "样张：裁剪子动作与空选区提示", SampleCropRuns));
         cases.Add(new SelfTestCase("ui", "窗口事件：宿主的改值先进子动作", EventStateFeedsSubAction));
+        cases.Add(new SelfTestCase("ui", "事件队列：合并、tick 让路、上限、show 等待", EventQueueRules));
         cases.Add(new SelfTestCase("ui", "动作内子动作：改 id 同步引用", RenamesLocalReferences));
     }
 
@@ -500,7 +502,7 @@ internal static class UserUiSuite
 
                 session.Enqueue(new UiWindowEvent("selftest-event", "click", null, "sub:crop",
                     null, -1, null, eventState));
-                session.Stop();   // 排空队列
+                Check.True(session.Drain(), "事件队列能跑空");
 
                 Dictionary<string, Value> after = session.Snapshot();
                 Check.Contains(after["状态"].AsText(), "已按选区",
@@ -515,6 +517,52 @@ internal static class UserUiSuite
         finally
         {
             try { System.IO.Directory.Delete(dir, recursive: true); } catch { /* 测试临时目录 */ }
+        }
+    }
+
+    /// <summary>
+    /// 事件队列：状态型事件合并、tick 让路、优先队列封顶、show 模式等动作结束再执行。
+    /// </summary>
+    private static void EventQueueRules()
+    {
+        var program = new ActionProgram { Id = "queue-test", Name = "队列" };
+        program.SubActions.Add(new SubActionDef { Id = "noop", Name = "空" });
+
+        var engine = new ActionEngine();
+
+        // 用 waitForFinish 把 worker 挡在第一条点击上：后面的入队就确定地停在队列里，
+        // 合并 / 优先级 / 上限都能按「队列此刻的样子」断言，不受 worker 跑得快慢影响。
+        var live = new ActionRunState(new ActionRunOptions(), program);
+        var context = new StepContext(engine, live, new VariableScope(), new Step { Unit = "selftest" });
+        var initial = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase);
+        var session = new UiXamlSession(context, "selftest-queue", "k", initial, "", waitForFinish: true);
+        try
+        {
+            session.Enqueue(new UiWindowEvent("selftest-queue", "click", "btn", "sub:noop", null));
+            Thread.Sleep(60);
+            Check.Equal(0, session.Executed, "动作没结束前事件不执行");
+            Check.Equal(0, session.Pending, "第一条点击已经从队列取走");
+
+            for (int i = 0; i < 3; i++)
+                session.Enqueue(new UiWindowEvent("selftest-queue", "textChanged", "box", "sub:noop",
+                    Value.FromText("v" + i)));
+            Check.Equal(1, session.Pending, "同一控件三次输入在队列里只剩一条");
+
+            session.Enqueue(new UiWindowEvent("selftest-queue", "tick", null, "sub:noop", null));
+            Check.Equal(2, session.Pending, "tick 单独占一个槽");
+
+            for (int i = 0; i < UiXamlSession.MaxUrgent + 200; i++)
+                session.Enqueue(new UiWindowEvent("selftest-queue", "click", "btn2", "sub:noop", null));
+            Check.Equal(UiXamlSession.MaxUrgent, session.Pending - 2, "优先队列封顶在 256");
+            Check.Equal(200, session.Dropped, "溢出丢掉最旧的 200 条");
+
+            live.MarkFinished();
+            Check.True(session.Drain(), "动作结束后队列能跑空");
+            Check.Equal("tick", session.LastKind, "tick 让路：排在点击和输入后面最后跑");
+        }
+        finally
+        {
+            session.Stop();
         }
     }
 

@@ -35,6 +35,9 @@ internal sealed class UiXamlHostWindow
     private int _closed;
     private bool _applying;
 
+    /// <summary>每个控件、每种动作型事件最后一次真正发出去的时刻（<c>lt:Att.Debounce</c> 用）。</summary>
+    private readonly Dictionary<FrameworkElement, Dictionary<string, long>> _lastFired = new();
+
     private readonly TaskCompletionSource<bool> _shown =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -304,6 +307,7 @@ internal sealed class UiXamlHostWindow
         string text = (action ?? "").Trim();
         if (text.Length == 0 && kind != "tick") return;
         if (_applying) return;
+        if (element != null && IsDebouncable(kind) && IsDebounced(element, kind)) return;   // 连点合并
 
         // 事件前把整扇窗口里「会改值的控件」都写回一次绑定源：TextBox 默认 LostFocus，
         // 但用户点按钮时焦点可能还没挪走；用得到的状态必须是屏幕上的最新值。
@@ -366,4 +370,33 @@ internal sealed class UiXamlHostWindow
         RangeBase range => range.Value,
         _ => null,
     };
+
+    /// <summary>只有「用户主动做一次」的事件才防抖；输入 / 滑块 / 选中 / 滚轮由执行器侧合并。</summary>
+    private static bool IsDebouncable(string kind) => kind.ToLowerInvariant() switch
+    {
+        "click" or "doubleclick" or "drop" or "checked" or "unchecked" => true,
+        _ => false,
+    };
+
+    /// <summary>
+    /// 同一控件同一种事件在 <c>lt:Att.Debounce</c> 毫秒内只放第一个过去。
+    /// 0（默认）= 不合并，恢复「每次点击都执行」。
+    /// </summary>
+    private bool IsDebounced(FrameworkElement element, string kind)
+    {
+        int window = ParseDebounce(Att.GetDebounce(element));
+        if (window <= 0) return false;
+
+        long now = Environment.TickCount64;
+        if (!_lastFired.TryGetValue(element, out Dictionary<string, long>? byKind))
+            _lastFired[element] = byKind = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+
+        if (byKind.TryGetValue(kind, out long last) && now - last < window) return true;
+
+        byKind[kind] = now;
+        return false;
+    }
+
+    private static int ParseDebounce(string raw) =>
+        int.TryParse((raw ?? "").Trim(), out int ms) ? Math.Clamp(ms, 0, 5_000) : 0;
 }

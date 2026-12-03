@@ -1,3 +1,5 @@
+using System.Threading;
+
 namespace LTools.Core.Actions;
 
 /// <summary>运行状态：取消、步数 / 时间预算、错误记录。</summary>
@@ -10,6 +12,8 @@ internal sealed class ActionRunState
     private int _pauseDepth;
     private int _steps;
     private int _iterations;
+    private int _finished;
+    private readonly ManualResetEventSlim _finishedSignal = new(false);
 
     public ActionRunState(ActionRunOptions options, ActionProgram program)
     {
@@ -27,6 +31,31 @@ internal sealed class ActionRunState
     public int SubActionDepth { get; set; }
 
     public CancellationToken Token => _options.Token;
+
+    /// <summary>
+    /// 动作主体已经跑完（成功 / 失败 / 停止都算）。<c>show</c> 模式的 <c>ui.xaml</c> 窗口靠它放行事件：
+    /// 动作还在跑时事件只排队，避免事件子动作和步骤线程同时碰同一份运行状态。
+    /// </summary>
+    internal bool Finished => Volatile.Read(ref _finished) != 0;
+
+    /// <summary>动作执行收尾：放行等待中的窗口事件，并让之后的子动作不再受单次运行时长限制。</summary>
+    internal void MarkFinished()
+    {
+        if (Interlocked.Exchange(ref _finished, 1) != 0) return;
+        _finishedSignal.Set();
+    }
+
+    /// <summary>等动作结束；<paramref name="stopped"/> 返回 true（窗口关闭 / 停止）时提前返回 false。</summary>
+    internal bool WaitFinished(Func<bool> stopped)
+    {
+        while (Volatile.Read(ref _finished) == 0)
+        {
+            if (stopped()) return false;
+            _finishedSignal.Wait(20);
+        }
+
+        return !stopped();
+    }
 
     public int CursorX => _options.CursorX;
 
@@ -125,10 +154,10 @@ internal sealed class ActionRunState
         }
     }
 
-    /// <summary>是否已经超过单次运行上限（常驻运行 / 暂停期间永远返回 false）。</summary>
+    /// <summary>是否已经超过单次运行上限（常驻运行 / 暂停期间 / 动作已跑完的事件窗口永远返回 false）。</summary>
     private bool DeadlineExpired()
     {
-        if (_options.Unlimited) return false;
+        if (_options.Unlimited || Finished) return false;
         lock (_clockGate)
         {
             if (_pauseDepth > 0) return false;

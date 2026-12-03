@@ -83,6 +83,11 @@ public sealed class ActionEngine
             return ActionRunResult.Failure(root.Snapshot(), state.StepCount, started.Elapsed,
                 ex.Message, ex, stopped: false, state.FailedStepLabel, ActionErrors.KindOf(ex));
         }
+        finally
+        {
+            // show 模式的 ui.xaml 窗口在这之后才能执行事件子动作（见 ActionRunState.Finished）。
+            state.MarkFinished();
+        }
     }
 
     /// <summary>

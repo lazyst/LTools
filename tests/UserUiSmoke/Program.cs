@@ -206,12 +206,71 @@ internal static class Program
             Pump(80);
         }
 
+        DebounceSection();
         RunSample();
         Console.WriteLine($"通过 {_pass}，失败 {_fail}");
         return _fail == 0 ? 0 : 1;
     }
 
     /// <summary>验收样张「图片打印助手」：真窗口能摆出来，列表 / 按钮 / 关闭 DSL 都在。</summary>
+    /// <summary>
+    /// lt:Att.Debounce：同一个按钮在窗口内连点，只发出第一条事件；Debounce=0 仍然每条都发。
+    /// </summary>
+    private static void DebounceSection()
+    {
+        const string xaml = """
+            <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:lt="clr-namespace:LTools.Features.UserUi;assembly=LTools"
+                    Title="debounce" Width="240" Height="140"
+                    WindowStartupLocation="Manual" Left="-12000" Top="-12000"
+                    ShowInTaskbar="False">
+                <StackPanel>
+                    <Button x:Name="OnceBtn" Content="once" lt:Att.Action="sub:save" lt:Att.Debounce="300"/>
+                    <Button x:Name="EveryBtn" Content="every" lt:Att.Action="sub:save"/>
+                </StackPanel>
+            </Window>
+            """;
+
+        Window? window = UiXamlLoader.Load(xaml, out string? error);
+        Check("debounce 窗口能加载", window != null, error);
+        if (window == null) return;
+
+        var host = new UiXamlHostWindow(window,
+            new UiWindowOpenRequest("debounce", "debounce", xaml, new Dictionary<string, Value>()));
+        int once = 0;
+        int every = 0;
+        void Count(UiWindowEvent e)
+        {
+            if (e.Control == "OnceBtn") once++;
+            if (e.Control == "EveryBtn") every++;
+        }
+
+        UiXamlHost.Published += Count;
+        try
+        {
+            host.Show();
+            Pump(150);
+
+            var onceBtn = Find<Button>(window, "OnceBtn")!;
+            var everyBtn = Find<Button>(window, "EveryBtn")!;
+            for (int i = 0; i < 3; i++)
+                onceBtn.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, onceBtn));
+            Pump(40);
+            Check("Debounce 窗内三次点击只发一次", once == 1, once.ToString());
+
+            for (int i = 0; i < 3; i++)
+                everyBtn.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, everyBtn));
+            Pump(40);
+            Check("没写 Debounce 的按钮每次点击都发", every == 3, every.ToString());
+        }
+        finally
+        {
+            UiXamlHost.Published -= Count;
+            host.Close("smoke");
+        }
+    }
+
     private static void RunSample()
     {
         string? sample = FindSample();

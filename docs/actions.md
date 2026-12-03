@@ -91,6 +91,14 @@ StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
 - 事件属性：`lt:Att.Action="sub:print"`，默认按控件推断事件；要别的写 `lt:Att.Event="doubleclick"`
   （支持 click / doubleclick / selectionchanged / textchanged / checked / unchecked / valuechanged /
   loaded / keydown / keyup / drop / mousewheel）。
+- 连点合并：`lt:Att.Debounce="300"` 让同一控件同一种动作型事件（click / doubleclick / drop / checked /
+  unchecked）在 300ms 内只跑第一下；默认 `0` = 每个都执行。需要「连点转三次」的按钮别加。
+- 事件队列：一条串行 worker，入队规则不是 FIFO。
+  - 点击 / 双击 / 拖入 / 勾选 / 关闭：进优先队列，**每个都执行**，顺序不变。
+  - textchanged / valuechanged / selectionchanged / mousewheel：同一控件同一动作只留**最新一条**，
+    中间值直接跳过（输入框连续打字不会把每一下都跑一遍子动作）。
+  - tick：只留**一拍**，而且只在没有点击 / 输入等着时才跑——慢 tick 不会把用户操作挤到后面。
+  - 优先队列封顶 256 条，溢出丢最旧的并写日志；合并槽和 tick 槽各自最多一条。
 - DSL 一条属性只做一件事：`close`、`close:key`、`sub:slug`、`set:key=value`。
 - 事件子动作用得到的额外输入（声明了才收得到）：`uiControl` / `uiKind` / `uiValue` / `uiIndex` /
   `uiFiles`（拖入的文件路径）/ `uiKey`（键盘事件，形如 `Ctrl+V`，修饰键顺序固定 Ctrl→Shift→Alt→Win）。
@@ -105,6 +113,9 @@ StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
   宿主 → 执行器 `ui.window.event` / `ui.window.closed`。宿主没连上时**明确失败**，不降级。
 - 窗口都非模态；停止热键关窗并中止运行。等待窗口期间走 `ActionRunState.WaitForUser()`：
   不计 30 分钟运行上限、不报慢步骤，屏幕顶部的运行指示器收起（用户自己的窗口就是反馈）。
+- `show` 模式：打开后动作继续跑后面的步骤，窗口留在桌面上。窗口事件在**动作跑完之前只排队**
+  （避免事件子动作和步骤线程同时碰同一份运行状态）；动作结束后才开始执行，直到用户关窗。
+  关窗时丢掉还没开始跑的事件，只等正在执行的那一条（最多 3 秒）；`wait` 模式同理。
 - XAML 只放行 WPF + `LTools.Features.UserUi` / `LTools.UiKit`（程序集 `LTools.Ui`）：拒绝 `x:Class` / `x:Code` / `x:Static` /
   未知 `clr-namespace`；加载后按程序集再校验一遍可视树。主题资源在解析前注入窗口。
 

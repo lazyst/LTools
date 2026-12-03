@@ -327,6 +327,7 @@ internal static class LinkWorker
                     Features.CapturePro.PinMenuMirror.Drop();     // 贴图菜单开合是宿主推来的，一起作废
                     Features.CapturePro.RecordShortcutRoute.DropRemote(); // 录屏条的快捷键盘快照同理
                     Features.CapturePro.ScrollCaptureHookState.Stop();    // 长截图观察也是宿主推来的
+                    Features.UserUi.UiXamlSession.StopAll();              // 宿主没了，用户窗口的会话一起收掉
                     try { await client.DisposeAsync().ConfigureAwait(false); } catch { /* 已断开 */ }
                 }
             }

@@ -106,8 +106,9 @@ public sealed class UserXamlUnit : IStepUnit
             tickAction = tickAction[4..].Trim();
 
         string sessionId = Guid.NewGuid().ToString("N");
-        var session = new UiXamlSession(ctx, sessionId, key, state, tickAction);
         bool waiting = mode != "show";
+        var session = new UiXamlSession(ctx, sessionId, key, state, tickAction,
+            waitForFinish: !waiting);
 
         // 窗口开着等用户：不计运行时长、不计慢步骤（用户去泡茶也不该报「卡住」）。
         using IDisposable? userWait = waiting ? ctx.State.WaitForUser() : null;
@@ -140,7 +141,10 @@ public sealed class UserXamlUnit : IStepUnit
         }
         finally
         {
-            session.Stop();
+            // wait：窗口已经关了（或出错），会话收掉，不再接事件。
+            // show：窗口还开着，会话留给按钮 / 定时事件；宿主关窗时由 HandleHostClosed 收，
+            //       动作跑完之前事件只排队（见 UiXamlSession 的 waitForFinish）。
+            if (waiting) session.Stop();
         }
     }
 
