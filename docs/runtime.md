@@ -32,6 +32,7 @@
 - 常驻在跑时，试运行 / MCP / 自动触发照常可以开（它们只看 `RunningActions`）。
 - 自动触发不能拉起常驻动作（运行时会拒；触发器编辑也会警告）。
 - 常驻只给**正式运行**；编辑器 / MCP / 子动作的试运行永远不是常驻，安全预算照旧。
+- 停止热键（`Ctrl+F3`）会停常驻：`AutomationRunner.IsAnyRunning` 把普通 + 常驻都算上，停止走 `CancelAll`。
 
 ## 3. 钩子让路与停止
 
@@ -39,8 +40,8 @@
   **别往 `KeyboardHook` / `MouseHook` 里写 `if (IsRunning)` 分支。**
 - `Features/StopKeyRouter`：动作与宏回放共用一个组合键、一份吞键配对状态（默认 `Ctrl+F3`）。
   别在两边各存「已吞 keydown」标志。
-- 停止热键只停**普通运行**（`AutomationRunner.Stop` → `RunCoordinator.CancelNormal`）；常驻动作不受它影响，
-  要停常驻用运行列表的每行「停止」或「全部停止」（`CancelAll` 停普通 + 常驻）。
+- 停止热键停**全部运行**（普通 + 常驻）：`StopKeyRouter` / `MacroHotkey` 用 `AutomationRunner.IsAnyRunning`，
+  `AutomationRunner.Stop` → `RunCoordinator.CancelAll`。常驻不能成为停止键的盲区（无限 UI 自动化要能随时停）。
 
 ## 4. 输入闸
 
@@ -67,8 +68,7 @@
   「本来在不在显示」看 `CaptureSuppression.WasShowing`。**别用空文本「恢复」**，那会留一条空指示条。
 - 全部运行都在等用户操作（`WaitingForUser`：`ui.xaml` 窗口 / 参数框）时指示器收起；
   有「正在停止」这类说明时仍显示。多运行混排时，等用户的那行写成「等待操作」。
-- 编辑器「停止」只停试运行（`CancelTrials`）；`AutomationRunner.Stop()` 停普通运行（停止热键 / 宏回放），
-  `AutomationRunner.StopAll()` / `RunCoordinator.CancelAll()` 停全部（含常驻）。
+- 编辑器「停止」只停试运行（`CancelTrials`）；`AutomationRunner.Stop()` 停全部（普通 + 常驻，停止热键 / 宏回放 / 托盘）。
 
 ## 7. 交互窗口串行
 

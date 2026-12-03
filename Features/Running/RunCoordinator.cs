@@ -302,19 +302,6 @@ internal static class RunCoordinator
         return cancelled;
     }
 
-    /// <summary>
-    /// 只停普通运行 + 清队列（停止热键 / 宏回放停止）：常驻动作不受停止热键影响，
-    /// 要停它用运行列表的每行「停止」或「全部停止」。
-    /// </summary>
-    public static int CancelNormal(out int queued)
-    {
-        int cancelled = RunningActions.CancelAll();
-        queued = RunQueue.Clear();
-        if (queued > 0)
-            AppLog.Info("Flow", $"已清空运行队列（{queued} 项）");
-        return cancelled;
-    }
-
     /// <summary>当前普通运行快照（指示器 / 自测）。常驻不进顶部指示器。</summary>
     public static IReadOnlyList<ActionRunSession> Snapshot() => RunningActions.Snapshot();
 

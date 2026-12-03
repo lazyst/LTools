@@ -15,7 +15,7 @@ namespace LTools.Features.Running;
 /// 直接拒绝并提示，而不是像普通运行那样开 #2 / #3。
 /// </para>
 /// <para>
-/// 停止热键只停普通运行；常驻由运行列表的每行「停止」或 <see cref="RunCoordinator.CancelAll"/> 停。
+/// 停止热键会停全部运行；常驻也可以在运行列表里按 <see cref="RunCoordinator.CancelRun"/> 单独停。
 /// </para>
 /// </remarks>
 internal static class ResidentActions
@@ -28,6 +28,9 @@ internal static class ResidentActions
 
     /// <summary>常驻运行数（只算常驻）。</summary>
     public static int Count => Sessions.Count;
+
+    /// <summary>是否有常驻在跑（停止热键 / 托盘提示用）。</summary>
+    public static bool IsAny => !Sessions.IsEmpty;
 
     /// <summary>这个动作是否已经有一份常驻在跑。</summary>
     public static bool IsRunning(string actionId) =>

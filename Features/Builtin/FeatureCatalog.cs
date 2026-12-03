@@ -143,7 +143,7 @@ internal static class FeatureCatalog
 
         // ============ LTools 功能 · 系统 ============
         L("ltools.stop", "系统", "停止当前动作", "stop",
-            "中止正在运行的自动化动作（与停止热键等效）",
+            "中止正在运行的动作（含常驻，与停止热键等效）",
             () => AutomationRunner.Stop()),
         L("ltools.hotkeysToggle", "系统", "暂停 / 恢复全局快捷键", "keyboard",
             "紧急开关：暂停所有全局快捷键（这条本身例外，随时能恢复）",

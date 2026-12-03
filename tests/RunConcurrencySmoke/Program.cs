@@ -201,25 +201,27 @@ internal static class Program
             TrayMenu.TooltipText().Contains("常驻", StringComparison.Ordinal), TrayMenu.TooltipText());
 
         Check("常驻：重复启动被拒", Submit(monitor) == RunSubmission.Rejected);
+        Check("常驻：停止热键认得出",
+            AutomationRunner.IsAnyRunning && !AutomationRunner.IsRunning,
+            $"any={AutomationRunner.IsAnyRunning} normal={AutomationRunner.IsRunning}");
 
         bool trial = AutomationRunner.TryRunProgram("常驻旁的试运行", FakeProgram(100), null, null, null);
         Check("常驻：试运行照常能开", trial);
         Check("常驻：试运行跑完", WaitFor(() => RunningActions.Count == 0, 3000));
+
+        ActionDto viaTrigger = Make("常驻旁的事件", 200);
+        Check("常驻：普通自动触发照常开",
+            RunCoordinator.SubmitAction(viaTrigger, 0, 0, null, RunSource.Trigger) == RunSubmission.Started);
+        Check("常驻：普通触发也会跑完", WaitFor(() => RunningActions.Count == 0, 3000));
 
         ActionDto normal = Make("常驻旁的普通", 1500);
         Check("常驻：普通运行照常开", Submit(normal) == RunSubmission.Started);
         Check("常驻：两份并存",
             WaitFor(() => RunningActions.Count == 1 && ResidentActions.Count == 1));
 
-        int stopped = RunCoordinator.CancelNormal(out _);
-        Check("停止热键：只停普通", stopped == 1, stopped.ToString());
-        Check("停止热键：常驻还在",
-            WaitFor(() => RunningActions.Count == 0) && ResidentActions.Count == 1);
-
-        ActionDto viaTrigger = Make("常驻旁的事件", 200);
-        Check("常驻：普通自动触发照常开",
-            RunCoordinator.SubmitAction(viaTrigger, 0, 0, null, RunSource.Trigger) == RunSubmission.Started);
-        Check("常驻：普通触发也会跑完", WaitFor(() => RunningActions.Count == 0, 3000));
+        AutomationRunner.Stop();
+        Check("停止热键：普通与常驻都停",
+            WaitFor(() => RunningActions.Count == 0 && ResidentActions.Count == 0, 5000));
 
         ActionDto triggered = Make("常驻触发", 100);
         triggered.Program!.Resident = true;

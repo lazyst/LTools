@@ -1,5 +1,3 @@
-using LTools.Features.Running;
-
 namespace LTools.Features;
 
 /// <summary>
@@ -11,7 +9,7 @@ namespace LTools.Features;
 /// 标志：并发之后「宏在动作步骤里回放」两边同时为真，keyup 会漏吞、把半截组合键漏给目标程序。
 /// </para>
 /// <para>
-/// 动作优先：只要有任何动作在跑就停动作（<c>AutomationRunner.Stop</c> 本身也会停宏回放）；
+/// 动作优先：只要有任何动作在跑（普通或常驻）就停动作（<c>AutomationRunner.Stop</c> 本身也会停宏回放）；
 /// 只有宏在回放时才单独停宏。见 <c>docs/runtime.md</c>。
 /// </para>
 /// </remarks>
@@ -31,7 +29,7 @@ internal static class StopKeyRouter
             return true;
         }
 
-        bool running = RunningActions.IsAny;
+        bool running = AutomationRunner.IsAnyRunning;
         if (!isDown || (!running && !MacroPlayer.IsPlaying)) return false;
         if (!MacroSettings.AreModifiersDown(MacroSettings.PlaybackStopModifiers)) return false;
 

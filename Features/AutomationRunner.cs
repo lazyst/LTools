@@ -31,6 +31,12 @@ internal static class AutomationRunner
     public static bool IsRunning => RunningActions.IsAny;
 
     /// <summary>
+    /// 是否有任何动作在跑（普通 + 常驻）。停止热键 / 「停止当前动作」用它：
+    /// 只有常驻在跑时也必须能停，否则无限运行的界面自动化没有应急出口。
+    /// </summary>
+    public static bool IsAnyRunning => RunningActions.IsAny || ResidentActions.IsAny;
+
+    /// <summary>
     /// 由 <see cref="ActionExecutor"/> 在**调用线程**（通常是 UI 线程）先调用：
     /// 清掉可能残留的 CapsLock 按下态，避免从 CapsLock 菜单启动后状态卡住。
     /// </summary>
@@ -76,17 +82,12 @@ internal static class AutomationRunner
     }
 
     /// <summary>
-    /// 停止普通运行（停止热键 / 宏回放停止 / 编辑器「停止」）：常驻动作不受影响，
-    /// 要停它用运行列表的每行「停止」或「全部停止」。
+    /// 停止全部运行（停止热键 / 宏回放停止 / 编辑器「停止」/ 托盘）：
+    /// 普通与常驻都停，常驻不能成为停止键的盲区。
     /// </summary>
-    public static void Stop() => Stop(includeResident: false);
-
-    /// <summary>停止全部（含常驻），给「停止全部动作」/ 退出这类明确操作。</summary>
-    public static void StopAll() => Stop(includeResident: true);
-
-    private static void Stop(bool includeResident)
+    public static void Stop()
     {
-        AppLog.Info("Flow", includeResident ? "收到停止全部请求" : "收到停止请求");
+        AppLog.Info("Flow", "收到停止请求");
 
         // 让用户看见「按了、正在等当前步骤返回」：不可取消的长调用（UIA / OCR / 大文件）
         // 只能等它自己收尾，光按停止没有任何视觉反馈会让人以为键没生效。
@@ -100,9 +101,7 @@ internal static class AutomationRunner
             AppLog.Debug("Flow", $"更新运行指示器失败：{ex.Message}");
         }
 
-        int stopped = includeResident
-            ? RunCoordinator.CancelAll(out int queued)
-            : RunCoordinator.CancelNormal(out queued);
+        int stopped = RunCoordinator.CancelAll(out int queued);
         MacroPlayer.Stop();   // 动作里的宏步骤也要停
 
         // 「按了要有反应」：实际停掉了东西才提示（重复按停止不刷屏）。
@@ -110,8 +109,6 @@ internal static class AutomationRunner
         {
             string text = stopped > 0 ? $"已停止 {stopped} 个" : "已停止";
             if (queued > 0) text += $" · 清空队列 {queued} 项";
-            if (!includeResident && ResidentActions.Count > 0)
-                text += " · 常驻动作未停（可在运行列表里停止）";
             ToastService.Show(text, "已停止", 2000, ToastKind.info, key: "run:stopped");
         }
     }
