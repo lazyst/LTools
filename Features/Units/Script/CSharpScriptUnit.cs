@@ -112,10 +112,12 @@ public sealed class CSharpScriptUnit : IStepUnit
         if (permission == "normal")
         {
             var services = new EngineScriptServices(ctx, tempDir: "");
+            // 脚本看到的 files/ 与解析 #r / #load 的基准必须是同一个目录。
+            string? filesDir = services.FilesDir;
             using ScriptHostClient client = ScriptHostClient.Start(
                 Guid.NewGuid().ToString("N"), services, ctx.Token);
             result = client.RunScript(
-                code, references, ctx.ResourceRoot, services.FilesDir, uiThread, timeoutMs,
+                code, references, filesDir, filesDir, uiThread, timeoutMs,
                 ctx.Scope, ctx.Token);
         }
         else

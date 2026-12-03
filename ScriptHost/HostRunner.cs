@@ -9,6 +9,7 @@ namespace LTools.ScriptHost;
 /// <summary>脚本变量表：宿主侧就是一份普通字典，收 / 发都走 JSON。</summary>
 internal sealed class DictionaryVariableStore : IScriptVariableStore
 {
+    private readonly object _gate = new();
     private readonly Dictionary<string, Value> _values;
 
     public DictionaryVariableStore(IReadOnlyDictionary<string, Value>? values)
@@ -18,13 +19,21 @@ internal sealed class DictionaryVariableStore : IScriptVariableStore
             : new Dictionary<string, Value>(values, StringComparer.OrdinalIgnoreCase);
     }
 
-    public bool TryGet(string name, out Value value) =>
-        _values.TryGetValue((name ?? "").Trim(), out value!);
+    public bool TryGet(string name, out Value value)
+    {
+        lock (_gate) return _values.TryGetValue((name ?? "").Trim(), out value!);
+    }
 
-    public void Set(string name, Value value) => _values[(name ?? "").Trim()] = value;
+    public void Set(string name, Value value)
+    {
+        lock (_gate) _values[(name ?? "").Trim()] = value;
+    }
 
-    public Dictionary<string, Value> Snapshot() =>
-        new(_values, StringComparer.OrdinalIgnoreCase);
+    /// <summary>快照；脚本超时后后台任务可能还在写，不能直接遍历同一份字典。</summary>
+    public Dictionary<string, Value> Snapshot()
+    {
+        lock (_gate) return new Dictionary<string, Value>(_values, StringComparer.OrdinalIgnoreCase);
+    }
 }
 
 /// <summary>脚本在宿主里能用到的能力：状态 / 日志走管道，子动作明确不支持。</summary>

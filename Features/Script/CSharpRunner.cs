@@ -53,7 +53,10 @@ internal static class CSharpRunner
             {
                 Code = code,
                 References = references ?? Array.Empty<string>(),
-                BaseDirectory = baseDirectory,
+                // 相对 #r / #load 按动作的 files/ 解析；没有显式资源根时也别落到程序安装目录。
+                BaseDirectory = string.IsNullOrWhiteSpace(baseDirectory)
+                    ? services.FilesDir
+                    : baseDirectory,
                 UiThread = uiThread,
                 TimeoutMs = timeoutMs,
                 Variables = new ScopeVariableStore(scope),
@@ -72,9 +75,44 @@ internal static class CSharpRunner
 
     internal static string CreateTempDirectory()
     {
-        string dir = Path.Combine(AppPaths.CacheDir, "script", "tmp", Guid.NewGuid().ToString("N"));
+        string root = Path.Combine(AppPaths.CacheDir, "script", "tmp");
+        Directory.CreateDirectory(root);
+        SweepOldTempDirectories(root);
+        string dir = Path.Combine(root, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         return dir;
+    }
+
+    private static int _sweptTempDirectories;
+
+    /// <summary>
+    /// 每个进程只扫一次：上次没删掉的脚本临时目录（文件被占）在这里按一天前的年龄回收，
+    /// 当次运行的目录还很新，不会被误删。
+    /// </summary>
+    private static void SweepOldTempDirectories(string root)
+    {
+        if (Interlocked.Exchange(ref _sweptTempDirectories, 1) != 0) return;
+
+        try
+        {
+            DateTime cutoff = DateTime.UtcNow.AddDays(-1);
+            foreach (string dir in Directory.EnumerateDirectories(root))
+            {
+                try
+                {
+                    if (Directory.GetLastWriteTimeUtc(dir) >= cutoff) continue;
+                    Directory.Delete(dir, recursive: true);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // 还被占着：下次进程启动再试。
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 根目录读不到就跳过，不影响脚本运行。
+        }
     }
 
     internal static void TryDeleteDirectory(string? dir)
@@ -86,7 +124,7 @@ internal static class CSharpRunner
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // 脚本可能还占着文件；留着让下次启动的清理扫掉，不把失败盖到动作结果上。
+            // 脚本可能还占着文件；留着让下次进程启动的清理扫掉，不把失败盖到动作结果上。
             AppLog.Warn("csharp", $"临时目录没删掉：{dir}（{ex.Message}）");
         }
     }
@@ -107,6 +145,7 @@ internal sealed class ScopeVariableStore : IScriptVariableStore
 /// <summary>没有 <see cref="StepContext"/> 时（自测 / 纯执行）的服务：状态在内存、不能调子动作。</summary>
 internal sealed class MemoryScriptServices : IScriptServices
 {
+    private readonly object _gate = new();
     private readonly Dictionary<string, Value> _state = new(StringComparer.OrdinalIgnoreCase);
 
     public MemoryScriptServices(string tempDir) => TempDir = tempDir;
@@ -117,12 +156,20 @@ internal sealed class MemoryScriptServices : IScriptServices
 
     public string TempDir { get; }
 
-    public bool TryGetState(string key, out Value value) =>
-        _state.TryGetValue((key ?? "").Trim(), out value!);
+    public bool TryGetState(string key, out Value value)
+    {
+        lock (_gate) return _state.TryGetValue((key ?? "").Trim(), out value!);
+    }
 
-    public void SetState(string key, Value value) => _state[(key ?? "").Trim()] = value;
+    public void SetState(string key, Value value)
+    {
+        lock (_gate) _state[(key ?? "").Trim()] = value;
+    }
 
-    public bool RemoveState(string key) => _state.Remove((key ?? "").Trim());
+    public bool RemoveState(string key)
+    {
+        lock (_gate) return _state.Remove((key ?? "").Trim());
+    }
 
     public void Log(string level, string message)
     {

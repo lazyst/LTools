@@ -74,7 +74,14 @@ internal static class ScriptExecutor
                 ScriptState<object?> state;
                 if (request.TimeoutMs > 0)
                 {
-                    if (!task.Wait(request.TimeoutMs, request.Token))
+                    try
+                    {
+                        // 用 WaitAsync 而不是 Wait：Wait 会把脚本自己的异常包成 AggregateException，
+                        // 停止 / flow.stop 这类控制信号就被吞成普通失败了。
+                        task.WaitAsync(TimeSpan.FromMilliseconds(request.TimeoutMs), request.Token)
+                            .GetAwaiter().GetResult();
+                    }
+                    catch (TimeoutException)
                     {
                         linked.Cancel();
                         return Timeout(request.TimeoutMs, host.Printed);
@@ -96,6 +103,16 @@ internal static class ScriptExecutor
                 Value = ScriptValues.ToValue(value),
                 Printed = host.Printed,
             };
+        }
+        catch (ActionAbortedException)
+        {
+            // ctx.Call 里的子动作按了停止：停止信号要交回引擎，不能记成脚本失败。
+            throw;
+        }
+        catch (StopSignal)
+        {
+            // 子动作里执行了 flow.stop：它本来就要结束整个动作。
+            throw;
         }
         catch (OperationCanceledException) when (request.Token.IsCancellationRequested)
         {
@@ -137,7 +154,8 @@ internal static class ScriptExecutor
 
         if (timeoutMs > 0)
         {
-            if (!task.Wait(timeoutMs, token)) throw new TimeoutException();
+            // 与 RunAsync 同理：Wait 会把脚本异常包成 AggregateException。
+            task.WaitAsync(TimeSpan.FromMilliseconds(timeoutMs), token).GetAwaiter().GetResult();
         }
 
         // GetAwaiter().GetResult() 会原样抛出脚本里的异常（不是 AggregateException）。

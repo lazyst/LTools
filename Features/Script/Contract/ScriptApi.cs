@@ -48,6 +48,7 @@ public sealed class CSharpHost
 {
     private readonly IScriptVariableStore _store;
     private readonly CancellationToken _token;
+    private readonly object _printGate = new();
     private readonly List<string> _printed = new();
 
     internal CSharpHost(IScriptVariableStore store, CancellationToken token)
@@ -78,7 +79,11 @@ public sealed class CSharpHost
         Set(name, Value.FromList(items.Select(Value.FromText)));
 
     /// <summary>往标准输出写一行（对应输出的 <c>stdout</c>）。</summary>
-    public void Print(string text) => _printed.Add(text ?? "");
+    public void Print(string text)
+    {
+        // 脚本里的 Task.WhenAll / Parallel 会并发写；List 本身不是线程安全的。
+        lock (_printGate) _printed.Add(text ?? "");
+    }
 
     /// <summary>
     /// 协作式停止点。Roslyn 不会强制中断纯 CPU 紧密循环，脚本里的长循环要自己调它；
@@ -86,7 +91,14 @@ public sealed class CSharpHost
     /// </summary>
     public void CheckStop() => _token.ThrowIfCancellationRequested();
 
-    internal IReadOnlyList<string> Printed => _printed;
+    internal IReadOnlyList<string> Printed
+    {
+        get
+        {
+            // 超时返回后脚本线程可能还在写（宿主模式异步跑），取一份快照，别把 List 直接暴露出去。
+            lock (_printGate) return _printed.ToArray();
+        }
+    }
 }
 
 /// <summary>
@@ -187,7 +199,13 @@ internal static class ScriptValues
         if (result is bool flag) return Value.FromBool(flag);
         if (result is sbyte or byte or short or ushort or int or uint or long or ulong
             or float or double or decimal)
-            return Value.FromNumber(Convert.ToDouble(result, CultureInfo.InvariantCulture));
+        {
+            double number = Convert.ToDouble(result, CultureInfo.InvariantCulture);
+            // NaN / ±Infinity 不是合法 JSON 数字；脚本返回值降级成文本，别让宿主回传时炸掉。
+            return double.IsFinite(number)
+                ? Value.FromNumber(number)
+                : Value.FromText(number.ToString(CultureInfo.InvariantCulture));
+        }
         if (result is JsonElement element) return ValueJsonConverter.FromElement(element);
         if (result is IDictionary<string, Value> valueMap) return Value.FromObject(valueMap);
 
@@ -290,7 +308,8 @@ internal static class ScriptValues
 
         foreach (PropertyInfo property in inputs.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance))
         {
-            if (!property.CanRead) continue;
+            // 索引器（List 的 Item、字典的 indexer）需要参数，按普通属性读会抛 TargetParameterCountException。
+            if (!property.CanRead || property.GetIndexParameters().Length > 0) continue;
             result[property.Name] = ToValue(property.GetValue(inputs));
         }
 

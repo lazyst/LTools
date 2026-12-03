@@ -25,8 +25,11 @@ public sealed class DotNetScriptUnit : IStepUnit
         ["normal"] = "普通权限（独立进程）",
     };
 
-    private static readonly Lazy<string?> DefaultSdkError = new(
-        () => ProbeSdk(null), LazyThreadSafetyMode.ExecutionAndPublication);
+    private const long SdkProbeCacheMs = 60_000;
+
+    private static readonly object SdkGate = new();
+    private static readonly Dictionary<string, (long At, string? Error)> SdkProbes =
+        new(StringComparer.OrdinalIgnoreCase);
 
     public UnitSpec Spec { get; } = new()
     {
@@ -93,9 +96,7 @@ public sealed class DotNetScriptUnit : IStepUnit
               ?? throw ActionErrors.Precondition(
                   "找不到 dotnet.exe：安装 .NET 10 SDK（https://dot.net），或在「dotnet 路径」里指定");
 
-        string? sdkError = string.Equals(dotnet, FindDotNet(), StringComparison.OrdinalIgnoreCase)
-            ? DefaultSdkError.Value
-            : ProbeSdk(dotnet);
+        string? sdkError = CachedSdkError(dotnet);
         if (sdkError != null) throw ActionErrors.Precondition(sdkError);
 
         int timeoutMs = args.Has("timeoutMs")
@@ -232,6 +233,25 @@ public sealed class DotNetScriptUnit : IStepUnit
         return File.Exists(candidate) ? candidate : null;
     }
 
+    /// <summary>
+    /// 探测结果短时缓存：默认路径不必每次运行都跑一遍 <c>dotnet --list-sdks</c>，
+    /// 但探测失败（超时 / 环境刚变）也不能被永久记住，过一分钟重试。
+    /// </summary>
+    private static string? CachedSdkError(string dotnet)
+    {
+        long now = Environment.TickCount64;
+        lock (SdkGate)
+        {
+            if (SdkProbes.TryGetValue(dotnet, out (long At, string? Error) cached)
+                && now - cached.At < SdkProbeCacheMs)
+                return cached.Error;
+        }
+
+        string? error = ProbeSdk(dotnet);
+        lock (SdkGate) SdkProbes[dotnet] = (Environment.TickCount64, error);
+        return error;
+    }
+
     /// <summary>只接受带 10.x SDK 的安装：net10.0 的文件应用需要对应 SDK。</summary>
     private static string? ProbeSdk(string? dotnet)
     {
@@ -273,6 +293,7 @@ public sealed class DotNetScriptUnit : IStepUnit
         string raw = text ?? "";
         var current = new StringBuilder();
         bool quoted = false;
+        bool started = false;
 
         for (int i = 0; i < raw.Length; i++)
         {
@@ -280,24 +301,27 @@ public sealed class DotNetScriptUnit : IStepUnit
             if (c == '"')
             {
                 quoted = !quoted;
+                started = true;   // 空引号 "" 也是一个参数
                 continue;
             }
 
             if (!quoted && char.IsWhiteSpace(c))
             {
-                if (current.Length > 0)
+                if (started)
                 {
                     result.Add(current.ToString());
                     current.Clear();
+                    started = false;
                 }
 
                 continue;
             }
 
             current.Append(c);
+            started = true;
         }
 
-        if (current.Length > 0) result.Add(current.ToString());
+        if (started) result.Add(current.ToString());
         return result;
     }
 }

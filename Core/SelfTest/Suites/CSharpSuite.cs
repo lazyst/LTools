@@ -23,6 +23,11 @@ internal static class CSharpSuite
         cases.Add(new("csharp", "语法检查：合法 / 非法 / 不执行脚本", CheckSyntax));
         cases.Add(new("csharp", "引用：Http / WPF / #r / 缺失 / NuGet", References));
         cases.Add(new("csharp", "内存编译缓存命中", CompileCache));
+        cases.Add(new("csharp", "编译缓存按资源根区分与 #load 失效", CacheScope));
+        cases.Add(new("csharp", "ctx.Call 输入对象不因索引器报错", CallInputs));
+        cases.Add(new("csharp", "ctx.Call 里的停止信号向上传播", CallStop));
+        cases.Add(new("csharp", "vars.Print 并发写不丢行", PrintThreadSafe));
+        cases.Add(new("csharp", "启动阶段取消按已停止处理", HostStartCancel));
         cases.Add(new("csharp", "返回值与类型保真", ReturnValues));
         cases.Add(new("csharp", "await 与 Task 返回值", AsyncValues));
         cases.Add(new("csharp", "变量读写按类型保真", Variables));
@@ -90,6 +95,11 @@ internal static class CSharpSuite
         Check.Equal(ValueKind.list, Run("new[] { 1, 2, 3 }").Value.Kind, "数组 → 列表");
         Check.Equal(3, Run("new[] { 1, 2, 3 }").Value.Items.Count, "列表项数");
         Check.Equal(ValueKind.@bool, Run("true").Value.Kind, "布尔返回值保真");
+        Check.True(double.IsNaN(Run("return double.NaN;").Value.AsNumber()),
+            "NaN 结果不炸（宿主回传要能写 JSON）");
+        string nanJson = System.Text.Json.JsonSerializer.Serialize(
+            Value.FromNumber(double.NaN), ScriptValues.Json);
+        Check.Contains(nanJson, "NaN", "NaN 值能写成 JSON 而不是抛异常");
     }
 
     private static void Variables()
@@ -135,6 +145,145 @@ internal static class CSharpSuite
         Run("return 11;");
         Run("return 11;");
         Check.Equal(1, ScriptCompiler.CompileCount, "同一段代码第二次运行不应再编译");
+    }
+
+    private static void CacheScope()
+    {
+        // 不同动作的 files/ 里可能有同名 DLL；只按代码 + 相对路径作键会把脚本编译到别的目录上。
+        ScriptCompiler.ResetCacheForTests();
+        string rootA = TempDir("cache-a");
+        string rootB = TempDir("cache-b");
+        try
+        {
+            string dll = typeof(Console).Assembly.Location;
+            File.Copy(dll, Path.Combine(rootA, "lib.dll"));
+            File.Copy(dll, Path.Combine(rootB, "lib.dll"));
+
+            const string code = "#r \"lib.dll\"\nreturn 1;";
+            Check.Equal(1d, RunIn(code, rootA).Value.AsNumber(), "资源根 A 内解析 #r");
+            Check.Equal(1d, RunIn(code, rootB).Value.AsNumber(), "资源根 B 内解析 #r");
+            Check.Equal(2, ScriptCompiler.CompileCount, "不同资源根不能共用编译缓存");
+        }
+        finally
+        {
+            TryDelete(rootA);
+            TryDelete(rootB);
+        }
+
+        // #load 的文件内容不在缓存键里：改了被加载文件必须重新编译，不能拿旧代码。
+        ScriptCompiler.ResetCacheForTests();
+        string root = TempDir("load");
+        try
+        {
+            string part = Path.Combine(root, "part.csx");
+            File.WriteAllText(part, "var v = 1;");
+            const string code = "#load \"part.csx\"\nreturn v;";
+            Check.Equal(1d, RunIn(code, root).Value.AsNumber(), "#load 初值");
+            File.WriteAllText(part, "var v = 2;");
+            Check.Equal(2d, RunIn(code, root).Value.AsNumber(), "#load 文件改动后不能命中旧缓存");
+        }
+        finally
+        {
+            TryDelete(root);
+        }
+    }
+
+    private static void CallInputs()
+    {
+        bool ok = true;
+        try
+        {
+            // List 有索引器 Item；以前会被当普通属性读，抛 TargetParameterCountException。
+            ScriptValues.ToValueMap(new List<int> { 1, 2 });
+            ScriptValues.ToValueMap(new { who = "x" });
+        }
+        catch (Exception)
+        {
+            ok = false;
+        }
+
+        Check.True(ok, "ctx.Call 的输入对象不能因为索引器抛异常");
+        Check.Equal("x", ScriptValues.ToValueMap(new { who = "x" })["who"].AsText(),
+            "匿名对象成员照常转换");
+    }
+
+    private static void CallStop()
+    {
+        var program = new ActionProgram { Id = "selftest" };
+        var sub = new SubActionDef { Id = "stop", Name = "stop" };
+        sub.Steps.Add(new Step { Unit = "flow.stop" });
+        program.SubActions.Add(sub);
+
+        bool stopped = false;
+        try
+        {
+            new CSharpScriptUnit().Execute(Context(new VariableScope(), program), Args(
+                ("permission", "inherit"),
+                ("code", "ctx.Call(\"stop\", null); return 1;")));
+        }
+        catch (StopSignal)
+        {
+            stopped = true;
+        }
+        catch (Exception ex)
+        {
+            Check.Fail("ctx.Call 停止信号", ex.ToString());
+        }
+
+        Check.True(stopped, "子动作里的 flow.stop 不能被当成脚本失败");
+    }
+
+    private static void PrintThreadSafe()
+    {
+        var host = new CSharpHost(new ScopeVariableStore(new VariableScope()), default);
+        Parallel.For(0, 500, i => host.Print(i.ToString()));
+        Check.Equal(500, host.Printed.Count, "并发 Print 不丢行");
+    }
+
+    private static void HostStartCancel()
+    {
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        bool aborted = false;
+        try
+        {
+            using ScriptHostClient client = ScriptHostClient.Start(
+                Guid.NewGuid().ToString("N"), null, cts.Token, deElevate: false);
+        }
+        catch (ActionAbortedException)
+        {
+            aborted = true;
+        }
+        catch (Exception ex)
+        {
+            Check.Fail("启动阶段取消", ex.ToString());
+        }
+
+        Check.True(aborted, "启动前按停止要按「已停止」处理，不能拉起宿主也不能记成失败");
+    }
+
+    private static CSharpRunResult RunIn(string code, string baseDir) =>
+        CSharpRunner.Run(code, new VariableScope(), 0, default, null, baseDir);
+
+    private static string TempDir(string name)
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "ltools-selftest-script",
+            name + "-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(dir);
+        return dir;
+    }
+
+    private static void TryDelete(string dir)
+    {
+        try
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+        catch
+        {
+            // 自测临时目录：删不掉就留着。
+        }
     }
 
     private static void AsyncValues()
@@ -302,6 +451,10 @@ internal static class CSharpSuite
         Check.Equal("hello world", args[1], "引号里的空格保留");
         Check.Equal("plain", args[2], "普通参数");
         Check.Equal(0, DotNetScriptUnit.SplitArguments("   ").Count, "空白 = 无参数");
+
+        List<string> empty = DotNetScriptUnit.SplitArguments("\"\" a");
+        Check.Equal(2, empty.Count, "空引号参数保留");
+        Check.Equal("", empty[0], "空引号参数是空串");
     }
 
     private static void Formatting()
@@ -368,6 +521,13 @@ internal static class CSharpSuite
             CodeCheckKind.csharpFile,
             "#:property TargetFramework=net10.0-windows\n#:package Foo@1.2.3\nreturn 1;");
         Check.True(result.Ok, "#: 指令不应让 Roslyn 语法检查失败：" + result.Message);
+
+        // 真正用到包里的类型时 Roslyn 没有那份引用，不能硬报「找不到命名空间」。
+        ScriptCheckResult packaged = CodeCheck.Run(
+            CodeCheckKind.csharpFile,
+            "#:package Newtonsoft.Json@13.0.3\nusing Newtonsoft.Json;\nreturn JsonConvert.SerializeObject(1);");
+        Check.True(packaged.Ok, "带 #:package 的文件应用不应被 Roslyn 误报：" + packaged.Message);
+        Check.Contains(packaged.Message, "#:package", "说明为什么跳过检查");
     }
 
     private static void SubActionCall()

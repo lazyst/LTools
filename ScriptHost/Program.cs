@@ -15,6 +15,7 @@ internal static class Program
             HostOptions? options = HostOptions.Parse(args);
             if (options == null) return 2;
 
+            if (options.ParentPid is int parent) ParentWatchdog.Start(parent);
             using var connection = new HostConnection(options.Pipe);
             return new HostRunner(connection, options.Token).Run();
         }
@@ -44,10 +45,14 @@ internal sealed class HostOptions
 
     public required string Token { get; init; }
 
+    /// <summary>父进程 PID：Job Object 不可用时用它兜底，父进程没了就退出。</summary>
+    public int? ParentPid { get; init; }
+
     public static HostOptions? Parse(string[] args)
     {
         string? pipe = null;
         string? token = null;
+        int? parent = null;
         for (int i = 0; i < args.Length; i++)
         {
             switch (args[i])
@@ -58,14 +63,56 @@ internal sealed class HostOptions
                 case "--token" when i + 1 < args.Length:
                     token = args[++i];
                     break;
-                case "--parent":
-                    i++;
+                case "--parent" when i + 1 < args.Length:
+                    if (int.TryParse(args[++i], out int pid) && pid > 0) parent = pid;
                     break;
             }
         }
 
         return string.IsNullOrWhiteSpace(pipe) || string.IsNullOrWhiteSpace(token)
             ? null
-            : new HostOptions { Pipe = pipe, Token = token };
+            : new HostOptions { Pipe = pipe, Token = token, ParentPid = parent };
+    }
+}
+
+/// <summary>
+/// 父进程看门狗：Job Object 建不起来时（例如 LTools 已经在别的 Job 里），
+/// 宿主仍要保证父进程退出后自己跟着退出，不能留下跑着脚本的孤儿。
+/// </summary>
+internal static class ParentWatchdog
+{
+    public static void Start(int parentPid)
+    {
+        var thread = new Thread(() =>
+        {
+            while (true)
+            {
+                Thread.Sleep(1_000);
+                if (!IsAlive(parentPid)) Environment.Exit(0);
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "ScriptHost parent watchdog",
+        };
+        thread.Start();
+    }
+
+    private static bool IsAlive(int pid)
+    {
+        try
+        {
+            using var process = System.Diagnostics.Process.GetProcessById(pid);
+            return !process.HasExited;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+        catch
+        {
+            // 拿不到状态（权限 / 进程正在退出）：先不当成死亡，避免误杀。
+            return true;
+        }
     }
 }

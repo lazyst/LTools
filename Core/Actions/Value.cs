@@ -301,7 +301,11 @@ public sealed class ValueJsonConverter : JsonConverter<Value>
                 writer.WriteStringValue(value.AsText());
                 break;
             case ValueKind.number:
-                writer.WriteNumberValue(value.NumberValue);
+                double number = value.NumberValue;
+                // Utf8JsonWriter 不接受 NaN / ±Infinity（写数字直接抛）；写成文本，
+                // 至少能落盘 / 回传，读回来按文本解析仍是同一个数。
+                if (double.IsFinite(number)) writer.WriteNumberValue(number);
+                else writer.WriteStringValue(number.ToString(CultureInfo.InvariantCulture));
                 break;
             case ValueKind.@bool:
                 writer.WriteBooleanValue(value.BoolValue);

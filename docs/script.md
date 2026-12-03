@@ -58,11 +58,15 @@ C# 脚本有两个动作单元：`script.csharp`（脚本层，默认在 LTools 
 - **不支持进程内 NuGet**：`#r "nuget:..."` 会明确报错。需要 NuGet 用 `script.dotnet`。
 
 语法检查（编辑器里的「检查语法」）与运行使用同一套引用与资源根，不会出现「检查报错、运行正常」。
+两个例外：引用行里的 `${变量}` 在运行期才求值，检查时会跳过这些行；
+带 `#:package` / `#:project` / `#:sdk` 的文件应用由 dotnet 解析引用，检查按钮直接跳过 Roslyn。
 
 ## 4.1 编译缓存
 
-- 进程内 LRU（32 条）：键 = 代码 hash + 引用路径 / mtime / 长度 + 默认导入 + LTools 版本。
-- 只缓存**编译成功**的脚本；失败不缓存。
+- 进程内 LRU（32 条）：键 = 代码 + 资源根 + 引用 DLL 的路径 / mtime / 长度 + LTools 版本。
+  资源根也在键里：不同动作的 `files/` 可能有同名 DLL，不能共用一份编译结果。
+- 编译诊断随脚本一起缓存；改代码 / 换资源根 / DLL 更新后键就变，下一次重新编译。
+- 带 `#load` 的脚本不缓存：被加载文件的内容不在键里，缓存会拿到旧代码。
 - 实测：冷编译约 0.3–1.4 秒（首次 JIT 偏高），缓存命中后约 1–2 毫秒（`--selftest --filter 编译耗时` 会打印）。
 - **不落磁盘**：磁盘缓存只在进程重启后的第一次省一次编译，却要自己 emit / 加载 / 处理集合与版本失效，
   收益与风险不成比例。进程内缓存已经覆盖循环、界面事件这类重复运行。
@@ -85,6 +89,7 @@ C# 脚本有两个动作单元：`script.csharp`（脚本层，默认在 LTools 
   **不会静默回退到提权**。
 - 命名管道由宿主创建（普通权限），父进程连接；`PipeOptions.CurrentUserOnly` + 随机 token 握手。
 - 宿主挂在 Job Object 上（`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`）：LTools 退出时不会留下孤儿进程。
+  Job Object 建不起来时（LTools 本身已在别的 Job 里），宿主还有一条父进程看门狗兜底。
 - 宿主临时目录：`%TEMP%/LTools/script/<runId>`；脚本结束 / 进程退出时删除。
 - 宿主与主程序共享 `Features/Script/Contract/` 的源码（`Value`、`CSharpHost`、`CSharpContext`、
   `ScriptCompiler`、`ScriptExecutor`），两边脚本写法一致。

@@ -74,6 +74,10 @@ internal sealed class ScriptHostClient : IDisposable
     public static ScriptHostClient Start(
         string token, IScriptServices? services, CancellationToken cancellation, bool deElevate = true)
     {
+        // 启动前就按了停止：不要再拉起一个宿主进程。
+        if (cancellation.IsCancellationRequested)
+            throw new ActionAbortedException("已停止", userCancelled: true);
+
         string hostPath = ResolveHostPath();
         if (!File.Exists(hostPath))
             throw ActionErrors.Precondition(
@@ -148,13 +152,26 @@ internal sealed class ScriptHostClient : IDisposable
         {
             try
             {
-                pipe.Connect(HelloTimeoutMs);
+                // 用异步版本：启动阶段按停止不用等满 30 秒。
+                pipe.ConnectAsync(HelloTimeoutMs, cancellation).GetAwaiter().GetResult();
             }
             catch (TimeoutException)
             {
                 string detail = client.ProcessDetail();
                 client.Dispose();
                 throw ActionErrors.Precondition("脚本宿主没有在 30 秒内连上来" + detail);
+            }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+            {
+                client.Dispose();
+                throw new ActionAbortedException("已停止", userCancelled: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                // 管道没建起来（宿主启动失败 / 本地安全策略拦下）：给一句可读的前置条件错误。
+                string detail = client.ProcessDetail();
+                client.Dispose();
+                throw ActionErrors.Precondition($"连接脚本宿主失败：{ex.Message}{detail}");
             }
 
             client.BeginReading();
@@ -316,6 +333,10 @@ internal sealed class ScriptHostClient : IDisposable
                 throw ActionErrors.Precondition("脚本宿主握手超时");
             hello = _hello.Task.GetAwaiter().GetResult();
         }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            throw new ActionAbortedException("已停止", userCancelled: true);
+        }
         catch (AggregateException ex)
         {
             throw ActionErrors.Precondition($"脚本宿主握手失败：{ex.GetBaseException().Message}");
@@ -403,46 +424,27 @@ internal sealed class ScriptHostClient : IDisposable
         {
             while (!_session.IsCancellationRequested)
             {
-                ScriptMessage? message = ScriptProtocol.Read(_reader);
+                ScriptMessage? message;
+                try
+                {
+                    message = ScriptProtocol.Read(_reader);
+                }
+                catch (System.Text.Json.JsonException ex)
+                {
+                    AppLog.Warn("Script", $"脚本宿主发来的消息不是合法 JSON：{ex.Message}");
+                    break;
+                }
+
                 if (message == null) break;
 
-                switch (message.kind)
+                try
                 {
-                    case "hello":
-                        _hello.TrySetResult(message);
-                        break;
-
-                    case "log":
-                        _services?.Log(message.level ?? "info", message.message ?? "");
-                        break;
-
-                    case "state.get":
-                        AnswerState(message, () =>
-                        {
-                            Value stateValue = Value.Empty;
-                            bool found = _services != null
-                                         && _services.TryGetState(message.key ?? "", out stateValue);
-                            return (found, stateValue);
-                        });
-                        break;
-
-                    case "state.set":
-                        _services?.SetState(message.key ?? "", message.value ?? Value.Empty);
-                        AnswerState(message, () => (true, Value.Empty));
-                        break;
-
-                    case "state.remove":
-                        bool removed = _services?.RemoveState(message.key ?? "") == true;
-                        AnswerState(message, () => (removed, Value.Empty));
-                        break;
-
-                    case "result":
-                        _scriptResult.TrySetResult(message);
-                        break;
-
-                    case "process-result":
-                        _processResult.TrySetResult(message);
-                        break;
+                    Handle(message);
+                }
+                catch (Exception ex)
+                {
+                    // 单条消息处理失败不能把整条会话带走：等待方要收到明确的失败，而不是干等到超时。
+                    AppLog.Warn("Script", $"处理脚本宿主消息失败（{message.kind}）：{ex.Message}");
                 }
             }
         }
@@ -455,6 +457,52 @@ internal sealed class ScriptHostClient : IDisposable
             _hello.TrySetException(new ActionException("脚本宿主没有发握手就退出了"));
             _scriptResult.TrySetException(new ActionException("脚本宿主意外退出"));
             _processResult.TrySetException(new ActionException("脚本宿主意外退出"));
+        }
+    }
+
+    private void Handle(ScriptMessage message)
+    {
+        switch (message.kind)
+        {
+            case "hello":
+                _hello.TrySetResult(message);
+                break;
+
+            case "log":
+                _services?.Log(message.level ?? "info", message.message ?? "");
+                break;
+
+            case "state.get":
+                AnswerState(message, () =>
+                {
+                    Value stateValue = Value.Empty;
+                    bool found = _services != null
+                                 && _services.TryGetState(message.key ?? "", out stateValue);
+                    return (found, stateValue);
+                });
+                break;
+
+            case "state.set":
+                // 写失败也要回 state.result（带 error），否则脚本会一直等到它的 15 秒超时。
+                AnswerState(message, () =>
+                {
+                    _services?.SetState(message.key ?? "", message.value ?? Value.Empty);
+                    return (true, Value.Empty);
+                });
+                break;
+
+            case "state.remove":
+                AnswerState(message, () =>
+                    (_services?.RemoveState(message.key ?? "") == true, Value.Empty));
+                break;
+
+            case "result":
+                _scriptResult.TrySetResult(message);
+                break;
+
+            case "process-result":
+                _processResult.TrySetResult(message);
+                break;
         }
     }
 

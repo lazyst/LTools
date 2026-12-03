@@ -27,8 +27,11 @@ internal static class ScriptThread
         Exception? error = null;
         bool completed = false;
 
-        using var ready = new ManualResetEventSlim(false);
-        using var finished = new ManualResetEventSlim(false);
+        // 不用 using：超时返回时脚本线程可能还活着（长 CPU 循环 / 卡在弹出窗口），
+        // 它稍后仍会 Set / Dispose 这些事件；提前释放会让它在 Dispatcher 回调里抛
+        // ObjectDisposedException，被当成未处理异常结束整个进程。
+        var ready = new ManualResetEventSlim(false);
+        var finished = new ManualResetEventSlim(false);
         Dispatcher? dispatcher = null;
 
         var thread = new Thread(() =>
@@ -68,28 +71,40 @@ internal static class ScriptThread
 
         try
         {
-            bool done = finished.Wait(
-                timeoutMs > 0 ? timeoutMs : Timeout.Infinite, token);
-            if (!done)
+            try
+            {
+                bool done = finished.Wait(
+                    timeoutMs > 0 ? timeoutMs : Timeout.Infinite, token);
+                if (!done)
+                {
+                    Shutdown(dispatcher);
+                    thread.Join(500);
+                    return token.IsCancellationRequested
+                        ? new ScriptThreadResult<T>(default, null, false, true)
+                        : new ScriptThreadResult<T>(default, null, true, false);
+                }
+            }
+            catch (OperationCanceledException)
             {
                 Shutdown(dispatcher);
                 thread.Join(500);
-                return token.IsCancellationRequested
-                    ? new ScriptThreadResult<T>(default, null, false, true)
-                    : new ScriptThreadResult<T>(default, null, true, false);
+                return new ScriptThreadResult<T>(default, null, false, true);
+            }
+
+            thread.Join(2000);
+            return completed
+                ? new ScriptThreadResult<T>(result, error, false, false)
+                : new ScriptThreadResult<T>(default, error, true, false);
+        }
+        finally
+        {
+            // 线程已经结束时才释放；还活着就交给 GC（它会在线程退出后自然回收）。
+            if (!thread.IsAlive)
+            {
+                ready.Dispose();
+                finished.Dispose();
             }
         }
-        catch (OperationCanceledException)
-        {
-            Shutdown(dispatcher);
-            thread.Join(500);
-            return new ScriptThreadResult<T>(default, null, false, true);
-        }
-
-        thread.Join(2000);
-        return completed
-            ? new ScriptThreadResult<T>(result, error, false, false)
-            : new ScriptThreadResult<T>(default, error, true, false);
     }
 
     private static void Shutdown(Dispatcher? dispatcher)

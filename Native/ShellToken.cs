@@ -56,53 +56,61 @@ internal static class ShellToken
         process = default;
         if (!File.Exists(path)) return false;
 
-        int session = Process.GetCurrentProcess().SessionId;
-
-        foreach (Process shell in Process.GetProcessesByName("explorer"))
+        try
         {
-            if (shell.SessionId != session) continue;
+            using Process current = Process.GetCurrentProcess();
+            int session = current.SessionId;
 
-            IntPtr processHandle = IntPtr.Zero;
-            IntPtr token = IntPtr.Zero;
-            IntPtr primary = IntPtr.Zero;
-            try
+            foreach (Process shell in Process.GetProcessesByName("explorer"))
             {
-                processHandle = OpenProcess(ProcessQueryLimitedInformation, false, shell.Id);
-                if (processHandle == IntPtr.Zero) continue;
+                if (shell.SessionId != session) continue;
 
-                if (!OpenProcessToken(processHandle, TokenQuery | TokenDuplicate, out token)) continue;
-
-                // 用户可能「以管理员身份」跑过 Explorer（罕见）：那个令牌是提权的，拿它启动的助手
-                // 照样收不到拖放。跳过它，找下一个普通权限的 Explorer。
-                if (IsElevated(token)) continue;
-
-                if (!DuplicateTokenEx(token, TokenAllAccess, IntPtr.Zero, SecurityImpersonation, TokenPrimary, out primary)) continue;
-
-                var startup = new STARTUPINFO { cb = Marshal.SizeOf<STARTUPINFO>() };
-                string commandLine = Quote(path);
-                if (!string.IsNullOrWhiteSpace(arguments)) commandLine += " " + arguments;
-                string workdir = workDirectory ?? Path.GetDirectoryName(path) ?? "";
-
-                if (!CreateProcessWithTokenW(primary, 0, null, commandLine, CreateUnicodeEnvironment,
-                        IntPtr.Zero, workdir, ref startup, out PROCESS_INFORMATION info))
+                IntPtr processHandle = IntPtr.Zero;
+                IntPtr token = IntPtr.Zero;
+                IntPtr primary = IntPtr.Zero;
+                try
                 {
-                    continue;
-                }
+                    processHandle = OpenProcess(ProcessQueryLimitedInformation, false, shell.Id);
+                    if (processHandle == IntPtr.Zero) continue;
 
-                process = new ShellProcess(info.dwProcessId, info.hProcess, info.hThread);
-                return true;
+                    if (!OpenProcessToken(processHandle, TokenQuery | TokenDuplicate, out token)) continue;
+
+                    // 用户可能「以管理员身份」跑过 Explorer（罕见）：那个令牌是提权的，拿它启动的助手
+                    // 照样收不到拖放。跳过它，找下一个普通权限的 Explorer。
+                    if (IsElevated(token)) continue;
+
+                    if (!DuplicateTokenEx(token, TokenAllAccess, IntPtr.Zero, SecurityImpersonation, TokenPrimary, out primary)) continue;
+
+                    var startup = new STARTUPINFO { cb = Marshal.SizeOf<STARTUPINFO>() };
+                    string commandLine = Quote(path);
+                    if (!string.IsNullOrWhiteSpace(arguments)) commandLine += " " + arguments;
+                    string workdir = workDirectory ?? Path.GetDirectoryName(path) ?? "";
+
+                    if (!CreateProcessWithTokenW(primary, 0, null, commandLine, CreateUnicodeEnvironment,
+                            IntPtr.Zero, workdir, ref startup, out PROCESS_INFORMATION info))
+                    {
+                        continue;
+                    }
+
+                    process = new ShellProcess(info.dwProcessId, info.hProcess, info.hThread);
+                    return true;
+                }
+                catch
+                {
+                    // 换下一个 Explorer 试
+                }
+                finally
+                {
+                    if (primary != IntPtr.Zero) CloseHandle(primary);
+                    if (token != IntPtr.Zero) CloseHandle(token);
+                    if (processHandle != IntPtr.Zero) CloseHandle(processHandle);
+                    shell.Dispose();
+                }
             }
-            catch
-            {
-                // 换下一个 Explorer 试
-            }
-            finally
-            {
-                if (primary != IntPtr.Zero) CloseHandle(primary);
-                if (token != IntPtr.Zero) CloseHandle(token);
-                if (processHandle != IntPtr.Zero) CloseHandle(processHandle);
-                shell.Dispose();
-            }
+        }
+        catch
+        {
+            // 进程枚举 / 令牌查询本身失败：按「找不到可用的普通权限 Explorer」处理。
         }
 
         return false;

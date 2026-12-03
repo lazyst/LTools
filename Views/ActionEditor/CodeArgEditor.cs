@@ -67,7 +67,12 @@ internal sealed class CodeArgEditor : IArgEditor
                 string text = editor.Text;
                 try
                 {
-                    string references = context.StepArg?.Invoke("references")?.Literal.AsText() ?? "";
+                    // 引用里的 ${…} 运行期才求值，编辑器拿不到真实路径：这些行不参与检查，
+                    // 否则一个合法的动态引用会被误报成「引用不存在」。
+                    string references = string.Join("\n",
+                        (context.StepArg?.Invoke("references")?.Literal.AsText() ?? "")
+                        .Split('\n')
+                        .Where(line => !line.Contains("${", StringComparison.Ordinal)));
                     bool uiThread = string.Equals(
                         context.StepArg?.Invoke("thread")?.Literal.AsText(), "ui",
                         StringComparison.OrdinalIgnoreCase);

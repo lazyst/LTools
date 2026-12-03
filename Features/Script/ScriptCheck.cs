@@ -167,9 +167,12 @@ internal static class CodeCheck
         CodeCheckKind.csharp => Wrap(CSharpRunner.Check(
             code, ScriptCompiler.ParseReferences(options.References), options.BaseDirectory,
             options.UiThread)),
-        CodeCheckKind.csharpFile => Wrap(CSharpRunner.Check(
-            StripFileAppDirectives(code), ScriptCompiler.ParseReferences(options.References),
-            options.BaseDirectory)),
+        CodeCheckKind.csharpFile => HasExternalFileAppReference(code)
+            ? new ScriptCheckResult(true,
+                "文件应用带 #:package / #:project / #:sdk：这些引用由 dotnet 解析，这里跳过 Roslyn 检查")
+            : Wrap(CSharpRunner.Check(
+                StripFileAppDirectives(code), ScriptCompiler.ParseReferences(options.References),
+                options.BaseDirectory)),
         CodeCheckKind.python => ScriptCheck.Python(code),
         CodeCheckKind.powershell => ScriptCheck.PowerShell(code),
         _ => ScriptCheckResult.Pass,
@@ -179,6 +182,19 @@ internal static class CodeCheck
     private static string StripFileAppDirectives(string code) =>
         string.Join("\n", (code ?? "").Split('\n')
             .Select(line => line.TrimStart().StartsWith("#:", StringComparison.Ordinal) ? "" : line));
+
+    /// <summary>
+    /// 带包 / 项目 / 自定义 SDK 指令的文件应用：Roslyn 检查时没有这些引用，硬查只会误报
+    /// 「找不到命名空间」，这类文件交给 dotnet 自己编译。
+    /// </summary>
+    private static bool HasExternalFileAppReference(string code) =>
+        (code ?? "").Split('\n').Any(line =>
+        {
+            string text = line.TrimStart();
+            return text.StartsWith("#:package", StringComparison.Ordinal)
+                   || text.StartsWith("#:project", StringComparison.Ordinal)
+                   || text.StartsWith("#:sdk", StringComparison.Ordinal);
+        });
 
     private static ScriptCheckResult Wrap(AhkCheckResult result) =>
         new(result.Ok, result.Ok ? "语法没问题" : result.Message);

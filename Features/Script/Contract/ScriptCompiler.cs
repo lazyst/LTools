@@ -43,6 +43,10 @@ internal sealed class ScriptCompileOptions
 /// <c>#r</c> 由 Roslyn 的 <see cref="ScriptMetadataResolver"/> 按动作资源根解析；显式引用列表
 /// 在这里先校验存在性，路径不存在要报「引用不存在」而不是让 Roslyn 丢一句英文错误。
 /// </para>
+/// <para>
+/// 编译缓存按「代码 + 资源根 + 引用 DLL 的路径 / 修改时间 / 长度」区分；带 <c>#load</c> 的脚本
+/// 不缓存（被加载文件的内容不在键里）。
+/// </para>
 /// </remarks>
 internal static class ScriptCompiler
 {
@@ -55,8 +59,14 @@ internal static class ScriptCompiler
         "System.Threading", "System.Threading.Tasks", "LTools.Core.Actions",
     };
 
+    private const int MaxCachedReferences = 64;
+
     private static readonly Regex ReferenceDirective = new(
         @"^\s*#r\s+""(?<path>[^""]+)""", RegexOptions.Multiline | RegexOptions.Compiled);
+
+    /// <summary><c>#load</c> 进来的文件内容不在缓存键里，这种脚本一律不缓存。</summary>
+    private static readonly Regex LoadDirective = new(
+        @"^\s*#load\s+""", RegexOptions.Multiline | RegexOptions.Compiled);
 
     private static readonly object CacheGate = new();
     private static readonly Dictionary<string, Script<object?>> ScriptCache = new(StringComparer.Ordinal);
@@ -156,20 +166,30 @@ internal static class ScriptCompiler
     /// <summary>取（或编译并缓存）脚本；返回的 Script 可重复执行。</summary>
     public static Script<object?> GetOrCreate(ScriptCompileOptions request, out bool cacheHit)
     {
-        string key = CacheKey(request);
-        lock (CacheGate)
+        string baseDir = BaseDirectoryOf(request.BaseDirectory);
+        List<string> paths = ResolvePaths(request, baseDir);
+
+        // #load 的文件内容不在键里（改了文件也还是同一个键），所以带 #load 的脚本不缓存。
+        bool cacheable = !LoadDirective.IsMatch(request.Code ?? "");
+        string key = cacheable ? CacheKey(request, baseDir, paths) : "";
+
+        if (cacheable)
         {
-            if (ScriptCache.TryGetValue(key, out Script<object?>? cached))
+            lock (CacheGate)
             {
-                Touch(key);
-                cacheHit = true;
-                return cached;
+                if (ScriptCache.TryGetValue(key, out Script<object?>? cached))
+                {
+                    Touch(key);
+                    cacheHit = true;
+                    return cached;
+                }
             }
         }
 
         cacheHit = false;
         Interlocked.Increment(ref _compileCount);
-        Script<object?> script = Create(request);
+        Script<object?> script = Create(request, baseDir, paths);
+        if (!cacheable) return script;
 
         lock (CacheGate)
         {
@@ -194,11 +214,13 @@ internal static class ScriptCompiler
 
     private static Script<object?> Create(ScriptCompileOptions request)
     {
-        string baseDir = string.IsNullOrWhiteSpace(request.BaseDirectory)
-            ? AppContext.BaseDirectory
-            : Path.GetFullPath(request.BaseDirectory);
+        string baseDir = BaseDirectoryOf(request.BaseDirectory);
+        return Create(request, baseDir, ResolvePaths(request, baseDir));
+    }
 
-        List<string> paths = ResolvePaths(request, baseDir);
+    private static Script<object?> Create(
+        ScriptCompileOptions request, string baseDir, IReadOnlyList<string> paths)
+    {
         MetadataReference[] references = paths
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Select(CreateReference)
@@ -212,6 +234,19 @@ internal static class ScriptCompiler
             .WithSourceResolver(ScriptSourceResolver.Default.WithBaseDirectory(baseDir));
 
         return CSharpScript.Create<object?>(request.Code ?? "", options, typeof(CSharpGlobals));
+    }
+
+    private static string BaseDirectoryOf(string? baseDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(baseDirectory)) return AppContext.BaseDirectory;
+        try
+        {
+            return Path.GetFullPath(baseDirectory);
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException)
+        {
+            return AppContext.BaseDirectory;
+        }
     }
 
     private static List<string> ResolvePaths(ScriptCompileOptions request, string baseDir)
@@ -270,11 +305,31 @@ internal static class ScriptCompiler
             // 读不到文件信息：只用路径作键，编译阶段会报真正的错。
         }
 
-        return MetadataReferences.GetOrAdd(key, _ => MetadataReference.CreateFromFile(path));
+        lock (ReferenceGate)
+        {
+            if (MetadataReferences.TryGetValue(key, out MetadataReference? cached)) return cached;
+        }
+
+        MetadataReference reference = MetadataReference.CreateFromFile(path);
+
+        lock (ReferenceGate)
+        {
+            if (MetadataReferences.TryGetValue(key, out MetadataReference? raced)) return raced;
+
+            MetadataReferences[key] = reference;
+            ReferenceOrder.Enqueue(key);
+            // DLL 每重建一次就多一个键：只留最近用到的几十个，别让长时间运行无限长。
+            while (ReferenceOrder.Count > MaxCachedReferences)
+                MetadataReferences.Remove(ReferenceOrder.Dequeue());
+        }
+
+        return reference;
     }
 
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, MetadataReference>
-        MetadataReferences = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly object ReferenceGate = new();
+    private static readonly Dictionary<string, MetadataReference> MetadataReferences =
+        new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Queue<string> ReferenceOrder = new();
 
     private static List<string> DefaultReferencePaths(bool wpf, bool http, bool xml)
     {
@@ -338,15 +393,17 @@ internal static class ScriptCompiler
         return map;
     }
 
-    private static string CacheKey(ScriptCompileOptions request)
+    private static string CacheKey(
+        ScriptCompileOptions request, string baseDir, IReadOnlyList<string> paths)
     {
         var builder = new StringBuilder();
         builder.Append(request.Code).Append('\u0001').Append(request.Wpf ? '1' : '0');
+        // 资源根必须进键：不同动作的 files/ 里可能有同名 DLL / #load 文件，键相同就会拿错脚本。
+        builder.Append('\u0001').Append(baseDir);
         builder.Append('\u0001').Append(typeof(CSharpHost).Assembly.GetName().Version);
         builder.Append('\u0001').Append(typeof(object).Assembly.GetName().Version);
-        foreach (string path in (request.References ?? Array.Empty<string>())
+        foreach (string path in paths
                      .Where(p => !string.IsNullOrWhiteSpace(p))
-                     .Select(Path.GetFullPath)
                      .Distinct(StringComparer.OrdinalIgnoreCase)
                      .OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
         {

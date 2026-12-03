@@ -56,6 +56,11 @@ internal sealed class HostConnection : IDisposable
                 throw new ActionException(response.error);
             return response;
         }
+        catch (AggregateException ex)
+        {
+            // 连接断开时 TCS 带着可读错误；别把 AggregateException 的通用文案抛给脚本。
+            throw new ActionException(ex.GetBaseException().Message, ex.GetBaseException());
+        }
         finally
         {
             lock (_pending) _pending.Remove(id);
@@ -98,9 +103,10 @@ internal sealed class HostConnection : IDisposable
                 }
             }
         }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException
+                                       or System.Text.Json.JsonException)
         {
-            // 父进程关掉管道：脚本会在下一次检查 / 状态请求时报错。
+            // 父进程关掉管道 / 发了坏消息：脚本会在下一次检查 / 状态请求时报错。
         }
         finally
         {
