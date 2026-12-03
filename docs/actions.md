@@ -30,12 +30,22 @@ StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
 - **失败重试**：`Step.Retry`（默认 0）+ `RetryDelayMs`（默认 500），最多 10 次；`RetryOn`
   （`notFound,timeout,…`）为空 = 任何失败都重试。控制信号（停止 / `break` / `continue` / `return`）从不重试。
 - **预算**：`ActionRunOptions` 的 `MaxSteps`（10 万）、`MaxLoopIterations`（2 万）、`MaxDuration`（30 分钟）。
+  动作声明 `program.resident = true` 时这三项都不生效（`Unlimited`），慢步骤看门狗也关掉——见「常驻运行」。
 - **慢步骤只报告不打断**：默认 30s 一条 warning + 指示器脚注；绝不超时强杀（正在注入键鼠时强杀会失控）。
   带循环 / 轮询的单元必须走 `ctx.Wait` / `ctx.EnterIteration`（停止响应 < 500ms）。
 - **等用户不算执行**：`ui.xaml` 窗口 / 参数框期间走 `ActionRunState.WaitForUser()`，时间不计入慢步骤与运行时长；
   全部运行都在等用户时，屏幕顶部的运行指示器自动收起。
 - **干跑**（`DryRun`）：只解析参数、跑 `RunsInDryRun` 为真的单元，轨迹记 `skipped`，不注入键鼠、不弹窗、不清运行期截图。
 - **试运行 / 正式运行共用** `AutomationRunner.RunCore`（单次运行状态、停止热键、结果提示、运行历史都在这里收口）。
+
+## 2.1 常驻运行
+
+- `program.resident = true`：**正式运行**时 `Unlimited`——不设时长 / 步数 / 循环轮次上限，慢步骤看门狗关闭。
+- 只对正式运行生效；编辑器 / MCP / 子动作的**试运行**仍按普通预算（试运行永远不是常驻）。
+- 常驻单独登记（`ResidentActions`），不占普通运行的并发 / 队列；试运行、MCP、自动触发在常驻运行时照常可以开。
+- 停止热键（`Ctrl+F3`）只停普通运行；常驻在「运行中的动作」里单独停，「全部停止」才连它一起停。
+- 自动触发不能拉起常驻动作（事件 / 定时 / 启动都拒；触发器编辑会警告）。
+- 常驻里的 `script.csharp` 记得把「超时毫秒」设为 `-1`，否则脚本到点会自己结束（校验器会给 warning）。
 
 ## 3. 失败语义
 

@@ -137,10 +137,8 @@ internal static class UiXamlHost
                 BySession[req.SessionId] = entry;
                 if (key.Length > 0) ByKey[key] = entry;
 
-                Window? owner = Application.Current?.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive)
-                    ?? Application.Current?.MainWindow;
-
-                entry.Show(owner);
+                // 不挂 Owner：用户窗口要独立在任务栏里出现，也不能跟着某个宿主窗口一起关掉。
+                entry.Show();
                 started.TrySetResult(entry);
             }
             catch (Exception ex)

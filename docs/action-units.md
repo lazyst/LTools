@@ -77,6 +77,8 @@ UnitSpec
   `image.print` 打印图片、`image.qrcodeGen`、`image.qrcodeRead`
 - **界面**：`ui.input` 获取用户输入、`ui.select` 让用户选择、`ui.confirm` 询问确认、`ui.toast` 显示提示、
   `ui.textWindow` 文本窗口、`ui.uia` 控件操作、`ui.xaml` 用户自定义界面
+  （窗口默认进任务栏、不挂 Owner；显式 `ShowInTaskbar="False"` 的窗口最小化会被还原并提示一次，
+  否则关掉任务栏按钮后就没法找回来）
 - **脚本**：`script.ahk`、`script.csharp`、`script.dotnet`、`script.python`、`script.powershell`
   （C# 的 vars / ctx / 引用 / 普通权限宿主见 [script.md](script.md)）
 

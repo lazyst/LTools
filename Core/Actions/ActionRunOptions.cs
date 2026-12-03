@@ -20,6 +20,13 @@ public sealed class ActionRunOptions
     /// <summary>单次运行最长时长。</summary>
     public TimeSpan MaxDuration { get; init; } = TimeSpan.FromMinutes(30);
 
+    /// <summary>
+    /// 常驻运行：不设时间 / 步数 / 循环轮次上限（<see cref="MaxDuration"/> / <see cref="MaxSteps"/> /
+    /// <see cref="MaxLoopIterations"/> 都不生效），慢步骤看门狗也关掉。
+    /// 停止令牌与单次停止仍然有效；只给动作声明了 <c>resident</c> 的正式运行用。
+    /// </summary>
+    public bool Unlimited { get; init; }
+
     /// <summary>诊断日志回调（不依赖 UI）。</summary>
     public Action<string>? Log { get; init; }
 

@@ -65,6 +65,7 @@ public partial class ActionEditorWindow
         _program.Name = name;
         _program.Icon = IconPicker.SelectedIcon ?? "";
         _program.Description = (DescriptionBox.Text ?? "").Trim();
+        _program.Resident = !_isSubAction && ResidentBox.IsChecked == true;
 
         _program.Variables.Clear();
         var variables = ReadVariables();

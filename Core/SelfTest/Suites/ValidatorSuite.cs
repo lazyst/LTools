@@ -27,6 +27,7 @@ internal static class ValidatorSuite
         cases.Add(new("validator", "重试次数超范围", RetryOutOfRange));
         cases.Add(new("validator", "块步骤上重试给提醒", RetryOnBlock));
         cases.Add(new("validator", "超大动作给提醒", LargeAction));
+        cases.Add(new("validator", "常驻脚本超时给提醒", ResidentScriptTimeout));
     }
 
     private static void Clean()
@@ -232,6 +233,30 @@ internal static class ValidatorSuite
 
         Check.Equal(0, result.Errors, "501 步本身不该是错误：" + Describe(result));
         Check.True(result.Warnings >= 1, "501 步应给一条提醒：" + Describe(result));
+    }
+
+    private static void ResidentScriptTimeout()
+    {
+        Step script = Step.Of("script.csharp")
+            .WithText("code", "return 1;")
+            .With("timeoutMs", StepArg.FromNumber(60_000));
+
+        var program = new ActionProgram { Name = "常驻脚本", Resident = true };
+        program.Steps.Add(script);
+
+        ActionValidationResult result = Validate(program);
+        Check.True(result.Ok, "只是提醒，不该拦运行：" + Describe(result));
+        Check.True(Has(result, IssueSeverity.warning, "/steps/0/in/timeoutMs"),
+            "位置应指向 timeoutMs：" + Describe(result));
+
+        var unlimited = new ActionProgram { Name = "常驻脚本（不限时）", Resident = true };
+        unlimited.Steps.Add(Step.Of("script.csharp")
+            .WithText("code", "return 1;")
+            .With("timeoutMs", StepArg.FromNumber(-1)));
+
+        ActionValidationResult ok = Validate(unlimited);
+        Check.False(Has(ok, IssueSeverity.warning, "/in/timeoutMs"),
+            "超时 -1 不该再提醒：" + Describe(ok));
     }
 
     // ============ 工具 ============

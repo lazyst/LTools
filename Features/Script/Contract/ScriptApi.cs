@@ -38,6 +38,9 @@ internal interface IScriptServices
     void Log(string level, string message);
 
     IReadOnlyDictionary<string, Value> Call(string subActionId, IReadOnlyDictionary<string, Value> inputs);
+
+    /// <summary>调用一个动作单元（<c>ctx.RunUnit</c>）；只有继承权限的进程内模式支持。</summary>
+    IReadOnlyDictionary<string, Value> RunUnit(string key, IReadOnlyDictionary<string, Value> inputs);
 }
 
 /// <summary>
@@ -50,6 +53,9 @@ public sealed class CSharpHost
     private readonly CancellationToken _token;
     private readonly object _printGate = new();
     private readonly List<string> _printed = new();
+
+    /// <summary>常驻脚本可能跑几天：stdout 只留最后一份有界的快照，别把内存吃掉。</summary>
+    private const int MaxPrintedLines = 2000;
 
     internal CSharpHost(IScriptVariableStore store, CancellationToken token)
     {
@@ -82,7 +88,13 @@ public sealed class CSharpHost
     public void Print(string text)
     {
         // 脚本里的 Task.WhenAll / Parallel 会并发写；List 本身不是线程安全的。
-        lock (_printGate) _printed.Add(text ?? "");
+        lock (_printGate)
+        {
+            if (_printed.Count >= MaxPrintedLines) return;
+            _printed.Add(text ?? "");
+            if (_printed.Count == MaxPrintedLines)
+                _printed.Add($"…（输出超过 {MaxPrintedLines} 行，后面的不再收）");
+        }
     }
 
     /// <summary>
@@ -155,6 +167,23 @@ public sealed class CSharpContext
     /// </summary>
     public IReadOnlyDictionary<string, Value> Call(string subActionId, object? inputs = null) =>
         _services.Call(subActionId, ScriptValues.ToValueMap(inputs));
+
+    /// <summary>
+    /// 调用一个动作单元：<c>ctx.RunUnit("input.sendKeys", new { key = "ctrl+s" })</c>。
+    /// 走与编辑器步骤相同的参数解析 / 输出 / 干跑 / 追踪 / 预算管线，返回该单元声明的输出字典。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 只支持**单步、无 body** 的单元；控制流用 C#，子动作用 <see cref="Call"/>，脚本单元直接写 C#。
+    /// 输出不会自动写进变量，需要就 <c>vars.Set...</c>。文本参数里的 <c>${变量}</c> 仍按本次运行解析。
+    /// </para>
+    /// <para>
+    /// 只能在脚本主线程调用（变量作用域与运行状态不是线程安全的）；普通权限模式不支持。
+    /// 稳定复用仍推荐 <see cref="Call"/> + 动作内子动作：编辑器能看见、校验器能检查。
+    /// </para>
+    /// </remarks>
+    public IReadOnlyDictionary<string, Value> RunUnit(string key, object? inputs = null) =>
+        _services.RunUnit(key ?? "", ScriptValues.ToValueMap(inputs));
 }
 
 /// <summary>Roslyn globals：脚本里用 <c>vars</c> / <c>ctx</c> 访问宿主对象。</summary>

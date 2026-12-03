@@ -22,6 +22,10 @@ internal sealed class RunJob
     public IReadOnlyDictionary<string, Value>? InitialVariables { get; init; }
     public bool DryRun { get; init; }
     public RunSource Source { get; init; } = RunSource.Manual;
+
+    /// <summary>常驻运行：不设时长 / 步数预算，不占普通运行的准入与队列。</summary>
+    public bool Resident { get; init; }
+
     public Action<SlowStepInfo>? SlowStep { get; init; }
     public int CursorX { get; init; }
     public int CursorY { get; init; }
@@ -35,12 +39,13 @@ internal sealed class RunJob
 /// </summary>
 internal sealed class ActionRunSession
 {
-    public ActionRunSession(RunJob job, string runId, int copyIndex, bool exclusiveInput)
+    public ActionRunSession(RunJob job, string runId, int copyIndex, bool exclusiveInput, bool resident = false)
     {
         Job = job;
         RunId = runId;
         CopyIndex = copyIndex;
         ExclusiveInput = exclusiveInput;
+        Resident = resident;
         Cts = new CancellationTokenSource();
         StartedTick = Environment.TickCount64;
     }
@@ -53,6 +58,9 @@ internal sealed class ActionRunSession
     public int CopyIndex { get; }
 
     public RunSource Source => Job.Source;
+
+    /// <summary>常驻运行（动作声明了 resident）：不设时长 / 步数预算，单独登记。</summary>
+    public bool Resident { get; }
 
     public string ActionId => Job.ActionId;
 

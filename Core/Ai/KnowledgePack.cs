@@ -343,6 +343,10 @@ internal static class KnowledgePack
 
 短脚本用 `script.python` / `script.powershell`：`code` 是代码正文（不解析 `${变量}`），**不落文件**，报错行号就是写的那一行；变量用两个环境变量交换——`LTOOLS_VARS_IN` 是全部变量（JSON，只读），要写回就把 JSON 写到 `LTOOLS_VARS_OUT`（不写就什么都不变）。Python：`json.load(open(os.environ["LTOOLS_VARS_IN"], encoding="utf-8"))` → `json.dump({...}, open(os.environ["LTOOLS_VARS_OUT"], "w", encoding="utf-8"))`；PowerShell：`Get-Content $env:LTOOLS_VARS_IN -Raw | ConvertFrom-Json` → `@{...} | ConvertTo-Json | Set-Content $env:LTOOLS_VARS_OUT -Encoding utf8`。退出码非 0 = 这一步失败。**要长期维护的大脚本仍然放 `files/`** 用「运行命令」跑（随动作备份 / 导出、能单独改）。
 
+C# 脚本（`script.csharp`）里可以用 `ctx.RunUnit("单元键", new { 参数 = 值 })` 复用单个动作单元（返回输出字典，
+`flow.*` / `sub.run` / `script.*` 和带 body 的单元不行），用 `ctx.Call("子动作id", …)` 调动作内子动作；
+控制流直接写 C#。要让脚本跟着动作一直跑，把动作设成常驻（`program.resident = true`）并把脚本超时设成 `-1`。
+
 捕获输出按 UTF-8 → 系统 OEM 自动解码，中文不用自己转码；含空格的路径照常加引号。
 
 ## 7. 纪律

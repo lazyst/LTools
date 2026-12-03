@@ -279,6 +279,29 @@ internal static class ActionValidator
         var allSteps = new List<(Step Step, string Path, string Label, int Depth)>();
         ProgramWalker.CollectSteps(program.Steps, rootPath, rootLabel, 1, allSteps);
 
+        // 常驻动作里的 C# 脚本如果还带着有限超时，跑到那个点就会自己结束——这是常驻最容易踩的坑。
+        if (program.Resident)
+        {
+            foreach (var (step, path, label, _) in allSteps)
+            {
+                if (!string.Equals(step.Unit, "script.csharp", StringComparison.OrdinalIgnoreCase)) continue;
+
+                double timeout = 60_000;
+                if (step.In.TryGetValue("timeoutMs", out StepArg? timeoutArg))
+                {
+                    if (timeoutArg.Kind != StepArgKind.literal) continue;
+                    timeout = timeoutArg.Literal.AsNumber();
+                }
+
+                if (timeout > 0)
+                {
+                    issues.Add(new ActionIssue($"{path}/in/timeoutMs", label, step.Unit, "",
+                        "常驻动作里的 C# 脚本会按「超时毫秒」结束，建议把超时设为 -1（不限）",
+                        IssueSeverity.warning));
+                }
+            }
+        }
+
         foreach (var (step, path, label, _) in allSteps)
         {
             // 输出映射 + 设置变量的目标名（判定见 VariableWrites）。

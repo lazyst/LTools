@@ -4,7 +4,7 @@
         xmlns:views="clr-namespace:LTools.Views"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         xmlns:controls="clr-namespace:LTools.Views.Controls"
-        Width="620" Height="400" MinWidth="520" MinHeight="300"
+        Width="660" Height="420" MinWidth="560" MinHeight="320"
         WindowStartupLocation="CenterScreen" ShowInTaskbar="True"
         WindowStyle="None" Style="{StaticResource ModernWindow}"
         Background="{StaticResource BgBrush}" Foreground="{StaticResource TextBrush}"
@@ -20,8 +20,9 @@
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="20,10,20,16">
                 <Button Style="{StaticResource BtnGhost}" x:Name="HistoryBtn" Content="运行历史…"
                         MinWidth="96" Margin="0,0,8,0" Click="History_Click"/>
-                <Button Style="{StaticResource BtnGhost}" x:Name="StopAllBtn" Content="全部停止"
-                        MinWidth="88" Margin="0,0,8,0" Click="StopAll_Click"/>
+                <Button Style="{StaticResource BtnDanger}" x:Name="StopAllBtn" Content="全部停止"
+                        MinWidth="88" Margin="0,0,8,0" Click="StopAll_Click"
+                        ToolTip="停止全部运行（包括常驻动作）"/>
                 <Button Style="{StaticResource BtnPrimary}" Content="关闭" MinWidth="78"
                         IsCancel="True" Click="Close_Click"/>
             </StackPanel>
@@ -42,26 +43,65 @@
             <Border Grid.Row="1" Margin="0,10,0,0" Background="{StaticResource SurfaceBrush}"
                     BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
                     CornerRadius="{StaticResource CornerMd}" Padding="1">
-                <ListView x:Name="RunList" BorderThickness="0" Background="Transparent"
-                          ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                    <ListView.View>
-                        <GridView>
-                            <GridViewColumn Header="动作" Width="200" DisplayMemberBinding="{Binding Label}"/>
-                            <GridViewColumn Header="来源" Width="76" DisplayMemberBinding="{Binding Source}"/>
-                            <GridViewColumn Header="已运行" Width="76" DisplayMemberBinding="{Binding Elapsed}"/>
-                            <GridViewColumn Header="步骤" Width="120" DisplayMemberBinding="{Binding Step}"/>
-                            <GridViewColumn Header="操作" Width="90">
-                                <GridViewColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <Button Content="停止" Focusable="False" MinWidth="60"
-                                                Click="StopOne_Click"
-                                                Visibility="{Binding StopVisibility}"/>
-                                    </DataTemplate>
-                                </GridViewColumn.CellTemplate>
-                            </GridViewColumn>
-                        </GridView>
-                    </ListView.View>
-                </ListView>
+                <!-- 用 DataGrid 而不是 ListView + GridView：Modern 主题给 ListViewItem 换了只含
+                     ContentPresenter 的模板，GridView 的列模板不会生效（列表会显示对象类型名）。
+                     DataGrid 在这个主题里已有完整样式，列模板与每行按钮都可靠。 -->
+                <DataGrid x:Name="RunList" BorderThickness="0" Background="Transparent"
+                          AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"
+                          CanUserResizeRows="False" CanUserSortColumns="False" CanUserReorderColumns="False"
+                          IsReadOnly="True" HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                          SelectionMode="Single" SelectionUnit="FullRow" RowHeight="32"
+                          ScrollViewer.HorizontalScrollBarVisibility="Auto">
+                    <DataGrid.Columns>
+                        <DataGridTemplateColumn Header="动作" Width="180" MinWidth="140">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Label}" VerticalAlignment="Center"
+                                               TextTrimming="CharacterEllipsis" ToolTip="{Binding Label}"/>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTemplateColumn Header="类型" Width="52" MinWidth="52">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding TypeLabel}" VerticalAlignment="Center"/>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTemplateColumn Header="来源" Width="70" MinWidth="60">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Source}" VerticalAlignment="Center"/>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTemplateColumn Header="已运行" Width="70" MinWidth="64">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Elapsed}" VerticalAlignment="Center"/>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTemplateColumn Header="步骤" Width="90" MinWidth="80">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Step}" VerticalAlignment="Center"/>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTemplateColumn Header="操作" Width="100" MinWidth="100">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <Button Style="{StaticResource BtnGhostDanger}" Content="{Binding StopText}"
+                                            IsEnabled="{Binding CanStop}" Focusable="False"
+                                            Height="26" MinWidth="76" Padding="8,1" FontSize="12"
+                                            Click="StopOne_Click"
+                                            ToolTip="只停这一个运行"/>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                    </DataGrid.Columns>
+                </DataGrid>
             </Border>
         </Grid>
     </controls:DialogShell>

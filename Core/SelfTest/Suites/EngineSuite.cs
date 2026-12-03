@@ -29,6 +29,7 @@ internal static class EngineSuite
         cases.Add(new("engine", "嵌套失败不重复前缀", NestedLabel));
         cases.Add(new("engine", "步数预算", StepBudget));
         cases.Add(new("engine", "循环轮次预算", LoopBudget));
+        cases.Add(new("engine", "常驻：跳过时间 / 步数 / 轮次预算", UnlimitedBudgets));
         cases.Add(new("engine", "子动作调用与作用域隔离", SubAction));
         cases.Add(new("engine", "动作内子动作本地优先", LocalSubAction));
         cases.Add(new("engine", "子动作递归深度上限", SubActionDepth));
@@ -369,6 +370,44 @@ internal static class EngineSuite
         Check.False(result.Ok, "超过步数预算应失败");
         Check.True(result.Stopped, "预算用尽按「已停止」收场");
         Check.Contains(result.Error, "步数超过上限（2 步）");
+    }
+
+    private static void UnlimitedBudgets()
+    {
+        // 步数：3 步 > MaxSteps=2，常驻跳过。
+        ActionRunResult steps = Run(
+            Program(Write("a", "1"), Write("b", "2"), Write("c", "3")), null,
+            new ActionRunOptions { Unlimited = true, MaxSteps = 2 });
+
+        Check.True(steps.Ok, "常驻跳过步数上限");
+
+        // 循环：3 项 > MaxLoopIterations=1，常驻跳过。
+        VariableDef[] variables =
+        {
+            Var("items", ValueKind.list, Value.FromList(new[]
+            {
+                Value.FromText("a"), Value.FromText("b"), Value.FromText("c"),
+            })),
+        };
+        Step loop = Step.Of("flow.forEach").WithVar("items", "items");
+        loop.Body.Add(Write("seen", "x"));
+
+        ActionRunResult loops = Run(Program(variables, loop), null,
+            new ActionRunOptions { Unlimited = true, MaxLoopIterations = 1 });
+        Check.True(loops.Ok, "常驻跳过循环轮次上限");
+
+        // 时间：40 步跨过 32 步的检查边界，MaxDuration=0 也常驻不中止。
+        var many = new List<Step>();
+        for (int i = 0; i < 40; i++) many.Add(Write("n" + i, "x"));
+        ActionRunResult time = Run(Program(many.ToArray()), null,
+            new ActionRunOptions { Unlimited = true, MaxDuration = TimeSpan.Zero });
+        Check.True(time.Ok, "常驻跳过时间上限");
+
+        // 同样的 40 步，不常驻时必须被时间预算停掉。
+        ActionRunResult normal = Run(Program(many.ToArray()), null,
+            new ActionRunOptions { MaxDuration = TimeSpan.Zero });
+        Check.True(normal.Stopped, "普通动作仍受时间上限约束");
+        Check.Contains(normal.Error, "执行时间超过上限");
     }
 
     private static void LoopBudget()

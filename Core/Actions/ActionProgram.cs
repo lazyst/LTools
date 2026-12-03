@@ -119,6 +119,13 @@ public sealed class ActionProgram
     [JsonPropertyName("description")]
     public string Description { get; set; } = "";
 
+    /// <summary>
+    /// 常驻运行：正式运行时不设时长 / 步数 / 循环轮次上限，单独登记、不占普通运行的准入与队列。
+    /// 试运行（编辑器 / MCP / 子动作）仍受安全预算约束。缺省 false。
+    /// </summary>
+    [JsonPropertyName("resident")]
+    public bool Resident { get; set; }
+
     [JsonPropertyName("variables")]
     [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
     public List<VariableDef> Variables { get; } = new();
@@ -147,6 +154,7 @@ public sealed class ActionProgram
             Name = Name,
             Icon = Icon,
             Description = Description,
+            Resident = Resident,
         };
 
         foreach (var variable in Variables) clone.Variables.Add(variable.Clone());

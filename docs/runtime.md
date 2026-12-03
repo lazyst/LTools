@@ -25,12 +25,22 @@
 - 准入顺序：试运行 / MCP / 子动作忙时直接拒 → 自动触发忙时直接拒 → 并发允许且有位 → 同名已在队列 → 队列有位 → 拒。
 - 「同一个动作」不是「同一份运行」：同动作可以并行，队列去重只约束排队。
 
+## 2.1 常驻运行
+
+- 动作的 `program.resident = true` = **常驻运行**：不设时长 / 步数 / 循环轮次上限，`Unlimited = true`。
+- 常驻登记在 `ResidentActions`，**不经过准入、不排队**，同一个动作只允许一份；普通运行的 32 并发 / 队列不数它。
+- 常驻在跑时，试运行 / MCP / 自动触发照常可以开（它们只看 `RunningActions`）。
+- 自动触发不能拉起常驻动作（运行时会拒；触发器编辑也会警告）。
+- 常驻只给**正式运行**；编辑器 / MCP / 子动作的试运行永远不是常驻，安全预算照旧。
+
 ## 3. 钩子让路与停止
 
 - `Features/RunHookPolicy`（纯函数）：热键是否接管、CapsLock 是否补 Esc、鼠标手势是否让路、忙提示节流。
   **别往 `KeyboardHook` / `MouseHook` 里写 `if (IsRunning)` 分支。**
 - `Features/StopKeyRouter`：动作与宏回放共用一个组合键、一份吞键配对状态（默认 `Ctrl+F3`）。
   别在两边各存「已吞 keydown」标志。
+- 停止热键只停**普通运行**（`AutomationRunner.Stop` → `RunCoordinator.CancelNormal`）；常驻动作不受它影响，
+  要停常驻用运行列表的每行「停止」或「全部停止」（`CancelAll` 停普通 + 常驻）。
 
 ## 4. 输入闸
 
@@ -48,14 +58,17 @@
 ## 6. 可见性
 
 - 指示器栈 `RecordingIndicatorWindow` 在注册表所在进程直接读 `RunningActions.Snapshot()`；
-  自动化态去掉 `WS_EX_TRANSPARENT` 才能点 ✕。
-- `Views/RunningActionsWindow` 与托盘计数（`TrayMenu.TooltipText`）同样直接读注册表；
-  **不要加 `runs.list` / `runs.stop` 链路命令**。跨进程只有试运行（`run.program` / `run.stop` + 事件）。
+  自动化态去掉 `WS_EX_TRANSPARENT` 才能点 ✕。**常驻运行不进这条栈**（否则会一直挂一条），
+  它只出现在运行列表与托盘计数里。
+- `Views/RunningActionsWindow` 读 `RunCoordinator.SnapshotAll()`（普通 + 常驻），托盘提示
+  （`TrayMenu.TooltipText`）把两边都算上；**不要加 `runs.list` / `runs.stop` 链路命令**。
+  跨进程只有试运行（`run.program` / `run.stop` + 事件）。
 - 截图前收起指示器用 `using var _ = RecordingIndicatorWindow.SuppressForCapture()`；
   「本来在不在显示」看 `CaptureSuppression.WasShowing`。**别用空文本「恢复」**，那会留一条空指示条。
 - 全部运行都在等用户操作（`WaitingForUser`：`ui.xaml` 窗口 / 参数框）时指示器收起；
   有「正在停止」这类说明时仍显示。多运行混排时，等用户的那行写成「等待操作」。
-- 编辑器「停止」只停试运行（`CancelTrials`），别调 `AutomationRunner.Stop()`（那是停全部 + 清队列）。
+- 编辑器「停止」只停试运行（`CancelTrials`）；`AutomationRunner.Stop()` 停普通运行（停止热键 / 宏回放），
+  `AutomationRunner.StopAll()` / `RunCoordinator.CancelAll()` 停全部（含常驻）。
 
 ## 7. 交互窗口串行
 

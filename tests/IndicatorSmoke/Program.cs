@@ -1,5 +1,10 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
 using System.Windows.Threading;
 using LTools.Core.Actions;
 using LTools.Features.Running;
@@ -124,20 +129,93 @@ internal static class Program
         Pump(700);
         Check("空跑 0.7 秒后仍然没有指示器", !RecordingIndicatorWindow.IsAutomationShowing);
 
+        // ---- 3.5 常驻不进顶部指示器 ----
+        ActionRunSession residentOnly = FakeRun("常驻不显示", resident: true);
+        ResidentActions.TryAdd(residentOnly);
+        try
+        {
+            RecordingIndicatorWindow.ShowAutomation();
+            Pump(200);
+            Check("常驻不显示顶部指示器", !RecordingIndicatorWindow.IsAutomationShowing);
+        }
+        finally
+        {
+            ResidentActions.Remove(residentOnly);
+            RecordingIndicatorWindow.HideAutomation();
+        }
+
+        // ---- 4. 运行中动作窗口：列渲染 + 每行停止 ----
+        ActionRunSession panelA = FakeRun("面板冒烟 A");
+        ActionRunSession panelB = FakeRun("面板冒烟 B", resident: true);
+        Check("常驻标记落在会话上", panelB.Resident && !panelA.Resident);
+        RunningActions.TryAdd(panelA);
+        ResidentActions.TryAdd(panelB);
+        try
+        {
+            var window = new RunningActionsWindow();
+            window.Show();
+            Pump(300);
+
+            Check("运行窗口列出全部运行", window.RunList.Items.Count == 2,
+                window.RunList.Items.Count.ToString());
+
+            string[] texts = Descendants<TextBlock>(window.RunList).Select(t => t.Text).ToArray();
+            Check("运行窗口显示动作名",
+                texts.Contains("面板冒烟 A") && texts.Contains("面板冒烟 B"),
+                string.Join(" | ", texts));
+            Check("运行窗口显示类型列", texts.Contains("普通") && texts.Contains("常驻"),
+                string.Join(" | ", texts));
+            Check("运行窗口显示已运行与步骤",
+                texts.Any(t => t.StartsWith("00:")) && texts.Any(t => t == "准备中"),
+                string.Join(" | ", texts));
+
+            var stops = Descendants<Button>(window.RunList)
+                .Where(b => Equals(b.Content, "停止")).ToList();
+            Check("每行都有停止按钮", stops.Count == 2, stops.Count.ToString());
+
+            var danger = window.TryFindResource("DangerBrush") as SolidColorBrush;
+            Check("停止按钮是红色",
+                danger != null && stops.All(b => b.Foreground is SolidColorBrush s && s.Color == danger.Color),
+                string.Join(" | ", stops.Select(b => (b.Foreground as SolidColorBrush)?.Color.ToString() ?? "?")));
+            Check("全部停止也是红色",
+                danger != null && window.StopAllBtn.Foreground is SolidColorBrush all && all.Color == danger.Color,
+                (window.StopAllBtn.Foreground as SolidColorBrush)?.Color.ToString() ?? "?");
+
+            if (stops.Count > 0)
+            {
+                stops[0].RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, stops[0]));
+                Pump(150);
+            }
+
+            Check("只停对应的一行",
+                panelA.Cts.IsCancellationRequested != panelB.Cts.IsCancellationRequested,
+                $"A={panelA.Cts.IsCancellationRequested} B={panelB.Cts.IsCancellationRequested}");
+
+            window.Close();
+            Pump(120);
+        }
+        finally
+        {
+            RunningActions.Remove(panelA);
+            ResidentActions.Remove(panelB);
+        }
+
         Console.WriteLine();
         Console.WriteLine($"通过 {_pass} / 失败 {_fail}");
         return _fail == 0 ? 0 : 1;
     }
 
-    private static ActionRunSession FakeRun(string name)
+    private static ActionRunSession FakeRun(string name, bool resident = false)
     {
+        string actionId = "indicator-smoke-" + Guid.NewGuid().ToString("N")[..6];
         var job = new RunJob
         {
             Program = new ActionProgram { Name = name },
             Name = name,
-            ActionId = "indicator-smoke-" + Guid.NewGuid().ToString("N")[..6],
+            ActionId = actionId,
+            Resident = resident,
         };
-        return new ActionRunSession(job, "run-indicator-smoke", 1, false);
+        return new ActionRunSession(job, "run-" + Guid.NewGuid().ToString("N")[..8], 1, false, resident);
     }
 
     /// <summary>指示器窗口现在在屏幕上的 Top（没窗口时返回 -1）。</summary>
@@ -148,6 +226,17 @@ internal static class Program
             if (window is RecordingIndicatorWindow && window.IsVisible) return window.Top;
         }
         return -1;
+    }
+
+    private static IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject
+    {
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(root, i);
+            if (child is T match) yield return match;
+            foreach (T nested in Descendants<T>(child)) yield return nested;
+        }
     }
 
     private static void Pump(int ms)

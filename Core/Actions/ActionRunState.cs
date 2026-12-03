@@ -32,7 +32,7 @@ internal sealed class ActionRunState
 
     public int CursorY => _options.CursorY;
 
-    public int MaxLoopIterations => _options.MaxLoopIterations;
+    public int MaxLoopIterations => _options.Unlimited ? int.MaxValue : _options.MaxLoopIterations;
 
     public int StepCount => _steps;
 
@@ -125,9 +125,10 @@ internal sealed class ActionRunState
         }
     }
 
-    /// <summary>是否已经超过单次运行上限（暂停期间永远返回 false）。</summary>
+    /// <summary>是否已经超过单次运行上限（常驻运行 / 暂停期间永远返回 false）。</summary>
     private bool DeadlineExpired()
     {
+        if (_options.Unlimited) return false;
         lock (_clockGate)
         {
             if (_pauseDepth > 0) return false;
@@ -177,6 +178,7 @@ internal sealed class ActionRunState
     /// </summary>
     public void PushStep(string path, string label, IStepUnit unit)
     {
+        if (_options.Unlimited) return;
         if (_options.OnSlowStep == null || _options.SlowStepWarn <= TimeSpan.Zero) return;
 
         lock (_slowLock)
@@ -196,6 +198,7 @@ internal sealed class ActionRunState
     /// <summary>起一个 1 秒计时器查「这一步是不是太久了」；没开看门狗时返回 null。</summary>
     public IDisposable? StartSlowWatch()
     {
+        if (_options.Unlimited) return null;
         if (_options.OnSlowStep == null || _options.SlowStepWarn <= TimeSpan.Zero) return null;
 
         // 心跳 1 秒：阈值默认 30 秒，所以发现延迟最多 1 秒左右，不会因为「每 32 步才看一次钟」而漏掉。
@@ -232,7 +235,7 @@ internal sealed class ActionRunState
             throw new ActionAbortedException("已停止", userCancelled: true);
 
         _steps++;
-        if (_steps > _options.MaxSteps)
+        if (!_options.Unlimited && _steps > _options.MaxSteps)
             throw new ActionAbortedException($"执行步数超过上限（{_options.MaxSteps} 步），已自动停止");
 
         // 每 32 步检查一次时钟，避免热循环里频繁取时间。

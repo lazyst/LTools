@@ -1,13 +1,14 @@
 # C# 脚本
 
 C# 脚本有两个动作单元：`script.csharp`（脚本层，默认在 LTools 进程内或普通权限宿主里跑）和
-`script.dotnet`（.NET 10 文件应用，`dotnet run --file`）。两者都不做常驻服务；长期服务属于 Feature。
+`script.dotnet`（.NET 10 文件应用，`dotnet run --file`）。两者都不做后台服务；要让脚本跟着动作一直跑，
+把动作声明成**常驻运行**（见 §3.1）。
 
 ## 1. 运行方式
 
 `script.csharp` 由两个参数决定怎么跑：
 
-| permission | thread | 进程 | 令牌 | 硬超时 | `ctx.Call` |
+| permission | thread | 进程 | 令牌 | 硬超时 | `ctx.Call` / `ctx.RunUnit` |
 | --- | --- | --- | --- | --- | --- |
 | `inherit`（默认） | `background` | `LTools.exe` | 管理员 | 否 | 能 |
 | `normal` | `background` | `LTools.ScriptHost.exe` | 当前用户（普通） | 能 | 不能 |
@@ -41,12 +42,35 @@ C# 脚本有两个动作单元：`script.csharp`（脚本层，默认在 LTools 
 | --- | --- |
 | `ctx.StateGet / StateTryGet / StateSet / StateSetText / StateRemove` | `state/values.json` 的跨动作状态；键名全局共享 |
 | `ctx.Call(id, new { ... })` | 调当前动作内的子动作，返回输出字典；只允许 `ActionProgram.SubActions`，不放开全局子动作库 |
+| `ctx.RunUnit(key, new { ... })` | 调一个单步动作单元，返回输出字典；走与编辑器步骤相同的参数 / 输出 / 干跑 / 追踪 / 预算管线。禁止 `flow.*` / `sub.run` / `script.*` 与带 body 的单元，只能在脚本主线程、只在 `inherit` 模式用 |
 | `ctx.Log / Warn / Error` | 写 `AppLog` 的 `Script` 分类与本次运行日志 |
 | `ctx.FilesDir` | 动作的 `files/`（草稿是资源根；没有资源根时为空） |
 | `ctx.DataRoot` / `ctx.TempDir` | 数据根 / 本次运行临时目录（结束清理） |
 | `ctx.Token` / `ctx.CheckStop()` | 取消 |
 
-普通权限模式下 `ctx.Call` 直接报错：子动作必须由提权进程执行，不能把提权能力借给低权限脚本。
+普通权限模式下 `ctx.Call` / `ctx.RunUnit` 直接报错：子动作与单元必须由提权进程执行，不能把提权能力借给低权限脚本。
+
+## 3.1 常驻脚本
+
+动作声明 `program.resident = true` 后，正式运行不设时长 / 步数 / 循环轮次上限（`Unlimited`）。脚本自己写循环
+就能跟着动作一直跑，例如剪贴板看门：
+
+```csharp
+while (!ctx.Token.IsCancellationRequested)
+{
+    ctx.CheckStop();
+    if (ctx.Token.WaitHandle.WaitOne(200)) break;
+    // 读剪贴板 / 判断变化 …
+    ctx.RunUnit("input.sendKeys", new { key = "ctrl+s" });
+    // 或 ctx.Call("本地子动作", new { 文本 = text })
+}
+```
+
+- 必须把 `script.csharp` 的「超时毫秒」设为 `-1`（默认 60 秒）；校验器会提醒。
+- 停止热键不会停常驻；在托盘 →「运行中的动作」里单独停止，或「全部停止」。
+- 普通权限宿主在脚本步骤结束时整棵进程树被回收，**不要**指望起线程/子进程活过步骤；进程内 `inherit`
+  起线程虽然技术上能活过步骤，但 `ctx` 已失效、不受停止键与运行注册管理，不要用。
+- `vars.Print` 只保留前 2000 行（常驻脚本跑几天不会无限吃内存）。
 
 ## 4. 引用
 

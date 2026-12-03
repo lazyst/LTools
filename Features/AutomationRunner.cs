@@ -75,10 +75,18 @@ internal static class AutomationRunner
         return RunCoordinator.SubmitTrial(job, out _);
     }
 
-    /// <summary>请求停止全部运行（停止热键 / 编辑器「停止」/ 托盘菜单）。</summary>
-    public static void Stop()
+    /// <summary>
+    /// 停止普通运行（停止热键 / 宏回放停止 / 编辑器「停止」）：常驻动作不受影响，
+    /// 要停它用运行列表的每行「停止」或「全部停止」。
+    /// </summary>
+    public static void Stop() => Stop(includeResident: false);
+
+    /// <summary>停止全部（含常驻），给「停止全部动作」/ 退出这类明确操作。</summary>
+    public static void StopAll() => Stop(includeResident: true);
+
+    private static void Stop(bool includeResident)
     {
-        AppLog.Info("Flow", "收到停止请求");
+        AppLog.Info("Flow", includeResident ? "收到停止全部请求" : "收到停止请求");
 
         // 让用户看见「按了、正在等当前步骤返回」：不可取消的长调用（UIA / OCR / 大文件）
         // 只能等它自己收尾，光按停止没有任何视觉反馈会让人以为键没生效。
@@ -92,7 +100,9 @@ internal static class AutomationRunner
             AppLog.Debug("Flow", $"更新运行指示器失败：{ex.Message}");
         }
 
-        int stopped = RunCoordinator.CancelAll(out int queued);
+        int stopped = includeResident
+            ? RunCoordinator.CancelAll(out int queued)
+            : RunCoordinator.CancelNormal(out queued);
         MacroPlayer.Stop();   // 动作里的宏步骤也要停
 
         // 「按了要有反应」：实际停掉了东西才提示（重复按停止不刷屏）。
@@ -100,6 +110,8 @@ internal static class AutomationRunner
         {
             string text = stopped > 0 ? $"已停止 {stopped} 个" : "已停止";
             if (queued > 0) text += $" · 清空队列 {queued} 项";
+            if (!includeResident && ResidentActions.Count > 0)
+                text += " · 常驻动作未停（可在运行列表里停止）";
             ToastService.Show(text, "已停止", 2000, ToastKind.info, key: "run:stopped");
         }
     }
@@ -108,6 +120,7 @@ internal static class AutomationRunner
     internal static void RunCore(ActionRunSession session)
     {
         RunJob job = session.Job;
+        bool resident = session.Resident;
         long started = Environment.TickCount64;
         int steps = 0;
         ActionRunResult? result = null;   // 运行历史要用（引擎之外抛异常时保持 null）
@@ -187,6 +200,7 @@ internal static class AutomationRunner
                     InitialVariables = values,
                     DryRun = job.DryRun,
                     Source = job.Source,
+                    Resident = job.Resident,
                     SlowStep = job.SlowStep,
                     CursorX = job.CursorX,
                     CursorY = job.CursorY,
@@ -201,8 +215,10 @@ internal static class AutomationRunner
             if (foreground != null)
                 AppLog.Info("Flow", $"前台：{foreground.ExeName} · {foreground.Title}");
 
-            MacroHotkey.RegisterPlaybackStop();
-            RecordingIndicatorWindow.ShowAutomation();
+            // 常驻可能跑几天：不要为它长期占着全局停止热键（会吞掉用户的组合键）。
+            // 它里面的宏步骤由 MacroPlayer 自己按播放期注册 / 注销。
+            if (!resident) MacroHotkey.RegisterPlaybackStop();
+            if (!resident) RecordingIndicatorWindow.ShowAutomation();
             if (session.Cts.Token.WaitHandle.WaitOne(80))
                 throw new FlowAbortException("已停止", userCancelled: true);
 
@@ -220,16 +236,20 @@ internal static class AutomationRunner
                 // 面板 / 快捷键 / 悬浮 / 触发发起的运行一律不动它们，用户可能正想把自己的窗口截进去。
                 HideOwnWindows = job.Source is RunSource.Editor or RunSource.SubAction,
                 Log = message => AppLog.Debug("Flow", message),
+                // 常驻：不设时长 / 步数 / 循环轮次预算，慢步骤看门狗也关掉（跑一天不该报「卡住」）。
+                Unlimited = resident,
+                SlowStepWarn = resident ? TimeSpan.Zero : TimeSpan.FromSeconds(30),
                 StepStarted = step =>
                 {
                     steps = step;
                     session.Step = step;
-                    if ((step % 5) == 0) RecordingIndicatorWindow.ShowAutomation();
+                    if (!resident && (step % 5) == 0) RecordingIndicatorWindow.ShowAutomation();
                 },
-                OnSlowStep = info => ReportSlowStep(session, info, job.Notify, job.SlowStep),
+                OnSlowStep = resident ? null : info => ReportSlowStep(session, info, job.Notify, job.SlowStep),
                 OnUserWait = waiting =>
                 {
                     session.WaitingForUser = waiting;
+                    if (resident) return;
                     try { RecordingIndicatorWindow.ShowAutomation(); }
                     catch (Exception ex) { AppLog.Debug("Flow", $"更新运行指示器失败：{ex.Message}"); }
                 },
@@ -307,16 +327,23 @@ internal static class AutomationRunner
             session.Hold.ReleaseAll();
             session.WaitingForUser = false;
 
-            MacroHotkey.UnregisterPlaybackStop();
-            RunningActions.Remove(session);
+            if (!resident) MacroHotkey.UnregisterPlaybackStop();
+            if (resident)
+            {
+                ResidentActions.Remove(session);
+            }
+            else
+            {
+                RunningActions.Remove(session);
 
-            // 空出槽位之后再取下一个：MaxConcurrent = 1 时先 Drain 会永远卡住。
-            RunCoordinator.Drain();
+                // 空出槽位之后再取下一个：MaxConcurrent = 1 时先 Drain 会永远卡住。
+                RunCoordinator.Drain();
 
-            // 指示器（B1 单行）：全空就收；还有别的运行就显示最先开始的那个。
-            IReadOnlyList<ActionRunSession> remaining = RunningActions.Snapshot();
-            if (remaining.Count == 0) RecordingIndicatorWindow.HideAutomation();
-            else RecordingIndicatorWindow.ShowAutomation();
+                // 指示器（B1 单行）：全空就收；还有别的运行就显示最先开始的那个。
+                IReadOnlyList<ActionRunSession> remaining = RunningActions.Snapshot();
+                if (remaining.Count == 0) RecordingIndicatorWindow.HideAutomation();
+                else RecordingIndicatorWindow.ShowAutomation();
+            }
         }
     }
 

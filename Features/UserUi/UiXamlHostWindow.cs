@@ -10,6 +10,7 @@ using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using LTools.Core;
 using LTools.Core.Actions;
 using LTools.Core.Link;
 
@@ -51,12 +52,17 @@ internal sealed class UiXamlHostWindow
         _window.DataContext = _state;
         _window.Closed += (_, _) => OnClosed();
 
-        // 动作窗口默认不进任务栏；用户显式写了就尊重。
-        if (!request.Xaml.Contains("ShowInTaskbar", StringComparison.Ordinal))
-            _window.ShowInTaskbar = false;
+        // 用户窗口是独立窗口：默认任务栏有按钮，最小化后能从任务栏点回来。
+        // 只有 XAML 自己写了 ShowInTaskbar="False" 才尊重；这种窗口在下面加一条最小化兜底，
+        // 免得用户一旦最小化就再也找不回来（没有 Owner 也没有任务栏按钮）。
+        if (!_window.ShowInTaskbar)
+            GuardMinimizeWithoutTaskbar();
 
-        if (_window.WindowStartupLocation == WindowStartupLocation.Manual
-            && (double.IsNaN(_window.Left) || double.IsNaN(_window.Top)))
+        // 不再挂 Owner（有 Owner 的窗口不进任务栏，还会跟着宿主窗口一起最小化 / 关闭）。
+        // 没有 Owner 时 WPF 的 CenterOwner 会退化成手动定位、落到左上角，直接按屏幕居中。
+        if (_window.WindowStartupLocation == WindowStartupLocation.CenterOwner
+            || (_window.WindowStartupLocation == WindowStartupLocation.Manual
+                && (double.IsNaN(_window.Left) || double.IsNaN(_window.Top))))
         {
             _window.WindowStartupLocation = WindowStartupLocation.CenterScreen;
         }
@@ -84,15 +90,8 @@ internal sealed class UiXamlHostWindow
     public Task<(string Reason, Dictionary<string, Value> State)> ClosedSignal => _closedSignal.Task;
 
     /// <summary>显示窗口（必须已经在 UI 线程上）。</summary>
-    public void Show(Window? owner)
+    public void Show()
     {
-        try
-        {
-            if (owner != null && !ReferenceEquals(owner, _window))
-                _window.Owner = owner;
-        }
-        catch { /* 有的窗口不允许设 Owner（已经显示过 / 跨线程）：不设也能用 */ }
-
         try
         {
             _window.Show();
@@ -107,6 +106,43 @@ internal sealed class UiXamlHostWindow
         }
 
         _shown.TrySetResult(true);
+    }
+
+    /// <summary>
+    /// 显式关掉任务栏按钮的窗口（HUD）没有恢复入口：最小化时直接还原并提示一次，
+    /// 不让它进入「窗口还在、但用户永远找不到」的状态。
+    /// </summary>
+    private void GuardMinimizeWithoutTaskbar()
+    {
+        bool hinted = false;
+        _window.StateChanged += (_, _) =>
+        {
+            if (_window.WindowState != WindowState.Minimized) return;
+
+            try
+            {
+                _window.WindowState = WindowState.Normal;
+                _window.Activate();
+            }
+            catch
+            {
+                // 正在关闭 / 窗口已释放：不再折腾。
+                return;
+            }
+
+            if (hinted) return;
+            hinted = true;
+            try
+            {
+                ToastService.Show(
+                    "这个窗口在 XAML 里关掉了任务栏按钮，最小化后会找不回来，已取消最小化。",
+                    "用户界面", ToastService.DefaultDurationMs, ToastKind.info);
+            }
+            catch
+            {
+                // 提示失败不影响窗口。
+            }
+        };
     }
 
     /// <summary>把新状态写回窗口（<c>ui.window.patch</c>）。</summary>

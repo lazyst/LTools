@@ -90,6 +90,7 @@ internal static class ModelSuite
             Name = "往返测试",
             Icon = "star",
             Description = "一句话说明",
+            Resident = true,
         };
         program.Variables.Add(new VariableDef
         {
@@ -129,6 +130,7 @@ internal static class ModelSuite
 
         Check.Equal(json, JsonSerializer.Serialize(back), "程序往返后 JSON 应完全一致");
         Check.Equal("一句话说明", back.Description, "描述字段");
+        Check.True(back.Resident, "常驻标记往返");
         Check.Equal(ValueKind.list, back.Variables[0].Type, "变量类型");
         Check.Equal(VariableDirection.input, back.Variables[0].Direction, "变量方向");
         Check.Equal(1, back.Steps[0].Body.Count, "循环体");

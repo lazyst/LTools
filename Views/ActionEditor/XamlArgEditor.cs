@@ -139,7 +139,7 @@ internal sealed class XamlArgEditor : IArgEditor
             var preview = new UiXamlHostWindow(window, request) { };
             window = preview.Window;
             window.Title = (window.Title.Length == 0 ? "用户界面" : window.Title) + "（预览）";
-            preview.Show(Window.GetWindow(_context.Owner));
+            preview.Show();
             ShowStatus("预览已打开；按钮不会执行事件。", ok: true);
         }
         catch (Exception ex)

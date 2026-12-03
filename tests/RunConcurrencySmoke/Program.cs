@@ -36,6 +36,7 @@ internal static class Program
             QueueAndDedupe();
             CancelOne();
             TrialRun();
+            Resident();
             StopAllClearsQueue();
             History();
         }
@@ -47,7 +48,7 @@ internal static class Program
         finally
         {
             RunCoordinator.CancelAll();
-            WaitFor(() => RunningActions.Count == 0, 4000);
+            WaitFor(() => RunningActions.Count == 0 && ResidentActions.Count == 0, 5000);
             AppState.ActionRun = original;
         }
 
@@ -184,6 +185,51 @@ internal static class Program
         Check("试运行：跑完", WaitFor(() => RunningActions.Count == 0, 3000));
     }
 
+    private static void Resident()
+    {
+        AppState.ActionRun = new ActionRunConfig(ActionRunMode.concurrent, MaxConcurrent: 4, MaxQueued: 4);
+
+        ActionDto monitor = Make("常驻监控", 5000);
+        monitor.Program!.Resident = true;
+
+        Check("常驻：开跑", Submit(monitor) == RunSubmission.Started);
+        Check("常驻：单独登记", WaitFor(() => ResidentActions.Count == 1));
+        Check("常驻：不占普通注册表", RunningActions.Count == 0);
+        Check("常驻：快照合并", RunCoordinator.SnapshotAll().Any(s => s.Resident),
+            $"共 {RunCoordinator.SnapshotAll().Count} 份");
+        Check("常驻：托盘提示带常驻",
+            TrayMenu.TooltipText().Contains("常驻", StringComparison.Ordinal), TrayMenu.TooltipText());
+
+        Check("常驻：重复启动被拒", Submit(monitor) == RunSubmission.Rejected);
+
+        bool trial = AutomationRunner.TryRunProgram("常驻旁的试运行", FakeProgram(100), null, null, null);
+        Check("常驻：试运行照常能开", trial);
+        Check("常驻：试运行跑完", WaitFor(() => RunningActions.Count == 0, 3000));
+
+        ActionDto normal = Make("常驻旁的普通", 1500);
+        Check("常驻：普通运行照常开", Submit(normal) == RunSubmission.Started);
+        Check("常驻：两份并存",
+            WaitFor(() => RunningActions.Count == 1 && ResidentActions.Count == 1));
+
+        int stopped = RunCoordinator.CancelNormal(out _);
+        Check("停止热键：只停普通", stopped == 1, stopped.ToString());
+        Check("停止热键：常驻还在",
+            WaitFor(() => RunningActions.Count == 0) && ResidentActions.Count == 1);
+
+        ActionDto viaTrigger = Make("常驻旁的事件", 200);
+        Check("常驻：普通自动触发照常开",
+            RunCoordinator.SubmitAction(viaTrigger, 0, 0, null, RunSource.Trigger) == RunSubmission.Started);
+        Check("常驻：普通触发也会跑完", WaitFor(() => RunningActions.Count == 0, 3000));
+
+        ActionDto triggered = Make("常驻触发", 100);
+        triggered.Program!.Resident = true;
+        Check("常驻：自动触发被拒",
+            RunCoordinator.SubmitAction(triggered, 0, 0, null, RunSource.Trigger) == RunSubmission.Rejected);
+
+        RunCoordinator.CancelAll();
+        Check("全部停止：常驻也停", WaitFor(() => ResidentActions.Count == 0, 5000));
+    }
+
     private static void StopAllClearsQueue()
     {
         AppState.ActionRun = new ActionRunConfig(ActionRunMode.queue, MaxConcurrent: 1, MaxQueued: 4);
@@ -209,8 +255,10 @@ internal static class Program
 
         Check("运行历史：每次运行记一行", rows.Count >= 8, $"共 {rows.Count} 行");
         Check("运行历史：同名副本能区分", rows.Any(r => r.Action.Contains("#2", StringComparison.Ordinal)));
-        Check("运行历史：来源都是面板", rows.All(r => r.Source == "panel"),
+        Check("运行历史：来源正确", rows.All(r => r.Source is "panel" or "trigger"),
             string.Join(",", rows.Select(r => r.Source).Distinct()));
+        Check("运行历史：面板与触发都记",
+            rows.Any(r => r.Source == "panel") && rows.Any(r => r.Source == "trigger"));
     }
 
     // ============ 工具 ============

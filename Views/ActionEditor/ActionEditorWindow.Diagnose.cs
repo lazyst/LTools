@@ -41,6 +41,7 @@ public partial class ActionEditorWindow
 
         _program.Name = (NameBox.Text ?? "").Trim();
         _program.Icon = IconPicker.SelectedIcon ?? "";
+        _program.Resident = !_isSubAction && ResidentBox.IsChecked == true;
 
         ActionValidationResult result = ValidateCurrent();
 

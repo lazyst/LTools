@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using LTools.Core;
 using LTools.Core.Actions;
@@ -43,6 +44,7 @@ internal static class RunCoordinator
             ActionId = action.Id,
             InitialVariables = initialVariables,
             Source = source,
+            Resident = action.Program.Resident,
             Notify = true,
             CursorX = cursorX,
             CursorY = cursorY,
@@ -77,6 +79,9 @@ internal static class RunCoordinator
     /// </remarks>
     public static RunSubmission Submit(RunJob job)
     {
+        if (job.Resident)
+            return SubmitResident(job);
+
         AdmissionOutcome outcome;
         int queuePosition = 0;
         bool added = false;
@@ -146,21 +151,51 @@ internal static class RunCoordinator
         return true;
     }
 
+    /// <summary>
+    /// 常驻运行：不经过准入、不排队，同一个动作只允许一份。事件 / 定时触发不能拉起常驻
+    ///（避免用户停了又被事件拉起来，或同一动作叠出多份常驻）。
+    /// </summary>
+    private static RunSubmission SubmitResident(RunJob job)
+    {
+        lock (StartGate)
+        {
+            if (ResidentActions.IsRunning(job.ActionId))
+            {
+                ToastService.Show($"「{job.Name}」是常驻动作，已经在运行", "动作被拒绝",
+                    ToastService.DefaultDurationMs, ToastKind.info, key: "run:resident");
+                return RunSubmission.Rejected;
+            }
+
+            if (job.Source == RunSource.Trigger)
+            {
+                AppLog.Warn("Flow", $"常驻动作「{job.Name}」不能由自动触发起动（请手动启动）");
+                return RunSubmission.Rejected;
+            }
+
+            return StartNow(job, exclusiveInput: false);
+        }
+    }
+
     /// <summary>开一份新运行（准入已经判过）。</summary>
     private static RunSubmission StartNow(RunJob job, bool exclusiveInput)
     {
+        // 试运行永远不是常驻：整段独占输入 + 安全预算，不能借 resident 逃掉。
+        bool resident = job.Resident && !exclusiveInput;
+
         // 没有别的运行：这次是「新的一轮」，运行期截图照旧整体清空（有别的运行在跑时不能删它的 .file）。
-        if (RunningActions.Count == 0 && !job.DryRun)
+        // 常驻也算：它可能正拿着自己的截图，普通运行不能把资源清掉。
+        if (RunningActions.Count == 0 && ResidentActions.Count == 0 && !job.DryRun)
         {
             ImageLibrary.ClearCaptures();
             ImageLibrary.CollectGarbage(DateTime.Now);
         }
 
         string runId = "run-" + IdFactory.ShortId(3);
-        int copyIndex = RunningActions.NextCopyIndex(job.ActionId);
-        var session = new ActionRunSession(job, runId, copyIndex, exclusiveInput);
+        int copyIndex = resident ? 1 : RunningActions.NextCopyIndex(job.ActionId);
+        var session = new ActionRunSession(job, runId, copyIndex, exclusiveInput, resident);
 
-        if (!RunningActions.TryAdd(session))
+        bool added = resident ? ResidentActions.TryAdd(session) : RunningActions.TryAdd(session);
+        if (!added)
         {
             ToastService.Show($"「{job.Name}」没能启动（运行标识冲突）", "动作失败",
                 ToastService.LongMs, ToastKind.error, key: "run:" + job.Name);
@@ -180,7 +215,8 @@ internal static class RunCoordinator
         }
         catch (Exception ex)
         {
-            RunningActions.Remove(session);
+            if (resident) ResidentActions.Remove(session);
+            else RunningActions.Remove(session);
             AppLog.Error("Flow", $"启动「{job.Name}」失败", ex);
             ToastService.Show($"「{job.Name}」没能启动：{ex.Message}", "动作失败",
                 ToastService.LongMs, ToastKind.error, key: "run:" + job.Name);
@@ -253,11 +289,24 @@ internal static class RunCoordinator
         return cancelled;
     }
 
-    /// <summary>停全部 + 清队列（停止热键 / 退出 / 编辑器「停止」）。返回停掉的运行数。</summary>
+    /// <summary>停全部（普通 + 常驻）+ 清队列（「全部停止」/ 退出）。返回停掉的运行数。</summary>
     public static int CancelAll() => CancelAll(out _);
 
-    /// <summary>停全部 + 清队列，并给出清掉的队列条数（停止提示要报两个数）。</summary>
+    /// <summary>停全部（普通 + 常驻）+ 清队列，并给出清掉的队列条数（提示要报两个数）。</summary>
     public static int CancelAll(out int queued)
+    {
+        int cancelled = RunningActions.CancelAll() + ResidentActions.CancelAll();
+        queued = RunQueue.Clear();
+        if (queued > 0)
+            AppLog.Info("Flow", $"已清空运行队列（{queued} 项）");
+        return cancelled;
+    }
+
+    /// <summary>
+    /// 只停普通运行 + 清队列（停止热键 / 宏回放停止）：常驻动作不受停止热键影响，
+    /// 要停它用运行列表的每行「停止」或「全部停止」。
+    /// </summary>
+    public static int CancelNormal(out int queued)
     {
         int cancelled = RunningActions.CancelAll();
         queued = RunQueue.Clear();
@@ -266,8 +315,19 @@ internal static class RunCoordinator
         return cancelled;
     }
 
-    /// <summary>当前运行快照（指示器 / 运行列表 / 自测）。</summary>
+    /// <summary>当前普通运行快照（指示器 / 自测）。常驻不进顶部指示器。</summary>
     public static IReadOnlyList<ActionRunSession> Snapshot() => RunningActions.Snapshot();
+
+    /// <summary>运行列表用：普通 + 常驻。</summary>
+    public static IReadOnlyList<ActionRunSession> SnapshotAll() =>
+        RunningActions.Snapshot()
+            .Concat(ResidentActions.Snapshot())
+            .OrderBy(session => session.StartedTick)
+            .ToArray();
+
+    /// <summary>按 runId 停一个（运行列表的每行「停止」）：普通 / 常驻都查。</summary>
+    public static bool CancelRun(string runId) =>
+        RunningActions.Cancel(runId) || ResidentActions.Cancel(runId);
 
     /// <summary>
     /// 退出时用：停全部 + 把每个运行 / 兜底里还按着的键放掉（不等线程——后台线程不挡退出）。
@@ -275,7 +335,7 @@ internal static class RunCoordinator
     public static void CancelAllAndRelease()
     {
         CancelAll();
-        foreach (ActionRunSession session in Snapshot())
+        foreach (ActionRunSession session in SnapshotAll())
         {
             try { session.Hold.ReleaseAll(); } catch { /* 进程要退了 */ }
         }

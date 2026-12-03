@@ -36,6 +36,7 @@ internal static class CSharpSuite
         cases.Add(new("csharp", "普通权限宿主：变量 / 状态 / STA / 硬超时", Host));
         cases.Add(new("csharp", "动作单元三种运行方式", UnitModes));
         cases.Add(new("csharp", "ctx.Call 调当前动作的子动作", SubActionCall));
+        cases.Add(new("csharp", "ctx.RunUnit 调动作单元", UnitCall));
         cases.Add(new("csharp", "script.dotnet 参数拆分", DotNetArguments));
         cases.Add(new("csharp", "script.dotnet 语法检查跳过 #: 指令", DotNetCheck));
         cases.Add(new("csharp", "长文本框格式化与语言映射", Formatting));
@@ -550,6 +551,40 @@ internal static class CSharpSuite
 
         Check.Equal("hi LTools", TextOf(scope, "value"), "ctx.Call 子动作输出");
         Check.True(BoolOf(scope, "ok"), "ctx.Call 成功");
+    }
+
+    private static void UnitCall()
+    {
+        var scope = new VariableScope();
+        StepContext ctx = Context(scope);
+        new CSharpScriptUnit().Execute(ctx, Args(
+            ("permission", "inherit"),
+            ("code", "var r = ctx.RunUnit(\"data.calc\", new { a = 2, b = 3, operation = \"multiply\" }); " +
+                     "return r[\"number\"].AsNumber();")));
+
+        Check.Equal("6", TextOf(scope, "value"), "ctx.RunUnit 返回输出");
+        Check.True(BoolOf(scope, "ok"), "ctx.RunUnit 成功");
+        Check.True(!scope.TryGet("number", out _), "单元输出不污染调用方变量");
+
+        new CSharpScriptUnit().Execute(ctx, Args(
+            ("permission", "inherit"),
+            ("code", "try { ctx.RunUnit(\"flow.set\", new { name = \"x\", value = \"y\" }); return \"没有拦住\"; }" +
+                     " catch (Exception ex) { return ex.Message; }")));
+        Check.Contains(TextOf(scope, "value"), "不能调用", "flow.* 被拒绝");
+
+        bool threw = false;
+        try
+        {
+            new CSharpScriptUnit().Execute(ctx, Args(
+                ("permission", "inherit"),
+                ("code", "var r = ctx.RunUnit(\"no.such.unit\"); return \"没有拦住\";")));
+        }
+        catch (ActionException)
+        {
+            threw = true;
+        }
+
+        Check.True(threw, "未知单元应让脚本失败");
     }
 
     private static StepContext Context(VariableScope scope, ActionProgram? program = null)

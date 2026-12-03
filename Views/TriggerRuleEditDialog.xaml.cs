@@ -634,6 +634,12 @@ public partial class TriggerRuleEditDialog : Window
             return;
         }
 
+        if (ActionRegistry.FindById(_actionRef)?.Program?.Resident == true)
+        {
+            ShowError("这个动作是「常驻运行」，不能由自动触发启动；请手动启动，或换成普通动作。");
+            return;
+        }
+
         string? eventType = null;
         Dictionary<string, string>? eventParams = null;
         if (tag == "event")

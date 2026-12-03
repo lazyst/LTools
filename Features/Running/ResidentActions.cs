@@ -1,0 +1,83 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace LTools.Features.Running;
+
+/// <summary>
+/// 常驻运行的注册表：与 <see cref="RunningActions"/> 分开，普通运行的准入、指示器、钩子、
+/// 自动触发、宏录制都只数普通运行，常驻不会把它们长期挡住。
+/// </summary>
+/// <remarks>
+/// <para>
+/// 同一个动作只允许一份常驻（按 <see cref="ActionRunSession.ActionId"/> 去重）：用户按第二次时
+/// 直接拒绝并提示，而不是像普通运行那样开 #2 / #3。
+/// </para>
+/// <para>
+/// 停止热键只停普通运行；常驻由运行列表的每行「停止」或 <see cref="RunCoordinator.CancelAll"/> 停。
+/// </para>
+/// </remarks>
+internal static class ResidentActions
+{
+    private static readonly ConcurrentDictionary<string, ActionRunSession> Sessions =
+        new(StringComparer.Ordinal);
+
+    private static readonly ConcurrentDictionary<string, int> Copies =
+        new(StringComparer.Ordinal);
+
+    /// <summary>常驻运行数（只算常驻）。</summary>
+    public static int Count => Sessions.Count;
+
+    /// <summary>这个动作是否已经有一份常驻在跑。</summary>
+    public static bool IsRunning(string actionId) =>
+        !string.IsNullOrEmpty(actionId) && Copies.ContainsKey(actionId);
+
+    /// <summary>登记一份常驻；<c>false</c> = 同一个 runId 已在册。</summary>
+    public static bool TryAdd(ActionRunSession session)
+    {
+        if (!Sessions.TryAdd(session.RunId, session)) return false;
+        if (!string.IsNullOrEmpty(session.ActionId))
+            Copies.AddOrUpdate(session.ActionId, 1, static (_, n) => n + 1);
+        return true;
+    }
+
+    /// <summary>摘掉一份常驻（无论停止 / 失败 / 正常结束）。</summary>
+    public static void Remove(ActionRunSession session)
+    {
+        if (!Sessions.TryRemove(session.RunId, out _)) return;
+        if (string.IsNullOrEmpty(session.ActionId)) return;
+
+        int left = Copies.AddOrUpdate(session.ActionId, 0, static (_, n) => n - 1);
+        if (left <= 0) Copies.TryRemove(session.ActionId, out _);
+    }
+
+    /// <summary>常驻快照（按开始时间排序）。</summary>
+    public static IReadOnlyList<ActionRunSession> Snapshot() =>
+        Sessions.Values.OrderBy(x => x.StartedTick).ToArray();
+
+    /// <summary>停一份常驻（运行列表每行的「停止」）。</summary>
+    public static bool Cancel(string runId)
+    {
+        if (string.IsNullOrEmpty(runId) || !Sessions.TryGetValue(runId, out ActionRunSession? session))
+            return false;
+
+        session.StopRequested = true;
+        try { session.Cts.Cancel(); } catch { /* 已释放 */ }
+        return true;
+    }
+
+    /// <summary>停全部常驻（「全部停止」/ 退出）。返回请求停掉的条数。</summary>
+    public static int CancelAll()
+    {
+        int cancelled = 0;
+        foreach (ActionRunSession session in Sessions.Values)
+        {
+            session.StopRequested = true;
+            try { session.Cts.Cancel(); } catch { /* 已释放 */ }
+            cancelled++;
+        }
+
+        return cancelled;
+    }
+}

@@ -102,8 +102,14 @@ internal static class Program
         UiXamlHost.Published += OnPublished;
         try
         {
-            host.Show(owner: null);
+            host.Show();
             Pump(250);
+
+            Check("显式 ShowInTaskbar=False 被尊重", !window.ShowInTaskbar, "ShowInTaskbar = true");
+            window.WindowState = WindowState.Minimized;
+            Pump(200);
+            Check("没有任务栏的窗口最小化会被还原", window.WindowState == WindowState.Normal,
+                "WindowState = " + window.WindowState);
 
             var box = Find<TextBox>(window, "标题框")!;
             var button = Find<Button>(window, "保存")!;
@@ -177,13 +183,36 @@ internal static class Program
             UiXamlHost.Published -= OnPublished;
         }
 
-        RunSample(window);
+        // 默认（XAML 没写 ShowInTaskbar）：用户窗口要能在任务栏里找到，且不挂 Owner。
+        const string defaultXaml = """
+            <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    Title="默认任务栏" Width="240" Height="140"
+                    WindowStartupLocation="Manual" Left="-12000" Top="-12000">
+                <StackPanel/>
+            </Window>
+            """;
+        Window? defaultWindow = UiXamlLoader.Load(defaultXaml, out string? defaultError);
+        Check("默认 XAML 能加载", defaultWindow != null, defaultError);
+        if (defaultWindow != null)
+        {
+            var defaultHost = new UiXamlHostWindow(defaultWindow,
+                new UiWindowOpenRequest("default", "default", defaultXaml,
+                    new Dictionary<string, Value>()));
+            defaultHost.Show();
+            Pump(150);
+            Check("默认窗口有任务栏按钮", defaultWindow.ShowInTaskbar, "ShowInTaskbar = false");
+            Check("用户窗口没有 Owner", defaultWindow.Owner == null, "Owner 被挂上了");
+            defaultHost.Close("冒烟结束");
+            Pump(80);
+        }
+
+        RunSample();
         Console.WriteLine($"通过 {_pass}，失败 {_fail}");
         return _fail == 0 ? 0 : 1;
     }
 
     /// <summary>验收样张「图片打印助手」：真窗口能摆出来，列表 / 按钮 / 关闭 DSL 都在。</summary>
-    private static void RunSample(Window? owner)
+    private static void RunSample()
     {
         string? sample = FindSample();
         if (sample == null)
@@ -226,7 +255,7 @@ internal static class Program
         UiXamlHost.Published += OnPublished;
         try
         {
-            host.Show(owner);
+            host.Show();
             Pump(250);
             SavePng(sampleWindow, "sample-window.png");
             var list = Find<ListBox>(sampleWindow, "图片列表");

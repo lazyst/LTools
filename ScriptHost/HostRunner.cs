@@ -81,6 +81,11 @@ internal sealed class HostScriptServices : IScriptServices
         string subActionId, IReadOnlyDictionary<string, Value> inputs) =>
         throw new ActionException(
             "普通权限模式不支持 ctx.Call：改成「继承 LTools」权限，或用动作步骤编排子动作");
+
+    public IReadOnlyDictionary<string, Value> RunUnit(
+        string key, IReadOnlyDictionary<string, Value> inputs) =>
+        throw new ActionException(
+            "普通权限模式不支持 ctx.RunUnit：改成「继承 LTools」权限，或用动作步骤直接放单元");
 }
 
 /// <summary>宿主主循环：一次会话跑一个脚本或一个命令，然后退出。</summary>

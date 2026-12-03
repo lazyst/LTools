@@ -223,6 +223,8 @@ public partial class ActionEditorWindow : Window
         _baseTitle = Title;
         NameBox.Text = _isSubAction ? _program.Name : _draft!.Name;
         DescriptionBox.Text = _program.Description ?? "";
+        ResidentBox.IsChecked = _program.Resident;
+        ResidentSection.Visibility = _isSubAction ? Visibility.Collapsed : Visibility.Visible;
         string? icon = _isSubAction ? _program.Icon : _draft!.Icon;
         IconPicker.SelectedIcon = string.IsNullOrWhiteSpace(icon) ? IconCatalog.Default : icon;
 

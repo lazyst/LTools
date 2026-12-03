@@ -26,6 +26,7 @@ internal static class Program
         }
 
         Run("script.dotnet：继承权限", DotNetInherit);
+        Run("inherit：ctx.RunUnit 调动作单元", UnitCall);
         if (IsElevated()) Run("script.dotnet：普通权限", DotNetNormal);
         else Console.WriteLine("SKIP script.dotnet：普通权限（当前冒烟进程不是管理员，de-elevation 不可用）");
 
@@ -98,6 +99,22 @@ internal static class Program
         Check(TextOf(scope, "stdout").Contains("dotnet-ok host", StringComparison.Ordinal),
             "normal：dotnet 输出");
         Check(BoolOf(scope, "ok"), "normal：退出码 0");
+    }
+
+    private static void UnitCall()
+    {
+        var scope = new VariableScope();
+        StepContext ctx = Context(scope);
+        new CSharpScriptUnit().Execute(ctx, Args(
+            ("permission", "inherit"),
+            ("timeoutMs", "30000"),
+            ("code",
+                "var r = ctx.RunUnit(\"data.calc\", new { operation = \"add\", a = 2, b = 3 });"
+                + " vars.SetNumber(\"value\", r[\"number\"].AsNumber());"
+                + " return r[\"text\"].AsText();")));
+
+        Check(TextOf(scope, "value") == "5", "ctx.RunUnit 输出回写：" + TextOf(scope, "value"));
+        Check(BoolOf(scope, "ok"), "ctx.RunUnit 脚本成功");
     }
 
     private static StepContext Context(VariableScope scope)

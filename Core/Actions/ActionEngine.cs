@@ -85,6 +85,63 @@ public sealed class ActionEngine
         }
     }
 
+    /// <summary>
+    /// 脚本里调用一个动作单元（<c>ctx.RunUnit</c>）：合成一步、走完整的步骤管线
+    ///（参数默认值 / 类型转换、清输出、干跑跳过、轨迹、步数预算、停止），输出以字典返回。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 用一个**子作用域**接输出，调用方的变量不会被污染；输入里的 <c>${变量}</c> 仍按调用方作用域解析。
+    /// </para>
+    /// <para>
+    /// 只允许「单步、无 body」的单元：流程控制（<c>flow.*</c>）用 C# 控制流，子动作用 <c>ctx.Call</c>，
+    /// 脚本单元用脚本自己写，避免脚本里再套脚本。
+    /// </para>
+    /// </remarks>
+    internal Dictionary<string, Value> RunUnit(
+        StepContext caller, string key, IReadOnlyDictionary<string, Value> inputs)
+    {
+        string unitKey = (key ?? "").Trim();
+        if (unitKey.Length == 0) throw new ActionException("ctx.RunUnit 的单元键为空");
+
+        IStepUnit unit = _registry.Get(unitKey);
+        if (unit.Spec.Body != BodyKind.none)
+        {
+            throw new ActionException(
+                $"「{unit.Spec.Name}」带子步骤，不能在脚本里按单个单元调用");
+        }
+
+        if (unitKey.StartsWith("flow.", StringComparison.OrdinalIgnoreCase)
+            || unitKey.StartsWith("sub.", StringComparison.OrdinalIgnoreCase)
+            || unitKey.StartsWith("script.", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ActionException(
+                $"脚本里不能调用「{unit.Spec.Name}」：控制流用 C#，子动作用 ctx.Call，脚本用 C# 直接写");
+        }
+
+        var step = new Step { Unit = unitKey };
+        foreach (KeyValuePair<string, Value> pair in inputs)
+            step.In[pair.Key] = StepArg.FromValue(pair.Value);
+
+        // 输出写进子作用域：变量名直接用输出键，调用方看不到这些临时变量。
+        foreach (OutputSpec output in unit.Spec.Outputs)
+            step.Out[output.Key] = output.Key;
+
+        var scope = new VariableScope(caller.Scope);
+        var proxy = new StepContext(this, caller.State, scope, step) { Depth = caller.Depth };
+        RunSteps(new[] { step }, proxy, $"{caller.Path}/unit", $"{caller.Label} › 脚本单元");
+
+        var result = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase);
+        foreach (OutputSpec output in unit.Spec.Outputs)
+        {
+            result[output.Key] = scope.TryGetLocal(output.Key, out Value? value) && value != null
+                ? value
+                : Value.Empty;
+        }
+
+        return result;
+    }
+
     /// <summary>执行一组步骤（循环体 / 分支体复用）。异常向调用方传播，由顶层统一收口。</summary>
     internal void RunSteps(IReadOnlyList<Step> steps, StepContext parent) =>
         RunSteps(steps, parent, parent.Path, parent.Label);

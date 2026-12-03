@@ -179,16 +179,22 @@ internal sealed class MemoryScriptServices : IScriptServices
     public IReadOnlyDictionary<string, Value> Call(
         string subActionId, IReadOnlyDictionary<string, Value> inputs) =>
         throw new ActionException("当前环境没有动作引擎，不能调用子动作");
+
+    public IReadOnlyDictionary<string, Value> RunUnit(
+        string key, IReadOnlyDictionary<string, Value> inputs) =>
+        throw new ActionException("当前环境没有动作引擎，不能调用动作单元");
 }
 
 /// <summary>进程内脚本的真实宿主能力：引擎 / 状态库 / 日志 / 资源根。</summary>
 internal sealed class EngineScriptServices : IScriptServices
 {
     private readonly StepContext _context;
+    private readonly int _ownerThread;
 
     public EngineScriptServices(StepContext context, string tempDir)
     {
         _context = context;
+        _ownerThread = Environment.CurrentManagedThreadId;
         TempDir = tempDir;
     }
 
@@ -236,5 +242,17 @@ internal sealed class EngineScriptServices : IScriptServices
                 $"ctx.Call 只能调用当前动作里的子动作：{id}（全局子动作库不开放给脚本）");
 
         return _context.Engine.RunSubActionWithInputs(_context.State, id, inputs);
+    }
+
+    public IReadOnlyDictionary<string, Value> RunUnit(
+        string key, IReadOnlyDictionary<string, Value> inputs)
+    {
+        if (Environment.CurrentManagedThreadId != _ownerThread)
+        {
+            throw new ActionException(
+                "ctx.RunUnit 只能在脚本主线程调用（脚本里另起的线程不能碰运行变量）");
+        }
+
+        return _context.Engine.RunUnit(_context, key, inputs);
     }
 }

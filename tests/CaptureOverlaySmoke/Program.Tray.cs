@@ -48,6 +48,10 @@ internal static partial class Program
               && !top.Contains("切图…") && !top.Contains("拼图…"),
             "截图相关的管理窗口不再平铺在顶层");
 
+        var runsItem = menu.Items.OfType<MenuItem>()
+            .Single(i => Text(i.Header).StartsWith("运行中的动作", StringComparison.Ordinal));
+        Check(runsItem.IsEnabled, "没有运行时「运行中的动作」也能打开");
+
         var captureItem = menu.Items.OfType<MenuItem>().Single(i => Text(i.Header) == "截图");
         var sub = Texts(captureItem.Items);
         var expectedSub = new[]
