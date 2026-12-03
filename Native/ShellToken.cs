@@ -116,6 +116,54 @@ internal static class ShellToken
         return false;
     }
 
+    /// <summary>
+    /// 当前会话里有没有可用的普通权限 Explorer 令牌（只查询，不启动进程）。
+    /// CI 的 runner 会话通常没有 Explorer：依赖「以普通权限启动」的自测应据此跳过，而不是报失败。
+    /// </summary>
+    public static bool HasShellToken()
+    {
+        try
+        {
+            using Process current = Process.GetCurrentProcess();
+            int session = current.SessionId;
+
+            foreach (Process shell in Process.GetProcessesByName("explorer"))
+            {
+                if (shell.SessionId != session)
+                {
+                    shell.Dispose();
+                    continue;
+                }
+
+                IntPtr processHandle = IntPtr.Zero;
+                IntPtr token = IntPtr.Zero;
+                try
+                {
+                    processHandle = OpenProcess(ProcessQueryLimitedInformation, false, shell.Id);
+                    if (processHandle == IntPtr.Zero) continue;
+                    if (!OpenProcessToken(processHandle, TokenQuery, out token)) continue;
+                    if (!IsElevated(token)) return true;
+                }
+                catch
+                {
+                    // 换下一个 Explorer 试
+                }
+                finally
+                {
+                    if (token != IntPtr.Zero) CloseHandle(token);
+                    if (processHandle != IntPtr.Zero) CloseHandle(processHandle);
+                    shell.Dispose();
+                }
+            }
+        }
+        catch
+        {
+            // 进程枚举 / 令牌查询本身失败：按「没有」处理。
+        }
+
+        return false;
+    }
+
     /// <summary>Windows 命令行参数的最简引号：路径 / 管道名 / GUID 里不会有需要反斜杠转义的引号。</summary>
     public static string Quote(string value) => "\"" + (value ?? "").Replace("\"", "\\\"") + "\"";
 
