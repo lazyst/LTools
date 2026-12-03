@@ -1,9 +1,12 @@
+using System.Diagnostics;
 using System.IO;
 using System.Text;
+using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using LTools.Core.Actions;
 using LTools.Features;
 using LTools.Views;
@@ -104,6 +107,7 @@ internal static class Program
         SyntaxEditorSection();
         DrawerNavSection();
         TargetNavSection();
+        SwitchPerfSection();
         DrawerWidthSection();
         DrawerAddSection();
         DrawerConditionSection();
@@ -285,6 +289,91 @@ internal static class Program
         Check(frame != null && Prop(frame, "Index") is 0, "上一步：抽屉打开的是第 1 步");
         Check(selected != null && ReferenceEquals(selected.Step, live.Steps[0]),
             "上一步：列表高亮跟着回第 1 步");
+
+        editor.GetType().GetField("_saved", Any)?.SetValue(editor, true);
+        editor.Close();
+    }
+
+    /// <summary>
+    /// 大动作切换目标的耗时守卫：变量引用统计、步骤行重建、变量行重建都不能是 O(变量² × 步骤)，
+    /// 否则切到子动作 / 切回动作会有一两秒的卡顿。阈值放得很宽，只拦明显回退。
+    /// </summary>
+    private static void SwitchPerfSection()
+    {
+        var program = new ActionProgram { Name = "切换性能" };
+        for (int i = 0; i < 30; i++)
+            program.Variables.Add(new VariableDef
+            {
+                Key = "v" + i, Type = ValueKind.text, Direction = VariableDirection.local,
+            });
+
+        for (int i = 0; i < 120; i++)
+        {
+            var step = new Step { Unit = "ui.toast" };
+            step.In["text"] = StepArg.FromText($"第 {i} 步 ${{v{i % 30}}}");
+            program.Steps.Add(step);
+        }
+
+        var block = new Step { Unit = "flow.if" };
+        block.When.Rows.Add(ConditionRow.Of(StepArg.FromVar("v0"), "equals", StepArg.FromText("x")));
+        for (int i = 0; i < 10; i++)
+        {
+            var child = new Step { Unit = "ui.toast" };
+            child.In["text"] = StepArg.FromText("then");
+            block.Then.Add(child);
+        }
+        program.Steps.Add(block);
+
+        var local = new SubActionDef { Id = "sub-perf01", Name = "性能子动作" };
+        for (int i = 0; i < 20; i++)
+        {
+            var step = new Step { Unit = "ui.toast" };
+            step.In["text"] = StepArg.FromText($"子动作第 {i} 步 ${{v{i % 30}}}");
+            local.Steps.Add(step);
+        }
+        program.SubActions.Add(local);
+
+        var editor = new ActionEditorWindow("冒烟", new ActionDto { Name = "切换性能", Program = program });
+        editor.Show();
+        editor.UpdateLayout();
+
+        var nav = (ListBox?)Field(editor, "TargetNav");
+        var subs = (ListBox?)Field(editor, "SubActionList");
+        var list = (ListBox?)Field(editor, "StepList");
+        var header = (TextBlock?)Field(editor, "StepsHeader");
+        var nameBox = (TextBox?)Field(editor, "NameBox");
+        if (nav == null || subs == null || list == null || header == null || nameBox == null)
+        {
+            Check(false, "性能页导航控件不在");
+            editor.Close();
+            return;
+        }
+
+        var watch = Stopwatch.StartNew();
+        nav.SelectedIndex = 1;
+        Pump(editor);
+        editor.UpdateLayout();
+        subs.SelectedIndex = 0;
+
+        // 先反馈、后重建：点下子动作的同一拍，标题与名称就该换成子动作的，两栏才开始建。
+        Check(nameBox.Text == local.Name, $"点击当下名称框已切到子动作（实际「{nameBox.Text}」）");
+        Check(header.Text.Contains("正在打开"), $"重建排到下一帧、先给提示（实际「{header.Text}」）");
+
+        Pump(editor);
+        editor.UpdateLayout();
+        Check(!header.Text.Contains("正在打开"), "重建完成后提示消失");
+        Check(list.Items.Count == local.Steps.Count, $"子动作步骤已建好（{list.Items.Count} 行）");
+        long openSub = watch.ElapsedMilliseconds;
+
+        watch.Restart();
+        nav.SelectedIndex = 0;
+        Pump(editor);
+        editor.UpdateLayout();
+        long backToAction = watch.ElapsedMilliseconds;
+
+        Console.WriteLine($"  · 切换耗时：动作→子动作 {openSub} ms，子动作→动作 {backToAction} ms");
+        Check(openSub < 2000, $"切到子动作不应卡顿（实际 {openSub} ms）");
+        Check(backToAction < 2000, $"切回动作不应卡顿（实际 {backToAction} ms）");
 
         editor.GetType().GetField("_saved", Any)?.SetValue(editor, true);
         editor.Close();
@@ -710,6 +799,7 @@ internal static class Program
         Check(nameBox.Text == "导航动作", $"只切列表不换编辑目标（实际「{nameBox.Text}」）");
 
         subs.SelectedIndex = 0;
+        Pump(editor);
         editor.UpdateLayout();
         Check(header.Text.Contains("子动作"), $"中间栏标题带子动作（实际「{header.Text}」）");
         Check(nameBox.Text == "本地子动作", $"点击后名称框切到子动作（实际「{nameBox.Text}」）");
@@ -718,6 +808,7 @@ internal static class Program
 
         nameBox.Text = "本地子动作（改）";
         nav.SelectedIndex = 0;
+        Pump(editor);
         editor.UpdateLayout();
 
         Check(header.Text == "步骤", $"切回动作标题复原（实际「{header.Text}」）");
@@ -755,6 +846,8 @@ internal static class Program
 
         nav.SelectedIndex = 2;
         editor.UpdateLayout();
+        Check(PumpUntil(editor, () => Field(editor, "_globalLoaded") is true),
+            "公共子动作库读完了（后台线程）");
         int global = SubActionStore.LoadAll().Count;
         Check(subs.Items.Count == global, $"公共子动作页列出 {global} 条（实际 {subs.Items.Count}）");
 
@@ -1020,6 +1113,24 @@ internal static class Program
         target.GetType()
             .GetMethod(name, Any)?
             .Invoke(target, args);
+
+    /// <summary>把编辑器排到下一帧的活干完（切换目标的两栏重建）。</summary>
+    private static void Pump(Window window) =>
+        window.Dispatcher.Invoke(() => { }, DispatcherPriority.Background);
+
+    /// <summary>等到条件成立：泵 Dispatcher，并给后台线程一点时间（首次读公共子动作库）。</summary>
+    private static bool PumpUntil(Window window, Func<bool> condition, int timeoutMs = 5000)
+    {
+        var watch = Stopwatch.StartNew();
+        while (watch.ElapsedMilliseconds < timeoutMs)
+        {
+            if (condition()) return true;
+            window.Dispatcher.Invoke(() => { }, DispatcherPriority.Background);
+            Thread.Sleep(5);
+        }
+
+        return condition();
+    }
 
     /// <summary>把窗内容渲染成 png（人工看一眼布局用；不参与断言）。</summary>
     private static void SavePng(Window window, string name)

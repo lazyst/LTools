@@ -48,13 +48,29 @@ public partial class ActionEditorWindow
         (VariableDirection.local, "本地"),
     };
 
+    /// <summary>
+    /// 整表重建时先压住逐行刷新：<see cref="AddVariableRow"/> 每加一行都算一遍引用统计，
+    /// 几十个变量就是几十次全动作扫描（真正的 O(变量² × 步骤)），重建完统一刷一次就够。
+    /// </summary>
+    private int _variableRowsBuilding;
+
     private void BuildVariableRows()
     {
-        VariableRows.Children.Clear();
-        _variables.Clear();
+        _variableRowsBuilding++;
+        try
+        {
+            VariableRows.Children.Clear();
+            _variables.Clear();
 
-        foreach (var def in _program.Variables)
-            AddVariableRow(def.Key, def.Type, def.Default, def.Direction);
+            foreach (var def in _program.Variables)
+                AddVariableRow(def.Key, def.Type, def.Default, def.Direction);
+        }
+        finally
+        {
+            _variableRowsBuilding--;
+        }
+
+        RefreshVariableTips();
     }
 
     private void AddVariable_Click(object sender, RoutedEventArgs e)
@@ -78,17 +94,25 @@ public partial class ActionEditorWindow
     /// <summary>按撤销快照重建变量表（整表替换，连同「谁写进来的」小字一起回去）。</summary>
     private void RestoreVariables(List<VariableDraft> drafts)
     {
-        VariableRows.Children.Clear();
-        _variables.Clear();
-
-        foreach (VariableDraft draft in drafts)
+        _variableRowsBuilding++;
+        try
         {
-            VariableRowUi row = AddVariableRow(draft.Name, draft.Kind, null, draft.Direction,
-                draft.Origin, draft.AutoType);
+            VariableRows.Children.Clear();
+            _variables.Clear();
 
-            // 默认值写回原文：列表 / 对象是多行文本，重新解析再格式化会把用户写的形状改掉。
-            row.Default.Text = draft.Default;
-            row.LastName = draft.LastName;
+            foreach (VariableDraft draft in drafts)
+            {
+                VariableRowUi row = AddVariableRow(draft.Name, draft.Kind, null, draft.Direction,
+                    draft.Origin, draft.AutoType);
+
+                // 默认值写回原文：列表 / 对象是多行文本，重新解析再格式化会把用户写的形状改掉。
+                row.Default.Text = draft.Default;
+                row.LastName = draft.LastName;
+            }
+        }
+        finally
+        {
+            _variableRowsBuilding--;
         }
 
         RefreshVariableTips();
@@ -271,7 +295,7 @@ public partial class ActionEditorWindow
         };
         _variables.Add(row);
         VariableRows.Children.Add(card);
-        RefreshVariableTips();
+        if (_variableRowsBuilding == 0) RefreshVariableTips();
         return row;
     }
 
@@ -305,6 +329,8 @@ public partial class ActionEditorWindow
     /// <summary>变量表每次重建后重算提示：来源 + 被几处步骤引用（写入 / 读取分开算）。</summary>
     private void RefreshVariableTips()
     {
+        Dictionary<string, (int Reads, int Writes)> counts = ReferenceCounts();
+
         foreach (var row in _variables)
         {
             string name = row.Name.Text.Trim();
@@ -316,62 +342,97 @@ public partial class ActionEditorWindow
                 continue;
             }
 
-            var (reads, writes) = ReferenceStats(name);
-            int refs = reads + writes;
+            counts.TryGetValue(name, out (int Reads, int Writes) count);
+            int refs = count.Reads + count.Writes;
             string origin = row.Origin.Length == 0 ? "手动创建" : row.Origin;
             row.OriginText.Text = refs > 0 ? $"{origin} · 引用 {refs} 处" : origin;
             row.OriginText.ToolTip = refs == 0
                 ? "还没有步骤用到它"
-                : $"被 {refs} 处步骤引用（{writes} 处写入 · {reads} 处读取）";
+                : $"被 {refs} 处步骤引用（{count.Writes} 处写入 · {count.Reads} 处读取）";
             row.Host.ToolTip = "来源：" + origin +
-                (refs == 0 ? "\n还没有步骤用到它" : $"\n被 {refs} 处步骤引用（{writes} 处写入 · {reads} 处读取）");
+                (refs == 0 ? "\n还没有步骤用到它" : $"\n被 {refs} 处步骤引用（{count.Writes} 处写入 · {count.Reads} 处读取）");
         }
     }
 
     /// <summary>
-    /// 变量名在步骤里的引用：<b>写入</b> = <see cref="Step.Out"/> 映射到这个变量，
-    /// <b>读取</b> = 参数文本里的 <c>${名}</c>、变量取值。
+    /// 一次扫描算出所有变量在步骤里的读写次数：<b>写入</b> = <see cref="Step.Out"/> 映射 / 设置变量目标，
+    /// <b>读取</b> = 参数文本里的 <c>${名}</c>、变量取值。以前每个变量各扫一遍步骤（变量一多就卡）。
     /// </summary>
-    private (int Reads, int Writes) ReferenceStats(string name)
+    private Dictionary<string, (int Reads, int Writes)> ReferenceCounts()
     {
-        int reads = 0, writes = 0;
-        foreach (var (step, _) in AllSteps()) ScanReferences(step, name, ref reads, ref writes);
-        return (reads, writes);
-    }
+        var counts = new Dictionary<string, (int Reads, int Writes)>(StringComparer.OrdinalIgnoreCase);
+        var known = new HashSet<string>(
+            _variables.Select(v => v.Name.Text.Trim()).Where(n => n.Length > 0),
+            StringComparer.OrdinalIgnoreCase);
+        if (known.Count == 0) return counts;
 
-    private static void ScanReferences(Step step, string name, ref int reads, ref int writes)
-    {
-        foreach (var write in VariableWrites.Of(step))
-            if (NameEquals(write.Name, name)) writes++;
-
-        foreach (StepArg arg in step.In.Values) ScanArgReferences(arg, name, ref reads);
-
-        // 条件组（如果 / 条件循环）与每一支「否则如果」的条件：左值 / 右值都能是变量
-        ScanConditionSet(step.When, name, ref reads);
-        foreach (Branch branch in step.Elif) ScanConditionSet(branch.When, name, ref reads);
-    }
-
-    private static void ScanConditionSet(ConditionSet set, string name, ref int reads)
-    {
-        foreach (ConditionRow row in set.Rows)
+        foreach (Step step in AllStepsFlat())
         {
-            if (row.Left != null) ScanArgReferences(row.Left, name, ref reads);
-            if (row.Right != null) ScanArgReferences(row.Right, name, ref reads);
+            foreach (var write in VariableWrites.Of(step)) Bump(write.Name, writes: true);
+            foreach (StepArg arg in step.In.Values) CollectArg(arg);
+            CollectConditions(step.When);
+            foreach (Branch branch in step.Elif) CollectConditions(branch.When);
+        }
+
+        return counts;
+
+        void Bump(string? name, bool writes)
+        {
+            string key = (name ?? "").Trim();
+            if (key.Length == 0 || !known.Contains(key)) return;
+
+            counts.TryGetValue(key, out (int Reads, int Writes) count);
+            counts[key] = writes
+                ? (count.Reads, count.Writes + 1)
+                : (count.Reads + 1, count.Writes);
+        }
+
+        void CollectArg(StepArg? arg)
+        {
+            if (arg == null) return;
+            switch (arg.Kind)
+            {
+                case StepArgKind.literal:
+                    CollectValue(arg.Literal);
+                    break;
+                case StepArgKind.variable:
+                    Bump(PathBase(arg.VariablePath), writes: false);
+                    break;
+            }
+        }
+
+        void CollectValue(Value value)
+        {
+            switch (value.Kind)
+            {
+                case ValueKind.text:
+                    foreach (string path in TemplatePaths(value.AsText()))
+                        Bump(PathBase(path), writes: false);
+                    break;
+                case ValueKind.list:
+                    foreach (Value item in value.Items) CollectValue(item);
+                    break;
+                case ValueKind.@object:
+                    foreach (var pair in value.Members) CollectValue(pair.Value);
+                    break;
+            }
+        }
+
+        void CollectConditions(ConditionSet set)
+        {
+            foreach (ConditionRow row in set.Rows)
+            {
+                CollectArg(row.Left);
+                CollectArg(row.Right);
+            }
         }
     }
 
-    private static void ScanArgReferences(StepArg arg, string name, ref int reads)
-    {
-        switch (arg.Kind)
-        {
-            case StepArgKind.literal:
-                if (ValueUsesVariable(arg.Literal, name)) reads++;
-                break;
-            case StepArgKind.variable:
-                if (NameEquals(PathBase(arg.VariablePath), name)) reads++;
-                break;
-        }
-    }
+    /// <summary>变量名在步骤里的引用次数；删除变量前的一次性提示用。</summary>
+    private (int Reads, int Writes) ReferenceStats(string name) =>
+        ReferenceCounts().TryGetValue((name ?? "").Trim(), out (int Reads, int Writes) count)
+            ? count
+            : (0, 0);
 
     // ============ 改名同步 ============
 
@@ -384,7 +445,7 @@ public partial class ActionEditorWindow
         if (oldName.Length == 0 || newName.Length == 0) return 0;
 
         int count = 0;
-        foreach (var (step, _) in AllSteps()) RenameInStep(step, oldName, newName, ref count);
+        foreach (Step step in AllStepsFlat()) RenameInStep(step, oldName, newName, ref count);
         if (count > 0) SetStatus($"变量改名：{oldName} → {newName}，同步 {count} 处引用", hint: true);
         return count;
     }
@@ -544,14 +605,6 @@ public partial class ActionEditorWindow
         return (cut < 0 ? trimmed : trimmed[..cut]).Trim();
     }
 
-    private static bool ValueUsesVariable(Value value, string name) => value.Kind switch
-    {
-        ValueKind.text => TemplatePaths(value.AsText()).Any(path => NameEquals(PathBase(path), name)),
-        ValueKind.list => value.Items.Any(item => ValueUsesVariable(item, name)),
-        ValueKind.@object => value.Members.Any(kv => ValueUsesVariable(kv.Value, name)),
-        _ => false,
-    };
-
     /// <summary>文本里出现的 <c>${…}</c> 路径（<c>$$</c> 转义的不算）。</summary>
     private static IEnumerable<string> TemplatePaths(string? text)
     {
@@ -586,34 +639,47 @@ public partial class ActionEditorWindow
             if (key.Length > 0) known.TryAdd(key, row);
         }
 
-        foreach (var (step, _) in AllSteps())
+        // 步骤 → 行只建一次：以前每步都 _rows.FirstOrDefault（折叠块一多就是 O(步骤²)）。
+        var rowOf = new Dictionary<Step, StepRow>(ReferenceEqualityComparer.Instance);
+        foreach (StepRow row in _rows)
+            if (row.Step != null) rowOf[row.Step] = row;
+
+        _variableRowsBuilding++;
+        try
         {
-            StepRow? stepRow = _rows.FirstOrDefault(r => ReferenceEquals(r.Step, step));
-            string where = stepRow == null
-                ? StepSummary.Title(step)
-                : $"第 {stepRow.Number} 步 · {stepRow.Title}";
-
-            // 输出映射 + 设置变量的目标名（两条写变量的路都要看，见 VariableWrites）。
-            foreach (var write in VariableWrites.Of(step))
+            foreach (Step step in AllStepsFlat())
             {
-                string key = write.TrimmedName;
-                if (key.Length == 0) continue;
+                rowOf.TryGetValue(step, out StepRow? stepRow);
+                string where = stepRow == null
+                    ? StepSummary.Title(step)
+                    : $"第 {stepRow.Number} 步 · {stepRow.Title}";
 
-                ValueKind? declared = write.IsOutput ? OutputType(step, write.Key) : null;
-                string origin = write.IsOutput
-                    ? $"{where}（输出 {write.Key}）"
-                    : $"{where} → {key}";
-
-                if (known.TryGetValue(key, out var existing))
+                // 输出映射 + 设置变量的目标名（两条写变量的路都要看，见 VariableWrites）。
+                foreach (var write in VariableWrites.Of(step))
                 {
-                    if (existing.AutoType && declared != null) SelectKind(existing.Type, declared.Value);
-                    if (existing.Origin.Length == 0) existing.Origin = origin;
-                    continue;
-                }
+                    string key = write.TrimmedName;
+                    if (key.Length == 0) continue;
 
-                known[key] = AddVariableRow(key, declared ?? ValueKind.text, null,
-                    VariableDirection.local, origin, autoType: true);
+                    ValueKind? declared = write.IsOutput ? OutputType(step, write.Key) : null;
+                    string origin = write.IsOutput
+                        ? $"{where}（输出 {write.Key}）"
+                        : $"{where} → {key}";
+
+                    if (known.TryGetValue(key, out var existing))
+                    {
+                        if (existing.AutoType && declared != null) SelectKind(existing.Type, declared.Value);
+                        if (existing.Origin.Length == 0) existing.Origin = origin;
+                        continue;
+                    }
+
+                    known[key] = AddVariableRow(key, declared ?? ValueKind.text, null,
+                        VariableDirection.local, origin, autoType: true);
+                }
             }
+        }
+        finally
+        {
+            _variableRowsBuilding--;
         }
 
         RefreshVariableTips();
@@ -654,6 +720,9 @@ public partial class ActionEditorWindow
     /// </summary>
     private List<VariableDef>? ReadVariables(bool tolerant = false)
     {
+        // 变量表可能还在等上一帧的重建（刚切完目标就按了确定 / 试运行）：先补上。
+        EnsureTargetUiLoaded();
+
         var list = new List<VariableDef>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 

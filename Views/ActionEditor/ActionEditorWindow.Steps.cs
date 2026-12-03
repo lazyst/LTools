@@ -34,13 +34,21 @@ public partial class ActionEditorWindow
             ? new List<Step> { select }
             : SelectedRows().Select(r => r.Step!).ToList();
 
-        _rows.Clear();
-        _number = 0;
-        Walk(_program.Steps, 0);
+        // 先把 ItemsSource 摘掉：否则 _rows 每 Add 一行都会给 ListBox 发一次变更通知，
+        // 几十上百行就是几十上百次重排。摘掉后只重建一次可视树。
+        StepList.ItemsSource = null;
+        try
+        {
+            _rows.Clear();
+            _number = 0;
+            Walk(_program.Steps, 0);
+        }
+        finally
+        {
+            StepList.ItemsSource = _rows;
+        }
 
-        UpdateMacroPanel();
-
-        int total = _program.Steps.Sum(s => s.SelfAndDescendants().Count());
+        int total = AllStepsFlat().Count();
         bool empty = total == 0;
         EmptyHint.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
         StepCountText.Text = empty ? "" : $"{total} 步";
@@ -193,7 +201,7 @@ public partial class ActionEditorWindow
 
     private void CollapseAll()
     {
-        foreach (var (step, _) in AllSteps())
+        foreach (Step step in AllStepsFlat())
             if (step.Body.Count + step.Then.Count + step.Else.Count
                 + step.Elif.Sum(b => b.Steps.Count) > 0) _collapsed.Add(step);
         ReloadRows();
@@ -214,6 +222,14 @@ public partial class ActionEditorWindow
         var list = new List<(Step, List<Step>)>();
         CollectAll(_program.Steps, new List<Step>(), list);
         return list;
+    }
+
+    /// <summary>按执行顺序列出全部步骤（含折叠块），不复制祖先链：引用统计 / 自动补变量用。</summary>
+    private IEnumerable<Step> AllStepsFlat()
+    {
+        foreach (Step step in _program.Steps)
+            foreach (Step item in step.SelfAndDescendants())
+                yield return item;
     }
 
     private static void CollectAll(List<Step> steps, List<Step> ancestors,
@@ -262,6 +278,9 @@ public partial class ActionEditorWindow
     /// <summary>新步骤插到哪里：选中行之后 / 空分支占位处 / 末尾。</summary>
     private (List<Step> List, int Index, int Depth) InsertionTarget()
     {
+        // 拖 / 点工具箱时可能刚切完目标，步骤行还没换过来：先补上再按选中行算位置。
+        EnsureTargetUiLoaded();
+
         StepRow? row = SelectedRow();
         if (row?.Owner != null)
         {
@@ -374,6 +393,7 @@ public partial class ActionEditorWindow
     /// <summary>加一路「否则如果」，加完立刻打开条件编辑器。</summary>
     private void AddElif(Step step)
     {
+        EnsureTargetUiLoaded();
         if (!YieldDrawerFor(step, "加一路「否则如果」")) return;
 
         PushUndo("加一路否则如果");
@@ -515,6 +535,7 @@ public partial class ActionEditorWindow
 
     private void MoveSelected(int delta)
     {
+        EnsureTargetUiLoaded();
         StepRow? row = SelectedRow();
         if (row != null) MoveRow(row, delta);
     }
@@ -533,6 +554,8 @@ public partial class ActionEditorWindow
 
     private void StepList_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        EnsureTargetUiLoaded();
+
         StepRow? row = SelectedRow();
         bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
 

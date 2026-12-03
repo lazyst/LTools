@@ -35,6 +35,9 @@ public partial class ActionEditorWindow
     /// </summary>
     private bool Commit()
     {
+        // 确定前先保证当前目标的步骤 / 变量两栏已经建好（可能刚切过来，重建还排在下一帧）。
+        EnsureTargetUiLoaded();
+
         // 抽屉里还开着一步表单：先按它自己的「确定」收尾（校验不过就留在编辑器里）。
         if (!TryCommitDrawer()) return false;
 

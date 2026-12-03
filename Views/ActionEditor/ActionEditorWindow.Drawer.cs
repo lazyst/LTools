@@ -159,6 +159,7 @@ public partial class ActionEditorWindow
     private void EditInDrawer(StepRow row)
     {
         if (row.Step == null || row.Owner == null) return;
+        EnsureTargetUiLoaded();
 
         DrawerFrame? top = _frame;
         if (top != null && top.Kind == DrawerKind.edit
@@ -207,9 +208,13 @@ public partial class ActionEditorWindow
         });
     }
 
-    private StepFormView CreateStepForm(Step step) =>
-        new(step, program: _program, variableNames: VariableNames,
+    private StepFormView CreateStepForm(Step step)
+    {
+        // 表单要读变量名 / 类型做下拉与提示：刚切完目标时先让变量表重建落地。
+        EnsureTargetUiLoaded();
+        return new StepFormView(step, program: _program, variableNames: VariableNames,
             resourceRoot: ResourceRoot, variableInfos: VariableInfos);
+    }
 
     // ============ 抽屉本身 ============
 

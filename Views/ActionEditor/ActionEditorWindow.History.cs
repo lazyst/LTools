@@ -68,8 +68,13 @@ public partial class ActionEditorWindow
     }
 
     /// <summary>当前内容的一份撤销快照。</summary>
-    private EditorUndoState CaptureState(string label) =>
-        new(CloneSteps(_program.Steps), CaptureVariables(), CloneSubActions(_program.SubActions), label);
+    private EditorUndoState CaptureState(string label)
+    {
+        // 撤销快照要读变量表原文：刚切完目标时先让两栏重建落地。
+        EnsureTargetUiLoaded();
+        return new EditorUndoState(CloneSteps(_program.Steps), CaptureVariables(),
+            CloneSubActions(_program.SubActions), label);
+    }
 
     private void Undo()
     {

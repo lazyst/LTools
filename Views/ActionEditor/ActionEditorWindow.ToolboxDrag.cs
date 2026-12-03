@@ -24,6 +24,9 @@ public partial class ActionEditorWindow
     {
         if (e.ChangedButton != MouseButton.Left) return;
 
+        // 刚切完目标时步骤行可能还没换过来：拖放落点要按新目标算。
+        EnsureTargetUiLoaded();
+
         _unitSpec = spec;
         _unitSource = source;
         _unitOrigin = e.GetPosition(this);

@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using LTools.Core.Actions;
 using LTools.Features;
 
@@ -128,6 +130,7 @@ public partial class ActionEditorWindow
 
     private void BuildSubList(bool local)
     {
+        SubActionList.ItemsSource = null;
         _subRows.Clear();
 
         if (local)
@@ -135,36 +138,95 @@ public partial class ActionEditorWindow
             foreach (SubActionDef def in _actionProgram?.SubActions ?? new List<SubActionDef>())
                 if (!string.IsNullOrWhiteSpace(def.Id)) _subRows.Add(new SubNavRow(def, true));
         }
-        else
+        else if (_globalLoaded)
         {
-            EnsureGlobalRows();
             _subRows.AddRange(_globalRows);
         }
+        else
+        {
+            // 首次进公共子动作页：先读盘的话这一拍就是几十上百毫秒的白屏，排到后台去读，
+            // 读回来再贴（新建的条目先留在列表里，读回来按 id 合并）。
+            _subRows.AddRange(_globalRows);
+            StartGlobalLoad();
+        }
 
-        SubActionList.ItemsSource = null;
         SubActionList.ItemsSource = _subRows;
 
         SubRenameButton.Visibility = local ? Visibility.Visible : Visibility.Collapsed;
-        if (_subRows.Count == 0)
+        if (!local && !_globalLoaded && _subRows.Count == 0)
+            SubListHint.Text = "正在读取公共子动作…";
+        else if (_subRows.Count == 0)
             SubListHint.Text = local
                 ? "还没有动作内子动作：点上方「+ 新建」创建，建好会出现在这里。"
                 : "还没有公共子动作：点上方「+ 新建」创建；按「确定」写回 subactions/。";
     }
 
-    /// <summary>公共子动作只在第一次进页面时读库；之后靠内存列表承接新建 / 删除。</summary>
+    /// <summary>公共子动作只在第一次进页面时读库（后台线程）；之后靠内存列表承接新建 / 删除。</summary>
     private void EnsureGlobalRows()
     {
         if (_globalLoaded) return;
+        StartGlobalLoad();
+    }
 
-        _globalRows.Clear();
-        foreach (SubActionDef def in SubActionStore.LoadAll().OrderBy(d => d.Name))
+    private bool _globalLoading;
+    private int _globalLoadGeneration;
+
+    /// <summary>先把「正在读取」画出来，再在后台线程读整个库；读回来由 <see cref="ApplyGlobalLoad"/> 贴上。</summary>
+    private void StartGlobalLoad()
+    {
+        if (_globalLoaded || _globalLoading) return;
+
+        _globalLoading = true;
+        int generation = ++_globalLoadGeneration;
+        Task.Run(() => SubActionStore.LoadAll()).ContinueWith(task =>
         {
-            if (string.IsNullOrWhiteSpace(def.Id)) continue;
-            _globalRows.Add(new SubNavRow(def, false));
-            _globalBaselines[def] = Signature(def);
+            // 窗口可能已经关了：关了的 Dispatcher 再 BeginInvoke 会抛。
+            try
+            {
+                if (Dispatcher.HasShutdownStarted) return;
+                Dispatcher.BeginInvoke(new Action(() => ApplyGlobalLoad(generation, task)),
+                    DispatcherPriority.Background);
+            }
+            catch (InvalidOperationException)
+            {
+                // 关窗时 Dispatcher 正在收尾，读回来的结果没人要了。
+            }
+        });
+    }
+
+    private void ApplyGlobalLoad(int generation, Task<IReadOnlyList<SubActionDef>> task)
+    {
+        _globalLoading = false;
+        if (generation != _globalLoadGeneration || !IsLoaded) return;
+
+        if (task.IsFaulted)
+        {
+            SubListHint.Text = "读取公共子动作失败：" + task.Exception?.GetBaseException().Message;
+            return;
         }
 
+        // 读盘期间可能已经点过「+ 新建」：那些还没落盘的条目要留着，别被整库覆盖掉。
+        List<SubNavRow> created = _globalRows.Where(r => _newGlobalIds.Contains(r.Def.Id)).ToList();
+
+        _globalRows.Clear();
+        foreach (SubActionDef def in task.Result)
+        {
+            if (_deletedGlobalIds.Contains(def.Id)) continue;
+            if (created.Any(r => string.Equals(r.Def.Id, def.Id, StringComparison.OrdinalIgnoreCase))) continue;
+            _globalRows.Add(new SubNavRow(def, false));
+        }
+        _globalRows.AddRange(created);
         _globalLoaded = true;
+
+        if (TargetNav.SelectedIndex != 2) return;
+
+        // 还在这一页：把读到的行贴上去，并保住正在编辑的那条高亮。
+        BuildSubList(local: false);
+        SubNavRow? current = _subRows.FirstOrDefault(row =>
+            _subDef != null && ReferenceEquals(row.Def, _subDef) && !row.Local);
+        _switching = true;
+        try { SubActionList.SelectedItem = current; }
+        finally { _switching = false; }
     }
 
     internal static string Signature(SubActionDef def) =>
@@ -217,6 +279,9 @@ public partial class ActionEditorWindow
 
         SyncCurrentTarget();
 
+        // 只给真正打开过的公共子动作记基线：没动过的不用在进页面时逐个序列化。
+        if (!local && !_globalBaselines.ContainsKey(def)) _globalBaselines[def] = Signature(def);
+
         _subDef = def;
         _isLocalSub = local;
         _localOwner = local ? _actionProgram : null;
@@ -226,11 +291,25 @@ public partial class ActionEditorWindow
     }
 
     /// <summary>把界面上的名称 / 说明 / 图标 / 变量表 / 步骤写回当前目标的模型。</summary>
+    /// <remarks>
+    /// 刚切完目标、两栏重建还排在下一帧时，界面上的步骤行 / 变量行仍是上一个目标的；
+    /// 这时模型才是这次的真相，只回写名称 / 说明 / 图标，别把旧行读进新目标。
+    /// </remarks>
     private void SyncCurrentTarget()
     {
         string name = (NameBox.Text ?? "").Trim();
         string description = (DescriptionBox.Text ?? "").Trim();
         string icon = IconPicker.SelectedIcon ?? "";
+
+        if (_targetLoadPending)
+        {
+            ApplyChromeToModel(name, description, icon);
+            return;
+        }
+
+        // 界面上还停着上一个目标的旧行时，先让这次切换的重建落地，别把旧变量写进新目标。
+        EnsureTargetUiLoaded();
+
         List<VariableDef> variables = ReadVariables(tolerant: true) ?? new List<VariableDef>();
 
         if (_subDef != null)
@@ -263,6 +342,30 @@ public partial class ActionEditorWindow
         }
     }
 
+    /// <summary>名称 / 说明 / 图标：界面已经换到新目标，直接落进模型。</summary>
+    private void ApplyChromeToModel(string name, string description, string icon)
+    {
+        if (_subDef != null)
+        {
+            _subDef.Name = name;
+            _subDef.Description = description;
+            _subDef.Icon = icon;
+            return;
+        }
+
+        if (_actionProgram == null) return;
+
+        _actionProgram.Name = name;
+        _actionProgram.Description = description;
+        _actionProgram.Icon = icon;
+
+        if (_draft != null)
+        {
+            _draft.Name = name;
+            _draft.Icon = icon;
+        }
+    }
+
     private static ActionProgram ProgramOf(SubActionDef def)
     {
         var program = new ActionProgram
@@ -278,8 +381,30 @@ public partial class ActionEditorWindow
         return program;
     }
 
-    /// <summary>换完 <see cref="_program"/> 后重建两栏；撤销栈按目标隔离，直接清空。</summary>
+    /// <summary>换完 <see cref="_program"/> 后重建两栏；撤销栈按目标隔离。</summary>
+    /// <remarks>
+    /// 名称 / 标题 / 页签这些轻的部分当场更新（点完立刻看得见），步骤与变量两栏的整树重建
+    /// 排到下一帧：先让点击的选中态画出来，再干活。重建期间盖住中间 / 右栏，避免把
+    /// 还没换过来的旧行当成新目标编辑。
+    /// </remarks>
     private void LoadTargetUi()
+    {
+        ApplyTargetChrome();
+        SwapUndoStack();
+
+        _issueByStep.Clear();
+        _diagnostics.Clear();
+        RefreshDiagnosticBar();
+
+        _targetLoadPending = true;
+        int generation = ++_targetLoadGeneration;
+        UpdateTargetBusy(true);
+        Dispatcher.BeginInvoke(new Action(() => FlushTargetUi(generation)),
+            DispatcherPriority.Background);
+    }
+
+    /// <summary>名称 / 图标 / 标题 / 提示这些便宜的部分：立即生效。</summary>
+    private void ApplyTargetChrome()
     {
         NameBox.Text = _program.Name ?? "";
         DescriptionBox.Text = _program.Description ?? "";
@@ -298,6 +423,7 @@ public partial class ActionEditorWindow
         }
         else
         {
+            EmptyHint.Text = "提示：双击步骤改参数；Ctrl+点击左侧动作单元可以直接插入；拖到步骤之间可以调顺序";
             VariablesHint.Text =
                 "步骤写出的变量（输出、设置变量）会自动登记在这里。方向选「输入」的变量会在运行前问你，" +
                 "填过的值会记住；「本地」直接用默认值。";
@@ -306,17 +432,66 @@ public partial class ActionEditorWindow
         string label = _isSubAction
             ? (_isLocalSub ? "动作内子动作" : "公共子动作") + "：" + DisplayName()
             : "";
-        StepsHeader.Text = label.Length > 0 ? "步骤 · " + label : "步骤";
+        _targetHeader = label.Length > 0 ? "步骤 · " + label : "步骤";
         Title = label.Length > 0 ? _baseTitle + " · " + label : _baseTitle;
+        UpdateStepsHeader();
+    }
 
+    private string _targetHeader = "步骤";
+    private int _targetLoadGeneration;
+    private bool _targetLoadPending;
+
+    /// <summary>排到下一帧的重建：只有还是最新一次切换才执行。</summary>
+    private void FlushTargetUi(int generation)
+    {
+        if (!_targetLoadPending || generation != _targetLoadGeneration) return;
+
+        try
+        {
+            RebuildTargetLists();
+        }
+        finally
+        {
+            _targetLoadPending = false;
+            UpdateTargetBusy(false);
+        }
+    }
+
+    /// <summary>任何要读界面（变量表 / 步骤行）的操作先确保目标的两栏已经建好。</summary>
+    private void EnsureTargetUiLoaded()
+    {
+        if (!_targetLoadPending) return;
+
+        // 让排队的那次回调失效，然后当场补上。
+        _targetLoadGeneration++;
+        try
+        {
+            RebuildTargetLists();
+        }
+        finally
+        {
+            _targetLoadPending = false;
+            UpdateTargetBusy(false);
+        }
+    }
+
+    private void RebuildTargetLists()
+    {
         BuildVariableRows();
         ReloadRows();
-        SwapUndoStack();
-
-        _issueByStep.Clear();
-        _diagnostics.Clear();
-        RefreshDiagnosticBar();
     }
+
+    private void UpdateTargetBusy(bool busy)
+    {
+        UpdateStepsHeader();
+        StepList.IsEnabled = !busy;
+        VariableRows.IsEnabled = !busy;
+        Cursor = busy ? System.Windows.Input.Cursors.Wait : null;
+    }
+
+    private void UpdateStepsHeader() =>
+        StepsHeader.Text = _targetLoadPending ? _targetHeader + " · 正在打开…" : _targetHeader;
+
 
     private string DisplayName() =>
         string.IsNullOrWhiteSpace(_program.Name) ? _program.Id : _program.Name!;

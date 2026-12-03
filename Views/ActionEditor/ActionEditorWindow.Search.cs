@@ -46,6 +46,8 @@ public partial class ActionEditorWindow
     /// <summary>跳到上一个 / 下一个命中；<paramref name="restart"/> = 从第一个重新开始（输入变化时）。</summary>
     private void JumpToStepMatch(int delta, bool restart)
     {
+        EnsureTargetUiLoaded();
+
         string query = (StepSearchBox.Text ?? "").Trim();
         if (query.Length == 0)
         {

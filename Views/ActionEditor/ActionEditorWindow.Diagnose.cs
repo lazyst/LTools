@@ -37,6 +37,8 @@ public partial class ActionEditorWindow
     /// </summary>
     private void Validate_Click(object sender, RoutedEventArgs e)
     {
+        EnsureTargetUiLoaded();
+
         _program.Name = (NameBox.Text ?? "").Trim();
         _program.Icon = IconPicker.SelectedIcon ?? "";
 
