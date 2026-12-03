@@ -130,6 +130,8 @@ public partial class ValueField : UserControl
         {
             StatusText.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
             Box.ToolTip = value && _spec != null ? InputHint.Of(_spec) : null;
+            if (_editor != null)
+                _editor.ToolTip = value && _spec != null ? InputHint.Of(_spec) : null;
         }
     }
 
@@ -141,21 +143,6 @@ public partial class ValueField : UserControl
 
     /// <summary>期望类型；数字 / 开关的字面量按它转换。</summary>
     public ValueKind? Type { get; set; }
-
-    /// <summary>多行字面量（命令 / 正文 / 按键列表）。</summary>
-    public bool Multiline
-    {
-        get => Box.AcceptsReturn;
-        set
-        {
-            Box.AcceptsReturn = value;
-            Box.TextWrapping = value ? TextWrapping.Wrap : TextWrapping.NoWrap;
-            Box.MinHeight = value ? 76 : 30;
-            Box.VerticalContentAlignment = value ? VerticalAlignment.Top : VerticalAlignment.Center;
-            Box.VerticalScrollBarVisibility =
-                value ? ScrollBarVisibility.Auto : ScrollBarVisibility.Hidden;
-        }
-    }
 
     /// <summary>
     /// 「变量名」输入框（<see cref="InputEditor.variable"/>）：框里只放名字，
@@ -185,7 +172,7 @@ public partial class ValueField : UserControl
     {
         get
         {
-            string text = (Box.Text ?? "").Trim();
+            string text = CurrentText.Trim();
 
             if (VariableNameMode)
             {
@@ -218,12 +205,12 @@ public partial class ValueField : UserControl
     /// <summary>字面量文本（选择器回填路径 / 坐标 / 颜色用）。</summary>
     public string LiteralText
     {
-        get => Box.Text ?? "";
+        get => CurrentText;
         set
         {
             _boundVariable = null;
             _listLiteral = null;
-            Box.Text = value ?? "";
+            SetCurrentText(value ?? "");
             UpdatePanels();
         }
     }
@@ -231,7 +218,8 @@ public partial class ValueField : UserControl
     /// <summary>把光标放进输入框（宿主打开对话框时用）。</summary>
     public void FocusEditor()
     {
-        Box.Focus();
+        if (_multiline && _editor != null) _editor.FocusEditor();
+        else Box.Focus();
     }
 
     private void ApplySpec()

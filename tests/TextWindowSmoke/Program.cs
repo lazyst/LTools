@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
+using LTools.Core.Actions;
 using LTools.Views;
 
 namespace TextWindowSmoke;
@@ -93,10 +94,29 @@ internal static class Program
 
         FrontSection();
         ConfirmCenterSection();
+        EditorSection();
 
         Console.WriteLine();
         Console.WriteLine($"通过 {_pass} / 失败 {_fail}");
         return _fail == 0 ? 0 : 1;
+    }
+
+    /// <summary>
+    /// 动作编辑器参数用的模态文本窗口：确定回填、取消 / 关闭丢弃；语言与高亮按参数走。
+    /// </summary>
+    private static void EditorSection()
+    {
+        TextViewWindow editor = TextViewWindow.ForEditor(
+            null, "冒烟 · 编辑 C#", "if(true){return 1;}", CodeLanguage.csharp);
+        editor.Loaded += (_, _) => editor.CloseWithResult(true);
+        string? confirmed = editor.ShowEditorDialog();
+        Check("参数编辑器：确定回填文本", confirmed == "if(true){return 1;}",
+            $"实际「{confirmed}」");
+
+        TextViewWindow canceled = TextViewWindow.ForEditor(
+            null, "冒烟 · 编辑 JSON", "{\"a\":1}", CodeLanguage.json);
+        canceled.Loaded += (_, _) => canceled.CloseWithResult(false);
+        Check("参数编辑器：取消丢弃文本", canceled.ShowEditorDialog() == null);
     }
 
     /// <summary>

@@ -50,7 +50,7 @@ public partial class ValueField
 
         // 文本里正好写了某个变量名（没加 ${}）：运行时会被当成字面量，「如果」就永远成立。
         // 变量名输入框（flow.set 的变量名）里本来就该是裸名字，跳过。
-        string literal = (Box.Text ?? "").Trim();
+        string literal = CurrentText.Trim();
         if (!VariableNameMode && literal.Length > 0
             && !literal.Contains("${", StringComparison.Ordinal)
             && VariableInfos().Any(v =>

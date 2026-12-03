@@ -138,7 +138,7 @@ public partial class ActionEditorWindow : Window
     /// 动作内下一个可用的 slug：<c>sub-xxxxxx</c>。
     /// 带随机后缀，避免「删掉 sub1 再新建一个」把旧的悬空引用悄悄接走。
     /// </summary>
-    private static string NextLocalId(ActionProgram owner)
+    internal static string NextLocalId(ActionProgram owner)
     {
         var used = new HashSet<string>(
             owner.SubActions.Select(s => (s.Id ?? "").Trim()), StringComparer.OrdinalIgnoreCase);
@@ -162,9 +162,6 @@ public partial class ActionEditorWindow : Window
         _subDef = subAction;
         _localOwner = localOwner;
         _isLocalSub = localOwner != null;
-
-        // 全局子动作里不能再嵌套动作内子动作；只有动作编辑器给这个入口。
-        LocalSubActionsButton.Visibility = _isSubAction ? Visibility.Collapsed : Visibility.Visible;
 
         if (_isSubAction)
         {

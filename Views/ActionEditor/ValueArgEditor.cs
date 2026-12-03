@@ -21,7 +21,7 @@ internal sealed class ValueArgEditor : IArgEditor
             // 绑定参数时仍由引擎按行 / 逗号拆成列表。
             Multiline = context.Spec.Editor == InputEditor.multiline
                         || (context.Spec.Editor == InputEditor.text && context.Spec.Type == ValueKind.list),
-            Program = context.Program,
+            SyntaxLanguage = context.Spec.Language,            Program = context.Program,
             VariableNameSource = context.VariableNames,
             VariableInfoSource = context.VariableInfos,
             ResourceRoot = context.ResourceRoot,

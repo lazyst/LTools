@@ -37,16 +37,16 @@ public partial class ValueField
             {
                 case StepArgKind.variable:
                     _boundVariable = value.VariablePath;
-                    Box.Text = VariableNameMode
+                    SetCurrentText(VariableNameMode
                         ? value.VariablePath
-                        : "${" + value.VariablePath + "}";
+                        : "${" + value.VariablePath + "}");
                     break;
 
                 default:
                     _listLiteral = value.Literal.Kind == ValueKind.list ? value.Literal : null;
-                    Box.Text = _listLiteral != null
+                    SetCurrentText(_listLiteral != null
                         ? ListText.Display(_listLiteral)
-                        : value.Literal.AsText();
+                        : value.Literal.AsText());
                     break;
             }
 
@@ -58,11 +58,19 @@ public partial class ValueField
     private void UpdatePanels()
     {
         bool image = _spec?.Editor == InputEditor.image;
+        bool rich = _multiline && _editor != null;
 
         // 输入框永远可见：字面量 / 变量都在这一个框里表达，图片缩略图只是下面多一行。
-        Box.Visibility = Visibility.Visible;
+        Box.Visibility = rich ? Visibility.Collapsed : Visibility.Visible;
         Box.IsReadOnly = false;
         Box.Cursor = Cursors.IBeam;
+
+        EditorHost.Visibility = rich ? Visibility.Visible : Visibility.Collapsed;
+        if (rich)
+        {
+            _editor!.IsReadOnly = false;
+            _editor.Cursor = Cursors.IBeam;
+        }
 
         ThumbPanel.Visibility = image ? Visibility.Visible : Visibility.Collapsed;
 
@@ -71,12 +79,14 @@ public partial class ValueField
         UpdateStatus();
     }
 
-    private void Box_TextChanged(object sender, TextChangedEventArgs e)
+    private void Box_TextChanged(object sender, TextChangedEventArgs e) => EditorTextChanged();
+
+    private void EditorTextChanged()
     {
         if (_loading) return;
 
         // 手动改过文本就不再是「整串一个变量」：${a}${b} 这种模板仍按文本存。
-        if (_boundVariable != null && (Box.Text ?? "").Trim() != "${" + _boundVariable + "}")
+        if (_boundVariable != null && CurrentText.Trim() != "${" + _boundVariable + "}")
             _boundVariable = null;
 
         if (_missing) MarkMissing(false);
@@ -101,22 +111,21 @@ public partial class ValueField
     {
         if (VariableNameMode)
         {
-            Box.Text = name;
-            Box.CaretIndex = name.Length;
-            Box.Focus();
+            SetCurrentText(name, name.Length);
+            FocusEditor();
             Changed?.Invoke();
             return;
         }
 
         string token = "${" + name + "}";
-        string text = Box.Text ?? "";
+        string text = CurrentText;
         int start;
         int length;
 
-        if (Box.SelectionLength > 0)
+        if (TextSelectionLength > 0)
         {
-            start = Math.Clamp(Box.SelectionStart, 0, text.Length);
-            length = Math.Clamp(Box.SelectionLength, 0, text.Length - start);
+            start = Math.Clamp(TextSelectionStart, 0, text.Length);
+            length = Math.Clamp(TextSelectionLength, 0, text.Length - start);
         }
         else if (string.Equals(text.Trim(), name, StringComparison.OrdinalIgnoreCase))
         {
@@ -124,9 +133,9 @@ public partial class ValueField
             start = 0;
             length = text.Length;
         }
-        else if (Box.IsKeyboardFocusWithin)
+        else if (TextHasFocus)
         {
-            start = Math.Clamp(Box.CaretIndex, 0, text.Length);
+            start = Math.Clamp(TextCaret, 0, text.Length);
             length = 0;
         }
         else
@@ -135,14 +144,14 @@ public partial class ValueField
             length = 0;
         }
 
-        Box.Text = text.Remove(start, length).Insert(start, token);
-        Box.CaretIndex = start + token.Length;
+        SetCurrentText(text.Remove(start, length).Insert(start, token), start + token.Length);
 
         // 整串正好是一个变量 → 存成引用，保留 list / object / number 类型。
-        _boundVariable = string.Equals(Box.Text.Trim(), token, StringComparison.Ordinal) ? name : null;
-        Box.IsReadOnly = false;
+        _boundVariable = string.Equals(CurrentText.Trim(), token, StringComparison.Ordinal) ? name : null;
+        if (_multiline && _editor != null) _editor.IsReadOnly = false;
+        else Box.IsReadOnly = false;
         UpdatePanels();
-        Box.Focus();
+        FocusEditor();
         Changed?.Invoke();
     }
 
@@ -156,7 +165,7 @@ public partial class ValueField
     {
         _boundVariable = null;
         _listLiteral = null;
-        Box.Text = "";
+        SetCurrentText("");
         UpdatePanels();
         Changed?.Invoke();
     }

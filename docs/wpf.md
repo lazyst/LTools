@@ -67,6 +67,8 @@
 - 输入框的清除 ×（`TextBoxClear`）与占位文字（`TextBoxPlaceholder`）是模板触发器：
   附加属性 `Property=` 不带括号、`Binding Path=` 带括号；`PART_ContentHost` 不加 `Margin`；
   `ComboBox` 的编辑框两个都关。
+- 多行 / 代码参数走 `SyntaxEditor`（AvalonEdit），不手搓 TextBox 高亮；框内按钮在右侧窄列，
+  不压正文。语法高亮按主题现造（`CodeHighlighting`），别提交写死颜色的 `.xshd`。
 - 搜索输入统一 150ms 防抖（`SearchDebounce`）；带 ↑↓ / Enter 的搜索框读结果前先 `Flush()`。
 - `DataGrid` 行高全局 30；模板列别堆两行；每列写 `MinWidth` + 横向滚动；
   `PreviewMouseLeftButtonDown` 先 `cell.Focus()`（否则第一次点不中）。

@@ -18,7 +18,8 @@ public sealed class JsonUnit : IStepUnit
         Inputs = new[]
         {
             new InputSpec("text", "JSON", ValueKind.text, InputEditor.multiline, Required: true,
-                Description: "要解析的 JSON 文本；可以来自文件、命令输出或剪贴板（${变量}）"),
+                Description: "要解析的 JSON 文本；可以来自文件、命令输出或剪贴板（${变量}）",
+                Language: CodeLanguage.json),
             new InputSpec("path", "取值路径", ValueKind.text,
                 Description: "例如 a.b[0]；留空 = 取整个 JSON"),
         },

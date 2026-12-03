@@ -145,12 +145,13 @@ public partial class ValueField
         KeyPopup.IsOpen = false;
         if (chord.Length == 0) return;
 
-        string text = (Box.Text ?? "").TrimEnd();
-        Box.Text = text.Length == 0 ? chord : text + Environment.NewLine + chord;
-        Box.CaretIndex = Box.Text.Length;
-        Box.IsReadOnly = false;
+        string text = CurrentText.TrimEnd();
+        string next = text.Length == 0 ? chord : text + Environment.NewLine + chord;
+        SetCurrentText(next, next.Length);
+        if (_multiline && _editor != null) _editor.IsReadOnly = false;
+        else Box.IsReadOnly = false;
         UpdatePanels();
-        Box.Focus();
+        FocusEditor();
         Changed?.Invoke();
     }
 

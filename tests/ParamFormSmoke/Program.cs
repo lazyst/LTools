@@ -7,6 +7,7 @@ using System.Windows.Media.Imaging;
 using LTools.Core.Actions;
 using LTools.Features;
 using LTools.Views;
+using LTools.Views.Controls;
 
 namespace ParamFormSmoke;
 
@@ -100,6 +101,7 @@ internal static class Program
         SimpleMacroFormSection();
 
         DrawerSection();
+        SyntaxEditorSection();
         DrawerNavSection();
         TargetNavSection();
         DrawerWidthSection();
@@ -727,15 +729,120 @@ internal static class Program
         Check(live != null && live.SubActions.Count == 1 && live.SubActions[0].Name == "本地子动作（改）",
             $"子动作的改动写回了 SubActions（实际「{live?.SubActions.FirstOrDefault()?.Name}」）");
 
+        // 在本页新建动作内子动作：列表 + 模型 + 自动生成的 id 都要对。
+        nav.SelectedIndex = 1;
+        editor.UpdateLayout();
+        var newSub = (Button?)Field(editor, "SubNewButton");
+        Check(newSub != null, "新建按钮在左栏");
+        var action = (ActionProgram?)Field(editor, "_actionProgram");
+        int beforeLocal = action?.SubActions.Count ?? 0;
+        Call(editor, "NewSub_Click", newSub, new RoutedEventArgs());
+        editor.UpdateLayout();
+        Check(action != null && action.SubActions.Count == beforeLocal + 1,
+            $"新建动作内子动作进模型（实际 {action?.SubActions.Count}）");
+        Check(subs.Items.Count == beforeLocal + 1, "新建动作内子动作进列表");
+        Check(action != null && action.SubActions[^1].Id.StartsWith("sub-", StringComparison.Ordinal),
+            $"自动生成动作内 id（实际「{action?.SubActions[^1].Id}」）");
+        Check(nameBox.Text == "新子动作", $"新建后直接编辑（实际「{nameBox.Text}」）");
+
+        // 切回动作后，新建动作内子动作仍在动作的撤销栈里。
+        nav.SelectedIndex = 0;
+        editor.UpdateLayout();
+        Call(editor, "Undo");
+        editor.UpdateLayout();
+        Check(action != null && action.SubActions.Count == beforeLocal,
+            $"撤销新建动作内子动作（实际 {action?.SubActions.Count}）");
+
         nav.SelectedIndex = 2;
         editor.UpdateLayout();
         int global = SubActionStore.LoadAll().Count;
         Check(subs.Items.Count == global, $"公共子动作页列出 {global} 条（实际 {subs.Items.Count}）");
 
+        // 新建公共子动作只在内存里排队，不落盘；关窗时 _saved 跳过保存。
+        var newGlobal = (Button?)Field(editor, "SubNewButton");
+        int beforeGlobal = subs.Items.Count;
+        newGlobal?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        editor.UpdateLayout();
+        Check(subs.Items.Count == beforeGlobal + 1, "新建公共子动作进列表");
+        Check(SubActionStore.LoadAll().Count == global, "新建公共子动作尚未落盘");
+
+        var globalDef = (SubActionDef?)Field(editor, "_subDef");
+        string? globalId = globalDef?.Id;
+        string globalFile = Path.Combine(SubActionStore.DirectoryPath, (globalId ?? "") + ".json");
+        Check(globalId != null && !File.Exists(globalFile), "公共子动作文件确实还没写");
+        try
+        {
+            Check(CallResult(editor, "SaveGlobalSubs") is true, "按确定写回公共子动作");
+            Check(File.Exists(globalFile), "公共子动作文件已落盘");
+        }
+        finally
+        {
+            if (globalId != null) SubActionStore.Delete(globalId);
+            SubActionStore.Invalidate();
+        }
+
         editor.GetType()
             .GetField("_saved", Any)?.SetValue(editor, true);   // 关窗不再问「要不要保存」
         editor.Close();
     }
+
+    /// <summary>
+    /// 长文本框：代码参数与普通多行参数都换成 SyntaxEditor；格式化只改空白，不改语义。
+    /// </summary>
+    private static void SyntaxEditorSection()
+    {
+        var program = new ActionProgram { Name = "长文本框冒烟" };
+        var code = new Step { Unit = "script.csharp" };
+        code.In["code"] = StepArg.FromText("if(true){return 1;}");
+        program.Steps.Add(code);
+
+        var text = new Step { Unit = "ui.toast" };
+        text.In["text"] = StepArg.FromText("第一行\n第二行");
+        program.Steps.Add(text);
+
+        var json = new Step { Unit = "data.json" };
+        json.In["text"] = StepArg.FromText("{\"a\":1,\"b\":[2,3]}");
+        program.Steps.Add(json);
+
+        var editor = new ActionEditorWindow("冒烟", new ActionDto { Name = "长文本框冒烟", Program = program });
+        editor.Show();
+        editor.UpdateLayout();
+
+        Call(editor, "OpenRootEdit", code, program.Steps, 0);
+        editor.UpdateLayout();
+        SyntaxEditor? syntax = DrawerSyntax(editor);
+        Check(syntax != null, "代码参数用 SyntaxEditor");
+        Check(syntax?.SyntaxLanguage == CodeLanguage.csharp, "C# 参数按语言高亮");
+        Check(syntax?.Format() == true, "框内格式化成功");
+        Check(syntax?.Text.Contains("if (true)", StringComparison.Ordinal) == true,
+            $"格式化补了空格（实际「{syntax?.Text}」）");
+        SavePng(editor, "syntax-editor.png");
+
+        Call(editor, "OpenRootEdit", text, program.Steps, 1);
+        editor.UpdateLayout();
+        SyntaxEditor? multiline = DrawerSyntax(editor);
+        Check(multiline != null, "多行文本参数用 SyntaxEditor");
+        Check(multiline?.SyntaxLanguage == CodeLanguage.text, "普通多行不着色");
+        Check(multiline?.Text == "第一行\n第二行", "多行文本原样载入");
+        SavePng(editor, "multiline-value.png");
+
+        Call(editor, "OpenRootEdit", json, program.Steps, 2);
+        editor.UpdateLayout();
+        SyntaxEditor? jsonEditor = DrawerSyntax(editor);
+        Check(jsonEditor?.SyntaxLanguage == CodeLanguage.json, "JSON 参数按声明高亮");
+        Check(jsonEditor?.Format() == true, "JSON 框内格式化成功");
+        Check(jsonEditor?.Text.Contains("\"a\": 1", StringComparison.Ordinal) == true,
+            $"JSON 格式化补空格（实际「{jsonEditor?.Text}」）");
+
+        editor.GetType()
+            .GetField("_saved", Any)?.SetValue(editor, true);
+        editor.Close();
+    }
+
+    private static SyntaxEditor? DrawerSyntax(ActionEditorWindow editor) =>
+        Field(editor, "DrawerHost") is ContentControl { Content: DependencyObject root }
+            ? FindFirst<SyntaxEditor>(root)
+            : null;
 
     /// <summary>参数抽屉：开一步、改完保存 → 写回原位并收起（内联层删掉之后只剩一层）。</summary>
     private static void DrawerSection()

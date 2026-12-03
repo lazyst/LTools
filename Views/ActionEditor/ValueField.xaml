@@ -21,6 +21,10 @@
             <TextBox x:Name="Box" MinHeight="30" VerticalContentAlignment="Center"
                      TextChanged="Box_TextChanged"/>
 
+            <!-- 多行参数：AvalonEdit 高亮 + 框内按钮。单行仍用上面的 TextBox。 -->
+            <ContentControl x:Name="EditorHost" Grid.Column="0" Visibility="Collapsed"
+                            HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+
             <!-- 一个入口：变量 / 选择文件·窗口·进程 / 屏幕区域·取点·取色 / 从列表选 -->
             <Button x:Name="SourceButton" Grid.Column="1"
                     Style="{StaticResource BtnGhost}" Width="30" MinHeight="30"

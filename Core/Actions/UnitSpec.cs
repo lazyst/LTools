@@ -108,6 +108,10 @@ public enum BodyKind
 /// 参数不归它管（始终可见）。布尔 / 跨键的附加条件仍写 <see cref="VisibleWhen"/>，两者按 AND 求值。
 /// 规格见 <c>docs/params.md</c>。
 /// </param>
+/// <param name="Language">
+/// 多行文本里的语法（高亮 / 格式化 / 文本窗口用）。代码类参数不必填，编辑器按动作单元键推导；
+/// 只有 JSON / HTML 这类「编辑器形态是普通多行、但内容有语法」的参数才需要显式写。
+/// </param>
 public sealed record InputSpec(
     string Key,
     string Label,
@@ -122,7 +126,8 @@ public sealed record InputSpec(
     string? Description = null,
     bool Advanced = false,
     PickerKind? Pickers = null,
-    IReadOnlyDictionary<string, IReadOnlyList<string>>? OptionParams = null)
+    IReadOnlyDictionary<string, IReadOnlyList<string>>? OptionParams = null,
+    CodeLanguage Language = CodeLanguage.text)
 {
     /// <summary>这个输入框实际能用的来源（<see cref="Pickers"/> 为空时按编辑器形态推）。</summary>
     public PickerKind PickerSet => Pickers ?? PickerDefaults.For(this);

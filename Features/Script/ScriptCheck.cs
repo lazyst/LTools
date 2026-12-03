@@ -148,6 +148,17 @@ internal static class CodeCheck
         _ => CodeCheckKind.none,
     };
 
+    /// <summary>语法检查种类 → 编辑器高亮语言（无检查器 = 纯文本）。</summary>
+    public static CodeLanguage LanguageOf(CodeCheckKind kind) => kind switch
+    {
+        CodeCheckKind.ahk => CodeLanguage.ahk,
+        CodeCheckKind.csharp => CodeLanguage.csharp,
+        CodeCheckKind.csharpFile => CodeLanguage.csharpFile,
+        CodeCheckKind.python => CodeLanguage.python,
+        CodeCheckKind.powershell => CodeLanguage.powershell,
+        _ => CodeLanguage.text,
+    };
+
     /// <summary>按语言检查；AHK / C# 那两套结果类型不同，在这里收成一种。</summary>
     public static ScriptCheckResult Run(
         CodeCheckKind kind, string code, CodeCheckOptions options = default) => kind switch

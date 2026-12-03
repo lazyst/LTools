@@ -40,10 +40,10 @@
     <PackageReference Include="ZXing.Net" Version="0.16.11" />
     <!-- HTML DOM + XPath（web.html）：容错 HTML 解析，MIT；与 web.request 串成「请求 → 提取」两步。 -->
     <PackageReference Include="HtmlAgilityPack" Version="1.13.1" />
-    <!-- 速记的 Markdown 源码编辑器：WPF 原生 TextBox 不能局部着色，Markdown 记号和正文
-         在长笔记里会糊成一片。AvalonEdit（MIT，netstandard2.0）提供逐 token 高亮、
-         虚拟化滚动与自带的撤销栈；高亮定义由 Views/QuickNote/MarkdownHighlighting.cs 从
-         主题色现拼（xshd 不能绑定资源，所以不落 .xshd 文件）。 -->
+    <!-- 速记的 Markdown 源码编辑器 + 动作编辑器的长文本框 / 文本窗口：WPF 原生 TextBox 不能局部着色，
+         Markdown 记号 / 代码 / JSON / XAML 在长文本里会糊成一片。AvalonEdit（MIT，netstandard2.0）提供
+         逐 token 高亮、虚拟化滚动与自带的撤销栈；高亮定义由 Views/QuickNote/MarkdownHighlighting.cs
+         与 Views/Controls/CodeHighlighting.cs 从主题色现拼（xshd 不能绑定资源，所以不落 .xshd 文件）。 -->
     <PackageReference Include="AvalonEdit" Version="6.3.1.120" />
     <!-- 速记的 Markdown 解析（预览用）：只解析成 AST，渲染成 FlowDocument 由
          Views/QuickNote/MarkdownRender.cs 自己做——不引 Markdig.Wpf，那套的配色与

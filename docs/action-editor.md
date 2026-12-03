@@ -6,19 +6,22 @@
 
 - XAML：`Views/ActionEditor/ActionEditorWindow.xaml`，`MinWidth 1046` / `MinHeight 560`。
 - 逻辑按职责拆 `partial`：`Toolbox` / `Steps` / `DragSort` / `Drawer` / `Variables` / `History` / `Dirty` /
-  `Autosave` / `Diagnose` / `Search` / `Run` / `StepText` / `Templates` / `CategoryNav` / `Macro` / `Menu`。
+  `Autosave` / `Diagnose` / `Search` / `Run` / `StepText` / `Templates` / `CategoryNav` / `Macro` / `Menu` /
+  `SubNav` / `Targets`。
 - 右栏两页：变量表（360）与参数抽屉（打开 440，收起回 360；拖宽记 `ui.json` 的 `EditorDrawerWidth`，钳 300–720）。
   记下的是偏好，真正设宽度一律经 `ApplyDrawerWidth()` / `MaxFittingRightWidth()` 夹到窗口内。
 - 编辑器**不置顶**（写动作常要切到别的程序取坐标），但 `ShowInTaskbar` 且在宿主之上。
-- 底部「子动作…」管理**动作内子动作**：只属于当前动作，随动作保存 / 备份 / 分享，不进公共子动作库；
-  新建 / 编辑 / 删除都进撤销快照，未保存检查与步骤同一份快照。
 - 左栏顶部导航「动作单元 / 子动作 / 公共子动作」：
   - 动作单元 = 工具箱（当前动作）；
-  - 子动作 = 列出 `program.subActions`，点一条在中间栏打开它的步骤与变量，编辑方式与动作完全相同；
-  - 公共子动作 = 列出 `subactions/`，点一条同样在中间栏编辑。
-  - 切页不替用户打开第一项；切编辑目标前会先问右侧抽屉里未保存的步骤。
-  - 动作内子动作跟着动作的「确定」一起保存；公共子动作在「确定」时写回库，取消则整窗丢弃。
-  - 撤销栈按目标隔离（切换时清空），别把 A 的撤销套到 B 上。
+  - 子动作 = 列出 `program.subActions`（只属于当前动作，随动作保存 / 分享，不进公共库），
+    点一条在中间栏打开它的步骤与变量，编辑方式与动作完全相同；
+    本页上方自带「+ 新建 / 删除 / 改 id…」，不再开独立子动作弹窗；
+  - 公共子动作 = 列出 `subactions/`，点一条同样在中间栏编辑；「+ 新建 / 删除」也在这里，
+    新建 / 删除 / 改名都等按「确定」才一起写回 `subactions/`，取消整窗丢弃；
+  - 切页不替用户打开第一项；切编辑目标前会先问右侧抽屉里未保存的步骤；
+  - 动作内子动作跟着动作的「确定」一起保存；公共子动作在「确定」时写回库，取消则整窗丢弃；
+  - 撤销栈按目标隔离（具体到每条子动作），切走再回来各自保留，别把 A 的撤销套到 B 上；
+    动作内子动作的新建 / 删除 / 改 id 进动作的撤销快照。
 - 「改 id…」改的是动作内 slug，`LocalSubActionRename` 同时改 `sub.run` 的 `subAction`、`ui.xaml` 的
   `tickAction` 与 XAML 里所有 `sub:旧id`；只改字面量，变量引用的 id 留到运行期。
 
@@ -56,6 +59,12 @@
 - 「还没进主栏的新步骤」（`Kind == add`）不算未保存改动，换目标 / 关窗直接丢掉。
 - 换步骤编辑时若有未保存编辑，先问「放弃当前编辑？」。
 - 保存落位前用 `IsLiveList` + `DrawerFrame.Original` 确认目标还在。
+- 长文本框（`multiline` / `code` / 列表）走 `Views/Controls/SyntaxEditor`：AvalonEdit 按 `CodeLanguage`
+  高亮；框内右侧竖排「清空 / 格式化 / 在文本窗口中编辑 / 检查语法」。
+  - 格式化只给 C#、C# 文件应用、JSON、XAML / XML；只改空白 / 缩进，语法错误拒绝格式化。
+  - Python / PowerShell / AHK / HTML 没有随程序可用的权威格式化器，不显示格式化按钮。
+  - 「在文本窗口中编辑」打开模态 `TextViewWindow`，确定回填、取消丢弃；`ui.textWindow` 本身仍是非模态。
+  - 普通多行参数（提示文字、日志正文、文件内容）仍然可放大编辑，但不着色、没有格式化。
 
 ## 5. 变量表
 

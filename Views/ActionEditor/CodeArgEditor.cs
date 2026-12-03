@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using LTools.Core.Actions;
 using LTools.Features.Script;
+using LTools.Views.Controls;
 
 namespace LTools.Views;
 
@@ -25,19 +26,16 @@ internal sealed class CodeArgEditor : IArgEditor
     {
         FrameworkElement owner = context.Owner;
         CodeCheckKind kind = CodeCheck.KindOf(context.UnitKey);
+        CodeLanguage language = CodeCheck.LanguageOf(kind);
 
-        var box = new TextBox
+        var editor = new SyntaxEditor
         {
+            SyntaxLanguage = language,
             Text = context.Current?.Literal.AsText() ?? "",
-            FontFamily = (FontFamily)owner.FindResource("MonoFont"),
-            AcceptsReturn = true,
-            AcceptsTab = true,
-            TextWrapping = TextWrapping.NoWrap,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             MinHeight = 260,
-            Padding = new Thickness(8, 6, 8, 6),
-            VerticalContentAlignment = VerticalAlignment.Top,
+            WordWrap = false,
+            ShowCheck = kind != CodeCheckKind.none,
+            EditorTitle = "编辑 " + CodeLanguages.NameOf(language),
             ToolTip = kind switch
             {
                 CodeCheckKind.csharp => "C# 代码。vars.Text(\"名\") 读变量、vars.SetText(\"名\", 值) 写回、vars.Print 输出、vars.CheckStop 响应停止热键；ctx 提供状态 / 子动作 / 日志。",
@@ -54,35 +52,19 @@ internal sealed class CodeArgEditor : IArgEditor
         var status = new TextBlock
         {
             FontSize = 12,
-            Margin = new Thickness(10, 0, 0, 0),
             VerticalAlignment = VerticalAlignment.Center,
             TextWrapping = TextWrapping.Wrap,
         };
 
-        var panel = new Grid();
-        panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        panel.Children.Add(box);
-
         if (kind != CodeCheckKind.none)
         {
-            var check = new Button
-            {
-                Content = "检查语法",
-                Style = (Style)owner.FindResource("Btn"),
-                MinHeight = 28,
-                Padding = new Thickness(10, 2, 10, 2),
-                HorizontalAlignment = HorizontalAlignment.Left,
-                ToolTip = "只做语法检查，不会执行脚本（也不会产生任何副作用）",
-            };
-
             // 放到后台：python / pwsh 起进程要几百毫秒，检查期间不能把编辑器线程顶住。
-            check.Click += async (_, _) =>
+            editor.CheckRequested += async (_, _) =>
             {
                 status.Foreground = (Brush)owner.FindResource("SecondaryTextBrush");
                 status.Text = "检查中…";
-                check.IsEnabled = false;
-                string text = box.Text ?? "";
+                editor.IsCheckEnabled = false;
+                string text = editor.Text;
                 try
                 {
                     string references = context.StepArg?.Invoke("references")?.Literal.AsText() ?? "";
@@ -99,35 +81,44 @@ internal sealed class CodeArgEditor : IArgEditor
                 }
                 finally
                 {
-                    check.IsEnabled = true;
+                    editor.IsCheckEnabled = true;
                 }
             };
+
+            var panel = new Grid();
+            panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            panel.Children.Add(editor);
 
             var bar = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
                 Margin = new Thickness(0, 6, 0, 0),
             };
-            bar.Children.Add(check);
             bar.Children.Add(status);
             Grid.SetRow(bar, 1);
             panel.Children.Add(bar);
+
+            Element = panel;
+        }
+        else
+        {
+            Element = editor;
         }
 
-        Element = panel;
-        _box = box;
-        box.TextChanged += (_, _) => context.Edited();
+        _editor = editor;
+        editor.TextChanged += (_, _) => context.Edited();
     }
 
     /// <summary>检查算法在 <see cref="CodeCheck.Run"/>（按语言挑解析器）；这里只留界面。</summary>
     public FrameworkElement Element { get; }
 
     // 代码是原样文本：没有变量 / 取值三态，也不需要冻结。
-    public StepArg? Read() => StepArg.FromText(_box.Text ?? "");
+    public StepArg? Read() => StepArg.FromText(_editor.Text ?? "");
 
     public ValueField? Field => null;
 
-    private readonly TextBox _box;
+    private readonly SyntaxEditor _editor;
 
     /// <summary>检查结果显示：成功用次要色，失败用与其它表单错误一致的危险色。</summary>
     private static void Status(TextBlock label, bool ok, string text)

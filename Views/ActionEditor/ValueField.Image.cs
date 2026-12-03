@@ -24,7 +24,7 @@ public partial class ValueField
 {
     private void UpdateImage()
     {
-        string stored = (Box.Text ?? "").Trim();
+        string stored = CurrentText.Trim();
         if (stored.Length == 0)
         {
             Thumb.Source = null;
@@ -113,7 +113,7 @@ public partial class ValueField
 
     private void PreviewImage()
     {
-        string stored = (Box.Text ?? "").Trim();
+        string stored = CurrentText.Trim();
         string path = stored.Length == 0 ? "" : ImageLibrary.Resolve(stored, ResourceRoot);
         if (!File.Exists(path))
         {

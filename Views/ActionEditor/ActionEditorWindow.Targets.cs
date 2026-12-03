@@ -110,8 +110,8 @@ public partial class ActionEditorWindow
 
         SubListTitle.Text = local ? "动作内子动作" : "公共子动作";
         SubListHint.Text = local
-            ? "只属于当前动作，随动作保存 / 分享，不进公共库。新建 / 改名 / 删除用底部「子动作…」。"
-            : "全局子动作库；在这里改完按「确定」写回 subactions/。";
+            ? "只属于当前动作，随动作保存 / 分享，不进公共库。新建 / 删除 / 改 id 用本页上方按钮。"
+            : "全局子动作库；新建 / 删除 / 改完都按「确定」一起写回 subactions/，取消则整窗丢弃。";
 
         BuildSubList(local);
 
@@ -137,27 +137,34 @@ public partial class ActionEditorWindow
         }
         else
         {
-            if (!_globalLoaded)
-            {
-                _globalRows.Clear();
-                foreach (SubActionDef def in SubActionStore.LoadAll().OrderBy(d => d.Name))
-                {
-                    if (string.IsNullOrWhiteSpace(def.Id)) continue;
-                    _globalRows.Add(new SubNavRow(def, false));
-                    _globalBaselines[def] = Signature(def);
-                }
-
-                _globalLoaded = true;
-            }
-
+            EnsureGlobalRows();
             _subRows.AddRange(_globalRows);
         }
 
         SubActionList.ItemsSource = null;
         SubActionList.ItemsSource = _subRows;
 
-        if (_subRows.Count == 0 && local)
-            SubListHint.Text = "还没有动作内子动作：点底部「子动作…」新建，建好会出现在这里。";
+        SubRenameButton.Visibility = local ? Visibility.Visible : Visibility.Collapsed;
+        if (_subRows.Count == 0)
+            SubListHint.Text = local
+                ? "还没有动作内子动作：点上方「+ 新建」创建，建好会出现在这里。"
+                : "还没有公共子动作：点上方「+ 新建」创建；按「确定」写回 subactions/。";
+    }
+
+    /// <summary>公共子动作只在第一次进页面时读库；之后靠内存列表承接新建 / 删除。</summary>
+    private void EnsureGlobalRows()
+    {
+        if (_globalLoaded) return;
+
+        _globalRows.Clear();
+        foreach (SubActionDef def in SubActionStore.LoadAll().OrderBy(d => d.Name))
+        {
+            if (string.IsNullOrWhiteSpace(def.Id)) continue;
+            _globalRows.Add(new SubNavRow(def, false));
+            _globalBaselines[def] = Signature(def);
+        }
+
+        _globalLoaded = true;
     }
 
     internal static string Signature(SubActionDef def) =>
@@ -182,8 +189,9 @@ public partial class ActionEditorWindow
 
     private bool SwitchToAction()
     {
-        if (_subDef == null || _actionProgram == null) return true;
+        if (_actionProgram == null) return true;
         if (!ConfirmReplaceDrawer()) return false;
+        if (_subDef == null) return true;
         CloseDrawer();
 
         SyncCurrentTarget();
@@ -281,7 +289,6 @@ public partial class ActionEditorWindow
 
         IconSection.Visibility = _isSubAction ? Visibility.Collapsed : Visibility.Visible;
         CodeHint.Visibility = _isSubAction ? Visibility.Visible : Visibility.Collapsed;
-        LocalSubActionsButton.Visibility = _isSubAction ? Visibility.Collapsed : Visibility.Visible;
 
         if (_isSubAction)
         {
@@ -304,9 +311,8 @@ public partial class ActionEditorWindow
 
         BuildVariableRows();
         ReloadRows();
+        SwapUndoStack();
 
-        _undo.Clear();
-        _redo.Clear();
         _issueByStep.Clear();
         _diagnostics.Clear();
         RefreshDiagnosticBar();
@@ -320,6 +326,8 @@ public partial class ActionEditorWindow
     /// <summary>有公共子动作的内容和打开时不一样（按「确定」要写回库）。</summary>
     private bool GlobalSubsChanged()
     {
+        if (_newGlobalIds.Count > 0 || _deletedGlobalIds.Count > 0) return true;
+
         foreach (KeyValuePair<SubActionDef, string> pair in _globalBaselines)
             if (!string.Equals(pair.Value, Signature(pair.Key), StringComparison.Ordinal))
                 return true;
@@ -327,18 +335,34 @@ public partial class ActionEditorWindow
         return false;
     }
 
-    /// <summary>「确定」时把改过的公共子动作写回库；失败就留在窗口里。</summary>
+    /// <summary>「确定」时把新建 / 删除 / 改过的公共子动作写回库；失败就留在窗口里。</summary>
     private bool SaveGlobalSubs()
     {
+        foreach (string id in _deletedGlobalIds.ToList())
+        {
+            try
+            {
+                SubActionStore.Delete(id);
+                _deletedGlobalIds.Remove(id);
+            }
+            catch (Exception ex)
+            {
+                ConfirmDialog.Info(this, "保存公共子动作", $"删除子动作「{id}」失败：{ex.Message}");
+                return false;
+            }
+        }
+
         foreach (KeyValuePair<SubActionDef, string> pair in _globalBaselines.ToList())
         {
             SubActionDef def = pair.Key;
             if (string.Equals(pair.Value, Signature(def), StringComparison.Ordinal)) continue;
 
+            bool createNew = _newGlobalIds.Contains(def.Id) || pair.Value.Length == 0;
             try
             {
-                SubActionStore.Save(def, createNew: false);
+                SubActionStore.Save(def, createNew);
                 _globalBaselines[def] = Signature(def);
+                _newGlobalIds.Remove(def.Id);
             }
             catch (Exception ex)
             {

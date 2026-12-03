@@ -28,15 +28,13 @@
         <controls:TitleBar Grid.Row="0" x:Name="Bar" ShowPin="True" PinClicked="Bar_PinClicked"/>
 
         <!-- 正文：显示模式只读（仍可选中复制），读取模式可编辑。
-             底色也跟着变：只读偏灰（不像输入框），可编辑纯白。 -->
+             底色也跟着变：只读偏灰（不像输入框），可编辑纯白。
+             正文用 SyntaxEditor（AvalonEdit）：按语言高亮 + 框内格式化；纯文本不着色。 -->
         <Border x:Name="BodyHost" Grid.Row="1" Margin="12,6,12,0"
                 Background="{StaticResource SurfaceBrush}"
                 BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="6">
-            <TextBox x:Name="Body" BorderThickness="0" Background="Transparent" Padding="10,8"
-                     AcceptsReturn="True" AcceptsTab="True" TextWrapping="Wrap"
-                     VerticalContentAlignment="Top"
-                     VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                     IsReadOnlyCaretVisible="False"/>
+            <controls:SyntaxEditor x:Name="Body" ShowChrome="False"
+                                   ShowClear="False" ShowOpen="False" WordWrap="True"/>
         </Border>
 
         <Border Grid.Row="2" Background="{StaticResource SurfaceAltBrush}" Padding="12,6">

@@ -1,7 +1,10 @@
 using System.Diagnostics;
+using ICSharpCode.AvalonEdit.Document;
+using ICSharpCode.AvalonEdit.Highlighting;
 using LTools.Core.Actions;
 using LTools.Features.Script;
 using LTools.Features.Units.Script;
+using LTools.Views.Controls;
 
 namespace LTools.Core.SelfTest;
 
@@ -30,6 +33,8 @@ internal static class CSharpSuite
         cases.Add(new("csharp", "ctx.Call 调当前动作的子动作", SubActionCall));
         cases.Add(new("csharp", "script.dotnet 参数拆分", DotNetArguments));
         cases.Add(new("csharp", "script.dotnet 语法检查跳过 #: 指令", DotNetCheck));
+        cases.Add(new("csharp", "长文本框格式化与语言映射", Formatting));
+        cases.Add(new("csharp", "语法高亮定义可加载", HighlightDefinitions));
         cases.Add(new("csharp", "编译错误带用户行号", CompileErrors));
         cases.Add(new("csharp", "停止点响应取消", StopPoint));
         cases.Add(new("csharp", "编译耗时提示（不验收）", Timing));
@@ -297,6 +302,62 @@ internal static class CSharpSuite
         Check.Equal("hello world", args[1], "引号里的空格保留");
         Check.Equal("plain", args[2], "普通参数");
         Check.Equal(0, DotNetScriptUnit.SplitArguments("   ").Count, "空白 = 无参数");
+    }
+
+    private static void Formatting()
+    {
+        Check.True(CodeFormatting.TryFormat(CodeLanguage.csharp,
+            "if(true){vars.Print(\"x\");}", out string cs, out string error), "C# 格式化成功：" + error);
+        Check.Contains(cs, "if (true)", "C# 关键字与括号之间补空格");
+        Check.Contains(cs, "\n    vars.Print", "C# 块内缩进");
+
+        string fileApp = "#:property TargetFramework=net10.0-windows\nif(true){return 1;}";
+        Check.True(CodeFormatting.TryFormat(CodeLanguage.csharpFile, fileApp, out string file, out error),
+            "文件应用格式化成功：" + error);
+        Check.True(file.StartsWith("#:property", StringComparison.Ordinal), "文件应用指令留在开头");
+
+        Check.True(CodeFormatting.TryFormat(CodeLanguage.json,
+            "{\"a\":1,\"b\":[2,3]}", out string json, out error), "JSON 格式化成功：" + error);
+        Check.Contains(json, "\"a\": 1", "JSON 冒号后补空格");
+        Check.Contains(json, "\n", "JSON 多行输出");
+
+        Check.True(CodeFormatting.TryFormat(CodeLanguage.xaml,
+            "<Window><Grid/></Window>", out string xml, out error), "XML 格式化成功：" + error);
+        Check.Contains(xml, "\n    <Grid", "XML 子节点缩进");
+
+        Check.False(CodeFormatting.TryFormat(CodeLanguage.json, "{bad", out _, out string bad),
+            "坏 JSON 拒绝格式化");
+        Check.Contains(bad, "JSON", "坏 JSON 给出说明");
+
+        Check.False(CodeLanguages.CanFormat(CodeLanguage.python), "Python 不显示格式化按钮");
+        Check.True(CodeLanguages.CanFormat(CodeLanguage.csharpFile), "C# 文件应用有格式化");
+        Check.Equal(CodeLanguage.python, CodeCheck.LanguageOf(CodeCheckKind.python), "Python 语言映射");
+        Check.Equal(CodeLanguage.csharpFile, CodeCheck.LanguageOf(CodeCheckKind.csharpFile),
+            "文件应用语言映射");
+    }
+
+    private static void HighlightDefinitions()
+    {
+        var host = new System.Windows.Controls.Border();
+        CodeLanguage[] languages =
+        {
+            CodeLanguage.csharp, CodeLanguage.csharpFile, CodeLanguage.ahk, CodeLanguage.python,
+            CodeLanguage.powershell, CodeLanguage.xaml, CodeLanguage.json, CodeLanguage.html,
+        };
+
+        foreach (CodeLanguage language in languages)
+        {
+            var definition = CodeHighlighting.Create(host, language);
+            Check.True(definition != null, $"{language} 有高亮定义");
+            Check.True(definition!.MainRuleSet.Rules.Count + definition.MainRuleSet.Spans.Count > 0,
+                $"{language} 高亮规则不为空");
+
+            var document = new TextDocument("// c\n\"text\" 123\n/* x */ <a b=\"c\"/>");
+            var highlighter = new DocumentHighlighter(document, definition);
+            for (int line = 1; line <= document.LineCount; line++) highlighter.HighlightLine(line);
+        }
+
+        Check.True(CodeHighlighting.Create(host, CodeLanguage.text) == null, "纯文本不着色");
     }
 
     private static void DotNetCheck()

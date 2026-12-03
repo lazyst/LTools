@@ -236,7 +236,7 @@ dotnet run                                # 14 条，约 2 秒
 
 ```powershell
 cd tests\TextWindowSmoke
-dotnet run                                # 30 条，约 10 秒
+dotnet run                                # 32 条，约 10 秒
 ```
 
 真开一扇 `TextViewWindow`（不注入键鼠）：默认不置顶、任务栏里有按钮；点标题栏图钉能翻转
@@ -257,6 +257,7 @@ dotnet run                                # 30 条，约 10 秒
 与 `Loaded` 里的兜底 `CenterIfOwnerMissing`；再拿一个**故意漏写 `CenterWhenNoOwner`**
 的普通窗口（`WindowStartupLocation = CenterOwner`、没有 Owner、`ShowInTaskbar = false`）
 直接 `Show()`，断言它也被兜底居中并补上任务栏按钮——保证以后新窗口忘了写也不会踩同一个坑。
+另外验动作编辑器参数用的**模态**编辑路径：`TextViewWindow.ForEditor` 确定回填文本、取消返回 null。
 
 ### `LinkSmoke`（进程间链路：真命名管道上的握手 / 请求 / 事件 / 超时）
 
@@ -342,7 +343,7 @@ dotnet run                                # 95 条，约 14 秒
 ⑩ 完整创建：把 ⑨ 的表单结果交给 `PanelActionOps.AddSimple`，断言动作进了分组、
 动作体是一步「打开文件」、`actions/<id>/action.json` 真的落盘。
 
-### `ParamFormSmoke`（参数表单：值两态、来源弹层、键鼠回放数据行）
+### `ParamFormSmoke`（参数表单：值两态、来源弹层、长文本框、子动作页新建）
 
 ```powershell
 cd tests\ParamFormSmoke
@@ -355,6 +356,8 @@ dotnet run                                # 约 3 秒
 再建一份 `flow.if` 表单，确认构造与读值都不抛。
 键鼠回放这一步（`input.macro`）走自定义的数据行：显示「● 录制」「▾ 来源」，摘要是时长 + 事件数，
 **不把整段数据摊进输入框**；`Read()` 原样吐回那段文本（表单确认不丢数据），空数据也有明确提示。
+长文本框一节：代码参数与普通多行参数都换成 `SyntaxEditor`，代码按语言高亮、框内「格式化」只改空白；
+左栏子动作页的「+ 新建」能加动作内 / 公共子动作，切回动作后新建动作内子动作仍可撤销。
 
 ### `WorkspaceSmoke`（草稿目录就是工作区）
 

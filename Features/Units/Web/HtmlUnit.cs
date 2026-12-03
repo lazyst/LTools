@@ -38,7 +38,8 @@ public sealed class HtmlUnit : IStepUnit
         Inputs = new[]
         {
             new InputSpec("html", "HTML", ValueKind.text, InputEditor.multiline, Required: true,
-                Description: "HTML 文本；一般填「HTTP 请求」的响应文本 ${response}"),
+                Description: "HTML 文本；一般填「HTTP 请求」的响应文本 ${response}",
+                Language: CodeLanguage.html),
             new InputSpec("xpath", "XPath", ValueKind.text, Required: true,
                 Description: "如 //a、//div[@class='item']；语法错才报错，没命中只是 found = false"),
             new InputSpec("attribute", "取属性", ValueKind.text,

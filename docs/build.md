@@ -63,7 +63,7 @@ self-contained 解压约 400 MB、zip 约 170 MB、7z 约 112 MB。大头：
 | `Microsoft.CodeAnalysis.CSharp.Scripting` 5.9.0 | `script.csharp` / `LTools.ScriptHost.exe`（按需引用，支持 `#r` 与显式 DLL） |
 | `ZXing.Net` 0.16.11 | 二维码 |
 | `HtmlAgilityPack` 1.13.1 | `web.html` |
-| `AvalonEdit` 6.3.1.120 | 速记 Markdown 源码编辑器 |
+| `AvalonEdit` 6.3.1.120 | 速记 Markdown 源码编辑器；动作编辑器的长文本框 / 文本窗口高亮 |
 | `Markdig` 1.6.0 | 速记预览（只取 AST，FlowDocument 自己映射） |
 
 随包运行时：`runtime/autohotkey/AutoHotkey64.exe`（`tools/fetch-autohotkey.ps1`）、

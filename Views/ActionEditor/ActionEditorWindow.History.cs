@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using ICSharpCode.AvalonEdit;
+using ICSharpCode.AvalonEdit.Editing;
 using LTools.Core.Actions;
 
 namespace LTools.Views;
@@ -23,9 +25,39 @@ namespace LTools.Views;
 /// </remarks>
 public partial class ActionEditorWindow
 {
-    private readonly List<EditorUndoState> _undo = new();
-    private readonly List<EditorUndoState> _redo = new();
+    private readonly Dictionary<string, (List<EditorUndoState> Undo, List<EditorUndoState> Redo)>
+        _undoByTarget = new();
+    private List<EditorUndoState> _undo = new();
+    private List<EditorUndoState> _redo = new();
+    private string _undoKey = "action";
     private const int UndoLimit = 50;
+
+    /// <summary>换目标时切撤销栈：各目标（具体到某条子动作）的栈各自保留，切回还能撤销。</summary>
+    private void SwapUndoStack()
+    {
+        string key = _target switch
+        {
+            EditorTarget.LocalSub => "local:" + (_subDef?.Id ?? ""),
+            EditorTarget.GlobalSub => "global:" + (_subDef?.Id ?? ""),
+            _ => "action",
+        };
+
+        if (string.Equals(key, _undoKey, StringComparison.Ordinal)) return;
+
+        _undoByTarget[_undoKey] = (_undo, _redo);
+        if (_undoByTarget.TryGetValue(key, out var stack))
+        {
+            _undo = stack.Undo;
+            _redo = stack.Redo;
+        }
+        else
+        {
+            _undo = new List<EditorUndoState>();
+            _redo = new List<EditorUndoState>();
+        }
+
+        _undoKey = key;
+    }
 
     /// <summary>改动前记一笔；<paramref name="label"/> 会出现在「已撤销：…」提示里。</summary>
     private void PushUndo(string label)
@@ -77,7 +109,7 @@ public partial class ActionEditorWindow
     private void OnEditorKeyDown(object sender, KeyEventArgs e)
     {
         if ((Keyboard.Modifiers & ModifierKeys.Control) == 0) return;
-        if (Keyboard.FocusedElement is TextBoxBase) return;
+        if (Keyboard.FocusedElement is TextBoxBase or TextEditor or TextArea) return;
 
         if (e.Key == Key.Z)
         {
@@ -114,5 +146,17 @@ public partial class ActionEditorWindow
         foreach (var sub in state.SubActions) _program.SubActions.Add(sub.Clone());
         RestoreVariables(state.Variables);
         ReloadRows();
+
+        // 撤销 / 重做可能增删动作内子动作：左栏列表跟着刷新；正在看的子动作被撤没了就回动作。
+        if (_actionProgram != null && TargetNav.SelectedIndex > 0)
+        {
+            bool local = TargetNav.SelectedIndex == 1;
+            BuildSubList(local);
+            if (_subDef != null && !_subRows.Any(row =>
+                    ReferenceEquals(row.Def, _subDef) && row.Local == local))
+                SwitchToAction();
+            else if (_subDef != null)
+                SelectSubRow(_subDef, local);
+        }
     }
 }

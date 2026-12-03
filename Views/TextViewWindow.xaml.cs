@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using LTools.Core.Actions;
 
 namespace LTools.Views;
 
@@ -29,6 +30,8 @@ namespace LTools.Views;
 public partial class TextViewWindow : Window
 {
     private readonly bool _editable;
+    private readonly bool _dialog;
+    private readonly CodeLanguage _language;
     private readonly Border _modeBadge = new()
     {
         CornerRadius = new CornerRadius(10),
@@ -76,17 +79,21 @@ public partial class TextViewWindow : Window
         TopmostChanged?.Invoke(this, Topmost);
     }
 
-    public TextViewWindow(string title, string text, bool editable, bool monospace, bool wrap, bool activate)
+    public TextViewWindow(string title, string text, bool editable, bool monospace, bool wrap, bool activate,
+        CodeLanguage language = CodeLanguage.text, bool dialog = false)
     {
         InitializeComponent();
 
         Title = string.IsNullOrWhiteSpace(title) ? (editable ? "输入文本" : "文本窗口") : title.Trim();
         _editable = editable;
+        _dialog = dialog;
+        _language = language;
         ShowActivated = activate;
 
-        if (monospace) Body.FontFamily = (FontFamily)FindResource("MonoFont");
-        Body.TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap;
-        Body.HorizontalScrollBarVisibility = wrap ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
+        Body.Monospace = monospace || CodeLanguages.IsCode(language);
+        Body.SyntaxLanguage = language;
+        Body.WordWrap = wrap;
+        WrapCheck.IsChecked = wrap;
 
         // 标题栏徽标：图标 + 文字 + 底色三重区分，不只靠颜色。
         var badgeContent = new StackPanel { Orientation = Orientation.Horizontal };
@@ -107,7 +114,7 @@ public partial class TextViewWindow : Window
         Loaded += (_, _) =>
         {
             if (!editable) return;
-            Body.Focus();
+            Body.FocusEditor();
             Body.CaretIndex = Body.Text.Length;
             Body.ScrollToEnd();
         };
@@ -137,10 +144,41 @@ public partial class TextViewWindow : Window
         UpdateStats();
     }
 
+    /// <summary>
+    /// 给动作编辑器的参数开一扇「编辑文本」窗口：模态、居中于编辑器，确定回填 / 取消丢弃。
+    /// 图标 / 语言 / 位置都按参数本身来。
+    /// </summary>
+    public static TextViewWindow ForEditor(Window? owner, string title, string text, CodeLanguage language) =>
+        new(title, text, editable: true, monospace: CodeLanguages.IsCode(language),
+            wrap: true, activate: true, language: language, dialog: true)
+        {
+            Owner = owner,
+            WindowStartupLocation = owner == null
+                ? WindowStartupLocation.CenterScreen
+                : WindowStartupLocation.CenterOwner,
+        };
+
+    /// <summary>模态显示；确定返回新文本，取消 / 关闭返回 null。</summary>
+    public string? ShowEditorDialog() => _dialog && ShowDialog() == true ? Text : null;
+
     /// <summary>读取模式：拿当前内容并关窗（<see cref="Confirmed"/> 由调用方决定）。</summary>
     public void CloseWithResult(bool confirmed)
     {
         Confirmed = confirmed && _editable;
+
+        if (_dialog)
+        {
+            try
+            {
+                DialogResult = Confirmed;
+                return;
+            }
+            catch (InvalidOperationException)
+            {
+                // 不是模态打开（调试 / 冒烟）：退回普通关窗。
+            }
+        }
+
         Close();
     }
 
@@ -149,7 +187,8 @@ public partial class TextViewWindow : Window
         string text = Body.Text ?? "";
         int lines = text.Length == 0 ? 1 : 1;
         foreach (char c in text) if (c == '\n') lines++;
-        StatsText.Text = $"{lines} 行 · {text.Length} 字";
+        string language = _language == CodeLanguage.text ? "" : CodeLanguages.NameOf(_language) + " · ";
+        StatsText.Text = $"{language}{lines} 行 · {text.Length} 字";
     }
 
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
@@ -200,7 +239,6 @@ public partial class TextViewWindow : Window
         // 两种模式靠徽标 / 底色 / 按钮区分已经够了。
         BodyHost.Background = (Brush)FindResource(editable ? "SurfaceBrush" : "SurfaceAltBrush");
         Body.Cursor = Cursors.IBeam;
-        Body.IsReadOnlyCaretVisible = false;
 
         OkBtn.Visibility = editable ? Visibility.Visible : Visibility.Collapsed;
         CancelBtn.Visibility = editable ? Visibility.Visible : Visibility.Collapsed;
@@ -210,8 +248,6 @@ public partial class TextViewWindow : Window
     private void WrapCheck_Changed(object sender, RoutedEventArgs e)
     {
         if (Body == null) return;   // XAML 初始化期间 IsChecked 先于 Body 赋值
-        bool wrap = WrapCheck.IsChecked == true;
-        Body.TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap;
-        Body.HorizontalScrollBarVisibility = wrap ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
+        Body.WordWrap = WrapCheck.IsChecked == true;
     }
 }

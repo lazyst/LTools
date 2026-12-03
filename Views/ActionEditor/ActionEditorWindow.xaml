@@ -358,11 +358,27 @@
                         </ScrollViewer>
                     </DockPanel>
 
-                    <!-- 子动作 / 公共子动作：点一项，中间栏直接打开它 -->
+                    <!-- 子动作 / 公共子动作：点一项，中间栏直接打开它；新建 / 删除就在本页完成 -->
                     <DockPanel x:Name="SubListPane" Grid.Column="0" Grid.ColumnSpan="2"
                                Margin="8,10,8,8" Visibility="Collapsed">
-                        <TextBlock DockPanel.Dock="Top" x:Name="SubListTitle" Style="{StaticResource SectionLabel}"
-                                   Text="动作内子动作"/>
+                        <Grid DockPanel.Dock="Top">
+                            <TextBlock x:Name="SubListTitle" Style="{StaticResource SectionLabel}"
+                                       Text="动作内子动作" VerticalAlignment="Center"/>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button x:Name="SubRenameButton" Style="{StaticResource BtnGhost}"
+                                        Content="改 id…" FontSize="11" Padding="6,0" MinHeight="22"
+                                        MinWidth="0" ToolTip="改动作内 slug，并同步 sub.run 与 XAML 里的 sub: 引用"
+                                        Click="RenameSub_Click"/>
+                                <Button x:Name="SubDeleteButton" Style="{StaticResource BtnGhost}"
+                                        Content="删除" FontSize="11" Padding="6,0" MinHeight="22"
+                                        MinWidth="0" Margin="4,0,0,0" ToolTip="删除选中的子动作（先提示引用）"
+                                        Click="DeleteSub_Click"/>
+                                <Button x:Name="SubNewButton" Style="{StaticResource BtnPrimary}"
+                                        Content="+ 新建" FontSize="11" Padding="8,0" MinHeight="22"
+                                        MinWidth="0" Margin="4,0,0,0" ToolTip="新建子动作并直接编辑"
+                                        Click="NewSub_Click"/>
+                            </StackPanel>
+                        </Grid>
                         <TextBlock DockPanel.Dock="Top" x:Name="SubListHint" Style="{StaticResource HintLabel}"
                                    TextWrapping="Wrap" Margin="0,4,0,8"/>
                         <ListBox x:Name="SubActionList" BorderThickness="0" Background="Transparent"
@@ -778,10 +794,6 @@
                            VerticalAlignment="Center" FontSize="{StaticResource FontSizeHint}"
                            Foreground="{StaticResource HintTextBrush}"/>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                    <Button x:Name="LocalSubActionsButton" Style="{StaticResource BtnGhost}"
-                            Content="子动作…" Width="92" MinHeight="32" Margin="0,0,8,0"
-                            Click="LocalSubActions_Click"
-                            ToolTip="管理只属于这个动作的子动作（随动作保存 / 分享，不进公共子动作库）"/>
                     <Button Style="{StaticResource BtnGhost}" Content="校验" Width="80" MinHeight="32"
                             Margin="0,0,8,0" Click="Validate_Click"
                             ToolTip="按与 AI 草稿相同的规则静态检查变量 / 参数 / 引用"/>

@@ -5,6 +5,8 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using ICSharpCode.AvalonEdit;
+using ICSharpCode.AvalonEdit.Editing;
 using LTools.Core.Actions;
 using LTools.Features;
 using LTools.Features.Script;
@@ -113,6 +115,7 @@ public partial class StepFormView
 
     /// <summary>焦点在多行输入框里时 Enter 是换行，别当成「确定」。</summary>
     private static bool FocusAcceptsReturn() =>
-        System.Windows.Input.Keyboard.FocusedElement is TextBox { AcceptsReturn: true };
+        System.Windows.Input.Keyboard.FocusedElement is TextBox { AcceptsReturn: true }
+        || System.Windows.Input.Keyboard.FocusedElement is TextEditor or TextArea;
 
 }

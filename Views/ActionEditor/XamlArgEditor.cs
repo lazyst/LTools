@@ -9,6 +9,7 @@ using System.Windows.Media;
 using LTools.Core.Actions;
 using LTools.Features.UserUi;
 using LTools.Core.Link;
+using LTools.Views.Controls;
 using Microsoft.Win32;
 
 namespace LTools.Views;
@@ -22,7 +23,7 @@ namespace LTools.Views;
 /// </remarks>
 internal sealed class XamlArgEditor : IArgEditor
 {
-    private readonly TextBox _box;
+    private readonly SyntaxEditor _box;
     private readonly TextBlock _status;
     private readonly ArgEditorContext _context;
 
@@ -30,18 +31,14 @@ internal sealed class XamlArgEditor : IArgEditor
     {
         _context = context;
 
-        _box = new TextBox
+        _box = new SyntaxEditor
         {
+            SyntaxLanguage = CodeLanguage.xaml,
             Text = context.Current?.Literal.AsText() ?? "",
-            FontFamily = (FontFamily)context.Owner.FindResource("MonoFont"),
-            AcceptsReturn = true,
-            AcceptsTab = true,
-            TextWrapping = TextWrapping.NoWrap,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             MinHeight = 320,
-            Padding = new Thickness(8, 6, 8, 6),
-            VerticalContentAlignment = VerticalAlignment.Top,
+            WordWrap = false,
+            ShowCheck = false,
+            EditorTitle = "编辑 XAML",
             ToolTip = "根节点必须是 <Window>。事件用 lt:Att.Action=\"sub:名字\"。",
         };
 

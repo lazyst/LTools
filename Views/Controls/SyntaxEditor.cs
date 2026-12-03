@@ -1,0 +1,423 @@
+using System;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using ICSharpCode.AvalonEdit;
+using LTools.Core.Actions;
+using LTools.Features.Script;
+using LTools.Views;
+
+namespace LTools.Views.Controls;
+
+/// <summary>
+/// 长文本框：AvalonEdit + 语法高亮 + 框内按钮（清空 / 格式化 / 在文本窗口中编辑 / 检查语法）。
+/// </summary>
+/// <remarks>
+/// <para>
+/// 按钮放在输入框内部的右侧窄列，和主题自带的清除 × 同一位置逻辑：不压正文，也不占参数行。
+/// 「格式化」只在 <see cref="CodeLanguages.CanFormat"/> 为真的语言出现，避免把
+/// Python / PowerShell / AHK / HTML 改坏。
+/// </para>
+/// <para>
+/// 编辑结果始终是纯文本：高亮只影响显示，不改变 <see cref="Text"/>。
+/// 语法检查不在这里做——宿主接 <see cref="CheckRequested"/>，按动作单元键分流。
+/// </para>
+/// </remarks>
+public sealed class SyntaxEditor : UserControl
+{
+    private readonly Border _chrome;
+    private readonly TextEditor _editor;
+    private readonly StackPanel _buttons;
+    private readonly Button _clearButton;
+    private readonly Button _formatButton;
+    private readonly Button _openButton;
+    private readonly Button _checkButton;
+    private CodeLanguage _language = CodeLanguage.text;
+    private bool _showCheck;
+    private bool _checkEnabled = true;
+    private bool _showClear = true;
+    private bool _showOpen = true;
+    private bool? _monospace;
+
+    public SyntaxEditor()
+    {
+        Focusable = false;
+        HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        VerticalContentAlignment = VerticalAlignment.Stretch;
+
+        _chrome = new Border
+        {
+            Background = Brush("SurfaceBrush", Brushes.White),
+            BorderBrush = Brush("BorderBrush", Brushes.Gray),
+            BorderThickness = new Thickness(1),
+            CornerRadius = Corner("CornerSm"),
+        };
+
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        _editor = new TextEditor
+        {
+            Background = Brushes.Transparent,
+            Foreground = Brush("TextBrush", Brushes.Black),
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(8, 6, 6, 6),
+            FontSize = FontSizeOf("FontSizeSecondary", 13),
+            ShowLineNumbers = false,
+            WordWrap = true,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        };
+        _editor.TextArea.Background = Brushes.Transparent;
+        _editor.TextArea.Foreground = Brush("TextBrush", Brushes.Black);
+        _editor.TextArea.SelectionBrush = Brush("EditorSelectionBrush", SystemColors.HighlightBrush);
+        _editor.TextArea.SelectionForeground = Brush("TextBrush", Brushes.Black);
+        _editor.TextArea.SelectionBorder = null;
+        _editor.TextArea.Caret.CaretBrush = Brush("TextBrush", Brushes.Black);
+        _editor.LineNumbersForeground = Brush("HintTextBrush", Brushes.Gray);
+        _editor.Options.ConvertTabsToSpaces = true;
+        _editor.Options.IndentationSize = 4;
+        _editor.Options.EnableHyperlinks = false;
+        _editor.ContextMenu = BuildMenu();
+        _editor.TextChanged += (_, _) =>
+        {
+            UpdateButtons();
+            TextChanged?.Invoke(this, EventArgs.Empty);
+        };
+        _editor.GotKeyboardFocus += (_, _) =>
+            _chrome.BorderBrush = Brush("SecondaryTextBrush", Brushes.Gray);
+        _editor.LostKeyboardFocus += (_, _) =>
+            _chrome.BorderBrush = Brush("BorderBrush", Brushes.Gray);
+
+        grid.Children.Add(_editor);
+
+        _clearButton = IconButton("✕", "清空", () =>
+        {
+            Text = "";
+            FocusEditor();
+        });
+        _formatButton = IconButton("≡", "格式化（只改空白 / 缩进，不改语义）", () => Format());
+        _openButton = IconButton("⤢", "在文本窗口中编辑", OpenInTextWindow);
+        _checkButton = IconButton("✓", "检查语法（不会执行代码）", () =>
+            CheckRequested?.Invoke(this, EventArgs.Empty));
+
+        _buttons = new StackPanel
+        {
+            Orientation = Orientation.Vertical,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, 4, 2, 4),
+            Width = 22,
+        };
+        _buttons.Children.Add(_clearButton);
+        _buttons.Children.Add(_formatButton);
+        _buttons.Children.Add(_openButton);
+        _buttons.Children.Add(_checkButton);
+        Grid.SetColumn(_buttons, 1);
+        grid.Children.Add(_buttons);
+
+        _chrome.Child = grid;
+        Content = _chrome;
+
+        Loaded += (_, _) => ApplyTheme();
+        SyntaxLanguage = CodeLanguage.text;
+    }
+
+    /// <summary>正文变化（打字、格式化、文本窗口回填都会触发）。</summary>
+    public event EventHandler? TextChanged;
+
+    /// <summary>框内的 ✓ 被点了；宿主自己跑语法检查并显示结果。</summary>
+    public event EventHandler? CheckRequested;
+
+    /// <summary>语法；改变时立刻重装高亮与行号。</summary>
+    public CodeLanguage SyntaxLanguage
+    {
+        get => _language;
+        set
+        {
+            _language = value;
+            if (_editor == null) return;
+            _editor.SyntaxHighlighting = CodeHighlighting.Create(this, value);
+            _editor.ShowLineNumbers = CodeLanguages.IsCode(value);
+            ApplyFont();
+            UpdateButtons();
+        }
+    }
+
+    public string Text
+    {
+        get => _editor.Text;
+        set
+        {
+            string text = value ?? "";
+            if (string.Equals(_editor.Text, text, StringComparison.Ordinal)) return;
+            _editor.Text = text;
+        }
+    }
+
+    public bool IsReadOnly
+    {
+        get => _editor.IsReadOnly;
+        set
+        {
+            _editor.IsReadOnly = value;
+            UpdateButtons();
+        }
+    }
+
+    public bool WordWrap
+    {
+        get => _editor.WordWrap;
+        set
+        {
+            _editor.WordWrap = value;
+            _editor.HorizontalScrollBarVisibility =
+                value ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
+        }
+    }
+
+    /// <summary>false = 不画自己的边框 / 底色（文本窗口已有外框时用）。</summary>
+    public bool ShowChrome
+    {
+        get => _chrome.BorderThickness.Left > 0;
+        set
+        {
+            _chrome.BorderThickness = new Thickness(value ? 1 : 0);
+            _chrome.Background = value ? Brush("SurfaceBrush", Brushes.White) : Brushes.Transparent;
+            _chrome.CornerRadius = value ? Corner("CornerSm") : new CornerRadius(0);
+        }
+    }
+
+    /// <summary>true / false 强制等宽或界面字体；null = 代码用等宽、纯文本用界面字体。</summary>
+    public bool? Monospace
+    {
+        get => _monospace;
+        set
+        {
+            _monospace = value;
+            ApplyFont();
+        }
+    }
+
+    /// <summary>框内是否显示 ✓（宿主有语法检查器时打开）。</summary>
+    public bool ShowCheck
+    {
+        get => _showCheck;
+        set
+        {
+            _showCheck = value;
+            UpdateButtons();
+        }
+    }
+
+    /// <summary>检查进行中时禁用 ✓，避免连点。</summary>
+    public bool IsCheckEnabled
+    {
+        get => _checkEnabled;
+        set
+        {
+            _checkEnabled = value;
+            _checkButton.IsEnabled = value;
+        }
+    }
+
+    /// <summary>框内有内容时是否显示清除 ×。</summary>
+    public bool ShowClear
+    {
+        get => _showClear;
+        set
+        {
+            _showClear = value;
+            UpdateButtons();
+        }
+    }
+
+    /// <summary>是否显示「在文本窗口中编辑」。</summary>
+    public bool ShowOpen
+    {
+        get => _showOpen;
+        set
+        {
+            _showOpen = value;
+            UpdateButtons();
+        }
+    }
+
+    /// <summary>打开文本窗口时用的标题。</summary>
+    public string EditorTitle { get; set; } = "";
+
+    public int CaretIndex
+    {
+        get => _editor.CaretOffset;
+        set => _editor.CaretOffset = Math.Clamp(value, 0, _editor.Text.Length);
+    }
+
+    public int SelectionStart => _editor.SelectionStart;
+
+    public int SelectionLength => _editor.SelectionLength;
+
+    public bool EditorHasFocus => _editor.IsKeyboardFocusWithin;
+
+    public void FocusEditor() => _editor.Focus();
+
+    public void SelectAll() => _editor.SelectAll();
+
+    public void ScrollToEnd() => _editor.ScrollToEnd();
+
+    public void ScrollToHome() => _editor.ScrollToHome();
+
+    /// <summary>换正文并把光标放好（插入变量 / 选择器回填用）。</summary>
+    public void SetText(string text, int caret)
+    {
+        Text = text;
+        CaretIndex = caret;
+    }
+
+    /// <summary>执行格式化；语法错误时弹一句说明，原文本保持不变。</summary>
+    public bool Format()
+    {
+        if (!CodeFormatting.TryFormat(_language, Text, out string formatted, out string error))
+        {
+            ConfirmDialog.Info(Window.GetWindow(this), "格式化", error);
+            return false;
+        }
+
+        if (!string.Equals(formatted, Text, StringComparison.Ordinal))
+        {
+            int caret = CaretIndex;
+            Text = formatted;
+            CaretIndex = Math.Min(caret, formatted.Length);
+            FocusEditor();
+        }
+
+        return true;
+    }
+
+    /// <summary>打开文本窗口编辑；确定回填，取消不动。</summary>
+    public void OpenInTextWindow()
+    {
+        TextViewWindow? window = TextViewWindow.ForEditor(
+            Window.GetWindow(this),
+            string.IsNullOrWhiteSpace(EditorTitle)
+                ? "编辑 " + CodeLanguages.NameOf(_language)
+                : EditorTitle,
+            Text,
+            _language);
+        if (window == null) return;
+
+        string? edited = window.ShowEditorDialog();
+        if (edited == null) return;
+
+        Text = edited;
+        FocusEditor();
+    }
+
+    // ============ 内部 ============
+
+    private void UpdateButtons()
+    {
+        bool editable = !IsReadOnly;
+        _clearButton.Visibility = ShowClear && editable && Text.Length > 0
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        _formatButton.Visibility = editable && CodeLanguages.CanFormat(_language)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        _openButton.Visibility = ShowOpen ? Visibility.Visible : Visibility.Collapsed;
+        _checkButton.Visibility = _showCheck ? Visibility.Visible : Visibility.Collapsed;
+
+        bool any = _clearButton.Visibility == Visibility.Visible
+                   || _formatButton.Visibility == Visibility.Visible
+                   || _openButton.Visibility == Visibility.Visible
+                   || _checkButton.Visibility == Visibility.Visible;
+        _buttons.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ApplyFont()
+    {
+        bool mono = _monospace ?? CodeLanguages.IsCode(_language);
+        _editor.FontFamily = mono
+            ? Font("MonoFont", new FontFamily("Consolas"))
+            : Font("UiFont", new FontFamily("Segoe UI"));
+    }
+
+    /// <summary>挂到视觉树后重新取一次主题色（构造时控件还没进树，资源可能取不到）。</summary>
+    private void ApplyTheme()
+    {
+        Brush text = Brush("TextBrush", Brushes.Black);
+        _editor.Foreground = text;
+        _editor.TextArea.Foreground = text;
+        _editor.TextArea.SelectionBrush = Brush("EditorSelectionBrush", SystemColors.HighlightBrush);
+        _editor.TextArea.SelectionForeground = text;
+        _editor.TextArea.Caret.CaretBrush = text;
+        _editor.LineNumbersForeground = Brush("HintTextBrush", Brushes.Gray);
+        _editor.SyntaxHighlighting = CodeHighlighting.Create(this, _language);
+
+        bool chrome = _chrome.BorderThickness.Left > 0;
+        _chrome.Background = chrome ? Brush("SurfaceBrush", Brushes.White) : Brushes.Transparent;
+        _chrome.BorderBrush = Brush("BorderBrush", Brushes.Gray);
+    }
+
+    private Button IconButton(string glyph, string tip, Action click)
+    {
+        var button = new Button
+        {
+            Content = glyph,
+            ToolTip = tip,
+            Width = 20,
+            Height = 20,
+            Padding = new Thickness(0),
+            Margin = new Thickness(0, 0, 0, 2),
+            Focusable = false,
+            FontSize = 12,
+            FontFamily = new FontFamily("Segoe UI Symbol"),
+            Style = RowButtonStyle(),
+        };
+
+        // 主题的清除按钮样式自带 TextBoxClear 命令；这里换成自己的点击语义。
+        button.Command = null;
+        button.CommandParameter = null;
+        button.Click += (_, _) => click();
+        return button;
+    }
+
+    private Style RowButtonStyle()
+    {
+        var style = new Style(typeof(Button), TryFindResource("TextBoxClearButton") as Style);
+        style.Setters.Add(new Setter(FontFamilyProperty, new FontFamily("Segoe UI Symbol")));
+        style.Setters.Add(new Setter(FontSizeProperty, 12.0));
+        style.Setters.Add(new Setter(WidthProperty, 20.0));
+        style.Setters.Add(new Setter(HeightProperty, 20.0));
+        return style;
+    }
+
+    private ContextMenu BuildMenu()
+    {
+        var menu = new ContextMenu();
+        menu.Items.Add(Item("撤销", ApplicationCommands.Undo));
+        menu.Items.Add(Item("重做", ApplicationCommands.Redo));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Item("剪切", ApplicationCommands.Cut));
+        menu.Items.Add(Item("复制", ApplicationCommands.Copy));
+        menu.Items.Add(Item("粘贴", ApplicationCommands.Paste));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Item("全选", ApplicationCommands.SelectAll));
+        return menu;
+    }
+
+    private static MenuItem Item(string header, ICommand command) =>
+        new() { Header = header, Command = command };
+
+    private Brush Brush(string key, Brush fallback) =>
+        TryFindResource(key) as Brush ?? fallback;
+
+    private FontFamily Font(string key, FontFamily fallback) =>
+        TryFindResource(key) as FontFamily ?? fallback;
+
+    private double FontSizeOf(string key, double fallback) =>
+        TryFindResource(key) is double size ? size : fallback;
+
+    private CornerRadius Corner(string key) =>
+        TryFindResource(key) is CornerRadius radius ? radius : new CornerRadius(3);
+}
