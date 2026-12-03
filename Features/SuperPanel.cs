@@ -1,6 +1,7 @@
 using System;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Threading;
 using LTools.Core;
 using LTools.Features.Floating;
 using LTools.Features.Panel;
@@ -27,8 +28,10 @@ internal static class SuperPanel
 {
     private const string LogSource = "SuperPanel";
     private static SuperPanelWindow? _window;
+    private static SuperPanelWindow? _parked;
     private static int _invokeX, _invokeY;
     private static bool _hiddenForRecording;
+    private static bool _prewarmed;
 
     /// <summary>下一次建窗时直接停到暂存区（<see cref="ShowStash"/> 用；建好即复位）。</summary>
     private static bool _openOnStash;
@@ -46,6 +49,95 @@ internal static class SuperPanel
         // **别把这件事留在 <c>MacroRecorder</c> 里**：录制在执行器，面板在宿主，那边够不着这扇窗。
         MacroRecording.Started += () => Ui.Post(HideForRecording);
         MacroRecording.Stopped += () => Ui.Post(RestoreAfterRecording);
+    }
+
+    /// <summary>
+    /// 启动后在 UI 线程空闲时预热一份面板窗口并**留着待命**：BAML / 模板 / 字体 / 图标 / 磁贴布局 /
+    /// 首次 <c>Show()</c> 的渲染路径全部提前走一遍，第一次长按右键唤起时直接接上这扇窗，
+    /// 不再把冷启动的几百毫秒算在 150ms 延时之外。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 只在宿主进程调用（面板在宿主里）。预热窗口在屏幕外（<c>Loaded</c> 里摆到 -32000）、不抢焦点；
+    /// 它不参与 <see cref="_window"/> / <see cref="IsOpen"/>，收起后由 <see cref="Close"/> 重新停回待命位。
+    /// </para>
+    /// <para>
+    /// 同一 UI 线程串行：预热排队期间用户先打开了面板，回调看到 <see cref="_window"/> 非空就跳过，
+    /// 不会撞车。配置加载完之后可以再调一次：待命窗口还在就只补齐内容（隐藏期间重建），不再建窗。
+    /// </para>
+    /// </remarks>
+    public static void Prewarm()
+    {
+        var app = Application.Current;
+        if (app == null) return;
+
+        app.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+        {
+            if (_window != null) return;   // 正开着：内容交给 Refresh() 管
+
+            // 已经有待命窗口（启动早期先建好 BAML / 渲染路径）：配置加载完之后只补内容。
+            if (_parked != null)
+            {
+                _parked.RebuildIfStale();
+                return;
+            }
+            if (_prewarmed) return;
+            _prewarmed = true;
+
+            long started = Environment.TickCount64;
+            try
+            {
+                // 按「此刻的前台」预解析上下文：用户通常就是在同一个程序上长按右键，
+                // 这样预热出来的磁贴/提示条跟真正唤起时一致，够用就直接复用（不必重建）。
+                ForegroundApp? front = null;
+                try { front = ForegroundApp.FromHandle(Win32.GetForegroundWindow()); } catch { /* 取不到按通用内容预热 */ }
+
+                var warm = CreateWindow(front);
+                warm.PrewarmOnly = true;
+                warm.WindowStartupLocation = WindowStartupLocation.Manual;
+                warm.ShowActivated = false;
+                warm.ShowInTaskbar = false;
+                warm.Topmost = false;
+
+                // 先真显示一次（屏幕外、不激活），让 WPF 建 HWND、跑完布局与首帧渲染，再藏起来待命。
+                warm.Show();
+                warm.Hide();
+                _parked = warm;
+                AppLog.Info(LogSource, $"面板预热完成 · {Environment.TickCount64 - started} ms");
+            }
+            catch (Exception ex)
+            {
+                _prewarmed = false;   // 允许配置加载完后再试一次
+                AppLog.Warn(LogSource, $"面板预热失败：{ex.Message}");
+            }
+        }));
+    }
+
+    /// <summary>
+    /// 建一扇面板窗口并挂上控制器级事件（激活 / 关闭 / 按下时把悬浮项顶回最前）。
+    /// 预热与真正唤起共用，保证待命窗口被接上之后行为与新窗口完全一致。
+    /// </summary>
+    private static SuperPanelWindow CreateWindow(ForegroundApp? foreground)
+    {
+        var win = new SuperPanelWindow(foreground, _invokeX, _invokeY);
+
+        win.Closed += (_, _) =>
+        {
+            if (_window == win) _window = null;
+            if (_parked == win) _parked = null;
+            PublishMirror();
+        };
+        // 悬浮项要永远盖在面板前面（照 Quicker）：两边都是 Topmost，同一层里谁最后
+        // SetWindowPos 谁在前，面板一显示 / 一激活就会把悬浮按钮盖住。面板每次激活都把
+        // 悬浮项重新顶回去（悬浮窗是 WS_EX_NOACTIVATE，不会把焦点从面板抢走）。
+        win.Activated += (_, _) => { FloatingManager.RaiseAllAbove(); PublishMirror(); };
+        win.Deactivated += (_, _) => PublishMirror();
+        // 在面板里按下鼠标时，Windows 会把面板提到 topmost 带的最前面——即使它已经是活动窗口
+        // （这时不会再触发 Activated）。悬浮项要一直盖在面板上面，所以每次按下都顶一次；
+        // 只改 z 序（SWP_NOACTIVATE），不会把焦点从面板抢走。
+        win.PreviewMouseDown += (_, _) => FloatingManager.RaiseAllAbove();
+
+        return win;
     }
 
     /// <summary>面板是否已打开。</summary>
@@ -224,7 +316,7 @@ internal static class SuperPanel
         if (targetHwnd == IntPtr.Zero || ForegroundApp.IsOwnOverlay(targetHwnd))
             targetHwnd = fgHwnd;
 
-        Application.Current.Dispatcher.BeginInvoke(new Action(() =>
+        OnUi(() =>
         {
             if (_window != null) return;
 
@@ -243,23 +335,14 @@ internal static class SuperPanel
             if (contextHwnd != IntPtr.Zero && !ForegroundApp.IsShellWindow(targetHwnd))
                 WindowAction.ActivateNoWait(targetHwnd);
 
-            var win = new SuperPanelWindow(foreground, _invokeX, _invokeY);
-            win.Closed += (_, _) =>
-            {
-                if (_window == win) _window = null;
-                PublishMirror();
-            };
+            // 预热好的那一扇先接上：省掉建窗 / BAML / 首次渲染，第一次唤起就和后续一样快。
+            var win = _parked;
+            _parked = null;
+            if (win != null) win.Adopt(foreground, _invokeX, _invokeY);
+            else win = CreateWindow(foreground);
+
             _window = win;
             _hiddenForRecording = false;
-            // 悬浮项要永远盖在面板前面（照 Quicker）：两边都是 Topmost，同一层里谁最后
-            // SetWindowPos 谁在前，面板一显示 / 一激活就会把悬浮按钮盖住。面板每次激活都把
-            // 悬浮项重新顶回去（悬浮窗是 WS_EX_NOACTIVATE，不会把焦点从面板抢走）。
-            win.Activated += (_, _) => { FloatingManager.RaiseAllAbove(); PublishMirror(); };
-            win.Deactivated += (_, _) => PublishMirror();
-            // 在面板里按下鼠标时，Windows 会把面板提到 topmost 带的最前面——即使它已经是活动窗口
-            // （这时不会再触发 Activated）。悬浮项要一直盖在面板上面，所以每次按下都顶一次；
-            // 只改 z 序（SWP_NOACTIVATE），不会把焦点从面板抢走。
-            win.PreviewMouseDown += (_, _) => FloatingManager.RaiseAllAbove();
             win.Show();
             PublishMirror();   // 建窗后才有 HWND，这时推第一份镜像
             if (openOnStash) win.ShowStashPage();
@@ -272,23 +355,54 @@ internal static class SuperPanel
             if (winHwnd != IntPtr.Zero && Win32.GetForegroundWindow() != winHwnd)
                 WindowAction.ActivateNoWait(winHwnd);
             FloatingManager.RaiseAllAbove();   // 兜底激活也可能把面板提到最前
-        }));
+        });
+    }
+
+    /// <summary>
+    /// 把工作放到 UI 线程；已经在 UI 线程上就直接执行，省掉一次 Dispatcher 排队
+    /// （宿主收到 <c>panel.show</c> 时本来就在 UI 线程，多排一次会晚一帧才见到窗口）。
+    /// </summary>
+    private static void OnUi(Action action)
+    {
+        var app = Application.Current;
+        if (app == null) return;
+        if (app.Dispatcher.CheckAccess()) action();
+        else app.Dispatcher.BeginInvoke(action);
     }
 
     /// <summary>
     /// 配置被外部改写后重建打开着的面板（宿主收到 <c>actions.changed</c> 时用；没开就什么都不做）。
+    /// 待命窗口只标脏，等下一次 <see cref="SuperPanelWindow.Adopt"/> 再重建。
     /// </summary>
-    public static void Refresh() => _window?.RefreshFromConfig();
+    public static void Refresh()
+    {
+        _window?.RefreshFromConfig();
+        _parked?.RefreshFromConfig();
+    }
 
-    /// <summary>关闭面板（若已打开）。这是**真的关**：✕、右键菜单「关闭面板」、CapsLock+T 走它。</summary>
+    /// <summary>关闭面板（若已打开）。这是**真的收起来**：✕、右键菜单「关闭面板」、CapsLock+T 走它。</summary>
+    /// <remarks>
+    /// 只 <c>Hide</c> 不销毁：窗口连同已渲染好的视觉树停回待命位，下次唤起直接 <c>Show</c>，
+    /// 打开延迟从「新建窗口 + 首帧」降到一两毫秒。真的销毁只发生在进程退出（WPF 关窗）。
+    /// </remarks>
     public static void Close()
     {
         var w = _window;
         if (w == null) return;
         _window = null;
         _hiddenForRecording = false;
-        PublishMirror();   // 先撤镜像：钩子线程立刻知道面板已关，不必等窗口真的 Close()
-        try { w.Close(); } catch { /* 静默 */ }
+        PublishMirror();   // 先撤镜像：钩子线程立刻知道面板已关，不必等窗口隐藏完
+
+        try
+        {
+            w.Park();
+            _parked = w;
+        }
+        catch
+        {
+            // 窗口已经不可用（真实关闭中）：别再留一份坏的待命窗口。
+            if (ReferenceEquals(_parked, w)) _parked = null;
+        }
     }
 
     /// <summary>

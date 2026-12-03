@@ -96,14 +96,49 @@ internal static class Program
 
             // ---- ② 开面板 ----
             Type panelType = Lt.GetType("LTools.Views.SuperPanelWindow", true)!;
+            Type controllerType = Lt.GetType("LTools.Features.SuperPanel", true)!;
+
+            // 预热 → 待命窗口；第一次唤起必须直接接上它（不再新建 / 重新加载 BAML）。
+            controllerType.GetMethod("Prewarm", Any, Type.EmptyTypes)!.Invoke(null, null);
+            Pump(null, 1500);
+            object? parked = GetField(controllerType, "_parked");
+            Check("预热留下待命窗口", parked != null);
+            Check("待命窗口不可见", parked is Window { IsVisible: false });
+
+            var showMethod = controllerType.GetMethod("Show", Any, Type.EmptyTypes)!;
+            var firstOpen = System.Diagnostics.Stopwatch.StartNew();
+            showMethod.Invoke(null, null);
+            while (!(bool)Get(controllerType, "IsOpen") && firstOpen.ElapsedMilliseconds < 3000)
+                Pump(null, 5);
+            firstOpen.Stop();
+            Pump(null, 120);
+
+            object? opened = GetField(controllerType, "_window");
+            Check("第一次唤起复用预热窗口", ReferenceEquals(opened, parked));
+            Check("第一次唤起已经打开", (bool)Get(controllerType, "IsOpen")!);
+            Console.WriteLine($"TIMING first-open(adopt)={firstOpen.ElapsedMilliseconds}ms");
+            Check("第一次唤起跟手（<150ms）", firstOpen.ElapsedMilliseconds < 150);
+
+            Call(controllerType, "Close");
+            Pump(null, 120);
+            object? reparked = GetField(controllerType, "_parked");
+            Check("收起后回到待命（不销毁窗口）", ReferenceEquals(reparked, parked));
+            Check("收起后 IsOpen=false", !(bool)Get(controllerType, "IsOpen")!);
+            Check("待命窗口隐藏", parked is Window { IsVisible: false });
+
+            var warmCtor = System.Diagnostics.Stopwatch.StartNew();
             panel = (Window)Activator.CreateInstance(panelType, Any, null, new object?[] { null, 0, 0 }, null)!;
+            warmCtor.Stop();
             panel.WindowStartupLocation = WindowStartupLocation.Manual;
+            var warmShow = System.Diagnostics.Stopwatch.StartNew();
             panel.Show();
             panel.Left = 520;
             panel.Top = 120;
             panel.Width = 760;
             panel.Height = 560;
             Pump(panel);
+            warmShow.Stop();
+            Console.WriteLine($"TIMING first ctor={warmCtor.ElapsedMilliseconds}ms show={warmShow.ElapsedMilliseconds}ms");
 
             Check("面板出来了", panel.IsVisible && panel.ActualWidth > 400);
 
@@ -193,6 +228,7 @@ internal static class Program
             // ---- ⑥ 真右键菜单：多级菜单往回走不能被关掉（2026-11-26 用户报）----
             panel = (Window)Activator.CreateInstance(panelType, Any, null, new object?[] { null, 0, 0 }, null)!;
             panel.WindowStartupLocation = WindowStartupLocation.Manual;
+            var warmShow2 = System.Diagnostics.Stopwatch.StartNew();
             panel.Show();
             // 靠左上摆：三级菜单要往右下展开，别让屏幕右边缘把 popup 夹住（鼠标会被夹到锥外）
             panel.Left = 60;
@@ -200,6 +236,8 @@ internal static class Program
             panel.Width = 700;
             panel.Height = 500;
             Pump(panel, 300);
+            warmShow2.Stop();
+            Console.WriteLine($"TIMING second show={warmShow2.ElapsedMilliseconds}ms");
 
             var groups = (Panel)panelType.GetField("GlobalGroups", Any)!.GetValue(panel)!;
             var block = groups.Children.OfType<StackPanel>().FirstOrDefault();
@@ -772,6 +810,8 @@ internal static class Program
         Find(type, name, args.Length).Invoke(null, args);
 
     private static object? Get(Type type, string name) => type.GetProperty(name, Any)!.GetValue(null);
+
+    private static object? GetField(Type type, string name) => type.GetField(name, Any)?.GetValue(null);
 
     private static MethodInfo Find(Type type, string name, int count) =>
         type.GetMethods(Any).FirstOrDefault(m => m.Name == name && m.GetParameters().Length == count)

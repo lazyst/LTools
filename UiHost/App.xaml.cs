@@ -85,6 +85,10 @@ public partial class App : Application
         WindowCorners.Attach();
         WindowSizing.Attach();
 
+        // 面板预热尽早排上（UI 空闲就做）：第一次长按右键不该替用户等 BAML / 模板 / 首帧。
+        // 配置还没读完也先建好窗口；配置加载完之后再调一次，把待命窗口的内容补齐。
+        Features.SuperPanel.Prewarm();
+
         ShareOptions options = settings.Share;
         ShareServer.Apply(options);
 
@@ -145,6 +149,10 @@ public partial class App : Application
         {
             try { Features.SuperPanel.Refresh(); }
             catch (Exception ex) { AppLog.Warn("UiHost", $"重建面板失败：{ex.Message}"); }
+
+            // 配置与动作清单都读完了：把待命窗口的内容补齐（隐藏期间重建，第一次唤起直接用）。
+            // 放到 ApplicationIdle，不拖慢宿主首帧；用户已经打开面板时自动跳过。
+            Features.SuperPanel.Prewarm();
         }));
     }
 

@@ -74,6 +74,9 @@
 - 宿主启动先 `ConfigStore.UsePathOnly`，再后台 `ConfigStore.InitializeReadOnly`（读得到动作 / 面板，
   一个字都不写：不修引用、不播种、不清 trash）；同时灌好 `AppState` 运行期缓存。
 - 宿主和主程序一样要注册 `ComboBoxAssist.Register()` / `WindowCorners.Attach()` / `WindowSizing.Attach()`。
+- 宿主启动后在 UI 空闲时 `Features.SuperPanel.Prewarm()`：建一扇面板窗口藏到屏幕外待命（不算打开）。
+  第一次长按右键直接接上它；收起只 `Hide` 回待命位，不再每次新建（BAML / 首帧是几百毫秒的冷启动）。
+  待命窗口内容按「配置对象 + 场景 + 搜索词」指纹判断，没变就不重建。
 
 ## 6. 配置域
 

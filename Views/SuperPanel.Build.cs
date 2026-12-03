@@ -36,6 +36,7 @@ public partial class SuperPanelWindow
         BuildSceneTabs();
         BuildGlobal();
         BuildContext();
+        CaptureContent();
     }
 
     private void BuildSceneTabs()
