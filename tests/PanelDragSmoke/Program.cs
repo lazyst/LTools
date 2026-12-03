@@ -809,22 +809,31 @@ internal static class Program
         return null;
     }
 
-    /// <summary>磁贴右上角那颗运行角标。</summary>
+    /// <summary>图标右上角那颗运行角标（挂在图标 chip 的 Grid 里，递归找）。</summary>
     private static Border? RunBadgeOf(Window panel, string actionId)
     {
-        if (TileButtonOf(panel, actionId)?.Content is not Grid content) return null;
-        return content.Children.OfType<Border>().FirstOrDefault(b => (string?)b.Tag == "runBadge");
+        if (TileButtonOf(panel, actionId)?.Content is not DependencyObject content) return null;
+        return FindRunBadge(content);
     }
 
-    /// <summary>磁贴右键菜单的标题。</summary>
+    private static Border? FindRunBadge(DependencyObject node)
+    {
+        if (node is Border { Tag: "runBadge" } badge) return badge;
+
+        int count = VisualTreeHelper.GetChildrenCount(node);
+        for (int i = 0; i < count; i++)
+        {
+            if (FindRunBadge(VisualTreeHelper.GetChild(node, i)) is { } found) return found;
+        }
+        return null;
+    }
+
+    /// <summary>磁贴右键菜单里用户看得到的标题（隐藏项不算）。</summary>
     private static List<string> MenuHeaders(Window panel, string actionId)
     {
-        Button? button = TileButtonOf(panel, actionId);
-        if (button?.Tag == null) return new List<string>();
-        var menu = (ContextMenu?)panel.GetType()
-            .GetMethod("BuildFilledMenu", Any)!
-            .Invoke(panel, new[] { button.Tag });
+        var menu = TileButtonOf(panel, actionId)?.ContextMenu;
         return menu?.Items.OfType<MenuItem>()
+            .Where(item => item.Visibility == Visibility.Visible)
             .Select(item => item.Header?.ToString() ?? "")
             .ToList() ?? new List<string>();
     }

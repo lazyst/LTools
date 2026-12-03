@@ -561,9 +561,10 @@ public partial class SuperPanelWindow
     }
 
     /// <summary>
-    /// 磁贴内容（图标 chip + 标题）。磁贴与拖动幽灵共用一份，保证幽灵和磁贴长得一模一样。
+    /// 磁贴内容（图标 chip + 标题 + 图标右上角的运行角标）。磁贴与拖动幽灵共用一份；
+    /// 幽灵不传 <paramref name="badge"/>，所以拖动时不会带一颗旧角标。
     /// </summary>
-    private static StackPanel TileContent(string? reference, bool compact)
+    private static StackPanel TileContent(string? reference, bool compact, Border? badge = null)
     {
         bool exists = BindingRef.Exists(reference);
         var content = new StackPanel
@@ -571,7 +572,8 @@ public partial class SuperPanelWindow
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        content.Children.Add(new Border
+
+        var icon = new Border
         {
             Width = compact ? 26 : 36,
             Height = compact ? 26 : 36,
@@ -589,7 +591,26 @@ public partial class SuperPanelWindow
                 VerticalAlignment = VerticalAlignment.Center,
                 Foreground = Res(exists ? "TextBrush" : "DangerBrush"),
             },
-        });
+        };
+
+        if (badge == null)
+        {
+            content.Children.Add(icon);
+        }
+        else
+        {
+            // 角标贴在**图标**右上角（像应用图标上的通知点），不再贴着整块磁贴的角。
+            // Grid 与图标同尺寸，负 Margin 让圆点跨在图标边上；Grid 不裁剪，超出部分照常画。
+            var chip = new Grid
+            {
+                Width = compact ? 26 : 36,
+                Height = compact ? 26 : 36,
+                HorizontalAlignment = HorizontalAlignment.Center,
+            };
+            chip.Children.Add(icon);
+            chip.Children.Add(badge);
+            content.Children.Add(chip);
+        }
         content.Children.Add(new TextBlock
         {
             Text = exists ? BindingRef.Name(reference) : "缺失",
@@ -612,24 +633,16 @@ public partial class SuperPanelWindow
     }
 
     /// <summary>
-    /// 磁贴内容 = 图标 + 标题 + 右上角运行角标。角标在整块磁贴的右上角，所以内容层要撑满按钮；
-    /// 图标 / 标题自己仍居中，不看角标脸色。
+    /// 磁贴内容 = 图标 + 标题 + 图标右上角运行角标。角标跟着图标走，所以不再需要把内容层撑满按钮。
     /// </summary>
     private FrameworkElement BuildTileContent(Button button, string id, bool compact)
     {
-        var root = new Grid();
-        root.Children.Add(TileContent(id, compact));
-
         Border badge = CreateRunBadge();
-        root.Children.Add(badge);
+        StackPanel content = TileContent(id, compact, badge);
         _runBadges[button] = badge;
 
-        // 角标要贴到按钮右上角：默认的 Center 对齐只会让内容按自身宽度居中，够不到角上。
-        button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        button.VerticalContentAlignment = VerticalAlignment.Stretch;
-
         UpdateRunBadge(badge, RunCountOf(id));
-        return root;
+        return content;
     }
 
     /// <summary>一颗小小的绿色运行角标：1 份时是圆点，多份时变成带数字的小胶囊。</summary>
@@ -640,7 +653,8 @@ public partial class SuperPanelWindow
         CornerRadius = new CornerRadius(8),
         HorizontalAlignment = HorizontalAlignment.Right,
         VerticalAlignment = VerticalAlignment.Top,
-        Margin = new Thickness(0, 2, 2, 0),
+        // 跨在图标右上角上：右边 / 上边各探出 3px，看起来是图标自己的通知点。
+        Margin = new Thickness(0, -3, -3, 0),
         Width = 8,
         Height = 8,
         Visibility = Visibility.Collapsed,

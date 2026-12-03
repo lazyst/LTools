@@ -552,16 +552,36 @@ public partial class SuperPanelWindow
 
     /// <summary>
     /// 动作 / 内置功能正在跑时，在菜单最前面加「停止运行」；多份时带上份数。
-    /// 没在跑就什么都不加（菜单保持原样）。
+    /// 菜单项常驻在集合里，按当前运行表切换可见性：面板会预热，磁贴菜单建得比常驻动作开跑更早，
+    /// 不能在构建菜单那一刻就决定“永远没有停止项”。
     /// </summary>
     private void AppendStopRunItem(ContextMenu menu, string id)
     {
-        int running = RunCountOf(id);
-        if (running <= 0) return;
+        var item = new MenuItem { Tag = "stopRun", Visibility = Visibility.Collapsed };
+        item.Click += (_, _) => Defer(() => PanelHostBridge.TryActionOp(
+            new ActionOpRequest(PanelOps.StopAction, id)));
+        var separator = new Separator { Tag = "stopRunSeparator", Visibility = Visibility.Collapsed };
 
-        AddMenuItem(menu, running > 1 ? $"停止运行（{running} 份）" : "停止运行",
-            () => PanelHostBridge.TryActionOp(new ActionOpRequest(PanelOps.StopAction, id)));
-        menu.Items.Add(new Separator());
+        menu.Items.Add(item);
+        menu.Items.Add(separator);
+        menu.Opened += (_, _) => SyncStopRunItem(menu, id);
+        SyncStopRunItem(menu, id);
+    }
+
+    /// <summary>按这个动作当前的运行份数切换「停止运行」项（普通 + 常驻合并）。</summary>
+    private void SyncStopRunItem(ContextMenu menu, string id)
+    {
+        MenuItem? item = menu.Items.OfType<MenuItem>()
+            .FirstOrDefault(entry => (string?)entry.Tag == "stopRun");
+        Separator? separator = menu.Items.OfType<Separator>()
+            .FirstOrDefault(entry => (string?)entry.Tag == "stopRunSeparator");
+        if (item == null) return;
+
+        int running = RunCountOf(id);
+        Visibility visibility = running > 0 ? Visibility.Visible : Visibility.Collapsed;
+        item.Visibility = visibility;
+        item.Header = running > 1 ? $"停止运行（{running} 份）" : "停止运行";
+        if (separator != null) separator.Visibility = visibility;
     }
 
     private void AddMenuItem(ContextMenu menu, string header, Action invoke, bool danger = false)
