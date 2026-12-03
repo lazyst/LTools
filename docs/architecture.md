@@ -64,7 +64,7 @@
 | 方向 | 方法 |
 | --- | --- |
 | 宿主 → 执行器 | `run.action`、`action.add/update/delete/duplicate`、`panel.snapshot`、`panel.op`、`run.program`、`run.stop`、`macro.*`、`app.autostart`、`app.clearHistory`、`mcp.*`、`panel.state`、`input.picker`、`input.swallow`、`input.suspend`、`input.capture`、`input.pin`、`record.keys`、`pin.menu`、`scroll.capture`、`config.changed`、`ui.window.event/closed` |
-| 执行器 → 宿主 | `panel.show/toggle/stash/dismiss`、`ui.input/choice/textWindow/selectFile/pickPoint/cancel`、`ui.window.open/close/patch`、`note.toggle`、`note.write`、`info.toggle`、`settings.show`、`guide.open`、`subaction.save/delete`、`capture.run/direct/window`、`capture.recordDone`、`pin.menuClick`、`scroll.input`、`client.ready`、`actions.changed`、`config.reload` |
+| 执行器 → 宿主 | `panel.show/toggle/stash/dismiss`、`ui.input/choice/textWindow/selectFile/pickPoint/cancel`、`ui.window.open/close/patch`、`note.toggle`、`note.write`、`info.toggle`、`settings.show`、`guide.open`、`subaction.save/delete`、`capture.run/direct/window`、`capture.recordDone`、`pin.menuClick`、`scroll.input`、`client.ready`、`actions.changed`、`run.state`、`config.reload` |
 
 ## 5. 身份与写权
 

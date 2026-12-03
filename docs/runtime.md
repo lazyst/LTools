@@ -71,6 +71,9 @@
 - `Views/RunningActionsWindow` 读 `RunCoordinator.SnapshotAll()`（普通 + 常驻），托盘提示
   （`TrayMenu.TooltipText`）把两边都算上；**不要加 `runs.list` / `runs.stop` 链路命令**。
   跨进程只有试运行（`run.program` / `run.stop` + 事件）。
+- 面板运行角标：`run.state` 事件 + `panel.snapshot.Running` 把「动作 Id → 份数」推给宿主；
+  磁贴右键「停止运行」走 `panel.op` 的 `stopAction` → `RunCoordinator.CancelAction`
+  （普通 + 常驻都停，并撤掉队列里同动作的那一条）。
 - 截图前收起指示器用 `using var _ = RecordingIndicatorWindow.SuppressForCapture()`；
   「本来在不在显示」看 `CaptureSuppression.WasShowing`。**别用空文本「恢复」**，那会留一条空指示条。
 - 全部运行都在等用户操作（`WaitingForUser`：`ui.xaml` 窗口 / 参数框）时指示器收起；

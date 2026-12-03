@@ -11,6 +11,7 @@ using System.Windows.Threading;
 using LTools.Config;
 using LTools.Core;
 using LTools.Core.Ai;
+using LTools.Core.Link;
 using LTools.Features;
 using LTools.Features.Floating;
 using LTools.Features.Panel;
@@ -44,6 +45,10 @@ public partial class SuperPanelWindow : Window
     private string? _contextSceneId;
 
     private readonly List<Button> _tiles = new();
+
+    // 运行角标：动作 Id → 当前份数；按钮 → 右上角那颗绿点（重建磁贴时一起重挂）。
+    private readonly Dictionary<string, int> _runCounts = new(StringComparer.Ordinal);
+    private readonly Dictionary<Button, Border> _runBadges = new();
     private int _selected = -1;
     private bool _pinned;
     private int _interactCount;
@@ -339,6 +344,33 @@ public partial class SuperPanelWindow : Window
         PlaceAtCursor(invokeX, invokeY);
         ApplyPageMode();
     }
+
+    /// <summary>
+    /// 运行表更新：记住每个动作的份数，并把已建好的磁贴右上角绿点同步一次（不重建页面）。
+    /// 下次 <see cref="RebuildAll"/> 会按这份份数把角标重新挂上。
+    /// </summary>
+    internal void ApplyRunState(IReadOnlyList<RunTileState>? runs)
+    {
+        _runCounts.Clear();
+        if (runs != null)
+        {
+            foreach (RunTileState run in runs)
+            {
+                if (string.IsNullOrEmpty(run.ActionId) || run.Count <= 0) continue;
+                _runCounts[run.ActionId] = RunCountOf(run.ActionId) + run.Count;
+            }
+        }
+
+        foreach ((Button button, Border badge) in _runBadges)
+        {
+            if (button.Tag is PanelTileRef tile && tile.ActionId != null)
+                UpdateRunBadge(badge, RunCountOf(tile.ActionId));
+        }
+    }
+
+    /// <summary>这个动作当前有几份在跑（普通 + 常驻合并；没在跑 = 0）。</summary>
+    private int RunCountOf(string? actionId) =>
+        !string.IsNullOrEmpty(actionId) && _runCounts.TryGetValue(actionId, out int count) ? count : 0;
 
     /// <summary>把当前内容指纹记下来（每次 <see cref="RebuildAll"/> 末尾调用）。</summary>
     private void CaptureContent()

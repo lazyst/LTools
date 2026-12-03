@@ -202,7 +202,8 @@ internal static class LinkSuite
             LinkMethods.ActionUpdate, LinkMethods.ActionDelete, LinkMethods.ActionDuplicate,
             LinkMethods.RunAction, LinkMethods.ActionOp,
             LinkMethods.EventPanelShow, LinkMethods.EventPanelToggle, LinkMethods.EventClientReady,
-            LinkMethods.EventActionsChanged, LinkMethods.EventPanelStash, LinkMethods.EventPanelState,
+            LinkMethods.EventActionsChanged, LinkMethods.EventRunState,
+            LinkMethods.EventPanelStash, LinkMethods.EventPanelState,
             LinkMethods.EventPanelDismiss, LinkMethods.EventInfoHelper, LinkMethods.EventPickerActive,
             LinkMethods.EventInputSwallow, LinkMethods.CaptureRun, LinkMethods.CaptureDirect,
             LinkMethods.EventCaptureRecordDone, LinkMethods.EventCaptureWindow, ActionMethods.SaveAll,
@@ -226,6 +227,12 @@ internal static class LinkSuite
         Check.True(state?.Open == true, "面板状态往返：开着");
         Check.True(state?.Pinned == true && state.Active && state.Hwnd == 4242, "面板状态往返：钉住 / 前台 / 句柄");
         Check.True(state?.Menus is [{ Left: 1, Top: 2, Right: 3, Bottom: 4 }], "面板状态往返：菜单矩形");
+
+        // 运行表（执行器 → 宿主）：面板磁贴右上角的绿色角标靠它。
+        RunStateEvent? runState = RoundTrip(LinkMessage.Request(14, LinkMethods.EventRunState,
+            new RunStateEvent(new List<RunTileState> { new("a1", 3), new("a2", 1) }))).Read<RunStateEvent>();
+        Check.Equal(3, runState?.Runs.FirstOrDefault(r => r.ActionId == "a1")?.Count ?? -1, "运行表往返：a1 三份");
+        Check.Equal(1, runState?.Runs.FirstOrDefault(r => r.ActionId == "a2")?.Count ?? -1, "运行表往返：a2 一份");
 
         // 落到镜像上：钩子线程就按这份判点击外部、Esc、长按手势。
         PanelHostBridge.ApplyPanelState(state!);
@@ -808,7 +815,8 @@ internal static class LinkSuite
 
         PanelSnapshot? snapshot = RoundTrip(LinkMessage.Request(4, LinkMethods.PanelSnapshot,
             new PanelSnapshot(panel, new List<ActionSummary> { new("a1", "报表", "app", 3) },
-                new List<string> { "a1" }))).Read<PanelSnapshot>();
+                new List<string> { "a1" },
+                new List<RunTileState> { new("a1", 2) }))).Read<PanelSnapshot>();
 
         Check.Equal(1, snapshot?.Panel.Global.Scenes.Count ?? -1, "快照：场景数");
         Check.Equal("常用", snapshot?.Panel.Global.Scenes[0].Groups[0].Name, "快照：分组名");
@@ -817,6 +825,7 @@ internal static class LinkSuite
         Check.Equal(3, snapshot?.Actions[0].Steps ?? -1, "快照：动作步数");
         Check.Equal("报表", snapshot?.Actions[0].Name, "快照：动作名");
         Check.Equal("a1", snapshot?.Floating.FirstOrDefault(), "快照：正在悬浮的引用");
+        Check.Equal(2, snapshot?.Running.FirstOrDefault(r => r.ActionId == "a1")?.Count ?? -1, "快照：正在运行的份数");
 
         // 未知命令：失败答复（不抛异常、不碰数据）。
         LinkMessage unknown = PanelHost.Handle(LinkMessage.Request(5, "panel.nope"));

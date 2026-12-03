@@ -340,6 +340,32 @@ internal static class RunCoordinator
         RunningActions.Cancel(runId) || ResidentActions.Cancel(runId);
 
     /// <summary>
+    /// 停掉某个动作当前所有运行（面板磁贴右键「停止运行」）：普通 + 常驻都停，
+    /// 并撤掉它在队列里还排着的那一条——否则停完还会自己再跑起来。返回请求停掉的运行数。
+    /// </summary>
+    public static int CancelAction(string actionId)
+    {
+        if (string.IsNullOrEmpty(actionId)) return 0;
+
+        int cancelled = 0;
+        foreach (ActionRunSession session in RunningActions.Snapshot())
+        {
+            if (!string.Equals(session.ActionId, actionId, StringComparison.Ordinal)) continue;
+            if (RunningActions.Cancel(session.RunId)) cancelled++;
+        }
+        foreach (ActionRunSession session in ResidentActions.Snapshot())
+        {
+            if (!string.Equals(session.ActionId, actionId, StringComparison.Ordinal)) continue;
+            if (ResidentActions.Cancel(session.RunId)) cancelled++;
+        }
+
+        int queued = RunQueue.RemoveAction(actionId);
+        if (queued > 0)
+            AppLog.Info("Flow", $"已撤掉「{actionId}」的 {queued} 条排队运行");
+        return cancelled;
+    }
+
+    /// <summary>
     /// 退出时用：停全部 + 把每个运行 / 兜底里还按着的键放掉（不等线程——后台线程不挡退出）。
     /// </summary>
     public static void CancelAllAndRelease()

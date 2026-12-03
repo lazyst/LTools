@@ -343,6 +343,7 @@ internal static class SuperPanel
 
             _window = win;
             _hiddenForRecording = false;
+            win.ApplyRunState(PanelRunState.Current);
             win.Show();
             PublishMirror();   // 建窗后才有 HWND，这时推第一份镜像
             if (openOnStash) win.ShowStashPage();
@@ -368,6 +369,17 @@ internal static class SuperPanel
         if (app == null) return;
         if (app.Dispatcher.CheckAccess()) action();
         else app.Dispatcher.BeginInvoke(action);
+    }
+
+    /// <summary>
+    /// 运行表更新（宿主收到 <c>run.state</c> / 面板快照）：开着的面板只改对应磁贴的角标，
+    /// 不重建页面；待命窗口也记一份，下一次唤起直接带上。
+    /// </summary>
+    public static void ApplyRunState()
+    {
+        var runs = PanelRunState.Current;
+        _window?.ApplyRunState(runs);
+        _parked?.ApplyRunState(runs);
     }
 
     /// <summary>

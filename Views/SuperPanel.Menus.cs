@@ -35,6 +35,9 @@ public partial class SuperPanelWindow
         if (FeatureCatalog.IsFeatureRef(id)) return BuildFeatureMenu(tref);
 
         var menu = new ContextMenu();
+
+        // 正在运行：给一个就地停止入口（普通 + 常驻都停，队列里排着的也撤掉）。
+        AppendStopRunItem(menu, id);
         // 键鼠回放动作（单步「键鼠回放」）：磁贴就是一段录制，右键直接试放，不必进编辑器。
         var action = ActionRegistry.FindById(id);
         if (MacroAction.IsMacro(action))
@@ -81,6 +84,9 @@ public partial class SuperPanelWindow
         string id = tref.ActionId!;
         var def = FeatureCatalog.Find(FeatureRef.IdOf(id));
         var menu = new ContextMenu();
+
+        // 正在运行（内置功能也可能在跑）：同样给就地停止。
+        AppendStopRunItem(menu, id);
 
         if (def is { HasParams: true })
             AddMenuItem(menu, "参数", () => EditFeatureParams(tref));
@@ -542,6 +548,20 @@ public partial class SuperPanelWindow
         };
         box.LostFocus += (_, _) => Commit();
         box.Loaded += (_, _) => { box.Focus(); box.SelectAll(); };
+    }
+
+    /// <summary>
+    /// 动作 / 内置功能正在跑时，在菜单最前面加「停止运行」；多份时带上份数。
+    /// 没在跑就什么都不加（菜单保持原样）。
+    /// </summary>
+    private void AppendStopRunItem(ContextMenu menu, string id)
+    {
+        int running = RunCountOf(id);
+        if (running <= 0) return;
+
+        AddMenuItem(menu, running > 1 ? $"停止运行（{running} 份）" : "停止运行",
+            () => PanelHostBridge.TryActionOp(new ActionOpRequest(PanelOps.StopAction, id)));
+        menu.Items.Add(new Separator());
     }
 
     private void AddMenuItem(ContextMenu menu, string header, Action invoke, bool danger = false)

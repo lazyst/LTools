@@ -7,6 +7,7 @@ using LTools.Core.Ai;
 using LTools.Features;
 using LTools.Features.Floating;
 using LTools.Features.Panel;
+using LTools.Features.Running;
 
 namespace LTools.Core.Link;
 
@@ -55,6 +56,24 @@ internal static class PanelHost
         ActionOpRequest? op = request.Read<ActionOpRequest>();
         if (op == null || string.IsNullOrWhiteSpace(op.Op))
             return LinkMessage.Response(request, error: "缺少操作名");
+
+        // 停止运行不是「改动作」：别触发宿主重拉快照 / 重建面板（角标由 run.state 自己更新）。
+        if (string.Equals(op.Op, PanelOps.StopAction, StringComparison.Ordinal))
+        {
+            Ui.Post(() =>
+            {
+                try
+                {
+                    int stopped = RunCoordinator.CancelAction(op.Id ?? "");
+                    AppLog.Info("Link", $"停止动作运行：{op.Id}（{stopped} 份）");
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Warn("Link", $"停止动作运行失败（{op.Id}）：{ex.Message}");
+                }
+            });
+            return LinkMessage.Response(request);
+        }
 
         Ui.Post(() =>
         {
@@ -196,7 +215,8 @@ internal static class PanelHost
             .Select(member => member.ActionId)
             .Where(id => !string.IsNullOrEmpty(id))
             .Distinct(StringComparer.Ordinal)
-            .ToList());
+            .ToList(),
+        RunStatePublisher.BuildSnapshot().ToList());
 
     // ============ 写 ============
 

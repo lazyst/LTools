@@ -81,4 +81,12 @@ internal static class RunQueue
     {
         lock (Gate) return Items.ToArray();
     }
+
+    /// <summary>撤掉某个动作还在排队的运行（面板「停止运行」用）。返回撤掉的条数。</summary>
+    public static int RemoveAction(string actionId)
+    {
+        if (string.IsNullOrEmpty(actionId)) return 0;
+        lock (Gate)
+            return Items.RemoveAll(x => string.Equals(x.ActionId, actionId, System.StringComparison.Ordinal));
+    }
 }

@@ -151,6 +151,12 @@ internal static class LinkMethods
     public const string EventActionsChanged = "actions.changed";
 
     /// <summary>
+    /// 运行表变了（开始 / 结束 / 被停止）：负载 <see cref="RunStateEvent"/>。
+    /// 宿主据此在面板磁贴上显示绿色运行角标；重连后的兜底在 <see cref="PanelSnapshot.Running"/>。
+    /// </summary>
+    public const string EventRunState = "run.state";
+
+    /// <summary>
     /// 执行器把磁盘配置整份重读了（导入备份 / 设置页「重新加载」）：宿主的只读副本已经过期，
     /// 要跟着重读一遍，否则面板还显示旧磁贴、点下去是「动作不存在」。
     /// </summary>
@@ -175,8 +181,18 @@ internal static class LinkMethods
 /// <summary>宿主要在网格里画的一个磁贴（只带画磁贴需要的字段）。</summary>
 internal sealed record ActionSummary(string Id, string Name, string Icon, int Steps);
 
-/// <summary>面板快照：整份配置 + 动作摘要表 + 正在悬浮的动作引用（宿主据此重建界面与菜单标签）。</summary>
-internal sealed record PanelSnapshot(PanelConfig Panel, List<ActionSummary> Actions, List<string> Floating);
+/// <summary>某个动作当前有几份在跑（普通 + 常驻合并）；面板据此画右上角绿点 / 数字。</summary>
+internal sealed record RunTileState(string ActionId, int Count);
+
+/// <summary>运行表整份快照（事件 <see cref="LinkMethods.EventRunState"/> 的负载）。</summary>
+internal sealed record RunStateEvent(List<RunTileState> Runs);
+
+/// <summary>面板快照：整份配置 + 动作摘要表 + 正在悬浮的动作引用 + 正在运行的动作（宿主据此重建界面、菜单标签与角标）。</summary>
+internal sealed record PanelSnapshot(
+    PanelConfig Panel,
+    List<ActionSummary> Actions,
+    List<string> Floating,
+    List<RunTileState> Running);
 
 /// <summary>
 /// 动作级写入：加 / 改带整份 <see cref="Dto"/>，删 / 复制带 <see cref="Id"/>。
@@ -365,6 +381,12 @@ internal static class PanelOps
 {
     /// <summary>悬浮 / 取消悬浮一个动作（悬浮窗在提权进程）。</summary>
     public const string Float = "float";
+
+    /// <summary>
+    /// 停掉某个动作当前所有运行（面板磁贴右键「停止运行」；<see cref="ActionOpRequest.Id"/> = 动作 Id）。
+    /// 普通 + 常驻都停，并撤掉它在队列里还排着的那一条。
+    /// </summary>
+    public const string StopAction = "stopAction";
 
     /// <summary>整组悬浮到桌面。</summary>
     public const string FloatGroup = "floatGroup";

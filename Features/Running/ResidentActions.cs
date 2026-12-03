@@ -36,12 +36,16 @@ internal static class ResidentActions
     public static bool IsRunning(string actionId) =>
         !string.IsNullOrEmpty(actionId) && Copies.ContainsKey(actionId);
 
+    /// <summary>常驻运行表变了（加入 / 摘掉）：推送运行状态给宿主用。</summary>
+    public static event Action? Changed;
+
     /// <summary>登记一份常驻；<c>false</c> = 同一个 runId 已在册。</summary>
     public static bool TryAdd(ActionRunSession session)
     {
         if (!Sessions.TryAdd(session.RunId, session)) return false;
         if (!string.IsNullOrEmpty(session.ActionId))
             Copies.AddOrUpdate(session.ActionId, 1, static (_, n) => n + 1);
+        RaiseChanged();
         return true;
     }
 
@@ -49,10 +53,19 @@ internal static class ResidentActions
     public static void Remove(ActionRunSession session)
     {
         if (!Sessions.TryRemove(session.RunId, out _)) return;
-        if (string.IsNullOrEmpty(session.ActionId)) return;
 
-        int left = Copies.AddOrUpdate(session.ActionId, 0, static (_, n) => n - 1);
-        if (left <= 0) Copies.TryRemove(session.ActionId, out _);
+        if (!string.IsNullOrEmpty(session.ActionId))
+        {
+            int left = Copies.AddOrUpdate(session.ActionId, 0, static (_, n) => n - 1);
+            if (left <= 0) Copies.TryRemove(session.ActionId, out _);
+        }
+        RaiseChanged();
+    }
+
+    private static void RaiseChanged()
+    {
+        // 事件处理器在运行线程上跑：谁抛异常都不能影响运行本身。
+        try { Changed?.Invoke(); } catch { /* 忽略 */ }
     }
 
     /// <summary>常驻快照（按开始时间排序）。</summary>

@@ -31,6 +31,9 @@ internal static class RunningActions
 
     public static int Count => Volatile.Read(ref _count);
 
+    /// <summary>运行表变了（加入 / 摘掉）：推送运行状态给宿主用；在运行线程上触发，处理器必须轻。</summary>
+    public static event Action? Changed;
+
     /// <summary>同一动作已经跑着几份。</summary>
     public static int CountOf(string actionId) =>
         string.IsNullOrEmpty(actionId) ? 0 : Copies.TryGetValue(actionId, out int n) ? n : 0;
@@ -48,6 +51,7 @@ internal static class RunningActions
         if (!Sessions.TryAdd(session.RunId, session)) return false;
         Interlocked.Increment(ref _count);
         RefreshLogFallback();
+        RaiseChanged();
         return true;
     }
 
@@ -64,6 +68,7 @@ internal static class RunningActions
         }
 
         RefreshLogFallback();
+        RaiseChanged();
     }
 
     /// <summary>当前的运行（按开始时间排序的快照；调用方不能改内部集合）。</summary>
@@ -92,6 +97,12 @@ internal static class RunningActions
             cancelled++;
         }
         return cancelled;
+    }
+
+    private static void RaiseChanged()
+    {
+        // 事件处理器在运行线程上跑：谁抛异常都不能影响运行本身。
+        try { Changed?.Invoke(); } catch { /* 忽略 */ }
     }
 
     private static void RefreshLogFallback()

@@ -11,6 +11,7 @@ using LTools.Core.Link;
 using LTools.Core.SelfTest;
 using LTools.Core.Share;
 using LTools.Features;
+using LTools.Features.Running;
 using LTools.Features.CapturePro;
 using LTools.Features.Floating;
 using LTools.Hooks;
@@ -206,6 +207,8 @@ public partial class App : Application
         // 进程拆分的过渡期：提权进程起链路服务端（令牌写 state/worker.token），
         // 普通权限宿主（UiHost.exe）连上来读面板 / 提交写操作。
         LinkWorker.Start();
+        // 运行表（哪个动作在跑、几份）推给宿主：面板磁贴的绿色角标靠它。
+        RunStatePublisher.Start();
         // 宏录制 / 回放的生命周期要广播给宿主（热键发起的也算）：挂得比链路早没关系，
         // 没连上时通知自己会丢掉。
         MacroHost.Start();

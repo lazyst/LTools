@@ -32,6 +32,7 @@ public partial class SuperPanelWindow
     private void RebuildAll()
     {
         _tiles.Clear();
+        _runBadges.Clear();
         _selected = -1;
         BuildSceneTabs();
         BuildGlobal();
@@ -610,6 +611,82 @@ public partial class SuperPanelWindow
         return TileContent(tref.ActionId, PanelLibrary.Current.Preferences.CompactTiles);
     }
 
+    /// <summary>
+    /// 磁贴内容 = 图标 + 标题 + 右上角运行角标。角标在整块磁贴的右上角，所以内容层要撑满按钮；
+    /// 图标 / 标题自己仍居中，不看角标脸色。
+    /// </summary>
+    private FrameworkElement BuildTileContent(Button button, string id, bool compact)
+    {
+        var root = new Grid();
+        root.Children.Add(TileContent(id, compact));
+
+        Border badge = CreateRunBadge();
+        root.Children.Add(badge);
+        _runBadges[button] = badge;
+
+        // 角标要贴到按钮右上角：默认的 Center 对齐只会让内容按自身宽度居中，够不到角上。
+        button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        button.VerticalContentAlignment = VerticalAlignment.Stretch;
+
+        UpdateRunBadge(badge, RunCountOf(id));
+        return root;
+    }
+
+    /// <summary>一颗小小的绿色运行角标：1 份时是圆点，多份时变成带数字的小胶囊。</summary>
+    private static Border CreateRunBadge() => new()
+    {
+        Tag = "runBadge",
+        Background = Res("SuccessBrush"),
+        CornerRadius = new CornerRadius(8),
+        HorizontalAlignment = HorizontalAlignment.Right,
+        VerticalAlignment = VerticalAlignment.Top,
+        Margin = new Thickness(0, 2, 2, 0),
+        Width = 8,
+        Height = 8,
+        Visibility = Visibility.Collapsed,
+        IsHitTestVisible = false,
+        Child = new TextBlock
+        {
+            Foreground = Brushes.White,
+            FontSize = 10,
+            FontWeight = FontWeights.SemiBold,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        },
+    };
+
+    /// <summary>按份数点亮 / 收起角标；1 份不写数字，多份显示数量（超过 99 用 99+）。</summary>
+    private static void UpdateRunBadge(Border badge, int count)
+    {
+        if (count <= 0)
+        {
+            badge.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        badge.Visibility = Visibility.Visible;
+        var text = (TextBlock)badge.Child;
+
+        if (count == 1)
+        {
+            badge.Width = 8;
+            badge.Height = 8;
+            badge.MinWidth = 0;
+            badge.Padding = new Thickness(0);
+            text.Text = "";
+            text.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            badge.Width = double.NaN;
+            badge.Height = 16;
+            badge.MinWidth = 16;
+            badge.Padding = new Thickness(3, 0, 3, 0);
+            text.Text = count > 99 ? "99+" : count.ToString();
+            text.Visibility = Visibility.Visible;
+        }
+    }
+
     private Button BuildTile(PanelGroupDto group, int index, string id, TileDragSort drag)
     {
         bool exists = BindingRef.Exists(id);
@@ -623,9 +700,9 @@ public partial class SuperPanelWindow
             Tag = new PanelTileRef { Group = group, Index = index, ActionId = id },
         };
 
-        // 照 Quicker：36px 图标 chip（淡底 + 1px 内描边）+ 11px 次要色标题，垂直居中
-        var content = TileContent(id, compact);
-        btn.Content = content;
+        // 照 Quicker：36px 图标 chip（淡底 + 1px 内描边）+ 11px 次要色标题，垂直居中；
+        // 右上角再叠一颗运行角标（默认收起，由 ApplyRunState 点亮）。
+        btn.Content = BuildTileContent(btn, id, compact);
         btn.ToolTip = BindingRef.Detail(id);
 
         var tref = (PanelTileRef)btn.Tag;

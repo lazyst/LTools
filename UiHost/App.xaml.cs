@@ -318,6 +318,16 @@ public partial class App : Application
                 _ = PullSnapshotAsync();
                 break;
 
+            case LinkMethods.EventRunState:
+                RunStateEvent? runState = message.Read<RunStateEvent>();
+                if (runState == null) return;
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    Features.Panel.PanelRunState.Set(runState.Runs);
+                    Features.SuperPanel.ApplyRunState();
+                }));
+                break;
+
             case LinkMethods.EventPanelShow:
                 PanelShowRequest? show = message.Read<PanelShowRequest>();
                 if (show == null) return;
@@ -476,9 +486,15 @@ public partial class App : Application
             {
                 Volatile.Write(ref _snapshot, snapshot);
                 PanelHostBridge.SetFloating(snapshot.Floating);
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    Features.Panel.PanelRunState.Set(snapshot.Running);
+                    Features.SuperPanel.ApplyRunState();
+                });
                 AppLog.Info("UiHost",
                     $"面板快照：{snapshot.Actions.Count} 个动作、{snapshot.Panel.Global.Scenes.Count} 个全局场景、" +
-                    $"{snapshot.Floating.Count} 个悬浮（{string.Join(",", snapshot.Floating)}）");
+                    $"{snapshot.Floating.Count} 个悬浮（{string.Join(",", snapshot.Floating)}）、" +
+                    $"{snapshot.Running.Count} 个运行中");
             }
             else
             {

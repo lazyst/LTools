@@ -108,7 +108,7 @@ internal static class Program
             var showMethod = controllerType.GetMethod("Show", Any, Type.EmptyTypes)!;
             var firstOpen = System.Diagnostics.Stopwatch.StartNew();
             showMethod.Invoke(null, null);
-            while (!(bool)Get(controllerType, "IsOpen") && firstOpen.ElapsedMilliseconds < 3000)
+            while (!(bool)Get(controllerType, "IsOpen")! && firstOpen.ElapsedMilliseconds < 3000)
                 Pump(null, 5);
             firstOpen.Stop();
             Pump(null, 120);
@@ -146,6 +146,34 @@ internal static class Program
             Check("磁贴网格里有 6 个磁贴", grid != null && Tiles(grid).Count == 6,
                 grid == null ? "没找到网格" : Tiles(grid).Count.ToString());
             if (grid == null) return Finish();
+
+            // ---- ②b 运行角标：1 份圆点 / 多份数字 / 没在跑不亮；右键多出「停止运行」----
+            Type runTileType = Lt.GetType("LTools.Core.Link.RunTileState", true)!;
+            Array runs = Array.CreateInstance(runTileType, 2);
+            runs.SetValue(Activator.CreateInstance(runTileType, ids[0], 1)!, 0);
+            runs.SetValue(Activator.CreateInstance(runTileType, ids[1], 3)!, 1);
+            panelType.GetMethod("ApplyRunState", Any)!.Invoke(panel, new object?[] { runs });
+
+            Border? badgeOne = RunBadgeOf(panel, ids[0]);
+            Border? badgeThree = RunBadgeOf(panel, ids[1]);
+            Border? badgeIdle = RunBadgeOf(panel, ids[2]);
+            Check("1 份运行：绿点亮着", badgeOne?.Visibility == Visibility.Visible);
+            Check("1 份运行：不写数字", badgeOne != null && ((TextBlock)badgeOne.Child).Visibility == Visibility.Collapsed);
+            Check("3 份运行：显示数字 3",
+                badgeThree is { Visibility: Visibility.Visible }
+                && ((TextBlock)badgeThree.Child).Visibility == Visibility.Visible
+                && ((TextBlock)badgeThree.Child).Text == "3");
+            Check("没在跑：角标不亮", badgeIdle == null || badgeIdle.Visibility == Visibility.Collapsed);
+
+            Check("运行中：右键有「停止运行（3 份）」",
+                MenuHeaders(panel, ids[1]).Any(h => h.StartsWith("停止运行", StringComparison.Ordinal) && h.Contains('3')));
+            Check("没在跑：右键没有停止运行",
+                !MenuHeaders(panel, ids[2]).Any(h => h.StartsWith("停止运行", StringComparison.Ordinal)));
+
+            // 运行结束：角标跟着灭，不需要重建页面。
+            Array emptyRuns = Array.CreateInstance(runTileType, 0);
+            panelType.GetMethod("ApplyRunState", Any)!.Invoke(panel, new object?[] { emptyRuns });
+            Check("运行结束：角标灭掉", RunBadgeOf(panel, ids[0])?.Visibility != Visibility.Visible);
 
             // ---- ③ 真鼠标：源窗口 → 网格中间，停住并来回抖，期间采样占位 ----
             string file = Path.Combine(root, "拖我.txt");
@@ -766,6 +794,40 @@ internal static class Program
         grid.Children.OfType<Button>()
             .Where(b => b.Tag?.GetType().GetProperty("ActionId")?.GetValue(b.Tag) is string && b.IsVisible)
             .ToList();
+
+    /// <summary>某个动作的磁贴按钮（按 PanelTileRef.ActionId 找）。</summary>
+    private static Button? TileButtonOf(Window panel, string actionId)
+    {
+        if (panel.GetType().GetField("_tiles", Any)?.GetValue(panel) is not System.Collections.IEnumerable tiles)
+            return null;
+        foreach (Button button in tiles)
+        {
+            object? tref = button.Tag;
+            if (tref?.GetType().GetProperty("ActionId")?.GetValue(tref) is string id && id == actionId)
+                return button;
+        }
+        return null;
+    }
+
+    /// <summary>磁贴右上角那颗运行角标。</summary>
+    private static Border? RunBadgeOf(Window panel, string actionId)
+    {
+        if (TileButtonOf(panel, actionId)?.Content is not Grid content) return null;
+        return content.Children.OfType<Border>().FirstOrDefault(b => (string?)b.Tag == "runBadge");
+    }
+
+    /// <summary>磁贴右键菜单的标题。</summary>
+    private static List<string> MenuHeaders(Window panel, string actionId)
+    {
+        Button? button = TileButtonOf(panel, actionId);
+        if (button?.Tag == null) return new List<string>();
+        var menu = (ContextMenu?)panel.GetType()
+            .GetMethod("BuildFilledMenu", Any)!
+            .Invoke(panel, new[] { button.Tag });
+        return menu?.Items.OfType<MenuItem>()
+            .Select(item => item.Header?.ToString() ?? "")
+            .ToList() ?? new List<string>();
+    }
 
     private static void Pump(Window? window, int ms = 150)
     {
