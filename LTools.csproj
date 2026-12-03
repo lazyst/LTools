@@ -216,9 +216,13 @@
     <Delete Files="@(_RoslynSatellitesPublish)" />
   </Target>
 
-  <!-- 开发构建：先把普通权限脚本宿主编出来，它会自己拷进 LTools 的输出目录。 -->
+  <!-- 开发构建：先把普通权限脚本宿主编出来，它会自己拷进 LTools 的输出目录。
+       全新检出（CI 的 publish 不先跑 restore）先单独还原，别让 Build 直接 NETSDK1004。 -->
   <Target Name="BuildScriptHost" BeforeTargets="Build"
           Condition="'$(DesignTimeBuild)' != 'true'">
+    <MSBuild Projects="$(MSBuildProjectDirectory)\ScriptHost\LTools.ScriptHost.csproj"
+             Targets="Restore"
+             Properties="Configuration=$(Configuration)" />
     <MSBuild Projects="$(MSBuildProjectDirectory)\ScriptHost\LTools.ScriptHost.csproj"
              Targets="Build"
              Properties="Configuration=$(Configuration)" />
@@ -240,8 +244,13 @@
   <!-- 普通权限脚本宿主：和 UiHost 一样先发到 obj 临时目录，只拷 LTools.ScriptHost.*，
        共用 publish 目录里已有的运行时与 Roslyn 依赖。 -->
   <Target Name="PublishScriptHost" AfterTargets="Publish">
+    <!-- 先单独还原：MSBuild 任务里把 Restore 和 Publish 写在同一个 Targets 里时，
+         全新检出（CI）不会生成 project.assets.json，Publish 直接 NETSDK1004。 -->
     <MSBuild Projects="$(MSBuildProjectDirectory)\ScriptHost\LTools.ScriptHost.csproj"
-             Targets="Restore;Publish"
+             Targets="Restore"
+             Properties="Configuration=$(Configuration);RuntimeIdentifier=$(RuntimeIdentifier);SelfContained=$(SelfContained)" />
+    <MSBuild Projects="$(MSBuildProjectDirectory)\ScriptHost\LTools.ScriptHost.csproj"
+             Targets="Publish"
              Properties="Configuration=$(Configuration);RuntimeIdentifier=$(RuntimeIdentifier);SelfContained=$(SelfContained);PublishDir=$(MSBuildProjectDirectory)\obj\scripthost-publish\" />
     <ItemGroup>
       <_ScriptHostPublish Include="$(MSBuildProjectDirectory)\obj\scripthost-publish\LTools.ScriptHost.*" />
