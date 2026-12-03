@@ -105,6 +105,8 @@
 - 成功：按 `AppConfig.RunNotice`（默认只在失败时提示）；停止给 2 秒 info。
 - 编辑器试运行强制提示（成功 2.5 秒 / 失败 LongMs），便于就地验证。
 - 不要再退回 `TrayService.Notify` / `MouseTip`；不要再给内部提示传 0 时长。
+- 屏幕顶部的运行指示器由 `AppConfig.ShowRunIndicator`（默认开）控制；关掉后
+  `RecordingIndicatorWindow` 不再显示「自动化中…」，但运行列表 / 托盘 / 停止热键 / 结果提示都不变。
 
 ## 10. 日志与历史
 

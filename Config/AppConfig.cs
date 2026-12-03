@@ -275,6 +275,12 @@ public sealed class AppConfig
     public RunNoticeMode RunNotice { get; set; } = RunNoticeMode.onFailure;
 
     /// <summary>
+    /// 运行普通动作时是否在屏幕顶部显示运行指示器（默认开）。关掉后仍可从托盘 / 运行列表查看和停止；
+    /// 只影响顶部那条自动收起的指示器，不影响失败提示与停止热键。
+    /// </summary>
+    public bool ShowRunIndicator { get; set; } = true;
+
+    /// <summary>
     /// 动作运行时的档位与上限（独占 / 互操作 / 排队 / 并发）。
     /// 运行期缓存是 <see cref="AppState.ActionRun"/>；钩子只读那份，见 <c>docs/runtime.md</c>。
     /// </summary>

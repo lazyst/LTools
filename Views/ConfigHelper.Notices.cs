@@ -42,6 +42,7 @@ public partial class ConfigHelperWindow
             RunNoticeMode.always => 2,
             _ => 1,
         };
+        ShowRunIndicatorBox.IsChecked = cfg.ShowRunIndicator;
         ToastPositionCombo.SelectedIndex = cfg.ToastPosition switch
         {
             ToastPosition.bottomLeft => 1,
@@ -66,6 +67,7 @@ public partial class ConfigHelperWindow
                 2 => RunNoticeMode.always,
                 _ => RunNoticeMode.onFailure,
             };
+            s.ShowRunIndicator = ShowRunIndicatorBox.IsChecked == true;
             s.ToastPosition = ToastPositionCombo.SelectedIndex switch
             {
                 1 => ToastPosition.bottomLeft,

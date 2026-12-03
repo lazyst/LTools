@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
+using LTools.Core;
 using LTools.Features;
 using LTools.Features.Running;
 
@@ -93,6 +94,13 @@ public partial class RecordingIndicatorWindow : Window
         if (!app.Dispatcher.CheckAccess())
         {
             app.Dispatcher.BeginInvoke(() => ShowAutomation(note));
+            return;
+        }
+
+        // 用户在设置里关了顶部运行指示器：不再显示（录制指示器是另一条路径，不受影响）。
+        if (!AppState.ShowRunIndicator)
+        {
+            HideAutomation();
             return;
         }
 
@@ -224,6 +232,13 @@ public partial class RecordingIndicatorWindow : Window
 
     private void RenderAutomation()
     {
+        // 运行中把设置关掉：下一拍（500ms）就收起，不用等这次运行结束。
+        if (!AppState.ShowRunIndicator)
+        {
+            HideAutomation();
+            return;
+        }
+
         IReadOnlyList<ActionRunSession> runs = RunningActions.Snapshot();
 
         // 运行都结束了：别留一扇空窗口（也兜住「恢复时已经没得显示」的情况）。

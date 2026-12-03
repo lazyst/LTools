@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Threading;
+using LTools.Core;
 using LTools.Core.Actions;
 using LTools.Features.Running;
 using LTools.Views;
@@ -141,6 +142,31 @@ internal static class Program
         finally
         {
             ResidentActions.Remove(residentOnly);
+            RecordingIndicatorWindow.HideAutomation();
+        }
+
+        // ---- 3.6 设置关掉顶部指示器：不显示，运行中关也会收起 ----
+        ActionRunSession hiddenRun = FakeRun("关掉顶部指示器");
+        RunningActions.TryAdd(hiddenRun);
+        try
+        {
+            AppState.ShowRunIndicator = true;
+            RecordingIndicatorWindow.ShowAutomation();
+            Pump(200);
+            Check("默认开着：指示器显示", RecordingIndicatorWindow.IsAutomationShowing);
+
+            AppState.ShowRunIndicator = false;
+            Pump(700);
+            Check("运行中关掉：指示器自己收起", !RecordingIndicatorWindow.IsAutomationShowing);
+
+            RecordingIndicatorWindow.ShowAutomation();
+            Pump(200);
+            Check("关掉后不再显示", !RecordingIndicatorWindow.IsAutomationShowing);
+        }
+        finally
+        {
+            AppState.ShowRunIndicator = true;
+            RunningActions.Remove(hiddenRun);
             RecordingIndicatorWindow.HideAutomation();
         }
 

@@ -80,6 +80,55 @@ public partial class ActionEditorWindow
         _variables[^1].Name.Focus();
     }
 
+    /// <summary>
+    /// 清掉没有任何步骤读写的变量声明。只删有名字且读写次数都是 0 的行；
+    /// 空行是刚点「新建变量」还没填的占位，不归这里管。整批删除记一次撤销。
+    /// </summary>
+    private void CleanUnusedVariables_Click(object sender, RoutedEventArgs e)
+    {
+        var unused = FindUnusedVariables();
+        if (unused.Count == 0)
+        {
+            SetStatus("没有无引用变量", hint: true);
+            return;
+        }
+
+        string names = string.Join("、", unused.Take(8).Select(row => row.Name.Text.Trim()));
+        if (unused.Count > 8) names += $" 等 {unused.Count} 个";
+        string body = $"下面 {unused.Count} 个变量没有任何步骤读写：\n\n{names}\n\n删除后可以按 Ctrl+Z 撤销。";
+        if (!ConfirmDialog.Confirm(this, "清理无引用变量", body, okText: "清理")) return;
+
+        RemoveUnusedVariables(unused);
+        SetStatus($"已清理 {unused.Count} 个无引用变量", hint: true);
+    }
+
+    /// <summary>当前变量表里没有任何步骤读写的声明（空名字的占位行不算）。</summary>
+    private List<VariableRowUi> FindUnusedVariables()
+    {
+        Dictionary<string, (int Reads, int Writes)> counts = ReferenceCounts();
+        return _variables
+            .Where(row =>
+            {
+                string name = row.Name.Text.Trim();
+                return name.Length > 0 && !counts.ContainsKey(name);
+            })
+            .ToList();
+    }
+
+    /// <summary>删除一批变量行；调用方负责确认与撤销标签。</summary>
+    private void RemoveUnusedVariables(IReadOnlyList<VariableRowUi> unused)
+    {
+        if (unused.Count == 0) return;
+
+        PushUndo("清理无引用变量");
+        foreach (VariableRowUi row in unused)
+        {
+            _variables.Remove(row);
+            VariableRows.Children.Remove(row.Host);
+        }
+        RefreshVariableTips();
+    }
+
     /// <summary>变量表现状（原文，不解析）——撤销快照用。</summary>
     private List<VariableDraft> CaptureVariables() =>
         _variables.Select(row => new VariableDraft(
@@ -214,6 +263,7 @@ public partial class ActionEditorWindow
             PushUndo("删除变量");
             _variables.Remove(row);
             VariableRows.Children.Remove(card);
+            RefreshVariableTips();
         };
 
         card.Children.Add(row.Name);
@@ -330,6 +380,7 @@ public partial class ActionEditorWindow
     private void RefreshVariableTips()
     {
         Dictionary<string, (int Reads, int Writes)> counts = ReferenceCounts();
+        int unused = 0;
 
         foreach (var row in _variables)
         {
@@ -344,6 +395,7 @@ public partial class ActionEditorWindow
 
             counts.TryGetValue(name, out (int Reads, int Writes) count);
             int refs = count.Reads + count.Writes;
+            if (refs == 0) unused++;
             string origin = row.Origin.Length == 0 ? "手动创建" : row.Origin;
             row.OriginText.Text = refs > 0 ? $"{origin} · 引用 {refs} 处" : origin;
             row.OriginText.ToolTip = refs == 0
@@ -352,6 +404,9 @@ public partial class ActionEditorWindow
             row.Host.ToolTip = "来源：" + origin +
                 (refs == 0 ? "\n还没有步骤用到它" : $"\n被 {refs} 处步骤引用（{count.Writes} 处写入 · {count.Reads} 处读取）");
         }
+
+        CleanVariablesButton.Content = unused > 0 ? $"清理无引用（{unused}）" : "清理无引用";
+        CleanVariablesButton.IsEnabled = unused > 0;
     }
 
     /// <summary>

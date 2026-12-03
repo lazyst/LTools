@@ -107,6 +107,7 @@ internal static class Program
         SyntaxEditorSection();
         DrawerNavSection();
         TargetNavSection();
+        VariableCleanupSection();
         SwitchPerfSection();
         DrawerWidthSection();
         DrawerAddSection();
@@ -803,10 +804,13 @@ internal static class Program
         editor.UpdateLayout();
         Check(header.Text.Contains("子动作"), $"中间栏标题带子动作（实际「{header.Text}」）");
         Check(nameBox.Text == "本地子动作", $"点击后名称框切到子动作（实际「{nameBox.Text}」）");
+        Check(subs.SelectedIndex == 0, "点击子动作后该行保持选中");
         Check(steps.Items.Count == local.Steps.Count, "中间栏是子动作的步骤");
         SavePng(editor, "target-nav.png");
 
         nameBox.Text = "本地子动作（改）";
+        editor.UpdateLayout();
+        Check(subs.SelectedIndex == 0, "编辑名称时子动作仍保持选中");
         nav.SelectedIndex = 0;
         Pump(editor);
         editor.UpdateLayout();
@@ -876,6 +880,46 @@ internal static class Program
 
         editor.GetType()
             .GetField("_saved", Any)?.SetValue(editor, true);   // 关窗不再问「要不要保存」
+        editor.Close();
+    }
+
+    /// <summary>
+    /// 变量表「清理无引用」：只删没有步骤读写的声明，空行与有引用的变量留下；整批进一次撤销。
+    /// </summary>
+    private static void VariableCleanupSection()
+    {
+        var program = new ActionProgram { Name = "清理变量" };
+        program.Variables.Add(new VariableDef { Key = "used", Type = ValueKind.text });
+        program.Variables.Add(new VariableDef { Key = "junk", Type = ValueKind.text });
+        program.Steps.Add(new Step
+        {
+            Unit = "ui.toast",
+            In = { ["text"] = StepArg.FromText("${used}") },
+        });
+
+        var editor = new ActionEditorWindow("冒烟", new ActionDto { Name = "清理变量", Program = program });
+        editor.Show();
+        editor.UpdateLayout();
+
+        var rows = (StackPanel?)Field(editor, "VariableRows");
+        var clean = (Button?)Field(editor, "CleanVariablesButton");
+        Check(rows?.Children.Count == 2, $"变量表初始两行（实际 {rows?.Children.Count}）");
+        Check(clean?.Content?.ToString()?.Contains("（1）") == true,
+            $"按钮标出 1 个无引用（实际「{clean?.Content}」）");
+
+        object? unused = editor.GetType().GetMethod("FindUnusedVariables", Any)?.Invoke(editor, null);
+        editor.GetType().GetMethod("RemoveUnusedVariables", Any)?.Invoke(editor, new[] { unused });
+        Call(editor, "SyncCurrentTarget");
+        editor.UpdateLayout();
+
+        Check(rows?.Children.Count == 1, $"清理后只剩 used（实际 {rows?.Children.Count}）");
+        Check(clean?.IsEnabled == false, "没有无引用时清理按钮置灰");
+
+        var live = (ActionProgram?)Field(editor, "_program");
+        Check(live != null && live.Variables.Count == 1 && live.Variables[0].Key == "used",
+            $"模型里的 junk 也删掉了（实际 {string.Join(",", live?.Variables.Select(v => v.Key) ?? [])}）");
+
+        editor.GetType().GetField("_saved", Any)?.SetValue(editor, true);
         editor.Close();
     }
 

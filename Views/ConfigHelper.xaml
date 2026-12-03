@@ -485,6 +485,11 @@
                                             <ComboBoxItem Content="顶部居中"/>
                                         </ComboBox>
                                     </Grid>
+                                    <CheckBox x:Name="ShowRunIndicatorBox"
+                                              Content="运行动作时在屏幕顶部显示运行状态"
+                                              Margin="0,8,0,0"
+                                              Checked="RunNotice_Changed" Unchecked="RunNotice_Changed"
+                                              ToolTip="关掉后不再显示顶部那条「自动化中…」；运行仍可在托盘 →「运行中的动作」里查看和停止，失败提示与停止热键不受影响。"/>
                                     <TextBlock Style="{StaticResource HintLabel}" Margin="120,6,0,0"
                                                TextWrapping="Wrap"
                                                Text="失败提示常驻（点一下关，下一次运行自动替换），标题带「第 3 行 › 否则 › 第 1 行」这样的位置；按停止也会给一条。成功提示 2.5 秒后自动消失。「提示弹窗」步骤里位置选「跟随设置」时用这里的落点。"/>

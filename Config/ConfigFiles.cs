@@ -30,6 +30,9 @@ public sealed class SettingsFile
     /// <summary>动作运行结束后的提示策略。</summary>
     public RunNoticeMode RunNotice { get; set; } = RunNoticeMode.onFailure;
 
+    /// <summary>运行普通动作时在屏幕顶部显示运行指示器（默认开）。</summary>
+    public bool ShowRunIndicator { get; set; } = true;
+
     /// <summary>动作运行时的档位与上限（独占 / 互操作 / 排队 / 并发），见 <c>docs/runtime.md</c>。</summary>
     public ActionRunFile ActionRun { get; set; } = new();
 
