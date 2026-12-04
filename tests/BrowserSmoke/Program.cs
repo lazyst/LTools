@@ -700,16 +700,16 @@ internal static class Program
         string contextLocator = contextPick?["locator"]?.GetValue<string>() ?? "";
         Check(contextLocator.Contains("btn"), "右键预选从右键元素开始（实际 " + contextLocator + "）");
 
-        // 只读探针：页面地址 / 标题 / 匹配数 / 元素属性都要回来，且不改页面。
+        // 只读工具：页面地址 / 标题 / 匹配数 / 元素属性都要回来，且不改页面。
         JsonNode? probe = BrowserProbe.Inspect(null, "#btn", null, null, 5);
-        Check((probe?["url"]?.GetValue<string>() ?? "").StartsWith("http"), "探针返回页面地址");
-        Check(probe?["title"]?.GetValue<string>() == "LTools 测试站", "探针返回页面标题");
-        Check(probe?["count"]?.GetValue<int>() == 1, "探针命中 1 个元素");
+        Check((probe?["url"]?.GetValue<string>() ?? "").StartsWith("http"), "只读工具返回页面地址");
+        Check(probe?["title"]?.GetValue<string>() == "LTools 测试站", "只读工具返回页面标题");
+        Check(probe?["count"]?.GetValue<int>() == 1, "只读工具命中 1 个元素");
         JsonNode? first = probe?["elements"]?.AsArray().FirstOrDefault();
-        Check(first?["tag"]?.GetValue<string>() == "button", "探针元素标签");
-        Check(first?["attributes"]?["data-testid"]?.GetValue<string>() == "save", "探针带回元素属性");
-        Check(first?["rect"]?["width"]?.GetValue<int>() > 0, "探针带回元素尺寸");
-        Check((first?["locator"]?.GetValue<string>() ?? "").Contains("btn"), "探针给出候选定位器");
+        Check(first?["tag"]?.GetValue<string>() == "button", "只读工具元素标签");
+        Check(first?["attributes"]?["data-testid"]?.GetValue<string>() == "save", "只读工具带回元素属性");
+        Check(first?["rect"]?["width"]?.GetValue<int>() > 0, "只读工具带回元素尺寸");
+        Check((first?["locator"]?.GetValue<string>() ?? "").Contains("btn"), "只读工具给出候选定位器");
 
         // 不带定位器 = 页面大纲：可交互元素 + 高频 class，agent 不用先猜定位器。
         JsonNode? outline = BrowserProbe.Inspect(null, null, null, null, 0);

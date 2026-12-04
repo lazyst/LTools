@@ -112,6 +112,9 @@ internal static partial class AiToolHandlers
         if (Win32.GetCursorPos(out var cursor))
             payload["cursor"] = new Dictionary<string, object?> { ["x"] = cursor.X, ["y"] = cursor.Y };
 
+        // 前台窗口：agent 第一步就能拿到 title / exe / class / handle，不用先调 uia_tree 再回读。
+        payload["foregroundWindow"] = AiUia.DescribeWindow(Win32.GetForegroundWindow());
+
         // 常用目录：agent 自己拼路径最容易写错（dev 落仓库根、发布落 exe 同级，还可能被便携目录挪走）。
         var anchor = string.IsNullOrWhiteSpace(ConfigStore.ConfigPath)
             ? ConfigLocator.FindPath()
@@ -293,6 +296,7 @@ internal static partial class AiToolHandlers
             ["conditions"] = spec.Conditioned,
             ["dynamicInputs"] = spec.DynamicInputs,
             ["requiresHuman"] = spec.RequiresHuman,
+            ["probeable"] = AiProbe.IsProbeable(spec.Key),
             ["description"] = spec.Description,
             ["inputs"] = spec.Inputs.Select(input => new Dictionary<string, object?>
             {
@@ -350,7 +354,7 @@ internal static partial class AiToolHandlers
     }
 
     /// <summary>
-    /// 只读浏览器探针：不带定位器给页面大纲，带定位器给元素详情，带 fields 批量取字段。
+    /// 只读浏览器工具：不带定位器给页面大纲，带定位器给元素详情，带 fields 批量取字段。
     /// </summary>
     /// <remarks>
     /// 与真跑共用「允许 AI 真跑」开关：它会连上用户正在用的浏览器（读取页面），
@@ -409,31 +413,69 @@ internal static partial class AiToolHandlers
         return payload;
     }
 
+    private sealed record ActionRow(string Id, string Name, string Icon, int? StepCount, bool IsMacro,
+        string? MacroData);
+
     public static Dictionary<string, object?> ActionsList(string? query, int limit)
     {
         query = (query ?? "").Trim();
         limit = Math.Clamp(limit, 1, 500);
 
+        // 只在 UI 线程上取快照（含那段 data 的字符串引用）；解析宏数据放到外面，别冻界面。
         var rows = AiUi.Run(() => ActionRegistry.All
             .Where(a => query.Length == 0
                         || a.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
                         || a.Id.Contains(query, StringComparison.OrdinalIgnoreCase))
             .OrderBy(a => a.Name, StringComparer.CurrentCulture)
             .Take(limit)
-            .Select(a => new Dictionary<string, object?>
+            .Select(a =>
             {
-                ["id"] = a.Id,
-                ["name"] = a.Name,
-                ["icon"] = a.Icon,
-                ["type"] = MacroAction.IsMacro(a) ? "macro" : "action",
-                ["stepCount"] = a.Program?.Steps.Count,
+                Step? macro = MacroAction.StepOf(a.Program);
+                return new ActionRow(a.Id, a.Name, a.Icon ?? "", a.Program?.Steps.Count, macro != null,
+                    macro == null ? null : ProgramWalker.LiteralText(macro, MacroAction.DataKey));
             })
             .ToList());
 
+        var actions = rows.Select(row =>
+        {
+            var item = new Dictionary<string, object?>
+            {
+                ["id"] = row.Id,
+                ["name"] = row.Name,
+                ["icon"] = row.Icon,
+                ["type"] = row.IsMacro ? "macro" : "action",
+                ["stepCount"] = row.StepCount,
+            };
+
+            if (row.IsMacro)
+            {
+                string? data = row.MacroData;
+                int chars = data?.Length ?? 0;
+                int? events = null;
+                int? duration = null;
+
+                // 超过 1 MB 的数据不解析：解析只为给个摘要，别让一次列表把大动作整份读一遍。
+                if (chars > 0 && chars <= 1_000_000 && MacroData.Parse(data) is { } macro)
+                {
+                    events = macro.Events.Count;
+                    duration = macro.DurationMs;
+                }
+
+                item["macro"] = new Dictionary<string, object?>
+                {
+                    ["events"] = events,
+                    ["durationMs"] = duration,
+                    ["dataChars"] = chars,
+                };
+            }
+
+            return item;
+        }).ToList();
+
         return new Dictionary<string, object?>
         {
-            ["count"] = rows.Count,
-            ["actions"] = rows,
+            ["count"] = actions.Count,
+            ["actions"] = actions,
         };
     }
 

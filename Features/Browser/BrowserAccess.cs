@@ -3,7 +3,7 @@ using LTools.Core.Actions;
 
 namespace LTools.Features.Browser;
 
-/// <summary>MCP 直连浏览器工具共用的开关检查（探索/探针不经过动作单元）。</summary>
+/// <summary>MCP 直连浏览器工具共用的开关检查（探索 / 只读工具不经过动作单元）。</summary>
 internal static class BrowserAccess
 {
     public static void RequireEnabled()

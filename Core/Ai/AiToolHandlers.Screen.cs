@@ -22,13 +22,13 @@ internal static partial class AiToolHandlers
     /// 截的图只是草稿文件 / 共享素材，要用户采纳才会进正式动作。
     /// </remarks>
     public static CallToolResult Screenshot(string? draftId, string? source, string? region,
-        string? name, int maxWidth)
+        long window, string? name, int maxWidth)
     {
         const string Tool = "ltools_screenshot";
         long started = Environment.TickCount64;
         try
         {
-            var shot = ScreenshotPayload(draftId, source, region, name, maxWidth);
+            var shot = ScreenshotPayload(draftId, source, region, window, name, maxWidth);
             AiAudit.Write(Tool, draftId, "ok", Environment.TickCount64 - started);
             return new CallToolResult
             {
@@ -54,13 +54,14 @@ internal static partial class AiToolHandlers
     private sealed record Shot(Dictionary<string, object?> Payload, byte[] Thumbnail);
 
     private static Shot ScreenshotPayload(string? draftId, string? source, string? region,
-        string? name, int maxWidth)
+        long window, string? name, int maxWidth)
     {
         string id = (draftId ?? "").Trim();
         if (id.Length > 0 && DraftStore.Find(id) == null)
             throw new AiToolException("not_found", $"草稿不存在：{id}");
 
-        using var frame = AiScreen.Capture(source, region);
+        string kind = string.IsNullOrWhiteSpace(source) ? "screen" : source!.Trim().ToLowerInvariant();
+        using var frame = AiScreen.Capture(kind, region, window);
 
         byte[] full = AiScreen.EncodePng(frame.Bitmap);
         var (thumbnail, thumbWidth, thumbHeight) = AiScreen.Thumbnail(frame.Bitmap, maxWidth);
@@ -83,10 +84,10 @@ internal static partial class AiToolHandlers
             stored = ImageLibrary.ToStoredPath(fullPath);
         }
 
-        return new Shot(new Dictionary<string, object?>
+        var payload = new Dictionary<string, object?>
         {
             ["ok"] = true,
-            ["source"] = string.IsNullOrWhiteSpace(source) ? "screen" : source!.Trim().ToLowerInvariant(),
+            ["source"] = kind,
             ["file"] = stored,
             ["path"] = fullPath,
             ["bytes"] = full.Length,
@@ -109,13 +110,22 @@ internal static partial class AiToolHandlers
             ["coords"] = "屏幕物理像素 = 图片像素 ÷ thumbnail.scale + bounds.left/top",
             ["draftId"] = id.Length > 0 ? id : null,
             ["revision"] = revision,
-        }, thumbnail);
+        };
+
+        if (kind == "window")
+        {
+            payload["note"] = "窗口图来自 PrintWindow（尺寸含边框 / 阴影）；UWP / 硬件加速窗口可能只画出白色。" +
+                              "这里的 bounds 与 uia_tree 的 DWM 可见矩形不是同一口径。";
+        }
+
+        return new Shot(payload, thumbnail);
     }
 
     // ============ 控件树 ============
 
     /// <summary>读一个窗口的 UI Automation 控件树快照（只读，不改任何东西）。</summary>
-    public static Dictionary<string, object?> UiaTree(string? title, string? className, int depth, int limit) =>
-        AiUia.Snapshot(title, className, depth, limit);
+    public static Dictionary<string, object?> UiaTree(string? title, string? exe, string? className,
+        long handle, int depth, int limit) =>
+        AiUia.Snapshot(title, exe, className, handle, depth, limit);
 
 }

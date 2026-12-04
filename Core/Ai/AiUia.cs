@@ -40,13 +40,17 @@ internal static class AiUia
     internal static UIA3Automation Uia => Automation.Value;
 
     /// <summary>
-    /// 取一个窗口的控件树快照。不传窗口名就用前台窗口；找不到匹配的窗口也退回前台窗口（回执里写明）。
+    /// 取一个窗口的控件树快照。不传窗口名就用前台窗口；只给 title / class 且找不到时退回前台窗口（回执里写明），
+    /// exe / handle 没命中直接报 not_found。
     /// </summary>
     /// <param name="title">窗口标题包含（空 = 不限）。</param>
+    /// <param name="exe">进程名（空 = 不限）；给了却没命中时直接报 not_found，不退回前台。</param>
     /// <param name="className">窗口类名（精确，空 = 不限）。</param>
+    /// <param name="handle">窗口句柄（非 0 时直接用它，不再按条件查找）。</param>
     /// <param name="depth">要往下几层（≤ 0 = 用默认值 12，也就是上限）。</param>
     /// <param name="limit">最多返回多少个元素（≤ 0 = 用默认值 300）。</param>
-    public static Dictionary<string, object?> Snapshot(string? title, string? className, int depth, int limit)
+    public static Dictionary<string, object?> Snapshot(string? title, string? exe, string? className,
+        long handle, int depth, int limit)
     {
         int maxDepth = Math.Clamp(depth <= 0 ? DefaultDepth : depth, 0, ControlTargets.MaxDepth);
         int maxElements = Math.Clamp(limit <= 0 ? DefaultElements : limit, 1, ControlTargets.MaxElements);
@@ -54,10 +58,10 @@ internal static class AiUia
         var payload = new Dictionary<string, object?>();
         string? fallbackNote = null;
 
-        IntPtr hwnd = ResolveWindow(title, className, out string matchedTitle, out bool fallback);
+        IntPtr hwnd = ResolveWindow(title, exe, className, handle, out string matchedTitle, out bool fallback);
         if (hwnd == IntPtr.Zero)
             throw new AiToolException("not_found",
-                "取不到窗口：没有一个可见窗口（传 title / className 指定，或不传用前台窗口）");
+                "取不到窗口：没有一个可见窗口（传 title / exe / className 指定，或不传用前台窗口）");
 
         if (fallback)
             fallbackNote = "按 title / className 没找到窗口，已改用前台窗口";
@@ -99,22 +103,37 @@ internal static class AiUia
         return payload;
     }
 
-    /// <summary>解析目标窗口：给了筛选条件就精确找，找不到退回前台（并告诉调用方）。</summary>
-    private static IntPtr ResolveWindow(string? title, string? className, out string matchedTitle,
-        out bool fallback)
+    /// <summary>解析目标窗口：句柄最优先；exe 强定位；只给 title / class 时找不到退回前台。</summary>
+    private static IntPtr ResolveWindow(string? title, string? exe, string? className, long handle,
+        out string matchedTitle, out bool fallback)
     {
         fallback = false;
         matchedTitle = "";
 
-        bool filter = !string.IsNullOrWhiteSpace(title) || !string.IsNullOrWhiteSpace(className);
+        if (handle != 0)
+        {
+            var direct = new IntPtr(handle);
+            if (!Win32.IsWindow(direct))
+                throw new AiToolException("not_found", $"窗口句柄 {handle} 不存在或已关闭");
+            matchedTitle = WindowFinder.GetText(direct);
+            return direct;
+        }
+
+        bool hasExe = !string.IsNullOrWhiteSpace(exe);
+        bool filter = hasExe || !string.IsNullOrWhiteSpace(title) || !string.IsNullOrWhiteSpace(className);
         if (filter)
         {
-            IntPtr found = WindowFinder.Find(title, className, out string matched);
+            IntPtr found = WindowFinder.Find(new WindowQuery(title, className, exe), out string matched);
             if (found != IntPtr.Zero)
             {
                 matchedTitle = matched;
                 return found;
             }
+
+            // 按进程找不到就是找不到：退回前台会让 agent 读到另一个窗口的控件树，然后按错的树去点。
+            if (hasExe)
+                throw new AiToolException("not_found", $"按进程「{exe!.Trim()}」没找到可见窗口");
+
             fallback = true;
         }
 
@@ -123,16 +142,23 @@ internal static class AiUia
         return foreground;
     }
 
+    /// <summary>窗口本身的信息：标题 / 类名 / 进程 / 屏幕矩形（DWM 可见范围）；零句柄返回 null。</summary>
+    internal static Dictionary<string, object?>? DescribeWindow(IntPtr hwnd) =>
+        hwnd == IntPtr.Zero || !Win32.IsWindow(hwnd) ? null : Describe(hwnd, "");
+
     /// <summary>窗口本身的信息：标题 / 类名 / 进程 / 屏幕矩形（DWM 可见范围）。</summary>
     private static Dictionary<string, object?> Describe(IntPtr hwnd, string title)
     {
         var (x, y, w, h) = WindowFinder.GetVisibleBounds(hwnd);
+        Win32.GetWindowThreadProcessId(hwnd, out uint pid);
 
         return new Dictionary<string, object?>
         {
             ["title"] = title.Length > 0 ? title : WindowFinder.GetText(hwnd),
             ["class"] = WindowFinder.GetClass(hwnd),
             ["process"] = ProcessName(hwnd),
+            ["exe"] = WindowFinder.GetProcessName(hwnd),
+            ["pid"] = pid,
             ["handle"] = hwnd.ToInt64(),
             ["bounds"] = new Dictionary<string, object?>
             {

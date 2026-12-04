@@ -120,6 +120,9 @@ internal static class S3BSuite
             "timeoutMs 说明写全三值");
         Check.True((uia.Inputs.Single(i => i.Key == "title").PickerSet & PickerKind.window) != 0,
             "窗口标题挂「点击窗口选取」入口");
+        InputSpec exe = uia.Inputs.Single(i => i.Key == "exe");
+        Check.True((exe.PickerSet & PickerKind.process) != 0, "ui.uia 的进程名挂进程选取入口");
+        Check.Contains(exe.Description ?? "", "不退回前台", "ui.uia 的 exe 说明强定位语义");
 
         InputSpec action = uia.Inputs.Single(i => i.Key == "action");
         Check.True(action.OptionParams != null, "action 用 OptionParams 收起 value");

@@ -359,8 +359,9 @@ internal static class KnowledgePack
 
 ## 4. 工作流
 
-0. `ltools_health`：坐标类动作（鼠标 / 区域 / 截图 / 图片点击）先看 `environment`——屏幕物理矩形与 `scale`、虚拟桌面、光标、常用目录；写浏览器动作先看 `browser`（开关 / 默认浏览器 / 站点白名单 / 已连接会话与扩展版本），先 `ltools_browser_open` 打开页面，再用 `ltools_browser_inspect`（不带 locator 看大纲，带 fields 批量取字段）**别猜定位器，也别为看一眼建临时动作**。要写脚本先看 `runtimes`（有没有 python / uv / node）。坐标一律**物理像素**；图片像素 → 屏幕物理像素 = 图片像素 ÷ `thumbnail.scale` + `bounds.left/top`。
-   不知道按钮叫什么 / 在哪儿：`ltools_uia_tree` 拿控件名与矩形，或 `ltools_screenshot` 看图——**别猜坐标**。
+0. `ltools_health`：先看 `environment`（屏幕物理矩形与 `scale`、虚拟桌面、光标、**前台窗口**、常用目录、`runtimes` 里有没有 python / uv / node）与 `browser`（开关 / 默认浏览器 / 站点白名单 / 已连接会话与扩展版本）。坐标一律**物理像素**；图片像素 → 屏幕物理像素 = 图片像素 ÷ `thumbnail.scale` + `bounds.left/top`。
+   **读环境用只读工具，别建临时动作**：窗口 / 进程用 `ltools_windows_list` / `ltools_process_list`；控件用 `ltools_uia_tree`（可按 `exe` / `handle`，`exe` 没命中直接 `not_found`）；取图用 `ltools_screenshot`（`source=window` 可截后台窗口）；写 `file.*` / `data.*` / `text.*` / `screen.ocr` / `screen.findText` / `screen.findImage` 之前，先用 `ltools_probe`（只对 `units_get.probeable=true` 的单元）跑一次真实输入输出；接口用 `ltools_http` 确认登录态与响应形状。**别猜坐标、别猜参数。**
+   浏览器：先 `ltools_browser_open` 打开页面，再 `ltools_browser_inspect`（不带 locator 看大纲，带 fields 批量取字段）。
 1. `ltools_units_list` / `ltools_units_get`：确认能力与参数，**不要臆造动作单元键**。列表可按类型反查（`produces` / `consumes`）；`units_get` 的 `optionParams` 说明「哪个选项要哪些参数」，**只填当前选项要用的**（别的填了不生效，`check` 给 warning）。
 2. `ltools_staging_create(title, description?, copyFromActionId?)`：新草稿；改用户已有动作就传 `copyFromActionId`（program 与那个动作的 `files/` 会一起复制成独立副本）。
 3. `ltools_staging_open(draftId)`：拿 `program`、`files`、`revision`、绝对目录 `directory`。
@@ -383,7 +384,7 @@ internal static class KnowledgePack
 
 草稿 `files/` 收**图片**（`.png .jpg .jpeg .bmp .gif .webp`）、**脚本**（`.py .js .ps1 .sh .bat .cmd .ahk …`）与**文本数据**（`.json .csv .txt .md .xml .yaml .ini .sql .html …`），单张图片 ≤ 16 MB、其它单个文件 ≤ 4 MB、整个 ≤ 64 MB。采纳时整目录复制进 `actions/<id>/files/`，**运行时以它为资源根**：`files/x.png` 与裸 `x.png` 都先在那里找，所以别写绝对路径。
 
-模板图用 `ltools_screenshot` 产：传 `draftId` 写进草稿 `files/`（返回 `files/shot-….png`），`source` = `screen` / `foreground` / `region`（后者要 `x,y,w,h`）；不传 `draftId` 写 `resources/images/`。
+模板图用 `ltools_screenshot` 产：传 `draftId` 写进草稿 `files/`（返回 `files/shot-….png`），`source` = `screen` / `foreground` / `region`（后者要 `x,y,w,h`）/ `window`（配 `window` 句柄，可截后台窗口）；不传 `draftId` 写 `resources/images/`。窗口图含边框 / 阴影，坐标换算用它的 `bounds`。
 
 ### 6.1 写脚本
 
@@ -432,7 +433,7 @@ C# 脚本（`script.csharp`）里可以用 `ctx.RunUnit("单元键", new { 参�
 - `id` 就是文件名（26 位小写 ULID，首字符 `0`–`7`）；你**不能新建**子动作，只在 `sub.run` 里引用已有的 id。
 - `input` = 调用方按名字传值，`output` = 按 `out` 映射写回调用方。调用：`{"unit":"sub.run","in":{"subAction":"<id>","who":"LTools"},"out":{"text":"greeting"}}`——参数名就是输入变量名，先 `ltools_subactions_get(id)` 看签名。
 - `flow.return` 结束子动作（已赋值的输出照常带回）；`break` / `continue` 不穿透到调用方。
-- 你只能读：`ltools_subactions_list` / `get` 拿签名，`ltools_subactions_check` 校验一段定义。**写与删由用户在子动作库里做**；库里没有可复用的，就把步骤直接写进动作（或告诉用户「这段值得抽成子动作」）。
+- 你只能读：`ltools_subactions_list` / `get` 拿签名；**写、删由用户在子动作库里做**；库里没有可复用的，就把步骤直接写进动作（或告诉用户「这段值得抽成子动作」）。
 """;
 
     /// <summary>手写的完整示例与常用链路（自测会拿它逐段校验）。</summary>
@@ -618,7 +619,7 @@ C# 脚本（`script.csharp`）里可以用 `ctx.RunUnit("单元键", new { 参�
      每个元素带候选 `locator` 与 `matches`；`ltools_browser_inspect(locator)` 看元素详情；
      `ltools_browser_inspect(locator, fields)` 批量取文本 / 属性（`{"链接":"a@href"}`）。
    - 不点击、不滚动、不等待；写 `browser.click` / `browser.type` / `browser.getText` 前先确认定位器与匹配数。
-3. 探针与真跑都受「允许 AI 真跑」管：关着时返回 `real_run_disabled`。
+3. 只读工具与真跑都受「允许 AI 真跑」管：关着时返回 `real_run_disabled`。
 
 ## 2. 会话与标签页
 
@@ -645,7 +646,7 @@ css=.row >> nth=2  # 第 2 个，从 1 开始
 
 - 无前缀 = `css=`。步骤参数 `index` 覆盖定位器末尾的 `>> nth`（`0` = 不覆盖）。
 - 每步重新定位，不跨步骤缓存元素；页面一变就以最新 DOM 为准。
-- 默认取第 1 个匹配。**探针 `count > 1` 就收窄定位器**（加 class / 父级 / `nth`），别假定第一个就是目标。
+- 默认取第 1 个匹配。**只读工具的 `count > 1` 就收窄定位器**（加 class / 父级 / `nth`），别假定第一个就是目标。
 - `role=` 的名称取自可见文字 / `aria-label` / `aria-labelledby` / `title` / `alt` / `value` / `placeholder`。
 
 ## 4. 常见操作

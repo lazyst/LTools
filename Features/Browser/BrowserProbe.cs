@@ -4,7 +4,7 @@ using LTools.Core.Actions;
 namespace LTools.Features.Browser;
 
 /// <summary>
-/// 只读浏览器探针（MCP <c>ltools_browser_inspect</c>）：不带定位器时给页面大纲（可交互元素 /
+/// 只读浏览器工具（MCP <c>ltools_browser_inspect</c>）：不带定位器时给页面大纲（可交互元素 /
 /// 标题 / 地标 / 高频 class），带定位器时验证匹配、看元素详情，带 <c>fields</c> 时批量取字段。
 /// </summary>
 /// <remarks>

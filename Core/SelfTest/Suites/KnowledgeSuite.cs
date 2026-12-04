@@ -58,9 +58,17 @@ internal static class KnowledgeSuite
                  })
             Check.True(!names.Contains(banned), $"工具面不该再有 {banned}（正式库只有人能写）");
 
-        Check.True(names.Contains("ltools_browser_inspect"), "浏览器探针应暴露给 agent（写 browser.* 前先看页面）");
+        Check.True(names.Contains("ltools_browser_inspect"), "浏览器只读工具应暴露给 agent（写 browser.* 前先看页面）");
         Check.True(names.Contains("ltools_browser_open"), "浏览器导航应暴露给 agent（探索时不必建临时动作）");
         Check.True(names.Contains("ltools_browser_tabs"), "浏览器标签页应暴露给 agent（探索时不必建临时动作）");
+        foreach (string name in new[]
+                 {
+                     "ltools_windows_list", "ltools_process_list", "ltools_probe", "ltools_http",
+                 })
+            Check.True(names.Contains(name), $"{name} 应暴露给 agent（探索 / 取参数）");
+
+        Check.True(!names.Contains("ltools_subactions_check"),
+            "子动作写入工具已移除，单独校验一份写不进去的定义没有可执行产出");
     }
 
     /// <summary>

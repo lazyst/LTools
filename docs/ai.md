@@ -8,7 +8,8 @@
 
 - `Enabled`（默认关）：打开后 AI 客户端才能连上；关掉 = 连不上。
 - `AllowRealRun`（默认关）：关着时 `ltools_staging_run`、`ltools_browser_inspect`、`ltools_browser_open`、
-  `ltools_browser_tabs` 都返回 `real_run_disabled`；打开后 agent 可在真实环境执行（键鼠 / 浏览器 / 命令 / 脚本）。
+  `ltools_browser_tabs`、`ltools_probe`、`ltools_http` 都返回 `real_run_disabled`；打开后 agent 可在真实环境执行
+  （键鼠 / 浏览器 / 只读执行 / HTTP 试探 / 命令 / 脚本）。
 - `Port`（默认 18766，避开 Quicker 的 18765）。
 - `Token`：`lt_` + 32 字节十六进制，首次读取自动生成；日志 / health 一律打码。
 - 只有这两个开关，没有「审批模式」：边界是「AI 碰不到正式库」，草稿可丢弃；真实执行必须由用户显式允许。
@@ -25,28 +26,39 @@
 
 ## 3. 工具
 
-25 个（`Core/Ai/AiTools.cs`）：
+28 个（`Core/Ai/AiTools.cs`）：
 
 `ltools_health`、`ltools_docs_get`、`ltools_units_list`、`ltools_units_get`、`ltools_screenshot`、
-`ltools_ui_preview`、`ltools_browser_inspect`、`ltools_browser_open`、`ltools_browser_tabs`、
-`ltools_uia_tree`、`ltools_actions_list`、`ltools_actions_get`、`ltools_subactions_list`、
-`ltools_subactions_get`、`ltools_subactions_check`、`ltools_staging_list`、`ltools_staging_create`、
-`ltools_staging_open`、`ltools_staging_write`、`ltools_staging_check`、`ltools_staging_save`、
-`ltools_staging_delete`、`ltools_staging_run`、`ltools_run_output`、`ltools_run_stop`。
+`ltools_windows_list`、`ltools_process_list`、`ltools_uia_tree`、`ltools_browser_inspect`、`ltools_browser_open`、
+`ltools_browser_tabs`、`ltools_probe`、`ltools_http`、`ltools_actions_list`、`ltools_actions_get`、
+`ltools_subactions_list`、`ltools_subactions_get`、`ltools_ui_preview`、`ltools_staging_list`、
+`ltools_staging_create`、`ltools_staging_open`、`ltools_staging_write`、`ltools_staging_check`、
+`ltools_staging_save`、`ltools_staging_delete`、`ltools_staging_run`、`ltools_run_output`、`ltools_run_stop`。
 
-- 只读 / 探索：动作 / 子动作 / 单元 / 文档 / 健康 / 浏览器探针 / 打开页面 / 标签页。
+- 只读 / 探索：动作 / 子动作 / 单元 / 文档 / 健康 / 窗口 / 进程 / 浏览器只读工具 / 打开页面 / 标签页。
+- 只读执行 / 试探（需要 `AllowRealRun`）：`ltools_probe`、`ltools_http`。
 - 写：只写 `staging/`。
 - `ltools_screenshot` 与 `ltools_ui_preview` 会返回图片内容（文本 + 图片块）；`ltools_screenshot` 的回执带
   `bounds` 与 `thumbnail.scale`，agent 用「图片像素 ÷ scale + left/top」换算屏幕物理像素；
+  `source=window` 走 `PrintWindow`（含边框 / 阴影，与 uia_tree 的 DWM 矩形不是同一口径）。
   `ltools_ui_preview` 把用户界面 XAML 离屏渲染成 PNG（不显示窗口、不跑事件）。
-- `ltools_uia_tree` 给控件名与矩形（导航用）；`depth` 默认 12、`limit` 默认 300、4 秒预算。
-- `ltools_browser_inspect` 是只读探针（需要 `AllowRealRun`）：不带 `locator` 给页面大纲（URL / 标题 /
+- `ltools_windows_list` 给顶层窗口（标题 / 进程 / 类名 / pid / 句柄 / 矩形 / 前台 / 最小化）；
+  `ltools_process_list` 给进程（名称 / pid / 路径 / 主窗口标题）。它们是 `window.*` / `app.*` / `ui.uia` 的取参入口。
+- `ltools_uia_tree` 给控件名与矩形（导航用）；可按 `title` / `exe` / `className` / `handle` 定位，
+  `depth` 默认 12、`limit` 默认 300、4 秒预算；`exe` / `handle` 没命中直接 `not_found`。
+- `ltools_browser_inspect` 是只读工具（需要 `AllowRealRun`）：不带 `locator` 给页面大纲（URL / 标题 /
   可交互元素 / 标题 / 地标 / 高频 class，每个元素带候选定位器与匹配数）；带 `locator` 看元素详情；
   再带 `fields` 批量取文本 / 属性。不点击、不滚动、不等待。
 - `ltools_browser_open` / `ltools_browser_tabs` 直接打开页面、列 / 切 / 关标签页（同样需要 `AllowRealRun`）：
   **探索用**，不建草稿；真正写进动作仍用 `browser.open` / `browser.listTabs` 等单元。
-- `ltools_health` 带环境：OS / 是否提权 / 虚拟桌面 / 每块屏 `dpi` / 光标 / 数据目录 / 默认 OCR 引擎，
+- `ltools_probe` 直接执行一个只读动作单元（`units_get` 里 `probeable=true`）：给 agent 在写步骤前验证
+  `file.read` / `data.*` / `text.regex` / `window.find` / `screen.ocr` / `screen.findImage` 的真实行为。
+  只读白名单不按 `Kind` 批量放行（`app.process` / `screen.capture` / `text.encode` 都带副作用）。
+- `ltools_http` 发一次真实请求（需要 `AllowRealRun`）：状态码 / 响应头 / 文本片段 / JSON，用来确认登录态与响应形状。
+- `ltools_health` 带环境：OS / 是否提权 / 虚拟桌面 / 每块屏 `dpi` / 光标 / 前台窗口 / 数据目录 / 默认 OCR 引擎，
   以及 `allowRealRun` 与 `browser`（开关 / 默认浏览器 / 输入方式 / 白名单 / 已连接会话与扩展版本）。
+- `ltools_actions_list` 的键鼠回放行带 `macro.events` / `durationMs` / `dataChars`；录制数据内联在动作里，
+  要复用就 `actions_get` 找到那一步，用文件工具搬进草稿（或让用户重录）。
 
 ## 4. 知识包
 
@@ -56,7 +68,7 @@
 - `format.md`：JSON 形状与工作流；`examples.md`：示例；`browser.md`：网页自动化的定位器 / 会话 / 白名单 /
   错误性质 / 真实执行纪律；`ui.md`：`ui.xaml` 用户界面写法与组件目录。
 - `.version`：程序集版本 + 单元数 + `units.md` 哈希。首次启动按内容重写；`Regenerate` 强制恢复；**手改会被恢复**。
-- 详情按需 `units_get`（`optionParams` / `enabledWhen` / `requiresHuman` 来自同一份声明）。
+- 详情按需 `units_get`（`optionParams` / `enabledWhen` / `requiresHuman` / `probeable` 来自同一份声明）。
 
 ## 5. 草稿
 
@@ -82,6 +94,9 @@ files/         图片 / 脚本 / 文本数据（图片 ≤ 16 MB，其它单个 
 ## 6. 真实执行
 
 - **没有干跑**：`ltools_staging_run` 直接作用在用户真实环境里；`AllowRealRun` 是唯一的硬开关。
+- **读环境先探**：窗口 / 进程看 `ltools_windows_list` / `ltools_process_list`，控件看 `ltools_uia_tree`（可按 `exe` / `handle`），
+  屏幕上的字 / 图 / 像素用 `ltools_probe`（`screen.ocr` / `screen.findImage` / `screen.findText` / `screen.pixel`），
+  接口用 `ltools_http`。验证过的参数再写进草稿，别把探索步骤留在成品里。
 - **探索不建临时动作**：看页面 / 找定位器 / 批量取字段用 `ltools_browser_open` + `ltools_browser_inspect`
   （必要时 `ltools_browser_tabs`）；草稿只放最终动作。
 - `ltools_staging_run(draftId, startPath?, stopBeforePath?, inputs?)`：
@@ -89,8 +104,7 @@ files/         图片 / 脚本 / 文本数据（图片 ≤ 16 MB，其它单个 
     再去掉 / 修正不可逆步骤后整份跑。
   - `inputs` 是 JSON 对象，按变量名注入试运行（不填用声明里的默认值）。
   - 需要人操作的步骤在开跑前拦住：`needs_human`（拾取 / 选文件 / 输入框 / 确认框 / 取点，以及部分模式）。
-- 真实执行与面板 / 快捷键跑动作同一套保险（运行指示器 + 停止热键 + 结果提示），没有额外确认框。
-- 目标文件先备份（或只对副本操作）；浏览器动作边操作边制作，用 `ltools_browser_inspect` 检查页面状态，
+- 真实执行与面板 / 快捷键跑动作同一套保险（运行指示器 + 停止热键 + 结果提示），没有额外确认框。- 目标文件先备份（或只对副本操作）；浏览器动作边操作边制作，用 `ltools_browser_inspect` 检查页面状态，
   不要靠固定延迟猜。
 - 知识包（`format.md` 第 6、7 节）写的是同一套纪律：这是给 agent 的提醒，硬边界仍是 `AllowRealRun`
   与「正式动作只读」。
@@ -109,4 +123,4 @@ files/         图片 / 脚本 / 文本数据（图片 ≤ 16 MB，其它单个 
 - 令牌 / 日志 / health 不泄露明文；不把 `Environment.ProcessPath`（宿主里是 `UiHost.exe`）当作 `LTools.exe`，
   stdio 命令用 `AiSettings.StdioExePath`。
 - `using ModelContextProtocol.Protocol` 里也有 `LogLevel`，日志 API 要写全限定名。
-- 验证：`--selftest --filter knowledge`，以及真实 MCP 客户端连一次走完「health → units → staging → 采纳」。
+- 验证：`--selftest --filter knowledge` / `--filter mcp`，以及真实 MCP 客户端连一次走完「health → units → staging → 采纳」。

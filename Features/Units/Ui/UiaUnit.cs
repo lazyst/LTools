@@ -75,6 +75,9 @@ public sealed class UiaUnit : IStepUnit
             new InputSpec("title", "窗口标题", ValueKind.text,
                 Pickers: PickerKind.variable | PickerKind.clear | PickerKind.window,
                 Description: "标题包含；留空 = 前台窗口"),
+            new InputSpec("exe", "进程名", ValueKind.text,
+                Pickers: PickerKind.variable | PickerKind.process | PickerKind.clear,
+                Description: "如 notepad 或 notepad.exe；给了却没命中直接按未找到失败，不退回前台"),
             new InputSpec("className", "窗口类名", ValueKind.text,
                 Pickers: PickerKind.variable | PickerKind.clear | PickerKind.windowClass,
                 Description: "类名精确；留空 = 不限；选控件时会自动填"),
@@ -139,6 +142,7 @@ public sealed class UiaUnit : IStepUnit
     public void Execute(StepContext ctx, StepArgs args)
     {
         string title = args.Text("title").Trim();
+        string exe = args.Text("exe").Trim();
         string className = args.Text("className").Trim();
         string name = args.Text("name").Trim();
         string id = args.Text("automationId").Trim();
@@ -163,7 +167,7 @@ public sealed class UiaUnit : IStepUnit
 
             // 同一个程序可能开了多个同类窗口：按 z 序挨个试，别只认最上面那个
             var scanned = 0;
-            foreach (IntPtr hwnd in ResolveWindows(title, className))
+            foreach (IntPtr hwnd in ResolveWindows(title, exe, className))
             {
                 element = Find(AiUia.Uia, hwnd, name, id, controlType, depth, maxElements, out int count);
                 scanned += count;
@@ -257,12 +261,16 @@ public sealed class UiaUnit : IStepUnit
     /// 找窗口：给了筛选条件就按条件找（同类窗口可能有多个实例，按 z 序都给出来，挨个试）；
     /// 没给条件 / 一个都没匹配上就用前台窗口（照 <c>ltools_uia_tree</c>）。
     /// </summary>
-    private static List<IntPtr> ResolveWindows(string title, string className)
+    private static List<IntPtr> ResolveWindows(string title, string exe, string className)
     {
-        if (title.Length > 0 || className.Length > 0)
+        if (title.Length > 0 || exe.Length > 0 || className.Length > 0)
         {
-            List<IntPtr> found = WindowFinder.FindAll(title, className, MaxWindows);
+            List<IntPtr> found = WindowFinder.FindAll(new WindowQuery(title, className, exe), MaxWindows);
             if (found.Count > 0) return found;
+
+            // 按进程找不到就是找不到：退回前台会点到另一个窗口里去。
+            if (exe.Length > 0)
+                throw ActionErrors.NotFound($"按进程「{exe}」没找到窗口");
         }
 
         return new List<IntPtr>(1) { Win32.GetForegroundWindow() };

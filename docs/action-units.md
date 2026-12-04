@@ -85,7 +85,7 @@ UnitSpec
   `screen.waitChange` 等待区域变化、`image.transform` 图片处理、`image.compose` 拼图、`image.crop` 按比例裁剪、
   `image.print` 打印图片、`image.qrcodeGen`、`image.qrcodeRead`
 - **界面**：`ui.input` 用户输入、`ui.select` 用户选择、`ui.confirm` 用户确认、`ui.toast` 显示提示、
-  `ui.textWindow` 文本窗口、`ui.uia` 控件操作、`ui.xaml` 用户自定义界面
+  `ui.textWindow` 文本窗口、`ui.uia` 控件操作（窗口可按标题 / 进程名 / 类名定位；给了进程名却没命中直接按「未找到」失败，不退回前台）、`ui.xaml` 用户自定义界面
   （窗口默认进任务栏、不挂 Owner；显式 `ShowInTaskbar="False"` 的窗口最小化会被还原并提示一次，
   否则关掉任务栏按钮后就没法找回来）
 - **脚本**：`script.ahk`、`script.csharp`、`script.dotnet`、`script.python`、`script.powershell`

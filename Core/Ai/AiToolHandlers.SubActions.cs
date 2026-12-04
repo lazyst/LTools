@@ -11,17 +11,7 @@ namespace LTools.Core.Ai;
 /// </summary>
 internal static partial class AiToolHandlers
 {
-    // ============ 子动作（只读 + 校验） ============
-
-    /// <summary>
-    /// 只校验不落盘：AI 写完先跑一遍，拿到和编辑器「校验」同一套问题清单。
-    /// </summary>
-    public static Dictionary<string, object?> SubActionsCheck(JsonElement program)
-    {
-        var def = ParseSubAction(program);
-        var result = ActionValidator.ValidateSubAction(def, SubActionStore.Revision(def.Id));
-        return CheckPayload(result, result.Ok, parseError: null);
-    }
+    // ============ 子动作（只读） ============
 
     /// <summary>
     /// 子动作的签名（id / 名称 / 输入 / 输出）。给 <c>sub.run</c> 的动作单元规格一起返回，

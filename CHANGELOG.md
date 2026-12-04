@@ -36,7 +36,16 @@
   高频 class）、带 fields = 批量取文本 / 属性」。看页面不再需要建临时动作；点击 / 输入等仍写进草稿。
   扩展 / BrowserHost 版本 1.5.0 → 1.6.0。
 
+- **MCP 只读探索工具**：新增 `ltools_windows_list` / `ltools_process_list`（窗口 / 进程清单）、
+  `ltools_probe`（直接执行白名单里的只读单元，拿真实输入输出）与 `ltools_http`（真实请求试探，受真跑开关）。
+  `ltools_screenshot` 支持按窗口句柄截后台窗口，`ltools_uia_tree` 支持 `exe` / `handle`，
+  `ltools_health` 带前台窗口，`ltools_actions_list` 的键鼠回放带事件数 / 时长 / 数据大小。
+  白名单人工维护，不按 `Kind` 放行（`app.process` / `screen.capture` / `text.encode` 都带副作用）。
+
 ### 🔧 变更
+
+- **MCP 工具面清理**：移除 `ltools_subactions_check`（agent 不能写子动作，校验一份写不进去的定义没有产出）；
+  `ui.uia` 加 `exe` 强定位；MCP 只读工具统一叫「只读工具」，不再用「探针」。
 
 - **MCP 移除干跑**：`ltools_staging_run` 不再有 `dryRun`，直接真实执行；「允许 AI 真跑」变成唯一的硬开关。
   同时移除 `ActionRunOptions.DryRun` / `UnitSpec.DryRun` / `RunsInDryRun` 与轨迹里的 `skipped`，

@@ -38,9 +38,9 @@ internal sealed class AiSettings
     public string Token { get; set; } = "";
 
     /// <summary>
-    /// 允许 MCP 在真实环境里执行（默认关）：<c>ltools_staging_run</c>、只读的
-    /// <c>ltools_browser_inspect</c>，以及探索用的 <c>ltools_browser_open</c> / <c>ltools_browser_tabs</c>
-    /// 都受它管，关着时直接返回 <c>real_run_disabled</c>。
+    /// 允许 MCP 在真实环境里执行（默认关）：<c>ltools_staging_run</c>、浏览器只读工具
+    /// （<c>ltools_browser_inspect</c> / <c>open</c> / <c>tabs</c>）、只读执行 <c>ltools_probe</c>
+    /// 与 HTTP 试探 <c>ltools_http</c> 都受它管，关着时直接返回 <c>real_run_disabled</c>。
     /// 真跑会以 LTools 的权限动键鼠、操作浏览器、执行草稿里的命令 / 脚本，所以必须由用户在设置页显式打开。
     /// </summary>
     public bool AllowRealRun { get; set; } = false;

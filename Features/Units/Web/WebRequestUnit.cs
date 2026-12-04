@@ -206,13 +206,25 @@ public sealed class WebRequestUnit : IStepUnit
             string value = line[(colon + 1)..].Trim();
             if (name.Length == 0) throw new ActionException($"请求头名字为空：{line}");
 
-            // 内容相关的头（Content-Type 等）由请求体自己带，这里只放普通头。
-            if (!request.Headers.TryAddWithoutValidation(name, value))
-                request.Content?.Headers.TryAddWithoutValidation(name, value);
+            AddHeader(request, name, value);
         }
     }
 
-    private static string Decode(byte[] bytes, string charset, HttpResponseMessage response)
+    /// <summary>对象形式的请求头（MCP 的 HTTP 试探与「名字: 值」文本共用同一条添加规则）。</summary>
+    internal static void ApplyHeaderMap(HttpRequestMessage request, IReadOnlyDictionary<string, string> headers)
+    {
+        foreach (KeyValuePair<string, string> header in headers)
+            AddHeader(request, header.Key, header.Value);
+    }
+
+    private static void AddHeader(HttpRequestMessage request, string name, string value)
+    {
+        // 内容相关的头（Content-Type 等）由请求体自己带，这里只放普通头。
+        if (!request.Headers.TryAddWithoutValidation(name, value))
+            request.Content?.Headers.TryAddWithoutValidation(name, value);
+    }
+
+    internal static string Decode(byte[] bytes, string charset, HttpResponseMessage response)
     {
         string name = (charset ?? "").Trim().ToLowerInvariant();
         if (name is "utf8" or "gbk") return FileText.GetEncoding(name).GetString(StripBom(bytes));

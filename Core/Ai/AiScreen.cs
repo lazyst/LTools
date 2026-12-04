@@ -31,14 +31,15 @@ internal sealed record ScreenFrame(Bitmap Bitmap, int Left, int Top) : IDisposab
 internal static class AiScreen
 {
     /// <summary>取图来源：整块虚拟桌面 / 前台窗口 / 固定区域。</summary>
-    public static readonly string[] Sources = { "screen", "foreground", "region" };
+    public static readonly string[] Sources = { "screen", "foreground", "region", "window" };
 
     /// <summary>
     /// 截一张图。调用方负责 <c>Dispose</c> 返回的位图。
     /// </summary>
-    /// <param name="source">screen / foreground / region（空 = screen）。</param>
+    /// <param name="source">screen / foreground / region / window（空 = screen）。</param>
     /// <param name="region">固定区域 <c>x,y,w,h</c>，只在 source = region 时必填。</param>
-    public static ScreenFrame Capture(string? source, string? region)
+    /// <param name="window">窗口句柄，只在 source = window 时必填。</param>
+    public static ScreenFrame Capture(string? source, string? region, long window = 0)
     {
         string kind = (source ?? "").Trim().ToLowerInvariant();
         if (kind.Length == 0) kind = "screen";
@@ -70,6 +71,28 @@ internal static class AiScreen
 
             case "region":
                 return CaptureRegion(region);
+
+            case "window":
+            {
+                var hwnd = new IntPtr(window);
+                if (window == 0 || !Win32.IsWindow(hwnd))
+                    throw new AiToolException("invalid_window", $"窗口句柄无效或已关闭：{window}");
+                if (Win32.IsIconic(hwnd))
+                    throw new AiToolException("invalid_window",
+                        "窗口已最小化，PrintWindow 只能拿到黑图；先还原 / 切到前台再截。");
+                if (!Win32.GetWindowRect(hwnd, out var rect))
+                    throw new AiToolException("invalid_window", $"读不到窗口位置：{window}");
+
+                try
+                {
+                    // 位图尺寸 = GetWindowRect（含边框 / 阴影），bounds 必须同源，否则坐标会系统性地偏几像素。
+                    return new ScreenFrame(ScreenCapture.CaptureWindow(hwnd), rect.Left, rect.Top);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    throw new AiToolException("invalid_window", $"窗口截图失败：{ex.Message}");
+                }
+            }
 
             default:
                 throw new AiToolException("invalid_source",

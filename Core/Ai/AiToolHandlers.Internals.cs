@@ -36,25 +36,6 @@ internal static partial class AiToolHandlers
         }
     }
 
-    private static SubActionDef ParseSubAction(JsonElement element)
-    {
-        try
-        {
-            if (element.ValueKind == JsonValueKind.String)
-                return SubActionStore.Deserialize(element.GetString() ?? "");
-
-            if (element.ValueKind != JsonValueKind.Object)
-                throw new AiToolException("invalid_program", "program 必须是 JSON 对象（子动作定义）");
-
-            return element.Deserialize<SubActionDef>(SubActionStore.JsonOptions)
-                   ?? throw new AiToolException("invalid_program", "program 解析结果为空");
-        }
-        catch (JsonException ex)
-        {
-            throw new AiToolException("invalid_program", "program 解析失败：" + ex.Message);
-        }
-    }
-
     /// <summary>校验回执（草稿 check 与子动作 check 共用同一形状）。</summary>
     private static Dictionary<string, object?> CheckPayload(ActionValidationResult result, bool ok,
         string? parseError) => new()

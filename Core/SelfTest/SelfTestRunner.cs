@@ -81,6 +81,7 @@ internal static class SelfTestRunner
         ImageComposeSuite.Register(cases);
         ContractSuite.Register(cases);
         ProcessSuite.Register(cases);
+        McpSuite.Register(cases);
         SettingsSearchSuite.Register(cases);
         HotkeySuite.Register(cases);
         MacroSuite.Register(cases);
