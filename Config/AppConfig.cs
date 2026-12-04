@@ -97,7 +97,7 @@ public sealed class BrowserConfig
     /// <summary>是否允许动作控制浏览器（默认关，避免动作无提示接管浏览器）。</summary>
     public bool Enabled { get; set; }
 
-    /// <summary>默认连接哪个浏览器：auto / chrome / edge / brave / vivaldi / chromium。</summary>
+    /// <summary>默认连接哪个浏览器：auto / chrome / edge / brave / vivaldi / chromium / firefox。</summary>
     public string DefaultBrowser { get; set; } = "auto";
 
     /// <summary>网页操作的默认超时（毫秒）。</summary>

@@ -10,7 +10,10 @@
     "storage",
     "nativeMessaging",
     "cookies",
-    "downloads"
+    "downloads",
+    "webRequest",
+    "identity.email",
+    "contextMenus"
   ],
   "host_permissions": [
     "<all_urls>"

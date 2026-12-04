@@ -21,6 +21,9 @@ internal static class BrowserProtocol
     /// <summary>固定扩展 ID（由 manifest.key 的公钥算出）。</summary>
     public const string ExtensionId = "llfenioepbdalgfajlajcfgdhodbngll";
 
+    /// <summary>Firefox 扩展 ID（manifest 的 browser_specific_settings.gecko.id）。</summary>
+    public const string FirefoxExtensionId = "ltools@lazyst.local";
+
     /// <summary>扩展版本，安装器与握手用它提示重新加载。</summary>
     public const string ExtensionVersion = "1.0.0";
 

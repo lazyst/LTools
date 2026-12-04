@@ -93,6 +93,9 @@ internal static class AppPaths
     /// <summary>网页截图 / 下载等临时产物。</summary>
     public static string BrowserTempDir => Path.Combine(BrowserDir, "temp");
 
+    /// <summary>网页截图（browser.screenshot）。</summary>
+    public static string BrowserShotsDir => Path.Combine(BrowserDir, "shots");
+
     /// <summary>
     /// 动作未指定工作目录时的默认值：数据根（目录不可用时回退桌面）。
     /// launchApp / runCommand 共用，避免两个功能各自默认到不同目录。

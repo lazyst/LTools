@@ -72,6 +72,9 @@ UnitSpec
   `browser.select` 下拉、`browser.check` 勾选、`browser.focus` 聚焦、`browser.scroll` 滚动、
   `browser.wait` 等待状态、`browser.getText` / `getValue` / `getAttribute` / `getCount` / `getHtml` 取值、
   `browser.listTabs` / `activateTab` / `reload` / `back` 标签页、`browser.script` 执行脚本、
+  `browser.screenshot` 截图、`browser.upload` 上传、`browser.download` 下载、
+  `browser.getCookies` / `setCookie` / `deleteCookies` Cookie、`browser.pick` 拾取、
+  `browser.extractList` 列表提取、`browser.fillForm` 批量表单、`browser.waitResponse` 等响应、
   `browser.closeTab` 关闭标签页、`browser.close` 断开浏览器（见 [browser.md](browser.md)）
 - **窗口与程序**：`app.launch` 启动程序、`app.runCommand` 运行命令、`app.process` 进程操作、
   `window.find` 查找窗口、`window.foreground` 前台窗口、`window.operate` 窗口操作、

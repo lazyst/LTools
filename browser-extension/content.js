@@ -5,6 +5,10 @@
   if (globalThis.__ltoolsContentInstalled) return;
   globalThis.__ltoolsContentInstalled = true;
 
+  document.addEventListener("contextmenu", (event) => {
+    globalThis.__ltoolsContextTarget = event.target;
+  }, true);
+
   function fail(code, message) {
     const e = new Error(message);
     e.code = code;
@@ -489,6 +493,250 @@
     };
   }
 
+  function cssValue(value) {
+    return String(value).replace(/["\\]/g, "\\$&");
+  }
+
+  function stableText(el) {
+    const text = (el.innerText || el.textContent || "").trim().replace(/\s+/g, " ");
+    if (text.length < 2 || text.length > 40) return "";
+    if (/^\d+$/.test(text)) return "";
+    return text;
+  }
+
+  function selectorFor(el) {
+    const tag = el.tagName ? el.tagName.toLowerCase() : "";
+    const id = el.id || "";
+    if (id && id.length <= 80 && !/^\d/.test(id) && !/[0-9a-f]{16,}/i.test(id)) {
+      return "css=#" + (globalThis.CSS && CSS.escape ? CSS.escape(id) : cssValue(id));
+    }
+
+    for (const attr of ["data-testid", "data-test", "data-qa"]) {
+      const value = el.getAttribute(attr);
+      if (value) return "testid=" + value;
+    }
+
+    for (const attr of ["name", "aria-label", "placeholder"]) {
+      const value = el.getAttribute(attr);
+      if (value) return "css=" + tag + "[" + attr + '="' + cssValue(value) + '"]';
+    }
+
+    const text = stableText(el);
+    if (text && !text.includes(">>") && /^(a|button|label|span|li|td|th|div)$/.test(tag)) {
+      return "text=" + text;
+    }
+
+    const parts = [];
+    let node = el;
+    while (node && node.nodeType === 1 && parts.length < 6) {
+      const name = node.tagName.toLowerCase();
+      if (node.id) {
+        parts.unshift("#" + (globalThis.CSS && CSS.escape ? CSS.escape(node.id) : cssValue(node.id)));
+        break;
+      }
+      let part = name;
+      const parent = node.parentElement;
+      if (parent) {
+        const same = Array.from(parent.children).filter((child) => child.tagName === node.tagName);
+        if (same.length > 1) part += ":nth-of-type(" + (same.indexOf(node) + 1) + ")";
+      }
+      parts.unshift(part);
+      node = parent;
+    }
+    return "css=" + parts.join(" > ");
+  }
+
+  function uploadFiles(params) {
+    const picked = pick(parseLocator(params.locator));
+    const el = picked.el;
+    if (!(el instanceof HTMLInputElement) || (el.type || "").toLowerCase() !== "file") {
+      fail("precondition", "元素不是文件输入框");
+    }
+
+    const files = Array.isArray(params.files) ? params.files : [];
+    if (!files.length) fail("precondition", "没有要上传的文件");
+
+    const transfer = new DataTransfer();
+    for (const file of files) {
+      const binary = atob(file.data || "");
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      transfer.items.add(new File([bytes], file.name || "file", {
+        type: file.type || "application/octet-stream",
+      }));
+    }
+
+    try {
+      el.files = transfer.files;
+    } catch (e) {
+      fail("precondition", "浏览器拒绝写入文件输入框：" + (e && e.message ? e.message : e));
+    }
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+
+    return {
+      found: true,
+      count: files.length,
+      names: files.map((file) => file.name || ""),
+      totalBytes: files.reduce((sum, file) => sum + (file.size || 0), 0),
+    };
+  }
+
+  function extractList(params) {
+    const locator = parseLocator(params.itemLocator);
+    const all = findAll(locator);
+    const fields = params.fields && typeof params.fields === "object" ? params.fields : {};
+    const limit = Math.max(1, Math.min(Number(params.limit) || 100, 5000));
+    const rows = [];
+
+    for (const el of all.slice(0, limit)) {
+      const row = {};
+      for (const key of Object.keys(fields)) {
+        const raw = String(fields[key] === undefined || fields[key] === null ? "" : fields[key]);
+        let selector = raw;
+        let attribute = "";
+        if (raw.startsWith("@")) {
+          selector = "";
+          attribute = raw.slice(1);
+        } else {
+          const at = raw.lastIndexOf("@");
+          if (at > 0) {
+            selector = raw.slice(0, at);
+            attribute = raw.slice(at + 1);
+          }
+        }
+
+        let target = el;
+        if (selector) {
+          target = el.matches(selector) ? el : el.querySelector(selector);
+        }
+        if (!target) {
+          row[key] = "";
+          continue;
+        }
+
+        const value = attribute
+          ? target.getAttribute(attribute)
+          : (target.innerText || target.textContent || "");
+        row[key] = String(value === null || value === undefined ? "" : value).trim();
+      }
+      rows.push(row);
+    }
+
+    return { items: rows, count: rows.length, total: all.length };
+  }
+
+  function fillForm(params) {
+    const fields = params.fields && typeof params.fields === "object" ? params.fields : {};
+    const filled = [];
+    const missing = [];
+
+    for (const locator of Object.keys(fields)) {
+      const value = fields[locator];
+      try {
+        const el = pick(parseLocator(locator)).el;
+        const inputType = (el.type || "").toLowerCase();
+        if (el instanceof HTMLSelectElement) {
+          const result = select({ locator, value: String(value) });
+          filled.push({ locator, value: result.value });
+        } else if (inputType === "checkbox" || inputType === "radio") {
+          const wanted = value === true || value === "true" || value === "1" || value === 1;
+          const result = check({ locator, checked: wanted });
+          filled.push({ locator, value: String(result.checked) });
+        } else {
+          const result = type({ locator, text: String(value) });
+          filled.push({ locator, value: result.value });
+        }
+      } catch (e) {
+        missing.push({ locator, error: String(e && e.message ? e.message : e) });
+      }
+    }
+
+    return { filled, missing, count: filled.length };
+  }
+
+  function selectorOnly(params) {
+    const el = params.useLastContext === true ? globalThis.__ltoolsContextTarget : null;
+    if (!el || !(el instanceof Element)) fail("precondition", "没有可用的右键元素");
+    const result = describe(el, 1, 1);
+    return { ...result, locator: selectorFor(el) };
+  }
+
+  function elementPick(params) {
+    return new Promise((resolve, reject) => {
+      const overlay = document.createElement("div");
+      overlay.setAttribute("data-ltools-pick", "1");
+      overlay.style.cssText =
+        "position:fixed;pointer-events:none;z-index:2147483647;border:2px solid #2d7ff9;" +
+        "background:rgba(45,127,249,0.12);display:none;box-sizing:border-box";
+      document.documentElement.appendChild(overlay);
+
+      let current = null;
+      const started = Date.now();
+      const limit = Number(params.timeoutMs) > 0 ? Number(params.timeoutMs) : 0;
+
+      function update(el) {
+        current = el;
+        const rect = el.getBoundingClientRect();
+        overlay.style.display = "block";
+        overlay.style.left = Math.round(rect.left) + "px";
+        overlay.style.top = Math.round(rect.top) + "px";
+        overlay.style.width = Math.round(rect.width) + "px";
+        overlay.style.height = Math.round(rect.height) + "px";
+      }
+
+      function cleanup() {
+        document.removeEventListener("mousemove", onMove, true);
+        document.removeEventListener("click", onClick, true);
+        document.removeEventListener("keydown", onKey, true);
+        clearInterval(timer);
+        overlay.remove();
+      }
+
+      const onMove = (event) => {
+        const el = document.elementFromPoint(event.clientX, event.clientY);
+        if (el && el !== overlay) update(el);
+      };
+
+      const onClick = (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const el = current || event.target;
+        cleanup();
+        if (!el || el === overlay) {
+          const error = new Error("没有选中元素");
+          error.code = "precondition";
+          reject(error);
+          return;
+        }
+        const result = describe(el, 1, 1);
+        resolve({ ...result, locator: selectorFor(el) });
+      };
+
+      const onKey = (event) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        cleanup();
+        const error = new Error("已取消元素拾取");
+        error.code = "precondition";
+        reject(error);
+      };
+
+      const timer = setInterval(() => {
+        if (limit <= 0 || Date.now() - started < limit) return;
+        cleanup();
+        const error = new Error("元素拾取超时");
+        error.code = "timeout";
+        reject(error);
+      }, 200);
+
+      document.addEventListener("mousemove", onMove, true);
+      document.addEventListener("click", onClick, true);
+      document.addEventListener("keydown", onKey, true);
+    });
+  }
+
   function getText(params) {
     const locator = parseLocator(params.locator);
     if (params.index) locator.index = Number(params.index);
@@ -560,6 +808,11 @@
     "element.getAttribute": getAttribute,
     "element.getValue": getValue,
     "element.getCount": getCount,
+    "element.upload": uploadFiles,
+    "element.extractList": extractList,
+    "element.fillForm": fillForm,
+    "element.pick": elementPick,
+    "element.selector": selectorOnly,
   };
 
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
@@ -572,6 +825,18 @@
     if (!handler) {
       sendResponse({ ok: false, error: { code: "precondition", message: "未知网页操作：" + msg.method } });
       return false;
+    }
+
+    if (msg.method === "element.pick") {
+      handler(msg.params || {}).then((result) => {
+        sendResponse({ ok: true, result });
+      }).catch((e) => {
+        sendResponse({
+          ok: false,
+          error: { code: e.code || "error", message: String(e.message || e) },
+        });
+      });
+      return true;
     }
 
     try {

@@ -157,5 +157,17 @@ public static class BuiltInUnits
         registry.Register(new BrowserScriptUnit());
         registry.Register(new BrowserCloseTabUnit());
         registry.Register(new BrowserCloseUnit());
+
+        // —— 浏览器 · 进阶 ——
+        registry.Register(new BrowserScreenshotUnit());
+        registry.Register(new BrowserUploadUnit());
+        registry.Register(new BrowserDownloadUnit());
+        registry.Register(new BrowserGetCookiesUnit());
+        registry.Register(new BrowserSetCookieUnit());
+        registry.Register(new BrowserDeleteCookiesUnit());
+        registry.Register(new BrowserPickUnit());
+        registry.Register(new BrowserExtractListUnit());
+        registry.Register(new BrowserFillFormUnit());
+        registry.Register(new BrowserWaitResponseUnit());
     }
 }

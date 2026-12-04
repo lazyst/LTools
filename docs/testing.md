@@ -48,7 +48,7 @@ dotnet run --no-build -- <段名>     # 只跑一段
 | `ScriptSmoke` | C# 脚本：普通权限令牌 / WPF 窗口 / dotnet 文件应用（inherit + normal） |
 | `LinkSmoke` | 链路握手 / 请求 / 事件 / 面板命令 / 交互回传 |
 | `TableSmoke` / `FindTargetsSmoke` | 表格识别 / 多目标定位 |
-| `BrowserSmoke` | 真 Edge / 本地测试站 / P0 + M2 浏览器单元（命令行加载扩展；不进 CI） |
+| `BrowserSmoke` | 真 Edge / 本地测试站 / P0 + M2 + M4 浏览器单元（命令行加载扩展；不进 CI） |
 | `UiaPickSmoke` | 控件树与控件选择（两个进程） |
 | `QuickNoteSmoke` / `NotePreviewSmoke` | 速记编辑 / 预览与滚动位置 |
 | `GuideSmoke` | 操作指南录制与渲染 |

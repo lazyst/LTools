@@ -1,6 +1,57 @@
 {
   "Actions": [
     {
+      "Id": "01jqbx7r9m2n4p6s8t0v2w4x6y",
+      "Name": "网页标题",
+      "Icon": "globe",
+      "Program": {
+        "id": "01jqbx7r9m2n4p6s8t0v2w4x6y",
+        "name": "网页标题",
+        "icon": "globe",
+        "description": "打开 example.com 并弹出标题；先在设置 → 浏览器自动化里启用并安装扩展",
+        "variables": [
+          { "key": "网页标题", "type": "text", "label": "网页标题" }
+        ],
+        "steps": [
+          {
+            "unit": "browser.open",
+            "in": {
+              "url": "https://example.com",
+              "newTab": true,
+              "waitLoad": true,
+              "timeoutMs": 15000
+            },
+            "out": { "title": "网页标题" },
+            "when": { "match": "all", "rows": [] },
+            "body": [],
+            "then": [],
+            "elif": [],
+            "else": [],
+            "disabled": false,
+            "onFail": "stop",
+            "delayMs": 0
+          },
+          {
+            "unit": "ui.toast",
+            "in": {
+              "title": "网页标题",
+              "text": "${网页标题}"
+            },
+            "out": {},
+            "when": { "match": "all", "rows": [] },
+            "body": [],
+            "then": [],
+            "elif": [],
+            "else": [],
+            "disabled": false,
+            "onFail": "stop",
+            "delayMs": 0
+          }
+        ],
+        "subActions": []
+      }
+    },
+    {
       "Id": "01arz3ndektsv4rrffq69g5fav",
       "Name": "ipconfig",
       "Icon": "terminal",

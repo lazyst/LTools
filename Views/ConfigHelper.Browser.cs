@@ -18,6 +18,7 @@ public partial class ConfigHelperWindow
         ("brave", "Brave"),
         ("vivaldi", "Vivaldi"),
         ("chromium", "Chromium"),
+        ("firefox", "Firefox"),
     };
 
     private void PopulateBrowser()

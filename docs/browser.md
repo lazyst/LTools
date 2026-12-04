@@ -46,15 +46,19 @@ browser-extension/（MV3，随包，用户本地加载）
 ## 3. 扩展
 
 - `manifest.json`：MV3；`manifest.key` 固定扩展 ID。**改 key 必须同时改 `BrowserProtocol.ExtensionId`**，
-  否则 Native Host 的 `allowed_origins` 全部失效。
+  否则 Native Host 的 `allowed_origins` 全部失效。权限：`tabs`、`scripting`、`storage`、
+  `nativeMessaging`、`cookies`、`downloads`、`webRequest`、`identity.email`、`contextMenus`。
+  Firefox 副本由安装器生成（`background.scripts` + `browser_specific_settings.gecko.id`），
+  去掉 Chrome 的 `key` 与 `identity.email`。
 - `background.js`：service worker。`connectNative` 长连接，断线 2 秒重连；命令按 `{id, method, params}`
   分发，回复 `{id, ok, result}` / `{id, ok:false, error:{code,message}}`。
 - `content.js`：页面代理。定位、点击、填写、取值。操作同步返回，长等待由 LTools 侧轮询。
 - `popup.html/js`：显示连接状态，给用户确认扩展活着。
 
-命令面（`background.js` 的 `dispatch`）：`ping`、`tabs.list/create/activate/close/info`、
-`page.navigate/reload/back/forward/info`、`script.execute`、
-`element.find/click/type/press/hover/select/check/focus/scroll/getText/getHtml/getAttribute/getValue/getCount`。
+命令面（`background.js` 的 `dispatch`）：`ping`、`tabs.list/create/newWindow/activate/close/info`、
+`page.navigate/reload/back/forward/info/capture/metrics/scrollTo`、`script.execute`、
+`cookies.get/set/delete`、`downloads.click`、`network.list/wait`、
+`element.find/click/type/press/hover/select/check/focus/scroll/getText/getHtml/getAttribute/getValue/getCount/upload/extractList/fillForm/pick/selector`。
 
 约束：
 
@@ -135,6 +139,34 @@ css=.row >> nth=2  # 第 2 个，从 1 开始
 - 点击 / 取值是命中类：找不到就是这一步失败；等待类超时的 `done` 语义由具体的等待单元决定。
 - 只有 `browser.open` 会切页面；后续元素命令默认当前活动标签。
 
+### M4 已实现
+
+| key | 名称 | 输入 | 输出 |
+| --- | --- | --- | --- |
+| `browser.screenshot` | 网页截图 | `target`(visible/element/full) / `locator` / `format` / `quality` / `outputPath` | `path` / `width` / `height` / `bytes` |
+| `browser.upload` | 上传网页文件 | `locator` / `paths`（一行一个，总量 ≤ 48 MB） | `count` / `names` / `totalBytes` |
+| `browser.download` | 下载网页文件 | `locator` / `index` / `timeoutMs` | `path` / `bytes` / `id` / `state` / `url` |
+| `browser.getCookies` | 读取网页 Cookie | `url`（可空 = 当前标签） | `cookies` / `count` / `url` |
+| `browser.setCookie` | 写入网页 Cookie | `name` / `value` / `url` / `domain` / `path` / `sameSite` / `secure` / `httpOnly` / `expirationDays` | `cookie` / `name` |
+| `browser.deleteCookies` | 删除网页 Cookie | `name` / `url` | `removed` / `name` |
+| `browser.pick` | 拾取网页元素 | `timeoutMs` | `locator` / `tag` / `text` / `id` / `className` |
+| `browser.extractList` | 提取网页列表 | `itemLocator` / `fields`(JSON) / `limit` | `items` / `count` / `total` |
+| `browser.fillForm` | 填写网页表单 | `fields`(JSON) | `filled` / `missing` / `count` |
+| `browser.waitResponse` | 等待网页响应 | `urlContains` / `status` / `tab` / `timeoutMs` | `url` / `status` / `method` / `type` / `elapsedMs` |
+
+- 截图：`visible` 用 `tabs.captureVisibleTab`；`element` 滚动到视口后按 DPR 裁剪；
+  `full` 逐屏滚动拼接，浏览器限制 2 次/秒，所以每帧之间等 1 秒，最多 20000 CSS 像素高。
+  图存数据根 `browser/shots/`（或参数指定的文件 / 目录）。
+- 上传：把文件读成 base64 写进 `<input type=file>` 的 `DataTransfer` 再派发 `change`；
+  不需要调试端口，但单次总量限制 48 MB（Native Messaging 单帧 64 MB）。
+- 下载：点击元素前先监听 `downloads.onCreated`，完成后回浏览器落盘路径与字节数。
+- Cookie：`url` 留空用当前活动标签；值按原样输出，不会写日志。
+- 列表：`fields` 是 JSON 对象，键 = 输出字段，值 = 相对选择器；`a@href` 读属性，空字符串读元素文本。
+- 表单：`fields` 是 JSON 对象，键 = 选择器，值 = 内容；自动识别输入框 / 下拉 / 复选框，
+  失败字段进 `missing`，一个都没填上才按失败处理。
+- 等响应：扩展用 `webRequest.onCompleted` 记最近 300 条响应；`waitResponse` 从命令开始时按序号等，
+  地址 / 状态码匹配就返回，超时按 `timeout` 失败。
+
 ## 6. 安装
 
 `Features/Browser/BrowserInstaller`：
@@ -154,7 +186,21 @@ css=.row >> nth=2  # 第 2 个，从 1 开始
 不一致时提示「到扩展页点重新加载」。
 `BrowserInstaller` 还提供 `Status()`、`Uninstall()`、`OpenExtensionsPage()` 供其它入口复用。
 
-## 7. 配置
+## 7. 多浏览器 / 多 Profile / 右键菜单
+
+- Chromium 系（Chrome / Edge / Brave / Vivaldi / Chromium）各写自己的
+  `HKCU\Software\<浏览器>\NativeMessagingHosts\...`，扩展 ID 固定。
+- Firefox：安装器额外生成 `browser/extension-firefox/`（`background.scripts` +
+  `browser_specific_settings.gecko.id = ltools@lazyst.local`），Native Host manifest 用
+  `allowed_extensions`，注册到 `HKCU\Software\Mozilla\NativeMessagingHosts\...`。
+  Firefox 里用 `about:debugging#/runtime/this-firefox` 临时加载（或自行签名打包）。
+- 多 Profile：扩展从 `identity.getProfileUserInfo` 取邮箱，只把哈希前缀写进握手（不落邮箱），
+  发现文件的 `profile` 因此能区分同一浏览器的不同 Profile；`browser.attach` 可以按 `profile` 选。
+- 右键菜单：「LTools：复制元素定位器」。右键任意元素 → 点菜单，扩展生成稳定定位器，
+  复制到剪贴板并写入 `chrome.storage.local`；popup 里能看到上次的定位器，剪贴板被拒时可手动复制。
+- 浏览器名由 UA 判断（Firefox / Edg / Brave / Vivaldi / OPR），Host 写进发现文件，LTools 按名字挑会话。
+
+## 8. 配置
 
 `Config/SettingsFile.Browser`（`configs/settings.json` 的 `Browser` 段，运行期同步到 `AppState.Browser`）：
 
@@ -166,7 +212,7 @@ css=.row >> nth=2  # 第 2 个，从 1 开始
 | `KeepBrowserOpen` | `true` | 动作结束后是否保留连接 |
 | `AllowedHosts` | `*` | 站点白名单（后续在扩展侧过滤） |
 
-## 8. 测试
+## 9. 测试
 
 - L1 / L2 在 `--selftest`：`[browser]` 组（定位器、帧往返、发现文件、安装器、假 Host 的请求 / 超时 / 断线、单元声明）。
   `--filter browser` 只跑这一组。
@@ -176,10 +222,25 @@ css=.row >> nth=2  # 第 2 个，从 1 开始
   cd tests\BrowserSmoke; dotnet build -v q; dotnet run --no-build
   ```
   临时数据根 + 临时 profile 启动浏览器，本地 `TcpListener` 测试站（不访问外网），
-  用真 `ActionEngine` 跑 P0 与 M2 单元：状态 / 连接 / 打开 / 新窗口 / 点击 / 填写 / 按键 / 悬停 / 下拉 /
-  勾选 / 滚动 / 等待 / 取文本 / 取值 / 取属性 / 计数 / 取 HTML / 标签页 / 刷新 / 后退 / 关标签 / 断开，
+  用真 `ActionEngine` 跑 P0 + M2 + M4 的 60 条断言：状态 / 连接 / 打开 / 新窗口 / 点击 / 填写 / 按键 /
+  悬停 / 下拉 / 勾选 / 滚动 / 等待 / 取文本 / 取值 / 取属性 / 计数 / 取 HTML / 标签页 / 刷新 / 后退 /
+  截图（视口 / 元素 / 整页）/ 上传 / 下载 / Cookie / 列表提取 / 批量表单 / 等响应 / 拾取元素 / 关标签 / 断开，
   并验找不到元素时失败性质是 `timeout`。默认用 Edge：
   - Chrome 137+ 不再接受 `--load-extension`（开发者模式加载不受影响），冒烟默认 Edge；
     要试 Chrome 传 `chrome` 参数。
   - 会临时写 HKCU 的 Native Messaging 项，结束还原；`keep` 参数保留临时目录与浏览器。
+  - Firefox 只做安装器 / manifest 的 L1 断言：本机 / CI 不一定装了 Firefox，不能作为门禁。
 - 不在 GitHub CI 跑 L3：托管 runner 没有交互桌面，扩展加载不稳定。
+
+## 10. 示例与发布
+
+- 示例动作：`LTools.example.json` 里的「网页标题」= `browser.open`（example.com）+ `ui.toast`（读标题）。
+  第一次运行前先在设置 → 浏览器自动化里启用、安装并加载扩展。
+- 发布：`dotnet publish LTools.csproj -c Release -r win-x64 --self-contained true -o publish`
+  会带上 `LTools.BrowserHost.exe` 与 `browser-extension/`；`PublishBrowserHost` 有断言守着。
+- 测试矩阵：
+  - L1 / L2：`--selftest --filter browser`，CI 门禁。
+  - L3：`tests/BrowserSmoke`，本机 Edge（Chrome 137+ 只支持开发者模式加载）。
+  - L4 / L5：连续 20 次、扩展重载、Host 崩溃恢复、干净用户安装，发布前人工 / 自托管 runner 跑。
+- Firefox 的扩展副本与 Native Host manifest 由安装器生成；没有安装 Firefox 的机器只验 L1，
+  不要把 Firefox 真机用例塞进 CI。

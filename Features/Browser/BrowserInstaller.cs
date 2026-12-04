@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using LTools.Core;
 using Microsoft.Win32;
@@ -37,6 +38,7 @@ internal sealed class BrowserInstaller
         ("brave", @"Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\" + BrowserProtocol.NativeHostName),
         ("vivaldi", @"Software\Vivaldi\NativeMessagingHosts\" + BrowserProtocol.NativeHostName),
         ("chromium", @"Software\Chromium\NativeMessagingHosts\" + BrowserProtocol.NativeHostName),
+        ("firefox", @"Software\Mozilla\NativeMessagingHosts\" + BrowserProtocol.NativeHostName),
     };
 
     private readonly string _dataRoot;
@@ -50,11 +52,14 @@ internal sealed class BrowserInstaller
 
     public string ExtensionDir => Path.Combine(_dataRoot, "browser", "extension");
 
+    public string FirefoxExtensionDir => Path.Combine(_dataRoot, "browser", "extension-firefox");
+
     public BrowserInstallResult Install(bool writeRegistry = true)
     {
         string source = FindExtensionSource()
             ?? throw new InvalidOperationException("发布包里找不到 browser-extension 目录");
         CopyDirectory(source, ExtensionDir);
+        WriteFirefoxExtension(source);
 
         string hostExe = Path.Combine(_appDir, "LTools.BrowserHost.exe");
         var warnings = new List<string>();
@@ -143,6 +148,7 @@ internal sealed class BrowserInstaller
         if (deleteExtension)
         {
             try { Directory.Delete(ExtensionDir, recursive: true); } catch { /* 已被浏览器占用 */ }
+            try { Directory.Delete(FirefoxExtensionDir, recursive: true); } catch { /* 已被浏览器占用 */ }
         }
     }
 
@@ -171,7 +177,10 @@ internal sealed class BrowserInstaller
 
         try
         {
-            Process.Start(new ProcessStartInfo(exe, "chrome://extensions")
+            string target = string.Equals(browser, "firefox", StringComparison.OrdinalIgnoreCase)
+                ? "about:debugging#/runtime/this-firefox"
+                : "chrome://extensions";
+            Process.Start(new ProcessStartInfo(exe, target)
             {
                 UseShellExecute = true,
             });
@@ -199,6 +208,42 @@ internal sealed class BrowserInstaller
         return null;
     }
 
+    private void WriteFirefoxExtension(string source)
+    {
+        CopyDirectory(source, FirefoxExtensionDir);
+        string manifestPath = Path.Combine(FirefoxExtensionDir, "manifest.json");
+
+        JsonObject manifest = JsonNode.Parse(File.ReadAllText(manifestPath)) as JsonObject
+            ?? throw new InvalidOperationException("扩展 manifest.json 不是对象");
+        manifest.Remove("key");
+        manifest["background"] = new JsonObject
+        {
+            ["scripts"] = new JsonArray(JsonValue.Create("background.js")),
+        };
+        manifest["browser_specific_settings"] = new JsonObject
+        {
+            ["gecko"] = new JsonObject
+            {
+                ["id"] = BrowserProtocol.FirefoxExtensionId,
+                ["strict_min_version"] = "128.0",
+            },
+        };
+
+        if (manifest["permissions"] is JsonArray permissions)
+        {
+            for (int i = permissions.Count - 1; i >= 0; i--)
+            {
+                if (permissions[i]?.GetValue<string>() == "identity.email")
+                    permissions.RemoveAt(i);
+            }
+        }
+
+        File.WriteAllText(manifestPath, manifest.ToJsonString(new JsonSerializerOptions
+        {
+            WriteIndented = true,
+        }));
+    }
+
     private void WriteHostConfig()
     {
         Directory.CreateDirectory(_appDir);
@@ -222,8 +267,17 @@ internal sealed class BrowserInstaller
                 ["description"] = "LTools 浏览器桥",
                 ["path"] = hostExe,
                 ["type"] = "stdio",
-                ["allowed_origins"] = new JsonArray(JsonValue.Create(origin)),
             };
+
+            if (browser == "firefox")
+            {
+                node["allowed_extensions"] = new JsonArray(
+                    JsonValue.Create(BrowserProtocol.FirefoxExtensionId));
+            }
+            else
+            {
+                node["allowed_origins"] = new JsonArray(JsonValue.Create(origin));
+            }
 
             string path = Path.Combine(manifestDir, browser + ".json");
             File.WriteAllText(path, node.ToJsonString());
@@ -299,6 +353,11 @@ internal sealed class BrowserInstaller
             {
                 Path.Combine(programFiles, "Vivaldi", "Application", "vivaldi.exe"),
                 Path.Combine(programFilesX86, "Vivaldi", "Application", "vivaldi.exe"),
+            },
+            "firefox" => new[]
+            {
+                Path.Combine(programFiles, "Mozilla Firefox", "firefox.exe"),
+                Path.Combine(programFilesX86, "Mozilla Firefox", "firefox.exe"),
             },
             _ => new[]
             {

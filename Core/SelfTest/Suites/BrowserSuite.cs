@@ -175,6 +175,22 @@ internal static class BrowserSuite
             Check.Equal("chrome-extension://" + BrowserProtocol.ExtensionId + "/",
                 node?["allowed_origins"]?[0]?.GetValue<string>(), "allowed_origins 固定扩展 ID");
 
+            string firefoxManifest = Path.Combine(result.NativeHostDir, "firefox.json");
+            Check.True(File.Exists(firefoxManifest), "写了 Firefox Native Host manifest");
+            JsonNode? firefox = JsonNode.Parse(File.ReadAllText(firefoxManifest));
+            Check.Equal(BrowserProtocol.FirefoxExtensionId,
+                firefox?["allowed_extensions"]?[0]?.GetValue<string>(), "Firefox allowed_extensions");
+            Check.True(firefox?["allowed_origins"] == null, "Firefox manifest 不带 allowed_origins");
+
+            string firefoxExtension = Path.Combine(dataRoot, "browser", "extension-firefox", "manifest.json");
+            Check.True(File.Exists(firefoxExtension), "写了 Firefox 扩展副本");
+            JsonNode? gecko = JsonNode.Parse(File.ReadAllText(firefoxExtension));
+            Check.Equal("background.js",
+                gecko?["background"]?["scripts"]?[0]?.GetValue<string>(), "Firefox 用 background.scripts");
+            Check.Equal(BrowserProtocol.FirefoxExtensionId,
+                gecko?["browser_specific_settings"]?["gecko"]?["id"]?.GetValue<string>(), "Firefox 扩展 ID");
+            Check.True(gecko?["key"] == null, "Firefox manifest 去掉了 Chrome key");
+
             string hostConfig = Path.Combine(appDir, BrowserProtocol.HostConfigFile);
             Check.True(File.Exists(hostConfig), "写了 browser-host.json");
             Check.Equal(Path.GetFullPath(dataRoot),
@@ -306,6 +322,10 @@ internal static class BrowserSuite
                      "browser.getValue", "browser.getAttribute", "browser.getCount", "browser.getHtml",
                      "browser.listTabs", "browser.activateTab", "browser.reload", "browser.back",
                      "browser.newWindow",
+                     "browser.screenshot", "browser.upload", "browser.download",
+                     "browser.getCookies", "browser.setCookie", "browser.deleteCookies",
+                     "browser.pick", "browser.extractList", "browser.fillForm",
+                     "browser.waitResponse",
                  })
         {
             Check.True(StepRegistry.Default.Get(key) != null, "注册了 " + key);

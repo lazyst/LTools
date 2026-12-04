@@ -7,12 +7,18 @@
 ### ✨ 新增
 
 - **浏览器自动化（第一步）**：随包 Chrome / Edge 扩展 + `LTools.BrowserHost.exe` + 本地命名管道，
-  控制用户已登录的浏览器。新增「浏览器」分类与 25 个动作单元：
+  控制用户已登录的浏览器。新增「浏览器」分类与 35 个动作单元：
   `browser.status` / `attach` / `open` / `newWindow` / `click` / `type` / `press` / `hover` / `select` / `check` /
   `focus` / `scroll` / `wait` / `getText` / `getValue` / `getAttribute` / `getCount` / `getHtml` /
-  `listTabs` / `activateTab` / `reload` / `back` / `script` / `closeTab` / `close`。
+  `listTabs` / `activateTab` / `reload` / `back` / `script` / `screenshot` / `upload` / `download` /
+  `getCookies` / `setCookie` / `deleteCookies` / `pick` / `extractList` / `fillForm` / `waitResponse` /
+  `closeTab` / `close`。
   扩展用固定 ID，Native Host 只允许该扩展，管道带 token；`browser/` 数据目录不进备份。
-  设置 →「浏览器自动化」可一键复制扩展、注册 Native Host、打开扩展目录并检测连接。
+  网页截图（视口 / 元素 / 整页拼接）、上传 / 下载、Cookie 读写删、元素拾取、列表提取、批量表单、
+  等网络响应都已接上；Brave / Vivaldi / Chromium / Firefox 注册、同一浏览器多 Profile 区分，
+  右键「复制元素定位器」到剪贴板。
+  设置 →「浏览器自动化」可一键复制扩展、注册 Native Host、打开扩展目录并检测连接；
+  `LTools.example.json` 带一个「网页标题」示例动作。
   测试：`--selftest --filter browser` 与 `tests/BrowserSmoke`（真 Edge / 本地测试站）。
 
 ## [v2.6.28] - 2026-12-04

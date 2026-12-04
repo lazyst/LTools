@@ -68,14 +68,15 @@ internal static class BrowserUnitHelpers
     /// 轮询走 <c>ctx.Wait</c>，停止热键能打断。
     /// </remarks>
     public static JsonNode? CallWithWait(BrowserBridge bridge, string method, JsonObject parameters,
-        int timeoutMs, int intervalMs, StepContext ctx, BrowserLocator locator)
+        int timeoutMs, int intervalMs, StepContext ctx, BrowserLocator locator,
+        int callTimeoutMs = 15_000)
     {
         var watch = Stopwatch.StartNew();
         while (true)
         {
             try
             {
-                return Call(bridge, method, parameters, 15_000, ctx.Token);
+                return Call(bridge, method, parameters, callTimeoutMs, ctx.Token);
             }
             catch (ActionException ex) when (ex.Kind == ActionErrorKind.notFound)
             {

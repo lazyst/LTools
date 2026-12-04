@@ -32,9 +32,11 @@ internal static class Program
     <option value="b">乙</option>
   </select>
   <label><input type="checkbox" id="chk"> 同意</label>
+  <input type="file" id="file">
+  <a id="dl" href="/download.bin" download="ltools-smoke.bin">下载</a>
   <ul>
-    <li class="row">一</li>
-    <li class="row">二</li>
+    <li class="row" data-title="一">一</li>
+    <li class="row" data-title="二">二</li>
   </ul>
   <div style="height:3000px"></div>
   <script>
@@ -105,6 +107,8 @@ internal static class Program
 
         int port = StartSite(out TcpListener listener);
         string url = $"http://127.0.0.1:{port}/basic.html";
+        string uploadFile = Path.Combine(root, "upload.txt");
+        File.WriteAllText(uploadFile, "hello upload", Encoding.UTF8);
 
         var restore = new RegistryRestore();
         Process? chrome = null;
@@ -152,7 +156,7 @@ internal static class Program
                     $"空闲 {idleSeconds} 秒后扩展仍连着 Native Host");
             }
 
-            RunFlow(url);
+            RunFlow(url, Path.Combine(root, "upload.txt"));
         }
         finally
         {
@@ -172,7 +176,7 @@ internal static class Program
         return _failed == 0 ? 0 : 1;
     }
 
-    private static void RunFlow(string url)
+    private static void RunFlow(string url, string uploadFile)
     {
         var happy = new ActionProgram { Name = "browser-smoke-happy" };
 
@@ -327,6 +331,88 @@ internal static class Program
         closeNewWindow.In["tab"] = StepArg.FromVar("newWindowTab");
         closeNewWindow.Out["closed"] = "newWindowClosed";
 
+        Step screenshotVisible = Add(happy, "browser.screenshot");
+        screenshotVisible.In["target"] = StepArg.FromText("visible");
+        screenshotVisible.Out["path"] = "visibleShotPath";
+        screenshotVisible.Out["bytes"] = "visibleShotBytes";
+
+        Step screenshotElement = Add(happy, "browser.screenshot");
+        screenshotElement.In["target"] = StepArg.FromText("element");
+        screenshotElement.In["locator"] = StepArg.FromText("#btn");
+        screenshotElement.Out["path"] = "elementShotPath";
+        screenshotElement.Out["width"] = "elementShotWidth";
+
+        Step screenshotFull = Add(happy, "browser.screenshot");
+        screenshotFull.In["target"] = StepArg.FromText("full");
+        screenshotFull.Out["path"] = "fullShotPath";
+        screenshotFull.Out["height"] = "fullShotHeight";
+
+        Step upload = Add(happy, "browser.upload");
+        upload.In["locator"] = StepArg.FromText("#file");
+        upload.In["paths"] = StepArg.FromText(uploadFile);
+        upload.Out["count"] = "uploadCount";
+        upload.Out["names"] = "uploadNames";
+
+        Step uploadCheck = Add(happy, "browser.script");
+        uploadCheck.In["code"] = StepArg.FromText(
+            "document.getElementById('file').files[0]?.name || ''");
+        uploadCheck.Out["result"] = "uploadName";
+
+        Step extract = Add(happy, "browser.extractList");
+        extract.In["itemLocator"] = StepArg.FromText("css=.row");
+        extract.In["fields"] = StepArg.FromText("{\"text\":\"\",\"title\":\"@data-title\"}");
+        extract.Out["items"] = "extracted";
+        extract.Out["count"] = "extractCount";
+
+        Step fill = Add(happy, "browser.fillForm");
+        fill.In["fields"] = StepArg.FromText("{\"#name\":\"表单\",\"#sel\":\"a\"}");
+        fill.Out["count"] = "fillCount";
+
+        Step fillName = Add(happy, "browser.getValue");
+        fillName.In["locator"] = StepArg.FromText("#name");
+        fillName.Out["value"] = "formName";
+
+        Step setCookie = Add(happy, "browser.setCookie");
+        setCookie.In["name"] = StepArg.FromText("ltools_smoke");
+        setCookie.In["value"] = StepArg.FromText("on");
+        setCookie.In["url"] = StepArg.FromVar("pageUrl");
+
+        Step getCookie = Add(happy, "browser.getCookies");
+        getCookie.In["url"] = StepArg.FromVar("pageUrl");
+        getCookie.Out["count"] = "cookieCount";
+
+        Step deleteCookie = Add(happy, "browser.deleteCookies");
+        deleteCookie.In["name"] = StepArg.FromText("ltools_smoke");
+        deleteCookie.In["url"] = StepArg.FromVar("pageUrl");
+        deleteCookie.Out["removed"] = "cookieRemoved";
+
+        Step cookieGone = Add(happy, "browser.getCookies");
+        cookieGone.In["url"] = StepArg.FromVar("pageUrl");
+        cookieGone.Out["count"] = "cookieCountAfter";
+
+        Step schedulePing = Add(happy, "browser.script");
+        schedulePing.In["code"] = StepArg.FromText(
+            "(() => { setTimeout(() => fetch('/api/ping'), 300); return 'scheduled'; })()");
+
+        Step waitPing = Add(happy, "browser.waitResponse");
+        waitPing.In["urlContains"] = StepArg.FromText("/api/ping");
+        waitPing.In["status"] = StepArg.FromNumber(200);
+        waitPing.Out["url"] = "pingUrl";
+        waitPing.Out["status"] = "pingStatus";
+
+        Step download = Add(happy, "browser.download");
+        download.In["locator"] = StepArg.FromText("#dl");
+        download.Out["path"] = "downloadPath";
+        download.Out["bytes"] = "downloadBytes";
+
+        Step schedulePick = Add(happy, "browser.script");
+        schedulePick.In["code"] = StepArg.FromText(
+            "(() => { setTimeout(() => document.getElementById('btn').click(), 700); return 'scheduled'; })()");
+
+        Step pick = Add(happy, "browser.pick");
+        pick.In["timeoutMs"] = StepArg.FromNumber(8000);
+        pick.Out["locator"] = "pickedLocator";
+
         Step closeTab = Add(happy, "browser.closeTab");
         closeTab.In["tab"] = StepArg.FromVar("tab");
         closeTab.Out["closed"] = "tabClosed";
@@ -375,6 +461,29 @@ internal static class Program
         Check(Num(result.Variables, "newWindowTab") > 0, "newWindow 返回标签页");
         Check(Text(result.Variables, "newWindowUrl").Contains("basic.html"), "newWindow 打开网址");
         Check(Bool(result.Variables, "newWindowClosed"), "新窗口的标签页能关掉");
+        Check(File.Exists(Text(result.Variables, "visibleShotPath")) &&
+              Num(result.Variables, "visibleShotBytes") > 0, "视口截图画出来了");
+        Check(File.Exists(Text(result.Variables, "elementShotPath")) &&
+              Num(result.Variables, "elementShotWidth") > 0, "元素截图裁出来了");
+        Check(File.Exists(Text(result.Variables, "fullShotPath")) &&
+              Num(result.Variables, "fullShotHeight") > 1500, "整页截图拼出来了");
+        Check(Num(result.Variables, "uploadCount") == 1, "upload 写入了文件");
+        Check(Text(result.Variables, "uploadName") == "upload.txt", "页面看到上传文件名");
+        Check(Num(result.Variables, "extractCount") == 2 &&
+              result.Variables.TryGetValue("extracted", out Value? extracted) &&
+              extracted.AsList().Count == 2 &&
+              extracted.AsList()[0].AsObject()["title"].AsText() == "一",
+            "extractList 提取了两行与属性");
+        Check(Num(result.Variables, "fillCount") == 2, "fillForm 填了两个字段");
+        Check(Text(result.Variables, "formName") == "表单", "fillForm 的文本生效");
+        Check(Num(result.Variables, "cookieCount") == 1, "setCookie 后读到一个 Cookie");
+        Check(Bool(result.Variables, "cookieRemoved"), "deleteCookies 删除了 Cookie");
+        Check(Num(result.Variables, "cookieCountAfter") == 0, "删除后读不到 Cookie");
+        Check(Text(result.Variables, "pingUrl").Contains("/api/ping"), "waitResponse 等到地址");
+        Check(Num(result.Variables, "pingStatus") == 200, "waitResponse 等到状态码");
+        Check(File.Exists(Text(result.Variables, "downloadPath")) &&
+              Num(result.Variables, "downloadBytes") == 1024, "download 落盘 1024 字节");
+        Check(Text(result.Variables, "pickedLocator").Contains("btn"), "pick 生成了定位器");
         Check(Bool(result.Variables, "tabClosed"), "closeTab 真的关了标签页");
         Check(Bool(result.Variables, "closed"), "close 断开了会话");
 
@@ -478,11 +587,33 @@ internal static class Program
                         {
                             using NetworkStream stream = client.GetStream();
                             string path = await ReadRequestAsync(stream);
-                            string page = path.Contains("other.html", StringComparison.OrdinalIgnoreCase)
-                                ? OtherHtml
-                                : TestHtml;
-                            byte[] body = Encoding.UTF8.GetBytes(page);
-                            string head = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n" +
+                            byte[] body;
+                            string contentType;
+                            string extra = "";
+
+                            if (path.StartsWith("/download.bin", StringComparison.OrdinalIgnoreCase))
+                            {
+                                body = new byte[1024];
+                                Array.Fill(body, (byte)7);
+                                contentType = "application/octet-stream";
+                                extra = "Content-Disposition: attachment; filename=\"ltools-smoke.bin\"\r\n";
+                            }
+                            else if (path.StartsWith("/api/ping", StringComparison.OrdinalIgnoreCase))
+                            {
+                                body = Encoding.UTF8.GetBytes("{\"ok\":true}");
+                                contentType = "application/json; charset=utf-8";
+                            }
+                            else
+                            {
+                                string page = path.Contains("other.html", StringComparison.OrdinalIgnoreCase)
+                                    ? OtherHtml
+                                    : TestHtml;
+                                body = Encoding.UTF8.GetBytes(page);
+                                contentType = "text/html; charset=utf-8";
+                            }
+
+                            string head = "HTTP/1.1 200 OK\r\nContent-Type: " + contentType + "\r\n" +
+                                          extra +
                                           "Content-Length: " + body.Length + "\r\nConnection: close\r\n\r\n";
                             await stream.WriteAsync(Encoding.ASCII.GetBytes(head));
                             await stream.WriteAsync(body);
@@ -597,6 +728,7 @@ internal static class Program
             ("brave", @"Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\" + BrowserProtocol.NativeHostName),
             ("vivaldi", @"Software\Vivaldi\NativeMessagingHosts\" + BrowserProtocol.NativeHostName),
             ("chromium", @"Software\Chromium\NativeMessagingHosts\" + BrowserProtocol.NativeHostName),
+            ("firefox", @"Software\Mozilla\NativeMessagingHosts\" + BrowserProtocol.NativeHostName),
         };
 
         private readonly Dictionary<string, string?> _previous = new(StringComparer.OrdinalIgnoreCase);

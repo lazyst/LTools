@@ -1,0 +1,287 @@
+using System.IO;
+using System.Text.Json.Nodes;
+using LTools.Core;
+using LTools.Core.Actions;
+using LTools.Features.Browser;
+using OpenCvSharp;
+
+namespace LTools.Features.Units.Browser;
+
+/// <summary>截取网页：当前视口、单个元素或整页（滚动拼接）。</summary>
+public sealed class BrowserScreenshotUnit : IStepUnit
+{
+    private static readonly string[] Targets = { "visible", "element", "full" };
+    private static readonly string[] Formats = { "png", "jpeg" };
+    private const int MaxFullHeight = 20000;
+
+    public UnitSpec Spec { get; } = new()
+    {
+        Key = "browser.screenshot",
+        Name = "网页截图",
+        Category = "浏览器",
+        Icon = "camera",
+        Description = "截当前视口 / 指定元素 / 整页（滚动拼接）；保存为图片并输出路径",
+        Inputs = new[]
+        {
+            BrowserInputs.Session(),
+            new InputSpec("target", "截什么", ValueKind.text, InputEditor.enumList,
+                Default: Value.FromText("visible"), Options: Targets,
+                Labels: new Dictionary<string, string>
+                {
+                    ["visible"] = "当前视口",
+                    ["element"] = "网页元素",
+                    ["full"] = "整页（滚动拼接）",
+                },
+                OptionParams: OptionMap.Of(
+                    ("visible", []),
+                    ("element", ["locator"]),
+                    ("full", []))),
+            new InputSpec("locator", "网页元素", ValueKind.text,
+                Pickers: PickerKind.variable | PickerKind.clear,
+                Description: "target = element 时必填"),
+            new InputSpec("format", "格式", ValueKind.text, InputEditor.enumList,
+                Default: Value.FromText("png"), Options: Formats,
+                Labels: new Dictionary<string, string>
+                {
+                    ["png"] = "PNG",
+                    ["jpeg"] = "JPEG",
+                }),
+            new InputSpec("quality", "JPEG 质量", ValueKind.number, InputEditor.number,
+                Default: Value.FromNumber(90), Advanced: true,
+                Description: "1–100，只对 jpeg 有效"),
+            new InputSpec("outputPath", "保存到", ValueKind.text, InputEditor.text,
+                Description: "留空 = 数据根 browser/shots/；填目录则自动命名，填文件名则直接用它"),
+            BrowserInputs.Timeout(15000),
+        },
+        Outputs = new[]
+        {
+            new OutputSpec("path", "文件路径", ValueKind.text, "shotPath"),
+            new OutputSpec("width", "宽", ValueKind.number),
+            new OutputSpec("height", "高", ValueKind.number),
+            new OutputSpec("bytes", "字节数", ValueKind.number),
+            new OutputSpec("target", "截取方式", ValueKind.text),
+        },
+    };
+
+    public void Execute(StepContext ctx, StepArgs args)
+    {
+        string target = (args.Text("target").Trim().Length == 0 ? "visible" : args.Text("target").Trim())
+            .ToLowerInvariant();
+        if (Array.IndexOf(Targets, target) < 0)
+            throw ActionErrors.Precondition("截图方式只支持 visible / element / full");
+
+        string format = args.Text("format").Trim().ToLowerInvariant() == "jpeg" ? "jpeg" : "png";
+        int quality = Math.Clamp((int)Math.Round(args.Number("quality")), 1, 100);
+        int timeout = BrowserUnitHelpers.Timeout(args, 15000);
+
+        BrowserLocator? locator = null;
+        if (target == "element")
+        {
+            string rawLocator = args.Text("locator").Trim();
+            if (rawLocator.Length == 0)
+                throw ActionErrors.Precondition("截元素时要在「网页元素」里填选择器");
+            locator = BrowserLocator.Parse(rawLocator);
+        }
+
+        BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, timeout);
+        var capture = new JsonObject { ["format"] = format, ["quality"] = quality };
+
+        Mat? image = null;
+        try
+        {
+            if (target == "full")
+            {
+                image = CaptureFull(ctx, bridge, capture, timeout);
+            }
+            else if (target == "element")
+            {
+                image = CaptureElement(ctx, bridge, capture, locator!, timeout);
+            }
+            else
+            {
+                string data = BrowserUnitHelpers.Text(
+                    BrowserUnitHelpers.Call(bridge, "page.capture", capture, 30_000, ctx.Token), "data");
+                image = Decode(data);
+            }
+
+            string path = ResolvePath(args.Text("outputPath"), format);
+            Save(path, image, format, quality);
+            ctx.SetOutput("path", Value.FromText(path));
+            ctx.SetOutput("width", Value.FromNumber(image.Width));
+            ctx.SetOutput("height", Value.FromNumber(image.Height));
+            ctx.SetOutput("bytes", Value.FromNumber(new FileInfo(path).Length));
+            ctx.SetOutput("target", Value.FromText(target));
+        }
+        finally
+        {
+            image?.Dispose();
+        }
+    }
+
+    private static Mat CaptureElement(StepContext ctx, BrowserBridge bridge, JsonObject capture,
+        BrowserLocator locator, int timeout)
+    {
+        BrowserUnitHelpers.CallWithWait(bridge, "element.scroll", new JsonObject
+        {
+            ["locator"] = locator.ToString(),
+            ["to"] = "center",
+        }, timeout, 150, ctx, locator);
+
+        JsonNode? found = BrowserUnitHelpers.CallWithWait(bridge, "element.find", new JsonObject
+        {
+            ["locator"] = locator.ToString(),
+        }, timeout, 150, ctx, locator);
+
+        JsonNode? rect = found?["rect"];
+        JsonNode? metrics = BrowserUnitHelpers.Call(
+            bridge, "page.metrics", new JsonObject(), 15_000, ctx.Token);
+        double dpr = BrowserUnitHelpers.Number(metrics, "dpr");
+        if (dpr <= 0) dpr = 1;
+
+        string data = BrowserUnitHelpers.Text(
+            BrowserUnitHelpers.Call(bridge, "page.capture", capture, 30_000, ctx.Token), "data");
+        Mat full = Decode(data);
+
+        int x = (int)Math.Round(BrowserUnitHelpers.Number(rect, "x") * dpr);
+        int y = (int)Math.Round(BrowserUnitHelpers.Number(rect, "y") * dpr);
+        int width = (int)Math.Round(BrowserUnitHelpers.Number(rect, "width") * dpr);
+        int height = (int)Math.Round(BrowserUnitHelpers.Number(rect, "height") * dpr);
+
+        x = Math.Clamp(x, 0, Math.Max(0, full.Width - 1));
+        y = Math.Clamp(y, 0, Math.Max(0, full.Height - 1));
+        width = Math.Clamp(width, 1, full.Width - x);
+        height = Math.Clamp(height, 1, full.Height - y);
+
+        var cropped = new Mat(full, new Rect(x, y, width, height)).Clone();
+        full.Dispose();
+        return cropped;
+    }
+
+    private static Mat CaptureFull(StepContext ctx, BrowserBridge bridge, JsonObject capture, int timeout)
+    {
+        JsonNode? metrics = BrowserUnitHelpers.Call(
+            bridge, "page.metrics", new JsonObject(), 15_000, ctx.Token);
+        int viewport = (int)Math.Round(BrowserUnitHelpers.Number(metrics, "innerHeight"));
+        int scrollHeight = (int)Math.Round(BrowserUnitHelpers.Number(metrics, "scrollHeight"));
+        double dpr = BrowserUnitHelpers.Number(metrics, "dpr");
+        int originalY = (int)Math.Round(BrowserUnitHelpers.Number(metrics, "scrollY"));
+        if (dpr <= 0) dpr = 1;
+        if (viewport <= 0) throw ActionErrors.Precondition("页面视口高度为 0，无法整页截图");
+        if (scrollHeight > MaxFullHeight)
+            throw ActionErrors.Precondition($"整页高度超过 {MaxFullHeight} CSS 像素，请改用视口 / 元素截图");
+
+        Mat? stitched = null;
+        try
+        {
+            for (int y = 0; y < scrollHeight; y += viewport)
+            {
+                // captureVisibleTab 限 2 次/秒：每次截图前先歇一下，包含上一张视口 / 元素截图。
+                if (!ctx.Wait(1000))
+                    throw new ActionAbortedException("已停止", userCancelled: true);
+
+                // 最后一屏可能滚不到 y（浏览器会夹在底部），只取从 y 开始的那一段，避免重复。
+                int actual = Math.Min(y, Math.Max(0, scrollHeight - viewport));
+                BrowserUnitHelpers.Call(bridge, "page.scrollTo", new JsonObject { ["y"] = actual },
+                    15_000, ctx.Token);
+                if (!ctx.Wait(120))
+                    throw new ActionAbortedException("已停止", userCancelled: true);
+
+                string data = BrowserUnitHelpers.Text(
+                    BrowserUnitHelpers.Call(bridge, "page.capture", capture, 30_000, ctx.Token), "data");
+                Mat frame = Decode(data);
+                try
+                {
+                    int offset = (int)Math.Round((y - actual) * dpr);
+                    int take = (int)Math.Round(Math.Min(viewport, scrollHeight - y) * dpr);
+                    offset = Math.Clamp(offset, 0, Math.Max(0, frame.Height - 1));
+                    take = Math.Clamp(take, 1, frame.Height - offset);
+
+                    using var slice = new Mat(frame, new Rect(0, offset, frame.Width, take));
+                    if (stitched == null)
+                    {
+                        stitched = slice.Clone();
+                    }
+                    else
+                    {
+                        var target = new Mat(stitched.Height + slice.Height, slice.Width, stitched.Type());
+                        using (var top = new Mat(target, new Rect(0, 0, stitched.Width, stitched.Height)))
+                            stitched.CopyTo(top);
+                        using (var bottom = new Mat(target, new Rect(0, stitched.Height, slice.Width, slice.Height)))
+                            slice.CopyTo(bottom);
+                        stitched.Dispose();
+                        stitched = target;
+                    }
+                }
+                finally
+                {
+                    frame.Dispose();
+                }
+            }
+
+            if (stitched == null)
+                throw ActionErrors.Precondition("整页截图没有取到画面");
+
+            int wantedHeight = Math.Clamp((int)Math.Round(scrollHeight * dpr), 1, stitched.Height);
+            if (wantedHeight < stitched.Height)
+            {
+                using var cropped = new Mat(stitched, new Rect(0, 0, stitched.Width, wantedHeight));
+                Mat result = cropped.Clone();
+                stitched.Dispose();
+                return result;
+            }
+
+            return stitched;
+        }
+        finally
+        {
+            try
+            {
+                BrowserUnitHelpers.Call(bridge, "page.scrollTo", new JsonObject { ["y"] = originalY },
+                    5_000, CancellationToken.None);
+            }
+            catch
+            {
+                // 还原滚动位置失败不影响截图结果。
+            }
+        }
+    }
+
+    private static Mat Decode(string base64)
+    {
+        if (string.IsNullOrWhiteSpace(base64))
+            throw ActionErrors.Precondition("截图没有返回数据");
+        byte[] bytes = Convert.FromBase64String(base64);
+        Mat image = Cv2.ImDecode(bytes, ImreadModes.Color);
+        if (image.Empty())
+        {
+            image.Dispose();
+            throw ActionErrors.Precondition("截图数据无法解码");
+        }
+        return image;
+    }
+
+    private static string ResolvePath(string requested, string format)
+    {
+        string extension = format == "jpeg" ? ".jpg" : ".png";
+        string dir = AppPaths.BrowserShotsDir;
+        Directory.CreateDirectory(dir);
+        string defaultName = "shot-" + IdFactory.ShortId() + extension;
+
+        string text = (requested ?? "").Trim();
+        if (text.Length == 0) return Path.Combine(dir, defaultName);
+        if (!Path.HasExtension(text)) return Path.Combine(Path.GetFullPath(text), defaultName);
+
+        string full = Path.GetFullPath(text);
+        string? parent = Path.GetDirectoryName(full);
+        if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
+        return full;
+    }
+
+    private static void Save(string path, Mat image, string format, int quality)
+    {
+        bool ok = format == "jpeg"
+            ? Cv2.ImWrite(path, image, new ImageEncodingParam(ImwriteFlags.JpegQuality, quality))
+            : Cv2.ImWrite(path, image);
+        if (!ok) throw ActionErrors.Precondition("截图写入失败：" + path);
+    }
+}
