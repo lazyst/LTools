@@ -467,6 +467,8 @@ internal static class SuperPanel
         public void Dispose()
         {
             if (!ReferenceEquals(_window, _win)) return;   // 让开期间被关掉了（✕ / 菜单）
+            // 让开期间对话框可能改了面板结构（新建动作 / 删分组）：这里补一次，别把旧磁贴接回来
+            try { _win.RebuildIfStale(); } catch { /* 内容没变 / 已关，按原样显示 */ }
             try { _win.Show(); }
             catch { return; }
             _win.Activate();

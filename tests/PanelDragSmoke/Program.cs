@@ -648,6 +648,34 @@ internal static class Program
             var barAgain = (FrameworkElement?)reopened.FindName("ContextHintBar");
             Check("⑪ 重置后重新打开又能看到", barAgain?.Visibility == Visibility.Visible,
                 barAgain?.Visibility.ToString() ?? "null");
+
+            // ---- ⑫ 新建动作后待命窗口必须重建（Current 引用不变、内容原地变了） ----
+            // 回归 2026-12-05 的 bug：新建组合动作后 tile 不出现，重启才正常。
+            TileGridPanel? gridBefore = FindGrid(reopened);
+            int tilesBefore = gridBefore == null ? -1 : Tiles(gridBefore).Count;
+            group.Actions.Add(ids[0]);   // 同一动作再放一颗磁贴：结构与 tile 数都要跟着变
+            Call(panels, "Save");   // 只动内存内容：引用没换，版本号要换
+            panelType.GetMethod("Adopt", Any)!.Invoke(reopened, new object?[] { fg, 0, 0 });
+            Pump(reopened);
+            TileGridPanel? gridAfter = FindGrid(reopened);
+            Check("⑫ 新建动作后重建磁贴（不用重启）",
+                gridAfter != null && Tiles(gridAfter).Count == tilesBefore + 1,
+                gridAfter == null ? "没找到网格" : $"{tilesBefore} → {Tiles(gridAfter).Count}");
+
+            // ---- ⑬ 换前台程序后「尚未为 X 添加专用设置」要跟着换 ----
+            // 回归 2026-12-05 的 bug：只记启动后第一次唤起的进程，后续不再更新。
+            object fg2 = fgType.GetConstructors(Any)[0].Invoke(new object?[]
+            {
+                IntPtr.Zero, @"C:\smoke\noscene2.exe", "noscene2.exe", "冒烟窗口2", "SmokeWnd2",
+            });
+            panelType.GetMethod("Adopt", Any)!.Invoke(reopened, new object?[] { fg2, 0, 0 });
+            Pump(reopened);
+            var bar2 = (FrameworkElement?)reopened.FindName("ContextHintBar");
+            var text2 = (TextBlock?)reopened.FindName("ContextHintText");
+            Check("⑬ 换程序后提示跟着换", bar2?.Visibility == Visibility.Visible
+                && text2?.Text == "尚未为“noscene2”添加专用设置",
+                text2?.Text ?? "null");
+
             reopened.Close();
             Pump(null, 100);
         }

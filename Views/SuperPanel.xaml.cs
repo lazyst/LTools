@@ -113,6 +113,8 @@ public partial class SuperPanelWindow : Window
     private string? _builtSceneId;
     private bool _builtHint;
     private string _builtQuery = "";
+    private int _builtRevision = -1;
+    private string _builtForeground = "";
     private bool _dirty = true;
 
     internal SuperPanelWindow(ForegroundApp? foreground, int invokeX, int invokeY)
@@ -384,6 +386,8 @@ public partial class SuperPanelWindow : Window
         _builtSceneId = _resolved.Scene?.Id;
         _builtHint = _resolved.ShowHint;
         _builtQuery = SearchBox.Text?.Trim() ?? "";
+        _builtRevision = PanelLibrary.Revision;
+        _builtForeground = ForegroundKey(_foreground);
         _dirty = false;
     }
 
@@ -395,8 +399,19 @@ public partial class SuperPanelWindow : Window
                || !string.Equals(_builtActiveSceneId, cfg.Global.ActiveSceneId, StringComparison.Ordinal)
                || !string.Equals(_builtSceneId, _resolved.Scene?.Id, StringComparison.Ordinal)
                || _builtHint != _resolved.ShowHint
-               || !string.Equals(_builtQuery, SearchBox.Text?.Trim() ?? "", StringComparison.Ordinal);
+               || !string.Equals(_builtQuery, SearchBox.Text?.Trim() ?? "", StringComparison.Ordinal)
+               // 分组里的动作是原地增删的：引用不变、Revision 会变（新建动作后待命窗口必须重建）
+               || _builtRevision != PanelLibrary.Revision
+               // 「尚未为 X 添加专用设置」用的是唤起时的前台进程：换了程序、没换场景也要重写文案
+               || !string.Equals(_builtForeground, ForegroundKey(_foreground), StringComparison.Ordinal);
     }
+
+    private static string ForegroundKey(ForegroundApp? foreground) =>
+        foreground == null
+            ? ""
+            : string.IsNullOrEmpty(foreground.ExePath)
+                ? foreground.ExeName ?? ""
+                : foreground.ExePath;
 
     /// <summary>
     /// 收起并待命：像关窗一样保存偏好、收掉菜单 / 拖放残留，然后只 <c>Hide</c> 不销毁。

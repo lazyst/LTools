@@ -29,6 +29,13 @@ internal static class PanelLibrary
     /// <summary>当前内存配置（永远非 null）。</summary>
     public static PanelConfig Current { get; private set; } = new();
 
+    /// <summary>
+    /// 面板结构的版本号：加载 / 保存时 +1。
+    /// 面板窗口拿它判断「<see cref="Current"/> 引用没变、内容却被原地改了」——新建动作后只
+    /// <see cref="Save"/> 不动引用，只比较引用会让待命窗口一直用旧磁贴（2026-12 用户报）。
+    /// </summary>
+    public static int Revision { get; private set; }
+
     /// <summary>绑定配置路径并加载（启动时由 <see cref="ConfigStore.Initialize"/> 调用）。</summary>
     public static void Initialize(string path)
     {
@@ -62,6 +69,7 @@ internal static class PanelLibrary
         bool created = cfg.Panel == null;
         Current = cfg.Panel ?? CreateDefault();
         Normalize(Current);
+        Revision++;
         if (created && persist) Persist();
     }
 
@@ -296,6 +304,8 @@ internal static class PanelLibrary
 
     private static bool Persist()
     {
+        // 内存里的结构已经改过了，先推进版本号（写盘失败也要让界面看到真实内存态）。
+        Revision++;
         try
         {
             PanelStore.Modify(_path, p => p.Panel = Current);

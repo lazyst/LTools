@@ -36,6 +36,7 @@ internal static class PanelActionOps
 
         group.Actions.Add(dto.Id);
         PanelLibrary.Save();
+        ConfigStore.NotifyChanged();   // 结构变了：设置里的「引用位置 / 面板管理」跟着刷
         return dto;
     }
 
@@ -70,6 +71,7 @@ internal static class PanelActionOps
         dto.Program.Id = dto.Id;
         group.Actions.Add(dto.Id);
         PanelLibrary.Save();
+        ConfigStore.NotifyChanged();   // 与新建组合动作同一条：设置里的引用位置跟着刷
         return dto;
     }
 
