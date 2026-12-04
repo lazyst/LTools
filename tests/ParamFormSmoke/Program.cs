@@ -793,6 +793,19 @@ internal static class Program
             return;
         }
 
+        // 三个导航与工具箱行都不是链接：指针保持箭头；工具箱行必须用专用悬停样式（浅块不靠 Tag）
+        Pump(editor);
+        editor.UpdateLayout();
+        var navItem = (ListBoxItem?)nav.ItemContainerGenerator.ContainerFromIndex(0);
+        Check(navItem != null && navItem.Cursor == System.Windows.Input.Cursors.Arrow,
+            "三个导航悬停时指针保持箭头");
+        var toolbox = (StackPanel?)Field(editor, "Toolbox");
+        object rowStyle = editor.FindResource("ToolboxRowButton");
+        var toolboxRow = toolbox?.Children.OfType<Button>()
+            .FirstOrDefault(b => ReferenceEquals(b.Style, rowStyle));
+        Check(toolboxRow != null && toolboxRow.Cursor == System.Windows.Input.Cursors.Arrow,
+            "工具箱行用 ToolboxRowButton、指针保持箭头");
+
         nav.SelectedIndex = 1;
         editor.UpdateLayout();
 

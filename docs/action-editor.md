@@ -26,6 +26,8 @@
   - 子动作 / 公共子动作列表的选中态画在行卡片上（加深底 + 左侧主色条），持续标出正在编辑的那条；
   - 撤销栈按目标隔离（具体到每条子动作），切走再回来各自保留，别把 A 的撤销套到 B 上；
     动作内子动作的新建 / 删除 / 改 id 进动作的撤销快照。
+  - 悬停：三个导航标签出现 2px 灰下划线（选中是主色下划线，指针保持箭头）；工具箱行 / 子动作行是内缩圆角浅块；
+    中间步骤卡片悬停整卡变 `SurfaceAlt`，选中仍是 `PressedBg` + 主色边 + 左侧主色条。
 - 「改 id…」改的是动作内 slug，`LocalSubActionRename` 同时改 `sub.run` 的 `subAction`、`ui.xaml` 的
   `tickAction` 与 XAML 里所有 `sub:旧id`；只改字面量，变量引用的 id 留到运行期。
 
@@ -36,6 +38,7 @@
 - 搜索：原样子串 **或** 拼音首字母（`jt` → 截图）。`Core/Pinyin.cs` 只收项目里出现过的汉字，多音字按词取值。
   新加单元名字里出现表外字时，冒烟 `[拼音]` 会报出来。
 - 三段顺序：收藏 → 最近使用 → 分类。搜索时只留分类。
+- 行悬停是内缩圆角浅块（`NavHoverBgBrush`），复用 `ToolboxRowButton`；指针保持箭头（点一下是插入步骤，不是链接）。
 - 收藏 / 最近存 `ui.json`（`FavoriteUnits` / `RecentUnits`），进程内静态缓存，只写自己那几个字段。
   「最近」在真正插入步骤时记一次，去重顶前，最多 8 条、显示 6 条。
 - 左缘 34px 分类导航条：**只把分类标题滚到顶部**，不筛选、不切页、不落盘；放不下时自己滚；
@@ -48,7 +51,8 @@
 - 行模型 `StepRow` / `MarkerRow`（否则 / 结束如果 / 结束循环 / elif 也是插入点，带 `Owner` + `Index`）。
 - 折叠是 `_collapsed`（按 `Step` 引用，本次编辑有效，不写 JSON）；折叠块只出一行，步号仍连续。
 - 行内状态是 chip：`StepRowChips.Describe` 唯一来源（跳过 → 失败继续 → `⟳3` → 延迟 → 备注），纯数据不带 Brush。
-- 选中态画在行卡片上（`DataTrigger` 绑定祖先 `ListBoxItem.IsSelected`），不要改全局 `ListItemTemplate`。
+- 悬停 / 选中态都画在行卡片上（`SurfaceAlt` / `PressedBg`，`DataTrigger` 绑定祖先 `ListBoxItem`），
+  不要改全局 `ListItemTemplate`——容器上的高亮会被不透明卡片挡住，还包含行间距。
 - 结构改动前一律 `PushUndo`（步骤树快照，最多 50 步；变量表不进快照）。撤销 / 重做同时恢复步骤 + 变量原文。
 - 多选：`SelectionMode=Extended`；按住已选中行拖动 = 整组移动；`DragRowsFor` 是唯一判定；
   落位统一 `MoveStepsTo`（保持相对顺序、拒绝拖进自己分支、顺序没变不记撤销）。

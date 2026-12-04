@@ -440,7 +440,7 @@ public partial class ActionEditorWindow
 
         var button = new Button
         {
-            Style = (Style)FindResource("BtnGhost"),
+            Style = (Style)FindResource("ToolboxRowButton"),
             Content = content,
             HorizontalContentAlignment = HorizontalAlignment.Left,
             MinHeight = 28,
