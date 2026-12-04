@@ -60,7 +60,8 @@ public sealed class SendKeysUnit : IStepUnit
                 Description: "可多选；短按时整组包住主键，按下 / 抬起时与主键一起按下 / 抬起"),
             new InputSpec("holdMs", "按住时长毫秒", ValueKind.number, InputEditor.number,
                 Default: Value.FromNumber(0), Advanced: true,
-                Description: "短按时按下与抬起之间的间隔；0 = 单批发送（最快最稳）"),
+                Description: "短按时按下与抬起之间的间隔；0 = 单批发送（最快最稳）",
+                SpecialValues: SpecialValueList.Of(("单批发送", "0", "最快最稳"))),
             new InputSpec("repeat", "重复次数", ValueKind.number, InputEditor.number,
                 Default: Value.FromNumber(1), Advanced: true,
                 Description: "只对短按有效；连按方向键这类场景用（更复杂的需求用「重复」步骤）"),
@@ -72,7 +73,8 @@ public sealed class SendKeysUnit : IStepUnit
                 Description: "发送前等多久，给目标窗口切到前台的时间"),
             new InputSpec("target", "目标窗口", ValueKind.text, InputEditor.text,
                 Pickers: PickerKind.variable | PickerKind.window | PickerKind.clear,
-                Description: "可选：窗口标题（包含匹配）。填了就先把它切到前台再按键，用户中途切走也不打偏；留空 = 当前前台"),
+                Description: "可选：窗口标题（包含匹配）。填了就先把它切到前台再按键，用户中途切走也不打偏；留空 = 当前前台",
+                SpecialValues: SpecialValueList.Of(("当前前台窗口", "", null))),
         },
     };
 

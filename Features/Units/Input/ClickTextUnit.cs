@@ -40,7 +40,10 @@ public sealed class ClickTextUnit : IStepUnit
                 Description: "勾上就一直找，直到出现并点中才继续（按停止热键结束）；不勾按下面的等待时间"),
             new InputSpec("timeoutMs", "最多等待毫秒", ValueKind.number, InputEditor.number,
                 Default: Value.FromNumber(0), VisibleWhen: "untilFound == false",
-                Description: "最多等多久（毫秒）：0 = 只找一次；-1 = 一直等到找到（按停止热键结束）；最多 10 分钟"),
+                Description: "最多等多久（毫秒）：0 = 只找一次；-1 = 一直等到找到（按停止热键结束）；最多 10 分钟",
+                SpecialValues: SpecialValueList.Of(
+                    ("只找一次", "0", null),
+                    ("一直等", "-1", "按停止热键结束"))),
             new InputSpec("intervalMs", "轮询间隔毫秒", ValueKind.number, InputEditor.number,
                 Default: Value.FromNumber(300), Advanced: true,
                 Description: "两次识别之间隔多久（50–5000）；OCR 本身耗时远大于它"),

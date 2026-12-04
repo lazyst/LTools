@@ -31,7 +31,8 @@ public sealed class ImagePrintUnit : IStepUnit
                 Description: "每行一个图片路径；也可以传列表变量"),
 
             new InputSpec("printer", "打印机", ValueKind.text,
-                Description: "留空 = 系统默认打印机；填打印机名字"),
+                Description: "留空 = 系统默认打印机；填打印机名字",
+                SpecialValues: SpecialValueList.Of(("系统默认打印机", "", null))),
 
             new InputSpec("copies", "份数", ValueKind.number, InputEditor.number,
                 Default: Value.FromNumber(1), Advanced: true,
@@ -42,7 +43,8 @@ public sealed class ImagePrintUnit : IStepUnit
 
             new InputSpec("marginMm", "页边距（毫米）", ValueKind.number, InputEditor.number,
                 Default: Value.FromNumber(10), Advanced: true,
-                Description: "四边统一页边距；0 = 打印机默认"),
+                Description: "四边统一页边距；0 = 打印机默认",
+                SpecialValues: SpecialValueList.Of(("打印机默认", "0", null))),
         },
         Outputs = new[]
         {

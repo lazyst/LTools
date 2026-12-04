@@ -37,7 +37,8 @@ public sealed class ConfirmUnit : IStepUnit
                 Description: "用 | 分开，第一个是肯定按钮；如「保存|不保存|取消」"),
             new InputSpec("timeoutMs", "超时毫秒", ValueKind.number, InputEditor.number,
                 Default: Value.FromNumber(0), Advanced: true,
-                Description: "0 = 一直等（停止热键可中断）；到点自动关窗并返回 found = false"),
+                Description: "0 = 一直等（停止热键可中断）；到点自动关窗并返回 found = false",
+                SpecialValues: SpecialValueList.Of(("一直等", "0", "按停止热键可中断"))),
         },
         Outputs = new[]
         {

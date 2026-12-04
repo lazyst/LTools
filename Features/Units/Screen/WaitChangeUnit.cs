@@ -44,11 +44,15 @@ public sealed class WaitChangeUnit : IStepUnit
             new InputSpec("rect", "固定区域", ValueKind.text, InputEditor.region),
             new InputSpec("timeoutMs", "最多等", ValueKind.number, InputEditor.number,
                 Default: Value.FromNumber(10_000),
-                Description: "最多等多久（毫秒）：0 = 只比一次；-1 = 一直等到变化（按停止热键结束）；最多 10 分钟"),
+                Description: "最多等多久（毫秒）：0 = 只比一次；-1 = 一直等到变化（按停止热键结束）；最多 10 分钟",
+                SpecialValues: SpecialValueList.Of(
+                    ("只比一次", "0", null),
+                    ("一直等", "-1", "按停止热键结束"))),
             new InputSpec("threshold", "变化超过百分之几", ValueKind.number, InputEditor.number,
                 Default: Value.FromNumber(1),
                 Description: "区域里超过这个比例的像素变了才算「变化」（0 = 任何一点变化就算，噪声也会触发；" +
-                    "整块内容换掉大约是 100）"),
+                    "整块内容换掉大约是 100）",
+                SpecialValues: SpecialValueList.Of(("任何一点变化", "0", "噪声也会触发"))),
             new InputSpec("intervalMs", "检查间隔", ValueKind.number, InputEditor.number,
                 Default: Value.FromNumber(300), Advanced: true,
                 Description: "多久比一次（毫秒），最短 50"),

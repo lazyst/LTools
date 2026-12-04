@@ -60,7 +60,8 @@ public sealed class SendTextUnit : IStepUnit
                 Default: Value.FromNumber(50), Advanced: true),
             new InputSpec("target", "目标窗口", ValueKind.text, InputEditor.text,
                 Pickers: PickerKind.variable | PickerKind.window | PickerKind.clear,
-                Description: "可选：窗口标题（包含匹配）。填了就先把它切到前台再发文本；留空 = 当前前台"),
+                Description: "可选：窗口标题（包含匹配）。填了就先把它切到前台再发文本；留空 = 当前前台",
+                SpecialValues: SpecialValueList.Of(("当前前台窗口", "", null))),
         },
     };
 
@@ -134,7 +135,8 @@ public sealed class ProcessTextUnit : IStepUnit
             new InputSpec("find", "查找", ValueKind.text,
                 Description: "查找 / 替换 / 比较时要比对的内容"),
             new InputSpec("replace", "替换为", ValueKind.text,
-                Description: "替换成什么；留空 = 删掉"),
+                Description: "替换成什么；留空 = 删掉",
+                SpecialValues: SpecialValueList.Of(("删掉（替换为空）", "", null))),
             new InputSpec("separator", "分隔符", ValueKind.text,
                 Pickers: PickerKind.variable | PickerKind.separator | PickerKind.clear,
                 Default: Value.FromText(","),
@@ -143,7 +145,8 @@ public sealed class ProcessTextUnit : IStepUnit
                 Default: Value.FromNumber(0),
                 Description: "从 0 开始数；超过文本长度会报错"),
             new InputSpec("count", "长度", ValueKind.number, InputEditor.number,
-                Description: "取多少个字符；留空或 0 = 一直取到末尾"),
+                Description: "取多少个字符；留空或 0 = 一直取到末尾",
+                SpecialValues: SpecialValueList.Of(("一直取到末尾", "0", null))),
         },
         Outputs = new[]
         {
@@ -277,7 +280,8 @@ public sealed class RegexUnit : IStepUnit
                 Description: "正则表达式（.NET 写法）；写错会直接失败"),
             new InputSpec("group", "分组", ValueKind.number, InputEditor.number,
                 Default: Value.FromNumber(0),
-                Description: "取第几个括号分组；0 = 整个匹配"),
+                Description: "取第几个括号分组；0 = 整个匹配",
+                SpecialValues: SpecialValueList.Of(("整个匹配", "0", null))),
             new InputSpec("ignoreCase", "忽略大小写", ValueKind.@bool, InputEditor.boolean),
         },
         Outputs = new[]

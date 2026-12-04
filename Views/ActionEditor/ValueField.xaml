@@ -60,9 +60,23 @@
             </StackPanel>
         </Border>
 
-        <!-- 状态行：该填什么 / 当前值来自哪里 -->
-        <TextBlock x:Name="StatusText" Grid.Row="2" Style="{StaticResource HintLabel}"
-                   TextWrapping="Wrap" Margin="0,3,0,0"/>
+        <!-- 状态行：特殊值标签 + 该填什么 / 当前值来自哪里 -->
+        <Grid x:Name="StatusRow" Grid.Row="2" Margin="0,3,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Border x:Name="SpecialChip" Grid.Column="0" Visibility="Collapsed"
+                    VerticalAlignment="Top" Margin="0,1,6,0" Padding="5,1"
+                    Background="{StaticResource SurfaceAltBrush}"
+                    BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                    CornerRadius="3">
+                <TextBlock x:Name="SpecialChipText" FontSize="{StaticResource FontSizeHint}"
+                           Foreground="{StaticResource SecondaryTextBrush}"/>
+            </Border>
+            <TextBlock x:Name="StatusText" Grid.Column="1" Style="{StaticResource HintLabel}"
+                       TextWrapping="Wrap"/>
+        </Grid>
 
         <!-- 来源面板：StaysOpen=True 后由 ValueField 自己管关闭（点外部 / 滚动 / 移窗 / 失焦） -->
         <Popup x:Name="Menu" PlacementTarget="{Binding ElementName=SourceButton}"

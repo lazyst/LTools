@@ -41,7 +41,8 @@ public sealed class PythonScriptUnit : IStepUnit
                 Description: "留空 = 自动找 python.exe，其次 py -3；venv / conda 就指向它的 python.exe"),
             new InputSpec("timeoutMs", "超时毫秒", ValueKind.number, InputEditor.number,
                 Default: Value.FromNumber(ScriptHost.DefaultTimeoutMs), Advanced: true,
-                Description: "0 = 不限（按停止热键结束）；最多 1 小时"),
+                Description: "0 = 不限（按停止热键结束）；最多 1 小时",
+                SpecialValues: SpecialValueList.Of(("不限制", "0", "按停止热键结束"))),
         },
         Outputs = ScriptOutputs.Declare(),
     };

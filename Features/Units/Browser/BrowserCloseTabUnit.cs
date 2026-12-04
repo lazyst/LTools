@@ -18,7 +18,8 @@ public sealed class BrowserCloseTabUnit : IStepUnit
         {
             BrowserInputs.Session(),
             new InputSpec("tab", "标签页 id", ValueKind.text,
-                Description: "browser.open 返回的 tab；留空 = 当前活动标签"),
+                Description: "browser.open 返回的 tab；留空 = 当前活动标签",
+                SpecialValues: SpecialValueList.Of(("当前活动标签", "", null))),
             BrowserInputs.Timeout(5000),
         },
         Outputs = new[]

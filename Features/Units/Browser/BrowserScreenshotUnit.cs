@@ -50,7 +50,8 @@ public sealed class BrowserScreenshotUnit : IStepUnit
                 Default: Value.FromNumber(90), Advanced: true,
                 Description: "1–100，只对 jpeg 有效"),
             new InputSpec("outputPath", "保存到", ValueKind.text, InputEditor.text,
-                Description: "留空 = 数据根 browser/shots/；填目录则自动命名，填文件名则直接用它"),
+                Description: "留空 = 数据根 browser/shots/；填目录则自动命名，填文件名则直接用它",
+                SpecialValues: SpecialValueList.Of(("默认目录（自动命名）", "", null))),
             BrowserInputs.Timeout(15000),
         },
         Outputs = new[]

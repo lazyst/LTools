@@ -56,6 +56,7 @@ public partial class ValueField
     private void BuildMenuCore()
     {
         AddVariables();
+        AddSpecialValues();
 
         if (HasSelectionPickers)
         {
@@ -158,6 +159,25 @@ public partial class ValueField
         if (Pickers.HasFlag(PickerKind.control))
             AddItem("▩", "选控件…", "在屏幕上点一个控件，填名称 / AutomationId / 类型 / 窗口类名",
                 "控件 选择器 uia 控件树 automationId", PickControl);
+    }
+
+    /// <summary>
+    /// 参数声明的特殊值（0 = 默认 / -1 = 一直等 / 留空 = 当前标签 …）。
+    /// 选中就是填字面量，和手动输入完全一样；不是第三种取值方式。
+    /// </summary>
+    private void AddSpecialValues()
+    {
+        if (_spec?.SpecialValues is not { Count: > 0 } values) return;
+
+        AddHeader("特殊值");
+        foreach (SpecialValue value in values)
+        {
+            string label = string.IsNullOrWhiteSpace(value.Label) ? value.Value : value.Label;
+            string detail = string.IsNullOrWhiteSpace(value.Label) ? "" : value.Value;
+            if (value.Value.Length == 0) detail = "留空";
+            string search = label + " " + value.Value + " 特殊值 " + (value.Description ?? "");
+            AddItem("◆", label, detail, search, () => SetLiteral(value.Value));
+        }
     }
 
     /// <summary>

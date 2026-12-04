@@ -21,7 +21,8 @@ public sealed class BrowserScrollUnit : IStepUnit
             BrowserInputs.Session(),
             new InputSpec("locator", "网页元素", ValueKind.text,
                 Pickers: PickerKind.variable | PickerKind.browserElement | PickerKind.clear,
-                Description: "留空 = 滚动整个页面；填了 = 把这个元素滚进视口"),
+                Description: "留空 = 滚动整个页面；填了 = 把这个元素滚进视口",
+                SpecialValues: SpecialValueList.Of(("整个页面", "", null))),
             new InputSpec("to", "滚到", ValueKind.text, InputEditor.enumList,
                 Default: Value.FromText("center"), Options: Positions,
                 Labels: new Dictionary<string, string>

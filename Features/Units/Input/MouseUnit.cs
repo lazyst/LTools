@@ -100,17 +100,20 @@ public sealed class MouseUnit : IStepUnit
             new InputSpec("stepMs", "每步间隔毫秒", ValueKind.number, InputEditor.number,
                 VisibleWhen: "gradual == true || operation == 'drag' || operation == 'dragTo'",
                 Default: Value.FromNumber(15), Advanced: true,
-                Description: "每步之间等多久，可被停止热键中断；0 = 尽快发完"),
+                Description: "每步之间等多久，可被停止热键中断；0 = 尽快发完",
+                SpecialValues: SpecialValueList.Of(("尽快发完", "0", null))),
             new InputSpec("wheel", "滚轮格数", ValueKind.number, InputEditor.number,
                 Default: Value.FromNumber(3),
                 Description: "滚动多少格（= 真实滚轮拨几下）；向上 / 向前用「向上滚」、向下 / 向后用「向下滚」"),
             new InputSpec("wheelInterval", "每格间隔毫秒", ValueKind.number, InputEditor.number,
                 Default: Value.FromNumber(20), Advanced: true,
                 Description: "两格之间等多久（0 = 尽快发完）。滚轮按「一格一条消息」发，间隔给目标程序留出处理时间；" +
-                             "某些窗口只滚一格 / 滚动被吃掉 / 走平滑滚动时，调大这个值（一般 20–60）"),
+                             "某些窗口只滚一格 / 滚动被吃掉 / 走平滑滚动时，调大这个值（一般 20–60）",
+                SpecialValues: SpecialValueList.Of(("尽快发完", "0", null))),
             new InputSpec("target", "目标窗口", ValueKind.text, InputEditor.text,
                 Pickers: PickerKind.variable | PickerKind.window | PickerKind.clear,
-                Description: "可选：窗口标题（包含匹配）。填了就先把它切到前台再动鼠标（鼠标本身仍用全局光标）；留空 = 当前前台"),
+                Description: "可选：窗口标题（包含匹配）。填了就先把它切到前台再动鼠标（鼠标本身仍用全局光标）；留空 = 当前前台",
+                SpecialValues: SpecialValueList.Of(("当前前台窗口", "", null))),
         },
         Outputs = new[]
         {

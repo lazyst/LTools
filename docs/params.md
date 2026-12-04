@@ -14,7 +14,7 @@ new InputSpec("timeoutMs", "最多等待", ValueKind.number, InputEditor.number,
 ```
 
 字段：`Key` / `Label` / `Type` / `Editor` / `Required` / `Default` / `VisibleWhen` / `Options` / `Labels` /
-`Raw` / `Description` / `Advanced` / `Pickers` / `OptionParams` / `Language`。
+`Raw` / `Description` / `Advanced` / `Pickers` / `OptionParams` / `Language` / `SpecialValues`。
 
 - `Editor` 决定控件：text / multiline / code / number / boolean / enumList / file / folder / image / key / flags /
   macroData / region / variable …
@@ -22,6 +22,9 @@ new InputSpec("timeoutMs", "最多等待", ValueKind.number, InputEditor.number,
   编辑器按动作单元键推导；JSON / HTML 这类「编辑器是普通多行、内容有语法」的参数才显式写。
 - `Advanced: true` 的参数收进「▸ 高级参数（N）」；**超时这类用户必须看见的不要设 Advanced**。
 - `Description` 是输入框下方的「该填什么」；没写时由 `InputHint` 按类型给默认说明。下拉与开关默认不挂说明。
+- `SpecialValues` 声明会换语义的字面量（`0` = 默认 / `-1` = 一直等 / 留空 = 当前标签 / `*` = 不限）：
+  ▾ 弹层里单独一组「特殊值」，选中就是填这个字面量；当前值精确等于它时状态行前置一个小标签说明含义。
+  按参数声明而不是解析 `Description`——同名参数在不同单元语义不同。文本与数字参数都能声明。
 
 ## 2. 值形态
 
@@ -37,12 +40,13 @@ new InputSpec("timeoutMs", "最多等待", ValueKind.number, InputEditor.number,
 - 输入框永远可见，可直接写字面量 / 变量 / 模板；图片缩略图在下方单独一行，区域不再画胶囊。
 - 多行参数（含列表默认值）用 `SyntaxEditor`：AvalonEdit 按 `Language` 高亮，框内右侧是
   清空 / 格式化 / 在文本窗口中编辑；单行参数仍是主题的 `TextBox`（自带清除 × 与占位文字）。
-- 「▾」打开可搜索弹层：变量（名字 + 类型 + 谁写进来的）、选择文件 / 文件夹 / 图片 / 窗口 / 进程、
-  屏幕区域 / 取点 / 取色 / 屏幕拖动、录制按键、速记分类、时间格式、文件筛选、分隔符、清空。
+- 「▾」打开可搜索弹层：变量（名字 + 类型 + 谁写进来的）、特殊值、选择文件 / 文件夹 / 图片 / 窗口 / 进程、
+  屏幕区域 / 取点 / 取色 / 屏幕拖动、录制按键、速记分类、时间格式、文件筛选、分隔符、清空。搜索同时匹配条目文字与值。
 - 弹层只列这个参数适用的项：`InputSpec.Pickers`（`PickerKind`，flags）声明，未声明按 `InputEditor` 推默认
   （`PickerDefaults.For`）。新增参数只在默认不够时补 `Pickers:`，**别在 UI 里按 key 判断**。
 - 按钮 `Focusable=False`，点它不抢输入框焦点与选区。
 - 状态行只由 `ValueField.StatusText` 决定：该填什么 / 来自变量 X（类型 · 第 2 步写）/ 必填未填 / 这里是文本不是变量。
+  当前字面量正好等于 `SpecialValues` 里的一项时，状态行最前面多一个小标签（如「默认值」「一直等」）。
   所以调用方不要再给 `ValueField` 外套一行 `InputHint`。
 
 ## 4. 可见性

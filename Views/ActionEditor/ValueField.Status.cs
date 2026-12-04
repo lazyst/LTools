@@ -27,6 +27,7 @@ public partial class ValueField
     {
         // 颜色也在这里定：必填红字 / 「写成文本了」红字都要能回到主题的提示色。
         StatusText.ClearValue(TextBlock.ForegroundProperty);
+        UpdateSpecialChip();
 
         if (_missing)
         {
@@ -73,6 +74,29 @@ public partial class ValueField
         StatusText.Text = selected.Length == 0
             ? hint
             : hint.Length == 0 ? selected : selected + " · " + hint;
+    }
+
+    /// <summary>
+    /// 当前值正好等于参数声明的某个特殊值（0 / -1 / 留空）时，在状态行前面标出它的含义。
+    /// 必填还空着 / 绑定了变量时不标：那两种状态说的是别的事，别互相打架。
+    /// </summary>
+    private void UpdateSpecialChip()
+    {
+        SpecialValue? special = null;
+        if (!_missing && _boundVariable == null && _spec?.SpecialValues is { Count: > 0 } values)
+            special = values.FirstOrDefault(v =>
+                string.Equals(v.Value, CurrentText, StringComparison.Ordinal));
+
+        if (special == null)
+        {
+            SpecialChip.Visibility = Visibility.Collapsed;
+            SpecialChip.ToolTip = null;
+            return;
+        }
+
+        SpecialChipText.Text = special.Label;
+        SpecialChip.ToolTip = string.IsNullOrWhiteSpace(special.Description) ? null : special.Description;
+        SpecialChip.Visibility = Visibility.Visible;
     }
 
     /// <summary>

@@ -49,7 +49,10 @@ public sealed class FindTextUnit : IStepUnit
                 Description: "勾上就一直等，直到条件成立才继续（按停止热键结束）；不勾按下面的等待时间"),
             new InputSpec("timeoutMs", "最多等待毫秒", ValueKind.number, InputEditor.number,
                 Default: Value.FromNumber(0), VisibleWhen: "untilFound == false",
-                Description: "最多等多久（毫秒）：0 = 只查一次；-1 = 一直等到条件成立（按停止热键结束）；最多 10 分钟"),
+                Description: "最多等多久（毫秒）：0 = 只查一次；-1 = 一直等到条件成立（按停止热键结束）；最多 10 分钟",
+                SpecialValues: SpecialValueList.Of(
+                    ("只查一次", "0", null),
+                    ("一直等", "-1", "按停止热键结束"))),
             new InputSpec("intervalMs", "轮询间隔毫秒", ValueKind.number, InputEditor.number,
                 Default: Value.FromNumber(300), Advanced: true,
                 Description: "等待期间每隔多久再识别一次（50–5000）"),

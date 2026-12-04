@@ -69,8 +69,9 @@
 - `format.md`：JSON 形状与工作流；`examples.md`：示例；`browser.md`：网页自动化的定位器 / 会话 / 白名单 /
   错误性质 / 真实执行纪律；`ui.md`：`ui.xaml` 用户界面写法与组件目录。
 - `.version`：程序集版本 + 单元数 + `units.md` 哈希。首次启动按内容重写；`Regenerate` 强制恢复；**手改会被恢复**。
-- 详情按需 `units_get`（`optionParams` / `enabledWhen` / `requiresHuman` / `probeable` 来自同一份声明；
-  条件类单元还带 `condition.ops` / `condition.needsRight`）。
+- 详情按需 `units_get`（`optionParams` / `enabledWhen` / `requiresHuman` / `probeable` / `specialValues` 来自同一份声明；
+  条件类单元还带 `condition.ops` / `condition.needsRight`）。`specialValues` 是 `0` / `-1` / 留空这类会换语义的取值，
+  写参数时优先用它们声明的字面量，别自己猜。
 
 ## 5. 草稿
 

@@ -43,7 +43,8 @@ public sealed class HtmlUnit : IStepUnit
             new InputSpec("xpath", "XPath", ValueKind.text, Required: true,
                 Description: "如 //a、//div[@class='item']；语法错才报错，没命中只是 found = false"),
             new InputSpec("attribute", "取属性", ValueKind.text,
-                Description: "填了就取这个属性的值（如 href）；留空 = 取节点文本（自动解 HTML 实体）"),
+                Description: "填了就取这个属性的值（如 href）；留空 = 取节点文本（自动解 HTML 实体）",
+                SpecialValues: SpecialValueList.Of(("节点文本", "", null))),
         },
         Outputs = new[]
         {

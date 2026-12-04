@@ -20,7 +20,8 @@ public sealed class NoteReadUnit : IStepUnit
             new InputSpec("category", "分类", ValueKind.text,
                 Pickers: PickerKind.variable | PickerKind.noteCategory | PickerKind.clear),
             new InputSpec("filter", "关键字", ValueKind.text,
-                Description: "匹配标题或正文（包含即可，忽略大小写）；留空 = 该分类最近修改的一条"),
+                Description: "匹配标题或正文（包含即可，忽略大小写）；留空 = 该分类最近修改的一条",
+                SpecialValues: SpecialValueList.Of(("最近修改的一条", "", null))),
         },
         Outputs = new[]
         {

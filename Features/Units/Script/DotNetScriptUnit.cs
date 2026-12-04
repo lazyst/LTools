@@ -59,7 +59,10 @@ public sealed class DotNetScriptUnit : IStepUnit
                 Description: "留空 = 从 PATH / Program Files 找；需要固定某套 SDK 时再填"),
             new InputSpec("timeoutMs", "超时毫秒", ValueKind.number, InputEditor.number,
                 Default: Value.FromNumber(DefaultTimeoutMs),
-                Description: "默认 5 分钟；0 / -1 = 不限制；超时会杀整棵进程树"),
+                Description: "默认 5 分钟；0 / -1 = 不限制；超时会杀整棵进程树",
+                SpecialValues: SpecialValueList.Of(
+                    ("不限制（0）", "0", null),
+                    ("不限制（-1）", "-1", null))),
         },
         Outputs = new[]
         {

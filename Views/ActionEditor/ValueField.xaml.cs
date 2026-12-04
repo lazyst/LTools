@@ -128,7 +128,7 @@ public partial class ValueField : UserControl
     {
         set
         {
-            StatusText.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
+            StatusRow.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
             Box.ToolTip = value && _spec != null ? InputHint.Of(_spec) : null;
             if (_editor != null)
                 _editor.ToolTip = value && _spec != null ? InputHint.Of(_spec) : null;

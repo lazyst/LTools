@@ -193,7 +193,8 @@ internal static class FlowUnits
     private static InputSpec LoopInterval() =>
         new("intervalMs", "每轮间隔", ValueKind.number, InputEditor.number,
             Default: Value.FromNumber(0),
-            Description: "两轮之间等多少毫秒（0 = 不等）；最后一轮跑完或本轮「跳出循环」之后不再等，停止热键能打断");
+            Description: "两轮之间等多少毫秒（0 = 不等）；最后一轮跑完或本轮「跳出循环」之后不再等，停止热键能打断",
+            SpecialValues: SpecialValueList.Of(("不等", "0", null)));
 
     /// <summary>「每轮间隔」的毫秒数：负数按 0，上限 10 分钟（与「等待」步骤同一口径）。</summary>
     private static int Interval(StepArgs args) =>

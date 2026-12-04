@@ -115,6 +115,7 @@ internal static class Program
         DirtySection();
         ElifSection();
         MouseDragSection();
+        SpecialValuesSection();
     }
 
     /// <summary>
@@ -1136,6 +1137,45 @@ internal static class Program
         }
 
         return null;
+    }
+
+    /// <summary>参数的特殊值：▾ 里成组列出、当前值正好等于它时在状态行标出含义。</summary>
+    private static void SpecialValuesSection()
+    {
+        var field = new ValueField
+        {
+            Spec = new InputSpec("timeoutMs", "最多等待毫秒", ValueKind.number, InputEditor.number,
+                SpecialValues: new[]
+                {
+                    new SpecialValue("默认值", "0", "用单元默认值"),
+                    new SpecialValue("一直等", "-1", "按停止热键结束"),
+                }),
+        };
+        var window = new Window { Content = field, Width = 420, Height = 160 };
+        window.Show();
+        window.UpdateLayout();
+
+        field.LiteralText = "0";
+        var chip = (FrameworkElement?)field.FindName("SpecialChip");
+        var chipText = (TextBlock?)field.FindName("SpecialChipText");
+        Check(chip?.Visibility == Visibility.Visible && chipText?.Text == "默认值",
+            "特殊值 0 标出「默认值」（实际 " + chipText?.Text + "）");
+
+        field.LiteralText = "5000";
+        Check(chip?.Visibility == Visibility.Collapsed, "普通值不显示特殊值标签");
+
+        field.LiteralText = "-1";
+        Check(chip?.Visibility == Visibility.Visible && chipText?.Text == "一直等",
+            "特殊值 -1 标出「一直等」");
+
+        var labels = MenuLabels(field);
+        Check(labels.Contains("默认值") && labels.Contains("一直等"),
+            "▾ 里有「特殊值」一组（实际 " + string.Join(" / ", labels) + "）");
+
+        field.Value = StepArg.FromVar("t");
+        Check(chip?.Visibility == Visibility.Collapsed, "绑定变量时不显示特殊值标签");
+
+        window.Close();
     }
 
     /// <summary>打开值字段的「▾ 来源」、取回条目标题、再关掉（只读，不点任何条目）。</summary>

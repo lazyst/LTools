@@ -26,6 +26,7 @@ internal static class McpSuite
         cases.Add(new("mcp", "前台窗口：零句柄返回空", ForegroundZeroIsNull));
         cases.Add(new("mcp", "HTTP：非法 URL / 头不联网直接拒绝", HttpRejectsInvalid));
         cases.Add(new("mcp", "units_get 暴露 probeable", UnitsGetProbeable));
+        cases.Add(new("mcp", "units_get 暴露 specialValues", UnitsGetSpecialValues));
         cases.Add(new("mcp", "索引 / 条件规格：可试跑与运算符", UnitsListProbeableAndCondition));
         cases.Add(new("mcp", "uia_tree：exe 没命中直接 not_found", UiaExeMissIsNotFound));
         cases.Add(new("mcp", "截图：窗口句柄为 0 报 invalid_window", ScreenshotWindowInvalid));
@@ -182,6 +183,22 @@ internal static class McpSuite
     {
         Check.Equal(true, AiToolHandlers.UnitsGet("data.calc")["probeable"], "data.calc 可以只读执行");
         Check.Equal(false, AiToolHandlers.UnitsGet("app.runCommand")["probeable"], "app.runCommand 不可以");
+    }
+
+    private static void UnitsGetSpecialValues()
+    {
+        var inputs = (List<Dictionary<string, object?>>)AiToolHandlers.UnitsGet("browser.open")["inputs"]!;
+        var timeout = inputs.First(input => (string?)input["key"] == "timeoutMs");
+        var specials = (List<Dictionary<string, object?>>)timeout["specialValues"]!;
+        Check.True(specials.Any(v => (string?)v["value"] == "0" && (string?)v["label"] == "用默认值"),
+            "浏览器超时给出「用默认值」");
+        Check.True(specials.Any(v => (string?)v["value"] == "-1" && (string?)v["label"] == "一直等"),
+            "浏览器超时给出「一直等」");
+
+        var session = inputs.First(input => (string?)input["key"] == "session");
+        var sessionSpecials = (List<Dictionary<string, object?>>)session["specialValues"]!;
+        Check.True(sessionSpecials.Any(v => (string?)v["value"] == "" && (string?)v["label"] == "最近连接的浏览器"),
+            "文本参数也能声明「留空」特殊值");
     }
 
     private static void UnitsListProbeableAndCondition()

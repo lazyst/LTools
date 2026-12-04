@@ -29,13 +29,15 @@ public sealed class WaitKeyUnit : IStepUnit
         {
             new InputSpec("keys", "按键", ValueKind.text, InputEditor.text,
                 Pickers: PickerKind.variable | PickerKind.keys | PickerKind.clear,
-                Description: "留空 = 任意键；写法同「模拟按键」：f2 / ctrl+s / esc / enter"),
+                Description: "留空 = 任意键；写法同「模拟按键」：f2 / ctrl+s / esc / enter",
+                SpecialValues: SpecialValueList.Of(("任意键", "", null))),
             new InputSpec("swallow", "吞掉这个键", ValueKind.@bool, InputEditor.boolean,
                 Default: Value.FromBool(true), Advanced: true,
                 Description: "勾上时目标程序收不到这个键（「按任意键继续」通常是想要的）；不勾则照常传给它"),
             new InputSpec("timeoutMs", "超时毫秒", ValueKind.number, InputEditor.number,
                 Default: Value.FromNumber(0), Advanced: true,
-                Description: "0 = 一直等（按停止热键可中断）；到点没按就返回 found = false"),
+                Description: "0 = 一直等（按停止热键可中断）；到点没按就返回 found = false",
+                SpecialValues: SpecialValueList.Of(("一直等", "0", "按停止热键可中断"))),
         },
         Outputs = new[]
         {

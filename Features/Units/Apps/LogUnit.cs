@@ -44,7 +44,8 @@ public sealed class LogUnit : IStepUnit
             new InputSpec("text", "内容", null, InputEditor.multiline, Required: true,
                 Description: "要记的内容；多行会按续行缩进写入"),
             new InputSpec("source", "来源", ValueKind.text,
-                Description: "行首方括号里的名字；留空用当前动作名"),
+                Description: "行首方括号里的名字；留空用当前动作名",
+                SpecialValues: SpecialValueList.Of(("当前动作名", "", null))),
         },
         Outputs = new[]
         {

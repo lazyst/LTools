@@ -42,7 +42,8 @@ public sealed class ImageComposeUnit : IStepUnit
 
             new InputSpec("columns", "网格列数", ValueKind.number, InputEditor.number,
                 VisibleWhen: "layout == 'grid'",
-                Description: "留空 / 0 = 自动（约为图片数的平方根）"),
+                Description: "留空 / 0 = 自动（约为图片数的平方根）",
+                SpecialValues: SpecialValueList.Of(("自动", "0", "约为图片数的平方根"))),
 
             new InputSpec("gap", "间距", ValueKind.number, InputEditor.number,
                 Default: Value.FromNumber(0), Description: "图片之间留多少像素"),

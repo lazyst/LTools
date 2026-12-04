@@ -54,11 +54,13 @@ public sealed class UserXamlUnit : IStepUnit
                 Description: "wait = 阻塞到关窗；show = 显示后动作继续；close = 只关掉 key 对应的窗口。"),
 
             new InputSpec("key", "窗口键", ValueKind.text,
-                Description: "同一键的窗口只留一扇；留空 = 当前动作 Id。close 模式按它找窗口。"),
+                Description: "同一键的窗口只留一扇；留空 = 当前动作 Id。close 模式按它找窗口。",
+                SpecialValues: SpecialValueList.Of(("当前动作 Id", "", null))),
 
             new InputSpec("tickMs", "定时事件（毫秒）", ValueKind.number, InputEditor.number,
                 Default: Value.FromNumber(0), Advanced: true,
-                Description: "大于 0 时每隔这么久触发一次 tick 事件，交给 tickAction。"),
+                Description: "大于 0 时每隔这么久触发一次 tick 事件，交给 tickAction。",
+                SpecialValues: SpecialValueList.Of(("不触发", "0", null))),
 
             new InputSpec("tickAction", "定时子动作", ValueKind.text, Advanced: true,
                 Description: "tick 事件调用的动作内子动作 slug（可省略 sub: 前缀）。"),

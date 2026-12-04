@@ -320,6 +320,15 @@ internal static partial class AiToolHandlers
                 ["raw"] = input.Raw,
                 ["description"] = input.Description,
                 ["hint"] = InputHint.Of(input),
+                // 特殊值：0 / -1 / 留空这类会换语义的取值，界面下拉与这里同一份声明
+                ["specialValues"] = input.SpecialValues is { Count: > 0 } specials
+                    ? specials.Select(v => new Dictionary<string, object?>
+                    {
+                        ["label"] = v.Label,
+                        ["value"] = v.Value,
+                        ["description"] = v.Description,
+                    }).ToList()
+                    : null,
                 // 选项参数：驱动键本身给出「选项 → 启用了哪些参数」，其余参数给出「我由哪些选项启用」。
                 // 以前这里一个字段都没有，agent 只能猜「单击要不要写 dx」。
                 ["optionParams"] = input.OptionParams is { Count: > 0 }

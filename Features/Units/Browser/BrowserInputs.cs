@@ -9,7 +9,8 @@ internal static class BrowserInputs
     public static InputSpec Session() => new(
         "session", "浏览器会话", ValueKind.text,
         Pickers: PickerKind.variable | PickerKind.clear,
-        Description: "留空 = 最近连接的浏览器；也可以填 browser.status 输出的 session");
+        Description: "留空 = 最近连接的浏览器；也可以填 browser.status 输出的 session",
+        SpecialValues: SpecialValueList.Of(("最近连接的浏览器", "", "留空时用最近一个会话")));
 
     public static InputSpec Locator() => new(
         "locator", "网页元素", ValueKind.text, Required: true,
@@ -19,17 +20,24 @@ internal static class BrowserInputs
     public static InputSpec Index() => new(
         "index", "取第几个", ValueKind.number, InputEditor.number,
         Default: Value.FromNumber(0), Advanced: true,
-        Description: "0 = 用 locator 里的 nth；1 = 第一个");
+        Description: "0 = 用 locator 里的 nth；1 = 第一个",
+        SpecialValues: SpecialValueList.Of(
+            ("用 locator 里的 nth", "0", "不覆盖 locator 末尾的 >> nth"),
+            ("第一个", "1", null)));
 
     public static InputSpec Tab() => new(
         "tab", "标签页 id", ValueKind.text,
         Pickers: PickerKind.variable | PickerKind.clear,
-        Description: "browser.open 返回的 tab；留空 = 当前活动标签");
+        Description: "browser.open 返回的 tab；留空 = 当前活动标签",
+        SpecialValues: SpecialValueList.Of(("当前活动标签", "", null)));
 
     public static InputSpec Timeout(int defaultMs, string label = "最多等待毫秒") => new(
         "timeoutMs", label, ValueKind.number, InputEditor.number,
         Default: Value.FromNumber(defaultMs),
-        Description: "0 = 用单元默认值（元素类用设置里的默认超时）；-1 = 一直等（按停止热键结束）");
+        Description: "0 = 用单元默认值（元素类用设置里的默认超时）；-1 = 一直等（按停止热键结束）",
+        SpecialValues: SpecialValueList.Of(
+            ("用默认值", "0", "元素类用设置里的默认超时"),
+            ("一直等", "-1", "按停止热键结束")));
 
     public static InputSpec Interval() => new(
         "intervalMs", "轮询间隔毫秒", ValueKind.number, InputEditor.number,

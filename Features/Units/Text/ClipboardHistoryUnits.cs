@@ -30,9 +30,11 @@ public sealed class ClipboardHistoryUnit : IStepUnit
                     ("delete", ["id"]))),
             new InputSpec("limit", "最多条数", ValueKind.number, InputEditor.number,
                 Default: Value.FromNumber(25),
-                Description: "系统默认只留 25 条；填 0 = 能读多少读多少"),
+                Description: "系统默认只留 25 条；填 0 = 能读多少读多少",
+                SpecialValues: SpecialValueList.Of(("能读多少读多少", "0", null))),
             new InputSpec("id", "记录 ID", ValueKind.text,
-                Description: "从「记录 ID」输出里挑一条；留空 = 删最新一条"),
+                Description: "从「记录 ID」输出里挑一条；留空 = 删最新一条",
+                SpecialValues: SpecialValueList.Of(("最新一条", "", null))),
         },
         Outputs = new[]
         {

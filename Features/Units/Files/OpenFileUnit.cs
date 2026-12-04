@@ -26,7 +26,8 @@ public sealed class OpenFileUnit : IStepUnit
             new InputSpec("path", "文件", ValueKind.text, InputEditor.file, Required: true,
                 Description: "要打开的文件；可写相对路径（如 resources\\报表.xlsx），或 ${变量}"),
             new InputSpec("workdir", "工作目录", ValueKind.text, InputEditor.folder,
-                Description: "相对路径的解析起点，留空 = LTools 目录。要带命令行参数启动 .exe 请用「启动程序」"),
+                Description: "相对路径的解析起点，留空 = LTools 目录。要带命令行参数启动 .exe 请用「启动程序」",
+                SpecialValues: SpecialValueList.Of(("LTools 目录", "", null))),
         },
         Outputs = new[]
         {

@@ -17,9 +17,11 @@ public sealed class BrowserAttachUnit : IStepUnit
         Inputs = new[]
         {
             new InputSpec("browser", "浏览器", ValueKind.text, InputEditor.text,
-                Description: "chrome / edge / brave / vivaldi / chromium；留空 = 设置里的默认浏览器"),
+                Description: "chrome / edge / brave / vivaldi / chromium；留空 = 设置里的默认浏览器",
+                SpecialValues: SpecialValueList.Of(("设置里的默认浏览器", "", null))),
             new InputSpec("profile", "Profile", ValueKind.text,
-                Description: "扩展握手里的环境名；留空 = 不限"),
+                Description: "扩展握手里的环境名；留空 = 不限",
+                SpecialValues: SpecialValueList.Of(("不限（任意 Profile）", "", null))),
             BrowserInputs.Timeout(5000, "连接超时毫秒"),
         },
         Outputs = new[]

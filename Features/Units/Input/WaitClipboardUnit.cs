@@ -31,7 +31,10 @@ public sealed class WaitClipboardUnit : IStepUnit
         {
             new InputSpec("timeoutMs", "最多等", ValueKind.number, InputEditor.number,
                 Default: Value.FromNumber(10_000),
-                Description: "最多等多久（毫秒）：0 = 只查一次；-1 = 一直等到变化（按停止热键结束）；最多 10 分钟"),
+                Description: "最多等多久（毫秒）：0 = 只查一次；-1 = 一直等到变化（按停止热键结束）；最多 10 分钟",
+                SpecialValues: SpecialValueList.Of(
+                    ("只查一次", "0", null),
+                    ("一直等", "-1", "按停止热键结束"))),
             new InputSpec("intervalMs", "检查间隔", ValueKind.number, InputEditor.number,
                 Default: Value.FromNumber(250), Advanced: true,
                 Description: "多久读一次剪贴板（毫秒），最短 20"),

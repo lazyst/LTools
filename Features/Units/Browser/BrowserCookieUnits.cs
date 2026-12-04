@@ -18,7 +18,8 @@ public sealed class BrowserGetCookiesUnit : IStepUnit
         {
             BrowserInputs.Session(),
             new InputSpec("url", "网址", ValueKind.text, InputEditor.text,
-                Description: "留空 = 当前活动标签的网址"),
+                Description: "留空 = 当前活动标签的网址",
+                SpecialValues: SpecialValueList.Of(("当前活动标签的网址", "", null))),
             BrowserInputs.Timeout(5000),
         },
         Outputs = new[]
@@ -66,7 +67,8 @@ public sealed class BrowserSetCookieUnit : IStepUnit
             new InputSpec("value", "值", ValueKind.text, InputEditor.text,
                 Description: "可以拼变量；注意别把敏感值写进动作注释"),
             new InputSpec("url", "网址", ValueKind.text, InputEditor.text,
-                Description: "留空 = 当前活动标签；设置跨域 Cookie 时必须写"),
+                Description: "留空 = 当前活动标签；设置跨域 Cookie 时必须写",
+                SpecialValues: SpecialValueList.Of(("当前活动标签的网址", "", null))),
             new InputSpec("domain", "域", ValueKind.text, InputEditor.text, Advanced: true),
             new InputSpec("path", "路径", ValueKind.text, InputEditor.text, Advanced: true,
                 Default: Value.FromText("/")),
@@ -83,7 +85,8 @@ public sealed class BrowserSetCookieUnit : IStepUnit
             new InputSpec("httpOnly", "HttpOnly", ValueKind.@bool, InputEditor.boolean, Advanced: true),
             new InputSpec("expirationDays", "有效天数", ValueKind.number, InputEditor.number,
                 Default: Value.FromNumber(0), Advanced: true,
-                Description: "0 = 会话 Cookie"),
+                Description: "0 = 会话 Cookie",
+                SpecialValues: SpecialValueList.Of(("会话 Cookie", "0", "浏览器关闭即失效"))),
             BrowserInputs.Timeout(5000),
         },
         Outputs = new[]
@@ -139,7 +142,8 @@ public sealed class BrowserDeleteCookiesUnit : IStepUnit
             BrowserInputs.Session(),
             new InputSpec("name", "名称", ValueKind.text, InputEditor.text, Required: true),
             new InputSpec("url", "网址", ValueKind.text, InputEditor.text,
-                Description: "留空 = 当前活动标签"),
+                Description: "留空 = 当前活动标签",
+                SpecialValues: SpecialValueList.Of(("当前活动标签", "", null))),
             BrowserInputs.Timeout(5000),
         },
         Outputs = new[]

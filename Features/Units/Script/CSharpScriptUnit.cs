@@ -67,7 +67,10 @@ public sealed class CSharpScriptUnit : IStepUnit
                 Description: "每行一个 DLL 路径（相对动作 files/）；代码里也可以写 #r \"路径\"。不支持 NuGet，需 NuGet 用「C# 文件应用」"),
             new InputSpec("timeoutMs", "超时毫秒", ValueKind.number, InputEditor.number,
                 Default: Value.FromNumber(DefaultTimeoutMs),
-                Description: "0 / -1 = 不限制；其余夹到 1–600000 毫秒。普通权限模式超时会结束脚本进程；继承模式纯 CPU 循环只能靠 vars.CheckStop"),
+                Description: "0 / -1 = 不限制；其余夹到 1–600000 毫秒。普通权限模式超时会结束脚本进程；继承模式纯 CPU 循环只能靠 vars.CheckStop",
+                SpecialValues: SpecialValueList.Of(
+                    ("不限制（0）", "0", null),
+                    ("不限制（-1）", "-1", null))),
         },
         Outputs = new[]
         {

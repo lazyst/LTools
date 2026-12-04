@@ -127,10 +127,28 @@ public sealed record InputSpec(
     bool Advanced = false,
     PickerKind? Pickers = null,
     IReadOnlyDictionary<string, IReadOnlyList<string>>? OptionParams = null,
-    CodeLanguage Language = CodeLanguage.text)
+    CodeLanguage Language = CodeLanguage.text,
+    IReadOnlyList<SpecialValue>? SpecialValues = null)
 {
     /// <summary>这个输入框实际能用的来源（<see cref="Pickers"/> 为空时按编辑器形态推）。</summary>
     public PickerKind PickerSet => Pickers ?? PickerDefaults.For(this);
+}
+
+/// <summary>
+/// 参数的特殊值：下拉里单独一组「特殊值」，选中后填这个字面量；
+/// 当前值正好等于它时，输入框下方标一个标签（如「默认值」「一直等」）。
+/// <see cref="Value"/> 原样写进步骤，空串表示「留空」这种模式。
+/// </summary>
+public sealed record SpecialValue(string Label, string Value, string? Description = null);
+
+/// <summary>
+/// 特殊值声明的简写：<c>SpecialValueList.Of(("默认值", "0", "用单元默认值"), ("一直等", "-1", null))</c>。
+/// </summary>
+internal static class SpecialValueList
+{
+    public static IReadOnlyList<SpecialValue> Of(
+        params (string Label, string Value, string? Description)[] rows) =>
+        rows.Select(row => new SpecialValue(row.Label, row.Value, row.Description)).ToArray();
 }
 
 /// <summary>
