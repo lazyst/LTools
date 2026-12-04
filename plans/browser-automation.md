@@ -57,7 +57,8 @@ LTools.BrowserHost.exe（普通权限，新增，随包）
 
 - `manifest_version: 3`。
 - 固定扩展 ID：`manifest.key` 写 RSA 公钥（DER SPKI 的 base64），保证 Native Host 的 `allowed_origins` 永远匹配。
-- 权限：`tabs`、`scripting`、`storage`、`nativeMessaging`、`cookies`、`downloads`、`contextMenus`（P3）。
+- 权限：`tabs`、`scripting`、`debugger`、`storage`、`nativeMessaging`、`cookies`、`downloads`、`contextMenus`（P3）。
+  `debugger` 只用于真实鼠标键盘与整页截图；Firefox 副本生成时去掉。
 - `host_permissions: ["<all_urls>"]`；设置页提供本地站点白名单，扩展侧按 URL 过滤。
 - `content_scripts`：`<all_urls>`、`document_idle`、`ISOLATED` world；只注入轻量代理，重活按需 `executeScript`。
 - 图标：16 / 32 / 48 / 128。
@@ -397,6 +398,7 @@ GitHub 托管 runner **不跑 L3**：无桌面会话、开发者模式扩展加�
 | **M4 进阶** | 截图、上传、下载、Cookie、pick、extractList、fillForm | 专项用例 + 失败证据检查 |
 | **M5 多浏览器** | Brave/Vivaldi/Firefox、多 Profile、右键菜单 | 浏览器矩阵逐项全绿 |
 | **M6 发布** | 文档、示例动作、知识包、发布包 | 全部门禁 + 发布包实测 |
+| **M7 真实输入** | `chrome.debugger` 真实鼠标键盘、CSS `:hover`、`captureBeyondViewport` 整页截图 | L3 受信任事件 + `:hover` + 整页高度；`synthetic` 回退 |
 
 ## 11. 风险与对策
 

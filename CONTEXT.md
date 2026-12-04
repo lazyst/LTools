@@ -725,7 +725,7 @@ _不要用_：链接、网址、URL
 **浏览器桥**：
 LTools 与浏览器扩展之间的本机链路：命名管道 + `LTools.BrowserHost.exe` + Native Messaging。
 浏览器普通权限，执行器只做客户端。
-_不要用_：浏览器驱动、调试端口、CDP（M1 不用它们）
+_不要用_：浏览器驱动、调试端口
 
 **浏览器会话**：
 LTools 与一个 `LTools.BrowserHost.exe` 的一条连接，按管道名区分；浏览器重启 / 换 profile 不会串。
@@ -739,6 +739,11 @@ _不要用_：选择器（单独说时指 CSS）、表达式、路径
 
 **BrowserHost**：
 随包的普通权限进程，由浏览器通过 Native Messaging 拉起；只做转发、认证与发现文件，不解析业务命令。
+
+**真实输入**：
+通过浏览器调试协议（`chrome.debugger`）发出的鼠标 / 键盘事件；页面看到的事件 `isTrusted = true`，
+能触发 CSS `:hover` 与原生焦点 / 提交。设置里的「输入方式」可选 auto / synthetic / cdp。
+_不要用_：CDP 模拟、原生事件（“原生”会被误读成操作系统级）
 
 **站点白名单**（`AllowedHosts`）：
 允许浏览器动作操作的域名清单，换行分隔；`*.example.com` 含本身与子域，`*` = 不限制。

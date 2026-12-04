@@ -19,13 +19,23 @@ internal static class Program
     private const string TestHtml = """
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><title>LTools 测试站</title></head>
+<head>
+  <meta charset="utf-8"><title>LTools 测试站</title>
+  <style>
+    #hoverbox { width: 80px; height: 24px; background: rgb(255, 0, 0); }
+    #hoverbox:hover { background: rgb(0, 128, 0); }
+  </style>
+</head>
 <body>
   <button id="btn" data-testid="save"
           onclick="document.getElementById('out').textContent='clicked'">保存</button>
+  <div id="hoverbox"></div>
   <div id="out">idle</div>
   <div id="hover">none</div>
   <div id="keys">none</div>
+  <div id="clickTrusted">?</div>
+  <div id="typeTrusted">?</div>
+  <div id="keyTrusted">?</div>
   <input id="name" value="">
   <select id="sel">
     <option value="a">甲</option>
@@ -43,8 +53,15 @@ internal static class Program
     document.getElementById('btn').addEventListener('mouseover', () => {
       document.getElementById('hover').textContent = 'hovered';
     });
+    document.getElementById('btn').addEventListener('click', (event) => {
+      document.getElementById('clickTrusted').textContent = String(event.isTrusted);
+    });
+    document.getElementById('name').addEventListener('input', (event) => {
+      document.getElementById('typeTrusted').textContent = String(event.isTrusted);
+    });
     document.addEventListener('keydown', (event) => {
       document.getElementById('keys').textContent = event.key;
+      document.getElementById('keyTrusted').textContent = String(event.isTrusted);
     });
   </script>
 </body>
@@ -241,6 +258,30 @@ internal static class Program
         hoverText.In["locator"] = StepArg.FromText("#hover");
         hoverText.Out["text"] = "hoverText";
 
+        // CSS :hover 只有真实鼠标事件才会触发；合成事件不会，所以这条能证明走了调试协议。
+        Step hoverBox = Add(happy, "browser.hover");
+        hoverBox.In["locator"] = StepArg.FromText("#hoverbox");
+
+        Step hoverColor = Add(happy, "browser.script");
+        hoverColor.In["code"] = StepArg.FromText(
+            "getComputedStyle(document.getElementById('hoverbox')).backgroundColor");
+        hoverColor.Out["result"] = "hoverColor";
+
+        Step clickTrusted = Add(happy, "browser.script");
+        clickTrusted.In["code"] = StepArg.FromText(
+            "document.getElementById('clickTrusted').textContent");
+        clickTrusted.Out["result"] = "clickTrusted";
+
+        Step typeTrusted = Add(happy, "browser.script");
+        typeTrusted.In["code"] = StepArg.FromText(
+            "document.getElementById('typeTrusted').textContent");
+        typeTrusted.Out["result"] = "typeTrusted";
+
+        Step keyTrusted = Add(happy, "browser.script");
+        keyTrusted.In["code"] = StepArg.FromText(
+            "document.getElementById('keyTrusted').textContent");
+        keyTrusted.Out["result"] = "keyTrusted";
+
         Step selectStep = Add(happy, "browser.select");
         selectStep.In["locator"] = StepArg.FromText("#sel");
         selectStep.In["value"] = StepArg.FromText("b");
@@ -420,7 +461,18 @@ internal static class Program
         Step close = Add(happy, "browser.close");
         close.Out["closed"] = "closed";
 
-        ActionRunResult result = RunAction(happy);
+        // 主流程强制 cdp：任何一处真实输入 / 整页截图退化成合成事件或滚动拼接都会失败，
+        // 这样门禁真的覆盖调试协议，而不是被 auto 的兜底悄悄掩过去。
+        AppState.Browser.InputMode = "cdp";
+        ActionRunResult result;
+        try
+        {
+            result = RunAction(happy);
+        }
+        finally
+        {
+            AppState.Browser.InputMode = "auto";
+        }
 
         Check(result.Ok, "正向流程全部成功：" + result.Error);
         Check(Num(result.Variables, "browserCount") >= 1, "browser.status 至少看到一个扩展");
@@ -441,6 +493,11 @@ internal static class Program
         Check(Text(result.Variables, "pressedKey") == "Enter", "press 带回按键");
         Check(Text(result.Variables, "keyText") == "Enter", "网页收到了 keydown");
         Check(Text(result.Variables, "hoverText") == "hovered", "hover 触发了 mouseover");
+        Check(Text(result.Variables, "hoverColor").Contains("0, 128, 0"),
+            "真实悬停触发了 CSS :hover（实际 " + Text(result.Variables, "hoverColor") + "）");
+        Check(Text(result.Variables, "clickTrusted") == "true", "点击是受信任事件");
+        Check(Text(result.Variables, "typeTrusted") == "true", "输入是受信任事件");
+        Check(Text(result.Variables, "keyTrusted") == "true", "按键是受信任事件");
         Check(Text(result.Variables, "selectValue") == "b", "select 选中了下拉选项");
         Check(Bool(result.Variables, "checkedValue"), "check 勾上了复选框");
         Check(!Bool(result.Variables, "uncheckedValue"), "check 取消了复选框");
@@ -524,6 +581,33 @@ internal static class Program
         finally
         {
             AppState.Browser.AllowedHosts = "*";
+        }
+
+        // 强制合成事件：同一套单元仍要能用，且页面能看出事件不是浏览器原生发出的。
+        AppState.Browser.InputMode = "synthetic";
+        try
+        {
+            var syntheticFlow = new ActionProgram { Name = "browser-smoke-synthetic" };
+            Step openSynthetic = Add(syntheticFlow, "browser.open");
+            openSynthetic.In["url"] = StepArg.FromText(url);
+            openSynthetic.In["newTab"] = StepArg.FromBool(true);
+
+            Step clickSynthetic = Add(syntheticFlow, "browser.click");
+            clickSynthetic.In["locator"] = StepArg.FromText("#btn");
+
+            Step trustedSynthetic = Add(syntheticFlow, "browser.script");
+            trustedSynthetic.In["code"] = StepArg.FromText(
+                "document.getElementById('clickTrusted').textContent");
+            trustedSynthetic.Out["result"] = "syntheticTrusted";
+
+            ActionRunResult syntheticResult = RunAction(syntheticFlow);
+            Check(syntheticResult.Ok, "synthetic 模式仍能点击：" + syntheticResult.Error);
+            Check(Text(syntheticResult.Variables, "syntheticTrusted") == "false",
+                "synthetic 模式的事件不是受信任事件");
+        }
+        finally
+        {
+            AppState.Browser.InputMode = "auto";
         }
     }
 

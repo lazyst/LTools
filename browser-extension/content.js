@@ -5,6 +5,11 @@
   if (globalThis.__ltoolsContentInstalled) return;
   globalThis.__ltoolsContentInstalled = true;
 
+  // 真实输入分两步：prepareType 记住元素，insertText 之后 notifyChange 补 change。
+  // 不重新跑定位器：text= 这类定位器可能在输入后就不再匹配了。
+  const typeTargets = new Map();
+  let typeSeq = 0;
+
   document.addEventListener("contextmenu", (event) => {
     globalThis.__ltoolsContextTarget = event.target;
   }, true);
@@ -451,6 +456,135 @@
     el.dispatchEvent(new MouseEvent("mouseenter", init));
     el.dispatchEvent(new MouseEvent("mousemove", { ...init, bubbles: true }));
     return describe(el, picked.count, picked.index);
+  }
+
+  // ── 真实输入（CDP）用的页面代理 ────────────────────────────────
+  // 只负责「滚动到视口内 + 给出坐标 / 焦点 / 按键描述」；鼠标键盘事件由 background 用调试协议发。
+
+  function rectOf(params) {
+    const picked = pick(parseLocator(params.locator));
+    const el = picked.el;
+    // 悬停不需要元素可点击：禁用按钮也应该能 hover 出提示。
+    if (params.allowDisabled !== true &&
+        (el.disabled || el.getAttribute("aria-disabled") === "true")) {
+      fail("notfound", "元素被禁用，不能点击");
+    }
+    if (!isVisible(el)) fail("notfound", "元素不可见，不能点击");
+
+    // instant：CSS 的 scroll-behavior:smooth 会让 getBoundingClientRect 取到滚动中途的位置。
+    el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+    const rect = el.getBoundingClientRect();
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+
+    if (!(rect.width > 0 && rect.height > 0)) fail("notfound", "元素尺寸为 0，不能点击");
+    if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) {
+      fail("notfound", "元素滚动后仍在视口外，不能发送真实鼠标事件");
+    }
+
+    const hit = document.elementFromPoint(x, y);
+    // 调试协议把事件发给实际命中的元素；命中祖先前，事件不会向下传到目标。
+    if (hit && hit !== el && !el.contains(hit)) {
+      fail("notfound", "元素被其他元素遮挡，不能点击：" + (hit.tagName || "").toLowerCase());
+    }
+
+    const result = describe(el, picked.count, picked.index);
+    result.x = Math.round(x);
+    result.y = Math.round(y);
+    result.inputType = el instanceof HTMLInputElement ? (el.type || "").toLowerCase() : "";
+    result.rect = {
+      x: Math.round(rect.left),
+      y: Math.round(rect.top),
+      width: Math.round(rect.width),
+      height: Math.round(rect.height),
+    };
+    return result;
+  }
+
+  function prepareType(params) {
+    const picked = pick(parseLocator(params.locator));
+    const el = picked.el;
+    if (el instanceof HTMLSelectElement) {
+      fail("precondition", "下拉框请用 browser.select，不要用 browser.type");
+    }
+    if (el instanceof HTMLInputElement && (el.type || "").toLowerCase() === "file") {
+      fail("precondition", "文件输入框请用 browser.upload");
+    }
+    if (!isVisible(el)) fail("notfound", "元素不可见，不能输入");
+
+    el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+    if (el.focus) el.focus();
+
+    const clearFirst = params.clearFirst !== false;
+    // clearFirst 由 background 发 Ctrl+A 全选（number 等不支持 select 的输入框也成立）；
+    // 页面里只负责把光标放到末尾，供「追加」使用。
+    if (!clearFirst) {
+      if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+        const end = (el.value || "").length;
+        try { el.setSelectionRange(end, end); } catch { /* 有些 input 类型不支持选区 */ }
+      } else {
+        const selection = window.getSelection();
+        if (selection) {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          range.collapse(false);
+          selection.removeAllRanges();
+          selection.addRange(range);
+        }
+      }
+    }
+
+    const inputType = el instanceof HTMLInputElement ? (el.type || "text").toLowerCase() : "";
+    const textInput = !(el instanceof HTMLInputElement) ||
+      ["text", "search", "email", "url", "tel", "password", "number"].includes(inputType);
+
+    const token = "t" + (++typeSeq);
+    // 只留最近几十个，防止步骤失败后 Map 一直涨。
+    if (typeTargets.size > 50) typeTargets.delete(typeTargets.keys().next().value);
+    typeTargets.set(token, { el, count: picked.count, index: picked.index });
+
+    return {
+      found: true,
+      count: picked.count,
+      index: picked.index,
+      tag: el.tagName ? el.tagName.toLowerCase() : "",
+      value: el.value !== undefined ? String(el.value) : String(el.textContent || ""),
+      editable: el.isContentEditable || el instanceof HTMLInputElement ||
+        el instanceof HTMLTextAreaElement,
+      textInput,
+      token,
+    };
+  }
+
+  function keyspec(params) {
+    const parsed = parseKey(params.key);
+    const info = keyInfo(parsed);
+    // Shift+字母要按大写上报 / 输入；数字符号（Shift+1 = !）交给页面自己的键盘布局。
+    const key = parsed.shift && /^[a-z]$/i.test(info.key) ? info.key.toUpperCase() : info.key;
+    return {
+      key,
+      code: info.code,
+      keyCode: info.keyCode,
+      ctrl: parsed.ctrl,
+      shift: parsed.shift,
+      alt: parsed.alt,
+      meta: parsed.meta,
+      printable: info.key.length === 1 && !parsed.ctrl && !parsed.meta && !parsed.alt,
+    };
+  }
+
+  // CDP 的 Input.insertText 会派发 input，但不会派发 change；补一个，保持和 browser.type 一致。
+  function notifyChange(params) {
+    let target = params.token ? typeTargets.get(params.token) : null;
+    if (target) typeTargets.delete(params.token);
+
+    if (!target) {
+      const picked = pick(parseLocator(params.locator));
+      target = { el: picked.el, count: picked.count, index: picked.index };
+    }
+
+    target.el.dispatchEvent(new Event("change", { bubbles: true }));
+    return describe(target.el, target.count, target.index);
   }
 
   function select(params) {
@@ -991,6 +1125,10 @@
     "element.type": type,
     "element.press": press,
     "element.hover": hover,
+    "element.rect": rectOf,
+    "element.prepareType": prepareType,
+    "element.keyspec": keyspec,
+    "element.notifyChange": notifyChange,
     "element.select": select,
     "element.check": check,
     "element.focus": focusElement,

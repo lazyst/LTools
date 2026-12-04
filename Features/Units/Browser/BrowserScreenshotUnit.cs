@@ -183,12 +183,25 @@ public sealed class BrowserScreenshotUnit : IStepUnit
             bridge, "page.metrics", new JsonObject(), 15_000, ctx.Token);
         int viewport = (int)Math.Round(BrowserUnitHelpers.Number(metrics, "innerHeight"));
         int scrollHeight = (int)Math.Round(BrowserUnitHelpers.Number(metrics, "scrollHeight"));
+        int scrollWidth = (int)Math.Round(BrowserUnitHelpers.Number(metrics, "scrollWidth"));
         double dpr = BrowserUnitHelpers.Number(metrics, "dpr");
         int originalY = (int)Math.Round(BrowserUnitHelpers.Number(metrics, "scrollY"));
         if (dpr <= 0) dpr = 1;
         if (viewport <= 0) throw ActionErrors.Precondition("页面视口高度为 0，无法整页截图");
         if (scrollHeight > MaxFullHeight)
             throw ActionErrors.Precondition($"整页高度超过 {MaxFullHeight} CSS 像素，请改用视口 / 元素截图");
+
+        if (scrollWidth <= 0)
+            scrollWidth = (int)Math.Round(BrowserUnitHelpers.Number(metrics, "innerWidth"));
+        if (scrollWidth <= 0) scrollWidth = viewport;
+
+        // 优先用调试协议分块截：不滚动页面，也能截到视口外的内容（含整页高度）。
+        // 扩展不支持（Firefox / 开发者工具占用 / 设置成 synthetic）时 available=false，回退滚动拼接。
+        int firstSlice = Math.Min(viewport, scrollHeight);
+        JsonNode? probe = BrowserUnitHelpers.Call(bridge, "page.captureRegion",
+            RegionParams(capture, 0, scrollWidth, firstSlice), 30_000, ctx.Token);
+        if (probe != null && BrowserUnitHelpers.Bool(probe, "available"))
+            return StitchRegions(ctx, bridge, capture, probe, scrollWidth, scrollHeight, viewport);
 
         Mat? stitched = null;
         try
@@ -275,6 +288,75 @@ public sealed class BrowserScreenshotUnit : IStepUnit
                 // 还原滚动位置失败不影响截图结果。
             }
         }
+    }
+
+    /// <summary>把调试协议按块截到的图纵向拼成整页；第一块已经由调用方取到。</summary>
+    private static Mat StitchRegions(StepContext ctx, BrowserBridge bridge, JsonObject capture,
+        JsonNode first, int width, int height, int sliceHeight)
+    {
+        Mat? stitched = null;
+        try
+        {
+            for (int y = 0; y < height; y += sliceHeight)
+            {
+                ctx.EnterIteration();
+                int take = Math.Min(sliceHeight, height - y);
+                JsonNode? piece = y == 0
+                    ? first
+                    : BrowserUnitHelpers.Call(bridge, "page.captureRegion",
+                        RegionParams(capture, y, width, take), 30_000, ctx.Token);
+                if (!BrowserUnitHelpers.Bool(piece, "available"))
+                    throw ActionErrors.Precondition("调试协议截图中途不可用，请检查是否打开了开发者工具");
+
+                Mat frame = Decode(BrowserUnitHelpers.Text(piece, "data"));
+                try
+                {
+                    if (stitched == null)
+                    {
+                        // clip 的坐标是 CSS 像素，输出可能是 dpr 倍；用第一块的宽度反推总像素。
+                        double scale = frame.Width / (double)Math.Max(1, width);
+                        long totalPixels = (long)frame.Width * (long)Math.Ceiling(height * scale);
+                        if (totalPixels > 100_000_000)
+                            throw ActionErrors.Precondition(
+                                $"整页截图约 {totalPixels / 1_000_000} 百万像素，超过 1 亿上限；请改用视口 / 元素截图");
+                        stitched = frame.Clone();
+                    }
+                    else
+                    {
+                        var target = new Mat(stitched.Height + frame.Height, frame.Width, stitched.Type());
+                        using (var top = new Mat(target, new Rect(0, 0, stitched.Width, stitched.Height)))
+                            stitched.CopyTo(top);
+                        using (var bottom = new Mat(target,
+                            new Rect(0, stitched.Height, frame.Width, frame.Height)))
+                            frame.CopyTo(bottom);
+                        stitched.Dispose();
+                        stitched = target;
+                    }
+                }
+                finally
+                {
+                    frame.Dispose();
+                }
+            }
+
+            if (stitched == null) throw ActionErrors.Precondition("整页截图没有取到画面");
+            return stitched;
+        }
+        catch
+        {
+            stitched?.Dispose();
+            throw;
+        }
+    }
+
+    private static JsonObject RegionParams(JsonObject capture, int y, int width, int height)
+    {
+        var region = (JsonObject)capture.DeepClone();
+        region["x"] = 0;
+        region["y"] = y;
+        region["width"] = width;
+        region["height"] = height;
+        return region;
     }
 
     private static Mat Decode(string base64)

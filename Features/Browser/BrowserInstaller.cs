@@ -246,7 +246,9 @@ internal sealed class BrowserInstaller
         {
             for (int i = permissions.Count - 1; i >= 0; i--)
             {
-                if (permissions[i]?.GetValue<string>() == "identity.email")
+                string? permission = permissions[i]?.GetValue<string>();
+                // Firefox 没有 chrome.debugger API；带上未知权限会直接装不上。
+                if (permission is "identity.email" or "debugger")
                     permissions.RemoveAt(i);
             }
         }

@@ -20,6 +20,7 @@ internal static class BrowserSuite
         cases.Add(new SelfTestCase("browser", "帧协议往返与坏帧", FrameRoundTrip));
         cases.Add(new SelfTestCase("browser", "发现文件扫描", RegistryScan));
         cases.Add(new SelfTestCase("browser", "站点白名单归一化", AllowedHostsNormalize));
+        cases.Add(new SelfTestCase("browser", "输入方式归一化", InputModeNormalize));
         cases.Add(new SelfTestCase("browser", "安装器复制扩展与 manifest", InstallerCopy));
         cases.Add(new SelfTestCase("browser", "假 Host：请求 / 超时 / 断线", FakeHost));
         cases.Add(new SelfTestCase("browser", "单元声明与分类顺序", UnitDeclarations));
@@ -178,6 +179,19 @@ internal static class BrowserSuite
         Check.Equal("file:", Settings.NormalizeAllowedHosts("file:"), "file: 单独一项");
     }
 
+    private static bool HasPermission(JsonNode? manifest, string permission) =>
+        manifest?["permissions"] is JsonArray array &&
+        array.Any(item => item?.GetValue<string>() == permission);
+
+    private static void InputModeNormalize()
+    {
+        Check.Equal("auto", Settings.NormalizeInputMode(""), "空 = auto");
+        Check.Equal("auto", Settings.NormalizeInputMode(null), "null = auto");
+        Check.Equal("auto", Settings.NormalizeInputMode("bogus"), "未知值 = auto");
+        Check.Equal("synthetic", Settings.NormalizeInputMode(" SYNTHETIC "), "大小写 / 空白归一");
+        Check.Equal("cdp", Settings.NormalizeInputMode("cdp"), "cdp 原样");
+    }
+
     private static void InstallerCopy()
     {
         string root = TempDir("install");
@@ -186,7 +200,7 @@ internal static class BrowserSuite
         Directory.CreateDirectory(appDir);
         Directory.CreateDirectory(Path.Combine(appDir, BrowserProtocol.ExtensionFolder));
         File.WriteAllText(Path.Combine(appDir, BrowserProtocol.ExtensionFolder, "manifest.json"),
-            "{\"version\":\"1.0.0\"}");
+            "{\"version\":\"1.0.0\",\"permissions\":[\"debugger\",\"identity.email\"]}");
         File.WriteAllText(Path.Combine(appDir, BrowserProtocol.ExtensionFolder, "background.js"), "//");
         File.WriteAllText(Path.Combine(appDir, "LTools.BrowserHost.exe"), "");
 
@@ -225,6 +239,12 @@ internal static class BrowserSuite
             Check.Equal(BrowserProtocol.FirefoxExtensionId,
                 gecko?["browser_specific_settings"]?["gecko"]?["id"]?.GetValue<string>(), "Firefox 扩展 ID");
             Check.True(gecko?["key"] == null, "Firefox manifest 去掉了 Chrome key");
+            Check.True(!HasPermission(gecko, "debugger"), "Firefox manifest 去掉了 debugger");
+            Check.True(!HasPermission(gecko, "identity.email"), "Firefox manifest 去掉了 identity.email");
+
+            JsonNode? chromeCopy = JsonNode.Parse(
+                File.ReadAllText(Path.Combine(result.ExtensionDir, "manifest.json")));
+            Check.True(HasPermission(chromeCopy, "debugger"), "Chrome 扩展带 debugger 权限");
 
             string hostConfig = Path.Combine(appDir, BrowserProtocol.HostConfigFile);
             Check.True(File.Exists(hostConfig), "写了 browser-host.json");

@@ -12,7 +12,7 @@ LTools.BrowserHost.exe（普通权限，随包）
    │  Native Messaging：stdin / stdout，同样的帧格式
    ▼
 browser-extension/（MV3，随包，用户本地加载）
-   │  chrome.tabs / chrome.scripting
+   │  chrome.tabs / chrome.scripting / chrome.debugger
    ▼
 浏览器
 ```
@@ -46,17 +46,17 @@ browser-extension/（MV3，随包，用户本地加载）
 ## 3. 扩展
 
 - `manifest.json`：MV3；`manifest.key` 固定扩展 ID。**改 key 必须同时改 `BrowserProtocol.ExtensionId`**，
-  否则 Native Host 的 `allowed_origins` 全部失效。权限：`tabs`、`scripting`、`storage`、
+  否则 Native Host 的 `allowed_origins` 全部失效。权限：`tabs`、`scripting`、`debugger`、`storage`、
   `nativeMessaging`、`cookies`、`downloads`、`webRequest`、`identity.email`、`contextMenus`。
   Firefox 副本由安装器生成（`background.scripts` + `browser_specific_settings.gecko.id`），
-  去掉 Chrome 的 `key` 与 `identity.email`。
+  去掉 Chrome 的 `key`、`identity.email` 与 `debugger`（Firefox 没有这个 API）。
 - `background.js`：service worker。`connectNative` 长连接，断线 2 秒重连；命令按 `{id, method, params}`
   分发，回复 `{id, ok, result}` / `{id, ok:false, error:{code,message}}`。
 - `content.js`：页面代理。定位、点击、填写、取值。操作同步返回，长等待由 LTools 侧轮询。
 - `popup.html/js`：显示连接状态，给用户确认扩展活着。
 
 命令面（`background.js` 的 `dispatch`）：`ping`、`cancel`、`tabs.list/create/newWindow/activate/close/info`、
-`page.navigate/reload/back/forward/info/capture/metrics/scrollTo`、`script.execute`、
+`page.navigate/reload/back/forward/info/capture/captureRegion/metrics/scrollTo`、`script.execute`、
 `cookies.get/set/delete`、`downloads.click/get`、`network.list/wait`、
 `element.find/click/type/press/hover/select/check/focus/scroll/getText/getHtml/getAttribute/getValue/getCount/upload/uploadBegin/uploadChunk/uploadEnd/uploadAbort/extractList/fillForm/pick/cancel/selector`。
 
@@ -67,6 +67,17 @@ browser-extension/（MV3，随包，用户本地加载）
 - `script.execute` 用 `chrome.scripting.executeScript` + `new Function`；`MAIN` 世界受页面 CSP 限制，
   CSP 拒绝时按 `precondition` 明确报错。默认 `MAIN`，可切 `ISOLATED`。
 - 元素操作走 `content.js`；`chrome://`、扩展页、未授权页面注入失败时按 `precondition` 报错，不猜。
+- **真实输入（调试协议）**：`element.click / hover / press / type` 先 `chrome.debugger.attach` 到当前标签，
+  用 `Input.dispatchMouseEvent` / `Input.dispatchKeyEvent` / `Input.insertText` 发受信任事件，
+  CSS `:hover`、`event.isTrusted`、原生 Tab / Enter 都成立。连接按标签页缓存，空闲 10 秒、
+  标签页关闭或 service worker 休眠时释放；标签页开着开发者工具会 attach 失败，`auto` 模式自动退回合成事件。
+  设置里的 `InputMode` 控制 `auto` / `synthetic` / `cdp`。
+- 真实输入在页面里只做「滚动到视口 + 返回坐标 / 焦点 / 按键描述」，事件由 background 发；
+  可见、尺寸、遮挡检查在 `content.js` 的 `element.rect` 里完成，失败按 `notfound` 报错。
+- 真实点击 `<select>` / `<input type="file">` 会弹系统下拉 / 文件选择框，这两类仍走合成点击；
+  下拉与上传请用 `browser.select` / `browser.upload`。
+- 元素被覆盖层挡住（`pointer-events:none`、自定义控件）时，`auto` 模式会退回合成点击；
+  `cdp` 模式按 `notfound` 失败，不会悄悄换实现。
 
 ## 4. 定位器
 
@@ -126,9 +137,13 @@ css=.row >> nth=2  # 第 2 个，从 1 开始
 
 - `browser.wait` 的六种条件：`exists` / `visible` / `hidden` / `text` / `url` / `count`。
   **超时只把 `done` 置 false，不中断动作**；要按失败处理就在步骤上配「失败时停止 / 重试」。
-- `browser.press` 发的是合成 `KeyboardEvent`：前端框架监听 keydown 能用；依赖浏览器默认行为
-  （输入字符、原生 Tab 焦点链）的只覆盖了 Ctrl/Cmd+A 全选、Tab 切换焦点、Escape 失焦、
-  输入框里 Enter 提交表单。需要真正的原生按键时用 `browser.script` 或后续 CDP 能力。
+- 点击 / 悬停 / 按键 / 输入优先走真实输入（见上）；`InputMode = synthetic` 时退回合成事件，
+  合成按键只覆盖 Ctrl/Cmd+A 全选、Tab 切换焦点、Escape 失焦、输入框里 Enter 提交表单。
+  `cdp` 模式下浏览器不支持 / 开发者工具占用会直接按 `precondition` 失败，不会悄悄换实现。
+- `browser.press` 的 `defaultPrevented` 只在合成事件下有意义；真实输入不回传页面是否拦截。
+- 真实输入要求元素可编辑且是文本类输入（`text` / `search` / `email` / `url` / `tel` / `password` /
+  `number`、`textarea`、contenteditable）；日期 / 颜色 / 单选 / range 等 `auto` 退回原生 setter，
+  `cdp` 模式按 `precondition` 失败。
 - `browser.getHtml` 默认最多 20 万字符、上限 400 万；超过会截断并输出 `truncated = true`。
 - `browser.reload` / `browser.back` 的 `waitLoad` 会等地址变化或页面重新进入 complete，避免把旧页的
   complete 当加载完成。
@@ -156,8 +171,13 @@ css=.row >> nth=2  # 第 2 个，从 1 开始
 | `browser.waitResponse` | 等待网页响应 | `urlContains` / `status` / `tab` / `timeoutMs` | `url` / `status` / `method` / `type` / `elapsedMs` |
 
 - 截图：`visible` 用 `tabs.captureVisibleTab`；`element` 滚动到视口后按 DPR 裁剪；
-  `full` 逐屏滚动拼接，浏览器限制 2 次/秒，所以每帧之间等 1 秒，最多 20000 CSS 像素高。
+  `full` 优先用调试协议 `Page.captureScreenshot` + `captureBeyondViewport` 按块截取，不滚动页面；
+  浏览器不支持（Firefox / 开发者工具占用 / `synthetic`）时退回逐屏滚动拼接。滚动拼接受
+  `captureVisibleTab` 2 次/秒限制，每帧之间等 1 秒；两种方式都限制 20000 CSS 像素高、1 亿像素。
   图存数据根 `browser/shots/`（或参数指定的文件 / 目录）。
+  整页截图只处理窗口滚动：内部滚动容器（`overflow:auto` 的列表）仍只能截到当前可见区域；
+  `position: fixed` 元素在分块边界可能重复出现。调试协议整页截图不滚动页面，依赖滚动懒加载的
+  图片可能没加载；需要时先 `browser.scroll` 到底再截。要完整截取内部容器需要后续做容器级拼接。
 - 上传：分片发送（每片 512 KB，规避 Native Messaging host→扩展 1 MB 单帧上限），
   内容脚本按 `uploadId` 攒起来，最后一次性构造 `DataTransfer` 并派发 `change`；
   不需要调试端口，单次总量限制 48 MB。
@@ -185,7 +205,7 @@ css=.row >> nth=2  # 第 2 个，从 1 开始
    扩展 ID 由 `manifest.key` 固定，升级 LTools 后重新加载扩展即可，不用重新注册 Host。
 
 设置 →「浏览器自动化」页提供：允许动作控制浏览器的开关（`Enabled`）、默认浏览器、默认超时、
-**站点白名单**、**安装 / 修复扩展**、**打开扩展目录**、**打开扩展页**、**重新检测**、**卸载**。
+**输入方式**、**站点白名单**、**安装 / 修复扩展**、**打开扩展目录**、**打开扩展页**、**重新检测**、**卸载**。
 状态会显示扩展副本版本、注册了哪些浏览器、哪些 Host 正在跑；浏览器里加载的扩展版本与随包版本
 不一致时提示「到扩展页点重新加载」。
 `BrowserInstaller` 还提供 `Status()`、`Uninstall()`、`OpenExtensionsPage()` 供其它入口复用。
@@ -214,6 +234,7 @@ css=.row >> nth=2  # 第 2 个，从 1 开始
 | `Enabled` | `false` | 是否允许动作控制浏览器 |
 | `DefaultBrowser` | `auto` | `auto` / `chrome` / `edge` / `brave` / `vivaldi` / `chromium` / `firefox` |
 | `DefaultTimeoutMs` | `5000` | 元素等待的默认超时 |
+| `InputMode` | `auto` | `auto` = 优先真实输入，失败退回合成事件；`synthetic` = 只用合成事件；`cdp` = 只用真实输入 |
 | `AllowedHosts` | `*` | 允许操作的站点：换行分隔，`*.example.com` 含子域，`*` = 不限制；`file:` 需显式写 |
 
 站点白名单由扩展按当前标签 URL 执行（每条命令随 `allowedHosts` 下发）：
@@ -230,10 +251,10 @@ css=.row >> nth=2  # 第 2 个，从 1 开始
   cd tests\BrowserSmoke; dotnet build -v q; dotnet run --no-build
   ```
   临时数据根 + 临时 profile 启动浏览器，本地 `TcpListener` 测试站（不访问外网），
-  用真 `ActionEngine` 跑 P0 + M2 + M4 的 60 条断言：状态 / 连接 / 打开 / 新窗口 / 点击 / 填写 / 按键 /
+  用真 `ActionEngine` 跑 P0 + M2 + M4 + M7 的 69 条断言：状态 / 连接 / 打开 / 新窗口 / 点击 / 填写 / 按键 /
   悬停 / 下拉 / 勾选 / 滚动 / 等待 / 取文本 / 取值 / 取属性 / 计数 / 取 HTML / 标签页 / 刷新 / 后退 /
   截图（视口 / 元素 / 整页）/ 上传 / 下载 / Cookie / 列表提取 / 批量表单 / 等响应 / 拾取元素 / 关标签 / 断开，
-  并验找不到元素时失败性质是 `timeout`。默认用 Edge：
+  并验真实输入的 `isTrusted`、CSS `:hover`、整页高度、`synthetic` 回退，以及找不到元素时失败性质是 `timeout`。默认用 Edge：
   - Chrome 137+ 不再接受 `--load-extension`（开发者模式加载不受影响），冒烟默认 Edge；
     要试 Chrome 传 `chrome` 参数。
   - 会临时写 HKCU 的 Native Messaging 项，结束还原；`keep` 参数保留临时目录与浏览器。

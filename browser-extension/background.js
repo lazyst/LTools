@@ -3,7 +3,7 @@
 // 协议：{ id, method, params } -> { id, ok, result } / { id, ok:false, error:{code,message} }
 
 const NATIVE_HOST = "com.lazyst.ltools.browser";
-const VERSION = "1.2.0";
+const VERSION = "1.3.0";
 
 let port = null;
 let reconnectTimer = null;
@@ -269,6 +269,271 @@ function assertHostAllowed(url, raw) {
   fail("precondition", "站点不在白名单：" + (host || url));
 }
 
+// ── 调试协议（CDP）：真实鼠标 / 键盘 ──────────────────────────────
+// 只有 Chromium 系有 chrome.debugger；Firefox 没有，auto 模式会自动退回合成事件。
+// 连接按标签页缓存：连续动作共用；空闲 10 秒、标签页关闭或 service worker 休眠时释放。
+const cdpTabs = new Set();
+const cdpIdleTimers = new Map();
+const cdpSeq = new Map();
+// 动作结束后释放调试连接，浏览器顶部的「正在调试」提示也跟着消失；
+// 连续动作（间隔小于 10 秒）共用同一条连接，不会反复闪烁。
+const CDP_IDLE_MS = 10000;
+
+function touchCdp(tabId) {
+  const token = (cdpSeq.get(tabId) || 0) + 1;
+  cdpSeq.set(tabId, token);
+
+  const existing = cdpIdleTimers.get(tabId);
+  if (existing) clearTimeout(existing);
+
+  const timer = setTimeout(() => {
+    cdpIdleTimers.delete(tabId);
+    // 期间又有新命令用过这条连接：让新定时器负责释放。
+    if (cdpSeq.get(tabId) !== token || !cdpTabs.has(tabId)) return;
+    cdpTabs.delete(tabId);
+    try {
+      const pending = chrome.debugger.detach({ tabId });
+      if (pending && typeof pending.catch === "function") pending.catch(() => {});
+    } catch { /* 标签页已关 / 已经断开 */ }
+  }, CDP_IDLE_MS);
+  cdpIdleTimers.set(tabId, timer);
+}
+
+function inputModeOf(params) {
+  const mode = String(params && params.inputMode || "auto").toLowerCase();
+  return mode === "synthetic" || mode === "cdp" ? mode : "auto";
+}
+
+async function cdpAttach(tabId) {
+  if (cdpTabs.has(tabId)) return;
+  if (!chrome.debugger || typeof chrome.debugger.attach !== "function") {
+    fail("precondition", "当前浏览器不支持调试协议输入");
+  }
+  try {
+    await chrome.debugger.attach({ tabId }, "1.3");
+  } catch (e) {
+    const message = e?.message || String(e);
+    // service worker 重启后旧的 attach 可能还在；先发一条无害命令探测，
+    // 能通就继续用，避免把「自己的旧连接」当成开发者工具占用。
+    try {
+      await chrome.debugger.sendCommand({ tabId }, "Runtime.evaluate",
+        { expression: "1", returnByValue: true });
+      cdpTabs.add(tabId);
+      touchCdp(tabId);
+      return;
+    } catch { /* 确实被别的调试器占用 */ }
+    fail("precondition", "无法连接调试协议（标签页可能开着开发者工具）：" + message);
+  }
+  cdpTabs.add(tabId);
+  touchCdp(tabId);
+}
+
+async function cdpSend(tabId, method, params) {
+  try {
+    const result = await chrome.debugger.sendCommand({ tabId }, method, params || {});
+    touchCdp(tabId);
+    return result;
+  } catch (e) {
+    fail("precondition", "调试协议命令失败（" + method + "）：" + (e?.message || e));
+  }
+}
+
+try {
+  chrome.debugger.onDetach.addListener((source) => {
+    if (source && source.tabId !== undefined) {
+      cdpTabs.delete(source.tabId);
+      const timer = cdpIdleTimers.get(source.tabId);
+      if (timer) clearTimeout(timer);
+      cdpIdleTimers.delete(source.tabId);
+    }
+  });
+} catch { /* Firefox 没有 debugger API */ }
+
+try {
+  chrome.tabs.onRemoved.addListener((tabId) => {
+    cdpTabs.delete(tabId);
+    const timer = cdpIdleTimers.get(tabId);
+    if (timer) clearTimeout(timer);
+    cdpIdleTimers.delete(tabId);
+  });
+} catch { /* 权限不足时不影响主流程 */ }
+
+function cdpModifiers(spec) {
+  return (spec.alt ? 1 : 0) | (spec.ctrl ? 2 : 0) | (spec.meta ? 4 : 0) | (spec.shift ? 8 : 0);
+}
+
+async function cdpMouse(tabId, type, x, y, extra) {
+  return cdpSend(tabId, "Input.dispatchMouseEvent", { type, x, y, ...extra });
+}
+
+async function cdpKey(tabId, spec) {
+  const modifiers = cdpModifiers(spec);
+  const text = spec.printable ? spec.key : undefined;
+  const common = {
+    key: spec.key,
+    code: spec.code,
+    modifiers,
+    windowsVirtualKeyCode: spec.keyCode,
+    nativeVirtualKeyCode: spec.keyCode,
+  };
+  await cdpSend(tabId, "Input.dispatchKeyEvent", {
+    type: text ? "keyDown" : "rawKeyDown",
+    ...common,
+    text: text || undefined,
+    unmodifiedText: text || undefined,
+  });
+  await cdpSend(tabId, "Input.dispatchKeyEvent", { type: "keyUp", ...common });
+}
+
+// 真实输入：先在页面里滚动 / 聚焦 / 校验，再用调试协议发事件。
+// auto 模式只在「还没发出任何事件」前回退，避免失败重试把点击 / 按键做两遍。
+async function elementClickReal(params) {
+  const tab = await resolveTab(params);
+  const mode = inputModeOf(params);
+  if (mode === "synthetic") return sendToContent(tab.id, "element.click", params);
+
+  let rect;
+  try {
+    rect = await sendToContent(tab.id, "element.rect", params);
+  } catch (e) {
+    // 覆盖层 / pointer-events:none 这类元素真实鼠标点不到，但合成点击仍能命中。
+    if (mode === "cdp" || e.code !== "notfound") throw e;
+    return sendToContent(tab.id, "element.click", params);
+  }
+
+  // 真实点击 <select> / 文件输入框会弹系统下拉 / 文件选择框，挡住后续步骤；
+  // 这两类保持合成点击（下拉用 browser.select，上传用 browser.upload）。
+  if (rect.tag === "select" || (rect.tag === "input" && rect.inputType === "file")) {
+    return sendToContent(tab.id, "element.click", params);
+  }
+
+  try {
+    await cdpAttach(tab.id);
+  } catch (e) {
+    if (mode === "cdp") throw e;
+    return sendToContent(tab.id, "element.click", params);
+  }
+
+  await cdpMouse(tab.id, "mouseMoved", rect.x, rect.y, { button: "none", buttons: 0 });
+  await cdpMouse(tab.id, "mousePressed", rect.x, rect.y,
+    { button: "left", buttons: 1, clickCount: 1 });
+  await cdpMouse(tab.id, "mouseReleased", rect.x, rect.y,
+    { button: "left", buttons: 0, clickCount: 1 });
+  return rect;
+}
+
+async function elementHoverReal(params) {
+  const tab = await resolveTab(params);
+  const mode = inputModeOf(params);
+  if (mode === "synthetic") return sendToContent(tab.id, "element.hover", params);
+
+  let rect;
+  try {
+    rect = await sendToContent(tab.id, "element.rect", { ...params, allowDisabled: true });
+  } catch (e) {
+    if (mode === "cdp" || e.code !== "notfound") throw e;
+    return sendToContent(tab.id, "element.hover", params);
+  }
+
+  try {
+    await cdpAttach(tab.id);
+  } catch (e) {
+    if (mode === "cdp") throw e;
+    return sendToContent(tab.id, "element.hover", params);
+  }
+
+  await cdpMouse(tab.id, "mouseMoved", rect.x, rect.y, { button: "none", buttons: 0 });
+  return rect;
+}
+
+async function elementPressReal(params) {
+  const tab = await resolveTab(params);
+  const mode = inputModeOf(params);
+  if (mode === "synthetic") return sendToContent(tab.id, "element.press", params);
+
+  const spec = await sendToContent(tab.id, "element.keyspec", { key: params.key });
+  let target = null;
+  if (params.locator) {
+    try {
+      target = await sendToContent(tab.id, "element.rect", params);
+      await sendToContent(tab.id, "element.focus", params);
+    } catch (e) {
+      if (mode === "cdp" || e.code !== "notfound") throw e;
+      return sendToContent(tab.id, "element.press", params);
+    }
+  }
+
+  try {
+    await cdpAttach(tab.id);
+  } catch (e) {
+    if (mode === "cdp") throw e;
+    return sendToContent(tab.id, "element.press", params);
+  }
+
+  await cdpKey(tab.id, spec);
+  return {
+    key: spec.key,
+    tag: target ? target.tag : "",
+    // 调试协议不回传页面是否 preventDefault；这个输出只对合成事件有意义。
+    defaultPrevented: false,
+  };
+}
+
+async function elementTypeReal(params) {
+  const tab = await resolveTab(params);
+  const mode = inputModeOf(params);
+  if (mode === "synthetic") return sendToContent(tab.id, "element.type", params);
+
+  const text = params.text === undefined || params.text === null ? "" : String(params.text);
+  const clearFirst = params.clearFirst !== false;
+  let prepared;
+  try {
+    prepared = await sendToContent(tab.id, "element.prepareType", params);
+  } catch (e) {
+    // 真实输入要求元素可见；合成填写不要求，auto 模式保留旧行为。
+    if (mode === "cdp" || e.code !== "notfound") throw e;
+    return sendToContent(tab.id, "element.type", params);
+  }
+
+  // 非可编辑元素 / 日期、颜色、range 等非文本输入，调试协议打不进文字。
+  // auto 退回合成的原生 setter 保持旧行为；cdp 模式明确失败，不悄悄换实现。
+  if (prepared && (prepared.editable === false || prepared.textInput === false)) {
+    if (mode === "cdp") {
+      fail("precondition", prepared.editable === false
+        ? "元素不可编辑，不能输入文字"
+        : "该输入类型不支持真实键盘输入，请把输入方式改成 auto 或 synthetic");
+    }
+    return sendToContent(tab.id, "element.type", params);
+  }
+
+  try {
+    await cdpAttach(tab.id);
+  } catch (e) {
+    if (mode === "cdp") throw e;
+    return sendToContent(tab.id, "element.type", params);
+  }
+
+  if (clearFirst) {
+    // Ctrl+A 对 input / textarea / contenteditable 都成立，比页面里的 select() 可靠。
+    await cdpKey(tab.id,
+      { key: "a", code: "KeyA", keyCode: 65, ctrl: true, printable: false });
+  }
+
+  if (!text) {
+    // 空文本 = 只清空：删掉刚选中的内容。
+    if (clearFirst) {
+      await cdpKey(tab.id,
+        { key: "Backspace", code: "Backspace", keyCode: 8, printable: false });
+    }
+  } else {
+    // insertText 产生受信任的 input 事件，且能一次写入中文 / emoji，不必逐字往返。
+    await cdpSend(tab.id, "Input.insertText", { text });
+  }
+
+  return sendToContent(tab.id, "element.notifyChange",
+    { locator: params.locator, token: prepared ? prepared.token : "" });
+}
+
 // 停止热键 / 超时：让网页里的长操作（目前是元素拾取）立刻收尾。
 async function cancelCommand(params) {
   const entry = running.get(params.id);
@@ -306,7 +571,7 @@ function withTabQueue(tabId, task) {
 const TabScopedMethods = new Set([
   "tabs.activate", "tabs.close", "tabs.info",
   "page.navigate", "page.reload", "page.back", "page.forward", "page.info",
-  "page.capture", "page.metrics", "page.scrollTo",
+  "page.capture", "page.captureRegion", "page.metrics", "page.scrollTo",
   "script.execute", "downloads.click",
   "element.find", "element.click", "element.type", "element.press", "element.hover",
   "element.select", "element.check", "element.focus", "element.scroll",
@@ -387,6 +652,9 @@ async function dispatchInner(method, params) {
     case "page.capture":
       return pageCapture(params);
 
+    case "page.captureRegion":
+      return pageCaptureRegion(params);
+
     case "page.metrics":
       return pageMetrics(params);
 
@@ -405,11 +673,19 @@ async function dispatchInner(method, params) {
     case "network.wait":
       return networkWait(params);
 
-    case "element.find":
     case "element.click":
-    case "element.type":
-    case "element.press":
+      return elementClickReal(params);
+
     case "element.hover":
+      return elementHoverReal(params);
+
+    case "element.press":
+      return elementPressReal(params);
+
+    case "element.type":
+      return elementTypeReal(params);
+
+    case "element.find":
     case "element.select":
     case "element.check":
     case "element.focus":
@@ -799,6 +1075,53 @@ async function pageCapture(params) {
   const fresh = await chrome.tabs.get(tab.id).catch(() => tab);
   assertHostAllowed(fresh.url, params.allowedHosts);
   return { tab: summarize(fresh), format, data: dataUrl.slice(comma + 1) };
+}
+
+// 用调试协议截页面的一块区域：captureBeyondViewport 可以截到滚动条之外，
+// 大图由 LTools 侧分块请求后拼起来，避免单帧过大。不可用时 available=false，让调用方回退。
+async function pageCaptureRegion(params) {
+  const tab = await resolveTab(params);
+  const mode = inputModeOf(params);
+  const format = params.format === "jpeg" ? "jpeg" : "png";
+  const quality = Number.isFinite(Number(params.quality))
+    ? Math.min(100, Math.max(1, Number(params.quality)))
+    : 90;
+  const x = Math.max(0, Math.round(Number(params.x) || 0));
+  const y = Math.max(0, Math.round(Number(params.y) || 0));
+  const width = Math.max(1, Math.round(Number(params.width) || 1));
+  const height = Math.max(1, Math.round(Number(params.height) || 1));
+
+  if (mode === "synthetic") return { available: false };
+
+  try {
+    await cdpAttach(tab.id);
+  } catch (e) {
+    if (mode === "cdp") throw e;
+    return { available: false };
+  }
+
+  let shot;
+  try {
+    shot = await chrome.debugger.sendCommand({ tabId: tab.id }, "Page.captureScreenshot", {
+      format,
+      quality: format === "jpeg" ? quality : undefined,
+      fromSurface: true,
+      captureBeyondViewport: true,
+      clip: { x, y, width, height, scale: 1 },
+    });
+  } catch (e) {
+    if (mode === "cdp") fail("precondition", "调试协议截图失败：" + (e?.message || e));
+    return { available: false };
+  }
+
+  if (!shot || !shot.data) {
+    if (mode === "cdp") fail("precondition", "调试协议截图没有返回数据");
+    return { available: false };
+  }
+
+  const fresh = await chrome.tabs.get(tab.id).catch(() => tab);
+  assertHostAllowed(fresh.url, params.allowedHosts);
+  return { available: true, tab: summarize(fresh), format, data: shot.data };
 }
 
 async function waitDownloadStart(tab, timeoutMs) {

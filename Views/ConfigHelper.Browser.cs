@@ -21,6 +21,13 @@ public partial class ConfigHelperWindow
         ("firefox", "Firefox"),
     };
 
+    private static readonly (string Value, string Label)[] BrowserInputModes =
+    {
+        ("auto", "自动（优先真实输入）"),
+        ("synthetic", "合成事件（不弹调试提示）"),
+        ("cdp", "调试协议（仅真实输入）"),
+    };
+
     private void PopulateBrowser()
     {
         _initializing = true;
@@ -40,6 +47,19 @@ public partial class ConfigHelperWindow
                 .FirstOrDefault(item => string.Equals(item.Tag as string, current,
                     StringComparison.OrdinalIgnoreCase))
                 ?? BrowserDefaultBox.Items[0];
+
+            if (BrowserInputModeBox.Items.Count == 0)
+            {
+                foreach ((string value, string label) in BrowserInputModes)
+                    BrowserInputModeBox.Items.Add(new ComboBoxItem { Content = label, Tag = value });
+            }
+
+            string inputMode = AppState.Browser.InputMode;
+            BrowserInputModeBox.SelectedItem = BrowserInputModeBox.Items
+                .OfType<ComboBoxItem>()
+                .FirstOrDefault(item => string.Equals(item.Tag as string, inputMode,
+                    StringComparison.OrdinalIgnoreCase))
+                ?? BrowserInputModeBox.Items[0];
 
             BrowserTimeoutBox.Text = AppState.Browser.DefaultTimeoutMs.ToString();
             BrowserAllowedHostsBox.Text = AppState.Browser.AllowedHosts;
@@ -64,6 +84,13 @@ public partial class ConfigHelperWindow
         if (_initializing) return;
         if (BrowserDefaultBox.SelectedItem is not ComboBoxItem item) return;
         Settings.SetBrowserDefault(item.Tag as string ?? "auto");
+    }
+
+    private void BrowserInputMode_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_initializing) return;
+        if (BrowserInputModeBox.SelectedItem is not ComboBoxItem item) return;
+        Settings.SetBrowserInputMode(item.Tag as string ?? "auto");
     }
 
     private void BrowserTimeout_LostFocus(object sender, RoutedEventArgs e) => ApplyBrowserTimeout();

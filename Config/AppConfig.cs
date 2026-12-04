@@ -103,6 +103,12 @@ public sealed class BrowserConfig
     /// <summary>网页操作的默认超时（毫秒）。</summary>
     public int DefaultTimeoutMs { get; set; } = 5000;
 
+    /// <summary>
+    /// 输入方式：<c>auto</c> = 先试调试协议（真实鼠标键盘），失败回退合成事件；
+    /// <c>synthetic</c> = 只用合成事件；<c>cdp</c> = 只用调试协议。
+    /// </summary>
+    public string InputMode { get; set; } = "auto";
+
     /// <summary>允许操作的站点（换行分隔，支持 * 通配）；* = 不限制。</summary>
     public string AllowedHosts { get; set; } = "*";
 }

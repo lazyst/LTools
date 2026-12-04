@@ -122,6 +122,28 @@ internal static class Settings
         }));
     }
 
+    /// <summary>改网页输入方式（auto / synthetic / cdp）。</summary>
+    public static void SetBrowserInputMode(string? mode)
+    {
+        string value = NormalizeInputMode(mode);
+        AppState.Browser.InputMode = value;
+        AppLog.Info("Settings", "浏览器输入方式 = " + value);
+        Save(() => SettingsStore.Modify(s =>
+        {
+            s.Browser ??= new BrowserConfig();
+            s.Browser.InputMode = value;
+        }));
+    }
+
+    /// <summary>输入方式只认 auto / synthetic / cdp，其它值（含空）一律变回 auto。</summary>
+    public static string NormalizeInputMode(string? mode) =>
+        (mode ?? "").Trim().ToLowerInvariant() switch
+        {
+            "synthetic" => "synthetic",
+            "cdp" => "cdp",
+            _ => "auto",
+        };
+
     /// <summary>改允许动作操作的站点（换行分隔；<c>*</c> = 不限制）。</summary>
     public static void SetBrowserAllowedHosts(string? text)
     {

@@ -89,11 +89,12 @@ internal sealed class BrowserBridge : IDisposable
     {
         if (!IsAlive) throw new BrowserException("precondition", "浏览器桥已断开");
 
-        // 站点白名单每条命令都带：扩展的 service worker 被回收后不会丢设置。
+        // 站点白名单 / 输入方式每条命令都带：扩展的 service worker 被回收后不会丢设置。
         if (method is not ("auth" or "cancel"))
         {
             parameters ??= new JsonObject();
             parameters["allowedHosts"] = AppState.Browser.AllowedHosts;
+            parameters["inputMode"] = AppState.Browser.InputMode;
         }
 
         int waitMs = timeoutMs <= 0 ? 600_000 : Math.Clamp(timeoutMs, 1, 600_000);
