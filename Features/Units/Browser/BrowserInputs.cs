@@ -21,6 +21,11 @@ internal static class BrowserInputs
         Default: Value.FromNumber(0), Advanced: true,
         Description: "0 = 用 locator 里的 nth；1 = 第一个");
 
+    public static InputSpec Tab() => new(
+        "tab", "标签页 id", ValueKind.text,
+        Pickers: PickerKind.variable | PickerKind.clear,
+        Description: "browser.open 返回的 tab；留空 = 当前活动标签");
+
     public static InputSpec Timeout(int defaultMs, string label = "最多等待毫秒") => new(
         "timeoutMs", label, ValueKind.number, InputEditor.number,
         Default: Value.FromNumber(defaultMs),

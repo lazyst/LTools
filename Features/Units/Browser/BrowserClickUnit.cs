@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text.Json.Nodes;
 using LTools.Core;
 using LTools.Core.Actions;
@@ -44,35 +43,16 @@ public sealed class BrowserClickUnit : IStepUnit
 
         BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, timeout);
         var parameters = new JsonObject { ["locator"] = locator.ToString() };
-        var watch = Stopwatch.StartNew();
 
-        while (true)
-        {
-            try
-            {
-                JsonNode? result = BrowserUnitHelpers.Call(
-                    bridge, "element.click", parameters, 15_000, ctx.Token);
+        JsonNode? result = BrowserUnitHelpers.CallWithWait(
+            bridge, "element.click", parameters, timeout, interval, ctx, locator);
 
-                ctx.SetOutput("found", Value.FromBool(true));
-                ctx.SetOutput("count", Value.FromNumber(BrowserUnitHelpers.Number(result, "count")));
-                ctx.SetOutput("tag", Value.FromText(BrowserUnitHelpers.Text(result, "tag")));
-                ctx.SetOutput("text", Value.FromText(BrowserUnitHelpers.Text(result, "text")));
-                JsonNode? rect = result?["rect"];
-                ctx.SetOutput("x", Value.FromNumber(BrowserUnitHelpers.Number(rect, "x")));
-                ctx.SetOutput("y", Value.FromNumber(BrowserUnitHelpers.Number(rect, "y")));
-                return;
-            }
-            catch (ActionException ex) when (ex.Kind == ActionErrorKind.notFound)
-            {
-                if (timeout == 0) throw;
-
-                if (timeout > 0 && watch.ElapsedMilliseconds >= timeout)
-                    throw ActionErrors.Timeout($"在 {timeout}ms 内没有找到可点击的元素：{locator}");
-
-                ctx.EnterIteration();
-                if (!ctx.Wait(interval))
-                    throw new ActionAbortedException("已停止", userCancelled: true);
-            }
-        }
+        ctx.SetOutput("found", Value.FromBool(true));
+        ctx.SetOutput("count", Value.FromNumber(BrowserUnitHelpers.Number(result, "count")));
+        ctx.SetOutput("tag", Value.FromText(BrowserUnitHelpers.Text(result, "tag")));
+        ctx.SetOutput("text", Value.FromText(BrowserUnitHelpers.Text(result, "text")));
+        JsonNode? rect = result?["rect"];
+        ctx.SetOutput("x", Value.FromNumber(BrowserUnitHelpers.Number(rect, "x")));
+        ctx.SetOutput("y", Value.FromNumber(BrowserUnitHelpers.Number(rect, "y")));
     }
 }

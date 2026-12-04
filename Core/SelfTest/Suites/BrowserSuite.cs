@@ -295,6 +295,10 @@ internal static class BrowserSuite
                  {
                      "browser.status", "browser.attach", "browser.open", "browser.click",
                      "browser.getText", "browser.script", "browser.closeTab", "browser.close",
+                     "browser.type", "browser.press", "browser.hover", "browser.select",
+                     "browser.check", "browser.focus", "browser.scroll", "browser.wait",
+                     "browser.getValue", "browser.getAttribute", "browser.getCount", "browser.getHtml",
+                     "browser.listTabs", "browser.activateTab", "browser.reload", "browser.back",
                  })
         {
             Check.True(StepRegistry.Default.Get(key) != null, "注册了 " + key);
@@ -304,6 +308,10 @@ internal static class BrowserSuite
             "浏览器状态不需要输入");
         Check.True(StepRegistry.Default.Get("browser.click")!.Spec.Inputs
             .Any(input => input.Key == "locator" && input.Required), "点击要求 locator");
+        Check.True(StepRegistry.Default.Get("browser.wait")!.Spec.Inputs
+            .Any(input => input.Key == "condition" && input.Options?.Count == 6), "等待有六种条件");
+        Check.True(StepRegistry.Default.Get("browser.getHtml")!.Spec.Inputs
+            .Any(input => input.Key == "html") == false, "读取 HTML 没有名为 html 的输入");
 
         Check.True(UnitCategories.Rank("浏览器") > UnitCategories.Rank("网络"),
             "浏览器分类排在网络后面");

@@ -155,6 +155,71 @@
     return String(value).replace(/["\\]/g, "\\$&");
   }
 
+  // "Ctrl+Shift+A" / "Enter" → { key, ctrl, alt, shift, meta }
+  function parseKey(raw) {
+    const text = String(raw || "").trim();
+    if (!text) fail("precondition", "按键为空");
+
+    const parts = text.split("+").map((part) => part.trim()).filter(Boolean);
+    if (!parts.length) fail("precondition", "按键为空");
+    const key = parts[parts.length - 1];
+    const modifiers = parts.slice(0, -1).map((part) => part.toLowerCase());
+    const known = new Set(["ctrl", "control", "shift", "alt", "meta", "win"]);
+    for (const modifier of modifiers) {
+      if (!known.has(modifier)) fail("precondition", "不认识的修饰键：" + modifier);
+    }
+
+    return {
+      key,
+      ctrl: modifiers.includes("ctrl") || modifiers.includes("control"),
+      shift: modifiers.includes("shift"),
+      alt: modifiers.includes("alt"),
+      meta: modifiers.includes("meta") || modifiers.includes("win"),
+    };
+  }
+
+  function keyInfo(parsed) {
+    const key = parsed.key;
+    const named = {
+      Enter: { code: "Enter", keyCode: 13 },
+      Tab: { code: "Tab", keyCode: 9 },
+      Escape: { code: "Escape", keyCode: 27 },
+      Esc: { code: "Escape", keyCode: 27 },
+      Backspace: { code: "Backspace", keyCode: 8 },
+      Delete: { code: "Delete", keyCode: 46 },
+      Space: { code: "Space", keyCode: 32 },
+      ArrowUp: { code: "ArrowUp", keyCode: 38 },
+      ArrowDown: { code: "ArrowDown", keyCode: 40 },
+      ArrowLeft: { code: "ArrowLeft", keyCode: 37 },
+      ArrowRight: { code: "ArrowRight", keyCode: 39 },
+      Home: { code: "Home", keyCode: 36 },
+      End: { code: "End", keyCode: 35 },
+      PageUp: { code: "PageUp", keyCode: 33 },
+      PageDown: { code: "PageDown", keyCode: 34 },
+    };
+
+    if (named[key]) return { key: key === "Esc" ? "Escape" : key, ...named[key] };
+    if (key.length === 1) {
+      const upper = key.toUpperCase();
+      const code = /^[a-z]$/i.test(key)
+        ? "Key" + upper
+        : (/^[0-9]$/.test(key) ? "Digit" + key : key);
+      return { key, code, keyCode: upper.charCodeAt(0) };
+    }
+    return { key, code: key, keyCode: 0 };
+  }
+
+  function focusableNext(el, backwards) {
+    const scope = document;
+    const nodes = Array.from(scope.querySelectorAll(
+      'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])'
+    )).filter((node) => !node.disabled && isVisible(node));
+    const index = nodes.indexOf(el);
+    if (index < 0 || nodes.length === 0) return null;
+    const next = (index + (backwards ? nodes.length - 1 : 1)) % nodes.length;
+    return nodes[next];
+  }
+
   function describe(el, count, index) {
     const rect = el.getBoundingClientRect();
     return {
@@ -248,6 +313,182 @@
     return describe(el, picked.count, picked.index);
   }
 
+  function press(params) {
+    const parsed = parseKey(params.key);
+    const info = keyInfo(parsed);
+
+    let el;
+    if (params.locator) {
+      el = pick(parseLocator(params.locator)).el;
+      if (el.focus) el.focus();
+    } else {
+      el = document.activeElement || document.body;
+    }
+
+    const init = {
+      bubbles: true,
+      cancelable: true,
+      key: info.key,
+      code: info.code,
+      keyCode: info.keyCode,
+      which: info.keyCode,
+      ctrlKey: parsed.ctrl,
+      shiftKey: parsed.shift,
+      altKey: parsed.alt,
+      metaKey: parsed.meta,
+    };
+
+    const down = new KeyboardEvent("keydown", init);
+    el.dispatchEvent(down);
+
+    const printable = info.key.length === 1 && !parsed.ctrl && !parsed.meta && !parsed.alt;
+    if (printable) el.dispatchEvent(new KeyboardEvent("keypress", init));
+
+    if (!down.defaultPrevented) {
+      const active = el;
+      const isField = active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement;
+      const lower = info.key.toLowerCase();
+
+      if ((parsed.ctrl || parsed.meta) && lower === "a" && isField) {
+        active.select();
+      } else if (info.key === "Tab" && active !== document.body) {
+        const next = focusableNext(active, parsed.shift);
+        if (next) next.focus();
+      } else if (info.key === "Escape") {
+        if (active.blur) active.blur();
+      } else if (info.key === "Enter" && isField && active.form) {
+        active.form.requestSubmit();
+      }
+    }
+
+    el.dispatchEvent(new KeyboardEvent("keyup", init));
+    return {
+      key: info.key,
+      tag: el.tagName ? el.tagName.toLowerCase() : "",
+      active: document.activeElement === el,
+      defaultPrevented: down.defaultPrevented,
+    };
+  }
+
+  function hover(params) {
+    const picked = pick(parseLocator(params.locator));
+    const el = picked.el;
+    el.scrollIntoView({ block: "center", inline: "center" });
+    const init = { bubbles: false, cancelable: true, view: window };
+    el.dispatchEvent(new MouseEvent("mouseover", { ...init, bubbles: true }));
+    el.dispatchEvent(new MouseEvent("mouseenter", init));
+    el.dispatchEvent(new MouseEvent("mousemove", { ...init, bubbles: true }));
+    return describe(el, picked.count, picked.index);
+  }
+
+  function select(params) {
+    const picked = pick(parseLocator(params.locator));
+    const el = picked.el;
+    if (!(el instanceof HTMLSelectElement)) fail("precondition", "元素不是 <select>");
+
+    const wanted = String(params.value === undefined || params.value === null ? "" : params.value);
+    if (!wanted) fail("precondition", "要选的值为空");
+
+    const options = Array.from(el.options);
+    const option =
+      options.find((item) => item.value === wanted) ||
+      options.find((item) => (item.text || "").trim() === wanted) ||
+      options.find((item) => (item.text || "").trim().includes(wanted));
+
+    if (!option) fail("notfound", "下拉里没有：" + wanted);
+    el.value = option.value;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+
+    return {
+      found: true,
+      count: picked.count,
+      value: el.value,
+      text: (option.text || "").trim(),
+      index: option.index,
+    };
+  }
+
+  function check(params) {
+    const picked = pick(parseLocator(params.locator));
+    const el = picked.el;
+    const type = (el.type || "").toLowerCase();
+    if (type !== "checkbox" && type !== "radio") fail("precondition", "元素不是复选框 / 单选按钮");
+
+    const wanted = params.checked !== false;
+    if (el.checked !== wanted) el.click();
+    if (el.checked !== wanted) {
+      el.checked = wanted;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+
+    return {
+      found: true,
+      count: picked.count,
+      checked: Boolean(el.checked),
+      tag: el.tagName.toLowerCase(),
+      text: (el.getAttribute("aria-label") || el.value || "").trim(),
+    };
+  }
+
+  function focusElement(params) {
+    const picked = pick(parseLocator(params.locator));
+    const el = picked.el;
+    if (el.focus) el.focus();
+    return {
+      found: true,
+      count: picked.count,
+      focused: document.activeElement === el,
+      tag: el.tagName.toLowerCase(),
+    };
+  }
+
+  function scroll(params) {
+    const to = (params.to || "center").toLowerCase();
+    if (params.locator) {
+      const picked = pick(parseLocator(params.locator));
+      const block = to === "top" ? "start" : (to === "bottom" ? "end" : "center");
+      picked.el.scrollIntoView({ block, inline: "nearest" });
+      return {
+        scrolled: true,
+        count: picked.count,
+        tag: picked.el.tagName.toLowerCase(),
+        x: window.scrollX,
+        y: window.scrollY,
+      };
+    }
+
+    const top = to === "bottom"
+      ? Math.max(document.body.scrollHeight, document.documentElement.scrollHeight)
+      : 0;
+    window.scrollTo({ top, left: 0, behavior: "instant" });
+    return { scrolled: true, count: 0, x: window.scrollX, y: window.scrollY };
+  }
+
+  function getHtml(params) {
+    const limit = Number(params.maxChars) > 0 ? Math.min(Number(params.maxChars), 4 * 1024 * 1024) : 200000;
+    let el = document.documentElement;
+    let count = 1;
+    if (params.locator) {
+      const picked = pick(parseLocator(params.locator));
+      el = picked.el;
+      count = picked.count;
+    }
+
+    const raw = params.outer === true ? el.outerHTML : el.innerHTML;
+    const html = String(raw || "");
+    const truncated = html.length > limit;
+    return {
+      found: true,
+      count,
+      tag: el.tagName ? el.tagName.toLowerCase() : "",
+      html: truncated ? html.slice(0, limit) : html,
+      length: html.length,
+      truncated,
+    };
+  }
+
   function getText(params) {
     const locator = parseLocator(params.locator);
     if (params.index) locator.index = Number(params.index);
@@ -308,7 +549,14 @@
     "element.find": find,
     "element.click": click,
     "element.type": type,
+    "element.press": press,
+    "element.hover": hover,
+    "element.select": select,
+    "element.check": check,
+    "element.focus": focusElement,
+    "element.scroll": scroll,
     "element.getText": getText,
+    "element.getHtml": getHtml,
     "element.getAttribute": getAttribute,
     "element.getValue": getValue,
     "element.getCount": getCount,

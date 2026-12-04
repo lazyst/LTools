@@ -123,6 +123,12 @@ async function dispatch(method, params) {
     case "page.reload":
       return pageReload(params);
 
+    case "page.back":
+      return historyStep(params, "back");
+
+    case "page.forward":
+      return historyStep(params, "forward");
+
     case "page.info":
       return pageInfo(params);
 
@@ -132,7 +138,14 @@ async function dispatch(method, params) {
     case "element.find":
     case "element.click":
     case "element.type":
+    case "element.press":
+    case "element.hover":
+    case "element.select":
+    case "element.check":
+    case "element.focus":
+    case "element.scroll":
     case "element.getText":
+    case "element.getHtml":
     case "element.getAttribute":
     case "element.getValue":
     case "element.getCount":
@@ -184,7 +197,7 @@ async function tabsCreate(params) {
     active: params.active !== false,
   });
   if (params.waitLoad !== false) {
-    await waitComplete(tab.id, params.timeoutMs);
+    await waitComplete(tab.id, params.timeoutMs, {});
   }
   const fresh = await chrome.tabs.get(tab.id);
   return { tab: summarize(fresh) };
@@ -217,7 +230,7 @@ async function pageNavigate(params) {
   const tab = await resolveTab(params);
   await chrome.tabs.update(tab.id, { url });
   if (params.waitLoad !== false) {
-    await waitComplete(tab.id, params.timeoutMs);
+    await waitComplete(tab.id, params.timeoutMs, { fromUrl: tab.url || "" });
   }
   const fresh = await chrome.tabs.get(tab.id);
   return { tab: summarize(fresh) };
@@ -227,7 +240,22 @@ async function pageReload(params) {
   const tab = await resolveTab(params);
   await chrome.tabs.reload(tab.id, { bypassCache: params.bypassCache === true });
   if (params.waitLoad !== false) {
-    await waitComplete(tab.id, params.timeoutMs);
+    await waitComplete(tab.id, params.timeoutMs, { reload: true });
+  }
+  const fresh = await chrome.tabs.get(tab.id);
+  return { tab: summarize(fresh) };
+}
+
+async function historyStep(params, direction) {
+  const tab = await resolveTab(params);
+  const call = direction === "back" ? () => history.back() : () => history.forward();
+  try {
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: call });
+  } catch (e) {
+    fail("precondition", "无法后退 / 前进：" + (e?.message || e));
+  }
+  if (params.waitLoad !== false) {
+    await waitComplete(tab.id, params.timeoutMs, { fromUrl: tab.url || "" });
   }
   const fresh = await chrome.tabs.get(tab.id);
   return { tab: summarize(fresh) };
@@ -238,11 +266,14 @@ async function pageInfo(params) {
   return { tab: summarize(tab) };
 }
 
-async function waitComplete(tabId, timeoutMs) {
+async function waitComplete(tabId, timeoutMs, options) {
   const limit = Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0
     ? Number(timeoutMs)
     : 15000;
   const started = Date.now();
+  const fromUrl = options && options.fromUrl !== undefined ? options.fromUrl : undefined;
+  const reload = Boolean(options && options.reload);
+
   while (Date.now() - started < limit) {
     let tab;
     try {
@@ -250,8 +281,16 @@ async function waitComplete(tabId, timeoutMs) {
     } catch {
       fail("precondition", "标签页在加载期间被关闭");
     }
-    if (tab.status === "complete") return;
-    await sleep(80);
+
+    if (tab.status === "complete") {
+      const changed = fromUrl !== undefined && tab.url !== fromUrl;
+      const settle = Date.now() - started > 300;
+      if ((fromUrl !== undefined && changed) || (reload && settle) ||
+          (fromUrl === undefined && !reload && settle)) {
+        return;
+      }
+    }
+    await sleep(60);
   }
   fail("timeout", "等待页面加载超时（" + limit + "ms）");
 }

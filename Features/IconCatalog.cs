@@ -72,6 +72,9 @@ internal static class IconCatalog
 
         // —— 其他 ——
         ["filter"]     = "\uE71C",
+        ["text"]       = "\uE8D2",  // 文本
+        ["clickText"]  = "\uE7C9",  // 点选（触摸指针）
+        ["confirm"]    = "\uE73E",  // 勾选 / 确认
         ["power"]      = "\uE7E8",
     };
 

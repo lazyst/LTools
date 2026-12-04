@@ -107,6 +107,7 @@ internal sealed class BrowserInstaller
             {
                 using RegistryKey? key = Registry.CurrentUser.OpenSubKey(subKey, writable: true);
                 key?.DeleteValue("", throwOnMissingValue: false);
+                Registry.CurrentUser.DeleteSubKey(subKey, throwOnMissingSubKey: false);
             }
             catch
             {

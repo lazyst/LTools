@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using LTools.Core;
@@ -58,6 +59,57 @@ internal static class BrowserUnitHelpers
         "timeout" => ActionErrors.Timeout(ex.Message, ex),
         _ => ActionErrors.Precondition(ex.Message, ex),
     };
+
+    /// <summary>
+    /// 反复调用一个命中类命令，直到成功或超时；超时抛 <see cref="ActionErrors.Timeout"/>。
+    /// </summary>
+    /// <remarks>
+    /// <c>timeoutMs</c>：<c>0</c> 只试一次，<c>-1</c> 一直等（按停止热键结束），正数 = 毫秒。
+    /// 轮询走 <c>ctx.Wait</c>，停止热键能打断。
+    /// </remarks>
+    public static JsonNode? CallWithWait(BrowserBridge bridge, string method, JsonObject parameters,
+        int timeoutMs, int intervalMs, StepContext ctx, BrowserLocator locator)
+    {
+        var watch = Stopwatch.StartNew();
+        while (true)
+        {
+            try
+            {
+                return Call(bridge, method, parameters, 15_000, ctx.Token);
+            }
+            catch (ActionException ex) when (ex.Kind == ActionErrorKind.notFound)
+            {
+                if (timeoutMs == 0) throw;
+                if (timeoutMs > 0 && watch.ElapsedMilliseconds >= timeoutMs)
+                    throw ActionErrors.Timeout($"在 {timeoutMs}ms 内没有找到网页元素：{locator}");
+
+                ctx.EnterIteration();
+                if (!ctx.Wait(Math.Clamp(intervalMs, 50, 5_000)))
+                    throw new ActionAbortedException("已停止", userCancelled: true);
+            }
+        }
+    }
+
+    /// <summary>标签页类命令的参数：<c>tab</c> 留空 = 当前活动标签。</summary>
+    public static JsonObject TabParameters(StepArgs args)
+    {
+        var parameters = new JsonObject();
+        string tab = args.Text("tab").Trim();
+        if (tab.Length == 0) return parameters;
+
+        if (int.TryParse(tab, out int id)) parameters["tab"] = id;
+        else parameters["tab"] = tab;
+        return parameters;
+    }
+
+    public static void SetTabOutputs(StepContext ctx, JsonNode? result)
+    {
+        JsonNode? tab = result?["tab"];
+        ctx.SetOutput("tab", Value.FromNumber(Number(tab, "id")));
+        ctx.SetOutput("url", Value.FromText(Text(tab, "url")));
+        ctx.SetOutput("title", Value.FromText(Text(tab, "title")));
+        ctx.SetOutput("status", Value.FromText(Text(tab, "status")));
+    }
 
     public static Value JsonValue(JsonNode? node, Value? fallback = null)
     {

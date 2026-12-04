@@ -50,7 +50,8 @@ browser-extension/（MV3，随包，用户本地加载）
 - `popup.html/js`：显示连接状态，给用户确认扩展活着。
 
 命令面（`background.js` 的 `dispatch`）：`ping`、`tabs.list/create/activate/close/info`、
-`page.navigate/reload/info`、`script.execute`、`element.find/click/type/getText/getAttribute/getValue/getCount`。
+`page.navigate/reload/back/forward/info`、`script.execute`、
+`element.find/click/type/press/hover/select/check/focus/scroll/getText/getHtml/getAttribute/getValue/getCount`。
 
 约束：
 
@@ -92,6 +93,36 @@ css=.row >> nth=2  # 第 2 个，从 1 开始
 | `browser.script` | 执行网页脚本 | `code` / `world` / `awaitPromise` / `timeoutMs` | `result` / `json` |
 | `browser.closeTab` | 关闭标签页 | `tab` / `timeoutMs` | `closed` / `tab` |
 | `browser.close` | 断开浏览器 | `session` | `closed` |
+
+### M2 已实现
+
+| key | 名称 | 输入 | 输出 |
+| --- | --- | --- | --- |
+| `browser.type` | 填写网页输入框 | `locator` / `text` / `clearFirst` / `timeoutMs` / `intervalMs` | `value` / `tag` / `count` |
+| `browser.press` | 网页按键 | `key` / `locator`（可空） / `timeoutMs` | `key` / `tag` / `defaultPrevented` |
+| `browser.hover` | 悬停网页元素 | `locator` / `timeoutMs` | `found` / `count` / `tag` / `text` / `x` / `y` |
+| `browser.select` | 选择下拉选项 | `locator` / `value` / `timeoutMs` | `value` / `text` / `index` / `count` |
+| `browser.check` | 勾选网页控件 | `locator` / `checked` / `timeoutMs` | `checked` / `tag` / `text` / `count` |
+| `browser.focus` | 聚焦网页元素 | `locator` / `timeoutMs` | `focused` / `tag` / `count` |
+| `browser.scroll` | 滚动网页 | `locator`（可空） / `to` / `timeoutMs` | `scrolled` / `x` / `y` / `tag` |
+| `browser.wait` | 等待网页状态 | `condition` / `locator` / `value` / `timeoutMs` | `done` / `count` / `text` / `url` / `elapsedMs` |
+| `browser.getAttribute` | 读取网页属性 | `locator` / `attribute` / `property` / `timeoutMs` | `value` / `values` / `count` |
+| `browser.getValue` | 读取网页值 | `locator` / `timeoutMs` | `value` / `count` |
+| `browser.getCount` | 数网页元素 | `locator` / `timeoutMs` | `count` / `found` |
+| `browser.getHtml` | 读取网页 HTML | `locator`（可空） / `outer` / `maxChars` / `timeoutMs` | `html` / `length` / `truncated` / `tag` / `count` |
+| `browser.listTabs` | 列出浏览器标签页 | — | `tabs` / `count` |
+| `browser.activateTab` | 切换浏览器标签页 | `tab`（可空） / `timeoutMs` | `tab` / `url` / `title` / `status` |
+| `browser.reload` | 刷新网页 | `tab`（可空） / `bypassCache` / `waitLoad` / `timeoutMs` | `tab` / `url` / `title` / `status` |
+| `browser.back` | 网页后退 | `tab`（可空） / `waitLoad` / `timeoutMs` | `tab` / `url` / `title` / `status` |
+
+- `browser.wait` 的六种条件：`exists` / `visible` / `hidden` / `text` / `url` / `count`。
+  **超时只把 `done` 置 false，不中断动作**；要按失败处理就在步骤上配「失败时停止 / 重试」。
+- `browser.press` 发的是合成 `KeyboardEvent`：前端框架监听 keydown 能用；依赖浏览器默认行为
+  （输入字符、原生 Tab 焦点链）的只覆盖了 Ctrl/Cmd+A 全选、Tab 切换焦点、Escape 失焦、
+  输入框里 Enter 提交表单。需要真正的原生按键时用 `browser.script` 或后续 CDP 能力。
+- `browser.getHtml` 默认最多 20 万字符、上限 400 万；超过会截断并输出 `truncated = true`。
+- `browser.reload` / `browser.back` 的 `waitLoad` 会等地址变化或页面重新进入 complete，避免把旧页的
+  complete 当加载完成。
 
 - `session` 留空 = 当前连接；没有就按设置里的默认浏览器从发现文件里挑一个。
   会话按管道名区分，浏览器重启 / 换 profile 不会串。
@@ -139,7 +170,8 @@ css=.row >> nth=2  # 第 2 个，从 1 开始
   cd tests\BrowserSmoke; dotnet build -v q; dotnet run --no-build
   ```
   临时数据根 + 临时 profile 启动浏览器，本地 `TcpListener` 测试站（不访问外网），
-  用真 `ActionEngine` 跑 `status / attach / open / click / getText / script / closeTab / close`，
+  用真 `ActionEngine` 跑 P0 与 M2 单元：状态 / 连接 / 打开 / 点击 / 填写 / 按键 / 悬停 / 下拉 /
+  勾选 / 滚动 / 等待 / 取文本 / 取值 / 取属性 / 计数 / 取 HTML / 标签页 / 刷新 / 后退 / 关标签 / 断开，
   并验找不到元素时失败性质是 `timeout`。默认用 Edge：
   - Chrome 137+ 不再接受 `--load-extension`（开发者模式加载不受影响），冒烟默认 Edge；
     要试 Chrome 传 `chrome` 参数。

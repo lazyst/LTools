@@ -24,12 +24,36 @@ internal static class Program
   <button id="btn" data-testid="save"
           onclick="document.getElementById('out').textContent='clicked'">保存</button>
   <div id="out">idle</div>
+  <div id="hover">none</div>
+  <div id="keys">none</div>
   <input id="name" value="">
+  <select id="sel">
+    <option value="a">甲</option>
+    <option value="b">乙</option>
+  </select>
+  <label><input type="checkbox" id="chk"> 同意</label>
   <ul>
     <li class="row">一</li>
     <li class="row">二</li>
   </ul>
+  <div style="height:3000px"></div>
+  <script>
+    document.getElementById('btn').addEventListener('mouseover', () => {
+      document.getElementById('hover').textContent = 'hovered';
+    });
+    document.addEventListener('keydown', (event) => {
+      document.getElementById('keys').textContent = event.key;
+    });
+  </script>
 </body>
+</html>
+""";
+
+    private const string OtherHtml = """
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>LTools 第二页</title></head>
+<body><div id="out">other</div></body>
 </html>
 """;
 
@@ -178,6 +202,112 @@ internal static class Program
         script.In["code"] = StepArg.FromText("document.title");
         script.Out["result"] = "title";
 
+        Step type = Add(happy, "browser.type");
+        type.In["locator"] = StepArg.FromText("#name");
+        type.In["text"] = StepArg.FromText("hello");
+        type.Out["value"] = "inputValue";
+
+        Step inputValue = Add(happy, "browser.getValue");
+        inputValue.In["locator"] = StepArg.FromText("#name");
+        inputValue.Out["value"] = "nameValue";
+
+        Step press = Add(happy, "browser.press");
+        press.In["locator"] = StepArg.FromText("#name");
+        press.In["key"] = StepArg.FromText("Enter");
+        press.Out["key"] = "pressedKey";
+
+        Step keys = Add(happy, "browser.getText");
+        keys.In["locator"] = StepArg.FromText("#keys");
+        keys.Out["text"] = "keyText";
+
+        Step hover = Add(happy, "browser.hover");
+        hover.In["locator"] = StepArg.FromText("#btn");
+
+        Step hoverText = Add(happy, "browser.getText");
+        hoverText.In["locator"] = StepArg.FromText("#hover");
+        hoverText.Out["text"] = "hoverText";
+
+        Step selectStep = Add(happy, "browser.select");
+        selectStep.In["locator"] = StepArg.FromText("#sel");
+        selectStep.In["value"] = StepArg.FromText("b");
+        selectStep.Out["value"] = "selectValue";
+
+        Step check = Add(happy, "browser.check");
+        check.In["locator"] = StepArg.FromText("#chk");
+        check.In["checked"] = StepArg.FromBool(true);
+        check.Out["checked"] = "checkedValue";
+
+        Step uncheck = Add(happy, "browser.check");
+        uncheck.In["locator"] = StepArg.FromText("#chk");
+        uncheck.In["checked"] = StepArg.FromBool(false);
+        uncheck.Out["checked"] = "uncheckedValue";
+
+        Step scroll = Add(happy, "browser.scroll");
+        scroll.In["to"] = StepArg.FromText("bottom");
+        scroll.Out["y"] = "scrollY";
+
+        Step scrollCheck = Add(happy, "browser.script");
+        scrollCheck.In["code"] = StepArg.FromText("window.scrollY > 0");
+        scrollCheck.Out["result"] = "scrolled";
+
+        Step padding = Add(happy, "browser.getAttribute");
+        padding.In["locator"] = StepArg.FromText("#btn");
+        padding.In["attribute"] = StepArg.FromText("data-testid");
+        padding.Out["value"] = "attrValue";
+
+        Step count = Add(happy, "browser.getCount");
+        count.In["locator"] = StepArg.FromText("css=.row");
+        count.Out["count"] = "rowCount";
+
+        Step html = Add(happy, "browser.getHtml");
+        html.In["locator"] = StepArg.FromText("#out");
+        html.Out["html"] = "htmlText";
+
+        Step waitText = Add(happy, "browser.wait");
+        waitText.In["condition"] = StepArg.FromText("text");
+        waitText.In["locator"] = StepArg.FromText("#out");
+        waitText.In["value"] = StepArg.FromText("clicked");
+        waitText.Out["done"] = "waitDone";
+
+        Step waitHidden = Add(happy, "browser.wait");
+        waitHidden.In["condition"] = StepArg.FromText("hidden");
+        waitHidden.In["locator"] = StepArg.FromText("#no-such-element");
+        waitHidden.Out["done"] = "waitHiddenDone";
+
+        Step waitMissing = Add(happy, "browser.wait");
+        waitMissing.In["condition"] = StepArg.FromText("text");
+        waitMissing.In["locator"] = StepArg.FromText("#out");
+        waitMissing.In["value"] = StepArg.FromText("never");
+        waitMissing.In["timeoutMs"] = StepArg.FromNumber(300);
+        waitMissing.Out["done"] = "waitMissingDone";
+
+        Step tabs = Add(happy, "browser.listTabs");
+        tabs.Out["count"] = "tabCount";
+
+        Step activate = Add(happy, "browser.activateTab");
+        activate.In["tab"] = StepArg.FromVar("tab");
+        activate.Out["url"] = "activateUrl";
+
+        Step reload = Add(happy, "browser.reload");
+        reload.In["tab"] = StepArg.FromVar("tab");
+        reload.Out["url"] = "reloadUrl";
+
+        Step reloadText = Add(happy, "browser.getText");
+        reloadText.In["locator"] = StepArg.FromText("#out");
+        reloadText.Out["text"] = "reloadText";
+
+        Step other = Add(happy, "browser.open");
+        other.In["url"] = StepArg.FromText(url.Replace("basic.html", "other.html"));
+        other.In["newTab"] = StepArg.FromBool(false);
+
+        Step back = Add(happy, "browser.back");
+        back.In["tab"] = StepArg.FromVar("tab");
+        back.Out["url"] = "backUrl";
+
+        Step backText = Add(happy, "browser.getText");
+        backText.In["locator"] = StepArg.FromText("#out");
+        backText.Out["text"] = "backText";
+
         Step closeTab = Add(happy, "browser.closeTab");
         closeTab.In["tab"] = StepArg.FromVar("tab");
         closeTab.Out["closed"] = "tabClosed";
@@ -201,6 +331,28 @@ internal static class Program
         Check(Text(result.Variables, "after") == "clicked", "点击后文本变了");
         Check(Text(result.Variables, "second") == "二", "getText 的 index 取第二个");
         Check(Text(result.Variables, "title") == "LTools 测试站", "script 返回 document.title");
+        Check(Text(result.Variables, "inputValue") == "hello", "type 填入了文字");
+        Check(Text(result.Variables, "nameValue") == "hello", "getValue 读到输入框");
+        Check(Text(result.Variables, "pressedKey") == "Enter", "press 带回按键");
+        Check(Text(result.Variables, "keyText") == "Enter", "网页收到了 keydown");
+        Check(Text(result.Variables, "hoverText") == "hovered", "hover 触发了 mouseover");
+        Check(Text(result.Variables, "selectValue") == "b", "select 选中了下拉选项");
+        Check(Bool(result.Variables, "checkedValue"), "check 勾上了复选框");
+        Check(!Bool(result.Variables, "uncheckedValue"), "check 取消了复选框");
+        Check(Num(result.Variables, "scrollY") > 0, "scroll 把页面滚下去了");
+        Check(Bool(result.Variables, "scrolled"), "script 看到页面已滚动");
+        Check(Text(result.Variables, "attrValue") == "save", "getAttribute 读到 data-testid");
+        Check(Num(result.Variables, "rowCount") == 2, "getCount 数到两行");
+        Check(Text(result.Variables, "htmlText").Contains("clicked"), "getHtml 读到元素 HTML");
+        Check(Bool(result.Variables, "waitDone"), "wait 等到文本");
+        Check(Bool(result.Variables, "waitHiddenDone"), "wait 等到元素消失");
+        Check(!Bool(result.Variables, "waitMissingDone"), "wait 超时返回 done=false");
+        Check(Num(result.Variables, "tabCount") >= 1, "listTabs 列出了标签页");
+        Check(Text(result.Variables, "activateUrl").Contains("basic.html"), "activateTab 激活了标签页");
+        Check(Text(result.Variables, "reloadUrl").Contains("basic.html"), "reload 带回地址");
+        Check(Text(result.Variables, "reloadText") == "idle", "reload 后页面重置");
+        Check(Text(result.Variables, "backUrl").Contains("basic.html"), "back 回到上一页");
+        Check(Text(result.Variables, "backText") == "idle", "back 后读到上一页内容");
         Check(Bool(result.Variables, "tabClosed"), "closeTab 真的关了标签页");
         Check(Bool(result.Variables, "closed"), "close 断开了会话");
 
@@ -303,8 +455,11 @@ internal static class Program
                         try
                         {
                             using NetworkStream stream = client.GetStream();
-                            await ReadRequestAsync(stream);
-                            byte[] body = Encoding.UTF8.GetBytes(TestHtml);
+                            string path = await ReadRequestAsync(stream);
+                            string page = path.Contains("other.html", StringComparison.OrdinalIgnoreCase)
+                                ? OtherHtml
+                                : TestHtml;
+                            byte[] body = Encoding.UTF8.GetBytes(page);
                             string head = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n" +
                                           "Content-Length: " + body.Length + "\r\nConnection: close\r\n\r\n";
                             await stream.WriteAsync(Encoding.ASCII.GetBytes(head));
@@ -322,17 +477,21 @@ internal static class Program
         return port;
     }
 
-    private static async Task ReadRequestAsync(Stream stream)
+    private static async Task<string> ReadRequestAsync(Stream stream)
     {
         var buffer = new byte[4096];
         var text = new StringBuilder();
         while (!text.ToString().Contains("\r\n\r\n", StringComparison.Ordinal))
         {
             int n = await stream.ReadAsync(buffer);
-            if (n == 0) return;
+            if (n == 0) return "";
             text.Append(Encoding.ASCII.GetString(buffer, 0, n));
-            if (text.Length > 64 * 1024) return;
+            if (text.Length > 64 * 1024) break;
         }
+
+        string first = text.ToString().Split("\r\n")[0];
+        string[] parts = first.Split(' ');
+        return parts.Length >= 2 ? parts[1] : "";
     }
 
     private static string? FindBrowser(string browser)
@@ -436,10 +595,9 @@ internal static class Program
                 string? value = _previous.TryGetValue(name, out string? saved) ? saved : null;
                 try
                 {
-                    using RegistryKey? reg = Registry.CurrentUser.OpenSubKey(key, writable: true);
                     if (value == null)
                     {
-                        reg?.DeleteValue("", throwOnMissingValue: false);
+                        Registry.CurrentUser.DeleteSubKey(key, throwOnMissingSubKey: false);
                     }
                     else
                     {
