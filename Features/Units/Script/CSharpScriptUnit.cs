@@ -51,7 +51,6 @@ public sealed class CSharpScriptUnit : IStepUnit
         Icon = "script",
         Description = "运行 C# 脚本；vars 读写变量，ctx 提供状态 / 子动作 / 日志；可选普通权限独立进程",
         Kind = UnitKind.action,
-        DryRun = false,
         Inputs = new[]
         {
             new InputSpec("code", "代码", ValueKind.text, InputEditor.code,

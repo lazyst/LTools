@@ -459,7 +459,7 @@ internal static class Program
 
             // 跨进程试运行：宿主发程序 → 执行器跑 → 轨迹与结果按事件回来。
             LinkMessage runReply = await server.RequestAsync(RunMethods.Program,
-                new RunProgramRequest("t9", "冒烟试运行", new ActionProgram(), null, null, false, "Editor"),
+                new RunProgramRequest("t9", "冒烟试运行", new ActionProgram(), null, null, "Editor"),
                 timeoutMs: 3000);
             Check("试运行请求送到执行器", runReply.Ok && runReply.Read<RunProgramReply>()?.Started == true,
                 runReply.Ok ? runReply.Read<RunProgramReply>()?.Error : runReply.Error);

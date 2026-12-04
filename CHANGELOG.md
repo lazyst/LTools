@@ -27,6 +27,24 @@
   编辑器那条经执行器取结果，扩展面板与右键不需要 LTools 运行；替换了原来右键
   「复制元素定位器」的无反馈直连入口。扩展 / BrowserHost 版本 1.3.0 → 1.4.0。
 
+- **MCP 浏览器探针**：新增只读工具 `ltools_browser_inspect`（扩展 `element.probe`）：按定位器返回页面地址 /
+  标题 / 匹配数与前几个元素的 tag / id / class / 文本 / 属性 / 视口矩形，不点击、不滚动、不等待；
+  agent 写 `browser.*` 之前先确认定位器。受「允许 AI 真跑」开关管。扩展 / BrowserHost 版本 1.4.0 → 1.5.0。
+
+### 🔧 变更
+
+- **MCP 移除干跑**：`ltools_staging_run` 不再有 `dryRun`，直接真实执行；「允许 AI 真跑」变成唯一的硬开关。
+  同时移除 `ActionRunOptions.DryRun` / `UnitSpec.DryRun` / `RunsInDryRun` 与轨迹里的 `skipped`，
+  知识包、设置页提示与文档同步改写。
+- **MCP 分步真跑**：`ltools_staging_run` 新增 `stopBeforePath`（`ActionRunOptions.StopBeforePath`），
+  配合 `startPath` 先跑前半段、把不可逆步骤留到最后一轮；路径不存在 / 在起点之前按失败报出来。
+- **需要人操作开跑前拦住**：`browser.pick` / `file.select` / `ui.input` / `ui.confirm` / `ui.select` /
+  `screen.pickPoint`，以及 `ui.textWindow` 的读取 / 等待模式、`ui.xaml` 的 wait、`screen.capture` 的 interactive，
+  MCP 返回 `needs_human`，不替用户等。动作单元索引的 `runsInDryRun` 换成 `requiresHuman`。
+- **health 带浏览器状态**：`ltools_health` 增加 `allowRealRun` 与 `browser`（开关 / 默认浏览器 / 输入方式 /
+  站点白名单 / 已连接会话与扩展版本）。
+- **知识包新增 `browser.md`**：定位器、会话与标签页、站点白名单、错误性质、需要人操作的步骤、真实执行纪律与两个示例。
+
 ## [v2.6.28] - 2026-12-04
 
 ### ✨ 改进

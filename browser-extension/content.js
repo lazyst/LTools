@@ -1271,6 +1271,49 @@
     return { count: all.length, found: all.length > 0 };
   }
 
+  // 只读探针：agent 写动作前先看清页面上到底有什么。不点击、不滚动、不等待。
+  function probe(params) {
+    const locator = parseLocator(params.locator);
+    const all = findAll(locator);
+    const limit = Math.max(1, Math.min(Number(params.limit) || 10, 50));
+
+    const elements = all.slice(0, limit).map((el) => {
+      const rect = el.getBoundingClientRect();
+      const attributes = {};
+      let shown = 0;
+      for (const attr of Array.from(el.attributes || [])) {
+        if (shown >= 12) break;
+        attributes[attr.name] = String(attr.value).slice(0, 200);
+        shown++;
+      }
+      return {
+        tag: el.tagName ? el.tagName.toLowerCase() : "",
+        id: el.id || "",
+        className: typeof el.className === "string" ? el.className : "",
+        role: implicitRole(el),
+        text: (el.innerText || el.textContent || "").trim().slice(0, 300),
+        value: el.value !== undefined ? String(el.value).slice(0, 300) : "",
+        visible: isVisible(el),
+        disabled: Boolean(el.disabled) || el.getAttribute("aria-disabled") === "true",
+        rect: {
+          x: Math.round(rect.x),
+          y: Math.round(rect.y),
+          width: Math.round(rect.width),
+          height: Math.round(rect.height),
+        },
+        attributes,
+      };
+    });
+
+    return {
+      url: location.href,
+      title: document.title,
+      count: all.length,
+      shown: elements.length,
+      elements,
+    };
+  }
+
   function cancelPick() {
     if (!cancelActivePick) return { cancelled: false };
     cancelActivePick();
@@ -1296,6 +1339,7 @@
     "element.getAttribute": getAttribute,
     "element.getValue": getValue,
     "element.getCount": getCount,
+    "element.probe": probe,
     "element.upload": uploadFiles,
     "element.uploadBegin": uploadBegin,
     "element.uploadChunk": uploadChunk,

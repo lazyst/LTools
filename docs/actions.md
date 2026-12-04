@@ -24,7 +24,9 @@ StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
 
 - **步骤身份是路径**：`/steps/2/then/0`，同时给人话标签 `第 3 行 › 否则 › 第 1 行`；用户可见的位置文案一律用标签。
 - **执行前清输出**：这一步 `out` 映射到的变量先清成该输出类型的零值（bool=false、number=0、list/object 空、
-  text/any 空串）。参数在清空之前求值，所以自我赋值 / 追加不受影响；干跑跳过的不清。
+  text/any 空串）。参数在清空之前求值，所以自我赋值 / 追加不受影响。
+- **分步执行**：`ActionRunOptions.StartPath` 从某一步开始，`StopBeforePath` 跑到该步之前正常收尾
+  （编辑器「从选中行开始」与 MCP 的分步真跑共用）。路径写错 / 在起点之前都按失败报出来，不悄悄跑空。
 - **不可见参数不解析**：先按 `VisibleWhen` 判定，不可见时不读用户写的值（残留的坏变量不拖垮这一步），
   按 `Default` 回落；只有「可见 + 必填 + 没值」才报缺参。
 - **失败重试**：`Step.Retry`（默认 0）+ `RetryDelayMs`（默认 500），最多 10 次；`RetryOn`
@@ -35,7 +37,8 @@ StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
   带循环 / 轮询的单元必须走 `ctx.Wait` / `ctx.EnterIteration`（停止响应 < 500ms）。
 - **等用户不算执行**：`ui.xaml` 窗口 / 参数框期间走 `ActionRunState.WaitForUser()`，时间不计入慢步骤与运行时长；
   全部运行都在等用户时，屏幕顶部的运行指示器自动收起。
-- **干跑**（`DryRun`）：只解析参数、跑 `RunsInDryRun` 为真的单元，轨迹记 `skipped`，不注入键鼠、不弹窗、不清运行期截图。
+- **需要人操作**（`UnitSpec.RequiresHuman`）：拾取 / 选文件 / 输入框 / 确认框这类步骤会一直等人，MCP 真跑在开跑前拦住
+  （`needs_human`），不替用户等；`ui.xaml` / `screen.capture` / `ui.textWindow` 按 `mode` 判定，见 [action-units.md](action-units.md#6-需要人操作)。
 - **试运行 / 正式运行共用** `AutomationRunner.RunCore`（单次运行状态、停止热键、结果提示、运行历史都在这里收口）。
 
 ## 2.1 常驻运行

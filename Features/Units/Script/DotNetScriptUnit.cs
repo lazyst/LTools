@@ -39,7 +39,6 @@ public sealed class DotNetScriptUnit : IStepUnit
         Icon = "script",
         Description = "用 .NET SDK 运行 C# 文件应用（dotnet run --file app.cs）：支持 NuGet、WPF 与任意 .NET API",
         Kind = UnitKind.action,
-        DryRun = false,
         Inputs = new[]
         {
             new InputSpec("code", "代码", ValueKind.text, InputEditor.code,

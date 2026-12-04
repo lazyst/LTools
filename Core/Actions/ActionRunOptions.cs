@@ -43,6 +43,12 @@ public sealed class ActionRunOptions
     public string? StartPath { get; init; }
 
     /// <summary>
+    /// 执行到这个步骤路径之前停下（<c>/steps/2</c>）；空 = 不设停止点。
+    /// MCP 的「分步真跑」用：先跑前半段，把提交 / 删除这类不可逆步骤留到最后一轮。
+    /// </summary>
+    public string? StopBeforePath { get; init; }
+
+    /// <summary>
     /// 每开始一步回调一次（步序号从 1 开始）。用于进度提示 / 运行指示器；
     /// 在后台线程上同步调用，**不要在这里做重活**。
     /// </summary>
@@ -66,14 +72,6 @@ public sealed class ActionRunOptions
     /// 正式运行为空，解析规则完全不变。
     /// </summary>
     public string? ResourceRoot { get; init; }
-
-    /// <summary>
-    /// 干跑：只解析参数 + 跑取值动作单元，**不注入键鼠、不弹窗口**。
-    /// MCP <c>ltools_staging_run(dryRun: true)</c> 用，让 agent 敢试；哪些动作单元照跑由
-    /// <see cref="UnitSpec.RunsInDryRun"/> 决定（流程控制 / 取值照跑，普通步骤跳过并记一条
-    /// <see cref="StepTraceStatus.skipped"/> 轨迹）。
-    /// </summary>
-    public bool DryRun { get; init; }
 
     /// <summary>
     /// 截图前把 LTools 自己的窗口收起来。**默认不收**（2026-11-26 按用户要求改）：

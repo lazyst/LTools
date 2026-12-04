@@ -699,6 +699,16 @@ internal static class Program
         }, 9000, CancellationToken.None);
         string contextLocator = contextPick?["locator"]?.GetValue<string>() ?? "";
         Check(contextLocator.Contains("btn"), "右键预选从右键元素开始（实际 " + contextLocator + "）");
+
+        // 只读探针：页面地址 / 标题 / 匹配数 / 元素属性都要回来，且不改页面。
+        JsonNode? probe = BrowserProbe.Inspect(null, "#btn", 5);
+        Check((probe?["url"]?.GetValue<string>() ?? "").StartsWith("http"), "探针返回页面地址");
+        Check(probe?["title"]?.GetValue<string>() == "LTools 测试站", "探针返回页面标题");
+        Check(probe?["count"]?.GetValue<int>() == 1, "探针命中 1 个元素");
+        JsonNode? first = probe?["elements"]?.AsArray().FirstOrDefault();
+        Check(first?["tag"]?.GetValue<string>() == "button", "探针元素标签");
+        Check(first?["attributes"]?["data-testid"]?.GetValue<string>() == "save", "探针带回元素属性");
+        Check(first?["rect"]?["width"]?.GetValue<int>() > 0, "探针带回元素尺寸");
     }
 
     private static ActionRunResult RunAction(ActionProgram action) =>

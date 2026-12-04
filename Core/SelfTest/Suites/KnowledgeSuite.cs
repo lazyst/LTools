@@ -28,8 +28,9 @@ internal static class KnowledgeSuite
         cases.Add(new("knowledge", "索引：过滤词与反查是 AND", FilterCombines));
         cases.Add(new("knowledge", "索引：无命中返回空表", NoMatch));
         cases.Add(new("knowledge", "工具面：只写草稿，碰不到正式库", ToolSurface));
-        cases.Add(new("knowledge", "文档：四份知识文件都读得到", DocsRead));
-        cases.Add(new("knowledge", "索引：runsInDryRun 与声明一致", RunsInDryRunFlag));
+        cases.Add(new("knowledge", "文档：五份知识文件都读得到", DocsRead));
+        cases.Add(new("knowledge", "索引：requiresHuman 与声明一致", RequiresHumanFlag));
+        cases.Add(new("knowledge", "真实执行：需要人操作的步骤按模式拦住", HumanStepModes));
         cases.Add(new("knowledge", "示例：单元 / 参数 / 输出 / 选项都真的存在", ExamplesUseRealKeys));
     }
 
@@ -56,15 +57,17 @@ internal static class KnowledgeSuite
                      "ltools_staging_reset",
                  })
             Check.True(!names.Contains(banned), $"工具面不该再有 {banned}（正式库只有人能写）");
+
+        Check.True(names.Contains("ltools_browser_inspect"), "浏览器探针应暴露给 agent（写 browser.* 前先看页面）");
     }
 
     /// <summary>
-    /// 四份知识文件都要能通过 <c>ltools_docs_get</c> 读到：agent 只认工具回执，
-    /// 文件在磁盘上但工具读不出来等于没有。顺带确认 <c>ui</c> 不再漏在工具说明之外。
+    /// 五份知识文件都要能通过 <c>ltools_docs_get</c> 读到：agent 只认工具回执，
+    /// 文件在磁盘上但工具读不出来等于没有。顺带确认 <c>ui</c> / <c>browser</c> 不再漏在工具说明之外。
     /// </summary>
     private static void DocsRead()
     {
-        foreach (string name in new[] { "format", "units", "examples", "ui" })
+        foreach (string name in new[] { "format", "units", "examples", "browser", "ui" })
         {
             Dictionary<string, object?> payload = AiToolHandlers.DocsGet(name);
             Check.Equal(name, (string?)payload["name"], $"docs_get({name}) 返回的名字");
@@ -77,22 +80,67 @@ internal static class KnowledgeSuite
         string ui = (string)AiToolHandlers.DocsGet("ui")["content"]!;
         Check.True(ui.Contains("ui.xaml", StringComparison.OrdinalIgnoreCase), "ui.md 应说明 ui.xaml");
         Check.True(ui.Contains("StackPanel", StringComparison.OrdinalIgnoreCase), "ui.md 应列出可用控件（至少 StackPanel）");
+
+        // browser.md 是 agent 写 browser.* 的唯一纪律来源：定位器、会话、白名单、真实执行都要讲到。
+        string browser = (string)AiToolHandlers.DocsGet("browser")["content"]!;
+        Check.True(browser.Contains("定位器"), "browser.md 应说明定位器");
+        Check.True(browser.Contains("allowedHosts"), "browser.md 应说明站点白名单");
+        Check.True(browser.Contains("没有干跑"), "browser.md 应说明真实执行纪律");
+        Check.True(browser.Contains("browser.pick"), "browser.md 应标注拾取器需要人操作");
     }
 
-    /// <summary>索引里的 <c>runsInDryRun</c> 必须和动作单元声明一致，agent 据此决定干跑值不值得试。</summary>
-    private static void RunsInDryRunFlag()
+    /// <summary>索引里的 <c>requiresHuman</c> 必须和动作单元声明一致：MCP 据此在开跑前拦住等人步骤。</summary>
+    private static void RequiresHumanFlag()
     {
         var expected = StepRegistry.Default.Units
-            .ToDictionary(u => u.Spec.Key, u => u.Spec.RunsInDryRun, StringComparer.OrdinalIgnoreCase);
+            .ToDictionary(u => u.Spec.Key, u => u.Spec.RequiresHuman, StringComparer.OrdinalIgnoreCase);
 
         foreach (Dictionary<string, object?> row in Rows(Units(null, null, null)))
         {
             string key = (string)row["key"]!;
-            Check.Equal(expected[key], (bool)row["runsInDryRun"]!, $"单元「{key}」的 runsInDryRun 与声明不一致");
+            Check.Equal(expected[key], (bool)row["requiresHuman"]!, $"单元「{key}」的 requiresHuman 与声明不一致");
         }
 
-        Check.True(expected.Values.Count(v => !v) > 0, "应该存在干跑会跳过的动作单元");
-        Check.True(expected.Values.Any(v => v), "应该存在干跑可执行的取值动作单元");
+        Check.True(expected["browser.pick"], "网页元素拾取器必须标成需要人操作");
+        Check.True(expected["ui.confirm"], "确认框必须标成需要人操作");
+        Check.False(expected["ui.textWindow"], "文本窗口的模式相关，不能整步标成需要人操作");
+    }
+
+    /// <summary>模式相关的单元按字面量 mode / wait 判断；变量模式按「会等」保守处理。</summary>
+    private static void HumanStepModes()
+    {
+        static Step S(string unit, params (string Key, StepArg Value)[] args)
+        {
+            var step = new Step { Unit = unit };
+            foreach (var pair in args) step.In[pair.Key] = pair.Value;
+            return step;
+        }
+
+        Check.True(HumanSteps.IsHuman(S("browser.pick")), "拾取器整步等人");
+        Check.True(HumanSteps.IsHuman(S("ui.input")), "输入框整步等人");
+        Check.True(HumanSteps.IsHuman(S("ui.textWindow", ("mode", StepArg.FromText("read")))),
+            "文本窗口「读取」会等用户点确定");
+        Check.True(HumanSteps.IsHuman(S("ui.textWindow",
+                ("mode", StepArg.FromText("show")), ("wait", StepArg.FromBool(true)))),
+            "文本窗口「显示 + 等关闭」会等");
+        Check.False(HumanSteps.IsHuman(S("ui.textWindow", ("mode", StepArg.FromText("show")))),
+            "文本窗口「显示」默认不阻塞");
+        Check.True(HumanSteps.IsHuman(S("ui.textWindow",
+                ("mode", StepArg.FromText("show")), ("wait", StepArg.FromVar("等关闭")))),
+            "wait 是变量时按会等保守处理");
+        Check.False(HumanSteps.IsHuman(S("ui.textWindow", ("mode", StepArg.FromText("close")))),
+            "关窗口不等");
+        Check.False(HumanSteps.IsHuman(S("ui.textWindow")), "不写 mode 默认「显示」，不阻塞");
+        Check.True(HumanSteps.IsHuman(S("ui.textWindow", ("mode", StepArg.FromVar("模式")))),
+            "模式是变量时按会等保守处理");
+        Check.True(HumanSteps.IsHuman(S("screen.capture", ("mode", StepArg.FromText("interactive")))),
+            "交互截图会等用户框选");
+        Check.False(HumanSteps.IsHuman(S("screen.capture", ("mode", StepArg.FromText("screen")))),
+            "整屏截图不等");
+        Check.True(HumanSteps.IsHuman(S("ui.xaml", ("mode", StepArg.FromText("wait")))),
+            "用户界面等待关窗");
+        Check.False(HumanSteps.IsHuman(S("ui.xaml", ("mode", StepArg.FromText("show")))),
+            "用户界面显示后继续");
     }
 
     private static void TypeTags()
@@ -209,7 +257,9 @@ internal static class KnowledgeSuite
         StepRegistry registry = StepRegistry.Default;
         int blocks = 0, steps = 0;
 
-        foreach (string block in Blocks(KnowledgePack.FormatText).Concat(Blocks(KnowledgePack.ExamplesText)))
+        foreach (string block in Blocks(KnowledgePack.FormatText)
+                     .Concat(Blocks(KnowledgePack.ExamplesText))
+                     .Concat(Blocks(KnowledgePack.BrowserText)))
         {
             JsonDocument doc;
             try
@@ -271,8 +321,8 @@ internal static class KnowledgeSuite
             }
         }
 
-        Check.True(blocks >= 6, $"知识包里应有至少 6 段完整示例（实际 {blocks}）");
-        Check.True(steps >= 20, $"示例应覆盖若干步骤（实际 {steps}）");
+        Check.True(blocks >= 8, $"知识包里应有至少 8 段完整示例（实际 {blocks}）");
+        Check.True(steps >= 28, $"示例应覆盖若干步骤（实际 {steps}）");
     }
 
     /// <summary>抠出 ```json 代码块（只有这种块会被校验）。</summary>

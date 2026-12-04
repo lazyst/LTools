@@ -24,7 +24,7 @@ namespace LTools.Features.Units.Web;
 /// <para>
 /// 失败按性质标：404 → <see cref="ActionErrors.NotFound"/>、其它非 2xx →
 /// <see cref="ActionErrors.Precondition"/>、超时 → <see cref="ActionErrors.Timeout"/>、
-/// 停止 → <c>ActionAbortedException</c>。键鼠与输入都碰不到，干跑（<c>dryRun</c>）直接跳过。
+/// 停止 → <c>ActionAbortedException</c>。
 /// </para>
 /// </remarks>
 public sealed class WebDownloadUnit : IStepUnit

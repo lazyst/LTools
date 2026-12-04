@@ -79,7 +79,7 @@ internal static class RunHost
             started = AutomationRunner.TryRunProgram(req.Name, req.Program, req.StartPath,
                 trace => Enqueue(token, trace),
                 result => Finish(token, result),
-                req.ResourceRoot, req.DryRun, ParseSource(req.Source),
+                req.ResourceRoot, ParseSource(req.Source),
                 slow => SendSlow(token, slow));
         }
         catch (Exception ex)

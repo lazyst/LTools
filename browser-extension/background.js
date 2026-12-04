@@ -3,7 +3,7 @@
 // 协议：{ id, method, params } -> { id, ok, result } / { id, ok:false, error:{code,message} }
 
 const NATIVE_HOST = "com.lazyst.ltools.browser";
-const VERSION = "1.4.0";
+const VERSION = "1.5.0";
 
 let port = null;
 let reconnectTimer = null;
@@ -693,7 +693,7 @@ const TabScopedMethods = new Set([
   "element.find", "element.click", "element.type", "element.press", "element.hover",
   "element.select", "element.check", "element.focus", "element.scroll",
   "element.getText", "element.getHtml", "element.getAttribute", "element.getValue",
-  "element.getCount", "element.upload", "element.uploadBegin", "element.uploadChunk",
+  "element.getCount", "element.probe", "element.upload", "element.uploadBegin", "element.uploadChunk",
   "element.uploadEnd", "element.uploadAbort", "element.extractList", "element.fillForm",
   "element.pick",
 ]);
@@ -812,6 +812,7 @@ async function dispatchInner(method, params) {
     case "element.getAttribute":
     case "element.getValue":
     case "element.getCount":
+    case "element.probe":
     case "element.upload":
     case "element.uploadBegin":
     case "element.uploadChunk":

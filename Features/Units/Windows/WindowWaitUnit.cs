@@ -42,9 +42,6 @@ internal enum WindowWaitCondition
 /// **超时不是失败**：到了上限还没进入目标状态就返回 <c>done = false</c>（与「查找窗口」「等待按键」同口径），
 /// 后面用「如果」判断要不要报错 / 换条路走。等待走 <see cref="StepContext.Wait"/>，按停止热键立刻返回。
 /// </para>
-/// <para>
-/// 干跑（MCP <c>dryRun</c>）只查一次、不等待：等不到是正常结果，不该让草稿试运行卡满超时。
-/// </para>
 /// </remarks>
 public sealed class WindowWaitUnit : IStepUnit
 {
@@ -74,7 +71,6 @@ public sealed class WindowWaitUnit : IStepUnit
         Name = "等待窗口",
         Category = "窗口与程序",
         Icon = "window",
-        DryRun = true,
         Kind = UnitKind.pure,
         Description = "等窗口出现 / 消失 / 成为前台 / 最小化 / 恢复（标题 / 进程名 / 类名）；超时返回 done = false，不是失败",
         Inputs = new[]
@@ -136,7 +132,7 @@ public sealed class WindowWaitUnit : IStepUnit
             args.Has("includeHidden") && args.Bool("includeHidden"));
 
         long started = Environment.TickCount64;
-        int timeout = ctx.DryRun ? 0 : Timeouts.Normalize(args.Number("timeoutMs"));
+        int timeout = Timeouts.Normalize(args.Number("timeoutMs"));
         long limit = Timeouts.Loop(timeout);
         int interval = (int)Math.Clamp(args.Number("intervalMs"), 20, 60_000);
 

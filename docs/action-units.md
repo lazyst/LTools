@@ -17,7 +17,7 @@ UnitSpec
   Body          none | body（循环体）| thenElse（分支）
   Conditioned   是否带条件组（flow.if / flow.while）
   DynamicInputs 参数随数据变化（如「调用子动作」）
-  DryRun        干跑是否执行；不写按 Kind 推
+  RequiresHuman 整步都要人操作（拾取 / 选文件 / 输入框 / 确认框 / 取点）
   Inputs[]      InputSpec
   Outputs[]     OutputSpec
 ```
@@ -103,14 +103,20 @@ UnitSpec
 - 单元侧经 `ProbeContext.Evaluate` 翻译成引擎认识的异常（否则停止热键会被记成失败并进重试）；
 - 区域语义共用 `ScreenRegion`，鼠标注入共用 `Features/MouseOps`，模板匹配共用 `ImageProbe`，文字定位共用 `TextLocator`。
 
-## 6. 干跑
+## 6. 需要人操作
 
-`UnitSpec.DryRun` 不写时按 `Kind` 推：`pure` 照跑、`action` 跳过。例外：
+`UnitSpec.RequiresHuman = true` 表示**整步**都会停下来等人：`browser.pick` / `file.select` / `ui.input` /
+`ui.confirm` / `ui.select` / `screen.pickPoint`。MCP 的 `ltools_staging_run` 在开跑前扫一遍要执行的步骤，
+命中就返回 `needs_human`，不替用户等（否则 agent 会卡到超时）。
 
-- 流程控制 + `sub.run` 显式 true（不跑连变量都求不出来）；
-- `ui.input` / `file.select` 显式 false（纯取值但会弹模态框）；
-- `screen.capture` 照跑，但交互框选退化成整屏；
-- `flow.delay` 不跑（干跑不等）。
+模式相关的步骤不在声明里标，统一由 `Core/Ai/HumanSteps` 按字面量判定：
+
+- `ui.textWindow`：`read` 会等用户点确定；`show` 只有勾了 `wait` 才等；`close` 不等；
+- `ui.xaml`：`wait`（默认）等关窗，`show` / `close` 不等；
+- `screen.capture`：`interactive`（默认）等用户框选，其它模式不等。
+
+`mode` 是变量拼出来的判不了，按「会等」保守处理。声明里写了 `RequiresHuman` 的单元，索引行会带
+`需要人操作`，`ltools_units_get` 也返回 `requiresHuman`。
 
 ## 7. 新增单元的清单
 

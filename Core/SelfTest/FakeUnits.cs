@@ -117,7 +117,7 @@ internal static class TestRegistry
         inputs: new[] { new InputSpec("name", "变量名", Required: true), new InputSpec("value", "值") },
         run: (ctx, args) => ctx.Scope.Set(args.Text("name"), args.TryGet("value") ?? Value.Empty));
 
-    /// <summary>取值动作单元（<c>Kind = pure</c>）：干跑时照跑。</summary>
+    /// <summary>取值动作单元（<c>Kind = pure</c>）：只算值，不注入键鼠。</summary>
     public static FakeUnit Pure() => new("test.pure", "取值测试", UnitKind.pure,
         outputs: new[] { new OutputSpec("text", "文本", ValueKind.text, "pureValue") },
         run: (ctx, _) => ctx.SetOutput("text", Value.FromText("pure")));

@@ -57,12 +57,11 @@ internal static class AutomationRunner
     /// <remarks>
     /// 试运行是调试态，结束**一定**给提示（成功也弹，2.5 秒消失；失败常驻）——
     /// 否则「改一步、跑一下」时只能盯着状态行，看不到真实运行时的样子。
-    /// 干跑（<paramref name="dryRun"/>）例外：它不该看起来像「真跑了一遍」，所以不给提示。
     /// </remarks>
     public static bool TryRunProgram(string name, ActionProgram program, string? startPath,
         Action<StepTrace>? trace, Action<ActionRunResult>? completed, string? resourceRoot = null,
-        bool dryRun = false, RunSource source = RunSource.Manual, Action<SlowStepInfo>? slowStep = null,
-        IReadOnlyDictionary<string, Value>? initialVariables = null)
+        RunSource source = RunSource.Manual, Action<SlowStepInfo>? slowStep = null,
+        IReadOnlyDictionary<string, Value>? initialVariables = null, string? stopBeforePath = null)
     {
         var job = new RunJob
         {
@@ -72,12 +71,12 @@ internal static class AutomationRunner
             Trace = trace,
             Completed = completed,
             ResourceRoot = resourceRoot,
-            DryRun = dryRun,
+            StopBeforePath = stopBeforePath,
             Source = source,
             SlowStep = slowStep,
             InitialVariables = initialVariables,
             Notify = false,
-            NoticeOverride = dryRun ? null : RunNoticeMode.always,
+            NoticeOverride = RunNoticeMode.always,
         };
 
         return RunCoordinator.SubmitTrial(job, out _);
@@ -180,7 +179,7 @@ internal static class AutomationRunner
         try
         {
             // 参数框等到「真正要跑」才问：排队期间动作可能已经被改，排队也不该先弹框。
-            if (job.NeedsAsk && !job.DryRun && job.InitialVariables == null)
+            if (job.NeedsAsk && job.InitialVariables == null)
             {
                 // 参数框也是「等用户」：别在框后面挂一条「自动化中」。
                 session.WaitingForUser = true;
@@ -213,7 +212,7 @@ internal static class AutomationRunner
                     Completed = job.Completed,
                     ResourceRoot = job.ResourceRoot,
                     InitialVariables = values,
-                    DryRun = job.DryRun,
+                    StopBeforePath = job.StopBeforePath,
                     Source = job.Source,
                     Resident = job.Resident,
                     AllowResident = job.AllowResident,
@@ -248,7 +247,7 @@ internal static class AutomationRunner
                 StepTrace = OnTrace,
                 ResourceRoot = job.ResourceRoot,
                 InitialVariables = job.InitialVariables,
-                DryRun = job.DryRun,
+                StopBeforePath = job.StopBeforePath,
                 // 「截图」步骤只有从编辑器试运行时才收起 LTools 自己的窗口（编辑器正挡着要截的地方）；
                 // 面板 / 快捷键 / 悬浮 / 触发发起的运行一律不动它们，用户可能正想把自己的窗口截进去。
                 HideOwnWindows = job.Source is RunSource.Editor or RunSource.SubAction,
@@ -335,10 +334,8 @@ internal static class AutomationRunner
             SendDone(result);
 
             // 运行历史（P2-2）：每次运行结束记一行（时间 / 动作 / 来源 / 结果 / 耗时 / 失败位置）。
-            // 干跑不记——它不注入键鼠，不代表「真的跑过一次」，混进来会把统计搅乱。
-            if (!job.DryRun)
-                RunHistory.Record(session.RunId, session.Label, job.Source, result, traces,
-                    Environment.TickCount64 - started, steps, fatal);
+            RunHistory.Record(session.RunId, session.Label, job.Source, result, traces,
+                Environment.TickCount64 - started, steps, fatal);
 
             // 跨步骤「按下 / 抬起」的兜底：只放**自己这一份**按着的键（并发时别放掉别人的）。
             session.Hold.ReleaseAll();

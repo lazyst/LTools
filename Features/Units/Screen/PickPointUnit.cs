@@ -18,7 +18,6 @@ namespace LTools.Features.Units.Screen;
 /// </para>
 /// <para>
 /// **取消不是失败**：返回 <c>found = false</c>，由调用方用「如果」判断（与截图同口径）。
-/// 干跑（MCP <c>dryRun</c>）不弹遮罩，直接用当前光标位置，免得把 agent 卡在一个全屏遮罩上。
 /// </para>
 /// <para>
 /// 线程：取点窗口是 WPF 窗口，必须建在 UI 线程；流程在后台线程，这里用 <c>Dispatcher.Invoke</c>
@@ -36,6 +35,7 @@ public sealed class PickPointUnit : IStepUnit
         Icon = "pickPoint",
         Description = "弹一次取点遮罩，把用户点的那一处坐标作为 x / y 输出；取消时 found = false，不报错",
         Kind = UnitKind.pure,
+        RequiresHuman = true,
         Inputs = new[]
         {
             new InputSpec("hint", "提示文字", ValueKind.text, InputEditor.text,
@@ -52,15 +52,6 @@ public sealed class PickPointUnit : IStepUnit
 
     public void Execute(StepContext ctx, StepArgs args)
     {
-        if (ctx.DryRun)
-        {
-            // 干跑不弹遮罩：用当前光标位置顶上，后面的步骤照样能拿到一个合法坐标。
-            if (!Win32.GetCursorPos(out var pt))
-                throw ActionErrors.Precondition("取不到当前光标位置，屏幕取点无法在干跑里给出坐标");
-            Write(ctx, pt.X, pt.Y);
-            return;
-        }
-
         var app = Application.Current ?? throw new ActionException("界面未初始化，无法在屏幕上取点");
         string hint = args.Text("hint").Trim();
 

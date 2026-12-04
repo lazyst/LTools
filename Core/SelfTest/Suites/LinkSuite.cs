@@ -491,7 +491,7 @@ internal static class LinkSuite
         program.Steps.Add(new Step { Unit = "flow.set" });
 
         RunProgramRequest? programReq = RoundTrip(LinkMessage.Request(44, RunMethods.Program,
-                new RunProgramRequest("t1", "试运行冒烟", program, null, null, false, "Editor")))
+                new RunProgramRequest("t1", "试运行冒烟", program, null, null, "Editor")))
             .Read<RunProgramRequest>();
         Check.Equal("t1", programReq?.Token, "试运行请求往返（token）");
         Check.Equal(3, programReq?.Program.Variables.Count ?? -1, "试运行请求往返（变量不丢）");

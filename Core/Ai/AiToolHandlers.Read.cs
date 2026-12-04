@@ -1,7 +1,9 @@
 using System.Runtime.InteropServices;
+using System.Text.Json.Nodes;
 using LTools.Core.Actions;
 using LTools.Core.Storage;
 using LTools.Features;
+using LTools.Features.Browser;
 using LTools.Features.Script;
 using LTools.Native;
 
@@ -25,12 +27,42 @@ internal static partial class AiToolHandlers
             ["port"] = settings.Port,
             ["endpoint"] = $"http://127.0.0.1:{settings.Port}/mcp",
             ["tokenPresent"] = settings.Token.Length > 0,
+            ["allowRealRun"] = settings.AllowRealRun,
             ["draftCount"] = DraftStore.List().Count,
             ["stagingRoot"] = DraftStore.Root,
             ["knowledgeDir"] = KnowledgePack.Dir,
             ["knowledgeVersion"] = KnowledgePack.VersionText,
             ["lastError"] = McpServer.LastError ?? settings.LastError,
+            ["browser"] = BrowserInfo(),
             ["environment"] = EnvironmentInfo(),
+        };
+    }
+
+    /// <summary>浏览器自动化状态：开关、默认浏览器、输入方式、白名单与已连接的会话。</summary>
+    /// <remarks>
+    /// agent 写 <c>browser.*</c> 之前先看这一节：没开开关、没连扩展、默认浏览器挑错、
+    /// 站点不在白名单，都会在第一步就失败；先知道比瞎猜一轮便宜。
+    /// </remarks>
+    private static Dictionary<string, object?> BrowserInfo()
+    {
+        var browser = AppState.Browser;
+        return new Dictionary<string, object?>
+        {
+            ["enabled"] = browser.Enabled,
+            ["defaultBrowser"] = browser.DefaultBrowser,
+            ["inputMode"] = browser.InputMode,
+            ["allowedHosts"] = browser.AllowedHosts,
+            ["defaultTimeoutMs"] = browser.DefaultTimeoutMs,
+            ["sessions"] = BrowserSessions.Hosts().Select(host => (object?)new Dictionary<string, object?>
+            {
+                ["session"] = host.Pipe,
+                ["browser"] = host.Browser,
+                ["profile"] = host.Profile,
+                ["pid"] = host.Pid,
+                ["hostVersion"] = host.HostVersion,
+                ["extensionVersion"] = host.ExtensionVersion,
+                ["started"] = host.Started,
+            }).ToList(),
         };
     }
 
@@ -211,7 +243,7 @@ internal static partial class AiToolHandlers
                 ["name"] = u.Spec.Name,
                 ["category"] = u.Spec.Category,
                 ["kind"] = u.Spec.Kind.ToString(),
-                ["runsInDryRun"] = u.Spec.RunsInDryRun,
+                ["requiresHuman"] = u.Spec.RequiresHuman,
                 ["description"] = u.Spec.Description,
                 ["in"] = u.In,
                 ["out"] = u.Out,
@@ -259,7 +291,7 @@ internal static partial class AiToolHandlers
             ["body"] = spec.Body.ToString(),
             ["conditions"] = spec.Conditioned,
             ["dynamicInputs"] = spec.DynamicInputs,
-            ["runsInDryRun"] = spec.RunsInDryRun,
+            ["requiresHuman"] = spec.RequiresHuman,
             ["description"] = spec.Description,
             ["inputs"] = spec.Inputs.Select(input => new Dictionary<string, object?>
             {
@@ -314,6 +346,37 @@ internal static partial class AiToolHandlers
             ["key"] = KnowledgePack.OptionDriver(spec)?.Key,
             ["in"] = options,
         };
+    }
+
+    /// <summary>
+    /// 只读浏览器探针：按定位器查页面上的元素，返回地址 / 标题 / 匹配数与前几个元素。
+    /// </summary>
+    /// <remarks>
+    /// 与真跑共用「允许 AI 真跑」开关：它会连上用户正在用的浏览器（读取页面），
+    /// 不是纯本地计算。错误码沿用扩展的 <c>notfound</c> / <c>precondition</c> / <c>timeout</c>。
+    /// </remarks>
+    public static Dictionary<string, object?> BrowserInspect(string? session, string? locator, int limit)
+    {
+        if (!AiSettings.Load().AllowRealRun)
+            throw new AiToolException("real_run_disabled",
+                "真跑没有启用：先在 设置 → AI 接入 打开「允许 AI 真跑」。");
+
+        try
+        {
+            JsonNode? result = BrowserProbe.Inspect(session, locator, limit);
+            var payload = new Dictionary<string, object?>();
+            if (result is JsonObject obj)
+                foreach (KeyValuePair<string, JsonNode?> pair in obj) payload[pair.Key] = pair.Value;
+            return payload;
+        }
+        catch (BrowserException ex)
+        {
+            throw new AiToolException(ex.Code, ex.Message);
+        }
+        catch (ActionException ex)
+        {
+            throw new AiToolException(ActionErrors.KeyOf(ex.Kind) ?? "precondition", ex.Message);
+        }
     }
 
     public static Dictionary<string, object?> ActionsList(string? query, int limit)

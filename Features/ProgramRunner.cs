@@ -27,7 +27,7 @@ internal static class ProgramRunner
     /// </summary>
     public static bool TryRunProgram(string name, ActionProgram program, string? startPath,
         Action<StepTrace>? trace, Action<ActionRunResult>? completed, out string? error,
-        string? resourceRoot = null, bool dryRun = false, RunSource source = RunSource.Manual,
+        string? resourceRoot = null, RunSource source = RunSource.Manual,
         Action<SlowStepInfo>? slowStep = null)
     {
         error = null;
@@ -35,11 +35,11 @@ internal static class ProgramRunner
         if (AppRole.IsUiHost)
         {
             return ProgramRunBridge.TryStart(name, program, startPath, trace, completed, resourceRoot,
-                dryRun, source, slowStep, out error);
+                source, slowStep, out error);
         }
 
         if (AutomationRunner.TryRunProgram(name, program, startPath, trace, completed, resourceRoot,
-                dryRun, source, slowStep))
+                source, slowStep))
         {
             return true;
         }

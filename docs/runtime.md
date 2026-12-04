@@ -113,7 +113,7 @@
 - 应用日志 `logs/ltools-yyyyMMdd.log`（宿主 `ltools-uihost-*`），行首 `[run-xxxxxx]`；单文件 20 MB 滚动。
 - 失败报告 `logs/last-failure.log`：错误 / 环境 / 轨迹 / 按 runId 过滤的日志，保留最近 5 份。
 - 运行历史 `state/run-history.jsonl`：一次运行一行（时间 / runId / 动作 / 来源 / 结果 / 耗时 / 步数 /
-  失败位置 / 单元 / 错误截断），上限 500，倒序；只在 `RunCore` 的 `finally` 记，干跑不记。
+  失败位置 / 单元 / 错误截断），上限 500，倒序；只在 `RunCore` 的 `finally` 记。
 - 成功 / 失败 / 停止统计与失败步骤分布是纯函数 `RunHistory.Summarize`，界面只显示。
 - 失败报告答「这一次为什么失败」，运行历史答「最近老在哪儿失败」，别混。
 

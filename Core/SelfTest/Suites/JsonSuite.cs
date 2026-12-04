@@ -53,7 +53,6 @@ internal static class JsonSuite
 
         Check.Equal("data.jsonEncode", spec.Key, "单元键");
         Check.Equal(UnitKind.pure, spec.Kind, "是取值单元");
-        Check.True(spec.RunsInDryRun, "干跑照跑（不注入键鼠）");
 
         InputSpec value = spec.Inputs.Single(i => i.Key == "value");
         Check.True(value.Type is null, "值不限类型（列表 / 对象原样进来）");

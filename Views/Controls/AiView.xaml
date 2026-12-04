@@ -32,9 +32,9 @@
                                    Text="服务只监听 127.0.0.1，需要访问令牌。AI 只能写暂存区的草稿，正式动作与子动作对它只读——采纳由你在面板左栏点。"/>
                         <CheckBox x:Name="AllowRealRunBox" Content="允许 AI 真跑草稿"
                                   Margin="22,8,0,0" Checked="Settings_Changed" Unchecked="Settings_Changed"
-                                  ToolTip="关着时 ltools_staging_run 只接受 dryRun: true；真跑会执行草稿里的命令 / 脚本。"/>
+                                  ToolTip="关着时 ltools_staging_run 与 ltools_browser_inspect 都返回 real_run_disabled；打开后会真的操作键鼠 / 浏览器、执行草稿里的命令 / 脚本。"/>
                         <TextBlock Style="{StaticResource HintLabel}" TextWrapping="Wrap" Margin="44,2,0,0"
-                                   Text="默认只干跑。打开后 agent 可真跑：会以 LTools 的权限执行草稿里的命令 / 脚本、操作键鼠，请只连接你信任的客户端。"/>
+                                   Text="默认关。打开后 agent 可真跑：会以 LTools 的权限操作键鼠与浏览器、执行草稿里的命令 / 脚本，请只连接你信任的客户端。"/>
 
                         <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                             <Ellipse x:Name="StatusDot" Width="8" Height="8" VerticalAlignment="Center"

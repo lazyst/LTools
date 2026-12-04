@@ -195,15 +195,10 @@ public sealed class UnitSpec
     public bool DynamicInputs { get; init; }
 
     /// <summary>
-    /// 干跑（<see cref="ActionRunOptions.DryRun"/>）时要不要真的执行这一种步骤。
-    /// 不写 = 按 <see cref="Kind"/> 推：取值动作单元（<see cref="UnitKind.pure"/>）照跑，普通步骤跳过。
-    /// 显式 <c>true</c> 给「action 但不动键鼠」的（流程控制、调用子动作），
-    /// 显式 <c>false</c> 给「pure 但会弹窗口」的（<c>ui.input</c> / <c>file.select</c>）。
+    /// 这一步必须由人操作（弹选择框 / 输入框 / 点选遮罩 / 等待关窗），AI 真跑会一直等下去。
+    /// MCP 的 <c>ltools_staging_run</c> 在开跑前拦住，让 agent 写完后交给用户验证。
     /// </summary>
-    public bool? DryRun { get; init; }
-
-    /// <summary>干跑时是否真的执行（没声明 <see cref="DryRun"/> 时按 <see cref="Kind"/> 推）。</summary>
-    public bool RunsInDryRun => DryRun ?? Kind == UnitKind.pure;
+    public bool RequiresHuman { get; init; }
 
     public IReadOnlyList<InputSpec> Inputs { get; init; } = Array.Empty<InputSpec>();
 

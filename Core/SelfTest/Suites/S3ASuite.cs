@@ -17,7 +17,7 @@ internal static class S3ASuite
         cases.Add(new("s3a", "data.number 舍入 / 取整与 data.calc 一致", Rounding));
         cases.Add(new("s3a", "data.number 千分位 / 百分比格式化", Formatting));
         cases.Add(new("s3a", "data.number 非法输入按前置条件报错", NumberPreconditions));
-        cases.Add(new("s3a", "web.download 声明与干跑语义", DownloadDeclaration));
+        cases.Add(new("s3a", "web.download 声明与副作用", DownloadDeclaration));
         cases.Add(new("s3a", "web.download 文件名 / 重名纯判定", DownloadNaming));
     }
 
@@ -121,7 +121,7 @@ internal static class S3ASuite
         spec.Validate();
         Check.Equal(UnitKind.action, spec.Kind, "下载是有副作用的普通步骤");
         Check.Equal("网络", spec.Category, "归「网络」");
-        Check.False(spec.RunsInDryRun, "干跑不下载（不碰网络）");
+        Check.False(spec.RequiresHuman, "下载不等人");
 
         foreach (string key in new[] { "url", "savePath", "saveName", "headers", "cookie", "autoRename", "timeoutMs" })
             Check.True(spec.Inputs.Any(i => i.Key == key), $"声明参数 {key}");

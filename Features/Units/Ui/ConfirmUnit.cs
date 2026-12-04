@@ -26,6 +26,7 @@ public sealed class ConfirmUnit : IStepUnit
         Category = "界面",
         Icon = "help",
         Description = "弹一个确认框等用户按按钮；按钮可自定义，第一个算「肯定」，超时 / 关窗返回 found = false",
+        RequiresHuman = true,
         Inputs = new[]
         {
             new InputSpec("title", "标题", ValueKind.text, Default: Value.FromText("确认"),

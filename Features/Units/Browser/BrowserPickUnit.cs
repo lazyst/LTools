@@ -14,6 +14,7 @@ public sealed class BrowserPickUnit : IStepUnit
         Category = "浏览器",
         Icon = "search",
         Description = "在网页上悬停高亮、点击选中一个元素，返回生成的定位器；Esc 取消",
+        RequiresHuman = true,
         Inputs = new[]
         {
             BrowserInputs.Session(),

@@ -50,9 +50,6 @@ public sealed class StepContext
     /// <summary>本次运行的资源根（草稿的 <c>files/</c>）；正式运行为空。</summary>
     public string? ResourceRoot => State.Options.ResourceRoot;
 
-    /// <summary>干跑（不注入键鼠、不弹窗口），见 <see cref="ActionRunOptions.DryRun"/>。</summary>
-    public bool DryRun => State.Options.DryRun;
-
     /// <summary>
     /// 本次是常驻运行（<see cref="ActionRunOptions.Unlimited"/> 只给常驻正式运行）。
     /// 宏回放据此记住「这一段属于常驻」，常驻停止键只停自己那一份回放。
@@ -136,7 +133,7 @@ public sealed class StepContext
     /// </summary>
     public void WaitLoopInterval(int milliseconds)
     {
-        if (DryRun || milliseconds <= 0) return;
+        if (milliseconds <= 0) return;
         if (!Wait(milliseconds))
             throw new ActionAbortedException("已停止", userCancelled: true);
     }

@@ -1,16 +1,17 @@
 # AI 接入（MCP）
 
-一句话：**agent 能读正式动作库、写草稿、干跑；正式动作只归人改，采纳只能由用户在面板点。**
+一句话：**agent 能读正式动作库、写草稿、在用户允许后真实执行；正式动作只归人改，采纳只能由用户在面板点。**
 
 ## 1. 配置
 
 `ai/mcp.json`（`Core/Ai/AiSettings.cs`，不进 `configs/`）：
 
 - `Enabled`（默认关）：打开后 AI 客户端才能连上；关掉 = 连不上。
-- `AllowRealRun`（默认关）：关着时 `ltools_staging_run` 只接受 `dryRun: true`；打开后 agent 可真跑。
+- `AllowRealRun`（默认关）：关着时 `ltools_staging_run` 与只读的 `ltools_browser_inspect` 都返回
+  `real_run_disabled`；打开后 agent 可在真实环境执行（键鼠 / 浏览器 / 命令 / 脚本）。
 - `Port`（默认 18766，避开 Quicker 的 18765）。
 - `Token`：`lt_` + 32 字节十六进制，首次读取自动生成；日志 / health 一律打码。
-- 只有这两个开关，没有「审批模式」：边界是「AI 碰不到正式库」，草稿可丢弃；真跑必须由用户显式允许。
+- 只有这两个开关，没有「审批模式」：边界是「AI 碰不到正式库」，草稿可丢弃；真实执行必须由用户显式允许。
 
 ## 2. 服务
 
@@ -24,31 +25,35 @@
 
 ## 3. 工具
 
-22 个（`Core/Ai/AiTools.cs`）：
+23 个（`Core/Ai/AiTools.cs`）：
 
 `ltools_health`、`ltools_docs_get`、`ltools_units_list`、`ltools_units_get`、`ltools_screenshot`、
-`ltools_ui_preview`、
+`ltools_ui_preview`、`ltools_browser_inspect`、
 `ltools_uia_tree`、`ltools_actions_list`、`ltools_actions_get`、`ltools_subactions_list`、
 `ltools_subactions_get`、`ltools_subactions_check`、`ltools_staging_list`、`ltools_staging_create`、
 `ltools_staging_open`、`ltools_staging_write`、`ltools_staging_check`、`ltools_staging_save`、
 `ltools_staging_delete`、`ltools_staging_run`、`ltools_run_output`、`ltools_run_stop`。
 
-- 只读：动作 / 子动作 / 单元 / 文档 / 健康。
+- 只读：动作 / 子动作 / 单元 / 文档 / 健康 / 浏览器探针。
 - 写：只写 `staging/`。
 - `ltools_screenshot` 与 `ltools_ui_preview` 会返回图片内容（文本 + 图片块）；`ltools_screenshot` 的回执带
   `bounds` 与 `thumbnail.scale`，agent 用「图片像素 ÷ scale + left/top」换算屏幕物理像素；
   `ltools_ui_preview` 把用户界面 XAML 离屏渲染成 PNG（不显示窗口、不跑事件）。
 - `ltools_uia_tree` 给控件名与矩形（导航用）；`depth` 默认 12、`limit` 默认 300、4 秒预算。
-- `ltools_health` 带环境：OS / 是否提权 / 虚拟桌面 / 每块屏 `dpi` / 光标 / 数据目录 / 默认 OCR 引擎。
+- `ltools_browser_inspect` 是只读探针（需要 `AllowRealRun`）：按定位器返回页面 URL / 标题 / 匹配数与前几个
+  元素的 tag / id / class / 文本 / 属性 / 矩形；不点击、不滚动、不等待。写 `browser.*` 前先用它确认定位器。
+- `ltools_health` 带环境：OS / 是否提权 / 虚拟桌面 / 每块屏 `dpi` / 光标 / 数据目录 / 默认 OCR 引擎，
+  以及 `allowRealRun` 与 `browser`（开关 / 默认浏览器 / 输入方式 / 白名单 / 已连接会话与扩展版本）。
 
 ## 4. 知识包
 
 `Core/Ai/KnowledgePack.cs` 写 `ai/knowledge/`：
 
-- `units.md`：单元索引（键、名称、参数键 / 类型 / 必填 / 选项、输出键，以及 `干跑跳过`）。
-- `format.md`：JSON 形状与工作流；`examples.md`：示例；`ui.md`：`ui.xaml` 用户界面写法与组件目录。
+- `units.md`：单元索引（键、名称、参数键 / 类型 / 必填 / 选项、输出键，以及 `需要人操作`）。
+- `format.md`：JSON 形状与工作流；`examples.md`：示例；`browser.md`：网页自动化的定位器 / 会话 / 白名单 /
+  错误性质 / 真实执行纪律；`ui.md`：`ui.xaml` 用户界面写法与组件目录。
 - `.version`：程序集版本 + 单元数 + `units.md` 哈希。首次启动按内容重写；`Regenerate` 强制恢复；**手改会被恢复**。
-- 详情按需 `units_get`（`optionParams` / `enabledWhen` / `runsInDryRun` 来自同一份声明）。
+- 详情按需 `units_get`（`optionParams` / `enabledWhen` / `requiresHuman` 来自同一份声明）。
 
 ## 5. 草稿
 
@@ -71,13 +76,19 @@ files/         图片 / 脚本 / 文本数据（图片 ≤ 16 MB，其它单个 
 - 采纳：`DraftPromoter` 把 `files/*` 复制进 `actions/<id>/files/`，保留 `files/x.png` 引用，
   内容相同的素材走硬链接。**采纳动作只在面板点**（工具面没有 promote）。
 
-## 6. 试运行与干跑
+## 6. 真实执行
 
-- `ltools_staging_run(dryRun: true)`：只解析参数 + 跑取值单元，不注入键鼠、不弹窗，轨迹记 `skipped`。
-- `dryRun` **默认 true**；`inputs` 是 JSON 对象，按变量名注入试运行（不填用声明里的默认值）。
-- 真跑需要用户在设置 → AI 接入打开「允许 AI 真跑」；没打开时 `dryRun: false` 直接返回 `real_run_disabled`。
-- 真跑与面板 / 快捷键跑动作同一套保险（运行指示器 + 停止热键 + 结果提示），没有额外确认框。
-- 跳过步骤的输出是空的，依赖它的步骤可能报错——那是预期，不传染跳过。
+- **没有干跑**：`ltools_staging_run` 直接作用在用户真实环境里；`AllowRealRun` 是唯一的硬开关。
+- `ltools_staging_run(draftId, startPath?, stopBeforePath?, inputs?)`：
+  - `startPath` 从某个顶层步骤开始，`stopBeforePath` 跑到该步之前正常收尾——先跑前半段，确认参数与分支，
+    再去掉 / 修正不可逆步骤后整份跑。
+  - `inputs` 是 JSON 对象，按变量名注入试运行（不填用声明里的默认值）。
+  - 需要人操作的步骤在开跑前拦住：`needs_human`（拾取 / 选文件 / 输入框 / 确认框 / 取点，以及部分模式）。
+- 真实执行与面板 / 快捷键跑动作同一套保险（运行指示器 + 停止热键 + 结果提示），没有额外确认框。
+- 目标文件先备份（或只对副本操作）；浏览器动作边操作边制作，用 `ltools_browser_inspect` 检查页面状态，
+  不要靠固定延迟猜。
+- 知识包（`format.md` 第 6、7 节）写的是同一套纪律：这是给 agent 的提醒，硬边界仍是 `AllowRealRun`
+  与「正式动作只读」。
 
 ## 7. 界面
 

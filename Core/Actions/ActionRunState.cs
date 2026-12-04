@@ -187,8 +187,20 @@ internal sealed class ActionRunState
         return false;
     }
 
+    /// <summary>到了 <see cref="ActionRunOptions.StopBeforePath"/> 就正常收尾（分步真跑用）。</summary>
+    public bool ShouldStopBefore(string path)
+    {
+        string? stop = _options.StopBeforePath;
+        if (string.IsNullOrEmpty(stop) || !string.Equals(path, stop, StringComparison.Ordinal)) return false;
+        StopBeforeHit = true;
+        return true;
+    }
+
     /// <summary>是否已经越过 <see cref="ActionRunOptions.StartPath"/>。</summary>
     public bool Started { get; private set; }
+
+    /// <summary>是否命中了 <see cref="ActionRunOptions.StopBeforePath"/>。</summary>
+    public bool StopBeforeHit { get; private set; }
 
     // ============ 慢步骤看门狗 ============
 

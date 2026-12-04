@@ -16,8 +16,7 @@ public sealed class UserInputUnit : IStepUnit
         Icon = "input",
         Description = "向用户要一段文本（一次一个值；要问几项就多写几步）；取消时 found = false",
         Kind = UnitKind.pure,
-        // 会弹模态框：干跑时跳过（问用户不是「解析参数」能算出来的）。
-        DryRun = false,
+        RequiresHuman = true,
         Inputs = new[]
         {
             new InputSpec("prompt", "提示", ValueKind.text, Default: Value.FromText("请输入")),

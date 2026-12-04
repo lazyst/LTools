@@ -14,13 +14,14 @@ namespace LTools.Core.Ai;
 /// ai/knowledge/
 ///   format.md   动作 JSON 格式与工作流（内置常量）
 ///   units.md    从 StepRegistry 自动生成的动作单元索引（详情走 units_get）
-///   examples.md 4 个完整示例 + 常用链路（内置常量）
+///   examples.md 完整示例 + 常用链路（内置常量）
+///   browser.md  网页自动化：定位器、会话与标签页、白名单、错误性质、真实执行纪律（内置常量）
 ///   ui.md       ui.xaml 用户界面的写法与组件目录（内置常量）
 ///   .version    生成版本（程序集版本 + 动作单元数 + units.md 正文哈希）
 /// </code>
 /// </para>
 /// <para>
-/// 四份文件都**按内容比对重写**（<see cref="Ensure"/>）：手改过的、旧版本留下的都会恢复成本程序内置的内容。
+/// 五份文件都**按内容比对重写**（<see cref="Ensure"/>）：手改过的、旧版本留下的都会恢复成本程序内置的内容。
 /// AI 面向的规则必须和当前二进制一致，留着旧规则只会让 agent 写出程序不再接受的步骤。
 /// </para>
 /// <para>
@@ -41,9 +42,12 @@ internal static class KnowledgePack
     /// <summary>用户界面（<c>ui.xaml</c>）的写法与组件目录。</summary>
     public static string UiPath => Path.Combine(Dir, "ui.md");
 
+    /// <summary>网页自动化（<c>browser.*</c>）的定位器、会话、白名单与纪律。</summary>
+    public static string BrowserPath => Path.Combine(Dir, "browser.md");
+
     private static string VersionPath => Path.Combine(Dir, ".version");
 
-    /// <summary>Ensure / Regenerate 的进程内串行锁：docs_get 可能并发，不能同时写四份文件。</summary>
+    /// <summary>Ensure / Regenerate 的进程内串行锁：docs_get 可能并发，不能同时写五份文件。</summary>
     private static readonly object Gate = new();
 
     /// <summary>本进程是否已经成功核对过知识包（启动一次即可；手改在下次启动 / 重新生成时恢复）。</summary>
@@ -52,7 +56,7 @@ internal static class KnowledgePack
     /// <summary>确保知识包存在且与当前程序一致。可在后台线程调用。</summary>
     /// <remarks>
     /// 以前只写缺失的文件：手改 / 旧版本留下的 <c>format.md</c>、<c>examples.md</c> 会一直生效，
-    /// agent 照着过时的规则写动作，而程序已经不再接受那套写法。现在四份都按内容比对，
+    /// agent 照着过时的规则写动作，而程序已经不再接受那套写法。现在五份都按内容比对，
     /// **内置版本永远赢**；首次成功后本进程不再重复读文件，<c>Regenerate</c> 会强制重写。
     /// </remarks>
     public static void Ensure()
@@ -75,6 +79,7 @@ internal static class KnowledgePack
             WriteIfDifferent(UnitsPath, units);
             WriteIfDifferent(FormatPath, FormatText);
             WriteIfDifferent(ExamplesPath, ExamplesText);
+            WriteIfDifferent(BrowserPath, BrowserText);
             WriteIfDifferent(UiPath, UiText);
 
             string version = CurrentVersion(units);
@@ -90,7 +95,7 @@ internal static class KnowledgePack
         }
     }
 
-    /// <summary>强制重写四份知识文件（设置页「重新生成」）。返回写入的动作单元数。</summary>
+    /// <summary>强制重写五份知识文件（设置页「重新生成」）。返回写入的动作单元数。</summary>
     public static int Regenerate()
     {
         lock (Gate)
@@ -100,6 +105,7 @@ internal static class KnowledgePack
             AtomicFile.WriteAllText(UnitsPath, units);
             AtomicFile.WriteAllText(FormatPath, FormatText);
             AtomicFile.WriteAllText(ExamplesPath, ExamplesText);
+            AtomicFile.WriteAllText(BrowserPath, BrowserText);
             AtomicFile.WriteAllText(UiPath, UiText);
             AtomicFile.WriteAllText(VersionPath, CurrentVersion(units));
             _ensured = true;
@@ -107,7 +113,7 @@ internal static class KnowledgePack
         }
     }
 
-    /// <summary>内容不同才写：避免每次启动都重写四份文件（也保住文件的修改时间）。</summary>
+    /// <summary>内容不同才写：避免每次启动都重写五份文件（也保住文件的修改时间）。</summary>
     private static void WriteIfDifferent(string path, string content)
     {
         if (File.Exists(path))
@@ -150,8 +156,9 @@ internal static class KnowledgePack
             "format" => FormatPath,
             "units" => UnitsPath,
             "examples" => ExamplesPath,
+            "browser" => BrowserPath,
             "ui" => UiPath,
-            _ => throw new ArgumentException($"未知的知识文件：{name}（可用 format / units / examples / ui）"),
+            _ => throw new ArgumentException($"未知的知识文件：{name}（可用 format / units / examples / browser / ui）"),
         };
 
         lock (Gate)
@@ -198,7 +205,7 @@ internal static class KnowledgePack
         md.AppendLine();
         md.AppendLine("记法：`键[:类型][!][选项/…]`，`!` = 必填，选项是**写进 JSON 的英文值**；`→ …` 是能 `out` 的键；");
         md.AppendLine("`取值` = 只算值、没有副作用（写成一步、把结果 `out` 到变量）；`body` / `then,elif,else` = 这一行要带子步骤；");
-        md.AppendLine("`干跑跳过` = MCP dryRun 不执行这一步（会动键鼠 / 弹窗 / 跑脚本）。");
+        md.AppendLine("`需要人操作` = 会停下来等人（拾取 / 选文件 / 输入框 / 确认框 / 取点），MCP 真跑会在开跑前拦住。");
         md.AppendLine();
 
         foreach (var group in units.GroupBy(u => u.Spec.Category))
@@ -221,7 +228,7 @@ internal static class KnowledgePack
         if (spec.Body == BodyKind.body) md.Append(" · body");
         else if (spec.Body == BodyKind.thenElse) md.Append(" · then,elif,else");
         if (spec.Conditioned) md.Append(" · 条件在 when（match + rows）");
-        if (!spec.RunsInDryRun) md.Append(" · 干跑跳过");
+        if (spec.RequiresHuman) md.Append(" · 需要人操作");
 
         md.Append(" — ");
         if (spec.Inputs.Count == 0 && !spec.DynamicInputs)
@@ -352,14 +359,14 @@ internal static class KnowledgePack
 
 ## 4. 工作流
 
-0. `ltools_health`：坐标类动作（鼠标 / 区域 / 截图 / 图片点击）先看 `environment`——屏幕物理矩形与 `scale`、虚拟桌面、光标、常用目录；要写脚本先看 `runtimes`（有没有 python / uv / node）。坐标一律**物理像素**；图片像素 → 屏幕物理像素 = 图片像素 ÷ `thumbnail.scale` + `bounds.left/top`。
+0. `ltools_health`：坐标类动作（鼠标 / 区域 / 截图 / 图片点击）先看 `environment`——屏幕物理矩形与 `scale`、虚拟桌面、光标、常用目录；写浏览器动作先看 `browser`（开关 / 默认浏览器 / 站点白名单 / 已连接会话与扩展版本），再用 `ltools_browser_inspect` 看页面上的元素，**别猜定位器**。要写脚本先看 `runtimes`（有没有 python / uv / node）。坐标一律**物理像素**；图片像素 → 屏幕物理像素 = 图片像素 ÷ `thumbnail.scale` + `bounds.left/top`。
    不知道按钮叫什么 / 在哪儿：`ltools_uia_tree` 拿控件名与矩形，或 `ltools_screenshot` 看图——**别猜坐标**。
 1. `ltools_units_list` / `ltools_units_get`：确认能力与参数，**不要臆造动作单元键**。列表可按类型反查（`produces` / `consumes`）；`units_get` 的 `optionParams` 说明「哪个选项要哪些参数」，**只填当前选项要用的**（别的填了不生效，`check` 给 warning）。
 2. `ltools_staging_create(title, description?, copyFromActionId?)`：新草稿；改用户已有动作就传 `copyFromActionId`（program 与那个动作的 `files/` 会一起复制成独立副本）。
 3. `ltools_staging_open(draftId)`：拿 `program`、`files`、`revision`、绝对目录 `directory`。
 4. 写草稿：`ltools_staging_write(draftId, program, expectedRevision)` 整份写，或直接改 `<directory>/program.json` 与 `files/`（`revision` 从文件内容重算）。**草稿目录就是工作区**：动作单元拼不出来的那一段写成脚本放进 `files/`（见 6.1）。
 5. `ltools_staging_check(draftId, checkScripts?)`：`ok` 为真 = 没有 error（等价于 `issues` 里没有 `error`，warning 可以留）。默认同时检查 `script.*` 的语法（`checkScripts=false` 只查结构）与 `files/` 的类型 / 大小。
-6. `ltools_staging_run(draftId, dryRun: true)`：干跑只算值（找图 / 识字 / 读文件 / 截图），**不动键鼠、不弹窗**（轨迹里 `status = skipped`）；参数与分支对了再真跑。**真跑会真的动键鼠、执行草稿里的命令 / 脚本**，并且需要用户在设置 → AI 接入里打开「允许 AI 真跑」；没打开时只能干跑。`ltools_run_output(runId)` 读轨迹，`inputs` 是变量展开后的参数。
+6. `ltools_staging_run(draftId, startPath?, stopBeforePath?, inputs?)`：**真实执行，没有干跑**——会真的动键鼠、执行草稿里的命令 / 脚本，需要用户在设置 → AI 接入里打开「允许 AI 真跑」。开跑前先备份要改的目标，或只对副本操作；浏览器动作边操作边在真实页面上验证。先分步跑：`startPath` 从某一步开始，`stopBeforePath` 跑到不可逆步骤（提交 / 删除 / 发送 / 付款）之前停下，看轨迹确认前半段，再去掉（`disabled`）或修正不可逆步骤、整份跑。`needs_human` = 这一步要人等（拾取 / 选文件 / 输入框 / 确认框 / 取点），MCP 不会替你等，把它留给用户。`ltools_run_output(runId)` 读轨迹，`inputs` 是变量展开后的参数。
 7. 写完就交给用户：告诉他草稿标题，去**超级面板左栏的暂存区**采纳（采纳到场景 / 覆盖原动作都在那里点，**你没有采纳能力，也不用问他要不要采纳**）。`ltools_staging_save(draftId, expectedRevision, summary?)` 可选，给它标成「已保存」。
 
 ## 5. 校验器拦什么
@@ -398,6 +405,7 @@ C# 脚本（`script.csharp`）里可以用 `ctx.RunUnit("单元键", new { 参�
 
 ## 7. 纪律
 
+- **真实执行纪律**：没有干跑，`ltools_staging_run` 直接作用在用户的真实环境里。动手前先备份要改的文件，或者只对副本操作；浏览器动作边操作边制作，每一步都让真实页面验证过。不可逆步骤（提交 / 删除 / 发送 / 付款）放到最后，先用 `stopBeforePath` 分步跑到它之前。
 - 能力不够先写脚本，真做不了才说不支持；**不要臆造动作单元键**，也不要写配置文件或 `actions/` 目录。
 - 能用动作单元顺起来的流程就别写脚本（面板里看得懂、能单独重试、能拖位置）。
 - 动键鼠的步骤之间留等待（`flow.delay` 或单元自带的 `timeoutMs`）；点不动就是没找对，别用偏移硬凑。
@@ -546,7 +554,35 @@ C# 脚本（`script.csharp`）里可以用 `ctx.RunUnit("单元键", new { 参�
 要点：`workdir: "files"` 在草稿与采纳后是同一个目录；`capture: true` 才有 `stdout` / `stderr` / `ok`；
 非 0 退出**不算这一步失败**，所以用「如果 `ok` 为假」把 `stderr` 给用户看。
 
-## 5. 常用链路
+## 5. 在真实网页上登录并读提示
+
+```json
+{
+  "name": "登录示例站并读结果",
+  "description": "打开页面、填账号密码、点登录、读提示文字",
+  "steps": [
+    { "unit": "browser.open",
+      "in": { "url": "https://example.com/login", "newTab": true },
+      "out": { "session": "session" } },
+    { "unit": "browser.type",
+      "in": { "session": { "var": "session" }, "locator": "css=#user", "text": "demo" } },
+    { "unit": "browser.type",
+      "in": { "session": { "var": "session" }, "locator": "css=#pass", "text": "secret" } },
+    { "unit": "browser.click",
+      "in": { "session": { "var": "session" }, "locator": "role=button[name=\"登录\"]" } },
+    { "unit": "browser.getText",
+      "in": { "session": { "var": "session" }, "locator": "css=.message", "timeoutMs": 10000 },
+      "out": { "text": "message" } },
+    { "unit": "ui.toast", "in": { "title": "登录结果", "text": "${message}" } }
+  ]
+}
+```
+
+要点：先 `ltools_browser_inspect` 确认定位器与匹配数；`browser.open` 的输出 `session` 传给后续步骤（留空也行，会用最近一个会话）；
+点登录后页面可能还在加载，后面用 `browser.getText` 的 `timeoutMs` 等目标元素，不要在两步之间硬写 `flow.delay` 猜时间。
+定位器、会话、白名单与错误性质见 `docs_get("browser")`。
+
+## 6. 常用链路
 
 | 想做的事 | 拼法 |
 |---|---|
@@ -560,6 +596,141 @@ C# 脚本（`script.csharp`）里可以用 `ctx.RunUnit("单元键", new { 参�
 | 等窗口 / 等文字 | `window.wait(title)` / `screen.findText(untilFound: true)`；等待类超时是 `found = false`，要不要算失败用「如果」判 |
 | 数字格式化 | `data.number(operation: "round" / "thousands" / "percent", digits)` |
 | 列表去重 / 排序 / 聚合 | `data.list(operation: "unique" / "sort" / "sum" / "avg")`；聚合结果在 `number`，格式化文本在 `text` |
+""";
+
+    /// <summary>网页自动化（<c>browser.*</c>）的定位器、会话、白名单与真实执行纪律。</summary>
+    internal const string BrowserText = """
+# 网页自动化（browser.*）
+
+> 随 LTools 分发，**每次启动按程序内置内容重写**（改规则请改源码 `Core/Ai/KnowledgePack.cs`）。
+> LTools 控制的是**用户正在用的** Chrome / Edge（已登录、已装扩展、已开的标签页），不是另起一个隔离浏览器。
+> 没有干跑：`ltools_staging_run` 会真的操作网页，先读第 7 节。
+
+## 1. 开跑之前
+
+1. `ltools_health` 的 `browser` 段：`enabled`（设置里有没有允许动作控制浏览器）、`defaultBrowser`、
+   `inputMode`、`allowedHosts`、`defaultTimeoutMs`，以及 `sessions`（每个已连接 Host 的 `session` /
+   浏览器 / Profile / Host 版本 / 扩展版本）。`sessions` 为空 = 还没连上扩展，先让用户安装并启用扩展。
+2. `ltools_browser_inspect(locator)`：**只读探针**，返回页面 `url` / `title` / `count` 与前几个元素的
+   tag / id / className / role / text / value / visible / disabled / rect / attributes；不点击、不滚动、不等待。
+   写 `browser.click` / `browser.type` / `browser.getText` 之前先拿它确认定位器与匹配数。
+3. 探针与真跑都受「允许 AI 真跑」管：关着时返回 `real_run_disabled`。
+
+## 2. 会话与标签页
+
+- `browser.attach` 连接一个浏览器，输出 `session`；后续 `browser.*` 步骤的 `session` 留空 = 最近一个会话
+  （没有就按默认浏览器自动挑一个还活着的 Host）。多浏览器 / 多 Profile 时把 `session` 显式传下去。
+- `browser.open(url, newTab)` 输出 `tab` / `url` / `title` / `session`；`tab` 留空 = 当前活动标签页。
+- `browser.listTabs` 列标签页，`browser.activateTab(tab)` / `browser.closeTab(tab)` 切换 / 关闭，
+  `browser.newWindow(url)` 新开窗口。`browser.close` 断开会话。
+- 站点白名单由扩展按当前标签 URL 执行（`health.browser.allowedHosts`，`*` = 不限制）。
+  `page.navigate` / 新标签页先查目标地址，加载后再查最终地址；白名单外按 `precondition` 失败。
+  它只拦 LTools 发起的命令，不阻止页面自己跳转。
+
+## 3. 定位器
+
+```text
+css=.order-row
+xpath=//button[text()="保存"]
+text=登录          # 精确匹配可见文字
+text~=登录         # 包含
+role=button[name="保存"]
+testid=submit      # data-testid / data-test / data-qa
+css=.row >> nth=2  # 第 2 个，从 1 开始
+```
+
+- 无前缀 = `css=`。步骤参数 `index` 覆盖定位器末尾的 `>> nth`（`0` = 不覆盖）。
+- 每步重新定位，不跨步骤缓存元素；页面一变就以最新 DOM 为准。
+- 默认取第 1 个匹配。**探针 `count > 1` 就收窄定位器**（加 class / 父级 / `nth`），别假定第一个就是目标。
+- `role=` 的名称取自可见文字 / `aria-label` / `aria-labelledby` / `title` / `alt` / `value` / `placeholder`。
+
+## 4. 常见操作
+
+| 想做的事 | 单元 |
+| --- | --- |
+| 打开 / 刷新 / 后退 | `browser.open` / `browser.reload` / `browser.back` |
+| 点击 / 悬停 / 按键 | `browser.click` / `browser.hover` / `browser.press`（`locator` 可空 = 当前焦点） |
+| 填输入框 | `browser.type`（`clearFirst` 默认 true） |
+| 下拉 / 勾选 | `browser.select` / `browser.check` |
+| 读文本 / 值 / 属性 / HTML | `browser.getText` / `browser.getValue` / `browser.getAttribute` / `browser.getHtml` |
+| 数元素 / 抓列表 / 批量填表 | `browser.getCount` / `browser.extractList` / `browser.fillForm` |
+| 等元素 / 等地址 / 等数量 | `browser.wait`（`exists` / `visible` / `hidden` / `text` / `url` / `count`） |
+| 截图 / Cookie / 下载 / 等响应 | `browser.screenshot` / `browser.cookie*` / `browser.download` / `browser.waitResponse` |
+| 注入脚本 | `browser.script`（`world` = `MAIN` / `ISOLATED`） |
+
+写操作（click / type / press / hover / select / check / scroll / 上传）在 LTools 侧进注入闸，停止热键能打断；
+页面加载等待由扩展最多等 15 秒。真实输入走调试协议（`inputMode = auto` 优先），失败时 `auto` 会退回合成事件。
+
+## 5. 错误性质与等待
+
+- 找不到 / 不可见 / 被禁用 = `notfound`；等待超过 `timeoutMs` = `timeout`；
+  扩展没连、页面不能注入（`chrome://`、扩展页等）、白名单拦截 = `precondition`。
+- `browser.wait` 超时**不报错**：只把 `done` 置 false。要按失败处理就配 `flow.if` + `flow.stop`，
+  或用命中类单元（`click` / `getText`）让它超时失败。
+- 需要「等页面变成某个样子」时优先 `browser.wait` / `getText(timeoutMs)`，**不要**用固定 `flow.delay` 猜时间。
+
+## 6. 需要人操作的步骤
+
+这些会停下来等用户，MCP 真跑会在开跑前用 `needs_human` 拦住（`ltools_staging_run` 不会替你等）：
+
+- `browser.pick`（网页元素拾取器，用户点选）、`file.select`、`ui.input`、`ui.confirm`、`ui.select`、
+  `screen.pickPoint`；
+- `ui.textWindow` 的 `read` 方式、以及 `show` 方式勾了 `wait`；
+- `ui.xaml` 的 `wait` 方式、`screen.capture` 的 `interactive` 方式。
+
+拾取器本身有三个入口（编辑器取值器 / 扩展面板 / 浏览器右键），都返回同一个定位器；
+agent 自己不要去调 `browser.pick`，用 `ltools_browser_inspect` 探，或让用户拾取后把定位器给你。
+
+## 7. 真实执行纪律
+
+- **没有干跑**：`ltools_staging_run` 直接作用在用户的真实浏览器与真实页面上。
+- 开跑前先备份要改的目标（文件先备份 / 只对副本操作）；浏览器动作边操作边制作，每一步都让真实页面验证过。
+- 分步真跑：`startPath` 从某一步开始，`stopBeforePath` 跑到不可逆步骤（提交 / 删除 / 发送 / 付款）之前停下，
+  用 `ltools_run_output` 看轨迹确认前半段，再去掉 / 修正不可逆步骤、整份跑。
+- 已有自动化在跑时返回 `busy`，不排队；先 `ltools_run_stop` 或等它结束。
+- 需要用户确认的步骤留给用户，不要写进 MCP 真跑的范围里硬等。
+
+## 8. 两个例子
+
+登录并读提示（先 `browser_inspect` 确认 `#user` / `#pass` / 按钮 / `.message`）：
+
+```json
+{
+  "name": "登录示例站并读结果",
+  "steps": [
+    { "unit": "browser.open", "in": { "url": "https://example.com/login", "newTab": true },
+      "out": { "session": "session" } },
+    { "unit": "browser.type", "in": { "session": { "var": "session" }, "locator": "css=#user", "text": "demo" } },
+    { "unit": "browser.type", "in": { "session": { "var": "session" }, "locator": "css=#pass", "text": "secret" } },
+    { "unit": "browser.click", "in": { "session": { "var": "session" }, "locator": "role=button[name=\"登录\"]" } },
+    { "unit": "browser.getText", "in": { "session": { "var": "session" }, "locator": "css=.message", "timeoutMs": 10000 },
+      "out": { "text": "message" } },
+    { "unit": "ui.toast", "in": { "title": "登录结果", "text": "${message}" } }
+  ]
+}
+```
+
+抓列表前 5 条（字段映射是 JSON 文本；`a@href` = 子元素 `a` 的 `href` 属性）：
+
+```json
+{
+  "name": "抓取列表前 5 条",
+  "variables": [
+    { "key": "rows", "type": "list", "default": [] },
+    { "key": "rowCount", "type": "number", "default": 0 }
+  ],
+  "steps": [
+    { "unit": "browser.open", "in": { "url": "https://example.com/list", "newTab": true } },
+    { "unit": "browser.wait", "in": { "condition": "visible", "locator": "css=table tbody tr", "timeoutMs": 10000 } },
+    { "unit": "browser.extractList",
+      "in": { "itemLocator": "css=table tbody tr",
+              "fields": "{\"标题\":\".title\",\"链接\":\"a@href\"}", "limit": 5 },
+      "out": { "items": "rows", "count": "rowCount" } },
+    { "unit": "ui.textWindow", "in": { "mode": "show", "title": "抓取结果", "text": { "var": "rows" },
+                                       "monospace": true } }
+  ]
+}
+```
 """;
 
     /// <summary>用户界面（<c>ui.xaml</c>）的写法、事件 DSL 与组件目录。</summary>

@@ -170,7 +170,7 @@ public sealed class CSharpContext
 
     /// <summary>
     /// 调用一个动作单元：<c>ctx.RunUnit("input.sendKeys", new { key = "ctrl+s" })</c>。
-    /// 走与编辑器步骤相同的参数解析 / 输出 / 干跑 / 追踪 / 预算管线，返回该单元声明的输出字典。
+    /// 走与编辑器步骤相同的参数解析 / 输出 / 追踪 / 预算管线，返回该单元声明的输出字典。
     /// </summary>
     /// <remarks>
     /// <para>

@@ -58,7 +58,7 @@ browser-extension/（MV3，随包，用户本地加载）
 命令面（`background.js` 的 `dispatch`）：`ping`、`cancel`、`tabs.list/create/newWindow/activate/close/info`、
 `page.navigate/reload/back/forward/info/capture/captureRegion/metrics/scrollTo`、`script.execute`、
 `cookies.get/set/delete`、`downloads.click/get`、`network.list/wait`、
-`element.find/click/type/press/hover/select/check/focus/scroll/getText/getHtml/getAttribute/getValue/getCount/upload/uploadBegin/uploadChunk/uploadEnd/uploadAbort/extractList/fillForm/pick/cancel/selector`。
+`element.find/click/type/press/hover/select/check/focus/scroll/getText/getHtml/getAttribute/getValue/getCount/probe/upload/uploadBegin/uploadChunk/uploadEnd/uploadAbort/extractList/fillForm/pick/cancel/selector`。
 
 约束：
 
@@ -67,6 +67,9 @@ browser-extension/（MV3，随包，用户本地加载）
 - `script.execute` 用 `chrome.scripting.executeScript` + `new Function`；`MAIN` 世界受页面 CSP 限制，
   CSP 拒绝时按 `precondition` 明确报错。默认 `MAIN`，可切 `ISOLATED`。
 - 元素操作走 `content.js`；`chrome://`、扩展页、未授权页面注入失败时按 `precondition` 报错，不猜。
+- `element.probe` 只读探针（MCP `ltools_browser_inspect`）：按定位器返回页面 URL / 标题 / 匹配数与前 N 个元素的
+  tag / id / class / 文本 / 属性 / 视口矩形；不点击、不滚动、不等待。agent 写浏览器动作前先用它确认定位器，
+  受「允许 AI 真跑」开关管。
 - **真实输入（调试协议）**：`element.click / hover / press / type` 先 `chrome.debugger.attach` 到当前标签，
   用 `Input.dispatchMouseEvent` / `Input.dispatchKeyEvent` / `Input.insertText` 发受信任事件，
   CSS `:hover`、`event.isTrusted`、原生 Tab / Enter 都成立。连接按标签页缓存，空闲 10 秒、
@@ -115,6 +118,8 @@ css=.row >> nth=2  # 第 2 个，从 1 开始
   aria-label / placeholder / role 里非空的）。v1 不返回候选列表；`matches > 1` 时 HUD 和编辑器都提示
   「可能不唯一」，不阻止保存。
 - 约束：一次只允许一个拾取；正在运行动作时拒绝（先停再拾取）。`browser.pick` 单元仍在，供动作运行时拾取。
+  MCP agent 不能自己调用它（需要人点选，`ltools_staging_run` 会返回 `needs_human`）；它应改用只读探针
+  `ltools_browser_inspect`，或让用户拾取后把定位器交给它。
 - 动作编辑器在宿主、浏览器会话在执行器：`browser.pick.start`（带 token）→ 执行器调 `element.pick` →
   `browser.pick.event` 按 token 推回；取消走 `browser.pick.cancel`，执行器转发 `element.cancel` 清覆盖层。
   这条链路不复用试运行，不占运行互斥，也不写运行记录。
@@ -276,10 +281,10 @@ css=.row >> nth=2  # 第 2 个，从 1 开始
   cd tests\BrowserSmoke; dotnet build -v q; dotnet run --no-build
   ```
   临时数据根 + 临时 profile 启动浏览器，本地 `TcpListener` 测试站（不访问外网），
-  用真 `ActionEngine` 跑 P0 + M2 + M4 + M7 + M8 的 77 条断言：状态 / 连接 / 打开 / 新窗口 / 点击 / 填写 / 按键 /
+  用真 `ActionEngine` 跑 P0 + M2 + M4 + M7 + M8 的断言：状态 / 连接 / 打开 / 新窗口 / 点击 / 填写 / 按键 /
   悬停 / 下拉 / 勾选 / 滚动 / 等待 / 取文本 / 取值 / 取属性 / 计数 / 取 HTML / 标签页 / 刷新 / 后退 /
   截图（视口 / 元素 / 整页）/ 上传 / 下载 / Cookie / 列表提取 / 批量表单 / 等响应 / 拾取元素（点击 / 滚轮切父 + Enter /
-  Esc 取消 / 右键预选）/ 关标签 / 断开，
+  Esc 取消 / 右键预选）/ 只读探针（地址 / 标题 / 属性 / 尺寸）/ 关标签 / 断开，
   并验真实输入的 `isTrusted`、CSS `:hover`、整页高度、`synthetic` 回退，以及找不到元素时失败性质是 `timeout`。默认用 Edge：
   - Chrome 137+ 不再接受 `--load-extension`（开发者模式加载不受影响），冒烟默认 Edge；
     要试 Chrome 传 `chrome` 参数。

@@ -37,7 +37,7 @@ public sealed class TextWindowUnit : IStepUnit
         Name = "文本窗口",
         Category = "界面",
         Icon = "window",
-        Description = "记事本式窗口：显示一段文本 / 数据，或让用户改完读回；同一「复用键」只开一个窗口",
+        Description = "记事本式窗口：显示一段文本 / 数据，或让用户改完读回；同一「复用键」只开一个窗口。读取方式会等用户点确定，显示方式默认直接往下走",
         Inputs = new[]
         {
             new InputSpec("mode", "方式", ValueKind.text, InputEditor.enumList,

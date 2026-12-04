@@ -498,14 +498,14 @@ dotnet run --no-build                     # 23 条，约 3 秒
 dotnet build -p:NoWin32Manifest=true      # 先构建产品（直接引用 bin\Debug 里的 LTools.dll）
 cd tests\BrowserSmoke
 dotnet build -v q
-dotnet run --no-build                     # 60 条，约 45 秒
+dotnet run --no-build                     # 83 条，约 1 分钟
 ```
 
 临时数据根 + 临时 profile 启动浏览器，命令行加载 `browser-extension`，本地 `TcpListener` 提供
 `basic.html` / `other.html` / 下载与 API 端点（不访问外网），再用真 `ActionEngine` 跑 P0 + M2 + M4 单元：
 状态 / 连接 / 打开 / 新窗口 / 点击 / 填写 / 按键 / 悬停 / 下拉 / 勾选 / 滚动 / 等待 / 取文本 / 取值 /
 取属性 / 计数 / 取 HTML / 标签页 / 刷新 / 后退 / 截图 / 上传 / 下载 / Cookie / 列表 / 表单 /
-等响应 / 拾取 / 关标签 / 断开，并验找不到元素时失败性质是 `timeout`。
+等响应 / 拾取 / 只读探针 / 关标签 / 断开，并验找不到元素时失败性质是 `timeout`。
 `BROWSER_SMOKE_IDLE_SECONDS=75` 会先空闲 75 秒再跑，用来观察 MV3 是否丢掉 native port。
 会临时写 HKCU 的 Native Messaging 项，结束还原；`keep` 参数保留临时目录与浏览器。
 Chrome 137+ 不再接受命令行加载扩展（开发者模式不受影响），所以默认用 Edge；要试 Chrome 传 `chrome` 参数。

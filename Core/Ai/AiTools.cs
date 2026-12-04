@@ -19,15 +19,16 @@ public sealed class AiTools
     [McpServerTool(Name = "ltools_health"), Description(
         "检查 LTools 的 AI 接入状态：版本、是否启用、端口、草稿数、最近错误，以及环境信息" +
         "（操作系统 / 是否提权 / 每块屏幕的物理矩形与工作区与 DPI / 虚拟桌面 / 光标位置 / 常用目录 / 本机运行时 / 默认 OCR 引擎）。" +
-        "写坐标类动作（鼠标操作、屏幕区域、截图、图片点击）前先看它，别猜屏幕大小；" +
-        "要写脚本就先看 runtimes 里有没有 python / uv / node，别假设装了什么。不返回令牌。")]
+        "allowRealRun 表示能不能在真实环境执行（真跑草稿 / 浏览器探针）；browser 是浏览器自动化状态（开关 / 默认浏览器 / 输入方式 / 站点白名单 / " +
+        "已连接的会话与扩展版本）。写坐标类动作（鼠标操作、屏幕区域、截图、图片点击）前先看 environment，别猜屏幕大小；" +
+        "写浏览器动作前先看 browser，没连扩展就会在第一步失败；要写脚本就先看 runtimes 里有没有 python / uv / node。不返回令牌。")]
     public static string Health() => AiToolHandlers.Call("ltools_health", null, AiToolHandlers.Health);
 
     [McpServerTool(Name = "ltools_docs_get"), Description(
         "读随包分发的知识文件：format（动作 JSON 格式与工作流）/ units（全部动作单元目录）/ examples（完整示例）" +
-        " / ui（ui.xaml 用户界面的写法与组件目录）。")]
+        " / browser（网页自动化：定位器、会话与标签页、白名单、错误性质、真实执行纪律）/ ui（ui.xaml 用户界面的写法与组件目录）。")]
     public static string DocsGet(
-        [Description("format / units / examples / ui")] string name) =>
+        [Description("format / units / examples / browser / ui")] string name) =>
         AiToolHandlers.Call("ltools_docs_get", null, () => AiToolHandlers.DocsGet(name));
 
     [McpServerTool(Name = "ltools_units_list"), Description(
@@ -75,6 +76,19 @@ public sealed class AiTools
         [Description("最多多少个元素，默认 300，上限 1000")] int limit = 0) =>
         AiToolHandlers.Call("ltools_uia_tree", null,
             () => AiToolHandlers.UiaTree(title, className, depth, limit));
+
+    [McpServerTool(Name = "ltools_browser_inspect"), Description(
+        "只读浏览器探针（需要「允许 AI 真跑」）：按定位器在当前网页里找元素，**不点击、不滚动、不等待**。" +
+        "返回页面 url / title / count，以及前 limit 个元素的 tag / id / className / role / text / value / " +
+        "visible / disabled / rect（视口坐标）/ attributes。agent 写 browser.click / browser.type / browser.getText " +
+        "之前先用它确认定位器与页面状态；找不到时 error = notfound，不是动作失败。locator 语法见 docs_get(\"browser\")。" +
+        "session 留空 = 最近连接的会话（health.browser.sessions 里有会话名）。")]
+    public static string BrowserInspect(
+        [Description("网页元素定位器，如 css=#login、text=登录、role=button[name=\"保存\"]")] string locator,
+        [Description("可选：浏览器会话名（health.browser.sessions[].session）；留空 = 最近一个")] string? session = null,
+        [Description("最多返回多少个元素，默认 10，上限 50")] int limit = 10) =>
+        AiToolHandlers.Call("ltools_browser_inspect", null,
+            () => AiToolHandlers.BrowserInspect(session, locator, limit));
 
     [McpServerTool(Name = "ltools_actions_list"), Description(
         "列出用户的正式动作（只读）。改动作必须先 staging_create(copyFromActionId:...) 复制到暂存区。")]
@@ -176,23 +190,25 @@ public sealed class AiTools
         AiToolHandlers.Call("ltools_staging_delete", draftId, () => AiToolHandlers.StagingDelete(draftId));
 
     [McpServerTool(Name = "ltools_staging_run"), Description(
-        "后台试运行草稿。默认 dryRun=true：只解析参数 + 跑取值动作单元（找图 / 识字 / 读文件 / 截图），" +
-        "会动键鼠、弹窗口或执行脚本的步骤跳过（轨迹里 status = skipped）——先用它验证参数与流程。" +
-        "dryRun=false 会真的动键鼠、执行草稿里的命令 / 脚本，需要用户在 设置 → AI 接入 打开「允许 AI 真跑」；" +
+        "后台**真实试运行**草稿：会真的动键鼠、执行草稿里的命令 / 脚本，需要用户在 设置 → AI 接入 打开「允许 AI 真跑」；" +
+        "没打开直接返回 real_run_disabled。目标环境先备份（或只拷副本操作），并让用户知道键鼠会被接管。" +
+        "分步真跑：startPath 从某一步开始，stopBeforePath 跑到该步之前停下——先跑前半段，去掉 / 修正不可逆步骤后再整份跑。" +
+        "需要人操作的步骤（browser.pick / file.select / ui.input / ui.confirm / ui.select / ui.textWindow / " +
+        "screen.pickPoint，以及 ui.xaml 的 wait、screen.capture 的 interactive）会返回 needs_human，MCP 不会替你等用户。" +
         "已有自动化在跑时返回 busy，不排队。返回 runId。")]
     public static string StagingRun(
         [Description("草稿 id")] string draftId,
         [Description("可选：只从某个顶层步骤路径开始，如 /steps/2")] string? startPath = null,
+        [Description("可选：执行到这一步之前停下，如 /steps/5（分步真跑）")] string? stopBeforePath = null,
         [Description("可选：期望的当前 revision")] string? expectedRevision = null,
-        [Description("可选：干跑（不注入键鼠、不弹窗口、不执行脚本），默认 true")] bool dryRun = true,
         [Description("可选：输入变量，JSON 对象「变量名 → 值」")] JsonElement? inputs = null) =>
         AiToolHandlers.Call("ltools_staging_run", draftId,
-            () => AiToolHandlers.StagingRun(draftId, startPath, expectedRevision, dryRun, inputs));
+            () => AiToolHandlers.StagingRun(draftId, startPath, stopBeforePath, expectedRevision, inputs));
 
     [McpServerTool(Name = "ltools_run_output"), Description(
         "按 cursor 分页读试运行轨迹与结果。next 是下一次的 cursor。" +
         "每条 trace 的 inputs 是**变量展开后的参数**（排查坐标 / 文本为什么不对就看它）；" +
-        "status = skipped 表示干跑跳过了这一步（会动键鼠或弹窗口）。")]
+        "status = ok / failed / continued / aborted。")]
     public static string RunOutput(
         [Description("runId")] string runId,
         [Description("上次回执的 next，默认 0")] int cursor = 0,

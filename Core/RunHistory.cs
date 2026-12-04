@@ -119,9 +119,6 @@ public sealed class RunStats
 /// **别放 <c>logs/</c>**——那里只认 <c>ltools-*</c> / <c>action-*</c> 且会被
 /// <c>LogFiles.Roll</c> 滚动清理。
 /// </para>
-/// <para>
-/// 干跑（dry-run）不记：它不注入键鼠、不代表「真的跑过一次」，混进来会把统计搅乱。
-/// </para>
 /// </remarks>
 internal static class RunHistory
 {

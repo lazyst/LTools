@@ -5,7 +5,7 @@ using LTools.Features.Units.Windows;
 namespace LTools.Core.SelfTest;
 
 /// <summary>
-/// 引擎语义：预算、嵌套、失败策略、子动作、干跑、轨迹。
+/// 引擎语义：预算、嵌套、失败策略、子动作、分步执行、轨迹。
 /// 用假单元跑，不注入键鼠、不读写磁盘。
 /// </summary>
 internal static class EngineSuite
@@ -34,7 +34,7 @@ internal static class EngineSuite
         cases.Add(new("engine", "动作内子动作本地优先", LocalSubAction));
         cases.Add(new("engine", "子动作递归深度上限", SubActionDepth));
         cases.Add(new("engine", "从指定步骤开始", StartPath));
-        cases.Add(new("engine", "干跑跳过动作单元", DryRun));
+        cases.Add(new("engine", "跑到停止点之前收尾", StopBeforePath));
         cases.Add(new("engine", "初始变量按声明类型注入", InitialVariables));
         cases.Add(new("engine", "轨迹路径与解析后的输入", Trace));
         cases.Add(new("engine", "停止信号打断步骤延迟", StopCancelsDelay));
@@ -51,14 +51,12 @@ internal static class EngineSuite
         cases.Add(new("engine", "重试后成功", RetrySucceeds));
         cases.Add(new("engine", "重试用尽按失败策略收尾", RetryExhausted));
         cases.Add(new("engine", "重试间隔里按停止立刻响应", RetryWaitCancellable));
-        cases.Add(new("engine", "干跑不重试", RetryDryRun));
         cases.Add(new("engine", "重试条件：命中的才重试", RetryOnMatches));
         cases.Add(new("engine", "重试条件：不在范围不重试", RetryOnSkips));
         cases.Add(new("engine", "重试条件：空 = 任何失败", RetryOnEmptyRetriesAny));
         cases.Add(new("engine", "上一次失败的步骤", LastErrorStepRecorded));
         cases.Add(new("engine", "等待窗口：至少填标题 / 进程名 / 类名", WindowWaitNeedsTarget));
         cases.Add(new("engine", "等待窗口：等不到不算失败", WindowWaitMissingIsNotFailure));
-        cases.Add(new("engine", "等待窗口：干跑不真的等", WindowWaitDryRunDoesNotBlock));
         cases.Add(new("engine", "等待窗口：五种条件与进程名判定", WindowWaitConditions));
         cases.Add(new("engine", "等待窗口：按进程名找不存在的进程", WindowWaitByProcess));
         cases.Add(new("engine", "等待窗口：未知条件报错", WindowWaitUnknownCondition));
@@ -529,23 +527,22 @@ internal static class EngineSuite
         Check.Contains(missing.Error, "找不到起点步骤");
     }
 
-    private static void DryRun()
+    private static void StopBeforePath()
     {
-        FakeUnit mark = TestRegistry.Mark();
-        FakeUnit pure = TestRegistry.Pure();
         var traces = new List<StepTrace>();
-        var options = new ActionRunOptions { DryRun = true, StepTrace = traces.Add };
+        var options = new ActionRunOptions { StopBeforePath = "/steps/1", StepTrace = traces.Add };
 
-        ActionRunResult result = Run(
-            Program(Step.Of("test.mark"), Step.Of("test.pure").Output("text", "got")),
-            TestRegistry.Create(mark, pure),
-            options);
+        ActionRunResult result = Run(Program(Write("a", "1"), Write("b", "2")), null, options);
 
-        Check.True(result.Ok, "干跑应成功：" + result.Error);
-        Check.Equal(0, mark.Calls, "干跑不该执行普通动作单元");
-        Check.Equal(1, pure.Calls, "干跑应执行取值动作单元");
-        Check.Equal("pure", result.Variables["got"].AsText(), "取值动作单元的输出照常写回");
-        Check.Equal(1, traces.Count(t => t.Status == StepTraceStatus.skipped), "被跳过的步骤记一条 skipped 轨迹");
+        Check.True(result.Ok, "结果应成功：" + result.Error);
+        Check.Equal("1", result.Variables["a"].AsText(), "停止点之前的步骤应执行");
+        Check.False(result.Variables.ContainsKey("b"), "停止点那一步不该执行");
+        Check.Equal(1, result.Steps, "只执行停止点之前的步骤");
+        Check.Equal(1, traces.Count, "只有停止点之前的轨迹");
+
+        var bad = new ActionRunOptions { StopBeforePath = "/steps/9" };
+        ActionRunResult missing = Run(Program(Write("a", "1")), null, bad);
+        Check.Contains(missing.Error, "找不到停止点步骤");
     }
 
     private static void InitialVariables()
@@ -958,20 +955,6 @@ internal static class EngineSuite
         Check.True(elapsed < 5000, $"不该等满 30 秒（实际 {elapsed} ms）");
     }
 
-    private static void RetryDryRun()
-    {
-        FakeUnit unit = TestRegistry.Flaky(failures: 99);
-        Step step = Step.Of("test.flaky").WithText("message", "干跑");
-        step.Retry = 3;
-        step.RetryDelayMs = 5;
-
-        ActionRunResult result = Run(Program(step), TestRegistry.Create(unit),
-            new ActionRunOptions { DryRun = true });
-
-        Check.True(result.Ok, "干跑跳过会动键鼠的步骤，不该因为重试失败：" + result.Error);
-        Check.Equal(0, unit.Calls, "干跑不执行动作单元");
-    }
-
     // ============ 重试条件（retryOn，P5） ============
 
     private static void RetryOnMatches()
@@ -1072,25 +1055,6 @@ internal static class EngineSuite
         Check.Equal("", result.Variables["waitTitle"].AsText(), "没找到时标题为空");
         Check.Equal(0, result.Variables["waitHandle"].AsNumber(), "没找到时句柄为 0");
         Check.True(result.Variables["waitElapsed"].AsNumber() >= 0, "等了多久要写出来（超时也是 0 起算）");
-    }
-
-    private static void WindowWaitDryRunDoesNotBlock()
-    {
-        var registry = new StepRegistry();
-        registry.Register(new LTools.Features.Units.Windows.WindowWaitUnit());
-
-        Step step = Step.Of("window.wait")
-            .WithText("title", "LTools 自测里不存在的窗口标题 0xNOPE")
-            .With("timeoutMs", StepArg.FromNumber(30_000))
-            .Output("found", "waitFound");
-
-        long started = Environment.TickCount64;
-        ActionRunResult result = Run(Program(step), registry, new ActionRunOptions { DryRun = true });
-        long elapsed = Environment.TickCount64 - started;
-
-        Check.True(result.Ok, "干跑不该失败：" + result.Error);
-        Check.False(result.Variables["waitFound"].AsBool(), "干跑查一次就是没找到");
-        Check.True(elapsed < 3000, $"干跑不该真的等 30 秒（实际 {elapsed} ms）");
     }
 
     /// <summary>五种等待条件的判定与进程名归一（纯函数，不依赖屏幕上真有什么窗口）。</summary>

@@ -20,7 +20,7 @@ internal sealed class RunJob
     public Action<ActionRunResult>? Completed { get; init; }
     public string? ResourceRoot { get; init; }
     public IReadOnlyDictionary<string, Value>? InitialVariables { get; init; }
-    public bool DryRun { get; init; }
+    public string? StopBeforePath { get; init; }
     public RunSource Source { get; init; } = RunSource.Manual;
 
     /// <summary>常驻运行：不设时长 / 步数预算，不占普通运行的准入与队列。</summary>

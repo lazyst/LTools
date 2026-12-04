@@ -30,7 +30,6 @@ public sealed class WaitChangeUnit : IStepUnit
         Name = "等待区域变化",
         Category = "屏幕",
         Icon = "clock",
-        DryRun = true,
         Kind = UnitKind.pure,
         Description = "区域内像素变化超过阈值就继续；超时返回 changed = false，不是失败",
         Inputs = new[]
@@ -78,7 +77,7 @@ public sealed class WaitChangeUnit : IStepUnit
         if (w <= 0 || h <= 0) throw new ActionException($"等待变化的区域无效：{x},{y} · {w}×{h}");
 
         long started = Environment.TickCount64;
-        int timeout = ctx.DryRun ? 0 : Timeouts.Normalize(args.Number("timeoutMs"));
+        int timeout = Timeouts.Normalize(args.Number("timeoutMs"));
         long limit = Timeouts.Loop(timeout);
         int interval = (int)Math.Clamp(args.Number("intervalMs"), 50, 5_000);
         double threshold = Math.Clamp(args.Number("threshold"), 0, 100);

@@ -196,7 +196,7 @@ internal static class RunCoordinator
 
         // 没有别的运行：这次是「新的一轮」，运行期截图照旧整体清空（有别的运行在跑时不能删它的 .file）。
         // 常驻也算：它可能正拿着自己的截图，普通运行不能把资源清掉。
-        if (RunningActions.Count == 0 && ResidentActions.Count == 0 && !job.DryRun)
+        if (RunningActions.Count == 0 && ResidentActions.Count == 0)
         {
             ImageLibrary.ClearCaptures();
             ImageLibrary.CollectGarbage(DateTime.Now);

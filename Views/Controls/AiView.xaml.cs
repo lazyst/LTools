@@ -125,7 +125,7 @@ public partial class AiView : UserControl
                                  $"桥由普通权限的 \"{AiSettings.StdioExePath}\" 拉起并转发给本机服务（所以 LTools 要先开着、服务已启用）。";
 
             KnowledgePathText.Text = string.Join("  ·  ",
-                "format.md", "units.md", "examples.md", "ui.md");
+                "format.md", "units.md", "examples.md", "browser.md", "ui.md");
             KnowledgePathText.ToolTip = KnowledgePack.Dir;
             RefreshStatus(state);
         }

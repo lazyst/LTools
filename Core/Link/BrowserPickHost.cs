@@ -60,7 +60,7 @@ internal static class BrowserPickHost
         if (req == null || string.IsNullOrWhiteSpace(req.Token))
             return LinkMessage.Response(request, new BrowserPickStartReply(false, "拾取请求缺参数"));
 
-        if (RunHost.IsRunning || RunCoordinator.Snapshot().Any(session => !session.Job.DryRun))
+        if (RunHost.IsRunning || RunCoordinator.Snapshot().Count > 0)
             return LinkMessage.Response(request, new BrowserPickStartReply(false, "先停止正在运行的动作再拾取"));
 
         var cts = new CancellationTokenSource();

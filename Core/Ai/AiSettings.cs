@@ -16,9 +16,9 @@ namespace LTools.Core.Ai;
 /// 而且总开关只能由用户在设置窗口里改，MCP 工具没有任何写它的入口。
 /// </para>
 /// <para>
-/// **只有一个开关**：服务开着 = agent 能读正式库、写草稿、试运行；关掉 = 连不上。
-/// 没有「只读 / 采纳前确认」这类档位——真正的边界是「AI 碰不到正式库」（采纳只能由用户在面板点），
-/// 而写草稿是可丢弃的，不值得为它再设一道闸。
+/// **两个开关**：服务开关（<see cref="Enabled"/>）= agent 能连上；真跑开关（<see cref="AllowRealRun"/>）
+/// = 允许在真实环境执行（动键鼠 / 浏览器 / 命令 / 脚本）。关掉真跑时只能读正式库、写草稿、静态校验。
+/// 真正的边界是「AI 碰不到正式库」（采纳只能由用户在面板点）。
 /// </para>
 /// <para>
 /// 令牌只存本机、设置页可复制 / 重置、日志与 <c>health</c> 回执里永远打码。
@@ -38,8 +38,9 @@ internal sealed class AiSettings
     public string Token { get; set; } = "";
 
     /// <summary>
-    /// 允许 MCP 真跑草稿（默认关）：关着时 <c>ltools_staging_run</c> 只接受 <c>dryRun: true</c>。
-    /// 真跑会以 LTools 的权限执行草稿里的命令 / 脚本，所以必须由用户在设置页显式打开。
+    /// 允许 MCP 在真实环境里执行（默认关）：<c>ltools_staging_run</c> 与只读的
+    /// <c>ltools_browser_inspect</c> 都受它管，关着时直接返回 <c>real_run_disabled</c>。
+    /// 真跑会以 LTools 的权限动键鼠、执行草稿里的命令 / 脚本，所以必须由用户在设置页显式打开。
     /// </summary>
     public bool AllowRealRun { get; set; } = false;
 

@@ -14,7 +14,6 @@ namespace LTools.Features.Units.Input;
 /// </para>
 /// <para>
 /// 读剪贴板走 <see cref="NativeClipboard"/>（原始 Win32），不用 WinForms / OLE。
-/// 干跑只判一次、不等待。
 /// </para>
 /// </remarks>
 public sealed class WaitClipboardUnit : IStepUnit
@@ -25,7 +24,6 @@ public sealed class WaitClipboardUnit : IStepUnit
         Name = "等待剪贴板变化",
         Category = "键鼠与输入",
         Icon = "clipboard",
-        DryRun = true,
         Kind = UnitKind.pure,
         Description = "等剪贴板内容变化；超时返回 changed = false，不是失败。" +
             "等待结束后 Ctrl/C 可能还没抬起，后续模拟按键前建议加 100–200ms 延迟",
@@ -54,7 +52,7 @@ public sealed class WaitClipboardUnit : IStepUnit
     public void Execute(StepContext ctx, StepArgs args)
     {
         long started = Environment.TickCount64;
-        int timeout = ctx.DryRun ? 0 : Timeouts.Normalize(args.Number("timeoutMs"));
+        int timeout = Timeouts.Normalize(args.Number("timeoutMs"));
         long limit = Timeouts.Loop(timeout);
         int interval = (int)Math.Clamp(args.Number("intervalMs"), 20, 60_000);
 

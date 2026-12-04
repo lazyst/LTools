@@ -88,13 +88,6 @@ public sealed class UserXamlUnit : IStepUnit
             return;
         }
 
-        if (ctx.DryRun)
-        {
-            ctx.SetOutput("result", Value.FromObject());
-            ctx.SetOutput("closed", Value.FromBool(false));
-            return;
-        }
-
         string xaml = args.Text("xaml");
         if (string.IsNullOrWhiteSpace(xaml))
             throw new ActionException("ui.xaml 需要一段 XAML");

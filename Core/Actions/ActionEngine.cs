@@ -42,11 +42,17 @@ public sealed class ActionEngine
             if (!string.IsNullOrEmpty(opt.StartPath) && !state.Started)
                 throw new ActionException($"找不到起点步骤：{opt.StartPath}");
 
+            // 分步真跑的停止点同理：路径写错 / 在起点之前都别当成「已经跑完」。
+            if (!string.IsNullOrEmpty(opt.StopBeforePath) && !state.StopBeforeHit)
+                throw new ActionException($"找不到停止点步骤：{opt.StopBeforePath}（或它在起点之前）");
+
             return ActionRunResult.Success(root.Snapshot(), state.StepCount, started.Elapsed);
         }
         catch (StopSignal)
         {
-            return ActionRunResult.Success(root.Snapshot(), state.StepCount, started.Elapsed, stopped: true);
+            // 分步真跑的停止点属于正常收尾（不是用户按了停止）：结果照常算成功。
+            return ActionRunResult.Success(root.Snapshot(), state.StepCount, started.Elapsed,
+                stopped: !state.StopBeforeHit);
         }
         catch (ActionAbortedException ex)
         {
@@ -92,7 +98,7 @@ public sealed class ActionEngine
 
     /// <summary>
     /// 脚本里调用一个动作单元（<c>ctx.RunUnit</c>）：合成一步、走完整的步骤管线
-    ///（参数默认值 / 类型转换、清输出、干跑跳过、轨迹、步数预算、停止），输出以字典返回。
+    ///（参数默认值 / 类型转换、清输出、轨迹、步数预算、停止），输出以字典返回。
     /// </summary>
     /// <remarks>
     /// <para>
@@ -161,6 +167,7 @@ public sealed class ActionEngine
             if (step.Disabled) continue;
 
             string path = pathPrefix.Length == 0 ? $"/steps/{i}" : $"{pathPrefix}/{i}";
+            if (parent.State.ShouldStopBefore(path)) throw new StopSignal();
             if (parent.State.ShouldSkip(path)) continue;
 
             string label = labelPrefix.Length == 0 ? $"第 {i + 1} 行" : $"{labelPrefix} › 第 {i + 1} 行";
@@ -174,10 +181,7 @@ public sealed class ActionEngine
 
             long started = Environment.TickCount64;
             StepArgs? args = null;
-            // 干跑：参数照常解析（轨迹里能看到展开后的值），但会动键鼠 / 弹窗口的步骤不执行。
-            // 干跑不重试：没真跑就没什么可重试的。
-            bool dryRunSkip = ctx.DryRun && !unit.Spec.RunsInDryRun;
-            int maxAttempts = dryRunSkip ? 1 : Math.Clamp(step.Retry, 0, Step.MaxRetry) + 1;
+            int maxAttempts = Math.Clamp(step.Retry, 0, Step.MaxRetry) + 1;
             int attempt = 1;
             bool continued = false;
             parent.State.PushStep(path, label, unit);
@@ -188,11 +192,8 @@ public sealed class ActionEngine
                     try
                     {
                         args = ResolveArgs(step, unit.Spec, ctx);
-                        if (!dryRunSkip)
-                        {
-                            ClearOutputs(step, unit.Spec, ctx);
-                            unit.Execute(ctx, args);
-                        }
+                        ClearOutputs(step, unit.Spec, ctx);
+                        unit.Execute(ctx, args);
                         break;
                     }
                     catch (ActionAbortedException ex)
@@ -288,9 +289,9 @@ public sealed class ActionEngine
             if (continued) continue;
 
             Trace(parent, step, unit.Spec, path, label, ctx, args,
-                dryRunSkip ? StepTraceStatus.skipped : StepTraceStatus.ok, started, null, attempt, maxAttempts);
+                StepTraceStatus.ok, started, null, attempt, maxAttempts);
 
-            if (!ctx.DryRun && step.DelayMs > 0 && !parent.State.Wait(step.DelayMs))
+            if (step.DelayMs > 0 && !parent.State.Wait(step.DelayMs))
                 throw new ActionAbortedException("已停止", userCancelled: true);
         }
     }
@@ -301,7 +302,7 @@ public sealed class ActionEngine
     /// <remarks>
     /// 「声明了但这个 operation 没写」的输出以前会读到**上一步的旧值**，而且不报错
     /// （<c>docs/action-units.md</c>）。参数在清空**之前**求值，所以把变量同时当输入、
-    /// 或 <c>flow.set</c> 的自我赋值 / 追加都不受影响；干跑跳过的步骤不清（没执行就不该看起来像写了空）。
+    /// 或 <c>flow.set</c> 的自我赋值 / 追加都不受影响。
     /// </remarks>
     private static void ClearOutputs(Step step, UnitSpec spec, StepContext ctx)
     {

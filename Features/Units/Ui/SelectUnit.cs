@@ -25,6 +25,7 @@ public sealed class SelectUnit : IStepUnit
         Category = "界面",
         Icon = "filter",
         Description = "列出候选让用户选一项；取消 / 超时返回 found = false",
+        RequiresHuman = true,
         Inputs = new[]
         {
             new InputSpec("title", "标题", ValueKind.text, Default: Value.FromText("请选择"),

@@ -55,7 +55,7 @@ internal static class CSharpSuite
         UnitSpec spec = StepRegistry.Default.Get(UnitKey).Spec;
         Check.Equal(UnitKey, spec.Key, "动作单元键");
         Check.Equal("脚本", spec.Category, "分类沿用现有「脚本」");
-        Check.False(spec.RunsInDryRun, "脚本不进干跑");
+        Check.False(spec.RequiresHuman, "脚本不等人（不需要人操作）");
         Check.Equal(UnitKind.action, spec.Kind, "普通步骤（有副作用）");
 
         InputSpec code = spec.Inputs.Single(i => i.Key == "code");

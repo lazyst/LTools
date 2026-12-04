@@ -182,11 +182,11 @@ internal static partial class AiToolHandlers
             : "";
 
     public static Dictionary<string, object?> StagingRun(string draftId, string? startPath,
-        string? expectedRevision, bool dryRun = true, JsonElement? inputs = null)
+        string? stopBeforePath, string? expectedRevision, JsonElement? inputs)
     {
-        if (!dryRun && !AiSettings.Load().AllowRealRun)
+        if (!AiSettings.Load().AllowRealRun)
             throw new AiToolException("real_run_disabled",
-                "真跑没有启用：先在 设置 → AI 接入 打开「允许 AI 真跑」，或改用 dryRun: true。");
+                "真跑没有启用：先在 设置 → AI 接入 打开「允许 AI 真跑」。");
 
         var snapshot = DraftStore.Read(draftId);
         if (snapshot.Program == null)
@@ -210,14 +210,46 @@ internal static partial class AiToolHandlers
             throw new AiToolException("check_failed", $"静态校验有 {errors.Count} 个 error，先修好再试运行：{detail}");
         }
 
+        // 分步真跑：校验起点 / 停止点真的存在，别让一次笔误变成「整份跑完」。
+        var steps = new List<(Step Step, string Path, string Label, int Depth)>();
+        ProgramWalker.CollectSteps(snapshot.Program.Steps, "/steps", "", 1, steps);
+
+        int startIndex = 0;
+        string? start = string.IsNullOrWhiteSpace(startPath) ? null : startPath.Trim();
+        if (start != null)
+        {
+            startIndex = steps.FindIndex(s => string.Equals(s.Path, start, StringComparison.Ordinal));
+            if (startIndex < 0) throw new AiToolException("invalid_path", "找不到起点步骤：" + start);
+        }
+
+        int endIndex = steps.Count;
+        string? stop = string.IsNullOrWhiteSpace(stopBeforePath) ? null : stopBeforePath.Trim();
+        if (stop != null)
+        {
+            endIndex = steps.FindIndex(s => string.Equals(s.Path, stop, StringComparison.Ordinal));
+            if (endIndex < 0) throw new AiToolException("invalid_path", "找不到停止点步骤：" + stop);
+        }
+
+        if (endIndex < startIndex)
+            throw new AiToolException("invalid_path", "停止点在起点之前，这一步没有可执行的内容");
+
+        for (int i = startIndex; i < endIndex; i++)
+        {
+            if (steps[i].Step.Disabled || !HumanSteps.IsHuman(steps[i].Step)) continue;
+            throw new AiToolException("needs_human",
+                $"这一步需要人操作（{steps[i].Label} · {steps[i].Step.Unit}），MCP 不能真跑；写完后让用户手动验证。");
+        }
+
         string name = string.IsNullOrWhiteSpace(snapshot.Program.Name)
             ? snapshot.Meta.Title ?? "AI 草稿"
             : snapshot.Program.Name;
 
         // 草稿里的图写在 files/x.png：把草稿目录当资源根，试运行就不用写绝对路径。
-        var run = AiRuns.Start(draftId, name, snapshot.Program.Clone(), startPath,
-            DraftStore.FilesDir(draftId), notify: false, dryRun: dryRun,
-            source: RunSource.Mcp, initialVariables: ParseInputs(inputs));
+        var run = AiRuns.Start(draftId, name, snapshot.Program.Clone(), start,
+            DraftStore.FilesDir(draftId), notify: false,
+            source: RunSource.Mcp, initialVariables: ParseInputs(inputs),
+            stopBeforePath: stop);
+
         if (run == null)
             throw new AiToolException("busy", "已有自动化正在运行，等它结束再试（不排队，避免两套键鼠注入打架）");
 
@@ -227,7 +259,8 @@ internal static partial class AiToolHandlers
             ["draftId"] = draftId,
             ["state"] = run.State,
             ["revision"] = snapshot.Revision,
-            ["dryRun"] = run.DryRun,
+            ["startPath"] = start,
+            ["stopBeforePath"] = stop,
         };
     }
 
@@ -243,9 +276,7 @@ internal static partial class AiToolHandlers
             ["name"] = run.Name,
             ["state"] = run.State,
             ["finished"] = run.Finished,
-            ["dryRun"] = run.DryRun,
             ["steps"] = run.Steps,
-            ["skipped"] = run.Skipped,
             ["elapsedMs"] = Math.Round(run.ElapsedMs),
             ["error"] = run.Error,
             ["traces"] = items.Select(item => new Dictionary<string, object?>

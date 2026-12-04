@@ -139,7 +139,6 @@ internal static class S2Suite
 
         UnitSpec spec = StepRegistry.Default.Get("input.waitClipboard").Spec;
         spec.Validate();
-        Check.True(spec.RunsInDryRun, "干跑只判一次");
         Check.False(spec.Inputs.Single(i => i.Key == "timeoutMs").Advanced,
             "timeoutMs 必须是可见参数");
         Check.True(spec.Outputs.Any(o => o.Key == "changed"), "声明 changed 输出");
