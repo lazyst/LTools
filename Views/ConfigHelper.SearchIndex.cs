@@ -106,6 +106,7 @@ public partial class ConfigHelperWindow
         yield return ("logs-history", Page_LogsHistory);
         foreach (var root in Page_Ai.SearchRoots()) yield return root;
         yield return ("backup", Page_Backup);
+        yield return ("about", Page_About);
     }
 
     /// <summary>导航 tag → 显示名；二级子项带父项前缀（「截图 Pro · 常规」），搜「截图」也能收窄到该组。</summary>

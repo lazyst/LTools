@@ -358,6 +358,8 @@
                         </Border>
                         <RadioButton Style="{StaticResource NavRow}" Content="备份与恢复"
                                      Checked="Nav_Changed" Tag="backup"/>
+                        <RadioButton Style="{StaticResource NavRow}" Content="关于"
+                                     Checked="Nav_Changed" Tag="about"/>
                     </StackPanel>
                 </ScrollViewer>
 
@@ -2998,6 +3000,71 @@
                     </StackPanel>
                 </ScrollViewer>
 
+                <!-- ============ 关于 ============ -->
+                <ScrollViewer x:Name="Page_About" VerticalScrollBarVisibility="Auto"
+                              Visibility="Collapsed" Padding="20,14,20,14">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource SectionLabel}" Text="版本" Margin="0,0,0,8"/>
+                        <Border Style="{StaticResource CardBox}">
+                            <StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="120"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+                                    <TextBlock Grid.Row="0" Grid.Column="0" Style="{StaticResource RowLabel}"
+                                               Text="版本号"/>
+                                    <TextBlock Grid.Row="0" Grid.Column="1" x:Name="AboutVersionText"
+                                               FontWeight="SemiBold"/>
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Style="{StaticResource RowLabel}"
+                                               Text="构建" Margin="0,8,12,0"/>
+                                    <TextBlock Grid.Row="1" Grid.Column="1" x:Name="AboutBuildText"
+                                               Margin="0,8,0,0"/>
+                                    <TextBlock Grid.Row="2" Grid.Column="0" Style="{StaticResource RowLabel}"
+                                               Text="数据目录" Margin="0,8,12,0"/>
+                                    <TextBlock Grid.Row="2" Grid.Column="1" x:Name="AboutDataDirText"
+                                               Margin="0,8,0,0" TextWrapping="Wrap"/>
+                                </Grid>
+                                <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                                    <Button Style="{StaticResource BtnPrimary}" Content="复制诊断信息"
+                                            Click="AboutCopy_Click"/>
+                                    <Button Style="{StaticResource Btn}" Content="打开数据目录"
+                                            Margin="8,0,0,0" Click="AboutOpenDataDir_Click"/>
+                                </StackPanel>
+                                <TextBlock x:Name="AboutCopyHint" Style="{StaticResource HintLabel}"
+                                           Visibility="Collapsed" Margin="0,8,0,0"/>
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock Style="{StaticResource SectionLabel}" Text="链接" Margin="0,12,0,8"/>
+                        <Border Style="{StaticResource CardBox}">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource HintLabel}" TextWrapping="Wrap"
+                                           Text="新版本与更新记录在 GitHub 发布页；反馈问题时请附上「复制诊断信息」的内容。"/>
+                                <StackPanel Margin="0,10,0,0">
+                                    <Button x:Name="AboutRepoLink" Style="{StaticResource BtnGhost}"
+                                            HorizontalAlignment="Left" MinHeight="0" Padding="0,3"
+                                            Content="项目主页：https://github.com/lazyst/LTools"
+                                            ToolTip="在浏览器中打开" Click="AboutOpenRepo_Click"/>
+                                    <Button Style="{StaticResource BtnGhost}" HorizontalAlignment="Left"
+                                            MinHeight="0" Padding="0,3"
+                                            Content="更新日志：https://github.com/lazyst/LTools/blob/master/CHANGELOG.md"
+                                            ToolTip="在浏览器中打开" Click="AboutOpenChangelog_Click"/>
+                                    <Button Style="{StaticResource BtnGhost}" HorizontalAlignment="Left"
+                                            MinHeight="0" Padding="0,3"
+                                            Content="下载新版本：https://github.com/lazyst/LTools/releases/latest"
+                                            ToolTip="在浏览器中打开" Click="AboutOpenReleases_Click"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+
                 <!-- 搜索跳转高亮：不吃鼠标的一层画布，位置按目标控件的 TranslatePoint 现算 -->
                 <Canvas x:Name="HighlightLayer" IsHitTestVisible="False" ClipToBounds="True"/>
             </Grid>
@@ -3008,6 +3075,14 @@
                 BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0"
                 Padding="14,9">
             <DockPanel LastChildFill="False">
+                <!-- 版本号常驻底部操作栏左侧：点一下进「关于」页 -->
+                <Button x:Name="AboutVersionButton" DockPanel.Dock="Left" Style="{StaticResource BtnGhost}"
+                        Margin="0,0,12,0" Padding="6,2" MinHeight="0" VerticalAlignment="Center"
+                        FontSize="{StaticResource FontSizeHint}"
+                        Foreground="{StaticResource HintTextBrush}"
+                        Tag="{StaticResource NavHoverBgBrush}"
+                        Content="LTools" ToolTip="查看版本、运行时与数据目录"
+                        Click="AboutVersion_Click"/>
                 <TextBlock DockPanel.Dock="Left" x:Name="StatusText" Style="{StaticResource HintLabel}"
                            VerticalAlignment="Center"/>
                 <Button DockPanel.Dock="Right" Style="{StaticResource BtnGhost}" Content="重新加载"

@@ -364,6 +364,39 @@ internal static partial class Program
                 var browserNav = reopenedNavList.Children.OfType<RadioButton>()
                     .First(rb => Equals(rb.Tag, "browser"));
                 Check(browserNav.IsChecked == true, "「浏览器自动化」导航项高亮");
+
+                // ============ ⑨b 关于页 / 底部操作栏版本号 ============
+                var versionButton = (Button)browserWindow.FindName("AboutVersionButton")!;
+                string versionLabel = versionButton.Content?.ToString() ?? "";
+                Check(versionLabel.StartsWith("LTools ", StringComparison.Ordinal)
+                      && char.IsDigit(versionLabel[^1]),
+                    "底部显示版本号（实际 " + versionLabel + "）");
+
+                // 点侧栏版本号要真的切到「关于」页（验证 Click 接线，不只验证标签）
+                versionButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Pump(browserWindow);
+                Check(((FrameworkElement)browserWindow.FindName("Page_About")!).Visibility
+                      == Visibility.Visible, "点版本号切到「关于」页");
+                Check(((FrameworkElement)browserWindow.FindName("Page_Browser")!).Visibility
+                      == Visibility.Collapsed, "「关于」页显示时浏览器页收起");
+                Check(reopenedNavList.Children.OfType<RadioButton>()
+                        .First(rb => Equals(rb.Tag, "about")).IsChecked == true,
+                    "「关于」导航项高亮");
+
+                string aboutVersion = ((TextBlock)browserWindow.FindName("AboutVersionText")!).Text;
+                Check(aboutVersion.StartsWith("v", StringComparison.Ordinal) && aboutVersion.Length > 3,
+                    "关于页显示版本号（实际 " + aboutVersion + "）");
+                string aboutBuild = ((TextBlock)browserWindow.FindName("AboutBuildText")!).Text;
+                Check(aboutBuild.Contains("·", StringComparison.Ordinal)
+                      && (aboutBuild.Contains("Release", StringComparison.Ordinal)
+                          || aboutBuild.Contains("Debug", StringComparison.Ordinal)),
+                    "关于页显示构建与运行时（实际 " + aboutBuild + "）");
+                Check(((TextBlock)browserWindow.FindName("AboutDataDirText")!).Text.Length > 0,
+                    "关于页显示数据目录");
+                string repoLink = ((Button)browserWindow.FindName("AboutRepoLink")!).Content?.ToString() ?? "";
+                Check(repoLink.StartsWith("项目主页：https://", StringComparison.Ordinal),
+                    "链接一行一个、带完整地址（实际 " + repoLink + "）");
+                Save(RenderHi(browserWindow), Path.Combine(_outDir, "settings-about.png"));
             }
             finally
             {

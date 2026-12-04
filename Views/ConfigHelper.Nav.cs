@@ -427,6 +427,7 @@ public partial class ConfigHelperWindow
         Page_LogsHistory.Visibility = logs && page == "history" ? Visibility.Visible : Visibility.Collapsed;
         Host_Ai.Visibility = ai ? Visibility.Visible : Visibility.Collapsed;
         Page_Backup.Visibility = tag == "backup" ? Visibility.Visible : Visibility.Collapsed;
+        Page_About.Visibility = tag == "about" ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void ApplyNavPage(string tag)
