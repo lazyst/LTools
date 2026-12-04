@@ -200,12 +200,17 @@ internal static class KnowledgePack
         md.AppendLine();
         md.AppendLine("> 由 LTools 从 `StepRegistry` 自动生成，**不要手改**。");
         md.AppendLine();
-        md.AppendLine("**这里只有索引**：完整参数（默认值 / 说明 / 可见条件 / 「选项 → 生效参数」）用 `ltools_units_get(key)`；");
-        md.AppendLine("按类型反查用 `ltools_units_list(produces: \"number\")` / `(consumes: \"text\")`。");
+        md.AppendLine("**别整份读**：先用 `ltools_units_list(query / produces / consumes)` 缩到两三个候选，再 `ltools_units_get(key)`；");
+        md.AppendLine("完整参数（默认值 / 说明 / 可见条件 / 「选项 → 生效参数」）只在 `units_get` 里。");
+        md.AppendLine();
+        md.AppendLine("**分类**：" + string.Join(" / ", units
+            .GroupBy(u => u.Spec.Category)
+            .Select(group => $"{group.Key} {group.Count()}")));
         md.AppendLine();
         md.AppendLine("记法：`键[:类型][!][选项/…]`，`!` = 必填，选项是**写进 JSON 的英文值**；`→ …` 是能 `out` 的键；");
-        md.AppendLine("`取值` = 只算值、没有副作用（写成一步、把结果 `out` 到变量）；`body` / `then,elif,else` = 这一行要带子步骤；");
-        md.AppendLine("`需要人操作` = 会停下来等人（拾取 / 选文件 / 输入框 / 确认框 / 取点），MCP 真跑会在开跑前拦住。");
+        md.AppendLine("`取值` = 可内联在参数 / 条件里（**不等于无副作用**，能不能直接执行看 `可试跑`）；");
+        md.AppendLine("`可试跑` = 只读白名单单元，可直接用 `ltools_probe` 跑一次真实输入输出；");
+        md.AppendLine("`body` / `then,elif,else` = 这一行要带子步骤；`需要人操作` = 会停下来等人（拾取 / 选文件 / 输入框 / 确认框 / 取点），MCP 真跑会在开跑前拦住。");
         md.AppendLine();
 
         foreach (var group in units.GroupBy(u => u.Spec.Category))
@@ -225,6 +230,7 @@ internal static class KnowledgePack
     {
         md.Append("- `").Append(spec.Key).Append("` ").Append(spec.Name);
         if (spec.Kind == UnitKind.pure) md.Append(" · 取值");
+        if (AiProbe.IsProbeable(spec.Key)) md.Append(" · 可试跑");
         if (spec.Body == BodyKind.body) md.Append(" · body");
         else if (spec.Body == BodyKind.thenElse) md.Append(" · then,elif,else");
         if (spec.Conditioned) md.Append(" · 条件在 when（match + rows）");
@@ -302,8 +308,13 @@ internal static class KnowledgePack
 
 > 随 LTools 分发，**每次启动按程序内置内容重写**（改规则请改源码 `Core/Ai/KnowledgePack.cs`）。
 > 动作只能经暂存区产出草稿，正式动作与全局子动作对你**只读**；采纳由用户在面板左栏的暂存区点。
+> 五份知识：本文件（格式 / 工作流）、`units`（单元索引）、`examples`（完整例子）、`browser`（网页）、`ui`（XAML）。
 
 ## 1. 结构
+
+动作单元分 11 类：**键鼠与输入 / 流程 / 文本与数据 / 剪贴板 / 文件 / 网络 / 浏览器 / 窗口与程序 / 屏幕 / 界面 / 脚本**；完整索引见 `docs_get("units")`（别整份读，用 `units_list` 过滤）。
+
+容易忘的能力：`screen.table`（屏幕表格 → TSV / CSV）、`image.qrcodeGen` / `qrcodeRead`、`image.transform`（裁剪 / 缩放 / 转格式）、`input.macro`（键鼠回放）、`ui.textWindow`（结果窗）、`data.note*`（速记）、`crypto.*` / `text.hash`、`app.runCommand` / `script.*`（脚本）。
 
 ```json
 {
@@ -321,7 +332,9 @@ internal static class KnowledgePack
 - `variables[].type`：`text` / `number` / `bool` / `list` / `object`；`direction`：`input`（运行前弹一次参数框、记住填过的值）/ `local`（默认，不问）/ `output`（只在子动作里有意义，见第 8 节）。
 - `steps` 是普通数组，控制流也是普通步骤：`flow.if` 的分支放 `then` / `elif` / `else`（`elif` 是数组，每项 `{"when": {...}, "steps": [...]}`，按顺序判定、第一个成立的执行），循环体放 `body`。
 - **条件是条件组，不是步骤参数**：`flow.if` / `flow.while` 用步骤字段 `when`，形状是 `{"match": "all|any", "rows": [{"left": ..., "op": "equals", "right": ..., "negate": false}]}`。`match` 省略 = `all`（全部满足 / 且），`any` = 任一满足（或）；一元判断（`isEmpty` / `isTrue` / `found` …）不写 `right`；`negate` 把这一行的结论取反。多行就是「数值范围」这类条件，`A 且 (B 或 C)` 请用嵌套的 `flow.if`。它们的 `in` 里没有 `left` / `op` / `right`。
+  `op`：`equals` / `notEquals` / `contains` / `notContains` / `startsWith` / `endsWith` / `regex` / `isEmpty` / `isNotEmpty` / `greater` / `less` / `greaterOrEqual` / `lessOrEqual` / `isTrue` / `isFalse` / `found` / `notFound` / `active` / `notActive`；`units_get` 的 `condition` 也给同一份（`needsRight` = 要写 `right` 的那些）。
 - 步骤字段：`unit` / `in` / `out` / `note` / `disabled` / `onFail`（`stop` 默认、`continue`）/ `delayMs`（成功后等多少毫秒）/ `retry` + `retryDelayMs`（失败后重试，默认 0 次 / 500 ms）；循环步骤另有 `intervalMs`（两轮之间等，`0` = 不等）。
+- 「等待」有三种，别混：步骤 `delayMs`（这一步成功后等）、单元 `timeoutMs`（等目标出现）、`flow.delay.ms`（无条件等）。用户说「改等待」时先确认是哪一种。
 - `out` 映射到的变量在这一步执行前会清成零值（`bool` false、`number` 0、`list` / `object` 空、`text` 空），所以「这次没写」读到的是空值，不是旧值；参数在清空之前求值，`${同名变量}` 当输入照常能读旧值。
 - 变量可以先不声明：`out` / `flow.set` 运行时会创建它，只是变量表里看不到（`check` 给 warning）。声明了更清楚，参数框也才知道要问什么。
 
@@ -337,7 +350,7 @@ internal static class KnowledgePack
 - 字面量可以是字符串 / 数字 / 布尔 / 数组 / 对象；文本里的 `${名}` 运行时求值，`$$` 是字面的 `$`。
 - **整串只有一个 `${名}` 等价于 `{"var": "名"}`**：拿到变量本身，列表 / 对象不会被压成文本；夹在文本里（`"共 ${n} 项"`）才是拼接。路径可写 `a.b[0]`。
 - **要先算一个值再当参数，就写成单独一步**（`"out": { "x": "foundX" }`），下一步 `{"var": "foundX"}` 引用。参数里不能内联动作单元。
-- 例外：`Raw: true` 的代码参数（`script.ahk` / `script.csharp` / `script.dotnet` 的代码）原样传入，里面的 `${…}` 不要求值。
+- 例外：`Raw: true` 的参数原样传入、**不解析 `${…}`**：`script.*` 与 `browser.script` 的 `code`，以及 `ui.xaml` 的 `xaml` / `data`。
 
 ## 3. 类型转换
 
@@ -356,19 +369,31 @@ internal static class KnowledgePack
 - **列表不能喂数字参数**。一列数字求和 / 平均一步就有：`data.list(operation: "sum" / "avg")`；别的累加用 `flow.forEach` + `data.calc` 写回同一个变量（累加变量要先有值）。`flow.set` 的 `append` 是文本拼接，不能当累加器。
 - **结构化互转只有两个单元**：`data.json`（JSON 文本 → 值）/ `data.jsonEncode`（值 → JSON 文本）；没有通用的「类型转换」单元。
 - 要清洗货币符号 / 千分位，用 `text.regex` 只取数字部分，或 `script.csharp`。
+- **对象 / 列表直接拼进文本参数会变成 `{k=v}` / `[a, b]`**（不是 JSON）：要传给 `web.request.body`、`app.runCommand` 或写文件，先 `data.jsonEncode` 成文本。
+- **没有 CSV / 表格筛选单元**：`screen.table` 是屏幕 OCR，不是 CSV 读写；CSV 按条件筛行走脚本（`csv` 模块）或 `file.read` + 循环，别找不存在的 `data.csv`。
 
 ## 4. 工作流
 
-0. `ltools_health`：先看 `environment`（屏幕物理矩形与 `scale`、虚拟桌面、光标、**前台窗口**、常用目录、`runtimes` 里有没有 python / uv / node）与 `browser`（开关 / 默认浏览器 / 站点白名单 / 已连接会话与扩展版本）。坐标一律**物理像素**；图片像素 → 屏幕物理像素 = 图片像素 ÷ `thumbnail.scale` + `bounds.left/top`。
-   **读环境用只读工具，别建临时动作**：窗口 / 进程用 `ltools_windows_list` / `ltools_process_list`；控件用 `ltools_uia_tree`（可按 `exe` / `handle`，`exe` 没命中直接 `not_found`）；取图用 `ltools_screenshot`（`source=window` 可截后台窗口）；写 `file.*` / `data.*` / `text.*` / `screen.ocr` / `screen.findText` / `screen.findImage` 之前，先用 `ltools_probe`（只对 `units_get.probeable=true` 的单元）跑一次真实输入输出；接口用 `ltools_http` 确认登录态与响应形状。**别猜坐标、别猜参数。**
-   浏览器：先 `ltools_browser_open` 打开页面，再 `ltools_browser_inspect`（不带 locator 看大纲，带 fields 批量取字段）。
+0. `ltools_health`：先看 `environment` 与 `browser`。
+   - 坐标：屏幕物理矩形与 `scale`、虚拟桌面、光标、**前台窗口**、常用目录；坐标一律**物理像素**，原点以 `environment.virtualScreen` 为准（多屏可能是负坐标），图片像素 → 屏幕物理像素 = 图片像素 ÷ `thumbnail.scale` + `bounds.left/top`。
+   - 运行时：`runtimes` 里有没有 python / uv / node；要写脚本先看。
+   - 浏览器：开关 / 默认浏览器 / 站点白名单 / 已连接会话与扩展版本；`sessions` 为空 = 没连扩展，先让用户安装 / 启用。
+   - `allowRealRun=false` 时 `staging_run` / 浏览器只读工具 / `ltools_probe` / `ltools_http` 都会返回 `real_run_disabled`：先让用户在 设置 → AI 接入 打开，别反复重试。
+   **探索用只读工具，不要建临时动作**：
+   - 窗口 / 进程：`ltools_windows_list` / `ltools_process_list` 拿标题 / exe / 类名 / 句柄 / pid。
+   - 控件：`ltools_uia_tree`（可按 `exe` / `handle`；`exe` 没命中直接 `not_found`）。
+   - 屏幕：`ltools_screenshot`（`source=window` 截后台窗口）；取字 / 找图 / 取色前先用 `ltools_probe` 跑 `screen.ocr` / `screen.findText` / `screen.findImage` / `screen.pixel`。
+   - 数据 / 文件 / 文本：用 `ltools_probe` 跑一次真实输入输出（只对 `units_get.probeable=true` 的单元）。
+   - 接口：`ltools_http` 确认登录态 / 请求头 / 响应形状；它返回响应头（含 `Set-Cookie`），可以自己调登录接口拿 token。它**不会自动带浏览器 Cookie**；要用浏览器登录态，先 `browser.getCookies`（动作步骤）或让用户给 token。动作里的 `web.request.headers` 是逐行「名字: 值」文本，`ltools_http.headers` 是 JSON 对象，抄回去要换形状。
+   - 浏览器：`ltools_browser_open` 打开页面 → `ltools_browser_inspect`（不带 locator 看大纲，带 fields 批量取字段）。
+   **别猜坐标、别猜参数。**
 1. `ltools_units_list` / `ltools_units_get`：确认能力与参数，**不要臆造动作单元键**。列表可按类型反查（`produces` / `consumes`）；`units_get` 的 `optionParams` 说明「哪个选项要哪些参数」，**只填当前选项要用的**（别的填了不生效，`check` 给 warning）。
-2. `ltools_staging_create(title, description?, copyFromActionId?)`：新草稿；改用户已有动作就传 `copyFromActionId`（program 与那个动作的 `files/` 会一起复制成独立副本）。
+2. `ltools_staging_create(title, description?, copyFromActionId?)`：新草稿；改用户已有动作先 `ltools_actions_list` 找 id、`ltools_actions_get` 看结构，再传 `copyFromActionId`（program 与那个动作的 `files/` 会一起复制成独立副本）。键鼠回放（`type=macro`）**不能** `copyFromActionId`（会报错）：要改就让用户重录 / 在编辑器里处理；数据内联在动作里，复用要 `actions_get` 找到那一步再搬进草稿。
 3. `ltools_staging_open(draftId)`：拿 `program`、`files`、`revision`、绝对目录 `directory`。
-4. 写草稿：`ltools_staging_write(draftId, program, expectedRevision)` 整份写，或直接改 `<directory>/program.json` 与 `files/`（`revision` 从文件内容重算）。**草稿目录就是工作区**：动作单元拼不出来的那一段写成脚本放进 `files/`（见 6.1）。
+4. 写草稿：`ltools_staging_write(draftId, program, expectedRevision)` 整份写，或直接改 `<directory>/program.json` 与 `files/`（`revision` 从文件内容重算）。**草稿目录就是工作区**：动作单元拼不出来的那一段写成脚本放进 `files/`（见 6.1）。写的时候报 `version_conflict` = 内容被改过，先 `staging_open` 重读再写。
 5. `ltools_staging_check(draftId, checkScripts?)`：`ok` 为真 = 没有 error（等价于 `issues` 里没有 `error`，warning 可以留）。默认同时检查 `script.*` 的语法（`checkScripts=false` 只查结构）与 `files/` 的类型 / 大小。
 6. `ltools_staging_run(draftId, startPath?, stopBeforePath?, inputs?)`：**真实执行，没有干跑**——会真的动键鼠、执行草稿里的命令 / 脚本，需要用户在设置 → AI 接入里打开「允许 AI 真跑」。开跑前先备份要改的目标，或只对副本操作；浏览器动作边操作边在真实页面上验证。先分步跑：`startPath` 从某一步开始，`stopBeforePath` 跑到不可逆步骤（提交 / 删除 / 发送 / 付款）之前停下，看轨迹确认前半段，再去掉（`disabled`）或修正不可逆步骤、整份跑。`needs_human` = 这一步要人等（拾取 / 选文件 / 输入框 / 确认框 / 取点），MCP 不会替你等，把它留给用户。`ltools_run_output(runId)` 读轨迹，`inputs` 是变量展开后的参数。
-7. 写完就交给用户：告诉他草稿标题，去**超级面板左栏的暂存区**采纳（采纳到场景 / 覆盖原动作都在那里点，**你没有采纳能力，也不用问他要不要采纳**）。`ltools_staging_save(draftId, expectedRevision, summary?)` 可选，给它标成「已保存」。
+7. 写完就交给用户：告诉他草稿标题，去**超级面板左栏的暂存区**采纳（采纳到场景 / 覆盖原动作都在那里点，**你没有采纳能力，也不用问他要不要采纳**）。`ltools_staging_save(draftId, expectedRevision, summary?)` 可选，给它标成「已保存」。废弃 / 失败的草稿用 `ltools_staging_delete` 删掉，别留在暂存区。
 
 ## 5. 校验器拦什么
 
@@ -384,7 +409,7 @@ internal static class KnowledgePack
 
 草稿 `files/` 收**图片**（`.png .jpg .jpeg .bmp .gif .webp`）、**脚本**（`.py .js .ps1 .sh .bat .cmd .ahk …`）与**文本数据**（`.json .csv .txt .md .xml .yaml .ini .sql .html …`），单张图片 ≤ 16 MB、其它单个文件 ≤ 4 MB、整个 ≤ 64 MB。采纳时整目录复制进 `actions/<id>/files/`，**运行时以它为资源根**：`files/x.png` 与裸 `x.png` 都先在那里找，所以别写绝对路径。
 
-模板图用 `ltools_screenshot` 产：传 `draftId` 写进草稿 `files/`（返回 `files/shot-….png`），`source` = `screen` / `foreground` / `region`（后者要 `x,y,w,h`）/ `window`（配 `window` 句柄，可截后台窗口）；不传 `draftId` 写 `resources/images/`。窗口图含边框 / 阴影，坐标换算用它的 `bounds`。
+模板图用 `ltools_screenshot` 产：传 `draftId` 写进草稿 `files/`（返回 `files/shot-….png`），`source` = `screen` / `foreground` / `region`（后者要 `x,y,w,h`）/ `window`（配 `window` 句柄，可截后台窗口）；不传 `draftId` 写 `resources/images/`。窗口图含边框 / 阴影，坐标换算用它的 `bounds`。**探索 / 做模板用 `ltools_screenshot`；动作里用 `screen.capture`**（输出 `file` 交给识字 / 找图）。`ltools_probe` 对 `file.read` / `file.list` 有护栏（8 MB / 200 条）；更大的数据写进草稿用脚本处理。
 
 ### 6.1 写脚本
 
@@ -407,9 +432,15 @@ C# 脚本（`script.csharp`）里可以用 `ctx.RunUnit("单元键", new { 参�
 ## 7. 纪律
 
 - **真实执行纪律**：没有干跑，`ltools_staging_run` 直接作用在用户的真实环境里。动手前先备份要改的文件，或者只对副本操作；浏览器动作边操作边制作，每一步都让真实页面验证过。不可逆步骤（提交 / 删除 / 发送 / 付款）放到最后，先用 `stopBeforePath` 分步跑到它之前。
+- **失败性质**：`notFound`（找不到窗口 / 文字 / 图 / 文件）、`timeout`（等到上限）、`precondition`（参数 / 环境不满足）、`aborted`（停止）；`retryOn` 只认 `notFound` / `timeout` / `precondition` / `unknown`（`aborted` 不可重试）。命中类（点击 / 读文本 / 点图 / 点字）找不到才是失败。
+- **等待类的超时不报错**，看各自的「等到了」输出：`browser.wait` 看 `done`；`window.wait` 看 `done`（`found` 是当前有没有窗口）；`screen.findImage` / `findText` 看 `found` / `done`；`input.waitClipboard` 看 `changed`；`input.waitKey` / `screen.waitChange` 看 `found` / `changed`。要当失败就配 `flow.if` + `flow.stop`。
+- **token / 密码不要写进变量默认值或动作文件**：用 `direction: input` 让用户运行时填；`staging_run(inputs)` 与 `run_output` 会展开参数，试跑后别把敏感值留在草稿 / 轨迹里。
+- **能停**：长循环 / 等待按停止热键可中断；MCP 用 `ltools_run_stop(runId)`；`ltools_probe` 默认 20 秒超时。
+- 脚本 / shell 调试的前提：你的文件与 shell 和 LTools 在**同一台机器**；跨机客户端只能用 `staging_write` 与草稿 `files/`。
 - 能力不够先写脚本，真做不了才说不支持；**不要臆造动作单元键**，也不要写配置文件或 `actions/` 目录。
 - 能用动作单元顺起来的流程就别写脚本（面板里看得懂、能单独重试、能拖位置）。
 - 动键鼠的步骤之间留等待（`flow.delay` 或单元自带的 `timeoutMs`）；点不动就是没找对，别用偏移硬凑。
+- 桌面注入前确认目标窗口在前台：`input.mouse` / `input.sendKeys` / `text.send` 的 `target` 填标题片段会自动激活；`ui.uia` 不会，点之前先 `window.operate(activate)`。等控件出现用 `ui.uia` 的 `timeoutMs`（`-1` = 一直等），别先 `flow.delay` 猜。
 - 用户动作只读；要改就 `copyFromActionId` 复制成草稿。
 
 ## 8. 子动作（函数）
@@ -555,33 +586,13 @@ C# 脚本（`script.csharp`）里可以用 `ctx.RunUnit("单元键", new { 参�
 要点：`workdir: "files"` 在草稿与采纳后是同一个目录；`capture: true` 才有 `stdout` / `stderr` / `ok`；
 非 0 退出**不算这一步失败**，所以用「如果 `ok` 为假」把 `stderr` 给用户看。
 
+`file.select` 需要人操作：MCP 真跑会在它之前返回 `needs_human`。要让这段可试跑，把路径改成 `input` 变量（去掉 `file.select`），用 `staging_run(draftId, inputs: {"input": "…"})` 注入。
+
 ## 5. 在真实网页上登录并读提示
 
-```json
-{
-  "name": "登录示例站并读结果",
-  "description": "打开页面、填账号密码、点登录、读提示文字",
-  "steps": [
-    { "unit": "browser.open",
-      "in": { "url": "https://example.com/login", "newTab": true },
-      "out": { "session": "session" } },
-    { "unit": "browser.type",
-      "in": { "session": { "var": "session" }, "locator": "css=#user", "text": "demo" } },
-    { "unit": "browser.type",
-      "in": { "session": { "var": "session" }, "locator": "css=#pass", "text": "secret" } },
-    { "unit": "browser.click",
-      "in": { "session": { "var": "session" }, "locator": "role=button[name=\"登录\"]" } },
-    { "unit": "browser.getText",
-      "in": { "session": { "var": "session" }, "locator": "css=.message", "timeoutMs": 10000 },
-      "out": { "text": "message" } },
-    { "unit": "ui.toast", "in": { "title": "登录结果", "text": "${message}" } }
-  ]
-}
-```
-
-要点：先 `ltools_browser_inspect` 确认定位器与匹配数；`browser.open` 的输出 `session` 传给后续步骤（留空也行，会用最近一个会话）；
+完整 JSON 见 `docs_get("browser")` 第 8 节（同一份登录例子 + 抓列表）。要点：先 `ltools_browser_inspect` 确认定位器与匹配数；
+`browser.open` 的输出 `session` 传给后续步骤（留空也行，会用最近一个会话）；
 点登录后页面可能还在加载，后面用 `browser.getText` 的 `timeoutMs` 等目标元素，不要在两步之间硬写 `flow.delay` 猜时间。
-定位器、会话、白名单与错误性质见 `docs_get("browser")`。
 
 ## 6. 常用链路
 
@@ -594,9 +605,22 @@ C# 脚本（`script.csharp`）里可以用 `ctx.RunUnit("单元键", new { 参�
 | 值 → JSON 文本 | `data.jsonEncode(value)`，结果在 `text`；`indented: true` 给人看 |
 | 目录里的文件逐个处理 | `file.list(path)`（`list` 是完整路径）→ `flow.forEach` → `file.read` / `path.parts` |
 | 选中的文件 | `file.selection` → `first` 取第一个；没选中只是 `found = false`，不报错 |
-| 等窗口 / 等文字 | `window.wait(title)` / `screen.findText(untilFound: true)`；等待类超时是 `found = false`，要不要算失败用「如果」判 |
+| 等窗口 / 等文字 | `window.wait(title)` / `screen.findText(untilFound: true)`；`window.wait` 看 `done`（`found` 是当前有没有窗口），找字看 `found`；要不要算失败用「如果」判 |
 | 数字格式化 | `data.number(operation: "round" / "thousands" / "percent", digits)` |
 | 列表去重 / 排序 / 聚合 | `data.list(operation: "unique" / "sort" / "sum" / "avg")`；聚合结果在 `number`，格式化文本在 `text` |
+
+## 7. 探索 → 动作（写步骤前先拿真实参数）
+
+| 要确认的事 | 先跑只读工具 | 再写单元 |
+|---|---|---|
+| 窗口标题 / 进程 / 类名 | `ltools_windows_list` | `window.find` / `window.operate` / `ui.uia` |
+| 控件 name / automationId / 矩形 | `ltools_uia_tree`（`exe` 或 `handle`） | `ui.uia`（name / automationId）或 `input.mouse`（bounds 中心） |
+| 屏幕上的字 / 图 / 像素 | `ltools_screenshot` + `ltools_probe`（`screen.ocr` / `findText` / `findImage` / `pixel`） | `input.clickText` / `input.clickImage` / `screen.findText` |
+| 文件内容 / JSON / 正则 / 时间格式 | `ltools_probe`（`file.read` / `data.json` / `text.regex` / `data.time`） | 对应单元 |
+| 接口登录态 / 请求头 / 响应形状 | `ltools_http` | `web.request` / `web.download` |
+| 网页结构 / 定位器 | `ltools_browser_open` + `ltools_browser_inspect` | `browser.*` |
+
+> 这些只读工具不改页面 / 文件；`ltools_probe` 只跑白名单（索引里标「可试跑」的单元）。带副作用的单元写进草稿分步真跑。
 """;
 
     /// <summary>网页自动化（<c>browser.*</c>）的定位器、会话、白名单与真实执行纪律。</summary>
@@ -614,7 +638,7 @@ C# 脚本（`script.csharp`）里可以用 `ctx.RunUnit("单元键", new { 参�
    `inputMode`、`allowedHosts`、`defaultTimeoutMs`，以及 `sessions`（每个已连接 Host 的 `session` /
    浏览器 / Profile / Host 版本 / 扩展版本）。`sessions` 为空 = 还没连上扩展，先让用户安装并启用扩展。
 2. 探索页面（**不要建临时动作**）：
-   - `ltools_browser_open(url, newTab?)` 打开 / 导航目标页；`ltools_browser_tabs(action)` 列 / 切 / 关标签页。
+   - `ltools_browser_open(url, newTab?)` 打开 / 导航目标页（**探索时用 `newTab: true`**，别把用户当前页顶掉）；`ltools_browser_tabs(action)` 列 / 切 / 关标签页。
    - `ltools_browser_inspect()` 不带定位器：页面大纲（`url` / `title` / 可交互元素 / 标题 / 地标 / 高频 class），
      每个元素带候选 `locator` 与 `matches`；`ltools_browser_inspect(locator)` 看元素详情；
      `ltools_browser_inspect(locator, fields)` 批量取文本 / 属性（`{"链接":"a@href"}`）。
@@ -662,6 +686,12 @@ css=.row >> nth=2  # 第 2 个，从 1 开始
 | 等元素 / 等地址 / 等数量 | `browser.wait`（`exists` / `visible` / `hidden` / `text` / `url` / `count`） |
 | 截图 / Cookie / 下载 / 等响应 | `browser.screenshot` / `browser.cookie*` / `browser.download` / `browser.waitResponse` |
 | 注入脚本 | `browser.script`（`world` = `MAIN` / `ISOLATED`） |
+
+`browser.extractList` / `browser.fillForm` 的 `fields` 是 **JSON 文本**（字符串）；`ltools_browser_inspect` 的 `fields` 是 **JSON 对象**。别把两种形状混用。
+
+`a@href` 原样返回页面里的属性，可能是 `/item/1` 相对链接；要绝对地址用 `browser.script` 的 `new URL(href, location.href).href`，或自己拼 origin。
+
+列表分页 / 无限滚动：`browser.scroll(to: "bottom")` + `browser.wait` / `browser.waitResponse` 等新条目；`browser.extractList` 只取当前 DOM，翻页要循环。
 
 写操作（click / type / press / hover / select / check / scroll / 上传）在 LTools 侧进注入闸，停止热键能打断；
 页面加载等待由扩展最多等 15 秒。真实输入走调试协议（`inputMode = auto` 优先），失败时 `auto` 会退回合成事件。

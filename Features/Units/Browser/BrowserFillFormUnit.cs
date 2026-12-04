@@ -20,7 +20,7 @@ public sealed class BrowserFillFormUnit : IStepUnit
         {
             BrowserInputs.Session(),
             new InputSpec("fields", "字段映射", ValueKind.text, InputEditor.multiline, Required: true,
-                Description: "JSON 对象：键 = 网页元素选择器，值 = 要填的内容；如 {\"#name\":\"张三\",\"#agree\":true}"),
+                Description: "JSON 文本（字符串）：键 = 网页元素选择器，值 = 要填的内容；例：{\"#name\":\"张三\",\"#agree\":true}"),
             BrowserInputs.Timeout(5000),
         },
         Outputs = new[]

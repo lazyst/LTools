@@ -36,7 +36,7 @@ public sealed class AiTools
         "（text number bool list object any，去重后就是参数个数）。可按关键词、也可按类型反查：" +
         "produces = 它产得出这个类型（「谁会产数字」「谁会产列表」），consumes = 它有参数吃这个类型" +
         "（「谁能吃文本」）；多值用逗号，命中任一即可；any = 声明没限定类型（原样收发），不参与具体类型的命中，" +
-        "要它就写 any。写动作前先用它把候选缩到两三个，再 units_get 看细节。")]
+        "要它就写 any。可试跑的单元带 probeable:true。写动作前先用它把候选缩到两三个，再 units_get 看细节。")]
     public static string UnitsList(
         [Description("可选：过滤词（key / 名称 / 分类 / 说明）")] string? query = null,
         [Description("可选：只留产得出这个类型的单元，如 number 或 number,list")] string? produces = null,
@@ -45,7 +45,8 @@ public sealed class AiTools
             () => AiToolHandlers.UnitsList(query, produces, consumes));
 
     [McpServerTool(Name = "ltools_units_get"), Description(
-        "取一个动作单元的完整规格：输入（类型 / 必填 / 默认 / 可见条件 / 枚举选项）、输出、子步骤。")]
+        "取一个动作单元的完整规格：输入（类型 / 必填 / 默认 / 可见条件 / 枚举选项）、输出、子步骤；" +
+        "条件类单元还带 condition（ops / needsRight）。")]
     public static string UnitsGet(
         [Description("动作单元键，如 ui.toast")] string key) =>
         AiToolHandlers.Call("ltools_units_get", null, () => AiToolHandlers.UnitsGet(key));
@@ -86,7 +87,7 @@ public sealed class AiTools
     [McpServerTool(Name = "ltools_windows_list"), Description(
         "列出顶层窗口（只读，按 z 序）：标题 / 进程名 / 类名 / pid / 句柄 / 屏幕矩形 / 是否前台 / 是否最小化。" +
         "用来给 window.* / ui.uia / 截图取参数；query 同时匹配标题 / 进程名 / 类名。句柄可直接传给 " +
-        "ltools_uia_tree(handle) 或 ltools_screenshot(source=window)。")]
+        "ltools_uia_tree(handle) 或 ltools_screenshot(source=window)。包含 LTools / UiHost 自己的窗口，按 exe 过滤目标。")]
     public static string WindowsList(
         [Description("可选：过滤词（标题 / 进程名 / 类名，包含匹配）")] string? query = null,
         [Description("可选：连隐藏窗口一起列，默认 false")] bool includeHidden = false,
@@ -120,7 +121,8 @@ public sealed class AiTools
 
     [McpServerTool(Name = "ltools_browser_open"), Description(
         "直接打开 / 导航一个网页（需要「允许 AI 真跑」）：url、newTab、waitLoad、session、timeoutMs。" +
-        "**探索用**：先把目标页打开，再用 browser_inspect 看结构；写进动作仍用 browser.open。返回 session 与 tab。")]
+        "**探索用**：先把目标页打开（建议 newTab: true，别顶掉用户当前页），再用 browser_inspect 看结构；" +
+        "写进动作仍用 browser.open。返回 session 与 tab。")]
     public static string BrowserOpen(
         [Description("完整网址（http://、https://、file: 或 about:）")] string url,
         [Description("可选：在新标签页打开，默认 false = 当前标签导航")] bool newTab = false,
@@ -142,10 +144,10 @@ public sealed class AiTools
 
     [McpServerTool(Name = "ltools_probe"), Description(
         "直接执行一个只读动作单元（需要「允许 AI 真跑」）：key + inputs，返回该单元声明的 outputs。" +
-        "写步骤前用它验证真实行为（file.read / data.regex / screen.ocr / screen.findImage / window.find …）。" +
+        "写步骤前用它验证真实行为（file.read / text.regex / screen.ocr / screen.findImage / window.find …）。" +
         "只对 units_get 里 probeable=true 的单元开放；不写文件、不注入键鼠、不发网络、不等人。" +
         "inputs 是 JSON 字面量，但按空变量作用域渲染：写 ${x} 会报未定义变量，字面 $ 写 $$。" +
-        "draftId 只影响图片解析（files/x.png）；读草稿文件仍要写绝对路径。超时默认 20 秒。")]
+        "draftId 只影响图片解析（files/x.png）；读草稿文件仍要写绝对路径。超时默认 20 秒；真跑期间返回 busy。")]
     public static string Probe(
         [Description("动作单元键，如 data.calc / screen.ocr / file.read")] string key,
         [Description("可选：参数 JSON 对象，键见 units_get 的 inputs")] JsonElement? inputs = null,

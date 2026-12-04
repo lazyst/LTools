@@ -22,7 +22,7 @@ public sealed class BrowserExtractListUnit : IStepUnit
                 Pickers: PickerKind.variable | PickerKind.browserElement | PickerKind.clear,
                 Description: "重复元素的选择器，如 css=.card / css=table tbody tr"),
             new InputSpec("fields", "字段映射", ValueKind.text, InputEditor.multiline, Required: true,
-                Description: "JSON 对象：键 = 输出字段名，值 = 相对选择器；选择器后加 @属性 = 读属性（如 a@href），空字符串 = 元素自身文本"),
+                Description: "JSON 文本（字符串）：键 = 输出字段名，值 = 相对选择器；选择器后加 @属性 = 读属性（如 a@href），空字符串 = 元素自身文本。例：{\"标题\":\".title\",\"链接\":\"a@href\"}"),
             new InputSpec("limit", "最多几条", ValueKind.number, InputEditor.number,
                 Default: Value.FromNumber(100), Advanced: true,
                 Description: "1–5000；默认 100"),

@@ -47,6 +47,10 @@
 - **MCP 工具面清理**：移除 `ltools_subactions_check`（agent 不能写子动作，校验一份写不进去的定义没有产出）；
   `ui.uia` 加 `exe` 强定位；MCP 只读工具统一叫「只读工具」，不再用「探针」。
 
+- **MCP 知识包补强**：`units.md` 加分类计数与「可试跑」标记（`units_list` / `units_get` 同步 `probeable`）；
+  `format.md` 补条件运算符（`units_get.condition`）、`Raw` 参数、失败性质、等待语义、窗口前台、敏感值、同机脚本前提与
+  「探索 → 动作」速查；`examples.md` 补探索链路与 `needs_human` 说明；浏览器 `fields` 说明改成 JSON 文本。
+
 - **MCP 移除干跑**：`ltools_staging_run` 不再有 `dryRun`，直接真实执行；「允许 AI 真跑」变成唯一的硬开关。
   同时移除 `ActionRunOptions.DryRun` / `UnitSpec.DryRun` / `RunsInDryRun` 与轨迹里的 `skipped`，
   知识包、设置页提示与文档同步改写。

@@ -26,6 +26,7 @@ internal static class McpSuite
         cases.Add(new("mcp", "前台窗口：零句柄返回空", ForegroundZeroIsNull));
         cases.Add(new("mcp", "HTTP：非法 URL / 头不联网直接拒绝", HttpRejectsInvalid));
         cases.Add(new("mcp", "units_get 暴露 probeable", UnitsGetProbeable));
+        cases.Add(new("mcp", "索引 / 条件规格：可试跑与运算符", UnitsListProbeableAndCondition));
         cases.Add(new("mcp", "uia_tree：exe 没命中直接 not_found", UiaExeMissIsNotFound));
         cases.Add(new("mcp", "截图：窗口句柄为 0 报 invalid_window", ScreenshotWindowInvalid));
         cases.Add(new("mcp", "只读执行：file.list 的 limit=0 不变成 1", ProbeListLimitZero));
@@ -181,6 +182,22 @@ internal static class McpSuite
     {
         Check.Equal(true, AiToolHandlers.UnitsGet("data.calc")["probeable"], "data.calc 可以只读执行");
         Check.Equal(false, AiToolHandlers.UnitsGet("app.runCommand")["probeable"], "app.runCommand 不可以");
+    }
+
+    private static void UnitsListProbeableAndCondition()
+    {
+        Dictionary<string, object?> list = AiToolHandlers.UnitsList("file.read", null, null);
+        var rows = (List<Dictionary<string, object?>>)list["units"]!;
+        Check.True(rows.Any(row => (string?)row["key"] == "file.read" && true.Equals(row["probeable"])),
+            "units_list 用 probeable 标出可试跑单元");
+
+        Dictionary<string, object?> get = AiToolHandlers.UnitsGet("flow.if");
+        var condition = (Dictionary<string, object?>)get["condition"]!;
+        var ops = (string[])condition["ops"]!;
+        var needsRight = (string[])condition["needsRight"]!;
+        Check.True(ops.Contains("greater") && ops.Contains("isTrue"), "条件运算符清单完整");
+        Check.True(needsRight.Contains("greater") && !needsRight.Contains("isTrue"),
+            "needsRight 只列要右值的运算符");
     }
 
     private static void UiaExeMissIsNotFound()

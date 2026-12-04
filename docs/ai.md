@@ -53,6 +53,7 @@
   **探索用**，不建草稿；真正写进动作仍用 `browser.open` / `browser.listTabs` 等单元。
 - `ltools_probe` 直接执行一个只读动作单元（`units_get` 里 `probeable=true`）：给 agent 在写步骤前验证
   `file.read` / `data.*` / `text.regex` / `window.find` / `screen.ocr` / `screen.findImage` 的真实行为。
+  `units_list` 的可试跑行也带 `probeable:true`，`units.md` 索引行标「可试跑」。
   只读白名单不按 `Kind` 批量放行（`app.process` / `screen.capture` / `text.encode` 都带副作用）。
 - `ltools_http` 发一次真实请求（需要 `AllowRealRun`）：状态码 / 响应头 / 文本片段 / JSON，用来确认登录态与响应形状。
 - `ltools_health` 带环境：OS / 是否提权 / 虚拟桌面 / 每块屏 `dpi` / 光标 / 前台窗口 / 数据目录 / 默认 OCR 引擎，
@@ -68,7 +69,8 @@
 - `format.md`：JSON 形状与工作流；`examples.md`：示例；`browser.md`：网页自动化的定位器 / 会话 / 白名单 /
   错误性质 / 真实执行纪律；`ui.md`：`ui.xaml` 用户界面写法与组件目录。
 - `.version`：程序集版本 + 单元数 + `units.md` 哈希。首次启动按内容重写；`Regenerate` 强制恢复；**手改会被恢复**。
-- 详情按需 `units_get`（`optionParams` / `enabledWhen` / `requiresHuman` / `probeable` 来自同一份声明）。
+- 详情按需 `units_get`（`optionParams` / `enabledWhen` / `requiresHuman` / `probeable` 来自同一份声明；
+  条件类单元还带 `condition.ops` / `condition.needsRight`）。
 
 ## 5. 草稿
 

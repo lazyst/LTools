@@ -248,6 +248,7 @@ internal static partial class AiToolHandlers
                 ["category"] = u.Spec.Category,
                 ["kind"] = u.Spec.Kind.ToString(),
                 ["requiresHuman"] = u.Spec.RequiresHuman,
+                ["probeable"] = AiProbe.IsProbeable(u.Spec.Key) ? true : null,
                 ["description"] = u.Spec.Description,
                 ["in"] = u.In,
                 ["out"] = u.Out,
@@ -294,6 +295,13 @@ internal static partial class AiToolHandlers
             ["kind"] = spec.Kind.ToString(),
             ["body"] = spec.Body.ToString(),
             ["conditions"] = spec.Conditioned,
+            ["condition"] = spec.Conditioned
+                ? new Dictionary<string, object?>
+                {
+                    ["ops"] = FlowUnits.Compare.Ops,
+                    ["needsRight"] = FlowUnits.Compare.BinaryOps,
+                }
+                : null,
             ["dynamicInputs"] = spec.DynamicInputs,
             ["requiresHuman"] = spec.RequiresHuman,
             ["probeable"] = AiProbe.IsProbeable(spec.Key),
