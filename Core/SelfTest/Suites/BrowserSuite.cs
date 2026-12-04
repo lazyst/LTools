@@ -19,6 +19,7 @@ internal static class BrowserSuite
         cases.Add(new SelfTestCase("browser", "定位器解析", LocatorParsing));
         cases.Add(new SelfTestCase("browser", "帧协议往返与坏帧", FrameRoundTrip));
         cases.Add(new SelfTestCase("browser", "发现文件扫描", RegistryScan));
+        cases.Add(new SelfTestCase("browser", "站点白名单归一化", AllowedHostsNormalize));
         cases.Add(new SelfTestCase("browser", "安装器复制扩展与 manifest", InstallerCopy));
         cases.Add(new SelfTestCase("browser", "假 Host：请求 / 超时 / 断线", FakeHost));
         cases.Add(new SelfTestCase("browser", "单元声明与分类顺序", UnitDeclarations));
@@ -164,6 +165,17 @@ internal static class BrowserSuite
         {
             TryDeleteDir(dir);
         }
+    }
+
+    private static void AllowedHostsNormalize()
+    {
+        Check.Equal("*", Settings.NormalizeAllowedHosts(""), "空 = 不限制");
+        Check.Equal("*", Settings.NormalizeAllowedHosts("  \n ;\r\n"), "只有分隔符 = 不限制");
+        Check.Equal("*", Settings.NormalizeAllowedHosts("example.com\n*"), "有一项 * 就整体不限制");
+        Check.Equal("Example.com\n*.foo.com",
+            Settings.NormalizeAllowedHosts(" Example.com,*.foo.com \n example.com "),
+            "去空白 / 去重 / 保留大小写");
+        Check.Equal("file:", Settings.NormalizeAllowedHosts("file:"), "file: 单独一项");
     }
 
     private static void InstallerCopy()

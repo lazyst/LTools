@@ -3,7 +3,7 @@
 // 协议：{ id, method, params } -> { id, ok, result } / { id, ok:false, error:{code,message} }
 
 const NATIVE_HOST = "com.lazyst.ltools.browser";
-const VERSION = "1.1.0";
+const VERSION = "1.2.0";
 
 let port = null;
 let reconnectTimer = null;
@@ -225,6 +225,50 @@ function fail(code, message) {
   throw e;
 }
 
+// 站点白名单：按域名匹配；*.example.com 含本身与所有子域；file: 需要显式写 file:。
+function normalizeHostPattern(raw) {
+  let value = String(raw || "").trim().toLowerCase();
+  if (!value) return "";
+  if (value === "file:") return value;
+  if (value.includes("://")) {
+    try { value = new URL(value).hostname; } catch { /* 保留原文 */ }
+  }
+  value = value.replace(/\/.*$/, "").replace(/:\d+$/, "");
+  return value;
+}
+
+function hostAllowed(url, raw) {
+  const patterns = String(raw || "")
+    .split(/[\r\n,;]+/)
+    .map(normalizeHostPattern)
+    .filter(Boolean);
+  if (!patterns.length || patterns.includes("*")) return true;
+
+  let parsed;
+  try { parsed = new URL(String(url || "")); } catch { return true; }
+  if (parsed.protocol === "file:") return patterns.includes("file:");
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return true;
+
+  const host = parsed.hostname.toLowerCase();
+  for (const pattern of patterns) {
+    if (pattern === "*") return true;
+    if (pattern.startsWith("*.")) {
+      const suffix = pattern.slice(2);
+      if (host === suffix || host.endsWith("." + suffix)) return true;
+    } else if (host === pattern) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function assertHostAllowed(url, raw) {
+  if (hostAllowed(url, raw)) return;
+  let host = "";
+  try { host = new URL(String(url || "")).hostname; } catch { /* 用原文 */ }
+  fail("precondition", "站点不在白名单：" + (host || url));
+}
+
 // 停止热键 / 超时：让网页里的长操作（目前是元素拾取）立刻收尾。
 async function cancelCommand(params) {
   const entry = running.get(params.id);
@@ -244,7 +288,50 @@ async function cancelCommand(params) {
   return { cancelled: true };
 }
 
+const tabQueues = new Map();
+
+// 同一标签页的命令串行：两个并发动作共用标签页时，点击 / 输入不会交错。
+function withTabQueue(tabId, task) {
+  const key = String(tabId);
+  const previous = tabQueues.get(key) || Promise.resolve();
+  const run = previous.then(task, task);
+  const cleanup = () => {
+    if (tabQueues.get(key) === run) tabQueues.delete(key);
+  };
+  run.then(cleanup, cleanup);
+  tabQueues.set(key, run);
+  return run;
+}
+
+const TabScopedMethods = new Set([
+  "tabs.activate", "tabs.close", "tabs.info",
+  "page.navigate", "page.reload", "page.back", "page.forward", "page.info",
+  "page.capture", "page.metrics", "page.scrollTo",
+  "script.execute", "downloads.click",
+  "element.find", "element.click", "element.type", "element.press", "element.hover",
+  "element.select", "element.check", "element.focus", "element.scroll",
+  "element.getText", "element.getHtml", "element.getAttribute", "element.getValue",
+  "element.getCount", "element.upload", "element.uploadBegin", "element.uploadChunk",
+  "element.uploadEnd", "element.uploadAbort", "element.extractList", "element.fillForm",
+  "element.pick", "element.selector",
+]);
+
 async function dispatch(method, params) {
+  // element.cancel / cancel 必须绕过队列：否则停止拾取还要排在拾取自己后面。
+  if (!TabScopedMethods.has(method)) return dispatchInner(method, params);
+
+  let tabId = params.tab;
+  if (tabId === undefined || tabId === null || tabId === "") {
+    // 导航只检查目标地址：当前页可能不在白名单，但允许把它导航到白名单内的站点。
+    const tab = await resolveTab(params, method !== "page.navigate");
+    tabId = tab.id;
+    params.tab = tabId;   // 钉住标签页，排队期间用户切标签也不会打错页面
+  }
+
+  return withTabQueue(tabId, () => dispatchInner(method, params));
+}
+
+async function dispatchInner(method, params) {
   switch (method) {
     case "ping":
       return { version: VERSION, browser: await detectBrowser() };
@@ -253,7 +340,7 @@ async function dispatch(method, params) {
       return cancelCommand(params);
 
     case "tabs.list":
-      return tabsList();
+      return tabsList(params);
 
     case "tabs.create":
       return tabsCreate(params);
@@ -348,20 +435,23 @@ async function dispatch(method, params) {
   }
 }
 
-async function resolveTab(params) {
+async function resolveTab(params, checkHost = true) {
   const id = params.tab ?? params.tabId;
+  let tab;
   if (id !== undefined && id !== null && id !== "") {
     const tabId = Number(id);
     if (!Number.isFinite(tabId)) fail("precondition", "标签页 id 无效：" + id);
     try {
-      return await chrome.tabs.get(tabId);
+      tab = await chrome.tabs.get(tabId);
     } catch {
       fail("precondition", "标签页不存在或已关闭：" + tabId);
     }
+  } else {
+    [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    if (!tab) fail("precondition", "没有活动标签页");
   }
 
-  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-  if (!tab) fail("precondition", "没有活动标签页");
+  if (checkHost) assertHostAllowed(tab.url, params.allowedHosts);
   return tab;
 }
 
@@ -376,14 +466,16 @@ function summarize(tab) {
   };
 }
 
-async function tabsList() {
+async function tabsList(params) {
   const tabs = await chrome.tabs.query({});
-  return { tabs: tabs.map(summarize), count: tabs.length };
+  const visible = tabs.filter((tab) => hostAllowed(tab.url, params.allowedHosts));
+  return { tabs: visible.map(summarize), count: visible.length };
 }
 
 async function tabsCreate(params) {
   const url = (params.url || "about:blank").trim();
   if (!url) fail("precondition", "网址为空");
+  assertHostAllowed(url, params.allowedHosts);
   const tab = await chrome.tabs.create({
     url,
     active: params.active !== false,
@@ -392,12 +484,14 @@ async function tabsCreate(params) {
     await waitComplete(tab.id, params.timeoutMs, {});
   }
   const fresh = await chrome.tabs.get(tab.id);
+  assertHostAllowed(fresh.url, params.allowedHosts);
   return { tab: summarize(fresh) };
 }
 
 async function tabsNewWindow(params) {
   const url = (params.url || "about:blank").trim();
   if (!url) fail("precondition", "网址为空");
+  assertHostAllowed(url, params.allowedHosts);
   const win = await chrome.windows.create({ url, focused: true });
   const tab = win.tabs && win.tabs[0];
   if (!tab) fail("precondition", "新窗口没有标签页");
@@ -405,6 +499,7 @@ async function tabsNewWindow(params) {
     await waitComplete(tab.id, params.timeoutMs, {});
   }
   const fresh = await chrome.tabs.get(tab.id);
+  assertHostAllowed(fresh.url, params.allowedHosts);
   return { tab: summarize(fresh), windowId: win.id };
 }
 
@@ -432,7 +527,8 @@ async function tabsInfo(params) {
 async function pageNavigate(params) {
   const url = (params.url || "").trim();
   if (!url) fail("precondition", "网址为空");
-  const tab = await resolveTab(params);
+  assertHostAllowed(url, params.allowedHosts);
+  const tab = await resolveTab(params, false);
   // 导航到当前地址等价于刷新：waitComplete 不能靠「URL 变了」判断完成。
   const sameUrl = (tab.url || "") === url;
   await chrome.tabs.update(tab.id, { url });
@@ -441,6 +537,7 @@ async function pageNavigate(params) {
       sameUrl ? { reload: true } : { fromUrl: tab.url || "" });
   }
   const fresh = await chrome.tabs.get(tab.id);
+  assertHostAllowed(fresh.url, params.allowedHosts);
   return { tab: summarize(fresh) };
 }
 
@@ -451,6 +548,7 @@ async function pageReload(params) {
     await waitComplete(tab.id, params.timeoutMs, { reload: true });
   }
   const fresh = await chrome.tabs.get(tab.id);
+  assertHostAllowed(fresh.url, params.allowedHosts);
   return { tab: summarize(fresh) };
 }
 
@@ -485,6 +583,7 @@ async function historyStep(params, direction) {
     await waitComplete(tab.id, params.timeoutMs, { fromUrl: before, reload: true });
   }
   const fresh = await chrome.tabs.get(tab.id);
+  assertHostAllowed(fresh.url, params.allowedHosts);
   return { tab: summarize(fresh) };
 }
 
@@ -584,8 +683,11 @@ function cookieSummary(cookie) {
 }
 
 async function cookieUrl(params) {
-  if (params.url) return String(params.url);
+  const url = params.url ? String(params.url) : "";
+  if (url) assertHostAllowed(url, params.allowedHosts);
+  if (url) return url;
   const tab = await resolveTab(params);
+  assertHostAllowed(tab.url, params.allowedHosts);
   return tab.url || "";
 }
 
@@ -695,6 +797,7 @@ async function pageCapture(params) {
   const comma = (dataUrl || "").indexOf(",");
   if (comma < 0) fail("precondition", "截图没有返回数据");
   const fresh = await chrome.tabs.get(tab.id).catch(() => tab);
+  assertHostAllowed(fresh.url, params.allowedHosts);
   return { tab: summarize(fresh), format, data: dataUrl.slice(comma + 1) };
 }
 
@@ -748,6 +851,7 @@ async function downloadsGet(params) {
   if (!Number.isFinite(id)) fail("precondition", "下载 id 无效：" + params.id);
   const [item] = await chrome.downloads.search({ id });
   if (!item) fail("notfound", "下载项不存在：" + id);
+  assertHostAllowed(item.url, params.allowedHosts);
   return {
     id: item.id,
     path: item.filename || "",
@@ -765,7 +869,8 @@ function networkList(params) {
   const urlContains = (params.urlContains || "").trim();
   const items = recentResponses.filter((item) =>
     (tab === undefined || item.tabId === tab) &&
-    (!urlContains || item.url.includes(urlContains))
+    (!urlContains || item.url.includes(urlContains)) &&
+    hostAllowed(item.url, params.allowedHosts)
   );
   return { items, count: items.length, seq: responseSeq };
 }
@@ -785,7 +890,8 @@ async function networkWait(params) {
       item.seq > startSeq &&
       (tab === undefined || item.tabId === tab) &&
       (!urlContains || item.url.includes(urlContains)) &&
-      (!status || item.status === status)
+      (!status || item.status === status) &&
+      hostAllowed(item.url, params.allowedHosts)
     );
     if (hit) return { response: hit, elapsedMs: Date.now() - started };
     await sleep(100);

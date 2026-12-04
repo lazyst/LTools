@@ -122,6 +122,37 @@ internal static class Settings
         }));
     }
 
+    /// <summary>改允许动作操作的站点（换行分隔；<c>*</c> = 不限制）。</summary>
+    public static void SetBrowserAllowedHosts(string? text)
+    {
+        string value = NormalizeAllowedHosts(text);
+        AppState.Browser.AllowedHosts = value;
+        AppLog.Info("Settings", "浏览器站点白名单 = " + value.Replace('\n', ' '));
+        Save(() => SettingsStore.Modify(s =>
+        {
+            s.Browser ??= new BrowserConfig();
+            s.Browser.AllowedHosts = value;
+        }));
+    }
+
+    /// <summary>白名单归一化：去空白 / 去重 / 统一换行；空 = <c>*</c>，有一项 <c>*</c> 就整体不限制。</summary>
+    public static string NormalizeAllowedHosts(string? text)
+    {
+        var parts = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string raw in (text ?? "").Split(
+                     new[] { '\r', '\n', ',', ';' },
+                     StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            string value = raw.Trim();
+            if (value.Length == 0) continue;
+            if (value == "*") return "*";
+            if (seen.Add(value)) parts.Add(value);
+        }
+
+        return parts.Count == 0 ? "*" : string.Join("\n", parts);
+    }
+
     /// <summary>把改动写回配置（读磁盘→改一个字段→只写该域）。
     /// 落盘放后台线程：这些入口可能在钩子回调路径上被调用，
     /// 钩子回调不得阻塞（&gt;300ms 系统会卸载钩子）；状态本身已同步改完。

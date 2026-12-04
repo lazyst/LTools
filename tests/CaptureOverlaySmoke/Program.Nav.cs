@@ -354,6 +354,8 @@ internal static partial class Program
                 var browserPage = (FrameworkElement)browserWindow.FindName("Page_Browser")!;
                 Check(browserPage.Visibility == Visibility.Visible,
                     "重开设置后回到「浏览器自动化」页（不是动作管理）");
+                Check(browserWindow.FindName("BrowserAllowedHostsBox") is TextBox,
+                    "浏览器页有站点白名单输入框");
                 Check(((FrameworkElement)browserWindow.FindName("Page_Actions")!).Visibility
                       == Visibility.Collapsed, "「动作管理」页收起");
                 var reopenedNavList = (StackPanel)browserWindow.FindName("NavList")!;

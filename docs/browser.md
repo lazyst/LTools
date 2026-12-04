@@ -185,7 +185,7 @@ css=.row >> nth=2  # 第 2 个，从 1 开始
    扩展 ID 由 `manifest.key` 固定，升级 LTools 后重新加载扩展即可，不用重新注册 Host。
 
 设置 →「浏览器自动化」页提供：允许动作控制浏览器的开关（`Enabled`）、默认浏览器、默认超时、
-**安装 / 修复扩展**、**打开扩展目录**、**打开扩展页**、**重新检测**、**卸载**。
+**站点白名单**、**安装 / 修复扩展**、**打开扩展目录**、**打开扩展页**、**重新检测**、**卸载**。
 状态会显示扩展副本版本、注册了哪些浏览器、哪些 Host 正在跑；浏览器里加载的扩展版本与随包版本
 不一致时提示「到扩展页点重新加载」。
 `BrowserInstaller` 还提供 `Status()`、`Uninstall()`、`OpenExtensionsPage()` 供其它入口复用。
@@ -214,8 +214,11 @@ css=.row >> nth=2  # 第 2 个，从 1 开始
 | `Enabled` | `false` | 是否允许动作控制浏览器 |
 | `DefaultBrowser` | `auto` | `auto` / `chrome` / `edge` / `brave` / `vivaldi` / `chromium` / `firefox` |
 | `DefaultTimeoutMs` | `5000` | 元素等待的默认超时 |
-| `KeepBrowserOpen` | `true` | 预留；当前连接保持到 LTools 退出 |
-| `AllowedHosts` | `*` | 预留；扩展侧站点白名单过滤尚未实现 |
+| `AllowedHosts` | `*` | 允许操作的站点：换行分隔，`*.example.com` 含子域，`*` = 不限制；`file:` 需显式写 |
+
+站点白名单由扩展按当前标签 URL 执行（每条命令随 `allowedHosts` 下发）：
+`page.navigate` / `tabs.create` 先查目标地址，导航完成后再查最终地址；标签页列表只返回白名单内的标签。
+它只拦 LTools 发起的命令，不阻止页面自己跳转（要拦跳转得用 `webRequest` 取消请求）。
 
 ## 9. 测试
 

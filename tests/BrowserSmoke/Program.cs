@@ -504,6 +504,27 @@ internal static class Program
             "找不到元素的失败性质是 timeout（实际 " + missingResult.ErrorKind + "：" + missingResult.Error + "）");
         Check(missingResult.FailedStepLabel != null,
             "失败定位到步骤：" + missingResult.FailedStepLabel);
+
+        // 站点白名单：127.0.0.1 不在 example.com 里，browser.open 应在扩展侧被拦成 precondition。
+        AppState.Browser.AllowedHosts = "example.com";
+        try
+        {
+            var whitelistFlow = new ActionProgram { Name = "browser-smoke-whitelist" };
+            Step blocked = Add(whitelistFlow, "browser.open");
+            blocked.In["url"] = StepArg.FromText(url);
+            blocked.In["newTab"] = StepArg.FromBool(true);
+
+            ActionRunResult blockedResult = RunAction(whitelistFlow);
+            Check(blockedResult.Error != null, "白名单外站点被拦住");
+            Check(blockedResult.ErrorKind == ActionErrorKind.precondition,
+                "白名单拦截的失败性质是 precondition（实际 " + blockedResult.ErrorKind + "）");
+            Check((blockedResult.Error ?? "").Contains("白名单"),
+                "白名单拦截的提示可诊断：" + blockedResult.Error);
+        }
+        finally
+        {
+            AppState.Browser.AllowedHosts = "*";
+        }
     }
 
     private static ActionRunResult RunAction(ActionProgram action) =>

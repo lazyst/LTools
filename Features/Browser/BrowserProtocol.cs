@@ -25,10 +25,10 @@ internal static class BrowserProtocol
     public const string FirefoxExtensionId = "ltools@lazyst.local";
 
     /// <summary>扩展版本，安装器与握手用它提示重新加载。</summary>
-    public const string ExtensionVersion = "1.1.0";
+    public const string ExtensionVersion = "1.2.0";
 
     /// <summary>BrowserHost 版本。</summary>
-    public const string HostVersion = "1.1.0";
+    public const string HostVersion = "1.2.0";
 
     /// <summary>
     /// Native Messaging 的 host→浏览器方向上限（Chrome / Firefox 都是 1 MiB）。

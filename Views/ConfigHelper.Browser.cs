@@ -42,6 +42,7 @@ public partial class ConfigHelperWindow
                 ?? BrowserDefaultBox.Items[0];
 
             BrowserTimeoutBox.Text = AppState.Browser.DefaultTimeoutMs.ToString();
+            BrowserAllowedHostsBox.Text = AppState.Browser.AllowedHosts;
         }
         finally
         {
@@ -85,6 +86,15 @@ public partial class ConfigHelperWindow
 
         Settings.SetBrowserTimeout(milliseconds);
         BrowserTimeoutBox.Text = AppState.Browser.DefaultTimeoutMs.ToString();
+    }
+
+    private void BrowserAllowedHosts_LostFocus(object sender, RoutedEventArgs e) => ApplyBrowserAllowedHosts();
+
+    private void ApplyBrowserAllowedHosts()
+    {
+        if (_initializing) return;
+        Settings.SetBrowserAllowedHosts(BrowserAllowedHostsBox.Text);
+        BrowserAllowedHostsBox.Text = AppState.Browser.AllowedHosts;
     }
 
     private void BrowserInstall_Click(object sender, RoutedEventArgs e)

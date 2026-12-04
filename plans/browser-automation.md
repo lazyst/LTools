@@ -159,10 +159,8 @@ testid=submit
 - `SettingsFile` 新增浏览器段：
   - `Enabled`（默认 false，避免无提示控制浏览器）
   - `DefaultBrowser`（`auto` / `chrome` / `edge` / `brave` / `vivaldi`）
-  - `AllowedHosts`（默认 `*`）
+  - `AllowedHosts`（默认 `*`；扩展侧按当前标签域名执行）
   - `DefaultTimeoutMs`（默认 5000）
-  - `KeepBrowserOpen`（默认 true）
-  - `LogPageContent`（默认 false）
 - `.gitignore` 加 `/browser`；`browser/` 不进备份白名单。
 
 ### 5.2 桥与会话

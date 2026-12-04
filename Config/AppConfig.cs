@@ -103,9 +103,6 @@ public sealed class BrowserConfig
     /// <summary>网页操作的默认超时（毫秒）。</summary>
     public int DefaultTimeoutMs { get; set; } = 5000;
 
-    /// <summary>动作结束后是否保留浏览器与连接（默认保留，方便连续调试）。</summary>
-    public bool KeepBrowserOpen { get; set; } = true;
-
     /// <summary>允许操作的站点（换行分隔，支持 * 通配）；* = 不限制。</summary>
     public string AllowedHosts { get; set; } = "*";
 }

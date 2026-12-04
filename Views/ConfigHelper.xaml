@@ -2637,6 +2637,21 @@
                                              KeyDown="BrowserTimeout_KeyDown"
                                              ToolTip="网页元素默认等待多久（100–600000）"/>
                                 </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                    <TextBlock Text="站点白名单" Width="80" VerticalAlignment="Top"
+                                               Margin="0,6,0,0"
+                                               Foreground="{StaticResource SecondaryTextBrush}"/>
+                                    <StackPanel>
+                                        <TextBox x:Name="BrowserAllowedHostsBox" Width="360" Height="58"
+                                                 AcceptsReturn="True" TextWrapping="Wrap"
+                                                 VerticalScrollBarVisibility="Auto"
+                                                 LostFocus="BrowserAllowedHosts_LostFocus"
+                                                 ToolTip="每行一个域名；*.example.com 含子域；* = 不限制"/>
+                                        <TextBlock Style="{StaticResource HintLabel}" Margin="0,4,0,0"
+                                                   TextWrapping="Wrap" MaxWidth="360"
+                                                   Text="每行一个；支持 *.example.com 通配；* = 不限制。只拦 LTools 的命令，不阻止页面自己跳转。"/>
+                                    </StackPanel>
+                                </StackPanel>
                                 <TextBlock x:Name="BrowserStatusText" Margin="0,10,0,0" TextWrapping="Wrap"
                                            Foreground="{StaticResource SecondaryTextBrush}"
                                            Text="还没检测。"/>

@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.IO.Pipes;
 using System.Text.Json.Nodes;
+using LTools.Core;
 using LTools.Core.Actions;
 
 namespace LTools.Features.Browser;
@@ -87,6 +88,13 @@ internal sealed class BrowserBridge : IDisposable
     public JsonNode? Call(string method, JsonObject? parameters, int timeoutMs, CancellationToken token)
     {
         if (!IsAlive) throw new BrowserException("precondition", "浏览器桥已断开");
+
+        // 站点白名单每条命令都带：扩展的 service worker 被回收后不会丢设置。
+        if (method is not ("auth" or "cancel"))
+        {
+            parameters ??= new JsonObject();
+            parameters["allowedHosts"] = AppState.Browser.AllowedHosts;
+        }
 
         int waitMs = timeoutMs <= 0 ? 600_000 : Math.Clamp(timeoutMs, 1, 600_000);
         long id = Interlocked.Increment(ref _nextId);
