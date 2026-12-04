@@ -4,6 +4,62 @@ using LTools.Features.Browser;
 
 namespace LTools.Features.Units.Browser;
 
+/// <summary>在浏览器新窗口里打开网址。</summary>
+public sealed class BrowserNewWindowUnit : IStepUnit
+{
+    public UnitSpec Spec { get; } = new()
+    {
+        Key = "browser.newWindow",
+        Name = "新建浏览器窗口",
+        Category = "浏览器",
+        Icon = "window",
+        Description = "开一个新浏览器窗口并打开网址；返回新窗口里的标签页",
+        Inputs = new[]
+        {
+            BrowserInputs.Session(),
+            new InputSpec("url", "网址", ValueKind.text, InputEditor.text, Required: true,
+                Description: "完整地址，要带 http:// 或 https://；也可以打开 file://"),
+            new InputSpec("waitLoad", "等加载完成", ValueKind.@bool, InputEditor.boolean,
+                Default: Value.FromBool(true)),
+            BrowserInputs.Timeout(15000, "加载超时毫秒"),
+        },
+        Outputs = new[]
+        {
+            new OutputSpec("tab", "标签页", ValueKind.number, "tabId"),
+            new OutputSpec("url", "网址", ValueKind.text, "pageUrl"),
+            new OutputSpec("title", "标题", ValueKind.text, "pageTitle"),
+            new OutputSpec("windowId", "窗口", ValueKind.number, "windowId"),
+            new OutputSpec("session", "会话", ValueKind.text, "browserSession"),
+        },
+    };
+
+    public void Execute(StepContext ctx, StepArgs args)
+    {
+        string url = args.Text("url").Trim();
+        if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) ||
+            uri.Scheme is not ("http" or "https" or "file" or "about"))
+        {
+            throw ActionErrors.Precondition($"网址要写成完整的 http(s)://…（当前：{url}）");
+        }
+
+        int timeout = BrowserUnitHelpers.Timeout(args, 15000);
+        var parameters = new JsonObject
+        {
+            ["url"] = url,
+            ["waitLoad"] = args.Bool("waitLoad"),
+            ["timeoutMs"] = timeout <= 0 ? 15000 : timeout,
+        };
+
+        BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, timeout);
+        JsonNode? result = BrowserUnitHelpers.Call(
+            bridge, "tabs.newWindow", parameters, timeout <= 0 ? 15000 : timeout, ctx.Token);
+
+        BrowserUnitHelpers.SetTabOutputs(ctx, result);
+        ctx.SetOutput("windowId", Value.FromNumber(BrowserUnitHelpers.Number(result, "windowId")));
+        ctx.SetOutput("session", Value.FromText(bridge.SessionId));
+    }
+}
+
 /// <summary>列出浏览器标签页。</summary>
 public sealed class BrowserListTabsUnit : IStepUnit
 {

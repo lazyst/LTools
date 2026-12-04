@@ -135,6 +135,7 @@ public static class BuiltInUnits
         registry.Register(new BrowserStatusUnit());
         registry.Register(new BrowserAttachUnit());
         registry.Register(new BrowserOpenUnit());
+        registry.Register(new BrowserNewWindowUnit());
         registry.Register(new BrowserClickUnit());
         registry.Register(new BrowserTypeUnit());
         registry.Register(new BrowserPressUnit());

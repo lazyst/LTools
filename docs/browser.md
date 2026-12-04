@@ -21,6 +21,9 @@ browser-extension/（MV3，随包，用户本地加载）
 - Host 只做转发、认证与发现文件，不解析业务命令；`auth` 是唯一在 Host 内处理的帧。
 - Host 生命周期跟着扩展的 native port：stdin 读到 EOF（浏览器关 / 扩展停用 / 扩展重载）就退出并删发现文件。
 - LTools 断开后 Host 仍可重连；没人连着时扩展发来的帧直接丢弃（命令都由 LTools 发起）。
+- 实测（Edge 158）扩展空闲 75 秒、native port 仍保持，Host 没有被回收；暂不需要 offscreen。
+  若以后某个版本开始休眠丢连接，再按计划加 offscreen 文档持有 port。
+  诊断：`BROWSER_SMOKE_IDLE_SECONDS=75` 跑 `tests/BrowserSmoke`。
 
 ## 2. 目录与名字
 
@@ -111,6 +114,7 @@ css=.row >> nth=2  # 第 2 个，从 1 开始
 | `browser.getCount` | 数网页元素 | `locator` / `timeoutMs` | `count` / `found` |
 | `browser.getHtml` | 读取网页 HTML | `locator`（可空） / `outer` / `maxChars` / `timeoutMs` | `html` / `length` / `truncated` / `tag` / `count` |
 | `browser.listTabs` | 列出浏览器标签页 | — | `tabs` / `count` |
+| `browser.newWindow` | 新建浏览器窗口 | `url` / `waitLoad` / `timeoutMs` | `tab` / `url` / `title` / `windowId` / `session` |
 | `browser.activateTab` | 切换浏览器标签页 | `tab`（可空） / `timeoutMs` | `tab` / `url` / `title` / `status` |
 | `browser.reload` | 刷新网页 | `tab`（可空） / `bypassCache` / `waitLoad` / `timeoutMs` | `tab` / `url` / `title` / `status` |
 | `browser.back` | 网页后退 | `tab`（可空） / `waitLoad` / `timeoutMs` | `tab` / `url` / `title` / `status` |
@@ -144,9 +148,11 @@ css=.row >> nth=2  # 第 2 个，从 1 开始
 5. 用户在浏览器扩展页打开「开发者模式」→「加载已解压的扩展程序」→ 选 `browser/extension/`。
    扩展 ID 由 `manifest.key` 固定，升级 LTools 后重新加载扩展即可，不用重新注册 Host。
 
-设置 →「浏览器自动化」页提供：允许动作控制浏览器的开关（`Enabled`）、**安装 / 修复扩展**、
-**打开扩展目录**、**重新检测**（显示扩展是否复制、注册了哪些浏览器、哪些 Host 正在跑）。
-`BrowserInstaller` 还提供 `Status()`、`Uninstall()`、`OpenExtensionsPage()` 供后续入口复用。
+设置 →「浏览器自动化」页提供：允许动作控制浏览器的开关（`Enabled`）、默认浏览器、默认超时、
+**安装 / 修复扩展**、**打开扩展目录**、**打开扩展页**、**重新检测**、**卸载**。
+状态会显示扩展副本版本、注册了哪些浏览器、哪些 Host 正在跑；浏览器里加载的扩展版本与随包版本
+不一致时提示「到扩展页点重新加载」。
+`BrowserInstaller` 还提供 `Status()`、`Uninstall()`、`OpenExtensionsPage()` 供其它入口复用。
 
 ## 7. 配置
 
@@ -170,7 +176,7 @@ css=.row >> nth=2  # 第 2 个，从 1 开始
   cd tests\BrowserSmoke; dotnet build -v q; dotnet run --no-build
   ```
   临时数据根 + 临时 profile 启动浏览器，本地 `TcpListener` 测试站（不访问外网），
-  用真 `ActionEngine` 跑 P0 与 M2 单元：状态 / 连接 / 打开 / 点击 / 填写 / 按键 / 悬停 / 下拉 /
+  用真 `ActionEngine` 跑 P0 与 M2 单元：状态 / 连接 / 打开 / 新窗口 / 点击 / 填写 / 按键 / 悬停 / 下拉 /
   勾选 / 滚动 / 等待 / 取文本 / 取值 / 取属性 / 计数 / 取 HTML / 标签页 / 刷新 / 后退 / 关标签 / 断开，
   并验找不到元素时失败性质是 `timeout`。默认用 Edge：
   - Chrome 137+ 不再接受 `--load-extension`（开发者模式加载不受影响），冒烟默认 Edge；

@@ -142,6 +142,16 @@ internal static class Program
                 return 1;
             }
 
+            // 诊断 MV3 保活：BROWSER_SMOKE_IDLE_SECONDS=70 时空闲一会儿再看 Host 还在不在。
+            if (int.TryParse(Environment.GetEnvironmentVariable("BROWSER_SMOKE_IDLE_SECONDS"),
+                    out int idleSeconds) && idleSeconds > 0)
+            {
+                Console.WriteLine($"空闲 {idleSeconds} 秒，观察 service worker 是否丢掉 native port…");
+                await Task.Delay(TimeSpan.FromSeconds(idleSeconds));
+                Check(BrowserSessions.Hosts().Count > 0,
+                    $"空闲 {idleSeconds} 秒后扩展仍连着 Native Host");
+            }
+
             RunFlow(url);
         }
         finally
@@ -308,6 +318,15 @@ internal static class Program
         backText.In["locator"] = StepArg.FromText("#out");
         backText.Out["text"] = "backText";
 
+        Step newWindow = Add(happy, "browser.newWindow");
+        newWindow.In["url"] = StepArg.FromText(url);
+        newWindow.Out["tab"] = "newWindowTab";
+        newWindow.Out["url"] = "newWindowUrl";
+
+        Step closeNewWindow = Add(happy, "browser.closeTab");
+        closeNewWindow.In["tab"] = StepArg.FromVar("newWindowTab");
+        closeNewWindow.Out["closed"] = "newWindowClosed";
+
         Step closeTab = Add(happy, "browser.closeTab");
         closeTab.In["tab"] = StepArg.FromVar("tab");
         closeTab.Out["closed"] = "tabClosed";
@@ -353,6 +372,9 @@ internal static class Program
         Check(Text(result.Variables, "reloadText") == "idle", "reload 后页面重置");
         Check(Text(result.Variables, "backUrl").Contains("basic.html"), "back 回到上一页");
         Check(Text(result.Variables, "backText") == "idle", "back 后读到上一页内容");
+        Check(Num(result.Variables, "newWindowTab") > 0, "newWindow 返回标签页");
+        Check(Text(result.Variables, "newWindowUrl").Contains("basic.html"), "newWindow 打开网址");
+        Check(Bool(result.Variables, "newWindowClosed"), "新窗口的标签页能关掉");
         Check(Bool(result.Variables, "tabClosed"), "closeTab 真的关了标签页");
         Check(Bool(result.Variables, "closed"), "close 断开了会话");
 

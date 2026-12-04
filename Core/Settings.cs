@@ -95,6 +95,33 @@ internal static class Settings
         }));
     }
 
+    /// <summary>改浏览器自动化的默认浏览器（auto / chrome / edge / brave / vivaldi / chromium）。</summary>
+    public static void SetBrowserDefault(string browser)
+    {
+        string value = (browser ?? "").Trim().ToLowerInvariant();
+        if (value.Length == 0) value = "auto";
+        AppState.Browser.DefaultBrowser = value;
+        AppLog.Info("Settings", "默认浏览器 = " + value);
+        Save(() => SettingsStore.Modify(s =>
+        {
+            s.Browser ??= new BrowserConfig();
+            s.Browser.DefaultBrowser = value;
+        }));
+    }
+
+    /// <summary>改网页元素的默认等待超时（100–600000 毫秒）。</summary>
+    public static void SetBrowserTimeout(int milliseconds)
+    {
+        int value = Math.Clamp(milliseconds, 100, 600_000);
+        AppState.Browser.DefaultTimeoutMs = value;
+        AppLog.Info("Settings", "浏览器默认超时 = " + value + "ms");
+        Save(() => SettingsStore.Modify(s =>
+        {
+            s.Browser ??= new BrowserConfig();
+            s.Browser.DefaultTimeoutMs = value;
+        }));
+    }
+
     /// <summary>把改动写回配置（读磁盘→改一个字段→只写该域）。
     /// 落盘放后台线程：这些入口可能在钩子回调路径上被调用，
     /// 钩子回调不得阻塞（&gt;300ms 系统会卸载钩子）；状态本身已同步改完。

@@ -17,6 +17,7 @@ internal sealed record BrowserInstallResult(
 internal sealed record BrowserInstallStatus(
     bool ExtensionInstalled,
     string ExtensionDir,
+    string ExtensionVersion,
     IReadOnlyList<string> Registered,
     IReadOnlyList<BrowserHostInfo> Hosts);
 
@@ -91,12 +92,27 @@ internal sealed class BrowserInstaller
             }
         }
 
+        string manifestPath = Path.Combine(ExtensionDir, "manifest.json");
+        bool installed = File.Exists(manifestPath);
         string hostsDir = Path.Combine(_dataRoot, "browser", "hosts");
         return new BrowserInstallStatus(
-            File.Exists(Path.Combine(ExtensionDir, "manifest.json")),
+            installed,
             ExtensionDir,
+            installed ? ReadVersion(manifestPath) : "",
             registered,
             BrowserHostRegistry.Scan(hostsDir));
+    }
+
+    private static string ReadVersion(string manifestPath)
+    {
+        try
+        {
+            return JsonNode.Parse(File.ReadAllText(manifestPath))?["version"]?.GetValue<string>() ?? "";
+        }
+        catch
+        {
+            return "";
+        }
     }
 
     public void Uninstall(bool deleteExtension = false)
@@ -113,6 +129,15 @@ internal sealed class BrowserInstaller
             {
                 // 没权限 / 键不存在都当作已清理。
             }
+        }
+
+        try
+        {
+            Directory.Delete(Path.Combine(_dataRoot, "browser", "native-host"), recursive: true);
+        }
+        catch
+        {
+            // 目录不存在 / 被占用都当作已清理。
         }
 
         if (deleteExtension)

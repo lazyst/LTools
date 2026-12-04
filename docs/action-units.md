@@ -68,7 +68,7 @@ UnitSpec
   `file.hash`、`file.zip`、`file.tempPath`、`path.parts`、`image.info`
 - **网络**：`web.open` 用浏览器打开网址、`web.request` HTTP 请求、`web.download`、`web.html` HTML 提取
 - **浏览器**：`browser.status` 已连接的扩展、`browser.attach` 连接浏览器、`browser.open` 打开网页、
-  `browser.click` 点击、`browser.type` 填写、`browser.press` 按键、`browser.hover` 悬停、
+  `browser.newWindow` 新建窗口、`browser.click` 点击、`browser.type` 填写、`browser.press` 按键、`browser.hover` 悬停、
   `browser.select` 下拉、`browser.check` 勾选、`browser.focus` 聚焦、`browser.scroll` 滚动、
   `browser.wait` 等待状态、`browser.getText` / `getValue` / `getAttribute` / `getCount` / `getHtml` 取值、
   `browser.listTabs` / `activateTab` / `reload` / `back` 标签页、`browser.script` 执行脚本、

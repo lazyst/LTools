@@ -108,6 +108,9 @@ async function dispatch(method, params) {
     case "tabs.create":
       return tabsCreate(params);
 
+    case "tabs.newWindow":
+      return tabsNewWindow(params);
+
     case "tabs.activate":
       return tabsActivate(params);
 
@@ -201,6 +204,19 @@ async function tabsCreate(params) {
   }
   const fresh = await chrome.tabs.get(tab.id);
   return { tab: summarize(fresh) };
+}
+
+async function tabsNewWindow(params) {
+  const url = (params.url || "about:blank").trim();
+  if (!url) fail("precondition", "网址为空");
+  const win = await chrome.windows.create({ url, focused: true });
+  const tab = win.tabs && win.tabs[0];
+  if (!tab) fail("precondition", "新窗口没有标签页");
+  if (params.waitLoad !== false) {
+    await waitComplete(tab.id, params.timeoutMs, {});
+  }
+  const fresh = await chrome.tabs.get(tab.id);
+  return { tab: summarize(fresh), windowId: win.id };
 }
 
 async function tabsActivate(params) {

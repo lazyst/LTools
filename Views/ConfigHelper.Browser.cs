@@ -1,20 +1,46 @@
 using System;
 using System.Linq;
 using System.Windows;
+using System.Windows.Controls;
 using LTools.Core;
 using LTools.Features.Browser;
 
 namespace LTools.Views;
 
-/// <summary>ConfigHelperWindow 的「浏览器自动化」页：开关、安装 / 修复、打开扩展目录、检测连接。</summary>
+/// <summary>ConfigHelperWindow 的「浏览器自动化」页：开关、默认值、安装 / 修复 / 卸载、打开扩展目录、检测连接。</summary>
 public partial class ConfigHelperWindow
 {
+    private static readonly (string Value, string Label)[] BrowserChoices =
+    {
+        ("auto", "自动（最近连接）"),
+        ("chrome", "Chrome"),
+        ("edge", "Edge"),
+        ("brave", "Brave"),
+        ("vivaldi", "Vivaldi"),
+        ("chromium", "Chromium"),
+    };
+
     private void PopulateBrowser()
     {
         _initializing = true;
         try
         {
             BrowserEnabledBox.IsChecked = AppState.Browser.Enabled;
+
+            if (BrowserDefaultBox.Items.Count == 0)
+            {
+                foreach ((string value, string label) in BrowserChoices)
+                    BrowserDefaultBox.Items.Add(new ComboBoxItem { Content = label, Tag = value });
+            }
+
+            string current = AppState.Browser.DefaultBrowser;
+            BrowserDefaultBox.SelectedItem = BrowserDefaultBox.Items
+                .OfType<ComboBoxItem>()
+                .FirstOrDefault(item => string.Equals(item.Tag as string, current,
+                    StringComparison.OrdinalIgnoreCase))
+                ?? BrowserDefaultBox.Items[0];
+
+            BrowserTimeoutBox.Text = AppState.Browser.DefaultTimeoutMs.ToString();
         }
         finally
         {
@@ -29,6 +55,35 @@ public partial class ConfigHelperWindow
         if (_initializing) return;
         Settings.SetBrowserEnabled(BrowserEnabledBox.IsChecked == true);
         RefreshBrowserStatus();
+    }
+
+    private void BrowserDefault_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_initializing) return;
+        if (BrowserDefaultBox.SelectedItem is not ComboBoxItem item) return;
+        Settings.SetBrowserDefault(item.Tag as string ?? "auto");
+    }
+
+    private void BrowserTimeout_LostFocus(object sender, RoutedEventArgs e) => ApplyBrowserTimeout();
+
+    private void BrowserTimeout_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key != System.Windows.Input.Key.Enter) return;
+        ApplyBrowserTimeout();
+        e.Handled = true;
+    }
+
+    private void ApplyBrowserTimeout()
+    {
+        if (_initializing) return;
+        if (!int.TryParse(BrowserTimeoutBox.Text.Trim(), out int milliseconds))
+        {
+            BrowserTimeoutBox.Text = AppState.Browser.DefaultTimeoutMs.ToString();
+            return;
+        }
+
+        Settings.SetBrowserTimeout(milliseconds);
+        BrowserTimeoutBox.Text = AppState.Browser.DefaultTimeoutMs.ToString();
     }
 
     private void BrowserInstall_Click(object sender, RoutedEventArgs e)
@@ -67,13 +122,53 @@ public partial class ConfigHelperWindow
             ShowStatus("打不开扩展目录，请先点「安装 / 修复扩展」", ok: false);
     }
 
+    private void BrowserOpenExtensions_Click(object sender, RoutedEventArgs e)
+    {
+        string browser = AppState.Browser.DefaultBrowser;
+        bool opened = BrowserInstaller.OpenExtensionsPage(
+            browser is "auto" or "" ? "chrome" : browser);
+
+        if (!opened && browser is "auto" or "")
+            opened = BrowserInstaller.OpenExtensionsPage("edge");
+
+        if (opened)
+        {
+            ShowStatus("已打开扩展页；没看到扩展就点「加载已解压的扩展程序」", ok: true);
+            return;
+        }
+
+        try { Clipboard.SetText("chrome://extensions"); } catch { /* 剪贴板被占用 */ }
+        ShowStatus("打不开扩展页，地址已复制到剪贴板：chrome://extensions", ok: false);
+    }
+
     private void BrowserDetect_Click(object sender, RoutedEventArgs e) => RefreshBrowserStatus();
+
+    private void BrowserUninstall_Click(object sender, RoutedEventArgs e)
+    {
+        var answer = MessageBox.Show(
+            "卸载会删除 HKCU 里的 Native Host 注册和数据根里的扩展副本。\n" +
+            "浏览器里已经加载的扩展还要到扩展页自己移除。继续？",
+            "浏览器自动化", MessageBoxButton.OKCancel, MessageBoxImage.Warning);
+        if (answer != MessageBoxResult.OK) return;
+
+        try
+        {
+            new BrowserInstaller().Uninstall(deleteExtension: true);
+            ShowStatus("已卸载浏览器桥（浏览器里的扩展需自行移除）", ok: true);
+            RefreshBrowserStatus();
+        }
+        catch (Exception ex)
+        {
+            ShowStatus("卸载失败：" + ex.Message, ok: false);
+        }
+    }
 
     private void RefreshBrowserStatus()
     {
         BrowserInstallStatus status = new BrowserInstaller().Status();
+        string version = status.ExtensionVersion.Length == 0 ? "" : " v" + status.ExtensionVersion;
         string extension = status.ExtensionInstalled
-            ? "扩展已复制"
+            ? "扩展已复制" + version
             : "扩展还没安装 / 复制";
         string registered = status.Registered.Count == 0
             ? "没有注册 Native Host"
@@ -85,7 +180,16 @@ public partial class ConfigHelperWindow
                 .Select(host => host.Browser + (host.Profile.Length > 0 ? "（" + host.Profile + "）" : ""))
                 .Distinct(StringComparer.OrdinalIgnoreCase));
 
-        BrowserStatusText.Text = extension + " · " + registered + " · " + hosts +
+        string stale = status.Hosts
+            .Where(host => host.ExtensionVersion.Length > 0 &&
+                           host.ExtensionVersion != BrowserProtocol.ExtensionVersion)
+            .Select(host => host.ExtensionVersion)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray() is { Length: > 0 } versions
+            ? " · 扩展 v" + string.Join(" / ", versions) + " 需要到扩展页点「重新加载」"
+            : "";
+
+        BrowserStatusText.Text = extension + " · " + registered + " · " + hosts + stale +
                                  (AppState.Browser.Enabled ? "" : " · 当前禁止动作控制浏览器");
     }
 }

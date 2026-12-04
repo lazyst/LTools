@@ -152,7 +152,8 @@ internal static class BrowserSuite
         string appDir = Path.Combine(root, "app");
         Directory.CreateDirectory(appDir);
         Directory.CreateDirectory(Path.Combine(appDir, BrowserProtocol.ExtensionFolder));
-        File.WriteAllText(Path.Combine(appDir, BrowserProtocol.ExtensionFolder, "manifest.json"), "{}");
+        File.WriteAllText(Path.Combine(appDir, BrowserProtocol.ExtensionFolder, "manifest.json"),
+            "{\"version\":\"1.0.0\"}");
         File.WriteAllText(Path.Combine(appDir, BrowserProtocol.ExtensionFolder, "background.js"), "//");
         File.WriteAllText(Path.Combine(appDir, "LTools.BrowserHost.exe"), "");
 
@@ -182,7 +183,12 @@ internal static class BrowserSuite
 
             BrowserInstallStatus status = installer.Status();
             Check.True(status.ExtensionInstalled, "安装后状态为已安装");
+            Check.Equal("1.0.0", status.ExtensionVersion, "读到扩展 manifest 版本");
             Check.Equal(0, status.Registered.Count, "测试不写注册表");
+
+            installer.Uninstall(deleteExtension: true);
+            Check.False(Directory.Exists(result.ExtensionDir), "卸载删掉了扩展副本");
+            Check.False(installer.Status().ExtensionInstalled, "卸载后状态为未安装");
         }
         finally
         {
@@ -299,6 +305,7 @@ internal static class BrowserSuite
                      "browser.check", "browser.focus", "browser.scroll", "browser.wait",
                      "browser.getValue", "browser.getAttribute", "browser.getCount", "browser.getHtml",
                      "browser.listTabs", "browser.activateTab", "browser.reload", "browser.back",
+                     "browser.newWindow",
                  })
         {
             Check.True(StepRegistry.Default.Get(key) != null, "注册了 " + key);

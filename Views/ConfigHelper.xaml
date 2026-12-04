@@ -2623,6 +2623,20 @@
                                 <CheckBox x:Name="BrowserEnabledBox" Content="允许动作控制浏览器"
                                           Checked="BrowserEnabled_Changed" Unchecked="BrowserEnabled_Changed"
                                           ToolTip="关闭时浏览器动作单元会拒绝执行，扩展本身仍然保持连接"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                    <TextBlock Text="默认浏览器" Width="80" VerticalAlignment="Center"
+                                               Foreground="{StaticResource SecondaryTextBrush}"/>
+                                    <ComboBox x:Name="BrowserDefaultBox" Width="140" MinHeight="26"
+                                              SelectionChanged="BrowserDefault_Changed"
+                                              ToolTip="auto = 最近连接的那个"/>
+                                    <TextBlock Text="默认超时（毫秒）" Margin="20,0,0,0" VerticalAlignment="Center"
+                                               Foreground="{StaticResource SecondaryTextBrush}"/>
+                                    <TextBox x:Name="BrowserTimeoutBox" Width="90" MinHeight="26"
+                                             VerticalContentAlignment="Center"
+                                             LostFocus="BrowserTimeout_LostFocus"
+                                             KeyDown="BrowserTimeout_KeyDown"
+                                             ToolTip="网页元素默认等待多久（100–600000）"/>
+                                </StackPanel>
                                 <TextBlock x:Name="BrowserStatusText" Margin="0,10,0,0" TextWrapping="Wrap"
                                            Foreground="{StaticResource SecondaryTextBrush}"
                                            Text="还没检测。"/>
@@ -2632,8 +2646,13 @@
                                             Click="BrowserInstall_Click"/>
                                     <Button Style="{StaticResource BtnGhost}" Content="打开扩展目录"
                                             MinWidth="110" Margin="0,0,8,8" Click="BrowserOpenFolder_Click"/>
+                                    <Button Style="{StaticResource BtnGhost}" Content="打开扩展页"
+                                            MinWidth="96" Margin="0,0,8,8" Click="BrowserOpenExtensions_Click"/>
                                     <Button Style="{StaticResource BtnGhost}" Content="重新检测"
                                             MinWidth="88" Margin="0,0,8,8" Click="BrowserDetect_Click"/>
+                                    <Button Style="{StaticResource BtnGhostDanger}" Content="卸载"
+                                            MinWidth="72" Margin="0,0,8,8" Click="BrowserUninstall_Click"
+                                            ToolTip="删除 HKCU 里的 Native Host 注册与数据根里的扩展副本；浏览器里的扩展需自行移除"/>
                                 </WrapPanel>
                             </StackPanel>
                         </Border>
