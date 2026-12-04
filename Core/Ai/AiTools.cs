@@ -78,17 +78,41 @@ public sealed class AiTools
             () => AiToolHandlers.UiaTree(title, className, depth, limit));
 
     [McpServerTool(Name = "ltools_browser_inspect"), Description(
-        "只读浏览器探针（需要「允许 AI 真跑」）：按定位器在当前网页里找元素，**不点击、不滚动、不等待**。" +
-        "返回页面 url / title / count，以及前 limit 个元素的 tag / id / className / role / text / value / " +
-        "visible / disabled / rect（视口坐标）/ attributes。agent 写 browser.click / browser.type / browser.getText " +
-        "之前先用它确认定位器与页面状态；找不到时 error = notfound，不是动作失败。locator 语法见 docs_get(\"browser\")。" +
-        "session 留空 = 最近连接的会话（health.browser.sessions 里有会话名）。")]
+        "只读浏览器探针（需要「允许 AI 真跑」）：**探索页面优先用它，不要为看一眼建临时动作**。" +
+        "不传 locator = 页面大纲（url / title / 可交互元素 / 标题 / 地标 / 高频 class），每个元素带候选 locator 与 matches；" +
+        "传 locator = 元素详情；再传 fields = 批量按字段取文本 / 属性（{\"标题\":\".title\",\"链接\":\"a@href\"}）。" +
+        "不点击、不滚动、不等待。tab 可选；session 留空 = 最近连接的会话。" +
+        "limit = 0 时自动（大纲 60 个、单定位器 10 个），上限 200。")]
     public static string BrowserInspect(
-        [Description("网页元素定位器，如 css=#login、text=登录、role=button[name=\"保存\"]")] string locator,
+        [Description("可选：网页元素定位器；留空 = 页面大纲")] string? locator = null,
+        [Description("可选：字段映射 JSON 对象（需要 locator），如 {\"链接\":\"a@href\"}")] JsonElement? fields = null,
         [Description("可选：浏览器会话名（health.browser.sessions[].session）；留空 = 最近一个")] string? session = null,
-        [Description("最多返回多少个元素，默认 10，上限 50")] int limit = 10) =>
+        [Description("可选：目标标签页 id；留空 = 当前活动标签")] int? tab = null,
+        [Description("最多返回多少项；0 = 自动（大纲 60 / 定位器 10）")] int limit = 0) =>
         AiToolHandlers.Call("ltools_browser_inspect", null,
-            () => AiToolHandlers.BrowserInspect(session, locator, limit));
+            () => AiToolHandlers.BrowserInspect(session, locator, fields, tab, limit));
+
+    [McpServerTool(Name = "ltools_browser_open"), Description(
+        "直接打开 / 导航一个网页（需要「允许 AI 真跑」）：url、newTab、waitLoad、session、timeoutMs。" +
+        "**探索用**：先把目标页打开，再用 browser_inspect 看结构；写进动作仍用 browser.open。返回 session 与 tab。")]
+    public static string BrowserOpen(
+        [Description("完整网址（http://、https://、file: 或 about:）")] string url,
+        [Description("可选：在新标签页打开，默认 false = 当前标签导航")] bool newTab = false,
+        [Description("可选：等页面加载完成，默认 true")] bool waitLoad = true,
+        [Description("可选：浏览器会话名；留空 = 最近一个")] string? session = null,
+        [Description("可选：加载超时毫秒，默认 15000")] int timeoutMs = 15000) =>
+        AiToolHandlers.Call("ltools_browser_open", null,
+            () => AiToolHandlers.BrowserOpen(session, url, newTab, waitLoad, timeoutMs));
+
+    [McpServerTool(Name = "ltools_browser_tabs"), Description(
+        "直接列出 / 激活 / 关闭浏览器标签页（需要「允许 AI 真跑」）：action = list / activate / close，" +
+        "tab 可选（留空 = 当前活动标签）。**探索用**；写进动作仍用 browser.listTabs / activateTab / closeTab。")]
+    public static string BrowserTabs(
+        [Description("list / activate / close，默认 list")] string action = "list",
+        [Description("可选：标签页 id（activate / close 用）")] int? tab = null,
+        [Description("可选：浏览器会话名；留空 = 最近一个")] string? session = null) =>
+        AiToolHandlers.Call("ltools_browser_tabs", null,
+            () => AiToolHandlers.BrowserTabs(session, action, tab));
 
     [McpServerTool(Name = "ltools_actions_list"), Description(
         "列出用户的正式动作（只读）。改动作必须先 staging_create(copyFromActionId:...) 复制到暂存区。")]

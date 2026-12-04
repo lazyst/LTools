@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using LTools.Core.Actions;
 using LTools.Core.Storage;
@@ -349,13 +350,38 @@ internal static partial class AiToolHandlers
     }
 
     /// <summary>
-    /// 只读浏览器探针：按定位器查页面上的元素，返回地址 / 标题 / 匹配数与前几个元素。
+    /// 只读浏览器探针：不带定位器给页面大纲，带定位器给元素详情，带 fields 批量取字段。
     /// </summary>
     /// <remarks>
     /// 与真跑共用「允许 AI 真跑」开关：它会连上用户正在用的浏览器（读取页面），
     /// 不是纯本地计算。错误码沿用扩展的 <c>notfound</c> / <c>precondition</c> / <c>timeout</c>。
     /// </remarks>
-    public static Dictionary<string, object?> BrowserInspect(string? session, string? locator, int limit)
+    public static Dictionary<string, object?> BrowserInspect(string? session, string? locator,
+        JsonElement? fields, int? tab, int limit)
+    {
+        JsonNode? fieldNode = null;
+        if (fields is { ValueKind: not JsonValueKind.Undefined and not JsonValueKind.Null } element)
+        {
+            if (element.ValueKind != JsonValueKind.Object)
+                throw new AiToolException("invalid_fields",
+                    "fields 必须是 JSON 对象：{\"字段\":\"子元素选择器@属性\"}");
+            fieldNode = JsonNode.Parse(element.GetRawText());
+        }
+
+        return BrowserCall(() => BrowserProbe.Inspect(session, locator, fieldNode, tab, limit));
+    }
+
+    /// <summary>直接打开 / 导航一个网页（探索用，不是动作步骤）。</summary>
+    public static Dictionary<string, object?> BrowserOpen(string? session, string? url,
+        bool newTab, bool waitLoad, int timeoutMs) =>
+        BrowserCall(() => BrowserNavigation.Open(session, url, newTab, waitLoad, timeoutMs));
+
+    /// <summary>直接列出 / 激活 / 关闭浏览器标签页（探索用）。</summary>
+    public static Dictionary<string, object?> BrowserTabs(string? session, string? action, int? tab) =>
+        BrowserCall(() => BrowserNavigation.Tabs(session, action, tab, 15_000));
+
+    /// <summary>三个直连浏览器工具共用的「真跑开关 + 错误翻译」。</summary>
+    private static Dictionary<string, object?> BrowserCall(Func<JsonNode?> body)
     {
         if (!AiSettings.Load().AllowRealRun)
             throw new AiToolException("real_run_disabled",
@@ -363,11 +389,7 @@ internal static partial class AiToolHandlers
 
         try
         {
-            JsonNode? result = BrowserProbe.Inspect(session, locator, limit);
-            var payload = new Dictionary<string, object?>();
-            if (result is JsonObject obj)
-                foreach (KeyValuePair<string, JsonNode?> pair in obj) payload[pair.Key] = pair.Value;
-            return payload;
+            return JsonPayload(body());
         }
         catch (BrowserException ex)
         {
@@ -377,6 +399,14 @@ internal static partial class AiToolHandlers
         {
             throw new AiToolException(ActionErrors.KeyOf(ex.Kind) ?? "precondition", ex.Message);
         }
+    }
+
+    private static Dictionary<string, object?> JsonPayload(JsonNode? node)
+    {
+        var payload = new Dictionary<string, object?>();
+        if (node is JsonObject obj)
+            foreach (KeyValuePair<string, JsonNode?> pair in obj) payload[pair.Key] = pair.Value;
+        return payload;
     }
 
     public static Dictionary<string, object?> ActionsList(string? query, int limit)

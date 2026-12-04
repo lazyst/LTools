@@ -932,6 +932,37 @@
     return { aborted: true };
   }
 
+  function readField(el, spec) {
+    const raw = String(spec === undefined || spec === null ? "" : spec);
+    let selector = raw;
+    let attribute = "";
+    if (raw.startsWith("@")) {
+      selector = "";
+      attribute = raw.slice(1);
+    } else {
+      const at = raw.lastIndexOf("@");
+      if (at > 0) {
+        selector = raw.slice(0, at);
+        attribute = raw.slice(at + 1);
+      }
+    }
+
+    let target = el;
+    if (selector) target = el.matches(selector) ? el : el.querySelector(selector);
+    if (!target) return "";
+
+    const value = attribute
+      ? target.getAttribute(attribute)
+      : (target.innerText || target.textContent || "");
+    return String(value === null || value === undefined ? "" : value).trim();
+  }
+
+  function readFields(el, fields) {
+    const row = {};
+    for (const key of Object.keys(fields)) row[key] = readField(el, fields[key]);
+    return row;
+  }
+
   function extractList(params) {
     const locator = parseLocator(params.itemLocator);
     const all = findAll(locator);
@@ -939,39 +970,7 @@
     const limit = Math.max(1, Math.min(Number(params.limit) || 100, 5000));
     const rows = [];
 
-    for (const el of all.slice(0, limit)) {
-      const row = {};
-      for (const key of Object.keys(fields)) {
-        const raw = String(fields[key] === undefined || fields[key] === null ? "" : fields[key]);
-        let selector = raw;
-        let attribute = "";
-        if (raw.startsWith("@")) {
-          selector = "";
-          attribute = raw.slice(1);
-        } else {
-          const at = raw.lastIndexOf("@");
-          if (at > 0) {
-            selector = raw.slice(0, at);
-            attribute = raw.slice(at + 1);
-          }
-        }
-
-        let target = el;
-        if (selector) {
-          target = el.matches(selector) ? el : el.querySelector(selector);
-        }
-        if (!target) {
-          row[key] = "";
-          continue;
-        }
-
-        const value = attribute
-          ? target.getAttribute(attribute)
-          : (target.innerText || target.textContent || "");
-        row[key] = String(value === null || value === undefined ? "" : value).trim();
-      }
-      rows.push(row);
-    }
+    for (const el of all.slice(0, limit)) rows.push(readFields(el, fields));
 
     return { items: rows, count: rows.length, total: all.length };
   }
@@ -1272,40 +1271,183 @@
   }
 
   // 只读探针：agent 写动作前先看清页面上到底有什么。不点击、不滚动、不等待。
-  function probe(params) {
-    const locator = parseLocator(params.locator);
-    const all = findAll(locator);
-    const limit = Math.max(1, Math.min(Number(params.limit) || 10, 50));
+  function readAttributes(el, max) {
+    const attributes = {};
+    let shown = 0;
+    for (const attr of Array.from(el.attributes || [])) {
+      if (shown >= max) break;
+      attributes[attr.name] = String(attr.value).slice(0, 200);
+      shown++;
+    }
+    return attributes;
+  }
 
-    const elements = all.slice(0, limit).map((el) => {
-      const rect = el.getBoundingClientRect();
-      const attributes = {};
-      let shown = 0;
-      for (const attr of Array.from(el.attributes || [])) {
-        if (shown >= 12) break;
-        attributes[attr.name] = String(attr.value).slice(0, 200);
-        shown++;
+  // 生成一个尽量短、能在当前页唯一匹配的 CSS 路径；matches 交给调用方判断。
+  function cssPath(el) {
+    const parts = [];
+    let node = el;
+    while (node && node.nodeType === 1 && parts.length < 6) {
+      const tag = node.tagName.toLowerCase();
+      const id = node.id || "";
+      if (id && /^[A-Za-z][\w-]*$/.test(id)) {
+        parts.unshift(tag + "#" + cssEscape(id));
+        break;
       }
-      return {
-        tag: el.tagName ? el.tagName.toLowerCase() : "",
-        id: el.id || "",
-        className: typeof el.className === "string" ? el.className : "",
+
+      let part = tag;
+      const cls = typeof node.className === "string"
+        ? node.className.trim().split(/\s+/).filter((name) => /^[A-Za-z_][\w-]*$/.test(name)).slice(0, 2)
+        : [];
+      if (cls.length) part += "." + cls.map(cssEscape).join(".");
+
+      const parent = node.parentElement;
+      if (parent) {
+        const siblings = Array.from(parent.children).filter((child) => child.tagName === node.tagName);
+        if (siblings.length > 1) part += ":nth-of-type(" + (siblings.indexOf(node) + 1) + ")";
+      }
+
+      parts.unshift(part);
+      if (!parent || parent === document.body) break;
+      node = parent;
+    }
+    return parts.join(" > ") || "body";
+  }
+
+  function countLocator(text) {
+    try {
+      const locator = parseLocator(text);
+      if (locator.by === "css") return document.querySelectorAll(locator.value).length;
+      return findAll(locator).length;
+    } catch {
+      return 0;
+    }
+  }
+
+  function bestLocator(el) {
+    const id = el.id || "";
+    if (id && /^[A-Za-z][\w-]*$/.test(id)) return "css=#" + cssEscape(id);
+
+    for (const attribute of ["data-testid", "data-test", "data-qa"]) {
+      const value = el.getAttribute(attribute);
+      if (value) return "testid=" + value;
+    }
+
+    const name = el.getAttribute("name");
+    if (name) return 'css=[name="' + name.replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"]';
+
+    return "css=" + cssPath(el);
+  }
+
+  function probeElement(el) {
+    const rect = el.getBoundingClientRect();
+    const tag = el.tagName ? el.tagName.toLowerCase() : "";
+    const locator = bestLocator(el);
+    return {
+      tag,
+      type: (el.getAttribute("type") || "").toLowerCase(),
+      role: implicitRole(el),
+      name: accessibleName(el).trim().slice(0, 160),
+      text: (el.innerText || el.textContent || "").trim().slice(0, 300),
+      id: el.id || "",
+      className: typeof el.className === "string" ? el.className : "",
+      href: tag === "a" ? String(el.href || el.getAttribute("href") || "") : "",
+      placeholder: el.getAttribute("placeholder") || "",
+      value: el.value !== undefined ? String(el.value).slice(0, 300) : "",
+      checked: el.checked === undefined ? null : Boolean(el.checked),
+      visible: isVisible(el),
+      disabled: Boolean(el.disabled) || el.getAttribute("aria-disabled") === "true",
+      rect: {
+        x: Math.round(rect.x),
+        y: Math.round(rect.y),
+        width: Math.round(rect.width),
+        height: Math.round(rect.height),
+      },
+      locator,
+      matches: countLocator(locator),
+      attributes: readAttributes(el, 10),
+    };
+  }
+
+  // 无定位器时给一页大纲：可交互元素 + 标题 / 地标 + 高频 class，帮 agent 找到入口。
+  function pageOutline(limit) {
+    const selector = [
+      "a[href]", "button", "input", "select", "textarea", "[contenteditable=true]",
+      "[role=button]", "[role=link]", "[role=tab]", "[role=menuitem]", "[role=checkbox]",
+      "[role=radio]", "[role=combobox]", "[role=textbox]", "[data-testid]", "[data-test]", "[data-qa]",
+    ].join(",");
+    const all = Array.from(document.querySelectorAll(selector)).filter(isVisible);
+    const elements = all.slice(0, limit).map(probeElement);
+
+    const headings = Array.from(document.querySelectorAll("h1,h2,h3"))
+      .filter(isVisible)
+      .slice(0, 12)
+      .map((el) => ({
+        level: Number(el.tagName.slice(1)),
+        text: (el.innerText || el.textContent || "").trim().slice(0, 200),
+        locator: bestLocator(el),
+      }));
+
+    const landmarks = Array.from(document.querySelectorAll(
+      "header,nav,main,form,[role=main],[role=navigation],[role=banner]"))
+      .filter(isVisible)
+      .slice(0, 12)
+      .map((el) => ({
+        tag: el.tagName.toLowerCase(),
         role: implicitRole(el),
-        text: (el.innerText || el.textContent || "").trim().slice(0, 300),
-        value: el.value !== undefined ? String(el.value).slice(0, 300) : "",
-        visible: isVisible(el),
-        disabled: Boolean(el.disabled) || el.getAttribute("aria-disabled") === "true",
-        rect: {
-          x: Math.round(rect.x),
-          y: Math.round(rect.y),
-          width: Math.round(rect.width),
-          height: Math.round(rect.height),
-        },
-        attributes,
-      };
-    });
+        name: accessibleName(el).trim().slice(0, 120),
+        locator: bestLocator(el),
+      }));
+
+    const classCounts = new Map();
+    for (const el of document.querySelectorAll("body *")) {
+      if (!isVisible(el)) continue;
+      const raw = typeof el.className === "string" ? el.className : "";
+      for (const name of raw.split(/\s+/)) {
+        if (!name || name.length > 80) continue;
+        classCounts.set(name, (classCounts.get(name) || 0) + 1);
+      }
+    }
+    const classes = Array.from(classCounts, ([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+      .slice(0, 30);
 
     return {
+      mode: "outline",
+      url: location.href,
+      title: document.title,
+      count: all.length,
+      shown: elements.length,
+      headings,
+      landmarks,
+      classes,
+      elements,
+    };
+  }
+
+  function probe(params) {
+    const locatorText = String(params.locator || "").trim();
+    const limit = Math.max(1, Math.min(Number(params.limit) || 10, 200));
+    if (!locatorText) return pageOutline(limit);
+
+    const locator = parseLocator(locatorText);
+    const all = findAll(locator);
+    const fields = params.fields && typeof params.fields === "object" ? params.fields : null;
+
+    if (fields && Object.keys(fields).length > 0) {
+      const items = all.slice(0, limit).map((el) => readFields(el, fields));
+      return {
+        mode: "fields",
+        url: location.href,
+        title: document.title,
+        count: items.length,
+        total: all.length,
+        items,
+      };
+    }
+
+    const elements = all.slice(0, limit).map(probeElement);
+    return {
+      mode: "elements",
       url: location.href,
       title: document.title,
       count: all.length,

@@ -1,39 +1,41 @@
 using System.Text.Json.Nodes;
-using LTools.Core;
 using LTools.Core.Actions;
 
 namespace LTools.Features.Browser;
 
 /// <summary>
-/// 只读浏览器探针（MCP <c>ltools_browser_inspect</c>）：按定位器找元素，返回页面地址 / 标题 /
-/// 匹配数与前几个元素的标签、id、class、文本、属性和矩形。
+/// 只读浏览器探针（MCP <c>ltools_browser_inspect</c>）：不带定位器时给页面大纲（可交互元素 /
+/// 标题 / 地标 / 高频 class），带定位器时验证匹配、看元素详情，带 <c>fields</c> 时批量取字段。
 /// </summary>
 /// <remarks>
-/// 不点击、不滚动、不等待：agent 在写 <c>browser.click</c> / <c>browser.type</c> 之前先用它确认
-/// 定位器与页面状态，比真跑一遍再去 <c>ltools_run_output</c> 里猜便宜得多。
+/// 不点击、不滚动、不等待：agent 在写 <c>browser.*</c> 之前用它代替「建一个临时动作看页面」。
 /// 走的是扩展 <c>element.probe</c>；错误照扩展的 <c>notfound</c> / <c>precondition</c> 原样抛出。
 /// </remarks>
 internal static class BrowserProbe
 {
-    public static JsonNode? Inspect(string? session, string? locator, int limit)
+    /// <param name="locator">为空 = 页面大纲。</param>
+    /// <param name="fields">字段映射（JSON 对象），只有带定位器时有效。</param>
+    /// <param name="tab">目标标签页；为空 = 当前活动标签。</param>
+    /// <param name="limit">0 = 自动：大纲 60 个、定位器 10 个。</param>
+    public static JsonNode? Inspect(string? session, string? locator, JsonNode? fields, int? tab, int limit)
     {
-        if (!AppState.Browser.Enabled)
-        {
-            throw ActionErrors.Precondition(
-                "浏览器自动化没有开启：设置 → 浏览器自动化 → 勾选「允许动作控制浏览器」。");
-        }
+        BrowserAccess.RequireEnabled();
 
         string selector = (locator ?? "").Trim();
-        if (selector.Length == 0) throw ActionErrors.Precondition("网页元素选择器为空");
+        if (fields != null && selector.Length == 0)
+            throw ActionErrors.Precondition("fields 需要同时给 locator（先说是哪一组元素）");
 
-        var parameters = new JsonObject
-        {
-            ["locator"] = selector,
-            ["limit"] = Math.Clamp(limit, 1, 50),
-        };
+        int take = limit > 0
+            ? Math.Clamp(limit, 1, 200)
+            : (selector.Length == 0 ? 60 : 10);
+
+        var parameters = new JsonObject { ["limit"] = take };
+        if (selector.Length > 0) parameters["locator"] = selector;
+        if (fields != null) parameters["fields"] = fields.DeepClone();
+        if (tab is > 0) parameters["tab"] = tab.Value;
 
         BrowserBridge bridge = BrowserSessions.Require(
             string.IsNullOrWhiteSpace(session) ? null : session.Trim(), 5_000);
-        return bridge.Call("element.probe", parameters, 15_000, CancellationToken.None);
+        return bridge.Call("element.probe", parameters, 20_000, CancellationToken.None);
     }
 }

@@ -359,7 +359,7 @@ internal static class KnowledgePack
 
 ## 4. 工作流
 
-0. `ltools_health`：坐标类动作（鼠标 / 区域 / 截图 / 图片点击）先看 `environment`——屏幕物理矩形与 `scale`、虚拟桌面、光标、常用目录；写浏览器动作先看 `browser`（开关 / 默认浏览器 / 站点白名单 / 已连接会话与扩展版本），再用 `ltools_browser_inspect` 看页面上的元素，**别猜定位器**。要写脚本先看 `runtimes`（有没有 python / uv / node）。坐标一律**物理像素**；图片像素 → 屏幕物理像素 = 图片像素 ÷ `thumbnail.scale` + `bounds.left/top`。
+0. `ltools_health`：坐标类动作（鼠标 / 区域 / 截图 / 图片点击）先看 `environment`——屏幕物理矩形与 `scale`、虚拟桌面、光标、常用目录；写浏览器动作先看 `browser`（开关 / 默认浏览器 / 站点白名单 / 已连接会话与扩展版本），先 `ltools_browser_open` 打开页面，再用 `ltools_browser_inspect`（不带 locator 看大纲，带 fields 批量取字段）**别猜定位器，也别为看一眼建临时动作**。要写脚本先看 `runtimes`（有没有 python / uv / node）。坐标一律**物理像素**；图片像素 → 屏幕物理像素 = 图片像素 ÷ `thumbnail.scale` + `bounds.left/top`。
    不知道按钮叫什么 / 在哪儿：`ltools_uia_tree` 拿控件名与矩形，或 `ltools_screenshot` 看图——**别猜坐标**。
 1. `ltools_units_list` / `ltools_units_get`：确认能力与参数，**不要臆造动作单元键**。列表可按类型反查（`produces` / `consumes`）；`units_get` 的 `optionParams` 说明「哪个选项要哪些参数」，**只填当前选项要用的**（别的填了不生效，`check` 给 warning）。
 2. `ltools_staging_create(title, description?, copyFromActionId?)`：新草稿；改用户已有动作就传 `copyFromActionId`（program 与那个动作的 `files/` 会一起复制成独立副本）。
@@ -605,15 +605,19 @@ C# 脚本（`script.csharp`）里可以用 `ctx.RunUnit("单元键", new { 参�
 > 随 LTools 分发，**每次启动按程序内置内容重写**（改规则请改源码 `Core/Ai/KnowledgePack.cs`）。
 > LTools 控制的是**用户正在用的** Chrome / Edge（已登录、已装扩展、已开的标签页），不是另起一个隔离浏览器。
 > 没有干跑：`ltools_staging_run` 会真的操作网页，先读第 7 节。
+> **看页面 / 找定位器用 `ltools_browser_open` + `ltools_browser_inspect`，不要为了看一眼建临时动作。**
 
 ## 1. 开跑之前
 
 1. `ltools_health` 的 `browser` 段：`enabled`（设置里有没有允许动作控制浏览器）、`defaultBrowser`、
    `inputMode`、`allowedHosts`、`defaultTimeoutMs`，以及 `sessions`（每个已连接 Host 的 `session` /
    浏览器 / Profile / Host 版本 / 扩展版本）。`sessions` 为空 = 还没连上扩展，先让用户安装并启用扩展。
-2. `ltools_browser_inspect(locator)`：**只读探针**，返回页面 `url` / `title` / `count` 与前几个元素的
-   tag / id / className / role / text / value / visible / disabled / rect / attributes；不点击、不滚动、不等待。
-   写 `browser.click` / `browser.type` / `browser.getText` 之前先拿它确认定位器与匹配数。
+2. 探索页面（**不要建临时动作**）：
+   - `ltools_browser_open(url, newTab?)` 打开 / 导航目标页；`ltools_browser_tabs(action)` 列 / 切 / 关标签页。
+   - `ltools_browser_inspect()` 不带定位器：页面大纲（`url` / `title` / 可交互元素 / 标题 / 地标 / 高频 class），
+     每个元素带候选 `locator` 与 `matches`；`ltools_browser_inspect(locator)` 看元素详情；
+     `ltools_browser_inspect(locator, fields)` 批量取文本 / 属性（`{"链接":"a@href"}`）。
+   - 不点击、不滚动、不等待；写 `browser.click` / `browser.type` / `browser.getText` 前先确认定位器与匹配数。
 3. 探针与真跑都受「允许 AI 真跑」管：关着时返回 `real_run_disabled`。
 
 ## 2. 会话与标签页
@@ -684,6 +688,8 @@ agent 自己不要去调 `browser.pick`，用 `ltools_browser_inspect` 探，或
 ## 7. 真实执行纪律
 
 - **没有干跑**：`ltools_staging_run` 直接作用在用户的真实浏览器与真实页面上。
+- **探索不建临时动作**：看页面 / 找定位器 / 批量取字段用 `ltools_browser_open` + `ltools_browser_inspect`
+  （必要时 `ltools_browser_tabs`）；草稿只放最终动作，别拿 `staging_run` 当浏览器控制台。
 - 开跑前先备份要改的目标（文件先备份 / 只对副本操作）；浏览器动作边操作边制作，每一步都让真实页面验证过。
 - 分步真跑：`startPath` 从某一步开始，`stopBeforePath` 跑到不可逆步骤（提交 / 删除 / 发送 / 付款）之前停下，
   用 `ltools_run_output` 看轨迹确认前半段，再去掉 / 修正不可逆步骤、整份跑。
@@ -691,6 +697,9 @@ agent 自己不要去调 `browser.pick`，用 `ltools_browser_inspect` 探，或
 - 需要用户确认的步骤留给用户，不要写进 MCP 真跑的范围里硬等。
 
 ## 8. 两个例子
+
+> 探索示例：`ltools_browser_open` 打开页面 → `ltools_browser_inspect()` 看 `classes` 与元素 →
+> 找到候选定位器后 `ltools_browser_inspect(locator, fields)` 批量取链接 / 文本 → 再把验证过的步骤写进草稿。
 
 登录并读提示（先 `browser_inspect` 确认 `#user` / `#pass` / 按钮 / `.message`）：
 

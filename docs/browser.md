@@ -67,9 +67,9 @@ browser-extension/（MV3，随包，用户本地加载）
 - `script.execute` 用 `chrome.scripting.executeScript` + `new Function`；`MAIN` 世界受页面 CSP 限制，
   CSP 拒绝时按 `precondition` 明确报错。默认 `MAIN`，可切 `ISOLATED`。
 - 元素操作走 `content.js`；`chrome://`、扩展页、未授权页面注入失败时按 `precondition` 报错，不猜。
-- `element.probe` 只读探针（MCP `ltools_browser_inspect`）：按定位器返回页面 URL / 标题 / 匹配数与前 N 个元素的
-  tag / id / class / 文本 / 属性 / 视口矩形；不点击、不滚动、不等待。agent 写浏览器动作前先用它确认定位器，
-  受「允许 AI 真跑」开关管。
+- `element.probe` 只读探针（MCP `ltools_browser_inspect`）：不带定位器给页面大纲（URL / 标题 / 可交互元素 /
+  标题 / 地标 / 高频 class，每个元素带候选定位器与匹配数），带定位器给元素详情，带 `fields` 批量取字段；
+  不点击、不滚动、不等待。受「允许 AI 真跑」开关管。
 - **真实输入（调试协议）**：`element.click / hover / press / type` 先 `chrome.debugger.attach` 到当前标签，
   用 `Input.dispatchMouseEvent` / `Input.dispatchKeyEvent` / `Input.insertText` 发受信任事件，
   CSS `:hover`、`event.isTrusted`、原生 Tab / Enter 都成立。连接按标签页缓存，空闲 10 秒、
@@ -123,6 +123,22 @@ css=.row >> nth=2  # 第 2 个，从 1 开始
 - 动作编辑器在宿主、浏览器会话在执行器：`browser.pick.start`（带 token）→ 执行器调 `element.pick` →
   `browser.pick.event` 按 token 推回；取消走 `browser.pick.cancel`，执行器转发 `element.cancel` 清覆盖层。
   这条链路不复用试运行，不占运行互斥，也不写运行记录。
+
+## 4.2 MCP 探索工具
+
+agent 看页面 / 找定位器不要再建临时动作，直接用这三个工具（都受「允许 AI 真跑」与站点白名单管）：
+
+| 工具 | 作用 |
+| --- | --- |
+| `ltools_browser_open` | 打开 / 导航页面（`url` / `newTab` / `waitLoad` / `session`），返回 `session` 与 `tab` |
+| `ltools_browser_tabs` | 列 / 激活 / 关闭标签页（`action` = `list` / `activate` / `close`） |
+| `ltools_browser_inspect` | 只读探针：不带 `locator` = 页面大纲；带 `locator` = 元素详情；再带 `fields` = 批量取字段 |
+
+- 大纲：`url` / `title` / 可交互元素（每个带候选 `locator` 与 `matches`）/ 标题 / 地标 / 高频 `class`，
+  agent 先看 `classes` 找容器，再看 `elements` 找入口。
+- 批量取字段：`fields` 是 JSON 对象，`"a@href"` = 子元素 `a` 的 `href`，`"@href"` = 元素自己的 `href`，
+  `""` = 元素文本；例如 `{"链接":"a@href","标题":".title"}`。
+- 不点击、不滚动、不等待；真正改页面的步骤仍写进草稿（`browser.click` / `browser.type` / …）。
 
 ## 5. 动作单元
 
@@ -284,7 +300,7 @@ css=.row >> nth=2  # 第 2 个，从 1 开始
   用真 `ActionEngine` 跑 P0 + M2 + M4 + M7 + M8 的断言：状态 / 连接 / 打开 / 新窗口 / 点击 / 填写 / 按键 /
   悬停 / 下拉 / 勾选 / 滚动 / 等待 / 取文本 / 取值 / 取属性 / 计数 / 取 HTML / 标签页 / 刷新 / 后退 /
   截图（视口 / 元素 / 整页）/ 上传 / 下载 / Cookie / 列表提取 / 批量表单 / 等响应 / 拾取元素（点击 / 滚轮切父 + Enter /
-  Esc 取消 / 右键预选）/ 只读探针（地址 / 标题 / 属性 / 尺寸）/ 关标签 / 断开，
+  Esc 取消 / 右键预选）/ 只读探针（地址 / 标题 / 属性 / 尺寸 / 页面大纲 / 字段提取）/ 直连导航与标签页 / 关标签 / 断开，
   并验真实输入的 `isTrusted`、CSS `:hover`、整页高度、`synthetic` 回退，以及找不到元素时失败性质是 `timeout`。默认用 Edge：
   - Chrome 137+ 不再接受 `--load-extension`（开发者模式加载不受影响），冒烟默认 Edge；
     要试 Chrome 传 `chrome` 参数。

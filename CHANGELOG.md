@@ -31,6 +31,11 @@
   标题 / 匹配数与前几个元素的 tag / id / class / 文本 / 属性 / 视口矩形，不点击、不滚动、不等待；
   agent 写 `browser.*` 之前先确认定位器。受「允许 AI 真跑」开关管。扩展 / BrowserHost 版本 1.4.0 → 1.5.0。
 
+- **MCP 浏览器探索工具**：新增 `ltools_browser_open`（直接打开 / 导航）与 `ltools_browser_tabs`
+  （列 / 切 / 关标签页）；`ltools_browser_inspect` 扩展为「无定位器 = 页面大纲（候选定位器 / 标题 / 地标 /
+  高频 class）、带 fields = 批量取文本 / 属性」。看页面不再需要建临时动作；点击 / 输入等仍写进草稿。
+  扩展 / BrowserHost 版本 1.5.0 → 1.6.0。
+
 ### 🔧 变更
 
 - **MCP 移除干跑**：`ltools_staging_run` 不再有 `dryRun`，直接真实执行；「允许 AI 真跑」变成唯一的硬开关。

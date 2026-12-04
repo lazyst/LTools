@@ -701,7 +701,7 @@ internal static class Program
         Check(contextLocator.Contains("btn"), "右键预选从右键元素开始（实际 " + contextLocator + "）");
 
         // 只读探针：页面地址 / 标题 / 匹配数 / 元素属性都要回来，且不改页面。
-        JsonNode? probe = BrowserProbe.Inspect(null, "#btn", 5);
+        JsonNode? probe = BrowserProbe.Inspect(null, "#btn", null, null, 5);
         Check((probe?["url"]?.GetValue<string>() ?? "").StartsWith("http"), "探针返回页面地址");
         Check(probe?["title"]?.GetValue<string>() == "LTools 测试站", "探针返回页面标题");
         Check(probe?["count"]?.GetValue<int>() == 1, "探针命中 1 个元素");
@@ -709,6 +709,41 @@ internal static class Program
         Check(first?["tag"]?.GetValue<string>() == "button", "探针元素标签");
         Check(first?["attributes"]?["data-testid"]?.GetValue<string>() == "save", "探针带回元素属性");
         Check(first?["rect"]?["width"]?.GetValue<int>() > 0, "探针带回元素尺寸");
+        Check((first?["locator"]?.GetValue<string>() ?? "").Contains("btn"), "探针给出候选定位器");
+
+        // 不带定位器 = 页面大纲：可交互元素 + 高频 class，agent 不用先猜定位器。
+        JsonNode? outline = BrowserProbe.Inspect(null, null, null, null, 0);
+        Check(outline?["mode"]?.GetValue<string>() == "outline", "无定位器返回页面大纲");
+        JsonNode? outlineElements = outline?["elements"];
+        Check(outlineElements?.AsArray().Any(e => e?["tag"]?.GetValue<string>() == "button") == true,
+            "大纲里有按钮");
+        Check(outlineElements?.AsArray().Any(e => (e?["locator"]?.GetValue<string>() ?? "").Length > 0) == true,
+            "大纲元素带候选定位器");
+        Check(outline?["classes"]?.AsArray().Any(c => c?["name"]?.GetValue<string>() == "row") == true,
+            "大纲带高频 class");
+
+        // 批量取字段：B 站这类「卡片里有子元素属性」不用再写 browser.script 探索。
+        JsonNode? fields = JsonNode.Parse("{\"title\":\"@data-title\",\"text\":\"\"}");
+        JsonNode? probeFields = BrowserProbe.Inspect(null, "css=ul li.row", fields, null, 10);
+        Check(probeFields?["mode"]?.GetValue<string>() == "fields", "带 fields 返回字段提取");
+        Check(probeFields?["total"]?.GetValue<int>() == 2, "字段提取总数正确");
+        Check(probeFields?["items"]?[0]?["title"]?.GetValue<string>() == "一", "字段提取属性");
+        Check(probeFields?["items"]?[1]?["text"]?.GetValue<string>() == "二", "字段提取文本");
+
+        // 直连导航 / 标签页：探索阶段打开页面不再需要临时动作。
+        JsonNode? opened = BrowserNavigation.Open(null, url, newTab: true, waitLoad: true, timeoutMs: 15000);
+        int openedTab = opened?["tab"]?["id"]?.GetValue<int>() ?? 0;
+        Check(openedTab > 0, "直连 open 返回标签页 id");
+        Check((opened?["session"]?.GetValue<string>() ?? "").Length > 0, "直连 open 返回会话");
+
+        JsonNode? probeTabList = BrowserNavigation.Tabs(null, "list", null, 15000);
+        Check(probeTabList?["count"]?.GetValue<int>() > 0, "直连 tabs list 有结果");
+
+        JsonNode? activated = BrowserNavigation.Tabs(null, "activate", openedTab, 15000);
+        Check((activated?["tab"]?["url"]?.GetValue<string>() ?? "").StartsWith("http"), "直连 tabs activate 切到标签页");
+
+        JsonNode? closed = BrowserNavigation.Tabs(null, "close", openedTab, 15000);
+        Check(closed?["closed"]?.GetValue<bool>() == true, "直连 tabs close 关掉标签页");
     }
 
     private static ActionRunResult RunAction(ActionProgram action) =>

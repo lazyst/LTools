@@ -59,6 +59,8 @@ internal static class KnowledgeSuite
             Check.True(!names.Contains(banned), $"工具面不该再有 {banned}（正式库只有人能写）");
 
         Check.True(names.Contains("ltools_browser_inspect"), "浏览器探针应暴露给 agent（写 browser.* 前先看页面）");
+        Check.True(names.Contains("ltools_browser_open"), "浏览器导航应暴露给 agent（探索时不必建临时动作）");
+        Check.True(names.Contains("ltools_browser_tabs"), "浏览器标签页应暴露给 agent（探索时不必建临时动作）");
     }
 
     /// <summary>
