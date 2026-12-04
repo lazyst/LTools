@@ -78,6 +78,12 @@ internal static class AppState
     /// </summary>
     public static volatile bool ShowRunIndicator = true;
 
+    /// <summary>
+    /// 浏览器自动化配置（默认浏览器 / 超时 / 站点白名单）。设置页保存后经
+    /// <see cref="ApplySettings(Config.SettingsFile)"/> 同步；单元与安装器都读这一份。
+    /// </summary>
+    public static Config.BrowserConfig Browser = new();
+
     // —— 已吞键集合：快捷键 / CapsLock 组合键被吞后，其 keyup 也要吞，保持事件平衡 ——
     // HashSet<int>：钩子回调对每次 keyup 做 Contains/Remove，O(1) 且无 int 装箱；
     // 旧 ArrayList 为 O(n) 且每次装箱（虽集合通常很小，热路径零成本更好）。
@@ -116,6 +122,7 @@ internal static class AppState
         TrayDoubleClick = settings.TrayDoubleClick;
         PythonInterpreter = (settings.PythonInterpreter ?? "").Trim();
         ShowRunIndicator = settings.ShowRunIndicator;
+        Browser = settings.Browser ?? new Config.BrowserConfig();
         // 动作运行时档位（钩子 / 准入只读这份）：两个进程都从同一处灌。
         ActionRun = (settings.ActionRun ?? new Config.ActionRunFile()).ToConfig();
         ScreenshotDelaySeconds = Features.CapturePro.CaptureDelay.Normalize(

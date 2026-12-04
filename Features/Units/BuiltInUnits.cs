@@ -1,5 +1,6 @@
 using LTools.Core.Actions;
 using LTools.Features.Units.Apps;
+using LTools.Features.Units.Browser;
 using LTools.Features.Units.Data;
 using LTools.Features.Units.Files;
 using LTools.Features.Units.Input;
@@ -129,5 +130,15 @@ public static class BuiltInUnits
         registry.Register(new WebRequestUnit());
         registry.Register(new WebDownloadUnit());
         registry.Register(new HtmlUnit());
+
+        // —— 浏览器 ——
+        registry.Register(new BrowserStatusUnit());
+        registry.Register(new BrowserAttachUnit());
+        registry.Register(new BrowserOpenUnit());
+        registry.Register(new BrowserClickUnit());
+        registry.Register(new BrowserGetTextUnit());
+        registry.Register(new BrowserScriptUnit());
+        registry.Register(new BrowserCloseTabUnit());
+        registry.Register(new BrowserCloseUnit());
     }
 }

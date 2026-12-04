@@ -421,6 +421,7 @@ public partial class ConfigHelperWindow
         Host_Triggers.Visibility = tag == "triggers" ? Visibility.Visible : Visibility.Collapsed;
         Host_SuperPanel.Visibility = superPanel ? Visibility.Visible : Visibility.Collapsed;
         Page_Terminals.Visibility = tag == "terminals" ? Visibility.Visible : Visibility.Collapsed;
+        Page_Browser.Visibility = tag == "browser" ? Visibility.Visible : Visibility.Collapsed;
         // 「运行日志」拆成三个同层页：设置（记录设置 + 日志文件）/ 最近日志 / 运行历史（P2-2）
         Page_LogsSettings.Visibility = logs && page == "settings" ? Visibility.Visible : Visibility.Collapsed;
         Page_LogsRecent.Visibility = logs && page == "recent" ? Visibility.Visible : Visibility.Collapsed;
@@ -467,6 +468,7 @@ public partial class ConfigHelperWindow
         if (!hotkeys) ClearSubNav(FamilyHotkeys);
 
         if (tag == "terminals") PopulateTerminals();
+        if (tag == "browser") PopulateBrowser();
         if (capture && page == "output") PopulateExport();
         if (logs) PopulateLogging();
         // 只有「运行历史」页可见时才读历史文件（500 条 JSONL，别在别的页白读）

@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    浏览器自动化的真浏览器冒烟（不进 CI）：
+    - 临时数据根 + 临时 profile 启动 Chrome / Edge，用命令行开关加载随包扩展
+    - 本地 TcpListener 测试站，不访问外网
+    - 动作单元走真 ActionEngine：status / attach / open / click / getText / script / closeTab / close
+    先构建产品：dotnet build -p:NoWin32Manifest=true
+        cd tests\BrowserSmoke；dotnet run
+        dotnet run（带参数 chrome 试 Chrome）
+        dotnet run（带参数 keep 保留临时目录与浏览器，调试用）
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>BrowserSmoke</AssemblyName>
+    <RootNamespace>BrowserSmoke</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="LTools">
+      <HintPath>..\..\bin\Debug\net10.0-windows10.0.19041.0\LTools.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <!-- Native Host 必须和冒烟程序同目录，程序再把它复制进临时 app 目录。 -->
+    <None Include="..\..\bin\Debug\net10.0-windows10.0.19041.0\LTools.BrowserHost.*">
+      <Link>%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <!-- 扩展副本：安装器从 appDir\browser-extension 复制。 -->
+    <Content Include="..\..\browser-extension\**\*">
+      <Link>browser-extension\%(RecursiveDir)%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+</Project>

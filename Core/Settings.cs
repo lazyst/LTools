@@ -81,6 +81,20 @@ internal static class Settings
         }));
     }
 
+    /// <summary>
+    /// 允许 / 禁止浏览器动作单元控制浏览器。立即生效并落盘；扩展与桥本身不断开。
+    /// </summary>
+    public static void SetBrowserEnabled(bool enabled)
+    {
+        AppState.Browser.Enabled = enabled;
+        AppLog.Info("Settings", $"浏览器自动化 = {(enabled ? "启用" : "禁用")}");
+        Save(() => SettingsStore.Modify(s =>
+        {
+            s.Browser ??= new BrowserConfig();
+            s.Browser.Enabled = enabled;
+        }));
+    }
+
     /// <summary>把改动写回配置（读磁盘→改一个字段→只写该域）。
     /// 落盘放后台线程：这些入口可能在钩子回调路径上被调用，
     /// 钩子回调不得阻塞（&gt;300ms 系统会卸载钩子）；状态本身已同步改完。

@@ -40,7 +40,7 @@ UnitSpec
 
 `Core/Actions/UnitCategories.Order`（左栏 / 分类导航 / 知识包共用）：
 
-1. 键鼠与输入 → 2. 流程 → 3. 文本与数据 → 4. 剪贴板 → 5. 文件 → 6. 网络 → 7. 窗口与程序 → 8. 屏幕 → 9. 界面 → 10. 脚本
+1. 键鼠与输入 → 2. 流程 → 3. 文本与数据 → 4. 剪贴板 → 5. 文件 → 6. 网络 → 7. 浏览器 → 8. 窗口与程序 → 9. 屏幕 → 10. 界面 → 11. 脚本
 
 不在表里的分类排在最后。动作 JSON 不存分类，旧动作不受影响。
 
@@ -67,6 +67,9 @@ UnitSpec
   `file.selection` 选中的文件、`file.explorerPath` 资源管理器路径、`file.folderPath` 系统文件夹、
   `file.hash`、`file.zip`、`file.tempPath`、`path.parts`、`image.info`
 - **网络**：`web.open` 用浏览器打开网址、`web.request` HTTP 请求、`web.download`、`web.html` HTML 提取
+- **浏览器**：`browser.status` 已连接的扩展、`browser.attach` 连接浏览器、`browser.open` 打开网页、
+  `browser.click` 点击网页元素、`browser.getText` 读取网页文本、`browser.script` 执行网页脚本、
+  `browser.closeTab` 关闭标签页、`browser.close` 断开浏览器（见 [browser.md](browser.md)）
 - **窗口与程序**：`app.launch` 启动程序、`app.runCommand` 运行命令、`app.process` 进程操作、
   `window.find` 查找窗口、`window.foreground` 前台窗口、`window.operate` 窗口操作、
   `window.wait` 等待窗口（出现 / 消失 / 成为前台 / 最小化 / 恢复；定位条件 = 标题包含 + 进程名 + 类名

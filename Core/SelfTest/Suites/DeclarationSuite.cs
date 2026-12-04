@@ -66,7 +66,7 @@ internal static class DeclarationSuite
             Check.False(spec.Icon.Trim().Length == 0, $"{where}：图标不能为空");
             Check.False(spec.Description.Trim().Length == 0, $"{where}：说明不能为空（知识包与左栏提示都用它）");
             Check.False(spec.Category.Trim().Length == 0, $"{where}：分类不能为空");
-            Check.True(UnitCategories.Rank(spec.Category) < 10,
+            Check.True(UnitCategories.Rank(spec.Category) < UnitCategories.Count,
                 $"{where}：分类「{spec.Category}」不在 UnitCategories.Order 里（左栏会排到最后）");
 
             // 注册时已经调过 Validate()；这里再调一次，断言它对当前声明是幂等的（不靠注册路径兜底）。

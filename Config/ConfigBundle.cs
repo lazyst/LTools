@@ -110,6 +110,7 @@ internal static class ConfigBundle
         cfg.TerminalPaths = settings.TerminalPaths ?? new();
         cfg.RunNotice = settings.RunNotice;
         cfg.ShowRunIndicator = settings.ShowRunIndicator;
+        cfg.Browser = settings.Browser ?? new BrowserConfig();
         cfg.ActionRun = (settings.ActionRun ?? new ActionRunFile()).ToConfig();
         cfg.ToastPosition = settings.ToastPosition;
         cfg.TrayDoubleClick = settings.TrayDoubleClick;
@@ -469,6 +470,7 @@ internal static class ConfigBundle
         TerminalPaths = cfg.TerminalPaths ?? new(),
         RunNotice = cfg.RunNotice,
         ShowRunIndicator = cfg.ShowRunIndicator,
+        Browser = cfg.Browser ?? new BrowserConfig(),
         ActionRun = ActionRunFile.From(cfg.ActionRun ?? ActionRunConfig.Default),
         ToastPosition = cfg.ToastPosition,
         TrayDoubleClick = cfg.TrayDoubleClick,

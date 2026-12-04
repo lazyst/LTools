@@ -22,6 +22,10 @@ dotnet publish LTools.csproj -c Release -r win-x64 --self-contained true -o publ
   发布由 `LTools.csproj` 的 `PublishUiHost` 带上。
 - `LTools.ScriptHost.exe` 同理：开发由 `ScriptHost` 的 `CopyToAppFolder`，发布由 `PublishScriptHost`
   带上；它和主程序共用同一份 Roslyn / 运行时依赖。
+- `LTools.BrowserHost.exe` 同理：开发由 `BrowserHost` 的 `CopyToAppFolder`，发布由 `PublishBrowserHost`
+  带上；它只链接 `Features/Browser/BrowserFrames.cs` 与 `BrowserProtocol.cs`，不引用 WPF。
+- `browser-extension/` 是纯静态文件，构建 / 发布都复制到 exe 旁边的同名目录；安装器从这里复制到
+  数据根 `browser/extension/`，用户再用「加载已解压的扩展程序」选它。
 
 ## 2. CI
 

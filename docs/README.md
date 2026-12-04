@@ -25,6 +25,7 @@
 | CapsLock、钩子、热键、生效范围 | [hotkeys.md](hotkeys.md) |
 | 键鼠回放：录制、回放、数据存哪 | [macros.md](macros.md) |
 | 自动触发：事件源、Cron、安全 | [triggers.md](triggers.md) |
+| 浏览器自动化（扩展 / Native Host / 动作单元） | [browser.md](browser.md) |
 | 内置功能目录（面板 / 快捷键 / 悬浮的入口） | [builtin.md](builtin.md) |
 | 超级面板、场景、暂存区、复制粘贴、简单动作 | [panel.md](panel.md) |
 | 桌面悬浮 | [floating.md](floating.md) |
@@ -54,6 +55,8 @@
 | `Views/` | WPF 窗口与共用控件 |
 | `UiHost/` | 普通权限界面宿主（独立 exe） |
 | `ScriptHost/` | 普通权限 C# 脚本宿主（独立 exe） |
+| `BrowserHost/` | 浏览器 Native Messaging 宿主（独立 exe） |
+| `browser-extension/` | 随包 Chrome / Edge 扩展（MV3，安装器复制到数据根） |
 | `Config/` | 配置模型与按域读写 |
 | `Themes/` | 主题与控件样式 |
 | `tests/` | 端到端冒烟（不进产品编译） |

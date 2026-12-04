@@ -78,6 +78,21 @@ internal static class AppPaths
     /// <summary>PP-OCRv6 下载模型，位于数据根下，不进备份。</summary>
     public static string OcrModelsDir => Path.Combine(DataRoot, "ocr-models");
 
+    /// <summary>浏览器桥：扩展副本、Native Host manifest、发现文件、截图 / 下载临时产物。</summary>
+    public static string BrowserDir => Path.Combine(DataRoot, "browser");
+
+    /// <summary>随包扩展复制到这里，用户在浏览器里「加载已解压的扩展程序」选它。</summary>
+    public static string BrowserExtensionDir => Path.Combine(BrowserDir, "extension");
+
+    /// <summary>Native Host manifest（注册表指向它）。</summary>
+    public static string BrowserNativeHostDir => Path.Combine(BrowserDir, "native-host");
+
+    /// <summary>BrowserHost 的发现文件（一个进程一个 JSON）。</summary>
+    public static string BrowserHostsDir => Path.Combine(BrowserDir, "hosts");
+
+    /// <summary>网页截图 / 下载等临时产物。</summary>
+    public static string BrowserTempDir => Path.Combine(BrowserDir, "temp");
+
     /// <summary>
     /// 动作未指定工作目录时的默认值：数据根（目录不可用时回退桌面）。
     /// launchApp / runCommand 共用，避免两个功能各自默认到不同目录。

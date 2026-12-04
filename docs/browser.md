@@ -1,0 +1,147 @@
+# 浏览器自动化
+
+控制**用户正在用的** Chrome / Edge：已登录、已装扩展、已开的标签页。不是另起一个隔离浏览器。
+
+## 1. 链路
+
+```text
+LTools.exe（提权，动作执行器）
+   │  命名管道：4 字节小端长度 + UTF-8 JSON
+   ▼
+LTools.BrowserHost.exe（普通权限，随包）
+   │  Native Messaging：stdin / stdout，同样的帧格式
+   ▼
+browser-extension/（MV3，随包，用户本地加载）
+   │  chrome.tabs / chrome.scripting
+   ▼
+浏览器
+```
+
+- 方向：扩展 → Host（stdin）→ 管道 → LTools；LTools → 管道 → Host（stdout）→ 扩展。
+- Host 只做转发、认证与发现文件，不解析业务命令；`auth` 是唯一在 Host 内处理的帧。
+- Host 生命周期跟着扩展的 native port：stdin 读到 EOF（浏览器关 / 扩展停用 / 扩展重载）就退出并删发现文件。
+- LTools 断开后 Host 仍可重连；没人连着时扩展发来的帧直接丢弃（命令都由 LTools 发起）。
+
+## 2. 目录与名字
+
+| 名字 | 值 | 出处 |
+| --- | --- | --- |
+| Native Host 名 | `com.lazyst.ltools.browser` | `BrowserProtocol.NativeHostName` |
+| 扩展 ID | `llfenioepbdalgfajlajcfgdhodbngll` | `manifest.key` 的 SHA-256 前 16 字节，nibble 映射 a–p |
+| 管道名 | `LTools.Browser.<pid>.<random>` | `BridgeHost` |
+| 发现文件 | `<数据根>/browser/hosts/<pid>.json` | `BridgeHost.WriteHostFile` |
+
+数据根下的 `browser/`：
+
+- `extension/`：随包扩展的副本（安装器写入，用户加载这个目录）。
+- `native-host/`：每个浏览器一份 Native Host manifest，注册表指向它。
+- `hosts/`：发现文件（pid / 管道 / token / 浏览器 / profile / 版本 / 启动时间）。
+- `temp/`：后续截图 / 下载等临时产物。
+
+整个 `browser/` 可删除重建，不进备份、不进仓库。
+
+## 3. 扩展
+
+- `manifest.json`：MV3；`manifest.key` 固定扩展 ID。**改 key 必须同时改 `BrowserProtocol.ExtensionId`**，
+  否则 Native Host 的 `allowed_origins` 全部失效。
+- `background.js`：service worker。`connectNative` 长连接，断线 2 秒重连；命令按 `{id, method, params}`
+  分发，回复 `{id, ok, result}` / `{id, ok:false, error:{code,message}}`。
+- `content.js`：页面代理。定位、点击、填写、取值。操作同步返回，长等待由 LTools 侧轮询。
+- `popup.html/js`：显示连接状态，给用户确认扩展活着。
+
+命令面（`background.js` 的 `dispatch`）：`ping`、`tabs.list/create/activate/close/info`、
+`page.navigate/reload/info`、`script.execute`、`element.find/click/type/getText/getAttribute/getValue/getCount`。
+
+约束：
+
+- 不在扩展里做长阻塞（service worker 会被回收）；等待 / 轮询一律在 LTools 侧，`ctx.Wait` 保证停止热键能打断。
+- `script.execute` 用 `chrome.scripting.executeScript` + `new Function`；`MAIN` 世界受页面 CSP 限制，
+  CSP 拒绝时按 `precondition` 明确报错。默认 `MAIN`，可切 `ISOLATED`。
+- 元素操作走 `content.js`；`chrome://`、扩展页、未授权页面注入失败时按 `precondition` 报错，不猜。
+
+## 4. 定位器
+
+LTools 侧 `BrowserLocator` 与 `content.js` 的 `parseLocator` 各有一份等价解析，改规则两边一起改。
+
+```text
+css=.order-row
+xpath=//button[text()="保存"]
+text=登录          # 精确
+text~=登录         # 包含
+role=button[name="保存"]
+testid=submit      # data-testid / data-test / data-qa
+css=.row >> nth=2  # 第 2 个，从 1 开始
+```
+
+- 无前缀 = `css=`。
+- 步骤参数 `index` 覆盖定位器末尾的 `nth`；`0` 表示不覆盖。
+- 每步重新定位，不跨步骤缓存元素句柄。
+- 找不到 / 被禁用 = `notFound`；等待超时 = `timeout`；扩展没连 / 页面不能注入 = `precondition`。
+
+## 5. 动作单元
+
+分类「浏览器」，排在「网络」之后。八个 P0 单元：
+
+| key | 名称 | 输入 | 输出 |
+| --- | --- | --- | --- |
+| `browser.status` | 浏览器状态 | — | `browsers` / `count` |
+| `browser.attach` | 连接浏览器 | `browser` / `profile` / `timeoutMs` | `session` / `browser` / `version` / `extension` |
+| `browser.open` | 打开网页 | `url` / `newTab` / `waitLoad` / `timeoutMs` | `tab` / `url` / `title` / `session` |
+| `browser.click` | 点击网页元素 | `locator` / `index` / `timeoutMs` / `intervalMs` | `found` / `count` / `x` / `y` / `tag` / `text` |
+| `browser.getText` | 读取网页文本 | `locator` / `index` / `timeoutMs` / `intervalMs` | `text` / `values` / `count` |
+| `browser.script` | 执行网页脚本 | `code` / `world` / `awaitPromise` / `timeoutMs` | `result` / `json` |
+| `browser.closeTab` | 关闭标签页 | `tab` / `timeoutMs` | `closed` / `tab` |
+| `browser.close` | 断开浏览器 | `session` | `closed` |
+
+- `session` 留空 = 当前连接；没有就按设置里的默认浏览器从发现文件里挑一个。
+  会话按管道名区分，浏览器重启 / 换 profile 不会串。
+- `timeoutMs`：`0` = 设置里的默认值，`-1` = 一直等到找到（按停止热键结束），正数 = 毫秒。
+  单次命令本身另有 15 秒上限；整体等待在单元里循环，按 `ctx.Wait` 走。
+- 点击 / 取值是命中类：找不到就是这一步失败；等待类超时的 `done` 语义由具体的等待单元决定。
+- 只有 `browser.open` 会切页面；后续元素命令默认当前活动标签。
+
+## 6. 安装
+
+`Features/Browser/BrowserInstaller`：
+
+1. 从 `LTools.exe` 旁边的 `browser-extension/`（开发时回退到仓库根）复制到 `browser/extension/`。
+2. 在 `browser/native-host/` 写 `chrome/edge/brave/vivaldi/chromium.json`，
+   `path` 指向同目录的 `LTools.BrowserHost.exe`，`allowed_origins` 只允许固定扩展 ID。
+3. 在 `HKCU\Software\<浏览器>\NativeMessagingHosts\com.lazyst.ltools.browser` 写 manifest 路径——
+   **不需要管理员**。
+4. 在 `LTools.BrowserHost.exe` 同目录写 `browser-host.json`（`dataRoot`），Host 启动时据此找数据根。
+5. 用户在浏览器扩展页打开「开发者模式」→「加载已解压的扩展程序」→ 选 `browser/extension/`。
+   扩展 ID 由 `manifest.key` 固定，升级 LTools 后重新加载扩展即可，不用重新注册 Host。
+
+设置 →「浏览器自动化」页提供：允许动作控制浏览器的开关（`Enabled`）、**安装 / 修复扩展**、
+**打开扩展目录**、**重新检测**（显示扩展是否复制、注册了哪些浏览器、哪些 Host 正在跑）。
+`BrowserInstaller` 还提供 `Status()`、`Uninstall()`、`OpenExtensionsPage()` 供后续入口复用。
+
+## 7. 配置
+
+`Config/SettingsFile.Browser`（`configs/settings.json` 的 `Browser` 段，运行期同步到 `AppState.Browser`）：
+
+| 字段 | 默认 | 含义 |
+| --- | --- | --- |
+| `Enabled` | `false` | 是否允许动作控制浏览器 |
+| `DefaultBrowser` | `auto` | `auto` / `chrome` / `edge` / `brave` / `vivaldi` / `chromium` |
+| `DefaultTimeoutMs` | `5000` | 元素等待的默认超时 |
+| `KeepBrowserOpen` | `true` | 动作结束后是否保留连接 |
+| `AllowedHosts` | `*` | 站点白名单（后续在扩展侧过滤） |
+
+## 8. 测试
+
+- L1 / L2 在 `--selftest`：`[browser]` 组（定位器、帧往返、发现文件、安装器、假 Host 的请求 / 超时 / 断线、单元声明）。
+  `--filter browser` 只跑这一组。
+- L3 真浏览器：`tests/BrowserSmoke`。
+  ```powershell
+  dotnet build -p:NoWin32Manifest=true
+  cd tests\BrowserSmoke; dotnet build -v q; dotnet run --no-build
+  ```
+  临时数据根 + 临时 profile 启动浏览器，本地 `TcpListener` 测试站（不访问外网），
+  用真 `ActionEngine` 跑 `status / attach / open / click / getText / script / closeTab / close`，
+  并验找不到元素时失败性质是 `timeout`。默认用 Edge：
+  - Chrome 137+ 不再接受 `--load-extension`（开发者模式加载不受影响），冒烟默认 Edge；
+    要试 Chrome 传 `chrome` 参数。
+  - 会临时写 HKCU 的 Native Messaging 项，结束还原；`keep` 参数保留临时目录与浏览器。
+- 不在 GitHub CI 跑 L3：托管 runner 没有交互桌面，扩展加载不稳定。

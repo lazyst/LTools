@@ -90,6 +90,27 @@ public sealed class LogConfig
 }
 
 /// <summary>
+/// 浏览器自动化配置。
+/// </summary>
+public sealed class BrowserConfig
+{
+    /// <summary>是否允许动作控制浏览器（默认关，避免动作无提示接管浏览器）。</summary>
+    public bool Enabled { get; set; }
+
+    /// <summary>默认连接哪个浏览器：auto / chrome / edge / brave / vivaldi / chromium。</summary>
+    public string DefaultBrowser { get; set; } = "auto";
+
+    /// <summary>网页操作的默认超时（毫秒）。</summary>
+    public int DefaultTimeoutMs { get; set; } = 5000;
+
+    /// <summary>动作结束后是否保留浏览器与连接（默认保留，方便连续调试）。</summary>
+    public bool KeepBrowserOpen { get; set; } = true;
+
+    /// <summary>允许操作的站点（换行分隔，支持 * 通配）；* = 不限制。</summary>
+    public string AllowedHosts { get; set; } = "*";
+}
+
+/// <summary>
 /// 应用配置的强类型模型（内存里的聚合视图 + <c>LTools.example.json</c> 的种子形状）。
 /// 磁盘上按域分成 <c>configs/*.json</c>，读写细节见 <see cref="ConfigBundle"/>；
 /// 发布包只携带示例文件，升级解压不会覆盖用户配置。
@@ -279,6 +300,9 @@ public sealed class AppConfig
     /// 只影响顶部那条自动收起的指示器，不影响失败提示与停止热键。
     /// </summary>
     public bool ShowRunIndicator { get; set; } = true;
+
+    /// <summary>浏览器自动化：扩展安装状态、默认浏览器、超时与站点白名单。</summary>
+    public BrowserConfig Browser { get; set; } = new();
 
     /// <summary>
     /// 动作运行时的档位与上限（独占 / 互操作 / 排队 / 并发）。

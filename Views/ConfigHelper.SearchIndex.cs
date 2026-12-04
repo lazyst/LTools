@@ -100,6 +100,7 @@ public partial class ConfigHelperWindow
         yield return ("triggers", Page_Triggers);
         foreach (var root in Page_SuperPanel.SearchRoots()) yield return root;
         yield return ("terminals", Page_Terminals);
+        yield return ("browser", Page_Browser);
         yield return ("logs-settings", Page_LogsSettings);
         yield return ("logs-recent", Page_LogsRecent);
         yield return ("logs-history", Page_LogsHistory);

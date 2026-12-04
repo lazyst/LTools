@@ -28,11 +28,15 @@ internal static class UnitCategories
         "剪贴板",
         "文件",
         "网络",
+        "浏览器",
         "窗口与程序",
         "屏幕",
         "界面",
         "脚本",
     };
+
+    /// <summary>分类总数（自检用：新分类加进 Order 后别让「是否在表里」的断言写死 10）。</summary>
+    public static int Count => Order.Length;
 
     /// <summary>排序权重；不在表里的分类（含空）排最后，按名字稳定排序。</summary>
     public static int Rank(string? category)

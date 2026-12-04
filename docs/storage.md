@@ -44,6 +44,7 @@
 | `cache/screenshots/` | 「截图」步骤运行期输出 | 下次运行 / 启动清空 |
 | `cache/record/<会话>/` | 一次录屏的分片、两路 WAV、收尾中间产物 | 录完 / 取消即删；崩溃残片启动时恢复进采集历史；过期（24h）会话开录前清掉 |
 | `cache/render/` | 裁剪 / 转格式 / 合并的临时产物 | 导出完成后由调用方搬走；不参与录制恢复，开录也不清 |
+| `browser/` | 扩展副本 / Native Host manifest / 发现文件 / 网页临时产物 | 可整体删除，安装器 / 扩展重连时重建；不进备份 |
 
 - 运行时资源根：正式运行与编辑器都传 `ActionStore.ResourceRootFor(id)`（= 该动作 `files/`）；
   草稿传 `staging/<id>/files`。图片可写 `files/x.png` 或裸文件名。
@@ -60,7 +61,7 @@
 - 无条件：`configs/`。
 - 目录存在就带：`actions/` / `subactions/` / `state/` / `staging/` / `captures/` / `pins/` / `guides/`。
 - 可选（导出页勾选）：`resources/`、`速记/`。
-- 永不进包：`cache/` `ai/` `logs/` `trash/`。
+- 永不进包：`cache/` `ai/` `logs/` `trash/` `browser/`（扩展副本 / Native Host manifest / 发现文件 / 临时产物，可随时重建）。
 - 导入按 `includes` 整体替换（不是只替换勾选项）；导出先写 `.part-*` 再替换，失败不留半个 zip。
 - 格式标识：完整备份 `.ltbak`（`ltools-backup`）；单动作 `.ltact`（`ltools-action`）=
   `manifest.json` + `action.json` + `files/`。`.ltact` 不是完整备份，`Inspect` 会拒绝。

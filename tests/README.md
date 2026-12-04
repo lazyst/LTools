@@ -492,6 +492,21 @@ dotnet run --no-build                     # 23 条，约 3 秒
 最后直接驱动「屏幕拖动…」的遮罩（不弹真遮罩）：按下定起点、终点跟着光标、松手才确认，
 只单击不取值；同时渲染一张 `%TEMP%\opencode\mouse-drag-smoke\picker-drag.png` 供人眼看。
 
+### `BrowserSmoke`（浏览器自动化：真 Edge + 本地测试站 + 真动作引擎）
+
+```powershell
+dotnet build -p:NoWin32Manifest=true      # 先构建产品（直接引用 bin\Debug 里的 LTools.dll）
+cd tests\BrowserSmoke
+dotnet build -v q
+dotnet run --no-build                     # 20 条，约 20 秒
+```
+
+临时数据根 + 临时 profile 启动浏览器，命令行加载 `browser-extension`，本地 `TcpListener` 提供
+`basic.html`（不访问外网），再用真 `ActionEngine` 跑八个 P0 单元：状态 / 连接 / 打开 / 点击 / 读文本 /
+执行脚本 / 关标签 / 断开，并验找不到元素时失败性质是 `timeout`。
+会临时写 HKCU 的 Native Messaging 项，结束还原；`keep` 参数保留临时目录与浏览器。
+Chrome 137+ 不再接受命令行加载扩展（开发者模式不受影响），所以默认用 Edge；要试 Chrome 传 `chrome` 参数。
+
 ### `GuideSmoke`（操作指南：真抓屏 + 真录制 + 真渲染结果窗与设置页）
 
 ```powershell

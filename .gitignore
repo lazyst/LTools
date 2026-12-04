@@ -46,6 +46,8 @@ logs/
 /share/
 # 界面宿主（UiHost.exe）的意图文件（run / show / stop，执行完即删，不进备份）
 /ui-host/
+# 浏览器桥：扩展副本 / Native Host manifest / 发现文件 / 临时产物（运行时生成，不进备份）
+/browser/
 # 框选截图生成的模板图（程序生成、可回收，随备份走，不进仓库）
 resources/images/
 # 用户自己放进来的素材（找图模板等，永不回收，随备份走，不进仓库）

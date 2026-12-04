@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>LTools.BrowserHost</AssemblyName>
+    <RootNamespace>LTools.BrowserHost</RootNamespace>
+    <ApplicationIcon>..\Icon\LTools.ico</ApplicationIcon>
+    <Version>1.0.0</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <!-- 普通权限（asInvoker）：由浏览器通过 Native Messaging 启动，故意不写 ApplicationManifest。 -->
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 协议只有一份：与主程序链接同一份源码，避免帧格式 / host 名漂移。 -->
+    <Compile Include="..\Features\Browser\BrowserFrames.cs" Link="Shared\BrowserFrames.cs" />
+    <Compile Include="..\Features\Browser\BrowserProtocol.cs" Link="Shared\BrowserProtocol.cs" />
+  </ItemGroup>
+
+  <!-- 开发构建：把 Host exe 也放到 LTools 的输出目录，扩展才能找到它。 -->
+  <Target Name="CopyToAppFolder" AfterTargets="Build">
+    <ItemGroup>
+      <BrowserHostOutput Include="$(TargetDir)LTools.BrowserHost.*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(BrowserHostOutput)"
+          DestinationFolder="$(MSBuildProjectDirectory)\..\bin\$(Configuration)\$(TargetFramework)"
+          SkipUnchangedFiles="true" />
+  </Target>
+
+</Project>

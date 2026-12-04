@@ -279,6 +279,8 @@
                                      Checked="Nav_Changed" Tag="macros"/>
                         <RadioButton Style="{StaticResource NavRow}" Content="自动触发"
                                      Checked="Nav_Changed" Tag="triggers"/>
+                        <RadioButton Style="{StaticResource NavRow}" Content="浏览器自动化"
+                                     Checked="Nav_Changed" Tag="browser"/>
                         <!-- 面板管理：点它进「常规」主页面，并在下方展开二级下拉导航 -->
                         <RadioButton x:Name="NavSuperPanel" Style="{StaticResource NavRow}"
                                      Checked="Nav_Changed" Tag="superpanel"
@@ -2605,6 +2607,44 @@
                                     </DataGridTemplateColumn>
                                 </DataGrid.Columns>
                             </DataGrid>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- ============ 浏览器自动化 ============ -->
+                <ScrollViewer x:Name="Page_Browser" VerticalScrollBarVisibility="Auto"
+                              Visibility="Collapsed" Padding="20,14,20,14">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource SectionLabel}" Text="浏览器自动化" Margin="0,0,0,8"/>
+                        <TextBlock Style="{StaticResource HintLabel}" Margin="0,0,0,8" TextWrapping="Wrap"
+                                   Text="让动作控制你正在用的 Chrome / Edge：已登录、已装扩展、已开的标签页。扩展随包提供，只连本机的 LTools 桥；先安装 / 修复，再在浏览器扩展页用「加载已解压的扩展程序」选这个目录。"/>
+                        <Border Style="{StaticResource CardBox}">
+                            <StackPanel>
+                                <CheckBox x:Name="BrowserEnabledBox" Content="允许动作控制浏览器"
+                                          Checked="BrowserEnabled_Changed" Unchecked="BrowserEnabled_Changed"
+                                          ToolTip="关闭时浏览器动作单元会拒绝执行，扩展本身仍然保持连接"/>
+                                <TextBlock x:Name="BrowserStatusText" Margin="0,10,0,0" TextWrapping="Wrap"
+                                           Foreground="{StaticResource SecondaryTextBrush}"
+                                           Text="还没检测。"/>
+                                <WrapPanel Margin="0,10,0,0">
+                                    <Button x:Name="BrowserInstallButton" Style="{StaticResource BtnPrimary}"
+                                            Content="安装 / 修复扩展" MinWidth="120" Margin="0,0,8,8"
+                                            Click="BrowserInstall_Click"/>
+                                    <Button Style="{StaticResource BtnGhost}" Content="打开扩展目录"
+                                            MinWidth="110" Margin="0,0,8,8" Click="BrowserOpenFolder_Click"/>
+                                    <Button Style="{StaticResource BtnGhost}" Content="重新检测"
+                                            MinWidth="88" Margin="0,0,8,8" Click="BrowserDetect_Click"/>
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource CardBox}" Margin="0,10,0,0">
+                            <StackPanel>
+                                <TextBlock Text="在浏览器里加载扩展" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                                <TextBlock Style="{StaticResource HintLabel}" TextWrapping="Wrap"
+                                           Text="1. 点「安装 / 修复扩展」，再点「打开扩展目录」；2. Chrome 打开 chrome://extensions，Edge 打开 edge://extensions；3. 打开右上角「开发者模式」，点「加载已解压的扩展程序」，选刚才打开的目录；4. 回到这里点「重新检测」。"/>
+                                <TextBlock Style="{StaticResource HintLabel}" TextWrapping="Wrap" Margin="0,8,0,0"
+                                           Text="扩展 ID 固定，升级 LTools 后只需在扩展页点一次「重新加载」；不需要管理员，也不会改浏览器自己的扩展数据库。"/>
+                            </StackPanel>
                         </Border>
                     </StackPanel>
                 </ScrollViewer>

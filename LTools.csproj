@@ -86,6 +86,21 @@
     <None Remove="LTools.Ui\**" />
     <Content Remove="LTools.Ui\**" />
     <EmbeddedResource Remove="LTools.Ui\**" />
+    <!-- BrowserHost 是浏览器 Native Messaging 宿主（普通权限），源码与主程序隔离。 -->
+    <Compile Remove="BrowserHost\**" />
+    <Page Remove="BrowserHost\**" />
+    <ApplicationDefinition Remove="BrowserHost\**" />
+    <Resource Remove="BrowserHost\**" />
+    <None Remove="BrowserHost\**" />
+    <Content Remove="BrowserHost\**" />
+    <EmbeddedResource Remove="BrowserHost\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 扩展是纯静态文件：构建 / 发布都放在 exe 旁边的 browser-extension/，安装器从这里复制。 -->
+    <None Update="browser-extension\**\*"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
@@ -103,6 +118,8 @@
     <InternalsVisibleTo Include="IndicatorSmoke" />
     <InternalsVisibleTo Include="UserUiSmoke" />
     <InternalsVisibleTo Include="ScriptSmoke" />
+    <!-- 浏览器桥的环回冒烟（tests/BrowserSmoke）：会话表与安装器都是 internal。 -->
+    <InternalsVisibleTo Include="BrowserSmoke" />
   </ItemGroup>
 
   <ItemGroup>
@@ -272,6 +289,24 @@
        提权进程里没人接就把进程带走）。虽名字像 WinForms，它其实是 WPF 弹层的运行时依赖。
        与 OpenCV ffmpeg 插件 / Roslyn 卫星程序集同一套「发布后删掉」做法；改这里之后跑一遍
        LTools.exe 的 selftest，并**看一眼 publish 目录里 `Accessibility.dll` 还在**（下面有断言守着）。 -->
+  <!-- 浏览器 Native Messaging 宿主：普通权限进程，由浏览器按 manifest 启动。
+       和 UiHost / ScriptHost 一样先发到 obj 临时目录，只把 exe / deps / runtimeconfig 拷进 publish。 -->
+  <Target Name="PublishBrowserHost" AfterTargets="Publish">
+    <MSBuild Projects="$(MSBuildProjectDirectory)\BrowserHost\LTools.BrowserHost.csproj"
+             Targets="Restore"
+             Properties="Configuration=$(Configuration);RuntimeIdentifier=$(RuntimeIdentifier);SelfContained=$(SelfContained)" />
+    <MSBuild Projects="$(MSBuildProjectDirectory)\BrowserHost\LTools.BrowserHost.csproj"
+             Targets="Publish"
+             Properties="Configuration=$(Configuration);RuntimeIdentifier=$(RuntimeIdentifier);SelfContained=$(SelfContained);PublishDir=$(MSBuildProjectDirectory)\obj\browserhost-publish\" />
+    <ItemGroup>
+      <_BrowserHostPublish Include="$(MSBuildProjectDirectory)\obj\browserhost-publish\LTools.BrowserHost.*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_BrowserHostPublish)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
+    <Error Condition="!Exists('$(PublishDir)LTools.BrowserHost.exe')"
+           Text="发布目录里少了 LTools.BrowserHost.exe：浏览器扩展会连不上。" />
+    <Message Importance="high" Text="浏览器桥宿主已发布到 $(PublishDir)" />
+  </Target>
+
   <Target Name="RemoveUnusedDesktopPartsOnPublish" AfterTargets="Publish" Condition="'$(PublishDir)' != ''">
     <ItemGroup>
       <_UnusedWinForms Include="$(PublishDir)System.Windows.Forms*.dll" />

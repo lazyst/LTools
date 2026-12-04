@@ -85,6 +85,7 @@ internal static class SelfTestRunner
         HotkeySuite.Register(cases);
         MacroSuite.Register(cases);
         GuideSuite.Register(cases);
+        BrowserSuite.Register(cases);
         FeatureSuite.Register(cases);
 
         var lines = new List<string>();
