@@ -187,20 +187,19 @@ public partial class ConfigHelperWindow
     };
 
     /// <summary>校验存下来的导航 tag：父项落到具体子页，不认识的（旧版本 / 手改）回到动作管理。</summary>
-    private static string NormalizeSavedNav(string? tag)
+    /// <remarks>
+    /// 合法 tag 直接问左栏（<see cref="AllNavItems"/>），别再维护一份手写清单：
+    /// 清单漏掉「浏览器自动化」时，切到该页能显示，落盘后重开却被当成旧 tag 回退到「动作管理」。
+    /// 新增一级页只要在 <c>ConfigHelper.xaml</c> 里有 RadioButton，就自动算合法。
+    /// </remarks>
+    private string NormalizeSavedNav(string? tag)
     {
         if (string.IsNullOrEmpty(tag)) return "actions";
         string? family = NavFamilyOf(tag);
         if (family != null)
             return tag == family ? NavTagOf(family, DefaultSubPage(family)) : tag;
-        return FirstLevelNav.Contains(tag) ? tag : "actions";
+        return AllNavItems().Any(rb => rb.Tag is string t && t == tag) ? tag : "actions";
     }
-
-    /// <summary>一级导航的 tag（与 <c>ConfigHelper.xaml</c> 的 RadioButton 一一对应；五个父项不在此表）。</summary>
-    private static readonly HashSet<string> FirstLevelNav = new(StringComparer.Ordinal)
-    {
-        "general", "actions", "subactions", "guides", "ocr", "macros", "triggers", "terminals", "backup",
-    };
 
     /// <summary>把某个二级下拉设为展开 / 收起，并记住这个状态。</summary>
     private void SetNavGroupExpanded(string family, bool expanded, bool animate)

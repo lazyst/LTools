@@ -21,7 +21,6 @@ internal static partial class Program
     private static void NavSection()
     {
         const BindingFlags Inst = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-        const BindingFlags Stat = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
 
         var asm = typeof(CaptureOverlayWindow).Assembly;
         var configStoreType = asm.GetType("LTools.Features.ConfigStore")!;
@@ -216,8 +215,8 @@ internal static partial class Program
             Check(hotkeyItems.All(i => i.GroupName == "subnav-hotkeys"), "热键子项同一 GroupName（互斥）");
 
             // 父项 → 默认子页「预设组」；旧的一级 tag「hotkeys」不再是普通一级页
-            var normalizeNav = typeof(LTools.Views.ConfigHelperWindow).GetMethod("NormalizeSavedNav", Stat)!;
-            Check((string)normalizeNav.Invoke(null, new object?[] { "hotkeys" })! == "hotkeys-groups",
+            var normalizeNav = typeof(LTools.Views.ConfigHelperWindow).GetMethod("NormalizeSavedNav", Inst)!;
+            Check((string)normalizeNav.Invoke(settings, new object?[] { "hotkeys" })! == "hotkeys-groups",
                 "存的是父项「hotkeys」→ 默认落到「预设组」");
 
             Nav("hotkeys");
@@ -285,15 +284,27 @@ internal static partial class Program
 
             // ============ ⑦ 存的是父项 / 旧 tag 时怎么落 ============
             var normalize = typeof(LTools.Views.ConfigHelperWindow)
-                .GetMethod("NormalizeSavedNav", Stat)!;
-            Check((string)normalize.Invoke(null, new object?[] { "capture" })! == "capture-general",
+                .GetMethod("NormalizeSavedNav", Inst)!;
+            Check((string)normalize.Invoke(settings, new object?[] { "capture" })! == "capture-general",
                 "存的是父项 → 落到默认子页「常规」");
-            Check((string)normalize.Invoke(null, new object?[] { "capture-ocr" })! == "actions",
+            Check((string)normalize.Invoke(settings, new object?[] { "capture-ocr" })! == "actions",
                 "旧的 capture-ocr 不再是合法 tag（文字识别已升为一级页，回到动作管理）");
-            Check((string)normalize.Invoke(null, new object?[] { "ocr" })! == "ocr",
+            Check((string)normalize.Invoke(settings, new object?[] { "ocr" })! == "ocr",
                 "文字识别一级页原样保留");
-            Check((string)normalize.Invoke(null, new object?[] { "output" })! == "actions",
+            Check((string)normalize.Invoke(settings, new object?[] { "browser" })! == "browser",
+                "浏览器自动化一级页原样保留（曾被手写白名单漏掉，重开跳回动作管理）");
+            Check((string)normalize.Invoke(settings, new object?[] { "output" })! == "actions",
                 "「截图输出」不再是合法一级页（旧值回到动作管理，不做旧 tag 兼容）");
+
+            // 左栏里的每个 tag 都必须能恢复：合法值直接问左栏，别再维护手写白名单。
+            // 以后新增一级页只在 XAML 里加 RadioButton、忘了同步别的表，这条会先炸。
+            foreach (var rb in parents)
+            {
+                string navTag = (string)rb.Tag;
+                string restored = (string)normalize.Invoke(settings, new object?[] { navTag })!;
+                Check(restored == navTag || restored.StartsWith(navTag + "-", StringComparison.Ordinal),
+                    $"左栏 tag「{navTag}」能恢复（实际 {restored}）");
+            }
 
             // ============ ⑧ 重开设置：展开状态要真的恢复 ============
             // 只把 capture 记进 NavExpandedGroups、启动却只套另外四个分组时，界面仍是折叠的，
@@ -327,6 +338,32 @@ internal static partial class Program
             finally
             {
                 reopened.Close();
+                PumpFor(100);
+            }
+
+            // ============ ⑨ 浏览器自动化页重开必须回到自己 ============
+            // 原 bug：切到「浏览器自动化」能显示，落盘后重开被当成旧 tag 回退到「动作管理」
+            // （合法 tag 靠一份手写白名单，新增一级页漏登记）。现在合法值直接问左栏。
+            File.WriteAllText(uiPath, "{\"LastNavPage\":\"browser\"}");
+            var browserWindow = new LTools.Views.ConfigHelperWindow(configPath);
+            try
+            {
+                browserWindow.Show();
+                Pump(browserWindow);
+                Pump(browserWindow);
+                var browserPage = (FrameworkElement)browserWindow.FindName("Page_Browser")!;
+                Check(browserPage.Visibility == Visibility.Visible,
+                    "重开设置后回到「浏览器自动化」页（不是动作管理）");
+                Check(((FrameworkElement)browserWindow.FindName("Page_Actions")!).Visibility
+                      == Visibility.Collapsed, "「动作管理」页收起");
+                var reopenedNavList = (StackPanel)browserWindow.FindName("NavList")!;
+                var browserNav = reopenedNavList.Children.OfType<RadioButton>()
+                    .First(rb => Equals(rb.Tag, "browser"));
+                Check(browserNav.IsChecked == true, "「浏览器自动化」导航项高亮");
+            }
+            finally
+            {
+                browserWindow.Close();
                 PumpFor(100);
             }
         }
