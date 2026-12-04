@@ -39,6 +39,9 @@ internal static class PanelHost
         // 宏录制（编辑器在宿主里，录制要钩子）：结束 / 存好按 token 推回去。
         if (MacroHost.TryHandleAsync(channel, request) is { } macro) return macro;
 
+        // 网页元素拾取（编辑器在宿主里，浏览器会话在这里）：开始 / 取消，结果按 token 推回去。
+        if (BrowserPickHost.TryHandleAsync(channel, request) is { } pick) return pick;
+
         // 动作级写入（宿主里的面板 / 编辑器）：内容属主还是这里，改完照旧由宿主落盘。
         if (ActionEditHost.TryHandleAsync(channel, request) is { } edit) return edit;
 
@@ -191,6 +194,7 @@ internal static class PanelHost
                 LinkMethods.RunAction => ForwardRun(request),
                 _ when ActionEditHost.IsWrite(request.Method) => ActionEditHost.Handle(request),
                 _ when MacroHost.IsCommand(request.Method) => MacroHost.Handle(request),
+                _ when BrowserPickHost.IsCommand(request.Method) => BrowserPickHost.Handle(request),
                 _ when McpHost.IsCommand(request.Method) => McpHost.Handle(request),
                 _ when AppHost.IsCommand(request.Method) => AppHost.Handle(request),
                 _ => LinkMessage.Response(request, error: "未知命令：" + request.Method),

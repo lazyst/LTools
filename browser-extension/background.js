@@ -3,10 +3,12 @@
 // 协议：{ id, method, params } -> { id, ok, result } / { id, ok:false, error:{code,message} }
 
 const NATIVE_HOST = "com.lazyst.ltools.browser";
-const VERSION = "1.3.0";
+const VERSION = "1.4.0";
 
 let port = null;
 let reconnectTimer = null;
+// Host 主动推的连接状态：hello.ack 带 host / browser / profile，bridge.status 带 LTools 是否连上。
+let hostStatus = { host: "", browser: "", profile: "", ltools: false };
 
 // 最近完成的网络响应（webRequest 只做观察，不改请求）。waitResponse 从这里按序号等。
 const recentResponses = [];
@@ -80,6 +82,7 @@ async function connect() {
   port = myPort;
 
   myPort.onMessage.addListener((msg) => {
+    if (handleHostStatus(msg)) return;
     handleCommand(msg).then((reply) => {
       // 用闭包里的 port：断线重连后旧命令的回包不能发到新 Host（id 会从 1 重新计数）。
       if (port === myPort) {
@@ -90,22 +93,37 @@ async function connect() {
 
   myPort.onDisconnect.addListener(() => {
     if (port === myPort) port = null;
+    hostStatus = { ...hostStatus, ltools: false };
     // 读掉 lastError：Host 未注册时避免控制台刷「Unchecked runtime.lastError」。
     try { void chrome.runtime.lastError; } catch { /* 没有错误 */ }
     scheduleReconnect();
   });
 
   const profile = await profileName();
+  const browser = await detectBrowser();
+  hostStatus = { ...hostStatus, browser, profile };
   try {
     if (port === myPort) myPort.postMessage({
       method: "hello",
       params: {
         version: VERSION,
-        browser: await detectBrowser(),
+        browser,
         profile,
       },
     });
   } catch { /* 下一条命令会重连 */ }
+}
+
+function handleHostStatus(msg) {
+  if (!msg || (msg.method !== "hello.ack" && msg.method !== "bridge.status")) return false;
+  const params = msg.params || {};
+  if (msg.method === "hello.ack") {
+    hostStatus.host = params.host || "";
+    hostStatus.browser = params.browser || hostStatus.browser;
+    hostStatus.profile = params.profile || hostStatus.profile;
+  }
+  if (params.ltools !== undefined) hostStatus.ltools = Boolean(params.ltools);
+  return true;
 }
 
 function scheduleReconnect() {
@@ -122,13 +140,125 @@ connect();
 chrome.runtime.onStartup.addListener(connect);
 chrome.runtime.onInstalled.addListener(connect);
 
-// 右键菜单：把选中元素的定位器复制到剪贴板（同时存一份到 storage 供 popup 查看）。
+// ── 拾取结果：复制、存储、角标、页面 toast ─────────────────────
+async function copyText(tabId, text) {
+  try {
+    const results = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: async (value) => {
+        try { await navigator.clipboard.writeText(value); return true; }
+        catch { return false; }
+      },
+      args: [text],
+    });
+    return results && results[0] ? results[0].result === true : false;
+  } catch {
+    return false;
+  }
+}
+
+async function savePick(tabId, result, source) {
+  const locator = result && result.locator ? String(result.locator) : "";
+  if (!locator) return { ok: false, error: "没有生成定位器" };
+
+  const pick = {
+    locator,
+    css: result.css || "",
+    tag: result.tag || "",
+    text: result.text || "",
+    matches: Number(result.matches) || 0,
+    attributes: result.attributes || {},
+    source: source || "",
+    at: Date.now(),
+  };
+  await chrome.storage.local.set({ lastPick: pick, lastPickAt: pick.at });
+
+  const copied = await copyText(tabId, locator);
+  chrome.action.setBadgeText({ text: copied ? "✓" : "!" });
+  try {
+    const pending = chrome.action.setBadgeBackgroundColor({
+      color: copied ? "#1677ff" : "#d4380d",
+    });
+    if (pending && typeof pending.catch === "function") pending.catch(() => {});
+  } catch { /* 旧版本没有这个 API */ }
+  setTimeout(() => chrome.action.setBadgeText({ text: "" }), 1800);
+
+  try {
+    await chrome.tabs.sendMessage(tabId, {
+      type: "ltools",
+      method: "element.toast",
+      params: {
+        text: copied
+          ? "已复制定位器：" + locator
+          : "已拾取；复制失败，打开扩展面板可手动复制",
+      },
+    });
+  } catch { /* 页面已关 / 内容脚本已卸载 */ }
+
+  return { ok: true, copied, pick };
+}
+
+async function pickInTab(tabId, params) {
+  try {
+    await ensureContent(tabId);
+    const reply = await chrome.tabs.sendMessage(tabId, {
+      type: "ltools",
+      method: "element.pick",
+      params,
+    });
+    if (!reply || !reply.ok || !reply.result) {
+      return { ok: false, error: (reply && reply.error && reply.error.message) || "拾取失败" };
+    }
+    return { ok: true, result: reply.result };
+  } catch (e) {
+    return { ok: false, error: e?.message || String(e) };
+  }
+}
+
+// popup 的「拾取网页元素」：先确认能注入（受限页面当场回报），再把拾取留在页面里继续。
+// popup 会关，结果统一走 storage + 角标 + 页面 toast。
+async function startPopupPick() {
+  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  if (!tab || !tab.id) return { ok: false, error: "没有活动标签页" };
+
+  try {
+    await ensureContent(tab.id);
+  } catch {
+    return { ok: false, error: "此页面不允许拾取元素（chrome:// / 扩展页 / Web Store）" };
+  }
+
+  pickInTab(tab.id, { hierarchy: true, source: "popup" })
+    .then((picked) => (picked.ok ? savePick(tab.id, picked.result, "popup") : showPickFailure()))
+    .catch(() => showPickFailure());
+  return { ok: true };
+}
+
+function showPickFailure() {
+  chrome.action.setBadgeText({ text: "!" });
+  setTimeout(() => chrome.action.setBadgeText({ text: "" }), 1800);
+}
+
+// 右键菜单：进入同一套拾取器，预选右键元素。
+async function pickFromContext(tab) {
+  const picked = await pickInTab(tab.id, {
+    useLastContext: true,
+    hierarchy: true,
+    source: "context",
+  });
+  if (!picked.ok) {
+    showPickFailure();
+    return picked;
+  }
+  return savePick(tab.id, picked.result, "context");
+}
+
+// 右键菜单只保留拾取入口：直接复制没有交互和视觉反馈，已移除。
 function ensureContextMenu() {
   try {
     chrome.contextMenus.removeAll(() => {
       chrome.contextMenus.create({
-        id: "ltools-copy-selector",
-        title: "LTools：复制元素定位器",
+        id: "ltools-pick-element",
+        title: "LTools：拾取网页元素…",
         contexts: ["all"],
       });
     });
@@ -144,44 +274,31 @@ try {
 
 try {
   chrome.contextMenus.onClicked.addListener(async (info, tab) => {
-    if (info.menuItemId !== "ltools-copy-selector" || !tab || !tab.id) return;
-    try {
-      // 扩展安装 / 重载前就打开的页面没有内容脚本，先补注入再问右键元素。
-      await ensureContent(tab.id);
-      const reply = await chrome.tabs.sendMessage(tab.id, {
-        type: "ltools",
-        method: "element.selector",
-        params: { useLastContext: true },
-      });
-      if (!reply || !reply.ok || !reply.result) return;
-      const locator = reply.result.locator || "";
-      if (!locator) return;
-
-      await chrome.storage.local.set({ lastSelector: locator, lastSelectorAt: Date.now() });
-      let copied = false;
-      try {
-        const results = await chrome.scripting.executeScript({
-          target: { tabId: tab.id },
-          func: async (text) => {
-            try { await navigator.clipboard.writeText(text); return true; }
-            catch { return false; }
-          },
-          args: [locator],
-        });
-        copied = results && results[0] ? results[0].result === true : false;
-      } catch { /* 剪贴板被拒绝：保留在 popup */ }
-
-      // 只有真的写进剪贴板才显示 ✓；否则提示用户去 popup 手动复制。
-      chrome.action.setBadgeText({ text: copied ? "✓" : "!" });
-      setTimeout(() => chrome.action.setBadgeText({ text: "" }), 1500);
-    } catch { /* 页面没有内容脚本 / 标签已关 */ }
+    if (info.menuItemId !== "ltools-pick-element" || !tab || !tab.id) return;
+    await pickFromContext(tab);
   });
 } catch { /* 不支持 contextMenus 的环境 */ }
 
-// popup 用来显示连接状态。
+// popup：状态 + 拾取。
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-  if (msg && msg.type === "ltools.popup.ping") {
-    sendResponse({ version: VERSION, connected: Boolean(port) });
+  if (!msg) return false;
+  if (msg.type === "ltools.popup.ping") {
+    sendResponse({
+      version: VERSION,
+      connected: Boolean(port),
+      browser: hostStatus.browser || "",
+      host: hostStatus.host || "",
+      profile: hostStatus.profile || "",
+      ltools: Boolean(hostStatus.ltools),
+    });
+    return false;
+  }
+  if (msg.type === "ltools.popup.pick") {
+    // 异步答复：popup 等到「已开始」才关，受限页面能在面板里直接显示原因。
+    startPopupPick()
+      .then((result) => sendResponse(result))
+      .catch(() => sendResponse({ ok: false, error: "没能开始拾取" }));
+    return true;
   }
   return false;
 });
@@ -578,7 +695,7 @@ const TabScopedMethods = new Set([
   "element.getText", "element.getHtml", "element.getAttribute", "element.getValue",
   "element.getCount", "element.upload", "element.uploadBegin", "element.uploadChunk",
   "element.uploadEnd", "element.uploadAbort", "element.extractList", "element.fillForm",
-  "element.pick", "element.selector",
+  "element.pick",
 ]);
 
 async function dispatch(method, params) {
@@ -703,7 +820,6 @@ async function dispatchInner(method, params) {
     case "element.extractList":
     case "element.fillForm":
     case "element.pick":
-    case "element.selector":
       return elementCommand(method, params);
 
     default:

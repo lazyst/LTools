@@ -85,6 +85,8 @@ public partial class ValueField
     {
         if (_loading) return;
 
+        ClearBrowserPickNote();
+
         // 手动改过文本就不再是「整串一个变量」：${a}${b} 这种模板仍按文本存。
         if (_boundVariable != null && CurrentText.Trim() != "${" + _boundVariable + "}")
             _boundVariable = null;

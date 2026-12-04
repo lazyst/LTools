@@ -370,6 +370,42 @@ internal static partial class Program
                 browserWindow.Close();
                 PumpFor(100);
             }
+
+            // ============ ⑩ 动作编辑器：网页元素参数的来源菜单有拾取入口 ============
+            var pickerField = new LTools.Views.ValueField
+            {
+                Spec = new LTools.Core.Actions.InputSpec("locator", "网页元素",
+                    LTools.Core.Actions.ValueKind.text, Required: true,
+                    Pickers: LTools.Core.Actions.PickerKind.variable
+                             | LTools.Core.Actions.PickerKind.browserElement
+                             | LTools.Core.Actions.PickerKind.clear),
+            };
+            Check(pickerField.Pickers.HasFlag(LTools.Core.Actions.PickerKind.browserElement),
+                "定位器参数带 browserElement 来源");
+
+            var addPickers = typeof(LTools.Views.ValueField).GetMethod("AddSelectionPickers", Inst)!;
+            addPickers.Invoke(pickerField, null);
+            var pickerMenu = (StackPanel)pickerField.FindName("MenuList")!;
+            var pickerLabels = pickerMenu.Children.OfType<Border>()
+                .Select(b => b.Child is Grid grid
+                    ? grid.Children.OfType<TextBlock>().Skip(1).FirstOrDefault()?.Text
+                    : null)
+                .Where(t => t != null)
+                .ToList();
+            Check(pickerLabels.Contains("拾取网页元素…"),
+                "来源菜单里有「拾取网页元素…」（实际 " + string.Join(" / ", pickerLabels) + "）");
+
+            // 会话这种参数不该出现拾取入口（入口只给「网页元素」）。
+            var plainField = new LTools.Views.ValueField
+            {
+                Spec = new LTools.Core.Actions.InputSpec("session", "浏览器会话",
+                    LTools.Core.Actions.ValueKind.text,
+                    Pickers: LTools.Core.Actions.PickerKind.variable
+                             | LTools.Core.Actions.PickerKind.clear),
+            };
+            addPickers.Invoke(plainField, null);
+            var plainMenu = (StackPanel)plainField.FindName("MenuList")!;
+            Check(!plainMenu.Children.OfType<Border>().Any(), "会话参数不出现拾取入口");
         }
         finally
         {

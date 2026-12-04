@@ -15,11 +15,17 @@
   `closeTab` / `close`。
   扩展用固定 ID，Native Host 只允许该扩展，管道带 token；`browser/` 数据目录不进备份。
   网页截图（视口 / 元素 / 整页拼接）、上传 / 下载、Cookie 读写删、元素拾取、列表提取、批量表单、
-  等网络响应都已接上；Brave / Vivaldi / Chromium / Firefox 注册、同一浏览器多 Profile 区分，
-  右键「复制元素定位器」到剪贴板。
+  等网络响应都已接上；Brave / Vivaldi / Chromium / Firefox 注册、同一浏览器多 Profile 区分。
   设置 →「浏览器自动化」可一键复制扩展、注册 Native Host、打开扩展目录并检测连接；
   `LTools.example.json` 带一个「网页标题」示例动作。
   测试：`--selftest --filter browser` 与 `tests/BrowserSmoke`（真 Edge / 本地测试站）。
+
+- **网页元素拾取器**：动作编辑器里所有「网页元素」参数的「▾ 来源」多一项「拾取网页元素…」，
+  在浏览器里点选后直接回填定位器；扩展面板与浏览器右键菜单共用同一套拾取器
+  （高亮框 + 信息条，滚轮切父 / 子，Enter / 单击确认，Esc 取消）。
+  返回定位器 / CSS / 标签 / 文本 / 匹配数 / 属性；匹配数 > 1 时提示「可能不唯一」。
+  编辑器那条经执行器取结果，扩展面板与右键不需要 LTools 运行；替换了原来右键
+  「复制元素定位器」的无反馈直连入口。扩展 / BrowserHost 版本 1.3.0 → 1.4.0。
 
 ## [v2.6.28] - 2026-12-04
 

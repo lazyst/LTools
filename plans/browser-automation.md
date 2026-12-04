@@ -399,6 +399,7 @@ GitHub 托管 runner **不跑 L3**：无桌面会话、开发者模式扩展加�
 | **M5 多浏览器** | Brave/Vivaldi/Firefox、多 Profile、右键菜单 | 浏览器矩阵逐项全绿 |
 | **M6 发布** | 文档、示例动作、知识包、发布包 | 全部门禁 + 发布包实测 |
 | **M7 真实输入** | `chrome.debugger` 真实鼠标键盘、CSS `:hover`、`captureBeyondViewport` 整页截图 | L3 受信任事件 + `:hover` + 整页高度；`synthetic` 回退 |
+| **M8 网页元素拾取器** | 编辑器「拾取网页元素…」取值器、扩展面板 / 右键共用拾取器、Host 连接状态回执 | L1 参数契约 + 链路往返；L2 执行器开始 / 取消 / 超时；L3 滚轮切父 + Enter / Esc / 右键预选 |
 
 ## 11. 风险与对策
 

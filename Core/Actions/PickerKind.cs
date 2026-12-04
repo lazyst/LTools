@@ -80,6 +80,12 @@ public enum PickerKind
     /// 拖动期间起点高亮、画一条到光标的连线，位移由取到的两个点算出来，用户不用自己减。
     /// </summary>
     drag = 1 << 19,
+
+    /// <summary>
+    /// 在浏览器里点选一个网页元素，填 LTools 定位器。浏览器会话在执行器里，编辑器经
+    /// <c>BrowserPickBridge</c> 走链路，见 <c>Views/ActionEditor/ValueField.Browser.cs</c>。
+    /// </summary>
+    browserElement = 1 << 20,
 }
 
 /// <summary>没声明 <see cref="InputSpec.Pickers"/> 时，按编辑器形态推出的可用来源。</summary>

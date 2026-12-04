@@ -35,6 +35,14 @@ public partial class ValueField
             return;
         }
 
+        // 刚拾取过：先报匹配数（匹配大于 1 是提醒，不是错误）。
+        if (_browserPickNote.Length > 0)
+        {
+            StatusText.Text = _browserPickNote;
+            StatusText.Foreground = (Brush)FindResource(_browserPickWarn ? "WarningBrush" : "SuccessBrush");
+            return;
+        }
+
         string hint = _spec == null ? "" : InputHint.Of(_spec);
         StatusText.ToolTip = hint.Length > 0 ? hint : null;
 

@@ -98,6 +98,27 @@ css=.row >> nth=2  # 第 2 个，从 1 开始
 - 每步重新定位，不跨步骤缓存元素句柄。
 - 找不到 / 被禁用 = `notFound`；等待超时 = `timeout`；扩展没连 / 页面不能注入 = `precondition`。
 
+## 4.1 网页元素拾取器
+
+在页面里点选一个元素、生成定位器。三个入口共用 `content.js` 的同一个 `element.pick`：
+
+| 入口 | 结果去向 | 需要 LTools |
+| --- | --- | --- |
+| 动作编辑器「网页元素」→「▾ 来源 → 拾取网页元素…」 | 回填当前参数 | 是（浏览器会话在执行器） |
+| 扩展面板「拾取网页元素」 | 复制到剪贴板 + 记住上次结果 | 否 |
+| 浏览器右键「LTools：拾取网页元素…」 | 同上，并从右键元素开始 | 否 |
+
+- 交互：高亮框跟随鼠标，信息条显示元素、定位器与匹配数；滚轮向上切父元素、向下切第一个子元素
+  （切完先锁定，鼠标移出当前元素范围再恢复跟随）；Enter / 单击确认，Esc 取消。信息条用 `textContent` 写，不拼 HTML。
+- 返回：`locator`（LTools 定位器）、`css`（纯 CSS）、`tag` / `text` / `id` / `className`（`class` 属性）/
+  `matches`（定位器在当前页的匹配数）/ `attributes`（id / name / type / data-testid / data-test / data-qa /
+  aria-label / placeholder / role 里非空的）。v1 不返回候选列表；`matches > 1` 时 HUD 和编辑器都提示
+  「可能不唯一」，不阻止保存。
+- 约束：一次只允许一个拾取；正在运行动作时拒绝（先停再拾取）。`browser.pick` 单元仍在，供动作运行时拾取。
+- 动作编辑器在宿主、浏览器会话在执行器：`browser.pick.start`（带 token）→ 执行器调 `element.pick` →
+  `browser.pick.event` 按 token 推回；取消走 `browser.pick.cancel`，执行器转发 `element.cancel` 清覆盖层。
+  这条链路不复用试运行，不占运行互斥，也不写运行记录。
+
 ## 5. 动作单元
 
 分类「浏览器」，排在「网络」之后。八个 P0 单元：
@@ -165,7 +186,7 @@ css=.row >> nth=2  # 第 2 个，从 1 开始
 | `browser.getCookies` | 读取网页 Cookie | `url`（可空 = 当前标签） | `cookies` / `count` / `url` |
 | `browser.setCookie` | 写入网页 Cookie | `name` / `value` / `url` / `domain` / `path` / `sameSite` / `secure` / `httpOnly` / `expirationDays` | `cookie` / `name` |
 | `browser.deleteCookies` | 删除网页 Cookie | `name` / `url` | `removed` / `name` |
-| `browser.pick` | 拾取网页元素 | `timeoutMs` | `locator` / `tag` / `text` / `id` / `className` |
+| `browser.pick` | 拾取网页元素 | `timeoutMs` | `locator` / `css` / `matches` / `tag` / `text` / `id` / `className` |
 | `browser.extractList` | 提取网页列表 | `itemLocator` / `fields`(JSON) / `limit` | `items` / `count` / `total` |
 | `browser.fillForm` | 填写网页表单 | `fields`(JSON) | `filled` / `missing` / `count` |
 | `browser.waitResponse` | 等待网页响应 | `urlContains` / `status` / `tab` / `timeoutMs` | `url` / `status` / `method` / `type` / `elapsedMs` |
@@ -221,8 +242,11 @@ css=.row >> nth=2  # 第 2 个，从 1 开始
 - 多 Profile：扩展从 `identity.getProfileUserInfo` 取邮箱，只把哈希前缀写进握手（不落邮箱），
   发现文件的 `profile` 因此能区分同一浏览器的不同 Profile；`browser.attach` 可以按 `profile` 选。
   Firefox 没有这个 Chrome API，所有 Profile 都报 `default`（只支持单 Profile）。
-- 右键菜单：「LTools：复制元素定位器」。右键任意元素 → 点菜单，扩展生成稳定定位器，
-  复制到剪贴板并写入 `chrome.storage.local`；popup 里能看到上次的定位器，剪贴板被拒时可手动复制。
+- 右键菜单只有「LTools：拾取网页元素…」：进入同一套拾取器并预选右键元素。原来的「复制元素定位器」
+  直连入口已移除——它没有交互和视觉反馈，和拾取器重复。
+- 扩展面板显示三段状态：浏览器 / 本地桥（Native Messaging 长连接）/ LTools（BrowserHost 当前有没有
+  管道客户端，按需连接，空闲显示「等待动作连接」）。上次拾取存在 `chrome.storage.local` 的 `lastPick`，
+  可复制定位器或 CSS；剪贴板被拒时角标显示 `!`，结果仍在，重开面板可手动复制。
 - 浏览器名由 UA + `navigator.brave` 判断（Firefox / Edg / Brave / Vivaldi / OPR），Host 写进发现文件，LTools 按名字挑会话。
 
 ## 8. 配置
@@ -243,7 +267,8 @@ css=.row >> nth=2  # 第 2 个，从 1 开始
 
 ## 9. 测试
 
-- L1 / L2 在 `--selftest`：`[browser]` 组（定位器、帧往返、发现文件、安装器、假 Host 的请求 / 超时 / 断线、单元声明）。
+- L1 / L2 在 `--selftest`：`[browser]` 组（定位器、帧往返、发现文件、安装器、假 Host 的请求 / 超时 / 断线、
+  单元声明，以及拾取器的定位器参数契约 / 链路往返 / 执行器开始 / 取消 / 超时）。
   `--filter browser` 只跑这一组。
 - L3 真浏览器：`tests/BrowserSmoke`。
   ```powershell
@@ -251,9 +276,10 @@ css=.row >> nth=2  # 第 2 个，从 1 开始
   cd tests\BrowserSmoke; dotnet build -v q; dotnet run --no-build
   ```
   临时数据根 + 临时 profile 启动浏览器，本地 `TcpListener` 测试站（不访问外网），
-  用真 `ActionEngine` 跑 P0 + M2 + M4 + M7 的 69 条断言：状态 / 连接 / 打开 / 新窗口 / 点击 / 填写 / 按键 /
+  用真 `ActionEngine` 跑 P0 + M2 + M4 + M7 + M8 的 77 条断言：状态 / 连接 / 打开 / 新窗口 / 点击 / 填写 / 按键 /
   悬停 / 下拉 / 勾选 / 滚动 / 等待 / 取文本 / 取值 / 取属性 / 计数 / 取 HTML / 标签页 / 刷新 / 后退 /
-  截图（视口 / 元素 / 整页）/ 上传 / 下载 / Cookie / 列表提取 / 批量表单 / 等响应 / 拾取元素 / 关标签 / 断开，
+  截图（视口 / 元素 / 整页）/ 上传 / 下载 / Cookie / 列表提取 / 批量表单 / 等响应 / 拾取元素（点击 / 滚轮切父 + Enter /
+  Esc 取消 / 右键预选）/ 关标签 / 断开，
   并验真实输入的 `isTrusted`、CSS `:hover`、整页高度、`synthetic` 回退，以及找不到元素时失败性质是 `timeout`。默认用 Edge：
   - Chrome 137+ 不再接受 `--load-extension`（开发者模式加载不受影响），冒烟默认 Edge；
     要试 Chrome 传 `chrome` 参数。

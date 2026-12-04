@@ -21,7 +21,7 @@ public sealed class BrowserPressUnit : IStepUnit
             new InputSpec("key", "按键", ValueKind.text, InputEditor.text, Required: true,
                 Description: "Enter / Tab / Escape / Backspace / ArrowUp…；组合键写 Ctrl+A、Shift+Tab"),
             new InputSpec("locator", "先定位元素", ValueKind.text,
-                Pickers: PickerKind.variable | PickerKind.clear,
+                Pickers: PickerKind.variable | PickerKind.browserElement | PickerKind.clear,
                 Description: "留空 = 当前焦点 / 页面；填了会先等元素出现再聚焦"),
             BrowserInputs.Timeout(5000),
             BrowserInputs.Interval(),

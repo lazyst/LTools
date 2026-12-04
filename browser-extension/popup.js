@@ -1,32 +1,72 @@
-const status = document.getElementById("status");
-const lastBox = document.getElementById("lastBox");
-const lastSelector = document.getElementById("lastSelector");
-const copyLast = document.getElementById("copyLast");
+const $ = (id) => document.getElementById(id);
 
-let selector = "";
+let last = null;
+
+function setText(id, text) {
+  $(id).textContent = text;
+}
 
 chrome.runtime.sendMessage({ type: "ltools.popup.ping" }, (reply) => {
   if (chrome.runtime.lastError || !reply) {
-    status.textContent = "本地桥未运行";
+    setText("browser", "—");
+    setText("bridge", "未连接");
+    setText("ltools", "—");
     return;
   }
-  status.textContent = "本地桥已连接 · 扩展 v" + (reply.version || "?") +
-    (reply.connected ? "" : "（等待重连）");
+  setText("browser", reply.browser || "—");
+  setText("bridge", reply.connected ? "已连接 · v" + (reply.version || "?") : "未连接");
+  setText("ltools", reply.ltools ? "已连接" : (reply.connected ? "等待动作连接" : "—"));
 });
 
-chrome.storage.local.get(["lastSelector"], (value) => {
-  selector = value && value.lastSelector ? value.lastSelector : "";
-  if (!selector) return;
-  lastBox.style.display = "block";
-  lastSelector.textContent = selector;
+chrome.storage.local.get(["lastPick"], (value) => {
+  last = value && value.lastPick ? value.lastPick : null;
+  render();
 });
 
-copyLast.addEventListener("click", () => {
-  if (!selector) return;
-  navigator.clipboard.writeText(selector).then(() => {
-    copyLast.textContent = "已复制";
-    setTimeout(() => { copyLast.textContent = "复制"; }, 1200);
-  }).catch(() => {
-    copyLast.textContent = "复制失败";
+function render() {
+  const box = $("last");
+  if (!last || !last.locator) {
+    box.hidden = true;
+    return;
+  }
+  box.hidden = false;
+  const tag = last.tag ? "<" + last.tag + ">" : "";
+  const text = last.text ? " " + last.text.slice(0, 40) : "";
+  const matches = Number(last.matches) > 0 ? " · 匹配 " + last.matches + " 个" : "";
+  $("lastTitle").textContent = tag + text + matches;
+  $("lastLocator").textContent = last.locator;
+  $("copyCss").disabled = !last.css;
+}
+
+$("pick").addEventListener("click", () => {
+  const button = $("pick");
+  button.disabled = true;
+  $("error").hidden = true;
+
+  chrome.runtime.sendMessage({ type: "ltools.popup.pick" }, (reply) => {
+    void chrome.runtime.lastError;
+    if (reply && reply.ok) {
+      window.close();
+      return;
+    }
+
+    button.disabled = false;
+    $("error").textContent = (reply && reply.error) || "没能开始拾取";
+    $("error").hidden = false;
   });
 });
+
+$("copyLocator").addEventListener("click", () => copy(last && last.locator, $("copyLocator")));
+$("copyCss").addEventListener("click", () => copy(last && last.css, $("copyCss")));
+
+function copy(text, button) {
+  if (!text) return;
+  const original = button.textContent;
+  navigator.clipboard.writeText(text).then(() => {
+    button.textContent = "已复制";
+    setTimeout(() => { button.textContent = original; }, 1200);
+  }).catch(() => {
+    button.textContent = "复制失败";
+    setTimeout(() => { button.textContent = original; }, 1200);
+  });
+}

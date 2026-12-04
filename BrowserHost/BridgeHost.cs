@@ -48,8 +48,34 @@ internal sealed class BridgeHost : IDisposable
     public void Start()
     {
         Directory.CreateDirectory(Path.Combine(_dataRoot, BrowserProtocol.HostsFolder));
+        // 扩展只知道 native port 通不通；把 Host / 浏览器 / LTools 状态回给它，popup 才不是假状态。
+        _ = SendStatusAsync("hello.ack");
         // 发现文件由 accept 循环在管道创建之后写：扫描方不会在管道还没监听时连上来。
         _ = Task.Run(AcceptLoopAsync);
+    }
+
+    private async Task SendStatusAsync(string method)
+    {
+        bool ltools;
+        lock (_gate) ltools = _connected != null;
+        try
+        {
+            await _io.SendAsync(new JsonObject
+            {
+                ["method"] = method,
+                ["params"] = new JsonObject
+                {
+                    ["host"] = BrowserProtocol.HostVersion,
+                    ["browser"] = _browser,
+                    ["profile"] = _profile,
+                    ["ltools"] = ltools,
+                },
+            }, _cts.Token).ConfigureAwait(false);
+        }
+        catch
+        {
+            // stdout 已关闭（浏览器退出 / 扩展重载）：状态消息没人收，正常。
+        }
     }
 
     /// <summary>扩展来的帧（stdin 线程）：只转发，不解析。</summary>
@@ -123,6 +149,7 @@ internal sealed class BridgeHost : IDisposable
             }
 
             lock (_gate) _connected = server;
+            _ = SendStatusAsync("bridge.status");
             try
             {
                 await ReadPipeLoopAsync(server).ConfigureAwait(false);
@@ -138,6 +165,7 @@ internal sealed class BridgeHost : IDisposable
                     if (ReferenceEquals(_connected, server)) _connected = null;
                 }
                 server.Dispose();
+                _ = SendStatusAsync("bridge.status");
             }
         }
     }

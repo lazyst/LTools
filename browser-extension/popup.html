@@ -3,22 +3,45 @@
 <head>
   <meta charset="utf-8">
   <style>
-    body { font: 13px/1.5 "Segoe UI", system-ui, sans-serif; margin: 12px; width: 260px; color: #1f2328; }
-    h1 { font-size: 14px; margin: 0 0 8px; }
-    .hint { color: #656d76; }
-    code { background: #f6f8fa; padding: 1px 4px; border-radius: 4px; }
+    body { font: 13px/1.5 "Segoe UI", system-ui, sans-serif; margin: 0; padding: 12px; width: 300px; color: #1f2328; background: #fff; }
+    h1 { font-size: 14px; margin: 0 0 10px; }
+    .status { border: 1px solid #e5e7eb; border-radius: 8px; padding: 8px 10px; }
+    .status div { display: flex; justify-content: space-between; gap: 10px; margin: 2px 0; }
+    .status span { color: #656d76; }
+    .status b { font-weight: 500; text-align: right; word-break: break-all; }
+    button { font: inherit; border: 1px solid #d0d7de; background: #f6f8fa; color: #1f2328; border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+    button:hover { background: #eef1f4; }
+    button:disabled { opacity: .5; cursor: default; }
+    .primary { width: 100%; margin: 10px 0 0; padding: 9px 12px; border-color: #1677ff; background: #1677ff; color: #fff; font-weight: 600; }
+    .primary:hover { background: #0e5fd8; }
+    .last { margin-top: 10px; border: 1px solid #e5e7eb; border-radius: 8px; padding: 8px 10px; }
+    .hint { color: #656d76; font-size: 12px; }
+    .title { margin: 2px 0 4px; font-weight: 600; word-break: break-all; }
+    code { display: block; background: #f6f8fa; padding: 4px 6px; border-radius: 4px; word-break: break-all; font: 12px/1.5 Consolas, monospace; }
+    .row { display: flex; gap: 6px; margin-top: 6px; }
+    .row button { flex: 1; }
+    .error { margin: 8px 0 0; color: #d4380d; font-size: 12px; }
   </style>
 </head>
 <body>
   <h1>LTools 浏览器控制</h1>
-  <div id="status">正在检查连接…</div>
-  <p class="hint">扩展通过 Native Messaging 连接 LTools。若显示未连接，请确认 LTools 正在运行，并在设置 → 浏览器自动化里完成安装。</p>
-  <div id="lastBox" style="display:none; margin-top:8px; padding:8px; background:#f6f8fa; border-radius:6px;">
-    <div class="hint">上次右键拾取的定位器：</div>
-    <code id="lastSelector" style="display:block; margin:4px 0; word-break:break-all;"></code>
-    <button id="copyLast" style="font:inherit; padding:2px 8px;">复制</button>
+  <div class="status">
+    <div><span>浏览器</span><b id="browser">—</b></div>
+    <div><span>本地桥</span><b id="bridge">检查中…</b></div>
+    <div><span>LTools</span><b id="ltools">—</b></div>
   </div>
-  <p class="hint">安装后重新加载扩展即可生效。</p>
+  <button id="pick" class="primary">拾取网页元素</button>
+  <p id="error" class="error" hidden></p>
+  <div id="last" class="last" hidden>
+    <div class="hint">上次选择</div>
+    <div id="lastTitle" class="title"></div>
+    <code id="lastLocator"></code>
+    <div class="row">
+      <button id="copyLocator">复制定位器</button>
+      <button id="copyCss">复制 CSS</button>
+    </div>
+  </div>
+  <p class="hint" style="margin:10px 0 0;">滚轮切换父 / 子，Enter 确认，Esc 取消。拾取不需要 LTools 运行。</p>
   <script src="popup.js"></script>
 </body>
 </html>

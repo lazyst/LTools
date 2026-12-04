@@ -37,7 +37,7 @@ public sealed class BrowserScreenshotUnit : IStepUnit
                     ("element", ["locator"]),
                     ("full", []))),
             new InputSpec("locator", "网页元素", ValueKind.text,
-                Pickers: PickerKind.variable | PickerKind.clear,
+                Pickers: PickerKind.variable | PickerKind.browserElement | PickerKind.clear,
                 Description: "target = element 时必填"),
             new InputSpec("format", "格式", ValueKind.text, InputEditor.enumList,
                 Default: Value.FromText("png"), Options: Formats,

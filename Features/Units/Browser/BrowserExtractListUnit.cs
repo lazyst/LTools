@@ -19,7 +19,7 @@ public sealed class BrowserExtractListUnit : IStepUnit
         {
             BrowserInputs.Session(),
             new InputSpec("itemLocator", "每一项", ValueKind.text, Required: true,
-                Pickers: PickerKind.variable | PickerKind.clear,
+                Pickers: PickerKind.variable | PickerKind.browserElement | PickerKind.clear,
                 Description: "重复元素的选择器，如 css=.card / css=table tbody tr"),
             new InputSpec("fields", "字段映射", ValueKind.text, InputEditor.multiline, Required: true,
                 Description: "JSON 对象：键 = 输出字段名，值 = 相对选择器；选择器后加 @属性 = 读属性（如 a@href），空字符串 = 元素自身文本"),

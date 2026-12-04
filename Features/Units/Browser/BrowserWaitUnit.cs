@@ -44,7 +44,7 @@ public sealed class BrowserWaitUnit : IStepUnit
                     ("count", ["locator", "value"])),
                 Description: "等待类超时只把 done 置 false，不中断动作；要用失败请配「失败时停止」"),
             new InputSpec("locator", "网页元素", ValueKind.text,
-                Pickers: PickerKind.variable | PickerKind.clear,
+                Pickers: PickerKind.variable | PickerKind.browserElement | PickerKind.clear,
                 Description: "exists / visible / hidden / text / count 需要"),
             new InputSpec("value", "比较值", ValueKind.text, InputEditor.text,
                 Description: "text / url 是包含的文本；count 是数量"),

@@ -215,6 +215,7 @@ public partial class App : Application
             ProgramRunBridge.Attach(server);
             ActionEditBridge.Attach(server);
             MacroBridge.Attach(server);
+            BrowserPickBridge.Attach(server);
             Features.UserUi.UiXamlHost.Attach(server);
             ConfigChangedBridge.Attach(server);
             McpBridge.Attach(server);
@@ -451,6 +452,11 @@ public partial class App : Application
             case MacroMethods.EventRecorded:
                 // 录制 / 试放的生命周期：把藏起来的窗口显示回来、刷新横幅与列表摘要。
                 MacroBridge.OnEvent(message);
+                break;
+
+            case BrowserPickMethods.EventResult:
+                // 网页元素拾取的结果：编辑器按 token 认领并关闭等待窗口。
+                BrowserPickBridge.OnEvent(message);
                 break;
         }
     }

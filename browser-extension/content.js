@@ -20,6 +20,12 @@
     throw e;
   }
 
+  function withCode(code, message) {
+    const e = new Error(message);
+    e.code = code;
+    return e;
+  }
+
   function parseLocator(raw) {
     let text = (raw || "").trim();
     if (!text) fail("precondition", "选择器为空");
@@ -750,6 +756,45 @@
     return "css=" + parts.join(" > ");
   }
 
+  function cssAttr(value) {
+    return String(value).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+  }
+
+  // 纯 CSS 选择器：给 popup 的「复制 CSS」和开发者工具用，不带 LTools 的 css= / text= 前缀。
+  function cssSelectorFor(el) {
+    const tag = el.tagName ? el.tagName.toLowerCase() : "";
+    const id = el.id || "";
+    if (id && id.length <= 80 && !/^\d/.test(id) && !/[0-9a-f]{16,}/i.test(id)) {
+      return "#" + (globalThis.CSS && CSS.escape ? CSS.escape(id) : cssValue(id));
+    }
+
+    for (const attr of ["data-testid", "data-test", "data-qa", "name", "aria-label", "placeholder"]) {
+      const value = el.getAttribute(attr);
+      if (value && value.length <= 120) {
+        return tag + "[" + attr + "='" + cssAttr(value) + "']";
+      }
+    }
+
+    const parts = [];
+    let node = el;
+    while (node && node.nodeType === 1 && parts.length < 6) {
+      const name = node.tagName.toLowerCase();
+      if (node.id) {
+        parts.unshift("#" + (globalThis.CSS && CSS.escape ? CSS.escape(node.id) : cssValue(node.id)));
+        break;
+      }
+      let part = name;
+      const parent = node.parentElement;
+      if (parent) {
+        const same = Array.from(parent.children).filter((child) => child.tagName === node.tagName);
+        if (same.length > 1) part += ":nth-of-type(" + (same.indexOf(node) + 1) + ")";
+      }
+      parts.unshift(part);
+      node = parent;
+    }
+    return parts.join(" > ");
+  }
+
   function uploadFiles(params) {
     const picked = pick(parseLocator(params.locator));
     const el = picked.el;
@@ -960,98 +1005,211 @@
     return { filled, missing, count: filled.length };
   }
 
-  function selectorOnly(params) {
-    const el = params.useLastContext === true ? globalThis.__ltoolsContextTarget : null;
-    if (!el || !(el instanceof Element)) fail("precondition", "没有可用的右键元素");
-    const result = describe(el, 1, 1);
-    return { ...result, locator: selectorFor(el) };
-  }
-
   let cancelActivePick = null;
+  let pickSession = 0;
 
+  // 页面内的拾取覆盖层 + HUD。鼠标 / 滚轮 / 键盘都走 capture，避免页面自己响应。
   function elementPick(params) {
+    if (typeof cancelActivePick === "function") {
+      const old = cancelActivePick;
+      cancelActivePick = null;
+      try { old(); } catch { /* 旧会话已经结束 */ }
+    }
+
+    const session = ++pickSession;
     return new Promise((resolve, reject) => {
       const overlay = document.createElement("div");
-      overlay.setAttribute("data-ltools-pick", "1");
+      overlay.setAttribute("data-ltools-pick", "overlay");
       overlay.style.cssText =
         "position:fixed;pointer-events:none;z-index:2147483647;border:2px solid #2d7ff9;" +
         "background:rgba(45,127,249,0.12);display:none;box-sizing:border-box";
       document.documentElement.appendChild(overlay);
 
+      const hud = document.createElement("div");
+      hud.setAttribute("data-ltools-pick", "hud");
+      hud.style.cssText =
+        "position:fixed;pointer-events:none;z-index:2147483647;max-width:420px;padding:8px 10px;" +
+        "border-radius:6px;background:rgba(20,24,31,0.92);color:#fff;" +
+        "font:12px/1.5 'Segoe UI',system-ui,sans-serif;white-space:pre-wrap;word-break:break-all;" +
+        "display:none;box-sizing:border-box;box-shadow:0 6px 24px rgba(0,0,0,.28)";
+      document.documentElement.appendChild(hud);
+
       let current = null;
+      let locked = false;
       const started = Date.now();
       const limit = Number(params.timeoutMs) > 0 ? Number(params.timeoutMs) : 0;
 
-      function update(el) {
-        current = el;
+      if (params.useLastContext === true && globalThis.__ltoolsContextTarget instanceof Element) {
+        current = globalThis.__ltoolsContextTarget;
+        locked = true;
+      }
+
+      function countOf(locator) {
+        try { return findAll(parseLocator(locator)).length; } catch { return 0; }
+      }
+
+      function render(el) {
         const rect = el.getBoundingClientRect();
         overlay.style.display = "block";
         overlay.style.left = Math.round(rect.left) + "px";
         overlay.style.top = Math.round(rect.top) + "px";
         overlay.style.width = Math.round(rect.width) + "px";
         overlay.style.height = Math.round(rect.height) + "px";
+
+        const tag = el.tagName ? el.tagName.toLowerCase() : "";
+        const text = (el.innerText || el.textContent || "").trim().replace(/\s+/g, " ").slice(0, 60);
+        const locator = selectorFor(el);
+        const matches = countOf(locator);
+        const head = "<" + tag + (el.id ? "#" + el.id : "") + ">" + (text ? " " + text : "");
+        hud.textContent = head + "\n" + locator + " · " + matches + " 个匹配" +
+          (matches > 1 ? "（可能不唯一）" : "") +
+          "\n滚轮：父 / 子    Enter：确认    Esc：取消";
+
+        hud.style.display = "block";
+        const hudHeight = hud.offsetHeight || 64;
+        let top = rect.top - hudHeight - 6;
+        if (top < 4) top = Math.min(innerHeight - hudHeight - 4, rect.bottom + 6);
+        if (top < 4) top = 4;
+        const left = Math.max(4, Math.min(innerWidth - 424, rect.left));
+        hud.style.left = Math.round(left) + "px";
+        hud.style.top = Math.round(top) + "px";
+      }
+
+      function update(el) {
+        if (!el || el === overlay || el === hud) return;
+        current = el;
+        render(el);
       }
 
       function cleanup() {
         document.removeEventListener("mousemove", onMove, true);
         document.removeEventListener("click", onClick, true);
         document.removeEventListener("keydown", onKey, true);
+        document.removeEventListener("wheel", onWheel, { capture: true });
         clearInterval(timer);
         overlay.remove();
-        cancelActivePick = null;
+        hud.remove();
+        if (pickSession === session) cancelActivePick = null;
+        if (globalThis.__ltoolsContextTarget) delete globalThis.__ltoolsContextTarget;
+      }
+
+      function finish(el) {
+        if (!el || el === overlay || el === hud) {
+          cleanup();
+          reject(withCode("precondition", "没有选中元素"));
+          return;
+        }
+        const result = describe(el, 1, 1);
+        const locator = selectorFor(el);
+        result.locator = locator;
+        result.css = cssSelectorFor(el);
+        result.matches = countOf(locator);
+        result.attributes = {};
+        for (const name of ["id", "name", "type", "data-testid", "data-test", "data-qa",
+                             "aria-label", "placeholder", "role"]) {
+          const value = el.getAttribute(name);
+          if (value) result.attributes[name] = value;
+        }
+        cleanup();
+        resolve(result);
       }
 
       // 停止热键 / 超时 / 桥断开时由 background 转发 element.cancel：
       // 没有这条通道，覆盖层和 capture 阶段的 click 拦截会继续吞掉用户的点击。
       cancelActivePick = () => {
         cleanup();
-        const error = new Error("元素拾取已停止");
-        error.code = "precondition";
-        reject(error);
+        reject(withCode("precondition", "元素拾取已停止"));
       };
 
       const onMove = (event) => {
+        if (locked && current) {
+          const rect = current.getBoundingClientRect();
+          if (event.clientX >= rect.left && event.clientX <= rect.right &&
+              event.clientY >= rect.top && event.clientY <= rect.bottom) return;
+          locked = false;
+        }
         const el = document.elementFromPoint(event.clientX, event.clientY);
-        if (el && el !== overlay) update(el);
+        if (el && el !== overlay && el !== hud) update(el);
+      };
+
+      const onWheel = (event) => {
+        if (!current) return;
+        event.preventDefault();
+        event.stopPropagation();
+        let next = null;
+        if (event.deltaY < 0) next = current.parentElement;
+        else if (event.deltaY > 0) next = current.firstElementChild || current.nextElementSibling;
+        if (!next || next === document.documentElement || next === document.body) return;
+        locked = true;
+        update(next);
       };
 
       const onClick = (event) => {
         event.preventDefault();
         event.stopPropagation();
-        const el = current || event.target;
-        cleanup();
-        if (!el || el === overlay) {
-          const error = new Error("没有选中元素");
-          error.code = "precondition";
-          reject(error);
-          return;
-        }
-        const result = describe(el, 1, 1);
-        resolve({ ...result, locator: selectorFor(el) });
+        // 真实点击用 event.target；没有先移动鼠标的程序化点击也能命中目标。
+        const el = locked && current
+          ? current
+          : (event.target instanceof Element ? event.target : current);
+        finish(el);
       };
 
       const onKey = (event) => {
-        if (event.key !== "Escape") return;
-        event.preventDefault();
-        event.stopPropagation();
-        cleanup();
-        const error = new Error("已取消元素拾取");
-        error.code = "precondition";
-        reject(error);
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          cleanup();
+          reject(withCode("precondition", "已取消元素拾取"));
+          return;
+        }
+        if (event.key === "Enter") {
+          event.preventDefault();
+          event.stopPropagation();
+          if (current) finish(current);
+          return;
+        }
+        if (event.key === "ArrowUp" && current && current.parentElement) {
+          event.preventDefault();
+          locked = true;
+          update(current.parentElement);
+        } else if (event.key === "ArrowDown" && current) {
+          const next = current.firstElementChild || current.nextElementSibling;
+          if (next) {
+            event.preventDefault();
+            locked = true;
+            update(next);
+          }
+        }
       };
 
       const timer = setInterval(() => {
         if (limit <= 0 || Date.now() - started < limit) return;
         cleanup();
-        const error = new Error("元素拾取超时");
-        error.code = "timeout";
-        reject(error);
+        reject(withCode("timeout", "元素拾取超时"));
       }, 200);
 
       document.addEventListener("mousemove", onMove, true);
       document.addEventListener("click", onClick, true);
       document.addEventListener("keydown", onKey, true);
+      document.addEventListener("wheel", onWheel, { capture: true, passive: false });
+      if (current) update(current);
     });
+  }
+
+  function toast(params) {
+    const text = String(params.text || "").trim();
+    if (!text) return { shown: false };
+    const box = document.createElement("div");
+    box.setAttribute("data-ltools-toast", "1");
+    box.style.cssText =
+      "position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:2147483647;" +
+      "max-width:80vw;padding:10px 14px;border-radius:8px;background:rgba(20,24,31,0.92);" +
+      "color:#fff;font:13px/1.5 'Segoe UI',system-ui,sans-serif;" +
+      "box-shadow:0 6px 24px rgba(0,0,0,.28);pointer-events:none;white-space:pre-wrap;word-break:break-all";
+    box.textContent = text;
+    document.documentElement.appendChild(box);
+    setTimeout(() => box.remove(), 2200);
+    return { shown: true };
   }
 
   function getText(params) {
@@ -1147,7 +1305,7 @@
     "element.fillForm": fillForm,
     "element.pick": elementPick,
     "element.cancel": cancelPick,
-    "element.selector": selectorOnly,
+    "element.toast": toast,
   };
 
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {

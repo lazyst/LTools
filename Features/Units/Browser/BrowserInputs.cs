@@ -13,7 +13,7 @@ internal static class BrowserInputs
 
     public static InputSpec Locator() => new(
         "locator", "网页元素", ValueKind.text, Required: true,
-        Pickers: PickerKind.variable | PickerKind.clear,
+        Pickers: PickerKind.variable | PickerKind.browserElement | PickerKind.clear,
         Description: "css=.item / xpath=//button / text=登录 / text~=登录 / role=button[name=\"保存\"] / testid=submit；末尾可加 >> nth=2");
 
     public static InputSpec Index() => new(

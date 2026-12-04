@@ -1,7 +1,9 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO.Pipes;
 using System.Text.Json.Nodes;
 using LTools.Core.Actions;
+using LTools.Core.Link;
 using LTools.Features.Browser;
 
 namespace LTools.Core.SelfTest;
@@ -24,6 +26,9 @@ internal static class BrowserSuite
         cases.Add(new SelfTestCase("browser", "安装器复制扩展与 manifest", InstallerCopy));
         cases.Add(new SelfTestCase("browser", "假 Host：请求 / 超时 / 断线", FakeHost));
         cases.Add(new SelfTestCase("browser", "单元声明与分类顺序", UnitDeclarations));
+        cases.Add(new SelfTestCase("browser", "拾取器：定位器参数契约", PickerContract));
+        cases.Add(new SelfTestCase("browser", "拾取器：跨进程消息往返", PickProtocol));
+        cases.Add(new SelfTestCase("browser", "拾取器：执行器开始 / 取消 / 超时", PickExecutor));
     }
 
     private static void LocatorParsing()
@@ -400,6 +405,332 @@ internal static class BrowserSuite
             "浏览器分类排在网络后面");
         Check.True(UnitCategories.Rank("浏览器") < UnitCategories.Rank("窗口与程序"),
             "浏览器分类排在窗口与程序前面");
+    }
+
+    /// <summary>拾取器只挂在「网页元素」上：会话 / 比较值这些参数不该出现这个入口。</summary>
+    private static void PickerContract()
+    {
+        foreach (string key in new[]
+                 {
+                     "browser.click", "browser.type", "browser.hover", "browser.select",
+                     "browser.check", "browser.focus", "browser.getText", "browser.getValue",
+                     "browser.getAttribute", "browser.getCount", "browser.getHtml",
+                     "browser.scroll", "browser.wait", "browser.screenshot", "browser.press",
+                     "browser.extractList", "browser.download", "browser.upload",
+                 })
+        {
+            UnitSpec? spec = StepRegistry.Default.Get(key)?.Spec;
+            Check.True(spec != null, "注册了 " + key);
+
+            InputSpec? locator = spec?.Inputs.FirstOrDefault(i => i.Key is "locator" or "itemLocator");
+            Check.True(locator != null, key + " 有定位器参数");
+            Check.True((locator!.Pickers ?? PickerKind.none).HasFlag(PickerKind.browserElement),
+                key + " 的定位器可拾取");
+        }
+
+        InputSpec? session = StepRegistry.Default.Get("browser.click")?.Spec.Inputs
+            .FirstOrDefault(i => i.Key == "session");
+        Check.True(session != null, "点击有会话参数");
+        Check.False((session!.Pickers ?? PickerKind.none).HasFlag(PickerKind.browserElement),
+            "会话不挂拾取器");
+
+        InputSpec? compare = StepRegistry.Default.Get("browser.wait")?.Spec.Inputs
+            .FirstOrDefault(i => i.Key == "value");
+        Check.True(compare != null, "等待有比较值");
+        Check.False((compare!.Pickers ?? PickerKind.none).HasFlag(PickerKind.browserElement),
+            "比较值不挂拾取器");
+
+        Check.False(StepRegistry.Default.Get("browser.pick")!.Spec.Inputs
+                .Any(i => (i.Pickers ?? PickerKind.none).HasFlag(PickerKind.browserElement)),
+            "拾取单元自己不挂拾取器");
+    }
+
+    /// <summary>链路 DTO 往返：token 必须原样带回，宿主靠它认领结果。</summary>
+    private static void PickProtocol()
+    {
+        LinkMessage request = LinkMessage.Request(11, BrowserPickMethods.Start,
+            new BrowserPickStartRequest("tok-1", "pipe-1", 1234, "editor"));
+        BrowserPickStartRequest? read = request.Read<BrowserPickStartRequest>();
+        Check.Equal("tok-1", read?.Token ?? "", "token 往返");
+        Check.Equal("pipe-1", read?.Session ?? "", "会话往返");
+        Check.Equal(1234, read?.TimeoutMs ?? 0, "超时往返");
+        Check.Equal("editor", read?.Source ?? "", "来源往返");
+
+        var dto = new BrowserPickResultDto(
+            "testid=save", "button[data-testid='save']", "button", "保存", "", "", 2);
+        LinkMessage message = LinkMessage.Event(BrowserPickMethods.EventResult,
+            new BrowserPickEvent("tok-1", true, Result: dto));
+        BrowserPickEvent? evt = message.Read<BrowserPickEvent>();
+        Check.True(evt?.Ok == true, "结果事件 ok");
+        Check.Equal("tok-1", evt?.Token ?? "", "结果 token");
+        Check.Equal("testid=save", evt?.Result?.Locator ?? "", "定位器往返");
+        Check.Equal("button[data-testid='save']", evt?.Result?.Css ?? "", "CSS 往返");
+        Check.Equal(2, evt?.Result?.Matches ?? 0, "匹配数往返");
+        Check.Equal("保存", evt?.Result?.Text ?? "", "文本往返");
+
+        LinkMessage failed = LinkMessage.Event(BrowserPickMethods.EventResult,
+            new BrowserPickEvent("tok-2", false, "已取消拾取", "cancel"));
+        Check.Equal("cancel", failed.Read<BrowserPickEvent>()?.Code ?? "", "失败性质往返");
+    }
+
+    /// <summary>
+    /// 执行器侧：开始 → 假 Host 收到 element.pick → 结果回推；没有会话 / 第二个拾取 / 取消 / 超时。
+    /// </summary>
+    private static void PickExecutor()
+    {
+        var events = new ConcurrentQueue<BrowserPickEvent>();
+        using var signal = new AutoResetEvent(false);
+        BrowserPickHost.EventObserver = evt =>
+        {
+            events.Enqueue(evt);
+            signal.Set();
+        };
+
+        try
+        {
+            PickExecutorSuccess(events, signal);
+            PickExecutorNoSession(events, signal);
+            PickExecutorSingleFlight(events, signal);
+            PickExecutorTimeout(events, signal);
+        }
+        finally
+        {
+            BrowserPickHost.EventObserver = null;
+            BrowserPickHost.SessionResolver = null;
+        }
+    }
+
+    private static void PickExecutorSuccess(
+        ConcurrentQueue<BrowserPickEvent> events, AutoResetEvent signal)
+    {
+        string seenMethod = "";
+        int seenTimeout = -1;
+        bool seenHierarchy = false;
+
+        BrowserBridge bridge = ConnectFakePick(command =>
+        {
+            seenMethod = command["method"]?.GetValue<string>() ?? "";
+            seenTimeout = command["params"]?["timeoutMs"]?.GetValue<int>() ?? -1;
+            seenHierarchy = command["params"]?["hierarchy"]?.GetValue<bool>() ?? false;
+            return new FakePickReply(true, new JsonObject
+            {
+                ["locator"] = "testid=save",
+                ["css"] = "button[data-testid='save']",
+                ["tag"] = "button",
+                ["text"] = "保存",
+                ["id"] = "",
+                ["className"] = "",
+                ["matches"] = 1,
+            }, null, null);
+        }, out NamedPipeServerStream server);
+
+        try
+        {
+            BrowserPickHost.SessionResolver = (_, _) => bridge;
+            Check.True(StartPick("ok-1", 5000).Started, "开始拾取");
+
+            BrowserPickEvent evt = WaitPick(events, signal, "ok-1");
+            Check.Equal("element.pick", seenMethod, "假 Host 收到拾取命令");
+            Check.Equal(5000, seenTimeout, "超时参数传给页面");
+            Check.True(seenHierarchy, "要求父子层级");
+            Check.True(evt.Ok, "拾取成功");
+            Check.Equal("testid=save", evt.Result?.Locator ?? "", "定位器带回");
+            Check.Equal(1, evt.Result?.Matches ?? -1, "匹配数带回");
+        }
+        finally
+        {
+            BrowserPickHost.SessionResolver = null;
+            bridge.Dispose();
+            server.Dispose();
+        }
+    }
+
+    private static void PickExecutorNoSession(
+        ConcurrentQueue<BrowserPickEvent> events, AutoResetEvent signal)
+    {
+        BrowserPickHost.SessionResolver = (_, _) =>
+            throw new BrowserException("precondition", "没有已连接的浏览器：请先安装扩展");
+
+        Check.True(StartPick("none-1", 5000).Started, "没有会话也先接受，结果异步回推");
+
+        BrowserPickEvent evt = WaitPick(events, signal, "none-1");
+        Check.False(evt.Ok, "没有会话 = 失败");
+        Check.Equal("precondition", evt.Code ?? "", "失败性质");
+        Check.True((evt.Error ?? "").Contains("浏览器", StringComparison.Ordinal), "原因能指导用户");
+
+        BrowserPickHost.SessionResolver = null;
+    }
+
+    private static void PickExecutorSingleFlight(
+        ConcurrentQueue<BrowserPickEvent> events, AutoResetEvent signal)
+    {
+        long pickId = 0;
+        bool cancelSeen = false;
+
+        BrowserBridge bridge = ConnectFakePick(command =>
+        {
+            if (command["method"]?.GetValue<string>() == "element.pick")
+                pickId = command["id"]?.GetValue<long>() ?? 0;
+
+            // 不回复：模拟用户在页面里还没选完。
+            return new FakePickReply(false, null, null, null);
+        }, out NamedPipeServerStream server, command =>
+        {
+            if ((command["params"]?["id"]?.GetValue<long>() ?? 0) == pickId) cancelSeen = true;
+        });
+
+        try
+        {
+            BrowserPickHost.SessionResolver = (_, _) => bridge;
+
+            Check.True(StartPick("single-1", 60000).Started, "第一个拾取开始");
+            BrowserPickStartReply second = StartPick("single-2", 60000);
+            Check.False(second.Started, "第二个拾取被拒");
+            Check.Equal("已有拾取在进行", second.Error ?? "", "第二个拾取的原因");
+
+            BrowserPickHost.Handle(LinkMessage.Request(2, BrowserPickMethods.Cancel,
+                new BrowserPickCancelRequest("single-1")));
+
+            BrowserPickEvent evt = WaitPick(events, signal, "single-1");
+            Check.False(evt.Ok, "取消不是成功");
+            Check.Equal("cancel", evt.Code ?? "", "取消性质");
+
+            // 取消帧是异步写的：给假 Host 一点时间读到它。
+            long deadline = Environment.TickCount64 + 1000;
+            while (!cancelSeen && Environment.TickCount64 < deadline) Thread.Sleep(20);
+            Check.True(cancelSeen, "取消转发到了页面");
+        }
+        finally
+        {
+            BrowserPickHost.SessionResolver = null;
+            bridge.Dispose();
+            server.Dispose();
+        }
+    }
+
+    private static void PickExecutorTimeout(
+        ConcurrentQueue<BrowserPickEvent> events, AutoResetEvent signal)
+    {
+        BrowserBridge bridge = ConnectFakePick(command =>
+        {
+            if (command["method"]?.GetValue<string>() != "element.pick")
+                return new FakePickReply(true, new JsonObject(), null, null);
+
+            Thread.Sleep(command["params"]?["timeoutMs"]?.GetValue<int>() ?? 100);
+            return new FakePickReply(true, new JsonObject(), "timeout", "元素拾取超时");
+        }, out NamedPipeServerStream server);
+
+        try
+        {
+            BrowserPickHost.SessionResolver = (_, _) => bridge;
+            Check.True(StartPick("timeout-1", 120).Started, "超时拾取开始");
+
+            BrowserPickEvent evt = WaitPick(events, signal, "timeout-1");
+            Check.False(evt.Ok, "超时 = 失败");
+            Check.Equal("timeout", evt.Code ?? "", "超时性质");
+            Check.Equal("元素拾取超时", evt.Error ?? "", "超时原因");
+        }
+        finally
+        {
+            BrowserPickHost.SessionResolver = null;
+            bridge.Dispose();
+            server.Dispose();
+        }
+    }
+
+    private static BrowserPickStartReply StartPick(string token, int timeoutMs)
+    {
+        LinkMessage reply = BrowserPickHost.Handle(LinkMessage.Request(1, BrowserPickMethods.Start,
+            new BrowserPickStartRequest(token, null, timeoutMs, "selftest")));
+        Check.True(reply.Ok, "开始拾取有答复");
+        return reply.Read<BrowserPickStartReply>() ?? new BrowserPickStartReply(false, "空答复");
+    }
+
+    private static BrowserPickEvent WaitPick(
+        ConcurrentQueue<BrowserPickEvent> events, AutoResetEvent signal, string token)
+    {
+        long deadline = Environment.TickCount64 + 8000;
+        while (Environment.TickCount64 < deadline)
+        {
+            while (events.TryDequeue(out BrowserPickEvent? evt))
+            {
+                if (evt != null && string.Equals(evt.Token, token, StringComparison.Ordinal)) return evt;
+            }
+
+            signal.WaitOne(50);
+        }
+
+        Check.True(false, "等拾取结果超时：" + token);
+        return new BrowserPickEvent(token, false, "超时", "timeout");
+    }
+
+    private sealed record FakePickReply(bool Reply, JsonObject? Result, string? Code, string? Message);
+
+    /// <summary>起一个假 BrowserHost（应答 auth，按 <paramref name="handle"/> 回命令），返回连上的 bridge。</summary>
+    private static BrowserBridge ConnectFakePick(
+        Func<JsonObject, FakePickReply> handle,
+        out NamedPipeServerStream server,
+        Action<JsonObject>? onCancel = null)
+    {
+        string pipe = BrowserProtocol.PipePrefix + ".pick." + Guid.NewGuid().ToString("N")[..8];
+        string token = "token-" + Guid.NewGuid().ToString("N")[..8];
+        var srv = new NamedPipeServerStream(pipe, PipeDirection.InOut, 1,
+            PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        server = srv;
+
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                srv.WaitForConnection();
+                JsonNode? auth = BrowserFrames.ReadAsync(srv, CancellationToken.None)
+                    .GetAwaiter().GetResult();
+                WriteFake(srv, auth?["id"]?.GetValue<long>() ?? 0, new JsonObject(), null, null);
+
+                while (true)
+                {
+                    JsonNode? frame = BrowserFrames.ReadAsync(srv, CancellationToken.None)
+                        .GetAwaiter().GetResult();
+                    if (frame is not JsonObject command) return;
+
+                    long id = command["id"]?.GetValue<long>() ?? 0;
+                    string method = command["method"]?.GetValue<string>() ?? "";
+                    if (method == "cancel")
+                    {
+                        try { onCancel?.Invoke(command); } catch { /* 测试线程里失败不影响收尾 */ }
+                        WriteFake(srv, id, new JsonObject(), null, null);
+                        continue;
+                    }
+
+                    FakePickReply reply = handle(command);
+                    if (reply.Reply) WriteFake(srv, id, reply.Result, reply.Code, reply.Message);
+                }
+            }
+            catch
+            {
+                // 测试结束 / 管道被关，正常。
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "browser-fake-pick",
+        };
+        thread.Start();
+
+        var info = new BrowserHostInfo(Environment.ProcessId, pipe, token,
+            "chrome", "default", "1.0.0", "1.0.0", 1);
+        return BrowserBridge.Connect(info, 3000);
+    }
+
+    private static void WriteFake(NamedPipeServerStream server, long id, JsonObject? result,
+        string? code, string? message)
+    {
+        var reply = new JsonObject { ["id"] = id, ["ok"] = code == null };
+        if (result != null) reply["result"] = result;
+        if (code != null)
+            reply["error"] = new JsonObject { ["code"] = code, ["message"] = message ?? code };
+
+        BrowserFrames.WriteAsync(server, reply, CancellationToken.None).GetAwaiter().GetResult();
     }
 
     private sealed class ChunkedStream : Stream

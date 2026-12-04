@@ -30,6 +30,12 @@ internal static class RunHost
     private static List<TraceEntryDto> _batch = new();
     private static Timer? _timer;
 
+    /// <summary>试运行是否在跑（编辑器里的「▶ 测试」也算一次动作运行）。</summary>
+    public static bool IsRunning
+    {
+        get { lock (Gate) return _token != null; }
+    }
+
     /// <summary>处理一条请求；不是这两个方法时返回 null（调用方回「未知命令」）。</summary>
     public static Task<LinkMessage>? TryHandleAsync(LinkMessage request)
     {

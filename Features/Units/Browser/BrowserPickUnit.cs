@@ -23,6 +23,8 @@ public sealed class BrowserPickUnit : IStepUnit
         {
             new OutputSpec("locator", "定位器", ValueKind.text, "pickedLocator",
                 Description: "直接填进其他网页步骤的「网页元素」"),
+            new OutputSpec("css", "CSS 选择器", ValueKind.text),
+            new OutputSpec("matches", "匹配数量", ValueKind.number),
             new OutputSpec("tag", "标签名", ValueKind.text),
             new OutputSpec("text", "文本", ValueKind.text),
             new OutputSpec("id", "id", ValueKind.text),
@@ -41,6 +43,8 @@ public sealed class BrowserPickUnit : IStepUnit
             bridge, "element.pick", parameters, timeout < 0 ? 600_000 : timeout, ctx.Token);
 
         ctx.SetOutput("locator", Value.FromText(BrowserUnitHelpers.Text(result, "locator")));
+        ctx.SetOutput("css", Value.FromText(BrowserUnitHelpers.Text(result, "css")));
+        ctx.SetOutput("matches", Value.FromNumber(BrowserUnitHelpers.Number(result, "matches")));
         ctx.SetOutput("tag", Value.FromText(BrowserUnitHelpers.Text(result, "tag")));
         ctx.SetOutput("text", Value.FromText(BrowserUnitHelpers.Text(result, "text")));
         ctx.SetOutput("id", Value.FromText(BrowserUnitHelpers.Text(result, "id")));

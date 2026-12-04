@@ -153,7 +153,7 @@ public sealed class BrowserGetHtmlUnit : IStepUnit
         {
             BrowserInputs.Session(),
             new InputSpec("locator", "网页元素", ValueKind.text,
-                Pickers: PickerKind.variable | PickerKind.clear,
+                Pickers: PickerKind.variable | PickerKind.browserElement | PickerKind.clear,
                 Description: "留空 = 整页 <html>；填了 = 这个元素"),
             new InputSpec("outer", "包含元素本身", ValueKind.@bool, InputEditor.boolean,
                 Default: Value.FromBool(false),

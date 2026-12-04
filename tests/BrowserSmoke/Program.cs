@@ -3,6 +3,7 @@ using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.Json.Nodes;
 using LTools.Core;
 using LTools.Core.Actions;
 using LTools.Features.Browser;
@@ -609,6 +610,95 @@ internal static class Program
         {
             AppState.Browser.InputMode = "auto";
         }
+
+        // 拾取器：滚轮向上切父元素（#chk 的父元素是 label），Enter 确认。
+        var wheelFlow = new ActionProgram { Name = "browser-smoke-pick-wheel" };
+        Step openWheel = Add(wheelFlow, "browser.open");
+        openWheel.In["url"] = StepArg.FromText(url);
+        openWheel.In["newTab"] = StepArg.FromBool(true);
+
+        Step scheduleWheel = Add(wheelFlow, "browser.script");
+        scheduleWheel.In["code"] = StepArg.FromText("""
+            (() => {
+              const el = document.getElementById('chk');
+              const r = el.getBoundingClientRect();
+              const x = r.left + r.width / 2;
+              const y = r.top + r.height / 2;
+              setTimeout(() => document.dispatchEvent(new MouseEvent('mousemove',
+                { clientX: x, clientY: y, bubbles: true })), 500);
+              setTimeout(() => document.dispatchEvent(new WheelEvent('wheel',
+                { deltaY: -100, bubbles: true, cancelable: true })), 700);
+              setTimeout(() => document.dispatchEvent(new KeyboardEvent('keydown',
+                { key: 'Enter', bubbles: true, cancelable: true })), 900);
+              return 'scheduled';
+            })()
+            """);
+
+        Step pickWheel = Add(wheelFlow, "browser.pick");
+        pickWheel.In["timeoutMs"] = StepArg.FromNumber(8000);
+        pickWheel.Out["locator"] = "wheelLocator";
+        pickWheel.Out["matches"] = "wheelMatches";
+
+        Step closeWheel = Add(wheelFlow, "browser.close");
+        closeWheel.Out["closed"] = "wheelClosed";
+
+        ActionRunResult wheelResult = RunAction(wheelFlow);
+        Check(wheelResult.Ok, "滚轮 + Enter 完成拾取：" + wheelResult.Error);
+        Check(Text(wheelResult.Variables, "wheelLocator").Contains("同意"),
+            "滚轮向上选中父元素（实际 " + Text(wheelResult.Variables, "wheelLocator") + "）");
+        Check(Num(wheelResult.Variables, "wheelMatches") == 1,
+            "父元素定位器匹配 1 个（实际 " + Num(wheelResult.Variables, "wheelMatches") + "）");
+
+        // 拾取器：Esc 取消 → 失败性质 precondition，字段不写。
+        var escFlow = new ActionProgram { Name = "browser-smoke-pick-esc" };
+        Step openEsc = Add(escFlow, "browser.open");
+        openEsc.In["url"] = StepArg.FromText(url);
+        openEsc.In["newTab"] = StepArg.FromBool(true);
+
+        Step scheduleEsc = Add(escFlow, "browser.script");
+        scheduleEsc.In["code"] = StepArg.FromText(
+            "(() => { setTimeout(() => document.dispatchEvent(new KeyboardEvent('keydown', "
+            + "{ key: 'Escape', bubbles: true, cancelable: true })), 700); return 'scheduled'; })()");
+
+        Step pickEsc = Add(escFlow, "browser.pick");
+        pickEsc.In["timeoutMs"] = StepArg.FromNumber(8000);
+        pickEsc.Out["locator"] = "escLocator";
+
+        ActionRunResult escResult = RunAction(escFlow);
+        Check(escResult.Error != null, "Esc 取消拾取（不是悄悄成功）");
+        Check(escResult.ErrorKind == ActionErrorKind.precondition,
+            "取消的失败性质是 precondition（实际 " + escResult.ErrorKind + "：" + escResult.Error + "）");
+        Check((escResult.Error ?? "").Contains("取消"), "取消的提示可诊断：" + escResult.Error);
+
+        // 拾取器：右键预选（useLastContext）从右键元素开始，Enter 确认。
+        var contextFlow = new ActionProgram { Name = "browser-smoke-pick-context" };
+        Step openContext = Add(contextFlow, "browser.open");
+        openContext.In["url"] = StepArg.FromText(url);
+        openContext.In["newTab"] = StepArg.FromBool(true);
+
+        Step scheduleContext = Add(contextFlow, "browser.script");
+        scheduleContext.In["code"] = StepArg.FromText("""
+            (() => {
+              document.getElementById('btn').dispatchEvent(
+                new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+              setTimeout(() => document.dispatchEvent(new KeyboardEvent('keydown',
+                { key: 'Enter', bubbles: true, cancelable: true })), 700);
+              return 'scheduled';
+            })()
+            """);
+
+        ActionRunResult contextResult = RunAction(contextFlow);
+        Check(contextResult.Ok, "右键预选前的准备步骤成功：" + contextResult.Error);
+
+        BrowserBridge contextBridge = BrowserSessions.Require(null, 5000);
+        JsonNode? contextPick = contextBridge.Call("element.pick", new JsonObject
+        {
+            ["timeoutMs"] = 8000,
+            ["useLastContext"] = true,
+            ["hierarchy"] = true,
+        }, 9000, CancellationToken.None);
+        string contextLocator = contextPick?["locator"]?.GetValue<string>() ?? "";
+        Check(contextLocator.Contains("btn"), "右键预选从右键元素开始（实际 " + contextLocator + "）");
     }
 
     private static ActionRunResult RunAction(ActionProgram action) =>
