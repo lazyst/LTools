@@ -39,7 +39,7 @@ browser-extension/（MV3，随包，用户本地加载）
 - `extension/`：随包扩展的副本（安装器写入，用户加载这个目录）。
 - `native-host/`：每个浏览器一份 Native Host manifest，注册表指向它。
 - `hosts/`：发现文件（pid / 管道 / token / 浏览器 / profile / 版本 / 启动时间）。
-- `temp/`：后续截图 / 下载等临时产物。
+- `temp/`：网页截图 / 下载等临时产物；截图默认存 `browser/shots/`。
 
 整个 `browser/` 可删除重建，不进备份、不进仓库。
 
@@ -171,9 +171,11 @@ css=.row >> nth=2  # 第 2 个，从 1 开始
 
 `Features/Browser/BrowserInstaller`：
 
-1. 从 `LTools.exe` 旁边的 `browser-extension/`（开发时回退到仓库根）复制到 `browser/extension/`。
-2. 在 `browser/native-host/` 写 `chrome/edge/brave/vivaldi/chromium.json`，
-   `path` 指向同目录的 `LTools.BrowserHost.exe`，`allowed_origins` 只允许固定扩展 ID。
+1. 从 `LTools.exe` 旁边的 `browser-extension/`（开发时回退到仓库根）复制到 `browser/extension/`；
+   同时生成 Firefox 副本 `browser/extension-firefox/`（`background.scripts` + gecko id）。
+2. 在 `browser/native-host/` 写 `chrome/edge/brave/vivaldi/chromium.json`（`allowed_origins`）与
+   `firefox.json`（`allowed_extensions`）；`path` 指向同目录的 `LTools.BrowserHost.exe`，
+   Chrome 系只允许固定扩展 ID。
 3. 在 `HKCU\Software\<浏览器>\NativeMessagingHosts\com.lazyst.ltools.browser` 写 manifest 路径——
    **不需要管理员**。
 4. 在 `LTools.BrowserHost.exe` 同目录写 `browser-host.json`（`dataRoot`），Host 启动时据此找数据根。
@@ -207,7 +209,7 @@ css=.row >> nth=2  # 第 2 个，从 1 开始
 | 字段 | 默认 | 含义 |
 | --- | --- | --- |
 | `Enabled` | `false` | 是否允许动作控制浏览器 |
-| `DefaultBrowser` | `auto` | `auto` / `chrome` / `edge` / `brave` / `vivaldi` / `chromium` |
+| `DefaultBrowser` | `auto` | `auto` / `chrome` / `edge` / `brave` / `vivaldi` / `chromium` / `firefox` |
 | `DefaultTimeoutMs` | `5000` | 元素等待的默认超时 |
 | `KeepBrowserOpen` | `true` | 动作结束后是否保留连接 |
 | `AllowedHosts` | `*` | 站点白名单（后续在扩展侧过滤） |
