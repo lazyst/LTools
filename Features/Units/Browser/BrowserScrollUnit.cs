@@ -48,6 +48,7 @@ public sealed class BrowserScrollUnit : IStepUnit
         string rawLocator = args.Text("locator").Trim();
         string to = (args.Text("to").Trim().Length == 0 ? "center" : args.Text("to").Trim())
             .ToLowerInvariant();
+        if (rawLocator.Length == 0 && to == "center") to = "top";
         if (to is not ("top" or "center" or "bottom"))
             throw ActionErrors.Precondition("滚到只支持 top / center / bottom");
 

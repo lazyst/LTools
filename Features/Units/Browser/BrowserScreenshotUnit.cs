@@ -70,7 +70,10 @@ public sealed class BrowserScreenshotUnit : IStepUnit
         if (Array.IndexOf(Targets, target) < 0)
             throw ActionErrors.Precondition("截图方式只支持 visible / element / full");
 
-        string format = args.Text("format").Trim().ToLowerInvariant() == "jpeg" ? "jpeg" : "png";
+        string format = args.Text("format").Trim().ToLowerInvariant();
+        if (format.Length == 0) format = "png";
+        if (Array.IndexOf(Formats, format) < 0)
+            throw ActionErrors.Precondition("截图格式只支持 png / jpeg");
         int quality = Math.Clamp((int)Math.Round(args.Number("quality")), 1, 100);
         int timeout = BrowserUnitHelpers.Timeout(args, 15000);
 
@@ -127,12 +130,25 @@ public sealed class BrowserScreenshotUnit : IStepUnit
             ["to"] = "center",
         }, timeout, 150, ctx, locator);
 
+        // 滚动后等一帧，避免平滑滚动 / 懒加载还没稳定就取 rect。
+        if (!ctx.Wait(100)) throw new ActionAbortedException("已停止", userCancelled: true);
+
         JsonNode? found = BrowserUnitHelpers.CallWithWait(bridge, "element.find", new JsonObject
         {
             ["locator"] = locator.ToString(),
         }, timeout, 150, ctx, locator);
 
         JsonNode? rect = found?["rect"];
+        if (!BrowserUnitHelpers.Bool(found, "found"))
+            throw ActionErrors.Precondition("没有找到要截图的元素");
+        if (!BrowserUnitHelpers.Bool(found, "visible"))
+            throw ActionErrors.Precondition("元素不可见，无法截图");
+
+        double cssWidth = BrowserUnitHelpers.Number(rect, "width");
+        double cssHeight = BrowserUnitHelpers.Number(rect, "height");
+        if (cssWidth <= 0 || cssHeight <= 0)
+            throw ActionErrors.Precondition("元素尺寸为 0，无法截图");
+
         JsonNode? metrics = BrowserUnitHelpers.Call(
             bridge, "page.metrics", new JsonObject(), 15_000, ctx.Token);
         double dpr = BrowserUnitHelpers.Number(metrics, "dpr");
@@ -141,20 +157,24 @@ public sealed class BrowserScreenshotUnit : IStepUnit
         string data = BrowserUnitHelpers.Text(
             BrowserUnitHelpers.Call(bridge, "page.capture", capture, 30_000, ctx.Token), "data");
         Mat full = Decode(data);
+        try
+        {
+            int x = (int)Math.Round(BrowserUnitHelpers.Number(rect, "x") * dpr);
+            int y = (int)Math.Round(BrowserUnitHelpers.Number(rect, "y") * dpr);
+            int width = (int)Math.Round(cssWidth * dpr);
+            int height = (int)Math.Round(cssHeight * dpr);
 
-        int x = (int)Math.Round(BrowserUnitHelpers.Number(rect, "x") * dpr);
-        int y = (int)Math.Round(BrowserUnitHelpers.Number(rect, "y") * dpr);
-        int width = (int)Math.Round(BrowserUnitHelpers.Number(rect, "width") * dpr);
-        int height = (int)Math.Round(BrowserUnitHelpers.Number(rect, "height") * dpr);
+            x = Math.Clamp(x, 0, Math.Max(0, full.Width - 1));
+            y = Math.Clamp(y, 0, Math.Max(0, full.Height - 1));
+            width = Math.Clamp(width, 1, full.Width - x);
+            height = Math.Clamp(height, 1, full.Height - y);
 
-        x = Math.Clamp(x, 0, Math.Max(0, full.Width - 1));
-        y = Math.Clamp(y, 0, Math.Max(0, full.Height - 1));
-        width = Math.Clamp(width, 1, full.Width - x);
-        height = Math.Clamp(height, 1, full.Height - y);
-
-        var cropped = new Mat(full, new Rect(x, y, width, height)).Clone();
-        full.Dispose();
-        return cropped;
+            return new Mat(full, new Rect(x, y, width, height)).Clone();
+        }
+        finally
+        {
+            full.Dispose();
+        }
     }
 
     private static Mat CaptureFull(StepContext ctx, BrowserBridge bridge, JsonObject capture, int timeout)
@@ -175,6 +195,7 @@ public sealed class BrowserScreenshotUnit : IStepUnit
         {
             for (int y = 0; y < scrollHeight; y += viewport)
             {
+                ctx.EnterIteration();
                 // captureVisibleTab 限 2 次/秒：每次截图前先歇一下，包含上一张视口 / 元素截图。
                 if (!ctx.Wait(1000))
                     throw new ActionAbortedException("已停止", userCancelled: true);
@@ -199,6 +220,11 @@ public sealed class BrowserScreenshotUnit : IStepUnit
                     using var slice = new Mat(frame, new Rect(0, offset, frame.Width, take));
                     if (stitched == null)
                     {
+                        long totalPixels = (long)frame.Width *
+                            (long)Math.Ceiling(scrollHeight * dpr);
+                        if (totalPixels > 100_000_000)
+                            throw ActionErrors.Precondition(
+                                $"整页截图约 {totalPixels / 1_000_000} 百万像素，超过 1 亿上限；请改用视口 / 元素截图");
                         stitched = slice.Clone();
                     }
                     else
@@ -232,6 +258,11 @@ public sealed class BrowserScreenshotUnit : IStepUnit
 
             return stitched;
         }
+        catch
+        {
+            stitched?.Dispose();
+            throw;
+        }
         finally
         {
             try
@@ -250,7 +281,10 @@ public sealed class BrowserScreenshotUnit : IStepUnit
     {
         if (string.IsNullOrWhiteSpace(base64))
             throw ActionErrors.Precondition("截图没有返回数据");
-        byte[] bytes = Convert.FromBase64String(base64);
+        byte[] bytes;
+        try { bytes = Convert.FromBase64String(base64); }
+        catch (FormatException ex) { throw ActionErrors.Precondition("截图数据不是合法 base64", ex); }
+
         Mat image = Cv2.ImDecode(bytes, ImreadModes.Color);
         if (image.Empty())
         {
@@ -269,7 +303,17 @@ public sealed class BrowserScreenshotUnit : IStepUnit
 
         string text = (requested ?? "").Trim();
         if (text.Length == 0) return Path.Combine(dir, defaultName);
-        if (!Path.HasExtension(text)) return Path.Combine(Path.GetFullPath(text), defaultName);
+        // 末尾带分隔符 / 已存在目录 / 没有扩展名：按目录处理，先建出来。
+        bool isDirectory = text.EndsWith(Path.DirectorySeparatorChar) ||
+                           text.EndsWith(Path.AltDirectorySeparatorChar) ||
+                           Directory.Exists(text) ||
+                           !Path.HasExtension(text);
+        if (isDirectory)
+        {
+            string directory = Path.GetFullPath(text);
+            Directory.CreateDirectory(directory);
+            return Path.Combine(directory, defaultName);
+        }
 
         string full = Path.GetFullPath(text);
         string? parent = Path.GetDirectoryName(full);
@@ -279,9 +323,17 @@ public sealed class BrowserScreenshotUnit : IStepUnit
 
     private static void Save(string path, Mat image, string format, int quality)
     {
-        bool ok = format == "jpeg"
-            ? Cv2.ImWrite(path, image, new ImageEncodingParam(ImwriteFlags.JpegQuality, quality))
-            : Cv2.ImWrite(path, image);
+        bool ok;
+        try
+        {
+            ok = format == "jpeg"
+                ? Cv2.ImWrite(path, image, new ImageEncodingParam(ImwriteFlags.JpegQuality, quality))
+                : Cv2.ImWrite(path, image);
+        }
+        catch (OpenCVException ex)
+        {
+            throw ActionErrors.Precondition("截图写入失败：" + path + "（" + ex.Message + "）", ex);
+        }
         if (!ok) throw ActionErrors.Precondition("截图写入失败：" + path);
     }
 }

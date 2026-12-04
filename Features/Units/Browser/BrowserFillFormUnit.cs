@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using LTools.Core;
 using LTools.Core.Actions;
 using LTools.Features.Browser;
 
@@ -52,9 +53,9 @@ public sealed class BrowserFillFormUnit : IStepUnit
         var parameters = new JsonObject { ["fields"] = fields.DeepClone() };
 
         BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, timeout);
-        JsonNode? result = BrowserUnitHelpers.Call(
-            bridge, "element.fillForm", parameters, timeout <= 0 ? 60_000 : Math.Max(timeout, 30_000),
-            ctx.Token);
+        JsonNode? result = BrowserUnitHelpers.CallGated(
+            bridge, InputKind.Text, "element.fillForm", parameters,
+            timeout <= 0 ? 60_000 : Math.Max(timeout, 30_000), ctx.Token);
 
         int count = (int)BrowserUnitHelpers.Number(result, "count");
         ctx.SetOutput("filled", BrowserUnitHelpers.JsonValue(result?["filled"], Value.FromList()));
@@ -63,9 +64,14 @@ public sealed class BrowserFillFormUnit : IStepUnit
 
         if (count == 0)
         {
-            string detail = result?["missing"] is JsonArray { Count: > 0 } missing
-                ? missing[0]?["error"]?.GetValue<string>() ?? "没有匹配到字段"
-                : "没有匹配到字段";
+            string detail = "没有匹配到字段";
+            if (result?["missing"] is JsonArray { Count: > 0 } missing)
+            {
+                JsonNode? first = missing[0];
+                detail = first is JsonObject item
+                    ? item["error"]?.GetValue<string>() ?? detail
+                    : first?.GetValue<string>() ?? detail;
+            }
             throw ActionErrors.Precondition("表单一个字段都没填上：" + detail);
         }
     }

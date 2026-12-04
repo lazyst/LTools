@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using LTools.Core;
 using LTools.Core.Actions;
 using LTools.Features.Browser;
 
@@ -52,10 +53,11 @@ public sealed class BrowserPressUnit : IStepUnit
 
         BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, timeout);
         JsonNode? result = locator == null
-            ? BrowserUnitHelpers.Call(bridge, "element.press", parameters,
+            ? BrowserUnitHelpers.CallGated(bridge, InputKind.Keyboard, "element.press", parameters,
                 timeout <= 0 ? 15_000 : timeout, ctx.Token)
             : BrowserUnitHelpers.CallWithWait(
-                bridge, "element.press", parameters, timeout, interval, ctx, locator);
+                bridge, "element.press", parameters, timeout, interval, ctx, locator,
+                gate: InputKind.Keyboard);
 
         ctx.SetOutput("key", Value.FromText(BrowserUnitHelpers.Text(result, "key")));
         ctx.SetOutput("tag", Value.FromText(BrowserUnitHelpers.Text(result, "tag")));

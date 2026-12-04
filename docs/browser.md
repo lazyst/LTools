@@ -39,7 +39,7 @@ browser-extension/（MV3，随包，用户本地加载）
 - `extension/`：随包扩展的副本（安装器写入，用户加载这个目录）。
 - `native-host/`：每个浏览器一份 Native Host manifest，注册表指向它。
 - `hosts/`：发现文件（pid / 管道 / token / 浏览器 / profile / 版本 / 启动时间）。
-- `temp/`：网页截图 / 下载等临时产物；截图默认存 `browser/shots/`。
+- `shots/`：`browser.screenshot` 的默认输出目录。
 
 整个 `browser/` 可删除重建，不进备份、不进仓库。
 
@@ -55,14 +55,15 @@ browser-extension/（MV3，随包，用户本地加载）
 - `content.js`：页面代理。定位、点击、填写、取值。操作同步返回，长等待由 LTools 侧轮询。
 - `popup.html/js`：显示连接状态，给用户确认扩展活着。
 
-命令面（`background.js` 的 `dispatch`）：`ping`、`tabs.list/create/newWindow/activate/close/info`、
+命令面（`background.js` 的 `dispatch`）：`ping`、`cancel`、`tabs.list/create/newWindow/activate/close/info`、
 `page.navigate/reload/back/forward/info/capture/metrics/scrollTo`、`script.execute`、
-`cookies.get/set/delete`、`downloads.click`、`network.list/wait`、
-`element.find/click/type/press/hover/select/check/focus/scroll/getText/getHtml/getAttribute/getValue/getCount/upload/extractList/fillForm/pick/selector`。
+`cookies.get/set/delete`、`downloads.click/get`、`network.list/wait`、
+`element.find/click/type/press/hover/select/check/focus/scroll/getText/getHtml/getAttribute/getValue/getCount/upload/uploadBegin/uploadChunk/uploadEnd/uploadAbort/extractList/fillForm/pick/cancel/selector`。
 
 约束：
 
-- 不在扩展里做长阻塞（service worker 会被回收）；等待 / 轮询一律在 LTools 侧，`ctx.Wait` 保证停止热键能打断。
+- 元素等待、网络响应、下载完成都在 LTools 侧轮询（`ctx.Wait`），停止热键能打断；
+  页面加载等待由扩展最多等 15 秒，不在这里做长任务。
 - `script.execute` 用 `chrome.scripting.executeScript` + `new Function`；`MAIN` 世界受页面 CSP 限制，
   CSP 拒绝时按 `precondition` 明确报错。默认 `MAIN`，可切 `ISOLATED`。
 - 元素操作走 `content.js`；`chrome://`、扩展页、未授权页面注入失败时按 `precondition` 报错，不猜。
@@ -134,7 +135,7 @@ css=.row >> nth=2  # 第 2 个，从 1 开始
 
 - `session` 留空 = 当前连接；没有就按设置里的默认浏览器从发现文件里挑一个。
   会话按管道名区分，浏览器重启 / 换 profile 不会串。
-- `timeoutMs`：`0` = 设置里的默认值，`-1` = 一直等到找到（按停止热键结束），正数 = 毫秒。
+- `timeoutMs`：`0` = 用单元默认值（元素类用设置里的默认超时），`-1` = 一直等（按停止热键结束），正数 = 毫秒。
   单次命令本身另有 15 秒上限；整体等待在单元里循环，按 `ctx.Wait` 走。
 - 点击 / 取值是命中类：找不到就是这一步失败；等待类超时的 `done` 语义由具体的等待单元决定。
 - 只有 `browser.open` 会切页面；后续元素命令默认当前活动标签。
@@ -157,9 +158,10 @@ css=.row >> nth=2  # 第 2 个，从 1 开始
 - 截图：`visible` 用 `tabs.captureVisibleTab`；`element` 滚动到视口后按 DPR 裁剪；
   `full` 逐屏滚动拼接，浏览器限制 2 次/秒，所以每帧之间等 1 秒，最多 20000 CSS 像素高。
   图存数据根 `browser/shots/`（或参数指定的文件 / 目录）。
-- 上传：把文件读成 base64 写进 `<input type=file>` 的 `DataTransfer` 再派发 `change`；
-  不需要调试端口，但单次总量限制 48 MB（Native Messaging 单帧 64 MB）。
-- 下载：点击元素前先监听 `downloads.onCreated`，完成后回浏览器落盘路径与字节数。
+- 上传：分片发送（每片 512 KB，规避 Native Messaging host→扩展 1 MB 单帧上限），
+  内容脚本按 `uploadId` 攒起来，最后一次性构造 `DataTransfer` 并派发 `change`；
+  不需要调试端口，单次总量限制 48 MB。
+- 下载：点击后扩展只等「下载开始」，完成状态由 LTools 侧轮询 `downloads.get`，停止热键能打断。
 - Cookie：`url` 留空用当前活动标签；值按原样输出，不会写日志。
 - 列表：`fields` 是 JSON 对象，键 = 输出字段，值 = 相对选择器；`a@href` 读属性，空字符串读元素文本。
 - 表单：`fields` 是 JSON 对象，键 = 选择器，值 = 内容；自动识别输入框 / 下拉 / 复选框，
@@ -198,9 +200,10 @@ css=.row >> nth=2  # 第 2 个，从 1 开始
   Firefox 里用 `about:debugging#/runtime/this-firefox` 临时加载（或自行签名打包）。
 - 多 Profile：扩展从 `identity.getProfileUserInfo` 取邮箱，只把哈希前缀写进握手（不落邮箱），
   发现文件的 `profile` 因此能区分同一浏览器的不同 Profile；`browser.attach` 可以按 `profile` 选。
+  Firefox 没有这个 Chrome API，所有 Profile 都报 `default`（只支持单 Profile）。
 - 右键菜单：「LTools：复制元素定位器」。右键任意元素 → 点菜单，扩展生成稳定定位器，
   复制到剪贴板并写入 `chrome.storage.local`；popup 里能看到上次的定位器，剪贴板被拒时可手动复制。
-- 浏览器名由 UA 判断（Firefox / Edg / Brave / Vivaldi / OPR），Host 写进发现文件，LTools 按名字挑会话。
+- 浏览器名由 UA + `navigator.brave` 判断（Firefox / Edg / Brave / Vivaldi / OPR），Host 写进发现文件，LTools 按名字挑会话。
 
 ## 8. 配置
 
@@ -211,8 +214,8 @@ css=.row >> nth=2  # 第 2 个，从 1 开始
 | `Enabled` | `false` | 是否允许动作控制浏览器 |
 | `DefaultBrowser` | `auto` | `auto` / `chrome` / `edge` / `brave` / `vivaldi` / `chromium` / `firefox` |
 | `DefaultTimeoutMs` | `5000` | 元素等待的默认超时 |
-| `KeepBrowserOpen` | `true` | 动作结束后是否保留连接 |
-| `AllowedHosts` | `*` | 站点白名单（后续在扩展侧过滤） |
+| `KeepBrowserOpen` | `true` | 预留；当前连接保持到 LTools 退出 |
+| `AllowedHosts` | `*` | 预留；扩展侧站点白名单过滤尚未实现 |
 
 ## 9. 测试
 

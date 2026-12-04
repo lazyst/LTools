@@ -42,11 +42,11 @@ public sealed class BrowserOpenUnit : IStepUnit
         if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) ||
             uri.Scheme is not ("http" or "https" or "file" or "about"))
         {
-            throw ActionErrors.Precondition($"网址要写成完整的 http(s)://…（当前：{url}）");
+            throw ActionErrors.Precondition($"网址要写成完整的 http(s)://、file: 或 about:（当前：{url}）");
         }
 
         int timeout = BrowserUnitHelpers.Timeout(args, 15000);
-        int requestTimeout = timeout <= 0 ? 15000 : timeout;
+        int requestTimeout = timeout < 0 ? Timeouts.MaxMs : timeout <= 0 ? 15000 : timeout;
         bool newTab = args.Bool("newTab");
         bool waitLoad = args.Bool("waitLoad");
 

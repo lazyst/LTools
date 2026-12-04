@@ -42,7 +42,8 @@ public sealed class BrowserHoverUnit : IStepUnit
         var parameters = new JsonObject { ["locator"] = locator.ToString() };
         BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, timeout);
         JsonNode? result = BrowserUnitHelpers.CallWithWait(
-            bridge, "element.hover", parameters, timeout, interval, ctx, locator);
+            bridge, "element.hover", parameters, timeout, interval, ctx, locator,
+            gate: InputKind.Mouse);
 
         JsonNode? rect = result?["rect"];
         ctx.SetOutput("found", Value.FromBool(true));

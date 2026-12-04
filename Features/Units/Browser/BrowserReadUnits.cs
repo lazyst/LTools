@@ -41,7 +41,7 @@ public sealed class BrowserGetAttributeUnit : IStepUnit
         string attribute = args.Text("attribute").Trim();
         if (attribute.Length == 0) throw ActionErrors.Precondition("属性名为空");
 
-        int timeout = BrowserUnitHelpers.Timeout(args, 5000);
+        int timeout = BrowserUnitHelpers.Timeout(args, AppState.Browser.DefaultTimeoutMs);
         int interval = Math.Clamp((int)Math.Round(args.Number("intervalMs")), 50, 5_000);
 
         var parameters = new JsonObject
@@ -127,7 +127,7 @@ public sealed class BrowserGetCountUnit : IStepUnit
     public void Execute(StepContext ctx, StepArgs args)
     {
         BrowserLocator locator = BrowserLocator.Parse(args.Text("locator"));
-        int timeout = BrowserUnitHelpers.Timeout(args, 5000);
+        int timeout = BrowserUnitHelpers.Timeout(args, AppState.Browser.DefaultTimeoutMs);
 
         var parameters = new JsonObject { ["locator"] = locator.ToString() };
         BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, timeout);
@@ -177,7 +177,7 @@ public sealed class BrowserGetHtmlUnit : IStepUnit
     public void Execute(StepContext ctx, StepArgs args)
     {
         string rawLocator = args.Text("locator").Trim();
-        int timeout = BrowserUnitHelpers.Timeout(args, 5000);
+        int timeout = BrowserUnitHelpers.Timeout(args, AppState.Browser.DefaultTimeoutMs);
         int interval = Math.Clamp((int)Math.Round(args.Number("intervalMs")), 50, 5_000);
         int maxChars = Math.Clamp((int)Math.Round(args.Number("maxChars")), 100, 4_000_000);
 

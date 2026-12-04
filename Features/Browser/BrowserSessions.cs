@@ -28,6 +28,7 @@ internal static class BrowserSessions
     {
         lock (Gate)
         {
+            PruneDeadLocked();
             if (Open.TryGetValue(host.Pipe, out BrowserBridge? existing))
             {
                 if (existing.IsAlive)
@@ -44,6 +45,19 @@ internal static class BrowserSessions
             Open[host.Pipe] = bridge;
             _current = bridge;
             return bridge;
+        }
+    }
+
+    /// <summary>清掉已经断开的 bridge：Host 重启后管道名会变，旧条目否则会一直留着。</summary>
+    private static void PruneDeadLocked()
+    {
+        foreach (string key in Open.Keys)
+        {
+            if (Open.TryGetValue(key, out BrowserBridge? bridge) && !bridge.IsAlive)
+            {
+                Open.TryRemove(key, out _);
+                bridge.Dispose();
+            }
         }
     }
 
@@ -70,6 +84,7 @@ internal static class BrowserSessions
         BrowserBridge? current = _current;
         if (current != null && current.IsAlive) return current;
 
+        lock (Gate) PruneDeadLocked();
         BrowserHostInfo? host = BrowserHostRegistry.Pick(AppState.Browser.DefaultBrowser, HostsDirOverride);
         if (host == null)
         {
@@ -81,16 +96,35 @@ internal static class BrowserSessions
     }
 
     /// <summary>断开一个会话；<paramref name="session"/> 为空时断开当前会话。</summary>
+    /// <remarks><c>session</c> 可以是管道名、浏览器名或 pid（与 <see cref="Require"/> 的解析一致）。</remarks>
     public static bool Detach(string? session)
     {
         lock (Gate)
         {
-            BrowserBridge? target;
+            BrowserBridge? target = null;
             if (!string.IsNullOrWhiteSpace(session))
             {
                 string key = session.Trim();
-                if (!Open.TryGetValue(key, out target)) return false;
-                Open.TryRemove(key, out _);
+                if (Open.TryGetValue(key, out target))
+                {
+                    Open.TryRemove(key, out _);
+                }
+                else
+                {
+                    foreach (KeyValuePair<string, BrowserBridge> pair in Open)
+                    {
+                        BrowserHostInfo host = pair.Value.Host;
+                        if (string.Equals(host.Browser, key, StringComparison.OrdinalIgnoreCase) ||
+                            host.Pid.ToString() == key)
+                        {
+                            target = pair.Value;
+                            Open.TryRemove(pair.Key, out _);
+                            break;
+                        }
+                    }
+                }
+
+                if (target == null) return false;
             }
             else
             {

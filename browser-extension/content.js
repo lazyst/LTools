@@ -78,6 +78,11 @@
   }
 
   function implicitRole(el) {
+    // 显式 role 优先：组件库常用 <input role="combobox"> / <a role="button">，
+    // 先看隐式标签会让 role= 定位不到它们。
+    const explicit = el.getAttribute && el.getAttribute("role");
+    if (explicit && explicit.trim()) return explicit.trim().toLowerCase();
+
     const tag = el.tagName ? el.tagName.toLowerCase() : "";
     if (tag === "button") return "button";
     if (tag === "a" && el.hasAttribute("href")) return "link";
@@ -202,7 +207,10 @@
       PageDown: { code: "PageDown", keyCode: 34 },
     };
 
-    if (named[key]) return { key: key === "Esc" ? "Escape" : key, ...named[key] };
+    if (named[key]) return { key: key === "Esc" ? "Escape" : (key === "Space" ? " " : key), ...named[key] };
+    if (/^F([1-9]|1[0-2])$/i.test(key)) {
+      return { key: key.toUpperCase(), code: key.toUpperCase(), keyCode: 111 + Number(key.slice(1)) };
+    }
     if (key.length === 1) {
       const upper = key.toUpperCase();
       const code = /^[a-z]$/i.test(key)
@@ -210,7 +218,18 @@
         : (/^[0-9]$/.test(key) ? "Digit" + key : key);
       return { key, code, keyCode: upper.charCodeAt(0) };
     }
-    return { key, code: key, keyCode: 0 };
+    return fail("precondition", "不认识的按键：" + key);
+  }
+
+  // KeyboardEventInit 不认 keyCode / which：老代码靠它们判断 Enter 时会拿到 0。
+  function makeKeyEvent(type, init) {
+    const event = new KeyboardEvent(type, init);
+    for (const prop of ["keyCode", "which"]) {
+      try {
+        Object.defineProperty(event, prop, { configurable: true, get: () => init[prop] });
+      } catch { /* 只读属性 */ }
+    }
+    return event;
   }
 
   function focusableNext(el, backwards) {
@@ -218,8 +237,13 @@
     const nodes = Array.from(scope.querySelectorAll(
       'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])'
     )).filter((node) => !node.disabled && isVisible(node));
+    if (!nodes.length) return null;
+    // 焦点在 body / documentElement 时 Tab 应该进第一个（Shift+Tab 进最后一个）。
+    if (!el || el === document.body || el === document.documentElement) {
+      return nodes[backwards ? nodes.length - 1 : 0];
+    }
     const index = nodes.indexOf(el);
-    if (index < 0 || nodes.length === 0) return null;
+    if (index < 0) return nodes[backwards ? nodes.length - 1 : 0];
     const next = (index + (backwards ? nodes.length - 1 : 1)) % nodes.length;
     return nodes[next];
   }
@@ -234,7 +258,8 @@
       id: el.id || "",
       className: typeof el.className === "string" ? el.className : "",
       text: (el.innerText || el.textContent || "").slice(0, 500),
-      value: el.value === undefined ? "" : String(el.value),
+      value: el.value !== undefined ? String(el.value)
+        : (el.isContentEditable ? String(el.textContent || "") : ""),
       checked: el.checked === undefined ? null : Boolean(el.checked),
       disabled: Boolean(el.disabled) || el.getAttribute("aria-disabled") === "true",
       visible: isVisible(el),
@@ -247,13 +272,17 @@
     };
   }
 
+  function wantedIndex(locator, total) {
+    const wanted = Number(locator.index || 1);
+    if (!Number.isFinite(wanted) || wanted < 1) fail("precondition", "index 必须从 1 开始");
+    if (wanted > total) fail("notfound", "只找到 " + total + " 个元素，取不到第 " + wanted + " 个");
+    return wanted;
+  }
+
   function pick(locator, index) {
     const all = findAll(locator);
     if (!all.length) fail("notfound", "没有找到元素：" + locator.by + "=" + locator.value);
-    const wanted = index || locator.index || 1;
-    if (wanted > all.length) {
-      fail("notfound", "只找到 " + all.length + " 个元素，取不到第 " + wanted + " 个");
-    }
+    const wanted = wantedIndex({ index: index || locator.index }, all.length);
     return { el: all[wanted - 1], count: all.length, index: wanted };
   }
 
@@ -270,7 +299,7 @@
       fail("precondition", "选择器匹配了 " + all.length + " 个元素，要求唯一");
     }
 
-    const index = Math.min(Math.max(1, locator.index || 1), all.length);
+    const index = wantedIndex(locator, all.length);
     return describe(all[index - 1], all.length, index);
   }
 
@@ -281,7 +310,39 @@
     if (el.disabled || el.getAttribute("aria-disabled") === "true") {
       fail("notfound", "元素被禁用，不能点击");
     }
+    if (!isVisible(el)) fail("notfound", "元素不可见，不能点击");
+
     el.scrollIntoView({ block: "center", inline: "center" });
+    const rect = el.getBoundingClientRect();
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+    // 视口内的点做遮挡检查；元素在视口外（滚动失败）时 elementFromPoint 返回 null，不据此误判。
+    const hit = x >= 0 && y >= 0 && x <= innerWidth && y <= innerHeight
+      ? document.elementFromPoint(x, y)
+      : null;
+    if (hit && hit !== el && !el.contains(hit) && !hit.contains(el)) {
+      fail("notfound", "元素被其他元素遮挡，不能点击：" + (hit.tagName || "").toLowerCase());
+    }
+
+    // 只派发 click 会让监听 pointer/mouse down/up 的菜单、画布、拖拽控件无反应。
+    // 这里补齐原生点击序列（不重复派发 click，交给 el.click()）。
+    const init = {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      view: window,
+      clientX: x,
+      clientY: y,
+      button: 0,
+    };
+    const pointer = (type) => {
+      try { el.dispatchEvent(new PointerEvent(type, { ...init, pointerId: 1, pointerType: "mouse", isPrimary: true })); }
+      catch { /* 老浏览器没有 PointerEvent */ }
+    };
+    pointer("pointerdown");
+    el.dispatchEvent(new MouseEvent("mousedown", init));
+    pointer("pointerup");
+    el.dispatchEvent(new MouseEvent("mouseup", init));
     el.click();
     return describe(el, picked.count, picked.index);
   }
@@ -295,6 +356,13 @@
 
     el.scrollIntoView({ block: "center", inline: "center" });
     el.focus();
+
+    if (el instanceof HTMLSelectElement) {
+      fail("precondition", "下拉框请用 browser.select，不要用 browser.type");
+    }
+    if (el instanceof HTMLInputElement && (el.type || "").toLowerCase() === "file") {
+      fail("precondition", "文件输入框请用 browser.upload");
+    }
 
     if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
       const proto = el instanceof HTMLTextAreaElement
@@ -342,11 +410,11 @@
       metaKey: parsed.meta,
     };
 
-    const down = new KeyboardEvent("keydown", init);
+    const down = makeKeyEvent("keydown", init);
     el.dispatchEvent(down);
 
     const printable = info.key.length === 1 && !parsed.ctrl && !parsed.meta && !parsed.alt;
-    if (printable) el.dispatchEvent(new KeyboardEvent("keypress", init));
+    if (printable) el.dispatchEvent(makeKeyEvent("keypress", init));
 
     if (!down.defaultPrevented) {
       const active = el;
@@ -355,7 +423,7 @@
 
       if ((parsed.ctrl || parsed.meta) && lower === "a" && isField) {
         active.select();
-      } else if (info.key === "Tab" && active !== document.body) {
+      } else if (info.key === "Tab") {
         const next = focusableNext(active, parsed.shift);
         if (next) next.focus();
       } else if (info.key === "Escape") {
@@ -365,7 +433,7 @@
       }
     }
 
-    el.dispatchEvent(new KeyboardEvent("keyup", init));
+    el.dispatchEvent(makeKeyEvent("keyup", init));
     return {
       key: info.key,
       tag: el.tagName ? el.tagName.toLowerCase() : "",
@@ -400,14 +468,16 @@
       options.find((item) => (item.text || "").trim().includes(wanted));
 
     if (!option) fail("notfound", "下拉里没有：" + wanted);
-    el.value = option.value;
+    // 多选下拉不能直接写 value：那会清掉其它已选项。
+    if (el.multiple) option.selected = true;
+    else el.value = option.value;
     el.dispatchEvent(new Event("input", { bubbles: true }));
     el.dispatchEvent(new Event("change", { bubbles: true }));
 
     return {
       found: true,
       count: picked.count,
-      value: el.value,
+      value: option.value,
       text: (option.text || "").trim(),
       index: option.index,
     };
@@ -582,6 +652,107 @@
     };
   }
 
+  // 分片上传：Native Messaging 的 host→扩展方向单帧只有 1 MB，
+  // 大文件必须由 LTools 分片发、这里按 uploadId 攒起来，最后一次性构造 File。
+  const uploads = new Map();
+
+  function pruneUploads() {
+    const cutoff = Date.now() - 5 * 60 * 1000;
+    for (const [id, state] of uploads) {
+      if (state.at < cutoff) uploads.delete(id);
+    }
+  }
+
+  function uploadBegin(params) {
+    pruneUploads();
+    const uploadId = String(params.uploadId || "").trim();
+    if (!uploadId) fail("precondition", "上传会话 id 为空");
+    const locator = parseLocator(params.locator);
+    const picked = pick(locator);
+    if (!(picked.el instanceof HTMLInputElement) || (picked.el.type || "").toLowerCase() !== "file") {
+      fail("precondition", "元素不是文件输入框");
+    }
+    const files = Array.isArray(params.files) ? params.files : [];
+    if (!files.length) fail("precondition", "没有要上传的文件");
+
+    uploads.set(uploadId, {
+      locator,
+      files: files.map((file) => ({
+        name: String(file.name || "file"),
+        type: String(file.type || "application/octet-stream"),
+        size: Number(file.size) || 0,
+      })),
+      chunks: files.map(() => []),
+      received: files.map(() => 0),
+      at: Date.now(),
+    });
+    return { uploadId, count: files.length };
+  }
+
+  function uploadChunk(params) {
+    const state = uploads.get(String(params.uploadId || ""));
+    if (!state) fail("precondition", "上传会话已失效，请重新开始");
+    const index = Number(params.index);
+    if (!Number.isInteger(index) || index < 0 || index >= state.files.length) {
+      fail("precondition", "上传文件序号不合法：" + params.index);
+    }
+    const binary = atob(String(params.data || ""));
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    state.chunks[index].push(bytes);
+    state.received[index] += bytes.length;
+    state.at = Date.now();
+    return { index, received: state.received[index] };
+  }
+
+  function uploadEnd(params) {
+    const uploadId = String(params.uploadId || "");
+    const state = uploads.get(uploadId);
+    if (!state) fail("precondition", "上传会话已失效，请重新开始");
+    uploads.delete(uploadId);
+
+    const picked = pick(state.locator);
+    const el = picked.el;
+    if (!(el instanceof HTMLInputElement) || (el.type || "").toLowerCase() !== "file") {
+      fail("precondition", "元素不是文件输入框");
+    }
+
+    const transfer = new DataTransfer();
+    state.files.forEach((meta, index) => {
+      if (state.received[index] !== meta.size) {
+        fail("precondition",
+          `文件 ${meta.name} 只收到 ${state.received[index]} / ${meta.size} 字节`);
+      }
+      const bytes = new Uint8Array(meta.size);
+      let offset = 0;
+      for (const chunk of state.chunks[index]) {
+        bytes.set(chunk, offset);
+        offset += chunk.length;
+      }
+      transfer.items.add(new File([bytes], meta.name, { type: meta.type }));
+    });
+
+    try {
+      el.files = transfer.files;
+    } catch (e) {
+      fail("precondition", "浏览器拒绝写入文件输入框：" + (e && e.message ? e.message : e));
+    }
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+
+    return {
+      found: true,
+      count: state.files.length,
+      names: state.files.map((file) => file.name),
+      totalBytes: state.files.reduce((sum, file) => sum + file.size, 0),
+    };
+  }
+
+  function uploadAbort(params) {
+    uploads.delete(String(params.uploadId || ""));
+    return { aborted: true };
+  }
+
   function extractList(params) {
     const locator = parseLocator(params.itemLocator);
     const all = findAll(locator);
@@ -662,6 +833,8 @@
     return { ...result, locator: selectorFor(el) };
   }
 
+  let cancelActivePick = null;
+
   function elementPick(params) {
     return new Promise((resolve, reject) => {
       const overlay = document.createElement("div");
@@ -691,7 +864,17 @@
         document.removeEventListener("keydown", onKey, true);
         clearInterval(timer);
         overlay.remove();
+        cancelActivePick = null;
       }
+
+      // 停止热键 / 超时 / 桥断开时由 background 转发 element.cancel：
+      // 没有这条通道，覆盖层和 capture 阶段的 click 拦截会继续吞掉用户的点击。
+      cancelActivePick = () => {
+        cleanup();
+        const error = new Error("元素拾取已停止");
+        error.code = "precondition";
+        reject(error);
+      };
 
       const onMove = (event) => {
         const el = document.elementFromPoint(event.clientX, event.clientY);
@@ -744,7 +927,7 @@
     if (!all.length) fail("notfound", "没有找到元素：" + locator.by + "=" + locator.value);
 
     const values = all.map((el) => (el.innerText || el.textContent || "").trim());
-    const index = Math.min(Math.max(1, locator.index || 1), all.length);
+    const index = wantedIndex(locator, all.length);
     return {
       found: true,
       count: all.length,
@@ -781,7 +964,10 @@
     const picked = pick(locator);
     const el = picked.el;
     let value = "";
-    if (el.value !== undefined) value = String(el.value);
+    // checkbox / radio 的 value 默认是 "on"，必须先看 checked。
+    const type = (el.type || "").toLowerCase();
+    if (type === "checkbox" || type === "radio") value = String(Boolean(el.checked));
+    else if (el.value !== undefined) value = String(el.value);
     else if (el.checked !== undefined) value = String(Boolean(el.checked));
     else value = (el.innerText || "").trim();
     return { found: true, count: picked.count, value };
@@ -791,6 +977,12 @@
     const locator = parseLocator(params.locator);
     const all = findAll(locator);
     return { count: all.length, found: all.length > 0 };
+  }
+
+  function cancelPick() {
+    if (!cancelActivePick) return { cancelled: false };
+    cancelActivePick();
+    return { cancelled: true };
   }
 
   const handlers = {
@@ -809,9 +1001,14 @@
     "element.getValue": getValue,
     "element.getCount": getCount,
     "element.upload": uploadFiles,
+    "element.uploadBegin": uploadBegin,
+    "element.uploadChunk": uploadChunk,
+    "element.uploadEnd": uploadEnd,
+    "element.uploadAbort": uploadAbort,
     "element.extractList": extractList,
     "element.fillForm": fillForm,
     "element.pick": elementPick,
+    "element.cancel": cancelPick,
     "element.selector": selectorOnly,
   };
 

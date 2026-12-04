@@ -54,6 +54,8 @@ internal sealed class BrowserInstaller
 
     public string FirefoxExtensionDir => Path.Combine(_dataRoot, "browser", "extension-firefox");
 
+    public string NativeHostDir => Path.Combine(_dataRoot, "browser", "native-host");
+
     public BrowserInstallResult Install(bool writeRegistry = true)
     {
         string source = FindExtensionSource()
@@ -74,7 +76,7 @@ internal sealed class BrowserInstaller
 
         return new BrowserInstallResult(
             ExtensionDir,
-            Path.Combine(_dataRoot, "browser", "native-host"),
+            NativeHostDir,
             hostExe,
             registered,
             warnings);
@@ -85,11 +87,19 @@ internal sealed class BrowserInstaller
         var registered = new List<string>();
         foreach ((string browser, string subKey) in RegistryKeys)
         {
+            string expected = Path.GetFullPath(Path.Combine(NativeHostDir, browser + ".json"));
             try
             {
                 using RegistryKey? key = Registry.CurrentUser.OpenSubKey(subKey);
-                if (key?.GetValue(null) is string manifest && File.Exists(manifest))
+                // 只认指向本数据根 manifest 的注册：别的副本（旧版本 / 另一个数据根）算「需要修复」，
+                // 也让自测在装过浏览器桥的开发机上仍然确定。
+                if (key?.GetValue(null) is string manifest
+                    && File.Exists(manifest)
+                    && string.Equals(Path.GetFullPath(manifest), expected,
+                        StringComparison.OrdinalIgnoreCase))
+                {
                     registered.Add(browser);
+                }
             }
             catch
             {
@@ -120,25 +130,28 @@ internal sealed class BrowserInstaller
         }
     }
 
-    public void Uninstall(bool deleteExtension = false)
+    public void Uninstall(bool deleteExtension = false, bool deleteRegistry = true)
     {
-        foreach ((string _, string subKey) in RegistryKeys)
+        if (deleteRegistry)
         {
-            try
+            foreach ((string _, string subKey) in RegistryKeys)
             {
-                using RegistryKey? key = Registry.CurrentUser.OpenSubKey(subKey, writable: true);
-                key?.DeleteValue("", throwOnMissingValue: false);
-                Registry.CurrentUser.DeleteSubKey(subKey, throwOnMissingSubKey: false);
-            }
-            catch
-            {
-                // 没权限 / 键不存在都当作已清理。
+                try
+                {
+                    using RegistryKey? key = Registry.CurrentUser.OpenSubKey(subKey, writable: true);
+                    key?.DeleteValue("", throwOnMissingValue: false);
+                    Registry.CurrentUser.DeleteSubKey(subKey, throwOnMissingSubKey: false);
+                }
+                catch
+                {
+                    // 没权限 / 键不存在都当作已清理。
+                }
             }
         }
 
         try
         {
-            Directory.Delete(Path.Combine(_dataRoot, "browser", "native-host"), recursive: true);
+            Directory.Delete(NativeHostDir, recursive: true);
         }
         catch
         {
@@ -322,20 +335,60 @@ internal sealed class BrowserInstaller
         string fullTarget = Path.GetFullPath(target);
         if (string.Equals(fullSource, fullTarget, StringComparison.OrdinalIgnoreCase)) return;
 
-        if (Directory.Exists(fullTarget)) Directory.Delete(fullTarget, recursive: true);
-        Directory.CreateDirectory(fullTarget);
+        // 先复制到同级临时目录，成功后再整体换名：中途失败（文件被占用 / 磁盘满）
+        // 不会把用户正在加载的扩展删成半套。
+        string suffix = ".tmp-" + Guid.NewGuid().ToString("N")[..8];
+        string staging = fullTarget + suffix;
+        try
+        {
+            Directory.CreateDirectory(staging);
+            foreach (string dir in Directory.GetDirectories(fullSource, "*", SearchOption.AllDirectories))
+            {
+                string relative = Path.GetRelativePath(fullSource, dir);
+                Directory.CreateDirectory(Path.Combine(staging, relative));
+            }
 
-        foreach (string dir in Directory.GetDirectories(fullSource, "*", SearchOption.AllDirectories))
-            Directory.CreateDirectory(dir.Replace(fullSource, fullTarget, StringComparison.OrdinalIgnoreCase));
+            foreach (string file in Directory.GetFiles(fullSource, "*", SearchOption.AllDirectories))
+            {
+                string relative = Path.GetRelativePath(fullSource, file);
+                File.Copy(file, Path.Combine(staging, relative), true);
+            }
 
-        foreach (string file in Directory.GetFiles(fullSource, "*", SearchOption.AllDirectories))
-            File.Copy(file, file.Replace(fullSource, fullTarget, StringComparison.OrdinalIgnoreCase), true);
+            if (!Directory.Exists(fullTarget))
+            {
+                Directory.Move(staging, fullTarget);
+                return;
+            }
+
+            string backup = fullTarget + ".old-" + Guid.NewGuid().ToString("N")[..8];
+            Directory.Move(fullTarget, backup);
+            try
+            {
+                Directory.Move(staging, fullTarget);
+            }
+            catch
+            {
+                // 新目录换不上去：把旧目录放回来，别让浏览器扩展直接失效。
+                try { Directory.Move(backup, fullTarget); } catch { /* 尽力 */ }
+                throw;
+            }
+
+            try { Directory.Delete(backup, recursive: true); } catch { /* 被占用，下次覆盖 */ }
+        }
+        finally
+        {
+            if (Directory.Exists(staging))
+            {
+                try { Directory.Delete(staging, recursive: true); } catch { /* 清理失败不覆盖原始错误 */ }
+            }
+        }
     }
 
     private static string? FindBrowserExe(string browser)
     {
         string programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
         string programFilesX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+        string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
 
         string[] candidates = (browser ?? "").Trim().ToLowerInvariant() switch
         {
@@ -348,21 +401,26 @@ internal sealed class BrowserInstaller
             {
                 Path.Combine(programFiles, "BraveSoftware", "Brave-Browser", "Application", "brave.exe"),
                 Path.Combine(programFilesX86, "BraveSoftware", "Brave-Browser", "Application", "brave.exe"),
+                Path.Combine(localAppData, "BraveSoftware", "Brave-Browser", "Application", "brave.exe"),
             },
             "vivaldi" => new[]
             {
                 Path.Combine(programFiles, "Vivaldi", "Application", "vivaldi.exe"),
                 Path.Combine(programFilesX86, "Vivaldi", "Application", "vivaldi.exe"),
+                Path.Combine(localAppData, "Vivaldi", "Application", "vivaldi.exe"),
             },
             "firefox" => new[]
             {
                 Path.Combine(programFiles, "Mozilla Firefox", "firefox.exe"),
                 Path.Combine(programFilesX86, "Mozilla Firefox", "firefox.exe"),
+                Path.Combine(localAppData, "Mozilla Firefox", "firefox.exe"),
             },
             _ => new[]
             {
                 Path.Combine(programFiles, "Google", "Chrome", "Application", "chrome.exe"),
                 Path.Combine(programFilesX86, "Google", "Chrome", "Application", "chrome.exe"),
+                // Chrome 默认是按用户安装：Program Files 里常常根本没有。
+                Path.Combine(localAppData, "Google", "Chrome", "Application", "chrome.exe"),
             },
         };
 

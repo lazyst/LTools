@@ -48,7 +48,7 @@ internal sealed class BridgeHost : IDisposable
     public void Start()
     {
         Directory.CreateDirectory(Path.Combine(_dataRoot, BrowserProtocol.HostsFolder));
-        WriteHostFile();
+        // 发现文件由 accept 循环在管道创建之后写：扫描方不会在管道还没监听时连上来。
         _ = Task.Run(AcceptLoopAsync);
     }
 
@@ -75,20 +75,30 @@ internal sealed class BridgeHost : IDisposable
         }
         catch
         {
-            // 管道断了：LTools 会重连，帧丢掉就好。
+            // 管道断了 / 写不出去：清掉连接并关闭它，让 LTools 立刻看到断线并重连，
+            // 而不是留着一条「能写进去但回包永远丢失」的假活管道。
             lock (_gate)
             {
                 if (ReferenceEquals(_connected, pipe)) _connected = null;
             }
+            try { pipe.Dispose(); } catch { /* 已经断了 */ }
         }
     }
 
     private async Task AcceptLoopAsync()
     {
+        bool wroteHostFile = false;
         while (!_cts.IsCancellationRequested)
         {
             var server = new NamedPipeServerStream(
                 _pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+
+            if (!wroteHostFile)
+            {
+                try { WriteHostFile(); }
+                catch (Exception ex) { Console.Error.WriteLine("[LTools.BrowserHost] 写发现文件失败：" + ex.Message); }
+                wroteHostFile = true;
+            }
 
             try
             {
@@ -134,48 +144,58 @@ internal sealed class BridgeHost : IDisposable
 
     private async Task<bool> AuthenticateAsync(NamedPipeServerStream server)
     {
-        JsonNode? frame;
         try
         {
-            frame = await BrowserFrames.ReadAsync(server, _cts.Token).ConfigureAwait(false);
-        }
-        catch
-        {
-            return false;
-        }
+            JsonNode? frame = await BrowserFrames.ReadAsync(server, _cts.Token).ConfigureAwait(false);
+            if (frame is not JsonObject item) return false;
 
-        long id = frame?["id"]?.GetValue<long>() ?? 0;
-        string method = frame?["method"]?.GetValue<string>() ?? "";
-        string token = frame?["params"]?["token"]?.GetValue<string>() ?? "";
+            long id = item["id"] is JsonValue idValue && idValue.TryGetValue(out long parsedId)
+                ? parsedId
+                : 0;
+            string method = item["method"] is JsonValue methodValue &&
+                            methodValue.TryGetValue(out string? parsedMethod)
+                ? parsedMethod ?? ""
+                : "";
+            string token = item["params"] is JsonObject parameters &&
+                           parameters["token"] is JsonValue tokenValue &&
+                           tokenValue.TryGetValue(out string? parsedToken)
+                ? parsedToken ?? ""
+                : "";
 
-        if (method != "auth" || token != _token)
-        {
+            if (method != "auth" || token != _token)
+            {
+                await ReplyAsync(server, new JsonObject
+                {
+                    ["id"] = id,
+                    ["ok"] = false,
+                    ["error"] = new JsonObject
+                    {
+                        ["code"] = "precondition",
+                        ["message"] = "浏览器桥认证失败",
+                    },
+                }).ConfigureAwait(false);
+                return false;
+            }
+
             await ReplyAsync(server, new JsonObject
             {
                 ["id"] = id,
-                ["ok"] = false,
-                ["error"] = new JsonObject
+                ["ok"] = true,
+                ["result"] = new JsonObject
                 {
-                    ["code"] = "precondition",
-                    ["message"] = "浏览器桥认证失败",
+                    ["host"] = BrowserProtocol.HostVersion,
+                    ["browser"] = _browser,
+                    ["profile"] = _profile,
+                    ["extension"] = _extensionVersion,
                 },
             }).ConfigureAwait(false);
+            return true;
+        }
+        catch
+        {
+            // 畸形帧 / 客户端提前断开 / 写认证回复失败：只丢这一条连接，accept 循环必须活着。
             return false;
         }
-
-        await ReplyAsync(server, new JsonObject
-        {
-            ["id"] = id,
-            ["ok"] = true,
-            ["result"] = new JsonObject
-            {
-                ["host"] = BrowserProtocol.HostVersion,
-                ["browser"] = _browser,
-                ["profile"] = _profile,
-                ["extension"] = _extensionVersion,
-            },
-        }).ConfigureAwait(false);
-        return true;
     }
 
     private async Task ReadPipeLoopAsync(Stream pipe)
@@ -184,7 +204,28 @@ internal sealed class BridgeHost : IDisposable
         {
             JsonNode? command = await BrowserFrames.ReadAsync(pipe, _cts.Token).ConfigureAwait(false);
             if (command == null) return;
-            await _io.SendAsync(command, _cts.Token).ConfigureAwait(false);
+
+            try
+            {
+                await _io.SendAsync(command, _cts.Token).ConfigureAwait(false);
+            }
+            catch (InvalidDataException ex)
+            {
+                // host→扩展方向浏览器只收 1 MB：超限时别把 Host 写死，给 LTools 一个明确错误。
+                long id = command["id"] is JsonValue value && value.TryGetValue(out long parsed)
+                    ? parsed
+                    : 0;
+                await ReplyAsync(pipe, new JsonObject
+                {
+                    ["id"] = id,
+                    ["ok"] = false,
+                    ["error"] = new JsonObject
+                    {
+                        ["code"] = "precondition",
+                        ["message"] = "命令超过浏览器 Native Messaging 1 MB 上限：" + ex.Message,
+                    },
+                }).ConfigureAwait(false);
+            }
         }
     }
 
@@ -205,7 +246,10 @@ internal sealed class BridgeHost : IDisposable
             ["started"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
         };
 
-        File.WriteAllText(_hostFile, node.ToJsonString());
+        // 临时文件 + 换名：扫描方永远读不到半截 JSON。
+        string temp = _hostFile + ".tmp";
+        File.WriteAllText(temp, node.ToJsonString());
+        File.Move(temp, _hostFile, overwrite: true);
     }
 
     public void Stop()

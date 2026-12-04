@@ -45,7 +45,8 @@ public sealed class BrowserClickUnit : IStepUnit
         var parameters = new JsonObject { ["locator"] = locator.ToString() };
 
         JsonNode? result = BrowserUnitHelpers.CallWithWait(
-            bridge, "element.click", parameters, timeout, interval, ctx, locator);
+            bridge, "element.click", parameters, timeout, interval, ctx, locator,
+            gate: InputKind.Mouse);
 
         ctx.SetOutput("found", Value.FromBool(true));
         ctx.SetOutput("count", Value.FromNumber(BrowserUnitHelpers.Number(result, "count")));

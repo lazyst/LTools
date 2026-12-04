@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using LTools.Core;
 using LTools.Core.Actions;
 using LTools.Features.Browser;
 
@@ -42,18 +43,45 @@ public sealed class BrowserDownloadUnit : IStepUnit
         var parameters = new JsonObject
         {
             ["locator"] = locator.ToString(),
-            ["timeoutMs"] = timeout <= 0 ? 30000 : timeout,
+            // 扩展只等「下载开始」；完成状态由下面的 LTools 轮询查，避免在 service worker 里空转。
+            ["timeoutMs"] = timeout <= 0 ? 600_000 : timeout,
         };
 
         BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, timeout);
-        JsonNode? result = BrowserUnitHelpers.CallWithWait(
+        JsonNode? started = BrowserUnitHelpers.CallWithWait(
             bridge, "downloads.click", parameters, timeout, interval, ctx, locator,
-            callTimeoutMs: Math.Max(timeout, 30_000));
+            callTimeoutMs: Math.Max(timeout, 30_000), gate: InputKind.Mouse);
 
-        ctx.SetOutput("path", Value.FromText(BrowserUnitHelpers.Text(result, "path")));
-        ctx.SetOutput("bytes", Value.FromNumber(BrowserUnitHelpers.Number(result, "bytes")));
-        ctx.SetOutput("id", Value.FromNumber(BrowserUnitHelpers.Number(result, "id")));
-        ctx.SetOutput("state", Value.FromText(BrowserUnitHelpers.Text(result, "state")));
-        ctx.SetOutput("url", Value.FromText(BrowserUnitHelpers.Text(result, "url")));
+        int id = (int)BrowserUnitHelpers.Number(started, "id");
+        if (id <= 0) throw ActionErrors.Precondition("没有拿到下载 id");
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        JsonNode? item = started;
+        while (true)
+        {
+            string state = BrowserUnitHelpers.Text(item, "state");
+            if (state == "complete") break;
+            if (state == "interrupted")
+            {
+                string error = BrowserUnitHelpers.Text(item, "error");
+                throw ActionErrors.Precondition("下载中断：" + (error.Length > 0 ? error : "未知原因"));
+            }
+
+            if (timeout > 0 && watch.ElapsedMilliseconds >= timeout)
+                throw ActionErrors.Timeout($"等待下载完成超时（{timeout}ms）");
+
+            ctx.EnterIteration();
+            if (!ctx.Wait(interval))
+                throw new ActionAbortedException("已停止", userCancelled: true);
+
+            item = BrowserUnitHelpers.Call(bridge, "downloads.get",
+                new JsonObject { ["id"] = id }, 15_000, ctx.Token);
+        }
+
+        ctx.SetOutput("path", Value.FromText(BrowserUnitHelpers.Text(item, "path")));
+        ctx.SetOutput("bytes", Value.FromNumber(BrowserUnitHelpers.Number(item, "bytes")));
+        ctx.SetOutput("id", Value.FromNumber(id));
+        ctx.SetOutput("state", Value.FromText(BrowserUnitHelpers.Text(item, "state")));
+        ctx.SetOutput("url", Value.FromText(BrowserUnitHelpers.Text(item, "url")));
     }
 }

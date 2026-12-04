@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using LTools.Core;
 using LTools.Core.Actions;
 using LTools.Features.Browser;
 
@@ -38,7 +39,7 @@ public sealed class BrowserSelectUnit : IStepUnit
         string value = args.Text("value");
         if (value.Trim().Length == 0) throw ActionErrors.Precondition("要选的值为空");
 
-        int timeout = BrowserUnitHelpers.Timeout(args, 5000);
+        int timeout = BrowserUnitHelpers.Timeout(args, AppState.Browser.DefaultTimeoutMs);
         int interval = Math.Clamp((int)Math.Round(args.Number("intervalMs")), 50, 5_000);
 
         var parameters = new JsonObject
@@ -49,7 +50,8 @@ public sealed class BrowserSelectUnit : IStepUnit
 
         BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, timeout);
         JsonNode? result = BrowserUnitHelpers.CallWithWait(
-            bridge, "element.select", parameters, timeout, interval, ctx, locator);
+            bridge, "element.select", parameters, timeout, interval, ctx, locator,
+            gate: InputKind.Mouse);
 
         ctx.SetOutput("value", Value.FromText(BrowserUnitHelpers.Text(result, "value")));
         ctx.SetOutput("text", Value.FromText(BrowserUnitHelpers.Text(result, "text")));

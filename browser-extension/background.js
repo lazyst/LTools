@@ -3,7 +3,7 @@
 // 协议：{ id, method, params } -> { id, ok, result } / { id, ok:false, error:{code,message} }
 
 const NATIVE_HOST = "com.lazyst.ltools.browser";
-const VERSION = "1.0.0";
+const VERSION = "1.1.0";
 
 let port = null;
 let reconnectTimer = null;
@@ -27,7 +27,15 @@ try {
   }, { urls: ["<all_urls>"] });
 } catch { /* 老版本 / 权限被拒：waitResponse 会明确超时 */ }
 
-function detectBrowser() {
+async function detectBrowser() {
+  // Brave 的 UA 与 Chrome 一样，不含 "Brave"；navigator.brave 才是可靠标志。
+  try {
+    if (navigator.brave && typeof navigator.brave.isBrave === "function" &&
+        await navigator.brave.isBrave()) {
+      return "brave";
+    }
+  } catch { /* 旧版本 */ }
+
   const ua = navigator.userAgent;
   if (ua.includes("Edg/")) return "edge";
   if (ua.includes("Brave")) return "brave";
@@ -61,32 +69,39 @@ function profileName() {
 
 async function connect() {
   if (port) return;
+  let myPort;
   try {
-    port = chrome.runtime.connectNative(NATIVE_HOST);
+    myPort = chrome.runtime.connectNative(NATIVE_HOST);
   } catch (e) {
     port = null;
     scheduleReconnect();
     return;
   }
+  port = myPort;
 
-  port.onMessage.addListener((msg) => {
+  myPort.onMessage.addListener((msg) => {
     handleCommand(msg).then((reply) => {
-      try { port?.postMessage(reply); } catch { /* port 已断开 */ }
+      // 用闭包里的 port：断线重连后旧命令的回包不能发到新 Host（id 会从 1 重新计数）。
+      if (port === myPort) {
+        try { myPort.postMessage(reply); } catch { /* port 已断开 */ }
+      }
     });
   });
 
-  port.onDisconnect.addListener(() => {
-    port = null;
+  myPort.onDisconnect.addListener(() => {
+    if (port === myPort) port = null;
+    // 读掉 lastError：Host 未注册时避免控制台刷「Unchecked runtime.lastError」。
+    try { void chrome.runtime.lastError; } catch { /* 没有错误 */ }
     scheduleReconnect();
   });
 
   const profile = await profileName();
   try {
-    port?.postMessage({
+    if (port === myPort) myPort.postMessage({
       method: "hello",
       params: {
         version: VERSION,
-        browser: detectBrowser(),
+        browser: await detectBrowser(),
         profile,
       },
     });
@@ -123,13 +138,16 @@ function ensureContextMenu() {
 try {
   chrome.runtime.onInstalled.addListener(ensureContextMenu);
   chrome.runtime.onStartup.addListener(ensureContextMenu);
-  ensureContextMenu();
+  // 菜单是持久化的，只在安装 / 启动时重建；service worker 每次唤醒都 removeAll+create
+  // 会在回调前被回收时把菜单弄丢。
 } catch { /* 不支持 contextMenus 的环境 */ }
 
 try {
   chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     if (info.menuItemId !== "ltools-copy-selector" || !tab || !tab.id) return;
     try {
+      // 扩展安装 / 重载前就打开的页面没有内容脚本，先补注入再问右键元素。
+      await ensureContent(tab.id);
       const reply = await chrome.tabs.sendMessage(tab.id, {
         type: "ltools",
         method: "element.selector",
@@ -140,15 +158,21 @@ try {
       if (!locator) return;
 
       await chrome.storage.local.set({ lastSelector: locator, lastSelectorAt: Date.now() });
+      let copied = false;
       try {
-        await chrome.scripting.executeScript({
+        const results = await chrome.scripting.executeScript({
           target: { tabId: tab.id },
-          func: (text) => { navigator.clipboard.writeText(text).catch(() => {}); },
+          func: async (text) => {
+            try { await navigator.clipboard.writeText(text); return true; }
+            catch { return false; }
+          },
           args: [locator],
         });
+        copied = results && results[0] ? results[0].result === true : false;
       } catch { /* 剪贴板被拒绝：保留在 popup */ }
 
-      chrome.action.setBadgeText({ text: "✓" });
+      // 只有真的写进剪贴板才显示 ✓；否则提示用户去 popup 手动复制。
+      chrome.action.setBadgeText({ text: copied ? "✓" : "!" });
       setTimeout(() => chrome.action.setBadgeText({ text: "" }), 1500);
     } catch { /* 页面没有内容脚本 / 标签已关 */ }
   });
@@ -162,18 +186,32 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   return false;
 });
 
+// 正在执行的命令（id → {method, params}）。取消时用来找到目标标签页。
+const running = new Map();
+
 async function handleCommand(msg) {
   if (!msg || typeof msg.method !== "string") {
     return errorReply(msg?.id, "precondition", "无效命令");
   }
 
+  const params = msg.params || {};
+  if (msg.method === "element.pick" && params.tab === undefined) {
+    // 把拾取钉在开始时的活动标签：用户中途切标签时，取消命令仍能找到覆盖层。
+    try {
+      const tab = await resolveTab(params);
+      params.tab = tab.id;
+    } catch { /* dispatch 会给出明确错误 */ }
+  }
+  if (msg.method !== "cancel") running.set(msg.id, { method: msg.method, params });
   try {
-    const result = await dispatch(msg.method, msg.params || {});
+    const result = await dispatch(msg.method, params);
     return { id: msg.id, ok: true, result: result ?? null };
   } catch (e) {
     const code = e && e.code ? e.code : "error";
     const message = e && e.message ? e.message : String(e);
     return errorReply(msg.id, code, message);
+  } finally {
+    running.delete(msg.id);
   }
 }
 
@@ -187,10 +225,32 @@ function fail(code, message) {
   throw e;
 }
 
+// 停止热键 / 超时：让网页里的长操作（目前是元素拾取）立刻收尾。
+async function cancelCommand(params) {
+  const entry = running.get(params.id);
+  if (!entry) return { cancelled: false };
+  if (entry.method === "element.pick") {
+    try {
+      const tab = await resolveTab(entry.params || {});
+      await chrome.tabs.sendMessage(tab.id, {
+        type: "ltools",
+        method: "element.cancel",
+        params: {},
+      });
+    } catch {
+      // 标签页已关 / 内容脚本还没注入：没有可清理的覆盖层。
+    }
+  }
+  return { cancelled: true };
+}
+
 async function dispatch(method, params) {
   switch (method) {
     case "ping":
-      return { version: VERSION, browser: detectBrowser() };
+      return { version: VERSION, browser: await detectBrowser() };
+
+    case "cancel":
+      return cancelCommand(params);
 
     case "tabs.list":
       return tabsList();
@@ -249,6 +309,9 @@ async function dispatch(method, params) {
     case "downloads.click":
       return downloadsClick(params);
 
+    case "downloads.get":
+      return downloadsGet(params);
+
     case "network.list":
       return networkList(params);
 
@@ -270,6 +333,10 @@ async function dispatch(method, params) {
     case "element.getValue":
     case "element.getCount":
     case "element.upload":
+    case "element.uploadBegin":
+    case "element.uploadChunk":
+    case "element.uploadEnd":
+    case "element.uploadAbort":
     case "element.extractList":
     case "element.fillForm":
     case "element.pick":
@@ -366,9 +433,12 @@ async function pageNavigate(params) {
   const url = (params.url || "").trim();
   if (!url) fail("precondition", "网址为空");
   const tab = await resolveTab(params);
+  // 导航到当前地址等价于刷新：waitComplete 不能靠「URL 变了」判断完成。
+  const sameUrl = (tab.url || "") === url;
   await chrome.tabs.update(tab.id, { url });
   if (params.waitLoad !== false) {
-    await waitComplete(tab.id, params.timeoutMs, { fromUrl: tab.url || "" });
+    await waitComplete(tab.id, params.timeoutMs,
+      sameUrl ? { reload: true } : { fromUrl: tab.url || "" });
   }
   const fresh = await chrome.tabs.get(tab.id);
   return { tab: summarize(fresh) };
@@ -386,14 +456,33 @@ async function pageReload(params) {
 
 async function historyStep(params, direction) {
   const tab = await resolveTab(params);
-  const call = direction === "back" ? () => history.back() : () => history.forward();
+  const before = tab.url || "";
+  let historyLength = 0;
   try {
-    await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: call });
+    // 在页面里调 history.back/forward：Edge 的 tabs.goBack 对 tabs.update 产生的历史
+    // 有时直接报「Cannot find a next page in history」，页面上下文更可靠。
+    const results = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: (dir) => {
+        const length = history.length;
+        if (dir === "back") history.back();
+        else history.forward();
+        return length;
+      },
+      args: [direction],
+    });
+    historyLength = results && results[0] ? results[0].result || 0 : 0;
   } catch (e) {
     fail("precondition", "无法后退 / 前进：" + (e?.message || e));
   }
+
+  if (historyLength <= 1) {
+    fail("precondition",
+      direction === "back" ? "没有可后退的历史" : "没有可前进的历史");
+  }
+
   if (params.waitLoad !== false) {
-    await waitComplete(tab.id, params.timeoutMs, { fromUrl: tab.url || "" });
+    await waitComplete(tab.id, params.timeoutMs, { fromUrl: before, reload: true });
   }
   const fresh = await chrome.tabs.get(tab.id);
   return { tab: summarize(fresh) };
@@ -411,6 +500,7 @@ async function waitComplete(tabId, timeoutMs, options) {
   const started = Date.now();
   const fromUrl = options && options.fromUrl !== undefined ? options.fromUrl : undefined;
   const reload = Boolean(options && options.reload);
+  let sawLoading = false;
 
   while (Date.now() - started < limit) {
     let tab;
@@ -420,10 +510,13 @@ async function waitComplete(tabId, timeoutMs, options) {
       fail("precondition", "标签页在加载期间被关闭");
     }
 
+    if (tab.status === "loading") sawLoading = true;
     if (tab.status === "complete") {
       const changed = fromUrl !== undefined && tab.url !== fromUrl;
       const settle = Date.now() - started > 300;
+      // sawLoading 覆盖「导航到同一 URL」：URL 不会变，但确实经历了一次 loading → complete。
       if ((fromUrl !== undefined && changed) || (reload && settle) ||
+          (sawLoading && settle) ||
           (fromUrl === undefined && !reload && settle)) {
         return;
       }
@@ -575,65 +668,93 @@ async function pageCapture(params) {
   const tab = await resolveTab(params);
   const format = params.format === "jpeg" ? "jpeg" : "png";
   const quality = Number.isFinite(Number(params.quality)) ? Number(params.quality) : 90;
-  const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, {
-    format,
-    quality: format === "jpeg" ? Math.min(100, Math.max(1, quality)) : undefined,
-  });
-  const comma = dataUrl.indexOf(",");
-  if (comma < 0) fail("precondition", "截图没有返回数据");
-  return { tab: summarize(tab), format, data: dataUrl.slice(comma + 1) };
-}
 
-async function waitDownload(id, timeoutMs) {
-  const limit = Number(timeoutMs) > 0 ? Number(timeoutMs) : 30000;
-  const started = Date.now();
-  while (Date.now() - started < limit) {
-    const [item] = await chrome.downloads.search({ id });
-    if (!item) fail("notfound", "下载项不存在：" + id);
-    if (item.state === "complete") return item;
-    if (item.state === "interrupted") {
-      fail("precondition", "下载中断：" + (item.error || "未知原因"));
+  // captureVisibleTab 抓的是窗口的「活动标签」：后台标签 / 多窗口时会截错页面。
+  // 先把目标标签和窗口拉到前台，再等一帧让浏览器画出新画面。
+  try {
+    if (!tab.active) await chrome.tabs.update(tab.id, { active: true });
+    await chrome.windows.update(tab.windowId, { focused: true });
+  } catch { /* 窗口已关 / 权限不足：仍然尝试截当前活动标签 */ }
+  await sleep(80);
+
+  let dataUrl = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, {
+        format,
+        quality: format === "jpeg" ? Math.min(100, Math.max(1, quality)) : undefined,
+      });
+      break;
+    } catch (e) {
+      // captureVisibleTab 限 2 次/秒：连续截图时退避重试，而不是直接把 quota 错误抛给用户。
+      if (attempt >= 2) fail("precondition", "网页截图失败：" + (e?.message || e));
+      await sleep(650);
     }
-    await sleep(100);
   }
-  fail("timeout", "等待下载完成超时（" + limit + "ms）");
+
+  const comma = (dataUrl || "").indexOf(",");
+  if (comma < 0) fail("precondition", "截图没有返回数据");
+  const fresh = await chrome.tabs.get(tab.id).catch(() => tab);
+  return { tab: summarize(fresh), format, data: dataUrl.slice(comma + 1) };
 }
 
-async function downloadsClick(params) {
-  const tab = await resolveTab(params);
-  const limit = Number(params.timeoutMs) > 0 ? Number(params.timeoutMs) : 30000;
-
-  const created = new Promise((resolve, reject) => {
+async function waitDownloadStart(tab, timeoutMs) {
+  const limit = Number(timeoutMs) > 0 ? Number(timeoutMs) : 30000;
+  return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       chrome.downloads.onCreated.removeListener(listener);
       reject(Object.assign(new Error("点击后没有开始下载"), { code: "timeout" }));
     }, limit);
 
     const listener = (item) => {
+      // 并发动作时别把别人的下载当成本次结果；tabId 不可用时退回第一个。
+      if (item && typeof item.tabId === "number" && item.tabId >= 0 &&
+          tab && tab.id !== item.tabId) {
+        return;
+      }
       clearTimeout(timer);
       chrome.downloads.onCreated.removeListener(listener);
-      resolve(item.id);
+      resolve(item);
     };
 
     chrome.downloads.onCreated.addListener(listener);
   });
+}
+
+async function downloadsClick(params) {
+  const tab = await resolveTab(params);
+  const limit = Number(params.timeoutMs) > 0 ? Number(params.timeoutMs) : 30000;
+  const started = waitDownloadStart(tab, limit);
+  started.catch(() => {});
 
   try {
     await sendToContent(tab.id, "element.click", params);
   } catch (e) {
-    // 点击失败就不用再等了。
-    created.catch(() => {});
     throw e;
   }
 
-  const id = await created;
-  const item = await waitDownload(id, limit);
+  const item = await started;
   return {
-    id,
+    id: item.id,
     path: item.filename || "",
     bytes: item.fileSize || item.bytesReceived || 0,
     state: item.state,
     url: item.url || "",
+  };
+}
+
+async function downloadsGet(params) {
+  const id = Number(params.id);
+  if (!Number.isFinite(id)) fail("precondition", "下载 id 无效：" + params.id);
+  const [item] = await chrome.downloads.search({ id });
+  if (!item) fail("notfound", "下载项不存在：" + id);
+  return {
+    id: item.id,
+    path: item.filename || "",
+    bytes: item.fileSize || item.bytesReceived || 0,
+    state: item.state,
+    url: item.url || "",
+    error: item.error || "",
   };
 }
 
@@ -646,7 +767,7 @@ function networkList(params) {
     (tab === undefined || item.tabId === tab) &&
     (!urlContains || item.url.includes(urlContains))
   );
-  return { items, count: items.length };
+  return { items, count: items.length, seq: responseSeq };
 }
 
 async function networkWait(params) {
@@ -686,7 +807,15 @@ async function scriptExecute(params) {
       world,
       func: (source, waitPromise) => {
         try {
-          const value = new Function("return (" + source + ")")();
+          let value;
+          try {
+            // 先按单表达式求值：`document.title` / `({a:1})` 这种最常见。
+            value = new Function("return (" + source + ")")();
+          } catch (e) {
+            // 只有解析失败才退回函数体；运行期异常不重跑，避免副作用执行两次。
+            if (!(e instanceof SyntaxError)) throw e;
+            value = new Function(source)();
+          }
           if (waitPromise && value && typeof value.then === "function") {
             return value.then((resolved) => ({ ok: true, value: resolved ?? null }));
           }

@@ -1,4 +1,4 @@
-using System.Text.Json.Nodes;
+﻿using System.Text.Json.Nodes;
 using LTools.Core.Actions;
 using LTools.Features.Browser;
 
@@ -39,7 +39,7 @@ public sealed class BrowserNewWindowUnit : IStepUnit
         if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) ||
             uri.Scheme is not ("http" or "https" or "file" or "about"))
         {
-            throw ActionErrors.Precondition($"网址要写成完整的 http(s)://…（当前：{url}）");
+            throw ActionErrors.Precondition($"网址要写成完整的 http(s)://、file: 或 about:（当前：{url}）");
         }
 
         int timeout = BrowserUnitHelpers.Timeout(args, 15000);
@@ -47,12 +47,12 @@ public sealed class BrowserNewWindowUnit : IStepUnit
         {
             ["url"] = url,
             ["waitLoad"] = args.Bool("waitLoad"),
-            ["timeoutMs"] = timeout <= 0 ? 15000 : timeout,
+            ["timeoutMs"] = timeout < 0 ? Timeouts.MaxMs : timeout <= 0 ? 15000 : timeout,
         };
 
         BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, timeout);
         JsonNode? result = BrowserUnitHelpers.Call(
-            bridge, "tabs.newWindow", parameters, timeout <= 0 ? 15000 : timeout, ctx.Token);
+            bridge, "tabs.newWindow", parameters, timeout < 0 ? Timeouts.MaxMs : timeout <= 0 ? 15000 : timeout, ctx.Token);
 
         BrowserUnitHelpers.SetTabOutputs(ctx, result);
         ctx.SetOutput("windowId", Value.FromNumber(BrowserUnitHelpers.Number(result, "windowId")));
@@ -165,11 +165,11 @@ public sealed class BrowserReloadUnit : IStepUnit
         var parameters = BrowserUnitHelpers.TabParameters(args);
         parameters["bypassCache"] = args.Bool("bypassCache");
         parameters["waitLoad"] = args.Bool("waitLoad");
-        parameters["timeoutMs"] = timeout <= 0 ? 15000 : timeout;
+        parameters["timeoutMs"] = timeout < 0 ? Timeouts.MaxMs : timeout <= 0 ? 15000 : timeout;
 
         BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, timeout);
         JsonNode? result = BrowserUnitHelpers.Call(
-            bridge, "page.reload", parameters, timeout <= 0 ? 15000 : timeout, ctx.Token);
+            bridge, "page.reload", parameters, timeout < 0 ? Timeouts.MaxMs : timeout <= 0 ? 15000 : timeout, ctx.Token);
 
         BrowserUnitHelpers.SetTabOutputs(ctx, result);
     }
@@ -207,11 +207,11 @@ public sealed class BrowserBackUnit : IStepUnit
         int timeout = BrowserUnitHelpers.Timeout(args, 15000);
         var parameters = BrowserUnitHelpers.TabParameters(args);
         parameters["waitLoad"] = args.Bool("waitLoad");
-        parameters["timeoutMs"] = timeout <= 0 ? 15000 : timeout;
+        parameters["timeoutMs"] = timeout < 0 ? Timeouts.MaxMs : timeout <= 0 ? 15000 : timeout;
 
         BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, timeout);
         JsonNode? result = BrowserUnitHelpers.Call(
-            bridge, "page.back", parameters, timeout <= 0 ? 15000 : timeout, ctx.Token);
+            bridge, "page.back", parameters, timeout < 0 ? Timeouts.MaxMs : timeout <= 0 ? 15000 : timeout, ctx.Token);
 
         BrowserUnitHelpers.SetTabOutputs(ctx, result);
     }

@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using LTools.Core;
 using LTools.Core.Actions;
 using LTools.Features.Browser;
 
@@ -32,7 +33,7 @@ public sealed class BrowserFocusUnit : IStepUnit
     public void Execute(StepContext ctx, StepArgs args)
     {
         BrowserLocator locator = BrowserLocator.Parse(args.Text("locator"));
-        int timeout = BrowserUnitHelpers.Timeout(args, 5000);
+        int timeout = BrowserUnitHelpers.Timeout(args, AppState.Browser.DefaultTimeoutMs);
         int interval = Math.Clamp((int)Math.Round(args.Number("intervalMs")), 50, 5_000);
 
         var parameters = new JsonObject { ["locator"] = locator.ToString() };
@@ -40,7 +41,9 @@ public sealed class BrowserFocusUnit : IStepUnit
         JsonNode? result = BrowserUnitHelpers.CallWithWait(
             bridge, "element.focus", parameters, timeout, interval, ctx, locator);
 
-        ctx.SetOutput("focused", Value.FromBool(BrowserUnitHelpers.Bool(result, "focused")));
+        bool focused = BrowserUnitHelpers.Bool(result, "focused");
+        if (!focused) throw ActionErrors.Precondition("元素无法获得焦点（可能不可见或被禁用）");
+        ctx.SetOutput("focused", Value.FromBool(focused));
         ctx.SetOutput("tag", Value.FromText(BrowserUnitHelpers.Text(result, "tag")));
         ctx.SetOutput("count", Value.FromNumber(BrowserUnitHelpers.Number(result, "count")));
     }

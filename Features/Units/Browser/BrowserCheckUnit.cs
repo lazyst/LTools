@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using LTools.Core;
 using LTools.Core.Actions;
 using LTools.Features.Browser;
 
@@ -36,7 +37,7 @@ public sealed class BrowserCheckUnit : IStepUnit
     public void Execute(StepContext ctx, StepArgs args)
     {
         BrowserLocator locator = BrowserLocator.Parse(args.Text("locator"));
-        int timeout = BrowserUnitHelpers.Timeout(args, 5000);
+        int timeout = BrowserUnitHelpers.Timeout(args, AppState.Browser.DefaultTimeoutMs);
         int interval = Math.Clamp((int)Math.Round(args.Number("intervalMs")), 50, 5_000);
 
         var parameters = new JsonObject
@@ -47,7 +48,8 @@ public sealed class BrowserCheckUnit : IStepUnit
 
         BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, timeout);
         JsonNode? result = BrowserUnitHelpers.CallWithWait(
-            bridge, "element.check", parameters, timeout, interval, ctx, locator);
+            bridge, "element.check", parameters, timeout, interval, ctx, locator,
+            gate: InputKind.Mouse);
 
         ctx.SetOutput("checked", Value.FromBool(BrowserUnitHelpers.Bool(result, "checked")));
         ctx.SetOutput("tag", Value.FromText(BrowserUnitHelpers.Text(result, "tag")));

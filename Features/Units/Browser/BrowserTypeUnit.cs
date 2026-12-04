@@ -50,7 +50,8 @@ public sealed class BrowserTypeUnit : IStepUnit
 
         BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, timeout);
         JsonNode? result = BrowserUnitHelpers.CallWithWait(
-            bridge, "element.type", parameters, timeout, interval, ctx, locator);
+            bridge, "element.type", parameters, timeout, interval, ctx, locator,
+            gate: InputKind.Text);
 
         ctx.SetOutput("value", Value.FromText(BrowserUnitHelpers.Text(result, "value")));
         ctx.SetOutput("tag", Value.FromText(BrowserUnitHelpers.Text(result, "tag")));

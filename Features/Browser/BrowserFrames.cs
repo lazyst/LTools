@@ -12,7 +12,7 @@ namespace LTools.Features.Browser;
 /// </remarks>
 internal static class BrowserFrames
 {
-    /// <summary>单帧上限：截图 / HTML 这类大结果由 Host 分片落盘，不靠单帧硬扛。</summary>
+    /// <summary>管道 / 扩展→Host 的单帧上限；Host→扩展方向另有 1 MB 上限（见 BrowserProtocol）。</summary>
     public const int MaxBytes = 64 * 1024 * 1024;
 
     public static async Task<JsonNode?> ReadAsync(Stream stream, CancellationToken token)
@@ -44,12 +44,14 @@ internal static class BrowserFrames
         return JsonNode.Parse(payload);
     }
 
-    public static async Task WriteAsync(Stream stream, JsonNode node, CancellationToken token)
+    public static async Task WriteAsync(Stream stream, JsonNode node, CancellationToken token,
+        int maxBytes = MaxBytes)
     {
         string json = node.ToJsonString();
         byte[] payload = Encoding.UTF8.GetBytes(json);
-        if (payload.Length == 0 || payload.Length > MaxBytes)
-            throw new InvalidDataException($"帧正文长度不合法：{payload.Length}");
+        if (payload.Length == 0 || payload.Length > maxBytes)
+            throw new InvalidDataException(
+                $"帧正文长度不合法：{payload.Length}（上限 {maxBytes}）");
 
         byte[] header = BitConverter.GetBytes(payload.Length);
         await stream.WriteAsync(header, token).ConfigureAwait(false);

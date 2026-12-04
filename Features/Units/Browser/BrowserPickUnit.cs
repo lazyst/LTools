@@ -33,11 +33,12 @@ public sealed class BrowserPickUnit : IStepUnit
     public void Execute(StepContext ctx, StepArgs args)
     {
         int timeout = BrowserUnitHelpers.Timeout(args, 60000);
-        var parameters = new JsonObject { ["timeoutMs"] = timeout <= 0 ? 60000 : timeout };
+        // -1 = 一直等：页面里的拾取器不设超时；停止热键会通过 cancel 帧让它立刻收尾。
+        var parameters = new JsonObject { ["timeoutMs"] = timeout < 0 ? 0 : timeout };
 
         BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, timeout);
         JsonNode? result = BrowserUnitHelpers.Call(
-            bridge, "element.pick", parameters, timeout <= 0 ? 60000 : timeout, ctx.Token);
+            bridge, "element.pick", parameters, timeout < 0 ? 600_000 : timeout, ctx.Token);
 
         ctx.SetOutput("locator", Value.FromText(BrowserUnitHelpers.Text(result, "locator")));
         ctx.SetOutput("tag", Value.FromText(BrowserUnitHelpers.Text(result, "tag")));

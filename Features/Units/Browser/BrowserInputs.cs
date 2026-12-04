@@ -29,7 +29,7 @@ internal static class BrowserInputs
     public static InputSpec Timeout(int defaultMs, string label = "最多等待毫秒") => new(
         "timeoutMs", label, ValueKind.number, InputEditor.number,
         Default: Value.FromNumber(defaultMs),
-        Description: "0 = 用设置里的默认值；-1 = 一直等到找到（按停止热键结束）；最多 10 分钟");
+        Description: "0 = 用单元默认值（元素类用设置里的默认超时）；-1 = 一直等（按停止热键结束）");
 
     public static InputSpec Interval() => new(
         "intervalMs", "轮询间隔毫秒", ValueKind.number, InputEditor.number,

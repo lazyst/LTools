@@ -94,6 +94,12 @@ internal static class BrowserSuite
         using var huge = new MemoryStream(BitConverter.GetBytes(BrowserFrames.MaxBytes + 1));
         Check.True(Throws(() => BrowserFrames.ReadAsync(huge, CancellationToken.None)
             .GetAwaiter().GetResult()), "超限帧被拒绝");
+
+        // host→扩展方向只有 1 MB：超限必须在 Host 里拦住，而不是写给浏览器后把 Host 杀掉。
+        using var limited = new MemoryStream();
+        Check.True(Throws(() => BrowserFrames.WriteAsync(
+            limited, payload, CancellationToken.None, 8).GetAwaiter().GetResult()),
+            "超过 host→扩展上限的帧被拒绝");
     }
 
     private static void RegistryScan()
@@ -130,11 +136,26 @@ internal static class BrowserSuite
             File.WriteAllText(Path.Combine(dir, "broken.json"), "{ not json");
             File.WriteAllText(Path.Combine(dir, "empty.json"), "{}");
 
+            // 数据根可写：伪造发现文件不能把提权客户端带到任意命名管道。
+            string forged = Path.Combine(dir, "forged.json");
+            File.WriteAllText(forged, new JsonObject
+            {
+                ["pid"] = Environment.ProcessId,
+                ["pipe"] = "evil.pipe",
+                ["token"] = "token-forged",
+                ["browser"] = "chrome",
+                ["profile"] = "default",
+                ["version"] = "1.0.0",
+                ["extension"] = "1.0.0",
+                ["started"] = 3,
+            }.ToJsonString());
+
             IReadOnlyList<BrowserHostInfo> hosts = BrowserHostRegistry.Scan(dir);
             Check.Equal(1, hosts.Count, "只留下活着的 host");
             Check.Equal("chrome", hosts[0].Browser, "读到浏览器名");
             Check.Equal("token-alive", hosts[0].Token, "读到 token");
             Check.True(!File.Exists(dead), "死进程的发现文件被清掉");
+            Check.True(!File.Exists(forged), "伪造管道名的发现文件被清掉");
 
             Check.Equal("chrome", BrowserHostRegistry.Pick("chrome", dir)?.Browser, "按浏览器挑选");
             Check.Equal(0, BrowserHostRegistry.Scan(dir + "-missing").Count, "目录不存在返回空");
@@ -160,6 +181,8 @@ internal static class BrowserSuite
         try
         {
             var installer = new BrowserInstaller(dataRoot, appDir);
+            // Status 只认本数据根的注册；仍比较前后数量，确保 Install(writeRegistry:false) 真没写。
+            int registeredBefore = installer.Status().Registered.Count;
             BrowserInstallResult result = installer.Install(writeRegistry: false);
 
             Check.True(File.Exists(Path.Combine(result.ExtensionDir, "manifest.json")), "扩展被复制");
@@ -200,9 +223,10 @@ internal static class BrowserSuite
             BrowserInstallStatus status = installer.Status();
             Check.True(status.ExtensionInstalled, "安装后状态为已安装");
             Check.Equal("1.0.0", status.ExtensionVersion, "读到扩展 manifest 版本");
-            Check.Equal(0, status.Registered.Count, "测试不写注册表");
+            Check.Equal(registeredBefore, status.Registered.Count, "测试不写注册表（前后数量不变）");
 
-            installer.Uninstall(deleteExtension: true);
+            // 自测绝不能动真实注册表：只清临时数据根，注册表留给真实安装 / 卸载。
+            installer.Uninstall(deleteExtension: true, deleteRegistry: false);
             Check.False(Directory.Exists(result.ExtensionDir), "卸载删掉了扩展副本");
             Check.False(installer.Status().ExtensionInstalled, "卸载后状态为未安装");
         }

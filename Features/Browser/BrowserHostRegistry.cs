@@ -29,18 +29,30 @@ internal static class BrowserHostRegistry
         if (!Directory.Exists(dir)) return Array.Empty<BrowserHostInfo>();
 
         var found = new List<BrowserHostInfo>();
-        foreach (string file in Directory.EnumerateFiles(dir, "*.json"))
+        try
         {
-            BrowserHostInfo? info = Read(file);
-            if (info == null) continue;
-
-            if (!IsAlive(info.Pid))
+            foreach (string file in Directory.EnumerateFiles(dir, "*.json"))
             {
-                TryDelete(file);
-                continue;
-            }
+                BrowserHostInfo? info = Read(file);
+                if (info == null)
+                {
+                    // 半截 / 伪造的文件不参与挑选，也别留着反复读。
+                    TryDelete(file);
+                    continue;
+                }
 
-            found.Add(info);
+                if (!IsAlive(info.Pid))
+                {
+                    TryDelete(file);
+                    continue;
+                }
+
+                found.Add(info);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 目录被删 / 没权限：当作没有 Host，别让设置页和动作步骤炸出来。
         }
 
         return found
@@ -74,6 +86,8 @@ internal static class BrowserHostRegistry
             string pipe = item["pipe"]?.GetValue<string>() ?? "";
             string token = item["token"]?.GetValue<string>() ?? "";
             if (pid <= 0 || pipe.Length == 0 || token.Length == 0) return null;
+            // 发现文件在用户可写的数据根里：只接受本桥的管道前缀，别让伪造文件把客户端带到任意管道。
+            if (!pipe.StartsWith(BrowserProtocol.PipePrefix + ".", StringComparison.Ordinal)) return null;
 
             return new BrowserHostInfo(
                 pid,

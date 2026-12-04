@@ -15,7 +15,8 @@ internal sealed class HostIo
         await _gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            await LTools.Features.Browser.BrowserFrames.WriteAsync(_stdout, node, token)
+            await LTools.Features.Browser.BrowserFrames.WriteAsync(
+                    _stdout, node, token, LTools.Features.Browser.BrowserProtocol.NativeOutMaxBytes)
                 .ConfigureAwait(false);
         }
         finally

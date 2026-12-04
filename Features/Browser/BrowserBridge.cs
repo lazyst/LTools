@@ -22,6 +22,7 @@ internal sealed class BrowserBridge : IDisposable
 
     private long _nextId;
     private int _closed;
+    private int _disposed;
 
     private BrowserBridge(NamedPipeClientStream pipe, BrowserHostInfo host)
     {
@@ -40,16 +41,26 @@ internal sealed class BrowserBridge : IDisposable
     /// <summary>会话 id：用管道名，重启 / 换浏览器后不会串。</summary>
     public string SessionId => Host.Pipe;
 
-    public bool IsAlive => Volatile.Read(ref _closed) == 0 && _pipe.IsConnected;
+    public bool IsAlive
+    {
+        get
+        {
+            if (Volatile.Read(ref _closed) != 0 || Volatile.Read(ref _disposed) != 0) return false;
+            try { return _pipe.IsConnected; }
+            catch { return false; }
+        }
+    }
 
     public static BrowserBridge Connect(BrowserHostInfo host, int timeoutMs)
     {
         var pipe = new NamedPipeClientStream(
             ".", host.Pipe, PipeDirection.InOut, PipeOptions.Asynchronous);
 
+        // -1 / 0 是步骤参数里的「一直等」，连接本身必须给一个有界上限；真正的无限等待由单元循环。
+        int connectMs = timeoutMs <= 0 ? 5_000 : Math.Clamp(timeoutMs, 300, 15_000);
         try
         {
-            pipe.Connect(Math.Clamp(timeoutMs, 300, 15_000));
+            pipe.Connect(connectMs);
         }
         catch (Exception ex)
         {
@@ -60,8 +71,8 @@ internal sealed class BrowserBridge : IDisposable
         var bridge = new BrowserBridge(pipe, host);
         try
         {
-            bridge.Call("auth", new JsonObject { ["token"] = host.Token }, timeoutMs,
-                CancellationToken.None);
+            bridge.Call("auth", new JsonObject { ["token"] = host.Token },
+                Math.Max(connectMs, 5_000), CancellationToken.None);
         }
         catch
         {
@@ -77,6 +88,7 @@ internal sealed class BrowserBridge : IDisposable
     {
         if (!IsAlive) throw new BrowserException("precondition", "浏览器桥已断开");
 
+        int waitMs = timeoutMs <= 0 ? 600_000 : Math.Clamp(timeoutMs, 1, 600_000);
         long id = Interlocked.Increment(ref _nextId);
         JsonObject request = BrowserFrames.Request(id, method, parameters);
         var completion = new TaskCompletionSource<JsonNode?>(
@@ -85,19 +97,39 @@ internal sealed class BrowserBridge : IDisposable
 
         try
         {
-            Write(request);
+            Write(request, token, waitMs);
+        }
+        catch (OperationCanceledException)
+        {
+            _pending.TryRemove(id, out _);
+            Dispose();   // 写了一半的帧会污染管道，不能继续复用。
+            throw new ActionAbortedException("已停止", userCancelled: true);
         }
         catch (Exception ex)
         {
             _pending.TryRemove(id, out _);
+            Dispose();
             throw new BrowserException("precondition", "浏览器桥写入失败：" + ex.Message, ex);
         }
 
         try
         {
-            bool done = completion.Task.Wait(Math.Clamp(timeoutMs, 1, 600_000), token);
+            bool done;
+            try
+            {
+                done = completion.Task.Wait(waitMs, token);
+            }
+            catch (OperationCanceledException)
+            {
+                TryCancel(id);
+                throw;
+            }
+
             if (!done)
-                throw new BrowserException("timeout", $"浏览器操作超时（{timeoutMs}ms）");
+            {
+                TryCancel(id);
+                throw new BrowserException("timeout", $"浏览器操作超时（{waitMs}ms）");
+            }
 
             JsonNode? reply = completion.Task.Result;
             if (reply == null) throw new BrowserException("precondition", "浏览器桥没有返回结果");
@@ -125,18 +157,37 @@ internal sealed class BrowserBridge : IDisposable
         }
     }
 
+    /// <summary>尽力通知扩展停掉还在跑的命令（目前用于取消元素拾取）；失败不影响超时 / 停止。</summary>
+    private void TryCancel(long commandId)
+    {
+        if (!IsAlive) return;
+        try
+        {
+            long cancelId = Interlocked.Increment(ref _nextId);
+            Write(BrowserFrames.Request(cancelId, "cancel",
+                new JsonObject { ["id"] = commandId }), CancellationToken.None, 1_000);
+        }
+        catch
+        {
+            // 桥断 / 写阻塞：扩展终会自己超时。
+        }
+    }
+
     internal static string Text(JsonNode? node, string key) =>
         node?[key]?.GetValue<string>() ?? "";
 
     internal static double Number(JsonNode? node, string key) =>
         node?[key]?.GetValue<double>() ?? 0;
 
-    private void Write(JsonNode node)
+    private void Write(JsonNode node, CancellationToken token, int timeoutMs)
     {
-        _writeGate.Wait();
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token, _cts.Token);
+        timeout.CancelAfter(Math.Max(1_000, timeoutMs));
+        CancellationToken effective = timeout.Token;
+        _writeGate.Wait(effective);
         try
         {
-            BrowserFrames.WriteAsync(_pipe, node, _cts.Token).GetAwaiter().GetResult();
+            BrowserFrames.WriteAsync(_pipe, node, effective).GetAwaiter().GetResult();
         }
         finally
         {
@@ -154,11 +205,18 @@ internal sealed class BrowserBridge : IDisposable
                     .GetAwaiter().GetResult();
                 if (frame == null) break;
 
-                string? rawId = frame["id"]?.ToJsonString();
-                if (rawId != null && long.TryParse(rawId, out long id)
-                    && _pending.TryRemove(id, out TaskCompletionSource<JsonNode?>? completion))
+                try
                 {
-                    completion.TrySetResult(frame);
+                    string? rawId = frame["id"]?.ToJsonString();
+                    if (rawId != null && long.TryParse(rawId, out long id)
+                        && _pending.TryRemove(id, out TaskCompletionSource<JsonNode?>? completion))
+                    {
+                        completion.TrySetResult(frame);
+                    }
+                }
+                catch
+                {
+                    // 畸形帧（id 不是数字等）只丢这一帧，别把整个会话拆掉。
                 }
             }
         }
@@ -177,8 +235,9 @@ internal sealed class BrowserBridge : IDisposable
 
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _closed, 1) != 0) return;
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
 
+        Volatile.Write(ref _closed, 1);
         try { _cts.Cancel(); } catch { /* 已释放 */ }
         try { _pipe.Dispose(); } catch { /* 已断开 */ }
 

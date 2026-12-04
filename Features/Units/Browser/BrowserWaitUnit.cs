@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json.Nodes;
+using LTools.Core;
 using LTools.Core.Actions;
 using LTools.Features.Browser;
 
@@ -85,7 +86,7 @@ public sealed class BrowserWaitUnit : IStepUnit
         if (condition is "text" or "url" && wanted.Length == 0)
             throw ActionErrors.Precondition("这个等待条件需要比较值");
 
-        int timeout = BrowserUnitHelpers.Timeout(args, 5000);
+        int timeout = BrowserUnitHelpers.Timeout(args, AppState.Browser.DefaultTimeoutMs);
         int interval = Math.Clamp((int)Math.Round(args.Number("intervalMs")), 50, 5_000);
 
         BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, timeout);
@@ -156,11 +157,12 @@ public sealed class BrowserWaitUnit : IStepUnit
                     }
                 }
             }
-            catch (ActionException ex) when (ex.Kind == ActionErrorKind.notFound)
+            catch (ActionException ex)
+                when (ex.Kind is ActionErrorKind.notFound or ActionErrorKind.timeout)
             {
-                // 元素还没出现：exists / visible / text / count 都按「还没达成」继续等。
-                done = false;
-                if (condition == "hidden") done = true;
+                // 元素还没出现 / 单次探测超时：都按「还没达成」继续等，
+                // 整体期限到了才由下面的 done=false 收尾。
+                done = condition == "hidden" && ex.Kind == ActionErrorKind.notFound;
             }
 
             if (done) break;

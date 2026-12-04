@@ -36,8 +36,8 @@ public sealed class BrowserScriptUnit : IStepUnit
         },
         Outputs = new[]
         {
-            new OutputSpec("result", "结果", ValueKind.@object, "scriptResult",
-                Description: "脚本返回值的结构化形式；对象 / 数组可直接 .成员 / [0] 取值"),
+            new OutputSpec("result", "结果", null, "scriptResult",
+                Description: "脚本返回值（文本 / 数字 / 布尔 / 对象 / 数组）；对象 / 数组可直接 .成员 / [0] 取值"),
             new OutputSpec("json", "JSON", ValueKind.text,
                 Description: "返回值的 JSON 文本；不可序列化时为空"),
         },
@@ -52,10 +52,15 @@ public sealed class BrowserScriptUnit : IStepUnit
         int timeout = BrowserUnitHelpers.Timeout(args, 15000);
         BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, timeout);
 
+        string world = args.Text("world").Trim().ToUpperInvariant();
+        if (world.Length == 0) world = "MAIN";
+        if (Array.IndexOf(Worlds, world) < 0)
+            throw ActionErrors.Precondition("执行环境只支持 MAIN / ISOLATED");
+
         var parameters = new JsonObject
         {
             ["code"] = code,
-            ["world"] = args.Text("world").Trim().ToUpperInvariant(),
+            ["world"] = world,
             ["awaitPromise"] = args.Bool("awaitPromise"),
         };
 

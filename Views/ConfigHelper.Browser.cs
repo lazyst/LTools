@@ -138,8 +138,12 @@ public partial class ConfigHelperWindow
             return;
         }
 
-        try { Clipboard.SetText("chrome://extensions"); } catch { /* 剪贴板被占用 */ }
-        ShowStatus("打不开扩展页，地址已复制到剪贴板：chrome://extensions", ok: false);
+        // 兜底文案跟着默认浏览器走：Firefox 的扩展页不是 chrome://extensions。
+        string target = browser == "firefox"
+            ? "about:debugging#/runtime/this-firefox"
+            : "chrome://extensions";
+        try { Clipboard.SetText(target); } catch { /* 剪贴板被占用 */ }
+        ShowStatus("打不开扩展页，地址已复制到剪贴板：" + target, ok: false);
     }
 
     private void BrowserDetect_Click(object sender, RoutedEventArgs e) => RefreshBrowserStatus();
