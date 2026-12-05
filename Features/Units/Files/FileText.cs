@@ -19,7 +19,9 @@ internal static class FileText
         if (path.Length == 0) throw new ActionException("文件路径为空");
 
         string wd = AppPaths.ResolveWorkdir(workdir);
-        return Path.IsPathRooted(path) ? path : Path.GetFullPath(Path.Combine(wd, path));
+        return Path.IsPathRooted(path)
+            ? AppPaths.NormalizePath(path)
+            : Path.GetFullPath(Path.Combine(wd, path));
     }
 
     public static string Read(string path, string encoding) => File.ReadAllText(path, GetEncoding(encoding));

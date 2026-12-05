@@ -248,7 +248,8 @@ public sealed class AiTools
         "静态校验草稿：返回 kind、ok、revision、issues（path / label / message / severity）。" +
         "子动作草稿按子动作规则校验（flow.return 合法、输入 / 输出方向、输出是否赋值、调用成环）；" +
         "默认同时检查脚本语法（script.python / powershell / csharp / dotnet / ahk，不执行脚本），" +
-        "checkScripts=false 只做结构校验。error 必须清零才能运行 / 采纳。")]
+        "checkScripts=false 只做结构校验。error 必须清零才能运行 / 采纳；warning 也要读——" +
+        "路径 / 选项组合 / 图片这类问题运行时才炸，静态校验不会替你打开系统对话框或真跑。")]
     public static string StagingCheck(
         [Description("草稿 id")] string draftId,
         [Description("可选：检查脚本语法，默认 true")] bool checkScripts = true) =>

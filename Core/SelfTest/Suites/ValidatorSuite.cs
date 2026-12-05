@@ -28,6 +28,7 @@ internal static class ValidatorSuite
         cases.Add(new("validator", "块步骤上重试给提醒", RetryOnBlock));
         cases.Add(new("validator", "超大动作给提醒", LargeAction));
         cases.Add(new("validator", "常驻脚本超时给提醒", ResidentScriptTimeout));
+        cases.Add(new("validator", "文件夹参数写成文件路径", FolderParamLooksFile));
     }
 
     private static void Clean()
@@ -257,6 +258,34 @@ internal static class ValidatorSuite
         ActionValidationResult ok = Validate(unlimited);
         Check.False(Has(ok, IssueSeverity.warning, "/in/timeoutMs"),
             "超时 -1 不该再提醒：" + Describe(ok));
+    }
+
+    /// <summary>AI 常把「起始目录」写成完整目标文件：只提醒，运行时会拆成父目录 + 文件名。</summary>
+    private static void FolderParamLooksFile()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ltools-selftest", "folder-" + Guid.NewGuid().ToString("N")[..8]);
+        try
+        {
+            Directory.CreateDirectory(root);
+            string target = Path.Combine(root, "报表.xlsx").Replace('\\', '/');
+
+            ActionValidationResult result = Validate(Program(
+                Step.Of("file.select").WithText("kind", "saveFile").WithText("initialDir", target)));
+
+            Check.True(result.Ok, "只是提醒，不该拦运行：" + Describe(result));
+            Check.True(Has(result, IssueSeverity.warning, "/in/initialDir"),
+                "位置应指向 initialDir：" + Describe(result));
+
+            ActionValidationResult folder = Validate(Program(
+                Step.Of("file.select").WithText("kind", "saveFile")
+                    .WithText("initialDir", root.Replace('\\', '/'))));
+            Check.False(Has(folder, IssueSeverity.warning, "/in/initialDir"),
+                "真正的目录不该提醒：" + Describe(folder));
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { /* 文件可能还被占用 */ }
+        }
     }
 
     // ============ 工具 ============

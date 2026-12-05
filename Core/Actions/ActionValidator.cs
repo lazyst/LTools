@@ -695,6 +695,24 @@ internal static class ActionValidator
         if (string.Equals(input.Key, "image", StringComparison.OrdinalIgnoreCase) && text.Trim().Length > 0 &&
             !text.Contains("${"))
             ValidateImage(text.Trim(), issuePath, label, step.Unit, resourceRoot, draftCheck, issues);
+
+        // 文件夹参数写成了文件（AI 很常见：把「起始目录」写成完整保存路径）。
+        // 运行时已经会拆成「父目录 + 文件名」，这里只提醒，避免 agent 以为参数完全没问题。
+        if (input.Editor == InputEditor.folder && text.Trim().Length > 0 && !text.Contains("${"))
+            ValidateFolderLiteral(input, text.Trim(), issuePath, label, step.Unit, issues);
+    }
+
+    private static void ValidateFolderLiteral(InputSpec input, string text, string issuePath, string label,
+        string unit, List<ActionIssue> issues)
+    {
+        string path = AppPaths.NormalizePath(text);
+        if (path.Length == 0 || Directory.Exists(path)) return;
+        if (!File.Exists(path) && !Path.HasExtension(path)) return;
+
+        issues.Add(new ActionIssue(issuePath, label, unit, input.Key,
+            $"「{input.Label}」是文件夹参数，这里看起来是文件路径；" +
+            "运行时会打开它所在的文件夹并把文件名预填到对话框，要固定目录请去掉文件名",
+            IssueSeverity.warning));
     }
 
     private static void CheckVariable(string path, string issuePath, string label, InputSpec input,

@@ -20,6 +20,7 @@ internal static class HelperSuite
         cases.Add(new("helpers", "值转换与真值", ValueRules));
         cases.Add(new("helpers", "变量路径解析", ScopePaths));
         cases.Add(new("helpers", "等待上限：0 / -1 / 有限", TimeoutRules));
+        cases.Add(new("helpers", "路径：正斜杠统一 / 文件路径拆起始目录", PathNormalization));
         cases.Add(new("helpers", "动作工作目录：先认动作自己的目录", WorkdirResolution));
         cases.Add(new("helpers", "工作目录解析基准：自动 / 动作目录 / LTools 目录", WorkdirBasis));
         cases.Add(new("helpers", "命令输出解码：UTF-8 优先、OEM 兜底", CommandOutputDecoding));
@@ -30,6 +31,41 @@ internal static class HelperSuite
         cases.Add(new("helpers", "语法检查：PowerShell 真解析、Python 按语言查", ScriptCheckRules));
         cases.Add(new("helpers", "等出现 / 等消失：done 的判定", WaitModeRules));
         cases.Add(new("helpers", "区域差异：同图 / 改一块 / 尺寸不同 / 容差", ScreenDiffRules));
+    }
+
+    /// <summary>
+    /// 路径统一：用户 / AI 写 <c>C:/a/b</c> 与 <c>C:\a\b</c> 一样；
+    /// 系统文件对话框的「起始位置」既接受目录，也接受完整目标文件（拆成父目录 + 文件名）。
+    /// </summary>
+    private static void PathNormalization()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ltools-selftest", "paths-" + Guid.NewGuid().ToString("N")[..8]);
+        try
+        {
+            string downloads = Path.Combine(root, "Downloads");
+            Directory.CreateDirectory(downloads);
+            string file = Path.Combine(downloads, "测试数据.xlsx");
+
+            Check.Equal(file, AppPaths.NormalizePath(file.Replace('\\', '/')), "正斜杠绝对路径统一成 Windows 形式");
+            Check.Equal(file, AppPaths.NormalizePath(file.Replace('/', '\\')), "反斜杠原样");
+            Check.Equal(file, AppPaths.NormalizePath(file), "已经是系统形式的路径不变");
+
+            var target = FilePicker.SplitInitial(file.Replace('\\', '/'));
+            Check.Equal(downloads, target.Dir, "完整目标文件 → 父目录");
+            Check.Equal("测试数据.xlsx", target.File, "完整目标文件 → 预填文件名");
+
+            var folder = FilePicker.SplitInitial(downloads.Replace('\\', '/'));
+            Check.Equal(downloads, folder.Dir, "目录直接可用");
+            Check.Equal("", folder.File, "目录不预填文件名");
+
+            var none = FilePicker.SplitInitial("");
+            Check.Equal("", none.Dir, "空起始位置");
+            Check.Equal("", none.File, "空起始位置没有文件名");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { /* 文件可能还被占用 */ }
+        }
     }
 
     /// <summary>

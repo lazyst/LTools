@@ -103,18 +103,43 @@ internal static class AppPaths
         : Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
 
     /// <summary>
+    /// 把用户 / AI 写的路径统一成 Windows 形式：展开 <c>%环境变量%</c>、正斜杠转反斜杠；
+    /// 绝对路径再走 <see cref="Path.GetFullPath"/>（吃掉 <c>.</c> / <c>..</c> 与重复分隔符）。
+    /// </summary>
+    /// <remarks>
+    /// 相对路径只换分隔符，保留相对语义，不按当前进程工作目录提前解析。
+    /// 系统文件对话框（<c>InitialDirectory</c> / <c>FolderName</c>）只认反斜杠，
+    /// 而用户和 AI 常写 <c>C:/…</c>；路径进入对话框前一律先过这里。
+    /// </remarks>
+    public static string NormalizePath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return "";
+        string text = Environment.ExpandEnvironmentVariables(path.Trim());
+        try
+        {
+            return Path.IsPathFullyQualified(text)
+                ? Path.GetFullPath(text)
+                : text.Replace('/', '\\');
+        }
+        catch
+        {
+            return text.Replace('/', '\\');
+        }
+    }
+
+    /// <summary>
     /// 解析动作的工作目录：空 → <see cref="DefaultWorkdir"/>；绝对路径原样；
     /// 相对路径按 <paramref name="basis"/> 决定基准（默认 <see cref="WorkdirBase.auto"/>：先
     /// <paramref name="actionDir"/>（动作自己的目录，<c>actions/&lt;id&gt;</c> 或 <c>staging/&lt;id&gt;</c>）存在就用，
     /// 再退到 LTools 目录）。所以 <c>files</c> / <c>files/sub</c> 在草稿与正式动作里是同一个目录。
-    /// 斜杠 / 反斜杠均可（<see cref="Path.GetFullPath"/> 统一为系统分隔符）。
+    /// 斜杠 / 反斜杠均可（<see cref="NormalizePath"/> / <see cref="Path.GetFullPath"/> 统一为系统分隔符）。
     /// </summary>
     public static string ResolveWorkdir(string? workdir, string? actionDir = null,
         WorkdirBase basis = WorkdirBase.auto)
     {
         if (string.IsNullOrWhiteSpace(workdir)) return DefaultWorkdir();
         string w = workdir.Trim();
-        if (Path.IsPathRooted(w)) return w;   // 绝对路径永远按原样，不参与解析
+        if (Path.IsPathRooted(w)) return NormalizePath(w);   // 绝对路径不参与基准解析，只统一分隔符
 
         try
         {
@@ -134,9 +159,9 @@ internal static class AppPaths
             }
 
             string candidate = Path.GetFullPath(Path.Combine(DataRoot, w));
-            return Directory.Exists(candidate) ? candidate : w;
+            return Directory.Exists(candidate) ? candidate : NormalizePath(w);
         }
-        catch { return w; }
+        catch { return NormalizePath(w); }
     }
 
     /// <summary>「解析基准」参数的文本 → 枚举（认不出按自动）。</summary>
@@ -160,7 +185,7 @@ internal static class AppPaths
     public static string ResolvePath(string? target, string workdir, bool allowDirectory)
     {
         if (string.IsNullOrEmpty(target)) return "";
-        if (Path.IsPathRooted(target)) return target;
+        if (Path.IsPathRooted(target)) return NormalizePath(target);
         try
         {
             foreach (string baseDir in new[] { DataRoot, workdir })

@@ -66,6 +66,8 @@ UnitSpec
   `file.read`、`file.write`、`file.operation`、`file.list`、`file.exists` 路径信息、`file.select` 选择文件、
   `file.selection` 选中的文件、`file.explorerPath` 资源管理器路径、`file.folderPath` 系统文件夹、
   `file.hash`、`file.zip`、`file.tempPath`、`path.parts`、`image.info`
+- **路径参数**：绝对路径正斜杠 / 反斜杠都行（`AppPaths.NormalizePath` 统一成 Windows 形式，并展开 `%环境变量%`）。
+  `file.select` 的「起始位置」既可以是文件夹，也可以是完整目标文件；填文件时自动拆成父目录 + 预填文件名。
 - **网络**：`web.open` 用浏览器打开网址、`web.request` HTTP 请求、`web.download`、`web.html` HTML 提取
 - **浏览器**：`browser.status` 已连接的扩展、`browser.attach` 连接浏览器、`browser.open` 打开网页、
   `browser.newWindow` 新建窗口、`browser.click` 点击、`browser.type` 填写、`browser.press` 按键、`browser.hover` 悬停、

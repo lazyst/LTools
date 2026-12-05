@@ -16,7 +16,7 @@ public sealed class SelectFileUnit : IStepUnit
         Name = "选择文件",
         Category = "文件",
         Icon = "folder",
-        Description = "弹出文件 / 文件夹选择框；取消时 found = false",
+        Description = "弹出文件 / 文件夹选择框；取消时 found = false。起始位置可填文件夹，也可填完整目标文件（会自动拆成目录 + 文件名）",
         Kind = UnitKind.pure,
         RequiresHuman = true,
         Inputs = new[]
@@ -26,8 +26,11 @@ public sealed class SelectFileUnit : IStepUnit
             new InputSpec("title", "标题", ValueKind.text),
             new InputSpec("filter", "文件类型", ValueKind.text,
                 Pickers: PickerKind.variable | PickerKind.fileFilter | PickerKind.clear,
-                Default: Value.FromText("所有文件|*.*")),
-            new InputSpec("initialDir", "起始目录", ValueKind.text, InputEditor.folder),
+                Default: Value.FromText("所有文件|*.*"),
+                Description: "如 文本|*.txt|所有文件|*.*；正斜杠 / 反斜杠都行"),
+            new InputSpec("initialDir", "起始位置", ValueKind.text, InputEditor.folder,
+                Description: "文件夹，或完整目标文件（如 C:\\Users\\me\\Desktop\\报表.xlsx）；" +
+                             "正斜杠 / 反斜杠都行。填文件时对话框会打开它所在目录并预填文件名"),
         },
         Outputs = new[]
         {

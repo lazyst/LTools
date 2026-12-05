@@ -391,7 +391,7 @@ internal static class KnowledgePack
 2. `ltools_staging_create(title, description?, copyFromActionId?, kind?, copyFromSubActionId?)`：新草稿；改用户已有动作先 `ltools_actions_list` 找 id、`ltools_actions_get` 看结构，再传 `copyFromActionId`（program 与那个动作的 `files/` 会一起复制成独立副本）。要写**公共子动作草稿**传 `kind="subaction"`；改已有子动作再传 `copyFromSubActionId`（定义与 `files/` 一起复制）。键鼠回放（`type=macro`）**不能** `copyFromActionId`（会报错）：要改就让用户重录 / 在编辑器里处理；数据内联在动作里，复用要 `actions_get` 找到那一步再搬进草稿。
 3. `ltools_staging_open(draftId)`：拿 `kind`、`program`、`files`、`revision`、绝对目录 `directory`；子动作草稿还会给 `inputs` / `outputs` / `plannedSubActionId`。
 4. 写草稿：`ltools_staging_write(draftId, program, expectedRevision)` 整份写，或直接改 `<directory>/program.json` 与 `files/`（`revision` 从文件内容重算）。**草稿目录就是工作区**：动作单元拼不出来的那一段写成脚本放进 `files/`（见 6.1）。写的时候报 `version_conflict` = 内容被改过，先 `staging_open` 重读再写。
-5. `ltools_staging_check(draftId, checkScripts?)`：`ok` 为真 = 没有 error（等价于 `issues` 里没有 `error`，warning 可以留）。默认同时检查 `script.*` 的语法（`checkScripts=false` 只查结构）与 `files/` 的类型 / 大小。
+5. `ltools_staging_check(draftId, checkScripts?)`：`ok` 为真 = 没有 error。**warning 也要逐条看**（路径 / 选项组合 / 图片 / 未声明变量这类问题运行时才炸）；静态校验不执行系统对话框、文件 IO 或真跑。默认同时检查 `script.*` 的语法（`checkScripts=false` 只查结构）与 `files/` 的类型 / 大小。
 6. `ltools_staging_run(draftId, startPath?, stopBeforePath?, inputs?)`：**真实执行，没有干跑**——会真的动键鼠、执行草稿里的命令 / 脚本，需要用户在设置 → AI 接入里打开「允许 AI 真跑」。开跑前先备份要改的目标，或只对副本操作；浏览器动作边操作边在真实页面上验证。先分步跑（动作草稿与子动作草稿都支持）：`startPath` 从某个**顶层**步骤开始（`/steps/N`），`stopBeforePath` 跑到不可逆步骤（提交 / 删除 / 发送 / 付款）之前停下，看轨迹确认前半段，再去掉（`disabled`）或修正不可逆步骤、整份跑。子动作草稿按真实子动作语义跑：允许 `flow.return`，`input` 变量用 `inputs` 传，结果在 `ltools_run_output(runId).outputs` 里读。`needs_human` = 这一步要人等（拾取 / 选文件 / 输入框 / 确认框 / 取点），MCP 不会替你等，把它留给用户。`inputs` 是变量展开后的参数。
 7. 写完就交给用户：告诉他草稿标题，去**超级面板左栏的暂存区**采纳（动作草稿才有「采纳到场景」；子动作草稿是「采纳为公共子动作 / 覆盖来源子动作」。**你没有采纳能力，也不用问他要不要采纳**）。`ltools_staging_save(draftId, expectedRevision, summary?)` 可选，给它标成「已保存」。废弃 / 失败的草稿用 `ltools_staging_delete` 删掉，别留在暂存区。
 
@@ -399,7 +399,7 @@ internal static class KnowledgePack
 
 **error**（必须清零才能保存）：未知动作单元 / 未知参数；可见的必填缺失；写死的值类型不符；枚举值不在选项里；枚举 / 多选参数写了变量（要按条件选就写两个 `flow.if` 分支）；`${变量}` 未声明；`out` 的键不是该单元声明的输出键；条件运算符 / 正则无效；子动作 / 宏不存在；参数里内联了动作单元；引用的草稿图片不存在；脚本语法错误（`checkScripts=true`）；`files/` 文件类型 / 大小超过上限。
 
-**warning**（不拦，值得改）：当前选项不支持的参数（运行按默认值，等于没写）；列表 / 对象输出写进 `number` / `bool` 变量；`out` 写到变量表里没有的变量。
+**warning**（不拦，值得改）：当前选项不支持的参数（运行按默认值，等于没写）；列表 / 对象输出写进 `number` / `bool` 变量；`out` 写到变量表里没有的变量；文件夹参数写成了文件路径（运行时会拆成父目录 + 文件名，但最好写清楚）。
 
 位置一律是人话标签：`#3 · 满足时 › 第 1 个`（`#3` 是编辑器步骤列表里的扁平步号）。
 
@@ -594,6 +594,8 @@ C# 脚本（`script.csharp`）里可以用 `ctx.RunUnit("单元键", new { 参�
 非 0 退出**不算这一步失败**，所以用「如果 `ok` 为假」把 `stderr` 给用户看。
 
 `file.select` 需要人操作：MCP 真跑会在它之前返回 `needs_human`。要让这段可试跑，把路径改成 `input` 变量（去掉 `file.select`），用 `staging_run(draftId, inputs: {"input": "…"})` 注入。
+`initialDir` 是**文件夹**（正斜杠 / 反斜杠都行）；写完整目标文件也能跑（会拆成父目录 + 预填文件名），`check` 会给 warning。
+静态校验只检查结构 / 类型，不会替你打开系统对话框验证路径。
 
 ## 5. 在真实网页上登录并读提示
 
