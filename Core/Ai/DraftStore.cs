@@ -104,7 +104,7 @@ internal sealed class DraftConflictException : Exception
 /// staging/&lt;draftId&gt;/
 ///   draft.json      宿主状态（本类维护，agent 不要改）
 ///   program.json    工作副本：ActionProgram（agent 改这个）
-///   files/          草稿资源（图片 / 脚本 / 文本数据）
+///   files/          草稿资源（图片 / 脚本 / 文本数据 / 生成 DLL）
 ///   history/&lt;时间戳-rev&gt;/program.json + files/  最近 3 份已保存版本
 /// </code>
 /// </para>
@@ -132,7 +132,7 @@ internal static class DraftStore
     };
 
     /// <summary>
-    /// <c>files/</c> 能放哪些文件：图片（模板图 / 截图）+ 脚本 + 文本 / 数据。
+    /// <c>files/</c> 能放哪些文件：图片（模板图 / 截图）+ 脚本 + 文本 / 数据 + 生成 DLL。
     /// 脚本必须允许——「动作目录就是工作区」时它就住在 <c>files/</c> 里，采纳 / 导出 / 备份都整目录带走。
     /// </summary>
     private static readonly HashSet<string> AssetExtensions = new(StringComparer.OrdinalIgnoreCase)
@@ -142,6 +142,8 @@ internal static class DraftStore
         // 脚本
         ".py", ".js", ".mjs", ".cjs", ".ps1", ".sh", ".bat", ".cmd", ".ahk", ".vbs", ".lua", ".rb", ".pl",
         ".cs", ".csx", ".csproj", ".sln", ".props", ".targets",
+        // 生成物（script.assembly）：可执行资产，单独限大小并在校验里提示
+        ".dll",
         // 文本 / 数据
         ".json", ".csv", ".tsv", ".txt", ".md", ".xml", ".yaml", ".yml", ".ini", ".toml", ".sql",
         ".html", ".htm", ".css", ".log",
@@ -153,6 +155,9 @@ internal static class DraftStore
     /// <summary>单张图片的上限（16 MB）：4K 截图全分辨率 PNG 经常超过 4 MB。</summary>
     public const long MaxImageBytes = 16 * 1024 * 1024;
 
+    /// <summary>单个生成 DLL 的上限（32 MB）：依赖多时比普通素材大，但也不能当仓库用。</summary>
+    public const long MaxAssemblyBytes = 32 * 1024 * 1024;
+
     /// <summary>一个草稿 <c>files/</c> 的总量上限（64 MB）。</summary>
     public const long MaxDraftAssetBytes = 64 * 1024 * 1024;
 
@@ -163,8 +168,11 @@ internal static class DraftStore
 
     private static bool IsImageAsset(string extension) => ImageExtensions.Contains(extension);
 
-    private static long MaxBytesFor(string extension) =>
-        IsImageAsset(extension) ? MaxImageBytes : MaxAssetBytes;
+    private static long MaxBytesFor(string extension) => extension.ToLowerInvariant() switch
+    {
+        ".dll" => MaxAssemblyBytes,
+        _ => IsImageAsset(extension) ? MaxImageBytes : MaxAssetBytes,
+    };
 
     /// <summary>同一草稿的写操作串行化（MCP 回调线程与设置页可能同时动）。</summary>
     private static readonly Dictionary<string, object> Locks = new(StringComparer.OrdinalIgnoreCase);
@@ -513,7 +521,7 @@ internal static class DraftStore
         return File.ReadAllBytes(full);
     }
 
-    /// <summary>写草稿文件（图片 / 脚本 / 文本数据；单文件与总量有上限）。返回写后的绝对路径。</summary>
+    /// <summary>写草稿文件（图片 / 脚本 / 文本数据 / 生成 DLL；单文件与总量有上限）。返回写后的绝对路径。</summary>
     public static string WriteFile(string id, string relativePath, byte[] content)
     {
         if (content == null) throw new ArgumentNullException(nameof(content));
@@ -524,7 +532,7 @@ internal static class DraftStore
         string ext = Path.GetExtension(full);
         if (!AssetExtensions.Contains(ext))
             throw new ActionException(
-                $"草稿 files/ 只接受图片 / 脚本 / 文本数据（{string.Join(" ", AssetExtensions)}），收到「{ext}」");
+                $"草稿 files/ 只接受图片 / 脚本 / 文本数据 / 生成 DLL（{string.Join(" ", AssetExtensions)}），收到「{ext}」");
         if (content.LongLength > MaxBytesFor(ext))
             throw new ActionException(
                 $"草稿文件太大（{content.LongLength / 1024 / 1024} MB）：该类型上限 {MaxBytesFor(ext) / 1024 / 1024} MB");
@@ -589,7 +597,7 @@ internal static class DraftStore
             if (!AssetExtensions.Contains(ext))
             {
                 issues.Add(new ActionIssue($"/files/{file.Name}", "草稿文件", "", file.Name,
-                    $"不允许的文件类型「{ext}」；只接受图片 / 脚本 / 文本数据", IssueSeverity.error));
+                    $"不允许的文件类型「{ext}」；只接受图片 / 脚本 / 文本数据 / 生成 DLL", IssueSeverity.error));
                 continue;
             }
 
@@ -598,6 +606,12 @@ internal static class DraftStore
                 issues.Add(new ActionIssue($"/files/{file.Name}", "草稿文件", "", file.Name,
                     $"文件太大（{file.Bytes / 1024 / 1024} MB）：该类型上限 {MaxBytesFor(ext) / 1024 / 1024} MB",
                     IssueSeverity.error));
+            }
+
+            if (ext.Equals(".dll", StringComparison.OrdinalIgnoreCase))
+            {
+                issues.Add(new ActionIssue($"/files/{file.Name}", "草稿文件", "", file.Name,
+                    "DLL 是可执行资产：采纳 / 导入前确认它来自可信来源", IssueSeverity.warning));
             }
         }
 

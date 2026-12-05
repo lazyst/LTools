@@ -1,3 +1,4 @@
+using System.IO;
 using System.Security.Principal;
 using LTools.Core.Actions;
 using LTools.Features.Units.Script;
@@ -10,6 +11,9 @@ namespace ScriptSmoke;
 internal static class Program
 {
     private static int _failed;
+
+    private static readonly string ResourceRoot = Path.Combine(
+        Path.GetTempPath(), "ltools-script-smoke", Guid.NewGuid().ToString("N"));
 
     private static int Main()
     {
@@ -28,6 +32,7 @@ internal static class Program
 
         Run("script.dotnet：继承权限", DotNetInherit);
         Run("inherit：ctx.RunUnit 调动作单元", UnitCall);
+        Run("script.assembly：编译并加载", Assembly);
         if (IsElevated()) Run("script.dotnet：普通权限", DotNetNormal);
         else Console.WriteLine("SKIP script.dotnet：普通权限（当前冒烟进程不是管理员，de-elevation 不可用）");
 
@@ -146,10 +151,42 @@ internal static class Program
         Check(BoolOf(scope, "ok"), "ctx.RunUnit 脚本成功");
     }
 
+    private static void Assembly()
+    {
+        var scope = new VariableScope();
+        new AssemblyScriptUnit().Execute(Context(scope), Args(
+            ("assemblyName", "LTools.Smoke.Assembly"),
+            ("outputPath", "generated/smoke"),
+            ("code",
+                "namespace Smoke { public static class Api {"
+                + " public static int Add(int a, int b) => a + b; } }")));
+
+        string path = TextOf(scope, "path");
+        Check(File.Exists(path), "DLL 已生成：" + path);
+        Check(TextOf(scope, "name") == "LTools.Smoke.Assembly", "程序集名");
+        Check(TextOf(scope, "types") == "Smoke.Api", "types：" + TextOf(scope, "types"));
+        Check(!BoolOf(scope, "cached"), "首次生成不是缓存");
+
+        var assembly = System.Reflection.Assembly.LoadFrom(path);
+        object? value = assembly.GetType("Smoke.Api")?.GetMethod("Add")
+            ?.Invoke(null, new object[] { 2, 3 });
+        Check(value is 5, "生成的 DLL 能加载并调用");
+
+        var again = new VariableScope();
+        new AssemblyScriptUnit().Execute(Context(again), Args(
+            ("assemblyName", "LTools.Smoke.Assembly"),
+            ("outputPath", "generated/smoke"),
+            ("code",
+                "namespace Smoke { public static class Api {"
+                + " public static int Add(int a, int b) => a + b; } }")));
+        Check(BoolOf(again, "cached"), "第二次命中缓存");
+    }
+
     private static StepContext Context(VariableScope scope)
     {
         var program = new ActionProgram { Id = "script-smoke" };
-        var state = new ActionRunState(new ActionRunOptions(), program);
+        var state = new ActionRunState(
+            new ActionRunOptions { ResourceRoot = ResourceRoot }, program);
         var outputs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             ["value"] = "value",
@@ -159,6 +196,11 @@ internal static class Program
             ["ok"] = "ok",
             ["mode"] = "mode",
             ["apartment"] = "apartment",
+            ["path"] = "path",
+            ["name"] = "name",
+            ["types"] = "types",
+            ["cached"] = "cached",
+            ["error"] = "error",
         };
         return new StepContext(new ActionEngine(), state, scope, new Step { Unit = "smoke" },
             outputs, (key, value) =>

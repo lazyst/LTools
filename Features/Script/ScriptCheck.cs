@@ -120,6 +120,7 @@ internal enum CodeCheckKind
     ahk,
     csharp,
     csharpFile,
+    assembly,
     python,
     powershell,
 }
@@ -143,6 +144,7 @@ internal static class CodeCheck
         "script.ahk" => CodeCheckKind.ahk,
         "script.csharp" => CodeCheckKind.csharp,
         "script.dotnet" => CodeCheckKind.csharpFile,
+        "script.assembly" => CodeCheckKind.assembly,
         "script.python" => CodeCheckKind.python,
         "script.powershell" => CodeCheckKind.powershell,
         _ => CodeCheckKind.none,
@@ -154,6 +156,7 @@ internal static class CodeCheck
         CodeCheckKind.ahk => CodeLanguage.ahk,
         CodeCheckKind.csharp => CodeLanguage.csharp,
         CodeCheckKind.csharpFile => CodeLanguage.csharpFile,
+        CodeCheckKind.assembly => CodeLanguage.csharp,
         CodeCheckKind.python => CodeLanguage.python,
         CodeCheckKind.powershell => CodeLanguage.powershell,
         _ => CodeLanguage.text,
@@ -173,6 +176,8 @@ internal static class CodeCheck
             : Wrap(CSharpRunner.Check(
                 StripFileAppDirectives(code), ScriptCompiler.ParseReferences(options.References),
                 options.BaseDirectory, allowComRewrite: false)),
+        CodeCheckKind.assembly => Wrap(AssemblyCompiler.Check(
+            code, ScriptCompiler.ParseReferences(options.References), options.BaseDirectory)),
         CodeCheckKind.python => ScriptCheck.Python(code),
         CodeCheckKind.powershell => ScriptCheck.PowerShell(code),
         _ => ScriptCheckResult.Pass,

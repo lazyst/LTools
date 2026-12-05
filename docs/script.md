@@ -163,6 +163,44 @@ dynamic excel = Marshal.GetActiveObject("Excel.Application");
 - 输出 `stdout` / `stderr` / `exit` / `ok` / `value`；非 0 退出让这一步失败。
 - 它是前台子进程；取消 / 超时杀进程树。不做后台服务生命周期。
 
+## 7.1 C# 程序集（`script.assembly`）
+
+把一段 C# 类库编译成 DLL，**只生成、不执行**。生成物落到动作 `files/`，由后续步骤用
+`Assembly.LoadFrom(path)` 加载；权限由加载 / 执行它的那一步决定，所以这个单元没有 `permission`。
+
+| 参数 | 说明 |
+| --- | --- |
+| `code` | 类库代码（不能有顶层语句）；支持 `#r "DLL 路径"` |
+| `references` | 每行一个 DLL，等价于 `#r`；相对动作 `files/` |
+| `assemblyName` | 可选；默认 `LTools.Generated.<动作Id>.<步骤路径 hash>` |
+| `outputPath` | 可选目录；默认 `files/generated/assemblies` |
+| `timeoutMs` | 编译超时；默认 30 秒，0 / -1 = 不限制 |
+
+- **输出**：`path`（DLL 绝对路径）、`name`（文件名去扩展名）、`types`（public 类型每行一个，
+  超过 200 个截断）、`cached`、`ok`、`error`。
+- **类库契约**：`OutputKind.DynamicallyLinkedLibrary`；不允许顶层语句；默认引用完整框架 + `LTools.dll`；
+  不生成 PDB，编译诊断仍带用户行号；不支持 `#:package` / `#:property` / `#:sdk` / `#load`
+  （需要 NuGet 用 `script.dotnet`，多文件请合入同一份源码）。
+- **缓存**：同目录 `<name>.dll.json` 记录代码 / 引用 / 编译器版本；命中时 `cached = true`，
+  不重复 emit。代码变化时原子覆盖同名 DLL，不按 hash 堆历史文件；要保留多个版本就换 `assemblyName`。
+- **目录限制**：`outputPath` 只允许动作 `files/` 或 `resources/` 下。相对路径默认按动作 `files/`
+  （没有 `files/` 时落到 `resources/`）；外部绝对路径、`..` 越界、`.dll` 文件路径都报 `precondition`。
+  文件名只由 `assemblyName` 决定。
+- **资产**：`.dll` 进草稿白名单，单文件 ≤ 32 MB，仍受 `files/` 总量 64 MB 约束；导入 / 采纳时标为
+  可执行资产提示。备份、`.ltact` 导出导入、复制动作都会整目录带走。
+- **加载**：第一版只给路径，不把活的 `Assembly` 放进 `Value`。一个进程里 `Assembly.LoadFrom`
+  同一路径只加载一次，不承诺卸载；依赖 DLL 要和生成物同目录（或动作 `files/`）。
+- 编辑器「检查语法」与运行共用 `AssemblyCompiler`，检查不会「通过但生成失败」。
+
+```csharp
+// script.assembly：把 path 输出到变量 dllPath
+// 后续 script.csharp（inherit）里：
+var assembly = System.Reflection.Assembly.LoadFrom(vars.Text("dllPath"));
+var api = assembly.GetType("Demo.Api")!;
+var result = api.GetMethod("Add")!.Invoke(null, new object[] { 2, 3 });
+vars.SetNumber("sum", System.Convert.ToDouble(result));
+```
+
 ## 8. 已知限制
 
 - `inherit` 模式仍以管理员执行任意代码；导入共享动作时要看清 `permission`。
@@ -176,6 +214,7 @@ dynamic excel = Marshal.GetActiveObject("Excel.Application");
 
 ## 9. 验证
 
-- 纯逻辑：`LTools.exe --selftest --filter csharp`（COM 重写、错误性质、公寓 / 协议校验都在这组）。
+- 纯逻辑：`LTools.exe --selftest --filter csharp`（COM 重写、错误性质、公寓 / 协议校验都在这组）；
+  `--filter assembly` 覆盖 `script.assembly` 的编译契约、缓存、命名与资产。
 - 端到端：`cd tests/ScriptSmoke; dotnet build -v q; dotnet run --no-build`
-  （普通权限令牌、WPF 窗口、MTA / STA、dotnet inherit/normal；需要管理员，非管理员只跑 inherit）。
+  （普通权限令牌、WPF 窗口、MTA / STA、程序集编译与加载、dotnet inherit/normal；需要管理员，非管理员只跑 inherit）。

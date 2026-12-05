@@ -88,7 +88,7 @@ UnitSpec
   `ui.textWindow` 文本窗口、`ui.uia` 控件操作（窗口可按标题 / 进程名 / 类名定位；给了进程名却没命中直接按「未找到」失败，不退回前台）、`ui.xaml` 用户自定义界面
   （窗口默认进任务栏、不挂 Owner；显式 `ShowInTaskbar="False"` 的窗口最小化会被还原并提示一次，
   否则关掉任务栏按钮后就没法找回来）
-- **脚本**：`script.ahk`、`script.csharp`、`script.dotnet`、`script.python`、`script.powershell`
+- **脚本**：`script.ahk`、`script.csharp`、`script.assembly`（C# 类库 → DLL）、`script.dotnet`、`script.python`、`script.powershell`
   （C# 的 vars / ctx / 引用 / 普通权限宿主见 [script.md](script.md)）
 
 「打开」类只有三个、各自单一职责：`file.openFile`（默认程序打开文件）、`file.explorer`（定位 / 打开文件夹）、

@@ -80,13 +80,14 @@
 ```text
 program.json   唯一内容真源（ActionProgram：名称 / 图标 / 说明 / 变量 / 步骤）
 draft.json     宿主状态（来源动作、已采纳动作 Id、上次 revision）
-files/         图片 / 脚本 / 文本数据（图片 ≤ 16 MB，其它单个 ≤ 4 MB，整夹 ≤ 64 MB）
+files/         图片 / 脚本 / 文本数据 / 生成 DLL（图片 ≤ 16 MB、DLL ≤ 32 MB、其它单个 ≤ 4 MB，整夹 ≤ 64 MB）
 ```
 
 - `revision = sha256(规范化 program + 排序后的 files 内容哈希)`，**必须能从文件内容重算**：
   agent 用自己的 fs 工具改 `program.json` 与 `staging_write` 走同一条 CAS。
-- `files/` 允许的扩展名只有 `DraftStore.AssetExtensions`（图片 + `.py/.js/.ps1/.sh/.bat/.cmd/.ahk` + 文本数据），
-  其它类型（安装包 / dll / 模型）直接拒；脚本 / 文本单文件 ≤ 4 MB，图片 ≤ 16 MB，整个 `files/` ≤ 64 MB。
+- `files/` 允许的扩展名只有 `DraftStore.AssetExtensions`（图片 + `.py/.js/.ps1/.sh/.bat/.cmd/.ahk` + `.cs/.csx` + `.dll` + 文本数据），
+  其它类型（安装包 / 模型）直接拒；DLL 允许但单文件 ≤ 32 MB，脚本 / 文本单文件 ≤ 4 MB，图片 ≤ 16 MB，整个 `files/` ≤ 64 MB；
+生成 / 上传的 DLL 在预检里标为可执行资产，采纳 / 导入前确认来源。
   `staging_check` / `staging_run` / 采纳前会重扫一遍：agent 拿绝对目录用自带 fs 直写也绕不过去。
 - `staging_check` 默认同时预检 `script.*`（含 `files/` 里的脚本文件）的语法，不执行代码；
   `checkScripts=false` 只做结构 / 资产校验。

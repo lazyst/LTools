@@ -43,7 +43,7 @@ internal static class BackupService
     /// <summary>视为可执行 / 可被动作以管理员权限运行的扩展名。</summary>
     private static readonly HashSet<string> ExecExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
-        ".exe", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".msi", ".com", ".scr", ".lnk", ".wsf", ".jar",
+        ".exe", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".msi", ".com", ".scr", ".lnk", ".wsf", ".jar", ".dll",
     };
 
     // —— manifest ——

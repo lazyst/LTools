@@ -38,7 +38,7 @@
 
 | 位置 | 内容 | 回收 |
 | --- | --- | --- |
-| `actions/<id>/files/` | 动作独占的模板图、脚本、数据 | 随动作删除 / 备份 |
+| `actions/<id>/files/` | 动作独占的模板图、脚本、数据、生成 DLL | 随动作删除 / 备份 |
 | `resources/images/` | 程序生成的共享图 | `ImageLibrary.CollectGarbage` |
 | `resources/user/` | 用户素材 | 永不自删 |
 | `cache/screenshots/` | 「截图」步骤运行期输出 | 下次运行 / 启动清空 |
