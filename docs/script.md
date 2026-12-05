@@ -50,7 +50,7 @@ C# 脚本有两个动作单元：`script.csharp`（脚本层，默认在 LTools 
 | `ctx.Call(id, new { ... })` | 调当前动作内的子动作，返回输出字典；只允许 `ActionProgram.SubActions`，不放开全局子动作库 |
 | `ctx.RunUnit(key, new { ... })` | 调一个单步动作单元，返回输出字典；走与编辑器步骤相同的参数 / 输出 / 追踪 / 预算管线。禁止 `flow.*` / `sub.run` / `script.*` 与带 body 的单元，只能在脚本主线程、只在 `inherit` 模式用 |
 | `ctx.Log / Warn / Error` | 写 `AppLog` 的 `Script` 分类与本次运行日志 |
-| `ctx.FilesDir` | 动作的 `files/`（草稿是资源根；没有资源根时为空） |
+| `ctx.FilesDir` | 当前作用域的资源根：动作 / 草稿的 `files/`，公共子动作是自己的 `files/`；没有资源根时为空 |
 | `ctx.DataRoot` / `ctx.TempDir` | 数据根 / 本次运行临时目录（结束清理） |
 | `ctx.Token` / `ctx.CheckStop()` | 取消 |
 

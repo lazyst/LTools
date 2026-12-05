@@ -24,7 +24,7 @@ internal static class SubActionMethods
 /// 写入一份子动作。<see cref="CreateNew"/> = 目标文件已存在时拒绝，
 /// 避免新生成的 Id 撞车时静默覆盖别人的子动作。
 /// </summary>
-internal sealed record SubActionSaveRequest(SubActionDef Def, bool CreateNew);
+internal sealed record SubActionSaveRequest(SubActionDef Def, bool CreateNew, string? SourceFilesDir = null);
 
 /// <summary>删掉一个子动作（id 就是文件名）。</summary>
 internal sealed record SubActionDeleteRequest(string Id);

@@ -16,23 +16,28 @@ internal static class SubActionBridge
     /// <summary>一份定义很小（几 KB），但宿主可能正在写盘；给 3 秒就够，超时退回本地写。</summary>
     private const int TimeoutMs = 3_000;
 
-    public static bool TrySave(SubActionDef def, bool createNew)
+    /// <summary>带素材时要复制文件，给宽一点；超时仍退回本地写，不丢改动。</summary>
+    private const int FilesTimeoutMs = 60_000;
+
+    public static bool TrySave(SubActionDef def, bool createNew, string? sourceFilesDir = null)
     {
         if (ConfigStore.ReadOnly || !LinkWorker.IsConnected) return false;
-        return Request(SubActionMethods.Save, new SubActionSaveRequest(def, createNew));
+        int timeout = string.IsNullOrWhiteSpace(sourceFilesDir) ? TimeoutMs : FilesTimeoutMs;
+        return Request(SubActionMethods.Save,
+            new SubActionSaveRequest(def, createNew, sourceFilesDir), timeout);
     }
 
     public static bool TryDelete(string id)
     {
         if (ConfigStore.ReadOnly || !LinkWorker.IsConnected) return false;
-        return Request(SubActionMethods.Delete, new SubActionDeleteRequest(id));
+        return Request(SubActionMethods.Delete, new SubActionDeleteRequest(id), TimeoutMs);
     }
 
-    private static bool Request(string method, object payload)
+    private static bool Request(string method, object payload, int timeoutMs)
     {
         try
         {
-            LinkMessage reply = LinkWorker.RequestAsync(method, payload, TimeoutMs).GetAwaiter().GetResult();
+            LinkMessage reply = LinkWorker.RequestAsync(method, payload, timeoutMs).GetAwaiter().GetResult();
 
             if (!reply.Ok)
             {

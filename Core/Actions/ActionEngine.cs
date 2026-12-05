@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using LTools.Core;
 
 namespace LTools.Core.Actions;
 
@@ -35,6 +36,8 @@ public sealed class ActionEngine
         {
             ValidateProgram(program);
             SeedVariables(program.Variables, root);
+            root.Set(ActionVariables.FilesDir,
+                Value.FromText(opt.ResourceRoot ?? AppPaths.DataRoot));
             ApplyInitialVariables(opt.InitialVariables, program, root, opt.Log);
             RunSteps(program.Steps, ctx);
 
@@ -71,6 +74,9 @@ public sealed class ActionEngine
         }
         catch (ReturnSignal)
         {
+            if (opt.AllowReturn)
+                return ActionRunResult.Success(root.Snapshot(), state.StepCount, started.Elapsed);
+
             return ActionRunResult.Failure(root.Snapshot(), state.StepCount, started.Elapsed,
                 "「返回」只能出现在子动作里", null, stopped: false);
         }
@@ -139,7 +145,11 @@ public sealed class ActionEngine
             step.Out[output.Key] = output.Key;
 
         var scope = new VariableScope(caller.Scope);
-        var proxy = new StepContext(this, caller.State, scope, step) { Depth = caller.Depth };
+        var proxy = new StepContext(this, caller.State, scope, step)
+        {
+            Depth = caller.Depth,
+            ResourceRoot = caller.ResourceRoot,
+        };
         RunSteps(new[] { step }, proxy, $"{caller.Path}/unit", $"{caller.Label} › 脚本单元");
 
         var result = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase);
@@ -465,10 +475,17 @@ public sealed class ActionEngine
                 throw new ActionException($"子动作「{label}」没有输入「{key}」");
         }
 
+        bool local = caller.State.Program.SubActions
+            .Any(s => string.Equals((s.Id ?? "").Trim(), id, StringComparison.OrdinalIgnoreCase));
+        string resourceRoot = local
+            ? caller.ResourceRoot ?? AppPaths.DataRoot
+            : SubActionStore.ResourceRootFor(id) ?? AppPaths.DataRoot;
+
         caller.State.SubActionDepth++;
         try
         {
             var scope = new VariableScope();
+            scope.Set(ActionVariables.FilesDir, Value.FromText(resourceRoot));
             foreach (var variable in def.Variables)
             {
                 string key = variable.Key?.Trim() ?? "";
@@ -481,6 +498,7 @@ public sealed class ActionEngine
                 Path = $"{caller.Path}/sub/{id}",
                 Label = caller.Label.Length == 0 ? $"子动作「{label}」" : $"{caller.Label} › 子动作「{label}」",
                 Depth = caller.Depth + 1,
+                ResourceRoot = resourceRoot,
             };
 
             // 「返回」是子动作自己的正常出口：吞掉信号，输出照常写回。

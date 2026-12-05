@@ -24,7 +24,7 @@ internal static class SubActionHost
 
             try
             {
-                SubActionStore.Save(req.Def, req.CreateNew);
+                SubActionStore.Save(req.Def, req.CreateNew, req.SourceFilesDir);
                 AppLog.Info("SubAction", $"已写入子动作（{req.Def.Id}，替主程序落盘）");
                 return Task.FromResult(LinkMessage.Response(request, new SubActionReply(true, null)));
             }

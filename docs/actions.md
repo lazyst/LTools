@@ -72,16 +72,22 @@ StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
 
 ## 5. 子动作
 
-`Core/Actions/SubActionStore.cs`：`subactions/<id>.json`，一个子动作一个文件（文件名就是 Id）。
+`Core/Actions/SubActionStore.cs`：`subactions/<id>.json` + `subactions/<id>/files/`，
+一个子动作一个定义文件（文件名就是 Id），素材跟着它自己走。
 
 - **动作内子动作**：`ActionProgram.subActions[]`，只属于这个动作，随动作保存 / 备份 / 分享；
   `id` 是动作内 slug（如 `print`），不是全局 ULID。`sub.run` 解析时本地优先，找不到再查全局库。
   编辑器里右键步骤 →「调用子动作」的选择器分「动作内 / 全局」两组。
-- 全局子动作没有嵌套、没有别名。参数名 = 输入变量名，输出按 `out` 写回。
+- **公共子动作**：没有嵌套、没有别名。参数名 = 输入变量名，输出按 `out` 写回。
+- **资源根按作用域切换**：动作内子动作继承调用方 `files/`；公共子动作进入自己的
+  `subactions/<id>/files/`，返回后恢复调用方。相对路径永远按当前作用域的根解析，不会借用调用方素材。
+- **保留变量 `__files`**：当前作用域的资源根（绝对路径）。文件类单元需要读组件素材时先拼
+  `${__files}/data.json`；用户不能声明或赋值它。
 - `flow.return` 在两种子动作里都合法；`break` / `continue` 不许穿透到调用方。
-- 试运行走 `SubActionRunner`（摊平成 `ActionProgram` 复用 `TryRunProgram`）。
-- 子动作 ↔ 动作互转走 `SubActionTransfer`：只搬变量与步骤，变量方向一律 `local`，不搬 Id 与图片。
-- 落盘归宿主（`SubActionBridge` / `SubActionHost`），读各读各的。
+- 试运行走 `SubActionRunner`，`ResourceRoot` 是子动作自己的 `files/`。
+- 子动作 ↔ 动作互转走 `SubActionTransfer`：只搬变量与步骤，变量方向一律 `local`，不搬 Id；
+  `files/` 由调用方在保存时整体复制。
+- 落盘归宿主（`SubActionBridge` / `SubActionHost`）；带素材保存时由宿主先写临时目录再替换。
 
 ## 5.5 用户界面（`ui.xaml`）
 

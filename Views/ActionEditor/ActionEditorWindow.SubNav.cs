@@ -175,16 +175,14 @@ public partial class ActionEditorWindow
     {
         var lines = new List<string>();
         foreach (SubActionReference reference in SubActionStore.FindReferences(id))
-            lines.Add($"· {reference.ActionName} · {reference.Where}");
+            lines.Add($"· {(reference.Kind == SubActionOwnerKind.subaction ? "子动作" : "动作")}「{reference.OwnerName}」 · {reference.Where}");
 
         if (_actionProgram != null)
         {
-            foreach (Step step in ProgramWalker.AllSteps(_actionProgram))
+            foreach (var (target, where) in SubActionRefs.Of(_actionProgram))
             {
-                if (!step.Unit.Equals("sub.run", StringComparison.OrdinalIgnoreCase)) continue;
-                string? target = ProgramWalker.LiteralText(step, "subAction")?.Trim();
                 if (!string.Equals(target, id, StringComparison.OrdinalIgnoreCase)) continue;
-                string line = $"· {DisplayName()} · 当前编辑中的步骤";
+                string line = $"· 动作「{DisplayName()}」 · 当前编辑中的步骤 · {where}";
                 if (!lines.Contains(line)) lines.Add(line);
             }
         }

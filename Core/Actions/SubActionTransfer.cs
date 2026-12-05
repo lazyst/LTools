@@ -11,7 +11,8 @@ namespace LTools.Core.Actions;
 /// 让用户在变量表里按需要改，比替他决定更省事。
 /// <para>
 /// 互转只搬内容，不搬 id：动作 id（<c>a1</c>）与子动作 id（<c>sub-xxxxxxxx</c>）各由自己的库生成。
-/// 图片也不搬——子动作没有自己的 <c>files/</c>，动作里的模板图仍留在原动作目录。
+/// <c>files/</c> 由调用方在保存 / 采纳时整体复制（<c>PanelActionOps</c>）：
+/// 子动作从这一版开始有自己的素材目录，转换后两边各走各的。
 /// </para>
 /// </remarks>
 internal static class SubActionTransfer

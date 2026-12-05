@@ -18,6 +18,7 @@ public sealed class StepContext
         State = state;
         Scope = scope;
         Step = step;
+        ResourceRoot = state.Options.ResourceRoot;
         _outputMap = outputMap ?? new Dictionary<string, string>();
         _emit = emit ?? ((_, _) => { });
     }
@@ -47,8 +48,11 @@ public sealed class StepContext
 
     public int MaxLoopIterations => State.MaxLoopIterations;
 
-    /// <summary>本次运行的资源根（草稿的 <c>files/</c>）；正式运行为空。</summary>
-    public string? ResourceRoot => State.Options.ResourceRoot;
+    /// <summary>
+    /// 当前作用域的资源根：动作 / 草稿的 <c>files/</c>；进入公共子动作后切到它自己的
+    /// <c>subactions/&lt;id&gt;/files</c>，返回时恢复调用方。为空 = 按常规资源顺序解析。
+    /// </summary>
+    public string? ResourceRoot { get; internal set; }
 
     /// <summary>
     /// 本次是常驻运行（<see cref="ActionRunOptions.Unlimited"/> 只给常驻正式运行）。
@@ -167,6 +171,9 @@ public sealed class StepContext
             {
                 if (map.TryGetValue(key, out string? variable) && !string.IsNullOrWhiteSpace(variable))
                     Scope.Set(variable, value);
-            }));
+            }))
+        {
+            ResourceRoot = ResourceRoot,
+        };
     }
 }

@@ -6,6 +6,12 @@ public sealed class ActionRunOptions
     /// <summary>停止热键 / 外部取消。</summary>
     public CancellationToken Token { get; init; }
 
+    /// <summary>
+    /// 顶层遇到 <c>flow.return</c> 视为正常结束（子动作试跑用）。默认 false：
+    /// 普通动作里出现「返回」仍是错误。
+    /// </summary>
+    public bool AllowReturn { get; init; }
+
     /// <summary>面板唤起时记录的光标坐标（0 = 运行时取当前位置）。</summary>
     public int CursorX { get; init; }
 
@@ -67,9 +73,9 @@ public sealed class ActionRunOptions
     public IReadOnlyDictionary<string, Value>? InitialVariables { get; init; }
 
     /// <summary>
-    /// 本次运行的资源根（草稿试运行时是草稿的 <c>files/</c> 目录）。
+    /// 本次运行的起始资源根（动作 / 草稿的 <c>files/</c> 目录）。
     /// 图片的相对路径先在它下面找，再走常规顺序（见 <c>ImageLibrary.Resolve</c>）；
-    /// 正式运行为空，解析规则完全不变。
+    /// 进入公共子动作后会切到它自己的 <c>subactions/&lt;id&gt;/files</c>，返回时恢复。
     /// </summary>
     public string? ResourceRoot { get; init; }
 

@@ -130,7 +130,7 @@ public partial class SubActionLibraryView : UserControl
         var copy = row.Def.Clone();
         copy.Id = "";
         copy.Name = row.Def.Name + " 副本";
-        Edit(copy);
+        Edit(copy, row.Def.Id);
     }
 
     /// <summary>子动作 → 新动作（转过去后变量一律是「本地」，由用户在动作编辑器里再调）。</summary>
@@ -147,9 +147,9 @@ public partial class SubActionLibraryView : UserControl
         // 引用清单：删除前让用户看到「哪些动作的哪一步会坏」，而不是一句通用警告。
         var refs = SubActionStore.FindReferences(row.Id);
         string detail = refs.Count == 0
-            ? $"「{row.Name}」会被删除。目前没有动作在调用它。"
+            ? $"「{row.Name}」会被删除。目前没有动作或子动作在调用它。"
             : $"「{row.Name}」会被删除，下面 {refs.Count} 处调用之后会报「找不到子动作」：\n\n"
-              + string.Join("\n", refs.Take(8).Select(r => $"· {r.ActionName} · {r.Where}"))
+              + string.Join("\n", refs.Take(8).Select(DescribeReference))
               + (refs.Count > 8 ? $"\n…还有 {refs.Count - 8} 处" : "");
 
         if (!ConfirmDialog.Confirm(Window.GetWindow(this), "删除子动作", detail,
@@ -208,6 +208,7 @@ public partial class SubActionLibraryView : UserControl
             Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom,
         };
         AddRowMenuItem(menu, "另存为动作…", row, ToAction_Click);
+        AddRowMenuItem(menu, "打开素材目录", row, Files_Click);
         AddRowMenuItem(menu, "复制 id", row, CopyId_Click);
         AddRowMenuItem(menu, "在文件夹中显示", row, Reveal_Click);
         menu.IsOpen = true;
@@ -225,7 +226,7 @@ public partial class SubActionLibraryView : UserControl
         menu.Items.Add(item);
     }
 
-    private void Edit(SubActionDef? def)
+    private void Edit(SubActionDef? def, string? copyFilesFrom = null)
     {
         // 同一个子动作只开一个编辑器（同 Id 两份快照会互相覆盖）
         string? key = string.IsNullOrWhiteSpace(def?.Id) ? null : "subaction:" + def!.Id;
@@ -234,6 +235,8 @@ public partial class SubActionLibraryView : UserControl
         var dlg = ActionEditorWindow.ForSubAction(
             def == null || string.IsNullOrWhiteSpace(def.Id) ? "新建子动作" : "编辑子动作", def);
         dlg.Owner = Window.GetWindow(this);
+        if (!string.IsNullOrWhiteSpace(copyFilesFrom))
+            dlg.ResourceRoot = SubActionStore.ResourceRootFor(copyFilesFrom);
 
         SingleEditor.Track(key, dlg);
         bool accepted;
@@ -250,7 +253,11 @@ public partial class SubActionLibraryView : UserControl
 
         try
         {
-            SubActionStore.Save(dlg.SubResult, createNew: def == null || string.IsNullOrWhiteSpace(def.Id));
+            SubActionStore.Save(dlg.SubResult,
+                createNew: def == null || string.IsNullOrWhiteSpace(def.Id),
+                sourceFilesDir: string.IsNullOrWhiteSpace(copyFilesFrom)
+                    ? null
+                    : SubActionStore.ResourceRootFor(copyFilesFrom));
         }
         catch (ActionException ex)
         {
@@ -342,6 +349,22 @@ public partial class SubActionLibraryView : UserControl
         catch (Exception ex) { CrashLog.Write("SubActionLibrary.CopyId", ex); }
     }
 
+    private void Files_Click(object sender, RoutedEventArgs e)
+    {
+        if (SelectedRow() is not { } row) return;
+
+        string dir = SubActionStore.FilesDir(row.Id);
+        try
+        {
+            Directory.CreateDirectory(dir);
+            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{dir}\"") { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("SubActionLibrary.Files", ex);
+        }
+    }
+
     private void Reveal_Click(object sender, RoutedEventArgs e)
     {
         if (SelectedRow() is not { } row) return;
@@ -371,6 +394,9 @@ public partial class SubActionLibraryView : UserControl
         });
     }
 
+    private static string DescribeReference(SubActionReference reference) =>
+        $"· {(reference.Kind == SubActionOwnerKind.subaction ? "子动作" : "动作")}「{reference.OwnerName}」 · {reference.Where}";
+
     /// <summary>列表行；<see cref="Def"/> 保留完整定义供编辑 / 复制 / 试运行。</summary>
     public sealed class SubActionRow
     {
@@ -386,8 +412,8 @@ public partial class SubActionLibraryView : UserControl
 
             RefText = references.Count == 0 ? "" : $"被 {references.Count} 处引用";
             RefTip = references.Count == 0
-                ? "还没有动作调用它"
-                : string.Join("\n", references.Select(r => $"{r.ActionName} · {r.Where}"));
+                ? "还没有动作或子动作调用它"
+                : string.Join("\n", references.Select(DescribeReference));
 
             _search = (Id + " " + Name + " " + string.Join(" ", def.Variables.Select(v => v.Key)))
                 .ToLowerInvariant();

@@ -51,6 +51,7 @@ internal static class SubActionRunner
 
         string name = string.IsNullOrWhiteSpace(def.Name) ? def.Id : def.Name;
         return ProgramRunner.TryRunProgram(name, program, null, null, completed, out error,
-            source: RunSource.SubAction);
+            resourceRoot: SubActionStore.ResourceRootFor(def.Id), source: RunSource.SubAction,
+            allowReturn: true);
     }
 }

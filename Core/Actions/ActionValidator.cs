@@ -144,7 +144,8 @@ internal static class ActionValidator
     /// 差别只有三处：<c>flow.return</c> 合法；输出变量必须有人写；调用成环要把「正在写的这一份」算进去
     /// （它还没落盘，<see cref="SubActionStore"/> 里查不到，自调用会漏过去）。
     /// </remarks>
-    public static ActionValidationResult ValidateSubAction(SubActionDef? def, string? revision = null)
+    public static ActionValidationResult ValidateSubAction(SubActionDef? def, string? revision = null,
+        string? resourceRoot = null, bool draftCheck = false)
     {
         string id = (def?.Id ?? "").Trim();
 
@@ -156,7 +157,7 @@ internal static class ActionValidator
             return SubActionStore.Load(key);
         }
 
-        return ValidateSubActionCore(def, revision, resourceRoot: null, draftCheck: false, Resolve);
+        return ValidateSubActionCore(def, revision, resourceRoot, draftCheck, Resolve);
     }
 
     /// <summary>
@@ -202,6 +203,16 @@ internal static class ActionValidator
         var result = ValidateCore(program, revision, resourceRoot, draftCheck,
             allowReturn: true, resolveSubAction: resolveSubAction);
         issues.AddRange(result.Issues);
+
+        if (!def.Variables.Any(v => v.Direction == VariableDirection.input))
+            issues.Add(new ActionIssue("/variables", "变量表", "", "input",
+                "这个子动作没有输入变量，调用方只能按默认值跑；要复用能力建议至少声明一个输入",
+                IssueSeverity.warning));
+
+        if (!def.Variables.Any(v => v.Direction == VariableDirection.output))
+            issues.Add(new ActionIssue("/variables", "变量表", "", "output",
+                "这个子动作没有输出变量，调用方拿不到结果；只做副作用时可以忽略",
+                IssueSeverity.warning));
 
         // 输出变量没人写：调用方拿到的永远是默认值（多半是忘了赋值，或把方向写成了「输出」却当本地用）。
         var written = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -265,10 +276,20 @@ internal static class ActionValidator
                 continue;
             }
 
+            if (string.Equals(key, ActionVariables.FilesDir, StringComparison.OrdinalIgnoreCase))
+            {
+                issues.Add(new ActionIssue("/variables", "变量表", "", key,
+                    $"「{ActionVariables.FilesDir}」是引擎保留变量（当前资源根），不能再声明", IssueSeverity.error));
+                continue;
+            }
+
             if (!declared.Add(key))
                 issues.Add(new ActionIssue("/variables", "变量表", "", key,
                     $"变量「{key}」重复声明", IssueSeverity.error));
         }
+
+        // 引擎自己注入的当前资源根；引用它不算未定义。
+        declared.Add(ActionVariables.FilesDir);
 
         // 运行时会创建 out 写到的变量与 flow.set 写到的变量，引用它们不算未定义。
         var produced = new HashSet<string>(declared, StringComparer.OrdinalIgnoreCase);
@@ -313,6 +334,13 @@ internal static class ActionValidator
                     if (write.IsOutput)
                         issues.Add(new ActionIssue($"{path}/out", label, step.Unit, "",
                             "有 out 映射写到了空变量名", IssueSeverity.error));
+                    continue;
+                }
+
+                if (string.Equals(name, ActionVariables.FilesDir, StringComparison.OrdinalIgnoreCase))
+                {
+                    issues.Add(new ActionIssue($"{path}/out", label, step.Unit, name,
+                        $"「{ActionVariables.FilesDir}」是引擎保留变量（当前资源根），不能赋值", IssueSeverity.error));
                     continue;
                 }
 
