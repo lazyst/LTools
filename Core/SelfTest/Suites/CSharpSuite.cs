@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Reflection;
+using System.Runtime.InteropServices;
 using ICSharpCode.AvalonEdit.Document;
 using ICSharpCode.AvalonEdit.Highlighting;
 using LTools.Core.Actions;
@@ -122,6 +124,15 @@ internal static class CSharpSuite
 
         CSharpRunResult empty = Run("var app = Marshal.GetActiveObject(\"\"); return app;");
         Check.Equal(ActionErrorKind.precondition, empty.Kind, "空 ProgID 应为 precondition");
+
+        // 真 COM 附着的冒烟在 tests/ScriptSmoke；这里守住 P/Invoke 的导出名
+        //（写错时只有「目标正在运行」的那一刻才会现形，以前漏过）。
+        MethodInfo? native = typeof(ComInterop).GetMethod(
+            "GetActiveObjectNative", BindingFlags.NonPublic | BindingFlags.Static);
+        var import = native?.GetCustomAttribute<DllImportAttribute>();
+        Check.True(import != null, "找得到 GetActiveObjectNative 的 DllImport");
+        Check.Equal("GetActiveObject", import?.EntryPoint ?? "", "P/Invoke 必须用 oleaut32!GetActiveObject 导出名");
+        Check.Equal("oleaut32.dll", import?.Value ?? "", "P/Invoke 指向 oleaut32.dll");
     }
 
     private static void ErrorKind()

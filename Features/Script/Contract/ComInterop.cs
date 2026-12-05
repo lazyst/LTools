@@ -72,7 +72,7 @@ public static class ComInterop
     private static extern int CLSIDFromProgID(
         [MarshalAs(UnmanagedType.LPWStr)] string progId, out Guid clsid);
 
-    [DllImport("oleaut32.dll", PreserveSig = false)]
+    [DllImport("oleaut32.dll", EntryPoint = "GetActiveObject", PreserveSig = false)]
     private static extern void GetActiveObjectNative(
         ref Guid rclsid, IntPtr reserved,
         [MarshalAs(UnmanagedType.IUnknown)] out object active);
