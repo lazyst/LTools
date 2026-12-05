@@ -17,7 +17,8 @@ internal sealed class ScriptExecution
 
     public string? BaseDirectory { get; init; }
 
-    public bool UiThread { get; init; }
+    /// <summary>运行公寓：background 跟执行器线程，mta / sta 独立线程，ui 是 STA + WPF。</summary>
+    public ScriptApartment Apartment { get; init; } = ScriptApartment.background;
 
     /// <summary>是否允许把 <c>Marshal.GetActiveObject</c> 重写到 LTools 的 COM 辅助。</summary>
     public bool AllowComRewrite { get; init; } = true;
@@ -38,6 +39,17 @@ internal static class ScriptExecutor
 {
     public static CSharpRunResult Execute(ScriptExecution request)
     {
+        CSharpRunResult result = ExecuteCore(request);
+        result.Apartment = ScriptApartments.IsSta(request.Apartment)
+            ? "STA"
+            : request.Apartment == ScriptApartment.mta
+                ? "MTA"
+                : Thread.CurrentThread.GetApartmentState().ToString();
+        return result;
+    }
+
+    private static CSharpRunResult ExecuteCore(ScriptExecution request)
+    {
         var host = new CSharpHost(request.Variables, request.Token);
         var context = new CSharpContext(host, request.Services, request.Token);
         var globals = new CSharpGlobals { vars = host, ctx = context };
@@ -45,7 +57,8 @@ internal static class ScriptExecutor
         try
         {
             ScriptCompileOptions options = ScriptCompiler.ForCode(
-                request.Code, request.References, request.BaseDirectory, request.UiThread,
+                request.Code, request.References, request.BaseDirectory,
+                request.Apartment == ScriptApartment.ui,
                 request.AllowComRewrite);
             Script<object?> script = ScriptCompiler.GetOrCreate(options, out _);
 
@@ -59,9 +72,22 @@ internal static class ScriptExecutor
             if (request.TimeoutMs > 0) linked.CancelAfter(request.TimeoutMs);
 
             object? value;
-            if (request.UiThread)
+            if (ScriptApartments.IsSta(request.Apartment))
             {
                 ScriptThreadResult<object?> run = ScriptThread.Run(
+                    async () => await UnwrapAsync(
+                        (await script.RunAsync(globals, linked.Token)).ReturnValue, linked.Token),
+                    request.TimeoutMs, request.Token);
+                if (run.Cancelled)
+                    return new CSharpRunResult { Cancelled = true, Error = "已停止", Printed = host.Printed };
+                if (run.TimedOut)
+                    return Timeout(request.TimeoutMs, host.Printed);
+                if (run.Error != null) throw run.Error;
+                value = run.Value;
+            }
+            else if (request.Apartment == ScriptApartment.mta)
+            {
+                ScriptThreadResult<object?> run = ScriptThread.RunMta(
                     async () => await UnwrapAsync(
                         (await script.RunAsync(globals, linked.Token)).ReturnValue, linked.Token),
                     request.TimeoutMs, request.Token);

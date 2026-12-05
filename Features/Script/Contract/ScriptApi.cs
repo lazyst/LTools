@@ -163,7 +163,7 @@ public sealed class CSharpContext
 
     /// <summary>
     /// 调用当前动作里的子动作。只允许动作内声明的子动作，不放开全局子动作库。
-    /// 普通权限模式暂不支持（会抛出可读错误）。
+    /// 只能在脚本主线程调用（与 <see cref="RunUnit"/> 相同）；普通权限模式不支持。
     /// </summary>
     public IReadOnlyDictionary<string, Value> Call(string subActionId, object? inputs = null) =>
         _services.Call(subActionId, ScriptValues.ToValueMap(inputs));
@@ -206,6 +206,9 @@ internal sealed class CSharpRunResult
 
     /// <summary>失败性质；跨宿主协议保留，动作层不再退化成 unknown。</summary>
     public ActionErrorKind Kind { get; init; } = ActionErrorKind.unknown;
+
+    /// <summary>实际运行公寓（STA / MTA）；由执行层在返回前写入。</summary>
+    public string Apartment { get; set; } = "";
 
     public bool TimedOut { get; init; }
 

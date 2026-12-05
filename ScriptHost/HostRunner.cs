@@ -108,6 +108,8 @@ internal sealed class HostRunner
             token = _token,
             pid = Environment.ProcessId,
             elevated = IsElevated(),
+            protocol = ScriptProtocol.Name,
+            protocolVersion = ScriptProtocol.Version,
             version = typeof(HostRunner).Assembly.GetName().Version?.ToString(),
         });
 
@@ -151,7 +153,7 @@ internal sealed class HostRunner
                 Code = message.code ?? "",
                 References = message.references ?? (IReadOnlyList<string>)Array.Empty<string>(),
                 BaseDirectory = message.baseDir,
-                UiThread = message.ui == true,
+                Apartment = ScriptApartments.Parse(message.apartment),
                 TimeoutMs = message.timeoutMs ?? 60_000,
                 Variables = store,
                 Services = services,
@@ -187,6 +189,7 @@ internal sealed class HostRunner
             printed = result.Printed.ToList(),
             error = result.Error,
             errorKind = ActionErrors.KeyOf(result.Kind),
+            apartment = result.Apartment,
             timedOut = result.TimedOut,
             cancelled = result.Cancelled,
         });

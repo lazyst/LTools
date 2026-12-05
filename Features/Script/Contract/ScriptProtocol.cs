@@ -5,6 +5,53 @@ using LTools.Core.Actions;
 
 namespace LTools.Features.Script;
 
+/// <summary>脚本运行公寓：<c>thread</c> 输入的取值，也是宿主协议里的键。</summary>
+internal enum ScriptApartment
+{
+    background,
+    mta,
+    sta,
+    ui,
+}
+
+/// <summary>公寓键的解析 / 文案：布局只有这一处，编辑器、单元、宿主协议共用。</summary>
+internal static class ScriptApartments
+{
+    public static readonly string[] Keys =
+        { "background", "mta", "sta", "ui" };
+
+    /// <summary>线程需要消息泵（Dispatcher）：<c>sta</c> 与 <c>ui</c>。</summary>
+    public static bool IsSta(ScriptApartment apartment) =>
+        apartment is ScriptApartment.sta or ScriptApartment.ui;
+
+    public static bool TryParse(string? text, out ScriptApartment apartment)
+    {
+        switch ((text ?? "").Trim().ToLowerInvariant())
+        {
+            case "background":
+                apartment = ScriptApartment.background;
+                return true;
+            case "mta":
+                apartment = ScriptApartment.mta;
+                return true;
+            case "sta":
+                apartment = ScriptApartment.sta;
+                return true;
+            case "ui":
+                apartment = ScriptApartment.ui;
+                return true;
+            default:
+                apartment = ScriptApartment.background;
+                return false;
+        }
+    }
+
+    public static ScriptApartment Parse(string? text) => TryParse(text, out ScriptApartment apartment)
+        ? apartment
+        : throw ActionErrors.Precondition(
+            $"线程只能是 {string.Join(" / ", Keys)}，实际是「{text}」");
+}
+
 /// <summary>
 /// 父进程与普通权限脚本宿主之间的单行 JSON 消息。
 /// </summary>
@@ -23,6 +70,12 @@ internal sealed class ScriptMessage
 
     public bool? elevated { get; set; }
 
+    /// <summary>协议名 / 版本：两个进程版本不一致时拒绝会话，避免旧宿主静默跑错公寓。</summary>
+    public string? protocol { get; set; }
+
+    public int? protocolVersion { get; set; }
+
+    /// <summary>宿主程序集版本，只用于诊断。</summary>
     public string? version { get; set; }
 
     // run
@@ -32,7 +85,8 @@ internal sealed class ScriptMessage
 
     public string? baseDir { get; set; }
 
-    public bool? ui { get; set; }
+    /// <summary>请求 = 期望公寓（background / mta / sta / ui）；结果 = 实际公寓（STA / MTA）。</summary>
+    public string? apartment { get; set; }
 
     public int? timeoutMs { get; set; }
 
@@ -89,6 +143,27 @@ internal sealed class ScriptMessage
 /// <summary>JSON 行读写；两个进程链接同一份，字段口径不会漂。</summary>
 internal static class ScriptProtocol
 {
+    /// <summary>协议名；改名 / 改字段含义时一起改 <see cref="Version"/>。</summary>
+    public const string Name = "ltools-script";
+
+    /// <summary>协议版本：<c>apartment</c> 取代 <c>ui</c> 后从 1 升到 2。</summary>
+    public const int Version = 2;
+
+    /// <summary>握手校验：协议名或版本对不上直接拒绝，不静默按旧语义跑。</summary>
+    public static void ValidateHello(ScriptMessage hello)
+    {
+        if (string.Equals(hello.protocol, Name, StringComparison.Ordinal)
+            && hello.protocolVersion == Version)
+        {
+            return;
+        }
+
+        string host = (hello.protocol ?? "未知") + " v" + (hello.protocolVersion?.ToString() ?? "?");
+        throw ActionErrors.Precondition(
+            $"脚本宿主协议不匹配（宿主 {host}，当前 {Name} v{Version}）："
+            + "请重装 LTools，或重新构建 LTools.ScriptHost.exe");
+    }
+
     public static void Write(StreamWriter writer, object gate, ScriptMessage message)
     {
         string line = JsonSerializer.Serialize(message, ScriptValues.Json);

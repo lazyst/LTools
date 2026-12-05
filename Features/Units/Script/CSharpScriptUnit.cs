@@ -35,12 +35,14 @@ public sealed class CSharpScriptUnit : IStepUnit
         ["normal"] = "普通权限（独立进程）",
     };
 
-    private static readonly string[] Threads = { "background", "ui" };
+    private static readonly string[] Threads = { "background", "mta", "sta", "ui" };
 
     private static readonly Dictionary<string, string> ThreadLabels = new(StringComparer.Ordinal)
     {
-        ["background"] = "后台线程",
-        ["ui"] = "UI 线程（STA，仅普通权限）",
+        ["background"] = "后台线程（跟随执行器）",
+        ["mta"] = "MTA 线程（专用，仅普通权限）",
+        ["sta"] = "STA 线程（消息泵，仅普通权限）",
+        ["ui"] = "UI 线程（STA + WPF，仅普通权限）",
     };
 
     public UnitSpec Spec { get; } = new()
@@ -61,7 +63,7 @@ public sealed class CSharpScriptUnit : IStepUnit
                 Description: "继承 LTools：在管理员进程内跑，能调子动作、能操作提权窗口；普通权限：独立进程，可硬超时，不能操作提权窗口"),
             new InputSpec("thread", "线程", ValueKind.text, InputEditor.enumList,
                 Default: Value.FromText("background"), Options: Threads, Labels: ThreadLabels,
-                Description: "后台线程：普通脚本；UI 线程：能创建 WPF 窗口（需要 STA），只能配「普通权限」"),
+                Description: "background：跟随执行器线程；mta / sta：独立线程；ui：STA + WPF。mta / sta / ui 只能配「普通权限」"),
             new InputSpec("references", "引用", ValueKind.text, InputEditor.multiline,
                 Advanced: true,
                 Description: "每行一个 DLL 路径（相对动作 files/）；代码里也可以写 #r \"路径\"。不支持 NuGet，需 NuGet 用「C# 文件应用」"),
@@ -82,7 +84,9 @@ public sealed class CSharpScriptUnit : IStepUnit
             new OutputSpec("ok", "成功", ValueKind.@bool,
                 Description: "脚本是否正常结束（无编译 / 运行错误 / 超时）"),
             new OutputSpec("mode", "运行方式", ValueKind.text,
-                Description: "inherit = 提权进程内；normal = 普通权限后台；ui = 普通权限 UI 线程"),
+                Description: "inherit = 提权进程内；normal = 普通权限（非 UI 线程）；ui = 普通权限 UI 线程"),
+            new OutputSpec("apartment", "实际公寓", ValueKind.text,
+                Description: "脚本运行线程实际报告的公寓：STA / MTA"),
         },
     };
 
@@ -94,11 +98,18 @@ public sealed class CSharpScriptUnit : IStepUnit
 
         string permission = Normalize(args, "permission", "inherit", Permissions, "权限");
         string thread = Normalize(args, "thread", "background", Threads, "线程");
-        bool uiThread = thread == "ui";
+        ScriptApartment apartment = ScriptApartments.Parse(thread);
 
-        if (uiThread && permission != "normal")
+        if (apartment == ScriptApartment.ui && permission != "normal")
             throw ActionErrors.Precondition(
                 "UI 线程只能用「普通权限（独立进程）」运行：LTools 是提权进程，脚本窗口留在那里会变成提权窗口");
+
+        if (apartment is ScriptApartment.mta or ScriptApartment.sta
+            && permission != "normal")
+        {
+            throw ActionErrors.Precondition(
+                "mta / sta 线程目前只支持「普通权限（独立进程）」；继承模式请用 background");
+        }
 
         int timeoutMs = args.Has("timeoutMs")
             ? Timeouts.Normalize(args.Number("timeoutMs"))
@@ -107,7 +118,7 @@ public sealed class CSharpScriptUnit : IStepUnit
         IReadOnlyList<string> references = ScriptCompiler.ParseReferences(
             args.Has("references") ? args.Text("references") : null);
 
-        string mode = permission == "normal" ? (uiThread ? "ui" : "normal") : "inherit";
+        string mode = permission == "normal" ? (thread == "ui" ? "ui" : "normal") : "inherit";
         ctx.SetOutput("mode", Value.FromText(mode));
 
         CSharpRunResult result;
@@ -119,14 +130,14 @@ public sealed class CSharpScriptUnit : IStepUnit
             using ScriptHostClient client = ScriptHostClient.Start(
                 Guid.NewGuid().ToString("N"), services, ctx.Token);
             result = client.RunScript(
-                code, references, filesDir, filesDir, uiThread, timeoutMs,
+                code, references, filesDir, filesDir, apartment, timeoutMs,
                 ctx.Scope, ctx.Token);
         }
         else
         {
             result = CSharpRunner.Run(
                 code, ctx.Scope, timeoutMs, ctx.Token, references, ctx.ResourceRoot,
-                context: ctx, uiThread: false);
+                context: ctx, apartment: ScriptApartment.background);
         }
 
         // 失败时也写输出，方便看脚本跑到哪一步（与 script.ahk 同口径）。
@@ -134,6 +145,7 @@ public sealed class CSharpScriptUnit : IStepUnit
         ctx.SetOutput("value", result.Value);
         ctx.SetOutput("text", Value.FromText(result.Value.AsText()));
         ctx.SetOutput("found", Value.FromBool(!string.IsNullOrEmpty(result.Value.AsText())));
+        ctx.SetOutput("apartment", Value.FromText(result.Apartment));
         ctx.SetOutput("ok", Value.FromBool(result.Error == null));
 
         if (result.Cancelled)

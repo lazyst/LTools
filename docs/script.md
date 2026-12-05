@@ -6,18 +6,24 @@ C# 脚本有两个动作单元：`script.csharp`（脚本层，默认在 LTools 
 
 ## 1. 运行方式
 
-`script.csharp` 由两个参数决定怎么跑：
+`script.csharp` 由 `permission` 与 `thread` 两个参数决定怎么跑：
 
-| permission | thread | 进程 | 令牌 | 硬超时 | `ctx.Call` / `ctx.RunUnit` |
+| permission | thread | 进程 | 公寓 | 硬超时 | `ctx.Call` / `ctx.RunUnit` |
 | --- | --- | --- | --- | --- | --- |
-| `inherit`（默认） | `background` | `LTools.exe` | 管理员 | 否 | 能 |
-| `normal` | `background` | `LTools.ScriptHost.exe` | 当前用户（普通） | 能 | 不能 |
-| `normal` | `ui` | `LTools.ScriptHost.exe` | 当前用户（普通） | 能 | 不能 |
-| `inherit` | `ui` | 拒绝 | - | - | - |
+| `inherit`（默认） | `background` | `LTools.exe` | 执行器线程（通常 MTA） | 否 | 能 |
+| `inherit` | `mta` / `sta` / `ui` | 拒绝 | - | - | - |
+| `normal` | `background` | `LTools.ScriptHost.exe` | 宿主主线程（MTA） | 能 | 不能 |
+| `normal` | `mta` | `LTools.ScriptHost.exe` | 专用 MTA 线程 | 能 | 不能 |
+| `normal` | `sta` | `LTools.ScriptHost.exe` | 专用 STA 线程 + 消息泵 | 能 | 不能 |
+| `normal` | `ui` | `LTools.ScriptHost.exe` | 专用 STA + WPF | 能 | 不能 |
 
 - **为什么 UI 只能在普通权限里**：`LTools.exe` 是 `requireAdministrator`，脚本窗口留在那里会变成提权窗口；
   资源管理器拖放、UiHost 自动化都会被 UIPI 挡住。UI 线程模式在独立 STA 线程上装
   `DispatcherSynchronizationContext`，脚本里的 `await` 回到同一线程。
+- **`mta` / `sta` 第一版只开放普通权限**：宿主每次运行一个新进程，公寓边界干净；继承模式仍然只有
+  `background`（执行器线程），不会静默把 `mta` / `sta` 当成 `background`。
+- **`sta` 不按线程补 WPF**：只给消息泵；代码里出现 `System.Windows` 时仍会按内容补 WPF 引用。
+  `ui` 一定补 WPF，两者都能创建窗口，区别是 `ui` 专用于 UI 场景。
 - **普通权限不是沙箱**：它只是降权。脚本仍能读写当前用户的数据，也能联网；不能操作提权窗口。
 - 普通权限模式每次运行起一个宿主进程，编译缓存只在本次会话内；大量重复脚本优先用 `inherit`。
 - **inherit 的硬超时**：纯 CPU 紧密循环只能靠 `vars.CheckStop()` / `ctx.CheckStop()` 协作退出；
@@ -113,8 +119,9 @@ dynamic excel = Marshal.GetActiveObject("Excel.Application");
   直接写 `Marshal.GetActiveObject` 会编译失败（用 `#:package` 或自己 P/Invoke）。
 - 重写按 Roslyn 语法树做，字符串 / 注释里的同名文本不动；`using static Marshal`、别名和反射写法
   不在兼容范围内。
-- COM 对象住在自己的公寓里：`thread=ui` 是 STA，`inherit` / `normal` 的 `background` 是 MTA。
-  Office 多数接口在 MTA 能用，但对公寓有要求的组件会在调用时报 `RPC_E_WRONG_THREAD`。
+- COM 对象住在自己的公寓里：`thread=ui` / `sta` 是 STA，`mta` 是专用 MTA，`inherit` / `normal` 的
+  `background` 跟随执行器线程（宿主主线程，MTA）。Office 多数接口在 MTA 能用，但对公寓有硬要求的
+  组件要在普通权限下选 `thread=sta`（或 `ui`），否则会在调用时报 `RPC_E_WRONG_THREAD`。
 - 拿到的是 RCW；用完 `Marshal.ReleaseComObject(excel)` 把引用计数减一。脚本结束**不会**关掉用户
   已经开着的 Excel——要关就自己 `Quit()`，别指望进程退出代劳。
 - 32 位 Office 与 64 位 LTools 看不到同一份 COM 注册，通常直接报「找不到已注册的组件 / 没有正在运行的实例」；
@@ -124,7 +131,8 @@ dynamic excel = Marshal.GetActiveObject("Excel.Application");
 
 - `timeoutMs`：0 / -1 = 不限制；其余夹到 1–600000 毫秒。
 - 停止热键：`inherit` 通过 `CancellationToken` 协作停止；`normal` 先 `cancel`，2 秒不退就杀进程树。
-- 输出：`value`（类型保真）、`stdout`、`text`、`found`、`ok`、`mode`（`inherit` / `normal` / `ui`）。
+- 输出：`value`（类型保真）、`stdout`、`text`、`found`、`ok`、`mode`（`inherit` / `normal` / `ui`）、
+  `apartment`（实际公寓 `STA` / `MTA`）。
 - 失败语义与其他步骤一致：编译 / 运行错误是 `ActionException`，超时是 `ActionErrors.Timeout`，
   用户停止是 `ActionAbortedException`（不是失败）。失败性质会跨普通权限宿主保留：
   脚本里抛的 `ActionErrors.NotFound` / `Precondition`、COM 附着失败、超时，动作层看到的不是 `unknown`。
@@ -138,6 +146,9 @@ dynamic excel = Marshal.GetActiveObject("Excel.Application");
 - 由 `Native/ShellToken` 以 Explorer 令牌启动；找不到普通权限 Explorer 时报前置条件错误，
   **不会静默回退到提权**。
 - 命名管道由宿主创建（普通权限），父进程连接；`PipeOptions.CurrentUserOnly` + 随机 token 握手。
+- 握手带协议名 / 版本；对不上直接报 `precondition`（提示重装 LTools 或重新构建 `LTools.ScriptHost.exe`），
+  **不会**把新参数静默按旧语义跑。
+- 宿主一次会话只跑一个脚本或一个命令，然后退出；`mta` / `sta` / `ui` 每次都是干净的新进程。
 - 宿主挂在 Job Object 上（`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`）：LTools 退出时不会留下孤儿进程。
   Job Object 建不起来时（LTools 本身已在别的 Job 里），宿主还有一条父进程看门狗兜底。
 - 宿主临时目录：`%TEMP%/LTools/script/<runId>`；脚本结束 / 进程退出时删除。
@@ -155,14 +166,16 @@ dynamic excel = Marshal.GetActiveObject("Excel.Application");
 ## 8. 已知限制
 
 - `inherit` 模式仍以管理员执行任意代码；导入共享动作时要看清 `permission`。
+- `inherit` 只有 `background`；`mta` / `sta` / `ui` 只开放普通权限，写错会被拒绝而不是静默降级。
 - `normal` 模式不能 `ctx.Call`，也不能操作提权窗口。
 - 普通权限宿主读不到动作 `files/` 以外的提权资源；这是 Windows 的完整性级别，不是 LTools 的额外限制。
-- 还没有单独的 STA / MTA 线程选项：`thread=ui` 是 STA（仅普通权限），其余是 MTA。对公寓有硬要求的
-  COM 组件目前只能靠 `thread=ui` 或改用 `script.dotnet` 自己起线程。
+- `ctx.Call` / `ctx.RunUnit` 要求脚本主线程：`background` / `mta` 下 `await` 续体可能已经落到线程池，
+  跨 `await` 再调它们会报 `precondition`；要这么写就用 `sta` / `ui`。`vars` 也没有跨线程锁，
+  脚本自己起的线程只能做纯计算。
 - WPF 窗口在脚本返回后随 STA 线程结束；要长期窗口用 `ui.xaml`。
 
 ## 9. 验证
 
-- 纯逻辑：`LTools.exe --selftest --filter csharp`。
+- 纯逻辑：`LTools.exe --selftest --filter csharp`（COM 重写、错误性质、公寓 / 协议校验都在这组）。
 - 端到端：`cd tests/ScriptSmoke; dotnet build -v q; dotnet run --no-build`
-  （普通权限令牌、WPF 窗口、dotnet inherit/normal；需要管理员，非管理员只跑 inherit）。
+  （普通权限令牌、WPF 窗口、MTA / STA、dotnet inherit/normal；需要管理员，非管理员只跑 inherit）。

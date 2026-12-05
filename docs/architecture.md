@@ -9,7 +9,7 @@
 | --- | --- | --- |
 | `LTools.exe` | `requireAdministrator` | 单实例、托盘、键鼠钩子、动作引擎、宏录制/回放、自动触发、MCP 服务、数据写入 |
 | `UiHost.exe` | `asInvoker` | 面板、设置、速记、截图 Pro、动作编辑器、辅助工具、共享窗口、运行指示器以外的全部窗口 |
-| `LTools.ScriptHost.exe` | `asInvoker` | `script.csharp` 的普通权限模式（可带 STA/UI 线程）与 `script.dotnet` 的普通权限子进程 |
+| `LTools.ScriptHost.exe` | `asInvoker` | `script.csharp` 的普通权限模式（可带 MTA/STA/UI 线程）与 `script.dotnet` 的普通权限子进程 |
 
 - 拉起宿主只有一条路：`Core/UiHostProcess.Start()` → `Native/ShellToken`（复制 Explorer 的非提权令牌 +
   `CreateProcessWithTokenW`）。`ShellToken` 失败才退回 `explorer.exe`；**别改直接 `CreateProcess`**（会继承高完整性令牌，拖放又坏）。

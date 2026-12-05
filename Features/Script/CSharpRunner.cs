@@ -40,7 +40,7 @@ internal static class CSharpRunner
     public static CSharpRunResult Run(
         string code, VariableScope scope, int timeoutMs, CancellationToken token,
         IReadOnlyList<string>? references = null, string? baseDirectory = null,
-        StepContext? context = null, bool uiThread = false)
+        StepContext? context = null, ScriptApartment apartment = ScriptApartment.background)
     {
         string tempDir = CreateTempDirectory();
         try
@@ -57,7 +57,7 @@ internal static class CSharpRunner
                 BaseDirectory = string.IsNullOrWhiteSpace(baseDirectory)
                     ? services.FilesDir
                     : baseDirectory,
-                UiThread = uiThread,
+                Apartment = apartment,
                 AllowComRewrite = true,
                 TimeoutMs = timeoutMs,
                 Variables = new ScopeVariableStore(scope),
@@ -233,6 +233,8 @@ internal sealed class EngineScriptServices : IScriptServices
     public IReadOnlyDictionary<string, Value> Call(
         string subActionId, IReadOnlyDictionary<string, Value> inputs)
     {
+        EnsureOwnerThread("ctx.Call");
+
         string id = (subActionId ?? "").Trim();
         if (id.Length == 0) throw ActionErrors.Precondition("ctx.Call 的子动作 id 不能为空");
 
@@ -248,12 +250,15 @@ internal sealed class EngineScriptServices : IScriptServices
     public IReadOnlyDictionary<string, Value> RunUnit(
         string key, IReadOnlyDictionary<string, Value> inputs)
     {
-        if (Environment.CurrentManagedThreadId != _ownerThread)
-        {
-            throw ActionErrors.Precondition(
-                "ctx.RunUnit 只能在脚本主线程调用（脚本里另起的线程不能碰运行变量）");
-        }
-
+        EnsureOwnerThread("ctx.RunUnit");
         return _context.Engine.RunUnit(_context, key, inputs);
+    }
+
+    private void EnsureOwnerThread(string member)
+    {
+        if (Environment.CurrentManagedThreadId == _ownerThread) return;
+
+        throw ActionErrors.Precondition(
+            $"{member} 只能在脚本主线程调用（脚本里另起的线程 / await 续体在 background 模式下可能换了线程）");
     }
 }

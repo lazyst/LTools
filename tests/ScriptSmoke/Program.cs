@@ -19,6 +19,7 @@ internal static class Program
         {
             Run("普通权限：令牌 / 变量", NormalHost);
             Run("普通权限 + UI：WPF 窗口", NormalUiWindow);
+            Run("普通权限：MTA / STA 公寓", NormalApartments);
         }
         else
         {
@@ -68,7 +69,35 @@ internal static class Program
 
         Check(TextOf(scope, "mode") == "ui", "mode=ui");
         Check(TextOf(scope, "value") == "ui-ok", "窗口在 UI 线程创建");
+        Check(TextOf(scope, "apartment") == "STA", "ui 输出 STA");
         Check(BoolOf(scope, "ok"), "UI 脚本成功");
+    }
+
+    private static void NormalApartments()
+    {
+        var mtaScope = new VariableScope();
+        new CSharpScriptUnit().Execute(Context(mtaScope), Args(
+            ("permission", "normal"),
+            ("thread", "mta"),
+            ("code", "return System.Threading.Thread.CurrentThread.GetApartmentState().ToString();")));
+        Check(TextOf(mtaScope, "value") == "MTA", "mta 实际公寓：" + TextOf(mtaScope, "value"));
+        Check(TextOf(mtaScope, "apartment") == "MTA", "mta 输出公寓");
+
+        var staScope = new VariableScope();
+        new CSharpScriptUnit().Execute(Context(staScope), Args(
+            ("permission", "normal"),
+            ("thread", "sta"),
+            ("timeoutMs", "30000"),
+            ("code",
+                "var w = new System.Windows.Window { Width = 160, Height = 100, Title = \"sta smoke\" };"
+                + " w.Show();"
+                + " w.Dispatcher.BeginInvoke(new System.Action(() => w.Close()),"
+                + "   System.Windows.Threading.DispatcherPriority.Background);"
+                + " return System.Threading.Thread.CurrentThread.GetApartmentState().ToString()"
+                + "   + \"/\" + (w.Dispatcher.CheckAccess() ? \"ui-ok\" : \"wrong-thread\");")));
+        Check(TextOf(staScope, "value") == "STA/ui-ok", "sta 窗口：" + TextOf(staScope, "value"));
+        Check(TextOf(staScope, "apartment") == "STA", "sta 输出公寓");
+        Check(BoolOf(staScope, "ok"), "sta 脚本成功");
     }
 
     private static void DotNetInherit()
@@ -129,6 +158,7 @@ internal static class Program
             ["exit"] = "exit",
             ["ok"] = "ok",
             ["mode"] = "mode",
+            ["apartment"] = "apartment",
         };
         return new StepContext(new ActionEngine(), state, scope, new Step { Unit = "smoke" },
             outputs, (key, value) =>

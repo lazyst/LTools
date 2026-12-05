@@ -192,7 +192,7 @@ internal sealed class ScriptHostClient : IDisposable
 
     public CSharpRunResult RunScript(
         string code, IReadOnlyList<string> references, string? baseDirectory, string? filesDir,
-        bool uiThread, int timeoutMs, VariableScope scope, CancellationToken token)
+        ScriptApartment apartment, int timeoutMs, VariableScope scope, CancellationToken token)
     {
         Dictionary<string, Value> initial = scope.Flatten();
         string runId = Guid.NewGuid().ToString("N");
@@ -204,7 +204,7 @@ internal sealed class ScriptHostClient : IDisposable
             references = references.ToList(),
             baseDir = baseDirectory,
             filesDir = filesDir,
-            ui = uiThread,
+            apartment = apartment.ToString(),
             timeoutMs = timeoutMs,
             vars = initial,
             dataRoot = AppPaths.DataRoot,
@@ -226,6 +226,7 @@ internal sealed class ScriptHostClient : IDisposable
             Printed = message.printed ?? (IReadOnlyList<string>)Array.Empty<string>(),
             Error = message.error,
             Kind = ActionErrors.ParseKey(message.errorKind),
+            Apartment = message.apartment ?? "",
             TimedOut = message.timedOut == true,
             Cancelled = message.cancelled == true,
         };
@@ -348,6 +349,7 @@ internal sealed class ScriptHostClient : IDisposable
             throw ActionErrors.Precondition("脚本宿主交上来的令牌对不上，已拒绝这次会话");
         }
 
+        ScriptProtocol.ValidateHello(hello);
         return hello;
     }
 

@@ -35,7 +35,8 @@ internal static class CSharpSuite
         cases.Add(new("csharp", "await 与 Task 返回值", AsyncValues));
         cases.Add(new("csharp", "变量读写按类型保真", Variables));
         cases.Add(new("csharp", "ctx：状态 / 日志 / 临时目录 / 子动作边界", Context));
-        cases.Add(new("csharp", "独立 STA 线程", UiThread));
+        cases.Add(new("csharp", "独立 STA / MTA 线程", UiThread));
+        cases.Add(new("csharp", "公寓键与宿主协议校验", Apartments));
         cases.Add(new("csharp", "普通权限宿主：变量 / 状态 / STA / 硬超时", Host));
         cases.Add(new("csharp", "动作单元三种运行方式", UnitModes));
         cases.Add(new("csharp", "ctx.Call 调当前动作的子动作", SubActionCall));
@@ -367,13 +368,65 @@ internal static class CSharpSuite
 
     private static void UiThread()
     {
-        ScriptThreadResult<bool> run = ScriptThread.Run(
+        ScriptThreadResult<bool> sta = ScriptThread.Run(
             () => Task.FromResult(
                 Thread.CurrentThread.GetApartmentState() == ApartmentState.STA),
             5_000, default);
-        Check.False(run.TimedOut, "STA 线程不应超时");
-        Check.False(run.Cancelled, "STA 线程不应被取消");
-        Check.True(run.Value, "脚本线程必须是 STA");
+        Check.False(sta.TimedOut, "STA 线程不应超时");
+        Check.False(sta.Cancelled, "STA 线程不应被取消");
+        Check.True(sta.Value, "脚本线程必须是 STA");
+
+        ScriptThreadResult<bool> mta = ScriptThread.RunMta(
+            () => Task.FromResult(
+                Thread.CurrentThread.GetApartmentState() == ApartmentState.MTA),
+            5_000, default);
+        Check.False(mta.TimedOut, "MTA 线程不应超时");
+        Check.False(mta.Cancelled, "MTA 线程不应被取消");
+        Check.True(mta.Value, "MTA 执行器必须在 MTA 线程上跑");
+    }
+
+    private static void Apartments()
+    {
+        Check.Equal(ScriptApartment.sta, ScriptApartments.Parse("sta"), "sta 键解析");
+        Check.Equal(ScriptApartment.mta, ScriptApartments.Parse(" MTA "), "大小写 / 空白容忍");
+
+        bool unknown = false;
+        try
+        {
+            ScriptApartments.Parse("worker");
+        }
+        catch (ActionException ex) when (ex.Kind == ActionErrorKind.precondition)
+        {
+            unknown = true;
+        }
+
+        Check.True(unknown, "未知公寓要报 precondition");
+
+        ScriptProtocol.ValidateHello(new ScriptMessage
+        {
+            protocol = ScriptProtocol.Name,
+            protocolVersion = ScriptProtocol.Version,
+        });
+
+        bool mismatch = false;
+        try
+        {
+            ScriptProtocol.ValidateHello(new ScriptMessage
+            {
+                protocol = ScriptProtocol.Name,
+                protocolVersion = ScriptProtocol.Version + 1,
+            });
+        }
+        catch (ActionException ex) when (ex.Kind == ActionErrorKind.precondition)
+        {
+            mismatch = true;
+        }
+
+        Check.True(mismatch, "协议版本不匹配要报 precondition，不能静默跑");
+
+        CSharpRunResult background = Run("return 1;");
+        Check.True(background.Apartment is "MTA" or "STA" or "Unknown",
+            "background 要报告实际公寓：" + background.Apartment);
     }
 
     private static void Host()
@@ -401,7 +454,7 @@ internal static class CSharpSuite
                 "vars.SetText(\"output\", vars.Text(\"input\") + \"!\");"
                 + " ctx.StateSetText(\"s\", \"1\");"
                 + " return vars.Text(\"output\");",
-                Array.Empty<string>(), null, null, false, 15_000, scope, default);
+                Array.Empty<string>(), null, null, ScriptApartment.background, 15_000, scope, default);
             Check.Equal("x!", result.Value.AsText(), "宿主变量往返");
             Check.True(scope.TryGet("output", out Value output), "变量应写回作用域");
             Check.Equal("x!", output.AsText(), "写回的变量值");
@@ -413,8 +466,32 @@ internal static class CSharpSuite
         {
             CSharpRunResult result = client.RunScript(
                 "return System.Threading.Thread.CurrentThread.GetApartmentState().ToString();",
-                Array.Empty<string>(), null, null, true, 15_000, new VariableScope(), default);
+                Array.Empty<string>(), null, null, ScriptApartment.ui, 15_000,
+                new VariableScope(), default);
             Check.Equal("STA", result.Value.AsText(), "宿主 UI 线程必须是 STA");
+            Check.Equal("STA", result.Apartment, "UI 结果要报告实际公寓");
+        }
+
+        using (var client = ScriptHostClient.Start(
+                   Guid.NewGuid().ToString("N"), services, default, deElevate: false))
+        {
+            CSharpRunResult mta = client.RunScript(
+                "return System.Threading.Thread.CurrentThread.GetApartmentState().ToString();",
+                Array.Empty<string>(), null, null, ScriptApartment.mta, 15_000,
+                new VariableScope(), default);
+            Check.Equal("MTA", mta.Value.AsText(), "mta 线程必须是 MTA");
+            Check.Equal("MTA", mta.Apartment, "mta 结果要报告实际公寓");
+        }
+
+        using (var client = ScriptHostClient.Start(
+                   Guid.NewGuid().ToString("N"), services, default, deElevate: false))
+        {
+            CSharpRunResult sta = client.RunScript(
+                "return System.Threading.Thread.CurrentThread.GetApartmentState().ToString();",
+                Array.Empty<string>(), null, null, ScriptApartment.sta, 15_000,
+                new VariableScope(), default);
+            Check.Equal("STA", sta.Value.AsText(), "sta 线程必须是 STA");
+            Check.Equal("STA", sta.Apartment, "sta 结果要报告实际公寓");
         }
 
         using (var client = ScriptHostClient.Start(
@@ -422,12 +499,13 @@ internal static class CSharpSuite
         {
             CSharpRunResult result = client.RunScript(
                 "throw ActionErrors.NotFound(\"missing\");", Array.Empty<string>(), null, null,
-                false, 15_000, new VariableScope(), default);
+                ScriptApartment.background, 15_000, new VariableScope(), default);
             Check.Equal(ActionErrorKind.notFound, result.Kind, "宿主协议应保留错误性质");
 
             CSharpRunResult com = client.RunScript(
                 "var app = Marshal.GetActiveObject(\"LTools.SelftestComProbe\"); return app;",
-                Array.Empty<string>(), null, null, false, 15_000, new VariableScope(), default);
+                Array.Empty<string>(), null, null, ScriptApartment.background, 15_000,
+                new VariableScope(), default);
             Check.Equal(ActionErrorKind.notFound, com.Kind,
                 "宿主也要重写 Marshal.GetActiveObject 并保留性质：" + com.Error);
         }
@@ -436,8 +514,8 @@ internal static class CSharpSuite
                    Guid.NewGuid().ToString("N"), services, default, deElevate: false))
         {
             CSharpRunResult result = client.RunScript(
-                "return ctx.Call(\"x\", null).Count;", Array.Empty<string>(), null, null, false,
-                10_000, new VariableScope(), default);
+                "return ctx.Call(\"x\", null).Count;", Array.Empty<string>(), null, null,
+                ScriptApartment.background, 10_000, new VariableScope(), default);
             Check.Contains(result.Error ?? "", "不支持 ctx.Call", "普通权限模式要拒绝 ctx.Call");
         }
 
@@ -445,8 +523,8 @@ internal static class CSharpSuite
                    Guid.NewGuid().ToString("N"), services, default, deElevate: false))
         {
             CSharpRunResult result = client.RunScript(
-                "while (true) { }", Array.Empty<string>(), null, null, false, 1_000,
-                new VariableScope(), default);
+                "while (true) { }", Array.Empty<string>(), null, null,
+                ScriptApartment.background, 1_000, new VariableScope(), default);
             Check.True(result.TimedOut, "普通权限模式超时必须硬杀");
         }
     }
@@ -491,6 +569,26 @@ internal static class CSharpSuite
             ("thread", "ui")));
         Check.Equal("STA", TextOf(uiScope, "value"), "normal + ui 是 STA");
         Check.Equal("ui", TextOf(uiScope, "mode"), "ui 模式");
+        Check.Equal("STA", TextOf(uiScope, "apartment"), "ui 要输出实际公寓");
+
+        var mtaScope = new VariableScope();
+        StepContext mta = Context(mtaScope);
+        unit.Execute(mta, Args(
+            ("code", "return System.Threading.Thread.CurrentThread.GetApartmentState().ToString();"),
+            ("permission", "normal"),
+            ("thread", "mta")));
+        Check.Equal("MTA", TextOf(mtaScope, "value"), "normal + mta 是 MTA");
+        Check.Equal("MTA", TextOf(mtaScope, "apartment"), "mta 要输出实际公寓");
+        Check.Equal("normal", TextOf(mtaScope, "mode"), "mta 仍记 normal 模式");
+
+        var staScope = new VariableScope();
+        StepContext sta = Context(staScope);
+        unit.Execute(sta, Args(
+            ("code", "return System.Threading.Thread.CurrentThread.GetApartmentState().ToString();"),
+            ("permission", "normal"),
+            ("thread", "sta")));
+        Check.Equal("STA", TextOf(staScope, "value"), "normal + sta 是 STA");
+        Check.Equal("STA", TextOf(staScope, "apartment"), "sta 要输出实际公寓");
 
         var badScope = new VariableScope();
         StepContext bad = Context(badScope);
@@ -508,6 +606,24 @@ internal static class CSharpSuite
         }
 
         Check.True(rejected, "inherit + ui 必须被拒绝");
+
+        foreach (string apartment in new[] { "mta", "sta" })
+        {
+            bool inheritRejected = false;
+            try
+            {
+                unit.Execute(Context(new VariableScope()), Args(
+                    ("code", "return 1;"),
+                    ("permission", "inherit"),
+                    ("thread", apartment)));
+            }
+            catch (ActionException ex) when (ex.Kind == ActionErrorKind.precondition)
+            {
+                inheritRejected = true;
+            }
+
+            Check.True(inheritRejected, $"inherit + {apartment} 必须被拒绝，不能静默按 background 跑");
+        }
     }
 
     private static void DotNetArguments()
@@ -660,6 +776,7 @@ internal static class CSharpSuite
         var outputs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             ["mode"] = "mode",
+            ["apartment"] = "apartment",
             ["ok"] = "ok",
             ["value"] = "value",
             ["text"] = "text",
