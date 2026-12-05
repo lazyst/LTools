@@ -91,8 +91,9 @@ public static class CodeLanguages
             : CodeLanguage.text;
 
     /// <summary>
-    /// 代码语言显示行号 + 等宽；纯文本不显示，免得像代码。
-    /// Markdown 源码也算：行号 + 等宽便于定位，渲染预览另行处理。
+    /// 代码语言用等宽字体；纯文本用界面字体。
+    /// 行号不在这里决定：SyntaxEditor 的 ShowLineNumbers 一律开，
+    /// 纯文本多行也带行号（长文本框统一）。Markdown 源码算代码，便于对齐。
     /// </summary>
     public static bool IsCode(CodeLanguage language) => language != CodeLanguage.text;
 

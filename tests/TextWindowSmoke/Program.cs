@@ -220,6 +220,17 @@ internal static partial class Program
             null, "冒烟 · 编辑 JSON", "{\"a\":1}", CodeLanguage.json);
         canceled.Loaded += (_, _) => canceled.CloseWithResult(false);
         Check("参数编辑器：取消丢弃文本", canceled.ShowEditorDialog() == null);
+
+        bool plainLines = false;
+        TextViewWindow plain = TextViewWindow.ForEditor(
+            null, "冒烟 · 编辑纯文本", "第一行\n第二行", CodeLanguage.text);
+        plain.Loaded += (_, _) =>
+        {
+            plainLines = ((SyntaxEditor)Field(plain, "Body")).ShowLineNumbers;
+            plain.CloseWithResult(false);
+        };
+        plain.ShowEditorDialog();
+        Check("纯文本编辑器也显示行号", plainLines);
     }
 
     /// <summary>

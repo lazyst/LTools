@@ -72,6 +72,8 @@
   `ComboBox` 的编辑框两个都关。
 - 多行 / 代码参数走 `SyntaxEditor`（AvalonEdit），不手搓 TextBox 高亮；框内按钮在右侧窄列，
   不压正文。语法高亮按主题现造（`CodeHighlighting`），别提交写死颜色的 `.xshd`。
+- **行号与语言无关**：`SyntaxEditor.ShowLineNumbers` 默认开，纯文本多行、文本窗口的纯文本模式
+  也一样显示；语言（`SyntaxLanguage`）只决定高亮 / 等宽字体 / 格式化，别再把行号绑到 `CodeLanguages.IsCode`。
 - `SyntaxEditor` 的 AvalonEdit 在**鼠标移动**（`PreviewMouseMove`）和**输入文字**（`OnTextInput`）里都会调
   `System.Windows.Forms.Cursor.Show/Hide`，和 `HideCursorWhileTyping` 开关无关。所以自包含发布包必须带
   `System.Windows.Forms.dll` + `.Primitives.dll`（`RemoveUnusedSatellitesOnPublish` 只删框架卫星资源，程序集一律不删）。

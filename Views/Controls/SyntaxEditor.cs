@@ -39,6 +39,7 @@ public sealed class SyntaxEditor : UserControl
     private bool _showClear = true;
     private bool _showOpen = true;
     private bool? _monospace;
+    private bool _showLineNumbers = true;
 
     public SyntaxEditor()
     {
@@ -65,7 +66,7 @@ public sealed class SyntaxEditor : UserControl
             BorderThickness = new Thickness(0),
             Padding = new Thickness(8, 6, 6, 6),
             FontSize = FontSizeOf("FontSizeSecondary", 13),
-            ShowLineNumbers = false,
+            ShowLineNumbers = true,
             WordWrap = true,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
@@ -134,7 +135,7 @@ public sealed class SyntaxEditor : UserControl
     /// <summary>框内的 ✓ 被点了；宿主自己跑语法检查并显示结果。</summary>
     public event EventHandler? CheckRequested;
 
-    /// <summary>语法；改变时立刻重装高亮与行号。</summary>
+    /// <summary>语法；改变时立刻重装高亮与字体。</summary>
     public CodeLanguage SyntaxLanguage
     {
         get => _language;
@@ -143,9 +144,22 @@ public sealed class SyntaxEditor : UserControl
             _language = value;
             if (_editor == null) return;
             _editor.SyntaxHighlighting = CodeHighlighting.Create(this, value);
-            _editor.ShowLineNumbers = CodeLanguages.IsCode(value);
             ApplyFont();
             UpdateButtons();
+        }
+    }
+
+    /// <summary>
+    /// 是否显示行号。**与语言无关**：长文本框一律显示（纯文本多行也给），
+    /// 语言只决定高亮 / 等宽 / 格式化。默认开。
+    /// </summary>
+    public bool ShowLineNumbers
+    {
+        get => _showLineNumbers;
+        set
+        {
+            _showLineNumbers = value;
+            _editor.ShowLineNumbers = value;
         }
     }
 

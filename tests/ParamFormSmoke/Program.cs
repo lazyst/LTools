@@ -973,6 +973,7 @@ internal static class Program
         SyntaxEditor? syntax = DrawerSyntax(editor);
         Check(syntax != null, "代码参数用 SyntaxEditor");
         Check(syntax?.SyntaxLanguage == CodeLanguage.csharp, "C# 参数按语言高亮");
+        Check(syntax?.ShowLineNumbers == true, "代码参数显示行号");
         Check(syntax?.Format() == true, "框内格式化成功");
         Check(syntax?.Text.Contains("if (true)", StringComparison.Ordinal) == true,
             $"格式化补了空格（实际「{syntax?.Text}」）");
@@ -983,6 +984,7 @@ internal static class Program
         SyntaxEditor? multiline = DrawerSyntax(editor);
         Check(multiline != null, "多行文本参数用 SyntaxEditor");
         Check(multiline?.SyntaxLanguage == CodeLanguage.text, "普通多行不着色");
+        Check(multiline?.ShowLineNumbers == true, "纯文本多行也显示行号");
         Check(multiline?.Text == "第一行\n第二行", "多行文本原样载入");
         SavePng(editor, "multiline-value.png");
 
