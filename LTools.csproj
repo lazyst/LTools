@@ -195,9 +195,10 @@
   </Target>
 
   <!-- OpenCvSharp4.runtime.win 顺带拷贝 opencv_videoio_ffmpeg（27.3 MB），它是 VideoCapture /
-       VideoWriter 的 FFmpeg 后端插件，由 videoio 在用到时才 LoadLibrary。本应用只用 imgproc
-       （ImRead / Resize / CvtColor / MatchTemplate，见 Features\Flow\ImageProbe.cs），从不碰 videoio，
-       故构建 / 发布后删掉：解压包 -27.3 MB，zip 约 -11.6 MB。
+       VideoWriter 的 FFmpeg 后端插件，由 videoio 在用到时才 LoadLibrary。本应用的 VideoCapture 只开
+       摄像头（Features\CapturePro\RecordCamera.cs，DSHOW / MSMF 后端，编在 OpenCvSharpExtern 里），
+       不读视频文件、不用 VideoWriter，用不到 FFmpeg 插件，故构建 / 发布后删掉：解压包 -27.3 MB，
+       zip 约 -11.6 MB。以后要支持「摄像头只走 FFmpeg」或读视频文件，得同时去掉这两个 target。
        未指定 RID 的构建把原生库放在 runtimes\<rid>\native\ 下，发布（-r win-x64）才摊平到根，两处都要删。 -->
   <Target Name="RemoveUnusedOpenCvVideoio" AfterTargets="Build">
     <ItemGroup>

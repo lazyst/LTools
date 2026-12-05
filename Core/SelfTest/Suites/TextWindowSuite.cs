@@ -20,6 +20,7 @@ internal static class TextWindowSuite
         cases.Add(new("textWindow", "文本窗口默认不置顶", DefaultNotTopmost));
         cases.Add(new("textWindow", "置顶偏好写进 ui.json 并与速记互不影响", RoundTrip));
         cases.Add(new("textWindow", "文本窗口单元声明 Markdown 开关（只在显示方式）", SpecHasMarkdown));
+        cases.Add(new("textWindow", "长文本框依赖的 WinForms 程序集能加载", WinFormsLoadable));
     }
 
     private static void DefaultNotTopmost()
@@ -38,6 +39,19 @@ internal static class TextWindowSuite
 
         var pinnedNote = new AppConfig { QuickNoteTopmost = true };
         Check.False(pinnedNote.TextWindowTopmost, "速记钉住不等于文本窗口钉住");
+    }
+
+    /// <summary>
+    /// AvalonEdit 的 TextArea 在鼠标移动 / 输入文字路径里调 <c>System.Windows.Forms.Cursor.Show/Hide</c>。
+    /// 开发构建走共享框架，发布包则要靠自包含目录里的程序集——v2.6.35 的发布清理把它删了，
+    /// 长文本框拖选、输入、点击全部静默失效。这里按名字加载一次，给发布目录里的自测当门禁。
+    /// </summary>
+    private static void WinFormsLoadable()
+    {
+        bool loadable;
+        try { loadable = Type.GetType("System.Windows.Forms.Cursor, System.Windows.Forms") != null; }
+        catch { loadable = false; }
+        Check.True(loadable, "System.Windows.Forms.Cursor 能加载（自包含包别删这个程序集）");
     }
 
     private static void SpecHasMarkdown()
