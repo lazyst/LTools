@@ -20,7 +20,13 @@ namespace LTools.Views.Controls;
 /// 否则只滚到刚好可见。
 /// </para>
 /// <para>
-/// 2. **关闭状态下滚轮掠过下拉框时不再偷偷改值**：WPF 的 ComboBox 把滚轮当成换项，
+/// 2. **悬停不把列表往下顶**：弹出层最后一项只露出一半时，鼠标一移上去 WPF 的
+/// <c>RequestBringIntoView</c> 会把整项滚进来，列表就自己跳一格（用户报过，靠近屏幕底部时尤其明显）。
+/// 这里在 <see cref="ComboBoxItem"/> 上全局拦掉这个请求；键盘 ↑ / ↓ / Page / Home / End 仍放行，
+/// 保证键盘导航能滚到目标项。滚轮本来就由 <see cref="ScrollViewer"/> 直接处理，不受影响。
+/// </para>
+/// <para>
+/// 3. **关闭状态下滚轮掠过下拉框时不再偷偷改值**：WPF 的 ComboBox 把滚轮当成换项，
 /// 页面滚不动、值却被改掉。这里把滚轮转交给最近的外层 <see cref="ScrollViewer"/>，
 /// 下拉层打开时仍按原生行为滚动列表本身。
 /// </para>
@@ -40,6 +46,11 @@ internal static class ComboBoxAssist
         EventManager.RegisterClassHandler(
             typeof(ComboBox), UIElement.PreviewMouseWheelEvent,
             new MouseWheelEventHandler(OnPreviewMouseWheel));
+
+        // 悬停到最后一项（只露出一半）时不要自动 BringIntoView 把列表顶下去。
+        EventManager.RegisterClassHandler(
+            typeof(ComboBoxItem), FrameworkElement.RequestBringIntoViewEvent,
+            new RequestBringIntoViewEventHandler(OnItemRequestBringIntoView));
     }
 
     /// <summary>样式里设为 True，即启用「打开时校正滚动位置」。</summary>
@@ -124,6 +135,23 @@ internal static class ComboBoxAssist
             if (FindDescendant<T>(VisualTreeHelper.GetChild(root, i)) is T found) return found;
         }
         return null;
+    }
+
+    // —— 悬停不把列表往下顶 ——
+
+    /// <summary>
+    /// 弹出层里的条目被 BringIntoView 时，只有在键盘导航（↑ / ↓ / Page / Home / End）才放行。
+    /// 鼠标悬停只改底色，不应该改变滚动位置；否则最后一项只露半个时，鼠标一上去整行滚进来，
+    /// 用户正在点的项还会被挪走。
+    /// </summary>
+    private static void OnItemRequestBringIntoView(object sender, RequestBringIntoViewEventArgs e)
+    {
+        if (Keyboard.IsKeyDown(Key.Up) || Keyboard.IsKeyDown(Key.Down)
+            || Keyboard.IsKeyDown(Key.PageUp) || Keyboard.IsKeyDown(Key.PageDown)
+            || Keyboard.IsKeyDown(Key.Home) || Keyboard.IsKeyDown(Key.End))
+            return;
+
+        e.Handled = true;
     }
 
     // —— 关闭状态下的滚轮转交给页面 ——

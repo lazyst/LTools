@@ -16,7 +16,7 @@ namespace TextWindowSmoke;
 /// 文本窗口的窗口行为（真窗口，不注入键鼠）：
 /// 默认不置顶、任务栏有按钮、图钉能翻转置顶、**最小化后屏幕上不留一条小标题栏**。
 /// </summary>
-internal static class Program
+internal static partial class Program
 {
     private static int _pass;
     private static int _fail;
@@ -54,6 +54,10 @@ internal static class Program
     {
         // 产品在 App.OnStartup 里注册一次（窗口尺寸 / 位置约束 + CenterOwner 无 Owner 的兜底居中）。
         WindowSizing.Attach();
+
+        // 产品在 App.OnStartup 里调一次：下拉框的全局行为修正（包括悬停不自动 BringIntoView）。
+        var comboAssist = typeof(TextViewWindow).Assembly.GetType("LTools.Views.Controls.ComboBoxAssist")!;
+        comboAssist.GetMethod("Register", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, null);
 
         var window = new TextViewWindow("冒烟 · 文本窗口", "第一行\n第二行", editable: false,
             monospace: false, wrap: true, activate: false);
@@ -99,6 +103,8 @@ internal static class Program
         EditorSection();
         MarkdownSection();
         ResetSection();
+        FooterPopupSection();
+        InputSection();
 
         Console.WriteLine();
         Console.WriteLine($"通过 {_pass} / 失败 {_fail}");

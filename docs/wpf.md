@@ -62,6 +62,9 @@
   一眼看得见的常规操作不要再 `ToastService.Show`。
 - `ComboBox` 模板必须保留 `PART_EditableTextBox`，且选中项 `ContentSite` 带 `ContentTemplateSelector`
   （否则 `DisplayMemberPath` 显示成 `ToString()`）。
+- 下拉全局行为统一在 `ComboBoxAssist`：打开时按真实视口校正选中项；**悬停条目不许 `BringIntoView`
+  把列表顶下去**（最后一项只露半截时鼠标一上去就跳一格），键盘 ↑↓ / Page / Home / End 仍放行；
+  关闭状态下滚轮转交外层 `ScrollViewer`。改这里跑 `tests/TextWindowSmoke` 的「下拉框」段。
 - 下拉折线箭头只有 `ChevronDownGeometry` 一份；别写 `Content="▾"`。
 - 字形按钮必须把 `FontFamily` 写在 TextBlock 的局部值上（全局 TextBlock 样式会压过继承）。
 - 输入框的清除 ×（`TextBoxClear`）与占位文字（`TextBoxPlaceholder`）是模板触发器：
@@ -69,6 +72,11 @@
   `ComboBox` 的编辑框两个都关。
 - 多行 / 代码参数走 `SyntaxEditor`（AvalonEdit），不手搓 TextBox 高亮；框内按钮在右侧窄列，
   不压正文。语法高亮按主题现造（`CodeHighlighting`），别提交写死颜色的 `.xshd`。
+- `SyntaxEditor` 必须保持 `Options.HideCursorWhileTyping = false`：AvalonEdit 这条「打字时藏指针」
+  走 `System.Windows.Forms.Cursor.Hide/Show`，而发布包是 **WPF-only 自包含**（没带
+  `System.Windows.Forms.dll`）。调用抛 `FileNotFoundException` 时异常发生在鼠标输入管线里，
+  `MouseUp` 处理被打断 → TextArea 的鼠标捕获不释放：**点过正文后光标一直 I 型、底栏第一下点不到**
+  （发布版才复现，开发构建框架依赖、WinForms 在共享框架里，冒烟复现不出来）。
 - 搜索输入统一 150ms 防抖（`SearchDebounce`）；带 ↑↓ / Enter 的搜索框读结果前先 `Flush()`。
 - `DataGrid` 行高全局 30；模板列别堆两行；每列写 `MinWidth` + 横向滚动；
   `PreviewMouseLeftButtonDown` 先 `cell.Focus()`（否则第一次点不中）。

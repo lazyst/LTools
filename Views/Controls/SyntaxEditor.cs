@@ -80,6 +80,12 @@ public sealed class SyntaxEditor : UserControl
         _editor.Options.ConvertTabsToSpaces = true;
         _editor.Options.IndentationSize = 4;
         _editor.Options.EnableHyperlinks = false;
+        // AvalonEdit 的「打字时隐藏鼠标指针」用 System.Windows.Forms.Cursor.Hide / Show。
+        // 发布包是 WPF-only 自包含（没带 System.Windows.Forms.dll），这行调用会抛 FileNotFoundException，
+        // 而且异常发生在鼠标输入管线里：MouseUp 处理被打断 → TextArea 的鼠标捕获不释放，
+        // 表现为「点过正文后光标一直 I 型、底栏第一下点不到」（见 docs/wpf.md）。
+        // 本产品也不需要打字时藏指针，直接关掉，别让这条路径再被走到。
+        _editor.Options.HideCursorWhileTyping = false;
         _editor.ContextMenu = BuildMenu();
         _editor.TextChanged += (_, _) =>
         {
