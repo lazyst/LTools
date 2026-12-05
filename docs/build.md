@@ -32,6 +32,7 @@ dotnet publish LTools.csproj -c Release -r win-x64 --self-contained true -o publ
 - `build.yml`：push / PR 到 `master` → `dotnet restore` → `dotnet build -c Release --no-restore` →
   `LTools.exe --selftest`（退出码非 0 即失败，失败先打印报告）。只验证不产出。
 - `release.yml`：推 `v*` tag → `tools/fetch-ffmpeg.ps1` → `dotnet publish … -o publish` →
+  **在 publish 目录里跑一遍 `LTools.exe --selftest`**（发布包缺框架程序集只有这里能测出来）→
   打包 `LTools-<tag>-win-x64.zip` 与 `.7z` 上传到该 tag 的 Release；发布说明自动取 commits。
 - 发版靠打 tag，不手工传包。
 
@@ -46,7 +47,8 @@ self-contained 解压约 400 MB、zip 约 170 MB、7z 约 112 MB。大头：
 注意：
 
 - **别为了包小改 frame-dependent**：Windows 只自带 .NET Framework 4.8，用户还要另装 Desktop Runtime。
-- `RemoveUnusedDesktopPartsOnPublish` 删 WinForms 三件与除 `zh-Hans` 外的卫星资源，**必须排在 `PublishUiHost` / `PublishScriptHost` 之后**。
+- `RemoveUnusedSatellitesOnPublish` 只删除 `zh-Hans` 外的框架卫星资源，**必须排在 `PublishUiHost` / `PublishScriptHost` 之后**。
+- **框架程序集一个都不能删**：`System.Windows.Forms(.Primitives).dll` 是 AvalonEdit 鼠标 / 输入路径的依赖（v2.6.35 事故：长文本框拖选、输入、点击静默失效）；`System.Drawing.Design` 等是 Roslyn TPA 引用的成员（缺了 script/* 生成程序集失败）。发布目标里有断言守着，改完跑一遍 publish 目录里的 `LTools.exe --selftest`。
 - **`Accessibility.dll` 绝不能删**：它不是 WinForms，是 WPF `Popup` 的运行时依赖，缺了任何右键菜单 / 下拉 / ToolTip
   一开就崩。发布目标里有断言守着。
 - `opencv_videoio_ffmpeg` 只服务 `VideoCapture/VideoWriter`，本项目不用，构建 / 发布后删除；

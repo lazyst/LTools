@@ -37,6 +37,12 @@ jobs:
       - name: Publish self-contained
         run: dotnet publish LTools.csproj -c Release -r win-x64 --self-contained true -p:DebugType=none -p:DebugSymbols=false -o publish
 
+      # 发布目录才是用户真正拿到的包：开发构建走共享框架，少个把框架程序集在 CI 的 selftest 里
+      # 根本看不出来（AvalonEdit 要 WinForms、Roslyn 的 TPA 引用要 Design），到用户手里才炸。
+      # 先跑一遍发布目录里的 selftest，缺件 / 坏了就让 job 直接失败，别打包上传。
+      - name: Self-test published package
+        run: ./publish/LTools.exe --selftest
+
       - name: Pack archives
         shell: pwsh
         run: |

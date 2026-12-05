@@ -278,17 +278,24 @@
     <Message Importance="high" Text="普通权限脚本宿主已发布到 $(PublishDir)" />
   </Target>
 
-  <!-- WindowsDesktop 共享框架会把 WinForms 一起带进 self-contained 发布：System.Windows.Forms*.dll
-       三件约 22 MB（本项目一处都没用，GlobalUsings 明确「不要引用 WinForms 类型」），加上 13 种语言的
-       .resources.dll 约 17 MB（产品 UI 是自己的中文，不靠框架语言包；缺卫星程序集时 .NET 自动回退
-       主程序集里的中性资源）。发布后删掉：解压包约 -35 MB、zip 约 -14 MB。
+  <!-- WindowsDesktop 共享框架会把 WinForms / Design 等一起带进 self-contained 发布（约 22 MB），
+       再加上 13 种语言的 .resources.dll 约 17 MB。后者可以删：产品 UI 是自己的中文，不靠框架语言包；
+       缺卫星程序集时 .NET 自动回退主程序集里的中性资源。
+       **框架程序集一个都不能删**——每少一个都会在自包含包里静默坏掉：
+       · System.Windows.Forms(.Primitives).dll：AvalonEdit 的 TextArea 在鼠标移动 / 输入文字路径里调
+         System.Windows.Forms.Cursor.Show/Hide。删了 JIT 到这两个方法就 FileNotFoundException，
+         界面宿主的 DispatcherUnhandledException 又把它吞掉 → 只读长文本框拖选不跟手、读写打不进字、
+         点一下吃下一次点击（v2.6.35 发布事故；开发构建走共享框架、WinForms 本来就在，冒烟复现不出来）。
+       · System.Drawing.Design / System.Design / System.Windows.Forms.Design：C# 脚本编译把
+         TRUSTED_PLATFORM_ASSEMBLIES 整份当引用，缺一个 `MetadataReference.CreateFromFile` 就抛，
+         表现为 script/* 生成程序集失败。
        必须排在 PublishUiHost **之后**：宿主也会把同一批共享框架文件拷进 publish 目录，先删后拷等于没删。
        **`Accessibility.dll` 不能删**（v2.6.10 那版删过，包里的托盘右键 / 任何右键菜单 / 下拉框 /
        ToolTip 全都炸：WPF 的 Popup 在 `PopupSecurityHelper.ForceMsaaToUiaBridge` 里
        `Assembly.Load("Accessibility, Version=4.0.0.0…")`，缺了就是 FileNotFoundException，
        提权进程里没人接就把进程带走）。虽名字像 WinForms，它其实是 WPF 弹层的运行时依赖。
-       与 OpenCV ffmpeg 插件 / Roslyn 卫星程序集同一套「发布后删掉」做法；改这里之后跑一遍
-       LTools.exe 的 selftest，并**看一眼 publish 目录里 `Accessibility.dll` 还在**（下面有断言守着）。 -->
+       改这里之后跑一遍 publish 目录里的 LTools.exe 自测（开发构建测不出缺件），
+       并**看一眼 `Accessibility.dll` 与两个 Forms 程序集还在**（下面有断言守着）。 -->
   <!-- 浏览器 Native Messaging 宿主：普通权限进程，由浏览器按 manifest 启动。
        和 UiHost / ScriptHost 一样先发到 obj 临时目录，只把 exe / deps / runtimeconfig 拷进 publish。 -->
   <Target Name="PublishBrowserHost" AfterTargets="Publish">
@@ -307,16 +314,11 @@
     <Message Importance="high" Text="浏览器桥宿主已发布到 $(PublishDir)" />
   </Target>
 
-  <Target Name="RemoveUnusedDesktopPartsOnPublish" AfterTargets="Publish" Condition="'$(PublishDir)' != ''">
+  <Target Name="RemoveUnusedSatellitesOnPublish" AfterTargets="Publish" Condition="'$(PublishDir)' != ''">
     <ItemGroup>
-      <_UnusedWinForms Include="$(PublishDir)System.Windows.Forms*.dll" />
-      <_UnusedWinForms Include="$(PublishDir)System.Design.dll" />
-      <_UnusedWinForms Include="$(PublishDir)System.Drawing.Design.dll" />
-      <_UnusedWinForms Include="$(PublishDir)**\System.Windows.Forms*.resources.dll" />
       <_UnusedSatellites Include="$(PublishDir)*\*.resources.dll"
                          Exclude="$(PublishDir)zh-Hans\*.resources.dll" />
     </ItemGroup>
-    <Delete Files="@(_UnusedWinForms)" />
     <Delete Files="@(_UnusedSatellites)" />
 
     <!-- 删完就验：WPF 的弹层（ContextMenu / ToolTip / ComboBox / 菜单子项）都靠这几个，
@@ -325,6 +327,14 @@
            Text="发布目录里少了 Accessibility.dll：WPF 的 Popup 会在打开右键菜单 / 下拉框 / ToolTip 时抛 FileNotFoundException，别把这个包发出去。" />
     <Error Condition="!Exists('$(PublishDir)PresentationFramework.dll')"
            Text="发布目录里少了 PresentationFramework.dll。" />
+    <!-- 框架程序集不能再被「省包体」顺手带走：AvalonEdit 要 Forms，Roslyn 的 TPA 引用要 Design。
+         下面几个都被真实事故踩过，断言守着。 -->
+    <Error Condition="!Exists('$(PublishDir)System.Windows.Forms.dll')"
+           Text="发布目录里少了 System.Windows.Forms.dll：AvalonEdit 长文本框的拖选、输入、点击会全部失效（异常被宿主吞掉，看起来只是「点不动」）。" />
+    <Error Condition="!Exists('$(PublishDir)System.Windows.Forms.Primitives.dll')"
+           Text="发布目录里少了 System.Windows.Forms.Primitives.dll：AvalonEdit 依赖 System.Windows.Forms.dll，它加载时会带上这个程序集。" />
+    <Error Condition="!Exists('$(PublishDir)System.Drawing.Design.dll')"
+           Text="发布目录里少了 System.Drawing.Design.dll：C# 脚本编译把 TRUSTED_PLATFORM_ASSEMBLIES 全当引用，缺了就是「生成程序集失败」。" />
   </Target>
 
   <!-- 随包的 OCR 模型必须进发布目录：超小档（快速）与小档（默认）都靠它们开箱可用。
