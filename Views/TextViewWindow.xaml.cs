@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using LTools.Core;
 using LTools.Core.Actions;
 
 namespace LTools.Views;
@@ -31,7 +32,9 @@ public partial class TextViewWindow : Window
 {
     private readonly bool _editable;
     private readonly bool _dialog;
+    private readonly bool _markdown;
     private readonly CodeLanguage _language;
+    private string _baseDirectory = "";
     private readonly Border _modeBadge = new()
     {
         CornerRadius = new CornerRadius(10),
@@ -50,6 +53,9 @@ public partial class TextViewWindow : Window
 
     /// <summary>窗口是否可编辑（读取模式）。</summary>
     public bool IsEditable => _editable;
+
+    /// <summary>是否把内容渲染成 Markdown（只读显示；底部可切回源码）。</summary>
+    public bool IsMarkdown => _markdown;
 
     /// <summary>读取模式下用户是否点了「确定」。</summary>
     public bool Confirmed { get; private set; }
@@ -80,20 +86,29 @@ public partial class TextViewWindow : Window
     }
 
     public TextViewWindow(string title, string text, bool editable, bool monospace, bool wrap, bool activate,
-        CodeLanguage language = CodeLanguage.text, bool dialog = false)
+        CodeLanguage language = CodeLanguage.text, bool dialog = false, bool markdown = false,
+        string baseDirectory = "")
     {
         InitializeComponent();
 
         Title = string.IsNullOrWhiteSpace(title) ? (editable ? "输入文本" : "文本窗口") : title.Trim();
         _editable = editable;
         _dialog = dialog;
+        _markdown = markdown && !editable;
         _language = language;
+        _baseDirectory = BaseDir(baseDirectory);
         ShowActivated = activate;
 
         Body.Monospace = monospace || CodeLanguages.IsCode(language);
         Body.SyntaxLanguage = language;
         Body.WordWrap = wrap;
         WrapCheck.IsChecked = wrap;
+
+        // Markdown 只在「显示」模式下渲染；读取模式仍是源码编辑器。
+        Body.Visibility = _markdown ? Visibility.Collapsed : Visibility.Visible;
+        MarkdownView.Visibility = _markdown ? Visibility.Visible : Visibility.Collapsed;
+        SourceCheck.Visibility = _markdown ? Visibility.Visible : Visibility.Collapsed;
+        WrapCheck.Visibility = _markdown ? Visibility.Collapsed : Visibility.Visible;
 
         // 标题栏徽标：图标 + 文字 + 底色三重区分，不只靠颜色。
         var badgeContent = new StackPanel { Orientation = Orientation.Horizontal };
@@ -122,27 +137,42 @@ public partial class TextViewWindow : Window
         PreviewKeyDown += OnPreviewKeyDown;
     }
 
-    /// <summary>替换窗口内容（同一个 key 复用窗口时用）。</summary>
-    public void SetContent(string text)
+    /// <summary>替换窗口内容（同一个 key 复用窗口时用；给 <paramref name="baseDirectory"/> 就换图片解析根）。</summary>
+    public void SetContent(string text, string? baseDirectory = null)
     {
+        if (baseDirectory != null) _baseDirectory = BaseDir(baseDirectory);
         Body.Text = text ?? "";
         _initial = Body.Text;
         Body.CaretIndex = 0;
         Body.ScrollToHome();
         UpdateStats();
+        RenderMarkdown();
     }
 
     /// <summary>把一段内容接在末尾（显示模式的「追加」）。</summary>
-    public void AppendContent(string text)
+    public void AppendContent(string text, string? baseDirectory = null)
     {
         if (string.IsNullOrEmpty(text)) return;
+        if (baseDirectory != null) _baseDirectory = BaseDir(baseDirectory);
         string current = Body.Text;
         if (current.Length > 0 && !current.EndsWith('\n')) current += "\n";
         Body.Text = current + text;
         Body.CaretIndex = Body.Text.Length;
         Body.ScrollToEnd();
         UpdateStats();
+        RenderMarkdown();
     }
+
+    /// <summary>把源码渲染成只读文档；Markdown 模式下内容 / 追加 / 切回预览时调用。</summary>
+    private void RenderMarkdown()
+    {
+        if (!_markdown) return;
+        MarkdownView.Document = MarkdownRender.Build(Body.Text, _baseDirectory, this);
+    }
+
+    /// <summary>图片相对路径的缺省根：调用方没给就退数据根，别落到进程当前目录。</summary>
+    private static string BaseDir(string? path) =>
+        string.IsNullOrWhiteSpace(path) ? AppPaths.DataRoot : path;
 
     /// <summary>
     /// 给动作编辑器的参数开一扇「编辑文本」窗口：模态、居中于编辑器，确定回填 / 取消丢弃。
@@ -187,7 +217,9 @@ public partial class TextViewWindow : Window
         string text = Body.Text ?? "";
         int lines = text.Length == 0 ? 1 : 1;
         foreach (char c in text) if (c == '\n') lines++;
-        string language = _language == CodeLanguage.text ? "" : CodeLanguages.NameOf(_language) + " · ";
+        string language = _markdown
+            ? "Markdown · "
+            : _language == CodeLanguage.text ? "" : CodeLanguages.NameOf(_language) + " · ";
         StatsText.Text = $"{language}{lines} 行 · {text.Length} 字";
     }
 
@@ -237,7 +269,8 @@ public partial class TextViewWindow : Window
         // 只读偏灰、不给闪烁插入符：一眼看出不是输入框（但仍能选中复制）。
         // 鼠标两种模式都给 I 形——正文是可选中的文本，箭头会让人以为选不了；
         // 两种模式靠徽标 / 底色 / 按钮区分已经够了。
-        BodyHost.Background = (Brush)FindResource(editable ? "SurfaceBrush" : "SurfaceAltBrush");
+        // Markdown 渲染用白底：代码块 / 引用块本身就是浅灰（SurfaceAlt），灰底会糊在一起。
+        BodyHost.Background = (Brush)FindResource(editable || _markdown ? "SurfaceBrush" : "SurfaceAltBrush");
         Body.Cursor = Cursors.IBeam;
 
         OkBtn.Visibility = editable ? Visibility.Visible : Visibility.Collapsed;
@@ -249,5 +282,17 @@ public partial class TextViewWindow : Window
     {
         if (Body == null) return;   // XAML 初始化期间 IsChecked 先于 Body 赋值
         Body.WordWrap = WrapCheck.IsChecked == true;
+    }
+
+    /// <summary>Markdown 窗口在「渲染 / 源码」之间切换；切回渲染时重排一次。</summary>
+    private void SourceCheck_Changed(object sender, RoutedEventArgs e)
+    {
+        if (Body == null || MarkdownView == null) return;
+
+        bool source = _markdown && SourceCheck.IsChecked == true;
+        Body.Visibility = source ? Visibility.Visible : Visibility.Collapsed;
+        MarkdownView.Visibility = source ? Visibility.Collapsed : Visibility.Visible;
+        WrapCheck.Visibility = source ? Visibility.Visible : Visibility.Collapsed;
+        if (!source) RenderMarkdown();
     }
 }

@@ -58,6 +58,8 @@ internal sealed record UiCancelRequest(string DialogId);
 /// <summary>
 /// 记事本式文本窗口（<c>ui.textWindow</c>）。<see cref="Mode"/> = <c>show</c> / <c>read</c> / <c>close</c>；
 /// <see cref="Wait"/> 只在 <c>show</c> 下有意义（勾上就等用户关窗再回）。
+/// <see cref="Markdown"/> 只在 <c>show</c> 下有意义：把文本渲染成 Markdown；
+/// <see cref="BaseDirectory"/> 是图片相对路径的根（空 = 数据根）。
 /// </summary>
 internal sealed record UiTextWindowRequest(
     string DialogId,
@@ -67,7 +69,9 @@ internal sealed record UiTextWindowRequest(
     string Text,
     bool Append,
     bool Wait,
-    bool Monospace);
+    bool Monospace,
+    bool Markdown = false,
+    string BaseDirectory = "");
 
 /// <summary>文本窗口的结果：<see cref="Found"/> = 读取方式下用户点了确定（显示 / 关闭恒为真）。</summary>
 internal sealed record UiTextWindowReply(bool Found, string Text, bool Changed);

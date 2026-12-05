@@ -95,11 +95,55 @@ internal static class Program
         FrontSection();
         ConfirmCenterSection();
         EditorSection();
+        MarkdownSection();
 
         Console.WriteLine();
         Console.WriteLine($"通过 {_pass} / 失败 {_fail}");
         return _fail == 0 ? 0 : 1;
     }
+
+    /// <summary>
+    /// Markdown 模式：显示方式勾「渲染 Markdown」时只读渲染，底部「源码」可切回编辑器；
+    /// 换内容（复用窗口）后重新渲染。
+    /// </summary>
+    private static void MarkdownSection()
+    {
+        var window = new TextViewWindow("冒烟 · Markdown", "# 标题\n\n- 甲\n- 乙", editable: false,
+            monospace: false, wrap: true, activate: false, markdown: true);
+        window.Show();
+        Pump(250);
+
+        var view = (System.Windows.Controls.FlowDocumentScrollViewer)Field(window, "MarkdownView");
+        var body = (FrameworkElement)Field(window, "Body");
+        var source = (System.Windows.Controls.CheckBox)Field(window, "SourceCheck");
+
+        Check("Markdown 模式：渲染视图可见", view.Visibility == Visibility.Visible);
+        Check("Markdown 模式：源码编辑器收起", body.Visibility == Visibility.Collapsed);
+        Check("Markdown 模式：底部有「源码」开关", source.Visibility == Visibility.Visible);
+        Check("Markdown 模式：渲染出了标题 / 列表",
+            view.Document != null && view.Document.Blocks.Count >= 2,
+            $"块 {view.Document?.Blocks.Count}");
+
+        source.IsChecked = true;
+        Pump(80);
+        Check("源码开关：切到源码时渲染收起", view.Visibility == Visibility.Collapsed);
+        Check("源码开关：切到源码时显示编辑器", body.Visibility == Visibility.Visible);
+
+        source.IsChecked = false;
+        Pump(80);
+        Check("源码开关：切回预览时重新渲染", view.Visibility == Visibility.Visible);
+
+        window.SetContent("**粗体**");
+        Pump(80);
+        Check("复用窗口：换内容后重新渲染", view.Document != null);
+
+        window.Close();
+        Pump(120);
+    }
+
+    private static object Field(TextViewWindow window, string name) =>
+        typeof(TextViewWindow).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(window)!;
 
     /// <summary>
     /// 动作编辑器参数用的模态文本窗口：确定回填、取消 / 关闭丢弃；语言与高亮按参数走。
@@ -215,7 +259,7 @@ internal static class Program
             // 显示模式：不抢焦点，但要看得见地浮在最前。
             var shown = open.Invoke(null, new object?[]
             {
-                "smoke-front", "冒烟 · 最前", "第一次显示就要在最前", false, false, false, false,
+                "smoke-front", "冒烟 · 最前", "第一次显示就要在最前", false, false, false, false, false, "",
             }) as TextViewWindow;
             Pump(400);
 
@@ -236,7 +280,7 @@ internal static class Program
             // 读取模式：要能立刻打字，必须真抢到前台。
             var read = open.Invoke(null, new object?[]
             {
-                "smoke-read", "冒烟 · 读取", "可以改", true, false, false, true,
+                "smoke-read", "冒烟 · 读取", "可以改", true, false, false, true, false, "",
             }) as TextViewWindow;
             Pump(400);
 

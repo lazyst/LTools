@@ -1,5 +1,7 @@
 using System.Collections.Generic;
+using System.Linq;
 using LTools.Config;
+using LTools.Core.Actions;
 
 namespace LTools.Core.SelfTest;
 
@@ -17,6 +19,7 @@ internal static class TextWindowSuite
     {
         cases.Add(new("textWindow", "文本窗口默认不置顶", DefaultNotTopmost));
         cases.Add(new("textWindow", "置顶偏好写进 ui.json 并与速记互不影响", RoundTrip));
+        cases.Add(new("textWindow", "文本窗口单元声明 Markdown 开关（只在显示方式）", SpecHasMarkdown));
     }
 
     private static void DefaultNotTopmost()
@@ -35,5 +38,20 @@ internal static class TextWindowSuite
 
         var pinnedNote = new AppConfig { QuickNoteTopmost = true };
         Check.False(pinnedNote.TextWindowTopmost, "速记钉住不等于文本窗口钉住");
+    }
+
+    private static void SpecHasMarkdown()
+    {
+        UnitSpec spec = StepRegistry.Default.Get("ui.textWindow").Spec;
+
+        InputSpec markdown = spec.Inputs.Single(i => i.Key == "markdown");
+        Check.Equal(ValueKind.@bool, markdown.Type, "markdown 是布尔参数");
+
+        InputSpec mode = spec.Inputs.Single(i => i.Key == "mode");
+        IReadOnlyDictionary<string, IReadOnlyList<string>>? visible = mode.OptionParams;
+        Check.True(visible != null && visible["show"].Contains("markdown"),
+            "显示方式下能看到 markdown");
+        Check.False(visible != null && visible["read"].Contains("markdown"),
+            "读取方式不显示 markdown（读取仍是源码编辑器）");
     }
 }

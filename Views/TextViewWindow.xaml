@@ -29,12 +29,20 @@
 
         <!-- 正文：显示模式只读（仍可选中复制），读取模式可编辑。
              底色也跟着变：只读偏灰（不像输入框），可编辑纯白。
-             正文用 SyntaxEditor（AvalonEdit）：按语言高亮 + 框内格式化；纯文本不着色。 -->
+             正文用 SyntaxEditor（AvalonEdit）：按语言高亮 + 框内格式化；纯文本不着色。
+             Markdown 模式（show + markdown 勾选）把同一份源码渲染成只读文档，底部可切回源码。 -->
         <Border x:Name="BodyHost" Grid.Row="1" Margin="12,6,12,0"
                 Background="{StaticResource SurfaceBrush}"
                 BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="6">
-            <controls:SyntaxEditor x:Name="Body" ShowChrome="False"
-                                   ShowClear="False" ShowOpen="False" WordWrap="True"/>
+            <Grid>
+                <controls:SyntaxEditor x:Name="Body" ShowChrome="False"
+                                       ShowClear="False" ShowOpen="False" WordWrap="True"/>
+                <FlowDocumentScrollViewer x:Name="MarkdownView" Visibility="Collapsed"
+                                          IsToolBarVisible="False" IsSelectionEnabled="True"
+                                          VerticalScrollBarVisibility="Auto"
+                                          HorizontalScrollBarVisibility="Disabled"
+                                          Padding="12,10,12,10" Background="Transparent"/>
+            </Grid>
         </Border>
 
         <Border Grid.Row="2" Background="{StaticResource SurfaceAltBrush}" Padding="12,6">
@@ -42,6 +50,9 @@
                 <TextBlock x:Name="StatsText" Style="{StaticResource HintLabel}"
                            VerticalAlignment="Center"/>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <CheckBox x:Name="SourceCheck" Content="源码" Visibility="Collapsed"
+                              VerticalAlignment="Center" Margin="0,0,14,0"
+                              Checked="SourceCheck_Changed" Unchecked="SourceCheck_Changed"/>
                     <CheckBox x:Name="WrapCheck" Content="自动换行" IsChecked="True"
                               VerticalAlignment="Center" Margin="0,0,14,0"
                               Checked="WrapCheck_Changed" Unchecked="WrapCheck_Changed"/>

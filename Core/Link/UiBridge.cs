@@ -46,13 +46,15 @@ internal static class UiBridge
     /// 只有它会一直挂着——「显示后立刻继续」必须马上返回，不能把流程卡在窗口上。
     /// </summary>
     public static UiTextWindowReply? TryTextWindow(string mode, string key, string title, string text,
-        bool append, bool wait, bool monospace, CancellationToken token)
+        bool append, bool wait, bool monospace, CancellationToken token,
+        bool markdown = false, string baseDirectory = "")
     {
         bool waiting = string.Equals(mode, "read", StringComparison.OrdinalIgnoreCase)
             || (!string.Equals(mode, "close", StringComparison.OrdinalIgnoreCase) && wait);
 
         string dialogId = NewDialogId();
-        var request = new UiTextWindowRequest(dialogId, mode, key, title, text, append, wait, monospace);
+        var request = new UiTextWindowRequest(dialogId, mode, key, title, text, append, wait, monospace,
+            markdown, baseDirectory);
         return Ask<UiTextWindowReply>(UiMethods.TextWindow, request, dialogId,
             timeoutMs: waiting ? 0 : 30_000, token);
     }
