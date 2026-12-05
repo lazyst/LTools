@@ -193,7 +193,8 @@ public sealed class AiTools
         AiToolHandlers.Call("ltools_subactions_list", null, () => AiToolHandlers.SubActionsList(query, limit));
 
     [McpServerTool(Name = "ltools_subactions_get"), Description(
-        "读一个全局子动作的完整定义（变量方向 + 步骤，只读）。用 sub.run 调用它，out 映射写回输出。")]
+        "读一个全局子动作的完整定义（变量方向 + 步骤）、输入 / 输出、files/ 清单与调用方（只读）。" +
+        "用 sub.run 调用它，out 映射写回输出。要改它请 staging_create(kind=subaction, copyFromSubActionId:...)。")]
     public static string SubActionsGet(
         [Description("子动作 id（subactions/ 下的文件名）")] string id) =>
         AiToolHandlers.Call("ltools_subactions_get", id, () => AiToolHandlers.SubActionsGet(id));
@@ -214,17 +215,22 @@ public sealed class AiTools
         AiToolHandlers.Call("ltools_staging_list", null, AiToolHandlers.StagingList);
 
     [McpServerTool(Name = "ltools_staging_create"), Description(
-        "新建草稿。改用户已有动作时传 copyFromActionId（只读复制到草稿，正式动作不会被改）。")]
+        "新建草稿。kind=action（默认）写动作；kind=subaction 写公共子动作。" +
+        "改用户已有动作传 copyFromActionId；改已有公共子动作传 copyFromSubActionId。" +
+        "两者都是只读复制到草稿，正式库不会被改；采纳只能由用户在暂存区点。")]
     public static string StagingCreate(
         [Description("草稿标题")] string title,
         [Description("可选：一句话说明")] string? description = null,
-        [Description("可选：从哪个正式动作复制（program 与它的 files/ 一起复制成草稿）")] string? copyFromActionId = null) =>
+        [Description("可选：从哪个正式动作复制（program 与它的 files/ 一起复制成草稿）")] string? copyFromActionId = null,
+        [Description("可选：action / subaction，默认 action")] string? kind = null,
+        [Description("可选：从哪个公共子动作复制（定义与 files/ 一起复制）")] string? copyFromSubActionId = null) =>
         AiToolHandlers.Call("ltools_staging_create", null,
-            () => AiToolHandlers.StagingCreate(title, description, copyFromActionId));
+            () => AiToolHandlers.StagingCreate(title, description, copyFromActionId, kind, copyFromSubActionId));
 
     [McpServerTool(Name = "ltools_staging_open"), Description(
-        "读草稿：program、文件清单、revision、绝对目录。**素材直接写 <目录>/files/**" +
-        "（图片 / 脚本 / 文本数据都行，脚本会随动作一起采纳 / 导出 / 备份），revision 从文件内容重算。")]
+        "读草稿：kind、program、输入 / 输出、文件清单、revision、绝对目录。**素材直接写 <目录>/files/**" +
+        "（图片 / 脚本 / 文本数据都行，脚本会随动作 / 子动作一起采纳 / 导出 / 备份），revision 从文件内容重算。" +
+        "子动作草稿的 program 固定 resident=false、subActions=[]；变量用 direction 标 input/output/local。")]
     public static string StagingOpen(
         [Description("草稿 id")] string draftId) =>
         AiToolHandlers.Call("ltools_staging_open", draftId, () => AiToolHandlers.StagingOpen(draftId));
@@ -239,7 +245,8 @@ public sealed class AiTools
             () => AiToolHandlers.StagingWrite(draftId, program, expectedRevision));
 
     [McpServerTool(Name = "ltools_staging_check"), Description(
-        "静态校验草稿：返回 ok、revision、issues（path / label / message / severity）。" +
+        "静态校验草稿：返回 kind、ok、revision、issues（path / label / message / severity）。" +
+        "子动作草稿按子动作规则校验（flow.return 合法、输入 / 输出方向、输出是否赋值、调用成环）；" +
         "默认同时检查脚本语法（script.python / powershell / csharp / dotnet / ahk，不执行脚本），" +
         "checkScripts=false 只做结构校验。error 必须清零才能运行 / 采纳。")]
     public static string StagingCheck(
@@ -266,7 +273,9 @@ public sealed class AiTools
     [McpServerTool(Name = "ltools_staging_run"), Description(
         "后台**真实试运行**草稿：会真的动键鼠、执行草稿里的命令 / 脚本，需要用户在 设置 → AI 接入 打开「允许 AI 真跑」；" +
         "没打开直接返回 real_run_disabled。目标环境先备份（或只拷副本操作），并让用户知道键鼠会被接管。" +
-        "分步真跑：startPath 从某一步开始，stopBeforePath 跑到该步之前停下——先跑前半段，去掉 / 修正不可逆步骤后再整份跑。" +
+        "分步真跑：startPath 从某个**顶层**步骤开始（/steps/N），stopBeforePath 跑到该步之前停下——" +
+        "先跑前半段，去掉 / 修正不可逆步骤后再整份跑。子动作草稿按真实子动作语义跑：允许 flow.return，" +
+        "input 变量用 inputs 传，output 变量在 run_output.outputs 里回读。" +
         "需要人操作的步骤（browser.pick / file.select / ui.input / ui.confirm / ui.select / ui.textWindow / " +
         "screen.pickPoint，以及 ui.xaml 的 wait、screen.capture 的 interactive）会返回 needs_human，MCP 不会替你等用户。" +
         "已有自动化在跑时返回 busy，不排队。返回 runId。")]
@@ -282,7 +291,8 @@ public sealed class AiTools
     [McpServerTool(Name = "ltools_run_output"), Description(
         "按 cursor 分页读试运行轨迹与结果。next 是下一次的 cursor。" +
         "每条 trace 的 inputs 是**变量展开后的参数**（排查坐标 / 文本为什么不对就看它）；" +
-        "status = ok / failed / continued / aborted。")]
+        "status = ok / failed / continued / aborted。子动作草稿的 output 变量在 outputs 里。" +
+        "startPath / stopBeforePath 只支持顶层 /steps/N。")]
     public static string RunOutput(
         [Description("runId")] string runId,
         [Description("上次回执的 next，默认 0")] int cursor = 0,

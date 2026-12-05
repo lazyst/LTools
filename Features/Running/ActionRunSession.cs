@@ -21,6 +21,9 @@ internal sealed class RunJob
     public string? ResourceRoot { get; init; }
     public IReadOnlyDictionary<string, Value>? InitialVariables { get; init; }
     public string? StopBeforePath { get; init; }
+
+    /// <summary>子动作试跑：顶层 flow.return 算正常结束。</summary>
+    public bool AllowReturn { get; init; }
     public RunSource Source { get; init; } = RunSource.Manual;
 
     /// <summary>常驻运行：不设时长 / 步数预算，不占普通运行的准入与队列。</summary>

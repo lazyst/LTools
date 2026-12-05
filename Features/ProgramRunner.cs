@@ -28,18 +28,18 @@ internal static class ProgramRunner
     public static bool TryRunProgram(string name, ActionProgram program, string? startPath,
         Action<StepTrace>? trace, Action<ActionRunResult>? completed, out string? error,
         string? resourceRoot = null, RunSource source = RunSource.Manual,
-        Action<SlowStepInfo>? slowStep = null)
+        Action<SlowStepInfo>? slowStep = null, bool allowReturn = false)
     {
         error = null;
 
         if (AppRole.IsUiHost)
         {
             return ProgramRunBridge.TryStart(name, program, startPath, trace, completed, resourceRoot,
-                source, slowStep, out error);
+                source, slowStep, allowReturn, out error);
         }
 
         if (AutomationRunner.TryRunProgram(name, program, startPath, trace, completed, resourceRoot,
-                source, slowStep))
+                source, slowStep, allowReturn: allowReturn))
         {
             return true;
         }

@@ -45,7 +45,8 @@ internal sealed record RunProgramRequest(
     ActionProgram Program,
     string? StartPath,
     string? ResourceRoot,
-    string Source);
+    string Source,
+    bool AllowReturn = false);
 
 /// <summary><see cref="Started"/> = false 时 <see cref="Error"/> 说明原因（已有运行 / 宿主没连上）。</summary>
 internal sealed record RunProgramReply(bool Started, string? Error);

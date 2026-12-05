@@ -32,10 +32,16 @@ internal sealed class DraftMeta
     /// <summary>最近一次保存的 history 目录名（reset 用它回滚）。</summary>
     public string? SavedSnapshot { get; set; }
 
+    /// <summary>草稿类型；老草稿没有这个字段时按动作草稿读。</summary>
+    public DraftKind Kind { get; set; }
+
     /// <summary>复制来源的正式动作 Id。</summary>
     public string? BaseActionId { get; set; }
 
-    /// <summary>复制时来源动作 Program 的内容哈希（promote replace 用它判断用户是否改过）。</summary>
+    /// <summary>复制来源的公共子动作 Id。</summary>
+    public string? BaseSubActionId { get; set; }
+
+    /// <summary>复制时来源的内容哈希（覆盖采纳 / 覆盖动作用它判断用户是否改过）。</summary>
     public string? BaseSourceHash { get; set; }
 
     /// <summary>来源：<c>mcp</c> / <c>user</c>（只用于展示）。</summary>
@@ -47,11 +53,14 @@ internal sealed class DraftMeta
     /// <summary>采纳后的正式动作 Id（允许再次采纳，用最新值覆盖）。</summary>
     public string? PromotedActionId { get; set; }
 
+    /// <summary>采纳后的公共子动作 Id。</summary>
+    public string? PromotedSubActionId { get; set; }
+
     public string? PromotedAt { get; set; }
 
     /// <summary>草稿此刻的状态：已采纳 / 已保存 / 草稿。</summary>
     [JsonIgnore]
-    public DraftStatus Status => PromotedActionId is { Length: > 0 }
+    public DraftStatus Status => PromotedActionId is { Length: > 0 } || PromotedSubActionId is { Length: > 0 }
         ? DraftStatus.promoted
         : SavedRevision is { Length: > 0 }
             ? DraftStatus.saved
@@ -65,6 +74,14 @@ internal enum DraftStatus
     draft,
     saved,
     promoted,
+}
+
+/// <summary>草稿类型：动作 / 公共子动作。</summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+internal enum DraftKind
+{
+    action,
+    subaction,
 }
 
 /// <summary>草稿里一个资源文件的描述。</summary>
@@ -394,6 +411,80 @@ internal static class DraftStore
         }
     }
 
+    /// <summary>
+    /// 新建公共子动作草稿。新草稿预留最终子动作 id（草稿目录 id = 未来 id），
+    /// 复制来源时 program.Id 保持源 id，采纳为「新子动作」时再改写自调用。
+    /// </summary>
+    public static DraftMeta CreateSubAction(string title, string? description = null,
+        string? copyFromSubActionId = null, string origin = "mcp")
+    {
+        EnsureRoot();
+
+        title = (title ?? "").Trim();
+        if (title.Length == 0) throw new ActionException("草稿标题不能为空");
+
+        SubActionDef? source = null;
+        if (!string.IsNullOrWhiteSpace(copyFromSubActionId))
+            source = SubActionStore.Load(copyFromSubActionId.Trim())
+                ?? throw new ActionException($"要复制的公共子动作不存在：{copyFromSubActionId}");
+
+        string id;
+        do { id = NewId(); }
+        while (SubActionStore.Exists(id));
+
+        string programId = source?.Id ?? id;
+        ActionProgram program = source != null
+            ? SubActionDraft.ToProgram(source, programId)
+            : new ActionProgram { Id = programId, Name = title };
+        if (string.IsNullOrWhiteSpace(program.Name)) program.Name = title;
+        if (!string.IsNullOrWhiteSpace(description) && string.IsNullOrWhiteSpace(program.Description))
+            program.Description = description.Trim();
+        SubActionDraft.Normalize(program, programId);
+
+        string dir = DirectoryOf(id);
+        bool committed = false;
+        try
+        {
+            System.IO.Directory.CreateDirectory(dir);
+            System.IO.Directory.CreateDirectory(FilesDir(id));
+
+            string? sourceFiles = source == null ? null : SubActionStore.ResourceRootFor(source.Id);
+            if (!string.IsNullOrWhiteSpace(sourceFiles) && System.IO.Directory.Exists(sourceFiles))
+                CopyDir(sourceFiles, FilesDir(id));
+
+            string now = Now();
+            var meta = new DraftMeta
+            {
+                Id = id,
+                Title = title,
+                CreatedAt = now,
+                UpdatedAt = now,
+                Kind = DraftKind.subaction,
+                BaseSubActionId = source?.Id,
+                BaseSourceHash = source == null
+                    ? null
+                    : SubActionStore.ContentHash(source, sourceFiles),
+                Origin = origin,
+            };
+
+            WriteJson(ProgramPath(id), program, createNew: true);
+            WriteJson(MetaPath(id), meta, createNew: true);
+            committed = true;
+
+            AppLog.Info("Ai", $"新建子动作草稿 {id}：{title}" +
+                              (source != null ? $"（复制自 {source.Id}）" : ""));
+            return meta;
+        }
+        finally
+        {
+            if (!committed)
+            {
+                try { System.IO.Directory.Delete(dir, recursive: true); }
+                catch { /* 回滚失败也别掩盖原始异常 */ }
+            }
+        }
+    }
+
     /// <summary>删掉草稿目录（不可恢复）。调用方负责人工确认。</summary>
     public static void Delete(string id)
     {
@@ -419,6 +510,9 @@ internal static class DraftStore
         if (program == null) throw new ArgumentNullException(nameof(program));
         id = NormalizeId(id);
         var meta = Find(id) ?? throw new ActionException($"草稿不存在：{id}");
+
+        if (meta.Kind == DraftKind.subaction)
+            SubActionDraft.Normalize(program, SubActionIdOf(meta));
 
         lock (LockOf(id))
         {
@@ -511,6 +605,23 @@ internal static class DraftStore
         meta.UpdatedAt = Now();
         WriteJson(MetaPath(id), meta);
     }
+
+    /// <summary>记下子动作草稿采纳到了哪个正式子动作，并把来源 / 哈希推进到刚写入的版本。</summary>
+    public static void MarkSubActionAdopted(string id, string subActionId, string? sourceHash)
+    {
+        id = NormalizeId(id);
+        var meta = Find(id) ?? throw new ActionException($"草稿不存在：{id}");
+        meta.PromotedSubActionId = subActionId;
+        meta.BaseSubActionId = subActionId;
+        if (!string.IsNullOrWhiteSpace(sourceHash)) meta.BaseSourceHash = sourceHash;
+        meta.PromotedAt = Now();
+        meta.UpdatedAt = Now();
+        WriteJson(MetaPath(id), meta);
+    }
+
+    /// <summary>子动作草稿写回 / 试跑 / 采纳时使用的子动作 id：复制来源优先，其次预留的草稿 id。</summary>
+    public static string SubActionIdOf(DraftMeta meta) =>
+        !string.IsNullOrWhiteSpace(meta.BaseSubActionId) ? meta.BaseSubActionId!.Trim() : meta.Id;
 
     // ============ 草稿文件（files/） ============
 

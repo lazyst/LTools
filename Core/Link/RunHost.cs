@@ -80,7 +80,7 @@ internal static class RunHost
                 trace => Enqueue(token, trace),
                 result => Finish(token, result),
                 req.ResourceRoot, ParseSource(req.Source),
-                slow => SendSlow(token, slow));
+                slow => SendSlow(token, slow), allowReturn: req.AllowReturn);
         }
         catch (Exception ex)
         {

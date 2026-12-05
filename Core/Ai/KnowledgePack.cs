@@ -388,12 +388,12 @@ internal static class KnowledgePack
    - 浏览器：`ltools_browser_open` 打开页面 → `ltools_browser_inspect`（不带 locator 看大纲，带 fields 批量取字段）。
    **别猜坐标、别猜参数。**
 1. `ltools_units_list` / `ltools_units_get`：确认能力与参数，**不要臆造动作单元键**。列表可按类型反查（`produces` / `consumes`）；`units_get` 的 `optionParams` 说明「哪个选项要哪些参数」，**只填当前选项要用的**（别的填了不生效，`check` 给 warning）。
-2. `ltools_staging_create(title, description?, copyFromActionId?)`：新草稿；改用户已有动作先 `ltools_actions_list` 找 id、`ltools_actions_get` 看结构，再传 `copyFromActionId`（program 与那个动作的 `files/` 会一起复制成独立副本）。键鼠回放（`type=macro`）**不能** `copyFromActionId`（会报错）：要改就让用户重录 / 在编辑器里处理；数据内联在动作里，复用要 `actions_get` 找到那一步再搬进草稿。
-3. `ltools_staging_open(draftId)`：拿 `program`、`files`、`revision`、绝对目录 `directory`。
+2. `ltools_staging_create(title, description?, copyFromActionId?, kind?, copyFromSubActionId?)`：新草稿；改用户已有动作先 `ltools_actions_list` 找 id、`ltools_actions_get` 看结构，再传 `copyFromActionId`（program 与那个动作的 `files/` 会一起复制成独立副本）。要写**公共子动作草稿**传 `kind="subaction"`；改已有子动作再传 `copyFromSubActionId`（定义与 `files/` 一起复制）。键鼠回放（`type=macro`）**不能** `copyFromActionId`（会报错）：要改就让用户重录 / 在编辑器里处理；数据内联在动作里，复用要 `actions_get` 找到那一步再搬进草稿。
+3. `ltools_staging_open(draftId)`：拿 `kind`、`program`、`files`、`revision`、绝对目录 `directory`；子动作草稿还会给 `inputs` / `outputs` / `plannedSubActionId`。
 4. 写草稿：`ltools_staging_write(draftId, program, expectedRevision)` 整份写，或直接改 `<directory>/program.json` 与 `files/`（`revision` 从文件内容重算）。**草稿目录就是工作区**：动作单元拼不出来的那一段写成脚本放进 `files/`（见 6.1）。写的时候报 `version_conflict` = 内容被改过，先 `staging_open` 重读再写。
 5. `ltools_staging_check(draftId, checkScripts?)`：`ok` 为真 = 没有 error（等价于 `issues` 里没有 `error`，warning 可以留）。默认同时检查 `script.*` 的语法（`checkScripts=false` 只查结构）与 `files/` 的类型 / 大小。
-6. `ltools_staging_run(draftId, startPath?, stopBeforePath?, inputs?)`：**真实执行，没有干跑**——会真的动键鼠、执行草稿里的命令 / 脚本，需要用户在设置 → AI 接入里打开「允许 AI 真跑」。开跑前先备份要改的目标，或只对副本操作；浏览器动作边操作边在真实页面上验证。先分步跑：`startPath` 从某一步开始，`stopBeforePath` 跑到不可逆步骤（提交 / 删除 / 发送 / 付款）之前停下，看轨迹确认前半段，再去掉（`disabled`）或修正不可逆步骤、整份跑。`needs_human` = 这一步要人等（拾取 / 选文件 / 输入框 / 确认框 / 取点），MCP 不会替你等，把它留给用户。`ltools_run_output(runId)` 读轨迹，`inputs` 是变量展开后的参数。
-7. 写完就交给用户：告诉他草稿标题，去**超级面板左栏的暂存区**采纳（采纳到场景 / 覆盖原动作都在那里点，**你没有采纳能力，也不用问他要不要采纳**）。`ltools_staging_save(draftId, expectedRevision, summary?)` 可选，给它标成「已保存」。废弃 / 失败的草稿用 `ltools_staging_delete` 删掉，别留在暂存区。
+6. `ltools_staging_run(draftId, startPath?, stopBeforePath?, inputs?)`：**真实执行，没有干跑**——会真的动键鼠、执行草稿里的命令 / 脚本，需要用户在设置 → AI 接入里打开「允许 AI 真跑」。开跑前先备份要改的目标，或只对副本操作；浏览器动作边操作边在真实页面上验证。先分步跑：`startPath` 从某个**顶层**步骤开始（`/steps/N`），`stopBeforePath` 跑到不可逆步骤（提交 / 删除 / 发送 / 付款）之前停下，看轨迹确认前半段，再去掉（`disabled`）或修正不可逆步骤、整份跑。子动作草稿按真实子动作语义跑：允许 `flow.return`，`input` 变量用 `inputs` 传，结果在 `ltools_run_output(runId).outputs` 里读。`needs_human` = 这一步要人等（拾取 / 选文件 / 输入框 / 确认框 / 取点），MCP 不会替你等，把它留给用户。`inputs` 是变量展开后的参数。
+7. 写完就交给用户：告诉他草稿标题，去**超级面板左栏的暂存区**采纳（动作草稿才有「采纳到场景」；子动作草稿是「采纳为公共子动作 / 覆盖来源子动作」。**你没有采纳能力，也不用问他要不要采纳**）。`ltools_staging_save(draftId, expectedRevision, summary?)` 可选，给它标成「已保存」。废弃 / 失败的草稿用 `ltools_staging_delete` 删掉，别留在暂存区。
 
 ## 5. 校验器拦什么
 
@@ -407,7 +407,7 @@ internal static class KnowledgePack
 
 ## 6. 文件与脚本
 
-草稿 `files/` 收**图片**（`.png .jpg .jpeg .bmp .gif .webp`）、**脚本**（`.py .js .ps1 .sh .bat .cmd .ahk .cs .dll …`）与**文本数据**（`.json .csv .txt .md .xml .yaml .ini .sql .html …`），单张图片 ≤ 16 MB、DLL ≤ 32 MB、其它单个文件 ≤ 4 MB、整个 ≤ 64 MB。采纳时整目录复制进 `actions/<id>/files/`，**运行时以它为资源根**：`files/x.png` 与裸 `x.png` 都先在那里找，所以别写绝对路径。
+草稿 `files/` 收**图片**（`.png .jpg .jpeg .bmp .gif .webp`）、**脚本**（`.py .js .ps1 .sh .bat .cmd .ahk .cs .dll …`）与**文本数据**（`.json .csv .txt .md .xml .yaml .ini .sql .html …`），单张图片 ≤ 16 MB、DLL ≤ 32 MB、其它单个文件 ≤ 4 MB、整个 ≤ 64 MB。动作草稿采纳后整目录进 `actions/<id>/files/`；子动作草稿采纳后进 `subactions/<id>/files/`。**运行时以当前作用域的 `files/` 为资源根**：`files/x.png` 与裸 `x.png` 都先在那里找，所以别写绝对路径。文件类单元要读组件素材时用保留变量 `__files` 拼绝对路径（如 `${__files}/data.json`）；公共子动作进入自己作用域后 `__files` 会切换，不会借用调用方的素材。
 
 模板图用 `ltools_screenshot` 产：传 `draftId` 写进草稿 `files/`（返回 `files/shot-….png`），`source` = `screen` / `foreground` / `region`（后者要 `x,y,w,h`）/ `window`（配 `window` 句柄，可截后台窗口）；不传 `draftId` 写 `resources/images/`。窗口图含边框 / 阴影，坐标换算用它的 `bounds`。**探索 / 做模板用 `ltools_screenshot`；动作里用 `screen.capture`**（输出 `file` 交给识字 / 找图）。`ltools_probe` 对 `file.read` / `file.list` 有护栏（8 MB / 200 条）；更大的数据写进草稿用脚本处理。
 
@@ -465,10 +465,13 @@ C# 脚本（`script.csharp`）里可以用 `ctx.RunUnit("单元键", new { 参�
 }
 ```
 
-- `id` 就是文件名（26 位小写 ULID，首字符 `0`–`7`）；你**不能新建**子动作，只在 `sub.run` 里引用已有的 id。
+- `id` 就是文件名（26 位小写 ULID，首字符 `0`–`7`）。**正式库仍然只读**；要写就 `ltools_staging_create(kind="subaction", copyFromSubActionId?)` 建草稿，写完交给用户采纳。
 - `input` = 调用方按名字传值，`output` = 按 `out` 映射写回调用方。调用：`{"unit":"sub.run","in":{"subAction":"<id>","who":"LTools"},"out":{"text":"greeting"}}`——参数名就是输入变量名，先 `ltools_subactions_get(id)` 看签名。
+- 子动作草稿的 `program` 仍是 ActionProgram：变量用 `direction` 标 `input` / `output` / `local`；固定 `resident=false`、`subActions=[]`。`staging_write` 会强制归一化，写了也会被清掉。
+- 试跑用 `ltools_staging_run`：`inputs` 只接受 `input` 变量；`startPath` / `stopBeforePath` 只支持顶层步骤；`flow.return` 正常结束；输出在 `run_output.outputs`。
+- 子动作自己的素材写进草稿 `files/`，采纳后整目录进 `subactions/<id>/files/`；运行时就是它的资源根，`__files` 跟着切换。
 - `flow.return` 结束子动作（已赋值的输出照常带回）；`break` / `continue` 不穿透到调用方。
-- 你只能读：`ltools_subactions_list` / `get` 拿签名；**写、删由用户在子动作库里做**；库里没有可复用的，就把步骤直接写进动作（或告诉用户「这段值得抽成子动作」）。
+- 你只能读正式库：`ltools_subactions_list` / `get` 拿签名、素材清单和调用方；**写、删、采纳由用户在暂存区 / 子动作库里做**。
 """;
 
     /// <summary>手写的完整示例与常用链路（自测会拿它逐段校验）。</summary>

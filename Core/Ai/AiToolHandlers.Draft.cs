@@ -15,28 +15,53 @@ internal static partial class AiToolHandlers
 {
     // ============ 草稿 ============
 
-    public static Dictionary<string, object?> StagingCreate(string title, string? description, string? copyFromActionId)
+    public static Dictionary<string, object?> StagingCreate(string title, string? description,
+        string? copyFromActionId, string? kind = null, string? copyFromSubActionId = null)
     {
-        var meta = AiUi.Run(() => DraftStore.Create(title, description, copyFromActionId, origin: "mcp"));
+        bool subaction = string.Equals((kind ?? "").Trim(), "subaction", StringComparison.OrdinalIgnoreCase);
+        if (!subaction && !string.IsNullOrWhiteSpace(kind) &&
+            !string.Equals(kind.Trim(), "action", StringComparison.OrdinalIgnoreCase))
+            throw new AiToolException("invalid_kind", "kind 只能是 action 或 subaction");
+
+        if (!string.IsNullOrWhiteSpace(copyFromActionId) && !string.IsNullOrWhiteSpace(copyFromSubActionId))
+            throw new AiToolException("invalid_inputs", "copyFromActionId 与 copyFromSubActionId 只能给一个");
+        if (subaction && !string.IsNullOrWhiteSpace(copyFromActionId))
+            throw new AiToolException("invalid_inputs", "复制动作草稿请用 kind=action");
+        if (!subaction && !string.IsNullOrWhiteSpace(copyFromSubActionId))
+            throw new AiToolException("invalid_inputs", "复制公共子动作请用 kind=subaction");
+
+        var meta = AiUi.Run(() => subaction
+            ? DraftStore.CreateSubAction(title, description, copyFromSubActionId, origin: "mcp")
+            : DraftStore.Create(title, description, copyFromActionId, origin: "mcp"));
+
         return new Dictionary<string, object?>
         {
             ["draftId"] = meta.Id,
             ["title"] = meta.Title,
+            ["kind"] = meta.Kind.ToString(),
             ["revision"] = DraftStore.ComputeRevision(meta.Id),
             ["directory"] = Path.GetFullPath(DraftStore.DirectoryOf(meta.Id)),
             ["editFile"] = DraftStore.ProgramPath(meta.Id),
             ["filesDir"] = Path.GetFullPath(DraftStore.FilesDir(meta.Id)),
             ["baseActionId"] = meta.BaseActionId,
+            ["baseSubActionId"] = meta.BaseSubActionId,
+            ["plannedSubActionId"] = meta.Kind == DraftKind.subaction ? DraftStore.SubActionIdOf(meta) : null,
         };
     }
 
     public static Dictionary<string, object?> StagingOpen(string draftId)
     {
         var snapshot = DraftStore.Read(draftId);
+        bool subaction = snapshot.Meta.Kind == DraftKind.subaction;
+        SubActionDef? def = subaction && snapshot.Program != null
+            ? SubActionDraft.ToDef(snapshot.Program, DraftStore.SubActionIdOf(snapshot.Meta))
+            : null;
+
         return new Dictionary<string, object?>
         {
             ["draftId"] = snapshot.Meta.Id,
             ["title"] = snapshot.Meta.Title,
+            ["kind"] = snapshot.Meta.Kind.ToString(),
             ["status"] = snapshot.Meta.Status.ToString(),
             ["revision"] = snapshot.Revision,
             ["savedRevision"] = snapshot.Meta.SavedRevision,
@@ -44,8 +69,14 @@ internal static partial class AiToolHandlers
             ["directory"] = snapshot.Directory,
             ["programPath"] = DraftStore.ProgramPath(snapshot.Meta.Id),
             ["filesDir"] = Path.GetFullPath(DraftStore.FilesDir(snapshot.Meta.Id)),
+            ["resourceRoot"] = Path.GetFullPath(DraftStore.FilesDir(snapshot.Meta.Id)),
             ["baseActionId"] = snapshot.Meta.BaseActionId,
+            ["baseSubActionId"] = snapshot.Meta.BaseSubActionId,
+            ["plannedSubActionId"] = subaction ? DraftStore.SubActionIdOf(snapshot.Meta) : null,
             ["promotedActionId"] = snapshot.Meta.PromotedActionId,
+            ["promotedSubActionId"] = snapshot.Meta.PromotedSubActionId,
+            ["inputs"] = def == null ? null : SubActionDraft.InputKeys(def),
+            ["outputs"] = def == null ? null : SubActionDraft.OutputKeys(def),
             ["summary"] = snapshot.Meta.Summary,
             ["files"] = snapshot.Files.Select(f => new Dictionary<string, object?>
             {
@@ -61,9 +92,11 @@ internal static partial class AiToolHandlers
     {
         ActionProgram parsed = ParseProgram(program);
         string revision = DraftStore.WriteProgram(draftId, parsed, expectedRevision);
+        var meta = DraftStore.Find(draftId);
         return new Dictionary<string, object?>
         {
             ["draftId"] = draftId,
+            ["kind"] = meta?.Kind.ToString(),
             ["revision"] = revision,
             ["name"] = parsed.Name,
             ["steps"] = parsed.Steps.Count,
@@ -73,19 +106,35 @@ internal static partial class AiToolHandlers
     public static Dictionary<string, object?> StagingCheck(string draftId, bool checkScripts = true)
     {
         var snapshot = DraftStore.Read(draftId);
-        var validation = ActionValidator.Validate(snapshot.Program, snapshot.Revision, DraftStore.FilesDir(draftId),
-            draftCheck: true);
-        var issues = validation.Issues.Concat(DraftStore.ValidateAssets(draftId));
-        if (checkScripts && snapshot.Program != null)
-            issues = issues.Concat(ScriptIssues(snapshot.Program, draftId));
-
-        var merged = new ActionValidationResult
+        ActionValidationResult merged;
+        if (snapshot.Meta.Kind == DraftKind.subaction)
         {
-            Revision = validation.Revision,
-            Issues = issues.ToList(),
-        };
+            merged = SubActionDraftRunner.Check(snapshot, checkScripts);
+        }
+        else
+        {
+            var validation = ActionValidator.Validate(snapshot.Program, snapshot.Revision,
+                DraftStore.FilesDir(draftId), draftCheck: true);
+            var issues = validation.Issues.Concat(DraftStore.ValidateAssets(draftId));
+            if (checkScripts && snapshot.Program != null)
+                issues = issues.Concat(ScriptIssues(snapshot.Program, draftId));
 
-        return CheckPayload(merged, merged.Ok && snapshot.Program != null, snapshot.Error);
+            merged = new ActionValidationResult
+            {
+                Revision = validation.Revision,
+                Issues = issues.ToList(),
+            };
+        }
+
+        var payload = CheckPayload(merged, merged.Ok && snapshot.Program != null, snapshot.Error);
+        payload["kind"] = snapshot.Meta.Kind.ToString();
+        if (snapshot.Meta.Kind == DraftKind.subaction && snapshot.Program != null)
+        {
+            SubActionDef def = SubActionDraft.ToDef(snapshot.Program, DraftStore.SubActionIdOf(snapshot.Meta));
+            payload["inputs"] = SubActionDraft.InputKeys(def);
+            payload["outputs"] = SubActionDraft.OutputKeys(def);
+        }
+        return payload;
     }
 
     public static Dictionary<string, object?> StagingSave(string draftId, string expectedRevision, string? summary)
@@ -124,7 +173,7 @@ internal static partial class AiToolHandlers
     /// 脚本类步骤的语法检查（不执行脚本）。字面量代码 / 草稿 files/ 里的脚本文件才查；
     /// 变量里拼出来的代码查不了，直接跳过。检查器缺失或解释器不存在按 error 报——运行时同样会失败。
     /// </summary>
-    private static IEnumerable<ActionIssue> ScriptIssues(ActionProgram program, string draftId)
+    internal static IEnumerable<ActionIssue> ScriptIssues(ActionProgram program, string draftId)
     {
         var steps = new List<(Step Step, string Path, string Label, int Depth)>();
         ProgramWalker.CollectSteps(program.Steps, "/steps", "", 1, steps);
@@ -196,6 +245,9 @@ internal static partial class AiToolHandlers
             !string.Equals(expectedRevision.Trim(), snapshot.Revision, StringComparison.OrdinalIgnoreCase))
             throw new DraftConflictException("草稿内容已被改动（期望的 revision 与当前不一致），先重新读取");
 
+        if (snapshot.Meta.Kind == DraftKind.subaction)
+            return StagingRunSubAction(snapshot, startPath, stopBeforePath, inputs);
+
         var validation = ActionValidator.Validate(snapshot.Program, snapshot.Revision, DraftStore.FilesDir(draftId),
             draftCheck: true);
         var assetIssues = DraftStore.ValidateAssets(draftId);
@@ -264,6 +316,62 @@ internal static partial class AiToolHandlers
         };
     }
 
+    private static Dictionary<string, object?> StagingRunSubAction(DraftSnapshot snapshot,
+        string? startPath, string? stopBeforePath, JsonElement? inputs)
+    {
+        if (snapshot.Program == null)
+            throw new AiToolException("invalid_program", snapshot.Error ?? "草稿内容不完整，无法试运行");
+
+        string id = DraftStore.SubActionIdOf(snapshot.Meta);
+        SubActionDef def = SubActionDraft.ToDef(snapshot.Program, id);
+        IReadOnlyDictionary<string, Value>? parsedInputs = ParseInputs(inputs);
+
+        try { SubActionDraftRunner.ValidateInputs(def, parsedInputs); }
+        catch (ActionException ex) { throw new AiToolException("invalid_inputs", ex.Message); }
+
+        string? start, stop;
+        try { (start, stop) = SubActionDraftRunner.ResolveRange(def.Steps, startPath, stopBeforePath); }
+        catch (ActionException ex) { throw new AiToolException("invalid_path", ex.Message); }
+
+        var check = SubActionDraftRunner.Check(snapshot);
+        if (!check.Ok)
+        {
+            var errors = check.Issues.Where(i => i.Severity == IssueSeverity.error).Take(5).ToList();
+            string detail = string.Join("；", errors.Select(i => $"{i.Label}{i.Message}"));
+            throw new AiToolException("check_failed", $"静态校验有 {errors.Count} 个 error，先修好再试运行：{detail}");
+        }
+
+        AiRun? run;
+        try
+        {
+            run = SubActionDraftRunner.Start(snapshot, parsedInputs, start, stop,
+                notify: false, source: RunSource.Mcp);
+        }
+        catch (ActionException ex) when (ex.Message.Contains("需要人操作", StringComparison.Ordinal))
+        {
+            throw new AiToolException("needs_human", ex.Message);
+        }
+        catch (ActionException ex)
+        {
+            throw new AiToolException("check_failed", ex.Message);
+        }
+
+        if (run == null)
+            throw new AiToolException("busy", "已有自动化正在运行，等它结束再试（不排队，避免两套键鼠注入打架）");
+
+        return new Dictionary<string, object?>
+        {
+            ["runId"] = run.Id,
+            ["draftId"] = snapshot.Meta.Id,
+            ["kind"] = snapshot.Meta.Kind.ToString(),
+            ["state"] = run.State,
+            ["revision"] = snapshot.Revision,
+            ["startPath"] = start,
+            ["stopBeforePath"] = stop,
+            ["outputs"] = AiRuns.OutputsOf(run),
+        };
+    }
+
     public static Dictionary<string, object?> RunOutput(string runId, int cursor, int limit)
     {
         var (run, items, next, hasMore) = AiRuns.Read(runId, cursor, limit);
@@ -279,6 +387,7 @@ internal static partial class AiToolHandlers
             ["steps"] = run.Steps,
             ["elapsedMs"] = Math.Round(run.ElapsedMs),
             ["error"] = run.Error,
+            ["outputs"] = AiRuns.OutputsOf(run),
             ["traces"] = items.Select(item => new Dictionary<string, object?>
             {
                 ["seq"] = item.Seq,

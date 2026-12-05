@@ -233,7 +233,7 @@ public partial class ActionEditorWindow
         }, hint: true);
 
         if (!ProgramRunner.TryRunProgram(name, program, startPath, OnTrace, OnRunCompleted, out string? runError,
-                ResourceRoot, source: RunSource.Editor, slowStep: OnSlowStep))
+                ResourceRoot, source: RunSource.Editor, slowStep: OnSlowStep, allowReturn: _isSubAction))
         {
             SetStatus(runError ?? "已有动作正在运行，先等它结束或按停止", hint: false);
             return;
@@ -277,14 +277,17 @@ public partial class ActionEditorWindow
         program.Variables.Clear();
         foreach (var variable in variables) program.Variables.Add(variable.Clone());
 
-        // 试运行动作内子动作：让它能调用同一动作里的其他本地子动作（含自己）。
-        if (_isLocalSub && _localOwner != null)
+        // 子动作试运行：把「当前编辑器里的自己」放进本地子动作，自调用命中当前内容而不是正式库。
+        if (_isSubAction)
         {
             program.SubActions.Clear();
-            foreach (var sub in _localOwner.SubActions)
+            if (_isLocalSub && _localOwner != null)
             {
-                if (string.Equals(sub.Id, _program.Id, StringComparison.OrdinalIgnoreCase)) continue;
-                program.SubActions.Add(sub.Clone());
+                foreach (var sub in _localOwner.SubActions)
+                {
+                    if (string.Equals(sub.Id, _program.Id, StringComparison.OrdinalIgnoreCase)) continue;
+                    program.SubActions.Add(sub.Clone());
+                }
             }
 
             var current = new SubActionDef

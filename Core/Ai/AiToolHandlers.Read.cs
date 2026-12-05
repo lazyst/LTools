@@ -578,6 +578,29 @@ internal static partial class AiToolHandlers
             ["icon"] = def.Icon,
             ["description"] = def.Description,
             ["revision"] = SubActionStore.Revision(def.Id),
+            ["inputs"] = def.Variables
+                .Where(v => v.Direction == VariableDirection.input)
+                .Select(v => v.Key)
+                .ToList(),
+            ["outputs"] = def.Variables
+                .Where(v => v.Direction == VariableDirection.output)
+                .Select(v => v.Key)
+                .ToList(),
+            ["usedBy"] = SubActionStore.FindReferences(def.Id)
+                .Select(r => new Dictionary<string, object?>
+                {
+                    ["kind"] = r.Kind.ToString(),
+                    ["name"] = r.OwnerName,
+                    ["where"] = r.Where,
+                })
+                .ToList(),
+            ["files"] = SubActionStore.ListFiles(def.Id)
+                .Select(f => new Dictionary<string, object?>
+                {
+                    ["name"] = f.Name,
+                    ["bytes"] = f.Bytes,
+                })
+                .ToList(),
             ["program"] = def.Clone(),
         };
     }

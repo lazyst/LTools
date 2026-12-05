@@ -29,6 +29,9 @@ internal sealed class AiRun
     public bool TracesTruncated { get; set; }
 
     public List<StepTrace> Traces { get; } = new();
+
+    /// <summary>子动作试跑结束后按 output 变量过滤出的结果；普通动作草稿为空。</summary>
+    public Dictionary<string, Value> Outputs { get; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
 /// <summary>
@@ -59,7 +62,8 @@ internal static class AiRuns
                                string? resourceRoot = null, bool notify = false,
                                RunSource source = RunSource.Mcp,
                                IReadOnlyDictionary<string, Value>? initialVariables = null,
-                               string? stopBeforePath = null)
+                               string? stopBeforePath = null, bool allowReturn = false,
+                               IReadOnlyList<string>? outputKeys = null)
     {
         var run = new AiRun { Id = NewId(), DraftId = draftId, Name = name };
 
@@ -88,6 +92,15 @@ internal static class AiRuns
                     run.Error = result.Error;
                     run.Steps = result.Steps;
                     run.ElapsedMs = result.Elapsed.TotalMilliseconds;
+
+                    if (outputKeys != null)
+                    {
+                        foreach (string key in outputKeys)
+                        {
+                            if (result.Variables.TryGetValue(key, out Value? value) && value != null)
+                                run.Outputs[key] = value;
+                        }
+                    }
                 }
 
                 if (notify) NotifyResult(run);
@@ -95,7 +108,8 @@ internal static class AiRuns
             resourceRoot,
             source,
             initialVariables: initialVariables,
-            stopBeforePath: stopBeforePath);
+            stopBeforePath: stopBeforePath,
+            allowReturn: allowReturn);
 
         if (!started) return null;
 
@@ -128,6 +142,13 @@ internal static class AiRuns
         {
             return Runs.FirstOrDefault(r => string.Equals(r.Id, id, StringComparison.OrdinalIgnoreCase));
         }
+    }
+
+    /// <summary>取一份输出快照（写入在完成回调的锁内，读也走同一把锁）。</summary>
+    public static Dictionary<string, Value> OutputsOf(AiRun run)
+    {
+        lock (Gate)
+            return new Dictionary<string, Value>(run.Outputs, StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>读轨迹：<paramref name="cursor"/> 是上次回执的 next（第几条）。</summary>

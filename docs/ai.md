@@ -79,9 +79,16 @@
 
 ```text
 program.json   唯一内容真源（ActionProgram：名称 / 图标 / 说明 / 变量 / 步骤）
-draft.json     宿主状态（来源动作、已采纳动作 Id、上次 revision）
+draft.json     宿主状态（kind、来源动作 / 子动作、已采纳 Id、上次 revision）
 files/         图片 / 脚本 / 文本数据 / 生成 DLL（图片 ≤ 16 MB、DLL ≤ 32 MB、其它单个 ≤ 4 MB，整夹 ≤ 64 MB）
 ```
+
+- `draft.json.kind = action | subaction`。子动作草稿的 `program` 固定 `resident=false`、`subActions=[]`；
+  变量用 `direction` 标 `input / output / local`。新建子动作草稿预留最终子动作 Id（草稿目录 Id 就是未来 Id），
+  复制来源草稿保留源 Id，采纳为「新子动作」时改写自调用。
+- 子动作草稿走 `SubActionDraftRunner`：`ValidateSubAction`（`flow.return` 合法、输入 / 输出方向、输出赋值、成环）
+  + 草稿素材 + 脚本语法。试跑直接跑它的步骤并打开 `AllowReturn`；自己作为本地子动作加入测试程序，
+  自调用命中草稿而不是正式库；输出按 `output` 变量过滤。
 
 - `revision = sha256(规范化 program + 排序后的 files 内容哈希)`，**必须能从文件内容重算**：
   agent 用自己的 fs 工具改 `program.json` 与 `staging_write` 走同一条 CAS。
@@ -92,8 +99,12 @@ files/         图片 / 脚本 / 文本数据 / 生成 DLL（图片 ≤ 16 MB、
 - `staging_check` 默认同时预检 `script.*`（含 `files/` 里的脚本文件）的语法，不执行代码；
   `checkScripts=false` 只做结构 / 资产校验。
 - 工作目录：`workdir` 相对路径先认 `actions/<id>` / `staging/<id>`，再退 LTools 目录（`AppPaths.ResolveWorkdir`）。
-- 采纳：`DraftPromoter` 把 `files/*` 复制进 `actions/<id>/files/`，保留 `files/x.png` 引用，
+  子动作的素材根是 `subactions/<id>/files/`；文件类单元要读它用保留变量 `__files` 拼绝对路径。
+- 采纳动作：`DraftPromoter` 把 `files/*` 复制进 `actions/<id>/files/`，保留 `files/x.png` 引用，
   内容相同的素材走硬链接。**采纳动作只在面板点**（工具面没有 promote）。
+- 采纳子动作：`SubActionAdoption` 新建时写 `subactions/<id>.json` + `subactions/<id>/files/`；
+  覆盖来源时用 `BaseSourceHash` 做 CAS，先校验、再整目录换素材、最后写 JSON。
+  `BaseSubActionId` / `BaseSourceHash` 在每次采纳后更新为刚写入的版本。
 
 ## 6. 真实执行
 
@@ -105,8 +116,9 @@ files/         图片 / 脚本 / 文本数据 / 生成 DLL（图片 ≤ 16 MB、
   （必要时 `ltools_browser_tabs`）；草稿只放最终动作。
 - `ltools_staging_run(draftId, startPath?, stopBeforePath?, inputs?)`：
   - `startPath` 从某个顶层步骤开始，`stopBeforePath` 跑到该步之前正常收尾——先跑前半段，确认参数与分支，
-    再去掉 / 修正不可逆步骤后整份跑。
-  - `inputs` 是 JSON 对象，按变量名注入试运行（不填用声明里的默认值）。
+    再去掉 / 修正不可逆步骤后整份跑。嵌套路径会明确报错（前面的控制流会被跳过）。
+  - `inputs` 是 JSON 对象，按变量名注入试运行（不填用声明里的默认值）。子动作草稿只接受 `input` 变量。
+  - 子动作草稿允许 `flow.return`；跑完在 `ltools_run_output.outputs` 回读 `output` 变量。
   - 需要人操作的步骤在开跑前拦住：`needs_human`（拾取 / 选文件 / 输入框 / 确认框 / 取点，以及部分模式）。
 - 真实执行与面板 / 快捷键跑动作同一套保险（运行指示器 + 停止热键 + 结果提示），没有额外确认框。- 目标文件先备份（或只对副本操作）；浏览器动作边操作边制作，用 `ltools_browser_inspect` 检查页面状态，
   不要靠固定延迟猜。
@@ -123,7 +135,7 @@ files/         图片 / 脚本 / 文本数据 / 生成 DLL（图片 ≤ 16 MB、
 
 ## 8. 硬约束
 
-- 新增工具不得提供「改正式动作」入口；要改就走草稿。
+- 新增工具不得提供「改正式动作 / 正式子动作」入口；要改就走草稿，采纳只能由用户点。
 - 令牌 / 日志 / health 不泄露明文；不把 `Environment.ProcessPath`（宿主里是 `UiHost.exe`）当作 `LTools.exe`，
   stdio 命令用 `AiSettings.StdioExePath`。
 - `using ModelContextProtocol.Protocol` 里也有 `LogLevel`，日志 API 要写全限定名。
