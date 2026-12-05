@@ -224,7 +224,7 @@ public partial class SuperPanelWindow
         AddSimpleMenu(menu, group);
         AddMenuItem(menu, "新建组合动作", () => NewActionFor(group));
         AddMenuItem(menu, "从动作池选择", () => PickExistingFor(group));
-        AddMenuItem(menu, "导入动作…", () => ImportActionFor(group));
+        AddMenuItem(menu, "导入动作", () => ImportActionFor(group));
         AddMenuItem(menu, "● 录制键鼠回放", RecordMacro);
         menu.Items.Add(new Separator());
         AddFeatureMenus(menu, group);
@@ -242,7 +242,10 @@ public partial class SuperPanelWindow
         {
             var item = new MenuItem { Header = kind.Name, ToolTip = kind.Description };
             SimpleActions.Kind captured = kind;
-            item.Click += (_, _) => Defer(() => NewSimpleFor(group, captured));
+            if (menu is ContextMenu root)
+                item.Click += (_, _) => InvokeAfterMenuClosed(root, () => NewSimpleFor(group, captured));
+            else
+                item.Click += (_, _) => Defer(() => NewSimpleFor(group, captured));
             simple.Items.Add(item);
         }
     }
@@ -311,7 +314,7 @@ public partial class SuperPanelWindow
         AddSimpleMenu(menu, group);
         AddMenuItem(menu, "新建组合动作", () => NewActionFor(group));
         AddMenuItem(menu, "从动作池选择", () => PickExistingFor(group));
-        AddMenuItem(menu, "导入动作…", () => ImportActionFor(group));
+        AddMenuItem(menu, "导入动作", () => ImportActionFor(group));
         AddMenuItem(menu, "● 录制键鼠回放", RecordMacro);
         PanelPasteMenu.Append(menu, group, PasteIntoGroup);
         menu.Items.Add(new Separator());
@@ -352,7 +355,7 @@ public partial class SuperPanelWindow
             AddSimpleMenu(menu, target);
             AddMenuItem(menu, "新建组合动作", () => NewActionFor(target));
             AddMenuItem(menu, "从动作池选择", () => PickExistingFor(target));
-            AddMenuItem(menu, "导入动作…", () => ImportActionFor(target));
+            AddMenuItem(menu, "导入动作", () => ImportActionFor(target));
             PanelPasteMenu.Append(menu, target, PasteIntoGroup);
             menu.Items.Add(new Separator());
             AddFeatureMenus(menu, target);
@@ -592,9 +595,34 @@ public partial class SuperPanelWindow
         var mi = new MenuItem { Header = header };
         if (danger || header.StartsWith("删除", StringComparison.Ordinal))
             mi.Style = menu.TryFindResource("MenuItemDanger") as Style;
-        // 菜单项 Click 内同步打开模态框会与菜单关闭冲突，推迟到下一 Dispatcher 周期
-        mi.Click += (_, _) => Defer(invoke);
+        mi.Click += (_, _) => InvokeAfterMenuClosed(menu, invoke);
         menu.Items.Add(mi);
+    }
+
+    /// <summary>
+    /// 菜单项点击后先等菜单真的收起来，再执行命令（下一 Dispatcher 周期）。
+    /// </summary>
+    /// <remarks>
+    /// 菜单关闭是异步的：直接在 Click 里 <see cref="Defer"/>，编辑器打开 / 面板让开时
+    /// 菜单可能还在屏幕上，视觉上就是「面板先没了，右键菜单慢慢才消失」。
+    /// 显式置 <c>IsOpen = false</c> 并等 <c>Closed</c>，两个窗口就不会错位。
+    /// </remarks>
+    private void InvokeAfterMenuClosed(ContextMenu menu, Action action)
+    {
+        if (!menu.IsOpen)
+        {
+            Defer(action);
+            return;
+        }
+
+        void OnClosed(object? sender, EventArgs e)
+        {
+            menu.Closed -= OnClosed;
+            Defer(action);
+        }
+
+        menu.Closed += OnClosed;
+        menu.IsOpen = false;
     }
 
     private void TrackInteract(ContextMenu menu)

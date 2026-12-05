@@ -427,6 +427,24 @@ internal static class Program
                     menu.IsOpen = false;
                     Pump(panel, 150);
                 }
+
+                // ⑨ 点「编辑」：菜单必须真的收起来之后才让面板让开 / 开编辑器。
+                //    以前 Click 里直接 Defer，面板先消失、右键菜单还在屏幕上慢慢收（用户 2026-12-06 报）。
+                var quick = new ContextMenu();
+                bool invoked = false;
+                panelType.GetMethod("AddMenuItem", Any)!.Invoke(panel, new object?[]
+                    { quick, "编辑", (Action)(() => invoked = true), false });
+                quick.PlacementTarget = panel;
+                quick.IsOpen = true;
+                Pump(panel, 150);
+                Check("⑨ 测试菜单已打开", quick.IsOpen);
+                if (quick.Items[0] is MenuItem quickItem)
+                {
+                    quickItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, quickItem));
+                    Pump(panel, 250);
+                    Check("⑨ 点菜单后菜单已关", !quick.IsOpen, $"menu.IsOpen={quick.IsOpen}");
+                    Check("⑨ 菜单关掉后才执行命令", invoked);
+                }
             }
 
             // ---- ⑫ 左栏「内置功能」页：列的是宿主侧会开窗口 / 一眼看出结果的那几组，点一行就打开 ----

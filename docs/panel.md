@@ -50,6 +50,8 @@
   `FindContextMenuOwner` 保证不抢。
 - 关闭：Esc、✕、右键菜单「关闭面板」、`CapsLock+T`；**钉住 = 工具盘**：执行动作、右键编辑 / 删除 / 导出、Esc、
   中键空白都不收。打开编辑器 / 对话框时只隐藏让开（`StepAside`），关掉后自己回来。
+- 菜单项点击后一律先真收菜单（`InvokeAfterMenuClosed`），再在下一 Dispatcher 周期执行命令：
+  菜单关闭是异步的，直接 Defer 会变成「面板先消失、右键菜单还留在屏幕上慢慢收」。
 - 外部点击由钩子按宿主推来的状态判：**一对 down + up 都在面板外**才关；别用「窗口失活」。
 - 「在暂存区编辑…」建好草稿后发 `panel.stash` 切页；点悬浮按钮也算点到面板外（`PanelLauncher.Dismiss()`）。
 - 分组名可见可编辑：TextBox + 铅笔 + 右键重命名，Enter 保存 / Esc 还原 / 失焦保存。
