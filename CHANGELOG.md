@@ -2,6 +2,27 @@
 
 所有项目的重要更改都将记录在此文件中。
 
+## [v2.6.35] - 2026-12-06
+
+### 🐛 修复
+
+- **文本窗口打字后指针卡 I 型、底栏第一下点不到**：AvalonEdit 的 `HideCursorWhileTyping` 在 WPF-only 自包含包里
+  调不到 `System.Windows.Forms`，异常打断鼠标输入管线导致捕获不释放；关闭该选项，并加真鼠标回归段。
+- **右侧下拉框悬停最后一项会自己往下滚**：拦截 `ComboBoxItem.RequestBringIntoView`，只露半截的最后一项不再把列表顶一格；
+  键盘 ↑↓ / Page / Home / End 仍放行。
+
+### 🔧 改进
+
+- **步骤编号统一**：新增 `StepLocator`，编辑器步号、轨迹、运行日志、失败报告共用同一套扁平步号；
+  嵌套写 `#5 · 满足时 › 第 1 个`，子动作 / 脚本单元写 `#— · …`，执行计数单独写「执行 N 步（含循环）」。
+  「只运行选中」压紧临时动作时仍映射回原步号。
+- **面板右键菜单先收再执行**：菜单项点击后等 `ContextMenu.Closed` 再让开面板 / 打开编辑器，
+  不再出现「面板先消失、右键菜单还在慢慢收」。
+- **路径参数接受正斜杠与完整文件路径**：`AppPaths.NormalizePath` 展开 `%环境变量%` 并统一分隔符；
+  `file.select` 的起始位置可填目录或完整目标文件（自动拆成父目录 + 预填文件名），
+  修正 `SaveFileDialog` 收到 `C:/…/x.xlsx` 时抛 `Value does not fall within the expected range`。
+  `folder` 参数写成文件路径时静态校验会给 warning。
+
 ## [v2.6.34] - 2026-12-05
 
 ### ✨ 新增
