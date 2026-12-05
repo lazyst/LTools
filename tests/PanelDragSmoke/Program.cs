@@ -429,21 +429,29 @@ internal static class Program
                 }
 
                 // ⑨ 点「编辑」：菜单必须真的收起来之后才让面板让开 / 开编辑器。
-                //    以前 Click 里直接 Defer，面板先消失、右键菜单还在屏幕上慢慢收（用户 2026-12-06 报）。
-                var quick = new ContextMenu();
+                //    真实鼠标点击时 WPF 先在 PreviewClick 里把 IsOpen 置 false，再抛 Click；
+                //    那会儿 Popup 还在淡出，不能拿 IsOpen 当「已经收好」，
+                //    否则面板先消失、右键菜单还留在屏幕上慢慢收（用户 2026-12-06 报）。
+                var quick = (ContextMenu)panelType.GetMethod("NewTrackedMenu", Any)!.Invoke(panel, null)!;
                 bool invoked = false;
+                var order = new List<string>();
                 panelType.GetMethod("AddMenuItem", Any)!.Invoke(panel, new object?[]
-                    { quick, "编辑", (Action)(() => invoked = true), false });
+                    { quick, "编辑", (Action)(() => { invoked = true; order.Add("action"); }), false });
+                quick.Closed += (_, _) => order.Add("closed");
                 quick.PlacementTarget = panel;
                 quick.IsOpen = true;
                 Pump(panel, 150);
                 Check("⑨ 测试菜单已打开", quick.IsOpen);
                 if (quick.Items[0] is MenuItem quickItem)
                 {
+                    quick.IsOpen = false;   // 复现 WPF 真实顺序：Click 之前 IsOpen 已经 false
                     quickItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, quickItem));
-                    Pump(panel, 250);
+                    Pump(panel, 400);
                     Check("⑨ 点菜单后菜单已关", !quick.IsOpen, $"menu.IsOpen={quick.IsOpen}");
                     Check("⑨ 菜单关掉后才执行命令", invoked);
+                    Check("⑨ 执行顺序：菜单 Closed 先于命令",
+                        order.SequenceEqual(new[] { "closed", "action" }),
+                        string.Join(" → ", order));
                 }
             }
 

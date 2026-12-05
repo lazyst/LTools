@@ -603,26 +603,44 @@ public partial class SuperPanelWindow
     /// 菜单项点击后先等菜单真的收起来，再执行命令（下一 Dispatcher 周期）。
     /// </summary>
     /// <remarks>
-    /// 菜单关闭是异步的：直接在 Click 里 <see cref="Defer"/>，编辑器打开 / 面板让开时
-    /// 菜单可能还在屏幕上，视觉上就是「面板先没了，右键菜单慢慢才消失」。
-    /// 显式置 <c>IsOpen = false</c> 并等 <c>Closed</c>，两个窗口就不会错位。
+    /// 不能拿 <see cref="ContextMenu.IsOpen"/> 判断「已经收好」：真实点击时 WPF 在
+    /// <c>PreviewClick</c> 里就把 IsOpen 置 false 去启动关闭，Popup 还要淡出
+    /// （<c>SystemParameters.MenuPopupAnimationKey</c>，通常 150–250ms）才真正收起、
+    /// 才触发 <c>Closed</c>。用 IsOpen 判断就会让面板先消失、菜单还在屏幕上慢慢收
+    /// （2026-12-06 用户报「点编辑 / 导出后面板立刻关，右键菜单顿一会」）。
+    /// <see cref="_openMenu"/> 只在 <c>Closed</c> 里清空，还指向这个菜单就说明「正在收」，
+    /// 必须等 <c>Closed</c>。
     /// </remarks>
     private void InvokeAfterMenuClosed(ContextMenu menu, Action action)
     {
-        if (!menu.IsOpen)
+        if (!ReferenceEquals(_openMenu, menu))
         {
+            // 菜单本来就没开，或已经彻底收完了：没有关闭过程可等。
             Defer(action);
             return;
         }
 
-        void OnClosed(object? sender, EventArgs e)
+        bool done = false;
+        DispatcherTimer? timeout = null;
+
+        void Finish()
         {
+            if (done) return;
+            done = true;
             menu.Closed -= OnClosed;
+            timeout?.Stop();
             Defer(action);
         }
 
+        void OnClosed(object? sender, EventArgs e) => Finish();
+
         menu.Closed += OnClosed;
-        menu.IsOpen = false;
+        if (menu.IsOpen) menu.IsOpen = false;
+
+        // 兜底：Closed 理论上一定来；万一被别处摘掉 / 没触发，别把命令吞了。
+        timeout = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromSeconds(1) };
+        timeout.Tick += (_, _) => Finish();
+        timeout.Start();
     }
 
     private void TrackInteract(ContextMenu menu)
