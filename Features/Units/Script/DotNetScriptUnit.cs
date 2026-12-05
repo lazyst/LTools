@@ -48,7 +48,7 @@ public sealed class DotNetScriptUnit : IStepUnit
                 Advanced: true,
                 Description: "直接运行已有的 .cs 文件；填了就不写临时文件，代码参数被忽略"),
             new InputSpec("arguments", "命令行参数", ValueKind.text,
-                Description: "传给应用的参数，按命令行解析（支持引号）；应用里用 args 读取"),
+                Description: "传给应用的参数：文本按命令行解析（支持引号），列表变量则每项一个参数；应用里用 args 读取"),
             new InputSpec("workdir", "工作目录", ValueKind.text, InputEditor.folder,
                 Description: "应用的工作目录；留空 = 临时目录（内联代码）或 .cs 文件所在目录"),
             new InputSpec("permission", "权限", ValueKind.text, InputEditor.enumList,
@@ -74,6 +74,10 @@ public sealed class DotNetScriptUnit : IStepUnit
                 Description: "进程退出码，0 表示成功；非 0 会让这一步失败"),
             new OutputSpec("ok", "成功", ValueKind.@bool,
                 Description: "进程是否以 0 退出（超时 / 取消也算否）"),
+            new OutputSpec("sourcePath", "源码路径", ValueKind.text,
+                Description: "源码文件仍在时才有：直接运行的 .cs 文件；内联代码失败时保留的临时源码"),
+            new OutputSpec("error", "错误", ValueKind.text,
+                Description: "失败原因（dotnet 不存在 / SDK 不满足 / 运行失败 / 超时）"),
             new OutputSpec("value", "完整结果", ValueKind.@object,
                 Description: "整步结果（stdout / stderr / exit），一般不需要"),
         },
@@ -83,41 +87,44 @@ public sealed class DotNetScriptUnit : IStepUnit
     {
         string code = args.Has("code") ? args.Text("code") : "";
         string file = args.Has("file") ? args.Text("file").Trim() : "";
-        if (string.IsNullOrWhiteSpace(code) && string.IsNullOrWhiteSpace(file))
-            throw new ActionException("「代码」和「文件」至少填一个");
-
-        string permission = args.Has("permission")
-            ? args.Text("permission").Trim().ToLowerInvariant()
-            : "inherit";
-        if (permission is not ("inherit" or "normal"))
-            throw ActionErrors.Precondition($"权限只能是 inherit / normal，实际是「{permission}」");
-
-        string dotnet = args.Has("dotnet") && !string.IsNullOrWhiteSpace(args.Text("dotnet"))
-            ? Environment.ExpandEnvironmentVariables(args.Text("dotnet").Trim().Trim('"'))
-            : FindDotNet()
-              ?? throw ActionErrors.Precondition(
-                  "找不到 dotnet.exe：安装 .NET 10 SDK（https://dot.net），或在「dotnet 路径」里指定");
-
-        string? sdkError = CachedSdkError(dotnet);
-        if (sdkError != null) throw ActionErrors.Precondition(sdkError);
-
-        int timeoutMs = args.Has("timeoutMs")
-            ? Timeouts.Normalize(args.Number("timeoutMs"))
-            : DefaultTimeoutMs;
-        if (timeoutMs < 0) timeoutMs = 0;
-
-        string? actionDir = string.IsNullOrEmpty(ctx.ResourceRoot)
-            ? null
-            : Path.GetDirectoryName(ctx.ResourceRoot);
-
-        string? workdir = args.Has("workdir") && !string.IsNullOrWhiteSpace(args.Text("workdir"))
-            ? AppPaths.ResolveWorkdir(args.Text("workdir"), actionDir)
-            : null;
 
         string tempDir = "";
-        string source = file;
+        string source = "";
+        bool keepSource = false;
         try
         {
+            if (string.IsNullOrWhiteSpace(code) && string.IsNullOrWhiteSpace(file))
+                throw new ActionException("「代码」和「文件」至少填一个");
+
+            string permission = args.Has("permission")
+                ? args.Text("permission").Trim().ToLowerInvariant()
+                : "inherit";
+            if (permission is not ("inherit" or "normal"))
+                throw ActionErrors.Precondition($"权限只能是 inherit / normal，实际是「{permission}」");
+
+            string dotnet = args.Has("dotnet") && !string.IsNullOrWhiteSpace(args.Text("dotnet"))
+                ? Environment.ExpandEnvironmentVariables(args.Text("dotnet").Trim().Trim('"'))
+                : FindDotNet()
+                  ?? throw ActionErrors.Precondition(
+                      "找不到 dotnet.exe：安装 .NET 10 SDK（https://dot.net），或在「dotnet 路径」里指定");
+
+            string? sdkError = CachedSdkError(dotnet);
+            if (sdkError != null) throw ActionErrors.Precondition(sdkError);
+
+            int timeoutMs = args.Has("timeoutMs")
+                ? Timeouts.Normalize(args.Number("timeoutMs"))
+                : DefaultTimeoutMs;
+            if (timeoutMs < 0) timeoutMs = 0;
+
+            string? actionDir = string.IsNullOrEmpty(ctx.ResourceRoot)
+                ? null
+                : Path.GetDirectoryName(ctx.ResourceRoot);
+
+            string? workdir = args.Has("workdir") && !string.IsNullOrWhiteSpace(args.Text("workdir"))
+                ? AppPaths.ResolveWorkdir(args.Text("workdir"), actionDir)
+                : null;
+
+            source = file;
             if (string.IsNullOrWhiteSpace(source))
             {
                 tempDir = Path.Combine(Path.GetTempPath(), "LTools", "dotnet", Guid.NewGuid().ToString("N"));
@@ -137,7 +144,7 @@ public sealed class DotNetScriptUnit : IStepUnit
             workdir ??= tempDir.Length > 0 ? tempDir : Path.GetDirectoryName(source) ?? AppPaths.DefaultWorkdir();
 
             var argv = new List<string> { "run", "--file", source };
-            List<string> extra = SplitArguments(args.Has("arguments") ? args.Text("arguments") : "");
+            List<string> extra = ArgumentsOf(args);
             if (extra.Count > 0)
             {
                 argv.Add("--");
@@ -148,11 +155,23 @@ public sealed class DotNetScriptUnit : IStepUnit
                 ? RunNormal(ctx, dotnet, argv, workdir, timeoutMs)
                 : RunInherit(ctx, dotnet, argv, workdir, timeoutMs);
 
-            Publish(ctx, result);
+            string? sourcePath = tempDir.Length == 0 && File.Exists(source) ? source : null;
+            Publish(ctx, result, sourcePath);
+        }
+        catch (ActionAbortedException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            keepSource = tempDir.Length > 0 && source.Length > 0 && File.Exists(source);
+            ctx.SetOutput("error", Value.FromText(ex.Message));
+            if (keepSource) ctx.SetOutput("sourcePath", Value.FromText(source));
+            throw;
         }
         finally
         {
-            if (tempDir.Length > 0)
+            if (tempDir.Length > 0 && !keepSource)
             {
                 try
                 {
@@ -169,10 +188,13 @@ public sealed class DotNetScriptUnit : IStepUnit
     private static ProcessRunResult RunInherit(
         StepContext ctx, string dotnet, IReadOnlyList<string> argv, string workdir, int timeoutMs)
     {
-        string command = string.Join(" ", new[] { dotnet }.Concat(argv).Select(QuoteForCmd));
+        var args = new List<string>(argv.Count + 1) { dotnet };
+        args.AddRange(argv);
+
         CommandOutcome outcome = CommandRunner.Run(new CommandRequest
         {
-            Command = command,
+            // 走参数数组，不拼 cmd：空格 / 引号 / 空串 / 反斜杠都原样交给 dotnet。
+            Args = args,
             Terminal = "direct",
             Workdir = workdir,
             Capture = true,
@@ -197,32 +219,44 @@ public sealed class DotNetScriptUnit : IStepUnit
         return client.RunProcess(dotnet, argv, workdir, timeoutMs, ctx.Token);
     }
 
-    private static void Publish(StepContext ctx, ProcessRunResult result)
+    private static void Publish(StepContext ctx, ProcessRunResult result, string? sourcePath)
     {
+        // inherit 的 CommandRunner 已经去掉末尾换行；normal 宿主回传原始输出，这里统一一下。
+        string stdout = result.Stdout.TrimEnd('\r', '\n');
+        string stderr = result.Stderr.TrimEnd('\r', '\n');
         bool ok = result.Error == null && result.ExitCode == 0 && !result.TimedOut && !result.Cancelled;
+        string? error = result.Error;
+        if (!ok && string.IsNullOrWhiteSpace(error))
+        {
+            error = result.Cancelled ? "已停止"
+                : result.TimedOut ? "执行超时"
+                : result.ExitCode != 0
+                    ? ScriptHost.FailureText(new ScriptRunResult(new CommandOutcome
+                    {
+                        Stdout = stdout,
+                        Stderr = stderr,
+                        ExitCode = result.ExitCode,
+                    }, 0))
+                    : "执行失败";
+        }
 
-        ctx.SetOutput("stdout", Value.FromText(result.Stdout));
-        ctx.SetOutput("stderr", Value.FromText(result.Stderr));
+        ctx.SetOutput("stdout", Value.FromText(stdout));
+        ctx.SetOutput("stderr", Value.FromText(stderr));
         ctx.SetOutput("exit", Value.FromNumber(result.ExitCode));
         ctx.SetOutput("ok", Value.FromBool(ok));
+        ctx.SetOutput("error", Value.FromText(error ?? ""));
+        if (!string.IsNullOrEmpty(sourcePath))
+            ctx.SetOutput("sourcePath", Value.FromText(sourcePath));
         ctx.SetOutput("value", Value.Object(
-            ("stdout", Value.FromText(result.Stdout)),
-            ("stderr", Value.FromText(result.Stderr)),
+            ("stdout", Value.FromText(stdout)),
+            ("stderr", Value.FromText(stderr)),
             ("exit", Value.FromNumber(result.ExitCode)),
             ("ok", Value.FromBool(ok))));
 
         if (result.Cancelled) throw new ActionAbortedException("已停止", userCancelled: true);
-        if (result.TimedOut)
-            throw ActionErrors.Timeout(result.Error ?? "C# 文件应用执行超时");
+        if (result.TimedOut) throw ActionErrors.Timeout(result.Error ?? "C# 文件应用执行超时");
         if (result.Error != null) throw new ActionException(result.Error);
-        if (result.ExitCode != 0)
-            throw new ActionException(ScriptHost.FailureText(
-                new ScriptRunResult(new CommandOutcome
-                {
-                    Stdout = result.Stdout,
-                    Stderr = result.Stderr,
-                    ExitCode = result.ExitCode,
-                }, 0)));
+        if (result.ExitCode != 0) throw new ActionException(error!);
     }
 
     private static string? FindDotNet()
@@ -287,6 +321,18 @@ public sealed class DotNetScriptUnit : IStepUnit
     }
 
     private static string QuoteForCmd(string value) => "\"" + value.Replace("\"", "\\\"") + "\"";
+
+    /// <summary>
+    /// <c>arguments</c> 参数的两种形态：列表变量每项一个参数（空串保留），文本仍按命令行解析。
+    /// </summary>
+    internal static List<string> ArgumentsOf(StepArgs args)
+    {
+        if (!args.Has("arguments")) return new List<string>();
+        Value value = args.Get("arguments");
+        if (value.Kind == ValueKind.list)
+            return value.Items.Select(item => item.AsText()).ToList();
+        return SplitArguments(value.AsText());
+    }
 
     /// <summary>按命令行规则拆参数：双引号包住的一段算一个，连续空白分隔。</summary>
     internal static List<string> SplitArguments(string? text)

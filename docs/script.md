@@ -160,7 +160,11 @@ dynamic excel = Marshal.GetActiveObject("Excel.Application");
 - 代码写成临时 `app.cs`，用 `dotnet run --file <path> -- <args>` 运行；支持 `#:package` / `#:property` / WPF。
 - 需要 .NET 10 SDK：找不到 SDK 或只有旧版 SDK 时报前置条件错误。
 - `permission` 与 `script.csharp` 相同；`normal` 通过宿主的 `exec` 以普通权限启动 `dotnet`。
-- 输出 `stdout` / `stderr` / `exit` / `ok` / `value`；非 0 退出让这一步失败。
+- `arguments` 可以是列表变量：每项一个参数（空串保留，空格 / 引号 / 反斜杠 / Unicode 原样）；
+  文本仍按命令行解析（支持引号）。两条路径都不拼 cmd 字符串，`inherit` 与 `normal` 行为一致。
+- 输出 `stdout` / `stderr` / `exit` / `ok` / `value` / `error` / `sourcePath`；非 0 退出让这一步失败。
+- `sourcePath` 只在源码仍存在时输出：直接运行的 `.cs` 文件；内联代码失败时保留临时源码并给出路径，
+  成功后临时源码被清理，不再输出失效路径。`dotnet` 不存在 / SDK 不满足时也会先写 `error` 再抛。
 - 它是前台子进程；取消 / 超时杀进程树。不做后台服务生命周期。
 
 ## 7.1 C# 程序集（`script.assembly`）
@@ -217,4 +221,4 @@ vars.SetNumber("sum", System.Convert.ToDouble(result));
 - 纯逻辑：`LTools.exe --selftest --filter csharp`（COM 重写、错误性质、公寓 / 协议校验都在这组）；
   `--filter assembly` 覆盖 `script.assembly` 的编译契约、缓存、命名与资产。
 - 端到端：`cd tests/ScriptSmoke; dotnet build -v q; dotnet run --no-build`
-  （普通权限令牌、WPF 窗口、MTA / STA、程序集编译与加载、dotnet inherit/normal；需要管理员，非管理员只跑 inherit）。
+  （普通权限令牌、WPF 窗口、MTA / STA、程序集编译与加载、dotnet 列表参数 / 源码路径；需要管理员，非管理员只跑 inherit）。

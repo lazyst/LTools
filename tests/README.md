@@ -215,7 +215,7 @@ dotnet run                                # 4 条断言 + PNG，约 1 秒
 
 ```powershell
 cd tests\ScriptSmoke
-dotnet run                                # 7 条（管理员）/ 3 条（非管理员），约 10–20 秒
+dotnet run                                # 8 条（管理员）/ 4 条（非管理员），约 20–40 秒
 ```
 
 先构建产品（`dotnet build -p:NoWin32Manifest=true`），冒烟会把 `LTools.ScriptHost.exe` 拷到自己的输出目录。

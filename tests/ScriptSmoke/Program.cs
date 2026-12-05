@@ -31,6 +31,7 @@ internal static class Program
         }
 
         Run("script.dotnet：继承权限", DotNetInherit);
+        Run("script.dotnet：列表参数 / 源码路径", DotNetListArguments);
         Run("inherit：ctx.RunUnit 调动作单元", UnitCall);
         Run("script.assembly：编译并加载", Assembly);
         if (IsElevated()) Run("script.dotnet：普通权限", DotNetNormal);
@@ -135,6 +136,69 @@ internal static class Program
         Check(BoolOf(scope, "ok"), "normal：退出码 0");
     }
 
+    private static void DotNetListArguments()
+    {
+        const string expected = "--name|hello world||quote\"x|反斜杠\\路径|中文";
+        Value list = Value.FromList(new[]
+        {
+            Value.FromText("--name"),
+            Value.FromText("hello world"),
+            Value.FromText(""),
+            Value.FromText("quote\"x"),
+            Value.FromText("反斜杠\\路径"),
+            Value.FromText("中文"),
+        });
+
+        RunListCase("inherit", list, expected);
+        if (IsElevated()) RunListCase("normal", list, expected);
+        else Console.WriteLine("SKIP script.dotnet 列表参数：普通权限（当前不是管理员）");
+    }
+
+    private static void RunListCase(string permission, Value list, string expected)
+    {
+        var scope = new VariableScope();
+        new DotNetScriptUnit().Execute(Context(scope), ArgsValues(
+            ("permission", Value.FromText(permission)),
+            ("timeoutMs", Value.FromText("120000")),
+            ("arguments", list),
+            ("code", Value.FromText("Console.WriteLine(string.Join(\"|\", args));"))));
+
+        Check(TextOf(scope, "stdout") == expected,
+            $"{permission}：列表参数原样传入，实际「{TextOf(scope, "stdout")}」");
+        Check(TextOf(scope, "sourcePath") == "", $"{permission}：成功不输出已删除源码");
+        Check(TextOf(scope, "error") == "", $"{permission}：成功 error 为空");
+
+        var badScope = new VariableScope();
+        bool failed = false;
+        try
+        {
+            new DotNetScriptUnit().Execute(Context(badScope), ArgsValues(
+                ("permission", Value.FromText(permission)),
+                ("timeoutMs", Value.FromText("120000")),
+                ("code", Value.FromText("throw new System.Exception(\"boom\");"))));
+        }
+        catch (ActionException)
+        {
+            failed = true;
+        }
+
+        Check(failed, $"{permission}：失败要抛出");
+        string source = TextOf(badScope, "sourcePath");
+        Check(File.Exists(source), $"{permission}：失败保留源码");
+        Check(TextOf(badScope, "error").Contains("boom", StringComparison.Ordinal),
+            $"{permission}：失败 error 带消息");
+
+        try
+        {
+            string? dir = Path.GetDirectoryName(source);
+            if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir)) Directory.Delete(dir, true);
+        }
+        catch
+        {
+            // dotnet 还占着 obj：留给系统临时目录清理。
+        }
+    }
+
     private static void UnitCall()
     {
         var scope = new VariableScope();
@@ -201,6 +265,7 @@ internal static class Program
             ["types"] = "types",
             ["cached"] = "cached",
             ["error"] = "error",
+            ["sourcePath"] = "sourcePath",
         };
         return new StepContext(new ActionEngine(), state, scope, new Step { Unit = "smoke" },
             outputs, (key, value) =>
@@ -213,6 +278,13 @@ internal static class Program
     {
         var values = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase);
         foreach ((string key, string value) in pairs) values[key] = Value.FromText(value);
+        return new StepArgs(values, values.Keys);
+    }
+
+    private static StepArgs ArgsValues(params (string Key, Value Value)[] pairs)
+    {
+        var values = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase);
+        foreach ((string key, Value value) in pairs) values[key] = value;
         return new StepArgs(values, values.Keys);
     }
 

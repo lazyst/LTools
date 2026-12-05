@@ -12,6 +12,12 @@ internal sealed class CommandRequest
 {
     public string Command { get; init; } = "";
 
+    /// <summary>
+    /// 参数数组：<see cref="Command"/> 为空时第一项是可执行文件，其余按原样传给子进程。
+    /// 不拼 cmd 字符串，空格 / 引号 / 空串都不会被二次解析。只支持 direct。
+    /// </summary>
+    public IReadOnlyList<string>? Args { get; init; }
+
     /// <summary>direct / pwsh7 / pwsh5 / cmd / gitbash / wslbash / wt。</summary>
     public string Terminal { get; init; } = "direct";
 
@@ -82,8 +88,12 @@ internal static class CommandRunner
     public static CommandOutcome Run(CommandRequest request, RunContext? ctx)
     {
         string cmd = (request.Command ?? "").Trim();
-        if (cmd.Length == 0)
+        IReadOnlyList<string>? argv = request.Args is { Count: > 0 } ? request.Args : null;
+        if (cmd.Length == 0 && argv == null)
             throw new InvalidOperationException($"缺少要执行的命令: {request.Label}");
+
+        if (argv != null && request.Terminal is not ("direct" or ""))
+            throw new ActionException("参数数组只支持「直接运行」；走终端时请用 Command 文本");
 
         // 一处解析：捕获与终端两条路都用同一个工作目录（基准由「解析基准」参数决定）。
         string wd = AppPaths.ResolveWorkdir(request.Workdir, request.ActionDir, request.Basis);
@@ -95,6 +105,12 @@ internal static class CommandRunner
 
         if (request.Capture)
             return Capture(request, cmd, wd, ctx);
+
+        if (argv != null)
+        {
+            StartArgs(argv, wd);
+            return new CommandOutcome { Captured = false };
+        }
 
         string terminal = request.Terminal ?? "direct";
 
@@ -219,8 +235,6 @@ internal static class CommandRunner
     /// </summary>
     private static ProcessStartInfo BuildCapturePsi(CommandRequest request, string cmd, string wd)
     {
-        string terminal = request.Terminal ?? "direct";
-
         var psi = new ProcessStartInfo
         {
             UseShellExecute = false,
@@ -228,6 +242,16 @@ internal static class CommandRunner
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
+
+        if (request.Args is { Count: > 0 } argv)
+        {
+            psi.FileName = argv[0];
+            for (int i = 1; i < argv.Count; i++) psi.ArgumentList.Add(argv[i]);
+            if (!string.IsNullOrEmpty(wd)) psi.WorkingDirectory = wd;
+            return psi;
+        }
+
+        string terminal = request.Terminal ?? "direct";
 
         if (terminal is "pwsh7" or "pwsh5" or "gitbash" or "wslbash")
         {
@@ -270,6 +294,13 @@ internal static class CommandRunner
         if (!string.IsNullOrEmpty(wd))
             psi.WorkingDirectory = wd;
         return psi;
+    }
+
+    private static void StartArgs(IReadOnlyList<string> argv, string wd)
+    {
+        ProcessStartInfo psi = ProcessLauncher.Build(argv[0], null, wd);
+        for (int i = 1; i < argv.Count; i++) psi.ArgumentList.Add(argv[i]);
+        Process.Start(psi);
     }
 
     private static void TryKill(Process process)

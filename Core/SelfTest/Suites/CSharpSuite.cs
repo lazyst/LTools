@@ -42,6 +42,7 @@ internal static class CSharpSuite
         cases.Add(new("csharp", "ctx.Call 调当前动作的子动作", SubActionCall));
         cases.Add(new("csharp", "ctx.RunUnit 调动作单元", UnitCall));
         cases.Add(new("csharp", "script.dotnet 参数拆分", DotNetArguments));
+        cases.Add(new("csharp", "script.dotnet 失败输出源码与错误", DotNetOutputs));
         cases.Add(new("csharp", "script.dotnet 语法检查跳过 #: 指令", DotNetCheck));
         cases.Add(new("csharp", "长文本框格式化与语言映射", Formatting));
         cases.Add(new("csharp", "语法高亮定义可加载", HighlightDefinitions));
@@ -638,6 +639,56 @@ internal static class CSharpSuite
         List<string> empty = DotNetScriptUnit.SplitArguments("\"\" a");
         Check.Equal(2, empty.Count, "空引号参数保留");
         Check.Equal("", empty[0], "空引号参数是空串");
+
+        var listValues = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["arguments"] = Value.FromList(new[]
+            {
+                Value.FromText("--name"),
+                Value.FromText("hello world"),
+                Value.FromText(""),
+                Value.FromText("quote\"x"),
+                Value.FromText("反斜杠\\路径"),
+                Value.FromText("中文"),
+            }),
+        };
+        var listArgs = new StepArgs(listValues, new[] { "arguments" });
+        List<string> list = DotNetScriptUnit.ArgumentsOf(listArgs);
+        Check.Equal(6, list.Count, "列表参数每项一个");
+        Check.Equal("hello world", list[1], "列表里的空格不被拆");
+        Check.Equal("", list[2], "列表里的空串保留");
+        Check.Equal("quote\"x", list[3], "列表里的引号原样");
+        Check.Equal("反斜杠\\路径", list[4], "列表里的反斜杠原样");
+
+        var textValues = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["arguments"] = Value.FromText("--name \"hello world\""),
+        };
+        List<string> text = DotNetScriptUnit.ArgumentsOf(
+            new StepArgs(textValues, new[] { "arguments" }));
+        Check.Equal(2, text.Count, "文本仍按命令行拆");
+        Check.Equal(0, DotNetScriptUnit.ArgumentsOf(Args()).Count, "没填就是无参数");
+    }
+
+    private static void DotNetOutputs()
+    {
+        var scope = new VariableScope();
+        StepContext ctx = Context(scope);
+        bool threw = false;
+        try
+        {
+            new DotNetScriptUnit().Execute(ctx, Args(
+                ("code", "Console.WriteLine(\"x\");"),
+                ("dotnet", "Z:/nope/dotnet.exe")));
+        }
+        catch (ActionException ex) when (ex.Kind == ActionErrorKind.precondition)
+        {
+            threw = true;
+        }
+
+        Check.True(threw, "dotnet 不存在要报 precondition");
+        Check.Contains(TextOf(scope, "error"), "dotnet", "失败先写 error 输出");
+        Check.Equal("", TextOf(scope, "sourcePath"), "没创建源码时不输出失效路径");
     }
 
     private static void Formatting()
@@ -780,6 +831,11 @@ internal static class CSharpSuite
             ["ok"] = "ok",
             ["value"] = "value",
             ["text"] = "text",
+            ["stdout"] = "stdout",
+            ["stderr"] = "stderr",
+            ["exit"] = "exit",
+            ["error"] = "error",
+            ["sourcePath"] = "sourcePath",
         };
         return new StepContext(new ActionEngine(), state, scope,
             new Step { Unit = "script.csharp" }, outputs,
