@@ -36,7 +36,7 @@ dotnet run --no-build -- <段名>     # 只跑一段
 | 工程 | 覆盖 |
 | --- | --- |
 | `CaptureOverlaySmoke` | 截图 / 贴图 / 录屏 / 结果窗 / 采集历史（段：`behavior` `drawing` `smart` `record` `result` …） |
-| `PanelDragSmoke` / `PanelClipboardSmoke` / `PanelHostSmoke` / `StashAdoptSmoke` | 面板拖放 / 复制粘贴 / 宿主只读 / 采纳 |
+| `PanelDragSmoke` / `PanelClipboardSmoke` / `PanelHostSmoke` / `StashAdoptSmoke` | 面板拖放 / 复制粘贴 / 宿主只读 / 采纳（含生成 DLL 的草稿 → 动作 → `.ltact` 链路） |
 | `MenuConeSmoke` | 右键菜单预测锥 |
 | `ParamFormSmoke` | 参数表单两态 / 来源弹层 / 长文本框高亮与格式化 / 子动作页新建 |
 | `TextWindowSmoke` | 文本窗口置前 / 最小化 / 居中兜底 / 参数编辑器模态回填 |
@@ -45,7 +45,7 @@ dotnet run --no-build -- <段名>     # 只跑一段
 | `MouseDragSmoke` | `dragTo` / `drag` 与拖动取值器 |
 | `RunConcurrencySmoke` / `IndicatorSmoke` | 并发运行 / 运行指示器 |
 | `UiGallery` | UiKit 组件外观 / 主题 / 分段等分（出 PNG，不进 CI） |
-| `ScriptSmoke` | C# 脚本：普通权限令牌 / WPF 窗口 / dotnet 文件应用（inherit + normal） |
+| `ScriptSmoke` | C# 脚本：普通权限令牌 / WPF 窗口 / dotnet 文件应用（inherit + normal）/ 真 COM 附着 / `assembly → csharp`、`assembly → dotnet` 组合链 |
 | `LinkSmoke` | 链路握手 / 请求 / 事件 / 面板命令 / 交互回传 |
 | `TableSmoke` / `FindTargetsSmoke` | 表格识别 / 多目标定位 |
 | `BrowserSmoke` | 真 Edge / 本地测试站 / P0 + M2 + M4 浏览器单元（命令行加载扩展；不进 CI） |

@@ -1,4 +1,5 @@
 using System.IO;
+using System.Reflection;
 using System.Security.Principal;
 using LTools.Core.Actions;
 using LTools.Features.Units.Script;
@@ -34,6 +35,9 @@ internal static class Program
         Run("script.dotnet：列表参数 / 源码路径", DotNetListArguments);
         Run("inherit：ctx.RunUnit 调动作单元", UnitCall);
         Run("script.assembly：编译并加载", Assembly);
+        Run("动作链：assembly → csharp 加载 DLL", ChainAssemblyToCSharp);
+        Run("动作链：assembly → dotnet 文件应用", ChainAssemblyToDotNet);
+        Run("COM：附着已运行的 Word / Excel", ComAttach);
         if (IsElevated()) Run("script.dotnet：普通权限", DotNetNormal);
         else Console.WriteLine("SKIP script.dotnet：普通权限（当前冒烟进程不是管理员，de-elevation 不可用）");
 
@@ -245,6 +249,126 @@ internal static class Program
                 + " public static int Add(int a, int b) => a + b; } }")));
         Check(BoolOf(again, "cached"), "第二次命中缓存");
     }
+
+    /// <summary>两步动作链：第一步生成 DLL，第二步从变量拿路径加载并调用。</summary>
+    private static void ChainAssemblyToCSharp()
+    {
+        var program = new ActionProgram { Id = "smoke-chain-csharp" };
+
+        var build = new Step { Unit = "script.assembly" };
+        build.In["assemblyName"] = StepArg.FromText("LTools.Smoke.ChainCSharp");
+        build.In["outputPath"] = StepArg.FromText("generated/chain-csharp");
+        build.In["code"] = StepArg.FromText(
+            "namespace ChainSmoke { public static class Api {"
+            + " public static int Add(int a, int b) => a + b; } }");
+        build.Out["path"] = "dll";
+
+        var call = new Step { Unit = "script.csharp" };
+        call.In["permission"] = StepArg.FromText("inherit");
+        call.In["timeoutMs"] = StepArg.FromText("30000");
+        call.In["code"] = StepArg.FromText(
+            "var asm = System.Reflection.Assembly.LoadFrom(vars.Text(\"dll\"));"
+            + " var method = asm.GetType(\"ChainSmoke.Api\").GetMethod(\"Add\");"
+            + " return (int)method.Invoke(null, new object[] { 2, 3 });");
+        call.Out["value"] = "sum";
+
+        program.Steps.Add(build);
+        program.Steps.Add(call);
+
+        ActionRunResult result = RunChain(program);
+        Check(result.Ok, "assembly → csharp 链成功：" + result.Error);
+        Check(TextOf(result, "sum") == "5", "下一步加载并调用：sum=" + TextOf(result, "sum"));
+    }
+
+    /// <summary>两步动作链：DLL 路径作为列表参数交给 dotnet 文件应用，由它加载并调用。</summary>
+    private static void ChainAssemblyToDotNet()
+    {
+        var program = new ActionProgram { Id = "smoke-chain-dotnet" };
+
+        var build = new Step { Unit = "script.assembly" };
+        build.In["assemblyName"] = StepArg.FromText("LTools.Smoke.ChainDotNet");
+        build.In["outputPath"] = StepArg.FromText("generated/chain-dotnet");
+        build.In["code"] = StepArg.FromText(
+            "namespace ChainSmoke { public static class Api {"
+            + " public static int Add(int a, int b) => a + b; } }");
+        build.Out["path"] = "dll";
+
+        var run = new Step { Unit = "script.dotnet" };
+        run.In["permission"] = StepArg.FromText("inherit");
+        run.In["timeoutMs"] = StepArg.FromText("180000");
+        run.In["arguments"] = StepArg.FromVar("dll");
+        run.In["code"] = StepArg.FromText(
+            "var asm = System.Reflection.Assembly.LoadFrom(args[0]);"
+            + " var method = asm.GetType(\"ChainSmoke.Api\").GetMethod(\"Add\");"
+            + " Console.WriteLine(((int)method.Invoke(null, new object[] { 2, 3 })).ToString());");
+        run.Out["stdout"] = "out";
+
+        program.Steps.Add(build);
+        program.Steps.Add(run);
+
+        ActionRunResult result = RunChain(program);
+        Check(result.Ok, "assembly → dotnet 链成功：" + result.Error);
+        string output = TextOf(result, "out");
+        string last = output.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .LastOrDefault()?.Trim() ?? "";
+        Check(last == "5", "文件应用加载并调用：末行=" + last);
+    }
+
+    /// <summary>
+    /// 真 COM 附着：本机装了 Word / Excel 才跑。先起一个隐藏实例（它会注册进 ROT），
+    /// 再用脚本里的 <c>Marshal.GetActiveObject</c> 附着并读版本；没装按「跳过」处理。
+    /// </summary>
+    private static void ComAttach()
+    {
+        string? progId = new[] { "Word.Application", "Excel.Application" }
+            .FirstOrDefault(id => Type.GetTypeFromProgID(id) != null);
+        if (progId == null)
+        {
+            Console.WriteLine("SKIP COM：本机没装 Word / Excel");
+            return;
+        }
+
+        object app;
+        try
+        {
+            app = Activator.CreateInstance(Type.GetTypeFromProgID(progId)!)
+                  ?? throw new InvalidOperationException("COM 激活返回空");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("SKIP COM：" + progId + " 起不来：" + ex.Message);
+            return;
+        }
+
+        try
+        {
+            try { app.GetType().InvokeMember("Visible", BindingFlags.SetProperty, null, app, new object[] { false }); }
+            catch { /* 有的版本不允许隐藏，不影响附着 */ }
+
+            var scope = new VariableScope();
+            new CSharpScriptUnit().Execute(Context(scope), Args(
+                ("permission", "inherit"),
+                ("timeoutMs", "30000"),
+                ("code", "dynamic active = Marshal.GetActiveObject(\"" + progId + "\"); return active.Version;")));
+
+            Check(BoolOf(scope, "ok"), "COM 附着脚本成功：" + TextOf(scope, "value"));
+            Check(!string.IsNullOrWhiteSpace(TextOf(scope, "value")), "取到 " + progId + " 版本");
+        }
+        finally
+        {
+            try { app.GetType().InvokeMember("Quit", BindingFlags.InvokeMethod, null, app, null); }
+            catch { /* 关不掉交给系统 */ }
+            if (app is IDisposable disposable) disposable.Dispose();
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+    }
+
+    private static ActionRunResult RunChain(ActionProgram program) =>
+        new ActionEngine().Run(program, new ActionRunOptions { ResourceRoot = ResourceRoot });
+
+    private static string TextOf(ActionRunResult result, string key) =>
+        result.Variables.TryGetValue(key, out Value? value) && value != null ? value.AsText() : "";
 
     private static StepContext Context(VariableScope scope)
     {

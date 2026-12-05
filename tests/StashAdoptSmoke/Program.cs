@@ -176,6 +176,38 @@ internal static class Program
         var promoter = Lt.GetType("LTools.Core.Ai.DraftPromoter", true)!;
         string changed = Rejects(() => Call(promoter, "Promote", fileCopyId, "replace", null!));
         Check(changed.Contains("已被修改"), "来源动作的 files 改过之后拒绝覆盖：" + changed);
+
+        // ---- ⑧ 带生成 DLL 的草稿 → 采纳 → .ltact 导出（资产整条链路） ----
+        string generated = Path.Combine(actionFiles, "generated", "assemblies");
+        Directory.CreateDirectory(generated);
+        File.WriteAllBytes(Path.Combine(generated, "chain.dll"), new byte[] { 0x4D, 0x5A, 1, 2, 3 });
+
+        string dllDraftId = CreateDraft(drafts, createdDrafts, "带 DLL 的草稿", copyFromActionId: actionId);
+        string draftDll = Path.Combine((string)Call(drafts, "FilesDir", dllDraftId)!,
+            "generated", "assemblies", "chain.dll");
+        Check(File.Exists(draftDll), "复制动作到草稿时生成 DLL 一起带过来");
+
+        var handlers = Lt.GetType("LTools.Core.Ai.AiToolHandlers", true)!;
+        var check = (Dictionary<string, object?>)Call(handlers, "StagingCheck", dllDraftId, true)!;
+        Check(check.TryGetValue("ok", out object? ok) && ok is true,
+            "带 DLL 的草稿过 staging_check");
+
+        Call(stashOps, "Promote", dllDraftId, "new", null!);
+        object dllMeta = Call(drafts, "Find", dllDraftId)!;
+        string promotedId = Get<string?>(dllMeta, "PromotedActionId")!;
+        string promotedDll = Path.Combine(root, "actions", promotedId,
+            "files", "generated", "assemblies", "chain.dll");
+        Check(File.Exists(promotedDll), "采纳后生成 DLL 跟进了正式动作");
+
+        var backup = Lt.GetType("LTools.Core.BackupService", true)!;
+        string dest = Path.Combine(root, "chain.ltact");
+        Call(backup, "ExportActionAt", configPath, promotedId, dest);
+        using (var zip = System.IO.Compression.ZipFile.OpenRead(dest))
+        {
+            Check(zip.GetEntry("action.json") != null, ".ltact 导出包含 action.json");
+            Check(zip.GetEntry("files/generated/assemblies/chain.dll") != null,
+                ".ltact 导出包含生成 DLL");
+        }
     }
 
     private static string CreateDraft(Type drafts, List<string> created, string title, string? copyFromActionId)

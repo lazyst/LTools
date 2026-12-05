@@ -196,10 +196,14 @@ internal static class BackupService
     /// 导出单个动作：<c>manifest.json</c> + <c>action.json</c> + <c>files/…</c>，
     /// 内容就是 <c>actions/&lt;id&gt;/</c> 这一份目录（动作体与它自己的模板图 / 脚本）。
     /// </summary>
-    public static void ExportAction(string actionId, string destPath)
+    public static void ExportAction(string actionId, string destPath) =>
+        ExportActionAt(ConfigLocator.FindPath(), actionId, destPath);
+
+    /// <summary>同 <see cref="ExportAction"/>，但锚点由调用方给（自测 / 工具用临时目录）。</summary>
+    internal static void ExportActionAt(string anchorPath, string actionId, string destPath)
     {
         if (string.IsNullOrWhiteSpace(actionId)) throw new ArgumentException("动作 Id 不能为空", nameof(actionId));
-        string cfgPath = ConfigLocator.FindPath();
+        string cfgPath = anchorPath;
         string json = ActionStore.ActionPath(cfgPath, actionId);
         if (!File.Exists(json)) throw new FileNotFoundException("动作不存在", json);
 

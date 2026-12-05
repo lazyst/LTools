@@ -116,6 +116,7 @@ internal static class Program
         ElifSection();
         MouseDragSection();
         SpecialValuesSection();
+        ScriptThreadSection();
     }
 
     /// <summary>
@@ -1176,6 +1177,36 @@ internal static class Program
         Check(chip?.Visibility == Visibility.Collapsed, "绑定变量时不显示特殊值标签");
 
         window.Close();
+    }
+
+    /// <summary>script.csharp 的「线程」下拉：四个选项、中文标签、默认值都在。</summary>
+    private static void ScriptThreadSection()
+    {
+        var dialog = new StepEditorDialog(new Step { Unit = "script.csharp" });
+        dialog.Show();
+        dialog.UpdateLayout();
+
+        var combo = FindAll<ComboBox>(dialog).FirstOrDefault(c =>
+            c.Items.OfType<ComboBoxItem>().Any(item => (item.Tag as string) == "mta"));
+        Check(combo != null, "script.csharp 的「线程」下拉里有 mta");
+
+        if (combo != null)
+        {
+            var tags = combo.Items.OfType<ComboBoxItem>().Select(item => item.Tag as string).ToList();
+            Check(tags.SequenceEqual(new[] { "background", "mta", "sta", "ui" }),
+                "thread 选项完整（实际 " + string.Join(" / ", tags) + "）");
+
+            var labels = combo.Items.OfType<ComboBoxItem>().Select(item => item.Content as string).ToList();
+            Check(labels.Any(label => label?.Contains("MTA", StringComparison.Ordinal) == true)
+                  && labels.Any(label => label?.Contains("STA", StringComparison.Ordinal) == true)
+                  && labels.Any(label => label?.Contains("UI", StringComparison.Ordinal) == true),
+                "thread 中文标签齐全（实际 " + string.Join(" / ", labels) + "）");
+
+            Check((combo.SelectedItem as ComboBoxItem)?.Tag as string == "background",
+                "thread 默认选中 background（实际 " + ((combo.SelectedItem as ComboBoxItem)?.Tag as string) + "）");
+        }
+
+        dialog.Close();
     }
 
     /// <summary>打开值字段的「▾ 来源」、取回条目标题、再关掉（只读，不点任何条目）。</summary>

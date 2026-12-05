@@ -112,6 +112,7 @@ internal static class PanelClipboardSuite
             File.WriteAllBytes(Path.Combine(files, "tpl.png"), png);
             Directory.CreateDirectory(Path.Combine(files, "sub"));
             File.WriteAllText(Path.Combine(files, "sub", "run.ahk"), "MsgBox 1");
+            File.WriteAllBytes(Path.Combine(files, "generated.dll"), new byte[] { 0x4D, 0x5A, 9, 9 });
 
             var copy = ActionDuplicator.Duplicate(anchor, SourceId, Array.Empty<string>());
             Check.True(copy != null, "复制成功");
@@ -123,6 +124,8 @@ internal static class PanelClipboardSuite
             Check.True(File.Exists(Path.Combine(ActionStore.FilesDir(anchor, copy.Id), "tpl.png")), "模板图跟着走");
             Check.True(File.Exists(Path.Combine(ActionStore.FilesDir(anchor, copy.Id), "sub", "run.ahk")),
                 "子目录里的脚本也跟着走");
+            Check.True(File.Exists(Path.Combine(ActionStore.FilesDir(anchor, copy.Id), "generated.dll")),
+                "生成 DLL 也跟着走");
             Check.Equal(png.Length,
                 new FileInfo(Path.Combine(ActionStore.FilesDir(anchor, copy.Id), "tpl.png")).Length,
                 "模板图内容长度一致");
