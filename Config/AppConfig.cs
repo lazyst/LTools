@@ -166,7 +166,7 @@ public sealed class AppConfig
     /// <summary>边缘滚轮音量算哪条边（底部 / 顶部 / 上下）。</summary>
     public WheelVolumeEdge EdgeWheelVolumeEdge { get; set; } = WheelVolumeEdge.bottom;
 
-    /// <summary>设置窗口上次所在的导航页（general/actions/subactions/hotkeys/macros/triggers/superpanel/terminals/logs/ai/backup，或 superpanel-* / ai-* 具体子页），下次打开恢复。</summary>
+    /// <summary>设置窗口上次所在的导航页（general/tray/actions/subactions/hotkeys/macros/triggers/superpanel/terminals/logs/ai/backup，或 superpanel-* / ai-* 具体子页），下次打开恢复。</summary>
     public string LastNavPage { get; set; } = "actions";
 
     /// <summary>
@@ -318,6 +318,12 @@ public sealed class AppConfig
 
     /// <summary>左键双击托盘图标的行为（打开设置窗口并停在某页）。见 <see cref="TrayDoubleClickAction"/>。</summary>
     public TrayDoubleClickAction TrayDoubleClick { get; set; } = TrayDoubleClickAction.settings;
+
+    /// <summary>
+    /// 右键托盘菜单（条目 / 顺序，存 <c>configs/ui.json</c>）；<c>null</c> = 默认菜单。
+    /// 见 <c>docs/tray.md</c>。
+    /// </summary>
+    public TrayMenuFile? TrayMenu { get; set; }
 
     /// <summary>
     /// 「Python 脚本」默认用哪个解释器：空 = 自动（PATH 上的 <c>python.exe</c> → <c>py -3</c>）；

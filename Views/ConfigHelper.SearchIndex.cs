@@ -78,6 +78,7 @@ public partial class ConfigHelperWindow
     private IEnumerable<(string Tag, FrameworkElement Root)> EnumerateSearchRoots()
     {
         yield return ("general", Page_General);
+        yield return ("tray", Page_Tray);
         yield return ("actions", Page_Actions);
         yield return ("subactions", Page_SubActions);
         // 「热键」三个同层子页（预设组是惰性视图，另两个是内联页）

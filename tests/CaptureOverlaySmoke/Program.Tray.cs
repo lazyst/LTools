@@ -1,9 +1,12 @@
 using System;
+using System.Collections;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Media;
 
 namespace CaptureOverlaySmoke;
 
@@ -22,6 +25,17 @@ internal static partial class Program
     private static void TraySection()
     {
         var asm = typeof(LTools.Views.CapturePro.CaptureOverlayWindow).Assembly;
+
+        // 托盘菜单从 ui.json 读；本段指到自己的临时目录，避免读到开发机上真实的菜单配置。
+        var configStoreType = asm.GetType("LTools.Features.ConfigStore")!;
+        var configPathProp = configStoreType.GetProperty("ConfigPath")!;
+        var configPathSet = configPathProp.GetSetMethod(true)!;
+        string oldConfigPath = (string)configPathProp.GetValue(null)!;
+        string configRoot = Path.Combine(_outDir, "tray-config");
+        if (Directory.Exists(configRoot)) Directory.Delete(configRoot, true);
+        Directory.CreateDirectory(Path.Combine(configRoot, "configs"));
+        configPathSet.Invoke(null, new object[] { Path.Combine(configRoot, "LTools.json") });
+
         var type = asm.GetType("LTools.Core.TrayMenu")!;
         int exitCalls = 0, triggerCalls = 0;
 
@@ -30,17 +44,17 @@ internal static partial class Program
         var menu = (ContextMenu)type.GetProperty("Menu", TrayAny)!.GetValue(tray)!;
 
         // ---- 顶层：截图相关的 5 项不再平铺，收进「截图」二级菜单 ----
-        // 「运行中的动作…（N）」只在真有动作运行时才插进来（TrayMenu 读注册表），
-        // 而完整冒烟跑到这一段时前面的用例可能还留着运行 —— 它不参与「固定顺序」的断言，
-        // 去掉它并把连着的两条竖线并成一条，这条断言才与运行状态无关。
+        // 录制 / 运行中这些标题会随状态变：先归一成固定名字，顺序断言才与运行状态无关。
         var top = Texts(menu.Items);
-        var stable = CollapseSeparators(top.Where(t => !t.StartsWith("运行中的动作", StringComparison.Ordinal)));
+        var stable = CollapseSeparators(top
+            .Where(t => !t.StartsWith("运行中的动作", StringComparison.Ordinal))
+            .Select(StableTrayText));
         var expectedTop = new[]
         {
-            "速记 (CapsLock+N)", "动作面板 (CapsLock+T)", "设置 (CapsLock+\\)", "辅助工具…", "局域网共享…",
+            "打开速记", "打开超级面板", "打开设置", "辅助工具", "局域网共享",
             "截图", "—",
-            "开始 / 停止录制键鼠回放", "键鼠回放…", "—",
-            "启用 CapsLock 修饰键", "启用超级面板", "暂停自动触发（紧急禁用）", "—",
+            "录制键鼠回放", "录制操作指南", "键鼠回放", "—",
+            "切换 CapsLock 修饰键", "启用超级面板", "暂停自动触发（紧急禁用）", "—",
             "关闭所有悬浮项", "—", "退出 LTools",
         };
         Check(stable.SequenceEqual(expectedTop), "托盘顶层条目 / 顺序：" + string.Join(" | ", stable));
@@ -62,6 +76,30 @@ internal static partial class Program
         };
         Check(sub.SequenceEqual(expectedSub), "「截图」二级菜单条目 / 顺序：" + string.Join(" | ", sub));
         Check(captureItem.Items.OfType<MenuItem>().All(i => i.Items.Count == 0), "子菜单里的都是叶子项");
+
+        // ---- 自定义菜单：写一份 ui.json，确认顺序 / 失效引用 / 固定退出都按配置来 ----
+        File.WriteAllText(Path.Combine(configRoot, "configs", "ui.json"), """
+            {
+              "TrayMenu": {
+                "Items": [
+                  { "Kind": "feature", "Ref": "ltools.guide" },
+                  { "Kind": "feature", "Ref": "ltools.notARealFeature" },
+                  { "Kind": "command", "Ref": "closeFloating" },
+                  { "Kind": "separator" },
+                  { "Kind": "feature", "Ref": "ltools.note" }
+                ]
+              }
+            }
+            """);
+        var tray2 = Activator.CreateInstance(type, TrayAny, null,
+            new object[] { (Action)(() => exitCalls++), (Action)(() => triggerCalls++) }, null)!;
+        var menu2 = (ContextMenu)type.GetProperty("Menu", TrayAny)!.GetValue(tray2)!;
+        var custom = Texts(menu2.Items).Select(StableTrayText).ToArray();
+        Check(custom.SequenceEqual(new[]
+            {
+                "录制操作指南", "关闭所有悬浮项", "—", "打开速记", "—", "退出 LTools",
+            }),
+            "自定义菜单：顺序按 ui.json、失效引用被丢掉、退出仍在最后：" + string.Join(" | ", custom));
 
         // ---- 真鼠标：打开菜单 → 悬停父项 → 子菜单展开 → 移开（宽限）→ 收起 ----
         var menuFx = asm.GetType("LTools.Views.Controls.MenuFx")!;
@@ -129,6 +167,139 @@ internal static partial class Program
         PumpFor(120);
         SetCursorPos(960, 540);
         Check(exitCalls == 0 && triggerCalls == 0, "只悬停不点击，没有任何回调被执行");
+
+        configPathSet.Invoke(null, new object[] { oldConfigPath });
+        (tray as IDisposable)?.Dispose();
+        (tray2 as IDisposable)?.Dispose();
+    }
+
+    /// <summary>
+    /// 设置 →「托盘菜单」页：默认列表铺出来、标题绑定到界面、上移 / 删除会真的写回 ui.json。
+    /// 添加功能 / 动作会开模态选择器，这里不点；选择器本身由其它段覆盖。
+    /// </summary>
+    private static void TrayUiSection()
+    {
+        var asm = typeof(LTools.Views.CapturePro.CaptureOverlayWindow).Assembly;
+        var configStoreType = asm.GetType("LTools.Features.ConfigStore")!;
+        var configPathProp = configStoreType.GetProperty("ConfigPath")!;
+        var configPathSet = configPathProp.GetSetMethod(true)!;
+        string oldConfigPath = (string)configPathProp.GetValue(null)!;
+
+        string configRoot = Path.Combine(_outDir, "trayui-config");
+        if (Directory.Exists(configRoot)) Directory.Delete(configRoot, true);
+        Directory.CreateDirectory(Path.Combine(configRoot, "configs"));
+        string configPath = Path.Combine(configRoot, "LTools.json");
+        configPathSet.Invoke(null, new object[] { configPath });
+
+        Window? settings = null;
+        try
+        {
+            settings = new LTools.Views.ConfigHelperWindow(configPath);
+            settings.Show();
+            Pump(settings);
+            Pump(settings);
+
+            var nav = (StackPanel)(settings.FindName("NavList")
+                ?? throw new InvalidOperationException("找不到导航列表"));
+            var trayNav = nav.Children.OfType<RadioButton>()
+                .FirstOrDefault(rb => rb.Tag is string tag && tag == "tray");
+            Check(trayNav != null, "左栏有「托盘菜单」导航项");
+            if (trayNav == null) return;
+
+            trayNav.IsChecked = true;
+            Pump(settings);
+
+            var host = (ContentControl)(settings.FindName("Host_Tray")
+                ?? throw new InvalidOperationException("找不到托盘菜单页宿主"));
+            Check(host.Visibility == Visibility.Visible, "切到托盘菜单页：页面可见");
+            Check(host.Content is LTools.Views.Controls.TrayMenuView, "托盘菜单页装的是 TrayMenuView");
+            if (host.Content is not LTools.Views.Controls.TrayMenuView view) return;
+
+            var list = (ItemsControl)(view.FindName("EntryList")
+                ?? throw new InvalidOperationException("找不到托盘菜单列表"));
+            var catalogType = asm.GetType("LTools.Features.Tray.TrayMenuCatalog")!;
+            var defaults = (IList)catalogType.GetMethod("Defaults", TrayAnyStatic)!.Invoke(null, null)!;
+            Check(list.Items.Count == defaults.Count,
+                $"默认菜单条目数（{list.Items.Count} / {defaults.Count}）");
+            Check(!list.Items.Cast<object>().Any(i => TitleOfRow(i) == "退出 LTools"),
+                "「退出 LTools」不在这份可编辑列表里");
+
+            list.UpdateLayout();
+            Pump(settings);
+            var firstContainer = list.ItemContainerGenerator.ContainerFromIndex(0) as DependencyObject;
+            Check(firstContainer != null, "第一行生成了可视容器");
+            Check(firstContainer != null && ContainsText(firstContainer, "打开速记"),
+                "第一行标题绑定到界面");
+
+            var emptyHint = (TextBlock)(view.FindName("EmptyHint")
+                ?? throw new InvalidOperationException("找不到空列表提示"));
+            Check(emptyHint.Visibility == Visibility.Collapsed, "有默认条目时不显示空提示");
+
+            // 上移 / 下移：第一项下移后，列表与 ui.json 都以新顺序为准。
+            var moveDown = view.GetType().GetMethod("MoveDown_Click", TrayAny)!;
+            object first = list.Items[0]!;
+            moveDown.Invoke(view, new object[] { new Button { Tag = first }, new RoutedEventArgs() });
+            Pump(settings);
+            Check(list.Items.Count == defaults.Count, "上移 / 下移不丢条目");
+            Check(TitleOfRow(list.Items[0]!) == "打开超级面板"
+                  && TitleOfRow(list.Items[1]!) == "打开速记",
+                "下移后前两项顺序交换：" + TitleOfRow(list.Items[0]!) + " / " + TitleOfRow(list.Items[1]!));
+
+            // 删除：删掉当前第一项，数量减一。
+            var delete = view.GetType().GetMethod("Delete_Click", TrayAny)!;
+            first = list.Items[0]!;
+            delete.Invoke(view, new object[] { new Button { Tag = first }, new RoutedEventArgs() });
+            Pump(settings);
+            Check(list.Items.Count == defaults.Count - 1, "删除一行后数量减一");
+
+            // 落盘的是 ui.json：换一个新窗口读同一份路径，顺序仍是改过的。
+            var saved = asm.GetType("LTools.Config.ConfigBundle")!
+                .GetMethod("ReadUi", TrayAnyStatic)!
+                .Invoke(null, new object[] { configPath });
+            var trayFile = saved?.GetType().GetProperty("TrayMenu")?.GetValue(saved);
+            var savedItems = trayFile?.GetType().GetProperty("Items")?.GetValue(trayFile) as IList;
+            Check(savedItems != null && savedItems.Count == defaults.Count - 1,
+                "改动已经写进 ui.json");
+            if (savedItems != null && savedItems.Count > 0)
+            {
+                string firstRef = (string)savedItems[0]!.GetType().GetProperty("Ref")!.GetValue(savedItems[0])!;
+                Check(firstRef == "ltools.note", "落盘顺序跟着上移 / 删除：" + firstRef);
+            }
+
+            Save(RenderHi(settings), Path.Combine(_outDir, "tray-menu-settings.png"));
+        }
+        finally
+        {
+            if (settings != null)
+            {
+                settings.Close();
+                PumpFor(80);
+            }
+            configPathSet.Invoke(null, new object[] { oldConfigPath });
+        }
+    }
+
+    /// <summary>读列表行（TrayRow）的 Title，测试里不引用内部类型。</summary>
+    private static string TitleOfRow(object row) =>
+        (string?)row.GetType().GetProperty("Title")?.GetValue(row) ?? "";
+
+    private static bool ContainsText(DependencyObject parent, string text)
+    {
+        if (parent is TextBlock tb && tb.Text == text) return true;
+        int count = VisualTreeHelper.GetChildrenCount(parent);
+        for (int i = 0; i < count; i++)
+        {
+            if (ContainsText(VisualTreeHelper.GetChild(parent, i), text)) return true;
+        }
+        return false;
+    }
+
+    /// <summary>把跟着录制状态变的托盘标题归一成固定名字，顺序断言不依赖「现在录没录」。</summary>
+    private static string StableTrayText(string text)
+    {
+        if (text.EndsWith("录制键鼠回放", StringComparison.Ordinal)) return "录制键鼠回放";
+        if (text.EndsWith("录制操作指南", StringComparison.Ordinal)) return "录制操作指南";
+        return text;
     }
 
     /// <summary>

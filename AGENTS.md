@@ -19,6 +19,7 @@ C# / .NET 10 / WPF；主程序 `LTools.exe`（requireAdministrator）+ 界面宿
 | 键鼠宏 | `docs/macros.md` |
 | 自动触发 | `docs/triggers.md` |
 | 内置功能目录（`common.*` / `ltools.*`） | `docs/builtin.md` |
+| 托盘右键菜单（自定义条目 / 默认菜单） | `docs/tray.md` |
 | 面板 / 暂存区、悬浮 | `docs/panel.md`、`docs/floating.md` |
 | 截图 Pro、贴图、图片工具 | `docs/capture.md`、`docs/pins.md`、`docs/image-tools.md` |
 | 录屏 | `docs/recording.md` |

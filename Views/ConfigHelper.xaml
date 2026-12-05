@@ -200,6 +200,8 @@
                         <StackPanel x:Name="NavList" Margin="0,4">
                         <RadioButton Style="{StaticResource NavRow}" Content="通用"
                                      Checked="Nav_Changed" Tag="general"/>
+                        <RadioButton Style="{StaticResource NavRow}" Content="托盘菜单"
+                                     Checked="Nav_Changed" Tag="tray"/>
                         <RadioButton x:Name="NavActions" Style="{StaticResource NavRow}" Content="动作管理"
                                      Checked="Nav_Changed" Tag="actions"/>
                         <RadioButton Style="{StaticResource NavRow}" Content="子动作库"
@@ -2561,6 +2563,9 @@
 
                 <!-- ============ 操作指南 ============ -->
                 <ContentControl x:Name="Host_Guides" Visibility="Collapsed"/>
+
+                <!-- ============ 托盘菜单 ============ -->
+                <ContentControl x:Name="Host_Tray" Visibility="Collapsed"/>
 
                 <!-- ============ 面板管理 ============ -->
                 <ContentControl x:Name="Host_SuperPanel" Visibility="Collapsed"/>

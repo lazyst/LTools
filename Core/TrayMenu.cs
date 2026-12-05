@@ -4,13 +4,12 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using LTools.Config;
 using LTools.Features;
 using LTools.Features.Builtin;
-using LTools.Features.CapturePro;
-using LTools.Features.CapturePro.Collage;
-using LTools.Features.CapturePro.ImageEdit;
-using LTools.Features.CapturePro.Split;
 using LTools.Features.Floating;
+using LTools.Features.Guide;
+using LTools.Features.Tray;
 using LTools.Views.Controls;
 
 namespace LTools.Core;
@@ -19,6 +18,11 @@ namespace LTools.Core;
 /// 托盘图标的右键菜单：条目、顺序、状态点列与标题刷新都只在这里写一份。
 /// </summary>
 /// <remarks>
+/// <para>
+/// 菜单内容来自 <c>configs/ui.json</c> 的 <c>TrayMenu</c>（见 <see cref="TrayMenuCatalog"/>），
+/// 设置页「托盘菜单」负责编辑；<c>null</c> = 默认菜单。**「退出 LTools」固定最后、不可删**，
+/// 防止用户把菜单删空后找不到退出入口。
+/// </para>
 /// <para>
 /// 抽成独立类型是为了能被冒烟直接验证（<c>tests/CaptureOverlaySmoke</c> 的 <c>tray</c> 段会真把菜单
 /// 打开、用真鼠标悬停「截图」父项），<see cref="App"/> 只负责把它挂到托盘图标上。
@@ -29,7 +33,7 @@ namespace LTools.Core;
 /// 「截图」二级菜单里，父项走 <see cref="MenuFx.Submenu"/>（悬停停留 260ms 展开，点了立即展开）。
 /// </para>
 /// </remarks>
-internal sealed class TrayMenu
+internal sealed class TrayMenu : IDisposable
 {
     private const double StatusDotSize = 9;
     private const double StatusDotGap = 7;
@@ -37,10 +41,13 @@ internal sealed class TrayMenu
     private static readonly Brush EnabledDotBrush = Frozen(0x16, 0xA3, 0x4A);
     private static readonly Brush PausedDotBrush = Frozen(0xEA, 0x58, 0x0C);
 
+    private readonly Action _exit;
+    private readonly Action _toggleTrigger;
     private readonly List<(Ellipse Dot, Func<bool> IsOn, Brush? OffBrush)> _dots = new();
-    private readonly TextBlock _macroText;
-    private readonly TextBlock _triggerText;
-    private readonly TextBlock _runsText;
+    private readonly List<(TextBlock Text, Func<string> Get)> _dynamicTitles = new();
+
+    /// <summary>配置变了但菜单正开着：等关了再重建，避免用户在菜单上点着点着条目被抽走。</summary>
+    private bool _rebuildPending;
 
     /// <summary>菜单本体（<c>TaskbarIcon.ContextMenu</c> 用它）。</summary>
     internal ContextMenu Menu { get; }
@@ -49,17 +56,166 @@ internal sealed class TrayMenu
     /// <param name="toggleTrigger">「暂停 / 恢复自动触发」（写紧急禁用空文件）。</param>
     internal TrayMenu(Action exit, Action toggleTrigger)
     {
-        Menu = new ContextMenu();
-        Menu.Items.Add(NewItem("速记 (CapsLock+N)", () => QuickNote.Toggle()));
-        Menu.Items.Add(NewItem("动作面板 (CapsLock+T)", () => Features.PanelLauncher.Toggle()));
-        Menu.Items.Add(NewItem("设置 (CapsLock+\\)", () => ConfigHelper.Toggle()));
-        Menu.Items.Add(NewItem("辅助工具…", () => Views.InfoHelperWindow.Toggle()));
-        Menu.Items.Add(NewItem("局域网共享…", () => LTools.Core.UiHostProcess.ShowShareWindow()));
+        _exit = exit;
+        _toggleTrigger = toggleTrigger;
 
-        // 截图相关的入口收进二级菜单：平铺出来要占 5 行，日常更常用的其实是「截图」本身。
-        // 清单来自 FeatureCatalog.CaptureMenuOrder（与面板「内置功能」页同一份目录），
-        // 别在这里另写一遍名字与顺序——否则托盘有、面板没有的问题还会再长出来。
-        var capture = MenuFx.Submenu(Menu, HeaderRow("截图"));
+        Menu = new ContextMenu();
+        Menu.Opened += (_, _) =>
+        {
+            if (_rebuildPending) Rebuild();
+            Refresh();
+        };
+        Menu.Closed += (_, _) =>
+        {
+            if (_rebuildPending) Rebuild();
+        };
+
+        // 动作 / 配置变了（宿主写完 ui.json 会经链路触发执行器重读）：菜单标签与条目跟着刷新。
+        ConfigStore.Changed += OnConfigChanged;
+        Rebuild();
+    }
+
+    private void OnConfigChanged() => Ui.Post(() =>
+    {
+        if (Menu.IsOpen)
+        {
+            _rebuildPending = true;
+            return;
+        }
+
+        Rebuild();
+    });
+
+    /// <summary>退出时摘掉配置变更订阅（菜单对象随 App 活到进程结束，这里只是不留下静态事件引用）。</summary>
+    public void Dispose() => ConfigStore.Changed -= OnConfigChanged;
+
+    /// <summary>
+    /// 重新按磁盘配置解析条目。托盘在 `ConfigStore.Initialize` 之前就建好了（要尽早出图标），
+    /// 那时动作清单还没加载；启动收尾时补这一下，菜单里引用的动作才不会在第一次解析时被当成失效。
+    /// </summary>
+    internal void Reload()
+    {
+        if (Menu.IsOpen)
+        {
+            _rebuildPending = true;
+            return;
+        }
+
+        Rebuild();
+        Refresh();
+    }
+
+    /// <summary>按当前配置重建条目（只在启动 / 配置变更 / 菜单关闭后调用，不在每次打开时白建）。</summary>
+    private void Rebuild()
+    {
+        _rebuildPending = false;
+        Menu.Items.Clear();
+        _dots.Clear();
+        _dynamicTitles.Clear();
+
+        var items = LoadItems();
+        foreach (var item in items)
+        {
+            switch (item.Kind)
+            {
+                case TrayMenuKinds.Separator:
+                    Menu.Items.Add(new Separator());
+                    break;
+                case TrayMenuKinds.Command:
+                    AddCommand(item.Ref);
+                    break;
+                case TrayMenuKinds.Action:
+                    AddAction(item.Ref);
+                    break;
+                default:
+                    AddFeature(item.Ref);
+                    break;
+            }
+        }
+
+        if (items.Count > 0) Menu.Items.Add(new Separator());
+        Menu.Items.Add(NewItem("退出 LTools", _exit));
+    }
+
+    private static List<TrayMenuItemFile> LoadItems()
+    {
+        try
+        {
+            return TrayMenuCatalog.Normalize(UiStore.Read(ConfigStore.Anchor).TrayMenu?.Items);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("Tray", "读取托盘菜单配置失败，改用默认菜单：" + ex.Message);
+            return TrayMenuCatalog.Defaults();
+        }
+    }
+
+    private void AddFeature(string reference)
+    {
+        if (!FeatureCatalog.IsFeatureRef(reference)) return;
+
+        string id = FeatureRef.IdOf(reference);
+        Func<bool>? isOn = id == "ltools.capslock" ? () => AppState.CapsLockModifier : null;
+        Func<string>? dynamicTitle = id switch
+        {
+            "ltools.record" => () => MacroRecorder.IsRecording
+                ? "■ 停止录制键鼠回放"
+                : "● 开始录制键鼠回放",
+            "ltools.guide" => () => GuideRecorder.IsRecording
+                ? "■ 停止录制操作指南"
+                : "● 开始录制操作指南",
+            _ => null,
+        };
+
+        Menu.Items.Add(NewItem(TrayMenuCatalog.FeatureTitle(reference),
+            () => RunReference(reference), isOn, null, dynamicTitle));
+    }
+
+    private void AddAction(string actionId)
+    {
+        if (ActionRegistry.FindById(actionId) == null) return;
+        Menu.Items.Add(NewItem(ActionRegistry.DisplayName(actionId), () => RunReference(actionId)));
+    }
+
+    private void AddCommand(string key)
+    {
+        var command = TrayMenuCatalog.FindCommand(key);
+        if (command == null) return;
+
+        switch (key)
+        {
+            case TrayMenuCatalog.Screenshot:
+                AddScreenshotSubmenu(command.Name);
+                break;
+
+            case TrayMenuCatalog.Running:
+                Menu.Items.Add(NewItem(command.Name + "…", () => Views.RunningActionsWindow.Toggle(),
+                    dynamicHeader: RunningTitle));
+                break;
+
+            case TrayMenuCatalog.CloseFloating:
+                Menu.Items.Add(NewItem(command.Name, FloatingManager.CloseAll));
+                break;
+
+            case TrayMenuCatalog.PauseTriggers:
+                Menu.Items.Add(NewItem(command.Name, _toggleTrigger,
+                    () => !TriggerService.EmergencyDisabled, PausedDotBrush, TriggerTitle));
+                break;
+
+            case TrayMenuCatalog.ToggleSuperPanel:
+                Menu.Items.Add(NewItem(command.Name, Settings.ToggleSuperPanel,
+                    () => AppState.IsSuperPanelEnabled));
+                break;
+        }
+    }
+
+    /// <summary>
+    /// 「截图」二级菜单：清单来自 <see cref="FeatureCatalog.CaptureMenuOrder"/>（与面板「内置功能」页
+    /// 同一份目录），别在这里另写一遍名字与顺序——否则托盘有、面板没有的问题还会再长出来。
+    /// </summary>
+    private void AddScreenshotSubmenu(string title)
+    {
+        var capture = MenuFx.Submenu(Menu, HeaderRow(title));
         foreach (string? id in FeatureCatalog.CaptureMenuOrder)
         {
             if (id == null)
@@ -69,62 +225,16 @@ internal sealed class TrayMenu
             }
 
             string reference = id;
-            string label = FeatureCatalog.Name(reference) + "…";
-            capture.Items.Add(NewItem(label, () => RunCaptureFeature(reference)));
+            capture.Items.Add(NewItem(FeatureCatalog.Name(reference) + "…",
+                () => RunReference(reference)));
         }
-
-        Menu.Items.Add(new Separator());
-        var macroItem = NewItem("开始 / 停止录制键鼠回放", () => MacroRecorder.Toggle());
-        _macroText = TextOf(macroItem);
-        Menu.Items.Add(macroItem);
-        Menu.Items.Add(NewItem("键鼠回放…", ConfigHelper.OpenMacros));
-
-        Menu.Items.Add(new Separator());
-        Menu.Items.Add(NewItem("启用 CapsLock 修饰键", Settings.ToggleCapsLockModifier,
-            () => AppState.CapsLockModifier));
-        Menu.Items.Add(NewItem("启用超级面板", Settings.ToggleSuperPanel,
-            () => AppState.IsSuperPanelEnabled));
-        // 和上面两个开关项同一套状态点列：运行中绿点、紧急禁用橙点（不再用暂停 / 播放字符图标，
-        // 那个字形在 Segoe UI 下会渲染成带方框的 emoji，和灰阶菜单、绿点列都不搭）。
-        var triggerItem = NewItem("暂停自动触发（紧急禁用）", toggleTrigger,
-            () => !TriggerService.EmergencyDisabled, PausedDotBrush);
-        _triggerText = TextOf(triggerItem);
-        Menu.Items.Add(triggerItem);
-
-        Menu.Items.Add(new Separator());
-        var runsItem = NewItem("运行中的动作…", () => Views.RunningActionsWindow.Toggle());
-        _runsText = TextOf(runsItem);
-        Menu.Items.Add(runsItem);
-
-        Menu.Items.Add(new Separator());
-        Menu.Items.Add(NewItem("关闭所有悬浮项", FloatingManager.CloseAll));
-        Menu.Items.Add(new Separator());
-        Menu.Items.Add(NewItem("退出 LTools", exit));
-
-        // 状态点每次打开菜单时刷新：状态可能经设置页或托盘切换，托盘菜单要跟随
-        Menu.Opened += (_, _) => Refresh();
     }
 
     /// <summary>刷新状态点 + 会变的标题（打开菜单时、点完开关项后调用）。</summary>
     internal void Refresh()
     {
         RefreshDots();
-        RefreshMacro();
-        RefreshTrigger();
-        RefreshRuns();
-    }
-
-    /// <summary>
-    /// 「运行中的动作…（N）」：N = 注册表里的运行数（含同一动作的多份）。
-    /// 菜单项始终可用——没有运行时也能打开，看空状态 / 运行历史。
-    /// 菜单打开时刷一次；托盘提示文字由 <see cref="TooltipText"/> 每 2 秒跟着看门狗刷。
-    /// </summary>
-    internal void RefreshRuns()
-    {
-        int normal = Features.Running.RunningActions.Count;
-        int residents = Features.Running.ResidentActions.Count;
-        int n = normal + residents;
-        _runsText.Text = n > 0 ? $"运行中的动作…（{n}）" : "运行中的动作…";
+        foreach (var (text, get) in _dynamicTitles) text.Text = get();
     }
 
     /// <summary>托盘图标的提示文字（有运行时就带上个数，照 Quicker 的托盘计数）。</summary>
@@ -140,41 +250,40 @@ internal sealed class TrayMenu
     }
 
     /// <summary>按各开关的当前状态刷新状态点。</summary>
-    internal void RefreshDots()
+    private void RefreshDots()
     {
         foreach (var (dot, isOn, off) in _dots)
             dot.Fill = isOn() ? EnabledDotBrush : (off ?? Brushes.Transparent);
     }
 
-    /// <summary>
-    /// 宏菜单标题跟随录制状态：录制中显示「■ 停止录制键鼠回放（热键）」，让托盘始终是一个可用的停止入口。
-    /// </summary>
-    internal void RefreshMacro() =>
-        _macroText.Text = MacroRecorder.IsRecording
-            ? $"■ 停止录制键鼠回放（{MacroSettings.RecordHotkeyDisplay}）"
-            : $"● 开始录制键鼠回放（{MacroSettings.RecordHotkeyDisplay}）";
+    private static string RunningTitle()
+    {
+        int n = Features.Running.RunningActions.Count + Features.Running.ResidentActions.Count;
+        return n > 0 ? $"运行中的动作…（{n}）" : "运行中的动作…";
+    }
 
-    /// <summary>「暂停自动触发」标题跟随紧急禁用状态（绿 / 橙点由状态点列表达）。</summary>
-    internal void RefreshTrigger() =>
-        _triggerText.Text = TriggerService.EmergencyDisabled
-            ? "恢复自动触发"
-            : "暂停自动触发（紧急禁用）";
+    private static string TriggerTitle() =>
+        TriggerService.EmergencyDisabled ? "恢复自动触发" : "暂停自动触发（紧急禁用）";
 
     /// <summary>
     /// 托盘菜单项：标题左侧统一留出状态点列（做法同系统菜单的勾选列，保证各行文字对齐）。
     /// <paramref name="isOn"/> 非空即开关项：启用 → 绿点（SuccessColor #16A34A），
     /// 禁用 → 有 <paramref name="offBrush"/> 就显示它（如紧急禁用的橙点），否则透明但不收列。
+    /// <paramref name="dynamicHeader"/> 非空时在 <see cref="Refresh"/> 里重算标题。
     /// </summary>
-    private MenuItem NewItem(string header, Action onClick, Func<bool>? isOn = null, Brush? offBrush = null)
+    private MenuItem NewItem(string header, Action onClick, Func<bool>? isOn = null,
+        Brush? offBrush = null, Func<string>? dynamicHeader = null)
     {
-        var headerRow = HeaderRow(header);
+        var headerRow = HeaderRow(dynamicHeader?.Invoke() ?? header);
         var dot = (Ellipse)headerRow.Children[0];
+        if (dynamicHeader != null)
+            _dynamicTitles.Add(((TextBlock)headerRow.Children[1], dynamicHeader));
 
         var mi = new MenuItem { Header = headerRow };
         mi.Click += (_, _) =>
         {
             onClick();
-            RefreshDots();
+            Refresh();
         };
         if (isOn != null)
             _dots.Add((dot, isOn, offBrush));
@@ -204,14 +313,11 @@ internal sealed class TrayMenu
         return row;
     }
 
-    /// <summary>标题行里的文字块（宏 / 自动触发两项的标题会变）。</summary>
-    private static TextBlock TextOf(MenuItem item) => (TextBlock)((StackPanel)item.Header).Children[1];
-
     /// <summary>
-    /// 托盘里点「截图」这类内置功能：把当前光标位置一起带进去（与悬浮工具条同一条路），
+    /// 托盘里点功能 / 动作：把当前光标位置一起带进去（与悬浮工具条同一条路），
     /// 覆盖层按这个点所在显示器决定落点。菜单关掉之后才跑，覆盖层不会跟菜单抢前台。
     /// </summary>
-    private static void RunCaptureFeature(string reference)
+    private static void RunReference(string reference)
     {
         int x = 0, y = 0;
         if (Native.Win32.GetCursorPos(out var point))

@@ -85,7 +85,7 @@
 | 文件 | 内容 | 写入口 |
 | --- | --- | --- |
 | `settings.json` | 全局行为、运行提示、动作运行档、录屏/截图默认值、共享、脚本解释器 | `SettingsStore` |
-| `ui.json` | 导航页、展开分组、最近使用、编辑器折叠、各类窗口偏好 | `UiStore` |
+| `ui.json` | 导航页、展开分组、最近使用、编辑器折叠、托盘菜单、各类窗口偏好 | `UiStore` |
 | `hotkeys.json` | 预设组 + 绑定 + 全局默认白/黑名单 | `HotkeyStore` |
 | `panel.json` | 场景 / 分组 / 磁贴 / 面板尺寸 / 上次页 | `PanelStore` |
 | `floating.json` | 悬浮偏好（悬浮项本身不落盘） | `FloatingStore` |

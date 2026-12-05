@@ -472,6 +472,13 @@ internal static partial class Program
             return _failed == 0 ? 0 : 1;
         }
 
+        if (_only == "trayui")
+        {
+            TrayUiSection();
+            Console.WriteLine(_failed == 0 ? "trayui-only：通过" : $"trayui-only：{_failed} 项失败");
+            return _failed == 0 ? 0 : 1;
+        }
+
         if (_only == "toolbarui")
         {
             ToolbarUiSection();
@@ -836,6 +843,9 @@ internal static partial class Program
 
         // ============ 托盘菜单：条目 / 顺序 / 「截图」二级菜单真鼠标悬停展开 ============
         TraySection();
+
+        // ============ 托盘菜单设置页：默认列表 / 绑定 / 上移删除写回 ui.json ============
+        TrayUiSection();
 
         // ============ 重新截图：只换底图（选区 / 标注 / 撤销栈不动，覆盖层不进截屏）============
         RecaptureSection();

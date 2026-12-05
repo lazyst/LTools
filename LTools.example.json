@@ -142,7 +142,7 @@
           "Groups": [
             {
               "Id": "01d7p9q2r4s6t8v0w2x4y6z8b3",
-              "Name": "未分组",
+              "Name": "开始",
               "Actions": [
                 "01arz3ndektsv4rrffq69g5fav",
                 "01b3k7m9p2q4r6s8t0v2w4x6y8"
@@ -195,6 +195,7 @@
     "RetentionDays": 14
   },
   "TrayDoubleClick": "settings",
+  "TrayMenu": null,
   "PythonInterpreter": "",
   "Record": {
     "SystemAudio": true,

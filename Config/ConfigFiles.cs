@@ -191,6 +191,12 @@ public sealed class UiStateFile
 
     /// <summary>截图 Pro 的选区设置：圆角 / 阴影 / 边框 / 比例锁 / 快速集（见 <c>Features/CapturePro/SelectionStore</c>）。</summary>
     public CaptureSelectionFile? CaptureSelection { get; set; }
+
+    /// <summary>
+    /// 托盘右键菜单（条目 / 顺序）；<c>null</c> = 全新安装，按 <c>TrayMenuCatalog.Defaults</c>。
+    /// 这是界面状态：丢了最多回到默认菜单，不影响功能。见 <c>docs/tray.md</c>。
+    /// </summary>
+    public TrayMenuFile? TrayMenu { get; set; }
 }
 
 /// <summary><c>configs/panel.json</c>：超级面板（开关 / 长按阈值 / 面板结构）。</summary>

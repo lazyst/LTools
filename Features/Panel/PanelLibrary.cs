@@ -149,7 +149,7 @@ internal static class PanelLibrary
     public static string NewGroupId() => IdFactory.NewId();
 
     /// <summary>创建一个空分组。</summary>
-    public static PanelGroupDto NewGroup(string name = "未分组") =>
+    public static PanelGroupDto NewGroup(string name = "开始") =>
         new() { Id = NewGroupId(), Name = name, Actions = new List<string>() };
 
     /// <summary>创建一个空场景。</summary>
@@ -327,7 +327,7 @@ internal static class PanelLibrary
             Id = NewSceneId(),
             Name = "默认",
             Icon = "app",
-            Groups = new List<PanelGroupDto> { new() { Id = NewGroupId(), Name = "未分组" } },
+            Groups = new List<PanelGroupDto> { new() { Id = NewGroupId(), Name = "开始" } },
         };
         panel.Global.Scenes.Add(scene);
         panel.Global.ActiveSceneId = scene.Id;
@@ -391,7 +391,7 @@ internal static class PanelLibrary
         foreach (var g in groups)
         {
             if (string.IsNullOrWhiteSpace(g.Id) || !seen.Add(g.Id)) g.Id = NewGroupId();
-            if (string.IsNullOrWhiteSpace(g.Name)) g.Name = "未分组";
+            if (string.IsNullOrWhiteSpace(g.Name)) g.Name = "开始";
             g.Actions ??= new List<string>();
 
             var unique = new List<string>(g.Actions.Count);

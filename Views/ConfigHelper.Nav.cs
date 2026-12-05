@@ -398,6 +398,7 @@ public partial class ConfigHelperWindow
         bool hotkeys = family == FamilyHotkeys;
 
         Page_General.Visibility = tag == "general" ? Visibility.Visible : Visibility.Collapsed;
+        Host_Tray.Visibility = tag == "tray" ? Visibility.Visible : Visibility.Collapsed;
         Page_Actions.Visibility = tag == "actions" ? Visibility.Visible : Visibility.Collapsed;
         Host_SubActions.Visibility = tag == "subactions" ? Visibility.Visible : Visibility.Collapsed;
         Host_Guides.Visibility = tag == "guides" ? Visibility.Visible : Visibility.Collapsed;
@@ -504,6 +505,7 @@ public partial class ConfigHelperWindow
         if (tag == "actions") PopulateActions();
         if (tag == "subactions") Page_SubActions.RefreshIfNeeded();
         if (tag == "guides") Page_Guides.Reload();
+        if (tag == "tray") Page_Tray.Reload();
         if (ai) Page_Ai.RefreshIfNeeded();
         if (hotkeys && page == "groups") Page_Hotkeys.RefreshIfNeeded();
         if (hotkeys && page == "macro") PopulateMacroHotkeys();

@@ -367,7 +367,7 @@ public sealed partial class StashPane : UserControl
             string groupId = group.Id;
             var item = new MenuItem
             {
-                Header = string.IsNullOrWhiteSpace(group.Name) ? "未分组" : group.Name,
+                Header = string.IsNullOrWhiteSpace(group.Name) ? "开始" : group.Name,
                 ToolTip = $"全局 · {scene.Name}",
             };
             item.Click += (_, _) => Dispatcher.InvokeAsync(() => AdoptToScene(draftId, groupId));

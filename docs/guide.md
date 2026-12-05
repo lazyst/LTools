@@ -5,6 +5,7 @@
 ## 1. 入口
 
 - 内置功能 `ltools.guide`：开始 / 结束（`GuideRecorder.Toggle`）。
+- 托盘右键菜单默认有「录制操作指南」（可在 设置 →「托盘菜单」里调整，见 [tray.md](tray.md)）。
 - 内置功能 `ltools.guides` 与一级导航 `guides`：打开设置里的「操作指南」库。
 - 停止热键：浮条按钮 + `Ctrl+Shift+F2`（吞掉那对键，不进步骤）。
 - 与键鼠回放录制互斥：两边 `Start` 互查；指南录制中 `MacroRecorder.HandleHotkey` 不认。

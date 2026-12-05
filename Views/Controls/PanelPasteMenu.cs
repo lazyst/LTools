@@ -89,7 +89,7 @@ internal static class PanelPasteMenu
     {
         var item = new MenuItem
         {
-            Header = string.IsNullOrWhiteSpace(group.Name) ? "未分组" : group.Name,
+            Header = string.IsNullOrWhiteSpace(group.Name) ? "开始" : group.Name,
             ToolTip = $"{sceneName} · {group.Name}",
         };
         item.Click += (_, _) => paste(group, -1);

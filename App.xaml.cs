@@ -205,6 +205,8 @@ public partial class App : Application
 
         AppState.ApplySettings(cfg);
         ConfigStore.Initialize(cfgPath);
+        // 托盘在配置加载前就建好了（要尽早出图标）：动作清单这时才就绪，重解析一次菜单里的动作引用。
+        _trayMenu?.Reload();
         // 进程拆分的过渡期：提权进程起链路服务端（令牌写 state/worker.token），
         // 普通权限宿主（UiHost.exe）连上来读面板 / 提交写操作。
         LinkWorker.Start();
@@ -330,7 +332,7 @@ public partial class App : Application
     private void ToggleTriggerEmergency()
     {
         TriggerService.SetEmergencyDisabled(!TriggerService.EmergencyDisabled);
-        _trayMenu?.RefreshTrigger();
+        _trayMenu?.Refresh();
     }
 
     /// <summary>
@@ -415,6 +417,7 @@ public partial class App : Application
         ForegroundAppCache.Stop();
         TriggerService.Stop();
         HookDispatcher.Stop();   // 卸载排在钩子线程自己的泵里，UI 线程不等它
+        _trayMenu?.Dispose();
         _tray?.Dispose();
         _singleInstanceMutex?.ReleaseMutex();
         Shutdown();

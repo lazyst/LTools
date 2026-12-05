@@ -151,6 +151,7 @@ internal static class ConfigBundle
         cfg.CaptureLastTool = ui.CaptureLastTool;
         cfg.CaptureStyles = ui.CaptureStyles ?? new();
         cfg.CaptureSelection = ui.CaptureSelection ?? new();
+        cfg.TrayMenu = ui.TrayMenu;
 
         bool hasStore = ActionStore.HasStore(anchorPath);
         if (hasStore)
@@ -512,6 +513,7 @@ internal static class ConfigBundle
         CaptureLastTool = cfg.CaptureLastTool,
         CaptureStyles = cfg.CaptureStyles ?? new(),
         CaptureSelection = cfg.CaptureSelection ?? new(),
+        TrayMenu = cfg.TrayMenu,
     };
 
     internal static HotkeyFile ToHotkeys(AppConfig cfg) => cfg.Hotkeys ?? new HotkeyFile();

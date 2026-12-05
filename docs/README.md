@@ -27,6 +27,7 @@
 | 自动触发：事件源、Cron、安全 | [triggers.md](triggers.md) |
 | 浏览器自动化（扩展 / Native Host / 动作单元） | [browser.md](browser.md) |
 | 内置功能目录（面板 / 快捷键 / 悬浮的入口） | [builtin.md](builtin.md) |
+| 托盘右键菜单（可自定义） | [tray.md](tray.md) |
 | 超级面板、场景、暂存区、复制粘贴、简单动作 | [panel.md](panel.md) |
 | 桌面悬浮 | [floating.md](floating.md) |
 | 截图 Pro：覆盖层、标注、结果窗、采集历史 | [capture.md](capture.md) |

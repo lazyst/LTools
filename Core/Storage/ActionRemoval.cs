@@ -19,9 +19,9 @@ namespace LTools.Core.Storage;
 /// </para>
 /// <list type="number">
 /// <item>内存清单（<see cref="ActionLibrary.Remove"/>）；</item>
-/// <item>快捷键绑定 + 面板磁贴 + 自动触发规则（<see cref="HotkeyStore"/> /
-///       <see cref="PanelLibrary.RemoveActionReferences"/> / <see cref="TriggerStore"/>，
-///       只写 <c>hotkeys.json</c> / <c>panel.json</c> / <c>triggers.json</c>）；</item>
+/// <item>快捷键绑定 + 面板磁贴 + 自动触发规则 + 托盘菜单（<see cref="HotkeyStore"/> /
+///       <see cref="PanelLibrary.RemoveActionReferences"/> / <see cref="TriggerStore"/> /
+///       <see cref="UiStore"/>，只写 <c>hotkeys.json</c> / <c>panel.json</c> / <c>triggers.json</c> / <c>ui.json</c>）；</item>
 /// <item>动作目录（<see cref="ConfigStore.Save"/>，写 <c>actions/</c>）；</item>
 /// <item>模板图与悬浮项按引用回收（动作目录已经不在，回收不会误伤别的动作）。</item>
 /// </list>
@@ -38,7 +38,7 @@ internal static class ActionRemoval
         string name = ActionRegistry.DisplayName(id);
         string refs = PanelLibrary.DescribeReferences(id);
         return $"确定删除「{name}」吗？\n\n面板引用：{refs}\n" +
-               "删除会一并清掉面板磁贴、快捷键绑定、触发规则与悬浮项，并回收不再被引用的模板图。";
+               "删除会一并清掉面板磁贴、快捷键绑定、触发规则、托盘菜单与悬浮项，并回收不再被引用的模板图。";
     }
 
     /// <summary>删除动作；返回是否确实存在。顺序见类型注释。</summary>
@@ -52,6 +52,7 @@ internal static class ActionRemoval
         HotkeyStore.Modify(path, file => RemoveFromHotkeys(file, id));
         SuperPanel.RemoveActionReferences(id);
         TriggerStore.Modify(path, file => RemoveFromTriggers(file, id));
+        UiStore.Modify(path, file => RemoveFromTrayMenu(file, id));
 
         ConfigStore.Save();                               // 先落「动作没了」，再做回收
 
@@ -77,6 +78,14 @@ internal static class ActionRemoval
     internal static void RemoveFromTriggers(TriggersFile file, string actionId)
     {
         file.Rules.RemoveAll(r => string.Equals(r.ActionRef, actionId, StringComparison.Ordinal));
+    }
+
+    /// <summary>把引用该动作的条目从托盘菜单里去掉（只动 <see cref="TrayMenuKinds.Action"/>，功能引用不碰）。</summary>
+    internal static void RemoveFromTrayMenu(UiStateFile file, string actionId)
+    {
+        file.TrayMenu?.Items?.RemoveAll(item =>
+            string.Equals(item.Kind, TrayMenuKinds.Action, StringComparison.Ordinal)
+            && string.Equals(item.Ref, actionId, StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -132,6 +141,19 @@ internal static class ActionRemoval
                     !string.IsNullOrWhiteSpace(r.ActionRef) && !BindingRef.IsLive(r.ActionRef, live)));
                 repaired = true;
                 AppLog.Info("ActionRemoval", "已清掉自动触发里指向不存在动作的规则");
+            }
+
+            // 托盘菜单同理：只清 Kind=action 的悬空引用；功能 / 命令 / 分隔线不碰。
+            bool trayChanged = cfg.TrayMenu?.Items?.Any(item =>
+                string.Equals(item.Kind, TrayMenuKinds.Action, StringComparison.Ordinal)
+                && !live.Contains(item.Ref)) == true;
+            if (trayChanged)
+            {
+                UiStore.Modify(path, file => file.TrayMenu?.Items?.RemoveAll(item =>
+                    string.Equals(item.Kind, TrayMenuKinds.Action, StringComparison.Ordinal)
+                    && !live.Contains(item.Ref)));
+                repaired = true;
+                AppLog.Info("ActionRemoval", "已清掉托盘菜单里指向不存在动作的条目");
             }
 
             return repaired;

@@ -13,6 +13,7 @@
 | 拼图 | `ltools.collage` | ✓ | ✓ | ✓ |
 
 - 托盘菜单由 `FeatureCatalog.CaptureMenuOrder` 生成，面板「内置功能」页由 `FeaturesPageSections` 生成；
+  「截图」子菜单在托盘菜单里是一个可移动 / 可删除的整体项（见 [tray.md](tray.md)）；
   新增入口只改这两处，别在 `TrayMenu` 或页面里再写一遍名字。
 - 打开窗口一律走 `CaptureWindows.Open`（宿主里直接开、提权进程过链路），见 `docs/architecture.md`。
 - 术语只认 `CONTEXT.md`：**拼图**（不是「图像拼接」）、**切图**、**图片编辑**。
