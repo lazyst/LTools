@@ -204,7 +204,7 @@
                     <Grid Grid.Row="1">
                         <!-- 正文是 Markdown 源码：TextBox 不能局部着色，换 AvalonEdit（逐 token 高亮 + 虚拟化）。 -->
                         <avalonedit:TextEditor x:Name="BodyBox"
-                                               WordWrap="True" ShowLineNumbers="False"
+                                               WordWrap="True" ShowLineNumbers="True"
                                                HorizontalScrollBarVisibility="Disabled"
                                                VerticalScrollBarVisibility="Auto"
                                                Background="Transparent" Foreground="{StaticResource TextBrush}"

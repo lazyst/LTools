@@ -93,6 +93,7 @@ internal static class Program
 
         Check(body.GetType() == editorType, "正文是 AvalonEdit TextEditor（不再是 TextBox）");
         Check(Prop(body, "WordWrap") is true, "长行仍然自动折行（WordWrap=True，和原来的 TextBox 一致）");
+        Check(Prop(body, "ShowLineNumbers") is true, "正文显示行号");
         var menu = Prop(body, "ContextMenu") as System.Windows.Controls.ContextMenu;
         var menuItems = menu?.Items.OfType<System.Windows.Controls.MenuItem>().ToList() ?? new();
         Check(menuItems.Count == 6, "正文有右键菜单（撤销/重做/剪切/复制/粘贴/全选，实际 " + menuItems.Count + " 项）");

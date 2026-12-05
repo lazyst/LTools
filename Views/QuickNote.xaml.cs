@@ -356,6 +356,7 @@ public partial class QuickNoteWindow : Window
         BodyBox.TextArea.SelectionForeground = (Brush)FindResource("TextBrush");
         BodyBox.TextArea.SelectionBorder = null;
         BodyBox.TextArea.Caret.CaretBrush = (Brush)FindResource("TextBrush");
+        BodyBox.LineNumbersForeground = (Brush)FindResource("HintTextBrush");
         BodyBox.SyntaxHighlighting = MarkdownHighlighting.Create(this);
     }
 
