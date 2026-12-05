@@ -131,9 +131,10 @@ internal static class ActionWrites
         if (!AppRole.IsUiHost)
         {
             ActionDto dto;
+            IReadOnlyList<string> createdSubActions;
             try
             {
-                dto = BackupService.ImportAction(srcPath);
+                dto = BackupService.ImportAction(srcPath, out createdSubActions);
             }
             catch (Exception ex)
             {
@@ -143,6 +144,7 @@ internal static class ActionWrites
 
             if (!ConfigStore.AddAction(dto))
             {
+                BackupService.RollbackImportedSubActions(createdSubActions);
                 error = "动作名不能为空";
                 return null;
             }

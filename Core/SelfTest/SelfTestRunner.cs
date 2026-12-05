@@ -52,6 +52,7 @@ internal static class SelfTestRunner
         CSharpSuite.Register(cases);
         AssemblySuite.Register(cases);
         ChainSuite.Register(cases);
+        SubActionSuite.Register(cases);
         S2Suite.Register(cases);
         S3ASuite.Register(cases);
         S3BSuite.Register(cases);

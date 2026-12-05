@@ -39,6 +39,7 @@
 | 位置 | 内容 | 回收 |
 | --- | --- | --- |
 | `actions/<id>/files/` | 动作独占的模板图、脚本、数据、生成 DLL | 随动作删除 / 备份 |
+| `subactions/<id>/files/` | 公共子动作独占的素材（完整组件） | 随子动作删除 / 完整备份 |
 | `resources/images/` | 程序生成的共享图 | `ImageLibrary.CollectGarbage` |
 | `resources/user/` | 用户素材 | 永不自删 |
 | `cache/screenshots/` | 「截图」步骤运行期输出 | 下次运行 / 启动清空 |
@@ -47,7 +48,8 @@
 | `browser/` | 扩展副本 / Native Host manifest / 发现文件 / 网页临时产物 | 可整体删除，安装器 / 扩展重连时重建；不进备份 |
 
 - 运行时资源根：正式运行与编辑器都传 `ActionStore.ResourceRootFor(id)`（= 该动作 `files/`）；
-  草稿传 `staging/<id>/files`。图片可写 `files/x.png` 或裸文件名。
+  草稿传 `staging/<id>/files`；公共子动作进入自己的 `subactions/<id>/files/` 并在返回时恢复调用方。
+  图片可写 `files/x.png` 或裸文件名，文件类单元可用保留变量 `__files` 拼绝对路径。
 - 引用从动作体（`ActionDto.Program`）与全局子动作里扫（`ProgramWalker`）；
   新增「会引用文件」的参数时，要在 `ImageLibrary` 里按参数名接上（键鼠回放数据内联在步骤里，不参与回收）。
 - 动作目录里的孤儿图由 `OrphanFiles.Collect` 移进 `trash/<时间戳>/orphans/<id>/`（只搬不删）；
@@ -64,14 +66,21 @@
 - 永不进包：`cache/` `ai/` `logs/` `trash/` `browser/`（扩展副本 / Native Host manifest / 发现文件 / 临时产物，可随时重建）。
 - 导入按 `includes` 整体替换（不是只替换勾选项）；导出先写 `.part-*` 再替换，失败不留半个 zip。
 - 格式标识：完整备份 `.ltbak`（`ltools-backup`）；单动作 `.ltact`（`ltools-action`）=
-  `manifest.json` + `action.json` + `files/`。单动作包用 `InspectAction` 预检、`ImportAction` 换新 Id +
-  避重名导入；完整备份的 `Inspect` 会拒绝 `.ltact`。
+  `manifest.json` + `action.json` + `files/` + 可选 `subactions/<key>/subaction.json + files/`。
+  单动作包 v2 起带 `dependencies`，导出时收集 `sub.run` / `tickAction` / `ui.xaml` 的 `sub:` 闭包；
+  动态引用（变量）拒绝导出。导入按「与 id 无关」的导入哈希（`SubActionStore.ImportHash`：引用递归
+  代入、成环处固定标记）复用或新建依赖，依赖环重复导入也能复用；建立 oldId → newId 映射后改写引用，
+  失败回滚本次新建的子动作。单动作包用 `InspectAction` 预检、`ImportAction` 换新 Id + 避重名导入；
+  v1 单动作包按「不做向后兼容」拒绝；完整备份的 `Inspect` 会拒绝 `.ltact`。
 - 新增要备份的目录：在 `BackupDomain` 表加一行，别散写判断。
 
 ## 6. 子动作
 
-`subactions/<id>.json`，一个子动作一个文件；写 `.tmp` 再替换，坏文件改名 `*.json.bad-<时间戳>`（留 3 份）。
+`subactions/<id>.json` + `subactions/<id>/files/`，一个子动作一个定义文件；写 `.tmp` 再替换，
+坏文件改名 `*.json.bad-<时间戳>`（留 3 份）。素材用临时目录整体换入，失败恢复旧目录。
 `SubActionStore.Load` 是唯一解析入口；本类之外改了目录要 `Invalidate()`。
+`Revision(id)` 算「定义 + files/」的内容哈希；覆盖采纳用它做 CAS。导入去重用
+`ImportHash`（跟进依赖、与 id 无关），别拿 `Revision` 去重。
 落盘归宿主（`SubActionBridge`），读各读各的。
 
 动作内子动作不在这里：它们存在 `actions/<id>/action.json` 的 `subActions[]` 里，

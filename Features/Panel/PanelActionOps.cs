@@ -338,18 +338,29 @@ internal static class PanelActionOps
         {
             BackupService.ActionImportPreview one = previews[0].Preview;
             message = $"动作「{one.Name}」\n"
-                      + $"素材 {one.FileCount} 个，共 {CaptureCatalog.FormatBytes(one.SizeBytes)}";
-            if (one.ExecutableCount > 0)
-                message += $"\n其中 {one.ExecutableCount} 个可执行文件（脚本 / DLL），动作运行时会用到它们。";
+                      + $"素材 {one.FileCount + one.DependencyFileCount} 个，共 {CaptureCatalog.FormatBytes(one.SizeBytes)}";
+            int executables = one.ExecutableCount + one.DependencyExecutableCount;
+            if (executables > 0)
+                message += $"\n其中 {executables} 个可执行文件（脚本 / DLL），动作运行时会用到它们。";
+            if (one.Dependencies.Count > 0)
+            {
+                int reused = one.Dependencies.Count(d => d.Reused);
+                message += $"\n公共子动作依赖 {one.Dependencies.Count} 个" +
+                           (reused > 0 ? $"（{reused} 个目标机已有同内容，会复用）" : "") +
+                           "：" + string.Join("、", one.Dependencies.Select(d => $"「{d.Name}」"));
+            }
         }
         else
         {
-            int files = previews.Sum(p => p.Preview.FileCount);
-            int executables = previews.Sum(p => p.Preview.ExecutableCount);
+            int files = previews.Sum(p => p.Preview.FileCount + p.Preview.DependencyFileCount);
+            int executables = previews.Sum(p => p.Preview.ExecutableCount + p.Preview.DependencyExecutableCount);
+            int dependencies = previews.Sum(p => p.Preview.Dependencies.Count);
             long size = previews.Sum(p => p.Preview.SizeBytes);
             message = $"导入 {previews.Count} 个动作："
                       + string.Join("、", previews.Select(p => $"「{p.Preview.Name}」"))
                       + $"\n素材 {files} 个，共 {CaptureCatalog.FormatBytes(size)}";
+            if (dependencies > 0)
+                message += $"\n公共子动作依赖 {dependencies} 个（目标机已有同内容的会复用）。";
             if (executables > 0)
                 message += $"\n其中 {executables} 个可执行文件（脚本 / DLL），动作运行时会用到它们。";
         }
@@ -459,6 +470,20 @@ internal static class PanelActionOps
             return false;
         }
 
+        string? sourceFiles = SubActionStore.ResourceRootFor(def.Id);
+        if (!string.IsNullOrWhiteSpace(sourceFiles) && Directory.Exists(sourceFiles))
+        {
+            try
+            {
+                ActionStore.CopyFilesFrom(ConfigStore.ConfigPath, saved.Id, sourceFiles);
+            }
+            catch (Exception ex)
+            {
+                ConfirmDialog.Info(owner, "另存为动作",
+                    "动作已经保存，但子动作素材复制失败：\n" + ex.Message);
+            }
+        }
+
         return true;
     }
 
@@ -483,11 +508,13 @@ internal static class PanelActionOps
         var def = SubActionTransfer.FromAction(action, SubActionStore.NewId());
         var dlg = ActionEditorWindow.ForSubAction("动作另存为子动作", def);
         dlg.Owner = owner;
+        // 编辑期间先用来源动作的素材做预览 / 校验；确定后整体复制进新子动作。
+        dlg.ResourceRoot = ActionStore.ResourceRootFor(action.Id);
         if (dlg.ShowDialog() != true || dlg.SubResult == null) return false;
 
         try
         {
-            SubActionStore.Save(dlg.SubResult, createNew: true);
+            SubActionStore.Save(dlg.SubResult, createNew: true, ActionStore.ResourceRootFor(action.Id));
         }
         catch (ActionException ex)
         {

@@ -11,6 +11,7 @@ using LTools.Core.Ai;
 using LTools.Core.Storage;
 using LTools.Features;
 using LTools.Features.CapturePro;
+using LTools.Features.UserUi;
 
 namespace LTools.Core;
 
@@ -41,6 +42,9 @@ internal static class BackupService
     private const string ActionFormatId = "ltools-action";
     private const int FormatVersion = 1;
 
+    /// <summary>单动作包格式版本：v2 起带 <c>dependencies</c> 与 <c>subactions/</c>。</summary>
+    private const int ActionFormatVersion = 2;
+
     /// <summary>视为可执行 / 可被动作以管理员权限运行的扩展名。</summary>
     private static readonly HashSet<string> ExecExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -70,7 +74,25 @@ internal static class BackupService
         /// <summary>同上的动作名（导出时就近取，导入端不必再解析 action.json）。</summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? ActionName { get; set; }
+
+        /// <summary>单动作包里的公共子动作依赖（v2）；完整备份没有这一项。</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<ActionDependency>? Dependencies { get; set; }
     }
+
+    private sealed class ActionDependency
+    {
+        public string Key { get; set; } = "";
+        public string Id { get; set; } = "";
+        public string Name { get; set; } = "";
+        public string Revision { get; set; } = "";
+        public int InputCount { get; set; }
+        public int OutputCount { get; set; }
+        public int FileCount { get; set; }
+    }
+
+    /// <summary>解压后包里的一个公共子动作依赖：清单声明 + 定义 + 它的素材目录。</summary>
+    private sealed record PackagedDependency(ActionDependency Declared, SubActionDef Def, string FilesDir);
 
     /// <summary>
     /// 一个备份域 = 数据根下一个目录：manifest 键、zip 内目录名、源目录。
@@ -208,30 +230,147 @@ internal static class BackupService
         string json = ActionStore.ActionPath(cfgPath, actionId);
         if (!File.Exists(json)) throw new FileNotFoundException("动作不存在", json);
 
-        string name = "";
+        ActionDto? action = null;
         try
         {
-            var action = JsonSerializer.Deserialize<ActionDto>(File.ReadAllText(json, Encoding.UTF8), ConfigBundle.Options);
-            name = action?.Name ?? "";
+            action = JsonSerializer.Deserialize<ActionDto>(
+                File.ReadAllText(json, Encoding.UTF8), ConfigBundle.Options);
         }
         catch { /* 名字只用于 manifest 展示，读不出来不影响导出 */ }
+
+        string name = action?.Name ?? "";
+        var dependencies = CollectDependencies(action?.Program);
 
         var manifest = new Manifest
         {
             Format = ActionFormatId,
-            FormatVersion = FormatVersion,
+            FormatVersion = ActionFormatVersion,
             AppVersion = AppVersion,
             CreatedAt = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss"),
-            Includes = new List<string> { "action" },
+            Includes = dependencies.Count == 0
+                ? new List<string> { "action" }
+                : new List<string> { "action", "subactions" },
             ActionId = actionId,
             ActionName = name,
+            Dependencies = dependencies.Count == 0
+                ? null
+                : dependencies.Select((pair, index) => new ActionDependency
+                {
+                    Key = "d" + index,
+                    Id = pair.Id,
+                    Name = pair.Def.Name ?? pair.Id,
+                    Revision = SubActionStore.Revision(pair.Id) ?? "",
+                    InputCount = pair.Def.Variables.Count(v => v.Direction == VariableDirection.input),
+                    OutputCount = pair.Def.Variables.Count(v => v.Direction == VariableDirection.output),
+                    FileCount = SubActionStore.ListFiles(pair.Id).Count,
+                }).ToList(),
         };
+
         WriteZip(destPath, zip =>
         {
             AddFile(zip, json, "action.json");
             AddDir(zip, ActionStore.FilesDir(cfgPath, actionId), "files");
+
+            for (int i = 0; i < dependencies.Count; i++)
+            {
+                string key = "d" + i;
+                AddText(zip, $"subactions/{key}/subaction.json",
+                    JsonSerializer.Serialize(dependencies[i].Def, SubActionStore.JsonOptions));
+                AddDir(zip, SubActionStore.FilesDir(dependencies[i].Id), $"subactions/{key}/files");
+            }
+
             AddText(zip, "manifest.json", JsonSerializer.Serialize(manifest, ManifestOpt));
         });
+    }
+
+    /// <summary>
+    /// 收集动作依赖的公共子动作闭包（动作内子动作不算依赖）。动态引用无法重映射，直接拒绝导出。
+    /// </summary>
+    internal static List<(string Id, SubActionDef Def)> CollectDependencies(ActionProgram? program)
+    {
+        var found = new List<(string Id, SubActionDef Def)>();
+        if (program == null) return found;
+
+        var localIds = new HashSet<string>(
+            program.SubActions.Select(s => (s.Id ?? "").Trim()).Where(s => s.Length > 0),
+            StringComparer.OrdinalIgnoreCase);
+
+        EnsureStaticReferences(program);
+
+        var queued = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var pending = new List<string>();
+        void Enqueue(IEnumerable<(string Id, string Where)> references)
+        {
+            foreach (var (id, _) in references)
+                if (!localIds.Contains(id) && queued.Add(id))
+                    pending.Add(id);
+        }
+
+        Enqueue(SubActionRefs.Of(program));
+
+        for (int i = 0; i < pending.Count; i++)
+        {
+            string id = pending[i];
+            SubActionDef def = SubActionStore.Load(id)
+                ?? throw new InvalidDataException(
+                    $"动作依赖的公共子动作不存在：{id}（先安装它，或把那段拆成动作内子动作）");
+
+            found.Add((id, def));
+            EnsureStaticReferences(def);
+            Enqueue(SubActionRefs.Of(def));
+        }
+
+        return found;
+    }
+
+    /// <summary>导出前确认所有子动作引用都是字面量：变量拼出来的无法确认依赖，也无法在导入时改 id。</summary>
+    private static void EnsureStaticReferences(ActionProgram program)
+    {
+        var steps = new List<(Step Step, string Path, string Label, int Depth)>();
+        ProgramWalker.CollectSteps(program.Steps, "/steps", "", 1, steps);
+        foreach (var (step, _, label, _) in steps) EnsureStaticStep(step, label);
+
+        foreach (SubActionDef local in program.SubActions)
+        {
+            steps.Clear();
+            ProgramWalker.CollectSteps(local.Steps, "/steps", $"子动作「{local.Name}」", 1, steps);
+            foreach (var (step, _, label, _) in steps) EnsureStaticStep(step, label);
+        }
+    }
+
+    private static void EnsureStaticReferences(SubActionDef def)
+    {
+        var steps = new List<(Step Step, string Path, string Label, int Depth)>();
+        ProgramWalker.CollectSteps(def.Steps, "/steps", "", 1, steps);
+        foreach (var (step, _, label, _) in steps) EnsureStaticStep(step, label);
+    }
+
+    private static void EnsureStaticStep(Step step, string label)
+    {
+        if (step.Unit.Equals("sub.run", StringComparison.OrdinalIgnoreCase))
+        {
+            if (step.In.ContainsKey("subAction") && ProgramWalker.LiteralText(step, "subAction") == null)
+                throw new InvalidDataException(
+                    $"「{label}」的 sub.run 子动作是变量，导出时无法确认依赖；请改成字面量 id 后再导出");
+        }
+
+        if (step.In.ContainsKey("tickAction") && ProgramWalker.LiteralText(step, "tickAction") == null)
+            throw new InvalidDataException(
+                $"「{label}」的定时子动作是变量，导出时无法确认依赖；请改成字面量后再导出");
+
+        if (!step.Unit.Equals("ui.xaml", StringComparison.OrdinalIgnoreCase)) return;
+        if (!step.In.TryGetValue("xaml", out StepArg? arg)) return;
+        if (arg.Kind != StepArgKind.literal)
+            throw new InvalidDataException(
+                $"「{label}」的 XAML 是变量，导出时无法确认里面的子动作引用；请改成字面量后再导出");
+
+        string xaml = arg.Literal.AsText();
+        foreach (string action in UiXamlLoader.ActionReferences(xaml))
+        {
+            if (action.Contains("${", StringComparison.Ordinal))
+                throw new InvalidDataException(
+                    $"「{label}」的 XAML 事件里有变量引用，导出时无法确认依赖；请改成字面量后再导出");
+        }
     }
 
     // ============ 单动作导入（.ltact）============
@@ -245,13 +384,34 @@ internal static class BackupService
         public int FileCount { get; init; }
         public int ExecutableCount { get; init; }
         public long SizeBytes { get; init; }
+
+        /// <summary>包里的公共子动作依赖（v2）。</summary>
+        public IReadOnlyList<ActionDependencyInfo> Dependencies { get; init; } = Array.Empty<ActionDependencyInfo>();
+
+        public int DependencyFileCount { get; init; }
+        public int DependencyExecutableCount { get; init; }
+    }
+
+    /// <summary>预检里的一个公共子动作依赖。</summary>
+    public sealed class ActionDependencyInfo
+    {
+        public string Name { get; init; } = "";
+        public int InputCount { get; init; }
+        public int OutputCount { get; init; }
+        public int FileCount { get; init; }
+
+        /// <summary>目标机已有同内容子动作，导入时直接复用，不会新建。</summary>
+        public bool Reused { get; init; }
     }
 
     /// <summary>解压并校验一个单动作包；不改动动作库。失败抛 <see cref="InvalidDataException"/>。</summary>
     public static ActionImportPreview InspectAction(string srcPath)
     {
         if (!File.Exists(srcPath)) throw new FileNotFoundException("动作文件不存在", srcPath);
-        string staging = Path.Combine(Path.GetTempPath(), "ltools-action-" + IdFactory.ShortId(4));
+
+        string parent = Path.Combine(AppPaths.CacheDir, "transfers");
+        Directory.CreateDirectory(parent);
+        string staging = Path.Combine(parent, "action-" + IdFactory.ShortId(4));
         try
         {
             // .NET 的 ExtractToDirectory 内置 zip-slip（路径越界）校验。
@@ -265,11 +425,11 @@ internal static class BackupService
                 ?? throw new InvalidDataException("动作清单解析失败");
             if (!string.Equals(manifest.Format, ActionFormatId, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("不是有效的 LTools 动作：格式标识不符");
-            if (manifest.FormatVersion != FormatVersion)
+            if (manifest.FormatVersion != ActionFormatVersion)
             {
-                throw new InvalidDataException(manifest.FormatVersion > FormatVersion
+                throw new InvalidDataException(manifest.FormatVersion > ActionFormatVersion
                     ? "动作文件来自更新版本，请升级 LTools 后再导入"
-                    : "动作文件格式版本过旧，无法导入");
+                    : "动作文件格式版本过旧（v1 不含公共子动作依赖），请用新版本重新导出");
             }
 
             string actionJson = Path.Combine(staging, "action.json");
@@ -300,6 +460,41 @@ internal static class BackupService
                 }
             }
 
+            List<PackagedDependency> packages = LoadPackages(staging);
+            var resolver = PackageResolver(packages);
+            Dictionary<string, SubActionDef> stored = StoredImportHashes();
+
+            var dependencies = new List<ActionDependencyInfo>();
+            int dependencyFiles = 0, dependencyExecutables = 0;
+
+            foreach (PackagedDependency package in packages)
+            {
+                int depFileCount = 0, depExecutables = 0;
+                if (Directory.Exists(package.FilesDir))
+                {
+                    foreach (string file in Directory.EnumerateFiles(
+                                 package.FilesDir, "*", SearchOption.AllDirectories))
+                    {
+                        depFileCount++;
+                        if (ExecExtensions.Contains(Path.GetExtension(file))) depExecutables++;
+                    }
+                }
+
+                string hash = SubActionStore.ImportHash(package.Def, package.FilesDir, resolver);
+                dependencies.Add(new ActionDependencyInfo
+                {
+                    Name = string.IsNullOrWhiteSpace(package.Def.Name)
+                        ? package.Declared.Id
+                        : package.Def.Name,
+                    InputCount = package.Def.Variables.Count(v => v.Direction == VariableDirection.input),
+                    OutputCount = package.Def.Variables.Count(v => v.Direction == VariableDirection.output),
+                    FileCount = depFileCount,
+                    Reused = stored.ContainsKey(hash),
+                });
+                dependencyFiles += depFileCount;
+                dependencyExecutables += depExecutables;
+            }
+
             return new ActionImportPreview
             {
                 StagingDir = staging,
@@ -308,6 +503,9 @@ internal static class BackupService
                 FileCount = files,
                 ExecutableCount = executables,
                 SizeBytes = DirSize(staging),
+                Dependencies = dependencies,
+                DependencyFileCount = dependencyFiles,
+                DependencyExecutableCount = dependencyExecutables,
             };
         }
         catch
@@ -317,12 +515,27 @@ internal static class BackupService
         }
     }
 
+    private static bool IsSafePackageKey(string? key)
+    {
+        key = (key ?? "").Trim();
+        if (key.Length == 0 || key.Length > 40) return false;
+        return key.All(c => char.IsLetterOrDigit(c) || c is '_' or '-');
+    }
+
     /// <summary>
     /// 把预检解压出来的动作搬进动作库：换新 Id / 名字，<c>files/</c> 一起复制。
     /// </summary>
     /// <remarks>只写文件，不登记、不落盘；调用方随后走 <see cref="ConfigStore.AddAction"/> + <c>Save</c>。</remarks>
     public static ActionDto ImportActionAt(string anchorPath, ActionImportPreview preview,
-        string actionId, string name)
+        string actionId, string name) =>
+        ImportActionAt(anchorPath, preview, actionId, name, out _);
+
+    /// <summary>
+    /// 同 <see cref="ImportActionAt(string, ActionImportPreview, string, string)"/>，
+    /// 额外返回本次新建的公共子动作 Id（调用方 AddAction 失败时据此回滚）。
+    /// </summary>
+    public static ActionDto ImportActionAt(string anchorPath, ActionImportPreview preview,
+        string actionId, string name, out IReadOnlyList<string> createdSubActionIds)
     {
         if (preview == null) throw new ArgumentNullException(nameof(preview));
         if (!ActionStore.IsSafeId(actionId))
@@ -335,26 +548,247 @@ internal static class BackupService
                             File.ReadAllText(actionJson, Encoding.UTF8), ConfigBundle.Options)
                         ?? throw new InvalidDataException("action.json 是空的");
 
-        dto.Id = actionId;
-        dto.Name = name.Trim();
-        dto.Icon = string.IsNullOrWhiteSpace(dto.Icon) ? IconCatalog.Default : dto.Icon;
-        if (dto.Program != null)
+        var created = new List<string>();
+        try
         {
-            dto.Program.Id = actionId;
-            dto.Program.Name = dto.Name;
-            dto.Program.Icon = dto.Icon;
+            var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            ImportDependencies(preview.StagingDir, map, created);
+
+            // 先改导入的子动作之间的引用，再改动作；复用的子动作已经是目标机现状，不动。
+            foreach (string id in created)
+            {
+                SubActionDef def = SubActionStore.Load(id)
+                    ?? throw new InvalidDataException($"刚导入的子动作读不出来：{id}");
+                if (SubActionRefRewriter.Apply(def, map) > 0) SubActionStore.Save(def);
+                VerifyRefs(def);
+            }
+
+            var localIds = new HashSet<string>(
+                dto.Program?.SubActions.Select(s => (s.Id ?? "").Trim()).Where(s => s.Length > 0)
+                ?? Enumerable.Empty<string>(),
+                StringComparer.OrdinalIgnoreCase);
+
+            if (dto.Program != null)
+            {
+                SubActionRefRewriter.Apply(dto.Program, map, localIds);
+                VerifyRefs(dto.Program, localIds);
+            }
+
+            dto.Id = actionId;
+            dto.Name = name.Trim();
+            dto.Icon = string.IsNullOrWhiteSpace(dto.Icon) ? IconCatalog.Default : dto.Icon;
+            if (dto.Program != null)
+            {
+                dto.Program.Id = actionId;
+                dto.Program.Name = dto.Name;
+                dto.Program.Icon = dto.Icon;
+            }
+
+            // files/ 可能不存在（纯动作没有素材）；CopyFilesFrom 自带跨动作硬链接去重。
+            string filesDir = Path.Combine(preview.StagingDir, "files");
+            if (Directory.Exists(filesDir))
+                ActionStore.CopyFilesFrom(anchorPath, actionId, filesDir);
+
+            createdSubActionIds = created;
+            return dto;
+        }
+        catch
+        {
+            RollbackImportedSubActions(created);
+            throw;
+        }
+    }
+
+    /// <summary>解析包里的公共子动作依赖：校验 key / id / 定义，读素材目录路径。</summary>
+    private static List<PackagedDependency> LoadPackages(string staging)
+    {
+        string manifestPath = Path.Combine(staging, "manifest.json");
+        var manifest = JsonSerializer.Deserialize<Manifest>(
+            File.ReadAllText(manifestPath, Encoding.UTF8), ManifestOpt)
+            ?? throw new InvalidDataException("动作清单解析失败");
+
+        var packages = new List<PackagedDependency>();
+        var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (ActionDependency declared in manifest.Dependencies ?? new List<ActionDependency>())
+        {
+            if (!IsSafePackageKey(declared.Key) || !seenKeys.Add(declared.Key))
+                throw new InvalidDataException("动作包里的依赖 key 不合法或重复：" + declared.Key);
+            if (string.IsNullOrWhiteSpace(declared.Id) || !seenIds.Add(declared.Id))
+                throw new InvalidDataException("动作包里的依赖 id 不合法或重复：" + declared.Id);
+
+            string dir = Path.Combine(staging, "subactions", declared.Key);
+            string json = Path.Combine(dir, "subaction.json");
+            if (!File.Exists(json))
+                throw new InvalidDataException($"动作包缺少依赖文件：subactions/{declared.Key}/subaction.json");
+
+            SubActionDef def;
+            try
+            {
+                def = JsonSerializer.Deserialize<SubActionDef>(
+                          File.ReadAllText(json, Encoding.UTF8), SubActionStore.JsonOptions)
+                      ?? throw new InvalidDataException("subaction.json 是空的");
+            }
+            catch (JsonException ex)
+            {
+                throw new InvalidDataException(
+                    $"依赖 {declared.Key} 的定义解析失败：{ex.Message}", ex);
+            }
+
+            packages.Add(new PackagedDependency(declared, def, Path.Combine(dir, "files")));
         }
 
-        // files/ 可能不存在（纯动作没有素材）；CopyFilesFrom 自带跨动作硬链接去重。
-        string filesDir = Path.Combine(preview.StagingDir, "files");
-        if (Directory.Exists(filesDir))
-            ActionStore.CopyFilesFrom(anchorPath, actionId, filesDir);
+        return packages;
+    }
 
-        return dto;
+    /// <summary>包内 id 先在包里找，包外的落回本机子动作库；给导入哈希解析依赖用。</summary>
+    private static Func<string, (SubActionDef Def, string? FilesDir)?> PackageResolver(
+        List<PackagedDependency> packages)
+    {
+        var byOldId = new Dictionary<string, PackagedDependency>(StringComparer.OrdinalIgnoreCase);
+        foreach (PackagedDependency package in packages) byOldId[package.Declared.Id] = package;
+
+        return id =>
+        {
+            if (byOldId.TryGetValue(id, out PackagedDependency? local))
+                return (local.Def, local.FilesDir);
+
+            SubActionDef? stored = SubActionStore.Load(id);
+            return stored == null ? null : (stored, SubActionStore.FilesDir(id));
+        };
+    }
+
+    /// <summary>本机现有子动作按导入哈希建索引（一次算完，整包判断复用）。</summary>
+    private static Dictionary<string, SubActionDef> StoredImportHashes()
+    {
+        var index = new Dictionary<string, SubActionDef>(StringComparer.OrdinalIgnoreCase);
+        var resolve = StoreResolver();
+        foreach (SubActionDef stored in SubActionStore.LoadAll())
+        {
+            try
+            {
+                index.TryAdd(
+                    SubActionStore.ImportHash(stored, SubActionStore.FilesDir(stored.Id), resolve),
+                    stored);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("Import", $"计算子动作 {stored.Id} 的导入哈希失败：{ex.Message}");
+            }
+        }
+
+        return index;
+    }
+
+    private static Func<string, (SubActionDef Def, string? FilesDir)?> StoreResolver() => id =>
+    {
+        SubActionDef? stored = SubActionStore.Load(id);
+        return stored == null ? null : (stored, SubActionStore.FilesDir(id));
+    };
+
+    private static void ImportDependencies(string staging, Dictionary<string, string> map,
+        List<string> created)
+    {
+        List<PackagedDependency> packages = LoadPackages(staging);
+        if (packages.Count == 0) return;
+
+        var resolver = PackageResolver(packages);
+        Dictionary<string, SubActionDef> stored = StoredImportHashes();
+
+        // 导入哈希与 id 无关：整包一次判断复用，环里的成员也能对上，不依赖拓扑顺序。
+        foreach (PackagedDependency package in packages)
+        {
+            string hash = SubActionStore.ImportHash(package.Def, package.FilesDir, resolver);
+            if (stored.TryGetValue(hash, out SubActionDef? existing))
+                map[package.Declared.Id] = existing.Id;
+        }
+
+        // 剩下的是要新建的：先分配新 id，引用才能一次改到位。
+        var pending = packages.Where(p => !map.ContainsKey(p.Declared.Id)).ToList();
+        foreach (PackagedDependency package in pending)
+        {
+            string newId = SubActionStore.NewId();
+            map[package.Declared.Id] = newId;
+            created.Add(newId);
+        }
+
+        // 被调用方先落盘、调用方后落盘；环里的成员互指也能各自拿到最终 id。
+        var names = new HashSet<string>(
+            SubActionStore.LoadAll().Select(d => d.Name), StringComparer.OrdinalIgnoreCase);
+        foreach (int index in DependencyOrder(pending))
+        {
+            PackagedDependency package = pending[index];
+            SubActionDef def = package.Def.Clone();
+            def.Id = map[package.Declared.Id];
+            def.Name = CopyNaming.Unique(
+                string.IsNullOrWhiteSpace(def.Name) ? package.Declared.Id : def.Name, names);
+            names.Add(def.Name);
+
+            SubActionRefRewriter.Apply(def, map);
+            SubActionStore.Save(def, createNew: true, sourceFilesDir: package.FilesDir);
+        }
+    }
+
+    private static List<int> DependencyOrder(List<PackagedDependency> packages)
+    {
+        var byOldId = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < packages.Count; i++) byOldId[packages[i].Declared.Id] = i;
+
+        var order = new List<int>();
+        var state = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+        void Visit(int index)
+        {
+            string oldId = packages[index].Declared.Id;
+            if (state.TryGetValue(oldId, out int mark) && mark != 0) return;
+
+            state[oldId] = 1;
+            foreach (var (target, _) in SubActionRefs.Of(packages[index].Def))
+            {
+                if (string.Equals(target, oldId, StringComparison.OrdinalIgnoreCase)) continue;
+                if (byOldId.TryGetValue(target, out int child)) Visit(child);
+            }
+            state[oldId] = 2;
+            order.Add(index);
+        }
+
+        for (int i = 0; i < packages.Count; i++) Visit(i);
+        return order;
+    }
+
+    private static void VerifyRefs(ActionProgram program, ISet<string>? localIds)
+    {
+        foreach (var (id, where) in SubActionRefs.Of(program))
+        {
+            if (localIds != null && localIds.Contains(id)) continue;
+            if (SubActionStore.Load(id) == null)
+                throw new InvalidDataException($"动作包导入后仍找不到子动作：{id}（{where}）");
+        }
+    }
+
+    private static void VerifyRefs(SubActionDef def)
+    {
+        foreach (var (id, where) in SubActionRefs.Of(def))
+            if (SubActionStore.Load(id) == null)
+                throw new InvalidDataException($"动作包导入后仍找不到子动作：{id}（{where}）");
+    }
+
+    /// <summary>回滚本次导入新建的公共子动作（复用的不动）。</summary>
+    public static void RollbackImportedSubActions(IEnumerable<string> ids)
+    {
+        foreach (string id in ids)
+        {
+            try { SubActionStore.Delete(id); }
+            catch (Exception ex) { AppLog.Warn("Import", $"回滚子动作 {id} 失败：{ex.Message}"); }
+        }
+        SubActionStore.Invalidate();
     }
 
     /// <summary>导入一个单动作包：新 Id + 可避重名的名字，文件写进当前动作库（执行器侧）。</summary>
-    public static ActionDto ImportAction(string srcPath)
+    public static ActionDto ImportAction(string srcPath) => ImportAction(srcPath, out _);
+
+    public static ActionDto ImportAction(string srcPath, out IReadOnlyList<string> createdSubActionIds)
     {
         ActionImportPreview preview = InspectAction(srcPath);
         try
@@ -362,7 +796,7 @@ internal static class BackupService
             string actionId = ActionRegistry.NextId();
             string name = CopyNaming.Unique(preview.Name,
                 ActionRegistry.All.Select(a => a.Name));
-            return ImportActionAt(ConfigStore.Anchor, preview, actionId, name);
+            return ImportActionAt(ConfigStore.Anchor, preview, actionId, name, out createdSubActionIds);
         }
         finally
         {

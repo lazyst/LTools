@@ -1,0 +1,571 @@
+using System.IO.Compression;
+using LTools.Core;
+using LTools.Core.Actions;
+using LTools.Core.Ai;
+using LTools.Core.Storage;
+using LTools.Features;
+
+namespace LTools.Core.SelfTest;
+
+/// <summary>
+/// 公共子动作自己的素材目录、内容哈希与运行时资源根。
+/// </summary>
+internal static class SubActionSuite
+{
+    public static void Register(List<SelfTestCase> cases)
+    {
+        cases.Add(new("subactions", "素材：保存 / 清单 / 覆盖 / 删除", FilesRoundTrip));
+        cases.Add(new("subactions", "哈希：素材变化算内容变化", RevisionIncludesFiles));
+        cases.Add(new("subactions", "资源根：本地继承、公共切自己的、返回恢复", ResourceRootScoping));
+        cases.Add(new("subactions", "__files 跟随当前作用域", FilesVariable));
+        cases.Add(new("subactions", "草稿：新建预留 id、复制带素材、写盘归一化", DraftCreate));
+        cases.Add(new("subactions", "试跑：输入写默认值、输出回读、flow.return 正常结束", DraftTestProgram));
+        cases.Add(new("subactions", "草稿：输入 / 顶层路径校验", DraftValidation));
+        cases.Add(new("subactions", "采纳：新建 / 覆盖 / CAS / 素材", Adoption));
+        cases.Add(new("subactions", "引用索引含动作与公共子动作", References));
+        cases.Add(new("subactions", "导出 / 导入：依赖闭包、素材、Id 重映射、重复导入复用", ExportImport));
+        cases.Add(new("subactions", "导出 / 导入：依赖环重复导入也能复用", ExportImportCycle));
+        cases.Add(new("subactions", "导出：动态子动作引用拒绝", ExportDynamicRefs));
+    }
+
+    private static void FilesRoundTrip() => InTemp(root =>
+    {
+        using var _ = SubActionStore.UseDirectoryForTests(Path.Combine(root, "subactions"));
+
+        string source = Path.Combine(root, "source");
+        Directory.CreateDirectory(Path.Combine(source, "nested"));
+        File.WriteAllText(Path.Combine(source, "a.txt"), "a");
+        File.WriteAllText(Path.Combine(source, "nested", "b.txt"), "b");
+
+        var def = new SubActionDef { Id = "g1", Name = "第一版" };
+        SubActionStore.Save(def, createNew: true, sourceFilesDir: source);
+
+        Check.True(File.Exists(Path.Combine(SubActionStore.FilesDir("g1"), "a.txt")), "顶层素材写进去了");
+        Check.True(File.Exists(Path.Combine(SubActionStore.FilesDir("g1"), "nested", "b.txt")),
+            "子目录素材写进去了");
+        Check.Equal(SubActionStore.FilesDir("g1"), SubActionStore.ResourceRootFor("g1"),
+            "资源根就是自己的 files/");
+
+        IReadOnlyList<SubActionFile> files = SubActionStore.ListFiles("g1");
+        Check.Equal(2, files.Count, "素材清单数量");
+        Check.Equal("a.txt", files[0].Name, "素材清单按相对路径排序");
+
+        string second = Path.Combine(root, "second");
+        Directory.CreateDirectory(second);
+        File.WriteAllText(Path.Combine(second, "c.txt"), "c");
+        def.Name = "第二版";
+        SubActionStore.Save(def, sourceFilesDir: second);
+
+        files = SubActionStore.ListFiles("g1");
+        Check.Equal(1, files.Count, "覆盖时整目录替换，旧素材不残留");
+        Check.Equal("c.txt", files[0].Name, "覆盖后是新素材");
+        Check.Equal("第二版", SubActionStore.Load("g1")?.Name, "定义也更新了");
+
+        SubActionStore.Delete("g1");
+        Check.False(SubActionStore.Exists("g1"), "定义删掉了");
+        Check.False(Directory.Exists(SubActionStore.FilesDir("g1")), "素材目录也跟着删掉了");
+
+        SubActionStore.Save(def, createNew: true);
+        Check.Throws<ActionException>(() => SubActionStore.Save(def, createNew: true),
+            "createNew 撞 id 要拒绝");
+    });
+
+    private static void RevisionIncludesFiles() => InTemp(root =>
+    {
+        using var _ = SubActionStore.UseDirectoryForTests(Path.Combine(root, "subactions"));
+
+        string source = Path.Combine(root, "source");
+        Directory.CreateDirectory(source);
+        File.WriteAllText(Path.Combine(source, "a.txt"), "one");
+
+        var def = new SubActionDef { Id = "g1", Name = "一样" };
+        SubActionStore.Save(def, createNew: true, sourceFilesDir: source);
+        string? first = SubActionStore.Revision("g1");
+        Check.True(!string.IsNullOrEmpty(first), "第一次能算出 revision");
+
+        File.WriteAllText(Path.Combine(SubActionStore.FilesDir("g1"), "a.txt"), "two");
+        string? second = SubActionStore.Revision("g1");
+        Check.NotEqual(first, second, "改素材后 revision 必须变");
+
+        var copy = def.Clone();
+        copy.Id = "g2";
+        SubActionStore.Save(copy, createNew: true, sourceFilesDir: SubActionStore.FilesDir("g1"));
+        Check.Equal(second, SubActionStore.Revision("g2"), "同内容的子动作哈希一致（id 不算内容）");
+    });
+
+    private static void ResourceRootScoping() => InTemp(root =>
+    {
+        using var _ = SubActionStore.UseDirectoryForTests(Path.Combine(root, "subactions"));
+
+        string actionRoot = Path.Combine(root, "actions", "a1", "files");
+        Directory.CreateDirectory(actionRoot);
+
+        var global = new SubActionDef { Id = "g1", Name = "公共" };
+        global.Steps.Add(Step.Of("test.capture").WithText("label", "global"));
+        SubActionStore.Save(global, createNew: true);
+        string globalRoot = SubActionStore.FilesDir("g1");
+        Directory.CreateDirectory(globalRoot);
+
+        var local = new SubActionDef { Id = "local1", Name = "本地" };
+        local.Steps.Add(Step.Of("test.capture").WithText("label", "local"));
+
+        var program = new ActionProgram { Id = "a1", Name = "动作" };
+        program.SubActions.Add(local);
+        program.Steps.Add(Step.Of("test.capture").WithText("label", "top-1"));
+        program.Steps.Add(Step.Of("sub.run").WithText("subAction", "local1"));
+        program.Steps.Add(Step.Of("test.capture").WithText("label", "top-2"));
+        program.Steps.Add(Step.Of("sub.run").WithText("subAction", "g1"));
+
+        var roots = new List<(string Label, string Root)>();
+        var capture = new FakeUnit("test.capture", "记录资源根",
+            inputs: new[] { new InputSpec("label", "标签") },
+            run: (ctx, args) => roots.Add((args.Text("label"), ctx.ResourceRoot ?? "")));
+
+        ActionRunResult result = new ActionEngine(TestRegistry.Create(capture)).Run(program,
+            new ActionRunOptions { ResourceRoot = actionRoot });
+
+        Check.True(result.Ok, "动作应跑完：" + result.Error);
+        Check.Equal(4, roots.Count, "四个步骤各记一次");
+        Check.Equal(actionRoot, roots[0].Root, "顶层用动作资源根");
+        Check.Equal(actionRoot, roots[1].Root, "动作内子动作继承动作资源根");
+        Check.Equal(actionRoot, roots[2].Root, "子动作返回后恢复动作资源根");
+        Check.Equal(globalRoot, roots[3].Root, "公共子动作切到自己的 files/");
+    });
+
+    private static void FilesVariable() => InTemp(root =>
+    {
+        using var _ = SubActionStore.UseDirectoryForTests(Path.Combine(root, "subactions"));
+
+        string actionRoot = Path.Combine(root, "actions", "a1", "files");
+        Directory.CreateDirectory(actionRoot);
+
+        var global = new SubActionDef { Id = "g1", Name = "公共" };
+        global.Steps.Add(Step.Of("test.capture").WithText("label", "global"));
+        SubActionStore.Save(global, createNew: true);
+
+        var program = new ActionProgram { Id = "a1", Name = "动作" };
+        program.Steps.Add(Step.Of("test.capture").WithText("label", "top"));
+        program.Steps.Add(Step.Of("sub.run").WithText("subAction", "g1"));
+
+        var values = new List<(string Label, string Files)>();
+        var capture = new FakeUnit("test.capture", "记录 __files",
+            inputs: new[] { new InputSpec("label", "标签") },
+            run: (ctx, args) =>
+            {
+                string files = ctx.Scope.TryGet(ActionVariables.FilesDir, out Value value)
+                    ? value.AsText()
+                    : "";
+                values.Add((args.Text("label"), files));
+            });
+
+        ActionRunResult result = new ActionEngine(TestRegistry.Create(capture)).Run(program,
+            new ActionRunOptions { ResourceRoot = actionRoot });
+
+        Check.True(result.Ok, "动作应跑完：" + result.Error);
+        Check.Equal(2, values.Count, "两次记录");
+        Check.Equal(actionRoot, values[0].Files, "顶层 __files 是动作资源根");
+        Check.Equal(SubActionStore.FilesDir("g1"), values[1].Files, "公共子动作里的 __files 是自己的根");
+    });
+
+    private static void DraftCreate() => InTemp(root =>
+    {
+        using var _ = SubActionStore.UseDirectoryForTests(Path.Combine(root, "subactions"));
+
+        DraftMeta? fresh = null;
+        DraftMeta? copied = null;
+        try
+        {
+            fresh = DraftStore.CreateSubAction("新子动作", "说明");
+            Check.Equal(DraftKind.subaction, fresh.Kind, "类型是子动作");
+            DraftSnapshot snapshot = DraftStore.Read(fresh.Id);
+            Check.Equal(fresh.Id, snapshot.Program?.Id ?? "", "新草稿预留最终子动作 id");
+            Check.False(snapshot.Program?.Resident ?? true, "子动作草稿不能常驻");
+            Check.Equal(0, snapshot.Program?.SubActions.Count ?? -1, "子动作草稿不带动作内子动作");
+
+            var changed = snapshot.Program!.Clone();
+            changed.Resident = true;
+            changed.SubActions.Add(new SubActionDef { Id = "local", Name = "本地" });
+            DraftStore.WriteProgram(fresh.Id, changed);
+            snapshot = DraftStore.Read(fresh.Id);
+            Check.False(snapshot.Program?.Resident ?? true, "写盘时清掉常驻");
+            Check.Equal(0, snapshot.Program?.SubActions.Count ?? -1, "写盘时清掉动作内子动作");
+
+            string sourceFiles = Path.Combine(root, "src");
+            Directory.CreateDirectory(sourceFiles);
+            File.WriteAllText(Path.Combine(sourceFiles, "template.txt"), "x");
+            var source = new SubActionDef { Id = "g1", Name = "来源" };
+            SubActionStore.Save(source, createNew: true, sourceFilesDir: sourceFiles);
+
+            copied = DraftStore.CreateSubAction("复制子动作", copyFromSubActionId: "g1");
+            DraftSnapshot copy = DraftStore.Read(copied.Id);
+            Check.Equal("g1", copy.Program?.Id ?? "", "复制草稿保留源 id");
+            Check.Equal("g1", copied.BaseSubActionId, "记录来源子动作");
+            Check.True(File.Exists(Path.Combine(DraftStore.FilesDir(copied.Id), "template.txt")),
+                "素材一起复制进草稿");
+            Check.Equal(SubActionStore.Revision("g1"), copied.BaseSourceHash, "来源哈希含素材");
+        }
+        finally
+        {
+            if (fresh != null) DraftStore.Delete(fresh.Id);
+            if (copied != null) DraftStore.Delete(copied.Id);
+        }
+    });
+
+    private static void DraftTestProgram()
+    {
+        var def = new SubActionDef { Id = "g1", Name = "打招呼" };
+        def.Variables.Add(new VariableDef
+        {
+            Key = "who", Type = ValueKind.text, Direction = VariableDirection.input,
+            Default = Value.FromText("世界"),
+        });
+        def.Variables.Add(new VariableDef
+        {
+            Key = "text", Type = ValueKind.text, Direction = VariableDirection.output,
+        });
+        def.Steps.Add(Step.Of("flow.set").WithText("name", "text").WithText("value", "你好 ${who}"));
+        def.Steps.Add(Step.Of("flow.return"));
+
+        var inputs = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["who"] = Value.FromText("LTools"),
+        };
+        ActionProgram program = SubActionDraft.BuildTestProgram(def, inputs);
+
+        ActionRunResult result = new ActionEngine(TestRegistry.Create()).Run(program,
+            new ActionRunOptions { AllowReturn = true });
+
+        Check.True(result.Ok, "子动作试跑应正常结束：" + result.Error);
+        Check.Equal("LTools", TextOf(result, "who"), "输入写进默认值");
+        Check.Equal("你好 LTools", TextOf(result, "text"), "输出按变量回读");
+
+        var mark = TestRegistry.Mark();
+        var early = new ActionProgram { Id = "g2", Name = "提前返回" };
+        early.Steps.Add(Step.Of("flow.return"));
+        early.Steps.Add(Step.Of("test.mark"));
+        ActionRunResult returned = new ActionEngine(TestRegistry.Create(mark)).Run(early,
+            new ActionRunOptions { AllowReturn = true });
+        Check.True(returned.Ok, "顶层 flow.return 在子动作模式应算成功");
+        Check.Equal(0, mark.Calls, "返回后的步骤不该执行");
+
+        ActionRunResult normal = new ActionEngine(TestRegistry.Create()).Run(early);
+        Check.False(normal.Ok, "普通动作里的 flow.return 仍然失败");
+    }
+
+    private static void DraftValidation()
+    {
+        var def = new SubActionDef { Id = "g1", Name = "校验" };
+        def.Variables.Add(new VariableDef
+        {
+            Key = "who", Type = ValueKind.text, Direction = VariableDirection.input,
+        });
+        def.Variables.Add(new VariableDef
+        {
+            Key = "text", Type = ValueKind.text, Direction = VariableDirection.output,
+        });
+        def.Steps.Add(Step.Of("flow.set").WithText("name", "text").WithText("value", "x"));
+
+        var wrong = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["nope"] = Value.FromText("x"),
+        };
+        Check.Throws<ActionException>(
+            () => SubActionDraftRunner.ValidateInputs(def, wrong), "未知输入要拒绝");
+
+        Check.Throws<ActionException>(
+            () => SubActionDraftRunner.ResolveRange(def.Steps, "/steps/0/then/0", null),
+            "嵌套路径要拒绝");
+        (string? start, string? stop) = SubActionDraftRunner.ResolveRange(def.Steps, "/steps/0", null);
+        Check.True(start == null, "从第 1 步开始等价于不设起点");
+        Check.True(stop == null, "没给停止点就是跑到底");
+    }
+
+    private static void Adoption() => InTemp(root =>
+    {
+        using var _ = SubActionStore.UseDirectoryForTests(Path.Combine(root, "subactions"));
+
+        string sourceFiles = Path.Combine(root, "src");
+        Directory.CreateDirectory(sourceFiles);
+        File.WriteAllText(Path.Combine(sourceFiles, "template.txt"), "one");
+
+        var source = new SubActionDef { Id = "g1", Name = "来源" };
+        source.Variables.Add(new VariableDef
+        {
+            Key = "who", Type = ValueKind.text, Direction = VariableDirection.input,
+        });
+        source.Variables.Add(new VariableDef
+        {
+            Key = "text", Type = ValueKind.text, Direction = VariableDirection.output,
+        });
+        source.Steps.Add(Step.Of("flow.set").WithText("name", "text").WithText("value", "hi"));
+        SubActionStore.Save(source, createNew: true, sourceFilesDir: sourceFiles);
+
+        DraftMeta? made = null;
+        DraftMeta? replaced = null;
+        DraftMeta? conflict = null;
+        string? createdId = null;
+        try
+        {
+            made = DraftStore.CreateSubAction("新子动作", copyFromSubActionId: "g1");
+            var madeSnapshot = DraftStore.Read(made.Id);
+            var changed = madeSnapshot.Program!.Clone();
+            changed.Name = "新子动作改名";
+            DraftStore.WriteProgram(made.Id, changed);
+
+            var result = SubActionAdoption.Adopt(made.Id, "new");
+            createdId = result.SubActionId;
+            Check.True(result.Created, "新建采纳");
+            Check.NotEqual("g1", result.SubActionId, "复制来源另存为新 id");
+            Check.Equal("新子动作改名", SubActionStore.Load(result.SubActionId)?.Name, "名字写进去");
+            Check.True(File.Exists(Path.Combine(SubActionStore.FilesDir(result.SubActionId), "template.txt")),
+                "素材跟着采纳");
+            Check.Equal(result.SubActionId, DraftStore.Find(made.Id)?.BaseSubActionId,
+                "采纳后来源指针指向新子动作");
+
+            replaced = DraftStore.CreateSubAction("覆盖子动作", copyFromSubActionId: "g1");
+            var replaceSnapshot = DraftStore.Read(replaced.Id);
+            var replaceProgram = replaceSnapshot.Program!.Clone();
+            replaceProgram.Name = "覆盖版";
+            DraftStore.WriteProgram(replaced.Id, replaceProgram);
+
+            var replacedResult = SubActionAdoption.Adopt(replaced.Id, "replace");
+            Check.False(replacedResult.Created, "覆盖不是新建");
+            Check.Equal("g1", replacedResult.SubActionId, "覆盖保留来源 id");
+            Check.Equal("覆盖版", SubActionStore.Load("g1")?.Name, "定义被覆盖");
+
+            // 复制之后来源又改了：覆盖必须拒绝。
+            conflict = DraftStore.CreateSubAction("冲突", copyFromSubActionId: "g1");
+            var current = SubActionStore.Load("g1")!;
+            current.Name = "别处改过";
+            SubActionStore.Save(current);
+            Check.Throws<ActionException>(
+                () => SubActionAdoption.Adopt(conflict.Id, "replace"),
+                "来源哈希变了要拒绝覆盖");
+        }
+        finally
+        {
+            if (made != null) DraftStore.Delete(made.Id);
+            if (replaced != null) DraftStore.Delete(replaced.Id);
+            if (conflict != null) DraftStore.Delete(conflict.Id);
+            if (createdId != null) SubActionStore.Delete(createdId);
+            SubActionStore.Delete("g1");
+        }
+    });
+
+    private static void References() => InTemp(root =>
+    {
+        using var _ = SubActionStore.UseDirectoryForTests(Path.Combine(root, "subactions"));
+
+        var target = new SubActionDef { Id = "g1", Name = "目标" };
+        target.Steps.Add(Step.Of("test.mark"));
+        SubActionStore.Save(target, createNew: true);
+
+        var other = new SubActionDef { Id = "g2", Name = "调用方子动作" };
+        other.Steps.Add(Step.Of("sub.run").WithText("subAction", "g1"));
+        SubActionStore.Save(other, createNew: true);
+
+        var program = new ActionProgram { Id = "a1", Name = "调用方动作" };
+        program.Steps.Add(Step.Of("sub.run").WithText("subAction", "g1"));
+        var action = new ActionDto { Id = "a1", Name = "调用方动作", Program = program };
+        ActionRegistry.Register(action);
+
+        try
+        {
+            var refs = SubActionStore.FindReferences("g1");
+            Check.True(refs.Any(r => r.Kind == SubActionOwnerKind.action && r.OwnerId == "a1"),
+                "扫到动作里的 sub.run");
+            Check.True(refs.Any(r => r.Kind == SubActionOwnerKind.subaction && r.OwnerId == "g2"),
+                "扫到公共子动作里的 sub.run");
+        }
+        finally
+        {
+            ActionRegistry.Remove("a1");
+            SubActionStore.Delete("g1");
+            SubActionStore.Delete("g2");
+        }
+    });
+
+    private static void ExportImport() => InTemp(root =>
+    {
+        string anchorA = Path.Combine(root, "configsA", "LTools.json");
+        string anchorB = Path.Combine(root, "configsB", "LTools.json");
+        const string actionId = "01jsubactionexport0001";
+        string archive = Path.Combine(root, "deps.ltact");
+
+        using (var _ = SubActionStore.UseDirectoryForTests(Path.Combine(root, "storeA")))
+        {
+            string bFiles = Path.Combine(root, "b-files");
+            Directory.CreateDirectory(bFiles);
+            File.WriteAllText(Path.Combine(bFiles, "b.txt"), "b");
+            var b = new SubActionDef { Id = "b1", Name = "被调用" };
+            b.Steps.Add(Step.Of("test.mark"));
+            SubActionStore.Save(b, createNew: true, sourceFilesDir: bFiles);
+
+            string aFiles = Path.Combine(root, "a-files");
+            Directory.CreateDirectory(aFiles);
+            File.WriteAllText(Path.Combine(aFiles, "a.txt"), "a");
+            var a = new SubActionDef { Id = "a1", Name = "调用方" };
+            a.Steps.Add(Step.Of("sub.run").WithText("subAction", "b1"));
+            SubActionStore.Save(a, createNew: true, sourceFilesDir: aFiles);
+
+            var program = new ActionProgram { Id = actionId, Name = "带依赖的动作" };
+            program.Steps.Add(Step.Of("sub.run").WithText("subAction", "a1"));
+            var dto = new ActionDto { Id = actionId, Name = "带依赖的动作", Program = program };
+            ActionStore.SaveAll(anchorA, new[] { dto });
+
+            BackupService.ExportActionAt(anchorA, actionId, archive);
+        }
+
+        using (ZipArchive zip = ZipFile.OpenRead(archive))
+        {
+            Check.True(zip.GetEntry("subactions/d0/subaction.json") != null, "依赖定义进包");
+            Check.True(zip.GetEntry("subactions/d0/files/a.txt") != null, "依赖素材进包");
+            Check.True(zip.GetEntry("subactions/d1/files/b.txt") != null, "传递依赖素材进包");
+        }
+
+        using (var _ = SubActionStore.UseDirectoryForTests(Path.Combine(root, "storeB")))
+        {
+            var preview = BackupService.InspectAction(archive);
+            try
+            {
+                Check.Equal(2, preview.Dependencies.Count, "预检数到两个依赖");
+                Check.Equal(2, preview.DependencyFileCount, "预检数到依赖素材");
+
+                var imported = BackupService.ImportActionAt(anchorB, preview, "01jsubactionimport0001",
+                    "导入的动作", out IReadOnlyList<string> created);
+                Check.Equal(2, created.Count, "两个依赖都新建");
+
+                string newA = imported.Program!.Steps[0].In["subAction"].Literal.AsText();
+                Check.NotEqual("a1", newA, "动作引用重映射");
+                SubActionDef newADef = SubActionStore.Load(newA)!;
+                string newB = newADef.Steps[0].In["subAction"].Literal.AsText();
+                Check.NotEqual("b1", newB, "传递依赖引用重映射");
+                Check.True(File.Exists(Path.Combine(SubActionStore.FilesDir(newA), "a.txt")),
+                    "A 的素材跟着导入");
+                Check.True(File.Exists(Path.Combine(SubActionStore.FilesDir(newB), "b.txt")),
+                    "B 的素材跟着导入");
+            }
+            finally
+            {
+                BackupService.CleanupAction(preview);
+            }
+
+            var again = BackupService.InspectAction(archive);
+            try
+            {
+                Check.True(again.Dependencies.All(d => d.Reused), "重复导入时两个依赖都能复用");
+                BackupService.ImportActionAt(anchorB, again, "01jsubactionimport0002",
+                    "导入的动作 2", out IReadOnlyList<string> createdAgain);
+                Check.Equal(0, createdAgain.Count, "重复导入不新建子动作");
+            }
+            finally
+            {
+                BackupService.CleanupAction(again);
+            }
+        }
+    });
+
+    private static void ExportImportCycle() => InTemp(root =>
+    {
+        string anchorA = Path.Combine(root, "configsA", "LTools.json");
+        string anchorB = Path.Combine(root, "configsB", "LTools.json");
+        const string actionId = "01jsubactioncycle0001";
+        string archive = Path.Combine(root, "cycle.ltact");
+
+        using (var _ = SubActionStore.UseDirectoryForTests(Path.Combine(root, "storeA")))
+        {
+            string aFiles = Path.Combine(root, "a-files");
+            Directory.CreateDirectory(aFiles);
+            File.WriteAllText(Path.Combine(aFiles, "a.txt"), "a");
+            string bFiles = Path.Combine(root, "b-files");
+            Directory.CreateDirectory(bFiles);
+            File.WriteAllText(Path.Combine(bFiles, "b.txt"), "b");
+
+            var a = new SubActionDef { Id = "a1", Name = "环 A" };
+            a.Steps.Add(Step.Of("sub.run").WithText("subAction", "b1"));
+            SubActionStore.Save(a, createNew: true, sourceFilesDir: aFiles);
+
+            var b = new SubActionDef { Id = "b1", Name = "环 B" };
+            b.Steps.Add(Step.Of("sub.run").WithText("subAction", "a1"));
+            SubActionStore.Save(b, createNew: true, sourceFilesDir: bFiles);
+
+            var program = new ActionProgram { Id = actionId, Name = "环动作" };
+            program.Steps.Add(Step.Of("sub.run").WithText("subAction", "a1"));
+            var dto = new ActionDto { Id = actionId, Name = "环动作", Program = program };
+            ActionStore.SaveAll(anchorA, new[] { dto });
+
+            BackupService.ExportActionAt(anchorA, actionId, archive);
+        }
+
+        using (var _ = SubActionStore.UseDirectoryForTests(Path.Combine(root, "storeB")))
+        {
+            var first = BackupService.InspectAction(archive);
+            try
+            {
+                Check.Equal(2, first.Dependencies.Count, "环包有两个依赖");
+                Check.True(first.Dependencies.All(d => !d.Reused), "首次导入不会复用");
+
+                var imported = BackupService.ImportActionAt(anchorB, first, "01jsubactioncycleimp001",
+                    "环动作", out IReadOnlyList<string> created);
+                Check.Equal(2, created.Count, "首次导入新建两个");
+
+                string newA = imported.Program!.Steps[0].In["subAction"].Literal.AsText();
+                string newB = SubActionStore.Load(newA)!.Steps[0].In["subAction"].Literal.AsText();
+                Check.NotEqual(newA, newB, "环里是两个不同的子动作");
+                Check.Equal(newA,
+                    SubActionStore.Load(newB)!.Steps[0].In["subAction"].Literal.AsText(),
+                    "环闭合回 A");
+            }
+            finally
+            {
+                BackupService.CleanupAction(first);
+            }
+
+            var second = BackupService.InspectAction(archive);
+            try
+            {
+                Check.True(second.Dependencies.All(d => d.Reused), "重导入时环里两个都能复用");
+                BackupService.ImportActionAt(anchorB, second, "01jsubactioncycleimp002",
+                    "环动作 2", out IReadOnlyList<string> createdAgain);
+                Check.Equal(0, createdAgain.Count, "重导入不新建环内成员");
+                Check.Equal(2, SubActionStore.LoadAll().Count(), "重导入后子动作数量不变");
+            }
+            finally
+            {
+                BackupService.CleanupAction(second);
+            }
+        }
+    });
+
+    private static void ExportDynamicRefs() => InTemp(root =>
+    {
+        const string actionId = "01jsubactiondynamic0001";
+        string anchor = Path.Combine(root, "configs", "LTools.json");
+        var program = new ActionProgram { Id = actionId, Name = "动态引用" };
+        program.Steps.Add(Step.Of("sub.run").WithVar("subAction", "which"));
+        var dto = new ActionDto { Id = actionId, Name = "动态引用", Program = program };
+        ActionStore.SaveAll(anchor, new[] { dto });
+
+        Check.Throws<InvalidDataException>(
+            () => BackupService.ExportActionAt(anchor, actionId, Path.Combine(root, "dynamic.ltact")),
+            "动态子动作引用导出要拒绝");
+    });
+
+    private static string TextOf(ActionRunResult result, string key) =>
+        result.Variables.TryGetValue(key, out Value? value) && value != null ? value.AsText() : "";
+
+    private static void InTemp(Action<string> body)
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ltools-subaction-" + IdFactory.ShortId(4));
+        Directory.CreateDirectory(root);
+        try
+        {
+            body(root);
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); }
+            catch { /* 清理失败不影响断言 */ }
+        }
+    }
+}

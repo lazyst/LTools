@@ -137,9 +137,10 @@ internal static class ActionEditHost
         if (!File.Exists(path)) return new ActionEditReply(false, null, "动作文件不存在：" + path);
 
         ActionDto dto;
+        IReadOnlyList<string> createdSubActions;
         try
         {
-            dto = BackupService.ImportAction(path);
+            dto = BackupService.ImportAction(path, out createdSubActions);
         }
         catch (InvalidDataException ex)
         {
@@ -150,7 +151,11 @@ internal static class ActionEditHost
             return new ActionEditReply(false, null, "导入动作失败：" + ex.Message);
         }
 
-        if (!ConfigStore.AddAction(dto)) return new ActionEditReply(false, null, "动作名不能为空");
+        if (!ConfigStore.AddAction(dto))
+        {
+            BackupService.RollbackImportedSubActions(createdSubActions);
+            return new ActionEditReply(false, null, "动作名不能为空");
+        }
         ConfigStore.Save();
         return new ActionEditReply(true, dto, null);
     }
