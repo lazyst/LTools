@@ -118,7 +118,10 @@ public partial class ActionEditorWindow : Window
     {
         var def = existing?.Clone() ?? new SubActionDef();
         if (string.IsNullOrWhiteSpace(def.Id)) def.Id = SubActionStore.NewId();
-        return new ActionEditorWindow(title, null, def);
+        return new ActionEditorWindow(title, null, def)
+        {
+            ResourceRoot = SubActionStore.ResourceRootFor(def.Id),
+        };
     }
 
     /// <summary>
@@ -608,7 +611,9 @@ public sealed class SnapshotRow
         IReadOnlyDictionary<string, string>? previous)
     {
         var rows = new List<SnapshotRow>();
-        foreach (var pair in variables.OrderBy(p => p.Key, StringComparer.CurrentCultureIgnoreCase))
+        foreach (var pair in variables
+                     .Where(p => !p.Key.StartsWith("__", StringComparison.Ordinal))
+                     .OrderBy(p => p.Key, StringComparer.CurrentCultureIgnoreCase))
         {
             string full = TextOf(pair.Value);
             string? was = null;

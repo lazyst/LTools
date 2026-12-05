@@ -139,6 +139,7 @@ public sealed partial class StashPane : UserControl
         long filesTicks = Directory.Exists(filesDir) ? Directory.GetLastWriteTimeUtc(filesDir).Ticks : 0;
 
         return $"{meta.Id}:{meta.Title}:{meta.UpdatedAt}:{meta.SavedRevision}:{meta.PromotedActionId}:" +
+               $"{meta.Kind}:{meta.BaseSubActionId}:{meta.PromotedSubActionId}:" +
                $"{meta.Summary}:{programTicks}:{filesTicks}";
     }
 
@@ -202,7 +203,9 @@ public sealed partial class StashPane : UserControl
         };
         statusPanel.Children.Add(new TextBlock
         {
-            Text = steps > 0 ? $"{status} · {steps} 步" : status,
+            Text = steps > 0
+                ? $"{status} · {(meta.Kind == DraftKind.subaction ? "子动作 · " : "")}{steps} 步"
+                : status,
             FontSize = 10,
             Foreground = statusBrush,
             TextTrimming = TextTrimming.CharacterEllipsis,
@@ -234,13 +237,23 @@ public sealed partial class StashPane : UserControl
         var lines = new List<string> { DisplayName(meta, program) };
 
         var parts = new List<string> { meta.Origin == "user" ? "手动创建" : "AI 编写" };
+        if (meta.Kind == DraftKind.subaction)
+        {
+            int inputs = program?.Variables.Count(v => v.Direction == VariableDirection.input) ?? 0;
+            int outputs = program?.Variables.Count(v => v.Direction == VariableDirection.output) ?? 0;
+            parts.Add($"公共子动作 · 输入 {inputs} / 输出 {outputs}");
+        }
         if (steps > 0) parts.Add($"{steps} 步");
         if (!string.IsNullOrWhiteSpace(meta.BaseActionId)) parts.Add($"来源动作 {meta.BaseActionId}");
+        if (!string.IsNullOrWhiteSpace(meta.BaseSubActionId))
+            parts.Add($"来源子动作 {SubActionStore.Load(meta.BaseSubActionId!)?.Name ?? meta.BaseSubActionId}");
         parts.Add("更新 " + FormatTime(meta.UpdatedAt));
         lines.Add(string.Join(" · ", parts));
 
         if (meta.Status == DraftStatus.promoted && !string.IsNullOrWhiteSpace(meta.PromotedActionId))
             lines.Add($"已采纳 → {ActionRegistry.FindById(meta.PromotedActionId)?.Name ?? meta.PromotedActionId}");
+        if (meta.Status == DraftStatus.promoted && !string.IsNullOrWhiteSpace(meta.PromotedSubActionId))
+            lines.Add($"已采纳 → {SubActionStore.Load(meta.PromotedSubActionId!)?.Name ?? meta.PromotedSubActionId}");
 
         string summary = meta.Summary ?? program?.Description ?? "";
         if (!string.IsNullOrWhiteSpace(summary)) lines.Add(summary);
@@ -253,6 +266,9 @@ public sealed partial class StashPane : UserControl
 
     private ContextMenu BuildCardMenu(DraftMeta meta, ActionProgram? program)
     {
+        if (meta.Kind == DraftKind.subaction)
+            return BuildSubActionCardMenu(meta, program);
+
         var menu = new ContextMenu();
         Track(menu);
 
@@ -279,6 +295,38 @@ public sealed partial class StashPane : UserControl
 
         menu.Placement = PlacementMode.MousePoint;
         return menu;
+    }
+
+    private ContextMenu BuildSubActionCardMenu(DraftMeta meta, ActionProgram? program)
+    {
+        var menu = new ContextMenu();
+        Track(menu);
+
+        Add(menu, "在编辑器中打开", () => OpenDraft(meta.Id));
+        Add(menu, "试运行", () => RunDraft(meta.Id));
+        Add(menu, "复制名称", () => ClipboardCopy.Text(DisplayName(meta, program), "StashPane.CopyName"));
+        Add(menu, "复制 Id", () => ClipboardCopy.Text(meta.Id, "StashPane.CopyId"));
+        menu.Items.Add(new Separator());
+
+        Add(menu, !string.IsNullOrWhiteSpace(meta.PromotedSubActionId) ? "另存为新子动作" : "采纳为公共子动作",
+            () => Promote(meta.Id, "new"));
+        if (!string.IsNullOrWhiteSpace(meta.BaseSubActionId))
+            Add(menu, $"覆盖「{SourceSubActionName(meta)}」", () => Promote(meta.Id, "replace"));
+
+        menu.Items.Add(new Separator());
+        Add(menu, "打开草稿目录", () => OpenPath(DraftStore.DirectoryOf(meta.Id)));
+        Add(menu, "删除草稿", () => DeleteDraft(meta.Id));
+        menu.Items.Add(new Separator());
+        Add(menu, "刷新", () => Reload(force: true));
+
+        menu.Placement = PlacementMode.MousePoint;
+        return menu;
+    }
+
+    private static string SourceSubActionName(DraftMeta meta)
+    {
+        string id = meta.BaseSubActionId ?? "";
+        return SubActionStore.Load(id)?.Name is { Length: > 0 } name ? name : id;
     }
 
     /// <summary>「覆盖「X」」里的 X：来源动作名（动作已删就用 Id）。</summary>

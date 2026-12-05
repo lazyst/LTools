@@ -29,20 +29,19 @@ internal static class StashOps
         return "未命名草稿";
     }
 
-    /// <summary>在动作编辑器里改草稿；保存后写回 <c>staging/&lt;id&gt;/program.json</c>。</summary>
+    /// <summary>在动作 / 子动作编辑器里改草稿；保存后写回 <c>staging/&lt;id&gt;/program.json</c>。</summary>
     public static void Open(string id)
     {
-        ActionProgram program;
+        DraftSnapshot snapshot;
         try
         {
-            var snapshot = DraftStore.Read(id);
+            snapshot = DraftStore.Read(id);
             if (snapshot.Program == null)
             {
                 ConfirmDialog.Info(null, "打开草稿",
                     snapshot.Error ?? "草稿内容不完整，先让 AI 重新写一遍。");
                 return;
             }
-            program = snapshot.Program;
         }
         catch (Exception ex)
         {
@@ -50,6 +49,13 @@ internal static class StashOps
             return;
         }
 
+        if (snapshot.Meta.Kind == DraftKind.subaction)
+        {
+            OpenSubAction(snapshot);
+            return;
+        }
+
+        ActionProgram program = snapshot.Program;
         var draft = new ActionDto
         {
             Name = string.IsNullOrWhiteSpace(program.Name) ? "AI 草稿" : program.Name,
@@ -71,23 +77,40 @@ internal static class StashOps
         }
     }
 
+    private static void OpenSubAction(DraftSnapshot snapshot)
+    {
+        ActionProgram program = snapshot.Program!;
+        string id = DraftStore.SubActionIdOf(snapshot.Meta);
+        SubActionDef def = SubActionDraft.ToDef(program, id);
+
+        var dlg = ActionEditorWindow.ForSubAction("编辑子动作草稿 · " + DisplayName(snapshot.Meta, program), def);
+        dlg.ResourceRoot = DraftStore.FilesDir(snapshot.Meta.Id);
+        if (dlg.ShowDialog() != true || dlg.SubResult == null) return;
+
+        try
+        {
+            ActionProgram updated = SubActionDraft.ToProgram(dlg.SubResult, id);
+            DraftStore.WriteProgram(snapshot.Meta.Id, updated);
+            DraftStore.Save(snapshot.Meta.Id, null, "在编辑器中修改");
+        }
+        catch (Exception ex)
+        {
+            ConfirmDialog.Info(null, "保存子动作草稿失败", ex.Message);
+        }
+    }
+
     /// <summary>试运行草稿（走 <see cref="AiRuns"/>，与 MCP 的试运行同一条路）。</summary>
     public static void Run(string id)
     {
-        ActionProgram program;
-        string revision;
-        string filesDir;
+        DraftSnapshot snapshot;
         try
         {
-            var snapshot = DraftStore.Read(id);
+            snapshot = DraftStore.Read(id);
             if (snapshot.Program == null)
             {
                 ConfirmDialog.Info(null, "试运行", snapshot.Error ?? "草稿内容不完整，无法试运行。");
                 return;
             }
-            program = snapshot.Program;
-            revision = snapshot.Revision ?? "";
-            filesDir = DraftStore.FilesDir(id);
         }
         catch (Exception ex)
         {
@@ -95,6 +118,15 @@ internal static class StashOps
             return;
         }
 
+        if (snapshot.Meta.Kind == DraftKind.subaction)
+        {
+            RunSubAction(snapshot);
+            return;
+        }
+
+        ActionProgram program = snapshot.Program;
+        string revision = snapshot.Revision ?? "";
+        string filesDir = DraftStore.FilesDir(id);
         var validation = ActionValidator.Validate(program, revision.Length > 0 ? revision : null, filesDir,
             draftCheck: true);
         if (!validation.Ok && !ShowIssues(validation, "还不能试运行")) return;
@@ -105,6 +137,42 @@ internal static class StashOps
             ToastService.Show("已有自动化在运行，等它结束再试", "试运行", 3000, ToastKind.warning);
             return;
         }
+        ToastService.Show("试运行中（停止热键可中止）", name, 3000, ToastKind.info);
+    }
+
+    private static void RunSubAction(DraftSnapshot snapshot)
+    {
+        var check = SubActionDraftRunner.Check(snapshot);
+        if (!check.Ok)
+        {
+            ShowIssues(check, "还不能试运行", allowContinue: false);
+            return;
+        }
+
+        SubActionDef def = SubActionDraft.ToDef(snapshot.Program!, DraftStore.SubActionIdOf(snapshot.Meta));
+        var inputs = ParamInputDialog.Ask(null,
+            DisplayName(snapshot.Meta, snapshot.Program) + " · 输入", def.Variables);
+        if (inputs == null) return;
+
+        string name = string.IsNullOrWhiteSpace(snapshot.Program!.Name)
+            ? "子动作草稿"
+            : snapshot.Program.Name;
+        try
+        {
+            AiRun? run = SubActionDraftRunner.Start(snapshot, inputs, null, null,
+                notify: true, source: RunSource.SubAction);
+            if (run == null)
+            {
+                ToastService.Show("已有自动化在运行，等它结束再试", "试运行", 3000, ToastKind.warning);
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            ConfirmDialog.Info(null, "试运行", ex.Message);
+            return;
+        }
+
         ToastService.Show("试运行中（停止热键可中止）", name, 3000, ToastKind.info);
     }
 
@@ -120,6 +188,13 @@ internal static class StashOps
 
         bool replace = string.Equals(mode, "replace", StringComparison.OrdinalIgnoreCase);
         string title = DisplayName(meta, null);
+
+        if (meta.Kind == DraftKind.subaction)
+        {
+            PromoteSubAction(meta, replace);
+            return;
+        }
+
 
         if (replace)
         {
@@ -183,15 +258,55 @@ internal static class StashOps
         }
     }
 
+    /// <summary>采纳 / 覆盖一个公共子动作草稿。覆盖前列出所有调用方，别让用户不知道谁会一起变。</summary>
+    private static void PromoteSubAction(DraftMeta meta, bool replace)
+    {
+        if (replace)
+        {
+            var refs = SubActionStore.FindReferences(meta.BaseSubActionId ?? "");
+            string detail = refs.Count == 0
+                ? $"用草稿「{DisplayName(meta, null)}」覆盖子动作「{SubActionName(meta.BaseSubActionId)}」？"
+                : $"用草稿「{DisplayName(meta, null)}」覆盖子动作「{SubActionName(meta.BaseSubActionId)}」？\n\n" +
+                  $"下面 {refs.Count} 处调用都会改用新版本：\n" +
+                  string.Join("\n", refs.Take(8).Select(r =>
+                      $"· {(r.Kind == SubActionOwnerKind.subaction ? "子动作" : "动作")}「{r.OwnerName}」 · {r.Where}")) +
+                  (refs.Count > 8 ? $"\n…还有 {refs.Count - 8} 处" : "");
+
+            if (!ConfirmDialog.Confirm(null, "覆盖子动作", detail, okText: "覆盖")) return;
+        }
+
+        try
+        {
+            SubActionAdoptionResult result = SubActionAdoption.Adopt(meta.Id, replace ? "replace" : "new");
+            SubActionStore.Invalidate();
+            ConfigStore.NotifyChanged();
+            ToastService.Show(
+                $"{(result.Created ? "已采纳为" : "已覆盖")}公共子动作「{SubActionName(result.SubActionId)}」",
+                "子动作", 3000, ToastKind.success, key: "stash:" + meta.Id);
+        }
+        catch (Exception ex)
+        {
+            ToastService.Show(ex.Message, "采纳子动作失败", ToastService.LongMs, ToastKind.error,
+                key: "stash:" + meta.Id);
+        }
+    }
+
+    private static string SubActionName(string? id)
+    {
+        if (string.IsNullOrWhiteSpace(id)) return "";
+        return SubActionStore.Load(id)?.Name is { Length: > 0 } name ? name : id;
+    }
+
     /// <summary>删除一份草稿（先确认）。</summary>
     public static void Delete(string id)
     {
         var meta = DraftStore.Find(id);
         if (meta == null) return;
 
+        string target = meta.Kind == DraftKind.subaction ? "正式子动作" : "正式动作";
         if (!AiUi.Confirm("删除草稿",
                 $"删除草稿「{DisplayName(meta, null)}」？\n\n草稿目录（program.json / files / history）会一起删掉，" +
-                "不可恢复；已经采纳出去的正式动作不受影响。",
+                $"不可恢复；已经采纳出去的{target}不受影响。",
                 danger: true))
             return;
 
