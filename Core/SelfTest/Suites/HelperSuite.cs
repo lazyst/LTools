@@ -26,6 +26,7 @@ internal static class HelperSuite
         cases.Add(new("helpers", "标准输入：代码走管道（脚本单元的基础）", CommandStdin));
         cases.Add(new("helpers", "脚本变量交换：JSON 进 / JSON 出", ScriptVarBridge));
         cases.Add(new("helpers", "脚本单元地基：解释器探测 + 真 PowerShell 跑一段", ScriptHostBasics));
+        cases.Add(new("helpers", "Python helper：类型化变量 / flush / 超时收集", PythonHelperVariables));
         cases.Add(new("helpers", "语法检查：PowerShell 真解析、Python 按语言查", ScriptCheckRules));
         cases.Add(new("helpers", "等出现 / 等消失：done 的判定", WaitModeRules));
         cases.Add(new("helpers", "区域差异：同图 / 改一块 / 尺寸不同 / 容差", ScreenDiffRules));
@@ -308,6 +309,87 @@ internal static class HelperSuite
             Check.True(scope.TryGet("total", out Value total) && Math.Abs(total.NumberValue - 42) < 0.001,
                 "算出来的数字写回了（世界 = 2 个字，+40 = 42）");
             Check.True(scope.TryGet("who", out Value who) && who.AsText() == "世界", "中文变量值（走 UTF-8 的 JSON，不经控制台）写回了");
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { /* 清理失败不影响结论 */ }
+        }
+    }
+
+    /// <summary>
+    /// <c>script.python</c> 的 <c>ltools</c> helper：从 <c>in.json</c> 读、类型化写、显式 flush；
+    /// 超时被强杀时已 flush 的变量仍要被 <see cref="ScriptHost.Run"/> 收回来。
+    /// </summary>
+    private static void PythonHelperVariables()
+    {
+        if (ScriptHost.ResolvePython() == null)
+        {
+            Check.Note("跳过 Python helper：这台机器没有 Python");
+            return;
+        }
+
+        string dir = Path.Combine(Path.GetTempPath(), "ltools-selftest", "python-helper-" + Guid.NewGuid().ToString("N")[..8]);
+        try
+        {
+            Directory.CreateDirectory(dir);
+            string? helper = PythonHelper.EnsureDirectory();
+            Check.True(helper != null && File.Exists(Path.Combine(helper, "ltools", "__init__.py")),
+                "helper 落到缓存目录");
+            Check.Contains(File.ReadAllText(Path.Combine(helper!, "ltools", "__init__.py"), Encoding.UTF8),
+                "def flush", "helper 有 flush API");
+
+            var scope = new VariableScope();
+            scope.Set("who", Value.FromText("世界"));
+
+            const string code = """
+from ltools import vars
+vars.set("text", "多行\n中文")
+vars.set("num", 42.5)
+vars.set("flag", True)
+vars.set("items", [1, "two", False])
+vars.set("obj", {"a": 1, "b": [2, 3]})
+vars.set("echo", str(vars.get("who")) + "!")
+vars.set("has_who", "who" in vars.list())
+vars.set("item_count", len(vars.items()))
+print("helper-ok", vars.flush())
+""";
+            ScriptRunResult result = ScriptHost.Run(ScriptLanguage.python, code,
+                null, dir, 60_000, scope, null);
+
+            Check.Equal(0, result.Outcome.ExitCode, "helper 脚本正常结束：" + result.Outcome.Stderr);
+            Check.Contains(result.Outcome.Stdout, "helper-ok True", "flush 返回 True");
+            Check.True(scope.TryGet("text", out Value text) && text.AsText() == "多行\n中文", "多行中文原样写回");
+            Check.True(scope.TryGet("num", out Value num) && Math.Abs(num.NumberValue - 42.5) < 0.001,
+                "数字不丢");
+            Check.True(scope.TryGet("flag", out Value flag) && flag.AsBool(), "布尔不丢");
+            Check.True(scope.TryGet("items", out Value items) && items.Kind == ValueKind.list
+                                                              && items.Items.Count == 3
+                                                              && items.Items[1].AsText() == "two",
+                "列表不丢");
+            Check.True(scope.TryGet("obj", out Value obj) && obj.Kind == ValueKind.@object
+                                                           && obj.Members.ContainsKey("b"),
+                "对象不丢");
+            Check.True(scope.TryGet("echo", out Value echo) && echo.AsText() == "世界!", "读变量");
+            Check.True(scope.TryGet("has_who", out Value hasWho) && hasWho.AsBool(), "list() 包含变量名");
+            Check.True(result.VariablesWritten >= 8, "写回个数：" + result.VariablesWritten);
+
+            var timed = new VariableScope();
+            bool timedOut = false;
+            try
+            {
+                ScriptHost.Run(ScriptLanguage.python,
+                    "from ltools import vars\nvars.set(\"early\", \"1\")\nvars.flush()\n"
+                    + "import time\ntime.sleep(30)\n",
+                    null, dir, 1_500, timed, null);
+            }
+            catch (ActionException ex) when (ex.Kind == ActionErrorKind.timeout)
+            {
+                timedOut = true;
+            }
+
+            Check.True(timedOut, "超时要报 timeout");
+            Check.True(timed.TryGet("early", out Value early) && early.AsText() == "1",
+                "超时 / 强杀时已 flush 的变量仍要收回");
         }
         finally
         {

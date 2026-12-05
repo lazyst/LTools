@@ -252,27 +252,35 @@ internal static class ScriptHost
         string outPath = env[ScriptVars.OutEnv];
         try
         {
-            // 路径含空格才加引号：cmd /s /c 的引号规则对「本来就该原样」的路径更友好。
-            string exe = tool.Exe.Contains(' ') ? $"\"{tool.Exe}\"" : tool.Exe;
+            if (language == ScriptLanguage.python) PythonHelper.ApplyEnvironment(env);
 
-            var outcome = CommandRunner.Run(new CommandRequest
+            // 走参数数组：解释器路径带空格、启动器参数（py -3）都不经过 cmd 的引号规则。
+            var argv = new List<string> { tool.Exe };
+            argv.AddRange(tool.Args.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+
+            CommandOutcome outcome;
+            try
             {
-                Command = $"{exe} {tool.Args}",
-                Terminal = "direct",
-                Workdir = AppPaths.ResolveWorkdir(workdir),
-                Capture = true,
-                Stdin = code,
-                Env = env,
-                TimeoutMs = Math.Clamp(timeoutMs, 0, MaxTimeoutMs),
-                Label = language == ScriptLanguage.python ? "Python 脚本" : "PowerShell 脚本",
-            }, ctx);
+                outcome = CommandRunner.Run(new CommandRequest
+                {
+                    Args = argv,
+                    Terminal = "direct",
+                    Workdir = AppPaths.ResolveWorkdir(workdir),
+                    Capture = true,
+                    Stdin = code,
+                    Env = env,
+                    TimeoutMs = Math.Clamp(timeoutMs, 0, MaxTimeoutMs),
+                    Label = language == ScriptLanguage.python ? "Python 脚本" : "PowerShell 脚本",
+                }, ctx);
+            }
+            catch
+            {
+                // 超时 / 取消 / 解释器被杀：脚本可能已经 flush 过，先把 out.json 收回来再抛。
+                CollectVars(outPath, scope);
+                throw;
+            }
 
-            int written = ScriptVars.Collect(outPath, scope, out string? error);
-            if (error != null)
-                AppLog.Warn("Action", $"脚本写回的变量读不出来（{outPath}）：{error}");
-            else if (written > 0)
-                AppLog.Info("Action", $"脚本写回了 {written} 个变量");
-
+            int written = CollectVars(outPath, scope);
             return new ScriptRunResult(outcome, written);
         }
         finally
@@ -280,6 +288,17 @@ internal static class ScriptHost
             // 变量里可能有密码这类东西：in.json / out.json 不留在盘上。
             ScriptVars.Cleanup(varsDir);
         }
+    }
+
+    private static int CollectVars(string outPath, VariableScope scope)
+    {
+        int written = ScriptVars.Collect(outPath, scope, out string? error);
+        if (error != null)
+            AppLog.Warn("Action", $"脚本写回的变量读不出来（{outPath}）：{error}");
+        else if (written > 0)
+            AppLog.Info("Action", $"脚本写回了 {written} 个变量");
+
+        return written;
     }
 
     /// <summary>失败时给一条能读的消息：退出码 + stderr 的最后几行（traceback 的重点在尾部）。</summary>

@@ -407,7 +407,7 @@ internal static class KnowledgePack
 
 ## 6. 文件与脚本
 
-草稿 `files/` 收**图片**（`.png .jpg .jpeg .bmp .gif .webp`）、**脚本**（`.py .js .ps1 .sh .bat .cmd .ahk …`）与**文本数据**（`.json .csv .txt .md .xml .yaml .ini .sql .html …`），单张图片 ≤ 16 MB、其它单个文件 ≤ 4 MB、整个 ≤ 64 MB。采纳时整目录复制进 `actions/<id>/files/`，**运行时以它为资源根**：`files/x.png` 与裸 `x.png` 都先在那里找，所以别写绝对路径。
+草稿 `files/` 收**图片**（`.png .jpg .jpeg .bmp .gif .webp`）、**脚本**（`.py .js .ps1 .sh .bat .cmd .ahk .cs .dll …`）与**文本数据**（`.json .csv .txt .md .xml .yaml .ini .sql .html …`），单张图片 ≤ 16 MB、DLL ≤ 32 MB、其它单个文件 ≤ 4 MB、整个 ≤ 64 MB。采纳时整目录复制进 `actions/<id>/files/`，**运行时以它为资源根**：`files/x.png` 与裸 `x.png` 都先在那里找，所以别写绝对路径。
 
 模板图用 `ltools_screenshot` 产：传 `draftId` 写进草稿 `files/`（返回 `files/shot-….png`），`source` = `screen` / `foreground` / `region`（后者要 `x,y,w,h`）/ `window`（配 `window` 句柄，可截后台窗口）；不传 `draftId` 写 `resources/images/`。窗口图含边框 / 阴影，坐标换算用它的 `bounds`。**探索 / 做模板用 `ltools_screenshot`；动作里用 `screen.capture`**（输出 `file` 交给识字 / 找图）。`ltools_probe` 对 `file.read` / `file.list` 有护栏（8 MB / 200 条）；更大的数据写进草稿用脚本处理。
 
@@ -421,7 +421,7 @@ internal static class KnowledgePack
 4. 「运行命令」勾 `capture: true` 才有 `stdout` / `stderr` / `exit` / `ok`；**非 0 退出不算这一步失败**，要当失败就加一步「如果 `ok` 为假」。
 5. 调试完删掉临时文件，`files/` 里只留动作真正要用的东西。
 
-短脚本用 `script.python` / `script.powershell`：`code` 是代码正文（不解析 `${变量}`），**不落文件**，报错行号就是写的那一行；变量用两个环境变量交换——`LTOOLS_VARS_IN` 是全部变量（JSON，只读），要写回就把 JSON 写到 `LTOOLS_VARS_OUT`（不写就什么都不变）。Python：`json.load(open(os.environ["LTOOLS_VARS_IN"], encoding="utf-8"))` → `json.dump({...}, open(os.environ["LTOOLS_VARS_OUT"], "w", encoding="utf-8"))`；PowerShell：`Get-Content $env:LTOOLS_VARS_IN -Raw | ConvertFrom-Json` → `@{...} | ConvertTo-Json | Set-Content $env:LTOOLS_VARS_OUT -Encoding utf8`。退出码非 0 = 这一步失败。**要长期维护的大脚本仍然放 `files/`** 用「运行命令」跑（随动作备份 / 导出、能单独改）。
+短脚本用 `script.python` / `script.powershell`：`code` 是代码正文（不解析 `${变量}`），**不落文件**，报错行号就是写的那一行；变量用两个环境变量交换——`LTOOLS_VARS_IN` 是全部变量（JSON，只读），要写回就把 JSON 写到 `LTOOLS_VARS_OUT`（不写就什么都不变）。Python 优先用随脚本注入的 helper：`from ltools import vars`，`vars.get("名")` / `vars.set("名", 值)` / `vars.list()` / `vars.flush()`；类型按 JSON 保留，正常退出也会自动 flush。也可以直接 `json.load(open(os.environ["LTOOLS_VARS_IN"], encoding="utf-8"))` → `json.dump({...}, open(os.environ["LTOOLS_VARS_OUT"], "w", encoding="utf-8"))`。PowerShell：`Get-Content $env:LTOOLS_VARS_IN -Raw | ConvertFrom-Json` → `@{...} | ConvertTo-Json | Set-Content $env:LTOOLS_VARS_OUT -Encoding utf8`。退出码非 0 = 这一步失败。**要长期维护的大脚本仍然放 `files/`** 用「运行命令」跑（随动作备份 / 导出、能单独改）。
 
 C# 脚本（`script.csharp`）里可以用 `ctx.RunUnit("单元键", new { 参数 = 值 })` 复用单个动作单元（返回输出字典，
 `flow.*` / `sub.run` / `script.*` 和带 body 的单元不行），用 `ctx.Call("子动作id", …)` 调动作内子动作；

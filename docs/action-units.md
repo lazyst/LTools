@@ -91,6 +91,21 @@ UnitSpec
 - **脚本**：`script.ahk`、`script.csharp`、`script.assembly`（C# 类库 → DLL）、`script.dotnet`、`script.python`、`script.powershell`
   （C# 的 vars / ctx / 引用 / 普通权限宿主见 [script.md](script.md)）
 
+  `script.python` 会自动把 `ltools` helper 追加到 `PYTHONPATH`（不覆盖已有路径），变量不必手拼 JSON：
+
+  ```python
+  from ltools import vars
+
+  name = vars.get("名字", "")
+  vars.set("结果", {"文本": name, "数字": 42, "列表": [1, 2]})
+  vars.flush()   # 显式落盘；正常退出 atexit 也会 flush
+  ```
+
+  `vars.list()` 返回变量名，`vars.items()` 返回当前变量副本；`vars.flush()` 是 best-effort，
+  写临时文件后原子替换 `out.json`。步骤超时 / 停止时 `ScriptHost` 会先尝试收回已 flush 的变量。
+  Quicker 迁移：`quicker.context.SetVarValue("名", 值)` → `vars.set("名", 值)`。
+  第一版仍只接受 `code` 正文；已有 `.py` 文件用「运行命令」跑（可随动作备份 / 单独维护）。
+
 「打开」类只有三个、各自单一职责：`file.openFile`（默认程序打开文件）、`file.explorer`（定位 / 打开文件夹）、
 `web.open`（浏览器打开网址）。别再往里加 `operation` 三选一。
 
