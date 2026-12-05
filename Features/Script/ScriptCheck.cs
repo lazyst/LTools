@@ -166,13 +166,13 @@ internal static class CodeCheck
         CodeCheckKind.ahk => Wrap(AhkRunner.Check(code)),
         CodeCheckKind.csharp => Wrap(CSharpRunner.Check(
             code, ScriptCompiler.ParseReferences(options.References), options.BaseDirectory,
-            options.UiThread)),
+            options.UiThread, allowComRewrite: true)),
         CodeCheckKind.csharpFile => HasExternalFileAppReference(code)
             ? new ScriptCheckResult(true,
                 "文件应用带 #:package / #:project / #:sdk：这些引用由 dotnet 解析，这里跳过 Roslyn 检查")
             : Wrap(CSharpRunner.Check(
                 StripFileAppDirectives(code), ScriptCompiler.ParseReferences(options.References),
-                options.BaseDirectory)),
+                options.BaseDirectory, allowComRewrite: false)),
         CodeCheckKind.python => ScriptCheck.Python(code),
         CodeCheckKind.powershell => ScriptCheck.PowerShell(code),
         _ => ScriptCheckResult.Pass,

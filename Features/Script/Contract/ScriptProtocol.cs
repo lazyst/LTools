@@ -65,6 +65,9 @@ internal sealed class ScriptMessage
 
     public string? error { get; set; }
 
+    /// <summary>失败性质键（notFound / timeout / precondition / unknown）；跨宿主保留。</summary>
+    public string? errorKind { get; set; }
+
     public bool? timedOut { get; set; }
 
     public bool? cancelled { get; set; }

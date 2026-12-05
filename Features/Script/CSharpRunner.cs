@@ -31,10 +31,10 @@ internal static class CSharpRunner
     /// <summary>只编译、不执行脚本（参数对话框的「检查语法」）。</summary>
     public static CSharpCheckResult Check(
         string code, IReadOnlyList<string>? references = null, string? baseDirectory = null,
-        bool uiThread = false)
+        bool uiThread = false, bool allowComRewrite = true)
     {
         return ScriptCompiler.Check(
-            ScriptCompiler.ForCode(code, references, baseDirectory, uiThread));
+            ScriptCompiler.ForCode(code, references, baseDirectory, uiThread, allowComRewrite));
     }
 
     public static CSharpRunResult Run(
@@ -58,6 +58,7 @@ internal static class CSharpRunner
                     ? services.FilesDir
                     : baseDirectory,
                 UiThread = uiThread,
+                AllowComRewrite = true,
                 TimeoutMs = timeoutMs,
                 Variables = new ScopeVariableStore(scope),
                 Services = services,
@@ -178,11 +179,11 @@ internal sealed class MemoryScriptServices : IScriptServices
 
     public IReadOnlyDictionary<string, Value> Call(
         string subActionId, IReadOnlyDictionary<string, Value> inputs) =>
-        throw new ActionException("当前环境没有动作引擎，不能调用子动作");
+        throw ActionErrors.Precondition("当前环境没有动作引擎，不能调用子动作");
 
     public IReadOnlyDictionary<string, Value> RunUnit(
         string key, IReadOnlyDictionary<string, Value> inputs) =>
-        throw new ActionException("当前环境没有动作引擎，不能调用动作单元");
+        throw ActionErrors.Precondition("当前环境没有动作引擎，不能调用动作单元");
 }
 
 /// <summary>进程内脚本的真实宿主能力：引擎 / 状态库 / 日志 / 资源根。</summary>
@@ -233,12 +234,12 @@ internal sealed class EngineScriptServices : IScriptServices
         string subActionId, IReadOnlyDictionary<string, Value> inputs)
     {
         string id = (subActionId ?? "").Trim();
-        if (id.Length == 0) throw new ActionException("ctx.Call 的子动作 id 不能为空");
+        if (id.Length == 0) throw ActionErrors.Precondition("ctx.Call 的子动作 id 不能为空");
 
         bool local = _context.State.Program.SubActions
             .Any(s => string.Equals((s.Id ?? "").Trim(), id, StringComparison.OrdinalIgnoreCase));
         if (!local)
-            throw new ActionException(
+            throw ActionErrors.Precondition(
                 $"ctx.Call 只能调用当前动作里的子动作：{id}（全局子动作库不开放给脚本）");
 
         return _context.Engine.RunSubActionWithInputs(_context.State, id, inputs);
@@ -249,7 +250,7 @@ internal sealed class EngineScriptServices : IScriptServices
     {
         if (Environment.CurrentManagedThreadId != _ownerThread)
         {
-            throw new ActionException(
+            throw ActionErrors.Precondition(
                 "ctx.RunUnit 只能在脚本主线程调用（脚本里另起的线程不能碰运行变量）");
         }
 

@@ -225,6 +225,7 @@ internal sealed class ScriptHostClient : IDisposable
             Value = message.value ?? Value.Empty,
             Printed = message.printed ?? (IReadOnlyList<string>)Array.Empty<string>(),
             Error = message.error,
+            Kind = ActionErrors.ParseKey(message.errorKind),
             TimedOut = message.timedOut == true,
             Cancelled = message.cancelled == true,
         };

@@ -79,12 +79,12 @@ internal sealed class HostScriptServices : IScriptServices
 
     public IReadOnlyDictionary<string, Value> Call(
         string subActionId, IReadOnlyDictionary<string, Value> inputs) =>
-        throw new ActionException(
+        throw ActionErrors.Precondition(
             "普通权限模式不支持 ctx.Call：改成「继承 LTools」权限，或用动作步骤编排子动作");
 
     public IReadOnlyDictionary<string, Value> RunUnit(
         string key, IReadOnlyDictionary<string, Value> inputs) =>
-        throw new ActionException(
+        throw ActionErrors.Precondition(
             "普通权限模式不支持 ctx.RunUnit：改成「继承 LTools」权限，或用动作步骤直接放单元");
 }
 
@@ -166,6 +166,7 @@ internal sealed class HostRunner
             {
                 kind = "result",
                 error = ex.Message,
+                errorKind = ActionErrors.KeyOf(ActionErrors.KindOf(ex)),
                 finalVars = store.Snapshot(),
                 printed = new List<string>(),
             });
@@ -185,6 +186,7 @@ internal sealed class HostRunner
             finalVars = store.Snapshot(),
             printed = result.Printed.ToList(),
             error = result.Error,
+            errorKind = ActionErrors.KeyOf(result.Kind),
             timedOut = result.TimedOut,
             cancelled = result.Cancelled,
         });

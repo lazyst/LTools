@@ -29,6 +29,9 @@ internal sealed class ScriptCompileOptions
 
     /// <summary>代码或运行模式需要 WPF 程序集（PresentationFramework / PresentationCore / WindowsBase）。</summary>
     public bool Wpf { get; init; }
+
+    /// <summary>是否把 <c>Marshal.GetActiveObject</c> 重写到 <see cref="ComInterop"/>；只有 script.csharp 打开。</summary>
+    public bool AllowComRewrite { get; init; }
 }
 
 /// <summary>
@@ -126,15 +129,16 @@ internal static class ScriptCompiler
 
     /// <summary>按代码内容 / 运行模式决定要不要补 Http / Xml / WPF 引用。</summary>
     public static ScriptCompileOptions ForCode(
-        string code, IReadOnlyList<string>? references, string? baseDirectory, bool uiThread)
+        string code, IReadOnlyList<string>? references, string? baseDirectory, bool uiThread,
+        bool allowComRewrite = true)
     {
-        string text = code ?? "";
+        string source = code ?? "";
         bool wpf = uiThread
-                   || text.Contains("System.Windows", StringComparison.Ordinal)
-                   || text.Contains("PresentationFramework", StringComparison.Ordinal);
-        bool http = text.Contains("System.Net.Http", StringComparison.Ordinal)
-                    || text.Contains("HttpClient", StringComparison.Ordinal);
-        bool xml = text.Contains("System.Xml", StringComparison.Ordinal);
+                   || source.Contains("System.Windows", StringComparison.Ordinal)
+                   || source.Contains("PresentationFramework", StringComparison.Ordinal);
+        bool http = source.Contains("System.Net.Http", StringComparison.Ordinal)
+                    || source.Contains("HttpClient", StringComparison.Ordinal);
+        bool xml = source.Contains("System.Xml", StringComparison.Ordinal);
 
         var all = new List<string>();
         if (references != null) all.AddRange(references);
@@ -142,10 +146,11 @@ internal static class ScriptCompiler
 
         return new ScriptCompileOptions
         {
-            Code = text,
+            Code = allowComRewrite ? ComSourceRewriter.Rewrite(source) : source,
             References = all,
             BaseDirectory = baseDirectory,
             Wpf = wpf,
+            AllowComRewrite = allowComRewrite,
         };
     }
 
@@ -344,6 +349,11 @@ internal static class ScriptCompiler
 
         AddIfPresent(paths, "System.Security.Principal.Windows");
         AddIfPresent(paths, "System.Net.Primitives");
+        // Quicker 风格的 Office 脚本常用 dynamic excel = Marshal.GetActiveObject(...)；
+        // dynamic 除 Microsoft.CSharp 外还要 System.Runtime 的 DynamicAttribute 和表达式树。
+        AddIfPresent(paths, "Microsoft.CSharp");
+        AddIfPresent(paths, "System.Linq.Expressions");
+        AddIfPresent(paths, "System.Runtime");
 
         if (http) AddIfPresent(paths, "System.Net.Http");
         if (xml)
@@ -398,6 +408,8 @@ internal static class ScriptCompiler
     {
         var builder = new StringBuilder();
         builder.Append(request.Code).Append('\u0001').Append(request.Wpf ? '1' : '0');
+        builder.Append('\u0001').Append(request.AllowComRewrite ? '1' : '0')
+            .Append(':').Append(ComSourceRewriter.Version);
         // 资源根必须进键：不同动作的 files/ 里可能有同名 DLL / #load 文件，键相同就会拿错脚本。
         builder.Append('\u0001').Append(baseDir);
         builder.Append('\u0001').Append(typeof(CSharpHost).Assembly.GetName().Version);

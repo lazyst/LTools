@@ -74,7 +74,8 @@ while (!ctx.Token.IsCancellationRequested)
 
 ## 4. 引用
 
-- 默认引用：CoreLib、Linq、Regex、Json、LTools，以及 `System.Security.Principal.Windows`。
+- 默认引用：CoreLib、Linq、Regex、Json、LTools、`Microsoft.CSharp`（`dynamic` 用），
+  以及 `System.Security.Principal.Windows`。
 - 代码里出现 `System.Net.Http` / `HttpClient` 时补 `System.Net.Http`；出现 `System.Xml` 时补 Xml；
   出现 `System.Windows` 或 `thread=ui` 时补 WPF。
 - 代码里可以写 `#r "路径"`；路径相对动作 `files/`。
@@ -95,13 +96,38 @@ while (!ctx.Token.IsCancellationRequested)
 - **不落磁盘**：磁盘缓存只在进程重启后的第一次省一次编译，却要自己 emit / 加载 / 处理集合与版本失效，
   收益与风险不成比例。进程内缓存已经覆盖循环、界面事件这类重复运行。
 
+## 4.2 COM 附着
+
+`script.csharp` 认识 Quicker 风格的写法：
+
+```csharp
+using System.Runtime.InteropServices;
+dynamic excel = Marshal.GetActiveObject("Excel.Application");
+```
+
+- 编译前把 `Marshal.GetActiveObject(...)` 重写到 `LTools.Features.Script.ComInterop.GetActiveObject`：
+  先 `CLSIDFromProgID` 拿 CLSID，再调 `oleaut32!GetActiveObject`。只附着**已经在运行**的实例，
+  不新开进程，也不跨运行缓存 COM 对象。
+- 目标没注册 / 没在运行：失败性质是 `notFound`；ProgID 为空、位数或权限不对：`precondition`。
+- 只对 `script.csharp` 生效。`script.dotnet` 是 `dotnet run --file` 独立编译，没有这层重写，
+  直接写 `Marshal.GetActiveObject` 会编译失败（用 `#:package` 或自己 P/Invoke）。
+- 重写按 Roslyn 语法树做，字符串 / 注释里的同名文本不动；`using static Marshal`、别名和反射写法
+  不在兼容范围内。
+- COM 对象住在自己的公寓里：`thread=ui` 是 STA，`inherit` / `normal` 的 `background` 是 MTA。
+  Office 多数接口在 MTA 能用，但对公寓有要求的组件会在调用时报 `RPC_E_WRONG_THREAD`。
+- 拿到的是 RCW；用完 `Marshal.ReleaseComObject(excel)` 把引用计数减一。脚本结束**不会**关掉用户
+  已经开着的 Excel——要关就自己 `Quit()`，别指望进程退出代劳。
+- 32 位 Office 与 64 位 LTools 看不到同一份 COM 注册，通常直接报「找不到已注册的组件 / 没有正在运行的实例」；
+  不自动换位数。提权状态也要一致：跨完整性级别附着经常失败，按 `precondition` 报，不自动提权 / 降权。
+
 ## 5. 超时、取消、输出
 
 - `timeoutMs`：0 / -1 = 不限制；其余夹到 1–600000 毫秒。
 - 停止热键：`inherit` 通过 `CancellationToken` 协作停止；`normal` 先 `cancel`，2 秒不退就杀进程树。
 - 输出：`value`（类型保真）、`stdout`、`text`、`found`、`ok`、`mode`（`inherit` / `normal` / `ui`）。
 - 失败语义与其他步骤一致：编译 / 运行错误是 `ActionException`，超时是 `ActionErrors.Timeout`，
-  用户停止是 `ActionAbortedException`（不是失败）。
+  用户停止是 `ActionAbortedException`（不是失败）。失败性质会跨普通权限宿主保留：
+  脚本里抛的 `ActionErrors.NotFound` / `Precondition`、COM 附着失败、超时，动作层看到的不是 `unknown`。
 
 ## 6. 普通权限宿主
 
@@ -131,6 +157,8 @@ while (!ctx.Token.IsCancellationRequested)
 - `inherit` 模式仍以管理员执行任意代码；导入共享动作时要看清 `permission`。
 - `normal` 模式不能 `ctx.Call`，也不能操作提权窗口。
 - 普通权限宿主读不到动作 `files/` 以外的提权资源；这是 Windows 的完整性级别，不是 LTools 的额外限制。
+- 还没有单独的 STA / MTA 线程选项：`thread=ui` 是 STA（仅普通权限），其余是 MTA。对公寓有硬要求的
+  COM 组件目前只能靠 `thread=ui` 或改用 `script.dotnet` 自己起线程。
 - WPF 窗口在脚本返回后随 STA 线程结束；要长期窗口用 `ui.xaml`。
 
 ## 9. 验证

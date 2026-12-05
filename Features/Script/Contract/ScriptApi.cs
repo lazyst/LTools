@@ -204,6 +204,9 @@ internal sealed class CSharpRunResult
     /// <summary>失败说明（编译错误带用户行号）；null = 成功。</summary>
     public string? Error { get; init; }
 
+    /// <summary>失败性质；跨宿主协议保留，动作层不再退化成 unknown。</summary>
+    public ActionErrorKind Kind { get; init; } = ActionErrorKind.unknown;
+
     public bool TimedOut { get; init; }
 
     public bool Cancelled { get; init; }

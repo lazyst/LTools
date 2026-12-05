@@ -89,6 +89,10 @@ public static class ActionErrors
         _ => null,
     };
 
+    /// <summary>协议 / 配置里的键 → 性质；认不出来按 <see cref="ActionErrorKind.unknown"/>。</summary>
+    public static ActionErrorKind ParseKey(string? key) =>
+        KindOfKey((key ?? "").Trim()) ?? ActionErrorKind.unknown;
+
     /// <summary>
     /// 解析 <see cref="Step.RetryOn"/>：逗号分隔的键，空串 = 任何失败都重试。
     /// 返回 false 表示里面有认不出的键（校验器据此报 error）。
@@ -103,14 +107,7 @@ public static class ActionErrors
             string key = raw.Trim();
             if (key.Length == 0) continue;
 
-            ActionErrorKind? kind = key.ToLowerInvariant() switch
-            {
-                "notfound" => ActionErrorKind.notFound,
-                "timeout" => ActionErrorKind.timeout,
-                "precondition" => ActionErrorKind.precondition,
-                "unknown" => ActionErrorKind.unknown,
-                _ => null,
-            };
+            ActionErrorKind? kind = KindOfKey(key);
             if (kind == null) return false;
             kinds.Add(kind.Value);
         }

@@ -19,6 +19,9 @@ internal sealed class ScriptExecution
 
     public bool UiThread { get; init; }
 
+    /// <summary>是否允许把 <c>Marshal.GetActiveObject</c> 重写到 LTools 的 COM 辅助。</summary>
+    public bool AllowComRewrite { get; init; } = true;
+
     public int TimeoutMs { get; init; }
 
     public required IScriptVariableStore Variables { get; init; }
@@ -42,7 +45,8 @@ internal static class ScriptExecutor
         try
         {
             ScriptCompileOptions options = ScriptCompiler.ForCode(
-                request.Code, request.References, request.BaseDirectory, request.UiThread);
+                request.Code, request.References, request.BaseDirectory, request.UiThread,
+                request.AllowComRewrite);
             Script<object?> script = ScriptCompiler.GetOrCreate(options, out _);
 
             Diagnostic[] errors = script.Compile()
@@ -130,19 +134,26 @@ internal static class ScriptExecutor
         {
             return Failure(ScriptCompiler.Describe(ex.Diagnostics), host.Printed);
         }
+        catch (ActionException ex)
+        {
+            // 脚本里的 ctx.Call / COM / 前置条件错误要保留性质，别到动作层变成 unknown。
+            return Failure(DescribeRuntime(ex), host.Printed, ex.Kind);
+        }
         catch (Exception ex)
         {
             return Failure(DescribeRuntime(ex), host.Printed);
         }
     }
 
-    private static CSharpRunResult Failure(string message, IReadOnlyList<string> printed) =>
-        new() { Error = message, Printed = printed };
+    private static CSharpRunResult Failure(
+        string message, IReadOnlyList<string> printed, ActionErrorKind kind = ActionErrorKind.unknown) =>
+        new() { Error = message, Printed = printed, Kind = kind };
 
     private static CSharpRunResult Timeout(int timeoutMs, IReadOnlyList<string> printed) =>
         new()
         {
             TimedOut = true,
+            Kind = ActionErrorKind.timeout,
             Error = $"脚本执行超时（{timeoutMs} 毫秒）",
             Printed = printed,
         };

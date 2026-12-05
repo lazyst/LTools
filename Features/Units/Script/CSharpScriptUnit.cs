@@ -141,7 +141,7 @@ public sealed class CSharpScriptUnit : IStepUnit
         if (result.TimedOut)
             throw ActionErrors.Timeout(result.Error ?? "脚本执行超时");
         if (result.Error != null)
-            throw new ActionException(result.Error);
+            throw new ActionException(result.Error, result.Kind);
     }
 
     private static string Normalize(

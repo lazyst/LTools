@@ -22,6 +22,8 @@ internal static class CSharpSuite
     {
         cases.Add(new("csharp", "script.csharp 声明完整", Declaration));
         cases.Add(new("csharp", "语法检查：合法 / 非法 / 不执行脚本", CheckSyntax));
+        cases.Add(new("csharp", "COM：GetActiveObject 重写 / notFound / dynamic", ComHelpers));
+        cases.Add(new("csharp", "错误性质跨执行保留", ErrorKind));
         cases.Add(new("csharp", "引用：Http / WPF / #r / 缺失 / NuGet", References));
         cases.Add(new("csharp", "内存编译缓存命中", CompileCache));
         cases.Add(new("csharp", "编译缓存按资源根区分与 #load 失效", CacheScope));
@@ -88,6 +90,46 @@ internal static class CSharpSuite
         CSharpCheckResult bad = CSharpRunner.Check("int x = ");
         Check.False(bad.Ok, "缺右值应报错");
         Check.Contains(bad.Message, "第", "语法错误应带行号");
+    }
+
+    private static void ComHelpers()
+    {
+        // ProgID 最多一个点：用合法但没注册的名字，才能落进「找不到组件」分支。
+        const string code =
+            "var app = Marshal.GetActiveObject(\"LTools.SelftestComProbe\"); return app;";
+
+        CSharpCheckResult rewritten = CSharpRunner.Check(code);
+        Check.True(rewritten.Ok, "script.csharp 应重写 Marshal.GetActiveObject：" + rewritten.Message);
+
+        CSharpCheckResult raw = CSharpRunner.Check(code, allowComRewrite: false);
+        Check.False(raw.Ok, "关闭重写后不应编译出 Marshal.GetActiveObject");
+
+        ScriptCheckResult fileApp = CodeCheck.Run(CodeCheckKind.csharpFile, code);
+        Check.False(fileApp.Ok, "script.dotnet 的检查不能接受 Marshal.GetActiveObject");
+
+        CSharpCheckResult dynamicCheck = CSharpRunner.Check(
+            "dynamic app = Marshal.GetActiveObject(\"X\"); return app;");
+        Check.True(dynamicCheck.Ok, "dynamic 需要 Microsoft.CSharp：" + dynamicCheck.Message);
+
+        CSharpRunResult missing = Run(code);
+        Check.Equal(ActionErrorKind.notFound, missing.Kind, "未注册 / 未运行的 ProgID 应为 notFound");
+        Check.Contains(missing.Error ?? "", "COM", "错误文本应说明 COM 目标问题");
+
+        Check.Equal(ActionErrorKind.notFound, ComInterop.KindOfHResult(ComInterop.MkEUnavailable),
+            "已注册但没在运行 → notFound");
+
+        CSharpRunResult empty = Run("var app = Marshal.GetActiveObject(\"\"); return app;");
+        Check.Equal(ActionErrorKind.precondition, empty.Kind, "空 ProgID 应为 precondition");
+    }
+
+    private static void ErrorKind()
+    {
+        CSharpRunResult precondition = Run(
+            "throw new ActionException(\"pre\", ActionErrorKind.precondition);");
+        Check.Equal(ActionErrorKind.precondition, precondition.Kind, "ActionException 性质保留");
+
+        CSharpRunResult notFound = Run("throw ActionErrors.NotFound(\"missing\");");
+        Check.Equal(ActionErrorKind.notFound, notFound.Kind, "ActionErrors.NotFound 性质保留");
     }
 
     private static void ReturnValues()
@@ -373,6 +415,21 @@ internal static class CSharpSuite
                 "return System.Threading.Thread.CurrentThread.GetApartmentState().ToString();",
                 Array.Empty<string>(), null, null, true, 15_000, new VariableScope(), default);
             Check.Equal("STA", result.Value.AsText(), "宿主 UI 线程必须是 STA");
+        }
+
+        using (var client = ScriptHostClient.Start(
+                   Guid.NewGuid().ToString("N"), services, default, deElevate: false))
+        {
+            CSharpRunResult result = client.RunScript(
+                "throw ActionErrors.NotFound(\"missing\");", Array.Empty<string>(), null, null,
+                false, 15_000, new VariableScope(), default);
+            Check.Equal(ActionErrorKind.notFound, result.Kind, "宿主协议应保留错误性质");
+
+            CSharpRunResult com = client.RunScript(
+                "var app = Marshal.GetActiveObject(\"LTools.SelftestComProbe\"); return app;",
+                Array.Empty<string>(), null, null, false, 15_000, new VariableScope(), default);
+            Check.Equal(ActionErrorKind.notFound, com.Kind,
+                "宿主也要重写 Marshal.GetActiveObject 并保留性质：" + com.Error);
         }
 
         using (var client = ScriptHostClient.Start(
