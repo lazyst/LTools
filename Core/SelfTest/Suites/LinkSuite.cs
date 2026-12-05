@@ -286,10 +286,10 @@ internal static class LinkSuite
 
         UiTextWindowRequest? textWindow = RoundTrip(LinkMessage.Request(18, UiMethods.TextWindow,
             new UiTextWindowRequest("d3", "read", "log", "标题", "内容", Append: false, Wait: true,
-                Monospace: true, Markdown: true, BaseDirectory: @"C:\tmp"))).Read<UiTextWindowRequest>();
+                Monospace: true, Language: "markdown", BaseDirectory: @"C:\tmp"))).Read<UiTextWindowRequest>();
         Check.True(textWindow is
-            { Mode: "read", Key: "log", Wait: true, Monospace: true, Markdown: true, BaseDirectory: @"C:\tmp" },
-            "文本窗口：方式 / 复用键 / 等关闭 / 等宽 / Markdown / 素材根原样");
+            { Mode: "read", Key: "log", Wait: true, Monospace: true, Language: "markdown", BaseDirectory: @"C:\tmp" },
+            "文本窗口：方式 / 复用键 / 等关闭 / 等宽 / 内容格式 / 素材根原样");
 
         UiTextWindowReply? textReply = RoundTrip(LinkMessage.Response(
                 LinkMessage.Request(19, UiMethods.TextWindow), new UiTextWindowReply(true, "改过的内容", true)))

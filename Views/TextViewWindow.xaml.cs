@@ -9,7 +9,7 @@ using LTools.Core.Actions;
 namespace LTools.Views;
 
 /// <summary>
-/// 记事本式的文本窗口：显示一段文本 / 数据，或让用户改完再读回。
+/// 记事本式 / 编辑器式的文本窗口：显示一段文本 / 代码，或让用户改完再读回。
 /// </summary>
 /// <remarks>
 /// <para>
@@ -17,10 +17,15 @@ namespace LTools.Views;
 /// 动作单元自己负责轮询结果——窗口**不是**模态的，这样流程停止热键仍然有效（模态对话框会卡住 UI 线程）。
 /// </para>
 /// <para>
-/// 显示模式：只读、不抢焦点（<see cref="Window.ShowActivated"/> = false），用户点进来仍能选中复制；
-/// 读取模式：可编辑，「确定」或 Ctrl+Enter 返回内容，Esc / 关闭 = 取消。
+/// 只读模式：不抢焦点（<see cref="Window.ShowActivated"/> = false），用户点进来仍能选中复制；
+/// 读写模式：可编辑，「确定」或 Ctrl+Enter 返回内容，Esc / 关闭 = 取消。
 /// 两种模式的外观差别集中在 <see cref="ApplyModeChrome"/>：标题栏徽标、正文底色、底部按钮。
 /// 位置尺寸由服务记住（最大化时存还原后的矩形）。
+/// </para>
+/// <para>
+/// 内容格式（<see cref="Language"/>）决定源码高亮：代码格式等宽 + 行号，Markdown 额外提供
+/// 「预览」开关（<see cref="MarkdownRender"/>，与速记预览同一套）。底栏的格式下拉只影响显示，
+/// 不改变窗口内容，也不改变动作返回的文本。
 /// </para>
 /// <para>
 /// **是一扇普通窗口**：默认不置顶（标题栏图钉可钉，偏好记 <c>ui.json</c>），并在任务栏里有按钮
@@ -32,9 +37,12 @@ public partial class TextViewWindow : Window
 {
     private readonly bool _editable;
     private readonly bool _dialog;
-    private readonly bool _markdown;
-    private readonly CodeLanguage _language;
+    private readonly bool _monospaceHint;
+    private CodeLanguage _language;
     private string _baseDirectory = "";
+    private bool _formatTouched;
+    private bool _syncingFormat;
+    private string _initial = "";
     private readonly Border _modeBadge = new()
     {
         CornerRadius = new CornerRadius(10),
@@ -49,15 +57,17 @@ public partial class TextViewWindow : Window
         Margin = new Thickness(0, 0, 5, 0),
     };
     private readonly TextBlock _modeText = new() { VerticalAlignment = VerticalAlignment.Center };
-    private string _initial = "";
 
-    /// <summary>窗口是否可编辑（读取模式）。</summary>
+    /// <summary>窗口是否可编辑（读写模式）。</summary>
     public bool IsEditable => _editable;
 
-    /// <summary>是否把内容渲染成 Markdown（只读显示；底部可切回源码）。</summary>
-    public bool IsMarkdown => _markdown;
+    /// <summary>当前内容格式；用户可以在底栏下拉里临时换（只影响显示）。</summary>
+    public CodeLanguage ContentLanguage => _language;
 
-    /// <summary>读取模式下用户是否点了「确定」。</summary>
+    /// <summary>当前格式是不是 Markdown（决定「预览」开关是否出现）。</summary>
+    public bool IsMarkdown => _language == CodeLanguage.markdown;
+
+    /// <summary>读写模式下用户是否点了「确定」。</summary>
     public bool Confirmed { get; private set; }
 
     /// <summary>窗口是否已经关掉（动作单元轮询它决定何时继续）。</summary>
@@ -66,7 +76,7 @@ public partial class TextViewWindow : Window
     /// <summary>窗口里的当前内容；只能在 UI 线程读。</summary>
     public string Text => Body.Text;
 
-    /// <summary>读取模式下内容是否被改过（与打开 / 最后一次设置的内容比较）。</summary>
+    /// <summary>读写模式下内容是否被改过（与打开 / 最后一次设置的内容比较）。</summary>
     public bool Changed => Body.Text != _initial;
 
     /// <summary>用户点了标题栏图钉（true = 现在置顶）。服务据此记住偏好（<c>ui.json</c> 的 <c>TextWindowTopmost</c>）。</summary>
@@ -86,29 +96,28 @@ public partial class TextViewWindow : Window
     }
 
     public TextViewWindow(string title, string text, bool editable, bool monospace, bool wrap, bool activate,
-        CodeLanguage language = CodeLanguage.text, bool dialog = false, bool markdown = false,
-        string baseDirectory = "")
+        CodeLanguage language = CodeLanguage.text, bool dialog = false, string baseDirectory = "")
     {
         InitializeComponent();
 
         Title = string.IsNullOrWhiteSpace(title) ? (editable ? "输入文本" : "文本窗口") : title.Trim();
         _editable = editable;
         _dialog = dialog;
-        _markdown = markdown && !editable;
+        _monospaceHint = monospace;
         _language = language;
         _baseDirectory = BaseDir(baseDirectory);
         ShowActivated = activate;
 
-        Body.Monospace = monospace || CodeLanguages.IsCode(language);
-        Body.SyntaxLanguage = language;
         Body.WordWrap = wrap;
         WrapCheck.IsChecked = wrap;
+        PreviewCheck.IsChecked = !editable;   // 只读默认看预览，读写默认看源码
 
-        // Markdown 只在「显示」模式下渲染；读取模式仍是源码编辑器。
-        Body.Visibility = _markdown ? Visibility.Collapsed : Visibility.Visible;
-        MarkdownView.Visibility = _markdown ? Visibility.Visible : Visibility.Collapsed;
-        SourceCheck.Visibility = _markdown ? Visibility.Visible : Visibility.Collapsed;
-        WrapCheck.Visibility = _markdown ? Visibility.Collapsed : Visibility.Visible;
+        _syncingFormat = true;
+        FormatBox.ItemsSource = CodeLanguages.OptionLabels;
+        _syncingFormat = false;
+
+        // 语言 / 高亮 / 行号 / 预览开关的初始状态。
+        ApplyLanguage(language, fromUser: false);
 
         // 标题栏徽标：图标 + 文字 + 底色三重区分，不只靠颜色。
         var badgeContent = new StackPanel { Orientation = Orientation.Horizontal };
@@ -118,13 +127,12 @@ public partial class TextViewWindow : Window
         Bar.ExtraContent = _modeBadge;
         Bar.IsPinned = Topmost;
 
-        // 读取模式才给按钮；显示模式只有「关闭」（标题栏关闭按钮与 Esc 也行）。
+        // 读写模式才给按钮；只读模式只有「关闭」（标题栏关闭按钮与 Esc 也行）。
         Body.IsReadOnly = !editable;
         ApplyModeChrome(editable);
 
         SetContent(text);
         Body.TextChanged += (_, _) => UpdateStats();
-        UpdateStats();
 
         Loaded += (_, _) =>
         {
@@ -134,7 +142,34 @@ public partial class TextViewWindow : Window
             Body.ScrollToEnd();
         };
         Closed += (_, _) => IsClosed = true;
+        SizeChanged += (_, _) => UpdateFooterDensity();
+        Loaded += (_, _) => UpdateFooterDensity();
         PreviewKeyDown += OnPreviewKeyDown;
+    }
+
+    /// <summary>
+    /// 换内容格式（只影响高亮 / 预览，不改内容）。
+    /// <paramref name="fromUser"/> = 用户从下拉里选的：以后动作复用窗口时不再覆盖；
+    /// 否则（动作参数）在用户没手动换过时跟随参数。
+    /// </summary>
+    public void ApplyLanguage(CodeLanguage language, bool fromUser = false)
+    {
+        if (!fromUser && _formatTouched) return;
+
+        bool changed = !fromUser && _language != language;
+        _language = language;
+        if (fromUser) _formatTouched = true;
+
+        Body.SyntaxLanguage = language;
+        Body.Monospace = _monospaceHint || CodeLanguages.IsCode(language);
+
+        PreviewCheck.Visibility = IsMarkdown ? Visibility.Visible : Visibility.Collapsed;
+        if (IsMarkdown && (fromUser || changed || PreviewCheck.IsChecked == null))
+            PreviewCheck.IsChecked = !_editable;   // 只读默认看预览，读写默认看源码
+
+        ApplyView();
+        UpdateStats();
+        SelectFormatInPicker();
     }
 
     /// <summary>替换窗口内容（同一个 key 复用窗口时用；给 <paramref name="baseDirectory"/> 就换图片解析根）。</summary>
@@ -149,7 +184,7 @@ public partial class TextViewWindow : Window
         RenderMarkdown();
     }
 
-    /// <summary>把一段内容接在末尾（显示模式的「追加」）。</summary>
+    /// <summary>把一段内容接在末尾（只读模式的「追加」）。</summary>
     public void AppendContent(string text, string? baseDirectory = null)
     {
         if (string.IsNullOrEmpty(text)) return;
@@ -166,8 +201,32 @@ public partial class TextViewWindow : Window
     /// <summary>把源码渲染成只读文档；Markdown 模式下内容 / 追加 / 切回预览时调用。</summary>
     private void RenderMarkdown()
     {
-        if (!_markdown) return;
+        if (!IsMarkdown) return;
         MarkdownView.Document = MarkdownRender.Build(Body.Text, _baseDirectory, this);
+    }
+
+    /// <summary>按当前「预览」开关切正文 / 渲染视图。</summary>
+    private void ApplyView()
+    {
+        bool preview = IsMarkdown && PreviewCheck.IsChecked == true;
+        Body.Visibility = preview ? Visibility.Collapsed : Visibility.Visible;
+        MarkdownView.Visibility = preview ? Visibility.Visible : Visibility.Collapsed;
+        WrapCheck.Visibility = preview ? Visibility.Collapsed : Visibility.Visible;
+        if (preview) RenderMarkdown();
+    }
+
+    private void SelectFormatInPicker()
+    {
+        if (FormatBox == null) return;
+
+        _syncingFormat = true;
+        int index = 0;
+        for (int i = 0; i < CodeLanguages.DisplayOptions.Count; i++)
+        {
+            if (CodeLanguages.DisplayOptions[i] == _language) { index = i; break; }
+        }
+        FormatBox.SelectedIndex = index;
+        _syncingFormat = false;
     }
 
     /// <summary>图片相对路径的缺省根：调用方没给就退数据根，别落到进程当前目录。</summary>
@@ -191,7 +250,7 @@ public partial class TextViewWindow : Window
     /// <summary>模态显示；确定返回新文本，取消 / 关闭返回 null。</summary>
     public string? ShowEditorDialog() => _dialog && ShowDialog() == true ? Text : null;
 
-    /// <summary>读取模式：拿当前内容并关窗（<see cref="Confirmed"/> 由调用方决定）。</summary>
+    /// <summary>读写模式：拿当前内容并关窗（<see cref="Confirmed"/> 由调用方决定）。</summary>
     public void CloseWithResult(bool confirmed)
     {
         Confirmed = confirmed && _editable;
@@ -217,10 +276,21 @@ public partial class TextViewWindow : Window
         string text = Body.Text ?? "";
         int lines = text.Length == 0 ? 1 : 1;
         foreach (char c in text) if (c == '\n') lines++;
-        string language = _markdown
-            ? "Markdown · "
-            : _language == CodeLanguage.text ? "" : CodeLanguages.NameOf(_language) + " · ";
-        StatsText.Text = $"{language}{lines} 行 · {text.Length} 字";
+        StatsText.Text = $"{lines} 行 · {text.Length} 字";
+        ResetBtn.IsEnabled = _editable && Body.Text != _initial;
+    }
+
+    /// <summary>
+    /// 底栏保持一行：窗口变窄时先收起「格式」标签、再收起行数统计，
+    /// 把横向空间让给格式下拉和按钮（560 最小宽度时仍排得下）。
+    /// </summary>
+    private void UpdateFooterDensity()
+    {
+        double width = ActualWidth;
+        if (width <= 0) return;
+
+        FormatLabel.Visibility = width >= 620 ? Visibility.Visible : Visibility.Collapsed;
+        StatsText.Visibility = width >= 680 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
@@ -245,8 +315,24 @@ public partial class TextViewWindow : Window
 
     private void Close_Click(object sender, RoutedEventArgs e) => CloseWithResult(false);
 
+    /// <summary>重置为动作传入的文本；改动过时先确认一句。</summary>
+    private void Reset_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_editable || Body.Text == _initial) return;
+        if (!ConfirmDialog.Confirm(this, "重置",
+                "把内容恢复为动作传入的文本？当前改动会丢失。", danger: true))
+            return;
+
+        Body.Text = _initial;
+        Body.CaretIndex = 0;
+        Body.ScrollToHome();
+        UpdateStats();
+        RenderMarkdown();
+        Body.FocusEditor();
+    }
+
     /// <summary>
-    /// 只读 / 可编辑两套外观：标题栏徽标（图标 + 文字 + 底色）、正文底色、鼠标光标、底部按钮。
+    /// 只读 / 读写两套外观：标题栏徽标（图标 + 文字 + 底色）、正文底色、鼠标光标、底部按钮。
     /// 形状与文字都不同，不只靠颜色——本主题是灰阶，单靠颜色对比不牢。
     /// </summary>
     private void ApplyModeChrome(bool editable)
@@ -261,21 +347,20 @@ public partial class TextViewWindow : Window
         _modeGlyph.Foreground = foreground;
         _modeText.Foreground = foreground;
         _modeGlyph.Text = editable ? "\uE70F" : "\uE72E";   // 铅笔 / 锁
-        _modeText.Text = editable ? "可编辑" : "只读";
+        _modeText.Text = editable ? "读写" : "只读";
         _modeBadge.ToolTip = editable
             ? "可以改：点「确定」或 Ctrl+Enter 把内容交回流程，Esc 取消"
             : "只能看：可以全选复制，但改不了内容；Esc 或「关闭」关掉";
 
         // 只读偏灰、不给闪烁插入符：一眼看出不是输入框（但仍能选中复制）。
-        // 鼠标两种模式都给 I 形——正文是可选中的文本，箭头会让人以为选不了；
-        // 两种模式靠徽标 / 底色 / 按钮区分已经够了。
         // Markdown 渲染用白底：代码块 / 引用块本身就是浅灰（SurfaceAlt），灰底会糊在一起。
-        BodyHost.Background = (Brush)FindResource(editable || _markdown ? "SurfaceBrush" : "SurfaceAltBrush");
+        BodyHost.Background = (Brush)FindResource(editable || IsMarkdown ? "SurfaceBrush" : "SurfaceAltBrush");
         Body.Cursor = Cursors.IBeam;
 
         OkBtn.Visibility = editable ? Visibility.Visible : Visibility.Collapsed;
         CancelBtn.Visibility = editable ? Visibility.Visible : Visibility.Collapsed;
         CloseBtn.Visibility = editable ? Visibility.Collapsed : Visibility.Visible;
+        ResetBtn.Visibility = editable ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void WrapCheck_Changed(object sender, RoutedEventArgs e)
@@ -284,15 +369,19 @@ public partial class TextViewWindow : Window
         Body.WordWrap = WrapCheck.IsChecked == true;
     }
 
-    /// <summary>Markdown 窗口在「渲染 / 源码」之间切换；切回渲染时重排一次。</summary>
-    private void SourceCheck_Changed(object sender, RoutedEventArgs e)
+    /// <summary>Markdown 窗口在「预览 / 源码」之间切换；切回预览时重排一次。</summary>
+    private void PreviewCheck_Changed(object sender, RoutedEventArgs e)
     {
         if (Body == null || MarkdownView == null) return;
+        ApplyView();
+    }
 
-        bool source = _markdown && SourceCheck.IsChecked == true;
-        Body.Visibility = source ? Visibility.Visible : Visibility.Collapsed;
-        MarkdownView.Visibility = source ? Visibility.Collapsed : Visibility.Visible;
-        WrapCheck.Visibility = source ? Visibility.Visible : Visibility.Collapsed;
-        if (!source) RenderMarkdown();
+    private void FormatBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_syncingFormat) return;
+        int index = FormatBox.SelectedIndex;
+        if (index < 0 || index >= CodeLanguages.DisplayOptions.Count) return;
+
+        ApplyLanguage(CodeLanguages.DisplayOptions[index], fromUser: true);
     }
 }

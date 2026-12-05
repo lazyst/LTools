@@ -44,14 +44,18 @@ internal static class TextWindowSuite
     {
         UnitSpec spec = StepRegistry.Default.Get("ui.textWindow").Spec;
 
-        InputSpec markdown = spec.Inputs.Single(i => i.Key == "markdown");
-        Check.Equal(ValueKind.@bool, markdown.Type, "markdown 是布尔参数");
+        InputSpec language = spec.Inputs.Single(i => i.Key == "language");
+        Check.Equal(InputEditor.enumList, language.Editor, "内容格式是枚举下拉");
+        Check.True(language.Options != null && language.Options.Contains("markdown"),
+            "内容格式里有 Markdown");
+        Check.True(language.Labels != null && language.Labels["markdown"] == "Markdown",
+            "Markdown 的显示文案");
 
         InputSpec mode = spec.Inputs.Single(i => i.Key == "mode");
         IReadOnlyDictionary<string, IReadOnlyList<string>>? visible = mode.OptionParams;
-        Check.True(visible != null && visible["show"].Contains("markdown"),
-            "显示方式下能看到 markdown");
-        Check.False(visible != null && visible["read"].Contains("markdown"),
-            "读取方式不显示 markdown（读取仍是源码编辑器）");
+        Check.True(visible != null && visible["show"].Contains("language"),
+            "只读方式能选内容格式");
+        Check.True(visible != null && visible["read"].Contains("language"),
+            "读写方式也能选内容格式");
     }
 }

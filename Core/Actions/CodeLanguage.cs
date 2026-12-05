@@ -1,3 +1,7 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
 namespace LTools.Core.Actions;
 
 /// <summary>
@@ -11,6 +15,9 @@ public enum CodeLanguage
 {
     /// <summary>纯文本：不着色，也没有格式化。</summary>
     text,
+
+    /// <summary>Markdown：源码高亮，预览走 <c>MarkdownRender</c>（与速记预览同一套）。</summary>
+    markdown,
 
     /// <summary>C# 脚本（<c>script.csharp</c>）。</summary>
     csharp,
@@ -43,6 +50,7 @@ public static class CodeLanguages
     /// <summary>状态行 / 窗口标题里的语言名。</summary>
     public static string NameOf(CodeLanguage language) => language switch
     {
+        CodeLanguage.markdown => "Markdown",
         CodeLanguage.csharp => "C#",
         CodeLanguage.csharpFile => "C# 文件应用",
         CodeLanguage.ahk => "AutoHotkey v2",
@@ -54,7 +62,38 @@ public static class CodeLanguages
         _ => "纯文本",
     };
 
-    /// <summary>代码语言显示行号；纯文本不显示，免得像代码。</summary>
+    /// <summary>文本窗口格式下拉与单元参数共用的顺序（只放用户认得的写法）。</summary>
+    public static IReadOnlyList<CodeLanguage> DisplayOptions { get; } = new[]
+    {
+        CodeLanguage.text, CodeLanguage.markdown, CodeLanguage.json, CodeLanguage.xaml,
+        CodeLanguage.html, CodeLanguage.csharp, CodeLanguage.csharpFile, CodeLanguage.python,
+        CodeLanguage.powershell, CodeLanguage.ahk,
+    };
+
+    /// <summary>下拉 / 枚举参数的选项值（与 <see cref="CodeLanguage"/> 成员名一致）。</summary>
+    public static IReadOnlyList<string> OptionKeys { get; } =
+        DisplayOptions.Select(language => language.ToString()).ToArray();
+
+    /// <summary>下拉 / 枚举参数的显示文案。</summary>
+    public static IReadOnlyList<string> OptionLabels { get; } =
+        DisplayOptions.Select(NameOf).ToArray();
+
+    /// <summary>枚举参数用的「值 → 显示文案」表。</summary>
+    public static IReadOnlyDictionary<string, string> OptionLabelMap { get; } =
+        DisplayOptions.ToDictionary(language => language.ToString(), NameOf,
+            StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>解析动作里写的内容格式；不认识的按纯文本处理（静态校验会先拦未知值）。</summary>
+    public static CodeLanguage ParseOption(string? value) =>
+        Enum.TryParse(value, ignoreCase: true, out CodeLanguage language) &&
+        DisplayOptions.Contains(language)
+            ? language
+            : CodeLanguage.text;
+
+    /// <summary>
+    /// 代码语言显示行号 + 等宽；纯文本不显示，免得像代码。
+    /// Markdown 源码也算：行号 + 等宽便于定位，渲染预览另行处理。
+    /// </summary>
     public static bool IsCode(CodeLanguage language) => language != CodeLanguage.text;
 
     /// <summary>

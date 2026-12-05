@@ -739,8 +739,9 @@ internal static class CSharpSuite
         var host = new System.Windows.Controls.Border();
         CodeLanguage[] languages =
         {
-            CodeLanguage.csharp, CodeLanguage.csharpFile, CodeLanguage.ahk, CodeLanguage.python,
-            CodeLanguage.powershell, CodeLanguage.xaml, CodeLanguage.json, CodeLanguage.html,
+            CodeLanguage.markdown, CodeLanguage.csharp, CodeLanguage.csharpFile, CodeLanguage.ahk,
+            CodeLanguage.python, CodeLanguage.powershell, CodeLanguage.xaml, CodeLanguage.json,
+            CodeLanguage.html,
         };
 
         foreach (CodeLanguage language in languages)

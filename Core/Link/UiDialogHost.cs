@@ -216,9 +216,10 @@ internal static class UiDialogHost
             try
             {
                 // 显示模式不抢焦点（用户可能在别处继续操作），读取模式要抢（要打字）。
+                CodeLanguage language = CodeLanguages.ParseOption(req.Language);
                 TextViewWindow window = TextWindowService.Open(
                     key, title, req.Text ?? "", read, req.Monospace, append, activate: read,
-                    markdown: req.Markdown, baseDirectory: req.BaseDirectory);
+                    language: language, baseDirectory: req.BaseDirectory);
 
                 // 取消只关这一扇：key 为空时 TextWindowService.Close 会关掉全部文本窗口，太宽。
                 Open[req.DialogId] = () =>

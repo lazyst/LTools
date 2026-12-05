@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Windows;
 using LTools.Config;
 using LTools.Core;
+using LTools.Core.Actions;
 using LTools.Views;
 
 namespace LTools.Features;
@@ -34,30 +35,31 @@ internal static class TextWindowService
     /// <param name="editable">true = 读取模式（可编辑、有确定 / 取消）。</param>
     /// <param name="append">复用已有窗口时把内容接在末尾，而不是替换。</param>
     /// <param name="activate">是否抢焦点（读取模式要，显示模式不要）。</param>
-    /// <param name="markdown">显示模式把内容渲染成 Markdown（读取模式忽略）。</param>
+    /// <param name="language">内容格式（决定源码高亮；markdown 可切预览）。</param>
     /// <param name="baseDirectory">Markdown 图片相对路径的根；空 = 数据根。</param>
     public static TextViewWindow Open(string? key, string title, string text,
         bool editable, bool monospace, bool append, bool activate,
-        bool markdown = false, string baseDirectory = "")
+        CodeLanguage language = CodeLanguage.text, string baseDirectory = "")
     {
         var app = Application.Current
             ?? throw new InvalidOperationException("界面未初始化，无法打开文本窗口");
         if (!app.Dispatcher.CheckAccess())
             return app.Dispatcher.Invoke(() =>
-                Open(key, title, text, editable, monospace, append, activate, markdown, baseDirectory));
+                Open(key, title, text, editable, monospace, append, activate, language, baseDirectory));
 
         key = key?.Trim() ?? "";
-        markdown = markdown && !editable;
 
         if (key.Length > 0 && ByKey.TryGetValue(key, out var existing) && !existing.IsClosed)
         {
-            if (existing.IsEditable != editable || existing.IsMarkdown != markdown)
+            if (existing.IsEditable != editable)
             {
-                // 显示窗口被当成读取窗口复用（或反过来 / 渲染方式变了）：行为差太多，重开一个更清楚。
+                // 显示窗口被当成读取窗口复用（或反过来）：行为差太多，重开一个更清楚。
                 existing.Close();
             }
             else
             {
+                // 用户在窗口里手动换过格式就尊重他；没换过则跟随这次动作参数。
+                existing.ApplyLanguage(language);
                 if (append) existing.AppendContent(text, baseDirectory);
                 else existing.SetContent(text, baseDirectory);
                 if (!string.IsNullOrWhiteSpace(title)) existing.Title = title.Trim();
@@ -71,7 +73,7 @@ internal static class TextWindowService
         }
 
         var window = new TextViewWindow(title, text, editable, monospace, wrap: true, activate,
-            markdown: markdown, baseDirectory: baseDirectory);
+            language, baseDirectory: baseDirectory);
 
         // 默认不置顶（普通窗口会被别的程序盖住、也能从任务栏找回）；上一次钉住过就沿用。
         window.ApplyTopmost(ReadTopmost());

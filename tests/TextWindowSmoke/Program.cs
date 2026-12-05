@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -7,6 +8,7 @@ using System.Windows.Interop;
 using System.Windows.Threading;
 using LTools.Core.Actions;
 using LTools.Views;
+using LTools.Views.Controls;
 
 namespace TextWindowSmoke;
 
@@ -96,6 +98,7 @@ internal static class Program
         ConfirmCenterSection();
         EditorSection();
         MarkdownSection();
+        ResetSection();
 
         Console.WriteLine();
         Console.WriteLine($"通过 {_pass} / 失败 {_fail}");
@@ -109,33 +112,83 @@ internal static class Program
     private static void MarkdownSection()
     {
         var window = new TextViewWindow("冒烟 · Markdown", "# 标题\n\n- 甲\n- 乙", editable: false,
-            monospace: false, wrap: true, activate: false, markdown: true);
+            monospace: false, wrap: true, activate: false, language: CodeLanguage.markdown);
         window.Show();
         Pump(250);
 
         var view = (System.Windows.Controls.FlowDocumentScrollViewer)Field(window, "MarkdownView");
-        var body = (FrameworkElement)Field(window, "Body");
-        var source = (System.Windows.Controls.CheckBox)Field(window, "SourceCheck");
+        var body = (SyntaxEditor)Field(window, "Body");
+        var preview = (System.Windows.Controls.CheckBox)Field(window, "PreviewCheck");
+        var format = (System.Windows.Controls.ComboBox)Field(window, "FormatBox");
 
+        Check("Markdown：内容格式是 Markdown", window.ContentLanguage == CodeLanguage.markdown);
+        Check("Markdown：源码按 Markdown 高亮", body.SyntaxLanguage == CodeLanguage.markdown);
         Check("Markdown 模式：渲染视图可见", view.Visibility == Visibility.Visible);
         Check("Markdown 模式：源码编辑器收起", body.Visibility == Visibility.Collapsed);
-        Check("Markdown 模式：底部有「源码」开关", source.Visibility == Visibility.Visible);
+        Check("Markdown 模式：底部有「预览」开关", preview.Visibility == Visibility.Visible);
         Check("Markdown 模式：渲染出了标题 / 列表",
             view.Document != null && view.Document.Blocks.Count >= 2,
             $"块 {view.Document?.Blocks.Count}");
 
-        source.IsChecked = true;
+        preview.IsChecked = false;
         Pump(80);
-        Check("源码开关：切到源码时渲染收起", view.Visibility == Visibility.Collapsed);
-        Check("源码开关：切到源码时显示编辑器", body.Visibility == Visibility.Visible);
+        Check("预览开关：取消预览时显示源码", body.Visibility == Visibility.Visible);
+        Check("预览开关：取消预览时渲染收起", view.Visibility == Visibility.Collapsed);
 
-        source.IsChecked = false;
+        preview.IsChecked = true;
         Pump(80);
-        Check("源码开关：切回预览时重新渲染", view.Visibility == Visibility.Visible);
+        Check("预览开关：勾回预览时重新渲染", view.Visibility == Visibility.Visible);
 
         window.SetContent("**粗体**");
         Pump(80);
         Check("复用窗口：换内容后重新渲染", view.Document != null);
+
+        // 底栏格式下拉只影响显示：换成 Python 后源码高亮变了，预览开关收起。
+        int python = format.Items.Cast<object>()
+            .Select((item, index) => (item, index))
+            .First(pair => (string)pair.item == "Python").index;
+        format.SelectedIndex = python;
+        Pump(80);
+        Check("格式下拉：切到 Python", window.ContentLanguage == CodeLanguage.python);
+        Check("格式下拉：源码按 Python 高亮", body.SyntaxLanguage == CodeLanguage.python);
+        Check("格式下拉：非 Markdown 时预览开关收起", preview.Visibility == Visibility.Collapsed);
+        Check("格式下拉：非 Markdown 时显示源码", body.Visibility == Visibility.Visible);
+
+        // 底栏自适应：560 时收起「格式」标签与行数统计，把空间让给下拉和按钮。
+        var stats = (System.Windows.Controls.TextBlock)Field(window, "StatsText");
+        var formatLabel = (System.Windows.Controls.TextBlock)Field(window, "FormatLabel");
+        window.Width = 560;
+        Pump(180);
+        Check("窄窗口：行数统计收起", stats.Visibility == Visibility.Collapsed);
+        Check("窄窗口：格式标签收起", formatLabel.Visibility == Visibility.Collapsed);
+
+        window.Close();
+        Pump(120);
+    }
+
+    /// <summary>
+    /// 读写模式的「重置」：只有读写窗口才有；没改动时不可用，改过才可用。
+    /// Markdown 读写默认看源码（预览开关不勾）。
+    /// </summary>
+    private static void ResetSection()
+    {
+        var window = new TextViewWindow("冒烟 · 重置", "初始", editable: true, monospace: false,
+            wrap: true, activate: false, language: CodeLanguage.markdown);
+        window.Show();
+        Pump(200);
+
+        var reset = (System.Windows.Controls.Button)Field(window, "ResetBtn");
+        var preview = (System.Windows.Controls.CheckBox)Field(window, "PreviewCheck");
+        var body = (SyntaxEditor)Field(window, "Body");
+
+        Check("读写：显示重置按钮", reset.Visibility == Visibility.Visible);
+        Check("读写：未改动时重置不可用", !reset.IsEnabled);
+        Check("读写 + Markdown：默认看源码",
+            preview.IsChecked == false && body.Visibility == Visibility.Visible);
+
+        body.Text = "改过";
+        Pump(60);
+        Check("读写：改过内容后重置可用", reset.IsEnabled);
 
         window.Close();
         Pump(120);
@@ -259,7 +312,8 @@ internal static class Program
             // 显示模式：不抢焦点，但要看得见地浮在最前。
             var shown = open.Invoke(null, new object?[]
             {
-                "smoke-front", "冒烟 · 最前", "第一次显示就要在最前", false, false, false, false, false, "",
+                "smoke-front", "冒烟 · 最前", "第一次显示就要在最前", false, false, false, false,
+                CodeLanguage.text, "",
             }) as TextViewWindow;
             Pump(400);
 
@@ -280,7 +334,8 @@ internal static class Program
             // 读取模式：要能立刻打字，必须真抢到前台。
             var read = open.Invoke(null, new object?[]
             {
-                "smoke-read", "冒烟 · 读取", "可以改", true, false, false, true, false, "",
+                "smoke-read", "冒烟 · 读取", "可以改", true, false, false, true,
+                CodeLanguage.text, "",
             }) as TextViewWindow;
             Pump(400);
 

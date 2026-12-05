@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Media;
 using ICSharpCode.AvalonEdit.Highlighting;
 using LTools.Core.Actions;
+using LTools.Views;
 
 namespace LTools.Views.Controls;
 
@@ -28,6 +29,7 @@ internal static class CodeHighlighting
     public static IHighlightingDefinition? Create(FrameworkElement host, CodeLanguage language)
     {
         if (language == CodeLanguage.text) return null;
+        if (language == CodeLanguage.markdown) return MarkdownHighlighting.Create(host);
 
         var palette = new Palette(host);
         var set = new HighlightingRuleSet { Name = CodeLanguages.NameOf(language) };

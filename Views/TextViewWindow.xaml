@@ -4,7 +4,7 @@
         xmlns:views="clr-namespace:LTools.Views"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         xmlns:controls="clr-namespace:LTools.Views.Controls"
-        Width="720" Height="480" MinWidth="420" MinHeight="260"
+        Width="720" Height="480" MinWidth="560" MinHeight="260"
         WindowStartupLocation="CenterScreen" ShowInTaskbar="True"
         WindowStyle="None" Style="{StaticResource ModernWindow}"
         Background="{StaticResource BgBrush}" Foreground="{StaticResource TextBrush}"
@@ -22,15 +22,15 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- 标题栏右侧的状态徽标（只读 / 可编辑）在代码里建：见 ApplyModeChrome。
+        <!-- 标题栏右侧的状态徽标（只读 / 读写）在代码里建：见 ApplyModeChrome。
              图钉 = 置顶：默认不置顶（普通窗口，会被别的程序盖住、可从任务栏找回），
              钉住时记住到 ui.json（TextWindowTopmost），以后打开的文本窗口也钉住。 -->
         <controls:TitleBar Grid.Row="0" x:Name="Bar" ShowPin="True" PinClicked="Bar_PinClicked"/>
 
-        <!-- 正文：显示模式只读（仍可选中复制），读取模式可编辑。
+        <!-- 正文：只读模式不可编辑（仍可选中复制），读写模式可编辑。
              底色也跟着变：只读偏灰（不像输入框），可编辑纯白。
-             正文用 SyntaxEditor（AvalonEdit）：按语言高亮 + 框内格式化；纯文本不着色。
-             Markdown 模式（show + markdown 勾选）把同一份源码渲染成只读文档，底部可切回源码。 -->
+             正文用 SyntaxEditor（AvalonEdit）：按内容格式高亮 + 行号；纯文本不着色。
+             Markdown 格式可把同一份源码渲染成只读文档，底部「预览」开关来回切。 -->
         <Border x:Name="BodyHost" Grid.Row="1" Margin="12,6,12,0"
                 Background="{StaticResource SurfaceBrush}"
                 BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="6">
@@ -47,15 +47,36 @@
 
         <Border Grid.Row="2" Background="{StaticResource SurfaceAltBrush}" Padding="12,6">
             <Grid>
-                <TextBlock x:Name="StatsText" Style="{StaticResource HintLabel}"
-                           VerticalAlignment="Center"/>
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                    <CheckBox x:Name="SourceCheck" Content="源码" Visibility="Collapsed"
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- 左：内容格式（只影响高亮 / 预览，不改内容）+ 行数统计 -->
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock x:Name="FormatLabel" Text="格式" Style="{StaticResource HintLabel}"
+                               VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <ComboBox x:Name="FormatBox" MinWidth="112" MaxWidth="150"
+                              VerticalAlignment="Center" SelectionChanged="FormatBox_SelectionChanged"
+                              ToolTip="只影响显示与预览，不改变窗口内容"/>
+                    <TextBlock x:Name="StatsText" Style="{StaticResource HintLabel}"
+                               VerticalAlignment="Center" Margin="12,0,0,0"/>
+                </StackPanel>
+
+                <!-- 右：Markdown 预览开关（仅 markdown）、换行、重置（仅读写）与底部按钮 -->
+                <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right"
+                            VerticalAlignment="Center">
+                    <CheckBox x:Name="PreviewCheck" Content="预览" Visibility="Collapsed"
                               VerticalAlignment="Center" Margin="0,0,14,0"
-                              Checked="SourceCheck_Changed" Unchecked="SourceCheck_Changed"/>
+                              ToolTip="Markdown 渲染预览与源码之间切换"
+                              Checked="PreviewCheck_Changed" Unchecked="PreviewCheck_Changed"/>
                     <CheckBox x:Name="WrapCheck" Content="自动换行" IsChecked="True"
                               VerticalAlignment="Center" Margin="0,0,14,0"
                               Checked="WrapCheck_Changed" Unchecked="WrapCheck_Changed"/>
+                    <Button x:Name="ResetBtn" Style="{StaticResource BtnGhost}" Content="重置"
+                            MinWidth="58" Margin="0,0,8,0" Visibility="Collapsed" Click="Reset_Click"
+                            ToolTip="恢复为动作传入的文本"/>
                     <Button x:Name="CancelBtn" Style="{StaticResource BtnGhost}" Content="取消"
                             MinWidth="70" Margin="0,0,8,0" Visibility="Collapsed" Click="Cancel_Click"/>
                     <Button x:Name="OkBtn" Style="{StaticResource BtnPrimary}" Content="确定"

@@ -16,11 +16,10 @@ namespace LTools.Features.Units.Ui;
 /// 这里给的是**大窗口**——长文本、JSON、多行结果，可以拖动、最大化、全选复制。
 /// </para>
 /// <para>
-/// 「显示」默认不阻塞（流程继续跑，窗口留给用户看）；勾「等窗口关闭」才等。
-/// 「读取」是可编辑窗口，用户点「确定」后返回内容。两种模式都**不用模态对话框**：
+/// 「只读」默认不阻塞（流程继续跑，窗口留给用户看）；勾「等窗口关闭」才等。
+/// 「读写」是可编辑窗口，用户点「确定」后返回内容。两种模式都**不用模态对话框**：
 /// 流程在后台线程轮询，停止热键照样能中止（<c>ui.input</c> 用的是 ShowDialog，停不下来）。
-/// 显示方式勾「渲染 Markdown」时按 Markdown 渲染（只读，底部可切回源码），
-/// 图片相对路径按当前作用域的素材根解析。
+/// 内容格式（<c>language</c>）决定高亮；Markdown 额外提供「预览」开关，图片相对路径按当前作用域的素材根解析。
 /// </para>
 /// </remarks>
 public sealed class TextWindowUnit : IStepUnit
@@ -28,8 +27,8 @@ public sealed class TextWindowUnit : IStepUnit
     private static readonly IReadOnlyDictionary<string, string> ModeLabels =
         new Dictionary<string, string>
         {
-            ["show"] = "显示",
-            ["read"] = "读取",
+            ["show"] = "只读",
+            ["read"] = "读写",
             ["close"] = "关闭窗口",
         };
 
@@ -39,7 +38,7 @@ public sealed class TextWindowUnit : IStepUnit
         Name = "文本窗口",
         Category = "界面",
         Icon = "window",
-        Description = "记事本式窗口：显示一段文本 / 数据（可勾「渲染 Markdown」），或让用户改完读回；同一「复用键」只开一个窗口。读取方式会等用户点确定，显示方式默认直接往下走",
+        Description = "编辑器式窗口：只读显示一段文本 / 代码，或读写让用户改完读回；内容格式决定高亮，Markdown 可切预览。同一「复用键」只开一个窗口",
         Inputs = new[]
         {
             new InputSpec("mode", "方式", ValueKind.text, InputEditor.enumList,
@@ -47,14 +46,14 @@ public sealed class TextWindowUnit : IStepUnit
                 Options: new[] { "show", "read", "close" },
                 Labels: ModeLabels,
                 OptionParams: OptionMap.Of(
-                    ("show", ["text", "append", "wait", "monospace", "markdown", "title"]),
-                    ("read", ["text", "monospace", "title"]),
+                    ("show", ["text", "append", "wait", "monospace", "language", "title"]),
+                    ("read", ["text", "monospace", "language", "title"]),
                     ("close", [])),
-                Description: "显示 = 只读窗口（默认不阻塞）；读取 = 可编辑，点「确定」后返回内容；关闭窗口 = 按复用键关掉"),
+                Description: "只读 = 不可编辑（默认不阻塞）；读写 = 可编辑，点「确定」后返回内容；关闭窗口 = 按复用键关掉"),
             new InputSpec("title", "标题", ValueKind.text,
-                Description: "窗口标题；留空时显示方式用「文本窗口」、读取方式用「输入文本」"),
+                Description: "窗口标题；留空时只读方式用「文本窗口」、读写方式用「输入文本」"),
             new InputSpec("text", "内容", null, InputEditor.multiline,
-                Description: "要显示的文本；列表按每行一项、对象按 JSON 展开。读取方式下是预填内容"),
+                Description: "要显示的文本；列表按每行一项、对象按 JSON 展开。读写方式下是预填内容"),
             new InputSpec("key", "复用键", ValueKind.text,
                 Description: "同一个键只开一个窗口，内容就地替换（循环里不会刷出一屏）；留空 = 每次新开。关闭窗口方式留空 = 关掉全部",
                 SpecialValues: SpecialValueList.Of(("每次新开", "", null))),
@@ -66,11 +65,12 @@ public sealed class TextWindowUnit : IStepUnit
                 Description: "勾上就等用户关掉窗口再继续（像 MessageBox）；不勾流程直接往下走"),
             new InputSpec("monospace", "等宽字体", ValueKind.@bool, InputEditor.boolean,
                 Default: Value.FromBool(false),
-                Description: "JSON、对齐的数据用等宽字体更清楚"),
-            new InputSpec("markdown", "渲染 Markdown", ValueKind.@bool, InputEditor.boolean,
-                Default: Value.FromBool(false),
-                Description: "显示方式下把内容按 Markdown 渲染（标题 / 列表 / 表格 / 图片），底部可切回源码；" +
-                             "图片相对路径按当前作用域的素材根解析"),
+                Description: "纯文本强制等宽；代码格式（含 Markdown 源码）本来就用等宽"),
+            new InputSpec("language", "内容格式", ValueKind.text, InputEditor.enumList,
+                Default: Value.FromText("text"),
+                Options: CodeLanguages.OptionKeys,
+                Labels: CodeLanguages.OptionLabelMap,
+                Description: "源码高亮用的格式；Markdown 可以切预览。窗口底栏也能临时换，但只影响显示，不改内容"),
         },
         Outputs = new[]
         {
@@ -107,9 +107,9 @@ public sealed class TextWindowUnit : IStepUnit
 
         bool read = mode == "read";
         bool monospace = args.Bool("monospace");
-        bool markdown = !read && args.Bool("markdown");
         bool append = !read && args.Bool("append");
         bool wait = !read && args.Bool("wait");
+        CodeLanguage language = CodeLanguages.ParseOption(args.Text("language"));
         string text = ListText.Display(args.TryGet("text"));
 
         // 图片相对路径按当前作用域的素材根解析（公共子动作 / 草稿各是自己的 files/）。
@@ -117,7 +117,7 @@ public sealed class TextWindowUnit : IStepUnit
 
         // 界面归宿主：转过去开窗；没连上再本地开（体验降级，不卡流程）。
         UiTextWindowReply? remote = UiBridge.TryTextWindow(mode, key, title, text, append, wait, monospace,
-            ctx.Token, markdown, baseDirectory);
+            ctx.Token, language, baseDirectory);
         if (remote != null)
         {
             ctx.SetOutput("text", Value.FromText(remote.Found ? remote.Text : ""));
@@ -126,9 +126,9 @@ public sealed class TextWindowUnit : IStepUnit
             return;
         }
 
-        // 显示模式不抢焦点（用户可能在别的窗口里继续操作），读取模式要抢（要打字）。
+        // 只读模式不抢焦点（用户可能在别的窗口里继续操作），读写模式要抢（要打字）。
         TextViewWindow window = TextWindowService.Open(key, title, text, read, monospace, append, activate: read,
-            markdown: markdown, baseDirectory: baseDirectory);
+            language: language, baseDirectory: baseDirectory);
 
         // 显示且不等：把当前内容带回去就继续（读窗口内容必须回 UI 线程）。
         if (!read && !wait)

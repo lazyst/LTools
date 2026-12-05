@@ -85,7 +85,7 @@ UnitSpec
   `screen.waitChange` 等待区域变化、`image.transform` 图片处理、`image.compose` 拼图、`image.crop` 按比例裁剪、
   `image.print` 打印图片、`image.qrcodeGen`、`image.qrcodeRead`
 - **界面**：`ui.input` 用户输入、`ui.select` 用户选择、`ui.confirm` 用户确认、`ui.toast` 显示提示、
-  `ui.textWindow` 文本窗口（`mode=show` 时 `markdown=true` 按 Markdown 渲染，图片按当前素材根解析）、`ui.uia` 控件操作（窗口可按标题 / 进程名 / 类名定位；给了进程名却没命中直接按「未找到」失败，不退回前台）、`ui.xaml` 用户自定义界面
+  `ui.textWindow` 文本窗口（`language` 决定高亮：`markdown` 可切预览，`json` / `csharp` / `python` 等按语法高亮；图片按当前素材根解析）、`ui.uia` 控件操作（窗口可按标题 / 进程名 / 类名定位；给了进程名却没命中直接按「未找到」失败，不退回前台）、`ui.xaml` 用户自定义界面
   （窗口默认进任务栏、不挂 Owner；显式 `ShowInTaskbar="False"` 的窗口最小化会被还原并提示一次，
   否则关掉任务栏按钮后就没法找回来）
 - **脚本**：`script.ahk`、`script.csharp`、`script.assembly`（C# 类库 → DLL）、`script.dotnet`、`script.python`、`script.powershell`

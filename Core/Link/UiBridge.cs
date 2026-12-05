@@ -47,14 +47,14 @@ internal static class UiBridge
     /// </summary>
     public static UiTextWindowReply? TryTextWindow(string mode, string key, string title, string text,
         bool append, bool wait, bool monospace, CancellationToken token,
-        bool markdown = false, string baseDirectory = "")
+        CodeLanguage language = CodeLanguage.text, string baseDirectory = "")
     {
         bool waiting = string.Equals(mode, "read", StringComparison.OrdinalIgnoreCase)
             || (!string.Equals(mode, "close", StringComparison.OrdinalIgnoreCase) && wait);
 
         string dialogId = NewDialogId();
         var request = new UiTextWindowRequest(dialogId, mode, key, title, text, append, wait, monospace,
-            markdown, baseDirectory);
+            language.ToString(), baseDirectory);
         return Ask<UiTextWindowReply>(UiMethods.TextWindow, request, dialogId,
             timeoutMs: waiting ? 0 : 30_000, token);
     }
