@@ -214,6 +214,8 @@ vars.SetNumber("sum", System.Convert.ToDouble(result));
 - `ctx.Call` / `ctx.RunUnit` 要求脚本主线程：`background` / `mta` 下 `await` 续体可能已经落到线程池，
   跨 `await` 再调它们会报 `precondition`；要这么写就用 `sta` / `ui`。`vars` 也没有跨线程锁，
   脚本自己起的线程只能做纯计算。
+- 不做 CS-Script / GAC 仿真：.NET 10 没有 GAC；生成或已有的程序集按路径 `Assembly.LoadFrom`，
+  不注册全局程序集。动态脚本也不做「运行时选语言」，按动作单元分开写。
 - WPF 窗口在脚本返回后随 STA 线程结束；要长期窗口用 `ui.xaml`。
 
 ## 9. 验证

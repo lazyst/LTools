@@ -427,6 +427,10 @@ C# 脚本（`script.csharp`）里可以用 `ctx.RunUnit("单元键", new { 参�
 `flow.*` / `sub.run` / `script.*` 和带 body 的单元不行），用 `ctx.Call("子动作id", …)` 调动作内子动作；
 控制流直接写 C#。要让脚本跟着动作一直跑，把动作设成常驻（`program.resident = true`）并把脚本超时设成 `-1`。
 
+要把 C# 类库编译成 DLL 给后续脚本 `Assembly.LoadFrom`，用 `script.assembly`：只编译不执行，生成物默认落
+`files/generated/assemblies`，支持 `#r`，不支持 NuGet / `#:package` / `#load`；输出 `path` / `name` / `types` / `cached`。
+通用 JavaScript 没有独立单元：网页内 JS 用 `browser.script`，通用逻辑用 C# / 文件应用。
+
 捕获输出按 UTF-8 → 系统 OEM 自动解码，中文不用自己转码；含空格的路径照常加引号。
 
 ## 7. 纪律

@@ -106,6 +106,10 @@ UnitSpec
   Quicker 迁移：`quicker.context.SetVarValue("名", 值)` → `vars.set("名", 值)`。
   第一版仍只接受 `code` 正文；已有 `.py` 文件用「运行命令」跑（可随动作备份 / 单独维护）。
 
+**没有通用 JavaScript 单元。** 网页内 JS 用 `browser.script`，通用逻辑用 `script.csharp` / `script.dotnet`；
+不引入 ClearScript / V8（几十 MB 原生依赖）、Jint（生态与性能有限）或外部 Node（依赖用户安装），
+除非出现具体的高频需求再单独立项。
+
 「打开」类只有三个、各自单一职责：`file.openFile`（默认程序打开文件）、`file.explorer`（定位 / 打开文件夹）、
 `web.open`（浏览器打开网址）。别再往里加 `operation` 三选一。
 
