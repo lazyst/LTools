@@ -2,6 +2,24 @@
 
 所有项目的重要更改都将记录在此文件中。
 
+## [v2.6.36] - 2026-12-06
+
+### 🐛 修复
+
+- **发布版所有长文本框打不进字、拖选不跟手、点一下吃下一次点击**：自包含发布清理为了省包体，
+  把 `System.Windows.Forms*.dll` 从包里删了；但 AvalonEdit 的 `TextArea` 在鼠标移动和输入文字路径里
+  都要调 `Cursor.Show/Hide`，缺件时方法 JIT 抛 `FileNotFoundException`，又被界面宿主的
+  `DispatcherUnhandledException` 吞掉，于是静默失效（开发构建走共享框架，复现不出来）。
+  现在框架程序集一律随包保留，只删 `zh-Hans` 外的卫星资源。
+- **发布版 C# 脚本编译失败**：同一个清理还删了 `System.Drawing.Design.dll`，而脚本编译把
+  `TRUSTED_PLATFORM_ASSEMBLIES` 整份当引用；现在保留，发布目标加了断言。
+
+### 🔧 改进
+
+- **发布流程先自测再打包**：`release.yml` 在 publish 目录里跑一遍 `LTools.exe --selftest`，
+  发布包缺框架程序集 / 脚本编译坏了直接让 job 失败，不再只测开发构建。
+- 自测新增「长文本框依赖的 WinForms 程序集能加载」，发布目录里的自测就能守住这起事故。
+
 ## [v2.6.35] - 2026-12-06
 
 ### 🐛 修复
