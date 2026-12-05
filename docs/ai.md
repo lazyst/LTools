@@ -116,7 +116,7 @@ files/         图片 / 脚本 / 文本数据 / 生成 DLL（图片 ≤ 16 MB、
   （必要时 `ltools_browser_tabs`）；草稿只放最终动作。
 - `ltools_staging_run(draftId, startPath?, stopBeforePath?, inputs?)`：
   - `startPath` 从某个顶层步骤开始，`stopBeforePath` 跑到该步之前正常收尾——先跑前半段，确认参数与分支，
-    再去掉 / 修正不可逆步骤后整份跑。嵌套路径会明确报错（前面的控制流会被跳过）。
+    再去掉 / 修正不可逆步骤后整份跑（动作草稿、子动作草稿都适用）。嵌套路径会明确报错（前面的控制流会被跳过）。
   - `inputs` 是 JSON 对象，按变量名注入试运行（不填用声明里的默认值）。子动作草稿只接受 `input` 变量。
   - 子动作草稿允许 `flow.return`；跑完在 `ltools_run_output.outputs` 回读 `output` 变量。
   - 需要人操作的步骤在开跑前拦住：`needs_human`（拾取 / 选文件 / 输入框 / 确认框 / 取点，以及部分模式）。

@@ -56,6 +56,7 @@ internal static partial class AiToolHandlers
         var drafts = DraftStore.List().Select(meta => new Dictionary<string, object?>
         {
             ["id"] = meta.Id,
+            ["kind"] = meta.Kind.ToString(),
             ["title"] = meta.Title,
             ["status"] = meta.Status.ToString(),
             ["origin"] = meta.Origin,
@@ -65,6 +66,8 @@ internal static partial class AiToolHandlers
             ["editVersion"] = meta.EditVersion,
             ["baseActionId"] = meta.BaseActionId,
             ["promotedActionId"] = meta.PromotedActionId,
+            ["baseSubActionId"] = meta.BaseSubActionId,
+            ["promotedSubActionId"] = meta.PromotedSubActionId,
             ["summary"] = meta.Summary,
         }).ToList();
 

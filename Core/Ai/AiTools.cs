@@ -210,7 +210,7 @@ public sealed class AiTools
         AiToolHandlers.UiPreview(xaml, data);
 
     [McpServerTool(Name = "ltools_staging_list"), Description(
-        "列出暂存区草稿：标题、来源动作、更新时间、状态（草稿 / 已保存 / 已采纳）。")]
+        "列出暂存区草稿：kind（action / subaction）、标题、来源动作 / 子动作、更新时间、状态（草稿 / 已保存 / 已采纳）。")]
     public static string StagingList() =>
         AiToolHandlers.Call("ltools_staging_list", null, AiToolHandlers.StagingList);
 
@@ -273,7 +273,7 @@ public sealed class AiTools
     [McpServerTool(Name = "ltools_staging_run"), Description(
         "后台**真实试运行**草稿：会真的动键鼠、执行草稿里的命令 / 脚本，需要用户在 设置 → AI 接入 打开「允许 AI 真跑」；" +
         "没打开直接返回 real_run_disabled。目标环境先备份（或只拷副本操作），并让用户知道键鼠会被接管。" +
-        "分步真跑：startPath 从某个**顶层**步骤开始（/steps/N），stopBeforePath 跑到该步之前停下——" +
+        "分步真跑（动作草稿与子动作草稿都支持）：startPath 从某个**顶层**步骤开始（/steps/N），stopBeforePath 跑到该步之前停下——" +
         "先跑前半段，去掉 / 修正不可逆步骤后再整份跑。子动作草稿按真实子动作语义跑：允许 flow.return，" +
         "input 变量用 inputs 传，output 变量在 run_output.outputs 里回读。" +
         "需要人操作的步骤（browser.pick / file.select / ui.input / ui.confirm / ui.select / ui.textWindow / " +
