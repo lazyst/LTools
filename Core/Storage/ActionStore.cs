@@ -101,7 +101,7 @@ internal static class ActionStore
     }
 
     /// <summary>目录名 / 文件名安全：拒绝空、<c>.</c>、<c>..</c> 与非法字符（正常 Id 是 26 位 ULID）。</summary>
-    private static bool IsSafeId(string id) =>
+    internal static bool IsSafeId(string id) =>
         !string.IsNullOrWhiteSpace(id)
         && id != "."
         && id != ".."

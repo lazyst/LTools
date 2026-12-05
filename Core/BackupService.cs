@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -233,8 +234,157 @@ internal static class BackupService
         });
     }
 
-    // ============ 导入：预检 ============
+    // ============ 单动作导入（.ltact）============
 
+    /// <summary>单动作导入的预检信息（<c>.ltact</c>）；确认后由 <see cref="ImportActionAt"/> 搬进动作库。</summary>
+    public sealed class ActionImportPreview
+    {
+        public string StagingDir { get; init; } = "";
+        public string Name { get; init; } = "";
+        public string AppVersion { get; init; } = "";
+        public int FileCount { get; init; }
+        public int ExecutableCount { get; init; }
+        public long SizeBytes { get; init; }
+    }
+
+    /// <summary>解压并校验一个单动作包；不改动动作库。失败抛 <see cref="InvalidDataException"/>。</summary>
+    public static ActionImportPreview InspectAction(string srcPath)
+    {
+        if (!File.Exists(srcPath)) throw new FileNotFoundException("动作文件不存在", srcPath);
+        string staging = Path.Combine(Path.GetTempPath(), "ltools-action-" + IdFactory.ShortId(4));
+        try
+        {
+            // .NET 的 ExtractToDirectory 内置 zip-slip（路径越界）校验。
+            ZipFile.ExtractToDirectory(srcPath, staging);
+
+            string manifestPath = Path.Combine(staging, "manifest.json");
+            if (!File.Exists(manifestPath))
+                throw new InvalidDataException("不是有效的 LTools 动作：缺少 manifest.json");
+            var manifest = JsonSerializer.Deserialize<Manifest>(
+                File.ReadAllText(manifestPath, Encoding.UTF8), ManifestOpt)
+                ?? throw new InvalidDataException("动作清单解析失败");
+            if (!string.Equals(manifest.Format, ActionFormatId, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("不是有效的 LTools 动作：格式标识不符");
+            if (manifest.FormatVersion != FormatVersion)
+            {
+                throw new InvalidDataException(manifest.FormatVersion > FormatVersion
+                    ? "动作文件来自更新版本，请升级 LTools 后再导入"
+                    : "动作文件格式版本过旧，无法导入");
+            }
+
+            string actionJson = Path.Combine(staging, "action.json");
+            if (!File.Exists(actionJson))
+                throw new InvalidDataException("不是有效的 LTools 动作：缺少 action.json");
+            ActionDto dto;
+            try
+            {
+                dto = JsonSerializer.Deserialize<ActionDto>(
+                          File.ReadAllText(actionJson, Encoding.UTF8), ConfigBundle.Options)
+                      ?? throw new InvalidDataException("action.json 是空的");
+            }
+            catch (JsonException ex)
+            {
+                throw new InvalidDataException("action.json 解析失败：" + ex.Message, ex);
+            }
+            if (string.IsNullOrWhiteSpace(dto.Name))
+                throw new InvalidDataException("动作没有名字，无法导入");
+
+            int files = 0, executables = 0;
+            string filesDir = Path.Combine(staging, "files");
+            if (Directory.Exists(filesDir))
+            {
+                foreach (string file in Directory.EnumerateFiles(filesDir, "*", SearchOption.AllDirectories))
+                {
+                    files++;
+                    if (ExecExtensions.Contains(Path.GetExtension(file))) executables++;
+                }
+            }
+
+            return new ActionImportPreview
+            {
+                StagingDir = staging,
+                Name = dto.Name.Trim(),
+                AppVersion = manifest.AppVersion,
+                FileCount = files,
+                ExecutableCount = executables,
+                SizeBytes = DirSize(staging),
+            };
+        }
+        catch
+        {
+            try { if (Directory.Exists(staging)) Directory.Delete(staging, true); } catch { /* 清理失败忽略 */ }
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// 把预检解压出来的动作搬进动作库：换新 Id / 名字，<c>files/</c> 一起复制。
+    /// </summary>
+    /// <remarks>只写文件，不登记、不落盘；调用方随后走 <see cref="ConfigStore.AddAction"/> + <c>Save</c>。</remarks>
+    public static ActionDto ImportActionAt(string anchorPath, ActionImportPreview preview,
+        string actionId, string name)
+    {
+        if (preview == null) throw new ArgumentNullException(nameof(preview));
+        if (!ActionStore.IsSafeId(actionId))
+            throw new ActionException("动作 Id 不能当目录名：" + actionId);
+        if (string.IsNullOrWhiteSpace(name))
+            throw new ActionException("动作名不能为空");
+
+        string actionJson = Path.Combine(preview.StagingDir, "action.json");
+        ActionDto dto = JsonSerializer.Deserialize<ActionDto>(
+                            File.ReadAllText(actionJson, Encoding.UTF8), ConfigBundle.Options)
+                        ?? throw new InvalidDataException("action.json 是空的");
+
+        dto.Id = actionId;
+        dto.Name = name.Trim();
+        dto.Icon = string.IsNullOrWhiteSpace(dto.Icon) ? IconCatalog.Default : dto.Icon;
+        if (dto.Program != null)
+        {
+            dto.Program.Id = actionId;
+            dto.Program.Name = dto.Name;
+            dto.Program.Icon = dto.Icon;
+        }
+
+        // files/ 可能不存在（纯动作没有素材）；CopyFilesFrom 自带跨动作硬链接去重。
+        string filesDir = Path.Combine(preview.StagingDir, "files");
+        if (Directory.Exists(filesDir))
+            ActionStore.CopyFilesFrom(anchorPath, actionId, filesDir);
+
+        return dto;
+    }
+
+    /// <summary>导入一个单动作包：新 Id + 可避重名的名字，文件写进当前动作库（执行器侧）。</summary>
+    public static ActionDto ImportAction(string srcPath)
+    {
+        ActionImportPreview preview = InspectAction(srcPath);
+        try
+        {
+            string actionId = ActionRegistry.NextId();
+            string name = CopyNaming.Unique(preview.Name,
+                ActionRegistry.All.Select(a => a.Name));
+            return ImportActionAt(ConfigStore.Anchor, preview, actionId, name);
+        }
+        finally
+        {
+            CleanupAction(preview);
+        }
+    }
+
+    /// <summary>清掉单动作预检留下的临时目录（<see cref="InspectAction"/> 的 staging）。</summary>
+    public static void CleanupAction(ActionImportPreview? preview)
+    {
+        if (preview == null) return;
+        try
+        {
+            if (Directory.Exists(preview.StagingDir)) Directory.Delete(preview.StagingDir, true);
+        }
+        catch
+        {
+            // 文件可能仍被占用：留给系统临时目录清理。
+        }
+    }
+
+    // ============ 导入：预检 ============
     /// <summary>解压并校验备份，返回安全扫描信息；不改动任何现有数据。失败抛 <see cref="InvalidDataException"/>。</summary>
     public static ImportPreview Inspect(string srcPath)
     {

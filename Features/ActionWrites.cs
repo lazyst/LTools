@@ -122,4 +122,38 @@ internal static class ActionWrites
         ActionRegistry.Register(remote);
         return remote;
     }
+
+    /// <summary>导入一个单动作包（<c>.ltact</c>）：新 Id + 避重名，素材一并搬进动作目录；失败返回 null。</summary>
+    public static ActionDto? Import(string srcPath, out string? error)
+    {
+        error = null;
+
+        if (!AppRole.IsUiHost)
+        {
+            ActionDto dto;
+            try
+            {
+                dto = BackupService.ImportAction(srcPath);
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return null;
+            }
+
+            if (!ConfigStore.AddAction(dto))
+            {
+                error = "动作名不能为空";
+                return null;
+            }
+            ConfigStore.Save();
+            return dto;
+        }
+
+        ActionDto? saved = ActionEditBridge.Import(srcPath, out error);
+        if (saved == null) return null;
+
+        ActionRegistry.Register(saved);
+        return saved;
+    }
 }

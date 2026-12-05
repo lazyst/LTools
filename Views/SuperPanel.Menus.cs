@@ -224,6 +224,7 @@ public partial class SuperPanelWindow
         AddSimpleMenu(menu, group);
         AddMenuItem(menu, "新建组合动作", () => NewActionFor(group));
         AddMenuItem(menu, "从动作池选择", () => PickExistingFor(group));
+        AddMenuItem(menu, "导入动作…", () => ImportActionFor(group));
         AddMenuItem(menu, "● 录制键鼠回放", RecordMacro);
         menu.Items.Add(new Separator());
         AddFeatureMenus(menu, group);
@@ -310,6 +311,7 @@ public partial class SuperPanelWindow
         AddSimpleMenu(menu, group);
         AddMenuItem(menu, "新建组合动作", () => NewActionFor(group));
         AddMenuItem(menu, "从动作池选择", () => PickExistingFor(group));
+        AddMenuItem(menu, "导入动作…", () => ImportActionFor(group));
         AddMenuItem(menu, "● 录制键鼠回放", RecordMacro);
         PanelPasteMenu.Append(menu, group, PasteIntoGroup);
         menu.Items.Add(new Separator());
@@ -350,6 +352,7 @@ public partial class SuperPanelWindow
             AddSimpleMenu(menu, target);
             AddMenuItem(menu, "新建组合动作", () => NewActionFor(target));
             AddMenuItem(menu, "从动作池选择", () => PickExistingFor(target));
+            AddMenuItem(menu, "导入动作…", () => ImportActionFor(target));
             PanelPasteMenu.Append(menu, target, PasteIntoGroup);
             menu.Items.Add(new Separator());
             AddFeatureMenus(menu, target);
@@ -694,6 +697,12 @@ public partial class SuperPanelWindow
     {
         using var aside = Features.SuperPanel.StepAside();
         PanelActionOps.AddExisting(null, group);
+    }
+
+    private void ImportActionFor(PanelGroupDto group)
+    {
+        using var aside = Features.SuperPanel.StepAside();
+        if (PanelActionOps.Import(null, group).Count > 0) RebuildAll();
     }
 
     private void EditAction(PanelTileRef tref)

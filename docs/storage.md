@@ -64,7 +64,8 @@
 - 永不进包：`cache/` `ai/` `logs/` `trash/` `browser/`（扩展副本 / Native Host manifest / 发现文件 / 临时产物，可随时重建）。
 - 导入按 `includes` 整体替换（不是只替换勾选项）；导出先写 `.part-*` 再替换，失败不留半个 zip。
 - 格式标识：完整备份 `.ltbak`（`ltools-backup`）；单动作 `.ltact`（`ltools-action`）=
-  `manifest.json` + `action.json` + `files/`。`.ltact` 不是完整备份，`Inspect` 会拒绝。
+  `manifest.json` + `action.json` + `files/`。单动作包用 `InspectAction` 预检、`ImportAction` 换新 Id +
+  避重名导入；完整备份的 `Inspect` 会拒绝 `.ltact`。
 - 新增要备份的目录：在 `BackupDomain` 表加一行，别散写判断。
 
 ## 6. 子动作

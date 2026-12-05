@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using LTools.Core;
 using LTools.Core.Actions;
 using LTools.Features;
 using LTools.Features.Panel;
@@ -28,6 +29,7 @@ internal static class PanelDropSuite
         cases.Add(new("panelDrop", "名称去扩展名（.gitignore / 无扩展名 / 文件夹名）", Names));
         cases.Add(new("panelDrop", "规范化：去末尾分隔符、盘符根保留", Normalize));
         cases.Add(new("panelDrop", "空输入 → 什么都不建", EmptyInput));
+        cases.Add(new("panelDrop", "单动作包 .ltact → 归导入，不建成「打开文件」", LtactImports));
     }
 
     private static void FileAction()
@@ -217,6 +219,31 @@ internal static class PanelDropSuite
         PanelDrop.Result result = PanelDrop.Build(Array.Empty<string>());
         Check.True(result.Empty, "空输入什么都不建");
         Check.Equal(0, result.Missing.Count + result.Duplicates.Count, "也没有跳过项");
+    }
+
+    /// <summary><c>.ltact</c> 是「导入动作」，不是「用默认程序打开这个文件」。</summary>
+    private static void LtactImports()
+    {
+        string ltact = @"C:\a\季度报告.ltact";
+        string text = @"C:\a\readme.txt";
+        var fs = new FakeFs { [ltact] = false, [text] = false };
+
+        PanelDrop.Result mixed = PanelDrop.Build(new[] { ltact, text }, probe: fs.Probe);
+        Check.Equal(1, mixed.Imports.Count, "老 .ltact 归导入");
+        Check.Equal(1, mixed.Actions.Count, "同批普通文件仍建「打开文件」");
+        Check.Equal("file.openFile", mixed.Actions[0].Program!.Steps[0].Unit, "普通文件没被包成导入");
+        Check.True(mixed.Imports[0].EndsWith(BackupService.ActionExtension, StringComparison.OrdinalIgnoreCase),
+            "记的是动作包路径");
+
+        // 大小写不同 = 同一个包，同一批里只导入一次。
+        PanelDrop.Result dup = PanelDrop.Build(new[] { ltact, @"C:\a\季度报告.LTACT" }, probe: fs.Probe);
+        Check.Equal(1, dup.Imports.Count, "同一批里重复的包只留一个");
+
+        // 不参与「已有动作」去重：同一个包再拖一次就是要再导入一份。
+        var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ltact };
+        PanelDrop.Result again = PanelDrop.Build(new[] { ltact }, known.Contains, fs.Probe);
+        Check.Equal(1, again.Imports.Count, "已知路径也照样当导入");
+        Check.Equal(0, again.Duplicates.Count, "不记成已有动作");
     }
 
     private static PanelDrop.Result BuildOne(string path, bool isDirectory) =>

@@ -55,7 +55,11 @@ public partial class PanelManageView : UserControl
         var menu = new ContextMenu();
         var groups = GroupsOfSelectedScene();
         // 详情页空白处：默认落到本场景的第一个分组（与「新建组合动作」同一个落点）
-        if (groups.Count > 0) AddSimpleMenu(menu, groups[0]);
+        if (groups.Count > 0)
+        {
+            AddSimpleMenu(menu, groups[0]);
+            AddMenuItems(menu, ("导入动作…", () => ImportActionToGroup(groups[0])));
+        }
 
         AddMenuItems(menu,
             ("新建组合动作", () => NewActionForSelectedScene()),
@@ -102,7 +106,8 @@ public partial class PanelManageView : UserControl
         AddSimpleMenu(menu, group);
         AddMenuItems(menu,
             ("新建组合动作", () => AddActionToGroup(group)),
-            ("从动作池选择", () => AddExistingToGroup(group)));
+            ("从动作池选择", () => AddExistingToGroup(group)),
+            ("导入动作…", () => ImportActionToGroup(group)));
         PanelPasteMenu.Append(menu, group, PasteIntoGroup);
         menu.Items.Add(new Separator());
         AddMenuItems(menu, ("删除分组", () => DeleteGroup(groups, group)));
@@ -229,6 +234,30 @@ public partial class PanelManageView : UserControl
     private void AddExistingToGroup(PanelGroupDto group)
     {
         if (PanelActionOps.AddExisting(Window.GetWindow(this), group)) RefreshAll();
+    }
+
+    private void ImportActionToGroup(PanelGroupDto group)
+    {
+        if (PanelActionOps.Import(Window.GetWindow(this), group).Count > 0) RefreshAll();
+    }
+
+    // ============ 拖入单动作包 ============
+
+    /// <summary>只认 <c>.ltact</c>：别的文件不抢拖放（面板管理页本来就不接普通文件）。</summary>
+    private void Root_DragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = PanelActionOps.IsActionDrop(e.Data) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    /// <summary>拖进来的动作包落到当前场景的第一个分组；没有分组就只进动作库。</summary>
+    private void Root_Drop(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        if (!PanelActionOps.TryGetDroppedActions(e.Data, out string[] files)) return;
+
+        PanelGroupDto? target = GroupsOfSelectedScene().FirstOrDefault();
+        if (PanelActionOps.ImportFiles(Window.GetWindow(this), target, files).Count > 0) RefreshAll();
     }
 
 }

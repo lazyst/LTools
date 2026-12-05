@@ -40,6 +40,7 @@ internal static class ChainSuite
         cases.Add(new("chain", "动作链：script.python 写变量 → flow.set 读", PythonToFlow));
         cases.Add(new("chain", "草稿：带生成 DLL 的程序过 staging_check", DraftWithDll));
         cases.Add(new("chain", ".ltact 导出：files/ 里的生成 DLL 一起打包", ExportDll));
+        cases.Add(new("chain", ".ltact 导入：换新 Id / 名字并带走 files/", ImportRoundTrip));
     }
 
     /// <summary>两个步骤走完整引擎：第一步生成 DLL 并把 path 写进 <c>dll</c>，第二步加载并调用。</summary>
@@ -199,6 +200,70 @@ internal static class ChainSuite
             finally
             {
                 ActionRegistry.Remove(id);
+            }
+        });
+    }
+
+    /// <summary>导出 → 预检 → 换新 Id / 名字导入：files/ 必须跟着走，临时目录要清掉。</summary>
+    private static void ImportRoundTrip()
+    {
+        InTemp(root =>
+        {
+            string anchor = Path.Combine(root, "configs", "LTools.json");
+            const string sourceId = "01j0chainexportaction1";
+            var program = new ActionProgram { Id = sourceId, Name = "原动作" };
+            var dto = new ActionDto { Id = sourceId, Name = "原动作", Icon = "app", Program = program };
+            ActionRegistry.Register(dto);
+
+            try
+            {
+                ActionStore.SaveAll(anchor, new[] { dto });
+                string files = ActionStore.FilesDir(anchor, sourceId);
+                Directory.CreateDirectory(Path.Combine(files, "generated", "assemblies"));
+                File.WriteAllBytes(Path.Combine(files, "generated", "assemblies", "chain.dll"),
+                    new byte[] { 0x4D, 0x5A, 4, 5, 6 });
+
+                string dest = Path.Combine(root, "chain-import.ltact");
+                BackupService.ExportActionAt(anchor, sourceId, dest);
+
+                BackupService.ActionImportPreview preview = BackupService.InspectAction(dest);
+                try
+                {
+                    Check.Equal("原动作", preview.Name, "预检读到动作名");
+                    Check.Equal(1, preview.FileCount, "预检数到素材");
+                    Check.Equal(1, preview.ExecutableCount, "预检认出可执行文件");
+
+                    const string importedId = "01j0chainimported000001";
+                    ActionDto imported = BackupService.ImportActionAt(
+                        anchor, preview, importedId, "导入的动作");
+                    Check.Equal(importedId, imported.Id, "导入换新 Id");
+                    Check.Equal("导入的动作", imported.Name, "导入用指定名");
+                    Check.Equal(importedId, imported.Program?.Id ?? "", "动作体 Id 跟着换");
+                    Check.True(File.Exists(Path.Combine(
+                            ActionStore.FilesDir(anchor, importedId),
+                            "generated", "assemblies", "chain.dll")),
+                        "DLL 跟着导入");
+                }
+                finally
+                {
+                    BackupService.CleanupAction(preview);
+                }
+
+                Check.False(Directory.Exists(preview.StagingDir), "预检临时目录清掉了");
+
+                string bad = Path.Combine(root, "bad.ltact");
+                using (ZipArchive zip = ZipFile.Open(bad, ZipArchiveMode.Create))
+                {
+                    ZipArchiveEntry entry = zip.CreateEntry("manifest.json");
+                    using var writer = new StreamWriter(entry.Open());
+                    writer.Write("{\"format\":\"other\"}");
+                }
+                Check.Throws<InvalidDataException>(
+                    () => BackupService.InspectAction(bad), "不是动作包的 zip 要拒绝");
+            }
+            finally
+            {
+                ActionRegistry.Remove(sourceId);
             }
         });
     }

@@ -76,7 +76,8 @@
         </Style>
     </UserControl.Resources>
 
-    <Grid Margin="20,14,20,14">
+    <Grid Margin="20,14,20,14" AllowDrop="True"
+          PreviewDragOver="Root_DragOver" PreviewDrop="Root_Drop">
         <Grid.RowDefinitions>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>

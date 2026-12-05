@@ -237,12 +237,14 @@ public partial class SuperPanelWindow
     {
         var known = PanelDrop.ExistingPaths();
         PanelDrop.Result result = PanelDrop.Build(paths, known.Contains);
-        int added = PanelDrop.Insert(result.Actions, group, index ?? group.Actions.Count);
+        (int added, List<string> failed) = PanelDrop.InsertWithImports(
+            result, group, index ?? group.Actions.Count);
 
         if (added > 0) RebuildAll();
 
         var parts = new List<string>();
         if (added > 0) parts.Add($"已添加 {added} 个动作到「{group.Name}」");
+        if (failed.Count > 0) parts.Add($"{failed.Count} 个动作文件导入失败");
         if (result.Duplicates.Count > 0) parts.Add($"{result.Duplicates.Count} 个已经在面板里");
         if (result.Missing.Count > 0) parts.Add($"{result.Missing.Count} 个找不到");
 

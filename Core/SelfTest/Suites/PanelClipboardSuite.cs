@@ -25,6 +25,7 @@ internal static class PanelClipboardSuite
     {
         cases.Add(new("panelClipboard", "副本命名：X 副本 / X 副本 2 / 已有重名继续往后编", CopyNames));
         cases.Add(new("panelClipboard", "副本命名：剥掉结尾的「副本 / 副本 N」再编号", CopyTrim));
+        cases.Add(new("panelClipboard", "导入命名：没重名保留原名，重名才加「副本」", UniqueNames));
         cases.Add(new("panelClipboard", "剪贴板条目：引用 / 副本的菜单标题与说明", ClipLabels));
         cases.Add(new("panelClipboard", "剪贴板状态：放进去 / 清空", ClipState));
         cases.Add(new("panelClipboard", "复制为副本：新 Id + 新名字 + files/ 一起带走", DuplicateKeepsFiles));
@@ -60,6 +61,19 @@ internal static class PanelClipboardSuite
         Check.Equal("未命名动作", CopyNaming.Trim(""), "空串兜底");
         Check.Equal("A 副本 B", CopyNaming.Trim("A 副本 B"), "中间有「副本」不动");
         Check.Equal("A 副本 x", CopyNaming.Trim("A 副本 x"), "结尾不是数字的「副本 x」不动");
+    }
+
+    /// <summary>导入不是「复制」：本机没有同名动作时必须保留原名（用户导出 tt、删掉再导入还是 tt）。</summary>
+    private static void UniqueNames()
+    {
+        Check.Equal("tt", CopyNaming.Unique("tt"), "没有重名：原名不动");
+        Check.Equal("tt", CopyNaming.Unique("  tt  "), "原名的首尾空白去掉，但仍保留原词");
+        Check.Equal("tt 副本", CopyNaming.Unique("tt", new[] { "tt" }), "重名才加「 副本」");
+        Check.Equal("tt 副本 2", CopyNaming.Unique("tt", new[] { "tt", "TT 副本" }),
+            "已有副本时往后编（大小写不敏感）");
+        Check.Equal("tt 副本 2", CopyNaming.Unique("tt 副本", new[] { "tt 副本" }),
+            "导入一个本身叫副本的动作：重名时剥后缀再编号");
+        Check.Equal("未命名动作", CopyNaming.Unique("   "), "空名字兜底");
     }
 
     private static void ClipLabels()

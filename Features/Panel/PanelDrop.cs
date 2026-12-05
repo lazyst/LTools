@@ -29,11 +29,14 @@ internal static class PanelDrop
     {
         public List<ActionDto> Actions { get; } = new();
 
+        /// <summary>拖进来的是单动作包（<c>.ltact</c>）：走导入，不建成「打开文件」。</summary>
+        public List<string> Imports { get; } = new();
+
         public List<string> Missing { get; } = new();
 
         public List<string> Duplicates { get; } = new();
 
-        public bool Empty => Actions.Count == 0;
+        public bool Empty => Actions.Count == 0 && Imports.Count == 0;
     }
 
     /// <summary>
@@ -80,6 +83,16 @@ internal static class PanelDrop
             if (!exists)
             {
                 result.Missing.Add(full);
+                continue;
+            }
+
+            // 单动作包不是「要打开的文件」，交给 Import 而不是建成 file.openFile。
+            // 不参与「已有动作」去重：同一个包再拖一次就是要再导入一份。
+            if (!isDirectory
+                && string.Equals(Path.GetExtension(full), BackupService.ActionExtension,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                result.Imports.Add(full);
                 continue;
             }
 
@@ -154,6 +167,37 @@ internal static class PanelDrop
 
         PanelLibrary.Save();
         return added;
+    }
+
+    /// <summary>
+    /// 先导入 <see cref="Result.Imports"/> 里的 <c>.ltact</c>，再把普通文件 / 文件夹动作落进分组。
+    /// 返回添进去的总数与导入失败的文件名（失败不拦后面的，一个包坏了别的照常）。
+    /// </summary>
+    public static (int Added, List<string> Failed) InsertWithImports(
+        Result result, PanelGroupDto group, int index)
+    {
+        if (result.Imports.Count == 0) return (Insert(result.Actions, group, index), new List<string>());
+
+        int at = Math.Clamp(index, 0, group.Actions.Count);
+        int added = 0;
+        var failed = new List<string>();
+
+        foreach (string path in result.Imports)
+        {
+            ActionDto? dto = ActionWrites.Import(path, out string? error);
+            if (dto == null)
+            {
+                failed.Add(Path.GetFileName(path) + (string.IsNullOrEmpty(error) ? "" : "：" + error));
+                continue;
+            }
+
+            group.Actions.Insert(at + added, dto.Id);
+            added++;
+        }
+
+        if (added > 0) PanelLibrary.Save();
+        added += Insert(result.Actions, group, at + added);
+        return (added, failed);
     }
 
     /// <summary>路径的规范形式（去重、比较用）：绝对路径 + 盘符大写 + 去掉末尾分隔符（盘符根保留）。</summary>

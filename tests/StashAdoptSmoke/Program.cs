@@ -4,6 +4,8 @@ using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using LTools.Config;
+using LTools.Core.Actions;
+using LTools.Features;
 using LTools.Views.Controls;
 
 namespace StashAdoptSmoke;
@@ -208,6 +210,39 @@ internal static class Program
             Check(zip.GetEntry("files/generated/assemblies/chain.dll") != null,
                 ".ltact 导出包含生成 DLL");
         }
+
+        // ---- ⑨ 产品导入路径：ActionWrites.Import 落到动作库，素材一并搬过去 ----
+        var writes = Lt.GetType("LTools.Features.ActionWrites", true)!;
+        int beforeImport = CountActions(root, configPath);
+        object? imported = Call(writes, "Import", dest, null!);
+        Check(imported != null, "ActionWrites.Import 返回导入后的动作");
+        Check(CountActions(root, configPath) == beforeImport + 1, "导入后动作数 +1");
+        if (imported != null)
+        {
+            string importedId = Get<string>(imported, "Id");
+            Check(importedId != promotedId, "导入换新 Id");
+            Check(File.Exists(Path.Combine(root, "actions", importedId,
+                    "files", "generated", "assemblies", "chain.dll")),
+                "导入动作带着生成 DLL");
+        }
+
+        // ---- ⑩ 导出「tt」→ 删掉 → 导入：本机没重名就该还原成「tt」，不是「tt 副本」 ----
+        var tt = new ActionDto
+        {
+            Name = "tt",
+            Icon = "app",
+            Program = new ActionProgram { Name = "tt", Icon = "app" },
+        };
+        object? addedTt = Call(writes, "Add", tt, null!);
+        Check(addedTt is true, "先建一个叫 tt 的动作");
+        string ttId = Get<string>(tt, "Id");
+        string ttPack = Path.Combine(root, "tt.ltact");
+        Call(backup, "ExportActionAt", configPath, ttId, ttPack);
+        Call(writes, "Delete", ttId, null!);
+
+        object? importedTt = Call(writes, "Import", ttPack, null!);
+        Check(importedTt != null && Get<string>(importedTt, "Name") == "tt",
+            "删掉源动作后导入保留原名（实际 " + (importedTt == null ? "(失败)" : Get<string>(importedTt, "Name")) + "）");
     }
 
     private static string CreateDraft(Type drafts, List<string> created, string title, string? copyFromActionId)

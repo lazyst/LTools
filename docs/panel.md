@@ -80,6 +80,8 @@
 - 名称去扩展名、图标按扩展名、文件夹排在文件前、同批与已有动作去重、找不到的跳过并计数。
 - 落位是「光标下磁贴的前后」，虚线占位与拖动排序共用 `TileLayout.InsertIndex`。
 - 探测存在性时「目录也算存在」（只写 `File.Exists` 会把文件夹当找不到）。
+- `.ltact` 单动作包不走「打开文件」：`PanelDrop.Build` 把它归到 `Imports`，`InsertWithImports` 调 `ActionWrites.Import`。
+  面板管理页与「动作管理」页也接同一个拖放判定（`PanelActionOps.TryGetDroppedActions`），拖文件即可导入。
 - 右键菜单没有「从文件创建」：建单个用「新建简单动作 ▸」，批量直接拖。
 
 ## 7. 简单动作

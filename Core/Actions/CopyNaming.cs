@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace LTools.Core.Actions;
 
 /// <summary>
-/// 「复制为副本」的命名：<c>X 副本</c> / <c>X 副本 2</c> / <c>X 副本 3</c>…
+/// 「复制为副本」/「导入」的命名：<c>X 副本</c> / <c>X 副本 2</c> / <c>X 副本 3</c>…
 /// </summary>
 /// <remarks>
 /// <para>
@@ -20,6 +20,29 @@ internal static class CopyNaming
 {
     /// <summary>副本后缀（带前导空格）。</summary>
     public const string Suffix = " 副本";
+
+    /// <summary>
+    /// 导入时用的命名：<b>没重名就保留原名</b>，重名才按副本规则往后编。
+    /// </summary>
+    /// <remarks>
+    /// 这和 <see cref="Next"/> 的区别是本方法**不刻意改名**：从别处导入一个叫「tt」的动作，
+    /// 本机没有同名动作时就该还叫「tt」，不能因为「它是导入的」就变成「tt 副本」。
+    /// </remarks>
+    public static string Unique(string name, IEnumerable<string>? taken = null)
+    {
+        string want = (name ?? "").Trim();
+        if (want.Length == 0) want = "未命名动作";
+
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (taken != null)
+        {
+            foreach (string n in taken)
+                if (!string.IsNullOrWhiteSpace(n)) used.Add(n.Trim());
+        }
+
+        if (!used.Contains(want)) return want;
+        return Next(want, used);
+    }
 
     /// <summary>取一个没被占用的副本名。</summary>
     /// <param name="name">源动作名。</param>

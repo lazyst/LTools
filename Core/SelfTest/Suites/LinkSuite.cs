@@ -200,6 +200,7 @@ internal static class LinkSuite
         {
             LinkMethods.PanelSnapshot, LinkMethods.ActionAdd,
             LinkMethods.ActionUpdate, LinkMethods.ActionDelete, LinkMethods.ActionDuplicate,
+            LinkMethods.ActionImport,
             LinkMethods.RunAction, LinkMethods.ActionOp,
             LinkMethods.EventPanelShow, LinkMethods.EventPanelToggle, LinkMethods.EventClientReady,
             LinkMethods.EventActionsChanged, LinkMethods.EventRunState,
@@ -423,8 +424,9 @@ internal static class LinkSuite
 
         // —— 动作级写入（宿主里的面板 / 编辑器 → 执行器：内容属主只有一个）——
         Check.True(ActionEditHost.IsWrite(LinkMethods.ActionAdd) && ActionEditHost.IsWrite(LinkMethods.ActionUpdate)
-            && ActionEditHost.IsWrite(LinkMethods.ActionDelete) && ActionEditHost.IsWrite(LinkMethods.ActionDuplicate),
-            "四条动作写入都由 ActionEditHost 接");
+            && ActionEditHost.IsWrite(LinkMethods.ActionDelete) && ActionEditHost.IsWrite(LinkMethods.ActionDuplicate)
+            && ActionEditHost.IsWrite(LinkMethods.ActionImport),
+            "五条动作写入都由 ActionEditHost 接");
         Check.False(ActionEditHost.IsWrite(LinkMethods.PanelSnapshot), "面板读取不走动作写入");
 
         var editDto = new ActionDto { Id = "a9", Name = "容器里改的动作", Icon = "app" };
@@ -687,6 +689,10 @@ internal static class LinkSuite
             new ActionEditRequest(new ActionDto { Name = "季度报告", Icon = "app" }))).Read<ActionEditRequest>();
         Check.Equal("季度报告", add?.Dto?.Name, "新建动作：名称原样");
         Check.Equal("app", add?.Dto?.Icon, "新建动作：图标原样");
+
+        ActionEditRequest? import = RoundTrip(LinkMessage.Request(4, LinkMethods.ActionImport,
+            new ActionEditRequest(Path: @"C:\tmp\动作.ltact"))).Read<ActionEditRequest>();
+        Check.Equal(@"C:\tmp\动作.ltact", import?.Path, "导入动作：文件路径原样");
 
         ActionEditRequest? id = RoundTrip(LinkMessage.Request(2, LinkMethods.ActionDelete,
             new ActionEditRequest(Id: "01abc"))).Read<ActionEditRequest>();

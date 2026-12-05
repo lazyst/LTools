@@ -4,7 +4,7 @@ using LTools.Features;
 namespace LTools.Core.Link;
 
 /// <summary>
-/// 动作级写入的**宿主侧**：把「加 / 改 / 删 / 复制」交给执行器（内容属主）做。
+/// 动作级写入的**宿主侧**：把「加 / 改 / 删 / 复制 / 导入」交给执行器（内容属主）做。
 /// </summary>
 /// <remarks>
 /// 只有宿主里的面板 / 编辑器会调；执行器自己走 <see cref="ConfigStore"/> 的本地分支。
@@ -31,6 +31,12 @@ internal static class ActionEditBridge
 
     public static ActionDto? Duplicate(string id, out string? error) =>
         Send(LinkMethods.ActionDuplicate, new ActionEditRequest(Id: id), out ActionDto? saved, out error)
+            ? saved
+            : null;
+
+    /// <summary>导入一个单动作包（<c>.ltact</c>）；动作文件在两边都能读到的磁盘路径上。</summary>
+    public static ActionDto? Import(string srcPath, out string? error) =>
+        Send(LinkMethods.ActionImport, new ActionEditRequest(Path: srcPath), out ActionDto? saved, out error)
             ? saved
             : null;
 

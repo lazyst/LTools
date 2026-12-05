@@ -31,6 +31,9 @@ internal static class LinkMethods
     /// <summary>复制动作（新 Id + 名称「副本」+ 素材一并带上）。</summary>
     public const string ActionDuplicate = "action.duplicate";
 
+    /// <summary>导入一个单动作包（<c>.ltact</c>）：新 Id + 避重名，素材一并带上，返回保存后的 <c>ActionDto</c>。</summary>
+    public const string ActionImport = "action.import";
+
     /// <summary>执行一个动作 / 内置功能引用（宿主的磁贴点击转给提权进程真正执行）。</summary>
     public const string RunAction = "run.action";
 
@@ -195,13 +198,13 @@ internal sealed record PanelSnapshot(
     List<RunTileState> Running);
 
 /// <summary>
-/// 动作级写入：加 / 改带整份 <see cref="Dto"/>，删 / 复制带 <see cref="Id"/>。
+/// 动作级写入：加 / 改带整份 <see cref="Dto"/>，删 / 复制带 <see cref="Id"/>，导入带 <see cref="Path"/>。
 /// </summary>
 /// <remarks>
-/// 四条命令共用一个形状：它们都是「宿主里的面板 / 编辑器要动一个动作」，
+/// 五条命令共用一个形状：它们都是「宿主里的面板 / 编辑器要动一个动作」，
 /// 区别只在执行器做哪一件事。拆成两套请求只会让调用点各记一次。
 /// </remarks>
-internal sealed record ActionEditRequest(ActionDto? Dto = null, string? Id = null);
+internal sealed record ActionEditRequest(ActionDto? Dto = null, string? Id = null, string? Path = null);
 
 /// <summary>
 /// 动作级写入的答复：<see cref="Action"/> 是保存后的动作（补过 Id / 图标；删除时为 null），

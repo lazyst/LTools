@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using LTools.Config;
@@ -8,6 +10,7 @@ using LTools.Core.Actions;
 using LTools.Core.Link;
 using LTools.Core.Storage;
 using LTools.Features.Builtin;
+using LTools.Features.CapturePro;
 using LTools.Views;
 
 namespace LTools.Features.Panel;
@@ -277,6 +280,138 @@ internal static class PanelActionOps
                 onClick: () => { try { System.Diagnostics.Process.Start("explorer.exe", AppPaths.DataRoot); } catch { } },
                 actionText: "打开数据目录");
         }, TaskScheduler.FromCurrentSynchronizationContext());
+    }
+
+    /// <summary>
+    /// 从文件对话框导入一个 / 多个动作（<c>.ltact</c>）；有分组就顺手挂进去。
+    /// </summary>
+    public static List<ActionDto> Import(Window? owner, PanelGroupDto? group)
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Filter = "LTools 动作 (*.ltact)|*.ltact",
+            DefaultExt = BackupService.ActionExtension,
+            CheckFileExists = true,
+            Multiselect = true,
+            Title = "导入动作",
+        };
+        return dlg.ShowDialog(owner) == true
+            ? ImportFiles(owner, group, dlg.FileNames)
+            : new List<ActionDto>();
+    }
+
+    /// <summary>
+    /// 导入一批动作文件：先逐个预检并汇总确认（素材 / 体积 / 可执行文件），
+    /// 再由 <see cref="ActionWrites.Import"/> 交给执行器落到动作库；<paramref name="group"/> 为空时只进动作库。
+    /// </summary>
+    /// <remarks>一个包坏了不拦其余的：失败的逐条报出来，成功的照常导入。</remarks>
+    public static List<ActionDto> ImportFiles(Window? owner, PanelGroupDto? group, IReadOnlyList<string> paths)
+    {
+        var imported = new List<ActionDto>();
+        var previews = new List<(string Src, BackupService.ActionImportPreview Preview)>();
+        var errors = new List<string>();
+
+        foreach (string src in paths)
+        {
+            if (!string.Equals(Path.GetExtension(src), BackupService.ActionExtension,
+                    StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            try
+            {
+                previews.Add((src, BackupService.InspectAction(src)));
+            }
+            catch (Exception ex)
+            {
+                errors.Add($"{Path.GetFileName(src)}：{ex.Message}");
+            }
+        }
+
+        if (previews.Count == 0)
+        {
+            if (errors.Count > 0) ConfirmDialog.Info(owner, "导入动作", string.Join("\n", errors));
+            return imported;
+        }
+
+        string message;
+        if (previews.Count == 1)
+        {
+            BackupService.ActionImportPreview one = previews[0].Preview;
+            message = $"动作「{one.Name}」\n"
+                      + $"素材 {one.FileCount} 个，共 {CaptureCatalog.FormatBytes(one.SizeBytes)}";
+            if (one.ExecutableCount > 0)
+                message += $"\n其中 {one.ExecutableCount} 个可执行文件（脚本 / DLL），动作运行时会用到它们。";
+        }
+        else
+        {
+            int files = previews.Sum(p => p.Preview.FileCount);
+            int executables = previews.Sum(p => p.Preview.ExecutableCount);
+            long size = previews.Sum(p => p.Preview.SizeBytes);
+            message = $"导入 {previews.Count} 个动作："
+                      + string.Join("、", previews.Select(p => $"「{p.Preview.Name}」"))
+                      + $"\n素材 {files} 个，共 {CaptureCatalog.FormatBytes(size)}";
+            if (executables > 0)
+                message += $"\n其中 {executables} 个可执行文件（脚本 / DLL），动作运行时会用到它们。";
+        }
+
+        if (errors.Count > 0) message += "\n\n读不出来、会被跳过：\n" + string.Join("\n", errors);
+        if (!ConfirmDialog.Confirm(owner, "导入动作", message, okText: "导入"))
+        {
+            foreach (var (_, preview) in previews) BackupService.CleanupAction(preview);
+            return imported;
+        }
+
+        foreach (var (src, preview) in previews)
+        {
+            try
+            {
+                ActionDto? dto = ActionWrites.Import(src, out string? error);
+                if (dto == null)
+                {
+                    errors.Add($"{Path.GetFileName(src)}：{error ?? "导入失败"}");
+                    continue;
+                }
+
+                imported.Add(dto);
+                group?.Actions.Add(dto.Id);
+            }
+            finally
+            {
+                BackupService.CleanupAction(preview);
+            }
+        }
+
+        if (imported.Count > 0)
+        {
+            if (group != null) PanelLibrary.Save();
+            ConfigStore.NotifyChanged();
+            ToastService.Show(imported.Count == 1
+                    ? $"已导入「{imported[0].Name}」" + (group == null ? "" : $"，加进「{group.Name}」")
+                    : $"已导入 {imported.Count} 个动作" + (group == null ? "" : $"，加进「{group.Name}」"),
+                "导入动作", 3500, ToastKind.success);
+        }
+
+        if (errors.Count > 0 && imported.Count > 0)
+            ConfirmDialog.Info(owner, "导入动作", string.Join("\n", errors));
+
+        return imported;
+    }
+
+    /// <summary>拖进来的是不是单动作包（至少有一个 <c>.ltact</c>）。</summary>
+    public static bool IsActionDrop(IDataObject? data) => TryGetDroppedActions(data, out _);
+
+    /// <summary>从拖放数据里挑出 <c>.ltact</c>；混着别的文件时只取动作包。</summary>
+    public static bool TryGetDroppedActions(IDataObject? data, out string[] files)
+    {
+        files = Array.Empty<string>();
+        if (data == null || !data.GetDataPresent(DataFormats.FileDrop)) return false;
+        if (data.GetData(DataFormats.FileDrop) is not string[] list) return false;
+
+        files = list
+            .Where(p => string.Equals(Path.GetExtension(p), BackupService.ActionExtension,
+                StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        return files.Length > 0;
     }
 
     /// <summary>

@@ -204,6 +204,46 @@ public partial class ConfigHelperWindow
         ActionListChanged();
     }
 
+    /// <summary>「导入动作…」：动作管理页只进动作库，不自动挂到面板分组。</summary>
+    private void ImportActions_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFileDialog
+        {
+            Filter = "LTools 动作 (*.ltact)|*.ltact",
+            DefaultExt = BackupService.ActionExtension,
+            CheckFileExists = true,
+            Multiselect = true,
+            Title = "导入动作",
+        };
+        if (dlg.ShowDialog(this) == true) ImportActionFiles(dlg.FileNames);
+    }
+
+    private void ActionsPage_DragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = PanelActionOps.IsActionDrop(e.Data) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void ActionsPage_Drop(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        if (!PanelActionOps.TryGetDroppedActions(e.Data, out string[] files)) return;
+        ImportActionFiles(files);
+    }
+
+    /// <summary>导入后重建表并选中最后一个新动作（和新建 / 复制的手感一致）。</summary>
+    private void ImportActionFiles(IReadOnlyList<string> paths)
+    {
+        var imported = PanelActionOps.ImportFiles(this, null, paths);
+        if (imported.Count == 0) return;
+
+        PopulateActions();
+        string lastId = imported[^1].Id;
+        for (int i = 0; i < _actionRows.Count; i++)
+            if (_actionRows[i].Id == lastId) { ActionList.SelectedIndex = i; break; }
+        ActionListChanged();
+    }
+
     private void EditAction_Click(object sender, RoutedEventArgs e)
     {
         var cur = SelectedAction();

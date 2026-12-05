@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Threading.Tasks;
 using LTools.Features;
 
@@ -18,17 +19,17 @@ namespace LTools.Core.Link;
 /// </para>
 /// <para>
 /// 删除之后要推一次 <c>actions.changed</c>：引用清理只在执行器这份内存里做（面板槽位 / 快捷键 /
-/// 触发 / 悬浮），宿主那份还是旧的，必须整份重读。新建 / 覆盖 / 复制不动引用，宿主把答复里的
+/// 触发 / 悬浮），宿主那份还是旧的，必须整份重读。新建 / 覆盖 / 复制 / 导入不动引用，宿主把答复里的
 /// 动作镜像进自己的清单就够了——**别在每次写入后都让宿主整份重载**（会和宿主紧接着的面板推送打架）。
 /// </para>
 /// </remarks>
 internal static class ActionEditHost
 {
-    /// <summary>这四条方法名归这里处理（同步入口与异步链路共用一张名单）。</summary>
+    /// <summary>这五条方法名归这里处理（同步入口与异步链路共用一张名单）。</summary>
     public static bool IsWrite(string method) => method is LinkMethods.ActionAdd or LinkMethods.ActionUpdate
-        or LinkMethods.ActionDelete or LinkMethods.ActionDuplicate;
+        or LinkMethods.ActionDelete or LinkMethods.ActionDuplicate or LinkMethods.ActionImport;
 
-    /// <summary>处理一条动作级写入；不是这四种方法时返回 null（调用方回「未知命令」）。</summary>
+    /// <summary>处理一条动作级写入；不是这五种方法时返回 null（调用方回「未知命令」）。</summary>
     /// <remarks>
     /// **不能在这里同步等 UI 线程**：读循环正等着这个答复，而写入会再向对端要一次落盘
     /// （<c>action.saveAll</c>）——同步等就会把读循环卡住，那个答复永远收不到（实测 5 秒超时）。
@@ -79,6 +80,7 @@ internal static class ActionEditHost
             LinkMethods.ActionAdd => Add(req.Dto),
             LinkMethods.ActionUpdate => Update(req.Dto),
             LinkMethods.ActionDelete => Delete(req.Id),
+            LinkMethods.ActionImport => Import(req.Path),
             _ => Duplicate(req.Id),
         };
 
@@ -126,5 +128,30 @@ internal static class ActionEditHost
 
         ConfigStore.Save();
         return new ActionEditReply(true, copy, null);
+    }
+
+    /// <summary>导入单动作包：执行器自己解压 / 校验 / 复制 files/，宿主只拿回成品。</summary>
+    private static ActionEditReply Import(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return new ActionEditReply(false, null, "缺少动作文件路径");
+        if (!File.Exists(path)) return new ActionEditReply(false, null, "动作文件不存在：" + path);
+
+        ActionDto dto;
+        try
+        {
+            dto = BackupService.ImportAction(path);
+        }
+        catch (InvalidDataException ex)
+        {
+            return new ActionEditReply(false, null, ex.Message);
+        }
+        catch (Exception ex)
+        {
+            return new ActionEditReply(false, null, "导入动作失败：" + ex.Message);
+        }
+
+        if (!ConfigStore.AddAction(dto)) return new ActionEditReply(false, null, "动作名不能为空");
+        ConfigStore.Save();
+        return new ActionEditReply(true, dto, null);
     }
 }
