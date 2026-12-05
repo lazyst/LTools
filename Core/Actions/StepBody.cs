@@ -58,7 +58,7 @@ internal static class StepBody
         return Problem(step, unit.Spec);
     }
 
-    /// <summary>递归找第一处不合规的子步骤，返回「第 2 行 › 循环体 › 第 1 行」这样的位置 + 说明。</summary>
+    /// <summary>递归找第一处不合规的子步骤，返回「第 2 个 › 循环体 › 第 1 个」这样的位置 + 说明。</summary>
     public static string? FirstProblem(IReadOnlyList<Step> steps) => FirstProblem(steps, "");
 
     private static string? FirstProblem(IReadOnlyList<Step> steps, string prefix)
@@ -66,7 +66,7 @@ internal static class StepBody
         for (int i = 0; i < steps.Count; i++)
         {
             Step step = steps[i];
-            string label = prefix.Length == 0 ? $"第 {i + 1} 行" : $"{prefix} › 第 {i + 1} 行";
+            string label = prefix.Length == 0 ? $"第 {i + 1} 个" : $"{prefix} › 第 {i + 1} 个";
 
             string? problem = Problem(step);
             if (problem != null) return $"{label}：{problem}";

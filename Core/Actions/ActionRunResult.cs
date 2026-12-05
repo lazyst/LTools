@@ -10,7 +10,7 @@ public sealed class ActionRunResult
 
     public string? Error { get; private init; }
 
-    /// <summary>失败发生在哪一行（<c>第 3 行 › 否则 › 第 1 行</c>）；不是步骤失败时为 null。</summary>
+    /// <summary>失败发生在哪一步（<c>#3 · 否则 › 第 1 个</c>）；不是步骤失败时为 null。</summary>
     public string? FailedStepLabel { get; private init; }
 
     /// <summary>失败的性质（P5）：提示文案用；成功 / 停止时为 <see cref="ActionErrorKind.unknown"/>。</summary>

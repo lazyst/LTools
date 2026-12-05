@@ -15,15 +15,22 @@ internal sealed class ActionRunState
     private int _finished;
     private readonly ManualResetEventSlim _finishedSignal = new(false);
 
+    private readonly IReadOnlyDictionary<string, StepPosition> _positions;
+
     public ActionRunState(ActionRunOptions options, ActionProgram program)
     {
         _options = options;
         Program = program;
+        _positions = options.StepPositions ?? StepLocator.Positions(program.Steps);
         _deadline = DateTime.UtcNow + options.MaxDuration;
     }
 
     /// <summary>本次运行的动作（子动作解析用）。</summary>
     public ActionProgram Program { get; }
+
+    /// <summary>按路径查这一步的位置（轨迹 / 日志里的 <c>#5 · 满足时 › 第 1 个</c>）。</summary>
+    public bool TryGetPosition(string path, out StepPosition position) =>
+        _positions.TryGetValue(path, out position!);
 
     public ActionRunOptions Options => _options;
 
@@ -174,7 +181,7 @@ internal sealed class ActionRunState
 
     public ActionErrorKind LastErrorKind { get; private set; } = ActionErrorKind.unknown;
 
-    /// <summary>最近一次失败所在的步骤位置（<c>第 3 行</c>），由 <see cref="ActionEngine"/> 写入。</summary>
+    /// <summary>最近一次失败所在的步骤位置（<c>#3 · 否则 › 第 1 个</c>），由 <see cref="ActionEngine"/> 写入。</summary>
     public string? FailedStepLabel { get; set; }
 
     /// <summary>「从选中行开始」：还没走到起点时返回 true（跳过这一步）。只认第一个命中的路径。</summary>

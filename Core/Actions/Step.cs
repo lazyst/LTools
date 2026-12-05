@@ -230,11 +230,14 @@ public sealed class Step
         return this;
     }
 
-    /// <summary>递归枚举所有子步骤（含自身）。</summary>
+    /// <summary>
+    /// 递归枚举所有子步骤（含自身）。顺序固定为 Then → Elif → Else → Body，
+    /// 与 <see cref="StepLocator"/> / 编辑器列表一致；改这里先看定位器。
+    /// </summary>
     public IEnumerable<Step> SelfAndDescendants()
     {
         yield return this;
-        foreach (var child in Body.Concat(Then).Concat(Else).Concat(Elif.SelectMany(b => b.Steps)))
+        foreach (var child in Then.Concat(Elif.SelectMany(b => b.Steps)).Concat(Else).Concat(Body))
             foreach (var step in child.SelfAndDescendants())
                 yield return step;
     }

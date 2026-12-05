@@ -57,10 +57,10 @@ internal sealed class RunRecord
 
     public long ElapsedMs { get; set; }
 
-    /// <summary>执行到第几步（与轨迹条数不同：循环只算一轮）。</summary>
+    /// <summary>实际执行了多少步（循环每轮都算；与轨迹条数不同）。</summary>
     public int Steps { get; set; }
 
-    /// <summary>失败位置的人话标签（<c>第 3 行 › 否则 › 第 1 行</c>）。</summary>
+    /// <summary>失败位置的人话标签（<c>#3 · 否则 › 第 1 个</c>；与轨迹一致）。</summary>
     public string Step { get; set; } = "";
 
     /// <summary>失败那一步的路径（<c>/steps/2/then/0</c>）。</summary>
@@ -83,7 +83,7 @@ public sealed class FailureGroup
     public string Unit { get; init; } = "";
     public int Count { get; init; }
 
-    /// <summary>给人看的一行：<c>「截图并识字」第 3 行「文字点击」</c>。</summary>
+    /// <summary>给人看的一行：<c>「截图并识字」#3 · 满足时 › 第 1 个「文字点击」</c>。</summary>
     public string Describe => Step.Length == 0
         ? $"「{Action}」（没走到步骤就失败）"
         : $"「{Action}」{Step}" + (Unit.Length == 0 ? "" : $"「{Unit}」");

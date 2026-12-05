@@ -150,7 +150,10 @@ public sealed class ActionEngine
             Depth = caller.Depth,
             ResourceRoot = caller.ResourceRoot,
         };
-        RunSteps(new[] { step }, proxy, $"{caller.Path}/unit", $"{caller.Label} › 脚本单元");
+        RunSteps(new[] { step }, proxy, $"{caller.Path}/unit",
+            caller.State.TryGetPosition(caller.Path, out _)
+                ? "脚本单元"
+                : $"{caller.Label} › 脚本单元");
 
         var result = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase);
         foreach (OutputSpec output in unit.Spec.Outputs)
@@ -168,7 +171,9 @@ public sealed class ActionEngine
         RunSteps(steps, parent, parent.Path, parent.Label);
 
     /// <param name="pathPrefix">父级步骤路径（<c>/steps/2/then</c>）；顶层为空串。</param>
-    /// <param name="labelPrefix">父级人类可读位置（<c>第 3 行 › 否则</c>）；顶层为空串。</param>
+    /// <param name="labelPrefix">
+    /// 子动作 / 脚本单元的显示前缀（<c>子动作「X」 › 满足时</c>）；主程序里的分支步骤位置由路径查出来。
+    /// </param>
     internal void RunSteps(IReadOnlyList<Step> steps, StepContext parent, string pathPrefix, string labelPrefix)
     {
         for (int i = 0; i < steps.Count; i++)
@@ -180,7 +185,9 @@ public sealed class ActionEngine
             if (parent.State.ShouldStopBefore(path)) throw new StopSignal();
             if (parent.State.ShouldSkip(path)) continue;
 
-            string label = labelPrefix.Length == 0 ? $"第 {i + 1} 行" : $"{labelPrefix} › 第 {i + 1} 行";
+            string label = parent.State.TryGetPosition(path, out StepPosition position)
+                ? position.Display
+                : UnnumberedLabel(labelPrefix, i);
 
             parent.State.EnterStep();
             var unit = _registry.Get(step.Unit);
@@ -282,7 +289,7 @@ public sealed class ActionEngine
                         Trace(parent, step, unit.Spec, path, label, ctx, args, StepTraceStatus.failed,
                             started, ex.Message, attempt, maxAttempts);
 
-                        // 内层步骤已经带了「第几行」前缀（例如循环体里那一步），外层别再套一层。
+                        // 内层步骤已经带好了步骤位置（例如循环体里那一步），外层别再套一层。
                         if (ex is StepFailureException) throw;
 
                         throw new StepFailureException(
@@ -304,6 +311,23 @@ public sealed class ActionEngine
             if (step.DelayMs > 0 && !parent.State.Wait(step.DelayMs))
                 throw new ActionAbortedException("已停止", userCancelled: true);
         }
+    }
+
+    /// <summary>
+    /// 子动作 / 脚本单元里的步骤没有编辑器行：写 <c>#— · 子动作「X」 › 第 1 个</c>，不假造步号。
+    /// 前缀里如果已经带了上一层的 <c>#N · </c> / <c>#— · </c>，只留它后面的链。
+    /// </summary>
+    private static string UnnumberedLabel(string labelPrefix, int index)
+    {
+        string chain = labelPrefix;
+        if (chain.StartsWith("#", StringComparison.Ordinal))
+        {
+            int dot = chain.IndexOf(" · ", StringComparison.Ordinal);
+            chain = dot < 0 ? "" : chain[(dot + 3)..];
+        }
+
+        string at = chain.Length == 0 ? $"第 {index + 1} 个" : $"{chain} › 第 {index + 1} 个";
+        return $"#— · {at}";
     }
 
     /// <summary>
@@ -496,7 +520,12 @@ public sealed class ActionEngine
             var ctx = new StepContext(this, caller.State, scope, new Step { Unit = "<subaction>" })
             {
                 Path = $"{caller.Path}/sub/{id}",
-                Label = caller.Label.Length == 0 ? $"子动作「{label}」" : $"{caller.Label} › 子动作「{label}」",
+                // 主程序里的调用不带调用方的 #N：子动作没有编辑器行，位置只写它自己的名字。
+                Label = caller.State.TryGetPosition(caller.Path, out _)
+                    ? $"子动作「{label}」"
+                    : caller.Label.Length == 0
+                        ? $"子动作「{label}」"
+                        : $"{caller.Label} › 子动作「{label}」",
                 Depth = caller.Depth + 1,
                 ResourceRoot = resourceRoot,
             };

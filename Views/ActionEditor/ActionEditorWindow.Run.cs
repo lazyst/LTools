@@ -208,13 +208,16 @@ public partial class ActionEditorWindow
             }
         }
 
-        // 顶层选择按原下标补齐（未选中的顶层步骤变成跳过），这样轨迹里的「第 N 行」仍是编辑器里的行号；
-        // 选中里含分支步骤时没法补，压紧成临时动作（行号以这次运行为准）。
+        // 顶层选择按原下标补齐（未选中的顶层步骤变成跳过），路径与步号都不变；
+        // 选中里含分支步骤时没法补，压紧成临时动作——临时路径再映射回原步号，轨迹里的 #N 仍对得上编辑器。
         bool topLevelOnly = selection?.All(r => ReferenceEquals(r.Owner, _program.Steps)) == true;
         ActionProgram? program = BuildRunProgram(selection, topLevelOnly, inputs);
         if (program == null) return;
 
-        PrepareTraceTargets(selection == null || topLevelOnly ? null : SourcePaths(selection!));
+        List<string>? remap = selection == null || topLevelOnly ? null : SourcePaths(selection!);
+        PrepareTraceTargets(remap);
+        IReadOnlyDictionary<string, StepPosition>? positions =
+            remap == null ? null : RemapPositions(remap);
 
         _traceRowsByPath.Clear();
         _traceRows.Clear();
@@ -226,14 +229,13 @@ public partial class ActionEditorWindow
         SetStatus(scope switch
         {
             RunScope.FromRow => "试运行（从此行）",
-            RunScope.Selection => topLevelOnly
-                ? $"试运行（选中 {selection!.Count} 步）"
-                : $"试运行（选中 {selection!.Count} 步 · 按临时动作编号）",
+            RunScope.Selection => $"试运行（选中 {selection!.Count} 步）",
             _ => "试运行中",
         }, hint: true);
 
         if (!ProgramRunner.TryRunProgram(name, program, startPath, OnTrace, OnRunCompleted, out string? runError,
-                ResourceRoot, source: RunSource.Editor, slowStep: OnSlowStep, allowReturn: _isSubAction))
+                ResourceRoot, source: RunSource.Editor, slowStep: OnSlowStep, allowReturn: _isSubAction,
+                stepPositions: positions))
         {
             SetStatus(runError ?? "已有动作正在运行，先等它结束或按停止", hint: false);
             return;
@@ -260,6 +262,31 @@ public partial class ActionEditorWindow
         var pathOf = new Dictionary<Step, string>();
         foreach (var (path, step) in paths) pathOf[step] = path;
         return rows.Select(r => pathOf[r.Step!]).ToList();
+    }
+
+    /// <summary>
+    /// 压紧临时动作的 <c>/steps/i</c> 路径 → 源程序里的位置（扁平步号 + 层级链）。
+    /// 引擎按这份表生成轨迹标签，所以「只运行选中」的 <c>#5</c> 仍是编辑器里的第 5 步。
+    /// </summary>
+    private IReadOnlyDictionary<string, StepPosition> RemapPositions(IReadOnlyList<string> sources)
+    {
+        IReadOnlyDictionary<string, StepPosition> original = StepLocator.Positions(_program.Steps);
+        var map = new Dictionary<string, StepPosition>(StringComparer.Ordinal);
+
+        for (int i = 0; i < sources.Count; i++)
+        {
+            string source = sources[i];
+            string tempRoot = $"/steps/{i}";
+            foreach (var pair in original)
+            {
+                string path = pair.Key;
+                if (!path.Equals(source, StringComparison.Ordinal)
+                    && !path.StartsWith(source + "/", StringComparison.Ordinal)) continue;
+                map[tempRoot + path[source.Length..]] = pair.Value;
+            }
+        }
+
+        return map;
     }
 
     /// <summary>
@@ -456,13 +483,13 @@ public partial class ActionEditorWindow
 
             if (result.Stopped)
             {
-                SetStatus($"已停止 · 共 {result.Steps} 步", hint: true);
+                SetStatus($"已停止 · 执行 {result.Steps} 步（含循环）", hint: true);
                 return;
             }
 
             if (result.Completed)
             {
-                SetStatus($"完成 · {result.Steps} 步 · {result.Elapsed.TotalMilliseconds:0} ms", hint: true);
+                SetStatus($"完成 · 执行 {result.Steps} 步（含循环）· {result.Elapsed.TotalMilliseconds:0} ms", hint: true);
                 return;
             }
 
@@ -548,7 +575,7 @@ public partial class ActionEditorWindow
         Dispatcher.BeginInvoke(() =>
         {
             if (_running)
-                SetStatus($"{info.Label}「{info.UnitName}」已运行 {seconds} 秒（仍在执行）", hint: false);
+                SetStatus($"{StepLabel.Prose(info.Label)}「{info.UnitName}」已运行 {seconds} 秒（仍在执行）", hint: false);
         });
     }
 

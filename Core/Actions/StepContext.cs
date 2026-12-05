@@ -32,7 +32,7 @@ public sealed class StepContext
     /// <summary>步骤路径（<c>/steps/2/then/0</c>）：运行轨迹与编辑器定位用，与运行时步数无关。</summary>
     public string Path { get; internal set; } = "";
 
-    /// <summary>给人看的步骤位置（<c>第 3 行 › 否则 › 第 1 行</c>）。</summary>
+    /// <summary>给人看的步骤位置（<c>#3 · 否则 › 第 1 个</c>；子动作里是 <c>#— · …</c>）。</summary>
     public string Label { get; internal set; } = "";
 
     /// <summary>步骤嵌套深度（顶层为 1）。</summary>
@@ -66,7 +66,7 @@ public sealed class StepContext
     /// <summary>本次运行最近一次被「失败继续」吞掉的错误文本。</summary>
     public string LastError => State.LastError;
 
-    /// <summary>最近一次被吞掉的错误发生在哪一行（<c>第 3 行</c>）；没有错误时为空。</summary>
+    /// <summary>最近一次被吞掉的错误发生在哪一步（<c>#3 · 否则 › 第 1 个</c>）；没有错误时为空。</summary>
     public string LastErrorStep => State.LastErrorLabel;
 
     /// <summary>最近一次被吞掉的错误是哪个动作单元（名字）。</summary>

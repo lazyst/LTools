@@ -62,7 +62,7 @@ internal static class AutomationRunner
         Action<StepTrace>? trace, Action<ActionRunResult>? completed, string? resourceRoot = null,
         RunSource source = RunSource.Manual, Action<SlowStepInfo>? slowStep = null,
         IReadOnlyDictionary<string, Value>? initialVariables = null, string? stopBeforePath = null,
-        bool allowReturn = false)
+        bool allowReturn = false, IReadOnlyDictionary<string, StepPosition>? stepPositions = null)
     {
         var job = new RunJob
         {
@@ -77,6 +77,7 @@ internal static class AutomationRunner
             SlowStep = slowStep,
             InitialVariables = initialVariables,
             AllowReturn = allowReturn,
+            StepPositions = stepPositions,
             Notify = false,
             NoticeOverride = RunNoticeMode.always,
         };
@@ -216,6 +217,7 @@ internal static class AutomationRunner
                     InitialVariables = values,
                     StopBeforePath = job.StopBeforePath,
                     AllowReturn = job.AllowReturn,
+                    StepPositions = job.StepPositions,
                     Source = job.Source,
                     Resident = job.Resident,
                     AllowResident = job.AllowResident,
@@ -252,6 +254,7 @@ internal static class AutomationRunner
                 InitialVariables = job.InitialVariables,
                 StopBeforePath = job.StopBeforePath,
                 AllowReturn = job.AllowReturn,
+                StepPositions = job.StepPositions,
                 // 「截图」步骤只有从编辑器试运行时才收起 LTools 自己的窗口（编辑器正挡着要截的地方）；
                 // 面板 / 快捷键 / 悬浮 / 触发发起的运行一律不动它们，用户可能正想把自己的窗口截进去。
                 HideOwnWindows = job.Source is RunSource.Editor or RunSource.SubAction,
@@ -291,20 +294,20 @@ internal static class AutomationRunner
             SendDone(result);
 
             if (result.Stopped)
-                AppLog.Info("Flow", $"已停止「{session.Label}」· {result.Steps} 步");
+                AppLog.Info("Flow", $"已停止「{session.Label}」· 执行 {result.Steps} 步（含循环）");
             else if (!result.Completed)
                 // 失败用 Error：级别选「仅错误」的用户也得能看到动作失败，别让它只出现在 Warn 里。
-                AppLog.Error("Flow", $"中止「{session.Label}」：{result.Error} · {result.Steps} 步");
+                AppLog.Error("Flow", $"中止「{session.Label}」：{result.Error} · 执行 {result.Steps} 步（含循环）");
             else
                 AppLog.Info("Flow",
-                    $"完成「{session.Label}」· {result.Steps} 步 · {Environment.TickCount64 - started} ms");
+                    $"完成「{session.Label}」· 执行 {result.Steps} 步（含循环）· {Environment.TickCount64 - started} ms");
         }
         catch (FlowAbortException ex)
         {
             if (ex.UserCancelled)
-                AppLog.Info("Flow", $"已停止「{session.Label}」· {steps} 步");
+                AppLog.Info("Flow", $"已停止「{session.Label}」· 执行 {steps} 步（含循环）");
             else
-                AppLog.Error("Flow", $"中止「{session.Label}」：{ex.Message} · {steps} 步");
+                AppLog.Error("Flow", $"中止「{session.Label}」：{ex.Message} · 执行 {steps} 步（含循环）");
 
             result ??= ActionRunResult.Failure(new Dictionary<string, Value>(), steps,
                 TimeSpan.FromMilliseconds(Environment.TickCount64 - started),
@@ -313,8 +316,8 @@ internal static class AutomationRunner
         catch (Exception ex)
         {
             fatal = ex.Message;
-            AppLog.Error("Flow", $"失败「{session.Label}」第 {steps} 步", ex);
-            CrashLog.Write($"Flow[{session.Label}] 第{steps}步", ex);
+            AppLog.Error("Flow", $"失败「{session.Label}」已执行 {steps} 步", ex);
+            CrashLog.Write($"Flow[{session.Label}] 已执行{steps}步", ex);
 
             // 引擎之外抛的异常（启动失败、回调崩了）也留一份报告，内容只有错误与环境。
             result ??= ActionRunResult.Failure(new Dictionary<string, Value>(), steps,
@@ -453,14 +456,14 @@ internal static class AutomationRunner
 
         if (result.Stopped)
         {
-            ToastService.Show($"「{name}」· {result.Steps} 步", "已停止", 2000, ToastKind.info,
+            ToastService.Show($"「{name}」· 执行 {result.Steps} 步（含循环）", "已停止", 2000, ToastKind.info,
                 key, position: position);
             return;
         }
 
         if (!result.Completed)
         {
-            // 标题已经带了「第 1 行」，正文里再重复一遍只会显得啰嗦。
+            // 标题已经带了步骤位置，正文里再重复一遍只会显得啰嗦。
             string body = result.Error ?? "执行失败";
             if (result.FailedStepLabel is { Length: > 0 } failedAt
                 && body.StartsWith(failedAt, StringComparison.Ordinal))
@@ -476,7 +479,7 @@ internal static class AutomationRunner
             }
 
             string title = result.FailedStepLabel is { Length: > 0 } label
-                ? $"动作失败 · {label}"
+                ? $"动作失败 · {StepLabel.Prose(label)}"
                 : "动作失败";
 
             ToastService.Show(body, $"{title}（{name}）",
@@ -488,13 +491,13 @@ internal static class AutomationRunner
         if (mode == RunNoticeMode.always)
         {
             ToastService.Show(
-                $"「{name}」· {result.Steps} 步 · {result.Elapsed.TotalMilliseconds:0} ms",
+                $"「{name}」· 执行 {result.Steps} 步（含循环）· {result.Elapsed.TotalMilliseconds:0} ms",
                 trial ? "试运行完成" : "运行成功", 2500, ToastKind.success, key, position: position);
         }
     }
 
     /// <summary>
-    /// 一步跑得太久（默认 30 秒）：写一条警告日志、把运行指示器改成「第 N 行已运行 X 秒」，
+    /// 一步跑得太久（默认 30 秒）：写一条警告日志、把运行指示器改成「第 N 步已运行 X 秒」，
     /// 真实运行再给一条 8 秒的提示；编辑器试运行把文案交给状态行。**不杀线程**。
     /// </summary>
     private static void ReportSlowStep(ActionRunSession session, SlowStepInfo info, bool notify,
@@ -506,12 +509,12 @@ internal static class AutomationRunner
         int seconds = Math.Max(1, (int)Math.Round(info.Elapsed.TotalSeconds));
 
         AppLog.Warn("Flow",
-            $"「{session.Label}」{info.Label}「{info.UnitName}」已运行 {seconds} 秒，仍在执行（没有可打断的等待点）");
+            $"「{session.Label}」{StepLabel.Prose(info.Label)}「{info.UnitName}」已运行 {seconds} 秒，仍在执行（没有可打断的等待点）");
 
         try
         {
             RecordingIndicatorWindow.ShowAutomation(
-                $"自动化中 · {info.Label} 已运行 {seconds} 秒 · {MacroSettings.PlaybackStopHotkeyDisplay} 停止");
+                $"自动化中 · {StepLabel.Prose(info.Label)} 已运行 {seconds} 秒 · {MacroSettings.PlaybackStopHotkeyDisplay} 停止");
         }
         catch (Exception ex)
         {
@@ -524,7 +527,7 @@ internal static class AutomationRunner
         if (!notify) return;
 
         ToastService.Show(
-            $"{info.Label}「{info.UnitName}」已运行 {seconds} 秒，仍在这一步里。",
+            $"{StepLabel.Prose(info.Label)}「{info.UnitName}」已运行 {seconds} 秒，仍在这一步里。",
             "动作有点慢", 8000, ToastKind.warning, key: "slow:" + session.RunId,
             onClick: OpenLogsFolder, actionText: "查看日志");
     }

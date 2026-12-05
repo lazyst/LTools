@@ -721,6 +721,14 @@ internal static class Program
         Check(child?.Depth == 1, $"子步骤缩进在标记下面（实际深度 {child?.Depth}）");
         Check(rows.Any(r => r.IsMarker && r.MarkerText == "结束如果"), "链尾还有「结束如果」");
 
+        // 左侧步号 = 全动作扁平号（标记行不占号）：如果 1 / 满足时 2 / 否则如果 3 / 否则 4。
+        Check(rows[0].Number == "1", $"「如果」是第 1 步（实际 {rows[0].Number}）");
+        Check(rows[1].Number == "2", $"满足时里的步骤是第 2 步（实际 {rows[1].Number}）");
+        Check(child?.Number == "3", $"否则如果里的步骤是第 3 步（实际 {child?.Number}）");
+        StepRow? elseChild = rows.FirstOrDefault(r =>
+            r.Step != null && r.Step.In.TryGetValue("value", out StepArg? v) && v.Literal.AsText() == "C");
+        Check(elseChild?.Number == "4", $"否则里的步骤是第 4 步（实际 {elseChild?.Number}）");
+
         Check(rows[0].CanAddElif && rows[0].AddElifVisibility == Visibility.Visible,
             "「如果」行有行内「＋」入口（不用记右键菜单）");
         Check(!rows[1].CanAddElif && rows[1].AddElifVisibility == Visibility.Collapsed,

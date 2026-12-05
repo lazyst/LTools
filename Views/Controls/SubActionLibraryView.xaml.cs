@@ -301,15 +301,20 @@ public partial class SubActionLibraryView : UserControl
 
     private static string DescribeResult(SubActionRow row, ActionRunResult result)
     {
-        if (result.Stopped) return $"已停止 · 共 {result.Steps} 步";
+        if (result.Stopped) return $"已停止 · 执行 {result.Steps} 步（含循环）";
 
         if (!result.Completed)
         {
-            string where = string.IsNullOrEmpty(result.FailedStepLabel) ? "" : result.FailedStepLabel + "\n";
+            string where = string.IsNullOrEmpty(result.FailedStepLabel)
+                ? ""
+                : StepLabel.Prose(result.FailedStepLabel) + "\n";
             return where + (result.Error ?? "执行失败");
         }
 
-        var lines = new List<string> { $"完成 · {result.Steps} 步 · {result.Elapsed.TotalMilliseconds:0} ms" };
+        var lines = new List<string>
+        {
+            $"完成 · 执行 {result.Steps} 步（含循环）· {result.Elapsed.TotalMilliseconds:0} ms",
+        };
         var outputs = row.Def.Variables.Where(v => v.Direction == VariableDirection.output).ToList();
 
         if (outputs.Count == 0)

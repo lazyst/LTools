@@ -40,8 +40,9 @@ public partial class ActionEditorWindow
         try
         {
             _rows.Clear();
-            _number = 0;
-            Walk(_program.Steps, 0);
+            // 行号与引擎 / 轨迹共用 StepLocator：折叠、禁用都不影响号，子步骤顺序只有一套。
+            IReadOnlyDictionary<Step, int> numbers = StepLocator.Numbers(_program.Steps);
+            Walk(_program.Steps, 0, numbers);
         }
         finally
         {
@@ -72,32 +73,28 @@ public partial class ActionEditorWindow
         UpdateMacroPanel();
     }
 
-    private void Walk(List<Step> list, int depth)
+    private void Walk(List<Step> list, int depth, IReadOnlyDictionary<Step, int> numbers)
     {
         for (int i = 0; i < list.Count; i++)
         {
             Step step = list[i];
-            _number++;
 
             BodyKind body = SpecOf(step)?.Body ?? BodyKind.none;
             bool hasChildren = body != BodyKind.none
                 && step.Body.Count + step.Then.Count + step.Else.Count + step.Elif.Count > 0;
             bool collapsed = hasChildren && _collapsed.Contains(step);
 
-            _rows.Add(MakeRow(step, list, i, depth, hasChildren, collapsed));
+            _rows.Add(MakeRow(step, list, i, depth,
+                numbers.TryGetValue(step, out int number) ? number : 0, hasChildren, collapsed));
 
             if (body == BodyKind.none) continue;
 
-            if (collapsed)
-            {
-                // 折叠的块不占行，但步号要照旧连续（后面的「第 N 步」不能因为折叠就变）。
-                _number += DescendantCount(step);
-                continue;
-            }
+            // 折叠的块不占行，但步号由定位器算好，后面的号不会因为折叠而变化。
+            if (collapsed) continue;
 
             if (body == BodyKind.thenElse)
             {
-                AddBranch(step.Then, depth + 1, "真分支为空 · 选中这一行后从左侧添加");
+                AddBranch(step.Then, depth + 1, "真分支为空 · 选中这一行后从左侧添加", numbers);
                 for (int b = 0; b < step.Elif.Count; b++)
                 {
                     Branch branch = step.Elif[b];
@@ -106,28 +103,29 @@ public partial class ActionEditorWindow
                     _rows.Add(MarkerRow(
                         condition.Length == 0 ? $"否则如果 {b + 1}（未设置条件）" : $"否则如果 {condition}",
                         depth, branch.Steps, 0, branch, step));
-                    AddBranch(branch.Steps, depth + 1, "这一支为空 · 选中这一行后从左侧添加");
+                    AddBranch(branch.Steps, depth + 1, "这一支为空 · 选中这一行后从左侧添加", numbers);
                 }
                 _rows.Add(MarkerRow("否则", depth, step.Else, 0));
-                AddBranch(step.Else, depth + 1, "假分支为空 · 选中这一行后从左侧添加");
+                AddBranch(step.Else, depth + 1, "假分支为空 · 选中这一行后从左侧添加", numbers);
                 _rows.Add(MarkerRow("结束如果", depth, list, i + 1));
             }
             else if (body == BodyKind.body)
             {
-                AddBranch(step.Body, depth + 1, "循环体为空 · 选中这一行后从左侧添加");
+                AddBranch(step.Body, depth + 1, "循环体为空 · 选中这一行后从左侧添加", numbers);
                 _rows.Add(MarkerRow("结束循环", depth, list, i + 1));
             }
         }
     }
 
-    /// <summary>一个块里一共有多少个子步骤（用来给折叠块跳过步号）。</summary>
+    /// <summary>一个块里一共有多少个子步骤（折叠摘要「已折叠 N 步」用；步号由定位器算）。</summary>
     private static int DescendantCount(Step step) =>
         step.Then.Sum(s => 1 + DescendantCount(s))
         + step.Else.Sum(s => 1 + DescendantCount(s))
         + step.Elif.Sum(b => b.Steps.Sum(s => 1 + DescendantCount(s)))
         + step.Body.Sum(s => 1 + DescendantCount(s));
 
-    private void AddBranch(List<Step> branch, int depth, string emptyHint)
+    private void AddBranch(List<Step> branch, int depth, string emptyHint,
+        IReadOnlyDictionary<Step, int> numbers)
     {
         if (branch.Count == 0)
             _rows.Add(new StepRow
@@ -140,10 +138,10 @@ public partial class ActionEditorWindow
                 MarkerText = emptyHint,
             });
         else
-            Walk(branch, depth);
+            Walk(branch, depth, numbers);
     }
 
-    private StepRow MakeRow(Step step, List<Step> owner, int index, int depth,
+    private StepRow MakeRow(Step step, List<Step> owner, int index, int depth, int number,
         bool hasChildren = false, bool collapsed = false)
     {
         UnitSpec? spec = SpecOf(step);
@@ -164,7 +162,7 @@ public partial class ActionEditorWindow
             Owner = owner,
             Index = index,
             Depth = depth,
-            Number = _number.ToString(CultureInfo.InvariantCulture),
+            Number = number > 0 ? number.ToString(CultureInfo.InvariantCulture) : "",
             Glyph = IconCatalog.GetGlyph(spec?.Icon),
             Title = title,
             Summary = summary,

@@ -33,7 +33,8 @@ internal static class ProgramRunBridge
     /// <summary>把这次试运行交给执行器；<c>false</c> 时 <paramref name="error"/> 是可显示的原因。</summary>
     public static bool TryStart(string name, ActionProgram program, string? startPath,
         Action<StepTrace>? trace, Action<ActionRunResult>? completed, string? resourceRoot,
-        RunSource source, Action<SlowStepInfo>? slowStep, bool allowReturn, out string? error)
+        RunSource source, Action<SlowStepInfo>? slowStep, bool allowReturn,
+        IReadOnlyDictionary<string, StepPosition>? stepPositions, out string? error)
     {
         error = null;
         LinkServer? link = _link;
@@ -53,7 +54,10 @@ internal static class ProgramRunBridge
         {
             LinkMessage reply = link.RequestAsync(RunMethods.Program,
                     new RunProgramRequest(token, name, program, startPath, resourceRoot, source.ToString(),
-                        allowReturn),
+                        allowReturn,
+                        stepPositions == null
+                            ? null
+                            : new Dictionary<string, StepPosition>(stepPositions)),
                     timeoutMs: StartTimeoutMs)
                 .GetAwaiter().GetResult();
 

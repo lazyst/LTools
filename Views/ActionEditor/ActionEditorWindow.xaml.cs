@@ -53,7 +53,6 @@ public partial class ActionEditorWindow : Window
     private readonly ObservableCollection<StepRow> _rows = new();
     private readonly List<VariableRowUi> _variables = new();
     private readonly DragVisuals _dragGhost;
-    private int _number;
 
     /// <summary>右栏（变量页）宽度：抽屉收起时回到这个值。动作与子动作都有「方向」列，统一 360。</summary>
     private const double VariablesColumnWidth = 360;

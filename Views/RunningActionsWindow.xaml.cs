@@ -137,7 +137,7 @@ public partial class RunningActionsWindow : Window
             bool stopping = run.StopRequested || run.Cts.IsCancellationRequested;
             string step = stopping
                 ? "正在停止"
-                : run.Step > 0 ? $"第 {run.Step} 步" : "准备中";
+                : run.Step > 0 ? $"已执行 {run.Step} 步" : "准备中";
 
             if (existing.TryGetValue(run.RunId, out Row? row))
             {

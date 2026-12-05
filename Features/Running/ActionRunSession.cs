@@ -22,6 +22,12 @@ internal sealed class RunJob
     public IReadOnlyDictionary<string, Value>? InitialVariables { get; init; }
     public string? StopBeforePath { get; init; }
 
+    /// <summary>
+    /// 步骤路径 → 位置（编辑器「只运行选中」压紧临时动作时，把临时路径映射回原步号）。
+    /// 空 = 引擎按程序现算。
+    /// </summary>
+    public IReadOnlyDictionary<string, StepPosition>? StepPositions { get; init; }
+
     /// <summary>子动作试跑：顶层 flow.return 算正常结束。</summary>
     public bool AllowReturn { get; init; }
     public RunSource Source { get; init; } = RunSource.Manual;

@@ -494,8 +494,14 @@ internal static class LinkSuite
         program.Steps.Add(new Step { Unit = "flow.set" });
 
         RunProgramRequest? programReq = RoundTrip(LinkMessage.Request(44, RunMethods.Program,
-                new RunProgramRequest("t1", "试运行冒烟", program, null, null, "Editor")))
+                new RunProgramRequest("t1", "试运行冒烟", program, null, null, "Editor",
+                    StepPositions: new Dictionary<string, StepPosition>
+                    {
+                        ["/steps/0"] = new(5, "满足时 › 第 1 个"),
+                    })))
             .Read<RunProgramRequest>();
+        Check.Equal("#5 · 满足时 › 第 1 个", programReq?.StepPositions?["/steps/0"].Display,
+            "试运行请求往返（临时路径 → 原步号）");
         Check.Equal("t1", programReq?.Token, "试运行请求往返（token）");
         Check.Equal(3, programReq?.Program.Variables.Count ?? -1, "试运行请求往返（变量不丢）");
         Check.Equal("你好", programReq?.Program.Variables[0].Default?.AsText(), "试运行请求往返（文本默认值）");
@@ -505,7 +511,7 @@ internal static class LinkSuite
 
         var batch = new TraceBatchEvent("t1", new List<TraceEntryDto>
         {
-            new("/steps/0", "第 1 行", 0, "flow.set", "设置变量", "ok", 12, null,
+            new("/steps/0", "#1", 0, "flow.set", "设置变量", "ok", 12, null,
                 new Dictionary<string, Value> { ["a"] = Value.FromText("甲") },
                 new Dictionary<string, Value> { ["b"] = Value.FromNumber(7) }, 1, 1),
         });
@@ -518,10 +524,10 @@ internal static class LinkSuite
 
         RunDoneEvent? doneBack = RoundTrip(LinkMessage.Response(
                 LinkMessage.Request(46, RunMethods.EventDone),
-                new RunDoneEvent("t1", new RunResultDto(false, false, "第 1 行失败", "第 1 行", "notFound", 3, 99,
+                new RunDoneEvent("t1", new RunResultDto(false, false, "#1 失败", "#1", "notFound", 3, 99,
                     new Dictionary<string, Value> { ["x"] = Value.FromText("y") }))))
             .Read<RunDoneEvent>();
-        Check.True(doneBack?.Result is { Steps: 3 } && doneBack.Result.FailedStepLabel == "第 1 行",
+        Check.True(doneBack?.Result is { Steps: 3 } && doneBack.Result.FailedStepLabel == "#1",
             "试运行结果往返（失败位置 / 步数）");
         Check.Equal("y", doneBack?.Result.Variables["x"].AsText(), "试运行结果往返（变量）");
 

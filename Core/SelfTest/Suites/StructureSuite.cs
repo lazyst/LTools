@@ -16,6 +16,7 @@ internal static class StructureSuite
         cases.Add(new("structure", "条件：右值只给二元比较", ConditionRight));
         cases.Add(new("structure", "子步骤：声明之外的子列表", BodyRules));
         cases.Add(new("structure", "子步骤：位置与首条问题", BodyFirstProblem));
+        cases.Add(new("structure", "步骤位置：扁平步号 + 分支链", LocatorPositions));
         cases.Add(new("structure", "子步骤：步骤文本解析拒绝", BodyStepText));
         cases.Add(new("structure", "子步骤：校验器报 error", BodyValidator));
         cases.Add(new("structure", "子步骤：引擎不静默忽略", BodyEngine));
@@ -155,6 +156,48 @@ internal static class StructureSuite
         Check.True(StepBody.Problem(unknown) == null, "未知单元不判子步骤");
     }
 
+    /// <summary>唯一遍历：顺序 Then → Elif → Else → Body，禁用 / 折叠不影响号。</summary>
+    private static void LocatorPositions()
+    {
+        var first = Step.Of("flow.delay");
+        var branch = Step.Of("flow.if");
+        branch.Then.Add(Step.Of("flow.delay"));
+        branch.Then.Add(Step.Of("flow.delay"));
+        var elif = new Branch();
+        elif.Steps.Add(Step.Of("flow.delay"));
+        branch.Elif.Add(elif);
+        branch.Else.Add(Step.Of("flow.delay"));
+        var last = Step.Of("flow.delay");
+
+        var steps = new List<Step> { first, branch, last };
+        List<StepLocation> located = StepLocator.Locate(steps);
+
+        Check.Equal(7, located.Count, "含嵌套与分支的全部步骤");
+        Check.Equal("#1", located[0].Position.Display, "顶层第一步");
+        Check.Equal("#2", located[1].Position.Display, "顶层 if");
+        Check.Equal("#3 · 满足时 › 第 1 个", located[2].Position.Display, "满足时第一支");
+        Check.Equal("#5 · 否则如果 1 › 第 1 个", located[4].Position.Display, "elif 在 else 之前");
+        Check.Equal("#6 · 否则 › 第 1 个", located[5].Position.Display, "else 在 elif 之后");
+        Check.Equal("#7", located[6].Position.Display, "分支之后的顶层步骤");
+        Check.Equal("/steps/1/elif1/0", located[4].Path, "elif 路径");
+        Check.Equal("/steps/1/else/0", located[5].Path, "else 路径");
+
+        // 禁用 / 折叠只是执行与显示层的事，不改变位置号。
+        branch.Then[1].Disabled = true;
+        List<StepLocation> again = StepLocator.Locate(steps);
+        Check.Equal("#4 · 满足时 › 第 2 个", again[3].Position.Display, "禁用步骤照样占号");
+
+        var loop = Step.Of("flow.repeat");
+        loop.Body.Add(Step.Of("flow.delay"));
+        List<StepLocation> loopLocated = StepLocator.Locate(new List<Step> { loop });
+        Check.Equal("#2 · 循环体 › 第 1 个", loopLocated[1].Position.Display, "循环体编号");
+
+        Check.Equal("第 5 步（满足时 › 第 1 个）", StepLabel.Prose("#5 · 满足时 › 第 1 个"),
+            "失败正文写「第 N 步（链）」");
+        Check.Equal("子动作「X」 › 第 1 个", StepLabel.Prose("#— · 子动作「X」 › 第 1 个"),
+            "子动作不假造步号");
+    }
+
     private static void BodyFirstProblem()
     {
         var ok = Step.Of("flow.repeat");
@@ -166,7 +209,7 @@ internal static class StructureSuite
         Check.True(StepBody.FirstProblem(new List<Step> { ok }) == null, "全是合规步骤时没有问题");
 
         string? problem = StepBody.FirstProblem(new List<Step> { ok, bad });
-        Check.Contains(problem, "第 2 行", "位置指向那条步骤");
+        Check.Contains(problem, "第 2 个", "位置指向那条步骤");
         Check.Contains(problem, "设置变量", "说明里带动作单元名");
         Check.Contains(problem, "1 步", "说明里带「有几步没地方执行」");
 
@@ -174,7 +217,7 @@ internal static class StructureSuite
         var outer = Step.Of("flow.if");
         outer.Then.Add(bad);
         string? nested = StepBody.FirstProblem(new List<Step> { outer });
-        Check.Contains(nested, "第 1 行 › 满足时 › 第 1 行", "嵌套位置带分支名");
+        Check.Contains(nested, "第 1 个 › 满足时 › 第 1 个", "嵌套位置带分支名");
     }
 
     private static void BodyStepText()
@@ -284,7 +327,7 @@ internal static class StructureSuite
         // 性质判定的唯一入口。
         Check.Equal(ActionErrorKind.notFound, ActionErrors.KindOf(ActionErrors.NotFound("x")), "普通异常");
         Check.Equal(ActionErrorKind.timeout,
-            ActionErrors.KindOf(new StepFailureException("第 1 行失败", ActionErrors.Timeout("t"))),
+            ActionErrors.KindOf(new StepFailureException("#1 失败", ActionErrors.Timeout("t"))),
             "包了一层的步骤失败要往下看内层");
         Check.Equal(ActionErrorKind.aborted,
             ActionErrors.KindOf(new ActionAbortedException("已停止", userCancelled: true)), "已停止");

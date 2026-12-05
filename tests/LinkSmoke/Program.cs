@@ -224,7 +224,7 @@ internal static class Program
                                 await channel.NotifyAsync(RunMethods.EventTrace, new TraceBatchEvent(
                                     runProgram.Token, new List<TraceEntryDto>
                                     {
-                                        new("/steps/0", "第 1 行", 0, "flow.set", "设置变量", "ok", 8, null,
+                                        new("/steps/0", "#1", 0, "flow.set", "设置变量", "ok", 8, null,
                                             new Dictionary<string, Value> { ["a"] = Value.FromText("甲") },
                                             new Dictionary<string, Value>(), 1, 1),
                                     }));

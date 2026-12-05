@@ -55,10 +55,17 @@ public sealed class ActionRunOptions
     public string? StopBeforePath { get; init; }
 
     /// <summary>
-    /// 每开始一步回调一次（步序号从 1 开始）。用于进度提示 / 运行指示器；
-    /// 在后台线程上同步调用，**不要在这里做重活**。
+    /// 每开始一步回调一次（执行计数从 1 开始，循环每轮都算）。用于进度提示 / 运行指示器；
+    /// 在后台线程上同步调用，**不要在这里做重活**。位置号见 <see cref="StepPositions"/>。
     /// </summary>
     public Action<int>? StepStarted { get; init; }
+
+    /// <summary>
+    /// 步骤路径 → 位置（扁平步号 + 层级链）。空 = 引擎按 <see cref="ActionProgram.Steps"/> 现算。
+    /// 「只运行选中」压紧成临时动作时，编辑器把临时路径映射回**原位置**后传进来，
+    /// 这样轨迹里的 <c>#5</c> 永远指编辑器里的第 5 步。
+    /// </summary>
+    public IReadOnlyDictionary<string, StepPosition>? StepPositions { get; init; }
 
     /// <summary>
     /// 全局子动作解析（id → 定义）；缺省从数据根 <c>subactions/</c> 读取。

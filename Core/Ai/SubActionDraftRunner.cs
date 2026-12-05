@@ -134,7 +134,7 @@ internal static class SubActionDraftRunner
             {
                 if (step.Disabled || !HumanSteps.IsHuman(step)) continue;
                 throw new ActionException(
-                    $"这一步需要人操作（第 {i + 1} 行 · {step.Unit}），MCP 不能真跑；写完后让用户手动验证。");
+                    $"这一步需要人操作（第 {i + 1} 步 · {step.Unit}），MCP 不能真跑；写完后让用户手动验证。");
             }
         }
     }

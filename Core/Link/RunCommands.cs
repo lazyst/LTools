@@ -28,7 +28,7 @@ internal static class RunMethods
     /// <summary>一批步骤轨迹。</summary>
     public const string EventTrace = "run.trace";
 
-    /// <summary>某一步跑太久了（编辑器状态行显示「第 N 行已运行 42 秒」）。</summary>
+    /// <summary>某一步跑太久了（编辑器状态行显示「第 N 步已运行 42 秒」）。</summary>
     public const string EventSlow = "run.slow";
 
     /// <summary>跑完了（成功 / 失败 / 被停）。</summary>
@@ -46,7 +46,9 @@ internal sealed record RunProgramRequest(
     string? StartPath,
     string? ResourceRoot,
     string Source,
-    bool AllowReturn = false);
+    bool AllowReturn = false,
+    // 「只运行选中」压紧临时动作时的 临时路径 → 原步号；空 = 执行器按程序现算。
+    Dictionary<string, StepPosition>? StepPositions = null);
 
 /// <summary><see cref="Started"/> = false 时 <see cref="Error"/> 说明原因（已有运行 / 宿主没连上）。</summary>
 internal sealed record RunProgramReply(bool Started, string? Error);

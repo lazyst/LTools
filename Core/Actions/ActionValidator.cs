@@ -12,7 +12,7 @@ internal enum IssueSeverity
 }
 
 /// <summary>
-/// 一个静态校验问题。位置用引擎现成的步骤路径与人话标签（<c>第 3 行 › 满足时 › 第 1 行</c>），
+/// 一个静态校验问题。位置用引擎现成的步骤路径与人话标签（<c>#3 · 满足时 › 第 1 个</c>），
 /// 与试运行轨迹 / 失败提示同一套规则，不再另造「第几步」。
 /// </summary>
 internal sealed record ActionIssue(

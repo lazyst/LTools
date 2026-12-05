@@ -27,6 +27,8 @@ internal static class EngineSuite
         cases.Add(new("engine", "失败继续与上一步错误", FailContinue));
         cases.Add(new("engine", "失败中止带位置", FailLabel));
         cases.Add(new("engine", "嵌套失败不重复前缀", NestedLabel));
+        cases.Add(new("engine", "嵌套失败：扁平步号 + 分支链", NestedPosition));
+        cases.Add(new("engine", "临时路径映射回原步号", RemappedPositions));
         cases.Add(new("engine", "步数预算", StepBudget));
         cases.Add(new("engine", "循环轮次预算", LoopBudget));
         cases.Add(new("engine", "常驻：跳过时间 / 步数 / 轮次预算", UnlimitedBudgets));
@@ -343,8 +345,8 @@ internal static class EngineSuite
             Step.Of("test.fail").WithText("message", "boom")));
 
         Check.False(result.Ok, "失败应中止");
-        Check.Equal("第 2 行", result.FailedStepLabel, "失败位置应是第 2 行");
-        Check.Contains(result.Error, "第 2 行「失败测试」失败：boom");
+        Check.Equal("#2", result.FailedStepLabel, "失败位置应是第 2 步");
+        Check.Contains(result.Error, "#2「失败测试」失败：boom");
     }
 
     private static void NestedLabel()
@@ -356,8 +358,40 @@ internal static class EngineSuite
         ActionRunResult result = Run(Program(variables, loop));
 
         Check.False(result.Ok, "失败应中止");
-        Check.Contains(result.Error, "循环体 › 第 1 行");
+        Check.Contains(result.Error, "循环体 › 第 1 个");
         Check.Equal(2, result.Error!.Split("失败：").Length, "失败前缀只能出现一次（内层已经带好位置）");
+    }
+
+    /// <summary>嵌套步骤：位置号是全局扁平号，分支链只补充「从哪进来」。</summary>
+    private static void NestedPosition()
+    {
+        Step branch = Condition("a", "equals", "a");
+        branch.Then.Add(Step.Of("test.fail").WithText("message", "boom"));
+
+        ActionRunResult result = Run(Program(branch, Step.Of("flow.delay")));
+
+        Check.False(result.Ok, "失败应中止");
+        Check.Equal("#2 · 满足时 › 第 1 个", result.FailedStepLabel, "失败位置 = 扁平步号 + 分支链");
+        Check.Contains(result.Error, "#2 · 满足时 › 第 1 个「失败测试」失败：boom");
+    }
+
+    /// <summary>「只运行选中」压紧临时动作：临时路径映射回原程序步号。</summary>
+    private static void RemappedPositions()
+    {
+        var options = new ActionRunOptions
+        {
+            StepPositions = new Dictionary<string, StepPosition>
+            {
+                ["/steps/0"] = new(5, ""),
+            },
+        };
+
+        ActionRunResult result = Run(
+            Program(Step.Of("test.fail").WithText("message", "boom")), null, options);
+
+        Check.False(result.Ok, "失败应中止");
+        Check.Equal("#5", result.FailedStepLabel, "临时动作的 /steps/0 应显示原第 5 步");
+        Check.Contains(result.Error, "#5「失败测试」失败：boom");
     }
 
     private static void StepBudget()
@@ -769,7 +803,7 @@ internal static class EngineSuite
         if (reports.Count == 0) return;
 
         Check.Equal("/steps/0", reports[0].Path, "步骤路径");
-        Check.Contains(reports[0].Label, "第 1 行");
+        Check.Equal("#1", reports[0].Label, "慢步骤位置应是第 1 步");
         Check.Equal("test.slow", reports[0].UnitKey, "动作单元键");
         Check.True(reports[0].Elapsed >= TimeSpan.FromSeconds(1), "报告时的耗时应该已经超过 1 秒");
     }
@@ -1014,7 +1048,7 @@ internal static class EngineSuite
             TestRegistry.Flaky(failures: 99, kind: ActionErrorKind.notFound)), options);
 
         Check.True(result.Ok, "失败继续之后这一步应该能读到结果：" + result.Error);
-        Check.Equal("第 1 行", result.Variables["where"].AsText(), "位置要指到失败的那一行");
+        Check.Equal("#1", result.Variables["where"].AsText(), "位置要指到失败的那一步");
         Check.Equal("时好时坏测试", result.Variables["who"].AsText(), "动作单元名");
         Check.Equal("未找到", result.Variables["why"].AsText(), "失败性质");
     }

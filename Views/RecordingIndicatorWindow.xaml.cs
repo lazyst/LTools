@@ -83,7 +83,7 @@ public partial class RecordingIndicatorWindow : Window
 
     /// <summary>
     /// 显示自动化运行栈（行内容来自注册表，500ms 自动重绘）。
-    /// <paramref name="note"/> 是底部灰字的额外说明（「正在停止 · 等待当前步骤返回」/「第 3 行已运行 12 秒」）；
+    /// <paramref name="note"/> 是底部灰字的额外说明（「正在停止 · 等待当前步骤返回」/「第 3 步已运行 12 秒」）；
     /// 为空时用默认那句（停止热键 + 并发提示）。**没有任何运行时直接收起**——别留一扇空窗口。
     /// </summary>
     public static void ShowAutomation(string? note = null)
@@ -256,7 +256,7 @@ public partial class RecordingIndicatorWindow : Window
                 ? " · 正在停止"
                 : session.WaitingForUser
                     ? " · 等待操作"
-                    : session.Step > 0 ? $" · 第 {session.Step} 步" : "";
+                    : session.Step > 0 ? $" · 已执行 {session.Step} 步" : "";
 
             rows.Add(new RunRow
             {

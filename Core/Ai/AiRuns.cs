@@ -128,7 +128,8 @@ internal static class AiRuns
     private static void NotifyResult(AiRun run)
     {
         if (run.State == "ok")
-            ToastService.Show($"试运行完成 · {run.Steps} 步 · {run.ElapsedMs:0} ms", run.Name, 2500, ToastKind.success);
+            ToastService.Show($"试运行完成 · 执行 {run.Steps} 步（含循环）· {run.ElapsedMs:0} ms",
+                run.Name, 2500, ToastKind.success);
         else if (run.State == "stopped")
             ToastService.Show("试运行已停止", run.Name, 2500, ToastKind.info);
         else

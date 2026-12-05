@@ -28,28 +28,18 @@ internal static class ProgramWalker
     }
 
     /// <summary>
-    /// 按引擎的路径 / 标签规则收集步骤：<c>/steps/2/then/0</c> + <c>第 3 行 › 满足时 › 第 1 行</c>。
-    /// 静态校验与「子动作被谁引用」共用这一份，别再各写一套遍历。
+    /// 按引擎的路径 / 位置规则收集步骤：<c>/steps/2/then/0</c> + <c>#3 · 满足时 › 第 1 个</c>。
+    /// 静态校验与「子动作被谁引用」共用这一份，别再各写一套遍历（顺序与编号见 <see cref="StepLocator"/>）。
     /// </summary>
-    public static void CollectSteps(IEnumerable<Step> steps, string pathPrefix, string labelPrefix, int depth,
+    public static void CollectSteps(IReadOnlyList<Step> steps, string pathPrefix, string labelPrefix, int depth,
         List<(Step Step, string Path, string Label, int Depth)> output)
     {
-        int index = 0;
-        foreach (var step in steps)
+        foreach (StepLocation location in StepLocator.Locate(steps, pathPrefix, depth))
         {
-            string path = $"{pathPrefix}/{index}";
-            string label = labelPrefix.Length == 0 ? $"第 {index + 1} 行" : $"{labelPrefix} › 第 {index + 1} 行";
-            output.Add((step, path, label, depth));
-
-            CollectSteps(step.Body, path + "/body", label + " › 循环体", depth + 1, output);
-            CollectSteps(step.Then, path + "/then", label + " › 满足时", depth + 1, output);
-            for (int i = 0; i < step.Elif.Count; i++)
-            {
-                CollectSteps(step.Elif[i].Steps, $"{path}/elif{i + 1}",
-                    $"{label} › 否则如果 {i + 1}", depth + 1, output);
-            }
-            CollectSteps(step.Else, path + "/else", label + " › 否则", depth + 1, output);
-            index++;
+            string label = labelPrefix.Length == 0
+                ? location.Position.Display
+                : $"{labelPrefix} › {location.Position.Display}";
+            output.Add((location.Step, location.Path, label, location.Depth));
         }
     }
 
