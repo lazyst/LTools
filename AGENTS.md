@@ -14,7 +14,7 @@ C# / .NET 10 / WPF；主程序 `LTools.exe`（requireAdministrator）+ 界面宿
 | 新增或修改动作单元 | `docs/action-units.md` |
 | 动作编辑器、抽屉、撤销、自动存盘 | `docs/action-editor.md` |
 | 参数模型与参数表单 | `docs/params.md` |
-| 并发运行、准入、停止热键、输入闸 | `docs/runtime.md` |
+| 并发运行、子运行、并行分支、值守、准入、停止热键、输入闸 | `docs/runtime.md` |
 | 热键、预设组、生效范围 | `docs/hotkeys.md` |
 | 键鼠宏 | `docs/macros.md` |
 | 自动触发 | `docs/triggers.md` |

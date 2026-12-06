@@ -21,7 +21,7 @@
 | C# 脚本：vars / ctx / 引用 / 普通权限宿主 / 文件应用 | [script.md](script.md) |
 | 动作编辑器、工具箱、抽屉、撤销、试用 | [action-editor.md](action-editor.md) |
 | 参数表单、取值来源、可见性、参数对话框 | [params.md](params.md) |
-| 并发运行、输入闸、停止热键、日志与历史 | [runtime.md](runtime.md) |
+| 并发运行、子运行、并行分支、值守、输入闸、停止热键、日志与历史 | [runtime.md](runtime.md) |
 | CapsLock、钩子、热键、生效范围 | [hotkeys.md](hotkeys.md) |
 | 键鼠回放：录制、回放、数据存哪 | [macros.md](macros.md) |
 | 自动触发：事件源、Cron、安全 | [triggers.md](triggers.md) |
