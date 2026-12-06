@@ -1,3 +1,5 @@
+using LTools.Core.Running;
+
 namespace LTools.Core.Actions;
 
 /// <summary>一次运行的结果。失败不抛异常，由调用方按 <see cref="Error"/> 处理。</summary>
@@ -7,6 +9,9 @@ public sealed class ActionRunResult
 
     /// <summary>被用户停止 / <c>flow.stop</c> 正常结束。</summary>
     public bool Stopped { get; private init; }
+
+    /// <summary>停止 / 失败的原因（成功且未停止时为 <see cref="RunStopReason.none"/>）。</summary>
+    public RunStopReason StopReason { get; private init; }
 
     public string? Error { get; private init; }
 
@@ -28,11 +33,13 @@ public sealed class ActionRunResult
     public bool Ok => Completed && !Stopped && Error == null;
 
     internal static ActionRunResult Success(
-        IReadOnlyDictionary<string, Value> variables, int steps, TimeSpan elapsed, bool stopped = false) =>
+        IReadOnlyDictionary<string, Value> variables, int steps, TimeSpan elapsed, bool stopped = false,
+        RunStopReason stopReason = RunStopReason.none) =>
         new()
         {
             Completed = true,
             Stopped = stopped,
+            StopReason = stopReason,
             Variables = variables,
             Steps = steps,
             Elapsed = elapsed,
@@ -41,11 +48,12 @@ public sealed class ActionRunResult
     internal static ActionRunResult Failure(
         IReadOnlyDictionary<string, Value> variables, int steps, TimeSpan elapsed,
         string error, Exception? exception, bool stopped, string? failedStepLabel = null,
-        ActionErrorKind kind = ActionErrorKind.unknown) =>
+        ActionErrorKind kind = ActionErrorKind.unknown, RunStopReason stopReason = RunStopReason.none) =>
         new()
         {
             Completed = false,
             Stopped = stopped,
+            StopReason = stopReason,
             Variables = variables,
             Steps = steps,
             Elapsed = elapsed,

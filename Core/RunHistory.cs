@@ -36,6 +36,15 @@ public enum RunSource
 
     /// <summary>子动作库试运行。</summary>
     SubAction,
+
+    /// <summary>由另一个运行用 run.start / 并行分支拉起（子运行）。</summary>
+    Child,
+
+    /// <summary>本地接口（/api/exec）。</summary>
+    Api,
+
+    /// <summary>值守托管（常驻运行自动重启）。</summary>
+    Supervisor,
 }
 
 /// <summary>运行历史的一行（<c>state/run-history.jsonl</c>，见 <c>docs/action-editor.md</c>）。</summary>
@@ -307,6 +316,9 @@ internal static class RunHistory
         RunSource.Editor => "editor",
         RunSource.Mcp => "mcp",
         RunSource.SubAction => "subaction",
+        RunSource.Child => "child",
+        RunSource.Api => "api",
+        RunSource.Supervisor => "supervisor",
         _ => "manual",
     };
 
@@ -320,6 +332,9 @@ internal static class RunHistory
         "editor" => "编辑器",
         "mcp" => "AI",
         "subaction" => "子动作",
+        "child" => "子运行",
+        "api" => "本地接口",
+        "supervisor" => "值守",
         _ => "手动",
     };
 

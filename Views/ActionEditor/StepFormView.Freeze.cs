@@ -26,6 +26,13 @@ public partial class StepFormView
         if (_step.Unit == "sub.run" && string.Equals(input.Key, "subAction", StringComparison.OrdinalIgnoreCase))
             return () => SubActionChoices().Select(c => new StepChoice(c.Id, c.Display, SubActionSource(c.Id)));
 
+        // run.start：从真实动作池里选一个（内置功能不是动作，不能在这里启动）。
+        if (_step.Unit == "run.start" && string.Equals(input.Key, "action", StringComparison.OrdinalIgnoreCase))
+            return () => ActionRegistry.All
+                .OrderBy(a => a.Name, StringComparer.CurrentCulture)
+                .Select(a => new StepChoice(a.Id,
+                    a.Program?.Resident == true ? a.Name + "（常驻，不能启动）" : a.Name, "动作"));
+
         return null;
     }
 

@@ -6,6 +6,21 @@ public sealed class ActionRunOptions
     /// <summary>停止热键 / 外部取消。</summary>
     public CancellationToken Token { get; init; }
 
+    /// <summary>当前运行的 <c>runId</c>（run.wait / run.stop 拒绝等自己、run.start 记父运行）。</summary>
+    public string RunId { get; init; } = "";
+
+    /// <summary>当前动作的 Id（run.start 记祖先链、拒绝自调用）。</summary>
+    public string ActionId { get; init; } = "";
+
+    /// <summary>从顶层到当前动作父级的 ActionId 链（不含当前动作）。</summary>
+    public IReadOnlyList<string> AncestorActionIds { get; init; } = Array.Empty<string>();
+
+    /// <summary>
+    /// 试运行（整段独占输入）：<c>run.start</c> / <c>run.wait</c> / <c>run.stop</c> 一律拒绝，
+    /// 否则子运行会等父运行持有的独占输入闸，父子互锁。
+    /// </summary>
+    public bool IsTrial { get; init; }
+
     /// <summary>
     /// 顶层遇到 <c>flow.return</c> 视为正常结束（子动作试跑用）。默认 false：
     /// 普通动作里出现「返回」仍是错误。

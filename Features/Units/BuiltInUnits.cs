@@ -24,6 +24,11 @@ public static class BuiltInUnits
 {
     public static void RegisterAll(StepRegistry registry)
     {
+        // 运行原语：启动 / 等待 / 停止另一个运行（异步在运行层，不在引擎里）。
+        registry.Register(new RunUnits.RunStartUnit());
+        registry.Register(new RunUnits.RunWaitUnit());
+        registry.Register(new RunUnits.RunStopUnit());
+
         // —— 界面 / 文本 ——
         registry.Register(new ToastUnit());
         registry.Register(new UserInputUnit());

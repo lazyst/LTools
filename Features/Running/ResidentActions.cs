@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
+using LTools.Core.Running;
 
 namespace LTools.Features.Running;
 
@@ -72,24 +73,34 @@ internal static class ResidentActions
     public static IReadOnlyList<ActionRunSession> Snapshot() =>
         Sessions.Values.OrderBy(x => x.StartedTick).ToArray();
 
+    public static bool TryGet(string? runId, out ActionRunSession? session)
+    {
+        session = null;
+        return !string.IsNullOrEmpty(runId) && Sessions.TryGetValue(runId, out session);
+    }
+
     /// <summary>停一份常驻（运行列表每行的「停止」）。</summary>
-    public static bool Cancel(string runId)
+    public static bool Cancel(string runId) => Cancel(runId, RunStopReason.user);
+
+    public static bool Cancel(string runId, RunStopReason reason)
     {
         if (string.IsNullOrEmpty(runId) || !Sessions.TryGetValue(runId, out ActionRunSession? session))
             return false;
 
-        session.StopRequested = true;
+        session.MarkStop(reason);
         try { session.Cts.Cancel(); } catch { /* 已释放 */ }
         return true;
     }
 
     /// <summary>停全部常驻（「全部停止」/ 退出）。返回请求停掉的条数。</summary>
-    public static int CancelAll()
+    public static int CancelAll() => CancelAll(RunStopReason.user);
+
+    public static int CancelAll(RunStopReason reason)
     {
         int cancelled = 0;
         foreach (ActionRunSession session in Sessions.Values)
         {
-            session.StopRequested = true;
+            session.MarkStop(reason);
             try { session.Cts.Cancel(); } catch { /* 已释放 */ }
             cancelled++;
         }

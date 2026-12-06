@@ -1,3 +1,5 @@
+using LTools.Core.Running;
+
 namespace LTools.Core.Actions;
 
 /// <summary>动作执行中的用户可读错误（配置错误、参数缺失、步骤失败等）。</summary>
@@ -22,11 +24,18 @@ public sealed class ActionException : Exception
 /// <summary>中止整个动作（用户停止 / 步数或时间超预算）。</summary>
 internal sealed class ActionAbortedException : Exception
 {
-    public ActionAbortedException(string reason, bool userCancelled = false) : base(reason)
-        => UserCancelled = userCancelled;
+    public ActionAbortedException(string reason, bool userCancelled = false,
+        RunStopReason stopReason = RunStopReason.none) : base(reason)
+    {
+        UserCancelled = userCancelled;
+        Reason = stopReason == RunStopReason.none && userCancelled ? RunStopReason.user : stopReason;
+    }
 
     /// <summary>是否由用户按停止热键触发。</summary>
     public bool UserCancelled { get; }
+
+    /// <summary>停止原因（预算 / 用户 / 父运行…）。</summary>
+    public RunStopReason Reason { get; }
 }
 
 /// <summary>循环体里的 <c>flow.break</c>。</summary>

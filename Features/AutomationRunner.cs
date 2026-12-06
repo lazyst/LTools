@@ -155,19 +155,10 @@ internal static class AutomationRunner
         }
 
         // 日志行首带 [run-xxxx]；并发时各是各的（AsyncLocal），单运行时别处线程的日志也能补上。
-        using var logScope = AppLog.BeginRun(session.RunId);
-        using var ambient = ActionRunScope.Begin(new ActionRunScope.Scope
-        {
-            Token = session.Cts.Token,
-            Hold = session.Hold,
-            Label = session.Label,
-        });
-
-        // 试运行（编辑器 / MCP / 子动作）整段独占输入：用户动作的注入会等它结束，
-        // 免得调试的键鼠和用户正在跑的动作交错。
-        using IDisposable? exclusiveGate = session.ExclusiveInput
-            ? InputGate.EnterRunExclusive(session.Cts.Token)
-            : null;
+        // 这三个作用域放进 try 里建：初始化失败也要走到 finally 完成句柄，不能让线程悄悄死掉。
+        IDisposable? logScope = null;
+        IDisposable? ambient = null;
+        IDisposable? exclusiveGate = null;
 
         // 轨迹始终收一份（编辑器试运行也会拿到同一份）：失败时写进失败报告。
         // 上限按运行算，并发 32 个最坏情况也有限。
@@ -181,6 +172,20 @@ internal static class AutomationRunner
 
         try
         {
+            logScope = AppLog.BeginRun(session.RunId);
+            ambient = ActionRunScope.Begin(new ActionRunScope.Scope
+            {
+                Token = session.Cts.Token,
+                Hold = session.Hold,
+                Label = session.Label,
+            });
+
+            // 试运行（编辑器 / MCP / 子动作）整段独占输入：用户动作的注入会等它结束，
+            // 免得调试的键鼠和用户正在跑的动作交错。
+            exclusiveGate = session.ExclusiveInput
+                ? InputGate.EnterRunExclusive(session.Cts.Token)
+                : null;
+
             // 参数框等到「真正要跑」才问：排队期间动作可能已经被改，排队也不该先弹框。
             if (job.NeedsAsk && job.InitialVariables == null)
             {
@@ -191,41 +196,23 @@ internal static class AutomationRunner
                 finally
                 {
                     session.WaitingForUser = false;
-                    try { RecordingIndicatorWindow.ShowAutomation(); }
-                    catch (Exception ex) { AppLog.Debug("Flow", $"更新运行指示器失败：{ex.Message}"); }
+                    if (job.ShowInIndicator)
+                    {
+                        try { RecordingIndicatorWindow.ShowAutomation(); }
+                        catch (Exception ex) { AppLog.Debug("Flow", $"更新运行指示器失败：{ex.Message}"); }
+                    }
                 }
 
                 if (values == null)
                 {
                     result = ActionRunResult.Success(new Dictionary<string, Value>(), 0,
-                        TimeSpan.FromMilliseconds(Environment.TickCount64 - started), stopped: true);
+                        TimeSpan.FromMilliseconds(Environment.TickCount64 - started), stopped: true,
+                        stopReason: RunStopReason.user);
                     AppLog.Info("Flow", $"「{session.Label}」参数输入已取消");
                     return;   // finally 照常收尾
                 }
 
-                job = new RunJob
-                {
-                    Program = job.Program,
-                    Name = job.Name,
-                    ActionId = job.ActionId,
-                    StartPath = job.StartPath,
-                    Trace = job.Trace,
-                    Notify = job.Notify,
-                    NoticeOverride = job.NoticeOverride,
-                    Completed = job.Completed,
-                    ResourceRoot = job.ResourceRoot,
-                    InitialVariables = values,
-                    StopBeforePath = job.StopBeforePath,
-                    AllowReturn = job.AllowReturn,
-                    StepPositions = job.StepPositions,
-                    Source = job.Source,
-                    Resident = job.Resident,
-                    AllowResident = job.AllowResident,
-                    SlowStep = job.SlowStep,
-                    CursorX = job.CursorX,
-                    CursorY = job.CursorY,
-                    NeedsAsk = false,
-                };
+                job = job with { InitialVariables = values, NeedsAsk = false };
             }
 
             AppLog.Info("Flow", $"开始执行「{session.Label}」· 光标 ({job.CursorX},{job.CursorY})");
@@ -239,13 +226,17 @@ internal static class AutomationRunner
             // 非 CapsLock 的自定义组合仍在运行期间注册系统热键兜底。
             if (resident) MacroHotkey.RegisterResidentStop();
             else MacroHotkey.RegisterPlaybackStop();
-            if (!resident) RecordingIndicatorWindow.ShowAutomation();
+            if (!resident && job.ShowInIndicator) RecordingIndicatorWindow.ShowAutomation();
             if (session.Cts.Token.WaitHandle.WaitOne(80))
                 throw new FlowAbortException("已停止", userCancelled: true);
 
             var options = new ActionRunOptions
             {
                 Token = session.Cts.Token,
+                RunId = session.RunId,
+                ActionId = job.ActionId,
+                AncestorActionIds = job.AncestorActionIds,
+                IsTrial = session.ExclusiveInput,
                 CursorX = job.CursorX,
                 CursorY = job.CursorY,
                 StartPath = job.StartPath,
@@ -266,13 +257,14 @@ internal static class AutomationRunner
                 {
                     steps = step;
                     session.Step = step;
-                    if (!resident && (step % 5) == 0) RecordingIndicatorWindow.ShowAutomation();
+                    if (!resident && job.ShowInIndicator && (step % 5) == 0)
+                        RecordingIndicatorWindow.ShowAutomation();
                 },
                 OnSlowStep = resident ? null : info => ReportSlowStep(session, info, job.SlowStep),
                 OnUserWait = waiting =>
                 {
                     session.WaitingForUser = waiting;
-                    if (resident) return;
+                    if (resident || !job.ShowInIndicator) return;
                     try { RecordingIndicatorWindow.ShowAutomation(); }
                     catch (Exception ex) { AppLog.Debug("Flow", $"更新运行指示器失败：{ex.Message}"); }
                 },
@@ -281,7 +273,7 @@ internal static class AutomationRunner
             result = new ActionEngine(StepRegistry.Default).Run(job.Program, options);
 
             // 先落报告再提示：失败 toast 点开的就是这份文件，别让人点了个还没写出来的路径。
-            if (!result.Completed && !result.Stopped)
+            if (!result.Completed && !result.Stopped && job.WriteFailureReport)
             {
                 reportPath = FailureLog.Write(session.RunId, session.Label, result, traces);
                 session.ReportPath = reportPath;
@@ -311,7 +303,18 @@ internal static class AutomationRunner
 
             result ??= ActionRunResult.Failure(new Dictionary<string, Value>(), steps,
                 TimeSpan.FromMilliseconds(Environment.TickCount64 - started),
-                ex.Message, ex, stopped: ex.UserCancelled);
+                ex.Message, ex, stopped: ex.UserCancelled,
+                stopReason: ex.UserCancelled
+                    ? (session.Reason != RunStopReason.none ? session.Reason : RunStopReason.user)
+                    : RunStopReason.failed);
+        }
+        catch (ActionAbortedException ex)
+        {
+            // 引擎外的初始化 / 输入闸在开跑前被停止：也是「停止」，不是失败。
+            result ??= ActionRunResult.Failure(new Dictionary<string, Value>(), steps,
+                TimeSpan.FromMilliseconds(Environment.TickCount64 - started),
+                ex.Message, ex, stopped: true, kind: ActionErrorKind.aborted,
+                stopReason: ex.Reason == RunStopReason.none ? RunStopReason.user : ex.Reason);
         }
         catch (Exception ex)
         {
@@ -322,7 +325,7 @@ internal static class AutomationRunner
             // 引擎之外抛的异常（启动失败、回调崩了）也留一份报告，内容只有错误与环境。
             result ??= ActionRunResult.Failure(new Dictionary<string, Value>(), steps,
                 TimeSpan.FromMilliseconds(Environment.TickCount64 - started),
-                ex.Message, ex, stopped: false);
+                ex.Message, ex, stopped: false, stopReason: RunStopReason.failed);
 
             if (!reported)
             {
@@ -341,11 +344,15 @@ internal static class AutomationRunner
             SendDone(result);
 
             // 运行历史（P2-2）：每次运行结束记一行（时间 / 动作 / 来源 / 结果 / 耗时 / 失败位置）。
-            RunHistory.Record(session.RunId, session.Label, job.Source, result, traces,
-                Environment.TickCount64 - started, steps, fatal);
+            // 子运行（run.start / 并行分支）不写：否则一次父动作会多出 N 行，统计口径被冲散。
+            if (job.RecordHistory)
+            {
+                RunHistory.Record(session.RunId, session.Label, job.Source, result, traces,
+                    Environment.TickCount64 - started, steps, fatal);
+            }
 
             // 跨步骤「按下 / 抬起」的兜底：只放**自己这一份**按着的键（并发时别放掉别人的）。
-            session.Hold.ReleaseAll();
+            try { session.Hold.ReleaseAll(); } catch { /* 收尾不能中断 */ }
             session.WaitingForUser = false;
 
             if (resident) MacroHotkey.UnregisterResidentStop();
@@ -357,16 +364,53 @@ internal static class AutomationRunner
             else
             {
                 RunningActions.Remove(session);
+            }
 
-                // 空出槽位之后再取下一个：MaxConcurrent = 1 时先 Drain 会永远卡住。
-                RunCoordinator.Drain();
+            // 先完成句柄 / 发事件，再 Drain：值守在事件里排重启，此时注册表已经空出槽位。
+            RunStopReason reason = EffectiveStopReason(session, result);
+            RunStatus status = result == null ? RunStatus.failed
+                : result.Ok ? RunStatus.done
+                : result.Stopped ? RunStatus.stopped
+                : RunStatus.failed;
 
-                // 指示器（B1 单行）：全空就收；还有别的运行就显示最先开始的那个。
-                IReadOnlyList<ActionRunSession> remaining = RunningActions.Snapshot();
+            session.Handle.Complete(status, reason, result);
+            RunRegistry.MarkFinished(session.Handle);
+            RunEvents.Raise(session.Handle);
+
+            // 父运行被停止 / 失败：它拉起的子运行一起停；正常结束（含 flow.stop）让子运行继续。
+            if (status is RunStatus.stopped or RunStatus.failed &&
+                reason is RunStopReason.user or RunStopReason.parent or RunStopReason.budget
+                    or RunStopReason.failed or RunStopReason.startFailed or RunStopReason.appExit
+                    or RunStopReason.supervisor)
+            {
+                try { RunCoordinator.CancelFamily(session.RunId); }
+                catch (Exception ex) { AppLog.Warn("Flow", $"停止子运行失败：{ex.Message}"); }
+            }
+
+            if (!resident) RunCoordinator.Drain();
+
+            // 指示器（B1 单行）：全空就收；还有别的顶层运行就显示最先开始的那个。子运行不进指示器。
+            if (!resident && job.ShowInIndicator)
+            {
+                IReadOnlyList<ActionRunSession> remaining = RunningActions.SnapshotTopLevel();
                 if (remaining.Count == 0) RecordingIndicatorWindow.HideAutomation();
                 else RecordingIndicatorWindow.ShowAutomation();
             }
+
+            try { exclusiveGate?.Dispose(); } catch { /* 收尾不能中断 */ }
+            try { ambient?.Dispose(); } catch { /* 收尾不能中断 */ }
+            try { logScope?.Dispose(); } catch { /* 收尾不能中断 */ }
+            try { session.Cts.Dispose(); } catch { /* 收尾不能中断 */ }
         }
+    }
+
+    /// <summary>把「结果 + 会话上记录的停止原因」合成一个最终原因。</summary>
+    private static RunStopReason EffectiveStopReason(ActionRunSession session, ActionRunResult? result)
+    {
+        if (result == null) return RunStopReason.failed;
+        if (result.StopReason != RunStopReason.none) return result.StopReason;
+        if (result.Stopped) return session.Reason != RunStopReason.none ? session.Reason : RunStopReason.user;
+        return result.Ok ? RunStopReason.none : RunStopReason.failed;
     }
 
     /// <summary>

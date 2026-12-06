@@ -33,6 +33,7 @@ internal static class Program
             Exclusive();
             ConcurrentDifferent();
             ConcurrentSameAction();
+            ChildRuns();
             QueueAndDedupe();
             CancelOne();
             TrialRun();
@@ -125,6 +126,44 @@ internal static class Program
         Check("同动作：全停后清空", WaitFor(() => RunningActions.Count == 0, 3000));
     }
 
+    private static void ChildRuns()
+    {
+        AppState.ActionRun = new ActionRunConfig(ActionRunMode.concurrent, MaxConcurrent: 4, MaxQueued: 4);
+
+        ActionDto child = Make("子运行", 400);
+        var parent = new ActionDto
+        {
+            Id = $"smoke-{Tag}-父运行",
+            Name = $"父运行-{Tag}",
+        };
+
+        var program = new ActionProgram { Name = parent.Name };
+        program.Variables.Add(new VariableDef { Key = "subRunId", Type = ValueKind.text });
+
+        var start = new Step { Unit = "run.start" };
+        start.In["action"] = StepArg.FromText(child.Id);
+        start.Out["runId"] = "subRunId";
+        program.Steps.Add(start);
+
+        var wait = new Step { Unit = "run.wait" };
+        wait.In["run"] = StepArg.FromVar("subRunId");
+        wait.In["waitMs"] = StepArg.FromNumber(-1);
+        program.Steps.Add(wait);
+
+        parent.Program = program;
+        ActionRegistry.Register(parent);
+
+        Check("子运行：父动作开跑", Submit(parent) == RunSubmission.Started);
+        Check("子运行：父等子结束后收尾", WaitFor(() => RunningActions.Count == 0, 6000));
+
+        bool childInHistory = RunHistory.Load().Any(r =>
+            r.Action.Contains("子运行-" + Tag, StringComparison.Ordinal));
+        Check("子运行：子运行不写运行历史", !childInHistory);
+
+        RunCoordinator.CancelAll();
+        Check("子运行：全停后清空", WaitFor(() => RunningActions.Count == 0, 3000));
+    }
+
     private static void QueueAndDedupe()
     {
         AppState.ActionRun = new ActionRunConfig(ActionRunMode.queue, MaxConcurrent: 1, MaxQueued: 4);
@@ -137,7 +176,7 @@ internal static class Program
         Check("排队：队列里有 1 条", WaitFor(() => RunQueue.Count == 1));
 
         Check("排队：B 再按不重复入队",
-            Submit(b) == RunSubmission.Queued && RunQueue.Count == 1);
+            Submit(b) == RunSubmission.AlreadyQueued && RunQueue.Count == 1);
 
         Check("排队：A 结束后 B 自动跑完",
             WaitFor(() => RunningActions.Count == 0 && RunQueue.Count == 0, 6000));

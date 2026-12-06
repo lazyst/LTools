@@ -112,6 +112,8 @@ files/         图片 / 脚本 / 文本数据 / 生成 DLL（图片 ≤ 16 MB、
 ## 6. 真实执行
 
 - **没有干跑**：`ltools_staging_run` 直接作用在用户真实环境里；`AllowRealRun` 是唯一的硬开关。
+- 含 `run.start` / `run.wait` / `run.stop` 的草稿**不能由 agent 试运行**（`run_in_trial_disabled`）：
+  试运行整段独占输入，子运行会等父运行持有的输入闸而互锁。草稿可以保存，由用户手动运行。
 - **读环境先探**：窗口 / 进程看 `ltools_windows_list` / `ltools_process_list`，控件看 `ltools_uia_tree`（可按 `exe` / `handle`），
   屏幕上的字 / 图 / 像素用 `ltools_probe`（`screen.ocr` / `screen.findImage` / `screen.findText` / `screen.pixel`），
   接口用 `ltools_http`。验证过的参数再写进草稿，别把探索步骤留在成品里。

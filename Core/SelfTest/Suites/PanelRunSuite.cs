@@ -46,9 +46,11 @@ internal static class PanelRunSuite
 
             // 队列里还排着的那一条也要能被「停止运行」撤掉。
             RunQueue.RemoveAction("a1");
-            RunQueue.TryEnqueue(new RunRequest("a1", "冒烟", 0, 0, RunSource.Manual, NeedsAsk: false));
-            Check.Equal(1, RunQueue.RemoveAction("a1"), "停止时撤掉队列里的同动作运行");
-            Check.Equal(0, RunQueue.RemoveAction("a1"), "第二次不会再撤到东西");
+            RunQueue.TryEnqueue(new RunRequest(
+                new RunJob { Program = new ActionProgram(), Name = "冒烟", ActionId = "a1" },
+                new RunHandle("run-q-a1", "a1", "冒烟", null, null, RunStatus.queued)));
+            Check.Equal(1, RunQueue.RemoveAction("a1").Count, "停止时撤掉队列里的同动作运行");
+            Check.Equal(0, RunQueue.RemoveAction("a1").Count, "第二次不会再撤到东西");
 
             // 停止路由：a1 的普通 + 常驻都停，a2 不碰。
             int stopped = RunCoordinator.CancelAction("a1");

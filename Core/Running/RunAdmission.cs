@@ -33,6 +33,16 @@ internal static class RunAdmission
     {
         ActionRunConfig cfg = config.Normalized();
 
+        // 子运行（run.start / 并行分支）：只在并发档且还有槽位时开跑，**永不排队**。
+        // 父运行可能正卡在 run.wait 等它，排队就要等父运行结束才 Drain —— 父子互等。
+        // 常驻父不占普通表，所以这条必须放在 runningCount == 0 之前。
+        if (source == RunSource.Child)
+        {
+            return cfg.AllowsConcurrency && runningCount < cfg.EffectiveMaxConcurrent
+                ? AdmissionOutcome.Start
+                : AdmissionOutcome.RefuseFull;
+        }
+
         // 调试态（编辑器 / MCP / 子动作试运行）忙时直接拒：不挤掉用户正在跑的动作，也不排队。
         if (source is RunSource.Editor or RunSource.Mcp or RunSource.SubAction)
             return runningCount > 0 ? AdmissionOutcome.RefuseFull : AdmissionOutcome.Start;

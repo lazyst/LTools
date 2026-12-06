@@ -24,6 +24,7 @@
          脚本按当前进程的程序集编译，互不冲突。 -->
     <Compile Include="..\Core\Actions\Value.cs" Link="Contract\Value.cs" />
     <Compile Include="..\Core\Actions\ActionException.cs" Link="Contract\ActionException.cs" />
+    <Compile Include="..\Core\Running\RunStopReason.cs" Link="Contract\RunStopReason.cs" />
     <Compile Include="..\Core\Actions\ActionErrorKind.cs" Link="Contract\ActionErrorKind.cs" />
     <Compile Include="..\Core\Actions\StepFailureException.cs" Link="Contract\StepFailureException.cs" />
     <Compile Include="..\Features\Script\Contract\*.cs" Link="Contract\%(Filename)%(Extension)" />

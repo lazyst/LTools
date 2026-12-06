@@ -45,7 +45,7 @@ internal static class RunStatePublisher
     internal static IReadOnlyList<RunTileState> BuildSnapshot()
     {
         var counts = new Dictionary<string, int>(StringComparer.Ordinal);
-        Merge(RunningActions.Snapshot());
+        Merge(RunningActions.SnapshotTopLevel());
         Merge(ResidentActions.Snapshot());
 
         return counts

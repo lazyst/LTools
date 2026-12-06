@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using LTools.Core;
+using LTools.Core.Running;
 
 namespace LTools.Core.Actions;
 
@@ -55,12 +56,13 @@ public sealed class ActionEngine
         {
             // 分步真跑的停止点属于正常收尾（不是用户按了停止）：结果照常算成功。
             return ActionRunResult.Success(root.Snapshot(), state.StepCount, started.Elapsed,
-                stopped: !state.StopBeforeHit);
+                stopped: !state.StopBeforeHit, stopReason: RunStopReason.flowStop);
         }
         catch (ActionAbortedException ex)
         {
             return ActionRunResult.Failure(root.Snapshot(), state.StepCount, started.Elapsed,
-                ex.Message, ex, stopped: true, kind: ActionErrorKind.aborted);
+                ex.Message, ex, stopped: true, kind: ActionErrorKind.aborted,
+                stopReason: ex.Reason == RunStopReason.none ? RunStopReason.user : ex.Reason);
         }
         catch (BreakSignal)
         {

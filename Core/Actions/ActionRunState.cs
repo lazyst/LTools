@@ -1,4 +1,5 @@
 using System.Threading;
+using LTools.Core.Running;
 
 namespace LTools.Core.Actions;
 
@@ -257,6 +258,7 @@ internal sealed class ActionRunState
     {
         // 等用户的时候不算慢：帧起点在恢复时统一后移，别在这里报「卡住了」。
         if (IsWaitingForUser) return;
+        if (Interlocked.CompareExchange(ref _watchdogPause, 0, 0) > 0) return;
 
         SlowStepInfo info;
         lock (_slowLock)
@@ -284,12 +286,14 @@ internal sealed class ActionRunState
 
         _steps++;
         if (!_options.Unlimited && _steps > _options.MaxSteps)
-            throw new ActionAbortedException($"执行步数超过上限（{_options.MaxSteps} 步），已自动停止");
+            throw new ActionAbortedException($"执行步数超过上限（{_options.MaxSteps} 步），已自动停止",
+                stopReason: RunStopReason.budget);
 
         // 每 32 步检查一次时钟，避免热循环里频繁取时间。
         if ((_steps & 31) == 0 && DeadlineExpired())
             throw new ActionAbortedException(
-                $"执行时间超过上限（{_options.MaxDuration.TotalMinutes:0} 分钟），已自动停止");
+                $"执行时间超过上限（{_options.MaxDuration.TotalMinutes:0} 分钟），已自动停止",
+                stopReason: RunStopReason.budget);
 
         _options.StepStarted?.Invoke(_steps);
     }
@@ -302,7 +306,52 @@ internal sealed class ActionRunState
 
         if ((++_iterations & 31) == 0 && DeadlineExpired())
             throw new ActionAbortedException(
-                $"执行时间超过上限（{_options.MaxDuration.TotalMinutes:0} 分钟），已自动停止");
+                $"执行时间超过上限（{_options.MaxDuration.TotalMinutes:0} 分钟），已自动停止",
+                stopReason: RunStopReason.budget);
+    }
+
+    /// <summary>
+    /// 立即检查一次预算与取消（<c>run.wait</c> 这种整段等待的单元用；比 EnterStep 的每 32 步一次更及时）。
+    /// </summary>
+    public void CheckBudget()
+    {
+        if (Token.IsCancellationRequested)
+            throw new ActionAbortedException("已停止", userCancelled: true);
+
+        if (_options.Unlimited) return;
+
+        if (_steps > _options.MaxSteps)
+            throw new ActionAbortedException($"执行步数超过上限（{_options.MaxSteps} 步），已自动停止",
+                stopReason: RunStopReason.budget);
+
+        if (DeadlineExpired())
+            throw new ActionAbortedException(
+                $"执行时间超过上限（{_options.MaxDuration.TotalMinutes:0} 分钟），已自动停止",
+                stopReason: RunStopReason.budget);
+    }
+
+    /// <summary>
+    /// 临时不报慢步骤（等着另一个运行结束不算「卡住」）；**不暂停运行时长预算**。
+    /// </summary>
+    public IDisposable PauseSlowWatch()
+    {
+        Interlocked.Increment(ref _watchdogPause);
+        return new WatchPauseScope(this);
+    }
+
+    private int _watchdogPause;
+
+    private sealed class WatchPauseScope : IDisposable
+    {
+        private ActionRunState? _owner;
+
+        public WatchPauseScope(ActionRunState owner) => _owner = owner;
+
+        public void Dispose()
+        {
+            ActionRunState? owner = Interlocked.Exchange(ref _owner, null);
+            if (owner != null) Interlocked.Decrement(ref owner._watchdogPause);
+        }
     }
 
     public bool Wait(int milliseconds)

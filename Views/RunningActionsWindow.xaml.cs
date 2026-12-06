@@ -138,15 +138,16 @@ public partial class RunningActionsWindow : Window
             string step = stopping
                 ? "正在停止"
                 : run.Step > 0 ? $"已执行 {run.Step} 步" : "准备中";
+            string label = run.Job.ParentRunId != null ? "└ " + run.Label : run.Label;
 
             if (existing.TryGetValue(run.RunId, out Row? row))
             {
-                row.Update(run.Label, source, elapsed, step, resident, stopping);
+                row.Update(label, source, elapsed, step, resident, stopping);
             }
             else
             {
                 var added = new Row { RunId = run.RunId };
-                added.Update(run.Label, source, elapsed, step, resident, stopping);
+                added.Update(label, source, elapsed, step, resident, stopping);
                 _rows.Add(added);
             }
         }

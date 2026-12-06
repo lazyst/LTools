@@ -33,6 +33,9 @@ public enum RunSubmission
     /// <summary>已排进运行队列。</summary>
     Queued,
 
+    /// <summary>队列里已经有一条同样的动作，这次没有再加。</summary>
+    AlreadyQueued,
+
     /// <summary>拒绝了（已有运行 / 队列已满 / 同一动作已在队列里）。</summary>
     Rejected,
 
@@ -63,6 +66,15 @@ public static class RunLimits
 
     /// <summary>每次运行在内存里最多收多少条轨迹（失败报告用，沿用旧值）。</summary>
     public const int MaxTracesPerRun = 5000;
+
+    /// <summary>同一个父运行同时存活的子运行上限（run.start / 并行分支）。</summary>
+    public const int MaxChildRunsPerParent = 8;
+
+    /// <summary>同一个父运行累计能启动多少个子运行（防循环里无限刷）。</summary>
+    public const int MaxChildStartsPerParent = 256;
+
+    /// <summary>子运行深度：顶层 = 0，子 = 1，孙 = 2（再往下拒绝）。</summary>
+    public const int MaxRunDepth = 2;
 }
 
 /// <summary>

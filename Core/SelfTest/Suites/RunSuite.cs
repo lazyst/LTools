@@ -26,6 +26,10 @@ internal static class RunSuite
         cases.Add(new("runAdmission", "并发档：未满就再开一份（同一动作也算）", Concurrent));
         cases.Add(new("runAdmission", "队列里已有同名：拒（不越按越多）", SameActionQueued));
         cases.Add(new("runAdmission", "自动触发 / 试运行：忙碌不排队", TriggerAndTrial));
+        cases.Add(new("runChild", "子运行：只在并发档开跑，永不排队", ChildAdmission));
+        cases.Add(new("runHandle", "句柄：排队就定型，完成信号可等待", HandleBasics));
+        cases.Add(new("runHandle", "句柄：排队 / 出队是同一个 runId", QueueKeepsRunId));
+        cases.Add(new("runUnits", "运行原语：注册 / 试运行禁用 / 拒绝等自己", RunUnitsBasics));
         cases.Add(new("runAdmission", "配置夹取与各档的有效上限", ConfigClamp));
         cases.Add(new("runCore", "注册表：登记 / 摘除 / 计数 / 快照", RegistryBasics));
         cases.Add(new("runCore", "注册表：同一动作的副本号与显示名", CopyIndex));
@@ -231,8 +235,14 @@ internal static class RunSuite
     private static void QueueBasics()
     {
         RunQueue.Clear();
-        var a = new RunRequest("act-q-a", "A", 0, 0, RunSource.Panel, false);
-        var b = new RunRequest("act-q-b", "B", 1, 2, RunSource.Hotkey, true);
+
+        static RunRequest Request(string actionId, string name) => new(
+            new RunJob { Program = new ActionProgram(), Name = name, ActionId = actionId },
+            new RunHandle("run-q-" + actionId + "-" + Guid.NewGuid().ToString("N")[..4],
+                actionId, name, null, null, RunStatus.queued));
+
+        RunRequest a = Request("act-q-a", "A");
+        RunRequest b = Request("act-q-b", "B");
 
         Check.True(RunQueue.TryEnqueue(a), "入队 A");
         Check.False(RunQueue.TryEnqueue(a), "同名不重复入队");
@@ -246,8 +256,98 @@ internal static class RunSuite
 
         RunQueue.TryEnqueue(a);
         RunQueue.TryEnqueue(b);
-        Check.Equal(2, RunQueue.Clear(), "清空返回条数");
+        Check.Equal(2, RunQueue.Clear().Count, "清空返回条数");
         Check.Equal(0, RunQueue.Count, "清空后为空");
+    }
+
+    private static void ChildAdmission()
+    {
+        var exclusive = new ActionRunConfig(ActionRunMode.exclusive);
+        var interop = new ActionRunConfig(ActionRunMode.interop);
+        var queue = new ActionRunConfig(ActionRunMode.queue);
+        var concurrent = new ActionRunConfig(ActionRunMode.concurrent);
+
+        Check.Equal(AdmissionOutcome.RefuseFull,
+            RunAdmission.Decide(exclusive, 0, 0, false, RunSource.Child), "独占档：子运行不开");
+        Check.Equal(AdmissionOutcome.RefuseFull,
+            RunAdmission.Decide(interop, 0, 0, false, RunSource.Child), "互操作档：子运行不开");
+        Check.Equal(AdmissionOutcome.RefuseFull,
+            RunAdmission.Decide(queue, 0, 0, false, RunSource.Child),
+            "排队档 + 常驻父（不占普通表）：子运行也不开");
+        Check.Equal(AdmissionOutcome.Start,
+            RunAdmission.Decide(concurrent, 0, 0, false, RunSource.Child), "并发档空闲：开");
+        Check.Equal(AdmissionOutcome.Start,
+            RunAdmission.Decide(concurrent, 31, 0, false, RunSource.Child), "并发档还有位：开");
+        Check.Equal(AdmissionOutcome.RefuseFull,
+            RunAdmission.Decide(concurrent, 32, 0, false, RunSource.Child), "并发档满了：拒（不排队）");
+    }
+
+    private static void HandleBasics()
+    {
+        string id = "run-h-" + Guid.NewGuid().ToString("N")[..6];
+        var handle = new RunHandle(id, "act-h", "句柄", null, null, RunStatus.queued);
+
+        Check.Equal(RunStatus.queued, handle.Status, "初始是排队");
+        RunRegistry.Register(handle);
+        Check.True(RunRegistry.TryGet(id, out _), "登记后按 runId 找得到");
+        Check.False(handle.Wait(TimeSpan.Zero, CancellationToken.None), "没完成时等待立刻超时");
+
+        handle.MarkRunning();
+        Check.Equal(RunStatus.running, handle.Status, "开跑后是 running");
+        handle.Complete(RunStatus.done, RunStopReason.none,
+            ActionRunResult.Success(new Dictionary<string, Value>(), 3, TimeSpan.FromMilliseconds(12)));
+
+        Check.True(handle.Wait(TimeSpan.Zero, CancellationToken.None), "完成后等待立刻返回");
+        Check.True(handle.IsFinished, "完成后 IsFinished");
+        Check.Equal(3, handle.Steps, "结果摘要带步数");
+
+        RunRegistry.MarkFinished(handle);
+        Check.True(RunRegistry.TryGet(id, out RunHandle? found) && found?.Status == RunStatus.done,
+            "结束后仍在最近结果里可查");
+    }
+
+    private static void QueueKeepsRunId()
+    {
+        RunQueue.Clear();
+        string runId = "run-keep-" + Guid.NewGuid().ToString("N")[..6];
+        var handle = new RunHandle(runId, "act-keep", "排队", null, null, RunStatus.queued);
+        var request = new RunRequest(
+            new RunJob { Program = new ActionProgram(), Name = "排队", ActionId = "act-keep" },
+            handle);
+
+        Check.True(RunQueue.TryEnqueue(request), "入队");
+        RunRequest? got = RunQueue.TryDequeue();
+        Check.Equal(runId, got?.Handle.RunId, "出队还是同一个 runId");
+        Check.True(ReferenceEquals(handle, got?.Handle), "出队还是同一个句柄");
+        RunQueue.Clear();
+    }
+
+    private static void RunUnitsBasics()
+    {
+        Check.True(StepRegistry.Default.TryGet("run.start", out IStepUnit? start) && start.Spec.DynamicInputs,
+            "run.start 已注册且按变量名收参数");
+        Check.True(StepRegistry.Default.TryGet("run.wait", out _), "run.wait 已注册");
+        Check.True(StepRegistry.Default.TryGet("run.stop", out _), "run.stop 已注册");
+
+        var waitSelf = new ActionProgram { Name = "等待自己" };
+        waitSelf.Steps.Add(new Step { Unit = "run.wait" }.WithText("run", "run-self"));
+        ActionRunResult waited = new ActionEngine().Run(waitSelf,
+            new ActionRunOptions { RunId = "run-self", ActionId = "act-self" });
+        Check.False(waited.Ok, "不能等待当前运行自己");
+        Check.Contains(waited.Error ?? "", "自己", "错误里说清楚是自己");
+
+        var trialStart = new ActionProgram { Name = "试运行启动" };
+        trialStart.Steps.Add(new Step { Unit = "run.start" }.WithText("action", "act-x"));
+        ActionRunResult trial = new ActionEngine().Run(trialStart,
+            new ActionRunOptions { IsTrial = true, RunId = "run-trial", ActionId = "act-self" });
+        Check.False(trial.Ok, "试运行里不能启动其它运行");
+        Check.Contains(trial.Error ?? "", "试运行", "错误里说明是试运行限制");
+
+        var stopSelf = new ActionProgram { Name = "停自己" };
+        stopSelf.Steps.Add(new Step { Unit = "run.stop" }.WithText("run", "run-self"));
+        ActionRunResult stopped = new ActionEngine().Run(stopSelf,
+            new ActionRunOptions { RunId = "run-self", ActionId = "act-self" });
+        Check.False(stopped.Ok, "不能停当前运行自己");
     }
 
     private static void HookPolicy()

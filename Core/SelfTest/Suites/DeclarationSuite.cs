@@ -114,8 +114,8 @@ internal static class DeclarationSuite
         foreach (IStepUnit unit in StepRegistry.Default.Units)
         {
             if (!unit.Spec.DynamicInputs) continue;
-            Check.Equal("sub.run", unit.Spec.Key,
-                $"单元「{unit.Spec.Key}」声明了 DynamicInputs，但只有「调用子动作」按变量名收参数");
+            Check.True(unit.Spec.Key is "sub.run" or "run.start",
+                $"单元「{unit.Spec.Key}」声明了 DynamicInputs，但只有「调用子动作」/「启动动作」按变量名收参数");
         }
     }
 

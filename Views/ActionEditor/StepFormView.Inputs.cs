@@ -191,9 +191,9 @@ public partial class StepFormView
 
         // 「调用子动作」换了子动作：动态输入 / 输出跟着换（以前绑在下拉的 SelectionChanged 上，
         // 现在子动作是文本框 + ▾，按值变没变来判断）。
-        if (_step.Unit == "sub.run" && _spec.DynamicInputs)
+        if (_step.Unit is "sub.run" or "run.start" && _spec.DynamicInputs)
         {
-            string id = _step.In.TryGetValue("subAction", out var arg) ? arg.Literal.AsText() : "";
+            string id = DynamicTargetId();
             if (!string.Equals(id, _dynamicSubAction, StringComparison.OrdinalIgnoreCase))
             {
                 DropUnknownDynamicArgs();

@@ -4,11 +4,16 @@ using System.Threading;
 using LTools.Config;
 using LTools.Core;
 using LTools.Core.Actions;
+using LTools.Core.Running;
 
 namespace LTools.Features.Running;
 
 /// <summary>一次运行要做的事（动作 / 试运行共用；参数已经由调用方定好）。</summary>
-internal sealed class RunJob
+/// <remarks>
+/// record：运行中临时换 <see cref="InitialVariables"/>（参数框）或换动作体（排队出队时重读动作）
+/// 一律用 <c>with</c>，别手工重造——漏一个字段就是「子运行变成普通运行」这类静默错。
+/// </remarks>
+internal sealed record RunJob
 {
     public required ActionProgram Program { get; init; }
     public required string Name { get; init; }
@@ -21,6 +26,21 @@ internal sealed class RunJob
     public string? ResourceRoot { get; init; }
     public IReadOnlyDictionary<string, Value>? InitialVariables { get; init; }
     public string? StopBeforePath { get; init; }
+
+    /// <summary>父运行的 <c>runId</c>；顶层运行为 null。</summary>
+    public string? ParentRunId { get; init; }
+
+    /// <summary>从顶层到父运行的 ActionId 链（不含自己）；成环与深度校验用。</summary>
+    public IReadOnlyList<string> AncestorActionIds { get; init; } = Array.Empty<string>();
+
+    /// <summary>写运行历史。<c>run.start</c> / 并行分支的子运行不写，避免把父动作的统计冲散。</summary>
+    public bool RecordHistory { get; init; } = true;
+
+    /// <summary>失败时写 <c>logs/last-failure.log</c>；子运行交给父运行写一份。</summary>
+    public bool WriteFailureReport { get; init; } = true;
+
+    /// <summary>进顶部运行指示器 / 托盘计数。子运行不进。</summary>
+    public bool ShowInIndicator { get; init; } = true;
 
     /// <summary>
     /// 步骤路径 → 位置（编辑器「只运行选中」压紧临时动作时，把临时路径映射回原步号）。
@@ -54,10 +74,13 @@ internal sealed class RunJob
 /// </summary>
 internal sealed class ActionRunSession
 {
-    public ActionRunSession(RunJob job, string runId, int copyIndex, bool exclusiveInput, bool resident = false)
+    private int _reason;
+
+    public ActionRunSession(RunJob job, RunHandle handle, int copyIndex, bool exclusiveInput, bool resident = false)
     {
         Job = job;
-        RunId = runId;
+        Handle = handle;
+        RunId = handle.RunId;
         CopyIndex = copyIndex;
         ExclusiveInput = exclusiveInput;
         Resident = resident;
@@ -65,7 +88,18 @@ internal sealed class ActionRunSession
         StartedTick = Environment.TickCount64;
     }
 
+    /// <summary>自测 / 冒烟用：只给一个 runId，句柄不登记。</summary>
+    internal ActionRunSession(RunJob job, string runId, int copyIndex, bool exclusiveInput, bool resident = false)
+        : this(job,
+            new RunHandle(runId, job.ActionId, job.Name, job.ParentRunId, job.AncestorActionIds,
+                RunStatus.running),
+            copyIndex, exclusiveInput, resident)
+    {
+    }
+
     public RunJob Job { get; }
+
+    public RunHandle Handle { get; }
 
     public string RunId { get; }
 
@@ -105,8 +139,27 @@ internal sealed class ActionRunSession
     /// </summary>
     public volatile bool WaitingForUser;
 
-    public volatile bool StopRequested;
+    /// <summary>这次运行为什么被要求停止；第一次设置生效（用户停止优先于父级联）。</summary>
+    public RunStopReason Reason => (RunStopReason)System.Threading.Volatile.Read(ref _reason);
+
+    public void MarkStop(RunStopReason reason)
+    {
+        if (reason == RunStopReason.none) return;
+        System.Threading.Interlocked.CompareExchange(ref _reason, (int)reason, (int)RunStopReason.none);
+    }
+
+    /// <summary>兼容旧调用点：只要被要求停过就是 true。</summary>
+    public bool StopRequested => Reason != RunStopReason.none;
 
     /// <summary>这次运行自己的失败报告路径（失败时才有）。</summary>
     public string? ReportPath { get; set; }
+
+    private int _childStarts;
+
+    /// <summary>已经用 run.start / 并行分支拉起了多少个子运行（累计上限用）。</summary>
+    public int ChildStarts => System.Threading.Volatile.Read(ref _childStarts);
+
+    /// <summary>再登记一个子运行；超过累计上限返回 false。</summary>
+    public bool TryAddChild() =>
+        System.Threading.Interlocked.Increment(ref _childStarts) <= RunLimits.MaxChildStartsPerParent;
 }

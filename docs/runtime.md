@@ -37,6 +37,21 @@
   常驻动作里正在放宏时，F4 也会停那段回放（`MacroPlayer.IsPlayingResident`），但不会停普通动作的宏。
   「全部停止」/ 托盘 / 退出仍走 `CancelAll`（两边都停）。
 
+## 2.2 运行句柄与子运行
+
+- 每次提交都先建 **运行句柄**（`Core/Running/RunHandle`）：`runId` / 状态 / 停止原因 / 结果摘要 / 完成信号。
+  排队、直接开跑、取消改的都是这同一份；出队时**不重新生成 runId**。
+- 最近结束的句柄留在 `RunRegistry`（256 条 / 10 分钟，内存）；`run.wait` 用 Pin 保证等待期间不被淘汰。
+- `run.start` / `run.wait` / `run.stop` 是运行原语（`Features/Units/RunUnits`）：
+  - `run.start` 只接受目标动作的 input 变量（动态参数表单），子运行固定不问参数、不提示、不写运行历史、不进指示器；
+  - 子运行**只在「并发」档**且有空位时开跑，**永不排队**（父运行可能正卡在 `run.wait`，排队会父子互等）；
+  - 父运行被停止 / 失败 → 子运行一起停；父运行正常结束（含 `flow.stop`）→ 子运行继续；
+  - 上限：同一父同时 8 个、累计 256 个、深度 2 层（顶层 = 0）。
+- 试运行（编辑器 / MCP / 子动作）整段独占输入，`run.*` 一律拒绝；含 `run.*` 的草稿只能保存，不能由 agent 试跑。
+- 子运行不计入顶部指示器、托盘计数、面板角标（`RunningActions.SnapshotTopLevel` 过滤）；运行列表仍能看到并按父分组。
+- 停止原因（`RunStopReason`）区分 `user / flowStop / budget / parent / supervisor / failed / startFailed / appExit / cancelled`；
+  预算耗尽不再和用户停止混成一个 `Stopped`。
+
 ## 3. 钩子让路与停止
 
 - `Features/RunHookPolicy`（纯函数）：热键是否接管、CapsLock 是否补 Esc、鼠标手势是否让路、忙提示节流。

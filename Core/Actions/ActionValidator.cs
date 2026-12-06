@@ -549,7 +549,8 @@ internal static class ActionValidator
     private static void ValidateOutputs(ActionProgram program, Step step, UnitSpec spec,
         string path, string label, List<ActionIssue> issues)
     {
-        if (step.Out.Count == 0 || spec.DynamicInputs) return;
+        if (step.Out.Count == 0) return;
+        if (spec.DynamicInputs && step.Unit.Equals("sub.run", StringComparison.OrdinalIgnoreCase)) return;
 
         foreach (string key in step.Out.Keys)
         {

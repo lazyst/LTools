@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using LTools.Core;
+using LTools.Core.Running;
 
 namespace LTools.Features.Running;
 
@@ -75,24 +76,38 @@ internal static class RunningActions
     public static IReadOnlyList<ActionRunSession> Snapshot() =>
         Sessions.Values.OrderBy(x => x.StartedTick).ToArray();
 
+    /// <summary>顶层运行（不含 run.start / 并行分支拉起的子运行）：指示器 / 托盘 / 面板角标只看这份。</summary>
+    public static IReadOnlyList<ActionRunSession> SnapshotTopLevel() =>
+        Sessions.Values.Where(x => x.Job.ParentRunId == null).OrderBy(x => x.StartedTick).ToArray();
+
+    public static bool TryGet(string? runId, out ActionRunSession? session)
+    {
+        session = null;
+        return !string.IsNullOrEmpty(runId) && Sessions.TryGetValue(runId, out session);
+    }
+
     /// <summary>停某一个（按下指示器 / 运行列表里的 ✕）。</summary>
-    public static bool Cancel(string runId)
+    public static bool Cancel(string runId) => Cancel(runId, RunStopReason.user);
+
+    public static bool Cancel(string runId, RunStopReason reason)
     {
         if (string.IsNullOrEmpty(runId) || !Sessions.TryGetValue(runId, out ActionRunSession? session))
             return false;
 
-        session.StopRequested = true;
+        session.MarkStop(reason);
         try { session.Cts.Cancel(); } catch { /* 已释放 */ }
         return true;
     }
 
     /// <summary>停全部普通运行（「全部停止」/ 退出 / 普通停止键的队列清理）。返回请求停掉的条数。</summary>
-    public static int CancelAll()
+    public static int CancelAll() => CancelAll(RunStopReason.user);
+
+    public static int CancelAll(RunStopReason reason)
     {
         int cancelled = 0;
         foreach (ActionRunSession session in Sessions.Values)
         {
-            session.StopRequested = true;
+            session.MarkStop(reason);
             try { session.Cts.Cancel(); } catch { /* 已释放 */ }
             cancelled++;
         }

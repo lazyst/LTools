@@ -230,6 +230,10 @@ internal static partial class AiToolHandlers
             ? arg.Literal.AsText()
             : "";
 
+    private static bool HasRunUnits(ActionProgram program) =>
+        program.Steps.SelectMany(step => step.SelfAndDescendants())
+            .Any(step => step.Unit is "run.start" or "run.wait" or "run.stop");
+
     public static Dictionary<string, object?> StagingRun(string draftId, string? startPath,
         string? stopBeforePath, string? expectedRevision, JsonElement? inputs)
     {
@@ -244,6 +248,12 @@ internal static partial class AiToolHandlers
         if (!string.IsNullOrWhiteSpace(expectedRevision) && snapshot.Revision != null &&
             !string.Equals(expectedRevision.Trim(), snapshot.Revision, StringComparison.OrdinalIgnoreCase))
             throw new DraftConflictException("草稿内容已被改动（期望的 revision 与当前不一致），先重新读取");
+
+        // 试运行整段独占输入：run.start 拉起的子运行会等父运行持有的输入闸，父子互锁。
+        // 与 AllowRealRun 无关，一律拒绝；草稿可以保存，让用户手动跑。
+        if (HasRunUnits(snapshot.Program))
+            throw new AiToolException("run_in_trial_disabled",
+                "草稿里有「启动动作 / 等待运行 / 停止运行」：试运行不能拉起或等待其它运行。先保存，再由用户手动运行。");
 
         if (snapshot.Meta.Kind == DraftKind.subaction)
             return StagingRunSubAction(snapshot, startPath, stopBeforePath, inputs);

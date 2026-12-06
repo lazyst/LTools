@@ -23,10 +23,8 @@ public partial class StepFormView
     {
         var allowed = new HashSet<string>(
             _spec.Inputs.Select(i => i.Key), StringComparer.OrdinalIgnoreCase);
-        string id = _step.In.TryGetValue("subAction", out var arg) ? arg.Literal.AsText() : "";
-        var def = ResolveSubAction(id);
-        if (def != null)
-            foreach (var variable in def.Variables) allowed.Add(variable.Key);
+        string id = DynamicTargetId();
+        foreach (var variable in DynamicInputVars()) allowed.Add(variable.Key);
 
         foreach (string key in _step.In.Keys.ToList())
             if (!allowed.Contains(key)) _step.In.Remove(key);
@@ -37,25 +35,28 @@ public partial class StepFormView
         _dynamicPanel.Children.Clear();
         _dynamicInputs.Clear();
 
-        if (_step.Unit != "sub.run" || !_spec.DynamicInputs) return;
+        if (!_spec.DynamicInputs) return;
+        if (_step.Unit is not ("sub.run" or "run.start")) return;
 
-        string id = _step.In.TryGetValue("subAction", out var arg) ? arg.Literal.AsText() : "";
-        var def = ResolveSubAction(id);
+        string id = DynamicTargetId();
         _dynamicSubAction = id;
+        IReadOnlyList<VariableDef> inputs = DynamicInputVars();
 
         _dynamicPanel.Children.Add(new TextBlock
         {
-            Text = def == null
-                ? "（选一个子动作后，这里会出现它的输入参数）"
-                : "子动作参数",
-            Style = (Style)FindResource(def == null ? "HintLabel" : "SectionLabel"),
+            Text = id.Length == 0
+                ? (_step.Unit == "run.start"
+                    ? "（选一个动作后，这里会出现它的输入参数）"
+                    : "（选一个子动作后，这里会出现它的输入参数）")
+                : (_step.Unit == "run.start" ? "动作参数" : "子动作参数"),
+            Style = (Style)FindResource(id.Length == 0 ? "HintLabel" : "SectionLabel"),
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 2, 0, 6),
         });
 
-        if (def == null) return;
+        if (id.Length == 0) return;
 
-        foreach (var variable in def.Variables.Where(v => v.Direction == VariableDirection.input))
+        foreach (var variable in inputs)
         {
             var spec = new InputSpec(variable.Key,
                 $"{variable.Key}（{ValueKindText.Of(variable.Type)}）", variable.Type);
@@ -81,11 +82,38 @@ public partial class StepFormView
         {
             _dynamicPanel.Children.Add(new TextBlock
             {
-                Text = "这个子动作没有输入参数。",
+                Text = _step.Unit == "run.start" ? "这个动作没有输入参数。" : "这个子动作没有输入参数。",
                 Style = (Style)FindResource("HintLabel"),
                 Margin = new Thickness(0, 0, 0, 4),
             });
         }
+    }
+
+    /// <summary>动态输入的目标 Id：子动作读 subAction，启动动作读 action。</summary>
+    private string DynamicTargetId()
+    {
+        string key = _step.Unit == "run.start" ? "action" : "subAction";
+        return _step.In.TryGetValue(key, out var arg) ? arg.Literal.AsText().Trim() : "";
+    }
+
+    /// <summary>当前目标声明的输入变量；目标没选 / 找不到时为空。</summary>
+    private IReadOnlyList<VariableDef> DynamicInputVars()
+    {
+        string id = DynamicTargetId();
+        if (id.Length == 0) return Array.Empty<VariableDef>();
+
+        if (_step.Unit == "run.start")
+        {
+            ActionDto? action = ActionRegistry.FindById(id);
+            return action?.Program == null
+                ? Array.Empty<VariableDef>()
+                : ActionParams.InputsOf(action.Program);
+        }
+
+        SubActionDef? def = ResolveSubAction(id);
+        return def == null
+            ? Array.Empty<VariableDef>()
+            : def.Variables.Where(v => v.Direction == VariableDirection.input).ToArray();
     }
 
     private FrameworkElement BuildRowFor(InputSpec spec, FrameworkElement editor)
