@@ -195,8 +195,12 @@ public sealed class ActionEngine
                 ? position.Display
                 : UnnumberedLabel(labelPrefix, i);
 
-            parent.State.EnterStep();
             var unit = _registry.Get(step.Unit);
+            // 注释：只在编辑器里显示。放在路径 / 停止点判断之后，
+            // 所以「运行到这一步之前」仍能在注释处停下；但不占步数、不进轨迹。
+            if (unit.Spec.EditorOnly) continue;
+
+            parent.State.EnterStep();
             var ctx = parent.ForStep(step);
             ctx.Path = path;
             ctx.Label = label;

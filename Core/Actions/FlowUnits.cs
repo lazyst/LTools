@@ -21,6 +21,7 @@ internal static class FlowUnits
         registry.Register(new ReturnUnit());
         registry.Register(new DelayUnit());
         registry.Register(new SubRunUnit());
+        registry.Register(new CommentUnit());
     }
 
     /// <summary>条件比较（<c>flow.if</c> / <c>flow.while</c> 共用）。</summary>
@@ -500,6 +501,38 @@ internal static class FlowUnits
             int ms = (int)Math.Clamp(args.Number("ms"), 0, 600_000);
             if (!ctx.Wait(ms))
                 throw new ActionAbortedException("已停止", userCancelled: true);
+        }
+    }
+
+    /// <summary>
+    /// 注释：只给编辑器看的说明，运行期由引擎直接跳过（不占步数、不进轨迹）。
+    /// </summary>
+    /// <remarks>
+    /// 内容按原样保存，不做 <c>${变量}</c> 展开——注释里写 <c>${x}</c> 只是文档，不该被当成取值，
+    /// 也不该让变量校验报「未定义」。引擎的跳过点在路径 / 停止点判断之后，
+    /// 「运行到这一步之前」仍能用注释当分段标记。
+    /// </remarks>
+    private sealed class CommentUnit : IStepUnit
+    {
+        public UnitSpec Spec { get; } = new()
+        {
+            Key = "flow.comment",
+            Name = "注释",
+            Category = "流程",
+            Icon = "note",
+            Description = "只写给人看的说明；运行时会跳过，不执行任何操作、不占步骤",
+            EditorOnly = true,
+            Inputs = new[]
+            {
+                new InputSpec("text", "内容", ValueKind.text, InputEditor.multiline,
+                    Raw: true,
+                    Description: "备注 / 分段说明；原样保存，运行时不读取"),
+            },
+        };
+
+        public void Execute(StepContext ctx, StepArgs args)
+        {
+            // 引擎在调用前就跳过了；保留空实现是为了直接调用动作单元的地方也不会出错。
         }
     }
 }

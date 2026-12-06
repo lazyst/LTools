@@ -16,6 +16,7 @@ internal static class StepTextSuite
         cases.Add(new("steptext", "缩进错误报行号", IndentError));
         cases.Add(new("steptext", "孤立的否则", OrphanElse));
         cases.Add(new("steptext", "注释与空行忽略", CommentsIgnored));
+        cases.Add(new("steptext", "注释步骤往返（含多行 / 井号）", CommentStepRoundTrip));
         cases.Add(new("steptext", "未知单元原样保留", UnknownUnit));
         cases.Add(new("steptext", "值里的井号不切注释", HashInsideValue));
         cases.Add(new("steptext", "重试属性往返与错误", RetryAttribute));
@@ -188,6 +189,18 @@ internal static class StepTextSuite
         Check.True(ok, "注释与空行应被忽略：" + error);
         Check.Equal(1, steps.Count, "只应有一步");
         Check.Equal("1", steps[0].In["value"].Literal.AsText(), "行尾注释不该进入值");
+    }
+
+    private static void CommentStepRoundTrip()
+    {
+        const string body = "第一行说明\n# 这里的井号只是正文";
+        Step comment = Step.Of("flow.comment").WithText("text", body);
+        string text = StepText.Write(new[] { comment });
+
+        Check.True(StepText.TryParse(text, out List<Step> steps, out string? error),
+            "注释步骤应能读回：" + error);
+        Check.Equal("flow.comment", steps[0].Unit, "单元键保留");
+        Check.Equal(body, steps[0].In["text"].Literal.AsText(), "多行正文与井号原样往返");
     }
 
     private static void UnknownUnit()

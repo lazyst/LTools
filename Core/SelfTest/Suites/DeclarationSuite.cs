@@ -33,6 +33,7 @@ internal static class DeclarationSuite
         cases.Add(new("declaration", "名称 / 图标 / 说明 / 分类", Basics));
         cases.Add(new("declaration", "子步骤声明只给流程单元", BodyDeclarations));
         cases.Add(new("declaration", "动态参数只给调用子动作", DynamicInputs));
+        cases.Add(new("declaration", "编辑器专用单元不产出任何东西", EditorOnlyDeclarations));
         cases.Add(new("declaration", "输入参数声明完整", Inputs));
         cases.Add(new("declaration", "选项参数引用真实存在", OptionParams));
         cases.Add(new("declaration", "可见条件引用真实参数", VisibleRules));
@@ -213,6 +214,27 @@ internal static class DeclarationSuite
                     $"单元「{spec.Key}」的参数「{input.Key}」：可见条件里的「{value}」不是「{key}」的选项");
             }
         }
+    }
+
+    private static void EditorOnlyDeclarations()
+    {
+        int found = 0;
+        foreach (IStepUnit unit in StepRegistry.Default.Units)
+        {
+            UnitSpec spec = unit.Spec;
+            if (!spec.EditorOnly) continue;
+            found++;
+
+            string where = $"单元「{spec.Key}」";
+            Check.Equal(UnitKind.action, spec.Kind, $"{where}：编辑器专用单元不能是取值单元");
+            Check.Equal(0, spec.Outputs.Count, $"{where}：不能有输出");
+            Check.Equal(BodyKind.none, spec.Body, $"{where}：不能带子步骤");
+            Check.False(spec.Conditioned, $"{where}：不能带条件");
+            Check.False(spec.DynamicInputs, $"{where}：不能有动态参数");
+            Check.False(spec.RequiresHuman, $"{where}：不该要求人工操作");
+        }
+
+        Check.True(found >= 1, "应至少有一类编辑器专用单元（注释）");
     }
 
     private static void Outputs()

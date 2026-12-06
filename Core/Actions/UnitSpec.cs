@@ -221,6 +221,12 @@ public sealed class UnitSpec
     /// </summary>
     public bool RequiresHuman { get; init; }
 
+    /// <summary>
+    /// 只给编辑器看的步骤（注释）：运行时直接跳过，不占步数、不进轨迹、不执行任何操作。
+    /// 不能有输出、子步骤、条件或动态参数，也不能是取值单元。
+    /// </summary>
+    public bool EditorOnly { get; init; }
+
     public IReadOnlyList<InputSpec> Inputs { get; init; } = Array.Empty<InputSpec>();
 
     public IReadOnlyList<OutputSpec> Outputs { get; init; } = Array.Empty<OutputSpec>();
@@ -269,6 +275,17 @@ public sealed class UnitSpec
                 throw new ActionException($"动作单元「{Key}」有输出缺少 Key");
             if (!seen.Add(output.Key))
                 throw new ActionException($"动作单元「{Key}」的输出「{output.Key}」重复");
+        }
+
+        if (EditorOnly)
+        {
+            if (Kind != UnitKind.action)
+                throw new ActionException($"动作单元「{Key}」是编辑器专用，不能是取值单元");
+            if (Outputs.Count > 0)
+                throw new ActionException($"动作单元「{Key}」是编辑器专用，不能声明输出");
+            if (Body != BodyKind.none || Conditioned || DynamicInputs || RequiresHuman)
+                throw new ActionException(
+                    $"动作单元「{Key}」是编辑器专用，不能有子步骤 / 条件 / 动态参数 / 人工操作");
         }
 
         ValidateOptionParams();

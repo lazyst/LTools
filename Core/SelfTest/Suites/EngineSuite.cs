@@ -39,6 +39,7 @@ internal static class EngineSuite
         cases.Add(new("engine", "跑到停止点之前收尾", StopBeforePath));
         cases.Add(new("engine", "初始变量按声明类型注入", InitialVariables));
         cases.Add(new("engine", "内置变量：__files / __resources 由引擎注入", BuiltInVariables));
+        cases.Add(new("engine", "注释步骤：运行期跳过、不占步数", CommentSkipped));
         cases.Add(new("engine", "轨迹路径与解析后的输入", Trace));
         cases.Add(new("engine", "停止信号打断步骤延迟", StopCancelsDelay));
         cases.Add(new("engine", "停止信号打断每轮间隔", StopCancelsLoopInterval));
@@ -578,6 +579,25 @@ internal static class EngineSuite
         var bad = new ActionRunOptions { StopBeforePath = "/steps/9" };
         ActionRunResult missing = Run(Program(Write("a", "1")), null, bad);
         Check.Contains(missing.Error, "找不到停止点步骤");
+    }
+
+    private static void CommentSkipped()
+    {
+        var echo = TestRegistry.Echo();
+        var traces = new List<StepTrace>();
+
+        Step comment = Step.Of("flow.comment").WithText("text", "这里写说明，${不是变量} 也不该被求值");
+        Step work = Step.Of("test.echo").WithText("text", "x").Output("text", "out");
+
+        ActionRunResult result = Run(
+            Program((VariableDef[]?)null, comment, work),
+            TestRegistry.Create(echo),
+            new ActionRunOptions { StepTrace = traces.Add });
+
+        Check.True(result.Ok, "结果应成功：" + result.Error);
+        Check.Equal(1, echo.Calls, "注释不执行任何动作单元");
+        Check.Equal(1, traces.Count, "注释不进轨迹");
+        Check.Equal(1, result.Steps, "注释不占执行步数");
     }
 
     private static void BuiltInVariables()

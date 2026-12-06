@@ -35,6 +35,7 @@ internal static class StepSummary
         if (!StepRegistry.Default.TryGet(step.Unit, out var unit)) return "";
 
         if (unit.Spec.Conditioned) return ConditionText(step.When);
+        if (unit.Spec.EditorOnly) return FirstArgText(step, unit.Spec);
         if (step.Unit == "sub.run") return SubActionText(step, program);
         if (step.Unit == MacroAction.UnitKey) return MacroText(step);
         if (step.Unit == "input.sendKeys") return KeyText(step);
@@ -60,6 +61,18 @@ internal static class StepSummary
         }
 
         return string.Join(" · ", parts);
+    }
+
+    /// <summary>编辑器专用步骤（注释）的摘要：正文压成一行直接显示，不套「内容 …」。</summary>
+    private static string FirstArgText(Step step, UnitSpec spec)
+    {
+        foreach (var input in spec.Inputs)
+        {
+            if (!step.In.TryGetValue(input.Key, out var arg) || IsEmpty(arg)) continue;
+            string text = ArgText(arg).Replace('\r', ' ').Replace('\n', ' ').Trim();
+            return text;
+        }
+        return "";
     }
 
     /// <summary>输出变量 chip（没有输出变量时为空）。</summary>

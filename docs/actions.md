@@ -75,6 +75,8 @@ StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
 - **执行计数是另一件事**：`ActionRunResult.Steps` / 运行状态 / 日志的「执行 N 步（含循环）」
   数的是真正跑过多少次（循环每轮都算），不能拿来当位置。
 - **`path` 不动**：`/steps/2/then/0` 仍是 MCP、`StartPath` / `StopBeforePath`、轨迹高亮与自测的机器标识。
+- **注释（`flow.comment`）**：占位置号、但运行期直接跳过——不执行、不占执行计数、不进轨迹；
+  「运行到此步之前」仍可在注释处停。正文原样保存，里面的 `${…}` 不当变量引用。
 - `第 N 行` 只留给文本 DSL（`StepText`）的真实文本行号。
 
 ## 2.3 并行分支（`flow.parallel`）

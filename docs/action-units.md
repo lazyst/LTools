@@ -54,7 +54,7 @@ UnitSpec
   `input.macro` 键鼠回放、`text.send` 发送文本、`text.selection` 读取选中文本
 - **流程**：`flow.set` 设置变量、`flow.if` 如果、`flow.repeat` 重复、`flow.forEach` 遍历列表、
   `flow.while` 条件循环、`flow.break` 跳出循环、`flow.continue` 跳到下一次、`flow.stop` 停止、
-  `flow.return` 结束子动作、`flow.delay` 等待、`flow.parallel` 并行分支、`sub.run` 调用子动作、`run.start` 启动动作（不等待）、
+  `flow.return` 结束子动作、`flow.delay` 等待、`flow.comment` 注释（只在编辑器显示，运行跳过）、`flow.parallel` 并行分支、`sub.run` 调用子动作、`run.start` 启动动作（不等待）、
   `run.wait` 等待运行、`run.stop` 停止运行、`flow.lastError` 最近一次错误、
   `flow.lastErrorStep` 上一次失败的步骤、`app.log` 输出日志
 - **文本与数据**：`text.process` 文本处理、`text.regex` 正则提取、`text.hash` 文本哈希、`text.encode` 编解码、

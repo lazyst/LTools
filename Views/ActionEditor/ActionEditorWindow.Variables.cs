@@ -424,7 +424,19 @@ public partial class ActionEditorWindow
         foreach (Step step in AllStepsFlat())
         {
             foreach (var write in VariableWrites.Of(step)) Bump(write.Name, writes: true);
-            foreach (StepArg arg in step.In.Values) CollectArg(arg);
+
+            // Raw 参数（代码 / 注释）里的 ${…} 是字面内容，不算变量引用。
+            StepRegistry.Default.TryGet(step.Unit, out var unit);
+            foreach (var pair in step.In)
+            {
+                InputSpec? input = unit == null
+                    ? null
+                    : unit.Spec.Inputs.FirstOrDefault(i =>
+                        string.Equals(i.Key, pair.Key, StringComparison.OrdinalIgnoreCase));
+                if (input?.Raw == true) continue;
+                CollectArg(pair.Value);
+            }
+
             CollectConditions(step.When);
             foreach (Branch branch in step.Elif) CollectConditions(branch.When);
         }
