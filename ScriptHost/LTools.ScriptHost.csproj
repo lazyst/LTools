@@ -10,8 +10,8 @@
     <AssemblyName>LTools.ScriptHost</AssemblyName>
     <RootNamespace>LTools.ScriptHost</RootNamespace>
     <ApplicationIcon>..\Icon\LTools.ico</ApplicationIcon>
-    <Version>2.6.38</Version>
-    <AssemblyVersion>2.6.38.0</AssemblyVersion>
+    <Version>2.6.39</Version>
+    <AssemblyVersion>2.6.39.0</AssemblyVersion>
     <!-- 普通权限（asInvoker）：故意不写 ApplicationManifest，SDK 默认就是 asInvoker。 -->
   </PropertyGroup>
 
