@@ -268,7 +268,7 @@ internal static class AutomationRunner
                     session.Step = step;
                     if (!resident && (step % 5) == 0) RecordingIndicatorWindow.ShowAutomation();
                 },
-                OnSlowStep = resident ? null : info => ReportSlowStep(session, info, job.Notify, job.SlowStep),
+                OnSlowStep = resident ? null : info => ReportSlowStep(session, info, job.SlowStep),
                 OnUserWait = waiting =>
                 {
                     session.WaitingForUser = waiting;
@@ -497,10 +497,10 @@ internal static class AutomationRunner
     }
 
     /// <summary>
-    /// 一步跑得太久（默认 30 秒）：写一条警告日志、把运行指示器改成「第 N 步已运行 X 秒」，
-    /// 真实运行再给一条 8 秒的提示；编辑器试运行把文案交给状态行。**不杀线程**。
+    /// 一步跑得太久（默认 30 秒）：写一条警告日志、把运行指示器改成「第 N 步已运行 X 秒」；
+    /// 编辑器试运行把文案交给状态行。**不杀线程**，也不弹提示卡片（慢不等于要打断人）。
     /// </summary>
-    private static void ReportSlowStep(ActionRunSession session, SlowStepInfo info, bool notify,
+    private static void ReportSlowStep(ActionRunSession session, SlowStepInfo info,
         Action<SlowStepInfo>? forward)
     {
         // 已经进入「等用户」了（计时器这一拍刚好晚到）：这不是慢，是人在操作。
@@ -523,13 +523,6 @@ internal static class AutomationRunner
 
         try { forward?.Invoke(info); }
         catch (Exception ex) { AppLog.Debug("Flow", $"慢步骤回调失败：{ex.Message}"); }
-
-        if (!notify) return;
-
-        ToastService.Show(
-            $"{StepLabel.Prose(info.Label)}「{info.UnitName}」已运行 {seconds} 秒，仍在这一步里。",
-            "动作有点慢", 8000, ToastKind.warning, key: "slow:" + session.RunId,
-            onClick: OpenLogsFolder, actionText: "查看日志");
     }
 
     /// <summary>
