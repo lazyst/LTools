@@ -203,8 +203,7 @@ public partial class ActionEditorWindow : Window
             _draft = null;
 
             IconSection.Visibility = Visibility.Collapsed;
-            CodeHint.Text = (_isLocalSub ? "动作内调用名：" : "调用名：") + _program.Id;
-            CodeHint.Visibility = Visibility.Visible;
+            UpdateCodeHint();
             EmptyHint.Text = "（空子动作）从左侧点一个动作单元开始，例如：设置变量 → 提示弹窗";
         }
         else if (existing != null)

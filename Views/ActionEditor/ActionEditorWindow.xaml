@@ -838,7 +838,8 @@
                         <Border Height="1" Background="{StaticResource BorderBrush}" Margin="0,14,0,12"/>
 
                         <TextBlock Style="{StaticResource SectionLabel}" Text="名称" Margin="0,0,0,4"/>
-                        <TextBox x:Name="NameBox" MinHeight="32" Margin="0,0,0,12"/>
+                        <TextBox x:Name="NameBox" MinHeight="32" Margin="0,0,0,12"
+                                 TextChanged="NameBox_TextChanged"/>
 
                         <TextBlock Style="{StaticResource SectionLabel}" Text="说明" Margin="0,0,0,4"/>
                         <TextBox x:Name="DescriptionBox" MinHeight="52" MaxHeight="132"
@@ -870,8 +871,21 @@
                             </StackPanel>
                         </StackPanel>
 
-                        <TextBlock x:Name="CodeHint" Style="{StaticResource HintLabel}"
-                                   TextWrapping="Wrap" Visibility="Collapsed" Margin="0,-6,0,12"/>
+                        <!-- 子动作的调用名（= id）：只读文本可选中，旁边的「复制」直接拷 id。 -->
+                        <DockPanel x:Name="CodeHintPanel" Visibility="Collapsed" Margin="0,-6,0,12">
+                            <Button x:Name="CopyCodeHintButton" DockPanel.Dock="Right"
+                                    Style="{StaticResource BtnGhost}" Content="复制"
+                                    FontSize="11" Padding="6,0" MinHeight="22" MinWidth="0"
+                                    Margin="6,0,0,0" ToolTip="复制调用名（调用子动作时填进「子动作」参数）"
+                                    Click="CopyCodeHint_Click"/>
+                            <TextBox x:Name="CodeHint" IsReadOnly="True" MinHeight="0"
+                                     BorderThickness="0" Background="Transparent" Padding="0"
+                                     TextWrapping="Wrap" VerticalContentAlignment="Center"
+                                     Foreground="{DynamicResource HintTextBrush}"
+                                     FontSize="{StaticResource FontSizeSecondary}"
+                                     controls:TextBoxClear.Attach="False"
+                                     ToolTip="可选中复制；调用子动作时 subAction 填的就是这个名字"/>
+                        </DockPanel>
 
                         <StackPanel x:Name="IconSection">
                             <TextBlock Style="{StaticResource SectionLabel}" Text="图标" Margin="0,0,0,6"/>

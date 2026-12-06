@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
@@ -41,11 +42,32 @@ public partial class ActionEditorWindow
     private bool _globalLoaded;
 
     /// <summary>列表里的一行（本地 / 全局子动作都走这里）。</summary>
-    private sealed record SubNavRow(SubActionDef Def, bool Local)
+    /// <remarks>
+    /// 名称与步数都从模型现算；<see cref="Refresh"/> 在名称框输入时实时通知列表，
+    /// 不必等切目标 / 保存后重建（以前左栏一直停在打开时那个名字）。
+    /// </remarks>
+    private sealed class SubNavRow : INotifyPropertyChanged
     {
+        public SubNavRow(SubActionDef def, bool local)
+        {
+            Def = def;
+            Local = local;
+        }
+
+        public SubActionDef Def { get; }
+        public bool Local { get; }
+
         public string Name => string.IsNullOrWhiteSpace(Def.Name) ? Def.Id : Def.Name!;
 
         public string Detail => $"{Def.Id} · {Def.Steps.Count} 步";
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+
+        public void Refresh()
+        {
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Name)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Detail)));
+        }
     }
 
     // ============ 导航 ============
@@ -416,11 +438,10 @@ public partial class ActionEditorWindow
             : _program.Icon;
 
         IconSection.Visibility = _isSubAction ? Visibility.Collapsed : Visibility.Visible;
-        CodeHint.Visibility = _isSubAction ? Visibility.Visible : Visibility.Collapsed;
+        UpdateCodeHint();
 
         if (_isSubAction)
         {
-            CodeHint.Text = (_isLocalSub ? "动作内调用名：" : "调用名：") + _program.Id;
             EmptyHint.Text = "（空子动作）从左侧点一个动作单元开始，例如：设置变量 → 提示弹窗";
             VariablesHint.Text = "子动作的变量：输入 = 调用方传入；输出 = 运行完带回；本地 = 只在子动作里用。";
         }
@@ -432,12 +453,78 @@ public partial class ActionEditorWindow
                 "填过的值会记住；「本地」直接用默认值。";
         }
 
-        string label = _isSubAction
-            ? (_isLocalSub ? "动作内子动作" : "公共子动作") + "：" + DisplayName()
-            : "";
-        _targetHeader = label.Length > 0 ? "步骤 · " + label : "步骤";
-        Title = label.Length > 0 ? _baseTitle + " · " + label : _baseTitle;
+        RefreshTargetTitle();
+    }
+
+    /// <summary>
+    /// 名称框实时同步：左栏子动作列表与中间标题不等保存 / 切目标就跟着改。
+    /// </summary>
+    private void NameBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_subDef == null) return;
+
+        string name = (NameBox.Text ?? "").Trim();
+        _program.Name = name;   // 标题 / 列表共用这一个名字
+        _subDef.Name = name;
+
+        foreach (SubNavRow row in _subRows)
+            if (row.Local == _isLocalSub && ReferenceEquals(row.Def, _subDef)) row.Refresh();
+
+        RefreshTargetTitle();
+    }
+
+    /// <summary>子动作的标题与窗口标题：正在编辑的名字（<see cref="DisplayName"/> 读 <c>_program.Name</c>）。</summary>
+    /// <remarks>独立子动作窗口（<c>_actionProgram == null</c>）的标题由调用方给，不在这里改。</remarks>
+    private void RefreshTargetTitle()
+    {
+        if (_actionProgram == null) return;
+
+        if (!_isSubAction)
+        {
+            _targetHeader = "步骤";
+            Title = _baseTitle;
+            UpdateStepsHeader();
+            return;
+        }
+
+        string label = (_isLocalSub ? "动作内子动作" : "公共子动作") + "：" + DisplayName();
+        _targetHeader = "步骤 · " + label;
+        Title = _baseTitle + " · " + label;
         UpdateStepsHeader();
+    }
+
+    /// <summary>
+    /// 子动作的调用名（= id）：显示成可选中的只读文本，旁边有「复制」按钮。
+    /// 调用子动作时 <c>subAction</c> 填的就是这个名字。
+    /// </summary>
+    private void UpdateCodeHint()
+    {
+        if (!_isSubAction)
+        {
+            CodeHintPanel.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        CodeHintPanel.Visibility = Visibility.Visible;
+        CodeHint.Text = (_isLocalSub ? "动作内调用名：" : "调用名：") + _program.Id;
+        CodeHint.Tag = _program.Id;
+    }
+
+    private void CopyCodeHint_Click(object sender, RoutedEventArgs e)
+    {
+        string id = CodeHint.Tag as string ?? _program.Id;
+        if (string.IsNullOrWhiteSpace(id)) return;
+
+        try
+        {
+            Clipboard.SetText(id);
+            SetStatus($"已复制调用名：{id}", hint: true);
+        }
+        catch (Exception ex)
+        {
+            // 剪贴板被别的程序占着时只提示，不弹模态框打断编辑。
+            SetStatus("复制调用名失败：" + ex.Message, hint: true);
+        }
     }
 
     private string _targetHeader = "步骤";

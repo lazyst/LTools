@@ -142,7 +142,12 @@
                                   Checked="Option_Changed" Unchecked="Option_Changed"/>
 
                         <TextBlock Text="备注" Foreground="{StaticResource SecondaryTextBrush}" Margin="0,10,0,4"/>
-                        <TextBox x:Name="NoteBox" MinHeight="28" TextChanged="Option_Changed"/>
+                        <TextBox x:Name="NoteBox" MinHeight="60" MaxHeight="140"
+                                 AcceptsReturn="True" TextWrapping="Wrap"
+                                 VerticalScrollBarVisibility="Auto"
+                                 controls:TextBoxPlaceholder.Text="这一步的备注（只给自己看，不参与运行）"
+                                 ToolTip="多行备注；Enter 换行，Ctrl+Enter 保存这一步"
+                                 TextChanged="Option_Changed"/>
                     </StackPanel>
                 </Border>
             </StackPanel>

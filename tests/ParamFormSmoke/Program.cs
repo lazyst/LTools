@@ -664,6 +664,8 @@ internal static class Program
 
         var note = (TextBox?)Field(form!, "NoteBox");
         Check(note != null, "表单里有备注框");
+        Check(note != null && note.AcceptsReturn && note.TextWrapping == TextWrapping.Wrap,
+            "备注框是多行文本（Enter 换行，Ctrl+Enter 保存）");
         if (note != null) note.Text = "看一眼顺便改一个字";
         editor.UpdateLayout();
 
@@ -829,11 +831,31 @@ internal static class Program
         Check(nameBox.Text == "本地子动作", $"点击后名称框切到子动作（实际「{nameBox.Text}」）");
         Check(subs.SelectedIndex == 0, "点击子动作后该行保持选中");
         Check(steps.Items.Count == local.Steps.Count, "中间栏是子动作的步骤");
+
+        // 调用名（= id）要能看、能选中、能一键复制；调用子动作时 subAction 填的就是它。
+        var codeHint = (TextBox?)Field(editor, "CodeHint");
+        Check(codeHint != null && codeHint.IsReadOnly, "调用名是可选中的只读文本");
+        Check((codeHint?.Tag as string) == local.Id, $"调用名 Tag 是子动作 id（实际「{codeHint?.Tag}」）");
+        var copyHint = (Button?)Field(editor, "CopyCodeHintButton");
+        Check(copyHint != null, "调用名旁边有复制按钮");
+        if (copyHint != null)
+        {
+            copyHint.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump(editor);
+            Check(Clipboard.GetText() == local.Id, "复制按钮把调用名放进剪贴板");
+        }
+
         SavePng(editor, "target-nav.png");
 
         nameBox.Text = "本地子动作（改）";
         editor.UpdateLayout();
         Check(subs.SelectedIndex == 0, "编辑名称时子动作仍保持选中");
+
+        // 左栏那一行要跟手改，不能等切目标 / 保存后重建。
+        object? subRow = subs.Items.Count > 0 ? subs.Items[0] : null;
+        string? subRowName = subRow?.GetType().GetProperty("Name")?.GetValue(subRow) as string;
+        Check(subRowName == "本地子动作（改）",
+            $"左栏子动作名称实时更新（实际「{subRowName}」）");
         nav.SelectedIndex = 0;
         Pump(editor);
         editor.UpdateLayout();
