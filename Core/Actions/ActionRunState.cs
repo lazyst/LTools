@@ -18,16 +18,30 @@ internal sealed class ActionRunState
 
     private readonly IReadOnlyDictionary<string, StepPosition> _positions;
 
+    private readonly int _maxSteps;
+    private readonly int _maxIterations;
+    private readonly TimeSpan _maxDuration;
+    private readonly bool _budgetUnlimited;
+
     public ActionRunState(ActionRunOptions options, ActionProgram program)
     {
         _options = options;
         Program = program;
         _positions = options.StepPositions ?? StepLocator.Positions(program.Steps);
-        _deadline = DateTime.UtcNow + options.MaxDuration;
+
+        RunBudget? budget = options.Budget;
+        _budgetUnlimited = budget?.Unlimited == true;
+        _maxSteps = budget == null ? options.MaxSteps : budget.RemainingSteps;
+        _maxIterations = budget == null ? options.MaxLoopIterations : budget.RemainingIterations;
+        _maxDuration = budget == null ? options.MaxDuration : budget.RemainingDuration;
+        _deadline = DateTime.UtcNow + _maxDuration;
     }
 
     /// <summary>本次运行的动作（子动作解析用）。</summary>
     public ActionProgram Program { get; }
+
+    /// <summary>步骤路径 → 位置（并行分支的子运行直接沿用父运行这份，保证标签一致）。</summary>
+    public IReadOnlyDictionary<string, StepPosition> Positions => _positions;
 
     /// <summary>按路径查这一步的位置（轨迹 / 日志里的 <c>#5 · 满足时 › 第 1 个</c>）。</summary>
     public bool TryGetPosition(string path, out StepPosition position) =>
@@ -69,9 +83,30 @@ internal sealed class ActionRunState
 
     public int CursorY => _options.CursorY;
 
-    public int MaxLoopIterations => _options.Unlimited ? int.MaxValue : _options.MaxLoopIterations;
+    public int MaxLoopIterations =>
+        _options.Unlimited || _budgetUnlimited ? int.MaxValue : _maxIterations;
 
     public int StepCount => _steps;
+
+    /// <summary>
+    /// 此刻还剩多少预算（并行分支开跑时抄给子运行）。常驻 / 预算不限时返回
+    /// <see cref="RunBudget.Unlimited"/>。
+    /// </summary>
+    public RunBudget RemainingBudget()
+    {
+        if (_options.Unlimited || _budgetUnlimited) return new RunBudget { Unlimited = true };
+
+        TimeSpan left;
+        lock (_clockGate) left = _deadline - DateTime.UtcNow;
+        if (left < TimeSpan.Zero) left = TimeSpan.Zero;
+
+        return new RunBudget
+        {
+            RemainingDuration = left,
+            RemainingSteps = Math.Max(0, _maxSteps - _steps),
+            RemainingIterations = Math.Max(0, MaxLoopIterations - _iterations),
+        };
+    }
 
     /// <summary>正在等用户操作（<c>ui.xaml</c> 窗口 / 参数框）：这段时间不属于动作的执行时间。</summary>
     public bool IsWaitingForUser
@@ -165,7 +200,7 @@ internal sealed class ActionRunState
     /// <summary>是否已经超过单次运行上限（常驻运行 / 暂停期间 / 动作已跑完的事件窗口永远返回 false）。</summary>
     private bool DeadlineExpired()
     {
-        if (_options.Unlimited || Finished) return false;
+        if (_options.Unlimited || _budgetUnlimited || Finished) return false;
         lock (_clockGate)
         {
             if (_pauseDepth > 0) return false;
@@ -227,7 +262,7 @@ internal sealed class ActionRunState
     /// </summary>
     public void PushStep(string path, string label, IStepUnit unit)
     {
-        if (_options.Unlimited) return;
+        if (_options.Unlimited || _budgetUnlimited) return;
         if (_options.OnSlowStep == null || _options.SlowStepWarn <= TimeSpan.Zero) return;
 
         lock (_slowLock)
@@ -247,7 +282,7 @@ internal sealed class ActionRunState
     /// <summary>起一个 1 秒计时器查「这一步是不是太久了」；没开看门狗时返回 null。</summary>
     public IDisposable? StartSlowWatch()
     {
-        if (_options.Unlimited) return null;
+        if (_options.Unlimited || _budgetUnlimited) return null;
         if (_options.OnSlowStep == null || _options.SlowStepWarn <= TimeSpan.Zero) return null;
 
         // 心跳 1 秒：阈值默认 30 秒，所以发现延迟最多 1 秒左右，不会因为「每 32 步才看一次钟」而漏掉。
@@ -285,14 +320,14 @@ internal sealed class ActionRunState
             throw new ActionAbortedException("已停止", userCancelled: true);
 
         _steps++;
-        if (!_options.Unlimited && _steps > _options.MaxSteps)
-            throw new ActionAbortedException($"执行步数超过上限（{_options.MaxSteps} 步），已自动停止",
+        if (!_options.Unlimited && !_budgetUnlimited && _steps > _maxSteps)
+            throw new ActionAbortedException($"执行步数超过上限（{_maxSteps} 步），已自动停止",
                 stopReason: RunStopReason.budget);
 
         // 每 32 步检查一次时钟，避免热循环里频繁取时间。
         if ((_steps & 31) == 0 && DeadlineExpired())
             throw new ActionAbortedException(
-                $"执行时间超过上限（{_options.MaxDuration.TotalMinutes:0} 分钟），已自动停止",
+                $"执行时间超过上限（{_maxDuration.TotalMinutes:0} 分钟），已自动停止",
                 stopReason: RunStopReason.budget);
 
         _options.StepStarted?.Invoke(_steps);
@@ -306,7 +341,7 @@ internal sealed class ActionRunState
 
         if ((++_iterations & 31) == 0 && DeadlineExpired())
             throw new ActionAbortedException(
-                $"执行时间超过上限（{_options.MaxDuration.TotalMinutes:0} 分钟），已自动停止",
+                $"执行时间超过上限（{_maxDuration.TotalMinutes:0} 分钟），已自动停止",
                 stopReason: RunStopReason.budget);
     }
 
@@ -318,15 +353,15 @@ internal sealed class ActionRunState
         if (Token.IsCancellationRequested)
             throw new ActionAbortedException("已停止", userCancelled: true);
 
-        if (_options.Unlimited) return;
+        if (_options.Unlimited || _budgetUnlimited) return;
 
-        if (_steps > _options.MaxSteps)
-            throw new ActionAbortedException($"执行步数超过上限（{_options.MaxSteps} 步），已自动停止",
+        if (_steps > _maxSteps)
+            throw new ActionAbortedException($"执行步数超过上限（{_maxSteps} 步），已自动停止",
                 stopReason: RunStopReason.budget);
 
         if (DeadlineExpired())
             throw new ActionAbortedException(
-                $"执行时间超过上限（{_options.MaxDuration.TotalMinutes:0} 分钟），已自动停止",
+                $"执行时间超过上限（{_maxDuration.TotalMinutes:0} 分钟），已自动停止",
                 stopReason: RunStopReason.budget);
     }
 

@@ -376,6 +376,8 @@ public partial class ActionEditorWindow
                 WalkPaths(step.Elif[b].Steps, $"{path}/elif{b + 1}", output);
             WalkPaths(step.Else, $"{path}/else", output);
             WalkPaths(step.Body, $"{path}/body", output);
+            for (int b = 0; b < step.Branches.Count; b++)
+                WalkPaths(step.Branches[b].Steps, $"{path}/branches/{b + 1}", output);
         }
 
         return output;

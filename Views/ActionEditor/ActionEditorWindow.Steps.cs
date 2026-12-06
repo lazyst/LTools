@@ -24,7 +24,7 @@ public partial class ActionEditorWindow
 {
     // ============ 步骤列表 ============
 
-    /// <summary>被折叠的块（如果 / 循环）。按步骤对象记，重建列表后仍然有效；只在本次编辑期间有效。</summary>
+    /// <summary>被折叠的块（如果 / 循环 / 并行）。按步骤对象记，重建列表后仍然有效；只在本次编辑期间有效。</summary>
     private readonly HashSet<Step> _collapsed = new();
 
     private void ReloadRows(Step? select = null)
@@ -81,7 +81,8 @@ public partial class ActionEditorWindow
 
             BodyKind body = SpecOf(step)?.Body ?? BodyKind.none;
             bool hasChildren = body != BodyKind.none
-                && step.Body.Count + step.Then.Count + step.Else.Count + step.Elif.Count > 0;
+                && (step.Body.Count + step.Then.Count + step.Else.Count + step.Elif.Count
+                    + step.Branches.Count > 0 || body == BodyKind.branches);
             bool collapsed = hasChildren && _collapsed.Contains(step);
 
             _rows.Add(MakeRow(step, list, i, depth,
@@ -114,6 +115,28 @@ public partial class ActionEditorWindow
                 AddBranch(step.Body, depth + 1, "循环体为空 · 选中这一行后从左侧添加", numbers);
                 _rows.Add(MarkerRow("结束循环", depth, list, i + 1));
             }
+            else if (body == BodyKind.branches)
+            {
+                if (step.Branches.Count == 0)
+                {
+                    _rows.Add(MarkerRow("还没有分支 · 用行内「＋」或右键加一支", depth + 1));
+                }
+                else
+                {
+                    for (int b = 0; b < step.Branches.Count; b++)
+                    {
+                        ParallelBranch branch = step.Branches[b];
+                        string name = (branch.Name ?? "").Trim();
+                        string title = name.Length == 0 ? $"分支 {b + 1}（未命名）" : $"分支「{name}」";
+                        if (branch.Out.Count > 0)
+                            title += " · 输出 " + string.Join("、", branch.Out.Values.Where(v => !string.IsNullOrWhiteSpace(v)));
+                        _rows.Add(MarkerRow(title, depth, branch.Steps, 0,
+                            parallel: branch, parallelOwner: step));
+                        AddBranch(branch.Steps, depth + 1, "这一支为空 · 选中这一行后从左侧添加", numbers);
+                    }
+                }
+                _rows.Add(MarkerRow("结束并行", depth, list, i + 1));
+            }
         }
     }
 
@@ -122,7 +145,8 @@ public partial class ActionEditorWindow
         step.Then.Sum(s => 1 + DescendantCount(s))
         + step.Else.Sum(s => 1 + DescendantCount(s))
         + step.Elif.Sum(b => b.Steps.Sum(s => 1 + DescendantCount(s)))
-        + step.Body.Sum(s => 1 + DescendantCount(s));
+        + step.Body.Sum(s => 1 + DescendantCount(s))
+        + step.Branches.Sum(b => b.Steps.Sum(s => 1 + DescendantCount(s)));
 
     private void AddBranch(List<Step> branch, int depth, string emptyHint,
         IReadOnlyDictionary<Step, int> numbers)
@@ -171,17 +195,22 @@ public partial class ActionEditorWindow
             HasChildren = hasChildren,
             IsCollapsed = collapsed,
             CanAddElif = spec?.Body == BodyKind.thenElse,
+            CanAddParallel = spec?.Body == BodyKind.branches,
             IssueMark = mark,
             IssueBrush = markBrush,
             IssueTip = markTip,
         };
     }
 
-    /// <summary>行内「＋」：给这条「如果」加一路「否则如果」，加完直接打开条件框。</summary>
+    /// <summary>行内「＋」：给「如果」加一路「否则如果」，给「并行」加一支；加完直接编辑。</summary>
     private void AddElif_Click(object sender, RoutedEventArgs e)
     {
         StepRow? row = RowOf(sender);
-        if (row?.Step != null) AddElif(row.Step);
+        if (row?.Step == null) return;
+
+        BodyKind? body = SpecOf(row.Step)?.Body;
+        if (body == BodyKind.branches) AddParallelBranch(row.Step);
+        else AddElif(row.Step);
     }
 
     /// <summary>折叠箭头：收起 / 展开这一块（子步骤不占行，选中项与滚动位置尽量保留）。</summary>
@@ -201,7 +230,8 @@ public partial class ActionEditorWindow
     {
         foreach (Step step in AllStepsFlat())
             if (step.Body.Count + step.Then.Count + step.Else.Count
-                + step.Elif.Sum(b => b.Steps.Count) > 0) _collapsed.Add(step);
+                + step.Elif.Sum(b => b.Steps.Count)
+                + step.Branches.Sum(b => b.Steps.Count) > 0) _collapsed.Add(step);
         ReloadRows();
     }
 
@@ -241,6 +271,7 @@ public partial class ActionEditorWindow
             foreach (Branch branch in step.Elif) CollectAll(branch.Steps, ancestors, into);
             CollectAll(step.Else, ancestors, into);
             CollectAll(step.Body, ancestors, into);
+            foreach (ParallelBranch branch in step.Branches) CollectAll(branch.Steps, ancestors, into);
             ancestors.RemoveAt(ancestors.Count - 1);
         }
     }
@@ -250,7 +281,8 @@ public partial class ActionEditorWindow
     /// 「否则」= 假分支开头，「结束如果」「结束循环」= 这一块之后的下一行。
     /// </summary>
     private static StepRow MarkerRow(string text, int depth, List<Step>? owner = null, int index = 0,
-        Branch? branch = null, Step? branchOwner = null) => new()
+        Branch? branch = null, Step? branchOwner = null,
+        ParallelBranch? parallel = null, Step? parallelOwner = null) => new()
     {
         Depth = depth,
         IsMarker = true,
@@ -259,6 +291,8 @@ public partial class ActionEditorWindow
         Index = index,
         Branch = branch,
         BranchOwner = branchOwner,
+        Parallel = parallel,
+        ParallelOwner = parallelOwner,
     };
 
     private StepRow? SelectedRow() => StepList.SelectedItem as StepRow;
@@ -384,6 +418,13 @@ public partial class ActionEditorWindow
             return;
         }
 
+        // 「并行分支」标记行双击 = 改名称 / 输出映射
+        if (row?.Parallel != null && row.ParallelOwner != null)
+        {
+            EditParallelBranch(row.ParallelOwner, row.Parallel, attached: true);
+            return;
+        }
+
         if (row?.Step == null || row.Owner == null) return;
         EditSelected(row);
     }
@@ -442,6 +483,100 @@ public partial class ActionEditorWindow
 
         PushUndo("删除否则如果");
         owner.Elif.Remove(branch);
+        _collapsed.Remove(owner);
+        ReloadRows();
+    }
+
+    /// <summary>加一支并行分支；名称 / 输出在一个对话框里填。取消 = 不加。</summary>
+    private void AddParallelBranch(Step owner)
+    {
+        EnsureTargetUiLoaded();
+        if (!YieldDrawerFor(owner, "加一路并行分支")) return;
+
+        var branch = new ParallelBranch { Name = $"分支 {owner.Branches.Count + 1}" };
+        if (!EditParallelBranch(owner, branch, attached: false)) return;
+
+        PushUndo("加一路并行分支");
+        owner.Branches.Add(branch);
+        ReloadRows();
+    }
+
+    /// <summary>改一支并行分支的名称 / 输出映射。名称非空且不重；父变量在本步内唯一。</summary>
+    private bool EditParallelBranch(Step owner, ParallelBranch branch, bool attached)
+    {
+        if (attached && !YieldDrawerFor(owner, "改这一支并行")) return false;
+
+        var lines = new List<string> { (branch.Name ?? "").Trim() };
+        foreach (var pair in branch.Out) lines.Add($"{pair.Key}={pair.Value}");
+
+        var (ok, text) = InputDialog.Show(this, "并行分支",
+            "第一行：分支名（必填，不能和别的分支重名）\n后面每行：分支里的变量=父运行的变量（可留空）",
+            string.Join("\n", lines), multiline: true);
+        if (!ok) return false;
+
+        string[] typed = text.Replace("\r\n", "\n").Split('\n');
+        string name = typed.Length == 0 ? "" : typed[0].Trim();
+        if (name.Length == 0)
+        {
+            ToastService.Show("分支名不能为空", "并行分支", 3000, ToastKind.error);
+            return false;
+        }
+        if (owner.Branches.Any(b => !ReferenceEquals(b, branch)
+                && string.Equals((b.Name ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase)))
+        {
+            ToastService.Show($"已经有一支叫「{name}」了", "并行分支", 3000, ToastKind.error);
+            return false;
+        }
+
+        var outs = new List<(string Key, string Target)>();
+        for (int i = 1; i < typed.Length; i++)
+        {
+            string line = typed[i].Trim();
+            if (line.Length == 0) continue;
+
+            int eq = line.IndexOf('=');
+            if (eq <= 0 || eq == line.Length - 1)
+            {
+                ToastService.Show($"第 {i + 1} 行要写成「变量=父变量」", "并行分支", 3500, ToastKind.error);
+                return false;
+            }
+
+            string key = line[..eq].Trim();
+            string target = line[(eq + 1)..].Trim();
+            bool taken = outs.Any(o => string.Equals(o.Target, target, StringComparison.OrdinalIgnoreCase))
+                || owner.Out.Values.Any(v => string.Equals((v ?? "").Trim(), target, StringComparison.OrdinalIgnoreCase))
+                || owner.Branches.Any(b => !ReferenceEquals(b, branch)
+                    && b.Out.Values.Any(v => string.Equals((v ?? "").Trim(), target, StringComparison.OrdinalIgnoreCase)));
+            if (taken)
+            {
+                ToastService.Show($"父变量「{target}」被写了两遍（并行时后完成的会覆盖）",
+                    "并行分支", 3500, ToastKind.error);
+                return false;
+            }
+
+            outs.Add((key, target));
+        }
+
+        if (attached) PushUndo("修改并行分支");
+        branch.Name = name;
+        branch.Out.Clear();
+        foreach (var (key, target) in outs) branch.Out[key] = target;
+        if (attached) ReloadRows();
+        return true;
+    }
+
+    /// <summary>删掉一支并行分支（连着它的子步骤）。</summary>
+    private void DeleteParallelBranch(Step owner, ParallelBranch branch)
+    {
+        if (!YieldDrawerFor(owner, "删掉这一支")) return;
+
+        string name = (branch.Name ?? "").Trim();
+        if (branch.Steps.Count > 0 && !ConfirmDialog.Confirm(this, "删除这一支",
+                $"这一支「{name}」里有 {branch.Steps.Count} 步，会一起删除。", danger: true))
+            return;
+
+        PushUndo("删除并行分支");
+        owner.Branches.Remove(branch);
         _collapsed.Remove(owner);
         ReloadRows();
     }
@@ -511,7 +646,8 @@ public partial class ActionEditorWindow
         if (row?.Step == null || row.Owner == null) return;
 
         if (row.Step.Body.Count + row.Step.Then.Count + row.Step.Else.Count
-            + row.Step.Elif.Sum(b => b.Steps.Count) > 0
+            + row.Step.Elif.Sum(b => b.Steps.Count)
+            + row.Step.Branches.Sum(b => b.Steps.Count) > 0
             && !ConfirmDialog.Confirm(this, "删除步骤",
                 $"「{StepSummary.Title(row.Step)}」带有子步骤，会一起删除。", danger: true))
             return;

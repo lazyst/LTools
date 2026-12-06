@@ -12,8 +12,9 @@ namespace LTools.Core.Actions;
 /// 用户完全看不出「为什么里面那几步没跑」。
 /// </para>
 /// <para>
-/// 规则只有三条：<see cref="BodyKind.none"/> 一个子列表都不能有；<see cref="BodyKind.body"/>
-/// 只认 <c>body</c>；<see cref="BodyKind.thenElse"/> 只认 <c>then</c> / <c>else</c>。
+/// 规则：<see cref="BodyKind.none"/> 一个子列表都不能有；<see cref="BodyKind.body"/>
+/// 只认 <c>body</c>；<see cref="BodyKind.thenElse"/> 只认 <c>then</c> / <c>elif</c> / <c>else</c>；
+/// <see cref="BodyKind.branches"/> 只认 <c>branches</c>。
 /// 未知动作单元不判定（照读照写，交给「未知的动作单元」那条错误）。
 /// </para>
 /// </remarks>
@@ -31,22 +32,30 @@ internal static class StepBody
         {
             case BodyKind.none:
             {
-                int stray = body + then + otherwise + elif;
+                int stray = body + then + otherwise + elif + step.Branches.Count;
                 if (stray == 0) return null;
-                return $"「{spec.Name}」不带子步骤，这一步下面的 {stray} 步不会执行（分支 / 循环请用「如果」或循环步骤）";
+                return $"「{spec.Name}」不带子步骤，这一步下面的 {stray} 步不会执行（分支 / 循环请用「如果」「循环」或「并行」步骤）";
             }
 
             case BodyKind.body:
             {
-                int stray = then + otherwise + elif;
+                int stray = then + otherwise + elif + step.Branches.Count;
                 if (stray == 0) return null;
-                return $"「{spec.Name}」只有循环体，没有「满足时 / 否则如果 / 否则」分支，这里有 {stray} 步没地方执行";
+                return $"「{spec.Name}」只有循环体，不认「满足时 / 否则如果 / 否则 / 并行分支」，这里有 {stray} 步没地方执行";
+            }
+
+            case BodyKind.branches:
+            {
+                int stray = body + then + otherwise + elif;
+                if (stray == 0) return null;
+                return $"「{spec.Name}」用并行分支（branches），不认循环体 / 条件分支，这里有 {stray} 步没地方执行";
             }
 
             default:
             {
-                if (body == 0) return null;
-                return $"「{spec.Name}」用「满足时 / 否则如果 / 否则」分支，不认循环体，这里有 {body} 步没地方执行";
+                if (body == 0 && step.Branches.Count == 0) return null;
+                return $"「{spec.Name}」用「满足时 / 否则如果 / 否则」分支，不认循环体 / 并行分支，这里有 " +
+                       $"{body + step.Branches.Count} 步没地方执行";
             }
         }
     }
@@ -92,5 +101,12 @@ internal static class StepBody
                 yield return (step.Elif[i].Steps, $"否则如果 {i + 1}");
         }
         if (step.Else.Count > 0) yield return (step.Else, "否则");
+        for (int i = 0; i < step.Branches.Count; i++)
+        {
+            ParallelBranch branch = step.Branches[i];
+            if (branch.Steps.Count == 0) continue;
+            string name = (branch.Name ?? "").Trim();
+            yield return (branch.Steps, name.Length == 0 ? $"分支 {i + 1}" : $"分支「{name}」");
+        }
     }
 }

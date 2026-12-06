@@ -34,6 +34,11 @@ internal static class VariableWrites
         foreach (var pair in step.Out)
             yield return new WrittenVariable(pair.Value ?? "", pair.Key, IsOutput: true);
 
+        // 并行分支的输出映射（分支变量 → 父变量）也是这一步写出的变量。
+        foreach (ParallelBranch branch in step.Branches)
+            foreach (var pair in branch.Out)
+                yield return new WrittenVariable(pair.Value ?? "", pair.Key, IsOutput: true);
+
         if (!step.Unit.Equals(SetUnitKey, StringComparison.OrdinalIgnoreCase)) yield break;
 
         // 名字写成模板（`${前缀}_a`）时运行期才知道写进哪个变量，静态登记 / 校验认不了。

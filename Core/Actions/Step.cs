@@ -127,7 +127,8 @@ public sealed class StepArg
 /// </summary>
 /// <remarks>
 /// 控制流不是节点图：<c>if</c> / 循环就是普通步骤，分支体放在 <see cref="Then"/> /
-/// <see cref="Elif"/> / <see cref="Else"/> / <see cref="Body"/> 里，编辑器和执行器都只处理一种递归。
+/// <see cref="Elif"/> / <see cref="Else"/> / <see cref="Body"/> 里，编辑器和执行器都只处理一种递归；
+/// 并行是例外——<see cref="Branches"/> 里每一支交给子运行，父运行只等它们收尾。
 /// </remarks>
 public sealed class Step
 {
@@ -170,6 +171,14 @@ public sealed class Step
     [JsonPropertyName("else")]
     [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
     public List<Step> Else { get; } = new();
+
+    /// <summary>
+    /// 并行分支（只有 <c>flow.parallel</c> 用）：每一支在独立子运行里跑，
+    /// 顺序固定排在 <see cref="Then"/> / <see cref="Elif"/> / <see cref="Else"/> / <see cref="Body"/> 之后。
+    /// </summary>
+    [JsonPropertyName("branches")]
+    [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
+    public List<ParallelBranch> Branches { get; } = new();
 
     [JsonPropertyName("note")]
     public string? Note { get; set; }
@@ -231,13 +240,14 @@ public sealed class Step
     }
 
     /// <summary>
-    /// 递归枚举所有子步骤（含自身）。顺序固定为 Then → Elif → Else → Body，
+    /// 递归枚举所有子步骤（含自身）。顺序固定为 Then → Elif → Else → Body → Branches，
     /// 与 <see cref="StepLocator"/> / 编辑器列表一致；改这里先看定位器。
     /// </summary>
     public IEnumerable<Step> SelfAndDescendants()
     {
         yield return this;
-        foreach (var child in Then.Concat(Elif.SelectMany(b => b.Steps)).Concat(Else).Concat(Body))
+        foreach (var child in Then.Concat(Elif.SelectMany(b => b.Steps)).Concat(Else).Concat(Body)
+                     .Concat(Branches.SelectMany(b => b.Steps)))
             foreach (var step in child.SelfAndDescendants())
                 yield return step;
     }
@@ -265,6 +275,7 @@ public sealed class Step
         foreach (var child in Then) clone.Then.Add(child.Clone());
         foreach (Branch branch in Elif) clone.Elif.Add(branch.Clone());
         foreach (var child in Else) clone.Else.Add(child.Clone());
+        foreach (ParallelBranch branch in Branches) clone.Branches.Add(branch.Clone());
 
         return clone;
     }
@@ -288,6 +299,37 @@ public sealed class Branch
         var clone = new Branch();
         clone.When.CopyFrom(When);
         foreach (Step step in Steps) clone.Steps.Add(step.Clone());
+        return clone;
+    }
+}
+
+/// <summary>
+/// 「并行」的一支：名称 + 子步骤 + 输出映射。每支是一个独立子运行（<c>flow.parallel</c>）。
+/// </summary>
+/// <remarks>
+/// <see cref="Out"/> 是「分支里的变量名 → 父运行的变量名」。只有等这一支跑完（不是超时取消 /
+/// 任一分支收尾后还在跑）才把这个变量带回父运行；未声明的输出丢弃。
+/// </remarks>
+public sealed class ParallelBranch
+{
+    /// <summary>分支名（校验唯一；为空时位置文案退回「分支 N」）。</summary>
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = "";
+
+    [JsonPropertyName("steps")]
+    [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
+    public List<Step> Steps { get; } = new();
+
+    /// <summary>分支变量名 → 父运行变量名（不写则这一支什么都不带回）。</summary>
+    [JsonPropertyName("out")]
+    [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
+    public Dictionary<string, string> Out { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public ParallelBranch Clone()
+    {
+        var clone = new ParallelBranch { Name = Name };
+        foreach (Step step in Steps) clone.Steps.Add(step.Clone());
+        foreach (var pair in Out) clone.Out[pair.Key] = pair.Value;
         return clone;
     }
 }

@@ -34,6 +34,7 @@ internal static class Program
             ConcurrentDifferent();
             ConcurrentSameAction();
             ChildRuns();
+            ParallelBranches();
             QueueAndDedupe();
             CancelOne();
             TrialRun();
@@ -163,6 +164,157 @@ internal static class Program
         RunCoordinator.CancelAll();
         Check("子运行：全停后清空", WaitFor(() => RunningActions.Count == 0, 3000));
     }
+
+    private static void ParallelBranches()
+    {
+        AppState.ActionRun = new ActionRunConfig(ActionRunMode.concurrent, MaxConcurrent: 4, MaxQueued: 4);
+
+        // ---- 两支各睡 1s：并发的总耗时应该明显小于 2s；每支的输出经 out 合并回父运行。 ----
+        ActionProgram both = new() { Name = "并行-" + Tag };
+        both.Variables.Add(new VariableDef { Key = "left", Type = ValueKind.text });
+        both.Variables.Add(new VariableDef { Key = "right", Type = ValueKind.text });
+        both.Variables.Add(new VariableDef { Key = "parallelState", Type = ValueKind.text });
+
+        var parallel = new Step { Unit = "flow.parallel" };
+        parallel.In["wait"] = StepArg.FromText("all");
+        parallel.Out["state"] = "parallelState";
+
+        var left = new ParallelBranch { Name = "左" };
+        left.Steps.Add(DelayStep(1000));
+        left.Steps.Add(SetStep("branchLeft", "L"));
+        left.Out["branchLeft"] = "left";
+
+        var right = new ParallelBranch { Name = "右" };
+        right.Steps.Add(DelayStep(1000));
+        right.Steps.Add(SetStep("branchRight", "R"));
+        right.Out["branchRight"] = "right";
+
+        parallel.Branches.Add(left);
+        parallel.Branches.Add(right);
+        both.Steps.Add(parallel);
+
+        var watch = Stopwatch.StartNew();
+        ActionRunResult? bothResult = RunToEnd("并行两支", both);
+        watch.Stop();
+
+        Check("并行：两支用时 < 1.9s（真的同时跑）", watch.ElapsedMilliseconds < 1900,
+            $"{watch.ElapsedMilliseconds} ms");
+        Check("并行：父运行正常结束", bothResult?.Ok == true, bothResult?.Error);
+        Check("并行：收尾方式 = done", Var(bothResult, "parallelState") == "done",
+            Var(bothResult, "parallelState"));
+        Check("并行：左支输出合并回父变量", Var(bothResult, "left") == "L", Var(bothResult, "left"));
+        Check("并行：右支输出合并回父变量", Var(bothResult, "right") == "R", Var(bothResult, "right"));
+
+        // ---- 一支失败：另一支被取消，整组失败，别等它睡满 5s。 ----
+        ActionProgram failing = new() { Name = "并行失败-" + Tag };
+        var failParallel = new Step { Unit = "flow.parallel" };
+        failParallel.In["wait"] = StepArg.FromText("all");
+
+        var longBranch = new ParallelBranch { Name = "慢" };
+        longBranch.Steps.Add(DelayStep(5000));
+        var badBranch = new ParallelBranch { Name = "坏" };
+        badBranch.Steps.Add(new Step { Unit = "flow.set" });
+
+        failParallel.Branches.Add(longBranch);
+        failParallel.Branches.Add(badBranch);
+        failing.Steps.Add(failParallel);
+
+        watch.Restart();
+        ActionRunResult? failResult = RunToEnd("并行失败", failing);
+        watch.Stop();
+
+        Check("并行：一支失败 → 整组失败", failResult != null && !failResult.Ok, failResult?.Error);
+        Check("并行：失败后停掉没跑完的支（< 2.5s）", watch.ElapsedMilliseconds < 2500,
+            $"{watch.ElapsedMilliseconds} ms");
+        Check("并行：错误指明是哪一支",
+            failResult?.Error?.Contains("并行分支「坏」", StringComparison.Ordinal) == true,
+            failResult?.Error);
+
+        // ---- 超时：停未完成的支，state=timeout，不算步骤失败。 ----
+        ActionProgram timed = new() { Name = "并行超时-" + Tag };
+        timed.Variables.Add(new VariableDef { Key = "timeoutState", Type = ValueKind.text });
+        var timeoutParallel = new Step { Unit = "flow.parallel" };
+        timeoutParallel.In["wait"] = StepArg.FromText("all");
+        timeoutParallel.In["timeoutMs"] = StepArg.FromNumber(300);
+        timeoutParallel.Out["state"] = "timeoutState";
+        var sleeper = new ParallelBranch { Name = "睡" };
+        sleeper.Steps.Add(DelayStep(5000));
+        timeoutParallel.Branches.Add(sleeper);
+        timed.Steps.Add(timeoutParallel);
+
+        watch.Restart();
+        ActionRunResult? timeoutResult = RunToEnd("并行超时", timed);
+        watch.Stop();
+
+        Check("并行：超时按正常收场", timeoutResult?.Ok == true, timeoutResult?.Error);
+        Check("并行：超时写 state=timeout", Var(timeoutResult, "timeoutState") == "timeout",
+            Var(timeoutResult, "timeoutState"));
+        Check("并行：超时立刻停（< 2s）", watch.ElapsedMilliseconds < 2000,
+            $"{watch.ElapsedMilliseconds} ms");
+
+        // ---- 非并发档：整组 precondition 失败，不启动任何一支。 ----
+        AppState.ActionRun = new ActionRunConfig(ActionRunMode.exclusive);
+        ActionProgram blocked = new() { Name = "并行独占-" + Tag };
+        var blockedParallel = new Step { Unit = "flow.parallel" };
+        var onlyBranch = new ParallelBranch { Name = "一" };
+        onlyBranch.Steps.Add(DelayStep(10));
+        blockedParallel.Branches.Add(onlyBranch);
+        blocked.Steps.Add(blockedParallel);
+
+        ActionRunResult? blockedResult = RunToEnd("并行独占", blocked);
+        Check("并行：非并发档整组失败", blockedResult != null && !blockedResult.Ok);
+        Check("并行：失败说明槽位 / 档位",
+            blockedResult?.Error?.Contains("并发", StringComparison.Ordinal) == true,
+            blockedResult?.Error);
+
+        // ---- 分支里的控制信号：运行时也拦住。 ----
+        AppState.ActionRun = new ActionRunConfig(ActionRunMode.concurrent, MaxConcurrent: 4, MaxQueued: 4);
+        ActionProgram control = new() { Name = "并行控制-" + Tag };
+        var controlParallel = new Step { Unit = "flow.parallel" };
+        var breakBranch = new ParallelBranch { Name = "跳出" };
+        breakBranch.Steps.Add(new Step { Unit = "flow.break" });
+        controlParallel.Branches.Add(breakBranch);
+        control.Steps.Add(controlParallel);
+
+        ActionRunResult? controlResult = RunToEnd("并行控制", control);
+        Check("并行：分支里的「跳出」被拦", controlResult != null && !controlResult.Ok);
+        Check("并行：拦截说明不能用",
+            controlResult?.Error?.Contains("不能用", StringComparison.Ordinal) == true,
+            controlResult?.Error);
+
+        RunCoordinator.CancelAll();
+        Check("并行：收尾清空", WaitFor(() => RunningActions.Count == 0, 5000));
+    }
+
+    /// <summary>提交一个临时动作并等它结束，拿回结果（不走动作库）。</summary>
+    private static ActionRunResult? RunToEnd(string label, ActionProgram program)
+    {
+        ActionRunResult? captured = null;
+        RunSubmission submission = RunCoordinator.Submit(new RunJob
+        {
+            Program = program,
+            Name = $"{label}-{Tag}",
+            ActionId = $"smoke-{Tag}-{label}",
+            Notify = false,
+            RecordHistory = false,
+            WriteFailureReport = false,
+            Completed = result => captured = result,
+        });
+
+        if (submission != RunSubmission.Started) return captured;
+        // 回调在注册表摘除之前触发；多等一下，别让下一段撞上上一份还没腾出的槽位。
+        WaitFor(() => captured != null && RunningActions.Count == 0, 8000);
+        return captured;
+    }
+
+    private static Step DelayStep(int ms) =>
+        Step.Of("flow.delay").With("ms", StepArg.FromNumber(ms));
+
+    private static Step SetStep(string name, string value) =>
+        Step.Of("flow.set").WithText("name", name).WithText("value", value);
+
+    private static string Var(ActionRunResult? result, string key) =>
+        result != null && result.Variables.TryGetValue(key, out Value? value) ? value.AsText() : "";
 
     private static void QueueAndDedupe()
     {

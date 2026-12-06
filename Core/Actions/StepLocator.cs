@@ -77,6 +77,15 @@ internal static class StepLocator
 
             Walk(step.Else, path + "/else", depth + 1, Append(chain, "否则"), output, ref number);
             Walk(step.Body, path + "/body", depth + 1, Append(chain, "循环体"), output, ref number);
+
+            for (int b = 0; b < step.Branches.Count; b++)
+            {
+                ParallelBranch branch = step.Branches[b];
+                string name = (branch.Name ?? "").Trim();
+                string branchLabel = name.Length == 0 ? $"分支 {b + 1}" : $"分支「{name}」";
+                Walk(branch.Steps, path + $"/branches/{b + 1}", depth + 1,
+                    Append(chain, branchLabel), output, ref number);
+            }
         }
     }
 

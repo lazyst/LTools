@@ -246,6 +246,8 @@ internal static class AutomationRunner
                 StopBeforePath = job.StopBeforePath,
                 AllowReturn = job.AllowReturn,
                 StepPositions = job.StepPositions,
+                PathPrefix = job.PathPrefix,
+                Budget = job.Budget,
                 // 「截图」步骤只有从编辑器试运行时才收起 LTools 自己的窗口（编辑器正挡着要截的地方）；
                 // 面板 / 快捷键 / 悬浮 / 触发发起的运行一律不动它们，用户可能正想把自己的窗口截进去。
                 HideOwnWindows = job.Source is RunSource.Editor or RunSource.SubAction,
@@ -260,7 +262,7 @@ internal static class AutomationRunner
                     if (!resident && job.ShowInIndicator && (step % 5) == 0)
                         RecordingIndicatorWindow.ShowAutomation();
                 },
-                OnSlowStep = resident ? null : info => ReportSlowStep(session, info, job.SlowStep),
+                OnSlowStep = resident ? null : info => ReportSlowStep(session, info, job.SlowStep, job.ShowInIndicator),
                 OnUserWait = waiting =>
                 {
                     session.WaitingForUser = waiting;
@@ -545,7 +547,7 @@ internal static class AutomationRunner
     /// 编辑器试运行把文案交给状态行。**不杀线程**，也不弹提示卡片（慢不等于要打断人）。
     /// </summary>
     private static void ReportSlowStep(ActionRunSession session, SlowStepInfo info,
-        Action<SlowStepInfo>? forward)
+        Action<SlowStepInfo>? forward, bool showInIndicator)
     {
         // 已经进入「等用户」了（计时器这一拍刚好晚到）：这不是慢，是人在操作。
         if (session.WaitingForUser) return;
@@ -555,14 +557,18 @@ internal static class AutomationRunner
         AppLog.Warn("Flow",
             $"「{session.Label}」{StepLabel.Prose(info.Label)}「{info.UnitName}」已运行 {seconds} 秒，仍在执行（没有可打断的等待点）");
 
-        try
+        // 子运行（ShowInIndicator=false）只记日志：别把父运行 / 用户运行的指示器改成子运行视角。
+        if (showInIndicator)
         {
-            RecordingIndicatorWindow.ShowAutomation(
-                $"自动化中 · {StepLabel.Prose(info.Label)} 已运行 {seconds} 秒 · {MacroSettings.PlaybackStopHotkeyDisplay} 停止");
-        }
-        catch (Exception ex)
-        {
-            AppLog.Debug("Flow", $"更新运行指示器失败：{ex.Message}");
+            try
+            {
+                RecordingIndicatorWindow.ShowAutomation(
+                    $"自动化中 · {StepLabel.Prose(info.Label)} 已运行 {seconds} 秒 · {MacroSettings.PlaybackStopHotkeyDisplay} 停止");
+            }
+            catch (Exception ex)
+            {
+                AppLog.Debug("Flow", $"更新运行指示器失败：{ex.Message}");
+            }
         }
 
         try { forward?.Invoke(info); }

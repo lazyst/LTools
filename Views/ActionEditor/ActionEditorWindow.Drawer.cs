@@ -363,11 +363,15 @@ public partial class ActionEditorWindow
                 return true;
             foreach (Branch branch in step.Elif)
                 if (ReferenceEquals(branch.Steps, target)) return true;
+            foreach (ParallelBranch branch in step.Branches)
+                if (ReferenceEquals(branch.Steps, target)) return true;
 
             if (ContainsList(step.Then, target) || ContainsList(step.Else, target)
                 || ContainsList(step.Body, target))
                 return true;
             foreach (Branch branch in step.Elif)
+                if (ContainsList(branch.Steps, target)) return true;
+            foreach (ParallelBranch branch in step.Branches)
                 if (ContainsList(branch.Steps, target)) return true;
         }
 

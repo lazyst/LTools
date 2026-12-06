@@ -28,6 +28,7 @@ public static class BuiltInUnits
         registry.Register(new RunUnits.RunStartUnit());
         registry.Register(new RunUnits.RunWaitUnit());
         registry.Register(new RunUnits.RunStopUnit());
+        registry.Register(new RunUnits.RunParallelUnit());
 
         // —— 界面 / 文本 ——
         registry.Register(new ToastUnit());

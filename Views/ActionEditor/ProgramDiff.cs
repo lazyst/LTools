@@ -204,7 +204,40 @@ internal static class ProgramDiff
         }
         CompareSteps(before.Else, after.Else, depth + 1, lines);
         CompareSteps(before.Body, after.Body, depth + 1, lines);
+
+        int parallels = Math.Max(before.Branches.Count, after.Branches.Count);
+        for (int i = 0; i < parallels; i++)
+        {
+            ParallelBranch? left = i < before.Branches.Count ? before.Branches[i] : null;
+            ParallelBranch? right = i < after.Branches.Count ? after.Branches[i] : null;
+
+            if (left == null)
+                lines.Add(new DiffLine(DiffKind.added, depth + 1,
+                    $"并行分支「{BranchName(right!)}」：新增这一支"));
+            else if (right == null)
+                lines.Add(new DiffLine(DiffKind.removed, depth + 1,
+                    $"并行分支「{BranchName(left)}」：删掉这一支"));
+            else if (!string.Equals(BranchName(left), BranchName(right), StringComparison.Ordinal))
+                lines.Add(new DiffLine(DiffKind.changed, depth + 1,
+                    $"并行分支「{BranchName(left)}」→「{BranchName(right)}」"));
+            else if (!string.Equals(BranchOut(left), BranchOut(right), StringComparison.Ordinal))
+                lines.Add(new DiffLine(DiffKind.changed, depth + 1,
+                    $"并行分支「{BranchName(left)}」：输出 {Show(BranchOut(left))} → {Show(BranchOut(right))}"));
+
+            CompareSteps(left?.Steps ?? new List<Step>(), right?.Steps ?? new List<Step>(),
+                depth + 2, lines);
+        }
     }
+
+    private static string BranchName(ParallelBranch branch)
+    {
+        string name = (branch.Name ?? "").Trim();
+        return name.Length == 0 ? "未命名" : name;
+    }
+
+    private static string BranchOut(ParallelBranch branch) =>
+        string.Join(", ", branch.Out.OrderBy(p => p.Key, StringComparer.Ordinal)
+            .Select(p => $"{p.Key}={p.Value}"));
 
     private static void AddStepLine(Step step, int depth, DiffKind kind, List<DiffLine> lines)
     {

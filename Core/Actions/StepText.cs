@@ -37,7 +37,8 @@ namespace LTools.Core.Actions;
 /// <c>else</c> 与自己那一行对齐（分支为空就不写内容）。
 /// </para>
 /// <para>
-/// 往返（<c>TryParse(Write(x))</c>）保真：动作单元、参数三态、输出映射、四种子步骤、
+/// 往返（<c>TryParse(Write(x))</c>）保真：动作单元、参数三态、输出映射、五种步骤列表
+/// （<c>body</c> / <c>then</c> / <c>elif</c> / <c>else</c> / <c>branches</c>）、
 /// 备注 / 跳过 / 失败策略 / 延迟 / 重试。<b>唯一的例外</b>是「未知动作单元带子步骤」——它的
 /// <see cref="BodyKind"/> 查不到，只能按循环体（<c>body</c>）猜。
 /// </para>
@@ -52,6 +53,9 @@ public static class StepText
 
     /// <summary><c>elif</c> 关键字：「否则如果」那一支的头。</summary>
     public const string ElifKeyword = "elif";
+
+    /// <summary><c>branch</c> 关键字：并行分支的头（名称 + <c>out.键=变量</c>）。</summary>
+    public const string BranchKeyword = "branch";
 
     // ============ 写 ============
 
@@ -84,6 +88,25 @@ public static class StepText
             {
                 sb.Append(' ', indent).Append(ElseKeyword).Append('\n');
                 WriteSteps(step.Else, indent + IndentSpaces, sb);
+            }
+            if (step.Branches.Count > 0)
+            {
+                foreach (ParallelBranch branch in step.Branches)
+                {
+                    sb.Append(' ', indent + IndentSpaces).Append(BranchKeyword);
+                    if (!string.IsNullOrEmpty(branch.Name))
+                    {
+                        sb.Append(' ');
+                        WriteLiteral(Value.FromText(branch.Name), sb);
+                    }
+                    foreach (var pair in branch.Out.OrderBy(p => p.Key, StringComparer.Ordinal))
+                    {
+                        if ((pair.Key ?? "").Length == 0) continue;
+                        sb.Append(" out.").Append(pair.Key).Append('=').Append(pair.Value);
+                    }
+                    sb.Append('\n');
+                    WriteSteps(branch.Steps, indent + IndentSpaces * 2, sb);
+                }
             }
         }
     }
@@ -265,7 +288,7 @@ public static class StepText
                 BodyKind? elifKind = SpecOf(frame.Owner)?.Body;
                 if (elifKind != null && elifKind != BodyKind.thenElse)
                 {
-                    error = $"第 {no} 行：「{frame.Owner.Unit}」没有「否则如果」分支（它只有循环体）";
+                    error = $"第 {no} 行：「{frame.Owner.Unit}」没有「否则如果」分支（只有「如果」有）";
                     return false;
                 }
                 if (frame.ElseSeen)
@@ -303,7 +326,7 @@ public static class StepText
                 BodyKind? kind = SpecOf(frame.Owner)?.Body;
                 if (kind != null && kind != BodyKind.thenElse)
                 {
-                    error = $"第 {no} 行：「{frame.Owner.Unit}」没有「否则」分支（它只有循环体）";
+                    error = $"第 {no} 行：「{frame.Owner.Unit}」没有「否则」分支（只有「如果」有）";
                     return false;
                 }
                 if (frame.ElseSeen)
@@ -317,6 +340,50 @@ public static class StepText
                 continue;
             }
 
+            if (TryKeyword(body, BranchKeyword, out string branchArgs))
+            {
+                while (stack.Count > 1 && stack[^1].OwnerIndent > indent) stack.RemoveAt(stack.Count - 1);
+
+                Frame frame = stack[^1];
+                if (frame.Owner == null)
+                {
+                    error = $"第 {no} 行：{BranchKeyword} 前面没有对应的「并行」步骤";
+                    return false;
+                }
+
+                BodyKind? branchKind = SpecOf(frame.Owner)?.Body;
+                if (branchKind != BodyKind.branches)
+                {
+                    error = $"第 {no} 行：「{frame.Owner.Unit}」没有并行分支（只有「并行」能写 {BranchKeyword}）";
+                    return false;
+                }
+
+                if (frame.IsParallel)
+                {
+                    if (indent <= frame.OwnerIndent)
+                    {
+                        error = $"第 {no} 行：{BranchKeyword} 要缩进在「并行」步骤下面";
+                        return false;
+                    }
+                }
+                else if (frame.OwnerIndent != indent)
+                {
+                    error = $"第 {no} 行：{BranchKeyword} 要和上一支对齐";
+                    return false;
+                }
+
+                if (!TryParseBranchHead(branchArgs, out ParallelBranch branch, out string? branchError))
+                {
+                    error = $"第 {no} 行：{branchError}";
+                    return false;
+                }
+
+                frame.Owner.Branches.Add(branch);
+                stack[^1] = new Frame(indent, branch.Steps, frame.Owner) { ElseSeen = frame.ElseSeen };
+                lastStep = null;
+                continue;
+            }
+
             while (stack.Count > 1)
             {
                 Frame top = stack[^1];
@@ -326,6 +393,11 @@ public static class StepText
             }
 
             Frame target = stack[^1];
+            if (target.IsParallel)
+            {
+                error = $"第 {no} 行：「{target.Owner?.Unit}」的子步骤要先写 branch（每支一行 branch 名称 out.键=变量）";
+                return false;
+            }
             if (target.ItemIndent < 0) target.ItemIndent = indent;
             else if (indent > target.ItemIndent)
             {
@@ -350,6 +422,8 @@ public static class StepText
             // 未知单元只能按循环体猜（写的时候也是一样：Body / Then / Else 原样缩进）。
             BodyKind? children = SpecOf(step)?.Body;
             if (children == BodyKind.thenElse) stack.Add(new Frame(indent, step.Then, step));
+            else if (children == BodyKind.branches)
+                stack.Add(new Frame(indent, new List<Step>(), step) { IsParallel = true });
             else if (children == BodyKind.body || children == null) stack.Add(new Frame(indent, step.Body, step));
         }
 
@@ -566,6 +640,61 @@ public static class StepText
         if (body.Length == keyword.Length) return true;
         if (!char.IsWhiteSpace(body[keyword.Length])) return false;
         rest = body[keyword.Length..].Trim();
+        return true;
+    }
+
+    /// <summary>解析 <c>branch</c> 头：JSON 字符串名称（或裸词）+ 若干 <c>out.键=变量</c>。</summary>
+    private static bool TryParseBranchHead(string text, out ParallelBranch branch, out string? error)
+    {
+        branch = new ParallelBranch();
+        error = null;
+
+        int i = 0;
+        SkipSpaces(text, ref i);
+        if (i < text.Length)
+        {
+            if (text[i] == '"')
+            {
+                if (!TryReadJsonString(text, ref i, out string name))
+                {
+                    error = "分支名不是合法的 JSON 字符串";
+                    return false;
+                }
+                branch.Name = name;
+            }
+            else
+            {
+                // 裸词名称；`out.键=变量` 不是名称（未命名分支带 out 时接着往下读）。
+                int start = i;
+                string token = ReadToken(text, ref i);
+                if (token.StartsWith("out.", StringComparison.OrdinalIgnoreCase)) i = start;
+                else branch.Name = token;
+            }
+        }
+
+        while (true)
+        {
+            SkipSpaces(text, ref i);
+            if (i >= text.Length) break;
+
+            string token = ReadToken(text, ref i);
+            if (!token.StartsWith("out.", StringComparison.OrdinalIgnoreCase))
+            {
+                error = $"分支头只认 out.键=变量（不认识「{token}」）";
+                return false;
+            }
+
+            string pair = token[4..];
+            int eq = pair.IndexOf('=');
+            if (eq <= 0 || eq == pair.Length - 1)
+            {
+                error = "分支输出要写成 out.键=变量";
+                return false;
+            }
+
+            branch.Out[pair[..eq]] = pair[(eq + 1)..];
+        }
+
         return true;
     }
 
@@ -998,5 +1127,8 @@ public static class StepText
 
         /// <summary>这一层是不是已经切过 <c>else</c>（同一个如果只能有一个）。</summary>
         public bool ElseSeen { get; init; }
+
+        /// <summary>这是并行步骤的分支容器：里面必须先写 <c>branch</c>，不能直接放步骤。</summary>
+        public bool IsParallel { get; init; }
     }
 }

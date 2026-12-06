@@ -31,7 +31,10 @@ public sealed class ActionEngine
         var state = new ActionRunState(opt, program);
         // 慢步骤看门狗：跑完（成功 / 失败 / 停止）都会 Dispose，不留下后台计时器。
         using IDisposable? slowWatch = state.StartSlowWatch();
-        var ctx = new StepContext(this, state, root, new Step { Unit = "<root>" });
+        var ctx = new StepContext(this, state, root, new Step { Unit = "<root>" })
+        {
+            Path = state.Options.PathPrefix ?? "",
+        };
 
         try
         {
@@ -682,6 +685,7 @@ public sealed class ActionEngine
             ValidateSteps(step.Then);
             ValidateSteps(step.Else);
             foreach (Branch branch in step.Elif) ValidateSteps(branch.Steps);
+            foreach (ParallelBranch branch in step.Branches) ValidateSteps(branch.Steps);
         }
     }
 

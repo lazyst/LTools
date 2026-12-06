@@ -67,6 +67,9 @@ public enum BodyKind
 
     /// <summary>条件分支（<c>then</c> / <c>else</c>）。</summary>
     thenElse,
+
+    /// <summary>并行分支（<c>branches</c>）：每一支是一个子运行，只有 <c>flow.parallel</c> 用。</summary>
+    branches,
 }
 
 /// <summary>

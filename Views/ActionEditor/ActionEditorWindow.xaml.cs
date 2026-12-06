@@ -336,7 +336,7 @@ public sealed class StepRow
 
     public int Depth { get; init; }
 
-    /// <summary>带子步骤的块（如果 / 循环）才有折叠箭头。</summary>
+    /// <summary>带子步骤的块（如果 / 循环 / 并行）才有折叠箭头。</summary>
     public bool HasChildren { get; init; }
 
     /// <summary>这个块现在是折叠的（子步骤不占行）。</summary>
@@ -360,8 +360,21 @@ public sealed class StepRow
     /// <summary>能加「否则如果」的块（只有「如果」）：行内给一个常驻的「＋」入口。</summary>
     public bool CanAddElif { get; init; }
 
+    /// <summary>能加「并行分支」的块（只有「并行」）：行内「＋」改加成一支。</summary>
+    public bool CanAddParallel { get; init; }
+
     public Visibility AddElifVisibility =>
-        CanAddElif ? Visibility.Visible : Visibility.Collapsed;
+        CanAddElif || CanAddParallel ? Visibility.Visible : Visibility.Collapsed;
+
+    public string AddChildTip => CanAddParallel
+        ? "加一路并行分支"
+        : "加一路「否则如果」（加在「否则」之前）";
+
+    /// <summary>「并行分支」标记行对应的分支（普通标记行为 null）；双击它改名称 / 输出。</summary>
+    public ParallelBranch? Parallel { get; init; }
+
+    /// <summary>这个并行分支属于哪个「并行」步骤（删除 / 编辑时用）。</summary>
+    public Step? ParallelOwner { get; init; }
 
     public bool IsPlaceholder { get; init; }
 

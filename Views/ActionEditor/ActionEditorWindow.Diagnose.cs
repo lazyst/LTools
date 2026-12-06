@@ -198,6 +198,8 @@ public partial class ActionEditorWindow
             foreach (Step child in branch.Steps) CollectIssues(child, true, output);
         foreach (Step child in step.Else) CollectIssues(child, true, output);
         foreach (Step child in step.Body) CollectIssues(child, true, output);
+        foreach (ParallelBranch branch in step.Branches)
+            foreach (Step child in branch.Steps) CollectIssues(child, true, output);
     }
 
     /// <summary>

@@ -68,6 +68,8 @@ public partial class ActionEditorWindow
             Item(menu, "编辑…", () => EditSelected(row), "Enter");
             if (SpecOf(row.Step)?.Body == BodyKind.thenElse)
                 Item(menu, "加一路「否则如果」…", () => AddElif(row.Step!));
+            else if (SpecOf(row.Step)?.Body == BodyKind.branches)
+                Item(menu, "加一路并行分支…", () => AddParallelBranch(row.Step!));
             menu.Items.Add(new Separator());
             Item(menu, "复制一份", DuplicateSelected, "Ctrl+D");
             Item(menu, "复制", CopySelected, "Ctrl+C");
@@ -92,7 +94,8 @@ public partial class ActionEditorWindow
             menu.Items.Add(new Separator());
 
             int children = row.Step.Body.Count + row.Step.Then.Count + row.Step.Else.Count
-                           + row.Step.Elif.Sum(b => b.Steps.Count);
+                           + row.Step.Elif.Sum(b => b.Steps.Count)
+                           + row.Step.Branches.Sum(b => b.Steps.Count);
             if (children > 0)
             {
                 Item(menu, _collapsed.Contains(row.Step)
@@ -114,6 +117,12 @@ public partial class ActionEditorWindow
             {
                 Item(menu, "编辑这一支的条件…", () => EditElif(row.BranchOwner, row.Branch));
                 Item(menu, "删除这一支", () => DeleteElif(row.BranchOwner, row.Branch));
+                menu.Items.Add(new Separator());
+            }
+            else if (row.Parallel != null && row.ParallelOwner != null)
+            {
+                Item(menu, "改名称 / 输出…", () => EditParallelBranch(row.ParallelOwner, row.Parallel, attached: true));
+                Item(menu, "删除这一支", () => DeleteParallelBranch(row.ParallelOwner, row.Parallel));
                 menu.Items.Add(new Separator());
             }
 
@@ -288,7 +297,8 @@ public partial class ActionEditorWindow
 
         int withChildren = roots.Count(r =>
             r.Step!.Body.Count + r.Step.Then.Count + r.Step.Else.Count
-            + r.Step.Elif.Sum(b => b.Steps.Count) > 0);
+            + r.Step.Elif.Sum(b => b.Steps.Count)
+            + r.Step.Branches.Sum(b => b.Steps.Count) > 0);
 
         string message = roots.Count == 1
             ? $"「{StepSummary.Title(roots[0].Step!)}」带有子步骤，会一起删除。"
@@ -340,6 +350,13 @@ public partial class ActionEditorWindow
         foreach (Step child in ancestor.Body)
         {
             if (ReferenceEquals(child, candidate) || ContainsStep(child, candidate)) return true;
+        }
+        foreach (ParallelBranch branch in ancestor.Branches)
+        {
+            foreach (Step child in branch.Steps)
+            {
+                if (ReferenceEquals(child, candidate) || ContainsStep(child, candidate)) return true;
+            }
         }
         return false;
     }

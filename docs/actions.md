@@ -7,8 +7,9 @@
 ```text
 ActionDto          Id（ULID）/ Name / Icon / Program / SimpleKind（可空）
 ActionProgram      Description / Variables[] / Steps[]
-Step               Unit / In{} / Out{} / When / Body / Then / Elif[] / Else[]
+Step               Unit / In{} / Out{} / When / Body / Then / Elif[] / Else[] / Branches[]
                    Note / Disabled / OnFail / DelayMs / Retry / RetryDelayMs / RetryOn
+ParallelBranch     Name / Steps[] / Out{分支变量 → 父变量}
 VariableDef        Key / Type / Default / Label / Direction（local / input / output）
 StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
 ```
@@ -55,12 +56,13 @@ StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
 
 位置号只有一套：`Core/Actions/StepLocator.cs` 先序遍历整棵步骤树算出的**扁平步号**。
 
-- **顺序**：本步 → `Then` → `Elif…` → `Else` → `Body`，与编辑器步骤列表一致。
+- **顺序**：本步 → `Then` → `Elif…` → `Else` → `Body` → `Branches…`，与编辑器步骤列表一致。
   别再另写遍历；`ProgramWalker.CollectSteps` 直接用定位器，`Step.SelfAndDescendants` 只保持同序。
 - **`Number`**：从 1 开始；折叠、`Disabled`、条件真假、是否执行都不影响它。编辑器左侧的 `N` 就是它，
   变量引用处的「第 N 步」也是它。
 - **层级链**：只写「从哪条分支进来、在那一支里排第几个」，顶层为空。
 - **显示**：轨迹 / 运行日志 / 运行历史 `#5` 或 `#5 · 满足时 › 第 1 个`；
+  并行分支里是 `#5 · 分支「登录」 › 第 1 个`。
   失败提示 / 失败报告正文写 `第 5 步（满足时 › 第 1 个）`。
 - **子动作 / `ctx.RunUnit`**：没有编辑器行，写 `#— · 子动作「X」 › 第 1 个`，不假造步号。
 - **只运行选中**：编辑器把临时动作的路径映射回原步号（`ActionRunOptions.StepPositions`），
@@ -69,6 +71,25 @@ StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
   数的是真正跑过多少次（循环每轮都算），不能拿来当位置。
 - **`path` 不动**：`/steps/2/then/0` 仍是 MCP、`StartPath` / `StopBeforePath`、轨迹高亮与自测的机器标识。
 - `第 N 行` 只留给文本 DSL（`StepText`）的真实文本行号。
+
+## 2.3 并行分支（`flow.parallel`）
+
+- **模型**：`Step.Branches[]`，每支 `ParallelBranch { Name, Steps, Out }`；只有 `flow.parallel` 能带
+  （`BodyKind.branches`）。并行步骤下面的 `Then / Elif / Else / Body` 不执行，校验器与引擎都会报出来。
+- **运行方式**：每一支合成一个独立动作（父变量**全量快照** + 分支步骤副本 + 父动作的局部子动作），
+  以 `RunSource.Child` 交给 `RunCoordinator`。分支是**真子运行**：有自己的运行状态、轨迹与预算。
+- **准入**：只在「并发运行」档、且子运行槽位够时启动；否则整组 precondition 失败，已经起来的支立刻取消。
+- **路径**：分支里的步骤路径是 `/steps/{父}/branches/{N}/…`，N 从 1 开始；轨迹的步号沿用父运行的位置表，
+  链文本写「分支「名」 › …」。同一份并行步骤的 N 与编辑器里第几支一致。
+- **预算**：分支继承父运行**当时**的剩余预算（步数 / 循环轮次 / 时长，`RunBudget`）；常驻父把「不限」一并交给分支。
+- **等待**：`wait=all` 等全部；`wait=any` 任一支完成就继续（其余支继续跑，不取消）；
+  `timeoutMs` 到点停掉未完成的支，写 `state=timeout`，按等待类处理（不算步骤失败）。
+- **失败**：任一支失败 = 整组失败，停掉其余支，错误指明是哪一支。
+- **输出**：每支 `Out` 是「分支里的变量 → 父运行变量」，全部结束后合并；同一父变量被两支写 = 校验 error。
+- **控制信号**：分支里禁用 `flow.break / continue / return / stop`（独立运行，作用不到父运行），
+  静态与运行时都拦。
+- **试运行**：试运行（含 MCP `staging_run`）里不能开并行——子运行会等父运行的独占输入闸。
+- **嵌套**：分支里还能再用并行，但受 `RunLimits.MaxRunDepth`（2 层）限制。
 
 ## 3. 失败语义
 
@@ -171,8 +192,18 @@ else
     flow.stop
 ```
 
+```text
+flow.parallel wait=all timeoutMs=0
+    branch "登录" out.token=savedToken
+        flow.set name=token value="abc"
+    branch "等待"
+        flow.delay ms=1000
+```
+
 - 参数按 `InputSpec` 顺序写；声明外的键按名字排序；输出按键排序 → 同一份动作每次写出来完全一样。
 - 文本用 JSON 字符串（中文不转义）；列表 / 对象写紧凑 JSON；`${名}` = 变量。
+- `branch` 只能缩进在「并行」步骤下，第一行是分支名（JSON 字符串；省掉 = 未命名），后面跟若干
+  `out.键=变量`；分支体再缩进一层。`branch` 行不是步骤，不参与步号。
 - `@note` / `@disabled` / `@onFail=continue` / `@delay` / `@retry` / `@retryDelay` 是步骤附加属性。
 - 读要宽容（公共缩进、空行、注释、顺序），但缩进与 `else` 用栈严格归属；未知单元照读照写。
 - 改语法只改 `StepText`，并跑冒烟里的往返断言（含真实动作库逐份往返）。

@@ -42,6 +42,18 @@ public sealed class ActionRunOptions
     public TimeSpan MaxDuration { get; init; } = TimeSpan.FromMinutes(30);
 
     /// <summary>
+    /// 子运行从父运行继承的剩余预算（并行分支用）。非空时覆盖
+    /// <see cref="MaxSteps"/> / <see cref="MaxLoopIterations"/> / <see cref="MaxDuration"/>。
+    /// </summary>
+    public RunBudget? Budget { get; init; }
+
+    /// <summary>
+    /// 运行路径根（默认空 = <c>/steps/N</c>）。并行分支传父步骤路径 + <c>/branches/N</c>，
+    /// 让子运行的 <see cref="StepTrace.Path"/> 与父运行的位置表 / 编辑器高亮对得上。
+    /// </summary>
+    public string? PathPrefix { get; init; }
+
+    /// <summary>
     /// 常驻运行：不设时间 / 步数 / 循环轮次上限（<see cref="MaxDuration"/> / <see cref="MaxSteps"/> /
     /// <see cref="MaxLoopIterations"/> 都不生效），慢步骤看门狗也关掉。
     /// 停止令牌与单次停止仍然有效；只给动作声明了 <c>resident</c> 的正式运行用。

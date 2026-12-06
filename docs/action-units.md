@@ -14,7 +14,7 @@ UnitSpec
   Icon          IconCatalog 里的图标键
   Description   一句话说明
   Kind          action（有副作用）| pure（取值 / 计算）
-  Body          none | body（循环体）| thenElse（分支）
+  Body          none | body（循环体）| thenElse（分支）| branches（并行分支）
   Conditioned   是否带条件组（flow.if / flow.while）
   DynamicInputs 参数随数据变化（如「调用子动作」）
   RequiresHuman 整步都要人操作（拾取 / 选文件 / 输入框 / 确认框 / 取点）
@@ -33,7 +33,7 @@ UnitSpec
 - `Name` 说「做什么」，不说「它是个什么控件」：`ui.input` = 用户输入、`ui.confirm` = 用户确认。
   只改 `Name`，`Key` 永远不动。名字要短到工具箱一行放得下。
 - 输出类型 / 说明只来自 `OutputSpec`；变量中文名只在 `ValueKindText.Of`，默认变量名只在 `OutputNaming.Suggest`。
-- 「这一步写了哪个变量」只有一个判定：`VariableWrites`（`Step.Out` + 设置变量的 `name` 字面量）。
+- 「这一步写了哪个变量」只有一个判定：`VariableWrites`（`Step.Out` + 并行分支的 `Out` + 设置变量的 `name` 字面量）。
 - 图片在值模型里是 png 文件路径，没有图片类型。
 
 ## 3. 分类顺序
@@ -46,7 +46,7 @@ UnitSpec
 
 ## 4. 单元清单
 
-以 `StepRegistry.Default` 为准（当前 99 个）；`--selftest --filter declaration` 守「键唯一 / 形状 / 声明完整」，
+以 `StepRegistry.Default` 为准（当前 140 个）；`--selftest --filter declaration` 守「键唯一 / 形状 / 声明完整」，
 `ai/knowledge/units.md` 是同源的自动生成索引（含参数与输出，改完代码自动重写）。
 
 - **键鼠与输入**：`input.sendKeys` 模拟按键、`input.mouse` 鼠标操作、`input.clickImage` 图片点击、
@@ -54,7 +54,7 @@ UnitSpec
   `input.macro` 键鼠回放、`text.send` 发送文本、`text.selection` 读取选中文本
 - **流程**：`flow.set` 设置变量、`flow.if` 如果、`flow.repeat` 重复、`flow.forEach` 遍历列表、
   `flow.while` 条件循环、`flow.break` 跳出循环、`flow.continue` 跳到下一次、`flow.stop` 停止、
-  `flow.return` 结束子动作、`flow.delay` 等待、`sub.run` 调用子动作、`run.start` 启动动作（不等待）、
+  `flow.return` 结束子动作、`flow.delay` 等待、`flow.parallel` 并行分支、`sub.run` 调用子动作、`run.start` 启动动作（不等待）、
   `run.wait` 等待运行、`run.stop` 停止运行、`flow.lastError` 最近一次错误、
   `flow.lastErrorStep` 上一次失败的步骤、`app.log` 输出日志
 - **文本与数据**：`text.process` 文本处理、`text.regex` 正则提取、`text.hash` 文本哈希、`text.encode` 编解码、

@@ -65,6 +65,15 @@ internal sealed record RunJob
     public int CursorX { get; init; }
     public int CursorY { get; init; }
 
+    /// <summary>
+    /// 运行路径根（并行分支用：父步骤路径 + <c>/branches/N</c>）。
+    /// 空 = 普通运行，路径从 <c>/steps/0</c> 开始。
+    /// </summary>
+    public string? PathPrefix { get; init; }
+
+    /// <summary>从父运行继承的剩余预算（并行分支用）；空 = 按普通运行预算。</summary>
+    public RunBudget? Budget { get; init; }
+
     /// <summary>运行前要不要问参数（运行开始那一刻才问，排队期间动作可能已经被改）。</summary>
     public bool NeedsAsk { get; init; }
 }

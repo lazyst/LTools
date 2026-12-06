@@ -205,8 +205,7 @@ internal static class RunUnits
     }
 
     public sealed class RunStopUnit : IStepUnit
-    {
-        public UnitSpec Spec { get; } = new()
+    {        public UnitSpec Spec { get; } = new()
         {
             Key = "run.stop",
             Name = "停止运行",
@@ -242,5 +241,296 @@ internal static class RunUnits
             if (cancelled) RunCoordinator.CancelFamily(runId);
             ctx.SetOutput("count", Value.FromNumber(cancelled ? 1 : 0));
         }
+    }
+
+    /// <summary>
+    /// 并行分支：每一支在独立子运行里跑（<see cref="RunSource.Child"/>），等全部 / 任一。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 只用现成的子运行通道：分支不排队，只在「并发运行」档且槽位够时开；槽位不够整组失败，
+    /// 已经起来的会被立刻取消，不留半组在跑。
+    /// </para>
+    /// <para>
+    /// 分支内禁止 <c>flow.break</c> / <c>flow.continue</c> / <c>flow.return</c> / <c>flow.stop</c>：
+    /// 分支是独立运行，这些信号不会作用到父运行；静态校验拦一遍，运行时再兜一遍。
+    /// </para>
+    /// <para>
+    /// 超时按「等待类」处理：停掉没跑完的分支，<c>state=timeout</c>，不算这一步失败。
+    /// </para>
+    /// </remarks>
+    public sealed class RunParallelUnit : IStepUnit
+    {
+        private static readonly string[] ControlUnits =
+        {
+            "flow.break", "flow.continue", "flow.return", "flow.stop",
+        };
+
+        public UnitSpec Spec { get; } = new()
+        {
+            Key = "flow.parallel",
+            Name = "并行",
+            Category = "流程",
+            Icon = "composite",
+            Description = "几段步骤各自在子运行里同时跑。只在「并发运行」档可用；分支里不能用跳出 / 继续 / 返回 / 停止。",
+            Body = BodyKind.branches,
+            Inputs = new[]
+            {
+                new InputSpec("wait", "等待", ValueKind.text, InputEditor.enumList,
+                    Default: Value.FromText("all"),
+                    Options: new[] { "all", "any" },
+                    Labels: new Dictionary<string, string>
+                    {
+                        ["all"] = "全部完成",
+                        ["any"] = "任一完成",
+                    },
+                    Description: "all = 等所有分支；any = 任一支先完成就继续（其余分支继续跑）"),
+                new InputSpec("timeoutMs", "超时", ValueKind.number, InputEditor.number,
+                    Default: Value.FromNumber(0),
+                    Description: "0 = 不限；1–600000 毫秒。到点停掉没跑完的分支，state=timeout（不算失败）",
+                    SpecialValues: SpecialValueList.Of(("不限", "0", null))),
+            },
+            Outputs = new[]
+            {
+                new OutputSpec("state", "收尾方式", ValueKind.text, "parallelState",
+                    "done = 按 wait 等到了；timeout = 超时，未完成的分支已停。"),
+            },
+        };
+
+        public void Execute(StepContext ctx, StepArgs args)
+        {
+            ActionRunOptions options = ctx.State.Options;
+            if (options.IsTrial)
+                throw ActionErrors.Precondition("试运行里不能开并行分支（子运行会等父运行的独占输入闸）");
+
+            IReadOnlyList<ParallelBranch> branches = ctx.Step.Branches;
+            if (branches.Count == 0)
+                throw ActionErrors.Precondition("「并行」没有任何分支");
+            if (branches.Count > RunLimits.MaxChildRunsPerParent)
+                throw ActionErrors.Precondition(
+                    $"「并行」最多 {RunLimits.MaxChildRunsPerParent} 支（现在 {branches.Count} 支）");
+
+            var ancestors = new List<string>(options.AncestorActionIds) { options.ActionId };
+            if (ancestors.Count > RunLimits.MaxRunDepth)
+                throw ActionErrors.Precondition($"子运行最多 {RunLimits.MaxRunDepth} 层，这一层已经超了");
+
+            for (int i = 0; i < branches.Count; i++) EnsureNoControlSignals(branches[i], i);
+
+            string wait = args.Text("wait").Trim().ToLowerInvariant();
+            if (wait.Length == 0) wait = "all";
+            if (wait is not ("all" or "any"))
+                throw ActionErrors.Precondition($"「并行」的等待方式只能是 all / any（现在「{wait}」）");
+
+            int timeoutMs = (int)Math.Clamp(Math.Round(args.Number("timeoutMs")), 0, 600_000);
+            IReadOnlyDictionary<string, Value> snapshot = ctx.Scope.Snapshot();
+            IReadOnlyDictionary<string, StepPosition> positions = ctx.State.Positions;
+
+            var handles = new RunHandle?[branches.Count];
+            var results = new ActionRunResult?[branches.Count];
+
+            for (int i = 0; i < branches.Count; i++)
+            {
+                string name = BranchName(branches[i], i);
+                int slot = i;
+                ActionProgram program = BuildProgram(ctx, branches[i], name, snapshot);
+                var job = new RunJob
+                {
+                    Program = program,
+                    Name = program.Name,
+                    ActionId = options.ActionId,
+                    Source = RunSource.Child,
+                    ParentRunId = options.RunId,
+                    AncestorActionIds = ancestors,
+                    InitialVariables = snapshot,
+                    NeedsAsk = false,
+                    Notify = false,
+                    RecordHistory = false,
+                    WriteFailureReport = false,
+                    ShowInIndicator = false,
+                    ResourceRoot = ctx.ResourceRoot,
+                    CursorX = ctx.CursorX,
+                    CursorY = ctx.CursorY,
+                    StepPositions = positions,
+                    PathPrefix = $"{ctx.Path}/branches/{i + 1}",
+                    Budget = ctx.State.RemainingBudget(),
+                    Trace = trace => ForwardTrace(ctx, trace),
+                    Completed = result => results[slot] = result,
+                };
+
+                var (submission, handle) = RunCoordinator.SubmitCore(job);
+                if (submission != RunSubmission.Started || handle == null)
+                {
+                    CancelUnfinished(handles);
+                    throw ActionErrors.Precondition(
+                        $"并行分支「{name}」没能启动：只在「并发运行」档、且并发 / 子运行槽位够时才能开");
+                }
+
+                handles[i] = handle;
+            }
+
+            bool timedOut = WaitBranches(ctx, handles, branches.Count, wait, timeoutMs);
+            if (timedOut)
+            {
+                CancelUnfinished(handles);
+                ctx.SetOutput("state", Value.FromText("timeout"));
+                return;
+            }
+
+            int failed = -1;
+            for (int i = 0; i < branches.Count; i++)
+            {
+                RunHandle? handle = handles[i];
+                if (handle == null || !handle.IsFinished) continue;
+                if (handle.Status == RunStatus.done) continue;
+                failed = i;
+                break;
+            }
+
+            if (failed >= 0)
+            {
+                RunHandle handle = handles[failed]!;
+                string name = BranchName(branches[failed], failed);
+                CancelUnfinished(handles, keep: failed);
+                throw new ActionException(
+                    $"并行分支「{name}」{StatusText(handle)}：{handle.Error ?? "没有更多说明"}");
+            }
+
+            for (int i = 0; i < branches.Count; i++)
+            {
+                if (handles[i]?.IsFinished != true) continue;
+                ActionRunResult? result = results[i];
+                if (result == null) continue;
+
+                foreach (var pair in branches[i].Out)
+                {
+                    string key = (pair.Key ?? "").Trim();
+                    string target = (pair.Value ?? "").Trim();
+                    if (key.Length == 0 || target.Length == 0) continue;
+                    if (result.Variables.TryGetValue(key, out Value? value) && value != null)
+                        ctx.Scope.Set(target, value);
+                }
+            }
+
+            ctx.SetOutput("state", Value.FromText("done"));
+        }
+
+        /// <summary>等到「全部完成 / 任一完成 / 超时」；任一分支失败就提前返回，交给调用方取消其余。</summary>
+        private static bool WaitBranches(StepContext ctx, RunHandle?[] handles, int count, string wait,
+            int timeoutMs)
+        {
+            long started = Environment.TickCount64;
+            using IDisposable pause = ctx.State.PauseSlowWatch();
+
+            while (true)
+            {
+                ctx.State.CheckBudget();
+
+                int finished = 0;
+                bool anyFailed = false;
+                for (int i = 0; i < count; i++)
+                {
+                    RunHandle? handle = handles[i];
+                    if (handle?.IsFinished != true) continue;
+                    finished++;
+                    if (handle.Status != RunStatus.done) anyFailed = true;
+                }
+
+                if (anyFailed) return false;
+                if (finished == count) return false;
+                if (wait == "any" && finished > 0) return false;
+                if (timeoutMs > 0 && Environment.TickCount64 - started >= timeoutMs) return true;
+
+                if (!ctx.Wait(200))
+                    throw new ActionAbortedException("已停止", userCancelled: true);
+            }
+        }
+
+        private static void CancelUnfinished(RunHandle?[] handles, int keep = -1)
+        {
+            for (int i = 0; i < handles.Length; i++)
+            {
+                if (i == keep) continue;
+                RunHandle? handle = handles[i];
+                if (handle == null || handle.IsFinished) continue;
+                try
+                {
+                    RunCoordinator.Cancel(handle.RunId, RunStopReason.parent);
+                    RunCoordinator.CancelFamily(handle.RunId);
+                }
+                catch
+                {
+                    /* 停止失败不影响已经决定的结果 */
+                }
+            }
+        }
+
+        /// <summary>合成一支的程序：父变量全量快照（全部 local）+ 分支步骤副本 + 父动作的局部子动作。</summary>
+        private static ActionProgram BuildProgram(StepContext ctx, ParallelBranch branch, string name,
+            IReadOnlyDictionary<string, Value> snapshot)
+        {
+            var program = new ActionProgram { Name = $"{ctx.State.Program.Name} · {name}" };
+
+            foreach (var pair in snapshot)
+            {
+                string key = (pair.Key ?? "").Trim();
+                if (key.Length == 0 ||
+                    string.Equals(key, ActionVariables.FilesDir, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                program.Variables.Add(new VariableDef
+                {
+                    Key = key,
+                    Type = pair.Value.Kind,
+                    Default = pair.Value,
+                    Direction = VariableDirection.local,
+                });
+            }
+
+            foreach (Step step in branch.Steps) program.Steps.Add(step.Clone());
+            foreach (SubActionDef sub in ctx.State.Program.SubActions) program.SubActions.Add(sub.Clone());
+            return program;
+        }
+
+        /// <summary>子运行的轨迹回流父运行：路径已经带 <c>/branches/N</c>，只把层级改成父视角。</summary>
+        private static void ForwardTrace(StepContext parent, StepTrace trace)
+        {
+            Action<StepTrace>? callback = parent.State.Options.StepTrace;
+            if (callback == null) return;
+
+            try { callback(trace with { Depth = parent.Depth + trace.Depth }); }
+            catch
+            {
+                /* 订阅者出错不影响动作 */
+            }
+        }
+
+        private static void EnsureNoControlSignals(ParallelBranch branch, int index)
+        {
+            string name = BranchName(branch, index);
+            foreach (Step step in branch.Steps.SelectMany(step => step.SelfAndDescendants()))
+            {
+                if (!ControlUnits.Contains(step.Unit, StringComparer.OrdinalIgnoreCase)) continue;
+
+                string label = StepRegistry.Default.TryGet(step.Unit, out IStepUnit? unit)
+                    ? unit.Spec.Name
+                    : step.Unit;
+                throw ActionErrors.Precondition(
+                    $"并行分支「{name}」里不能用「{label}」：分支是独立运行，不会作用到父运行");
+            }
+        }
+
+        private static string BranchName(ParallelBranch branch, int index)
+        {
+            string name = (branch.Name ?? "").Trim();
+            return name.Length == 0 ? $"分支 {index + 1}" : name;
+        }
+
+        private static string StatusText(RunHandle handle) => handle.Status switch
+        {
+            RunStatus.stopped => "被停止",
+            RunStatus.failed => "失败",
+            RunStatus.cancelled => "已取消",
+            _ => "没有正常结束",
+        };
     }
 }

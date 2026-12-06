@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using LTools.Core.Running;
 using LTools.Features;
 using LTools.Features.UserUi;
 
@@ -58,6 +59,12 @@ internal static class ActionValidator
 
     /// <summary>嵌套深度提醒阈值（子动作递归上限见 <see cref="ActionEngine.MaxSubActionDepth"/>）。</summary>
     private const int DeepNesting = 8;
+
+    /// <summary>并行分支里不允许的控制信号（独立运行，作用不到父运行）。</summary>
+    private static readonly string[] ParallelForbiddenUnits =
+    {
+        "flow.break", "flow.continue", "flow.return", "flow.stop",
+    };
 
     /// <summary>
     /// 校验一个动作体。
@@ -480,6 +487,9 @@ internal static class ActionValidator
         // —— 输出映射 ——
         ValidateOutputs(program, step, spec, path, label, issues);
 
+        // —— 并行分支：名称 / 输出目标 / 控制信号 ——
+        if (spec.Body == BodyKind.branches) ValidateParallelStep(step, path, label, issues);
+
         // —— 子动作 / 宏 ——
         ValidateReference(step, path, label, resolveSubAction, issues);
 
@@ -579,6 +589,97 @@ internal static class ActionValidator
                 $"输出「{output.Label}」是{shape}，变量「{name}」声明成{ValueKindText.Of(kind)}——" +
                 $"取用时多半会失败（把变量类型改成列表 / 对象，或改存到文本变量）",
                 IssueSeverity.warning));
+        }
+    }
+
+    /// <summary>
+    /// 并行分支的静态规则：分支名唯一、输出目标唯一、分支内不许出现控制信号。
+    /// </summary>
+    private static void ValidateParallelStep(Step step, string path, string label, List<ActionIssue> issues)
+    {
+        if (step.Branches.Count == 0)
+        {
+            issues.Add(new ActionIssue(path, label, step.Unit, "branches",
+                "「并行」至少要有一支", IssueSeverity.error));
+            return;
+        }
+
+        if (step.Branches.Count > RunLimits.MaxChildRunsPerParent)
+        {
+            issues.Add(new ActionIssue(path, label, step.Unit, "branches",
+                $"「并行」最多 {RunLimits.MaxChildRunsPerParent} 支（现在 {step.Branches.Count} 支）",
+                IssueSeverity.error));
+        }
+
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string? target in step.Out.Values)
+        {
+            string name = (target ?? "").Trim();
+            if (name.Length > 0) targets.Add(name);
+        }
+
+        for (int i = 0; i < step.Branches.Count; i++)
+        {
+            ParallelBranch branch = step.Branches[i];
+            string branchName = (branch.Name ?? "").Trim();
+            string where = branchName.Length == 0
+                ? $"{label} › 分支 {i + 1}"
+                : $"{label} › 分支「{branchName}」";
+            string branchPath = $"{path}/branches/{i + 1}";
+
+            if (branchName.Length == 0)
+            {
+                issues.Add(new ActionIssue($"{branchPath}/name", where, step.Unit, "name",
+                    "并行分支要起个名字（位置文案 / 诊断 / 步骤文本都用它）", IssueSeverity.error));
+            }
+            else if (!names.Add(branchName))
+            {
+                issues.Add(new ActionIssue($"{branchPath}/name", where, step.Unit, "name",
+                    $"分支名「{branchName}」重复了；同名会让位置文案分不清是哪一支",
+                    IssueSeverity.error));
+            }
+
+            foreach (var pair in branch.Out)
+            {
+                string key = (pair.Key ?? "").Trim();
+                string target = (pair.Value ?? "").Trim();
+                if (key.Length == 0 || target.Length == 0)
+                {
+                    issues.Add(new ActionIssue($"{branchPath}/out/{key}", where, step.Unit, key,
+                        "分支输出要写成「分支里的变量 → 父运行的变量」，不能空着",
+                        IssueSeverity.error));
+                    continue;
+                }
+
+                if (!targets.Add(target))
+                {
+                    issues.Add(new ActionIssue($"{branchPath}/out/{key}", where, step.Unit, target,
+                        $"变量「{target}」被两个分支（或这一步自己的 out）同时写；并行时谁后完成谁覆盖，" +
+                        "结果不确定，换一个目标变量",
+                        IssueSeverity.error));
+                }
+            }
+
+            foreach (Step child in branch.Steps.SelectMany(child => child.SelfAndDescendants()))
+            {
+                if (!ParallelForbiddenUnits.Contains(child.Unit, StringComparer.OrdinalIgnoreCase))
+                    continue;
+
+                string unitName = StepRegistry.Default.TryGet(child.Unit, out var unit)
+                    ? unit.Spec.Name
+                    : child.Unit;
+                issues.Add(new ActionIssue(branchPath, where, child.Unit, "",
+                    $"并行分支里不能用「{unitName}」：分支是独立运行，不会作用到父运行",
+                    IssueSeverity.error));
+            }
+        }
+
+        string wait = (ProgramWalker.LiteralText(step, "wait") ?? "").Trim().ToLowerInvariant();
+        if (wait.Length > 0 && wait is not ("all" or "any"))
+        {
+            issues.Add(new ActionIssue($"{path}/in/wait", label, step.Unit, "wait",
+                $"等待方式只能是 all / any（现在「{wait}」）", IssueSeverity.error));
         }
     }
 

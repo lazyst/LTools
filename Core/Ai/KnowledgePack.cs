@@ -233,6 +233,7 @@ internal static class KnowledgePack
         if (AiProbe.IsProbeable(spec.Key)) md.Append(" · 可试跑");
         if (spec.Body == BodyKind.body) md.Append(" · body");
         else if (spec.Body == BodyKind.thenElse) md.Append(" · then,elif,else");
+        else if (spec.Body == BodyKind.branches) md.Append(" · branches（每支一个子运行）");
         if (spec.Conditioned) md.Append(" · 条件在 when（match + rows）");
         if (spec.RequiresHuman) md.Append(" · 需要人操作");
 
@@ -330,7 +331,8 @@ internal static class KnowledgePack
 ```
 
 - `variables[].type`：`text` / `number` / `bool` / `list` / `object`；`direction`：`input`（运行前弹一次参数框、记住填过的值）/ `local`（默认，不问）/ `output`（只在子动作里有意义，见第 8 节）。
-- `steps` 是普通数组，控制流也是普通步骤：`flow.if` 的分支放 `then` / `elif` / `else`（`elif` 是数组，每项 `{"when": {...}, "steps": [...]}`，按顺序判定、第一个成立的执行），循环体放 `body`。
+- `steps` 是普通数组，控制流也是普通步骤：`flow.if` 的分支放 `then` / `elif` / `else`（`elif` 是数组，每项 `{"when": {...}, "steps": [...]}`，按顺序判定、第一个成立的执行），循环体放 `body`，并行放 `branches`（每项 `{"name": "...", "steps": [...], "out": {"分支变量": "父变量"}}`）。
+- 并行分支：`flow.parallel` 的每一支在独立子运行里同时跑，父运行按 `in.wait`（`all` / `any`）和 `in.timeoutMs` 等收尾；分支里不能用 `flow.break` / `continue` / `return` / `stop`；两支写同一个父变量 = 校验错误。
 - **条件是条件组，不是步骤参数**：`flow.if` / `flow.while` 用步骤字段 `when`，形状是 `{"match": "all|any", "rows": [{"left": ..., "op": "equals", "right": ..., "negate": false}]}`。`match` 省略 = `all`（全部满足 / 且），`any` = 任一满足（或）；一元判断（`isEmpty` / `isTrue` / `found` …）不写 `right`；`negate` 把这一行的结论取反。多行就是「数值范围」这类条件，`A 且 (B 或 C)` 请用嵌套的 `flow.if`。它们的 `in` 里没有 `left` / `op` / `right`。
   `op`：`equals` / `notEquals` / `contains` / `notContains` / `startsWith` / `endsWith` / `regex` / `isEmpty` / `isNotEmpty` / `greater` / `less` / `greaterOrEqual` / `lessOrEqual` / `isTrue` / `isFalse` / `found` / `notFound` / `active` / `notActive`；`units_get` 的 `condition` 也给同一份（`needsRight` = 要写 `right` 的那些）。
 - 步骤字段：`unit` / `in` / `out` / `note` / `disabled` / `onFail`（`stop` 默认、`continue`）/ `delayMs`（成功后等多少毫秒）/ `retry` + `retryDelayMs`（失败后重试，默认 0 次 / 500 ms）；循环步骤另有 `intervalMs`（两轮之间等，`0` = 不等）。

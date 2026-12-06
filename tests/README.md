@@ -187,17 +187,19 @@ dotnet run -- --uihost                    # 再加一段：拉起 UiHost.exe，�
 这是 UIPI 的系统限制（也正因为如此，产品窗口都住在普通权限宿主里），见 `docs/share.md`。
 `--log` 把输出写进 `%TEMP%\opencode\share-smoke\report.txt`（从资源管理器启动时没有控制台可看）。
 
-### `RunConcurrencySmoke`（运行内核：并发 / 上限 / 队列 / 逐项停 / 全停 / 运行历史）
+### `RunConcurrencySmoke`（运行内核：并发 / 上限 / 队列 / 逐项停 / 全停 / 并行分支 / 运行历史）
 
 ```powershell
 cd tests\RunConcurrencySmoke
-dotnet run                                # 39 条，约 10 秒
+dotnet run                                # 84 条，约 15 秒
 ```
 
 真起 `RunCoordinator` + 每条运行一条专用线程，跑假动作（`flow.delay`），**不注入键鼠、不弹窗口**：
 独占档拒绝第二个、并发档两个不同动作重叠、同一动作两份（`#2` 标签）、队列先进先出 + 同名不重复入队、
 按 `runId` 停一个（另一个照跑）、全停并清空队列、试运行忙碌直接拒、默认为「并发运行」+ 上限 32、
 托盘提示随后台运行数变化、运行历史按 `runId` 分开记（同名副本可区分）。
+并行分支段：两支各睡 1s 真的同时跑、`out` 合并回父变量、一支失败停掉其余、超时写 `state=timeout`、
+非并发档整组拒绝、分支里的控制信号被拦。
 钩子 / 前台 / 指示器的点击行为只能真机验（见 `docs/runtime.md`）。
 
 ### `ApiSmoke`（本地接口：真 Kestrel + 真 HttpClient）

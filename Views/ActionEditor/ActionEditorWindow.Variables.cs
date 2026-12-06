@@ -514,6 +514,17 @@ public partial class ActionEditorWindow
             count++;
         }
 
+        // 并行分支的输出映射：值是父变量名，跟着改；键是分支里的变量，不在父变量表里，不动。
+        foreach (ParallelBranch branch in step.Branches)
+        {
+            foreach (string key in branch.Out.Keys.ToList())
+            {
+                if (!NameEquals(branch.Out[key], oldName)) continue;
+                branch.Out[key] = newName;
+                count++;
+            }
+        }
+
         // 「设置变量」的目标名藏在参数里，也要跟着改（否则变量表改名后那一步会写进不存在的名字）。
         count += VariableWrites.RenameTarget(step, oldName, newName);
 

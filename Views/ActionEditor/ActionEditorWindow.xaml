@@ -188,10 +188,10 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
 
-                        <!-- 「如果」才有：加一路「否则如果」（加在「否则」之前），加完直接改条件 -->
+                        <!-- 「如果」加否则如果 / 「并行」加一支：加完直接编辑 -->
                         <Button Grid.Column="7" Style="{StaticResource BtnGhost}" Content="＋" Padding="0"
                                 Width="24" Height="24" FontSize="{StaticResource FontSizeSecondary}"
-                                VerticalAlignment="Center" ToolTip="加一路「否则如果」（加在「否则」之前）"
+                                VerticalAlignment="Center" ToolTip="{Binding AddChildTip}"
                                 Visibility="{Binding AddElifVisibility}" Click="AddElif_Click"/>
 
                         <Button Grid.Column="8" Style="{StaticResource BtnGhost}" Content="✎" Padding="0"

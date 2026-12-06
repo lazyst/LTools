@@ -89,7 +89,7 @@ public sealed class StepContext
         string branch = ReferenceEquals(steps, Step.Body) ? "body"
             : ReferenceEquals(steps, Step.Then) ? "then"
             : ReferenceEquals(steps, Step.Else) ? "else"
-            : "body";
+            : throw new ActionException("RunBody 只接受循环体 / 满足时 / 否则；并行分支由子运行执行");
 
         string branchLabel = branch switch
         {

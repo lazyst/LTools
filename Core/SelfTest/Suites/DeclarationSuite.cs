@@ -103,6 +103,13 @@ internal static class DeclarationSuite
                 continue;
             }
 
+            if (spec.Body == BodyKind.branches)
+            {
+                Check.Equal("flow.parallel", spec.Key, $"{where}：只有「并行」用 branches");
+                Check.Equal(UnitKind.action, spec.Kind, $"{where}：带并行分支的单元不该是取值单元");
+                continue;
+            }
+
             Check.True(BodyUnits.Contains(spec.Key, StringComparer.OrdinalIgnoreCase),
                 $"{where}：带循环体的单元不在允许清单里（新加循环单元时同步这里与 ActionValidator）");
             Check.Equal(UnitKind.action, spec.Kind, $"{where}：带循环体的单元不该是取值单元");
