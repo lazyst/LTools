@@ -331,7 +331,7 @@ public partial class ActionEditorWindow
         _actionProgram.Name = name;
         _actionProgram.Description = description;
         _actionProgram.Icon = icon;
-        _actionProgram.Resident = ResidentBox.IsChecked == true;
+        WriteResidentSettings(_actionProgram);
 
         _actionProgram.Variables.Clear();
         foreach (VariableDef variable in variables) _actionProgram.Variables.Add(variable.Clone());
@@ -359,7 +359,7 @@ public partial class ActionEditorWindow
         _actionProgram.Name = name;
         _actionProgram.Description = description;
         _actionProgram.Icon = icon;
-        _actionProgram.Resident = ResidentBox.IsChecked == true;
+        WriteResidentSettings(_actionProgram);
 
         if (_draft != null)
         {
@@ -410,8 +410,7 @@ public partial class ActionEditorWindow
     {
         NameBox.Text = _program.Name ?? "";
         DescriptionBox.Text = _program.Description ?? "";
-        ResidentBox.IsChecked = _program.Resident;
-        ResidentSection.Visibility = _isSubAction ? Visibility.Collapsed : Visibility.Visible;
+        ReadResidentSettings(_program);
         IconPicker.SelectedIcon = string.IsNullOrWhiteSpace(_program.Icon)
             ? IconCatalog.Default
             : _program.Icon;

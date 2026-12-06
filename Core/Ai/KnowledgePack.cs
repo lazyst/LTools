@@ -339,6 +339,7 @@ internal static class KnowledgePack
 - 「等待」有三种，别混：步骤 `delayMs`（这一步成功后等）、单元 `timeoutMs`（等目标出现）、`flow.delay.ms`（无条件等）。用户说「改等待」时先确认是哪一种。
 - `out` 映射到的变量在这一步执行前会清成零值（`bool` false、`number` 0、`list` / `object` 空、`text` 空），所以「这次没写」读到的是空值，不是旧值；参数在清空之前求值，`${同名变量}` 当输入照常能读旧值。
 - 变量可以先不声明：`out` / `flow.set` 运行时会创建它，只是变量表里看不到（`check` 给 warning）。声明了更清楚，参数框也才知道要问什么。
+- 常驻 / 值守：`resident=true` 时不设时长 / 步数 / 循环轮次上限。常驻动作可再设 `restart`：`off`（默认）/ `onFailure`（`failed` / `budget` / `startFailed` 后重启）/ `always`（除 `user` / `parent` / `supervisor` / `appExit` 外都重启，含成功与 `flowStop`），`restartBackoffMs` 500–60000（默认 1000，指数递增封顶 60 秒）。只有常驻能设；用户停止 / 退出不重启。
 
 ## 2. 参数两态
 
@@ -469,7 +470,7 @@ C# 脚本（`script.csharp`）里可以用 `ctx.RunUnit("单元键", new { 参�
 
 - `id` 就是文件名（26 位小写 ULID，首字符 `0`–`7`）。**正式库仍然只读**；要写就 `ltools_staging_create(kind="subaction", copyFromSubActionId?)` 建草稿，写完交给用户采纳。
 - `input` = 调用方按名字传值，`output` = 按 `out` 映射写回调用方。调用：`{"unit":"sub.run","in":{"subAction":"<id>","who":"LTools"},"out":{"text":"greeting"}}`——参数名就是输入变量名，先 `ltools_subactions_get(id)` 看签名。
-- 子动作草稿的 `program` 仍是 ActionProgram：变量用 `direction` 标 `input` / `output` / `local`；固定 `resident=false`、`subActions=[]`。`staging_write` 会强制归一化，写了也会被清掉。
+- 子动作草稿的 `program` 仍是 ActionProgram：变量用 `direction` 标 `input` / `output` / `local`；固定 `resident=false`、`restart=off`、`subActions=[]`。`staging_write` 会强制归一化，写了也会被清掉。
 - 试跑用 `ltools_staging_run`：`inputs` 只接受 `input` 变量；`startPath` / `stopBeforePath` 只支持顶层步骤；`flow.return` 正常结束；输出在 `run_output.outputs`。
 - 子动作自己的素材写进草稿 `files/`，采纳后整目录进 `subactions/<id>/files/`；运行时就是它的资源根，`__files` 跟着切换。
 - `flow.return` 结束子动作（已赋值的输出照常带回）；`break` / `continue` 不穿透到调用方。

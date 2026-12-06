@@ -849,9 +849,25 @@
 
                         <StackPanel x:Name="ResidentSection" Margin="0,0,0,12">
                             <CheckBox x:Name="ResidentBox" Content="常驻运行（不限时长 / 步数）"
+                                      Checked="Resident_Changed" Unchecked="Resident_Changed"
                                       ToolTip="正式运行时不设 30 分钟 / 步数 / 循环轮次上限；单独登记，不占普通运行的并发与队列"/>
                             <TextBlock Style="{StaticResource HintLabel}" TextWrapping="Wrap" Margin="0,4,0,0"
                                        Text="停止热键同样会停它；也可以在托盘 → 运行中的动作里单独停止。试运行仍受安全预算。"/>
+
+                            <StackPanel x:Name="RestartPanel" Margin="4,10,0,0" IsEnabled="False">
+                                <TextBlock Style="{StaticResource SectionLabel}" Text="值守：结束后自动重启" Margin="0,0,0,4"/>
+                                <ComboBox x:Name="RestartCombo" MinHeight="30" Margin="0,0,0,6"
+                                          ToolTip="失败后重启 = 失败 / 预算耗尽 / 启动失败；总是重启 = 连正常结束也重启">
+                                    <ComboBoxItem Content="不自动重启"/>
+                                    <ComboBoxItem Content="失败后重启"/>
+                                    <ComboBoxItem Content="总是重启"/>
+                                </ComboBox>
+                                <TextBox x:Name="RestartBackoffBox" MinHeight="30" Width="130"
+                                         HorizontalAlignment="Left"
+                                         controls:TextBoxPlaceholder.Text="退避毫秒（默认 1000）"/>
+                                <TextBlock Style="{StaticResource HintLabel}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                           Text="500–60000 毫秒；每次失败翻倍（封顶 60 秒），连续运行满 60 秒后重新从基础退避算。用户停止 / 退出不再重启。"/>
+                            </StackPanel>
                         </StackPanel>
 
                         <TextBlock x:Name="CodeHint" Style="{StaticResource HintLabel}"

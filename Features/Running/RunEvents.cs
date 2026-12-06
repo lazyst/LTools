@@ -1,4 +1,5 @@
 using System;
+using LTools.Core;
 using LTools.Core.Running;
 
 namespace LTools.Features.Running;
@@ -11,6 +12,8 @@ internal sealed record RunSnapshot(
     string? ParentRunId,
     RunStatus Status,
     RunStopReason StopReason,
+    RunSource Source,
+    bool Resident,
     long StartedTick,
     long FinishedTick,
     bool Completed,
@@ -26,6 +29,8 @@ internal sealed record RunSnapshot(
         handle.ParentRunId,
         handle.Status,
         handle.StopReason,
+        handle.Source,
+        handle.Resident,
         handle.StartedTick,
         handle.FinishedTick,
         handle.Completed,
@@ -33,6 +38,9 @@ internal sealed record RunSnapshot(
         handle.Error,
         handle.Steps,
         handle.ElapsedMs);
+
+    public bool IsFinished =>
+        Status is RunStatus.done or RunStatus.stopped or RunStatus.failed or RunStatus.cancelled;
 }
 
 /// <summary>

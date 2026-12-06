@@ -118,6 +118,6 @@ internal static class ApiSuite
     }
 
     private static RunSnapshot Snapshot(RunStatus status) => new(
-        "run-1", "a1", "动作", null, status, RunStopReason.user, 0, 0, false, false, null, 0, 0);
+        "run-1", "a1", "动作", null, status, RunStopReason.user, RunSource.Panel, true, 0, 0, false, false, null, 0, 0);
 }
 

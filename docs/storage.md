@@ -20,6 +20,10 @@
 配置文件：`ConfigBundle.WriteJson` 一处；坏文件按域备份为 `.bad-<时间戳>`（每域只留 3 份）。
 备份导入的 `.bak-*` 也只留 3 份。
 
+`state/` 下的运行期状态：`values.json` / `run-history.jsonl` / `trigger-history.jsonl` / `action-params.json` /
+`job-state.json` / `worker.token` 等。`job-state.json`（值守重启次数 / 最近结束原因，最多 20 条）只是展示与诊断，
+读坏按空表、写失败只记日志，不影响运行；它随 `state/` 一起进备份，但程序启动时不会据此恢复值守。
+
 ## 3. 动作目录
 
 `Core/Storage/ActionStore`：`actions/<id>/action.json` + `files/` + `history/`。

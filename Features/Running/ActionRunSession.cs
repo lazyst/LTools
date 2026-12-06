@@ -101,7 +101,7 @@ internal sealed class ActionRunSession
     internal ActionRunSession(RunJob job, string runId, int copyIndex, bool exclusiveInput, bool resident = false)
         : this(job,
             new RunHandle(runId, job.ActionId, job.Name, job.ParentRunId, job.AncestorActionIds,
-                RunStatus.running),
+                RunStatus.running, job.Source, resident),
             copyIndex, exclusiveInput, resident)
     {
     }

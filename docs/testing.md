@@ -18,7 +18,7 @@ LTools.exe --selftest --filter capturePro --verbose     # 只跑一组
   `panelClipboard` / `panelDrop` / `panelHint` / `tileLayout` / `simpleAction` / `actionParams` /
   `settingsSearch` / `share` / `guide` / `infoHelper` / `knowledge` / `textWindow` / `link` /
   `assembly` / `csharp` / `chain` / `features` /
-  `browser` / `mcp` / `parallel`，以及运行内核的 `runAdmission` / `runCore` / `runGate` / `runHook` / `runQueue` / `runTarget` / `runLog` / …
+  `browser` / `mcp` / `parallel` / `job`，以及运行内核的 `runAdmission` / `runCore` / `runGate` / `runHook` / `runQueue` / `runTarget` / `runLog` / …
 - `--selftest` 在 `OnStartup` 最前面分流（不建托盘 / 钩子 / 互斥体）；退出码靠 `Environment.ExitCode`。
 
 **改引擎 / 校验器 / `StepText` / 动作单元声明时先加或改断言。**
@@ -44,7 +44,7 @@ dotnet run --no-build -- <段名>     # 只跑一段
 | `HotkeyScopeSmoke` | 热键生效范围与对话框 |
 | `MacroPlaybackSmoke` | 键鼠回放内容与设置初值（真注入 + 真钩子） |
 | `MouseDragSmoke` | `dragTo` / `drag` 与拖动取值器 |
-| `RunConcurrencySmoke` / `IndicatorSmoke` | 并发运行 / 子运行 / 并行分支 / 运行指示器 |
+| `RunConcurrencySmoke` / `IndicatorSmoke` | 并发运行 / 子运行 / 并行分支 / 值守 / 运行指示器 |
 | `ApiSmoke` | 本地接口：真 Kestrel + HttpClient（鉴权 / Host / Content-Type / 404 / 限流 / SSE / 只读档） |
 | `UiGallery` | UiKit 组件外观 / 主题 / 分段等分（出 PNG，不进 CI） |
 | `ScriptSmoke` | C# 脚本：普通权限令牌 / WPF 窗口 / dotnet 文件应用（inherit + normal）/ 真 COM 附着 / `assembly → csharp`、`assembly → dotnet` 组合链 |

@@ -116,6 +116,37 @@
         ],
         "subActions": []
       }
+    },
+    {
+      "Id": "01jqbx7r9m2n4p6s8t0v2w4x7a",
+      "Name": "常驻值守示例",
+      "Icon": "app",
+      "Program": {
+        "id": "01jqbx7r9m2n4p6s8t0v2w4x7a",
+        "name": "常驻值守示例",
+        "icon": "app",
+        "description": "常驻 + 失败后自动重启（restart=onFailure，退避 1 秒）；把步骤换成你的监控逻辑。",
+        "resident": true,
+        "restart": "onFailure",
+        "restartBackoffMs": 1000,
+        "variables": [],
+        "steps": [
+          {
+            "unit": "flow.delay",
+            "in": { "ms": 60000 },
+            "out": {},
+            "when": { "match": "all", "rows": [] },
+            "body": [],
+            "then": [],
+            "elif": [],
+            "else": [],
+            "disabled": false,
+            "onFail": "stop",
+            "delayMs": 0
+          }
+        ],
+        "subActions": []
+      }
     }
   ],
   "SuperPanel": {

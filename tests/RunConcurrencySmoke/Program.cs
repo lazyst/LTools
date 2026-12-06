@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using LTools.Core;
@@ -27,6 +28,7 @@ internal static class Program
         Console.OutputEncoding = System.Text.Encoding.UTF8;
 
         ActionRunConfig original = AppState.ActionRun;
+        JobSupervisor.Start();
         try
         {
             Defaults();
@@ -39,6 +41,7 @@ internal static class Program
             CancelOne();
             TrialRun();
             Resident();
+            Supervised();
             StopAllClearsQueue();
             History();
         }
@@ -49,6 +52,7 @@ internal static class Program
         }
         finally
         {
+            JobSupervisor.Stop();
             RunCoordinator.CancelAll();
             WaitFor(() => RunningActions.Count == 0 && ResidentActions.Count == 0, 5000);
             AppState.ActionRun = original;
@@ -450,6 +454,54 @@ internal static class Program
         Check("全部停止：常驻也停", WaitFor(() => ResidentActions.Count == 0, 5000));
     }
 
+    private static void Supervised()
+    {
+        AppState.ActionRun = new ActionRunConfig(ActionRunMode.concurrent, MaxConcurrent: 4, MaxQueued: 4);
+
+        var action = new ActionDto
+        {
+            Id = $"smoke-{Tag}-值守",
+            Name = $"值守-{Tag}",
+        };
+        var program = new ActionProgram
+        {
+            Name = action.Name,
+            Resident = true,
+            Restart = RestartMode.always,
+            RestartBackoffMs = 500,
+        };
+        var delay = new Step { Unit = "flow.delay" };
+        delay.In["ms"] = StepArg.FromNumber(1200);
+        program.Steps.Add(delay);
+        action.Program = program;
+        ActionRegistry.Register(action);
+
+        Check("值守：首份常驻开跑", Submit(action) == RunSubmission.Started);
+        Check("值守：记录已登记", WaitFor(() => JobSupervisor.IsSupervised(action.Id), 2000));
+
+        Check("值守：结束后按退避自动重启",
+            WaitFor(() => RunCoordinator.SnapshotAll()
+                .Any(s => s.ActionId == action.Id && s.Source == RunSource.Supervisor), 7000));
+        Check("值守：重启次数记为 1", JobSupervisor.Attempts(action.Id) >= 1,
+            $"{JobSupervisor.Attempts(action.Id)}");
+        Check("值守：状态写进 job-state.json",
+            WaitFor(() => File.Exists(JobStateStore.FilePath)
+                          && File.ReadAllText(JobStateStore.FilePath)
+                              .Contains(action.Id, StringComparison.Ordinal), 3000));
+        Check("值守：托盘提示带值守",
+            TrayMenu.TooltipText().Contains("值守中", StringComparison.Ordinal), TrayMenu.TooltipText());
+
+        RunCoordinator.CancelResident();
+        Check("值守：用户停止后常驻清空", WaitFor(() => ResidentActions.Count == 0, 5000));
+        Check("值守：用户停止后清掉记录",
+            WaitFor(() => !JobSupervisor.IsSupervised(action.Id), 3000));
+
+        Thread.Sleep(1200);
+        Check("值守：用户停止后不再拉起",
+            ResidentActions.Count == 0 && !JobSupervisor.IsSupervised(action.Id),
+            $"resident={ResidentActions.Count}");
+    }
+
     private static void StopAllClearsQueue()
     {
         AppState.ActionRun = new ActionRunConfig(ActionRunMode.queue, MaxConcurrent: 1, MaxQueued: 4);
@@ -475,7 +527,7 @@ internal static class Program
 
         Check("运行历史：每次运行记一行", rows.Count >= 8, $"共 {rows.Count} 行");
         Check("运行历史：同名副本能区分", rows.Any(r => r.Action.Contains("#2", StringComparison.Ordinal)));
-        Check("运行历史：来源正确", rows.All(r => r.Source is "panel" or "trigger"),
+        Check("运行历史：来源正确", rows.All(r => r.Source is "panel" or "trigger" or "supervisor"),
             string.Join(",", rows.Select(r => r.Source).Distinct()));
         Check("运行历史：面板与触发都记",
             rows.Any(r => r.Source == "panel") && rows.Any(r => r.Source == "trigger"));

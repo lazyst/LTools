@@ -113,7 +113,7 @@ staging/<id>/       草稿：program.json + draft.json + files/
 captures/  pins/    采集历史 / 贴图（归宿主）
 guides/<id>/        操作指南
 速记/<分类>/*.md
-state/              values.json / run-history.jsonl / trigger-history.jsonl / action-params.json / worker.token / auto-trigger-last-start.txt
+state/              values.json / run-history.jsonl / trigger-history.jsonl / action-params.json / job-state.json / worker.token / auto-trigger-last-start.txt
 resources/          images/（程序生成、可回收）+ user/（用户素材、永不删）
 cache/              screenshots/（运行期截图）、editor/（自动存盘）、record/、info-helper/、pin-copy/
 logs/               ltools-*.log、action-*.log、last-failure.log

@@ -213,6 +213,8 @@ public partial class App : Application
         LinkWorker.Start();
         // 运行表（哪个动作在跑、几份）推给宿主：面板磁贴的绿色角标靠它。
         RunStatePublisher.Start();
+        // 值守：常驻结束后的退避重启（只订阅运行事件，不主动拉起任何东西）。
+        JobSupervisor.Start();
         // 宏录制 / 回放的生命周期要广播给宿主（热键发起的也算）：挂得比链路早没关系，
         // 没连上时通知自己会丢掉。
         MacroHost.Start();
@@ -409,7 +411,9 @@ public partial class App : Application
     {
         AppLog.Info("App", "退出 LTools");
         _watchdog?.Stop();
-        // 先把运行停掉（可能还在注入键鼠），再卸载钩子；不等线程——后台线程不挡退出，
+        // 先停值守：退出过程中任何常驻结束都不该再拉一份起来。
+        JobSupervisor.Stop();
+        // 再把运行停掉（可能还在注入键鼠），再卸载钩子；不等线程——后台线程不挡退出，
         // 而且运行线程可能正卡在「等 UI 线程的参数框」上，UI 线程等它就是死锁。
         Features.Running.RunCoordinator.CancelAllAndRelease();
         // 只管「别再收请求」并把关停排到后台：绝不在 UI 线程上等 ASP.NET Core 关停（会永久卡死托盘）。
@@ -430,6 +434,8 @@ public partial class App : Application
     /// <summary>无论从托盘退出还是系统注销，都确保日志队列写完（可重复调用）。</summary>
     protected override void OnExit(ExitEventArgs e)
     {
+        // 系统注销 / 直接关进程也走这里：先停值守，再停运行，避免退出过程中又拉起常驻。
+        JobSupervisor.Stop();
         Features.Running.RunCoordinator.CancelAll();
         InputHoldState.ReleaseAmbient();
         McpServer.Stop();

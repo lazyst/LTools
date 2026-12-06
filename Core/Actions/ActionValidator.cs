@@ -307,6 +307,24 @@ internal static class ActionValidator
         var allSteps = new List<(Step Step, string Path, string Label, int Depth)>();
         ProgramWalker.CollectSteps(program.Steps, rootPath, rootLabel, 1, allSteps);
 
+        // 值守：只有常驻动作能自动重启；退避要在 500–60000 毫秒之间。
+        if (program.Restart != RestartMode.off)
+        {
+            if (!program.Resident)
+            {
+                issues.Add(new ActionIssue("/restart", "值守", "", "",
+                    "只有常驻动作才能设「自动重启」", IssueSeverity.error));
+            }
+
+            if (program.RestartBackoffMs < JobRestartPolicy.MinBackoffMs
+                || program.RestartBackoffMs > JobRestartPolicy.MaxBackoffMs)
+            {
+                issues.Add(new ActionIssue("/restartBackoffMs", "值守", "", "",
+                    $"重启退避要在 {JobRestartPolicy.MinBackoffMs}–{JobRestartPolicy.MaxBackoffMs} 毫秒之间" +
+                    $"（现在 {program.RestartBackoffMs}）", IssueSeverity.error));
+            }
+        }
+
         // 常驻动作里的 C# 脚本如果还带着有限超时，跑到那个点就会自己结束——这是常驻最容易踩的坑。
         if (program.Resident)
         {

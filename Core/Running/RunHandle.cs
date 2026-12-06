@@ -47,13 +47,16 @@ public sealed class RunHandle
     private int _pins;
 
     internal RunHandle(string runId, string actionId, string label, string? parentRunId,
-        IReadOnlyList<string>? ancestorActionIds, RunStatus status)
+        IReadOnlyList<string>? ancestorActionIds, RunStatus status, RunSource source = RunSource.Manual,
+        bool resident = false)
     {
         RunId = runId;
         ActionId = actionId;
         Label = label;
         ParentRunId = parentRunId;
         AncestorActionIds = ancestorActionIds ?? Array.Empty<string>();
+        Source = source;
+        Resident = resident;
         StartedTick = Environment.TickCount64;
         _status = (int)status;
     }
@@ -61,6 +64,12 @@ public sealed class RunHandle
     public string RunId { get; }
 
     public string ActionId { get; }
+
+    /// <summary>这次运行是谁发起的（不动判定，只用于运行历史 / 值守识别）。</summary>
+    public RunSource Source { get; }
+
+    /// <summary>这次是不是常驻运行（试运行永远 false，哪怕动作声明了常驻）。</summary>
+    public bool Resident { get; }
 
     /// <summary>显示名（同一动作的第 2 份带 <c>#2</c>）。开跑时才定稿。</summary>
     public string Label { get; private set; }

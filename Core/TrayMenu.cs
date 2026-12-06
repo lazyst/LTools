@@ -243,10 +243,13 @@ internal sealed class TrayMenu : IDisposable
         int normal = Features.Running.RunningActions.Count;
         int residents = Features.Running.ResidentActions.Count;
         int n = normal + residents;
-        if (n == 0) return "LTools";
+        string watched = Features.Running.JobSupervisor.TraySuffix();
+        string suffix = watched.Length == 0 ? "" : " · " + watched;
+
+        if (n == 0) return suffix.Length == 0 ? "LTools" : "LTools" + suffix;
         return residents > 0
-            ? $"LTools · 正在运行 {n} 个动作（{residents} 个常驻）"
-            : $"LTools · 正在运行 {n} 个动作";
+            ? $"LTools · 正在运行 {n} 个动作（{residents} 个常驻）{suffix}"
+            : $"LTools · 正在运行 {n} 个动作{suffix}";
     }
 
     /// <summary>按各开关的当前状态刷新状态点。</summary>

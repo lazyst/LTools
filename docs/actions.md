@@ -6,7 +6,7 @@
 
 ```text
 ActionDto          Id（ULID）/ Name / Icon / Program / SimpleKind（可空）
-ActionProgram      Description / Variables[] / Steps[]
+ActionProgram      Description / Resident / Restart / RestartBackoffMs / Variables[] / Steps[] / SubActions[]
 Step               Unit / In{} / Out{} / When / Body / Then / Elif[] / Else[] / Branches[]
                    Note / Disabled / OnFail / DelayMs / Retry / RetryDelayMs / RetryOn
 ParallelBranch     Name / Steps[] / Out{分支变量 → 父变量}
@@ -51,6 +51,11 @@ StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
   「全部停止」/ 托盘 / 退出才全停；运行列表里也能单独停某一份。
 - 事件 / 定时不能拉起常驻动作；「启动后」可以（开机自动恢复常驻），触发器编辑会按类型放行 / 提醒。
 - 常驻里的 `script.csharp` 记得把「超时毫秒」设为 `-1`，否则脚本到点会自己结束（校验器会给 warning）。
+- **值守**（`restart`）：`off`（默认）/ `onFailure`（失败 / 预算 / 启动失败）/ `always`（除用户停止、父运行停止、
+  值守停止、退出外都重启）。只对 `resident = true` 生效，退避 `restartBackoffMs` 500–60000（默认 1000），
+  失败后按 2 的幂递增、封顶 60 秒；连续运行满 60 秒视为稳定，下一次重新从基础退避算。
+  用户停止会清掉该动作的值守记录，退出时先停值守再停运行。运行列表 / 托盘显示「值守中 · 第 N 次」，
+  记录写在 `state/job-state.json`（最多 20 条）；它只记录 / 展示，**不会在程序启动时自动恢复**。
 
 ## 2.2 步骤编号
 

@@ -74,6 +74,21 @@
 - 分支来自父运行**当时**的剩余预算；常驻父把「不限」交给分支。
 - 试运行里不能开并行；并行里的分支不能再开试运行。
 
+## 2.5 值守
+
+- 只对 `program.resident = true` 且 `program.restart != off` 的动作生效；非常驻设 restart 是校验错误。
+- `Features/Running/JobSupervisor` 订阅 `RunEvents.Changed` 的结束事件，**不在事件回调里启动运行**：
+  记一条待重启，交给 250ms 定时器提交（`RunSource.Supervisor`、`allowResident=true`、`Notify=false`、
+  `NeedsAsk=false`，参数取 `ActionParamMemory` 记住的那份）。
+- 重启条件：`onFailure` = `failed` / `budget` / `startFailed`；`always` = 除 `user` / `parent` /
+  `supervisor` / `appExit` 外都重启（含成功与 `flowStop`）。退避 500–60000、2 的幂递增、封顶 60 秒；
+  连续运行 ≥ 60 秒后次数清零。纯规则在 `Core/Running/JobRestartPolicy`。
+- 用户停止（停止热键 / 运行列表 / 面板磁贴 / 全部停止）会取消还在退避里的重启，并清掉该动作的记录；
+  退出流程先 `JobSupervisor.Stop()` 再停运行，保证退出过程中不会再拉起常驻。
+- 记录写 `state/job-state.json`（`actionId` / `attempts` / `lastExitReason` / `lastStartTick`，最多 20 条，
+  后台排队原子写）；运行列表来源列与托盘提示显示「值守中 · 第 N 次」。记录只展示，不跨进程自动恢复。
+- 值守重启写运行历史（来源「值守」），但 `Notify=false`：连续失败不刷提示；失败报告照常写最近一份。
+
 ## 3. 钩子让路与停止
 
 - `Features/RunHookPolicy`（纯函数）：热键是否接管、CapsLock 是否补 Esc、鼠标手势是否让路、忙提示节流。

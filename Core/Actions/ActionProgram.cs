@@ -126,6 +126,20 @@ public sealed class ActionProgram
     [JsonPropertyName("resident")]
     public bool Resident { get; set; }
 
+    /// <summary>
+    /// 值守：常驻运行结束后要不要自动重启（见 <see cref="RestartMode"/>）。缺省 <see cref="RestartMode.off"/>。
+    /// 只有 <see cref="Resident"/> 为 true 时有效。
+    /// </summary>
+    [JsonPropertyName("restart")]
+    public RestartMode Restart { get; set; }
+
+    /// <summary>值守重启的基础退避毫秒数（500–60000，默认 1000），失败后按 2 的幂递增到 60 秒。</summary>
+    [JsonPropertyName("restartBackoffMs")]
+    public int RestartBackoffMs { get; set; } = DefaultRestartBackoffMs;
+
+    /// <summary>值守退避的默认值。</summary>
+    public const int DefaultRestartBackoffMs = 1000;
+
     [JsonPropertyName("variables")]
     [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
     public List<VariableDef> Variables { get; } = new();
@@ -155,6 +169,8 @@ public sealed class ActionProgram
             Icon = Icon,
             Description = Description,
             Resident = Resident,
+            Restart = Restart,
+            RestartBackoffMs = RestartBackoffMs,
         };
 
         foreach (var variable in Variables) clone.Variables.Add(variable.Clone());

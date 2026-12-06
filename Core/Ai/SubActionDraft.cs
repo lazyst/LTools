@@ -53,6 +53,8 @@ internal static class SubActionDraft
         ArgumentNullException.ThrowIfNull(program);
         program.Id = (id ?? "").Trim();
         program.Resident = false;
+        program.Restart = RestartMode.off;
+        program.RestartBackoffMs = ActionProgram.DefaultRestartBackoffMs;
         program.SubActions.Clear();
     }
 

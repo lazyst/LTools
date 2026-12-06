@@ -228,7 +228,7 @@ internal static class RunCoordinator
             ImageLibrary.CollectGarbage(DateTime.Now);
         }
 
-        handle ??= NewHandle(job, RunStatus.running);
+        handle ??= NewHandle(job, RunStatus.running, resident);
         int copyIndex = resident ? 1 : RunningActions.NextCopyIndex(job.ActionId);
         handle.SetLabel(copyIndex > 1 ? $"{job.Name} #{copyIndex}" : job.Name);
         handle.MarkRunning();
@@ -294,10 +294,10 @@ internal static class RunCoordinator
         return parent != null && parent.TryAddChild();
     }
 
-    private static RunHandle NewHandle(RunJob job, RunStatus status)    {
+    private static RunHandle NewHandle(RunJob job, RunStatus status, bool? resident = null)    {
         string runId = "run-" + IdFactory.ShortId(3);
         return new RunHandle(runId, job.ActionId, job.Name, job.ParentRunId,
-            job.AncestorActionIds, status);
+            job.AncestorActionIds, status, job.Source, resident ?? job.Resident);
     }
 
     /// <summary>运行结束（或空出槽位）后取下一个排队项；由 <c>RunCore</c> 的 finally 调。</summary>
@@ -377,7 +377,13 @@ internal static class RunCoordinator
     }
 
     /// <summary>只停常驻运行（常驻停止热键）；不碰普通运行与队列。</summary>
-    public static int CancelResident() => ResidentActions.CancelAll(RunStopReason.user);
+    public static int CancelResident()
+    {
+        int cancelled = ResidentActions.CancelAll(RunStopReason.user);
+        // 还在退避里等重启的没有「运行」可停，也要一起取消。
+        JobSupervisor.CancelPending();
+        return cancelled;
+    }
 
     /// <summary>停全部（普通 + 常驻）+ 清队列（「全部停止」/ 退出）。返回停掉的运行数。</summary>
     public static int CancelAll() => CancelAll(RunStopReason.user);
@@ -389,6 +395,9 @@ internal static class RunCoordinator
 
     public static int CancelAll(RunStopReason reason, out int queued)
     {
+        // 用户停止 / 退出：值守还在退避里的重启也一起取消，别停完又自己起来。
+        JobSupervisor.CancelPending();
+
         int cancelled = RunningActions.CancelAll(reason) + ResidentActions.CancelAll(reason);
         queued = CompleteQueued(RunQueue.Clear(), RunStopReason.cancelled, "全部停止，队列已清空");
         if (queued > 0)
@@ -433,6 +442,9 @@ internal static class RunCoordinator
             RunStopReason.cancelled, "动作停止，队列已撤销");
         if (queued > 0)
             AppLog.Info("Flow", $"已撤掉「{actionId}」的 {queued} 条排队运行");
+
+        // 用户从面板磁贴停这个动作：值守也别再把它拉起来。
+        JobSupervisor.Cancel(actionId);
         return cancelled;
     }
 

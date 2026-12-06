@@ -85,8 +85,8 @@ public partial class ActionEditorWindow
             Name = (NameBox.Text ?? "").Trim(),
             Icon = IconPicker.SelectedIcon ?? "",
             Description = (DescriptionBox.Text ?? "").Trim(),
-            Resident = !_isSubAction && ResidentBox.IsChecked == true,
         };
+        WriteResidentSettings(program);
 
         // tolerant = true 时不会返回 null（填错的默认值按原文存），这里只是让编译器也放心。
         foreach (var variable in ReadVariables(tolerant: true) ?? new List<VariableDef>())
@@ -136,8 +136,7 @@ public partial class ActionEditorWindow
         NameBox.Text = program.Name ?? "";
         IconPicker.SelectedIcon = string.IsNullOrWhiteSpace(program.Icon) ? IconCatalog.Default : program.Icon;
         DescriptionBox.Text = program.Description ?? "";
-        ResidentBox.IsChecked = program.Resident;
-        ResidentSection.Visibility = _isSubAction ? Visibility.Collapsed : Visibility.Visible;
+        ReadResidentSettings(program);
 
         _program.Variables.Clear();
         foreach (var variable in program.Variables) _program.Variables.Add(variable.Clone());

@@ -133,6 +133,8 @@ public partial class RunningActionsWindow : Window
             if (resident) residents++;
 
             string source = RunHistory.SourceLabel(RunHistory.SourceKey(run.Source));
+            if (JobSupervisor.IsSupervised(run.ActionId))
+                source = $"值守中 · 第 {JobSupervisor.Attempts(run.ActionId) + 1} 次";
             string elapsed = Elapsed(now - run.StartedTick);
             bool stopping = run.StopRequested || run.Cts.IsCancellationRequested;
             string step = stopping
