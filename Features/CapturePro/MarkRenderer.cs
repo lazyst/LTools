@@ -1090,6 +1090,6 @@ internal static class MarkRenderer
     public static Color Contrast(Color background)
     {
         double luma = (0.299 * background.R + 0.587 * background.G + 0.114 * background.B) / 255.0;
-        return luma > 0.6 ? Color.FromRgb(0x18, 0x18, 0x1B) : Colors.White;
+        return luma > 0.6 ? Color.FromRgb(0x1B, 0x1F, 0x27) : Colors.White;
     }
 }

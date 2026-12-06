@@ -226,9 +226,9 @@ internal sealed class RecordAutoHideTab : Window
     private sealed class TabSurface : FrameworkElement
     {
         private static readonly Brush Surface = Freeze(Color.FromRgb(0xFF, 0xFF, 0xFF));
-        private static readonly Brush HoverSurface = Freeze(Color.FromRgb(0xE6, 0xF4, 0xFF));
+        private static readonly Brush HoverSurface = Freeze(Color.FromRgb(0xEA, 0xEE, 0xFE));
         private static readonly Brush PressedSurface = Freeze(Color.FromRgb(0xF5, 0xF5, 0xF5));
-        private static readonly Brush Primary = Freeze(Color.FromRgb(0x16, 0x77, 0xFF));
+        private static readonly Brush Primary = Freeze(Color.FromRgb(0x4D, 0x6B, 0xFE));
         private static readonly Brush Border = Freeze(Color.FromRgb(0xF0, 0xF0, 0xF0));
         private static readonly Brush Ink = Freeze(Color.FromArgb(0xA6, 0x00, 0x00, 0x00));
 

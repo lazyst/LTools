@@ -413,7 +413,7 @@ internal sealed class RecordPlan
     public static IReadOnlyList<string> ProgressBarArgs(string input, string output, int durationMs,
         string color, int quality, string preset)
     {
-        string hex = RecordOptions.NormalizeColor(color, "#1677FFFF");
+        string hex = RecordOptions.NormalizeColor(color, "#4D6BFEFF");
         string alpha = (Convert.ToInt32(hex.Substring(1, 2), 16) / 255.0)
             .ToString("0.###", CultureInfo.InvariantCulture);
         string ffColor = "0x" + hex.Substring(3, 6) + "@" + alpha;

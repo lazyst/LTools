@@ -27,7 +27,7 @@ internal enum SelectionTransition
 /// 照上游 <c>storage/configurationschema.cpp</c> 的 <c>screenshot_ui/*</c> +
 /// <c>presentation/screenshotuipreferences.h</c>：默认值逐字对齐
 /// （正常尺寸 / 柔和过渡 32 / 物理像素 / 不隐藏信息条 / 选区外不显示取色器 /
-/// 全局坐标 / HEX / <c>#4096FF</c> 边框 / <c>#00000080</c> 压暗 / 提示不透明 100 /
+/// 全局坐标 / HEX / <c>#4D6BFE</c> 边框 / <c>#00000080</c> 压暗 / 提示不透明 100 /
 /// 区域类型提示开 / 默认不显示参考线 / 参考线自适应开）。
 /// </para>
 /// <para>
@@ -66,10 +66,10 @@ internal static class OverlayUiSettings
     public const int MinHintOpacity = 0;
     public const int MaxHintOpacity = 100;
 
-    public static readonly Color DefaultSelectionBorderColor = Color.FromArgb(0xFF, 0x40, 0x96, 0xFF);
+    public static readonly Color DefaultSelectionBorderColor = Color.FromArgb(0xFF, 0x4D, 0x6B, 0xFE);
     public static readonly Color DefaultSelectionMaskColor = Color.FromArgb(0x80, 0x00, 0x00, 0x00);
     public static readonly Color DefaultCursorGuideColor = Color.FromArgb(0xFF, 0x00, 0x00, 0x00);
-    public static readonly Color DefaultSelectionCenterGuideColor = Color.FromArgb(0xFF, 0x40, 0x96, 0xFF);
+    public static readonly Color DefaultSelectionCenterGuideColor = Color.FromArgb(0xFF, 0x4D, 0x6B, 0xFE);
     public static readonly Color DefaultMonitorCenterGuideColor = Color.FromArgb(0xFF, 0xFF, 0x00, 0x00);
     public static readonly Color DefaultPickerCenterGuideColor = Color.FromArgb(0x00, 0x00, 0x00, 0x00);
 

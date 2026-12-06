@@ -51,10 +51,10 @@
                                 <Setter TargetName="bd" Property="Background" Value="{StaticResource HoverBgBrush}"/>
                                 <Setter TargetName="glyph" Property="Foreground" Value="{StaticResource TextBrush}"/>
                             </Trigger>
-                            <!-- 当前分类：浅底 + 主色竖条 + 字形加深（放在悬停之后，悬停当前项不会变淡） -->
+                            <!-- 当前分类：浅主色底 + 主色竖条 + 主色字（放在悬停之后，悬停当前项不会变淡） -->
                             <Trigger Property="Tag" Value="Active">
-                                <Setter TargetName="bd" Property="Background" Value="{StaticResource PressedBgBrush}"/>
-                                <Setter TargetName="glyph" Property="Foreground" Value="{StaticResource TextBrush}"/>
+                                <Setter TargetName="bd" Property="Background" Value="{StaticResource NavSelectedBgBrush}"/>
+                                <Setter TargetName="glyph" Property="Foreground" Value="{StaticResource PrimaryBrush}"/>
                                 <Setter TargetName="accent" Property="Background" Value="{StaticResource PrimaryBrush}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
@@ -235,13 +235,13 @@
                     </MultiDataTrigger.Conditions>
                     <Setter TargetName="Card" Property="Background" Value="{StaticResource SurfaceAltBrush}"/>
                 </MultiDataTrigger>
-                <!-- 单击选中的视觉：卡片变灰底 + 主色描边 + 左侧竖条（行本身是白卡片，容器底色被盖住） -->
+                <!-- 单击选中的视觉：卡片变浅主色底 + 主色描边 + 左侧竖条（行本身是白卡片，容器底色被盖住） -->
                 <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
                              Value="True">
-                    <Setter TargetName="Card" Property="Background" Value="{StaticResource PressedBgBrush}"/>
+                    <Setter TargetName="Card" Property="Background" Value="{StaticResource PrimarySoftBrush}"/>
                     <Setter TargetName="Card" Property="BorderBrush" Value="{StaticResource PrimaryBrush}"/>
                     <Setter TargetName="AccentBar" Property="Background" Value="{StaticResource PrimaryBrush}"/>
-                    <Setter TargetName="MarkerHost" Property="Background" Value="{StaticResource PressedBgBrush}"/>
+                    <Setter TargetName="MarkerHost" Property="Background" Value="{StaticResource PrimarySoftBrush}"/>
                 </DataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
@@ -431,7 +431,7 @@
                                  SelectionChanged="SubActionList_SelectionChanged">
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
-                                    <!-- 选中态画在行卡片上：默认 ListBoxItem 的选中色几乎和侧栏底同色（#F4F4F5），
+                                    <!-- 选中态画在行卡片上：默认 ListBoxItem 的选中底和侧栏底太接近，
                                          看起来像没选中；子动作列表要让人一眼看出「正在编辑哪一条」。 -->
                                     <Border x:Name="SubRowCard" CornerRadius="{StaticResource CornerMd}" Padding="6,4"
                                             BorderThickness="0" Background="Transparent">

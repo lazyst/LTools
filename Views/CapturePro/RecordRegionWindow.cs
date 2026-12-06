@@ -17,7 +17,7 @@ namespace LTools.Views.CapturePro;
 /// <remarks>
 /// <para>
 /// 照 Snow Shot 的 <c>screenrecordingareawindow.cpp</c>（空闲态 <c>InputMode::RegionEditing</c>）：
-/// 蓝框 <c>#4096FF</c>（2 物理像素 + 1 像素透明缝）、边缘 6 逻辑像素可抓、右下角 32 逻辑像素的
+/// 蓝框 <c>#4D6BFE</c>（2 物理像素 + 1 像素透明缝）、边缘 6 逻辑像素可抓、右下角 32 逻辑像素的
 /// 半透明黑圆钮 + 白色四向箭头（悬停变蓝、按下更深）、区域最小 10 物理像素。
 /// </para>
 /// <para>
@@ -35,8 +35,8 @@ namespace LTools.Views.CapturePro;
 internal sealed class RecordRegionWindow : Window
 {
     private static readonly Brush MaskBrush = ThemeBrush.Frozen(Color.FromArgb(115, 0, 0, 0));
-    private static readonly Brush HoverBrush = ThemeBrush.Frozen(Color.FromRgb(0x16, 0x77, 0xFF));
-    private static readonly Brush PressedBrush = ThemeBrush.Frozen(Color.FromRgb(0x09, 0x58, 0xD9));
+    private static readonly Brush HoverBrush = ThemeBrush.Frozen(Color.FromRgb(0x4D, 0x6B, 0xFE));
+    private static readonly Brush PressedBrush = ThemeBrush.Frozen(Color.FromRgb(0x2A, 0x44, 0xCC));
     private static readonly Brush HitBrush = ThemeBrush.Frozen(Color.FromArgb(2, 0, 0, 0));
 
     private static readonly Geometry MoveIcon = FrozenGeometry(

@@ -315,9 +315,9 @@ internal sealed class CollagePdfPageGrid : FrameworkElement
     private void DrawCard(DrawingContext dc, CollageItem item, int index, Rect card, bool selected,
         bool actions = true)
     {
-        var primary = Brush("CapturePrimary", Color.FromRgb(0x16, 0x77, 0xFF));
+        var primary = Brush("CapturePrimary", Color.FromRgb(0x4D, 0x6B, 0xFE));
         var secondary = Brush("CaptureBorderSecondary", Color.FromRgb(0xF0, 0xF0, 0xF0));
-        var fillAlter = Brush("SurfaceAltBrush", Color.FromRgb(0xFA, 0xFA, 0xFA));
+        var fillAlter = Brush("SurfaceAltBrush", Color.FromRgb(0xF9, 0xFA, 0xFB));
         var ink = Brush("TextBrush", Color.FromRgb(0x26, 0x26, 0x26));
 
         var outer = new Rect(card.X + 1, card.Y + 1, card.Width - 2, card.Height - 2);
@@ -371,7 +371,7 @@ internal sealed class CollagePdfPageGrid : FrameworkElement
         {
             var (replace, remove) = ActionRects(card);
             DrawActionButton(dc, replace, "IconReplace",
-                Brush("CapturePrimary", Color.FromRgb(0x16, 0x77, 0xFF)),
+                Brush("CapturePrimary", Color.FromRgb(0x4D, 0x6B, 0xFE)),
                 _hoverIndex == index && _hoverButton == 1);
             DrawActionButton(dc, remove, "IconTrash",
                 Brush("CaptureDanger", Color.FromRgb(0xFF, 0x4D, 0x4F)),
@@ -444,7 +444,7 @@ internal sealed class CollagePdfPageGrid : FrameworkElement
         bool trailing = _insertion >= count;
         var bounds = CardRect(trailing ? count - 1 : _insertion);
         double x = trailing ? bounds.Right + GridGap / 2 : bounds.Left - GridGap / 2;
-        var primary = Brush("CapturePrimary", Color.FromRgb(0x16, 0x77, 0xFF));
+        var primary = Brush("CapturePrimary", Color.FromRgb(0x4D, 0x6B, 0xFE));
 
         var vertical = new Point(x, bounds.Bottom);
         var top = new Point(x, bounds.Top);

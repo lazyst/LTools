@@ -474,12 +474,12 @@ internal static class MarkdownRender
             Ui = theme.TryFindResource("UiFont") as FontFamily ?? new FontFamily("Microsoft YaHei UI");
             BodySize = theme.TryFindResource("FontSizeBody") is double size ? size : 13;
             Mono = new FontFamily("Cascadia Mono, Consolas, Microsoft YaHei UI");
-            Text = Brush(theme, "TextBrush", 0x18, 0x18, 0x1B);
-            Secondary = Brush(theme, "SecondaryTextBrush", 0x71, 0x71, 0x7A);
-            Hint = Brush(theme, "HintTextBrush", 0xA1, 0xA1, 0xAA);
-            Border = Brush(theme, "BorderBrush", 0xE4, 0xE4, 0xE7);
-            SurfaceAlt = Brush(theme, "SurfaceAltBrush", 0xF4, 0xF4, 0xF5);
-            Link = Brush(theme, "LinkBrush", 0x3B, 0x6E, 0xA5);
+            Text = Brush(theme, "TextBrush", 0x1B, 0x1F, 0x27);
+            Secondary = Brush(theme, "SecondaryTextBrush", 0x6B, 0x72, 0x80);
+            Hint = Brush(theme, "HintTextBrush", 0x9A, 0xA3, 0xAF);
+            Border = Brush(theme, "BorderBrush", 0xE7, 0xE9, 0xEE);
+            SurfaceAlt = Brush(theme, "SurfaceAltBrush", 0xF4, 0xF6, 0xFA);
+            Link = Brush(theme, "LinkBrush", 0x3A, 0x55, 0xE5);
             Warning = Brush(theme, "WarningBrush", 0xB4, 0x53, 0x09);
         }
 

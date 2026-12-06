@@ -214,15 +214,16 @@ internal static class CodeHighlighting
 
         public Palette(FrameworkElement host)
         {
-            Keyword = Color(host, "PrimaryBrush", "#18181B", bold: true);
+            // 关键字用“正文墨色”，不要用 PrimaryBrush：主色是交互靛蓝，代码全蓝会糊成一片。
+            Keyword = Color(host, "TextBrush", "#1B1F27", bold: true);
             String = Color(host, "SuccessBrush", "#166534");
-            Comment = Color(host, "HintTextBrush", "#A1A1AA", italic: true);
+            Comment = Color(host, "HintTextBrush", "#9AA3AF", italic: true);
             Number = Color(host, "WarningBrush", "#B45309");
-            Type = Color(host, "LinkBrush", "#3B6EA5");
-            Preprocessor = Color(host, "SecondaryTextBrush", "#71717A");
-            Tag = Color(host, "PrimaryBrush", "#18181B", bold: true);
-            Attribute = Color(host, "LinkBrush", "#3B6EA5");
-            Punctuation = Color(host, "HintTextBrush", "#A1A1AA");
+            Type = Color(host, "LinkBrush", "#3A55E5");
+            Preprocessor = Color(host, "SecondaryTextBrush", "#6B7280");
+            Tag = Color(host, "TextBrush", "#1B1F27", bold: true);
+            Attribute = Color(host, "LinkBrush", "#3A55E5");
+            Punctuation = Color(host, "HintTextBrush", "#9AA3AF");
         }
 
         public IEnumerable<HighlightingColor> All() => new[]

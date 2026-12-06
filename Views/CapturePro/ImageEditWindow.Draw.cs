@@ -184,7 +184,7 @@ public partial class ImageEditWindow
             case CaptureTool.RectEraser:
                 _toolStart = p;
                 _drag = EditDrag.Draw;
-                SetPreview(new Mark.Highlight(p, p, Color.FromRgb(0x3B, 0x82, 0xF6), 0.18));
+                SetPreview(new Mark.Highlight(p, p, Color.FromRgb(0x4D, 0x6B, 0xFE), 0.18));
                 return true;
 
             case CaptureTool.BrushEraser:

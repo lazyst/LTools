@@ -230,7 +230,9 @@
                     <Setter Property="Template">
                         <Setter.Value>
                             <ControlTemplate TargetType="ListBoxItem">
-                                <Border x:Name="Bd" Background="Transparent" CornerRadius="8"
+                                <!-- 选中只描 1px 主色边、不铺蓝底：磁贴本身是图，底色一压就脏。 -->
+                                <Border x:Name="Bd" Background="Transparent" BorderBrush="Transparent"
+                                        BorderThickness="1" CornerRadius="8"
                                         Padding="{TemplateBinding Padding}">
                                     <ContentPresenter/>
                                 </Border>
@@ -241,7 +243,9 @@
                                     </Trigger>
                                     <Trigger Property="IsSelected" Value="True">
                                         <Setter TargetName="Bd" Property="Background"
-                                                Value="{DynamicResource SelectedBgBrush}"/>
+                                                Value="Transparent"/>
+                                        <Setter TargetName="Bd" Property="BorderBrush"
+                                                Value="{DynamicResource PrimaryBrush}"/>
                                     </Trigger>
                                 </ControlTemplate.Triggers>
                             </ControlTemplate>

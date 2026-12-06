@@ -89,7 +89,7 @@ internal static partial class Program
             Check(Input("RecordKeyBgBox").Text == "#000000CC", "按键底色回显 #000000CC");
             Check(Input("RecordKeyFgBox").Text == "#FFFFFFFF", "按键字色回显白");
             Check(Input("RecordHighlightBox").Text == "#FFFF0080", "光标高亮回显玫红");
-            Check(Input("RecordProgressBox").Text == "#1677FFFF", "进度条回显蓝");
+            Check(Input("RecordProgressBox").Text == "#4D6BFEFF", "进度条回显主色");
             Check(Input("RecordDirBox").Text.Length == 0, "保存目录默认留空");
             Check(Input("RecordNameBox").Text == "SnowShot_Video_{YYYY-MM-DD_HH-mm-ss}", "文件名模板回显默认");
 

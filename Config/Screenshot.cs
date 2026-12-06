@@ -153,7 +153,7 @@ public sealed class ScreenshotFile
     public string? ColorPickerFormat { get; set; } = "hex";
 
     /// <summary>选区边框色（照上游 <c>screenshot_ui/selection_border_color</c>，<c>#RRGGBBAA</c>）。</summary>
-    public string? SelectionBorderColor { get; set; } = "#4096FFFF";
+    public string? SelectionBorderColor { get; set; } = "#4D6BFEFF";
 
     /// <summary>选区外压暗色（照上游 <c>screenshot_ui/selection_mask_color</c>，<c>#RRGGBBAA</c>）。</summary>
     public string? SelectionMaskColor { get; set; } = "#00000080";
@@ -174,7 +174,7 @@ public sealed class ScreenshotFile
     public string? CursorGuideLineColor { get; set; } = "#000000FF";
 
     /// <summary>选区中心十字参考线颜色（照上游 <c>screenshot_ui/selection_center_guide_line_color</c>）。</summary>
-    public string? SelectionCenterGuideLineColor { get; set; } = "#4096FFFF";
+    public string? SelectionCenterGuideLineColor { get; set; } = "#4D6BFEFF";
 
     /// <summary>显示器中心十字参考线颜色（照上游 <c>screenshot_ui/monitor_center_guide_line_color</c>）。</summary>
     public string? MonitorCenterGuideLineColor { get; set; } = "#FF0000FF";

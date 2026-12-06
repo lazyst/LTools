@@ -28,9 +28,9 @@ internal sealed class CaptureCanvas : FrameworkElement
     public const double SelectionBorderWidth = 2.0;
 
     private SolidColorBrush _maskBrush = ThemeBrush.Frozen(Color.FromArgb(0x80, 0, 0, 0));
-    private Pen _framePen = ThemeBrush.Pen(Color.FromArgb(0xFF, 0x40, 0x96, 0xFF), SelectionBorderWidth);
+    private Pen _framePen = ThemeBrush.Pen(Color.FromArgb(0xFF, 0x4D, 0x6B, 0xFE), SelectionBorderWidth);
     private Color _maskColor = Color.FromArgb(0x80, 0, 0, 0);
-    private Color _borderColor = Color.FromArgb(0xFF, 0x40, 0x96, 0xFF);
+    private Color _borderColor = Color.FromArgb(0xFF, 0x4D, 0x6B, 0xFE);
 
     /// <summary>选区外压暗色（照上游 <c>screenshot_ui/selection_mask_color</c>）。</summary>
     public Color SelectionMaskColor
@@ -71,7 +71,7 @@ internal sealed class CaptureCanvas : FrameworkElement
     public Color GuideMonitorColor { get; set; } = Color.FromArgb(0xFF, 0xFF, 0, 0);
 
     /// <summary>选区中心十字线颜色（已经过自适应反色）；全透明 = 不画。</summary>
-    public Color GuideSelectionColor { get; set; } = Color.FromArgb(0xFF, 0x40, 0x96, 0xFF);
+    public Color GuideSelectionColor { get; set; } = Color.FromArgb(0xFF, 0x4D, 0x6B, 0xFE);
 
     /// <summary>取色器取样点（窗口 DIP）；空 = 没在取色。</summary>
     public Point? PickerPoint { get; set; }
@@ -83,14 +83,14 @@ internal sealed class CaptureCanvas : FrameworkElement
     public Color PickerMarkerColor { get; set; } = Colors.White;
 
     /// <summary>选中标注的虚线框（和工具栏的选中色一致）。</summary>
-    private static readonly Pen SelectPen = ThemeBrush.DashPen(Color.FromRgb(0x3B, 0x82, 0xF6), 1.2);
+    private static readonly Pen SelectPen = ThemeBrush.DashPen(Color.FromRgb(0x4D, 0x6B, 0xFE), 1.2);
 
     /// <summary>标注缩放手柄的填充 / 描边（与选区的八个把手同款）。</summary>
     private static readonly SolidColorBrush HandleFill = ThemeBrush.Frozen(Colors.White);
-    private static readonly Pen HandleEdge = ThemeBrush.Pen(Color.FromRgb(0x18, 0x18, 0x1B), 1);
+    private static readonly Pen HandleEdge = ThemeBrush.Pen(Color.FromRgb(0x1B, 0x1F, 0x27), 1);
 
     /// <summary>放大镜移动手柄的六个小点（选中色）。</summary>
-    private static readonly SolidColorBrush GripFill = ThemeBrush.Frozen(Color.FromRgb(0x3B, 0x82, 0xF6));
+    private static readonly SolidColorBrush GripFill = ThemeBrush.Frozen(Color.FromRgb(0x4D, 0x6B, 0xFE));
 
     /// <summary>正在圈 / 正在点的选区：白色虚线 + 深色底描边（浅底上也看得见）。</summary>
     private static readonly Pen PendingPen = ThemeBrush.DashPen(Colors.White, 1.5);
@@ -99,7 +99,7 @@ internal sealed class CaptureCanvas : FrameworkElement
     // 自动打码（照上游：命中红 / 已填绿，框选蓝）
     private static readonly Color AutoRed = Color.FromRgb(0xFF, 0x4D, 0x4F);
     private static readonly Color AutoGreen = Color.FromRgb(0x52, 0xC4, 0x1A);
-    private static readonly Color AutoBlue = Color.FromRgb(0x40, 0x96, 0xFF);
+    private static readonly Color AutoBlue = Color.FromRgb(0x4D, 0x6B, 0xFE);
     private static readonly SolidColorBrush AutoRedFill = ThemeBrush.Frozen(Color.FromArgb(51, AutoRed.R, AutoRed.G, AutoRed.B));
     private static readonly Pen AutoRedPen = ThemeBrush.Pen(AutoRed, 1);
     private static readonly SolidColorBrush AutoGreenFill = ThemeBrush.Frozen(Color.FromArgb(51, AutoGreen.R, AutoGreen.G, AutoGreen.B));
@@ -501,10 +501,10 @@ internal sealed class CaptureCanvas : FrameworkElement
                     EndPoint = new Point(0.5, 1),
                     MappingMode = BrushMappingMode.RelativeToBoundingBox,
                 };
-                glow.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0x40, 0x96, 0xFF), 0));
-                glow.GradientStops.Add(new GradientStop(Color.FromArgb(45, 0x40, 0x96, 0xFF), 0.70));
+                glow.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0x4D, 0x6B, 0xFE), 0));
+                glow.GradientStops.Add(new GradientStop(Color.FromArgb(45, 0x4D, 0x6B, 0xFE), 0.70));
                 glow.GradientStops.Add(new GradientStop(Color.FromArgb(145, 0x60, 0xDC, 0xFF), 0.76));
-                glow.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0x40, 0x96, 0xFF), 1));
+                glow.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0x4D, 0x6B, 0xFE), 1));
                 glow.Freeze();
                 dc.DrawRectangle(glow, null, new Rect(box.Left, y - 30, box.Width, 42));
             }

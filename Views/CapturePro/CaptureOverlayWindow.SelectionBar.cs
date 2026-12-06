@@ -24,8 +24,8 @@ namespace LTools.Views.CapturePro;
 /// </remarks>
 public partial class CaptureOverlayWindow
 {
-    /// <summary>信息条的主色（上游 <c>PanelPrimaryColor</c> = #1677FF）。</summary>
-    private static readonly Color BarPrimary = Color.FromRgb(0x16, 0x77, 0xFF);
+    /// <summary>信息条的主色（跟主程序统一的 DeepSeek 靛蓝 #4D6BFE）。</summary>
+    private static readonly Color BarPrimary = Color.FromRgb(0x4D, 0x6B, 0xFE);
 
     /// <summary>圆角对这种选区有没有意义：只有「单块矩形加区」（点列 / 自定义路径没有圆角）。</summary>
     private bool CornerRadiusApplicable =>

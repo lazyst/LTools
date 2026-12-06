@@ -77,7 +77,7 @@ internal sealed class CaptureOriginalPreviewWindow : Window
         _card = new Border
         {
             Background = Brush("SurfaceBrush", Colors.White),
-            BorderBrush = Brush("BorderStrongBrush", Color.FromRgb(0xD4, 0xD4, 0xD8)),
+            BorderBrush = Brush("BorderStrongBrush", Color.FromRgb(0xD8, 0xDC, 0xE4)),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(8),
             ClipToBounds = true,
@@ -87,7 +87,7 @@ internal sealed class CaptureOriginalPreviewWindow : Window
         var grip = new System.Windows.Shapes.Path
         {
             Data = Geometry.Parse("M 11,0 L 0,11 M 11,4 L 4,11 M 11,8 L 8,11"),
-            Stroke = Brush("BorderStrongBrush", Color.FromRgb(0xD4, 0xD4, 0xD8)),
+            Stroke = Brush("BorderStrongBrush", Color.FromRgb(0xD8, 0xDC, 0xE4)),
             StrokeThickness = 1.2,
             StrokeStartLineCap = PenLineCap.Round,
             StrokeEndLineCap = PenLineCap.Round,

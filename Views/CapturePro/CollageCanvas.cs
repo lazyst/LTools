@@ -29,9 +29,9 @@ internal sealed class CollageCanvas : FrameworkElement
     private const double FitMargin = 48;
     private const double HandleHit = 6;
 
-    private static readonly SolidColorBrush MarqueeBrush = ThemeBrush.Frozen(Color.FromRgb(0x40, 0x96, 0xFF));
-    private static readonly Pen MarqueePen = ThemeBrush.DashPen(Color.FromRgb(0x40, 0x96, 0xFF), 1.5);
-    private static readonly Pen SelectionPen = ThemeBrush.Pen(Color.FromRgb(0x40, 0x96, 0xFF), 1.5);
+    private static readonly SolidColorBrush MarqueeBrush = ThemeBrush.Frozen(Color.FromRgb(0x4D, 0x6B, 0xFE));
+    private static readonly Pen MarqueePen = ThemeBrush.DashPen(Color.FromRgb(0x4D, 0x6B, 0xFE), 1.5);
+    private static readonly Pen SelectionPen = ThemeBrush.Pen(Color.FromRgb(0x4D, 0x6B, 0xFE), 1.5);
     private static readonly Pen CellPen = ThemeBrush.Pen(Color.FromRgb(0xF0, 0xF0, 0xF0), 1);
     private static readonly SolidColorBrush HandleFill = ThemeBrush.Frozen(Colors.White);
     private static readonly SolidColorBrush ErrorBrush = ThemeBrush.Frozen(Color.FromRgb(0xD4, 0x3A, 0x3A));

@@ -348,7 +348,7 @@ public partial class ToastWindow : Window
             ToastKind.success => Color.FromRgb(0x22, 0xC5, 0x5E),
             ToastKind.warning => Color.FromRgb(0xF5, 0x9E, 0x0B),
             ToastKind.error => Color.FromRgb(0xEF, 0x44, 0x44),
-            _ => Color.FromRgb(0x3B, 0x82, 0xF6),
+            _ => Color.FromRgb(0x7C, 0x93, 0xFF),
         });
 
         if (kind == ToastKind.error)

@@ -76,7 +76,7 @@ internal static class MarkdownSuite
         Check.True(fence != null, "列表之后是围栏代码块");
         Check.True(fence!.FontFamily.Source.Contains("Cascadia", StringComparison.Ordinal), "代码块用等宽字体");
         Check.True(ParagraphText(fence).Contains("var x = 1;"), "代码块保留源码：" + ParagraphText(fence));
-        Check.Equal("#FFF4F4F5", (fence.Background as SolidColorBrush)?.Color.ToString(), "代码块用主题的 SurfaceAlt 底");
+        Check.Equal("#FFF4F6FA", (fence.Background as SolidColorBrush)?.Color.ToString(), "代码块用主题的 SurfaceAlt 底");
         Check.True(fence.Tag is int fenceLine && fenceLine > 1, "代码块带自己的源码行号（" + fence.Tag + "）");
 
         var quote = fence.NextBlock as Section;
@@ -91,7 +91,7 @@ internal static class MarkdownSuite
         Check.Equal(2, group.Rows.Count, "表格两行（表头 + 数据）");
         Check.Equal(2, group.Rows[0].Cells.Count, "两列");
         Check.Equal(FontWeights.SemiBold, group.Rows[0].Cells[0].FontWeight, "表头加粗");
-        Check.Equal("#FFF4F4F5", (group.Rows[0].Cells[0].Background as SolidColorBrush)?.Color.ToString(),
+        Check.Equal("#FFF4F6FA", (group.Rows[0].Cells[0].Background as SolidColorBrush)?.Color.ToString(),
             "表头有浅灰底");
         Check.True(ParagraphText((Paragraph)group.Rows[1].Cells[0].Blocks.FirstBlock!).Contains("苹果"), "数据格内容");
 

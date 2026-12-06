@@ -614,7 +614,7 @@ public partial class CapturePinWindow
         {
             Text = $"{PinSettings.AnnotationToolLabel(tool)}样式",
             FontSize = 11,
-            Foreground = new SolidColorBrush(Color.FromRgb(0xA1, 0xA1, 0xAA)),
+            Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0xA3, 0xAF)),
             Margin = new Thickness(0, 0, 0, 4),
         });
 
@@ -698,7 +698,7 @@ public partial class CapturePinWindow
             FontSize = 11,
             Width = 32,
             VerticalAlignment = VerticalAlignment.Center,
-            Foreground = new SolidColorBrush(Color.FromRgb(0xA1, 0xA1, 0xAA)),
+            Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0xA3, 0xAF)),
         });
 
         foreach (var (text, active, apply) in options)

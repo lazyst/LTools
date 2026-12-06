@@ -212,7 +212,7 @@ public partial class CaptureToolbar
             FontSize = 12,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 6, 0),
-            Foreground = new SolidColorBrush(Color.FromRgb(0x27, 0x27, 0x2A)),
+            Foreground = new SolidColorBrush(Color.FromRgb(0x1B, 0x1F, 0x27)),
         };
         var chevron = new ShapePath
         {
@@ -321,7 +321,7 @@ public partial class CaptureToolbar
     private static TextBlock Label(string text) => new()
     {
         Text = text,
-        Foreground = new SolidColorBrush(Color.FromRgb(0x71, 0x71, 0x7A)),
+        Foreground = new SolidColorBrush(Color.FromRgb(0x6B, 0x72, 0x80)),
         FontSize = 12,
         Margin = new Thickness(5, 0, 3, 0),
         VerticalAlignment = VerticalAlignment.Center,
@@ -353,7 +353,7 @@ public partial class CaptureToolbar
 
         var value = new TextBlock
         {
-            Foreground = new SolidColorBrush(Color.FromRgb(0x27, 0x27, 0x2A)),
+            Foreground = new SolidColorBrush(Color.FromRgb(0x1B, 0x1F, 0x27)),
             FontSize = 13,
             MinWidth = 32,
             TextAlignment = TextAlignment.Center,

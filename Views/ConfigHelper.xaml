@@ -21,9 +21,10 @@
     </shell:WindowChrome.WindowChrome>
 
     <Window.Resources>
-        <!-- 导航项：整行可点、行内缩成圆角块（悬停浅灰、选中最深）。
-             侧栏底是 SurfaceAlt(#F4F4F5)，所以用 NavHover / NavSelected 两组专用色，
-             别套全局 HoverBg / SelectedBg——它们与侧栏底同色，看不出反馈。 -->
+        <!-- 导航项：整行可点、行内缩成圆角块。
+             侧栏底是 SurfaceAlt(#F4F6FA)，所以用 NavHover / NavSelected 两组专用色，
+             别套全局 HoverBg / SelectedBg——它们与侧栏底同色，看不出反馈。
+             选中态照 DeepSeek 左栏：浅主色底 + 主色字。 -->
         <Style x:Key="NavRow" TargetType="RadioButton">
             <Setter Property="GroupName" Value="nav"/>
             <Setter Property="Height" Value="38"/>
@@ -44,7 +45,7 @@
                             <Trigger Property="IsChecked" Value="True">
                                 <Setter TargetName="bd" Property="Background" Value="{StaticResource NavSelectedBgBrush}"/>
                                 <Setter Property="FontWeight" Value="SemiBold"/>
-                                <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+                                <Setter Property="Foreground" Value="{StaticResource PrimaryBrush}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -58,8 +59,8 @@
             <Setter Property="Margin" Value="0,0,12,0"/>
         </Style>
 
-        <!-- 二级导航项（面板管理下拉）：缩进 + 细竖线。选中与父项同一个灰底 (#E4E4E7)，
-             靠左侧 3px 近黑竖条标「当前页」——别改回白底：白块在灰侧栏上比父项还亮，上下级倒挂。 -->
+        <!-- 二级导航项（面板管理下拉）：缩进 + 细竖线。选中跟父项同一套「浅主色底 + 主色字」，
+             靠左侧 3px 主色竖条标「当前页」——别改回白底：白块在灰侧栏上比父项还亮，上下级倒挂。 -->
         <Style x:Key="SubNavRow" TargetType="RadioButton">
             <Setter Property="Height" Value="30"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -71,7 +72,7 @@
                         <Border x:Name="bd" Background="Transparent" CornerRadius="{StaticResource CornerMd}" Margin="0,1">
                             <Grid>
                                 <Border x:Name="bar" Width="3" CornerRadius="2" Margin="0,5"
-                                        HorizontalAlignment="Left" Background="{StaticResource TextBrush}"
+                                        HorizontalAlignment="Left" Background="{StaticResource PrimaryBrush}"
                                         Visibility="Collapsed"/>
                                 <!-- 左边距 20 = 3px 竖条 + 间隙：竖条贴块左缘，文字别压在它上面 -->
                                 <ContentPresenter Margin="20,0,9,0" VerticalAlignment="Center"/>
@@ -85,7 +86,7 @@
                                 <Setter TargetName="bd" Property="Background" Value="{StaticResource NavSelectedBgBrush}"/>
                                 <Setter TargetName="bar" Property="Visibility" Value="Visible"/>
                                 <Setter Property="FontWeight" Value="SemiBold"/>
-                                <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+                                <Setter Property="Foreground" Value="{StaticResource PrimaryBrush}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -1461,7 +1462,7 @@
                                     <Button Grid.Column="1" x:Name="CaptureBorderColorBtn" Style="{StaticResource Btn}"
                                             MinHeight="32" Padding="10,4" HorizontalAlignment="Left"
                                             Click="CaptureBorderColor_Click"
-                                            ToolTip="选区那圈边框（照上游 screenshot_ui/selection_border_color，默认 #4096FF）">
+                                            ToolTip="选区那圈边框（照上游 screenshot_ui/selection_border_color，默认 #4D6BFE）">
                                         <StackPanel Orientation="Horizontal">
                                             <Border x:Name="CaptureBorderColorSwatch" Width="18" Height="18"
                                                     CornerRadius="3" BorderBrush="{StaticResource BorderStrongBrush}"
@@ -1524,7 +1525,7 @@
                                     <Button Grid.Column="1" x:Name="CaptureSelectionGuideColorBtn" Style="{StaticResource Btn}"
                                             MinHeight="32" Padding="10,4" HorizontalAlignment="Left"
                                             Click="CaptureSelectionGuideColor_Click"
-                                            ToolTip="选区中心的十字（照上游 screenshot_ui/selection_center_guide_line_color，默认 #4096FF）">
+                                            ToolTip="选区中心的十字（照上游 screenshot_ui/selection_center_guide_line_color，默认 #4D6BFE）">
                                         <StackPanel Orientation="Horizontal">
                                             <Border x:Name="CaptureSelectionGuideColorSwatch" Width="18" Height="18"
                                                     CornerRadius="3" BorderBrush="{StaticResource BorderStrongBrush}"

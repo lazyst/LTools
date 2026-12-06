@@ -12,7 +12,7 @@ namespace LTools.Views.CapturePro;
 /// </summary>
 /// <remarks>
 /// <para>
-/// 三种颜色与上游一致：录制中红 <c>#F5222D</c>、暂停中琥珀 <c>#FAAD14</c>、待机蓝 <c>#4096FF</c>。
+/// 三种颜色：录制中红 <c>#F5222D</c>、暂停中琥珀 <c>#FAAD14</c>、待机用主色蓝 <c>#4D6BFE</c>。
 /// 边框画在选区**外面**（2 物理像素 + 1 像素透明间隔）：编码器补齐奇数尺寸时多出来的那 1 像素
 /// 落在间隔里，不会把边框撕进成品。
 /// </para>
@@ -40,7 +40,7 @@ internal sealed class RecordBorderWindow : Window
 
     public static readonly Color RecordingColor = Color.FromRgb(0xF5, 0x22, 0x2D);
     public static readonly Color PausedColor = Color.FromRgb(0xFA, 0xAD, 0x14);
-    public static readonly Color IdleColor = Color.FromRgb(0x40, 0x96, 0xFF);
+    public static readonly Color IdleColor = Color.FromRgb(0x4D, 0x6B, 0xFE);
 
     private IntPtr _hwnd;
     private Int32Rect _area;

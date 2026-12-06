@@ -36,11 +36,11 @@ internal sealed class SplitPreviewCanvas : FrameworkElement
     private const double BadgeInset = 4;
     private const double BadgeRadius = 4;
 
-    private static readonly Color SplitLineColor = Color.FromRgb(0x40, 0x96, 0xFF);
+    private static readonly Color SplitLineColor = Color.FromRgb(0x4D, 0x6B, 0xFE);
     private static readonly SolidColorBrush LineBrush = ThemeBrush.Frozen(SplitLineColor);
     private static readonly Pen SolidPen = ThemeBrush.Pen(SplitLineColor, 1);
     private static readonly Pen DashPen = ThemeBrush.DashPen(SplitLineColor, 1);
-    private static readonly SolidColorBrush BandBrush = ThemeBrush.Frozen(Color.FromArgb(51, 0x40, 0x96, 0xFF));
+    private static readonly SolidColorBrush BandBrush = ThemeBrush.Frozen(Color.FromArgb(51, 0x4D, 0x6B, 0xFE));
     private static readonly SolidColorBrush BadgeBrush = ThemeBrush.Frozen(Color.FromArgb(130, 0, 0, 0));
     private static readonly SolidColorBrush WhiteBrush = ThemeBrush.Frozen(Colors.White);
     private static readonly Typeface UiTypeface = new("Segoe UI");

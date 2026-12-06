@@ -39,16 +39,16 @@ internal sealed class PinTextStyle
     public double FontSize { get; set; } = 16;
 
     /// <summary>正文字色（颜色取样板里是那三行值）。</summary>
-    public Color TextColor { get; set; } = Color.FromRgb(0x18, 0x18, 0x1B);
+    public Color TextColor { get; set; } = Color.FromRgb(0x1B, 0x1F, 0x27);
 
     /// <summary>卡片底色。</summary>
     public Color BackgroundColor { get; set; } = Colors.White;
 
     /// <summary>次要字色（颜色取样板里的标签）。</summary>
-    public Color SecondaryColor { get; set; } = Color.FromRgb(0x71, 0x71, 0x7A);
+    public Color SecondaryColor { get; set; } = Color.FromRgb(0x6B, 0x72, 0x80);
 
     /// <summary>链接色（颜色取样板里的复制图标）。</summary>
-    public Color LinkColor { get; set; } = Color.FromRgb(0x16, 0x77, 0xFF);
+    public Color LinkColor { get; set; } = Color.FromRgb(0x3A, 0x55, 0xE5);
 
     /// <summary>卡片最大宽度（含内边距；文字超宽会折行）。</summary>
     public double MaximumWidth { get; set; } = DefaultMaximumWidth;
@@ -216,7 +216,7 @@ internal sealed class PinTextSnapshot
 
     public double FontSize { get; set; } = PinTextRules.DefaultFontSize;
 
-    public string TextColor { get; set; } = "#18181B";
+    public string TextColor { get; set; } = "#1B1F27";
 
     public string BackgroundColor { get; set; } = "#FFFFFF";
 

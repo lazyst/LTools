@@ -584,7 +584,7 @@ internal static partial class CaptureProSuite
         Check.Equal("#000000CC", d.KeyboardBackgroundColor, "按键底色默认 #000000CC");
         Check.Equal("#FFFFFFFF", d.KeyboardForegroundColor, "按键字色默认白");
         Check.Equal("#FFFF0080", d.MouseHighlightColor, "光标高亮默认玫红");
-        Check.Equal("#1677FFFF", d.ProgressBarColor, "进度条默认蓝");
+        Check.Equal("#4D6BFEFF", d.ProgressBarColor, "进度条默认主色");
         Check.False(d.FollowMouse, "默认不跟随鼠标");
         Check.True(d.FollowMouseSmooth && d.FollowMouseReduceJitter, "跟随默认平滑 + 抑抖");
         Check.Equal(80, d.VideoQuality, "默认质量 80");

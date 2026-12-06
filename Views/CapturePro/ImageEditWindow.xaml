@@ -140,7 +140,7 @@
                      **不抢画布手势**，点画布别处 = 提交） -->
                 <TextBox x:Name="TextEntry" Visibility="Collapsed"
                          AcceptsReturn="True" TextWrapping="NoWrap" MinWidth="80" MaxWidth="480"
-                         Background="#E6101014" Foreground="#F4F4F5" BorderBrush="#3B82F6"
+                         Background="#E6101014" Foreground="#F4F4F5" BorderBrush="{StaticResource AccentOnDarkBrush}"
                          BorderThickness="1" Padding="4,2" FontFamily="Microsoft YaHei UI"
                          PreviewKeyDown="TextEntry_KeyDown" LostFocus="TextEntry_LostFocus"/>
             </Canvas>

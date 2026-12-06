@@ -85,7 +85,7 @@ public partial class CaptureToolbar
             Width = 18,
             Height = 18,
             Stretch = Stretch.Uniform,
-            Fill = new SolidColorBrush(Color.FromRgb(0xA1, 0xA1, 0xAA)),
+            Fill = new SolidColorBrush(Color.FromRgb(0x9A, 0xA3, 0xAF)),
             IsHitTestVisible = false,
         };
 
@@ -102,7 +102,7 @@ public partial class CaptureToolbar
 
         // 悬停稍微加深，告诉用户这里是「把手」而不是一个按钮
         grip.MouseEnter += (_, _) => icon.Fill = new SolidColorBrush(Color.FromRgb(0x5A, 0x5A, 0x60));
-        grip.MouseLeave += (_, _) => icon.Fill = new SolidColorBrush(Color.FromRgb(0xA1, 0xA1, 0xAA));
+        grip.MouseLeave += (_, _) => icon.Fill = new SolidColorBrush(Color.FromRgb(0x9A, 0xA3, 0xAF));
 
         ToolRow.Children.Insert(0, grip);
         _dragGrip = grip;
@@ -210,7 +210,7 @@ public partial class CaptureToolbar
                 Margin = new Thickness(0, 0, 3, 3),
                 HorizontalAlignment = HorizontalAlignment.Right,
                 VerticalAlignment = VerticalAlignment.Bottom,
-                Fill = new SolidColorBrush(Color.FromRgb(0xA1, 0xA1, 0xAA)),
+                Fill = new SolidColorBrush(Color.FromRgb(0x9A, 0xA3, 0xAF)),
                 Visibility = tools.Count > 1 ? Visibility.Visible : Visibility.Collapsed,
                 IsHitTestVisible = false,
             };

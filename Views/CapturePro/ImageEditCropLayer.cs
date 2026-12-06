@@ -7,7 +7,7 @@ namespace LTools.Views.CapturePro;
 
 /// <summary>
 /// 图片编辑窗的裁剪预览层（照上游 <c>ImageEditingCanvas::renderAfterCanvas</c>）：
-/// 要剪掉的那一条铺半透明红、白字「N px」，两条 <c>#4096FF</c> 虚线导引线。
+/// 要剪掉的那一条铺半透明红、白字「N px」，两条 <c>#4D6BFE</c> 虚线导引线。
 /// </summary>
 /// <remarks>
 /// 只画，不接鼠标（命中与拖动在 <see cref="ImageEditWindow"/> 里按图像坐标算）。
@@ -16,7 +16,7 @@ namespace LTools.Views.CapturePro;
 internal sealed class ImageEditCropLayer : FrameworkElement
 {
     private static readonly SolidColorBrush StripFill = ThemeBrush.Frozen(Color.FromArgb(95, 240, 65, 65));
-    private static readonly Pen GuidePen = ThemeBrush.DashPen(Color.FromRgb(0x40, 0x96, 0xFF), 1);
+    private static readonly Pen GuidePen = ThemeBrush.DashPen(Color.FromRgb(0x4D, 0x6B, 0xFE), 1);
 
     /// <summary>图像在窗口内容区里占的矩形（DIP）。</summary>
     public Rect ImageRect { get; set; } = Rect.Empty;

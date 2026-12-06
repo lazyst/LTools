@@ -5,35 +5,46 @@
                     xmlns:views="clr-namespace:LTools.Views">
 
     <!-- ============================================================
-         配色：中性灰黑（Zinc 系）。以黑白灰为主，仅危险/成功用色，
-         克制、干净、无科技感的蓝色堆砌。
+         配色：DeepSeek 靛蓝（#4D6BFE）+ 冷灰白底。
+         大面积用白 / 冷灰，饱和色只做交互状态：主按钮、当前项、勾选、焦点、链接。
+         危险 / 成功 / 警告仍用各自的状态色，不要为了“清新”把它们染蓝。
          ============================================================ -->
 
     <!-- 层次 -->
-    <Color x:Key="BgColor">#FAFAFA</Color>
+    <Color x:Key="BgColor">#F9FAFB</Color>
     <Color x:Key="SurfaceColor">#FFFFFF</Color>
-    <Color x:Key="SurfaceAltColor">#F4F4F5</Color>
-    <Color x:Key="BorderColor">#E4E4E7</Color>
-    <Color x:Key="BorderStrongColor">#D4D4D8</Color>
+    <Color x:Key="SurfaceAltColor">#F4F6FA</Color>
+    <Color x:Key="BorderColor">#E7E9EE</Color>
+    <Color x:Key="BorderStrongColor">#D8DCE4</Color>
 
     <!-- 文字 -->
-    <Color x:Key="TextColor">#18181B</Color>
-    <Color x:Key="SecondaryTextColor">#71717A</Color>
-    <Color x:Key="HintTextColor">#A1A1AA</Color>
-    <Color x:Key="OnPrimaryTextColor">#FAFAFA</Color>
+    <Color x:Key="TextColor">#1B1F27</Color>
+    <Color x:Key="SecondaryTextColor">#6B7280</Color>
+    <Color x:Key="HintTextColor">#9AA3AF</Color>
+    <Color x:Key="OnPrimaryTextColor">#FFFFFF</Color>
 
     <!-- 交互态 -->
-    <Color x:Key="HoverBgColor">#F4F4F5</Color>
-    <Color x:Key="PressedBgColor">#E4E4E7</Color>
-    <Color x:Key="SelectedBgColor">#F4F4F5</Color>
-    <!-- 设置左栏导航：侧栏底色是 SurfaceAlt(#F4F4F5)，悬停 / 选中必须比它更深才看得见。
-         别改用 HoverBgColor / SelectedBgColor——那两个和侧栏底同色，等于没有反馈。 -->
-    <Color x:Key="NavHoverBgColor">#E9E9EC</Color>
-    <Color x:Key="NavSelectedBgColor">#E4E4E7</Color>
+    <Color x:Key="HoverBgColor">#F3F5F9</Color>
+    <Color x:Key="PressedBgColor">#E9EDF3</Color>
+    <Color x:Key="SelectedBgColor">#EEF1FE</Color>
+    <!-- 设置左栏导航：侧栏底色是 SurfaceAlt(#F4F6FA)，悬停 / 选中必须比它更深才看得见。
+         选中用「浅主色底 + 主色字」（DeepSeek 左栏同款），别套全局 Hover / Selected。 -->
+    <Color x:Key="NavHoverBgColor">#F0F3F9</Color>
+    <Color x:Key="NavSelectedBgColor">#EAEEFE</Color>
 
-    <!-- 主操作（黑底白字） -->
-    <Color x:Key="PrimaryColor">#18181B</Color>
-    <Color x:Key="PrimaryHoverColor">#27272A</Color>
+    <!-- 主操作：DeepSeek 靛蓝。悬停是变深，不是变亮。 -->
+    <Color x:Key="PrimaryColor">#4D6BFE</Color>
+    <Color x:Key="PrimaryHoverColor">#3A55E5</Color>
+    <Color x:Key="PrimaryActiveColor">#2A44CC</Color>
+    <Color x:Key="PrimarySoftColor">#EAEEFE</Color>
+    <Color x:Key="PrimarySoftHoverColor">#DDE4FD</Color>
+    <Color x:Key="PrimarySoftBorderColor">#C9D2FA</Color>
+    <Color x:Key="PrimaryInkColor">#2A44CC</Color>
+
+    <!-- 深色浮层（Toast / 截图覆盖层 / 贴图 / 取色器）上的品牌强调：
+         深底上看不清 #4D6BFE，提亮一档；只用于描边 / 小图标 / 选中态。 -->
+    <Color x:Key="AccentOnDarkColor">#7C93FF</Color>
+    <Color x:Key="AccentOnDarkFillColor">#664D6BFE</Color>
 
     <!-- 危险 -->
     <Color x:Key="DangerColor">#DC2626</Color>
@@ -50,16 +61,14 @@
     <!-- 校验提醒（warning）：琥珀色，和错误的红分开；只用于文字 / 小标记，不做大底块 -->
     <Color x:Key="WarningColor">#B45309</Color>
 
-    <!-- Markdown 链接（速记源码高亮与预览共用）：灰阶里的低饱和蓝，别用高饱和科技蓝 -->
-    <Color x:Key="LinkColor">#3B6EA5</Color>
-    <!-- 正文编辑器选区：比 SelectedBgColor 深一档，否则选中的字看不出来。
-         全局 TextBox 的 SelectionBrush 也用它（#D4D4D8 在白底上几乎看不见，用户报过），
-         正文色 #18181B 压在上面仍有约 8:1 对比，字不会被盖掉。 -->
-    <Color x:Key="EditorSelectionColor">#B4B4BE</Color>
+    <!-- 链接：比主色深一档，白底上正文对比更稳 -->
+    <Color x:Key="LinkColor">#3A55E5</Color>
+    <!-- 正文编辑器选区：浅主色，正文压在上面仍有足够对比；全局 TextBox 的 SelectionBrush 也用它 -->
+    <Color x:Key="EditorSelectionColor">#DCE4FE</Color>
 
     <!-- 滚动条 -->
-    <Color x:Key="ScrollThumbColor">#CBCBD1</Color>
-    <Color x:Key="ScrollThumbHoverColor">#A1A1AA</Color>
+    <Color x:Key="ScrollThumbColor">#CBD2DE</Color>
+    <Color x:Key="ScrollThumbHoverColor">#9AA4B2</Color>
 
     <!-- 画刷 -->
     <SolidColorBrush x:Key="BgBrush" Color="{StaticResource BgColor}"/>
@@ -78,6 +87,12 @@
     <SolidColorBrush x:Key="NavSelectedBgBrush" Color="{StaticResource NavSelectedBgColor}"/>
     <SolidColorBrush x:Key="PrimaryBrush" Color="{StaticResource PrimaryColor}"/>
     <SolidColorBrush x:Key="PrimaryHoverBrush" Color="{StaticResource PrimaryHoverColor}"/>
+    <SolidColorBrush x:Key="PrimaryActiveBrush" Color="{StaticResource PrimaryActiveColor}"/>
+    <SolidColorBrush x:Key="PrimarySoftBrush" Color="{StaticResource PrimarySoftColor}"/>
+    <SolidColorBrush x:Key="PrimarySoftHoverBrush" Color="{StaticResource PrimarySoftHoverColor}"/>
+    <SolidColorBrush x:Key="PrimarySoftBorderBrush" Color="{StaticResource PrimarySoftBorderColor}"/>
+    <SolidColorBrush x:Key="AccentOnDarkBrush" Color="{StaticResource AccentOnDarkColor}"/>
+    <SolidColorBrush x:Key="AccentOnDarkFillBrush" Color="{StaticResource AccentOnDarkFillColor}"/>
     <SolidColorBrush x:Key="DangerBrush" Color="{StaticResource DangerColor}"/>
     <SolidColorBrush x:Key="DangerHoverBrush" Color="{StaticResource DangerHoverColor}"/>
     <SolidColorBrush x:Key="DangerBorderBrush" Color="{StaticResource DangerBorderColor}"/>
@@ -94,11 +109,11 @@
     <!-- 兼容旧引用（逐步弃用） -->
     <SolidColorBrush x:Key="AccentBrush" Color="{StaticResource PrimaryColor}"/>
     <SolidColorBrush x:Key="AccentHoverBrush" Color="{StaticResource PrimaryHoverColor}"/>
-    <SolidColorBrush x:Key="MenuAccentBrush" Color="#52525B"/>
-    <SolidColorBrush x:Key="LightAccentBrush" Color="{StaticResource SelectedBgColor}"/>
-    <SolidColorBrush x:Key="LightAccentTextBrush" Color="{StaticResource TextColor}"/>
-    <SolidColorBrush x:Key="LightAccentBorderBrush" Color="{StaticResource BorderBrush}"/>
-    <SolidColorBrush x:Key="LightAccentHoverBrush" Color="{StaticResource HoverBgColor}"/>
+    <SolidColorBrush x:Key="MenuAccentBrush" Color="{StaticResource PrimaryColor}"/>
+    <SolidColorBrush x:Key="LightAccentBrush" Color="{StaticResource PrimarySoftColor}"/>
+    <SolidColorBrush x:Key="LightAccentTextBrush" Color="{StaticResource PrimaryInkColor}"/>
+    <SolidColorBrush x:Key="LightAccentBorderBrush" Color="{StaticResource PrimarySoftBorderColor}"/>
+    <SolidColorBrush x:Key="LightAccentHoverBrush" Color="{StaticResource PrimarySoftHoverColor}"/>
     <SolidColorBrush x:Key="LightDangerBrush" Color="{StaticResource DangerBgColor}"/>
     <SolidColorBrush x:Key="LightDangerTextBrush" Color="{StaticResource DangerColor}"/>
     <SolidColorBrush x:Key="LightDangerBorderBrush" Color="{StaticResource DangerBorderColor}"/>
@@ -170,7 +185,7 @@
         <Setter Property="Control.Template">
             <Setter.Value>
                 <ControlTemplate>
-                    <Border BorderBrush="{StaticResource SecondaryTextBrush}" BorderThickness="1"
+                    <Border BorderBrush="{StaticResource PrimaryBrush}" BorderThickness="1"
                             CornerRadius="{StaticResource CornerSm}" Margin="-1" Opacity="0.7"/>
                 </ControlTemplate>
             </Setter.Value>
@@ -181,18 +196,23 @@
          按钮
          ============================================================ -->
     <ControlTemplate x:Key="BtnTemplate" TargetType="Button">
-        <Border x:Name="bd"
-                Background="{TemplateBinding Background}"
-                BorderBrush="{TemplateBinding BorderBrush}"
-                BorderThickness="{TemplateBinding BorderThickness}"
-                CornerRadius="{StaticResource CornerSm}"
-                SnapsToDevicePixels="True"
-                Padding="{TemplateBinding Padding}">
-            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"
-                              RecognizesAccessKey="True"
-                              TextBlock.Foreground="{TemplateBinding Foreground}"
-                              TextBlock.FontFamily="{TemplateBinding FontFamily}"/>
-        </Border>
+        <Grid>
+            <Border x:Name="bd"
+                    Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    CornerRadius="{StaticResource CornerSm}"
+                    SnapsToDevicePixels="True"
+                    Padding="{TemplateBinding Padding}">
+                <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"
+                                  RecognizesAccessKey="True"
+                                  TextBlock.Foreground="{TemplateBinding Foreground}"
+                                  TextBlock.FontFamily="{TemplateBinding FontFamily}"/>
+            </Border>
+            <!-- 按下压一层淡黑：不改变各按钮自己的底色，又能统一「按下变深」的手感。 -->
+            <Border x:Name="press" Background="#1F000000" CornerRadius="{StaticResource CornerSm}"
+                    Visibility="Collapsed" IsHitTestVisible="False"/>
+        </Grid>
         <ControlTemplate.Triggers>
             <MultiTrigger>
                 <MultiTrigger.Conditions>
@@ -203,7 +223,7 @@
                         Value="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=Tag}"/>
             </MultiTrigger>
             <Trigger Property="IsPressed" Value="True">
-                <Setter TargetName="bd" Property="Opacity" Value="0.85"/>
+                <Setter TargetName="press" Property="Visibility" Value="Visible"/>
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
                 <Setter TargetName="bd" Property="Opacity" Value="0.4"/>
@@ -229,7 +249,7 @@
         <Setter Property="Template" Value="{StaticResource BtnTemplate}"/>
     </Style>
 
-    <!-- 主操作：黑底白字 -->
+    <!-- 主操作：靛蓝底白字 -->
     <Style x:Key="BtnPrimary" TargetType="Button" BasedOn="{StaticResource Btn}">
         <Setter Property="Background" Value="{StaticResource PrimaryBrush}"/>
         <Setter Property="Foreground" Value="{StaticResource OnPrimaryTextBrush}"/>
@@ -471,7 +491,7 @@
                             <Setter TargetName="bd" Property="BorderBrush" Value="{StaticResource BorderStrongBrush}"/>
                         </MultiTrigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
-                            <Setter TargetName="bd" Property="BorderBrush" Value="{StaticResource SecondaryTextBrush}"/>
+                            <Setter TargetName="bd" Property="BorderBrush" Value="{StaticResource PrimaryBrush}"/>
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter TargetName="bd" Property="Opacity" Value="0.6"/>
@@ -563,7 +583,7 @@
                             <Setter TargetName="bd" Property="BorderBrush" Value="{StaticResource BorderStrongBrush}"/>
                         </MultiTrigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
-                            <Setter TargetName="bd" Property="BorderBrush" Value="{StaticResource SecondaryTextBrush}"/>
+                            <Setter TargetName="bd" Property="BorderBrush" Value="{StaticResource PrimaryBrush}"/>
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter TargetName="bd" Property="Opacity" Value="0.6"/>
@@ -621,7 +641,7 @@
                 <Setter TargetName="bd" Property="BorderBrush" Value="{StaticResource BorderStrongBrush}"/>
             </Trigger>
             <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="bd" Property="BorderBrush" Value="{StaticResource SecondaryTextBrush}"/>
+                <Setter TargetName="bd" Property="BorderBrush" Value="{StaticResource PrimaryBrush}"/>
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
                 <Setter TargetName="bd" Property="Opacity" Value="0.6"/>
@@ -1152,7 +1172,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ToolTip">
-                    <Border Background="{StaticResource PrimaryBrush}" CornerRadius="{StaticResource CornerSm}"
+                    <Border Background="{StaticResource TextBrush}" CornerRadius="{StaticResource CornerSm}"
                             Padding="9,5" Margin="4">
                         <Border.Effect>
                             <DropShadowEffect BlurRadius="10" ShadowDepth="2" Direction="270"
@@ -1351,7 +1371,7 @@
     <!-- ============================================================
          截图 Pro 的页签（识别结果窗 / 采集历史共用）
          RadioButton 自绘：主题里没有 TabControl 样式，系统那套灰边框
-         与整个灰阶界面格格不入。选中 = 浅灰底 + 强边框。
+         与整体配色格格不入。选中 = 浅主色底 + 主色字。
          ============================================================ -->
     <Style x:Key="CaptureTab" TargetType="RadioButton">
         <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}"/>
@@ -1369,9 +1389,9 @@
                             <Setter TargetName="Bd" Property="Background" Value="{StaticResource PressedBgBrush}"/>
                         </Trigger>
                         <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource SurfaceAltBrush}"/>
-                            <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource BorderStrongBrush}"/>
-                            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource PrimarySoftBrush}"/>
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource PrimarySoftBorderBrush}"/>
+                            <Setter Property="Foreground" Value="{StaticResource PrimaryBrush}"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -1433,7 +1453,7 @@
         </Setter>
     </Style>
 
-    <!-- 日期快捷档：小胶囊，选中（Tag=Selected）时浅灰底 + 描边 + 深色字 -->
+    <!-- 日期快捷档：小胶囊，选中（Tag=Selected）时浅主色底 + 主色字 -->
     <Style x:Key="DateChip" TargetType="Button">
         <Setter Property="Height" Value="26"/>
         <Setter Property="MinWidth" Value="0"/>
@@ -1466,10 +1486,10 @@
                         </Trigger>
                         <Trigger Property="Tag" Value="Selected">
                             <Setter TargetName="Bd" Property="Background"
-                                    Value="{StaticResource SurfaceAltBrush}"/>
+                                    Value="{StaticResource PrimarySoftBrush}"/>
                             <Setter TargetName="Bd" Property="BorderBrush"
-                                    Value="{StaticResource BorderBrush}"/>
-                            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+                                    Value="{StaticResource PrimarySoftBorderBrush}"/>
+                            <Setter Property="Foreground" Value="{StaticResource PrimaryBrush}"/>
                             <Setter Property="FontWeight" Value="SemiBold"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
@@ -1478,7 +1498,7 @@
         </Setter>
     </Style>
 
-    <!-- 左栏一行（分类 / 来源 / 分组）：整行可点，悬停浅灰，选中（Tag=Selected）留底色 -->
+    <!-- 左栏一行（分类 / 来源 / 分组）：整行可点，悬停浅灰，选中（Tag=Selected）浅主色底 + 主色字 -->
     <Style x:Key="NavRow" TargetType="Button">
         <Setter Property="Height" Value="28"/>
         <Setter Property="MinWidth" Value="0"/>
@@ -1504,11 +1524,12 @@
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Bd" Property="Background"
-                                    Value="{StaticResource HoverBgBrush}"/>
+                                    Value="{StaticResource NavHoverBgBrush}"/>
                         </Trigger>
                         <Trigger Property="Tag" Value="Selected">
                             <Setter TargetName="Bd" Property="Background"
-                                    Value="{StaticResource SurfaceAltBrush}"/>
+                                    Value="{StaticResource NavSelectedBgBrush}"/>
+                            <Setter Property="Foreground" Value="{StaticResource PrimaryBrush}"/>
                             <Setter Property="FontWeight" Value="SemiBold"/>
                         </Trigger>
                     </ControlTemplate.Triggers>

@@ -224,7 +224,7 @@ internal static partial class CaptureProSuite
 
     private static void Contrast()
     {
-        Check.Equal(Color.FromRgb(0x18, 0x18, 0x1B), MarkRenderer.Contrast(Colors.White), "浅底用深字");
+        Check.Equal(Color.FromRgb(0x1B, 0x1F, 0x27), MarkRenderer.Contrast(Colors.White), "浅底用深字");
         Check.Equal(Colors.White, MarkRenderer.Contrast(Colors.Black), "深底用白字");
         Check.Equal((byte)128, MarkRenderer.WithAlpha(Colors.Red, 0.5).A, "透明度乘进颜色");
     }

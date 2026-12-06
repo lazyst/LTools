@@ -67,8 +67,8 @@ internal sealed class OriginalPreviewView : UserControl
         _header = new Border
         {
             Height = 28,
-            Background = Brush("SurfaceAltBrush", Color.FromRgb(0xF4, 0xF4, 0xF5)),
-            BorderBrush = Brush("BorderBrush", Color.FromRgb(0xE4, 0xE4, 0xE7)),
+            Background = Brush("SurfaceAltBrush", Color.FromRgb(0xF4, 0xF6, 0xFA)),
+            BorderBrush = Brush("BorderBrush", Color.FromRgb(0xE7, 0xE9, 0xEE)),
             BorderThickness = new Thickness(0, 0, 0, 1),
             Padding = new Thickness(10, 0, 4, 0),
         };
@@ -84,14 +84,14 @@ internal sealed class OriginalPreviewView : UserControl
             FontSize = 12,
             FontWeight = FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center,
-            Foreground = Brush("TextBrush", Color.FromRgb(0x18, 0x18, 0x1B)),
+            Foreground = Brush("TextBrush", Color.FromRgb(0x1B, 0x1F, 0x27)),
         };
 
         _status.FontSize = 11;
         _status.Margin = new Thickness(8, 0, 0, 0);
         _status.VerticalAlignment = VerticalAlignment.Center;
         _status.TextTrimming = TextTrimming.CharacterEllipsis;
-        _status.Foreground = Brush("HintTextBrush", Color.FromRgb(0xA1, 0xA1, 0xAA));
+        _status.Foreground = Brush("HintTextBrush", Color.FromRgb(0x9A, 0xA3, 0xAF));
 
         var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         left.Children.Add(title);
@@ -313,7 +313,7 @@ internal sealed class OriginalPreviewView : UserControl
         {
             Data = Geometry.Parse("M 1,5 L 1,1 L 5,1 M 13,1 L 17,1 L 17,5 " +
                                    "M 17,13 L 17,17 L 13,17 M 5,17 L 1,17 L 1,13"),
-            Stroke = Brush("SecondaryTextBrush", Color.FromRgb(0x71, 0x71, 0x7A)),
+            Stroke = Brush("SecondaryTextBrush", Color.FromRgb(0x6B, 0x72, 0x80)),
             StrokeThickness = 1.5,
             StrokeStartLineCap = PenLineCap.Round,
             StrokeEndLineCap = PenLineCap.Round,

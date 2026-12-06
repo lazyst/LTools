@@ -46,6 +46,24 @@
 
 ## 4. 主题与控件
 
+### 4.1 配色（DeepSeek 靛蓝）
+
+- 唯一入口是 `Themes/Modern.xaml`：`Bg / Surface / SurfaceAlt / Border / Text / Primary …` 一组 `*Color`
+  + 对应 `*Brush`。窗口里只引用 Brush，别就地写十六进制；查不到语义再加一个 token。
+- 大面积是白 + 冷灰：画布 `#F9FAFB`、侧栏 `#F4F6FA`、卡片 `#FFFFFF`、描边 `#E7E9EE` / `#D8DCE4`。
+  正文 `#1B1F27`、次要 `#6B7280`、提示 `#9AA3AF`。
+- 主色 `#4D6BFE`（悬停变深 `#3A55E5`、按下 `#2A44CC`），**只做交互主色**：主按钮、当前项、勾选、
+  焦点边、链接（`#3A55E5`）、编辑器选区（`#DCE4FE`）。不要拿它铺大面积，也不要当深色墨水。
+- **`PrimaryBrush` 不当深色墨水**：ToolTip 背景用 `TextBrush`；代码高亮的 `Keyword` / `Tag` 也是正文墨色
+  （全蓝会糊成一片）；深色底上的品牌强调用 `AccentOnDarkBrush`（`#7C93FF`）。
+- 选中 / 导航统一「浅主色底 + 主色字」：选中底 `#EAEEFE`（`SelectedBg` / `NavSelectedBg` / `PrimarySoft`），
+  导航文字用 `PrimaryBrush`。别用灰底黑字，也别把选中铺成实心蓝块。
+- 深色浮层（Toast / 鼠标提示 / 控件拾取 / 屏幕拾取 / 截图覆盖层 / 贴图窗口）保持自己的深色配色，
+  不强行染蓝；只有品牌小标记 / 描边跟进 `AccentOnDarkBrush`。
+- 截图 / 录屏工具条是独立调色板（`CaptureChrome.xaml` 的 `CapturePrimary*`），四色跟主色一致：
+  `#4D6BFE / #3A55E5 / #2A44CC / #EAEEFE`。别再写 `#1677FF` / `#3B82F6` 这种随手蓝。
+- 状态色各管各的：危险 `#DC2626`、成功 `#16A34A`、警告 `#B45309`。不要为了「清新」把它们染蓝。
+
 - 圆角三档：`CornerSm 4`（控件）/ `CornerMd 6`（容器 / 菜单 / 搜索框）/ `CornerLg 8`（浮层 / 窗口）。
   别就地写 5 / 9 / 12 / 14。窗口圆角交给 DWM（`WindowCorners`）；最大化时边框与圆角归零；
   标题栏按钮方角满铺（最大化后能甩到右上角点关闭）。

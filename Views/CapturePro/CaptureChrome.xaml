@@ -8,21 +8,21 @@
     <SolidColorBrush x:Key="ChromeBg" Color="#F0F2F3F5"/>       <!-- 面板底（94%，透一点底图） -->
     <SolidColorBrush x:Key="ChromeFill" Color="#F7F8FA"/>       <!-- 不透明的底：输入框 / 预览框 -->
     <SolidColorBrush x:Key="ChromeBorder" Color="#26000000"/>   <!-- 1px 描边 -->
-    <SolidColorBrush x:Key="ChromeInk" Color="#27272A"/>        <!-- 主文字 / 图标 -->
-    <SolidColorBrush x:Key="ChromeInkDim" Color="#71717A"/>     <!-- 次文字 / 说明 -->
-    <SolidColorBrush x:Key="ChromeInkOff" Color="#A1A1AA"/>     <!-- 禁用文字 -->
+    <SolidColorBrush x:Key="ChromeInk" Color="#1B1F27"/>        <!-- 主文字 / 图标 -->
+    <SolidColorBrush x:Key="ChromeInkDim" Color="#6B7280"/>     <!-- 次文字 / 说明 -->
+    <SolidColorBrush x:Key="ChromeInkOff" Color="#9AA3AF"/>     <!-- 禁用文字 -->
     <SolidColorBrush x:Key="ChromeHover" Color="#14000000"/>    <!-- 悬停底（8% 黑） -->
     <SolidColorBrush x:Key="ChromePressed" Color="#26000000"/>  <!-- 按下 / 选中底 -->
     <SolidColorBrush x:Key="ChromePanel" Color="#FFFFFF"/>      <!-- 工具条面板（antd colorBgElevated） -->
     <SolidColorBrush x:Key="ChromeWell" Color="#0D000000"/>     <!-- 凹槽：参数条 / 预览框 / 小按钮 -->
     <SolidColorBrush x:Key="ChromeStroke" Color="#33000000"/>   <!-- 色卡等小元素的描边 -->
 
-    <!-- Ant Design 浅色 token（Snow Shot 工具条的真实取值，见 ant_design_qt 的 colorMap）。
-         工具条 / 录屏面板的按钮、图标、选中态一律从这里取，别再写 #3B82F6 这类随手色。 -->
-    <SolidColorBrush x:Key="CapturePrimary" Color="#1677FF"/>
-    <SolidColorBrush x:Key="CapturePrimaryHover" Color="#4096FF"/>
-    <SolidColorBrush x:Key="CapturePrimaryActive" Color="#0958D9"/>
-    <SolidColorBrush x:Key="CapturePrimaryBg" Color="#E6F4FF"/>
+    <!-- 主色跟主程序统一成 DeepSeek 靛蓝；截图 / 录屏工具条的按钮、图标、选中态都从这里取，
+         不要再写死别的蓝色。深色浮层上的高亮用 Modern.xaml 的 AccentOnDarkBrush。 -->
+    <SolidColorBrush x:Key="CapturePrimary" Color="#4D6BFE"/>
+    <SolidColorBrush x:Key="CapturePrimaryHover" Color="#3A55E5"/>
+    <SolidColorBrush x:Key="CapturePrimaryActive" Color="#2A44CC"/>
+    <SolidColorBrush x:Key="CapturePrimaryBg" Color="#EAEEFE"/>
     <SolidColorBrush x:Key="CaptureText" Color="#E6000000"/>          <!-- rgba(0,0,0,.88) -->
     <SolidColorBrush x:Key="CaptureTextSecondary" Color="#A6000000"/> <!-- rgba(0,0,0,.65) -->
     <SolidColorBrush x:Key="CaptureTextDisabled" Color="#40000000"/>  <!-- rgba(0,0,0,.25) -->

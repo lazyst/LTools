@@ -65,7 +65,7 @@
             <!-- 文字工具的就地输入框：Enter 提交，Shift+Enter 换行，Esc 放弃（与截图覆盖层同一套） -->
             <TextBox x:Name="TextEntry" Panel.ZIndex="25" Visibility="Collapsed"
                      AcceptsReturn="True" TextWrapping="NoWrap" MinWidth="80" MaxWidth="480"
-                     Background="#E6101014" Foreground="#F4F4F5" BorderBrush="#3B82F6"
+                     Background="#E6101014" Foreground="#F4F4F5" BorderBrush="{StaticResource AccentOnDarkBrush}"
                      BorderThickness="1" Padding="4,2" FontFamily="Microsoft YaHei UI"
                      PreviewKeyDown="TextEntry_KeyDown" LostFocus="TextEntry_LostFocus"/>
         </Canvas>

@@ -36,10 +36,10 @@ internal sealed class CollagePdfTemplateCanvas : FrameworkElement
 
     private static readonly Typeface UiTypeface = new("Segoe UI");
     private static readonly Brush White = ThemeBrush.Frozen(Colors.White);
-    private static readonly Pen SelectionPen = ThemeBrush.Pen(Color.FromRgb(0x40, 0x96, 0xFF), 1);
+    private static readonly Pen SelectionPen = ThemeBrush.Pen(Color.FromRgb(0x4D, 0x6B, 0xFE), 1);
     private static readonly Pen BorderPen = ThemeBrush.Pen(Color.FromRgb(0xD9, 0xD9, 0xD9), 1);
     private static readonly Pen CellPen = ThemeBrush.Pen(Color.FromRgb(0xF0, 0xF0, 0xF0), 1);
-    private static readonly SolidColorBrush MarqueeFill = ThemeBrush.Frozen(Color.FromArgb(0x33, 0x40, 0x96, 0xFF));
+    private static readonly SolidColorBrush MarqueeFill = ThemeBrush.Frozen(Color.FromArgb(0x33, 0x4D, 0x6B, 0xFE));
     private static readonly SolidColorBrush ErrorBrush = ThemeBrush.Frozen(Color.FromRgb(0xD4, 0x3A, 0x3A));
 
     private CollageDocument? _document;

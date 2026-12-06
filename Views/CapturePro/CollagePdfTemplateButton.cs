@@ -93,12 +93,12 @@ internal sealed class CollagePdfTemplateButton : Button
         var bounds = new Rect(RenderSize);
         if (bounds.Width <= 1 || bounds.Height <= 1) return;
 
-        var primary = Brush("CapturePrimary", Color.FromRgb(0x16, 0x77, 0xFF));
-        var secondary = Brush("CaptureTextSecondary", Color.FromRgb(0x71, 0x71, 0x7A));
+        var primary = Brush("CapturePrimary", Color.FromRgb(0x4D, 0x6B, 0xFE));
+        var secondary = Brush("CaptureTextSecondary", Color.FromRgb(0x6B, 0x72, 0x80));
         var borderColor = Selected ? primary :
             IsMouseOver ? primary : Brush("CaptureBorder", Color.FromRgb(0xD9, 0xD9, 0xD9));
-        Brush background = Selected ? Brush("CapturePrimaryBg", Color.FromRgb(0xE6, 0xF4, 0xFF)) :
-            IsPressed ? Brush("CaptureActive", Color.FromRgb(0xE6, 0xF4, 0xFF)) :
+        Brush background = Selected ? Brush("CapturePrimaryBg", Color.FromRgb(0xEA, 0xEE, 0xFE)) :
+            IsPressed ? Brush("CaptureActive", Color.FromRgb(0xEA, 0xEE, 0xFE)) :
             IsMouseOver ? Brush("CaptureHover", Color.FromRgb(0xF0, 0xF2, 0xF3)) : Brushes.Transparent;
 
         double opacity = IsEnabled ? 1 : 0.4;

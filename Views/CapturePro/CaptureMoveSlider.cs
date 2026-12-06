@@ -94,7 +94,7 @@ internal sealed class MoveSlider
         {
             Text = label,
             FontSize = 12,
-            Foreground = Brush(anchor, "CaptureTextSecondary", Color.FromRgb(0x71, 0x71, 0x7A)),
+            Foreground = Brush(anchor, "CaptureTextSecondary", Color.FromRgb(0x6B, 0x72, 0x80)),
             VerticalAlignment = VerticalAlignment.Center,
         };
 
@@ -106,7 +106,7 @@ internal sealed class MoveSlider
             TextAlignment = TextAlignment.Right,
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Center,
-            Foreground = Brush(anchor, "CaptureText", Color.FromRgb(0x27, 0x27, 0x2A)),
+            Foreground = Brush(anchor, "CaptureText", Color.FromRgb(0x1B, 0x1F, 0x27)),
         };
 
         var header = new Grid { Margin = new Thickness(0, 0, 0, 2) };
@@ -121,7 +121,7 @@ internal sealed class MoveSlider
             Height = 4,
             Width = 0,
             CornerRadius = new CornerRadius(2),
-            Background = Brush(anchor, "CapturePrimary", Color.FromRgb(0x16, 0x77, 0xFF)),
+            Background = Brush(anchor, "CapturePrimary", Color.FromRgb(0x4D, 0x6B, 0xFE)),
             IsHitTestVisible = false,
         };
         Canvas.SetTop(fill, (TrackHeight - 4) / 2);
@@ -141,7 +141,7 @@ internal sealed class MoveSlider
             Width = KnobSize,
             Height = KnobSize,
             Fill = Brushes.White,
-            Stroke = Brush(anchor, "CapturePrimary", Color.FromRgb(0x16, 0x77, 0xFF)),
+            Stroke = Brush(anchor, "CapturePrimary", Color.FromRgb(0x4D, 0x6B, 0xFE)),
             StrokeThickness = 2,
             IsHitTestVisible = false,
         };

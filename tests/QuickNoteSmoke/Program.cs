@@ -236,7 +236,8 @@ internal static class Program
         var findShot = Render(win, 2);
         Point corner = currentBox.TranslatePoint(new Point(2, 3), win);
         Color shaded = PixelAt(findShot, (int)(corner.X * 2), (int)(corner.Y * 2));
-        Check(shaded.R < 248 && shaded.G < 248 && shaded.B < 248,
+        // 命中底色是主色系的浅蓝，B 通道天然接近 255；只要 R/G 明显压过白底就算画出来了。
+        Check(shaded.R < 250 && shaded.G < 250 && (shaded.R + shaded.G + shaded.B) < 750,
             $"命中的底色真的画在画面上（框内角落像素 {shaded}）");
         Save(findShot, Path.Combine(_out, "preview-find-2x.png"));
         InvokeWith(win, "StepFind", 1);
@@ -254,6 +255,9 @@ internal static class Program
         // SelectionOpacity=1 等于拿一块不透明的灰把字整块盖住（踩过，表现为「选中的字看不见」）。
         double selectionOpacity = (double)Prop(preview, "SelectionOpacity")!;
         Check(selectionOpacity < 1.0, $"预览选区是半透明的（{selectionOpacity}），不会盖住文字");
+        // 上面的查找把预览滚下去了；选中的是文档开头，先回顶部否则取样矩形落在视口外。
+        InvokeResult(preview, "ScrollToVerticalOffset", new object?[] { 0.0 });
+        Flush(win);
         var selectedStart = previewDoc.ContentStart
             .GetNextInsertionPosition(System.Windows.Documents.LogicalDirection.Forward)!;
         var selectedEnd = selectedStart.GetPositionAtOffset(6) ?? selectedStart;
@@ -303,7 +307,7 @@ internal static class Program
         Save(Render(win, 2), Path.Combine(_out, "editor-2x.png"));
 
         int code = CountNear(shot, Color.FromRgb(0xB4, 0x53, 0x09), 40);
-        int link = CountNear(shot, Color.FromRgb(0x3B, 0x6E, 0xA5), 40);
+        int link = CountNear(shot, Color.FromRgb(0x3A, 0x55, 0xE5), 40);
         Check(code > 20, $"代码色真的画出来了（{code} 像素）");
         Check(link > 10, $"链接色真的画出来了（{link} 像素）");
 
@@ -584,7 +588,8 @@ internal static class Program
             for (int x = x0; x < x1; x++)
             {
                 int i = y * stride + x * 4;
-                if (buffer[i + 2] < 120 && buffer[i + 1] < 120 && buffer[i] < 120) hits++;
+                // 选区色是浅主色（#DCE4FE）半透明压在字上，混出来的字比旧灰选区略亮；160 仍明显深于白底。
+                if (buffer[i + 2] < 160 && buffer[i + 1] < 160 && buffer[i] < 160) hits++;
             }
         return hits;
     }

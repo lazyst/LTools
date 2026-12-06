@@ -32,7 +32,7 @@
                 <Setter Property="Padding" Value="7,5"/>
                 <Setter Property="FontSize" Value="12"/>
                 <Setter Property="CaretBrush" Value="{StaticResource ChromeInk}"/>
-                <Setter Property="SelectionBrush" Value="#3B82F6"/>
+                <Setter Property="SelectionBrush" Value="{StaticResource CapturePrimary}"/>
             </Style>
 
             <Style x:Key="Chip" TargetType="RadioButton">
@@ -56,8 +56,8 @@
                                     <Setter TargetName="Bd" Property="Background" Value="{StaticResource ChromeHover}"/>
                                 </Trigger>
                                 <Trigger Property="IsChecked" Value="True">
-                                    <Setter TargetName="Bd" Property="Background" Value="#3B82F6"/>
-                                    <Setter TargetName="Bd" Property="BorderBrush" Value="#3B82F6"/>
+                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource CapturePrimary}"/>
+                                    <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource CapturePrimary}"/>
                                     <Setter Property="Foreground" Value="#FFFFFF"/>
                                 </Trigger>
                             </ControlTemplate.Triggers>
@@ -68,7 +68,7 @@
 
             <Style x:Key="PrimaryBtn" TargetType="Button">
                 <Setter Property="Foreground" Value="#FFFFFF"/>
-                <Setter Property="Background" Value="#3B82F6"/>
+                <Setter Property="Background" Value="{StaticResource CapturePrimary}"/>
                 <Setter Property="Padding" Value="14,5"/>
                 <Setter Property="FontSize" Value="12"/>
                 <Setter Property="Cursor" Value="Hand"/>
@@ -81,10 +81,10 @@
                             </Border>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="Bd" Property="Background" Value="#2F6FE0"/>
+                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource CapturePrimaryHover}"/>
                                 </Trigger>
                                 <Trigger Property="IsPressed" Value="True">
-                                    <Setter TargetName="Bd" Property="Background" Value="#2560C8"/>
+                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource CapturePrimaryActive}"/>
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>

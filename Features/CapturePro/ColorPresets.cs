@@ -205,7 +205,7 @@ internal static class ColorPresets
         group.Children.Add(new GeometryDrawing(
             Brushes.White, null, new RectangleGeometry(new Rect(0, 0, 8, 8))));
 
-        var gray = new SolidColorBrush(Color.FromRgb(0xD4, 0xD4, 0xD8));
+        var gray = new SolidColorBrush(Color.FromRgb(0xD8, 0xDC, 0xE4));
         group.Children.Add(new GeometryDrawing(gray, null, new RectangleGeometry(new Rect(0, 0, 4, 4))));
         group.Children.Add(new GeometryDrawing(gray, null, new RectangleGeometry(new Rect(4, 4, 4, 4))));
 

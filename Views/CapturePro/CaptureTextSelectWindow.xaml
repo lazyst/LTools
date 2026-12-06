@@ -26,7 +26,7 @@
 
             <Style x:Key="TextBarPrimaryBtn" TargetType="Button">
                 <Setter Property="Foreground" Value="#FFFFFF"/>
-                <Setter Property="Background" Value="#3B82F6"/>
+                <Setter Property="Background" Value="{StaticResource CapturePrimary}"/>
                 <Setter Property="Padding" Value="12,5"/>
                 <Setter Property="FontSize" Value="12"/>
                 <Setter Property="Cursor" Value="Hand"/>
@@ -39,13 +39,13 @@
                             </Border>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="Bd" Property="Background" Value="#2F6FE0"/>
+                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource CapturePrimaryHover}"/>
                                 </Trigger>
                                 <Trigger Property="IsPressed" Value="True">
-                                    <Setter TargetName="Bd" Property="Background" Value="#2560C8"/>
+                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource CapturePrimaryActive}"/>
                                 </Trigger>
                                 <Trigger Property="IsEnabled" Value="False">
-                                    <Setter TargetName="Bd" Property="Background" Value="#E4E4E7"/>
+                                    <Setter TargetName="Bd" Property="Background" Value="#E9EDF3"/>
                                     <Setter Property="Foreground" Value="{StaticResource ChromeInkOff}"/>
                                 </Trigger>
                             </ControlTemplate.Triggers>
@@ -97,7 +97,7 @@
             <Rectangle x:Name="VeilLeft" Fill="#8C000000" IsHitTestVisible="False"/>
             <Rectangle x:Name="VeilRight" Fill="#8C000000" IsHitTestVisible="False"/>
 
-            <Rectangle x:Name="SelRect" Stroke="#3B82F6" StrokeThickness="2"
+            <Rectangle x:Name="SelRect" Stroke="{StaticResource CapturePrimary}" StrokeThickness="2"
                        Visibility="Collapsed" IsHitTestVisible="False"/>
 
             <Border x:Name="HintBox" Background="{StaticResource ChromeBg}" CornerRadius="4" Padding="14,7"
@@ -112,7 +112,7 @@
                     CornerRadius="8" Padding="12" Visibility="Collapsed">
                 <StackPanel>
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
-                        <Ellipse Width="8" Height="8" Fill="#3B82F6" VerticalAlignment="Center"/>
+                        <Ellipse Width="8" Height="8" Fill="{StaticResource CapturePrimary}" VerticalAlignment="Center"/>
                         <TextBlock Text="屏幕选字" Foreground="{StaticResource ChromeInk}" FontSize="13" FontWeight="SemiBold"
                                    Margin="8,0,0,0" VerticalAlignment="Center"/>
                         <TextBlock x:Name="EngineText" Foreground="{StaticResource ChromeInkDim}" FontSize="11"

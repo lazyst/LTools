@@ -81,8 +81,8 @@ internal static partial class Program
             Check(Flag("AreaTypeHintEnabled"), "区域类型提示默认开");
             Check(!Flag("ShowGuidesByDefault"), "参考线默认不显示");
             Check(Flag("AdaptiveGuideColors"), "参考线自适应默认开");
-            Check(Col("SelectionBorderColor") == Color.FromArgb(0xFF, 0x40, 0x96, 0xFF),
-                "选区边框色默认 #4096FF");
+            Check(Col("SelectionBorderColor") == Color.FromArgb(0xFF, 0x4D, 0x6B, 0xFE),
+                "选区边框色默认 #4D6BFE");
             Check(Col("SelectionMaskColor") == Color.FromArgb(0x80, 0, 0, 0), "压暗色默认 #00000080");
             Check(Col("CursorGuideColor") == Color.FromArgb(0xFF, 0, 0, 0), "光标参考线默认黑");
             Check(Col("MonitorCenterGuideColor") == Color.FromArgb(0xFF, 0xFF, 0, 0), "显示器中心默认红");

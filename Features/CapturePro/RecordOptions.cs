@@ -246,7 +246,7 @@ public sealed class RecordOptions
     public string MouseHighlightColor { get; set; } = "#FFFF0080";
 
     /// <summary>底部进度条颜色（<c>#AARRGGBB</c>，上游 <c>progress_bar_color</c>）。</summary>
-    public string ProgressBarColor { get; set; } = "#1677FFFF";
+    public string ProgressBarColor { get; set; } = "#4D6BFEFF";
 
     /// <summary>跟随鼠标（上游 <c>follow_mouse</c>，默认关）。</summary>
     public bool FollowMouse { get; set; }
@@ -442,7 +442,7 @@ public sealed class RecordOptions
         KeyboardBackgroundColor = NormalizeColor(KeyboardBackgroundColor, "#000000CC"),
         KeyboardForegroundColor = NormalizeColor(KeyboardForegroundColor, "#FFFFFFFF"),
         MouseHighlightColor = NormalizeColor(MouseHighlightColor, "#FFFF0080"),
-        ProgressBarColor = NormalizeColor(ProgressBarColor, "#1677FFFF"),
+        ProgressBarColor = NormalizeColor(ProgressBarColor, "#4D6BFEFF"),
         FollowMouse = FollowMouse,
         FollowMouseSmooth = FollowMouseSmooth,
         FollowMouseReduceJitter = FollowMouseReduceJitter,

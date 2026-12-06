@@ -52,7 +52,7 @@ public partial class CaptureToolbar
             Background = new SolidColorBrush(Color.FromRgb(0xF7, 0xF8, 0xFA)),
             BorderBrush = new SolidColorBrush(Color.FromRgb(0xD9, 0xD9, 0xD9)),
             BorderThickness = new Thickness(1),
-            Foreground = new SolidColorBrush(Color.FromRgb(0x27, 0x27, 0x2A)),
+            Foreground = new SolidColorBrush(Color.FromRgb(0x1B, 0x1F, 0x27)),
             ToolTip = "选中一条测距后可以填实测值（回车生效），会换算成系数",
         };
         box.LostFocus += (_, _) => CommitMeasured(box);
@@ -202,7 +202,7 @@ public partial class CaptureToolbar
             Background = new SolidColorBrush(Color.FromRgb(0xF7, 0xF8, 0xFA)),
             BorderBrush = new SolidColorBrush(Color.FromRgb(0xD9, 0xD9, 0xD9)),
             BorderThickness = new Thickness(1),
-            Foreground = new SolidColorBrush(Color.FromRgb(0x27, 0x27, 0x2A)),
+            Foreground = new SolidColorBrush(Color.FromRgb(0x1B, 0x1F, 0x27)),
             ToolTip = tip,
         };
 
@@ -422,7 +422,7 @@ public partial class CaptureToolbar
             Background = new SolidColorBrush(Color.FromRgb(0xF7, 0xF8, 0xFA)),
             BorderBrush = new SolidColorBrush(Color.FromRgb(0xD9, 0xD9, 0xD9)),
             BorderThickness = new Thickness(1),
-            Foreground = new SolidColorBrush(Color.FromRgb(0x27, 0x27, 0x2A)),
+            Foreground = new SolidColorBrush(Color.FromRgb(0x1B, 0x1F, 0x27)),
             ToolTip = tip,
         };
 
@@ -663,7 +663,7 @@ public partial class CaptureToolbar
             MaxWidth = 120,
             TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = VerticalAlignment.Center,
-            Foreground = new SolidColorBrush(Color.FromRgb(0x27, 0x27, 0x2A)),
+            Foreground = new SolidColorBrush(Color.FromRgb(0x1B, 0x1F, 0x27)),
         };
         var chevron = new ShapePath
         {
@@ -696,7 +696,7 @@ public partial class CaptureToolbar
             Background = new SolidColorBrush(Color.FromRgb(0xF7, 0xF8, 0xFA)),
             BorderBrush = new SolidColorBrush(Color.FromRgb(0xD9, 0xD9, 0xD9)),
             BorderThickness = new Thickness(1),
-            Foreground = new SolidColorBrush(Color.FromRgb(0x27, 0x27, 0x2A)),
+            Foreground = new SolidColorBrush(Color.FromRgb(0x1B, 0x1F, 0x27)),
             ToolTip = "输入字体名筛选（Enter 选第一个，Esc 关闭）",
         };
 

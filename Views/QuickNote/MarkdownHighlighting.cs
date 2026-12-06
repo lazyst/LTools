@@ -42,12 +42,12 @@ internal static class MarkdownHighlighting
     public static IHighlightingDefinition Create(FrameworkElement theme)
     {
         string xml = Template
-            .Replace("@HEADING@", Hex(theme, "TextBrush", "#18181B"))
+            .Replace("@HEADING@", Hex(theme, "TextBrush", "#1B1F27"))
             .Replace("@CODE@", Hex(theme, "WarningBrush", "#B45309"))
-            .Replace("@CODEBG@", Hex(theme, "SurfaceAltBrush", "#F4F4F5"))
-            .Replace("@MARKER@", Hex(theme, "HintTextBrush", "#A1A1AA"))
-            .Replace("@LINK@", Hex(theme, "LinkBrush", "#3B6EA5"))
-            .Replace("@QUOTE@", Hex(theme, "SecondaryTextBrush", "#71717A"));
+            .Replace("@CODEBG@", Hex(theme, "SurfaceAltBrush", "#F4F6FA"))
+            .Replace("@MARKER@", Hex(theme, "HintTextBrush", "#9AA3AF"))
+            .Replace("@LINK@", Hex(theme, "LinkBrush", "#3A55E5"))
+            .Replace("@QUOTE@", Hex(theme, "SecondaryTextBrush", "#6B7280"));
 
         using var reader = XmlReader.Create(new StringReader(xml));
         return HighlightingLoader.Load(reader, HighlightingManager.Instance);

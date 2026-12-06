@@ -177,7 +177,7 @@ internal sealed class AlphaBar : FrameworkElement
 
         const double cell = 6;
         dc.DrawRectangle(Brushes.White, null, rect);
-        var gray = new SolidColorBrush(Color.FromRgb(0xD4, 0xD4, 0xD8));
+        var gray = new SolidColorBrush(Color.FromRgb(0xD8, 0xDC, 0xE4));
         for (int row = 0; row * cell < h; row++)
             for (int col = 0; col * cell < w; col++)
                 if ((row + col) % 2 == 0)

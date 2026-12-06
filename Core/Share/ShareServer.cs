@@ -711,9 +711,9 @@ internal static class ShareServer
     private const string TokenHintHtml =
         "<!doctype html><meta charset=\"utf-8\">" +
         "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" +
-        "<body style=\"font:14px/1.6 system-ui;padding:32px;color:#18181B;background:#FAFAFA\">" +
+        "<body style=\"font:14px/1.6 system-ui;padding:32px;color:#1B1F27;background:#F9FAFB\">" +
         "<h3 style=\"font-size:16px\">此共享需要访问令牌</h3>" +
-        "<p style=\"color:#71717A\">请使用带令牌的完整地址，或直接扫电脑上显示的二维码。</p>" +
+        "<p style=\"color:#6B7280\">请使用带令牌的完整地址，或直接扫电脑上显示的二维码。</p>" +
         "</body>";
 
     // ============ 限流 ============

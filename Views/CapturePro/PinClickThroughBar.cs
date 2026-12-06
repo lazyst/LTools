@@ -35,9 +35,9 @@ internal sealed class PinClickThroughBar : Window
     private static readonly Brush MaskBrush = ThemeBrush.Frozen(Color.FromArgb(115, 0, 0, 0));
 
     /// <summary>圆按钮悬停 / 按下的底色（主题 primary / primaryActive）。</summary>
-    private static readonly Brush HoverBrush = ThemeBrush.Frozen(Color.FromRgb(0x16, 0x77, 0xFF));
+    private static readonly Brush HoverBrush = ThemeBrush.Frozen(Color.FromRgb(0x4D, 0x6B, 0xFE));
 
-    private static readonly Brush PressedBrush = ThemeBrush.Frozen(Color.FromRgb(0x09, 0x58, 0xD9));
+    private static readonly Brush PressedBrush = ThemeBrush.Frozen(Color.FromRgb(0x2A, 0x44, 0xCC));
 
     /// <summary>滑条未走过的一段（白 31%）。</summary>
     private static readonly Brush RailBrush = ThemeBrush.Frozen(Color.FromArgb(80, 255, 255, 255));

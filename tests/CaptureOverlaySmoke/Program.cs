@@ -8928,8 +8928,8 @@ internal static partial class Program
         lockBtn_Click(Elm("SelLockBtn"), window);
         Pump(window);
         Check((bool)Field(window, "_aspectLocked"), "点锁图标 = 锁上比例");
-        Check(((SolidColorBrush)lockIcon.Fill).Color == Color.FromRgb(0x16, 0x77, 0xFF),
-            "锁上后图标是主色 #1677FF");
+        Check(((SolidColorBrush)lockIcon.Fill).Color == Color.FromRgb(0x4D, 0x6B, 0xFE),
+            "锁上后图标是主色 #4D6BFE");
 
         var beforeLock = Area();
         double ratio = (double)beforeLock.Height / Math.Max(1, beforeLock.Width);

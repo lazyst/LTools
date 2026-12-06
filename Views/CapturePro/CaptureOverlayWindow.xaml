@@ -30,7 +30,7 @@
             </ResourceDictionary.MergedDictionaries>
 
         <Style x:Key="OverlayBtn" TargetType="Button">
-            <Setter Property="Foreground" Value="#18181B"/>
+            <Setter Property="Foreground" Value="#1B1F27"/>
             <Setter Property="Background" Value="#FFFFFF"/>
             <Setter Property="Padding" Value="14,6"/>
             <Setter Property="FontSize" Value="13"/>
@@ -44,10 +44,10 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#E4E4E7"/>
+                                <Setter TargetName="Bd" Property="Background" Value="#E9EDF3"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#D4D4D8"/>
+                                <Setter TargetName="Bd" Property="Background" Value="#DDE3EC"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -200,7 +200,7 @@
                        Visibility="Collapsed" IsHitTestVisible="False"/>
             <Border x:Name="DetectLabel" Background="#F59E0B" CornerRadius="3" Padding="6,2"
                     Visibility="Collapsed" IsHitTestVisible="False">
-                <TextBlock x:Name="DetectText" Foreground="#18181B" FontSize="12" FontWeight="SemiBold"/>
+                <TextBlock x:Name="DetectText" Foreground="#1B1F27" FontSize="12" FontWeight="SemiBold"/>
             </Border>
 
             <!-- 选区信息条（照 snow-shot）：X / Y · 比例锁 · 宽 × 高 · 比例下拉 | 圆角 · 效果宽。
@@ -301,7 +301,7 @@
             <!-- 长截图：多边形的冻结画面已经收起、只留一块透明壳（见 CaptureOverlayWindow.Scroll.cs 的
                  EnterScrollShell）——页面自己收滚轮才滚得动，这也是「Chromium 被整个盖住就丢滚轮」的修法。
                  这里只画选区描边和小面板；两者像素都不透明，其余地方 alpha = 0，鼠标 / 滚轮直接穿透到页面。 -->
-            <Border x:Name="ScrollFrame" Panel.ZIndex="7" BorderBrush="#3B82F6" BorderThickness="2"
+            <Border x:Name="ScrollFrame" Panel.ZIndex="7" BorderBrush="{StaticResource AccentOnDarkBrush}" BorderThickness="2"
                     Visibility="Collapsed" IsHitTestVisible="False"/>
 
             <!-- 长截图的小面板：整张长图的缩略预览 + 拼接到的尺寸 + 自动滚动 / 方向 / 完成 / 放弃。
@@ -423,7 +423,7 @@
                  所以这块不跟着浮层改浅色。 -->
             <TextBox x:Name="TextEntry" Panel.ZIndex="25" Visibility="Collapsed"
                      AcceptsReturn="True" TextWrapping="NoWrap" MinWidth="80" MaxWidth="480"
-                     Background="#E6101014" Foreground="#F4F4F5" BorderBrush="#3B82F6"
+                     Background="#E6101014" Foreground="#F4F4F5" BorderBrush="{StaticResource AccentOnDarkBrush}"
                      BorderThickness="1" Padding="4,2" FontFamily="Microsoft YaHei UI"
                      PreviewKeyDown="TextEntry_KeyDown" LostFocus="TextEntry_LostFocus"/>
         </Canvas>

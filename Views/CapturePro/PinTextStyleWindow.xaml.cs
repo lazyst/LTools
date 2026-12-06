@@ -32,7 +32,7 @@ public partial class PinTextStyleWindow : Window
 
     private static readonly Color[] PaletteColors =
     {
-        Color.FromRgb(0x18, 0x18, 0x1B), Color.FromRgb(0x71, 0x71, 0x7A), Colors.White,
+        Color.FromRgb(0x1B, 0x1F, 0x27), Color.FromRgb(0x6B, 0x72, 0x80), Colors.White,
         Color.FromRgb(0xEF, 0x44, 0x44), Color.FromRgb(0xF9, 0x73, 0x16), Color.FromRgb(0xEA, 0xB3, 0x08),
         Color.FromRgb(0x22, 0xC5, 0x5E), Color.FromRgb(0x06, 0xB6, 0xD4), Color.FromRgb(0x3B, 0x82, 0xF6),
         Color.FromRgb(0x8B, 0x5C, 0xF5), Color.FromRgb(0xEC, 0x48, 0x99), Color.FromRgb(0x00, 0x00, 0x00),
@@ -41,7 +41,7 @@ public partial class PinTextStyleWindow : Window
     private readonly List<Border> _textSwatches = new();
     private readonly List<Border> _backgroundSwatches = new();
 
-    private Color _textColor = Color.FromRgb(0x18, 0x18, 0x1B);
+    private Color _textColor = Color.FromRgb(0x1B, 0x1F, 0x27);
     private Color _backgroundColor = Colors.White;
     private bool _syncing;
 

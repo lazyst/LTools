@@ -36,7 +36,7 @@ public partial class CaptureOverlayWindow
                 Width = GripSize,
                 Height = GripSize,
                 Fill = Brushes.White,
-                Stroke = new SolidColorBrush(Color.FromRgb(0x18, 0x18, 0x1B)),
+                Stroke = new SolidColorBrush(Color.FromRgb(0x1B, 0x1F, 0x27)),
                 StrokeThickness = 1,
                 Visibility = Visibility.Collapsed,
                 IsHitTestVisible = false,

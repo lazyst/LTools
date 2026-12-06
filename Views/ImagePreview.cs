@@ -53,7 +53,7 @@ internal static class ImagePreview
         var text = new TextBlock
         {
             Text = $"{(caption.Length > 0 ? caption + "　·　" : "")}点击任意处或按 Esc 关闭",
-            Foreground = new SolidColorBrush(Color.FromRgb(0xA1, 0xA1, 0xAA)),
+            Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0xA3, 0xAF)),
             FontSize = 12,
             Margin = new Thickness(0, 6, 0, 0),
             TextWrapping = TextWrapping.Wrap,

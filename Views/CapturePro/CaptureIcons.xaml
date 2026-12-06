@@ -426,7 +426,7 @@
          照 Snow Shot 的 `drawColorSwatch`：触发器的外框 28（`STYLE_BUTTON_SIZE`，圆角 8、1px 描边），
          里面 18 的色块（圆角 4，**自己不带描边**）；预设色卡没有外框。alpha < 255 时先铺棋盘格
          （白 + colorFillTertiary #F0F0F0，格子 4），alpha = 0 再画一条整格的对角红线（`#FF4D4F`）。
-         选中 = 28 格浅主色底 `#E6F4FF`（上游 `setScreenshotToolPaletteStyleButtonActive` 只换底色）。 -->
+         选中 = 28 格浅主色底 `#EAEEFE`（上游 `setScreenshotToolPaletteStyleButtonActive` 只换底色）。 -->
     <DrawingBrush x:Key="SwatchChecker" TileMode="Tile" Stretch="None"
                   Viewport="0,0,8,8" ViewportUnits="Absolute">
         <DrawingBrush.Drawing>
