@@ -5,6 +5,7 @@ using LTools.Config;
 using LTools.Core;
 using LTools.Core.Actions;
 using LTools.Core.Running;
+using LTools.Core.Storage;
 
 namespace LTools.Features.Running;
 
@@ -23,6 +24,11 @@ internal sealed record RunJob
     public bool Notify { get; init; }
     public RunNoticeMode? NoticeOverride { get; init; }
     public Action<ActionRunResult>? Completed { get; init; }
+
+    /// <summary>
+    /// 显式资源根：草稿（<c>staging/&lt;id&gt;/files</c>）、试运行、子运行由调用方指定。
+    /// 常规运行留空也行，执行前用 <see cref="ResolveResourceRoot"/> 按动作 Id 从磁盘补。
+    /// </summary>
     public string? ResourceRoot { get; init; }
     public IReadOnlyDictionary<string, Value>? InitialVariables { get; init; }
     public string? StopBeforePath { get; init; }
@@ -79,6 +85,18 @@ internal sealed record RunJob
 
     /// <summary>运行前要不要问参数（运行开始那一刻才问，排队期间动作可能已经被改）。</summary>
     public bool NeedsAsk { get; init; }
+
+    /// <summary>
+    /// 执行时真正使用的资源根：显式值（草稿 / 试运行 / 子运行）优先，否则按
+    /// <see cref="ActionId"/> 找该动作的 <c>actions/&lt;id&gt;/files</c>；
+    /// 动作没有 <c>files/</c> 就是 null：图片按用户资源目录 <c>resources/</c> 与数据根的顺序解析。
+    /// </summary>
+    /// <remarks>
+    /// 常规运行（面板 / 热键 / 托盘 / 触发 / 值守）的 job 不一定带资源根，
+    /// 这里统一补一次——否则编辑期写进动作 <c>files/</c> 的模板图在运行时找不到。
+    /// </remarks>
+    public string? ResolveResourceRoot() =>
+        string.IsNullOrWhiteSpace(ResourceRoot) ? ActionStore.ResourceRootFor(ActionId) : ResourceRoot;
 }
 
 /// <summary>

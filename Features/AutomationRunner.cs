@@ -251,7 +251,7 @@ internal static class AutomationRunner
                 CursorY = job.CursorY,
                 StartPath = job.StartPath,
                 StepTrace = OnTrace,
-                ResourceRoot = job.ResourceRoot,
+                ResourceRoot = job.ResolveResourceRoot(),
                 InitialVariables = job.InitialVariables,
                 StopBeforePath = job.StopBeforePath,
                 AllowReturn = job.AllowReturn,

@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using LTools.Core;
 using LTools.Core.Actions;
 using LTools.Core.Running;
+using LTools.Core.Storage;
 using LTools.Features;
 using LTools.Features.Running;
 
@@ -39,6 +40,7 @@ internal static class RunSuite
         cases.Add(new("runCore", "注册表：按 runId 停一个 / 全停", CancelOneAndAll));
         cases.Add(new("runCore", "按住键是每运行一份（互不干扰）", HoldIsolation));
         cases.Add(new("runCore", "失败报告按运行分文件，runId 不会跑出目录", ReportPaths));
+        cases.Add(new("runCore", "运行资源根：常规运行按动作 files/ 补，草稿用显式值", JobResourceRoot));
         cases.Add(new("runQueue", "队列：先进先出 / 同名去重 / 清空", QueueBasics));
         cases.Add(new("runHook", "动作运行时：档位决定钩子让路", HookPolicy));
         cases.Add(new("runHook", "运行中轻按 CapsLock 不补 Esc", CapsLockTap));
@@ -616,6 +618,50 @@ internal static class RunSuite
             if (first != null) KeyWaiter.Disarm(first);
             if (second != null) KeyWaiter.Disarm(second);
             if (quiet != null) KeyWaiter.Disarm(quiet);
+        }
+    }
+
+    /// <summary>
+    /// 运行资源根：常规运行（面板 / 热键 / 触发 / 值守）的 job 不带根，执行前按动作 Id
+    /// 补成 <c>actions/&lt;id&gt;/files</c>；草稿 / 试运行的显式根原样保留。
+    /// </summary>
+    private static void JobResourceRoot()
+    {
+        string root = Path.Combine(Path.GetTempPath(),
+            "ltools-selftest-job-" + Guid.NewGuid().ToString("N")[..8]);
+        string anchor = Path.Combine(root, "LTools.json");
+        string previous = ActionStore.Anchor;
+        const string ActionId = "01j0jobrootselftest00000";
+
+        try
+        {
+            ActionStore.Anchor = anchor;
+
+            var job = new RunJob { Program = new ActionProgram(), Name = "冒烟", ActionId = ActionId };
+            Check.True(job.ResolveResourceRoot() == null, "动作没有 files/ 时资源根为空");
+
+            string files = ActionStore.FilesDir(anchor, ActionId);
+            Directory.CreateDirectory(files);
+            Check.Equal(files, job.ResolveResourceRoot(), "常规运行按动作 files/ 补资源根");
+
+            string staged = Path.Combine(root, "staging", "d1", "files");
+            var draft = new RunJob
+            {
+                Program = new ActionProgram(),
+                Name = "草稿",
+                ActionId = ActionId,
+                ResourceRoot = staged,
+            };
+            Check.Equal(staged, draft.ResolveResourceRoot(), "草稿 / 试运行的显式资源根不被覆盖");
+        }
+        catch (Exception ex)
+        {
+            Check.True(false, "运行资源根解析抛异常：" + ex.Message);
+        }
+        finally
+        {
+            ActionStore.Anchor = previous;
+            try { Directory.Delete(root, recursive: true); } catch { /* 临时目录 */ }
         }
     }
 }
