@@ -25,14 +25,17 @@ internal sealed class NoteRepository
     internal static readonly string[] ImageExtensions = { ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp" };
 
     /// <summary>未指定分类时的兜底目录名。</summary>
-    internal const string Unclassified = "未分类";
+    internal const string DefaultCategory = "默认分类";
+
+    /// <summary>旧版兜底目录名：只在一次性改名迁移里认，写完就不再产生。</summary>
+    private const string LegacyDefaultCategory = "未分类";
 
     /// <summary>“全部分类”占位（UI 下拉用，非真实目录）。</summary>
     internal const string AllCategories = "全部";
 
     public NoteRepository(string root) => _root = root;
 
-    /// <summary>枚举分类（子目录名），保证“未分类”在列。</summary>
+    /// <summary>枚举分类（子目录名），保证「默认分类」在列。</summary>
     public IReadOnlyList<string> Categories()
     {
         var list = new List<string>();
@@ -47,7 +50,7 @@ internal sealed class NoteRepository
                 }
         }
         catch { /* 静默，UI 兜底 */ }
-        if (!list.Contains(Unclassified)) list.Insert(0, Unclassified);
+        if (!list.Contains(DefaultCategory)) list.Insert(0, DefaultCategory);
         return list;
     }
 
@@ -185,14 +188,14 @@ internal sealed class NoteRepository
         if (string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
         string? dir = System.IO.Path.GetDirectoryName(path);
         string cat = (dir != null && System.IO.Path.GetDirectoryName(dir) == _root.TrimEnd(System.IO.Path.DirectorySeparatorChar))
-            ? System.IO.Path.GetFileName(dir!) : Unclassified;
+            ? System.IO.Path.GetFileName(dir!) : DefaultCategory;
         return BuildEntry(path, cat);
     }
 
     /// <summary>保存。新建或路径变更（标题/分类变）则写新文件并删旧；仅改正文则原地覆盖。返回最终路径。</summary>
     public string Save(NoteEntry entry, string? oldPath)
     {
-        string category = string.IsNullOrEmpty(entry.Category) ? Unclassified : CleanCategoryName(entry.Category);
+        string category = string.IsNullOrEmpty(entry.Category) ? DefaultCategory : CleanCategoryName(entry.Category);
         EnsureCategory(category);
         string title = entry.Title ?? "";
         // 日期前缀=创建日：旧笔记从旧文件名解析（保留原日期），新笔记取当前
@@ -335,7 +338,53 @@ internal sealed class NoteRepository
         return links;
     }
 
-    // —— 一次性迁移：速记/ 根目录散落旧 .txt → 未分类/<新文件名>（只留正文）——
+    /// <summary>
+    /// 一次性迁移：旧版默认分类目录「未分类」改名成「默认分类」，已有笔记跟着走，不丢内容。
+    /// 目标已存在时按文件合并（重名加序号）；旧目录搬空后删掉。
+    /// </summary>
+    public void MigrateLegacyDefaultCategory()
+    {
+        string root = _root.TrimEnd(System.IO.Path.DirectorySeparatorChar);
+        string oldDir = System.IO.Path.Combine(root, LegacyDefaultCategory);
+        if (!Directory.Exists(oldDir)) return;
+
+        string newDir = System.IO.Path.Combine(root, DefaultCategory);
+        try
+        {
+            if (!Directory.Exists(newDir))
+            {
+                Directory.Move(oldDir, newDir);
+                return;
+            }
+
+            // 目标已存在：逐个搬，同名笔记 / 附件夹加序号（目标目录通常不存在，走到这里只是兜底）。
+            foreach (string source in Directory.EnumerateFileSystemEntries(oldDir))
+            {
+                string name = System.IO.Path.GetFileName(source);
+                if (Directory.Exists(source))
+                {
+                    string targetDir = System.IO.Path.Combine(newDir, name);
+                    for (int n = 2; Directory.Exists(targetDir) || File.Exists(targetDir); n++)
+                        targetDir = System.IO.Path.Combine(newDir, name + "-" + n);
+                    Directory.Move(source, targetDir);
+                    continue;
+                }
+
+                string target = System.IO.Path.Combine(newDir, name);
+                string moved = AvoidCollision(target, null);
+                File.Move(source, moved);
+            }
+
+            if (!Directory.EnumerateFileSystemEntries(oldDir).Any())
+                Directory.Delete(oldDir, recursive: false);
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("速记默认分类改名失败（" + LegacyDefaultCategory + " → " + DefaultCategory + "）", ex);
+        }
+    }
+
+    // —— 一次性迁移：速记/ 根目录散落旧 .txt → 默认分类/<新文件名>（只留正文）——
     public void MigrateRootScatteredNotes()
     {
         if (!Directory.Exists(_root)) return;
@@ -344,8 +393,8 @@ internal sealed class NoteRepository
         catch { return; }
         if (files.Length == 0) return;
 
-        EnsureCategory(Unclassified);
-        string unclassifiedDir = System.IO.Path.Combine(_root, Unclassified);
+        EnsureCategory(DefaultCategory);
+        string defaultDir = System.IO.Path.Combine(_root, DefaultCategory);
         string backupDir = System.IO.Path.Combine(_root, ".迁移备份");
         foreach (var f in files)
         {
@@ -361,7 +410,7 @@ internal sealed class NoteRepository
                     : date.ToString("yyyy-MM-dd") + " " + CleanFileNameFromTitle(title) + Extension;
                 if (fileName.Length > 80) fileName = fileName[..77] + Extension;
 
-                string newPath = AvoidCollision(System.IO.Path.Combine(unclassifiedDir, fileName), null);
+                string newPath = AvoidCollision(System.IO.Path.Combine(defaultDir, fileName), null);
                 File.WriteAllText(newPath, body, new UTF8Encoding(false));
                 File.SetLastWriteTime(newPath, date);
 

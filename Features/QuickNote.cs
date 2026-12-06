@@ -27,6 +27,7 @@ internal static class QuickNote
         catch (Exception ex) { CrashLog.Write("QuickNoteInit", ex); }
 
         _repo = new NoteRepository(root);
+        _repo.MigrateLegacyDefaultCategory();
         _repo.MigrateRootScatteredNotes();
         _repo.MigrateTxtToMd();
         _repo.CleanDraftAttachments(TimeSpan.FromDays(7));
@@ -61,8 +62,13 @@ internal static class QuickNote
         if (_repo == null) Initialize(_iniPath);
         _form = new QuickNoteWindow(_repo!);
         _form.ApplyTopmost(ReadTopmost());
+        _form.ApplyCategory(ReadCategory());   // 上次退出时看的分类；没有 / 失效 = 全部
         _form.TopmostChanged += (_, on) => SaveTopmost(on);
-        _form.Closed += (_, _) => _form = null;
+        _form.Closed += (_, _) =>
+        {
+            if (_form != null) SaveCategory(_form.CurrentCategory);
+            _form = null;
+        };
         Views.WindowFront.Show(_form);
     }
 
@@ -79,6 +85,21 @@ internal static class QuickNote
         if (string.IsNullOrEmpty(_iniPath)) return;
         try { UiStore.Modify(_iniPath, ui => ui.QuickNoteTopmost = value); }
         catch (Exception ex) { CrashLog.Write("速记置顶状态保存失败", ex); }
+    }
+
+    /// <summary>上次退出时看的分类；没记过 = 空串 → 窗口回落到「全部」。</summary>
+    private static string? ReadCategory()
+    {
+        if (string.IsNullOrEmpty(_iniPath)) return null;
+        try { return UiStore.Read(_iniPath).QuickNoteCategory; }
+        catch (Exception ex) { CrashLog.Write("速记分类读取失败", ex); return null; }
+    }
+
+    private static void SaveCategory(string category)
+    {
+        if (string.IsNullOrEmpty(_iniPath)) return;
+        try { UiStore.Modify(_iniPath, ui => ui.QuickNoteCategory = category ?? ""); }
+        catch (Exception ex) { CrashLog.Write("速记分类保存失败", ex); }
     }
 
     private static string ComputeDefaultDir(string? iniPath)

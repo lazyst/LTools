@@ -22,6 +22,7 @@ internal static class NoteSuite
         cases.Add(new("note", "速记：同名避让与改标题保留创建日", CollisionAndRename));
         cases.Add(new("note", "速记：列表按标题 / 正文搜索", Search));
         cases.Add(new("note", "速记：.txt → .md 一次性迁移", Migration));
+        cases.Add(new("note", "速记：旧默认分类「未分类」改名成「默认分类」", LegacyDefaultCategoryRename));
         cases.Add(new("note", "速记：默认标题剥离 Markdown 记号", TitlePrefix));
         cases.Add(new("note", "速记：列表行摘要", Snippet));
         cases.Add(new("note", "速记：附件冗余清理（孤儿夹 / 没引用的图）", AttachmentGarbage));
@@ -29,6 +30,7 @@ internal static class NoteSuite
         cases.Add(new("note", "速记：写速记追加模式（时间标题 / 指定目标）", AppendLog));
         cases.Add(new("note", "速记：读速记带摘要", ReadCoreSnippet));
         cases.Add(new("note", "速记：置顶状态走 ui.json", TopmostPref));
+        cases.Add(new("note", "速记：记住上次查看的分类（ui.json）", CategoryPref));
     }
 
     private static void SaveAndParse()
@@ -66,10 +68,10 @@ internal static class NoteSuite
     {
         WithRepo((repo, root) =>
         {
-            var first = new NoteEntry { Title = "重名", Category = "未分类", Body = "A", Mtime = DateTime.Now };
+            var first = new NoteEntry { Title = "重名", Category = "默认分类", Body = "A", Mtime = DateTime.Now };
             string pathA = repo.Save(first, null);
 
-            var second = new NoteEntry { Title = "重名", Category = "未分类", Body = "B", Mtime = DateTime.Now };
+            var second = new NoteEntry { Title = "重名", Category = "默认分类", Body = "B", Mtime = DateTime.Now };
             string pathB = repo.Save(second, null);
             Check.True(pathB != pathA, "同名同日不覆盖：" + Path.GetFileName(pathB));
             Check.True(Path.GetFileName(pathB).Contains(" (2).md"), "第二份加 (2) 后缀：" + Path.GetFileName(pathB));
@@ -80,7 +82,7 @@ internal static class NoteSuite
             {
                 Path = pathA,
                 Title = "改过的名字",
-                Category = "未分类",
+                Category = "默认分类",
                 Body = "A2",
                 Mtime = DateTime.Now,
             };
@@ -92,7 +94,7 @@ internal static class NoteSuite
             Check.Equal("A2", File.ReadAllText(pathC), "正文写进新文件");
 
             // 空标题 → 时间戳文件名
-            var blank = new NoteEntry { Title = "", Category = "未分类", Body = "无标题", Mtime = DateTime.Now };
+            var blank = new NoteEntry { Title = "", Category = "默认分类", Body = "无标题", Mtime = DateTime.Now };
             string pathD = repo.Save(blank, null);
             Check.True(Regex.IsMatch(Path.GetFileName(pathD), @"^\d{4}-\d{2}-\d{2}_\d{6}\.md$"),
                 "空标题用时间戳：" + Path.GetFileName(pathD));
@@ -130,7 +132,7 @@ internal static class NoteSuite
     {
         WithRepo((repo, root) =>
         {
-            string cat = Path.Combine(root, "未分类");
+            string cat = Path.Combine(root, "默认分类");
             Directory.CreateDirectory(cat);
             string legacy = Path.Combine(cat, "2026-01-02 旧笔记.txt");
             File.WriteAllText(legacy, "# 旧\n\n正文", new UTF8Encoding(false));
@@ -160,6 +162,30 @@ internal static class NoteSuite
             File.WriteAllText(Path.Combine(backup, "留着.txt"), "备份", new UTF8Encoding(false));
             repo.MigrateTxtToMd();
             Check.True(File.Exists(Path.Combine(backup, "留着.txt")), "点前缀目录里的 .txt 不动");
+        });
+    }
+
+    private static void LegacyDefaultCategoryRename()
+    {
+        WithRepo((repo, root) =>
+        {
+            string legacy = Path.Combine(root, "未分类");
+            Directory.CreateDirectory(legacy);
+            string note = Path.Combine(legacy, "2026-01-02 旧笔记.md");
+            File.WriteAllText(note, "# 旧\n\n正文", new UTF8Encoding(false));
+            string attach = Path.Combine(legacy, "2026-01-02 旧笔记.files");
+            Directory.CreateDirectory(attach);
+            File.WriteAllText(Path.Combine(attach, "a.png"), "x");
+
+            repo.MigrateLegacyDefaultCategory();
+            Check.False(Directory.Exists(legacy), "旧目录「未分类」已搬走");
+            Check.True(File.Exists(Path.Combine(root, "默认分类", "2026-01-02 旧笔记.md")), "笔记跟着进「默认分类」");
+            Check.True(File.Exists(Path.Combine(root, "默认分类", "2026-01-02 旧笔记.files", "a.png")), "附件夹一起搬");
+            Check.Equal("旧笔记", repo.Load(Path.Combine(root, "默认分类", "2026-01-02 旧笔记.md"))?.Title, "标题不变");
+            Check.Equal(1, repo.List("默认分类", null).Count, "默认分类能看到它");
+
+            repo.MigrateLegacyDefaultCategory();
+            Check.Equal(1, repo.List("默认分类", null).Count, "再跑一次是空操作");
         });
     }
 
@@ -193,7 +219,7 @@ internal static class NoteSuite
             string path = repo.Save(new NoteEntry
             {
                 Title = "标题",
-                Category = "未分类",
+                Category = "默认分类",
                 Body = "# 标题\n\n第一段 **重点** 与 [链接](https://example.com)\n",
                 Mtime = DateTime.Now,
             }, null);
@@ -202,7 +228,7 @@ internal static class NoteSuite
             string bullet = repo.Save(new NoteEntry
             {
                 Title = "二",
-                Category = "未分类",
+                Category = "默认分类",
                 Body = "- 只有一个列表项\n",
                 Mtime = DateTime.Now,
             }, null);
@@ -211,7 +237,7 @@ internal static class NoteSuite
             string longLine = repo.Save(new NoteEntry
             {
                 Title = "三",
-                Category = "未分类",
+                Category = "默认分类",
                 Body = new string('长', 120),
                 Mtime = DateTime.Now,
             }, null);
@@ -226,7 +252,7 @@ internal static class NoteSuite
             string notes = repo.Save(new NoteEntry
             {
                 Title = "带图",
-                Category = "未分类",
+                Category = "默认分类",
                 Body = "![a](<带图.files/a.png>)\n",
                 Mtime = DateTime.Now,
             }, null);
@@ -271,6 +297,14 @@ internal static class NoteSuite
         var cfg = new AppConfig { QuickNoteTopmost = true };
         Check.True(ConfigBundle.ToUi(cfg).QuickNoteTopmost, "置顶状态写进 ui.json（ToUi 带着它）");
         Check.True(cfg.QuickNoteTopmost && !new AppConfig().QuickNoteTopmost, "默认不置顶，勾过才置顶");
+    }
+
+    private static void CategoryPref()
+    {
+        var cfg = new AppConfig { QuickNoteCategory = "工作" };
+        Check.Equal("工作", ConfigBundle.ToUi(cfg).QuickNoteCategory, "上次分类写进 ui.json（ToUi 带着它）");
+        Check.Equal("", new AppConfig().QuickNoteCategory, "默认（第一次打开）是空 = 全部");
+        Check.Equal("", new UiStateFile().QuickNoteCategory, "ui.json 缺字段时为空 = 落到全部");
     }
 
     /// <summary>「写速记」带图片：复制进 <c>&lt;笔记名&gt;.files/</c>，正文里的运行期路径换成相对链接。</summary>

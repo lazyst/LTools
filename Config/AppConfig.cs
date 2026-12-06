@@ -224,6 +224,12 @@ public sealed class AppConfig
     public bool QuickNoteTopmost { get; set; }
 
     /// <summary>
+    /// 速记上次查看的分类名（<c>速记/</c> 下的子目录名）。空串 = 「全部」：第一次打开、
+    /// 或上次那个分类已被删掉 / 改名时都回落到这里。只在 <c>configs/ui.json</c> 里。
+    /// </summary>
+    public string QuickNoteCategory { get; set; } = "";
+
+    /// <summary>
     /// 文本窗口是否置顶（标题栏图钉）。默认不置顶——「显示」模式常拿来一边看一边干活，
     /// 顶在最前会盖住正要操作的程序；改了记住，下一扇文本窗口沿用，只在 <c>configs/ui.json</c> 里。
     /// </summary>

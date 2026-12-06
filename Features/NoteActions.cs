@@ -24,7 +24,7 @@ internal static class NoteActions
     public const string TimeFormat = "yyyy-MM-dd HH:mm:ss";
 
     /// <summary>
-    /// 写一条速记。标题留空时取正文第一行，分类留空 = 未分类。
+    /// 写一条速记。标题留空时取正文第一行，分类留空 = 默认分类。
     /// <paramref name="notesRoot"/> 只为自测留的口子（默认数据根的 <c>速记/</c>）。
     /// </summary>
     public static VarValue Write(NoteWriteRequest request, string? notesRoot = null)
@@ -165,7 +165,7 @@ internal static class NoteActions
         }
 
         string category = (request.Category ?? "").Trim();
-        var matches = repo.List(category.Length == 0 ? NoteRepository.Unclassified : category, null);
+        var matches = repo.List(category.Length == 0 ? NoteRepository.DefaultCategory : category, null);
         return matches.Count == 0 ? null : repo.Load(matches[0].Path);
     }
 
@@ -314,7 +314,7 @@ internal sealed record NoteWriteRequest
     /// <summary>标题（留空则取正文第一行）。</summary>
     public string? Title { get; init; }
 
-    /// <summary>分类（留空 = 未分类；不存在时自动创建）。</summary>
+    /// <summary>分类（留空 = 默认分类；不存在时自动创建）。</summary>
     public string? Category { get; init; }
 
     /// <summary>true = 追加到已有速记（见 <see cref="Target"/>），false = 新建一条。</summary>

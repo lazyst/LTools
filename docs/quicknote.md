@@ -5,13 +5,17 @@
 ## 1. 数据
 
 - 目录 `AppPaths.NotesDir`；扩展名只在 `NoteRepository.Extension`（`.md`）一处。
-- 文件名 = `<yyyy-MM-dd> <标题>.md`；分类为空 = 未分类；`Save` 自动建目录。
+- 文件名 = `<yyyy-MM-dd> <标题>.md`；分类为空 = 默认分类；`Save` 自动建目录。
+- 旧默认分类 `未分类/` 由 `MigrateLegacyDefaultCategory` 一次性改名成 `默认分类/`（附件夹一起搬，不丢笔记）。
 - 旧 `.txt` 由 `MigrateTxtToMd` 在启动与打开窗口时一次性改名（被占用的下次重试并提示），**不做双读**。
 - 列表摘要 `NoteRepository.Snippet`：跳过与文件名重复的标题行、去 Markdown 记号、最长 60 字、只读前 4 KB。
 
 ## 2. 窗口
 
 `Views/QuickNote.xaml`：分类下拉、搜索、笔记列表、标题、正文、Markdown 工具行、预览切换。
+
+- 第一次打开分类下拉默认选「全部」（跨分类列表，每行显示分类标签）；在「全部」里保存不会把视图强行切走。
+- 退出时把当前分类记到 `ui.json` 的 `QuickNoteCategory`，下次打开恢复；分类已删 / 改名时回落到「全部」。
 
 - 默认**不置顶**；标题栏图钉翻转后经 `TopmostChanged` 写回 `ui.json` 的 `QuickNoteTopmost`。
 - `ShowInTaskbar="True"`（无边框窗没有任务栏按钮时，最小化后会留在屏幕左下角）。

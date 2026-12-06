@@ -43,7 +43,7 @@ public partial class QuickNoteWindow : Window
         Loaded += OnLoaded;
         // 系统给窗口画的那圈阴影在小窗上显得重：关掉 DWM 的非客户区渲染（圆角仍在，见 Win32 里的说明）
         Loaded += (_, _) => Win32.TryDisableWindowShadow(new WindowInteropHelper(this).Handle);
-        PopulateCategoryBox(NoteRepository.Unclassified);
+        PopulateCategoryBox(NoteRepository.AllCategories);   // 第一次进来先看全部
         ReloadList();
     }
 
@@ -59,7 +59,7 @@ public partial class QuickNoteWindow : Window
     public void ReloadFromRepository()
     {
         string? sel = CategoryBox.SelectedItem as string;
-        PopulateCategoryBox(sel ?? NoteRepository.Unclassified);
+        PopulateCategoryBox(sel ?? NoteRepository.AllCategories);
         ReloadList();
     }
 
@@ -312,6 +312,19 @@ public partial class QuickNoteWindow : Window
         _loading = false;
     }
 
+    /// <summary>当前选中的分类（「全部」也是合法值）。关闭窗口时由协调器写回 ui.json。</summary>
+    internal string CurrentCategory => CategoryBox.SelectedItem as string ?? NoteRepository.AllCategories;
+
+    /// <summary>
+    /// 由 <c>Features.QuickNote</c> 在打开时灌入上次查看的分类；空 / 已删除 / 已改名都回落到「全部」，
+    /// 所以第一次打开就是「全部」。不写盘——退出时才记。
+    /// </summary>
+    internal void ApplyCategory(string? category)
+    {
+        PopulateCategoryBox(string.IsNullOrWhiteSpace(category) ? NoteRepository.AllCategories : category!);
+        ReloadList();
+    }
+
     // —— 编辑区 ——
 
     private void NewNote()
@@ -439,7 +452,8 @@ public partial class QuickNoteWindow : Window
         TrayService.Notify("已保存「" + (string.IsNullOrEmpty(title) ? Path.GetFileNameWithoutExtension(savedPath) : title) + "」");
         _current = _repo.Load(savedPath);
         _dirty = false;
-        PopulateCategoryBox(category);
+        // 在「全部」视图里保存就留在「全部」；在具体分类里保存当然还留在那个分类。
+        PopulateCategoryBox(CategoryBox.SelectedItem as string ?? category);
         ReloadList();
         StatusBar.Text = "已保存";
         UpdateSaveBadge();
@@ -450,7 +464,7 @@ public partial class QuickNoteWindow : Window
     {
         if (CategoryBox.SelectedItem is string s && !string.IsNullOrEmpty(s) && s != NoteRepository.AllCategories)
             return s;
-        return _current?.Category ?? NoteRepository.Unclassified;
+        return _current?.Category ?? NoteRepository.DefaultCategory;
     }
 
     // —— 未保存保护 ——

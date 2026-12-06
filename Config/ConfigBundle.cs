@@ -143,6 +143,7 @@ internal static class ConfigBundle
         cfg.PinPageSize = ui.PinPageSize;
         cfg.CaptureHistoryPageSize = ui.CaptureHistoryPageSize;
         cfg.QuickNoteTopmost = ui.QuickNoteTopmost;
+        cfg.QuickNoteCategory = ui.QuickNoteCategory ?? "";
         cfg.TextWindowTopmost = ui.TextWindowTopmost;
         cfg.CaptureToolGroups = ui.CaptureToolGroups ?? new();
         cfg.CaptureToolHidden = ui.CaptureToolHidden ?? new();
@@ -505,6 +506,7 @@ internal static class ConfigBundle
         PinPageSize = cfg.PinPageSize,
         CaptureHistoryPageSize = cfg.CaptureHistoryPageSize,
         QuickNoteTopmost = cfg.QuickNoteTopmost,
+        QuickNoteCategory = cfg.QuickNoteCategory ?? "",
         TextWindowTopmost = cfg.TextWindowTopmost,
         CaptureToolGroups = cfg.CaptureToolGroups ?? new(),
         CaptureToolHidden = cfg.CaptureToolHidden ?? new(),
