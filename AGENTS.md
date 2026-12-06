@@ -1,7 +1,7 @@
 # AGENTS.md
 
-LTools（原 CapsLock-Pro / CapsLock++）：Windows 桌面工具，把 CapsLock 重映射成 vim 式修饰键。
-C# / .NET 10 / WPF；主程序 `LTools.exe`（requireAdministrator）+ 界面宿主 `UiHost.exe`（asInvoker），**无测试项目**。
+LTools：Windows 自动化效率工具。
+C# / .NET 10 / WPF；主程序 `LTools.exe`（requireAdministrator）+ 界面宿主 `UiHost.exe`（asInvoker）。
 
 ## 1. 先读文档
 
