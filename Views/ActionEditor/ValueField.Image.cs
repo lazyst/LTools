@@ -35,7 +35,7 @@ public partial class ValueField
             return;
         }
 
-        string path = ImageLibrary.Resolve(stored, ResourceRoot);
+        string path = ImageLibrary.Resolve(ActionVariables.Expand(stored, ResourceRoot), ResourceRoot);
         if (!File.Exists(path))
         {
             Thumb.Source = null;
@@ -103,18 +103,17 @@ public partial class ValueField
 
     private void PickImageFile()
     {
-        ImageLibrary.EnsureDir();
         var dlg = new OpenFileDialog
         {
             Title = "选择图片",
             Filter = "图像|*.png;*.jpg;*.jpeg;*.bmp;*.gif|所有文件|*.*",
-            InitialDirectory = ImageLibrary.UserDir,
+            InitialDirectory = ResourceStartDir(),
         };
         if (dlg.ShowDialog() != true) return;
 
         try
         {
-            // 选图也收进动作的 files/：动作自包含，导出 / 复制 / 删动作都不会漏图。
+            // 选图收进动作的 files/：动作自包含，导出 / 复制 / 删动作都不会漏图。
             SetLiteral(ImageLibrary.ImportActionImage(dlg.FileName, ResourceRoot));
         }
         catch (Exception ex)
@@ -123,10 +122,59 @@ public partial class ValueField
         }
     }
 
+    /// <summary>
+    /// 只引用、不复制：把用户资源目录里的图片写成 <c>${__resources}/…</c>。
+    /// <c>resources/</c> 归用户自己管，LTools 不往里拷文件；选到目录外的文件就按原路径引用。
+    /// </summary>
+    private void ReferenceResourceImage()
+    {
+        string root = ImageLibrary.ResourcesDir;
+        bool hasRoot = Directory.Exists(root);
+        if (!hasRoot)
+        {
+            ToastService.Show("还没有资源目录：先建一个，把素材放进去再引用", "引用资源目录",
+                ToastService.LongMs, ToastKind.warning,
+                onClick: ResourceDir.OpenInExplorer, actionText: "打开目录");
+            return;
+        }
+
+        var dlg = new OpenFileDialog
+        {
+            Title = "从资源目录引用图片",
+            Filter = "图像|*.png;*.jpg;*.jpeg;*.bmp;*.gif|所有文件|*.*",
+            InitialDirectory = root,
+        };
+        if (dlg.ShowDialog() != true) return;
+
+        string picked = Path.GetFullPath(dlg.FileName);
+        string prefix = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)) + Path.DirectorySeparatorChar;
+        if (picked.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        {
+            string relative = Path.GetRelativePath(root, picked).Replace('\\', '/');
+            SetLiteral(ActionVariables.Template(ActionVariables.Resources) + "/" + relative);
+            return;
+        }
+
+        // 目录外的文件按原路径引用（不复制）；换机器 / 备份后可能找不到，交给用户自己判断。
+        SetLiteral(ImageLibrary.ToStoredPath(picked, ResourceRoot));
+        ToastService.Show("引用的是资源目录外的文件，换机器或恢复备份后可能找不到", "引用图片",
+            ToastService.LongMs, ToastKind.warning);
+    }
+
+    /// <summary>文件对话框的起始位置：资源目录（没有就图片文件夹）。</summary>
+    private static string ResourceStartDir()
+    {
+        string root = ImageLibrary.ResourcesDir;
+        if (Directory.Exists(root)) return root;
+        return Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
+    }
+
     private void PreviewImage()
     {
         string stored = CurrentText.Trim();
-        string path = stored.Length == 0 ? "" : ImageLibrary.Resolve(stored, ResourceRoot);
+        string path = stored.Length == 0
+            ? ""
+            : ImageLibrary.Resolve(ActionVariables.Expand(stored, ResourceRoot), ResourceRoot);
         if (!File.Exists(path))
         {
             ToastService.Show("没有可预览的图片", "参数", 2500, ToastKind.warning);

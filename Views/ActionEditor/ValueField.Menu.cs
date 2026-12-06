@@ -92,6 +92,18 @@ public partial class ValueField
     {
         if (!Pickers.HasFlag(PickerKind.variable)) return;
 
+        // 内置变量是绝对路径：只在文本 / 未声明类型的参数里列出，数字 / 布尔 / 列表别来添乱。
+        if (Type is null or ValueKind.text)
+        {
+            AddHeader("内置");
+            foreach (var built in ActionVariables.All(ResourceRoot))
+            {
+                string detail = built.Hint + " · " + built.Value;
+                AddItem("◆", built.Name, detail, built.Name + " " + built.Hint,
+                    () => InsertVariable(built.Name));
+            }
+        }
+
         var infos = VariableInfos();
         if (infos.Count == 0) return;
 
@@ -137,7 +149,8 @@ public partial class ValueField
         {
             AddItem("▧", "框选截图…", "截下来的就是模板图", "截图 框选 图片 image", CaptureImage);
             AddItem("▧", "粘贴图片", "剪贴板里的图片 / 图片文件（含 Win+V）", "粘贴 图片 image 剪贴板", PasteImage);
-            AddItem("▧", "换图…", "从磁盘选一张", "换图 图片 image 文件", PickImageFile);
+            AddItem("▧", "换图…", "从磁盘选一张（复制进本动作）", "换图 图片 image 文件", PickImageFile);
+            AddItem("▧", "引用资源目录…", "不复制，路径写成 ${__resources}/…", "资源目录 resources 素材 引用", ReferenceResourceImage);
             AddItem("▧", "预览", "", "预览 图片 preview", PreviewImage);
         }
 

@@ -478,8 +478,9 @@ internal static class RunUnits
             foreach (var pair in snapshot)
             {
                 string key = (pair.Key ?? "").Trim();
-                if (key.Length == 0 ||
-                    string.Equals(key, ActionVariables.FilesDir, StringComparison.OrdinalIgnoreCase))
+                if (key.Length == 0
+                    || string.Equals(key, ActionVariables.FilesDir, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(key, ActionVariables.Resources, StringComparison.OrdinalIgnoreCase))
                     continue;
 
                 program.Variables.Add(new VariableDef

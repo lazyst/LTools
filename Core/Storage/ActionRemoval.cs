@@ -56,8 +56,7 @@ internal static class ActionRemoval
 
         ConfigStore.Save();                               // 先落「动作没了」，再做回收
 
-        // 模板图同理：被删动作独占的 shot-*.png 立刻回收，不必等下次启动。
-        ImageLibrary.CollectGarbage();
+        // 动作目录（含自己的 files/）随删除一起走了；用户资源目录不归我们动。
         // 悬浮项按引用回收：动作没了，按钮也跟着消失（分组空了整项移除）。
         FloatingManager.RefreshAll();
         // 「上次填过的参数」跟着动作一起清（state/action-params.json）。

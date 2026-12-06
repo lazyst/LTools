@@ -24,7 +24,7 @@ internal sealed class PromoteResult
 /// </para>
 /// <para>
 /// 图片：草稿 <c>staging/&lt;id&gt;/files/</c> 整体复制进 <c>actions/&lt;actionId&gt;/files/</c>，
-/// 步骤里的 <c>files/x.png</c> 原样保留——不再改写路径，也不再搬进共享的 <c>resources/images</c>。
+/// 步骤里的 <c>files/x.png</c> 原样保留——不再改写路径，也不再往运行期目录复制一份。
 /// 删除动作时整个目录进 <c>trash/</c>，图片跟着走，不需要按引用扫描孤儿。
 /// </para>
 /// <para>
@@ -74,8 +74,7 @@ internal static class DraftPromoter
             ? Replace(meta, program, title, draftFiles)
             : CreateNew(program, title, draftFiles);
 
-        // 动作已经引用自己的 files/，这里回收不会误删它；顺手清掉不再被引用的共享模板。
-        ImageLibrary.CollectGarbage();
+        // 动作带着自己的 files/ 一起删了，用户资源目录不归我们动。
         try { DraftStore.MarkPromoted(draftId, result.ActionId); }
         catch (Exception ex) { AppLog.Warn("Ai", $"采纳草稿 {draftId} 成功，但记录采纳状态失败：{ex.Message}"); }
 

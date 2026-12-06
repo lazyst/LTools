@@ -30,7 +30,7 @@ namespace LTools.Features;
 /// <para>
 /// 图片存进 <c>cache/screenshots/</c>（运行期截图的专属目录）：本次运行期间一直可用（后续「文字识别」、
 /// 「用默认程序打开文件」、写进剪贴板的路径都还能读），下一次运行开始时整体清空，程序启动时也会清一次。
-/// 模板图仍走 <c>resources/images</c> / 动作目录，两者不再混在一起。
+/// 需要长期用的模板图走编辑器的框选 / 换图，落进动作自己的 <c>files/</c>，两者不混在一起。
 /// </para>
 /// <para>
 /// 线程：框选窗口是 WPF 窗口，必须建在 UI 线程；流程在后台线程，这里用 <see cref="Dispatcher.Invoke(Delegate)"/>

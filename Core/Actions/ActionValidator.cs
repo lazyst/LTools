@@ -267,6 +267,11 @@ internal static class ActionValidator
 
     // ============ 作用域 ============
 
+    /// <summary>引擎注入的只读内置变量（不能声明、不能赋值）。</summary>
+    private static bool IsBuiltIn(string name) =>
+        string.Equals(name, ActionVariables.FilesDir, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(name, ActionVariables.Resources, StringComparison.OrdinalIgnoreCase);
+
     private static void ValidateScope(ActionProgram program, string? resourceRoot,
         bool draftCheck, bool allowReturn, Func<string, SubActionDef?>? resolveSubAction,
         List<ActionIssue> issues)
@@ -283,10 +288,10 @@ internal static class ActionValidator
                 continue;
             }
 
-            if (string.Equals(key, ActionVariables.FilesDir, StringComparison.OrdinalIgnoreCase))
+            if (IsBuiltIn(key))
             {
                 issues.Add(new ActionIssue("/variables", "变量表", "", key,
-                    $"「{ActionVariables.FilesDir}」是引擎保留变量（当前资源根），不能再声明", IssueSeverity.error));
+                    $"「{key}」是引擎保留变量，不能再声明", IssueSeverity.error));
                 continue;
             }
 
@@ -295,8 +300,9 @@ internal static class ActionValidator
                     $"变量「{key}」重复声明", IssueSeverity.error));
         }
 
-        // 引擎自己注入的当前资源根；引用它不算未定义。
+        // 引擎自己注入的内置变量；引用它们不算未定义。
         declared.Add(ActionVariables.FilesDir);
+        declared.Add(ActionVariables.Resources);
 
         // 运行时会创建 out 写到的变量与 flow.set 写到的变量，引用它们不算未定义。
         var produced = new HashSet<string>(declared, StringComparer.OrdinalIgnoreCase);
@@ -362,10 +368,10 @@ internal static class ActionValidator
                     continue;
                 }
 
-                if (string.Equals(name, ActionVariables.FilesDir, StringComparison.OrdinalIgnoreCase))
+                if (IsBuiltIn(name))
                 {
                     issues.Add(new ActionIssue($"{path}/out", label, step.Unit, name,
-                        $"「{ActionVariables.FilesDir}」是引擎保留变量（当前资源根），不能赋值", IssueSeverity.error));
+                        $"「{name}」是引擎保留变量，不能赋值", IssueSeverity.error));
                     continue;
                 }
 
@@ -1206,6 +1212,9 @@ internal static class ActionValidator
     {
         try
         {
+            // 内置变量先展开：${__files}/x.png、${__resources}/logo.png。
+            image = ActionVariables.Expand(image, resourceRoot);
+
             if (Path.IsPathRooted(image))
             {
                 issues.Add(new ActionIssue(issuePath, label, unit, "image",
@@ -1226,8 +1235,8 @@ internal static class ActionValidator
                 string full = Path.Combine(resourceRoot, relative.Replace('/', Path.DirectorySeparatorChar));
                 if (File.Exists(full)) return;
 
-                // 草稿 files/ 没有时，仍可能引用共享模板（resources/images / resources/user / 数据根）。
-                // 运行时 Resolve 会继续找这些位置，采纳后也能用；draftCheck 只拦“到哪儿都找不到”。
+                // 动作里没有这张图时，仍可能引用用户资源目录（resources/）或数据根里的文件。
+                // 运行时 Resolve 会继续找这些位置，采纳后也能用；draftCheck 只拦「到哪儿都找不到」。
                 if (File.Exists(ImageLibrary.Resolve(image, resourceRoot))) return;
 
                 if (draftCheck)
@@ -1239,17 +1248,6 @@ internal static class ActionValidator
 
                 issues.Add(new ActionIssue(issuePath, label, unit, "image",
                     $"找不到图片：{image}", IssueSeverity.warning));
-                return;
-            }
-
-            // 编辑器校验：既可能是已发布的模板图，也可能是用户素材。
-            if (image.StartsWith("shot-", StringComparison.OrdinalIgnoreCase) ||
-                image.StartsWith("resources/", StringComparison.OrdinalIgnoreCase) ||
-                image.StartsWith("resources\\", StringComparison.OrdinalIgnoreCase))
-            {
-                if (!File.Exists(ImageLibrary.Resolve(image)))
-                    issues.Add(new ActionIssue(issuePath, label, unit, "image",
-                        $"图片不存在：{image}", IssueSeverity.warning));
                 return;
             }
 

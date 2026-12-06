@@ -14,7 +14,7 @@ namespace LTools.Features.Units.Screen;
 /// <remarks>
 /// <para>
 /// 「文字识别」与「表格识别」共用：区域语义（前台窗口 / 整个屏幕 / 固定矩形）、图片路径解析
-/// （<c>files/x.png</c> / <c>resources/images</c> / 绝对路径，见 <see cref="ImageLibrary.Resolve"/>）
+/// （<c>files/x.png</c> / 用户 <c>resources/</c> 下的相对路径 / 绝对路径，见 <see cref="ImageLibrary.Resolve"/>）
 /// 与「截图时收起自动化指示器」必须完全一致，别再各写一份。
 /// </para>
 /// <para>

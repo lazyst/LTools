@@ -38,6 +38,7 @@ internal static class EngineSuite
         cases.Add(new("engine", "从指定步骤开始", StartPath));
         cases.Add(new("engine", "跑到停止点之前收尾", StopBeforePath));
         cases.Add(new("engine", "初始变量按声明类型注入", InitialVariables));
+        cases.Add(new("engine", "内置变量：__files / __resources 由引擎注入", BuiltInVariables));
         cases.Add(new("engine", "轨迹路径与解析后的输入", Trace));
         cases.Add(new("engine", "停止信号打断步骤延迟", StopCancelsDelay));
         cases.Add(new("engine", "停止信号打断每轮间隔", StopCancelsLoopInterval));
@@ -577,6 +578,28 @@ internal static class EngineSuite
         var bad = new ActionRunOptions { StopBeforePath = "/steps/9" };
         ActionRunResult missing = Run(Program(Write("a", "1")), null, bad);
         Check.Contains(missing.Error, "找不到停止点步骤");
+    }
+
+    private static void BuiltInVariables()
+    {
+        const string files = @"C:\ltools-selftest\files";
+        var options = new ActionRunOptions { ResourceRoot = files };
+
+        ActionRunResult result = Run(
+            Program((VariableDef[]?)null, Write("files", "${__files}"), Write("res", "${__resources}")),
+            null, options);
+
+        Check.True(result.Ok, "结果应成功：" + result.Error);
+        Check.Equal(files, result.Variables["files"].AsText(), "__files 注入当前资源根");
+        Check.Equal(AppPaths.ResourceDir, result.Variables["res"].AsText(),
+            "__resources 注入用户资源目录");
+
+        ActionRunResult rejected = Run(Program(new[] { Var("__resources", ValueKind.text) }, Write("x", "1")));
+        Check.False(rejected.Ok, "把内置变量声明成用户变量应被拒绝");
+
+        ActionRunResult badOut = Run(Program((VariableDef[]?)null,
+            Step.Of("test.echo").WithText("text", "x").Output("text", "__files")));
+        Check.False(badOut.Ok, "把输出写进内置变量应被拒绝");
     }
 
     private static void InitialVariables()

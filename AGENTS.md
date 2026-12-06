@@ -76,7 +76,7 @@ C# / .NET 10 / WPF；主程序 `LTools.exe`（requireAdministrator）+ 界面宿
 - **配置只经 `ConfigStore` / `*Store.Modify` / `ConfigIO` 落盘**，别自己拼 `configs/xxx.json`。物理写者是宿主。
 - **数据根目录一律取 `AppPaths` 的属性**；新增目录同步 `.gitignore`（带前导斜杠）与备份白名单。
 - **Id 只有 `IdFactory.NewId()` 一处生成**（ULID，大端写）；运行期临时路径用 `ShortId()`。
-- **资源按引用回收**：新增会引用文件的参数，要接进 `ImageLibrary` / `MacroStore.CollectGarbage` 的扫描。
+- **资源按引用回收**：新增会引用文件的参数，要接进 `OrphanFiles`（动作 `files/`）或 `MacroStore.CollectGarbage` 的扫描；`resources/` 归用户，不参与任何自动回收。
 - **UI 写动作只走 `Features/ActionWrites`**（`Add` / `Update` / `Delete` / `Duplicate`），别直接调 `ConfigStore.*Action`。
 - **主题模板三处不能简化**：`MenuItem` 的 `PART_Popup`、`ComboBox` 的 `PART_EditableTextBox`、输入框的清除 × 与占位触发器。
 - **新增窗口**：XAML 声明 `views:WindowSizing.Mode`，想清楚是否置顶（普通弹窗不强制置顶）、无 Owner 时自己居中。

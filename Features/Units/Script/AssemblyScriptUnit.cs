@@ -41,7 +41,7 @@ public sealed class AssemblyScriptUnit : IStepUnit
             new InputSpec("assemblyName", "程序集名", ValueKind.text,
                 Description: "可选；默认 LTools.Generated.<动作Id>.<步骤 hash>。只能字母 / 数字 / _ / . / -，以字母或 _ 开头"),
             new InputSpec("outputPath", "输出目录", ValueKind.text,
-                Description: "可选目录；默认 files/generated/assemblies。只允许动作 files/ 或 resources/ 下；文件名由程序集名决定"),
+                Description: "可选目录；默认 files/generated/assemblies。只允许动作 files/ 下；文件名由程序集名决定"),
             new InputSpec("timeoutMs", "超时毫秒", ValueKind.number, InputEditor.number,
                 Default: Value.FromNumber(DefaultTimeoutMs), Advanced: true,
                 Description: "编译超时；0 / -1 = 不限制。只约束编译，不执行生成物",

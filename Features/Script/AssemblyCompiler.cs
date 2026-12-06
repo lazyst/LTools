@@ -29,7 +29,7 @@ internal sealed class AssemblyBuildResult
 }
 
 /// <summary>
-/// 把 C# 类库编译成 DLL，写进动作 <c>files/</c> / <c>resources/</c>。
+/// 把 C# 类库编译成 DLL，写进动作 <c>files/</c>（没有 <c>files/</c> 时落到 <c>cache/assemblies/</c>）。
 /// </summary>
 /// <remarks>
 /// <para>
@@ -201,14 +201,14 @@ internal static class AssemblyCompiler
         string files = string.IsNullOrWhiteSpace(filesRoot)
             ? ""
             : Path.GetFullPath(filesRoot);
-        string resources = Path.GetFullPath(AppPaths.ResourceDir);
+        string runtime = Path.Combine(AppPaths.CacheDir, "assemblies");
         string raw = (outputPath ?? "").Trim();
 
         if (raw.Length == 0)
         {
             return files.Length > 0
                 ? Path.Combine(files, "generated", "assemblies")
-                : Path.Combine(resources, "assemblies");
+                : runtime;
         }
 
         if (raw.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
@@ -220,14 +220,11 @@ internal static class AssemblyCompiler
         if (Path.IsPathRooted(raw))
         {
             string full = Path.GetFullPath(raw);
-            if ((files.Length > 0 && Under(full, files))
-                || Under(full, resources))
-            {
+            if ((files.Length > 0 && Under(full, files)) || Under(full, runtime))
                 return full;
-            }
 
             throw ActionErrors.Precondition(
-                $"outputPath 只能是动作 files/ 或 resources/ 下的目录：「{raw}」");
+                $"outputPath 只能是动作 files/ 下的目录：「{raw}」");
         }
 
         string normalized = raw.Replace('\\', '/').TrimStart('/');
@@ -236,19 +233,19 @@ internal static class AssemblyCompiler
         if (normalized.StartsWith("files/", StringComparison.OrdinalIgnoreCase))
         {
             if (files.Length == 0)
-                throw ActionErrors.Precondition("动作没有 files/ 目录；先用其他步骤生成一个文件，或改用 resources/");
+                throw ActionErrors.Precondition("动作没有 files/ 目录；先用其他步骤生成一个文件，或让 outputPath 留空");
 
             root = files;
             rest = normalized[6..];
         }
         else if (normalized.StartsWith("resources/", StringComparison.OrdinalIgnoreCase))
         {
-            root = resources;
-            rest = normalized[10..];
+            throw ActionErrors.Precondition(
+                "resources/ 是用户自己的目录，LTools 不往里写；outputPath 用 files/… 或留空");
         }
         else
         {
-            root = files.Length > 0 ? files : resources;
+            root = files.Length > 0 ? files : runtime;
             rest = normalized;
         }
 

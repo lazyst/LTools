@@ -114,8 +114,8 @@ captures/  pins/    采集历史 / 贴图（归宿主）
 guides/<id>/        操作指南
 速记/<分类>/*.md
 state/              values.json / run-history.jsonl / trigger-history.jsonl / action-params.json / job-state.json / worker.token / auto-trigger-last-start.txt
-resources/          images/（程序生成、可回收）+ user/（用户素材、永不删）
-cache/              screenshots/（运行期截图）、editor/（自动存盘）、record/、info-helper/、pin-copy/
+resources/          用户自己的脚本 / 程序 / 素材（启动只放 README.txt，之后不写、不建子目录、不清理）
+cache/              images/（程序产图，按天清）、screenshots/（运行期截图）、editor/（自动存盘）、record/、info-helper/、pin-copy/
 logs/               ltools-*.log、action-*.log、last-failure.log
 trash/<时间戳>/      删除的动作 / 孤儿文件（保留 30 天）
 ai/                 令牌、审计、知识包
@@ -128,16 +128,17 @@ ocr-models/         需下载的 OCR 模型
 日志：`AppLog` 异步写、单文件 20 MB 滚动 `.1/.2`、队列上限 2 万行；宿主写 `ltools-uihost-*.log`
 （两进程共用一份会互相锁死）。滚动 / 清理 / 尾巴只写在 `Core/LogFiles`。失败报告见 [runtime.md](runtime.md)。
 
-## 8. 资源四分法
+## 8. 资源三分法
 
 | 位置 | 用途 | 生命周期 |
 | --- | --- | --- |
 | `actions/<id>/files/` | 动作独占的模板图（编辑期框选 / 选图 / 粘贴）、脚本、数据 | 随动作删除/备份 |
-| `resources/images/` | 运行期生成的共享图 | 按引用回收 |
-| `resources/user/` | 用户素材 | 永不自删 |
-| `cache/screenshots/` | 「截图」步骤运行期输出 | 下次运行/启动整体清空 |
+| `resources/` | 用户自己放的脚本、程序、素材（`${__resources}`） | **归用户**：启动只建目录 + `README.txt`，其余不写、不建子目录、不清理 |
+| `cache/images/` `cache/screenshots/` | 程序生成的临时图 / 「截图」步骤运行期输出 | 按时间清 / 下次运行与启动清空 |
 
-图片在值模型里一律是 png 文件路径，没有「图片类型」。新增同类资源照这四分法放，并把引用扫进回收逻辑。
+图片在值模型里一律是 png 文件路径，没有「图片类型」。新增同类资源照这三类放：
+**LTools 产出的进 `cache/`（可清），动作独占的进 `actions/<id>/files/`（可回收，见 `OrphanFiles`），
+用户的进 `resources/`（永不碰）。**
 
 ## 9. 改造阶段（代码注释里按这些编号引用）
 

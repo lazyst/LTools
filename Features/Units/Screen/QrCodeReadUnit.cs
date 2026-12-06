@@ -15,8 +15,8 @@ namespace LTools.Features.Units.Screen;
 /// 图片路径走 <see cref="ImageLibrary.Resolve(string, string)"/> 并把
 /// <c>ctx.ResourceRoot</c> 传进去：草稿里的 <c>files/x.png</c> 先在草稿资源根找，
 /// 正式动作先在 <c>actions/&lt;id&gt;/files/</c> 找。参数名就叫 <c>image</c>，
-/// <see cref="ImageLibrary.CollectAction"/> 按 <c>ProgramWalker.LiteralText(step, "image")</c>
-/// 扫描，删动作后引用的图会被按引用回收，**不需要另改回收代码**。
+/// 动作目录里没人引用的图由 <see cref="OrphanFiles"/> 按引用回收
+/// （<c>ProgramWalker</c> 扫 <c>image</c> 参数），**不需要另改回收代码**。
 /// </para>
 /// <para>本地识别，不加在线识别兜底（上游已排除云服务）。</para>
 /// </remarks>

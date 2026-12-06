@@ -779,8 +779,12 @@ print("helper-ok", vars.flush())
 
             Check.Equal("files/子目录/a.png", ImageLibrary.ToStoredPath(Path.Combine(files, "子目录", "a.png"), files),
                 "根下子目录的引用同样写 files/…");
-            Check.Equal("a.png", ImageLibrary.ToStoredPath(Path.Combine(ImageLibrary.Dir, "a.png")),
-                "资源根之外仍按共享目录的老规则");
+            Check.Equal(Path.Combine("resources", "a.png"),
+                ImageLibrary.ToStoredPath(Path.Combine(ImageLibrary.ResourcesDir, "a.png")),
+                "用户资源目录里的图存成数据根相对路径");
+            Check.Equal("${__resources}/logo.png",
+                ActionVariables.Template(ActionVariables.Resources) + "/logo.png",
+                "内置变量模板片段");
         }
         finally
         {

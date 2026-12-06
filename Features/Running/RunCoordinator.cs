@@ -231,7 +231,7 @@ internal static class RunCoordinator
             job.Source is not (RunSource.Child or RunSource.Supervisor))
         {
             ImageLibrary.ClearCaptures();
-            ImageLibrary.CollectGarbage(DateTime.Now);
+            ImageLibrary.PruneRuntime();
         }
 
         handle ??= NewHandle(job, RunStatus.running, resident);

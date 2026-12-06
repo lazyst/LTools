@@ -42,6 +42,7 @@ public sealed class ActionEngine
             SeedVariables(program.Variables, root);
             root.Set(ActionVariables.FilesDir,
                 Value.FromText(opt.ResourceRoot ?? AppPaths.DataRoot));
+            root.Set(ActionVariables.Resources, Value.FromText(AppPaths.ResourceDir));
             ApplyInitialVariables(opt.InitialVariables, program, root, opt.Log);
             RunSteps(program.Steps, ctx);
 
@@ -515,6 +516,7 @@ public sealed class ActionEngine
         {
             var scope = new VariableScope();
             scope.Set(ActionVariables.FilesDir, Value.FromText(resourceRoot));
+            scope.Set(ActionVariables.Resources, Value.FromText(AppPaths.ResourceDir));
             foreach (var variable in def.Variables)
             {
                 string key = variable.Key?.Trim() ?? "";
@@ -665,6 +667,8 @@ public sealed class ActionEngine
         {
             string key = variable.Key?.Trim() ?? "";
             if (key.Length == 0) throw new ActionException("变量声明缺少 key");
+            if (IsBuiltIn(key))
+                throw new ActionException($"「{key}」是引擎内置变量，不能再声明");
             if (!variables.Add(key))
                 throw new ActionException($"变量「{key}」重复声明");
         }
@@ -675,11 +679,23 @@ public sealed class ActionEngine
         ValidateSteps(program.Steps);
     }
 
+    /// <summary>引擎注入的只读内置变量（不能声明、不能作为输出写入）。</summary>
+    private static bool IsBuiltIn(string? name) =>
+        string.Equals(name, ActionVariables.FilesDir, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(name, ActionVariables.Resources, StringComparison.OrdinalIgnoreCase);
+
     private void ValidateSteps(IEnumerable<Step> steps)
     {
         foreach (var step in steps)
         {
             _ = _registry.Get(step.Unit);   // 未知动作单元在这里就报，别留到运行时
+
+            // 输出写到内置变量会把资源根 / 资源目录改掉，后面所有步骤都跟着错。
+            foreach (string variable in step.Out.Values)
+            {
+                if (IsBuiltIn(variable))
+                    throw new ActionException($"「{variable}」是引擎内置变量，不能赋值");
+            }
 
             ValidateSteps(step.Body);
             ValidateSteps(step.Then);

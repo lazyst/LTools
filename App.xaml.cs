@@ -224,9 +224,8 @@ public partial class App : Application
         FloatingLibrary.Initialize(cfgPath);
         // 速记的窗口与 速记/ 的写者都在宿主（M3-1）：这里不再初始化仓库、也不建目录。
         ConfigHelper.Initialize(cfgPath);
+        // 用户资源目录：首次启动建目录并放说明；之后 LTools 不往里写、不建子目录、不清理。
         ResourceDir.Ensure();
-        // 找图模板的两个子目录：images（程序生成、可回收）/ user（用户素材、永不回收）
-        ImageLibrary.EnsureDir();
         // 旧默认热键（Ctrl+F2 / Ctrl+F3）一次性迁到 CapsLock 组合：只改仍等于旧默认的值，
         // 用户自定义过的不动。配置读坏时不写盘（原文件要留给用户恢复）。
         if (!cfg.LoadFailed && MacroSettings.NeedsLegacyDefaultMigration(cfg.Macros)
@@ -244,8 +243,8 @@ public partial class App : Application
 
         // —— 内部动作注册（动作系统）——
 
-        // 模板截图同理：删动作 / 换模板后旧 shot-*.png 没有别处回收，启动时按引用清一次。
-        ImageLibrary.CollectGarbage();
+        // 运行期产图（剪贴板读图 / MCP 试截）按时间清旧：用户资源目录不归我们管，不碰。
+        ImageLibrary.PruneRuntime();
         // 运行期截图只在上一轮运行里有意义：启动时整体清空 cache/screenshots（外部程序也不该跨重启依赖它）。
         ImageLibrary.ClearCaptures();
 

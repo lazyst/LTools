@@ -148,13 +148,13 @@ internal static class AiScreen
     }
 
     /// <summary>
-    /// 把 png 存进 <c>resources/images/</c>（没有草稿时的落点），返回绝对路径。
-    /// 重名加序号，不覆盖已有文件。
+    /// 把 png 存进运行期产图目录（<c>cache/images/</c>，没有草稿时的落点），返回绝对路径。
+    /// 重名加序号，不覆盖已有文件；这类文件按时间清理，不会写进用户的 <c>resources/</c>。
     /// </summary>
-    public static string SaveToImages(byte[] png, string fileName)
+    public static string SaveToRuntime(byte[] png, string fileName)
     {
-        ImageLibrary.EnsureDir();
-        string dir = ImageLibrary.Dir;
+        string dir = ImageLibrary.RuntimeDir;
+        Directory.CreateDirectory(dir);
 
         string stem = Path.GetFileNameWithoutExtension(fileName);
         string ext = Path.GetExtension(fileName);

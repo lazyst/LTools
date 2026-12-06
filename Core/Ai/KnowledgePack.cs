@@ -412,7 +412,7 @@ internal static class KnowledgePack
 
 草稿 `files/` 收**图片**（`.png .jpg .jpeg .bmp .gif .webp`）、**脚本**（`.py .js .ps1 .sh .bat .cmd .ahk .cs .dll …`）与**文本数据**（`.json .csv .txt .md .xml .yaml .ini .sql .html …`），单张图片 ≤ 16 MB、DLL ≤ 32 MB、其它单个文件 ≤ 4 MB、整个 ≤ 64 MB。动作草稿采纳后整目录进 `actions/<id>/files/`；子动作草稿采纳后进 `subactions/<id>/files/`。**运行时以当前作用域的 `files/` 为资源根**：`files/x.png` 与裸 `x.png` 都先在那里找，所以别写绝对路径。文件类单元要读组件素材时用保留变量 `__files` 拼绝对路径（如 `${__files}/data.json`）；公共子动作进入自己作用域后 `__files` 会切换，不会借用调用方的素材。
 
-模板图用 `ltools_screenshot` 产：传 `draftId` 写进草稿 `files/`（返回 `files/shot-….png`），`source` = `screen` / `foreground` / `region`（后者要 `x,y,w,h`）/ `window`（配 `window` 句柄，可截后台窗口）；不传 `draftId` 写 `resources/images/`。窗口图含边框 / 阴影，坐标换算用它的 `bounds`。**探索 / 做模板用 `ltools_screenshot`；动作里用 `screen.capture`**（输出 `file` 交给识字 / 找图）。`ltools_probe` 对 `file.read` / `file.list` 有护栏（8 MB / 200 条）；更大的数据写进草稿用脚本处理。
+模板图用 `ltools_screenshot` 产：传 `draftId` 写进草稿 `files/`（返回 `files/shot-….png`），`source` = `screen` / `foreground` / `region`（后者要 `x,y,w,h`）/ `window`（配 `window` 句柄，可截后台窗口）；不传 `draftId` 写运行期 `cache/images/`。窗口图含边框 / 阴影，坐标换算用它的 `bounds`。**探索 / 做模板用 `ltools_screenshot`；动作里用 `screen.capture`**（输出 `file` 交给识字 / 找图）。`ltools_probe` 对 `file.read` / `file.list` 有护栏（8 MB / 200 条）；更大的数据写进草稿用脚本处理。
 
 ### 6.1 写脚本
 

@@ -43,6 +43,11 @@ new InputSpec("timeoutMs", "最多等待", ValueKind.number, InputEditor.number,
   （保留原格式与文件名），纯文本放行照常粘贴，非图片文件拦下提示。拖入图片文件走同一条导入。
   产出一律写进该动作的 `files/`（草稿是 `staging/<id>/files`），引用写 `files/…`；
   参数已绑定 `${变量}` 时不覆盖，先提示清除引用。落点与回收见 [storage.md](storage.md) 第 4 节。
+- **内置变量**（`Core/Actions/ActionVariables.cs`）：不用声明，引擎按当前动作注入，
+  弹层「内置」组可直接插入，校验器禁止声明 / 赋值同名变量。
+  `__files` = 动作资源根（`files/`；草稿是 `staging/<id>/files`），
+  `__resources` = 用户资源目录 `resources/` 的绝对路径。
+  图片参数里「引用资源目录…」只写 `${__resources}/…`、不复制文件（复制进动作走「换图…」/ 粘贴）。
 - 多行参数（含列表默认值）用 `SyntaxEditor`：AvalonEdit 按 `Language` 高亮，框内右侧是
   清空 / 格式化 / 在文本窗口中编辑；单行参数仍是主题的 `TextBox`（自带清除 × 与占位文字）。
 - 「▾」打开可搜索弹层：变量（名字 + 类型 + 谁写进来的）、特殊值、选择文件 / 文件夹 / 图片 / 窗口 / 进程、

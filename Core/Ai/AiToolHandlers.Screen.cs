@@ -14,7 +14,7 @@ internal static partial class AiToolHandlers
     // ============ 截图 ============
 
     /// <summary>
-    /// 截一张屏幕图：落盘到草稿 <c>files/</c>（或 <c>resources/images/</c>），并把图片**本身**附在回执里。
+    /// 截一张屏幕图：落盘到草稿 <c>files/</c>（或运行期 <c>cache/images/</c>），并把图片**本身**附在回执里。
     /// </summary>
     /// <remarks>
     /// 返回 <see cref="CallToolResult"/> 而不是 JSON 文本，是为了带一个 <c>image</c> 内容块：
@@ -80,7 +80,7 @@ internal static partial class AiToolHandlers
         }
         else
         {
-            fullPath = AiScreen.SaveToImages(full, fileName);
+            fullPath = AiScreen.SaveToRuntime(full, fileName);
             stored = ImageLibrary.ToStoredPath(fullPath);
         }
 

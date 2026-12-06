@@ -32,8 +32,8 @@
 - 写入口 `ActionStore.WriteIfChanged`：读到旧内容 → 相同直接返回 → 不同先 `CaptureBeforeChange` 再写。
 - 自动快照只在 `ActionHistory`：`history/<yyyyMMdd-HHmmss-fff>-<内容哈希8>.json`，时间排序、哈希去重、
   只存 `action.json`（不复制 `files/`），保留 10 份；失败只记 warn，不挡保存。
-- 删除走 `ActionRemoval`，顺序固定：内存清单 → 快捷键绑定 + 面板槽位 → 动作目录 →
-  宏 / 模板图 / 悬浮项 / 触发引用回收。
+- 删除走 `ActionRemoval`，顺序固定：内存清单 → 快捷键绑定 + 面板槽位 → 动作目录（含 `files/`）→
+  宏 / 悬浮项 / 触发引用回收。
 - 启动时 `ActionRemoval.RepairReferences` 按磁盘动作目录清悬空引用（在动作库 / 面板加载之前跑）。
 - 复制走 `ActionDuplicator`：新 Id + 命名 `CopyNaming` + `CopyFilesFrom`（内容相同走硬链接）。
 - 写目标文件前先删旧名字：硬链接会连带改掉另一个动作的模板图。
@@ -44,25 +44,29 @@
 | --- | --- | --- |
 | `actions/<id>/files/` | 动作独占的模板图（编辑期框选 / 选图 / 粘贴的都在这里）、脚本、数据、生成 DLL | 随动作删除 / 备份 |
 | `subactions/<id>/files/` | 公共子动作独占的素材（完整组件） | 随子动作删除 / 完整备份 |
-| `resources/images/` | 运行期生成的共享模板图 | `ImageLibrary.CollectGarbage` |
-| `resources/user/` | 用户素材 | 永不自删 |
+| `resources/` | 用户自己放的脚本 / 程序 / 素材（`${__resources}` 指向这里） | **归用户**：启动时只建目录并放一份 `README.txt`，除此之外不写、不建子目录、不清理；可勾选进备份 |
+| `cache/images/` | 程序生成的临时图（剪贴板读图、MCP 试截、无资源根兜底） | 按写入时间保留 7 天（启动 / 空闲开跑时清），不进备份 |
 | `cache/screenshots/` | 「截图」步骤运行期输出 | 下次运行 / 启动清空 |
 | `cache/record/<会话>/` | 一次录屏的分片、两路 WAV、收尾中间产物 | 录完 / 取消即删；崩溃残片启动时恢复进采集历史；过期（24h）会话开录前清掉 |
 | `cache/render/` | 裁剪 / 转格式 / 合并的临时产物 | 导出完成后由调用方搬走；不参与录制恢复，开录也不清 |
 | `cache/clipboard/` | 「复制图片文件到剪贴板」的临时文件（没勾自动保存时） | 每次写入前清理 24 小时前 / 超过 200 份的旧文件 |
 | `browser/` | 扩展副本 / Native Host manifest / 发现文件 / 网页临时产物 | 可整体删除，安装器 / 扩展重连时重建；不进备份 |
 
-- 运行时资源根：正式运行传 `ActionStore.ResourceRootFor(id)`（= 该动作 `files/`，没有就退回
-  `resources/`）；草稿传 `staging/<id>/files`；公共子动作进入自己的 `subactions/<id>/files/`
-  并在返回时恢复调用方。图片可写 `files/x.png` 或裸文件名，文件类单元可用保留变量 `__files` 拼绝对路径。
+- 运行时资源根：正式运行传 `ActionStore.ResourceRootFor(id)`（= 该动作 `files/`）；草稿传
+  `staging/<id>/files`；公共子动作进入自己的 `subactions/<id>/files/` 并在返回时恢复调用方。
+  图片可写 `files/x.png` 或裸文件名，文件类单元可用内置变量 `__files` 拼绝对路径。
 - **编辑期产图落动作内**：框选 / 选图 / 粘贴（含 Win+V）都写进该动作的 `files/`，引用写
   `files/…`，由 `ImageLibrary.SaveActionImage` / `ImportActionImage` 落盘。编辑器用
   `ActionStore.EditorResourceRootFor(id)`（`files/` 还没建也给路径，第一次写图时创建），
-  运行期仍走 `ResourceRootFor`（没有 `files/` 时返回 null，退回 `resources/` 的老语义）。
+  运行期仍走 `ResourceRootFor`（没有 `files/` 时为 null）：常规运行（面板 / 热键 / 托盘 /
+  触发 / 值守）的 job 不必自带资源根，执行前由 `RunJob.ResolveResourceRoot` 按动作 Id 统一补。
   新建动作在打开编辑器时就分配 Id，所以第一张图也进得了动作目录；「不保存」关闭会删掉本次新建的
   `files/`，崩溃残留由 `ActionStore.SweepEmptyActionDirs` 移进 `trash/`。
-- 引用从动作体（`ActionDto.Program`）与全局子动作里扫（`ProgramWalker`）；
-  新增「会引用文件」的参数时，要在 `ImageLibrary` 里按参数名接上（键鼠回放数据内联在步骤里，不参与回收）。
+- **用户资源目录只读**：`resources/` 里的一切归用户；启动时只建目录并放一份 `README.txt`，
+  除此之外不建子目录、不写文件、不清理。步骤里用内置变量 `${__resources}` 拼绝对路径；
+  编辑器「引用资源目录…」只写模板、不复制。想跨动作共用素材就放这里，想跟随动作走就用 `files/`。
+- 引用从动作体（`ActionDto.Program`，含动作内子动作）里扫（`ProgramWalker`）；
+  新增「会引用文件」的参数时，要在 `OrphanFiles` 里按参数名接上（键鼠回放数据内联在步骤里，不参与回收）。
 - 动作目录里的孤儿图由 `OrphanFiles.Collect` 移进 `trash/<时间戳>/orphans/<id>/`（只搬不删）；
   出现 `${变量}` / `{"var":…}` 动态引用的动作整个跳过。
 - `trash/` 保留 30 天（`ActionStore.PruneTrash`）。

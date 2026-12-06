@@ -32,8 +32,8 @@ namespace LTools.Core.Storage;
 /// </para>
 /// <para>
 /// 运行期资源根：动作里的图片可以写 <c>files/x.png</c> 或裸文件名，先在这个动作的
-/// <c>files/</c> 下找（<see cref="ResourceRootFor"/>），再看 <c>resources/images</c> 与
-/// <c>resources/user</c>。所以采纳草稿不需要改写图片路径，搬目录即可。
+/// <c>files/</c> 下找（<see cref="ResourceRootFor"/>），再看用户资源目录 <c>resources/</c>
+/// 与数据根。所以采纳草稿不需要改写图片路径，搬目录即可。
 /// </para>
 /// </remarks>
 internal static class ActionStore
@@ -82,8 +82,8 @@ internal static class ActionStore
     /// <summary>当前动作的额外资源根（<c>files/</c> 存在时返回绝对路径，否则 null）。</summary>
     /// <remarks>
     /// 正式运行与编辑器都经由此处传入 <c>ResourceRoot</c>；草稿试运行由调用方另行指定。
-    /// 运行期的 <c>null</c> 是「本动作没有 <c>files/</c>，退回 <c>resources/</c>」的语义，
-    /// 脚本单元的 <c>outputPath</c> 默认值也按它退让；编辑器不要用这个，用
+    /// 运行期的 <c>null</c> 是「本动作没有 <c>files/</c>」的语义：图片按用户资源目录
+    /// <c>resources/</c> 与数据根解析，脚本单元的输出落到 <c>cache/assemblies</c>；编辑器不要用这个，用
     /// <see cref="EditorResourceRootFor"/>。
     /// </remarks>
     public static string? ResourceRootFor(string? actionId)
@@ -100,7 +100,7 @@ internal static class ActionStore
     /// </summary>
     /// <remarks>
     /// 新建动作也会先分配 Id（见 <c>ActionEditor.Show</c>），所以编辑期产图从一开始就落在
-    /// 这个动作自己的 <c>files/</c> 里，不再写共享的 <c>resources/images</c>。
+    /// 这个动作自己的 <c>files/</c> 里，不再写运行期目录。
     /// 运行期别用这个：那边的 null 语义见 <see cref="ResourceRootFor"/>。
     /// </remarks>
     public static string? EditorResourceRootFor(string? actionId)
