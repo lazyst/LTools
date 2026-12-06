@@ -361,7 +361,7 @@ public partial class CaptureViewerWindow : Window
     {
         if (_image == null) return;
 
-        if (!NativeClipboard.SetImage(_image))
+        if (!CaptureSave.CopyImage(_image, ""))
             ToastService.Show("复制失败（剪贴板被占用）", "查看大图", 0, ToastKind.error);
     }
 

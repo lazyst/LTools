@@ -583,7 +583,18 @@ internal static class FeatureCatalog
 
         if (!captured) return;                  // 普通取消：静默，不弹提示
 
-        if (image != null) NativeClipboard.SetImage(image);
+        if (image == null) return;
+
+        // 直接截图（整屏 / 前台窗口 / 固定区域）也要吃「截图输出」的保存与复制设置：
+        // 勾了「执行完自动保存」就顺手存一份，勾了「图片文件也放剪贴板」就图片 + 文件一起进剪贴板。
+        var names = ExportNameContext.Of(ForegroundAppCache.Current?.ExeName, ForegroundAppCache.Current?.Title);
+        string scenario = source switch
+        {
+            "screen" => ExportSettings.ScenarioCurrentMonitor,
+            "window" => ExportSettings.ScenarioFocusedWindow,
+            _ => ExportSettings.ScenarioCopy,
+        };
+        CaptureSave.CopyImage(image, scenario, names);
     }
 
     private static BitmapSource? CaptureForeground()

@@ -267,9 +267,11 @@ internal static class CaptureSave
     /// 复制截图到剪贴板：顺带处理「执行完自动保存」与「把图片文件也复制到剪贴板」。
     /// </summary>
     /// <remarks>
-    /// 两件事共用**同一份**导出文件（照上游）：先按自动保存的文件名模板写一份，
-    /// 只有 <c>copy_image_file_to_clipboard</c> 打开时才把它的 CF_HDROP 一起放进去。
-    /// 写文件失败不影响图片本身进剪贴板。
+    /// <para>
+    /// 勾了「执行完自动保存」：先按自动保存模板写一份，复制文件时把它一起放进剪贴板（同一份文件，照上游）。
+    /// 没勾自动保存、只勾「把图片文件复制到剪贴板」：写一份 <see cref="ScreenshotClipboardCache"/> 临时文件，
+    /// 不污染图片目录。写文件失败不影响图片本身进剪贴板。
+    /// </para>
     /// <para>
     /// <paramref name="capture"/> 非空时再附带**外观 / 落位**两份自定义格式（照上游
     /// <c>screenshotclipboardappearance</c> / <c>screenshotclipboardplacement</c>）：
@@ -282,13 +284,22 @@ internal static class CaptureSave
     {
         image = HiDpiImageScaling.Apply(image, region);
 
+        bool autoSave = ExportSettings.ShouldAutoSave(scenario);
         string? file = null;
-        if (ExportSettings.CopyImageFile || ExportSettings.ShouldAutoSave(scenario))
+        if (autoSave)
         {
             try { file = WriteExport(image, ExportSettings.AutoNameFormat, names); }
             catch (Exception ex)
             {
                 AppLog.Warn("CapturePro.CopyImage", "导出文件失败：" + ex.Message);
+            }
+        }
+        else if (ExportSettings.CopyImageFile)
+        {
+            try { file = WriteClipboardTemp(image, names); }
+            catch (Exception ex)
+            {
+                AppLog.Warn("CapturePro.CopyImage", "剪贴板临时文件失败：" + ex.Message);
             }
         }
 
@@ -309,6 +320,21 @@ internal static class CaptureSave
             CrashLog.Write("CapturePro.CopyImage", ex);
             return false;
         }
+    }
+
+    /// <summary>「复制图片文件」没勾自动保存时的临时文件目录（冒烟 / 设置页提示用）。</summary>
+    public static string ClipboardTempDirectory => ScreenshotClipboardCache.Root;
+
+    /// <summary>按「截图输出」的格式写一份剪贴板临时文件，返回路径；逾期的旧文件由缓存自己清。</summary>
+    private static string WriteClipboardTemp(BitmapSource image, ExportNameContext names)
+    {
+        var format = ExportSettings.CurrentFormat;
+        string stem = ExportNames.FileStem(ExportSettings.AutoNameFormat, DateTime.Now, names);
+        string file = ScreenshotClipboardCache.NextPath(ExportNames.Compose(stem, Extension(format)));
+
+        using var stream = File.Create(file);
+        Encode(stream, image, format, ExportSettings.Quality, 100);
+        return file;
     }
 
     /// <summary>按「截图输出」写一份文件（格式 / 质量 / 压缩 / 目录 / 模板），返回绝对路径。</summary>

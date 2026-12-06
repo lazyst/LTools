@@ -238,7 +238,7 @@ public partial class CaptureHistoryWindow
             return;
         }
 
-        if (!NativeClipboard.SetImage(image))
+        if (!CaptureSave.CopyImage(image, ""))
             ToastService.Show("复制失败（剪贴板被占用）", "采集历史", 0, ToastKind.error);
     }
 

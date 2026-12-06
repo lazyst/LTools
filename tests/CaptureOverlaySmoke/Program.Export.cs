@@ -161,7 +161,7 @@ internal static partial class Program
         int beforeFiles = Files().Length;
         bool copiedWithFile = (bool)CallStatic(saveType, "CopyImage", image, "copy_screenshot", names, null)!;
         Check(copiedWithFile, "带文件复制成功");
-        Check(Files().Length == beforeFiles + 1, "开「复制图片文件」时真的多写一份");
+        Check(Files().Length == beforeFiles, "没勾自动保存时不写图片目录（临时文件走缓存）");
 
         var drop = new List<string>();
         for (int attempt = 0; attempt < 12 && drop.Count == 0; attempt++)
@@ -171,8 +171,27 @@ internal static partial class Program
             if (drop.Count == 0) Thread.Sleep(40);
         }
         Check(drop.Count == 1 && File.Exists(drop[0]), "剪贴板里带着那个文件（CF_HDROP）");
-        Check(drop.Count == 1 && drop[0].StartsWith(dir, StringComparison.OrdinalIgnoreCase),
-            "带的是配置目录里刚写的那一份：" + (drop.Count > 0 ? Path.GetFileName(drop[0]) : "（没读到）"));
+        string tempRoot = (string)saveType.GetProperty("ClipboardTempDirectory")!.GetValue(null)!;
+        Check(drop.Count == 1 && drop[0].StartsWith(tempRoot, StringComparison.OrdinalIgnoreCase),
+            "没勾自动保存时带的是缓存里的临时文件：" + (drop.Count > 0 ? Path.GetFileName(drop[0]) : "（没读到）"));
+        string? tempFile = drop.Count == 1 ? drop[0] : null;
+
+        // 自动保存 + 复制文件：两者共用同一份，落在图片目录
+        Apply("png", copyFile: true, autoScenarios: new[] { "copy_screenshot" });
+        int beforeShared = Files().Length;
+        bool sharedCopied = (bool)CallStatic(saveType, "CopyImage", image, "copy_screenshot", names, null)!;
+        Check(sharedCopied, "自动保存 + 复制文件成功");
+        Check(Files().Length == beforeShared + 1, "自动保存 + 复制文件只写一份");
+
+        var sharedDrop = new List<string>();
+        for (int attempt = 0; attempt < 12 && sharedDrop.Count == 0; attempt++)
+        {
+            try { sharedDrop = Clipboard.GetFileDropList().Cast<string>().ToList(); }
+            catch { /* 剪贴板被占，过一会儿再试 */ }
+            if (sharedDrop.Count == 0) Thread.Sleep(40);
+        }
+        Check(sharedDrop.Count == 1 && sharedDrop[0].StartsWith(dir, StringComparison.OrdinalIgnoreCase),
+            "自动保存时带的是图片目录里那份：" + (sharedDrop.Count > 0 ? Path.GetFileName(sharedDrop[0]) : "（没读到）"));
 
         // ---------- 6) 快速保存 ----------
         Apply("png", auto: "Q_{YYYY}");
@@ -230,6 +249,7 @@ internal static partial class Program
         string restored = (string)settingsType.GetField("Format")!.GetValue(null)!;
         Check(restored.Length > 0, "设置已还原（格式 = " + restored + "）");
 
+        try { if (tempFile != null) File.Delete(tempFile); } catch { /* 剪贴板还引用着就留给缓存清 */ }
         Directory.Delete(dir, recursive: true);
     }
 

@@ -117,6 +117,20 @@
 - 表格页是唯一一套可编辑表格（`CaptureTableGrid`）：单击进编辑、Tab 折行、合并 / 拆分 / 撤销 / 右键菜单。
 - 翻译 / 排版 / 标点是结果窗内的工具条，模型与语言设置在截图 Pro 设置里。
 
+## 6b. 复制与「图片文件也放剪贴板」
+
+设置项 `ExportSettings.CopyImageFile`（磁盘键 `copyImageFileToClipboard`，默认关），设置页在
+「截图输出 → 保存行为 → 复制截图时把图片文件也放进剪贴板」。
+
+- 效果：复制时剪贴板里同时有图片（PNG / CF_DIB）和文件（CF_HDROP）。资源管理器 / 聊天软件粘贴出文件，
+  图库软件仍读到像素。
+- 勾了「执行完自动保存」：写一份到「图片」目录，与自动保存共用**同一份**文件（照 Snow Shot）。
+- 只勾复制文件：写一份到 `cache/clipboard/`（24 小时 / 最多 200 份，写入前顺手清理），不污染图片文件夹。
+- 覆盖入口：截图覆盖层复制、长截图复制、贴图复制、直接截屏、内置「截屏」的整屏 / 前台窗口 / 固定区域、
+  图片编辑器复制、拼图复制、采集历史与查看大图的「复制图片」。写文件失败不影响图片本身进剪贴板。
+- PNG / DIB / 文件 / 截图外观与落位元数据必须在**同一次**剪贴板会话里写完
+  （`NativeClipboard.SetImageAndFilesWith`），别拆成两次 `SetClipboardData`。
+
 ## 7. 采集历史
 
 `Features/CapturePro/CaptureCatalog` → `captures/`：

@@ -34,6 +34,8 @@
   之后都要重设元素尺寸（`ResizeCanvasToViewport`）。
 - 标注构造只走 `MarkFactory`（与覆盖层同一份）。
 - 文字就地编辑；裁剪在 `.Crop.cs`；导出在 `.Export.cs`。
+- 「复制」与截图覆盖层同一个入口（`CaptureSave.CopyImage`）：勾了「图片文件也放进剪贴板」时，
+  图片和一份临时文件一起进剪贴板（`docs/capture.md` 6b）。
 - 「识别」把整张底图（不带标注）交给统一结果窗；「自动打码」复用覆盖层的 `AutoFilter*`，
   识别范围是整张图，落普通 `Mark.Filter`。
 - 参数条 `WrapPanel` 换行；摆位时 `Toolbar.FitWidth(width)`。
@@ -43,6 +45,7 @@
 `Views/CapturePro/ImageCollageWindow` + `CollageCanvas` / `CollagePdfTemplateCanvas`，代码在 `Features/CapturePro/Collage/`。
 
 - 多张图按模板排布；背景色走 `ColorText` 的薄壳；可导出 PNG 或 PDF（模板画布负责分页）。
+- 「复制」也吃「图片文件也放进剪贴板」：勾上时图片 + 临时文件一起进剪贴板（`docs/capture.md` 6b）。
 - 「看原图」复用 `CaptureOriginalPreviewWindow`（与识别结果窗同一个窗口，改它要两边都成立）。
 
 ## 3. 切图与长截图

@@ -41,14 +41,15 @@ public partial class ImageEditWindow
     {
         if (RenderImage() is not { } image) return;
 
-        if (!NativeClipboard.SetImage(image))
+        // 和截图覆盖层同一个入口：勾了「把图片文件也复制到剪贴板」时，图片和文件一起进剪贴板。
+        if (!CaptureSave.CopyImage(image, ""))
         {
             Notice("复制失败：剪贴板被占用");
             return;
         }
 
         _doc.MarkSaved();
-        Notice("已复制到剪贴板");
+        Notice(ExportSettings.CopyImageFile ? "已复制图片和文件到剪贴板" : "已复制到剪贴板");
         UpdateChrome();
     }
 

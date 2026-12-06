@@ -27,8 +27,7 @@ internal static partial class Program
         var asm = typeof(CaptureOverlayWindow).Assembly;
         var clipboard = asm.GetType("LTools.Native.NativeClipboard")!;
         var saveType = asm.GetType("LTools.Features.CapturePro.CaptureSave")!;
-        var settingsType = asm.GetType("LTools.Features.CapturePro.ExportSettings")!;
-        var fileType = asm.GetType("LTools.Config.ExportFile")!;
+        var settingsType = asm.GetType("LTools.Features.CapturePro.ExportSettings")!;        var fileType = asm.GetType("LTools.Config.ExportFile")!;
         var contextType = asm.GetType("LTools.Features.CapturePro.ExportNameContext")!;
         var appearanceType = asm.GetType("LTools.Features.CapturePro.PinAppearance")!;
         var captureType = asm.GetType("LTools.Features.CapturePro.ClipboardCapture")!;
@@ -67,11 +66,15 @@ internal static partial class Program
         if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
         Directory.CreateDirectory(dir);
 
+        string tempDir = saveType.GetProperty("ClipboardTempDirectory")!.GetValue(null) as string ?? "";
+        Directory.CreateDirectory(tempDir);
+        var tempBefore = new HashSet<string>(Directory.GetFiles(tempDir), StringComparer.OrdinalIgnoreCase);
+
         var backup = Activator.CreateInstance(fileType)!;
         settingsType.GetMethod("Capture")!.Invoke(null, new[] { backup });
         var snapshot = clipCapture.Invoke(null, null);
 
-        void Apply(bool copyFile)
+        void Apply(bool copyFile, bool autoSave = false)
         {
             var file = Activator.CreateInstance(fileType)!;
             void Set(string name, object value) => fileType.GetProperty(name)!.SetValue(file, value);
@@ -84,7 +87,8 @@ internal static partial class Program
             Set("SaveAsDialog", "builtin");
             Set("ShowSaveResult", false);
             Set("CopyImageFileToClipboard", copyFile);
-            fileType.GetProperty("AutoSaveAfterExecutionActions")!.SetValue(file, new List<string>());
+            fileType.GetProperty("AutoSaveAfterExecutionActions")!.SetValue(file,
+                autoSave ? new List<string> { "copy_screenshot" } : new List<string>());
             settingsType.GetMethod("Apply")!.Invoke(null, new[] { file });
         }
 
@@ -207,7 +211,7 @@ internal static partial class Program
                 Check(OpenWindow() == null, "贴图关掉了");
             }
 
-            // ---------- 3) 带文件的复制：文件签名认得出来 ----------
+            // ---------- 3) 带文件的复制（没勾自动保存）：文件只进缓存目录 ----------
             closeAll.Invoke(null, null);
             Apply(copyFile: true);
             int before = Directory.GetFiles(dir).Length;
@@ -215,16 +219,19 @@ internal static partial class Program
                 new object?[] { image, "copy_screenshot", names, Capture(windowRect, 12), null })!;
             Check(copied, "带文件复制成功");
 
-            string[] files = Directory.GetFiles(dir).OrderBy(f => f).ToArray();
-            Check(files.Length == before + 1, $"复制时写出一份文件（{files.Length - before}）");
+            Check(Directory.GetFiles(dir).Length == before,
+                $"没勾自动保存时不写图片目录（多 {Directory.GetFiles(dir).Length - before} 份）");
 
             var pathArgs = new object[] { null, false };
             bool gotFiles = (bool)tryFileList.Invoke(null, pathArgs)!;
             var paths = (gotFiles ? pathArgs[0] as IEnumerable : null)?.Cast<string>().ToList() ?? new List<string>();
             Check(paths.Count == 1, $"剪贴板里同时有那份文件（{paths.Count}）");
 
-            string file = paths.FirstOrDefault() ?? files.LastOrDefault() ?? "";
+            string file = paths.FirstOrDefault() ?? "";
             Check(File.Exists(file), "文件真的在磁盘上：" + Path.GetFileName(file));
+            Check(string.Equals(Path.GetFullPath(Path.GetDirectoryName(file)!),
+                    Path.GetFullPath(tempDir), StringComparison.OrdinalIgnoreCase),
+                $"文件落在缓存目录（实际 {Path.GetDirectoryName(file)}）");
 
             meta = readMeta.Invoke(null, null)!;
             Check(appearanceFor.Invoke(meta, new object[] { image.PixelWidth, image.PixelHeight, file }) != null,
@@ -239,6 +246,17 @@ internal static partial class Program
                 "文件被改过 → 外观作废");
             Check(placementFor.Invoke(meta, new object[] { image.PixelWidth, image.PixelHeight, file }) == null,
                 "文件被改过 → 落位作废");
+
+            // ---------- 3b) 只勾自动保存：写图片目录，剪贴板里没有文件 ----------
+            Apply(copyFile: false, autoSave: true);
+            int autoBefore = Directory.GetFiles(dir).Length;
+            copyImage.Invoke(null, new object?[] { image, "copy_screenshot", names, Capture(windowRect, 12), null });
+            Check(Directory.GetFiles(dir).Length == autoBefore + 1,
+                $"勾了自动保存 → 写一份到图片目录（{Directory.GetFiles(dir).Length - autoBefore}）");
+
+            pathArgs = new object[] { null, false };
+            gotFiles = (bool)tryFileList.Invoke(null, pathArgs)!;
+            Check(!gotFiles, "没勾复制文件 → 剪贴板里没有文件列表");
 
             // ---------- 4) 带文件时贴剪贴板：文件那条路也按原位置贴回 ----------
             Apply(copyFile: true);
@@ -279,6 +297,18 @@ internal static partial class Program
             closeAll.Invoke(null, null);
             clearStore.Invoke(null, null);
             if (snapshot != null) clipRestore.Invoke(null, new object[] { snapshot });
+
+            // 先还原剪贴板，再删本次写出的临时文件，免得删掉剪贴板还引用着的那份。
+            try
+            {
+                foreach (string path in Directory.GetFiles(tempDir))
+                {
+                    if (tempBefore.Contains(path)) continue;
+                    try { File.Delete(path); } catch { /* 被占用就留给缓存自己清 */ }
+                }
+            }
+            catch { /* 目录不存在等，不影响冒烟结果 */ }
+
             settingsType.GetMethod("Apply")!.Invoke(null, new[] { backup });
         }
     }

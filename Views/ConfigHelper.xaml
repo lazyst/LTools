@@ -2522,7 +2522,7 @@
                                           Margin="0,12,0,0" Checked="ExportCopyFileBox_Changed"
                                           Unchecked="ExportCopyFileBox_Changed"/>
                                 <TextBlock Style="{StaticResource HintLabel}" Margin="22,4,0,0" TextWrapping="Wrap"
-                                           Text="资源管理器与聊天软件粘贴出一个文件，图库软件仍读到图片本身。"/>
+                                           Text="资源管理器与聊天软件粘贴出一个文件，图库软件仍读到图片本身。截图、长截图、贴图、图片编辑器、拼图、采集历史与内置截屏都遵循这一项；没勾「执行完自动保存」时文件落在缓存目录，保留一天。"/>
                             </StackPanel>
                         </Border>
 
