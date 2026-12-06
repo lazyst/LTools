@@ -130,9 +130,15 @@ public partial class TextViewWindow : Window
         // 读写模式才给按钮；只读模式只有「关闭」（标题栏关闭按钮与 Esc 也行）。
         Body.IsReadOnly = !editable;
         ApplyModeChrome(editable);
+        InitializeMarkdownEditing();
+        InitializeFind();
 
         SetContent(text);
-        Body.TextChanged += (_, _) => UpdateStats();
+        Body.TextChanged += (_, _) =>
+        {
+            UpdateStats();
+            if (!_suppressFindRefresh && FindVisible && !_findInPreview) RefreshFindAfterChange();
+        };
 
         Loaded += (_, _) =>
         {
@@ -182,6 +188,7 @@ public partial class TextViewWindow : Window
         Body.ScrollToHome();
         UpdateStats();
         RenderMarkdown();
+        RefreshFindAfterChange();
     }
 
     /// <summary>把一段内容接在末尾（只读模式的「追加」）。</summary>
@@ -196,6 +203,7 @@ public partial class TextViewWindow : Window
         Body.ScrollToEnd();
         UpdateStats();
         RenderMarkdown();
+        RefreshFindAfterChange();
     }
 
     /// <summary>把源码渲染成只读文档；Markdown 模式下内容 / 追加 / 切回预览时调用。</summary>
@@ -213,6 +221,8 @@ public partial class TextViewWindow : Window
         MarkdownView.Visibility = preview ? Visibility.Visible : Visibility.Collapsed;
         WrapCheck.Visibility = preview ? Visibility.Collapsed : Visibility.Visible;
         if (preview) RenderMarkdown();
+        UpdateMarkdownVisibility();
+        RefreshFindAfterChange();
     }
 
     private void SelectFormatInPicker()
@@ -295,14 +305,79 @@ public partial class TextViewWindow : Window
 
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
+        bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+        bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+
         if (e.Key == Key.Escape)
         {
-            e.Handled = true;
-            CloseWithResult(false);
+            if (FindVisible) { e.Handled = true; CloseFind(); }
+            else { e.Handled = true; CloseWithResult(false); }
             return;
         }
 
-        if (e.Key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Control) != 0 && _editable)
+        if (ctrl && e.Key == Key.F)
+        {
+            e.Handled = true;
+            if (FindVisible) { FindBox.Focus(); FindBox.SelectAll(); }
+            else OpenFind(replace: false, useSelection: true);
+            return;
+        }
+
+        if (ctrl && e.Key == Key.H)
+        {
+            e.Handled = true;
+            if (!_editable) { if (!FindVisible) OpenFind(replace: false, useSelection: true); }
+            else if (FindVisible)
+            {
+                if (_findInPreview)
+                {
+                    PreviewCheck.IsChecked = false;
+                    ApplyView();
+                    _findInPreview = false;
+                }
+                ShowReplaceRow(true);
+            }
+            else OpenFind(replace: true, useSelection: true);
+            return;
+        }
+
+        if (ctrl && e.Key == Key.G)
+        {
+            e.Handled = true;
+            GoToLine();
+            return;
+        }
+
+        if (e.Key == Key.F3)
+        {
+            e.Handled = true;
+            if (FindVisible) StepFind(shift ? -1 : 1);
+            else OpenFind(replace: false, useSelection: true);
+            return;
+        }
+
+        if (ctrl && e.Key is Key.OemPlus or Key.Add)
+        {
+            ZoomBy(1);
+            e.Handled = true;
+            return;
+        }
+
+        if (ctrl && e.Key is Key.OemMinus or Key.Subtract)
+        {
+            ZoomBy(-1);
+            e.Handled = true;
+            return;
+        }
+
+        if (ctrl && e.Key is Key.D0 or Key.NumPad0)
+        {
+            ResetZoom();
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Key == Key.Enter && ctrl && _editable)
         {
             e.Handled = true;
             CloseWithResult(true);
@@ -361,6 +436,7 @@ public partial class TextViewWindow : Window
         CancelBtn.Visibility = editable ? Visibility.Visible : Visibility.Collapsed;
         CloseBtn.Visibility = editable ? Visibility.Collapsed : Visibility.Visible;
         ResetBtn.Visibility = editable ? Visibility.Visible : Visibility.Collapsed;
+        UpdateMarkdownVisibility();
     }
 
     private void WrapCheck_Changed(object sender, RoutedEventArgs e)

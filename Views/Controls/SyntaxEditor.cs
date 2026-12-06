@@ -277,6 +277,9 @@ public sealed class SyntaxEditor : UserControl
 
     public bool EditorHasFocus => _editor.IsKeyboardFocusWithin;
 
+    /// <summary>底层的 AvalonEdit 编辑器（只给同一程序集里的宿主做查找 / 缩放 / 自动配对等增强）。</summary>
+    internal TextEditor Editor => _editor;
+
     public void FocusEditor() => _editor.Focus();
 
     public void SelectAll() => _editor.SelectAll();

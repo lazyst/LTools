@@ -153,53 +153,9 @@
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
 
-                    <!-- 一行紧凑工具栏：按钮 Focusable=False，点它不抢编辑器的选区 / 光标。 -->
-                    <StackPanel x:Name="MarkdownToolbar" Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,6">
-                        <Button x:Name="MdToolBold" Style="{StaticResource BtnGhost}" Content="B" FontWeight="Bold"
-                                Focusable="False" Padding="6,1" MinHeight="0" Margin="0,0,2,0"
-                                FontSize="{StaticResource FontSizeHint}" Click="MarkdownToolbar_Click"
-                                ToolTip="加粗（Ctrl+B）"/>
-                        <Button x:Name="MdToolItalic" Style="{StaticResource BtnGhost}" Content="I" FontStyle="Italic"
-                                Focusable="False" Padding="6,1" MinHeight="0" Margin="0,0,2,0"
-                                FontSize="{StaticResource FontSizeHint}" Click="MarkdownToolbar_Click"
-                                ToolTip="斜体（Ctrl+I）"/>
-                        <Button x:Name="MdToolCode" Style="{StaticResource BtnGhost}" Content="&lt;/&gt;"
-                                Focusable="False" Padding="6,1" MinHeight="0" Margin="0,0,2,0"
-                                FontSize="{StaticResource FontSizeHint}" Click="MarkdownToolbar_Click"
-                                ToolTip="行内代码（Ctrl+E）"/>
-                        <Button x:Name="MdToolH1" Style="{StaticResource BtnGhost}" Content="H1"
-                                Focusable="False" Padding="6,1" MinHeight="0" Margin="0,0,2,0"
-                                FontSize="{StaticResource FontSizeHint}" Click="MarkdownToolbar_Click"
-                                ToolTip="一级标题"/>
-                        <Button x:Name="MdToolH2" Style="{StaticResource BtnGhost}" Content="H2"
-                                Focusable="False" Padding="6,1" MinHeight="0" Margin="0,0,2,0"
-                                FontSize="{StaticResource FontSizeHint}" Click="MarkdownToolbar_Click"
-                                ToolTip="二级标题"/>
-                        <Button x:Name="MdToolBullet" Style="{StaticResource BtnGhost}" Content="•"
-                                Focusable="False" Padding="6,1" MinHeight="0" Margin="0,0,2,0"
-                                FontSize="{StaticResource FontSizeHint}" Click="MarkdownToolbar_Click"
-                                ToolTip="无序列表"/>
-                        <Button x:Name="MdToolOrdered" Style="{StaticResource BtnGhost}" Content="1."
-                                Focusable="False" Padding="6,1" MinHeight="0" Margin="0,0,2,0"
-                                FontSize="{StaticResource FontSizeHint}" Click="MarkdownToolbar_Click"
-                                ToolTip="有序列表"/>
-                        <Button x:Name="MdToolTask" Style="{StaticResource BtnGhost}" Content="☐"
-                                Focusable="False" Padding="6,1" MinHeight="0" Margin="0,0,2,0"
-                                FontSize="{StaticResource FontSizeHint}" Click="MarkdownToolbar_Click"
-                                ToolTip="待办"/>
-                        <Button x:Name="MdToolQuote" Style="{StaticResource BtnGhost}" Content="❝"
-                                Focusable="False" Padding="6,1" MinHeight="0" Margin="0,0,2,0"
-                                FontSize="{StaticResource FontSizeHint}" Click="MarkdownToolbar_Click"
-                                ToolTip="引用"/>
-                        <Button x:Name="MdToolLink" Style="{StaticResource BtnGhost}" Content="链接"
-                                Focusable="False" Padding="6,1" MinHeight="0" Margin="0,0,2,0"
-                                FontSize="{StaticResource FontSizeHint}" Click="MarkdownToolbar_Click"
-                                ToolTip="链接（Ctrl+K）"/>
-                        <Button x:Name="MdToolTable" Style="{StaticResource BtnGhost}" Content="表格"
-                                Focusable="False" Padding="6,1" MinHeight="0"
-                                FontSize="{StaticResource FontSizeHint}" Click="MarkdownToolbar_Click"
-                                ToolTip="插入表格"/>
-                    </StackPanel>
+                    <!-- 一行紧凑工具栏：按钮表与文本窗口共用（见 Controls/MarkdownToolbar），
+                         构造函数里填进来；按钮 Focusable=False，点它不抢编辑器的选区 / 光标。 -->
+                    <StackPanel x:Name="MarkdownToolbar" Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,6"/>
 
                     <Grid Grid.Row="1">
                         <!-- 正文是 Markdown 源码：TextBox 不能局部着色，换 AvalonEdit（逐 token 高亮 + 虚拟化）。 -->

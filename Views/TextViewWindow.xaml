@@ -30,18 +30,98 @@
         <!-- 正文：只读模式不可编辑（仍可选中复制），读写模式可编辑。
              底色也跟着变：只读偏灰（不像输入框），可编辑纯白。
              正文用 SyntaxEditor（AvalonEdit）：按内容格式高亮 + 行号；纯文本不着色。
-             Markdown 格式可把同一份源码渲染成只读文档，底部「预览」开关来回切。 -->
+             Markdown 格式可把同一份源码渲染成只读文档，底部「预览」开关来回切。
+             可编辑 Markdown 时额外给一行工具栏、查找 / 替换条与书写辅助（与速记共用一套逻辑）。 -->
         <Border x:Name="BodyHost" Grid.Row="1" Margin="12,6,12,0"
                 Background="{StaticResource SurfaceBrush}"
                 BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="6">
             <Grid>
-                <controls:SyntaxEditor x:Name="Body" ShowChrome="False"
-                                       ShowClear="False" ShowOpen="False" WordWrap="True"/>
-                <FlowDocumentScrollViewer x:Name="MarkdownView" Visibility="Collapsed"
-                                          IsToolBarVisible="False" IsSelectionEnabled="True"
-                                          VerticalScrollBarVisibility="Auto"
-                                          HorizontalScrollBarVisibility="Disabled"
-                                          Padding="12,10,12,10" Background="Transparent"/>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <!-- Markdown 工具行：只在「可编辑 + Markdown + 源码视图」出现；按钮表与速记共用。 -->
+                <StackPanel x:Name="MarkdownToolbar" Grid.Row="0" Orientation="Horizontal"
+                            Margin="8,8,8,0" Visibility="Collapsed"/>
+
+                <Grid Grid.Row="1">
+                    <controls:SyntaxEditor x:Name="Body" ShowChrome="False"
+                                           ShowClear="False" ShowOpen="False" WordWrap="True"/>
+                    <RichTextBox x:Name="MarkdownView" Visibility="Collapsed"
+                                 IsReadOnly="True" IsDocumentEnabled="True" IsReadOnlyCaretVisible="False"
+                                 IsInactiveSelectionHighlightEnabled="True"
+                                 SelectionBrush="{StaticResource EditorSelectionBrush}" SelectionOpacity="0.4"
+                                 AcceptsTab="False" BorderThickness="0" Background="Transparent"
+                                 VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                 FontFamily="{StaticResource UiFont}" FontSize="{StaticResource FontSizeBody}"
+                                 Padding="12,10,12,10" SpellCheck.IsEnabled="False"
+                                 ToolTip="双击某一块回到源码对应行"
+                                 ScrollViewer.ScrollChanged="MarkdownView_ScrollChanged"
+                                 SizeChanged="MarkdownView_SizeChanged"
+                                 MouseDoubleClick="MarkdownView_MouseDoubleClick"/>
+                    <Canvas x:Name="FindLayer" Panel.ZIndex="5" Visibility="Collapsed"
+                            IsHitTestVisible="False" ClipToBounds="True"/>
+
+                    <!-- 查找 / 替换条：浮在正文右上角，源码与预览共用；替换行只在源码视图展开。 -->
+                    <Border x:Name="FindBar" Panel.ZIndex="10" Visibility="Collapsed"
+                            VerticalAlignment="Top" HorizontalAlignment="Right" Margin="0,2,8,0"
+                            Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}"
+                            BorderThickness="1" CornerRadius="{StaticResource CornerMd}"
+                            Padding="8,6">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBox x:Name="FindBox" Width="180" Padding="7,3"
+                                         controls:TextBoxClear.Attach="False"
+                                         controls:TextBoxPlaceholder.Text="查找…"
+                                         TextChanged="FindBox_TextChanged"
+                                         PreviewKeyDown="FindBox_PreviewKeyDown"/>
+                                <TextBlock x:Name="FindCount" Style="{StaticResource HintLabel}"
+                                           VerticalAlignment="Center" Margin="8,0,4,0"/>
+                                <Button x:Name="FindPrev" Style="{StaticResource BtnGhost}" Content="↑"
+                                        Focusable="False" Padding="6,1" MinHeight="0"
+                                        FontSize="{StaticResource FontSizeHint}" Click="FindPrev_Click"
+                                        ToolTip="上一个（Shift+Enter）"/>
+                                <Button x:Name="FindNext" Style="{StaticResource BtnGhost}" Content="↓"
+                                        Focusable="False" Padding="6,1" MinHeight="0"
+                                        FontSize="{StaticResource FontSizeHint}" Click="FindNext_Click"
+                                        ToolTip="下一个（Enter）"/>
+                                <CheckBox x:Name="FindCase" Content="Aa" Margin="8,0,0,0"
+                                          VerticalAlignment="Center" FontSize="{StaticResource FontSizeHint}"
+                                          ToolTip="区分大小写" Checked="FindOption_Changed" Unchecked="FindOption_Changed"/>
+                                <CheckBox x:Name="FindWhole" Content="W" Margin="6,0,0,0"
+                                          VerticalAlignment="Center" FontSize="{StaticResource FontSizeHint}"
+                                          ToolTip="全词匹配" Checked="FindOption_Changed" Unchecked="FindOption_Changed"/>
+                                <CheckBox x:Name="FindRegex" Content=".*" Margin="6,0,0,0"
+                                          VerticalAlignment="Center" FontSize="{StaticResource FontSizeHint}"
+                                          ToolTip="正则表达式" Checked="FindOption_Changed" Unchecked="FindOption_Changed"/>
+                                <Button x:Name="ReplaceToggle" Style="{StaticResource BtnGhost}" Content="替换"
+                                        Focusable="False" Padding="6,1" MinHeight="0"
+                                        FontSize="{StaticResource FontSizeHint}" Margin="8,0,0,0"
+                                        Click="ReplaceToggle_Click" ToolTip="展开替换（Ctrl+H）"/>
+                                <Button x:Name="FindClose" Style="{StaticResource BtnGhost}" Content="✕"
+                                        Focusable="False" Padding="6,1" MinHeight="0"
+                                        FontSize="{StaticResource FontSizeHint}" Margin="6,0,0,0"
+                                        Click="FindClose_Click" ToolTip="关闭查找（Esc）"/>
+                            </StackPanel>
+                            <StackPanel x:Name="ReplaceRow" Orientation="Horizontal" Margin="0,6,0,0"
+                                        Visibility="Collapsed">
+                                <TextBox x:Name="ReplaceBox" Width="180" Padding="7,3"
+                                         controls:TextBoxClear.Attach="False"
+                                         controls:TextBoxPlaceholder.Text="替换为…"
+                                         PreviewKeyDown="ReplaceBox_PreviewKeyDown"/>
+                                <Button x:Name="ReplaceOne" Style="{StaticResource Btn}" Content="替换"
+                                        Focusable="False" Padding="8,3" MinHeight="0" Margin="6,0,0,0"
+                                        Click="ReplaceOne_Click"/>
+                                <Button x:Name="ReplaceAll" Style="{StaticResource Btn}" Content="全部替换"
+                                        Focusable="False" Padding="8,3" MinHeight="0" Margin="6,0,0,0"
+                                        Click="ReplaceAll_Click"/>
+                                <TextBlock x:Name="ReplaceStatus" Style="{StaticResource HintLabel}"
+                                           VerticalAlignment="Center" Margin="8,0,0,0"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </Grid>
             </Grid>
         </Border>
 
@@ -74,6 +154,9 @@
                     <CheckBox x:Name="WrapCheck" Content="自动换行" IsChecked="True"
                               VerticalAlignment="Center" Margin="0,0,14,0"
                               Checked="WrapCheck_Changed" Unchecked="WrapCheck_Changed"/>
+                    <CheckBox x:Name="AutoPairCheck" Content="配对" IsChecked="True" Visibility="Collapsed"
+                              VerticalAlignment="Center" Margin="0,0,14,0"
+                              ToolTip="自动补齐括号 / 引号的另一半（可关）"/>
                     <Button x:Name="ResetBtn" Style="{StaticResource BtnGhost}" Content="重置"
                             MinWidth="58" Margin="0,0,8,0" Visibility="Collapsed" Click="Reset_Click"
                             ToolTip="恢复为动作传入的文本"/>

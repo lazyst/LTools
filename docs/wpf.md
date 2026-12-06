@@ -98,6 +98,13 @@
   缺了会在输入管线里抛 `FileNotFoundException`，异常被宿主的 `DispatcherUnhandledException` 吞掉：
   **只读窗口拖选不跟手、读写窗口打不进字、点一下吃下一次点击**（发布版才复现，开发构建 WinForms 在共享框架里）。
 - `SyntaxEditor` 仍保持 `Options.HideCursorWhileTyping = false`：本产品不需要「打字时藏指针」，关掉少一条系统级副作用。
+- **文本窗口的可编辑 Markdown 与速记共用一套编辑逻辑**：`Views/Controls/MarkdownEditing.cs`
+  （续列表 / 引用、Tab 缩进、Ctrl+B/I/E/K、复制行、上下移行、自动配对）与
+  `Views/Controls/MarkdownToolbar.cs`（11 个按钮的按钮表）。不要在两处各写一份。
+  文本窗口另有 Ctrl+F / Ctrl+H 查找替换（区分大小写 / 全词 / 正则，源码与预览共用查找条、
+  替换只对源码）、Ctrl+G 跳行、Ctrl+滚轮 / Ctrl+±0 缩放、Ctrl+Shift+V 纯文本粘贴；
+  预览是只读 RichTextBox，双击某块跳回源码对应行。改这里跑 `tests/TextWindowSmoke`
+  与 `tests/QuickNoteSmoke`。
 - 搜索输入统一 150ms 防抖（`SearchDebounce`）；带 ↑↓ / Enter 的搜索框读结果前先 `Flush()`。
 - `DataGrid` 行高全局 30；模板列别堆两行；每列写 `MinWidth` + 横向滚动；
   `PreviewMouseLeftButtonDown` 先 `cell.Focus()`（否则第一次点不中）。

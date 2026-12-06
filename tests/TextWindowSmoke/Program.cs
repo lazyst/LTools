@@ -102,6 +102,7 @@ internal static partial class Program
         ConfirmCenterSection();
         EditorSection();
         MarkdownSection();
+        MarkdownEditorSection();
         ResetSection();
         FooterPopupSection();
         InputSection();
@@ -122,7 +123,7 @@ internal static partial class Program
         window.Show();
         Pump(250);
 
-        var view = (System.Windows.Controls.FlowDocumentScrollViewer)Field(window, "MarkdownView");
+        var view = (System.Windows.Controls.RichTextBox)Field(window, "MarkdownView");
         var body = (SyntaxEditor)Field(window, "Body");
         var preview = (System.Windows.Controls.CheckBox)Field(window, "PreviewCheck");
         var format = (System.Windows.Controls.ComboBox)Field(window, "FormatBox");

@@ -13,6 +13,8 @@
 ## 2. 窗口
 
 `Views/QuickNote.xaml`：分类下拉、搜索、笔记列表、标题、正文、Markdown 工具行、预览切换。
+- 正文的书写辅助 / 工具按钮表在 `Views/Controls/MarkdownEditing.cs` 与 `MarkdownToolbar.cs`，
+  与文本窗口共用一份，别再各写一套。
 
 - 第一次打开分类下拉默认选「全部」（跨分类列表，每行显示分类标签）；在「全部」里保存不会把视图强行切走。
 - 退出时把当前分类记到 `ui.json` 的 `QuickNoteCategory`，下次打开恢复；分类已删 / 改名时回落到「全部」。

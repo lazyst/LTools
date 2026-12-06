@@ -1,0 +1,225 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using ICSharpCode.AvalonEdit;
+using LTools.Core.Actions;
+using LTools.Views;
+using LTools.Views.Controls;
+
+namespace TextWindowSmoke;
+
+internal static partial class Program
+{
+    // ============ 反射小工具 ============
+
+    private static readonly Type MarkdownEditingType =
+        typeof(TextViewWindow).Assembly.GetType("LTools.Views.Controls.MarkdownEditing")!;
+
+    private static object? Md(string name, params object?[] args) =>
+        MarkdownEditingType.GetMethod(name, BindingFlags.Public | BindingFlags.Static)!.Invoke(null, args);
+
+    private static object? Call(TextViewWindow window, string name, params object?[] args) =>
+        typeof(TextViewWindow).GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(window, args);
+
+    private static TextEditor Editor(TextViewWindow window) =>
+        (TextEditor)typeof(SyntaxEditor).GetProperty("Editor", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(Field(window, "Body"))!;
+
+    // ============ Markdown 编辑器：工具栏 / 书写辅助 / 查找替换 / 预览 / 跳行 / 缩放 ============
+
+    private static void MarkdownEditorSection()
+    {
+        var window = new TextViewWindow("冒烟 · Markdown 编辑", "", editable: true, monospace: false,
+            wrap: true, activate: false, language: CodeLanguage.markdown);
+        window.Show();
+        Pump(250);
+
+        var editor = Editor(window);
+        var toolbar = (Panel)Field(window, "MarkdownToolbar");
+        var body = (SyntaxEditor)Field(window, "Body");
+        var preview = (CheckBox)Field(window, "PreviewCheck");
+        var view = (RichTextBox)Field(window, "MarkdownView");
+        var findBar = (Border)Field(window, "FindBar");
+        var findBox = (TextBox)Field(window, "FindBox");
+        var findCount = (TextBlock)Field(window, "FindCount");
+        var findCase = (CheckBox)Field(window, "FindCase");
+        var findWhole = (CheckBox)Field(window, "FindWhole");
+        var findRegex = (CheckBox)Field(window, "FindRegex");
+        var replaceBox = (TextBox)Field(window, "ReplaceBox");
+        var replaceAll = (Button)Field(window, "ReplaceAll");
+        var replaceStatus = (TextBlock)Field(window, "ReplaceStatus");
+        var findLayer = (Canvas)Field(window, "FindLayer");
+        var autoPair = (CheckBox)Field(window, "AutoPairCheck");
+
+        Check("可编辑 Markdown：工具栏出现", toolbar.Visibility == Visibility.Visible);
+        Check("工具栏 11 个按钮", toolbar.Children.Count == 11, $"实际 {toolbar.Children.Count}");
+        Check("工具栏按钮都不抢焦点",
+            toolbar.Children.OfType<Button>().All(button => !button.Focusable));
+
+        // 回车续列表
+        editor.Text = "- 甲";
+        editor.CaretOffset = editor.Text.Length;
+        bool continued = (bool)Md("ContinueListOrQuote", editor)!;
+        Check("回车续列表", continued && editor.Text == "- 甲\n- ",
+            editor.Text.Replace("\n", "\\n"));
+
+        // 包裹 / 行操作
+        editor.Text = "foo bar";
+        editor.Select(0, 3);
+        Md("Wrap", editor, "**");
+        Check("Ctrl+B 包裹选区", editor.Text == "**foo** bar", editor.Text);
+
+        editor.Text = "A\nB";
+        editor.CaretOffset = 0;
+        Md("DuplicateLine", editor);
+        Check("Ctrl+D 复制当前行", editor.Text == "A\nA\nB", editor.Text.Replace("\n", "\\n"));
+
+        editor.Text = "A\nB\nC";
+        editor.CaretOffset = 2;
+        Md("MoveLine", editor, -1);
+        Check("Alt+↑ 上移当前行", editor.Text == "B\nA\nC", editor.Text.Replace("\n", "\\n"));
+
+        // 自动配对
+        editor.Text = "";
+        editor.CaretOffset = 0;
+        autoPair.IsChecked = true;
+        bool paired = (bool)Md("Pair", editor, '(')!;
+        Check("自动配对括号", paired && editor.Text == "()" && editor.CaretOffset == 1,
+            $"{editor.Text} · caret {editor.CaretOffset}");
+        Md("Pair", editor, '"');
+        Check("自动配对引号", editor.Text == "(\"\")" && editor.CaretOffset == 2,
+            $"{editor.Text} · caret {editor.CaretOffset}");
+
+        // 查找 / 选项 / 替换
+        editor.Text = "foo Foo FOO\n第二行 foo";
+        editor.CaretOffset = 0;
+        Call(window, "OpenFind", false, false);
+        Pump(100);
+        Check("Ctrl+F 打开查找条", findBar.Visibility == Visibility.Visible);
+
+        findBox.Text = "foo";
+        Pump(120);
+        Check("查找计数（忽略大小写 4）", findCount.Text == "1/4", findCount.Text);
+        findCase.IsChecked = true;
+        Pump(120);
+        Check("区分大小写后 2 处", findCount.Text == "1/2", findCount.Text);
+        findCase.IsChecked = false;
+        Pump(100);
+
+        Call(window, "StepFind", 1);
+        Pump(60);
+        Check("下一个命中", findCount.Text == "2/4", findCount.Text);
+
+        replaceBox.Text = "bar";
+        replaceAll.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Pump(150);
+        Check("全部替换", editor.Text == "bar bar bar\n第二行 bar", editor.Text.Replace("\n", "\\n"));
+        Check("替换数量提示", replaceStatus.Text.Contains("4"), replaceStatus.Text);
+
+        // 正则 / 全词
+        editor.Text = "a1 b2 c3";
+        findRegex.IsChecked = true;
+        findBox.Text = @"[a-z]\d";
+        Pump(120);
+        Check("正则查找 3 处", findCount.Text == "1/3", findCount.Text);
+        findRegex.IsChecked = false;
+
+        editor.Text = "cat scatter cat";
+        findWhole.IsChecked = true;
+        findBox.Text = "cat";
+        Pump(120);
+        Check("全词匹配 2 处", findCount.Text == "1/2", findCount.Text);
+        findWhole.IsChecked = false;
+
+        // 查找条开着时改正文：只重算命中，不能把光标拽到第一个命中上
+        editor.Text = "cat cat";
+        findBox.Text = "cat";
+        Pump(120);
+        editor.CaretOffset = editor.Text.Length;
+        editor.Document.Insert(editor.CaretOffset, "!");
+        Pump(80);
+        Check("查找条开着时改正文不抢光标",
+            editor.SelectionLength == 0 && editor.CaretOffset == editor.Text.Length,
+            $"caret {editor.CaretOffset} · len {editor.Text.Length} · sel {editor.SelectionLength}");
+
+        SaveShot(window, "markdown-editor.png");
+        window.Width = 560;
+        Pump(180);
+        SaveShot(window, "markdown-editor-560.png");
+        window.Width = 720;
+        Pump(120);
+
+        // 预览查找 + 双击跳回
+        editor.Text = "# 标题\n\n正文 cat";
+        preview.IsChecked = true;
+        Pump(250);
+        Check("预览模式隐藏工具栏", toolbar.Visibility == Visibility.Collapsed);
+        findBox.Text = "标题";
+        Pump(180);
+        Check("预览查找命中", findCount.Text.Contains("/") && findLayer.Children.Count > 0,
+            $"{findCount.Text} · 框 {findLayer.Children.Count}");
+        SaveShot(window, "markdown-preview.png");
+
+        TextPointer blockStart = view.Document.Blocks.FirstBlock!.ContentStart;
+        System.Windows.Rect rect = blockStart.GetCharacterRect(LogicalDirection.Forward);
+        bool jumped = (bool)Call(window, "TryJumpFromPreviewPoint", new Point(rect.Left + 2, rect.Top + 2))!;
+        Check("双击预览跳回源码", jumped && preview.IsChecked == false && editor.TextArea.Caret.Line == 1,
+            $"jump={jumped} · preview={preview.IsChecked} · line={editor.TextArea.Caret.Line}");
+
+        // 跳行 / 缩放
+        Call(window, "JumpToLine", 3);
+        Pump(60);
+        Check("跳转到第 3 行", editor.TextArea.Caret.Line == 3, $"line {editor.TextArea.Caret.Line}");
+
+        double before = editor.FontSize;
+        double beforePreview = view.FontSize;
+        Call(window, "ZoomBy", 2d);
+        Pump(40);
+        Check("Ctrl+滚轮放大源码", editor.FontSize > before, $"{before} → {editor.FontSize}");
+        Check("预览字号跟着放大", view.FontSize > beforePreview, $"{beforePreview} → {view.FontSize}");
+        Call(window, "ResetZoom");
+        Pump(40);
+        Check("Ctrl+0 恢复字号", Math.Abs(editor.FontSize - before) < 0.01,
+            $"{before} → {editor.FontSize}");
+
+        Check("可编辑时露出「配对」开关", autoPair.Visibility == Visibility.Visible);
+        Check("源码编辑器仍显示行号", body.ShowLineNumbers);
+
+        // 切到代码格式：Markdown 工具栏与配对开关收起，配对逻辑也不接管
+        preview.IsChecked = false;
+        Pump(80);
+        window.ApplyLanguage(CodeLanguage.csharp, fromUser: true);
+        Pump(80);
+        Check("代码格式不给 Markdown 工具栏与配对开关",
+            toolbar.Visibility == Visibility.Collapsed && autoPair.Visibility == Visibility.Collapsed,
+            $"toolbar={toolbar.Visibility} · pair={autoPair.Visibility}");
+
+        window.Close();
+        Pump(150);
+    }
+
+    private static void SaveShot(Window window, string name)
+    {
+        window.UpdateLayout();
+        int width = Math.Max(1, (int)window.ActualWidth);
+        int height = Math.Max(1, (int)window.ActualHeight);
+        var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(window);
+
+        string dir = Path.Combine(Path.GetTempPath(), "opencode", "textwindow-smoke");
+        Directory.CreateDirectory(dir);
+        using var stream = File.Create(Path.Combine(dir, name));
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        encoder.Save(stream);
+        Console.WriteLine("图片：" + Path.Combine(dir, name));
+    }
+}
