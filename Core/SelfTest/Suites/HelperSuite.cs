@@ -31,6 +31,7 @@ internal static class HelperSuite
         cases.Add(new("helpers", "语法检查：PowerShell 真解析、Python 按语言查", ScriptCheckRules));
         cases.Add(new("helpers", "等出现 / 等消失：done 的判定", WaitModeRules));
         cases.Add(new("helpers", "区域差异：同图 / 改一块 / 尺寸不同 / 容差", ScreenDiffRules));
+        cases.Add(new("helpers", "图片参数：动作内落点 / 引用 / 重名", ActionImagePlacement));
     }
 
     /// <summary>
@@ -728,5 +729,62 @@ print("helper-ok", vars.flush())
         var args = new Dictionary<string, StepArg>(StringComparer.OrdinalIgnoreCase);
         foreach ((string key, string value) in pairs) args[key] = StepArg.FromText(value);
         return args;
+    }
+
+    /// <summary>
+    /// 编辑期产图（框选 / 选图 / 粘贴）落进动作的 <c>files/</c>，引用写 <c>files/x.png</c>：
+    /// 同名同内容复用、同名不同内容加序号、已经在根里的不重复拷。
+    /// </summary>
+    private static void ActionImagePlacement()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ltools-selftest",
+            "img-" + Guid.NewGuid().ToString("N")[..8]);
+        string source = Path.Combine(root, "source");
+        string files = Path.Combine(root, "actions", "a1", "files");
+        try
+        {
+            Directory.CreateDirectory(source);
+            string template = Path.Combine(source, "模板.png");
+            File.WriteAllBytes(template, [1, 2, 3, 4]);
+
+            Check.Equal("files/模板.png", ImageLibrary.ImportActionImage(template, files),
+                "外部图收进动作，引用写成 files/…");
+            Check.True(File.Exists(Path.Combine(files, "模板.png")), "文件真的落进动作目录");
+
+            Check.Equal("files/模板.png", ImageLibrary.ImportActionImage(template, files),
+                "同名同内容复用同一个文件");
+            Check.Equal(1, Directory.GetFiles(files).Length, "复用不额外占一份");
+
+            File.WriteAllBytes(template, [9, 8, 7, 6, 5]);
+            Check.Equal("files/模板-2.png", ImageLibrary.ImportActionImage(template, files),
+                "同名不同内容加序号");
+            Check.Equal(2, Directory.GetFiles(files).Length, "第二份单独存");
+
+            Check.Equal("files/模板.png",
+                ImageLibrary.ImportActionImage(Path.Combine(files, "模板.png"), files),
+                "已经在动作里的图直接引用，不重复拷");
+
+            var bitmap = System.Windows.Media.Imaging.BitmapSource.Create(
+                2, 2, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null,
+                new byte[2 * 2 * 4], 2 * 4);
+            string shot = ImageLibrary.SaveActionImage(bitmap, files, "shot");
+            string paste = ImageLibrary.SaveActionImage(bitmap, files, "paste");
+
+            Check.True(shot.StartsWith("files/shot-", StringComparison.Ordinal),
+                "框选图落动作内，引用是 files/shot-…");
+            Check.True(paste.StartsWith("files/paste-", StringComparison.Ordinal),
+                "粘贴图落动作内，引用是 files/paste-…");
+            Check.True(File.Exists(Path.Combine(files, Path.GetFileName(shot))), "框选图文件在动作目录里");
+            Check.True(File.Exists(Path.Combine(files, Path.GetFileName(paste))), "粘贴图文件在动作目录里");
+
+            Check.Equal("files/子目录/a.png", ImageLibrary.ToStoredPath(Path.Combine(files, "子目录", "a.png"), files),
+                "根下子目录的引用同样写 files/…");
+            Check.Equal("a.png", ImageLibrary.ToStoredPath(Path.Combine(ImageLibrary.Dir, "a.png")),
+                "资源根之外仍按共享目录的老规则");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { /* 文件可能仍被占用 */ }
+        }
     }
 }

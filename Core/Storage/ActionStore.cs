@@ -27,7 +27,8 @@ namespace LTools.Core.Storage;
 /// <para>
 /// 目录名就是动作 Id（<see cref="ActionDto.Id"/>，ULID），菜单 / 面板 / 悬浮都按 Id 引用，
 /// 因此不存在「改名要同步改引用」的问题。<see cref="SaveAll"/> 只写内容变了的文件，
-/// 并把不在清单里的目录移进 <c>trash/</c>；删除动作因此只是「从清单消失」。
+/// 并把清单外**有 `action.json`** 的目录移进 <c>trash/</c>；删除动作因此只是「从清单消失」。
+/// 还没有 `action.json` 的目录是新建动作的编辑现场，留给 <see cref="SweepEmptyActionDirs"/>。
 /// </para>
 /// <para>
 /// 运行期资源根：动作里的图片可以写 <c>files/x.png</c> 或裸文件名，先在这个动作的
@@ -81,6 +82,9 @@ internal static class ActionStore
     /// <summary>当前动作的额外资源根（<c>files/</c> 存在时返回绝对路径，否则 null）。</summary>
     /// <remarks>
     /// 正式运行与编辑器都经由此处传入 <c>ResourceRoot</c>；草稿试运行由调用方另行指定。
+    /// 运行期的 <c>null</c> 是「本动作没有 <c>files/</c>，退回 <c>resources/</c>」的语义，
+    /// 脚本单元的 <c>outputPath</c> 默认值也按它退让；编辑器不要用这个，用
+    /// <see cref="EditorResourceRootFor"/>。
     /// </remarks>
     public static string? ResourceRootFor(string? actionId)
     {
@@ -88,6 +92,22 @@ internal static class ActionStore
         if (!IsSafeId(actionId)) return null;
         string dir = FilesDir(Anchor, actionId);
         return Directory.Exists(dir) ? dir : null;
+    }
+
+    /// <summary>
+    /// 编辑器用的资源根：有安全 Id 就给 <c>files/</c> 路径，**不要求目录已存在**
+    /// （第一次框选 / 选图 / 粘贴时由 <c>ImageLibrary</c> 建目录）。
+    /// </summary>
+    /// <remarks>
+    /// 新建动作也会先分配 Id（见 <c>ActionEditor.Show</c>），所以编辑期产图从一开始就落在
+    /// 这个动作自己的 <c>files/</c> 里，不再写共享的 <c>resources/images</c>。
+    /// 运行期别用这个：那边的 null 语义见 <see cref="ResourceRootFor"/>。
+    /// </remarks>
+    public static string? EditorResourceRootFor(string? actionId)
+    {
+        if (string.IsNullOrWhiteSpace(actionId) || string.IsNullOrEmpty(Anchor)) return null;
+        if (!IsSafeId(actionId)) return null;
+        return FilesDir(Anchor, actionId);
     }
 
     /// <summary>数据根下的 <c>trash/</c>（删除的动作目录与孤儿图都落这里，保留一段时间）。</summary>
@@ -212,6 +232,11 @@ internal static class ActionStore
         {
             string name = Path.GetFileName(dir);
             if (live.Contains(name)) continue;
+
+            // 新建动作的编辑器先分配了 Id、图片先落 files/，保存前这个目录里还没有 action.json。
+            // 别把它当「被删除的动作」搬走；真正的残壳由启动时的 SweepEmptyActionDirs 收。
+            if (!File.Exists(Path.Combine(dir, ActionFileName))) continue;
+
             MoveToTrash(anchorPath, dir, name);
         }
     }
@@ -421,6 +446,48 @@ internal static class ActionStore
         {
             CrashLog.Write("ActionStore.MoveToTrash", ex);
             AppLog.Warn("ActionStore", $"动作目录移入 trash 失败（保留原目录）：{name}：{ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// 把「只有目录、没有 <c>action.json</c>」的动作空壳移进 <c>trash/</c>（启动时跑一次）。
+    /// </summary>
+    /// <remarks>
+    /// 来源：新建动作时先分配了 Id，编辑期框选 / 粘贴建出了 <c>files/</c>，后来取消或进程崩溃，
+    /// 动作本身从没保存。一天以内的目录不动——编辑器可能开着它超过一天（先建目录、后写 action.json），
+    /// 这里宁可留着，也别把别人正在编辑的动作目录搬走。
+    /// </remarks>
+    public static void SweepEmptyActionDirs(string anchorPath)
+    {
+        try
+        {
+            string root = Root(anchorPath);
+            if (!Directory.Exists(root)) return;
+
+            DateTime cutoff = DateTime.Now.AddHours(-24);
+            int moved = 0;
+            foreach (string dir in Directory.GetDirectories(root))
+            {
+                try
+                {
+                    if (File.Exists(Path.Combine(dir, ActionFileName))) continue;
+                    if (Directory.GetLastWriteTime(dir) >= cutoff) continue;
+
+                    string name = Path.GetFileName(dir);
+                    if (!IsSafeId(name)) continue;
+                    MoveToTrash(anchorPath, dir, name);
+                    moved++;
+                }
+                catch (Exception ex)
+                {
+                    CrashLog.Write("ActionStore.SweepEmptyActionDirs", ex);
+                }
+            }
+            if (moved > 0) AppLog.Info("ActionStore", $"清理没有 action.json 的动作空壳 {moved} 个");
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("ActionStore.SweepEmptyActionDirs", ex);
         }
     }
 

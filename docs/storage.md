@@ -42,9 +42,9 @@
 
 | 位置 | 内容 | 回收 |
 | --- | --- | --- |
-| `actions/<id>/files/` | 动作独占的模板图、脚本、数据、生成 DLL | 随动作删除 / 备份 |
+| `actions/<id>/files/` | 动作独占的模板图（编辑期框选 / 选图 / 粘贴的都在这里）、脚本、数据、生成 DLL | 随动作删除 / 备份 |
 | `subactions/<id>/files/` | 公共子动作独占的素材（完整组件） | 随子动作删除 / 完整备份 |
-| `resources/images/` | 程序生成的共享图 | `ImageLibrary.CollectGarbage` |
+| `resources/images/` | 运行期生成的共享模板图 | `ImageLibrary.CollectGarbage` |
 | `resources/user/` | 用户素材 | 永不自删 |
 | `cache/screenshots/` | 「截图」步骤运行期输出 | 下次运行 / 启动清空 |
 | `cache/record/<会话>/` | 一次录屏的分片、两路 WAV、收尾中间产物 | 录完 / 取消即删；崩溃残片启动时恢复进采集历史；过期（24h）会话开录前清掉 |
@@ -52,9 +52,15 @@
 | `cache/clipboard/` | 「复制图片文件到剪贴板」的临时文件（没勾自动保存时） | 每次写入前清理 24 小时前 / 超过 200 份的旧文件 |
 | `browser/` | 扩展副本 / Native Host manifest / 发现文件 / 网页临时产物 | 可整体删除，安装器 / 扩展重连时重建；不进备份 |
 
-- 运行时资源根：正式运行与编辑器都传 `ActionStore.ResourceRootFor(id)`（= 该动作 `files/`）；
-  草稿传 `staging/<id>/files`；公共子动作进入自己的 `subactions/<id>/files/` 并在返回时恢复调用方。
-  图片可写 `files/x.png` 或裸文件名，文件类单元可用保留变量 `__files` 拼绝对路径。
+- 运行时资源根：正式运行传 `ActionStore.ResourceRootFor(id)`（= 该动作 `files/`，没有就退回
+  `resources/`）；草稿传 `staging/<id>/files`；公共子动作进入自己的 `subactions/<id>/files/`
+  并在返回时恢复调用方。图片可写 `files/x.png` 或裸文件名，文件类单元可用保留变量 `__files` 拼绝对路径。
+- **编辑期产图落动作内**：框选 / 选图 / 粘贴（含 Win+V）都写进该动作的 `files/`，引用写
+  `files/…`，由 `ImageLibrary.SaveActionImage` / `ImportActionImage` 落盘。编辑器用
+  `ActionStore.EditorResourceRootFor(id)`（`files/` 还没建也给路径，第一次写图时创建），
+  运行期仍走 `ResourceRootFor`（没有 `files/` 时返回 null，退回 `resources/` 的老语义）。
+  新建动作在打开编辑器时就分配 Id，所以第一张图也进得了动作目录；「不保存」关闭会删掉本次新建的
+  `files/`，崩溃残留由 `ActionStore.SweepEmptyActionDirs` 移进 `trash/`。
 - 引用从动作体（`ActionDto.Program`）与全局子动作里扫（`ProgramWalker`）；
   新增「会引用文件」的参数时，要在 `ImageLibrary` 里按参数名接上（键鼠回放数据内联在步骤里，不参与回收）。
 - 动作目录里的孤儿图由 `OrphanFiles.Collect` 移进 `trash/<时间戳>/orphans/<id>/`（只搬不删）；

@@ -461,7 +461,9 @@ internal static class PanelActionOps
         var dto = SubActionTransfer.ToAction(def);
         dto.Id = ActionRegistry.NextId();
 
-        var saved = ActionEditor.Show(owner, "子动作另存为动作", dto);
+        // 编辑期图片按子动作自己的 files/ 解析（保存后整体复制进新动作），
+        // 否则 files/x.png 在这段时间里既不在新动作目录、也不在共享目录，缩略图会报丢失。
+        var saved = ActionEditor.Show(owner, "子动作另存为动作", dto, SubActionStore.ResourceRootFor(def.Id));
         if (saved == null) return false;
 
         if (!ActionWrites.Add(saved, out string? addError))

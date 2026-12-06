@@ -38,6 +38,11 @@ new InputSpec("timeoutMs", "最多等待", ValueKind.number, InputEditor.number,
 
 - 除 `boolean` / `flags` / `code` 与 `enumList`（纯下拉、不可编辑）外，所有参数都走它。
 - 输入框永远可见，可直接写字面量 / 变量 / 模板；图片缩略图在下方单独一行，区域不再画胶囊。
+- **图片参数可直接粘贴 / 拖入**（`InputEditor.image`，`ValueField.ImagePaste.cs`）：
+  Ctrl+V、右键粘贴、Shift+Insert、Win+V 点历史条目都落到这里；同时有图片文件与位图时用文件
+  （保留原格式与文件名），纯文本放行照常粘贴，非图片文件拦下提示。拖入图片文件走同一条导入。
+  产出一律写进该动作的 `files/`（草稿是 `staging/<id>/files`），引用写 `files/…`；
+  参数已绑定 `${变量}` 时不覆盖，先提示清除引用。落点与回收见 [storage.md](storage.md) 第 4 节。
 - 多行参数（含列表默认值）用 `SyntaxEditor`：AvalonEdit 按 `Language` 高亮，框内右侧是
   清空 / 格式化 / 在文本窗口中编辑；单行参数仍是主题的 `TextBox`（自带清除 × 与占位文字）。
 - 「▾」打开可搜索弹层：变量（名字 + 类型 + 谁写进来的）、特殊值、选择文件 / 文件夹 / 图片 / 窗口 / 进程、

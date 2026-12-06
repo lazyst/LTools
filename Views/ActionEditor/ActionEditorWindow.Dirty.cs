@@ -1,7 +1,9 @@
 using System;
 using System.ComponentModel;
+using System.IO;
 using System.Windows;
 using System.Windows.Threading;
+using LTools.Core;
 using LTools.Core.Actions;
 
 namespace LTools.Views;
@@ -72,6 +74,7 @@ public partial class ActionEditorWindow
         {
             // 没有未保存的改动（或已经保存过）：自动存盘与正式文件一致，留着只会下次多问一句。
             ForgetAutosave();
+            DropSessionFilesRoot();
             base.OnClosing(e);
             return;
         }
@@ -106,12 +109,42 @@ public partial class ActionEditorWindow
             case SaveConfirmResult.Discard:
                 // 明确不保存：这份自动存盘也该作废，否则下次打开还会问一遍。
                 ForgetAutosave();
+                DropSessionFilesRoot();
                 base.OnClosing(e);
                 return;
 
             default:
                 e.Cancel = true;
                 return;
+        }
+    }
+
+    /// <summary>
+    /// 「不保存」关闭时收掉本次编辑新建的资源根（打开时还不存在）：里面只可能有这次
+    /// 框选 / 选图 / 粘贴刚写的图。新建动作取消后也不该留 <c>actions/&lt;id&gt;/</c> 空壳。
+    /// </summary>
+    private void DropSessionFilesRoot()
+    {
+        if (_saved || _resourceRootExisted) return;
+
+        string root = _resourceRoot?.Trim() ?? "";
+        if (root.Length == 0 || !Directory.Exists(root)) return;
+
+        try
+        {
+            Directory.Delete(root, recursive: true);
+
+            // 同级目录（动作 / 子动作 / 草稿）空了就一起收掉：子动作、草稿那里还有
+            // subaction.json / program.json，自然不空，不会被误删。
+            string? parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(root));
+            if (parent != null && Directory.Exists(parent)
+                && Directory.GetFileSystemEntries(parent).Length == 0)
+                Directory.Delete(parent);
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("ActionEditorWindow.DropSessionFilesRoot", ex);
+            AppLog.Warn("Action", $"清理本次编辑新建的资源目录失败：{root}：{ex.Message}");
         }
     }
 }

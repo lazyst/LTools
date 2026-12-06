@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -58,10 +59,25 @@ public partial class ActionEditorWindow : Window
     private const double VariablesColumnWidth = 360;
 
     /// <summary>
-    /// 编辑草稿时的资源根（<c>staging/&lt;id&gt;/files</c>）：试运行与校验把它交给图片解析，
-    /// 所以 <c>files/x.png</c> 能直接找到。正式动作 / 新建为 null。
+    /// 编辑期的资源根（动作 / 子动作 / 草稿的 <c>files/</c>）：框选 / 选图 / 粘贴写进这里，
+    /// 试运行与校验也把它交给图片解析，所以 <c>files/x.png</c> 能直接找到。
     /// </summary>
-    public string? ResourceRoot { get; set; }
+    /// <remarks>
+    /// 记住打开时目录是否存在：本次会话新建的根在「不保存」关闭时整个删掉，
+    /// 别给新建动作留下 <c>actions/&lt;id&gt;/files</c> 空壳（崩溃残留由启动清理收）。
+    /// </remarks>
+    public string? ResourceRoot
+    {
+        get => _resourceRoot;
+        set
+        {
+            _resourceRoot = value;
+            _resourceRootExisted = !string.IsNullOrWhiteSpace(value) && Directory.Exists(value);
+        }
+    }
+
+    private string? _resourceRoot;
+    private bool _resourceRootExisted;
 
     // —— 试运行 ——
     private readonly ObservableCollection<TraceRow> _traceRows = new();

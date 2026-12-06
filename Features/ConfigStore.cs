@@ -101,6 +101,7 @@ internal static class ConfigStore
         // 运行时找动作私有资源（actions/<id>/files）要这条锚点；顺手清理过期的 trash。
         ActionStore.Anchor = configPath;
         ActionStore.PruneTrash(configPath);
+        ActionStore.SweepEmptyActionDirs(configPath);
         // 外部编辑 / 备份导入 / 中途崩溃可能留下指向已删动作的面板槽位与快捷键：先按磁盘修好。
         ActionRemoval.RepairReferences(configPath);
 

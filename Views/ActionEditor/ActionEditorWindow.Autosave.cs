@@ -14,8 +14,9 @@ namespace LTools.Views;
 /// </summary>
 /// <remarks>
 /// <para>
-/// 只有**已经有 Id** 的动作 / 子动作才自动存盘：新建的动作在保存前还没有 Id，
-/// 拿不到稳定的文件名，与其猜一个不如不写（新建一条动作的内容本来也不多）。
+/// 只有**已经在磁盘上**的动作 / 子动作才自动存盘：新建动作虽然打开时就分配了 Id
+/// （编辑期图片要落 <c>actions/&lt;id&gt;/files</c>），但还没有 <c>action.json</c> 可比，
+/// 存下来也永远恢复不回去，所以等它保存过一次再开始存。
 /// </para>
 /// <para>
 /// 恢复是「临时内容」不是保存：恢复之后仍然是脏的，按「确定」才真正落盘；恢复本身记一笔撤销，
@@ -56,6 +57,14 @@ public partial class ActionEditorWindow
             : string.IsNullOrWhiteSpace(ActionStore.Anchor)
                 ? ""
                 : ActionStore.ActionPath(ActionStore.Anchor, _autosaveId);
+
+        // 新建动作虽然先分配了 Id（图片要落 actions/<id>/files），磁盘上却还没有 action.json：
+        // 没有「正式文件」可比，存下来也永远恢复不回去，只会给 cache/editor 留垃圾。
+        if (!_isSubAction && !File.Exists(_autosaveSource))
+        {
+            _autosaveId = null;
+            return;
+        }
 
         _autosaveTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(AutosaveIntervalSeconds) };
         _autosaveTimer.Tick += (_, _) => WriteAutosave();

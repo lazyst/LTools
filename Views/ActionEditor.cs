@@ -23,9 +23,14 @@ internal static class ActionEditor
     /// <c>Owner</c> 仍然传，所以它至少压在宿主之上、并随宿主最小化。
     /// **同一个动作只开一个编辑器**（<see cref="SingleEditor"/>）：第二个入口把已有的拉到前面，
     /// 否则两边各拿一份快照、后保存的会把对方刚改的步骤盖掉。
+    /// **新建动作先分配 Id**：编辑期框选 / 粘贴的图要落在 <c>actions/&lt;id&gt;/files</c>，
+    /// 而保存（<c>ActionWrites.Add</c>）只在 Id 为空时才补一个。取消编辑留下的空壳目录由
+    /// 关闭时清理 + 启动时的 <c>ActionStore.SweepEmptyActionDirs</c> 收进 trash。
     /// </remarks>
     public static ActionDto? Show(Window? owner, string title, ActionDto? existing, string? resourceRoot = null)
     {
+        existing ??= new ActionDto { Id = ActionRegistry.NextId(), Icon = IconCatalog.Default };
+
         string? key = KeyOf(existing, resourceRoot);
         if (SingleEditor.Reveal(key)) return null;
 
@@ -34,7 +39,7 @@ internal static class ActionEditor
             Owner = owner,
             Topmost = false,
             // 正式动作的模板图在动作目录里（actions/<id>/files）；草稿由调用方显式给根。
-            ResourceRoot = resourceRoot ?? (existing is null ? null : ActionStore.ResourceRootFor(existing.Id)),
+            ResourceRoot = resourceRoot ?? ActionStore.EditorResourceRootFor(existing.Id),
         };
 
         SingleEditor.Track(key, dlg);
@@ -55,7 +60,7 @@ internal static class ActionEditor
 
     /// <summary>
     /// 同一个动作的键：有 Id 用 Id；草稿（还没采纳，没有动作 Id）按它自己的资源根认；
-    /// 「新建动作」两者都没有 → null（想同时开几个就开几个）。
+    /// 连资源根都没有的调用点 → null（想同时开几个就开几个）。
     /// </summary>
     private static string? KeyOf(ActionDto? existing, string? resourceRoot)
     {

@@ -123,10 +123,14 @@
 - 打开时 `CaptureBaseline()` 快照（名称 / 图标 / 说明 / 变量表 / 步骤 JSON）；关窗比对，脏就三选一
   （保存 / 不保存 / 取消）。
 - 「保存」走与「确定」同一个 `Commit()`；校验不过就 `e.Cancel` 留在窗口里。
-- 自动存盘：每 10 秒写 `cache/editor/<id>.json`，只有已有 Id 的动作 / 子动作才存；恢复是灌回编辑器、
-  仍算脏，恢复前 `PushUndo("恢复自动存盘")`。提交 / 取消 / 关闭各路径都要 `ForgetAutosave()`。
+- 自动存盘：每 10 秒写 `cache/editor/<id>.json`，只有在磁盘上已有 `action.json` / `<id>.json`
+  的动作 / 子动作才存；恢复是灌回编辑器、仍算脏，恢复前 `PushUndo("恢复自动存盘")`。
+  提交 / 取消 / 关闭各路径都要 `ForgetAutosave()`。
 - 同一个动作 / 子动作只开一个编辑器（`Views/SingleEditor.cs`）：已开着就拉到前面并返回 `null`（按取消处理）。
-  键：`action:<Id>` / `draft:<files 路径>` / `subaction:<Id>`；新建动作不参与去重。
+  键：`action:<Id>` / `draft:<files 路径>` / `subaction:<Id>`；新建动作各自有 Id，仍然各开各的。
+- **新建动作先分配 Id**（`ActionEditor.Show` 里 `ActionRegistry.NextId()`）：编辑期框选 / 选图 / 粘贴的图
+  才能落进 `actions/<id>/files/`，保存时这个 Id 直接被沿用。代价是「不保存」关窗要删掉本次新建的
+  `files/`（`DropSessionFilesRoot`），崩溃残留由 `ActionStore.SweepEmptyActionDirs` 移进 `trash/`。
 - 动作说明写在变量页名称下方，进 `Snapshot()`；悬停提示用 `BindingRef.Detail`，菜单 / 日志仍用 `Describe`。
 
 ## 8. 模板块

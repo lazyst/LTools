@@ -225,6 +225,11 @@ public partial class ValueField : UserControl
     private void ApplySpec()
     {
         SourceButton.Visibility = Pickers == PickerKind.none ? Visibility.Collapsed : Visibility.Visible;
+
+        // 图片参数额外接管粘贴 / 拖入；同一个控件换成别的参数时摘掉。
+        if (ImageSpec) AttachImageEntry();
+        else DetachImageEntry();
+
         UpdatePanels();
     }
 

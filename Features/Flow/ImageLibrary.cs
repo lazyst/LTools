@@ -10,9 +10,11 @@ namespace LTools.Features;
 /// 图像模板的存放约定。动作自己的图在 <c>actions/&lt;id&gt;/files/</c>（随动作目录一起删除 / 备份），
 /// 共享与历史图仍在数据根的 <c>resources/</c> 下：
 /// <list type="bullet">
-/// <item><c>actions/&lt;id&gt;/files/</c>——该动作独占的模板图（采纳草稿时整体搬进来），按动作目录回收；</item>
-/// <item><c>resources/images/</c>——程序生成的模板截图（<c>shot-时间戳.png</c>），由 <see cref="CollectGarbage"/> 按引用回收；</item>
-/// <item><c>resources/user/</c>——用户自己的素材，文件选择器默认打开这里，从不自动删除；</item>
+/// <item><c>actions/&lt;id&gt;/files/</c>——该动作独占的模板图（编辑期框选 / 选图 / 粘贴产出的都在这里，
+///       采纳草稿时整体搬进来），随动作目录删除 / 复制 / 备份，没被引用的由 <c>OrphanFiles</c> 移进 trash；</item>
+/// <item><c>resources/images/</c>——运行期生成的共享模板截图（<c>shot-时间戳.png</c>），由 <see cref="CollectGarbage"/> 按引用回收；</item>
+/// <item><c>resources/user/</c>——用户自己的素材，文件选择器默认打开这里，从不自动删除；
+///       编辑期选进来的图仍会复制一份到动作的 <c>files/</c>，这里只是起点；</item>
 /// <item><c>cache/screenshots/</c>——「截图」步骤的运行期输出，下一次运行 / 启动时整体清空，不进备份。</item>
 /// </list>
 /// 分成多个目录是为了让回收边界是「目录」而不是「文件名前缀」：程序生成的东西可以放心清，
@@ -103,12 +105,26 @@ internal static class ImageLibrary
     /// 保存到配置时用的路径：images 下的只存文件名，数据根下的存数据根相对路径
     /// （<c>resources\user\a.png</c>，备份换机仍有效），其余保持绝对路径。
     /// </summary>
-    public static string ToStoredPath(string path)
+    public static string ToStoredPath(string path) => ToStoredPath(path, null);
+
+    /// <summary>
+    /// 同上；在资源根（动作 / 子动作 / 草稿的 <c>files/</c>）下的写成 <c>files/x.png</c>。
+    /// 这种引用跟着动作走：导出、复制、换机器都由资源根解析，不再依赖共享目录。
+    /// </summary>
+    public static string ToStoredPath(string path, string? resourceRoot)
     {
         if (string.IsNullOrWhiteSpace(path)) return "";
         try
         {
             string full = Path.GetFullPath(path);
+
+            if (!string.IsNullOrWhiteSpace(resourceRoot))
+            {
+                string owned = Path.TrimEndingDirectorySeparator(Path.GetFullPath(resourceRoot.Trim()))
+                    + Path.DirectorySeparatorChar;
+                if (full.StartsWith(owned, StringComparison.OrdinalIgnoreCase))
+                    return "files/" + Path.GetRelativePath(owned, full).Replace('\\', '/');
+            }
 
             string imagesPrefix = Path.GetFullPath(Dir) + Path.DirectorySeparatorChar;
             if (full.StartsWith(imagesPrefix, StringComparison.OrdinalIgnoreCase))
@@ -123,7 +139,9 @@ internal static class ImageLibrary
     }
 
     /// <summary>
-    /// 把用户选的外部图片收进 <c>resources/user/</c>（重名自动加序号），返回可存进配置的路径。
+    /// 把用户选的外部图片收进共享的 <c>resources/user/</c>（重名自动加序号），返回可存进配置的路径。
+    /// 只在没有资源根时当退路（<see cref="ImportActionImage"/> 的兜底）；编辑期的图都进动作自己的
+    /// <c>files/</c>。
     /// 已经在本应用两个目录里的不复制；同名同内容已存在时复用（这个目录永不回收，重复文件会一直留着）。
     /// 这样备份换机后模板仍然找得到，不会因为绝对路径失效。
     /// </summary>
@@ -160,6 +178,76 @@ internal static class ImageLibrary
         {
             // 复制失败（源被删 / 无权限）就退回原路径，至少这次能存下来
             return ToStoredPath(sourcePath);
+        }
+    }
+
+    /// <summary>
+    /// 把编辑期产出的位图（框选 / 粘贴）写进资源根（动作 / 子动作 / 草稿的 <c>files/</c>），
+    /// 返回 <c>files/…png</c> 引用。资源根为空才退回共享的 <see cref="Dir"/>（旧调用点照旧）。
+    /// </summary>
+    /// <param name="prefix">文件名前缀：框选 <c>shot</c>、粘贴 <c>paste</c>。</param>
+    public static string SaveActionImage(System.Windows.Media.Imaging.BitmapSource image,
+        string? resourceRoot, string prefix = "shot")
+    {
+        string dir = EnsureRoot(resourceRoot);
+        if (dir.Length == 0) return ToStoredPath(SaveGenerated(image));
+
+        string path = SavePng(image, dir, prefix);
+        return ToStoredPath(path, resourceRoot);
+    }
+
+    /// <summary>
+    /// 把用户选 / 拖 / 粘贴进来的外部图片收进资源根（动作 / 子动作 / 草稿的 <c>files/</c>），
+    /// 返回 <c>files/…</c> 引用：保留原文件名，重名同内容复用，重名不同内容加序号。
+    /// 已经在资源根里的不重复拷；资源根为空才退回 <see cref="ImportUserImage"/>。
+    /// </summary>
+    public static string ImportActionImage(string sourcePath, string? resourceRoot)
+    {
+        string dir = EnsureRoot(resourceRoot);
+        if (dir.Length == 0) return ImportUserImage(sourcePath);
+
+        string full = Path.GetFullPath(sourcePath);
+        string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(dir));
+        if (full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            return ToStoredPath(full, resourceRoot);   // 已经在动作里（含子目录），直接引用
+
+        string stem = Path.GetFileNameWithoutExtension(full);
+        string ext = Path.GetExtension(full);
+        string first = Path.Combine(dir, Path.GetFileName(full));
+
+        // 反复选同一张外部图：同名同内容复用，别让动作目录越存越肥。
+        if (File.Exists(first) && SameContent(full, first)) return ToStoredPath(first, resourceRoot);
+
+        lock (ShotGate)
+        {
+            string dest = first;
+            for (int n = 2; ; n++)
+            {
+                if (!File.Exists(dest)) break;
+                if (SameContent(full, dest)) return ToStoredPath(dest, resourceRoot);
+                dest = Path.Combine(dir, $"{stem}-{n}{ext}");
+            }
+
+            File.Copy(full, dest);
+            return ToStoredPath(dest, resourceRoot);
+        }
+    }
+
+    /// <summary>资源根要写图就得有目录；建不出来（只读 / 无权限）退回共享目录。</summary>
+    private static string EnsureRoot(string? resourceRoot)
+    {
+        string root = (resourceRoot ?? "").Trim();
+        if (root.Length == 0) return "";
+        try
+        {
+            Directory.CreateDirectory(root);
+            return root;
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("ImageLibrary.EnsureRoot", ex);
+            AppLog.Warn("Resource", $"资源根写不进去，改存共享目录：{root}：{ex.Message}");
+            return "";
         }
     }
 
@@ -203,9 +291,10 @@ internal static class ImageLibrary
         try { Directory.CreateDirectory(CaptureDir); } catch { /* 保存时会再报错 */ }
     }
 
-    private static string SavePng(System.Windows.Media.Imaging.BitmapSource image, string dir)
+    private static string SavePng(System.Windows.Media.Imaging.BitmapSource image, string dir,
+        string prefix = "shot")
     {
-        string path = NextShotPath(dir);
+        string path = ReserveImagePath(dir, prefix);
         var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
         encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(image));
         using var fs = File.Create(path);
@@ -220,13 +309,22 @@ internal static class ImageLibrary
         return path;
     }
 
-    private static string NextShotPath(string dir)
+    private static string NextShotPath(string dir) => ReserveImagePath(dir, "shot");
+
+    /// <summary>
+    /// 在 <paramref name="dir"/> 里占一个 <c>&lt;前缀&gt;-时间戳.png</c> 的名字并**先建成空文件**。
+    /// </summary>
+    /// <remarks>
+    /// 并发运行会在同一秒各截一张：查存在 → 创建之间有竞态，两个线程会算到同一个名字，
+    /// 后一个 File.Create 抛共享冲突（整步「截图」失败）。锁内分配并占位，谁先创建谁拿这个名字。
+    /// 后缀的 <c>-2</c> 也用于同一目录里的粘贴图与同名外部图。
+    /// </remarks>
+    private static string ReserveImagePath(string dir, string prefix)
     {
-        // 并发运行会在同一秒各截一张：查存在 → 创建之间有竞态，两个线程会算到同一个名字，
-        // 后一个 File.Create 抛共享冲突（整步「截图」失败）。锁内分配并**占位**，谁先创建谁拿这个名字。
+        string head = (string.IsNullOrWhiteSpace(prefix) ? "shot" : prefix.Trim()).TrimEnd('-');
         lock (ShotGate)
         {
-            string stem = $"shot-{DateTime.Now:yyyyMMdd-HHmmss}";
+            string stem = $"{head}-{DateTime.Now:yyyyMMdd-HHmmss}";
             string path = Path.Combine(dir, stem + ".png");
             for (int n = 2; ; n++)
             {

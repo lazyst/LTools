@@ -29,6 +29,7 @@ internal static class PanelClipboardSuite
         cases.Add(new("panelClipboard", "剪贴板条目：引用 / 副本的菜单标题与说明", ClipLabels));
         cases.Add(new("panelClipboard", "剪贴板状态：放进去 / 清空", ClipState));
         cases.Add(new("panelClipboard", "复制为副本：新 Id + 新名字 + files/ 一起带走", DuplicateKeepsFiles));
+        cases.Add(new("panelClipboard", "编辑期资源根：没 files/ 也给路径；空壳目录进 trash", EditorRootAndShellSweep));
     }
 
     private static void CopyNames()
@@ -159,6 +160,62 @@ internal static class PanelClipboardSuite
         {
             ActionRegistry.Remove(SourceId);
             try { Directory.Delete(root, recursive: true); } catch { /* 临时目录，删不掉也无所谓 */ }
+        }
+    }
+
+    /// <summary>
+    /// 编辑器资源根与动作空壳清理：新建动作编辑期就能拿到 <c>files/</c> 路径（第一次写图才建目录），
+    /// 只建了目录、没有 <c>action.json</c> 的残壳在启动时被移进 <c>trash/</c>，一天以内的不动。
+    /// </summary>
+    private static void EditorRootAndShellSweep()
+    {
+        string root = Path.Combine(Path.GetTempPath(),
+            "ltools-selftest-root-" + Guid.NewGuid().ToString("N")[..8]);
+        string anchor = Path.Combine(root, "configs", "LTools.json");
+        string previous = ActionStore.Anchor;
+        const string ShellId = "01j0shellselfte000000000";
+        const string FreshId = "01j0freshselfte000000000";
+
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(anchor)!);
+            ActionStore.Anchor = anchor;
+
+            string expected = ActionStore.FilesDir(anchor, ShellId);
+            Check.Equal(expected, ActionStore.EditorResourceRootFor(ShellId),
+                "没有 files/ 时编辑器也拿到路径");
+            Check.False(Directory.Exists(expected), "只给路径，不提前建目录");
+            Check.True(ActionStore.ResourceRootFor(ShellId) == null,
+                "运行期语义不变：没有 files/ 就 null");
+
+            // 空壳：目录 + files/，没有 action.json，写时间拨到两天前 → 启动清理收进 trash。
+            Directory.CreateDirectory(expected);
+            Directory.SetLastWriteTime(expected, DateTime.Now.AddDays(-2));
+            Directory.SetLastWriteTime(Path.GetDirectoryName(expected)!, DateTime.Now.AddDays(-2));
+
+            ActionStore.SweepEmptyActionDirs(anchor);
+            Check.False(Directory.Exists(ActionStore.ActionDir(anchor, ShellId)), "空壳目录被移走");
+            Check.True(Directory.Exists(ActionStore.TrashDir(anchor)), "移进 trash，不是直接删");
+
+            // 刚建的空壳可能正有编辑器在用（先建目录、后写 action.json）：保留。
+            string fresh = ActionStore.FilesDir(anchor, FreshId);
+            Directory.CreateDirectory(fresh);
+            ActionStore.SweepEmptyActionDirs(anchor);
+            Check.True(Directory.Exists(ActionStore.ActionDir(anchor, FreshId)), "一天以内的空壳保留");
+
+            // 保存动作清单时（别的动作保存也会跑到这里）不能把编辑现场当「已删除」搬走。
+            ActionStore.SaveAll(anchor, Array.Empty<ActionDto>());
+            Check.True(Directory.Exists(ActionStore.ActionDir(anchor, FreshId)),
+                "保存清单不搬没有 action.json 的目录");
+        }
+        catch (Exception ex)
+        {
+            Check.True(false, "编辑期资源根 / 空壳清理抛异常：" + ex.Message);
+        }
+        finally
+        {
+            ActionStore.Anchor = previous;
+            try { Directory.Delete(root, recursive: true); } catch { /* 临时目录 */ }
         }
     }
 }

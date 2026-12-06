@@ -136,6 +136,7 @@ public partial class ValueField
         if (Pickers.HasFlag(PickerKind.image))
         {
             AddItem("▧", "框选截图…", "截下来的就是模板图", "截图 框选 图片 image", CaptureImage);
+            AddItem("▧", "粘贴图片", "剪贴板里的图片 / 图片文件（含 Win+V）", "粘贴 图片 image 剪贴板", PasteImage);
             AddItem("▧", "换图…", "从磁盘选一张", "换图 图片 image 文件", PickImageFile);
             AddItem("▧", "预览", "", "预览 图片 preview", PreviewImage);
         }

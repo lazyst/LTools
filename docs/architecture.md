@@ -132,8 +132,8 @@ ocr-models/         需下载的 OCR 模型
 
 | 位置 | 用途 | 生命周期 |
 | --- | --- | --- |
-| `actions/<id>/files/` | 动作独占的模板图、脚本、数据 | 随动作删除/备份 |
-| `resources/images/` | 程序生成的共享图 | 按引用回收 |
+| `actions/<id>/files/` | 动作独占的模板图（编辑期框选 / 选图 / 粘贴）、脚本、数据 | 随动作删除/备份 |
+| `resources/images/` | 运行期生成的共享图 | 按引用回收 |
 | `resources/user/` | 用户素材 | 永不自删 |
 | `cache/screenshots/` | 「截图」步骤运行期输出 | 下次运行/启动整体清空 |
 

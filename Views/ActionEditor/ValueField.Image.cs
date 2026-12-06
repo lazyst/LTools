@@ -19,6 +19,7 @@ namespace LTools.Views;
 
 /// <summary>
 /// 图片参数：缩略图 + 「点这里框选 / 换图」那一行，以及框选 / 换图 / 预览三个入口。
+/// 粘贴与拖入在 <see cref="ValueField"/> 的 <c>ValueField.ImagePaste.cs</c>，落盘规则相同。
 /// </summary>
 public partial class ValueField
 {
@@ -30,7 +31,7 @@ public partial class ValueField
             Thumb.Source = null;
             ImageName.Text = "无图";
             ImageName.Foreground = (Brush)FindResource("HintTextBrush");
-            ImageSize.Text = "点这里框选 / 换图";
+            ImageSize.Text = "点这里框选 / 换图，或粘贴、拖入图片";
             return;
         }
 
@@ -86,8 +87,10 @@ public partial class ValueField
 
         try
         {
-            string path = ImageLibrary.SaveGenerated(image);
-            SetLiteral(ImageLibrary.ToStoredPath(path));
+            // 模板图落进动作自己的 files/（草稿落 staging/<id>/files），引用写 files/shot-….png；
+            // 这样图片跟着动作走，不会再被共享目录按引用回收掉，导出 / 复制也带得上。
+            string stored = ImageLibrary.SaveActionImage(image, ResourceRoot, "shot");
+            SetLiteral(stored);
 
             // 只取图：搜索区域是另一个参数，绝不顺手改它（框选模板图 ≠ 限定搜索区域）。
             // 想「只在这块里找」就单独去「区域」那一条框一次。
@@ -108,7 +111,16 @@ public partial class ValueField
             InitialDirectory = ImageLibrary.UserDir,
         };
         if (dlg.ShowDialog() != true) return;
-        SetLiteral(ImageLibrary.ImportUserImage(dlg.FileName));
+
+        try
+        {
+            // 选图也收进动作的 files/：动作自包含，导出 / 复制 / 删动作都不会漏图。
+            SetLiteral(ImageLibrary.ImportActionImage(dlg.FileName, ResourceRoot));
+        }
+        catch (Exception ex)
+        {
+            ToastService.Show("导入图片失败：" + ex.Message, "选择图片", ToastService.LongMs, ToastKind.error);
+        }
     }
 
     private void PreviewImage()
