@@ -1,6 +1,7 @@
 using System.Text;
 using LTools.Core;
 using LTools.Core.Actions;
+using LTools.Core.Storage;
 using LTools.Features.Script;
 
 namespace LTools.Features.Units.Script;
@@ -117,7 +118,7 @@ public sealed class DotNetScriptUnit : IStepUnit
             if (timeoutMs < 0) timeoutMs = 0;
 
             string? actionDir = string.IsNullOrEmpty(ctx.ResourceRoot)
-                ? null
+                ? ActionStore.ActionDirFor(ctx.State.Program.Id)
                 : Path.GetDirectoryName(ctx.ResourceRoot);
 
             string? workdir = args.Has("workdir") && !string.IsNullOrWhiteSpace(args.Text("workdir"))

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using LTools.Core;
 using LTools.Core.Actions;
+using LTools.Core.Storage;
 
 namespace LTools.Features.Units.Apps;
 
@@ -40,8 +41,10 @@ public sealed class LaunchAppUnit : IStepUnit
 
         // 相对工作目录先认动作自己的目录（与「运行命令」同一条规则）：草稿里写 files，采纳后还是 files。
         string? resourceRoot = ctx.ResourceRoot;
-        string workdir = AppPaths.ResolveWorkdir(args.Text("workdir"),
-            string.IsNullOrEmpty(resourceRoot) ? null : Path.GetDirectoryName(resourceRoot),
+        string? actionDir = string.IsNullOrEmpty(resourceRoot)
+            ? ActionStore.ActionDirFor(ctx.State.Program.Id)
+            : Path.GetDirectoryName(resourceRoot);
+        string workdir = AppPaths.ResolveWorkdir(args.Text("workdir"), actionDir,
             AppPaths.WorkdirBaseOf(args.Text("workdirBase")));
         // CreateProcess 解析相对 exe 用的是父进程 CWD，不是 WorkingDirectory；
         // 先解析成绝对路径，避免开机自启（CWD=System32）时找不到 resources\foo.exe。

@@ -644,6 +644,8 @@ internal static class RunSuite
             Check.Equal(files, ActionStore.EnsureResourceRootFor(ActionId),
                 "产物归动作的单元按需建出 files/");
             Check.True(Directory.Exists(files), "files/ 已经建出来");
+            Check.Equal(Path.GetDirectoryName(files), ActionStore.ActionDirFor(ActionId),
+                "动作目录按 Id 取到（不要求 files/）");
             Check.Equal(files, job.ResolveResourceRoot(), "常规运行按动作 files/ 补资源根");
             Check.True(ActionStore.EnsureResourceRootFor("bad/../id") == null,
                 "非法动作 Id 不建目录");

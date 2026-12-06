@@ -17,6 +17,7 @@ internal static class SubActionSuite
         cases.Add(new("subactions", "素材：保存 / 清单 / 覆盖 / 删除", FilesRoundTrip));
         cases.Add(new("subactions", "哈希：素材变化算内容变化", RevisionIncludesFiles));
         cases.Add(new("subactions", "资源根：本地继承、公共切自己的、返回恢复", ResourceRootScoping));
+        cases.Add(new("subactions", "没有资源根：本地子动作的 ctx 根保持为空", NoRootSubAction));
         cases.Add(new("subactions", "__files 跟随当前作用域", FilesVariable));
         cases.Add(new("subactions", "草稿：新建预留 id、复制带素材、写盘归一化", DraftCreate));
         cases.Add(new("subactions", "试跑：输入写默认值、输出回读、flow.return 正常结束", DraftTestProgram));
@@ -132,9 +133,43 @@ internal static class SubActionSuite
         Check.Equal(globalRoot, roots[3].Root, "公共子动作切到自己的 files/");
     });
 
-    private static void FilesVariable() => InTemp(root =>
+    /// <summary>
+    /// 调用方没有资源根时，本地子动作的 <c>ctx.ResourceRoot</c> 必须保持 null：
+    /// 顶成数据根会让相对工作目录解析到数据根的父目录，也会把产物写到数据根。
+    /// </summary>
+    private static void NoRootSubAction() => InTemp(root =>
     {
         using var _ = SubActionStore.UseDirectoryForTests(Path.Combine(root, "subactions"));
+
+        var local = new SubActionDef { Id = "local1", Name = "本地" };
+        local.Steps.Add(Step.Of("test.capture").WithText("label", "local"));
+
+        var program = new ActionProgram { Id = "a1", Name = "动作" };
+        program.SubActions.Add(local);
+        program.Steps.Add(Step.Of("sub.run").WithText("subAction", "local1"));
+
+        string? rootValue = "unset";
+        string filesValue = "";
+        var capture = new FakeUnit("test.capture", "记录资源根",
+            inputs: new[] { new InputSpec("label", "标签") },
+            run: (ctx, _) =>
+            {
+                rootValue = ctx.ResourceRoot;
+                filesValue = ctx.Scope.TryGet(ActionVariables.FilesDir, out Value value)
+                    ? value.AsText()
+                    : "";
+            });
+
+        ActionRunResult result = new ActionEngine(TestRegistry.Create(capture)).Run(program,
+            new ActionRunOptions());
+
+        Check.True(result.Ok, "动作应跑完：" + result.Error);
+        Check.True(rootValue == null, "没有资源根时本地子动作的 ctx.ResourceRoot 保持 null");
+        Check.Equal(AppPaths.DataRoot, filesValue, "__files 仍按约定退回数据根");
+    });
+
+    private static void FilesVariable() => InTemp(root =>
+    {        using var _ = SubActionStore.UseDirectoryForTests(Path.Combine(root, "subactions"));
 
         string actionRoot = Path.Combine(root, "actions", "a1", "files");
         Directory.CreateDirectory(actionRoot);

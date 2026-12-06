@@ -507,15 +507,18 @@ public sealed class ActionEngine
 
         bool local = caller.State.Program.SubActions
             .Any(s => string.Equals((s.Id ?? "").Trim(), id, StringComparison.OrdinalIgnoreCase));
-        string resourceRoot = local
-            ? caller.ResourceRoot ?? AppPaths.DataRoot
-            : SubActionStore.ResourceRootFor(id) ?? AppPaths.DataRoot;
+        string? resourceRoot = local
+            ? caller.ResourceRoot
+            : SubActionStore.ResourceRootFor(id);
+        // __files 没有根时退回数据根（老约定）；ctx.ResourceRoot 保持 null，
+        // 免得「没有 files/」被当成一个真实目录（相对工作目录会解析到数据根的父目录）。
+        string filesValue = resourceRoot ?? AppPaths.DataRoot;
 
         caller.State.SubActionDepth++;
         try
         {
             var scope = new VariableScope();
-            scope.Set(ActionVariables.FilesDir, Value.FromText(resourceRoot));
+            scope.Set(ActionVariables.FilesDir, Value.FromText(filesValue));
             scope.Set(ActionVariables.Resources, Value.FromText(AppPaths.ResourceDir));
             foreach (var variable in def.Variables)
             {

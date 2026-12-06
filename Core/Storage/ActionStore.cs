@@ -124,6 +124,18 @@ internal static class ActionStore
     }
 
     /// <summary>
+    /// 某个动作自己的目录（<c>actions/&lt;id&gt;</c>，不要求 <c>files/</c> 存在）。
+    /// 给「相对工作目录 / 相对脚本路径」这类按动作目录解析的参数用；没有可用的 Id 或目录不存在时 null。
+    /// </summary>
+    public static string? ActionDirFor(string? actionId)
+    {
+        if (string.IsNullOrWhiteSpace(actionId) || string.IsNullOrEmpty(Anchor)) return null;
+        if (!IsSafeId(actionId)) return null;
+        string dir = ActionDir(Anchor, actionId);
+        return Directory.Exists(dir) ? dir : null;
+    }
+
+    /// <summary>
     /// 编辑器用的资源根：有安全 Id 就给 <c>files/</c> 路径，**不要求目录已存在**
     /// （第一次框选 / 选图 / 粘贴时由 <c>ImageLibrary</c> 建目录）。
     /// </summary>

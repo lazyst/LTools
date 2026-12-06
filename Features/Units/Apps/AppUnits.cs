@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using LTools.Core;
 using LTools.Core.Actions;
+using LTools.Core.Storage;
 
 namespace LTools.Features.Units.Apps;
 
@@ -49,8 +50,11 @@ public sealed class RunCommandUnit : IStepUnit
 
     public void Execute(StepContext ctx, StepArgs args)
     {
-        // 相对工作目录先认动作自己的目录：草稿里 files/run.py 与采纳后 actions/<id>/files/run.py 是同一个位置。
+        // 相对工作目录先认动作自己的目录：有 files/ 时是它的父目录，没有 files/ 也仍用 actions/<id>。
         string? resourceRoot = ctx.ResourceRoot;
+        string? actionDir = string.IsNullOrEmpty(resourceRoot)
+            ? ActionStore.ActionDirFor(ctx.State.Program.Id)
+            : Path.GetDirectoryName(resourceRoot);
 
         var outcome = CommandRunner.Run(new CommandRequest
         {
@@ -59,9 +63,7 @@ public sealed class RunCommandUnit : IStepUnit
             KeepWindow = args.Bool("keepWindow"),
             Workdir = args.Text("workdir"),
             Basis = AppPaths.WorkdirBaseOf(args.Text("workdirBase")),
-            ActionDir = string.IsNullOrEmpty(resourceRoot)
-                ? null
-                : Path.GetDirectoryName(resourceRoot),
+            ActionDir = actionDir,
             Label = "运行命令",
             Capture = args.Bool("capture"),
         }, ProbeContext.Of(ctx));
