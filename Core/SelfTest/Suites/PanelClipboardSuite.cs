@@ -30,6 +30,7 @@ internal static class PanelClipboardSuite
         cases.Add(new("panelClipboard", "剪贴板状态：放进去 / 清空", ClipState));
         cases.Add(new("panelClipboard", "复制为副本：新 Id + 新名字 + files/ 一起带走", DuplicateKeepsFiles));
         cases.Add(new("panelClipboard", "编辑期资源根：没 files/ 也给路径；空壳目录进 trash", EditorRootAndShellSweep));
+        cases.Add(new("panelClipboard", "孤儿图：只搬一天前的未引用图，可中止", OrphanAgeAndAbort));
     }
 
     private static void CopyNames()
@@ -211,6 +212,65 @@ internal static class PanelClipboardSuite
         catch (Exception ex)
         {
             Check.True(false, "编辑期资源根 / 空壳清理抛异常：" + ex.Message);
+        }
+        finally
+        {
+            ActionStore.Anchor = previous;
+            try { Directory.Delete(root, recursive: true); } catch { /* 临时目录 */ }
+        }
+    }
+
+    /// <summary>
+    /// 运行期的孤儿图回收：只搬「至少一天没再改过」的未引用图，刚放进来的（编辑 / AI 采纳 /
+    /// 运行期产物）先留着；中止回调为真时一张都不搬。
+    /// </summary>
+    private static void OrphanAgeAndAbort()
+    {
+        string root = Path.Combine(Path.GetTempPath(),
+            "ltools-selftest-root-" + Guid.NewGuid().ToString("N")[..8]);
+        string anchor = Path.Combine(root, "configs", "LTools.json");
+        string previous = ActionStore.Anchor;
+        const string Id = "01j0orphanselftest00000000";
+
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(anchor)!);
+            ActionStore.Anchor = anchor;
+
+            string files = ActionStore.FilesDir(anchor, Id);
+            Directory.CreateDirectory(files);
+            string used = Path.Combine(files, "used.png");
+            string old = Path.Combine(files, "old.png");
+            string fresh = Path.Combine(files, "fresh.png");
+            File.WriteAllText(used, "x");
+            File.WriteAllText(old, "y");
+            File.WriteAllText(fresh, "z");
+            DateTime twoDaysAgo = DateTime.Now.AddDays(-2);
+            File.SetLastWriteTime(used, twoDaysAgo);
+            File.SetLastWriteTime(old, twoDaysAgo);
+
+            var step = new Step { Unit = "input.clickImage" };
+            step.In["image"] = StepArg.FromText("files/used.png");
+            var program = new ActionProgram { Id = Id, Name = "带图动作" };
+            program.Steps.Add(step);
+            var dto = new ActionDto { Id = Id, Name = "带图动作", Program = program };
+
+            int moved = OrphanFiles.Collect(anchor, new[] { dto }, TimeSpan.FromDays(1));
+            Check.Equal(1, moved, "只搬一天前的未引用图");
+            Check.True(File.Exists(used), "动作体引用过的图留着");
+            Check.False(File.Exists(old), "旧的未引用图搬进 trash");
+            Check.True(File.Exists(fresh), "一天内刚放进去的图先留着");
+
+            string pending = Path.Combine(files, "pending.png");
+            File.WriteAllText(pending, "w");
+            File.SetLastWriteTime(pending, twoDaysAgo);
+            Check.Equal(0, OrphanFiles.Collect(anchor, new[] { dto }, TimeSpan.Zero, () => true),
+                "中止回调为真时一张都不搬");
+            Check.True(File.Exists(pending), "中止时文件还在");
+        }
+        catch (Exception ex)
+        {
+            Check.True(false, "孤儿图回收抛异常：" + ex.Message);
         }
         finally
         {

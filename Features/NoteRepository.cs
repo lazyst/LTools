@@ -457,7 +457,8 @@ internal sealed class NoteRepository
     }
 
     /// <summary>清掉太久没保存的粘贴草稿附件夹（速记根下的 <c>.draft-*.files</c>）。返回删掉几个。</summary>
-    public int CleanDraftAttachments(TimeSpan maxAge)
+    /// <param name="abort">返回 true = 立刻停止（速记窗口被打开了，编辑中的草稿夹不能动）。</param>
+    public int CleanDraftAttachments(TimeSpan maxAge, Func<bool>? abort = null)
     {
         if (!Directory.Exists(_root)) return 0;
         int removed = 0;
@@ -465,6 +466,7 @@ internal sealed class NoteRepository
         {
             foreach (string dir in Directory.GetDirectories(_root, ".draft-*.files"))
             {
+                if (abort?.Invoke() == true) break;
                 try
                 {
                     if (DateTime.Now - Directory.GetLastWriteTime(dir) <= maxAge) continue;
@@ -487,7 +489,8 @@ internal sealed class NoteRepository
     /// 只认图片扩展名（和粘贴 / 拖入时一致），别的文件一概不动；草稿夹 <c>.draft-*.files</c> 不碰（另有 7 天清理）。
     /// ② 用「正文里出现没出现过这个文件名」判断，宁可漏清也不误删：出现一次就留下。
     /// </remarks>
-    public (int Folders, int Files) CollectAttachmentGarbage()
+    /// <param name="abort">返回 true = 立刻停止（例如速记窗口被打开了，编辑中的正文还没落盘）。已搬走的照旧留在 trash。</param>
+    public (int Folders, int Files) CollectAttachmentGarbage(Func<bool>? abort = null)
     {
         if (!Directory.Exists(_root)) return (0, 0);
 
@@ -497,12 +500,16 @@ internal sealed class NoteRepository
 
         foreach (string dir in NoteDirectories())
         {
+            if (abort?.Invoke() == true) break;
+
             string[] attachments;
             try { attachments = Directory.GetDirectories(dir, "*.files"); }
             catch { continue; }
 
             foreach (string attachmentDir in attachments)
             {
+                if (abort?.Invoke() == true) break;
+
                 string folderName = System.IO.Path.GetFileName(attachmentDir);
                 if (folderName.StartsWith(".draft-", StringComparison.OrdinalIgnoreCase)) continue;
 
@@ -529,6 +536,7 @@ internal sealed class NoteRepository
 
                 foreach (string file in attachmentsFiles)
                 {
+                    if (abort?.Invoke() == true) break;
                     if (!ImageExtensions.Contains(System.IO.Path.GetExtension(file).ToLowerInvariant())) continue;
                     string name = System.IO.Path.GetFileName(file);
                     if (body.Contains(name, StringComparison.OrdinalIgnoreCase)) continue;

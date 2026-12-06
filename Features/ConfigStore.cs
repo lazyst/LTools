@@ -116,6 +116,8 @@ internal static class ConfigStore
             new HashSet<string>(ActionRegistry.All.Select(a => a.Id), StringComparer.Ordinal));
         // 动作目录里没人引用的模板图移进 trash（动态引用的动作整个跳过，只搬不删）。
         OrphanFiles.Collect(configPath, ActionRegistry.All);
+        // 上面这轮就是今天的动作库维护：宿主的长驻维护从 24 小时后开始，不重复扫。
+        Housekeeping.MarkRun();
     }
 
     /// <summary>重新从磁盘加载（配置已被外部对话框改写后调用）。</summary>

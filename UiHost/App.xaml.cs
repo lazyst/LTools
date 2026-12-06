@@ -148,6 +148,9 @@ public partial class App : Application
             AppLog.Warn("UiHost", $"初始化速记失败：{ex.Message}");
         }
 
+        // 动作库 / trash 的每日维护也在宿主：写者与编辑器都在这里，能避开正在编辑的动作。
+        Features.HousekeepingService.Start(anchor);
+
         // 采集历史 / 录屏残片也归宿主（截图流程在宿主里跑）：剪枝 + 把上次没封装的 MP4 收进历史。
         // 这两件事都写 `captures/`，所以跟着宿主启动走，提权进程不再碰（见 docs/architecture.md）。
         _ = Task.Run(BootCaptureHistory);

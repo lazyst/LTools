@@ -275,6 +275,11 @@ internal static class NoteSuite
             string trash = Path.Combine(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(root))!, "trash");
             try
             {
+                var (abortedFolders, abortedFiles) = repo.CollectAttachmentGarbage(() => true);
+                Check.Equal(0, abortedFolders + abortedFiles, "中止回调为真时什么都不搬");
+                Check.True(Directory.Exists(orphan), "中止时孤儿附件夹还在");
+                Check.True(File.Exists(Path.Combine(dir, "b.png")), "中止时未引用图片还在");
+
                 var (folders, files) = repo.CollectAttachmentGarbage();
                 Check.Equal(1, folders, "没有同名速记的附件夹搬走一个");
                 Check.Equal(1, files, "正文里没引用的图片搬走一张");

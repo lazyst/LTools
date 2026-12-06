@@ -18,6 +18,15 @@ internal static class QuickNote
     private static string? _iniPath;
     private static NoteRepository? _repo;
 
+    /// <summary>附件维护（草稿夹 7 天、孤儿附件与未引用图片进 trash）每天最多跑一次。</summary>
+    private static readonly TimeSpan MaintainInterval = TimeSpan.FromDays(1);
+    private static readonly TimeSpan DraftKeep = TimeSpan.FromDays(7);
+    private static readonly object MaintainGate = new();
+    private static System.Threading.Timer? _maintainTimer;
+
+    /// <summary>上次成功维护的 UTC 时间，存在 <c>state/</c> 下。</summary>
+    private const string MaintainStampName = "quicknote-maintain.txt";
+
     /// <summary>启动时初始化（算默认目录 + 建仓库 + 迁移根目录散落旧 .txt）。**只有宿主调**。</summary>
     public static void Initialize(string? iniPath)
     {
@@ -30,8 +39,8 @@ internal static class QuickNote
         _repo.MigrateLegacyDefaultCategory();
         _repo.MigrateRootScatteredNotes();
         _repo.MigrateTxtToMd();
-        _repo.CleanDraftAttachments(TimeSpan.FromDays(7));
-        _repo.CollectAttachmentGarbage(); // 程序外删 / 改名留下的附件夹、正文里已没引用的图片 → trash（30 天后清）
+        StartMaintenanceTimer();
+        MaintainIfDue();
     }
 
     /// <summary>重新扫描分类（设置保存后调用；当前仓库即时扫描，此方法主要用于通知已打开窗口刷新）。</summary>
@@ -68,6 +77,7 @@ internal static class QuickNote
         {
             if (_form != null) SaveCategory(_form.CurrentCategory);
             _form = null;
+            MaintainIfDue();   // 到点才跑；窗口开着时维护一直顺延
         };
         Views.WindowFront.Show(_form);
     }
@@ -100,6 +110,66 @@ internal static class QuickNote
         if (string.IsNullOrEmpty(_iniPath)) return;
         try { UiStore.Modify(_iniPath, ui => ui.QuickNoteCategory = category ?? ""); }
         catch (Exception ex) { CrashLog.Write("速记分类保存失败", ex); }
+    }
+
+    /// <summary>速记附件维护的执行记录；只在到达 24 小时时才真的扫一遍。</summary>
+    private static bool IsMaintainDue() =>
+        MaintenanceStamp.IsDue(MaintainStampName, MaintainInterval);
+
+    /// <summary>起一个低频后台定时器：启动后 5 分钟检查一次，之后每小时检查是否到期。</summary>
+    private static void StartMaintenanceTimer()
+    {
+        _maintainTimer ??= new System.Threading.Timer(
+            _ => Maintain(), null, TimeSpan.FromMinutes(5), TimeSpan.FromHours(1));
+    }
+
+    /// <summary>提醒检查一次（后台跑，不阻塞调用方）；没到期 / 窗口开着 / 已有任务在跑时什么也不做。</summary>
+    public static void MaintainIfDue() => _ = Task.Run(Maintain);
+
+    /// <summary>
+    /// 速记附件维护：删 7 天前的粘贴草稿夹、把没有对应速记的附件夹和正文已不引用的图片移进 trash。
+    /// </summary>
+    /// <remarks>
+    /// 只在速记窗口没打开时跑：编辑中的正文还没落盘，这时判断「有没有引用」会误搬刚粘贴的图。
+    /// 扫描途中窗口被打开也会停下（<see cref="NoteRepository.CollectAttachmentGarbage(Func{bool}?)"/>）。
+    /// 同时拿着「写速记」的锁（<see cref="NoteActions.TryEnterWrite"/>）：写速记是「先落正文、再复制图片、
+    /// 最后补链接」，中间那一刻图片看起来没人引用，不能在这时扫。
+    /// 成功跑完才写时间戳，中途顺延的下一小时还会再来。
+    /// </remarks>
+    private static void Maintain()
+    {
+        if (_repo == null || !Monitor.TryEnter(MaintainGate)) return;
+        if (!NoteActions.TryEnterWrite())
+        {
+            Monitor.Exit(MaintainGate);
+            return;
+        }
+
+        try
+        {
+            if (_form != null || !IsMaintainDue()) return;
+
+            _repo.CleanDraftAttachments(DraftKeep, () => _form != null);
+            _repo.CollectAttachmentGarbage(() => _form != null);
+
+            if (_form != null)
+            {
+                AppLog.Info("Note", "速记窗口已打开，附件维护顺延到窗口关闭后");
+                return;
+            }
+
+            // trash 由数据根的每日维护统一清（见 HousekeepingService），这里只管速记附件。
+            MaintenanceStamp.Mark(MaintainStampName);
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("QuickNoteMaintain", ex);
+        }
+        finally
+        {
+            NoteActions.ExitWrite();
+            Monitor.Exit(MaintainGate);
+        }
     }
 
     private static string ComputeDefaultDir(string? iniPath)

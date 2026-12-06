@@ -61,7 +61,7 @@
   运行期仍走 `ResourceRootFor`（没有 `files/` 时为 null）：常规运行（面板 / 热键 / 托盘 /
   触发 / 值守）的 job 不必自带资源根，执行前由 `RunJob.ResolveResourceRoot` 按动作 Id 统一补。
   新建动作在打开编辑器时就分配 Id，所以第一张图也进得了动作目录；「不保存」关闭会删掉本次新建的
-  `files/`，崩溃残留由 `ActionStore.SweepEmptyActionDirs` 移进 `trash/`。
+  `files/`，崩溃残留由 `ActionStore.SweepEmptyActionDirs` 在启动时 / 每天维护时移进 `trash/`。
 - `files/` 平时是懒创建（没有素材就不留空目录）；会往动作里写产物的单元（如 `script.assembly`
   生成的 DLL）在 `files/` 还没建时用 `ActionStore.EnsureResourceRootFor` 按需建出来，
   不会因为目录缺失就把产物落到 `cache/`。普通读取仍用 `ResourceRootFor`（没有 `files/` 就按
@@ -72,8 +72,11 @@
 - 引用从动作体（`ActionDto.Program`，含动作内子动作）里扫（`ProgramWalker`）；
   新增「会引用文件」的参数时，要在 `OrphanFiles` 里按参数名接上（键鼠回放数据内联在步骤里，不参与回收）。
 - 动作目录里的孤儿图由 `OrphanFiles.Collect` 移进 `trash/<时间戳>/orphans/<id>/`（只搬不删）；
-  出现 `${变量}` / `{"var":…}` 动态引用的动作整个跳过。
-- `trash/` 保留 30 天（`ActionStore.PruneTrash`）。
+  出现 `${变量}` / `{"var":…}` 动态引用的动作整个跳过。启动时全量扫一次；长驻期间每天最多一次，
+  只动 24 小时前就没再改过的图（编辑 / AI 采纳 / 运行期刚放进去的先留着），动作编辑器打开时顺延。
+- `trash/` 保留 30 天（`ActionStore.PruneTrash`）：启动清一次，长驻期间数据根维护每天再清一次。
+- 每日维护（`Core/Storage/Housekeeping`）的时间记在 `state/housekeeping.txt`：执行器启动跑一次并记时；
+  宿主里的 `HousekeepingService` 从 24 小时后开始，每小时检查一次是否到期。
 
 ## 5. 备份
 

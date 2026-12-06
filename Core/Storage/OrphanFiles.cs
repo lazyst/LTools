@@ -29,16 +29,24 @@ internal static class OrphanFiles
 
     /// <summary>
     /// 扫一遍所有动作的 <c>files/</c>，把没人引用的图片移进 trash。返回移动的文件数。
-    /// 失败只记录，不打断启动。
+    /// 失败只记录，不打断维护。
     /// </summary>
-    public static int Collect(string anchorPath, IEnumerable<ActionDto> actions)
+    /// <param name="minAge">
+    /// 只动至少这么旧的图；默认 0 = 启动时的全量检查。
+    /// 长驻期间每天那一轮传 1 天：编辑 / AI 采纳 / 运行期刚放进去的图先不碰。
+    /// </param>
+    /// <param name="abort">返回 true = 立刻停下（动作编辑器打开了，编辑中的引用还没落盘）。</param>
+    public static int Collect(string anchorPath, IEnumerable<ActionDto> actions,
+        TimeSpan minAge = default, Func<bool>? abort = null)
     {
         int moved = 0;
         string? stamp = null;
+        DateTime cutoff = minAge > TimeSpan.Zero ? DateTime.Now - minAge : DateTime.MinValue;
         try
         {
             foreach (var action in actions)
             {
+                if (abort?.Invoke() == true) break;
                 if (action == null || string.IsNullOrWhiteSpace(action.Id)) continue;
                 string filesDir = ActionStore.FilesDir(anchorPath, action.Id);
                 if (!Directory.Exists(filesDir)) continue;
@@ -65,8 +73,11 @@ internal static class OrphanFiles
 
                 foreach (string file in images)
                 {
+                    if (abort?.Invoke() == true) break;
                     string relative = Path.GetRelativePath(filesDir, file).Replace('\\', '/');
                     if (referenced.Contains(relative)) continue;
+                    // 太新的图先留着：编辑器 / AI 采纳可能刚放进来，引用还没写进 action.json。
+                    if (cutoff != DateTime.MinValue && File.GetLastWriteTime(file) > cutoff) continue;
 
                     stamp ??= DateTime.Now.ToString("yyyyMMdd-HHmmss");
                     if (MoveToTrash(anchorPath, stamp, action.Id, filesDir, file))

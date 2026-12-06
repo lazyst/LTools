@@ -73,6 +73,7 @@
   别拿 `ReadOnly` 兼职。
 - 宿主启动先 `ConfigStore.UsePathOnly`，再后台 `ConfigStore.InitializeReadOnly`（读得到动作 / 面板，
   一个字都不写：不修引用、不播种、不清 trash）；同时灌好 `AppState` 运行期缓存。
+  动作库 / trash 的每日维护另起后台定时器（`Features.HousekeepingService`），从 24 小时后开始，不算初始化写入。
 - 宿主和主程序一样要注册 `ComboBoxAssist.Register()` / `WindowCorners.Attach()` / `WindowSizing.Attach()`。
 - 宿主启动后在 UI 空闲时 `Features.SuperPanel.Prewarm()`：建一扇面板窗口藏到屏幕外待命（不算打开）。
   第一次长按右键直接接上它；收起只 `Hide` 回待命位，不再每次新建（BAML / 首帧是几百毫秒的冷启动）。
@@ -113,7 +114,7 @@ staging/<id>/       草稿：program.json + draft.json + files/
 captures/  pins/    采集历史 / 贴图（归宿主）
 guides/<id>/        操作指南
 速记/<分类>/*.md
-state/              values.json / run-history.jsonl / trigger-history.jsonl / action-params.json / job-state.json / worker.token / auto-trigger-last-start.txt
+state/              values.json / run-history.jsonl / trigger-history.jsonl / action-params.json / job-state.json / worker.token / auto-trigger-last-start.txt / quicknote-maintain.txt / housekeeping.txt
 resources/          用户自己的脚本 / 程序 / 素材（启动只放 README.txt，之后不写、不建子目录、不清理）
 cache/              images/（程序产图，按天清）、screenshots/（运行期截图）、editor/（自动存盘）、record/、info-helper/、pin-copy/
 logs/               ltools-*.log、action-*.log、last-failure.log

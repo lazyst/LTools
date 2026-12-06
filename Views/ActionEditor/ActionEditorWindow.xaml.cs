@@ -5,6 +5,7 @@ using System.ComponentModel;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -33,6 +34,12 @@ namespace LTools.Views;
 /// </remarks>
 public partial class ActionEditorWindow : Window
 {
+    /// <summary>宿主的动作库维护用：有编辑器开着时，编辑中的新图 / 新目录还没落盘，清理必须让路。</summary>
+    private static int _openCount;
+    private bool _countedOpen;
+
+    public static bool AnyOpen => Volatile.Read(ref _openCount) > 0;
+
     private readonly ActionDto? _draft;
 
     /// <summary>当前编辑目标（动作 / 动作内子动作 / 公共子动作）。切换时整套 UI 跟着重建。</summary>
@@ -284,6 +291,13 @@ public partial class ActionEditorWindow : Window
                 MacroRecording.Stop(force: true);
             }
             _macroHidden = false;
+
+            // 动作库维护看这个计数：窗口真的关掉了才恢复清理。
+            if (_countedOpen)
+            {
+                _countedOpen = false;
+                Interlocked.Decrement(ref _openCount);
+            }
         };
 
         MacroRecording.Started += OnMacroRecordingStarted;
@@ -292,6 +306,12 @@ public partial class ActionEditorWindow : Window
 
         Loaded += (_, _) =>
         {
+            if (!_countedOpen)
+            {
+                _countedOpen = true;
+                Interlocked.Increment(ref _openCount);
+            }
+
             NameBox.Focus();
 
             // 自动存盘要在窗口显示之后再问（对话框要宿主窗口），而且让 Show 先返回，打开动作不卡。

@@ -15,8 +15,8 @@ namespace LTools.Features;
 /// 数据层复用 <see cref="NoteRepository"/>，目录与 CapsLock+N 的速记窗口完全一致（<see cref="AppPaths.NotesDir"/>）。
 /// </summary>
 /// <remarks>
-/// 速记属于用户资产，不参与 <see cref="ImageLibrary"/> 那种按引用回收：写进去就一直在，
-/// 只有用户自己在速记窗口里删除才会消失。
+/// 速记属于用户资产：正文里不再引用的图片会在每日维护时搬进 <c>trash/</c>（保留 30 天），
+/// 非图片附件与正文本身永远不会被自动清理。
 /// </remarks>
 internal static class NoteActions
 {
@@ -35,6 +35,16 @@ internal static class NoteActions
     }
 
     private static readonly object WriteGate = new();
+
+    /// <summary>
+    /// 附件维护（后台线程）用：拿不到写锁 = 正有写速记在进行，这一轮先跳过。
+    /// 写速记是「先落正文、再复制图片、最后把链接补回正文」，中间那一刻图片看起来没人引用，
+    /// 维护这时候扫过去会把刚复制的图搬走。
+    /// </summary>
+    internal static bool TryEnterWrite() => Monitor.TryEnter(WriteGate);
+
+    /// <summary>与 <see cref="TryEnterWrite"/> 配对；必须在同一线程释放。</summary>
+    internal static void ExitWrite() => Monitor.Exit(WriteGate);
 
     private static VarValue WriteCore(NoteWriteRequest request, string? notesRoot)
     {
