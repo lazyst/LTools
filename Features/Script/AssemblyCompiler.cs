@@ -201,6 +201,7 @@ internal static class AssemblyCompiler
         string files = string.IsNullOrWhiteSpace(filesRoot)
             ? ""
             : Path.GetFullPath(filesRoot);
+        // files 为空 = 完全没有动作归属（临时程序 / 自测）：生成物落运行期目录，别写进用户的 resources/。
         string runtime = Path.Combine(AppPaths.CacheDir, "assemblies");
         string raw = (outputPath ?? "").Trim();
 

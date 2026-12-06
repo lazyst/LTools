@@ -177,7 +177,7 @@ dynamic excel = Marshal.GetActiveObject("Excel.Application");
 | `code` | 类库代码（不能有顶层语句）；支持 `#r "DLL 路径"` |
 | `references` | 每行一个 DLL，等价于 `#r`；相对动作 `files/` |
 | `assemblyName` | 可选；默认 `LTools.Generated.<动作Id>.<步骤路径 hash>` |
-| `outputPath` | 可选目录；默认 `files/generated/assemblies`（没有 `files/` 时是 `cache/assemblies`） |
+| `outputPath` | 可选目录；默认 `files/generated/assemblies`（动作还没有 `files/` 时会按需建出来；只有完全没有动作归属的临时运行才落 `cache/assemblies`） |
 | `timeoutMs` | 编译超时；默认 30 秒，0 / -1 = 不限制 |
 
 - **输出**：`path`（DLL 绝对路径）、`name`（文件名去扩展名）、`types`（public 类型每行一个，
@@ -187,10 +187,10 @@ dynamic excel = Marshal.GetActiveObject("Excel.Application");
   （需要 NuGet 用 `script.dotnet`，多文件请合入同一份源码）。
 - **缓存**：同目录 `<name>.dll.json` 记录代码 / 引用 / 编译器版本；命中时 `cached = true`，
   不重复 emit。代码变化时原子覆盖同名 DLL，不按 hash 堆历史文件；要保留多个版本就换 `assemblyName`。
-- **目录限制**：`outputPath` 只允许动作 `files/` 下。相对路径默认按动作 `files/` 解析
-  （没有 `files/` 时落到运行期目录 `cache/assemblies/`）；`resources/` 是用户自己的目录、
-  LTools 不往里写，填了报 `precondition`；外部绝对路径、`..` 越界、`.dll` 文件路径同样报 `precondition`。
-  文件名只由 `assemblyName` 决定。
+- **目录限制**：`outputPath` 只允许动作 `files/` 下。默认 `files/generated/assemblies`，动作还没有
+  `files/` 时会按需建出来，编译产物不会跑到别处；只有完全没有动作归属的临时程序（自测 / 宿主直接编译）
+  才落 `cache/assemblies/`。`resources/` 是用户自己的目录、LTools 不往里写，填了报 `precondition`；
+  外部绝对路径、`..` 越界、`.dll` 文件路径同样报 `precondition`。文件名只由 `assemblyName` 决定。
 - **资产**：`.dll` 进草稿白名单，单文件 ≤ 32 MB，仍受 `files/` 总量 64 MB 约束；导入 / 采纳时标为
   可执行资产提示。备份、`.ltact` 导出导入、复制动作都会整目录带走。
 - **加载**：第一版只给路径，不把活的 `Assembly` 放进 `Value`。一个进程里 `Assembly.LoadFrom`

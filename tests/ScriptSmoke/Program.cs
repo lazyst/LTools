@@ -2,6 +2,7 @@ using System.IO;
 using System.Reflection;
 using System.Security.Principal;
 using LTools.Core.Actions;
+using LTools.Core.Storage;
 using LTools.Features.Units.Script;
 
 namespace ScriptSmoke;
@@ -35,6 +36,7 @@ internal static class Program
         Run("script.dotnet：列表参数 / 源码路径", DotNetListArguments);
         Run("inherit：ctx.RunUnit 调动作单元", UnitCall);
         Run("script.assembly：编译并加载", Assembly);
+        Run("script.assembly：动作没有 files/ 时按需建出", AssemblyCreatesActionFiles);
         Run("动作链：assembly → csharp 加载 DLL", ChainAssemblyToCSharp);
         Run("动作链：assembly → dotnet 文件应用", ChainAssemblyToDotNet);
         Run("COM：附着已运行的 Word / Excel", ComAttach);
@@ -248,6 +250,46 @@ internal static class Program
                 "namespace Smoke { public static class Api {"
                 + " public static int Add(int a, int b) => a + b; } }")));
         Check(BoolOf(again, "cached"), "第二次命中缓存");
+    }
+
+    /// <summary>
+    /// 动作还没有 <c>files/</c> 时，<c>script.assembly</c> 要按需建出来并把 DLL 放进去，
+    /// 不能落到 <c>cache/assemblies</c>（否则导出 / 备份动作会漏掉产物）。
+    /// </summary>
+    private static void AssemblyCreatesActionFiles()
+    {
+        const string id = "01j0scriptsmokeassembly";
+        string root = Path.Combine(Path.GetTempPath(), "ltools-script-smoke",
+            Guid.NewGuid().ToString("N"));
+        string anchor = Path.Combine(root, "LTools.json");
+        string previous = ActionStore.Anchor;
+
+        try
+        {
+            ActionStore.Anchor = anchor;
+
+            var program = new ActionProgram { Id = id, Name = "按需建 files" };
+            var build = new Step { Unit = "script.assembly" };
+            build.In["assemblyName"] = StepArg.FromText("LTools.Smoke.EnsureFiles");
+            build.In["code"] = StepArg.FromText(
+                "namespace EnsureSmoke { public static class Api { public static int One() => 1; } }");
+            build.Out["path"] = "dll";
+            program.Steps.Add(build);
+
+            ActionRunResult result = new ActionEngine().Run(program, new ActionRunOptions());
+            Check(result.Ok, "动作没有 files/ 也能编译：" + result.Error);
+
+            string dll = TextOf(result, "dll");
+            string files = ActionStore.FilesDir(anchor, id);
+            Check(dll.StartsWith(files + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase),
+                "DLL 落到动作 files/：" + dll);
+            Check(File.Exists(dll), "DLL 已生成");
+        }
+        finally
+        {
+            ActionStore.Anchor = previous;
+            try { Directory.Delete(root, recursive: true); } catch { /* 临时目录 */ }
+        }
     }
 
     /// <summary>两步动作链：第一步生成 DLL，第二步从变量拿路径加载并调用。</summary>

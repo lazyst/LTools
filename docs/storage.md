@@ -62,6 +62,10 @@
   触发 / 值守）的 job 不必自带资源根，执行前由 `RunJob.ResolveResourceRoot` 按动作 Id 统一补。
   新建动作在打开编辑器时就分配 Id，所以第一张图也进得了动作目录；「不保存」关闭会删掉本次新建的
   `files/`，崩溃残留由 `ActionStore.SweepEmptyActionDirs` 移进 `trash/`。
+- `files/` 平时是懒创建（没有素材就不留空目录）；会往动作里写产物的单元（如 `script.assembly`
+  生成的 DLL）在 `files/` 还没建时用 `ActionStore.EnsureResourceRootFor` 按需建出来，
+  不会因为目录缺失就把产物落到 `cache/`。普通读取仍用 `ResourceRootFor`（没有 `files/` 就按
+  用户资源目录 / 数据根解析）。
 - **用户资源目录只读**：`resources/` 里的一切归用户；启动时只建目录并放一份 `README.txt`，
   除此之外不建子目录、不写文件、不清理。步骤里用内置变量 `${__resources}` 拼绝对路径；
   编辑器「引用资源目录…」只写模板、不复制。想跨动作共用素材就放这里，想跟随动作走就用 `files/`。

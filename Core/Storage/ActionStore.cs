@@ -83,7 +83,8 @@ internal static class ActionStore
     /// <remarks>
     /// 正式运行与编辑器都经由此处传入 <c>ResourceRoot</c>；草稿试运行由调用方另行指定。
     /// 运行期的 <c>null</c> 是「本动作没有 <c>files/</c>」的语义：图片按用户资源目录
-    /// <c>resources/</c> 与数据根解析，脚本单元的输出落到 <c>cache/assemblies</c>；编辑器不要用这个，用
+    /// <c>resources/</c> 与数据根解析；会往动作里写产物的单元改用
+    /// <see cref="EnsureResourceRootFor"/> 按需建出 <c>files/</c>；编辑器不要用这个，用
     /// <see cref="EditorResourceRootFor"/>。
     /// </remarks>
     public static string? ResourceRootFor(string? actionId)
@@ -92,6 +93,34 @@ internal static class ActionStore
         if (!IsSafeId(actionId)) return null;
         string dir = FilesDir(Anchor, actionId);
         return Directory.Exists(dir) ? dir : null;
+    }
+
+    /// <summary>
+    /// 产物归动作所有的单元用的资源根：和 <see cref="ResourceRootFor"/> 一样，但 <c>files/</c> 不存在时建出来。
+    /// 只给「本来就要往动作里写产物」的单元用（如 <c>script.assembly</c> 生成的 DLL），
+    /// 免得动作还没有 <c>files/</c> 时把产物落到 <c>cache/</c>。普通读取仍用 <see cref="ResourceRootFor"/>。
+    /// </summary>
+    /// <remarks>
+    /// 没有可用的动作 Id / 锚点（临时程序、自测）时返回 null，由调用方退回运行期目录。
+    /// 建目录失败只记日志并返回 null，不抛异常打断运行。
+    /// </remarks>
+    public static string? EnsureResourceRootFor(string? actionId)
+    {
+        if (string.IsNullOrWhiteSpace(actionId) || string.IsNullOrEmpty(Anchor)) return null;
+        if (!IsSafeId(actionId)) return null;
+
+        string dir = FilesDir(Anchor, actionId);
+        try
+        {
+            Directory.CreateDirectory(dir);
+            return dir;
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("ActionStore.EnsureResourceRootFor", ex);
+            AppLog.Warn("Resource", $"动作资源目录建不出来：{dir}：{ex.Message}");
+            return null;
+        }
     }
 
     /// <summary>

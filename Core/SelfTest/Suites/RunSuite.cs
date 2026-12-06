@@ -641,8 +641,12 @@ internal static class RunSuite
             Check.True(job.ResolveResourceRoot() == null, "动作没有 files/ 时资源根为空");
 
             string files = ActionStore.FilesDir(anchor, ActionId);
-            Directory.CreateDirectory(files);
+            Check.Equal(files, ActionStore.EnsureResourceRootFor(ActionId),
+                "产物归动作的单元按需建出 files/");
+            Check.True(Directory.Exists(files), "files/ 已经建出来");
             Check.Equal(files, job.ResolveResourceRoot(), "常规运行按动作 files/ 补资源根");
+            Check.True(ActionStore.EnsureResourceRootFor("bad/../id") == null,
+                "非法动作 Id 不建目录");
 
             string staged = Path.Combine(root, "staging", "d1", "files");
             var draft = new RunJob

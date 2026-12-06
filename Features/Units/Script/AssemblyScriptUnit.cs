@@ -81,7 +81,7 @@ public sealed class AssemblyScriptUnit : IStepUnit
 
         string? filesRoot = ctx.ResourceRoot;
         if (string.IsNullOrWhiteSpace(filesRoot))
-            filesRoot = ActionStore.ResourceRootFor(ctx.State.Program.Id);
+            filesRoot = ActionStore.EnsureResourceRootFor(ctx.State.Program.Id);
 
         string actionId = ctx.State.Program.Id;
 
