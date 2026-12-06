@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    本地接口（HTTP / SSE）的端到端冒烟，不进 CI：
+    - 真起 Kestrel（环回 + 空闲端口），验探活 / 鉴权 / Host / Content-Type / 404 / 限流 / SSE
+    - 只读档（AllowExec=false）：POST 一律 403，GET 照常
+    - 之前先构建产品：dotnet build -p:NoWin32Manifest=true
+        cd tests\ApiSmoke；dotnet build -v q；dotnet run（no-build 可跳过重编）
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>ApiSmoke</AssemblyName>
+    <RootNamespace>ApiSmoke</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 产品用 Kestrel；引用 LTools.dll 的进程也要能解析 ASP.NET Core 共享框架。 -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="LTools">
+      <HintPath>..\..\bin\Debug\net10.0-windows10.0.19041.0\LTools.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+
+</Project>

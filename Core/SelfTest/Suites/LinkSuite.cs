@@ -217,9 +217,14 @@ internal static class LinkSuite
             RunMethods.EventDone, MacroMethods.Record, MacroMethods.Stop,
             MacroMethods.EventStarted, MacroMethods.EventStopped, MacroMethods.EventRecorded,
             LinkMethods.EventConfigChanged,            McpMethods.Status, McpMethods.Apply, McpMethods.ResetToken, McpMethods.Knowledge,
+            ApiMethods.Status, ApiMethods.Apply, ApiMethods.ResetToken,
         };
         Check.Equal(names.Length, new HashSet<string>(names, StringComparer.Ordinal).Count, "方法名互不相同");
         Check.True(names.All(n => n.Length > 0), "方法名都不为空");
+
+        Check.True(ApiLinkHost.IsCommand(ApiMethods.Status) && ApiLinkHost.IsCommand(ApiMethods.Apply)
+            && ApiLinkHost.IsCommand(ApiMethods.ResetToken), "本地接口三条命令都由 ApiLinkHost 接");
+        Check.False(ApiLinkHost.IsCommand(RunMethods.Program), "别的链路命令不会误入本地接口");
 
         // 面板状态：宿主把整份状态推给提权进程的钩子（开 / 钉住 / 菜单 / 前台 / 窗口句柄）。
         PanelStateEvent? state = RoundTrip(LinkMessage.Request(13, LinkMethods.EventPanelState,

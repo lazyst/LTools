@@ -200,6 +200,20 @@ dotnet run                                # 39 条，约 10 秒
 托盘提示随后台运行数变化、运行历史按 `runId` 分开记（同名副本可区分）。
 钩子 / 前台 / 指示器的点击行为只能真机验（见 `docs/runtime.md`）。
 
+### `ApiSmoke`（本地接口：真 Kestrel + 真 HttpClient）
+
+```powershell
+dotnet build -p:NoWin32Manifest=true      # 先有 bin\Debug 里的 LTools.dll
+cd tests\ApiSmoke
+dotnet build -v q
+dotnet run --no-build                     # 27 条，约 2 秒
+```
+
+在进程内 `ApiHost.Start` 起真 Kestrel（环回 + 空闲端口），只用 HTTP 客户端打：探活不要令牌、没 / 错令牌 401、
+Host 不是环回 403、POST 非 JSON 415、坏 JSON / 缺 action 400、动作 / 运行不存在 404、SSE 先发 `: connected`、
+超过限额 429；再以 `AllowExec=false` 重启验「只读档 POST 一律 403、GET 照常」。
+不写仓库数据：`api/` 落在冒烟自己的 `bin` 下。
+
 ### `UiGallery`（UiKit 视觉画廊：真实组件离屏出图）
 
 ```powershell

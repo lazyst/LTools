@@ -67,6 +67,7 @@ internal static class SelfTestRunner
         TileLayoutSuite.Register(cases);
         LinkSuite.Register(cases);
         RunSuite.Register(cases);
+        ApiSuite.Register(cases);
         TableSuite.Register(cases);
         FindTargetsSuite.Register(cases);
         UiaPickSuite.Register(cases);

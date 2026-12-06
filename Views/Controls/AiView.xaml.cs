@@ -12,8 +12,10 @@ using System.Windows.Threading;
 using LTools.Core;
 using LTools.Core.Actions;
 using LTools.Core.Ai;
+using LTools.Core.Api;
 using LTools.Core.Link;
 using LTools.Features;
+using LTools.Features.Api;
 
 namespace LTools.Views.Controls;
 
@@ -35,10 +37,12 @@ public partial class AiView : UserControl
 {
     private DispatcherTimer? _timer;
     private AiSettings _settings = new();
+    private ApiState _api = new(false, false, ApiSettings.DefaultPort, "", false, 0, null, 0, 0);
     private bool _loading;
     private bool _loaded;
     private bool _reloading;
     private bool _applying;
+    private bool _applyingApi;
     private bool _polling;
     private string _page = "connect";
 
@@ -110,9 +114,11 @@ public partial class AiView : UserControl
         try
         {
             McpState? state = await McpControl.StatusAsync();
+            ApiState? api = await ApiControl.StatusAsync();
             if (!IsLoaded) return;
 
             if (state != null) _settings = FromState(state);
+            if (api != null) _api = api;
 
             EnabledBox.IsChecked = _settings.Enabled;
             AllowRealRunBox.IsChecked = _settings.AllowRealRun;
@@ -121,6 +127,13 @@ public partial class AiView : UserControl
             TokenBox.Text = _settings.MaskedToken;
             CopyHint.Text = "";
 
+            ApiEnabledBox.IsChecked = _api.Enabled;
+            ApiAllowExecBox.IsChecked = _api.AllowExec;
+            ApiPortBox.Text = _api.Port.ToString();
+            ApiShowTokenBox.IsChecked = false;
+            ApiTokenBox.Text = _api.MaskedToken;
+            ApiCopyHint.Text = "";
+
             StdioHintText.Text = $"只支持 stdio 的客户端：在上面的下拉选「stdio（命令行）」，把复制到的命令填进 command / args。" +
                                  $"桥由普通权限的 \"{AiSettings.StdioExePath}\" 拉起并转发给本机服务（所以 LTools 要先开着、服务已启用）。";
 
@@ -128,6 +141,7 @@ public partial class AiView : UserControl
                 "format.md", "units.md", "examples.md", "browser.md", "ui.md");
             KnowledgePathText.ToolTip = KnowledgePack.Dir;
             RefreshStatus(state);
+            RefreshApiStatus(api);
         }
         finally
         {
@@ -171,9 +185,12 @@ public partial class AiView : UserControl
         try
         {
             McpState? state = await McpControl.StatusAsync();
+            ApiState? api = await ApiControl.StatusAsync();
             if (!_loaded) return;
             if (state != null) _settings = FromState(state);
+            if (api != null) _api = api;
             RefreshStatus(state);
+            RefreshApiStatus(api);
         }
         finally
         {
@@ -211,6 +228,124 @@ public partial class AiView : UserControl
             StatusText.Text = state.Enabled ? "已启用，正在启动…" : "未启用";
             StatusText.Foreground = (Brush)FindResource("HintTextBrush");
         }
+    }
+
+    /// <summary>本地接口状态行。</summary>
+    private void RefreshApiStatus(ApiState? state)
+    {
+        bool running = state?.Running == true;
+        int port = state?.RunningPort ?? 0;
+        string counts = running && state != null ? $" · 运行 {state.RunningCount} / 排队 {state.QueuedCount}" : "";
+
+        ApiEndpointText.Text = running ? $"http://127.0.0.1:{port}/api{counts}" : "接口未运行";
+        ApiStatusDot.Fill = (Brush)FindResource(running ? "SuccessBrush" : "HintTextBrush");
+
+        if (state == null)
+        {
+            ApiStatusText.Text = "主程序没连上，看不到本地接口状态";
+            ApiStatusText.Foreground = (Brush)FindResource("DangerBrush");
+        }
+        else if (running)
+        {
+            ApiStatusText.Text = state.AllowExec ? "运行中（可执行）" : "运行中（只读）";
+            ApiStatusText.Foreground = (Brush)FindResource("SecondaryTextBrush");
+        }
+        else if (!string.IsNullOrWhiteSpace(state.LastError))
+        {
+            ApiStatusText.Text = "启动失败：" + state.LastError;
+            ApiStatusText.Foreground = (Brush)FindResource("DangerBrush");
+        }
+        else
+        {
+            ApiStatusText.Text = state.Enabled ? "已启用，正在启动…" : "未启用";
+            ApiStatusText.Foreground = (Brush)FindResource("HintTextBrush");
+        }
+    }
+
+    private async void ApiSettings_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        await ApplyApiAsync();
+    }
+
+    private async Task ApplyApiAsync()
+    {
+        if (_applyingApi) return;
+        _applyingApi = true;
+        try
+        {
+            int typed = int.TryParse(ApiPortBox.Text.Trim(), out int value) ? value : _api.Port;
+            var request = new ApiApplyRequest(
+                ApiEnabledBox.IsChecked == true,
+                ApiAllowExecBox.IsChecked == true,
+                ApiSettings.NormalizePort(typed));
+
+            (ApiState? state, string? error) = await ApiControl.ApplyAsync(request);
+            if (state == null)
+            {
+                ToastService.Show("保存本地接口设置失败：" + (error ?? "不知道原因"), "本地接口", 4000, ToastKind.error);
+                return;
+            }
+
+            _api = state;
+            ApiEnabledBox.IsChecked = _api.Enabled;
+            ApiAllowExecBox.IsChecked = _api.AllowExec;
+            ApiPortBox.Text = _api.Port.ToString();
+            RefreshApiStatus(state);
+        }
+        finally
+        {
+            _applyingApi = false;
+        }
+    }
+
+    private async void ApiApplyPort_Click(object sender, RoutedEventArgs e)
+    {
+        if (!int.TryParse(ApiPortBox.Text.Trim(), out int port) || port is < 1024 or > 65535)
+        {
+            ToastService.Show("端口要填 1024–65535 之间的数字", "本地接口", 3000, ToastKind.error);
+            ApiPortBox.Text = _api.Port.ToString();
+            return;
+        }
+
+        await ApplyApiAsync();
+    }
+
+    private void ApiShowToken_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        ApiTokenBox.Text = ApiShowTokenBox.IsChecked == true ? _api.Token : _api.MaskedToken;
+    }
+
+    private void ApiCopyToken_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Clipboard.SetText(_api.Token);
+            ApiCopyHint.Text = "令牌已复制";
+        }
+        catch (Exception ex)
+        {
+            ToastService.Show("复制失败：" + ex.Message, "本地接口", 3000, ToastKind.error);
+        }
+    }
+
+    private async void ApiResetToken_Click(object sender, RoutedEventArgs e)
+    {
+        if (!AiUi.Confirm("重置接口令牌", "换新令牌后，已经用到旧令牌的脚本都会 401。继续？")) return;
+
+        (ApiState? state, string? error) = await ApiControl.ResetTokenAsync();
+        if (state == null)
+        {
+            ToastService.Show("重置失败：" + (error ?? "不知道原因"), "本地接口", 3000, ToastKind.error);
+            return;
+        }
+
+        _api = state;
+        ApiShowTokenBox.IsChecked = false;
+        ApiTokenBox.Text = _api.MaskedToken;
+        ApiCopyHint.Text = "令牌已重置，记得更新脚本";
+        RefreshApiStatus(state);
     }
 
     // ============ 连接设置 ============

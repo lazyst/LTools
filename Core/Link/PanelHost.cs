@@ -47,6 +47,7 @@ internal static class PanelHost
 
         // AI 接入（宿主里的设置页）：MCP 服务、ai/mcp.json 与知识包都只有这里一个写者。
         if (McpHost.TryHandleAsync(request) is { } mcp) return mcp;
+        if (ApiLinkHost.TryHandleAsync(request) is { } api) return api;
 
         // 应用级操作（开机自启）：任务计划要提权、注册的是本进程的 exe。
         if (AppHost.TryHandleAsync(request) is { } app) return app;
@@ -196,6 +197,7 @@ internal static class PanelHost
                 _ when MacroHost.IsCommand(request.Method) => MacroHost.Handle(request),
                 _ when BrowserPickHost.IsCommand(request.Method) => BrowserPickHost.Handle(request),
                 _ when McpHost.IsCommand(request.Method) => McpHost.Handle(request),
+                _ when ApiLinkHost.IsCommand(request.Method) => ApiLinkHost.Handle(request),
                 _ when AppHost.IsCommand(request.Method) => AppHost.Handle(request),
                 _ => LinkMessage.Response(request, error: "未知命令：" + request.Method),
             };

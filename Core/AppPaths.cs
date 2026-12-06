@@ -57,6 +57,9 @@ internal static class AppPaths
     /// <summary>AI 接入的配置 / 审计 / 知识包，位于数据根下，不进备份。</summary>
     public static string AiDir => Path.Combine(DataRoot, "ai");
 
+    /// <summary>本地接口配置 / 令牌 / 审计：定位在数据根，<b>永不进备份</b>。</summary>
+    public static string ApiDir => Path.Combine(DataRoot, "api");
+
     /// <summary>AI 草稿暂存区（采纳后才进 <c>actions/</c>），位于数据根下，不进备份。</summary>
     public static string StagingDir => Path.Combine(DataRoot, "staging");
 

@@ -109,6 +109,68 @@
                     </StackPanel>
                 </Border>
 
+                <!-- 本地接口：给脚本 / 其它程序用的本机 HTTP 入口 -->
+                <Border Style="{StaticResource AiCard}" Margin="0,0,0,14">
+                    <StackPanel>
+                        <CheckBox x:Name="ApiEnabledBox" Content="启用本地接口"
+                                  Checked="ApiSettings_Changed" Unchecked="ApiSettings_Changed"/>
+                        <TextBlock Style="{StaticResource HintLabel}" TextWrapping="Wrap" Margin="22,4,0,0"
+                                   Text="只监听 127.0.0.1，需要 Bearer 令牌。其它程序用 POST /api/exec 启动动作、GET /api/events 订阅运行状态。默认关闭。"/>
+
+                        <CheckBox x:Name="ApiAllowExecBox" Content="允许接口启动 / 停止动作"
+                                  Margin="22,8,0,0" Checked="ApiSettings_Changed" Unchecked="ApiSettings_Changed"
+                                  ToolTip="关着时只能读运行状态与事件；打开后本机拿到令牌的程序可以启动 / 停止动作（以 LTools 的管理员权限执行）。"/>
+                        <TextBlock Style="{StaticResource HintLabel}" TextWrapping="Wrap" Margin="44,2,0,0"
+                                   Text="令牌只挡其他用户；同用户的本地进程拿到它就能执行管理员动作。只给你信任的脚本。"/>
+
+                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                            <Ellipse x:Name="ApiStatusDot" Width="8" Height="8" VerticalAlignment="Center"
+                                     Fill="{StaticResource HintTextBrush}"/>
+                            <TextBlock x:Name="ApiStatusText" Style="{StaticResource HintLabel}"
+                                       VerticalAlignment="Center" Margin="6,0,0,0" Text="未启用"/>
+                        </StackPanel>
+
+                        <Grid Margin="0,10,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}" Text="端口"
+                                       VerticalAlignment="Center" Margin="0,0,10,0"/>
+                            <TextBox Grid.Column="1" x:Name="ApiPortBox" Width="88" MinHeight="28"
+                                     VerticalContentAlignment="Center" ToolTip="1024–65535，默认 18767"/>
+                            <TextBlock Grid.Column="2" x:Name="ApiEndpointText" Style="{StaticResource HintLabel}"
+                                       VerticalAlignment="Center" Margin="12,0,0,0" TextWrapping="Wrap"/>
+                            <Button Grid.Column="3" Style="{StaticResource MiniBtn}" Content="应用端口"
+                                    Click="ApiApplyPort_Click" VerticalAlignment="Center"/>
+                        </Grid>
+
+                        <TextBlock Style="{StaticResource SectionLabel}" Text="接口令牌" Margin="0,14,0,6"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBox Grid.Column="0" x:Name="ApiTokenBox" IsReadOnly="True" MinHeight="28"
+                                     FontFamily="Consolas" VerticalContentAlignment="Center"
+                                     ToolTip="请求头：Authorization: Bearer ..."/>
+                            <CheckBox Grid.Column="1" x:Name="ApiShowTokenBox" Content="显示"
+                                      Margin="10,0,0,0" VerticalAlignment="Center"
+                                      Checked="ApiShowToken_Changed" Unchecked="ApiShowToken_Changed"/>
+                            <Button Grid.Column="2" Style="{StaticResource MiniBtn}" Content="复制"
+                                    Margin="10,0,0,0" Click="ApiCopyToken_Click"/>
+                            <Button Grid.Column="3" Style="{StaticResource MiniBtn}" Content="重置"
+                                    Margin="6,0,0,0" Click="ApiResetToken_Click"/>
+                        </Grid>
+                        <TextBlock x:Name="ApiCopyHint" Style="{StaticResource HintLabel}" TextWrapping="Wrap"
+                                   Margin="0,4,0,0" Text="令牌只存本机（api/api.json），不进备份；日志与回执里一律打码。"/>
+                    </StackPanel>
+                </Border>
+
                 <!-- 让 agent 帮你连接：一段提示词，粘过去 agent 就会自己接好 -->
                 <Border Style="{StaticResource AiCard}" Margin="0,0,0,14">
                     <StackPanel>

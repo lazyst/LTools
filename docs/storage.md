@@ -63,7 +63,7 @@
 - 无条件：`configs/`。
 - 目录存在就带：`actions/` / `subactions/` / `state/` / `staging/` / `captures/` / `pins/` / `guides/`。
 - 可选（导出页勾选）：`resources/`、`速记/`。
-- 永不进包：`cache/` `ai/` `logs/` `trash/` `browser/`（扩展副本 / Native Host manifest / 发现文件 / 临时产物，可随时重建）。
+- 永不进包：`cache/` `ai/` `api/` `logs/` `trash/` `browser/`（扩展副本 / Native Host manifest / 发现文件 / 临时产物，可随时重建）。
 - 导入按 `includes` 整体替换（不是只替换勾选项）；导出先写 `.part-*` 再替换，失败不留半个 zip。
 - 格式标识：完整备份 `.ltbak`（`ltools-backup`）；单动作 `.ltact`（`ltools-action`）=
   `manifest.json` + `action.json` + `files/` + 可选 `subactions/<key>/subaction.json + files/`。

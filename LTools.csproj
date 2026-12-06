@@ -118,6 +118,8 @@
     <InternalsVisibleTo Include="IndicatorSmoke" />
     <InternalsVisibleTo Include="UserUiSmoke" />
     <InternalsVisibleTo Include="ScriptSmoke" />
+    <!-- 本地接口的冒烟（tests/ApiSmoke）：要直接起 ApiHost、读 internal 配置类型。 -->
+    <InternalsVisibleTo Include="ApiSmoke" />
     <!-- 浏览器桥的环回冒烟（tests/BrowserSmoke）：会话表与安装器都是 internal。 -->
     <InternalsVisibleTo Include="BrowserSmoke" />
   </ItemGroup>

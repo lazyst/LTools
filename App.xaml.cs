@@ -12,6 +12,7 @@ using LTools.Core.SelfTest;
 using LTools.Core.Share;
 using LTools.Features;
 using LTools.Features.Running;
+using LTools.Features.Api;
 using LTools.Features.CapturePro;
 using LTools.Features.Floating;
 using LTools.Hooks;
@@ -248,8 +249,10 @@ public partial class App : Application
 
         // AI 接入：知识包随动作单元清单变化重建（后台线程，别拖住启动）；MCP 服务默认关闭，
         // 用户在设置里主动启用后才在后台起 HTTP 服务（启动失败只记配置里的 LastError）。
+        // 本地接口同理：默认关、只绑环回，开关在「AI 接入」页的本地接口卡片。
         _ = Task.Run(KnowledgePack.Ensure);
         _ = Task.Run(McpServer.Apply);
+        _ = Task.Run(ApiHost.Apply);
         // 局域网共享：上次开着就把共享服务拉起来（窗口保持隐藏）。只读 settings 域，不扫动作目录。
         // 界面宿主（UiHost.exe）随主程序常驻：面板 / 速记 / 设置 / 截图 / 编辑器 / 共享窗口都在它里面
         // （主程序提权后收不到 Explorer 的拖放，也不该让界面跟着提权），主程序退出时 Stop 掉。
@@ -411,6 +414,7 @@ public partial class App : Application
         Features.Running.RunCoordinator.CancelAllAndRelease();
         // 只管「别再收请求」并把关停排到后台：绝不在 UI 线程上等 ASP.NET Core 关停（会永久卡死托盘）。
         McpServer.Stop();
+        ApiHost.Stop();
         UiHostProcess.Stop();
         LinkWorker.Stop();
         FloatingManager.Shutdown();
@@ -429,6 +433,7 @@ public partial class App : Application
         Features.Running.RunCoordinator.CancelAll();
         InputHoldState.ReleaseAmbient();
         McpServer.Stop();
+        ApiHost.Stop();
         UiHostProcess.Stop();
         LinkWorker.Stop();   // 幂等：托盘退出时已 Stop 过一次
         FloatingManager.Shutdown();

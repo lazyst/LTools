@@ -20,7 +20,7 @@ namespace LTools.Core;
 /// <c>LTools.json</c>）+ 动作目录 <c>actions/</c>（动作体与它自己的模板图）+ 用户资源目录
 /// <c>resources/</c> + 速记目录 <c>速记/</c> + AI 暂存区 <c>staging/</c>。
 /// 打包哪些目录由<b>目录白名单</b>（<see cref="BackupDomain"/>）决定，manifest 的 <c>includes</c>
-/// 也只声明实际打进包里的域；<c>cache/</c>、<c>ai/</c>、<c>logs/</c> 这类运行数据永远不进备份。
+/// 也只声明实际打进包里的域；<c>cache/</c>、<c>ai/</c>、<c>api/</c>、<c>logs/</c> 这类运行数据永远不进备份。
 /// 导入为整体替换（仅替换备份包含的项），旧数据先改名为 <c>.bak-时间戳</c>；
 /// 导入前由 <see cref="Inspect"/> 扫描可执行文件并列出引用 <c>resources</c> 的动作，
 /// 交给调用方弹警告——导入备份等于可能以管理员权限运行外来脚本。

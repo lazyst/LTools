@@ -39,6 +39,7 @@
 | 辅助工具（取值卡） | [info-helper.md](info-helper.md) |
 | 局域网共享 | [share.md](share.md) |
 | AI 接入 / MCP / 草稿 / 知识包 | [ai.md](ai.md) |
+| 本地接口（HTTP / SSE） | [api.md](api.md) |
 | 存储、资源回收、备份 | [storage.md](storage.md) |
 | WPF 与界面约定 | [wpf.md](wpf.md) |
 | 构建、发布、依赖 | [build.md](build.md) |

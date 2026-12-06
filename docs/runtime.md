@@ -8,6 +8,7 @@
   `CancelTrials` / `Snapshot`。
 - 登记表 `RunningActions` 按 `runId`；同一个动作可以有多份（`#2` / `#3`）。
 - 钩子、面板、悬浮、托盘、自动触发**只提交**，不自己判准入。结果（`RunSubmission`）由协调器统一提示。
+- 本地接口 `POST /api/exec`（`Features/Api/ApiHost`）也走同一套提交，见 2.3。
 - 试运行（编辑器 / MCP / 子动作）与正式运行共用 `AutomationRunner.RunCore`。
 
 ## 2. 四档与上限
@@ -51,6 +52,15 @@
 - 子运行不计入顶部指示器、托盘计数、面板角标（`RunningActions.SnapshotTopLevel` 过滤）；运行列表仍能看到并按父分组。
 - 停止原因（`RunStopReason`）区分 `user / flowStop / budget / parent / supervisor / failed / startFailed / appExit / cancelled`；
   预算耗尽不再和用户停止混成一个 `Stopped`。
+
+## 2.3 本地接口提交的运行
+
+- `POST /api/exec` 走 `RunCoordinator.SubmitCore`，和面板 / 热键同一套准入：按 `ActionRun.Mode` 直接开 / 排队 / 拒。
+- 固定 `NeedsAsk=false`、`Notify=false`：不弹参数框、不写运行提示；`RunSource.Api`，运行历史来源「本地接口」。
+- 常驻动作直接 409：接口不负责拉起一份永不结束的运行（常驻归「启动后」/ 事件）。
+- `AllowExec` 是接口自己的写开关，只挡 POST；关着时 `GET /api/runs` 与 SSE 照常。
+- 接口启动的是**顶层运行**，不是试运行：试运行那一套 `run.*` 禁用与它无关。接口与 SSE 的地址 / 令牌见
+  [api.md](api.md)。
 
 ## 3. 钩子让路与停止
 

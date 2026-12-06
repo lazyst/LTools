@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -171,28 +170,14 @@ internal sealed class AiSettings
         port is >= 1024 and <= 65535 ? port : DefaultPort;
 
     /// <summary>生成令牌：<c>lt_</c> + 32 字节随机（64 位十六进制）。</summary>
-    public static string NewToken() => "lt_" + Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+    public static string NewToken() => TokenUtil.New("lt_");
 
     /// <summary>定长时间的令牌比较（长度不同直接 false，仍不泄露前缀）。</summary>
-    public static bool TokenEquals(string? provided, string? expected)
-    {
-        string a = provided ?? "";
-        string b = expected ?? "";
-        if (a.Length == 0 || b.Length == 0) return false;
-
-        byte[] left = Encoding.UTF8.GetBytes(a);
-        byte[] right = Encoding.UTF8.GetBytes(b);
-        return left.Length == right.Length && CryptographicOperations.FixedTimeEquals(left, right);
-    }
+    public static bool TokenEquals(string? provided, string? expected) =>
+        TokenUtil.Equals(provided, expected);
 
     /// <summary>打码显示（日志 / health / 截图里都只出现这一种形态）。</summary>
-    public static string Mask(string? token)
-    {
-        string value = (token ?? "").Trim();
-        if (value.Length == 0) return "";
-        if (value.Length <= 10) return value[..2] + "…";
-        return value[..6] + "…" + value[^4..];
-    }
+    public static string Mask(string? token) => TokenUtil.Mask(token);
 
     /// <summary>
     /// <c>LTools.exe</c> 的完整路径（提权主程序；仅用于说明 / 兼容已提权客户端）。

@@ -5,6 +5,7 @@ using LTools.Config;
 using LTools.Core;
 using LTools.Core.Actions;
 using LTools.Core.Ai;
+using LTools.Core.Api;
 using LTools.Core.Link;
 using LTools.Features;
 using LTools.Features.Floating;
@@ -157,6 +158,7 @@ internal static class Program
         var added = new TaskCompletionSource<ActionDto>(TaskCreationOptions.RunContinuationsAsynchronously);
         var macroStarted = new TaskCompletionSource<MacroRecordRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
         var mcpApplied = new TaskCompletionSource<McpApplyRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var apiApplied = new TaskCompletionSource<ApiApplyRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
         var opsSeen = new ConcurrentQueue<ActionOpRequest>();
         var autoSeen = new ConcurrentQueue<AppAutoStartRequest>();
 
@@ -285,6 +287,29 @@ internal static class Program
                     }
                     if (request.Method == McpMethods.Knowledge)
                         return Task.FromResult(LinkMessage.Response(request, new McpKnowledgeReply(93)));
+
+                    // 本地接口（宿主 → 执行器）：api/api.json 与服务都只有执行器一个写者。
+                    if (request.Method == ApiMethods.Status)
+                    {
+                        return Task.FromResult(LinkMessage.Response(request, new ApiState(
+                            Enabled: true, AllowExec: false, Port: 18767, Token: "la_smoke",
+                            Running: false, RunningPort: 0, LastError: null, RunningCount: 0, QueuedCount: 0)));
+                    }
+                    if (request.Method == ApiMethods.Apply
+                        && request.Read<ApiApplyRequest>() is { } apiApply)
+                    {
+                        apiApplied.TrySetResult(apiApply);
+                        return Task.FromResult(LinkMessage.Response(request, new ApiState(
+                            apiApply.Enabled, apiApply.AllowExec, apiApply.Port, "la_smoke",
+                            Running: true, RunningPort: apiApply.Port, LastError: null,
+                            RunningCount: 2, QueuedCount: 1)));
+                    }
+                    if (request.Method == ApiMethods.ResetToken)
+                    {
+                        return Task.FromResult(LinkMessage.Response(request, new ApiState(
+                            Enabled: true, AllowExec: false, Port: 18767, Token: "la_new",
+                            Running: true, RunningPort: 18767, LastError: null, RunningCount: 0, QueuedCount: 0)));
+                    }
 
                     // 动作级写入（宿主 → 执行器）：内容属主在执行器，回一份保存后的动作。
                     if (request.Method == LinkMethods.ActionAdd)
@@ -548,6 +573,28 @@ internal static class Program
             Check("知识包重建结果回来了", knowledgeOk && knowledgeUnits == 93, knowledgeError);
 
             // 动作级写入：宿主里的编辑器保存 → 执行器改内存 + 落盘（回一个带 Id 的动作）。
+            // 本地接口：服务 / 令牌 / api/ 都归执行器，宿主只经链路发命令。
+            ApiBridge.Attach(server);
+
+            ApiState? apiState = await ApiBridge.StatusAsync();
+            Check("本地接口状态问得到", apiState is { Port: 18767, Running: false } && apiState.Token == "la_smoke",
+                apiState?.ToString());
+
+            (ApiState? apiAppliedBack, string? apiApplyError) =
+                await ApiBridge.ApplyAsync(new ApiApplyRequest(true, true, 18770));
+            Check("本地接口设置送到执行器", apiAppliedBack != null, apiApplyError);
+
+            Task apiAppliedDone = await Task.WhenAny(apiApplied.Task, Task.Delay(2000));
+            Check("执行器收到开关 / 端口", ReferenceEquals(apiAppliedDone, apiApplied.Task)
+                && apiApplied.Task.Result is { Enabled: true, AllowExec: true, Port: 18770 },
+                ReferenceEquals(apiAppliedDone, apiApplied.Task) ? null : "2 秒内没收到");
+            Check("接口回执带运行 / 排队数",
+                apiAppliedBack is { Running: true, RunningPort: 18770, RunningCount: 2, QueuedCount: 1 },
+                apiAppliedBack?.ToString());
+
+            (ApiState? apiReset, string? apiResetError) = await ApiBridge.ResetTokenAsync();
+            Check("接口令牌能重置", apiReset is { Token: "la_new" }, apiResetError);
+
             ActionEditBridge.Attach(server);
             bool addOk = ActionEditBridge.Add(new ActionDto { Name = "宿主建的动作" },
                 out ActionDto? addBack, out string? addError);

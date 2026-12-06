@@ -119,6 +119,7 @@ cache/              screenshots/（运行期截图）、editor/（自动存盘�
 logs/               ltools-*.log、action-*.log、last-failure.log
 trash/<时间戳>/      删除的动作 / 孤儿文件（保留 30 天）
 ai/                 令牌、审计、知识包
+api/                本地接口配置 / 令牌 / 审计（永不进备份）
 share/              共享清单、files/、inbox/
 ui-host/            intent.txt
 ocr-models/         需下载的 OCR 模型
