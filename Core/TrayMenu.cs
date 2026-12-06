@@ -240,7 +240,7 @@ internal sealed class TrayMenu : IDisposable
     /// <summary>托盘图标的提示文字（有运行时就带上个数，照 Quicker 的托盘计数）。</summary>
     internal static string TooltipText()
     {
-        int normal = Features.Running.RunningActions.Count;
+        int normal = Features.Running.RunningActions.SnapshotTopLevel().Count;
         int residents = Features.Running.ResidentActions.Count;
         int n = normal + residents;
         string watched = Features.Running.JobSupervisor.TraySuffix();
@@ -261,7 +261,7 @@ internal sealed class TrayMenu : IDisposable
 
     private static string RunningTitle()
     {
-        int n = Features.Running.RunningActions.Count + Features.Running.ResidentActions.Count;
+        int n = Features.Running.RunningActions.SnapshotTopLevel().Count + Features.Running.ResidentActions.Count;
         return n > 0 ? $"运行中的动作…（{n}）" : "运行中的动作…";
     }
 

@@ -121,6 +121,14 @@ internal static class ParallelSuite
         Check.Equal(1, parsed.Branches[1].Steps.Count, "空名分支的步骤原样");
         Check.Equal(text, StepText.Write(back), "写 → 读 → 写稳定");
 
+        var emptyTarget = new ParallelBranch { Name = "空目标" };
+        emptyTarget.Out["token"] = "";
+        Step withEmpty = Step.Of("flow.parallel");
+        withEmpty.Branches.Add(emptyTarget);
+        string emptyText = StepText.Write(new[] { withEmpty });
+        Check.NotContains(emptyText, "out.token=", "空目标不写成 out.k=");
+        Check.True(StepText.TryParse(emptyText, out _, out string? emptyError), "空目标的文本仍能解析" + emptyError);
+
         Check.False(StepText.TryParse("branch A", out _, out string? rootError), "顶层 branch 应报错");
         Check.Contains(rootError, "前面没有对应的「并行」步骤", rootError ?? "");
 

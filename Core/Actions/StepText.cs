@@ -101,8 +101,11 @@ public static class StepText
                     }
                     foreach (var pair in branch.Out.OrderBy(p => p.Key, StringComparer.Ordinal))
                     {
-                        if ((pair.Key ?? "").Length == 0) continue;
-                        sb.Append(" out.").Append(pair.Key).Append('=').Append(pair.Value);
+                        // 空键 / 空目标都不写：写出来是 `out.k=`，再解析会当成语法错误，文本往返就断了。
+                        string key = (pair.Key ?? "").Trim();
+                        string value = (pair.Value ?? "").Trim();
+                        if (key.Length == 0 || value.Length == 0) continue;
+                        sb.Append(" out.").Append(key).Append('=').Append(value);
                     }
                     sb.Append('\n');
                     WriteSteps(branch.Steps, indent + IndentSpaces * 2, sb);
@@ -121,7 +124,7 @@ public static class StepText
         if (StepRegistry.Default.TryGet(step.Unit, out var unit)) spec = unit.Spec;
         if (spec?.Conditioned == true) WriteConditions(step.When, sb);
 
-        List<string> outs = step.Out.Where(p => p.Value.Length > 0)
+        List<string> outs = step.Out.Where(p => p.Key.Length > 0 && p.Value.Length > 0)
             .Select(p => p.Key).OrderBy(k => k, StringComparer.Ordinal).ToList();
         if (outs.Count > 0)
         {

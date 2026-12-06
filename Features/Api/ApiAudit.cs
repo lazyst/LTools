@@ -10,6 +10,7 @@ internal static class ApiAudit
 {
     private const long MaxBytes = 1024 * 1024;
     private static readonly object Gate = new();
+    private static bool _protected;
 
     public static void Write(string op, string target, string result, long elapsedMs,
         Microsoft.AspNetCore.Http.HttpContext ctx)
@@ -23,7 +24,6 @@ internal static class ApiAudit
             {
                 if (File.Exists(path) && new FileInfo(path).Length > MaxBytes) File.Delete(path);
 
-                bool created = !File.Exists(path);
                 string line = JsonSerializer.Serialize(new
                 {
                     time = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
@@ -35,7 +35,13 @@ internal static class ApiAudit
                 });
 
                 File.AppendAllText(path, line + "\n", Encoding.UTF8);
-                if (created) ApiAcl.Protect(path);
+                // 每次启动后至少收紧一次（文件可能是上次留下的、或 ACL 被外部改回）；
+                // ApiAcl 自己按「路径 + 时间戳」去重，正常写入不会每次都重设。
+                if (!_protected)
+                {
+                    ApiAcl.Protect(path);
+                    _protected = true;
+                }
             }
         }
         catch (Exception ex)

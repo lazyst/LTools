@@ -30,6 +30,10 @@ internal static class JobSupervisor
 
     private static readonly Dictionary<string, PendingRestart> Pending = new(StringComparer.Ordinal);
 
+    /// <summary>每个动作最后一次「用户停止」的时刻：结束事件比它早的，不再排重启。</summary>
+    private static readonly Dictionary<string, long> Stopped = new(StringComparer.Ordinal);
+    private static long _stoppedAllTick;
+
     private static Timer? _timer;
     private static bool _started;
     private static bool _stopped;
@@ -46,6 +50,8 @@ internal static class JobSupervisor
             _stopped = false;
             Entries.Clear();
             Pending.Clear();
+            Stopped.Clear();
+            _stoppedAllTick = 0;
         }
 
         RunEvents.Changed += OnChanged;
@@ -91,6 +97,8 @@ internal static class JobSupervisor
         lock (Gate)
         {
             if (!_started) return;
+            // 记下停止时刻：已经结束但事件还没处理的那一份，Schedule 时按这个时间点压掉。
+            Stopped[actionId] = Environment.TickCount64;
             changed = Entries.Remove(actionId) | Pending.Remove(actionId);
             StopTimerIfIdleLocked();
             snapshot = changed ? Entries.Values.Select(e => e.Clone()).ToList() : new List<JobStateEntry>();
@@ -107,6 +115,8 @@ internal static class JobSupervisor
         lock (Gate)
         {
             if (!_started) return;
+            // 全部停止：停止时刻之前已经结束的运行都不再排重启（避免「刚停完又起来」）。
+            _stoppedAllTick = Environment.TickCount64;
             changed = Pending.Count > 0;
             Pending.Clear();
             _timer?.Dispose();
@@ -139,6 +149,12 @@ internal static class JobSupervisor
     {
         if (string.IsNullOrWhiteSpace(actionId)) return false;
         lock (Gate) return Entries.ContainsKey(actionId);
+    }
+
+    /// <summary>运行列表：是否有常驻正在退避里等重启（没有实例，但还能取消）。</summary>
+    public static bool HasPending
+    {
+        get { lock (Gate) return Pending.Count > 0; }
     }
 
     /// <summary>托盘提示：值守中 · 第 N 次 / 值守中 N 个；没有就返回空串。</summary>
@@ -220,24 +236,47 @@ internal static class JobSupervisor
     {
         List<JobStateEntry>? snapshotEntries;
         int delay;
+        bool suppressed = false;
         lock (Gate)
         {
             if (_stopped) return;
 
-            Entries.TryGetValue(snapshot.ActionId, out JobStateEntry? entry);
-            int attempts = JobRestartPolicy.NormalizeAttempts(entry?.Attempts ?? 0, snapshot.ElapsedMs);
-            delay = JobRestartPolicy.NextDelayMs(attempts, program.RestartBackoffMs, snapshot.ElapsedMs);
+            // 用户停止（单条 / 全部）发生在这次结束之前：这份运行不再排重启。
+            // Schedule 和 Cancel 在不同线程上，必须用「停止时刻 vs 结束时刻」比，不能只看表里还有没有记录。
+            long stoppedAt = Math.Max(_stoppedAllTick,
+                Stopped.TryGetValue(snapshot.ActionId, out long stopTick) ? stopTick : 0);
+            if (snapshot.FinishedTick <= stoppedAt)
+            {
+                Entries.Remove(snapshot.ActionId);
+                Pending.Remove(snapshot.ActionId);
+                StopTimerIfIdleLocked();
+                snapshotEntries = Entries.Values.Select(e => e.Clone()).ToList();
+                suppressed = true;
+                delay = 0;
+            }
+            else
+            {
+                Entries.TryGetValue(snapshot.ActionId, out JobStateEntry? entry);
+                int attempts = JobRestartPolicy.NormalizeAttempts(entry?.Attempts ?? 0, snapshot.ElapsedMs);
+                delay = JobRestartPolicy.NextDelayMs(attempts, program.RestartBackoffMs, snapshot.ElapsedMs);
 
-            entry = entry ?? new JobStateEntry { ActionId = snapshot.ActionId };
-            entry.Attempts = attempts;
-            entry.LastExitReason = snapshot.StopReason.ToString();
-            entry.LastStartTick = snapshot.StartedTick;
-            Entries[snapshot.ActionId] = entry;
+                entry = entry ?? new JobStateEntry { ActionId = snapshot.ActionId };
+                entry.Attempts = attempts;
+                entry.LastExitReason = snapshot.StopReason.ToString();
+                entry.LastStartTick = snapshot.StartedTick;
+                Entries[snapshot.ActionId] = entry;
 
-            Pending[snapshot.ActionId] = new PendingRestart(snapshot.ActionId, attempts + 1,
-                Environment.TickCount64 + delay);
-            EnsureTimerLocked();
-            snapshotEntries = Entries.Values.Select(e => e.Clone()).ToList();
+                Pending[snapshot.ActionId] = new PendingRestart(snapshot.ActionId, attempts + 1,
+                    Environment.TickCount64 + delay);
+                EnsureTimerLocked();
+                snapshotEntries = Entries.Values.Select(e => e.Clone()).ToList();
+            }
+        }
+
+        if (suppressed)
+        {
+            JobStateStore.Save(snapshotEntries);
+            return;
         }
 
         AppLog.Info("Job", $"「{snapshot.Label}」结束（{snapshot.StopReason}），{delay} 毫秒后重启");
@@ -288,6 +327,8 @@ internal static class JobSupervisor
         lock (Gate)
         {
             if (_stopped || !_started) return;
+            // 用户停止（单条 / 全部）已经把这条值守记录删掉：这次到期重启作废。
+            if (!Entries.ContainsKey(restart.ActionId)) return;
         }
 
         var job = new RunJob
@@ -307,9 +348,10 @@ internal static class JobSupervisor
         var (submission, handle) = RunCoordinator.SubmitCore(job);
         if (submission == RunSubmission.Started && handle != null)
         {
-            // 退出 / Stop() 恰好发生在提交过程中：立即把刚起来的这一份停掉。
+            // 退出 / Stop() / 用户停止恰好发生在提交过程中：立即把刚起来的这一份停掉。
+            // 用户停止会删掉值守记录；提交期间 TrackStart 不会给 Supervisor 重建记录，所以这里能识别。
             bool stopped;
-            lock (Gate) stopped = _stopped || !_started;
+            lock (Gate) stopped = _stopped || !_started || !Entries.ContainsKey(restart.ActionId);
             if (stopped)
             {
                 RunCoordinator.Cancel(handle.RunId, RunStopReason.supervisor);

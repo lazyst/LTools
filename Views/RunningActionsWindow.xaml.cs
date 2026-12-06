@@ -133,7 +133,8 @@ public partial class RunningActionsWindow : Window
             if (resident) residents++;
 
             string source = RunHistory.SourceLabel(RunHistory.SourceKey(run.Source));
-            if (JobSupervisor.IsSupervised(run.ActionId))
+            // 并行分支复用父动作的 ActionId：只有顶层运行才显示值守次数，别给每一支都加。
+            if (run.Job.ParentRunId == null && JobSupervisor.IsSupervised(run.ActionId))
                 source = $"值守中 · 第 {JobSupervisor.Attempts(run.ActionId) + 1} 次";
             string elapsed = Elapsed(now - run.StartedTick);
             bool stopping = run.StopRequested || run.Cts.IsCancellationRequested;
@@ -169,9 +170,13 @@ public partial class RunningActionsWindow : Window
                 : $"正在运行 {runs.Count} 个动作（同一动作的多份会显示 #2、#3）";
 
         bool any = runs.Count > 0;
+        bool waitingRestart = JobSupervisor.HasPending;
         EmptyText.Visibility = any ? Visibility.Collapsed : Visibility.Visible;
+        EmptyText.Text = waitingRestart
+            ? "没有正在运行的动作（值守正在等待重启，点「全部停止」可取消）"
+            : "现在没有正在运行的动作";
         RunList.Visibility = any ? Visibility.Visible : Visibility.Hidden;
-        StopAllBtn.IsEnabled = any;
+        StopAllBtn.IsEnabled = any || waitingRestart;
     }
 
     private static string Elapsed(long ms)

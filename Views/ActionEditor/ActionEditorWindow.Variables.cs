@@ -514,13 +514,20 @@ public partial class ActionEditorWindow
             count++;
         }
 
-        // 并行分支的输出映射：值是父变量名，跟着改；键是分支里的变量，不在父变量表里，不动。
+        // 并行分支的输出映射：`out.分支变量=父变量`。两个方向都可能被改：
+        // 键是分支里写的变量（也在变量表里），值是合并到的父变量；只改值会留下取不到的空结果。
         foreach (ParallelBranch branch in step.Branches)
         {
             foreach (string key in branch.Out.Keys.ToList())
             {
-                if (!NameEquals(branch.Out[key], oldName)) continue;
-                branch.Out[key] = newName;
+                string value = branch.Out[key] ?? "";
+                string newKey = NameEquals(key, oldName) ? newName : key;
+                string newValue = NameEquals(value, oldName) ? newName : value;
+                if (string.Equals(key, newKey, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(value, newValue, StringComparison.Ordinal)) continue;
+
+                branch.Out.Remove(key);
+                branch.Out[newKey] = newValue;
                 count++;
             }
         }

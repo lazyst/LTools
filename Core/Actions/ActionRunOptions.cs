@@ -15,6 +15,9 @@ public sealed class ActionRunOptions
     /// <summary>从顶层到当前动作父级的 ActionId 链（不含当前动作）。</summary>
     public IReadOnlyList<string> AncestorActionIds { get; init; } = Array.Empty<string>();
 
+    /// <summary>从顶层到父运行的 runId 链（不含自己）；停运行族时按 runId 命中孙运行。</summary>
+    public IReadOnlyList<string> AncestorRunIds { get; init; } = Array.Empty<string>();
+
     /// <summary>
     /// 试运行（整段独占输入）：<c>run.start</c> / <c>run.wait</c> / <c>run.stop</c> 一律拒绝，
     /// 否则子运行会等父运行持有的独占输入闸，父子互锁。

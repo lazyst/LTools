@@ -62,7 +62,8 @@ Authorization: Bearer la_...
 
 ### `POST /api/runs/{id}/stop`
 
-停这一次运行并级联它的子运行。需要 `AllowExec`；返回 `{ "runId": "...", "stopped": true }`。
+停这一次运行并级联它的子运行（排队中的也能停：撤掉排队项并立即置为 `cancelled`）。
+需要 `AllowExec`；返回 `{ "runId": "...", "stopped": true }`。
 
 ### `GET /api/events`（SSE）
 

@@ -163,11 +163,20 @@ internal static class AutomationRunner
         // 轨迹始终收一份（编辑器试运行也会拿到同一份）：失败时写进失败报告。
         // 上限按运行算，并发 32 个最坏情况也有限。
         var traces = new List<StepTrace>(64);
+        // 并行分支各自是子运行，会在自己的线程上把轨迹回调到父运行：列表与回调都要串行。
+        var traceGate = new object();
         void OnTrace(StepTrace t)
         {
-            if (traces.Count < RunLimits.MaxTracesPerRun) traces.Add(t);
-            try { job.Trace?.Invoke(t); }
-            catch (Exception ex) { AppLog.Warn("Flow", $"轨迹回调失败：{ex.Message}"); }
+            lock (traceGate)
+            {
+                if (traces.Count < RunLimits.MaxTracesPerRun) traces.Add(t);
+                try { job.Trace?.Invoke(t); }
+                catch (Exception ex) { AppLog.Warn("Flow", $"轨迹回调失败：{ex.Message}"); }
+            }
+        }
+        List<StepTrace> TraceSnapshot()
+        {
+            lock (traceGate) return traces.ToArray().ToList();
         }
 
         try
@@ -236,6 +245,7 @@ internal static class AutomationRunner
                 RunId = session.RunId,
                 ActionId = job.ActionId,
                 AncestorActionIds = job.AncestorActionIds,
+                AncestorRunIds = job.AncestorRunIds,
                 IsTrial = session.ExclusiveInput,
                 CursorX = job.CursorX,
                 CursorY = job.CursorY,
@@ -277,7 +287,7 @@ internal static class AutomationRunner
             // 先落报告再提示：失败 toast 点开的就是这份文件，别让人点了个还没写出来的路径。
             if (!result.Completed && !result.Stopped && job.WriteFailureReport)
             {
-                reportPath = FailureLog.Write(session.RunId, session.Label, result, traces);
+                reportPath = FailureLog.Write(session.RunId, session.Label, result, TraceSnapshot());
                 session.ReportPath = reportPath;
                 reported = true;
             }
@@ -329,9 +339,9 @@ internal static class AutomationRunner
                 TimeSpan.FromMilliseconds(Environment.TickCount64 - started),
                 ex.Message, ex, stopped: false, stopReason: RunStopReason.failed);
 
-            if (!reported)
+            if (!reported && job.WriteFailureReport)
             {
-                reportPath = FailureLog.Write(session.RunId, session.Label, result, traces);
+                reportPath = FailureLog.Write(session.RunId, session.Label, result, TraceSnapshot());
                 session.ReportPath = reportPath;
             }
 
@@ -349,7 +359,7 @@ internal static class AutomationRunner
             // 子运行（run.start / 并行分支）不写：否则一次父动作会多出 N 行，统计口径被冲散。
             if (job.RecordHistory)
             {
-                RunHistory.Record(session.RunId, session.Label, job.Source, result, traces,
+                RunHistory.Record(session.RunId, session.Label, job.Source, result, TraceSnapshot(),
                     Environment.TickCount64 - started, steps, fatal);
             }
 
@@ -410,8 +420,13 @@ internal static class AutomationRunner
     private static RunStopReason EffectiveStopReason(ActionRunSession session, ActionRunResult? result)
     {
         if (result == null) return RunStopReason.failed;
+
+        // 取消原因在运行层（用户 / 父运行 / 值守 / 退出）；单元里只知道「被取消」，会写成 user。
+        // 被取消的运行以会话记下的原因为准，别把父停 / 值守 / 退出都记成用户停止。
+        if (result.Stopped && session.Reason != RunStopReason.none) return session.Reason;
+
         if (result.StopReason != RunStopReason.none) return result.StopReason;
-        if (result.Stopped) return session.Reason != RunStopReason.none ? session.Reason : RunStopReason.user;
+        if (result.Stopped) return RunStopReason.user;
         return result.Ok ? RunStopReason.none : RunStopReason.failed;
     }
 

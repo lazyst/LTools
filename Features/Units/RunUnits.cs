@@ -66,6 +66,7 @@ internal static class RunUnits
             }
 
             var ancestors = new List<string>(options.AncestorActionIds) { options.ActionId };
+            var ancestorRuns = new List<string>(options.AncestorRunIds) { options.RunId };
             if (ancestors.Count > RunLimits.MaxRunDepth)
                 throw ActionErrors.Precondition($"子运行最多 {RunLimits.MaxRunDepth} 层，这一层已经超了");
 
@@ -93,6 +94,7 @@ internal static class RunUnits
                 Source = RunSource.Child,
                 ParentRunId = options.RunId,
                 AncestorActionIds = ancestors,
+                AncestorRunIds = ancestorRuns,
                 InitialVariables = values,
                 NeedsAsk = false,
                 Notify = false,
@@ -186,7 +188,8 @@ internal static class RunUnits
                 }
             }
 
-            bool timedOut = !handle.IsFinished;
+            // waitMs=0 只是「查一次」：没结束就如实报 running / queued，不能算超时。
+            bool timedOut = waitMs != 0 && !handle.IsFinished;
             ctx.SetOutput("done", Value.FromBool(handle.IsFinished));
             ctx.SetOutput("state", Value.FromText(timedOut ? "timeout" : StateText(handle.Status)));
             ctx.SetOutput("error", Value.FromText(handle.Error ?? ""));
@@ -311,6 +314,7 @@ internal static class RunUnits
                     $"「并行」最多 {RunLimits.MaxChildRunsPerParent} 支（现在 {branches.Count} 支）");
 
             var ancestors = new List<string>(options.AncestorActionIds) { options.ActionId };
+            var ancestorRuns = new List<string>(options.AncestorRunIds) { options.RunId };
             if (ancestors.Count > RunLimits.MaxRunDepth)
                 throw ActionErrors.Precondition($"子运行最多 {RunLimits.MaxRunDepth} 层，这一层已经超了");
 
@@ -341,6 +345,7 @@ internal static class RunUnits
                     Source = RunSource.Child,
                     ParentRunId = options.RunId,
                     AncestorActionIds = ancestors,
+                    AncestorRunIds = ancestorRuns,
                     InitialVariables = snapshot,
                     NeedsAsk = false,
                     Notify = false,

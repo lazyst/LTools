@@ -87,6 +87,7 @@
   退出流程先 `JobSupervisor.Stop()` 再停运行，保证退出过程中不会再拉起常驻。
 - 记录写 `state/job-state.json`（`actionId` / `attempts` / `lastExitReason` / `lastStartTick`，最多 20 条，
   后台排队原子写）；运行列表来源列与托盘提示显示「值守中 · 第 N 次」。记录只展示，不跨进程自动恢复。
+  退避等待中列表为空，但空状态会提示，并允许「全部停止」取消这次重启。
 - 值守重启写运行历史（来源「值守」），但 `Notify=false`：连续失败不刷提示；失败报告照常写最近一份。
 
 ## 3. 钩子让路与停止
@@ -101,6 +102,8 @@
   非 CapsLock 的自定义停止键仍由 `MacroHotkey` 注册系统热键兜底（普通 / 常驻两个 id）。
 - `AutomationRunner.StopNormal` / `StopResident` 分别调 `RunCoordinator.CancelNormal` / `CancelResident`；
   `Stop`（托盘 / 「全部停止」/ 退出）仍是 `CancelAll`。常驻不能成为停止键的盲区，但也不该被普通停止键误停。
+- 停止 / `run.stop` / `POST /api/runs/{id}/stop` 都能停「排队中」的运行：撤掉排队项、立即把句柄置为
+  `cancelled`，不会出现「接口回 404、它稍后照跑」。判上限、出队、开跑与撤队在同一把锁里串行。
 
 ## 4. 输入闸
 

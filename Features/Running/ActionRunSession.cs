@@ -33,6 +33,9 @@ internal sealed record RunJob
     /// <summary>从顶层到父运行的 ActionId 链（不含自己）；成环与深度校验用。</summary>
     public IReadOnlyList<string> AncestorActionIds { get; init; } = Array.Empty<string>();
 
+    /// <summary>从顶层到父运行的 runId 链（不含自己）；停运行族时按 runId 命中孙运行。</summary>
+    public IReadOnlyList<string> AncestorRunIds { get; init; } = Array.Empty<string>();
+
     /// <summary>写运行历史。<c>run.start</c> / 并行分支的子运行不写，避免把父动作的统计冲散。</summary>
     public bool RecordHistory { get; init; } = true;
 

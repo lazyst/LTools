@@ -172,6 +172,8 @@ internal static class RunCoordinator
     /// </summary>
     private static bool ShouldNotifyBusy(RunJob job)
     {
+        // 接口 / 子运行 / 值守是「程序调用」，被拒时由调用方读返回值 / 抛 precondition，不弹桌面提示。
+        if (job.Source is RunSource.Api or RunSource.Child or RunSource.Supervisor) return false;
         if (job.Source != RunSource.Hotkey) return true;
 
         long now = Environment.TickCount64;
@@ -219,9 +221,13 @@ internal static class RunCoordinator
         // 试运行永远不是常驻：整段独占输入 + 安全预算，不能借 resident 逃掉。
         bool resident = job.Resident && !exclusiveInput;
 
+        // 排队句柄可能已被「停止」撤销（正常情况下 StartGate 已挡住，这里是最后一道防线）。
+        if (handle != null && handle.IsFinished) return (RunSubmission.Rejected, null);
+
         // 没有别的运行，这次是「新的一轮」，运行期截图照旧整体清空。
         // 子运行 / 值守重启**不清**：父运行可能刚把截图路径交给它。
-        if (RunningActions.Count == 0 && ResidentActions.Count == 0 && !RunRegistry.HasActive &&
+        // 排队句柄在排队期间也登记在 RunRegistry 里，所以这里只看真正在跑的会话。
+        if (RunningActions.Count == 0 && ResidentActions.Count == 0 &&
             job.Source is not (RunSource.Child or RunSource.Supervisor))
         {
             ImageLibrary.ClearCaptures();
@@ -229,7 +235,8 @@ internal static class RunCoordinator
         }
 
         handle ??= NewHandle(job, RunStatus.running, resident);
-        int copyIndex = resident ? 1 : RunningActions.NextCopyIndex(job.ActionId);
+        // 子运行复用父动作的 ActionId，不能和真正的第 2 份共用副本号（否则运行列表出现「… #3」）。
+        int copyIndex = resident || job.Source == RunSource.Child ? 1 : RunningActions.NextCopyIndex(job.ActionId);
         handle.SetLabel(copyIndex > 1 ? $"{job.Name} #{copyIndex}" : job.Name);
         handle.MarkRunning();
         RunRegistry.Register(handle);
@@ -303,53 +310,86 @@ internal static class RunCoordinator
     /// <summary>运行结束（或空出槽位）后取下一个排队项；由 <c>RunCore</c> 的 finally 调。</summary>
     public static void Drain()
     {
-        while (true)
+        // 准入、出队、开跑必须在同一把锁里：否则两个运行同时结束会各自出队、各自开一份，
+        // 越过 EffectiveMaxConcurrent；也会和「全部停止」抢同一个排队项，出现停了又开跑。
+        lock (StartGate)
         {
-            ActionRunConfig cfg = AppState.ActionRun;
-            if (!cfg.AllowsQueue)
+            while (true)
             {
-                int cleared = CompleteQueued(RunQueue.Clear(), RunStopReason.cancelled, "队列已清空");
-                if (cleared > 0) AppLog.Info("Flow", $"已清空运行队列（{cleared} 项）");
+                ActionRunConfig cfg = AppState.ActionRun;
+                if (!cfg.AllowsQueue)
+                {
+                    int cleared = CompleteQueued(RunQueue.Clear(), RunStopReason.cancelled, "队列已清空");
+                    if (cleared > 0) AppLog.Info("Flow", $"已清空运行队列（{cleared} 项）");
+                    return;
+                }
+
+                if (RunningActions.Count >= cfg.EffectiveMaxConcurrent) return;
+
+                RunRequest? request = RunQueue.TryDequeue();
+                if (request == null) return;
+
+                // 排队期间动作可能被改 / 被删：出队时重读动作体，但**保留**请求里的变量与父运行。
+                ActionDto? action = ActionRegistry.FindById(request.ActionId);
+                if (action?.Program == null)
+                {
+                    CompleteQueued(request.Handle, RunStopReason.cancelled, "动作已被删除");
+                    ToastService.Show($"「{request.DisplayName}」已被删除，跳过", "动作排队",
+                        ToastService.DefaultDurationMs, ToastKind.warning, key: "run:busy");
+                    continue;
+                }
+
+                RunJob job = request.Job with
+                {
+                    Program = action.Program,
+                    Name = action.Name,
+                    ActionId = action.Id,
+                };
+
+                if (StartNow(job, request.Handle, exclusiveInput: false).Submission == RunSubmission.Started)
+                    return;
+
+                // 轮到它时档位 / 上限又变了：别再往下排，避免半截队列。
+                int dropped = CompleteQueued(RunQueue.Clear(), RunStopReason.cancelled, "队列已清空");
+                if (dropped > 0) AppLog.Info("Flow", $"已清空运行队列（{dropped} 项）");
                 return;
             }
-
-            if (RunningActions.Count >= cfg.EffectiveMaxConcurrent) return;
-
-            RunRequest? request = RunQueue.TryDequeue();
-            if (request == null) return;
-
-            // 排队期间动作可能被改 / 被删：出队时重读动作体，但**保留**请求里的变量与父运行。
-            ActionDto? action = ActionRegistry.FindById(request.ActionId);
-            if (action?.Program == null)
-            {
-                CompleteQueued(request.Handle, RunStopReason.cancelled, "动作已被删除");
-                ToastService.Show($"「{request.DisplayName}」已被删除，跳过", "动作排队",
-                    ToastService.DefaultDurationMs, ToastKind.warning, key: "run:busy");
-                continue;
-            }
-
-            RunJob job = request.Job with
-            {
-                Program = action.Program,
-                Name = action.Name,
-                ActionId = action.Id,
-            };
-
-            if (StartNow(job, request.Handle, exclusiveInput: false).Submission == RunSubmission.Started)
-                return;
-
-            // 轮到它时档位 / 上限又变了：别再往下排，避免半截队列。
-            int dropped = CompleteQueued(RunQueue.Clear(), RunStopReason.cancelled, "队列已清空");
-            if (dropped > 0) AppLog.Info("Flow", $"已清空运行队列（{dropped} 项）");
-            return;
         }
     }
 
     /// <summary>停某一个（指示器 / 运行列表里的 ✕）。</summary>
     public static bool Cancel(string runId) => Cancel(runId, RunStopReason.user);
 
-    public static bool Cancel(string runId, RunStopReason reason) =>
-        RunningActions.Cancel(runId, reason) || ResidentActions.Cancel(runId, reason);
+    public static bool Cancel(string runId, RunStopReason reason)
+    {
+        if (string.IsNullOrEmpty(runId)) return false;
+
+        string? actionId = null;
+        bool cancelled;
+        // 与 Drain / Submit 共用一把锁：排队项要么还在队列里（这里撤掉），
+        // 要么已经被出队开跑（这里能查到会话），不会漏成「404 但稍后照跑」。
+        lock (StartGate)
+        {
+            cancelled = RunningActions.Cancel(runId, reason) || ResidentActions.Cancel(runId, reason);
+            if (!cancelled)
+            {
+                RunRequest? queued = RunQueue.RemoveRun(runId);
+                if (queued == null) return false;
+                actionId = queued.ActionId;
+                CompleteQueued(queued.Handle, reason, "排队中的运行已撤销");
+                cancelled = true;
+            }
+        }
+
+        // 用户停掉的常驻不该被值守再拉起来（接口停止 / run.stop 同样算用户停止）。
+        if (cancelled && reason == RunStopReason.user)
+        {
+            if (actionId == null && RunRegistry.TryGet(runId, out RunHandle? handle))
+                actionId = handle?.ActionId;
+            if (!string.IsNullOrEmpty(actionId)) JobSupervisor.Cancel(actionId);
+        }
+        return cancelled;
+    }
 
     /// <summary>
     /// 停掉试运行（编辑器「停止」/ 关窗、MCP 试跑、跨进程试运行）。
@@ -369,8 +409,12 @@ internal static class RunCoordinator
     /// <summary>只停普通运行 + 清队列（普通停止热键）。</summary>
     public static int CancelNormal(out int queued)
     {
-        int cancelled = RunningActions.CancelAll(RunStopReason.user);
-        queued = CompleteQueued(RunQueue.Clear(), RunStopReason.cancelled, "用户停止，队列已清空");
+        int cancelled;
+        lock (StartGate)
+        {
+            cancelled = RunningActions.CancelAll(RunStopReason.user);
+            queued = CompleteQueued(RunQueue.Clear(), RunStopReason.cancelled, "用户停止，队列已清空");
+        }
         if (queued > 0)
             AppLog.Info("Flow", $"已清空运行队列（{queued} 项）");
         return cancelled;
@@ -398,8 +442,12 @@ internal static class RunCoordinator
         // 用户停止 / 退出：值守还在退避里的重启也一起取消，别停完又自己起来。
         JobSupervisor.CancelPending();
 
-        int cancelled = RunningActions.CancelAll(reason) + ResidentActions.CancelAll(reason);
-        queued = CompleteQueued(RunQueue.Clear(), RunStopReason.cancelled, "全部停止，队列已清空");
+        int cancelled;
+        lock (StartGate)
+        {
+            cancelled = RunningActions.CancelAll(reason) + ResidentActions.CancelAll(reason);
+            queued = CompleteQueued(RunQueue.Clear(), RunStopReason.cancelled, "全部停止，队列已清空");
+        }
         if (queued > 0)
             AppLog.Info("Flow", $"已清空运行队列（{queued} 项）");
         return cancelled;
@@ -427,19 +475,23 @@ internal static class RunCoordinator
         if (string.IsNullOrEmpty(actionId)) return 0;
 
         int cancelled = 0;
-        foreach (ActionRunSession session in RunningActions.Snapshot())
+        int queued;
+        lock (StartGate)
         {
-            if (!string.Equals(session.ActionId, actionId, StringComparison.Ordinal)) continue;
-            if (RunningActions.Cancel(session.RunId, RunStopReason.user)) cancelled++;
-        }
-        foreach (ActionRunSession session in ResidentActions.Snapshot())
-        {
-            if (!string.Equals(session.ActionId, actionId, StringComparison.Ordinal)) continue;
-            if (ResidentActions.Cancel(session.RunId, RunStopReason.user)) cancelled++;
-        }
+            foreach (ActionRunSession session in RunningActions.Snapshot())
+            {
+                if (!string.Equals(session.ActionId, actionId, StringComparison.Ordinal)) continue;
+                if (RunningActions.Cancel(session.RunId, RunStopReason.user)) cancelled++;
+            }
+            foreach (ActionRunSession session in ResidentActions.Snapshot())
+            {
+                if (!string.Equals(session.ActionId, actionId, StringComparison.Ordinal)) continue;
+                if (ResidentActions.Cancel(session.RunId, RunStopReason.user)) cancelled++;
+            }
 
-        int queued = CompleteQueued(RunQueue.RemoveAction(actionId),
-            RunStopReason.cancelled, "动作停止，队列已撤销");
+            queued = CompleteQueued(RunQueue.RemoveAction(actionId),
+                RunStopReason.cancelled, "动作停止，队列已撤销");
+        }
         if (queued > 0)
             AppLog.Info("Flow", $"已撤掉「{actionId}」的 {queued} 条排队运行");
 
@@ -454,16 +506,22 @@ internal static class RunCoordinator
         if (string.IsNullOrEmpty(parentRunId)) return 0;
 
         int cancelled = 0;
-        foreach (ActionRunSession session in SnapshotAll())
+        int queued;
+        lock (StartGate)
         {
-            bool descendant = string.Equals(session.Job.ParentRunId, parentRunId, StringComparison.Ordinal)
-                              || session.Job.AncestorActionIds.Contains(parentRunId, StringComparer.Ordinal);
-            if (!descendant) continue;
-            if (Cancel(session.RunId, RunStopReason.parent)) cancelled++;
-        }
+            foreach (ActionRunSession session in SnapshotAll())
+            {
+                // 祖辈要按 runId 比：AncestorActionIds 存的是动作 Id，比 runId 永远不命中，
+                // 孙运行（父已正常结束）就会漏停。
+                bool descendant = string.Equals(session.Job.ParentRunId, parentRunId, StringComparison.Ordinal)
+                                  || session.Job.AncestorRunIds.Contains(parentRunId, StringComparer.Ordinal);
+                if (!descendant) continue;
+                if (Cancel(session.RunId, RunStopReason.parent)) cancelled++;
+            }
 
-        int queued = CompleteQueued(RunQueue.RemoveParent(parentRunId),
-            RunStopReason.cancelled, "父运行停止，排队已撤销");
+            queued = CompleteQueued(RunQueue.RemoveParent(parentRunId),
+                RunStopReason.cancelled, "父运行停止，排队已撤销");
+        }
         return cancelled + queued;
     }
 

@@ -60,7 +60,20 @@ internal static class ApiAcl
         }
         catch (Exception ex)
         {
+            // 非 NTFS / 没权限：同一路径 + 同一时间戳只警告一次，别让状态页轮询把日志刷爆；
+            // 文件下次写入（时间戳变化）时还会再试。
+            lock (Gate)
+            {
+                _lastPath = path;
+                _lastStamp = SafeStamp(path);
+            }
             AppLog.Warn("Api", $"收紧 api 文件权限失败（{Path.GetFileName(path)}）：{ex.Message}");
         }
+    }
+
+    private static DateTime SafeStamp(string path)
+    {
+        try { return File.GetLastWriteTimeUtc(path); }
+        catch { return DateTime.MinValue; }
     }
 }

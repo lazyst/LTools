@@ -205,12 +205,47 @@ internal static class ProgramDiff
         CompareSteps(before.Else, after.Else, depth + 1, lines);
         CompareSteps(before.Body, after.Body, depth + 1, lines);
 
-        int parallels = Math.Max(before.Branches.Count, after.Branches.Count);
-        for (int i = 0; i < parallels; i++)
-        {
-            ParallelBranch? left = i < before.Branches.Count ? before.Branches[i] : null;
-            ParallelBranch? right = i < after.Branches.Count ? after.Branches[i] : null;
+        // 分支按名称（再按输出）对齐：中间插入 / 删除一支时，后面每支都不该被当成「改名」错位比较。
+        var beforeBranches = before.Branches.ToList();
+        var usedBefore = new bool[beforeBranches.Count];
+        var branchPairs = new List<(ParallelBranch? Left, ParallelBranch? Right)>();
 
+        foreach (ParallelBranch right in after.Branches)
+        {
+            int match = -1;
+            for (int i = 0; i < beforeBranches.Count; i++)
+            {
+                if (usedBefore[i]) continue;
+                if (!string.Equals(BranchName(beforeBranches[i]), BranchName(right), StringComparison.Ordinal)) continue;
+                match = i;
+                break;
+            }
+            if (match < 0)
+            {
+                for (int i = 0; i < beforeBranches.Count; i++)
+                {
+                    if (usedBefore[i]) continue;
+                    if (!string.Equals(BranchOut(beforeBranches[i]), BranchOut(right), StringComparison.Ordinal)) continue;
+                    match = i;
+                    break;
+                }
+            }
+
+            if (match >= 0)
+            {
+                usedBefore[match] = true;
+                branchPairs.Add((beforeBranches[match], right));
+            }
+            else
+            {
+                branchPairs.Add((null, right));
+            }
+        }
+        for (int i = 0; i < beforeBranches.Count; i++)
+            if (!usedBefore[i]) branchPairs.Add((beforeBranches[i], null));
+
+        foreach (var (left, right) in branchPairs)
+        {
             if (left == null)
                 lines.Add(new DiffLine(DiffKind.added, depth + 1,
                     $"并行分支「{BranchName(right!)}」：新增这一支"));

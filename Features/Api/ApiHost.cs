@@ -49,6 +49,9 @@ internal static class ApiHost
     private static Task _stopTask = Task.CompletedTask;
 
     private static readonly ConcurrentDictionary<Guid, Channel<RunSnapshot>> Subscribers = new();
+
+    /// <summary>先写基线快照、再登记订阅者：两件事必须原子，否则客户端可能先收到 finished 再收到过时的 started。</summary>
+    private static readonly object SubGate = new();
     private static bool _subscribed;
 
     public static bool IsRunning => _app != null;
@@ -258,7 +261,7 @@ internal static class ApiHost
 
             if (request.Wait)
             {
-                bool finished = handle.Wait(TimeSpan.FromSeconds(60), ctx.RequestAborted);
+                bool finished = await handle.WaitAsync(TimeSpan.FromSeconds(60), ctx.RequestAborted);
                 ApiAudit.Write("exec", action.Id, finished ? "finished" : "accepted",
                     Environment.TickCount64 - started, ctx);
                 if (ctx.RequestAborted.IsCancellationRequested) return Results.Empty;
@@ -317,13 +320,16 @@ internal static class ApiHost
                 SingleReader = true,
                 SingleWriter = false,
             });
-            Subscribers[id] = channel;
-
             try
             {
                 // 订阅之前已经在跑的，先补一遍当前状态（客户端按 started/queued 当快照用）。
-                foreach (RunHandle running in RunRegistry.SnapshotActive())
-                    channel.Writer.TryWrite(RunSnapshot.From(running));
+                // 补基线 + 登记订阅者要在同一把锁里：否则发布会把新事件插在基线前面。
+                lock (SubGate)
+                {
+                    foreach (RunHandle running in RunRegistry.SnapshotActive())
+                        channel.Writer.TryWrite(RunSnapshot.From(running));
+                    Subscribers[id] = channel;
+                }
                 await Flush(ctx, channel);
 
                 while (!ctx.RequestAborted.IsCancellationRequested)
@@ -351,7 +357,17 @@ internal static class ApiHost
             }
         });
 
-        app.StartAsync().GetAwaiter().GetResult();
+        try
+        {
+            app.StartAsync().GetAwaiter().GetResult();
+        }
+        catch
+        {
+            // 端口被占等：StartAsync 失败时 WebApplication 不会被 StopCore 接管，必须在这里释放。
+            try { app.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+            catch { /* 释放失败不掩盖原始异常 */ }
+            throw;
+        }
         _app = app;
         _port = settings.Port;
         LastError = null;
@@ -418,19 +434,26 @@ internal static class ApiHost
 
     private static void OnRunChanged(RunSnapshot snapshot)
     {
-        foreach (Channel<RunSnapshot> channel in Subscribers.Values)
+        // 与 /api/events 的「补基线 + 登记」互斥，保证基线一定排在新事件前面。
+        lock (SubGate)
         {
-            try { channel.Writer.TryWrite(snapshot); }
-            catch { /* 慢客户端已断开 */ }
+            foreach (Channel<RunSnapshot> channel in Subscribers.Values)
+            {
+                try { channel.Writer.TryWrite(snapshot); }
+                catch { /* 慢客户端已断开 */ }
+            }
         }
     }
 
     private static void CloseSubscribers()
     {
-        foreach (var pair in Subscribers)
+        lock (SubGate)
         {
-            Subscribers.TryRemove(pair.Key, out _);
-            try { pair.Value.Writer.TryComplete(); } catch { /* 已释放 */ }
+            foreach (var pair in Subscribers)
+            {
+                Subscribers.TryRemove(pair.Key, out _);
+                try { pair.Value.Writer.TryComplete(); } catch { /* 已释放 */ }
+            }
         }
     }
 

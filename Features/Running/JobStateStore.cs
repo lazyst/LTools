@@ -53,6 +53,11 @@ internal static class JobStateStore
     private static List<JobStateEntry>? _pending;
     private static bool _writing;
 
+    /// <summary>每次 Save / SaveNow 递增；写盘前比版本，旧快照不覆盖新快照。</summary>
+    private static long _version;
+    private static long _pendingVersion;
+    private static long _writtenVersion = long.MinValue;
+
     public static string FilePath => Path.Combine(AppPaths.StateDir, "job-state.json");
 
     /// <summary>把当前值守表排进写队列（同一时刻最多一个写线程，后写覆盖先写）。</summary>
@@ -62,6 +67,7 @@ internal static class JobStateStore
         lock (Gate)
         {
             _pending = snapshot;
+            _pendingVersion = ++_version;
             if (_writing) return;
             _writing = true;
         }
@@ -73,8 +79,13 @@ internal static class JobStateStore
     public static void SaveNow(IEnumerable<JobStateEntry> entries)
     {
         List<JobStateEntry> snapshot = Normalize(entries);
-        lock (Gate) _pending = null;   // 丢掉还没写的旧快照，退出时以这一份为准。
-        Write(snapshot);
+        long version;
+        lock (Gate)
+        {
+            _pending = null;   // 丢掉还没写的旧快照，退出时以这一份为准。
+            version = ++_version;
+        }
+        Write(snapshot, version);
     }
 
     private static List<JobStateEntry> Normalize(IEnumerable<JobStateEntry> entries) =>
@@ -89,9 +100,11 @@ internal static class JobStateStore
         while (true)
         {
             List<JobStateEntry>? next;
+            long version;
             lock (Gate)
             {
                 next = _pending;
+                version = _pendingVersion;
                 _pending = null;
                 if (next == null)
                 {
@@ -100,15 +113,21 @@ internal static class JobStateStore
                 }
             }
 
-            Write(next);
+            Write(next, version);
         }
     }
 
-    private static void Write(List<JobStateEntry> entries)
+    private static void Write(List<JobStateEntry> entries, long version)
     {
         try
         {
-            lock (WriteGate) AtomicFile.WriteJson(FilePath, entries, Json);
+            lock (WriteGate)
+            {
+                // 已经有更新的一份写过了（例如 SaveNow 抢先）：旧快照直接丢弃。
+                if (version < _writtenVersion) return;
+                AtomicFile.WriteJson(FilePath, entries, Json);
+                _writtenVersion = version;
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {

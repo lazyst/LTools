@@ -88,6 +88,20 @@ internal static class RunQueue
         lock (Gate) return Items.ToArray();
     }
 
+    /// <summary>撤掉指定 runId 的排队项（接口 <c>/api/runs/{id}/stop</c>、<c>run.stop</c> 用）。</summary>
+    public static RunRequest? RemoveRun(string runId)
+    {
+        if (string.IsNullOrEmpty(runId)) return null;
+        lock (Gate)
+        {
+            int index = Items.FindIndex(x => string.Equals(x.Handle.RunId, runId, StringComparison.Ordinal));
+            if (index < 0) return null;
+            RunRequest request = Items[index];
+            Items.RemoveAt(index);
+            return request;
+        }
+    }
+
     /// <summary>撤掉某个动作还在排队的运行（面板「停止运行」用）。</summary>
     public static IReadOnlyList<RunRequest> RemoveAction(string actionId)
     {

@@ -43,6 +43,8 @@ public partial class AiView : UserControl
     private bool _reloading;
     private bool _applying;
     private bool _applyingApi;
+    private bool _apiDirty;
+    private bool _suppressApiEvents;
     private bool _polling;
     private string _page = "connect";
 
@@ -264,34 +266,57 @@ public partial class AiView : UserControl
 
     private async void ApiSettings_Changed(object sender, RoutedEventArgs e)
     {
-        if (_loading) return;
+        if (_loading || _suppressApiEvents) return;
         await ApplyApiAsync();
     }
 
     private async Task ApplyApiAsync()
     {
-        if (_applyingApi) return;
+        // 正在保存时又改了一次：记住，等这一轮结束再按最新界面值存一次（别把后一次改动吞掉）。
+        if (_applyingApi)
+        {
+            _apiDirty = true;
+            return;
+        }
+
         _applyingApi = true;
         try
         {
-            int typed = int.TryParse(ApiPortBox.Text.Trim(), out int value) ? value : _api.Port;
-            var request = new ApiApplyRequest(
-                ApiEnabledBox.IsChecked == true,
-                ApiAllowExecBox.IsChecked == true,
-                ApiSettings.NormalizePort(typed));
-
-            (ApiState? state, string? error) = await ApiControl.ApplyAsync(request);
-            if (state == null)
+            do
             {
-                ToastService.Show("保存本地接口设置失败：" + (error ?? "不知道原因"), "本地接口", 4000, ToastKind.error);
-                return;
-            }
+                _apiDirty = false;
+                int typed = int.TryParse(ApiPortBox.Text.Trim(), out int value) ? value : _api.Port;
+                var request = new ApiApplyRequest(
+                    ApiEnabledBox.IsChecked == true,
+                    ApiAllowExecBox.IsChecked == true,
+                    ApiSettings.NormalizePort(typed));
 
-            _api = state;
-            ApiEnabledBox.IsChecked = _api.Enabled;
-            ApiAllowExecBox.IsChecked = _api.AllowExec;
-            ApiPortBox.Text = _api.Port.ToString();
-            RefreshApiStatus(state);
+                (ApiState? state, string? error) = await ApiControl.ApplyAsync(request);
+                if (state == null)
+                {
+                    ToastService.Show("保存本地接口设置失败：" + (error ?? "不知道原因"), "本地接口", 4000, ToastKind.error);
+                    return;
+                }
+
+                _api = state;
+                // 用户在这轮保存期间又改过：别用服务端结果覆盖他刚点的选项，直接再存一轮。
+                if (!_apiDirty)
+                {
+                    _suppressApiEvents = true;
+                    try
+                    {
+                        ApiEnabledBox.IsChecked = _api.Enabled;
+                        ApiAllowExecBox.IsChecked = _api.AllowExec;
+                        ApiPortBox.Text = _api.Port.ToString();
+                    }
+                    finally
+                    {
+                        _suppressApiEvents = false;
+                    }
+                }
+                RefreshApiStatus(state);
+            }
+            while (_apiDirty);
         }
         finally
         {

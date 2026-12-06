@@ -27,9 +27,12 @@ internal static class RunSuite
         cases.Add(new("runAdmission", "队列里已有同名：拒（不越按越多）", SameActionQueued));
         cases.Add(new("runAdmission", "自动触发 / 试运行：忙碌不排队", TriggerAndTrial));
         cases.Add(new("runChild", "子运行：只在并发档开跑，永不排队", ChildAdmission));
+        cases.Add(new("runChild", "停顶层运行能级联停到孙运行（按 runId 链）", FamilyGrandchild));
         cases.Add(new("runHandle", "句柄：排队就定型，完成信号可等待", HandleBasics));
         cases.Add(new("runHandle", "句柄：排队 / 出队是同一个 runId", QueueKeepsRunId));
+        cases.Add(new("runHandle", "排队中的运行也能按 runId 停掉", QueuedCancel));
         cases.Add(new("runUnits", "运行原语：注册 / 试运行禁用 / 拒绝等自己", RunUnitsBasics));
+        cases.Add(new("runUnits", "run.wait 只查一次（waitMs=0）报运行中，不算超时", WaitZeroState));
         cases.Add(new("runAdmission", "配置夹取与各档的有效上限", ConfigClamp));
         cases.Add(new("runCore", "注册表：登记 / 摘除 / 计数 / 快照", RegistryBasics));
         cases.Add(new("runCore", "注册表：同一动作的副本号与显示名", CopyIndex));
@@ -260,6 +263,29 @@ internal static class RunSuite
         Check.Equal(0, RunQueue.Count, "清空后为空");
     }
 
+    private static void FamilyGrandchild()
+    {
+        string top = "run-top-" + Guid.NewGuid().ToString("N")[..6];
+        string mid = "run-mid-" + Guid.NewGuid().ToString("N")[..6];
+        var grand = new ActionRunSession(new RunJob
+        {
+            Program = new ActionProgram { Name = "孙" },
+            Name = "孙",
+            ActionId = "act-grand",
+            Source = RunSource.Child,
+            ParentRunId = mid,
+            AncestorActionIds = new[] { "act-mid", "act-top" },
+            AncestorRunIds = new[] { top, mid },
+        }, "run-grand-" + Guid.NewGuid().ToString("N")[..6], 1, false);
+        RunningActions.TryAdd(grand);
+
+        int cancelled = RunCoordinator.CancelFamily(top);
+        Check.True(cancelled >= 1, "停顶层运行能停到孙运行");
+        Check.True(grand.Cts.IsCancellationRequested, "孙运行已被取消");
+
+        RunningActions.Remove(grand);
+    }
+
     private static void ChildAdmission()
     {
         var exclusive = new ActionRunConfig(ActionRunMode.exclusive);
@@ -306,6 +332,23 @@ internal static class RunSuite
             "结束后仍在最近结果里可查");
     }
 
+    private static void QueuedCancel()
+    {
+        RunQueue.Clear();
+        string runId = "run-qc-" + Guid.NewGuid().ToString("N")[..6];
+        var handle = new RunHandle(runId, "act-qc", "排队可停", null, null, RunStatus.queued);
+        RunJob job = Job("排队可停", "act-qc");
+        Check.True(RunQueue.TryEnqueue(new RunRequest(job, handle)), "入队");
+        Check.Equal(1, RunQueue.Count, "队列里有 1 条");
+
+        Check.True(RunCoordinator.Cancel(runId, RunStopReason.user), "按 runId 停排队中的运行");
+        Check.True(handle.IsFinished, "排队句柄已结束");
+        Check.Equal(RunStatus.cancelled, handle.Status, "状态是 cancelled");
+        Check.Equal(0, RunQueue.Count, "排队项已撤掉");
+        Check.False(RunCoordinator.Cancel(runId, RunStopReason.user), "再停一次返回 false");
+        RunQueue.Clear();
+    }
+
     private static void QueueKeepsRunId()
     {
         RunQueue.Clear();
@@ -320,6 +363,33 @@ internal static class RunSuite
         Check.Equal(runId, got?.Handle.RunId, "出队还是同一个 runId");
         Check.True(ReferenceEquals(handle, got?.Handle), "出队还是同一个句柄");
         RunQueue.Clear();
+    }
+
+    private static void WaitZeroState()
+    {
+        string runId = "run-wz-" + Guid.NewGuid().ToString("N")[..6];
+        var target = new RunHandle(runId, "act-wz", "查一次", null, null, RunStatus.running);
+        RunRegistry.Register(target);
+
+        var program = new ActionProgram { Name = "查一次" };
+        program.Variables.Add(new VariableDef { Key = "st", Type = ValueKind.text });
+        program.Variables.Add(new VariableDef { Key = "dn", Type = ValueKind.@bool });
+        var step = new Step { Unit = "run.wait" }.WithText("run", runId).WithText("waitMs", "0");
+        step.Out["state"] = "st";
+        step.Out["done"] = "dn";
+        program.Steps.Add(step);
+
+        ActionRunResult result = new ActionEngine().Run(program,
+            new ActionRunOptions { RunId = "run-outer", ActionId = "act-outer" });
+
+        Check.True(result.Ok, "waitMs=0 不算失败");
+        Check.Equal("running", result.Variables.TryGetValue("st", out Value? st) ? st?.AsText() ?? "" : "",
+            "没结束时报 running，不是 timeout");
+        Check.True(result.Variables.TryGetValue("dn", out Value? dn) && dn?.BoolValue == false, "done=false");
+
+        target.Complete(RunStatus.done, RunStopReason.none,
+            ActionRunResult.Success(new Dictionary<string, Value>(), 1, TimeSpan.FromMilliseconds(5)));
+        RunRegistry.MarkFinished(target);
     }
 
     private static void RunUnitsBasics()

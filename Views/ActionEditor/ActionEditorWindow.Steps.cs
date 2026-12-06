@@ -119,7 +119,9 @@ public partial class ActionEditorWindow
             {
                 if (step.Branches.Count == 0)
                 {
-                    _rows.Add(MarkerRow("还没有分支 · 用行内「＋」或右键加一支", depth + 1));
+                    // 没有分支时这一行只是提示；选中后从工具箱加步骤，落在并行步骤之后（不落到动作末尾）。
+                    _rows.Add(MarkerRow("还没有分支 · 用行内「＋」或右键加一支", depth + 1,
+                        list, i + 1, parallelOwner: step));
                 }
                 else
                 {
@@ -498,6 +500,7 @@ public partial class ActionEditorWindow
 
         PushUndo("加一路并行分支");
         owner.Branches.Add(branch);
+        _collapsed.Remove(owner);
         ReloadRows();
     }
 

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
+using System.Threading.Tasks;
 using LTools.Core.Actions;
 
 namespace LTools.Core.Running;
@@ -156,6 +157,31 @@ public sealed class RunHandle
 
         int index = WaitHandle.WaitAny(new[] { Done.WaitHandle, wake.WaitHandle }, timeout);
         return index == 0;
+    }
+
+    /// <summary>
+    /// 异步等待（本地接口 <c>wait=true</c> 用）：不占调用线程，超时 / 取消都返回 false。
+    /// </summary>
+    public Task<bool> WaitAsync(TimeSpan timeout, CancellationToken token)
+    {
+        if (Done.IsSet) return Task.FromResult(true);
+        if (token.IsCancellationRequested) return Task.FromResult(false);
+
+        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        RegisteredWaitHandle registration = ThreadPool.RegisterWaitForSingleObject(
+            Done.WaitHandle,
+            static (state, timedOut) => ((TaskCompletionSource<bool>)state!).TrySetResult(!timedOut),
+            tcs, timeout, executeOnlyOnce: true);
+        CancellationTokenRegistration cancel = token.Register(
+            static state => ((TaskCompletionSource<bool>)state!).TrySetResult(false), tcs);
+
+        _ = tcs.Task.ContinueWith(_ =>
+        {
+            registration.Unregister(null);
+            cancel.Dispose();
+        }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+
+        return tcs.Task;
     }
 
     /// <summary>给 <c>run.wait</c> 用：结果在等待期间不被淘汰。</summary>
