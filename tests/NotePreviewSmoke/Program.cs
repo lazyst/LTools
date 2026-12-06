@@ -70,6 +70,8 @@ internal static class Program
         }
         finally
         {
+            // 这是临时笔记：别让「未保存」确认弹窗挡住无人值守的冒烟（它真的会一直等人点）。
+            DiscardPendingChanges(window);
             window?.Close();
             Pump(300);
             try { Directory.Delete(root, recursive: true); } catch { }
@@ -171,6 +173,10 @@ internal static class Program
     }
 
     // ============ 辅助 ============
+
+    /// <summary>清掉「有未保存改动」标记：冒烟驱动窗口改过正文，直接关会弹确认框。</summary>
+    private static void DiscardPendingChanges(Window? window) =>
+        window?.GetType().GetField("_dirty", Any)?.SetValue(window, false);
 
     private static string LongBody(int blocks)
     {

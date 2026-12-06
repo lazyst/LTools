@@ -453,6 +453,8 @@ internal static class Program
         Check(PlaceholderVisible(placeholder), "新建后占位文字重新出现");
         Save(Render(win), Path.Combine(_out, "empty.png"));
 
+        // 冒烟改过正文：清掉脏标记，别弹「未保存」确认框（无人值守时会一直等）。
+        win.GetType().GetField("_dirty", Any)?.SetValue(win, false);
         win.Close();
         Flush(win);
     }
