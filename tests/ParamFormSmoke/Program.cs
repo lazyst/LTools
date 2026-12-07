@@ -5,6 +5,7 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -753,12 +754,21 @@ internal static class Program
 
         var host = (ContentControl?)Field(editor, "DrawerHost");
         Check(host?.Content is StepFormView, "右栏打开了参数表单");
+        var ifForm = host?.Content as StepFormView;
 
         // 行上的 ✕ 是即时的：空条件 / 缺必填不用先点「校验」就能看到。
         StepRow? ifRow = RowsOf(editor).FirstOrDefault(r => ReferenceEquals(r.Step, step));
         Check(ifRow?.IssueMark == "✕", "空条件块行首标着错误");
         Check(ifRow?.IssueTip.Contains("条件", StringComparison.Ordinal) == true,
             "悬停说明指出差什么");
+
+        // 空条件也允许保存：抽屉不关，行首继续标 ✕（校验器仍然拦运行）。
+        if (ifForm != null) Call(ifForm, "Ok_Click", ifForm, new RoutedEventArgs());
+        editor.UpdateLayout();
+        Check(live.Steps.Count == 1 && live.Steps[0].When.Rows.Count == 0 && Field(editor, "_frame") != null,
+            "空条件也允许保存（步骤留着、抽屉不关）");
+        Check(RowsOf(editor).FirstOrDefault(r => ReferenceEquals(r.Step, live.Steps[0]))?.IssueMark == "✕",
+            "保存后空条件仍标 ✕");
 
         // 收掉抽屉（相当于取消表单编辑），已经落位的步骤不受影响。
         Call(editor, "CloseDrawer");
@@ -772,6 +782,24 @@ internal static class Program
         Check(toastRow?.IssueMark == "✕", "缺必填参数的行首有 ✕");
         Check(toastRow?.IssueTip.Contains("内容", StringComparison.Ordinal) == true,
             "悬停说明点名缺少的参数");
+
+        // 必填星号是红字，标签本体仍是正文色。
+        var toastForm = host?.Content as StepFormView;
+        var toastLabel = toastForm == null ? null : FindAll<TextBlock>(toastForm).FirstOrDefault(t =>
+            t.Inlines.OfType<Run>().FirstOrDefault()?.Text == "内容");
+        var star = toastLabel?.Inlines.OfType<Run>().LastOrDefault();
+        var dangerBrush = Application.Current.TryFindResource("DangerBrush");
+        Check(star?.Text == " *" && ReferenceEquals(star.Foreground, dangerBrush),
+            "必填项的 * 用危险色（红）");
+
+        // 空参数也能保存：缺内容不拦，抽屉不关，行首的 ✕ 继续留着。
+        if (toastForm != null) Call(toastForm, "Ok_Click", toastForm, new RoutedEventArgs());
+        editor.UpdateLayout();
+        Check(Field(editor, "_frame") != null && host?.Content is StepFormView,
+            "空参数也能保存（抽屉不关）");
+        Check(toastForm != null && Prop(toastForm, "HasEdits") is false, "保存后不再算未保存改动");
+        Check(RowsOf(editor).FirstOrDefault(r => r.Step?.Unit == "ui.toast")?.IssueMark == "✕",
+            "保存后行首仍标着缺必填");
 
         SavePng(editor, "step-add-first.png");
 

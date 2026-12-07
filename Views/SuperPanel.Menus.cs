@@ -218,7 +218,7 @@ public partial class SuperPanelWindow
         return menu;
     }
 
-    private void ShowAddMenu(PanelGroupDto group, UIElement? target)
+    private ContextMenu BuildAddMenu(PanelGroupDto group, UIElement? target)
     {
         var menu = new ContextMenu();
         AddSimpleMenu(menu, group);
@@ -231,7 +231,7 @@ public partial class SuperPanelWindow
         TrackInteract(menu);
         menu.PlacementTarget = target;
         menu.Placement = target != null ? PlacementMode.Bottom : PlacementMode.MousePoint;
-        menu.IsOpen = true;
+        return menu;
     }
 
     /// <summary>「新建简单动作 ▸」：点一种预设，只问它自己的那一两个参数。</summary>

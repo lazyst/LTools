@@ -702,6 +702,25 @@ internal static class Program
                 && text2?.Text == "尚未为“noscene2”添加专用设置",
                 text2?.Text ?? "null");
 
+            // ---- ⑭ 「添加」格右键也要弹新建菜单（以前只有左键，右键像块死格） ----
+            // 右击能弹菜单的前提是格子自己挂了 ContextMenu（WPF 原生右键入口）；左键打开同一份。
+            var addTile = AddTileOf(reopened);
+            Check("⑭ 面板里有「添加」格", addTile != null);
+            var addMenu = addTile?.ContextMenu;
+            Check("⑭ 「添加」格挂了右键菜单", addMenu != null);
+            Check("⑭ 菜单里有「新建组合动作」/「从动作池选择」",
+                addMenu != null
+                && addMenu.Items.OfType<MenuItem>().Any(i => i.Header?.ToString() == "新建组合动作")
+                && addMenu.Items.OfType<MenuItem>().Any(i => i.Header?.ToString() == "从动作池选择"));
+            if (addTile != null)
+            {
+                addTile.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Pump(reopened, 200);
+            }
+            Check("⑭ 左键打开的是同一份菜单", addMenu?.IsOpen == true);
+            if (addMenu != null) addMenu.IsOpen = false;
+            Pump(reopened, 120);
+
             reopened.Close();
             Pump(null, 100);
         }
@@ -859,6 +878,21 @@ internal static class Program
             object? tref = button.Tag;
             if (tref?.GetType().GetProperty("ActionId")?.GetValue(tref) is string id && id == actionId)
                 return button;
+        }
+        return null;
+    }
+
+    /// <summary>分组末尾的「添加」格（按钮内容里带「添加」字样；它不进 <c>_tiles</c>）。</summary>
+    private static Button? AddTileOf(DependencyObject root)
+    {
+        if (root is Button button && button.Content is StackPanel content
+            && content.Children.OfType<TextBlock>().Any(t => t.Text == "添加"))
+            return button;
+
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            if (AddTileOf(VisualTreeHelper.GetChild(root, i)) is { } found) return found;
         }
         return null;
     }

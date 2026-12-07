@@ -785,23 +785,22 @@ public partial class PanelManageView : UserControl
         });
         btn.Content = content;
 
-        btn.Click += (_, _) =>
+        // 菜单挂在格子上：左键点开、右键走 WPF 原生的 ContextMenu（和面板里的「＋」一致）。
+        var menu = new ContextMenu();
+        var owner = Window.GetWindow(this);
+        void Add(string header, Action act)
         {
-            var menu = new ContextMenu();
-            var owner = Window.GetWindow(this);
-            void Add(string header, Action act)
-            {
-                var mi = new MenuItem { Header = header };
-                mi.Click += (_, _) => Dispatcher.InvokeAsync(() => { act(); RefreshAll(); });
-                menu.Items.Add(mi);
-            }
-            AddSimpleMenu(menu, group);
-            Add("新建组合动作", () => PanelActionOps.AddNew(owner, group));
-            Add("从动作池选择", () => PanelActionOps.AddExisting(owner, group));
-            menu.PlacementTarget = btn;
-            menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
-            menu.IsOpen = true;
-        };
+            var mi = new MenuItem { Header = header };
+            mi.Click += (_, _) => Dispatcher.InvokeAsync(() => { act(); RefreshAll(); });
+            menu.Items.Add(mi);
+        }
+        AddSimpleMenu(menu, group);
+        Add("新建组合动作", () => PanelActionOps.AddNew(owner, group));
+        Add("从动作池选择", () => PanelActionOps.AddExisting(owner, group));
+        menu.PlacementTarget = btn;
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        btn.ContextMenu = menu;
+        btn.Click += (_, _) => menu.IsOpen = true;
         return btn;
     }
 

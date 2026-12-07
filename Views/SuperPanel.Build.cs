@@ -767,7 +767,10 @@ public partial class SuperPanelWindow
             Foreground = Res("HintTextBrush"),
         });
         btn.Content = content;
-        btn.Click += (_, _) => ShowAddMenu(group, btn);
+        // 菜单挂在格子上：左键点开、右键走 WPF 原生的 ContextMenu（以前只有左键，右键像块死格）。
+        var menu = BuildAddMenu(group, btn);
+        btn.ContextMenu = menu;
+        btn.Click += (_, _) => menu.IsOpen = true;
         return btn;
     }
 

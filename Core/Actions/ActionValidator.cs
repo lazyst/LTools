@@ -504,6 +504,14 @@ internal static class ActionValidator
                 continue;
             }
 
+            // 显式写成空串 / 空变量不算填过：编辑器允许先保存空参数，但运行前必须有值。
+            if (input.Required && input.Default == null && arg.IsEmpty)
+            {
+                issues.Add(new ActionIssue($"{path}/in/{input.Key}", label, step.Unit, input.Key,
+                    $"必填参数「{input.Label}」还是空的", IssueSeverity.error));
+                continue;
+            }
+
             ValidateArg(program, step, path, label, input, arg, produced, resourceRoot, draftCheck, allowReturn,
                 resolveSubAction, issues);
         }

@@ -100,7 +100,8 @@ new InputSpec("timeoutMs", "最多等待", ValueKind.number, InputEditor.number,
 - 日常编辑：编辑器右栏抽屉（见 [action-editor.md](action-editor.md)），`StepFormView` 只回传
   `Saved` / `Cancelled` / `NavigateDelta` / `ContinueAdding`，不设 `DialogResult`、不关窗。
 - 独立使用：`StepEditorDialog` 薄壳。
-- 保存只有一条路径 `TrySave()`：校验必填 → 写 `Out` / 失败策略 / 延迟 / 跳过 / 备注。
+- 保存只有一条路径 `TrySave()`：写 `Out` / 失败策略 / 延迟 / 跳过 / 备注。空参数（含必填 / 空条件）
+  也允许保存，只有格式填错（重试次数 / 间隔）才拦；缺什么由校验器标 error（行首 `✕`）。
 - Enter / Esc 由表单自己收（多行框里 Enter 是换行）；**别给按钮挂 `IsDefault` / `IsCancel`**。
 - 目标步骤在编辑期间被撤销 / 删除 / 拖动过：提示「步骤已经变了」，不按旧下标写。
 

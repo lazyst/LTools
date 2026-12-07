@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using LTools.Core.Actions;
 
 namespace LTools.Core.SelfTest;
@@ -15,6 +17,7 @@ internal static class StepAddSuite
     {
         cases.Add(new("stepadd", "建骨架：套默认值，缺必填 / 空条件也照建", Build));
         cases.Add(new("stepadd", "默认值只写可见参数", HiddenDefaults));
+        cases.Add(new("stepadd", "显式空串也算缺必填", EmptyRequiredStillInvalid));
     }
 
     private static void Build()
@@ -55,5 +58,28 @@ internal static class StepAddSuite
         Check.False(find.In.ContainsKey("limit"), "收起的参数不写默认值");
         Check.False(find.In.ContainsKey("order"), "收起的枚举也不写");
         Check.False(find.In.ContainsKey("image"), "必填的模板图先空着");
+    }
+
+    /// <summary>
+    /// 编辑器允许空参数先保存，但校验器不能把「写成空串」当成填过：
+    /// 必填项缺键与空串都要报 error，行首 ✕ 才会一直留着。
+    /// </summary>
+    private static void EmptyRequiredStillInvalid()
+    {
+        var program = new ActionProgram { Name = "空参数" };
+        program.Steps.Add(new Step { Unit = "ui.toast", In = { ["text"] = StepArg.FromText("") } });
+
+        ActionValidationResult empty = ActionValidator.Validate(program);
+        Check.True(empty.Issues.Any(i => i.Unit == "ui.toast" && i.Key == "text"
+                && i.Severity == IssueSeverity.error
+                && i.Message.Contains("还是空的", StringComparison.Ordinal)),
+            "空串的必填参数报「还是空的」");
+
+        program.Steps[0].In.Clear();
+        ActionValidationResult missing = ActionValidator.Validate(program);
+        Check.True(missing.Issues.Any(i => i.Unit == "ui.toast" && i.Key == "text"
+                && i.Severity == IssueSeverity.error
+                && i.Message.Contains("缺少必填参数", StringComparison.Ordinal)),
+            "没写这一项报「缺少必填参数」");
     }
 }

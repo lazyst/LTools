@@ -94,12 +94,20 @@ public partial class StepFormView
 
         var label = new TextBlock
         {
-            Text = input.Required ? input.Label + " *" : input.Label,
             Foreground = (System.Windows.Media.Brush)FindResource(
                 input.Required ? "TextBrush" : "SecondaryTextBrush"),
             VerticalAlignment = VerticalAlignment.Center,
             TextWrapping = TextWrapping.Wrap,
         };
+        label.Inlines.Add(new System.Windows.Documents.Run(input.Label));
+        if (input.Required)
+        {
+            // 必填星号单独一段红字：标签本身保持正文色，只让 * 醒目。
+            label.Inlines.Add(new System.Windows.Documents.Run(" *")
+            {
+                Foreground = (System.Windows.Media.Brush)FindResource("DangerBrush"),
+            });
+        }
 
         // 第一行放输入控件，第二行（有说明时）放「该填什么」——说明不占标签列，
         // 长文本可以贴着输入框的宽度换行。

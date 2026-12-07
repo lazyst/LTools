@@ -13,12 +13,12 @@ using LTools.Views.Controls;
 namespace LTools.Views;
 
 /// <summary>
-/// 把表单写回步骤：必填校验、重试参数就地校验、输出映射与步骤选项落值。
+/// 把表单写回步骤：输入 / 条件落值、重试参数就地校验、输出映射与步骤选项落值。
 /// </summary>
 public partial class StepFormView
 {
     /// <summary>
-    /// 把表单写回步骤；必填项为空时提示并返回 false（抽屉 / 弹窗都不关）。
+    /// 把表单写回步骤；空参数（含必填 / 空条件）照样保存，只有格式填错（重试次数、间隔）才返回 false。
     /// 成功时 <see cref="Result"/> 是**独立克隆**：抽屉保存后表单继续开着，
     /// 之后在表单里的改动不能直接落到已经进动作列表的那一步上。
     /// </summary>
@@ -27,43 +27,8 @@ public partial class StepFormView
         SyncStepArgs();
         SyncConditions();
 
-        // 带条件的单元（如果 / 条件循环）：一行条件都没有就别关框，先填一行
-        if (_spec.Conditioned && _step.When.Rows.Count == 0)
-        {
-            ProblemText.Text = "还没有条件：至少填一行（左值 + 比较方式）";
-            ProblemText.ToolTip = ProblemText.Text;
-            ProblemText.Visibility = Visibility.Visible;
-            return false;
-        }
-
-        var missing = new List<InputSpec>();
-        foreach (var row in _rows)
-        {
-            if (!row.Spec.Required) continue;
-            if (!StepSummary.IsVisible(row.Spec, _step, _spec)) continue;
-
-            bool present = _step.In.TryGetValue(row.Spec.Key, out var arg);
-            if (present && arg != null && !arg.IsEmpty) continue;
-
-            // 根本没写这一项：有默认值就是取默认值（ShouldKeep 也不把等于默认值的数写进步骤，
-            // 校验器同样只在 Default == null 时才算缺）。写了但空着仍算缺。
-            if (!present && row.Spec.Default != null) continue;
-
-            missing.Add(row.Spec);
-            row.Editor.MarkMissing(true);
-        }
-
-        if (missing.Count > 0)
-        {
-            // 必填项在高级参数里时先展开，别让用户对着看不见的框找错误。
-            if (missing.Any(spec => spec.Advanced)) SetAdvancedExpanded(true);
-
-            ProblemText.Text = $"还缺 {missing.Count} 项：{string.Join("、", missing.Select(s => s.Label))}";
-            ProblemText.ToolTip = ProblemText.Text;
-            ProblemText.Visibility = Visibility.Visible;
-            return false;
-        }
-
+        // 空参数也允许保存：必填没填、条件还没加都不拦（和「先落位、后补参数」一致）。
+        // 缺什么由行首 ✕ / 「校验」继续标出来，运行前补齐即可。
         foreach (var row in _rows) row.Editor.MarkMissing(false);
         ProblemText.Visibility = Visibility.Collapsed;
 
