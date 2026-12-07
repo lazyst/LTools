@@ -501,6 +501,12 @@ internal static class Program
         editor.UpdateLayout();
         Check(Math.Abs(body.Height - 460) < 0.5, $"拖过头夹在上限（实际 {body.Height:F0}）");
 
+        // 双击把手回默认（只动内存，不写配置）。
+        Call(editor, "ResetRunPanelHeight");
+        editor.UpdateLayout();
+        Check(Math.Abs(body.Height - 220) < 0.5, $"双击把手回到默认 220（实际 {body.Height:F0}）");
+        Check((double?)Field(editor, "_runPanelRatio") == 0, "重置后比例也清成 0");
+
         // 变量快照 + 失败摘要（成功 / 失败结果都由引擎给，这里直接造一个失败结果）。
         var variables = new Dictionary<string, Value>
         {

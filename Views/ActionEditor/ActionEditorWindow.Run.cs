@@ -178,11 +178,30 @@ public partial class ActionEditorWindow
 
     private void RunResizeGrip_DragCompleted(object sender, DragCompletedEventArgs e)
     {
+        double ratio = RunPanelSize.Ratio(_runPanelHeight, RunPanelBaseHeight);
+        if (RunPanelSize.InRangeRatio(ratio)) SaveRunPanelRatio(ratio);
+    }
+
+    /// <summary>双击把手 = 回到默认高度（顺手把记住的比例清成 0）。</summary>
+    private void RunResizeGrip_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ClickCount != 2) return;
+        ResetRunPanelHeight();
+        SaveRunPanelRatio(0);
+        e.Handled = true;
+    }
+
+    private void ResetRunPanelHeight()
+    {
+        _runPanelRatio = 0;
+        ApplyRunPanelHeight();
+    }
+
+    private void SaveRunPanelRatio(double ratio)
+    {
         try
         {
-            double ratio = RunPanelSize.Ratio(_runPanelHeight, RunPanelBaseHeight);
-            if (RunPanelSize.InRangeRatio(ratio))
-                UiStore.Modify(ui => ui.EditorRunPanelRatio = ratio);
+            UiStore.Modify(ui => ui.EditorRunPanelRatio = ratio);
         }
         catch (Exception ex)
         {

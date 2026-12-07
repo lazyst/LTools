@@ -634,18 +634,31 @@
                                         Content="展开" MinHeight="24" Padding="8,2" Click="RunToggle_Click"/>
                             </Grid>
 
-                            <!-- 面板高度可拖（上下拖这条细线）；松开后把高度比例记进 ui.json 的 EditorRunPanelRatio。 -->
-                            <Thumb x:Name="RunResizeGrip" Height="6" Margin="0,4,0,0"
+                            <!-- 面板高度可拖：中间这道短横就是把手（上下拖）；松开后把高度比例记进 ui.json 的 EditorRunPanelRatio。 -->
+                            <Thumb x:Name="RunResizeGrip" Height="9" Margin="0,2,0,0"
                                    Visibility="Collapsed" Cursor="SizeNS" Background="Transparent"
-                                   ToolTip="拖动调整试运行面板高度"
+                                   ToolTip="上下拖动调整面板高度（双击恢复默认）"
+                                   PreviewMouseLeftButtonDown="RunResizeGrip_PreviewMouseLeftButtonDown"
                                    DragDelta="RunResizeGrip_DragDelta"
                                    DragCompleted="RunResizeGrip_DragCompleted">
                                 <Thumb.Template>
                                     <ControlTemplate TargetType="Thumb">
                                         <Border Background="Transparent">
-                                            <Border Height="1" Margin="30,0" VerticalAlignment="Center"
-                                                    Background="{StaticResource BorderBrush}"/>
+                                            <!-- 32×3 的短横：比 1px 细线显眼，又不会像分隔条那样抢视线。 -->
+                                            <Border x:Name="GripBar" Width="32" Height="3" CornerRadius="1.5"
+                                                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                    Background="{StaticResource HintTextBrush}"/>
                                         </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="GripBar" Property="Background"
+                                                        Value="{StaticResource SecondaryTextBrush}"/>
+                                            </Trigger>
+                                            <Trigger Property="IsDragging" Value="True">
+                                                <Setter TargetName="GripBar" Property="Background"
+                                                        Value="{StaticResource PrimaryBrush}"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
                                     </ControlTemplate>
                                 </Thumb.Template>
                             </Thumb>
