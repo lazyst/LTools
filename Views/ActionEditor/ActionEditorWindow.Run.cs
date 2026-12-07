@@ -28,7 +28,7 @@ public partial class ActionEditorWindow
     private void Ok_Click(object sender, RoutedEventArgs e)
     {
         if (!Commit()) return;
-        DialogResult = true;
+        CloseWithResult(true);
     }
 
     /// <summary>
@@ -702,9 +702,26 @@ public partial class ActionEditorWindow
         DiscardDrawer();
         // 取消 = 明确放弃这次编辑：自动存盘也一起清掉，别下次打开又冒出来问「恢复吗」。
         ForgetAutosave();
-        DialogResult = false;
+        CloseWithResult(false);
     }
 
+    /// <summary>
+    /// 按「对话框结果」关窗；不是 <c>ShowDialog</c> 打开的（调试 / 冒烟，或窗口被意外变成
+    /// 非模态——例如以前录制宏时 <c>Hide()</c> 过）没有 <c>DialogResult</c> 可设，直接
+    /// <see cref="Window.Close"/>。否则 <see cref="InvalidOperationException"/> 会被宿主的
+    /// 全局异常处理吞掉，按钮看起来就是「点不动」，只剩标题栏 ✕ 能关。
+    /// </summary>
+    private void CloseWithResult(bool result)
+    {
+        try
+        {
+            DialogResult = result;
+        }
+        catch (InvalidOperationException)
+        {
+            Close();
+        }
+    }
 }
 
 /// <summary>

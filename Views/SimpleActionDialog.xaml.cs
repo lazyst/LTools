@@ -47,7 +47,12 @@ public partial class SimpleActionDialog : Window
 
     private bool _nameTouched;
     private bool _settingName;
-    private bool _macroHidden;
+
+    /// <summary>录制期间已经让开（最小化了）：别重复让、关窗时也要停录制。</summary>
+    private bool _macroSteppedAside;
+
+    /// <summary>让开之前的窗口状态（原来是最大化就还原最大化）。</summary>
+    private WindowState _macroRestoreState = WindowState.Normal;
 
     private SimpleActionDialog(SimpleActions.Kind kind, ActionDto? existing)
     {
@@ -73,7 +78,7 @@ public partial class SimpleActionDialog : Window
                 MacroRecording.Started -= OnRecordingStarted;
                 MacroRecording.Stopped -= OnRecordingStopped;
                 _macroData?.DetachWindow();
-                if (_macroHidden) MacroRecording.Stop(force: true);
+                if (_macroSteppedAside) MacroRecording.Stop(force: true);
             };
         }
     }
@@ -282,22 +287,25 @@ public partial class SimpleActionDialog : Window
     }
 
     /// <summary>录制的窗口让开：录制期间钩子透明，表单上的点击会被一起录进去。</summary>
+    /// <remarks>
+    /// **最小化，不能 <c>Hide()</c>**：这是 <c>ShowDialog</c> 打开的模态窗口，一隐藏模态循环
+    /// 就结束了，之后「确定 / 取消」设 <c>DialogResult</c> 会抛异常被宿主吞掉，看起来是「点不动」。
+    /// 见 <see cref="RecordingStepAside"/>。
+    /// </remarks>
     private void OnRecordingStarted()
     {
-        if (_macroHidden) return;
-        _macroHidden = true;
-        try { Hide(); }
+        if (_macroSteppedAside) return;
+        try { _macroRestoreState = RecordingStepAside.StepAside(this); _macroSteppedAside = true; }
         catch (Exception ex) { CrashLog.Write("SimpleActionDialog.Recording", ex); }
     }
 
     private void OnRecordingStopped()
     {
-        if (!_macroHidden) return;
-        _macroHidden = false;
+        if (!_macroSteppedAside) return;
+        _macroSteppedAside = false;
         try
         {
-            Show();
-            Activate();
+            RecordingStepAside.Restore(this, _macroRestoreState);
         }
         catch (Exception ex) { CrashLog.Write("SimpleActionDialog.Recording", ex); }
     }
@@ -422,14 +430,30 @@ public partial class SimpleActionDialog : Window
     {
         if (TryBuild(requireFields: true, convert: false) is not { } edit) return;
         Result = edit;
-        DialogResult = true;
+        CloseWithResult(true);
     }
 
     private void Convert_Click(object sender, RoutedEventArgs e)
     {
         if (TryBuild(requireFields: false, convert: true) is not { } edit) return;
         Result = edit;
-        DialogResult = true;
+        CloseWithResult(true);
+    }
+
+    /// <summary>
+    /// 按对话框结果关窗；万一窗口已经变成非模态（没有 <c>DialogResult</c> 可设），直接
+    /// <see cref="Window.Close"/>，别让异常被宿主吞掉、按钮看起来「点不动」。
+    /// </summary>
+    private void CloseWithResult(bool result)
+    {
+        try
+        {
+            DialogResult = result;
+        }
+        catch (InvalidOperationException)
+        {
+            Close();
+        }
     }
 
     /// <summary>把表单读成结果；必填项不合格（只在校验时）返回 null 并就地提示。</summary>
@@ -468,7 +492,7 @@ public partial class SimpleActionDialog : Window
         };
     }
 
-    private void Cancel_Click(object sender, RoutedEventArgs e) => DialogResult = false;
+    private void Cancel_Click(object sender, RoutedEventArgs e) => CloseWithResult(false);
 
     // ============ 选择文件 ============
 

@@ -130,6 +130,9 @@
 - 打开时 `CaptureBaseline()` 快照（名称 / 图标 / 说明 / 变量表 / 步骤 JSON）；关窗比对，脏就三选一
   （保存 / 不保存 / 取消）。
 - 「保存」走与「确定」同一个 `Commit()`；校验不过就 `e.Cancel` 留在窗口里。
+- 「确定 / 取消」都用 `CloseWithResult`：不是 `ShowDialog` 打开的窗口没有 `DialogResult` 可设，直接
+  `Close()`。否则 `InvalidOperationException` 被宿主的全局异常处理吞掉，按钮看起来就是「点不动」、
+  只有标题栏 ✕ 能关（录制宏时 `Hide()` 过模态窗口就会变成这种状态，见 `docs/macros.md`）。
 - 自动存盘：每 10 秒写 `cache/editor/<id>.json`，只有在磁盘上已有 `action.json` / `<id>.json`
   的动作 / 子动作才存；恢复是灌回编辑器、仍算脏，恢复前 `PushUndo("恢复自动存盘")`。
   提交 / 取消 / 关闭各路径都要 `ForgetAutosave()`。

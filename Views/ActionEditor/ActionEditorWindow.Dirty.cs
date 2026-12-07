@@ -92,18 +92,7 @@ public partial class ActionEditorWindow
 
                 // 这次关闭先拦下，再走「确定」的路径重新关（DialogResult = true）。
                 e.Cancel = true;
-                Dispatcher.BeginInvoke(new Action(() =>
-                {
-                    try
-                    {
-                        DialogResult = true;
-                    }
-                    catch (InvalidOperationException)
-                    {
-                        // 非模态打开时（调试 / 冒烟用 Show()）没有 DialogResult，直接关即可。
-                        Close();
-                    }
-                }));
+                Dispatcher.BeginInvoke(new Action(() => CloseWithResult(true)));
                 return;
 
             case SaveConfirmResult.Discard:

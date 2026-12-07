@@ -370,7 +370,7 @@ dotnet run                                # 95 条，约 14 秒
 ⑩ 完整创建：把 ⑨ 的表单结果交给 `PanelActionOps.AddSimple`，断言动作进了分组、
 动作体是一步「打开文件」、`actions/<id>/action.json` 真的落盘。
 
-### `ParamFormSmoke`（参数表单：值两态、来源弹层、长文本框、试运行面板、应用选择器、子动作页新建）
+### `ParamFormSmoke`（参数表单：值两态、来源弹层、长文本框、试运行面板、应用选择器、录制让开、子动作页新建）
 
 ```powershell
 cd tests\ParamFormSmoke
@@ -390,6 +390,8 @@ dotnet run                                # 约 3 秒
 应用选择器一节：用假应用列表验证 `wx` / `jsq` / `vscode`（子序列）都能命中、最近用过的排第一并带「最近」标记、
 数量显示 `4 / 4`、空结果给提示；点选不失效（列表项不能被设成不可获焦点）、重新过滤不会把选中的行打回第一行、
 真实 `notepad.exe` 能解出图标并缓存。
+录制让开一节：真 `ShowDialog` 打开编辑器 → 让开变最小化 → 录完还原成正常窗口 → 取消仍能设
+`DialogResult` 并关掉窗口（模态窗口不能 `Hide()`，一隐藏 `ShowDialog` 就结束，之后确定 / 取消全部失灵）。
 
 ### `WorkspaceSmoke`（草稿目录就是工作区）
 

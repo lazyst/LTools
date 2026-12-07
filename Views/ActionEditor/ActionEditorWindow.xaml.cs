@@ -284,13 +284,13 @@ public partial class ActionEditorWindow : Window
             MacroRecording.Started -= OnMacroRecordingStarted;
             MacroRecording.Stopped -= OnMacroRecordingStopped;
 
-            // 关窗时还在重录（窗口是藏起来的，用户看不到）：先收尾保存，别留下无界面的录制。
-            if (_macroHidden && MacroRecording.IsRecording)
+            // 关窗时还在重录（窗口是让开的，用户看不到）：先收尾保存，别留下无界面的录制。
+            if (_macroSteppedAside && MacroRecording.IsRecording)
             {
-                _macroHidden = false;
+                _macroSteppedAside = false;
                 MacroRecording.Stop(force: true);
             }
-            _macroHidden = false;
+            _macroSteppedAside = false;
 
             // 动作库维护看这个计数：窗口真的关掉了才恢复清理。
             if (_countedOpen)

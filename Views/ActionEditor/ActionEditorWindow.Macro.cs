@@ -18,7 +18,12 @@ namespace LTools.Views;
 public partial class ActionEditorWindow
 {
     private string? _recordTicket;
-    private bool _macroHidden;
+
+    /// <summary>录制期间已经让开（最小化了）：别重复让、也别重复收。</summary>
+    private bool _macroSteppedAside;
+
+    /// <summary>让开之前的窗口状态（最大化要还原成最大化，不能一律 Normal）。</summary>
+    private WindowState _macroRestoreState = WindowState.Normal;
 
     /// <summary>按当前动作体刷新横幅（由 <c>ReloadRows</c> 调用）。</summary>
     private void UpdateMacroPanel()
@@ -51,8 +56,17 @@ public partial class ActionEditorWindow
         if (!MacroAction.IsMacro(_program) || MacroRecording.IsRecording) return;
 
         _recordTicket = Guid.NewGuid().ToString("N");
-        _macroHidden = true;
-        Hide();
+        try
+        {
+            StepAsideForRecording();
+        }
+        catch (Exception ex)
+        {
+            // 让不开就不录：窗口挡在前面，录到的全是自己的点击。
+            CrashLog.Write("ActionEditorWindow.Macro", ex);
+            _recordTicket = null;
+            return;
+        }
 
         MacroRecording.Recorded += OnMacroRecordedForAction;
         if (!MacroRecording.StartForStep(_recordTicket, out string? error))
@@ -89,11 +103,25 @@ public partial class ActionEditorWindow
     /// <summary>录制开始了（可能是热键 / 别处发起的）：窗口同样得让开，否则录制会把自己的点击录进去。</summary>
     private void OnMacroRecordingStarted() => Dispatcher.BeginInvoke(new Action(() =>
     {
-        if (_macroHidden) return;
-        _macroHidden = true;
-        try { Hide(); }
+        if (_macroSteppedAside) return;
+        try { StepAsideForRecording(); }
         catch (Exception ex) { CrashLog.Write("ActionEditorWindow.Macro", ex); }
     }));
+
+    /// <summary>
+    /// 录制期间让开窗口：**最小化**，不能 <c>Hide()</c>——模态窗口一隐藏，<c>ShowDialog</c>
+    /// 当场结束，之后「取消 / 确定」设 <c>DialogResult</c> 会抛异常，看起来就是关不掉
+    /// （见 <see cref="RecordingStepAside"/>）。internal：冒烟要直接驱动，验证模态没被破坏。
+    /// </summary>
+    internal void StepAsideForRecording()
+    {
+        if (_macroSteppedAside) return;
+
+        // 先确认真的让开了再记状态：抛异常时别留下「已让开」的假象（还原时还能收干净）。
+        WindowState restore = RecordingStepAside.StepAside(this);
+        _macroRestoreState = restore;
+        _macroSteppedAside = true;
+    }
 
     private void MacroSettings_Click(object sender, RoutedEventArgs e)
     {
@@ -104,19 +132,19 @@ public partial class ActionEditorWindow
     private void OnMacroRecordingStopped() => Dispatcher.BeginInvoke(new Action(() =>
     {
         // 没录到内容（或停的不是自己发起的）：把窗口放回来，横幅按当前数据刷新。
-        if (!_macroHidden) return;
+        if (!_macroSteppedAside) return;
         RestoreAfterMacroRecording();
         UpdateMacroPanel();
     }));
 
-    private void RestoreAfterMacroRecording()
+    /// <summary>录制结束：还原让开前的窗口状态。internal：冒烟直接驱动（见 <see cref="StepAsideForRecording"/>）。</summary>
+    internal void RestoreAfterMacroRecording()
     {
-        if (!_macroHidden) return;
-        _macroHidden = false;
+        if (!_macroSteppedAside) return;
+        _macroSteppedAside = false;
         try
         {
-            Show();
-            Activate();
+            RecordingStepAside.Restore(this, _macroRestoreState);
         }
         catch (Exception ex)
         {

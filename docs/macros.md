@@ -34,6 +34,9 @@
   结果里带 `Data` / `Target`（`Action` / `Step`）/ `Ticket`。
 - 生命周期（`RecordingStarted` / `RecordingStopped` / `Recorded`）是**广播**：热键发起的录制，
   开着的编辑器同样要跟着让开；订阅者一律经 `MacroRecording`（进程无关的那一层）再 `Ui.Post` 摸窗口。
+- 「让开」= **最小化**（`RecordingStepAside`），不能 `Hide()`：模态窗口一隐藏，`ShowDialog` 当场结束，
+  之后 `Show()` 出来的是非模态窗口，确定 / 取消里设 `DialogResult` 抛异常被宿主吞掉 →
+  「点了取消关不掉、只剩 ✕」。录制结束按让开前的状态还原（原来是最大化就还原最大化）。
 
 ### 两条回传路径
 
@@ -90,7 +93,7 @@
 ## 6. 界面
 
 - **简单动作表单**（`Views/SimpleActionDialog`，键鼠回放这一支）：名称、录制数据（摘要 +「● 录制」+「▾ 来源」）、
-  速度 / 循环 / 倒计时 / 回放内容；录制期间窗口自己藏起来，录完填回数据行。
+  速度 / 循环 / 倒计时 / 回放内容；录制期间窗口让开（最小化，见上一节），录完填回数据行。
 - **组合编辑器**（转换为组合动作之后）：`data` 参数用 `Views/MacroDataPicker` 这一行（与简单动作表单同一份实现）；
   动作编辑器横幅（`ActionEditorWindow.Macro.cs`）显示数据摘要 + 回放参数，「重新录制」按票号写回 `data`。
 - `Views/ActionEditor/MacroDataArgEditor.cs` 只是把 `MacroDataPicker` 接成参数编辑器的适配层。

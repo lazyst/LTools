@@ -106,6 +106,8 @@ internal static class Program
 
         SimpleMacroFormSection();
 
+        RecordingStepAsideSection();
+
         DrawerSection();
         SyntaxEditorSection();
         DrawerNavSection();
@@ -245,6 +247,56 @@ internal static class Program
 
         SavePng(window, "simple-macro.png");
         window.Close();
+    }
+
+    /// <summary>
+    /// 录制宏时窗口「让开」：必须是最小化，**不能 <c>Hide()</c>**。
+    /// 模态窗口一 <c>Hide()</c>，<c>ShowDialog</c> 当场结束；之后 <c>Show()</c> 出来的是非模态窗口，
+    /// 「取消 / 确定」里设 <c>DialogResult</c> 抛 <see cref="InvalidOperationException"/>，
+    /// 被界面宿主吞掉 → 用户看到的就是「点了取消关不掉，只有 ✕ 能关」（2026-12-07 的偶发）。
+    /// 这里用真 <c>ShowDialog</c>：让开 → 还原 → 取消，验证模态还在、窗口能关。
+    /// </summary>
+    private static void RecordingStepAsideSection()
+    {
+        var program = new ActionProgram { Name = "录制让开冒烟" };
+        program.Steps.Add(new Step { Unit = "flow.delay", In = { ["ms"] = StepArg.FromNumber(100) } });
+
+        var editor = new ActionEditorWindow("冒烟", new ActionDto { Name = "录制让开", Program = program });
+
+        bool stepped = false, restored = false, stillModal = false;
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            stepped = editor.WindowState == WindowState.Minimized;
+            editor.RestoreAfterMacroRecording();
+            restored = editor.WindowState == WindowState.Normal;
+
+            // 让开之后模态没被结束：这里设 DialogResult 不该抛（抛了就是「取消点不动」回来了）
+            editor.GetType().GetField("_saved", Any)?.SetValue(editor, true);   // 不弹「保存吗」
+            try
+            {
+                editor.DialogResult = false;
+                stillModal = true;
+            }
+            catch (InvalidOperationException)
+            {
+                stillModal = false;
+                editor.Close();
+            }
+        };
+
+        editor.Loaded += (_, _) =>
+        {
+            editor.StepAsideForRecording();
+            timer.Start();
+        };
+        editor.ShowDialog();
+
+        Check(stepped, "录制让开 = 最小化（Hide() 会结束模态循环）");
+        Check(restored, "录制结束还原成正常窗口");
+        Check(stillModal, "让开 / 还原之后仍是模态窗口：取消能设 DialogResult");
+        Check(!editor.IsVisible, "取消把窗口关掉了");
     }
 
     /// <summary>
