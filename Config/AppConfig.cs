@@ -206,6 +206,13 @@ public sealed class AppConfig
     public double EditorDrawerWidth { get; set; }
 
     /// <summary>
+    /// 动作编辑器试运行面板的高度占中栏高度的比例（0 = 没拖过，用默认 220）。
+    /// 拖面板顶部那条细线时记下来，下次打开编辑器沿用；只在 <c>configs/ui.json</c> 里。
+    /// 存比例而不是像素：换窗口大小 / 换屏幕时面板和高一截的步骤列表比例不变。
+    /// </summary>
+    public double EditorRunPanelRatio { get; set; }
+
+    /// <summary>
     /// 贴图管理页每页几条（0 = 默认 20）。照上游 <c>interface/pinned_window_management_page_size</c>，
     /// 只在 <c>configs/ui.json</c> 里。
     /// </summary>

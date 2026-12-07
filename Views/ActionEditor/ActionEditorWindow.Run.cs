@@ -6,9 +6,11 @@ using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using LTools.Config;
 using LTools.Core;
 using LTools.Core.Actions;
 using LTools.Features;
@@ -126,7 +128,67 @@ public partial class ActionEditorWindow
     {
         bool show = RunBody.Visibility != Visibility.Visible;
         RunBody.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        RunResizeGrip.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         RunToggleButton.Content = show ? "收起" : "展开";
+    }
+
+    /// <summary>没拖过时的高度；拖过就按记住的比例算（见 <see cref="RunPanelSize"/>）。</summary>
+    private double _runPanelHeight = RunPanelSize.Default;
+    private double _runPanelRatio;
+
+    /// <summary>构造时读一次记住的面板高度比例（读不出来就用默认值，不挡打开编辑器）。</summary>
+    private void SetupRunPanelHeight()
+    {
+        try
+        {
+            string path = string.IsNullOrWhiteSpace(ConfigStore.ConfigPath)
+                ? ConfigLocator.FindPath()
+                : ConfigStore.ConfigPath;
+            double saved = UiStore.Read(path).EditorRunPanelRatio;
+            if (RunPanelSize.InRangeRatio(saved)) _runPanelRatio = saved;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("Editor", $"读试运行面板高度失败：{ex.Message}");
+        }
+
+        RunBody.Height = _runPanelHeight;
+    }
+
+    /// <summary>中栏的现有高度：面板高度就是按它折算比例（量不出来时给 0）。</summary>
+    private double RunPanelBaseHeight => EditorColumns.ActualHeight;
+
+    /// <summary>按记住的比例摆面板：窗口变大变小都跟着走（没记过就是默认 220）。</summary>
+    private void ApplyRunPanelHeight()
+    {
+        double next = RunPanelSize.Pixels(_runPanelRatio, RunPanelBaseHeight);
+        _runPanelHeight = next;
+        RunBody.Height = next;
+    }
+
+    /// <summary>往上拖这条细线 = 把试运行面板拉高（夹在 140–460）。</summary>
+    private void RunResizeGrip_DragDelta(object sender, DragDeltaEventArgs e)
+    {
+        double next = RunPanelSize.Clamp(RunBody.Height - e.VerticalChange);
+        if (Math.Abs(next - RunBody.Height) < 0.5) return;
+        RunBody.Height = next;
+        _runPanelHeight = next;
+        _runPanelRatio = RunPanelSize.Ratio(next, RunPanelBaseHeight);
+    }
+
+    private void RunResizeGrip_DragCompleted(object sender, DragCompletedEventArgs e)
+    {
+        try
+        {
+            double ratio = RunPanelSize.Ratio(_runPanelHeight, RunPanelBaseHeight);
+            if (RunPanelSize.InRangeRatio(ratio))
+                UiStore.Modify(ui => ui.EditorRunPanelRatio = ratio);
+        }
+        catch (Exception ex)
+        {
+            // 记不住高度不是错误：这次照样是用户拖出来的高度，下次回到默认值而已。
+            AppLog.Warn("Editor", $"记试运行面板高度失败：{ex.Message}");
+        }
     }
 
     private void Run_Click(object sender, RoutedEventArgs e) => StartRun(RunScope.All);
@@ -225,6 +287,7 @@ public partial class ActionEditorWindow
         lock (_pendingTraces) _pendingTraces.Clear();
 
         RunBody.Visibility = Visibility.Visible;
+        RunResizeGrip.Visibility = Visibility.Visible;
         RunToggleButton.Content = "收起";
         SetStatus(scope switch
         {
@@ -482,6 +545,7 @@ public partial class ActionEditorWindow
             FlushTraces();
             SetRunning(false);
             FillSnapshot(result);
+            HideSnapshotFailure();
 
             if (result.Stopped)
             {
@@ -495,9 +559,30 @@ public partial class ActionEditorWindow
                 return;
             }
 
+            ShowSnapshotFailure(result);
             SetStatus(result.Error ?? "执行失败", hint: false, danger: true);
             SelectTraceRow(result.FailedStepLabel);
         }));
+    }
+
+    /// <summary>失败时把「变量为什么一片空白」写在变量区标题下面，不用去底部状态栏找。</summary>
+    private void ShowSnapshotFailure(ActionRunResult result)
+    {
+        string where = string.IsNullOrWhiteSpace(result.FailedStepLabel)
+            ? ""
+            : StepLabel.Prose(result.FailedStepLabel) + " ";
+        string text = $"✕ {where}失败：{result.Error}";
+        SnapshotFailure.Text = text + "（变量停在失败前；空 = 未写入）";
+        SnapshotFailure.ToolTip = text
+            + "\n变量停在失败前：空值表示这一步或之后没有写入，不是界面上没加载出来。";
+        SnapshotFailure.Visibility = Visibility.Visible;
+    }
+
+    private void HideSnapshotFailure()
+    {
+        SnapshotFailure.Text = "";
+        SnapshotFailure.ToolTip = null;
+        SnapshotFailure.Visibility = Visibility.Collapsed;
     }
 
     /// <summary>
@@ -515,15 +600,20 @@ public partial class ActionEditorWindow
             _previousValues[pair.Key] = SnapshotRow.TextOf(pair.Value);
     }
 
-    /// <summary>双击变量快照行取到要复制的值（表头 / 空白 / 非 SnapshotRow 一律 null）。</summary>
-    internal static string? SnapshotDoubleClickValue(object? item) => (item as SnapshotRow)?.Value;
-
-    /// <summary>双击变量快照的一行 = 复制该变量运行结束时的值，方便粘到别处排查。</summary>
+    /// <summary>双击变量快照的一行 = 复制该变量运行结束时的完整值，方便粘到别处排查。</summary>
     private void SnapshotList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
         var row = VisualTree.FindAncestor<ListViewItem>(e.OriginalSource as DependencyObject);
-        string? value = SnapshotDoubleClickValue(row?.DataContext);
+        string? value = SnapshotRow.CopyValueOf(row?.DataContext);
         if (value == null) return;
+
+        if (value.Length == 0)
+        {
+            SetStatus("这个变量是空值，没有可复制的文本", hint: true);
+            e.Handled = true;
+            return;
+        }
+
         try
         {
             Clipboard.SetText(value);
@@ -596,4 +686,30 @@ public partial class ActionEditorWindow
         DialogResult = false;
     }
 
+}
+
+/// <summary>
+/// 试运行面板的高度规则：默认 220，能拖到 140–460 之间；
+/// 拖完存的是「占中栏高度的比例」，换窗口大小后比例不变。
+/// 抽出来是为了能直接断言边界与换算，不用建窗口去拖。
+/// </summary>
+internal static class RunPanelSize
+{
+    public const double Default = 220;
+    public const double Min = 140;
+    public const double Max = 460;
+
+    /// <summary>夹到合法像素范围。</summary>
+    public static double Clamp(double height) => Math.Clamp(height, Min, Max);
+
+    /// <summary>比例 → 像素；没记过比例或还量不出中栏高度时回默认值。</summary>
+    public static double Pixels(double ratio, double baseHeight)
+        => ratio <= 0 || baseHeight <= 0 ? Default : Clamp(ratio * baseHeight);
+
+    /// <summary>像素 → 比例；量不出中栏高度时给 0（等于「没记过」，下次回默认）。</summary>
+    public static double Ratio(double pixels, double baseHeight)
+        => baseHeight <= 0 ? 0 : pixels / baseHeight;
+
+    /// <summary>记住的比例还能不能用（0 / 缺省 / 超过整栏都算不能用）。</summary>
+    public static bool InRangeRatio(double ratio) => ratio > 0 && ratio <= 1;
 }

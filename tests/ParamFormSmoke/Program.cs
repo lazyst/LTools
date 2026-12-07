@@ -4,10 +4,12 @@ using System.Text;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using LTools.Core.Actions;
+using LTools.Core.Running;
 using LTools.Features;
 using LTools.Views;
 using LTools.Views.Controls;
@@ -110,6 +112,7 @@ internal static class Program
         VariableCleanupSection();
         SwitchPerfSection();
         DrawerWidthSection();
+        RunPanelSection();
         DrawerAddSection();
         DrawerConditionSection();
         DirtySection();
@@ -433,6 +436,111 @@ internal static class Program
         editor.UpdateLayout();
         Check(Math.Abs(right.ActualWidth - 720) < 1.0,
             $"窗口拉大后按偏好恢复 720（实际 {right.ActualWidth:F0}）");
+
+        editor.GetType().GetField("_saved", Any)?.SetValue(editor, true);
+        editor.Close();
+    }
+
+    /// <summary>
+    /// 试运行面板：默认高度就够看变量值（两行卡片），拖动夹在 140–460，
+    /// 空值有占位、失败摘要写在变量区标题下。
+    /// </summary>
+    private static void RunPanelSection()
+    {
+        var program = new ActionProgram { Name = "试运行面板冒烟" };
+        program.Steps.Add(new Step { Unit = "flow.delay", In = { ["ms"] = StepArg.FromNumber(10) } });
+
+        var editor = new ActionEditorWindow("冒烟", new ActionDto { Name = "试运行面板", Program = program });
+        editor.Show();
+        editor.UpdateLayout();
+
+        var body = (FrameworkElement?)Field(editor, "RunBody");
+        var grip = (FrameworkElement?)Field(editor, "RunResizeGrip");
+        var toggle = (Button?)Field(editor, "RunToggleButton");
+        Check(body != null && grip != null && toggle != null, "试运行面板的控件都在");
+        if (body == null || grip == null || toggle == null)
+        {
+            editor.Close();
+            return;
+        }
+
+        Check(body.Visibility == Visibility.Collapsed, "默认收起");
+        Check(body.Height >= 140 && body.Height <= 460,
+            $"打开时的高度落在 140–460（实际 {body.Height:F0}）");
+
+        // 别受上次拖过的记忆影响：这一段固定从 220 开始测。
+        editor.GetType().GetField("_runPanelHeight", Any)?.SetValue(editor, 220.0);
+        body.Height = 220;
+
+        Call(editor, "RunToggle_Click", editor, new RoutedEventArgs());
+        editor.UpdateLayout();
+        Check(body.Visibility == Visibility.Visible, "点「展开」显示面板");
+        Check(grip.Visibility == Visibility.Visible, "展开时出现可以拖的细线");
+        Check((string?)toggle.Content == "收起", "按钮变成「收起」");
+
+        Call(editor, "RunResizeGrip_DragDelta", grip, new DragDeltaEventArgs(0, -80));
+        editor.UpdateLayout();
+        Check(Math.Abs(body.Height - 300) < 0.5, $"往上拖 80 → 高 300（实际 {body.Height:F0}）");
+
+        // 记的是比例：窗口变高，面板跟着按比例长，而不是钉死在 300 像素。
+        var columns = (Grid?)Field(editor, "EditorColumns");
+        double baseBefore = columns?.ActualHeight ?? 0;
+        double ratio = (double?)Field(editor, "_runPanelRatio") ?? 0;
+        Check(baseBefore > 300, $"量得到中栏高度（实际 {baseBefore:F0}）");
+        Check(ratio > 0 && ratio <= 1, $"拖完算出比例（实际 {ratio:F3}）");
+        Check(Math.Abs(ratio * baseBefore - 300) < 1.0, "比例 × 中栏高度 = 拖出来的高度");
+
+        editor.Height = 900;
+        editor.UpdateLayout();
+        double baseAfter = columns?.ActualHeight ?? 0;
+        Check(baseAfter > baseBefore + 50, $"窗口变高中栏也变高（{baseBefore:F0} → {baseAfter:F0}）");
+        Check(body.Height > 300, $"面板跟着变高（实际 {body.Height:F0}）");
+        Check(Math.Abs(body.Height - ratio * baseAfter) < 1.0, "新高度还是同一个比例");
+
+        Call(editor, "RunResizeGrip_DragDelta", grip, new DragDeltaEventArgs(0, -9999));
+        editor.UpdateLayout();
+        Check(Math.Abs(body.Height - 460) < 0.5, $"拖过头夹在上限（实际 {body.Height:F0}）");
+
+        // 变量快照 + 失败摘要（成功 / 失败结果都由引擎给，这里直接造一个失败结果）。
+        var variables = new Dictionary<string, Value>
+        {
+            ["browserSession"] = Value.Empty,
+            ["browserText"] = Value.FromText("你好"),
+        };
+        object? failed = CallStatic(typeof(ActionRunResult), "Failure",
+            variables, 3, TimeSpan.FromMilliseconds(12), "找不到图片", null, false,
+            "#2 · 图片点击", ActionErrorKind.notFound, RunStopReason.none);
+        Check(failed != null, "造得出失败结果");
+        if (failed == null)
+        {
+            editor.Close();
+            return;
+        }
+
+        Call(editor, "FillSnapshot", failed);
+        Call(editor, "ShowSnapshotFailure", failed);
+        editor.UpdateLayout();
+
+        var list = (ListView?)Field(editor, "SnapshotList");
+        var rows = list?.Items.OfType<SnapshotRow>().ToList() ?? new List<SnapshotRow>();
+        Check(rows.Count == 2, $"两个变量各一行（实际 {rows.Count}）");
+        SnapshotRow? session = rows.FirstOrDefault(r => r.Name == "browserSession");
+        SnapshotRow? text = rows.FirstOrDefault(r => r.Name == "browserText");
+        Check(session?.Value == "（空）", $"空变量显示「（空）」（实际「{session?.Value}」）");
+        Check(session?.IsPlaceholder == true, "空变量按占位样式（灰斜体）画");
+        Check(text?.Value == "你好", $"非空变量原样显示（实际「{text?.Value}」）");
+
+        var failure = (TextBlock?)Field(editor, "SnapshotFailure");
+        Check(failure?.Visibility == Visibility.Visible, "失败时变量区标题下出现摘要");
+        Check(failure?.Text.Contains("找不到图片", StringComparison.Ordinal) == true,
+            $"摘要带失败原因（实际「{failure?.Text}」）");
+        Check(failure?.Text.Contains("未写入", StringComparison.Ordinal) == true,
+            "摘要写明「空 = 失败前未写入」");
+        SavePng(editor, "run-panel.png");
+
+        Call(editor, "HideSnapshotFailure");
+        editor.UpdateLayout();
+        Check(failure?.Visibility == Visibility.Collapsed, "下次运行前摘要清掉");
 
         editor.GetType().GetField("_saved", Any)?.SetValue(editor, true);
         editor.Close();
@@ -1273,6 +1381,11 @@ internal static class Program
         target.GetType()
             .GetMethod(name, Any)?
             .Invoke(target, args);
+
+    /// <summary>调静态方法（例如给测试造一份 <c>ActionRunResult</c>）。</summary>
+    private static object? CallStatic(Type type, string name, params object?[] args) =>
+        type.GetMethod(name, Any | System.Reflection.BindingFlags.Static)?
+            .Invoke(null, args);
 
     /// <summary>把编辑器排到下一帧的活干完（切换目标的两栏重建）。</summary>
     private static void Pump(Window window) =>

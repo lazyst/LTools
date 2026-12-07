@@ -634,7 +634,23 @@
                                         Content="展开" MinHeight="24" Padding="8,2" Click="RunToggle_Click"/>
                             </Grid>
 
-                            <Grid x:Name="RunBody" Height="186" Margin="0,6,0,0" Visibility="Collapsed">
+                            <!-- 面板高度可拖（上下拖这条细线）；松开后把高度比例记进 ui.json 的 EditorRunPanelRatio。 -->
+                            <Thumb x:Name="RunResizeGrip" Height="6" Margin="0,4,0,0"
+                                   Visibility="Collapsed" Cursor="SizeNS" Background="Transparent"
+                                   ToolTip="拖动调整试运行面板高度"
+                                   DragDelta="RunResizeGrip_DragDelta"
+                                   DragCompleted="RunResizeGrip_DragCompleted">
+                                <Thumb.Template>
+                                    <ControlTemplate TargetType="Thumb">
+                                        <Border Background="Transparent">
+                                            <Border Height="1" Margin="30,0" VerticalAlignment="Center"
+                                                    Background="{StaticResource BorderBrush}"/>
+                                        </Border>
+                                    </ControlTemplate>
+                                </Thumb.Template>
+                            </Thumb>
+
+                            <Grid x:Name="RunBody" Height="220" Margin="0,2,0,0" Visibility="Collapsed">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="2*" MinWidth="220"/>
                                     <ColumnDefinition Width="1*" MinWidth="150"/>
@@ -657,6 +673,10 @@
                                         <ListView.ItemTemplate>
                                             <DataTemplate>
                                                 <Grid>
+                                                    <Grid.RowDefinitions>
+                                                        <RowDefinition Height="Auto"/>
+                                                        <RowDefinition Height="Auto"/>
+                                                    </Grid.RowDefinitions>
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="16"/>
                                                         <ColumnDefinition Width="96"/>
@@ -681,6 +701,27 @@
                                                                Foreground="{StaticResource HintTextBrush}"
                                                                TextTrimming="CharacterEllipsis"
                                                                ToolTip="{Binding ToolTip}"/>
+                                                    <!-- 失败的那一步：下一行直接列出解析后的参数与已写入输出，
+                                                         不用悬停找 ToolTip。其余行折叠，不占高度。 -->
+                                                    <TextBlock Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="5"
+                                                               Text="{Binding FailureInfo}"
+                                                               TextWrapping="Wrap" MaxHeight="34"
+                                                               TextTrimming="CharacterEllipsis"
+                                                               Margin="16,0,0,2"
+                                                               FontSize="{StaticResource FontSizeHint}"
+                                                               Foreground="{StaticResource HintTextBrush}"
+                                                               ToolTip="{Binding ToolTip}">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsFailed}" Value="True">
+                                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
                                                 </Grid>
                                             </DataTemplate>
                                         </ListView.ItemTemplate>
@@ -691,10 +732,16 @@
                                     <TextBlock DockPanel.Dock="Top" Text="变量（本次 / 上次试运行）"
                                                FontSize="{StaticResource FontSizeHint}"
                                                Foreground="{StaticResource HintTextBrush}" Margin="0,0,0,2"/>
+                                    <TextBlock x:Name="SnapshotFailure" DockPanel.Dock="Top"
+                                               Visibility="Collapsed"
+                                               TextTrimming="CharacterEllipsis"
+                                               FontSize="{StaticResource FontSizeHint}"
+                                               Foreground="{StaticResource DangerBrush}"
+                                               Margin="0,0,0,4"/>
                                     <ListView x:Name="SnapshotList" BorderThickness="0" Background="Transparent"
                                               ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                               MouseDoubleClick="SnapshotList_MouseDoubleClick"
-                                              ToolTip="双击一行复制本次的值；加粗 + • = 和上一次试运行不同">
+                                              ToolTip="双击一行复制本次的完整值；加粗 + • = 和上一次试运行不同">
                                         <ListView.ItemContainerStyle>
                                             <Style TargetType="ListViewItem">
                                                 <Setter Property="Padding" Value="0"/>
@@ -705,33 +752,60 @@
                                         </ListView.ItemContainerStyle>
                                         <ListView.ItemTemplate>
                                             <DataTemplate>
-                                                <Grid>
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="10"/>
-                                                        <ColumnDefinition Width="74"/>
-                                                        <ColumnDefinition Width="*"/>
-                                                        <ColumnDefinition Width="84"/>
-                                                    </Grid.ColumnDefinitions>
-                                                    <TextBlock Text="{Binding Marker}"
-                                                               FontSize="{StaticResource FontSizeHint}"
-                                                               Foreground="{StaticResource WarningBrush}"
-                                                               ToolTip="和上一次试运行不同"/>
-                                                    <TextBlock Grid.Column="1" Text="{Binding Name}"
-                                                               FontFamily="{StaticResource MonoFont}"
-                                                               FontSize="{StaticResource FontSizeHint}"
-                                                               TextTrimming="CharacterEllipsis"/>
-                                                    <TextBlock Grid.Column="2" Text="{Binding Value}"
+                                                <!-- 两行卡片：名字一行、值一行（占满整栏）；只有变化时才多一行「上次」。 -->
+                                                <Grid Margin="0,1,0,4">
+                                                    <Grid.RowDefinitions>
+                                                        <RowDefinition Height="Auto"/>
+                                                        <RowDefinition Height="Auto"/>
+                                                        <RowDefinition Height="Auto"/>
+                                                    </Grid.RowDefinitions>
+                                                    <DockPanel>
+                                                        <TextBlock DockPanel.Dock="Left" Text="{Binding Marker}"
+                                                                   Width="12" FontSize="{StaticResource FontSizeHint}"
+                                                                   Foreground="{StaticResource WarningBrush}"
+                                                                   ToolTip="和上一次试运行不同"/>
+                                                        <TextBlock Text="{Binding Name}"
+                                                                   FontFamily="{StaticResource MonoFont}"
+                                                                   FontSize="{StaticResource FontSizeHint}"
+                                                                   TextTrimming="CharacterEllipsis"
+                                                                   ToolTip="{Binding Name}"/>
+                                                    </DockPanel>
+                                                    <TextBlock Grid.Row="1" Text="{Binding Value}"
+                                                               TextWrapping="Wrap" MaxHeight="34"
+                                                               TextTrimming="CharacterEllipsis"
                                                                FontSize="{StaticResource FontSizeHint}"
                                                                FontWeight="{Binding Weight}"
-                                                               Foreground="{StaticResource SecondaryTextBrush}"
-                                                               TextTrimming="CharacterEllipsis"
-                                                               ToolTip="{Binding ValueTip}"/>
-                                                    <TextBlock Grid.Column="3" Text="{Binding Previous}"
-                                                               FontFamily="{StaticResource MonoFont}"
+                                                               ToolTip="{Binding ValueTip}">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Foreground"
+                                                                        Value="{StaticResource SecondaryTextBrush}"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsPlaceholder}" Value="True">
+                                                                        <Setter Property="FontStyle" Value="Italic"/>
+                                                                        <Setter Property="Foreground"
+                                                                                Value="{StaticResource HintTextBrush}"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                    <TextBlock Grid.Row="2" Text="{Binding PreviousLine}"
                                                                FontSize="{StaticResource FontSizeHint}"
                                                                Foreground="{StaticResource HintTextBrush}"
                                                                TextTrimming="CharacterEllipsis"
-                                                               ToolTip="{Binding ValueTip}"/>
+                                                               ToolTip="{Binding ValueTip}">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding ShowPrevious}" Value="True">
+                                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
                                                 </Grid>
                                             </DataTemplate>
                                         </ListView.ItemTemplate>

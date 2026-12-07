@@ -152,6 +152,9 @@ public sealed class UiStateFile
     /// <summary>动作编辑器右栏「参数抽屉」的宽度（DIP）；0 / 缺省 = 默认 440。</summary>
     public double EditorDrawerWidth { get; set; }
 
+    /// <summary>动作编辑器试运行面板的高度（占中栏高度的比例）；0 / 缺省 = 默认 220。</summary>
+    public double EditorRunPanelRatio { get; set; }
+
     /// <summary>贴图管理页每页几条（0 / 缺省 = 默认 20）。</summary>
     public int PinPageSize { get; set; }
 

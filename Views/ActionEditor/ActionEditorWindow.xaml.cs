@@ -228,6 +228,7 @@ public partial class ActionEditorWindow : Window
         // 输出在动作里没有落点，所以不给这个选项。方向解释挂在每行的下拉上（见 AddVariableRow）。
         RightColumn.Width = new GridLength(VariablesColumnWidth);
         SetupDrawerWidth();
+        SetupRunPanelHeight();
 
         // 窗口变窄时把右栏收回到放得下的宽度：三栏总宽超过窗口时，多出来的部分会被直接裁掉
         // （右栏右侧看不见、按钮点不到）。抽屉开着就按偏好重算，关着就只往下夹。
@@ -302,6 +303,9 @@ public partial class ActionEditorWindow : Window
         MacroRecording.Started += OnMacroRecordingStarted;
         MacroRecording.Stopped += OnMacroRecordingStopped;
 
+        // 窗口高度变了，试运行面板按记住的比例跟着变（没拖过就一直是默认 220）。
+        SizeChanged += (_, _) => ApplyRunPanelHeight();
+
 
         Loaded += (_, _) =>
         {
@@ -311,6 +315,7 @@ public partial class ActionEditorWindow : Window
                 Interlocked.Increment(ref _openCount);
             }
 
+            ApplyRunPanelHeight();
             NameBox.Focus();
 
             // 自动存盘要在窗口显示之后再问（对话框要宿主窗口），而且让 Show 先返回，打开动作不卡。
@@ -466,6 +471,7 @@ public sealed class TraceRow : INotifyPropertyChanged
     private string _elapsed = "";
     private string _detail = "";
     private string _toolTip = "";
+    private string _failureInfo = "";
     private bool _isFailed;
     private int _count = 1;
 
@@ -519,6 +525,13 @@ public sealed class TraceRow : INotifyPropertyChanged
         private set => Set(ref _toolTip, value, nameof(ToolTip));
     }
 
+    /// <summary>失败行第二行：解析后的参数与已写入输出（成功 / 继续 / 停止不占高度，信息在 ToolTip）。</summary>
+    public string FailureInfo
+    {
+        get => _failureInfo;
+        private set => Set(ref _failureInfo, value, nameof(FailureInfo));
+    }
+
     /// <summary>是否失败（失败定位用）。</summary>
     public bool IsFailed
     {
@@ -546,7 +559,18 @@ public sealed class TraceRow : INotifyPropertyChanged
         else if (trace.Outputs.Count > 0) Detail = Compact(trace.Outputs);
         else Detail = Compact(trace.Inputs);
 
+        FailureInfo = trace.Status == StepTraceStatus.ok ? "" : FailureInfoOf(trace);
         ToolTip = BuildToolTip(trace, _count);
+    }
+
+    /// <summary>失败行第二行：参数与输出各一段，空的那段不占字。</summary>
+    private static string FailureInfoOf(StepTrace trace)
+    {
+        string inputs = trace.Inputs.Count == 0 ? "" : "参数 " + Compact(trace.Inputs);
+        string outputs = trace.Outputs.Count == 0 ? "" : "输出 " + Compact(trace.Outputs);
+        return inputs.Length == 0 ? outputs
+            : outputs.Length == 0 ? inputs
+            : inputs + " · " + outputs;
     }
 
     /// <summary>参数 / 输出的单行摘要（每项值压缩到 80 字，整行由界面再截断）。</summary>
@@ -586,10 +610,7 @@ public sealed class TraceRow : INotifyPropertyChanged
 
     private static string Short(Value value)
     {
-        string text;
-        try { text = value.AsText(); }
-        catch { return "(无法显示)"; }
-
+        string text = SnapshotRow.Display(value);
         text = text.Replace("\r", " ").Replace("\n", " ");
         return text.Length > 80 ? text[..80] + "…" : text;
     }
@@ -623,31 +644,46 @@ public sealed class TraceRow : INotifyPropertyChanged
 /// </remarks>
 public sealed class SnapshotRow
 {
-    public SnapshotRow(string name, string value, string previous, bool changed)
+    public SnapshotRow(string name, string value, string previous, bool changed,
+        bool placeholder, string copyValue)
     {
         Name = name;
         Value = value;
         Previous = previous;
         Changed = changed;
+        IsPlaceholder = placeholder;
+        CopyValue = copyValue;
     }
 
     public string Name { get; }
 
+    /// <summary>显示用值（空值已换成类型占位符，长文本截到 300 字）。</summary>
     public string Value { get; }
 
-    /// <summary>上一次试运行结束时的值；第一次运行是空串。</summary>
+    /// <summary>上一次试运行的显示值；第一次运行是空串。</summary>
     public string Previous { get; }
 
     public bool Changed { get; }
+
+    /// <summary>本次是空值（空文本 / 空列表 / 空对象）；界面用灰斜体。</summary>
+    public bool IsPlaceholder { get; }
+
+    /// <summary>双击复制用：完整原文，不截断、不换占位符。</summary>
+    public string CopyValue { get; }
 
     /// <summary>变过的行前面点一个圆点（灰阶主题里比颜色更可靠）。</summary>
     public string Marker => Changed ? "•" : "";
 
     public FontWeight Weight => Changed ? FontWeights.SemiBold : FontWeights.Normal;
 
-    public string ValueTip => Previous.Length == 0
-        ? Value
-        : $"本次：{Value}\n上次：{Previous}";
+    /// <summary>只有变化过才多显示一行「上次」，平时把宽度全留给本次值。</summary>
+    public bool ShowPrevious => Changed;
+
+    public string PreviousLine => ShowPrevious ? "上次：" + Previous : "";
+
+    public string ValueTip => Changed
+        ? $"本次：{Value}\n上次：{Previous}"
+        : Value;
 
     /// <summary>
     /// 生成整张表：按变量名排序，碰上「上次」就比一次（按完整文本比，不是按显示用的截断串）。
@@ -661,11 +697,15 @@ public sealed class SnapshotRow
                      .Where(p => !p.Key.StartsWith("__", StringComparison.Ordinal))
                      .OrderBy(p => p.Key, StringComparer.CurrentCultureIgnoreCase))
         {
-            string full = TextOf(pair.Value);
+            string raw = TextOf(pair.Value);
             string? was = null;
             previous?.TryGetValue(pair.Key, out was);
-            bool changed = was != null && !string.Equals(was, full, StringComparison.Ordinal);
-            rows.Add(new SnapshotRow(pair.Key, Clip(full), was == null ? "" : Clip(was), changed));
+            bool changed = was != null && !string.Equals(was, raw, StringComparison.Ordinal);
+            string previousText = was == null ? "" : was.Length == 0 ? "（空）" : was;
+            rows.Add(new SnapshotRow(
+                pair.Key, Clip(Display(pair.Value)),
+                was == null ? "" : Clip(previousText),
+                changed, IsEmpty(pair.Value), raw));
         }
 
         return rows;
@@ -678,5 +718,49 @@ public sealed class SnapshotRow
         catch { return "(无法显示)"; }
     }
 
+    /// <summary>是不是「空值」（空文本 / 空列表 / 空对象）。数字 0、布尔 false 不算空。</summary>
+    internal static bool IsEmpty(Value value)
+    {
+        try
+        {
+            return value.Kind switch
+            {
+                ValueKind.list => value.Items.Count == 0,
+                ValueKind.@object => value.Members.Count == 0 || value.AsText().Length == 0,
+                _ => value.AsText().Length == 0,
+            };
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>显示用值：空值按类型给「（空）/（空列表）/（空对象）」，不显示空白单元格。</summary>
+    internal static string Display(Value value)
+    {
+        try
+        {
+            if (value.Kind == ValueKind.list && value.Items.Count == 0) return "（空列表）";
+            if (value.Kind == ValueKind.@object && value.Members.Count == 0) return "（空对象）";
+
+            string text = value.AsText();
+            if (text.Length > 0) return text;
+
+            // 对象带一个空 text 成员时 AsText 也是空；把成员摊开，比只写「（空）」有用。
+            if (value.Kind == ValueKind.@object)
+                return "{" + string.Join(", ", value.Members.Select(kv => $"{kv.Key}={Display(kv.Value)}")) + "}";
+
+            return "（空）";
+        }
+        catch
+        {
+            return "(无法显示)";
+        }
+    }
+
     private static string Clip(string text) => text.Length > 300 ? text[..300] + "…" : text;
+
+    /// <summary>双击复制用：取数据行的完整值；表头 / 空白 / 别的行返回 null（什么都不做）。</summary>
+    internal static string? CopyValueOf(object? item) => (item as SnapshotRow)?.CopyValue;
 }
