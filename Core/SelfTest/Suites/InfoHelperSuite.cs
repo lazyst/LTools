@@ -24,6 +24,7 @@ internal static class InfoHelperSuite
         cases.Add(new("infoHelper", "屏幕环境卡：每块显示器一行、缩放带百分号", ScreenCard));
         cases.Add(new("infoHelper", "选中的文件卡：全部路径一条一行（不截断）", SelectionCard));
         cases.Add(new("infoHelper", "截图卡：方式 / 文件 / 区域都进正文", ShotCard));
+        cases.Add(new("infoHelper", "控件卡：定位条件与「控件操作」参数同名、空值明说", ControlCard));
     }
 
     private static void Formats()
@@ -166,6 +167,29 @@ internal static class InfoHelperSuite
         Check.Equal(@"文件：D:\data\cache\info-helper\shot-1.png", Line(card, "文件"), "正文带绝对路径");
         Check.Equal("区域：x=-1920, y=0, w=3840, h=1080", Line(card, "区域"), "正文带矩形");
         Check.True(card.Preview is null, "没传预览时就是 null（截图卡才会带缩略图）");
+    }
+
+    private static void ControlCard()
+    {
+        InfoCard card = InfoCards.Control("确定", "okButton", "Button", "Notepad", "无标题 - 记事本");
+
+        Check.Equal(InfoKind.Control, card.Kind, "类别");
+        Check.Equal("控件 · Button「确定」", card.Title, "标题带类型与名称");
+        string[] lines = Lines(card);
+        Check.Equal(6, lines.Length, "抬头 + 五个定位条件，各占一行");
+        Check.Contains(card.Text, "「控件操作」", "抬头写明能填进哪个动作单元");
+        Check.Equal("窗口标题：无标题 - 记事本", Line(card, "窗口标题"), "窗口标题");
+        Check.Equal("窗口类名：Notepad", Line(card, "窗口类名"), "窗口类名");
+        Check.Equal("控件名称：确定", Line(card, "控件名称"), "控件名称");
+        Check.Equal("AutomationId：okButton", Line(card, "AutomationId"), "AutomationId");
+        Check.Equal("控件类型：Button", Line(card, "控件类型"), "控件类型");
+
+        InfoCard bare = InfoCards.Control("", "", "", "", "");
+        Check.Equal("控件 · （无名称）", bare.Title, "没类型没名称时标题用「控件」");
+        Check.Equal("窗口标题：（无标题）", Line(bare, "窗口标题"), "没标题明说，不伪造");
+        Check.Equal("窗口类名：（未知）", Line(bare, "窗口类名"), "没类名明说");
+        Check.Equal("控件名称：（无名称）", Line(bare, "控件名称"), "没名称明说");
+        Check.Equal("AutomationId：（无）", Line(bare, "AutomationId"), "没 AutomationId 明说");
     }
 
     /// <summary>正文按行拆开（<c>\n</c> 是我们自己拼的，不夹 CRLF）。</summary>

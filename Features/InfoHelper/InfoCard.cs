@@ -28,6 +28,9 @@ public enum InfoKind
 
     /// <summary>截图：落盘的 png 路径 + 截的矩形。</summary>
     Shot,
+
+    /// <summary>控件信息：UI Automation 的名称 / AutomationId / 类型 / 窗口类名（写「控件操作」用）。</summary>
+    Control,
 }
 
 /// <summary>
@@ -268,6 +271,34 @@ public static class InfoCards
                 $"文件：{file}",
                 $"区域：{rect}",
                 "区域是虚拟桌面物理像素；图片本身按该矩形原分辨率保存。"),
+        };
+    }
+
+    /// <summary>
+    /// 控件卡：点选到的 UI Automation 控件，标签与「控件操作（ui.uia）」的参数名一致。
+    /// </summary>
+    public static InfoCard Control(string name, string automationId, string controlType,
+        string windowClass, string windowTitle)
+    {
+        string shownName = name.Length == 0 ? "（无名称）" : name;
+        string shownId = automationId.Length == 0 ? "（无）" : automationId;
+        string shownTitle = windowTitle.Length == 0 ? "（无标题）" : windowTitle;
+        string shownClass = windowClass.Length == 0 ? "（未知）" : windowClass;
+        string shownType = controlType.Length == 0 ? "（未知）" : controlType;
+
+        string label = controlType.Length == 0 ? $"控件 · {shownName}" : $"控件 · {controlType}「{shownName}」";
+
+        return new InfoCard
+        {
+            Kind = InfoKind.Control,
+            Title = label,
+            Text = InfoText.Lines(
+                "控件信息（这几行就是「控件操作」的定位条件，越具体越稳；不必全填）",
+                $"窗口标题：{shownTitle}",
+                $"窗口类名：{shownClass}",
+                $"控件名称：{shownName}",
+                $"AutomationId：{shownId}",
+                $"控件类型：{shownType}"),
         };
     }
 }

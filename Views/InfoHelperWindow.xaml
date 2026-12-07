@@ -175,6 +175,8 @@
                 </Grid>
 
                 <WrapPanel Margin="0,8,0,0">
+                    <Button Style="{StaticResource InfoChip}" Content="选择控件" Click="Control_Click"
+                            ToolTip="点屏幕上任意一个控件（UI Automation），读出名称 / AutomationId / 类型 / 窗口类名"/>
                     <Button Style="{StaticResource InfoChip}" Content="屏幕取色" Click="Color_Click"
                             ToolTip="单击屏幕上任意一点，读出 #RRGGBB"/>
                     <Button Style="{StaticResource InfoChip}" Content="屏幕环境" Click="Screen_Click"

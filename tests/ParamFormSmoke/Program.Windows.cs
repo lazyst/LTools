@@ -143,6 +143,20 @@ internal static partial class Program
         for (int i = 0; i < 4000; i++) sb.Append("第 ").Append(i + 1).Append(" 行：日志内容 / markdown 段落文本\n");
         string longText = sb.ToString();
 
+        // 辅助工具：卡片入口要能看见「选择控件」（卡片文案本身在 selftest 里断言）。
+        var helper = new InfoHelperWindow();
+        helper.Show();
+        helper.UpdateLayout();
+        // 大方块里的字是 TextBlock，chip 是 Button.Content，两种都收。
+        var helperLabels = FindAll<Button>(helper).Select(b => b.Content as string)
+            .Concat(FindAll<TextBlock>(helper).Select(t => t.Text))
+            .ToList();
+        Check(helperLabels.Contains("选择控件"), "辅助工具里有「选择控件」入口");
+        Check(helperLabels.Contains("窗口信息") && helperLabels.Contains("屏幕区域"),
+            "辅助工具原有取值入口还在");
+        helper.Close();
+        PumpFor(helper, 30);
+
         TimeWindow("局域网共享", () => new ShareWindow());
         TimeWindow("指南窗", () => new GuideWindow());
         TimeWindow("面板管理页", () => Host(new PanelManageView()));

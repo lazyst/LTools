@@ -16,7 +16,7 @@ using LTools.Native;
 namespace LTools.Views;
 
 /// <summary>
-/// 辅助工具：把窗口 / 屏幕区域 / 坐标 / 颜色 / 屏幕环境 / 截图 / 选中的文件取成一张张卡片，
+/// 辅助工具：把窗口 / 控件 / 屏幕区域 / 坐标 / 颜色 / 屏幕环境 / 截图 / 选中的文件取成一张张卡片，
 /// 复制成文本贴给 agent 写动作。
 /// </summary>
 /// <remarks>
@@ -92,6 +92,9 @@ public partial class InfoHelperWindow : Window
 
     private void Window_Click(object sender, RoutedEventArgs e) =>
         Take(() => InfoGather.PickWindow(this), "已取窗口信息");
+
+    private void Control_Click(object sender, RoutedEventArgs e) =>
+        Take(() => InfoGather.PickControl(this), "已取控件信息");
 
     private void Region_Click(object sender, RoutedEventArgs e) =>
         Take(() => InfoGather.Region(this), "已取屏幕区域");

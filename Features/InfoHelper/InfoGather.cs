@@ -93,6 +93,18 @@ internal static class InfoGather
         }
     }
 
+    // ============ 控件 ============
+
+    /// <summary>点选一个控件（UI Automation）并读出定位条件；取消返回 null。</summary>
+    public static InfoCard? PickControl(Window? owner)
+    {
+        PickedControl? picked = ControlPickOverlay.Pick(owner);
+        return picked == null
+            ? null
+            : InfoCards.Control(picked.Name, picked.AutomationId, picked.ControlType,
+                picked.WindowClass, picked.WindowTitle);
+    }
+
     // ============ 区域 / 坐标 / 取色 ============
 
     public static InfoCard? Region(Window? owner) =>
@@ -209,6 +221,8 @@ internal static class InfoGather
         InfoKind.Screen => Screen(),
         InfoKind.Selection => Selection(),
         InfoKind.Shot => RefreshShot(card, owner),
+        // 控件元素没法按旧引用重读（窗口一关就没了）：再取 = 重新点选一次。
+        InfoKind.Control => PickControl(owner),
         _ => null,
     };
 
