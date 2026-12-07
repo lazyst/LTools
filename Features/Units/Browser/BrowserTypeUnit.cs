@@ -48,7 +48,7 @@ public sealed class BrowserTypeUnit : IStepUnit
             ["clearFirst"] = args.Bool("clearFirst"),
         };
 
-        BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, timeout);
+        BrowserBridge bridge = BrowserUnitHelpers.Bridge(ctx, args, timeout);
         JsonNode? result = BrowserUnitHelpers.CallWithWait(
             bridge, "element.type", parameters, timeout, interval, ctx, locator,
             gate: InputKind.Text);

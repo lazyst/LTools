@@ -50,7 +50,7 @@ public sealed class BrowserScriptUnit : IStepUnit
             throw ActionErrors.Precondition("网页脚本为空");
 
         int timeout = BrowserUnitHelpers.Timeout(args, 15000);
-        BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, timeout);
+        BrowserBridge bridge = BrowserUnitHelpers.Bridge(ctx, args, timeout);
 
         string world = args.Text("world").Trim().ToUpperInvariant();
         if (world.Length == 0) world = "MAIN";

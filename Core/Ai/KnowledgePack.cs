@@ -840,7 +840,7 @@ C# 脚本（`script.csharp`）里可以用 `ctx.RunUnit("单元键", new { 参�
 
 - `browser.attach` 连接一个浏览器，输出 `session`；后续 `browser.*` 步骤的 `session` 留空 = 最近一个会话
   （没有就按默认浏览器自动挑一个还活着的 Host）。多浏览器 / 多 Profile 时把 `session` 显式传下去。
-- `browser.open(url, newTab)` 输出 `tab` / `url` / `title` / `session`；`tab` 留空 = 当前活动标签页。
+- `browser.open(url, newTab)` 输出 `tab` / `url` / `title` / `session`；`tab` 留空 = 最近打开 / 切换的标签（没有才用活动标签）。
 - `browser.listTabs` 列标签页，`browser.activateTab(tab)` / `browser.closeTab(tab)` 切换 / 关闭，
   `browser.newWindow(url)` 新开窗口。`browser.close` 断开会话。
 - 站点白名单由扩展按当前标签 URL 执行（`health.browser.allowedHosts`，`*` = 不限制）。

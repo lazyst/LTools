@@ -65,7 +65,7 @@ public sealed class BrowserExtractListUnit : IStepUnit
             ["limit"] = limit,
         };
 
-        BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, timeout);
+        BrowserBridge bridge = BrowserUnitHelpers.Bridge(ctx, args, timeout);
         JsonNode? result = BrowserUnitHelpers.Call(
             bridge, "element.extractList", parameters, timeout <= 0 ? 30_000 : Math.Max(timeout, 30_000),
             ctx.Token);

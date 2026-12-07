@@ -75,7 +75,7 @@ public sealed class BrowserUploadUnit : IStepUnit
 
         int timeout = BrowserUnitHelpers.Timeout(args, 10000);
         int interval = Math.Clamp((int)Math.Round(args.Number("intervalMs")), 50, 5_000);
-        BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, timeout);
+        BrowserBridge bridge = BrowserUnitHelpers.Bridge(ctx, args, timeout);
 
         // 把标签页钉住：分片之间用户切标签时，不能让后面的片发到另一个页面。
         int tab = CurrentTabId(bridge, ctx);

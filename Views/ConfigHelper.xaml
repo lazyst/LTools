@@ -2636,6 +2636,12 @@
                                 <CheckBox x:Name="BrowserEnabledBox" Content="允许动作控制浏览器"
                                           Checked="BrowserEnabled_Changed" Unchecked="BrowserEnabled_Changed"
                                           ToolTip="关闭时浏览器动作单元会拒绝执行，扩展本身仍然保持连接"/>
+                                <CheckBox x:Name="BrowserOpenBackgroundBox" Content="打开网页时在后台（不抢焦点）"
+                                          Margin="0,8,0,0"
+                                          Checked="BrowserOpenBackground_Changed" Unchecked="BrowserOpenBackground_Changed"
+                                          ToolTip="勾上后「打开网页」默认在后台开标签：不切换你正在看的页面、不把窗口抬到前台；单个步骤还能用「前台 / 后台」覆盖"/>
+                                <TextBlock Style="{StaticResource HintLabel}" Margin="0,4,0,0" TextWrapping="Wrap"
+                                           Text="后台标签上的点击 / 输入 / 截图不会再抢焦点；拾取元素仍然需要标签在前台。单个「打开网页」步骤里可以单独指定前台 / 后台。"/>
                                 <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                                     <TextBlock Text="默认浏览器" Width="80" VerticalAlignment="Center"
                                                Foreground="{StaticResource SecondaryTextBrush}"/>

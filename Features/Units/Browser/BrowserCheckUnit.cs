@@ -46,7 +46,7 @@ public sealed class BrowserCheckUnit : IStepUnit
             ["checked"] = args.Bool("checked"),
         };
 
-        BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, timeout);
+        BrowserBridge bridge = BrowserUnitHelpers.Bridge(ctx, args, timeout);
         JsonNode? result = BrowserUnitHelpers.CallWithWait(
             bridge, "element.check", parameters, timeout, interval, ctx, locator,
             gate: InputKind.Mouse);

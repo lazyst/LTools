@@ -744,11 +744,133 @@ internal static class Program
 
         JsonNode? closed = BrowserNavigation.Tabs(null, "close", openedTab, 15000);
         Check(closed?["closed"]?.GetValue<bool>() == true, "直连 tabs close 关掉标签页");
+
+        BackgroundFlow(url, Path.Combine(Path.GetDirectoryName(uploadFile)!, "background-shot.png"));
     }
+
+    /// <summary>
+    /// 后台标签：目标标签不在前台时，点击 / 输入 / 悬停 / 截图都不抢焦点。
+    /// 两个标签对照：A = 用户正在看的（前台），B = 动作后台打开的（隐藏）；留空 tab 的步骤应该打到 B，
+    /// 再回头确认 A 的页面一点没被动过。最后把 B 关掉，验证留空 tab 回落到活动标签。
+    /// </summary>
+    private static void BackgroundFlow(string url, string shotFile)
+    {
+        var flow = new ActionProgram { Name = "browser-smoke-background" };
+
+        Step openA = Add(flow, "browser.open");
+        openA.In["url"] = StepArg.FromText(url);
+        openA.In["newTab"] = StepArg.FromBool(true);
+        openA.In["active"] = StepArg.FromText("foreground");
+        openA.Out["tab"] = "backgroundTabA";
+
+        Step openB = Add(flow, "browser.open");
+        openB.In["url"] = StepArg.FromText(url);
+        openB.In["newTab"] = StepArg.FromBool(true);
+        openB.In["active"] = StepArg.FromText("background");
+        openB.Out["tab"] = "backgroundTabB";
+
+        // 留空 tab：应该命中「最近打开的标签」= B，而不是用户正在看的 A。
+        Step clickB = Add(flow, "browser.click");
+        clickB.In["locator"] = StepArg.FromText("#btn");
+        clickB.In["timeoutMs"] = StepArg.FromNumber(5000);
+
+        Step typeB = Add(flow, "browser.type");
+        typeB.In["locator"] = StepArg.FromText("#name");
+        typeB.In["text"] = StepArg.FromText("bg");
+        typeB.In["timeoutMs"] = StepArg.FromNumber(5000);
+
+        Step hoverB = Add(flow, "browser.hover");
+        hoverB.In["locator"] = StepArg.FromText("#btn");
+        hoverB.In["timeoutMs"] = StepArg.FromNumber(5000);
+
+        Step shotB = Add(flow, "browser.screenshot");
+        shotB.In["target"] = StepArg.FromText("visible");
+        shotB.In["outputPath"] = StepArg.FromText(shotFile);
+        shotB.Out["bytes"] = "backgroundShotBytes";
+
+        ActionRunResult result = RunAction(flow);
+        Check(result.Ok, "后台标签流程全部成功：" + result.Error);
+        if (!result.Ok) return;
+
+        int tabA = (int)Num(result.Variables, "backgroundTabA");
+        int tabB = (int)Num(result.Variables, "backgroundTabB");
+        Check(tabA > 0 && tabB > 0 && tabA != tabB, "前后台各开了一个标签");
+
+        BrowserBridge bridge = BrowserSessions.Require(null, 5000);
+        JsonNode? infoA = bridge.Call("tabs.info", new JsonObject { ["tab"] = tabA },
+            5000, CancellationToken.None);
+        JsonNode? infoB = bridge.Call("tabs.info", new JsonObject { ["tab"] = tabB },
+            5000, CancellationToken.None);
+        Check(infoA?["tab"]?["active"]?.GetValue<bool>() == true, "用户标签仍在活动状态（没被切走）");
+        Check(infoB?["tab"]?["active"]?.GetValue<bool>() == false, "后台标签确实不在前台");
+
+        Check(PageText(bridge, tabA, "#out") == "idle", "用户标签的页面没有被动过");
+        Check(PageText(bridge, tabB, "#out") == "clicked", "后台标签收到了点击");
+        Check(PageText(bridge, tabB, "#hover") == "hovered", "后台标签上悬停生效（:hover 链路）");
+        Check(PageText(bridge, tabB, "#clickTrusted") == "true", "后台标签的点击是受信任事件");
+        Check(PageText(bridge, tabB, "#typeTrusted") == "true", "后台标签的输入是受信任事件");
+        Check(bridge.Call("element.getValue",
+            new JsonObject { ["locator"] = "#name", ["tab"] = tabB }, 5000,
+            CancellationToken.None)?["value"]?.GetValue<string>() == "bg", "后台标签的输入真的写进了页面");
+        Check(Num(result.Variables, "backgroundShotBytes") > 0 && File.Exists(shotFile),
+            "后台标签的视口截图画出来了");
+        Check(infoA?["tab"]?["active"]?.GetValue<bool>() == true, "截图之后用户标签仍是活动标签（没抢焦点）");
+
+        // B 还开着，但换成另一次运行：留空 tab 不能沿用上一次运行记下的标签（回落到活动标签 A）。
+        var after = new ActionProgram { Name = "browser-smoke-background-after" };
+        Step readA = Add(after, "browser.getText");
+        readA.In["locator"] = StepArg.FromText("#out");
+        readA.Out["text"] = "backgroundAfterText";
+        ActionRunResult afterResult = RunAction(after);
+        Check(afterResult.Ok && Text(afterResult.Variables, "backgroundAfterText") == "idle",
+            "换一次运行后，留空 tab 不沿用上次运行的标签：" + afterResult.Error);
+
+        // 关掉 B：这一次运行里也没有记下的标签，继续回落到活动标签。
+        JsonNode? closeB = BrowserNavigation.Tabs(null, "close", tabB, 15000);
+        Check(closeB?["closed"]?.GetValue<bool>() == true, "关掉后台标签");
+
+        var afterClose = new ActionProgram { Name = "browser-smoke-background-close" };
+        Step readAgain = Add(afterClose, "browser.getText");
+        readAgain.In["locator"] = StepArg.FromText("#out");
+        readAgain.Out["text"] = "backgroundAfterCloseText";
+        ActionRunResult closeResult = RunAction(afterClose);
+        Check(closeResult.Ok && Text(closeResult.Variables, "backgroundAfterCloseText") == "idle",
+            "关掉后台标签后，留空 tab 回落到活动标签：" + closeResult.Error);
+
+        // 打开网页默认后台：设置开着时，留空 active 的步骤也不抢前台。
+        bool saved = AppState.Browser.OpenInBackground;
+        try
+        {
+            AppState.Browser.OpenInBackground = true;
+            var settingFlow = new ActionProgram { Name = "browser-smoke-background-setting" };
+            Step openC = Add(settingFlow, "browser.open");
+            openC.In["url"] = StepArg.FromText(url);
+            openC.In["newTab"] = StepArg.FromBool(true);
+            openC.Out["tab"] = "backgroundTabC";
+            ActionRunResult settingResult = RunAction(settingFlow);
+            Check(settingResult.Ok, "设置「默认后台」时打开网页成功：" + settingResult.Error);
+            int tabC = (int)Num(settingResult.Variables, "backgroundTabC");
+            JsonNode? infoC = bridge.Call("tabs.info", new JsonObject { ["tab"] = tabC },
+                5000, CancellationToken.None);
+            Check(infoC?["tab"]?["active"]?.GetValue<bool>() == false,
+                "设置「默认后台」后标签不在前台");
+            BrowserNavigation.Tabs(null, "close", tabC, 15000);
+        }
+        finally
+        {
+            AppState.Browser.OpenInBackground = saved;
+        }
+    }
+
+    private static string PageText(BrowserBridge bridge, int tab, string locator) =>
+        bridge.Call("element.getText", new JsonObject { ["locator"] = locator, ["tab"] = tab },
+            5000, CancellationToken.None)?["text"]?.GetValue<string>() ?? "";
 
     private static ActionRunResult RunAction(ActionProgram action) =>
         new ActionEngine().Run(action, new ActionRunOptions
         {
+            // 每次运行一个独立 id：浏览器「当前标签」按运行分开记，和真实入口一致。
+            RunId = "run-smoke-" + Guid.NewGuid().ToString("N")[..6],
             MaxDuration = TimeSpan.FromMinutes(3),
         });
 

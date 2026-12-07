@@ -28,7 +28,7 @@ internal static class BrowserProtocol
     /// 扩展版本（与 <c>browser-extension/manifest.json</c> 和 <c>background.js</c> 的 VERSION 三处一致，
     /// selftest 有断言）。设置页据此提示「重新加载 / 安装 / 修复扩展」。
     /// </summary>
-    public const string ExtensionVersion = "1.6.1";
+    public const string ExtensionVersion = "1.6.2";
 
     /// <summary>BrowserHost 版本。</summary>
     public const string HostVersion = "1.6.0";

@@ -63,6 +63,7 @@ public partial class ConfigHelperWindow
 
             BrowserTimeoutBox.Text = AppState.Browser.DefaultTimeoutMs.ToString();
             BrowserAllowedHostsBox.Text = AppState.Browser.AllowedHosts;
+            BrowserOpenBackgroundBox.IsChecked = AppState.Browser.OpenInBackground;
         }
         finally
         {
@@ -77,6 +78,12 @@ public partial class ConfigHelperWindow
         if (_initializing) return;
         Settings.SetBrowserEnabled(BrowserEnabledBox.IsChecked == true);
         RefreshBrowserStatus();
+    }
+
+    private void BrowserOpenBackground_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+        Settings.SetBrowserOpenInBackground(BrowserOpenBackgroundBox.IsChecked == true);
     }
 
     private void BrowserDefault_Changed(object sender, SelectionChangedEventArgs e)

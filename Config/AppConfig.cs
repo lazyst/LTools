@@ -111,6 +111,12 @@ public sealed class BrowserConfig
 
     /// <summary>允许操作的站点（换行分隔，支持 * 通配）；* = 不限制。</summary>
     public string AllowedHosts { get; set; } = "*";
+
+    /// <summary>
+    /// 「打开网页」默认在后台打开（不抢焦点）：勾上后标签不切到你眼前、窗口也不抬到前台。
+    /// 单个步骤仍然可以用 <c>active</c> 覆盖。
+    /// </summary>
+    public bool OpenInBackground { get; set; }
 }
 
 /// <summary>

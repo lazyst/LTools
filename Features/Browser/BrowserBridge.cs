@@ -42,6 +42,13 @@ internal sealed class BrowserBridge : IDisposable
     /// <summary>会话 id：用管道名，重启 / 换浏览器后不会串。</summary>
     public string SessionId => Host.Pipe;
 
+    /// <summary>
+    /// 本条命令属于哪一次运行（子动作取根运行 id）。扩展据此决定「留空的 tab」用不用
+    /// 上一次打开 / 切换的标签：只用同一次运行里的，避免串到上一次运行的页面。
+    /// 空串 = 不分组（MCP 探索 / 冒烟这类直接调用）。
+    /// </summary>
+    public string RunScope { get; set; } = "";
+
     public bool IsAlive
     {
         get
@@ -95,6 +102,7 @@ internal sealed class BrowserBridge : IDisposable
             parameters ??= new JsonObject();
             parameters["allowedHosts"] = AppState.Browser.AllowedHosts;
             parameters["inputMode"] = AppState.Browser.InputMode;
+            parameters["runScope"] = RunScope;
         }
 
         int waitMs = timeoutMs <= 0 ? 600_000 : Math.Clamp(timeoutMs, 1, 600_000);

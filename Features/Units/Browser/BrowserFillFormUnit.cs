@@ -52,7 +52,7 @@ public sealed class BrowserFillFormUnit : IStepUnit
         int timeout = BrowserUnitHelpers.Timeout(args, 5000);
         var parameters = new JsonObject { ["fields"] = fields.DeepClone() };
 
-        BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, timeout);
+        BrowserBridge bridge = BrowserUnitHelpers.Bridge(ctx, args, timeout);
         JsonNode? result = BrowserUnitHelpers.CallGated(
             bridge, InputKind.Text, "element.fillForm", parameters,
             timeout <= 0 ? 60_000 : Math.Max(timeout, 30_000), ctx.Token);

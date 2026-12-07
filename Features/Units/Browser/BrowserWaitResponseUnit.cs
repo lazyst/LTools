@@ -52,7 +52,7 @@ public sealed class BrowserWaitResponseUnit : IStepUnit
         if (status > 0 && (status < 100 || status > 599))
             throw ActionErrors.Precondition("状态码要在 100–599 之间（0 = 任意）");
 
-        BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, timeout);
+        BrowserBridge bridge = BrowserUnitHelpers.Bridge(ctx, args, timeout);
 
         string tabText = args.Text("tab").Trim();
         int tabId;

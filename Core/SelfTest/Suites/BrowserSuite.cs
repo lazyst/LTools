@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using LTools.Core.Actions;
 using LTools.Core.Link;
 using LTools.Features.Browser;
+using LTools.Features.Units.Browser;
 
 namespace LTools.Core.SelfTest;
 
@@ -24,6 +25,7 @@ internal static class BrowserSuite
         cases.Add(new SelfTestCase("browser", "发现文件扫描", RegistryScan));
         cases.Add(new SelfTestCase("browser", "站点白名单归一化", AllowedHostsNormalize));
         cases.Add(new SelfTestCase("browser", "输入方式归一化", InputModeNormalize));
+        cases.Add(new SelfTestCase("browser", "「打开网页」前台 / 后台三态", OpenMode));
         cases.Add(new SelfTestCase("browser", "安装器复制扩展与 manifest", InstallerCopy));
         cases.Add(new SelfTestCase("browser", "扩展版本三处一致", ExtensionVersionsMatch));
         cases.Add(new SelfTestCase("browser", "假 Host：请求 / 超时 / 断线", FakeHost));
@@ -197,6 +199,46 @@ internal static class BrowserSuite
         Check.Equal("auto", Settings.NormalizeInputMode("bogus"), "未知值 = auto");
         Check.Equal("synthetic", Settings.NormalizeInputMode(" SYNTHETIC "), "大小写 / 空白归一");
         Check.Equal("cdp", Settings.NormalizeInputMode("cdp"), "cdp 原样");
+    }
+
+    /// <summary>
+    /// 「打开网页」的 active 三态：foreground / background 说了算，其余（空、auto、拼错）跟随设置。
+    /// 断言里临时改 <see cref="AppState.Browser"/>，测完还原，不落盘。
+    /// </summary>
+    private static void OpenMode()
+    {
+        bool saved = AppState.Browser.OpenInBackground;
+        try
+        {
+            AppState.Browser.OpenInBackground = false;
+            Check.False(BrowserUnitHelpers.OpenInBackground(""), "留空 = 跟随设置（关）");
+            Check.False(BrowserUnitHelpers.OpenInBackground("auto"), "auto = 跟随设置（关）");
+            Check.False(BrowserUnitHelpers.OpenInBackground("foreground"), "foreground = 前台");
+            Check.True(BrowserUnitHelpers.OpenInBackground("background"), "background = 后台");
+
+            AppState.Browser.OpenInBackground = true;
+            Check.True(BrowserUnitHelpers.OpenInBackground(""), "留空 = 跟随设置（开）");
+            Check.True(BrowserUnitHelpers.OpenInBackground("auto"), "auto = 跟随设置（开）");
+            Check.False(BrowserUnitHelpers.OpenInBackground("foreground"), "设置开着也能单步强制前台");
+            Check.True(BrowserUnitHelpers.OpenInBackground(" BACKGROUND "), "大小写 / 空白容错");
+            Check.True(BrowserUnitHelpers.OpenInBackground("bogus"), "拼错的值按跟随设置");
+        }
+        finally
+        {
+            AppState.Browser.OpenInBackground = saved;
+        }
+
+        InputSpec? active = StepRegistry.Default.Get("browser.open")!.Spec.Inputs
+            .FirstOrDefault(input => input.Key == "active");
+        Check.True(active is { Options.Count: 3 }, "「打开网页」有前台 / 后台三态参数");
+        Check.Equal("auto", active!.Default?.AsText(), "默认跟随设置");
+        Check.False(new Config.BrowserConfig().OpenInBackground, "默认不后台（不改现有动作行为）");
+
+        Check.True(BrowserUnitHelpers.SupportsBackgroundOpen("1.6.2"), "扩展 1.6.2 起支持后台打开");
+        Check.True(BrowserUnitHelpers.SupportsBackgroundOpen(" 1.7.0 "), "更新的扩展也支持");
+        Check.False(BrowserUnitHelpers.SupportsBackgroundOpen("1.6.1"), "1.6.1 不支持（它不记当前标签）");
+        Check.False(BrowserUnitHelpers.SupportsBackgroundOpen(""), "版本未知按不支持");
+        Check.False(BrowserUnitHelpers.SupportsBackgroundOpen("abc"), "解析不了按不支持");
     }
 
     private static void InstallerCopy()

@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using LTools.Core;
 using LTools.Core.Actions;
 
 namespace LTools.Features.Browser;
@@ -29,9 +30,12 @@ internal static class BrowserNavigation
 
         int timeout = NormalizeTimeout(timeoutMs);
         BrowserBridge bridge = BrowserSessions.Require(Session(session), Math.Max(3_000, timeout));
+        // 直连 / MCP 调用不属于哪次运行：不沿用动作记下的「当前标签」。
+        bridge.RunScope = "";
         var parameters = new JsonObject
         {
             ["url"] = target,
+            ["active"] = !AppState.Browser.OpenInBackground,
             ["waitLoad"] = waitLoad,
             ["timeoutMs"] = timeout,
         };
@@ -45,7 +49,7 @@ internal static class BrowserNavigation
     }
 
     /// <param name="action"><c>list</c> / <c>activate</c> / <c>close</c>。</param>
-    /// <param name="tab">标签页 id；为空 = 当前活动标签。</param>
+    /// <param name="tab">标签页 id；为空 = 最近打开 / 切换的标签，都没有才用活动标签。</param>
     public static JsonNode? Tabs(string? session, string? action, int? tab, int timeoutMs)
     {
         BrowserAccess.RequireEnabled();
@@ -60,6 +64,8 @@ internal static class BrowserNavigation
 
         int timeout = NormalizeTimeout(timeoutMs);
         BrowserBridge bridge = BrowserSessions.Require(Session(session), Math.Max(3_000, timeout));
+        // 直连 / MCP 调用不属于哪次运行：不沿用动作记下的「当前标签」。
+        bridge.RunScope = "";
         var parameters = new JsonObject();
         if (tab is > 0) parameters["tab"] = tab.Value;
 

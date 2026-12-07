@@ -64,7 +64,7 @@ public sealed class BrowserScrollUnit : IStepUnit
             parameters["locator"] = locator.ToString();
         }
 
-        BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, timeout);
+        BrowserBridge bridge = BrowserUnitHelpers.Bridge(ctx, args, timeout);
         JsonNode? result = locator == null
             ? BrowserUnitHelpers.Call(bridge, "element.scroll", parameters,
                 timeout <= 0 ? 15_000 : timeout, ctx.Token)

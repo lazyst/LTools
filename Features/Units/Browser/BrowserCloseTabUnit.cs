@@ -13,13 +13,13 @@ public sealed class BrowserCloseTabUnit : IStepUnit
         Name = "关闭标签页",
         Category = "浏览器",
         Icon = "delete",
-        Description = "关闭指定标签页；留空 = 当前活动标签",
+        Description = "关闭指定标签页；留空 = 最近打开 / 切换的标签（都没有才用活动标签）",
         Inputs = new[]
         {
             BrowserInputs.Session(),
             new InputSpec("tab", "标签页 id", ValueKind.text,
-                Description: "browser.open 返回的 tab；留空 = 当前活动标签",
-                SpecialValues: SpecialValueList.Of(("当前活动标签", "", null))),
+                Description: "browser.open 返回的 tab；留空 = 最近打开 / 切换的标签",
+                SpecialValues: SpecialValueList.Of(("最近打开的标签", "", null))),
             BrowserInputs.Timeout(5000),
         },
         Outputs = new[]
@@ -32,7 +32,7 @@ public sealed class BrowserCloseTabUnit : IStepUnit
     public void Execute(StepContext ctx, StepArgs args)
     {
         int timeout = BrowserUnitHelpers.Timeout(args, 5000);
-        BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, timeout);
+        BrowserBridge bridge = BrowserUnitHelpers.Bridge(ctx, args, timeout);
 
         var parameters = new JsonObject();
         string tab = args.Text("tab").Trim();

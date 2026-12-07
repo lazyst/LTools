@@ -41,7 +41,7 @@ public sealed class BrowserClickUnit : IStepUnit
         int timeout = BrowserUnitHelpers.Timeout(args, AppState.Browser.DefaultTimeoutMs);
         int interval = Math.Clamp((int)Math.Round(args.Number("intervalMs")), 50, 5_000);
 
-        BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, timeout);
+        BrowserBridge bridge = BrowserUnitHelpers.Bridge(ctx, args, timeout);
         var parameters = new JsonObject { ["locator"] = locator.ToString() };
 
         JsonNode? result = BrowserUnitHelpers.CallWithWait(

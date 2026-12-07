@@ -7,13 +7,23 @@ namespace LTools.Features.Units.Browser;
 /// <summary>在浏览器里打开网址。</summary>
 public sealed class BrowserOpenUnit : IStepUnit
 {
+    private static readonly string[] OpenModes = { "auto", "foreground", "background" };
+
+    private static readonly Dictionary<string, string> OpenModeLabels = new()
+    {
+        ["auto"] = "跟随设置",
+        ["foreground"] = "前台（切过去）",
+        ["background"] = "后台（不抢焦点）",
+    };
+
     public UnitSpec Spec { get; } = new()
     {
         Key = "browser.open",
         Name = "打开网页",
         Category = "浏览器",
         Icon = "globe",
-        Description = "用用户已登录的浏览器打开网址；返回标签页 id 与最终地址。浏览器没有窗口时开一个新窗口",
+        Description = "用用户已登录的浏览器打开网址；返回标签页 id 与最终地址。浏览器没有窗口时开一个新窗口。"
+                      + "可以设成后台打开：不切换你正在看的标签、不把窗口抬到前台",
         Inputs = new[]
         {
             BrowserInputs.Session(),
@@ -22,6 +32,9 @@ public sealed class BrowserOpenUnit : IStepUnit
             new InputSpec("newTab", "新标签页", ValueKind.@bool, InputEditor.boolean,
                 Default: Value.FromBool(true),
                 Description: "勾上 = 新标签打开；不勾 = 当前标签跳转"),
+            new InputSpec("active", "前台 / 后台", ValueKind.text, InputEditor.enumList,
+                Default: Value.FromText("auto"), Options: OpenModes, Labels: OpenModeLabels,
+                Description: "后台 = 不切换正在看的标签、不抬窗口；跟随设置 = 用设置里的「打开网页默认后台」"),
             new InputSpec("waitLoad", "等加载完成", ValueKind.@bool, InputEditor.boolean,
                 Default: Value.FromBool(true),
                 Description: "等到标签页 status = complete 再继续"),
@@ -48,12 +61,22 @@ public sealed class BrowserOpenUnit : IStepUnit
         int timeout = BrowserUnitHelpers.Timeout(args, 15000);
         int requestTimeout = timeout < 0 ? Timeouts.MaxMs : timeout <= 0 ? 15000 : timeout;
         bool newTab = args.Bool("newTab");
+        bool background = BrowserUnitHelpers.OpenInBackground(args.Text("active"));
         bool waitLoad = args.Bool("waitLoad");
 
-        BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, timeout);
+        BrowserBridge bridge = BrowserUnitHelpers.Bridge(ctx, args, timeout);
+        if (background && !BrowserUnitHelpers.SupportsBackgroundOpen(bridge.Host.ExtensionVersion))
+        {
+            throw ActionErrors.Precondition(
+                "后台打开需要浏览器扩展 1.6.2 或更新（扩展 " +
+                (bridge.Host.ExtensionVersion.Length == 0 ? "版本未知" : bridge.Host.ExtensionVersion) +
+                "）：设置 → 浏览器自动化 → 安装 / 修复扩展，再到扩展页点「重新加载」");
+        }
+
         var parameters = new JsonObject
         {
             ["url"] = url,
+            ["active"] = !background,
             ["waitLoad"] = waitLoad,
             ["timeoutMs"] = requestTimeout,
         };

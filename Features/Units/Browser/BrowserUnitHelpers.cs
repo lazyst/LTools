@@ -33,6 +33,25 @@ internal static class BrowserUnitHelpers
         return (int)Math.Clamp(Math.Round(raw), 1, Timeouts.MaxMs);
     }
 
+    /// <summary>
+    /// 「打开网页」的 <c>active</c> 三态：<c>foreground</c> / <c>background</c>，
+    /// 其余（含空、<c>auto</c>、拼错的值）一律跟随设置里的「打开网页默认后台」。
+    /// </summary>
+    public static bool OpenInBackground(string mode) => (mode ?? "").Trim().ToLowerInvariant() switch
+    {
+        "foreground" => false,
+        "background" => true,
+        _ => AppState.Browser.OpenInBackground,
+    };
+
+    /// <summary>
+    /// 后台打开要求扩展 ≥ 1.6.2：只有它按运行记住「当前标签」。旧扩展不认 <c>runScope</c>，
+    /// 后台打开后留空 tab 的步骤会打到用户正在看的页面上，必须提前挡住。
+    /// </summary>
+    public static bool SupportsBackgroundOpen(string? extensionVersion) =>
+        Version.TryParse((extensionVersion ?? "").Trim(), out Version? version) &&
+        version >= new Version(1, 6, 2);
+
     public static BrowserBridge Bridge(StepArgs args, int timeoutMs)
     {
         if (!AppState.Browser.Enabled)
@@ -50,6 +69,23 @@ internal static class BrowserUnitHelpers
         {
             throw Translate(ex);
         }
+    }
+
+    /// <summary>
+    /// 单元执行里用这个重载：顺带把「本次运行」标到桥接上，扩展只认同一次运行记住的标签。
+    /// 子动作取最外层运行的 id，父子之间共用一份「当前标签」。
+    /// </summary>
+    public static BrowserBridge Bridge(StepContext ctx, StepArgs args, int timeoutMs)
+    {
+        BrowserBridge bridge = Bridge(args, timeoutMs);
+        bridge.RunScope = RootRunScope(ctx);
+        return bridge;
+    }
+
+    private static string RootRunScope(StepContext ctx)
+    {
+        ActionRunOptions options = ctx.State.Options;
+        return options.AncestorRunIds.Count > 0 ? options.AncestorRunIds[0] : options.RunId;
     }
 
     public static JsonNode? Call(BrowserBridge bridge, string method, JsonObject parameters,

@@ -47,7 +47,7 @@ public sealed class BrowserDownloadUnit : IStepUnit
             ["timeoutMs"] = timeout <= 0 ? 600_000 : timeout,
         };
 
-        BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, timeout);
+        BrowserBridge bridge = BrowserUnitHelpers.Bridge(ctx, args, timeout);
         JsonNode? started = BrowserUnitHelpers.CallWithWait(
             bridge, "downloads.click", parameters, timeout, interval, ctx, locator,
             callTimeoutMs: Math.Max(timeout, 30_000), gate: InputKind.Mouse);

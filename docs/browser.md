@@ -148,7 +148,7 @@ agent 看页面 / 找定位器不要再建临时动作，直接用这三个工�
 | --- | --- | --- | --- |
 | `browser.status` | 浏览器状态 | — | `browsers` / `count` |
 | `browser.attach` | 连接浏览器 | `browser` / `profile` / `timeoutMs` | `session` / `browser` / `version` / `extension` |
-| `browser.open` | 打开网页 | `url` / `newTab` / `waitLoad` / `timeoutMs` | `tab` / `url` / `title` / `session` |
+| `browser.open` | 打开网页 | `url` / `newTab` / `active` / `waitLoad` / `timeoutMs` | `tab` / `url` / `title` / `session` |
 | `browser.click` | 点击网页元素 | `locator` / `index` / `timeoutMs` / `intervalMs` | `found` / `count` / `x` / `y` / `tag` / `text` |
 | `browser.getText` | 读取网页文本 | `locator` / `index` / `timeoutMs` / `intervalMs` | `text` / `values` / `count` |
 | `browser.script` | 执行网页脚本 | `code` / `world` / `awaitPromise` / `timeoutMs` | `result` / `json` |
@@ -177,10 +177,22 @@ agent 看页面 / 找定位器不要再建临时动作，直接用这三个工�
 | `browser.reload` | 刷新网页 | `tab`（可空） / `bypassCache` / `waitLoad` / `timeoutMs` | `tab` / `url` / `title` / `status` |
 | `browser.back` | 网页后退 | `tab`（可空） / `waitLoad` / `timeoutMs` | `tab` / `url` / `title` / `status` |
 
+- 「打开网页」的「前台 / 后台」：后台 = `tabs.create({active:false})`，不切换你正在看的标签、不把窗口抬到前台；
+  留空 / 跟随设置 = 用设置里的「打开网页默认后台」。`browser.newWindow` 仍然是前台窗口——名字就是「新建窗口」。
+  后台打开要求扩展 ≥ 1.6.2（旧扩展不按运行记当前标签，会直接报 `precondition`，免得后续步骤打到你的页面上）。
+- 留空 `tab` = **这一次运行**里最近由「打开网页」/「切换标签页」选中的标签（扩展记在 `storage.session`，
+  service worker 被回收也不丢；浏览器重启才清；按根运行 id 分组，子动作和父动作共用一份）。
+  这一次运行里没记过，才用窗口的活动标签；上一次运行留下的标签不会被顺走。所以后台标签不需要每一步都填 tab。
+- 后台标签上的输入走调试协议：悬停、键盘输入本来就正常；Chrome 不给隐藏页面送「按下 / 抬起」，
+  所以点击前会临时打开焦点模拟（`Emulation.setFocusEmulationEnabled`），页面按「已聚焦」跑，
+  但标签 / 窗口都不动——冒烟里 `isTrusted`、`:hover`、输入真的落页都有断言。
+- 「网页截图」在目标标签不在前台时改走调试协议（`Page.captureScreenshot`），不再先把标签 + 窗口拉到前台；
+  「拾取网页元素」需要人看着点，目标标签不在前台就直接按 `precondition` 失败。
+- MCP 的 `ltools_browser_open` 也跟随「打开网页默认后台」这个设置。
 - `browser.open` 勾「新标签页」时，浏览器只剩后台进程、一个窗口都没有也会开一个新窗口：
   `tabs.create` 失败后再确认 `windows.getAll` 是 0 个窗口，才改走 `windows.create`
   （Chrome 在这种状态下报 `No current window`）；其它失败照原样抛出。
-  不勾「新标签页」仍是「当前标签页跳转」，没有活动标签页就按 `precondition` 失败。
+  不勾「新标签页」仍是「当前标签页跳转」——目标是最近打开的标签（没有才用活动标签），没有活动标签页就按 `precondition` 失败。
 - `browser.wait` 的六种条件：`exists` / `visible` / `hidden` / `text` / `url` / `count`。
   **超时只把 `done` 置 false，不中断动作**；要按失败处理就在步骤上配「失败时停止 / 重试」。
 - 点击 / 悬停 / 按键 / 输入优先走真实输入（见上）；`InputMode = synthetic` 时退回合成事件，
@@ -199,7 +211,7 @@ agent 看页面 / 找定位器不要再建临时动作，直接用这三个工�
 - `timeoutMs`：`0` = 用单元默认值（元素类用设置里的默认超时），`-1` = 一直等（按停止热键结束），正数 = 毫秒。
   单次命令本身另有 15 秒上限；整体等待在单元里循环，按 `ctx.Wait` 走。
 - 点击 / 取值是命中类：找不到就是这一步失败；等待类超时的 `done` 语义由具体的等待单元决定。
-- 只有 `browser.open` 会切页面；后续元素命令默认当前活动标签。
+- 打开网页 / 切换标签页会记住「当前标签」；后续留空 tab 的步骤默认打到它（没有才用窗口的活动标签）。
 
 ### M4 已实现
 
@@ -228,7 +240,7 @@ agent 看页面 / 找定位器不要再建临时动作，直接用这三个工�
   内容脚本按 `uploadId` 攒起来，最后一次性构造 `DataTransfer` 并派发 `change`；
   不需要调试端口，单次总量限制 48 MB。
 - 下载：点击后扩展只等「下载开始」，完成状态由 LTools 侧轮询 `downloads.get`，停止热键能打断。
-- Cookie：`url` 留空用当前活动标签；值按原样输出，不会写日志。
+- Cookie：`url` 留空用最近打开的标签（没有才用活动标签）；值按原样输出，不会写日志。
 - 列表：`fields` 是 JSON 对象，键 = 输出字段，值 = 相对选择器；`a@href` 读属性，空字符串读元素文本。
 - 表单：`fields` 是 JSON 对象，键 = 选择器，值 = 内容；自动识别输入框 / 下拉 / 复选框，
   失败字段进 `missing`，一个都没填上才按失败处理。
@@ -286,6 +298,7 @@ agent 看页面 / 找定位器不要再建临时动作，直接用这三个工�
 | `DefaultTimeoutMs` | `5000` | 元素等待的默认超时 |
 | `InputMode` | `auto` | `auto` = 优先真实输入，失败退回合成事件；`synthetic` = 只用合成事件；`cdp` = 只用真实输入 |
 | `AllowedHosts` | `*` | 允许操作的站点：换行分隔，`*.example.com` 含子域，`*` = 不限制；`file:` 需显式写 |
+| `OpenInBackground` | `false` | 「打开网页」默认在后台打开（不抢焦点）；单个步骤用「前台 / 后台」覆盖 |
 
 站点白名单由扩展按当前标签 URL 执行（每条命令随 `allowedHosts` 下发）：
 `page.navigate` / `tabs.create` 先查目标地址，导航完成后再查最终地址；标签页列表只返回白名单内的标签。
@@ -306,7 +319,9 @@ agent 看页面 / 找定位器不要再建临时动作，直接用这三个工�
   悬停 / 下拉 / 勾选 / 滚动 / 等待 / 取文本 / 取值 / 取属性 / 计数 / 取 HTML / 标签页 / 刷新 / 后退 /
   截图（视口 / 元素 / 整页）/ 上传 / 下载 / Cookie / 列表提取 / 批量表单 / 等响应 / 拾取元素（点击 / 滚轮切父 + Enter /
   Esc 取消 / 右键预选）/ 只读工具（地址 / 标题 / 属性 / 尺寸 / 页面大纲 / 字段提取）/ 直连导航与标签页 / 关标签 / 断开，
-  并验真实输入的 `isTrusted`、CSS `:hover`、整页高度、`synthetic` 回退，以及找不到元素时失败性质是 `timeout`。默认用 Edge：
+  并验真实输入的 `isTrusted`、CSS `:hover`、整页高度、`synthetic` 回退，以及找不到元素时失败性质是 `timeout`。
+  另有「后台标签」一节：前台 A + 后台 B 对照，验点击 / 输入 / 悬停 / `isTrusted` / 视口截图都不抢焦点，
+  跨运行不沿用上一个运行的标签，关掉后回落到活动标签，设置「默认后台」也生效。默认用 Edge：
   - Chrome 137+ 不再接受 `--load-extension`（开发者模式加载不受影响），冒烟默认 Edge；
     要试 Chrome 传 `chrome` 参数。
   - 会临时写 HKCU 的 Native Messaging 项，结束还原；`keep` 参数保留临时目录与浏览器。

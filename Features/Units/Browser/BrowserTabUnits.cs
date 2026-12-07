@@ -1,4 +1,4 @@
-﻿using System.Text.Json.Nodes;
+using System.Text.Json.Nodes;
 using LTools.Core.Actions;
 using LTools.Features.Browser;
 
@@ -50,7 +50,7 @@ public sealed class BrowserNewWindowUnit : IStepUnit
             ["timeoutMs"] = timeout < 0 ? Timeouts.MaxMs : timeout <= 0 ? 15000 : timeout,
         };
 
-        BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, timeout);
+        BrowserBridge bridge = BrowserUnitHelpers.Bridge(ctx, args, timeout);
         JsonNode? result = BrowserUnitHelpers.Call(
             bridge, "tabs.newWindow", parameters, timeout < 0 ? Timeouts.MaxMs : timeout <= 0 ? 15000 : timeout, ctx.Token);
 
@@ -84,7 +84,7 @@ public sealed class BrowserListTabsUnit : IStepUnit
 
     public void Execute(StepContext ctx, StepArgs args)
     {
-        BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, 5000);
+        BrowserBridge bridge = BrowserUnitHelpers.Bridge(ctx, args, 5000);
         JsonNode? result = BrowserUnitHelpers.Call(
             bridge, "tabs.list", new JsonObject(), 15_000, ctx.Token);
 
@@ -122,7 +122,7 @@ public sealed class BrowserActivateTabUnit : IStepUnit
     {
         int timeout = BrowserUnitHelpers.Timeout(args, 5000);
         var parameters = BrowserUnitHelpers.TabParameters(args);
-        BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, timeout);
+        BrowserBridge bridge = BrowserUnitHelpers.Bridge(ctx, args, timeout);
         JsonNode? result = BrowserUnitHelpers.Call(
             bridge, "tabs.activate", parameters, timeout <= 0 ? 15_000 : timeout, ctx.Token);
 
@@ -167,7 +167,7 @@ public sealed class BrowserReloadUnit : IStepUnit
         parameters["waitLoad"] = args.Bool("waitLoad");
         parameters["timeoutMs"] = timeout < 0 ? Timeouts.MaxMs : timeout <= 0 ? 15000 : timeout;
 
-        BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, timeout);
+        BrowserBridge bridge = BrowserUnitHelpers.Bridge(ctx, args, timeout);
         JsonNode? result = BrowserUnitHelpers.Call(
             bridge, "page.reload", parameters, timeout < 0 ? Timeouts.MaxMs : timeout <= 0 ? 15000 : timeout, ctx.Token);
 
@@ -209,7 +209,7 @@ public sealed class BrowserBackUnit : IStepUnit
         parameters["waitLoad"] = args.Bool("waitLoad");
         parameters["timeoutMs"] = timeout < 0 ? Timeouts.MaxMs : timeout <= 0 ? 15000 : timeout;
 
-        BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, timeout);
+        BrowserBridge bridge = BrowserUnitHelpers.Bridge(ctx, args, timeout);
         JsonNode? result = BrowserUnitHelpers.Call(
             bridge, "page.back", parameters, timeout < 0 ? Timeouts.MaxMs : timeout <= 0 ? 15000 : timeout, ctx.Token);
 

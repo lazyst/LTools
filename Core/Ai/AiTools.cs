@@ -142,7 +142,7 @@ public sealed class AiTools
         [Description("可选：网页元素定位器；留空 = 页面大纲")] string? locator = null,
         [Description("可选：字段映射 JSON 对象（需要 locator），如 {\"链接\":\"a@href\"}")] JsonElement? fields = null,
         [Description("可选：浏览器会话名（health.browser.sessions[].session）；留空 = 最近一个")] string? session = null,
-        [Description("可选：目标标签页 id；留空 = 当前活动标签")] int? tab = null,
+        [Description("可选：目标标签页 id；留空 = 最近打开 / 切换的标签")] int? tab = null,
         [Description("最多返回多少项；0 = 自动（大纲 60 / 定位器 10）")] int limit = 0) =>
         AiToolHandlers.Call("ltools_browser_inspect", null,
             () => AiToolHandlers.BrowserInspect(session, locator, fields, tab, limit));
@@ -162,7 +162,7 @@ public sealed class AiTools
 
     [McpServerTool(Name = "ltools_browser_tabs"), Description(
         "直接列出 / 激活 / 关闭浏览器标签页（需要「允许 AI 真跑」）：action = list / activate / close，" +
-        "tab 可选（留空 = 当前活动标签）。**探索用**；写进动作仍用 browser.listTabs / activateTab / closeTab。")]
+        "tab 可选（留空 = 最近打开 / 切换的标签）。**探索用**；写进动作仍用 browser.listTabs / activateTab / closeTab。")]
     public static string BrowserTabs(
         [Description("list / activate / close，默认 list")] string action = "list",
         [Description("可选：标签页 id（activate / close 用）")] int? tab = null,

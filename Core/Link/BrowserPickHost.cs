@@ -105,6 +105,7 @@ internal static class BrowserPickHost
             Func<string?, int, BrowserBridge> resolver = SessionResolver ?? BrowserSessions.Require;
             BrowserBridge bridge = await Task.Run(
                 () => resolver(req.Session, 5000), cts.Token).ConfigureAwait(false);
+            bridge.RunScope = "";
 
             var parameters = new JsonObject
             {

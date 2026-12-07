@@ -48,7 +48,7 @@ public sealed class BrowserSelectUnit : IStepUnit
             ["value"] = value,
         };
 
-        BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, timeout);
+        BrowserBridge bridge = BrowserUnitHelpers.Bridge(ctx, args, timeout);
         JsonNode? result = BrowserUnitHelpers.CallWithWait(
             bridge, "element.select", parameters, timeout, interval, ctx, locator,
             gate: InputKind.Mouse);

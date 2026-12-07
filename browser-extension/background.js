@@ -3,12 +3,53 @@
 // 协议：{ id, method, params } -> { id, ok, result } / { id, ok:false, error:{code,message} }
 
 const NATIVE_HOST = "com.lazyst.ltools.browser";
-const VERSION = "1.6.1";
+const VERSION = "1.6.2";
 
 let port = null;
 let reconnectTimer = null;
 // Host 主动推的连接状态：hello.ack 带 host / browser / profile，bridge.status 带 LTools 是否连上。
 let hostStatus = { host: "", browser: "", profile: "", ltools: false };
+
+// 「当前标签」= 最近由 LTools 打开 / 切换的标签，按「运行」分开记（runScope = 根运行 id）：
+// 命令里 tab 留空时只用同一次运行打开过的标签，避免下一条动作打到上一次运行留下的页面上；
+// 同一次运行里都没有，才用窗口的活动标签（老行为）。
+// 存在 storage.session 里：service worker 被回收后还在，浏览器重启就清掉（那时标签也没了）。
+let currentTab = { scope: "", tabId: 0 };
+const currentTabReady = (async () => {
+  try {
+    const saved = await chrome.storage.session.get("currentTab");
+    const value = saved && saved.currentTab;
+    if (value && Number.isInteger(value.tabId) && typeof value.scope === "string") {
+      currentTab = { scope: value.scope, tabId: value.tabId };
+    }
+  } catch { /* 没有 storage.session（老浏览器）：只用内存 */ }
+})();
+
+async function rememberTab(scope, tabId) {
+  if (!Number.isInteger(tabId)) return;
+  await currentTabReady;
+  currentTab = { scope: String(scope || ""), tabId };
+  try { await chrome.storage.session.set({ currentTab }); } catch { /* 内存里已经记下 */ }
+}
+
+async function forgetTab(tabId) {
+  await currentTabReady;
+  if (tabId !== undefined && currentTab.tabId !== tabId) return;
+  currentTab = { scope: "", tabId: 0 };
+  try { await chrome.storage.session.remove("currentTab"); } catch { /* 内存里已经清掉 */ }
+}
+
+async function rememberedTab(scope) {
+  await currentTabReady;
+  if (!Number.isInteger(currentTab.tabId)) return null;
+  if (currentTab.scope !== String(scope || "")) return null;
+  try {
+    return await chrome.tabs.get(currentTab.tabId);
+  } catch {
+    await forgetTab(currentTab.tabId);
+    return null;
+  }
+}
 
 // 最近完成的网络响应（webRequest 只做观察，不改请求）。waitResponse 从这里按序号等。
 const recentResponses = [];
@@ -502,6 +543,18 @@ async function cdpKey(tabId, spec) {
   await cdpSend(tabId, "Input.dispatchKeyEvent", { type: "keyUp", ...common });
 }
 
+// 后台标签：悬停 / 输入都正常，但 Chrome 不给隐藏的页送「按下 / 抬起」。
+// 让页面按「已聚焦、已激活」跑（不切标签、不抬窗口），鼠标点击才落得下去。
+async function emulateForeground(tab) {
+  if (!tab || tab.active) return;
+  try {
+    await cdpSend(tab.id, "Emulation.setFocusEmulationEnabled", { enabled: true });
+  } catch { /* 老浏览器没有这条命令：照常点，失败就失败 */ }
+  try {
+    await cdpSend(tab.id, "Page.setWebLifecycleState", { state: "active" });
+  } catch { /* 同上 */ }
+}
+
 // 真实输入：先在页面里滚动 / 聚焦 / 校验，再用调试协议发事件。
 // auto 模式只在「还没发出任何事件」前回退，避免失败重试把点击 / 按键做两遍。
 async function elementClickReal(params) {
@@ -530,6 +583,8 @@ async function elementClickReal(params) {
     if (mode === "cdp") throw e;
     return sendToContent(tab.id, "element.click", params);
   }
+
+  await emulateForeground(tab);
 
   await cdpMouse(tab.id, "mouseMoved", rect.x, rect.y, { button: "none", buttons: 0 });
   await cdpMouse(tab.id, "mousePressed", rect.x, rect.y,
@@ -840,7 +895,9 @@ async function resolveTab(params, checkHost = true) {
       fail("precondition", "标签页不存在或已关闭：" + tabId);
     }
   } else {
-    [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    // 留空 = 最近由 LTools 打开 / 切换的标签；没有才用窗口的活动标签（老行为）。
+    tab = await rememberedTab(params.runScope);
+    if (!tab) [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
     if (!tab) fail("precondition", "没有活动标签页");
   }
 
@@ -883,6 +940,7 @@ async function tabsCreate(params) {
     if (windows.length === 0) return tabsNewWindow(params);
     throw e;
   }
+  await rememberTab(params.runScope, tab.id);
   if (params.waitLoad !== false) {
     await waitComplete(tab.id, params.timeoutMs, {});
   }
@@ -898,6 +956,7 @@ async function tabsNewWindow(params) {
   const win = await chrome.windows.create({ url, focused: true });
   const tab = win.tabs && win.tabs[0];
   if (!tab) fail("precondition", "新窗口没有标签页");
+  await rememberTab(params.runScope, tab.id);
   if (params.waitLoad !== false) {
     await waitComplete(tab.id, params.timeoutMs, {});
   }
@@ -909,6 +968,7 @@ async function tabsNewWindow(params) {
 async function tabsActivate(params) {
   const tab = await resolveTab(params);
   await chrome.tabs.update(tab.id, { active: true });
+  await rememberTab(params.runScope, tab.id);
   if (tab.windowId) {
     try { await chrome.windows.update(tab.windowId, { focused: true }); } catch { /* 窗口可能已关 */ }
   }
@@ -919,6 +979,7 @@ async function tabsActivate(params) {
 async function tabsClose(params) {
   const tab = await resolveTab(params);
   await chrome.tabs.remove(tab.id);
+  await forgetTab(tab.id);
   return { closed: true, id: tab.id };
 }
 
@@ -1068,6 +1129,11 @@ async function sendToContent(tabId, method, params) {
 
 async function elementCommand(method, params) {
   const tab = await resolveTab(params);
+  // 拾取要人看着页面点：目标标签不在前台就直接说清，别让人对着看不见的页面等超时。
+  if (method === "element.pick" && !tab.active) {
+    fail("precondition",
+      "拾取元素需要目标标签在前台：先切过去（「切换标签页」），或在「打开网页」里关掉后台打开");
+  }
   return sendToContent(tab.id, method, params);
 }
 
@@ -1169,10 +1235,67 @@ async function pageScrollTo(params) {
   return { tab: summarize(tab), x: position?.x || 0, y: position?.y || 0 };
 }
 
+/** 目标标签是不是「已经在前台」（标签活动、窗口聚焦）。 */
+async function tabIsInFront(tab) {
+  if (!tab.active) return false;
+  try {
+    const win = await chrome.windows.get(tab.windowId);
+    return Boolean(win && win.focused === true);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 用调试协议截当前视口，返回 base64（不带 data: 前缀）。
+ * 只在目标标签不在前台时用：captureVisibleTab 必须先把标签 / 窗口拉到前台，那会抢焦点。
+ * clip 是页面坐标，scale 按 DPR 放大，像素尺寸和 captureVisibleTab 一致。
+ */
+async function captureViewportCdp(tab, params, format, quality) {
+  try {
+    await cdpAttach(tab.id);
+    const results = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: () => ({
+        x: window.scrollX,
+        y: window.scrollY,
+        width: window.innerWidth,
+        height: window.innerHeight,
+        scale: window.devicePixelRatio || 1,
+      }),
+    });
+    const view = results && results[0] ? results[0].result : null;
+    if (!view || view.width <= 0 || view.height <= 0) {
+      fail("precondition", "读不到页面视口尺寸");
+    }
+
+    const shot = await chrome.debugger.sendCommand({ tabId: tab.id }, "Page.captureScreenshot", {
+      format,
+      quality: format === "jpeg" ? quality : undefined,
+      fromSurface: true,
+      captureBeyondViewport: true,
+      clip: { x: view.x, y: view.y, width: view.width, height: view.height, scale: view.scale },
+    });
+    if (!shot || !shot.data) fail("precondition", "调试协议截图没有返回数据");
+    return shot.data;
+  } catch (e) {
+    if (e && e.code) throw e;
+    fail("precondition", "后台标签截图需要调试协议：" + (e?.message || e));
+  }
+}
+
 async function pageCapture(params) {
   const tab = await resolveTab(params);
   const format = params.format === "jpeg" ? "jpeg" : "png";
   const quality = Number.isFinite(Number(params.quality)) ? Number(params.quality) : 90;
+
+  // 目标标签不在前台（后台打开 / 在别的窗口）：不要为了截图把用户切走，改走调试协议。
+  if (!(await tabIsInFront(tab))) {
+    const data = await captureViewportCdp(tab, params, format, quality);
+    const freshTab = await chrome.tabs.get(tab.id).catch(() => tab);
+    assertHostAllowed(freshTab.url, params.allowedHosts);
+    return { tab: summarize(freshTab), format, data };
+  }
 
   // captureVisibleTab 抓的是窗口的「活动标签」：后台标签 / 多窗口时会截错页面。
   // 先把目标标签和窗口拉到前台，再等一帧让浏览器画出新画面。

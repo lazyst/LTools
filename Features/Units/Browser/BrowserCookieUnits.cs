@@ -18,8 +18,8 @@ public sealed class BrowserGetCookiesUnit : IStepUnit
         {
             BrowserInputs.Session(),
             new InputSpec("url", "网址", ValueKind.text, InputEditor.text,
-                Description: "留空 = 当前活动标签的网址",
-                SpecialValues: SpecialValueList.Of(("当前活动标签的网址", "", null))),
+                Description: "留空 = 最近打开的标签的网址（没有才用活动标签）",
+                SpecialValues: SpecialValueList.Of(("最近打开的标签的网址", "", null))),
             BrowserInputs.Timeout(5000),
         },
         Outputs = new[]
@@ -38,7 +38,7 @@ public sealed class BrowserGetCookiesUnit : IStepUnit
         string url = args.Text("url").Trim();
         if (url.Length > 0) parameters["url"] = url;
 
-        BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, timeout);
+        BrowserBridge bridge = BrowserUnitHelpers.Bridge(ctx, args, timeout);
         JsonNode? result = BrowserUnitHelpers.Call(
             bridge, "cookies.get", parameters, timeout <= 0 ? 15_000 : timeout, ctx.Token);
 
@@ -67,8 +67,8 @@ public sealed class BrowserSetCookieUnit : IStepUnit
             new InputSpec("value", "值", ValueKind.text, InputEditor.text,
                 Description: "可以拼变量；注意别把敏感值写进动作注释"),
             new InputSpec("url", "网址", ValueKind.text, InputEditor.text,
-                Description: "留空 = 当前活动标签；设置跨域 Cookie 时必须写",
-                SpecialValues: SpecialValueList.Of(("当前活动标签的网址", "", null))),
+                Description: "留空 = 最近打开的标签；设置跨域 Cookie 时必须写",
+                SpecialValues: SpecialValueList.Of(("最近打开的标签的网址", "", null))),
             new InputSpec("domain", "域", ValueKind.text, InputEditor.text, Advanced: true),
             new InputSpec("path", "路径", ValueKind.text, InputEditor.text, Advanced: true,
                 Default: Value.FromText("/")),
@@ -118,7 +118,7 @@ public sealed class BrowserSetCookieUnit : IStepUnit
         string domain = args.Text("domain").Trim();
         if (domain.Length > 0) parameters["domain"] = domain;
 
-        BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, timeout);
+        BrowserBridge bridge = BrowserUnitHelpers.Bridge(ctx, args, timeout);
         JsonNode? result = BrowserUnitHelpers.Call(
             bridge, "cookies.set", parameters, timeout <= 0 ? 15_000 : timeout, ctx.Token);
 
@@ -142,8 +142,8 @@ public sealed class BrowserDeleteCookiesUnit : IStepUnit
             BrowserInputs.Session(),
             new InputSpec("name", "名称", ValueKind.text, InputEditor.text, Required: true),
             new InputSpec("url", "网址", ValueKind.text, InputEditor.text,
-                Description: "留空 = 当前活动标签",
-                SpecialValues: SpecialValueList.Of(("当前活动标签", "", null))),
+                Description: "留空 = 最近打开的标签（没有才用活动标签）",
+                SpecialValues: SpecialValueList.Of(("最近打开的标签", "", null))),
             BrowserInputs.Timeout(5000),
         },
         Outputs = new[]
@@ -163,7 +163,7 @@ public sealed class BrowserDeleteCookiesUnit : IStepUnit
         string url = args.Text("url").Trim();
         if (url.Length > 0) parameters["url"] = url;
 
-        BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, timeout);
+        BrowserBridge bridge = BrowserUnitHelpers.Bridge(ctx, args, timeout);
         JsonNode? result = BrowserUnitHelpers.Call(
             bridge, "cookies.delete", parameters, timeout <= 0 ? 15_000 : timeout, ctx.Token);
 

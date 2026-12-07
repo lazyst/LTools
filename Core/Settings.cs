@@ -135,6 +135,18 @@ internal static class Settings
         }));
     }
 
+    /// <summary>「打开网页」默认在后台打开（不抢焦点）。</summary>
+    public static void SetBrowserOpenInBackground(bool background)
+    {
+        AppState.Browser.OpenInBackground = background;
+        AppLog.Info("Settings", "打开网页默认后台 = " + (background ? "是" : "否"));
+        Save(() => SettingsStore.Modify(s =>
+        {
+            s.Browser ??= new BrowserConfig();
+            s.Browser.OpenInBackground = background;
+        }));
+    }
+
     /// <summary>输入方式只认 auto / synthetic / cdp，其它值（含空）一律变回 auto。</summary>
     public static string NormalizeInputMode(string? mode) =>
         (mode ?? "").Trim().ToLowerInvariant() switch

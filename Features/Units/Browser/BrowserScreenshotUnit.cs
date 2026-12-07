@@ -87,7 +87,7 @@ public sealed class BrowserScreenshotUnit : IStepUnit
             locator = BrowserLocator.Parse(rawLocator);
         }
 
-        BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, timeout);
+        BrowserBridge bridge = BrowserUnitHelpers.Bridge(ctx, args, timeout);
         var capture = new JsonObject { ["format"] = format, ["quality"] = quality };
 
         Mat? image = null;

@@ -40,7 +40,7 @@ public sealed class BrowserHoverUnit : IStepUnit
         int interval = Math.Clamp((int)Math.Round(args.Number("intervalMs")), 50, 5_000);
 
         var parameters = new JsonObject { ["locator"] = locator.ToString() };
-        BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, timeout);
+        BrowserBridge bridge = BrowserUnitHelpers.Bridge(ctx, args, timeout);
         JsonNode? result = BrowserUnitHelpers.CallWithWait(
             bridge, "element.hover", parameters, timeout, interval, ctx, locator,
             gate: InputKind.Mouse);

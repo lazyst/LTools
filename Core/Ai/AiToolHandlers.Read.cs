@@ -87,6 +87,7 @@ internal static partial class AiToolHandlers
             ["inputMode"] = browser.InputMode,
             ["allowedHosts"] = browser.AllowedHosts,
             ["defaultTimeoutMs"] = browser.DefaultTimeoutMs,
+            ["openInBackground"] = browser.OpenInBackground,
             ["sessions"] = BrowserSessions.Hosts().Select(host => (object?)new Dictionary<string, object?>
             {
                 ["session"] = host.Pipe,

@@ -51,7 +51,7 @@ public sealed class BrowserGetAttributeUnit : IStepUnit
             ["property"] = args.Bool("property"),
         };
 
-        BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, timeout);
+        BrowserBridge bridge = BrowserUnitHelpers.Bridge(ctx, args, timeout);
         JsonNode? result = BrowserUnitHelpers.CallWithWait(
             bridge, "element.getAttribute", parameters, timeout, interval, ctx, locator);
 
@@ -92,7 +92,7 @@ public sealed class BrowserGetValueUnit : IStepUnit
         int interval = Math.Clamp((int)Math.Round(args.Number("intervalMs")), 50, 5_000);
 
         var parameters = new JsonObject { ["locator"] = locator.ToString() };
-        BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, timeout);
+        BrowserBridge bridge = BrowserUnitHelpers.Bridge(ctx, args, timeout);
         JsonNode? result = BrowserUnitHelpers.CallWithWait(
             bridge, "element.getValue", parameters, timeout, interval, ctx, locator);
 
@@ -130,7 +130,7 @@ public sealed class BrowserGetCountUnit : IStepUnit
         int timeout = BrowserUnitHelpers.Timeout(args, AppState.Browser.DefaultTimeoutMs);
 
         var parameters = new JsonObject { ["locator"] = locator.ToString() };
-        BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, timeout);
+        BrowserBridge bridge = BrowserUnitHelpers.Bridge(ctx, args, timeout);
         JsonNode? result = BrowserUnitHelpers.Call(
             bridge, "element.getCount", parameters, timeout <= 0 ? 15_000 : timeout, ctx.Token);
 
@@ -195,7 +195,7 @@ public sealed class BrowserGetHtmlUnit : IStepUnit
             parameters["locator"] = locator.ToString();
         }
 
-        BrowserBridge bridge = BrowserUnitHelpers.Bridge(args, timeout);
+        BrowserBridge bridge = BrowserUnitHelpers.Bridge(ctx, args, timeout);
         JsonNode? result = locator == null
             ? BrowserUnitHelpers.Call(bridge, "element.getHtml", parameters,
                 timeout <= 0 ? 15_000 : timeout, ctx.Token)
