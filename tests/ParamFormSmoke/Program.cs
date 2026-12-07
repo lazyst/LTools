@@ -120,6 +120,7 @@ internal static class Program
         RunPanelSection();
         AppPickerSection();
         DrawerAddSection();
+        BlockDropWhileDrawerSection();
         DrawerConditionSection();
         DirtySection();
         ElifSection();
@@ -996,6 +997,84 @@ internal static class Program
 
         editor.GetType().GetField("_saved", Any)?.SetValue(editor, true);
         editor.Close();
+    }
+
+    /// <summary>
+    /// 抽屉开着时把步骤拖进块体，再保存块步骤的参数：块体内容以列表里的实时结构为准，不能被表单里那份旧快照覆盖。
+    /// 复现：加一步 → 加「重复」（抽屉自动打开）→ 把第一步拖进「重复」→ 改参数保存 → 子步骤消失。
+    /// 另一个顺序（重复在前、下标没变）以前会静默丢子步骤，也一起守着。
+    /// </summary>
+    private static void BlockDropWhileDrawerSection()
+    {
+        // ① 用户报的顺序：先有一步，再加「重复」，抽屉停在「重复」上时把前一步拖进去。
+        var program = new ActionProgram { Name = "块体拖动" };
+        var editor = new ActionEditorWindow("冒烟", new ActionDto { Name = "块体拖动", Program = program });
+        editor.Show();
+        editor.UpdateLayout();
+
+        var live = (ActionProgram?)Field(editor, "_program");
+        Check(live != null, "块体拖动：动作建出来了");
+        if (live == null) { editor.Close(); return; }
+
+        Call(editor, "AddStep", "flow.delay");
+        editor.UpdateLayout();
+        Call(editor, "CloseDrawer");
+
+        Call(editor, "AddStep", "flow.repeat");
+        editor.UpdateLayout();
+        Check(live.Steps.Count == 2 && live.Steps[1].Unit == "flow.repeat", "重复步骤先落位");
+        Check(Field(editor, "_frame") != null, "加完重复步骤抽屉自动打开");
+
+        Step repeat = live.Steps[1];
+        StepRow? delayRow = RowsOf(editor).FirstOrDefault(r => r.Step?.Unit == "flow.delay");
+        Check(delayRow != null, "找到要拖的等待步骤");
+        Call(editor, "MoveStepsTo", new List<StepRow> { delayRow! }, repeat.Body, 0);
+        editor.UpdateLayout();
+        Check(repeat.Body.Count == 1 && repeat.Body[0].Unit == "flow.delay", "等待步骤拖进重复的块体");
+
+        var host = (ContentControl?)Field(editor, "DrawerHost");
+        var form = host?.Content as StepFormView;
+        Check(form != null, "抽屉里还是重复步骤的表单");
+        if (form != null) Call(form, "Ok_Click", form, new RoutedEventArgs());
+        editor.UpdateLayout();
+
+        Step? savedRepeat = live.Steps.FirstOrDefault(s => s.Unit == "flow.repeat");
+        Check(savedRepeat != null && savedRepeat.Body.Count == 1 && savedRepeat.Body[0].Unit == "flow.delay",
+            $"保存重复参数后块体里的步骤还在（实际 {savedRepeat?.Body.Count} 步）");
+        Check(RowsOf(editor).Any(r => r.Step?.Unit == "flow.delay"), "列表里还能看到块体里的那一步");
+        editor.GetType().GetField("_saved", Any)?.SetValue(editor, true);
+        editor.Close();
+
+        // ② 重复在前、拖来的步骤在后：保存时下标看着还是对的，旧实现会把表单里那份空块体写回去。
+        var program2 = new ActionProgram { Name = "块体拖动2" };
+        var editor2 = new ActionEditorWindow("冒烟", new ActionDto { Name = "块体拖动2", Program = program2 });
+        editor2.Show();
+        editor2.UpdateLayout();
+        var live2 = (ActionProgram?)Field(editor2, "_program");
+
+        Call(editor2, "AddStep", "flow.repeat");
+        editor2.UpdateLayout();
+        Step repeat2 = live2!.Steps[0];
+        Call(editor2, "AddStepAt", "flow.delay", live2.Steps, live2.Steps.Count, false);
+        editor2.UpdateLayout();
+        Check(live2.Steps.Count == 2 && Field(editor2, "_frame") != null,
+            "重复在前：另加的步骤不换抽屉");
+
+        StepRow? delayRow2 = RowsOf(editor2).FirstOrDefault(r => r.Step?.Unit == "flow.delay");
+        Call(editor2, "MoveStepsTo", new List<StepRow> { delayRow2! }, repeat2.Body, 0);
+        editor2.UpdateLayout();
+
+        var host2 = (ContentControl?)Field(editor2, "DrawerHost");
+        var form2 = host2?.Content as StepFormView;
+        Check(form2 != null, "重复在前：抽屉还停在重复上");
+        if (form2 != null) Call(form2, "Ok_Click", form2, new RoutedEventArgs());
+        editor2.UpdateLayout();
+
+        Step? savedRepeat2 = live2.Steps.FirstOrDefault(s => s.Unit == "flow.repeat");
+        Check(savedRepeat2 != null && savedRepeat2.Body.Count == 1 && savedRepeat2.Body[0].Unit == "flow.delay",
+            $"重复在前：保存后块体里的步骤也还在（实际 {savedRepeat2?.Body.Count} 步）");
+        editor2.GetType().GetField("_saved", Any)?.SetValue(editor2, true);
+        editor2.Close();
     }
 
     /// <summary>参数抽屉里的条件组：改完保存要写回步骤（不是只改表单里的副本）。</summary>

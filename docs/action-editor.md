@@ -115,7 +115,10 @@
   标题右侧常驻 `● 未保存 / ✓ 已保存`，主按钮保存成功后短暂变绿显示 `✓ 已保存`（1.2 秒回「保存」）。
   弹窗壳 `StepEditorDialog` 仍是「确定」+ 关窗，不显示这套状态。
 - 换步骤编辑时若有未保存编辑，先问「放弃当前编辑？」。
-- 保存落位前用 `IsLiveList` + `DrawerFrame.Original` 确认目标还在。
+- 保存落位前用 `TryLocateStep` 按 `DrawerFrame.Original` 的**引用**在步骤树里重新定位：拖动 / 移动过也照常保存，
+  撤销或删除才提示「步骤已经变了」。
+- 表单只管参数与选项、不动分支：保存时 `AdoptChildren` 把列表里那一步的实时 `Body / Then / Elif / Else / Branches`
+  搬到结果上。抽屉开着时把步骤拖进 / 拖出块体，保存后子步骤都还在。
 - 长文本框（`multiline` / `code` / 列表）走 `Views/Controls/SyntaxEditor`：AvalonEdit 按 `CodeLanguage`
   高亮；框内右侧竖排「清空 / 格式化 / 在文本窗口中编辑 / 检查语法」。
   - 格式化只给 C#、C# 文件应用、JSON、XAML / XML；只改空白 / 缩进，语法错误拒绝格式化。

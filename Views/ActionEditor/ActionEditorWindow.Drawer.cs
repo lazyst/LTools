@@ -37,10 +37,10 @@ public partial class ActionEditorWindow
     {
         public required StepFormView Form { get; init; }
 
-        /// <summary>步骤落在 <c>Owner[Index]</c>。</summary>
-        public List<Step>? Owner { get; init; }
+        /// <summary>步骤落在 <c>Owner[Index]</c>；保存时按 <see cref="Original"/> 重新定位（拖动会让下标变）。</summary>
+        public List<Step>? Owner { get; set; }
 
-        public int Index { get; init; }
+        public int Index { get; set; }
 
         /// <summary>
         /// 「编辑」打开时那一步的对象引用。保存前用它确认「这一格还是刚才那一步」——
@@ -163,7 +163,7 @@ public partial class ActionEditorWindow
         EnsureTargetUiLoaded();
 
         DrawerFrame? top = _frame;
-        if (top != null && ReferenceEquals(top.Owner, row.Owner) && top.Index == row.Index)
+        if (top != null && ReferenceEquals(top.Original, row.Step))
             return;   // 已经在编辑这一步（连点两下 / ✎）：别白扔表单里刚填的内容
 
         if (!ConfirmReplaceDrawer()) return;
@@ -278,21 +278,9 @@ public partial class ActionEditorWindow
         _drawerBusy = true;
         try
         {
-            // 编辑期间撤销 / 删除 / 拖动可能把目标列表整条换掉：先确认真实还在动作里。
-            if (!IsLiveList(frame.Owner))
-            {
-                CloseDrawer();
-                ConfirmDialog.Info(this, "步骤已经变了",
-                    "编辑这一步的时候，动作里的步骤被撤销、删除或移动过，这次修改没有保存。");
-                return;
-            }
-
-            List<Step> owner = frame.Owner!;
-
-            // 再确认那一格还是刚才那一步（列表还在、但这一步被挪走了）。
-            if (frame.Original == null
-                || frame.Index >= owner.Count
-                || !ReferenceEquals(owner[frame.Index], frame.Original))
+            // 编辑期间撤销 / 删除 / 拖动都可能把它挪走：按引用在树里重新定位，
+            // 只要还在就照常保存（拖动会让下标变，别拿旧下标写回别的步骤）。
+            if (!TryLocateStep(frame.Owner, frame.Original, out List<Step> owner, out int index))
             {
                 CloseDrawer();
                 ConfirmDialog.Info(this, "步骤已经变了",
@@ -301,9 +289,15 @@ public partial class ActionEditorWindow
             }
 
             PushUndo($"编辑「{StepSummary.Title(frame.UnitKey)}」");
-            owner[frame.Index] = result;
+
+            // 表单只管参数 / 选项、不动分支：分支结构以列表里的实时内容为准。
+            // （抽屉开着时把步骤拖进了块体，表单里那份克隆还是空的，直接写回会把子步骤弄丢。）
+            AdoptChildren(owner[index], result);
+            owner[index] = result;
 
             // 抽屉不关：表单继续编辑的是同一格，下一次保存要按新对象再认一次。
+            frame.Owner = owner;
+            frame.Index = index;
             frame.Original = result;
             ReloadRows(result);
 
@@ -350,32 +344,74 @@ public partial class ActionEditorWindow
         }
     }
 
-    /// <summary>这个列表还挂在动作的步骤树里吗（撤销 / 删除会把整条分支换掉）。</summary>
-    private bool IsLiveList(List<Step>? list) =>
-        list != null && (ReferenceEquals(list, _program.Steps) || ContainsList(_program.Steps, list));
-
-    private static bool ContainsList(List<Step> steps, List<Step> target)
+    /// <summary>
+    /// 在动作的步骤树里按**引用**找这一步：先看记下的列表（便宜），再全树找一遍。
+    /// 拖动 / 移动只改变位置、不换对象；撤销或删除才会找不到。
+    /// </summary>
+    private bool TryLocateStep(List<Step>? preferred, Step? step,
+        out List<Step> owner, out int index)
     {
-        foreach (Step step in steps)
-        {
-            if (ReferenceEquals(step.Then, target) || ReferenceEquals(step.Else, target)
-                || ReferenceEquals(step.Body, target))
-                return true;
-            foreach (Branch branch in step.Elif)
-                if (ReferenceEquals(branch.Steps, target)) return true;
-            foreach (ParallelBranch branch in step.Branches)
-                if (ReferenceEquals(branch.Steps, target)) return true;
+        owner = _program.Steps;
+        index = -1;
+        if (step == null) return false;
 
-            if (ContainsList(step.Then, target) || ContainsList(step.Else, target)
-                || ContainsList(step.Body, target))
+        if (preferred != null)
+        {
+            int at = preferred.IndexOf(step);
+            if (at >= 0)
+            {
+                owner = preferred;
+                index = at;
                 return true;
-            foreach (Branch branch in step.Elif)
-                if (ContainsList(branch.Steps, target)) return true;
-            foreach (ParallelBranch branch in step.Branches)
-                if (ContainsList(branch.Steps, target)) return true;
+            }
+        }
+
+        return SearchStep(_program.Steps, step, ref owner, ref index);
+    }
+
+    private static bool SearchStep(List<Step> steps, Step step, ref List<Step> owner, ref int index)
+    {
+        for (int i = 0; i < steps.Count; i++)
+        {
+            Step current = steps[i];
+            if (ReferenceEquals(current, step))
+            {
+                owner = steps;
+                index = i;
+                return true;
+            }
+
+            if (SearchStep(current.Then, step, ref owner, ref index)
+                || SearchStep(current.Else, step, ref owner, ref index)
+                || SearchStep(current.Body, step, ref owner, ref index))
+                return true;
+            foreach (Branch branch in current.Elif)
+                if (SearchStep(branch.Steps, step, ref owner, ref index)) return true;
+            foreach (ParallelBranch branch in current.Branches)
+                if (SearchStep(branch.Steps, step, ref owner, ref index)) return true;
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// 表单不动分支：保存时把列表里的实时分支搬到要写回的步骤上。
+    /// 抽屉打开后（表单里是那一刻的克隆）把步骤拖进块体 / 从块体拖走，都以列表里的结构为准。
+    /// </summary>
+    private static void AdoptChildren(Step live, Step result)
+    {
+        if (ReferenceEquals(live, result)) return;
+
+        result.Body.Clear();
+        result.Body.AddRange(live.Body);
+        result.Then.Clear();
+        result.Then.AddRange(live.Then);
+        result.Elif.Clear();
+        result.Elif.AddRange(live.Elif);
+        result.Else.Clear();
+        result.Else.AddRange(live.Else);
+        result.Branches.Clear();
+        result.Branches.AddRange(live.Branches);
     }
 
     /// <summary>取消正在编辑的那一步。</summary>
