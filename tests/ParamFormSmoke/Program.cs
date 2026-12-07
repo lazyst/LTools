@@ -108,6 +108,7 @@ internal static partial class Program
         MacroDataSection();
 
         SimpleMacroFormSection();
+        SimpleCommandFormSection();
 
         RecordingStepAsideSection();
 
@@ -547,6 +548,82 @@ internal static partial class Program
         Check(FindAll<TextBlock>(empty).Any(t => t.Text.Contains("还没有录制数据")),
             "空数据也有明确的提示");
         empty.Close();
+    }
+
+    /// <summary>
+    /// 运行命令的简单动作表单：必须带「工作目录」（与动作单元同一个参数），
+    /// 打开文件 / 启动程序也有；打开文件夹 / 网址没有。数据层保留规则在 selftest 里。
+    /// </summary>
+    private static void SimpleCommandFormSection()
+    {
+        Type actions = typeof(SimpleActionDialog).Assembly
+            .GetType("LTools.Features.Panel.SimpleActions", true)!;
+        var catalog = ((System.Collections.IEnumerable)actions
+                .GetField("Catalog", Any | System.Reflection.BindingFlags.Static)!.GetValue(null)!)
+            .Cast<object>().ToList();
+
+        object KindOf(string name) =>
+            catalog.Single(k => (string)k.GetType().GetProperty("Name")!.GetValue(k)! == name);
+
+        object NewDialog(object kind, ActionDto? existing) =>
+            typeof(SimpleActionDialog).GetConstructors(Any).Single()
+                .Invoke(new object?[] { kind, existing });
+
+        static Dictionary<string, string> ValuesOfDialog(Window window)
+        {
+            object? edit = window.GetType().GetMethod("TryBuild", Any)!
+                .Invoke(window, new object?[] { true, false });
+            return (Dictionary<string, string>)edit!.GetType().GetProperty("Values")!.GetValue(edit)!;
+        }
+
+        // ---- 运行命令：已有工作目录 → 表单读得出来、读得回去 ----
+        var commandProgram = new ActionProgram { Name = "跑脚本" };
+        commandProgram.Steps.Add(Step.Of("app.runCommand")
+            .WithText("command", "python run.py")
+            .WithText("terminal", "pwsh7")
+            .With("capture", StepArg.FromBool(true))
+            .WithText("workdir", @"C:\Work"));
+        var command = new ActionDto
+        {
+            Id = "a-run",
+            Name = "跑脚本",
+            SimpleKind = "runCommand",
+            Program = commandProgram,
+        };
+
+        var commandWindow = (Window)NewDialog(KindOf("运行命令"), command);
+        commandWindow.Show();
+        commandWindow.UpdateLayout();
+
+        var workdirBox = (TextBox?)commandWindow.GetType().GetField("_workdir", Any)?.GetValue(commandWindow);
+        Check(workdirBox != null, "运行命令表单有「工作目录」输入框");
+        Check(workdirBox?.Text == @"C:\Work", $"工作目录回填原值（实际「{workdirBox?.Text}」）");
+        Dictionary<string, string> values = ValuesOfDialog(commandWindow);
+        Check(values.TryGetValue("workdir", out string? workdir) && workdir == @"C:\Work",
+            "表单读值带上 workdir");
+
+        workdirBox!.Text = @"D:\脚本";
+        commandWindow.UpdateLayout();
+        Check(ValuesOfDialog(commandWindow)["workdir"] == @"D:\脚本", "改工作目录读得回来");
+        SavePng(commandWindow, "simple-run-command.png");
+        commandWindow.Close();
+
+        // ---- 打开文件 / 启动程序也有；打开文件夹 / 网址没有 ----
+        foreach (var (name, expectWorkdir) in new[]
+                 {
+                     ("打开文件", true), ("启动程序", true), ("运行命令", true),
+                     ("打开文件夹", false), ("打开网址", false),
+                 })
+        {
+            var window = (Window)NewDialog(KindOf(name), null);
+            window.Show();
+            window.UpdateLayout();
+            bool hasWorkdir = window.GetType().GetField("_workdir", Any)?.GetValue(window) != null;
+            bool hasLabel = FindAll<TextBlock>(window).Any(t => t.Text == "工作目录");
+            Check(hasWorkdir == expectWorkdir, $"「{name}」{(expectWorkdir ? "有" : "没有")}工作目录输入框");
+            Check(hasLabel == expectWorkdir, $"「{name}」{(expectWorkdir ? "有" : "没有")}「工作目录」标题");
+            window.Close();
+        }
     }
 
     /// <summary>

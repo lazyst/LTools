@@ -35,6 +35,7 @@ public partial class SimpleActionDialog : Window
     private TextBox? _nameBox;
     private TextBox? _text;
     private TextBox? _extra;
+    private TextBox? _workdir;
     private TextBox? _keyBox;
     private ComboBox? _terminalBox;
     private ComboBox? _modeBox;
@@ -124,6 +125,7 @@ public partial class SimpleActionDialog : Window
             case SimpleActions.OpenFile:
                 _text = TextRow("文件", values["path"], "要打开的文件");
                 AddBrowseButton(_text, PickFile);
+                AddWorkdirRow(values["workdir"]);
                 break;
 
             case SimpleActions.OpenFolder:
@@ -137,6 +139,7 @@ public partial class SimpleActionDialog : Window
                 // 绿色软件也能在弹窗里点「浏览 exe…」自己选。
                 AddBrowseButton(_text, owner => AppPickerWindow.Pick(owner, _text?.Text), "选择应用…");
                 _extra = TextRow("参数", values["args"], "可留空；会原样追加在程序路径后面");
+                AddWorkdirRow(values["workdir"]);
                 break;
 
             case SimpleActions.OpenUrl:
@@ -146,6 +149,7 @@ public partial class SimpleActionDialog : Window
                 _text = TextRow("命令", values["command"], "一行或多行；按下面选的终端执行", multiline: true);
                 AddTerminalRow(values["terminal"]);
                 AddModeRow(values["capture"] == "true");
+                AddWorkdirRow(values["workdir"]);
                 break;
 
             case SimpleActions.SendKeys:
@@ -241,6 +245,17 @@ public partial class SimpleActionDialog : Window
 
         FormHost.Children.Add(host);
         return box;
+    }
+
+    /// <summary>
+    /// 「工作目录」行（打开文件 / 启动程序 / 运行命令）：相对路径的解析起点，留空 = LTools 目录。
+    /// 拖进面板自动建的动作会带文件所在目录，这里能看见、也能改。
+    /// </summary>
+    private void AddWorkdirRow(string value)
+    {
+        _workdir = TextRow("工作目录", value, "留空 = LTools 目录",
+            hint: "相对路径按它解析；留空 = LTools 目录。要换解析基准，先「转换为组合动作…」。");
+        AddBrowseButton(_workdir, PickFolder, "选择…");
     }
 
     /// <summary>亮出输入框右边的按钮并接上取值器（默认文案「浏览…」）。</summary>
@@ -369,6 +384,10 @@ public partial class SimpleActionDialog : Window
         switch (_kind.Key)
         {
             case SimpleActions.OpenFile:
+                values["path"] = _text?.Text.Trim() ?? "";
+                values["workdir"] = _workdir?.Text.Trim() ?? "";
+                break;
+
             case SimpleActions.OpenFolder:
                 values["path"] = _text?.Text.Trim() ?? "";
                 break;
@@ -376,6 +395,7 @@ public partial class SimpleActionDialog : Window
             case SimpleActions.LaunchApp:
                 values["target"] = _text?.Text.Trim() ?? "";
                 values["args"] = _extra?.Text.Trim() ?? "";
+                values["workdir"] = _workdir?.Text.Trim() ?? "";
                 break;
 
             case SimpleActions.OpenUrl:
@@ -385,6 +405,7 @@ public partial class SimpleActionDialog : Window
                 values["command"] = _text?.Text.Trim() ?? "";
                 values["terminal"] = TagOf(_terminalBox) is { Length: > 0 } terminal ? terminal : "direct";
                 values["capture"] = TagOf(_modeBox) == "capture" ? "true" : "false";
+                values["workdir"] = _workdir?.Text.Trim() ?? "";
                 break;
 
             case SimpleActions.SendKeys:

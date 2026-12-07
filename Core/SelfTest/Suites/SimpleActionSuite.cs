@@ -26,7 +26,7 @@ internal static class SimpleActionSuite
         cases.Add(new("simpleAction", "每种预设建出来的步骤都通过校验", AllKindsValidate));
         cases.Add(new("simpleAction", "读回：Build → ValuesOf 往返一致", RoundTrip));
         cases.Add(new("simpleAction", "默认名称：文件名 / 文件夹 / 网址主机 / 命令首行 / 组合键", DefaultNames));
-        cases.Add(new("simpleAction", "编辑保留表单不管的参数（工作目录）", PreserveUntouched));
+        cases.Add(new("simpleAction", "编辑：表单没提供的参数保留、清空才删", PreserveUntouched));
         cases.Add(new("simpleAction", "标记：Clone 带着走，未知标记 = 组合动作", Marker));
         cases.Add(new("simpleAction", "键鼠回放动作：结构判定与数据往返", MacroCoexists));
     }
@@ -54,7 +54,12 @@ internal static class SimpleActionSuite
 
         Check.Equal("file.openFile", step.Unit, "用「打开文件」");
         Check.Equal(@"C:\Work\季度报表.xlsx", step.In["path"].Literal.AsText(), "path = 文件");
-        Check.Equal(1, step.In.Count, "只有 path");
+        Check.Equal(1, step.In.Count, "没填工作目录时只有 path");
+
+        Step withDir = BuildOne(SimpleActions.OpenFile,
+            Values(("path", @"C:\Work\季度报表.xlsx"), ("workdir", @"C:\Work")));
+        Check.Equal(@"C:\Work", withDir.In["workdir"].Literal.AsText(), "工作目录写进 workdir");
+        Check.Equal(2, withDir.In.Count, "文件 + 工作目录");
     }
 
     private static void OpenFolder()
@@ -69,11 +74,15 @@ internal static class SimpleActionSuite
     private static void LaunchApp()
     {
         Step step = BuildOne(SimpleActions.LaunchApp,
-            Values(("target", @"C:\Tools\app.exe"), ("args", "--fast")));
+            Values(("target", @"C:\Tools\app.exe"), ("args", "--fast"), ("workdir", @"C:\Tools")));
 
         Check.Equal("app.launch", step.Unit, "用「启动程序」");
         Check.Equal(@"C:\Tools\app.exe", step.In["target"].Literal.AsText(), "target = 程序");
         Check.Equal("--fast", step.In["args"].Literal.AsText(), "args = 参数");
+        Check.Equal(@"C:\Tools", step.In["workdir"].Literal.AsText(), "workdir = 工作目录");
+
+        Step bare = BuildOne(SimpleActions.LaunchApp, Values(("target", @"C:\Tools\app.exe")));
+        Check.False(bare.In.ContainsKey("workdir"), "没填工作目录就不落盘（空 = LTools 目录）");
     }
 
     private static void OpenUrl()
@@ -99,6 +108,11 @@ internal static class SimpleActionSuite
             Values(("command", "dir"), ("terminal", "direct"), ("capture", "true")));
         Check.True(capture.In["capture"].Literal.AsBool(), "后台方式 = 捕获");
         Check.False(capture.In["keepWindow"].Literal.AsBool(), "后台方式没有窗口");
+
+        Step withDir = BuildOne(SimpleActions.RunCommand,
+            Values(("command", "python run.py"), ("terminal", "pwsh7"), ("capture", "true"),
+                ("workdir", @"C:\Work")));
+        Check.Equal(@"C:\Work", withDir.In["workdir"].Literal.AsText(), "workdir = 工作目录");
     }
 
     private static void ReplayMacro()
@@ -209,7 +223,14 @@ internal static class SimpleActionSuite
 
         Step step = rebuilt.Steps.Single();
         Check.Equal(@"C:\b\two.txt", step.In["path"].Literal.AsText(), "路径换成新的");
-        Check.Equal(@"C:\a", step.In["workdir"].Literal.AsText(), "工作目录保留");
+        Check.Equal(@"C:\a", step.In["workdir"].Literal.AsText(), "表单没提供工作目录时保留原值");
+
+        // 表单提供空串 = 用户清空了这一行 → 删掉，回到「留空 = LTools 目录」。
+        ActionProgram cleared = SimpleActions.Build(
+            SimpleActions.Find(SimpleActions.OpenFile)!,
+            Values(("path", @"C:\b\two.txt"), ("workdir", "")),
+            first);
+        Check.False(cleared.Steps.Single().In.ContainsKey("workdir"), "表单清空工作目录就删掉这一项");
     }
 
     private static void Marker()
@@ -269,11 +290,13 @@ internal static class SimpleActionSuite
 
     private static Dictionary<string, string> Sample(SimpleActions.Kind kind) => kind.Key switch
     {
-        SimpleActions.OpenFile => Values(("path", @"C:\Work\季度报表.xlsx")),
+        SimpleActions.OpenFile => Values(("path", @"C:\Work\季度报表.xlsx"), ("workdir", @"C:\Work")),
         SimpleActions.OpenFolder => Values(("path", @"C:\Work\项目A")),
-        SimpleActions.LaunchApp => Values(("target", @"C:\Tools\app.exe"), ("args", "--fast")),
+        SimpleActions.LaunchApp => Values(("target", @"C:\Tools\app.exe"), ("args", "--fast"),
+            ("workdir", @"C:\Tools")),
         SimpleActions.OpenUrl => Values(("url", "https://example.com/page")),
-        SimpleActions.RunCommand => Values(("command", "echo hi"), ("terminal", "cmd"), ("capture", "false")),
+        SimpleActions.RunCommand => Values(("command", "echo hi"), ("terminal", "cmd"), ("capture", "false"),
+            ("workdir", @"C:\Work")),
         SimpleActions.ReplayMacro => Values(
             (MacroAction.DataKey, MacroText()), ("speed", "1.5"), ("loops", "2"),
             ("countdownMs", "300"), ("gapMs", "200"), ("content", "mouse")),

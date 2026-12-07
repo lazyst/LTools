@@ -73,6 +73,10 @@ internal static class SimpleActions
         switch (kind.Key)
         {
             case OpenFile:
+                values["path"] = Text(step, "path");
+                values["workdir"] = Text(step, "workdir");
+                break;
+
             case OpenFolder:
                 values["path"] = Text(step, "path");
                 break;
@@ -80,6 +84,7 @@ internal static class SimpleActions
             case LaunchApp:
                 values["target"] = Text(step, "target");
                 values["args"] = Text(step, "args");
+                values["workdir"] = Text(step, "workdir");
                 break;
 
             case OpenUrl:
@@ -90,6 +95,7 @@ internal static class SimpleActions
                 values["command"] = Text(step, "command");
                 values["terminal"] = Or(Text(step, "terminal"), "direct");
                 values["capture"] = Text(step, "capture") == "true" ? "true" : "false";
+                values["workdir"] = Text(step, "workdir");
                 break;
 
             case ReplayMacro:
@@ -182,6 +188,7 @@ internal static class SimpleActions
         {
             case OpenFile:
                 Optional(step, "path", Get(values, "path"), required: true);
+                OptionalPresent(step, "workdir", values);
                 break;
 
             case OpenFolder:
@@ -192,6 +199,7 @@ internal static class SimpleActions
             case LaunchApp:
                 Optional(step, "target", Get(values, "target"), required: true);
                 Optional(step, "args", Get(values, "args"));
+                OptionalPresent(step, "workdir", values);
                 break;
 
             case OpenUrl:
@@ -205,6 +213,7 @@ internal static class SimpleActions
                 bool capture = Get(values, "capture") == "true";
                 step.With("capture", StepArg.FromBool(capture));
                 step.With("keepWindow", StepArg.FromBool(!capture));
+                OptionalPresent(step, "workdir", values);
                 break;
             }
 
@@ -242,6 +251,17 @@ internal static class SimpleActions
     {
         if (required || value.Length > 0) step.WithText(key, value);
         else step.In.Remove(key);
+    }
+
+    /// <summary>
+    /// 只在表单真的提供了这个参数时才动它（写到空 = 删掉）。
+    /// 表单不管的参数（解析基准、解析基准之外的单元私有参数）必须原样保留：
+    /// <see cref="Build"/> 是克隆旧步骤再覆盖的，别把没读的那一项按空串写掉。
+    /// </summary>
+    private static void OptionalPresent(Step step, string key, IReadOnlyDictionary<string, string> values)
+    {
+        if (!values.ContainsKey(key)) return;
+        Optional(step, key, Get(values, key));
     }
 
     private static string Text(Step? step, string key)
