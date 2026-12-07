@@ -15,8 +15,8 @@ using LTools.Views.Controls;
 namespace LTools.Views;
 
 /// <summary>
-/// 确定 / 取消 / 上一步 / 下一步 / 保存并继续添加，以及表单自己的键处理：
-/// Enter = 确定、Ctrl+Enter = 保存这一步、Esc = 取消、Alt+←/→ = 上下一步。
+/// 保存 / 取消 / 上一步 / 下一步 / 保存并继续添加，以及表单自己的键处理：
+/// Enter = 保存（抽屉）/ 确定（弹窗）、Ctrl+Enter = 保存这一步、Esc = 取消、Alt+←/→ = 上下一步。
 /// </summary>
 public partial class StepFormView
 {
@@ -26,7 +26,8 @@ public partial class StepFormView
     {
         if (!TrySave()) return;
         NavigateDelta = 0;
-        Saved?.Invoke();
+        ContinueAdding = false;
+        RaiseSaved();
     }
 
     private void Prev_Click(object sender, RoutedEventArgs e) => Navigate(-1);
@@ -37,7 +38,7 @@ public partial class StepFormView
     {
         if (!TrySave()) return;
         ContinueAdding = true;
-        Saved?.Invoke();
+        RaiseSaved();
     }
 
     /// <summary>上一步 / 下一步：先按「确定」的规则保存，再让编辑器打开相邻步骤。</summary>
@@ -45,6 +46,13 @@ public partial class StepFormView
     {
         if (!TrySave()) return;
         NavigateDelta = delta;
+        RaiseSaved();
+    }
+
+    /// <summary>保存成功统一出口：先更新表单自己的保存状态，再交给宿主决定去留。</summary>
+    private void RaiseSaved()
+    {
+        MarkSaved();
         Saved?.Invoke();
     }
 
@@ -85,7 +93,7 @@ public partial class StepFormView
             {
                 NavigateDelta = 0;
                 ContinueAdding = false;
-                Saved?.Invoke();
+                RaiseSaved();
             }
 
             e.Handled = true;
@@ -106,7 +114,7 @@ public partial class StepFormView
             {
                 NavigateDelta = 0;
                 ContinueAdding = false;
-                Saved?.Invoke();
+                RaiseSaved();
             }
 
             e.Handled = true;

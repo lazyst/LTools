@@ -116,11 +116,15 @@ public partial class StepFormView : UserControl
 
         AttachOptionTracking();
 
+        // 保存回执到点后按钮回到「保存」；表单换掉之后（上一步 / 取消）别再动它的控件。
+        _receiptTimer.Tick += (_, _) => ResetOkButton();
+        Unloaded += (_, _) => _receiptTimer.Stop();
+
         Loaded += (_, _) => FocusFirstEditor();
         PreviewKeyDown += StepFormView_PreviewKeyDown;
     }
 
-    /// <summary>用户按了「确定 / 上一步 / 下一步 / 保存并继续添加」并且内容已写进 <see cref="Result"/>。</summary>
+    /// <summary>用户按了「保存 / 确定 / 上一步 / 下一步 / 保存并继续添加」并且内容已写进 <see cref="Result"/>。</summary>
     internal event Action? Saved;
 
     /// <summary>用户按了「取消」（宿主负责关闭抽屉 / 窗口）。</summary>
@@ -162,7 +166,19 @@ public partial class StepFormView : UserControl
     }
 
     /// <summary>用户在这个表单里动过任何东西（换步骤时用来判断要不要提醒一句）。</summary>
-    internal bool HasEdits { get; private set; }
+    /// <remarks>抽屉里同时驱动标题右侧的「● 未保存」；保存成功后由 <see cref="MarkSaved"/> 清掉。</remarks>
+    internal bool HasEdits
+    {
+        get => _hasEdits;
+        private set
+        {
+            if (_hasEdits == value) return;
+            _hasEdits = value;
+            if (value) MarkUnsaved();
+        }
+    }
+
+    private bool _hasEdits;
 
     /// <summary>可用于变量编辑的变量名（由动作编辑器透传，构造时就要给）。</summary>
     internal Func<IEnumerable<string>>? VariableNameSource { get; }

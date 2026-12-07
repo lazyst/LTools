@@ -45,8 +45,9 @@ public partial class ActionEditorWindow
         /// <summary>
         /// 「编辑」打开时那一步的对象引用。保存前用它确认「这一格还是刚才那一步」——
         /// 编辑期间撤销 / 删除 / 拖动会把它挪走，按旧下标写回会改错步骤。
+        /// 保存成功后换成刚写进列表的那一步（抽屉不关，可以接着改）。
         /// </summary>
-        public Step? Original { get; init; }
+        public Step? Original { get; set; }
 
         public string UnitKey { get; init; } = "";
     }
@@ -172,6 +173,7 @@ public partial class ActionEditorWindow
     private void OpenRootEdit(Step step, List<Step> owner, int index, bool continueAdding = false)
     {
         var form = CreateStepForm(step);
+        form.UseDrawerMode();
 
         // 「上一步 / 下一步」：按**当前行**在列表里的邻居算，保存后照旧能顺着改一串。
         StepRow? row = _rows.FirstOrDefault(r => ReferenceEquals(r.Step, step));
@@ -281,6 +283,9 @@ public partial class ActionEditorWindow
 
             PushUndo($"编辑「{StepSummary.Title(frame.UnitKey)}」");
             owner[frame.Index] = result;
+
+            // 抽屉不关：表单继续编辑的是同一格，下一次保存要按新对象再认一次。
+            frame.Original = result;
             ReloadRows(result);
 
             // 「保存并继续添加」：这一步已经落位，接着在它后面再放一个同单元的空步骤，
@@ -300,7 +305,7 @@ public partial class ActionEditorWindow
             int delta = allowContinue ? frame.Form.NavigateDelta : 0;
             if (delta == 0)
             {
-                CloseDrawer();
+                // 抽屉是常驻面板，不是弹窗：保存完继续开着，只把步骤行刷新成新内容。
                 return;
             }
 
@@ -399,6 +404,10 @@ public partial class ActionEditorWindow
     private bool TryCommitDrawer()
     {
         if (_frame == null) return true;
+
+        // 抽屉保存过、之后没再动：模型里已经是这一步的最新内容，别重复写一遍（会多一条撤销）。
+        if (!_frame.Form.HasEdits) return true;
+
         if (!_frame.Form.TrySaveStep()) return false;
 
         // 窗口马上要关了：不再续开下一步（上一步 / 下一步 / 继续添加都按「就到这里」处理）。

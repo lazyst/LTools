@@ -872,7 +872,8 @@ internal static class Program
         Check(live.Steps[0].When.Rows.Count == 2,
             $"保存后两行条件写回步骤（实际 {live.Steps[0].When.Rows.Count}）");
         Check(live.Steps[0].When.Match == ConditionMatch.any, "组合方式写回步骤");
-        Check(host?.Content == null, "保存后抽屉收起");
+        Check(host?.Content is StepFormView, "保存后抽屉不关（条件也照样能接着改）");
+        Check(Prop(form!, "HasEdits") is false, "条件保存后不再算未保存改动");
 
         editor.GetType().GetField("_saved", Any)?.SetValue(editor, true);
         editor.Close();
@@ -1594,7 +1595,10 @@ internal static class Program
             ? FindFirst<SyntaxEditor>(root)
             : null;
 
-    /// <summary>参数抽屉：开一步、改完保存 → 写回原位并收起（内联层删掉之后只剩一层）。</summary>
+    /// <summary>
+    /// 参数抽屉：开一步、改完「保存」→ 写回原位但**右栏不关**（三栏面板不是弹窗），
+    /// 主按钮短暂回执「✓ 已保存」，标题右侧常驻保存状态；收起抽屉才回变量页。
+    /// </summary>
     private static void DrawerSection()
     {
         var program = new ActionProgram { Name = "抽屉冒烟" };
@@ -1606,24 +1610,67 @@ internal static class Program
         editor.Show();
         editor.UpdateLayout();
 
-        Call(editor, "OpenRootEdit", program.Steps[0], program.Steps, 0, false);
+        var live = (ActionProgram?)Field(editor, "_program");
+        Check(live?.Steps.Count == 2, "编辑器里是两步");
+        if (live == null) { editor.Close(); return; }
+
+        Call(editor, "OpenRootEdit", live.Steps[0], live.Steps, 0, false);
         editor.UpdateLayout();
 
         var host = (ContentControl?)Field(editor, "DrawerHost");
         var right = (ColumnDefinition?)Field(editor, "RightColumn");
         var page = (FrameworkElement?)Field(editor, "ParamsPage");
-        Check(host?.Content is StepFormView, "抽屉里放的是 StepFormView");
+        var form = host?.Content as StepFormView;
+        Check(form != null, "抽屉里放的是 StepFormView");
         Check(right != null && Math.Abs(right.Width.Value - 440) < 0.5,
             $"抽屉打开时右栏 440（实际 {right?.Width.Value}）");
         Check(page?.Visibility == Visibility.Visible, "右栏切到「参数」页");
 
+        var okButton = form == null ? null : (Button?)Field(form, "OkButton");
+        var stateText = form == null ? null : (TextBlock?)Field(form, "SaveStateText");
+        var stateBadge = form == null ? null : (FrameworkElement?)Field(form, "SaveStateBadge");
+        Check((string?)okButton?.Content == "保存", "抽屉主按钮是「保存」（弹窗壳仍是「确定」）");
+        Check(stateBadge?.Visibility == Visibility.Collapsed, "刚打开还没改：不挂状态徽标");
+
+        // 像用户一样在输入框里打字（改 Value 不算，程序回填不标脏）。
+        var msField = form == null ? null : FindAll<ValueField>(form).FirstOrDefault(f => f.Spec?.Key == "ms");
+        var msBox = msField == null ? null : (TextBox?)Field(msField, "Box");
+        if (msBox != null) msBox.Text = "150";
+        editor.UpdateLayout();
+        Check(Prop(form!, "HasEdits") is true, "改过参数：表单标脏");
+        Check(stateBadge?.Visibility == Visibility.Visible && stateText?.Text == "● 未保存",
+            "改过参数：标题右侧显示「● 未保存」");
+        SavePng(editor, "drawer-unsaved.png");
+
         object? frame = Field(editor, "_frame");
         Check(frame != null, "抽屉里有正在编辑的那一步");
-        if (frame != null) Call(editor, "ApplyFrame", frame, true);
+        if (form != null) Call(form, "Ok_Click", form, new RoutedEventArgs());
         editor.UpdateLayout();
 
-        Check(program.Steps.Count == 2, "保存后步骤数不变");
-        Check(host?.Content == null, "保存后抽屉收起");
+        Check(live.Steps[0].In.TryGetValue("ms", out StepArg? savedMs) && savedMs.Literal.AsNumber() == 150,
+            "保存写回步骤（150 毫秒）");
+        Check(host?.Content is StepFormView && Field(editor, "_frame") != null, "保存后抽屉不关");
+        Check(right != null && Math.Abs(right.Width.Value - 440) < 0.5,
+            $"保存后右栏仍是 440（实际 {right?.Width.Value}）");
+        Check(stateText?.Text == "✓ 已保存", "标题右侧变成「✓ 已保存」");
+        Check((string?)okButton?.Content == "✓ 已保存", "按钮先给一次「✓ 已保存」回执");
+        Check(Prop(form!, "HasEdits") is false, "保存后不再算未保存改动");
+        SavePng(editor, "drawer-saved.png");
+
+        // 回执 1.2 秒后回到「保存」，状态徽标留着。
+        Check(PumpUntil(editor, () => (string?)okButton?.Content == "保存", 4000),
+            "回执到点后按钮回到「保存」");
+        Check(stateText?.Text == "✓ 已保存", "按钮回位后状态仍是「✓ 已保存」");
+
+        // 再改一下：按钮立刻回「保存」，状态回「未保存」，不用等回执计时。
+        if (msBox != null) msBox.Text = "160";
+        editor.UpdateLayout();
+        Check((string?)okButton?.Content == "保存" && stateText?.Text == "● 未保存",
+            "再次改动：按钮与状态立刻回到未保存");
+
+        Call(editor, "CloseDrawer");
+        editor.UpdateLayout();
+        Check(host?.Content == null, "收起抽屉才关");
         Check(right != null && Math.Abs(right.Width.Value - 360) < 0.5,
             $"收起后右栏回 360（实际 {right?.Width.Value}）");
 

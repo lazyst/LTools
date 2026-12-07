@@ -58,8 +58,13 @@
 
     <!-- 状态 -->
     <Color x:Key="SuccessColor">#16A34A</Color>
+    <!-- 状态徽标（保存回执 / 未保存）：浅底 + 边框，只给标题旁的小 pill 用 -->
+    <Color x:Key="SuccessBgColor">#ECFDF3</Color>
+    <Color x:Key="SuccessBorderColor">#BBF7D0</Color>
     <!-- 校验提醒（warning）：琥珀色，和错误的红分开；只用于文字 / 小标记，不做大底块 -->
     <Color x:Key="WarningColor">#B45309</Color>
+    <Color x:Key="WarningBgColor">#FFFBEB</Color>
+    <Color x:Key="WarningBorderColor">#FDE68A</Color>
 
     <!-- 步骤列表的结构色（只给动作编辑器主步骤栏）。
          流程色（条件 / 循环 / 并行 / 控制）在 FlowPalette 里按语义分 4 组；
@@ -108,7 +113,11 @@
     <SolidColorBrush x:Key="DangerSoftBrush" Color="{StaticResource DangerSoftColor}"/>
     <SolidColorBrush x:Key="DangerHoverBgBrush" Color="{StaticResource DangerHoverBgColor}"/>
     <SolidColorBrush x:Key="SuccessBrush" Color="{StaticResource SuccessColor}"/>
+    <SolidColorBrush x:Key="SuccessBgBrush" Color="{StaticResource SuccessBgColor}"/>
+    <SolidColorBrush x:Key="SuccessBorderBrush" Color="{StaticResource SuccessBorderColor}"/>
     <SolidColorBrush x:Key="WarningBrush" Color="{StaticResource WarningColor}"/>
+    <SolidColorBrush x:Key="WarningBgBrush" Color="{StaticResource WarningBgColor}"/>
+    <SolidColorBrush x:Key="WarningBorderBrush" Color="{StaticResource WarningBorderColor}"/>
     <SolidColorBrush x:Key="StepDividerBrush" Color="{StaticResource StepDividerColor}"/>
     <SolidColorBrush x:Key="StepBlockRuleBrush" Color="{StaticResource StepBlockRuleColor}"/>
     <SolidColorBrush x:Key="StepCommentBgBrush" Color="{StaticResource StepCommentBgColor}"/>

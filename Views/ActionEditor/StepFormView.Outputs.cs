@@ -97,6 +97,7 @@ public partial class StepFormView
         row.Pick.IsEnabled = on;
         row.Toggle.Checked += (_, _) =>
         {
+            HasEdits = true;
             row.Box.IsEnabled = true;
             row.Pick.IsEnabled = true;
             row.Refresh();
@@ -104,12 +105,17 @@ public partial class StepFormView
         };
         row.Toggle.Unchecked += (_, _) =>
         {
+            HasEdits = true;
             row.Box.IsEnabled = false;
             row.Pick.IsEnabled = false;
             row.Refresh();
             UpdateOutputHeader();
         };
-        row.Box.TextChanged += (_, _) => row.Refresh();
+        row.Box.TextChanged += (_, _) =>
+        {
+            HasEdits = true;
+            row.Refresh();
+        };
         row.Refresh();
     }
 

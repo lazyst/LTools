@@ -13,17 +13,30 @@
 
         <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" Padding="14,10,14,12">
             <StackPanel>
-                <StackPanel Orientation="Horizontal">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
                     <TextBlock x:Name="HeaderText" FontSize="16" FontWeight="SemiBold"
                                VerticalAlignment="Center"/>
-                    <Border x:Name="CategoryBadge" Margin="8,0,0,0" VerticalAlignment="Center"
+                    <Border x:Name="CategoryBadge" Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center"
                             Background="{StaticResource SurfaceAltBrush}"
                             BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
                             CornerRadius="{StaticResource CornerSm}" Padding="5,0">
                         <TextBlock x:Name="CategoryText" FontSize="11.5"
                                    Foreground="{StaticResource SecondaryTextBrush}"/>
                     </Border>
-                </StackPanel>
+                    <!-- 抽屉里的保存状态：改过 = ● 未保存，保存成功 = ✓ 已保存。
+                         弹窗壳不显示（保存就关窗，状态没有意义）。 -->
+                    <Border x:Name="SaveStateBadge" Grid.Column="3" VerticalAlignment="Center"
+                            CornerRadius="{StaticResource CornerSm}" Padding="6,1"
+                            BorderThickness="1" Visibility="Collapsed">
+                        <TextBlock x:Name="SaveStateText" FontSize="11.5"/>
+                    </Border>
+                </Grid>
                 <TextBlock x:Name="DescText" Style="{StaticResource HintLabel}"
                            TextWrapping="Wrap" Margin="0,3,0,0"/>
 
@@ -182,7 +195,7 @@
                                 ToolTip="保存这一步，再开一个同样的空表单接着加" Click="Continue_Click"/>
                         <Button Style="{StaticResource BtnGhost}" Content="取消"
                                 Width="72" MinHeight="30" Margin="0,0,6,0" Click="Cancel_Click"/>
-                        <Button Style="{StaticResource BtnPrimary}" Content="确定"
+                        <Button x:Name="OkButton" Style="{StaticResource BtnPrimary}" Content="确定"
                                 Width="72" MinHeight="30" Click="Ok_Click"/>
                     </StackPanel>
                 </Grid>

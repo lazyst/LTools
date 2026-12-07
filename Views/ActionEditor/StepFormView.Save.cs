@@ -17,7 +17,11 @@ namespace LTools.Views;
 /// </summary>
 public partial class StepFormView
 {
-    /// <summary>把表单写回步骤；必填项为空时提示并返回 false（对话框不关）。</summary>
+    /// <summary>
+    /// 把表单写回步骤；必填项为空时提示并返回 false（抽屉 / 弹窗都不关）。
+    /// 成功时 <see cref="Result"/> 是**独立克隆**：抽屉保存后表单继续开着，
+    /// 之后在表单里的改动不能直接落到已经进动作列表的那一步上。
+    /// </summary>
     private bool TrySave()
     {
         SyncStepArgs();
@@ -126,7 +130,7 @@ public partial class StepFormView
         _step.Disabled = DisabledBox.IsChecked == true;
         _step.Note = string.IsNullOrWhiteSpace(NoteBox.Text) ? null : NoteBox.Text.Trim();
 
-        Result = _step;
+        Result = _step.Clone();
         return true;
     }
 
