@@ -27,6 +27,7 @@ internal static class SubActionSuite
         cases.Add(new("subactions", "导出 / 导入：依赖闭包、素材、Id 重映射、重复导入复用", ExportImport));
         cases.Add(new("subactions", "导出 / 导入：依赖环重复导入也能复用", ExportImportCycle));
         cases.Add(new("subactions", "导出：动态子动作引用拒绝", ExportDynamicRefs));
+        cases.Add(new("subactions", "打开子动作：动作内优先、公共库兜底、动态 / 找不到", JumpTargets));
     }
 
     private static void FilesRoundTrip() => InTemp(root =>
@@ -585,6 +586,60 @@ internal static class SubActionSuite
             () => BackupService.ExportActionAt(anchor, actionId, Path.Combine(root, "dynamic.ltact")),
             "动态子动作引用导出要拒绝");
     });
+
+    /// <summary>
+    /// 「打开子动作」的目标解析：动作内优先、公共库兜底；变量 / 模板 / 找不到都不算可跳。
+    /// </summary>
+    private static void JumpTargets()
+    {
+        var program = new ActionProgram();
+        program.SubActions.Add(new SubActionDef { Id = "local", Name = "本动作的" });
+
+        var globalDef = new SubActionDef { Id = "g1", Name = "公共的" };
+        SubActionDef? Global(string id) =>
+            string.Equals(id, "g1", StringComparison.OrdinalIgnoreCase) ? globalDef : null;
+
+        // 大小写不敏感，动作内命中。
+        SubActionMatch local = SubActionLookup.Resolve(
+            Step.Of("sub.run").WithText("subAction", "LOCAL"), program, Global);
+        Check.Equal(SubActionScope.local, local.Scope, "动作内优先");
+        Check.Equal("本动作的", local.Def?.Name, "拿到动作内的定义");
+        Check.True(local.CanJump, "动作内可以跳");
+
+        // 动作内没有 → 公共库。
+        SubActionMatch global = SubActionLookup.Resolve(
+            Step.Of("sub.run").WithText("subAction", "g1"), program, Global);
+        Check.Equal(SubActionScope.global, global.Scope, "公共库兜底");
+        Check.True(ReferenceEquals(globalDef, global.Def), "拿到公共库的定义");
+        Check.True(global.CanJump, "公共库也可以跳");
+
+        // 同名时动作内优先。
+        program.SubActions.Add(new SubActionDef { Id = "g1", Name = "动作内同名" });
+        Check.Equal(SubActionScope.local,
+            SubActionLookup.Resolve(Step.Of("sub.run").WithText("subAction", "g1"), program, Global).Scope,
+            "同名时动作内优先");
+
+        // 空 / 变量 / 模板 → 不跳。
+        Check.Equal(SubActionScope.none, SubActionLookup.Resolve(Step.Of("sub.run"), program, Global).Scope,
+            "还没选子动作");
+        Check.Equal(SubActionScope.dynamic,
+            SubActionLookup.Resolve(Step.Of("sub.run").WithVar("subAction", "which"), program, Global).Scope,
+            "变量决定的子动作不跳");
+        Check.Equal(SubActionScope.dynamic,
+            SubActionLookup.Resolve(Step.Of("sub.run").WithText("subAction", "${which}"), program, Global).Scope,
+            "模板写的子动作不跳");
+        Check.False(SubActionLookup.Resolve(Step.Of("sub.run"), program, Global).CanJump,
+            "空目标不能跳");
+
+        // 找不到 / 不是调用子动作。
+        SubActionMatch missing = SubActionLookup.Resolve(
+            Step.Of("sub.run").WithText("subAction", "nope"), program, Global);
+        Check.Equal(SubActionScope.missing, missing.Scope, "找不到标 missing");
+        Check.Equal("nope", missing.Id, "带上原始 id");
+        Check.False(missing.CanJump, "找不到不能跳");
+        Check.Equal(SubActionScope.none, SubActionLookup.Resolve(Step.Of("ui.toast"), program, Global).Scope,
+            "普通步骤不参与");
+    }
 
     private static string TextOf(ActionRunResult result, string key) =>
         result.Variables.TryGetValue(key, out Value? value) && value != null ? value.AsText() : "";

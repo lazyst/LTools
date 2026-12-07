@@ -32,23 +32,12 @@ namespace LTools.Views;
 /// </remarks>
 public partial class ActionEditorWindow
 {
-    private enum DrawerKind
-    {
-        /// <summary>编辑已有步骤（可上一步 / 下一步）。</summary>
-        edit,
-
-        /// <summary>新增步骤（可「保存并继续添加」）。</summary>
-        add,
-    }
-
     /// <summary>抽屉里正在编辑的那一步：一份表单 + 它保存后往哪写。</summary>
     private sealed class DrawerFrame
     {
         public required StepFormView Form { get; init; }
 
-        public required DrawerKind Kind { get; init; }
-
-        /// <summary>步骤落在 <c>Owner[Index]</c>（新增时是插入位置）。</summary>
+        /// <summary>步骤落在 <c>Owner[Index]</c>。</summary>
         public List<Step>? Owner { get; init; }
 
         public int Index { get; init; }
@@ -162,8 +151,7 @@ public partial class ActionEditorWindow
         EnsureTargetUiLoaded();
 
         DrawerFrame? top = _frame;
-        if (top != null && top.Kind == DrawerKind.edit
-            && ReferenceEquals(top.Owner, row.Owner) && top.Index == row.Index)
+        if (top != null && ReferenceEquals(top.Owner, row.Owner) && top.Index == row.Index)
             return;   // 已经在编辑这一步（连点两下 / ✎）：别白扔表单里刚填的内容
 
         if (!ConfirmReplaceDrawer()) return;
@@ -171,24 +159,17 @@ public partial class ActionEditorWindow
         OpenRootEdit(row.Step, row.Owner, row.Index);
     }
 
-    /// <summary>新增步骤（没有默认参数、要走表单的那种）。</summary>
-    private void AddInDrawer(string unitKey, List<Step> list, int index)
+    /// <summary>
+    /// 新增一步之后打开抽屉：步骤已经落进列表，关掉抽屉也留着（只是参数还是默认 / 空的）。
+    /// 显示「保存并继续添加」：保存后接着在它后面再落一个同单元的空步骤。
+    /// </summary>
+    private void EditStepInDrawer(Step step, List<Step> owner, int index)
     {
         if (!ConfirmReplaceDrawer()) return;
-
-        var form = CreateStepForm(Step.Of(unitKey));
-        form.EnableContinueAdding();
-        PushFrame(new DrawerFrame
-        {
-            Form = form,
-            Kind = DrawerKind.add,
-            Owner = list,
-            Index = Math.Clamp(index, 0, list.Count),
-            UnitKey = unitKey,
-        });
+        OpenRootEdit(step, owner, index, continueAdding: true);
     }
 
-    private void OpenRootEdit(Step step, List<Step> owner, int index)
+    private void OpenRootEdit(Step step, List<Step> owner, int index, bool continueAdding = false)
     {
         var form = CreateStepForm(step);
 
@@ -197,10 +178,11 @@ public partial class ActionEditorWindow
         if (row != null)
             form.EnableNavigation(NeighborStepRow(row, -1) != null, NeighborStepRow(row, 1) != null);
 
+        if (continueAdding) form.EnableContinueAdding();
+
         PushFrame(new DrawerFrame
         {
             Form = form,
-            Kind = DrawerKind.edit,
             Owner = owner,
             Index = index,
             Original = step,
@@ -286,63 +268,57 @@ public partial class ActionEditorWindow
 
             List<Step> owner = frame.Owner!;
 
-            if (frame.Kind == DrawerKind.edit)
+            // 再确认那一格还是刚才那一步（列表还在、但这一步被挪走了）。
+            if (frame.Original == null
+                || frame.Index >= owner.Count
+                || !ReferenceEquals(owner[frame.Index], frame.Original))
             {
-                // 再确认那一格还是刚才那一步（列表还在、但这一步被挪走了）。
-                if (frame.Original == null
-                    || frame.Index >= owner.Count
-                    || !ReferenceEquals(owner[frame.Index], frame.Original))
-                {
-                    CloseDrawer();
-                    ConfirmDialog.Info(this, "步骤已经变了",
-                        "编辑这一步的时候，动作里的步骤被撤销、删除或移动过，这次修改没有保存。");
-                    return;
-                }
-
-                PushUndo($"编辑「{StepSummary.Title(frame.UnitKey)}」");
-                owner[frame.Index] = result;
-                ReloadRows(result);
-
-                int delta = allowContinue ? frame.Form.NavigateDelta : 0;
-                if (delta == 0)
-                {
-                    CloseDrawer();
-                    return;
-                }
-
-                StepRow? saved = _rows.FirstOrDefault(r => ReferenceEquals(r.Step, result));
-                StepRow? next = saved == null ? null : NeighborStepRow(saved, delta);
-                if (next?.Step == null || next.Owner == null)
-                {
-                    CloseDrawer();
-                    return;
-                }
-
-                OpenRootEdit(next.Step, next.Owner, next.Index);
-
-                // 高亮跟着正在编辑的那一步走：以前列表还停在上一步上，
-                // 看起来就是「打开的是第 1 步、选中的却是第 2 步」。
-                StepList.SelectedItems.Clear();
-                StepList.SelectedItems.Add(next);
-                StepList.ScrollIntoView(next);
+                CloseDrawer();
+                ConfirmDialog.Info(this, "步骤已经变了",
+                    "编辑这一步的时候，动作里的步骤被撤销、删除或移动过，这次修改没有保存。");
                 return;
             }
 
-            // 新增：插到发起时的位置，接着可能再开一个同样的空表单。
-            PushUndo($"添加「{StepSummary.Title(frame.UnitKey)}」");
-            int at = Math.Clamp(frame.Index, 0, owner.Count);
-            owner.Insert(at, result);
-            NoteUnitUsed(frame.UnitKey);
+            PushUndo($"编辑「{StepSummary.Title(frame.UnitKey)}」");
+            owner[frame.Index] = result;
             ReloadRows(result);
 
-            if (!allowContinue || !frame.Form.ContinueAdding)
+            // 「保存并继续添加」：这一步已经落位，接着在它后面再放一个同单元的空步骤，
+            // 参数继续在抽屉里填；关掉抽屉这些步骤都还在。
+            if (allowContinue && frame.Form.ContinueAdding)
+            {
+                Step next = StepDefaults.Build(frame.UnitKey);
+                int at = Math.Clamp(frame.Index + 1, 0, owner.Count);
+                PushUndo($"添加「{StepSummary.Title(frame.UnitKey)}」");
+                owner.Insert(at, next);
+                NoteUnitUsed(frame.UnitKey);
+                ReloadRows(next);
+                OpenRootEdit(next, owner, at, continueAdding: true);
+                return;
+            }
+
+            int delta = allowContinue ? frame.Form.NavigateDelta : 0;
+            if (delta == 0)
             {
                 CloseDrawer();
                 return;
             }
 
-            _frame = null;
-            AddInDrawer(frame.UnitKey, owner, at + 1);
+            StepRow? saved = _rows.FirstOrDefault(r => ReferenceEquals(r.Step, result));
+            StepRow? nextRow = saved == null ? null : NeighborStepRow(saved, delta);
+            if (nextRow?.Step == null || nextRow.Owner == null)
+            {
+                CloseDrawer();
+                return;
+            }
+
+            OpenRootEdit(nextRow.Step, nextRow.Owner, nextRow.Index);
+
+            // 高亮跟着正在编辑的那一步走：以前列表还停在上一步上，
+            // 看起来就是「打开的是第 1 步、选中的却是第 2 步」。
+            StepList.SelectedItems.Clear();
+            StepList.SelectedItems.Add(nextRow);
+            StepList.ScrollIntoView(nextRow);
         }
         finally
         {
@@ -388,14 +364,6 @@ public partial class ActionEditorWindow
     /// <summary>抽屉里已经有表单改过内容时，换目标先问一句（别静默丢掉刚填的东西）。</summary>
     private bool ConfirmReplaceDrawer()
     {
-        // 还没进主栏的**新步骤**：点别处就是「不要这一步了」，直接收掉，不用问
-        // （这一步压根还没进动作，问「放弃当前编辑？」只会挡住用户）。
-        if (_frame?.Kind == DrawerKind.add)
-        {
-            CloseDrawer();
-            return true;
-        }
-
         if (_frame?.Form.HasEdits != true) return true;
 
         return ConfirmDialog.Confirm(this, "放弃当前编辑？",

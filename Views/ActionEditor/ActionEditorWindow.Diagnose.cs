@@ -83,7 +83,28 @@ public partial class ActionEditorWindow
     /// </summary>
     private void ApplyValidation(ActionValidationResult result)
     {
+        List<DiagnosticRow> rows = FillStepIssues(result);
+
         _diagnostics.Clear();
+        // 错误排在前面（同级保持校验器给的步骤顺序），先看要命的。
+        foreach (DiagnosticRow row in rows.OrderByDescending(r => r.Severity == IssueSeverity.error))
+            _diagnostics.Add(row);
+
+        RefreshDiagnosticBar();
+
+        // 行标记是在 MakeRow 里按 Step 引用取的，重建一次列表即可，不用逐个改控件。
+        ReloadRows(refreshIssues: false);
+    }
+
+    /// <summary>
+    /// 只刷新步骤行上的标记（不碰底部诊断清单）：加 / 改 / 删一步之后，
+    /// 「缺必填参数」这类问题马上在行首可见，不用先点一次「校验」。
+    /// </summary>
+    private void RefreshStepIssues() => FillStepIssues(ValidateCurrent());
+
+    /// <summary>校验结果 → 步骤级问题（<see cref="_issueByStep"/>），并返回诊断清单的行。</summary>
+    private List<DiagnosticRow> FillStepIssues(ActionValidationResult result)
+    {
         _issueByStep.Clear();
 
         var stepOfPath = new Dictionary<string, Step>(StringComparer.Ordinal);
@@ -115,14 +136,7 @@ public partial class ActionEditorWindow
             });
         }
 
-        // 错误排在前面（同级保持校验器给的步骤顺序），先看要命的。
-        foreach (DiagnosticRow row in rows.OrderByDescending(r => r.Severity == IssueSeverity.error))
-            _diagnostics.Add(row);
-
-        RefreshDiagnosticBar();
-
-        // 行标记是在 MakeRow 里按 Step 引用取的，重建一次列表即可，不用逐个改控件。
-        ReloadRows();
+        return rows;
     }
 
     private void RefreshDiagnosticBar()

@@ -37,7 +37,13 @@ public partial class StepFormView
         {
             if (!row.Spec.Required) continue;
             if (!StepSummary.IsVisible(row.Spec, _step, _spec)) continue;
-            if (_step.In.TryGetValue(row.Spec.Key, out var arg) && !arg.IsEmpty) continue;
+
+            bool present = _step.In.TryGetValue(row.Spec.Key, out var arg);
+            if (present && arg != null && !arg.IsEmpty) continue;
+
+            // 根本没写这一项：有默认值就是取默认值（ShouldKeep 也不把等于默认值的数写进步骤，
+            // 校验器同样只在 Default == null 时才算缺）。写了但空着仍算缺。
+            if (!present && row.Spec.Default != null) continue;
 
             missing.Add(row.Spec);
             row.Editor.MarkMissing(true);

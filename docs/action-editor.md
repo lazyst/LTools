@@ -7,7 +7,7 @@
 - XAML：`Views/ActionEditor/ActionEditorWindow.xaml`，`MinWidth 1046` / `MinHeight 560`。
 - 逻辑按职责拆 `partial`：`Toolbox` / `Steps` / `DragSort` / `Drawer` / `Variables` / `History` / `Dirty` /
   `Autosave` / `Diagnose` / `Search` / `Run` / `StepText` / `Templates` / `CategoryNav` / `Macro` / `Menu` /
-  `SubNav` / `Targets`。
+  `SubNav` / `Targets` / `Jump`。
 - 右栏两页：变量表（360）与参数抽屉（打开 440，收起回 360；拖宽记 `ui.json` 的 `EditorDrawerWidth`，钳 300–720）。
   记下的是偏好，真正设宽度一律经 `ApplyDrawerWidth()` / `MaxFittingRightWidth()` 夹到窗口内。
 - 编辑器**不置顶**（写动作常要切到别的程序取坐标），但 `ShowInTaskbar` 且在宿主之上。
@@ -29,6 +29,9 @@
   - 名称框每输入一个字就落到当前子动作模型，左栏那一行与中间 / 窗口标题实时跟手（`SubNavRow` 走 INPC），
     不等切目标或保存后重建；
   - 子动作调用名（= id）显示成可选中的只读文本，旁边「复制」直接拷 id（`sub.run` 的 `subAction` 填它）。
+  - 「调用子动作」行右侧有 `↗`（右键菜单也有「打开子动作」）：跳到被调用子动作的编辑页，
+    动作内优先、公共库兜底；跳过去之后中间栏出现「← 返回调用处」，回来时选中发起跳转的那一步。
+    `subAction` 为空 / 是变量 / 指向已删除的 id 时不给入口（行摘要会写「未选择 / 找不到」）。
   - 悬停：三个导航标签出现 2px 灰下划线（选中是主色下划线，指针保持箭头）；工具箱行 / 子动作行是内缩圆角浅块；
     中间步骤行悬停是整行浅灰底（块头 / 注释用自己的淡底），选中是浅主色底（`PrimarySoft`）+ 左侧主色条。
 - 「改 id…」改的是动作内 slug，`LocalSubActionRename` 同时改 `sub.run` 的 `subAction`、`ui.xaml` 的
@@ -46,8 +49,9 @@
   「最近」在真正插入步骤时记一次，去重顶前，最多 8 条、显示 6 条。
 - 左缘 34px 分类导航条：**只把分类标题滚到顶部**，不筛选、不切页、不落盘；放不下时自己滚；
   「全部分类」回顶部；量坐标在 `GeneralStack` 同级的滚动内容里量。
-- 拖入 / `Ctrl+点击` 单元：落点只有 `TryResolveDrop`；「按默认参数直接插入」只有 `BuildDefaultStep`，
-  有可见必填项没默认值时改开表单。拖完那一下补发的 `Click` 用 `_suppressUnitClick` 吞掉。
+- 点一下单元 = **先落位、再填参数**：`StepDefaults.Build` 只套声明里的默认值（缺必填、条件为空也照建），
+  步骤立刻进列表并打开右栏抽屉；关掉抽屉步骤也留着。拖入 / `Ctrl+点击` / 右键「只插入」只落位、不开抽屉。
+  拖完那一下补发的 `Click` 用 `_suppressUnitClick` 吞掉。落点只有 `TryResolveDrop` / `InsertionTarget`。
 
 ## 3. 步骤树
 
@@ -56,6 +60,8 @@
   改分支名与 `out`（`变量=父变量` 一行一条）；删分支连着它的子步骤一起删，先确认。
 - 折叠是 `_collapsed`（按 `Step` 引用，本次编辑有效，不写 JSON）；折叠块只出一行，步号由 `StepLocator` 算好，折叠不影响号。
 - 行内状态是 chip：`StepRowChips.Describe` 唯一来源（跳过 → 失败继续 → `⟳3` → 延迟 → 备注），纯数据不带 Brush。
+- 行首的校验标记（`✕` / `！`）随结构变化即时刷新：`ReloadRows` 重建前先跑一次校验，
+  所以「先落位、后补参数」时缺什么马上看得见；底部诊断清单仍只在点「校验」时更新。
 - 视觉按「读代码」组织（见 3.1）：行号栏 + 20px 树形导轨、流程色块头 / 竖条、细分隔线、单色正文。
 - 悬停 / 选中态都画在整行的 `RowFill` 上（普通行 `HoverBg`、块头 / 注释用自己的淡底、选中 `PrimarySoft` +
   左侧主色条），不要改全局 `ListItemTemplate`——容器上的高亮会被不透明行底挡住，还包含行间距。
@@ -94,9 +100,8 @@
 
 ## 4. 参数抽屉
 
-- 打开类型：编辑已有步骤、在插入点新增、从工具箱拖入后打开。
-- 保存统一 `TrySave()`；上一步 / 下一步 / 保存并继续添加由抽屉驱动（表单只回传意图）。
-- 「还没进主栏的新步骤」（`Kind == add`）不算未保存改动，换目标 / 关窗直接丢掉。
+- 打开类型：所有插入都**先落位**（缺必填也先建一步），抽屉只是随后顺手填参数；关掉抽屉步骤还在。
+- 保存统一 `TrySave()`；上一步 / 下一步由抽屉驱动；「保存并继续添加」保存后在后面再插一个同单元的空步骤。
 - 换步骤编辑时若有未保存编辑，先问「放弃当前编辑？」。
 - 保存落位前用 `IsLiveList` + `DrawerFrame.Original` 确认目标还在。
 - 长文本框（`multiline` / `code` / 列表）走 `Views/Controls/SyntaxEditor`：AvalonEdit 按 `CodeLanguage`

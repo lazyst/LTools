@@ -410,6 +410,9 @@ dotnet run                                # 约 3 秒
 `DialogResult` 并关掉窗口（模态窗口不能 `Hide()`，一隐藏 `ShowDialog` 就结束，之后确定 / 取消全部失灵）。
 步骤树外观一节：造一份带注释 / 如果 / 嵌套如果 / 循环 / 并行 / 长文本的动作，断言流程分组、
 导轨层数与颜色、连接符收尾、占位行不画连接符，并把结果截到 `step-rows.png` / `step-rows-selected.png`。
+先落位一节：点工具箱先插进步骤栏、再开抽屉；关掉抽屉步骤还在，缺必填 / 空条件的行首立刻有 `✕`（不用先点校验）。
+跳转子动作一节：`sub.run` 行有 `↗` 与右键「打开子动作」，跳过去后「← 返回调用处」回到并选中原步骤
+（截图 `subaction-jump-caller.png` / `subaction-jump.png`）。
 
 ### `WorkspaceSmoke`（草稿目录就是工作区）
 

@@ -190,6 +190,19 @@ public partial class ActionEditorWindow
         StartGlobalLoad();
     }
 
+    /// <summary>
+    /// 同步读一次公共子动作库（跳转「调用子动作」时用）：列表里立刻有目标，
+    /// 打开的就是列表里那一条；在途的异步读取作废，免得它晚一拍把列表重建一遍。
+    /// </summary>
+    private void EnsureGlobalRowsNow()
+    {
+        if (_globalLoaded) return;
+
+        _globalLoadGeneration++;
+        _globalLoading = false;
+        ApplyGlobalRows(SubActionStore.LoadAll());
+    }
+
     private bool _globalLoading;
     private int _globalLoadGeneration;
 
@@ -228,17 +241,7 @@ public partial class ActionEditorWindow
         }
 
         // 读盘期间可能已经点过「+ 新建」：那些还没落盘的条目要留着，别被整库覆盖掉。
-        List<SubNavRow> created = _globalRows.Where(r => _newGlobalIds.Contains(r.Def.Id)).ToList();
-
-        _globalRows.Clear();
-        foreach (SubActionDef def in task.Result)
-        {
-            if (_deletedGlobalIds.Contains(def.Id)) continue;
-            if (created.Any(r => string.Equals(r.Def.Id, def.Id, StringComparison.OrdinalIgnoreCase))) continue;
-            _globalRows.Add(new SubNavRow(def, false));
-        }
-        _globalRows.AddRange(created);
-        _globalLoaded = true;
+        ApplyGlobalRows(task.Result);
 
         if (TargetNav.SelectedIndex != 2) return;
 
@@ -249,6 +252,22 @@ public partial class ActionEditorWindow
         _switching = true;
         try { SubActionList.SelectedItem = current; }
         finally { _switching = false; }
+    }
+
+    /// <summary>把读到的公共子动作贴进列表：新建未落盘的留着，已删除的跳过。</summary>
+    private void ApplyGlobalRows(IReadOnlyList<SubActionDef> defs)
+    {
+        List<SubNavRow> created = _globalRows.Where(r => _newGlobalIds.Contains(r.Def.Id)).ToList();
+
+        _globalRows.Clear();
+        foreach (SubActionDef def in defs)
+        {
+            if (_deletedGlobalIds.Contains(def.Id)) continue;
+            if (created.Any(r => string.Equals(r.Def.Id, def.Id, StringComparison.OrdinalIgnoreCase))) continue;
+            _globalRows.Add(new SubNavRow(def, false));
+        }
+        _globalRows.AddRange(created);
+        _globalLoaded = true;
     }
 
     internal static string Signature(SubActionDef def) =>
@@ -447,7 +466,7 @@ public partial class ActionEditorWindow
         }
         else
         {
-            EmptyHint.Text = "提示：双击步骤改参数；Ctrl+点击左侧动作单元可以直接插入；拖到步骤之间可以调顺序";
+            EmptyHint.Text = "提示：点一下动作单元先落位、再填参数；双击步骤改参数；拖到步骤之间可以调顺序";
             VariablesHint.Text =
                 "步骤写出的变量（输出、设置变量）会自动登记在这里。方向选「输入」的变量会在运行前问你，" +
                 "填过的值会记住；「本地」直接用默认值。";

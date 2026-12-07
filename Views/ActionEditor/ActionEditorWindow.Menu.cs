@@ -66,6 +66,8 @@ public partial class ActionEditorWindow
         else if (row?.Step != null && row.Owner != null)
         {
             Item(menu, "编辑…", () => EditSelected(row), "Enter");
+            if (SubActionLookup.Resolve(row.Step, _actionProgram).CanJump)
+                Item(menu, "打开子动作", () => JumpToSubAction(row.Step!));
             if (SpecOf(row.Step)?.Body == BodyKind.thenElse)
                 Item(menu, "加一路「否则如果」…", () => AddElif(row.Step!));
             else if (SpecOf(row.Step)?.Body == BodyKind.branches)
@@ -149,19 +151,19 @@ public partial class ActionEditorWindow
         return menu;
     }
 
-    /// <summary>工具箱里某个动作单元的小菜单：填参数添加 / 直接按默认添加。</summary>
+    /// <summary>工具箱里某个动作单元的小菜单：插入并填参数 / 只插入默认参数。</summary>
     private ContextMenu BuildUnitMenu(UnitSpec spec)
     {
         var menu = new ContextMenu();
-        Item(menu, "添加…（填参数）", () => AddStep(spec.Key));
-        Item(menu, "直接添加（默认参数）", () =>
+        Item(menu, "插入并填参数", () => AddStep(spec.Key));
+        Item(menu, "只插入（默认参数）", () =>
         {
             var (list, index, _) = InsertionTarget();
-            AddStepAt(spec.Key, list, index, direct: true);
+            AddStepAt(spec.Key, list, index, openDrawer: false);
         });
         menu.Items.Add(new Separator());
-        Item(menu, "添加到末尾…（填参数）",
-            () => AddStepAt(spec.Key, _program.Steps, _program.Steps.Count, direct: false));
+        Item(menu, "添加到末尾并填参数",
+            () => AddStepAt(spec.Key, _program.Steps, _program.Steps.Count, openDrawer: true));
         menu.Items.Add(new Separator());
         Item(menu, IsFavorite(spec.Key) ? "取消收藏" : "收藏（置顶）",
             () => ToggleFavorite(spec.Key));
@@ -192,7 +194,7 @@ public partial class ActionEditorWindow
     {
         var item = new MenuItem { Header = spec.Name, ToolTip = spec.Key };
         item.Click += (_, _) => ((ActionEditorWindow)Window.GetWindow(item)!)
-            .AddStepAt(spec.Key, list, index, direct: false);
+            .AddStepAt(spec.Key, list, index, openDrawer: true);
         return item;
     }
 

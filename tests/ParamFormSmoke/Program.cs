@@ -122,6 +122,7 @@ internal static class Program
         DirtySection();
         ElifSection();
         StepRowVisualSection();
+        SubActionJumpSection();
         MouseDragSection();
         SpecialValuesSection();
         ScriptThreadSection();
@@ -318,7 +319,7 @@ internal static class Program
         Check(live?.Steps.Count == 2, "编辑器里是两步");
         if (live == null) { editor.Close(); return; }
 
-        Call(editor, "OpenRootEdit", live.Steps[0], live.Steps, 0);
+        Call(editor, "OpenRootEdit", live.Steps[0], live.Steps, 0, false);
         editor.UpdateLayout();
 
         var host = (ContentControl?)Field(editor, "DrawerHost");
@@ -458,7 +459,7 @@ internal static class Program
         Check(live != null, "编辑器里有这一步");
         if (live == null) { editor.Close(); return; }
 
-        Call(editor, "OpenRootEdit", live.Steps[0], live.Steps, 0);
+        Call(editor, "OpenRootEdit", live.Steps[0], live.Steps, 0, false);
         editor.UpdateLayout();
 
         // 用户上次在大窗口里把抽屉拖到 720；这次窗口只有 1046 宽。
@@ -723,12 +724,12 @@ internal static class Program
     }
 
     /// <summary>
-    /// 还没进主栏的新步骤：换目标 / 关编辑器都不算「未保存改动」，也不弹「放弃当前编辑？」。
+    /// 先落位、后补参数：点一下动作单元就进步骤栏，抽屉只是顺手填；关掉抽屉步骤还在。
     /// </summary>
     private static void DrawerAddSection()
     {
-        var program = new ActionProgram { Name = "新步骤冒烟" };
-        var editor = new ActionEditorWindow("冒烟", new ActionDto { Name = "新步骤", Program = program });
+        var program = new ActionProgram { Name = "先落位冒烟" };
+        var editor = new ActionEditorWindow("冒烟", new ActionDto { Name = "先落位", Program = program });
         editor.Show();
         editor.UpdateLayout();
 
@@ -736,29 +737,75 @@ internal static class Program
         Check(live != null, "编辑器建得出来");
         if (live == null) { editor.Close(); return; }
 
-        // 左键点「如果」：没有默认参数，只开右栏表单，还没进主栏
-        Call(editor, "AddInDrawer", "flow.if", live.Steps, 0);
+        // 点「如果」：空条件块直接进主栏，抽屉里编辑的就是这一步（不再另存一份草稿）。
+        Call(editor, "AddStep", "flow.if");
         editor.UpdateLayout();
 
-        var host = (ContentControl?)Field(editor, "DrawerHost");
-        var form = host?.Content as StepFormView;
-        Check(form != null, "「如果」在右栏开了新步骤表单");
-        if (form == null) { editor.Close(); return; }
-
-        var note = (TextBox?)Field(form, "NoteBox");
-        if (note != null) note.Text = "填了点东西";
-        editor.UpdateLayout();
-        Check(Prop(form, "HasEdits") is true, "新步骤表单确实改过");
-        Check(CallResult(editor, "IsDirty") is false, "没进主栏的新步骤不算未保存改动");
-
-        // 再点左栏另一个动作单元：直接换掉，不弹确认
-        Call(editor, "AddInDrawer", "flow.delay", live.Steps, 0);
-        editor.UpdateLayout();
+        Check(live.Steps.Count == 1 && live.Steps[0].Unit == "flow.if", "「如果」已经进了步骤栏");
+        Step step = live.Steps[0];
+        Check(step.When.Rows.Count == 0, "条件是空的，等之后补");
+        Check(CallResult(editor, "IsDirty") is true, "落位就是改动，关窗会问要不要保存");
 
         object? frame = Field(editor, "_frame");
-        Check(frame != null && (string?)Prop(frame, "UnitKey") == "flow.delay",
-            "直接换成新的步骤表单");
-        Check(live.Steps.Count == 0, "两个新步骤都没进主栏");
+        Check(frame != null && ReferenceEquals(Prop(frame, "Original"), step),
+            "抽屉编辑的就是刚插进去的那一步");
+        Check(frame != null && (string?)Prop(frame, "UnitKey") == "flow.if", "抽屉里是「如果」");
+
+        var host = (ContentControl?)Field(editor, "DrawerHost");
+        Check(host?.Content is StepFormView, "右栏打开了参数表单");
+
+        // 行上的 ✕ 是即时的：空条件 / 缺必填不用先点「校验」就能看到。
+        StepRow? ifRow = RowsOf(editor).FirstOrDefault(r => ReferenceEquals(r.Step, step));
+        Check(ifRow?.IssueMark == "✕", "空条件块行首标着错误");
+        Check(ifRow?.IssueTip.Contains("条件", StringComparison.Ordinal) == true,
+            "悬停说明指出差什么");
+
+        // 收掉抽屉（相当于取消表单编辑），已经落位的步骤不受影响。
+        Call(editor, "CloseDrawer");
+        Call(editor, "AddStep", "ui.toast");
+        editor.UpdateLayout();
+
+        Check(live.Steps.Count == 2 && live.Steps[1].Unit == "ui.toast", "第二步也直接落位");
+        Check(!live.Steps[1].In.ContainsKey("text"), "必填内容先空着");
+
+        StepRow? toastRow = RowsOf(editor).FirstOrDefault(r => ReferenceEquals(r.Step, live.Steps[1]));
+        Check(toastRow?.IssueMark == "✕", "缺必填参数的行首有 ✕");
+        Check(toastRow?.IssueTip.Contains("内容", StringComparison.Ordinal) == true,
+            "悬停说明点名缺少的参数");
+
+        SavePng(editor, "step-add-first.png");
+
+        Call(editor, "CloseDrawer");
+        editor.UpdateLayout();
+        Check(live.Steps.Count == 2, "关掉抽屉两步都还在");
+
+        // 「保存并继续添加」：这一步先落位，保存后在后面再放一个同单元的空步骤。
+        Call(editor, "AddStep", "flow.delay");
+        editor.UpdateLayout();
+        Check(live.Steps.Count == 3 && live.Steps[2].Unit == "flow.delay", "等待直接落位（默认 500 毫秒）");
+
+        var delayHost = (ContentControl?)Field(editor, "DrawerHost");
+        var delayForm = delayHost?.Content as StepFormView;
+        var continueButton = delayForm == null ? null : (Button?)Field(delayForm, "ContinueButton");
+        Check(continueButton?.Visibility == Visibility.Visible, "新步骤有「保存并继续添加」");
+        if (delayForm != null)
+            CallResult(delayForm, "Continue_Click", delayForm, new RoutedEventArgs());
+        editor.UpdateLayout();
+
+        Check(live.Steps.Count == 4 && live.Steps[3].Unit == "flow.delay",
+            $"保存并继续添加：后面又落了一步（实际 {live.Steps.Count} 步）");
+        if (live.Steps.Count < 4) { editor.GetType().GetField("_saved", Any)?.SetValue(editor, true); editor.Close(); return; }
+
+        object? nextFrame = Field(editor, "_frame");
+        Check(nextFrame != null && ReferenceEquals(Prop(nextFrame, "Original"), live.Steps[3]),
+            "抽屉接着编辑新落位的那一步");
+
+        // 拖入 / Ctrl+点击 / 右键「只插入」：先落位，但不打开抽屉。
+        Call(editor, "CloseDrawer");
+        Call(editor, "AddStepAt", "flow.delay", live.Steps, live.Steps.Count, false);
+        editor.UpdateLayout();
+        Check(live.Steps.Count == 5, "只插入也先落位");
+        Check(Field(editor, "_frame") == null, "只插入不打开抽屉");
 
         editor.GetType().GetField("_saved", Any)?.SetValue(editor, true);
         editor.Close();
@@ -782,7 +829,7 @@ internal static class Program
         Check(live?.Steps.Count == 1, "编辑器里有这一步");
         if (live == null) { editor.Close(); return; }
 
-        Call(editor, "OpenRootEdit", live.Steps[0], live.Steps, 0);
+        Call(editor, "OpenRootEdit", live.Steps[0], live.Steps, 0, false);
         editor.UpdateLayout();
 
         var host = (ContentControl?)Field(editor, "DrawerHost");
@@ -937,7 +984,7 @@ internal static class Program
             return;
         }
 
-        Call(editor, "OpenRootEdit", live.Steps[0], live.Steps, 0);
+        Call(editor, "OpenRootEdit", live.Steps[0], live.Steps, 0, false);
         editor.UpdateLayout();
 
         var host = (ContentControl?)Field(editor, "DrawerHost");
@@ -983,7 +1030,7 @@ internal static class Program
         var editor = new ActionEditorWindow("冒烟", new ActionDto { Name = "否则如果冒烟", Program = program });
         editor.Show();
         editor.UpdateLayout();
-        Call(editor, "ReloadRows", (object?)null);
+        Call(editor, "ReloadRows", (object?)null, true);
         editor.UpdateLayout();
 
         var list = (ListBox?)Field(editor, "StepList");
@@ -1100,7 +1147,7 @@ internal static class Program
         var editor = new ActionEditorWindow("冒烟", new ActionDto { Name = "步骤外观", Program = program });
         editor.Show();
         editor.UpdateLayout();
-        Call(editor, "ReloadRows", (object?)null);
+        Call(editor, "ReloadRows", (object?)null, true);
         editor.UpdateLayout();
 
         var list = (ListBox?)Field(editor, "StepList");
@@ -1217,6 +1264,76 @@ internal static class Program
     /// <summary>取一个画刷的 ARGB 颜色（自测里比对流程色用）。</summary>
     private static Color RailColor(Brush brush) =>
         brush is SolidColorBrush solid ? solid.Color : Colors.Transparent;
+
+    /// <summary>
+    /// 「调用子动作」的跳转：行内 ↗ / 右键打开；跳到动作内子动作，能一键回到调用处。
+    /// </summary>
+    private static void SubActionJumpSection()
+    {
+        var program = new ActionProgram { Name = "跳转子动作" };
+        var sub = new SubActionDef { Id = "demo", Name = "演示子动作" };
+        sub.Steps.Add(Step.Of("ui.toast").WithText("text", "子动作里"));
+        program.SubActions.Add(sub);
+
+        var caller = Step.Of("sub.run").WithText("subAction", "demo");
+        program.Steps.Add(caller);
+        program.Steps.Add(Step.Of("ui.toast").WithText("text", "调用之后"));
+
+        var editor = new ActionEditorWindow("冒烟", new ActionDto { Name = "跳转", Program = program });
+        editor.Show();
+        editor.UpdateLayout();
+
+        // 编辑器拿的是动作的副本：断言跟着副本走，别拿外面那份的引用比。
+        var live = (ActionProgram?)Field(editor, "_program");
+        Check(live is { SubActions.Count: 1 }, "编辑器里有这个动作内子动作");
+        if (live == null) { editor.Close(); return; }
+        SubActionDef liveSub = live.SubActions[0];
+
+        StepRow? callRow = RowsOf(editor).FirstOrDefault(r => r.Step?.Unit == "sub.run");
+        Check(callRow?.CanJumpSubAction == true, "调用子动作行有跳转入口");
+        Check(callRow?.SubActionJumpTip.Contains("演示子动作", StringComparison.Ordinal) == true,
+            "提示带上子动作名");
+        Check(FindAll<Button>(editor).Any(b => (b.Content as string) == "↗"),
+            "行内 ↗ 按钮画出来了");
+        if (callRow?.Step == null) { editor.Close(); return; }
+        Step call = callRow.Step;
+
+        var menu = (ContextMenu?)CallResult(editor, "BuildStepMenu", callRow);
+        Check(menu?.Items.OfType<MenuItem>().Any(i => (i.Header as string) == "打开子动作") == true,
+            "右键菜单有「打开子动作」");
+
+        SavePng(editor, "subaction-jump-caller.png");
+
+        Call(editor, "JumpToSubAction", call);
+        Pump(editor);   // 换目标的两栏重建排在下一帧
+        editor.UpdateLayout();
+
+        Check(ReferenceEquals(Field(editor, "_subDef"), liveSub), "跳到了动作内子动作");
+        Check(((ListBox?)Field(editor, "TargetNav"))?.SelectedIndex == 1, "左栏切到「子动作」页");
+        Check(((Button?)Field(editor, "JumpBackButton"))?.Visibility == Visibility.Visible,
+            "出现「返回调用处」");
+        Check(((TextBlock?)Field(editor, "StepsHeader"))?.Text.Contains("子动作", StringComparison.Ordinal) == true,
+            "中间栏标题是子动作");
+        Check(((TextBlock?)Field(editor, "StepsHeader"))?.Text.Contains("正在打开", StringComparison.Ordinal) == false,
+            "子动作的两栏已经建好");
+        Check(RowsOf(editor).Any(r => r.Step?.Unit == "ui.toast"), "中间栏换成子动作自己的步骤");
+
+        SavePng(editor, "subaction-jump.png");
+
+        Call(editor, "JumpBack");
+        editor.UpdateLayout();
+
+        Check(Field(editor, "_subDef") == null, "回到动作");
+        Check(((ListBox?)Field(editor, "TargetNav"))?.SelectedIndex == 0, "左栏切回「动作单元」");
+        Check(((Button?)Field(editor, "JumpBackButton"))?.Visibility == Visibility.Collapsed,
+            "返回按钮收起");
+        StepRow? back = ((ListBox?)Field(editor, "StepList"))?.SelectedItem as StepRow;
+        Check(back != null && ReferenceEquals(back.Step, call),
+            "回到调用处时选中发起跳转的那一步");
+
+        editor.GetType().GetField("_saved", Any)?.SetValue(editor, true);
+        editor.Close();
+    }
 
 
     /// <summary>
@@ -1439,7 +1556,7 @@ internal static class Program
         editor.Show();
         editor.UpdateLayout();
 
-        Call(editor, "OpenRootEdit", code, program.Steps, 0);
+        Call(editor, "OpenRootEdit", code, program.Steps, 0, false);
         editor.UpdateLayout();
         SyntaxEditor? syntax = DrawerSyntax(editor);
         Check(syntax != null, "代码参数用 SyntaxEditor");
@@ -1450,7 +1567,7 @@ internal static class Program
             $"格式化补了空格（实际「{syntax?.Text}」）");
         SavePng(editor, "syntax-editor.png");
 
-        Call(editor, "OpenRootEdit", text, program.Steps, 1);
+        Call(editor, "OpenRootEdit", text, program.Steps, 1, false);
         editor.UpdateLayout();
         SyntaxEditor? multiline = DrawerSyntax(editor);
         Check(multiline != null, "多行文本参数用 SyntaxEditor");
@@ -1459,7 +1576,7 @@ internal static class Program
         Check(multiline?.Text == "第一行\n第二行", "多行文本原样载入");
         SavePng(editor, "multiline-value.png");
 
-        Call(editor, "OpenRootEdit", json, program.Steps, 2);
+        Call(editor, "OpenRootEdit", json, program.Steps, 2, false);
         editor.UpdateLayout();
         SyntaxEditor? jsonEditor = DrawerSyntax(editor);
         Check(jsonEditor?.SyntaxLanguage == CodeLanguage.json, "JSON 参数按声明高亮");
@@ -1489,7 +1606,7 @@ internal static class Program
         editor.Show();
         editor.UpdateLayout();
 
-        Call(editor, "OpenRootEdit", program.Steps[0], program.Steps, 0);
+        Call(editor, "OpenRootEdit", program.Steps[0], program.Steps, 0, false);
         editor.UpdateLayout();
 
         var host = (ContentControl?)Field(editor, "DrawerHost");
@@ -1722,6 +1839,10 @@ internal static class Program
         target.GetType()
             .GetMethod(name, Any)?
             .Invoke(target, args);
+
+    /// <summary>当前步骤列表的行（反射拿 <c>StepList</c>）。</summary>
+    private static List<StepRow> RowsOf(ActionEditorWindow editor) =>
+        (Field(editor, "StepList") as ListBox)?.Items.Cast<StepRow>().ToList() ?? new();
 
     /// <summary>调静态方法（例如给测试造一份 <c>ActionRunResult</c>）。</summary>
     private static object? CallStatic(Type type, string name, params object?[] args) =>

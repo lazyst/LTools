@@ -46,13 +46,11 @@ public partial class ActionEditorWindow
     /// 有没有改动。右栏抽屉里真的改过表单才算——
     /// 只是双击打开看一眼（表单内容没变）不算，否则关编辑器时会被白问一句。
     /// 打开抽屉后表单里的内容还没进 <see cref="_program"/>，要看表单自己的
-    /// <see cref="StepFormView.HasEdits"/>。
-    /// **还没进主栏的新步骤（<c>DrawerKind.add</c>）不算**：它不属于这个动作，
-    /// 用户换目标 / 关窗就是不要这一步了。
+    /// <see cref="StepFormView.HasEdits"/>。新增步骤已经落在步骤栏里，它本身就算改动。
     /// </summary>
     private bool IsDirty()
     {
-        if (_frame?.Kind == DrawerKind.edit && _frame.Form.HasEdits) return true;
+        if (_frame?.Form.HasEdits == true) return true;
 
         SyncCurrentTarget();   // 变量表 / 名称还在界面上，先同步进模型
 

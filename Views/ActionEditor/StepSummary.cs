@@ -208,7 +208,7 @@ internal static partial class StepSummary
         string id = arg.Literal.AsText().Trim();
         if (id.Length == 0) return "（未选择子动作）";
 
-        var def = ResolveSubAction(id, program);
+        SubActionDef? def = SubActionLookup.Find(id, program).Def;
         if (def == null) return $"⚠ 找不到：{id}";
 
         string name = string.IsNullOrWhiteSpace(def.Name) ? id : def.Name;
@@ -225,21 +225,6 @@ internal static partial class StepSummary
         }
 
         return parts.Count == 0 ? name : $"{name}（{string.Join("，", parts)}）";
-    }
-
-    /// <summary>本地优先、全局兜底：与引擎 / 校验器同一套解析顺序。</summary>
-    private static SubActionDef? ResolveSubAction(string id, ActionProgram? program)
-    {
-        string key = (id ?? "").Trim();
-        if (key.Length == 0) return null;
-
-        foreach (var local in program?.SubActions ?? Enumerable.Empty<SubActionDef>())
-        {
-            if (string.Equals((local.Id ?? "").Trim(), key, StringComparison.OrdinalIgnoreCase))
-                return local;
-        }
-
-        return SubActionStore.Load(key);
     }
 
     private static bool IsEmpty(StepArg arg) =>

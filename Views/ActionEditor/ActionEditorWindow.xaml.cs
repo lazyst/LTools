@@ -440,6 +440,14 @@ public sealed class StepRow
     /// <summary>流程控制的一行步骤（跳出循环 / 继续下一次 / 停止 / 结束子动作）：行首 ↳。</summary>
     public bool IsFlowControl { get; init; }
 
+    /// <summary>「调用子动作」能跳到被调用子动作的编辑页（动作内或公共库都算）。</summary>
+    public bool CanJumpSubAction { get; init; }
+
+    public string SubActionJumpTip { get; init; } = "";
+
+    public Visibility SubActionJumpVisibility =>
+        CanJumpSubAction ? Visibility.Visible : Visibility.Collapsed;
+
     /// <summary>流程分组（色 / 导轨 / 块底色都从它来）。</summary>
     public FlowKind FlowKind { get; init; }
 

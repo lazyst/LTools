@@ -211,6 +211,12 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
 
+                    <!-- 「调用子动作」跳到被调用的子动作（动作内 / 公共库） -->
+                    <Button Grid.Column="6" Style="{StaticResource BtnGhost}" Content="↗" Padding="0"
+                            Width="24" Height="24" FontSize="{StaticResource FontSizeSecondary}"
+                            VerticalAlignment="Center" ToolTip="{Binding SubActionJumpTip}"
+                            Visibility="{Binding SubActionJumpVisibility}" Click="JumpSubAction_Click"/>
+
                     <!-- 「如果」加否则如果 / 「并行」加一支：常驻入口 -->
                     <Button Grid.Column="6" Style="{StaticResource BtnGhost}" Content="＋" Padding="0"
                             Width="24" Height="24" FontSize="{StaticResource FontSizeSecondary}"
@@ -436,7 +442,7 @@
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock Style="{StaticResource SectionLabel}" Text="工具箱" VerticalAlignment="Center"
-                                       ToolTip="点一下填参数 · 拖到步骤里插入 · 右键直接添加"/>
+                                       ToolTip="点一下插入并填参数 · 拖到步骤里直接插入 · 右键更多"/>
                             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                 <Button x:Name="ExpandAllButton" Content="全部展开" Style="{StaticResource BtnGhost}"
                                         FontSize="11" Padding="4,0" MinHeight="20" MinWidth="0"
@@ -447,9 +453,9 @@
                             </StackPanel>
                         </Grid>
                         <TextBlock DockPanel.Dock="Top" Style="{StaticResource HintLabel}"
-                                   Text="点一下填参数 · 拖进步骤 · 右键添加" Margin="8,0,8,6"
+                                   Text="点一下插入并填参数 · 拖进步骤直接插入 · 右键更多" Margin="8,0,8,6"
                                    TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
-                                   ToolTip="点一下动作单元填参数插入 · 拖到步骤列表里插入 · 右键动作单元还有「直接添加 / 添加到末尾」"/>
+                                   ToolTip="点一下动作单元先落位、再打开参数抽屉（关掉抽屉步骤也留着）· 拖到步骤列表里直接插入 · 右键还有「只插入（默认参数）/ 添加到末尾」"/>
                         <TextBox DockPanel.Dock="Top" x:Name="SearchBox" Margin="8,0,8,8"
                                  MinHeight="30" TextChanged="SearchBox_TextChanged"
                                   controls:TextBoxPlaceholder.Text="搜索动作单元（名称 / 键 / 拼音首字母）…"
@@ -537,6 +543,10 @@
                     <Grid DockPanel.Dock="Top" Margin="0,0,0,6">
                         <TextBlock x:Name="StepsHeader" Style="{StaticResource SectionLabel}" Text="步骤" VerticalAlignment="Center"/>
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Button x:Name="JumpBackButton" Style="{StaticResource BtnGhost}" Content="← 返回调用处"
+                                    FontSize="{StaticResource FontSizeHint}" Padding="6,0" MinHeight="22"
+                                    Margin="0,0,8,0" Visibility="Collapsed"
+                                    ToolTip="回到刚才「调用子动作」的那一步" Click="JumpBack_Click"/>
                             <Button Style="{StaticResource BtnGhost}" Content="↶" Width="24" Height="24"
                                     Padding="0" ToolTip="撤销（Ctrl+Z）" Click="Undo_Click"/>
                             <Button Style="{StaticResource BtnGhost}" Content="↷" Width="24" Height="24"
@@ -596,7 +606,7 @@
 
                     <TextBlock x:Name="EmptyHint" DockPanel.Dock="Bottom"
                                Style="{StaticResource HintLabel}" TextWrapping="Wrap" Margin="0,6,0,0"
-                               Text="提示：双击步骤改参数；Ctrl+点击左侧动作单元可以直接插入；拖到步骤之间可以调顺序"/>
+                               Text="提示：点一下动作单元先落位、再填参数；双击步骤改参数；拖到步骤之间调顺序"/>
 
                     <!-- 校验诊断：点一条就选中并滚到对应步骤（错误 / 提醒都列，步骤行上也有标记） -->
                     <Border x:Name="DiagnosticBar" DockPanel.Dock="Bottom" Visibility="Collapsed"

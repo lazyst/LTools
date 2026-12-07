@@ -27,8 +27,12 @@ public partial class ActionEditorWindow
     /// <summary>被折叠的块（如果 / 循环 / 并行）。按步骤对象记，重建列表后仍然有效；只在本次编辑期间有效。</summary>
     private readonly HashSet<Step> _collapsed = new();
 
-    private void ReloadRows(Step? select = null)
+    private void ReloadRows(Step? select = null, bool refreshIssues = true)
     {
+        // 行首标记（缺必填参数 / 找不到子动作…）随结构变化即时刷新：先落位、后补参数的写法
+        // 才能一眼看到还差什么，不用先点「校验」。
+        if (refreshIssues) RefreshStepIssues();
+
         // 多选：按步骤引用记住选中项，重建列表后恢复（不传 select 时保留当前多选）
         List<Step> keep = select != null
             ? new List<Step> { select }
@@ -196,6 +200,13 @@ public partial class ActionEditorWindow
         FlowKind flow = FlowPalette.KindOf(step.Unit);
         bool isControl = flow == FlowKind.control && !isBlock;
 
+        // 「调用子动作」行给一个 ↗：跳到被调用的子动作继续看 / 改。
+        SubActionMatch jump = SubActionLookup.Resolve(step, _actionProgram);
+        bool canJump = jump.CanJump && _actionProgram != null;
+        string jumpName = jump.Def != null && !string.IsNullOrWhiteSpace(jump.Def.Name)
+            ? jump.Def.Name!
+            : jump.Id;
+
         string summary = StepSummary.Describe(step, _program);
         if (collapsed)
         {
@@ -229,6 +240,8 @@ public partial class ActionEditorWindow
             IsBlock = isBlock,
             IsComment = isComment,
             IsFlowControl = isControl,
+            CanJumpSubAction = canJump,
+            SubActionJumpTip = canJump ? $"打开子动作「{jumpName}」" : "",
             FlowKind = flow,
             FlowBrush = FlowPalette.KeywordBrush(flow),
             RowTintBrush = isBlock ? FlowPalette.TintBrush(flow) : Brushes.Transparent,
@@ -402,60 +415,36 @@ public partial class ActionEditorWindow
 
     // ============ 增删改 ============
 
+    /// <summary>点一下动作单元：先落进步骤栏，再打开抽屉顺手填参数（关掉抽屉步骤也留着）。</summary>
     private void AddStep(string unitKey)
     {
         var (list, index, _) = InsertionTarget();
-        AddStepAt(unitKey, list, index, direct: false);
+        AddStepAt(unitKey, list, index, openDrawer: true);
     }
 
     /// <summary>
-    /// 把动作单元插到指定位置。<paramref name="direct"/> = 按默认参数直接插（拖拽 / Ctrl+点击 / 右键「直接添加」）；
-    /// 有必填项没默认值时退回参数表单，别插出一个跑不了的步骤。
+    /// 把动作单元插到指定位置。**先落位**：缺必填参数也先建一步（<see cref="StepDefaults.Build"/>），
+    /// 参数可以之后在抽屉 / 双击里补；<paramref name="openDrawer"/> 只决定要不要顺手打开参数表单。
     /// </summary>
-    private void AddStepAt(string unitKey, List<Step> list, int index, bool direct)
+    private void AddStepAt(string unitKey, List<Step> list, int index, bool openDrawer)
     {
-        Step? step = direct ? BuildDefaultStep(unitKey) : null;
-        if (step == null)
-        {
-            // 没有默认参数（或有必填项没默认值）：在右栏抽屉里开一层表单，步骤列表照样看得见。
-            // 「保存并继续添加」由抽屉自己续开一个同动作单元的空表单。
-            AddInDrawer(unitKey, list, index);
-            return;
-        }
+        Step step = StepDefaults.Build(unitKey);
 
         PushUndo($"添加「{StepSummary.Title(unitKey)}」");
-        list.Insert(Math.Clamp(index, 0, list.Count), step);
+        int at = Math.Clamp(index, 0, list.Count);
+        list.Insert(at, step);
+
+        // 落进折叠的块时把祖先展开：否则步骤进去了却看不见，抽屉还开着。
+        foreach (var entry in AllSteps())
+        {
+            if (!ReferenceEquals(entry.Step, step)) continue;
+            foreach (Step ancestor in entry.Ancestors) _collapsed.Remove(ancestor);
+            break;
+        }
+
         NoteUnitUsed(unitKey);
         ReloadRows(step);
-    }
-
-    /// <summary>
-    /// 只套 <see cref="InputSpec.Default"/> 建一步；有可见的必填参数没默认值时返回 null。
-    /// 与参数表单共用同一份声明，新增动作单元不用改这里。
-    /// </summary>
-    private static Step? BuildDefaultStep(string unitKey)
-    {
-        if (!StepRegistry.Default.TryGet(unitKey, out var unit)) return null;
-
-        // 带条件的单元（如果 / 条件循环）没有默认条件可填，一律打开表单让用户写一行
-        if (unit.Spec.Conditioned) return null;
-
-        Step step = Step.Of(unitKey);
-        foreach (var input in unit.Spec.Inputs)
-        {
-            if (input.Default == null) continue;
-            if (!VisibleWhen.IsVisible(input, step.In, unit.Spec)) continue;
-            step.In[input.Key] = StepArg.FromValue(input.Default);
-        }
-
-        foreach (var input in unit.Spec.Inputs)
-        {
-            if (!input.Required) continue;
-            if (!VisibleWhen.IsVisible(input, step.In, unit.Spec)) continue;
-            if (!step.In.ContainsKey(input.Key)) return null;
-        }
-
-        return step;
+        if (openDrawer) EditStepInDrawer(step, list, at);
     }
 
     private void EditStep_Click(object sender, RoutedEventArgs e) => EditSelected(RowOf(sender));

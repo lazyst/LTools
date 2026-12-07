@@ -465,7 +465,7 @@ public partial class ActionEditorWindow
             if ((Keyboard.Modifiers & ModifierKeys.Control) != 0)
             {
                 var (list, index, _) = InsertionTarget();
-                AddStepAt(spec.Key, list, index, direct: true);
+                AddStepAt(spec.Key, list, index, openDrawer: false);
                 return;
             }
 

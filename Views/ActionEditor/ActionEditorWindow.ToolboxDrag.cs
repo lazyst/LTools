@@ -92,7 +92,7 @@ public partial class ActionEditorWindow
         EndUnitDragVisuals();
 
         if (spec != null && spot is { } target)
-            AddStepAt(spec.Key, target.List, target.Index, direct: true);
+            AddStepAt(spec.Key, target.List, target.Index, openDrawer: false);
 
         _unitSpec = null;
         _unitSource = null;
