@@ -29,6 +29,8 @@ namespace LTools.Views.Controls;
 /// 日期框，以及 <c>VirtualizingStackPanel.ScrollUnit = Item</c> 的逻辑滚动列表（分数字段对它们没意义）。
 /// `ListBox` / `ListView` 的全局样式已经设成像素滚动 + 容器回收 + 一屏预取（见 <c>Themes/Modern.xaml</c>），
 /// 所以长列表每帧只重排已实化的行；自己新写列表时别再改回 <c>Item</c>。
+/// **判断是否像素滚动要读列表（ItemsControl）上的 <c>ScrollUnit</c>**：这个附加属性不继承，
+/// 在虚拟化面板 / 滚动条上读到的永远是默认的 <c>Item</c>（照面板读会把所有列表都判成逻辑滚动，平滑直接失效）。
 /// 自己用滚轮缩放的画布在窗口 / 控件上设 <c>SmoothScroll.Enabled="False"</c> 退出。
 /// </para>
 /// <para>
@@ -330,8 +332,19 @@ internal static class SmoothScroll
         if (!viewer.CanContentScroll) return true;
 
         state.Panel ??= FindVirtualizingPanel(viewer);
-        return state.Panel == null
-               || VirtualizingPanel.GetScrollUnit(state.Panel) == ScrollUnit.Pixel;
+        // 没有虚拟化面板：内容就是普通元素，ScrollViewer 本来就是像素滚动。
+        if (state.Panel == null) return true;
+
+        // <c>ScrollUnit</c> 是挂在**列表**（ItemsControl）上的附加属性，面板自己读到的是默认值 Item；
+        // 所以沿视觉树往上找最近的列表（面板 → ItemsPresenter → ScrollViewer → … → ListBox/ListView/DataGrid）再读。
+        // 注意不能在内层 ScrollViewer 处停下：那个 ScrollViewer 就是列表模板里自己的。
+        for (DependencyObject? d = state.Panel; d != null; d = ParentOf(d))
+        {
+            if (d is ItemsControl items)
+                return VirtualizingPanel.GetScrollUnit(items) == ScrollUnit.Pixel;
+        }
+
+        return VirtualizingPanel.GetScrollUnit(state.Panel) == ScrollUnit.Pixel;
     }
 
     private static VirtualizingPanel? FindVirtualizingPanel(DependencyObject root)

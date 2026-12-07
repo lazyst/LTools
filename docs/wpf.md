@@ -128,6 +128,9 @@
 
 - 列表行操作列 = 行右侧常驻小图标 + 双击整行编辑；动作标识走 `CommandParameter`（别用 `Tag`，
   `BtnGhost` 把 `Tag` 当悬停色）。低频操作收进 `⋯` 现建菜单。
+- `ListBox` / `ListView` / 动作编辑器的步骤栏都走全局平滑滚动（`Views/Controls/SmoothScroll.cs`）：
+  一格 56px、约 220ms 收尾，连发只累加目标。是否像素滚动要读**列表**上的
+  `VirtualizingPanel.ScrollUnit`——它在面板 / 滚动条上是默认的 `Item`（不继承），照面板读会让所有列表都判成逻辑滚动。
 - 双击语义抽纯判定函数便于自测（`DoubleClickEditRow` / `IsRowIconDoubleClick` / `SnapshotDoubleClickValue` …）。
 - 设置左栏是「主导航 + 二级下拉」：`NavFamilyOf` / `SubPageOf` / `NavTagOf` / `DefaultSubPage` + 四张 `switch` 表；
   子项各有 `GroupName`，切页要清另外几组；父项点击 = 进组 / 展开收起（`PreviewMouseLeftButtonUp`），

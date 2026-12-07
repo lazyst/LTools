@@ -132,6 +132,7 @@ internal static partial class Program
         ScriptThreadSection();
         PaneCollapseSection();
         SmoothScrollSection();
+        EditorStepScrollSection();
         ScrollPerfSection();
         EditorPerfSection();
         WindowsPerfSection();
@@ -246,6 +247,82 @@ internal static partial class Program
         editor.GetType().GetField("_saved", Any)?.SetValue(editor, true);
         editor.Close();
     }
+
+    /// <summary>
+    /// 动作编辑器的中间步骤栏也必须走全局平滑滚动：滚轮落下时不能整格瞬移，最终落到一格。
+    /// （这一栏是编辑器里唯一没有外包 ScrollViewer 的长列表，最容易漏配像素滚动。）
+    /// </summary>
+    private static void EditorStepScrollSection()
+    {
+        Type? smooth = typeof(ActionEditorWindow).Assembly.GetType("LTools.Views.Controls.SmoothScroll");
+        Check(smooth != null, "找到全局平滑滚动入口");
+        if (smooth == null) return;
+
+        CallStatic(smooth, "Register");
+        if (!SystemParameters.ClientAreaAnimation)
+        {
+            Check(true, "系统关闭了界面动画：跳过步骤栏平滑滚动断言");
+            return;
+        }
+
+        var program = new ActionProgram { Name = "步骤栏滚动" };
+        for (int i = 0; i < 160; i++)
+            program.Steps.Add(new Step
+            {
+                Unit = "flow.delay",
+                In = { ["ms"] = StepArg.FromNumber(100) },
+            });
+
+        var editor = new ActionEditorWindow("冒烟", new ActionDto { Name = "步骤栏滚动", Program = program });
+        editor.Show();
+        editor.UpdateLayout();
+        PumpFor(editor, 200);
+
+        var list = (ListBox?)Field(editor, "StepList");
+        var scroller = list == null ? null : FindAll<ScrollViewer>(list).FirstOrDefault();
+        Check(scroller != null, "步骤栏有自己的 ScrollViewer（像素滚动）");
+        if (scroller != null && list != null)
+        {
+            Check(scroller.ScrollableHeight > 0, "步骤栏真的能滚");
+
+            // ScrollUnit 是挂在列表（ItemsControl）上的附加属性，滚动条本身读不到；
+            // 真正决定逻辑/像素滚动的是列表的 VirtualizingPanel。
+            // ScrollUnit 挂在列表（ItemsControl）上，面板 / 滚动条读不到；
+            // 真正决定逻辑/像素滚动的是列表的附加属性，这里两样都验（属性 + 实际落点）。
+            var panel = FindAll<VirtualizingStackPanel>(list).FirstOrDefault();
+            Console.WriteLine($"    步骤栏 ScrollUnit（列表）={VirtualizingPanel.GetScrollUnit(list)}" +
+                              $"（面板 {panel?.GetType().Name ?? "无"}；CanContentScroll={scroller.CanContentScroll}）");
+            Check(VirtualizingPanel.GetScrollUnit(list) == ScrollUnit.Pixel,
+                $"步骤栏是像素滚动（ScrollUnit={VirtualizingPanel.GetScrollUnit(list)}）");
+
+            scroller.ScrollToVerticalOffset(10.5);
+            scroller.UpdateLayout();
+            scroller.ScrollToVerticalOffset(10.5);
+            scroller.UpdateLayout();
+            Check(Math.Abs(scroller.VerticalOffset - 10.5) < 0.01,
+                $"步骤栏能停在半像素位置（{scroller.VerticalOffset:F2}）");
+
+            // 编辑器会在刚打开时补校验 / 变量（会 ScrollIntoView 第一行）：先等这些排完。
+            scroller.ScrollToTop();
+            PumpFor(editor, 500);
+
+            // 在已实化的行上发滚轮（和真滚轮一样从行隧道到 ScrollViewer）。
+            ListBoxItem? row = FindAll<ListBoxItem>(list).FirstOrDefault();
+            UIElement target = row ?? (UIElement)scroller;
+            target.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount,
+                -Mouse.MouseWheelDeltaForOneLine) { RoutedEvent = UIElement.PreviewMouseWheelEvent });
+
+            Check(scroller.VerticalOffset < 55,
+                $"步骤栏滚轮落下时没有整格瞬移（{scroller.VerticalOffset:F1}）");
+            PumpFor(editor, 400);
+            Check(Math.Abs(scroller.VerticalOffset - 56) < 2,
+                $"步骤栏平滑滚到一格 56（{scroller.VerticalOffset:F1}）");
+        }
+
+        editor.GetType().GetField("_saved", Any)?.SetValue(editor, true);
+        editor.Close();
+    }
+
     /// <summary>
     /// 滚动性能守门：步骤列表必须「回收容器 + 按屏预取 + 像素滚动」，长列表和非虚拟化长页面
     /// 每帧重排都应当很轻（打印耗时；阈值放宽，只拦灾难性回退）。
