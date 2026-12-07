@@ -166,6 +166,9 @@ public partial class App : Application
             // 配置与动作清单都读完了：把待命窗口的内容补齐（隐藏期间重建，第一次唤起直接用）。
             // 放到 ApplicationIdle，不拖慢宿主首帧；用户已经打开面板时自动跳过。
             Features.SuperPanel.Prewarm();
+
+            // 设置窗同样先建好待命：BAML + 通用页 + 导航恢复约 300ms，别让用户按快捷键时才等。
+            Features.ConfigHelper.Prewarm();
         }));
     }
 

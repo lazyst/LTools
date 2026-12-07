@@ -16,6 +16,7 @@ using LTools.Core.Running;
 using LTools.Features;
 using LTools.Views;
 using LTools.Views.Controls;
+using LTools.Views.Guide;
 
 namespace ParamFormSmoke;
 
@@ -23,7 +24,7 @@ namespace ParamFormSmoke;
 /// 参数表单冒烟：「内联取值」移除之后，值只剩两态（字面量 / 变量），
 /// 「▾ 来源」弹层里不能再出现与它相关的行。
 /// </summary>
-internal static class Program
+internal static partial class Program
 {
     private static int _pass, _fail;
 
@@ -133,6 +134,7 @@ internal static class Program
         SmoothScrollSection();
         ScrollPerfSection();
         EditorPerfSection();
+        WindowsPerfSection();
     }
 
     /// <summary>

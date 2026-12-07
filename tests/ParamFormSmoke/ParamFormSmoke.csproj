@@ -18,6 +18,9 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- 共享 / AI 页会碰 Kestrel（ShareServer / McpServer），冒烟项目按产品的框架引用带上，
+         否则真开这两扇窗会 FileNotFound。 -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <Reference Include="LTools">
       <HintPath>..\..\bin\Debug\net10.0-windows10.0.19041.0\LTools.dll</HintPath>
       <Private>true</Private>

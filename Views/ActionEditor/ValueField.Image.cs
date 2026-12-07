@@ -47,11 +47,15 @@ public partial class ValueField
 
         try
         {
-            var bmp = LoadBitmap(path);
+            // 缩略图只要 24px 框那么大：4K 截图原尺寸解码既慢又占内存（参数表单每次重建都读一遍）。
+            var bmp = LoadBitmap(path, 128);
             Thumb.Source = bmp;
             ImageName.Text = Path.GetFileName(path);
             ImageName.Foreground = (Brush)FindResource("TextBrush");
-            ImageSize.Text = $"{bmp.PixelWidth} × {bmp.PixelHeight}";
+            (int width, int height) = ImagePixelSize(path);
+            ImageSize.Text = width > 0
+                ? $"{width} × {height}"
+                : $"{bmp.PixelWidth} × {bmp.PixelHeight}";
         }
         catch
         {
@@ -62,16 +66,32 @@ public partial class ValueField
         }
     }
 
-    private static BitmapImage LoadBitmap(string path)
+    private static BitmapImage LoadBitmap(string path, int decodeWidth = 0)
     {
         var bmp = new BitmapImage();
         bmp.BeginInit();
         bmp.CacheOption = BitmapCacheOption.OnLoad;
         bmp.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
+        if (decodeWidth > 0) bmp.DecodePixelWidth = decodeWidth;
         bmp.UriSource = new Uri(Path.GetFullPath(path));
         bmp.EndInit();
         bmp.Freeze();
         return bmp;
+    }
+
+    /// <summary>只读文件头拿原始像素尺寸（不解像素）；读不出来返回 0。</summary>
+    private static (int Width, int Height) ImagePixelSize(string path)
+    {
+        try
+        {
+            BitmapFrame frame = BitmapFrame.Create(new Uri(Path.GetFullPath(path)),
+                BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
+            return (frame.PixelWidth, frame.PixelHeight);
+        }
+        catch
+        {
+            return (0, 0);
+        }
     }
 
     private void Image_Click(object sender, MouseButtonEventArgs e)

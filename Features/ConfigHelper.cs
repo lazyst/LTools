@@ -1,3 +1,6 @@
+using System;
+using System.Windows;
+using System.Windows.Threading;
 using LTools.Core;
 using LTools.Core.Link;
 using LTools.Views;
@@ -22,10 +25,64 @@ namespace LTools.Features;
 internal static class ConfigHelper
 {
     private static ConfigHelperWindow? _window;
+    private static ConfigHelperWindow? _parked;
+    private static bool _prewarmed;
     private static string? _configPath;
 
     /// <summary>启动时初始化（记录配置路径）。由 App / UiHost 调用。</summary>
     public static void Initialize(string? configPath) => _configPath = configPath;
+
+    /// <summary>
+    /// 空闲时先把设置窗建好、跑到第一帧再藏起来待命：第一次打开只剩「显示 + 激活」。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 设置窗的构造期是 BAML（近 250KB 的壳）+ 通用页 + 导航恢复，本机实测 300ms 上下；
+    /// 这几百毫秒发生在按快捷键的那一下，用户看到的就是「开了但是空的 / 卡了一下」。
+    /// 预热把这一段挪到空闲，跟面板待命窗口是同一套做法（见 <see cref="SuperPanel.Prewarm"/>）。
+    /// </para>
+    /// <para>
+    /// 待命窗口不算「已打开」：<see cref="_parked"/> 与 <see cref="_window"/> 分开记，
+    /// 所以 CapsLock+\ 的「开着就关」不会被一个隐藏窗口骗到。配置还没读完也可以先建，
+    /// 读完之后再调一次即可（已建过就直接返回）。
+    /// </para>
+    /// </remarks>
+    public static void Prewarm()
+    {
+        var app = Application.Current;
+        if (app == null) return;
+
+        app.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
+        {
+            if (_window != null || _parked != null || _prewarmed) return;
+            _prewarmed = true;
+
+            try
+            {
+                string configPath = _configPath ?? ConfigStore.ConfigPath;
+                if (AppRole.IsUiHost) ConfigStore.EnsureReadOnly(configPath);
+
+                var warm = new ConfigHelperWindow(configPath)
+                {
+                    ShowActivated = false,
+                    ShowInTaskbar = false,
+                    Topmost = false,
+                };
+                warm.Closed += (_, _) => _parked = null;
+
+                // 先真显示一次（不激活）跑完布局与首帧，再收起来待命。
+                // 同一个 Dispatcher 回调里 Show → Hide，中间不会真的呈现到屏幕上。
+                warm.Show();
+                warm.Hide();
+                _parked = warm;
+            }
+            catch (Exception ex)
+            {
+                _prewarmed = false;   // 允许下次空闲再试
+                AppLog.Warn("ConfigHelper", "预建设置窗失败：" + ex.Message);
+            }
+        }));
+    }
 
     /// <summary>CapsLock+\ 切换：已打开则关闭，否则打开。</summary>
     public static void Toggle()
@@ -179,6 +236,18 @@ internal static class ConfigHelper
         // 就地补上——否则会看到空的动作 / 面板列表。执行器里已经 Initialize 过，直接返回。
         string configPath = _configPath ?? ConfigStore.ConfigPath;
         if (AppRole.IsUiHost) ConfigStore.EnsureReadOnly(configPath);
+
+        // 待命窗口（预热建好的）：构造 / BAML / 首帧都付过了，这里只接管。
+        ConfigHelperWindow? parked = _parked;
+        _parked = null;
+        if (parked != null)
+        {
+            parked.ShowInTaskbar = true;
+            parked.Closed += (_, _) => _window = null;
+            _window = parked;
+            WindowFront.Show(parked);
+            return parked;
+        }
 
         // 诊断采样：把 new + Show() 整段算作「开窗」（阶段 0 量化 / 阶段 2 复测同一把尺子）
         using var perfSeg = PerfProbe.Measure("open:total");

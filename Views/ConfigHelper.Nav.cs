@@ -504,8 +504,8 @@ public partial class ConfigHelperWindow
         if (ai) Page_Ai.ShowPage(page);
         if (tag == "actions") PopulateActions();
         if (tag == "subactions") Page_SubActions.RefreshIfNeeded();
-        if (tag == "guides") Page_Guides.Reload();
-        if (tag == "tray") Page_Tray.Reload();
+        if (tag == "guides") DeferredFill.AfterPaint(Page_Guides, Page_Guides.Reload);
+        if (tag == "tray") DeferredFill.AfterPaint(Page_Tray, Page_Tray.Reload);
         if (ai) Page_Ai.RefreshIfNeeded();
         if (hotkeys && page == "groups") Page_Hotkeys.RefreshIfNeeded();
         if (hotkeys && page == "macro") PopulateMacroHotkeys();

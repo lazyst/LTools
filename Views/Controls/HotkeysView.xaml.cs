@@ -57,8 +57,12 @@ public partial class HotkeysView : UserControl
         Loaded += (_, _) =>
         {
             if (_loaded) return;
-            _loaded = true;
-            Reload();
+            // 首次进来用延迟填充：页面先出来，几十行绑定在下一帧补上（见 DeferredFill）。
+            DeferredFill.AfterPaint(this, () =>
+            {
+                if (_loaded) return;
+                Reload();
+            });
         };
     }
 
@@ -84,6 +88,16 @@ public partial class HotkeysView : UserControl
     public void RefreshIfNeeded()
     {
         if (_loaded && _renderedRevision == HotkeyRegistry.Revision) return;
+        if (!_loaded)
+        {
+            // 首次打开：和 Loaded 共用同一个延迟填充（页面先出来，行在下一帧补上）。
+            DeferredFill.AfterPaint(this, () =>
+            {
+                if (!_loaded) Reload();
+            });
+            return;
+        }
+
         Reload();
     }
 

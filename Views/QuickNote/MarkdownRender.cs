@@ -374,22 +374,44 @@ internal static class MarkdownRender
 
         try
         {
+            // 先读文件头拿原始尺寸（不解像素），再按显示宽度解码：4K 截图塞进 760 的正文里，
+            // 原尺寸解码既慢又占内存，缩放还要逐帧做高质量插值。
+            int sourceWidth = 0, sourceHeight = 0;
+            try
+            {
+                using var probeStream = File.OpenRead(path);
+                BitmapFrame probe = BitmapFrame.Create(probeStream, BitmapCreateOptions.DelayCreation,
+                    BitmapCacheOption.None);
+                sourceWidth = probe.PixelWidth;
+                sourceHeight = probe.PixelHeight;
+            }
+            catch
+            {
+                // 读不出尺寸就按原样解（退回改造前的行为）
+            }
+
+            int decodeWidth = sourceWidth > 0
+                ? Math.Min(sourceWidth, (int)Math.Ceiling(ctx.MaxImageWidth * 2))
+                : 0;
+
             using var stream = File.OpenRead(path);
             var bitmap = new BitmapImage();
             bitmap.BeginInit();
             bitmap.CacheOption = BitmapCacheOption.OnLoad;
+            if (decodeWidth > 0) bitmap.DecodePixelWidth = decodeWidth;
             bitmap.StreamSource = stream;
             bitmap.EndInit();
             bitmap.Freeze();
 
-            double scale = bitmap.PixelWidth > ctx.MaxImageWidth
-                ? ctx.MaxImageWidth / bitmap.PixelWidth
-                : 1;
+            // 显示尺寸按**原始**尺寸算（解码后的 PixelWidth 已经是缩小过的）
+            double naturalWidth = sourceWidth > 0 ? sourceWidth : bitmap.PixelWidth;
+            double naturalHeight = sourceHeight > 0 ? sourceHeight : bitmap.PixelHeight;
+            double scale = naturalWidth > ctx.MaxImageWidth ? ctx.MaxImageWidth / naturalWidth : 1;
             var image = new Image
             {
                 Source = bitmap,
-                Width = bitmap.PixelWidth * scale,
-                Height = bitmap.PixelHeight * scale,
+                Width = naturalWidth * scale,
+                Height = naturalHeight * scale,
                 Stretch = Stretch.Uniform,
             };
             return new InlineUIContainer(image) { BaselineAlignment = BaselineAlignment.Center };

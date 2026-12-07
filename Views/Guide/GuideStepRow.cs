@@ -45,9 +45,25 @@ internal sealed class GuideStepRow : INotifyPropertyChanged
         if (string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
         try
         {
+            // 正文里最宽 760：按 2 倍解码够用。4K 截图原尺寸解码既慢又占内存，
+            // 而且每帧都要在软件渲染下做高质量缩放（见 docs/wpf.md 5.1）。
+            // 先读文件头拿原尺寸：比它大才缩，小图照原尺寸（DecodePixelWidth 会放大）。
+            int decodeWidth = 0;
+            try
+            {
+                BitmapFrame probe = BitmapFrame.Create(new Uri(path, UriKind.Absolute),
+                    BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
+                decodeWidth = Math.Min(probe.PixelWidth, 1024);
+            }
+            catch
+            {
+                // 读不出尺寸就按原样解
+            }
+
             var bitmap = new BitmapImage();
             bitmap.BeginInit();
             bitmap.CacheOption = BitmapCacheOption.OnLoad;   // 读完就放开文件，别一直占着
+            if (decodeWidth > 0) bitmap.DecodePixelWidth = decodeWidth;
             bitmap.UriSource = new Uri(path, UriKind.Absolute);
             bitmap.EndInit();
             bitmap.Freeze();

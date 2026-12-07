@@ -136,6 +136,41 @@
 - 设置页搜索：索引从逻辑树自动抓（`SectionLabel` 当分组；`Grid` 里的 `SectionLabel` 是行标签）；
   Popup 用 `StaysOpen=True` + 手动关闭；点结果走 `PreviewMouseLeftButtonUp` + `ContainerFromElement`。
 
+## 5.1 打开 / 切页：两段式加载
+
+本机是软件渲染（VM 无 GPU）：`Window.Show()` 空窗口约 80ms，一页界面的成本几乎全在**行**上
+（一行 3–4 个按钮 ≈ 5–15ms；`DataGrid` 一页 20 行 ≈ 150ms）。所以「打开慢」= 首帧里塞了铺行的活。
+
+规则：
+
+- **窗口 / 页面先出来，行下一帧补**：`DeferredFill.AfterPaint(owner, fill)`（`Views/Controls`）。
+  构造期、`Loaded`、`IsVisibleChanged`、切页都调它，同一个控件排队期间只铺一遍。
+  页面自己的 `Reload()` 保持同步（测试 / 显式刷新直接用），只有「被打开触发的那次」才延迟。
+- **最常用的两扇窗预热待命**：`SuperPanel.Prewarm` / `ConfigHelper.Prewarm` 在宿主空闲
+  （`ApplicationIdle`，配置读完后）先把窗口建好、跑完首帧再 `Hide()`；待命窗口不算「已打开」，
+  `CapsLock+\` 的开关语义不变。设置窗冷开 300ms → 预热后 20ms 上下。
+- 加了延迟填充的页：共享、热键、托盘菜单、指南库、公共子动作、截图快捷键。新增「一进去就铺几十行」的页照这个来。
+- 列表本身仍按第 5 节：`ListBox` 走全局回收 + 像素滚动；`ItemsControl` 放在 `ScrollViewer` 里不虚拟化，
+  行多了要么换 `ListBox`，要么分页（截图历史 / 贴图管理已经是分页）。
+- **列表里的图按显示宽度解码**（`DecodePixelWidth`）：指南步骤 1024、速记正文 `MaxImageWidth × 2`、
+  参数缩略图 128。4K 截图原尺寸解码既慢又占内存，软件渲染下缩放还要逐帧插值；
+  先读文件头拿原尺寸，比目标大才缩（`DecodePixelWidth` 会放大比它小的图）。
+
+实测（1 万步动作同机，`tests/ParamFormSmoke` 的「窗口性能」一节）：
+
+| 场景 | 之前 | 现在 |
+| --- | --- | --- |
+| 设置窗冷开 | 313ms | 313ms（预热后 22ms） |
+| 切到「热键」页 | 269ms | 30–44ms（行下一帧补，约 300ms） |
+| 切页再入 | 60–130ms | 2–66ms |
+| 局域网共享打开 | 256ms | 124–136ms |
+| 热键页 / 托盘菜单 / 截图快捷键打开 | 391 / 364 / 318ms | 103–145 / 101–120 / 97ms |
+| 面板第一次显示 / 整表重建 | 160 / 55ms | 100–123 / 30–44ms |
+| 设置页切页（12 页） | 23–300ms | 3–120ms |
+
+剩下的下限：表格页（`DataGrid`）整页重建约 150ms（热键页过滤一次）；行内 4 个按钮是主要单价。
+要再压就换 `ListView + GridView` 或把行内按钮改轻量元素，别在每行再挂 `ToolTip` / 触发器。
+
 ## 6. 对话框
 
 - `controls:DialogShell` = 标题栏 36 / `*` 滚动内容 / `Auto` 常驻按钮栏；`Footer` 放按钮栏。

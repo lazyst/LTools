@@ -40,8 +40,9 @@ public partial class GuideLibraryView : UserControl
 
         // 切到这一页才读盘（设置里其它页不该为它付代价）；切回来重新读一遍，
         // 录制是另一个进程写的，页开着时列表可能已经过期。
-        Loaded += (_, _) => { if (IsVisible) Reload(); };
-        IsVisibleChanged += (_, e) => { if (e.NewValue is true) Reload(); };
+        // 行在下一帧补上（页面先出来），重复触发只铺一遍。
+        Loaded += (_, _) => { if (IsVisible) DeferredFill.AfterPaint(this, Reload); };
+        IsVisibleChanged += (_, e) => { if (e.NewValue is true) DeferredFill.AfterPaint(this, Reload); };
     }
 
     /// <summary>重新读一遍 <c>guides/</c>（切到这一页 / 点「刷新」时调）。</summary>

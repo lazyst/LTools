@@ -13,6 +13,7 @@ using LTools.Core;
 using LTools.Core.Share;
 using LTools.Features;
 using LTools.Features.Units.Screen;
+using LTools.Views.Controls;
 
 namespace LTools.Views;
 
@@ -70,7 +71,8 @@ public partial class ShareWindow : Window
         Loaded += (_, _) =>
         {
             ShareServer.Changed += OnServerChanged;
-            Refresh();
+            // 窗口先出来，地址 / 收件人 / 文件列表在下一帧补上（首次打开不卡在建列表上）。
+            DeferredFill.AfterPaint(this, Refresh);
             _timer.Start();
             ComposeBox.Focus();
         };

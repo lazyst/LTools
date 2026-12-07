@@ -8,6 +8,7 @@ using LTools.Config;
 using LTools.Core;
 using LTools.Features;
 using LTools.Features.CapturePro;
+using LTools.Views.Controls;
 
 namespace LTools.Views;
 
@@ -42,8 +43,13 @@ public partial class CaptureShortcutsWindow : Window
         InitializeComponent();
 
         _file = HotkeyRegistry.File.Clone();
-        BuildRows();
-        RefreshState();
+
+        // 窗口先出来，快捷键块在下一帧补上：首次打开不再卡在建几十行 chip 上。
+        Loaded += (_, _) => DeferredFill.AfterPaint(this, () =>
+        {
+            if (_rows.Count == 0) BuildRows();
+            RefreshState();
+        });
     }
 
     /// <summary>打开对话框（改动即时保存，返回值没有意义）。</summary>

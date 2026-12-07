@@ -33,7 +33,8 @@ public partial class SubActionLibraryView : UserControl
         InitializeComponent();
         Loaded += (_, _) =>
         {
-            if (!_loaded) Reload();
+            // 行在下一帧补上（设置页先出来）：公共子动作库要读盘 + 反查引用。
+            if (!_loaded) DeferredFill.AfterPaint(this, Reload);
         };
     }
 

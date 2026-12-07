@@ -36,9 +36,10 @@ public partial class TrayMenuView : UserControl
         EntryList.ItemsSource = _rows;
 
         // 页面是惰性建的：第一次进来就加载；之后切回来重新读（别处 / 导入配置可能改过）。
-        Loaded += (_, _) => { if (IsVisible) Reload(); };
-        IsVisibleChanged += (_, e) => { if (e.NewValue is true) Reload(); };
-        Reload();
+        // 两个入口（Loaded / 重新可见）都走同一个延迟填充：先让页面出来，行在下一帧补上；
+        // 排队期间反复触发只铺一遍（首次打开因此不再卡在两三百毫秒的建行上）。
+        Loaded += (_, _) => { if (IsVisible) DeferredFill.AfterPaint(this, Reload); };
+        IsVisibleChanged += (_, e) => { if (e.NewValue is true) DeferredFill.AfterPaint(this, Reload); };
     }
 
     /// <summary>从 <c>ui.json</c> 重新读菜单并铺列表（切页 / 改完 / 恢复默认后调用）。</summary>
