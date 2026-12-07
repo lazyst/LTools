@@ -131,6 +131,11 @@
 - `ListBox` / `ListView` / 动作编辑器的步骤栏都走全局平滑滚动（`Views/Controls/SmoothScroll.cs`）：
   一格 56px、约 220ms 收尾，连发只累加目标。是否像素滚动要读**列表**上的
   `VirtualizingPanel.ScrollUnit`——它在面板 / 滚动条上是默认的 `Item`（不继承），照面板读会让所有列表都判成逻辑滚动。
+  展开的下拉框列表按像素滚（ComboBox 模板里 `CanContentScroll="False"`）也走它；
+  鼠标停在滚动条上滚的仍是它所在的列表。
+- **滑块 / 滚动条不接滚动动画**：`Slider` 拖 thumb 是直接取值、`ScrollBar` 拖 thumb 是直接定位（跟手握的
+  是滚动内容），加动画只会让 thumb / 值落在指针后面。滑块本来就用滚轮改值，所以滚轮掠过它不滚页面；
+  滚动条只是一块可以滚的表面，滚轮掠过它照常平滑滚列表。
 - 双击语义抽纯判定函数便于自测（`DoubleClickEditRow` / `IsRowIconDoubleClick` / `SnapshotDoubleClickValue` …）。
 - 设置左栏是「主导航 + 二级下拉」：`NavFamilyOf` / `SubPageOf` / `NavTagOf` / `DefaultSubPage` + 四张 `switch` 表；
   子项各有 `GroupName`，切页要清另外几组；父项点击 = 进组 / 展开收起（`PreviewMouseLeftButtonUp`），

@@ -133,6 +133,7 @@ internal static partial class Program
         PaneCollapseSection();
         SmoothScrollSection();
         EditorStepScrollSection();
+        DropdownScrollSection();
         ScrollPerfSection();
         EditorPerfSection();
         WindowsPerfSection();
@@ -2665,6 +2666,78 @@ internal static partial class Program
 
     private static T? FindFirst<T>(DependencyObject root) where T : DependencyObject =>
         FindAll<T>(root).FirstOrDefault();
+
+    /// <summary>
+    /// 下拉框展开后的列表也走平滑滚动：一格滚轮不能整格瞬移，最终落到一格。
+    /// （弹出层是独立的 Popup 视觉树，ComboBox 不在事件路由上，所以要单独验。）
+    /// </summary>
+    private static void DropdownScrollSection()
+    {
+        Type? smooth = typeof(ActionEditorWindow).Assembly.GetType("LTools.Views.Controls.SmoothScroll");
+        Check(smooth != null, "找到全局平滑滚动入口（下拉框）");
+        if (smooth == null) return;
+
+        CallStatic(smooth, "Register");
+        if (!SystemParameters.ClientAreaAnimation)
+        {
+            Check(true, "系统关闭了界面动画：跳过下拉框平滑滚动断言");
+            return;
+        }
+
+        var combo = new ComboBox { Width = 220, MaxDropDownHeight = 240 };
+        for (int i = 0; i < 60; i++) combo.Items.Add("第 " + (i + 1) + " 项");
+        var window = new Window
+        {
+            Content = combo,
+            Width = 320,
+            Height = 200,
+            WindowStyle = WindowStyle.None,
+            ShowInTaskbar = false,
+            ShowActivated = false,
+        };
+        window.Show();
+        window.UpdateLayout();
+
+        combo.IsDropDownOpen = true;
+        PumpFor(window, 250);
+
+        var popup = combo.Template.FindName("PART_Popup", combo) as Popup;
+        var scroller = popup?.Child == null ? null : FindAll<ScrollViewer>(popup.Child).FirstOrDefault();
+        Check(scroller != null, "下拉框弹出层有 ScrollViewer");
+        if (scroller != null && popup?.Child != null)
+        {
+            Check(scroller.ScrollableHeight > 0, "下拉框列表真的能滚");
+            Check(!scroller.CanContentScroll,
+                $"下拉框按像素滚动（CanContentScroll={scroller.CanContentScroll}）");
+
+            // 先滚到中间：上下都有余量，一格滚轮两端都不会被夹住。
+            scroller.ScrollToVerticalOffset(60);
+            scroller.UpdateLayout();
+
+            ComboBoxItem? item = FindAll<ComboBoxItem>(popup.Child).FirstOrDefault();
+            UIElement target = item ?? (UIElement)scroller;
+            var frames = new List<double>();
+            EventHandler sample = (_, _) => frames.Add(scroller.VerticalOffset);
+            CompositionTarget.Rendering += sample;
+            target.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount,
+                -Mouse.MouseWheelDeltaForOneLine) { RoutedEvent = UIElement.PreviewMouseWheelEvent });
+
+            Check(Math.Abs(scroller.VerticalOffset - 60) < 55,
+                $"下拉框滚轮落下时没有整格瞬移（{scroller.VerticalOffset:F1}）");
+            PumpFor(window, 400);
+            CompositionTarget.Rendering -= sample;
+
+            Console.WriteLine($"    下拉框：可滚 {scroller.ScrollableHeight:F0}，" +
+                              $"按帧推进 {frames.Count} 帧（{frames.FirstOrDefault():F0} → {frames.LastOrDefault():F0}）");
+            Check(frames.Count > 5, $"下拉框是按帧推进的（{frames.Count} 帧）");
+            Check(Math.Abs(scroller.VerticalOffset - 116) < 2,
+                $"下拉框平滑滚到一格（{scroller.VerticalOffset:F1}）");
+        }
+
+        combo.IsDropDownOpen = false;
+        PumpFor(window, 80);
+        window.Close();
+    }
 
     private static List<T> FindAll<T>(DependencyObject root) where T : DependencyObject
     {

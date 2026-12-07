@@ -745,7 +745,11 @@
                                     <DropShadowEffect BlurRadius="14" ShadowDepth="2" Direction="270"
                                                       Opacity="0.16" Color="#000000"/>
                                 </Border.Effect>
-                                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                <!-- CanContentScroll=False：按像素滚，才接得上全局平滑滚动
+                                     （默认是条目滚动，一格滚轮直接跳一项，没有过渡）。 -->
+                                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                              HorizontalScrollBarVisibility="Disabled"
+                                              CanContentScroll="False">
                                     <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Contained"/>
                                 </ScrollViewer>
                             </Border>

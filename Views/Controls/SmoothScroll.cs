@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 
@@ -25,8 +24,10 @@ namespace LTools.Views.Controls;
 /// 也不给每一格都造一个动画对象；收尾后立刻摘掉 Rendering 钩子，空闲时零开销。
 /// </para>
 /// <para>
-/// 不接管的：关闭的下拉框（由 <see cref="ComboBoxAssist"/> 转交给页面）、滑块、滚动条、
-/// 日期框，以及 <c>VirtualizingStackPanel.ScrollUnit = Item</c> 的逻辑滚动列表（分数字段对它们没意义）。
+/// 不接管的：关闭的下拉框（由 <see cref="ComboBoxAssist"/> 转交给页面）、滑块、日期框，
+/// 以及 <c>VirtualizingStackPanel.ScrollUnit = Item</c> 的逻辑滚动列表（分数字段对它们没意义）。
+/// 展开的下拉框列表、鼠标停在滚动条上滚的列表都照常平滑（滚动条只是列表的一部分，不自己吃滚轮；
+/// 拖 thumb 仍是一比一，没有动画）。
 /// `ListBox` / `ListView` 的全局样式已经设成像素滚动 + 容器回收 + 一屏预取（见 <c>Themes/Modern.xaml</c>），
 /// 所以长列表每帧只重排已实化的行；自己新写列表时别再改回 <c>Item</c>。
 /// **判断是否像素滚动要读列表（ItemsControl）上的 <c>ScrollUnit</c>**：这个附加属性不继承，
@@ -314,7 +315,8 @@ internal static class SmoothScroll
     {
         while (d != null && !ReferenceEquals(d, viewer))
         {
-            if (d is ComboBox or Slider or ScrollBar or DatePicker) return true;
+            // 滚动条不算：鼠标停在滚动条上滚轮，滚的仍是它所在的列表（走平滑动画）。
+            if (d is ComboBox or Slider or DatePicker) return true;
             d = ParentOf(d);
         }
 
