@@ -67,7 +67,7 @@ public sealed class UiaUnit : IStepUnit
     {
         Key = "ui.uia",
         Name = "控件操作",
-        Category = "界面",
+        Category = "窗口与程序",
         Icon = "window",
         Description = "按名称 / AutomationId 找控件并点击 / 读值 / 设值；找不到按「未找到」标性质；定位条件可用「▾ 来源 → 选控件…」点选",
         Inputs = new[]

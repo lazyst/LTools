@@ -63,7 +63,7 @@ internal static class S3BSuite
     {
         UnitSpec gen = StepRegistry.Default.Get("image.qrcodeGen").Spec;
         gen.Validate();
-        Check.Equal("屏幕", gen.Category, "生成归「屏幕」");
+        Check.Equal("图片", gen.Category, "生成归「图片」");
         foreach (string key in new[] { "text", "size", "margin", "level", "target" })
             Check.True(gen.Inputs.Any(i => i.Key == key), $"生成声明参数 {key}");
         foreach (string key in new[] { "file", "width", "height", "text" })
@@ -113,7 +113,7 @@ internal static class S3BSuite
 
         UnitSpec uia = StepRegistry.Default.Get("ui.uia").Spec;
         uia.Validate();
-        Check.Equal("界面", uia.Category, "控件操作归「界面」");
+        Check.Equal("窗口与程序", uia.Category, "控件操作归「窗口与程序」");
         Check.False(uia.Inputs.Single(i => i.Key == "timeoutMs").Advanced,
             "ui.uia 的 timeoutMs 必须可见");
         Check.Contains(uia.Inputs.Single(i => i.Key == "timeoutMs").Description, "-1",

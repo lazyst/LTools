@@ -26,7 +26,7 @@ public sealed class QrCodeReadUnit : IStepUnit
     {
         Key = "image.qrcodeRead",
         Name = "识别二维码",
-        Category = "屏幕",
+        Category = "图片",
         Icon = "search",
         Kind = UnitKind.pure,
         Description = "读图片里的二维码；找不到 found = false，不报错（本地识别，不联网）",

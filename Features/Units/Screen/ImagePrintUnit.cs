@@ -22,7 +22,7 @@ public sealed class ImagePrintUnit : IStepUnit
     {
         Key = "image.print",
         Name = "打印图片",
-        Category = "屏幕",
+        Category = "图片",
         Icon = "print",
         Description = "把一张或多张图片发给打印机（一张一页，等比缩放；不弹对话框）",
         Inputs = new[]

@@ -12,20 +12,11 @@ namespace LTools.Core.SelfTest;
 /// </summary>
 internal static class CategoryNavSuite
 {
-    /// <summary>
-    /// <c>UnitCategories.Order</c> 的镜像：故意抄一份。官方分类改名 / 新增时这里会红，
-    /// 提醒同步 <c>CategoryNav.GlyphByCategory</c> 的字形，别让它静默退化成兜底图标。
-    /// </summary>
-    private static readonly string[] OfficialCategories =
-    {
-        "键鼠与输入", "流程", "文本与数据", "剪贴板", "文件",
-        "网络", "窗口与程序", "屏幕", "界面", "脚本",
-    };
-
     public static void Register(List<SelfTestCase> cases)
     {
         cases.Add(new("categoryNav", "分类导航条目：全部分类 + 注册表分类，顺序与左栏一致", Entries));
-        cases.Add(new("categoryNav", "分类导航字形：全部有效、互不相同、官方分类不退化", Glyphs));
+        cases.Add(new("categoryNav", "分类导航字形：全部有效、互不相同、每个分类都有专属字形", Glyphs));
+        cases.Add(new("categoryNav", "分类归位：等待剪贴板变化 / 输出日志 / 图片处理", Placements));
         cases.Add(new("categoryNav", "分类显示名与兜底", LabelsAndFallback));
         cases.Add(new("categoryNav", "定位高亮（顶部 / 容差 / 中段 / 滚到底 / 空锚点）", ActiveIndex));
         cases.Add(new("categoryNav", "末尾留白高度", PadHeight));
@@ -77,9 +68,27 @@ internal static class CategoryNavSuite
         }
 
         Check.False(string.IsNullOrEmpty(CategoryNav.Fallback), "兜底字形非空");
-        foreach (string category in OfficialCategories)
+
+        // 直接对着注册表断言，别再抄一份分类名单：抄的那份漏了「浏览器」，35 个单元的图标
+        // 一直静默退化成兜底漏斗，自检却是绿的。新增 / 改名分类必须同步 GlyphByCategory。
+        foreach (string category in CategoryNav.Categories())
             Check.NotEqual(CategoryNav.Fallback, CategoryNav.GlyphOf(category),
-                $"官方分类「{category}」有专属字形（没退化到兜底）");
+                $"分类「{CategoryNav.LabelOf(category)}」有专属字形（没登记会退化成兜底漏斗）");
+    }
+
+    /// <summary>
+    /// 归位：几个看着「该在哪」容易再挪错的单元，钉住现在的归属。
+    /// 「等待剪贴板变化」是剪贴板动作（不是输入动作），「输出日志」是数据（不是流程控制），
+    /// 图片加工从「屏幕」里分出来单列一类。
+    /// </summary>
+    private static void Placements()
+    {
+        StepRegistry registry = StepRegistry.Default;
+        Check.Equal("剪贴板", registry.Get("input.waitClipboard").Spec.Category,
+            "等待剪贴板变化归「剪贴板」");
+        Check.Equal("文本与数据", registry.Get("app.log").Spec.Category, "输出日志归「文本与数据」");
+        Check.Equal("图片", registry.Get("image.transform").Spec.Category, "图片处理归「图片」");
+        Check.Equal("屏幕", registry.Get("screen.findImage").Spec.Category, "找图留在「屏幕」");
     }
 
     private static void LabelsAndFallback()

@@ -33,7 +33,7 @@ public sealed class LogUnit : IStepUnit
     {
         Key = "app.log",
         Name = "输出日志",
-        Category = "流程",
+        Category = "文本与数据",
         Icon = "note",
         Description = "往 logs/action-日期.log 写一行（始终写），同时进运行日志；输出日志文件路径",
         Inputs = new[]

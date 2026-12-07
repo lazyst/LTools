@@ -33,7 +33,7 @@ public sealed class QrCodeGenUnit : IStepUnit
     {
         Key = "image.qrcodeGen",
         Name = "生成二维码",
-        Category = "屏幕",
+        Category = "图片",
         Icon = "image",
         Description = "把文本编成二维码 png；留空目标路径时输出到运行期缓存（下次运行清空）",
         Inputs = new[]

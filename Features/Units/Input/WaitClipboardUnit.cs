@@ -22,7 +22,7 @@ public sealed class WaitClipboardUnit : IStepUnit
     {
         Key = "input.waitClipboard",
         Name = "等待剪贴板变化",
-        Category = "键鼠与输入",
+        Category = "剪贴板",
         Icon = "clipboard",
         Kind = UnitKind.pure,
         Description = "等剪贴板内容变化；超时返回 changed = false，不是失败。" +

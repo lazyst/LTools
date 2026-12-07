@@ -54,8 +54,10 @@ internal static class CategoryNav
         ["剪贴板"]     = IconCatalog.GetGlyph("copy"),
         ["文件"]       = IconCatalog.GetGlyph("folder"),
         ["网络"]       = IconCatalog.GetGlyph("globe"),
+        ["浏览器"]     = IconCatalog.GetGlyph("link"),
         ["窗口与程序"] = IconCatalog.GetGlyph("window"),
-        ["屏幕"]       = IconCatalog.GetGlyph("image"),
+        ["屏幕"]       = IconCatalog.GetGlyph("camera"),
+        ["图片"]       = IconCatalog.GetGlyph("image"),
         ["界面"]       = IconCatalog.GetGlyph("app"),
         ["脚本"]       = IconCatalog.GetGlyph("script"),
     };

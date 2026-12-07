@@ -23,7 +23,7 @@ public sealed class ImageComposeUnit : IStepUnit
     {
         Key = "image.compose",
         Name = "拼图",
-        Category = "屏幕",
+        Category = "图片",
         Icon = "image",
         Description = "把多张图片按纵向 / 横向 / 网格拼成一张；不缩放原图，空白处填背景色",
         Inputs = new[]

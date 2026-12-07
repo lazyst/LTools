@@ -21,7 +21,7 @@ public sealed class ImageCropUnit : IStepUnit
     {
         Key = "image.crop",
         Name = "按比例裁剪",
-        Category = "屏幕",
+        Category = "图片",
         Icon = "crop",
         Description = "按归一化矩形 x,y,w,h（0–1）裁剪图片；配合界面里的 CropBox 用",
         Inputs = new[]

@@ -40,7 +40,7 @@ public sealed class ImageTransformUnit : IStepUnit
     {
         Key = "image.transform",
         Name = "图片处理",
-        Category = "屏幕",
+        Category = "图片",
         Icon = "image",
         Description = "裁剪 / 缩放 / 旋转 / 灰度 / 翻转 / 转格式；留空目标路径时输出到运行期缓存",
         Inputs = new[]
