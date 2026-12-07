@@ -29,31 +29,26 @@ public partial class ActionEditorWindow
 
     private void ReloadRows(Step? select = null, bool refreshIssues = true)
     {
-        // 行首标记（缺必填参数 / 找不到子动作…）随结构变化即时刷新：先落位、后补参数的写法
-        // 才能一眼看到还差什么，不用先点「校验」。
-        if (refreshIssues) RefreshStepIssues();
-
         // 多选：按步骤引用记住选中项，重建列表后恢复（不传 select 时保留当前多选）
         List<Step> keep = select != null
             ? new List<Step> { select }
             : SelectedRows().Select(r => r.Step!).ToList();
 
-        // 先把 ItemsSource 摘掉：否则 _rows 每 Add 一行都会给 ListBox 发一次变更通知，
-        // 几十上百行就是几十上百次重排。摘掉后只重建一次可视树。
-        StepList.ItemsSource = null;
-        try
-        {
-            _rows.Clear();
-            // 行号与引擎 / 轨迹共用 StepLocator：折叠、禁用都不影响号，子步骤顺序只有一套。
-            IReadOnlyDictionary<Step, int> numbers = StepLocator.Numbers(_program.Steps);
-            Walk(_program.Steps, 0, numbers, Array.Empty<Brush>());
-        }
-        finally
-        {
-            StepList.ItemsSource = _rows;
-        }
+        // 行对象很便宜（摘要 / 片段 / chips 都是延迟算），先建一份新表，再和现有行做最小差异。
+        var next = new List<StepRow>(_rows.Count + 8);
+        // 行号与引擎 / 轨迹共用 StepLocator：折叠、禁用都不影响号，子步骤顺序只有一套。
+        IReadOnlyDictionary<Step, int> numbers = StepLocator.Numbers(_program.Steps);
+        Walk(_program.Steps, 0, numbers, Array.Empty<Brush>(), next);
 
-        int total = AllStepsFlat().Count();
+        // 行首标记（缺必填参数 / 找不到子动作…）随结构变化刷新：小动作当场算，
+        // 上万步时排到空闲（整表校验几十毫秒，别压在每次点击 / 保存上）。
+        if (refreshIssues) RefreshIssuesSoon(numbers.Count);
+
+        // 只增删改真正变化的那一段：不重置 ItemsSource，已实化的容器不会被整批扔掉重建。
+        ApplyRowDiff(next);
+
+        int total = numbers.Count;
+        _stepCount = total;
         bool empty = total == 0;
         EmptyHint.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
         StepCountText.Text = empty ? "" : $"{total} 步";
@@ -73,107 +68,241 @@ public partial class ActionEditorWindow
         }
         if (first != null) StepList.ScrollIntoView(first);
 
-        EnsureOutputVariables();
+        UpdateMacroPanel();
+        SyncOutputVariablesSoon(numbers.Count);
+    }
+
+    /// <summary>
+    /// 保存一步后只换这一行（不重建整张表：上万步时省掉一次全表扫描 + 重新实化）。
+    /// 结构没变（子步骤由 <see cref="AdoptChildren"/> 保住），行号也不会变。
+    /// </summary>
+    private void ReplaceStepRow(Step step)
+    {
+        StepRow? row = _rows.FirstOrDefault(r => ReferenceEquals(r.Step, step));
+        if (row == null)
+        {
+            ReloadRows(step);
+            return;
+        }
+
+        int at = _rows.IndexOf(row);
+        int number = int.TryParse(row.Number, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed)
+            ? parsed : 0;
+
+        // 标记先算：新行一进列表就可能被实化并读 IssueMark。
+        RefreshIssuesSoon(_stepCount);
+
+        var fresh = MakeRow(step, row.Owner!, row.Index, row.Depth, number, row.Rails,
+            row.HasChildren, row.IsCollapsed);
+        _rows[at] = fresh;
+
+        StepList.SelectedItems.Clear();
+        StepList.SelectedItems.Add(fresh);
+
+        SyncOutputVariablesSoon(_stepCount);
         UpdateMacroPanel();
     }
 
-    private void Walk(List<Step> list, int depth, IReadOnlyDictionary<Step, int> numbers,
-        IReadOnlyList<Brush> rails)
+    /// <summary>整张表里一共有多少步（标记行不算）；快速追加时靠它给步号。</summary>
+    private int _stepCount;
+
+    /// <summary>
+    /// 往根列表末尾追加一步：只建这一步的行，不重建整张表（连点添加的常态路径）。
+    /// 步号接在最后，后面的行不存在，所以已实化的行都不用刷新。
+    /// </summary>
+    private void AppendRootStep(Step step, int index)
     {
-        for (int i = 0; i < list.Count; i++)
+        var rows = new List<StepRow>(4);
+        int number = _stepCount + 1;
+        var numbers = new Dictionary<Step, int> { [step] = number };
+
+        // 先把标记算好再建行：行一进列表就可能被实化并读 IssueMark，晚了会读到空的旧值。
+        RefreshIssuesSoon(number);
+
+        BuildStepRows(_program.Steps, index, 0, numbers, Array.Empty<Brush>(), rows);
+
+        foreach (StepRow row in rows) _rows.Add(row);
+
+        _stepCount = number;
+        StepCountText.Text = $"{number} 步";
+        EmptyHint.Visibility = Visibility.Collapsed;
+        TemplatePanel.Visibility = Visibility.Collapsed;
+
+        StepList.SelectedItems.Clear();
+        StepList.SelectedItems.Add(rows[0]);
+        StepList.ScrollIntoView(rows[0]);
+
+        SyncOutputVariablesSoon(number);
+        UpdateMacroPanel();
+    }
+
+    /// <summary>
+    /// 把新表最小差异地写进 <see cref="_rows"/>：前后相同的两段直接复用，
+    /// 只对中间变化段做 Insert / Remove（行号与下标就地同步）。
+    /// </summary>
+    private void ApplyRowDiff(List<StepRow> next)
+    {
+        if (StepList.ItemsSource == null)
         {
-            Step step = list[i];
+            // 第一次挂源：先填后挂，避免 1 万次集合通知各触发一次重排。
+            _rows.Clear();
+            foreach (StepRow row in next) _rows.Add(row);
+            StepList.ItemsSource = _rows;
+            return;
+        }
 
-            BodyKind body = SpecOf(step)?.Body ?? BodyKind.none;
-            bool hasChildren = body != BodyKind.none
-                && (step.Body.Count + step.Then.Count + step.Else.Count + step.Elif.Count
-                    + step.Branches.Count > 0 || body == BodyKind.branches);
-            bool collapsed = hasChildren && _collapsed.Contains(step);
+        int oldCount = _rows.Count;
+        int p = 0;
+        int max = Math.Min(oldCount, next.Count);
+        while (p < max && SameRow(_rows[p], next[p])) p++;
 
-            FlowKind kind = FlowPalette.KindOf(step.Unit);
-            Brush ownRail = FlowPalette.RailBrush(kind);
+        int oldEnd = oldCount;
+        int newEnd = next.Count;
+        while (oldEnd > p && newEnd > p && SameRow(_rows[oldEnd - 1], next[newEnd - 1]))
+        {
+            oldEnd--;
+            newEnd--;
+        }
 
-            _rows.Add(MakeRow(step, list, i, depth,
-                numbers.TryGetValue(step, out int number) ? number : 0,
-                rails, hasChildren, collapsed));
+        // 大改（撤销 / 换目标）：整表换掉比逐条通知便宜。
+        if (oldEnd - p + (newEnd - p) > 300)
+        {
+            StepList.ItemsSource = null;
+            _rows.Clear();
+            foreach (StepRow row in next) _rows.Add(row);
+            StepList.ItemsSource = _rows;
+            return;
+        }
 
-            if (body == BodyKind.none) continue;
+        for (int i = oldEnd - 1; i >= p; i--) _rows.RemoveAt(i);
+        for (int i = p; i < newEnd; i++) _rows.Insert(i, next[i]);
 
-            // 折叠的块不占行，但步号由定位器算好，后面的号不会因为折叠而变化。
-            if (collapsed) continue;
+        for (int i = 0; i < p; i++) SyncRow(_rows[i], next[i]);
+        for (int i = newEnd; i < _rows.Count; i++) SyncRow(_rows[i], next[i]);
+    }
 
-            var childRails = new List<Brush>(rails) { ownRail };
+    /// <summary>两行是不是「同一条」（行号 / 下标会变，不算差异）。</summary>
+    private static bool SameRow(StepRow a, StepRow b) =>
+        ReferenceEquals(a.Step, b.Step)
+        && ReferenceEquals(a.Owner, b.Owner)
+        && a.Depth == b.Depth
+        && a.IsMarker == b.IsMarker
+        && a.IsPlaceholder == b.IsPlaceholder
+        && ReferenceEquals(a.Branch, b.Branch)
+        && ReferenceEquals(a.Parallel, b.Parallel)
+        && a.IsCollapsed == b.IsCollapsed
+        && a.HasChildren == b.HasChildren
+        && string.Equals(a.MarkerText, b.MarkerText, StringComparison.Ordinal);
 
-            if (body == BodyKind.thenElse)
+    /// <summary>复用的行：同步可变字段；内容缓存作废（就地改过的步骤也能刷新）。</summary>
+    private static void SyncRow(StepRow live, StepRow fresh)
+    {
+        live.Index = fresh.Index;
+        live.Number = fresh.Number;
+        live.InvalidateContent();
+    }
+
+    private void Walk(List<Step> list, int depth, IReadOnlyDictionary<Step, int> numbers,
+        IReadOnlyList<Brush> rails, List<StepRow> into)
+    {
+        for (int i = 0; i < list.Count; i++) BuildStepRows(list, i, depth, numbers, rails, into);
+    }
+
+    /// <summary>给 <paramref name="list"/> 的第 <paramref name="i"/> 步建行（块还会带空占位 / 结束标记）。</summary>
+    private void BuildStepRows(List<Step> list, int i, int depth,
+        IReadOnlyDictionary<Step, int> numbers, IReadOnlyList<Brush> rails, List<StepRow> into)
+    {
+        Step step = list[i];
+
+        BodyKind body = SpecOf(step)?.Body ?? BodyKind.none;
+        bool hasChildren = body != BodyKind.none
+            && (step.Body.Count + step.Then.Count + step.Else.Count + step.Elif.Count
+                + step.Branches.Count > 0 || body == BodyKind.branches);
+        bool collapsed = hasChildren && _collapsed.Contains(step);
+
+        FlowKind kind = FlowPalette.KindOf(step.Unit);
+        Brush ownRail = FlowPalette.RailBrush(kind);
+
+        into.Add(MakeRow(step, list, i, depth,
+            numbers.TryGetValue(step, out int number) ? number : 0,
+            rails, hasChildren, collapsed));
+
+        if (body == BodyKind.none) return;
+
+        // 折叠的块不占行，但步号由定位器算好，后面的号不会因为折叠而变化。
+        if (collapsed) return;
+
+        var childRails = new List<Brush>(rails) { ownRail };
+
+        if (body == BodyKind.thenElse)
+        {
+            AddBranch(step.Then, depth + 1, "真分支为空 · 选中这一行后从左侧添加",
+                numbers, childRails, into);
+            for (int b = 0; b < step.Elif.Count; b++)
             {
-                AddBranch(step.Then, depth + 1, "真分支为空 · 选中这一行后从左侧添加",
-                    numbers, childRails);
-                for (int b = 0; b < step.Elif.Count; b++)
-                {
-                    Branch branch = step.Elif[b];
-                    string condition = branch.When.IsEmpty
-                        ? "" : StepSummary.ConditionText(branch.When);
-                    string marker = condition.Length == 0
-                        ? $"否则如果 {b + 1}（未设置条件）" : $"否则如果 {condition}";
-                    _rows.Add(MarkerRow(marker, depth, branch.Steps, 0, branch, step,
-                        rails: rails, connected: true, connectorBrush: ownRail,
-                        segments: StepSummary.ElseSegments(
-                            condition.Length == 0 ? $"否则如果 {b + 1}" : "否则如果", branch.When)));
-                    AddBranch(branch.Steps, depth + 1, "这一支为空 · 选中这一行后从左侧添加",
-                        numbers, childRails);
-                }
-                _rows.Add(MarkerRow("否则", depth, step.Else, 0,
+                Branch branch = step.Elif[b];
+                string condition = branch.When.IsEmpty
+                    ? "" : StepSummary.ConditionText(branch.When);
+                string marker = condition.Length == 0
+                    ? $"否则如果 {b + 1}（未设置条件）" : $"否则如果 {condition}";
+                into.Add(MarkerRow(marker, depth, branch.Steps, 0, branch, step,
                     rails: rails, connected: true, connectorBrush: ownRail,
-                    segments: StepSummary.ClosingSegments("否则", strong: true)));
-                AddBranch(step.Else, depth + 1, "假分支为空 · 选中这一行后从左侧添加",
-                    numbers, childRails);
-                _rows.Add(MarkerRow("结束如果", depth, list, i + 1,
-                    rails: rails, connected: true, closing: true, connectorBrush: ownRail,
-                    segments: StepSummary.ClosingSegments("结束如果")));
+                    segments: StepSummary.ElseSegments(
+                        condition.Length == 0 ? $"否则如果 {b + 1}" : "否则如果", branch.When)));
+                AddBranch(branch.Steps, depth + 1, "这一支为空 · 选中这一行后从左侧添加",
+                    numbers, childRails, into);
             }
-            else if (body == BodyKind.body)
+            into.Add(MarkerRow("否则", depth, step.Else, 0,
+                rails: rails, connected: true, connectorBrush: ownRail,
+                segments: StepSummary.ClosingSegments("否则", strong: true)));
+            AddBranch(step.Else, depth + 1, "假分支为空 · 选中这一行后从左侧添加",
+                numbers, childRails, into);
+            into.Add(MarkerRow("结束如果", depth, list, i + 1,
+                rails: rails, connected: true, closing: true, connectorBrush: ownRail,
+                segments: StepSummary.ClosingSegments("结束如果")));
+        }
+        else if (body == BodyKind.body)
+        {
+            AddBranch(step.Body, depth + 1, "循环体为空 · 选中这一行后从左侧添加",
+                numbers, childRails, into);
+            into.Add(MarkerRow("结束循环", depth, list, i + 1,
+                rails: rails, connected: true, closing: true, connectorBrush: ownRail,
+                segments: StepSummary.ClosingSegments("结束循环")));
+        }
+        else if (body == BodyKind.branches)
+        {
+            if (step.Branches.Count == 0)
             {
-                AddBranch(step.Body, depth + 1, "循环体为空 · 选中这一行后从左侧添加",
-                    numbers, childRails);
-                _rows.Add(MarkerRow("结束循环", depth, list, i + 1,
-                    rails: rails, connected: true, closing: true, connectorBrush: ownRail,
-                    segments: StepSummary.ClosingSegments("结束循环")));
+                // 没有分支时这一行只是提示；选中后从工具箱加步骤，落在并行步骤之后（不落到动作末尾）。
+                into.Add(MarkerRow("还没有分支 · 用行内「＋」或右键加一支", depth + 1,
+                    list, i + 1, parallelOwner: step, rails: childRails,
+                    segments: StepSummary.PlaceholderSegments("还没有分支 · 用行内「＋」或右键加一支")));
             }
-            else if (body == BodyKind.branches)
+            else
             {
-                if (step.Branches.Count == 0)
+                for (int b = 0; b < step.Branches.Count; b++)
                 {
-                    // 没有分支时这一行只是提示；选中后从工具箱加步骤，落在并行步骤之后（不落到动作末尾）。
-                    _rows.Add(MarkerRow("还没有分支 · 用行内「＋」或右键加一支", depth + 1,
-                        list, i + 1, parallelOwner: step, rails: childRails,
-                        segments: StepSummary.PlaceholderSegments("还没有分支 · 用行内「＋」或右键加一支")));
+                    ParallelBranch branch = step.Branches[b];
+                    string name = (branch.Name ?? "").Trim();
+                    string title = name.Length == 0 ? $"分支 {b + 1}（未命名）" : $"分支「{name}」";
+                    if (branch.Out.Count > 0)
+                        title += " · 输出 " + string.Join("、", branch.Out.Values.Where(v => !string.IsNullOrWhiteSpace(v)));
+                    into.Add(MarkerRow(title, depth, branch.Steps, 0,
+                        parallel: branch, parallelOwner: step,
+                        rails: rails, connected: true, connectorBrush: ownRail,
+                        segments: StepSummary.BranchSegments(name, b + 1, branch.Out.Values)));
+                    AddBranch(branch.Steps, depth + 1, "这一支为空 · 选中这一行后从左侧添加",
+                        numbers, childRails, into);
                 }
-                else
-                {
-                    for (int b = 0; b < step.Branches.Count; b++)
-                    {
-                        ParallelBranch branch = step.Branches[b];
-                        string name = (branch.Name ?? "").Trim();
-                        string title = name.Length == 0 ? $"分支 {b + 1}（未命名）" : $"分支「{name}」";
-                        if (branch.Out.Count > 0)
-                            title += " · 输出 " + string.Join("、", branch.Out.Values.Where(v => !string.IsNullOrWhiteSpace(v)));
-                        _rows.Add(MarkerRow(title, depth, branch.Steps, 0,
-                            parallel: branch, parallelOwner: step,
-                            rails: rails, connected: true, connectorBrush: ownRail,
-                            segments: StepSummary.BranchSegments(name, b + 1, branch.Out.Values)));
-                        AddBranch(branch.Steps, depth + 1, "这一支为空 · 选中这一行后从左侧添加",
-                            numbers, childRails);
-                    }
-                }
-                _rows.Add(MarkerRow("结束并行", depth, list, i + 1,
-                    rails: rails, connected: true, closing: true, connectorBrush: ownRail,
-                    segments: StepSummary.ClosingSegments("结束并行")));
             }
+            into.Add(MarkerRow("结束并行", depth, list, i + 1,
+                rails: rails, connected: true, closing: true, connectorBrush: ownRail,
+                segments: StepSummary.ClosingSegments("结束并行")));
         }
     }
 
     /// <summary>一个块里一共有多少个子步骤（折叠摘要「已折叠 N 步」用；步号由定位器算）。</summary>
-    private static int DescendantCount(Step step) =>
+    internal static int DescendantCount(Step step) =>
         step.Then.Sum(s => 1 + DescendantCount(s))
         + step.Else.Sum(s => 1 + DescendantCount(s))
         + step.Elif.Sum(b => b.Steps.Sum(s => 1 + DescendantCount(s)))
@@ -181,13 +310,13 @@ public partial class ActionEditorWindow
         + step.Branches.Sum(b => b.Steps.Sum(s => 1 + DescendantCount(s)));
 
     private void AddBranch(List<Step> branch, int depth, string emptyHint,
-        IReadOnlyDictionary<Step, int> numbers, IReadOnlyList<Brush> rails)
+        IReadOnlyDictionary<Step, int> numbers, IReadOnlyList<Brush> rails, List<StepRow> into)
     {
         if (branch.Count == 0)
-            _rows.Add(MarkerRow(emptyHint, depth, branch, 0, rails: rails,
+            into.Add(MarkerRow(emptyHint, depth, branch, 0, rails: rails,
                 segments: StepSummary.PlaceholderSegments(emptyHint), placeholder: true));
         else
-            Walk(branch, depth, numbers, rails);
+            Walk(branch, depth, numbers, rails, into);
     }
 
     private StepRow MakeRow(Step step, List<Step> owner, int index, int depth, int number,
@@ -200,33 +329,7 @@ public partial class ActionEditorWindow
         FlowKind flow = FlowPalette.KindOf(step.Unit);
         bool isControl = flow == FlowKind.control && !isBlock;
 
-        // 「调用子动作」行给一个 ↗：跳到被调用的子动作继续看 / 改。
-        SubActionMatch jump = SubActionLookup.Resolve(step, _actionProgram);
-        bool canJump = jump.CanJump && _actionProgram != null;
-        string jumpName = jump.Def != null && !string.IsNullOrWhiteSpace(jump.Def.Name)
-            ? jump.Def.Name!
-            : jump.Id;
-
-        string summary = StepSummary.Describe(step, _program);
-        if (collapsed)
-        {
-            string folded = $"已折叠 {DescendantCount(step)} 步";
-            summary = summary.Length == 0 ? folded : $"{summary} · {folded}";
-        }
-
-        var (mark, markBrush, markTip) = IssueMarkFor(step, includeDescendants: collapsed);
-        string output = StepSummary.OutputText(step);
-
-        List<StepSegment> segments = StepSummary.Segments(step, _program);
-        if (collapsed)
-            segments.Add(new($"  · 已折叠 {DescendantCount(step)} 步", StepTone.Muted));
-
-        string tip = title;
-        if (summary.Length > 0) tip += "\n" + summary;
-        if (output.Length > 0) tip += "\n输出 → " + output;
-        string note = step.Note?.Trim() ?? "";
-        if (note.Length > 0) tip += "\n备注：" + note;
-
+        // 摘要 / 片段 / chips / 问题标记都是延迟算的（虚拟化列表只会读实化行）。
         return new StepRow
         {
             Step = step,
@@ -235,27 +338,20 @@ public partial class ActionEditorWindow
             Depth = depth,
             Number = number > 0 ? number.ToString(CultureInfo.InvariantCulture) : "",
             Title = title,
-            Summary = summary,
-            Segments = segments,
             IsBlock = isBlock,
             IsComment = isComment,
             IsFlowControl = isControl,
-            CanJumpSubAction = canJump,
-            SubActionJumpTip = canJump ? $"打开子动作「{jumpName}」" : "",
             FlowKind = flow,
             FlowBrush = FlowPalette.KeywordBrush(flow),
             RowTintBrush = isBlock ? FlowPalette.TintBrush(flow) : Brushes.Transparent,
             Rails = rails,
-            RowTip = tip,
-            Output = output,
-            Chips = StepRowChips.Describe(step),
             HasChildren = hasChildren,
             IsCollapsed = collapsed,
             CanAddElif = spec?.Body == BodyKind.thenElse,
             CanAddParallel = spec?.Body == BodyKind.branches,
-            IssueMark = mark,
-            IssueBrush = markBrush,
-            IssueTip = markTip,
+            Host = this,
+            Program = _program,
+            ActionProgram = _actionProgram,
         };
     }
 
@@ -430,21 +526,34 @@ public partial class ActionEditorWindow
     {
         Step step = StepDefaults.Build(unitKey);
 
-        PushUndo($"添加「{StepSummary.Title(unitKey)}」");
+        // 快速连点工具箱时，一串添加合成一次撤销（每次都克隆整份动作，几万步时就是几百毫秒）。
+        PushUndoBurst("add-step", $"添加「{StepSummary.Title(unitKey)}」");
         int at = Math.Clamp(index, 0, list.Count);
+        bool appendedAtRootEnd = ReferenceEquals(list, _program.Steps) && at == list.Count;
         list.Insert(at, step);
 
         // 落进折叠的块时把祖先展开：否则步骤进去了却看不见，抽屉还开着。
-        foreach (var entry in AllSteps())
+        // （没有任何折叠块时不用走完整棵树——上万步时 AllSteps() 会给每步造一份祖先链。）
+        if (_collapsed.Count > 0)
         {
-            if (!ReferenceEquals(entry.Step, step)) continue;
-            foreach (Step ancestor in entry.Ancestors) _collapsed.Remove(ancestor);
-            break;
+            foreach (var entry in AllSteps())
+            {
+                if (!ReferenceEquals(entry.Step, step)) continue;
+                foreach (Step ancestor in entry.Ancestors) _collapsed.Remove(ancestor);
+                break;
+            }
         }
 
         NoteUnitUsed(unitKey);
-        ReloadRows(step);
-        if (openDrawer) EditStepInDrawer(step, list, at);
+
+        // 连点添加的常态：往根列表末尾追加。只给这一步建行（含块的空占位 / 结束标记），
+        // 不重扫一万步；行号也不变，已实化的行一个都不用碰。
+        if (appendedAtRootEnd && StepList.ItemsSource == _rows)
+            AppendRootStep(step, at);
+        else
+            ReloadRows(step);
+
+        if (openDrawer) OpenDrawerSoon(step, list, at);
     }
 
     private void EditStep_Click(object sender, RoutedEventArgs e) => EditSelected(RowOf(sender));

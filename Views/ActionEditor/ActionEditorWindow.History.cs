@@ -65,6 +65,28 @@ public partial class ActionEditorWindow
         _undo.Add(CaptureState(label));
         if (_undo.Count > UndoLimit) _undo.RemoveAt(0);
         _redo.Clear();
+        _undoBurstKey = null;
+    }
+
+    private string? _undoBurstKey;
+    private DateTime _undoBurstAt;
+
+    /// <summary>同一串操作（快速连点添加）合并成一次撤销，不再每次点都克隆整份动作。</summary>
+    private const int UndoBurstMs = 600;
+
+    /// <summary>把 <paramref name="key"/> 相同、间隔很近的连续改动并进上一笔撤销。</summary>
+    private void PushUndoBurst(string key, string label)
+    {
+        DateTime now = DateTime.UtcNow;
+        if (_undoBurstKey == key && (now - _undoBurstAt).TotalMilliseconds < UndoBurstMs)
+        {
+            _undoBurstAt = now;
+            return;
+        }
+
+        PushUndo(label);
+        _undoBurstKey = key;
+        _undoBurstAt = now;
     }
 
     /// <summary>当前内容的一份撤销快照。</summary>

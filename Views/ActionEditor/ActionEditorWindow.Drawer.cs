@@ -4,6 +4,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Threading;
 using LTools.Config;
 using LTools.Core;
 using LTools.Core.Actions;
@@ -181,8 +182,57 @@ public partial class ActionEditorWindow
         OpenRootEdit(step, owner, index, continueAdding: true);
     }
 
+    private DispatcherTimer? _drawerTimer;
+    private Step? _drawerPendingStep;
+    private List<Step>? _drawerPendingOwner;
+    private int _drawerPendingIndex;
+
+    /// <summary>
+    /// 从工具箱添加后开抽屉：**推迟 90ms**。连点添加时只开最后一步的表单，
+    /// 每次点击都先落位（立即爽快），不再每点一次造一张表单。
+    /// </summary>
+    private void OpenDrawerSoon(Step step, List<Step> owner, int index)
+    {
+        _drawerPendingStep = step;
+        _drawerPendingOwner = owner;
+        _drawerPendingIndex = index;
+
+        if (_drawerTimer == null)
+        {
+            _drawerTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(90) };
+            _drawerTimer.Tick += (_, _) =>
+            {
+                _drawerTimer.Stop();
+                FlushPendingDrawer();
+            };
+        }
+
+        _drawerTimer.Stop();
+        _drawerTimer.Start();
+    }
+
+    private void FlushPendingDrawer()
+    {
+        _drawerTimer?.Stop();
+        Step? step = _drawerPendingStep;
+        List<Step>? owner = _drawerPendingOwner;
+        int index = _drawerPendingIndex;
+        _drawerPendingStep = null;
+        _drawerPendingOwner = null;
+        if (step == null || owner == null || !IsLoaded) return;
+
+        // 这 90ms 里可能又被拖动 / 撤销过：按引用找回当前位置再开。
+        if (!TryLocateStep(owner, step, out List<Step> liveOwner, out int liveIndex)) return;
+        EditStepInDrawer(step, liveOwner, liveIndex);
+    }
+
     private void OpenRootEdit(Step step, List<Step> owner, int index, bool continueAdding = false)
     {
+        // 有明确的编辑目标了：取消还没打开的那次「连点后补表单」。
+        _drawerTimer?.Stop();
+        _drawerPendingStep = null;
+        _drawerPendingOwner = null;
+
         var form = CreateStepForm(step);
         form.UseDrawerMode();
 
@@ -246,6 +296,11 @@ public partial class ActionEditorWindow
     /// <summary>收起抽屉：右栏回到「变量」与原来的宽度。</summary>
     private void CloseDrawer()
     {
+        // 连点添加后还没打开的那张表单也一起取消。
+        _drawerTimer?.Stop();
+        _drawerPendingStep = null;
+        _drawerPendingOwner = null;
+
         _frame = null;
         DrawerHost.Content = null;
         ParamsPage.Visibility = Visibility.Collapsed;
@@ -299,7 +354,7 @@ public partial class ActionEditorWindow
             frame.Owner = owner;
             frame.Index = index;
             frame.Original = result;
-            ReloadRows(result);
+            ReplaceStepRow(result);
 
             // 「保存并继续添加」：这一步已经落位，接着在它后面再放一个同单元的空步骤，
             // 参数继续在抽屉里填；关掉抽屉这些步骤都还在。

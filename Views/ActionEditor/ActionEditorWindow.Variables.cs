@@ -54,6 +54,9 @@ public partial class ActionEditorWindow
     /// </summary>
     private int _variableRowsBuilding;
 
+    /// <summary>补输出变量 / 刷新行首标记的闲置计时器（上万步时把整表扫描挪开）。</summary>
+    private System.Windows.Threading.DispatcherTimer? _variablesTimer;
+
     private void BuildVariableRows()
     {
         _variableRowsBuilding++;
@@ -708,6 +711,35 @@ public partial class ActionEditorWindow
             if (!escaped) yield return text[(start + 2)..end];
             i = end + 1;
         }
+    }
+
+    /// <summary>
+    /// 补输出变量推到空闲（上万步时要遍历所有步骤）：小动作照旧当场补，行为不变。
+    /// </summary>
+    private void SyncOutputVariablesSoon(int totalSteps)
+    {
+        if (totalSteps <= 2000)
+        {
+            _variablesTimer?.Stop();
+            EnsureOutputVariables();
+            return;
+        }
+
+        if (_variablesTimer == null)
+        {
+            _variablesTimer = new System.Windows.Threading.DispatcherTimer
+            {
+                Interval = TimeSpan.FromMilliseconds(200),
+            };
+            _variablesTimer.Tick += (_, _) =>
+            {
+                _variablesTimer.Stop();
+                EnsureOutputVariables();
+            };
+        }
+
+        _variablesTimer.Stop();
+        _variablesTimer.Start();
     }
 
     /// <summary>

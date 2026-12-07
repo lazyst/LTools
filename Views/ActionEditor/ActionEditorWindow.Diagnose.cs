@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using LTools.Core.Actions;
 
 namespace LTools.Views;
@@ -102,6 +103,39 @@ public partial class ActionEditorWindow
     /// </summary>
     private void RefreshStepIssues() => FillStepIssues(ValidateCurrent());
 
+    /// <summary>超过这么多步就把整表校验推迟到空闲（一次几十毫秒，别压在每次点击 / 保存上）。</summary>
+    private const int ImmediateIssueLimit = 2000;
+
+    private DispatcherTimer? _issuesTimer;
+
+    /// <summary>
+    /// 刷新行首标记：小动作当场算（行为不变）；上万步时排到 160ms 后算一次，
+    /// 算完只给问题变了的行发通知（行对象带变更通知，不重建列表）。
+    /// </summary>
+    private void RefreshIssuesSoon(int totalSteps)
+    {
+        if (totalSteps <= ImmediateIssueLimit)
+        {
+            _issuesTimer?.Stop();
+            RefreshStepIssues();
+            return;
+        }
+
+        if (_issuesTimer == null)
+        {
+            _issuesTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(160) };
+            _issuesTimer.Tick += (_, _) =>
+            {
+                _issuesTimer.Stop();
+                RefreshStepIssues();
+                foreach (StepRow row in _rows) row.RefreshIssueMark();
+            };
+        }
+
+        _issuesTimer.Stop();
+        _issuesTimer.Start();
+    }
+
     /// <summary>校验结果 → 步骤级问题（<see cref="_issueByStep"/>），并返回诊断清单的行。</summary>
     private List<DiagnosticRow> FillStepIssues(ActionValidationResult result)
     {
@@ -189,6 +223,10 @@ public partial class ActionEditorWindow
     }
 
     /// <summary>装配 <see cref="StepRow"/> 上的校验标记（折叠块把子步骤的问题一起算上）。</summary>
+    /// <summary>行首标记：这一步（以及折叠时它的后代）的问题。行对象按需调用，别在重建时逐行算。</summary>
+    internal (string Mark, Brush Brush, string Tip) IssueMarkForRow(Step step, bool includeDescendants) =>
+        IssueMarkFor(step, includeDescendants);
+
     private (string Mark, Brush Brush, string Tip) IssueMarkFor(Step step, bool includeDescendants)
     {
         var issues = new List<ActionIssue>();

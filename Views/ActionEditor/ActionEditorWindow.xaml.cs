@@ -365,14 +365,85 @@ public partial class ActionEditorWindow : Window
 }
 
 /// <summary>步骤列表的一行：真实步骤 / 标记行 / 空分支占位行。</summary>
-public sealed class StepRow
+/// <remarks>
+/// 行对象建得**很便宜**：摘要、片段、chips、问题标记这些要格式化文本的东西都是第一次读才计算并缓存
+/// （虚拟化列表只会读已实化的那几十行）。几千上万步时重建整张表也不会卡。
+/// <see cref="Number"/> / <see cref="Index"/> / 问题标记可变并带通知：插入一步后只改这几个字段，
+/// 不用重建整张表、也不会把已实化的容器扔掉重来。
+/// </remarks>
+public sealed class StepRow : INotifyPropertyChanged
 {
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    private static readonly PropertyChangedEventArgs SummaryArgs = new(nameof(Summary));
+    private static readonly PropertyChangedEventArgs SegmentsArgs = new(nameof(Segments));
+    private static readonly PropertyChangedEventArgs RowTipArgs = new(nameof(RowTip));
+    private static readonly PropertyChangedEventArgs OutputArgs = new(nameof(Output));
+    private static readonly PropertyChangedEventArgs ChipsArgs = new(nameof(Chips));
+    private static readonly PropertyChangedEventArgs ChipsVisibilityArgs = new(nameof(ChipsVisibility));
+    private static readonly PropertyChangedEventArgs OutputVisibilityArgs = new(nameof(OutputVisibility));
+    private static readonly PropertyChangedEventArgs NumberArgs = new(nameof(Number));
+    private static readonly PropertyChangedEventArgs IndexArgs = new(nameof(Index));
+    private static readonly PropertyChangedEventArgs IssueMarkArgs = new(nameof(IssueMark));
+    private static readonly PropertyChangedEventArgs IssueBrushArgs = new(nameof(IssueBrush));
+    private static readonly PropertyChangedEventArgs IssueTipArgs = new(nameof(IssueTip));
+    private static readonly PropertyChangedEventArgs IssueVisibilityArgs = new(nameof(IssueVisibility));
+
+    /// <summary>复用的行内容作废（步骤被就地改过 / 变量改名）：清缓存并通知已实化的行重读。</summary>
+    internal void InvalidateContent()
+    {
+        _summary = null;
+        _segments = null;
+        _rowTip = null;
+        _output = null;
+        _chips = null;
+        _jump = null;
+        _issueLoaded = false;
+        _issueMark = "";
+        _issueBrush = Brushes.Transparent;
+        _issueTip = "";
+
+        PropertyChangedEventHandler? handler = PropertyChanged;
+        if (handler == null) return;
+
+        handler(this, SummaryArgs);
+        handler(this, SegmentsArgs);
+        handler(this, RowTipArgs);
+        handler(this, OutputArgs);
+        handler(this, ChipsArgs);
+        handler(this, ChipsVisibilityArgs);
+        handler(this, OutputVisibilityArgs);
+        handler(this, IssueMarkArgs);
+        handler(this, IssueBrushArgs);
+        handler(this, IssueTipArgs);
+        handler(this, IssueVisibilityArgs);
+    }
+
+    /// <summary>延迟算显示内容的上下文（标记行没有步骤，为 null）。</summary>
+    internal ActionEditorWindow? Host { get; init; }
+
+    internal ActionProgram? Program { get; init; }
+
+    internal ActionProgram? ActionProgram { get; init; }
+
     public Step? Step { get; init; }
 
     /// <summary>该步骤所在的列表（新增 / 删除 / 移动都作用在这里）。</summary>
     public List<Step>? Owner { get; init; }
 
-    public int Index { get; init; }
+    private int _index;
+
+    /// <summary>在这一列表里的位置；插入 / 拖动后会就地更新（不重建行）。</summary>
+    public int Index
+    {
+        get => _index;
+        internal set
+        {
+            if (_index == value) return;
+            _index = value;
+            PropertyChanged?.Invoke(this, IndexArgs);
+        }
+    }
 
     public int Depth { get; init; }
 
@@ -420,14 +491,53 @@ public sealed class StepRow
 
     public string MarkerText { get; init; } = "";
 
-    public string Number { get; init; } = "";
+    private string _number = "";
+
+    /// <summary>执行顺序里的步号；插入 / 删除后只改这个字段（带通知，已实化的行跟着刷新）。</summary>
+    public string Number
+    {
+        get => _number;
+        internal set
+        {
+            if (string.Equals(_number, value, StringComparison.Ordinal)) return;
+            _number = value;
+            PropertyChanged?.Invoke(this, NumberArgs);
+        }
+    }
 
     public string Title { get; init; } = "";
 
-    public string Summary { get; init; } = "";
+    private string? _summary;
+
+    /// <summary>一行摘要（动作单元名 + 参数）；第一次读时才算。</summary>
+    public string Summary => _summary ??= BuildSummary();
+
+    private string BuildSummary()
+    {
+        if (Step == null) return "";
+        string summary = StepSummary.Describe(Step, Program);
+        if (!IsCollapsed) return summary;
+
+        string folded = $"已折叠 {ActionEditorWindow.DescendantCount(Step)} 步";
+        return summary.Length == 0 ? folded : $"{summary} · {folded}";
+    }
+
+    private IReadOnlyList<StepSegment>? _segments;
 
     /// <summary>按语气拆开的行内容（名称 / 参数 / 字符串 / 数字 / 变量…）；注释行只有正文。</summary>
-    public IReadOnlyList<StepSegment> Segments { get; init; } = Array.Empty<StepSegment>();
+    public IReadOnlyList<StepSegment> Segments
+    {
+        get
+        {
+            if (_segments != null) return _segments;
+            if (Step == null) return _segments = Array.Empty<StepSegment>();
+
+            List<StepSegment> segments = StepSummary.Segments(Step, Program);
+            if (IsCollapsed)
+                segments.Add(new($"  · 已折叠 {ActionEditorWindow.DescendantCount(Step)} 步", StepTone.Muted));
+            return _segments = segments;
+        }
+    }
 
     /// <summary>标记行的内容（否则 / 否则如果 / 结束如果…）；连接符由行模板单独画。</summary>
     public IReadOnlyList<StepSegment> MarkerSegments { get; init; } = Array.Empty<StepSegment>();
@@ -441,10 +551,28 @@ public sealed class StepRow
     /// <summary>流程控制的一行步骤（跳出循环 / 继续下一次 / 停止 / 结束子动作）：行首 ↳。</summary>
     public bool IsFlowControl { get; init; }
 
-    /// <summary>「调用子动作」能跳到被调用子动作的编辑页（动作内或公共库都算）。</summary>
-    public bool CanJumpSubAction { get; init; }
+    private (bool CanJump, string Tip)? _jump;
 
-    public string SubActionJumpTip { get; init; } = "";
+    private (bool CanJump, string Tip) JumpInfo()
+    {
+        if (_jump != null) return _jump.Value;
+        if (Step == null)
+        {
+            _jump = (false, "");
+            return _jump.Value;
+        }
+
+        SubActionMatch match = SubActionLookup.Resolve(Step, ActionProgram);
+        bool canJump = match.CanJump && ActionProgram != null;
+        string name = match.Def != null && !string.IsNullOrWhiteSpace(match.Def.Name) ? match.Def.Name! : match.Id;
+        _jump = (canJump, canJump ? $"打开子动作「{name}」" : "");
+        return _jump.Value;
+    }
+
+    /// <summary>「调用子动作」能跳到被调用子动作的编辑页（动作内或公共库都算）。</summary>
+    public bool CanJumpSubAction => JumpInfo().CanJump;
+
+    public string SubActionJumpTip => JumpInfo().Tip;
 
     public Visibility SubActionJumpVisibility =>
         CanJumpSubAction ? Visibility.Visible : Visibility.Collapsed;
@@ -491,13 +619,36 @@ public sealed class StepRow
     public Visibility MarkerStemBottomVisibility =>
         MarkerConnected && !MarkerClosing ? Visibility.Visible : Visibility.Collapsed;
 
-    /// <summary>整行悬停说明：动作单元名 + 参数摘要 + 输出（内容被省略时看这里）。</summary>
-    public string RowTip { get; init; } = "";
+    private string? _rowTip;
 
-    public string Output { get; init; } = "";
+    /// <summary>整行悬停说明：动作单元名 + 参数摘要 + 输出（内容被省略时看这里）。</summary>
+    public string RowTip
+    {
+        get
+        {
+            if (_rowTip != null) return _rowTip;
+            if (Step == null) return _rowTip = Title;
+
+            string tip = Title;
+            string summary = Summary;
+            if (summary.Length > 0) tip += "\n" + summary;
+            string output = Output;
+            if (output.Length > 0) tip += "\n输出 → " + output;
+            string note = Step.Note?.Trim() ?? "";
+            if (note.Length > 0) tip += "\n备注：" + note;
+            return _rowTip = tip;
+        }
+    }
+
+    private string? _output;
+
+    public string Output => _output ??= Step == null ? "" : StepSummary.OutputText(Step);
+
+    private IReadOnlyList<StepChip>? _chips;
 
     /// <summary>状态 chip（跳过 / 失败继续 / ⟳3 / 延迟 / 备注），空列表 = 不占地方。</summary>
-    public IReadOnlyList<StepChip> Chips { get; init; } = Array.Empty<StepChip>();
+    public IReadOnlyList<StepChip> Chips =>
+        _chips ??= Step == null ? Array.Empty<StepChip>() : StepRowChips.Describe(Step);
 
     public Visibility ChipsVisibility =>
         Chips.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -508,17 +659,72 @@ public sealed class StepRow
     public Visibility ButtonVisibility =>
         Step != null ? Visibility.Visible : Visibility.Collapsed;
 
-    /// <summary>校验标记：<c>✕</c> = 这一步有错误、<c>！</c> = 只有提醒；空 = 没问题。</summary>
-    public string IssueMark { get; init; } = "";
+    private bool _issueLoaded;
+    private string _issueMark = "";
+    private Brush _issueBrush = Brushes.Transparent;
+    private string _issueTip = "";
 
-    public Brush IssueBrush { get; init; } = Brushes.Transparent;
+    private void LoadIssue()
+    {
+        if (_issueLoaded) return;
+        _issueLoaded = true;
+        if (Step == null || Host == null) return;
+        (_issueMark, _issueBrush, _issueTip) = Host.IssueMarkForRow(Step, IsCollapsed);
+    }
+
+    /// <summary>校验标记：<c>✕</c> = 这一步有错误、<c>！</c> = 只有提醒；空 = 没问题。</summary>
+    public string IssueMark
+    {
+        get
+        {
+            LoadIssue();
+            return _issueMark;
+        }
+    }
+
+    public Brush IssueBrush
+    {
+        get
+        {
+            LoadIssue();
+            return _issueBrush;
+        }
+    }
 
     /// <summary>悬停提示：这一步的全部问题逐行列出。</summary>
-    public string IssueTip { get; init; } = "";
+    public string IssueTip
+    {
+        get
+        {
+            LoadIssue();
+            return _issueTip;
+        }
+    }
 
     public Visibility IssueVisibility =>
         IssueMark.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 
+    /// <summary>校验结果更新后：[问题标记] 变了才发通知（其余行不动）。</summary>
+    internal void RefreshIssueMark()
+    {
+        if (Step == null || Host == null) return;
+        _issueLoaded = true;
+        (string mark, Brush brush, string tip) = Host.IssueMarkForRow(Step, IsCollapsed);
+        if (string.Equals(mark, _issueMark, StringComparison.Ordinal)
+            && ReferenceEquals(brush, _issueBrush)
+            && string.Equals(tip, _issueTip, StringComparison.Ordinal))
+            return;
+
+        _issueMark = mark;
+        _issueBrush = brush;
+        _issueTip = tip;
+        PropertyChangedEventHandler? handler = PropertyChanged;
+        if (handler == null) return;
+        handler(this, IssueMarkArgs);
+        handler(this, IssueBrushArgs);
+        handler(this, IssueTipArgs);
+        handler(this, IssueVisibilityArgs);
+    }
 }
 
 /// <summary>

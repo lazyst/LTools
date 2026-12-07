@@ -132,8 +132,118 @@ internal static class Program
         PaneCollapseSection();
         SmoothScrollSection();
         ScrollPerfSection();
+        EditorPerfSection();
     }
 
+    /// <summary>
+    /// 万级步骤的性能守门：打开 / 连点添加 / 保存 / 滚动 / 跳转的耗时都打印出来；
+    /// 连点添加必须是「只建这一步的行」的量级，不是整表重建。
+    /// </summary>
+    private static void EditorPerfSection()
+    {
+        const int count = 10_000;
+        var program = new ActionProgram { Name = "万步性能" };
+        for (int i = 0; i < count; i++)
+            program.Steps.Add(new Step
+            {
+                Unit = "flow.delay",
+                In = { ["ms"] = StepArg.FromNumber(100 + (i % 5)) },
+            });
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var editor = new ActionEditorWindow("冒烟", new ActionDto { Name = "万步性能", Program = program });
+        editor.Show();
+        editor.UpdateLayout();
+        sw.Stop();
+        Console.WriteLine($"    [perf] 打开 {count} 步：{sw.Elapsed.TotalMilliseconds:F0} ms " +
+                          $"(渲染 Tier {RenderCapability.Tier >> 16})");
+
+        var live = (ActionProgram?)Field(editor, "_program");
+        if (live == null) { editor.Close(); return; }
+
+        var list = (ListBox?)Field(editor, "StepList");
+        var scroller = list == null ? null : FindAll<ScrollViewer>(list).FirstOrDefault();
+
+        // 连点添加：先把视口挪到末尾（真实使用里用户就停在刚加的那一步附近）。
+        List<StepRow> rowsBefore = RowsOf(editor);
+        if (list != null && rowsBefore.Count > 0) list.ScrollIntoView(rowsBefore[^1]);
+        editor.UpdateLayout();
+        PumpFor(editor, 120);
+
+        var adds = new List<double>();
+        for (int i = 0; i < 10; i++)
+        {
+            sw.Restart();
+            Call(editor, "AddStepAt", "ui.toast", live.Steps, live.Steps.Count, true);
+            editor.UpdateLayout();
+            sw.Stop();
+            adds.Add(sw.Elapsed.TotalMilliseconds);
+        }
+
+        double addAvg = adds.Average();
+        Console.WriteLine($"    [perf] 连点添加 10 步：平均 {addAvg:F1} ms，最大 {adds.Max():F0} ms");
+        Check(addAvg < 120, $"万步下连续添加不重建整表（平均 {addAvg:F1} ms，旧实现 ~400）");
+        Check(live.Steps.Count == count + 10, "10 次添加都落位了");
+
+        // 连点停下后抽屉补开最后一次表单。
+        sw.Restart();
+        Call(editor, "FlushPendingDrawer");
+        editor.UpdateLayout();
+        sw.Stop();
+        Console.WriteLine($"    [perf] 连点后补开表单：{sw.Elapsed.TotalMilliseconds:F0} ms");
+
+        var host = (ContentControl?)Field(editor, "DrawerHost");
+        var form = host?.Content as StepFormView;
+        sw.Restart();
+        if (form != null) Call(form, "Ok_Click", form, new RoutedEventArgs());
+        editor.UpdateLayout();
+        sw.Stop();
+        Console.WriteLine($"    [perf] 保存抽屉：{sw.Elapsed.TotalMilliseconds:F0} ms");
+
+        if (scroller != null)
+        {
+            scroller.ScrollToTop();
+            editor.UpdateLayout();
+            PumpFor(editor, 100);
+
+            var frames = new List<double>();
+            for (int i = 0; i < 60; i++)
+            {
+                sw.Restart();
+                scroller.ScrollToVerticalOffset(scroller.VerticalOffset + 56);
+                editor.UpdateLayout();
+                sw.Stop();
+                frames.Add(sw.Elapsed.TotalMilliseconds);
+            }
+
+            frames.Sort();
+            Console.WriteLine($"    [perf] 万步滚动 56px/帧：平均 {frames.Average():F2} ms，" +
+                              $"p95 {frames[(int)(frames.Count * 0.95)]:F2}，最慢 {frames[^1]:F2}");
+
+            // 跳到最后一行（诊断 / 搜索定位走的也是这条路）。
+            List<StepRow> rows = RowsOf(editor);
+            scroller.ScrollToTop();
+            editor.UpdateLayout();
+            PumpFor(editor, 80);
+            sw.Restart();
+            if (rows.Count > 0) list!.ScrollIntoView(rows[^1]);
+            double into = sw.Elapsed.TotalMilliseconds;
+            sw.Restart();
+            editor.UpdateLayout();
+            sw.Stop();
+            Console.WriteLine($"    [perf] 跳到最后一行：ScrollIntoView {into:F1} ms + 布局 " +
+                              $"{sw.Elapsed.TotalMilliseconds:F1} ms，实化 {FindAll<ListBoxItem>(list!).Count} 行");
+        }
+
+        sw.Restart();
+        Call(editor, "ReloadRows", (Step?)null, false);
+        editor.UpdateLayout();
+        sw.Stop();
+        Console.WriteLine($"    [perf] 整表重建（不校验）：{sw.Elapsed.TotalMilliseconds:F0} ms");
+
+        editor.GetType().GetField("_saved", Any)?.SetValue(editor, true);
+        editor.Close();
+    }
     /// <summary>
     /// 滚动性能守门：步骤列表必须「回收容器 + 按屏预取 + 像素滚动」，长列表和非虚拟化长页面
     /// 每帧重排都应当很轻（打印耗时；阈值放宽，只拦灾难性回退）。
@@ -225,6 +335,7 @@ internal static class Program
         GC.Collect();
 
         PerFrame(120, 4.3);
+        PerFrame(60, 26);
 
         scroller.ScrollToTop();
         editor.UpdateLayout();
@@ -901,6 +1012,7 @@ internal static class Program
         // 点「如果」：空条件块直接进主栏，抽屉里编辑的就是这一步（不再另存一份草稿）。
         Call(editor, "AddStep", "flow.if");
         editor.UpdateLayout();
+        PumpFor(editor, 160);
 
         Check(live.Steps.Count == 1 && live.Steps[0].Unit == "flow.if", "「如果」已经进了步骤栏");
         Step step = live.Steps[0];
@@ -934,6 +1046,7 @@ internal static class Program
         Call(editor, "CloseDrawer");
         Call(editor, "AddStep", "ui.toast");
         editor.UpdateLayout();
+        PumpFor(editor, 160);
 
         Check(live.Steps.Count == 2 && live.Steps[1].Unit == "ui.toast", "第二步也直接落位");
         Check(!live.Steps[1].In.ContainsKey("text"), "必填内容先空着");
@@ -970,6 +1083,7 @@ internal static class Program
         // 「保存并继续添加」：这一步先落位，保存后在后面再放一个同单元的空步骤。
         Call(editor, "AddStep", "flow.delay");
         editor.UpdateLayout();
+        PumpFor(editor, 160);
         Check(live.Steps.Count == 3 && live.Steps[2].Unit == "flow.delay", "等待直接落位（默认 500 毫秒）");
 
         var delayHost = (ContentControl?)Field(editor, "DrawerHost");
@@ -1022,6 +1136,7 @@ internal static class Program
 
         Call(editor, "AddStep", "flow.repeat");
         editor.UpdateLayout();
+        PumpFor(editor, 160);
         Check(live.Steps.Count == 2 && live.Steps[1].Unit == "flow.repeat", "重复步骤先落位");
         Check(Field(editor, "_frame") != null, "加完重复步骤抽屉自动打开");
 
@@ -1054,6 +1169,7 @@ internal static class Program
 
         Call(editor2, "AddStep", "flow.repeat");
         editor2.UpdateLayout();
+        PumpFor(editor2, 160);
         Step repeat2 = live2!.Steps[0];
         Call(editor2, "AddStepAt", "flow.delay", live2.Steps, live2.Steps.Count, false);
         editor2.UpdateLayout();
