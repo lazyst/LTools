@@ -68,6 +68,9 @@ public partial class CaptureViewerWindow : Window
     {
         InitializeComponent();
 
+        // 图片上的滚轮是缩放（ImageScroll_PreviewMouseWheel），别交给全局平滑滚动。
+        LTools.Views.Controls.SmoothScroll.SetEnabled(ImageScroll, false);
+
         Loaded += (_, _) => ApplyFit();
         SizeChanged += (_, _) => { if (_fit) ApplyFit(); };
         PreviewKeyDown += OnPreviewKeyDown;

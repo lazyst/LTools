@@ -5,11 +5,15 @@
 ## 1. 窗口结构
 
 - XAML：`Views/ActionEditor/ActionEditorWindow.xaml`，`MinWidth 1046` / `MinHeight 560`。
-- 逻辑按职责拆 `partial`：`Toolbox` / `Steps` / `DragSort` / `Drawer` / `Variables` / `History` / `Dirty` /
+- 逻辑按职责拆 `partial`：`Toolbox` / `Steps` / `DragSort` / `Drawer` / `Panes` / `Variables` / `History` / `Dirty` /
   `Autosave` / `Diagnose` / `Search` / `Run` / `StepText` / `Templates` / `CategoryNav` / `Macro` / `Menu` /
   `SubNav` / `Targets` / `Jump`。
 - 右栏两页：变量表（360）与参数抽屉（打开 440，收起回 360；拖宽记 `ui.json` 的 `EditorDrawerWidth`，钳 300–720）。
   记下的是偏好，真正设宽度一律经 `ApplyDrawerWidth()` / `MaxFittingRightWidth()` 夹到窗口内。
+- 左右栏都能收起：分隔线旁的 14×44 胶囊把手，或双击分隔线；收起后留 16px 窄轨，中栏（`*`）吃满剩下的宽度。
+  宽度 180ms ease-out、内容 120ms 淡出；把手悬停主色描边。状态记 `ui.json` 的
+  `EditorLeftCollapsed` / `EditorRightCollapsed`，启动恢复不播动画。右栏收起时打开抽屉会自动展开右栏；
+  抽屉宽度仍只认 360 / `EditorDrawerWidth`。实现见 `ActionEditorWindow.Panes.cs`。
 - 编辑器**不置顶**（写动作常要切到别的程序取坐标），但 `ShowInTaskbar` 且在宿主之上。
 - 左栏顶部导航「动作单元 / 子动作 / 公共子动作」：
   - 动作单元 = 工具箱（当前动作）；
@@ -97,6 +101,9 @@
   位置常留，文字不跳；块头「＋」常驻。
 - 缩进导轨不按层建 Border；行间不留空隙，竖线在相邻行之间连续。新增流程单元时在 `FlowPalette.KindOf`
   里归组，别在 XAML 里写死颜色。
+- 步骤列表跟着全局 `ListBox` 样式走：像素滚动 + 容器回收 + 一屏预取（见 `Themes/Modern.xaml`），
+  滚轮接平滑滚动（见 `docs/wpf.md`），400 步的动作每帧重排也在 1ms 上下；
+  拖动滚动条 / PageUp/Down 仍是原生。
 
 ## 4. 参数抽屉
 

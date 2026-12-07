@@ -972,6 +972,12 @@
         <Setter Property="Padding" Value="4"/>
         <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
         <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <!-- 像素滚动才接得上全局平滑滚动（Views/Controls/SmoothScroll.cs）；容器回收 + 一屏预取
+             保证每帧只有「重排」没有「现造行」，长列表滚动不掉帧。 -->
+        <Setter Property="VirtualizingPanel.ScrollUnit" Value="Pixel"/>
+        <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling"/>
+        <Setter Property="VirtualizingPanel.CacheLength" Value="1,1"/>
+        <Setter Property="VirtualizingPanel.CacheLengthUnit" Value="Page"/>
     </Style>
 
     <Style TargetType="ListBoxItem">
@@ -989,6 +995,11 @@
         <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
         <Setter Property="FontSize" Value="{StaticResource FontSizeBody}"/>
         <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <!-- 同 ListBox：像素滚动 + 回收容器，交给全局平滑滚动。 -->
+        <Setter Property="VirtualizingPanel.ScrollUnit" Value="Pixel"/>
+        <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling"/>
+        <Setter Property="VirtualizingPanel.CacheLength" Value="1,1"/>
+        <Setter Property="VirtualizingPanel.CacheLengthUnit" Value="Page"/>
     </Style>
 
     <Style TargetType="ListViewItem">

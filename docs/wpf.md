@@ -86,8 +86,17 @@
   （否则 `DisplayMemberPath` 显示成 `ToString()`）。
 - 下拉全局行为统一在 `ComboBoxAssist`：打开时按真实视口校正选中项；**悬停条目不许 `BringIntoView`
   把列表顶下去**（最后一项只露半截时鼠标一上去就跳一格），键盘 ↑↓ / Page / Home / End 仍放行；
-  关闭状态下滚轮转交外层 `ScrollViewer`。改这里跑 `tests/TextWindowSmoke` 的「下拉框」段。
+  关闭状态下滚轮转交外层 `ScrollViewer`（已注册 `SmoothScroll` 时走 `Nudge`，同样平滑）。改这里跑 `tests/TextWindowSmoke` 的「下拉框」段。
 - 下拉折线箭头只有 `ChevronDownGeometry` 一份；别写 `Content="▾"`。
+- **滚轮平滑滚动**：`Views/Controls/SmoothScroll.cs` 在冒泡前接管离鼠标最近的 `ScrollViewer`，
+  一格 56 DIP；动画用 `CompositionTarget.Rendering` 驱动的一阶跟随（τ=60ms，约 220ms 收尾），
+  **一帧最多写一次偏移**，滚轮连发只累加目标（速度连续、不重新起缓动），收尾立即摘钩子。
+  只接管像素滚动；`ListBox` / `ListView` 全局样式已设 `VirtualizingPanel.ScrollUnit=Pixel` +
+  `VirtualizationMode=Recycling` + `CacheLength=1,1,Page`（每帧只重排已实化的行，长列表不掉帧），
+  新列表别再改回 `Item`。下拉框 / 滑块 / 滚动条 / 日期框不接管；内层滚到底后同一格滚轮平滑交给外层；
+  自己吃滚轮缩放的画布（原图预览、查看大图）要 `SmoothScroll.SetEnabled(viewer, false)`。
+  拖滚动条 / PageUp/Down 一起步就让位。两个 `App.OnStartup`
+  各 `Register()` 一次；系统关闭界面动画时自动不接管。改这里跑 `ParamFormSmoke` 的「平滑滚动」「滚动性能」两段。
 - 字形按钮必须把 `FontFamily` 写在 TextBlock 的局部值上（全局 TextBlock 样式会压过继承）。
 - 输入框的清除 ×（`TextBoxClear`）与占位文字（`TextBoxPlaceholder`）是模板触发器：
   附加属性 `Property=` 不带括号、`Binding Path=` 带括号；`PART_ContentHost` 不加 `Margin`；
@@ -112,7 +121,8 @@
 - 搜索输入统一 150ms 防抖（`SearchDebounce`）；带 ↑↓ / Enter 的搜索框读结果前先 `Flush()`。
 - `DataGrid` 行高全局 30；模板列别堆两行；每列写 `MinWidth` + 横向滚动；
   `PreviewMouseLeftButtonDown` 先 `cell.Focus()`（否则第一次点不中）。
-- 表格内的滚轮：内层 `ScrollViewer` 会标 `Handled`，需要转发的页自己挂 `PreviewMouseWheel`（照 `AuditGrid` / `PathsGrid`）。
+- 表格内的滚轮：内层 `ScrollViewer` 会标 `Handled`，需要转发的页自己挂 `PreviewMouseWheel`（照 `AuditGrid` / `PathsGrid`），
+  转发时优先 `SmoothScroll.Nudge(page, e.Delta)`，让页面也平滑；返回 false 再按原样重发。
 
 ## 5. 列表与导航
 

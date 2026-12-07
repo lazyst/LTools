@@ -72,8 +72,11 @@ public partial class ActionEditorWindow
             string path = string.IsNullOrWhiteSpace(ConfigStore.ConfigPath)
                 ? ConfigLocator.FindPath()
                 : ConfigStore.ConfigPath;
-            double saved = UiStore.Read(path).EditorDrawerWidth;
+            UiStateFile ui = UiStore.Read(path);
+            double saved = ui.EditorDrawerWidth;
             if (saved >= MinDrawerWidth && saved <= MaxDrawerWidth) _drawerWidth = saved;
+            _leftCollapsed = ui.EditorLeftCollapsed;
+            _rightCollapsed = ui.EditorRightCollapsed;
         }
         catch (Exception ex)
         {
@@ -84,6 +87,7 @@ public partial class ActionEditorWindow
     /// <summary>拖完分隔条：只记「抽屉打开时」的宽度（关着抽屉拖的是变量页，仍按 360 收）。</summary>
     private void RightSplitter_DragCompleted(object sender, DragCompletedEventArgs e)
     {
+        if (_rightCollapsed || _rightPaneAnimating) return;
         ClampRightColumn();
         if (!DrawerOpen) return;
 
@@ -107,7 +111,10 @@ public partial class ActionEditorWindow
     /// 拖动分隔条时也夹一下：<c>GridSplitter</c> 只保证中栏不小于它的 MinWidth，
     /// 右栏继续往右拉会把三栏总宽撑出窗口，多出来的部分直接被裁掉（右栏右侧看不见、按钮点不到）。
     /// </summary>
-    private void RightSplitter_DragDelta(object sender, DragDeltaEventArgs e) => ClampRightColumn();
+    private void RightSplitter_DragDelta(object sender, DragDeltaEventArgs e)
+    {
+        if (!_rightCollapsed && !_rightPaneAnimating) ClampRightColumn();
+    }
 
     /// <summary>右栏当前宽度（拖分隔条时它是绝对像素，平时按实际布局取）。</summary>
     private double CurrentRightWidth() =>
@@ -127,13 +134,17 @@ public partial class ActionEditorWindow
     }
 
     /// <summary>按偏好宽度放出抽屉，但不超过当前窗口放得下的宽度。</summary>
-    private void ApplyDrawerWidth() =>
+    private void ApplyDrawerWidth()
+    {
+        if (_rightCollapsed || _rightPaneAnimating) return;
         RightColumn.Width = new GridLength(
             Math.Clamp(_drawerWidth, MinDrawerWidth, MaxFittingRightWidth()));
+    }
 
     /// <summary>窗口变窄 / 拖分隔条时把右栏收回到放得下的宽度（不覆盖用户记下的偏好）。</summary>
     private void ClampRightColumn()
     {
+        if (_rightCollapsed || _rightPaneAnimating) return;
         double fit = MaxFittingRightWidth();
         if (CurrentRightWidth() > fit) RightColumn.Width = new GridLength(fit);
     }
@@ -220,6 +231,9 @@ public partial class ActionEditorWindow
             return;
         }
 
+        // 右栏收起时双击步骤 / 新加一步：参数抽屉要看得见，先把右栏展开。
+        if (_rightCollapsed) ToggleRightPane();
+
         DrawerHost.Content = _frame.Form;
 
         ParamsPage.Visibility = Visibility.Visible;
@@ -236,7 +250,12 @@ public partial class ActionEditorWindow
         DrawerHost.Content = null;
         ParamsPage.Visibility = Visibility.Collapsed;
         VariablesPage.Visibility = Visibility.Visible;
-        RightColumn.Width = new GridLength(VariablesColumnWidth);
+        if (!_rightCollapsed)
+        {
+            // 抽屉可能在右栏展开动画途中被关掉：先停掉旧动画再定宽度，别让 Completed 再改回去。
+            StopPaneWidthAnimation(left: false);
+            RightColumn.Width = new GridLength(VariablesColumnWidth);
+        }
 
         if (VariablesTab.IsChecked != true) VariablesTab.IsChecked = true;
     }

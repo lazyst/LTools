@@ -141,6 +141,8 @@ public partial class App : Application
 
         // 全局下拉框行为：打开时不自动下滚、关闭状态下滚轮转交给页面（见 ComboBoxAssist）
         Views.Controls.ComboBoxAssist.Register();
+        // 全局滚轮平滑滚动：所有窗口的 ScrollViewer 一次注册（见 SmoothScroll）
+        Views.Controls.SmoothScroll.Register();
 
         // 窗口圆角：注册一次，之后所有非分层窗口由 DWM 画小圆角（Win10 上自动不生效）
         Views.WindowCorners.Attach();

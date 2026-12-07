@@ -140,6 +140,8 @@ internal static class ConfigBundle
         cfg.FavoriteUnits = ui.FavoriteUnits ?? new();
         cfg.RecentUnits = ui.RecentUnits ?? new();
         cfg.EditorDrawerWidth = ui.EditorDrawerWidth;
+        cfg.EditorLeftCollapsed = ui.EditorLeftCollapsed;
+        cfg.EditorRightCollapsed = ui.EditorRightCollapsed;
         cfg.EditorRunPanelRatio = ui.EditorRunPanelRatio;
         cfg.RecentApps = ui.RecentApps;
         cfg.PinPageSize = ui.PinPageSize;
@@ -505,6 +507,8 @@ internal static class ConfigBundle
         FavoriteUnits = cfg.FavoriteUnits ?? new(),
         RecentUnits = cfg.RecentUnits ?? new(),
         EditorDrawerWidth = cfg.EditorDrawerWidth,
+        EditorLeftCollapsed = cfg.EditorLeftCollapsed,
+        EditorRightCollapsed = cfg.EditorRightCollapsed,
         EditorRunPanelRatio = cfg.EditorRunPanelRatio,
         RecentApps = cfg.RecentApps,
         PinPageSize = cfg.PinPageSize,

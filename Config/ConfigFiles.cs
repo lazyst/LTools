@@ -152,6 +152,12 @@ public sealed class UiStateFile
     /// <summary>动作编辑器右栏「参数抽屉」的宽度（DIP）；0 / 缺省 = 默认 440。</summary>
     public double EditorDrawerWidth { get; set; }
 
+    /// <summary>动作编辑器左栏是否收起（默认展开）。</summary>
+    public bool EditorLeftCollapsed { get; set; }
+
+    /// <summary>动作编辑器右栏是否收起（默认展开）。</summary>
+    public bool EditorRightCollapsed { get; set; }
+
     /// <summary>动作编辑器试运行面板的高度（占中栏高度的比例）；0 / 缺省 = 默认 220。</summary>
     public double EditorRunPanelRatio { get; set; }
 

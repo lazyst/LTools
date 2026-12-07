@@ -621,6 +621,8 @@ public partial class AiView : UserControl
     {
         if (e.Handled) return;
         e.Handled = true;
+        if (SmoothScroll.Nudge(Page_Audit, e.Delta)) return;
+
         Page_Audit.RaiseEvent(new MouseWheelEventArgs(e.MouseDevice, e.Timestamp, e.Delta)
         {
             RoutedEvent = UIElement.MouseWheelEvent,

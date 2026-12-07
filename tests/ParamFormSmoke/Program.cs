@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -127,6 +128,164 @@ internal static class Program
         MouseDragSection();
         SpecialValuesSection();
         ScriptThreadSection();
+        PaneCollapseSection();
+        SmoothScrollSection();
+        ScrollPerfSection();
+    }
+
+    /// <summary>
+    /// 滚动性能守门：步骤列表必须「回收容器 + 按屏预取 + 像素滚动」，长列表和非虚拟化长页面
+    /// 每帧重排都应当很轻（打印耗时；阈值放宽，只拦灾难性回退）。
+    /// </summary>
+    private static void ScrollPerfSection()
+    {
+        var program = new ActionProgram { Name = "滚动性能" };
+        for (int i = 0; i < 400; i++)
+            program.Steps.Add(new Step
+            {
+                Unit = "flow.delay",
+                In = { ["ms"] = StepArg.FromNumber(100) },
+            });
+
+        var editor = new ActionEditorWindow("冒烟", new ActionDto { Name = "滚动性能", Program = program });
+        editor.Width = 1280;
+        editor.Height = 780;
+        editor.Show();
+        editor.UpdateLayout();
+        PumpFor(editor, 400);
+
+        var list = (ListBox?)Field(editor, "StepList");
+        var scroller = list == null ? null : FindAll<ScrollViewer>(list).FirstOrDefault();
+        if (scroller == null)
+        {
+            Check(false, "滚动性能：找不到步骤列表的 ScrollViewer");
+            editor.Close();
+            return;
+        }
+
+        Console.WriteLine($"    mode={VirtualizingPanel.GetVirtualizationMode(list!)} " +
+                          $"cache={VirtualizingPanel.GetCacheLength(list!)} " +
+                          $"unit={VirtualizingPanel.GetCacheLengthUnit(list!)} " +
+                          $"pixel={VirtualizingPanel.GetScrollUnit(list!)}");
+
+        // 长列表每帧重排要稳：容器回收 + 一屏预取，别让新行在滚动中现造。
+        Check(VirtualizingPanel.GetVirtualizationMode(list!) == VirtualizationMode.Recycling,
+            "步骤列表回收容器（Recycling）");
+        Check(VirtualizingPanel.GetCacheLengthUnit(list!) == VirtualizationCacheLengthUnit.Page,
+            "步骤列表预取按屏（Page）");
+        Check(VirtualizingPanel.GetScrollUnit(list!) == ScrollUnit.Pixel,
+            "步骤列表按像素滚动");
+
+        double PerFrame(int count, double step)
+        {
+            var sw = new System.Diagnostics.Stopwatch();
+            var times = new List<double>(count);
+            double max = 0, sum = 0;
+            int maxAt = -1;
+            for (int i = 0; i < count; i++)
+            {
+                sw.Restart();
+                scroller.ScrollToVerticalOffset(scroller.VerticalOffset + step);
+                editor.UpdateLayout();
+                sw.Stop();
+                double ms = sw.Elapsed.TotalMilliseconds;
+                times.Add(ms);
+                sum += ms;
+                if (ms > max) { max = ms; maxAt = i; }
+            }
+
+            times.Sort();
+            Console.WriteLine($"    scroll {step:F1}px × {count}: 平均 {sum / count:F2} ms，" +
+                              $"p50 {times[count / 2]:F2}，p95 {times[(int)(count * 0.95)]:F2}，" +
+                              $"最慢 {max:F2}（第 {maxAt} 帧）");
+            return sum / count;
+        }
+
+        for (int i = 0; i < 30; i++)
+        {
+            scroller.ScrollToVerticalOffset(scroller.VerticalOffset + 8);
+            editor.UpdateLayout();
+        }
+
+        scroller.ScrollToTop();
+        editor.UpdateLayout();
+        PumpFor(editor, 120);
+
+        int realized = FindAll<ListBoxItem>(list!).Count;
+        Console.WriteLine($"    已实例化行 = {realized}，可滚 {scroller.ScrollableHeight:F0}px");
+
+        PerFrame(30, 4.3);
+
+        scroller.ScrollToTop();
+        editor.UpdateLayout();
+        PumpFor(editor, 150);
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+
+        PerFrame(120, 4.3);
+
+        scroller.ScrollToTop();
+        editor.UpdateLayout();
+        PumpFor(editor, 120);
+
+        // 一次跳一大段（新行大量进入视口）的耗时：容器实例化是不是瓶颈。
+        var jump = new System.Diagnostics.Stopwatch();
+        jump.Restart();
+        scroller.ScrollToVerticalOffset(scroller.VerticalOffset + 400);
+        editor.UpdateLayout();
+        jump.Stop();
+        Console.WriteLine($"    跳 400px 一次布局 = {jump.Elapsed.TotalMilliseconds:F2} ms");
+        Console.WriteLine($"    跳后已实例化行 = {FindAll<ListBoxItem>(list!).Count}");
+
+        editor.GetType().GetField("_saved", Any)?.SetValue(editor, true);
+        editor.Close();
+
+        // 非虚拟化的普通长页面（大多数窗口的滚动页）：每帧只是重排一个 StackPanel。
+        var panel = new StackPanel();
+        for (int i = 0; i < 300; i++)
+        {
+            panel.Children.Add(new Border
+            {
+                Height = 26,
+                BorderBrush = Brushes.Gainsboro,
+                BorderThickness = new Thickness(0, 0, 0, 1),
+                Child = new TextBlock { Text = $"第 {i} 行", Margin = new Thickness(12, 4, 0, 0) },
+            });
+        }
+
+        var page = new ScrollViewer { Width = 400, Height = 400, Content = panel };
+        var probe = new Window
+        {
+            Content = page,
+            Width = 420,
+            Height = 420,
+            WindowStyle = WindowStyle.None,
+            ShowInTaskbar = false,
+            ShowActivated = false,
+        };
+        probe.Show();
+        probe.UpdateLayout();
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+
+        var plain = new System.Diagnostics.Stopwatch();
+        double plainSum = 0, plainMax = 0;
+        for (int i = 0; i < 60; i++)
+        {
+            plain.Restart();
+            page.ScrollToVerticalOffset(page.VerticalOffset + 4.3);
+            probe.UpdateLayout();
+            plain.Stop();
+            plainSum += plain.Elapsed.TotalMilliseconds;
+            plainMax = Math.Max(plainMax, plain.Elapsed.TotalMilliseconds);
+        }
+
+        double plainAvg = plainSum / 60;
+        Console.WriteLine($"    300 行普通页面：平均 {plainAvg:F2} ms，最慢 {plainMax:F2} ms");
+        Check(plainAvg < 4.5, $"普通长页面每帧重排很轻（平均 {plainAvg:F2} ms）");
+        probe.Close();
     }
 
     /// <summary>
@@ -1940,6 +2099,255 @@ internal static class Program
         }
 
         return condition();
+    }
+
+    /// <summary>泵一段时间的 Dispatcher（动画 / 计时器要靠它推进）。</summary>
+    private static void PumpFor(Window window, int ms)
+    {
+        var watch = Stopwatch.StartNew();
+        do
+        {
+            window.Dispatcher.Invoke(() => { }, DispatcherPriority.Background);
+            Thread.Sleep(4);
+        }
+        while (watch.ElapsedMilliseconds < ms);
+    }
+
+    /// <summary>
+    /// 左右栏收起 / 展开：16px 窄轨、把手箭头、抽屉宽度恢复、收起状态下打开抽屉自动展开。
+    /// </summary>
+    private static void PaneCollapseSection()
+    {
+        var program = new ActionProgram { Name = "栏位冒烟" };
+        for (int i = 0; i < 4; i++)
+            program.Steps.Add(new Step
+            {
+                Unit = "flow.delay",
+                In = { ["ms"] = StepArg.FromNumber(100 + i) },
+            });
+
+        var editor = new ActionEditorWindow("冒烟", new ActionDto { Name = "栏位", Program = program });
+        editor.Show();
+        editor.UpdateLayout();
+
+        var live = (ActionProgram?)Field(editor, "_program");
+        var left = (ColumnDefinition?)Field(editor, "LeftColumn");
+        var right = (ColumnDefinition?)Field(editor, "RightColumn");
+        var leftHandle = (Button?)Field(editor, "LeftPaneHandle");
+        var rightHandle = (Button?)Field(editor, "RightPaneHandle");
+        var splitter = (FrameworkElement?)Field(editor, "RightSplitter");
+        var leftBody = (FrameworkElement?)Field(editor, "LeftPaneBody");
+        var rightBody = (FrameworkElement?)Field(editor, "RightPaneBody");
+        Check(left != null && right != null && leftHandle != null && rightHandle != null,
+            "左右栏把手都在");
+
+        var stepList = (ListBox?)Field(editor, "StepList");
+        var stepScroll = stepList == null ? null : FindAll<ScrollViewer>(stepList).FirstOrDefault();
+        Check(stepScroll != null && stepScroll.ExtentHeight > 20,
+            $"步骤列表按像素滚动（extent={stepScroll?.ExtentHeight:F0}）");
+
+        // 冒烟不读真实配置：先把两侧强制成展开，再开始。
+        Call(editor, "ApplyPane", true, false, false);
+        Call(editor, "ApplyPane", false, false, false);
+        editor.UpdateLayout();
+        Check(left?.Width.Value == 242 && right?.Width.Value == 360, "初始左右栏展开（242 / 360）");
+        Check((string?)leftHandle?.Content == "‹" && (string?)rightHandle?.Content == "›",
+            "展开时把手箭头朝外");
+
+        // 左栏：点把手收起 → 16px 窄轨；内容不再接鼠标；箭头反向。
+        leftHandle?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(PumpUntil(editor, () => left != null && Math.Abs(left.Width.Value - 16) < 0.5, 2000),
+            "左栏收到 16px");
+        Check(Field(editor, "_leftCollapsed") is true, "记住左栏已收起");
+        Check((string?)leftHandle?.Content == "›", "收起后左把手箭头指向中栏");
+        Check(leftBody?.IsHitTestVisible == false, "收起后左栏内容不接鼠标");
+        SavePng(editor, "pane-left-collapsed.png");
+
+        leftHandle?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(PumpUntil(editor, () => left != null && Math.Abs(left.Width.Value - 242) < 0.5, 2000),
+            "左栏展开回 242");
+
+        // 右栏：抽屉开着时收起 / 展开要回到抽屉宽度（不是变量页 360）。
+        if (live != null)
+        {
+            Call(editor, "OpenRootEdit", live.Steps[0], live.Steps, 0, false);
+            editor.UpdateLayout();
+        }
+        double drawerWidth = (double)(Field(editor, "_drawerWidth") ?? 0d);
+        Check(drawerWidth >= 300 && right?.Width.Value == drawerWidth,
+            $"抽屉宽度用记住的值（{drawerWidth:F0}）");
+
+        rightHandle?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(PumpUntil(editor, () => right != null && Math.Abs(right.Width.Value - 16) < 0.5, 2000),
+            "右栏收到 16px");
+        Check(splitter?.Visibility == Visibility.Collapsed, "收起右栏时分隔条也隐藏");
+        Check(Field(editor, "_frame") != null, "收起右栏不丢正在编辑的抽屉");
+        Check(rightBody?.IsHitTestVisible == false, "收起后右栏内容不接鼠标");
+        if (editor.Content is FrameworkElement root && rightHandle?.Template.FindName("Cap", rightHandle) is FrameworkElement cap)
+        {
+            Point capPos = cap.TransformToAncestor(root).Transform(new Point(0, 0));
+            Check(capPos.X + cap.ActualWidth <= root.ActualWidth - 0.5,
+                $"右把手完整在窗口内（cap {capPos.X:F1}+{cap.ActualWidth:F1} / 窗口 {root.ActualWidth:F1}）");
+        }
+        SavePng(editor, "pane-right-collapsed.png");
+
+        rightHandle?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(PumpUntil(editor, () => right != null && Math.Abs(right.Width.Value - drawerWidth) < 0.5, 2000),
+            "展开回抽屉宽度");
+        Check(splitter?.Visibility == Visibility.Visible, "展开后分隔条回来");
+
+        Call(editor, "CloseDrawer");
+        editor.UpdateLayout();
+        Check(right?.Width.Value == 360,
+            $"关抽屉回变量页 360（实际 {right?.Width.Value}，collapsed={Field(editor, "_rightCollapsed")}）");
+
+        // 收起右栏时打开抽屉：ShowDrawer 要自动把右栏展开，否则表单看不见。
+        rightHandle?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        PumpFor(editor, 250);
+        if (live != null)
+        {
+            Call(editor, "OpenRootEdit", live.Steps[0], live.Steps, 0, false);
+            editor.UpdateLayout();
+        }
+        Check(PumpUntil(editor, () => right != null && right.Width.Value > 300, 2000),
+            "收起状态下打开抽屉会自动展开右栏");
+        Check(Field(editor, "_frame") != null, "抽屉正常打开");
+
+        editor.GetType().GetField("_saved", Any)?.SetValue(editor, true);
+        editor.Close();
+    }
+
+    /// <summary>
+    /// 全局平滑滚动：滚轮先按原生滚，再回到起点用 220ms 动画过去；
+    /// 关闭附加属性后恢复原生（不接管）。
+    /// </summary>
+    private static void SmoothScrollSection()
+    {
+        Type? smooth = typeof(ActionEditorWindow).Assembly.GetType("LTools.Views.Controls.SmoothScroll");
+        Check(smooth != null, "找到全局平滑滚动入口");
+        if (smooth == null) return;
+
+        CallStatic(smooth, "Register");
+        if (!SystemParameters.ClientAreaAnimation)
+        {
+            Check(true, "系统关闭了界面动画：跳过平滑滚动断言");
+            return;
+        }
+
+        var content = new StackPanel();
+        for (int i = 0; i < 80; i++)
+            content.Children.Add(new Border
+            {
+                Height = 24,
+                Background = Brushes.White,
+                BorderBrush = Brushes.Gainsboro,
+                BorderThickness = new Thickness(0, 0, 0, 1),
+            });
+
+        var viewer = new ScrollViewer
+        {
+            Width = 220,
+            Height = 160,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Content = content,
+        };
+        var window = new Window
+        {
+            Content = viewer,
+            Width = 250,
+            Height = 200,
+            WindowStyle = WindowStyle.None,
+            ShowInTaskbar = false,
+            ShowActivated = false,
+        };
+        window.Show();
+        window.UpdateLayout();
+        Check(viewer.ScrollableHeight > 0, "平滑滚动测试页真的能滚");
+
+        // 真滚轮在隧道阶段就被接管；这里只发 Preview，等于滚轮刚进 ScrollViewer。
+        int delta = -Mouse.MouseWheelDeltaForOneLine;
+        viewer.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, delta)
+            { RoutedEvent = UIElement.PreviewMouseWheelEvent });
+
+        // 不是瞬间跳到终点（原生会直接落 48；平滑动画从 0 开始）。
+        Check(viewer.VerticalOffset < 55, $"滚轮落下时没有瞬间跳到终点（{viewer.VerticalOffset:F1}）");
+        PumpFor(window, 350);
+        Check(Math.Abs(viewer.VerticalOffset - 56) < 2,
+            $"最终平滑滚到一格 56（{viewer.VerticalOffset:F1}）");
+
+        // 连发滚轮：只累加目标，帧与帧之间是小步推进，不能一格一格地跳。
+        viewer.ScrollToTop();
+        PumpFor(window, 300);
+        var frames = new List<double>();
+        EventHandler sample = (_, _) => frames.Add(viewer.VerticalOffset);
+        CompositionTarget.Rendering += sample;
+        for (int i = 0; i < 6; i++)
+        {
+            viewer.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, delta)
+                { RoutedEvent = UIElement.PreviewMouseWheelEvent });
+            PumpFor(window, 50);
+        }
+
+        PumpFor(window, 700);
+        CompositionTarget.Rendering -= sample;
+
+        double maxStep = 0;
+        for (int i = 1; i < frames.Count; i++) maxStep = Math.Max(maxStep, frames[i] - frames[i - 1]);
+        Check(frames.Count > 8, $"连发滚轮时确实按帧推进（{frames.Count} 帧）");
+        Check(maxStep < 40, $"连续滚动没有整格瞬移（单帧最大 {maxStep:F1}px）");
+        Check(Math.Abs(viewer.VerticalOffset - 336) < 3,
+            $"6 格累加到 336（{viewer.VerticalOffset:F1}）");
+
+        // 关掉附加属性：回到原生滚动（立即走，不在过渡中）。
+        viewer.ScrollToTop();
+        PumpFor(window, 300);
+        CallStatic(smooth, "SetEnabled", viewer, false);
+        viewer.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, delta)
+            { RoutedEvent = UIElement.PreviewMouseWheelEvent });
+        viewer.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, delta)
+            { RoutedEvent = UIElement.MouseWheelEvent });
+        PumpFor(window, 100);
+        Check(viewer.VerticalOffset > 0, "关闭平滑滚动后仍能原生滚动");
+        CallStatic(smooth, "SetEnabled", viewer, true);
+
+        // 内层滚到底：同一格滚轮要平滑地交给外层页面，而不是让外层原生「一格跳」。
+        var innerRows = new StackPanel();
+        for (int i = 0; i < 20; i++) innerRows.Children.Add(new Border { Height = 24, Background = Brushes.White });
+        var inner = new ScrollViewer
+        {
+            Height = 100,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Content = innerRows,
+        };
+        var outerRows = new StackPanel();
+        outerRows.Children.Add(inner);
+        for (int i = 0; i < 80; i++) outerRows.Children.Add(new Border { Height = 24, Background = Brushes.White });
+        var outer = new ScrollViewer { Width = 220, Height = 160, Content = outerRows };
+        var host = new Window
+        {
+            Content = outer,
+            Width = 250,
+            Height = 200,
+            WindowStyle = WindowStyle.None,
+            ShowInTaskbar = false,
+            ShowActivated = false,
+        };
+        host.Show();
+        host.UpdateLayout();
+
+        inner.ScrollToBottom();
+        PumpFor(host, 150);
+        Check(inner.ScrollableHeight > 0 && inner.VerticalOffset >= inner.ScrollableHeight - 0.5,
+            $"内层滚到底（{inner.VerticalOffset:F0}/{inner.ScrollableHeight:F0}）");
+
+        inner.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, delta)
+            { RoutedEvent = UIElement.PreviewMouseWheelEvent });
+        Check(outer.VerticalOffset < 1, $"轮到外层时也没瞬移（{outer.VerticalOffset:F1}）");
+        PumpFor(host, 400);
+        Check(outer.VerticalOffset > 1, $"内层到底后外层接着平滑滚（{outer.VerticalOffset:F1}）");
+        host.Close();
+
+        window.Close();
     }
 
     /// <summary>把窗内容渲染成 png（人工看一眼布局用；不参与断言）。</summary>

@@ -57,6 +57,8 @@ internal sealed class OriginalPreviewView : UserControl
             Focusable = false,
         };
         _scroller.PreviewMouseWheel += OnWheel;
+        // 原图预览的滚轮是缩放，别让全局平滑滚动先吞掉。
+        LTools.Views.Controls.SmoothScroll.SetEnabled(_scroller, false);
         _scroller.PreviewMouseLeftButtonDown += OnMouseDown;
         _scroller.PreviewMouseLeftButtonUp += OnMouseUp;
         _scroller.PreviewMouseMove += OnMouseMove;

@@ -165,6 +165,10 @@ internal static class ComboBoxAssist
 
         // 先吞掉：否则 ComboBox.OnMouseWheel 会改掉选中项。
         e.Handled = true;
+
+        // 页面支持平滑滚动就直接动它；不支持（逻辑滚动 / 未注册）再按原样重发滚轮。
+        if (SmoothScroll.Nudge(page, e.Delta)) return;
+
         page.RaiseEvent(new MouseWheelEventArgs(e.MouseDevice, e.Timestamp, e.Delta)
         {
             RoutedEvent = UIElement.MouseWheelEvent,

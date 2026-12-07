@@ -22,6 +22,7 @@ internal static class EditorDisplaySuite
         cases.Add(new("editorDisplay", "变量快照：表头 / 空白行双击不复制", SnapshotCopyGate));
         cases.Add(new("editorDisplay", "试运行面板：高度默认 220，拖动夹在 140–460", RunPanelHeight));
         cases.Add(new("editorDisplay", "试运行面板：高度写进 ui.json", RunPanelHeightPersist));
+        cases.Add(new("editorDisplay", "左右栏收起状态写进 ui.json", PaneCollapsePersist));
     }
 
     private static void SnapshotPlaceholders()
@@ -123,5 +124,17 @@ internal static class EditorDisplaySuite
             "ToUi 带着面板比例（别被别的界面写入冲掉）");
         Check.Equal(0d, Config.ConfigBundle.ToUi(new Config.AppConfig()).EditorRunPanelRatio,
             "没拖过写 0 = 用默认值");
+    }
+
+    private static void PaneCollapsePersist()
+    {
+        var cfg = new Config.AppConfig { EditorLeftCollapsed = true, EditorRightCollapsed = true };
+        Config.UiStateFile ui = Config.ConfigBundle.ToUi(cfg);
+        Check.True(ui.EditorLeftCollapsed && ui.EditorRightCollapsed,
+            "ToUi 带着左右栏收起状态（别被别的界面写入冲掉）");
+
+        var empty = new Config.UiStateFile();
+        Check.False(empty.EditorLeftCollapsed, "ui.json 缺字段时左栏默认展开");
+        Check.False(empty.EditorRightCollapsed, "ui.json 缺字段时右栏默认展开");
     }
 }

@@ -205,6 +205,12 @@ public sealed class AppConfig
     /// </summary>
     public double EditorDrawerWidth { get; set; }
 
+    /// <summary>动作编辑器左栏是否收起（默认展开）。</summary>
+    public bool EditorLeftCollapsed { get; set; }
+
+    /// <summary>动作编辑器右栏是否收起（默认展开）。</summary>
+    public bool EditorRightCollapsed { get; set; }
+
     /// <summary>
     /// 动作编辑器试运行面板的高度占中栏高度的比例（0 = 没拖过，用默认 220）。
     /// 拖面板顶部那条细线时记下来，下次打开编辑器沿用；只在 <c>configs/ui.json</c> 里。

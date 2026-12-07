@@ -344,6 +344,50 @@
                 </Setter.Value>
             </Setter>
         </Style>
+
+        <!-- 左右栏边缘的收起把手：14×44 胶囊，悬停主色描边；收起后仍留在 16px 窄轨旁。
+             放在中栏 / 右栏的左缘，不压住左栏工具箱与步骤列表的滚动条。 -->
+        <Style x:Key="PaneHandle" TargetType="Button">
+            <Setter Property="Width" Value="18"/>
+            <Setter Property="Height" Value="48"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
+            <Setter Property="FontSize" Value="18"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Cap" Width="14" Height="44" CornerRadius="7"
+                                Background="{StaticResource SurfaceBrush}"
+                                BorderBrush="{StaticResource HintTextBrush}" BorderThickness="1"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              TextBlock.FontFamily="{TemplateBinding FontFamily}"
+                                              TextBlock.FontWeight="{TemplateBinding FontWeight}"
+                                              TextElement.FontSize="{TemplateBinding FontSize}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Cap" Property="Background"
+                                        Value="{StaticResource PrimarySoftBrush}"/>
+                                <Setter TargetName="Cap" Property="BorderBrush"
+                                        Value="{StaticResource PrimaryBrush}"/>
+                                <Setter Property="Foreground" Value="{StaticResource PrimaryBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Cap" Property="Background"
+                                        Value="{StaticResource PrimarySoftHoverBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
 
     <Grid>
@@ -363,9 +407,11 @@
             </Grid.ColumnDefinitions>
 
             <!-- ============ 左：导航 + 工具箱 / 子动作列表 ============ -->
-            <Border Grid.Column="0" Background="{StaticResource SurfaceAltBrush}"
-                    BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,1,0">
-                <Grid>
+            <Border x:Name="LeftPane" Grid.Column="0" Background="{StaticResource SurfaceAltBrush}"
+                    BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,1,0"
+                    ClipToBounds="True"
+                    PreviewMouseLeftButtonDown="LeftPane_PreviewMouseLeftButtonDown">
+                <Grid x:Name="LeftPaneBody">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
@@ -939,17 +985,19 @@
             <!-- 中栏 / 右栏之间的分隔条：只在「参数抽屉」打开时记宽度（见 RightSplitter_DragCompleted）。
                  贴在右栏左缘（覆盖的是右栏内边距，不是步骤列表的滚动条），不额外占一列，
                  所以窗口 MinWidth 的余量算法不变。 -->
-            <GridSplitter Grid.Column="2" Width="5" HorizontalAlignment="Left"
+            <GridSplitter x:Name="RightSplitter" Grid.Column="2" Width="5" HorizontalAlignment="Left"
                           ResizeBehavior="PreviousAndCurrent" ResizeDirection="Columns"
                           Background="Transparent" Cursor="SizeWE" Panel.ZIndex="10"
-                          ToolTip="拖动调整右侧参数栏的宽度"
+                          ToolTip="拖动调整右侧参数栏的宽度；双击收起 / 展开"
                           DragDelta="RightSplitter_DragDelta"
-                          DragCompleted="RightSplitter_DragCompleted"/>
+                          DragCompleted="RightSplitter_DragCompleted"
+                          PreviewMouseLeftButtonDown="RightSplitter_PreviewMouseLeftButtonDown"/>
 
             <!-- ============ 右：变量 + 动作属性 / 步骤参数（抽屉） ============ -->
-            <Border Grid.Column="2" Background="{StaticResource SurfaceAltBrush}"
-                    BorderBrush="{StaticResource BorderBrush}" BorderThickness="1,0,0,0">
-                <Grid>
+            <Border x:Name="RightPane" Grid.Column="2" Background="{StaticResource SurfaceAltBrush}"
+                    BorderBrush="{StaticResource BorderBrush}" BorderThickness="1,0,0,0"
+                    ClipToBounds="True">
+                <Grid x:Name="RightPaneBody">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
@@ -1057,6 +1105,19 @@
                     </Grid>
                 </Grid>
             </Border>
+
+            <!-- 收起 / 展开把手：中栏左缘控制左栏，右栏左缘控制右栏。
+                 都放在分隔线靠右的一侧，避免压住左栏工具箱和步骤列表的滚动条。 -->
+            <Button x:Name="LeftPaneHandle" Grid.Column="1" Style="{StaticResource PaneHandle}"
+                    HorizontalAlignment="Left" VerticalAlignment="Center" Margin="-4,0,0,0"
+                    Panel.ZIndex="20" Content="‹"
+                    ToolTip="收起左栏（双击分隔线同效）"
+                    Click="LeftPaneHandle_Click"/>
+            <Button x:Name="RightPaneHandle" Grid.Column="2" Style="{StaticResource PaneHandle}"
+                    HorizontalAlignment="Left" VerticalAlignment="Center" Margin="-3,0,0,0"
+                    Panel.ZIndex="20" Content="›"
+                    ToolTip="收起右栏（双击分隔线同效）"
+                    Click="RightPaneHandle_Click"/>
         </Grid>
 
         <Border Grid.Row="2" Background="{StaticResource SurfaceAltBrush}"
