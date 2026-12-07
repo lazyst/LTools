@@ -3,7 +3,7 @@
 // 协议：{ id, method, params } -> { id, ok, result } / { id, ok:false, error:{code,message} }
 
 const NATIVE_HOST = "com.lazyst.ltools.browser";
-const VERSION = "1.6.0";
+const VERSION = "1.6.1";
 
 let port = null;
 let reconnectTimer = null;
@@ -869,10 +869,20 @@ async function tabsCreate(params) {
   const url = (params.url || "about:blank").trim();
   if (!url) fail("precondition", "网址为空");
   assertHostAllowed(url, params.allowedHosts);
-  const tab = await chrome.tabs.create({
-    url,
-    active: params.active !== false,
-  });
+
+  let tab;
+  try {
+    tab = await chrome.tabs.create({
+      url,
+      active: params.active !== false,
+    });
+  } catch (e) {
+    // 浏览器只剩后台进程、一个窗口都没有时 chrome.tabs.create 会失败（Chrome：No current window）。
+    // 「新标签页」在没有窗口时开一个窗口才是它该有的语义；先确认窗口数真的是 0，别把别的失败吞掉。
+    const windows = await chrome.windows.getAll({});
+    if (windows.length === 0) return tabsNewWindow(params);
+    throw e;
+  }
   if (params.waitLoad !== false) {
     await waitComplete(tab.id, params.timeoutMs, {});
   }

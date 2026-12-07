@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO.Pipes;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using LTools.Core.Actions;
 using LTools.Core.Link;
 using LTools.Features.Browser;
@@ -24,6 +25,7 @@ internal static class BrowserSuite
         cases.Add(new SelfTestCase("browser", "站点白名单归一化", AllowedHostsNormalize));
         cases.Add(new SelfTestCase("browser", "输入方式归一化", InputModeNormalize));
         cases.Add(new SelfTestCase("browser", "安装器复制扩展与 manifest", InstallerCopy));
+        cases.Add(new SelfTestCase("browser", "扩展版本三处一致", ExtensionVersionsMatch));
         cases.Add(new SelfTestCase("browser", "假 Host：请求 / 超时 / 断线", FakeHost));
         cases.Add(new SelfTestCase("browser", "单元声明与分类顺序", UnitDeclarations));
         cases.Add(new SelfTestCase("browser", "拾取器：定位器参数契约", PickerContract));
@@ -271,6 +273,30 @@ internal static class BrowserSuite
         {
             TryDeleteDir(root);
         }
+    }
+
+    /// <summary>
+    /// 扩展版本在三个地方各写一份：随包的 <c>manifest.json</c>、<c>background.js</c> 的 <c>VERSION</c>，
+    /// 以及 LTools 侧的 <see cref="BrowserProtocol.ExtensionVersion"/>。只改一处会让设置页的
+    /// 「重新加载 / 安装」提示失真，所以每次都断言三者一致（读的是 exe 旁边构建出来的副本）。
+    /// </summary>
+    private static void ExtensionVersionsMatch()
+    {
+        string dir = Path.Combine(AppPaths.AppDirectory, BrowserProtocol.ExtensionFolder);
+        string manifestFile = Path.Combine(dir, "manifest.json");
+        string scriptFile = Path.Combine(dir, "background.js");
+        Check.True(File.Exists(manifestFile), "随包扩展有 manifest.json");
+        Check.True(File.Exists(scriptFile), "随包扩展有 background.js");
+        if (!File.Exists(manifestFile) || !File.Exists(scriptFile)) return;
+
+        JsonNode? manifest = JsonNode.Parse(File.ReadAllText(manifestFile));
+        Check.Equal(BrowserProtocol.ExtensionVersion,
+            manifest?["version"]?.GetValue<string>() ?? "", "manifest.json 与协议常量一致");
+
+        Match match = Regex.Match(File.ReadAllText(scriptFile), "const VERSION = \"([^\"]+)\"");
+        Check.True(match.Success, "background.js 声明了 VERSION");
+        Check.Equal(BrowserProtocol.ExtensionVersion,
+            match.Success ? match.Groups[1].Value : "", "background.js 与协议常量一致");
     }
 
     private static void FakeHost()

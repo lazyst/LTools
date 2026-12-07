@@ -24,8 +24,11 @@ internal static class BrowserProtocol
     /// <summary>Firefox 扩展 ID（manifest 的 browser_specific_settings.gecko.id）。</summary>
     public const string FirefoxExtensionId = "ltools@lazyst.local";
 
-    /// <summary>扩展版本，安装器与握手用它提示重新加载。</summary>
-    public const string ExtensionVersion = "1.6.0";
+    /// <summary>
+    /// 扩展版本（与 <c>browser-extension/manifest.json</c> 和 <c>background.js</c> 的 VERSION 三处一致，
+    /// selftest 有断言）。设置页据此提示「重新加载 / 安装 / 修复扩展」。
+    /// </summary>
+    public const string ExtensionVersion = "1.6.1";
 
     /// <summary>BrowserHost 版本。</summary>
     public const string HostVersion = "1.6.0";

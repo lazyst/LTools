@@ -13,7 +13,7 @@ public sealed class BrowserOpenUnit : IStepUnit
         Name = "打开网页",
         Category = "浏览器",
         Icon = "globe",
-        Description = "用用户已登录的浏览器打开网址；返回标签页 id 与最终地址",
+        Description = "用用户已登录的浏览器打开网址；返回标签页 id 与最终地址。浏览器没有窗口时开一个新窗口",
         Inputs = new[]
         {
             BrowserInputs.Session(),

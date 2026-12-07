@@ -177,6 +177,10 @@ agent 看页面 / 找定位器不要再建临时动作，直接用这三个工�
 | `browser.reload` | 刷新网页 | `tab`（可空） / `bypassCache` / `waitLoad` / `timeoutMs` | `tab` / `url` / `title` / `status` |
 | `browser.back` | 网页后退 | `tab`（可空） / `waitLoad` / `timeoutMs` | `tab` / `url` / `title` / `status` |
 
+- `browser.open` 勾「新标签页」时，浏览器只剩后台进程、一个窗口都没有也会开一个新窗口：
+  `tabs.create` 失败后再确认 `windows.getAll` 是 0 个窗口，才改走 `windows.create`
+  （Chrome 在这种状态下报 `No current window`）；其它失败照原样抛出。
+  不勾「新标签页」仍是「当前标签页跳转」，没有活动标签页就按 `precondition` 失败。
 - `browser.wait` 的六种条件：`exists` / `visible` / `hidden` / `text` / `url` / `count`。
   **超时只把 `done` 置 false，不中断动作**；要按失败处理就在步骤上配「失败时停止 / 重试」。
 - 点击 / 悬停 / 按键 / 输入优先走真实输入（见上）；`InputMode = synthetic` 时退回合成事件，
@@ -244,12 +248,13 @@ agent 看页面 / 找定位器不要再建临时动作，直接用这三个工�
    **不需要管理员**。
 4. 在 `LTools.BrowserHost.exe` 同目录写 `browser-host.json`（`dataRoot`），Host 启动时据此找数据根。
 5. 用户在浏览器扩展页打开「开发者模式」→「加载已解压的扩展程序」→ 选 `browser/extension/`。
-   扩展 ID 由 `manifest.key` 固定，升级 LTools 后重新加载扩展即可，不用重新注册 Host。
+   扩展 ID 由 `manifest.key` 固定，升级 LTools 后先点一次「安装 / 修复扩展」把副本换成新版本，
+   再到扩展页点「重新加载」即可，不用重新注册 Host。
 
 设置 →「浏览器自动化」页提供：允许动作控制浏览器的开关（`Enabled`）、默认浏览器、默认超时、
 **输入方式**、**站点白名单**、**安装 / 修复扩展**、**打开扩展目录**、**打开扩展页**、**重新检测**、**卸载**。
-状态会显示扩展副本版本、注册了哪些浏览器、哪些 Host 正在跑；浏览器里加载的扩展版本与随包版本
-不一致时提示「到扩展页点重新加载」。
+状态会显示扩展副本版本、注册了哪些浏览器、哪些 Host 正在跑；副本版本比随包版本旧时提示
+「有新版本，点『安装 / 修复扩展』」，浏览器里加载的扩展版本与随包版本不一致时提示「到扩展页点重新加载」。
 `BrowserInstaller` 还提供 `Status()`、`Uninstall()`、`OpenExtensionsPage()` 供其它入口复用。
 
 ## 7. 多浏览器 / 多 Profile / 右键菜单

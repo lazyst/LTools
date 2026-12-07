@@ -212,6 +212,14 @@ public partial class ConfigHelperWindow
         string extension = status.ExtensionInstalled
             ? "扩展已复制" + version
             : "扩展还没安装 / 复制";
+        // 数据根里的副本比随包版本旧：只提示「重新加载」不够——用户得先点「安装 / 修复扩展」换掉文件，
+        // 浏览器里加载的才会变成新版本。
+        string outdated = status.ExtensionInstalled &&
+                          status.ExtensionVersion.Length > 0 &&
+                          !string.Equals(status.ExtensionVersion, BrowserProtocol.ExtensionVersion,
+                              StringComparison.OrdinalIgnoreCase)
+            ? "（有新版本 v" + BrowserProtocol.ExtensionVersion + "，点「安装 / 修复扩展」）"
+            : "";
         string registered = status.Registered.Count == 0
             ? "没有注册 Native Host"
             : "已注册 " + string.Join(" / ", status.Registered);
@@ -231,7 +239,7 @@ public partial class ConfigHelperWindow
             ? " · 扩展 v" + string.Join(" / ", versions) + " 需要到扩展页点「重新加载」"
             : "";
 
-        BrowserStatusText.Text = extension + " · " + registered + " · " + hosts + stale +
+        BrowserStatusText.Text = extension + outdated + " · " + registered + " · " + hosts + stale +
                                  (AppState.Browser.Enabled ? "" : " · 当前禁止动作控制浏览器");
     }
 }
