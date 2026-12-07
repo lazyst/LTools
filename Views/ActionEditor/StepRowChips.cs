@@ -11,17 +11,18 @@ namespace LTools.Views;
 public sealed record StepChip(string Text, string Tip, bool Warn);
 
 /// <summary>
-/// 步骤行的「附加状态」标记（跳过 / 失败继续 / 重试 / 延迟 / 备注）。
+/// 步骤行的「附加状态」标记（跳过 / 失败继续 / 重试 / 延迟）。
 /// </summary>
 /// <remarks>
 /// <para>
 /// 以前这些信息挤在两处：跳过被拼进标题（<c>文本处理（跳过）</c>）、重试被拼进摘要（<c>… · ⟳3</c>），
-/// 失败继续 / 延迟 / 备注则在列表上完全看不见。现在统一成行尾的一排 chip，
+/// 失败继续 / 延迟则在列表上完全看不见。现在统一成行尾的一排 chip，
 /// 摘要只剩「这一步在做什么」，状态一眼能扫到。
 /// </para>
 /// <para>
-/// 顺序固定：跳过 → 失败继续 → 重试 → 重试条件（<c>仅未找到</c>）→ 延迟 → 备注
-/// （从「最影响执行结果」到「只是备注」）。
+/// 顺序固定：跳过 → 失败继续 → 重试 → 重试条件（<c>仅未找到</c>）→ 延迟
+/// （从「最影响执行结果」到「只是附加说明」）。备注不在这里：它有自己的行内文本
+/// （<see cref="StepNoteText"/>，显示成「备注：…」）。
 /// </para>
 /// </remarks>
 internal static class StepRowChips
@@ -53,10 +54,6 @@ internal static class StepRowChips
         if (step.DelayMs > 0)
             chips.Add(new StepChip($"延迟 {Duration(step.DelayMs)}",
                 $"这一步跑完后等 {step.DelayMs} 毫秒再往下", false));
-
-        string note = step.Note?.Trim() ?? "";
-        if (note.Length > 0)
-            chips.Add(new StepChip("备注", note, false));
 
         return chips;
     }

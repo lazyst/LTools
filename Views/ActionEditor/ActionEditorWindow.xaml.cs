@@ -381,6 +381,9 @@ public sealed class StepRow : INotifyPropertyChanged
     private static readonly PropertyChangedEventArgs OutputArgs = new(nameof(Output));
     private static readonly PropertyChangedEventArgs ChipsArgs = new(nameof(Chips));
     private static readonly PropertyChangedEventArgs ChipsVisibilityArgs = new(nameof(ChipsVisibility));
+    private static readonly PropertyChangedEventArgs NoteTextArgs = new(nameof(NoteText));
+    private static readonly PropertyChangedEventArgs NoteVisibilityArgs = new(nameof(NoteVisibility));
+    private static readonly PropertyChangedEventArgs NoteTipArgs = new(nameof(NoteTip));
     private static readonly PropertyChangedEventArgs OutputVisibilityArgs = new(nameof(OutputVisibility));
     private static readonly PropertyChangedEventArgs NumberArgs = new(nameof(Number));
     private static readonly PropertyChangedEventArgs IndexArgs = new(nameof(Index));
@@ -397,6 +400,7 @@ public sealed class StepRow : INotifyPropertyChanged
         _rowTip = null;
         _output = null;
         _chips = null;
+        _noteText = null;
         _jump = null;
         _issueLoaded = false;
         _issueMark = "";
@@ -412,6 +416,9 @@ public sealed class StepRow : INotifyPropertyChanged
         handler(this, OutputArgs);
         handler(this, ChipsArgs);
         handler(this, ChipsVisibilityArgs);
+        handler(this, NoteTextArgs);
+        handler(this, NoteVisibilityArgs);
+        handler(this, NoteTipArgs);
         handler(this, OutputVisibilityArgs);
         handler(this, IssueMarkArgs);
         handler(this, IssueBrushArgs);
@@ -646,12 +653,22 @@ public sealed class StepRow : INotifyPropertyChanged
 
     private IReadOnlyList<StepChip>? _chips;
 
-    /// <summary>状态 chip（跳过 / 失败继续 / ⟳3 / 延迟 / 备注），空列表 = 不占地方。</summary>
+    /// <summary>状态 chip（跳过 / 失败继续 / ⟳3 / 延迟），空列表 = 不占地方。</summary>
     public IReadOnlyList<StepChip> Chips =>
         _chips ??= Step == null ? Array.Empty<StepChip>() : StepRowChips.Describe(Step);
 
     public Visibility ChipsVisibility =>
         Chips.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+    private string? _noteText;
+
+    /// <summary>备注（压成一行、超长截断）；空串 = 没有备注。</summary>
+    public string NoteText => _noteText ??= StepNoteText.Flatten(Step?.Note);
+
+    /// <summary>完整备注（原文，保留换行）：行内只显示截断版，悬停看这个。</summary>
+    public string NoteTip => Step?.Note?.Trim() ?? "";
+
+    public Visibility NoteVisibility => NoteText.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 
     public Visibility OutputVisibility =>
         Output.Length > 0 ? Visibility.Visible : Visibility.Collapsed;

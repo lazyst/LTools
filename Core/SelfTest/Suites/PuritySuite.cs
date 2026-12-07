@@ -43,20 +43,19 @@ internal static class PuritySuite
 
         var note = Step.Of("flow.delay");
         note.Note = "  等一下再点  ";
-        StepChip noteChip = Single(note);
-        Check.Equal("备注", noteChip.Text, "备注 chip 的标题只是「备注」");
-        Check.Equal("等一下再点", noteChip.Tip, "备注内容去空白后放进悬停说明");
+        Check.Equal(0, StepRowChips.Describe(note).Count, "备注不占 chip（行内另起一行显示）");
+        Check.Equal("等一下再点", StepNoteText.Flatten(note.Note), "备注内容去空白后进入行内文本");
 
-        // 顺序固定：跳过 → 失败继续 → 重试 → 延迟 → 备注。
+        // 顺序固定：跳过 → 失败继续 → 重试 → 延迟。
         var all = Step.Of("flow.delay").Skip().ContinueOnFail().RetryTimes(2, 500).Wait(1500);
         all.Note = "收尾";
         var chips = StepRowChips.Describe(all);
-        Check.Equal(5, chips.Count, "五项都设上就是五个 chip");
-        Check.Equal("跳过|失败继续|⟳2|延迟 1.5s|备注",
+        Check.Equal(4, chips.Count, "四项都设上就是四个 chip（备注不算）");
+        Check.Equal("跳过|失败继续|⟳2|延迟 1.5s",
             string.Join("|", chips.Select(c => c.Text)), "chip 顺序固定");
 
-        // 提醒色只给「会影响执行结果」的三项；延迟与备注是中性色。
-        Check.Equal("True|True|True|False|False",
+        // 提醒色只给「会影响执行结果」的三项；延迟是中性色。
+        Check.Equal("True|True|True|False",
             string.Join("|", chips.Select(c => c.Warn)), "只有跳过 / 失败继续 / 重试用提醒色");
 
         // 悬停说明要把具体数字说清楚，别只说「重试」。
@@ -64,10 +63,11 @@ internal static class PuritySuite
         Check.Contains(chips[2].Tip, "500 毫秒", "重试 chip 的说明带间隔");
         Check.Contains(chips[3].Tip, "1500 毫秒", "延迟 chip 的说明带毫秒数");
 
-        // 空白备注不算备注（否则每个动过的步骤都会多一个空 chip）。
+        // 空白备注不算备注（行里那一行不出现）。
         var blank = Step.Of("flow.delay");
         blank.Note = "   ";
         Check.Equal(0, StepRowChips.Describe(blank).Count, "空白备注不产生 chip");
+        Check.Equal("", StepNoteText.Flatten(blank.Note), "空白备注不产生行内文本");
     }
 
     private static void ChipDuration()

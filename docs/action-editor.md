@@ -93,6 +93,8 @@
 - 注释：行首 `//`、次要色斜体、浅灰底；流程控制一行：行首 `↳` + 蓝灰关键字，不画块。
 - 普通步骤：4px 中性圆点，不再按分类上色。行内状态 chip / 输出变量仍是行尾的中性小标签，
   只有「跳过 / 失败继续 / 重试」用提醒色。
+- 备注在正文下面另起一行、写成「备注：…」（`StepNoteText`）：压成单行（多行用 `·` 连接、空行丢掉），
+  超出这一行宽度自动 `…`，硬上限 200 字；悬停看完整原文。备注不再占一个只有两个字「备注」的 chip。
 - 判定唯一来源是 `StepSummary.Segments`（纯数据，`Core/SelfTest/Suites/StepRowSuite.cs` 里 `steprow` 组直接断言）；
   `Views/Controls/StepLineText` 的 `KeywordBrush` 由行按 `FlowKind` 绑定；
   `Views/Controls/StepRails` 按 `Rails` 逐层画 2px 竖线。`StepSummary.Describe` / `ConditionText`

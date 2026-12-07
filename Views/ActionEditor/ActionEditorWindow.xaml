@@ -146,31 +146,48 @@
                         <controls:StepRails Rails="{Binding Rails}" RenderOptions.EdgeMode="Aliased"/>
                     </Grid>
 
-                    <!-- 中性圆点 / 注释 // / 流程控制 ↳ + 单色的行内容 -->
-                    <Grid Grid.Column="3" Margin="4,0,6,0" VerticalAlignment="Center">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-                        <Border Width="4" Height="4" CornerRadius="2"
-                                VerticalAlignment="Center" Margin="0,0,6,0"
-                                Background="{StaticResource StepBulletBrush}"
-                                Visibility="{Binding BulletVisibility}"/>
-                        <TextBlock x:Name="CommentMark" Text="//" Visibility="Collapsed"
-                                   VerticalAlignment="Center" Margin="0,0,5,0"
-                                   FontFamily="{StaticResource MonoFont}" FontSize="11"
-                                   Foreground="{StaticResource HintTextBrush}"/>
-                        <TextBlock Text="{Binding LeadGlyph}"
-                                   VerticalAlignment="Center" Margin="0,0,5,0"
-                                   FontSize="{StaticResource FontSizeHint}"
-                                   Foreground="{Binding FlowBrush}"
-                                   Visibility="{Binding LeadGlyphVisibility}"/>
-                        <controls:StepLineText Grid.Column="1" Segments="{Binding Segments}"
-                                               KeywordBrush="{Binding FlowBrush}"
-                                               FontSize="{StaticResource FontSizeSecondary}"
-                                               TextWrapping="Wrap" LineHeight="18" MaxHeight="36"
-                                               ToolTip="{Binding RowTip}"/>
-                    </Grid>
+                    <!-- 中性圆点 / 注释 // / 流程控制 ↳ + 单色的行内容；备注另起一行（备注：…） -->
+                    <StackPanel Grid.Column="3" Margin="4,0,6,0" VerticalAlignment="Center">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Border Width="4" Height="4" CornerRadius="2"
+                                    VerticalAlignment="Center" Margin="0,0,6,0"
+                                    Background="{StaticResource StepBulletBrush}"
+                                    Visibility="{Binding BulletVisibility}"/>
+                            <TextBlock x:Name="CommentMark" Text="//" Visibility="Collapsed"
+                                       VerticalAlignment="Center" Margin="0,0,5,0"
+                                       FontFamily="{StaticResource MonoFont}" FontSize="11"
+                                       Foreground="{StaticResource HintTextBrush}"/>
+                            <TextBlock Text="{Binding LeadGlyph}"
+                                       VerticalAlignment="Center" Margin="0,0,5,0"
+                                       FontSize="{StaticResource FontSizeHint}"
+                                       Foreground="{Binding FlowBrush}"
+                                       Visibility="{Binding LeadGlyphVisibility}"/>
+                            <controls:StepLineText Grid.Column="1" Segments="{Binding Segments}"
+                                                   KeywordBrush="{Binding FlowBrush}"
+                                                   FontSize="{StaticResource FontSizeSecondary}"
+                                                   TextWrapping="Wrap" LineHeight="18" MaxHeight="36"
+                                                   ToolTip="{Binding RowTip}"/>
+                        </Grid>
+
+                        <!-- 备注：压成一行，「备注：」用小字提示色，正文次要色；超出行宽自动 …，悬停看全文 -->
+                        <Grid Margin="0,1,0,0" Visibility="{Binding NoteVisibility}"
+                              ToolTip="{Binding NoteTip}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="备注：" FontSize="{StaticResource FontSizeHint}"
+                                       Foreground="{StaticResource HintTextBrush}"/>
+                            <TextBlock Grid.Column="1" Text="{Binding NoteText}"
+                                       FontSize="{StaticResource FontSizeHint}"
+                                       Foreground="{StaticResource SecondaryTextBrush}"
+                                       TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+                        </Grid>
+                    </StackPanel>
 
                     <!-- 输出变量：→ 名（中性灰，不抢正文） -->
                     <Border Grid.Column="4" Background="{StaticResource SurfaceAltBrush}" CornerRadius="3"
@@ -185,7 +202,7 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- 状态 chip：跳过 / 失败继续 / ⟳3 / 延迟 / 备注（判定见 StepRowChips） -->
+                    <!-- 状态 chip：跳过 / 失败继续 / ⟳3 / 延迟（判定见 StepRowChips） -->
                     <ItemsControl Grid.Column="5" ItemsSource="{Binding Chips}" VerticalAlignment="Center"
                                   Margin="0,0,4,0" Visibility="{Binding ChipsVisibility}">
                         <ItemsControl.ItemsPanel>

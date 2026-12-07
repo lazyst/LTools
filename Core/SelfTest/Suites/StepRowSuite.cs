@@ -21,6 +21,7 @@ internal static class StepRowSuite
         cases.Add(new("steprow", "行内容分段：名称 / 字符串 / 数字 / 变量 / 枚举 / 文件 / 标识符", Segments));
         cases.Add(new("steprow", "注释 / 条件 / 标记行的分段", SpecialRows));
         cases.Add(new("steprow", "流程分组与色板", FlowGroups));
+        cases.Add(new("steprow", "备注行内文案：压成一行、超长截断", NoteText));
     }
 
     private static void Segments()
@@ -145,6 +146,24 @@ internal static class StepRowSuite
         List<StepSegment> placeholder = StepSummary.PlaceholderSegments("这一支为空");
         Check.Equal(1, placeholder.Count, "占位行只有提示文字");
         Check.Equal(StepTone.Muted, placeholder[0].Tone, "占位行用提示色");
+    }
+
+    private static void NoteText()
+    {
+        Check.Equal("", StepNoteText.Flatten(null), "没有备注");
+        Check.Equal("", StepNoteText.Flatten("   \r\n  "), "只有空白当没有");
+        Check.Equal("这一张要给客户看", StepNoteText.Flatten("这一张要给客户看"), "单行原样");
+        Check.Equal("第一行 · 第二行", StepNoteText.Flatten("第一行\r\n第二行"), "多行压成一行");
+        Check.Equal("第一行 · 第三行", StepNoteText.Flatten("第一行\n\n  \n第三行"), "空行丢掉");
+        Check.Equal("首尾留白去掉", StepNoteText.Flatten("  首尾留白去掉  "), "首尾空白去掉");
+
+        string longNote = new string('备', StepNoteText.MaxChars + 30);
+        string cut = StepNoteText.Flatten(longNote);
+        Check.Equal(StepNoteText.MaxChars + 1, cut.Length, "超过上限截到 200 字再加省略号");
+        Check.Equal('…', cut[^1], "截断带省略号");
+
+        string exactly = new string('注', StepNoteText.MaxChars);
+        Check.Equal(exactly, StepNoteText.Flatten(exactly), "正好 200 字不截");
     }
 
     private static void FlowGroups()

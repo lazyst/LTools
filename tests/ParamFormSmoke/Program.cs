@@ -1600,6 +1600,7 @@ internal static partial class Program
 
         var longText = Step.Of("ui.toast")
             .WithText("text", "这是一段很长的提示，用来验证内容超过一行时会自然换行，而不是被截断");
+        longText.Note = "第一行备注：先给客户看\n第二行补充：多行会压成一行用 · 连接，超出行宽再省略";
 
         program.Steps.Add(comment);
         program.Steps.Add(branch);
@@ -1642,7 +1643,17 @@ internal static partial class Program
             $"子步骤缩进一层 20px（实际 {shotRow?.IndentWidth}）");
         Check(shotRow?.BulletVisibility == Visibility.Visible, "普通步骤画中性圆点");
         Check(shotRow?.Output == "shot", "输出变量保留在行尾");
-        Check(shotRow?.Chips.Any(c => c.Text == "备注") == true, "步骤备注以 chip 显示在行尾");
+        Check(shotRow?.NoteText == "这一张要给客户看", $"备注展开成一行文本（实际「{shotRow?.NoteText}」）");
+        Check(shotRow?.NoteVisibility == Visibility.Visible, "有备注时备注行可见");
+        Check(shotRow?.NoteTip == "这一张要给客户看", "备注悬停给原文");
+        Check(shotRow?.Chips.Any(c => c.Text == "备注") != true, "备注不再占 chip（改成行内一行）");
+        Check(shotRow?.Chips.Any(c => c.Text == "跳过") != true, "没勾跳过就不出跳过 chip");
+
+        // 多行备注压成一行；截图留给肉眼确认排版（「备注：」在正文下一行）。
+        StepRow? noteRow = rows.LastOrDefault(r => r.Step?.Unit == "ui.toast" && r.Depth == 0);
+        Check(noteRow?.NoteText == "第一行备注：先给客户看 · 第二行补充：多行会压成一行用 · 连接，超出行宽再省略",
+            $"多行备注压成一行（实际「{noteRow?.NoteText}」）");
+        SavePng(editor, "step-note.png");
 
         // 循环块：青绿；嵌套如果的第二层 40px。
         StepRow loop = rows.First(r => r.IsBlock && r.FlowKind == FlowKind.loop);
