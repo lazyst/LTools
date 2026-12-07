@@ -155,6 +155,9 @@ public sealed class UiStateFile
     /// <summary>动作编辑器试运行面板的高度（占中栏高度的比例）；0 / 缺省 = 默认 220。</summary>
     public double EditorRunPanelRatio { get; set; }
 
+    /// <summary>「选择应用 / 程序」最近用过的目标（exe 路径或 AUMID），最近的在前。</summary>
+    public List<string>? RecentApps { get; set; }
+
     /// <summary>贴图管理页每页几条（0 / 缺省 = 默认 20）。</summary>
     public int PinPageSize { get; set; }
 

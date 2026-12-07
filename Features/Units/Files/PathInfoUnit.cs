@@ -121,39 +121,8 @@ public sealed class PathInfoUnit : IStepUnit
     private static string Format(DateTime time) =>
         time == DateTime.MinValue ? "" : time.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
 
-    /// <summary>解析 .lnk 指向的路径；不是快捷方式 / 解析失败返回空串。</summary>
-    private static string ResolveShortcut(string path)
-    {
-        if (!string.Equals(Path.GetExtension(path), ".lnk", StringComparison.OrdinalIgnoreCase))
-            return "";
-
-        object? shell = null;
-        try
-        {
-            Type? type = Type.GetTypeFromProgID("WScript.Shell");
-            if (type == null) return "";
-
-            shell = Activator.CreateInstance(type);
-            if (shell == null) return "";
-
-            dynamic link = ((dynamic)shell).CreateShortcut(path);
-            return (string?)link.TargetPath ?? "";
-        }
-        catch (Exception ex)
-        {
-            AppLog.Warn("File", $"解析快捷方式失败（{path}）：{ex.Message}");
-            return "";
-        }
-        finally
-        {
-            try
-            {
-                if (shell != null && System.Runtime.InteropServices.Marshal.IsComObject(shell))
-                    System.Runtime.InteropServices.Marshal.ReleaseComObject(shell);
-            }
-            catch { /* 已释放 */ }
-        }
-    }
+    /// <summary>解析 .lnk 指向的路径；不是快捷方式 / 解析失败返回空串（与选择应用共用一份实现）。</summary>
+    private static string ResolveShortcut(string path) => LTools.Core.Apps.Shortcuts.ResolveTarget(path);
 }
 
 /// <summary>在资源管理器里定位文件 / 打开所在文件夹。</summary>

@@ -213,6 +213,12 @@ public sealed class AppConfig
     public double EditorRunPanelRatio { get; set; }
 
     /// <summary>
+    /// 「选择应用 / 程序」最近用过的目标（exe 路径或 AUMID），最近的在前（最多 12 条）。
+    /// 只影响选择器里的排序；只在 <c>configs/ui.json</c> 里。
+    /// </summary>
+    public List<string>? RecentApps { get; set; }
+
+    /// <summary>
     /// 贴图管理页每页几条（0 = 默认 20）。照上游 <c>interface/pinned_window_management_page_size</c>，
     /// 只在 <c>configs/ui.json</c> 里。
     /// </summary>

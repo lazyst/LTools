@@ -122,6 +122,8 @@
     <InternalsVisibleTo Include="ApiSmoke" />
     <!-- 浏览器桥的环回冒烟（tests/BrowserSmoke）：会话表与安装器都是 internal。 -->
     <InternalsVisibleTo Include="BrowserSmoke" />
+    <!-- 参数表单冒烟（tests/ParamFormSmoke）：直接给应用选择器塞假列表、调过滤。 -->
+    <InternalsVisibleTo Include="ParamFormSmoke" />
   </ItemGroup>
 
   <ItemGroup>

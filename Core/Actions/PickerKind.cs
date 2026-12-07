@@ -86,6 +86,12 @@ public enum PickerKind
     /// <c>BrowserPickBridge</c> 走链路，见 <c>Views/ActionEditor/ValueField.Browser.cs</c>。
     /// </summary>
     browserElement = 1 << 20,
+
+    /// <summary>
+    /// 从系统里挑一个应用 / 程序（开始菜单、桌面快捷方式、注册表 App Paths、商店应用），
+    /// 填 exe 绝对路径或 <c>shell:AppsFolder\AUMID</c>。见 <c>Views/AppPickerWindow</c>。
+    /// </summary>
+    app = 1 << 21,
 }
 
 /// <summary>没声明 <see cref="InputSpec.Pickers"/> 时，按编辑器形态推出的可用来源。</summary>

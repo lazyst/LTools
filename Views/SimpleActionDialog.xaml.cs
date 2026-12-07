@@ -127,8 +127,10 @@ public partial class SimpleActionDialog : Window
                 break;
 
             case SimpleActions.LaunchApp:
-                _text = TextRow("程序", values["target"], "可执行文件 / 快捷方式 / 脚本");
-                AddBrowseButton(_text, PickProgram);
+                _text = TextRow("程序", values["target"], "可执行文件 / 快捷方式 / 商店应用");
+                // 用「选择应用/程序…」代替旧的文件浏览：开始菜单、桌面、注册表、商店应用都在里面，
+                // 绿色软件也能在弹窗里点「浏览 exe…」自己选。
+                AddBrowseButton(_text, owner => AppPickerWindow.Pick(owner, _text?.Text), "选择应用…");
                 _extra = TextRow("参数", values["args"], "可留空；会原样追加在程序路径后面");
                 break;
 
@@ -236,12 +238,14 @@ public partial class SimpleActionDialog : Window
         return box;
     }
 
-    private void AddBrowseButton(TextBox box, Func<Window, string?> pick)
+    /// <summary>亮出输入框右边的按钮并接上取值器（默认文案「浏览…」）。</summary>
+    private void AddBrowseButton(TextBox box, Func<Window, string?> pick, string content = "浏览…")
     {
         if (box.Parent is not Grid grid) return;
         var button = grid.Children.OfType<Button>().FirstOrDefault();
         if (button == null) return;
 
+        button.Content = content;
         button.Visibility = Visibility.Visible;
         button.Click += (_, _) =>
         {
@@ -475,17 +479,6 @@ public partial class SimpleActionDialog : Window
             Title = "选择要打开的文件",
             CheckFileExists = true,
             Filter = "所有文件|*.*",
-        };
-        return dialog.ShowDialog(owner) == true ? dialog.FileName : null;
-    }
-
-    private static string? PickProgram(Window owner)
-    {
-        var dialog = new OpenFileDialog
-        {
-            Title = "选择程序",
-            CheckFileExists = true,
-            Filter = "程序|*.exe;*.lnk;*.bat;*.cmd;*.ps1|所有文件|*.*",
         };
         return dialog.ShowDialog(owner) == true ? dialog.FileName : null;
     }

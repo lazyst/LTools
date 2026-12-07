@@ -1,3 +1,4 @@
+using System;
 using System.Diagnostics;
 using LTools.Core;
 using LTools.Core.Actions;
@@ -5,7 +6,7 @@ using LTools.Core.Storage;
 
 namespace LTools.Features.Units.Apps;
 
-/// <summary>启动程序：按工作目录 / 解析基准定位相对路径后启动，返回进程号。</summary>
+/// <summary>启动程序：按工作目录 / 解析基准定位相对路径后启动，返回进程号；商店应用交给 shell。</summary>
 public sealed class LaunchAppUnit : IStepUnit
 {
     public UnitSpec Spec { get; } = new()
@@ -14,10 +15,13 @@ public sealed class LaunchAppUnit : IStepUnit
         Name = "启动程序",
         Category = "窗口与程序",
         Icon = "play",
-        Description = "启动一个可执行文件；相对路径按「工作目录」和「解析基准」定位",
+        Description = "启动一个可执行文件；相对路径按「工作目录」和「解析基准」定位。"
+                      + "程序可以从「▾ 来源 → 选择应用/程序…」里挑（开始菜单 / 商店应用都行）",
         Inputs = new[]
         {
-            new InputSpec("target", "程序", ValueKind.text, InputEditor.file, Required: true),
+            new InputSpec("target", "程序", ValueKind.text, InputEditor.file, Required: true,
+                Description: "exe 路径；商店 / 打包应用是 shell:AppsFolder\\包名!应用（选择器会自动填）",
+                Pickers: PickerKind.variable | PickerKind.file | PickerKind.app),
             new InputSpec("args", "参数", ValueKind.text, InputEditor.multiline),
             new InputSpec("workdir", "工作目录", ValueKind.text, InputEditor.folder,
                 Description: "启动程序的工作目录；留空 = LTools 目录",
@@ -38,6 +42,17 @@ public sealed class LaunchAppUnit : IStepUnit
     {
         string target = args.Text("target").Trim();
         if (target.Length == 0) throw new ActionException("启动程序缺少「程序」");
+
+        // 商店 / 打包应用：shell:AppsFolder\<AUMID> 交给 explorer 激活。
+        // 提权进程直接 CreateProcess 起不来商店应用，explorer 会转发给当前用户的 shell。
+        if (target.StartsWith("shell:", StringComparison.OrdinalIgnoreCase))
+        {
+            Process.Start(ProcessLauncher.BuildShell(target));
+            ctx.SetOutput("pid", Value.FromNumber(0));
+            ctx.SetOutput("started", Value.FromBool(true));
+            ctx.SetOutput("value", Result(0));
+            return;
+        }
 
         // 相对工作目录先认动作自己的目录（与「运行命令」同一条规则）：草稿里写 files，采纳后还是 files。
         string? resourceRoot = ctx.ResourceRoot;

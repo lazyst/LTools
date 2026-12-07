@@ -40,6 +40,13 @@ public partial class ValueField
         if (!string.IsNullOrWhiteSpace(name)) SetLiteral(name!);
     }
 
+    /// <summary>「选择应用/程序」：填 exe 绝对路径，或 <c>shell:AppsFolder\AUMID</c>（商店应用）。</summary>
+    private void PickApp()
+    {
+        string? target = AppPickerWindow.Pick(Window.GetWindow(this), LiteralText);
+        if (!string.IsNullOrWhiteSpace(target)) SetLiteral(target!);
+    }
+
     private void PickFile()
     {
         var dlg = new OpenFileDialog

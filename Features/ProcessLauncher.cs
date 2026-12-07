@@ -26,6 +26,15 @@ internal static class ProcessLauncher
         return psi;
     }
 
+    /// <summary>
+    /// 打 shell URI（<c>shell:AppsFolder\AUMID</c>）：由 explorer 激活商店 / 打包应用。
+    /// 提权进程直接 CreateProcess 起不来这类应用，explorer 会把它转给当前用户的 shell。
+    /// </summary>
+    public static ProcessStartInfo BuildShell(string shellTarget) => new("explorer.exe", $"\"{shellTarget}\"")
+    {
+        UseShellExecute = true,
+    };
+
     /// <summary>命令行拆分：首段（带引号或到空格）为 exe，其余为参数。</summary>
     public static bool TrySplitCommandLine(string cmd, out string exe, out string args)
     {

@@ -122,13 +122,18 @@ public partial class ValueField
         (Pickers & (PickerKind.file | PickerKind.folder | PickerKind.image | PickerKind.region
                     | PickerKind.window | PickerKind.windowClass | PickerKind.process
                     | PickerKind.point | PickerKind.color | PickerKind.keys
-                    | PickerKind.control | PickerKind.drag | PickerKind.browserElement)) != PickerKind.none;
+                    | PickerKind.control | PickerKind.drag | PickerKind.browserElement
+                    | PickerKind.app)) != PickerKind.none;
 
     private void AddSelectionPickers()
     {
         if (Pickers.HasFlag(PickerKind.browserElement))
             AddItem("◎", "拾取网页元素…", "在浏览器里点选，填定位器",
                 "网页元素 拾取 定位器 browser pick", PickBrowserElement);
+
+        if (Pickers.HasFlag(PickerKind.app))
+            AddItem("▣", "选择应用/程序…", "开始菜单 / 桌面 / 商店应用，支持拼音首字母",
+                "应用 app 程序 exe 启动 选择", PickApp);
 
         if (Pickers.HasFlag(PickerKind.window))
             AddItem("▤", "选择窗口…", "填窗口标题（按包含匹配）", "窗口 window 标题", PickWindowTitle);

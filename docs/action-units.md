@@ -79,7 +79,8 @@ UnitSpec
   `browser.getCookies` / `setCookie` / `deleteCookies` Cookie、`browser.pick` 拾取、
   `browser.extractList` 列表提取、`browser.fillForm` 批量表单、`browser.waitResponse` 等响应、
   `browser.closeTab` 关闭标签页、`browser.close` 断开浏览器（见 [browser.md](browser.md)）
-- **窗口与程序**：`app.launch` 启动程序、`app.runCommand` 运行命令、`app.process` 进程操作、
+- **窗口与程序**：`app.launch` 启动程序（「程序」可从「选择应用/程序…」挑开始菜单 / 商店应用；商店应用存
+  `shell:AppsFolder\…`，执行时交给 explorer）、`app.runCommand` 运行命令、`app.process` 进程操作、
   `window.find` 查找窗口、`window.foreground` 前台窗口、`window.operate` 窗口操作、
   `window.wait` 等待窗口（出现 / 消失 / 成为前台 / 最小化 / 恢复；定位条件 = 标题包含 + 进程名 + 类名
   （AND），默认只找可见窗口，可勾「包含隐藏窗口」）、`window.message`

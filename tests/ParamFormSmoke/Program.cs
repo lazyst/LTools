@@ -9,6 +9,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using LTools.Core.Actions;
+using LTools.Core.Apps;
 using LTools.Core.Running;
 using LTools.Features;
 using LTools.Views;
@@ -113,6 +114,7 @@ internal static class Program
         SwitchPerfSection();
         DrawerWidthSection();
         RunPanelSection();
+        AppPickerSection();
         DrawerAddSection();
         DrawerConditionSection();
         DirtySection();
@@ -550,6 +552,121 @@ internal static class Program
 
         editor.GetType().GetField("_saved", Any)?.SetValue(editor, true);
         editor.Close();
+    }
+
+    /// <summary>
+    /// 应用选择器：拼音 / 首字母 / 子序列能搜到，最近用过的排前面，图标取得到，空结果有提示。
+    /// </summary>
+    private static void AppPickerSection()
+    {
+        string notepad = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.System), "notepad.exe");
+        Check(File.Exists(notepad), "找得到 notepad.exe 用来测图标");
+
+        var entries = new List<AppEntry>
+        {
+            new() { Name = "微信", Target = @"C:\apps\wechat.exe", Kind = AppKind.executable, Source = "appsFolder" },
+            new() { Name = "计算器", Target = "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", Kind = AppKind.package, Source = "appsFolder" },
+            new() { Name = "Visual Studio Code", Target = @"C:\apps\code.exe", Kind = AppKind.executable, Source = "desktop" },
+            new() { Name = "记事本", Target = notepad, Kind = AppKind.executable, Source = "appsFolder" },
+        };
+        foreach (AppEntry entry in entries) AppCatalog.Prepare(entry);
+
+        var window = new AppPickerWindow(entries, new[] { @"C:\apps\wechat.exe" }, null);
+        window.Show();
+        window.UpdateLayout();
+
+        var list = (ListBox?)Field(window, "ItemList");
+        var emptyHint = (TextBlock?)Field(window, "EmptyHint");
+        var countText = (TextBlock?)Field(window, "CountText");
+        Check(list != null && emptyHint != null && countText != null, "选择器的控件都在");
+        if (list == null || emptyHint == null || countText == null)
+        {
+            window.Close();
+            return;
+        }
+
+        List<AppPickerRow> Rows() => list.Items.OfType<AppPickerRow>().ToList();
+
+        // 点选回归：ListBox / ListBoxItem 一旦 Focusable=False，WPF 就把点选吞了，永远只选中第一行。
+        var firstItem = (ListBoxItem?)list.ItemContainerGenerator.ContainerFromIndex(0);
+        Check(list.Focusable, "列表本身可获得焦点（否则点选不生效）");
+        Check(firstItem == null || firstItem.Focusable, "列表项可获得焦点（否则只能选第一行）");
+
+        window.ApplyFilter("wx");
+        window.UpdateLayout();
+        Check(Rows().Count == 1 && Rows()[0].Name == "微信", "wx 命中微信");
+        Check((list.SelectedItem as AppPickerRow)?.Name == "微信", "第一条被选中（回车就能用）");
+
+        window.ApplyFilter("jsq");
+        window.UpdateLayout();
+        Check(Rows().Count == 1 && Rows()[0].Name == "计算器", "jsq 命中计算器");
+
+        window.ApplyFilter("vscode");
+        window.UpdateLayout();
+        Check(Rows().Count == 1 && Rows()[0].Name == "Visual Studio Code", "vscode 用子序列命中");
+
+        window.ApplyFilter("");
+        window.UpdateLayout();
+        Check(Rows().Count == 4 && Rows()[0].Name == "微信", "空搜索时最近用过的排第一");
+        Check(Rows()[0].RecentTag == "最近", "第一行带「最近」标记");
+        Check(Rows().Count(r => r.RecentTag.Length > 0) == 1, "只有最近用过的那条带标记");
+        Check(countText.Text == "4 / 4", $"右上角显示数量（实际「{countText.Text}」）");
+        SavePng(window, "app-picker.png");
+
+        // 选中第二行后重新过滤（后台刷新走同一条路）：选中不能被打回第一行。
+        list.SelectedIndex = 2;
+        Check((list.SelectedItem as AppPickerRow)?.Name == "Visual Studio Code", "能选中第三行");
+        window.ApplyFilter("");
+        window.UpdateLayout();
+        Check((list.SelectedItem as AppPickerRow)?.Name == "Visual Studio Code",
+            "重新过滤不会把选中的行打回第一行");
+
+        AppEntry notepadEntry = entries.First(e => e.Name == "记事本");
+        Check(AppIcons.ExtractNow(notepadEntry) != null, "真实 exe 能解出图标");
+        Check(AppIcons.Cached(notepadEntry) != null, "解出来的图标进了缓存");
+        AppPickerRow calculator = Rows().First(r => r.Name == "计算器");
+        Check(calculator.Detail == "商店 / 打包应用", "商店应用副标题写明种类");
+
+        window.ApplyFilter("zzzz");
+        window.UpdateLayout();
+        Check(Rows().Count == 0, "搜不到时列表为空");
+        Check(emptyHint.Visibility == Visibility.Visible, "空结果显示提示");
+        Check(countText.Text == "0 / 4", $"空结果的数量正确（实际「{countText.Text}」）");
+        SavePng(window, "app-picker-empty.png");
+
+        window.ApplyFilter("wx");
+        window.UpdateLayout();
+        Call(window, "MoveSelection", 1);   // 只有一行：不动
+        Check((list.SelectedItem as AppPickerRow)?.Name == "微信", "只有一行时上下键不乱跳");
+
+        window.Close();
+
+        // 参数里已经有这个程序：打开选择器时直接选中它，回车不会换掉。
+        var reopened = new AppPickerWindow(entries, Array.Empty<string>(), null, @"C:\apps\code.exe");
+        reopened.Show();
+        reopened.UpdateLayout();
+        var reopenedList = (ListBox?)Field(reopened, "ItemList");
+        Check((reopenedList?.SelectedItem as AppPickerRow)?.Name == "Visual Studio Code",
+            "参数里已有的程序打开时直接选中");
+        reopened.Close();
+
+        // 「启动程序」的「程序」参数上真的挂了这条来源
+        var launch = new Step { Unit = "app.launch" };
+        var dialog = new StepEditorDialog(launch);
+        dialog.Show();
+        dialog.UpdateLayout();
+
+        ValueField? target = FindFirst<ValueField>(dialog);
+        Check(target != null, "启动程序表单建出来了");
+        if (target != null)
+        {
+            List<string> labels = MenuLabels(target);
+            Check(labels.Contains("选择应用/程序…"), "「程序」的来源里有「选择应用/程序…」");
+            Check(labels.Contains("文件…"), "「文件…」还在（绿色软件自己挑 exe）");
+        }
+
+        dialog.Close();
     }
 
     /// <summary>

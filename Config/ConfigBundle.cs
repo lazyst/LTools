@@ -141,6 +141,7 @@ internal static class ConfigBundle
         cfg.RecentUnits = ui.RecentUnits ?? new();
         cfg.EditorDrawerWidth = ui.EditorDrawerWidth;
         cfg.EditorRunPanelRatio = ui.EditorRunPanelRatio;
+        cfg.RecentApps = ui.RecentApps;
         cfg.PinPageSize = ui.PinPageSize;
         cfg.CaptureHistoryPageSize = ui.CaptureHistoryPageSize;
         cfg.QuickNoteTopmost = ui.QuickNoteTopmost;
@@ -505,6 +506,7 @@ internal static class ConfigBundle
         RecentUnits = cfg.RecentUnits ?? new(),
         EditorDrawerWidth = cfg.EditorDrawerWidth,
         EditorRunPanelRatio = cfg.EditorRunPanelRatio,
+        RecentApps = cfg.RecentApps,
         PinPageSize = cfg.PinPageSize,
         CaptureHistoryPageSize = cfg.CaptureHistoryPageSize,
         QuickNoteTopmost = cfg.QuickNoteTopmost,

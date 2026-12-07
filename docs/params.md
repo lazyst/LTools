@@ -50,7 +50,7 @@ new InputSpec("timeoutMs", "最多等待", ValueKind.number, InputEditor.number,
   图片参数里「引用资源目录…」只写 `${__resources}/…`、不复制文件（复制进动作走「换图…」/ 粘贴）。
 - 多行参数（含列表默认值）用 `SyntaxEditor`：AvalonEdit 按 `Language` 高亮，框内右侧是
   清空 / 格式化 / 在文本窗口中编辑；单行参数仍是主题的 `TextBox`（自带清除 × 与占位文字）。
-- 「▾」打开可搜索弹层：变量（名字 + 类型 + 谁写进来的）、特殊值、选择文件 / 文件夹 / 图片 / 窗口 / 进程、
+- 「▾」打开可搜索弹层：变量（名字 + 类型 + 谁写进来的）、特殊值、选择文件 / 文件夹 / 图片 / 窗口 / 进程 / 应用、
   屏幕区域 / 取点 / 取色 / 屏幕拖动、录制按键、速记分类、时间格式、文件筛选、分隔符、清空。搜索同时匹配条目文字与值。
 - 弹层只列这个参数适用的项：`InputSpec.Pickers`（`PickerKind`，flags）声明，未声明按 `InputEditor` 推默认
   （`PickerDefaults.For`）。新增参数只在默认不够时补 `Pickers:`，**别在 UI 里按 key 判断**。
@@ -114,3 +114,28 @@ new InputSpec("timeoutMs", "最多等待", ValueKind.number, InputEditor.number,
 - 不要引入「变量驱动时全显示」的分支，那会让可见性失效。
 - 改变可见性 / 冻结 / 输出声明的行为时，先确认校验器、引擎、对话框说的是同一件事。
 - 参数表单新增外部依赖必须走 `StepFormView` 构造参数（表单在构造函数里就建好了）。
+
+## 11. 选择应用 / 程序（`PickerKind.app`）
+
+「启动程序」的「程序」参数多一个来源：**▾ 来源 → 选择应用/程序…**（`Views/AppPickerWindow`）。
+目标是让用户像 uTools 一样打两个字母就能找到装好的软件，而不是去磁盘里翻 exe。
+
+- **收哪些**（`Core/Apps/AppScan`）：
+  - `shell:AppsFolder` 一次枚举开始菜单里的全部入口——Win32 与 UWP / 商店应用都在里面，
+    名字就是开始菜单显示的那份（本地化过）。Win32 的 `Path` 是 exe 路径，UWP 是 AUMID。
+  - 桌面快捷方式（用户 + 公共桌面）用 `WScript.Shell` 解析出目标。
+  - 注册表 `App Paths`（HKLM / HKCU × 32 / 64 位）补上没进开始菜单的命令行工具。
+- **怎么筛**（`AppCatalog.Build`，纯函数，自测直接喂假候选）：
+  只留存在且能启动的 `.exe` 与 ASCII 的 AUMID；去掉卸载器、文档 / 网页 / 协议、回收站、LTools 自己；
+  同一个 exe 被多处收到时保留名字最像开始菜单的那条（`appsFolder` > 桌面 > 注册表）。
+- **缓存**：`cache/apps.json`（`AppCache`，不是配置域）。选择器先读缓存秒开，
+  超过 24 小时 / 为空时后台重扫并替换列表；「刷新」手动重扫。`cache/` 可随时清空。
+- **搜索**（`AppSearch`）：名称前缀 → 拼音首字母（`jsq` → 计算器）→ 名称包含 → exe 名 → 路径 → 子序列
+  （`vscode` → Visual Studio Code）；最近用过的加权，记录在 `ui.json` 的 `RecentApps`（最多 12 条）。
+  拼音首字母用 `zh-CN` 排序边界推算（`AppInitials`），不依赖手工拼音表。
+- **写回的值**：exe 是绝对路径；UWP / 商店应用是 `shell:AppsFolder\包名!应用`，
+  `app.launch` 见到 `shell:` 前缀就用 explorer 激活（提权进程直接 CreateProcess 起不来商店应用）。
+  `.lnk` 不直接写进参数（`UseShellExecute=false` 启动不了），一律先解析成目标 exe。
+- **图标**：`Views/AppIcons` 在后台 STA 线程解（打包应用一个要 20–40ms），界面先画占位方块，
+  解完再换；按目标缓存在内存里，打字 / 滚动不卡界面。
+- 别的参数想用这个来源：`Pickers: PickerKind.variable | PickerKind.app`，不要按 key 特判。
