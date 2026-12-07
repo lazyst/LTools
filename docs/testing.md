@@ -49,6 +49,7 @@ dotnet run --no-build -- <段名>     # 只跑一段
 | `UiGallery` | UiKit 组件外观 / 主题 / 分段等分（出 PNG，不进 CI） |
 | `ScriptSmoke` | C# 脚本：普通权限令牌 / WPF 窗口 / dotnet 文件应用（inherit + normal）/ 真 COM 附着 / `assembly → csharp`、`assembly → dotnet` 组合链 |
 | `LinkSmoke` | 链路握手 / 请求 / 事件 / 面板命令 / 交互回传 |
+| `AiSmoke` | AI 写作闭环：guide / units / create / patch / check / save / history / diff / export / preview / restore / run 护栏，含 revision 冲突与错误包形状 |
 | `TableSmoke` / `FindTargetsSmoke` | 表格识别 / 多目标定位 |
 | `BrowserSmoke` | 真 Edge / 本地测试站 / P0 + M2 + M4 浏览器单元（命令行加载扩展；不进 CI） |
 | `UiaPickSmoke` | 控件树与控件选择（两个进程） |

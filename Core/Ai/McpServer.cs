@@ -170,9 +170,10 @@ internal static class McpServer
                     Version = typeof(McpServer).Assembly.GetName().Version?.ToString(3) ?? "0.0.0",
                 };
                 options.ServerInstructions =
-                    "先读 ltools_docs_get(\"format\")，再用 ltools_units_list / ltools_units_get 确认动作单元键。" +
-                    "你只能写暂存区草稿（ltools_staging_*），正式动作与子动作对你只读；" +
-                    "写完后告诉用户去面板左栏的暂存区采纳，你没有采纳能力。";
+                    "先调 ltools_guide(task) 拿路线，再按路线读技能 / 文档 / 单元卡片；不要整份读知识。" +
+                    "写动作走五步循环：units_list → staging_create/open → staging_patch → staging_check → staging_run → staging_save。" +
+                    "你只能写暂存区草稿（ltools_staging_*），正式动作与子动作对你只读；采纳只能由用户在面板左栏的暂存区点。" +
+                    "check 只证明结构与语法；真跑要用户打开「允许 AI 真跑」。错误回执带 code / hint / docs / stateUnknown，先读 hint。";
             })
             .WithHttpTransport(options => options.Stateless = true)
             .WithToolsFromAssembly(typeof(AiTools).Assembly);

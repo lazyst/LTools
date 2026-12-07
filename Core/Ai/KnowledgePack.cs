@@ -45,7 +45,43 @@ internal static class KnowledgePack
     /// <summary>网页自动化（<c>browser.*</c>）的定位器、会话、白名单与纪律。</summary>
     public static string BrowserPath => Path.Combine(Dir, "browser.md");
 
+    /// <summary>任务路由 + 能力地图（入口）。</summary>
+    public static string IndexPath => Path.Combine(Dir, "index.md");
+
+    /// <summary>硬规则 / 五步循环 / 停止条件。</summary>
+    public static string RulesPath => Path.Combine(Dir, "rules.md");
+
+    public static string SkillsDir => Path.Combine(Dir, "skills");
+
+    public static string FieldsDir => Path.Combine(Dir, "fields");
+
+    public static string UnitsCardsDir => Path.Combine(Dir, "units");
+
+    /// <summary>每份知识文件的哈希 + 生成时间 + 适用版本（自测据此查漂移）。</summary>
+    public static string ManifestPath => Path.Combine(Dir, ".manifest.json");
+
     private static string VersionPath => Path.Combine(Dir, ".version");
+
+    /// <summary>技能目录（文件名 → 何时读）。技能正文是人工维护的嵌入资源。</summary>
+    internal static readonly (string Name, string Title, string When)[] SkillCatalog =
+    {
+        ("author-action", "从 0 写一个组合动作", "新建动作 / 组合流程"),
+        ("edit-action", "改用户已有动作", "复制正式动作 → 草稿 → 最小改动 → 回归"),
+        ("browser", "网页自动化", "browser.* / 定位器 / 会话 / 白名单"),
+        ("ui-xaml", "用户界面（ui.xaml）", "表单 / 卡片 / 列表 / 预览"),
+        ("scripts", "脚本（C# / Python / PowerShell / AHK）", "动作单元做不了的格式"),
+        ("desktop-inspect", "桌面取参与验证", "窗口 / 控件 / 截图 / 取点 / 找图"),
+    };
+
+    /// <summary>复杂字段文档（运行时文件名 → 何时读）。</summary>
+    internal static readonly (string Name, string Title)[] FieldCatalog =
+    {
+        ("conditions", "条件组（when）"),
+        ("browser-locators", "网页定位器"),
+        ("ui-xaml", "ui.xaml 字段"),
+        ("macro-data", "键鼠录制数据"),
+        ("special-values", "特殊值（0 / -1 / 留空）"),
+    };
 
     /// <summary>Ensure / Regenerate 的进程内串行锁：docs_get 可能并发，不能同时写五份文件。</summary>
     private static readonly object Gate = new();
@@ -73,20 +109,7 @@ internal static class KnowledgePack
 
         try
         {
-            System.IO.Directory.CreateDirectory(Dir);
-
-            string units = BuildUnitsMarkdown();
-            WriteIfDifferent(UnitsPath, units);
-            WriteIfDifferent(FormatPath, FormatText);
-            WriteIfDifferent(ExamplesPath, ExamplesText);
-            WriteIfDifferent(BrowserPath, BrowserText);
-            WriteIfDifferent(UiPath, UiText);
-
-            string version = CurrentVersion(units);
-            string previous = File.Exists(VersionPath) ? File.ReadAllText(VersionPath, Encoding.UTF8).Trim() : "";
-            if (!string.Equals(previous, version, StringComparison.Ordinal))
-                AtomicFile.WriteAllText(VersionPath, version);
-
+            WriteAll(force: false);
             _ensured = true;
         }
         catch (Exception ex)
@@ -95,25 +118,89 @@ internal static class KnowledgePack
         }
     }
 
-    /// <summary>强制重写五份知识文件（设置页「重新生成」）。返回写入的动作单元数。</summary>
+    /// <summary>强制重写全部知识文件（设置页「重新生成」）。返回写入的动作单元数。</summary>
     public static int Regenerate()
     {
         lock (Gate)
         {
-            System.IO.Directory.CreateDirectory(Dir);
-            string units = BuildUnitsMarkdown();
-            AtomicFile.WriteAllText(UnitsPath, units);
-            AtomicFile.WriteAllText(FormatPath, FormatText);
-            AtomicFile.WriteAllText(ExamplesPath, ExamplesText);
-            AtomicFile.WriteAllText(BrowserPath, BrowserText);
-            AtomicFile.WriteAllText(UiPath, UiText);
-            AtomicFile.WriteAllText(VersionPath, CurrentVersion(units));
+            WriteAll(force: true);
             _ensured = true;
             return StepRegistry.Default.Units.Count;
         }
     }
 
-    /// <summary>内容不同才写：避免每次启动都重写五份文件（也保住文件的修改时间）。</summary>
+    /// <summary>写全部知识文件（units / 五份内置文档 / index / rules / 技能 / 字段 / 单元卡片）与 manifest。</summary>
+    private static void WriteAll(bool force)
+    {
+        System.IO.Directory.CreateDirectory(Dir);
+        System.IO.Directory.CreateDirectory(SkillsDir);
+        System.IO.Directory.CreateDirectory(FieldsDir);
+        System.IO.Directory.CreateDirectory(UnitsCardsDir);
+
+        string units = BuildUnitsMarkdown();
+        var files = new SortedDictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["units.md"] = units,
+            ["format.md"] = FormatText,
+            ["examples.md"] = ExamplesText,
+            ["browser.md"] = BrowserText,
+            ["ui.md"] = UiText,
+        };
+
+        foreach (var item in KnowledgeFiles())
+            files[item.Relative] = item.Content;
+
+        foreach (var pair in files)
+        {
+            string path = Path.Combine(Dir, pair.Key.Replace('/', Path.DirectorySeparatorChar));
+            if (force) AtomicFile.WriteAllText(path, pair.Value);
+            else WriteIfDifferent(path, pair.Value);
+        }
+
+        string version = CurrentVersion(files);
+        string previous = File.Exists(VersionPath) ? File.ReadAllText(VersionPath, Encoding.UTF8).Trim() : "";
+        if (force || !string.Equals(previous, version, StringComparison.Ordinal))
+            AtomicFile.WriteAllText(VersionPath, version);
+
+        WriteManifest(version, files, force);
+    }
+
+    /// <summary>人工维护的嵌入资源（相对路径 → 运行时路径 → 正文）。</summary>
+    private static IEnumerable<(string Relative, string Content)> KnowledgeFiles()
+    {
+        yield return ("index.md", LoadEmbedded("index.md"));
+        yield return ("rules.md", LoadEmbedded("rules.md"));
+
+        foreach ((string name, _, _) in SkillCatalog)
+            yield return ($"skills/{name}.md", LoadEmbedded($"skills/{name}.md"));
+
+        foreach ((string name, _) in FieldCatalog)
+            yield return ($"fields/{name}.md", LoadEmbedded($"fields/{name}.md"));
+
+        yield return ("units/cards.json", LoadEmbedded("units/cards.json"));
+    }
+
+    /// <summary>读一份仓库内的嵌入知识源；资源名按 <c>LTools.Core.Ai.Knowledge.*</c> 解析。</summary>
+    private static string LoadEmbedded(string relative)
+    {
+        Assembly assembly = typeof(KnowledgePack).Assembly;
+        string normalized = relative.Replace('\\', '/');
+        string exact = "LTools.Core.Ai.Knowledge." + normalized.Replace('/', '.');
+        string? name = assembly.GetManifestResourceNames()
+            .FirstOrDefault(n => string.Equals(n, exact, StringComparison.Ordinal))
+            ?? assembly.GetManifestResourceNames().FirstOrDefault(n =>
+                n.EndsWith("." + normalized.Replace('/', '.'), StringComparison.Ordinal));
+
+        if (name == null)
+            throw new FileNotFoundException($"内置知识源缺失：{relative}（检查 LTools.csproj 的 EmbeddedResource）");
+
+        using Stream stream = assembly.GetManifestResourceStream(name)
+            ?? throw new FileNotFoundException($"内置知识源读不到：{relative}");
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        return reader.ReadToEnd();
+    }
+
+    /// <summary>内容不同才写：避免每次启动都重写全部文件（也保住文件的修改时间）。</summary>
     private static void WriteIfDifferent(string path, string content)
     {
         if (File.Exists(path))
@@ -132,6 +219,69 @@ internal static class KnowledgePack
         AtomicFile.WriteAllText(path, content);
     }
 
+    private static void WriteManifest(string version, IReadOnlyDictionary<string, string> files, bool force)
+    {
+        if (!force && Manifest() is { } existing && string.Equals(existing.Version, version, StringComparison.Ordinal))
+        {
+            bool same = existing.Files.Count == files.Count &&
+                        files.All(pair => existing.Files.TryGetValue(pair.Key, out string? hash) &&
+                                          string.Equals(hash, Hash(pair.Value), StringComparison.Ordinal));
+            if (same) return;
+        }
+
+        var manifest = new
+        {
+            version,
+            generatedAt = DateTime.UtcNow.ToString("o"),
+            assembly = Assembly.GetEntryAssembly()?.GetName().Version?.ToString(3) ?? "0.0.0",
+            unitCount = StepRegistry.Default.Units.Count,
+            skillCount = SkillCatalog.Length,
+            cardCount = Cards.Count,
+            files = files.ToDictionary(pair => pair.Key, pair => Hash(pair.Value), StringComparer.Ordinal),
+        };
+
+        string json = System.Text.Json.JsonSerializer.Serialize(manifest, new System.Text.Json.JsonSerializerOptions
+        {
+            WriteIndented = true,
+            Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        });
+        AtomicFile.WriteAllText(ManifestPath, json);
+    }
+
+    private static string Hash(string content) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(content)))
+            .ToLowerInvariant();
+
+    /// <summary>读 <c>.manifest.json</c>（设置页展示 / 自测查漂移）。</summary>
+    internal static KnowledgeManifest? Manifest()
+    {
+        try
+        {
+            if (!File.Exists(ManifestPath)) return null;
+            var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(ManifestPath, Encoding.UTF8));
+            using (doc)
+            {
+                var root = doc.RootElement;
+                var map = new Dictionary<string, string>(StringComparer.Ordinal);
+                if (root.TryGetProperty("files", out var files) && files.ValueKind == System.Text.Json.JsonValueKind.Object)
+                    foreach (var property in files.EnumerateObject())
+                        map[property.Name] = property.Value.GetString() ?? "";
+
+                return new KnowledgeManifest(
+                    root.TryGetProperty("version", out var v) ? v.GetString() ?? "" : "",
+                    root.TryGetProperty("generatedAt", out var g) ? g.GetString() ?? "" : "",
+                    root.TryGetProperty("unitCount", out var u) ? u.GetInt32() : 0,
+                    root.TryGetProperty("skillCount", out var s) ? s.GetInt32() : 0,
+                    root.TryGetProperty("cardCount", out var c) ? c.GetInt32() : 0,
+                    map);
+            }
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     /// <summary>知识包版本（<c>.version</c> 的内容；还没生成时返回空串）。</summary>
     public static string VersionText
     {
@@ -148,18 +298,45 @@ internal static class KnowledgePack
         }
     }
 
-    /// <summary>读一个知识文件（<c>format</c> / <c>units</c> / <c>examples</c> / <c>ui</c>），不存在时先补齐。</summary>
+    /// <summary>读一个知识文件（<c>index</c> / <c>rules</c> / <c>format</c> / <c>units</c> / <c>examples</c> / <c>browser</c> / <c>ui</c> / <c>skills/名</c> / <c>fields/名</c>），不存在时先补齐。</summary>
     public static string Read(string name)
     {
-        string path = name.Trim().ToLowerInvariant() switch
+        string key = (name ?? "").Trim().ToLowerInvariant();
+        if (key.Length == 0) key = "index";
+
+        string path;
+        if (key.StartsWith("skills/", StringComparison.Ordinal))
         {
-            "format" => FormatPath,
-            "units" => UnitsPath,
-            "examples" => ExamplesPath,
-            "browser" => BrowserPath,
-            "ui" => UiPath,
-            _ => throw new ArgumentException($"未知的知识文件：{name}（可用 format / units / examples / browser / ui）"),
-        };
+            string skill = key["skills/".Length..];
+            if (!SkillCatalog.Any(item => string.Equals(item.Name, skill, StringComparison.OrdinalIgnoreCase)))
+                throw new ArgumentException(
+                    $"未知的技能：{skill}（可用 {string.Join(" / ", SkillCatalog.Select(item => item.Name))}）");
+            path = Path.Combine(SkillsDir, skill + ".md");
+        }
+        else if (key.StartsWith("fields/", StringComparison.Ordinal))
+        {
+            string field = key["fields/".Length..];
+            if (!FieldCatalog.Any(item => string.Equals(item.Name, field, StringComparison.OrdinalIgnoreCase)))
+                throw new ArgumentException(
+                    $"未知的字段文档：{field}（可用 {string.Join(" / ", FieldCatalog.Select(item => item.Name))}）");
+            path = Path.Combine(FieldsDir, field + ".md");
+        }
+        else
+        {
+            path = key switch
+            {
+                "index" => IndexPath,
+                "rules" => RulesPath,
+                "format" => FormatPath,
+                "units" => UnitsPath,
+                "examples" => ExamplesPath,
+                "browser" => BrowserPath,
+                "ui" => UiPath,
+                "units/cards" or "cards" => Path.Combine(UnitsCardsDir, "cards.json"),
+                _ => throw new ArgumentException(
+                    $"未知的知识文件：{name}（可用 index / rules / format / units / examples / browser / ui / skills/名 / fields/名）"),
+            };
+        }
 
         lock (Gate)
         {
@@ -177,13 +354,14 @@ internal static class KnowledgePack
 
     // ============ units.md ============
 
-    private static string CurrentVersion(string unitsMarkdown)
+    private static string CurrentVersion(IReadOnlyDictionary<string, string> files)
     {
         string assembly = Assembly.GetEntryAssembly()?.GetName().Version?.ToString(3) ?? "0.0.0";
-        // 直接哈希**生成出来的正文**：动作单元参数 / 说明 / 选项 / 选项参数任何一处变了都要重写。
-        // 只哈希「键 + 分类」的话，给某个动作单元换了一套参数（例如「模拟按键」重构）
-        // 版本号不变，units.md 就一直停在旧内容，agent 照着旧参数写步骤会全部失败。
-        byte[] hash = System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(unitsMarkdown));
+        // 直接哈希**全部生成内容**：动作单元参数 / 说明 / 技能 / 卡片 / 字段任何一处变了都要重写。
+        var sb = new StringBuilder();
+        foreach (var pair in files)
+            sb.Append(pair.Key).Append('\n').Append(pair.Value).Append('\n');
+        byte[] hash = System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString()));
         return $"{assembly}|{StepRegistry.Default.Units.Count}|{Convert.ToHexString(hash)[..16].ToLowerInvariant()}";
     }
 
@@ -307,9 +485,10 @@ internal static class KnowledgePack
     internal const string FormatText = """
 # LTools 动作格式
 
-> 随 LTools 分发，**每次启动按程序内置内容重写**（改规则请改源码 `Core/Ai/KnowledgePack.cs`）。
+> 随 LTools 分发，**每次启动按程序内置内容重写**（改规则请改仓库 `Core/Ai/Knowledge/`）。
 > 动作只能经暂存区产出草稿，正式动作与全局子动作对你**只读**；采纳由用户在面板左栏的暂存区点。
-> 五份知识：本文件（格式 / 工作流）、`units`（单元索引）、`examples`（完整例子）、`browser`（网页）、`ui`（XAML）。
+> **先调 `ltools_guide(task)`**：它给任务路由（技能 / 文档 / 能力地图）。本文件是草稿 JSON 形状与工作流，
+> 不是入门读物；`units`（单元索引）、`examples`（完整例子）、`browser`（网页）、`ui`（XAML）按需读。
 
 ## 1. 结构
 
@@ -879,4 +1058,116 @@ agent 自己不要去调 `browser.pick`，用 `ltools_browser_inspect` 探，或
 写完先用 `ltools_ui_preview(xaml, data?)` 离屏渲染成 PNG 看一眼；
 它不显示窗口、不执行事件。模板 / 校验 / 导入导出在动作编辑器的 XAML 参数里。
 """;
+
+    // ============ 单元卡片 / 技能 / 清单 ============
+
+    private static readonly Lazy<IReadOnlyDictionary<string, UnitCard>> _cards =
+        new(() => ParseCards(LoadEmbedded("units/cards.json")), LazyThreadSafetyMode.ExecutionAndPublication);
+
+    /// <summary>精选单元卡片（示例 / 反例 / 知识引用）；没有卡片的单元只按 UnitSpec 生成摘要。</summary>
+    internal static IReadOnlyDictionary<string, UnitCard> Cards => _cards.Value;
+
+    /// <summary>一份单元卡片：别处只读这里，别再手写第二份。</summary>
+    internal sealed record UnitCard(
+        string Key,
+        string? Summary,
+        IReadOnlyList<string> Aliases,
+        IReadOnlyList<string> Pitfalls,
+        IReadOnlyList<string> KnowledgeRefs,
+        System.Text.Json.Nodes.JsonNode? Example);
+
+    /// <summary>知识包清单（<c>.manifest.json</c>）。</summary>
+    internal sealed record KnowledgeManifest(
+        string Version,
+        string GeneratedAt,
+        int UnitCount,
+        int SkillCount,
+        int CardCount,
+        IReadOnlyDictionary<string, string> Files);
+
+    private static Dictionary<string, UnitCard> ParseCards(string json)
+    {
+        var result = new Dictionary<string, UnitCard>(StringComparer.OrdinalIgnoreCase);
+        using var doc = System.Text.Json.JsonDocument.Parse(json);
+        if (!doc.RootElement.TryGetProperty("cards", out var cards) ||
+            cards.ValueKind != System.Text.Json.JsonValueKind.Object)
+            return result;
+
+        foreach (var property in cards.EnumerateObject())
+        {
+            var card = property.Value;
+            result[property.Name] = new UnitCard(
+                property.Name,
+                GetString(card, "summary"),
+                GetStrings(card, "aliases"),
+                GetStrings(card, "pitfalls"),
+                GetStrings(card, "refs"),
+                card.TryGetProperty("example", out var example)
+                    ? System.Text.Json.Nodes.JsonNode.Parse(example.GetRawText())
+                    : null);
+        }
+
+        return result;
+    }
+
+    private static string? GetString(System.Text.Json.JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == System.Text.Json.JsonValueKind.String
+            ? value.GetString()
+            : null;
+
+    private static IReadOnlyList<string> GetStrings(System.Text.Json.JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == System.Text.Json.JsonValueKind.Array
+            ? value.EnumerateArray()
+                .Where(item => item.ValueKind == System.Text.Json.JsonValueKind.String)
+                .Select(item => item.GetString() ?? "")
+                .Where(text => text.Length > 0)
+                .ToList()
+            : Array.Empty<string>();
+
+    /// <summary>技能清单（名称 / 标题 / 何时读 / 字节数）。</summary>
+    internal static IEnumerable<(string Name, string Title, string When, int Bytes)> Skills() =>
+        SkillCatalog.Select(item =>
+        {
+            string content = LoadEmbedded($"skills/{item.Name}.md");
+            return (item.Name, item.Title, item.When, Encoding.UTF8.GetByteCount(content));
+        });
+
+    /// <summary>读一份技能正文；未知技能给出可用清单。</summary>
+    internal static string Skill(string name)
+    {
+        string key = (name ?? "").Trim().ToLowerInvariant();
+        if (!SkillCatalog.Any(item => string.Equals(item.Name, key, StringComparison.OrdinalIgnoreCase)))
+            throw new ArgumentException(
+                $"未知的技能：{name}（可用 {string.Join(" / ", SkillCatalog.Select(item => item.Name))}）");
+        return LoadEmbedded($"skills/{key}.md");
+    }
+
+    /// <summary>一份知识引用是否存在（技能 / 字段 / 顶层文档）。</summary>
+    internal static bool KnowledgeRefExists(string reference)
+    {
+        string key = (reference ?? "").Trim().ToLowerInvariant();
+        if (key.StartsWith("skills/", StringComparison.Ordinal))
+            return SkillCatalog.Any(item => string.Equals(item.Name, key["skills/".Length..], StringComparison.OrdinalIgnoreCase));
+        if (key.StartsWith("fields/", StringComparison.Ordinal))
+            return FieldCatalog.Any(item => string.Equals(item.Name, key["fields/".Length..], StringComparison.OrdinalIgnoreCase));
+        return key is "index" or "rules" or "format" or "units" or "examples" or "browser" or "ui" or "units/cards";
+    }
+
+    /// <summary>卡片里给这个单元写的别名（大小写不敏感）。</summary>
+    internal static IReadOnlyList<string> AliasesOf(string key) =>
+        Cards.TryGetValue(key, out UnitCard? card) ? card.Aliases : Array.Empty<string>();
+
+    /// <summary>按别名找单元（给 <c>units_list(query)</c> 与未知单元的提示用）。</summary>
+    internal static string? UnitOfAlias(string alias)
+    {
+        string text = (alias ?? "").Trim();
+        if (text.Length == 0) return null;
+        foreach (var pair in Cards)
+        {
+            if (pair.Value.Aliases.Any(item => string.Equals(item, text, StringComparison.OrdinalIgnoreCase)))
+                return pair.Key;
+        }
+
+        return null;
+    }
 }

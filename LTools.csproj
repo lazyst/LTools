@@ -11,8 +11,8 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- exe 嵌入图标 -->
     <ApplicationIcon>Icon\LTools.ico</ApplicationIcon>
-    <Version>2.6.41</Version>
-    <AssemblyVersion>2.6.41.0</AssemblyVersion>
+    <Version>2.6.42</Version>
+    <AssemblyVersion>2.6.42.0</AssemblyVersion>
     <AssemblyName>LTools</AssemblyName>
     <RootNamespace>LTools</RootNamespace>
   </PropertyGroup>
@@ -108,6 +108,13 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- AI 知识包的人工维护源：随程序集内嵌，运行时由 Core/Ai/KnowledgePack.cs 组装到 ai/knowledge/。
+         单一真源在仓库里，不手改运行时文件；新增 / 改名后同步 KnowledgePack 的清单与自测。 -->
+    <EmbeddedResource Include="Core\Ai\Knowledge\**\*.md" />
+    <EmbeddedResource Include="Core\Ai\Knowledge\**\*.json" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- 宿主进程直接用 ShareServer / ConfigStore / Ui 这些 internal 类型。 -->
     <InternalsVisibleTo Include="UiHost" />
     <!-- 链路层的环回冒烟（tests/LinkSmoke）：管道 / 握手 / 超时都要直接驱动 internal 类型。 -->
@@ -117,6 +124,9 @@
     <!-- 运行指示器的冒烟（tests/IndicatorSmoke）：要往注册表里放一个假运行。 -->
     <InternalsVisibleTo Include="IndicatorSmoke" />
     <InternalsVisibleTo Include="UserUiSmoke" />
+    <!-- 动作单元知识 / AI 写作闭环的端到端冒烟（tests/AiSmoke）：直接调 MCP 工具实现，重复执行。 -->
+    <InternalsVisibleTo Include="AiSmoke" />
+    <!-- 脚本内核的冒烟（tests/ScriptSmoke）需要直接调 CodeCheck / ScriptHost 等 internal。 -->
     <InternalsVisibleTo Include="ScriptSmoke" />
     <!-- 本地接口的冒烟（tests/ApiSmoke）：要直接起 ApiHost、读 internal 配置类型。 -->
     <InternalsVisibleTo Include="ApiSmoke" />

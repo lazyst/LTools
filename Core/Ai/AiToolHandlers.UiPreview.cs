@@ -49,7 +49,7 @@ internal static partial class AiToolHandlers
             return new CallToolResult
             {
                 IsError = true,
-                Content = new List<ContentBlock> { new TextContentBlock { Text = Error(code, message) } },
+                Content = new List<ContentBlock> { new TextContentBlock { Text = Error(Tool, code, message) } },
             };
         }
     }

@@ -1,0 +1,54 @@
+# 技能：用户界面（ui.xaml）
+
+> 需要卡片、图片列表、预览、工具栏、拖拽排序这类「像应用一样」的窗口时用 `ui.xaml`。
+> 它不是网页，也不是 C# 窗体：写一段 WPF XAML，根必须是 `<Window>`，逻辑放进**动作内子动作**。
+> 字段形状见 `fields/ui-xaml`。
+
+## 最小步骤
+
+```json
+{
+  "unit": "ui.xaml",
+  "in": {
+    "xaml": "<Window xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" Title=\"示例\" Width=\"420\" Height=\"260\"><StackPanel Margin=\"16\"><TextBlock Text=\"{Binding 标题}\" /><Button Content=\"打印\" lt:Att.Action=\"sub:print\" /></StackPanel></Window>",
+    "data": { "标题": "title" },
+    "mode": "show"
+  }
+}
+```
+
+- `data`：窗口键 → 动作变量名；不写 = 动作里的变量按同名全部带进窗口。
+- `mode`：`wait`（等关窗，默认）/ `show`（显示后继续）/ `close`。
+- 输出 `result`（整份窗口状态）与 `closed`。
+
+## 状态与绑定
+
+- `DataContext` 按键取值，直接 `{Binding 名字}`；输入框建议 `UpdateSourceTrigger=PropertyChanged`。
+- 点击 / 选择前会把控件值写回状态；事件带着整份状态过来。
+- 子动作输出新键自动写回窗口。
+- 列表选中项绑到变量（`SelectedIndex="{Binding 下标}"`），否则补丁更新后选中会丢。
+
+## 事件
+
+```xml
+<Button Content="打印" lt:Att.Action="sub:print" />
+<Button Content="取消" lt:Att.Action="close" />
+<Button Content="关闭预览" lt:Att.Action="close:preview" />
+<Button Content="清空" lt:Att.Action="set:标题=" />
+```
+
+- 默认事件按控件推断；要别的写 `lt:Att.Event`（`doubleclick` / `textchanged` / `keydown` / `drop` …）。
+- 事件额外输入：`uiControl` / `uiKind` / `uiValue` / `uiIndex` / `uiFiles` / `uiKey`。
+- 拖入：接收区域 `lt:Att.Event="drop"`，子动作声明 `uiFiles`。
+- 快捷键：窗口 `lt:Att.Event="keydown"`，子动作用 `uiKey` 判断。
+
+## 组件（`xmlns:ui="clr-namespace:LTools.UiKit;assembly=LTools.Ui"`）
+
+`ui:Card` / `ui:Toolbar` / `ui:Badge` / `ui:EmptyState` / `ui:Segmented` / `ui:ImageList` /
+`ui:ImagePreview` / `ui:CropBox` / `ui:Icon` / `ui:Field`。不带 Style 的按钮 / 输入框 / 列表已跟随主题。
+
+## 安全与预览
+
+- 根必须 `<Window>`；不许 `x:Class` / `x:Code` / `x:Static`、任意 `clr-namespace`。
+- 写完先 `ltools_ui_preview(xaml, data?)` 离屏渲染成 PNG 看一眼；它不显示窗口、不执行事件。
+- `mode=wait` 会等人关窗，MCP 真跑返回 `needs_human`。

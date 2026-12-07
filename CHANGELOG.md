@@ -2,6 +2,29 @@
 
 所有项目的重要更改都将记录在此文件中。
 
+## [v2.6.42] - 2026-12-07
+
+### ✨ 新增
+
+- **AI 写作闭环**：新增 `ltools_guide` / `ltools_skill_list` / `ltools_skill_load`，按任务路由读 6 个技能、
+  单元卡片与字段文档；`ltools_staging_patch` 支持 JSON Pointer 增量改草稿，`staging_open(sections=…)` 省 token。
+- **草稿历史与审阅**：`staging_history / restore / diff / export / adoption_preview`；`staging_run` 支持
+  `source=workingCopy/saved`、`requestId` 幂等与开始快照，`run_output` 增加 `overview / events / value` 视图。
+- **统一错误包**：所有工具失败回执带 `code / hint / docs / retryable / stateUnknown`。
+- **应用目录查询**：`ltools_apps_search` 给 `app.launch` 取 target；`actions_get(view=summary)` 给每步一行。
+
+### 🎨 改进
+
+- **知识包重构**：任务路由 `index.md`、硬规则 `rules.md`、6 个技能、5 份字段文档、44 个单元卡片与示例；
+  `.manifest.json` 记录每个文件的哈希，自测校验卡片覆盖、示例可校验、别名 / 引用存在、体积预算与哈希一致。
+- **AI 接入页**：显示知识包版本 / 生成时间 / 单元 / 技能 / 卡片数，支持重新生成；连接提示词补上「先 guide」。
+- **`staging_check`**：回 `runnable / checksUnavailable / blocking / warning`，每条问题带 hint + docs。
+
+### 📚 文档与测试
+
+- `docs/ai.md` 同步新工具与流程；新增 `tests/AiSmoke` 写作闭环冒烟与 `tests/AiGolden` 12 条 golden task。
+- Release `--selftest` 704 用例 / 25276 断言全绿；12 条 golden task 首次 12/12 通过。
+
 ## [v2.6.41] - 2026-12-07
 
 ### ✨ 新增

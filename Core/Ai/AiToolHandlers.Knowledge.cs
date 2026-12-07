@@ -1,0 +1,149 @@
+using LTools.Core.Actions;
+
+namespace LTools.Core.Ai;
+
+/// <summary>
+/// 知识包入口：guide / skill_list / skill_load。返回的是**按需读**的路线，不是全量文档。
+/// </summary>
+internal static partial class AiToolHandlers
+{
+    /// <summary>任务路由（与 <c>index.md</c> 同一套说法；改这里同步改源文件）。</summary>
+    private static readonly (string When, string? Skill, string Docs, string Units)[] Routes =
+    {
+        ("新建动作 / 组合流程", "author-action", "rules → format → 单元卡片", "按能力地图挑"),
+        ("改用户已有动作", "edit-action", "format §4", "actions_get(view=summary)"),
+        ("网页自动化", "browser", "fields/browser-locators", "browser.*"),
+        ("用户界面（表单 / 卡片 / 列表）", "ui-xaml", "fields/ui-xaml", "ui.xaml"),
+        ("脚本（C# / Python / PowerShell / AHK）", "scripts", "format §6", "script.* / app.runCommand"),
+        ("窗口 / 控件 / 截图 / 取点 / 找图", "desktop-inspect", "单元卡片", "window.* / ui.uia / screen.*"),
+        ("条件 / 循环 / 并行", null, "fields/conditions", "flow.if / flow.forEach / flow.parallel"),
+        ("特殊值 / 键鼠录制数据", null, "fields/special-values / fields/macro-data", "—"),
+    };
+
+    /// <summary>能力地图：用户想要 → 首选 → 不要（与 <c>index.md</c> 同一份）。</summary>
+    private static readonly (string Want, string Use, string Avoid)[] CapabilityMap =
+    {
+        ("等窗口出现 / 消失", "window.wait", "flow.delay 猜时间"),
+        ("等剪贴板结果", "input.waitClipboard", "循环读剪贴板 + delay"),
+        ("找屏幕上的字 / 图", "screen.findText / screen.findImage", "像素循环 / 脚本 OCR"),
+        ("点网页元素", "browser.* + 定位器", "input.mouse 猜坐标"),
+        ("点桌面控件", "ui.uia（Name / AutomationId）", "纯坐标点击"),
+        ("处理文本", "text.process / text.regex", "脚本写正则"),
+        ("解析 JSON / 列表", "data.json / data.list", "脚本手写解析"),
+        ("弹表单收参数", "ui.xaml", "多个 ui.input 串联"),
+        ("启动程序", "app.launch（应用目录）", "app.runCommand 拼路径"),
+        ("读文件当参数", "草稿 files/ + __files", "绝对路径写死"),
+    };
+
+    public static Dictionary<string, object?> Guide(string? task, string? depth)
+    {
+        KnowledgePack.Ensure();
+        string level = (depth ?? "normal").Trim().ToLowerInvariant();
+        string text = (task ?? "").Trim();
+
+        var routes = Routes
+            .Where(route => text.Length == 0 ||
+                            route.When.Contains(text, StringComparison.OrdinalIgnoreCase) ||
+                            (route.Skill ?? "").Contains(text, StringComparison.OrdinalIgnoreCase) ||
+                            route.Docs.Contains(text, StringComparison.OrdinalIgnoreCase))
+            .Select(route => new Dictionary<string, object?>
+            {
+                ["when"] = route.When,
+                ["skill"] = route.Skill,
+                ["docs"] = route.Docs,
+                ["units"] = route.Units,
+            })
+            .ToList();
+
+        // 任务没命中路由时仍给完整表：agent 能自己挑，不要求它换同义词再问一次。
+        if (routes.Count == 0)
+            routes = Routes.Select(route => new Dictionary<string, object?>
+            {
+                ["when"] = route.When,
+                ["skill"] = route.Skill,
+                ["docs"] = route.Docs,
+                ["units"] = route.Units,
+            }).ToList();
+
+        var payload = new Dictionary<string, object?>
+        {
+            ["version"] = KnowledgePack.VersionText,
+            ["task"] = text.Length == 0 ? null : text,
+            ["loop"] = "units → create/open → patch → check → run → save",
+            ["routes"] = routes,
+            ["skills"] = KnowledgePack.Skills()
+                .Select(skill => (object?)new Dictionary<string, object?>
+                {
+                    ["name"] = skill.Name,
+                    ["title"] = skill.Title,
+                }).ToList(),
+            ["next"] = new[] { "ltools_units_list", "ltools_staging_create" },
+        };
+
+        if (level != "brief")
+        {
+            payload["capabilityMap"] = CapabilityMap
+                .Select(row => (object?)new Dictionary<string, object?>
+                {
+                    ["want"] = row.Want,
+                    ["use"] = row.Use,
+                }).ToList();
+            payload["rules"] = new[]
+            {
+                "正式动作 / 子动作只读；只能写 staging；采纳由用户在面板点。",
+                "写前 staging_open 拿 revision；冲突先重读，不盲重试。",
+                "check 只证明结构与语法；runnable=true 才能跑，真跑要 AllowRealRun。",
+                "键以 units_list / units_get 为准；一个意图查一次。",
+                "stateUnknown 先 staging_open；needs_human 留给用户；busy 不排队。",
+            };
+        }
+
+        if (level == "full")
+            payload["index"] = KnowledgePack.Read("index");
+
+        return payload;
+    }
+
+    public static Dictionary<string, object?> SkillList()
+    {
+        KnowledgePack.Ensure();
+        var skills = KnowledgePack.Skills().Select(skill => (object?)new Dictionary<string, object?>
+        {
+            ["name"] = skill.Name,
+            ["title"] = skill.Title,
+            ["when"] = skill.When,
+            ["bytes"] = skill.Bytes,
+        }).ToList();
+
+        return new Dictionary<string, object?>
+        {
+            ["version"] = KnowledgePack.VersionText,
+            ["count"] = skills.Count,
+            ["skills"] = skills,
+        };
+    }
+
+    public static Dictionary<string, object?> SkillLoad(string name)
+    {
+        KnowledgePack.Ensure();
+        string key = (name ?? "").Trim().ToLowerInvariant();
+        try
+        {
+            string content = KnowledgePack.Skill(key);
+            string title = KnowledgePack.SkillCatalog
+                .First(item => string.Equals(item.Name, key, StringComparison.OrdinalIgnoreCase)).Title;
+            return new Dictionary<string, object?>
+            {
+                ["name"] = key,
+                ["title"] = title,
+                ["version"] = KnowledgePack.VersionText,
+                ["content"] = content,
+            };
+        }
+        catch (ArgumentException)
+        {
+            throw new AiToolException("unknown_skill",
+                $"未知的技能：{name}（可用 {string.Join(" / ", KnowledgePack.SkillCatalog.Select(item => item.Name))}）");
+        }
+    }
+}

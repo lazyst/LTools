@@ -33,9 +33,42 @@ internal static partial class AiToolHandlers
             ["stagingRoot"] = DraftStore.Root,
             ["knowledgeDir"] = KnowledgePack.Dir,
             ["knowledgeVersion"] = KnowledgePack.VersionText,
+            ["knowledge"] = KnowledgeInfo(),
             ["lastError"] = McpServer.LastError ?? settings.LastError,
             ["browser"] = BrowserInfo(),
             ["environment"] = EnvironmentInfo(),
+            ["toolGroups"] = new Dictionary<string, object?>
+            {
+                ["status"] = new[] { "ltools_health" },
+                ["knowledge"] = new[] { "ltools_guide", "ltools_skill_list", "ltools_skill_load", "ltools_docs_get", "ltools_units_list", "ltools_units_get" },
+                ["library"] = new[] { "ltools_actions_list", "ltools_actions_get", "ltools_subactions_list", "ltools_subactions_get" },
+                ["draft"] = new[] { "ltools_staging_list", "ltools_staging_create", "ltools_staging_open", "ltools_staging_write", "ltools_staging_patch", "ltools_staging_check", "ltools_staging_save", "ltools_staging_delete", "ltools_staging_history", "ltools_staging_restore", "ltools_staging_diff", "ltools_staging_export", "ltools_staging_adoption_preview", "ltools_staging_run", "ltools_run_output", "ltools_run_stop" },
+                ["explore"] = new[] { "ltools_windows_list", "ltools_process_list", "ltools_uia_tree", "ltools_screenshot", "ltools_probe", "ltools_http", "ltools_apps_search", "ltools_browser_inspect", "ltools_browser_open", "ltools_browser_tabs", "ltools_ui_preview" },
+            },
+            ["limits"] = new Dictionary<string, object?>
+            {
+                ["guideBytes"] = 4096,
+                ["skillBytes"] = 8192,
+                ["unitCardChars"] = 200,
+                ["unitsGetBytes"] = 6144,
+            },
+        };
+    }
+
+    /// <summary>知识包摘要（版本 / 生成时间 / 技能数 / 卡片数）。</summary>
+    private static Dictionary<string, object?> KnowledgeInfo()
+    {
+        KnowledgePack.Ensure();
+        KnowledgePack.KnowledgeManifest? manifest = KnowledgePack.Manifest();
+        return new Dictionary<string, object?>
+        {
+            ["version"] = KnowledgePack.VersionText,
+            ["generatedAt"] = manifest?.GeneratedAt,
+            ["unitCount"] = StepRegistry.Default.Units.Count,
+            ["skillCount"] = KnowledgePack.SkillCatalog.Length,
+            ["cardCount"] = KnowledgePack.Cards.Count,
+            ["fileCount"] = manifest?.Files.Count,
+            ["manifestOk"] = manifest != null,
         };
     }
 
@@ -219,18 +252,23 @@ internal static partial class AiToolHandlers
     /// 索引只回答「去哪儿找」，回答得越多越像一份要全量读的目录。
     /// </remarks>
     public static Dictionary<string, object?> UnitsList(
-        string? query, string? produces = null, string? consumes = null)
+        string? query, string? produces = null, string? consumes = null,
+        int limit = 0, int offset = 0, bool brief = true)
     {
         query = (query ?? "").Trim();
         HashSet<string> wantProduced = ParseTypes(produces);
         HashSet<string> wantConsumed = ParseTypes(consumes);
+        int start = Math.Max(0, offset);
 
-        var units = StepRegistry.Default.Units
+        var all = StepRegistry.Default.Units
             .Where(u => query.Length == 0
                         || u.Spec.Key.Contains(query, StringComparison.OrdinalIgnoreCase)
                         || u.Spec.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
                         || u.Spec.Category.Contains(query, StringComparison.OrdinalIgnoreCase)
-                        || u.Spec.Description.Contains(query, StringComparison.OrdinalIgnoreCase))
+                        || u.Spec.Description.Contains(query, StringComparison.OrdinalIgnoreCase)
+                        || KnowledgePack.AliasesOf(u.Spec.Key).Any(alias =>
+                            alias.Contains(query, StringComparison.OrdinalIgnoreCase)
+                            || query.Contains(alias, StringComparison.OrdinalIgnoreCase)))
             .Select(u => new
             {
                 Spec = u.Spec,
@@ -239,27 +277,69 @@ internal static partial class AiToolHandlers
             })
             .Where(u => wantProduced.Count == 0 || u.Out.Any(wantProduced.Contains))
             .Where(u => wantConsumed.Count == 0 || u.In.Any(wantConsumed.Contains))
-            .OrderBy(u => u.Spec.Category, StringComparer.Ordinal)
+            .OrderBy(u => UnitCategories.Rank(u.Spec.Category))
+            .ThenBy(u => u.Spec.Category, StringComparer.Ordinal)
             .ThenBy(u => u.Spec.Key, StringComparer.OrdinalIgnoreCase)
-            .Select(u => new Dictionary<string, object?>
+            .ToList();
+
+        int total = all.Count;
+        int take = limit <= 0 ? total : Math.Min(limit, total);
+        var page = all.Skip(start).Take(take)
+            .Select(u =>
             {
-                ["key"] = u.Spec.Key,
-                ["name"] = u.Spec.Name,
-                ["category"] = u.Spec.Category,
-                ["kind"] = u.Spec.Kind.ToString(),
-                ["requiresHuman"] = u.Spec.RequiresHuman,
-                ["probeable"] = AiProbe.IsProbeable(u.Spec.Key) ? true : null,
-                ["description"] = u.Spec.Description,
-                ["in"] = u.In,
-                ["out"] = u.Out,
+                var row = new Dictionary<string, object?>
+                {
+                    ["key"] = u.Spec.Key,
+                    ["name"] = u.Spec.Name,
+                    ["category"] = u.Spec.Category,
+                    ["kind"] = u.Spec.Kind.ToString(),
+                    ["requiresHuman"] = u.Spec.RequiresHuman,
+                    ["probeable"] = AiProbe.IsProbeable(u.Spec.Key) ? true : null,
+                    ["description"] = u.Spec.Description,
+                    ["in"] = u.In,
+                    ["out"] = u.Out,
+                };
+
+                if (brief) AddCard(row, u.Spec);
+                return row;
             })
             .ToList();
 
         return new Dictionary<string, object?>
         {
-            ["count"] = units.Count,
-            ["units"] = units,
+            ["count"] = page.Count,
+            ["total"] = total,
+            ["limit"] = limit <= 0 ? null : take,
+            ["offset"] = start,
+            ["hasMore"] = start + page.Count < total,
+            ["units"] = page,
         };
+    }
+
+    /// <summary>
+    /// 卡片字段：一句说明 + 3 个关键参数 + 有无示例 + 别名。体积受控（≤200 字/条），
+    /// 细节仍走 <c>units_get</c>。
+    /// </summary>
+    private static void AddCard(Dictionary<string, object?> row, UnitSpec spec)
+    {
+        KnowledgePack.Cards.TryGetValue(spec.Key, out KnowledgePack.UnitCard? card);
+        var keyParams = spec.Inputs
+            .Where(input => input.Required)
+            .Concat(spec.Inputs.Where(input => !input.Required))
+            .Take(3)
+            .Select(input => input.Key)
+            .ToList();
+
+        row["summary"] = Trim(card?.Summary ?? spec.Description, 120);
+        row["keyParams"] = keyParams;
+        row["hasExample"] = card?.Example != null;
+        if (card is { Aliases.Count: > 0 }) row["aliases"] = card.Aliases;
+    }
+
+    private static string Trim(string? text, int max)
+    {
+        string value = (text ?? "").Trim().Replace('\n', ' ');
+        return value.Length <= max ? value : value[..max] + "…";
     }
 
     /// <summary>把 <c>"number, list"</c> 解析成类型名集合（大小写不敏感，<c>,</c> / <c>|</c> / 空白都认）。</summary>
@@ -280,19 +360,26 @@ internal static partial class AiToolHandlers
             .OrderBy(name => name, StringComparer.Ordinal)
             .ToList();
 
-    public static Dictionary<string, object?> UnitsGet(string key)
+    public static Dictionary<string, object?> UnitsGet(string key, string? sections = null)
     {
         key = (key ?? "").Trim();
         if (!StepRegistry.Default.TryGet(key, out var unit))
-            throw new AiToolException("unknown_unit", $"未知的动作单元：{key}（先用 ltools_units_list 查）");
+        {
+            string? alias = KnowledgePack.UnitOfAlias(key);
+            string extra = alias == null ? "" : $"（「{key}」是别名，对应 {alias}）";
+            throw new AiToolException("unknown_unit", $"未知的动作单元：{key}{extra}（先用 ltools_units_list 查）");
+        }
 
         var spec = unit.Spec;
+        KnowledgePack.Cards.TryGetValue(spec.Key, out KnowledgePack.UnitCard? card);
         var payload = new Dictionary<string, object?>
         {
             ["key"] = spec.Key,
             ["name"] = spec.Name,
             ["category"] = spec.Category,
             ["kind"] = spec.Kind.ToString(),
+            ["summary"] = card?.Summary ?? spec.Description,
+            ["aliases"] = card is { Aliases.Count: > 0 } ? card.Aliases : null,
             ["body"] = spec.Body.ToString(),
             ["conditions"] = spec.Conditioned,
             ["condition"] = spec.Conditioned
@@ -350,6 +437,27 @@ internal static partial class AiToolHandlers
         // 动作单元声明里只有一个 subAction，不一起给出签名就只能瞎猜。
         if (string.Equals(spec.Key, "sub.run", StringComparison.OrdinalIgnoreCase))
             payload["subActions"] = SubActionStore.LoadAll().Select(Signature).ToList();
+
+        if (card is not null)
+        {
+            if (card.Example is not null) payload["example"] = card.Example;
+            if (card.Pitfalls.Count > 0) payload["pitfalls"] = card.Pitfalls;
+            if (card.KnowledgeRefs.Count > 0) payload["knowledgeRefs"] = card.KnowledgeRefs;
+        }
+
+        if (!string.IsNullOrWhiteSpace(sections))
+        {
+            var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                "key", "name", "category", "kind", "summary",
+            };
+            foreach (string section in sections.Split(new[] { ',', ' ', '|' }, StringSplitOptions.RemoveEmptyEntries))
+                keep.Add(section.Trim());
+
+            payload = payload
+                .Where(pair => keep.Contains(pair.Key))
+                .ToDictionary(pair => pair.Key, pair => pair.Value);
+        }
 
         return payload;
     }
@@ -496,13 +604,46 @@ internal static partial class AiToolHandlers
         };
     }
 
-    public static Dictionary<string, object?> ActionsGet(string id)
+    public static Dictionary<string, object?> ActionsGet(string id, string? view = null)
     {
         id = (id ?? "").Trim();
         var action = AiUi.Run(() => ActionRegistry.FindById(id))
             ?? throw new AiToolException("not_found", $"正式动作不存在：{id}");
 
         var program = AiUi.Run(() => action.Program?.Clone());
+        string mode = (view ?? "full").Trim().ToLowerInvariant();
+
+        if (mode == "summary")
+        {
+            var steps = new List<(Step Step, string Path, string Label, int Depth)>();
+            if (program != null) ProgramWalker.CollectSteps(program.Steps, "/steps", "", 1, steps);
+
+            return new Dictionary<string, object?>
+            {
+                ["id"] = action.Id,
+                ["name"] = action.Name,
+                ["icon"] = action.Icon,
+                ["type"] = MacroAction.IsMacro(action) ? "macro" : "action",
+                ["description"] = program?.Description ?? "",
+                ["stepCount"] = steps.Count,
+                ["variables"] = program?.Variables.Select(v => (object?)new Dictionary<string, object?>
+                {
+                    ["key"] = v.Key,
+                    ["type"] = v.Type.ToString(),
+                    ["direction"] = v.Direction.ToString(),
+                }).ToList() ?? new List<object?>(),
+                ["steps"] = steps.Select((item, index) => (object?)new Dictionary<string, object?>
+                {
+                    ["index"] = index + 1,
+                    ["path"] = item.Path,
+                    ["unit"] = item.Step.Unit,
+                    ["name"] = UnitName(item.Step.Unit),
+                    ["summary"] = StepSummary(item.Step),
+                    ["hasChildren"] = item.Step.Body.Count + item.Step.Then.Count + item.Step.Else.Count + item.Step.Elif.Count + item.Step.Branches.Count > 0,
+                    ["disabled"] = item.Step.Disabled,
+                }).ToList(),
+            };
+        }
 
         // 动作自己的目录与文件清单：agent 才知道这个动作带没带脚本 / 模板图（正式动作只读，别去写它）。
         string? filesDir = AiUi.Run(() => ActionStore.ResourceRootFor(action.Id));
@@ -535,6 +676,27 @@ internal static partial class AiToolHandlers
             ["files"] = files,
             ["program"] = program,
         };
+    }
+
+    private static string UnitName(string key) =>
+        StepRegistry.Default.TryGet(key, out IStepUnit unit) ? unit.Spec.Name : key;
+
+    /// <summary>一行摘要：取前两个参数（字面量或 ${变量}），太长就截断。</summary>
+    private static string StepSummary(Step step)
+    {
+        if (step.In.Count == 0) return step.Note ?? "";
+        var parts = new List<string>();
+        foreach (var pair in step.In.Take(2))
+        {
+            string value = pair.Value.Kind == StepArgKind.variable
+                ? "${" + pair.Value.VariablePath + "}"
+                : pair.Value.Literal.AsText();
+            if (value.Length > 40) value = value[..40] + "…";
+            parts.Add($"{pair.Key}={value}");
+        }
+
+        string text = string.Join(" ", parts);
+        return step.Note is { Length: > 0 } note ? note + " · " + text : text;
     }
 
     public static Dictionary<string, object?> SubActionsList(string? query, int limit)

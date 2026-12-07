@@ -139,9 +139,10 @@ public partial class AiView : UserControl
             StdioHintText.Text = $"只支持 stdio 的客户端：在上面的下拉选「stdio（命令行）」，把复制到的命令填进 command / args。" +
                                  $"桥由普通权限的 \"{AiSettings.StdioExePath}\" 拉起并转发给本机服务（所以 LTools 要先开着、服务已启用）。";
 
-            KnowledgePathText.Text = string.Join("  ·  ",
-                "format.md", "units.md", "examples.md", "browser.md", "ui.md");
+            KnowledgePathText.Text = "index.md · rules.md · format.md · units.md · examples.md · browser.md · ui.md · " +
+                                     "skills/ · fields/ · units/cards.json · .manifest.json";
             KnowledgePathText.ToolTip = KnowledgePack.Dir;
+            KnowledgeStatusText.Text = KnowledgeStatus();
             RefreshStatus(state);
             RefreshApiStatus(api);
         }
@@ -515,9 +516,8 @@ public partial class AiView : UserControl
     }
 
     /// <summary>
-    /// 生成「让 agent 帮你连接」的接入提示词：**只讲怎么连**——地址 / 令牌，或者 stdio 命令。
-    /// 不再附「接上后先干什么」那种工作指令：知识包与 MCP instructions 已经在 agent 手里，
-    /// 正文里重复一遍只会让这段提示词更难读（用户明确要求删掉）。
+    /// 生成「让 agent 帮你连接」的接入提示词：连接方式（地址 / 令牌，或 stdio 命令）+ 一句入口。
+    /// 具体工作指令交给 ServerInstructions 与 ltools_guide，正文里不重复整张工具表（用户要求删掉冗长的工作说明）。
     /// </summary>
     /// <param name="hideToken">截图 / 分享时用占位符替换令牌（只影响 HTTP 版）。</param>
     private string BuildPrompt(bool hideToken)
@@ -529,6 +529,7 @@ public partial class AiView : UserControl
 
                 命令："{AiSettings.StdioExePath}" --mcp-stdio
                 （客户端的 command / args 填这个；桥自己读本机令牌，不需要 URL 和 Bearer）
+                接上后先调 ltools_guide(task) 拿路线，再按需读技能 / 单元卡片。
                 """;
         }
 
@@ -540,6 +541,7 @@ public partial class AiView : UserControl
 
             地址：{url}（Streamable HTTP、无状态）
             令牌：Authorization: Bearer {token}（也接受 X-LTools-Token）
+            接上后先调 ltools_guide(task) 拿路线，再按需读技能 / 单元卡片。
             """;
     }
 
@@ -567,7 +569,23 @@ public partial class AiView : UserControl
             return;
         }
 
-        ToastService.Show($"知识包已重建（format / units / examples / ui · {count} 个动作单元）", "知识包", 2500, ToastKind.success);
+        KnowledgeStatusText.Text = KnowledgeStatus();
+        ToastService.Show($"知识包已重建（{count} 个动作单元；技能 / 卡片 / manifest 已更新）", "知识包", 3000, ToastKind.success);
+    }
+
+    /// <summary>知识包版本 / 生成时间 / 技能与卡片数（manifest 缺失时只显示版本）。</summary>
+    private static string KnowledgeStatus()
+    {
+        KnowledgePack.KnowledgeManifest? manifest = KnowledgePack.Manifest();
+        string version = KnowledgePack.VersionText;
+        if (version.Length == 0) return "知识包还没生成：启用 MCP 服务后会自动生成，或点「重新生成知识包」。";
+
+        if (manifest == null) return $"版本 {version} · manifest 缺失（点「重新生成知识包」修复）";
+        string generated = DateTime.TryParse(manifest.GeneratedAt, out DateTime at)
+            ? at.ToLocalTime().ToString("yyyy-MM-dd HH:mm")
+            : manifest.GeneratedAt;
+        return $"版本 {version} · 生成 {generated} · 动作单元 {manifest.UnitCount} · " +
+               $"技能 {manifest.SkillCount} · 单元卡片 {manifest.CardCount} · 文件 {manifest.Files.Count}";
     }
 
     private void OpenKnowledge_Click(object sender, RoutedEventArgs e)

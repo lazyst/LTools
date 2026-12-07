@@ -152,6 +152,16 @@ internal static class AiRuns
             return new Dictionary<string, Value>(run.Outputs, StringComparer.OrdinalIgnoreCase);
     }
 
+    /// <summary>轨迹条数（持锁读；事件 / 概览视图用）。</summary>
+    public static int TraceCount(string id)
+    {
+        lock (Gate)
+        {
+            var run = Runs.FirstOrDefault(r => string.Equals(r.Id, id, StringComparison.OrdinalIgnoreCase));
+            return run?.Traces.Count ?? 0;
+        }
+    }
+
     /// <summary>读轨迹：<paramref name="cursor"/> 是上次回执的 next（第几条）。</summary>
     public static (AiRun? Run, IReadOnlyList<(int Seq, StepTrace Trace)> Items, int Next, bool HasMore) Read(
         string id, int cursor, int limit = 200)

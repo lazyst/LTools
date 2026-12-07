@@ -1,0 +1,658 @@
+{
+  "cards": {
+    "window.wait": {
+      "aliases": ["等窗口", "wait window", "waitWindow"],
+      "summary": "等窗口出现 / 消失 / 前台 / 最小化，返回是等到了还是当前状态。",
+      "pitfalls": ["超时不报错，看 done；要当失败就 flow.if + flow.stop。", "title 是包含匹配，不是精确标题。"],
+      "refs": ["skills/desktop-inspect"],
+      "example": {
+        "name": "等记事本出现并提示",
+        "variables": [
+          { "key": "found", "type": "bool", "default": false },
+          { "key": "done", "type": "bool", "default": false }
+        ],
+        "steps": [
+          { "unit": "window.wait", "in": { "condition": "appear", "title": "记事本", "timeoutMs": 5000 },
+            "out": { "found": "found", "done": "done" } },
+          { "unit": "ui.toast", "in": { "text": "等到了：${done}", "durationMs": 3000 } }
+        ]
+      }
+    },
+    "window.find": {
+      "aliases": ["找窗口", "find window"],
+      "summary": "按标题 / 进程 / 类名查一个窗口，拿句柄与是否前台。",
+      "pitfalls": ["只查一次；没命中就是没有，别换同义词反复试。"],
+      "refs": ["skills/desktop-inspect"],
+      "example": {
+        "name": "查记事本窗口",
+        "variables": [
+          { "key": "found", "type": "bool", "default": false },
+          { "key": "handle", "type": "number", "default": 0 }
+        ],
+        "steps": [
+          { "unit": "window.find", "in": { "title": "记事本" }, "out": { "found": "found", "handle": "handle" } },
+          { "unit": "ui.toast", "in": { "text": "找到了：${found}" } }
+        ]
+      }
+    },
+    "window.operate": {
+      "aliases": ["窗口操作", "activate window"],
+      "summary": "激活 / 最大化 / 最小化 / 还原 / 调整窗口位置与大小。",
+      "pitfalls": ["只改位置或大小也要先给 operation=resize；x/y/w/h 只对 resize 生效。"],
+      "refs": ["skills/desktop-inspect"],
+      "example": {
+        "name": "激活记事本",
+        "steps": [
+          { "unit": "window.operate", "in": { "operation": "activate", "title": "记事本" } }
+        ]
+      }
+    },
+    "text.clipboard": {
+      "aliases": ["剪贴板", "clipboard"],
+      "summary": "读 / 写剪贴板文本，可选 HTML / RTF 格式。",
+      "pitfalls": ["写纯文本用 operation=write；要保留格式才写 format。", "读之前先让目标程序复制，或用 input.waitClipboard 等变化。"],
+      "refs": ["examples"],
+      "example": {
+        "name": "把剪贴板内容加前缀写回",
+        "variables": [ { "key": "raw", "type": "text", "default": "" } ],
+        "steps": [
+          { "unit": "text.clipboard", "in": { "operation": "read" }, "out": { "text": "raw" } },
+          { "unit": "text.clipboard", "in": { "operation": "write", "text": "结果：${raw}" } }
+        ]
+      }
+    },
+    "input.waitClipboard": {
+      "aliases": ["等剪贴板", "wait clipboard"],
+      "summary": "等剪贴板发生变化，返回 changed 与新文本。",
+      "pitfalls": ["超时不报错，看 changed；不要用循环读剪贴板 + delay。"],
+      "refs": ["skills/desktop-inspect"],
+      "example": {
+        "name": "等剪贴板更新",
+        "variables": [
+          { "key": "changed", "type": "bool", "default": false },
+          { "key": "text", "type": "text", "default": "" }
+        ],
+        "steps": [
+          { "unit": "input.waitClipboard", "in": { "timeoutMs": 8000 },
+            "out": { "changed": "changed", "text": "text" } }
+        ]
+      }
+    },
+    "screen.findText": {
+      "aliases": ["找文字", "找字", "find text", "OCR 找字"],
+      "summary": "在屏幕 / 前台窗口里找文字，返回坐标与是否找到。",
+      "pitfalls": ["region 默认 foreground；多屏坐标是物理像素。", "untilFound=true 时超时不报错，看 done。"],
+      "refs": ["skills/desktop-inspect"],
+      "example": {
+        "name": "在前台窗口找「确定」",
+        "variables": [
+          { "key": "found", "type": "bool", "default": false },
+          { "key": "x", "type": "number", "default": 0 },
+          { "key": "y", "type": "number", "default": 0 }
+        ],
+        "steps": [
+          { "unit": "screen.findText", "in": { "text": "确定", "region": "foreground" },
+            "out": { "found": "found", "x": "x", "y": "y" } },
+          { "unit": "ui.toast", "in": { "text": "找到：${found}" } }
+        ]
+      }
+    },
+    "screen.findImage": {
+      "aliases": ["找图", "find image"],
+      "summary": "按模板图在屏幕里找图，返回中心坐标与相似度。",
+      "pitfalls": ["image 必须是草稿 files/ 里的图片；先用 ltools_screenshot(draftId) 产模板。", "相似度不够就调 minScore，不要用偏移硬凑。"],
+      "refs": ["skills/desktop-inspect"],
+      "example": {
+        "name": "在屏幕里找模板图",
+        "variables": [
+          { "key": "found", "type": "bool", "default": false },
+          { "key": "x", "type": "number", "default": 0 },
+          { "key": "y", "type": "number", "default": 0 }
+        ],
+        "steps": [
+          { "unit": "screen.findImage", "in": { "image": "files/button.png", "region": "screen", "minScore": 0.9 },
+            "out": { "found": "found", "x": "x", "y": "y" } }
+        ]
+      }
+    },
+    "screen.capture": {
+      "aliases": ["截图", "screenshot", "capture"],
+      "summary": "截屏幕 / 前台窗口 / 固定区域，输出 png 路径。",
+      "pitfalls": ["interactive 需要人框选；MCP 真跑会返回 needs_human。", "截图与识字是两步：屏幕看完再把 file 交给 screen.ocr。"],
+      "refs": ["skills/desktop-inspect"],
+      "example": {
+        "name": "截整屏并提示文件",
+        "variables": [ { "key": "shot", "type": "text", "default": "" } ],
+        "steps": [
+          { "unit": "screen.capture", "in": { "mode": "screen" }, "out": { "file": "shot" } },
+          { "unit": "ui.toast", "in": { "text": "${shot}" } }
+        ]
+      }
+    },
+    "screen.ocr": {
+      "aliases": ["识字", "OCR", "识别文字"],
+      "summary": "识别一张图片里的文字。",
+      "pitfalls": ["默认 source=image；直接给图片路径或变量。", "先 screen.capture 出图片，再识字。"],
+      "refs": ["skills/desktop-inspect"],
+      "example": {
+        "name": "截前台窗口并识字",
+        "variables": [
+          { "key": "shot", "type": "text", "default": "" },
+          { "key": "words", "type": "text", "default": "" }
+        ],
+        "steps": [
+          { "unit": "screen.capture", "in": { "mode": "foreground" }, "out": { "file": "shot" } },
+          { "unit": "screen.ocr", "in": { "image": { "var": "shot" } }, "out": { "text": "words" } },
+          { "unit": "ui.toast", "in": { "text": "${words}", "durationMs": 6000 } }
+        ]
+      }
+    },
+    "screen.pixel": {
+      "aliases": ["取色", "拾色", "pixel color"],
+      "summary": "取屏幕上一点的 RGB 颜色。",
+      "pitfalls": ["坐标是虚拟桌面物理像素，多屏可能是负坐标。", "先看 health.environment.screens。"],
+      "refs": ["skills/desktop-inspect"],
+      "example": {
+        "name": "取屏幕一角颜色",
+        "variables": [
+          { "key": "color", "type": "text", "default": "" },
+          { "key": "r", "type": "number", "default": 0 },
+          { "key": "g", "type": "number", "default": 0 },
+          { "key": "b", "type": "number", "default": 0 }
+        ],
+        "steps": [
+          { "unit": "screen.pixel", "in": { "x": 100, "y": 100 },
+            "out": { "color": "color", "r": "r", "g": "g", "b": "b" } }
+        ]
+      }
+    },
+    "browser.open": {
+      "aliases": ["打开网页", "open url", "navigate"],
+      "summary": "打开 / 导航网页，输出标签页与会话。",
+      "pitfalls": ["探索用 newTab=true，别顶掉用户当前页。", "写进动作仍用 browser.open；探索用 ltools_browser_open。"],
+      "refs": ["skills/browser", "fields/browser-locators"],
+      "example": {
+        "name": "打开示例站",
+        "variables": [ { "key": "session", "type": "text", "default": "" } ],
+        "steps": [
+          { "unit": "browser.open", "in": { "url": "https://example.com", "newTab": true },
+            "out": { "session": "session" } }
+        ]
+      }
+    },
+    "browser.click": {
+      "aliases": ["点网页元素", "click element"],
+      "summary": "按定位器点击网页元素。",
+      "pitfalls": ["定位器匹配多个时用 index 或收窄；先 ltools_browser_inspect 确认 count。", "页面变化后每步重新定位，不跨步骤缓存。"],
+      "refs": ["skills/browser", "fields/browser-locators"],
+      "example": {
+        "name": "点登录按钮",
+        "steps": [
+          { "unit": "browser.click", "in": { "locator": "role=button[name=\"登录\"]", "timeoutMs": 8000 } }
+        ]
+      }
+    },
+    "browser.type": {
+      "aliases": ["填输入框", "type text", "输入文本"],
+      "summary": "在网页输入框里填文本。",
+      "pitfalls": ["clearFirst 默认 true；要追加就设 false。", "多匹配时先收窄定位器。"],
+      "refs": ["skills/browser", "fields/browser-locators"],
+      "example": {
+        "name": "填用户名",
+        "steps": [
+          { "unit": "browser.type", "in": { "locator": "css=#user", "text": "demo", "clearFirst": true } }
+        ]
+      }
+    },
+    "browser.getText": {
+      "aliases": ["读网页文本", "get text"],
+      "summary": "读网页元素的可见文本。",
+      "pitfalls": ["新页面内容用 timeoutMs 等它出现，不要先 flow.delay。", "多元素要全部文本用 values / count 或 extractList。"],
+      "refs": ["skills/browser", "fields/browser-locators"],
+      "example": {
+        "name": "读提示文字",
+        "variables": [ { "key": "message", "type": "text", "default": "" } ],
+        "steps": [
+          { "unit": "browser.getText", "in": { "locator": "css=.message", "timeoutMs": 10000 },
+            "out": { "text": "message" } },
+          { "unit": "ui.toast", "in": { "text": "${message}" } }
+        ]
+      }
+    },
+    "browser.wait": {
+      "aliases": ["等网页", "wait element"],
+      "summary": "等元素 / 地址 / 数量达到条件。",
+      "pitfalls": ["超时不报错，看 done；要当失败就 flow.if + flow.stop。", "condition=url 时 value 填地址片段。"],
+      "refs": ["skills/browser", "fields/browser-locators"],
+      "example": {
+        "name": "等列表出现",
+        "steps": [
+          { "unit": "browser.wait", "in": { "condition": "visible", "locator": "css=table tbody tr", "timeoutMs": 10000 } }
+        ]
+      }
+    },
+    "browser.extractList": {
+      "aliases": ["抓列表", "extract list", "批量取字段"],
+      "summary": "按条目定位器批量抓字段，输出对象列表。",
+      "pitfalls": ["fields 是 JSON 文本（字符串），不是对象。", "只取当前 DOM；翻页要循环。"],
+      "refs": ["skills/browser", "fields/browser-locators"],
+      "example": {
+        "name": "抓列表前 5 条",
+        "variables": [
+          { "key": "rows", "type": "list", "default": [] },
+          { "key": "count", "type": "number", "default": 0 }
+        ],
+        "steps": [
+          { "unit": "browser.extractList",
+            "in": { "itemLocator": "css=table tbody tr", "fields": "{\"标题\":\".title\",\"链接\":\"a@href\"}", "limit": 5 },
+            "out": { "items": "rows", "count": "count" } }
+        ]
+      }
+    },
+    "ui.uia": {
+      "aliases": ["控件操作", "UIA", "点控件"],
+      "summary": "按名称 / AutomationId 操作桌面控件。",
+      "pitfalls": ["它不会自动激活窗口；先 window.operate(activate)。", "提权窗口要 LTools 也以管理员运行。"],
+      "refs": ["skills/desktop-inspect"],
+      "example": {
+        "name": "点「确定」按钮",
+        "steps": [
+          { "unit": "ui.uia", "in": { "name": "确定", "action": "click", "timeoutMs": 8000 } }
+        ]
+      }
+    },
+    "text.process": {
+      "aliases": ["文本处理", "trim", "replace"],
+      "summary": "去空白 / 大小写 / 截取 / 替换 / 拆分 / 拼接等文本操作。",
+      "pitfalls": ["split 输出列表，join 吃列表；别用 flow.set 的 append 当累加。"],
+      "refs": ["skills/author-action"],
+      "example": {
+        "name": "去掉首尾空格",
+        "variables": [ { "key": "out", "type": "text", "default": "" } ],
+        "steps": [
+          { "unit": "text.process", "in": { "operation": "trim", "text": "  hello  " },
+            "out": { "text": "out" } }
+        ]
+      }
+    },
+    "text.regex": {
+      "aliases": ["正则", "regex", "提取数字"],
+      "summary": "正则匹配 / 提取文本，group 选捕获组。",
+      "pitfalls": ["group 从 1 开始；group=0 是整段匹配。", "多段结果在 list，第一段在 text。"],
+      "refs": ["examples"],
+      "example": {
+        "name": "提取文本里的数字",
+        "variables": [ { "key": "nums", "type": "list", "default": [] } ],
+        "steps": [
+          { "unit": "text.regex", "in": { "text": "a1b22", "pattern": "\\d+", "group": 0 },
+            "out": { "list": "nums" } }
+        ]
+      }
+    },
+    "data.json": {
+      "aliases": ["解析 JSON", "json parse"],
+      "summary": "JSON 文本 → 值，可按路径取值。",
+      "pitfalls": ["路径写 a.b[0]；取不到时 found=false，不报错。", "web.request 的 json 输出已经是对象，不用再 data.json。"],
+      "refs": ["examples"],
+      "example": {
+        "name": "从 JSON 文本取用户名",
+        "variables": [
+          { "key": "value", "type": "text", "default": "" },
+          { "key": "found", "type": "bool", "default": false }
+        ],
+        "steps": [
+          { "unit": "data.json", "in": { "text": "{\"user\":{\"name\":\"demo\"}}", "path": "user.name" },
+            "out": { "value": "value", "found": "found" } }
+        ]
+      }
+    },
+    "data.jsonEncode": {
+      "aliases": ["JSON 序列化", "json encode", "对象转文本"],
+      "summary": "值 → JSON 文本。",
+      "pitfalls": ["对象 / 列表直接拼进文本会变成 {k=v}；要传接口先编码。"],
+      "refs": ["examples"],
+      "example": {
+        "name": "把对象编码成 JSON",
+        "variables": [
+          { "key": "obj", "type": "object", "default": { "a": 1 } },
+          { "key": "text", "type": "text", "default": "" }
+        ],
+        "steps": [
+          { "unit": "data.jsonEncode", "in": { "value": { "var": "obj" }, "indented": true },
+            "out": { "text": "text" } }
+        ]
+      }
+    },
+    "data.list": {
+      "aliases": ["列表操作", "sum", "排序去重"],
+      "summary": "列表求个数 / 求和 / 平均 / 排序 / 去重 / 取项。",
+      "pitfalls": ["列表不能直接喂数字参数；求和用 operation=sum。", "空列表 avg 是 0，用 count 判断。"],
+      "refs": ["examples"],
+      "example": {
+        "name": "列表求和",
+        "variables": [
+          { "key": "nums", "type": "list", "default": [1, 2, 3] },
+          { "key": "sum", "type": "number", "default": 0 }
+        ],
+        "steps": [
+          { "unit": "data.list", "in": { "operation": "sum", "list": { "var": "nums" } },
+            "out": { "number": "sum" } }
+        ]
+      }
+    },
+    "data.calc": {
+      "aliases": ["计算", "加减乘除"],
+      "summary": "两个数的加减乘除 / 取模 / 幂 / 最值 / 四舍五入。",
+      "pitfalls": ["a / b 是数字类型，转不了会报类型错；先清洗货币符号。"],
+      "refs": ["examples"],
+      "example": {
+        "name": "加法",
+        "variables": [ { "key": "sum", "type": "number", "default": 0 } ],
+        "steps": [
+          { "unit": "data.calc", "in": { "operation": "add", "a": 2, "b": 3 },
+            "out": { "number": "sum" } }
+        ]
+      }
+    },
+    "data.number": {
+      "aliases": ["数字格式化", "round", "千分位"],
+      "summary": "取整 / 千分位 / 百分比 / 进制转换。",
+      "pitfalls": ["value 是文本参数，数字也能绑定（会转文本）。"],
+      "refs": ["examples"],
+      "example": {
+        "name": "保留两位小数",
+        "variables": [ { "key": "text", "type": "text", "default": "" } ],
+        "steps": [
+          { "unit": "data.number", "in": { "value": "2.71828", "operation": "round", "digits": 2 },
+            "out": { "text": "text" } }
+        ]
+      }
+    },
+    "ui.toast": {
+      "aliases": ["提示", "通知", "toast"],
+      "summary": "弹一条轻提示。",
+      "pitfalls": ["durationMs 默认很短；要用户读完就调大。"],
+      "refs": ["skills/ui-xaml"],
+      "example": {
+        "name": "提示完成",
+        "steps": [
+          { "unit": "ui.toast", "in": { "title": "完成", "text": "已处理", "durationMs": 4000 } }
+        ]
+      }
+    },
+    "ui.xaml": {
+      "aliases": ["用户界面", "窗口界面", "XAML 表单"],
+      "summary": "写一段 WPF XAML 做卡片 / 表单 / 列表窗口，事件交给动作内子动作。",
+      "pitfalls": ["根必须是 Window；不许 x:Class / x:Code / x:Static。", "mode=wait 会等人关窗，MCP 真跑返回 needs_human。"],
+      "refs": ["skills/ui-xaml", "fields/ui-xaml"],
+      "example": {
+        "name": "显示一个只读信息窗",
+        "steps": [
+          { "unit": "ui.xaml",
+            "in": { "xaml": "<Window xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" Title=\"示例\" Width=\"360\" Height=\"200\"><StackPanel Margin=\"16\"><TextBlock Text=\"你好\" /></StackPanel></Window>", "mode": "show" } }
+        ]
+      }
+    },
+    "ui.confirm": {
+      "aliases": ["确认框", "confirm"],
+      "summary": "弹确认框，返回用户点了哪个按钮。",
+      "pitfalls": ["需要人操作；MCP 真跑会返回 needs_human。", "不要把不可逆操作的确认写进 MCP 真跑硬等。"],
+      "refs": ["skills/ui-xaml"],
+      "example": {
+        "name": "确认继续",
+        "variables": [ { "key": "confirmed", "type": "bool", "default": false } ],
+        "steps": [
+          { "unit": "ui.confirm", "in": { "title": "确认", "text": "继续吗？" },
+            "out": { "confirmed": "confirmed" } }
+        ]
+      }
+    },
+    "ui.textWindow": {
+      "aliases": ["文本窗口", "结果窗", "text window"],
+      "summary": "把文本 / 列表 / Markdown 显示在结果窗里。",
+      "pitfalls": ["mode=read 与 show+wait 会等人；默认 show 不阻塞。", "language=markdown 可切预览。"],
+      "refs": ["skills/ui-xaml"],
+      "example": {
+        "name": "显示结果窗",
+        "steps": [
+          { "unit": "ui.textWindow", "in": { "mode": "show", "title": "结果", "text": "处理完成" } }
+        ]
+      }
+    },
+    "app.launch": {
+      "aliases": ["启动程序", "打开应用", "launch app"],
+      "summary": "启动 exe / 商店应用 / 文档，返回 pid。",
+      "pitfalls": ["target 优先用应用目录（ltools_apps_search），别手拼路径。", "启动后要等窗口用 window.wait，不要硬 delay。"],
+      "refs": ["skills/desktop-inspect"],
+      "example": {
+        "name": "启动记事本",
+        "variables": [ { "key": "pid", "type": "number", "default": 0 } ],
+        "steps": [
+          { "unit": "app.launch", "in": { "target": "notepad.exe" }, "out": { "pid": "pid" } }
+        ]
+      }
+    },
+    "app.runCommand": {
+      "aliases": ["运行命令", "shell", "命令行"],
+      "summary": "运行一条命令，可选捕获 stdout / stderr / exit。",
+      "pitfalls": ["capture=true 才有输出；非 0 退出不算这一步失败。", "依赖别装进 files/；用 uv run --with。"],
+      "refs": ["skills/scripts"],
+      "example": {
+        "name": "运行命令并回读输出",
+        "variables": [
+          { "key": "stdout", "type": "text", "default": "" },
+          { "key": "ok", "type": "bool", "default": false }
+        ],
+        "steps": [
+          { "unit": "app.runCommand", "in": { "command": "echo hi", "capture": true },
+            "out": { "stdout": "stdout", "ok": "ok" } }
+        ]
+      }
+    },
+    "file.read": {
+      "aliases": ["读文件", "read file"],
+      "summary": "读一个文本文件。",
+      "pitfalls": ["大文件先看大小；编码不对就写 encoding。", "草稿素材用 __files 拼绝对路径。"],
+      "refs": ["skills/scripts"],
+      "example": {
+        "name": "读文件内容",
+        "variables": [ { "key": "text", "type": "text", "default": "" } ],
+        "steps": [
+          { "unit": "file.read", "in": { "path": "C:\\Windows\\win.ini" }, "out": { "text": "text" } }
+        ]
+      }
+    },
+    "file.list": {
+      "aliases": ["列文件", "目录列表", "list files"],
+      "summary": "列目录里的文件 / 文件夹。",
+      "pitfalls": ["list 是完整路径；递归要显式 recursive=true。", "limit=0 是默认上限，不是 0 条。"],
+      "refs": ["skills/scripts"],
+      "example": {
+        "name": "列临时目录",
+        "variables": [
+          { "key": "files", "type": "list", "default": [] },
+          { "key": "count", "type": "number", "default": 0 }
+        ],
+        "steps": [
+          { "unit": "file.list", "in": { "path": "C:\\Windows", "pattern": "*.ini", "limit": 20 },
+            "out": { "list": "files", "count": "count" } }
+        ]
+      }
+    },
+    "file.selection": {
+      "aliases": ["选中的文件", "资源管理器选择"],
+      "summary": "读资源管理器里当前选中的文件。",
+      "pitfalls": ["没选中只是 found=false，不报错；用 flow.if 判断。"],
+      "refs": ["skills/scripts"],
+      "example": {
+        "name": "取选中文件的第一个",
+        "variables": [
+          { "key": "first", "type": "text", "default": "" },
+          { "key": "found", "type": "bool", "default": false }
+        ],
+        "steps": [
+          { "unit": "file.selection", "out": { "first": "first", "found": "found" } }
+        ]
+      }
+    },
+    "flow.if": {
+      "aliases": ["如果", "条件分支", "if"],
+      "summary": "按条件组执行 then / elif / else。",
+      "pitfalls": ["条件在 when，不是 in；match 省略=all。", "多行条件里一元判断不写 right。"],
+      "refs": ["fields/conditions"],
+      "example": {
+        "name": "如果找到就提示",
+        "variables": [ { "key": "found", "type": "bool", "default": false } ],
+        "steps": [
+          { "unit": "flow.if",
+            "when": { "rows": [ { "left": { "var": "found" }, "op": "isTrue" } ] },
+            "then": [ { "unit": "ui.toast", "in": { "text": "找到了" } } ],
+            "else": [ { "unit": "ui.toast", "in": { "text": "没找到" } } ] }
+        ]
+      }
+    },
+    "flow.forEach": {
+      "aliases": ["遍历", "循环列表", "for each"],
+      "summary": "遍历列表，body 里用 item / index。",
+      "pitfalls": ["item 写到变量才能在下标里用；循环里累加要先把累加变量声明成数字。"],
+      "refs": ["fields/conditions"],
+      "example": {
+        "name": "逐个提示列表项",
+        "variables": [
+          { "key": "nums", "type": "list", "default": [1, 2, 3] },
+          { "key": "item", "type": "text", "default": "" }
+        ],
+        "steps": [
+          { "unit": "flow.forEach", "in": { "items": { "var": "nums" } }, "out": { "item": "item" },
+            "body": [ { "unit": "ui.toast", "in": { "text": "${item}" } } ] }
+        ]
+      }
+    },
+    "flow.set": {
+      "aliases": ["设置变量", "赋值", "set variable"],
+      "summary": "给变量赋值，可选追加到文本。",
+      "pitfalls": ["append 是文本拼接，不是数值累加；累加用 data.calc。"],
+      "refs": ["skills/author-action"],
+      "example": {
+        "name": "设置一个变量",
+        "variables": [ { "key": "x", "type": "number", "default": 0 } ],
+        "steps": [
+          { "unit": "flow.set", "in": { "name": "x", "value": 1 } }
+        ]
+      }
+    },
+    "flow.delay": {
+      "aliases": ["等待", "延时", "sleep"],
+      "summary": "无条件等一段时间。",
+      "pitfalls": ["等目标出现用单元 timeoutMs / window.wait，不要用 delay 猜时间。"],
+      "refs": ["skills/author-action"],
+      "example": {
+        "name": "等 500 毫秒",
+        "steps": [
+          { "unit": "flow.delay", "in": { "ms": 500 } }
+        ]
+      }
+    },
+    "script.python": {
+      "aliases": ["Python 脚本", "py"],
+      "summary": "执行一段 Python 代码，变量经 LTOOLS_VARS_IN/OUT 交换。",
+      "pitfalls": ["code 是 Raw，不解析 ${变量}；用环境变量或 from ltools import vars。", "长脚本仍放 files/ 用 app.runCommand。"],
+      "refs": ["skills/scripts"],
+      "example": {
+        "name": "Python 输出一句话",
+        "variables": [
+          { "key": "stdout", "type": "text", "default": "" },
+          { "key": "ok", "type": "bool", "default": false }
+        ],
+        "steps": [
+          { "unit": "script.python", "in": { "code": "print('hello')" },
+            "out": { "stdout": "stdout", "ok": "ok" } }
+        ]
+      }
+    },
+    "script.csharp": {
+      "aliases": ["C# 脚本", "csharp"],
+      "summary": "执行一段 C# 脚本，可用 ctx.RunUnit / ctx.Call。",
+      "pitfalls": ["code 是 Raw；要让脚本跟着动作常驻，program.resident=true 且 timeoutMs=-1。"],
+      "refs": ["skills/scripts"],
+      "example": {
+        "name": "C# 输出一句话",
+        "variables": [
+          { "key": "stdout", "type": "text", "default": "" },
+          { "key": "ok", "type": "bool", "default": false }
+        ],
+        "steps": [
+          { "unit": "script.csharp", "in": { "code": "Console.WriteLine(\"hello\");" },
+            "out": { "stdout": "stdout", "ok": "ok" } }
+        ]
+      }
+    },
+    "input.mouse": {
+      "aliases": ["鼠标", "点击坐标", "mouse click"],
+      "summary": "移动 / 点击 / 拖拽鼠标。",
+      "pitfalls": ["坐标是物理像素；能用 ui.uia / clickText 就别猜坐标。", "点不动就是没找对，不要用偏移硬凑。"],
+      "refs": ["skills/desktop-inspect"],
+      "example": {
+        "name": "点击屏幕坐标",
+        "steps": [
+          { "unit": "input.mouse", "in": { "operation": "click", "x": 100, "y": 100 } }
+        ]
+      }
+    },
+    "input.sendKeys": {
+      "aliases": ["按键", "快捷键", "send keys"],
+      "summary": "模拟按键 / 组合键。",
+      "pitfalls": ["先激活目标窗口（target 或 window.operate）。", "键名用英文（enter / f5 / a）。"],
+      "refs": ["skills/desktop-inspect"],
+      "example": {
+        "name": "按回车",
+        "steps": [
+          { "unit": "input.sendKeys", "in": { "key": "enter" } }
+        ]
+      }
+    },
+    "text.send": {
+      "aliases": ["发送文本", "打字"],
+      "summary": "向当前焦点或目标窗口发送一段文本。",
+      "pitfalls": ["target 填标题片段会自动激活；中文优先 mode=auto。"],
+      "refs": ["skills/desktop-inspect"],
+      "example": {
+        "name": "输入一行文字",
+        "steps": [
+          { "unit": "text.send", "in": { "text": "Hello from LTools", "appendEnter": true } }
+        ]
+      }
+    },
+    "web.request": {
+      "aliases": ["HTTP 请求", "接口", "api"],
+      "summary": "发 HTTP 请求，返回文本 / 状态 / JSON。",
+      "pitfalls": ["headers 是逐行「名字: 值」文本，不是 JSON 对象。", "要在浏览器登录态里请求，先 browser.getCookies。"],
+      "refs": ["skills/author-action"],
+      "example": {
+        "name": "GET 一个接口",
+        "variables": [
+          { "key": "body", "type": "text", "default": "" },
+          { "key": "status", "type": "number", "default": 0 }
+        ],
+        "steps": [
+          { "unit": "web.request", "in": { "url": "https://example.com", "method": "get" },
+            "out": { "text": "body", "status": "status" } }
+        ]
+      }
+    },
+    "web.html": {
+      "aliases": ["HTML 提取", "xpath"],
+      "summary": "用 XPath 从 HTML 文本里取值。",
+      "pitfalls": ["html 参数是 HTML 文本本身，不是网址。", "多结果在 list。"],
+      "refs": ["skills/author-action"],
+      "example": {
+        "name": "取第一个段落",
+        "variables": [ { "key": "paragraph", "type": "text", "default": "" } ],
+        "steps": [
+          { "unit": "web.html", "in": { "html": "<html><body><p>hi</p></body></html>", "xpath": "//p" },
+            "out": { "text": "paragraph" } }
+        ]
+      }
+    }
+  }
+}

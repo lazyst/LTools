@@ -58,7 +58,7 @@ internal static class SubActionDraftRunner
 
     /// <summary>构造并启动一次试跑；<c>null</c> = 已有自动化在运行。</summary>
     public static AiRun? Start(DraftSnapshot snapshot, IReadOnlyDictionary<string, Value>? inputs,
-        string? startPath, string? stopBeforePath, bool notify, RunSource source)
+        string? startPath, string? stopBeforePath, bool notify, RunSource source, string? resourceRoot = null)
     {
         var check = Check(snapshot);
         if (!check.Ok)
@@ -75,7 +75,7 @@ internal static class SubActionDraftRunner
 
         string name = string.IsNullOrWhiteSpace(program.Name) ? "子动作草稿" : program.Name;
         return AiRuns.Start(snapshot.Meta.Id, name, program, start,
-            DraftStore.FilesDir(snapshot.Meta.Id), notify, source,
+            resourceRoot ?? DraftStore.FilesDir(snapshot.Meta.Id), notify, source,
             initialVariables: null, stopBeforePath: stop,
             allowReturn: true, outputKeys: SubActionDraft.OutputKeys(def));
     }

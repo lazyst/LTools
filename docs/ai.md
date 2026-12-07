@@ -26,52 +26,78 @@
 
 ## 3. 工具
 
-28 个（`Core/Ai/AiTools.cs`）：
+38 个（`Core/Ai/AiTools.cs`），按用途分组；所有回执统一带 `ok`，失败带 `{code, message, hint, docs, retryable, stateUnknown}`。
 
-`ltools_health`、`ltools_docs_get`、`ltools_units_list`、`ltools_units_get`、`ltools_screenshot`、
-`ltools_windows_list`、`ltools_process_list`、`ltools_uia_tree`、`ltools_browser_inspect`、`ltools_browser_open`、
-`ltools_browser_tabs`、`ltools_probe`、`ltools_http`、`ltools_actions_list`、`ltools_actions_get`、
-`ltools_subactions_list`、`ltools_subactions_get`、`ltools_ui_preview`、`ltools_staging_list`、
-`ltools_staging_create`、`ltools_staging_open`、`ltools_staging_write`、`ltools_staging_check`、
-`ltools_staging_save`、`ltools_staging_delete`、`ltools_staging_run`、`ltools_run_output`、`ltools_run_stop`。
+**知识（先 guide）**：`ltools_guide`、`ltools_skill_list`、`ltools_skill_load`、`ltools_docs_get`、
+`ltools_units_list`、`ltools_units_get`。
 
-- 只读 / 探索：动作 / 子动作 / 单元 / 文档 / 健康 / 窗口 / 进程 / 浏览器只读工具 / 打开页面 / 标签页。
-- 只读执行 / 试探（需要 `AllowRealRun`）：`ltools_probe`、`ltools_http`。
-- 写：只写 `staging/`。
+**草稿（唯一写入口）**：`ltools_staging_list`、`ltools_staging_create`、`ltools_staging_open`、
+`ltools_staging_write`、`ltools_staging_patch`、`ltools_staging_check`、`ltools_staging_save`、
+`ltools_staging_delete`、`ltools_staging_history`、`ltools_staging_restore`、`ltools_staging_diff`、
+`ltools_staging_export`、`ltools_staging_adoption_preview`、`ltools_staging_run`、`ltools_run_output`、
+`ltools_run_stop`。
+
+**读正式库（只读）**：`ltools_actions_list`、`ltools_actions_get`（`view=summary` 给每步一行）、
+`ltools_subactions_list`、`ltools_subactions_get`。
+
+**探索 / 只读执行（部分需要 `AllowRealRun`）**：`ltools_health`、`ltools_screenshot`、`ltools_windows_list`、
+`ltools_process_list`、`ltools_uia_tree`、`ltools_apps_search`、`ltools_browser_inspect`、`ltools_browser_open`、
+`ltools_browser_tabs`、`ltools_probe`、`ltools_http`、`ltools_ui_preview`。
+
+- `ltools_guide(task?, depth?)`：**先调它**。返回按需读的路线（任务 → 技能 / 文档 / 单元）、五步循环、
+  能力地图与下一步工具；`depth=full` 才附 `index` 正文。回执 ≤4 KB。
+- `ltools_skill_list` / `ltools_skill_load`：6 个技能（作者 / 改动作 / 浏览器 / 界面 / 脚本 / 桌面取参）；
+  未知技能返回可用清单。技能 ≤8 KB。
+- `ltools_units_list`：卡片（summary / 3 个关键参数 / hasExample / 别名）+ `in` / `out` 类型；
+  `limit` / `offset` / `total` / `hasMore`，`brief=false` 只回旧字段。`units_get` 带 `example` / `pitfalls` /
+  `knowledgeRefs`，`sections` 可只取 `inputs,outputs,example`。
+- `ltools_staging_patch`：JSON Pointer 的 `set / add / remove / move`，带 `expectedRevision`；
+  回新 revision、`changed`、`diff` 与即时 `blocking / warning`。只想改一处时比整份 `staging_write` 省很多。
+- `staging_write` 也回 `diff`（步骤 / 变量增删改）与 `warnings`（未知键会被忽略）。
+- `staging_check` 回 `runnable` / `checksUnavailable` / `blocking` / `warning`；每条 issue 带 `hint` + `docs`。
+- `staging_history / restore / diff / export`：最近 3 份保存快照、恢复、与 saved / 来源对比、导出审阅 zip。
+- `staging_adoption_preview`：只读预检（缺素材 / 重复 Id / 需要人步骤 / 运行类步骤 / 脚本清单）；**不采纳**。
+- `apps_search`：复用开始菜单 / 商店应用 / 桌面 / 注册表目录，给 `app.launch` 取 `target`。
+- `staging_run`：`source=workingCopy / saved`、`expectedRevision`、`requestId`（幂等）、运行开始快照；
+  `run_output` 支持 `view=traces / overview / events / value`。
 - `ltools_screenshot` 与 `ltools_ui_preview` 会返回图片内容（文本 + 图片块）；`ltools_screenshot` 的回执带
   `bounds` 与 `thumbnail.scale`，agent 用「图片像素 ÷ scale + left/top」换算屏幕物理像素；
   `source=window` 走 `PrintWindow`（含边框 / 阴影，与 uia_tree 的 DWM 矩形不是同一口径）。
-  `ltools_ui_preview` 把用户界面 XAML 离屏渲染成 PNG（不显示窗口、不跑事件）。
-- `ltools_windows_list` 给顶层窗口（标题 / 进程 / 类名 / pid / 句柄 / 矩形 / 前台 / 最小化）；
-  `ltools_process_list` 给进程（名称 / pid / 路径 / 主窗口标题）。它们是 `window.*` / `app.*` / `ui.uia` 的取参入口。
 - `ltools_uia_tree` 给控件名与矩形（导航用）；可按 `title` / `exe` / `className` / `handle` 定位，
   `depth` 默认 12、`limit` 默认 300、4 秒预算；`exe` / `handle` 没命中直接 `not_found`。
 - `ltools_browser_inspect` 是只读工具（需要 `AllowRealRun`）：不带 `locator` 给页面大纲（URL / 标题 /
   可交互元素 / 标题 / 地标 / 高频 class，每个元素带候选定位器与匹配数）；带 `locator` 看元素详情；
   再带 `fields` 批量取文本 / 属性。不点击、不滚动、不等待。
-- `ltools_browser_open` / `ltools_browser_tabs` 直接打开页面、列 / 切 / 关标签页（同样需要 `AllowRealRun`）：
-  **探索用**，不建草稿；真正写进动作仍用 `browser.open` / `browser.listTabs` 等单元。
 - `ltools_probe` 直接执行一个只读动作单元（`units_get` 里 `probeable=true`）：给 agent 在写步骤前验证
   `file.read` / `data.*` / `text.regex` / `window.find` / `screen.ocr` / `screen.findImage` 的真实行为。
-  `units_list` 的可试跑行也带 `probeable:true`，`units.md` 索引行标「可试跑」。
-  只读白名单不按 `Kind` 批量放行（`app.process` / `screen.capture` / `text.encode` 都带副作用）。
-- `ltools_http` 发一次真实请求（需要 `AllowRealRun`）：状态码 / 响应头 / 文本片段 / JSON，用来确认登录态与响应形状。
-- `ltools_health` 带环境：OS / 是否提权 / 虚拟桌面 / 每块屏 `dpi` / 光标 / 前台窗口 / 数据目录 / 默认 OCR 引擎，
-  以及 `allowRealRun` 与 `browser`（开关 / 默认浏览器 / 输入方式 / 白名单 / 已连接会话与扩展版本）。
+- `ltools_http` 发一次真实请求（需要 `AllowRealRun`）：状态码 / 响应头 / 文本片段 / JSON。
+- `ltools_health` 带环境、`knowledge`（版本 / 生成时间 / 单元 / 技能 / 卡片 / manifest）、`toolGroups` 与 `limits`。
 - `ltools_actions_list` 的键鼠回放行带 `macro.events` / `durationMs` / `dataChars`；录制数据内联在动作里，
   要复用就 `actions_get` 找到那一步，用文件工具搬进草稿（或让用户重录）。
 
 ## 4. 知识包
 
-`Core/Ai/KnowledgePack.cs` 写 `ai/knowledge/`：
+`Core/Ai/KnowledgePack.cs` 把仓库 `Core/Ai/Knowledge/` 的嵌入资源组装到 `ai/knowledge/`：
 
-- `units.md`：单元索引（键、名称、参数键 / 类型 / 必填 / 选项、输出键，以及 `需要人操作`）。
-- `format.md`：JSON 形状与工作流；`examples.md`：示例；`browser.md`：网页自动化的定位器 / 会话 / 白名单 /
-  错误性质 / 真实执行纪律；`ui.md`：`ui.xaml` 用户界面写法与组件目录。
-- `.version`：程序集版本 + 单元数 + `units.md` 哈希。首次启动按内容重写；`Regenerate` 强制恢复；**手改会被恢复**。
-- 详情按需 `units_get`（`optionParams` / `enabledWhen` / `requiresHuman` / `probeable` / `specialValues` 来自同一份声明；
-  条件类单元还带 `condition.ops` / `condition.needsRight`）。`specialValues` 是 `0` / `-1` / 留空这类会换语义的取值，
-  写参数时优先用它们声明的字面量，别自己猜。
+```text
+index.md          任务路由 + 能力地图（≤4 KB）
+rules.md          硬规则 / 五步循环 / 停止条件（≤4 KB）
+format.md         草稿 JSON 形状与工作流
+units.md          从 StepRegistry 生成的单元索引
+examples.md       完整示例
+browser.md / ui.md 现有领域文档
+skills/           6 个技能（作者 / 改动作 / 浏览器 / 界面 / 脚本 / 桌面取参，每个 ≤8 KB）
+fields/           复杂字段：conditions / browser-locators / ui-xaml / macro-data / special-values
+units/cards.json  精选卡片：别名 / 摘要 / 反例 / knowledgeRefs / example（20+ 个高频单元）
+.version          程序集版本 + 单元数 + 全部生成内容的哈希
+.manifest.json    每个知识文件的 SHA256 + 生成时间 + 单元 / 技能 / 卡片数
+```
+
+- 单一真源：手写源在仓库，运行时由 `Ensure` / `Regenerate` 按内容重写；**手改运行时文件会被恢复**。
+- 自测守住：卡片覆盖全部已注册单元；每个 `example` 经注册表与 `ActionValidator`；别名与 knowledgeRefs
+  指向存在项；guide / 技能 / 卡片体积预算；manifest 哈希与磁盘一致。
+- 详情仍按需 `units_get`（`optionParams` / `enabledWhen` / `requiresHuman` / `probeable` / `specialValues`
+  来自同一份声明；条件类单元还带 `condition.ops` / `condition.needsRight`）。
 
 ## 5. 草稿
 
@@ -97,7 +123,15 @@ files/         图片 / 脚本 / 文本数据 / 生成 DLL（图片 ≤ 16 MB、
 生成 / 上传的 DLL 在预检里标为可执行资产，采纳 / 导入前确认来源。
   `staging_check` / `staging_run` / 采纳前会重扫一遍：agent 拿绝对目录用自带 fs 直写也绕不过去。
 - `staging_check` 默认同时预检 `script.*`（含 `files/` 里的脚本文件）的语法，不执行代码；
-  `checkScripts=false` 只做结构 / 资产校验。
+  `checkScripts=false` 只做结构 / 资产校验。回执带 `runnable` / `checksUnavailable` / `blocking` / `warning`，
+  每条 issue 带 `hint` 与 `docs`；check 只证明结构与语法，不证明运行 / 界面正确。
+- `staging_open(sections=steps,variables,files)` 只回需要的块，省 token。
+- `staging_patch` 用 JSON Pointer 做最小改动（`set / add / remove / move`），带 `expectedRevision`；
+  回 `changed` / `diff` / 即时 `blocking` / `warning`。`staging_write` 整份写也回 `diff` 与未知键 `warnings`。
+- `staging_history` 列最近 3 份保存快照；`staging_restore` 恢复（带 CAS）；`staging_diff` 与 saved / 来源对比；
+  `staging_export` 导出 `program.json + files/` 的审阅 zip；`staging_adoption_preview` 只读预检
+  （缺素材 / 重复 Id / 需要人步骤 / 运行类步骤 / 脚本）。**它们都不采纳**。
+- 写操作遇连接中断：错误回执 `stateUnknown=true`，先 `staging_open` 看 revision 再决定是否重试；不盲重试。
 - 工作目录：`workdir` 相对路径先认 `actions/<id>` / `staging/<id>`，再退 LTools 目录（`AppPaths.ResolveWorkdir`）。
   子动作的素材根是 `subactions/<id>/files/`；文件类单元要读它用保留变量 `__files` 拼绝对路径。
 - 路径参数：绝对路径正斜杠 / 反斜杠都行，运行时统一成 Windows 形式并展开 `%环境变量%`。
@@ -119,12 +153,17 @@ files/         图片 / 脚本 / 文本数据 / 生成 DLL（图片 ≤ 16 MB、
   接口用 `ltools_http`。验证过的参数再写进草稿，别把探索步骤留在成品里。
 - **探索不建临时动作**：看页面 / 找定位器 / 批量取字段用 `ltools_browser_open` + `ltools_browser_inspect`
   （必要时 `ltools_browser_tabs`）；草稿只放最终动作。
-- `ltools_staging_run(draftId, startPath?, stopBeforePath?, inputs?)`：
+- `ltools_staging_run(draftId, startPath?, stopBeforePath?, expectedRevision?, inputs?, source?, requestId?)`：
+  - `source=workingCopy`（默认，当前内容）/ `saved`（最近一次 save 的冻结版本）；回执带 `sourceRevision`
+    与运行开始快照（program 名称 / 步数 / 时间）。
+  - `requestId` 是幂等键：同一 requestId 重复调用返回同一个 runId，不重复执行（进程内）。
   - `startPath` 从某个顶层步骤开始，`stopBeforePath` 跑到该步之前正常收尾——先跑前半段，确认参数与分支，
     再去掉 / 修正不可逆步骤后整份跑（动作草稿、子动作草稿都适用）。嵌套路径会明确报错（前面的控制流会被跳过）。
   - `inputs` 是 JSON 对象，按变量名注入试运行（不填用声明里的默认值）。子动作草稿只接受 `input` 变量。
   - 子动作草稿允许 `flow.return`；跑完在 `ltools_run_output.outputs` 回读 `output` 变量。
   - 需要人操作的步骤在开跑前拦住：`needs_human`（拾取 / 选文件 / 输入框 / 确认框 / 取点，以及部分模式）。
+- `ltools_run_output(runId, cursor?, limit?, view?)`：`view=traces`（默认）/ `overview`（状态 / 步数 / 耗时）/
+  `events`（每步状态）/ `value`（每步输出与最终 outputs）。轨迹里的 `inputs` 是变量展开后的真实参数。
 - 真实执行与面板 / 快捷键跑动作同一套保险（运行指示器 + 停止热键 + 结果提示），没有额外确认框。- 目标文件先备份（或只对副本操作）；浏览器动作边操作边制作，用 `ltools_browser_inspect` 检查页面状态，
   不要靠固定延迟猜。
 - 知识包（`format.md` 第 6、7 节）写的是同一套纪律：这是给 agent 的提醒，硬边界仍是 `AllowRealRun`
@@ -134,7 +173,10 @@ files/         图片 / 脚本 / 文本数据 / 生成 DLL（图片 ≤ 16 MB、
 
 - 「AI 接入」页在宿主，但不拥有 `ai/`：页面只经 `Features/McpControl`
   （`mcp.status` / `apply` / `resetToken` / `knowledge`），状态轮询要异步。
+- 知识包卡片显示版本 / 生成时间 / 动作单元 / 技能 / 卡片数，并提供「重新生成知识包」与「打开目录」；
+  manifest 缺失时提示重新生成。
 - 「让 agent 帮你连接」只给连接方式（HTTP 地址 / 令牌，或 stdio 命令）；客户端 JSON 归「复制配置」。
+  提示词不再重复工具顺序——`ServerInstructions` 与 `ltools_guide` 已经是入口。
 - 审计表 `AuditGrid` 5 列（时间 / 工具 / 草稿 / 结果 / 耗时），表格内滚轮转交给页面。
 - 暂存区在面板左栏（见 [panel.md](panel.md) 第 9 节），不在设置里。
 
@@ -144,4 +186,7 @@ files/         图片 / 脚本 / 文本数据 / 生成 DLL（图片 ≤ 16 MB、
 - 令牌 / 日志 / health 不泄露明文；不把 `Environment.ProcessPath`（宿主里是 `UiHost.exe`）当作 `LTools.exe`，
   stdio 命令用 `AiSettings.StdioExePath`。
 - `using ModelContextProtocol.Protocol` 里也有 `LogLevel`，日志 API 要写全限定名。
-- 验证：`--selftest --filter knowledge` / `--filter mcp`，以及真实 MCP 客户端连一次走完「health → units → staging → 采纳」。
+- 验证：`--selftest --filter knowledge`（卡片 / 示例 / 别名 / 体积 / manifest）、`--filter mcp`（只读执行），
+  以及 `tests/AiSmoke` 的写作闭环冒烟（guide → units → create → patch → check → save → history / diff /
+  export / preview → restore → run 护栏，含 revision 冲突与错误包形状）。真实 MCP 客户端再连一次走完
+  「guide → units → create → patch → check → run → 采纳」。

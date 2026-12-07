@@ -41,7 +41,7 @@ internal static partial class AiToolHandlers
         {
             var (code, message) = Describe(ex, tool);
             AiAudit.Write(tool, draftId, code, Environment.TickCount64 - started);
-            return Error(code, message);
+            return Error(tool, code, message);
         }
     }
 
@@ -52,6 +52,7 @@ internal static partial class AiToolHandlers
         DraftConflictException e => ("version_conflict", e.Message),
         ActionException e => ("invalid_action", e.Message),
         FileNotFoundException e => ("not_found", e.Message),
+        ArgumentException e => ("invalid_inputs", e.Message),
         _ => Logged(ex, tool),
     };
 
@@ -59,5 +60,61 @@ internal static partial class AiToolHandlers
     {
         AppLog.Error("Ai", $"工具 {tool} 失败", ex);
         return ("internal_error", ex.Message);
+    }
+
+    /// <summary>写工具：连接中断后可能已经部分生效，回执带 <c>stateUnknown</c> 让 agent 先重读。</summary>
+    private static readonly HashSet<string> WriteTools = new(StringComparer.Ordinal)
+    {
+        "ltools_staging_create", "ltools_staging_write", "ltools_staging_patch", "ltools_staging_save",
+        "ltools_staging_delete", "ltools_staging_restore", "ltools_staging_run", "ltools_run_stop",
+    };
+
+    /// <summary>错误码 → 下一步（hint / 该读的文档 / 能不能重试）。</summary>
+    private static (string Hint, string[] Docs, bool Retryable) Advice(string code) => code switch
+    {
+        "version_conflict" => ("草稿内容已被改动：先 staging_open 重读 revision，再决定是否重写。",
+            new[] { "rules", "format" }, true),
+        "unknown_unit" => ("键不在注册表：用 units_list 查（先试别名），别发明键。",
+            new[] { "units", "index" }, true),
+        "not_found" => ("按名字没找到：确认目标存在；不要换同义词反复试。",
+            new[] { "skills/desktop-inspect" }, true),
+        "real_run_disabled" => ("用户在 设置 → AI 接入 打开「允许 AI 真跑」后才能执行；别反复重试。",
+            new[] { "rules", "skills/author-action" }, false),
+        "run_in_trial_disabled" => ("草稿含启动 / 等待 / 停止运行：保存后让用户手动运行。",
+            new[] { "skills/author-action" }, false),
+        "needs_human" => ("这一步要人操作：把它留给用户，或改成可自动化的输入。",
+            new[] { "skills/desktop-inspect" }, false),
+        "busy" => ("已有自动化在跑：等结束或 run_stop，不排队。", new[] { "rules" }, true),
+        "check_failed" => ("先 staging_check 修 error（看 issues.path 与每条的 hint）。",
+            new[] { "format", "rules" }, true),
+        "invalid_program" => ("program 形状不对：按 format 检查，或 staging_open 重读当前内容。",
+            new[] { "format" }, true),
+        "invalid_inputs" => ("参数形状不对：按工具说明给（如 inputs 是 JSON 对象）。",
+            new[] { "format" }, false),
+        "invalid_path" => ("步骤路径不存在：先 staging_open 看已展开的 steps 路径。",
+            new[] { "format" }, true),
+        "internal_error" => ("内部错误：先 staging_open 看当前 revision 与内容，再决定是否重试。",
+            new[] { "rules" }, false),
+        "timeout" => ("超时：确认目标存在；等待类超时看 done / found，不要当异常。",
+            new[] { "rules" }, true),
+        "precondition" => ("前置条件不满足：按 hint 检查环境 / 参数。", new[] { "rules" }, true),
+        _ => ("先按 docs 读对应文档；仍不确定就把 code / message 告诉用户。", new[] { "index" }, true),
+    };
+
+    private static string Error(string tool, string code, string message)
+    {
+        var (hint, docs, retryable) = Advice(code);
+        bool stateUnknown = code == "internal_error" && WriteTools.Contains(tool);
+        return Serialize(new Dictionary<string, object?>
+        {
+            ["ok"] = false,
+            ["code"] = code,
+            ["error"] = code,          // 兼容旧客户端：error 与 code 同值
+            ["message"] = message,
+            ["hint"] = hint,
+            ["docs"] = docs,
+            ["retryable"] = retryable,
+            ["stateUnknown"] = stateUnknown,
+        });
     }
 }

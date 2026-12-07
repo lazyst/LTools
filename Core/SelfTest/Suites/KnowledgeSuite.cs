@@ -1,4 +1,6 @@
 using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using LTools.Core.Actions;
@@ -32,6 +34,201 @@ internal static class KnowledgeSuite
         cases.Add(new("knowledge", "索引：requiresHuman 与声明一致", RequiresHumanFlag));
         cases.Add(new("knowledge", "真实执行：需要人操作的步骤按模式拦住", HumanStepModes));
         cases.Add(new("knowledge", "示例：单元 / 参数 / 输出 / 选项都真的存在", ExamplesUseRealKeys));
+        cases.Add(new("knowledge", "知识包：卡片覆盖全部已注册单元", CardsCoverAllUnits));
+        cases.Add(new("knowledge", "知识包：卡片示例经 ActionValidator", CardExamplesValidate));
+        cases.Add(new("knowledge", "知识包：别名与知识引用都存在", AliasesAndRefsExist));
+        cases.Add(new("knowledge", "知识包：体积预算", SizeBudgets));
+        cases.Add(new("knowledge", "知识包：manifest 哈希一致", ManifestMatches));
+        cases.Add(new("knowledge", "知识包：guide / 技能 / 字段都读得到", GuideAndSkillsReadable));
+        cases.Add(new("knowledge", "工具面：路由与写作闭环工具已暴露", ToolSurfaceHasWritingTools));
+    }
+
+    /// <summary>units_list 的卡片必须覆盖注册表里的每一个单元（新单元不需要手写卡片也有摘要）。</summary>
+    private static void CardsCoverAllUnits()
+    {
+        var rows = Rows(Units(null, null, null));
+        var registered = StepRegistry.Default.Units.Select(unit => unit.Spec.Key).ToList();
+
+        Check.Equal(registered.Count, rows.Count, "卡片数量应与注册单元一致");
+        foreach (string key in registered)
+        {
+            Dictionary<string, object?>? row = RowOf(Units(null, null, null), key);
+            Check.True(row != null, $"单元「{key}」没有卡片");
+            if (row == null) continue;
+            Check.True(row.ContainsKey("summary") && row["summary"] is string text && text.Length > 0,
+                $"单元「{key}」卡片缺少 summary");
+            Check.True(row.ContainsKey("keyParams"), $"单元「{key}」卡片缺少 keyParams");
+            Check.True(row.ContainsKey("hasExample"), $"单元「{key}」卡片缺少 hasExample");
+        }
+
+        // 分页：limit/offset 不改变 total，hasMore 能继续。
+        Dictionary<string, object?> first = Units(null, null, null, 5, 0);
+        Check.Equal(5, Rows(first).Count, "limit=5 应只回 5 条");
+        Check.Equal(registered.Count, (int)first["total"]!, "分页不应改变 total");
+        Check.True((bool)first["hasMore"]!, "还有剩余时 hasMore 应为真");
+    }
+
+    /// <summary>精选卡片的每个示例都要能反序列化成 ActionProgram，并通过 ActionValidator（无 error）。</summary>
+    private static void CardExamplesValidate()
+    {
+        int examples = 0;
+        foreach (var pair in KnowledgePack.Cards)
+        {
+            Check.True(StepRegistry.Default.TryGet(pair.Key, out _), $"卡片「{pair.Key}」不是已注册单元");
+
+            var card = pair.Value;
+            foreach (string reference in card.KnowledgeRefs)
+                Check.True(KnowledgePack.KnowledgeRefExists(reference),
+                    $"卡片「{pair.Key}」引用了不存在的知识：{reference}");
+
+            if (card.Example == null) continue;
+            examples++;
+
+            ActionProgram? program;
+            try
+            {
+                program = JsonSerializer.Deserialize<ActionProgram>(card.Example.ToJsonString(), DraftStore.Json);
+            }
+            catch (JsonException ex)
+            {
+                Check.True(false, $"卡片「{pair.Key}」的示例不是合法 ActionProgram：{ex.Message}");
+                continue;
+            }
+
+            if (program == null)
+            {
+                Check.True(false, $"卡片「{pair.Key}」的示例解析为空");
+                continue;
+            }
+
+            ActionValidationResult result = ActionValidator.Validate(program, null, null, draftCheck: false);
+            foreach (ActionIssue issue in result.Issues.Where(i => i.Severity == IssueSeverity.error))
+                Check.True(false, $"卡片「{pair.Key}」示例校验失败：{issue.Label}{issue.Message}");
+        }
+
+        Check.True(examples >= 20, $"精选示例太少（实际 {examples}，计划 20–30）");
+    }
+
+    /// <summary>别名必须指向存在的单元；同一别名不能指两个单元。</summary>
+    private static void AliasesAndRefsExist()
+    {
+        var seen = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in KnowledgePack.Cards)
+        {
+            foreach (string alias in pair.Value.Aliases)
+            {
+                Check.True(alias.Trim().Length > 0, $"卡片「{pair.Key}」有空别名");
+                if (seen.TryGetValue(alias, out string? owner))
+                    Check.Equal(owner, pair.Key, $"别名「{alias}」同时指向 {owner} 与 {pair.Key}");
+                else
+                    seen[alias] = pair.Key;
+
+                Check.Equal(pair.Key, KnowledgePack.UnitOfAlias(alias), $"按别名「{alias}」应找到 {pair.Key}");
+            }
+        }
+
+        // 别名真的能从 units_list 查到。
+        foreach (var pair in seen.Take(5))
+        {
+            var rows = Rows(Units(pair.Key, null, null));
+            Check.True(rows.Any(row => (string?)row["key"] == pair.Value),
+                $"按别名「{pair.Key}」查不到 {pair.Value}");
+        }
+    }
+
+    /// <summary>体积预算：路由 / 规则 ≤4 KB，技能 ≤8 KB，卡片摘要 ≤200 字。</summary>
+    private static void SizeBudgets()
+    {
+        Check.True(Encoding.UTF8.GetByteCount(KnowledgePack.Read("index")) <= 4096, "index.md 超过 4 KB");
+        Check.True(Encoding.UTF8.GetByteCount(KnowledgePack.Read("rules")) <= 4096, "rules.md 超过 4 KB");
+
+        foreach (var skill in KnowledgePack.Skills())
+            Check.True(skill.Bytes <= 8192, $"技能「{skill.Name}」超过 8 KB（{skill.Bytes}）");
+
+        string guide = AiToolHandlers.Call("ltools_guide", null, () => AiToolHandlers.Guide(null, "normal"));
+        Check.True(Encoding.UTF8.GetByteCount(guide) <= 4096, "ltools_guide 回执超过 4 KB");
+
+        foreach (Dictionary<string, object?> row in Rows(Units(null, null, null)))
+        {
+            if (row["summary"] is string summary)
+                Check.True(summary.Length <= 200, $"单元「{row["key"]}」卡片摘要超过 200 字");
+        }
+    }
+
+    /// <summary>manifest 里每个文件的哈希必须与磁盘内容一致；版本 / 单元数 / 技能数对得上。</summary>
+    private static void ManifestMatches()
+    {
+        KnowledgePack.Ensure();
+        KnowledgePack.KnowledgeManifest? manifest = KnowledgePack.Manifest();
+        Check.True(manifest != null, "知识包缺少 .manifest.json");
+        if (manifest == null) return;
+
+        Check.Equal(KnowledgePack.VersionText, manifest.Version, "manifest 版本与 .version 不一致");
+        Check.Equal(StepRegistry.Default.Units.Count, manifest.UnitCount, "manifest 单元数不对");
+        Check.Equal(KnowledgePack.SkillCatalog.Length, manifest.SkillCount, "manifest 技能数不对");
+        Check.Equal(KnowledgePack.Cards.Count, manifest.CardCount, "manifest 卡片数不对");
+
+        foreach (var pair in manifest.Files)
+        {
+            string path = Path.Combine(KnowledgePack.Dir, pair.Key.Replace('/', Path.DirectorySeparatorChar));
+            Check.True(File.Exists(path), $"manifest 列出的文件不存在：{pair.Key}");
+            if (!File.Exists(path)) continue;
+            string hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))).ToLowerInvariant();
+            Check.Equal(pair.Value, hash, $"manifest 哈希不一致：{pair.Key}");
+        }
+    }
+
+    private static void GuideAndSkillsReadable()
+    {
+        Dictionary<string, object?> guide = AiToolHandlers.Guide("网页", "brief");
+        Check.True(guide.ContainsKey("routes") && ((System.Collections.IList)guide["routes"]!).Count > 0,
+            "guide 应给路线");
+        Check.True(guide.ContainsKey("skills") && ((System.Collections.IList)guide["skills"]!).Count >= 6,
+            "guide 应列技能");
+
+        foreach (var skill in KnowledgePack.SkillCatalog)
+        {
+            Dictionary<string, object?> payload = AiToolHandlers.SkillLoad(skill.Name);
+            Check.True(payload["content"] is string content && content.Length > 200,
+                $"技能「{skill.Name}」内容太短");
+        }
+
+        bool unknown = false;
+        try { AiToolHandlers.SkillLoad("no-such-skill"); }
+        catch (AiToolException ex)
+        {
+            unknown = true;
+            Check.Equal("unknown_skill", ex.Code, "未知技能的错误码");
+        }
+
+        Check.True(unknown, "未知技能应报错");
+
+        foreach (var field in KnowledgePack.FieldCatalog)
+        {
+            string content = KnowledgePack.Read("fields/" + field.Name);
+            Check.True(content.Length > 100, $"字段文档「{field.Name}」太短");
+        }
+    }
+
+    private static void ToolSurfaceHasWritingTools()
+    {
+        var names = typeof(AiTools).GetMethods()
+            .Select(method => method.GetCustomAttribute<McpServerToolAttribute>()?.Name)
+            .Where(name => !string.IsNullOrEmpty(name))
+            .Select(name => name!)
+            .ToList();
+
+        foreach (string name in new[]
+                 {
+                     "ltools_guide", "ltools_skill_list", "ltools_skill_load",
+                     "ltools_staging_patch", "ltools_staging_history", "ltools_staging_restore",
+                     "ltools_staging_diff", "ltools_staging_export", "ltools_staging_adoption_preview",
+                     "ltools_apps_search",
+                 })
+            Check.True(names.Contains(name), $"缺少写作闭环工具：{name}");
+
+        // 仍然没有任何能改正式库的工具。
+        Check.True(!names.Contains("ltools_staging_promote"), "不能有采纳工具");
     }
 
     /// <summary>
@@ -360,8 +557,9 @@ internal static class KnowledgeSuite
 
     // ===== 小工具 =====
 
-    private static Dictionary<string, object?> Units(string? query, string? produces, string? consumes) =>
-        AiToolHandlers.UnitsList(query, produces, consumes);
+    private static Dictionary<string, object?> Units(string? query, string? produces, string? consumes,
+        int limit = 0, int offset = 0) =>
+        AiToolHandlers.UnitsList(query, produces, consumes, limit, offset);
 
     private static List<Dictionary<string, object?>> Rows(Dictionary<string, object?> payload) =>
         ((IEnumerable<Dictionary<string, object?>>)payload["units"]!).ToList();

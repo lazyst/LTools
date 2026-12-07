@@ -316,6 +316,22 @@ dotnet run                                # 105 条，约 7 秒
 链路层是 `internal`，这里用 `InternalsVisibleTo("LinkSmoke")` 直接驱动（异步委托用反射太难看）；
 其它冒烟仍按惯例走反射。
 
+### `AiSmoke` / `AiGolden`（AI 写作闭环：直接调工具 / 真实 MCP 客户端）
+
+```powershell
+cd tests\AiSmoke
+dotnet run                                # 33 条；建 / 查 / 删一个临时草稿
+
+cd tests\AiGolden
+dotnet run                                # 12 条 golden task；先启动 LTools（服务已启用）
+```
+
+- `AiSmoke` 直接调 MCP 工具实现：guide → units → create → patch → check → save → history / diff /
+  export / preview → restore → run 护栏，含 revision 冲突与错误包形状；结束时删除草稿。
+- `AiGolden` 用官方 `ModelContextProtocol` 客户端连本机 HTTP MCP，逐条执行 12 条 golden task，
+  记录工具调用数 / 首次 check / 失败归因，结果写 `tests/AiGolden/golden-results.md`；
+  只建 / 查 / 删草稿，不真跑（`run` 由 `AiSmoke` 验护栏）。
+
 ### `PanelHostSmoke`（普通权限宿主的只读初始化）
 
 ```powershell
