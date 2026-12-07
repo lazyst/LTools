@@ -96,155 +96,214 @@
             </Setter>
         </Style>
 
-        <!-- 步骤行：缩进表示嵌套；标记行（否则 / 结束如果 / 结束循环 / 空分支）不可编辑。 -->
+        <!-- 步骤行：树形导轨 + 细分隔线 + 流程色。
+             正文保持单色；颜色只落在块头关键字 / 折叠箭头 / 2px 竖条 / ├ └ 连接符。
+             流程分组与色值见 Views/ActionEditor/StepRowText.cs 的 FlowPalette。 -->
         <DataTemplate x:Key="StepRowTemplate">
-            <Grid>
-                <Border x:Name="Card" Background="{StaticResource SurfaceBrush}" CornerRadius="3"
-                        BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
-                        Margin="{Binding Indent}" Padding="6,3">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="16"/>
-                            <ColumnDefinition Width="24"/>
-                            <ColumnDefinition Width="14"/>
-                            <ColumnDefinition Width="24"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="26"/>
-                            <ColumnDefinition Width="26"/>
-                            <ColumnDefinition Width="26"/>
-                        </Grid.ColumnDefinitions>
+            <Grid x:Name="RowRoot" MinHeight="26" Background="Transparent" SnapsToDevicePixels="True">
+                <Border x:Name="RowFill" Background="{Binding RowTintBrush}" IsHitTestVisible="False"/>
+                <Border x:Name="SelectBar" Width="2" HorizontalAlignment="Left"
+                        Background="Transparent" IsHitTestVisible="False"/>
+                <Border x:Name="RowRule" Height="1" VerticalAlignment="Bottom"
+                        Background="{StaticResource StepDividerBrush}" IsHitTestVisible="False"/>
 
-                        <!-- 选中指示：最左侧 3px 主色竖条（压在内边距上，不挤布局） -->
-                        <Border x:Name="AccentBar" Grid.ColumnSpan="10" Width="3"
-                                HorizontalAlignment="Left" CornerRadius="1.5" Margin="-5,0,0,0"
-                                Background="Transparent" IsHitTestVisible="False" Panel.ZIndex="1"/>
+                <!-- 真实步骤 / 注释 / 块头 / 流程控制 -->
+                <Grid x:Name="StepHost" Margin="2,0,4,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="42"/>
+                        <ColumnDefinition Width="14"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="24"/>
+                        <ColumnDefinition Width="24"/>
+                        <ColumnDefinition Width="24"/>
+                    </Grid.ColumnDefinitions>
 
-                        <!-- 折叠箭头：只有带子步骤的块才有 -->
-                        <Button x:Name="FoldButton" Grid.Column="0" Style="{StaticResource BtnGhost}"
-                                Content="{Binding FoldGlyph}" Padding="0" Width="16" Height="20"
-                                FontSize="{StaticResource FontSizeHint}" VerticalAlignment="Center"
-                                Foreground="{StaticResource SecondaryTextBrush}"
+                    <!-- 折叠箭头 + 扁平步号（注释也占号；标记行不占号） -->
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="FoldButton" Style="{StaticResource BtnGhost}" Content="{Binding FoldGlyph}"
+                                Padding="0" Width="14" Height="20" FontSize="{StaticResource FontSizeHint}"
+                                VerticalAlignment="Center" Foreground="{Binding FlowBrush}"
                                 Visibility="{Binding FoldVisibility}" ToolTip="{Binding FoldTip}"
                                 Click="FoldToggle_Click"/>
-                        <TextBlock Grid.Column="1" Text="{Binding Number}" VerticalAlignment="Center"
-                                   FontSize="{StaticResource FontSizeSecondary}"
-                                   Foreground="{StaticResource SecondaryTextBrush}"/>
+                        <TextBlock Text="{Binding Number}" Width="24" TextAlignment="Right"
+                                   VerticalAlignment="Center" FontFamily="{StaticResource MonoFont}"
+                                   FontSize="10" Foreground="{StaticResource HintTextBrush}"/>
+                    </StackPanel>
 
-                        <!-- 校验标记：✕ = 错误、！ = 提醒（悬停看具体是哪些问题） -->
-                        <TextBlock x:Name="IssueMark" Grid.Column="2" Text="{Binding IssueMark}"
-                                   VerticalAlignment="Center" FontWeight="SemiBold"
+                    <!-- 校验标记：✕ = 错误、！ = 提醒（悬停看具体问题） -->
+                    <TextBlock x:Name="IssueMark" Grid.Column="1" Text="{Binding IssueMark}"
+                               VerticalAlignment="Center" FontWeight="SemiBold"
+                               FontSize="{StaticResource FontSizeHint}"
+                               Foreground="{Binding IssueBrush}"
+                               Visibility="{Binding IssueVisibility}"
+                               ToolTip="{Binding IssueTip}"/>
+
+                    <!-- 树形导轨：每层祖先一条 2px 线，颜色来自流程分组 -->
+                    <Grid Grid.Column="2" Width="{Binding IndentWidth}">
+                        <controls:StepRails Rails="{Binding Rails}" RenderOptions.EdgeMode="Aliased"/>
+                    </Grid>
+
+                    <!-- 中性圆点 / 注释 // / 流程控制 ↳ + 单色的行内容 -->
+                    <Grid Grid.Column="3" Margin="4,0,6,0" VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Width="4" Height="4" CornerRadius="2"
+                                VerticalAlignment="Center" Margin="0,0,6,0"
+                                Background="{StaticResource StepBulletBrush}"
+                                Visibility="{Binding BulletVisibility}"/>
+                        <TextBlock x:Name="CommentMark" Text="//" Visibility="Collapsed"
+                                   VerticalAlignment="Center" Margin="0,0,5,0"
+                                   FontFamily="{StaticResource MonoFont}" FontSize="11"
+                                   Foreground="{StaticResource HintTextBrush}"/>
+                        <TextBlock Text="{Binding LeadGlyph}"
+                                   VerticalAlignment="Center" Margin="0,0,5,0"
                                    FontSize="{StaticResource FontSizeHint}"
-                                   Foreground="{Binding IssueBrush}"
-                                   Visibility="{Binding IssueVisibility}"
-                                   ToolTip="{Binding IssueTip}"/>
+                                   Foreground="{Binding FlowBrush}"
+                                   Visibility="{Binding LeadGlyphVisibility}"/>
+                        <controls:StepLineText Grid.Column="1" Segments="{Binding Segments}"
+                                               KeywordBrush="{Binding FlowBrush}"
+                                               FontSize="{StaticResource FontSizeSecondary}"
+                                               TextWrapping="Wrap" LineHeight="18" MaxHeight="36"
+                                               ToolTip="{Binding RowTip}"/>
+                    </Grid>
 
-                        <TextBlock Grid.Column="3" Text="{Binding Glyph}" VerticalAlignment="Center"
-                                   FontFamily="Segoe MDL2 Assets" FontSize="14"
-                                   Foreground="{StaticResource SecondaryTextBrush}"/>
-
-                        <StackPanel Grid.Column="4" VerticalAlignment="Center" Margin="4,0,6,0">
-                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold"
-                                       FontSize="{StaticResource FontSizeSecondary}"
-                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"/>
-                            <TextBlock Text="{Binding Summary}" FontSize="{StaticResource FontSizeHint}"
-                                       Foreground="{StaticResource HintTextBrush}"
-                                       TextTrimming="CharacterEllipsis" Margin="0,1,0,0"
-                                       ToolTip="{Binding Summary}"/>
-                        </StackPanel>
-
-                        <Border Grid.Column="5" Background="{StaticResource SurfaceAltBrush}" CornerRadius="3"
-                                Padding="6,1" VerticalAlignment="Center" Margin="0,0,6,0"
-                                Visibility="{Binding OutputVisibility}" ToolTip="输出变量">
+                    <!-- 输出变量：→ 名（中性灰，不抢正文） -->
+                    <Border Grid.Column="4" Background="{StaticResource SurfaceAltBrush}" CornerRadius="3"
+                            Padding="5,1" VerticalAlignment="Center" Margin="0,0,6,0"
+                            Visibility="{Binding OutputVisibility}" ToolTip="输出变量">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="→" FontSize="{StaticResource FontSizeHint}"
+                                       Foreground="{StaticResource HintTextBrush}" Margin="0,0,3,0"/>
                             <TextBlock Text="{Binding Output}" FontSize="{StaticResource FontSizeHint}"
                                        FontFamily="{StaticResource MonoFont}"
                                        Foreground="{StaticResource SecondaryTextBrush}"/>
-                        </Border>
+                        </StackPanel>
+                    </Border>
 
-                        <!-- 状态 chip：跳过 / 失败继续 / ⟳3 / 延迟 / 备注（判定见 StepRowChips） -->
-                        <ItemsControl Grid.Column="6" ItemsSource="{Binding Chips}" VerticalAlignment="Center"
-                                      Margin="0,0,4,0" Visibility="{Binding ChipsVisibility}">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <StackPanel Orientation="Horizontal"/>
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Border Background="{StaticResource SurfaceAltBrush}" CornerRadius="3"
-                                            Padding="5,1" Margin="0,0,4,0" ToolTip="{Binding Tip}">
-                                        <TextBlock x:Name="ChipText" Text="{Binding Text}"
-                                                   FontSize="{StaticResource FontSizeHint}"
-                                                   Foreground="{StaticResource SecondaryTextBrush}"/>
-                                    </Border>
-                                    <DataTemplate.Triggers>
-                                        <DataTrigger Binding="{Binding Warn}" Value="True">
-                                            <Setter TargetName="ChipText" Property="Foreground"
-                                                    Value="{StaticResource WarningBrush}"/>
-                                        </DataTrigger>
-                                    </DataTemplate.Triggers>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
+                    <!-- 状态 chip：跳过 / 失败继续 / ⟳3 / 延迟 / 备注（判定见 StepRowChips） -->
+                    <ItemsControl Grid.Column="5" ItemsSource="{Binding Chips}" VerticalAlignment="Center"
+                                  Margin="0,0,4,0" Visibility="{Binding ChipsVisibility}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Orientation="Horizontal"/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Background="{StaticResource SurfaceAltBrush}" CornerRadius="3"
+                                        Padding="5,1" Margin="0,0,4,0" ToolTip="{Binding Tip}">
+                                    <TextBlock x:Name="ChipText" Text="{Binding Text}"
+                                               FontSize="{StaticResource FontSizeHint}"
+                                               Foreground="{StaticResource SecondaryTextBrush}"/>
+                                </Border>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding Warn}" Value="True">
+                                        <Setter TargetName="ChipText" Property="Foreground"
+                                                Value="{StaticResource WarningBrush}"/>
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
 
-                        <!-- 「如果」加否则如果 / 「并行」加一支：加完直接编辑 -->
-                        <Button Grid.Column="7" Style="{StaticResource BtnGhost}" Content="＋" Padding="0"
-                                Width="24" Height="24" FontSize="{StaticResource FontSizeSecondary}"
-                                VerticalAlignment="Center" ToolTip="{Binding AddChildTip}"
-                                Visibility="{Binding AddElifVisibility}" Click="AddElif_Click"/>
+                    <!-- 「如果」加否则如果 / 「并行」加一支：常驻入口 -->
+                    <Button Grid.Column="6" Style="{StaticResource BtnGhost}" Content="＋" Padding="0"
+                            Width="24" Height="24" FontSize="{StaticResource FontSizeSecondary}"
+                            VerticalAlignment="Center" ToolTip="{Binding AddChildTip}"
+                            Visibility="{Binding AddElifVisibility}" Click="AddElif_Click"/>
 
-                        <Button Grid.Column="8" Style="{StaticResource BtnGhost}" Content="✎" Padding="0"
-                                Width="24" Height="24" FontSize="{StaticResource FontSizeSecondary}"
-                                VerticalAlignment="Center" ToolTip="编辑（双击行亦可）"
-                                Visibility="{Binding ButtonVisibility}" Click="EditStep_Click"/>
-                        <Button Grid.Column="9" Style="{StaticResource BtnGhostDanger}" Content="✕" Padding="0"
-                                Width="24" Height="24" FontSize="{StaticResource FontSizeHint}"
-                                VerticalAlignment="Center" ToolTip="删除（含子步骤）"
-                                Visibility="{Binding ButtonVisibility}" Click="DeleteStep_Click"/>
+                    <!-- 编辑 / 删除：悬停或选中这一行才显形（位置一直留着，文字不会跳） -->
+                    <Button x:Name="EditButton" Grid.Column="7" Style="{StaticResource BtnGhost}" Content="✎"
+                            Padding="0" Width="24" Height="24" FontSize="{StaticResource FontSizeSecondary}"
+                            VerticalAlignment="Center" IsTabStop="False" Opacity="0"
+                            ToolTip="编辑（双击行亦可）" Visibility="{Binding ButtonVisibility}"
+                            Click="EditStep_Click"/>
+                    <Button x:Name="DeleteButton" Grid.Column="8" Style="{StaticResource BtnGhostDanger}" Content="✕"
+                            Padding="0" Width="24" Height="24" FontSize="{StaticResource FontSizeHint}"
+                            VerticalAlignment="Center" IsTabStop="False" Opacity="0"
+                            ToolTip="删除（含子步骤）" Visibility="{Binding ButtonVisibility}"
+                            Click="DeleteStep_Click"/>
+                </Grid>
+
+                <!-- 标记行：否则 / 否则如果 / 结束如果 / 分支 / 空分支（选中后可在这里插入步骤） -->
+                <Grid x:Name="MarkerHost" Visibility="Collapsed" Margin="2,0,4,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="42"/>
+                        <ColumnDefinition Width="14"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid Grid.Column="2" Width="{Binding IndentWidth}">
+                        <controls:StepRails Rails="{Binding Rails}" RenderOptions.EdgeMode="Aliased"/>
                     </Grid>
-                </Border>
 
-                <Border x:Name="MarkerHost" Background="Transparent" CornerRadius="3" Padding="4,2"
-                        Margin="{Binding MarkerIndent}" Visibility="Collapsed">
-                    <TextBlock x:Name="MarkerText" Text="{Binding MarkerText}"
-                               FontSize="{StaticResource FontSizeHint}"
-                               FontStyle="Italic" Foreground="{StaticResource HintTextBrush}"
-                               TextTrimming="CharacterEllipsis"/>
-                </Border>
+                    <!-- 连接符：2px 竖线正好接在子步骤的导轨上，横线从竖线中段往右；
+                         ├ 的竖线穿过整行，└ 只留上半段（这一块到此结束）。 -->
+                    <Grid Grid.Column="3" Width="14" Visibility="{Binding MarkerConnectorVisibility}">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <Border Grid.Row="0" Width="2" HorizontalAlignment="Left"
+                                Background="{Binding MarkerConnectorBrush}"/>
+                        <Border Grid.Row="1" Width="2" HorizontalAlignment="Left"
+                                Background="{Binding MarkerConnectorBrush}"
+                                Visibility="{Binding MarkerStemBottomVisibility}"/>
+                        <Border Grid.Row="1" Width="12" Height="1" VerticalAlignment="Top"
+                                HorizontalAlignment="Left" Background="{Binding MarkerConnectorBrush}"/>
+                    </Grid>
+
+                    <controls:StepLineText Grid.Column="4" Segments="{Binding MarkerSegments}"
+                                           KeywordBrush="{Binding MarkerConnectorBrush}"
+                                           Margin="4,0,6,0" VerticalAlignment="Center"
+                                           FontSize="{StaticResource FontSizeHint}"
+                                           TextWrapping="Wrap" LineHeight="16" MaxHeight="32"
+                                           ToolTip="{Binding MarkerText}"/>
+                </Grid>
             </Grid>
 
             <DataTemplate.Triggers>
                 <DataTrigger Binding="{Binding IsMarker}" Value="True">
-                    <Setter TargetName="Card" Property="Visibility" Value="Collapsed"/>
+                    <Setter TargetName="StepHost" Property="Visibility" Value="Collapsed"/>
                     <Setter TargetName="MarkerHost" Property="Visibility" Value="Visible"/>
+                    <Setter TargetName="RowRoot" Property="MinHeight" Value="20"/>
                 </DataTrigger>
-                <DataTrigger Binding="{Binding IsPlaceholder}" Value="True">
-                    <Setter TargetName="MarkerText" Property="Foreground" Value="{StaticResource SecondaryTextBrush}"/>
+                <DataTrigger Binding="{Binding IsBlock}" Value="True">
+                    <Setter TargetName="RowRule" Property="Background" Value="{StaticResource StepBlockRuleBrush}"/>
                 </DataTrigger>
-                <DataTrigger Binding="{Binding IsCollapsed}" Value="True">
-                    <Setter TargetName="FoldButton" Property="Foreground" Value="{StaticResource AccentBrush}"/>
+                <DataTrigger Binding="{Binding IsComment}" Value="True">
+                    <Setter TargetName="RowFill" Property="Background" Value="{StaticResource StepCommentBgBrush}"/>
+                    <Setter TargetName="CommentMark" Property="Visibility" Value="Visible"/>
                 </DataTrigger>
-                <!-- 悬停：整卡浅灰底（选中优先，深一档 + 主色边 + 竖条）；高亮画在卡片上，容器被卡片挡住 -->
+
+                <!-- 悬停：整行浅灰；块头 / 注释的底色被悬停盖住，离开后回来 -->
                 <MultiDataTrigger>
                     <MultiDataTrigger.Conditions>
-                        <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
-                                   Value="True"/>
-                        <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
-                                   Value="False"/>
+                        <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True"/>
+                        <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="False"/>
                     </MultiDataTrigger.Conditions>
-                    <Setter TargetName="Card" Property="Background" Value="{StaticResource SurfaceAltBrush}"/>
+                    <Setter TargetName="RowFill" Property="Background" Value="{StaticResource HoverBgBrush}"/>
+                    <Setter TargetName="EditButton" Property="Opacity" Value="1"/>
+                    <Setter TargetName="DeleteButton" Property="Opacity" Value="1"/>
                 </MultiDataTrigger>
-                <!-- 单击选中的视觉：卡片变浅主色底 + 主色描边 + 左侧竖条（行本身是白卡片，容器底色被盖住） -->
-                <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
-                             Value="True">
-                    <Setter TargetName="Card" Property="Background" Value="{StaticResource PrimarySoftBrush}"/>
-                    <Setter TargetName="Card" Property="BorderBrush" Value="{StaticResource PrimaryBrush}"/>
-                    <Setter TargetName="AccentBar" Property="Background" Value="{StaticResource PrimaryBrush}"/>
-                    <Setter TargetName="MarkerHost" Property="Background" Value="{StaticResource PrimarySoftBrush}"/>
+
+                <!-- 选中：浅主色底 + 最左侧 2px 主色条，按钮也常显 -->
+                <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                    <Setter TargetName="RowFill" Property="Background" Value="{StaticResource PrimarySoftBrush}"/>
+                    <Setter TargetName="SelectBar" Property="Background" Value="{StaticResource PrimaryBrush}"/>
+                    <Setter TargetName="EditButton" Property="Opacity" Value="1"/>
+                    <Setter TargetName="DeleteButton" Property="Opacity" Value="1"/>
                 </DataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
+
+
 
         <!-- 右栏的两页 tab（变量 / 参数）：选中项是「白底卡片」，未选中的只是可点的文字。
              右栏底色是 SurfaceAlt，白底能一眼分出当前页；不加下划线动画，切页要快。 -->
@@ -839,7 +898,7 @@
                         <ListBox.ItemContainerStyle>
                             <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
                                 <Setter Property="Padding" Value="0"/>
-                                <Setter Property="Margin" Value="0,1"/>
+                                <Setter Property="Margin" Value="0"/>
                                 <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
                             </Style>
                         </ListBox.ItemContainerStyle>

@@ -421,11 +421,69 @@ public sealed class StepRow
 
     public string Number { get; init; } = "";
 
-    public string Glyph { get; init; } = "";
-
     public string Title { get; init; } = "";
 
     public string Summary { get; init; } = "";
+
+    /// <summary>按语气拆开的行内容（名称 / 参数 / 字符串 / 数字 / 变量…）；注释行只有正文。</summary>
+    public IReadOnlyList<StepSegment> Segments { get; init; } = Array.Empty<StepSegment>();
+
+    /// <summary>标记行的内容（否则 / 否则如果 / 结束如果…）；连接符由行模板单独画。</summary>
+    public IReadOnlyList<StepSegment> MarkerSegments { get; init; } = Array.Empty<StepSegment>();
+
+    /// <summary>带子步骤的块（如果 / 循环 / 并行）：块头有流程色关键字与淡色底。</summary>
+    public bool IsBlock { get; init; }
+
+    /// <summary>编辑器专用步骤（注释）：行首 <c>//</c>、次要色斜体。</summary>
+    public bool IsComment { get; init; }
+
+    /// <summary>流程控制的一行步骤（跳出循环 / 继续下一次 / 停止 / 结束子动作）：行首 ↳。</summary>
+    public bool IsFlowControl { get; init; }
+
+    /// <summary>流程分组（色 / 导轨 / 块底色都从它来）。</summary>
+    public FlowKind FlowKind { get; init; }
+
+    /// <summary>流程关键字 / 折叠箭头 / 控制符的颜色。</summary>
+    public Brush FlowBrush { get; init; } = Brushes.Transparent;
+
+    /// <summary>行底：块头用流程淡色，其余透明；注释 / 悬停 / 选中由模板触发器覆盖。</summary>
+    public Brush RowTintBrush { get; init; } = Brushes.Transparent;
+
+    /// <summary>祖先块的导轨颜色，从外到内；子步骤 / 标记行按它画竖线。</summary>
+    public IReadOnlyList<Brush> Rails { get; init; } = Array.Empty<Brush>();
+
+    /// <summary>缩进导轨宽度：每层 20px（与 <c>StepRails.StepWidth</c> 同一份）。</summary>
+    public double IndentWidth => Rails.Count * 20.0;
+
+    /// <summary>普通步骤前的 4px 中性圆点；注释 / 块头 / 流程控制不画。</summary>
+    public Visibility BulletVisibility =>
+        Step != null && !IsComment && !IsBlock && !IsFlowControl
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+    /// <summary>流程控制行首的 ↳。</summary>
+    public Visibility LeadGlyphVisibility =>
+        IsFlowControl ? Visibility.Visible : Visibility.Collapsed;
+
+    public string LeadGlyph => "↳";
+
+    /// <summary>标记行画连接符（否则 / 分支 / 结束…）；空分支占位不画。</summary>
+    public bool MarkerConnected { get; init; }
+
+    /// <summary>连接符收尾（结束如果 / 结束循环 / 结束并行）：竖线到这一行就停。</summary>
+    public bool MarkerClosing { get; init; }
+
+    public Brush MarkerConnectorBrush { get; init; } = Brushes.Transparent;
+
+    public Visibility MarkerConnectorVisibility =>
+        MarkerConnected ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>连接符下半段：<c>├</c> 要接着往下画，<c>└</c> 停在横线处。</summary>
+    public Visibility MarkerStemBottomVisibility =>
+        MarkerConnected && !MarkerClosing ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>整行悬停说明：动作单元名 + 参数摘要 + 输出（内容被省略时看这里）。</summary>
+    public string RowTip { get; init; } = "";
 
     public string Output { get; init; } = "";
 
@@ -452,9 +510,6 @@ public sealed class StepRow
     public Visibility IssueVisibility =>
         IssueMark.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 
-    public Thickness Indent => new(Depth * 18, 0, 0, 0);
-
-    public Thickness MarkerIndent => new(Depth * 18 + 44, 0, 0, 1);
 }
 
 /// <summary>

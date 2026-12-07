@@ -57,6 +57,7 @@ internal static class SelfTestRunner
         S3ASuite.Register(cases);
         S3BSuite.Register(cases);
         CategoryNavSuite.Register(cases);
+        StepRowSuite.Register(cases);
         MenuConeSuite.Register(cases);
         AppCatalogSuite.Register(cases);
         EditorDisplaySuite.Register(cases);

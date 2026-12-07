@@ -121,6 +121,7 @@ internal static class Program
         DrawerConditionSection();
         DirtySection();
         ElifSection();
+        StepRowVisualSection();
         MouseDragSection();
         SpecialValuesSection();
         ScriptThreadSection();
@@ -1026,6 +1027,8 @@ internal static class Program
         editor.UpdateLayout();
         List<StepRow> folded = list?.Items.Cast<StepRow>().ToList() ?? new();
         Check(folded.Count == 1 && folded[0].IsCollapsed, "折叠后只剩一行（子步骤与整条分支链都收起来）");
+        Check(folded[0].Segments.Any(s => s.Text.Contains("已折叠", StringComparison.Ordinal)),
+            "折叠后行内仍看得见「已折叠 N 步」");
         Check((Field(editor, "StepCountText") as TextBlock)?.Text == "4 步",
             "折叠不影响步数统计（如果 + 3 支各 1 步）");
 
@@ -1052,6 +1055,169 @@ internal static class Program
             .GetField("_saved", Any)?.SetValue(editor, true);   // 关窗不再问「要不要保存」
         editor.Close();
     }
+
+    /// <summary>
+    /// 步骤行的视觉语义：注释 / 块头 / 普通步骤 / 标记行分别是什么行模型，
+    /// 富文本片段有没有真的进模板（不是只算出来没绑上）。
+    /// </summary>
+    private static void StepRowVisualSection()
+    {
+        var program = new ActionProgram { Name = "步骤外观" };
+
+        var comment = Step.Of("flow.comment").WithText("text", "整理今天的报表截图，发到群里");
+
+        var branch = Step.Of("flow.if");
+        branch.When.Rows.Add(ConditionRow.Of(
+            StepArg.FromText("前台窗口"), "contains", StepArg.FromText("Excel")));
+        var shot = Step.Of("screen.capture").WithText("mode", "screen").Output("file", "shot");
+        shot.Note = "这一张要给客户看";
+        branch.Then.Add(shot);
+        branch.Else.Add(Step.Of("ui.toast").WithText("text", "Excel 没开"));
+
+        var repeat = Step.Of("flow.repeat").With("count", StepArg.FromNumber(3));
+        repeat.Body.Add(Step.Of("ui.toast").WithText("text", "完成"));
+
+        var inner = Step.Of("flow.if");
+        inner.When.Rows.Add(ConditionRow.Of(StepArg.FromVar("ok"), "isTrue", StepArg.FromText("")));
+        inner.Then.Add(Step.Of("ui.toast").WithText("text", "截图已发送"));
+        repeat.Body.Add(inner);
+        repeat.Body.Add(Step.Of("flow.break"));
+
+        var parallel = Step.Of("flow.parallel");
+        var parallelBranch = new ParallelBranch { Name = "抓取" };
+        parallelBranch.Steps.Add(Step.Of("ui.toast").WithText("text", "并行完成"));
+        parallel.Branches.Add(parallelBranch);
+
+        var longText = Step.Of("ui.toast")
+            .WithText("text", "这是一段很长的提示，用来验证内容超过一行时会自然换行，而不是被截断");
+
+        program.Steps.Add(comment);
+        program.Steps.Add(branch);
+        program.Steps.Add(repeat);
+        program.Steps.Add(parallel);
+        program.Steps.Add(longText);
+
+        var editor = new ActionEditorWindow("冒烟", new ActionDto { Name = "步骤外观", Program = program });
+        editor.Show();
+        editor.UpdateLayout();
+        Call(editor, "ReloadRows", (object?)null);
+        editor.UpdateLayout();
+
+        var list = (ListBox?)Field(editor, "StepList");
+        List<StepRow> rows = list?.Items.Cast<StepRow>().ToList() ?? new();
+        Check(rows.Count == 20,
+            $"注释 + 如果块 + 循环（含嵌套如果 / 跳出）+ 并行块 + 长文本（实际 {rows.Count} 行）");
+        if (rows.Count != 20) { editor.Close(); return; }
+
+        // 注释：单色斜体正文，行首 // 由模板画；没有圆点。
+        Check(rows[0].IsComment, "第一条是注释行");
+        Check(rows[0].Segments.Count == 1 && rows[0].Segments[0].Tone == StepTone.Comment,
+            "注释行只有正文、用注释语气");
+        Check(rows[0].Segments[0].Text.Contains("报表截图", StringComparison.Ordinal),
+            "注释正文进到行内容里");
+        Check(rows[0].BulletVisibility == Visibility.Collapsed, "注释行不画圆点");
+
+        // 如果块：条件色 + 淡底；顶层不缩进，子步骤一层 20px。
+        StepRow outerIf = rows[1];
+        Check(outerIf.IsBlock && outerIf.FlowKind == FlowKind.condition, "「如果」是条件块");
+        Check(outerIf.Segments[0].Tone == StepTone.Keyword && outerIf.Segments[0].Text == "如果",
+            "「如果」用流程关键字语气");
+        Check(outerIf.Rails.Count == 0 && outerIf.IndentWidth == 0, "顶层块头不缩进");
+        Check(outerIf.RowTintBrush != Brushes.Transparent, "条件块头有淡色底");
+        Check(RailColor(outerIf.FlowBrush) == Color.FromRgb(0xB4, 0x53, 0x09), "条件关键字是琥珀色");
+
+        StepRow? shotRow = rows.FirstOrDefault(r => r.Step?.Unit == "screen.capture");
+        Check(shotRow != null, "截图步骤在列表里");
+        Check(shotRow?.Rails.Count == 1 && shotRow.IndentWidth == 20,
+            $"子步骤缩进一层 20px（实际 {shotRow?.IndentWidth}）");
+        Check(shotRow?.BulletVisibility == Visibility.Visible, "普通步骤画中性圆点");
+        Check(shotRow?.Output == "shot", "输出变量保留在行尾");
+        Check(shotRow?.Chips.Any(c => c.Text == "备注") == true, "步骤备注以 chip 显示在行尾");
+
+        // 循环块：青绿；嵌套如果的第二层 40px。
+        StepRow loop = rows.First(r => r.IsBlock && r.FlowKind == FlowKind.loop);
+        Check(loop.Rails.Count == 0 && loop.IndentWidth == 0, "循环块在顶层");
+        Check(RailColor(loop.FlowBrush) == Color.FromRgb(0x0F, 0x76, 0x6E), "循环关键字是青绿色");
+
+        StepRow innerIf = rows.First(r => r.IsBlock && r.Depth == 1 && r.FlowKind == FlowKind.condition);
+        Check(innerIf.Rails.Count == 1 && innerIf.IndentWidth == 20,
+            $"嵌套如果缩进一层（实际 {innerIf.IndentWidth}）");
+        Check(RailColor(innerIf.Rails[0]) == Color.FromRgb(0x8F, 0xCF, 0xC4),
+            "嵌套块的外层导轨是循环的青绿");
+
+        StepRow? innerToast = rows.FirstOrDefault(r => r.Depth == 2 && r.Step?.Unit == "ui.toast");
+        Check(innerToast != null && innerToast.IndentWidth == 40,
+            $"第二层嵌套缩进 40（实际 {innerToast?.IndentWidth}）");
+        Check(innerToast?.Rails.Count == 2
+              && RailColor(innerToast.Rails[0]) == Color.FromRgb(0x8F, 0xCF, 0xC4)
+              && RailColor(innerToast.Rails[1]) == Color.FromRgb(0xE7, 0xB9, 0x8B),
+            "两层导轨颜色从外到内叠起来");
+
+        // 流程控制的一行：↳ + 蓝灰关键字，没有块。
+        StepRow breakRow = rows.First(r => r.Step?.Unit == "flow.break");
+        Check(breakRow.IsFlowControl, "跳出循环是流程控制行");
+        Check(!breakRow.IsBlock && breakRow.BulletVisibility == Visibility.Collapsed,
+            "控制行没有块、也不画圆点");
+        Check(breakRow.LeadGlyphVisibility == Visibility.Visible, "控制行首是 ↳");
+        Check(RailColor(breakRow.FlowBrush) == Color.FromRgb(0x47, 0x55, 0x69), "控制关键字是蓝灰色");
+
+        // 并行块：紫色；分支标记的竖条/连接符用同色。
+        StepRow parallelRow = rows.First(r => r.IsBlock && r.FlowKind == FlowKind.parallel);
+        Check(RailColor(parallelRow.FlowBrush) == Color.FromRgb(0x6D, 0x28, 0xD9), "并行关键字是紫色");
+        Check(parallelRow.RowTintBrush != Brushes.Transparent, "并行块头有淡色底");
+
+        StepRow branchMarker = rows.First(r => r.IsMarker && r.MarkerText.StartsWith("分支", StringComparison.Ordinal));
+        Check(branchMarker.MarkerConnected && !branchMarker.MarkerClosing, "分支标记：竖线往下接这一支");
+        Check(RailColor(branchMarker.MarkerConnectorBrush) == Color.FromRgb(0xC4, 0xB5, 0xFD),
+            "分支连接符用并行的浅紫");
+        Check(branchMarker.MarkerSegments[0].Tone == StepTone.MarkerStrong,
+            "分支标记的主语用正文半粗");
+
+        // 标记行：否则用 ├，结束用 └；连接符颜色是这一块的颜色，文字是次要色。
+        StepRow otherwise = rows.First(r => r.IsMarker && r.MarkerText == "否则");
+        Check(otherwise.MarkerConnected && !otherwise.MarkerClosing, "「否则」：竖线往下接假分支");
+        Check(otherwise.MarkerSegments[0].Tone == StepTone.MarkerStrong, "「否则」用正文半粗");
+
+        StepRow endIf = rows.First(r => r.IsMarker && r.MarkerText == "结束如果");
+        Check(endIf.MarkerConnected && endIf.MarkerClosing, "「结束如果」：竖线到这一行收尾");
+        Check(endIf.MarkerSegments[0].Tone == StepTone.Marker, "结束标记用次要色");
+        Check(RailColor(endIf.MarkerConnectorBrush) == Color.FromRgb(0xE7, 0xB9, 0x8B),
+            "结束标记的连接符用条件的浅琥珀");
+
+        // 空分支占位只是提示：不画连接符，横向也不占连接符那一列。
+        StepRow emptyBranch = rows.First(r => r.IsMarker && r.MarkerText.StartsWith("假分支为空", StringComparison.Ordinal));
+        Check(emptyBranch.IsPlaceholder && !emptyBranch.MarkerConnected,
+            "空分支占位不画连接符");
+        Check(emptyBranch.MarkerConnectorVisibility == Visibility.Collapsed,
+            "占位行的连接符列收起");
+
+        // 模板真的画了：富文本有 Inlines、嵌套行有导轨。
+        List<StepLineText> lines = FindAll<StepLineText>(editor);
+        Check(lines.Count >= 20, $"每个可见行都有富文本控件（实际 {lines.Count} 个）");
+        Check(lines.Any(t => t.Inlines.Count > 1),
+            "行内容按语气拆成了多个 Run（不是一条纯文本）");
+        List<StepRails> rails = FindAll<StepRails>(editor);
+        Check(rails.Count >= 5, $"嵌套行画了树形导轨（实际 {rails.Count} 个）");
+        Check(rails.Any(r => r.Rails?.Count >= 2), "第二层嵌套有两根祖先导轨");
+
+        SavePng(editor, "step-rows.png");
+
+        // 选中态人工看一眼：浅主色底 + 最左侧 2px 主色条 + 行内按钮显形。
+        if (list != null)
+        {
+            list.SelectedIndex = 2;
+            editor.UpdateLayout();
+            SavePng(editor, "step-rows-selected.png");
+        }
+
+        editor.GetType().GetField("_saved", Any)?.SetValue(editor, true);
+        editor.Close();
+    }
+
+    /// <summary>取一个画刷的 ARGB 颜色（自测里比对流程色用）。</summary>
+    private static Color RailColor(Brush brush) =>
+        brush is SolidColorBrush solid ? solid.Color : Colors.Transparent;
+
 
     /// <summary>
     /// 左栏导航：动作单元 / 子动作 / 公共子动作。切到子动作时中间栏要换成那条子动作的步骤，

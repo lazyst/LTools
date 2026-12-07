@@ -13,7 +13,7 @@ namespace LTools.Views;
 /// 步骤的一行摘要（编辑器列表 / 工具箱提示共用）。
 /// 只依赖 <see cref="UnitSpec"/> 与步骤数据，新动作单元不需要改这里就能显示出像样的摘要。
 /// </summary>
-internal static class StepSummary
+internal static partial class StepSummary
 {
     private static readonly HashSet<string> UnaryOps = new(StringComparer.OrdinalIgnoreCase)
     {

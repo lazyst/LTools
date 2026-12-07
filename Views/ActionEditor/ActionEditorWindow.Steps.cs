@@ -42,7 +42,7 @@ public partial class ActionEditorWindow
             _rows.Clear();
             // 行号与引擎 / 轨迹共用 StepLocator：折叠、禁用都不影响号，子步骤顺序只有一套。
             IReadOnlyDictionary<Step, int> numbers = StepLocator.Numbers(_program.Steps);
-            Walk(_program.Steps, 0, numbers);
+            Walk(_program.Steps, 0, numbers, Array.Empty<Brush>());
         }
         finally
         {
@@ -73,7 +73,8 @@ public partial class ActionEditorWindow
         UpdateMacroPanel();
     }
 
-    private void Walk(List<Step> list, int depth, IReadOnlyDictionary<Step, int> numbers)
+    private void Walk(List<Step> list, int depth, IReadOnlyDictionary<Step, int> numbers,
+        IReadOnlyList<Brush> rails)
     {
         for (int i = 0; i < list.Count; i++)
         {
@@ -85,35 +86,54 @@ public partial class ActionEditorWindow
                     + step.Branches.Count > 0 || body == BodyKind.branches);
             bool collapsed = hasChildren && _collapsed.Contains(step);
 
+            FlowKind kind = FlowPalette.KindOf(step.Unit);
+            Brush ownRail = FlowPalette.RailBrush(kind);
+
             _rows.Add(MakeRow(step, list, i, depth,
-                numbers.TryGetValue(step, out int number) ? number : 0, hasChildren, collapsed));
+                numbers.TryGetValue(step, out int number) ? number : 0,
+                rails, hasChildren, collapsed));
 
             if (body == BodyKind.none) continue;
 
             // 折叠的块不占行，但步号由定位器算好，后面的号不会因为折叠而变化。
             if (collapsed) continue;
 
+            var childRails = new List<Brush>(rails) { ownRail };
+
             if (body == BodyKind.thenElse)
             {
-                AddBranch(step.Then, depth + 1, "真分支为空 · 选中这一行后从左侧添加", numbers);
+                AddBranch(step.Then, depth + 1, "真分支为空 · 选中这一行后从左侧添加",
+                    numbers, childRails);
                 for (int b = 0; b < step.Elif.Count; b++)
                 {
                     Branch branch = step.Elif[b];
                     string condition = branch.When.IsEmpty
                         ? "" : StepSummary.ConditionText(branch.When);
-                    _rows.Add(MarkerRow(
-                        condition.Length == 0 ? $"否则如果 {b + 1}（未设置条件）" : $"否则如果 {condition}",
-                        depth, branch.Steps, 0, branch, step));
-                    AddBranch(branch.Steps, depth + 1, "这一支为空 · 选中这一行后从左侧添加", numbers);
+                    string marker = condition.Length == 0
+                        ? $"否则如果 {b + 1}（未设置条件）" : $"否则如果 {condition}";
+                    _rows.Add(MarkerRow(marker, depth, branch.Steps, 0, branch, step,
+                        rails: rails, connected: true, connectorBrush: ownRail,
+                        segments: StepSummary.ElseSegments(
+                            condition.Length == 0 ? $"否则如果 {b + 1}" : "否则如果", branch.When)));
+                    AddBranch(branch.Steps, depth + 1, "这一支为空 · 选中这一行后从左侧添加",
+                        numbers, childRails);
                 }
-                _rows.Add(MarkerRow("否则", depth, step.Else, 0));
-                AddBranch(step.Else, depth + 1, "假分支为空 · 选中这一行后从左侧添加", numbers);
-                _rows.Add(MarkerRow("结束如果", depth, list, i + 1));
+                _rows.Add(MarkerRow("否则", depth, step.Else, 0,
+                    rails: rails, connected: true, connectorBrush: ownRail,
+                    segments: StepSummary.ClosingSegments("否则", strong: true)));
+                AddBranch(step.Else, depth + 1, "假分支为空 · 选中这一行后从左侧添加",
+                    numbers, childRails);
+                _rows.Add(MarkerRow("结束如果", depth, list, i + 1,
+                    rails: rails, connected: true, closing: true, connectorBrush: ownRail,
+                    segments: StepSummary.ClosingSegments("结束如果")));
             }
             else if (body == BodyKind.body)
             {
-                AddBranch(step.Body, depth + 1, "循环体为空 · 选中这一行后从左侧添加", numbers);
-                _rows.Add(MarkerRow("结束循环", depth, list, i + 1));
+                AddBranch(step.Body, depth + 1, "循环体为空 · 选中这一行后从左侧添加",
+                    numbers, childRails);
+                _rows.Add(MarkerRow("结束循环", depth, list, i + 1,
+                    rails: rails, connected: true, closing: true, connectorBrush: ownRail,
+                    segments: StepSummary.ClosingSegments("结束循环")));
             }
             else if (body == BodyKind.branches)
             {
@@ -121,7 +141,8 @@ public partial class ActionEditorWindow
                 {
                     // 没有分支时这一行只是提示；选中后从工具箱加步骤，落在并行步骤之后（不落到动作末尾）。
                     _rows.Add(MarkerRow("还没有分支 · 用行内「＋」或右键加一支", depth + 1,
-                        list, i + 1, parallelOwner: step));
+                        list, i + 1, parallelOwner: step, rails: childRails,
+                        segments: StepSummary.PlaceholderSegments("还没有分支 · 用行内「＋」或右键加一支")));
                 }
                 else
                 {
@@ -133,11 +154,16 @@ public partial class ActionEditorWindow
                         if (branch.Out.Count > 0)
                             title += " · 输出 " + string.Join("、", branch.Out.Values.Where(v => !string.IsNullOrWhiteSpace(v)));
                         _rows.Add(MarkerRow(title, depth, branch.Steps, 0,
-                            parallel: branch, parallelOwner: step));
-                        AddBranch(branch.Steps, depth + 1, "这一支为空 · 选中这一行后从左侧添加", numbers);
+                            parallel: branch, parallelOwner: step,
+                            rails: rails, connected: true, connectorBrush: ownRail,
+                            segments: StepSummary.BranchSegments(name, b + 1, branch.Out.Values)));
+                        AddBranch(branch.Steps, depth + 1, "这一支为空 · 选中这一行后从左侧添加",
+                            numbers, childRails);
                     }
                 }
-                _rows.Add(MarkerRow("结束并行", depth, list, i + 1));
+                _rows.Add(MarkerRow("结束并行", depth, list, i + 1,
+                    rails: rails, connected: true, closing: true, connectorBrush: ownRail,
+                    segments: StepSummary.ClosingSegments("结束并行")));
             }
         }
     }
@@ -151,27 +177,24 @@ public partial class ActionEditorWindow
         + step.Branches.Sum(b => b.Steps.Sum(s => 1 + DescendantCount(s)));
 
     private void AddBranch(List<Step> branch, int depth, string emptyHint,
-        IReadOnlyDictionary<Step, int> numbers)
+        IReadOnlyDictionary<Step, int> numbers, IReadOnlyList<Brush> rails)
     {
         if (branch.Count == 0)
-            _rows.Add(new StepRow
-            {
-                Owner = branch,
-                Index = 0,
-                Depth = depth,
-                IsMarker = true,
-                IsPlaceholder = true,
-                MarkerText = emptyHint,
-            });
+            _rows.Add(MarkerRow(emptyHint, depth, branch, 0, rails: rails,
+                segments: StepSummary.PlaceholderSegments(emptyHint), placeholder: true));
         else
-            Walk(branch, depth, numbers);
+            Walk(branch, depth, numbers, rails);
     }
 
     private StepRow MakeRow(Step step, List<Step> owner, int index, int depth, int number,
-        bool hasChildren = false, bool collapsed = false)
+        IReadOnlyList<Brush> rails, bool hasChildren = false, bool collapsed = false)
     {
         UnitSpec? spec = SpecOf(step);
         string title = spec?.Name ?? step.Unit;
+        bool isComment = spec?.EditorOnly == true;
+        bool isBlock = spec != null && spec.Body != BodyKind.none;
+        FlowKind flow = FlowPalette.KindOf(step.Unit);
+        bool isControl = flow == FlowKind.control && !isBlock;
 
         string summary = StepSummary.Describe(step, _program);
         if (collapsed)
@@ -181,6 +204,17 @@ public partial class ActionEditorWindow
         }
 
         var (mark, markBrush, markTip) = IssueMarkFor(step, includeDescendants: collapsed);
+        string output = StepSummary.OutputText(step);
+
+        List<StepSegment> segments = StepSummary.Segments(step, _program);
+        if (collapsed)
+            segments.Add(new($"  · 已折叠 {DescendantCount(step)} 步", StepTone.Muted));
+
+        string tip = title;
+        if (summary.Length > 0) tip += "\n" + summary;
+        if (output.Length > 0) tip += "\n输出 → " + output;
+        string note = step.Note?.Trim() ?? "";
+        if (note.Length > 0) tip += "\n备注：" + note;
 
         return new StepRow
         {
@@ -189,10 +223,18 @@ public partial class ActionEditorWindow
             Index = index,
             Depth = depth,
             Number = number > 0 ? number.ToString(CultureInfo.InvariantCulture) : "",
-            Glyph = IconCatalog.GetGlyph(spec?.Icon),
             Title = title,
             Summary = summary,
-            Output = StepSummary.OutputText(step),
+            Segments = segments,
+            IsBlock = isBlock,
+            IsComment = isComment,
+            IsFlowControl = isControl,
+            FlowKind = flow,
+            FlowBrush = FlowPalette.KeywordBrush(flow),
+            RowTintBrush = isBlock ? FlowPalette.TintBrush(flow) : Brushes.Transparent,
+            Rails = rails,
+            RowTip = tip,
+            Output = output,
             Chips = StepRowChips.Describe(step),
             HasChildren = hasChildren,
             IsCollapsed = collapsed,
@@ -284,11 +326,23 @@ public partial class ActionEditorWindow
     /// </summary>
     private static StepRow MarkerRow(string text, int depth, List<Step>? owner = null, int index = 0,
         Branch? branch = null, Step? branchOwner = null,
-        ParallelBranch? parallel = null, Step? parallelOwner = null) => new()
+        ParallelBranch? parallel = null, Step? parallelOwner = null,
+        IReadOnlyList<StepSegment>? segments = null,
+        IReadOnlyList<Brush>? rails = null,
+        bool connected = false,
+        bool closing = false,
+        Brush? connectorBrush = null,
+        bool placeholder = false) => new()
     {
         Depth = depth,
         IsMarker = true,
+        IsPlaceholder = placeholder,
         MarkerText = text,
+        MarkerSegments = segments ?? Array.Empty<StepSegment>(),
+        Rails = rails ?? Array.Empty<Brush>(),
+        MarkerConnected = connected,
+        MarkerClosing = closing,
+        MarkerConnectorBrush = connectorBrush ?? Brushes.Transparent,
         Owner = owner,
         Index = index,
         Branch = branch,

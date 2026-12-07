@@ -408,6 +408,8 @@ dotnet run                                # 约 3 秒
 真实 `notepad.exe` 能解出图标并缓存。
 录制让开一节：真 `ShowDialog` 打开编辑器 → 让开变最小化 → 录完还原成正常窗口 → 取消仍能设
 `DialogResult` 并关掉窗口（模态窗口不能 `Hide()`，一隐藏 `ShowDialog` 就结束，之后确定 / 取消全部失灵）。
+步骤树外观一节：造一份带注释 / 如果 / 嵌套如果 / 循环 / 并行 / 长文本的动作，断言流程分组、
+导轨层数与颜色、连接符收尾、占位行不画连接符，并把结果截到 `step-rows.png` / `step-rows-selected.png`。
 
 ### `WorkspaceSmoke`（草稿目录就是工作区）
 

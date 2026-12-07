@@ -61,6 +61,14 @@
     <!-- 校验提醒（warning）：琥珀色，和错误的红分开；只用于文字 / 小标记，不做大底块 -->
     <Color x:Key="WarningColor">#B45309</Color>
 
+    <!-- 步骤列表的结构色（只给动作编辑器主步骤栏）。
+         流程色（条件 / 循环 / 并行 / 控制）在 FlowPalette 里按语义分 4 组；
+         这里只放中性的分隔线、块头细线、注释底与中性圆点。 -->
+    <Color x:Key="StepDividerColor">#E9ECF1</Color>
+    <Color x:Key="StepBlockRuleColor">#DDE1E8</Color>
+    <Color x:Key="StepCommentBgColor">#FAFBFC</Color>
+    <Color x:Key="StepBulletColor">#C4C9D2</Color>
+
     <!-- 链接：比主色深一档，白底上正文对比更稳 -->
     <Color x:Key="LinkColor">#3A55E5</Color>
     <!-- 正文编辑器选区：浅主色，正文压在上面仍有足够对比；全局 TextBox 的 SelectionBrush 也用它 -->
@@ -101,6 +109,10 @@
     <SolidColorBrush x:Key="DangerHoverBgBrush" Color="{StaticResource DangerHoverBgColor}"/>
     <SolidColorBrush x:Key="SuccessBrush" Color="{StaticResource SuccessColor}"/>
     <SolidColorBrush x:Key="WarningBrush" Color="{StaticResource WarningColor}"/>
+    <SolidColorBrush x:Key="StepDividerBrush" Color="{StaticResource StepDividerColor}"/>
+    <SolidColorBrush x:Key="StepBlockRuleBrush" Color="{StaticResource StepBlockRuleColor}"/>
+    <SolidColorBrush x:Key="StepCommentBgBrush" Color="{StaticResource StepCommentBgColor}"/>
+    <SolidColorBrush x:Key="StepBulletBrush" Color="{StaticResource StepBulletColor}"/>
     <SolidColorBrush x:Key="LinkBrush" Color="{StaticResource LinkColor}"/>
     <SolidColorBrush x:Key="EditorSelectionBrush" Color="{StaticResource EditorSelectionColor}"/>
     <SolidColorBrush x:Key="ScrollThumbBrush" Color="{StaticResource ScrollThumbColor}"/>
