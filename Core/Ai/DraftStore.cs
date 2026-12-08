@@ -135,7 +135,33 @@ internal sealed class DraftConflictException : Exception
 internal static class DraftStore
 {
     /// <summary>草稿根目录（数据根下）。</summary>
-    public static string Root => AppPaths.StagingDir;
+    public static string Root => _rootOverride ?? AppPaths.StagingDir;
+
+    private static string? _rootOverride;
+
+    /// <summary>自测用：把整个暂存区临时换到另一个目录（调用方负责清理）。</summary>
+    internal static IDisposable UseDirectoryForTests(string directory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+        string full = Path.GetFullPath(directory);
+        System.IO.Directory.CreateDirectory(full);
+
+        string? previous = _rootOverride;
+        _rootOverride = full;
+        DraftSubActions.StagingRoot = full;
+        DraftSubActionIndex.Invalidate();
+        return new RootScope(previous);
+    }
+
+    private sealed class RootScope(string? previous) : IDisposable
+    {
+        public void Dispose()
+        {
+            _rootOverride = previous;
+            DraftSubActions.StagingRoot = previous ?? AppPaths.StagingDir;
+            DraftSubActionIndex.Invalidate();
+        }
+    }
 
     /// <summary>与 <c>LTools.json</c> 一致的 JSON 选项：缩进、中文不转义、枚举字符串。</summary>
     internal static readonly JsonSerializerOptions Json = new()
@@ -220,6 +246,7 @@ internal static class DraftStore
     /// <summary>全部草稿（按更新时间倒序；坏目录跳过）。</summary>
     public static IReadOnlyList<DraftMeta> List()
     {
+        DraftSubActionIndex.Attach();
         if (!System.IO.Directory.Exists(Root)) return Array.Empty<DraftMeta>();
 
         var list = new List<DraftMeta>();
@@ -270,6 +297,7 @@ internal static class DraftStore
     /// <summary>读整份草稿（宿主状态 + program + 文件清单 + 当前 revision）。</summary>
     public static DraftSnapshot Read(string id)
     {
+        DraftSubActionIndex.Attach();
         id = NormalizeId(id);
         var meta = Find(id) ?? throw new ActionException($"草稿不存在：{id}");
 
@@ -473,6 +501,7 @@ internal static class DraftStore
 
             AppLog.Info("Ai", $"新建子动作草稿 {id}：{title}" +
                               (source != null ? $"（复制自 {source.Id}）" : ""));
+            DraftSubActionIndex.Invalidate();
             return meta;
         }
         finally
@@ -485,18 +514,65 @@ internal static class DraftStore
         }
     }
 
-    /// <summary>删掉草稿目录（不可恢复）。调用方负责人工确认。</summary>
-    public static void Delete(string id)
+    /// <summary>
+    /// 删掉草稿目录（不可恢复）。调用方负责人工确认。
+    /// </summary>
+    /// <param name="force">
+    /// 跳过「还有别的草稿在调用这个子动作」的检查（清空暂存区之类的批量删除用）。
+    /// </param>
+    public static void Delete(string id, bool force = false)
     {
         id = NormalizeId(id);
         string dir = DirectoryOf(id);
         if (!System.IO.Directory.Exists(dir)) return;
 
+        if (!force && Find(id) is { Kind: DraftKind.subaction } meta)
+        {
+            string key = SubActionIdOf(meta);
+            List<string> users = ReferencingDrafts(key, exceptId: id);
+            if (users.Count > 0)
+            {
+                throw new ActionException(
+                    $"还有 {users.Count} 份草稿在调用这个子动作（{string.Join("、", users.Take(3))}" +
+                    (users.Count > 3 ? " 等" : "") + "）：先把它们改掉再删。");
+            }
+        }
+
         lock (LockOf(id))
         {
             System.IO.Directory.Delete(dir, recursive: true);
         }
+        DraftSubActionIndex.Invalidate();
         AppLog.Info("Ai", $"删除草稿 {id}");
+    }
+
+    /// <summary>
+    /// 哪些草稿在调用这个子动作（<c>sub.run</c> / <c>tickAction</c> / <c>ui.xaml</c> 的 <c>sub:</c>）。
+    /// 只看字面量 id，变量拼出来的到运行期才知道。
+    /// </summary>
+    internal static List<string> ReferencingDrafts(string subActionId, string? exceptId = null)
+    {
+        var names = new List<string>();
+        string key = (subActionId ?? "").Trim();
+        if (key.Length == 0) return names;
+
+        foreach (DraftMeta meta in List())
+        {
+            if (string.Equals(meta.Id, exceptId, StringComparison.OrdinalIgnoreCase)) continue;
+
+            ActionProgram? program;
+            try { program = Read(meta.Id).Program; }
+            catch { continue; }
+            if (program == null) continue;
+
+            if (SubActionRefs.Of(program)
+                .Any(r => string.Equals((r.Id ?? "").Trim(), key, StringComparison.OrdinalIgnoreCase)))
+            {
+                names.Add(string.IsNullOrWhiteSpace(meta.Title) ? meta.Id : meta.Title!);
+            }
+        }
+
+        return names;
     }
 
     // ============ 工作副本写入 ============
@@ -527,6 +603,7 @@ internal static class DraftStore
 
             string? revision = ComputeRevision(id);
             WriteJson(MetaPath(id), meta);
+            DraftSubActionIndex.Invalidate();
             return revision ?? "";
         }
     }
@@ -590,6 +667,7 @@ internal static class DraftStore
 
             meta.UpdatedAt = Now();
             WriteJson(MetaPath(id), meta);
+            DraftSubActionIndex.Invalidate();
             AppLog.Info("Ai", $"草稿 {id} 已还原到第 {meta.EditVersion} 版");
             return meta;
         }
@@ -617,6 +695,7 @@ internal static class DraftStore
         meta.PromotedAt = Now();
         meta.UpdatedAt = Now();
         WriteJson(MetaPath(id), meta);
+        DraftSubActionIndex.Invalidate();
     }
 
     /// <summary>子动作草稿写回 / 试跑 / 采纳时使用的子动作 id：复制来源优先，其次预留的草稿 id。</summary>

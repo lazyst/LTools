@@ -282,6 +282,18 @@ internal static class ActionStore
         }
     }
 
+    /// <summary>动作目录里是否至少有一份 action.json（判断「磁盘上有东西」）。</summary>
+    public static bool HasAnyActionOnDisk(string anchorPath)
+    {
+        string root = Root(anchorPath);
+        if (!Directory.Exists(root)) return false;
+
+        foreach (string dir in Directory.GetDirectories(root))
+            if (File.Exists(Path.Combine(dir, ActionFileName))) return true;
+
+        return false;
+    }
+
     /// <summary>先写临时文件再整体替换，避免写到一半崩溃留下半个 JSON。</summary>
     /// <remarks>
     /// 内容真的变了才写；写之前把旧的那份存进 <c>history/</c>（<see cref="ActionHistory"/>），

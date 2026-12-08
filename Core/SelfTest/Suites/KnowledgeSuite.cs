@@ -162,7 +162,7 @@ internal static class KnowledgeSuite
         }
     }
 
-    /// <summary>体积预算：路由 / 规则 ≤4 KB，技能 ≤8 KB，卡片摘要 ≤200 字。</summary>
+    /// <summary>体积预算：index / rules ≤4 KB，guide 回执 ≤6 KB，技能 ≤8 KB，卡片摘要 ≤200 字。</summary>
     private static void SizeBudgets()
     {
         Check.True(Encoding.UTF8.GetByteCount(KnowledgePack.Read("index")) <= 4096, "index.md 超过 4 KB");
@@ -172,7 +172,9 @@ internal static class KnowledgeSuite
             Check.True(skill.Bytes <= 8192, $"技能「{skill.Name}」超过 8 KB（{skill.Bytes}）");
 
         string guide = AiToolHandlers.Call("ltools_guide", null, () => AiToolHandlers.Guide(null, "normal"));
-        Check.True(Encoding.UTF8.GetByteCount(guide) <= 4096, "ltools_guide 回执超过 4 KB");
+        int guideBytes = Encoding.UTF8.GetByteCount(guide);
+        Check.True(guideBytes <= 6144, $"ltools_guide 回执超过 6 KB（{guideBytes}）");
+        Check.Note($"guide 回执 {guideBytes} B / 6144 B");
 
         foreach (Dictionary<string, object?> row in Rows(Units(null, null, null)))
         {

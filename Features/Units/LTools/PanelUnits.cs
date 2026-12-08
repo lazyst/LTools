@@ -70,7 +70,18 @@ public sealed class StashListUnit : IStepUnit
         Icon = "stash",
         Description = "列出暂存区里的草稿：Id、名称、类型、状态、步数（只读）",
         Kind = UnitKind.pure,
-        Inputs = Array.Empty<InputSpec>(),
+        Inputs = new[]
+        {
+            new InputSpec("kind", "类型", ValueKind.text, InputEditor.enumList,
+                Default: Value.FromText("all"),
+                Options: new[] { "all", "action", "subaction" },
+                Labels: new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["all"] = "全部",
+                    ["action"] = "动作",
+                    ["subaction"] = "子动作",
+                }),
+        },
         Outputs = new[]
         {
             new OutputSpec("list", "草稿列表", ValueKind.list,
@@ -82,9 +93,16 @@ public sealed class StashListUnit : IStepUnit
 
     public void Execute(StepContext ctx, StepArgs args)
     {
+        string kind = args.Text("kind").Trim().ToLowerInvariant();
+        bool wantSub = kind == "subaction";
+        bool wantAction = kind == "action";
+
         var rows = new List<Value>();
         foreach (DraftMeta meta in DraftStore.List())
         {
+            bool isSub = meta.Kind == DraftKind.subaction;
+            if (wantSub != isSub && (wantSub || wantAction)) continue;
+
             ActionProgram? program = null;
             try { program = DraftStore.Read(meta.Id).Program; }
             catch { /* 坏草稿也列出来，至少能看到它的 Id */ }
@@ -92,7 +110,7 @@ public sealed class StashListUnit : IStepUnit
             rows.Add(Value.Object(
                 ("id", Value.FromText(meta.Id)),
                 ("name", Value.FromText(StashOps.DisplayName(meta, program))),
-                ("kind", Value.FromText(meta.Kind == DraftKind.subaction ? "subaction" : "action")),
+                ("kind", Value.FromText(isSub ? "subaction" : "action")),
                 ("status", Value.FromText(meta.Status.ToString())),
                 ("steps", Value.FromNumber(program?.Steps.Count ?? 0)),
                 ("updatedAt", Value.FromText(meta.UpdatedAt)),

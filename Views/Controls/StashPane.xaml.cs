@@ -108,24 +108,42 @@ public sealed partial class StashPane : UserControl
         if (!force && signature == _signature) return;
         _signature = signature;
 
-        var cards = new List<UIElement>(metas.Count);
-        foreach (var meta in metas.Take(MaxCards))
+        var actionCards = new List<UIElement>();
+        var subCards = new List<UIElement>();
+        int shown = 0;
+        foreach (var meta in metas)
         {
+            if (shown >= MaxCards) break;
             ActionProgram? program = null;
             try { program = DraftStore.Read(meta.Id).Program; }
             catch { /* 坏草稿也列出来，至少能删掉 */ }
-            cards.Add(BuildCard(meta, program));
+            UIElement card = BuildCard(meta, program);
+            if (meta.Kind == DraftKind.subaction) subCards.Add(card);
+            else actionCards.Add(card);
+            shown++;
         }
 
-        CardGrid.Children.Clear();
-        foreach (var card in cards) CardGrid.Children.Add(card);
+        Fill(ActionGrid, actionCards);
+        Fill(SubGrid, subCards);
+
+        ActionHeader.Text = $"动作（{actionCards.Count}）";
+        SubHeader.Text = $"子动作（{subCards.Count}）";
+        ActionHeader.Visibility = actionCards.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        ActionGrid.Visibility = actionCards.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        SubHeader.Visibility = subCards.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        SubGrid.Visibility = subCards.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
 
         Count = metas.Count;
         CountText.Text = Count == 0 ? "" : $"（{Count}）";
         EmptyBox.Visibility = Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        CardGrid.Visibility = Count == 0 ? Visibility.Collapsed : Visibility.Visible;
 
         ItemsChanged?.Invoke();
+    }
+
+    private static void Fill(TileGridPanel grid, List<UIElement> cards)
+    {
+        grid.Children.Clear();
+        foreach (UIElement card in cards) grid.Children.Add(card);
     }
 
     /// <summary>

@@ -47,7 +47,7 @@ internal static partial class AiToolHandlers
             },
             ["limits"] = new Dictionary<string, object?>
             {
-                ["guideBytes"] = 4096,
+                ["guideBytes"] = 6144,
                 ["skillBytes"] = 8192,
                 ["unitCardChars"] = 200,
                 ["unitsGetBytes"] = 6144,

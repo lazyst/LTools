@@ -28,7 +28,7 @@ public sealed class AssemblyScriptUnit : IStepUnit
         Name = "C# 程序集",
         Category = "脚本",
         Icon = "script",
-        Description = "把 C# 类库编译成 DLL 写进动作 files/；不执行代码，加载由后续步骤负责",
+        Description = "把 C# 类库编译成 DLL 写进动作 files/；不执行代码，加载由后续步骤负责。零依赖：编译用随包的 Roslyn，不需要本机 SDK",
         Kind = UnitKind.action,
         Inputs = new[]
         {

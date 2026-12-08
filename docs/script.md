@@ -4,6 +4,23 @@ C# 脚本有两个动作单元：`script.csharp`（脚本层，默认在 LTools 
 `script.dotnet`（.NET 10 文件应用，`dotnet run --file`）。两者都不做后台服务；要让脚本跟着动作一直跑，
 把动作声明成**常驻运行**（见 §3.1）。
 
+## 0. 选哪个脚本单元
+
+默认 `script.csharp`：Roslyn 与普通权限宿主都随 LTools 分发，用户机器上不用装任何东西。
+按依赖从少到多挑：
+
+| 单元 | 依赖 | 适合 |
+| --- | --- | --- |
+| `script.csharp` | **无** | 默认：解析 / 转换 / 调单元 / 调子动作 / 常驻 |
+| `script.assembly` | **无**（Roslyn 随包） | 编译 DLL 给后续脚本 `Assembly.LoadFrom` |
+| `script.ahk` | **无**（`runtime\autohotkey` 随包，不依赖本机安装） | 输入模拟、热键 / 窗口的语义化写法 |
+| `script.powershell` | 系统自带（pwsh 7 优先，否则 5.1） | 系统管理、现成的 PS 脚本 |
+| `script.dotnet` | 本机 **.NET SDK** | 多文件工程、NuGet、`dotnet run --file` |
+| `script.python` | 本机 **CPython** | 必须用第三方库（openpyxl / pandas / pdfplumber…） |
+
+只有前面的做不了、或者复杂度真的过高，才往下走；`script.python` / `script.dotnet` 没装会按
+`precondition` 失败（`ltools_health.environment.runtimes` 能先查）。
+
 ## 1. 运行方式
 
 `script.csharp` 由 `permission` 与 `thread` 两个参数决定怎么跑：

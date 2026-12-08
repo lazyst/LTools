@@ -45,9 +45,9 @@
 `ltools_browser_tabs`、`ltools_probe`、`ltools_http`、`ltools_ui_preview`。
 
 - `ltools_guide(task?, depth?)`：**先调它**。返回按需读的路线（任务 → 技能 / 文档 / 单元）、五步循环、
-  能力地图与下一步工具；`depth=full` 才附 `index` 正文。回执 ≤4 KB。
-- `ltools_skill_list` / `ltools_skill_load`：6 个技能（作者 / 改动作 / 浏览器 / 界面 / 脚本 / 桌面取参）；
-  未知技能返回可用清单。技能 ≤8 KB。
+  能力地图（想要 / 用 / 不要）与下一步工具；`depth=full` 才附 `index` 正文。回执 ≤6 KB。
+- `ltools_skill_list` / `ltools_skill_load`：10 个技能（作者 / 改动作 / 浏览器 / 界面 / 脚本 / 桌面取参 /
+  流程 / 文本数据 / 表单 / 本机服务）；未知技能返回可用清单。技能 ≤8 KB。
 - `ltools_units_list`：卡片（summary / 3 个关键参数 / hasExample / 别名）+ `in` / `out` 类型；
   `limit` / `offset` / `total` / `hasMore`，`brief=false` 只回旧字段。`units_get` 带 `example` / `pitfalls` /
   `knowledgeRefs`，`sections` 可只取 `inputs,outputs,example`。
@@ -117,6 +117,11 @@ files/         图片 / 脚本 / 文本数据 / 生成 DLL（图片 ≤ 16 MB、
 - 子动作草稿走 `SubActionDraftRunner`：`ValidateSubAction`（`flow.return` 合法、输入 / 输出方向、输出赋值、成环）
   + 草稿素材 + 脚本语法。试跑直接跑它的步骤并打开 `AllowReturn`；自己作为本地子动作加入测试程序，
   自调用命中草稿而不是正式库；输出按 `output` 变量过滤。
+- **草稿可以调草稿**：动作草稿里的 `sub.run` 能指向子动作草稿（`draft.json.kind = subaction` 的那份）。
+  解析顺序是 动作内 → 子动作草稿 → 正式库，同 id 时草稿优先；正式动作只看正式库。
+  所以 `staging_check` 对这类步骤只给 warning（「引用的是暂存区里的子动作草稿」），
+  但采纳动作草稿前必须先把被引用的子动作草稿采纳掉，否则 `DraftPromoter` 直接拒绝。
+  删除还被草稿引用的子动作草稿也会被 `DraftStore.Delete` 拦住。
 
 - `revision = sha256(规范化 program + 排序后的 files 内容哈希)`，**必须能从文件内容重算**：
   agent 用自己的 fs 工具改 `program.json` 与 `staging_write` 走同一条 CAS。

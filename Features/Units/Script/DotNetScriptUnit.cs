@@ -38,7 +38,7 @@ public sealed class DotNetScriptUnit : IStepUnit
         Name = "C# 文件应用",
         Category = "脚本",
         Icon = "script",
-        Description = "用 .NET SDK 运行 C# 文件应用（dotnet run --file app.cs）：支持 NuGet、WPF 与任意 .NET API",
+        Description = "用 .NET SDK 运行 C# 文件应用（dotnet run --file app.cs）：支持 NuGet、WPF 与任意 .NET API。需要本机 .NET SDK（不是 runtime），没有会按 precondition 失败",
         Kind = UnitKind.action,
         Inputs = new[]
         {

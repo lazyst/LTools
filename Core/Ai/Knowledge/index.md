@@ -10,7 +10,7 @@
 | 改用户已有动作 | `skills/edit-action` | `format` §4 | `actions_get(view=summary)` |
 | 网页自动化 | `skills/browser` | `fields/browser-locators` | `browser.*` |
 | 写用户界面 | `skills/ui-xaml` | `fields/ui-xaml` | `ui.xaml` |
-| 写脚本（C# / Python / PS / AHK） | `skills/scripts` | `format` §6 | `script.*` / `app.runCommand` |
+| 写脚本（默认 C#，零依赖） | `skills/scripts` | `format` §6 | `script.csharp` / `assembly` |
 | 找窗口 / 控件 / 屏幕取字取图 | `skills/desktop-inspect` | 单元卡片 | `window.*` / `ui.uia` / `screen.*` |
 | 条件 / 循环 / 并行 | — | `fields/conditions` | `flow.if` / `flow.forEach` / `flow.parallel` |
 | 复杂参数（特殊值 / 键鼠数据） | — | `fields/special-values` / `fields/macro-data` | — |
@@ -44,8 +44,8 @@
 ## 动作单元不直接做（要就写脚本 / 调外部程序）
 
 PDF 生成与解析、Excel / Word 读写、SMTP 发信、WebSocket 服务、音频采集、输入法 / IME 控制、屏幕亮度、
-虚拟桌面切换、网页内嵌窗口、系统级录屏（录屏是内置功能，不是动作单元）。这些用 `script.csharp` /
-`script.dotnet` / `app.runCommand`，或对应的内置功能；别硬用鼠标坐标模拟。
+虚拟桌面切换、网页内嵌窗口、系统级录屏（录屏是内置功能，不是动作单元）。这些首选 `script.csharp`（零依赖），
+要库才换 Python，外部程序用 `app.runCommand`；别硬用鼠标坐标模拟。
 
 ## 五步循环
 

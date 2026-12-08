@@ -339,7 +339,7 @@ internal static class StashOps
 
         foreach (var meta in metas)
         {
-            try { DraftStore.Delete(meta.Id); }
+            try { DraftStore.Delete(meta.Id, force: true); }
             catch (Exception ex) { AppLog.Warn("Stash", $"删除草稿 {meta.Id} 失败：{ex.Message}"); }
         }
     }

@@ -35,7 +35,8 @@ public partial class ActionEditorWindow
     {
         if (_actionProgram == null) return;
 
-        SubActionMatch match = SubActionLookup.Resolve(step, _actionProgram);
+        SubActionMatch match = SubActionLookup.Resolve(step, _actionProgram,
+            includeDrafts: DraftSubActions.IsDraftRoot(ResourceRoot));
         switch (match.Scope)
         {
             case SubActionScope.none:
@@ -49,6 +50,11 @@ public partial class ActionEditorWindow
                 ConfirmDialog.Info(this, "打开子动作",
                     $"找不到子动作「{match.Id}」，可能已经删除或改名。\n"
                     + "到左侧「子动作 / 公共子动作」页重新选一个。");
+                return;
+            case SubActionScope.draft:
+                ConfirmDialog.Info(this, "打开子动作",
+                    $"「{match.Id}」是暂存区里的子动作草稿（还没采纳）。\n"
+                    + "到面板「暂存区」页里打开它；采纳成正式子动作后这里才能跳转。");
                 return;
         }
 

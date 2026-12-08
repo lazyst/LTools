@@ -1,29 +1,46 @@
-# 技能：脚本（C# / Python / PowerShell / AHK）
+# 技能：脚本（默认 C#，按依赖挑运行时）
 
 > 动作单元做不了的格式（Excel / PDF / 批量重命名 / 复杂解析）才写脚本。
-> 短脚本用 `script.*`（不落文件）；要长期维护的脚本放草稿 `files/`，用 `app.runCommand` 跑。
+> **默认 `script.csharp`**：Roslyn 和普通权限宿主（`LTools.ScriptHost.exe`）都随 LTools 分发，用户机器上不用装任何东西。
+> 只有自包含的做不了、或者复杂度真的过高，才换别的运行时；换之前先 `ltools_health` 看环境。
+
+## 运行时与依赖
+
+| 单元 | 依赖 | 适合 |
+| --- | --- | --- |
+| `script.csharp` | **无** | 默认：解析 / 转换 / 调单元 / 调子动作 / 常驻 |
+| `script.assembly` | **无**（Roslyn 随包） | 编译 DLL 给后续脚本 `Assembly.LoadFrom` |
+| `script.ahk` | **无**（`runtime\autohotkey` 随包，不依赖本机安装） | 输入模拟、热键 / 窗口的语义化写法 |
+| `script.powershell` | 系统自带（pwsh 7 优先，否则 Windows PowerShell 5.1） | 系统管理、现成的 PS 脚本 |
+| `script.dotnet` | 本机 **.NET SDK** | 多文件工程、NuGet、要 `dotnet run --file` |
+| `script.python` | 本机 **CPython** | 必须用第三方库（openpyxl / pandas / pdfplumber…） |
+
+**什么时候换**：要 `openpyxl` / `pandas` 这类库 → Python；要 .NET SDK 工程或 NuGet → `script.dotnet`；
+要 PowerShell 的系统命令 → `script.powershell`；要 AHK 的输入语义 → `script.ahk`。
+`ltools_health.environment.runtimes` 里没有对应解释器就别写：`script.python` / `script.dotnet` 没装会按 `precondition` 失败。
 
 ## 先看环境
 
 `ltools_health.environment.runtimes`：python / uv / node / pwsh / powershell / cmd / git / bash / wsl / ffmpeg。
-`environment.python` 给出实际解释器与来源。没有解释器就别写 `script.python`。
+`environment.python` 给出实际解释器与来源。只有真要写 Python / Node 才看这些。
 
-## 三种放法
+## 三种放法（按依赖从少到多）
 
-1. **短脚本 · `script.python` / `script.powershell` / `script.csharp` / `script.ahk`**
+1. **短脚本 · `script.csharp`（默认）**
    - `code` 是 Raw，不解析 `${变量}`；报错行号就是写的行。
+   - 最后一行表达式或 `return` 的值就是输出 `value`（保留 list / object / number / bool）。
+   - 变量用 `vars.Text("名")` / `vars.SetText("名", 值)`；`ctx` 提供状态、日志、`ctx.Call`、`ctx.RunUnit`。
+   - `ctx.RunUnit("单元键", new { 参数 = 值 })` 复用单个动作单元（`flow.*` / `sub.run` / `script.*` / 带 body 的单元不行）；`ctx.Call("子动作id", …)` 调动作内子动作；控制流直接写 C#。
+   - 要跟着动作常驻：`program.resident = true` + 脚本 `timeoutMs = -1`。
+2. **短脚本 · `script.python` / `script.powershell` / `script.ahk`（要依赖时才用）**
    - 变量用 `LTOOLS_VARS_IN`（全部变量 JSON，只读）与 `LTOOLS_VARS_OUT`（写回 JSON）交换。
    - Python 优先 `from ltools import vars`：`vars.get / set / list / flush`，类型按 JSON 保留。
    - 退出码非 0 = 这一步失败。
-2. **文件脚本 · 草稿 `files/extract.py` + `app.runCommand`**
+3. **文件脚本 · 草稿 `files/extract.py` + `app.runCommand`（要解释器或第三方库、要长期维护）**
    - 在草稿目录里先跑通：`cd <directory> && python files/extract.py <参数>`。
    - 动作里 `workdir: "files"`、`command: "python extract.py <参数>"`；草稿与采纳后是同一位置。
    - `capture: true` 才有 `stdout` / `stderr` / `exit` / `ok`；非 0 退出**不算这一步失败**，
      要当失败就加 `flow.if`（`ok isFalse`）。
-3. **C# 脚本复用单元 · `script.csharp`**
-   - `ctx.RunUnit("单元键", new { 参数 = 值 })` 返回输出字典；`flow.*` / `sub.run` / `script.*` / 带 body 的单元不行。
-   - `ctx.Call("子动作id", …)` 调动作内子动作；控制流直接写 C#。
-   - 要跟着动作常驻：`program.resident = true` + 脚本 `timeoutMs = -1`。
 
 ## 依赖与文件
 

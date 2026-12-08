@@ -242,6 +242,7 @@ internal static class ConfigStore
         if (string.IsNullOrEmpty(action.Id)) action.Id = ActionRegistry.NextId();
         if (string.IsNullOrEmpty(action.Name)) return false;
         if (string.IsNullOrEmpty(action.Icon)) action.Icon = IconCatalog.Default;
+        RequireLoadedLibrary();
         ActionLibrary.Add(action);
         NotifyChanged();
         return true;
@@ -252,8 +253,25 @@ internal static class ConfigStore
     {
         if (string.IsNullOrEmpty(action.Id)) return;
         if (string.IsNullOrEmpty(action.Icon)) action.Icon = IconCatalog.Default;
+        RequireLoadedLibrary();
         ActionLibrary.Replace(action);
         NotifyChanged();
+    }
+
+    /// <summary>
+    /// 动作库没装载（当前进程里一份都没有）却要写：磁盘上已有的动作会被当成「已删除」搬进 trash。
+    /// </summary>
+    /// <remarks>
+    /// 落盘是「按当前清单整目录对齐」（<c>ActionStore.SaveAll</c>），清单为空 = 其它动作全删。
+    /// 自测进程、工具进程、还没调用 <c>Initialize</c> 的代码路径都会踩到，所以在写入口直接拒绝。
+    /// </remarks>
+    private static void RequireLoadedLibrary()
+    {
+        if (ActionRegistry.All.Count > 0) return;
+        if (!ActionStore.HasAnyActionOnDisk(ConfigPath)) return;
+
+        throw new ActionException(
+            "动作库没有装载（当前进程里一份动作都没有），拒绝写入：这会把磁盘上已有的动作当成已删除搬进 trash。");
     }
 
     /// <summary>从清单删除动作（同时清掉快捷键 / 面板 / 触发规则 / 悬浮引用，并回收模板图）。</summary>

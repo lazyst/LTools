@@ -27,7 +27,7 @@ public sealed class PythonScriptUnit : IStepUnit
         Name = "Python 脚本",
         Category = "脚本",
         Icon = "script",
-        Description = "运行 Python 代码；变量经环境变量 LTOOLS_VARS_IN / LTOOLS_VARS_OUT 的 JSON 交换",
+        Description = "运行 Python 代码；变量经环境变量 LTOOLS_VARS_IN / LTOOLS_VARS_OUT 的 JSON 交换。需要本机 CPython（interpreter 参数 / python.exe / py -3 探测），没装会按 precondition 失败",
         Inputs = new[]
         {
             new InputSpec("code", "代码", ValueKind.text, InputEditor.code,

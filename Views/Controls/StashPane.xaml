@@ -12,6 +12,11 @@
             <Setter Property="MinWidth" Value="0"/>
             <Setter Property="Padding" Value="0"/>
         </Style>
+        <Style x:Key="StashHeader" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="{StaticResource FontSizeHint}"/>
+            <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
     </UserControl.Resources>
 
     <DockPanel Background="{StaticResource SurfaceBrush}">
@@ -45,7 +50,15 @@
         <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled" Padding="8,4,8,8">
             <StackPanel>
-                <controls:TileGridPanel x:Name="CardGrid" MinTileWidth="88" TileHeight="82" GapX="4" GapY="4"/>
+                <TextBlock x:Name="ActionHeader" Style="{StaticResource StashHeader}"
+                           Text="动作" Margin="2,2,2,2"/>
+
+                <controls:TileGridPanel x:Name="ActionGrid" MinTileWidth="88" TileHeight="82" GapX="4" GapY="4"/>
+
+                <TextBlock x:Name="SubHeader" Style="{StaticResource StashHeader}"
+                           Text="子动作" Margin="2,10,2,2"/>
+
+                <controls:TileGridPanel x:Name="SubGrid" MinTileWidth="88" TileHeight="82" GapX="4" GapY="4"/>
 
                 <StackPanel x:Name="EmptyBox" Margin="2,8,2,0">
                     <TextBlock Text="暂存区是空的" FontSize="{StaticResource FontSizeSecondary}"

@@ -85,7 +85,7 @@ internal static class ActionValidator
             return ValidateCore(null, revision, resourceRoot, draftCheck, allowReturn: false,
                 resolveSubAction: null);
 
-        Func<string, SubActionDef?> resolve = LocalResolver(program);
+        Func<string, SubActionDef?> resolve = LocalResolver(program, DraftSubActions.IsDraftRoot(resourceRoot));
         var issues = new List<ActionIssue>();
         issues.AddRange(ValidateCore(program, revision, resourceRoot, draftCheck, allowReturn: false,
             resolveSubAction: resolve).Issues);
@@ -94,8 +94,12 @@ internal static class ActionValidator
         return new ActionValidationResult { Revision = revision, Issues = issues };
     }
 
-    /// <summary>动作内子动作优先、再查全局的解析器；校验与运行共用同一套顺序。</summary>
-    internal static Func<string, SubActionDef?> LocalResolver(ActionProgram program)
+    /// <summary>动作内子动作优先、再查暂存区的子动作草稿、最后查全局的解析器；校验与运行共用同一套顺序。</summary>
+    /// <param name="allowDrafts">
+    /// 这次校验的是暂存区里的草稿：草稿子动作（未采纳）也算数，且优先于同 id 的正式版。
+    /// 正式动作传 false，永远只看正式库。
+    /// </param>
+    internal static Func<string, SubActionDef?> LocalResolver(ActionProgram program, bool allowDrafts = false)
     {
         ArgumentNullException.ThrowIfNull(program);
 
@@ -110,6 +114,7 @@ internal static class ActionValidator
                     return local;
             }
 
+            if (allowDrafts && DraftSubActions.TryLoad(key) is { } draft) return draft.Def;
             return SubActionStore.Load(key);
         };
     }
@@ -175,8 +180,9 @@ internal static class ActionValidator
         string? revision = null, string? resourceRoot = null, bool draftCheck = false)
     {
         Func<string, SubActionDef?> resolve = owner != null
-            ? LocalResolver(owner)
-            : target => SubActionStore.Load(target);
+            ? LocalResolver(owner, DraftSubActions.IsDraftRoot(resourceRoot))
+            : target => (DraftSubActions.IsDraftRoot(resourceRoot) ? DraftSubActions.TryLoad(target)?.Def : null)
+                        ?? SubActionStore.Load(target);
 
         return ValidateSubActionCore(def, revision, resourceRoot, draftCheck, resolve);
     }
@@ -519,6 +525,7 @@ internal static class ActionValidator
                 AllowReturn = allowReturn,
                 Issues = issues,
                 ResolveSubAction = resolveSubAction,
+                AllowDraftSubActions = DraftSubActions.IsDraftRoot(resourceRoot),
             });
         }
 
@@ -996,7 +1003,7 @@ internal static class ActionValidator
 
     /// <summary><c>sub.run</c> 的专属规则：子动作存在、参数 / 输出匹配、调用不成环。</summary>
     internal static void ValidateSubRunStep(Step step, string path, string label,
-        Func<string, SubActionDef?>? resolveSubAction, List<ActionIssue> issues)
+        Func<string, SubActionDef?>? resolveSubAction, List<ActionIssue> issues, bool allowDrafts = false)
     {
         string? id = ProgramWalker.LiteralText(step, "subAction")?.Trim();
         if (string.IsNullOrEmpty(id))
@@ -1005,6 +1012,13 @@ internal static class ActionValidator
                 issues.Add(new ActionIssue($"{path}/in/subAction", label, step.Unit, "subAction",
                     "子动作 id 不是字面量，静态校验不了（运行时才能确定）", IssueSeverity.warning));
             return;
+        }
+
+        if (allowDrafts && DraftSubActions.TryLoad(id) is { } draft)
+        {
+            issues.Add(new ActionIssue($"{path}/in/subAction", label, step.Unit, "subAction",
+                $"引用的是暂存区里的子动作草稿（{draft.DraftId}，未采纳）：试运行跑草稿版本，" +
+                "采纳为正式子动作后正式动作才能调用", IssueSeverity.warning));
         }
 
         var def = ResolveSubAction(id, resolveSubAction);

@@ -29,7 +29,7 @@ public sealed class AhkScriptUnit : IStepUnit
         Name = "AutoHotkey 脚本",
         Category = "脚本",
         Icon = "script",
-        Description = "运行 AutoHotkey v2 代码；LT_Var 读变量、LT_Set 写回变量、LT_Print 写到标准输出",
+        Description = "运行 AutoHotkey v2 代码；LT_Var 读变量、LT_Set 写回变量、LT_Print 写到标准输出。零依赖：内置 runtime\\autohotkey，不需要本机安装 AutoHotkey",
         Inputs = new[]
         {
             new InputSpec("code", "代码", ValueKind.text, InputEditor.code,

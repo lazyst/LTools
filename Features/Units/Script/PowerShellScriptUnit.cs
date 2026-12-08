@@ -25,7 +25,7 @@ public sealed class PowerShellScriptUnit : IStepUnit
         Name = "PowerShell 脚本",
         Category = "脚本",
         Icon = "script",
-        Description = "运行 PowerShell 代码（优先 pwsh 7，其次系统自带 5.1）；变量经 LTOOLS_VARS_IN / LTOOLS_VARS_OUT 交换",
+        Description = "运行 PowerShell 代码（优先 pwsh 7，其次系统自带 5.1，无需另装）；变量经 LTOOLS_VARS_IN / LTOOLS_VARS_OUT 交换",
         Inputs = new[]
         {
             new InputSpec("code", "代码", ValueKind.text, InputEditor.code,

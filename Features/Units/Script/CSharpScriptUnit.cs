@@ -51,7 +51,7 @@ public sealed class CSharpScriptUnit : IStepUnit, IValidatingUnit
         Name = "C# 脚本",
         Category = "脚本",
         Icon = "script",
-        Description = "运行 C# 脚本；vars 读写变量，ctx 提供状态 / 子动作 / 日志；可选普通权限独立进程",
+        Description = "运行 C# 脚本；vars 读写变量，ctx 提供状态 / 子动作 / 日志；可选普通权限独立进程。零依赖：Roslyn 与普通权限宿主随 LTools 分发，不需要本机装 SDK",
         Kind = UnitKind.action,
         Inputs = new[]
         {

@@ -483,7 +483,8 @@ internal static class FlowUnits
         };
 
         void IValidatingUnit.ValidateStep(StepValidationContext ctx) =>
-            ActionValidator.ValidateSubRunStep(ctx.Step, ctx.Path, ctx.Label, ctx.ResolveSubAction, ctx.Issues);
+            ActionValidator.ValidateSubRunStep(ctx.Step, ctx.Path, ctx.Label, ctx.ResolveSubAction, ctx.Issues,
+                ctx.AllowDraftSubActions);
 
         public void Execute(StepContext ctx, StepArgs args)
         {

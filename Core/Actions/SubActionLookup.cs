@@ -11,6 +11,9 @@ internal enum SubActionScope
     /// <summary>当前动作里的子动作（随动作保存）。</summary>
     local,
 
+    /// <summary>暂存区里的子动作草稿（未采纳；只有草稿环境才会命中）。</summary>
+    draft,
+
     /// <summary>公共子动作库（<c>subactions/</c>）。</summary>
     global,
 
@@ -24,8 +27,8 @@ internal enum SubActionScope
 /// <summary>解析结果：作用域 + 原始 id + 找到的定义（只有 local / global 才有）。</summary>
 internal readonly record struct SubActionMatch(SubActionScope Scope, string Id, SubActionDef? Def)
 {
-    /// <summary>能打开编辑页（动作内或公共库都行）。</summary>
-    public bool CanJump => Scope is SubActionScope.local or SubActionScope.global;
+    /// <summary>能打开编辑页（动作内或公共库都行；草稿要到暂存区里打开）。</summary>
+    public bool CanJump => Scope is SubActionScope.local or SubActionScope.global or SubActionScope.draft;
 }
 
 /// <summary>
@@ -36,8 +39,9 @@ internal static class SubActionLookup
     /// <summary>
     /// 解析一步 <c>sub.run</c>。纯逻辑：公共库查询可注入，自测不碰磁盘。
     /// </summary>
+    /// <param name="includeDrafts">编辑器里编的是草稿：草稿子动作也算候选（与运行顺序一致）。</param>
     public static SubActionMatch Resolve(Step? step, ActionProgram? program,
-        Func<string, SubActionDef?>? global = null)
+        Func<string, SubActionDef?>? global = null, bool includeDrafts = false)
     {
         if (step == null || !string.Equals(step.Unit, "sub.run", StringComparison.OrdinalIgnoreCase))
             return new(SubActionScope.none, "", null);
@@ -55,12 +59,12 @@ internal static class SubActionLookup
         if (id.Contains("${", StringComparison.Ordinal))
             return new(SubActionScope.dynamic, id, null);
 
-        return Find(id, program, global);
+        return Find(id, program, global, includeDrafts);
     }
 
-    /// <summary>按 id 找：动作内优先，公共库兜底。</summary>
+    /// <summary>按 id 找：动作内 → 草稿（草稿环境）→ 公共库兜底。</summary>
     public static SubActionMatch Find(string? id, ActionProgram? program,
-        Func<string, SubActionDef?>? global = null)
+        Func<string, SubActionDef?>? global = null, bool includeDrafts = false)
     {
         string key = (id ?? "").Trim();
         if (key.Length == 0) return new(SubActionScope.none, "", null);
@@ -73,6 +77,9 @@ internal static class SubActionLookup
                     return new(SubActionScope.local, key, local);
             }
         }
+
+        if (includeDrafts && DraftSubActions.TryLoad(key) is { } draft)
+            return new(SubActionScope.draft, key, draft.Def);
 
         SubActionDef? def = (global ?? SubActionStore.Load)(key);
         return def == null

@@ -14,7 +14,7 @@ internal static partial class AiToolHandlers
         ("改用户已有动作", "edit-action", "format §4", "actions_get(view=summary)"),
         ("网页自动化", "browser", "fields/browser-locators", "browser.*"),
         ("用户界面（表单 / 卡片 / 列表）", "ui-xaml", "fields/ui-xaml", "ui.xaml"),
-        ("脚本（C# / Python / PowerShell / AHK）", "scripts", "format §6", "script.* / app.runCommand"),
+        ("脚本（默认 C#；Python / PS / AHK 按依赖挑）", "scripts", "format §6", "script.csharp → assembly / ahk"),
         ("窗口 / 控件 / 截图 / 取点 / 找图", "desktop-inspect", "单元卡片", "window.* / ui.uia / screen.*"),
         ("条件 / 循环 / 并行", null, "fields/conditions", "flow.if / flow.forEach / flow.parallel"),
         ("特殊值 / 键鼠录制数据", null, "fields/special-values / fields/macro-data", "—"),
@@ -87,6 +87,7 @@ internal static partial class AiToolHandlers
                 {
                     ["want"] = row.Want,
                     ["use"] = row.Use,
+                    ["avoid"] = row.Avoid,
                 }).ToList();
             payload["rules"] = new[]
             {
@@ -94,6 +95,7 @@ internal static partial class AiToolHandlers
                 "写前 staging_open 拿 revision；冲突先重读，不盲重试。",
                 "check 只证明结构与语法；runnable=true 才能跑，真跑要 AllowRealRun。",
                 "键以 units_list / units_get 为准；一个意图查一次。",
+                "写脚本默认 script.csharp（零依赖）；Python / dotnet 要本机环境，先 ltools_health 确认。",
                 "stateUnknown 先 staging_open；needs_human 留给用户；busy 不排队。",
             };
         }

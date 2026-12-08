@@ -28,6 +28,8 @@ internal static class SubActionSuite
         cases.Add(new("subactions", "导出 / 导入：依赖环重复导入也能复用", ExportImportCycle));
         cases.Add(new("subactions", "导出：动态子动作引用拒绝", ExportDynamicRefs));
         cases.Add(new("subactions", "打开子动作：动作内优先、公共库兜底、动态 / 找不到", JumpTargets));
+        cases.Add(new("subactions", "草稿：草稿动作可调用草稿子动作，正式环境看不到", DraftSubActionCalls));
+        cases.Add(new("subactions", "草稿：同 id 草稿优先、采纳 / 删除护栏", DraftSubActionGuards));
     }
 
     private static void FilesRoundTrip() => InTemp(root =>
@@ -242,8 +244,8 @@ internal static class SubActionSuite
         }
         finally
         {
-            if (fresh != null) DraftStore.Delete(fresh.Id);
-            if (copied != null) DraftStore.Delete(copied.Id);
+            if (fresh != null) DraftStore.Delete(fresh.Id, force: true);
+            if (copied != null) DraftStore.Delete(copied.Id, force: true);
         }
     });
 
@@ -380,9 +382,9 @@ internal static class SubActionSuite
         }
         finally
         {
-            if (made != null) DraftStore.Delete(made.Id);
-            if (replaced != null) DraftStore.Delete(replaced.Id);
-            if (conflict != null) DraftStore.Delete(conflict.Id);
+            if (made != null) DraftStore.Delete(made.Id, force: true);
+            if (replaced != null) DraftStore.Delete(replaced.Id, force: true);
+            if (conflict != null) DraftStore.Delete(conflict.Id, force: true);
             if (createdId != null) SubActionStore.Delete(createdId);
             SubActionStore.Delete("g1");
         }
@@ -644,6 +646,143 @@ internal static class SubActionSuite
     private static string TextOf(ActionRunResult result, string key) =>
         result.Variables.TryGetValue(key, out Value? value) && value != null ? value.AsText() : "";
 
+    /// <summary>造一个子动作草稿：只做一件事——把 <paramref name="text"/> 写进输出 text。</summary>
+    private static DraftMeta MakeSubActionDraft(string text)
+    {
+        DraftMeta meta = DraftStore.CreateSubAction("草稿子动作");
+        DraftStore.WriteProgram(meta.Id, SubActionProgram(text, meta));
+        return meta;
+    }
+
+    private static ActionProgram SubActionProgram(string text, DraftMeta meta)
+    {
+        var program = new ActionProgram
+        {
+            Id = DraftStore.SubActionIdOf(meta),
+            Name = "草稿子动作",
+        };
+        program.Variables.Add(new VariableDef
+        {
+            Key = "text", Type = ValueKind.text, Direction = VariableDirection.output,
+        });
+        program.Steps.Add(Step.Of("flow.set").WithText("name", "text").WithText("value", text));
+        program.Steps.Add(Step.Of("flow.return"));
+        return program;
+    }
+
+    /// <summary>草稿环境里草稿子动作可用；正式环境（资源根不在 staging 下）看不到它。</summary>
+    private static void DraftSubActionCalls() => InTemp(root =>
+    {
+        using var subStore = SubActionStore.UseDirectoryForTests(Path.Combine(root, "subactions"));
+        using var staging = DraftStore.UseDirectoryForTests(Path.Combine(root, "staging"));
+
+        DraftMeta? sub = null;
+        DraftMeta? caller = null;
+        try
+        {
+            sub = MakeSubActionDraft("来自草稿");
+            caller = DraftStore.Create("调用方");
+            string subId = DraftStore.SubActionIdOf(sub);
+
+            var program = new ActionProgram { Id = caller.Id, Name = "调用方" };
+            program.Variables.Add(new VariableDef { Key = "got", Type = ValueKind.text });
+            program.Steps.Add(Step.Of("sub.run").WithText("subAction", subId).Output("text", "got"));
+
+            ActionRunResult draftRun = new ActionEngine(TestRegistry.Create()).Run(program,
+                new ActionRunOptions { ResourceRoot = DraftStore.FilesDir(caller.Id) });
+            Check.True(draftRun.Ok, "草稿环境应能调用草稿子动作：" + draftRun.Error);
+            Check.Equal("来自草稿", TextOf(draftRun, "got"), "跑的是草稿版本");
+
+            ActionRunResult formalRun = new ActionEngine(TestRegistry.Create()).Run(program,
+                new ActionRunOptions());
+            Check.False(formalRun.Ok, "正式环境不该看到草稿子动作");
+            Check.Contains(formalRun.Error ?? "", "找不到子动作", "报的是找不到");
+
+            // 校验侧同一套顺序：草稿环境能解析，正式环境报错。
+            var draftCheck = ActionValidator.Validate(program, null, DraftStore.FilesDir(caller.Id), draftCheck: true);
+            Check.False(draftCheck.Issues.Any(i => i.Message.Contains("找不到子动作")),
+                "草稿校验应能解析草稿子动作");
+            Check.True(draftCheck.Issues.Any(i => i.Message.Contains("未采纳")),
+                "草稿校验应提示这是未采纳的草稿子动作");
+
+            var formalCheck = ActionValidator.Validate(program, null, null, draftCheck: true);
+            Check.True(formalCheck.Issues.Any(i => i.Severity == IssueSeverity.error &&
+                                                    i.Message.Contains("找不到子动作")),
+                "没有草稿资源根时按正式库校验，找不到就报错");
+        }
+        finally
+        {
+            if (caller != null) DraftStore.Delete(caller.Id, force: true);
+            if (sub != null) DraftStore.Delete(sub.Id, force: true);
+        }
+    });
+
+    /// <summary>同 id 时草稿优先；采纳前 / 删除前的护栏都按「引用的是草稿」拦。</summary>
+    private static void DraftSubActionGuards() => InTemp(root =>
+    {
+        using var subStore = SubActionStore.UseDirectoryForTests(Path.Combine(root, "subactions"));
+        using var staging = DraftStore.UseDirectoryForTests(Path.Combine(root, "staging"));
+
+        DraftMeta? sub = null;
+        DraftMeta? caller = null;
+        try
+        {
+            var formal = new SubActionDef { Id = "g1", Name = "正式版" };
+            formal.Variables.Add(new VariableDef
+            {
+                Key = "text", Type = ValueKind.text, Direction = VariableDirection.output,
+            });
+            formal.Steps.Add(Step.Of("flow.set").WithText("name", "text").WithText("value", "来自正式"));
+            formal.Steps.Add(Step.Of("flow.return"));
+            SubActionStore.Save(formal, createNew: true);
+
+            // 覆盖式草稿：与正式版同 id。
+            sub = DraftStore.CreateSubAction("覆盖 g1", copyFromSubActionId: "g1");
+            DraftStore.WriteProgram(sub.Id, SubActionProgram("来自草稿", sub));
+            Check.Equal("g1", DraftStore.SubActionIdOf(sub), "覆盖式草稿沿用来源 id");
+
+            caller = DraftStore.Create("调用方");
+            string filesRoot = DraftStore.FilesDir(caller.Id);
+            var program = new ActionProgram { Id = caller.Id, Name = "调用方" };
+            program.Variables.Add(new VariableDef { Key = "got", Type = ValueKind.text });
+            program.Steps.Add(Step.Of("sub.run").WithText("subAction", "g1").Output("text", "got"));
+            DraftStore.WriteProgram(caller.Id, program);
+
+            ActionRunResult draftRun = new ActionEngine(TestRegistry.Create()).Run(program,
+                new ActionRunOptions { ResourceRoot = filesRoot });
+            Check.True(draftRun.Ok, "草稿环境应跑通：" + draftRun.Error);
+            Check.Equal("来自草稿", TextOf(draftRun, "got"), "同 id 时草稿优先");
+
+            ActionRunResult formalRun = new ActionEngine(TestRegistry.Create()).Run(program,
+                new ActionRunOptions());
+            Check.True(formalRun.Ok, "正式环境应跑通：" + formalRun.Error);
+            Check.Equal("来自正式", TextOf(formalRun, "got"), "正式环境用正式版");
+
+            // 采纳护栏：引用的子动作还没采纳 → 拦住（这里 g1 有正式版，所以先把正式版删掉）。
+            // 直接问护栏本身，不走 Promote：自测里 Promote 会写进真实动作库。
+            SubActionStore.Delete("g1");
+            DraftSubActionIndex.Invalidate();
+            List<string> pending = DraftPromoter.PendingSubActionDrafts(program);
+            Check.True(pending.Count == 1, "应认出引用了未采纳的子动作草稿：" + string.Join("、", pending));
+
+            // 删除：还有草稿在调用它 → 拦住；force 才删得掉。
+            ActionException? deleteError = null;
+            try { DraftStore.Delete(sub.Id); }
+            catch (ActionException ex) { deleteError = ex; }
+            Check.True(deleteError != null, "被草稿引用的子动作草稿不能直接删");
+            Check.Contains(deleteError?.Message ?? "", "调用这个子动作", "提示说清是谁在引用");
+
+            DraftStore.Delete(sub.Id, force: true);
+            Check.False(Directory.Exists(DraftStore.DirectoryOf(sub.Id)), "force 能删掉");
+            sub = null;
+        }
+        finally
+        {
+            if (caller != null) DraftStore.Delete(caller.Id, force: true);
+            if (sub != null) DraftStore.Delete(sub.Id, force: true);
+            try { SubActionStore.Delete("g1"); } catch { /* 已删 */ }
+        }
+    });
     private static void InTemp(Action<string> body)
     {
         string root = Path.Combine(Path.GetTempPath(), "ltools-subaction-" + IdFactory.ShortId(4));

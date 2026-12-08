@@ -549,7 +549,7 @@ internal static class EngineSuite
         }
         finally
         {
-            if (meta != null) DraftStore.Delete(meta.Id);
+            if (meta != null) DraftStore.Delete(meta.Id, force: true);
         }
     }
 
@@ -586,7 +586,7 @@ internal static class EngineSuite
         }
         finally
         {
-            if (meta != null) DraftStore.Delete(meta.Id);
+            if (meta != null) DraftStore.Delete(meta.Id, force: true);
         }
     }
 

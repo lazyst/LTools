@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using LTools.Core.Actions;
+using LTools.Core.Ai;
 using LTools.Features;
 using LTools.Features.Script;
 using LTools.Views.Controls;
@@ -147,6 +148,17 @@ public partial class StepFormView
             list.Add(new SubChoice(id, Label(def) + "（动作内）"));
         }
 
+        // 编辑草稿时草稿子动作可用（与运行顺序一致：动作内 → 草稿 → 正式库）。
+        if (DraftSubActions.IsDraftRoot(ResourceRoot))
+        {
+            foreach (var pair in DraftSubActionIndex.Snapshot())
+            {
+                if (!seen.Add(pair.Key)) continue;
+                string name = DraftStore.Find(pair.Value)?.Title ?? pair.Key;
+                list.Add(new SubChoice(pair.Key, name + "（草稿 · 未采纳）"));
+            }
+        }
+
         foreach (var def in SubActionStore.LoadAll())
         {
             string id = (def.Id ?? "").Trim();
@@ -167,6 +179,9 @@ public partial class StepFormView
             if (string.Equals((local.Id ?? "").Trim(), key, StringComparison.OrdinalIgnoreCase))
                 return local;
         }
+
+        if (DraftSubActions.IsDraftRoot(ResourceRoot) && DraftSubActions.TryLoad(key) is { } draft)
+            return draft.Def;
 
         return SubActionStore.Load(key);
     }

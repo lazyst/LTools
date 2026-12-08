@@ -33,6 +33,9 @@ internal sealed class StepValidationContext
 
     public Func<string, SubActionDef?>? ResolveSubAction { get; init; }
 
+    /// <summary>这次校验的是暂存区里的草稿：草稿子动作（未采纳）也算数。</summary>
+    public bool AllowDraftSubActions { get; init; }
+
     public void Error(string key, string message) =>
         Issues.Add(new ActionIssue(key.Length == 0 ? Path : $"{Path}/in/{key}", Label, Step.Unit, key,
             message, IssueSeverity.error));

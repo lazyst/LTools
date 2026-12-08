@@ -223,7 +223,7 @@ internal static class AssemblySuite
         }
         finally
         {
-            if (draft != null) DraftStore.Delete(draft.Id);
+            if (draft != null) DraftStore.Delete(draft.Id, force: true);
         }
     }
 

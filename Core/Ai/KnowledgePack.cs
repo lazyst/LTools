@@ -69,7 +69,7 @@ internal static class KnowledgePack
         ("edit-action", "改用户已有动作", "复制正式动作 → 草稿 → 最小改动 → 回归"),
         ("browser", "网页自动化", "browser.* / 定位器 / 会话 / 白名单"),
         ("ui-xaml", "用户界面（ui.xaml）", "表单 / 卡片 / 列表 / 预览"),
-        ("scripts", "脚本（C# / Python / PowerShell / AHK）", "动作单元做不了的格式"),
+        ("scripts", "脚本（默认 script.csharp；Python / PS / AHK 按依赖挑）", "动作单元做不了的格式 / 写脚本"),
         ("desktop-inspect", "桌面取参与验证", "窗口 / 控件 / 截图 / 取点 / 找图"),
         ("flows", "条件、循环与并行", "when / 循环体 / 并行分支 / 失败重试"),
         ("data-text", "文本与数据", "正则 / JSON / 列表 / 计算 / 编码"),
@@ -589,7 +589,7 @@ internal static class KnowledgePack
 
 0. `ltools_health`：先看 `environment` 与 `browser`。
    - 坐标：屏幕物理矩形与 `scale`、虚拟桌面、光标、**前台窗口**、常用目录；坐标一律**物理像素**，原点以 `environment.virtualScreen` 为准（多屏可能是负坐标），图片像素 → 屏幕物理像素 = 图片像素 ÷ `thumbnail.scale` + `bounds.left/top`。
-   - 运行时：`runtimes` 里有没有 python / uv / node；要写脚本先看。
+   - 运行时：`runtimes` 里有没有 python / uv / node；只有真要写 Python / Node 才看（短脚本默认 `script.csharp`，零依赖）。
    - 浏览器：开关 / 默认浏览器 / 站点白名单 / 已连接会话与扩展版本；`sessions` 为空 = 没连扩展，先让用户安装 / 启用。
    - `allowRealRun=false` 时 `staging_run` / 浏览器只读工具 / `ltools_probe` / `ltools_http` 都会返回 `real_run_disabled`：先让用户在 设置 → 连接 → AI 助手 打开，别反复重试。
    **探索用只读工具，不要建临时动作**：
@@ -626,7 +626,22 @@ internal static class KnowledgePack
 
 ### 6.1 写脚本
 
-动作单元做不了的格式（Excel、PDF、批量重命名…）就写脚本，**目录就是你的开发目录**：
+动作单元做不了的格式（Excel、PDF、批量重命名…）就写脚本，**目录就是你的开发目录**。
+
+**先挑运行时**（从零依赖到要本机环境，默认用前面的）：
+
+| 单元 | 依赖 | 适合 |
+| --- | --- | --- |
+| `script.csharp` | 无（Roslyn + 普通权限宿主随 LTools 分发） | **默认**：解析 / 转换 / 调单元 / 调子动作 / 常驻 |
+| `script.assembly` | 无（Roslyn 随包） | 编译 DLL 给后续脚本 `Assembly.LoadFrom` |
+| `script.ahk` | 无（`runtime\autohotkey` 随包，不依赖本机安装） | 输入模拟、热键 / 窗口的语义化写法 |
+| `script.powershell` | 系统自带（pwsh 7 优先，否则 Windows PowerShell 5.1） | 系统管理、现成的 PS 脚本 |
+| `script.dotnet` | 本机 **.NET SDK** | 多文件工程、NuGet、要 `dotnet run --file` |
+| `script.python` | 本机 **CPython** | 必须用第三方库（openpyxl / pandas / pdfplumber…） |
+
+只有前面做不了、或者复杂度真的过高，才往下走；用最后三个之前先 `ltools_health.environment.runtimes` 确认解释器在，没装会按 `precondition` 失败。
+
+只有要解释器或第三方库时，才走「文件脚本 + 运行命令」这条路：
 
 1. 脚本放 `files/extract.py`；在 `<directory>` 里用你的 shell 跑通：`cd <directory> && python files/extract.py <参数>`。
 2. 动作里用「运行命令」复现：`workdir: "files"`、`command: "python extract.py <参数>"`。相对工作目录先按动作自己的目录解析，草稿与采纳后是同一个位置。
@@ -634,7 +649,7 @@ internal static class KnowledgePack
 4. 「运行命令」勾 `capture: true` 才有 `stdout` / `stderr` / `exit` / `ok`；**非 0 退出不算这一步失败**，要当失败就加一步「如果 `ok` 为假」。
 5. 调试完删掉临时文件，`files/` 里只留动作真正要用的东西。
 
-短脚本用 `script.python` / `script.powershell`：`code` 是代码正文（不解析 `${变量}`），**不落文件**，报错行号就是写的那一行；变量用两个环境变量交换——`LTOOLS_VARS_IN` 是全部变量（JSON，只读），要写回就把 JSON 写到 `LTOOLS_VARS_OUT`（不写就什么都不变）。Python 优先用随脚本注入的 helper：`from ltools import vars`，`vars.get("名")` / `vars.set("名", 值)` / `vars.list()` / `vars.flush()`；类型按 JSON 保留，正常退出也会自动 flush。也可以直接 `json.load(open(os.environ["LTOOLS_VARS_IN"], encoding="utf-8"))` → `json.dump({...}, open(os.environ["LTOOLS_VARS_OUT"], "w", encoding="utf-8"))`。PowerShell：`Get-Content $env:LTOOLS_VARS_IN -Raw | ConvertFrom-Json` → `@{...} | ConvertTo-Json | Set-Content $env:LTOOLS_VARS_OUT -Encoding utf8`。退出码非 0 = 这一步失败。**要长期维护的大脚本仍然放 `files/`** 用「运行命令」跑（随动作备份 / 导出、能单独改）。
+短脚本默认 `script.csharp`（`ctx.RunUnit` / `ctx.Call` 见下）。真要 Python 的库或 PowerShell 的系统命令，才换 `script.python` / `script.powershell`：`code` 是代码正文（不解析 `${变量}`），**不落文件**，报错行号就是写的那一行；变量用两个环境变量交换——`LTOOLS_VARS_IN` 是全部变量（JSON，只读），要写回就把 JSON 写到 `LTOOLS_VARS_OUT`（不写就什么都不变）。Python 优先用随脚本注入的 helper：`from ltools import vars`，`vars.get("名")` / `vars.set("名", 值)` / `vars.list()` / `vars.flush()`；类型按 JSON 保留，正常退出也会自动 flush。也可以直接 `json.load(open(os.environ["LTOOLS_VARS_IN"], encoding="utf-8"))` → `json.dump({...}, open(os.environ["LTOOLS_VARS_OUT"], "w", encoding="utf-8"))`。PowerShell：`Get-Content $env:LTOOLS_VARS_IN -Raw | ConvertFrom-Json` → `@{...} | ConvertTo-Json | Set-Content $env:LTOOLS_VARS_OUT -Encoding utf8`。退出码非 0 = 这一步失败。**要长期维护的大脚本仍然放 `files/`** 用「运行命令」跑（随动作备份 / 导出、能单独改）。
 
 C# 脚本（`script.csharp`）里可以用 `ctx.RunUnit("单元键", new { 参数 = 值 })` 复用单个动作单元（返回输出字典，
 `flow.*` / `sub.run` / `script.*` 和带 body 的单元不行），用 `ctx.Call("子动作id", …)` 调动作内子动作；
@@ -685,6 +700,7 @@ C# 脚本（`script.csharp`）里可以用 `ctx.RunUnit("单元键", new { 参�
 - 子动作自己的素材写进草稿 `files/`，采纳后整目录进 `subactions/<id>/files/`；运行时就是它的资源根，`__files` 跟着切换。
 - `flow.return` 结束子动作（已赋值的输出照常带回）；`break` / `continue` 不穿透到调用方。
 - 你只能读正式库：`ltools_subactions_list` / `get` 拿签名、素材清单和调用方；**写、删、采纳由用户在暂存区 / 子动作库里做**。
+- **草稿可以调草稿**：动作草稿里的 `sub.run` 可以指向子动作草稿（解析顺序：动作内 → 子动作草稿 → 正式库，同 id 草稿优先；正式动作只看正式库）。所以试运行能先跑通再让别人采纳；但采纳动作草稿前必须先把被引用的子动作草稿采纳掉，`ltools_staging_save` / 采纳会被 `DraftPromoter` 拒绝，提示里会列出是哪几个子动作。删除还被草稿引用的子动作草稿同样会被拦住。
 """;
 
     /// <summary>手写的完整示例与常用链路（自测会拿它逐段校验）。</summary>

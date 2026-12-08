@@ -438,27 +438,42 @@ public sealed class ActionEngine
     public const int MaxSubActionDepth = 8;
 
     /// <summary>
-    /// 按 id 找子动作：缺省从全局库读（进程内缓存，见 <see cref="SubActionStore"/>）。
+    /// 按 id 找子动作：动作内 → 暂存区的子动作草稿（只在草稿环境）→ 全局库。
     /// </summary>
     /// <param name="program">
     /// 内联跑草稿时传草稿程序：动作内子动作从这份里找，而不是从本次运行的正式动作里找。
     /// 为空 = 用 <paramref name="state"/> 的正式动作。
     /// </param>
-    internal SubActionDef? ResolveSubAction(ActionRunState state, string id, ActionProgram? program = null)
+    /// <param name="resourceRoot">
+    /// 当前作用域的资源根；只有它在 <c>staging/</c> 下（草稿环境）才会把草稿子动作算进来。
+    /// 为空 = 用本次运行的资源根。
+    /// </param>
+    internal SubActionDef? ResolveSubAction(ActionRunState state, string id, ActionProgram? program = null,
+        string? resourceRoot = null) =>
+        ResolveSubActionFor(state, id, program, resourceRoot).Def;
+
+    /// <summary>同 <see cref="ResolveSubAction"/>，但把「命中的草稿」一起带回来（要切资源根）。</summary>
+    internal (SubActionDef? Def, DraftSubAction? Draft) ResolveSubActionFor(ActionRunState state, string id,
+        ActionProgram? program, string? resourceRoot)
     {
         id = (id ?? "").Trim();
-        if (id.Length == 0) return null;
+        if (id.Length == 0) return (null, null);
 
         // 动作内子动作优先：它们只属于本次运行的动作，不经过全局库。
         // 本地 id 是 slug（如 print），全局是 ULID，两者实际不会撞；撞了也按本地算。
         foreach (var local in (program ?? state.Program).SubActions)
         {
             if (string.Equals((local.Id ?? "").Trim(), id, StringComparison.OrdinalIgnoreCase))
-                return local;
+                return (local, null);
         }
 
+        // 草稿环境里草稿优先：试运行要能跑到还没采纳的改动。
+        string? scope = resourceRoot ?? state.Options.ResourceRoot;
+        if (DraftSubActions.IsDraftRoot(scope) && DraftSubActions.TryLoad(id) is { } draft)
+            return (draft.Def, draft);
+
         var resolver = state.Options.SubActionResolver ?? SubActionStore.Load;
-        return resolver(id);
+        return (resolver(id), null);
     }
 
     /// <summary>
@@ -509,8 +524,9 @@ public sealed class ActionEngine
     /// <summary>调用一个子动作：新作用域、按输入变量名传值、输出按步骤的 out 映射写回。</summary>
     internal void RunSubAction(StepContext caller, string id, StepArgs args)
     {
-        var def = ResolveSubAction(caller.State, id, caller.ProgramOverride)
-            ?? throw new ActionException($"找不到子动作：{id}");
+        (SubActionDef? resolved, DraftSubAction? draft) =
+            ResolveSubActionFor(caller.State, id, caller.ProgramOverride, caller.ResourceRoot);
+        var def = resolved ?? throw new ActionException($"找不到子动作：{id}");
 
         string label = string.IsNullOrWhiteSpace(def.Name) ? id : def.Name!;
         if (caller.State.SubActionDepth >= MaxSubActionDepth)
@@ -530,7 +546,7 @@ public sealed class ActionEngine
             .Any(s => string.Equals((s.Id ?? "").Trim(), id, StringComparison.OrdinalIgnoreCase));
         string? resourceRoot = local
             ? caller.ResourceRoot
-            : SubActionStore.ResourceRootFor(id);
+            : draft?.FilesRoot ?? SubActionStore.ResourceRootFor(id);
         // __files 没有根时退回数据根（老约定）；ctx.ResourceRoot 保持 null，
         // 免得「没有 files/」被当成一个真实目录（相对工作目录会解析到数据根的父目录）。
         string filesValue = resourceRoot ?? AppPaths.DataRoot;

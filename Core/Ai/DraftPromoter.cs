@@ -66,6 +66,7 @@ internal static class DraftPromoter
         }
 
         var program = snapshot.Program.Clone();
+        RequireAdoptedSubActions(snapshot.Program);
         string title = string.IsNullOrWhiteSpace(program.Name) ? meta.Title ?? "AI 动作" : program.Name.Trim();
         bool replace = mode.Equals("replace", StringComparison.OrdinalIgnoreCase);
         string draftFiles = DraftStore.FilesDir(draftId);
@@ -79,6 +80,46 @@ internal static class DraftPromoter
         catch (Exception ex) { AppLog.Warn("Ai", $"采纳草稿 {draftId} 成功，但记录采纳状态失败：{ex.Message}"); }
 
         return result;
+    }
+
+    /// <summary>
+    /// 这份程序引用了哪些「还没有正式版本」的子动作草稿（采纳前的护栏，也给自测直接用）。
+    /// </summary>
+    /// <remarks>
+    /// 草稿环境里草稿优先，所以试运行跑的是未采纳的版本；直接采纳动作的话，正式动作会指向
+    /// 不存在（或旧版）的子动作——「试运行好好的，采纳完就不一样了」。采纳前先问一遍。
+    /// </remarks>
+    internal static List<string> PendingSubActionDrafts(ActionProgram program)
+    {
+        var local = new HashSet<string>(
+            program.SubActions.Select(s => (s.Id ?? "").Trim()), StringComparer.OrdinalIgnoreCase);
+
+        var pending = new List<string>();
+        foreach ((string id, string _) in SubActionRefs.Of(program))
+        {
+            string key = (id ?? "").Trim();
+            if (key.Length == 0 || key.Contains("${", StringComparison.Ordinal)) continue;
+            if (local.Contains(key)) continue;        // 动作内子动作随动作一起采纳
+            if (SubActionStore.Exists(key)) continue; // 已有正式版本
+            if (DraftSubActions.TryLoad(key) is not { } draft) continue; // 真没有：校验已经报错了
+
+            string name = DraftStore.Find(draft.DraftId)?.Title ?? key;
+            if (!pending.Contains(name)) pending.Add(name);
+        }
+
+        return pending;
+    }
+
+    /// <summary>采纳之前先确认：这份草稿调用的子动作，都已经有正式版本。</summary>
+    private static void RequireAdoptedSubActions(ActionProgram program)
+    {
+        List<string> pending = PendingSubActionDrafts(program);
+        if (pending.Count == 0) return;
+
+        throw new ActionException(
+            "这份草稿引用了还没采纳的子动作草稿：" + string.Join("、", pending) +
+            "。先到暂存区把它们采纳为正式子动作，再采纳这个动作" +
+            "（否则正式动作里会指向不存在或不一致的子动作）。");
     }
 
     private static PromoteResult CreateNew(ActionProgram program, string title, string draftFiles)
