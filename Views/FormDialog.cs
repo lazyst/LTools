@@ -154,6 +154,15 @@ internal sealed class FormDialog : Window
             return box;
         }
 
+        if (type == "password")
+        {
+            var password = new PasswordBox { Password = initial };
+            box.Children.Add(password);
+            _readers.Add(new Reader(field, () => password.Password ?? ""));
+            AddHelp(box, field.Help);
+            return box;
+        }
+
         var input = new TextBox
         {
             Text = initial,
@@ -164,7 +173,6 @@ internal sealed class FormDialog : Window
             VerticalContentAlignment = type == "textarea" ? VerticalAlignment.Top : VerticalAlignment.Center,
         };
 
-        if (type == "password") input.FontFamily = new FontFamily("Consolas");
         if (type is "number" or "integer")
         {
             string range = field.Min != null || field.Max != null
@@ -258,7 +266,7 @@ internal sealed class FormDialog : Window
         for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
         {
             DependencyObject child = VisualTreeHelper.GetChild(root, i);
-            if (child is TextBox or ComboBox or CheckBox) return (Control)child;
+            if (child is TextBox or PasswordBox or ComboBox or CheckBox) return (Control)child;
             if (FindFirstInput(child) is { } found) return found;
         }
 
