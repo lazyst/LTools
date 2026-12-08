@@ -89,6 +89,9 @@
 - `ltools.backupNow` 走同一份 `BackupService.Export`；数据根下 `backups/` 是它没指定目标时的默认导出目录
   （`LTools-backup-<时间戳>.ltbak`），**不进备份**、可整个删。
 - 永不进包：`cache/` `ai/` `api/` `logs/` `trash/` `browser/`（扩展副本 / Native Host manifest / 发现文件 / 临时产物，可随时重建）。
+  `api/` 里放的是带凭据的东西：`api.json`（本地接口令牌）、`web.json`（Web 应用开关 / 登录 / 应用令牌）、
+  `web-audit.jsonl`（Web 事件审计，1 MB 轮转）、`web-cert.pfx`（Web HTTPS 自签名证书）。这几个文件受
+  `ApiAcl` 收紧到「当前用户 + Administrators」，且**永远不进备份、不进动作导出**。
 - 导入按 `includes` 整体替换（不是只替换勾选项）；导出先写 `.part-*` 再替换，失败不留半个 zip。
 - 格式标识：完整备份 `.ltbak`（`ltools-backup`）；单动作 `.ltact`（`ltools-action`）=
   `manifest.json` + `action.json` + `files/` + 可选 `subactions/<key>/subaction.json + files/`。

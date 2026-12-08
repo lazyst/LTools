@@ -72,6 +72,7 @@ internal static class SelfTestRunner
         LinkSuite.Register(cases);
         RunSuite.Register(cases);
         ApiSuite.Register(cases);
+        WebSuite.Register(cases);
         ParallelSuite.Register(cases);
         JobSuite.Register(cases);
         TableSuite.Register(cases);
