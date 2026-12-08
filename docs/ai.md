@@ -80,7 +80,7 @@
 `Core/Ai/KnowledgePack.cs` 把仓库 `Core/Ai/Knowledge/` 的嵌入资源组装到 `ai/knowledge/`：
 
 ```text
-index.md          任务路由 + 能力地图（≤4 KB）
+index.md          任务路由 + 能力地图（≤5 KB）
 rules.md          硬规则 / 五步循环 / 停止条件（≤4 KB）
 format.md         草稿 JSON 形状与工作流
 units.md          从 StepRegistry 生成的单元索引

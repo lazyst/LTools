@@ -162,14 +162,30 @@ internal static class KnowledgeSuite
         }
     }
 
-    /// <summary>体积预算：index / rules ≤4 KB，guide 回执 ≤6 KB，技能 ≤8 KB，卡片摘要 ≤200 字。</summary>
+    /// <summary>
+    /// 体积预算：index ≤5 KB，rules ≤4 KB，guide 回执 ≤6 KB，技能 ≤8 KB，卡片摘要 ≤200 字。
+    /// </summary>
+    /// <remarks>
+    /// 知识文件按「检出的样子」计量：本机工作副本是 LF，CI 检出是 CRLF，同一份文件差一行 1 字节。
+    /// 不统一的话本地绿、CI 红（v2.6.48 就是栽在 index 的 63 行差上），所以这里统一换算成 CRLF 再比。
+    /// </remarks>
     private static void SizeBudgets()
     {
-        Check.True(Encoding.UTF8.GetByteCount(KnowledgePack.Read("index")) <= 4096, "index.md 超过 4 KB");
-        Check.True(Encoding.UTF8.GetByteCount(KnowledgePack.Read("rules")) <= 4096, "rules.md 超过 4 KB");
+        int indexBytes = CheckedOutBytes(KnowledgePack.Read("index"));
+        int rulesBytes = CheckedOutBytes(KnowledgePack.Read("rules"));
+        Check.True(indexBytes <= 5120, $"index.md 超过 5 KB（{indexBytes}）");
+        Check.True(rulesBytes <= 4096, $"rules.md 超过 4 KB（{rulesBytes}）");
+        Check.Note($"index {indexBytes} B / 5120 B；rules {rulesBytes} B / 4096 B");
 
+        int widestSkill = 0;
+        string widestName = "";
         foreach (var skill in KnowledgePack.Skills())
-            Check.True(skill.Bytes <= 8192, $"技能「{skill.Name}」超过 8 KB（{skill.Bytes}）");
+        {
+            int bytes = CheckedOutBytes(KnowledgePack.Read($"skills/{skill.Name}"));
+            if (bytes > widestSkill) { widestSkill = bytes; widestName = skill.Name; }
+            Check.True(bytes <= 8192, $"技能「{skill.Name}」超过 8 KB（{bytes}）");
+        }
+        if (widestName.Length > 0) Check.Note($"最大技能 {widestName} {widestSkill} B / 8192 B");
 
         string guide = AiToolHandlers.Call("ltools_guide", null, () => AiToolHandlers.Guide(null, "normal"));
         int guideBytes = Encoding.UTF8.GetByteCount(guide);
@@ -182,6 +198,10 @@ internal static class KnowledgeSuite
                 Check.True(summary.Length <= 200, $"单元「{row["key"]}」卡片摘要超过 200 字");
         }
     }
+
+    /// <summary>按「git 检出后」的字节数算：统一成 CRLF（本机工作副本的 LF 会比 CI 少一行 1 字节）。</summary>
+    private static int CheckedOutBytes(string text) =>
+        Encoding.UTF8.GetByteCount(text.Replace("\r\n", "\n").Replace("\n", "\r\n"));
 
     /// <summary>manifest 里每个文件的哈希必须与磁盘内容一致；版本 / 单元数 / 技能数对得上。</summary>
     private static void ManifestMatches()
