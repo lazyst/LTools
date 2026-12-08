@@ -18,6 +18,7 @@ public sealed class BrowserPickUnit : IStepUnit
         Inputs = new[]
         {
             BrowserInputs.Session(),
+            BrowserInputs.Tab(),
             BrowserInputs.Timeout(60000, "拾取超时毫秒"),
         },
         Outputs = new[]

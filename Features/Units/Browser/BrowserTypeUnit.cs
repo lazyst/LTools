@@ -18,6 +18,7 @@ public sealed class BrowserTypeUnit : IStepUnit
         Inputs = new[]
         {
             BrowserInputs.Session(),
+            BrowserInputs.Tab(),
             BrowserInputs.Locator(),
             new InputSpec("text", "要填的文字", ValueKind.text, InputEditor.text,
                 Description: "可以拼变量；留空 + 勾「先清空」= 清空输入框"),

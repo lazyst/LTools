@@ -18,6 +18,7 @@ public sealed class BrowserSelectUnit : IStepUnit
         Inputs = new[]
         {
             BrowserInputs.Session(),
+            BrowserInputs.Tab(),
             BrowserInputs.Locator(),
             new InputSpec("value", "选项", ValueKind.text, InputEditor.text, Required: true,
                 Description: "先按 value 精确匹配，再按显示文字精确 / 包含匹配"),

@@ -19,6 +19,7 @@ public sealed class BrowserScriptUnit : IStepUnit
         Inputs = new[]
         {
             BrowserInputs.Session(),
+            BrowserInputs.Tab(),
             new InputSpec("code", "JavaScript", ValueKind.text, InputEditor.code, Required: true, Raw: true,
                 Description: "最后一个表达式的结果会返回；可以用 Promise（等待解析）"),
             new InputSpec("world", "执行环境", ValueKind.text, InputEditor.enumList,
@@ -32,6 +33,7 @@ public sealed class BrowserScriptUnit : IStepUnit
             new InputSpec("awaitPromise", "等待 Promise", ValueKind.@bool, InputEditor.boolean,
                 Default: Value.FromBool(true),
                 Description: "脚本返回 Promise 时等它解析完再继续"),
+            BrowserInputs.Follow(),
             BrowserInputs.Timeout(15000, "执行超时毫秒"),
         },
         Outputs = new[]
@@ -63,6 +65,13 @@ public sealed class BrowserScriptUnit : IStepUnit
             ["world"] = world,
             ["awaitPromise"] = args.Bool("awaitPromise"),
         };
+        bool follow = args.Bool("follow");
+        if (follow && !BrowserUnitHelpers.SupportsFollowNewTab(bridge.Host.ExtensionVersion))
+        {
+            throw ActionErrors.Precondition(
+                "「跟随新标签页」需要浏览器扩展 1.6.3 或更新：设置 → 浏览器自动化 → 安装 / 修复扩展，再到扩展页点「重新加载」");
+        }
+        parameters["follow"] = follow;
 
         JsonNode? result = BrowserUnitHelpers.Call(
             bridge, "script.execute", parameters, timeout <= 0 ? 15000 : timeout, ctx.Token);

@@ -18,6 +18,7 @@ public sealed class BrowserGetAttributeUnit : IStepUnit
         Inputs = new[]
         {
             BrowserInputs.Session(),
+            BrowserInputs.Tab(),
             BrowserInputs.Locator(),
             new InputSpec("attribute", "属性名", ValueKind.text, InputEditor.text, Required: true,
                 Description: "如 href / value / data-id；勾「JS 属性」时读 el[属性名]"),
@@ -74,6 +75,7 @@ public sealed class BrowserGetValueUnit : IStepUnit
         Inputs = new[]
         {
             BrowserInputs.Session(),
+            BrowserInputs.Tab(),
             BrowserInputs.Locator(),
             BrowserInputs.Timeout(5000),
             BrowserInputs.Interval(),
@@ -114,6 +116,7 @@ public sealed class BrowserGetCountUnit : IStepUnit
         Inputs = new[]
         {
             BrowserInputs.Session(),
+            BrowserInputs.Tab(),
             BrowserInputs.Locator(),
             BrowserInputs.Timeout(5000),
         },
@@ -152,6 +155,7 @@ public sealed class BrowserGetHtmlUnit : IStepUnit
         Inputs = new[]
         {
             BrowserInputs.Session(),
+            BrowserInputs.Tab(),
             new InputSpec("locator", "网页元素", ValueKind.text,
                 Pickers: PickerKind.variable | PickerKind.browserElement | PickerKind.clear,
                 Description: "留空 = 整页 <html>；填了 = 这个元素",

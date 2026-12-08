@@ -18,6 +18,7 @@ public sealed class BrowserExtractListUnit : IStepUnit
         Inputs = new[]
         {
             BrowserInputs.Session(),
+            BrowserInputs.Tab(),
             new InputSpec("itemLocator", "每一项", ValueKind.text, Required: true,
                 Pickers: PickerKind.variable | PickerKind.browserElement | PickerKind.clear,
                 Description: "重复元素的选择器，如 css=.card / css=table tbody tr"),

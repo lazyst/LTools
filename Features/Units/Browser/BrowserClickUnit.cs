@@ -18,10 +18,12 @@ public sealed class BrowserClickUnit : IStepUnit
         Inputs = new[]
         {
             BrowserInputs.Session(),
+            BrowserInputs.Tab(),
             BrowserInputs.Locator(),
             BrowserInputs.Index(),
             BrowserInputs.Timeout(5000),
             BrowserInputs.Interval(),
+            BrowserInputs.Follow(),
         },
         Outputs = new[]
         {
@@ -42,7 +44,18 @@ public sealed class BrowserClickUnit : IStepUnit
         int interval = Math.Clamp((int)Math.Round(args.Number("intervalMs")), 50, 5_000);
 
         BrowserBridge bridge = BrowserUnitHelpers.Bridge(ctx, args, timeout);
-        var parameters = new JsonObject { ["locator"] = locator.ToString() };
+        bool follow = args.Bool("follow");
+        if (follow && !BrowserUnitHelpers.SupportsFollowNewTab(bridge.Host.ExtensionVersion))
+        {
+            throw ActionErrors.Precondition(
+                "「跟随新标签页」需要浏览器扩展 1.6.3 或更新：设置 → 浏览器自动化 → 安装 / 修复扩展，再到扩展页点「重新加载」");
+        }
+
+        var parameters = new JsonObject
+        {
+            ["locator"] = locator.ToString(),
+            ["follow"] = follow,
+        };
 
         JsonNode? result = BrowserUnitHelpers.CallWithWait(
             bridge, "element.click", parameters, timeout, interval, ctx, locator,

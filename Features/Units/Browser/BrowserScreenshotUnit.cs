@@ -24,6 +24,7 @@ public sealed class BrowserScreenshotUnit : IStepUnit
         Inputs = new[]
         {
             BrowserInputs.Session(),
+            BrowserInputs.Tab(),
             new InputSpec("target", "截什么", ValueKind.text, InputEditor.enumList,
                 Default: Value.FromText("visible"), Options: Targets,
                 Labels: new Dictionary<string, string>

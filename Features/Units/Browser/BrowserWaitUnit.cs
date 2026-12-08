@@ -24,6 +24,7 @@ public sealed class BrowserWaitUnit : IStepUnit
         Inputs = new[]
         {
             BrowserInputs.Session(),
+            BrowserInputs.Tab(),
             new InputSpec("condition", "等什么", ValueKind.text, InputEditor.enumList,
                 Default: Value.FromText("exists"), Options: Conditions,
                 Labels: new Dictionary<string, string>

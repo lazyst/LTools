@@ -52,6 +52,14 @@ internal static class BrowserUnitHelpers
         Version.TryParse((extensionVersion ?? "").Trim(), out Version? version) &&
         version >= new Version(1, 6, 2);
 
+    /// <summary>
+    /// 「跟随新标签页」要求扩展 ≥ 1.6.3：只有它收养页面开的新标签并把活动标签还给你。
+    /// 旧扩展勾了也跟不过去，还会让弹窗抢走你的标签，所以直接报错。
+    /// </summary>
+    public static bool SupportsFollowNewTab(string? extensionVersion) =>
+        Version.TryParse((extensionVersion ?? "").Trim(), out Version? version) &&
+        version >= new Version(1, 6, 3);
+
     public static BrowserBridge Bridge(StepArgs args, int timeoutMs)
     {
         if (!AppState.Browser.Enabled)
@@ -79,6 +87,8 @@ internal static class BrowserUnitHelpers
     {
         BrowserBridge bridge = Bridge(args, timeoutMs);
         bridge.RunScope = RootRunScope(ctx);
+        // 显式 tab（单元声明了 tab 参数才有）：留空 = 扩展按「本次运行记住的标签 → 活动标签」解析。
+        bridge.Tab = args.Has("tab") ? args.Text("tab").Trim() : "";
         return bridge;
     }
 

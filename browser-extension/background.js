@@ -3,7 +3,7 @@
 // 协议：{ id, method, params } -> { id, ok, result } / { id, ok:false, error:{code,message} }
 
 const NATIVE_HOST = "com.lazyst.ltools.browser";
-const VERSION = "1.6.2";
+const VERSION = "1.6.3";
 
 let port = null;
 let reconnectTimer = null;
@@ -50,6 +50,162 @@ async function rememberedTab(scope) {
     return null;
   }
 }
+
+// —— 页面自己开的新标签（target=_blank / window.open）——
+// 默认：把活动标签还给你（弹窗压回后台），窗口也不抬。只有开它的那一步勾了「跟随新标签页」，
+// 才把它记成本次运行的当前标签；如果你正看着被点的那个页面，跟随还会让新标签接上，
+// 让你一直看到过程（动作在后台标签上跑时，新标签也留在后台）。
+// 用 webNavigation.onCreatedNavigationTarget（不用 openerTabId：那个指窗口的活动标签，不是点链接的那个）。
+const activeTabs = new Map(); // windowId -> { current, previous }
+const focusedWindow = { current: undefined, at: 0 };
+const adoptedPopups = new Map(); // tabId -> { previous, until }：刚收养的弹窗再被激活就还原
+let pendingPopup = null; // { sourceTabId, scope, follow, at, done, claimed, settle }
+const PopupWindowMs = 2500;
+// 自己开新标签的命令：别的命令执行前要等它们的「跟随」落地，这几类不给自己等。
+const PopupSourceMethods = new Set(["element.click", "element.press", "script.execute"]);
+
+try {
+  chrome.tabs.onActivated.addListener(({ tabId, windowId }) => {
+    const entry = activeTabs.get(windowId);
+    if (entry && entry.current === tabId) return;
+    activeTabs.set(windowId, { current: tabId, previous: entry ? entry.current : undefined });
+    // Chrome 的激活可能晚于 onCreatedNavigationTarget：收养过的弹窗抢到活动标签就再还回去。
+    const adopted = adoptedPopups.get(tabId);
+    if (adopted && Date.now() < adopted.until && adopted.previous !== tabId) {
+      adoptedPopups.delete(tabId);
+      void chrome.tabs.update(adopted.previous, { active: true }).catch(() => {});
+    } else if (adopted) {
+      adoptedPopups.delete(tabId);
+    }
+  });
+  chrome.windows.onRemoved.addListener((windowId) => activeTabs.delete(windowId));
+  chrome.windows.onFocusChanged.addListener((windowId) => {
+    if (windowId === chrome.windows.WINDOW_ID_NONE) return;
+    focusedWindow.current = windowId;
+    focusedWindow.at = Date.now();
+  });
+  void chrome.tabs.query({ active: true }).then((tabs) => {
+    for (const tab of tabs) {
+      if (tab.id !== undefined && !activeTabs.has(tab.windowId))
+        activeTabs.set(tab.windowId, { current: tab.id });
+    }
+  }).catch(() => {});
+} catch { /* 老浏览器没有这些事件：收养逻辑自然失效 */ }
+
+function markPopupSource(tabId, params) {
+  if (pendingPopup) pendingPopup.settle();
+  let release = () => {};
+  const done = new Promise((resolve) => { release = resolve; });
+  const pending = {
+    sourceTabId: tabId,
+    scope: String((params && params.runScope) || ""),
+    follow: params && params.follow === true,
+    at: Date.now(),
+    done,
+    claimed: false,
+    settle: () => {
+      if (pendingPopup === pending) pendingPopup = null;
+      release();
+    },
+  };
+  pendingPopup = pending;
+  // 没人认领（广告脚本延迟开页 / 根本不弹）时也要放行后面的命令。
+  setTimeout(() => {
+    if (pendingPopup === pending) pending.settle();
+  }, PopupWindowMs);
+  return pending;
+}
+
+/** 勾了「跟随」的那一步开出的新标签：后面的命令等它落地再解析目标标签。 */
+async function awaitPendingFollow(params) {
+  const pending = pendingPopup;
+  if (!pending || !pending.follow) return;
+  if (pending.scope !== String((params && params.runScope) || "")) return;
+  if (Date.now() - pending.at > PopupWindowMs) return;
+  await pending.done;
+}
+
+/** 把弹窗抢走的这个窗口的活动标签还给你。 */
+async function restoreUserTab(tab) {
+  const entry = activeTabs.get(tab.windowId);
+  const previous = entry ? (entry.current === tab.id ? entry.previous : entry.current) : undefined;
+  if (previous === undefined || previous === tab.id) return;
+  // 激活可能晚于本事件，所以再记一笔：onActivated 里见到它就再还一次。
+  adoptedPopups.set(tab.id, { previous, until: Date.now() + 3000 });
+  await chrome.tabs.update(previous, { active: true }).catch(() => {});
+  setTimeout(async () => {
+    const adopted = adoptedPopups.get(tab.id);
+    if (!adopted) return;
+    if (Date.now() >= adopted.until) {
+      adoptedPopups.delete(tab.id);
+      return;
+    }
+    const now = await chrome.tabs.get(tab.id).catch(() => null);
+    if (now && now.active) {
+      adoptedPopups.delete(tab.id);
+      await chrome.tabs.update(adopted.previous, { active: true }).catch(() => {});
+    }
+  }, 150);
+}
+
+/** popup 窗口被顶到前台时压回去：我们的动作永远不抢你正在用的程序。 */
+async function pushBackPopupWindow(tab) {
+  try {
+    const win = await chrome.windows.get(tab.windowId);
+    if (win && win.type !== "normal" && win.focused && Date.now() - focusedWindow.at < 2000) {
+      await chrome.windows.update(tab.windowId, { focused: false });
+    }
+  } catch { /* 窗口已关 */ }
+}
+
+async function adoptPopup(tabId, sourceTabId) {
+  const pending = pendingPopup;
+  if (!pending || pending.sourceTabId !== sourceTabId) return;
+  if (Date.now() - pending.at > PopupWindowMs) {
+    pending.settle();
+    return;
+  }
+
+  // 一次点击连开几个标签时，第一个跟着走；后面的只还焦点，不改当前标签。
+  if (pending.claimed) {
+    const extra = await chrome.tabs.get(tabId).catch(() => null);
+    if (extra) {
+      await restoreUserTab(extra);
+      await pushBackPopupWindow(extra);
+    }
+    return;
+  }
+  // 认领但先别清空：后面的命令要靠它等「跟随」落地（settle 时才清）。
+  pending.claimed = true;
+
+  try {
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    if (!tab) return;
+
+    // 「你在看被点的这个页面」——只有这时跟随才把新标签接上，让你一直看到过程；
+    // 动作在后台标签上跑时，新标签也留在后台。两种情况都不抬窗口。
+    const entry = activeTabs.get(tab.windowId);
+    const userTab = entry ? (entry.current === tab.id ? entry.previous : entry.current) : undefined;
+    if (pending.follow && userTab === sourceTabId) {
+      await chrome.tabs.update(tab.id, { active: true }).catch(() => {});
+    } else {
+      await restoreUserTab(tab);
+    }
+    await pushBackPopupWindow(tab);
+
+    // 勾了「跟随」才把新标签记成当前标签（先记住再放行后续命令）。
+    if (pending.follow) await rememberTab(pending.scope, tabId);
+  } finally {
+    pending.settle();
+  }
+}
+
+try {
+  chrome.webNavigation.onCreatedNavigationTarget.addListener(({ sourceTabId, tabId }) => {
+    void adoptPopup(tabId, sourceTabId).catch(() => {});
+  });
+} catch { /* Firefox 老版本 / 权限没给：不收养，行为同旧版 */ }
+
 
 // 最近完成的网络响应（webRequest 只做观察，不改请求）。waitResponse 从这里按序号等。
 const recentResponses = [];
@@ -559,6 +715,7 @@ async function emulateForeground(tab) {
 // auto 模式只在「还没发出任何事件」前回退，避免失败重试把点击 / 按键做两遍。
 async function elementClickReal(params) {
   const tab = await resolveTab(params);
+  markPopupSource(tab.id, params);
   const mode = inputModeOf(params);
   if (mode === "synthetic") return sendToContent(tab.id, "element.click", params);
 
@@ -620,6 +777,7 @@ async function elementHoverReal(params) {
 
 async function elementPressReal(params) {
   const tab = await resolveTab(params);
+  markPopupSource(tab.id, params);
   const mode = inputModeOf(params);
   if (mode === "synthetic") return sendToContent(tab.id, "element.press", params);
 
@@ -759,6 +917,8 @@ async function dispatch(method, params) {
 
   let tabId = params.tab;
   if (tabId === undefined || tabId === null || tabId === "") {
+    // 第一步勾了「跟随新标签页」：等扩展把新标签记成当前标签再解析，别抢在收养之前。
+    if (!PopupSourceMethods.has(method)) await awaitPendingFollow(params);
     // 导航只检查目标地址：当前页可能不在白名单，但允许把它导航到白名单内的站点。
     const tab = await resolveTab(params, method !== "page.navigate");
     tabId = tab.id;
@@ -1475,6 +1635,7 @@ async function networkWait(params) {
 async function scriptExecute(params) {
   const code = (params.code || "").trim();
   const tab = await resolveTab(params);
+  markPopupSource(tab.id, params);
 
   const world = (params.world || "MAIN").toUpperCase() === "ISOLATED" ? "ISOLATED" : "MAIN";
   const awaitPromise = params.awaitPromise !== false;

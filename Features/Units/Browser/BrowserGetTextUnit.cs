@@ -18,6 +18,7 @@ public sealed class BrowserGetTextUnit : IStepUnit
         Inputs = new[]
         {
             BrowserInputs.Session(),
+            BrowserInputs.Tab(),
             BrowserInputs.Locator(),
             BrowserInputs.Index(),
             BrowserInputs.Timeout(5000),

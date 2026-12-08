@@ -18,6 +18,7 @@ public sealed class BrowserFocusUnit : IStepUnit
         Inputs = new[]
         {
             BrowserInputs.Session(),
+            BrowserInputs.Tab(),
             BrowserInputs.Locator(),
             BrowserInputs.Timeout(5000),
             BrowserInputs.Interval(),

@@ -49,6 +49,9 @@ internal sealed class BrowserBridge : IDisposable
     /// </summary>
     public string RunScope { get; set; } = "";
 
+    /// <summary>显式目标标签页（单元参数 <c>tab</c>）；空 = 让扩展按运行记住的标签 / 活动标签解析。</summary>
+    public string Tab { get; set; } = "";
+
     public bool IsAlive
     {
         get
@@ -103,6 +106,9 @@ internal sealed class BrowserBridge : IDisposable
             parameters["allowedHosts"] = AppState.Browser.AllowedHosts;
             parameters["inputMode"] = AppState.Browser.InputMode;
             parameters["runScope"] = RunScope;
+            // 单元声明的 tab 是默认值；显式传了 tab 的调用（直连 / 冒烟）不被盖掉。
+            if (Tab.Length > 0 && !parameters.ContainsKey("tab"))
+                parameters["tab"] = int.TryParse(Tab, out int tabId) ? tabId : Tab;
         }
 
         int waitMs = timeoutMs <= 0 ? 600_000 : Math.Clamp(timeoutMs, 1, 600_000);

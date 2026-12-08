@@ -1,10 +1,11 @@
 {
   "manifest_version": 3,
   "name": "LTools 浏览器控制",
-  "version": "1.6.2",
+  "version": "1.6.3",
   "description": "LTools 的浏览器自动化桥接扩展：标签页、网页元素、脚本、Cookie、下载。",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAywR75qSMJD4rjgSMycmD6A744o4GO3YQyI0MeCJbteGX+66lu+J3QOTdYxi7EuQu53Ww+2dGe5EafKm+k3yrY0QSqp/NFU/fY5E2KPXCKk/QToTpdRKtxCdE/D6nP5E16YsrVDgjO0Qm6914IAvJACEAOGqDse8i4MdBytz76VEODwNSe+p38hXtk1DPOElaO2EoohPfpPfP0Cf6LweuAkQ6ejxQYdKugW0407Zu+K/zveWgtWyA5eHrTIg/i+57wmZxGk6tvDv+xoeNBHOJlZj0POhSzGKIVUNqe6ayG2DftiUymhs2DfajtIMBFlYfI1RVIDpbmzkQ1sY4iwOZuQIDAQAB",
   "permissions": [
+    "webNavigation",
     "tabs",
     "scripting",
     "debugger",

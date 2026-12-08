@@ -18,6 +18,7 @@ public sealed class BrowserCheckUnit : IStepUnit
         Inputs = new[]
         {
             BrowserInputs.Session(),
+            BrowserInputs.Tab(),
             BrowserInputs.Locator(),
             new InputSpec("checked", "勾上", ValueKind.@bool, InputEditor.boolean,
                 Default: Value.FromBool(true),

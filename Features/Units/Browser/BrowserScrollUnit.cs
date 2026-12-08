@@ -19,6 +19,7 @@ public sealed class BrowserScrollUnit : IStepUnit
         Inputs = new[]
         {
             BrowserInputs.Session(),
+            BrowserInputs.Tab(),
             new InputSpec("locator", "网页元素", ValueKind.text,
                 Pickers: PickerKind.variable | PickerKind.browserElement | PickerKind.clear,
                 Description: "留空 = 滚动整个页面；填了 = 把这个元素滚进视口",

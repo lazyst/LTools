@@ -32,6 +32,7 @@ internal static class Program
           onclick="document.getElementById('out').textContent='clicked'">保存</button>
   <div id="hoverbox"></div>
   <div id="out">idle</div>
+  <a id="blank" href="/blank.html" target="_blank">新标签</a>
   <div id="hover">none</div>
   <div id="keys">none</div>
   <div id="clickTrusted">?</div>
@@ -74,6 +75,14 @@ internal static class Program
 <html lang="zh-CN">
 <head><meta charset="utf-8"><title>LTools 第二页</title></head>
 <body><div id="out">other</div></body>
+</html>
+""";
+
+    private const string BlankHtml = """
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>LTools 新标签页</title></head>
+<body><div id="out">opened</div></body>
 </html>
 """;
 
@@ -746,7 +755,139 @@ internal static class Program
         Check(closed?["closed"]?.GetValue<bool>() == true, "直连 tabs close 关掉标签页");
 
         BackgroundFlow(url, Path.Combine(Path.GetDirectoryName(uploadFile)!, "background-shot.png"));
+        PopupFlow(url);
     }
+
+    /// <summary>
+    /// 页面自己开的新标签：默认不跟随（弹窗压回后台、你的标签不动、后续步骤留在原标签）；
+    /// 勾「跟随新标签页」才跟到新页面——正看着被点的页面时新标签接上，后台标签上不抢视图；
+    /// 显式 tab 不受当前标签影响。
+    /// </summary>
+    private static void PopupFlow(string url)
+    {
+        BrowserBridge bridge = BrowserSessions.Require(null, 5000);
+        // 直连调用：别继承上一个单元留下的 tab / runScope。
+        bridge.Tab = "";
+        bridge.RunScope = "";
+        HashSet<int> known = TabIds(bridge).ToHashSet();
+
+        // 第一次：默认不跟随。点击和后面的读取放在同一次运行里，才是真实动作的样子。
+        var flow = new ActionProgram { Name = "browser-smoke-popup" };
+        Step openA = Add(flow, "browser.open");
+        openA.In["url"] = StepArg.FromText(url);
+        openA.In["newTab"] = StepArg.FromBool(true);
+        openA.In["active"] = StepArg.FromText("foreground");
+        openA.Out["tab"] = "popupTabA";
+
+        Step openB = Add(flow, "browser.open");
+        openB.In["url"] = StepArg.FromText(url);
+        openB.In["newTab"] = StepArg.FromBool(true);
+        openB.In["active"] = StepArg.FromText("background");
+        openB.Out["tab"] = "popupTabB";
+
+        Step clickNoFollow = Add(flow, "browser.click");
+        clickNoFollow.In["locator"] = StepArg.FromText("#blank");
+        clickNoFollow.In["timeoutMs"] = StepArg.FromNumber(5000);
+
+        Step readNoFollow = Add(flow, "browser.getText");
+        readNoFollow.In["locator"] = StepArg.FromText("#out");
+        readNoFollow.Out["text"] = "popupTextNoFollow";
+
+        ActionRunResult opened = RunAction(flow);
+        Check(opened.Ok, "打开两个标签并点出弹窗：" + opened.Error);
+        if (!opened.Ok) return;
+
+        int tabA = (int)Num(opened.Variables, "popupTabA");
+        int tabB = (int)Num(opened.Variables, "popupTabB");
+        Thread.Sleep(800);
+
+        List<int> after = TabIds(bridge);
+        // 这一节自己开的 A / B 也是「新的」，排掉它们剩下的才是页面弹出来的标签。
+        List<int> popups = after.Where(id => !known.Contains(id) && id != tabA && id != tabB).ToList();
+        Check(popups.Count == 1, "点击打开了一个新标签页（实际 " + popups.Count + "）");
+        Check(TabActive(bridge, tabA), "默认不跟随：用户的活动标签没被弹窗抢走");
+        Check(popups.Count == 1 && !TabActive(bridge, popups[0]), "弹窗被压回后台");
+        Check(Text(opened.Variables, "popupTextNoFollow") == "idle",
+            "默认不跟随：后续步骤还在原标签（实际「" + Text(opened.Variables, "popupTextNoFollow") + "」）");
+
+        // 第二次：正看着被点的 A + 跟随 = 新标签接上，用户能一直看到过程。
+        var followFlow = new ActionProgram { Name = "browser-smoke-popup-follow" };
+        Step clickFollow = Add(followFlow, "browser.click");
+        clickFollow.In["tab"] = StepArg.FromText(tabA.ToString());
+        clickFollow.In["locator"] = StepArg.FromText("#blank");
+        clickFollow.In["timeoutMs"] = StepArg.FromNumber(5000);
+        clickFollow.In["follow"] = StepArg.FromBool(true);
+
+        Step readFollow = Add(followFlow, "browser.getText");
+        readFollow.In["locator"] = StepArg.FromText("#out");
+        readFollow.Out["text"] = "popupTextFollow";
+
+        Step readExplicit = Add(followFlow, "browser.getText");
+        readExplicit.In["locator"] = StepArg.FromText("#out");
+        readExplicit.In["tab"] = StepArg.FromText(tabA.ToString());
+        readExplicit.Out["text"] = "popupTextExplicit";
+
+        ActionRunResult followed = RunAction(followFlow);
+        Check(followed.Ok, "看着的页面跟随：流程成功：" + followed.Error);
+        Thread.Sleep(800);
+        List<int> followNew = TabIds(bridge).Where(id => !after.Contains(id)).ToList();
+        Check(followNew.Count == 1, "看着的页面跟随：打开了一个新标签页（实际 " + followNew.Count + "）");
+        Check(followNew.Count == 1 && TabActive(bridge, followNew[0]), "看着的页面跟随：新标签接上了");
+        Check(Text(followed.Variables, "popupTextFollow") == "opened",
+            "看着的页面跟随：后续步骤落在新页面（实际「" + Text(followed.Variables, "popupTextFollow") + "」）");
+        Check(Text(followed.Variables, "popupTextExplicit") == "idle",
+            "显式 tab 不受当前标签影响（实际「" + Text(followed.Variables, "popupTextExplicit") + "」）");
+
+        // 第三次：A 在后台（当前活动的是上一轮的新标签）+ 跟随 = 新标签留在后台，但后续步骤跟过去。
+        List<int> beforeBackground = TabIds(bridge);
+        var backgroundFollow = new ActionProgram { Name = "browser-smoke-popup-background-follow" };
+        Step clickBackground = Add(backgroundFollow, "browser.click");
+        clickBackground.In["tab"] = StepArg.FromText(tabA.ToString());
+        clickBackground.In["locator"] = StepArg.FromText("#blank");
+        clickBackground.In["timeoutMs"] = StepArg.FromNumber(5000);
+        clickBackground.In["follow"] = StepArg.FromBool(true);
+
+        Step readBackground = Add(backgroundFollow, "browser.getText");
+        readBackground.In["locator"] = StepArg.FromText("#out");
+        readBackground.Out["text"] = "popupTextBackground";
+
+        ActionRunResult backgroundFollowed = RunAction(backgroundFollow);
+        Check(backgroundFollowed.Ok, "后台标签上的跟随：流程成功：" + backgroundFollowed.Error);
+        Thread.Sleep(800);
+        List<int> backgroundNew = TabIds(bridge).Where(id => !beforeBackground.Contains(id)).ToList();
+        Check(backgroundNew.Count == 1, "后台标签上的跟随：打开了一个新标签页（实际 " + backgroundNew.Count + "）");
+        Check(backgroundNew.Count == 1 && !TabActive(bridge, backgroundNew[0]),
+            "后台标签上的跟随：新标签留在后台");
+        Check(followNew.Count == 1 && TabActive(bridge, followNew[0]),
+            "后台标签上的跟随：用户的活动标签不动");
+        Check(Text(backgroundFollowed.Variables, "popupTextBackground") == "opened",
+            "后台标签上的跟随：后续步骤也跟到新页面（实际「" + Text(backgroundFollowed.Variables, "popupTextBackground") + "」）");
+
+        // 收尾：关掉这一节开出来的标签。
+        foreach (int id in TabIds(bridge))
+        {
+            if (id == tabA || id == tabB ||
+                (!known.Contains(id) && TabTitle(bridge, id).Contains("新标签页", StringComparison.Ordinal)))
+            {
+                BrowserNavigation.Tabs(null, "close", id, 15000);
+            }
+        }
+    }
+
+    private static List<int> TabIds(BrowserBridge bridge) =>
+        bridge.Call("tabs.list", new JsonObject(), 5000, CancellationToken.None)
+            ?["tabs"]?.AsArray()
+            .Select(tab => tab?["id"]?.GetValue<int>() ?? 0)
+            .Where(id => id > 0)
+            .ToList() ?? new List<int>();
+
+    private static bool TabActive(BrowserBridge bridge, int tabId) =>
+        bridge.Call("tabs.info", new JsonObject { ["tab"] = tabId }, 5000, CancellationToken.None)
+            ?["tab"]?["active"]?.GetValue<bool>() == true;
+
+    private static string TabTitle(BrowserBridge bridge, int tabId) =>
+        bridge.Call("tabs.info", new JsonObject { ["tab"] = tabId }, 5000, CancellationToken.None)
+            ?["tab"]?["title"]?.GetValue<string>() ?? "";
 
     /// <summary>
     /// 后台标签：目标标签不在前台时，点击 / 输入 / 悬停 / 截图都不抢焦点。
@@ -969,7 +1110,9 @@ internal static class Program
                             {
                                 string page = path.Contains("other.html", StringComparison.OrdinalIgnoreCase)
                                     ? OtherHtml
-                                    : TestHtml;
+                                    : path.Contains("blank.html", StringComparison.OrdinalIgnoreCase)
+                                        ? BlankHtml
+                                        : TestHtml;
                                 body = Encoding.UTF8.GetBytes(page);
                                 contentType = "text/html; charset=utf-8";
                             }

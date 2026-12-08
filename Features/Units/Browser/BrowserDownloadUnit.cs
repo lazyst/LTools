@@ -18,6 +18,7 @@ public sealed class BrowserDownloadUnit : IStepUnit
         Inputs = new[]
         {
             BrowserInputs.Session(),
+            BrowserInputs.Tab(),
             BrowserInputs.Locator(),
             BrowserInputs.Index(),
             BrowserInputs.Timeout(30000, "下载超时毫秒"),

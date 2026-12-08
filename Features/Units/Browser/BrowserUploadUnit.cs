@@ -27,6 +27,7 @@ public sealed class BrowserUploadUnit : IStepUnit
         Inputs = new[]
         {
             BrowserInputs.Session(),
+            BrowserInputs.Tab(),
             BrowserInputs.Locator(),
             new InputSpec("paths", "文件路径", ValueKind.text, InputEditor.multiline, Required: true,
                 Description: "一行一个；可以写绝对路径或相对当前工作目录的路径"),

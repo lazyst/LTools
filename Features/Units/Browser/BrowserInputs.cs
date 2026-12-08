@@ -31,6 +31,18 @@ internal static class BrowserInputs
         Description: "browser.open 返回的 tab；留空 = 最近打开 / 切换的标签，都没有才用窗口的活动标签",
         SpecialValues: SpecialValueList.Of(("最近打开的标签", "", null)));
 
+    /// <summary>
+    /// 「跟随新标签页」：点击 / 按键 / 脚本会开新标签页时，后续步骤跟不跟过去。
+    /// 默认不跟：新标签页压在后台，你的页面和当前标签都不动。
+    /// 跟随时，如果你正看着被点的页面，新标签会接上；动作在后台标签上跑时仍留在后台。
+    /// </summary>
+    public static InputSpec Follow() => new(
+        "follow", "跟随新标签页", ValueKind.@bool, InputEditor.boolean,
+        Default: Value.FromBool(false),
+        Description: "这一步打开新标签页（target=_blank / window.open）时，后续步骤跟到新页面；"
+                     + "你正看着被点的页面时，新标签会切到眼前，后台标签上的操作不会抢视图。"
+                     + "不勾 = 留在当前标签，新标签页压回后台、你的页面不动");
+
     public static InputSpec Timeout(int defaultMs, string label = "最多等待毫秒") => new(
         "timeoutMs", label, ValueKind.number, InputEditor.number,
         Default: Value.FromNumber(defaultMs),

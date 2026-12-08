@@ -26,6 +26,7 @@ internal static class BrowserSuite
         cases.Add(new SelfTestCase("browser", "站点白名单归一化", AllowedHostsNormalize));
         cases.Add(new SelfTestCase("browser", "输入方式归一化", InputModeNormalize));
         cases.Add(new SelfTestCase("browser", "「打开网页」前台 / 后台三态", OpenMode));
+        cases.Add(new SelfTestCase("browser", "显式标签页与跟随新标签页", ExplicitTabAndFollow));
         cases.Add(new SelfTestCase("browser", "安装器复制扩展与 manifest", InstallerCopy));
         cases.Add(new SelfTestCase("browser", "扩展版本三处一致", ExtensionVersionsMatch));
         cases.Add(new SelfTestCase("browser", "假 Host：请求 / 超时 / 断线", FakeHost));
@@ -239,6 +240,35 @@ internal static class BrowserSuite
         Check.False(BrowserUnitHelpers.SupportsBackgroundOpen("1.6.1"), "1.6.1 不支持（它不记当前标签）");
         Check.False(BrowserUnitHelpers.SupportsBackgroundOpen(""), "版本未知按不支持");
         Check.False(BrowserUnitHelpers.SupportsBackgroundOpen("abc"), "解析不了按不支持");
+    }
+
+    /// <summary>显式 tab 覆盖到哪些单元；「跟随新标签页」的默认值与版本闸。</summary>
+    private static void ExplicitTabAndFollow()
+    {
+        foreach (string key in new[]
+                 {
+                     "browser.click", "browser.press", "browser.script", "browser.type",
+                     "browser.getText", "browser.screenshot", "browser.upload", "browser.download",
+                     "browser.extractList", "browser.fillForm", "browser.pick", "browser.wait",
+                     "browser.getHtml", "browser.getCount", "browser.select", "browser.check",
+                 })
+        {
+            InputSpec? tab = StepRegistry.Default.Get(key)!.Spec.Inputs
+                .FirstOrDefault(input => input.Key == "tab");
+            Check.True(tab != null, key + " 能显式指定标签页");
+        }
+
+        foreach (string key in new[] { "browser.click", "browser.press", "browser.script" })
+        {
+            InputSpec? follow = StepRegistry.Default.Get(key)!.Spec.Inputs
+                .FirstOrDefault(input => input.Key == "follow");
+            Check.True(follow != null, key + " 有「跟随新标签页」");
+            Check.True(follow!.Default?.AsBool() == false, key + " 默认不跟随");
+        }
+
+        Check.True(BrowserUnitHelpers.SupportsFollowNewTab("1.6.3"), "扩展 1.6.3 起支持跟随");
+        Check.False(BrowserUnitHelpers.SupportsFollowNewTab("1.6.2"), "1.6.2 不支持跟随（会抢走标签）");
+        Check.False(BrowserUnitHelpers.SupportsFollowNewTab(""), "版本未知按不支持");
     }
 
     private static void InstallerCopy()

@@ -15,6 +15,7 @@
 ## 权限说明
 
 - `tabs` / `scripting`：打开、切换、关闭标签页，在页面里定位和操作元素。
+- `webNavigation`：认出「我们的点击打开的新标签页」，把活动标签还给你、按需跟随。
 - `nativeMessaging`：连接 LTools 的本地桥。
 - `cookies` / `downloads`：读写 Cookie、下载文件（进阶能力）。
 - `<all_urls>`：在你授权的网页上执行自动化。扩展不会上传页面内容。

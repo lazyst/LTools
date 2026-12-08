@@ -149,9 +149,9 @@ agent 看页面 / 找定位器不要再建临时动作，直接用这三个工�
 | `browser.status` | 浏览器状态 | — | `browsers` / `count` |
 | `browser.attach` | 连接浏览器 | `browser` / `profile` / `timeoutMs` | `session` / `browser` / `version` / `extension` |
 | `browser.open` | 打开网页 | `url` / `newTab` / `active` / `waitLoad` / `timeoutMs` | `tab` / `url` / `title` / `session` |
-| `browser.click` | 点击网页元素 | `locator` / `index` / `timeoutMs` / `intervalMs` | `found` / `count` / `x` / `y` / `tag` / `text` |
+| `browser.click` | 点击网页元素 | `locator` / `index` / `timeoutMs` / `intervalMs` / `follow` | `found` / `count` / `x` / `y` / `tag` / `text` |
 | `browser.getText` | 读取网页文本 | `locator` / `index` / `timeoutMs` / `intervalMs` | `text` / `values` / `count` |
-| `browser.script` | 执行网页脚本 | `code` / `world` / `awaitPromise` / `timeoutMs` | `result` / `json` |
+| `browser.script` | 执行网页脚本 | `code` / `world` / `awaitPromise` / `timeoutMs` / `follow` | `result` / `json` |
 | `browser.closeTab` | 关闭标签页 | `tab` / `timeoutMs` | `closed` / `tab` |
 | `browser.close` | 断开浏览器 | `session` | `closed` |
 
@@ -160,7 +160,7 @@ agent 看页面 / 找定位器不要再建临时动作，直接用这三个工�
 | key | 名称 | 输入 | 输出 |
 | --- | --- | --- | --- |
 | `browser.type` | 填写网页输入框 | `locator` / `text` / `clearFirst` / `timeoutMs` / `intervalMs` | `value` / `tag` / `count` |
-| `browser.press` | 网页按键 | `key` / `locator`（可空） / `timeoutMs` | `key` / `tag` / `defaultPrevented` |
+| `browser.press` | 网页按键 | `key` / `locator`（可空） / `timeoutMs` / `follow` | `key` / `tag` / `defaultPrevented` |
 | `browser.hover` | 悬停网页元素 | `locator` / `timeoutMs` | `found` / `count` / `tag` / `text` / `x` / `y` |
 | `browser.select` | 选择下拉选项 | `locator` / `value` / `timeoutMs` | `value` / `text` / `index` / `count` |
 | `browser.check` | 勾选网页控件 | `locator` / `checked` / `timeoutMs` | `checked` / `tag` / `text` / `count` |
@@ -180,6 +180,12 @@ agent 看页面 / 找定位器不要再建临时动作，直接用这三个工�
 - 「打开网页」的「前台 / 后台」：后台 = `tabs.create({active:false})`，不切换你正在看的标签、不把窗口抬到前台；
   留空 / 跟随设置 = 用设置里的「打开网页默认后台」。`browser.newWindow` 仍然是前台窗口——名字就是「新建窗口」。
   后台打开要求扩展 ≥ 1.6.2（旧扩展不按运行记当前标签，会直接报 `precondition`，免得后续步骤打到你的页面上）。
+- 除 `browser.status` / `attach` / `open` / `newWindow` / `listTabs` / `close` 和三个 Cookie 单元外，
+  每个浏览器单元都能选填 `tab`（`browser.listTabs` 里看 id）；留空才走「本次运行记住的标签 → 活动标签」。
+- 点击 / 按键 / 脚本打开的新标签页（`target=_blank` / `window.open`）：默认把上一个活动标签还回去——
+  弹窗不抢你正在看的页面，窗口也不抬，后续步骤留在原标签。勾了「跟随新标签页」（`follow`）才跟到新页面：
+  如果你正看着被点的那个页面，新标签会接上，让你一直看到过程；动作在后台标签上跑时，新标签也留在后台。
+  `follow` 也能由变量决定（运行时取到 true / false）。跟随要求扩展 ≥ 1.6.3，旧扩展会直接报 `precondition`。
 - 留空 `tab` = **这一次运行**里最近由「打开网页」/「切换标签页」选中的标签（扩展记在 `storage.session`，
   service worker 被回收也不丢；浏览器重启才清；按根运行 id 分组，子动作和父动作共用一份）。
   这一次运行里没记过，才用窗口的活动标签；上一次运行留下的标签不会被顺走。所以后台标签不需要每一步都填 tab。
@@ -321,7 +327,9 @@ agent 看页面 / 找定位器不要再建临时动作，直接用这三个工�
   Esc 取消 / 右键预选）/ 只读工具（地址 / 标题 / 属性 / 尺寸 / 页面大纲 / 字段提取）/ 直连导航与标签页 / 关标签 / 断开，
   并验真实输入的 `isTrusted`、CSS `:hover`、整页高度、`synthetic` 回退，以及找不到元素时失败性质是 `timeout`。
   另有「后台标签」一节：前台 A + 后台 B 对照，验点击 / 输入 / 悬停 / `isTrusted` / 视口截图都不抢焦点，
-  跨运行不沿用上一个运行的标签，关掉后回落到活动标签，设置「默认后台」也生效。默认用 Edge：
+  跨运行不沿用上一个运行的标签，关掉后回落到活动标签，设置「默认后台」也生效；
+  还有「弹窗」一节：默认不跟随（弹窗压回后台、用户标签不动）、看着被点页面时跟随会接上新标签、
+  后台标签上的跟随不抢视图、显式 tab 不受当前标签影响。默认用 Edge：
   - Chrome 137+ 不再接受 `--load-extension`（开发者模式加载不受影响），冒烟默认 Edge；
     要试 Chrome 传 `chrome` 参数。
   - 会临时写 HKCU 的 Native Messaging 项，结束还原；`keep` 参数保留临时目录与浏览器。
