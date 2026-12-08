@@ -41,8 +41,10 @@ public sealed class PythonScriptUnit : IStepUnit
                 Description: "留空 = 自动找 python.exe，其次 py -3；venv / conda 就指向它的 python.exe"),
             new InputSpec("timeoutMs", "超时毫秒", ValueKind.number, InputEditor.number,
                 Default: Value.FromNumber(ScriptHost.DefaultTimeoutMs), Advanced: true,
-                Description: "0 = 不限（按停止热键结束）；最多 1 小时",
-                SpecialValues: SpecialValueList.Of(("不限制", "0", "按停止热键结束"))),
+                Description: "0 / -1 = 不限制（按停止热键结束）；其余夹到 1–600000 毫秒",
+                SpecialValues: SpecialValueList.Of(
+                    ("不限制（0）", "0", null),
+                    ("不限制（-1）", "-1", null))),
         },
         Outputs = ScriptOutputs.Declare(),
     };
@@ -52,9 +54,7 @@ public sealed class PythonScriptUnit : IStepUnit
         string code = args.Text("code");
         if (string.IsNullOrWhiteSpace(code)) throw new ActionException("脚本内容为空");
 
-        int timeoutMs = args.Has("timeoutMs")
-            ? (int)Math.Clamp(Math.Round(args.Number("timeoutMs")), 0, ScriptHost.MaxTimeoutMs)
-            : ScriptHost.DefaultTimeoutMs;
+        int timeoutMs = Timeouts.Script(args, ScriptHost.DefaultTimeoutMs);
 
         ScriptRunResult result = ScriptHost.Run(ScriptLanguage.python, code,
             args.Text("interpreter"), args.Text("workdir"), timeoutMs,

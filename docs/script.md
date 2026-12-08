@@ -20,6 +20,10 @@ C# 脚本有两个动作单元：`script.csharp`（脚本层，默认在 LTools 
 - **为什么 UI 只能在普通权限里**：`LTools.exe` 是 `requireAdministrator`，脚本窗口留在那里会变成提权窗口；
   资源管理器拖放、UiHost 自动化都会被 UIPI 挡住。UI 线程模式在独立 STA 线程上装
   `DispatcherSynchronizationContext`，脚本里的 `await` 回到同一线程。
+- **没显式填权限 / 线程时按源码推断**：出现 `System.Windows` / `PresentationFramework` /
+  `System.Windows.Forms` / `new Window(` / `new Form(` → `normal + ui`；出现 `GetActiveObject` →
+  `normal + sta`；其余 → `inherit + background`。显式填了 `inherit` 又写界面代码，校验器直接报错；
+  `background / inherit` 下 `await` 之后调 `ctx.Call` / `ctx.RunUnit` 会给 warning。
 - **`mta` / `sta` 第一版只开放普通权限**：宿主每次运行一个新进程，公寓边界干净；继承模式仍然只有
   `background`（执行器线程），不会静默把 `mta` / `sta` 当成 `background`。
 - **`sta` 不按线程补 WPF**：只给消息泵；代码里出现 `System.Windows` 时仍会按内容补 WPF 引用。
@@ -48,7 +52,11 @@ C# 脚本有两个动作单元：`script.csharp`（脚本层，默认在 LTools 
 | --- | --- |
 | `ctx.StateGet / StateTryGet / StateSet / StateSetText / StateRemove` | `state/values.json` 的跨动作状态；键名全局共享 |
 | `ctx.Call(id, new { ... })` | 调当前动作内的子动作，返回输出字典；只允许 `ActionProgram.SubActions`，不放开全局子动作库 |
+| `ctx.CallAsync` / `ctx.RunSpAsync` | 上面的异步写法（包成已完成的 Task）；线程约束不变 |
 | `ctx.RunUnit(key, new { ... })` | 调一个单步动作单元，返回输出字典；走与编辑器步骤相同的参数 / 输出 / 追踪 / 预算管线。禁止 `flow.*` / `sub.run` / `script.*` 与带 body 的单元，只能在脚本主线程、只在 `inherit` 模式用 |
+| `ctx.Fail(kind, message)` | 按失败性质抛错（`notFound` / `timeout` / `precondition` / `unknown`），动作层 / `retryOn` 看到同一性质 |
+| `ctx.Cache` | 本次运行的键值缓存（不落盘，运行结束清空）：`Set` / `Get<T>` / `Remove` / `Clear` |
+| `ctx.ValueOf<T>(name)` | 按白名单读变量：`Value` / `string` / `double` / `int` / `long` / `bool` / `IReadOnlyList<Value>` / `IReadOnlyDictionary<string, Value>` |
 | `ctx.Log / Warn / Error` | 写 `AppLog` 的 `Script` 分类与本次运行日志 |
 | `ctx.FilesDir` | 当前作用域的资源根：动作 / 草稿的 `files/`，公共子动作是自己的 `files/`；没有资源根时为空 |
 | `ctx.DataRoot` / `ctx.TempDir` | 数据根 / 本次运行临时目录（结束清理） |
@@ -191,7 +199,9 @@ dynamic excel = Marshal.GetActiveObject("Excel.Application");
 
 ## 5. 超时、取消、输出
 
-- `timeoutMs`：0 / -1 = 不限制；其余夹到 1–600000 毫秒。
+- `timeoutMs`：0 / -1 = 不限制；其余夹到 1–600000 毫秒。**所有 `script.*` 单元同一口径**
+  （`Timeouts.Script`）：`script.dotnet` 不会再把 -1 改成 0，`script.python` / `script.powershell` / `script.ahk`
+  也不再有自己的 1 小时上限。
 - 停止热键：`inherit` 通过 `CancellationToken` 协作停止；`normal` 先 `cancel`，2 秒不退就杀进程树。
 - 输出：`value`（类型保真）、`stdout`、`text`、`found`、`ok`、`mode`（`inherit` / `normal` / `ui`）、
   `apartment`（实际公寓 `STA` / `MTA`）。

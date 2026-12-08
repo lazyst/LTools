@@ -12,7 +12,7 @@ internal sealed class FakeUnit : IStepUnit
 
     public FakeUnit(string key, string name, UnitKind kind = UnitKind.action,
         InputSpec[]? inputs = null, OutputSpec[]? outputs = null,
-        Action<StepContext, StepArgs>? run = null)
+        Action<StepContext, StepArgs>? run = null, bool requiresHuman = false)
     {
         Spec = new UnitSpec
         {
@@ -21,6 +21,7 @@ internal sealed class FakeUnit : IStepUnit
             Category = "测试",
             Icon = "test",
             Kind = kind,
+            RequiresHuman = requiresHuman,
             Inputs = inputs ?? Array.Empty<InputSpec>(),
             Outputs = outputs ?? Array.Empty<OutputSpec>(),
         };

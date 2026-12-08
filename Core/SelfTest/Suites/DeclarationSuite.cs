@@ -39,6 +39,7 @@ internal static class DeclarationSuite
         cases.Add(new("declaration", "可见条件引用真实参数", VisibleRules));
         cases.Add(new("declaration", "输出参数声明完整", Outputs));
         cases.Add(new("declaration", "枚举选项都有中文名", OptionLabelCoverage));
+        cases.Add(new("declaration", "失败性质矩阵覆盖全部单元", FailureCoverage));
     }
 
     private static void Count()
@@ -254,6 +255,46 @@ internal static class DeclarationSuite
                     $"{where}：建议变量名「{output.DefaultVariable}」应是合法标识符（不能带空格 / 点 / 连字符）");
             }
         }
+    }
+
+    /// <summary>
+    /// 失败性质矩阵：每个单元至少声明一类性质；带 timeoutMs 的必须含 timeout；
+    /// 任何人操作的单元都不该声明 aborted（停止是引擎的事，永远不重试）。
+    /// </summary>
+    private static void FailureCoverage()
+    {
+        int units = 0;
+        foreach (IStepUnit unit in StepRegistry.Default.Units)
+        {
+            units++;
+            UnitSpec spec = unit.Spec;
+            string where = "单元「" + spec.Key + "」";
+
+            Check.True(spec.Failures.Count > 0, $"{where}：失败性质矩阵没有分类");
+            Check.True(spec.Failures.Contains(ActionErrorKind.unknown),
+                $"{where}：任何单元都可能出现未分类失败，矩阵应保留 unknown");
+            Check.False(spec.Failures.Contains(ActionErrorKind.aborted),
+                $"{where}：停止不该声明成单元失败性质");
+            Check.True(spec.RequiresHuman || spec.Failures.Contains(ActionErrorKind.precondition),
+                $"{where}：矩阵应覆盖参数 / 前置条件类失败");
+
+            if (spec.Inputs.Any(input => input.Key.Equals("timeoutMs", StringComparison.OrdinalIgnoreCase)))
+                Check.True(spec.Failures.Contains(ActionErrorKind.timeout),
+                    $"{where}：带 timeoutMs 却没声明 timeout");
+        }
+
+        Check.True(units >= 160, $"应遍历全部单元（实际 {units}）");
+
+        // 关键单元族的抽样：找不到 / 超时 / 前置条件各有归属。
+        foreach (string key in new[] { "screen.findText", "screen.findImage", "input.clickImage", "input.clickText" })
+            Check.True(StepRegistry.Default.Get(key).Spec.Failures.Contains(ActionErrorKind.notFound),
+                $"{key} 应标 notFound");
+        foreach (string key in new[] { "window.wait", "browser.wait", "input.waitClipboard", "web.request" })
+            Check.True(StepRegistry.Default.Get(key).Spec.Failures.Contains(ActionErrorKind.timeout),
+                $"{key} 应标 timeout");
+        foreach (string key in new[] { "window.find", "ui.uia", "file.read", "app.launch" })
+            Check.True(StepRegistry.Default.Get(key).Spec.Failures.Contains(ActionErrorKind.notFound),
+                $"{key} 应标 notFound");
     }
 
     private static void OptionLabelCoverage()

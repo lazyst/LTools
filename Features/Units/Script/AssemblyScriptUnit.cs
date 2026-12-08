@@ -72,9 +72,7 @@ public sealed class AssemblyScriptUnit : IStepUnit
         if (string.IsNullOrWhiteSpace(code))
             throw ActionErrors.Precondition("程序集代码为空");
 
-        int timeoutMs = args.Has("timeoutMs")
-            ? Timeouts.Normalize(args.Number("timeoutMs"))
-            : DefaultTimeoutMs;
+        int timeoutMs = Timeouts.Script(args, DefaultTimeoutMs);
 
         IReadOnlyList<string> references = ScriptCompiler.ParseReferences(
             args.Has("references") ? args.Text("references") : null);

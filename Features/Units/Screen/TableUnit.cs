@@ -90,20 +90,21 @@ public sealed class TableUnit : IStepUnit
         TableDocument table = result.Table;
         bool found = result.Found;
 
-        ctx.SetOutput("rows", found ? Rows(table) : Value.FromList());
+        ctx.SetOutput("rows", found ? Rows(table, ctx) : Value.FromList());
         ctx.SetOutput("columns", Value.FromNumber(found ? table.ColumnCount : 0));
         ctx.SetOutput("rowCount", Value.FromNumber(found ? table.RowCount : 0));
-        ctx.SetOutput("merges", found ? Merges(table) : Value.FromList());
+        ctx.SetOutput("merges", found ? Merges(table, ctx) : Value.FromList());
         ctx.SetOutput("text", Value.FromText(found ? Format(table, format) : ""));
         ctx.SetOutput("found", Value.FromBool(found));
     }
 
     /// <summary>二维列表：只写锚点（合并格覆盖的位置留空串）。</summary>
-    private static Value Rows(TableDocument table)
+    private static Value Rows(TableDocument table, StepContext ctx)
     {
         var rows = new List<Value>(table.RowCount);
         for (int row = 0; row < table.RowCount; row++)
         {
+            ctx.EnterIteration();
             var cells = new List<Value>(table.ColumnCount);
             for (int column = 0; column < table.ColumnCount; column++)
                 cells.Add(Value.FromText(table.IsAnchor(row, column) ? table.CellText(row, column) : ""));
@@ -114,11 +115,12 @@ public sealed class TableUnit : IStepUnit
     }
 
     /// <summary>合并单元格清单：<c>{row, col, rowSpan, colSpan}</c>（只列跨行 / 跨列的）。</summary>
-    private static Value Merges(TableDocument table)
+    private static Value Merges(TableDocument table, StepContext ctx)
     {
         var list = new List<Value>();
         for (int row = 0; row < table.RowCount; row++)
         {
+            ctx.EnterIteration();
             for (int column = 0; column < table.ColumnCount; column++)
             {
                 if (!table.IsAnchor(row, column)) continue;

@@ -8,7 +8,7 @@ namespace LTools.Features.Units.Input;
 /// 一个宏动作就是一个「1 步 · 键鼠回放」的动作（见 <see cref="MacroAction"/>）；
 /// 组合动作里的这一步自带一份数据拷贝，要复用就从别的键鼠回放「复制数据」。
 /// </remarks>
-public sealed class MacroUnit : IStepUnit
+public sealed class MacroUnit : IStepUnit, IValidatingUnit
 {
     /// <summary>数据参数键（动作编辑器、校验器、摘要都按它取）。</summary>
     public const string DataKey = "data";
@@ -45,6 +45,24 @@ public sealed class MacroUnit : IStepUnit
                 Description: "同一段数据只放键盘 / 只放鼠标；过滤在回放时做，不用重录"),
         },
     };
+
+    /// <summary>录制数据内联在这一步里：没有数据就跑不了（组合动作里新加的那一步最容易漏录）。</summary>
+    void IValidatingUnit.ValidateStep(StepValidationContext ctx)
+    {
+        string? data = ProgramWalker.LiteralText(ctx.Step, DataKey);
+        if (string.IsNullOrEmpty(data))
+        {
+            if (ctx.Step.In.ContainsKey(DataKey))
+                ctx.Warning(DataKey, "录制数据不是字面量，静态校验不了");
+            else
+                ctx.Error(DataKey, "还没有录制数据：在编辑器里点「录制」，或从别的键鼠回放复制一份");
+            return;
+        }
+
+        if (data.Length > MacroData.TooLargeChars)
+            ctx.Warning(DataKey,
+                $"这段录制约 {data.Length / 1024} KB，动作文件与历史都会很大；建议分两段录");
+    }
 
     public void Execute(StepContext ctx, StepArgs args)
     {

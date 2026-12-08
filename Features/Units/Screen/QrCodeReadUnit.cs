@@ -59,7 +59,7 @@ public sealed class QrCodeReadUnit : IStepUnit
         using var stream = File.OpenRead(path);
         using var bitmap = new System.Drawing.Bitmap(stream);
 
-        QrCodeAlgorithms.DecodeResult result = QrCodeAlgorithms.Read(bitmap);
+        QrCodeAlgorithms.DecodeResult result = QrCodeAlgorithms.Read(bitmap, ctx.EnterIteration);
         string text = result.Text ?? "";
         bool found = result.Text != null;
 

@@ -331,28 +331,7 @@ internal static class ActionValidator
             }
         }
 
-        // 常驻动作里的 C# 脚本如果还带着有限超时，跑到那个点就会自己结束——这是常驻最容易踩的坑。
-        if (program.Resident)
-        {
-            foreach (var (step, path, label, _) in allSteps)
-            {
-                if (!string.Equals(step.Unit, "script.csharp", StringComparison.OrdinalIgnoreCase)) continue;
-
-                double timeout = 60_000;
-                if (step.In.TryGetValue("timeoutMs", out StepArg? timeoutArg))
-                {
-                    if (timeoutArg.Kind != StepArgKind.literal) continue;
-                    timeout = timeoutArg.Literal.AsNumber();
-                }
-
-                if (timeout > 0)
-                {
-                    issues.Add(new ActionIssue($"{path}/in/timeoutMs", label, step.Unit, "",
-                        "常驻动作里的 C# 脚本会按「超时毫秒」结束，建议把超时设为 -1（不限）",
-                        IssueSeverity.warning));
-                }
-            }
-        }
+        // 常驻动作里的 C# 脚本超时规则在 CSharpScriptUnit 自己身上（IValidatingUnit）。
 
         foreach (var (step, path, label, _) in allSteps)
         {
@@ -451,13 +430,7 @@ internal static class ActionValidator
                 "否则如果", produced, issues);
         }
 
-        // 「返回」只结束子动作；放在动作里运行时直接报错，静态就能拦。
-        if (!allowReturn && step.Unit.Equals("flow.return", StringComparison.OrdinalIgnoreCase))
-        {
-            issues.Add(new ActionIssue(path, label, step.Unit, "",
-                "「返回」只能用在子动作里（结束当前子动作）；动作要提前结束请用「停止」",
-                IssueSeverity.error));
-        }
+        // 「返回」只能用在子动作里 —— 规则在 ReturnUnit 自己身上（IValidatingUnit）。
 
         // —— 未知参数 ——
         foreach (string key in step.In.Keys)
@@ -534,6 +507,22 @@ internal static class ActionValidator
         // —— 子动作 / 宏 ——
         ValidateReference(step, path, label, resolveSubAction, issues);
 
+        // —— 单元专属规则：规则跟着单元走，没实现的单元完全不受影响 ——
+        if (unit is IValidatingUnit validating)
+        {
+            validating.ValidateStep(new StepValidationContext
+            {
+                Program = program,
+                Step = step,
+                Spec = spec,
+                Path = path,
+                Label = label,
+                AllowReturn = allowReturn,
+                Issues = issues,
+                ResolveSubAction = resolveSubAction,
+            });
+        }
+
         // —— 步骤重试（retry） ——
         // 默认 0 = 旧语义（不重试），所以这里只拦真正的错值。
         if (step.Retry < 0)
@@ -582,10 +571,7 @@ internal static class ActionValidator
             }
         }
 
-        // —— 预算：无界循环 ——
-        if (step.Unit.Equals("flow.while", StringComparison.OrdinalIgnoreCase))
-            issues.Add(new ActionIssue(path, label, step.Unit, "",
-                "条件循环没有次数上限（运行时最多 2 万轮，但可能长时间占用键鼠）", IssueSeverity.warning));
+        // —— 预算：无界循环由 FlowUnits 的循环单元自己提示（IValidatingUnit） ——
     }
 
     /// <summary>
@@ -1031,27 +1017,7 @@ internal static class ActionValidator
             ValidateSubActionCall(def, step, path, label, resolveSubAction, issues);
         }
 
-        if (step.Unit.Equals("input.macro", StringComparison.OrdinalIgnoreCase))
-        {
-            // 录制数据内联在这一步里：没有数据就跑不了（组合动作里新加的那一步最容易漏录）。
-            string? data = ProgramWalker.LiteralText(step, "data");
-            if (string.IsNullOrEmpty(data))
-            {
-                if (step.In.ContainsKey("data"))
-                    issues.Add(new ActionIssue($"{path}/in/data", label, step.Unit, "data",
-                        "录制数据不是字面量，静态校验不了", IssueSeverity.warning));
-                else
-                    issues.Add(new ActionIssue($"{path}/in/data", label, step.Unit, "data",
-                        "还没有录制数据：在编辑器里点「录制」，或从别的键鼠回放复制一份",
-                        IssueSeverity.error));
-                return;
-            }
-
-            if (data.Length > MacroData.TooLargeChars)
-                issues.Add(new ActionIssue($"{path}/in/data", label, step.Unit, "data",
-                    $"这段录制约 {data.Length / 1024} KB，动作文件与历史都会很大；建议分两段录",
-                    IssueSeverity.warning));
-        }
+        // input.macro 的录制数据规则在 MacroUnit 自己身上（IValidatingUnit）。
     }
 
     /// <summary>

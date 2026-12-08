@@ -43,6 +43,7 @@ public sealed class ImageCropUnit : IStepUnit
 
     public void Execute(StepContext ctx, StepArgs args)
     {
+        ctx.EnterIteration();
         string path = ImageLibrary.Resolve(args.Text("image"), ctx.ResourceRoot);
         if (!File.Exists(path)) throw ActionErrors.NotFound($"图片不存在：{path}");
 

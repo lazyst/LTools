@@ -392,6 +392,7 @@ internal static partial class AiToolHandlers
                 : null,
             ["dynamicInputs"] = spec.DynamicInputs,
             ["requiresHuman"] = spec.RequiresHuman,
+            ["failures"] = spec.Failures.Select(kind => ActionErrors.KeyOf(kind) ?? "aborted").ToList(),
             ["probeable"] = AiProbe.IsProbeable(spec.Key),
             ["description"] = spec.Description,
             ["inputs"] = spec.Inputs.Select(input => new Dictionary<string, object?>

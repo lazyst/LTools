@@ -12,13 +12,14 @@ internal static class Crc32
 {
     private static readonly uint[] Table = BuildTable();
 
-    public static string Compute(Stream stream)
+    public static string Compute(Stream stream, Action? tick = null)
     {
         uint crc = 0xFFFFFFFF;
         var buffer = new byte[64 * 1024];
         int read;
         while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
         {
+            tick?.Invoke();
             for (int i = 0; i < read; i++)
                 crc = Table[(crc ^ buffer[i]) & 0xFF] ^ (crc >> 8);
         }

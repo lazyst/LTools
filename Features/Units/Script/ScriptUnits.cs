@@ -23,9 +23,6 @@ namespace LTools.Features.Units.Script;
 /// </remarks>
 public sealed class AhkScriptUnit : IStepUnit
 {
-    /// <summary>超时上限（毫秒）：再长就该用「运行命令」跑常驻脚本了。</summary>
-    private const int MaxTimeoutMs = 3_600_000;
-
     public UnitSpec Spec { get; } = new()
     {
         Key = "script.ahk",
@@ -39,7 +36,11 @@ public sealed class AhkScriptUnit : IStepUnit
                 Required: true, Raw: true),
             new InputSpec("workdir", "工作目录", ValueKind.text, InputEditor.folder),
             new InputSpec("timeoutMs", "超时毫秒", ValueKind.number, InputEditor.number,
-                Default: Value.FromNumber(60_000), Advanced: true),
+                Default: Value.FromNumber(60_000), Advanced: true,
+                Description: "0 / -1 = 不限制（按停止热键结束）；其余夹到 1–600000 毫秒",
+                SpecialValues: SpecialValueList.Of(
+                    ("不限制（0）", "0", null),
+                    ("不限制（-1）", "-1", null))),
         },
         Outputs = new[]
         {
@@ -62,9 +63,7 @@ public sealed class AhkScriptUnit : IStepUnit
         if (string.IsNullOrWhiteSpace(code))
             throw new ActionException("脚本内容为空");
 
-        int timeoutMs = args.Has("timeoutMs")
-            ? (int)Math.Clamp(Math.Round(args.Number("timeoutMs")), 0, MaxTimeoutMs)
-            : 60_000;
+        int timeoutMs = Timeouts.Script(args, 60_000);
 
         var variables = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase);
         foreach (var pair in ctx.Scope.Flatten())

@@ -142,16 +142,54 @@
 - 参数框在 `AutomationRunner.AskParameters` 另有一把闸（`ParamGate`）。
 - 排队时标题加「（等前一个输入框）」；等待期间收到 `ui.cancel` 直接给「取消」。
 - 交互窗口一律非模态；停止热键 / 超时要能关窗。
+- 所有等人步骤（`HumanSteps.IsHuman`：输入框 / 确认框 / 选择器 / 文件框 / 取点 / 网页拾取，
+  以及 `ui.textWindow` 读取、`ui.xaml` 等待、交互截图）由**引擎在调用 `Execute` 前统一**
+  `ActionRunState.WaitForUser()`，单元自己不用再调；嵌套调用是安全的。等待期间不计 30 分钟运行上限、
+  不报慢步骤，运行指示器也收起。
 - `ui.xaml` 的窗口不占这把闸：每扇窗口一个事件队列 + 一个 worker，串行跑事件子动作；
-  `wait` 阻塞的是步骤线程，不是宿主 UI 线程。停止热键先关窗再中止；等待期间走
-  `ActionRunState.WaitForUser()`，不计 30 分钟运行上限与慢步骤，运行指示器也收起。
+  `wait` 阻塞的是步骤线程，不是宿主 UI 线程。停止热键先关窗再中止。
 
-## 8. 目标窗口
+## 8. 等待与超时契约
+
+**别把四种「等」混在一起：**
+
+| 参数 / 单元 | 归谁 | 语义 |
+| --- | --- | --- |
+| `Step.DelayMs`（执行后等待） | 这一步本身 | 成功后再等；循环步骤是整段跑完后等一次 |
+| `intervalMs`（每轮间隔） | 循环单元 | 两轮之间等；最后一轮与「跳出」后不等 |
+| `flow.delay.ms` | 流程单元 | 无条件等 |
+| 单元 `timeoutMs` | 该单元 | `0` 只做一次 / `-1` 一直等（按停止热键）/ 其余 1–600000 ms |
+| `retryDelayMs` | 步骤重试 | 失败后到下一次重试之间等 |
+
+**全局预算**（常驻运行不受限）：
+
+| 预算 | 上限 | 触发后 |
+| --- | --- | --- |
+| 运行时长 | 30 分钟（等人期间暂停） | 按预算失败停止 |
+| 步数 | 100 000 | 按预算失败停止 |
+| 循环轮次 | 20 000 | 按预算失败停止 |
+
+**等待类返回值**（到上限是正常返回，**不是失败**）：
+
+| 单元 | 输出 |
+| --- | --- |
+| `window.wait` | `done=false` |
+| `input.waitClipboard` | `changed=false` |
+| `screen.waitChange` | `changed=false` |
+| `browser.wait` | `done=false` |
+| `ui.confirm` / `ui.select` | `found=false` |
+| `ui.xaml` / `ui.form` | `closed=false` / `found=false` |
+
+命中类（`screen.findText` / `findImage` / `input.clickText` / `clickImage`）找不到 = 这一步失败（`notFound`）；
+勾「直到找到」等同 `timeoutMs=-1`，由停止热键结束。所有带循环的单元每轮走 `ctx.Wait` / `ctx.EnterIteration`，
+长任务（上传分片 / 哈希 / 二维码 / 日志行）也在循环里接入，停止热键能打断。
+
+## 9. 目标窗口
 
 `Features/RunTarget.Activate` 是唯一实现（`input.sendKeys` / `text.send` / `input.mouse` 的可选参数）。
 找不到 = 「未找到」性质；切不到前台就失败，绝不打到别的程序。只有「当前前台」，不做后台注入。
 
-## 9. 结果提示
+## 10. 结果提示
 
 `AutomationRunner.NotifyFinished`：
 
@@ -163,7 +201,7 @@
 - 屏幕顶部的运行指示器由 `AppConfig.ShowRunIndicator`（默认开）控制；关掉后
   `RecordingIndicatorWindow` 不再显示「自动化中…」，但运行列表 / 托盘 / 停止热键 / 结果提示都不变。
 
-## 10. 日志与历史
+## 11. 日志与历史
 
 - 应用日志 `logs/ltools-yyyyMMdd.log`（宿主 `ltools-uihost-*`），行首 `[run-xxxxxx]`；单文件 20 MB 滚动。
 - 失败报告 `logs/last-failure.log`：错误 / 环境 / 轨迹 / 按 runId 过滤的日志，保留最近 5 份。
@@ -172,7 +210,7 @@
 - 成功 / 失败 / 停止统计与失败步骤分布是纯函数 `RunHistory.Summarize`，界面只显示。
 - 失败报告答「这一次为什么失败」，运行历史答「最近老在哪儿失败」，别混。
 
-## 11. 硬约束
+## 12. 硬约束
 
 - 新增运行入口：`RunCoordinator.Submit*`，别自己起线程绕过登记。
 - 新增注入入口：先进 `InputGate`，并想清楚停止热键怎么中断。

@@ -1,3 +1,5 @@
+> 检索别名：网页定位器 · locator · css · xpath · role · text · selector
+
 # 字段：网页定位器
 
 > `browser.*` 的 `locator` 全部用同一套定位器；每步重新定位，不跨步骤缓存元素。

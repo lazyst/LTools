@@ -39,6 +39,7 @@ public sealed class TempPathUnit : IStepUnit
         string path;
         do
         {
+            ctx.EnterIteration();
             path = Path.Combine(folder, $"ltools-{DateTime.Now:yyyyMMdd-HHmmss}-{IdFactory.ShortId(4)}" + ext);
         }
         while (File.Exists(path) || Directory.Exists(path));

@@ -78,16 +78,21 @@ public sealed class ImageComposeUnit : IStepUnit
         var mats = new List<Mat>(images.Count);
         try
         {
-            foreach (string path in images) mats.Add(Load(path));
+            foreach (string path in images)
+            {
+                ctx.EnterIteration();
+                mats.Add(Load(path));
+            }
 
             int columns = (int)Math.Clamp(args.Has("columns") ? args.Number("columns") : 0, 0, 100);
             if (columns <= 0) columns = (int)Math.Ceiling(Math.Sqrt(mats.Count));
 
-            (int width, int height, Point[] positions) = Layout(mats, layout, columns, gap);
+            (int width, int height, Point[] positions) = Layout(mats, layout, columns, gap, ctx);
 
             using var canvas = new Mat(height, width, MatType.CV_8UC3, background);
             for (int i = 0; i < mats.Count; i++)
             {
+                ctx.EnterIteration();
                 Point at = positions[i];
                 using var bgr = ToBgr(mats[i]);
                 using var roi = new Mat(canvas, new Rect(at.X, at.Y, bgr.Width, bgr.Height));
@@ -106,7 +111,7 @@ public sealed class ImageComposeUnit : IStepUnit
     }
 
     private static (int Width, int Height, Point[] Positions) Layout(
-        List<Mat> mats, string layout, int columns, int gap)
+        List<Mat> mats, string layout, int columns, int gap, StepContext ctx)
     {
         var positions = new Point[mats.Count];
 
@@ -117,6 +122,7 @@ public sealed class ImageComposeUnit : IStepUnit
             int x = 0;
             for (int i = 0; i < mats.Count; i++)
             {
+                ctx.EnterIteration();
                 positions[i] = new Point(x, 0);
                 x += mats[i].Width + gap;
             }
@@ -131,6 +137,7 @@ public sealed class ImageComposeUnit : IStepUnit
             int y = 0;
             for (int i = 0; i < mats.Count; i++)
             {
+                ctx.EnterIteration();
                 positions[i] = new Point(0, y);
                 y += mats[i].Height + gap;
             }
@@ -146,6 +153,7 @@ public sealed class ImageComposeUnit : IStepUnit
 
         for (int i = 0; i < mats.Count; i++)
         {
+            ctx.EnterIteration();
             int col = i % columns;
             int row = i / columns;
             positions[i] = new Point(col * (cellWidth + gap), row * (cellHeight + gap));

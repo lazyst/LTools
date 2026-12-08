@@ -23,7 +23,7 @@ namespace LTools.Features.Units.Script;
 /// 资源管理器拖放和 UiHost 自动化都会失效。
 /// </para>
 /// </remarks>
-public sealed class CSharpScriptUnit : IStepUnit
+public sealed class CSharpScriptUnit : IStepUnit, IValidatingUnit
 {
     private const int DefaultTimeoutMs = 60_000;
 
@@ -90,14 +90,65 @@ public sealed class CSharpScriptUnit : IStepUnit
         },
     };
 
+    /// <summary>常驻动作里的脚本如果还带有限超时，跑到那个点就会自己结束——这是常驻最容易踩的坑。</summary>
+    void IValidatingUnit.ValidateStep(StepValidationContext ctx)
+    {
+        if (ctx.Program.Resident)
+        {
+            double timeout = DefaultTimeoutMs;
+            if (ctx.Step.In.TryGetValue("timeoutMs", out StepArg? timeoutArg)
+                && timeoutArg.Kind == StepArgKind.literal)
+            {
+                timeout = timeoutArg.Literal.AsNumber();
+            }
+
+            if (timeout > 0)
+                ctx.Warning("timeoutMs",
+                    "常驻动作里的 C# 脚本会按「超时毫秒」结束，建议把超时设为 -1（不限）");
+        }
+
+        string? code = ProgramWalker.LiteralText(ctx.Step, "code");
+        if (string.IsNullOrEmpty(code)) return;
+
+        string? permission = ProgramWalker.LiteralText(ctx.Step, "permission")?.Trim().ToLowerInvariant();
+        string? thread = ProgramWalker.LiteralText(ctx.Step, "thread")?.Trim().ToLowerInvariant();
+        string effectivePermission = permission ?? "inherit";
+        string effectiveThread = thread ?? "background";
+
+        if (ScriptInference.UsesUi(code))
+        {
+            if (effectivePermission == "inherit")
+                ctx.Error("permission",
+                    "代码里有 WPF / WinForms 界面：必须用「普通权限 + UI 线程」，否则窗口留在提权进程里，"
+                    + "资源管理器拖放与 UiHost 自动化都会失效");
+            else if (effectiveThread is not "ui")
+                ctx.Warning("thread",
+                    "代码里有界面：建议 thread = ui（STA + WPF）；background / mta / sta 下开窗口会不稳");
+        }
+
+        if (ScriptInference.AwaitCrossesContext(code)
+            && (effectivePermission == "inherit" || effectiveThread == "background"))
+            ctx.Warning("thread",
+                "background / inherit 下 await 之后线程可能已变，再调 ctx.Call / ctx.RunUnit 会报 precondition；"
+                + "要这么写请用 normal + sta / ui");
+    }
+
     public void Execute(StepContext ctx, StepArgs args)
     {
         string code = args.Text("code");
         if (string.IsNullOrWhiteSpace(code))
             throw new ActionException("脚本内容为空");
 
-        string permission = Normalize(args, "permission", "inherit", Permissions, "权限");
-        string thread = Normalize(args, "thread", "background", Threads, "线程");
+        bool permissionSet = args.Has("permission");
+        bool threadSet = args.Has("thread");
+        (string suggestedPermission, string suggestedThread) = ScriptInference.Suggest(code);
+
+        string permission = permissionSet
+            ? Normalize(args, "permission", "inherit", Permissions, "权限")
+            : suggestedPermission;
+        string thread = threadSet
+            ? Normalize(args, "thread", "background", Threads, "线程")
+            : permission == "normal" ? suggestedThread : "background";
         ScriptApartment apartment = ScriptApartments.Parse(thread);
 
         if (apartment == ScriptApartment.ui && permission != "normal")
@@ -111,9 +162,7 @@ public sealed class CSharpScriptUnit : IStepUnit
                 "mta / sta 线程目前只支持「普通权限（独立进程）」；继承模式请用 background");
         }
 
-        int timeoutMs = args.Has("timeoutMs")
-            ? Timeouts.Normalize(args.Number("timeoutMs"))
-            : DefaultTimeoutMs;
+        int timeoutMs = Timeouts.Script(args, DefaultTimeoutMs);
 
         IReadOnlyList<string> references = ScriptCompiler.ParseReferences(
             args.Has("references") ? args.Text("references") : null);

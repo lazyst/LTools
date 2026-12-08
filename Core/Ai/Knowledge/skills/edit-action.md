@@ -30,3 +30,10 @@
 
 - 键鼠宏（`type=macro`）不能 `copyFromActionId`：让用户在编辑器里改，或把某一步搬进组合动作。
 - 公共子动作改法相同：`kind="subaction"` + `copyFromSubActionId`；采纳为公共子动作 / 覆盖来源子动作。
+## 何时用 / Checklist / 硬规则 / 模板 / Not for（技能卡固定五节）
+
+- **何时用**：本卡顶部的目标与触发场景；只在这些场景读它。
+- **Checklist**：先按本卡正文的编号顺序做完，再开始写草稿。
+- **硬规则**：`rules` 优先；不确定的键以 `units_get` 为准，不发明键 / 选项。
+- **模板**：改动写 `ltools_staging_patch` 的最小 JSON Pointer，不贴整段动作。
+- **Not for**：不属于本卡的任务读相邻技能（`ltools_skill_list`），别把本卡规则套过去。

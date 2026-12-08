@@ -28,6 +28,9 @@ internal static class UiMethods
 
     /// <summary>屏幕取点（对应 <c>screen.pickPoint</c>）。</summary>
     public const string PickPoint = "ui.pickPoint";
+
+    /// <summary>声明式表单（对应 <c>ui.form</c>）。</summary>
+    public const string Form = "ui.form";
 }
 
 /// <summary>要文本：<see cref="DialogId"/> 用来在停止 / 超时时把窗口关掉。</summary>
@@ -87,3 +90,26 @@ internal sealed record UiPickPointRequest(string DialogId, string Hint);
 
 /// <summary>取点结果；<see cref="Ok"/> = 取到了（右键 / Esc 取消为 false）。坐标是虚拟桌面物理像素。</summary>
 internal sealed record UiPickPointReply(bool Ok, int X, int Y);
+
+/// <summary>
+/// 声明式表单的一个字段：<see cref="Type"/> = text / textarea / number / integer / boolean /
+/// select / radio / dateTime / password；<see cref="Options"/> 只对 select / radio 有效。
+/// </summary>
+internal sealed record UiFormField(
+    string Key,
+    string Label,
+    string Type,
+    string Default,
+    string Help,
+    string Group,
+    bool Required,
+    List<string> Options,
+    double? Min,
+    double? Max,
+    bool OnlyDate);
+
+/// <summary>要一张声明式表单（<c>ui.form</c>）；<see cref="DialogId"/> 用于停止 / 超时关窗。</summary>
+internal sealed record UiFormRequest(string DialogId, string Title, List<UiFormField> Fields, int TimeoutMs);
+
+/// <summary>表单结果；<see cref="Ok"/> = 用户点了确定，<see cref="Values"/> = 字段键 → 文本值。</summary>
+internal sealed record UiFormReply(bool Ok, Dictionary<string, string> Values);

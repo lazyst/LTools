@@ -14,6 +14,7 @@
 | 找窗口 / 控件 / 屏幕取字取图 | `skills/desktop-inspect` | 单元卡片 | `window.*` / `ui.uia` / `screen.*` |
 | 条件 / 循环 / 并行 | — | `fields/conditions` | `flow.if` / `flow.forEach` / `flow.parallel` |
 | 复杂参数（特殊值 / 键鼠数据） | — | `fields/special-values` / `fields/macro-data` | — |
+| 失败性质 / 重试 | — | `fields/failures` | `retryOn` / `retry` |
 
 ## 能力地图（别绕远路）
 
@@ -26,9 +27,25 @@
 | 点桌面控件 | `ui.uia`（Name / AutomationId） | 纯坐标点击 |
 | 处理文本 | `text.process` / `text.regex` | 脚本手写正则 |
 | 解析 JSON / 列表 | `data.json` / `data.list` | 脚本手写解析 |
-| 弹表单收参数 | `ui.xaml` | 多个 `ui.input` 串联 |
+| 并行跑几件事 | `flow.parallel`（每支一个子运行） | 多个动作硬拼时间 |
+| 启动 / 等待 / 停止另一个动作 | `run.start` / `run.wait` / `run.stop` | `flow.delay` 猜它跑完 |
+| 跨动作记状态 | `state.get` / `state.set` | 写临时文件 |
+| 加密 / 解密 / 哈希 | `crypto.encrypt` / `crypto.decrypt` / `text.hash` | 脚本手写算法 |
+| 生成 / 识别二维码 | `image.qrcodeGen` / `image.qrcodeRead` | 外部工具 |
+| 弹表单收参数 | `ui.form`（声明式）/ `ui.xaml`（自定义） | 多个 `ui.input` 串联 |
+| 本机 HTTP 接口 | `server.http`（默认 loopback + 口令） | 脚本裸开 `HttpListener` |
+| 速记 | `ltools.note*` | 自己写文件 |
+| 局域网分享 | `ltools.share*` | 自己起网盘 |
+| 面板 / 暂存区 | `ltools.panel*` / `ltools.stash*` | 模拟点击界面 |
+| 立即备份 | `ltools.backupNow` | 手动复制数据根 |
 | 启动程序 | `app.launch`（应用目录） | `app.runCommand` 拼路径 |
 | 读文件当参数 | 草稿 `files/` + `__files` | 绝对路径写死 |
+
+## 动作单元不直接做（要就写脚本 / 调外部程序）
+
+PDF 生成与解析、Excel / Word 读写、SMTP 发信、WebSocket 服务、音频采集、输入法 / IME 控制、屏幕亮度、
+虚拟桌面切换、网页内嵌窗口、系统级录屏（录屏是内置功能，不是动作单元）。这些用 `script.csharp` /
+`script.dotnet` / `app.runCommand`，或对应的内置功能；别硬用鼠标坐标模拟。
 
 ## 五步循环
 

@@ -355,7 +355,7 @@ internal static class FlowUnits
     }
 
     /// <summary>条件循环：<c>flow.while</c>。</summary>
-    private sealed class WhileUnit : IStepUnit
+    private sealed class WhileUnit : IStepUnit, IValidatingUnit
     {
         public UnitSpec Spec { get; } = new()
         {
@@ -372,6 +372,9 @@ internal static class FlowUnits
                 new OutputSpec("index", "下标", ValueKind.number, "i", Description: "当前循环下标，从 0 开始；循环结束后保留最后一轮的值"),
             },
         };
+
+        void IValidatingUnit.ValidateStep(StepValidationContext ctx) =>
+            ctx.Warning("", "条件循环没有次数上限（运行时最多 2 万轮，但可能长时间占用键鼠）");
 
         public void Execute(StepContext ctx, StepArgs args)
         {
@@ -440,7 +443,7 @@ internal static class FlowUnits
     }
 
     /// <summary>子动作里的提前返回：<c>flow.return</c>。</summary>
-    private sealed class ReturnUnit : IStepUnit
+    private sealed class ReturnUnit : IStepUnit, IValidatingUnit
     {
         public UnitSpec Spec { get; } = new()
         {
@@ -450,6 +453,13 @@ internal static class FlowUnits
             Icon = "return",
             Description = "结束当前子动作，已赋值的输出照常带回调用方；只能用在子动作里",
         };
+
+        void IValidatingUnit.ValidateStep(StepValidationContext ctx)
+        {
+            if (!ctx.AllowReturn)
+                ctx.Error("",
+                    "「返回」只能用在子动作里（结束当前子动作）；动作要提前结束请用「停止」");
+        }
 
         public void Execute(StepContext ctx, StepArgs args) => throw new ReturnSignal();
     }

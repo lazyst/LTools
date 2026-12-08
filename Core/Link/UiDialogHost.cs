@@ -73,6 +73,7 @@ internal static class UiDialogHost
         UiMethods.TextWindow => TextWindowAsync(request),
         UiMethods.SelectFile => SelectFileAsync(request),
         UiMethods.PickPoint => PickPointAsync(request),
+        UiMethods.Form => FormAsync(request),
         UiMethods.Cancel => Task.FromResult(Cancel(request)),
         _ => null,
     };
@@ -110,6 +111,65 @@ internal static class UiDialogHost
         try
         {
             UiInputReply reply = await done.Task.ConfigureAwait(false);
+            return LinkMessage.Response(request, reply);
+        }
+        catch (Exception ex)
+        {
+            return LinkMessage.Response(request, error: ex.Message);
+        }
+        finally
+        {
+            Gate.Release();
+            Cancelled.TryRemove(req.DialogId, out _);
+        }
+    }
+
+    private static async Task<LinkMessage> FormAsync(LinkMessage request)
+    {
+        UiFormRequest? req = request.Read<UiFormRequest>();
+        if (req == null) return LinkMessage.Response(request, error: "缺少参数");
+
+        string title = QueuedTitle(req.Title);
+        if (!await AcquireAsync(req.DialogId).ConfigureAwait(false))
+            return LinkMessage.Response(request, new UiFormReply(false, new Dictionary<string, string>()));
+
+        var done = new TaskCompletionSource<UiFormReply>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        Ui.Post(() =>
+        {
+            try
+            {
+                FormDialog dialog = FormDialog.ShowNonModal(title, req.Fields ?? new List<UiFormField>());
+                DispatcherTimer? timer = null;
+                if (req.TimeoutMs > 0)
+                {
+                    timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(req.TimeoutMs) };
+                    timer.Tick += (_, _) =>
+                    {
+                        timer!.Stop();
+                        CloseIfOpen(dialog);
+                    };
+                    timer.Start();
+                }
+
+                Open[req.DialogId] = () => CloseIfOpen(dialog);
+                dialog.Closed += (_, _) =>
+                {
+                    timer?.Stop();
+                    Open.TryRemove(req.DialogId, out _);
+                    done.TrySetResult(new UiFormReply(dialog.Ok, dialog.Values));
+                };
+            }
+            catch (Exception ex)
+            {
+                Open.TryRemove(req.DialogId, out _);
+                done.TrySetException(ex);
+            }
+        });
+
+        try
+        {
+            UiFormReply reply = await done.Task.ConfigureAwait(false);
             return LinkMessage.Response(request, reply);
         }
         catch (Exception ex)
@@ -369,7 +429,7 @@ internal static class UiDialogHost
         return LinkMessage.Response(request);
     }
 
-    private static void CloseIfOpen(InputDialog dialog)
+    private static void CloseIfOpen(Window dialog)
     {
         if (dialog.IsVisible) dialog.Close();
     }

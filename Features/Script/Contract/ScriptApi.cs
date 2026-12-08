@@ -184,6 +184,73 @@ public sealed class CSharpContext
     /// </remarks>
     public IReadOnlyDictionary<string, Value> RunUnit(string key, object? inputs = null) =>
         _services.RunUnit(key ?? "", ScriptValues.ToValueMap(inputs));
+
+    /// <summary>按失败性质抛错：<c>ctx.Fail("notFound", "没找到")</c>（只认 ActionErrors.Keys）。</summary>
+    public void Fail(string kind, string message)
+    {
+        ActionErrorKind parsed = ActionErrors.ParseKey(kind);
+        if (parsed == ActionErrorKind.unknown && !string.Equals((kind ?? "").Trim(), "unknown",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            throw ActionErrors.Precondition(
+                $"未知的失败性质「{kind}」；可用 {string.Join(" / ", ActionErrors.Keys)}");
+        }
+
+        throw new ActionException(message ?? "", parsed);
+    }
+
+    /// <summary>本次运行的键值缓存（不落盘，运行结束清空；脚本自己起线程时不是线程安全）。</summary>
+    public ScriptCache Cache { get; } = new();
+
+    /// <summary>
+    /// 调子动作的异步写法。只是把同步 <see cref="Call"/> 包成已完成的 Task；
+    /// **仍在脚本主线程调用**（不要 `await Task.Run(() =&gt; ctx.CallAsync(...))`）。
+    /// </summary>
+    public Task<IReadOnlyDictionary<string, Value>> CallAsync(string subActionId, object? inputs = null) =>
+        Task.FromResult(Call(subActionId, inputs));
+
+    /// <summary>调动作单元的异步写法；与 <see cref="RunUnit"/> 同一线程约束。</summary>
+    public Task<IReadOnlyDictionary<string, Value>> RunSpAsync(string key, object? inputs = null) =>
+        Task.FromResult(RunUnit(key, inputs));
+
+    /// <summary>按白名单类型读变量：string / double / bool / Value / IReadOnlyList&lt;Value&gt; / IReadOnlyDictionary。</summary>
+    public T ValueOf<T>(string name)
+    {
+        Value value = Vars.Get(name);
+        object? result = typeof(T) switch
+        {
+            Type t when t == typeof(Value) => value,
+            Type t when t == typeof(string) => value.AsText(),
+            Type t when t == typeof(double) => value.AsNumber(),
+            Type t when t == typeof(int) => (int)Math.Round(value.AsNumber()),
+            Type t when t == typeof(long) => (long)Math.Round(value.AsNumber()),
+            Type t when t == typeof(bool) => value.AsBool(),
+            Type t when t == typeof(IReadOnlyList<Value>) => value.AsList(),
+            Type t when t == typeof(IReadOnlyDictionary<string, Value>) => value.Members,
+            _ => null,
+        };
+
+        if (result is T typed) return typed;
+        throw ActionErrors.Precondition(
+            $"ValueOf<{typeof(T).Name}> 不支持：可用 Value / string / double / int / long / bool / IReadOnlyList<Value> / IReadOnlyDictionary<string, Value>");
+    }
+}
+
+/// <summary>脚本里 <c>ctx.Cache</c> 的键值缓存（本次运行内有效，不落盘）。</summary>
+public sealed class ScriptCache
+{
+    private readonly Dictionary<string, object?> _items = new(StringComparer.OrdinalIgnoreCase);
+
+    public void Set(string key, object? value) => _items[key ?? ""] = value;
+
+    public object? Get(string key) => _items.TryGetValue(key ?? "", out object? value) ? value : null;
+
+    public T? Get<T>(string key, T? fallback = default) =>
+        _items.TryGetValue(key ?? "", out object? value) && value is T typed ? typed : fallback;
+
+    public bool Remove(string key) => _items.Remove(key ?? "");
+
+    public void Clear() => _items.Clear();
 }
 
 /// <summary>Roslyn globals：脚本里用 <c>vars</c> / <c>ctx</c> 访问宿主对象。</summary>

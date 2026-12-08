@@ -65,6 +65,7 @@ public sealed class ListUnit : IStepUnit
 
     public void Execute(StepContext ctx, StepArgs args)
     {
+        ctx.EnterIteration();
         string op = args.Text("operation").Trim().ToLowerInvariant();
         var items = args.Has("list") ? args.List("list").ToList() : new List<Value>();
         int index = (int)Math.Round(args.Number("index"));
@@ -87,7 +88,7 @@ public sealed class ListUnit : IStepUnit
             case "sum":
             case "avg":
             {
-                double result = Aggregate(items, op);
+                double result = Aggregate(items, op, ctx.EnterIteration);
 
                 ctx.SetOutput("number", Value.FromNumber(result));
                 ctx.SetOutput("text", Value.FromText(result.ToString("0.############", CultureInfo.InvariantCulture)));
@@ -183,10 +184,17 @@ public sealed class ListUnit : IStepUnit
     /// 空列表：两者都是 0，不报错——「没数据」很常见，要不要当失败由调用方按 <c>count</c> 判断。
     /// 有非数字项：**整步失败**并指出第几项（静默跳过会给出一个错的和）。
     /// </remarks>
-    internal static double Aggregate(IReadOnlyList<Value> items, string op)
+    internal static double Aggregate(IReadOnlyList<Value> items, string op) =>
+        Aggregate(items, op, null);
+
+    internal static double Aggregate(IReadOnlyList<Value> items, string op, Action? tick)
     {
         double total = 0;
-        for (int i = 0; i < items.Count; i++) total += ItemNumber(items[i], i);
+        for (int i = 0; i < items.Count; i++)
+        {
+            tick?.Invoke();
+            total += ItemNumber(items[i], i);
+        }
 
         return op == "avg" && items.Count > 0 ? total / items.Count : total;
     }

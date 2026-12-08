@@ -112,10 +112,7 @@ public sealed class DotNetScriptUnit : IStepUnit
             string? sdkError = CachedSdkError(dotnet);
             if (sdkError != null) throw ActionErrors.Precondition(sdkError);
 
-            int timeoutMs = args.Has("timeoutMs")
-                ? Timeouts.Normalize(args.Number("timeoutMs"))
-                : DefaultTimeoutMs;
-            if (timeoutMs < 0) timeoutMs = 0;
+            int timeoutMs = Timeouts.Script(args, DefaultTimeoutMs);
 
             string? actionDir = string.IsNullOrEmpty(ctx.ResourceRoot)
                 ? ActionStore.ActionDirFor(ctx.State.Program.Id)
@@ -145,7 +142,7 @@ public sealed class DotNetScriptUnit : IStepUnit
             workdir ??= tempDir.Length > 0 ? tempDir : Path.GetDirectoryName(source) ?? AppPaths.DefaultWorkdir();
 
             var argv = new List<string> { "run", "--file", source };
-            List<string> extra = ArgumentsOf(args);
+            List<string> extra = ArgumentsOf(args, ctx.EnterIteration);
             if (extra.Count > 0)
             {
                 argv.Add("--");
@@ -326,17 +323,21 @@ public sealed class DotNetScriptUnit : IStepUnit
     /// <summary>
     /// <c>arguments</c> 参数的两种形态：列表变量每项一个参数（空串保留），文本仍按命令行解析。
     /// </summary>
-    internal static List<string> ArgumentsOf(StepArgs args)
+    internal static List<string> ArgumentsOf(StepArgs args) => ArgumentsOf(args, null);
+
+    internal static List<string> ArgumentsOf(StepArgs args, Action? tick)
     {
         if (!args.Has("arguments")) return new List<string>();
         Value value = args.Get("arguments");
         if (value.Kind == ValueKind.list)
             return value.Items.Select(item => item.AsText()).ToList();
-        return SplitArguments(value.AsText());
+        return SplitArguments(value.AsText(), tick);
     }
 
     /// <summary>按命令行规则拆参数：双引号包住的一段算一个，连续空白分隔。</summary>
-    internal static List<string> SplitArguments(string? text)
+    internal static List<string> SplitArguments(string? text) => SplitArguments(text, null);
+
+    internal static List<string> SplitArguments(string? text, Action? tick)
     {
         var result = new List<string>();
         string raw = text ?? "";
@@ -346,6 +347,7 @@ public sealed class DotNetScriptUnit : IStepUnit
 
         for (int i = 0; i < raw.Length; i++)
         {
+            tick?.Invoke();
             char c = raw[i];
             if (c == '"')
             {

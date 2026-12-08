@@ -69,7 +69,7 @@ public sealed class FileHashUnit : IStepUnit
         {
             using var stream = File.OpenRead(path);
             size = stream.Length;
-            hash = algorithm == "crc32" ? Crc32.Compute(stream) : Hashed(stream, algorithm);
+            hash = algorithm == "crc32" ? Crc32.Compute(stream, ctx.EnterIteration) : Hashed(stream, algorithm, ctx);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -82,15 +82,24 @@ public sealed class FileHashUnit : IStepUnit
         ctx.SetOutput("found", Value.FromBool(true));
     }
 
-    private static string Hashed(Stream stream, string algorithm)
+    private static string Hashed(Stream stream, string algorithm, StepContext ctx)
     {
-        using HashAlgorithm hasher = algorithm switch
+        using IncrementalHash hasher = algorithm switch
         {
-            "md5" => MD5.Create(),
-            "sha1" => SHA1.Create(),
-            _ => SHA256.Create(),
+            "md5" => IncrementalHash.CreateHash(HashAlgorithmName.MD5),
+            "sha1" => IncrementalHash.CreateHash(HashAlgorithmName.SHA1),
+            _ => IncrementalHash.CreateHash(HashAlgorithmName.SHA256),
         };
-        return Convert.ToHexString(hasher.ComputeHash(stream)).ToLowerInvariant();
+
+        var buffer = new byte[64 * 1024];
+        int read;
+        while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            ctx.EnterIteration();
+            hasher.AppendData(buffer, 0, read);
+        }
+
+        return Convert.ToHexString(hasher.GetHashAndReset()).ToLowerInvariant();
     }
 }
 

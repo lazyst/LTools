@@ -54,6 +54,7 @@ public sealed class BrowserUploadUnit : IStepUnit
         long total = 0;
         foreach (string path in paths)
         {
+            ctx.EnterIteration();
             string full = Path.GetFullPath(path);
             if (!File.Exists(full))
                 throw ActionErrors.NotFound("要上传的文件不存在：" + full);
@@ -104,6 +105,7 @@ public sealed class BrowserUploadUnit : IStepUnit
                 long sent = 0;
                 while (sent < length)
                 {
+                    ctx.EnterIteration();
                     int read = stream.Read(buffer, 0, (int)Math.Min(buffer.Length, length - sent));
                     if (read <= 0) throw new IOException("读取上传文件时提前结束：" + full);
 

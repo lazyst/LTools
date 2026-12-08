@@ -18,9 +18,10 @@ internal static partial class AiToolHandlers
         ("窗口 / 控件 / 截图 / 取点 / 找图", "desktop-inspect", "单元卡片", "window.* / ui.uia / screen.*"),
         ("条件 / 循环 / 并行", null, "fields/conditions", "flow.if / flow.forEach / flow.parallel"),
         ("特殊值 / 键鼠录制数据", null, "fields/special-values / fields/macro-data", "—"),
+        ("失败性质 / 重试", null, "fields/failures", "retryOn / retry"),
     };
 
-    /// <summary>能力地图：用户想要 → 首选 → 不要（与 <c>index.md</c> 同一份）。</summary>
+    /// <summary>能力地图：用户想要 → 首选 → 不要（与 <c>index.md</c> 同一份，这里只留摘要）。</summary>
     private static readonly (string Want, string Use, string Avoid)[] CapabilityMap =
     {
         ("等窗口出现 / 消失", "window.wait", "flow.delay 猜时间"),
@@ -28,11 +29,10 @@ internal static partial class AiToolHandlers
         ("找屏幕上的字 / 图", "screen.findText / screen.findImage", "像素循环 / 脚本 OCR"),
         ("点网页元素", "browser.* + 定位器", "input.mouse 猜坐标"),
         ("点桌面控件", "ui.uia（Name / AutomationId）", "纯坐标点击"),
-        ("处理文本", "text.process / text.regex", "脚本写正则"),
-        ("解析 JSON / 列表", "data.json / data.list", "脚本手写解析"),
-        ("弹表单收参数", "ui.xaml", "多个 ui.input 串联"),
-        ("启动程序", "app.launch（应用目录）", "app.runCommand 拼路径"),
-        ("读文件当参数", "草稿 files/ + __files", "绝对路径写死"),
+        ("并行 / 另起运行", "flow.parallel / run.start / run.wait", "delay 猜时间"),
+        ("LTools 自身", "ltools.note* / share* / panel* / backupNow / stash*", "模拟点界面"),
+        ("表单 / 本机接口", "ui.form / server.http（loopback + 口令）", "多个 ui.input / 脚本裸开端口"),
+        ("启动程序 / 读文件", "app.launch / 草稿 files/ + __files", "拼命令行 / 绝对路径"),
     };
 
     public static Dictionary<string, object?> Guide(string? task, string? depth)

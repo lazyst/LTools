@@ -34,6 +34,7 @@ public static class BuiltInUnits
         // —— 界面 / 文本 ——
         registry.Register(new ToastUnit());
         registry.Register(new UserInputUnit());
+        registry.Register(new FormUnit());
         registry.Register(new UserXamlUnit());
         registry.Register(new ConfirmUnit());
         registry.Register(new SelectUnit());
@@ -135,6 +136,7 @@ public static class BuiltInUnits
         registry.Register(new OpenUrlUnit());
         registry.Register(new WebRequestUnit());
         registry.Register(new WebDownloadUnit());
+        registry.Register(new HttpServerUnit());
         registry.Register(new HtmlUnit());
 
         // —— 浏览器 ——

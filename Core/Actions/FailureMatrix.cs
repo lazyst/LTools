@@ -1,0 +1,82 @@
+using System;
+using System.Collections.Generic;
+
+namespace LTools.Core.Actions;
+
+/// <summary>
+/// 失败性质矩阵：每个动作单元**可能抛出**哪些 <see cref="ActionErrorKind"/>，按单元族给一份契约表。
+/// </summary>
+/// <remarks>
+/// <para>
+/// 性质只标在语义明确处；表里同时保留 <see cref="ActionErrorKind.unknown"/>，因为任何单元都可能有
+/// 未分类的运行错误。等待类单元把 <c>timeout</c> 写进表里，但运行时不抛——「等不到」是正常返回
+/// （<c>done / found / changed = false</c>），见 <c>fields/failures</c>。
+/// </para>
+/// <para>
+/// 表是**纯声明**，不改变控制流；<c>retryOn</c> 据此挑要重试的失败。新增单元按族归属即可，
+/// <c>declaration</c> 自测会遍历全部单元检查「至少一类、带 timeoutMs 必须含 timeout、没有 aborted」。
+/// </para>
+/// </remarks>
+internal static class FailureMatrix
+{
+    private static readonly ActionErrorKind[] Base = { ActionErrorKind.unknown };
+
+    public static IReadOnlyList<ActionErrorKind> Of(UnitSpec spec)
+    {
+        IReadOnlyList<ActionErrorKind> family = Family(spec);
+        if (!spec.Inputs.Any(input => input.Key.Equals("timeoutMs", StringComparison.OrdinalIgnoreCase)))
+            return family;
+
+        var withTimeout = new List<ActionErrorKind>(family);
+        if (!withTimeout.Contains(ActionErrorKind.timeout)) withTimeout.Add(ActionErrorKind.timeout);
+        return withTimeout;
+    }
+
+    private static IReadOnlyList<ActionErrorKind> Family(UnitSpec spec)
+    {
+        string key = spec.Key;
+
+        if (key is "window.wait" or "screen.waitChange" or "input.waitClipboard" or "browser.wait")
+            return Set(ActionErrorKind.timeout, ActionErrorKind.notFound, ActionErrorKind.precondition);
+        if (key is "screen.findText" or "screen.findImage" or "input.clickImage" or "input.clickText")
+            return Set(ActionErrorKind.notFound, ActionErrorKind.timeout, ActionErrorKind.precondition);
+        if (key.StartsWith("browser.", StringComparison.OrdinalIgnoreCase))
+            return Set(ActionErrorKind.notFound, ActionErrorKind.timeout, ActionErrorKind.precondition);
+        if (key.StartsWith("web.", StringComparison.OrdinalIgnoreCase))
+            return Set(ActionErrorKind.notFound, ActionErrorKind.timeout, ActionErrorKind.precondition);
+        if (key.StartsWith("script.", StringComparison.OrdinalIgnoreCase))
+            return Set(ActionErrorKind.timeout, ActionErrorKind.precondition);
+        if (key.StartsWith("file.", StringComparison.OrdinalIgnoreCase)
+            || key is "path.parts" or "image.info")
+            return Set(ActionErrorKind.notFound, ActionErrorKind.precondition);
+        if (key.StartsWith("screen.", StringComparison.OrdinalIgnoreCase))
+            return Set(ActionErrorKind.notFound, ActionErrorKind.precondition, ActionErrorKind.timeout);
+        if (key.StartsWith("window.", StringComparison.OrdinalIgnoreCase)
+            || key.StartsWith("ui.uia", StringComparison.OrdinalIgnoreCase)
+            || key.StartsWith("app.", StringComparison.OrdinalIgnoreCase))
+            return Set(ActionErrorKind.notFound, ActionErrorKind.precondition);
+        if (key.StartsWith("image.", StringComparison.OrdinalIgnoreCase))
+            return Set(ActionErrorKind.notFound, ActionErrorKind.precondition);
+        if (key.StartsWith("ui.", StringComparison.OrdinalIgnoreCase)
+            || key.StartsWith("ltools.", StringComparison.OrdinalIgnoreCase)
+            || key.StartsWith("clipboard.", StringComparison.OrdinalIgnoreCase))
+            return Set(ActionErrorKind.precondition, ActionErrorKind.notFound);
+        if (key.StartsWith("crypto.", StringComparison.OrdinalIgnoreCase)
+            || key.StartsWith("text.", StringComparison.OrdinalIgnoreCase)
+            || key.StartsWith("data.", StringComparison.OrdinalIgnoreCase)
+            || key.StartsWith("state.", StringComparison.OrdinalIgnoreCase)
+            || key.StartsWith("input.", StringComparison.OrdinalIgnoreCase))
+            return Set(ActionErrorKind.precondition);
+
+        // 流程 / 子动作 / 运行控制：参数写错是 precondition，其余是 unknown。
+        return Set(ActionErrorKind.precondition);
+    }
+
+    private static IReadOnlyList<ActionErrorKind> Set(params ActionErrorKind[] kinds)
+    {
+        var all = new List<ActionErrorKind>(Base);
+        foreach (ActionErrorKind kind in kinds)
+            if (!all.Contains(kind)) all.Add(kind);
+        return all;
+    }
+}

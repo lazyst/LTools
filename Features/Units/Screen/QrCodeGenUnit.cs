@@ -68,7 +68,7 @@ public sealed class QrCodeGenUnit : IStepUnit
         if (text.Length == 0) throw ActionErrors.Precondition("二维码内容不能为空");
 
         using System.Drawing.Bitmap bitmap = QrCodeAlgorithms.Generate(
-            text, (int)args.Number("size"), (int)args.Number("margin"), args.Text("level"));
+            text, (int)args.Number("size"), (int)args.Number("margin"), args.Text("level"), ctx.EnterIteration);
 
         string target = args.Text("target").Trim();
         string path;

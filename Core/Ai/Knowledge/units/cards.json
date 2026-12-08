@@ -653,6 +653,59 @@
             "out": { "text": "paragraph" } }
         ]
       }
+    },
+    "ui.form": {
+      "aliases": ["表单", "form", "ui.form", "声明式表单"],
+      "summary": "用 JSON 字段清单弹表单，结果写成对象变量；取消 found=false。",
+      "pitfalls": [
+        "select / radio 必须给 options；字段 key 唯一。",
+        "整步需要人操作，AI 真跑会被 needs_human 拦住。",
+        "取消 / 关窗不是失败，found=false；复杂界面用 ui.xaml。"
+      ],
+      "refs": ["fields/ui-form", "skills/forms"],
+      "example": {
+        "name": "登记一张表单",
+        "variables": [
+          { "key": "form", "type": "object", "default": {} },
+          { "key": "found", "type": "bool", "default": false }
+        ],
+        "steps": [
+          { "unit": "ui.form",
+            "in": { "title": "登记", "fields": "[{\"key\":\"name\",\"label\":\"姓名\",\"type\":\"text\",\"required\":true},{\"key\":\"agree\",\"label\":\"同意\",\"type\":\"boolean\"}]" },
+            "out": { "values": "form", "found": "found" } }
+        ]
+      }
+    },
+    "server.http": {
+      "aliases": ["HTTP 服务", "server.http", "本机接口", "路由"],
+      "summary": "本机带口令的 HTTP 服务，按路由把请求交给动作内子动作。",
+      "pitfalls": [
+        "口令必填；默认只绑 127.0.0.1，请求要带 X-Token。",
+        "长驻步骤：timeoutMs 用 -1，停止热键收尾；端口占用是 precondition。",
+        "子动作必须是本动作的 subActions；找不到整步失败。"
+      ],
+      "refs": ["fields/server-http", "fields/http", "skills/server"],
+      "example": {
+        "name": "开一个 hello 服务",
+        "variables": [
+          { "key": "口令", "type": "text", "default": "", "direction": "input" },
+          { "key": "requests", "type": "number", "default": 0 }
+        ],
+        "steps": [
+          { "unit": "server.http",
+            "in": { "port": 18770, "password": "${口令}", "routes": "^/hello$:GET:hello", "scope": "loopback", "timeoutMs": -1 },
+            "out": { "requests": "requests" } }
+        ],
+        "subActions": [
+          { "id": "hello", "name": "hello",
+            "variables": [
+              { "key": "Path", "direction": "input" },
+              { "key": "Method", "direction": "input" },
+              { "key": "RespBody", "direction": "output" }
+            ],
+            "steps": [ { "unit": "flow.set", "in": { "name": "RespBody", "value": "hi ${Method} ${Path}" } } ] }
+        ]
+      }
     }
   }
 }

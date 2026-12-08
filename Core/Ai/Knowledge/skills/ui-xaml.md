@@ -52,3 +52,10 @@
 - 根必须 `<Window>`；不许 `x:Class` / `x:Code` / `x:Static`、任意 `clr-namespace`。
 - 写完先 `ltools_ui_preview(xaml, data?)` 离屏渲染成 PNG 看一眼；它不显示窗口、不执行事件。
 - `mode=wait` 会等人关窗，MCP 真跑返回 `needs_human`。
+## 何时用 / Checklist / 硬规则 / 模板 / Not for（技能卡固定五节）
+
+- **何时用**：本卡顶部的目标与触发场景；只在这些场景读它。
+- **Checklist**：先按本卡正文的编号顺序做完，再开始写草稿。
+- **硬规则**：`rules` 优先；不确定的键以 `units_get` 为准，不发明键 / 选项。
+- **模板**：改动写 `ltools_staging_patch` 的最小 JSON Pointer，不贴整段动作。
+- **Not for**：不属于本卡的任务读相邻技能（`ltools_skill_list`），别把本卡规则套过去。

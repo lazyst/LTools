@@ -29,6 +29,8 @@ internal static class ValidatorSuite
         cases.Add(new("validator", "超大动作给提醒", LargeAction));
         cases.Add(new("validator", "常驻脚本超时给提醒", ResidentScriptTimeout));
         cases.Add(new("validator", "文件夹参数写成文件路径", FolderParamLooksFile));
+        cases.Add(new("validator", "单元自带校验：专属规则与普通单元互不影响", UnitOwnedRules));
+        cases.Add(new("validator", "C# 界面代码 / await 的线程权限提示", ScriptThreadRules));
     }
 
     private static void Clean()
@@ -295,6 +297,55 @@ internal static class ValidatorSuite
     }
 
     // ============ 工具 ============
+
+    /// <summary>WPF / WinForms 代码不能留在提权进程；background + await + ctx.Call 给提醒。</summary>
+    private static void ScriptThreadRules()
+    {
+        ActionValidationResult ui = Validate(Program(Step.Of("script.csharp")
+            .WithText("code", "var w = new System.Windows.Window();")
+            .WithText("permission", "inherit")));
+        Check.True(Has(ui, IssueSeverity.error, "/steps/0/in/permission"),
+            "WPF + inherit 应报错：" + Describe(ui));
+
+        ActionValidationResult awaitCall = Validate(Program(Step.Of("script.csharp")
+            .WithText("code", "await Task.Delay(1); ctx.Call(\"x\");")));
+        Check.True(Has(awaitCall, IssueSeverity.warning, "/steps/0/in/thread"),
+            "await + ctx.Call 应提醒线程：" + Describe(awaitCall));
+
+        ActionValidationResult plain = Validate(Program(Step.Of("script.csharp")
+            .WithText("code", "return 1;")));
+        Check.Equal(0, plain.Issues.Count, "普通脚本不该被线程规则打扰：" + Describe(plain));
+    }
+
+    /// <summary>
+    /// 专属规则跟着单元走：返回 / 宏 / 条件循环 / 常驻脚本各由自己报；普通单元不受影响。
+    /// </summary>
+    private static void UnitOwnedRules()
+    {
+        ActionValidationResult clean = Validate(Program(
+            Step.Of("flow.set").WithText("name", "v").WithText("value", "x")));
+        Check.Equal(0, clean.Issues.Count, "普通单元不该被专属规则波及：" + Describe(clean));
+
+        ActionValidationResult topReturn = Validate(Program(Step.Of("flow.return")));
+        Check.True(Has(topReturn, IssueSeverity.error, "/steps/0"),
+            "动作里用「返回」应报错：" + Describe(topReturn));
+
+        ActionValidationResult macro = Validate(Program(Step.Of("input.macro")));
+        Check.True(Has(macro, IssueSeverity.error, "/steps/0/in/data"),
+            "没有录制数据应报错：" + Describe(macro));
+
+        ActionValidationResult loop = Validate(Program(Step.Of("flow.while")));
+        Check.True(Has(loop, IssueSeverity.warning, "/steps/0"),
+            "条件循环应给无界提醒：" + Describe(loop));
+
+        var resident = Program(Step.Of("script.csharp")
+            .WithText("code", "1;")
+            .With("timeoutMs", StepArg.FromNumber(500)));
+        resident.Resident = true;
+        ActionValidationResult script = Validate(resident);
+        Check.True(Has(script, IssueSeverity.warning, "/steps/0/in/timeoutMs"),
+            "常驻脚本有限超时应提醒：" + Describe(script));
+    }
 
     private static ActionValidationResult Validate(ActionProgram program, string? resourceRoot = null,
         bool draftCheck = false) =>

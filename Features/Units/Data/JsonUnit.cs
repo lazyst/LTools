@@ -41,6 +41,7 @@ public sealed class JsonUnit : IStepUnit
 
     public void Execute(StepContext ctx, StepArgs args)
     {
+        ctx.EnterIteration();
         string json = args.Text("text");
         if (json.Trim().Length == 0) throw new ActionException("没有 JSON 文本");
 

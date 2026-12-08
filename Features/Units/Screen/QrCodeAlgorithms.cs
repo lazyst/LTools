@@ -32,7 +32,7 @@ internal static class QrCodeAlgorithms
     internal readonly record struct DecodeResult(string? Text, string Type);
 
     /// <summary>把文本编成二维码位图（含安静区）；位图由调用方负责 Dispose。</summary>
-    public static Bitmap Generate(string text, int size, int margin, string level)
+    public static Bitmap Generate(string text, int size, int margin, string level, Action? tick = null)
     {
         size = (int)Math.Clamp(size, 64, 2048);
         margin = (int)Math.Clamp(margin, 0, 32);
@@ -54,6 +54,7 @@ internal static class QrCodeAlgorithms
             byte[] row = new byte[data.Stride];
             for (int y = 0; y < matrix.Height; y++)
             {
+                tick?.Invoke();
                 Array.Clear(row, 0, row.Length);
                 for (int x = 0; x < matrix.Width; x++)
                 {
@@ -73,7 +74,7 @@ internal static class QrCodeAlgorithms
     }
 
     /// <summary>识别位图里的二维码；没找到 / 解码异常一律返回 <c>Text = null</c>，不抛。</summary>
-    public static DecodeResult Read(Bitmap bitmap)
+    public static DecodeResult Read(Bitmap bitmap, Action? tick = null)
     {
         int w = bitmap.Width, h = bitmap.Height;
         BitmapData data = bitmap.LockBits(
@@ -94,7 +95,10 @@ internal static class QrCodeAlgorithms
         {
             byte[] tight = new byte[w * h * 4];
             for (int y = 0; y < h; y++)
+            {
+                tick?.Invoke();
                 Array.Copy(pixels, y * data.Stride, tight, y * w * 4, w * 4);
+            }
             pixels = tight;
         }
 

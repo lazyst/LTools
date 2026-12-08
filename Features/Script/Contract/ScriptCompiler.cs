@@ -57,10 +57,30 @@ internal static class ScriptCompiler
 
     private static readonly string[] Imports =
     {
-        "System", "System.Collections.Generic", "System.Linq", "System.IO",
-        "System.Text", "System.Text.RegularExpressions", "System.Text.Json",
-        "System.Threading", "System.Threading.Tasks", "LTools.Core.Actions",
+        "System", "System.Collections", "System.Collections.Generic", "System.Collections.Concurrent",
+        "System.Linq", "System.IO", "System.Reflection", "System.Net", "System.Text",
+        "System.Text.RegularExpressions", "System.Text.Json", "System.Threading", "System.Threading.Tasks",
+        "LTools.Core.Actions",
     };
+
+    /// <summary>代码里出现这些关键字 / 类型名时补的框架程序集（表驱动，新增规则只加一行）。</summary>
+    internal static readonly (string Needle, string[] Assemblies)[] ReferenceRules =
+    {
+        ("System.Net.Http", new[] { "System.Net.Http" }),
+        ("HttpClient", new[] { "System.Net.Http" }),
+        ("HttpListener", new[] { "System.Net.HttpListener" }),
+        ("System.Xml", new[] { "System.Xml.ReaderWriter", "System.Xml.Linq" }),
+        ("System.Windows.Forms", new[] { "System.Windows.Forms" }),
+        ("System.Drawing", new[] { "System.Drawing.Common", "System.Drawing.Primitives" }),
+        ("new Bitmap", new[] { "System.Drawing.Common", "System.Drawing.Primitives" }),
+        ("System.Data", new[] { "System.Data.Common" }),
+        ("System.Net.Sockets", new[] { "System.Net.Sockets" }),
+        ("TcpClient", new[] { "System.Net.Sockets" }),
+        ("UdpClient", new[] { "System.Net.Sockets" }),
+    };
+
+    /// <summary>默认 using（顺序固定；自测按集合比较）。</summary>
+    internal static IReadOnlyList<string> DefaultImports => Imports;
 
     private const int MaxCachedReferences = 64;
 
@@ -143,9 +163,14 @@ internal static class ScriptCompiler
         // 否则用户得手写 #r 指到运行时目录（见 docs/script.md 的例子）。
         bool listener = source.Contains("HttpListener", StringComparison.Ordinal);
 
+        var extra = new List<string>();
+        foreach (var rule in ReferenceRules)
+            if (source.Contains(rule.Needle, StringComparison.Ordinal))
+                extra.AddRange(rule.Assemblies);
+
         var all = new List<string>();
         if (references != null) all.AddRange(references);
-        all.AddRange(DefaultReferencePaths(wpf, http, xml, listener));
+        all.AddRange(DefaultReferencePaths(wpf, http, xml, listener, extra));
 
         return new ScriptCompileOptions
         {
@@ -339,7 +364,8 @@ internal static class ScriptCompiler
         new(StringComparer.OrdinalIgnoreCase);
     private static readonly Queue<string> ReferenceOrder = new();
 
-    private static List<string> DefaultReferencePaths(bool wpf, bool http, bool xml, bool listener)
+    private static List<string> DefaultReferencePaths(bool wpf, bool http, bool xml, bool listener,
+        IReadOnlyList<string>? extra = null)
     {
         var paths = new List<string>
         {
@@ -366,6 +392,10 @@ internal static class ScriptCompiler
             AddIfPresent(paths, "System.Xml.Linq");
         }
 
+        if (extra != null)
+            foreach (string name in extra)
+                AddIfPresent(paths, name);
+
         if (wpf)
         {
             foreach (string name in new[]
@@ -381,7 +411,7 @@ internal static class ScriptCompiler
             }
         }
 
-        return paths;
+        return paths.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     private static void AddIfPresent(List<string> paths, string simpleName)

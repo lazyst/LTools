@@ -231,6 +231,9 @@ public sealed class UnitSpec
 
     public IReadOnlyList<OutputSpec> Outputs { get; init; } = Array.Empty<OutputSpec>();
 
+    /// <summary>这个单元可能抛出的失败性质（契约表 <see cref="FailureMatrix"/>；只用于 retryOn / 文档）。</summary>
+    public IReadOnlyList<ActionErrorKind> Failures => FailureMatrix.Of(this);
+
     /// <summary>
     /// 参数可见性模型（选项门槛 + 附加条件）：第一次求值时建一次并缓存。
     /// 声明在对象初始化器里才赋完，所以只能延迟建（<see cref="Lazy{T}"/>，线程安全）。

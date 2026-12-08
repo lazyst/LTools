@@ -1,3 +1,5 @@
+> 检索别名：特殊值 · specialValues · 0 · -1 · 留空 · 默认值 · 一直等
+
 # 字段：特殊值（0 / -1 / 留空）
 
 > 特殊值会改变语义；界面下拉与 `units_get().inputs[].specialValues` 同一份声明。

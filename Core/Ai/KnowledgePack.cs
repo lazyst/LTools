@@ -71,6 +71,10 @@ internal static class KnowledgePack
         ("ui-xaml", "用户界面（ui.xaml）", "表单 / 卡片 / 列表 / 预览"),
         ("scripts", "脚本（C# / Python / PowerShell / AHK）", "动作单元做不了的格式"),
         ("desktop-inspect", "桌面取参与验证", "窗口 / 控件 / 截图 / 取点 / 找图"),
+        ("flows", "条件、循环与并行", "when / 循环体 / 并行分支 / 失败重试"),
+        ("data-text", "文本与数据", "正则 / JSON / 列表 / 计算 / 编码"),
+        ("forms", "声明式表单与界面", "ui.form / ui.xaml / 收参数"),
+        ("server", "本机 HTTP 服务", "server.http / 路由 / 口令 / 回落到静态文件"),
     };
 
     /// <summary>复杂字段文档（运行时文件名 → 何时读）。</summary>
@@ -81,6 +85,19 @@ internal static class KnowledgePack
         ("ui-xaml", "ui.xaml 字段"),
         ("macro-data", "键鼠录制数据"),
         ("special-values", "特殊值（0 / -1 / 留空）"),
+        ("failures", "失败性质与重试"),
+        ("http", "HTTP 请求与下载"),
+        ("json-path", "JSON 路径（data.json）"),
+        ("screen-region", "屏幕区域（region）"),
+        ("ui-form", "ui.form 表单"),
+        ("server-http", "server.http 路由与口令"),
+    };
+
+    /// <summary>docs/ 下接入 <c>docs_get</c> 的两篇长文档（运行时键 → 仓库路径）。</summary>
+    internal static readonly (string Name, string Relative)[] DocCatalog =
+    {
+        ("script", "docs/script.md"),
+        ("action-units", "docs/action-units.md"),
     };
 
     /// <summary>Ensure / Regenerate 的进程内串行锁：docs_get 可能并发，不能同时写五份文件。</summary>
@@ -136,6 +153,7 @@ internal static class KnowledgePack
         System.IO.Directory.CreateDirectory(SkillsDir);
         System.IO.Directory.CreateDirectory(FieldsDir);
         System.IO.Directory.CreateDirectory(UnitsCardsDir);
+        System.IO.Directory.CreateDirectory(Path.Combine(Dir, "docs"));
 
         string units = BuildUnitsMarkdown();
         var files = new SortedDictionary<string, string>(StringComparer.Ordinal)
@@ -176,6 +194,9 @@ internal static class KnowledgePack
 
         foreach ((string name, _) in FieldCatalog)
             yield return ($"fields/{name}.md", LoadEmbedded($"fields/{name}.md"));
+
+        foreach ((string name, string relative) in DocCatalog)
+            yield return ($"docs/{name}.md", LoadEmbedded(relative));
 
         yield return ("units/cards.json", LoadEmbedded("units/cards.json"));
     }
@@ -321,6 +342,14 @@ internal static class KnowledgePack
                     $"未知的字段文档：{field}（可用 {string.Join(" / ", FieldCatalog.Select(item => item.Name))}）");
             path = Path.Combine(FieldsDir, field + ".md");
         }
+        else if (key.StartsWith("docs/", StringComparison.Ordinal))
+        {
+            string doc = key["docs/".Length..];
+            if (!DocCatalog.Any(item => string.Equals(item.Name, doc, StringComparison.OrdinalIgnoreCase)))
+                throw new ArgumentException(
+                    $"未知的文档：{doc}（可用 {string.Join(" / ", DocCatalog.Select(item => item.Name))}）");
+            path = Path.Combine(Dir, "docs", doc + ".md");
+        }
         else
         {
             path = key switch
@@ -332,9 +361,11 @@ internal static class KnowledgePack
                 "examples" => ExamplesPath,
                 "browser" => BrowserPath,
                 "ui" => UiPath,
+                "script" => Path.Combine(Dir, "docs", "script.md"),
+                "action-units" => Path.Combine(Dir, "docs", "action-units.md"),
                 "units/cards" or "cards" => Path.Combine(UnitsCardsDir, "cards.json"),
                 _ => throw new ArgumentException(
-                    $"未知的知识文件：{name}（可用 index / rules / format / units / examples / browser / ui / skills/名 / fields/名）"),
+                    $"未知的知识文件：{name}（可用 index / rules / format / units / examples / browser / ui / script / action-units / skills/名 / fields/名）"),
             };
         }
 
@@ -1062,10 +1093,130 @@ agent 自己不要去调 `browser.pick`，用 `ltools_browser_inspect` 探，或
     // ============ 单元卡片 / 技能 / 清单 ============
 
     private static readonly Lazy<IReadOnlyDictionary<string, UnitCard>> _cards =
-        new(() => ParseCards(LoadEmbedded("units/cards.json")), LazyThreadSafetyMode.ExecutionAndPublication);
+        new(BuildCards, LazyThreadSafetyMode.ExecutionAndPublication);
 
-    /// <summary>精选单元卡片（示例 / 反例 / 知识引用）；没有卡片的单元只按 UnitSpec 生成摘要。</summary>
+    /// <summary>精选单元卡片（示例 / 反例 / 知识引用）；没有卡片的单元按 UnitSpec 生成摘要。</summary>
     internal static IReadOnlyDictionary<string, UnitCard> Cards => _cards.Value;
+
+    /// <summary>
+    /// 卡片覆盖**全部已注册单元**：`cards.json` 只写精选的（带示例 / 别名 / 特殊坑），
+    /// 其余按 <see cref="UnitSpec"/> 现生成摘要、坑与知识引用。新单元不需要手写卡片也有摘要。
+    /// </summary>
+    private static Dictionary<string, UnitCard> BuildCards()
+    {
+        Dictionary<string, UnitCard> curated = ParseCards(LoadEmbedded("units/cards.json"));
+        var result = new Dictionary<string, UnitCard>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in curated) result[pair.Key] = pair.Value;
+
+        foreach (IStepUnit unit in StepRegistry.Default.Units)
+        {
+            UnitSpec spec = unit.Spec;
+            if (result.TryGetValue(spec.Key, out UnitCard? existing))
+            {
+                var refs = existing.KnowledgeRefs
+                    .Concat(AutoRefs(spec))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                result[spec.Key] = existing with
+                {
+                    Summary = string.IsNullOrWhiteSpace(existing.Summary) ? SummaryOf(spec) : existing.Summary,
+                    Pitfalls = existing.Pitfalls.Count > 0 ? existing.Pitfalls : AutoPitfalls(spec),
+                    KnowledgeRefs = refs,
+                };
+                continue;
+            }
+
+            result[spec.Key] = new UnitCard(spec.Key, SummaryOf(spec), Array.Empty<string>(),
+                AutoPitfalls(spec), AutoRefs(spec), null);
+        }
+
+        return result;
+    }
+
+    private static string SummaryOf(UnitSpec spec)
+    {
+        string name = spec.Name.Trim();
+        string description = spec.Description.Trim();
+        if (description.Length == 0) return name;
+        return description.StartsWith(name, StringComparison.Ordinal) ? description : $"{name}：{description}";
+    }
+
+    /// <summary>按声明自动归纳的坑：等人、超时、子步骤、条件、动态入参。</summary>
+    private static IReadOnlyList<string> AutoPitfalls(UnitSpec spec)
+    {
+        var pitfalls = new List<string>();
+        if (spec.RequiresHuman)
+            pitfalls.Add("整步需要人操作，AI 真跑会被 needs_human 拦住；写完后交给用户验证。");
+
+        InputSpec? timeout = spec.Inputs.FirstOrDefault(input =>
+            input.Key.Equals("timeoutMs", StringComparison.OrdinalIgnoreCase));
+        if (timeout != null)
+        {
+            pitfalls.Add(spec.Key is "window.wait" or "browser.wait" or "screen.waitChange" or "input.waitClipboard"
+                ? "等到上限是正常返回（done / found / changed = false），不是失败；要失败就自己 flow.if + flow.stop。"
+                : "超时是失败（timeout）；命中类找不到是 notFound，只有 retryOn 匹配时才会重试。");
+        }
+
+        if (spec.Body == BodyKind.body)
+            pitfalls.Add("循环体放 body；每轮走 ctx.Wait / EnterIteration，停止热键能打断。");
+        if (spec.Conditioned)
+            pitfalls.Add("条件是步骤字段 when（条件组），不是 in 里的 left / op / right。");
+        if (spec.DynamicInputs)
+            pitfalls.Add("参数名来自调用目标（子动作输入变量 / 动作输入），写错不会报「未知参数」而是被忽略。");
+        if (spec.Inputs.Any(input => input.Editor == InputEditor.enumList))
+            pitfalls.Add("枚举值写英文键，以 units_get 的选项为准；不要自造中文值。");
+
+        if (pitfalls.Count == 0)
+            pitfalls.Add("参数键与选项以 units_get 为准，不要自造键；参数写错的性质是 precondition。");
+
+        return pitfalls;
+    }
+
+    /// <summary>卡片默认引用的知识文件：按分类挑最相关的一份（文件必须真实存在）。</summary>
+    private static IReadOnlyList<string> AutoRefs(UnitSpec spec)
+    {
+        string reference = spec.Category switch
+        {
+            "流程" => spec.Key == "flow.parallel" ? "fields/conditions" : "skills/author-action",
+            "文本与数据" => "skills/data-text",
+            "网络" or "图片" => "skills/author-action",
+            "剪贴板" => "skills/desktop-inspect",
+            "文件" or "脚本" => "skills/scripts",
+            "浏览器" => "skills/browser",
+            "窗口与程序" or "屏幕" or "键鼠与输入" or "LTools 功能" => "skills/desktop-inspect",
+            "界面" => "skills/ui-xaml",
+            _ => "index",
+        };
+
+        var refs = new List<string> { reference };
+        if (spec.Key.StartsWith("browser.", StringComparison.OrdinalIgnoreCase))
+            refs.Add("fields/browser-locators");
+        if (spec.Key.StartsWith("web.", StringComparison.OrdinalIgnoreCase))
+            refs.Add("fields/http");
+        if (spec.Key is "data.json" or "data.jsonEncode")
+            refs.Add("fields/json-path");
+        if (spec.Key.StartsWith("screen.", StringComparison.OrdinalIgnoreCase))
+            refs.Add("fields/screen-region");
+        if (spec.Conditioned)
+            refs.Add("fields/conditions");
+        if (spec.Key == "ui.xaml")
+            refs.Add("fields/ui-xaml");
+        if (spec.Key == "ui.form")
+            refs.Add("fields/ui-form");
+        if (spec.Key == "server.http")
+        {
+            refs.Add("fields/server-http");
+            refs.Add("fields/http");
+        }
+        if (spec.Key == "input.macro")
+            refs.Add("fields/macro-data");
+        if (spec.Inputs.Any(input => input.SpecialValues is { Count: > 0 }))
+            refs.Add("fields/special-values");
+        if (spec.Inputs.Any(input => input.Key.Equals("timeoutMs", StringComparison.OrdinalIgnoreCase)))
+            refs.Add("fields/failures");
+
+        return refs.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
 
     /// <summary>一份单元卡片：别处只读这里，别再手写第二份。</summary>
     internal sealed record UnitCard(
@@ -1150,7 +1301,10 @@ agent 自己不要去调 `browser.pick`，用 `ltools_browser_inspect` 探，或
             return SkillCatalog.Any(item => string.Equals(item.Name, key["skills/".Length..], StringComparison.OrdinalIgnoreCase));
         if (key.StartsWith("fields/", StringComparison.Ordinal))
             return FieldCatalog.Any(item => string.Equals(item.Name, key["fields/".Length..], StringComparison.OrdinalIgnoreCase));
-        return key is "index" or "rules" or "format" or "units" or "examples" or "browser" or "ui" or "units/cards";
+        if (key.StartsWith("docs/", StringComparison.Ordinal))
+            return DocCatalog.Any(item => string.Equals(item.Name, key["docs/".Length..], StringComparison.OrdinalIgnoreCase));
+        return key is "index" or "rules" or "format" or "units" or "examples" or "browser" or "ui"
+            or "script" or "action-units" or "units/cards";
     }
 
     /// <summary>卡片里给这个单元写的别名（大小写不敏感）。</summary>

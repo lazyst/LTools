@@ -24,6 +24,7 @@
 ## 失败怎么走
 
 - 回执带 `code` / `hint` / `docs` / `retryable` / `stateUnknown`。先读 `hint`，再按 `docs` 读对应文档。
+- `notFound` / `timeout` / `precondition` 是失败性质（见 `fields/failures`）：等待类超时通常是正常返回，命中类找不到才是失败。
 - `stateUnknown=true`：写操作可能已经部分生效。先 `staging_open` 看 `revision`，再决定是否重试；**不盲重试**。
 - `needs_human`：这一步要人等（拾取 / 选文件 / 输入框 / 确认 / 取点）。把它留给用户，不要硬等。
 - `busy`：已有自动化在跑，不排队；等结束或 `run_stop`。

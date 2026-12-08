@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using LTools.Core;
+using LTools.Core.Ai;
 using LTools.Core.Running;
 
 namespace LTools.Core.Actions;
@@ -220,7 +221,17 @@ public sealed class ActionEngine
                     {
                         args = ResolveArgs(step, unit.Spec, ctx);
                         ClearOutputs(step, unit.Spec, ctx);
-                        unit.Execute(ctx, args);
+                        // 等人步骤统一在这里暂停预算 / 慢步骤：单元自己弹框、自己轮询，
+                        // 30 分钟运行上限不该把「用户在填表」算成动作自己的耗时。
+                        IDisposable? userWait = HumanSteps.IsHuman(step) ? ctx.State.WaitForUser() : null;
+                        try
+                        {
+                            unit.Execute(ctx, args);
+                        }
+                        finally
+                        {
+                            userWait?.Dispose();
+                        }
                         break;
                     }
                     catch (ActionAbortedException ex)

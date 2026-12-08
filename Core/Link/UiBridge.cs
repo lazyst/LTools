@@ -80,6 +80,15 @@ internal static class UiBridge
         return Ask<UiPickPointReply>(UiMethods.PickPoint, request, dialogId, timeoutMs: 0, token);
     }
 
+    /// <summary>声明式表单；<c>null</c> = 没转交（调用方本地弹）。</summary>
+    public static UiFormReply? TryForm(string title, IReadOnlyList<UiFormField> fields, int timeoutMs,
+        CancellationToken token)
+    {
+        string dialogId = NewDialogId();
+        var request = new UiFormRequest(dialogId, title, new List<UiFormField>(fields), timeoutMs);
+        return Ask<UiFormReply>(UiMethods.Form, request, dialogId, timeoutMs, token);
+    }
+
     private static string NewDialogId() => Guid.NewGuid().ToString("N");
 
     private static T? Ask<T>(string method, object request, string dialogId, int timeoutMs, CancellationToken token)

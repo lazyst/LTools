@@ -35,11 +35,16 @@ internal static class KnowledgeSuite
         cases.Add(new("knowledge", "真实执行：需要人操作的步骤按模式拦住", HumanStepModes));
         cases.Add(new("knowledge", "示例：单元 / 参数 / 输出 / 选项都真的存在", ExamplesUseRealKeys));
         cases.Add(new("knowledge", "知识包：卡片覆盖全部已注册单元", CardsCoverAllUnits));
+        cases.Add(new("knowledge", "知识包：每张卡片都有 summary 与 pitfalls", CardsHaveSummaryAndPitfalls));
         cases.Add(new("knowledge", "知识包：卡片示例经 ActionValidator", CardExamplesValidate));
         cases.Add(new("knowledge", "知识包：别名与知识引用都存在", AliasesAndRefsExist));
         cases.Add(new("knowledge", "知识包：体积预算", SizeBudgets));
         cases.Add(new("knowledge", "知识包：manifest 哈希一致", ManifestMatches));
         cases.Add(new("knowledge", "知识包：guide / 技能 / 字段都读得到", GuideAndSkillsReadable));
+        cases.Add(new("knowledge", "知识包：能力地图里的单元键都真实注册", IndexKeysRegistered));
+        cases.Add(new("knowledge", "知识包：字段目录与文件一一对应", FieldCatalogMatches));
+        cases.Add(new("knowledge", "参数级文档：别名 / 行数 / 被卡片引用", FieldDocsQuality));
+        cases.Add(new("knowledge", "技能卡：≤120 行且固定五节齐全", SkillCardShape));
         cases.Add(new("knowledge", "工具面：路由与写作闭环工具已暴露", ToolSurfaceHasWritingTools));
     }
 
@@ -68,7 +73,28 @@ internal static class KnowledgeSuite
         Check.True((bool)first["hasMore"]!, "还有剩余时 hasMore 应为真");
     }
 
-    /// <summary>精选卡片的每个示例都要能反序列化成 ActionProgram，并通过 ActionValidator（无 error）。</summary>
+    /// <summary>每张卡片都要有一句摘要和至少一条坑；卡片数必须等于注册单元数（160）。</summary>
+    private static void CardsHaveSummaryAndPitfalls()
+    {
+        var registered = StepRegistry.Default.Units.Select(unit => unit.Spec.Key)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        Check.Equal(registered.Count, KnowledgePack.Cards.Count, "卡片数应与注册单元数一致");
+        Check.True(KnowledgePack.Cards.Count >= 160,
+            $"知识包应至少 160 张卡片（实际 {KnowledgePack.Cards.Count}）");
+
+        foreach (var pair in KnowledgePack.Cards)
+        {
+            Check.True(registered.Contains(pair.Key), $"卡片「{pair.Key}」不是已注册单元");
+            var value = pair.Value;
+            Check.True(!string.IsNullOrWhiteSpace(value.Summary), $"卡片「{pair.Key}」缺少 summary");
+            Check.True(value.Pitfalls.Count > 0, $"卡片「{pair.Key}」缺少 pitfalls");
+            Check.True(value.Pitfalls.All(pitfall => pitfall.Trim().Length > 0),
+                $"卡片「{pair.Key}」有空的 pitfall");
+        }
+    }
+
+
     private static void CardExamplesValidate()
     {
         int examples = 0;
@@ -178,6 +204,82 @@ internal static class KnowledgeSuite
         }
     }
 
+    /// <summary>能力地图 / 路由里出现的动作单元键必须真实注册（写错键 = 把 agent 指到不存在的单元）。</summary>
+    private static void IndexKeysRegistered()
+    {
+        string index = KnowledgePack.Read("index");
+        var keys = Regex.Matches(index, "`([a-z][a-zA-Z0-9]*\\.[a-z][a-zA-Z0-9.*]+)`")
+            .Select(match => match.Groups[1].Value)
+            .Where(key => !key.Contains('*'))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        Check.True(keys.Count >= 10, $"index 里应提到一批单元键（实际 {keys.Count}）");
+        foreach (string key in keys)
+            Check.True(StepRegistry.Default.TryGet(key, out _), $"能力地图里的「{key}」不是已注册单元");
+    }
+
+    /// <summary>FieldCatalog 与运行时 fields/ 目录一一对应。</summary>
+    private static void FieldCatalogMatches()
+    {
+        KnowledgePack.Ensure();
+        var files = Directory.Exists(KnowledgePack.FieldsDir)
+            ? Directory.EnumerateFiles(KnowledgePack.FieldsDir, "*.md")
+                .Select(Path.GetFileNameWithoutExtension)
+                .Where(name => name != null)
+                .Select(name => name!)
+                .OrderBy(name => name, StringComparer.Ordinal)
+                .ToList()
+            : new List<string>();
+        var catalog = KnowledgePack.FieldCatalog.Select(item => item.Name)
+            .OrderBy(name => name, StringComparer.Ordinal).ToList();
+
+        Check.Equal(string.Join(",", catalog), string.Join(",", files),
+            "fields/ 目录与 FieldCatalog 必须一一对应");
+    }
+
+    /// <summary>每篇字段文档：首行检索别名、≤200 行、被至少一张卡片引用。</summary>
+    private static void FieldDocsQuality()
+    {
+        Check.True(KnowledgePack.FieldCatalog.Length >= 9,
+            $"字段文档应扩到约 10 篇（实际 {KnowledgePack.FieldCatalog.Length}）");
+
+        var referenced = KnowledgePack.Cards.Values
+            .SelectMany(card => card.KnowledgeRefs)
+            .Where(reference => reference.StartsWith("fields/", StringComparison.OrdinalIgnoreCase))
+            .Select(reference => reference["fields/".Length..])
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var field in KnowledgePack.FieldCatalog)
+        {
+            string content = KnowledgePack.Read("fields/" + field.Name);
+            string[] lines = content.Replace("\r\n", "\n").Split('\n');
+            Check.True(lines.Length <= 200, $"字段文档「{field.Name}」超过 200 行（{lines.Length}）");
+            Check.True(lines.Length > 0 && lines[0].Contains("检索别名", StringComparison.Ordinal),
+                $"字段文档「{field.Name}」首行应写检索别名");
+            Check.True(referenced.Contains(field.Name),
+                $"字段文档「{field.Name}」没有被任何卡片 refs 引用");
+        }
+    }
+
+    /// <summary>技能卡：≤120 行，固定五节（何时用 / Checklist / 硬规则 / 模板 / Not for）。</summary>
+    private static void SkillCardShape()
+    {
+        Check.True(KnowledgePack.SkillCatalog.Length >= 8,
+            $"技能应拆到 8–10 篇（实际 {KnowledgePack.SkillCatalog.Length}）");
+
+        foreach (var skill in KnowledgePack.SkillCatalog)
+        {
+            string content = KnowledgePack.Read("skills/" + skill.Name);
+            string[] lines = content.Replace("\r\n", "\n").Split('\n');
+            Check.True(lines.Length <= 120, $"技能「{skill.Name}」超过 120 行（{lines.Length}）");
+
+            foreach (string section in new[] { "何时用", "Checklist", "硬规则", "模板", "Not for" })
+                Check.True(content.Contains(section, StringComparison.Ordinal),
+                    $"技能「{skill.Name}」缺少「{section}」小节");
+        }
+    }
+
     private static void GuideAndSkillsReadable()
     {
         Dictionary<string, object?> guide = AiToolHandlers.Guide("网页", "brief");
@@ -274,7 +376,7 @@ internal static class KnowledgeSuite
     /// </summary>
     private static void DocsRead()
     {
-        foreach (string name in new[] { "format", "units", "examples", "browser", "ui" })
+        foreach (string name in new[] { "format", "units", "examples", "browser", "ui", "script", "action-units" })
         {
             Dictionary<string, object?> payload = AiToolHandlers.DocsGet(name);
             Check.Equal(name, (string?)payload["name"], $"docs_get({name}) 返回的名字");
@@ -294,6 +396,15 @@ internal static class KnowledgeSuite
         Check.True(browser.Contains("allowedHosts"), "browser.md 应说明站点白名单");
         Check.True(browser.Contains("没有干跑"), "browser.md 应说明真实执行纪律");
         Check.True(browser.Contains("browser.pick"), "browser.md 应标注拾取器需要人操作");
+
+        // docs/ 的两篇长文档也必须经 docs_get 读到（agent 不读仓库文件）。
+        string script = (string)AiToolHandlers.DocsGet("script")["content"]!;
+        Check.True(script.Contains("ctx.Call") && script.Contains("permission"), "script.md 应说明 ctx 与权限");
+        string unitsDoc = (string)AiToolHandlers.DocsGet("action-units")["content"]!;
+        Check.True(unitsDoc.Contains("UnitSpec") && unitsDoc.Contains("IStepUnit"), "action-units.md 应说明单元契约");
+        Check.True(KnowledgePack.KnowledgeRefExists("docs/script"), "docs/script 应能作为知识引用");
+        Check.True(KnowledgePack.KnowledgeRefExists("fields/failures"), "fields/failures 应能作为知识引用");
+        Check.True(KnowledgePack.Read("fields/failures").Contains("retryOn"), "fields/failures 应说明 retryOn");
     }
 
     /// <summary>索引里的 <c>requiresHuman</c> 必须和动作单元声明一致：MCP 据此在开跑前拦住等人步骤。</summary>

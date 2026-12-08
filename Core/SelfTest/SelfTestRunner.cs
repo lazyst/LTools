@@ -72,6 +72,7 @@ internal static class SelfTestRunner
         LinkSuite.Register(cases);
         RunSuite.Register(cases);
         ApiSuite.Register(cases);
+        ServerHttpSuite.Register(cases);
         ParallelSuite.Register(cases);
         JobSuite.Register(cases);
         TableSuite.Register(cases);
@@ -79,6 +80,7 @@ internal static class SelfTestRunner
         UiaPickSuite.Register(cases);
         SnapTreeSuite.Register(cases);
         KnowledgeSuite.Register(cases);
+        UnitBehaviorSuite.Register(cases);
         InfoHelperSuite.Register(cases);
         CaptureProSuite.Register(cases);
         ShareSuite.Register(cases);

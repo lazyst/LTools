@@ -97,7 +97,11 @@ public sealed class RandomUnit : IStepUnit
                 string pool = Pool(args.Text("charset"));
                 int length = (int)Math.Clamp(args.Number("length"), 1, 4096);
                 var sb = new StringBuilder(length);
-                for (int i = 0; i < length; i++) sb.Append(pool[Random.Shared.Next(pool.Length)]);
+                for (int i = 0; i < length; i++)
+                {
+                    ctx.EnterIteration();
+                    sb.Append(pool[Random.Shared.Next(pool.Length)]);
+                }
                 ctx.SetOutput("text", Value.FromText(sb.ToString()));
                 ctx.SetOutput("number", Value.FromNumber(0));
                 break;

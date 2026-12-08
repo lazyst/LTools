@@ -1,6 +1,7 @@
 using LTools.Core.Actions;
 using LTools.Features.Units.Data;
 using LTools.Features.Units.Text;
+using LTools.Features.Units.Windows;
 
 namespace LTools.Core.SelfTest;
 
@@ -27,6 +28,8 @@ internal static class ContractSuite
         cases.Add(new("contract", "枚举选项值都能被派发", OptionDispatch));
         cases.Add(new("contract", "鼠标滚轮按格发、带每格间隔", WheelInterval));
         cases.Add(new("contract", "拖动到指定坐标是独立操作", DragToSpec));
+        cases.Add(new("contract", "等人步骤由引擎暂停预算", HumanWaitPausesRun));
+        cases.Add(new("contract", "等待类返回 false、命中类找不到才算失败", WaitSemantics));
         cases.Add(new("contract", "执行前把 out 变量清成零值", OutputsCleared));
         cases.Add(new("contract", "预清不影响自我赋值与追加", AppendStillWorks));
     }
@@ -211,6 +214,68 @@ internal static class ContractSuite
             Check.False((result.Error ?? "").Contains("未知"),
                 $"text.process 的「{option}」是声明过的选项，必须能派发：" + result.Error);
         }
+    }
+
+    /// <summary>等人步骤在引擎层统一暂停运行时长 / 慢步骤，不需要每个单元自己调 WaitForUser。</summary>
+    private static void HumanWaitPausesRun()
+    {
+        bool waiting = false;
+        var unit = new FakeUnit("ui.confirm", "假确认", requiresHuman: true,
+            run: (ctx, _) => waiting = ctx.State.IsWaitingForUser);
+
+        var program = new ActionProgram { Name = "等人暂停" };
+        program.Steps.Add(Step.Of("ui.confirm"));
+
+        ActionRunResult result = new ActionEngine(TestRegistry.Create(unit)).Run(program);
+        Check.True(result.Ok, "假确认步骤应成功：" + result.Error);
+        Check.True(waiting, "执行等人步骤时运行状态应处于 WaitForUser");
+
+        bool after = false;
+        var mark = new FakeUnit("test.mark", "计数测试",
+            run: (ctx, _) => after = ctx.State.IsWaitingForUser);
+        var program2 = new ActionProgram { Name = "非等人" };
+        program2.Steps.Add(Step.Of("test.mark"));
+        ActionEngine engine = new(TestRegistry.Create(mark));
+        Check.True(engine.Run(program2).Ok, "普通步骤应成功");
+        Check.False(after, "非等人步骤不该暂停预算");
+    }
+
+    /// <summary>等待类超时是正常返回（done / found / changed = false）；命中类找不到才是 notFound。</summary>
+    private static void WaitSemantics()
+    {
+        foreach (string key in new[]
+                 {
+                     "window.wait", "input.waitClipboard", "browser.wait", "screen.waitChange",
+                     "ui.confirm", "ui.select", "browser.waitResponse",
+                 })
+        {
+            UnitSpec spec = StepRegistry.Default.Get(key).Spec;
+            Check.True(spec.Inputs.Any(input => input.Key.Equals("timeoutMs", StringComparison.OrdinalIgnoreCase)),
+                $"{key} 应有 timeoutMs");
+            Check.True(spec.Failures.Contains(ActionErrorKind.timeout),
+                $"{key} 的失败矩阵应标 timeout");
+        }
+
+        foreach (string key in new[] { "screen.findImage", "screen.findText", "input.clickImage", "input.clickText" })
+        {
+            UnitSpec spec = StepRegistry.Default.Get(key).Spec;
+            Check.True(spec.Failures.Contains(ActionErrorKind.notFound),
+                $"{key} 找不到应是 notFound");
+            Check.True(spec.Inputs.Any(input => input.Key == "untilFound"),
+                $"{key} 应有「直到找到」开关");
+        }
+
+        // 等待窗口：等不到不是失败，输出 done = false（现有 EngineSuite 还覆盖五种条件）。
+        var program = new ActionProgram { Name = "等待窗口超时" };
+        program.Variables.Add(Var("done", ValueKind.@bool));
+        program.Steps.Add(Step.Of("window.wait")
+            .WithText("condition", "appear")
+            .WithText("title", "绝对不存在的窗口标题-自测")
+            .With("timeoutMs", StepArg.FromNumber(1))
+            .Output("done", "done"));
+        ActionRunResult result = new ActionEngine(TestRegistry.Create(new WindowWaitUnit())).Run(program);
+        Check.True(result.Ok, "等待窗口超时不该失败：" + result.Error);
+        Check.False(result.Variables["done"].AsBool(), "等不到时 done = false");
     }
 
     private static void OutputsCleared()

@@ -18,6 +18,7 @@ UnitSpec
   Conditioned   是否带条件组（flow.if / flow.while）
   DynamicInputs 参数随数据变化（如「调用子动作」）
   RequiresHuman 整步都要人操作（拾取 / 选文件 / 输入框 / 确认框 / 取点）
+  Failures      可能抛出的失败性质（契约表 Core/Actions/FailureMatrix.cs：unknown / timeout / notFound / precondition）
   Inputs[]      InputSpec
   Outputs[]     OutputSpec
 ```
@@ -27,6 +28,8 @@ UnitSpec
 
 - 注册统一在 `Features/Units/BuiltInUnits.RegisterAll` 与 `Core/Actions/FlowUnits`；新增单元只加一行。
 - 目录按实现领域分（`Features/Units/Text|Files|Screen|…`），编辑器分类由 `UnitSpec.Category` 决定，两者不必一致。
+- 有专属静态规则的单元实现 `IValidatingUnit`（`Core/Actions/IValidatingUnit.cs`）：返回 / 条件循环 /
+  键鼠录制数据 / 常驻脚本超时各自在单元里报；没实现的单元完全走通用规则，不受影响。
 
 ## 2. 命名与输出
 
@@ -46,7 +49,7 @@ UnitSpec
 
 ## 4. 单元清单
 
-以 `StepRegistry.Default` 为准（当前 160 个）；`--selftest --filter declaration` 守「键唯一 / 形状 / 声明完整」，
+以 `StepRegistry.Default` 为准（当前 162 个）；`--selftest --filter declaration` 守「键唯一 / 形状 / 声明完整」，
 `ai/knowledge/units.md` 是同源的自动生成索引（含参数与输出，改完代码自动重写）。
 
 - **键鼠与输入**：`input.sendKeys` 模拟按键、`input.mouse` 鼠标操作、`input.clickImage` 图片点击、
@@ -71,7 +74,8 @@ UnitSpec
   `file.hash`、`file.zip`、`file.tempPath`、`path.parts`、`image.info`
 - **路径参数**：绝对路径正斜杠 / 反斜杠都行（`AppPaths.NormalizePath` 统一成 Windows 形式，并展开 `%环境变量%`）。
   `file.select` 的「起始位置」既可以是文件夹，也可以是完整目标文件；填文件时自动拆成父目录 + 预填文件名。
-- **网络**：`web.open` 用浏览器打开网址、`web.request` HTTP 请求、`web.download`、`web.html` HTML 提取
+- **网络**：`web.open` 用浏览器打开网址、`web.request` HTTP 请求、`web.download`、`web.html` HTML 提取、
+  `server.http` 本机 HTTP 服务（路由到动作内子动作，默认 loopback + 口令）
 - **浏览器**：`browser.status` 已连接的扩展、`browser.attach` 连接浏览器、`browser.open` 打开网页、
   `browser.newWindow` 新建窗口、`browser.click` 点击、`browser.type` 填写、`browser.press` 按键、`browser.hover` 悬停、
   `browser.select` 下拉、`browser.check` 勾选、`browser.focus` 聚焦、`browser.scroll` 滚动、
@@ -93,7 +97,7 @@ UnitSpec
   `screen.waitChange` 等待区域变化
 - **图片**：`image.transform` 图片处理、`image.compose` 拼图、`image.crop` 按比例裁剪、
   `image.print` 打印图片、`image.qrcodeGen` 生成二维码、`image.qrcodeRead` 识别二维码
-- **界面**：`ui.input` 用户输入、`ui.select` 用户选择、`ui.confirm` 用户确认、`ui.toast` 消息提示、
+- **界面**：`ui.input` 用户输入、`ui.form` 声明式表单（JSON 字段 / 取消 found=false）、`ui.select` 用户选择、`ui.confirm` 用户确认、`ui.toast` 消息提示、
   `ui.textWindow` 文本窗口（`language` 决定高亮：`markdown` 可切预览，**可编辑时**给工具栏 / 回车续写 / Ctrl+F 查找替换 / Ctrl+G 跳行 / Ctrl+滚轮缩放 / 自动配对等编辑能力；`json` / `csharp` / `python` 等按语法高亮；图片按当前素材根解析）、`ui.xaml` 用户自定义界面
   （窗口默认进任务栏、不挂 Owner；显式 `ShowInTaskbar="False"` 的窗口最小化会被还原并提示一次，
   否则关掉任务栏按钮后就没法找回来）

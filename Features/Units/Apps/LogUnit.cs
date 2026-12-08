@@ -56,6 +56,7 @@ public sealed class LogUnit : IStepUnit
 
     public void Execute(StepContext ctx, StepArgs args)
     {
+        ctx.EnterIteration();
         string level = args.Text("level").Trim().ToLowerInvariant();
         string text = args.Text("text");
         string source = args.Text("source").Trim();
@@ -64,7 +65,7 @@ public sealed class LogUnit : IStepUnit
         string path;
         try
         {
-            path = Append(source, level, text);
+            path = Append(source, level, text, ctx);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -83,7 +84,7 @@ public sealed class LogUnit : IStepUnit
         ctx.SetOutput("file", Value.FromText(path));
     }
 
-    private static string Append(string source, string level, string text)
+    private static string Append(string source, string level, string text, StepContext ctx)
     {
         string dir = AppPaths.LogsDir;
         Directory.CreateDirectory(dir);
@@ -104,7 +105,10 @@ public sealed class LogUnit : IStepUnit
           .Append('[').Append(tag).Append("] [")
           .Append(source).Append("] ").AppendLine(lines[0]);
         for (int i = 1; i < lines.Length; i++)
+        {
+            ctx.EnterIteration();
             sb.Append("    ").AppendLine(lines[i]);
+        }
 
         // 单个文件到上限就滚动（.1、.2 顺延），否则「循环里写日志」能把 logs 撑到几个 GB。
         LogFiles.Roll(path);

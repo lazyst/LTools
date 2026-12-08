@@ -51,4 +51,11 @@ public static class Timeouts
         => args.Has("untilFound") && args.Bool("untilFound")
             ? Unlimited
             : Normalize(args.Has("timeoutMs") ? args.Number("timeoutMs") : 0);
+
+    /// <summary>
+    /// 脚本类单元（<c>script.*</c>）的超时：同一套三值 —— <c>0</c> / <c>-1</c> = 不限制，其余夹到
+    /// 1–<see cref="MaxMs"/>。不再各单元自己 <c>Math.Clamp</c>，否则「-1」会在某些单元变成 0、上限也会分叉。
+    /// </summary>
+    public static int Script(StepArgs args, int defaultMs)
+        => args.Has("timeoutMs") ? Normalize(args.Number("timeoutMs")) : defaultMs;
 }

@@ -51,10 +51,129 @@ internal static class CSharpSuite
         cases.Add(new("csharp", "编译错误带用户行号", CompileErrors));
         cases.Add(new("csharp", "停止点响应取消", StopPoint));
         cases.Add(new("csharp", "编译耗时提示（不验收）", Timing));
+        cases.Add(new("csharp", "script.* 超时三值口径一致", ScriptTimeouts));
+        cases.Add(new("csharp", "默认 using 与引用规则表", DefaultImportsAndRules));
+        cases.Add(new("csharp", "ctx 扩面：Fail / Cache / ValueOf / 异步包装", ContextExtensions));
+        cases.Add(new("csharp", "线程 / 权限按源码推断", Inference));
+        cases.Add(new("csharp", "docs/script.md 的 ctx 成员表与实现一致", CtxDocsMatch));
     }
 
     private static CSharpRunResult Run(string code, CancellationToken token = default) =>
         CSharpRunner.Run(code, new VariableScope(), 0, token);
+
+    private static void ScriptTimeouts()
+    {
+        Check.Equal(-1, Timeouts.Normalize(-1), "-1 = 一直等");
+        Check.Equal(0, Timeouts.Normalize(0), "0 = 只做一次 / 不限制");
+        Check.Equal(Timeouts.MaxMs, Timeouts.Normalize(9_999_999), "超上限夹到统一上限");
+
+        foreach (string key in new[]
+                 {
+                     "script.csharp", "script.assembly", "script.dotnet",
+                     "script.python", "script.powershell", "script.ahk",
+                 })
+        {
+            InputSpec? timeout = StepRegistry.Default.Get(key).Spec.Inputs
+                .FirstOrDefault(input => input.Key == "timeoutMs");
+            Check.True(timeout != null, $"{key} 应声明 timeoutMs");
+            if (timeout == null) continue;
+
+            Check.True(timeout.Description?.Contains("0 / -1", StringComparison.Ordinal) == true,
+                $"{key} 的超时说明应同时写 0 / -1");
+            Check.True(timeout.SpecialValues?.Any(v => v.Value == "-1") == true,
+                $"{key} 应有「不限制（-1）」特殊值");
+            Check.True(timeout.SpecialValues?.Any(v => v.Value == "0") == true,
+                $"{key} 应有「不限制（0）」特殊值");
+        }
+    }
+
+    private static void ContextExtensions()
+    {
+        var scope = new VariableScope();
+        StepContext ctx = Context(scope);
+
+        bool failed = false;
+        try
+        {
+            new CSharpScriptUnit().Execute(ctx, Args(
+                ("permission", "inherit"),
+                ("code", "ctx.Fail(\"notFound\", \"找不到\");")));
+        }
+        catch (ActionException ex)
+        {
+            failed = true;
+            Check.Equal(ActionErrorKind.notFound, ex.Kind, "ctx.Fail 应保留失败性质");
+        }
+
+        Check.True(failed, "ctx.Fail 应抛出失败");
+
+        new CSharpScriptUnit().Execute(ctx, Args(
+            ("permission", "inherit"),
+            ("code", "vars.SetNumber(\"n\", 41); ctx.Cache.Set(\"a\", 7); " +
+                     "var r = ctx.RunSpAsync(\"data.calc\", new { a = 1, b = 2, operation = \"add\" }).GetAwaiter().GetResult(); " +
+                     "return ctx.Cache.Get<int>(\"a\") + ctx.ValueOf<int>(\"n\") + r[\"number\"].AsNumber();")));
+
+        Check.True(BoolOf(scope, "ok"), "扩展 ctx 调用应成功");
+        Check.Equal("51", TextOf(scope, "value"), "Cache + ValueOf + RunSpAsync 组合");
+    }
+
+    private static void CtxDocsMatch()
+    {
+        string docs = (string)LTools.Core.Ai.AiToolHandlers.DocsGet("script")["content"]!;
+        var names = typeof(CSharpContext)
+            .GetMembers(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+            .Where(member => member is PropertyInfo or MethodInfo)
+            .Where(member => member is not MethodInfo method || !method.IsSpecialName)
+            .Select(member => member.Name)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+        Check.True(names.Count >= 16, $"ctx 成员应覆盖扩展后的 API（实际 {names.Count}）");
+        foreach (string name in names)
+            Check.True(docs.Contains("ctx." + name, StringComparison.Ordinal)
+                       || docs.Contains(name, StringComparison.Ordinal),
+                $"docs/script.md 的 ctx 表缺少 {name}");
+    }
+
+    private static void Inference()
+    {
+        Check.Equal(("normal", "ui"), ScriptInference.Suggest("var w = new System.Windows.Window();"),
+            "WPF → 普通权限 + UI");
+        Check.Equal(("normal", "ui"), ScriptInference.Suggest("var f = new System.Windows.Forms.Form();"),
+            "WinForms → 普通权限 + UI");
+        Check.Equal(("normal", "sta"), ScriptInference.Suggest(
+                "dynamic excel = Marshal.GetActiveObject(\"Excel.Application\");"),
+            "COM → 普通权限 + STA");
+        Check.Equal(("inherit", "background"), ScriptInference.Suggest("Console.WriteLine(1);"),
+            "普通脚本 → 继承 + 后台");
+        Check.True(ScriptInference.AwaitCrossesContext(
+                "await Task.Delay(1); ctx.Call(\"x\");"), "await + ctx.Call 应被识别");
+        Check.False(ScriptInference.AwaitCrossesContext("ctx.Call(\"x\");"), "没有 await 不提醒");
+    }
+
+    private static void DefaultImportsAndRules()
+    {
+        var imports = ScriptCompiler.DefaultImports.ToHashSet(StringComparer.Ordinal);
+        foreach (string expected in new[]
+                 {
+                     "System", "System.Collections", "System.Collections.Generic",
+                     "System.Collections.Concurrent", "System.Linq", "System.IO",
+                     "System.Reflection", "System.Net", "System.Text", "System.Text.Json",
+                     "System.Threading", "System.Threading.Tasks",
+                 })
+            Check.True(imports.Contains(expected), $"默认 using 缺少 {expected}");
+
+        foreach (var rule in ScriptCompiler.ReferenceRules)
+        {
+            ScriptCompileOptions options = ScriptCompiler.ForCode(rule.Needle, null, null, uiThread: false);
+            var names = options.References
+                .Select(Path.GetFileNameWithoutExtension)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (string assembly in rule.Assemblies)
+                Check.True(names.Contains(assembly),
+                    $"代码里出现「{rule.Needle}」时应补 {assembly}（实际 {string.Join(", ", names)}）");
+        }
+    }
 
     private static void Declaration()
     {

@@ -6,8 +6,10 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using LTools.Core.Actions;
+using LTools.Core.Ai;
 using LTools.Core.Link;
 using LTools.Features.UserUi;
+using LTools.Features.Units.Ui;
 
 namespace LTools.Core.SelfTest;
 
@@ -38,6 +40,7 @@ internal static class UserUiSuite
         cases.Add(new SelfTestCase("ui", "组件库：Card / Badge / ImageList 能加载", LoadsUiKit));
         cases.Add(new SelfTestCase("ui", "MCP：ltools_ui_preview 离屏出图", PreviewToolRenders));
         cases.Add(new SelfTestCase("ui", "知识包：ui.md 写了组件与预览工具", UiKnowledgeExists));
+        cases.Add(new SelfTestCase("ui", "ui.form：字段声明 / 类型 / 取消语义", FormFields));
         cases.Add(new SelfTestCase("ui", "样张：图片打印助手能通过校验", SampleActionIsValid));
         cases.Add(new SelfTestCase("ui", "校验：XAML 里的 sub: 引用必须存在", XamlReferencesAreChecked));
         cases.Add(new SelfTestCase("ui", "校验：XAML 写坏会报出来", BrokenXamlIsReported));
@@ -625,6 +628,47 @@ internal static class UserUiSuite
         }
 
         return null;
+    }
+
+    private static void FormFields()
+    {
+        IReadOnlyList<UiFormField> fields = FormUnit.ParseFields("""
+            [
+              { "key": "name", "label": "姓名", "type": "text", "required": true },
+              { "key": "age", "label": "年龄", "type": "integer", "min": 0, "max": 120 },
+              { "key": "plan", "label": "套餐", "type": "select", "options": ["基础", "专业"] },
+              { "key": "agree", "label": "同意", "type": "boolean", "default": "true" }
+            ]
+            """);
+
+        Check.Equal(4, fields.Count, "字段数量");
+        Check.True(fields[0].Required, "必填标记");
+        Check.Equal("integer", fields[1].Type, "类型");
+        Check.Equal(120d, fields[1].Max, "最大值");
+        Check.Equal(2, fields[2].Options.Count, "select 候选");
+        Check.Equal(42d, FormUnit.ToValue(fields[1], "42").AsNumber(), "integer → 数字");
+        Check.True(FormUnit.ToValue(fields[3], "true").AsBool(), "boolean → 布尔");
+        Check.Equal("专业", FormUnit.ToValue(fields[2], "专业").AsText(), "select → 文本");
+
+        foreach (string bad in new[]
+                 {
+                     "not json",
+                     "[{\"key\":\"x\",\"type\":\"select\"}]",
+                     "[{\"key\":\"x\",\"type\":\"nosuch\"}]",
+                     "[{\"key\":\"x\"},{\"key\":\"x\"}]",
+                 })
+        {
+            bool threw = false;
+            try { FormUnit.ParseFields(bad); }
+            catch (ActionException ex) { threw = ex.Kind == ActionErrorKind.precondition; }
+            Check.True(threw, $"坏字段「{bad}」应报 precondition");
+        }
+
+        UnitSpec spec = StepRegistry.Default.Get("ui.form").Spec;
+        Check.True(spec.RequiresHuman, "表单要等用户");
+        Check.True(spec.Failures.Contains(ActionErrorKind.precondition), "字段写错是 precondition");
+        Check.True(KnowledgePack.Cards.TryGetValue("ui.form", out var card)
+                   && card.KnowledgeRefs.Contains("fields/ui-form"), "ui.form 卡片应引用表单文档");
     }
 
     private static void UiKnowledgeExists()

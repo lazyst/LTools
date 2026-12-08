@@ -1,3 +1,5 @@
+> 检索别名：条件组 · when · condition · match · rows · equals · 条件
+
 # 字段：条件组（when）
 
 > `flow.if` / `flow.while` 用步骤字段 `when`（不是 `in`）。校验器与编辑器同一份实现。

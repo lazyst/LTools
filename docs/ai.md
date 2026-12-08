@@ -86,9 +86,11 @@ format.md         草稿 JSON 形状与工作流
 units.md          从 StepRegistry 生成的单元索引
 examples.md       完整示例
 browser.md / ui.md 现有领域文档
-skills/           6 个技能（作者 / 改动作 / 浏览器 / 界面 / 脚本 / 桌面取参，每个 ≤8 KB）
-fields/           复杂字段：conditions / browser-locators / ui-xaml / macro-data / special-values
-units/cards.json  精选卡片：别名 / 摘要 / 反例 / knowledgeRefs / example（20+ 个高频单元）
+docs/script.md / docs/action-units.md  两篇长文档（内嵌，docs_get 的 script / action-units）
+skills/           10 个技能（作者 / 改动作 / 浏览器 / 界面 / 脚本 / 桌面取参 / 流程 / 文本数据 / 表单 / 本机服务，每个 ≤8 KB、≤120 行）
+fields/           参数级文档：conditions / browser-locators / ui-xaml / macro-data / special-values /
+                  failures / http / json-path / screen-region / ui-form / server-http
+units/cards.json  精选卡片：别名 / 摘要 / 坑 / knowledgeRefs / example；未手写的单元按 UnitSpec 自动生成摘要与坑
 .version          程序集版本 + 单元数 + 全部生成内容的哈希
 .manifest.json    每个知识文件的 SHA256 + 生成时间 + 单元 / 技能 / 卡片数
 ```
