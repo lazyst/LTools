@@ -22,7 +22,7 @@ namespace LTools.Features.Units.Ui;
 /// 也接受 JSON 对象）。留空 = 动作里的变量按同名全部带进窗口。
 /// </para>
 /// </remarks>
-public sealed class UserXamlUnit : IStepUnit
+public sealed class UserXamlUnit : IStepUnit, IValidatingUnit
 {
     public UnitSpec Spec { get; } = new()
     {
@@ -73,6 +73,9 @@ public sealed class UserXamlUnit : IStepUnit
                 Description: "wait 关窗后为 true；show 立即继续时为 false。"),
         },
     };
+
+    void IValidatingUnit.ValidateStep(StepValidationContext ctx) =>
+        ActionValidator.ValidateUserXaml(ctx.Step, ctx.Path, ctx.Label, ctx.ResolveSubAction, ctx.Issues);
 
     public void Execute(StepContext ctx, StepArgs args)
     {

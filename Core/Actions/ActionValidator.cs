@@ -501,8 +501,7 @@ internal static class ActionValidator
         // —— 输出映射 ——
         ValidateOutputs(program, step, spec, path, label, issues);
 
-        // —— 并行分支：名称 / 输出目标 / 控制信号 ——
-        if (spec.Body == BodyKind.branches) ValidateParallelStep(step, path, label, issues);
+        // —— 并行分支：名称 / 输出目标 / 控制信号由 ParallelUnit 自己校验（IValidatingUnit） ——
 
         // —— 子动作 / 宏 ——
         ValidateReference(step, path, label, resolveSubAction, issues);
@@ -622,7 +621,7 @@ internal static class ActionValidator
     /// <summary>
     /// 并行分支的静态规则：分支名唯一、输出目标唯一、分支内不许出现控制信号。
     /// </summary>
-    private static void ValidateParallelStep(Step step, string path, string label, List<ActionIssue> issues)
+    internal static void ValidateParallelStep(Step step, string path, string label, List<ActionIssue> issues)
     {
         if (step.Branches.Count == 0)
         {
@@ -992,32 +991,31 @@ internal static class ActionValidator
     private static void ValidateReference(Step step, string path, string label,
         Func<string, SubActionDef?>? resolveSubAction, List<ActionIssue> issues)
     {
-        if (step.Unit.Equals("ui.xaml", StringComparison.OrdinalIgnoreCase))
-            ValidateUserXaml(step, path, label, resolveSubAction, issues);
+        // ui.xaml / sub.run / input.macro 的专属规则都在各自单元里（IValidatingUnit）。
+    }
 
-        if (step.Unit.Equals("sub.run", StringComparison.OrdinalIgnoreCase))
+    /// <summary><c>sub.run</c> 的专属规则：子动作存在、参数 / 输出匹配、调用不成环。</summary>
+    internal static void ValidateSubRunStep(Step step, string path, string label,
+        Func<string, SubActionDef?>? resolveSubAction, List<ActionIssue> issues)
+    {
+        string? id = ProgramWalker.LiteralText(step, "subAction")?.Trim();
+        if (string.IsNullOrEmpty(id))
         {
-            string? id = ProgramWalker.LiteralText(step, "subAction")?.Trim();
-            if (string.IsNullOrEmpty(id))
-            {
-                if (step.In.ContainsKey("subAction"))
-                    issues.Add(new ActionIssue($"{path}/in/subAction", label, step.Unit, "subAction",
-                        "子动作 id 不是字面量，静态校验不了（运行时才能确定）", IssueSeverity.warning));
-                return;
-            }
-
-            var def = ResolveSubAction(id, resolveSubAction);
-            if (def == null)
-            {
+            if (step.In.ContainsKey("subAction"))
                 issues.Add(new ActionIssue($"{path}/in/subAction", label, step.Unit, "subAction",
-                    $"找不到子动作：{id}", IssueSeverity.error));
-                return;
-            }
-
-            ValidateSubActionCall(def, step, path, label, resolveSubAction, issues);
+                    "子动作 id 不是字面量，静态校验不了（运行时才能确定）", IssueSeverity.warning));
+            return;
         }
 
-        // input.macro 的录制数据规则在 MacroUnit 自己身上（IValidatingUnit）。
+        var def = ResolveSubAction(id, resolveSubAction);
+        if (def == null)
+        {
+            issues.Add(new ActionIssue($"{path}/in/subAction", label, step.Unit, "subAction",
+                $"找不到子动作：{id}", IssueSeverity.error));
+            return;
+        }
+
+        ValidateSubActionCall(def, step, path, label, resolveSubAction, issues);
     }
 
     /// <summary>
@@ -1123,7 +1121,7 @@ internal static class ActionValidator
     /// <c>ui.xaml</c> 的静态检查：XAML 字面量要过净化（XML / 白名单 / 外部资源字典），
     /// <c>sub:</c> 与 <c>tickAction</c> 引用的子动作必须能解析。只查字面量——变量拼出来的到运行期才知道。
     /// </summary>
-    private static void ValidateUserXaml(Step step, string path, string label,
+    internal static void ValidateUserXaml(Step step, string path, string label,
         Func<string, SubActionDef?>? resolveSubAction, List<ActionIssue> issues)
     {
         // 必填 / 类型由参数校验负责；这里只查字面量：变量拼出来的到运行期才知道。

@@ -465,7 +465,7 @@ internal static class FlowUnits
     }
 
     /// <summary>调用一个全局子动作：按输入变量名传值，输出按 out 映射写回。</summary>
-    private sealed class SubRunUnit : IStepUnit
+    private sealed class SubRunUnit : IStepUnit, IValidatingUnit
     {
         public UnitSpec Spec { get; } = new()
         {
@@ -481,6 +481,9 @@ internal static class FlowUnits
                     Pickers: PickerKind.variable | PickerKind.choices | PickerKind.clear),
             },
         };
+
+        void IValidatingUnit.ValidateStep(StepValidationContext ctx) =>
+            ActionValidator.ValidateSubRunStep(ctx.Step, ctx.Path, ctx.Label, ctx.ResolveSubAction, ctx.Issues);
 
         public void Execute(StepContext ctx, StepArgs args)
         {

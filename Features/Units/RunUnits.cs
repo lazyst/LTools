@@ -262,12 +262,15 @@ internal static class RunUnits
     /// 超时按「等待类」处理：停掉没跑完的分支，<c>state=timeout</c>，不算这一步失败。
     /// </para>
     /// </remarks>
-    public sealed class RunParallelUnit : IStepUnit
+    public sealed class RunParallelUnit : IStepUnit, IValidatingUnit
     {
         private static readonly string[] ControlUnits =
         {
             "flow.break", "flow.continue", "flow.return", "flow.stop",
         };
+
+        void IValidatingUnit.ValidateStep(StepValidationContext ctx) =>
+            ActionValidator.ValidateParallelStep(ctx.Step, ctx.Path, ctx.Label, ctx.Issues);
 
         public UnitSpec Spec { get; } = new()
         {
