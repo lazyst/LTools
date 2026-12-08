@@ -18,7 +18,6 @@ internal static class HumanSteps
             or "ui.select" or "screen.pickPoint" => true,
         "ui.textWindow" => TextWindowIsHuman(step),
         "ui.xaml" => Mode(step) is null or "wait",
-        "ui.web" => Mode(step) is null or "serve",
         "screen.capture" => Mode(step) is null or "interactive",
         _ => false,
     };

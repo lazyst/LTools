@@ -15,7 +15,6 @@ using LTools.Features.Running;
 using LTools.Features.Api;
 using LTools.Features.CapturePro;
 using LTools.Features.Floating;
-using LTools.Features.Web;
 using LTools.Hooks;
 using H.NotifyIcon;
 
@@ -421,7 +420,6 @@ public partial class App : Application
         // 只管「别再收请求」并把关停排到后台：绝不在 UI 线程上等 ASP.NET Core 关停（会永久卡死托盘）。
         McpServer.Stop();
         ApiHost.Stop();
-        WebAppHost.Stop();
         UiHostProcess.Stop();
         LinkWorker.Stop();
         FloatingManager.Shutdown();
@@ -443,7 +441,6 @@ public partial class App : Application
         InputHoldState.ReleaseAmbient();
         McpServer.Stop();
         ApiHost.Stop();
-        WebAppHost.Stop();
         UiHostProcess.Stop();
         LinkWorker.Stop();   // 幂等：托盘退出时已 Stop 过一次
         FloatingManager.Shutdown();

@@ -13,7 +13,7 @@ namespace LTools.Features.UserUi;
 /// </summary>
 /// <remarks>
 /// <para>
-/// 队列 / 合并 / 子动作执行 / 状态这一套与 <c>ui.web</c> 共用（见 <see cref="UiEventSession"/>），
+/// 队列 / 合并 / 子动作执行 / 状态这一套都在 <see cref="UiEventSession"/> 里，
 /// 这里只剩「窗口特有的那点事」：会话表（按 <see cref="SessionId"/> 找窗口）、
 /// 以及把状态回写 / 报错 / 关闭转成 <c>ui.window.*</c> 链路命令。
 /// </para>

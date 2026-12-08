@@ -1,5 +1,4 @@
 using System.Text.RegularExpressions;
-using LTools.Features.Web;
 
 namespace LTools.Core.Actions;
 
@@ -42,18 +41,6 @@ internal static class SubActionRefRewriter
         int changed = 0;
         if (RewriteLiteral(step, "subAction", map, skipIds)) changed++;
         if (RewriteLiteral(step, "tickAction", map, skipIds)) changed++;
-
-        if (step.Unit.Equals("ui.web", StringComparison.OrdinalIgnoreCase))
-        {
-            if (!step.In.TryGetValue("ui", out StepArg? webArg) || webArg.Kind != StepArgKind.literal) return changed;
-
-            string html = webArg.Literal.AsText();
-            string rewritten = WebAppDefinition.RewriteSubReferences(html, map, skipIds, out int hits);
-            if (hits == 0) return changed;
-
-            step.In["ui"] = StepArg.FromText(rewritten);
-            return changed + hits;
-        }
 
         if (!step.Unit.Equals("ui.xaml", StringComparison.OrdinalIgnoreCase)) return changed;
         if (!step.In.TryGetValue("xaml", out StepArg? arg) || arg.Kind != StepArgKind.literal) return changed;

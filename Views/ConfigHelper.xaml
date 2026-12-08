@@ -360,8 +360,6 @@
                                 <RadioButton Style="{StaticResource SubNavRow}" GroupName="subnav-link"
                                              Content="本地接口" Checked="Nav_Changed" Tag="link-api"/>
                                 <RadioButton Style="{StaticResource SubNavRow}" GroupName="subnav-link"
-                                             Content="Web 应用" Checked="Nav_Changed" Tag="link-web"/>
-                                <RadioButton Style="{StaticResource SubNavRow}" GroupName="subnav-link"
                                              Content="审计" Checked="Nav_Changed" Tag="link-audit"/>
                             </StackPanel>
                         </Border>

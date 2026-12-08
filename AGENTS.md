@@ -24,7 +24,7 @@ C# / .NET 10 / WPF；主程序 `LTools.exe`（requireAdministrator）+ 界面宿
 | 截图 Pro、贴图、图片工具 | `docs/capture.md`、`docs/pins.md`、`docs/image-tools.md` |
 | 录屏 | `docs/recording.md` |
 | 操作指南 / 速记 / 辅助工具 / 局域网共享 | `docs/guide.md`、`docs/quicknote.md`、`docs/info-helper.md`、`docs/share.md` |
-| 连接（AI 助手 / 本地接口 / Web 应用 / 审计）、MCP、草稿、知识包 | `docs/ai.md` |
+| 连接（AI 助手 / 本地接口 / 审计）、MCP、草稿、知识包 | `docs/ai.md` |
 | Id、目录、资源回收、备份 | `docs/storage.md` |
 | 窗口 / 主题 / 控件约定 | `docs/wpf.md` |
 | 构建、依赖、发布包 | `docs/build.md` |

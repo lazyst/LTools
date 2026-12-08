@@ -47,6 +47,12 @@ internal static class ValidatorSuite
 
         Check.False(result.Ok, "未知单元应是错误");
         Check.True(Has(result, IssueSeverity.error, "/steps/0"), "位置应指向那一步：" + Describe(result));
+
+        // 已退役的 ui.web：别只说「未知单元」，要说清现在该用什么。
+        ActionValidationResult web = Validate(Program(Step.Of("ui.web")));
+        Check.False(web.Ok, "ui.web 已移除，仍是错误");
+        Check.Contains(web.Issues.FirstOrDefault(i => i.Severity == IssueSeverity.error)?.Message,
+            "ui.xaml", "提示里给出替代：本机界面用 ui.xaml");
     }
 
     private static void OutKeyTypo()

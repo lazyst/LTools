@@ -78,12 +78,74 @@ while (!ctx.Token.IsCancellationRequested)
   起线程虽然技术上能活过步骤，但 `ctx` 已失效、不受停止键与运行注册管理，不要用。
 - `vars.Print` 只保留前 2000 行（常驻脚本跑几天不会无限吃内存）。
 
+## 3.2 本机页面（简单 web 应用）
+
+要一个「浏览器里看页面、点按钮回到动作」的小应用，用常驻脚本 + `HttpListener` 就够，
+不用另装服务：**常驻动作**（`program.resident = true`）+ 这一步的**超时 `-1`** + `http://localhost:<端口>/`。
+
+```csharp
+# 本机页面：http://localhost:18770/
+var http = new System.Net.HttpListener();
+http.Prefixes.Add("http://localhost:18770/");
+http.Start();
+
+// 请求在别的线程上到；ctx.Call 只认脚本线程，所以先排队回主循环再调子动作。
+var queue = new System.Collections.Concurrent.BlockingCollection<(System.Net.HttpListenerContext, string)>();
+for (int i = 0; i < 4; i++)
+{
+    _ = System.Threading.Tasks.Task.Run(() =>
+    {
+        while (http.IsListening)
+        {
+            System.Net.HttpListenerContext c;
+            try { c = http.GetContext(); } catch { return; }
+            string body = new System.IO.StreamReader(c.Request.InputStream).ReadToEnd();
+            queue.Add((c, body));
+        }
+    });
+}
+
+try
+{
+    while (!ctx.Token.IsCancellationRequested)
+    {
+        ctx.CheckStop();
+        if (!queue.TryTake(out var item, 200)) continue;
+        var (c, body) = item;
+
+        string html = "<h1>你好</h1>";
+        if (c.Request.HttpMethod == "POST")   // 页面按钮：POST /go
+        {
+            // 真正干活的是动作里的子动作；返回值就是它的输出变量
+            var result = ctx.Call("干活", new { 文本 = body });
+            html = "<p>" + result["输出"].AsText() + "</p>";
+        }
+
+        byte[] bytes = System.Text.Encoding.UTF8.GetBytes("<meta charset=\"utf-8\">" + html);
+        c.Response.ContentType = "text/html; charset=utf-8";
+        c.Response.OutputStream.Write(bytes, 0, bytes.Length);
+        c.Response.Close();
+    }
+}
+finally
+{
+    http.Stop();   // 停止热键 / 动作结束都会走到这里
+}
+```
+
+- 只绑 `localhost`：不用管防火墙与 URL ACL，本机浏览器直接开。
+- 要给手机 / 别的电脑看，得绑 `http://+:18770/`，并**先** `netsh http add urlacl url=http://+:18770/ user=Everyone`。
+  LTools 是提权进程，开了端口就等于把「点按钮」暴露出去——**自己加口令校验**（例如读 `X-Token` 头、
+  和脚本里一个长随机串比对），别裸着开。
+- 页面事件、会话、静态资源都要自己做：HTML 拼接、Cookie、`Content-Type`、404。
+  只要本机窗口、不要浏览器，直接用 `ui.xaml` 更省（不用端口，也没有这些安全面）。
+
 ## 4. 引用
 
 - 默认引用：CoreLib、Linq、Regex、Json、LTools、`Microsoft.CSharp`（`dynamic` 用），
   以及 `System.Security.Principal.Windows`。
-- 代码里出现 `System.Net.Http` / `HttpClient` 时补 `System.Net.Http`；出现 `System.Xml` 时补 Xml；
-  出现 `System.Windows` 或 `thread=ui` 时补 WPF。
+- 代码里出现 `System.Net.Http` / `HttpClient` 时补 `System.Net.Http`；出现 `HttpListener` 时补 `System.Net.HttpListener`；
+  出现 `System.Xml` 时补 Xml；出现 `System.Windows` 或 `thread=ui` 时补 WPF。
 - 代码里可以写 `#r "路径"`；路径相对动作 `files/`。
 - 步骤参数「引用」每行一个 DLL 路径；也可以用变量模板。
 - **不支持进程内 NuGet**：`#r "nuget:..."` 会明确报错。需要 NuGet 用 `script.dotnet`。

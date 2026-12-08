@@ -14,10 +14,8 @@ using LTools.Core.Actions;
 using LTools.Core.Ai;
 using LTools.Core.Api;
 using LTools.Core.Link;
-using LTools.Core.Web;
 using LTools.Features;
 using LTools.Features.Api;
-using LTools.Features.Web;
 
 namespace LTools.Views.Controls;
 
@@ -47,9 +45,6 @@ public partial class AiView : UserControl
     private bool _applyingApi;
     private bool _apiDirty;
     private bool _suppressApiEvents;
-    private WebState? _web;
-    private bool _applyingWeb;
-    private bool _suppressWebEvents;
     private bool _polling;
     private string _page = "mcp";
 
@@ -85,7 +80,7 @@ public partial class AiView : UserControl
         _timer.Tick += (_, _) => AutoRefresh();
     }
 
-    /// <summary>当前子页（mcp / api / web / audit）。</summary>
+    /// <summary>当前子页（mcp / api / audit）。</summary>
     public string CurrentPage => _page;
 
     /// <summary>
@@ -94,11 +89,10 @@ public partial class AiView : UserControl
     /// </summary>
     public void ShowPage(string page)
     {
-        _page = page is "api" or "web" or "audit" ? page : "mcp";
+        _page = page is "api" or "audit" ? page : "mcp";
 
         Page_Mcp.Visibility = _page == "mcp" ? Visibility.Visible : Visibility.Collapsed;
         Page_Api.Visibility = _page == "api" ? Visibility.Visible : Visibility.Collapsed;
-        Page_Web.Visibility = _page == "web" ? Visibility.Visible : Visibility.Collapsed;
         Page_Audit.Visibility = _page == "audit" ? Visibility.Visible : Visibility.Collapsed;
 
         // 只在看得见时刷新，免得每个子页都白干一次
@@ -106,12 +100,11 @@ public partial class AiView : UserControl
         if (_page == "audit") RefreshAudit();
     }
 
-    /// <summary>设置搜索用：四个子页各自的逻辑树根（与可见性无关）。</summary>
+    /// <summary>设置搜索用：三个子页各自的逻辑树根（与可见性无关）。</summary>
     internal IEnumerable<(string Tag, FrameworkElement Root)> SearchRoots()
     {
         yield return ("link-mcp", Page_Mcp);
         yield return ("link-api", Page_Api);
-        yield return ("link-web", Page_Web);
         yield return ("link-audit", Page_Audit);
     }
 
@@ -126,12 +119,10 @@ public partial class AiView : UserControl
         {
             McpState? state = await McpControl.StatusAsync();
             ApiState? api = await ApiControl.StatusAsync();
-            (WebState? web, _) = await WebControl.StatusAsync();
             if (!IsLoaded) return;
 
             if (state != null) _settings = FromState(state);
             if (api != null) _api = api;
-            if (web != null) _web = web;
 
             EnabledBox.IsChecked = _settings.Enabled;
             AllowRealRunBox.IsChecked = _settings.AllowRealRun;
@@ -143,18 +134,6 @@ public partial class AiView : UserControl
             ApiEnabledBox.IsChecked = _api.Enabled;
             ApiAllowExecBox.IsChecked = _api.AllowExec;
             ApiPortBox.Text = _api.Port.ToString();
-            _suppressWebEvents = true;
-            try
-            {
-                WebEnabledBox.IsChecked = _web?.Enabled == true;
-                WebAllowLanBox.IsChecked = _web?.AllowLan == true;
-                WebTlsBox.IsChecked = _web?.Tls == "auto";
-                WebPortBox.Text = (_web?.Port ?? 0) > 0 ? _web!.Port.ToString() : "18768";
-            }
-            finally
-            {
-                _suppressWebEvents = false;
-            }
             ApiShowTokenBox.IsChecked = false;
             ApiTokenBox.Text = _api.MaskedToken;
             ApiCopyHint.Text = "";
@@ -168,7 +147,6 @@ public partial class AiView : UserControl
             KnowledgeStatusText.Text = KnowledgeStatus();
             RefreshStatus(state);
             RefreshApiStatus(api);
-            RefreshWebStatus(web);
         }
         finally
         {
@@ -213,14 +191,11 @@ public partial class AiView : UserControl
         {
             McpState? state = await McpControl.StatusAsync();
             ApiState? api = await ApiControl.StatusAsync();
-            (WebState? web, _) = await WebControl.StatusAsync();
             if (!_loaded) return;
             if (state != null) _settings = FromState(state);
             if (api != null) _api = api;
-            if (web != null) _web = web;
             RefreshStatus(state);
             RefreshApiStatus(api);
-            RefreshWebStatus(web);
         }
         finally
         {
@@ -401,110 +376,6 @@ public partial class AiView : UserControl
         RefreshApiStatus(state);
     }
 
-    // ============ Web 应用 ============
-
-    private void RefreshWebStatus(WebState? state)
-    {
-        bool running = state?.Running == true;
-        int port = state?.RunningPort ?? 0;
-
-        WebEndpointText.Text = running ? $"http://127.0.0.1:{port}/app/" : "服务未运行";
-        WebStatusDot.Fill = (Brush)FindResource(running ? "SuccessBrush" : "HintTextBrush");
-
-        if (state == null)
-        {
-            WebStatusText.Text = "主程序没连上，看不到 Web 应用状态";
-            WebStatusText.Foreground = (Brush)FindResource("DangerBrush");
-            return;
-        }
-
-        if (state.LastError is { Length: > 0 } error)
-        {
-            WebStatusText.Text = "起不来：" + error;
-            WebStatusText.Foreground = (Brush)FindResource("DangerBrush");
-            return;
-        }
-
-        WebStatusText.Foreground = (Brush)FindResource("HintTextBrush");
-        WebStatusText.Text = running
-            ? $"运行中 · {state.Apps.Count} 个应用" + (state.Port == port ? "" : $"（配置端口 {state.Port}）")
-            : state.Enabled ? "已启用，暂无运行中的应用" : "未启用";
-    }
-
-    private async void WebSettings_Changed(object sender, RoutedEventArgs e)
-    {
-        if (_loading || _suppressWebEvents) return;
-        await ApplyWebAsync();
-    }
-
-    private async void WebApplyPort_Click(object sender, RoutedEventArgs e)
-    {
-        if (!int.TryParse(WebPortBox.Text.Trim(), out int port) || port is < 1024 or > 65535)
-        {
-            ToastService.Show("端口要填 1024–65535 之间的数字", "Web 应用", 3000, ToastKind.error);
-            WebPortBox.Text = _web?.Port.ToString() ?? WebSettings.DefaultPort.ToString();
-            return;
-        }
-
-        await ApplyWebAsync();
-    }
-
-    private async Task ApplyWebAsync()
-    {
-        if (_applyingWeb) return;
-        _applyingWeb = true;
-        try
-        {
-            int typed = int.TryParse(WebPortBox.Text.Trim(), out int value) ? value : (_web?.Port ?? WebSettings.DefaultPort);
-            var request = new WebApplyRequest(
-                WebEnabledBox.IsChecked == true,
-                WebSettings.NormalizePort(typed),
-                WebAllowLanBox.IsChecked == true,
-                WebTlsBox.IsChecked == true ? "auto" : "off");
-
-            (WebState? state, string? error) = await WebControl.ApplyAsync(request);
-            if (state == null)
-            {
-                ToastService.Show("保存 Web 应用设置失败：" + (error ?? "不知道原因"), "Web 应用", 4000, ToastKind.error);
-                return;
-            }
-
-            _web = state;
-            _suppressWebEvents = true;
-            try
-            {
-                WebEnabledBox.IsChecked = state.Enabled;
-                WebPortBox.Text = state.Port.ToString();
-            }
-            finally
-            {
-                _suppressWebEvents = false;
-            }
-
-            RefreshWebStatus(state);
-        }
-        finally
-        {
-            _applyingWeb = false;
-        }
-    }
-
-    private async void WebStopAll_Click(object sender, RoutedEventArgs e)
-    {
-        if (!AiUi.Confirm("停止全部 Web 应用", "正在 serve 的动作会结束（closed = true）。继续？")) return;
-
-        (WebState? state, string? error) = await WebControl.StopAllAsync();
-        if (state == null)
-        {
-            ToastService.Show("停止失败：" + (error ?? "不知道原因"), "Web 应用", 3000, ToastKind.error);
-            return;
-        }
-
-        _web = state;
-        RefreshWebStatus(state);
-    }
-
-    private void WebOpenManager_Click(object sender, RoutedEventArgs e) => WebAppManagerWindow.Open();
     // ============ 连接设置 ============
 
     private async void Settings_Changed(object sender, RoutedEventArgs e)

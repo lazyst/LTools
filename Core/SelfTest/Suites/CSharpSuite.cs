@@ -194,6 +194,11 @@ internal static class CSharpSuite
 
         CSharpCheckResult nuget = CSharpRunner.Check("#r \"nuget:Newtonsoft.Json\"\nreturn 1;");
         Check.Contains(nuget.Message, "NuGet", "进程内 NuGet 要明确拒绝");
+
+        // 本机页面（简单 web 应用）：出现 HttpListener 就补 System.Net.HttpListener，别让用户手写 #r。
+        CSharpCheckResult listener = CSharpRunner.Check(
+            "var server = new System.Net.HttpListener(); return server.IsListening;");
+        Check.True(listener.Ok, "HttpListener 引用应自动补上：" + listener.Message);
     }
 
     private static void CompileCache()

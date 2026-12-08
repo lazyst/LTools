@@ -39,10 +39,6 @@ public partial class StepFormView
         Form.Children.Add(_dynamicPanel);
         if (advanced.Count > 0) BuildAdvancedSection(advanced);
 
-        // ui.web：密码 / 令牌 / 用户的入口就在这一步旁边（凭据本体仍归管理器，不进动作 JSON）。
-        if (string.Equals(_spec.Key, "ui.web", StringComparison.OrdinalIgnoreCase))
-            Form.Children.Add(BuildWebCredentialsSection());
-
         SyncStepArgs();
         if (_spec.DynamicInputs) RebuildDynamic();
         UpdateVisibility();

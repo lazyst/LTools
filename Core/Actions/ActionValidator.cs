@@ -2,7 +2,6 @@ using System.Text.RegularExpressions;
 using LTools.Core.Running;
 using LTools.Features;
 using LTools.Features.UserUi;
-using LTools.Features.Web;
 
 namespace LTools.Core.Actions;
 
@@ -404,9 +403,18 @@ internal static class ActionValidator
         var registry = StepRegistry.Default;
         if (!registry.TryGet(step.Unit, out var unit))
         {
-            issues.Add(new ActionIssue(path, label, step.Unit, "",
-                string.IsNullOrWhiteSpace(step.Unit) ? "步骤缺少动作单元键" : $"未知的动作单元：{step.Unit}",
-                IssueSeverity.error));
+            string message = string.IsNullOrWhiteSpace(step.Unit)
+                ? "步骤缺少动作单元键"
+                : $"未知的动作单元：{step.Unit}";
+
+            // 已退役的单元：说清替代，别让人对着「未知单元」猜是不是版本坏了。
+            if (string.Equals(step.Unit, "ui.web", StringComparison.OrdinalIgnoreCase))
+            {
+                message = "「Web 应用」（ui.web）已移除：本机窗口界面用「用户界面」（ui.xaml）；" +
+                          "要浏览器页面就用「C# 脚本」（script.csharp）自己起一个（见 docs/script.md）";
+            }
+
+            issues.Add(new ActionIssue(path, label, step.Unit, "", message, IssueSeverity.error));
             return;
         }
 
@@ -464,17 +472,6 @@ internal static class ActionValidator
                     "「如果 / 条件循环」的条件现在写在 when 里（条件组），旧的 left / op / right 不再生效——" +
                     "在编辑器里重新设置一下这一支的条件",
                     IssueSeverity.error));
-                continue;
-            }
-
-            // ui.web 的「对外范围」已取消：局域网只剩全局一个开关，别让用户对着「拼写错误」找半天。
-            if (string.Equals(step.Unit, "ui.web", StringComparison.OrdinalIgnoreCase)
-                && string.Equals(key, "access", StringComparison.OrdinalIgnoreCase))
-            {
-                issues.Add(new ActionIssue($"{path}/in/{key}", label, step.Unit, key,
-                    "「Web 应用」不再有「对外范围」：局域网只看设置里的「允许局域网访问」开关。" +
-                    "在编辑器里打开这一步就会自动去掉这个参数",
-                    IssueSeverity.warning));
                 continue;
             }
 
@@ -1011,9 +1008,6 @@ internal static class ActionValidator
     {
         if (step.Unit.Equals("ui.xaml", StringComparison.OrdinalIgnoreCase))
             ValidateUserXaml(step, path, label, resolveSubAction, issues);
-
-        if (step.Unit.Equals("ui.web", StringComparison.OrdinalIgnoreCase))
-            WebAppValidator.Validate(step, path, label, resolveSubAction, issues);
 
         if (step.Unit.Equals("sub.run", StringComparison.OrdinalIgnoreCase))
         {

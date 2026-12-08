@@ -494,7 +494,7 @@ internal static class KnowledgePack
 
 动作单元分 13 类：**键鼠与输入 / 流程 / 文本与数据 / 剪贴板 / 文件 / 网络 / 浏览器 / 窗口与程序 / 屏幕 / 图片 / 界面 / 脚本 / LTools 功能**；完整索引见 `docs_get("units")`（别整份读，用 `units_list` 过滤）。
 
-容易忘的能力：`screen.table`（屏幕表格 → TSV / CSV）、`image.qrcodeGen` / `qrcodeRead`、`image.transform`（裁剪 / 缩放 / 转格式）、`input.macro`（键鼠回放）、`ui.web`（一段 HTML 开浏览器应用，页面事件回动作内子动作）；`ui.textWindow`（结果窗；`language:"markdown"` 可切预览，`json` / `csharp` / `python` 等按语法高亮）、`ltools.note*`（速记）、`crypto.*` / `text.hash`、`app.runCommand` / `script.*`（脚本）。
+容易忘的能力：`screen.table`（屏幕表格 → TSV / CSV）、`image.qrcodeGen` / `qrcodeRead`、`image.transform`（裁剪 / 缩放 / 转格式）、`input.macro`（键鼠回放）、`ui.xaml`（本机窗口界面，控件事件回动作内子动作）；`ui.textWindow`（结果窗；`language:"markdown"` 可切预览，`json` / `csharp` / `python` 等按语法高亮）、`ltools.note*`（速记）、`crypto.*` / `text.hash`、`app.runCommand` / `script.*`（脚本）。
 
 ```json
 {

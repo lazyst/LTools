@@ -13,8 +13,7 @@ namespace LTools.Features.UserUi;
 /// 一条界面事件：<see cref="Kind"/> 决定合并策略，<see cref="Action"/> 是元素上声明的 DSL。
 /// </summary>
 /// <remarks>
-/// 与宿主无关：<c>ui.xaml</c> 把窗口事件转成它，<c>ui.web</c> 把 HTTP 事件转成它。
-/// 两边共用同一套「队列 / 合并 / 子动作 / 状态」规则，不各写一份。
+/// 与宿主无关：<c>ui.xaml</c> 把窗口事件转成它，事件怎么排队 / 合并 / 调子动作 / 回写状态都在这一份里。
 /// </remarks>
 /// <param name="Kind">事件种类（<c>click</c> / <c>textChanged</c> / <c>tick</c> / <c>change</c> …）。</param>
 /// <param name="Control">控件 / 元素名；合并键用。</param>
@@ -43,8 +42,7 @@ internal sealed record UiEvent(
 /// 事件会话的宿主：状态怎么回写、错误怎么提示、应用怎么关。
 /// </summary>
 /// <remarks>
-/// 核心（<see cref="UiEventSession"/>）只管排队和执行，不认窗口也不认 HTTP：
-/// <c>ui.xaml</c> 走链路回宿主窗口，<c>ui.web</c> 走 SSE / HTTP 响应。
+/// 核心（<see cref="UiEventSession"/>）只管排队和执行，不认窗口：<c>ui.xaml</c> 走链路回宿主窗口。
 /// </remarks>
 internal interface IUiEventHost
 {

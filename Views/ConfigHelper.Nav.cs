@@ -129,7 +129,7 @@ public partial class ConfigHelperWindow
     private static string? NavFamilyOf(string? tag) => tag switch
     {
         "superpanel" or "superpanel-general" or "superpanel-scenes" or "superpanel-blocked" => FamilySuperPanel,
-        "link" or "link-mcp" or "link-api" or "link-web" or "link-audit" => FamilyLink,
+        "link" or "link-mcp" or "link-api" or "link-audit" => FamilyLink,
         "capture" or "capture-general" or "capture-behavior" or "capture-drawing"
             or "capture-overlay" or "capture-pin" or "capture-record"
             or "capture-history" or "capture-output" => FamilyCapture,
@@ -146,7 +146,6 @@ public partial class ConfigHelperWindow
         (FamilySuperPanel, _) => "general",
         (FamilyLink, "link-mcp") => "mcp",
         (FamilyLink, "link-api") => "api",
-        (FamilyLink, "link-web") => "web",
         (FamilyLink, "link-audit") => "audit",
         (FamilyLink, _) => "mcp",
         (FamilyLogs, "logs-recent") => "recent",

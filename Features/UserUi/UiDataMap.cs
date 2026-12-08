@@ -8,8 +8,8 @@ namespace LTools.Features.UserUi;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <c>ui.xaml</c> 与 <c>ui.web</c> 共用这一份：两边都是「界面键 → 动作变量」的映射，
-/// 规则分叉会变成「同样的 data 写法在窗口里能用、在网页里不行」。
+/// 界面键 → 动作变量的映射只留这一份：窗口（<c>ui.xaml</c>）与以后任何界面宿主都按同一套规则，
+/// 规则分叉会变成「同样的 data 写法这里能用、那里不行」。
 /// </para>
 /// <para>
 /// 映射到的变量不存在时给 <see cref="Value.Empty"/>，不报错：界面先开着、变量后填是常见用法。

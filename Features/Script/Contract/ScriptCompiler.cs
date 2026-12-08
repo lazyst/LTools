@@ -139,10 +139,13 @@ internal static class ScriptCompiler
         bool http = source.Contains("System.Net.Http", StringComparison.Ordinal)
                     || source.Contains("HttpClient", StringComparison.Ordinal);
         bool xml = source.Contains("System.Xml", StringComparison.Ordinal);
+        // 本机页面（简单 web 应用）：脚本里 `new HttpListener()` 时补上类型所在程序集，
+        // 否则用户得手写 #r 指到运行时目录（见 docs/script.md 的例子）。
+        bool listener = source.Contains("HttpListener", StringComparison.Ordinal);
 
         var all = new List<string>();
         if (references != null) all.AddRange(references);
-        all.AddRange(DefaultReferencePaths(wpf, http, xml));
+        all.AddRange(DefaultReferencePaths(wpf, http, xml, listener));
 
         return new ScriptCompileOptions
         {
@@ -336,7 +339,7 @@ internal static class ScriptCompiler
         new(StringComparer.OrdinalIgnoreCase);
     private static readonly Queue<string> ReferenceOrder = new();
 
-    private static List<string> DefaultReferencePaths(bool wpf, bool http, bool xml)
+    private static List<string> DefaultReferencePaths(bool wpf, bool http, bool xml, bool listener)
     {
         var paths = new List<string>
         {
@@ -356,6 +359,7 @@ internal static class ScriptCompiler
         AddIfPresent(paths, "System.Runtime");
 
         if (http) AddIfPresent(paths, "System.Net.Http");
+        if (listener) AddIfPresent(paths, "System.Net.HttpListener");
         if (xml)
         {
             AddIfPresent(paths, "System.Xml.ReaderWriter");
