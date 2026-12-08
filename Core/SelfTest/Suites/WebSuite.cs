@@ -5,6 +5,7 @@ using System.Linq;
 using LTools.Core.Actions;
 using LTools.Core.Api;
 using LTools.Core.Web;
+using LTools.Features.UserUi;
 using LTools.Features.Web;
 
 namespace LTools.Core.SelfTest;
@@ -27,6 +28,7 @@ internal static class WebSuite
         cases.Add(new("web", "Web 事件 DSL：sub / action / set / close", Handlers));
         cases.Add(new("web", "Web 页面校验：子动作引用 / 非法写法", Validates));
         cases.Add(new("web", "Web 子动作引用：提取 / 改名改写", References));
+        cases.Add(new("web", "共享事件会话：set / close / 表单合并", SharedSession));
     }
 
     private static void Passwords()
@@ -426,5 +428,66 @@ internal static class WebSuite
         bool ok = WebAppDefinition.TryParse(html, out _, out IReadOnlyList<string> issues);
         Check.False(ok, what + " 应被拒绝");
         Check.Contains(string.Join(" / ", issues), keyword, what + " 的原因");
+    }
+
+    /// <summary>记录会话回调的假宿主（Web 没有窗口，靠这些回调接 SSE / HTTP 响应）。</summary>
+    private sealed class FakeHost : IUiEventHost
+    {
+        public List<string> Patches { get; } = new();
+        public List<string> Errors { get; } = new();
+        public List<string> Closed { get; } = new();
+        public List<string> ClosedKeys { get; } = new();
+
+        public void Patch(IReadOnlyDictionary<string, Value> state) =>
+            Patches.Add(string.Join(",", state.OrderBy(p => p.Key, StringComparer.Ordinal)
+                .Select(p => p.Key + "=" + p.Value.AsText())));
+
+        public void ReportError(string message) => Errors.Add(message);
+
+        public void CloseSelf(string reason) => Closed.Add(reason);
+
+        public void CloseKey(string key, string reason) => ClosedKeys.Add(key + ":" + reason);
+    }
+
+    private static void SharedSession()
+    {
+        var program = new ActionProgram { Id = "web-session", Name = "会话" };
+        var engine = new ActionEngine();
+        var state = new ActionRunState(new ActionRunOptions(), program);
+        var context = new StepContext(engine, state, new VariableScope(), new Step { Unit = "selftest" });
+        var host = new FakeHost();
+
+        var session = new UiEventSession(engine, state, "web-test",
+            new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase), "", waitForFinish: false, host);
+
+        try
+        {
+            session.Enqueue(new UiEvent("click", "btn", "set:summary=共 3 条"));
+            Check.True(session.Drain(), "set: 事件能跑空");
+            Check.Equal(1, host.Patches.Count, "set: 回写状态");
+            Check.Equal("共 3 条", session.Snapshot()["summary"].AsText(), "set: 改了状态");
+            Check.Equal("click", session.LastKind, "记录最后事件种类");
+
+            session.Enqueue(new UiEvent("click", "btn", "close"));
+            Check.True(session.Drain(), "close 事件能跑空");
+            Check.Equal("action", host.Closed.LastOrDefault(), "close 关自己");
+
+            session.Enqueue(new UiEvent("click", "btn", "close:other"));
+            Check.True(session.Drain(), "close:key 事件能跑空");
+            Check.Equal("other:action", host.ClosedKeys.LastOrDefault(), "close:key 关指定的应用");
+
+            session.Enqueue(new UiEvent("change", "kw", "set:kw=1"));
+            session.Enqueue(new UiEvent("change", "kw", "set:kw=2"));
+            Check.Equal(1, session.Pending, "表单变化合并成一条");
+            Check.True(session.Drain(), "合并后能跑空");
+            Check.Equal("2", session.Snapshot()["kw"].AsText(), "留下最新值");
+
+            Check.Equal(0, session.Dropped, "没溢出就不丢事件");
+            Check.Equal(0, host.Errors.Count, "正常事件不报错");
+        }
+        finally
+        {
+            session.Stop();
+        }
     }
 }

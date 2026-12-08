@@ -1,0 +1,427 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Threading;
+using LTools.Core;
+using LTools.Core.Actions;
+
+namespace LTools.Features.UserUi;
+
+/// <summary>
+/// 一条界面事件：<see cref="Kind"/> 决定合并策略，<see cref="Action"/> 是元素上声明的 DSL。
+/// </summary>
+/// <remarks>
+/// 与宿主无关：<c>ui.xaml</c> 把窗口事件转成它，<c>ui.web</c> 把 HTTP 事件转成它。
+/// 两边共用同一套「队列 / 合并 / 子动作 / 状态」规则，不各写一份。
+/// </remarks>
+/// <param name="Kind">事件种类（<c>click</c> / <c>textChanged</c> / <c>tick</c> / <c>change</c> …）。</param>
+/// <param name="Control">控件 / 元素名；合并键用。</param>
+/// <param name="Action">DSL：<c>close</c> / <c>close:key</c> / <c>sub:…</c> / <c>set:键=值</c>。</param>
+/// <param name="Value">事件带的值（输入框内容、选中值）。</param>
+/// <param name="Index">列表下标；没有就是 -1。</param>
+/// <param name="Files">拖入 / 上传的文件路径。</param>
+/// <param name="State">事件发生时的整份状态（宿主才是用户改值的源头）。</param>
+/// <param name="Key">键盘事件，形如 <c>Ctrl+V</c>。</param>
+internal sealed record UiEvent(
+    string Kind,
+    string? Control,
+    string? Action,
+    Value? Value = null,
+    int Index = -1,
+    List<string>? Files = null,
+    Dictionary<string, Value>? State = null,
+    string? Key = null);
+
+/// <summary>
+/// 事件会话的宿主：状态怎么回写、错误怎么提示、应用怎么关。
+/// </summary>
+/// <remarks>
+/// 核心（<see cref="UiEventSession"/>）只管排队和执行，不认窗口也不认 HTTP：
+/// <c>ui.xaml</c> 走链路回宿主窗口，<c>ui.web</c> 走 SSE / HTTP 响应。
+/// </remarks>
+internal interface IUiEventHost
+{
+    /// <summary>状态变了：子动作输出 / <c>set:</c> 之后回写整份状态。</summary>
+    void Patch(IReadOnlyDictionary<string, Value> state);
+
+    /// <summary>事件里的子动作失败了（宿主提示用户，别静默丢）。</summary>
+    void ReportError(string message);
+
+    /// <summary>事件要求关掉自己这个界面。</summary>
+    void CloseSelf(string reason);
+
+    /// <summary>事件要求按 key 关掉另一个界面。</summary>
+    void CloseKey(string key, string reason);
+}
+
+/// <summary>
+/// 一个界面会话的执行器侧核心：有界、带优先级的串行 worker + 一份界面状态。
+/// </summary>
+/// <remarks>
+/// <para>
+/// 事件可能在任意线程上到（链路读线程、Kestrel 请求线程），子动作却必须串行、而且不能和步骤线程
+/// 同时碰作用域——所以事件只入队，由这里的 worker 一条一条执行。
+/// </para>
+/// <para>
+/// 队列不是 FIFO：<b>点击 / 拖入 / 关闭</b>进优先队列，每个都执行；
+/// <b>输入 / 滑块 / 选中 / 滚轮 / 表单变化</b>是「状态型」事件，同一控件同一动作只留最新一条（合并）；
+/// <b>tick</b> 只留一拍，而且只在没有别的活时跑——慢 tick 不该把用户点击挤到后面。
+/// 优先队列有上限，溢出先丢最旧的那条（合并槽本身最多一条 / 控件，不会涨）。
+/// </para>
+/// <para>
+/// <c>show</c> / <c>serve</c> 这类「动作先结束、界面还在」的会话，在动作跑完之前只收不发：
+/// 事件先排队，等 <see cref="ActionRunState.Finished"/> 放行后才执行，绝不和步骤线程同时碰同一份运行状态。
+/// </para>
+/// </remarks>
+internal sealed class UiEventSession
+{
+    /// <summary>优先队列上限。溢出丢最旧的；合并槽与 tick 槽各自最多一条，不参与。</summary>
+    internal const int MaxUrgent = 256;
+
+    private readonly ActionEngine _engine;
+    private readonly ActionRunState _state;
+    private readonly IUiEventHost _host;
+    private readonly string _tickAction;
+    private readonly bool _waitForFinish;
+    private readonly Dictionary<string, Value> _values;
+    private readonly object _gate = new();
+
+    private readonly object _queueGate = new();
+    private readonly Queue<UiEvent> _urgent = new();
+    private readonly Dictionary<string, UiEvent> _coalesced = new(StringComparer.OrdinalIgnoreCase);
+    private UiEvent? _tick;
+    private readonly SemaphoreSlim _signal = new(0);
+    private readonly Thread _worker;
+
+    private int _stopping;
+    private int _executing;
+    private int _dropped;
+    private int _executed;
+    private string _lastKind = "";
+    private string _lastError = "";
+    private long _lastErrorAt;
+
+    public UiEventSession(ActionEngine engine, ActionRunState state, string threadName,
+        IReadOnlyDictionary<string, Value> initial, string tickAction, bool waitForFinish,
+        IUiEventHost host)
+    {
+        _engine = engine;
+        _state = state;
+        _host = host;
+        _tickAction = tickAction ?? "";
+        _waitForFinish = waitForFinish;
+        _values = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase);
+        foreach (KeyValuePair<string, Value> pair in initial)
+            _values[pair.Key] = pair.Value;
+
+        _worker = new Thread(Loop)
+        {
+            IsBackground = true,
+            Name = string.IsNullOrWhiteSpace(threadName) ? "ui-event" : threadName,
+        };
+
+        _worker.Start();
+    }
+
+    /// <summary>自测用：已经执行过的事件数。</summary>
+    internal int Executed => Volatile.Read(ref _executed);
+
+    /// <summary>自测用：因为优先队列满了被丢掉的事件数。</summary>
+    internal int Dropped => Volatile.Read(ref _dropped);
+
+    /// <summary>自测用：最后一条执行完的事件种类（验证 tick 让路）。</summary>
+    internal string LastKind => Volatile.Read(ref _lastKind);
+
+    /// <summary>自测用：还没开始执行的事件数（优先 + 合并 + tick）。</summary>
+    internal int Pending
+    {
+        get
+        {
+            lock (_queueGate) return PendingLocked;
+        }
+    }
+
+    private int PendingLocked => _urgent.Count + _coalesced.Count + (_tick == null ? 0 : 1);
+
+    public void Enqueue(UiEvent uiEvent)
+    {
+        if (uiEvent == null || Volatile.Read(ref _stopping) != 0) return;
+
+        lock (_queueGate)
+        {
+            if (Volatile.Read(ref _stopping) != 0) return;
+
+            if (string.Equals(uiEvent.Kind, "tick", StringComparison.OrdinalIgnoreCase))
+            {
+                // 定时事件只留最新一拍：这一拍没跑完，下一拍直接替换，不排队补跑。
+                _tick = uiEvent;
+            }
+            else if (IsCoalescable(uiEvent.Kind))
+            {
+                // 输入 / 滑块 / 选中 / 滚轮 / 表单变化：同一控件同一动作只留最新值，中间的没人要。
+                _coalesced[CoalesceKey(uiEvent)] = uiEvent;
+            }
+            else
+            {
+                if (_urgent.Count >= MaxUrgent)
+                {
+                    _urgent.Dequeue();
+                    Interlocked.Increment(ref _dropped);
+                }
+
+                _urgent.Enqueue(uiEvent);
+            }
+        }
+
+        try { _signal.Release(); }
+        catch (SemaphoreFullException) { /* 计数溢出：已经有很多唤醒信号了，不差这一个 */ }
+    }
+
+    /// <summary>停止会话：不再收事件，丢掉还没开始跑的，只等正在执行的那条（最多 3 秒）。</summary>
+    public void Stop()
+    {
+        if (Interlocked.Exchange(ref _stopping, 1) != 0) return;
+
+        lock (_queueGate)
+        {
+            _urgent.Clear();
+            _coalesced.Clear();
+            _tick = null;
+        }
+
+        try { _signal.Release(); }
+        catch (SemaphoreFullException) { /* 同上 */ }
+
+        if (_worker.IsAlive && !ReferenceEquals(Thread.CurrentThread, _worker))
+        {
+            try { _worker.Join(3_000); } catch { /* 退出中 */ }
+        }
+    }
+
+    /// <summary>自测用：等队列跑空（<c>show</c> / <c>serve</c> 模式下动作没结束时会等到超时）。</summary>
+    internal bool Drain(int timeoutMs = 5_000)
+    {
+        var watch = Stopwatch.StartNew();
+        while (watch.ElapsedMilliseconds < timeoutMs)
+        {
+            lock (_queueGate)
+                if (_executing == 0 && PendingLocked == 0) return true;
+            Thread.Sleep(5);
+        }
+
+        return false;
+    }
+
+    /// <summary>整份状态快照（宿主回写 / 关窗结果）。</summary>
+    internal Dictionary<string, Value> Snapshot()
+    {
+        lock (_gate) return new Dictionary<string, Value>(_values, StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>事件注入变量：子动作里能用 <c>uiValue</c> / <c>uiKey</c> 这些，不必自己从状态里翻。</summary>
+    internal static Dictionary<string, Value> Injected(UiEvent uiEvent) =>
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["uiControl"] = Value.FromText(uiEvent.Control ?? ""),
+            ["uiKind"] = Value.FromText(uiEvent.Kind ?? ""),
+            ["uiValue"] = uiEvent.Value ?? Value.Empty,
+            ["uiIndex"] = Value.FromNumber(uiEvent.Index),
+            ["uiFiles"] = Value.FromList(
+                (uiEvent.Files ?? new List<string>()).Select(Value.FromText)),
+            ["uiKey"] = Value.FromText(uiEvent.Key ?? ""),
+        };
+
+    private void Loop()
+    {
+        while (true)
+        {
+            try { _signal.Wait(); }
+            catch (ObjectDisposedException) { return; }
+
+            if (Volatile.Read(ref _stopping) != 0) return;
+
+            UiEvent? uiEvent;
+            lock (_queueGate)
+            {
+                uiEvent = TakeNextLocked();
+                if (uiEvent != null) _executing = 1;
+            }
+
+            if (uiEvent == null) continue;
+
+            try
+            {
+                Handle(uiEvent);
+                Interlocked.Increment(ref _executed);
+                Volatile.Write(ref _lastKind, uiEvent.Kind);
+            }
+            catch (OperationCanceledException) { Stop(); return; }
+            catch (ActionAbortedException) { Stop(); return; }
+            catch (Exception ex)
+            {
+                AppLog.Warn("Ui", $"界面事件「{uiEvent.Kind}」执行失败：{ex.Message}");
+                ReportFailure(uiEvent, ex);
+            }
+            finally
+            {
+                lock (_queueGate) _executing = 0;
+            }
+        }
+    }
+
+    /// <summary>
+    /// 按优先级取一条：优先队列 → 合并槽 → tick（tick 只在没别的活时跑）。
+    /// 调用方必须持有 <see cref="_queueGate"/>，并负责把 <see cref="_executing"/> 置位。
+    /// </summary>
+    private UiEvent? TakeNextLocked()
+    {
+        if (_urgent.Count > 0) return _urgent.Dequeue();
+
+        if (_coalesced.Count > 0)
+        {
+            string key = _coalesced.Keys.First();
+            UiEvent next = _coalesced[key];
+            _coalesced.Remove(key);
+            return next;
+        }
+
+        if (_tick != null)
+        {
+            UiEvent next = _tick;
+            _tick = null;
+            return next;
+        }
+
+        return null;
+    }
+
+    private static bool IsCoalescable(string kind) => kind.ToLowerInvariant() switch
+    {
+        "textchanged" or "valuechanged" or "selectionchanged" or "mousewheel" or "change" => true,
+        _ => false,
+    };
+
+    private static string CoalesceKey(UiEvent uiEvent) =>
+        uiEvent.Kind + "|" + (uiEvent.Control ?? "") + "|" + (uiEvent.Action ?? "");
+
+    /// <summary>把失败送到宿主（定时事件每下都炸时不刷屏：同一条 3 秒内只报一次）。</summary>
+    private void ReportFailure(UiEvent uiEvent, Exception ex)
+    {
+        string message = $"「{uiEvent.Kind}」事件执行失败：{ex.Message}";
+        long now = Environment.TickCount64;
+
+        if (string.Equals(message, _lastError, StringComparison.Ordinal) && now - _lastErrorAt < 3_000)
+            return;
+
+        _lastError = message;
+        _lastErrorAt = now;
+        _host.ReportError(message);
+    }
+
+    private void Handle(UiEvent uiEvent)
+    {
+        string action = (uiEvent.Action ?? "").Trim();
+
+        if (uiEvent.Kind == "tick")
+        {
+            string slug = action.Length > 0 ? action : _tickAction;
+            if (slug.Length > 0) RunSub(slug, uiEvent);
+            return;
+        }
+
+        if (action.Equals("close", StringComparison.OrdinalIgnoreCase))
+        {
+            _host.CloseSelf("action");
+            return;
+        }
+
+        if (action.StartsWith("close:", StringComparison.OrdinalIgnoreCase))
+        {
+            string key = action[6..].Trim();
+            if (key.Length == 0) _host.CloseSelf("action");
+            else _host.CloseKey(key, "action");
+            return;
+        }
+
+        if (action.StartsWith("sub:", StringComparison.OrdinalIgnoreCase))
+        {
+            RunSub(action[4..], uiEvent);
+            return;
+        }
+
+        if (action.StartsWith("set:", StringComparison.OrdinalIgnoreCase))
+        {
+            Set(action[4..]);
+            return;
+        }
+    }
+
+    private void RunSub(string slug, UiEvent uiEvent)
+    {
+        slug = (slug ?? "").Trim();
+        if (slug.Length == 0) return;
+
+        // 动作还没跑完时事件只排队。队列里已经取出来的这一条也先等着，
+        // 避免事件子动作和步骤线程同时碰 SubActionDepth / 慢步骤 / 取消状态。
+        if (_waitForFinish && !_state.Finished
+            && !_state.WaitFinished(() => Volatile.Read(ref _stopping) != 0))
+            return;
+
+        SubActionDef? def = _engine.ResolveSubAction(_state, slug);
+        if (def == null)
+        {
+            AppLog.Warn("Ui", $"界面事件找不到子动作：{slug}");
+            return;
+        }
+
+        // 宿主侧界面才是用户改值的源头（拖框、输入框、选中项）：事件带的整份状态先并回来，
+        // 否则子动作读到的永远是会话里的旧值（裁剪总拿到 0,0,1,1 就是这个原因）。
+        if (uiEvent.State is { Count: > 0 } eventState)
+        {
+            lock (_gate)
+                foreach (KeyValuePair<string, Value> pair in eventState)
+                    _values[pair.Key] = pair.Value;
+        }
+
+        // 事件子动作的「同名变量」全部从界面状态带入（输入只读、输出合并回去）；
+        // 这样在事件里改一个键就不用再编一对「图片 / 图片新」。
+        var declared = new HashSet<string>(
+            def.Variables
+                .Select(v => (v.Key ?? "").Trim())
+                .Where(k => k.Length > 0),
+            StringComparer.OrdinalIgnoreCase);
+
+        var args = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, Value> snapshot = Snapshot();
+        foreach (string key in declared)
+            if (snapshot.TryGetValue(key, out Value? value))
+                args[key] = value;
+
+        foreach (KeyValuePair<string, Value> pair in Injected(uiEvent))
+            if (declared.Contains(pair.Key)) args[pair.Key] = pair.Value;
+
+        Dictionary<string, Value> outputs = _engine.RunSubActionWithInputs(_state, slug, args);
+
+        // 没有输出就没有状态变化：别回发整份状态（键盘事件这类高频事件不值得每下都走一遍链路）。
+        if (outputs.Count == 0) return;
+
+        lock (_gate)
+            foreach (KeyValuePair<string, Value> pair in outputs)
+                _values[pair.Key] = pair.Value;
+
+        _host.Patch(Snapshot());
+    }
+
+    private void Set(string expression)
+    {
+        expression ??= "";
+        int equals = expression.IndexOf('=');
+        string key = equals < 0 ? expression.Trim() : expression[..equals].Trim();
+        string raw = equals < 0 ? "" : expression[(equals + 1)..];
+        if (key.Length == 0) return;
+
+        lock (_gate) _values[key] = UiValueMap.InferText(raw);
+        _host.Patch(Snapshot());
+    }
+}
