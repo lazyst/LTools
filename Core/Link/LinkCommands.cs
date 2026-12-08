@@ -59,6 +59,8 @@ internal static class LinkMethods
     /// 那种主动关闭才真关。宿主侧落到 <c>SuperPanel.CloseAfterUse</c>。
     /// </summary>
     public const string EventPanelDismiss = "panel.dismiss";
+    /// <summary>主动关闭面板（动作单元「关闭面板」）：钉住时也真关，宿主侧落到 <c>SuperPanel.Close</c>。</summary>
+    public const string EventPanelClose = "panel.close";
 
     /// <summary>开关「辅助工具」窗口（窗口归宿主，托盘入口在提权进程）。</summary>
     public const string EventInfoHelper = "info.toggle";
@@ -217,7 +219,7 @@ internal sealed record ActionEditReply(bool Ok, ActionDto? Action, string? Error
 /// 用 <see cref="long"/> 而不是 <c>IntPtr</c>，跨 JSON 直接走整数。
 /// 光标坐标是唤起瞬间的屏幕物理像素（面板据此定位；0/0 表示让宿主自己取当前光标）。
 /// </summary>
-internal sealed record PanelShowRequest(long Hwnd, int X, int Y);
+internal sealed record PanelShowRequest(long Hwnd, int X, int Y, string? Page = null);
 
 /// <summary>
 /// 面板状态（宿主 → 提权进程）：钩子据此决定要不要起「长按右键唤起面板」手势、要不要按

@@ -29,6 +29,19 @@ internal static class PanelLauncher
     public static void ShowStash() => LinkWorker.RequestStash();
 
     /// <summary>
+    /// 显示面板并停在指定页（动作 / 暂存区 / 内置功能）；<paramref name="page"/> 为空 = 按上次记住的页。
+    /// 只给动作单元的「打开超级面板」用。
+    /// </summary>
+    public static void ShowPage(string page)
+    {
+        string p = (page ?? "").Trim().ToLowerInvariant();
+        LinkWorker.RequestShow(IntPtr.Zero, p.Length > 0 ? p : null);
+    }
+
+    /// <summary>主动关闭面板（动作单元「关闭面板」）：钉住时也真关。</summary>
+    public static void Close() => LinkWorker.RequestPanelClose();
+
+    /// <summary>
     /// 收起面板（用完即收）。点悬浮按钮时用：那一下本来就算「点到面板外面」，
     /// 以前由鼠标钩子按矩形判定，现在面板在宿主里，只能由点击方说一声。
     /// **钉住时不收**——钉住的面板只有 ✕ / 右键菜单「关闭面板」/ CapsLock+T 才关。

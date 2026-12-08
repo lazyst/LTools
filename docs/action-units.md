@@ -40,13 +40,13 @@ UnitSpec
 
 `Core/Actions/UnitCategories.Order`（左栏 / 分类导航 / 知识包共用）：
 
-1. 键鼠与输入 → 2. 流程 → 3. 文本与数据 → 4. 剪贴板 → 5. 文件 → 6. 网络 → 7. 浏览器 → 8. 窗口与程序 → 9. 屏幕 → 10. 图片 → 11. 界面 → 12. 脚本
+1. 键鼠与输入 → 2. 流程 → 3. 文本与数据 → 4. 剪贴板 → 5. 文件 → 6. 网络 → 7. 浏览器 → 8. 窗口与程序 → 9. 屏幕 → 10. 图片 → 11. 界面 → 12. 脚本 → 13. LTools 功能
 
 不在表里的分类排在最后。动作 JSON 不存分类，旧动作不受影响。
 
 ## 4. 单元清单
 
-以 `StepRegistry.Default` 为准（当前 141 个）；`--selftest --filter declaration` 守「键唯一 / 形状 / 声明完整」，
+以 `StepRegistry.Default` 为准（当前 160 个）；`--selftest --filter declaration` 守「键唯一 / 形状 / 声明完整」，
 `ai/knowledge/units.md` 是同源的自动生成索引（含参数与输出，改完代码自动重写）。
 
 - **键鼠与输入**：`input.sendKeys` 模拟按键、`input.mouse` 鼠标操作、`input.clickImage` 图片点击、
@@ -59,7 +59,7 @@ UnitSpec
   `flow.lastErrorStep` 上一次失败的步骤
 - **文本与数据**：`text.process` 文本处理、`text.regex` 正则提取、`text.hash` 文本哈希、`text.encode` 编解码、
   `data.calc` 计算、`data.number` 数字换算、`data.random` 随机、`data.time` 时间、`data.json` 读取 JSON、
-  `data.jsonEncode` JSON 序列化、`data.list` 列表操作、`data.noteRead` 读速记、`data.noteWrite` 写速记、
+  `data.jsonEncode` JSON 序列化、`data.list` 列表操作、
   `state.get` 读状态、`state.set` 存状态、`crypto.encrypt` 加密、`crypto.decrypt` 解密、
   `app.log` 输出日志（写 `logs/action-日期.log`，同时进运行日志）
 - **剪贴板**：`text.clipboard` 剪贴板文字、`input.waitClipboard` 等待剪贴板变化（超时返回 `changed=false`，
@@ -99,6 +99,12 @@ UnitSpec
   否则关掉任务栏按钮后就没法找回来）
 - **脚本**：`script.ahk`、`script.csharp`、`script.assembly`（C# 类库 → DLL）、`script.dotnet`、`script.python`、`script.powershell`
   （C# 的 vars / ctx / 引用 / 普通权限宿主见 [script.md](script.md)）
+- **LTools 功能**：LTools 自身的能力做成步骤——速记 `ltools.noteRead` / `noteWrite` / `noteList` / `noteGet` /
+  `noteOpen` / `noteMove` / `noteReplace` / `noteDelete`；局域网共享 `ltools.shareStatus` / `shareToggle` /
+  `shareSendFiles` / `shareSendText` / `shareList` / `shareRemove` / `shareWaitIncoming` / `shareConfigure`；
+  面板 `ltools.panelOpen` / `panelClose`、暂存区 `ltools.stashList` / `stashRun`；备份 `ltools.backupNow`。
+  速记窗口 / 写者与共享服务都在宿主，跨进程的单元走链路（见 [quicknote.md](quicknote.md)、[share.md](share.md)、
+  [panel.md](panel.md)、[storage.md](storage.md)）
 
   `script.python` 会自动把 `ltools` helper 追加到 `PYTHONPATH`（不覆盖已有路径），变量不必手拼 JSON：
 

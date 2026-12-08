@@ -326,6 +326,25 @@ public partial class QuickNoteWindow : Window
         ReloadList();
     }
 
+    /// <summary>切到这一篇（<c>ltools.noteOpen</c>）：先切到它所在分类，再选中并载入正文。</summary>
+    internal bool ShowNote(NoteEntry entry)
+    {
+        if (!EnsureSavedOrDiscarded()) return false;
+
+        ApplyCategory(entry.Category);
+        NoteEntry fresh = _repo.Load(entry.Path) ?? entry;
+        NoteRow? row = NoteList.Items.OfType<NoteRow>()
+            .FirstOrDefault(r => string.Equals(r.Path, fresh.Path, StringComparison.OrdinalIgnoreCase));
+        if (row != null)
+        {
+            NoteList.SelectedItem = row;
+            NoteList.ScrollIntoView(row);
+        }
+        LoadEntry(fresh);
+        Activate();
+        return true;
+    }
+
     // —— 编辑区 ——
 
     private void NewNote()

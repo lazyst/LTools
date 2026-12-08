@@ -60,6 +60,7 @@ internal static class CategoryNav
         ["图片"]       = IconCatalog.GetGlyph("image"),
         ["界面"]       = IconCatalog.GetGlyph("app"),
         ["脚本"]       = IconCatalog.GetGlyph("script"),
+        ["LTools 功能"] = IconCatalog.GetGlyph("settings"),
     };
 
     /// <summary>图标条的全部条目（全部分类 + 注册表里出现过的分类，排序同左栏分类组）。</summary>

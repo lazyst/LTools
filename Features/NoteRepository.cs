@@ -196,6 +196,7 @@ internal sealed class NoteRepository
     public string Save(NoteEntry entry, string? oldPath)
     {
         string category = string.IsNullOrEmpty(entry.Category) ? DefaultCategory : CleanCategoryName(entry.Category);
+        if (!IsValidCategory(category)) throw new ArgumentException("分类名无效：" + entry.Category);
         EnsureCategory(category);
         string title = entry.Title ?? "";
         // 日期前缀=创建日：旧笔记从旧文件名解析（保留原日期），新笔记取当前
@@ -721,6 +722,18 @@ internal sealed class NoteRepository
             if (c != System.IO.Path.DirectorySeparatorChar && c != System.IO.Path.AltDirectorySeparatorChar)
                 name = name.Replace(c.ToString(), "");
         return name.Trim();
+    }
+
+    /// <summary>
+    /// 分类是不是一个合法的一级目录名：清掉非法字符后不能是空、<c>.</c>、<c>..</c>，也不能带目录分隔符
+    /// （分类只允许一层，别让动作参数把速记写到 <c>速记/</c> 外面去）。
+    /// </summary>
+    internal static bool IsValidCategory(string name)
+    {
+        string clean = CleanCategoryName(name ?? "");
+        return clean.Length > 0
+            && clean is not ("." or "..")
+            && clean.IndexOfAny(new[] { '/', '\\' }) < 0;
     }
 
     /// <summary>解析旧追加式 .txt：首行 [yyyy-MM-dd HH:mm:ss]、紧接 ## 标题（可选）、其余正文。返回（日期, 标题, 正文）。</summary>

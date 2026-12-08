@@ -53,11 +53,25 @@
 - 关闭窗口不停止共享（服务继续跑，下次唤起会重建窗口）；关窗就是关这一个窗口——宿主只管进程，
   面板 / 截图 / 设置都住在里面，关一个窗不会把它们带走。宿主只跟主程序的 `stop` 意图退出。
 
-## 4. 浏览器端
+## 4. 动作单元
+
+归「LTools 功能」，键 `ltools.share*`（服务与窗口都在宿主，单元一律经 `share.*` 链路转过去）：
+
+- `ltools.shareStatus` 只读：运行 / 端口 / 带令牌的访问地址 / 收件目录 / 清单数量。
+- `ltools.shareToggle` 开 / 关服务（`toggle` / `on` / `off`），状态记进设置。
+- `ltools.shareSendFiles` 把一批文件加进「已发出」（`copy` = 复制进 `share/files/`，否则原地共享）。
+- `ltools.shareSendText` 把文字加进「已发出」（落盘文件名可指定）。
+- `ltools.shareList` 列「已发出」或「已收到」；`ltools.shareRemove` 按 id（已发出）/ 文件名（已收到）删。
+- `ltools.shareWaitIncoming` 等对方发来新文件：只看这一步开始后收件箱里新出现的，超时 `done = false`
+  （不中断动作），轮询走 `ctx.Wait`，停止热键能停。
+- `ltools.shareConfigure` 改接收方式 / 端口 / 上限 / 令牌 / 收件目录；`keep` 或留空 = 不改。
+  非法值在落盘之前就拒绝。
+
+## 5. 浏览器端
 
 `Assets/Share/index.html`：选文件 = 只进待发送，点唯一的「发送」才上传；已发送 / 已收到两栏 + 时间口径一致。
 
-## 5. 硬约束
+## 6. 硬约束
 
 - 别改回「选完就上传」。
 - 接收档位只有 `ShareInbound` 三档，不认旧的布尔 `AllowInbound`，不留迁移器。

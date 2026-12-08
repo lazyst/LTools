@@ -21,6 +21,55 @@ internal static class NoteBridge
     /// <summary>写图片附件时可能拷几 MB，给足时间。</summary>
     private const int WriteTimeoutMs = 60_000;
 
+    /// <summary>打开速记窗口（宿主）。没连上返回 null，调用方报 precondition。</summary>
+    public static NoteOpenReply? TryOpen(NoteOpenRequest request, System.Threading.CancellationToken token)
+    {
+        if (AppRole.IsUiHost) return null;      // 宿主自己就是窗口的那一边
+        if (!LinkWorker.IsConnected) return null;
+        LinkMessage reply = Request(NoteMethods.Open, request, 35_000, token);
+        return reply.Read<NoteOpenReply>() ?? throw new ActionException("宿主没有回打开速记的结果");
+    }
+
+    /// <summary>改一条速记（宿主）。没连上返回 null，调用方本地做。</summary>
+    public static NoteEditReply? TryEdit(NoteEditRequest request, System.Threading.CancellationToken token)
+    {
+        if (AppRole.IsUiHost) return null;      // 宿主自己就是 速记/ 的写者
+        if (!LinkWorker.IsConnected) return null;
+        LinkMessage reply = Request(NoteMethods.Edit, request, WriteTimeoutMs, token);
+        NoteEditReply result = reply.Read<NoteEditReply>()
+            ?? throw new ActionException("宿主没有回改速记的结果");
+        if (!result.Ok)
+        {
+            if (result.NotFound) throw ActionErrors.NotFound(result.Error ?? "找不到速记");
+            throw new ActionException($"改速记失败：{result.Error}");
+        }
+        return result;
+    }
+
+    private static LinkMessage Request(string method, object payload, int timeoutMs,
+                                       System.Threading.CancellationToken token)
+    {
+        try
+        {
+            LinkMessage reply = LinkWorker.RequestAsync(method, payload, timeoutMs, token)
+                .GetAwaiter().GetResult();
+            if (!reply.Ok) throw new ActionException($"宿主没能处理速记请求：{reply.Error}");
+            return reply;
+        }
+        catch (OperationCanceledException)
+        {
+            throw new ActionAbortedException("已停止", userCancelled: true);
+        }
+        catch (ActionException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            throw new ActionException($"速记请求失败：{ex.Message}");
+        }
+    }
+
     /// <summary>把「写一条速记」交给宿主；<c>null</c> = 没转交。</summary>
     public static NoteWriteReply? TryWrite(NoteWriteRequest request, System.Threading.CancellationToken token)
     {

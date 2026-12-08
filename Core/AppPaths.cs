@@ -78,6 +78,9 @@ internal static class AppPaths
     /// <summary>删除 / 孤儿文件的中转站（保留 30 天），位于数据根下，不进备份。</summary>
     public static string TrashDir => Path.Combine(DataRoot, "trash");
 
+    /// <summary>「立即备份」动作单元没指定目标时的默认导出目录（<c>backups/</c>；不进备份、可整个删）。</summary>
+    public static string BackupsDir => Path.Combine(DataRoot, "backups");
+
     /// <summary>PP-OCRv6 下载模型，位于数据根下，不进备份。</summary>
     public static string OcrModelsDir => Path.Combine(DataRoot, "ocr-models");
 

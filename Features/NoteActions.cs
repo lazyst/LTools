@@ -11,7 +11,7 @@ using LTools.Core.Actions;
 namespace LTools.Features;
 
 /// <summary>
-/// 速记动作 / 取值器的薄封装：写速记（v1 的 <c>quickNote</c> 动作 / 新动作单元的 <c>data.noteWrite</c>）与读速记（<see cref="ProbeKind.note"/>）。
+/// 速记动作 / 取值器的薄封装：写速记（v1 的 <c>quickNote</c> 动作 / 新动作单元的 <c>ltools.noteWrite</c>）与读速记（<see cref="ProbeKind.note"/>）。
 /// 数据层复用 <see cref="NoteRepository"/>，目录与 CapsLock+N 的速记窗口完全一致（<see cref="AppPaths.NotesDir"/>）。
 /// </summary>
 /// <remarks>
@@ -309,6 +309,222 @@ internal static class NoteActions
 
         string result = text.Trim();
         return result.Length == 0 ? original : result;
+    }
+
+    // ============ 列 / 取 / 改 / 删（速记窗口之外的动作单元用） ============
+
+    /// <summary>列表里的一行：条目 + 摘要（与速记窗口同一条摘要口径）。</summary>
+    public sealed record NoteSummary(NoteEntry Entry, string Snippet);
+
+    /// <summary>按分类 + 关键字列速记，新的在前；<paramref name="limit"/> ≤ 0 = 不限。</summary>
+    public static IReadOnlyList<NoteSummary> ListNotes(string category, string keyword, int limit,
+                                                       string? notesRoot = null)
+    {
+        var repo = new NoteRepository(ResolveRoot(notesRoot));
+        var rows = new List<NoteSummary>();
+        foreach (NoteEntry entry in repo.List(
+                     string.IsNullOrWhiteSpace(category) ? null : category.Trim(),
+                     string.IsNullOrWhiteSpace(keyword) ? null : keyword.Trim()))
+        {
+            rows.Add(new NoteSummary(entry, repo.Snippet(entry.Path)));
+            if (limit > 0 && rows.Count >= limit) break;
+        }
+        return rows;
+    }
+
+    /// <summary>
+    /// 把「路径或标题」解析成一条速记：绝对路径 / 带目录分隔符 / <c>.md</c> 后缀按文件找，
+    /// 其余按标题（忽略大小写）找最近修改的一条。找不到返回 <c>null</c>。
+    /// </summary>
+    public static NoteEntry? Resolve(string target, string category = "", string? notesRoot = null)
+        => Resolve(new NoteRepository(ResolveRoot(notesRoot)), target, category, ResolveRoot(notesRoot));
+
+    internal static NoteEntry? Resolve(NoteRepository repo, string target, string category, string root)
+    {
+        target = (target ?? "").Trim();
+        if (target.Length == 0) return null;
+
+        // 绝对路径，或带目录 / 扩展名：先按文件找（相对路径按数据根或速记根各试一次）。
+        if (Path.IsPathRooted(target))
+            return File.Exists(target) && IsContainedNote(target, root) ? repo.Load(target) : null;
+
+        if (target.Contains('\\') || target.Contains('/') ||
+            target.EndsWith(NoteRepository.Extension, StringComparison.OrdinalIgnoreCase))
+        {
+            string dataRoot = Path.GetDirectoryName(
+                Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar)) ?? root;
+            foreach (string candidate in new[] { Path.Combine(root, target), Path.Combine(dataRoot, target) })
+            {
+                if (File.Exists(candidate) && IsContainedNote(candidate, root)) return repo.Load(candidate);
+            }
+        }
+
+        var matches = repo.List(string.IsNullOrWhiteSpace(category) ? null : category.Trim(), null)
+            .Where(e => string.Equals(e.Title.Trim(), target, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (matches.Count == 0) return null;
+        return repo.Load(matches[0].Path) ?? matches[0];
+    }
+
+    /// <summary>
+    /// 「路径」目标必须是速记目录里的 <c>.md</c>：分类目录下一层（或根下旧速记），
+    /// 不能借绝对路径删 / 改速记目录外的文件（动作单元跑在提权进程里，这一步必须守住）。
+    /// </summary>
+    private static bool IsContainedNote(string path, string root)
+    {
+        if (!string.Equals(Path.GetExtension(path), NoteRepository.Extension, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        string full = Path.GetFullPath(path);
+        string notes = Path.GetFullPath(root)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        string? dir = Path.GetDirectoryName(full);
+        if (dir == null) return false;
+        if (string.Equals(dir, notes, StringComparison.OrdinalIgnoreCase)) return true;   // 旧版散在根下
+        string? parent = Path.GetDirectoryName(dir);
+        if (!string.Equals(parent, notes, StringComparison.OrdinalIgnoreCase)) return false;
+        return !Path.GetFileName(dir).EndsWith(".files", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>改标题 / 换分类；空标题 / 空分类表示沿用原来的。附件目录与正文里的相对链接一起搬。</summary>
+    public static VarValue Move(string target, string newTitle, string newCategory, string? notesRoot = null)
+    {
+        lock (WriteGate)
+        {
+            string root = ResolveRoot(notesRoot);
+            var repo = new NoteRepository(root);
+            NoteEntry entry = Resolve(repo, target, "", root)
+                ?? throw ActionErrors.NotFound("找不到要改的速记：" + target);
+
+            string title = string.IsNullOrWhiteSpace(newTitle) ? entry.Title : newTitle.Trim();
+            string category = string.IsNullOrWhiteSpace(newCategory) ? entry.Category : newCategory.Trim();
+            if (!string.IsNullOrWhiteSpace(newCategory) && !NoteRepository.IsValidCategory(newCategory))
+                throw ActionErrors.Precondition("分类名无效：" + newCategory.Trim());
+            DateTime now = DateTime.Now;
+
+            var updated = new NoteEntry
+            {
+                Title = title,
+                Category = category,
+                Body = entry.Body,
+                Mtime = now,
+            };
+            string oldPath = entry.Path;
+            string path = repo.Save(updated, oldPath);
+
+            string body;
+            try
+            {
+                body = MoveAttachments(oldPath, path, entry.Body);
+            }
+            catch (Exception ex)
+            {
+                // 改名已经落盘：附件搬不过去就撤销改名，别留下正文指向一个不存在的附件夹。
+                try { repo.Save(entry, path); }
+                catch (Exception restore)
+                {
+                    CrashLog.Write("速记撤销改名失败: " + path, restore);
+                }
+                throw new ActionException("附件目录搬不过去，已撤销改名：" + ex.Message, ex);
+            }
+
+            if (!string.Equals(body, entry.Body, StringComparison.Ordinal))
+                repo.WriteExisting(path, body, now);
+
+            return new VarValue
+            {
+                Text = path,
+                File = path,
+                Title = title,
+                Time = now.ToString(TimeFormat, CultureInfo.InvariantCulture),
+                Flag = true,
+                Number = 1,
+            };
+        }
+    }
+
+    /// <summary>用新正文覆盖一篇速记（不改文件名与分类）。</summary>
+    public static VarValue Replace(string target, string body, string? notesRoot = null)
+    {
+        lock (WriteGate)
+        {
+            string root = ResolveRoot(notesRoot);
+            var repo = new NoteRepository(root);
+            NoteEntry entry = Resolve(repo, target, "", root)
+                ?? throw ActionErrors.NotFound("找不到要改的速记：" + target);
+
+            DateTime now = DateTime.Now;
+            repo.WriteExisting(entry.Path, body ?? "", now);
+            return new VarValue
+            {
+                Text = body ?? "",
+                File = entry.Path,
+                Title = entry.Title,
+                Time = now.ToString(TimeFormat, CultureInfo.InvariantCulture),
+                Flag = true,
+                Number = 1,
+            };
+        }
+    }
+
+    /// <summary>删除一篇速记（硬删，连同附件目录；不进 trash）。</summary>
+    public static VarValue Delete(string target, string? notesRoot = null)
+    {
+        lock (WriteGate)
+        {
+            string root = ResolveRoot(notesRoot);
+            var repo = new NoteRepository(root);
+            NoteEntry entry = Resolve(repo, target, "", root)
+                ?? throw ActionErrors.NotFound("找不到要删的速记：" + target);
+
+            repo.Delete(entry.Path);
+            return new VarValue
+            {
+                File = entry.Path,
+                Title = entry.Title,
+                Flag = true,
+                Number = 1,
+            };
+        }
+    }
+
+    private static string ResolveRoot(string? notesRoot) =>
+        string.IsNullOrWhiteSpace(notesRoot) ? AppPaths.NotesDir : notesRoot!;
+
+    /// <summary>列表里那一行摘要（与速记窗口同一条口径）。</summary>
+    public static string Snippet(string path, string? notesRoot = null) =>
+        new NoteRepository(ResolveRoot(notesRoot)).Snippet(path);
+
+    /// <summary>改名 / 换分类后把附件夹搬过去，并把正文里的相对链接改成新的目录名。</summary>
+    internal static string MoveAttachments(string oldPath, string newPath, string body)
+    {
+        string oldDir = NoteRepository.AttachmentsDirFor(oldPath);
+        if (!Directory.Exists(oldDir)) return body;
+
+        string target = NoteRepository.AttachmentsDirFor(newPath);
+        if (string.Equals(oldDir, target, StringComparison.OrdinalIgnoreCase)) return body;
+
+        target = UniqueDirectory(target);
+        try { Directory.Move(oldDir, target); }
+        catch (Exception ex)
+        {
+            CrashLog.Write("速记附件目录迁移失败: " + oldDir, ex);
+            throw new IOException("附件目录迁移失败：" + oldDir, ex);
+        }
+
+        return body.Replace(Path.GetFileName(oldDir) + "/", Path.GetFileName(target) + "/",
+            StringComparison.Ordinal);
+    }
+
+    private static string UniqueDirectory(string path)
+    {
+        if (!Directory.Exists(path)) return path;
+        for (int i = 2; i < 1000; i++)
+        {
+            string candidate = path + " (" + i + ")";
+            if (!Directory.Exists(candidate)) return candidate;
+        }
+        return path;
     }
 }
 

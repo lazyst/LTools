@@ -36,7 +36,7 @@ internal static class AiProbe
     /// <summary>可以安全直接执行的单元：只读、不写文件、不注入键鼠、不发网络、不等人。</summary>
     internal static readonly IReadOnlySet<string> Keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
-        "data.calc", "data.json", "data.jsonEncode", "data.list", "data.noteRead",
+        "data.calc", "data.json", "data.jsonEncode", "data.list", "ltools.noteRead",
         "data.number", "data.random", "data.time",
         "crypto.encrypt", "crypto.decrypt",
         "text.hash", "text.process", "text.regex",

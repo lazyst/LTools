@@ -34,6 +34,7 @@ internal static class UnitCategories
         "图片",
         "界面",
         "脚本",
+        "LTools 功能",
     };
 
     /// <summary>分类总数（自检用：新分类加进 Order 后别让「是否在表里」的断言写死 10）。</summary>

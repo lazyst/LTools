@@ -4,7 +4,10 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Text.Json;
+using LTools.Core.Actions;
+using LTools.Core.Link;
 using LTools.Core.Share;
+using LTools.Features;
 
 namespace LTools.Core.SelfTest;
 
@@ -27,6 +30,7 @@ internal static class ShareSuite
         cases.Add(new("share", "「接收」三档：选项文案 / 落盘用英文键", InboundModes));
         cases.Add(new("share", "收到的目录：默认 / 自定义 / 归一", InboxDirs));
         cases.Add(new("share", "子网判断与地址优先级", Subnets));
+        cases.Add(new("share", "共享动作：设置先校验后落盘", ActionConfigureValidation));
     }
 
     private static void SafeNames()
@@ -284,6 +288,31 @@ internal static class ShareSuite
         Check.False(LanAddress.IsListable(IPAddress.Parse("169.254.122.42")), "169.254 链接本地不列");
         Check.False(LanAddress.IsListable(IPAddress.Parse("::1")), "IPv6 回环不列");
         Check.False(LanAddress.IsListable(IPAddress.Parse("fe80::1")), "IPv6 链路本地不列");
+    }
+
+    /// <summary>
+    /// 共享动作的设置入口：非法值在落盘 / 重启服务之前就要拒绝（否则会写坏 settings.json，
+    /// 并把服务用错误配置拉起来）。这里只断言拒绝路径，不碰真实设置。
+    /// </summary>
+    private static void ActionConfigureValidation()
+    {
+        Check.Throws<ActionException>(() => ShareActions.Configure(
+            new ShareConfigureRequest("keep", 80, null, null, null, false)), "端口超范围要拒绝");
+        Check.Throws<ActionException>(() => ShareActions.Configure(
+            new ShareConfigureRequest("bogus", null, null, null, null, false)), "接收方式不认识要拒绝");
+        Check.Throws<ActionException>(() => ShareActions.Configure(
+            new ShareConfigureRequest("keep", null, 99999, null, null, false)), "单文件上限越界要拒绝");
+        Check.Throws<ActionException>(() => ShareActions.Configure(
+            new ShareConfigureRequest("keep", null, null, "maybe", null, false)), "令牌开关不认识要拒绝");
+        Check.Throws<ActionException>(() => ShareActions.Configure(
+            new ShareConfigureRequest("keep", null, null, null, "not\\absolute", false)),
+            "收件目录不是绝对路径要拒绝");
+        Check.Throws<ActionException>(() => ShareActions.Configure(
+            new ShareConfigureRequest("keep", -1, null, null, null, false)), "端口负数要拒绝");
+        Check.Throws<ActionException>(() => ShareActions.Configure(
+            new ShareConfigureRequest("keep", null, -1, null, null, false)), "单文件上限负数要拒绝");
+        Check.Throws<ActionException>(() => ShareActions.List("bogus"), "「哪一组」不认识要拒绝");
+        Check.Throws<ActionException>(() => ShareActions.Remove("bogus", "x", null), "删除时「哪一组」不认识要拒绝");
     }
 
     private static string TempDir()

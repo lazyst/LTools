@@ -340,13 +340,10 @@ public partial class SuperPanelWindow
 
     /// <summary>
     /// 点内置功能页的一行：和磁贴一样先用后收（钉住时留着），再交给 <see cref="FeatureRunner"/>。
+    /// 停留页保持「内置功能」：下次打开面板还停在这里，接着点别的功能。
     /// </summary>
     private void OpenFeature(FeatureDef def)
     {
-        // 非钉住时这扇面板马上就收了：把记住的页改回动作面板，免得下次一开面板停在功能页上。
-        // （钉住的不改——它不收，改了就与实际显示对不上。）
-        if (!_pinned) _page = PanelPage.Actions;
-
         Features.SuperPanel.CloseAfterUse();
         FeatureRunner.TryRun(def.DefaultReference, _invokeX, _invokeY);
     }

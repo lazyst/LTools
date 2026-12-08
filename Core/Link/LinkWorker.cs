@@ -70,7 +70,7 @@ internal static class LinkWorker
     /// 面板只有一个家（普通权限宿主），提权进程不再自己开一份。
     /// 光标坐标在这里取，宿主拿到的就是唤起瞬间的位置。
     /// </summary>
-    public static void RequestShow(IntPtr contextHwnd)
+    public static void RequestShow(IntPtr contextHwnd, string? page = null)
     {
         int x = 0, y = 0;
         try
@@ -79,8 +79,15 @@ internal static class LinkWorker
         }
         catch { /* 取不到就让宿主自己定位 */ }
 
-        Interlocked.Exchange(ref _pendingShow, new PendingShow(contextHwnd, x, y));
+        Interlocked.Exchange(ref _pendingShow, new PendingShow(contextHwnd, x, y, page));
         FlushPending();
+    }
+
+    /// <summary>主动关闭面板（动作单元「关闭面板」）：钉住时也真关。没连上就丢掉。</summary>
+    public static void RequestPanelClose()
+    {
+        if (Volatile.Read(ref _client) is not { IsOpen: true }) return;
+        _ = NotifyAsync(LinkMethods.EventPanelClose);
     }
 
     /// <summary>把「开 / 关面板」交给宿主；没连上同样记着，连上后补发。</summary>
@@ -147,7 +154,7 @@ internal static class LinkWorker
         FlushPending();
     }
 
-    private sealed record PendingShow(IntPtr Hwnd, int X, int Y);
+    private sealed record PendingShow(IntPtr Hwnd, int X, int Y, string? Page = null);
 
     private static PendingShow? _pendingShow;
     private static int _pendingToggle;
@@ -168,7 +175,7 @@ internal static class LinkWorker
             _ = NotifyAsync(LinkMethods.EventPanelStash);
 
         if (Interlocked.Exchange(ref _pendingShow, null) is { } show)
-            _ = NotifyAsync(LinkMethods.EventPanelShow, new PanelShowRequest(show.Hwnd.ToInt64(), show.X, show.Y));
+            _ = NotifyAsync(LinkMethods.EventPanelShow, new PanelShowRequest(show.Hwnd.ToInt64(), show.X, show.Y, show.Page));
 
         if (Interlocked.Exchange(ref _pendingNote, 0) != 0)
             _ = NotifyAsync(NoteMethods.Toggle);

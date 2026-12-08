@@ -49,6 +49,23 @@ internal static class QuickNote
         if (_form != null) _form.ReloadFromRepository();
     }
 
+    private static QuickNoteWindow EnsureWindow()
+    {
+        if (_form != null) return _form;
+        if (_repo == null) Initialize(_iniPath);
+        var form = new QuickNoteWindow(_repo!);
+        form.ApplyTopmost(ReadTopmost());
+        form.ApplyCategory(ReadCategory());   // 上次退出时看的分类；没有 / 失效 = 全部
+        form.TopmostChanged += (_, on) => SaveTopmost(on);
+        form.Closed += (_, _) =>
+        {
+            if (_form != null) SaveCategory(_form.CurrentCategory);
+            _form = null;
+            MaintainIfDue();   // 到点才跑；窗口开着时维护一直顺延
+        };
+        return _form = form;
+    }
+
     /// <summary>CapsLock+N 切换：已打开则关闭，否则打开。</summary>
     /// <remarks>
     /// 窗口归**普通权限宿主**（<c>docs/architecture.md</c>）：提权进程只把「开关速记」转过去，
@@ -68,18 +85,50 @@ internal static class QuickNote
             _form = null;
             return;
         }
-        if (_repo == null) Initialize(_iniPath);
-        _form = new QuickNoteWindow(_repo!);
-        _form.ApplyTopmost(ReadTopmost());
-        _form.ApplyCategory(ReadCategory());   // 上次退出时看的分类；没有 / 失效 = 全部
-        _form.TopmostChanged += (_, on) => SaveTopmost(on);
-        _form.Closed += (_, _) =>
+        Views.WindowFront.Show(EnsureWindow());
+    }
+
+    /// <summary>
+    /// 打开速记并定位到某一篇（<c>ltools.noteOpen</c>）：按路径或标题找；找不到返回 false 与原因。
+    /// 只开窗口（<paramref name="target"/> 为空）也走这里，等价于 <see cref="Toggle"/> 的打开分支。
+    /// </summary>
+    public static bool TryOpen(string target, string category,
+                               out string? error, out string? title, out string? path)
+    {
+        error = null;
+        title = null;
+        path = null;
+        if (!AppRole.IsUiHost)
         {
-            if (_form != null) SaveCategory(_form.CurrentCategory);
-            _form = null;
-            MaintainIfDue();   // 到点才跑；窗口开着时维护一直顺延
-        };
-        Views.WindowFront.Show(_form);
+            error = "速记窗口在界面宿主里，提权进程不能直接打开";
+            return false;
+        }
+
+        if (_repo == null) Initialize(_iniPath);
+
+        NoteEntry? entry = null;
+        if (!string.IsNullOrWhiteSpace(target))
+        {
+            entry = NoteActions.Resolve(target.Trim(), category);
+            if (entry == null)
+            {
+                error = "找不到速记：" + target.Trim();
+                return false;
+            }
+        }
+
+        QuickNoteWindow form = EnsureWindow();
+        Views.WindowFront.Show(form);
+        if (entry == null) return true;
+
+        if (!form.ShowNote(entry))
+        {
+            error = "已取消切换（当前速记有未保存的修改）";
+            return false;
+        }
+        title = entry.Title;
+        path = entry.Path;
+        return true;
     }
 
     /// <summary>上次的置顶状态（<c>configs/ui.json</c>）；读不到 / 还没初始化就当不置顶。</summary>

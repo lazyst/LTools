@@ -29,6 +29,12 @@ public sealed class StepContext
 
     public Step Step { get; }
 
+    /// <summary>
+    /// 内联跑草稿程序时的那份程序：动作内子动作按这份解析，而不是按本次运行的正式动作。
+    /// 只有 <see cref="ActionEngine.RunProgramInline"/> 会设，其它时候为 <c>null</c>。
+    /// </summary>
+    internal ActionProgram? ProgramOverride { get; init; }
+
     /// <summary>步骤路径（<c>/steps/2/then/0</c>）：运行轨迹与编辑器定位用，与运行时步数无关。</summary>
     public string Path { get; internal set; } = "";
 
@@ -174,6 +180,7 @@ public sealed class StepContext
             }))
         {
             ResourceRoot = ResourceRoot,
+            ProgramOverride = ProgramOverride,
         };
     }
 }

@@ -1,4 +1,5 @@
 using LTools.Core.Actions;
+using LTools.Core.Ai;
 using LTools.Features;
 using LTools.Features.Units.Windows;
 
@@ -34,6 +35,8 @@ internal static class EngineSuite
         cases.Add(new("engine", "常驻：跳过时间 / 步数 / 轮次预算", UnlimitedBudgets));
         cases.Add(new("engine", "子动作调用与作用域隔离", SubAction));
         cases.Add(new("engine", "动作内子动作本地优先", LocalSubAction));
+        cases.Add(new("engine", "暂存草稿内联运行（含草稿自己的本地子动作）", InlineDraft));
+        cases.Add(new("engine", "暂存子动作草稿内联运行（默认输入 + 输出）", InlineSubActionDraft));
         cases.Add(new("engine", "子动作递归深度上限", SubActionDepth));
         cases.Add(new("engine", "从指定步骤开始", StartPath));
         cases.Add(new("engine", "跑到停止点之前收尾", StopBeforePath));
@@ -489,6 +492,102 @@ internal static class EngineSuite
         Check.True(result.Ok, "子动作应成功：" + result.Error);
         Check.Equal("你好 阿呆", result.Variables["out"].AsText(), "输入按名字传入、输出按 out 映射写回");
         Check.False(result.Variables.ContainsKey("private"), "子动作的内部变量不该漏到调用方作用域");
+    }
+
+    /// <summary>
+    /// 暂存区「运行暂存」= 在本次运行里内联跑草稿：草稿自己的本地子动作按草稿程序解析，
+    /// 变量表默认值播种，输出变量回给调用方；不另起一次运行（不抢互斥）。
+    /// </summary>
+    private static void InlineDraft()
+    {
+        DraftMeta? meta = null;
+        try
+        {
+            meta = DraftStore.Create("自测内联草稿");
+
+            var inner = new SubActionDef { Id = "inner", Name = "行内子动作" };
+            inner.Variables.Add(new VariableDef
+            {
+                Key = "msg", Type = ValueKind.text, Direction = VariableDirection.output,
+            });
+            inner.Variables.Add(new VariableDef
+            {
+                Key = "files", Type = ValueKind.text, Direction = VariableDirection.output,
+            });
+            inner.Steps.Add(Step.Of("text.process").WithText("operation", "upper")
+                .WithText("text", "行内").Output("text", "msg"));
+            inner.Steps.Add(Step.Of("text.process").WithText("operation", "trim")
+                .WithText("text", "${__files}").Output("text", "files"));
+
+            var draft = new ActionProgram { Name = "自测内联草稿" };
+            draft.SubActions.Add(inner);
+            draft.Variables.Add(new VariableDef
+            {
+                Key = "msg", Type = ValueKind.text, Direction = VariableDirection.output,
+            });
+            draft.Variables.Add(new VariableDef
+            {
+                Key = "files", Type = ValueKind.text, Direction = VariableDirection.output,
+            });
+            draft.Steps.Add(Step.Of("sub.run").WithText("subAction", "inner")
+                .Output("msg", "msg").Output("files", "files"));
+            DraftStore.WriteProgram(meta.Id, draft);
+
+            var registry = TestRegistry.Create(new LTools.Features.Units.Tools.StashRunUnit(),
+                new LTools.Features.Units.Text.ProcessTextUnit());
+            ActionRunResult result = Run(
+                Program(Step.Of("ltools.stashRun").WithText("target", meta.Id).Output("outputs", "out")),
+                registry);
+
+            Check.True(result.Ok, "内联跑草稿应成功：" + result.Error);
+            Check.Equal("行内", result.Variables["out"].GetMember("msg").AsText(),
+                "草稿的本地子动作能解析，输出变量回给调用方");
+            Check.Equal(Path.GetFullPath(DraftStore.FilesDir(meta.Id)),
+                Path.GetFullPath(result.Variables["out"].GetMember("files").AsText()),
+                "草稿里的本地子动作用草稿的 files/ 当 __files，不落到全局子动作库");
+            Check.False(result.Variables.ContainsKey("msg"), "草稿变量不漏到调用方作用域");
+        }
+        finally
+        {
+            if (meta != null) DraftStore.Delete(meta.Id);
+        }
+    }
+
+    /// <summary>子动作草稿：按默认输入内联跑，声明为 output 的变量回到步骤输出。</summary>
+    private static void InlineSubActionDraft()
+    {
+        DraftMeta? meta = null;
+        try
+        {
+            meta = DraftStore.CreateSubAction("自测内联子动作草稿");
+            var draft = new ActionProgram { Name = "自测内联子动作草稿" };
+            draft.Variables.Add(new VariableDef
+            {
+                Key = "who", Type = ValueKind.text, Direction = VariableDirection.input,
+                Default = Value.FromText("阿呆"),
+            });
+            draft.Variables.Add(new VariableDef
+            {
+                Key = "msg", Type = ValueKind.text, Direction = VariableDirection.output,
+            });
+            draft.Steps.Add(Step.Of("text.process").WithText("operation", "upper")
+                .WithText("text", "${who}").Output("text", "msg"));
+            DraftStore.WriteProgram(meta.Id, draft);
+
+            var registry = TestRegistry.Create(new LTools.Features.Units.Tools.StashRunUnit(),
+                new LTools.Features.Units.Text.ProcessTextUnit());
+            ActionRunResult result = Run(
+                Program(Step.Of("ltools.stashRun").WithText("target", meta.Id).Output("outputs", "out")),
+                registry);
+
+            Check.True(result.Ok, "内联跑子动作草稿应成功：" + result.Error);
+            Check.Equal("阿呆", result.Variables["out"].GetMember("msg").AsText(),
+                "默认输入被播种，output 变量回到步骤输出");
+        }
+        finally
+        {
+            if (meta != null) DraftStore.Delete(meta.Id);
+        }
     }
 
     private static void LocalSubAction()

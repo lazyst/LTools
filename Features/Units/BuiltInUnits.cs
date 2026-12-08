@@ -7,6 +7,7 @@ using LTools.Features.Units.Input;
 using LTools.Features.Units.Screen;
 using LTools.Features.Units.Script;
 using LTools.Features.Units.Text;
+using LTools.Features.Units.Tools;
 using LTools.Features.Units.Ui;
 using LTools.Features.Units.Web;
 using LTools.Features.Units.Windows;
@@ -116,8 +117,6 @@ public static class BuiltInUnits
         registry.Register(new QrCodeReadUnit());
 
         // —— 数据 ——
-        registry.Register(new NoteWriteUnit());
-        registry.Register(new NoteReadUnit());
         registry.Register(new ListUnit());
         registry.Register(new JsonUnit());
         registry.Register(new JsonEncodeUnit());
@@ -176,5 +175,34 @@ public static class BuiltInUnits
         registry.Register(new BrowserExtractListUnit());
         registry.Register(new BrowserFillFormUnit());
         registry.Register(new BrowserWaitResponseUnit());
+
+        // —— LTools 功能：速记（读 / 写 / 列 / 取 / 打开 / 改 / 替换 / 删） ——
+        registry.Register(new NoteReadUnit());
+        registry.Register(new NoteWriteUnit());
+        registry.Register(new NoteListUnit());
+        registry.Register(new NoteGetUnit());
+        registry.Register(new NoteOpenUnit());
+        registry.Register(new NoteMoveUnit());
+        registry.Register(new NoteReplaceUnit());
+        registry.Register(new NoteDeleteUnit());
+
+        // —— LTools 功能：局域网共享 ——
+        registry.Register(new ShareStatusUnit());
+        registry.Register(new ShareToggleUnit());
+        registry.Register(new ShareSendFilesUnit());
+        registry.Register(new ShareSendTextUnit());
+        registry.Register(new ShareListUnit());
+        registry.Register(new ShareRemoveUnit());
+        registry.Register(new ShareWaitIncomingUnit());
+        registry.Register(new ShareConfigureUnit());
+
+        // —— LTools 功能：面板 / 暂存区 ——
+        registry.Register(new PanelOpenUnit());
+        registry.Register(new PanelCloseUnit());
+        registry.Register(new StashListUnit());
+        registry.Register(new StashRunUnit());
+
+        // —— LTools 功能：备份 ——
+        registry.Register(new BackupNowUnit());
     }
 }

@@ -31,6 +31,7 @@ internal static class NoteSuite
         cases.Add(new("note", "速记：读速记带摘要", ReadCoreSnippet));
         cases.Add(new("note", "速记：置顶状态走 ui.json", TopmostPref));
         cases.Add(new("note", "速记：记住上次查看的分类（ui.json）", CategoryPref));
+        cases.Add(new("note", "速记：动作单元的列 / 取 / 改 / 删", ListResolveEdit));
     }
 
     private static void SaveAndParse()
@@ -499,6 +500,85 @@ internal static class NoteSuite
             Check.False(miss.Flag == true, "没匹配到 = found false（不是错误）");
             Check.Equal(0d, miss.Number ?? 0, "count = 0");
             Check.Equal("", miss.Snippet, "没匹配时摘要是空的");
+        });
+    }
+
+    /// <summary>动作单元的「列出 / 取 / 改标题分类 / 替换正文 / 删」走同一份数据层。</summary>
+    private static void ListResolveEdit()
+    {
+        WithRepo((repo, root) =>
+        {
+            string path = repo.Save(new NoteEntry
+            {
+                Title = "原稿",
+                Category = "收集箱",
+                Body = "旧正文",
+                Mtime = new DateTime(2026, 11, 20, 9, 0, 0),
+            }, null);
+
+            // 给它一个附件夹，正文里按相对路径引用（改名后要一起搬）。
+            string oldDir = NoteRepository.AttachmentsDirFor(path);
+            Directory.CreateDirectory(oldDir);
+            File.WriteAllText(Path.Combine(oldDir, "x.png"), "png");
+            string oldStem = Path.GetFileNameWithoutExtension(path);
+            repo.WriteExisting(path, "![x](" + oldStem + ".files/x.png)", DateTime.Now);
+
+            var rows = NoteActions.ListNotes("收集箱", "", 10, root);
+            Check.Equal(1, rows.Count, "按分类列出 1 条");
+            Check.Equal("原稿", rows[0].Entry.Title, "列表带标题");
+
+            NoteEntry? byTitle = NoteActions.Resolve("原稿", "", root);
+            Check.Equal(path, byTitle?.Path, "按标题解析到同一文件");
+            Check.True(NoteActions.Resolve("不存在的速记", "", root) == null, "找不到返回 null");
+
+            string outside = Path.Combine(Path.GetTempPath(),
+                "ltools-note-outside-" + Guid.NewGuid().ToString("N")[..8] + ".md");
+            File.WriteAllText(outside, "不是速记");
+            try
+            {
+                Check.True(NoteActions.Resolve(outside, "", root) == null,
+                    "绝对路径只能落在速记目录里（别让改 / 删越界）");
+            }
+            finally
+            {
+                try { File.Delete(outside); } catch { /* 临时文件 */ }
+            }
+
+            VarValue moved = NoteActions.Move(path, "改名后", "归档", root);
+            Check.Equal("改名后", moved.Title, "改标题");
+            Check.True(moved.File != null && moved.File.Contains(Path.Combine("归档", "")), "换分类 = 换目录");
+            Check.False(File.Exists(path), "旧文件已删（不是留两份）");
+            Check.True(!Directory.Exists(oldDir), "旧附件夹已搬走");
+
+            string newPath = moved.File!;
+            string newDir = NoteRepository.AttachmentsDirFor(newPath);
+            Check.True(Directory.Exists(newDir), "附件夹跟着改名");
+            string newStem = Path.GetFileNameWithoutExtension(newPath);
+            Check.Equal("![x](" + newStem + ".files/x.png)", File.ReadAllText(newPath),
+                "正文里的附件相对链接一起改");
+
+            VarValue replaced = NoteActions.Replace("改名后", "新正文", root);
+            Check.Equal(newPath, replaced.File, "替换不改文件名");
+            Check.Equal("新正文", File.ReadAllText(newPath), "正文整篇覆盖");
+            Check.Equal(1, NoteActions.ListNotes("", "新正文", 0, root).Count, "按正文关键字能列出来");
+
+            Check.Throws<ArgumentException>(() => repo.Save(new NoteEntry
+            {
+                Title = "坏分类",
+                Category = "***",
+                Body = "x",
+                Mtime = DateTime.Now,
+            }, null), "分类名清洗后为空不能落盘（否则文件落在速记根目录，列表看不到）");
+            Check.Throws<ActionException>(() => NoteActions.Move("改名后", "", "***", root),
+                "改分类时分类名无效要报错");
+            Check.Throws<ActionException>(() => NoteActions.Move("改名后", "", @"..\逃出去", root),
+                "分类不能带目录分隔符（别写到速记目录外面）");
+
+            VarValue deleted = NoteActions.Delete("改名后", root);
+            Check.True(deleted.Flag == true, "删除返回成功");
+            Check.False(File.Exists(newPath), "删除后文件不在");
+            Check.False(Directory.Exists(newDir), "删除连带附件夹");
+            Check.True(NoteActions.Resolve("改名后", "", root) == null, "删完按标题找不到");
         });
     }
 

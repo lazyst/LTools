@@ -46,7 +46,7 @@
   （进 `trash/`，保留 30 天）；非图片与 `.draft-*` 不碰。
 - **触发时机**：每天最多一次（`state/quicknote-maintain.txt` 记上次时间）。宿主启动、常驻期间每小时检查一次到期；
   速记窗口开着时顺延（编辑中的正文还没落盘，判断「有没有引用」会误搬刚粘贴的图），窗口关闭后再补。扫描途中窗口被打开也会停下；
-  正在写速记（`data.noteWrite`）时同样跳过这一轮。`trash/` 由数据根维护每天清（见 `docs/storage.md`）。
+  正在写速记（`ltools.noteWrite`）时同样跳过这一轮。`trash/` 由数据根维护每天清（见 `docs/storage.md`）。
 
 ## 5. 预览
 
@@ -60,18 +60,25 @@
 
 ## 6. 动作单元
 
-- `data.noteWrite` 写：方式 = 新建 / 追加。追加先找目标（`target` → 同分类最近一条 → 新建），
+- 速记相关的动作单元归「LTools 功能」分类，键统一 `ltools.note*`。
+- `ltools.noteWrite` 写：方式 = 新建 / 追加。追加先找目标（`target` → 同分类最近一条 → 新建），
   `stamp` 时插入时间标题，换行跟随旧正文。
 - `Images` 参数把图片复制进 `.files/` 并改写正文（出现原路径就原地换，没有就补末尾）；
   源图缺失抛 `ActionErrors.Precondition`。「截图 → 写速记」必须带 `Images`。
-- `data.noteRead` 读：取最近修改的一条；没匹配只是 `found = false` / `count = 0`。
+- `ltools.noteRead` 读：取最近修改的一条；没匹配只是 `found = false` / `count = 0`。
+- `ltools.noteList` 按分类 / 关键字列出（新的在前，带摘要与路径）；`ltools.noteGet` 按标题或路径
+  精确读一篇，找不到只是 `found = false`——这两个在执行器里直读同一批文件。
+- `ltools.noteOpen` 打开速记窗口并定位到某篇；`ltools.noteMove` 改标题 / 换分类（附件夹与正文
+  相对链接一起搬）；`ltools.noteReplace` 整篇换正文；`ltools.noteDelete` 硬删（连同附件夹）。
+  目标一律「标题或路径」：绝对路径 / 带分隔符 / `.md` 按文件找，其余按标题（忽略大小写）找最近修改的一条。
 - 薄封装只有 `Features/NoteActions.cs` 一份（动作单元与「速记」取值器共用）。
 
 ## 7. 归属
 
 - 窗口与 `速记/` 的写者在宿主：`QuickNote.Toggle()` 在执行器只发 `note.toggle`；
-  `noteWrite` 走 `note.write`（宿主 `NoteHost`）。转出去后宿主报错就直接抛、不回退。
-- `noteRead` 两边各读同一批文件。
+  `noteWrite` 走 `note.write`，`noteOpen` 走 `note.open`，改 / 替换 / 删走 `note.edit`
+  （宿主 `NoteHost`）。转出去后宿主报错就直接抛、不回退。
+- `noteRead` / `noteList` / `noteGet` 两边各读同一批文件；改 / 删 / 打开走宿主是因为写者与窗口都在那边。
 - 建目录 / 迁移跟宿主启动跑，附件维护每天一次（窗口关闭后才跑），执行器启动不再初始化速记。
 
 ## 8. 验证

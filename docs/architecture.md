@@ -64,7 +64,7 @@
 | 方向 | 方法 |
 | --- | --- |
 | 宿主 → 执行器 | `run.action`、`action.add/update/delete/duplicate`、`panel.snapshot`、`panel.op`、`run.program`、`run.stop`、`macro.*`、`app.autostart`、`app.clearHistory`、`mcp.*`、`panel.state`、`input.picker`、`input.swallow`、`input.suspend`、`input.capture`、`input.pin`、`record.keys`、`pin.menu`、`scroll.capture`、`config.changed`、`ui.window.event/closed` |
-| 执行器 → 宿主 | `panel.show/toggle/stash/dismiss`、`ui.input/choice/textWindow/selectFile/pickPoint/cancel`、`ui.window.open/close/patch`、`note.toggle`、`note.write`、`info.toggle`、`settings.show`、`guide.open`、`subaction.save/delete`、`capture.run/direct/window`、`capture.recordDone`、`pin.menuClick`、`scroll.input`、`client.ready`、`actions.changed`、`run.state`、`config.reload` |
+| 执行器 → 宿主 | `panel.show/toggle/stash/dismiss/close`、`ui.input/choice/textWindow/selectFile/pickPoint/cancel`、`ui.window.open/close/patch`、`note.toggle/write/open/edit`、`share.status/toggle/sendFiles/sendText/list/remove/configure`、`info.toggle`、`settings.show`、`guide.open`、`subaction.save/delete`、`capture.run/direct/window`、`capture.recordDone`、`pin.menuClick`、`scroll.input`、`client.ready`、`actions.changed`、`run.state`、`config.reload` |
 
 ## 5. 身份与写权
 
@@ -122,6 +122,7 @@ trash/<时间戳>/      删除的动作 / 孤儿文件（保留 30 天）
 ai/                 令牌、审计、知识包
 api/                本地接口配置 / 令牌 / 审计（永不进备份）
 share/              共享清单、files/、inbox/
+backups/            ltools.backupNow 没指定目标时的默认导出目录（不进备份）
 ui-host/            intent.txt
 ocr-models/         需下载的 OCR 模型
 ```

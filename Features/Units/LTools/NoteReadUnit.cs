@@ -2,16 +2,16 @@ using System.Globalization;
 using System.Text.Json;
 using LTools.Core.Actions;
 
-namespace LTools.Features.Units.Data;
+namespace LTools.Features.Units.Tools;
 
 /// <summary>读速记：按分类 + 关键字取最近修改的一条。</summary>
 public sealed class NoteReadUnit : IStepUnit
 {
     public UnitSpec Spec { get; } = new()
     {
-        Key = "data.noteRead",
+        Key = "ltools.noteRead",
         Name = "读速记",
-        Category = "文本与数据",
+        Category = "LTools 功能",
         Icon = "noteRead",
         Description = "按分类与关键字取最近修改的一条；没有匹配时 found = false",
         Kind = UnitKind.pure,

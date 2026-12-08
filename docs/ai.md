@@ -132,6 +132,8 @@ files/         图片 / 脚本 / 文本数据 / 生成 DLL（图片 ≤ 16 MB、
   `staging_export` 导出 `program.json + files/` 的审阅 zip；`staging_adoption_preview` 只读预检
   （缺素材 / 重复 Id / 需要人步骤 / 运行类步骤 / 脚本）。**它们都不采纳**。
 - 写操作遇连接中断：错误回执 `stateUnknown=true`，先 `staging_open` 看 revision 再决定是否重试；不盲重试。
+- 动作单元 `ltools.stashRun` 能把一份草稿**内联**跑进正在运行的动作（不另起运行、不抢互斥，
+  `ActionEngine.RunProgramInline`）；它与 `staging_run`（独立试运行）是两条路，别混。
 - 工作目录：`workdir` 相对路径先认 `actions/<id>` / `staging/<id>`，再退 LTools 目录（`AppPaths.ResolveWorkdir`）。
   子动作的素材根是 `subactions/<id>/files/`；文件类单元要读它用保留变量 `__files` 拼绝对路径。
 - 路径参数：绝对路径正斜杠 / 反斜杠都行，运行时统一成 Windows 形式并展开 `%环境变量%`。

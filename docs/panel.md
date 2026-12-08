@@ -123,6 +123,9 @@
 - 「采纳到场景」只列全局场景；要放上下文场景用磁贴右键「粘贴到」。
 - 采纳后把面板记成「下次打开停在动作页、滚到那个分组」。
 - 写操作只有一份实现 `Features/Panel/StashOps.cs`（宿主经 `panel.op` 调用）。
+- 动作单元：`ltools.stashList` 列草稿（id / 名称 / 类型 / 状态 / 步数）；`ltools.stashRun` 按 Id 或名称
+  把一份草稿**内联**跑在本次运行里（`ActionEngine.RunProgramInline`：不另起运行、不抢互斥；子动作草稿
+  按变量默认值跑，声明为 `output` 的变量回到步骤输出 `outputs`）。
 - 要弹模态框先关面板（`Features.SuperPanel.Close()`）；页内轻提示保留面板，确认框不拿面板当 Owner。
 
 ## 10. 内置功能页（左栏第三页）
@@ -134,8 +137,10 @@
   「运行中的动作」的数据在提权执行器（窗口与注册表同进程），宿主页里开出来是空的，所以它的入口仍然只在托盘。
 - 页面上按 `FeatureDef.Category` 插小标题，所以页面顺序里同一分类必须连续（`--selftest --filter features` 守着）。
 - 点一行 = `CloseAfterUse()`（钉住时不收）→ `FeatureRunner.TryRun(默认引用)`；图标取 `IconCatalog`。
-  非钉住时顺手把记住的页改回 `actions`（面板马上就收，下次开面板不该停在功能页上）。
+  非钉住时面板马上收，但停留页保持 `features`：下次打开还停在功能页，接着点别的功能。
 - 每次进页重建（九行，比记「哪条变了」便宜）；宿主 / 只读预览下同样能开（窗口本来就在宿主）。
+- 动作单元 `ltools.panelOpen`（`page` = 上次的页 / 动作 / 暂存区 / 内置功能）与 `ltools.panelClose`
+  （钉住时也真关）：走 `panel.show` 的 `page` 字段与 `panel.close` 事件，窗口仍只在宿主开 / 关。
 
 ## 11. 记住状态
 

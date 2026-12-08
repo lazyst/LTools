@@ -76,6 +76,13 @@ internal static class IconCatalog
         ["clickText"]  = "\uE7C9",  // 点选（触摸指针）
         ["confirm"]    = "\uE73E",  // 勾选 / 确认
         ["power"]      = "\uE7E8",
+
+        // —— LTools 功能（速记 / 共享 / 面板 / 暂存区 / 备份） ——
+        ["noteRead"]   = "\uE70B",  // 读速记（与 note 同一份字形）
+        ["list"]       = "\uE8FD",  // 清单
+        ["panel"]      = "\uE8A9",  // 面板（磁贴总览）
+        ["stash"]      = "\uE8F1",  // 暂存区（库）
+        ["backup"]     = "\uE78C",  // 备份（保存到本机）
     };
 
     /// <summary>默认图标（动作未指定图标时使用）。</summary>

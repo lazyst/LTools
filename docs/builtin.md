@@ -14,7 +14,10 @@ BindingRef    面板 / 快捷键 / 悬浮的显示名与存活判断的唯一入
 - 代码：`Features/Builtin/FeatureCatalog.cs`（`Defs`）、`FeatureDef`、`FeatureRef`、`FeatureRunner`、`BindingRef`。
 - **功能 Id 就是唯一身份，没有别名表**：改名就全链路改（目录 + 用户配置里的引用），不留 `Aliases`。
 - 动作 Id 永远不带 `#`，所以引用串能区分动作与功能。
-- 新增一条功能只在 `FeatureCatalog.Defs` 加一行，**别为它新建动作单元**，也别在 UI 里另写名称 / 图标查找。
+- 新增一条功能只在 `FeatureCatalog.Defs` 加一行，**别为它新建动作单元**（内置功能是面板 / 快捷键 / 悬浮的入口），
+  也别在 UI 里另写名称 / 图标查找。
+- 反过来，步骤里用得上的 LTools 能力（速记、局域网共享、暂存区、备份、打开 / 关闭面板…）放动作单元的「LTools 功能」分类，
+  不要求和功能目录一一对应；打开设置窗口这类纯入口仍然只用内置功能。
 
 ## 2. 分类
 

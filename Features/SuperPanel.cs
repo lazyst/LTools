@@ -36,6 +36,9 @@ internal static class SuperPanel
     /// <summary>下一次建窗时直接停到暂存区（<see cref="ShowStash"/> 用；建好即复位）。</summary>
     private static bool _openOnStash;
 
+    /// <summary>下一次建窗时停到指定页（<c>ltools.panelOpen</c> 用；建好即复位）。</summary>
+    private static string? _openOnPage;
+
     /// <summary>
     /// 下一次建窗时停在动作页、把某个分组的块滚进视野（「采纳到场景」之后用；建好即复位）。
     /// 面板此刻已经关了，所以是「下次打开停在这里」，不在采纳的当口再弹一次窗。
@@ -259,6 +262,37 @@ internal static class SuperPanel
     }
 
     /// <summary>
+    /// 显示面板并停在指定页：<c>actions</c> / <c>stash</c> / <c>features</c>；空 = 按偏好。
+    /// </summary>
+    public static void ShowPage(string? page)
+    {
+        string target = (page ?? "").Trim().ToLowerInvariant();
+        if (target is not ("actions" or "stash" or "features")) target = "";
+
+        var w = _window;
+        if (w != null)
+        {
+            ApplyPage(w, target);
+            w.Activate();
+            FloatingManager.RaiseAllAbove();
+            return;
+        }
+
+        _openOnPage = target.Length == 0 ? null : target;
+        Show();
+    }
+
+    private static void ApplyPage(SuperPanelWindow w, string page)
+    {
+        switch (page)
+        {
+            case "stash": w.ShowStashPage(); break;
+            case "features": w.ShowFeaturesPage(); break;
+            case "actions": w.ShowActionPage(null); break;
+        }
+    }
+
+    /// <summary>
     /// 「采纳到场景」之后：下一次打开面板停在动作页，并把那个分组滚进视野。
     /// 面板已在的话当场切过去（不额外弹窗，调用方负责先关）。
     /// </summary>
@@ -298,8 +332,10 @@ internal static class SuperPanel
 
         // 建窗是异步的：把「是否停到暂存区」摘进局部变量，别让后续 Show 影响这一次
         bool openOnStash = _openOnStash;
+        string? openOnPage = _openOnPage;
         string? openOnGroup = _openOnGroupId;
         _openOnStash = false;
+        _openOnPage = null;
         _openOnGroupId = null;
 
         // 唤起瞬间记录光标位置（windowPin.toggle 等内部命令依赖该坐标）
@@ -347,6 +383,7 @@ internal static class SuperPanel
             win.Show();
             PublishMirror();   // 建窗后才有 HWND，这时推第一份镜像
             if (openOnStash) win.ShowStashPage();
+            else if (openOnPage != null) ApplyPage(win, openOnPage);
             else if (openOnGroup != null) win.ShowActionPage(openOnGroup);
             win.Activate();
             FloatingManager.RaiseAllAbove();

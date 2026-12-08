@@ -260,6 +260,7 @@ public partial class App : Application
             ?? Features.UserUi.UiXamlHost.TryHandleAsync(request)
             ?? DataHost.TryHandleAsync(request)
             ?? NoteHost.TryHandleAsync(request)
+            ?? ShareHost.TryHandleAsync(request)
             ?? ActionHost.TryHandleAsync(request)
             ?? SubActionHost.TryHandleAsync(request)
             ?? CaptureHost.TryHandleAsync(request);
@@ -353,6 +354,8 @@ public partial class App : Application
                 {
                     AppLog.Info("UiHost", "显示面板（普通权限窗口）");
                     Features.SuperPanel.Show(new IntPtr(show.Hwnd), show.X, show.Y);
+                    if (!string.IsNullOrWhiteSpace(show.Page))
+                        Features.SuperPanel.ShowPage(show.Page);
                 }));
                 break;
 
@@ -374,6 +377,10 @@ public partial class App : Application
 
             case LinkMethods.EventPanelDismiss:
                 Dispatcher.BeginInvoke(new Action(() => Features.SuperPanel.CloseAfterUse()));
+                break;
+
+            case LinkMethods.EventPanelClose:
+                Dispatcher.BeginInvoke(new Action(() => Features.SuperPanel.Close()));
                 break;
 
             // 贴图菜单开着时钩子把每一下按下的坐标送回来：宿主按真实 WPF 状态判「点菜单里还是外面」。

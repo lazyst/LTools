@@ -426,15 +426,21 @@ public sealed class ActionEngine
     /// <summary>子动作递归深度上限。</summary>
     public const int MaxSubActionDepth = 8;
 
-    /// <summary>按 id 找子动作：缺省从全局库读（进程内缓存，见 <see cref="SubActionStore"/>）。</summary>
-    internal SubActionDef? ResolveSubAction(ActionRunState state, string id)
+    /// <summary>
+    /// 按 id 找子动作：缺省从全局库读（进程内缓存，见 <see cref="SubActionStore"/>）。
+    /// </summary>
+    /// <param name="program">
+    /// 内联跑草稿时传草稿程序：动作内子动作从这份里找，而不是从本次运行的正式动作里找。
+    /// 为空 = 用 <paramref name="state"/> 的正式动作。
+    /// </param>
+    internal SubActionDef? ResolveSubAction(ActionRunState state, string id, ActionProgram? program = null)
     {
         id = (id ?? "").Trim();
         if (id.Length == 0) return null;
 
         // 动作内子动作优先：它们只属于本次运行的动作，不经过全局库。
         // 本地 id 是 slug（如 print），全局是 ULID，两者实际不会撞；撞了也按本地算。
-        foreach (var local in state.Program.SubActions)
+        foreach (var local in (program ?? state.Program).SubActions)
         {
             if (string.Equals((local.Id ?? "").Trim(), id, StringComparison.OrdinalIgnoreCase))
                 return local;
@@ -492,7 +498,7 @@ public sealed class ActionEngine
     /// <summary>调用一个子动作：新作用域、按输入变量名传值、输出按步骤的 out 映射写回。</summary>
     internal void RunSubAction(StepContext caller, string id, StepArgs args)
     {
-        var def = ResolveSubAction(caller.State, id)
+        var def = ResolveSubAction(caller.State, id, caller.ProgramOverride)
             ?? throw new ActionException($"找不到子动作：{id}");
 
         string label = string.IsNullOrWhiteSpace(def.Name) ? id : def.Name!;
@@ -509,7 +515,7 @@ public sealed class ActionEngine
                 throw new ActionException($"子动作「{label}」没有输入「{key}」");
         }
 
-        bool local = caller.State.Program.SubActions
+        bool local = (caller.ProgramOverride ?? caller.State.Program).SubActions
             .Any(s => string.Equals((s.Id ?? "").Trim(), id, StringComparison.OrdinalIgnoreCase));
         string? resourceRoot = local
             ? caller.ResourceRoot
@@ -573,6 +579,68 @@ public sealed class ActionEngine
         catch (ActionException ex)
         {
             throw new ActionException($"子动作「{label}」失败：{ex.Message}", ex);
+        }
+        finally
+        {
+            caller.State.SubActionDepth--;
+        }
+    }
+
+    /// <summary>
+    /// 把一段草稿程序**内联**跑在本次运行里（暂存区「运行暂存」动作单元用）：新作用域、按草稿变量表播种默认值，
+    /// 跑完返回那层作用域的变量快照。与试运行（<c>AiRuns</c>）不同，它不另起一次运行、不抢互斥，
+    /// 所以能作为普通步骤出现在动作中间。
+    /// </summary>
+    /// <remarks>
+    /// 草稿自己的动作内子动作按草稿程序解析（见 <see cref="StepContext.ProgramOverride"/>）；
+    /// 「返回」是草稿的正常出口；「跳出循环 / 继续下一次」跑到本步骤上就是语义错误。
+    /// </remarks>
+    internal IReadOnlyDictionary<string, Value> RunProgramInline(
+        StepContext caller, ActionProgram program, string label, string? resourceRoot)
+    {
+        if (caller.State.SubActionDepth >= MaxSubActionDepth)
+            throw new ActionException(
+                $"内联运行层数超过上限（{MaxSubActionDepth}）：{label}");
+
+        caller.State.SubActionDepth++;
+        try
+        {
+            var scope = new VariableScope();
+            scope.Set(ActionVariables.FilesDir, Value.FromText(resourceRoot ?? AppPaths.DataRoot));
+            scope.Set(ActionVariables.Resources, Value.FromText(AppPaths.ResourceDir));
+            SeedVariables(program.Variables, scope);
+
+            var ctx = new StepContext(this, caller.State, scope, new Step { Unit = "<draft>" })
+            {
+                Path = $"{caller.Path}/draft",
+                Label = caller.Label.Length == 0
+                    ? label
+                    : $"{caller.Label} › {label}",
+                Depth = caller.Depth + 1,
+                ResourceRoot = resourceRoot,
+                ProgramOverride = program,
+            };
+
+            try { RunSteps(program.Steps, ctx); }
+            catch (ReturnSignal) { }
+            return scope.Snapshot();
+        }
+        catch (ActionAbortedException) { throw; }
+        catch (StopSignal) { throw; }
+        catch (BreakSignal)
+        {
+            throw new ActionException(
+                $"「{label}」里用了「跳出循环」，但它不在自己的循环里（不会作用到调用方）");
+        }
+        catch (ContinueSignal)
+        {
+            throw new ActionException(
+                $"「{label}」里用了「继续下一次」，但它不在自己的循环里（不会作用到调用方）");
+        }
+        catch (StepFailureException) { throw; }   // 里面已经带好位置
+        catch (ActionException ex)
+        {
+            throw new ActionException($"「{label}」失败：{ex.Message}", ex);
         }
         finally
         {

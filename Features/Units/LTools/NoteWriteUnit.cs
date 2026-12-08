@@ -3,7 +3,7 @@ using System.Text.Json;
 using LTools.Core.Actions;
 using LTools.Core.Link;
 
-namespace LTools.Features.Units.Data;
+namespace LTools.Features.Units.Tools;
 
 /// <summary>写一条速记（与 CapsLock+N 同一个目录）。</summary>
 public sealed class NoteWriteUnit : IStepUnit
@@ -18,9 +18,9 @@ public sealed class NoteWriteUnit : IStepUnit
 
     public UnitSpec Spec { get; } = new()
     {
-        Key = "data.noteWrite",
+        Key = "ltools.noteWrite",
         Name = "写速记",
-        Category = "文本与数据",
+        Category = "LTools 功能",
         Icon = "note",
         Description = "把正文按 Markdown 源码存进速记；标题留空时取正文第一行，分类留空 = 默认分类；" +
                       "可把图片一起存成附件，或追加到已有速记",

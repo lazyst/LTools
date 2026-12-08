@@ -205,7 +205,8 @@ internal static class LinkSuite
             LinkMethods.EventPanelShow, LinkMethods.EventPanelToggle, LinkMethods.EventClientReady,
             LinkMethods.EventActionsChanged, LinkMethods.EventRunState,
             LinkMethods.EventPanelStash, LinkMethods.EventPanelState,
-            LinkMethods.EventPanelDismiss, LinkMethods.EventInfoHelper, LinkMethods.EventPickerActive,
+            LinkMethods.EventPanelDismiss, LinkMethods.EventPanelClose, LinkMethods.EventInfoHelper,
+            LinkMethods.EventPickerActive,
             LinkMethods.EventInputSwallow, LinkMethods.CaptureRun, LinkMethods.CaptureDirect,
             LinkMethods.EventCaptureRecordDone, LinkMethods.EventCaptureWindow, ActionMethods.SaveAll,
             LinkMethods.EventGuideOpen,
@@ -216,6 +217,9 @@ internal static class LinkSuite
             RunMethods.Program, RunMethods.Stop, RunMethods.EventTrace, RunMethods.EventSlow,
             RunMethods.EventDone, MacroMethods.Record, MacroMethods.Stop,
             MacroMethods.EventStarted, MacroMethods.EventStopped, MacroMethods.EventRecorded,
+            NoteMethods.Toggle, NoteMethods.Write, NoteMethods.Open, NoteMethods.Edit,
+            ShareMethods.Status, ShareMethods.Toggle, ShareMethods.SendFiles, ShareMethods.SendText,
+            ShareMethods.List, ShareMethods.Remove, ShareMethods.Configure,
             LinkMethods.EventConfigChanged,            McpMethods.Status, McpMethods.Apply, McpMethods.ResetToken, McpMethods.Knowledge,
             ApiMethods.Status, ApiMethods.Apply, ApiMethods.ResetToken,
         };
@@ -409,6 +413,38 @@ internal static class LinkSuite
                 new NoteWriteReply(false, null, null, null, "源图不存在")))
             .Read<NoteWriteReply>();
         Check.True(noteFail is { Ok: false } && noteFail.Error == "源图不存在", "写速记的失败原因往返");
+
+        NoteOpenReply? noteOpenMiss = RoundTrip(LinkMessage.Response(
+                LinkMessage.Request(29, NoteMethods.Open),
+                new NoteOpenReply(false, "找不到速记：x", null, null, NotFound: true)))
+            .Read<NoteOpenReply>();
+        Check.True(noteOpenMiss is { Ok: false, NotFound: true }, "打不开速记时「找不到」往返（映射成 NotFound）");
+
+        // —— 局域网共享：服务与窗口都在宿主 ——
+        Check.Equal("share.configure", ShareMethods.Configure, "共享设置方法名");
+        ShareConfigureRequest? shareConfig = RoundTrip(LinkMessage.Request(29, ShareMethods.Configure,
+            new ShareConfigureRequest("confirm", 18888, 512, "on", @"D:\收件", true)))
+            .Read<ShareConfigureRequest>();
+        Check.True(shareConfig is { Inbound: "confirm", Port: 18888, MaxUploadMb: 512, RequireToken: "on", ResetToken: true },
+            "共享设置请求往返（接收方式 / 端口 / 上限 / 令牌 / 重置）");
+        Check.Equal(@"D:\收件", shareConfig?.InboxDir, "共享设置请求往返（收件目录原样）");
+
+        ShareStatusReply? shareReply = RoundTrip(LinkMessage.Response(
+                LinkMessage.Request(29, ShareMethods.Status),
+                new ShareStatusReply(true, null, true, 18767, @"C:\share\inbox", "allow", 200,
+                    false, null, new List<string> { "http://192.168.1.2:18767" }, 2, 3, null)))
+            .Read<ShareStatusReply>();
+        Check.True(shareReply is { Ok: true, Running: true, Port: 18767, Items: 2, Inbox: 3 },
+            "共享状态往返（运行 / 端口 / 数量）");
+        Check.Equal("http://192.168.1.2:18767", shareReply?.Urls?[0], "共享状态往返（访问地址）");
+
+        ShareListReply? shareList = RoundTrip(LinkMessage.Response(
+                LinkMessage.Request(29, ShareMethods.List),
+                new ShareListReply(true, null,
+                    new List<ShareItemInfo> { new("01", "a.txt", 12, "2026-12-01 10:00:00", true, true) },
+                    null, @"C:\share\inbox"))).Read<ShareListReply>();
+        Check.True(shareList?.Items is [{ Id: "01", Name: "a.txt", Size: 12, Copied: true, Exists: true }],
+            "共享清单往返（已发出条目）");
 
         // —— 动作库：写者是宿主（M2-b）——
         Check.Equal("action.saveAll", ActionMethods.SaveAll, "动作库写入方法名");
@@ -715,6 +751,11 @@ internal static class LinkSuite
         Check.Equal(0x1_0000_0000L, show?.Hwnd, "显示面板：64 位句柄不丢精度");
         Check.Equal(1280, show?.X ?? -1, "显示面板：光标 X 原样");
         Check.Equal(720, show?.Y ?? -1, "显示面板：光标 Y 原样");
+        Check.True(show?.Page == null, "显示面板：默认不带停留页");
+
+        PanelShowRequest? showPage = RoundTrip(LinkMessage.Request(4, LinkMethods.EventPanelShow,
+            new PanelShowRequest(1, 2, 3, "features"))).Read<PanelShowRequest>();
+        Check.Equal("features", showPage?.Page, "显示面板：停留页原样");
 
         RunActionRequest? run = RoundTrip(LinkMessage.Request(6, LinkMethods.RunAction,
             new RunActionRequest("common.capture", 10, 20, "Panel"))).Read<RunActionRequest>();
