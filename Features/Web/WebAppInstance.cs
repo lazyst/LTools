@@ -84,7 +84,10 @@ internal sealed class WebAppInstance
 
     public long StartedAt { get; }
 
-    public string Url => $"http://127.0.0.1:{WebAppHost.RunningPort}/app/{Key}/";
+    public string Url => $"{WebAppHost.Scheme}://127.0.0.1:{WebAppHost.RunningPort}/app/{Key}/";
+
+    /// <summary>局域网地址（没开时为空）；二维码优先画这个。</summary>
+    public IReadOnlyList<string> LanUrls => WebAppHost.LanUrls(this);
 
     public bool IsClosed => Volatile.Read(ref _closedFlag) != 0;
 
@@ -193,6 +196,21 @@ internal sealed class WebAppInstance
         }
 
         _sessions.Remove(session.Record.Id);
+    }
+
+    /// <summary>清掉这个应用的全部会话（重置密码 / 令牌后让旧页面重新登录）。</summary>
+    public int DropSessions()
+    {
+        List<string> ids;
+        lock (_gate)
+        {
+            ids = _wrappers.Keys.ToList();
+            foreach (WebAppSession session in _wrappers.Values) session.Core?.Stop();
+            _wrappers.Clear();
+            _apiSession = null;
+        }
+
+        return _sessions.Clear(Key);
     }
 
     /// <summary>清掉某个用户的全部会话（禁用 / 删号 / 重置密码后立刻生效）。</summary>

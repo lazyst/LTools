@@ -56,6 +56,24 @@ internal static class AtomicFile
         }
     }
 
+    /// <summary>写二进制（证书这类）：先写 .tmp 再整替，失败删掉 .tmp。</summary>
+    public static void WriteAllBytes(string path, byte[] bytes)
+    {
+        string dir = Path.GetDirectoryName(path) ?? "";
+        if (dir.Length > 0) Directory.CreateDirectory(dir);
+
+        string tmp = path + ".tmp";
+        try
+        {
+            File.WriteAllBytes(tmp, bytes);
+            File.Move(tmp, path, overwrite: true);
+        }
+        catch
+        {
+            try { if (File.Exists(tmp)) File.Delete(tmp); } catch { /* 删不掉不影响抛出原异常 */ }
+            throw;
+        }
+    }
     /// <summary>序列化成 JSON 再原子写。</summary>
     public static void WriteJson<T>(string path, T value, JsonSerializerOptions? options = null,
         bool overwrite = true) =>

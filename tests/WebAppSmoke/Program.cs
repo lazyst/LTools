@@ -228,6 +228,8 @@ internal static class Program
         WebAppHost.Close("shared", "冒烟结束");
         WebAppHost.Close("open", "冒烟结束");
         Check("全部关闭后服务停止", !WebAppHost.IsRunning, $"running={WebAppHost.IsRunning}");
+
+        await HttpsSmoke(FreePort());
     }
 
     private const string ApiHtml = """
@@ -299,6 +301,34 @@ internal static class Program
 
         WebAppHost.Close("api", "冒烟结束");
         WebAppHost.Close("users", "冒烟结束");
+    }
+
+    /// <summary>HTTPS：自签名证书、真 TLS 握手能拿到页面，证书落在 api/ 下。</summary>
+    private static async Task HttpsSmoke(int port)
+    {
+        var settings = new WebSettings { Enabled = true, Port = port, Tls = WebTlsMode.Auto };
+        StepContext ctx = BuildContext();
+        Register(settings, "tls", "TLS 应用", PageHtml, NewAccess(), shared: false, ctx);
+
+        var handler = new HttpClientHandler
+        {
+            AllowAutoRedirect = false,
+            UseCookies = true,
+            CookieContainer = new CookieContainer(),
+            ServerCertificateCustomValidationCallback = (_, _, _, _) => true,
+        };
+
+        using var https = new HttpClient(handler) { BaseAddress = new Uri($"https://127.0.0.1:{port}") };
+        Reply page;
+        try { page = await Get(https, "/app/tls/"); }
+        catch (Exception ex) { Check("HTTPS 能连上", false, ex.GetBaseException().Message); WebAppHost.Close("tls", "冒烟结束"); return; }
+        Check("HTTPS 能连上", page.Status == HttpStatusCode.OK
+            && page.Body.Contains("访问密码", StringComparison.Ordinal), page.Describe());
+
+        string cert = Path.Combine(AppContext.BaseDirectory, "api", "web-cert.pfx");
+        Check("证书落在 api/ 下", File.Exists(cert), cert);
+
+        WebAppHost.Close("tls", "冒烟结束");
     }
 
     private static WebAppAccess AnonymousAccess()

@@ -171,6 +171,58 @@
                     </StackPanel>
                 </Border>
 
+                <!-- Web 应用：动作自己定义的浏览器页面（ui.web） -->
+                <Border Style="{StaticResource AiCard}" Margin="0,0,0,14">
+                    <StackPanel>
+                        <CheckBox x:Name="WebEnabledBox" Content="启用 Web 应用"
+                                  Checked="WebSettings_Changed" Unchecked="WebSettings_Changed"/>
+                        <TextBlock Style="{StaticResource HintLabel}" TextWrapping="Wrap" Margin="22,4,0,0"
+                                   Text="ui.web 步骤会把动作里的 HTML 开成浏览器页面；默认只绑 127.0.0.1，登录密码由执行器生成。"/>
+
+                        <CheckBox x:Name="WebAllowLanBox" Content="允许局域网访问"
+                                  Margin="22,8,0,0" Checked="WebSettings_Changed" Unchecked="WebSettings_Changed"
+                                  ToolTip="还要在 ui.web 步骤里选「局域网」；公网不要直连，用 VPN / 隧道。"/>
+                        <CheckBox x:Name="WebTlsBox" Content="使用 HTTPS（自签名证书）"
+                                  Margin="22,6,0,0" Checked="WebSettings_Changed" Unchecked="WebSettings_Changed"
+                                  ToolTip="局域网 HTTP 是明文；自签名证书浏览器会警告，装信任或用正式证书。"/>
+                        <TextBlock Style="{StaticResource HintLabel}" TextWrapping="Wrap" Margin="44,2,0,0"
+                                   Text="默认只绑环回。局域网 + 无密码要在管理器里额外允许匿名。"/>
+
+                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                            <Ellipse x:Name="WebStatusDot" Width="8" Height="8" VerticalAlignment="Center"
+                                     Fill="{StaticResource HintTextBrush}"/>
+                            <TextBlock x:Name="WebStatusText" Style="{StaticResource HintLabel}"
+                                       VerticalAlignment="Center" Margin="6,0,0,0" Text="未启用"/>
+                        </StackPanel>
+
+                        <Grid Margin="0,10,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}" Text="端口"
+                                       VerticalAlignment="Center" Margin="0,0,10,0"/>
+                            <TextBox Grid.Column="1" x:Name="WebPortBox" Width="88" MinHeight="28"
+                                     VerticalContentAlignment="Center" ToolTip="1024–65535，默认 18768"/>
+                            <TextBlock Grid.Column="2" x:Name="WebEndpointText" Style="{StaticResource HintLabel}"
+                                       VerticalAlignment="Center" Margin="12,0,0,0" TextWrapping="Wrap"/>
+                            <Button Grid.Column="3" Style="{StaticResource MiniBtn}" Content="应用端口"
+                                    Click="WebApplyPort_Click" VerticalAlignment="Center"/>
+                        </Grid>
+
+                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                            <Button Style="{StaticResource MiniBtn}" Content="打开管理器"
+                                    Click="WebOpenManager_Click"/>
+                            <Button Style="{StaticResource MiniBtn}" Content="全部停止" Margin="8,0,0,0"
+                                    Click="WebStopAll_Click"/>
+                        </StackPanel>
+                        <TextBlock x:Name="WebHintText" Style="{StaticResource HintLabel}" TextWrapping="Wrap"
+                                   Margin="0,6,0,0"
+                                   Text="密码 / 令牌 / 用户都在管理器里管理；配置在 api/web.json，不进备份。"/>
+                    </StackPanel>
+                </Border>
                 <!-- 让 agent 帮你连接：一段提示词，粘过去 agent 就会自己接好 -->
                 <Border Style="{StaticResource AiCard}" Margin="0,0,0,14">
                     <StackPanel>

@@ -59,7 +59,7 @@ public sealed class WebAppUnit : IStepUnit
 
             new InputSpec("auth", "登录方式", ValueKind.text, InputEditor.enumList,
                 Default: Value.FromText("password"),
-                Options: new[] { "password", "none" },
+                Options: new[] { "password", "none", "users" },
                 Labels: new Dictionary<string, string>
                 {
                     ["password"] = "访问密码",
@@ -68,6 +68,15 @@ public sealed class WebAppUnit : IStepUnit
                 },
                 Description: "密码首次 serve 自动生成，在设置页的 Web 应用管理器里查看 / 重置。"),
 
+            new InputSpec("access", "对外范围", ValueKind.text, InputEditor.enumList,
+                Default: Value.FromText("local"),
+                Options: new[] { "local", "lan" },
+                Labels: new Dictionary<string, string>
+                {
+                    ["local"] = "仅本机",
+                    ["lan"] = "局域网（手机 / 别的电脑）",
+                },
+                Description: "lan 要求全局打开「允许局域网」；无密码时还要在管理器里显式允许匿名局域网。"),
             new InputSpec("mode", "模式", ValueKind.text, InputEditor.enumList,
                 Default: Value.FromText("serve"),
                 Options: new[] { "serve", "close" },
@@ -141,7 +150,15 @@ public sealed class WebAppUnit : IStepUnit
         long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         WebAppAccess access = settings.FindOrCreateApp(key, now);
 
+        bool lan = string.Equals((args.TryGet("access")?.AsText() ?? "").Trim(), "lan",
+            StringComparison.OrdinalIgnoreCase);
+
         bool dirty = access.Prepare(now);
+        if (access.AllowLan != lan)
+        {
+            access.AllowLan = lan;
+            dirty = true;
+        }
         if (access.Auth != auth)
         {
             access.Auth = auth;
@@ -170,7 +187,7 @@ public sealed class WebAppUnit : IStepUnit
 
         ctx.SetOutput("url", Value.FromText(instance.Url));
         ctx.SetOutput("appId", Value.FromText(key));
-        ctx.SetOutput("lanUrls", Value.FromList());
+        ctx.SetOutput("lanUrls", Value.FromList(instance.LanUrls.Select(Value.FromText)));
 
         if (args.TryGet("open")?.AsBool() ?? false) OpenBrowser(instance.Url);
 

@@ -1,16 +1,19 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.Channels;
 using LTools.Core;
 using LTools.Core.Actions;
 using LTools.Core.Api;
+using LTools.Core.Share;
 using LTools.Core.Web;
 using LTools.Features.UserUi;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -58,12 +61,27 @@ internal static class WebAppHost
     private static WebApplication? _app;
     private static int _port;
     private static Task _stopTask = Task.CompletedTask;
+    private static bool _allowLan;
+    private static bool _https;
+    private static readonly HashSet<string> LanHosts = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly HashSet<string> LanAddresses = new(StringComparer.OrdinalIgnoreCase);
 
     public static bool IsRunning => _app != null;
 
     public static int RunningPort => _port;
 
     public static string? LastError { get; private set; }
+
+    /// <summary>当前监听用的是不是 HTTPS（地址栏 / 二维码按它拼）。</summary>
+    public static string Scheme => _https ? "https" : "http";
+
+    /// <summary>这个应用在局域网里的访问地址；没开局域网时为空。</summary>
+    public static IReadOnlyList<string> LanUrls(WebAppInstance instance)
+    {
+        if (!_allowLan || !instance.Access.AllowLan) return Array.Empty<string>();
+        int port = _port;
+        return LanAddresses.Select(address => $"{Scheme}://{address}:{port}/app/{instance.Key}/").ToList();
+    }
 
     /// <summary>宿主 ↔ 执行器 / 管理器用的 JSON 规则（值类型按 <c>Value</c> 的转换器走）。</summary>
     internal static readonly JsonSerializerOptions Json = new()
@@ -87,7 +105,9 @@ internal static class WebAppHost
                 app.Key,
                 app.Name,
                 app.Url,
+                WebAppHost.LanUrls(app).FirstOrDefault(),
                 app.SessionCount,
+                app.RunCount,
                 app.SubscriberCount,
                 app.Shared,
                 WebAuthModes.Name(app.Access.Auth),
@@ -168,6 +188,33 @@ internal static class WebAppHost
         foreach (string key in Apps.Keys.ToList()) Close(key, reason);
     }
 
+    /// <summary>设置页改了开关 / 端口：关掉应用、按新配置起服务。</summary>
+    /// <remarks>
+    /// 关掉总开关等于「全部停止」：应用、会话、端口都收掉，别让用户以为关了还在监听。
+    /// </remarks>
+    public static void ApplySettings(WebSettings settings)
+    {
+        if (!settings.Enabled)
+        {
+            CloseAll("总开关关闭");
+            lock (Gate) StopCore();
+            LastError = null;
+            return;
+        }
+
+        lock (Gate)
+        {
+            try
+            {
+                EnsureStarted(settings);
+                LastError = null;
+            }
+            catch (InvalidOperationException ex)
+            {
+                LastError = ex.Message;
+            }
+        }
+    }
     /// <summary>停服务（退出 / 改端口）：只排后台，不在调用线程等。</summary>
     public static void Stop()
     {
@@ -178,7 +225,18 @@ internal static class WebAppHost
     /// <summary>按给定配置起服务（自测 / 冒烟用；正式入口是 <see cref="Register"/>）。</summary>
     internal static void Start(WebSettings settings)
     {
-        string url = $"http://127.0.0.1:{settings.Port}";
+        bool https = settings.Tls == WebTlsMode.Auto;
+        _allowLan = settings.AllowLan;
+        _https = https;
+        LanHosts.Clear();
+        LanAddresses.Clear();
+        foreach (LanEndpoint endpoint in LanAddress.Candidates())
+        {
+            LanHosts.Add(endpoint.Address);
+            LanAddresses.Add(endpoint.Address);
+        }
+
+        string url = $"{(https ? "https" : "http")}://127.0.0.1:{settings.Port}/app/";
 
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
@@ -188,8 +246,19 @@ internal static class WebAppHost
         });
 
         builder.Logging.ClearProviders();
-        builder.WebHost.UseUrls(url);
-        builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = MaxBodyBytes);
+        X509Certificate2? cert = https
+            ? WebTls.LoadOrCreate(settings, LanAddresses.ToList())
+            : null;
+        IPAddress bind = settings.AllowLan ? IPAddress.Any : IPAddress.Loopback;
+
+        builder.WebHost.ConfigureKestrel(options =>
+        {
+            options.Limits.MaxRequestBodySize = MaxBodyBytes;
+            options.Listen(bind, WebSettings.NormalizePort(settings.Port), listen =>
+            {
+                if (cert != null) listen.UseHttps(cert);
+            });
+        });
 
         var app = builder.Build();
 
@@ -202,14 +271,21 @@ internal static class WebAppHost
                 return;
             }
 
+            // 环回永远可以；其它地址要同时满足：全局开了局域网、来源在某块本机网段、这个应用自己允许局域网。
             if (ctx.Connection.RemoteIpAddress is { } remote && !IPAddress.IsLoopback(remote))
             {
-                ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
-                return;
+                WebAppInstance? remoteApp = Find(KeyFromPath(ctx.Request.Path));
+                bool allowed = _allowLan && IsLanAddress(remote)
+                               && remoteApp != null && remoteApp.Access.AllowLan;
+                if (!allowed)
+                {
+                    ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+                    return;
+                }
             }
 
             string host = ctx.Request.Host.Host;
-            if (!IsLocalHost(host))
+            if (!IsLocalHost(host) && !(_allowLan && LanHosts.Contains(host)))
             {
                 ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
                 return;
@@ -934,6 +1010,22 @@ internal static class WebAppHost
                && uri.Port == ctx.Request.Host.Port;
     }
 
+    private static string KeyFromPath(PathString path)
+    {
+        string[] parts = (path.Value ?? "").Split('/', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length >= 2 && parts[0].Equals("app", StringComparison.OrdinalIgnoreCase) ? parts[1] : "";
+    }
+
+    private static bool IsLanAddress(IPAddress remote)
+    {
+        if (remote.IsIPv4MappedToIPv6) remote = remote.MapToIPv4();
+
+        foreach (LanEndpoint endpoint in LanAddress.Candidates())
+            if (endpoint.Contains(remote)) return true;
+
+        return false;
+    }
+
     private static bool IsLocalHost(string host) =>
         host.Equals("127.0.0.1", StringComparison.OrdinalIgnoreCase)
         || host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
@@ -1005,7 +1097,9 @@ internal sealed record WebAppInfo(
     string Key,
     string Name,
     string Url,
+    string? LanUrl,
     int Sessions,
+    int Runs,
     int Subscribers,
     bool Shared,
     string Auth,

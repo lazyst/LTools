@@ -24,11 +24,31 @@ internal static class WebSuite
         cases.Add(new("web", "Web 设置：端口 / 应用 key / 结构归一", Settings));
         cases.Add(new("web", "Web 会话表：过期 / 上限 / 按用户清 / 数据隔离", Sessions));
         cases.Add(new("web", "Web 审计：单行 JSON / 轮转 / 不写凭据", Audit));
+        cases.Add(new("web", "Web 登录模式 / 角色 / 设置默认值", Modes));
         cases.Add(new("web", "Web 页面解析：事件 / 绑定 / 列表 / 指令白名单", ParsesHtml));
         cases.Add(new("web", "Web 事件 DSL：sub / action / set / close", Handlers));
         cases.Add(new("web", "Web 页面校验：子动作引用 / 非法写法", Validates));
         cases.Add(new("web", "Web 子动作引用：提取 / 改名改写", References));
         cases.Add(new("web", "共享事件会话：set / close / 表单合并", SharedSession));
+    }
+
+    private static void Modes()
+    {
+        Check.Equal(WebAuthMode.Password, WebAuthModes.Parse(null), "不写就按单密码");
+        Check.Equal(WebAuthMode.None, WebAuthModes.Parse("none"), "none");
+        Check.Equal(WebAuthMode.Users, WebAuthModes.Parse(" USERS "), "users 大小写 / 空白不敏感");
+        Check.Equal(WebAuthMode.Password, WebAuthModes.Parse("hack"), "认不出回落单密码");
+        Check.Equal("users", WebAuthModes.Name(WebAuthMode.Users), "写回英文键");
+        Check.Equal(WebRole.Viewer, WebAuthModes.ParseRole("viewer"), "viewer");
+        Check.Equal(WebRole.Operator, WebAuthModes.ParseRole("hack"), "认不出按可执行");
+        Check.Equal("operator", WebAuthModes.Name(WebRole.Operator), "角色英文键");
+        Check.Equal("viewer", WebAuthModes.Name(WebRole.Viewer), "只读角色英文键");
+
+        var settings = new WebSettings();
+        Check.False(settings.Enabled, "Web 应用总开关默认关");
+        Check.False(settings.AllowLan, "默认不开局域网");
+        Check.Equal(WebTlsMode.Off, settings.Tls, "默认 HTTP");
+        Check.Equal(0, settings.Apps.Count, "默认没有应用凭据");
     }
 
     private static void Passwords()
