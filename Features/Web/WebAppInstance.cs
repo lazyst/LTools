@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Threading.Channels;
 using LTools.Core.Actions;
 using LTools.Core.Web;
+using LTools.Features.Running;
 using LTools.Features.UserUi;
 
 namespace LTools.Features.Web;
@@ -39,6 +40,9 @@ internal sealed class WebAppInstance
 
     private readonly TaskCompletionSource<string> _closed =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private readonly HashSet<string> _runs = new(StringComparer.Ordinal);
+    private WebAppSession? _apiSession;
 
     private int _closedFlag;
 
@@ -89,6 +93,42 @@ internal sealed class WebAppInstance
     public int SessionCount => _sessions.CountFor(Key);
 
     public int SubscriberCount => _subs.Count;
+
+    /// <summary>本应用用 <c>action:</c> 拉起、还没被清掉的运行数。</summary>
+    public int RunCount
+    {
+        get { lock (_gate) return _runs.Count; }
+    }
+
+    /// <summary>记下本应用启动的运行；关闭应用时按它级联停止。</summary>
+    public void TrackRun(string? runId)
+    {
+        if (string.IsNullOrEmpty(runId)) return;
+        lock (_gate) _runs.Add(runId);
+    }
+
+    /// <summary>runId 是不是本应用拉起的（不允许用别的应用的 runId 查 / 停）。</summary>
+    public bool OwnsRun(string? runId)
+    {
+        if (string.IsNullOrEmpty(runId)) return false;
+        lock (_gate) return _runs.Contains(runId);
+    }
+
+    /// <summary>
+    /// 程序调用（应用令牌）用的服务会话：没有 Cookie，但要走同一套事件队列与数据作用域。
+    /// 每个应用只有一个，直到应用关闭。
+    /// </summary>
+    public WebAppSession? ApiSession()
+    {
+        lock (_gate)
+        {
+            if (IsClosed) return null;
+            if (_apiSession != null) return _apiSession;
+        }
+
+        WebAppSession? session = Login(null, WebRole.Operator);
+        lock (_gate) return _apiSession ??= session;
+    }
 
     /// <summary>关掉时完成（值是原因）；<c>serve</c> 步骤等它。</summary>
     public Task<string> Closed => _closed.Task;
@@ -216,6 +256,21 @@ internal sealed class WebAppInstance
         foreach (WebAppSession session in sessions) session.Core?.Stop();
         _sharedCore?.Stop();
         _sessions.Clear(Key);
+        _apiSession = null;
+
+        // 页面拉起的动作跟着应用一起停：应用都没了，别再留着它的运行。
+        List<string> runs;
+        lock (_gate)
+        {
+            runs = _runs.ToList();
+            _runs.Clear();
+        }
+
+        foreach (string runId in runs)
+        {
+            WebActionRunner.Stop(runId);
+            RunCoordinator.CancelFamily(runId);
+        }
 
         Broadcast(null, "closed", JsonSerializer.Serialize(new { reason = reason ?? "" }, WebAppHost.Json));
 

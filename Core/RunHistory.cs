@@ -45,6 +45,9 @@ public enum RunSource
 
     /// <summary>值守托管（常驻运行自动重启）。</summary>
     Supervisor,
+
+    /// <summary>Web 应用（<c>ui.web</c> 页面里的 <c>action:</c> 事件）。</summary>
+    WebApp,
 }
 
 /// <summary>运行历史的一行（<c>state/run-history.jsonl</c>，见 <c>docs/action-editor.md</c>）。</summary>
@@ -319,6 +322,7 @@ internal static class RunHistory
         RunSource.Child => "child",
         RunSource.Api => "api",
         RunSource.Supervisor => "supervisor",
+        RunSource.WebApp => "webapp",
         _ => "manual",
     };
 
@@ -335,6 +339,7 @@ internal static class RunHistory
         "child" => "子运行",
         "api" => "本地接口",
         "supervisor" => "值守",
+        "webapp" => "Web 应用",
         _ => "手动",
     };
 

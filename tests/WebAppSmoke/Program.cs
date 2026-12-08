@@ -214,6 +214,9 @@ internal static class Program
 
         // —— 单元 serve + 停止热键：真跑一步，取消后应用跟着关 ——
         await UnitServeAndCancel(port);
+
+        // —— 应用令牌 / manifest / action: / 多用户 ——
+        await TokenUsersAndAction(port, settings, ctx);
         // —— 关闭：页面 404，serve 的等待被唤醒 ——
         Check("按 key 关闭应用", WebAppHost.Close("smoke", "冒烟结束"), "应返回 true");
         Check("关闭唤醒 serve", app.Closed.IsCompleted, "Closed 任务应已完成");
@@ -225,6 +228,77 @@ internal static class Program
         WebAppHost.Close("shared", "冒烟结束");
         WebAppHost.Close("open", "冒烟结束");
         Check("全部关闭后服务停止", !WebAppHost.IsRunning, $"running={WebAppHost.IsRunning}");
+    }
+
+    private const string ApiHtml = """
+        <button data-lt-event="search" data-lt-action="sub:echo">搜索</button>
+        <button data-lt-event="launch" data-lt-action="action:no-such-action">跑</button>
+        """;
+
+    /// <summary>应用令牌 / manifest / action: 事件 / 多用户角色。</summary>
+    private static async Task TokenUsersAndAction(int port, WebSettings settings, StepContext ctx)
+    {
+        long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+        WebAppAccess access = NewAccess();
+        WebAppInstance apiApp = Register(settings, "api", "接口应用", ApiHtml, access, shared: false, ctx);
+        using HttpClient http = Client(port);
+
+        Reply anon = await Get(http, "/app/api/manifest");
+        Check("manifest 要令牌或会话", anon.Status == HttpStatusCode.Unauthorized, anon.Describe());
+
+        Reply manifest = await Get(http, "/app/api/manifest", access.Token);
+        Check("manifest 用令牌可取", manifest.Status == HttpStatusCode.OK
+            && manifest.Body.Contains("\"events\"", StringComparison.Ordinal), manifest.Describe());
+        Check("manifest 带子动作输入输出", manifest.Body.Contains("\"inputs\":[\"keyword\"]", StringComparison.Ordinal)
+            && manifest.Body.Contains("\"outputs\":[\"summary\"]", StringComparison.Ordinal), First(manifest.Body));
+        Check("manifest 不泄露令牌", !manifest.Body.Contains(access.Token, StringComparison.Ordinal), "不该带令牌");
+
+        Reply noToken = await PostJson(http, "/app/api/api/search", new { values = new { keyword = "x" } }, csrf: null);
+        Check("事件 API 没令牌 401", noToken.Status == HttpStatusCode.Unauthorized, noToken.Describe());
+
+        Reply badToken = await PostJson(http, "/app/api/api/search",
+            new { values = new { keyword = "x" } }, csrf: null, token: "wa_bad");
+        Check("事件 API 错令牌 401", badToken.Status == HttpStatusCode.Unauthorized, badToken.Describe());
+
+        Reply ok = await PostJson(http, "/app/api/api/search",
+            new { values = new { keyword = "接口" } }, csrf: null, token: access.Token);
+        Check("事件 API 带令牌成功", ok.Status == HttpStatusCode.OK
+            && ok.Body.Contains("共 接口 条", StringComparison.Ordinal), ok.Describe());
+
+        Reply unknown = await PostJson(http, "/app/api/api/nope", new { }, csrf: null, token: access.Token);
+        Check("事件 API 未声明事件 404", unknown.Status == HttpStatusCode.NotFound, unknown.Describe());
+
+        Reply missingAction = await PostJson(http, "/app/api/api/launch", new { }, csrf: null, token: access.Token);
+        Check("action: 目标不存在 → 409", missingAction.Status == HttpStatusCode.Conflict
+            && missingAction.Body.Contains("动作不存在", StringComparison.Ordinal), missingAction.Describe());
+
+        Reply ghostRun = await Get(http, "/app/api/runs/run-nope", access.Token);
+        Check("不是本应用拉起的运行 404", ghostRun.Status == HttpStatusCode.NotFound, ghostRun.Describe());
+
+        Check("应用记录了运行（无）", apiApp.RunCount == 0, $"runs={apiApp.RunCount}");
+
+        var users = new WebAppAccess { Auth = WebAuthMode.Users };
+        users.Prepare(now);
+        users.AddUser("viewer", WebRole.Viewer, "viewer-pw", now);
+        users.AddUser("operator", WebRole.Operator, "operator-pw", now);
+        Register(settings, "users", "多用户应用", PageHtml, users, shared: false, ctx);
+
+        using HttpClient asViewer = Client(port);
+        using HttpClient asOperator = Client(port);
+        string viewerCsrf = await Login(asViewer, "users", "viewer", "viewer-pw");
+        string operatorCsrf = await Login(asOperator, "users", "operator", "operator-pw");
+
+        Reply denied = await PostJson(asViewer, "/app/users/event",
+            new { @event = "search", values = new { keyword = "只读" } }, viewerCsrf);
+        Check("viewer 不能调事件", denied.Status == HttpStatusCode.Forbidden, denied.Describe());
+
+        Reply allowed = await PostJson(asOperator, "/app/users/event",
+            new { @event = "search", values = new { keyword = "可写" } }, operatorCsrf);
+        Check("operator 能调事件", allowed.Status == HttpStatusCode.OK, allowed.Describe());
+
+        WebAppHost.Close("api", "冒烟结束");
+        WebAppHost.Close("users", "冒烟结束");
     }
 
     private static WebAppAccess AnonymousAccess()
@@ -359,9 +433,9 @@ internal static class Program
             BaseAddress = new Uri($"http://127.0.0.1:{port}"),
         };
 
-    private static async Task<string> Login(HttpClient http, string key)
+    private static async Task<string> Login(HttpClient http, string key, string? user = null, string? password = null)
     {
-        Reply reply = await PostForm(http, $"/app/{key}/login", Password);
+        Reply reply = await PostForm(http, $"/app/{key}/login", password ?? Password, user);
         Check($"{key} 登录跳转", reply.Status is HttpStatusCode.Redirect or HttpStatusCode.Found,
             $"status={(int)reply.Status}");
 
@@ -371,31 +445,37 @@ internal static class Program
         return match.Success ? match.Groups[1].Value : "";
     }
 
-    private static async Task<Reply> PostForm(HttpClient http, string path, string password)
+    private static async Task<Reply> PostForm(HttpClient http, string path, string password, string? user = null)
     {
-        using var form = new FormUrlEncodedContent(new[]
+        var fields = new List<KeyValuePair<string, string>>
         {
-            new KeyValuePair<string, string>("password", password),
-        });
+            new("password", password),
+        };
+        if (user != null) fields.Add(new KeyValuePair<string, string>("user", user));
+
+        using var form = new FormUrlEncodedContent(fields);
         using HttpResponseMessage response = await http.PostAsync(path, form);
         return new Reply(response.StatusCode, await response.Content.ReadAsStringAsync());
     }
 
-    private static async Task<Reply> PostJson(HttpClient http, string path, object body, string? csrf)
+    private static async Task<Reply> PostJson(HttpClient http, string path, object body, string? csrf, string? token = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, path)
         {
             Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json"),
         };
         if (csrf != null) request.Headers.Add("X-LTools-CSRF", csrf);
+        if (token != null) request.Headers.Add("Authorization", "Bearer " + token);
 
         using HttpResponseMessage response = await http.SendAsync(request);
         return new Reply(response.StatusCode, await response.Content.ReadAsStringAsync());
     }
 
-    private static async Task<Reply> Get(HttpClient http, string path)
+    private static async Task<Reply> Get(HttpClient http, string path, string? token = null)
     {
-        using HttpResponseMessage response = await http.GetAsync(path);
+        using var request = new HttpRequestMessage(HttpMethod.Get, path);
+        if (token != null) request.Headers.Add("Authorization", "Bearer " + token);
+        using HttpResponseMessage response = await http.SendAsync(request);
         return new Reply(response.StatusCode, await response.Content.ReadAsStringAsync());
     }
 

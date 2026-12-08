@@ -392,6 +392,173 @@ internal static class WebAppHost
             }, Json);
         });
 
+        app.MapGet("/app/{key}/manifest", (HttpContext ctx) =>
+        {
+            string key = RouteKey(ctx);
+            WebAppInstance? instance = Find(key);
+            if (instance == null) return Results.NotFound();
+
+            if (!TokenOk(ctx, instance) && SessionOf(ctx, instance) == null)
+                return Results.Json(new { ok = false, kind = "unauthorized", message = "需要会话或应用令牌" },
+                    Json, statusCode: 401);
+
+            return Results.Json(Manifest(instance), Json);
+        });
+
+        app.MapPost("/app/{key}/api/{event}", async (HttpContext ctx) =>
+        {
+            long started = Environment.TickCount64;
+            string key = RouteKey(ctx);
+            string eventName = ctx.Request.RouteValues["event"]?.ToString() ?? "";
+
+            WebAppInstance? instance = Find(key);
+            if (instance == null) return Results.NotFound();
+
+            if (!TokenOk(ctx, instance))
+                return Results.Json(new { ok = false, kind = "unauthorized", message = "应用令牌不对" },
+                    Json, statusCode: 401);
+
+            if (!instance.Definition.Events.TryGetValue(eventName, out WebEventHandler? handler))
+                return Results.Json(new { ok = false, kind = "notFound", message = "没有这个事件" },
+                    Json, statusCode: 404);
+
+            Dictionary<string, Value>? values = null;
+            if (ctx.Request.ContentLength is > 0 || ctx.Request.Headers.ContainsKey("Transfer-Encoding"))
+            {
+                if (!ctx.Request.HasJsonContentType())
+                    return Results.Json(new { ok = false, kind = "invalid", message = "请求要是 JSON" },
+                        Json, statusCode: 415);
+
+                try
+                {
+                    WebEventRequest? body = await JsonSerializer.DeserializeAsync<WebEventRequest>(
+                        ctx.Request.Body, Json, ctx.RequestAborted);
+                    values = body?.Values;
+                }
+                catch (Exception)
+                {
+                    return Results.Json(new { ok = false, kind = "invalid", message = "请求内容看不懂" },
+                        Json, statusCode: 400);
+                }
+            }
+
+            if (handler.Kind == WebEventKind.Action)
+            {
+                (bool ok, string? runId, string message) = WebActionRunner.Start(handler.Target, values);
+                instance.TrackRun(runId);
+                WebAudit.Default.Append(new WebAuditEntry(
+                    DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), instance.Key, null, eventName,
+                    ok ? "ok" : "busy", (int)Math.Max(0, Environment.TickCount64 - started), null, "api"));
+
+                return ok
+                    ? Results.Json(new { ok = true, runId, status = message }, Json)
+                    : Results.Json(new { ok = false, kind = "busy", message }, Json, statusCode: 409);
+            }
+
+            WebAppSession? session = instance.ApiSession();
+            if (session == null) return Results.NotFound();
+
+            string action = handler.Kind switch
+            {
+                WebEventKind.Sub => "sub:" + handler.Target,
+                WebEventKind.Set => "set:" + handler.Target + "=" + (handler.Value ?? ""),
+                _ => handler.Target.Length == 0 ? "close" : "close:" + handler.Target,
+            };
+
+            var done = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            Dictionary<string, Value> eventState = instance.DataOf(session);
+            if (values is { Count: > 0 })
+            {
+                int count = 0;
+                foreach (KeyValuePair<string, Value> pair in values)
+                {
+                    if (++count > 128) break;
+                    if (string.IsNullOrWhiteSpace(pair.Key)) continue;
+                    eventState[pair.Key] = pair.Value;
+                }
+            }
+
+            if (!instance.TryEnqueue(session,
+                    new UiEvent("api", "api", action, State: eventState, Done: done)))
+                return Results.Json(new { ok = false, kind = "busy", message = "这个应用正忙：稍等一下" },
+                    Json, statusCode: 429);
+
+            Exception? failure;
+            try
+            {
+                failure = await done.Task.WaitAsync(TimeSpan.FromSeconds(60), ctx.RequestAborted);
+            }
+            catch (TimeoutException)
+            {
+                return Results.Json(new { ok = false, kind = "timeout", message = "事件执行超过 60 秒" },
+                    Json, statusCode: 504);
+            }
+            catch (OperationCanceledException) when (!ctx.RequestAborted.IsCancellationRequested)
+            {
+                return Results.Json(new { ok = false, kind = "busy", message = "事件被更新的请求挤掉了" },
+                    Json, statusCode: 429);
+            }
+
+            if (failure != null)
+            {
+                (int status, string kind, string message) = MapFailure(failure);
+                WebAudit.Default.Append(new WebAuditEntry(
+                    DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), instance.Key, null, eventName,
+                    "failed", (int)Math.Max(0, Environment.TickCount64 - started), null, kind));
+                return Results.Json(new { ok = false, kind, message }, Json, statusCode: status);
+            }
+
+            WebAudit.Default.Append(new WebAuditEntry(
+                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), instance.Key, null, eventName,
+                "ok", (int)Math.Max(0, Environment.TickCount64 - started), null, "api"));
+
+            return Results.Json(new
+            {
+                ok = true,
+                data = instance.DataOf(session),
+                closed = instance.IsClosed,
+            }, Json);
+        });
+
+        app.MapGet("/app/{key}/runs/{id}", (HttpContext ctx) =>
+        {
+            string key = RouteKey(ctx);
+            string runId = ctx.Request.RouteValues["id"]?.ToString() ?? "";
+
+            WebAppInstance? instance = Find(key);
+            if (instance == null) return Results.NotFound();
+
+            if (!TokenOk(ctx, instance) && SessionOf(ctx, instance) == null)
+                return Results.Json(new { ok = false, kind = "unauthorized", message = "需要会话或应用令牌" },
+                    Json, statusCode: 401);
+
+            if (!instance.OwnsRun(runId))
+                return Results.Json(new { ok = false, kind = "notFound", message = "不是这个应用拉起的运行" },
+                    Json, statusCode: 404);
+
+            string status = WebActionRunner.Status(runId) ?? "finished";
+            return Results.Json(new { ok = true, runId, status }, Json);
+        });
+
+        app.MapPost("/app/{key}/runs/{id}/stop", (HttpContext ctx) =>
+        {
+            string key = RouteKey(ctx);
+            string runId = ctx.Request.RouteValues["id"]?.ToString() ?? "";
+
+            WebAppInstance? instance = Find(key);
+            if (instance == null) return Results.NotFound();
+
+            if (!TokenOk(ctx, instance) && SessionOf(ctx, instance) == null)
+                return Results.Json(new { ok = false, kind = "unauthorized", message = "需要会话或应用令牌" },
+                    Json, statusCode: 401);
+
+            if (!instance.OwnsRun(runId))
+                return Results.Json(new { ok = false, kind = "notFound", message = "不是这个应用拉起的运行" },
+                    Json, statusCode: 404);
+
+            bool stopped = WebActionRunner.Stop(runId);
+            return Results.Json(new { ok = true, runId, stopped }, Json);
+        });
         app.MapPost("/app/{key}/event", async (HttpContext ctx) =>
         {
             string key = RouteKey(ctx);
@@ -447,13 +614,13 @@ internal static class WebAppHost
 
             if (handler.Kind == WebEventKind.Action)
             {
-                Audit(instance, session, eventName, "denied", started, "action_not_ready");
-                return Results.Json(new
-                {
-                    ok = false,
-                    kind = "unsupported",
-                    message = "action: 事件还没接上（后续版本提供）",
-                }, Json, statusCode: 501);
+                (bool ok, string? runId, string message) = WebActionRunner.Start(handler.Target, request?.Values);
+                instance.TrackRun(runId);
+                Audit(instance, session, eventName, ok ? "ok" : "busy", started, "action");
+
+                return ok
+                    ? Results.Json(new { ok = true, runId, status = message }, Json)
+                    : Results.Json(new { ok = false, kind = "busy", message }, Json, statusCode: 409);
             }
 
             string action = handler.Kind switch
@@ -660,6 +827,68 @@ internal static class WebAppHost
         });
     }
 
+    /// <summary>应用级令牌：<c>Authorization: Bearer wa_…</c> 或 <c>X-LTools-Token</c>。</summary>
+    private static bool TokenOk(HttpContext ctx, WebAppInstance instance)
+    {
+        string provided = ctx.Request.Headers.Authorization.ToString();
+        if (provided.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+            provided = provided[7..].Trim();
+        else
+            provided = ctx.Request.Headers["X-LTools-Token"].ToString().Trim();
+
+        return TokenUtil.Equals(provided, instance.Access.Token);
+    }
+
+    /// <summary>事件与输入输出声明（第三方接入用）；不返回密码 / 令牌。</summary>
+    private static object Manifest(WebAppInstance instance)
+    {
+        var events = new List<object>();
+
+        foreach (KeyValuePair<string, WebEventHandler> pair in instance.Definition.Events)
+        {
+            WebEventHandler handler = pair.Value;
+            var inputs = new List<string>();
+            var outputs = new List<string>();
+
+            if (handler.Kind == WebEventKind.Sub)
+            {
+                SubActionDef? def = instance.Engine.ResolveSubAction(instance.State, handler.Target);
+                if (def != null)
+                {
+                    foreach (VariableDef variable in def.Variables)
+                    {
+                        if (string.IsNullOrWhiteSpace(variable.Key)) continue;
+                        if (variable.Direction == VariableDirection.input) inputs.Add(variable.Key);
+                        else if (variable.Direction == VariableDirection.output) outputs.Add(variable.Key);
+                    }
+                }
+            }
+
+            events.Add(new
+            {
+                name = pair.Key,
+                kind = handler.Kind.ToString().ToLowerInvariant(),
+                target = handler.Target,
+                value = handler.Value,
+                inputs,
+                outputs,
+            });
+        }
+
+        return new
+        {
+            ok = true,
+            app = new
+            {
+                key = instance.Key,
+                name = instance.Name,
+                auth = WebAuthModes.Name(instance.Access.Auth),
+                dataScope = instance.Shared ? "shared" : "session",
+                url = instance.Url,
+            },
+            events,
+        };
+    }
     private static string RouteKey(HttpContext ctx) =>
         ctx.Request.RouteValues["key"]?.ToString() ?? "";
 

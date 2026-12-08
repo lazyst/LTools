@@ -64,6 +64,7 @@ public sealed class WebAppUnit : IStepUnit
                 {
                     ["password"] = "访问密码",
                     ["none"] = "无密码（只建议本机）",
+                    ["users"] = "多用户（用户名 + 密码）",
                 },
                 Description: "密码首次 serve 自动生成，在设置页的 Web 应用管理器里查看 / 重置。"),
 
@@ -134,9 +135,6 @@ public sealed class WebAppUnit : IStepUnit
         WebAppDefinition definition = WebAppDefinition.Parse(args.TryGet("ui")?.AsText());
 
         WebAuthMode auth = WebAuthModes.Parse(args.TryGet("auth")?.AsText());
-        if (auth == WebAuthMode.Users)
-            throw ActionErrors.Precondition("多用户登录还没接上：这一版用单密码或无密码");
-
         bool shared = string.Equals((args.TryGet("dataScope")?.AsText() ?? "").Trim(), "shared",
             StringComparison.OrdinalIgnoreCase);
 
