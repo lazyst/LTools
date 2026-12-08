@@ -41,7 +41,10 @@ internal sealed class WebSettings
     /// <summary>PFX 密码；只在 <see cref="CertificatePath"/> 非空时用。文件本身在 <c>api/</c> 下受 ACL 保护。</summary>
     public string? CertificatePassword { get; set; }
 
-    /// <summary>应用 key → 凭据。key 默认取动作 Id，也可以由 ui.web 自己指定。</summary>
+    /// <summary>
+    /// 应用 key → 凭据。key 默认取动作 Id，也可以由 ui.web 自己指定。
+    /// <see cref="Load"/> 每次读出的都是**新对象**：改完要同步给运行中的实例（<see cref="WebAppAccess.CopyFrom"/>）。
+    /// </summary>
     public Dictionary<string, WebAppAccess> Apps { get; set; } = new(StringComparer.Ordinal);
 
     public string? LastError { get; set; }

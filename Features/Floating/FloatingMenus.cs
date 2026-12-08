@@ -171,8 +171,7 @@ internal static class FloatingMenus
 
     private static void EditAction(string actionId)
     {
-        if (!PanelActionOps.Edit(null, actionId)) return;
-        FloatingManager.RefreshAll();
+        PanelActionOps.Edit(null, actionId, FloatingManager.RefreshAll);
     }
 
     /// <summary>改悬浮按钮上这一处引用的参数（同一个功能可以在别处用别的参数）。</summary>

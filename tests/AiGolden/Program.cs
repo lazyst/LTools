@@ -81,7 +81,7 @@ internal static class Program
         catch (Exception ex)
         {
             Console.WriteLine("连接 MCP 失败：" + ex.Message);
-            Console.WriteLine("先启动 LTools，并在 设置 → AI 接入 启用本机 MCP 服务。");
+            Console.WriteLine("先启动 LTools，并在 设置 → 连接 → AI 助手 启用本机 MCP 服务。");
             return 2;
         }
     }

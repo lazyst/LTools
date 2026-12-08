@@ -190,18 +190,19 @@ public partial class ConfigHelperWindow
 
     private void NewAction_Click(object sender, RoutedEventArgs e)
     {
-        var dto = ActionEditor.Show(this, "新建组合动作", null);
-        if (dto == null) return;
-        if (!ActionWrites.Add(dto, out string? addError))
+        ActionEditor.Open(this, "新建组合动作", null, dto =>
         {
-            ConfirmDialog.Info(this, "新建组合动作", addError);
-            return;
-        }
-        PopulateActions();
-        // 选中新动作
-        for (int i = 0; i < _actionRows.Count; i++)
-            if (_actionRows[i].Id == dto.Id) { ActionList.SelectedIndex = i; break; }
-        ActionListChanged();
+            if (!ActionWrites.Add(dto, out string? addError))
+            {
+                ConfirmDialog.Info(this, "新建组合动作", addError);
+                return;
+            }
+            PopulateActions();
+            // 选中新动作
+            for (int i = 0; i < _actionRows.Count; i++)
+                if (_actionRows[i].Id == dto.Id) { ActionList.SelectedIndex = i; break; }
+            ActionListChanged();
+        });
     }
 
     /// <summary>「导入动作…」：动作管理页只进动作库，不自动挂到面板分组。</summary>
@@ -250,12 +251,14 @@ public partial class ConfigHelperWindow
         if (cur == null) return;
 
         // 简单动作开极简表单，组合动作开编辑器——分支只在 PanelActionOps.Edit 一处。
-        if (!PanelActionOps.Edit(this, cur.Id)) return;
-
-        PopulateActions();
-        for (int i = 0; i < _actionRows.Count; i++)
-            if (_actionRows[i].Id == cur.Id) { ActionList.SelectedIndex = i; break; }
-        ActionListChanged();
+        // 编辑器非模态：保存后（回调里）再刷新列表，摆在前面的窗口不会被禁用。
+        PanelActionOps.Edit(this, cur.Id, () =>
+        {
+            PopulateActions();
+            for (int i = 0; i < _actionRows.Count; i++)
+                if (_actionRows[i].Id == cur.Id) { ActionList.SelectedIndex = i; break; }
+            ActionListChanged();
+        });
     }
 
     private void DuplicateAction_Click(object sender, RoutedEventArgs e)

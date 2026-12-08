@@ -5,7 +5,7 @@
 
 ## 跑法
 
-1. 构建并启动 LTools（设置 → AI 接入：启用本机 MCP 服务；golden task 只建 / 查 / 删草稿，不需要真跑）。
+1. 构建并启动 LTools（设置 → 连接 → AI 助手：启用本机 MCP 服务；golden task 只建 / 查 / 删草稿，不需要真跑）。
 2. 运行：
 
 ```powershell

@@ -467,6 +467,17 @@ internal static class ActionValidator
                 continue;
             }
 
+            // ui.web 的「对外范围」已取消：局域网只剩全局一个开关，别让用户对着「拼写错误」找半天。
+            if (string.Equals(step.Unit, "ui.web", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(key, "access", StringComparison.OrdinalIgnoreCase))
+            {
+                issues.Add(new ActionIssue($"{path}/in/{key}", label, step.Unit, key,
+                    "「Web 应用」不再有「对外范围」：局域网只看设置里的「允许局域网访问」开关。" +
+                    "在编辑器里打开这一步就会自动去掉这个参数",
+                    IssueSeverity.warning));
+                continue;
+            }
+
             issues.Add(new ActionIssue($"{path}/in/{key}", label, step.Unit, key,
                 $"「{spec.Name}」没有参数「{key}」（检查拼写）", IssueSeverity.error));
         }

@@ -35,7 +35,10 @@ public partial class WebAppManagerWindow : Window
 
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(2) };
     private bool _loading;
+    private bool _suppressSwitches;   // 回填复选框时不要触发「改设置」
+    private WebState? _state;         // 最近一次读到的服务状态（改全局开关时要用端口 / HTTPS）
     private string _selected = "";
+    private string? _preferKey;      // 从动作编辑器 / 设置页带过来的 key：下一次刷新优先选中它
     private WebUsersReply? _users;
 
     /// <summary>列表一行。</summary>
@@ -45,7 +48,9 @@ public partial class WebAppManagerWindow : Window
         {
             Info = info;
             Name = info.Name;
-            Subtitle = $"{info.Key} · {info.Sessions} 会话 · {info.Runs} 运行";
+            Subtitle = info.Running
+                ? $"{info.Key} · {info.Sessions} 会话 · {info.Runs} 运行"
+                : $"{info.Key} · 未运行";
         }
 
         internal WebAppSummary Info { get; }
@@ -72,21 +77,25 @@ public partial class WebAppManagerWindow : Window
         public override string ToString() => Display;
     }
 
-    public static void Open()
+    /// <summary>打开管理器；<paramref name="key"/> 非空时优先选中这个应用（动作编辑器的「访问密码…」用）。</summary>
+    public static void Open(string? key = null)
     {
         if (_window is { IsVisible: true })
         {
+            _window.Select(key);
             _window.Activate();
             return;
         }
 
-        _window = new WebAppManagerWindow();
+        _window = new WebAppManagerWindow(key);
         _window.Show();
     }
 
-    public WebAppManagerWindow()
+    public WebAppManagerWindow(string? preferKey = null)
     {
         InitializeComponent();
+
+        _preferKey = string.IsNullOrWhiteSpace(preferKey) ? null : preferKey.Trim();
 
         _timer.Tick += async (_, _) => await ReloadAsync();
         Loaded += async (_, _) =>
@@ -95,6 +104,28 @@ public partial class WebAppManagerWindow : Window
             _timer.Start();
         };
         Closed += (_, _) => _timer.Stop();
+    }
+
+    /// <summary>已经开着时换到另一个 key：下一次刷新优先选中它。</summary>
+    private void Select(string? key)
+    {
+        _preferKey = string.IsNullOrWhiteSpace(key) ? null : key.Trim();
+        if (_preferKey == null) return;
+
+        // 列表里已有就直接选，不必等下一拍轮询。
+        if (AppList.ItemsSource is IEnumerable<AppRow> rows)
+        {
+            AppRow? row = rows.FirstOrDefault(item =>
+                string.Equals(item.Info.Key, _preferKey, StringComparison.OrdinalIgnoreCase));
+            if (row != null)
+            {
+                _preferKey = null;
+                AppList.SelectedItem = row;
+                return;
+            }
+        }
+
+        _ = ReloadAsync();   // 可能在盘上、还没进列表：立刻刷一次
     }
 
     private async System.Threading.Tasks.Task ReloadAsync()
@@ -106,32 +137,59 @@ public partial class WebAppManagerWindow : Window
             (WebState? state, string? error) = await WebControl.StatusAsync();
             if (state == null)
             {
-                HeaderText.Text = "主程序没连上：" + (error ?? "不知道原因");
+                HeaderText.Text = error is { Length: > 0 } ? error : "主程序没连上";
                 return;
             }
 
+            _state = state;
+            _suppressSwitches = true;
+            try { AllowLanBox.IsChecked = state.AllowLan; }
+            finally { _suppressSwitches = false; }
+
+            int running = state.Apps.Count(app => app.Running);
+            int stopped = state.Apps.Count - running;
             string status = state.Running
-                ? $"运行中：{state.RunningPort} 端口，{state.Apps.Count} 个应用"
+                ? $"运行中：{state.RunningPort} 端口，{running} 个应用"
+                  + (stopped > 0 ? $"（{stopped} 个未运行）" : "")
                 : state.Enabled ? "已启用，暂无运行中的应用" : "总开关没开";
             HeaderText.Text = status + (state.LastError is { Length: > 0 } e ? " · 错误：" + e : "");
 
-            string keep = _selected;
-            AppList.ItemsSource = state.Apps.Select(app => new AppRow(app)).ToList();
-            EmptyText.Visibility = state.Apps.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            // 每 2 秒重建列表：选中项按 key 还原。**重挂 ItemsSource 会触发一次 SelectionChanged**，
+            // 用 _loading 挡住它，否则详情每拍刷新、刚显示出来的自动密码 / 提示会被清掉。
+            List<AppRow> rows = state.Apps.Select(app => new AppRow(app)).ToList();
+            AppList.ItemsSource = rows;
+            EmptyText.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
-            AppRow? row = state.Apps.Select(app => new AppRow(app))
-                .FirstOrDefault(item => item.Info.Key == keep);
-
-            if (row != null)
+            AppRow? row = rows.FirstOrDefault(item => item.Info.Key == _selected);
+            if (row == null && _preferKey is { Length: > 0 } preferred)
             {
-                AppList.SelectedItem = AppList.Items.Cast<AppRow>().FirstOrDefault(i => i.Info.Key == keep);
+                row = rows.FirstOrDefault(item =>
+                    string.Equals(item.Info.Key, preferred, StringComparison.OrdinalIgnoreCase));
+                if (row != null)
+                {
+                    _preferKey = null;
+                    AppList.SelectedItem = row;
+                    await ShowAppAsync(row);
+                    return;
+                }
+
+                // 从动作编辑器点过来、但这个 key 还没 serve 过：动作还没跑，磁盘上也就没有它。
+                Message($"「{preferred}」还没运行过：先跑一次这个动作，之后的密码 / 用户都在这里管");
+                _preferKey = null;
             }
-            else
+
+            row ??= rows.FirstOrDefault();
+            if (row == null)
             {
                 _selected = "";
-                DetailsPanel.IsEnabled = false;
                 _users = null;
+                DetailsPanel.IsEnabled = false;
+                return;
             }
+
+            AppList.SelectedItem = row;
+            if (!string.Equals(_selected, row.Info.Key, StringComparison.Ordinal)) await ShowAppAsync(row);
+            else UpdateInfo(row);
         }
         finally
         {
@@ -141,28 +199,81 @@ public partial class WebAppManagerWindow : Window
 
     private async void AppList_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
     {
+        if (_loading) return;                       // 程序化还原的选中项，不是用户点的
         if (AppList.SelectedItem is not AppRow row) return;
 
+        await ShowAppAsync(row);
+    }
+
+    /// <summary>选中一个应用：填详情、取令牌 / 用户、（首次运行时）把自动生成的密码显示出来。</summary>
+    private async Task ShowAppAsync(AppRow row)
+    {
         _selected = row.Info.Key;
         DetailsPanel.IsEnabled = true;
 
         NameText.Text = row.Info.Name;
-        string url = row.Info.LanUrl ?? row.Info.Url;
-        UrlBox.Text = url;
-        InfoText.Text = $"key：{row.Info.Key} · 本机：{row.Info.Url} · 登录：{AuthLabel(row.Info.Auth)} · " +
-                        $"数据：{(row.Info.Shared ? "共享" : "每会话独立")} · " +
-                        $"{row.Info.Sessions} 会话 · {row.Info.Runs} 运行" +
-                        (row.Info.LastError is { Length: > 0 } err ? " · 错误：" + err : "");
-
-        RenderQr(url);
+        UpdateInfo(row);
         SecretText.Text = "";
         ShowTokenBox.IsChecked = false;
 
         (WebUsersReply? users, _) = await WebControl.UsersAsync(row.Info.Key);
         _users = users;
         TokenBox.Text = users?.MaskedToken ?? "";
+        NewPasswordBox.Text = "";
         UsersPanel.Visibility = row.Info.Auth == "users" ? Visibility.Visible : Visibility.Collapsed;
+        PasswordPanel.Visibility = row.Info.Auth == "password" ? Visibility.Visible : Visibility.Collapsed;
         UserList.ItemsSource = users?.Users.Select(info => new UserRow(info)).ToList();
+
+        if (users?.AutoPassword is { Length: > 0 } auto)
+            SecretText.Text = "首次启动自动生成的访问密码（重启 LTools 后不再显示）：" + auto;
+    }
+
+    /// <summary>顶部那行提示：轮询不会清掉它，用户下次操作时覆盖。</summary>
+    private void Message(string text)
+    {
+        MessageText.Text = text;
+        MessageText.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>全局「允许局域网访问」：改完要重新绑端口（1 秒左右），正在连的页面会断一次。</summary>
+    private async void AllowLan_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_suppressSwitches || _state == null) return;
+
+        bool allow = AllowLanBox.IsChecked == true;
+        var request = new WebApplyRequest(_state.Enabled, _state.Port, allow,
+            _state.Tls == "auto" ? "auto" : "off");
+
+        (WebState? state, string? error) = await WebControl.ApplyAsync(request);
+        if (state == null)
+        {
+            Message("保存失败：" + (error ?? "不知道原因"));
+            _suppressSwitches = true;
+            try { AllowLanBox.IsChecked = !allow; }
+            finally { _suppressSwitches = false; }
+            return;
+        }
+
+        _state = state;
+        Message(allow
+            ? "已允许局域网访问：手机用上面那个局域网地址打开（所有应用都对外，登录方式照旧）"
+            : "已回到仅本机（127.0.0.1），别的设备连不上了");
+    }
+
+    /// <summary>只刷会变的几行（会话数 / 运行数 / 错误 / 局域网地址），不动令牌与提示文本。</summary>
+    private void UpdateInfo(AppRow row)
+    {
+        string url = row.Info.LanUrl ?? row.Info.Url;
+        if (!string.Equals(UrlBox.Text, url, StringComparison.Ordinal))
+        {
+            UrlBox.Text = url;
+            RenderQr(url);
+        }
+        InfoText.Text = (row.Info.Running ? "" : "未运行 · ")
+                        + $"key：{row.Info.Key} · 本机：{row.Info.Url} · 登录：{AuthLabel(row.Info.Auth)} · "
+                        + $"数据：{(row.Info.Shared ? "共享" : "每会话独立")} · "
+                        + $"{row.Info.Sessions} 会话 · {row.Info.Runs} 运行"
+                        + (row.Info.LastError is { Length: > 0 } err ? " · 错误：" + err : "");
     }
 
     private static string AuthLabel(string auth) => auth switch
@@ -260,15 +371,40 @@ public partial class WebAppManagerWindow : Window
         SecretText.Text = "令牌已重置，记得更新脚本";
     }
 
-    private async void ResetPassword_Click(object sender, RoutedEventArgs e)
+    private async void SetPassword_Click(object sender, RoutedEventArgs e)
+    {
+        string typed = NewPasswordBox.Text.Trim();
+        if (typed.Length is > 0 and < 6)
+        {
+            SecretText.Text = "密码至少 6 位（留空 = 生成随机密码）";
+            return;
+        }
+
+        await SetPasswordAsync(typed.Length == 0 ? null : typed);
+    }
+
+    private async void ResetPassword_Click(object sender, RoutedEventArgs e) => await SetPasswordAsync(null);
+
+    private async Task SetPasswordAsync(string? password)
     {
         if (_selected.Length == 0) return;
-        if (!AiUi.Confirm("重置访问密码", "旧密码立刻失效，已登录的页面要重新登录。继续？")) return;
 
-        (WebPasswordReply? reply, string? error) = await WebControl.SetPasswordAsync(_selected, null);
-        SecretText.Text = reply == null
-            ? "重置失败：" + (error ?? "不知道原因")
-            : "新密码（只显示这一次）：" + reply.Password;
+        string action = password == null ? "重置访问密码" : "设置访问密码";
+        string hint = password == null
+            ? "会生成一个随机密码并显示一次，旧密码立刻失效。继续？"
+            : "旧密码立刻失效，已经登录的页面要重新登录。继续？";
+        if (!AiUi.Confirm(action, hint)) return;
+
+        (WebPasswordReply? reply, string? error) = await WebControl.SetPasswordAsync(_selected, password);
+        if (reply == null)
+        {
+            SecretText.Text = action + "失败：" + (error ?? "不知道原因");
+            return;
+        }
+
+        NewPasswordBox.Text = "";
+        if (_users != null) _users = _users with { AutoPassword = null };
+        SecretText.Text = action + "成功。新密码（只显示这一次）：" + reply.Password;
     }
 
     private async void AddUser_Click(object sender, RoutedEventArgs e)

@@ -78,7 +78,7 @@ internal static partial class AiToolHandlers
             new[] { "units", "index" }, true),
         "not_found" => ("按名字没找到：确认目标存在；不要换同义词反复试。",
             new[] { "skills/desktop-inspect" }, true),
-        "real_run_disabled" => ("用户在 设置 → AI 接入 打开「允许 AI 真跑」后才能执行；别反复重试。",
+        "real_run_disabled" => ("用户在 设置 → 连接 → AI 助手 打开「允许 AI 真跑」后才能执行；别反复重试。",
             new[] { "rules", "skills/author-action" }, false),
         "run_in_trial_disabled" => ("草稿含启动 / 等待 / 停止运行：保存后让用户手动运行。",
             new[] { "skills/author-action" }, false),

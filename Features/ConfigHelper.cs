@@ -132,7 +132,7 @@ internal static class ConfigHelper
     /// <summary>打开设置并切到「AI 接入」（面板暂存区的「AI 接入设置」入口用）。</summary>
     public static void OpenAi()
     {
-        if (Remote(SettingsActions.Open, "ai")) return;
+        if (Remote(SettingsActions.Open, "link-mcp")) return;
 
         EnsureWindow().NavigateToAi();
     }

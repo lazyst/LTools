@@ -34,7 +34,7 @@ public partial class ConfigHelperWindow : Window
 {
     // 二级下拉导航的父项（AppConfig.NavExpandedGroups 里也用这些值；五组共用一套机制）
     private const string FamilySuperPanel = "superpanel";
-    private const string FamilyAi = "ai";
+    private const string FamilyLink = "link";
     private const string FamilyLogs = "logs";
     private const string FamilyCapture = "capture";
     private const string FamilyHotkeys = "hotkeys";
@@ -56,13 +56,13 @@ public partial class ConfigHelperWindow : Window
     private bool _pagesReady;            // 页面全部构建完成前抑制导航切换
     private bool _syncingNav;            // 程序化点亮二级导航时不重复导航
     private bool _restoringNav;          // 恢复上次导航时不写盘、不播动画
-    private string _currentNav = "";     // 当前导航 tag（具体子页，如 ai-audit）
-    private readonly HashSet<string> _expandedGroups = new();   // 展开着的二级分组（superpanel / ai / logs / capture / hotkeys）
+    private string _currentNav = "";     // 当前导航 tag（具体子页，如 link-audit）
+    private readonly HashSet<string> _expandedGroups = new();   // 展开着的二级分组（superpanel / link / logs / capture / hotkeys）
     // 每个二级分组上次所在的子页：点父项切进来时回到这里，而不是永远回第一页
     private readonly Dictionary<string, string> _lastSubPage = new()
     {
         [FamilySuperPanel] = "general",
-        [FamilyAi] = "connect",
+        [FamilyLink] = "mcp",
         [FamilyLogs] = "settings",
         [FamilyCapture] = "general",
         [FamilyHotkeys] = "groups",

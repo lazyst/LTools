@@ -37,6 +37,8 @@
 - 「第一次打开落在当前窗口后面」用 `Views/WindowFront`：`Show` / `Bring`（激活 → Background 再确认 →
   借 Topmost 抬一次再翻回原值 → `WindowAction.ActivateNoWait`）。判断「已在前面」只认 `GetForegroundWindow`。
 - 模态窗口用 `WindowFront.Attach(window)`（挂 `Loaded` / `ContentRendered`）。
+- **长驻编辑窗口（动作编辑器 / 子动作编辑器）非模态**：`Show()` + `Closed` 回调保存结果。
+  用 `ShowDialog` 会把同一 UI 线程上的窗口全禁用，用户就点不了设置页。确认框 / 选择器仍用模态。
 - 不抢焦点但要在最前：`ShowNoActivate()` / `RaiseNoActivate()`（TOPMOST → NOTOPMOST，不 `Activate`）；
   用户钉住的窗口（`Topmost=true`）直接返回。
 - **常驻 Topmost 只给工具层**：面板 / 悬浮 / 贴图 / 全屏覆盖层 / Toast / 运行指示器 / 鼠标提示 / 截图内部小窗。

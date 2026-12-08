@@ -228,7 +228,7 @@ public partial class PanelManageView : UserControl
 
     private void AddActionToGroup(PanelGroupDto group)
     {
-        if (PanelActionOps.AddNew(Window.GetWindow(this), group) != null) RefreshAll();
+        PanelActionOps.AddNew(Window.GetWindow(this), group, _ => RefreshAll());
     }
 
     private void AddExistingToGroup(PanelGroupDto group)

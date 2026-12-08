@@ -253,7 +253,7 @@ public partial class App : Application
 
         // AI 接入：知识包随动作单元清单变化重建（后台线程，别拖住启动）；MCP 服务默认关闭，
         // 用户在设置里主动启用后才在后台起 HTTP 服务（启动失败只记配置里的 LastError）。
-        // 本地接口同理：默认关、只绑环回，开关在「AI 接入」页的本地接口卡片。
+        // 本地接口同理：默认关、只绑环回，开关在「连接 → 本地接口」页。
         _ = Task.Run(KnowledgePack.Ensure);
         _ = Task.Run(McpServer.Apply);
         _ = Task.Run(ApiHost.Apply);

@@ -140,7 +140,7 @@ internal static class ActionStore
     /// （第一次框选 / 选图 / 粘贴时由 <c>ImageLibrary</c> 建目录）。
     /// </summary>
     /// <remarks>
-    /// 新建动作也会先分配 Id（见 <c>ActionEditor.Show</c>），所以编辑期产图从一开始就落在
+    /// 新建动作也会先分配 Id（见 <c>ActionEditor.Open</c> / <c>ShowModal</c>），所以编辑期产图从一开始就落在
     /// 这个动作自己的 <c>files/</c> 里，不再写运行期目录。
     /// 运行期别用这个：那边的 null 语义见 <see cref="ResourceRootFor"/>。
     /// </remarks>

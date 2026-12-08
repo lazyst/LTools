@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace LTools.Core.Web;
 
 /// <summary>
-/// 一个 Web 应用的访问凭据：登录方式、密码 / 用户、应用令牌、对外范围。
+/// 一个 Web 应用的访问凭据：登录方式、密码 / 用户、应用令牌。
 /// </summary>
 /// <remarks>
 /// <para>
@@ -26,12 +26,6 @@ internal sealed class WebAppAccess
 
     /// <summary>应用级 API 令牌：<c>wa_</c> + 64 位十六进制。</summary>
     public string Token { get; set; } = "";
-
-    /// <summary>应用自己要求对外（还要全局 AllowLan 一起满足）。</summary>
-    public bool AllowLan { get; set; }
-
-    /// <summary>局域网 + 无密码时额外要的显式许可；默认关。</summary>
-    public bool AllowAnonymousLan { get; set; }
 
     public long CreatedAt { get; set; }
 
@@ -64,7 +58,36 @@ internal sealed class WebAppAccess
         return Users.TryGetValue(name.Trim(), out WebUser? user) && !user.Disabled ? user : null;
     }
 
-    public void SetPassword(string password) => Password = WebPassword.Encode(password);
+    public void SetPassword(string password)
+    {
+        Password = WebPassword.Encode(password);
+        _generated = null;
+    }
+
+    /// <summary>
+    /// 把刚写盘的凭据同步进**正在运行**的应用实例：实例握着 serve 时那一份对象，
+    /// 只改盘上新读出来的这份，页面登录仍按旧密码 / 旧用户表校验。
+    /// </summary>
+    public void CopyFrom(WebAppAccess other)
+    {
+        Auth = other.Auth;
+        Password = other.Password;
+        Users = other.Users;
+        Token = other.Token;
+        CreatedAt = other.CreatedAt;
+        LastSeenAt = other.LastSeenAt;
+    }
+
+    /// <summary>首次 serve 自动生成的明文密码（只活在内存里，等调用方取走显示一次）。</summary>
+    private string? _generated;
+
+    /// <summary>取走刚自动生成的明文密码并清空；没有就返回 null。</summary>
+    public string? TakeGeneratedPassword()
+    {
+        string? password = _generated;
+        _generated = null;
+        return password;
+    }
 
     public void ResetToken() => Token = NewToken();
 
@@ -85,7 +108,9 @@ internal sealed class WebAppAccess
         if (Auth == WebAuthMode.Password && !HasPassword)
         {
             // 自动生成而不是「无密码放行」：默认必须是需要密码的。
-            SetPassword(WebPassword.New());
+            string password = WebPassword.New();
+            SetPassword(password);
+            _generated = password;   // 只给管理器显示一次，不落盘
             changed = true;
         }
 
@@ -150,18 +175,15 @@ internal sealed class WebAppAccess
     /// <summary>
     /// 这个应用现在能不能对外服务。
     /// </summary>
-    /// <param name="allowLanGlobally">全局「允许局域网」开关。</param>
     /// <returns>null = 可以；否则是给用户看的中文原因（ui.web 按 precondition 报）。</returns>
-    public string? CheckReady(bool allowLanGlobally)
+    /// <remarks>
+    /// 局域网只认**全局**那一个开关（<see cref="WebSettings.AllowLan"/>），应用自己不再有「对外许可」，
+    /// 也不要求「匿名许可」——开不开局域网由用户在设置 / 管理器里一次决定。
+    /// </remarks>
+    public string? CheckReady()
     {
-        if (AllowLan && !allowLanGlobally)
-            return "应用要局域网访问，但全局「允许局域网」没开：先到设置里打开";
-
-        if (AllowLan && Auth == WebAuthMode.None && !AllowAnonymousLan)
-            return "局域网 + 无密码是最高风险组合：先在管理器里显式允许匿名局域网";
-
         if (Auth == WebAuthMode.Users && OperatorCount == 0)
-            return "多用户模式没有可执行的用户：到管理器里添加一个 operator（或改成单密码）";
+            return "多用户模式没有可执行的用户：到「设置 → 连接 → Web 应用 → 打开管理器」，给这个应用加一个 operator（或改成单密码）";
 
         if (Auth == WebAuthMode.Password && !HasPassword)
             return "单密码模式还没设置密码：到管理器里重置一次密码";

@@ -20,8 +20,9 @@ namespace LTools.Views;
 /// </para>
 /// <para>
 /// 选「保存」走与「确定」相同的 <see cref="Commit"/>（校验不过就留在编辑器里）。
-/// 那次关闭先拦下，再按「确定」的路径重新关：<see cref="Window.DialogResult"/> 才会是
-/// <c>true</c>，子动作库那类「ShowDialog() == true 才算保存」的调用方不会把结果当取消。
+/// 那次关闭先拦下，再按「确定」的路径重新关：结果写进 <see cref="Result"/> /
+/// <see cref="SubResult"/>，非模态调用方在 <c>Closed</c> 回调里照常拿得到（模态调用方拿到
+/// <c>ShowDialog() == true</c>）。
 /// </para>
 /// </remarks>
 public partial class ActionEditorWindow

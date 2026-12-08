@@ -117,7 +117,7 @@ internal sealed class AiSettings
             string path = PathOnDisk;
             if (!File.Exists(path))
             {
-                error = "ai/mcp.json 不存在：先启动 LTools 并在 设置 → AI 接入 里启用服务";
+                error = "ai/mcp.json 不存在：先启动 LTools 并在 设置 → 连接 → AI 助手 里启用服务";
                 return null;
             }
 
@@ -127,13 +127,13 @@ internal sealed class AiSettings
                     File.ReadAllText(path, Encoding.UTF8), Json);
                 if (settings == null || string.IsNullOrWhiteSpace(settings.Token))
                 {
-                    error = "ai/mcp.json 里没有访问令牌：先在 设置 → AI 接入 里启用服务";
+                    error = "ai/mcp.json 里没有访问令牌：先在 设置 → 连接 → AI 助手 里启用服务";
                     return null;
                 }
 
                 if (!settings.Enabled)
                 {
-                    error = "MCP 服务未启用：先在 设置 → AI 接入 打开「启用本机 MCP 服务」";
+                    error = "MCP 服务未启用：先在 设置 → 连接 → AI 助手 打开「启用本机 MCP 服务」";
                     return null;
                 }
 

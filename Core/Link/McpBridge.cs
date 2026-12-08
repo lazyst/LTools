@@ -8,7 +8,7 @@ namespace LTools.Core.Link;
 /// </summary>
 /// <remarks>
 /// <para>
-/// 只有宿主里的「AI 接入」页会调；执行器自己的设置页走 <see cref="McpHost"/> 的本地分支
+/// 只有宿主里的「连接 → AI 助手」页会调；执行器自己的设置页走 <see cref="McpHost"/> 的本地分支
 /// （两条分支只在 <see cref="Features.McpControl"/> 里分一次）。
 /// </para>
 /// <para>

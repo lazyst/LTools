@@ -38,7 +38,7 @@
 | 速记 | [quicknote.md](quicknote.md) |
 | 辅助工具（取值卡） | [info-helper.md](info-helper.md) |
 | 局域网共享 | [share.md](share.md) |
-| AI 接入 / MCP / 草稿 / 知识包 | [ai.md](ai.md) |
+| 连接（AI 助手 / 本地接口 / Web 应用 / 审计）与 AI 草稿、知识包 | [ai.md](ai.md) |
 | 本地接口（HTTP / SSE） | [api.md](api.md) |
 | Web 应用（`ui.web`：浏览器里的动作界面） | [web.md](web.md) |
 | 存储、资源回收、备份 | [storage.md](storage.md) |

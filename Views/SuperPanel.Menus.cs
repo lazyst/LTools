@@ -735,7 +735,9 @@ public partial class SuperPanelWindow
 
     private void NewActionFor(PanelGroupDto group)
     {
-        using var aside = Features.SuperPanel.StepAside();
+        // 编辑器是非模态的：Show 立刻返回，所以不能再用「StepAside + 关窗还原」那套。
+        // 打开前把面板收起来（钉住也收，下次唤起仍带着钉住状态），避免它挡在编辑器前面。
+        Features.SuperPanel.Close();
         PanelActionOps.AddNew(null, group);
     }
 
@@ -754,16 +756,16 @@ public partial class SuperPanelWindow
     private void EditAction(PanelTileRef tref)
     {
         if (tref.ActionId == null) return;
-        using var aside = Features.SuperPanel.StepAside();
-        if (PanelActionOps.Edit(null, tref.ActionId)) RebuildAll();
+        Features.SuperPanel.Close();   // 非模态编辑器不会自己回来，直接收起面板
+        PanelActionOps.Edit(null, tref.ActionId, Features.SuperPanel.Refresh);
     }
 
     /// <summary>简单动作 → 组合动作：清掉预设标记后再开编辑器（取消编辑器就什么都不变）。</summary>
     private void ConvertAction(PanelTileRef tref)
     {
         if (tref.ActionId == null) return;
-        using var aside = Features.SuperPanel.StepAside();
-        if (PanelActionOps.ConvertToComposite(null, tref.ActionId)) RebuildAll();
+        Features.SuperPanel.Close();
+        PanelActionOps.ConvertToComposite(null, tref.ActionId, Features.SuperPanel.Refresh);
     }
 
     /// <summary>

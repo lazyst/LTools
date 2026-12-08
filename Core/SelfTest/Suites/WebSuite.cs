@@ -28,6 +28,7 @@ internal static class WebSuite
         cases.Add(new("web", "Web 页面解析：事件 / 绑定 / 列表 / 指令白名单", ParsesHtml));
         cases.Add(new("web", "Web 事件 DSL：sub / action / set / close", Handlers));
         cases.Add(new("web", "Web 页面校验：子动作引用 / 非法写法", Validates));
+        cases.Add(new("web", "Web 取消的「对外范围」参数：只提醒，不挡运行", LegacyAccessArg));
         cases.Add(new("web", "Web 子动作引用：提取 / 改名改写", References));
         cases.Add(new("web", "共享事件会话：set / close / 表单合并", SharedSession));
     }
@@ -106,32 +107,51 @@ internal static class WebSuite
         Check.Equal(3 + 64, access.Token.Length, "令牌 = 前缀 + 32 字节十六进制");
         Check.True(access.HasPassword, "单密码模式自动生成了密码（不会静默无密码）");
         Check.Equal(1_000, access.CreatedAt, "记下创建时间");
+
+        string? generated = access.TakeGeneratedPassword();
+        Check.True(generated is { Length: >= 6 }, "自动生成的密码能取出来给管理器显示");
+        Check.True(access.VerifyPassword(generated), "取出来的就是刚设的那个密码");
+        Check.True(access.TakeGeneratedPassword() is null, "取过一次就清空");
+        access.SetPassword("mine-123");
+        Check.True(access.VerifyPassword("mine-123"), "自己定的密码能登录");
+        Check.True(access.TakeGeneratedPassword() is null, "自己设密码后不再展示自动生成的那份");
+
+        var anon = new WebAppAccess { Auth = WebAuthMode.None };
+        anon.Prepare(3_000);
+        Check.True(anon.TakeGeneratedPassword() is null, "无密码模式不会生成密码");
+
+        // 管理器改的是盘上那份；运行中的实例握着 serve 时那份，必须同步过去，否则新密码登不上。
+        var live = new WebAppAccess();
+        live.Prepare(4_000);
+        string? liveInitial = live.TakeGeneratedPassword();
+        var edited = new WebAppAccess();
+        edited.Prepare(5_000);
+        edited.SetPassword("123456");
+        edited.ResetToken();
+        live.CopyFrom(edited);
+        Check.True(live.VerifyPassword("123456"), "改过的密码立刻对运行中的实例生效");
+        Check.False(live.VerifyPassword(liveInitial), "旧密码不再通过");
+        Check.Equal(edited.Token, live.Token, "重置的令牌同步到运行中的实例");
+
         Check.False(access.Prepare(1_000), "再准备一次没有改动");
-        Check.True(access.CheckReady(allowLanGlobally: false) is null, "本机 + 单密码就绪");
+        Check.True(access.CheckReady() is null, "单密码就绪");
         Check.NotEqual(access.Token, access.MaskedToken, "回执里打码");
         Check.False(access.VerifyPassword(""), "空密码登录失败");
         Check.False(access.VerifyPassword(null), "没密码登录失败");
 
-        access.AllowLan = true;
-        Check.Contains(access.CheckReady(allowLanGlobally: false), "局域网", "全局没开时拒绝对外");
-        Check.True(access.CheckReady(allowLanGlobally: true) is null, "全局开了 + 单密码可以对外");
-
+        // 局域网只认全局那一个开关：应用不再自己要求「对外」，也不要求「匿名许可」。
         access.Auth = WebAuthMode.None;
-        Check.Contains(access.CheckReady(allowLanGlobally: true), "匿名", "局域网匿名要额外许可");
-        access.AllowAnonymousLan = true;
-        Check.True(access.CheckReady(allowLanGlobally: true) is null, "显式许可匿名后放行");
-        access.AllowLan = false;
-        Check.True(access.CheckReady(allowLanGlobally: false) is null, "只绑本机时无密码也放行");
+        Check.True(access.CheckReady() is null, "无密码也放行（对外与否由全局开关决定）");
 
         var users = new WebAppAccess { Auth = WebAuthMode.Users };
         users.Prepare(2_000);
-        Check.Contains(users.CheckReady(allowLanGlobally: false), "用户", "多用户没有 operator 不放行");
+        Check.Contains(users.CheckReady(), "用户", "多用户没有 operator 不放行");
         Check.True(users.AddUser("a b", WebRole.Operator, "pw", 2_000) is null, "非法用户名加不进去");
         WebUser? alice = users.AddUser("Alice", WebRole.Operator, "pw-1", 2_000);
         Check.True(alice is not null, "加一个 operator");
         Check.True(users.AddUser("alice", WebRole.Viewer, "pw-2", 2_000) is null, "重名（大小写不敏感）加不进去");
         Check.Equal(1, users.OperatorCount, "operator 计数");
-        Check.True(users.CheckReady(allowLanGlobally: false) is null, "有 operator 就绪");
+        Check.True(users.CheckReady() is null, "有 operator 就绪");
         Check.True(users.FindUser("ALICE") is not null, "登录查找不区分大小写");
         Check.True(users.FindUser(" alice ") is not null, "查找时去掉首尾空白");
         Check.True(alice!.Verify("pw-1"), "用户密码能校验");
@@ -141,7 +161,7 @@ internal static class WebSuite
         Check.True(users.SetUserDisabled("alice", true), "禁用用户");
         Check.True(users.FindUser("alice") is null, "禁用后登录查不到");
         Check.Equal(0, users.OperatorCount, "禁用后没有可执行用户");
-        Check.Contains(users.CheckReady(allowLanGlobally: false), "用户", "禁用 operator 后又不能对外");
+        Check.Contains(users.CheckReady(), "用户", "禁用 operator 后又不能对外");
         Check.True(users.SetUserDisabled("ALICE", false), "重新启用");
         Check.True(users.SetUserPassword("alice", "new-pw"), "重置用户密码");
         Check.True(users.FindUser("alice")!.Verify("new-pw"), "新密码生效");
@@ -403,6 +423,24 @@ internal static class WebSuite
         Check.False(noEvent.Any(i => i.Severity == IssueSeverity.error), "没有事件不是错误");
     }
 
+    /// <summary>
+    /// 旧动作里可能还留着已取消的 <c>access</c>：只给提醒（编辑器打开这一步就会清掉），
+    /// 不能因为一个已取消的参数挡住运行。
+    /// </summary>
+    private static void LegacyAccessArg()
+    {
+        var program = new ActionProgram { Id = "web-legacy", Name = "旧参数" };
+        program.Steps.Add(Step.Of("ui.web")
+            .WithText("ui", "<button data-lt-event='x' data-lt-action='set:a=1'>x</button>")
+            .WithText("access", "lan"));
+
+        ActionValidationResult result = ActionValidator.Validate(program);
+        Check.Equal(0, result.Errors, "旧 access 参数不挡运行");
+        Check.True(result.Issues.Any(i => i.Key == "access"
+                                          && i.Message.Contains("允许局域网", StringComparison.Ordinal)),
+            "提示里说清局域网只剩全局开关");
+    }
+
     private static void References()
     {
         Check.Equal("搜索,搜索", string.Join(",", WebAppDefinition.SubReferences(GoodHtml)),
@@ -496,11 +534,15 @@ internal static class WebSuite
             Check.True(session.Drain(), "close:key 事件能跑空");
             Check.Equal("other:action", host.ClosedKeys.LastOrDefault(), "close:key 关指定的应用");
 
-            session.Enqueue(new UiEvent("change", "kw", "set:kw=1"));
-            session.Enqueue(new UiEvent("change", "kw", "set:kw=2"));
-            Check.Equal(1, session.Pending, "表单变化合并成一条");
+            // 输入 / 表单变化是「状态型」事件：同一个控件同一个动作只留最新一条，连发也不排队。
+            // worker 随时可能抢走一条去跑，槽里因此是 0 或 1 条——断言上界，别断言恰好一条，
+            // 否则这条用例就成了「线程刚好没抢到」的运气测试（曾经偶发失败）。
+            for (int i = 1; i <= 50; i++)
+                session.Enqueue(new UiEvent("change", "kw", "set:kw=2", Value.FromNumber(i)));
+
+            Check.True(session.Pending <= 1, $"表单变化只留一条（槽里 {session.Pending} 条）");
             Check.True(session.Drain(), "合并后能跑空");
-            Check.Equal("2", session.Snapshot()["kw"].AsText(), "留下最新值");
+            Check.Equal("2", session.Snapshot()["kw"].AsText(), "合并后留下最新的那条");
 
             Check.Equal(0, session.Dropped, "没溢出就不丢事件");
             Check.Equal(0, host.Errors.Count, "正常事件不报错");

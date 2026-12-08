@@ -681,19 +681,19 @@ public partial class PanelManageView : UserControl
         var a = ActionRegistry.FindById(id);
         btn.Click += (_, _) =>
         {
-            if (PanelActionOps.Edit(Window.GetWindow(this), id)) RefreshAll();
+            PanelActionOps.Edit(Window.GetWindow(this), id, RefreshAll);
         };
 
         var simple = SimpleActions.KindOf(a);
         var edit = new MenuItem { Header = simple != null ? "编辑简单动作" : "编辑" };
-        edit.Click += (_, _) => { if (PanelActionOps.Edit(Window.GetWindow(this), id)) RefreshAll(); };
+        edit.Click += (_, _) => PanelActionOps.Edit(Window.GetWindow(this), id, RefreshAll);
         menu.Items.Add(edit);
         if (simple != null)
         {
             var convert = new MenuItem { Header = "转换为组合动作" };
             convert.Click += (_, _) =>
             {
-                if (PanelActionOps.ConvertToComposite(Window.GetWindow(this), id)) RefreshAll();
+                PanelActionOps.ConvertToComposite(Window.GetWindow(this), id, RefreshAll);
             };
             menu.Items.Add(convert);
         }
@@ -795,7 +795,7 @@ public partial class PanelManageView : UserControl
             menu.Items.Add(mi);
         }
         AddSimpleMenu(menu, group);
-        Add("新建组合动作", () => PanelActionOps.AddNew(owner, group));
+        Add("新建组合动作", () => PanelActionOps.AddNew(owner, group, _ => RefreshAll()));
         Add("从动作池选择", () => PanelActionOps.AddExisting(owner, group));
         menu.PlacementTarget = btn;
         menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;

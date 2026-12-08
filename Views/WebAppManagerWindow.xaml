@@ -16,6 +16,16 @@
                             GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
     </shell:WindowChrome.WindowChrome>
 
+    <Window.Resources>
+        <!-- 小按钮：这张表的行内按钮多，和 AiView / PanelManageView 里那份同形但各归各的（不是共用资源） -->
+        <Style x:Key="MiniBtn" TargetType="Button" BasedOn="{StaticResource BtnGhost}">
+            <Setter Property="Height" Value="24"/>
+            <Setter Property="MinHeight" Value="0"/>
+            <Setter Property="Padding" Value="8,1"/>
+            <Setter Property="FontSize" Value="12"/>
+        </Style>
+    </Window.Resources>
+
     <controls:DialogShell>
         <controls:DialogShell.Footer>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="20,10,20,16">
@@ -31,13 +41,17 @@
         <Grid Margin="20,12,20,8">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
 
             <TextBlock x:Name="HeaderText" TextWrapping="Wrap"
                        Text="运行中的应用 / 密码 / 令牌 / 用户。关掉窗口不会停止应用。"/>
 
-            <Grid Grid.Row="1" Margin="0,10,0,0">
+            <TextBlock x:Name="MessageText" Grid.Row="1" Margin="0,4,0,0" TextWrapping="Wrap"
+                       Visibility="Collapsed" Foreground="{StaticResource WarningBrush}"/>
+
+            <Grid Grid.Row="2" Margin="0,10,0,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="260"/>
                     <ColumnDefinition Width="*"/>
@@ -46,7 +60,7 @@
                 <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}"
                         BorderThickness="1" CornerRadius="{StaticResource CornerMd}" Padding="1">
                     <Grid>
-                        <TextBlock x:Name="EmptyText" Text="现在没有运行中的应用"
+                        <TextBlock x:Name="EmptyText" Text="还没有应用：先在动作里用 ui.web 的 serve 跑一次"
                                    Foreground="{StaticResource SecondaryTextBrush}"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"
                                    TextWrapping="Wrap" Margin="16"/>
@@ -73,6 +87,14 @@
                                    FontWeight="SemiBold" TextWrapping="Wrap"/>
                         <TextBlock x:Name="InfoText" Margin="0,4,0,0" TextWrapping="Wrap"
                                    Foreground="{StaticResource SecondaryTextBrush}"/>
+
+                        <StackPanel Margin="0,12,0,0">
+                            <CheckBox x:Name="AllowLanBox" Content="允许局域网访问（全局）"
+                                      Checked="AllowLan_Changed" Unchecked="AllowLan_Changed"
+                                      ToolTip="关着时只绑 127.0.0.1，别的设备连不上；开着时所有应用都对外，登录方式照旧。"/>
+                            <TextBlock Style="{StaticResource HintLabel}" TextWrapping="Wrap" Margin="22,4,0,0"
+                                       Text="就这一个开关：手机 / 别的电脑能不能访问看它。无密码的应用对外后同网段谁都能打开，别把无密码的留在局域网里。改完正在连接中的页面会断开一次、自己重连。"/>
+                        </StackPanel>
 
                         <TextBlock Style="{StaticResource SectionLabel}" Text="访问地址" Margin="0,14,0,6"/>
                         <Grid>
@@ -115,8 +137,26 @@
                                     <Button Grid.Column="3" Style="{StaticResource MiniBtn}" Content="重置"
                                             Margin="6,0,0,0" Click="ResetToken_Click"/>
                                 </Grid>
-                                <Button Style="{StaticResource MiniBtn}" Content="重置访问密码"
-                                        HorizontalAlignment="Left" Margin="0,8,0,0" Click="ResetPassword_Click"/>
+                                <StackPanel x:Name="PasswordPanel" Margin="0,12,0,0">
+                                    <TextBlock Style="{StaticResource SectionLabel}" Text="访问密码（单密码模式）"/>
+                                    <Grid Margin="0,4,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox Grid.Column="0" x:Name="NewPasswordBox" MinHeight="28"
+                                                 VerticalContentAlignment="Center"
+                                                 controls:TextBoxPlaceholder.Text="留空 = 随机生成"
+                                                 ToolTip="自己填一个（至少 6 位）；留空点右边的「设为这个密码」= 生成随机密码"/>
+                                        <Button Grid.Column="1" Style="{StaticResource MiniBtn}" Content="设为这个密码"
+                                                Margin="8,0,0,0" Click="SetPassword_Click"/>
+                                        <Button Grid.Column="2" Style="{StaticResource MiniBtn}" Content="随机重置"
+                                                Margin="6,0,0,0" Click="ResetPassword_Click"/>
+                                    </Grid>
+                                    <TextBlock Style="{StaticResource HintLabel}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                               Text="改完所有已登录页面要重新登录；磁盘上只存哈希，明文不会留。"/>
+                                </StackPanel>
                                 <TextBlock x:Name="SecretText" Margin="0,6,0,0" TextWrapping="Wrap"
                                            FontFamily="Consolas" Foreground="{StaticResource SecondaryTextBrush}"/>
                             </StackPanel>
@@ -141,9 +181,13 @@
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <TextBox Grid.Column="0" x:Name="UserNameBox" MinHeight="28"
-                                         VerticalContentAlignment="Center" ToolTip="用户名（字母 / 数字 / 中文，最长 32）"/>
+                                         VerticalContentAlignment="Center"
+                                         controls:TextBoxPlaceholder.Text="用户名"
+                                         ToolTip="用户名（字母 / 数字 / 中文，最长 32）"/>
                                 <TextBox Grid.Column="1" x:Name="UserPasswordBox" MinHeight="28" Margin="8,0,0,0"
-                                         VerticalContentAlignment="Center" ToolTip="留空 = 生成随机密码，只显示这一次"/>
+                                         VerticalContentAlignment="Center"
+                                         controls:TextBoxPlaceholder.Text="密码（留空自动生成）"
+                                         ToolTip="留空 = 生成随机密码，只显示这一次"/>
                                 <ComboBox Grid.Column="2" x:Name="UserRoleBox" Width="96" MinHeight="28"
                                           Margin="8,0,0,0" SelectedIndex="1">
                                     <ComboBoxItem Content="只读"/>

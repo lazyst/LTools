@@ -3,7 +3,7 @@ namespace LTools.Core.Web;
 /// <summary>Web 应用的登录方式。</summary>
 /// <remarks>
 /// <para>
-/// 三种都要：<see cref="None"/> 匿名直接进（只适合本机，局域网还得额外许可）；
+/// 三种都要：<see cref="None"/> 匿名直接进（局域网能不能进只看全局开关）；
 /// <see cref="Password"/> 应用级单密码；<see cref="Users"/> 多用户账号。
 /// </para>
 /// <para>

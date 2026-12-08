@@ -560,7 +560,7 @@ internal static class KnowledgePack
    - 坐标：屏幕物理矩形与 `scale`、虚拟桌面、光标、**前台窗口**、常用目录；坐标一律**物理像素**，原点以 `environment.virtualScreen` 为准（多屏可能是负坐标），图片像素 → 屏幕物理像素 = 图片像素 ÷ `thumbnail.scale` + `bounds.left/top`。
    - 运行时：`runtimes` 里有没有 python / uv / node；要写脚本先看。
    - 浏览器：开关 / 默认浏览器 / 站点白名单 / 已连接会话与扩展版本；`sessions` 为空 = 没连扩展，先让用户安装 / 启用。
-   - `allowRealRun=false` 时 `staging_run` / 浏览器只读工具 / `ltools_probe` / `ltools_http` 都会返回 `real_run_disabled`：先让用户在 设置 → AI 接入 打开，别反复重试。
+   - `allowRealRun=false` 时 `staging_run` / 浏览器只读工具 / `ltools_probe` / `ltools_http` 都会返回 `real_run_disabled`：先让用户在 设置 → 连接 → AI 助手 打开，别反复重试。
    **探索用只读工具，不要建临时动作**：
    - 窗口 / 进程：`ltools_windows_list` / `ltools_process_list` 拿标题 / exe / 类名 / 句柄 / pid。
    - 控件：`ltools_uia_tree`（可按 `exe` / `handle`；`exe` 没命中直接 `not_found`）。
@@ -574,7 +574,7 @@ internal static class KnowledgePack
 3. `ltools_staging_open(draftId)`：拿 `kind`、`program`、`files`、`revision`、绝对目录 `directory`；子动作草稿还会给 `inputs` / `outputs` / `plannedSubActionId`。
 4. 写草稿：`ltools_staging_write(draftId, program, expectedRevision)` 整份写，或直接改 `<directory>/program.json` 与 `files/`（`revision` 从文件内容重算）。**草稿目录就是工作区**：动作单元拼不出来的那一段写成脚本放进 `files/`（见 6.1）。写的时候报 `version_conflict` = 内容被改过，先 `staging_open` 重读再写。
 5. `ltools_staging_check(draftId, checkScripts?)`：`ok` 为真 = 没有 error。**warning 也要逐条看**（路径 / 选项组合 / 图片 / 未声明变量这类问题运行时才炸）；静态校验不执行系统对话框、文件 IO 或真跑。默认同时检查 `script.*` 的语法（`checkScripts=false` 只查结构）与 `files/` 的类型 / 大小。
-6. `ltools_staging_run(draftId, startPath?, stopBeforePath?, inputs?)`：**真实执行，没有干跑**——会真的动键鼠、执行草稿里的命令 / 脚本，需要用户在设置 → AI 接入里打开「允许 AI 真跑」。开跑前先备份要改的目标，或只对副本操作；浏览器动作边操作边在真实页面上验证。先分步跑（动作草稿与子动作草稿都支持）：`startPath` 从某个**顶层**步骤开始（`/steps/N`），`stopBeforePath` 跑到不可逆步骤（提交 / 删除 / 发送 / 付款）之前停下，看轨迹确认前半段，再去掉（`disabled`）或修正不可逆步骤、整份跑。子动作草稿按真实子动作语义跑：允许 `flow.return`，`input` 变量用 `inputs` 传，结果在 `ltools_run_output(runId).outputs` 里读。`needs_human` = 这一步要人等（拾取 / 选文件 / 输入框 / 确认框 / 取点），MCP 不会替你等，把它留给用户。`inputs` 是变量展开后的参数。
+6. `ltools_staging_run(draftId, startPath?, stopBeforePath?, inputs?)`：**真实执行，没有干跑**——会真的动键鼠、执行草稿里的命令 / 脚本，需要用户在设置 → 连接 → AI 助手里打开「允许 AI 真跑」。开跑前先备份要改的目标，或只对副本操作；浏览器动作边操作边在真实页面上验证。先分步跑（动作草稿与子动作草稿都支持）：`startPath` 从某个**顶层**步骤开始（`/steps/N`），`stopBeforePath` 跑到不可逆步骤（提交 / 删除 / 发送 / 付款）之前停下，看轨迹确认前半段，再去掉（`disabled`）或修正不可逆步骤、整份跑。子动作草稿按真实子动作语义跑：允许 `flow.return`，`input` 变量用 `inputs` 传，结果在 `ltools_run_output(runId).outputs` 里读。`needs_human` = 这一步要人等（拾取 / 选文件 / 输入框 / 确认框 / 取点），MCP 不会替你等，把它留给用户。`inputs` 是变量展开后的参数。
 7. 写完就交给用户：告诉他草稿标题，去**超级面板左栏的暂存区**采纳（动作草稿才有「采纳到场景」；子动作草稿是「采纳为公共子动作 / 覆盖来源子动作」。**你没有采纳能力，也不用问他要不要采纳**）。`ltools_staging_save(draftId, expectedRevision, summary?)` 可选，给它标成「已保存」。废弃 / 失败的草稿用 `ltools_staging_delete` 删掉，别留在暂存区。
 
 ## 5. 校验器拦什么

@@ -78,7 +78,7 @@ internal static class WebAppHost
     /// <summary>这个应用在局域网里的访问地址；没开局域网时为空。</summary>
     public static IReadOnlyList<string> LanUrls(WebAppInstance instance)
     {
-        if (!_allowLan || !instance.Access.AllowLan) return Array.Empty<string>();
+        if (!_allowLan) return Array.Empty<string>();
         int port = _port;
         return LanAddresses.Select(address => $"{Scheme}://{address}:{port}/app/{instance.Key}/").ToList();
     }
@@ -271,12 +271,11 @@ internal static class WebAppHost
                 return;
             }
 
-            // 环回永远可以；其它地址要同时满足：全局开了局域网、来源在某块本机网段、这个应用自己允许局域网。
+            // 环回永远可以；其它地址只要全局开了局域网、来源在某块本机网段就放行（开关只有这一个）。
             if (ctx.Connection.RemoteIpAddress is { } remote && !IPAddress.IsLoopback(remote))
             {
-                WebAppInstance? remoteApp = Find(KeyFromPath(ctx.Request.Path));
                 bool allowed = _allowLan && IsLanAddress(remote)
-                               && remoteApp != null && remoteApp.Access.AllowLan;
+                               && Find(KeyFromPath(ctx.Request.Path)) != null;
                 if (!allowed)
                 {
                     ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
@@ -853,13 +852,35 @@ internal static class WebAppHost
     }
 
     /// <summary>
-    /// 端口变了要换服务：先在新端口起好，再停旧的。新端口起不来时旧服务照常跑，
-    /// 不能先把用户正在用的应用弄停。
+    /// 端口 / 绑定变了要换服务。换端口是「先在新端口起好，再停旧的」——新端口起不来时旧服务照常跑，
+    /// 不能先把用户正在用的应用弄停；同端口只换绑定（局域网开关 / HTTPS）没法并存两个 listener，
+    /// 只能先停再起，起不来按旧绑定回滚。
     /// </summary>
     private static void EnsureStarted(WebSettings settings)
     {
         int port = WebSettings.NormalizePort(settings.Port);
-        if (_app != null && _port == port) return;
+        bool https = settings.Tls == WebTlsMode.Auto;
+        if (_app != null && _port == port && _allowLan == settings.AllowLan && _https == https) return;
+
+        if (_app != null && _port == port)
+        {
+            bool oldAllowLan = _allowLan;
+            bool oldHttps = _https;
+            StopCore();
+            try
+            {
+                Start(settings);
+            }
+            catch (Exception ex)
+            {
+                RestoreBinding(settings, port, oldAllowLan, oldHttps);
+                LastError = ex.Message;
+                throw new InvalidOperationException(
+                    $"Web 应用服务换绑定失败（端口 {port}）：{ex.Message}", ex);
+            }
+
+            return;
+        }
 
         WebApplication? previous = _app;
         int previousPort = _port;
@@ -880,6 +901,27 @@ internal static class WebAppHost
         }
 
         if (previous != null) StopApp(previous);
+    }
+
+    /// <summary>同端口换绑定失败后用旧值把服务拉回来：宁可用旧的，也别两个都没了。</summary>
+    private static void RestoreBinding(WebSettings settings, int port, bool allowLan, bool https)
+    {
+        try
+        {
+            Start(new WebSettings
+            {
+                Enabled = settings.Enabled,
+                Port = port,
+                AllowLan = allowLan,
+                Tls = https ? WebTlsMode.Auto : WebTlsMode.Off,
+                CertificatePath = settings.CertificatePath,
+                CertificatePassword = settings.CertificatePassword,
+            });
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("Web", $"Web 应用服务回滚绑定失败：{ex.Message}");
+        }
     }
 
     private static void StopCore()

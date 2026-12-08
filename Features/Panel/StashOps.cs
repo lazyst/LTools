@@ -63,18 +63,20 @@ internal static class StashOps
             Program = program.Clone(),
         };
 
-        var result = ActionEditor.Show(null, "编辑草稿 · " + draft.Name, draft, DraftStore.FilesDir(id));
-        if (result?.Program == null) return;
+        ActionEditor.Open(null, "编辑草稿 · " + draft.Name, draft, result =>
+        {
+            if (result.Program == null) return;
 
-        try
-        {
-            DraftStore.WriteProgram(id, result.Program);
-            DraftStore.Save(id, null, "在编辑器中修改");
-        }
-        catch (Exception ex)
-        {
-            ConfirmDialog.Info(null, "保存草稿失败", ex.Message);
-        }
+            try
+            {
+                DraftStore.WriteProgram(id, result.Program);
+                DraftStore.Save(id, null, "在编辑器中修改");
+            }
+            catch (Exception ex)
+            {
+                ConfirmDialog.Info(null, "保存草稿失败", ex.Message);
+            }
+        }, DraftStore.FilesDir(id));
     }
 
     private static void OpenSubAction(DraftSnapshot snapshot)
@@ -83,20 +85,20 @@ internal static class StashOps
         string id = DraftStore.SubActionIdOf(snapshot.Meta);
         SubActionDef def = SubActionDraft.ToDef(program, id);
 
-        var dlg = ActionEditorWindow.ForSubAction("编辑子动作草稿 · " + DisplayName(snapshot.Meta, program), def);
-        dlg.ResourceRoot = DraftStore.FilesDir(snapshot.Meta.Id);
-        if (dlg.ShowDialog() != true || dlg.SubResult == null) return;
-
-        try
-        {
-            ActionProgram updated = SubActionDraft.ToProgram(dlg.SubResult, id);
-            DraftStore.WriteProgram(snapshot.Meta.Id, updated);
-            DraftStore.Save(snapshot.Meta.Id, null, "在编辑器中修改");
-        }
-        catch (Exception ex)
-        {
-            ConfirmDialog.Info(null, "保存子动作草稿失败", ex.Message);
-        }
+        ActionEditor.OpenSubAction(null,
+            "编辑子动作草稿 · " + DisplayName(snapshot.Meta, program), def, result =>
+            {
+                try
+                {
+                    ActionProgram updated = SubActionDraft.ToProgram(result, id);
+                    DraftStore.WriteProgram(snapshot.Meta.Id, updated);
+                    DraftStore.Save(snapshot.Meta.Id, null, "在编辑器中修改");
+                }
+                catch (Exception ex)
+                {
+                    ConfirmDialog.Info(null, "保存子动作草稿失败", ex.Message);
+                }
+            }, DraftStore.FilesDir(snapshot.Meta.Id));
     }
 
     /// <summary>试运行草稿（走 <see cref="AiRuns"/>，与 MCP 的试运行同一条路）。</summary>

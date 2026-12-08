@@ -585,7 +585,8 @@ public partial class ActionPoolPicker : Window
 
     private void New_Click(object sender, RoutedEventArgs e)
     {
-        var dto = ActionEditor.Show(this, "新建组合动作", null);
+        // 选择器自己就是模态窗口：这里只能用模态编辑器（非模态会跟着一起被禁用）。
+        var dto = ActionEditor.ShowModal(this, "新建组合动作", null);
         if (dto == null) return;
 
         if (!ActionWrites.Add(dto, out string? error))

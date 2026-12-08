@@ -63,20 +63,11 @@ public sealed class WebAppUnit : IStepUnit
                 Labels: new Dictionary<string, string>
                 {
                     ["password"] = "访问密码",
-                    ["none"] = "无密码（只建议本机）",
+                    ["none"] = "无密码（谁都能打开）",
                     ["users"] = "多用户（用户名 + 密码）",
                 },
                 Description: "密码首次 serve 自动生成，在设置页的 Web 应用管理器里查看 / 重置。"),
 
-            new InputSpec("access", "对外范围", ValueKind.text, InputEditor.enumList,
-                Default: Value.FromText("local"),
-                Options: new[] { "local", "lan" },
-                Labels: new Dictionary<string, string>
-                {
-                    ["local"] = "仅本机",
-                    ["lan"] = "局域网（手机 / 别的电脑）",
-                },
-                Description: "lan 要求全局打开「允许局域网」；无密码时还要在管理器里显式允许匿名局域网。"),
             new InputSpec("mode", "模式", ValueKind.text, InputEditor.enumList,
                 Default: Value.FromText("serve"),
                 Options: new[] { "serve", "close" },
@@ -139,7 +130,7 @@ public sealed class WebAppUnit : IStepUnit
 
         if (!settings.Enabled)
             throw ActionErrors.Precondition(
-                "Web 应用总开关没开：到「设置 → AI 接入 → Web 应用」打开后再运行这一步");
+                "Web 应用总开关没开：到「设置 → 连接 → AI 助手 → Web 应用」打开后再运行这一步");
 
         WebAppDefinition definition = WebAppDefinition.Parse(args.TryGet("ui")?.AsText());
 
@@ -150,15 +141,9 @@ public sealed class WebAppUnit : IStepUnit
         long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         WebAppAccess access = settings.FindOrCreateApp(key, now);
 
-        bool lan = string.Equals((args.TryGet("access")?.AsText() ?? "").Trim(), "lan",
-            StringComparison.OrdinalIgnoreCase);
-
         bool dirty = access.Prepare(now);
-        if (access.AllowLan != lan)
-        {
-            access.AllowLan = lan;
-            dirty = true;
-        }
+        if (access.TakeGeneratedPassword() is { Length: > 0 } generated)
+            WebGeneratedPassword.Remember(key, generated);
         if (access.Auth != auth)
         {
             access.Auth = auth;
@@ -167,7 +152,7 @@ public sealed class WebAppUnit : IStepUnit
 
         if (dirty) settings.Save();
 
-        string? notReady = access.CheckReady(settings.AllowLan);
+        string? notReady = access.CheckReady();
         if (notReady != null) throw ActionErrors.Precondition(notReady);
 
         Dictionary<string, Value> initial = UiDataMap.Build(ctx, args.TryGet("data"));

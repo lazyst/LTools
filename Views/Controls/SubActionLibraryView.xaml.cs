@@ -229,47 +229,31 @@ public partial class SubActionLibraryView : UserControl
 
     private void Edit(SubActionDef? def, string? copyFilesFrom = null)
     {
-        // 同一个子动作只开一个编辑器（同 Id 两份快照会互相覆盖）
-        string? key = string.IsNullOrWhiteSpace(def?.Id) ? null : "subaction:" + def!.Id;
-        if (SingleEditor.Reveal(key)) return;
+        string title = def == null || string.IsNullOrWhiteSpace(def.Id) ? "新建子动作" : "编辑子动作";
+        string? resourceRoot = string.IsNullOrWhiteSpace(copyFilesFrom)
+            ? null
+            : SubActionStore.ResourceRootFor(copyFilesFrom);
 
-        var dlg = ActionEditorWindow.ForSubAction(
-            def == null || string.IsNullOrWhiteSpace(def.Id) ? "新建子动作" : "编辑子动作", def);
-        dlg.Owner = Window.GetWindow(this);
-        if (!string.IsNullOrWhiteSpace(copyFilesFrom))
-            dlg.ResourceRoot = SubActionStore.ResourceRootFor(copyFilesFrom);
-
-        SingleEditor.Track(key, dlg);
-        bool accepted;
-        try
+        // 非模态：子动作库页照样能操作；保存后（回调里）再落盘 + 刷新。
+        ActionEditor.OpenSubAction(Window.GetWindow(this), title, def, result =>
         {
-            accepted = dlg.ShowDialog() == true && dlg.SubResult != null;
-        }
-        finally
-        {
-            SingleEditor.Release(key, dlg);
-        }
+            try
+            {
+                SubActionStore.Save(result,
+                    createNew: def == null || string.IsNullOrWhiteSpace(def.Id),
+                    sourceFilesDir: resourceRoot);
+            }
+            catch (ActionException ex)
+            {
+                ConfirmDialog.Info(Window.GetWindow(this), "子动作库", ex.Message);
+                return;
+            }
 
-        if (!accepted || dlg.SubResult == null) return;
+            Reload();
 
-        try
-        {
-            SubActionStore.Save(dlg.SubResult,
-                createNew: def == null || string.IsNullOrWhiteSpace(def.Id),
-                sourceFilesDir: string.IsNullOrWhiteSpace(copyFilesFrom)
-                    ? null
-                    : SubActionStore.ResourceRootFor(copyFilesFrom));
-        }
-        catch (ActionException ex)
-        {
-            ConfirmDialog.Info(Window.GetWindow(this), "子动作库", ex.Message);
-            return;
-        }
-
-        Reload();
-
-        var saved = _rows.FirstOrDefault(r => r.Id == dlg.SubResult.Id);
-        if (saved != null) List.SelectedItem = saved;
+            var saved = _rows.FirstOrDefault(r => r.Id == result.Id);
+            if (saved != null) List.SelectedItem = saved;
+        }, resourceRoot);
     }
 
     // ============ 右键菜单 ============

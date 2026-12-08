@@ -367,7 +367,7 @@ public sealed class AiTools
         AiToolHandlers.Call("ltools_apps_search", null, () => AiToolHandlers.AppsSearch(query, limit));
 
     [McpServerTool(Name = "ltools_staging_run"), Description(
-        "后台**真实试运行**草稿：会真的动键鼠、执行草稿里的命令 / 脚本，需要用户在 设置 → AI 接入 打开「允许 AI 真跑」；" +
+        "后台**真实试运行**草稿：会真的动键鼠、执行草稿里的命令 / 脚本，需要用户在 设置 → 连接 → AI 助手 打开「允许 AI 真跑」；" +
         "没打开直接返回 real_run_disabled。目标环境先备份（或只拷副本操作），并让用户知道键鼠会被接管。" +
         "source=workingCopy（默认，当前内容）/ saved（最近一次 staging_save 的冻结版本）；" +
         "requestId 是幂等键：同一 requestId 重复调用返回同一个 runId，不重复执行。" +

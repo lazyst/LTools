@@ -1,4 +1,6 @@
+using System;
 using System.Windows;
+using LTools.Core.Actions;
 using LTools.Core.Storage;
 using LTools.Features;
 
@@ -6,28 +8,87 @@ namespace LTools.Views;
 
 /// <summary>
 /// 动作编辑统一入口（W4 起指向 <see cref="ActionEditorWindow"/>）。
-/// 所有调用点（设置页 / 超级面板 / 动作池选择器）只走 <see cref="Show"/>，不自行判断类型。
+/// 所有调用点只走这里，不自行判断类型。
 /// </summary>
-/// <remarks>旧编辑器（按动作类型分支的 <c>ActionEditorDialog</c> / <c>CompositeActionDialog</c>）已在 W5 删除。</remarks>
+/// <remarks>
+/// <para>
+/// **默认非模态**（<see cref="Open"/> / <see cref="OpenSubAction"/>）：编辑器开着时，设置页、面板、
+/// 其它窗口照样能操作——以前用 <c>ShowDialog</c>，WPF 会把同一 UI 线程上的窗口全禁用。
+/// 保存后由回调接管「写库 + 刷新列表」，调用点别再写「Show 完返回结果再保存」。
+/// </para>
+/// <para>
+/// <see cref="ShowModal"/> 只给「调用方自己也是模态窗口」的入口（如动作池选择器）：在模态里再开
+/// 一个非模态窗口没有意义。确认框 / 选择器这类本来就要先回答再继续的，也仍保持模态。
+/// </para>
+/// <para>
+/// **编辑器不置顶**（2026-11-15 按用户要求取消）：写动作常常要切到别的程序里对照 / 取坐标，
+/// 置顶的编辑器正好挡在那上面。它 <c>ShowInTaskbar</c>，被盖住也能从任务栏点回来；
+/// <c>Owner</c> 仍然传，所以它至少压在宿主之上、并随宿主最小化。
+/// **同一个动作只开一个编辑器**（<see cref="SingleEditor"/>）：第二个入口把已有的拉到前面，
+/// 否则两边各拿一份快照、后保存的会把对方刚改的步骤盖掉。
+/// **新建动作先分配 Id**：编辑期框选 / 粘贴的图要落在 <c>actions/&lt;id&gt;/files</c>，
+/// 而保存（<c>ActionWrites.Add</c>）只在 Id 为空时才补一个。取消编辑留下的空壳目录由
+/// 关闭时清理 + 启动时的 <c>ActionStore.SweepEmptyActionDirs</c> 收进 trash。
+/// </remarks>
 internal static class ActionEditor
 {
     /// <summary>
-    /// 弹出模态编辑器；取消 / 已经有同一个动作的编辑器时返回 null。existing=null 表示新建（空动作 + 工具箱）。
-    /// <paramref name="owner"/> 可以为 null（超级面板「先关面板再开编辑器」走这条）。
-    /// <paramref name="resourceRoot"/> 是草稿的资源根（<c>staging/&lt;id&gt;/files</c>）：编辑草稿时传它，
-    /// 编辑器里的测试与校验才认 <c>files/x.png</c>；正式动作不传，由本方法自动取它自己的 <c>actions/&lt;id&gt;/files</c>。
+    /// 非模态打开动作编辑器；点「确定」并且保存成功后回调。<paramref name="existing"/> = null 表示新建
+    /// （空动作 + 工具箱）。<paramref name="onSaved"/> 在窗口关闭后按 UI 线程回调，取消不会调。
     /// </summary>
-    /// <remarks>
-    /// **编辑器不置顶**（2026-11-15 按用户要求取消）：写动作常常要切到别的程序里对照 / 取坐标，
-    /// 置顶的编辑器正好挡在那上面。它 <c>ShowInTaskbar</c>，被盖住也能从任务栏点回来；
-    /// <c>Owner</c> 仍然传，所以它至少压在宿主之上、并随宿主最小化。
-    /// **同一个动作只开一个编辑器**（<see cref="SingleEditor"/>）：第二个入口把已有的拉到前面，
-    /// 否则两边各拿一份快照、后保存的会把对方刚改的步骤盖掉。
-    /// **新建动作先分配 Id**：编辑期框选 / 粘贴的图要落在 <c>actions/&lt;id&gt;/files</c>，
-    /// 而保存（<c>ActionWrites.Add</c>）只在 Id 为空时才补一个。取消编辑留下的空壳目录由
-    /// 关闭时清理 + 启动时的 <c>ActionStore.SweepEmptyActionDirs</c> 收进 trash。
-    /// </remarks>
-    public static ActionDto? Show(Window? owner, string title, ActionDto? existing, string? resourceRoot = null)
+    /// <param name="resourceRoot">草稿的资源根（<c>staging/&lt;id&gt;/files</c>）：编辑草稿时传它，
+    /// 编辑器里的测试与校验才认 <c>files/x.png</c>；正式动作不传，自动取它自己的
+    /// <c>actions/&lt;id&gt;/files</c>。</param>
+    public static void Open(Window? owner, string title, ActionDto? existing, Action<ActionDto> onSaved,
+        string? resourceRoot = null)
+    {
+        existing ??= new ActionDto { Id = ActionRegistry.NextId(), Icon = IconCatalog.Default };
+
+        string? key = KeyOf(existing, resourceRoot);
+        if (SingleEditor.Reveal(key)) return;
+
+        var dlg = new ActionEditorWindow(title, existing)
+        {
+            Owner = owner,
+            Topmost = false,
+            ResourceRoot = resourceRoot ?? ActionStore.EditorResourceRootFor(existing.Id),
+        };
+
+        Track(key, dlg, () =>
+        {
+            if (dlg.Result is { } saved) onSaved(saved);
+        });
+    }
+
+    /// <summary>
+    /// 非模态编辑全局子动作；「确定」且保存后回调。<paramref name="existing"/> = null 表示新建。
+    /// </summary>
+    /// <param name="resourceRoot">覆盖素材根（草稿 / 复制来源）；不传就用这个子动作自己的 <c>files/</c>。</param>
+    public static void OpenSubAction(Window? owner, string title, SubActionDef? existing,
+        Action<SubActionDef> onSaved, string? resourceRoot = null)
+    {
+        string? key = string.IsNullOrWhiteSpace((existing?.Id ?? "").Trim())
+            ? null
+            : "subaction:" + existing!.Id.Trim();
+        if (SingleEditor.Reveal(key)) return;
+
+        var dlg = ActionEditorWindow.ForSubAction(title, existing);
+        dlg.Owner = owner;
+        dlg.Topmost = false;
+        if (!string.IsNullOrWhiteSpace(resourceRoot)) dlg.ResourceRoot = resourceRoot;
+
+        Track(key, dlg, () =>
+        {
+            if (dlg.SubResult is { } saved) onSaved(saved);
+        });
+    }
+
+    /// <summary>
+    /// 模态打开并返回结果：**只在调用方自己就是模态窗口时用**（在模态对话框里再开非模态没有意义）。
+    /// 取消 / 已经有同一个动作的编辑器时返回 null。
+    /// </summary>
+    public static ActionDto? ShowModal(Window? owner, string title, ActionDto? existing,
+        string? resourceRoot = null)
     {
         existing ??= new ActionDto { Id = ActionRegistry.NextId(), Icon = IconCatalog.Default };
 
@@ -38,7 +99,6 @@ internal static class ActionEditor
         {
             Owner = owner,
             Topmost = false,
-            // 正式动作的模板图在动作目录里（actions/<id>/files）；草稿由调用方显式给根。
             ResourceRoot = resourceRoot ?? ActionStore.EditorResourceRootFor(existing.Id),
         };
 
@@ -56,6 +116,19 @@ internal static class ActionEditor
         }
 
         return dlg.Result;
+    }
+
+    /// <summary>登记 + 显示 + 关窗时注销并回调（非模态路径共用）。</summary>
+    private static void Track(string? key, Window window, Action onClosed)
+    {
+        SingleEditor.Track(key, window);
+        WindowFront.Attach(window);
+        window.Closed += (_, _) =>
+        {
+            SingleEditor.Release(key, window);
+            onClosed();
+        };
+        window.Show();
     }
 
     /// <summary>

@@ -25,22 +25,22 @@ namespace LTools.Features.Panel;
 /// </remarks>
 internal static class PanelActionOps
 {
-    /// <summary>新建动作并加入分组；返回新动作（取消返回 null）。</summary>
-    public static ActionDto? AddNew(Window? owner, PanelGroupDto group)
+    /// <summary>新建动作并加入分组（编辑器非模态，保存后回调 <paramref name="onAdded"/>）。</summary>
+    public static void AddNew(Window? owner, PanelGroupDto group, Action<ActionDto>? onAdded = null)
     {
-        var dto = ActionEditor.Show(owner, "新建组合动作", null);
-        if (dto == null) return null;
-
-        if (!ActionWrites.Add(dto, out string? error))
+        ActionEditor.Open(owner, "新建组合动作", null, dto =>
         {
-            ConfirmDialog.Info(owner, "新建组合动作", error);
-            return null;
-        }
+            if (!ActionWrites.Add(dto, out string? error))
+            {
+                ConfirmDialog.Info(owner, "新建组合动作", error);
+                return;
+            }
 
-        group.Actions.Add(dto.Id);
-        PanelLibrary.Save();
-        ConfigStore.NotifyChanged();   // 结构变了：设置里的「引用位置 / 面板管理」跟着刷
-        return dto;
+            group.Actions.Add(dto.Id);
+            PanelLibrary.Save();
+            ConfigStore.NotifyChanged();   // 结构变了：设置里的「引用位置 / 面板管理」跟着刷
+            onAdded?.Invoke(dto);
+        });
     }
 
     /// <summary>新建一个简单动作并加入分组；取消返回 null。</summary>
@@ -162,30 +162,36 @@ internal static class PanelActionOps
         else group.Actions.Insert(index, reference);
     }
 
-    /// <summary>编辑分组里的动作；返回是否发生了修改。简单动作开极简表单，组合动作开编辑器。</summary>
-    public static bool Edit(Window? owner, string id)
+    /// <summary>
+    /// 编辑分组里的动作（编辑器非模态，保存后回调）；简单动作仍走它自己的极简表单。
+    /// </summary>
+    public static void Edit(Window? owner, string id, Action? onSaved = null)
     {
         var cur = ActionRegistry.FindById(id);
-        if (cur == null) return false;
+        if (cur == null) return;
 
-        if (SimpleActions.KindOf(cur) is { } kind) return EditSimple(owner, cur, kind);
-
-        var dto = ActionEditor.Show(owner, "编辑动作", cur);
-        if (dto == null) return false;
-        dto.Id = cur.Id;
-
-        if (!ActionWrites.Update(dto, out string? error))
+        if (SimpleActions.KindOf(cur) is { } kind)
         {
-            ConfirmDialog.Info(owner, "保存动作", error);
-            return false;
+            EditSimple(owner, cur, kind, onSaved);
+            return;
         }
-        return true;
+
+        ActionEditor.Open(owner, "编辑动作", cur, dto =>
+        {
+            dto.Id = cur.Id;
+            if (!ActionWrites.Update(dto, out string? error))
+            {
+                ConfirmDialog.Info(owner, "保存动作", error);
+                return;
+            }
+            onSaved?.Invoke();
+        });
     }
 
-    private static bool EditSimple(Window? owner, ActionDto cur, SimpleActions.Kind kind)
+    private static void EditSimple(Window? owner, ActionDto cur, SimpleActions.Kind kind, Action? onSaved)
     {
         var edit = SimpleActionDialog.Show(owner, kind, cur);
-        if (edit == null) return false;
+        if (edit == null) return;
 
         var dto = cur.Clone();
         dto.Name = edit.Name;
@@ -197,43 +203,47 @@ internal static class PanelActionOps
         dto.Program.Icon = dto.Icon;
 
         // 「转换为组合动作」：先按表单改好，再交给编辑器；用户在编辑器里取消就什么都不写。
-        if (edit.Convert) return OpenComposite(owner, dto);
+        if (edit.Convert)
+        {
+            OpenComposite(owner, dto, onSaved);
+            return;
+        }
 
         if (!ActionWrites.Update(dto, out string? error))
         {
             ConfirmDialog.Info(owner, "保存简单动作", error ?? "动作没能保存");
-            return false;
+            return;
         }
-        return true;
+        onSaved?.Invoke();
     }
 
-    /// <summary>把简单动作转换为组合动作（清掉预设标记）并打开编辑器；取消返回 false。</summary>
-    public static bool ConvertToComposite(Window? owner, string id)
+    /// <summary>把简单动作转换为组合动作（清掉预设标记）并在编辑器里打开；保存后回调。</summary>
+    public static void ConvertToComposite(Window? owner, string id, Action? onSaved = null)
     {
         var cur = ActionRegistry.FindById(id);
-        if (cur == null || SimpleActions.KindOf(cur) == null) return false;
+        if (cur == null || SimpleActions.KindOf(cur) == null) return;
 
         if (!ConfirmDialog.Confirm(owner, "转换为组合动作",
                 "转换后只能用组合动作编辑器修改，不能再回到简单动作。\n动作本身、以及它在面板 / 快捷键 / 悬浮里的引用都不变。",
                 okText: "转换并编辑"))
-            return false;
+            return;
 
-        return OpenComposite(owner, cur.Clone());
+        OpenComposite(owner, cur.Clone(), onSaved);
     }
 
-    private static bool OpenComposite(Window? owner, ActionDto dto)
+    private static void OpenComposite(Window? owner, ActionDto dto, Action? onSaved)
     {
-        var edited = ActionEditor.Show(owner, "编辑动作", dto);
-        if (edited == null) return false;
-
-        edited.Id = dto.Id;
-        edited.SimpleKind = null;
-        if (!ActionWrites.Update(edited, out string? error))
+        ActionEditor.Open(owner, "编辑动作", dto, edited =>
         {
-            ConfirmDialog.Info(owner, "保存动作", error ?? "动作没能保存");
-            return false;
-        }
-        return true;
+            edited.Id = dto.Id;
+            edited.SimpleKind = null;
+            if (!ActionWrites.Update(edited, out string? error))
+            {
+                ConfirmDialog.Info(owner, "保存动作", error ?? "动作没能保存");
+                return;
+            }
+            onSaved?.Invoke();
+        });
     }
 
     /// <summary>删除动作（确认框列出面板引用位置）；返回是否删除。</summary>
@@ -453,50 +463,50 @@ internal static class PanelActionOps
     }
 
     /// <summary>
-    /// 子动作 → 新动作：先转成动作草稿，再在动作编辑器里让用户确认名称 / 图标后保存。
+    /// 子动作 → 新动作：先转成动作草稿，再在动作编辑器里让用户确认名称 / 图标后保存（非模态，保存后回调）。
     /// 变量方向一律归「本地」（子动作的输入 / 输出是它独有的概念，见 <see cref="SubActionTransfer"/>）。
     /// </summary>
-    public static bool ToAction(Window? owner, SubActionDef def)
+    public static void ToAction(Window? owner, SubActionDef def, Action<ActionDto>? onSaved = null)
     {
         var dto = SubActionTransfer.ToAction(def);
         dto.Id = ActionRegistry.NextId();
 
         // 编辑期图片按子动作自己的 files/ 解析（保存后整体复制进新动作），
         // 否则 files/x.png 在这段时间里既不在新动作目录、也不在共享目录，缩略图会报丢失。
-        var saved = ActionEditor.Show(owner, "子动作另存为动作", dto, SubActionStore.ResourceRootFor(def.Id));
-        if (saved == null) return false;
-
-        if (!ActionWrites.Add(saved, out string? addError))
+        ActionEditor.Open(owner, "子动作另存为动作", dto, saved =>
         {
-            ConfirmDialog.Info(owner, "另存为动作", addError);
-            return false;
-        }
-
-        string? sourceFiles = SubActionStore.ResourceRootFor(def.Id);
-        if (!string.IsNullOrWhiteSpace(sourceFiles) && Directory.Exists(sourceFiles))
-        {
-            try
+            if (!ActionWrites.Add(saved, out string? addError))
             {
-                ActionStore.CopyFilesFrom(ConfigStore.ConfigPath, saved.Id, sourceFiles);
+                ConfirmDialog.Info(owner, "另存为动作", addError);
+                return;
             }
-            catch (Exception ex)
-            {
-                ConfirmDialog.Info(owner, "另存为动作",
-                    "动作已经保存，但子动作素材复制失败：\n" + ex.Message);
-            }
-        }
 
-        return true;
+            string? sourceFiles = SubActionStore.ResourceRootFor(def.Id);
+            if (!string.IsNullOrWhiteSpace(sourceFiles) && Directory.Exists(sourceFiles))
+            {
+                try
+                {
+                    ActionStore.CopyFilesFrom(ConfigStore.ConfigPath, saved.Id, sourceFiles);
+                }
+                catch (Exception ex)
+                {
+                    ConfirmDialog.Info(owner, "另存为动作",
+                        "动作已经保存，但子动作素材复制失败：\n" + ex.Message);
+                }
+            }
+
+            onSaved?.Invoke(saved);
+        }, SubActionStore.ResourceRootFor(def.Id));
     }
 
     /// <summary>
     /// 动作 → 新子动作：先转成子动作定义（变量归「本地」），再在子动作编辑器里让用户标输入 / 输出。
-    /// 动作本体不动，两边之后各走各的。
+    /// 动作本体不动，两边之后各走各的。编辑器非模态，保存后回调。
     /// </summary>
-    public static bool ToSubAction(Window? owner, string id)
+    public static void ToSubAction(Window? owner, string id, Action? onSaved = null)
     {
         var action = ActionRegistry.FindById(id);
-        if (action == null) return false;
+        if (action == null) return;
 
         // 全局子动作没有 subActions[]：硬转会把动作内子动作丢掉，先在入口拦住。
         if (action.Program?.SubActions.Count > 0)
@@ -504,28 +514,26 @@ internal static class PanelActionOps
             ConfirmDialog.Info(owner, "另存为子动作",
                 "这个动作里有动作内子动作，全局子动作不支持再嵌套。" +
                 "请先把它们提升为全局子动作（或删除），再另存为全局子动作。");
-            return false;
+            return;
         }
 
         var def = SubActionTransfer.FromAction(action, SubActionStore.NewId());
-        var dlg = ActionEditorWindow.ForSubAction("动作另存为子动作", def);
-        dlg.Owner = owner;
         // 编辑期间先用来源动作的素材做预览 / 校验；确定后整体复制进新子动作。
-        dlg.ResourceRoot = ActionStore.ResourceRootFor(action.Id);
-        if (dlg.ShowDialog() != true || dlg.SubResult == null) return false;
-
-        try
+        ActionEditor.OpenSubAction(owner, "动作另存为子动作", def, saved =>
         {
-            SubActionStore.Save(dlg.SubResult, createNew: true, ActionStore.ResourceRootFor(action.Id));
-        }
-        catch (ActionException ex)
-        {
-            ConfirmDialog.Info(owner, "另存为子动作", ex.Message);
-            return false;
-        }
+            try
+            {
+                SubActionStore.Save(saved, createNew: true, ActionStore.ResourceRootFor(action.Id));
+            }
+            catch (ActionException ex)
+            {
+                ConfirmDialog.Info(owner, "另存为子动作", ex.Message);
+                return;
+            }
 
-        ConfigStore.NotifyChanged();   // 子动作库已建页时跟着刷新
-        return true;
+            ConfigStore.NotifyChanged();   // 子动作库已建页时跟着刷新
+            onSaved?.Invoke();
+        }, ActionStore.ResourceRootFor(action.Id));
     }
 
     /// <summary>文件名里去掉 Windows 不允许的字符（动作名可能带 <c>/</c>、冒号等）。</summary>

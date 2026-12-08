@@ -6,7 +6,9 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using LTools.Core.Actions;
+using LTools.Core.Link;
 using LTools.Core.Web;
+using LTools.Features;
 using LTools.Features.Units.Ui;
 using LTools.Features.Web;
 
@@ -230,6 +232,58 @@ internal static class Program
         Check("全部关闭后服务停止", !WebAppHost.IsRunning, $"running={WebAppHost.IsRunning}");
 
         await HttpsSmoke(FreePort());
+
+        await CredentialLiveSmoke(FreePort());
+
+        await LanRebindSmoke(FreePort());
+    }
+
+    /// <summary>
+    /// 「允许局域网」是即时生效的：同端口只换绑定，必须先停再起。
+    /// 这里确认换完服务和应用都还在、请求还能通（起不来时旧绑定要回滚，不能两个都没了）。
+    /// </summary>
+    private static async Task LanRebindSmoke(int port)
+    {
+        WebSettings settings = WebSettings.Load();
+        settings.Enabled = true;
+        settings.Port = port;
+        settings.AllowLan = false;
+        WebAppHost.ApplySettings(settings);
+
+        StepContext ctx = BuildContext();
+        WebAppAccess access = NewAccess();
+        Register(settings, "lan", "局域网应用", PageHtml, access, shared: false, ctx);
+
+        using (HttpClient before = Client(port))
+            Check("换绑定前能访问", (await Get(before, "/app/lan/runtime.js")).Status == HttpStatusCode.OK, "runtime.js");
+
+        settings.AllowLan = true;
+        WebAppHost.ApplySettings(settings);
+        Check("打开局域网后服务还在", WebAppHost.IsRunning && WebAppHost.RunningPort == port,
+            $"running={WebAppHost.IsRunning} port={WebAppHost.RunningPort}");
+        Check("打开局域网后应用还在", WebAppHost.Find("lan") != null, "应用被带停了");
+        using (HttpClient after = Client(port))
+            Check("打开局域网后还能访问", (await Get(after, "/app/lan/runtime.js")).Status == HttpStatusCode.OK, "runtime.js");
+
+        // 只有全局开关：应用本身没有「对外许可」，开了就给出局域网地址、直接能连（登录方式照旧）。
+        WebAppInstance? lanApp = WebAppHost.Find("lan");
+        Check("开局域网后给出局域网地址", lanApp is { LanUrls.Count: > 0 },
+            $"lanUrls={lanApp?.LanUrls.Count ?? 0}");
+        if (lanApp is { LanUrls.Count: > 0 })
+        {
+            using HttpClient viaLan = Client(port, baseUrl: lanApp.LanUrls[0]);
+            Check("用局域网地址直接能打开", (await Get(viaLan, "runtime.js")).Status == HttpStatusCode.OK,
+                lanApp.LanUrls[0]);
+        }
+
+        settings.AllowLan = false;
+        WebAppHost.ApplySettings(settings);
+        Check("关回仅本机后服务还在", WebAppHost.IsRunning && WebAppHost.RunningPort == port,
+            $"running={WebAppHost.IsRunning} port={WebAppHost.RunningPort}");
+        using (HttpClient back = Client(port))
+            Check("关回仅本机后还能访问", (await Get(back, "/app/lan/runtime.js")).Status == HttpStatusCode.OK, "runtime.js");
+
+        WebAppHost.Close("lan", "冒烟结束");
     }
 
     private const string ApiHtml = """
@@ -303,6 +357,68 @@ internal static class Program
         WebAppHost.Close("users", "冒烟结束");
     }
 
+    /// <summary>
+    /// 管理器改完密码要立刻生效：改的是盘上那份，运行中的实例握着 serve 时那份。
+    /// 回归「填写了密码也不对」——只写盘没同步给实例。
+    /// </summary>
+    private static async Task CredentialLiveSmoke(int port)
+    {
+        WebSettings disk = WebSettings.Load();
+        disk.Enabled = true;
+        disk.Port = port;
+        disk.Apps.Remove("live");
+
+        var access = new WebAppAccess { Auth = WebAuthMode.Password };
+        access.Prepare(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        string initial = access.TakeGeneratedPassword() ?? "";
+        disk.Apps["live"] = access;
+        disk.Save();
+
+        WebState configured = WebLinkHost.Status();
+        Check("没在跑的应用也列出来", configured.Apps.Any(app => app.Key == "live" && !app.Running),
+            string.Join(",", configured.Apps.Select(app => $"{app.Key}:{app.Running}")));
+
+        // key 默认就是动作 Id：没运行的时候也要显示动作名，别只甩一串 id。
+        LTools.Features.ActionLibrary.Add(new ActionDto { Id = "live", Name = "运行中改密码" });
+        Check("没跑的应用显示动作名",
+            WebLinkHost.Status().Apps.Any(app => app.Key == "live" && app.Name == "运行中改密码"),
+            string.Join(",", WebLinkHost.Status().Apps.Select(app => $"{app.Key}={app.Name}")));
+
+        StepContext ctx = BuildContext();
+        WebAppInstance app = Register(disk, "live", "运行中改密码", PageHtml, access, shared: false, ctx);
+
+        WebState running = WebLinkHost.Status();
+        Check("跑起来后标成运行中", running.Apps.Any(item => item.Key == "live" && item.Running),
+            string.Join(",", running.Apps.Select(item => $"{item.Key}:{item.Running}")));
+
+        try
+        {
+            LinkMessage reply = WebLinkHost.Handle(LinkMessage.Request(50, WebMethods.SetPassword,
+                new WebSetPasswordRequest("live", "123456")));
+            Check("管理器改密码：链路成功", reply.Ok, reply.Error);
+            Check("实例与登记的是同一个", ReferenceEquals(WebAppHost.Find("live"), app),
+                WebAppHost.Find("live")?.Key ?? "null");
+            Check("实例内存里的密码也换了", app.Access.VerifyPassword("123456"),
+                $"old={app.Access.VerifyPassword(initial)}");
+
+            using HttpClient http = Client(port);
+            Reply oldLogin = await PostForm(http, "/app/live/login", initial);
+            Check("旧密码登不进", oldLogin.Status == HttpStatusCode.Unauthorized,
+                $"status={(int)oldLogin.Status}");
+
+            Reply newLogin = await PostForm(http, "/app/live/login", "123456");
+            Check("新密码立刻能登录",
+                newLogin.Status is HttpStatusCode.Redirect or HttpStatusCode.Found,
+                $"status={(int)newLogin.Status}");
+        }
+        finally
+        {
+            WebAppHost.Close("live", "冒烟结束");
+            WebSettings clean = WebSettings.Load();
+            clean.Apps.Remove("live");
+            clean.Save();
+        }
+    }
     /// <summary>HTTPS：自签名证书、真 TLS 握手能拿到页面，证书落在 api/ 下。</summary>
     private static async Task HttpsSmoke(int port)
     {
@@ -452,7 +568,7 @@ internal static class Program
 
     // ============ HTTP ============
 
-    private static HttpClient Client(int port, CookieContainer? jar = null) =>
+    private static HttpClient Client(int port, CookieContainer? jar = null, string? baseUrl = null) =>
         new(new HttpClientHandler
         {
             AllowAutoRedirect = false,
@@ -460,7 +576,7 @@ internal static class Program
             CookieContainer = jar ?? new CookieContainer(),
         })
         {
-            BaseAddress = new Uri($"http://127.0.0.1:{port}"),
+            BaseAddress = new Uri(baseUrl ?? $"http://127.0.0.1:{port}"),
         };
 
     private static async Task<string> Login(HttpClient http, string key, string? user = null, string? password = null)

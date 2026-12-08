@@ -7,7 +7,7 @@ namespace LTools.Core.Link;
 /// </summary>
 /// <remarks>
 /// <para>
-/// 设置 →「AI 接入」页开在宿主里（M3-5c-3c）：它只是这一页的**控制面板**，不再是配置的属主。
+/// 设置 →「连接 → AI 助手」页开在宿主里（M3-5c-3c）：它只是这一页的**控制面板**，不再是配置的属主。
 /// <c>ai/mcp.json</c> 与 <c>ai/knowledge/</c> 只有一个写者（执行器，它要跑服务、要按动作单元
 /// 生成知识包），宿主连读都不读——状态与令牌随 <see cref="McpState"/> 回来。
 /// </para>

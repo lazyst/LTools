@@ -51,13 +51,13 @@ public partial class AiView : UserControl
     private bool _applyingWeb;
     private bool _suppressWebEvents;
     private bool _polling;
-    private string _page = "connect";
+    private string _page = "mcp";
 
     public AiView()
     {
         InitializeComponent();
 
-        ShowPage("connect");
+        ShowPage("mcp");
 
         Loaded += (_, _) =>
         {
@@ -85,30 +85,34 @@ public partial class AiView : UserControl
         _timer.Tick += (_, _) => AutoRefresh();
     }
 
-    /// <summary>当前子页（connect / audit）。</summary>
+    /// <summary>当前子页（mcp / api / web / audit）。</summary>
     public string CurrentPage => _page;
 
     /// <summary>
-    /// 设置左栏「AI 接入」的二级导航切页：子页同层，只切可见性。
-    /// 供 <c>ConfigHelperWindow.ApplyNavPage</c> 调用；旧的 prompt / knowledge / stash 都已并入 connect。
+    /// 设置左栏「连接」的二级导航切页：子页同层，只切可见性。
+    /// 供 <c>ConfigHelperWindow.ApplyNavPage</c> 调用。
     /// </summary>
     public void ShowPage(string page)
     {
-        _page = page == "audit" ? "audit" : "connect";
+        _page = page is "api" or "web" or "audit" ? page : "mcp";
 
-        Page_Connect.Visibility = _page == "connect" ? Visibility.Visible : Visibility.Collapsed;
+        Page_Mcp.Visibility = _page == "mcp" ? Visibility.Visible : Visibility.Collapsed;
+        Page_Api.Visibility = _page == "api" ? Visibility.Visible : Visibility.Collapsed;
+        Page_Web.Visibility = _page == "web" ? Visibility.Visible : Visibility.Collapsed;
         Page_Audit.Visibility = _page == "audit" ? Visibility.Visible : Visibility.Collapsed;
 
         // 只在看得见时刷新，免得每个子页都白干一次
-        if (_page == "connect") RefreshPrompt();
+        if (_page == "mcp") RefreshPrompt();
         if (_page == "audit") RefreshAudit();
     }
 
-    /// <summary>设置搜索用：两个子页各自的逻辑树根（与可见性无关）。</summary>
+    /// <summary>设置搜索用：四个子页各自的逻辑树根（与可见性无关）。</summary>
     internal IEnumerable<(string Tag, FrameworkElement Root)> SearchRoots()
     {
-        yield return ("ai-connect", Page_Connect);
-        yield return ("ai-audit", Page_Audit);
+        yield return ("link-mcp", Page_Mcp);
+        yield return ("link-api", Page_Api);
+        yield return ("link-web", Page_Web);
+        yield return ("link-audit", Page_Audit);
     }
 
     /// <summary>设置页导航到「AI」时调用：重读配置（异步，绝不阻塞 UI 线程）。</summary>
@@ -527,7 +531,7 @@ public partial class AiView : UserControl
             (McpState? state, string? error) = await McpControl.ApplyAsync(request);
             if (state == null)
             {
-                ToastService.Show("保存 AI 接入设置失败：" + (error ?? "不知道原因"), "AI 接入", 4000, ToastKind.error);
+                ToastService.Show("保存 AI 接入设置失败：" + (error ?? "不知道原因"), "连接", 4000, ToastKind.error);
                 return;
             }
 
@@ -548,7 +552,7 @@ public partial class AiView : UserControl
     {
         if (!int.TryParse(PortBox.Text.Trim(), out int port) || port is < 1024 or > 65535)
         {
-            ToastService.Show("端口要填 1024–65535 之间的数字", "AI 接入", 3000, ToastKind.error);
+            ToastService.Show("端口要填 1024–65535 之间的数字", "连接", 3000, ToastKind.error);
             PortBox.Text = _settings.Port.ToString();
             return;
         }
@@ -571,7 +575,7 @@ public partial class AiView : UserControl
         }
         catch (Exception ex)
         {
-            ToastService.Show("复制失败：" + ex.Message, "AI 接入", 3000, ToastKind.error);
+            ToastService.Show("复制失败：" + ex.Message, "连接", 3000, ToastKind.error);
         }
     }
 
@@ -582,7 +586,7 @@ public partial class AiView : UserControl
         (McpState? state, string? error) = await McpControl.ResetTokenAsync();
         if (state == null)
         {
-            ToastService.Show("重置失败：" + (error ?? "不知道原因"), "AI 接入", 3000, ToastKind.error);
+            ToastService.Show("重置失败：" + (error ?? "不知道原因"), "连接", 3000, ToastKind.error);
             return;
         }
 
@@ -590,7 +594,7 @@ public partial class AiView : UserControl
         TokenBox.Text = ShowTokenBox.IsChecked == true ? _settings.Token : _settings.MaskedToken;
         RefreshPrompt();
         RefreshStatus(state);
-        ToastService.Show("令牌已重置，记得更新 AI 客户端的配置", "AI 接入", 3500, ToastKind.success);
+        ToastService.Show("令牌已重置，记得更新 AI 客户端的配置", "连接", 3500, ToastKind.success);
     }
 
     private void CopyConfig_Click(object sender, RoutedEventArgs e)
@@ -603,7 +607,7 @@ public partial class AiView : UserControl
         }
         catch (Exception ex)
         {
-            ToastService.Show("复制失败：" + ex.Message, "AI 接入", 3000, ToastKind.error);
+            ToastService.Show("复制失败：" + ex.Message, "连接", 3000, ToastKind.error);
         }
     }
 
@@ -681,7 +685,7 @@ public partial class AiView : UserControl
         }
         catch (Exception ex)
         {
-            ToastService.Show("复制失败：" + ex.Message, "AI 接入", 3000, ToastKind.error);
+            ToastService.Show("复制失败：" + ex.Message, "连接", 3000, ToastKind.error);
         }
     }
 
@@ -769,7 +773,7 @@ public partial class AiView : UserControl
         }
         catch (Exception ex)
         {
-            ToastService.Show("打开失败：" + ex.Message, "AI 接入", 3000, ToastKind.error);
+            ToastService.Show("打开失败：" + ex.Message, "连接", 3000, ToastKind.error);
         }
     }
 }

@@ -16,8 +16,8 @@ internal static class WebLinkHost
     public static bool IsCommand(string method) => method is
         WebMethods.Status or WebMethods.Apply or WebMethods.Stop or WebMethods.StopAll
         or WebMethods.RevealToken or WebMethods.ResetToken or WebMethods.SetPassword
-        or WebMethods.Users or WebMethods.AddUser or WebMethods.UpdateUser
-        or WebMethods.DeleteUser or WebMethods.ResetUserPassword;
+        or WebMethods.Users or WebMethods.AddUser
+        or WebMethods.UpdateUser or WebMethods.DeleteUser or WebMethods.ResetUserPassword;
 
     public static Task<LinkMessage>? TryHandleAsync(LinkMessage request) =>
         IsCommand(request.Method) ? Task.FromResult(Handle(request)) : null;
@@ -60,6 +60,22 @@ internal static class WebLinkHost
             .Select(app => new WebAppSummary(app.Key, app.Name, app.Url, app.LanUrl, app.Sessions, app.Runs,
                 app.Shared, app.Auth, app.StartedAt, app.LastError))
             .ToList();
+
+        // 配置过但没在跑的（首次 serve 校验没过 / 已经停了）也要列出来：多用户模式的 serve 会
+        // 因为「没有 operator」失败，而加 operator 又只能在管理器里——不列就成了死锁。
+        int port = WebSettings.NormalizePort(settings.Port);
+        string scheme = settings.Tls == WebTlsMode.Auto ? "https" : "http";
+        foreach ((string key, WebAppAccess access) in settings.Apps.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            if (apps.Any(app => string.Equals(app.Key, key, StringComparison.OrdinalIgnoreCase))) continue;
+
+            // key 默认就是动作 Id：能查到就用动作名，查不到（自定义 key / 动作已删）才退回 key。
+            string name = LTools.Features.ActionLibrary.Find(key)?.Name is { Length: > 0 } actionName
+                ? actionName
+                : key;
+            apps.Add(new WebAppSummary(key, name, $"{scheme}://127.0.0.1:{port}/app/{key}/", null,
+                0, 0, false, WebAuthModes.Name(access.Auth), 0, null, Running: false));
+        }
 
         return new WebState(
             settings.Enabled,
@@ -125,7 +141,7 @@ internal static class WebLinkHost
         access.ResetToken();
         settings.Save();
 
-        WebAppHost.Find(req.Key)?.DropSessions();
+        SyncRunning(req.Key, access)?.DropSessions();
         return LinkMessage.Response(request, new WebRevealReply(req.Key, access.Token));
     }
 
@@ -139,11 +155,15 @@ internal static class WebLinkHost
         if (!settings.Apps.TryGetValue(req.Key, out WebAppAccess? access))
             return LinkMessage.Response(request, error: "没有这个应用");
 
+        if (PasswordError(req.Password) is { } tooShort)
+            return LinkMessage.Response(request, error: tooShort);
+
         string password = string.IsNullOrWhiteSpace(req.Password) ? WebPassword.New() : req.Password!.Trim();
         access.SetPassword(password);
+        WebGeneratedPassword.Clear(req.Key);   // 用户自己定了密码，之前那份自动生成的不再展示
         settings.Save();
 
-        WebAppHost.Find(req.Key)?.DropSessions();
+        SyncRunning(req.Key, access)?.DropSessions();
         return LinkMessage.Response(request, new WebPasswordReply(req.Key, password));
     }
 
@@ -167,6 +187,9 @@ internal static class WebLinkHost
         if (!settings.Apps.TryGetValue(req.Key, out WebAppAccess? access))
             return LinkMessage.Response(request, error: "没有这个应用");
 
+        if (PasswordError(req.Password) is { } tooShort)
+            return LinkMessage.Response(request, error: tooShort);
+
         string password = string.IsNullOrWhiteSpace(req.Password) ? WebPassword.New() : req.Password!.Trim();
         WebUser? user = access.AddUser(req.Name, WebAuthModes.ParseRole(req.Role), password,
             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
@@ -175,6 +198,7 @@ internal static class WebLinkHost
             return LinkMessage.Response(request, error: "用户名不合法或已存在");
 
         settings.Save();
+        SyncRunning(req.Key, access);
         return LinkMessage.Response(request, UsersReply(req.Key, access, password));
     }
 
@@ -193,6 +217,7 @@ internal static class WebLinkHost
 
         settings.Save();
 
+        SyncRunning(req.Key, access);
         if (req.Disabled == true) WebAppHost.Find(req.Key)?.DropUser(req.Name ?? "");
         return LinkMessage.Response(request, UsersReply(req.Key, access, null));
     }
@@ -210,7 +235,7 @@ internal static class WebLinkHost
         if (!access.RemoveUser(req.Name)) return LinkMessage.Response(request, error: "没有这个用户");
 
         settings.Save();
-        WebAppHost.Find(req.Key)?.DropUser(req.Name ?? "");
+        SyncRunning(req.Key, access)?.DropUser(req.Name ?? "");
         return LinkMessage.Response(request, UsersReply(req.Key, access, null));
     }
 
@@ -224,12 +249,15 @@ internal static class WebLinkHost
         if (!settings.Apps.TryGetValue(req.Key, out WebAppAccess? access))
             return LinkMessage.Response(request, error: "没有这个应用");
 
+        if (PasswordError(req.Password) is { } tooShort)
+            return LinkMessage.Response(request, error: tooShort);
+
         string password = string.IsNullOrWhiteSpace(req.Password) ? WebPassword.New() : req.Password!.Trim();
         if (!access.SetUserPassword(req.Name, password))
             return LinkMessage.Response(request, error: "没有这个用户");
 
         settings.Save();
-        WebAppHost.Find(req.Key)?.DropUser(req.Name ?? "");
+        SyncRunning(req.Key, access)?.DropUser(req.Name ?? "");
         return LinkMessage.Response(request, UsersReply(req.Key, access, password));
     }
 
@@ -243,6 +271,20 @@ internal static class WebLinkHost
     }
 
 
+    private static string? PasswordError(string? typed) =>
+        typed is { Length: > 0 } && typed.Trim().Length < 6 ? "密码至少 6 位" : null;
+
+    /// <summary>
+    /// 凭据改完立刻同步给正在运行的应用实例：它握着 serve 时那份 <see cref="WebAppAccess"/>，
+    /// 只写盘不改它，页面登录仍按旧密码 / 旧用户表校验（管理器里改完却登不上）。
+    /// </summary>
+    private static WebAppInstance? SyncRunning(string key, WebAppAccess access)
+    {
+        WebAppInstance? instance = WebAppHost.Find(key);
+        instance?.Access.CopyFrom(access);
+        return instance;
+    }
+
     private static WebUsersReply UsersReply(string key, WebAppAccess access, string? generatedPassword)
     {
         var users = access.Users.Values
@@ -251,6 +293,6 @@ internal static class WebLinkHost
             .ToList();
 
         return new WebUsersReply(key, WebAuthModes.Name(access.Auth), access.MaskedToken, users,
-            generatedPassword);
+            generatedPassword, generatedPassword == null ? WebGeneratedPassword.Peek(key) : null);
     }
 }

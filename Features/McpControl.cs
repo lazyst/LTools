@@ -6,7 +6,7 @@ using LTools.Core.Link;
 namespace LTools.Features;
 
 /// <summary>
-/// 「AI 接入」页的**唯一 UI 入口**：看状态 / 存配置 / 重置令牌 / 重建知识包。
+/// 「连接 → AI 助手」页的**唯一 UI 入口**：看状态 / 存配置 / 重置令牌 / 重建知识包。
 /// </summary>
 /// <remarks>
 /// <para>

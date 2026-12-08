@@ -14,8 +14,8 @@ namespace LTools.Views;
 /// </para>
 /// <para>
 /// 键由调用方给（动作 Id / 草稿的资源根 / 子动作 Id）；<c>null</c> = 不参与去重（例如「新建动作」
-/// 没有 Id，用户想同时开几个草稿就开几个）。只登记 UI 线程上 <c>ShowDialog</c> 的那一个，
-/// 关窗一定要 <see cref="Release"/>，否则下一次打开会去激活一个已经关掉的窗口。
+/// 没有 Id，用户想同时开几个草稿就开几个）。动作编辑器现在是非模态的：登记后由
+/// <see cref="ActionEditor"/> 在 <c>Closed</c> 里注销并回调，关窗没注销会让下一次打开去激活一个死窗口。
 /// </para>
 /// </remarks>
 internal static class SingleEditor

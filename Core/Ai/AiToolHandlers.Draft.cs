@@ -285,7 +285,7 @@ internal static partial class AiToolHandlers
     {
         if (!AiSettings.Load().AllowRealRun)
             throw new AiToolException("real_run_disabled",
-                "真跑没有启用：先在 设置 → AI 接入 打开「允许 AI 真跑」。");
+                "真跑没有启用：先在 设置 → 连接 → AI 助手 打开「允许 AI 真跑」。");
 
         var snapshot = DraftStore.Read(draftId);
         string mode = (source ?? "workingCopy").Trim().ToLowerInvariant();

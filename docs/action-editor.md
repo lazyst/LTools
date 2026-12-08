@@ -177,6 +177,16 @@
 - 勾上后校验器提醒：`script.csharp` 的超时不是 `0 / -1` 时，脚本到点会自己结束。
 - 试运行仍是普通预算；常驻只影响正式运行（见 `docs/actions.md` 的「常驻运行」）。
 
+## 5.2 非模态与保存回调
+
+- 默认**非模态**：`ActionEditor.Open` / `OpenSubAction` 用 `Show()` 打开，设置页、面板、其它窗口照样能操作。
+  以前 `ShowDialog` 会把同一 UI 线程上的窗口全部禁用（打开编辑器就点不了设置）。
+- 保存结果走回调：`Closed` 里 `Result` / `SubResult` 非空才调，由调用点负责落库 + 刷新列表。
+  调用点**别**再写「等 `Show` 返回结果再保存」；取消时不会回调。
+- 同一个动作 / 子动作仍只开一个（`SingleEditor`）；第二个入口把已有的拉到前面，不再新开。
+- 只有**调用方自己也是模态窗口**时才用 `ShowModal`（例如动作池选择器）：在模态对话框里再开非模态没有意义。
+- 确认框、文件 / 文件夹 / 颜色选择、参数表单这些「先回答再继续」的仍保持模态。
+
 ## 6. 校验与试运行
 
 - 「校验」把问题列在步骤列表下方：错误在前，点一条展开祖先并选中；行首 `✕` / `！`，折叠块合并子步骤问题。
@@ -203,9 +213,9 @@
 - 自动存盘：每 10 秒写 `cache/editor/<id>.json`，只有在磁盘上已有 `action.json` / `<id>.json`
   的动作 / 子动作才存；恢复是灌回编辑器、仍算脏，恢复前 `PushUndo("恢复自动存盘")`。
   提交 / 取消 / 关闭各路径都要 `ForgetAutosave()`。
-- 同一个动作 / 子动作只开一个编辑器（`Views/SingleEditor.cs`）：已开着就拉到前面并返回 `null`（按取消处理）。
+- 同一个动作 / 子动作只开一个编辑器（`Views/SingleEditor.cs`）：已开着就拉到前面，本次不再开新窗口。
   键：`action:<Id>` / `draft:<files 路径>` / `subaction:<Id>`；新建动作各自有 Id，仍然各开各的。
-- **新建动作先分配 Id**（`ActionEditor.Show` 里 `ActionRegistry.NextId()`）：编辑期框选 / 选图 / 粘贴的图
+- **新建动作先分配 Id**（`ActionEditor.Open` 里 `ActionRegistry.NextId()`）：编辑期框选 / 选图 / 粘贴的图
   才能落进 `actions/<id>/files/`，保存时这个 Id 直接被沿用。代价是「不保存」关窗要删掉本次新建的
   `files/`（`DropSessionFilesRoot`），崩溃残留由 `ActionStore.SweepEmptyActionDirs` 在启动 / 每天维护时移进 `trash/`。
 - 动作说明写在变量页名称下方，进 `Snapshot()`；悬停提示用 `BindingRef.Detail`，菜单 / 日志仍用 `Describe`。

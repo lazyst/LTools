@@ -20,7 +20,7 @@ internal static class WebMethods
 /// <summary>保存 Web 应用总开关 / 端口 / 局域网 / HTTPS。</summary>
 internal sealed record WebApplyRequest(bool Enabled, int Port, bool AllowLan, string Tls);
 
-/// <summary>运行中的一个应用（管理器列表）。</summary>
+/// <summary>管理器列表里的一个应用：运行中的，或配置过但当前没跑的。</summary>
 internal sealed record WebAppSummary(
     string Key,
     string Name,
@@ -31,7 +31,8 @@ internal sealed record WebAppSummary(
     bool Shared,
     string Auth,
     long StartedAt,
-    string? LastError);
+    string? LastError,
+    bool Running = true);
 
 /// <summary>设置与服务状态 + 运行中的应用。</summary>
 internal sealed record WebState(
@@ -60,12 +61,17 @@ internal sealed record WebRevealReply(string Key, string Token);
 internal sealed record WebPasswordReply(string Key, string Password);
 
 /// <summary>某个应用的用户列表；<see cref="Password"/> 只在刚生成时带回。</summary>
+/// <remarks>
+/// <see cref="AutoPassword"/> 是首次 serve 自动生成、还没被改掉的那份单密码（只在内存里，
+/// 进程重启后为空）；管理器据此让用户第一次能登录，而不是只能重置。
+/// </remarks>
 internal sealed record WebUsersReply(
     string Key,
     string Auth,
     string? MaskedToken,
     IReadOnlyList<WebUserInfo> Users,
-    string? Password);
+    string? Password,
+    string? AutoPassword);
 
 /// <summary>一个用户（管理器显示）。</summary>
 internal sealed record WebUserInfo(string Name, string Role, bool Disabled, long LastLoginAt);

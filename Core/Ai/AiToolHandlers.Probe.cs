@@ -137,7 +137,7 @@ internal static partial class AiToolHandlers
     {
         if (!AiSettings.Load().AllowRealRun)
             throw new AiToolException("real_run_disabled",
-                "真跑没有启用：先在 设置 → AI 接入 打开「允许 AI 真跑」。");
+                "真跑没有启用：先在 设置 → 连接 → AI 助手 打开「允许 AI 真跑」。");
 
         if (AutomationRunner.IsRunning)
             throw new AiToolException("busy", "已有自动化正在运行，等它结束再试（只读执行不排队）");
@@ -189,7 +189,7 @@ internal static partial class AiToolHandlers
 
         if (!AiSettings.Load().AllowRealRun)
             throw new AiToolException("real_run_disabled",
-                "真跑没有启用：先在 设置 → AI 接入 打开「允许 AI 真跑」。");
+                "真跑没有启用：先在 设置 → 连接 → AI 助手 打开「允许 AI 真跑」。");
 
         using var request = new HttpRequestMessage(new HttpMethod(verb.ToUpperInvariant()), uri);
         string content = body ?? "";
