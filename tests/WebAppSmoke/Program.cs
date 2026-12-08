@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using LTools.Core.Actions;
 using LTools.Core.Web;
+using LTools.Features.Units.Ui;
 using LTools.Features.Web;
 
 namespace WebAppSmoke;
@@ -160,6 +161,59 @@ internal static class Program
         Reply seenByB = await Get(b, "/app/shared/state");
         Check("另一个会话看到共享数据", seenByB.Body.Contains("\"count\":1", StringComparison.Ordinal), First(seenByB.Body));
 
+        // —— 替换：同 key 重跑，旧实例关掉、旧会话失效 ——
+        WebAppInstance? previous = WebAppHost.Find("shared");
+        WebAppInstance replaced = Register(settings, "shared", "共享应用", SharedHtml, NewAccess(), shared: true, ctx);
+        Check("同 key 重跑替换旧实例", previous != null && previous.Closed.IsCompleted, "旧实例应已关闭");
+        Check("旧实例的会话被清掉", previous!.SessionCount == 0, $"sessions={previous.SessionCount}");
+        Check("新实例在跑", ReferenceEquals(WebAppHost.Find("shared"), replaced), "注册表应指向新实例");
+
+        Reply stale = await Get(b, "/app/shared/state");
+        Check("旧 Cookie 失效", stale.Status == HttpStatusCode.Unauthorized, stale.Describe());
+
+        // —— 无密码模式：直接建会话并跳转 ——
+        WebAppInstance open = Register(settings, "open", "无密码应用", SharedHtml, AnonymousAccess(), shared: false, ctx);
+        var openJar = new CookieContainer();
+        using HttpClient opener = Client(port, openJar);
+        Reply firstOpen = await Get(opener, "/app/open/");
+        Check("无密码首访跳转", firstOpen.Status is HttpStatusCode.Redirect or HttpStatusCode.Found,
+            firstOpen.Describe());
+        Reply secondOpen = await Get(opener, "/app/open/");
+        Check("无密码第二次就进页面", secondOpen.Status == HttpStatusCode.OK
+            && secondOpen.Body.Contains("data-lt-event", StringComparison.Ordinal), secondOpen.Describe());
+        Check("无密码应用有会话", open.SessionCount == 1, $"sessions={open.SessionCount}");
+
+        // —— 端口被占：注册失败但旧服务照常跑 ——
+        var blocker = new TcpListener(IPAddress.Loopback, 0);
+        blocker.Start();
+        int busyPort = ((IPEndPoint)blocker.LocalEndpoint).Port;
+        try
+        {
+            bool rejected = false;
+            string? reason = null;
+            try
+            {
+                Register(new WebSettings { Enabled = true, Port = busyPort }, "busy", "占用端口",
+                    SharedHtml, NewAccess(), shared: false, ctx);
+            }
+            catch (InvalidOperationException ex)
+            {
+                rejected = true;
+                reason = ex.Message;
+            }
+
+            Check("端口被占 → 注册失败", rejected, reason ?? "没有抛错");
+            Check("旧服务不受影响", WebAppHost.IsRunning && WebAppHost.RunningPort == port,
+                $"running={WebAppHost.IsRunning} port={WebAppHost.RunningPort}");
+            Check("旧应用还在", WebAppHost.Find("open") != null, "不应被失败的重启带停");
+        }
+        finally
+        {
+            blocker.Stop();
+        }
+
+        // —— 单元 serve + 停止热键：真跑一步，取消后应用跟着关 ——
+        await UnitServeAndCancel(port);
         // —— 关闭：页面 404，serve 的等待被唤醒 ——
         Check("按 key 关闭应用", WebAppHost.Close("smoke", "冒烟结束"), "应返回 true");
         Check("关闭唤醒 serve", app.Closed.IsCompleted, "Closed 任务应已完成");
@@ -169,7 +223,82 @@ internal static class Program
 
         Check("shared 应用还在", WebAppHost.Find("shared") != null, "另一个应用不受影响");
         WebAppHost.Close("shared", "冒烟结束");
+        WebAppHost.Close("open", "冒烟结束");
         Check("全部关闭后服务停止", !WebAppHost.IsRunning, $"running={WebAppHost.IsRunning}");
+    }
+
+    private static WebAppAccess AnonymousAccess()
+    {
+        var access = new WebAppAccess { Auth = WebAuthMode.None };
+        access.Prepare(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        return access;
+    }
+
+    /// <summary>真跑一次 <c>ui.web</c> 的 <c>serve</c>，再用取消令牌当「停止热键」。</summary>
+    private static async Task UnitServeAndCancel(int port)
+    {
+        WebSettings settings = WebSettings.Load();
+        settings.Enabled = true;
+        settings.Port = port;
+        settings.AllowLan = false;
+        settings.Save();
+
+        var program = new ActionProgram { Id = "unit-smoke", Name = "单元冒烟" };
+        program.SubActions.Add(new SubActionDef { Id = "noop", Name = "空" });
+
+        var engine = new ActionEngine();
+        using var cts = new CancellationTokenSource();
+        var state = new ActionRunState(new ActionRunOptions { Token = cts.Token }, program);
+        var outputs = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase);
+        var context = new StepContext(engine, state, new VariableScope(), Step.Of("ui.web"),
+            new Dictionary<string, string>(), (key, value) => outputs[key] = value);
+
+        var args = new StepArgs(new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["ui"] = Value.FromText("<button data-lt-event=\"ok\" data-lt-action=\"sub:noop\">ok</button>"),
+            ["mode"] = Value.FromText("serve"),
+            ["auth"] = Value.FromText("none"),
+            ["dataScope"] = Value.FromText("session"),
+            ["key"] = Value.FromText("unit-serve"),
+            ["open"] = Value.FromBool(false),
+        }, new[] { "ui", "mode", "auth", "dataScope", "key", "open" });
+
+        var unit = new WebAppUnit();
+        Exception? failure = null;
+        Task task = Task.Run(() =>
+        {
+            try { unit.Execute(context, args); }
+            catch (OperationCanceledException) { /* 停止热键：正常结束 */ }
+            catch (Exception ex) { failure = ex; }
+        });
+
+        for (int i = 0; i < 80 && WebAppHost.Find("unit-serve") == null; i++) await Task.Delay(50);
+
+        Check("单元 serve 注册了应用", WebAppHost.Find("unit-serve") != null, "4 秒内没注册");
+        Check("单元输出了访问地址", outputs.ContainsKey("url") && outputs["url"].AsText().Contains("/app/unit-serve/", StringComparison.Ordinal),
+            outputs.TryGetValue("url", out Value? url) ? url.AsText() : "没有 url");
+        Check("单元输出了 appId", outputs.TryGetValue("appId", out Value? appId) && appId.AsText() == "unit-serve",
+            "appId 不对");
+
+        cts.Cancel();
+        Task done = await Task.WhenAny(task, Task.Delay(5000));
+        Check("取消后 serve 结束", ReferenceEquals(done, task), "5 秒还没结束");
+        Check("取消后应用注销", WebAppHost.Find("unit-serve") == null, "应用还在");
+        Check("单元没有别的异常", failure == null, failure?.ToString() ?? "");
+
+        var closeOutputs = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase);
+        var closeContext = new StepContext(engine, new ActionRunState(new ActionRunOptions(), program),
+            new VariableScope(), Step.Of("ui.web"), new Dictionary<string, string>(),
+            (key, value) => closeOutputs[key] = value);
+
+        unit.Execute(closeContext, new StepArgs(new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["mode"] = Value.FromText("close"),
+            ["key"] = Value.FromText("unit-serve"),
+        }, new[] { "mode", "key" }));
+
+        Check("close 模式报告没有可关的应用",
+            closeOutputs.TryGetValue("closed", out Value? closed) && !closed.AsBool(), "closed 应为 false");
     }
 
     private static StepContext BuildContext()

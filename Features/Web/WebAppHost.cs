@@ -142,6 +142,26 @@ internal static class WebAppHost
         return true;
     }
 
+    /// <summary>
+    /// 关掉「就是这个实例」的应用：只剩自己还挂在注册表上时才关。
+    /// 步骤被停止 / 失败时用它——如果同 key 已经被新应用替换，别把新应用带停。
+    /// </summary>
+    public static bool CloseIf(string key, WebAppInstance instance, string reason)
+    {
+        if (instance == null) return false;
+        if (((ICollection<KeyValuePair<string, WebAppInstance>>)Apps)
+            .Remove(new KeyValuePair<string, WebAppInstance>(key ?? "", instance)))
+        {
+            instance.Close(reason);
+            lock (Gate) { if (Apps.IsEmpty) StopCore(); }
+            return true;
+        }
+
+        // 注册表里已经不是它了：替换时旧实例早就被关过，这里只确认状态。
+        instance.Close(reason);
+        return false;
+    }
+
     /// <summary>关掉全部应用并停服务（退出 / 设置里「全部停止」）。</summary>
     public static void CloseAll(string reason)
     {
@@ -589,12 +609,19 @@ internal static class WebAppHost
         AppLog.Info("Web", $"Web 应用服务已启动：{url}/app/");
     }
 
+    /// <summary>
+    /// 端口变了要换服务：先在新端口起好，再停旧的。新端口起不来时旧服务照常跑，
+    /// 不能先把用户正在用的应用弄停。
+    /// </summary>
     private static void EnsureStarted(WebSettings settings)
     {
         int port = WebSettings.NormalizePort(settings.Port);
         if (_app != null && _port == port) return;
 
-        if (_app != null) StopCore();
+        WebApplication? previous = _app;
+        int previousPort = _port;
+        _app = null;
+        _port = 0;
 
         try
         {
@@ -602,10 +629,14 @@ internal static class WebAppHost
         }
         catch (Exception ex)
         {
+            _app = previous;
+            _port = previousPort;
             LastError = ex.Message;
             throw new InvalidOperationException(
                 $"Web 应用服务起不来（端口 {port} 可能被占用）：{ex.Message}", ex);
         }
+
+        if (previous != null) StopApp(previous);
     }
 
     private static void StopCore()
@@ -613,8 +644,11 @@ internal static class WebAppHost
         var app = _app;
         _app = null;
         _port = 0;
-        if (app == null) return;
+        if (app != null) StopApp(app);
+    }
 
+    private static void StopApp(WebApplication app)
+    {
         Task previous = _stopTask;
         _stopTask = Task.Run(async () =>
         {

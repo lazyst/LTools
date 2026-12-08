@@ -184,12 +184,12 @@ public sealed class WebAppUnit : IStepUnit
         }
         catch (OperationCanceledException)
         {
-            instance.Close("停止");
+            WebAppHost.CloseIf(key, instance, "停止");
             throw;
         }
         catch
         {
-            instance.Close("失败");
+            WebAppHost.CloseIf(key, instance, "失败");
             throw;
         }
 
