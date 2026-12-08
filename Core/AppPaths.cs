@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text;
+
 namespace LTools.Core;
 
 /// <summary>相对工作目录按哪里解析（「运行命令」「启动程序」的「解析基准」参数）。</summary>
@@ -32,6 +35,21 @@ internal static class AppPaths
 
     /// <summary>用户数据根：dev=仓库根，prod=exe 同级。</summary>
     public static string DataRoot => IsDevLayout ? RepoRoot : AppDirectory;
+
+    private static string? _instanceKey;
+
+    /// <summary>
+    /// 本数据根的运行期标识（路径哈希取 12 位十六进制）：进命名互斥体与链路管道名，
+    /// 让开发版（仓库根）与发布版（安装目录）各用一套宿主，谁也不占谁的。
+    /// </summary>
+    public static string InstanceKey => _instanceKey ??= ComputeInstanceKey();
+
+    private static string ComputeInstanceKey()
+    {
+        // Windows 路径大小写不敏感：同一个目录换个写法（C:\x 与 c:\X）要得到同一个 key。
+        byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(DataRoot.ToUpperInvariant()));
+        return Convert.ToHexString(hash.AsSpan(0, 6)).ToLowerInvariant();
+    }
 
     /// <summary>用户资源目录（脚本 / 程序 / 素材），位于数据根下。</summary>
     public static string ResourceDir => Path.Combine(DataRoot, "resources");

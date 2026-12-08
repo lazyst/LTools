@@ -23,6 +23,10 @@ internal static class LinkWorker
     private static CancellationTokenSource? _cts;
     private static LinkClient? _client;
 
+    // 上一次连不上的原因与时间：同一句错误 30 秒内只记一次。
+    private static string? _lastConnectError;
+    private static long _lastConnectErrorAt;
+
     /// <summary>后台重连循环已启动。</summary>
     public static bool IsRunning => Volatile.Read(ref _cts) != null;
 
@@ -278,6 +282,29 @@ internal static class LinkWorker
         _ = NotifyAsync(LinkMethods.EventScrollInput, new ScrollInputEvent(kind, delta));
     }
 
+    /// <summary>
+    /// 连不上宿主的日志：同一句错误 30 秒内只记一次。握手被拒（令牌 / 数据目录 / 版本）记警告，
+    /// 排队等宿主起来记信息——「窗口永远不出来」要能从日志里一眼看出来。
+    /// </summary>
+    private static void ReportConnectFailure(Exception ex)
+    {
+        Exception root = ex.GetBaseException();
+        string message = root.Message;
+
+        long now = Environment.TickCount64;
+        if (string.Equals(message, _lastConnectError, StringComparison.Ordinal)
+            && now - _lastConnectErrorAt < 30_000)
+        {
+            return;
+        }
+
+        _lastConnectError = message;
+        _lastConnectErrorAt = now;
+
+        if (root is LinkException) AppLog.Warn("Link", $"连不上界面宿主：{message}");
+        else AppLog.Info("Link", $"等界面宿主（{message}）");
+    }
+
     private static async Task RunAsync(CancellationToken token)
     {
         int delay = 250;
@@ -302,6 +329,7 @@ internal static class LinkWorker
 
                 Volatile.Write(ref _client, client);
                 delay = 250;
+                _lastConnectError = null;
 
                 // 连上之前按的「显示 / 切换面板」不能丢：补发出去（面板只有一个家）。
                 FlushPending();
@@ -318,9 +346,11 @@ internal static class LinkWorker
             {
                 break;
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                // 宿主还没起 / 正在重启：正常，退避后再试（不刷日志）。
+                // 宿主还没起 / 正在重启是常态，不按秒刷日志；但「握手被拒」这类硬伤
+                // 不能悄悄吞掉——否则界面永远不出来，日志里还一片安静。
+                ReportConnectFailure(ex);
             }
             finally
             {

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.IO;
+using System.IO.Pipes;
 using System.Linq;
 using LTools.Config;
 using LTools.Core;
@@ -130,6 +131,10 @@ internal static class Program
         Console.WriteLine();
 
         await PanelPhaseAsync();
+
+        Console.WriteLine();
+
+        await RootPhaseAsync();
 
         Console.WriteLine();
 
@@ -766,6 +771,42 @@ internal static class Program
 
             try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); }
             catch { /* 临时目录 */ }
+        }
+    }
+
+    // ============ 数据根不一致 ============
+
+    /// <summary>
+    /// 握手带客户端数据根：连着别的安装的宿主（典型是旧目录没退的宿主）要明确拒绝，
+    /// 而不是反复「连上 → 断开」。管道名已经按数据根分开，这里挡的是路径别名 / 老宿主。
+    /// </summary>
+    private static async Task RootPhaseAsync()
+    {
+        Console.WriteLine("== 数据根 ==");
+
+        string pipe = "LToolsLink-root-" + Guid.NewGuid().ToString("N")[..8];
+        var server = new LinkServer(pipe, "token-root", Handle);
+        server.Start();
+
+        try
+        {
+            await using var raw = new NamedPipeClientStream(".", pipe, PipeDirection.InOut, PipeOptions.Asynchronous);
+            await raw.ConnectAsync(2000);
+            await using var channel = new LinkChannel(raw);
+            channel.Start();
+
+            LinkMessage reply = await channel.RequestAsync("hello",
+                new LinkHello(LinkNames.Protocol, "token-root", "worker", @"C:\另一个安装"), timeoutMs: 2000);
+
+            Check("数据根不一致被拒绝", !reply.Ok && (reply.Error ?? "").Contains("数据目录不一致"), reply.Error);
+
+            // 被拒的连接不会进入已握手状态：后面的请求一律回「第一条消息必须是 hello」。
+            LinkMessage after = await channel.RequestAsync("echo", new Echo("x"), timeoutMs: 2000);
+            Check("被拒的连接做不了别的", !after.Ok && (after.Error ?? "").Contains("hello"), after.Error);
+        }
+        finally
+        {
+            await server.DisposeAsync();
         }
     }
 

@@ -28,7 +28,30 @@ internal static class LinkNames
     public const string PipePrefix = "LToolsLink";
 
     /// <summary>会话内的管道名（**裸名**，系统自己加 <c>\\.\pipe\</c> 前缀）。</summary>
-    public static string Pipe(int sessionId) => $"{PipePrefix}-{sessionId}";
+    /// <remarks>
+    /// 末尾带 <see cref="AppPaths.InstanceKey"/>：开发版与发布版是两个数据根，各起各的宿主，
+    /// 不会出现「新主程序连上旧目录的宿主、握手被拒、窗口永远不出来」。
+    /// </remarks>
+    public static string Pipe(int sessionId) => $"{PipePrefix}-{sessionId}-{AppPaths.InstanceKey}";
+
+    /// <summary>两个数据根是不是同一个目录（握手时核对，挡「连错宿主」）。</summary>
+    public static bool SameRoot(string? left, string? right)
+    {
+        if (string.IsNullOrWhiteSpace(left) || string.IsNullOrWhiteSpace(right)) return false;
+
+        try
+        {
+            return string.Equals(
+                Path.TrimEndingDirectorySeparator(Path.GetFullPath(left.Trim())),
+                Path.TrimEndingDirectorySeparator(Path.GetFullPath(right.Trim())),
+                StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            // 路径不合法就当不是同一个；调用方给的是「数据目录不一致」的明确错误。
+            return false;
+        }
+    }
 }
 
 /// <summary>

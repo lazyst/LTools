@@ -13,8 +13,10 @@
 
 - 拉起宿主只有一条路：`Core/UiHostProcess.Start()` → `Native/ShellToken`（复制 Explorer 的非提权令牌 +
   `CreateProcessWithTokenW`）。`ShellToken` 失败才退回 `explorer.exe`；**别改直接 `CreateProcess`**（会继承高完整性令牌，拖放又坏）。
-- 两个进程的窗口意图只靠：命名互斥体 `Local\LToolsUiHost` + `<数据根>/ui-host/intent.txt`（`run` / `show` / `stop`，
+- 两个进程的窗口意图只靠：命名互斥体 `Local\LToolsUiHost-<数据根标识>` + `<数据根>/ui-host/intent.txt`（`run` / `show` / `stop`，
   宿主 400ms 轮询、执行完删除）。**不要加第二套意图 IPC**。
+  互斥体名带 `AppPaths.InstanceKey`（数据根路径哈希取 12 位）：开发版与发布版各用一套宿主，
+  长期没退的旧目录宿主不会再把新版本的主程序挡在门外。
 - `UiHost.exe` 必须和 `LTools.exe` 同目录：开发构建由 `UiHost.csproj` 的 `CopyToAppFolder` 拷贝，
   发布由 `LTools.csproj` 的 `PublishUiHost` 带上。
 - `LTools.ScriptHost.exe` 同样必须同目录：开发由 `ScriptHost` 的 `CopyToAppFolder` 拷贝，发布由
@@ -54,6 +56,8 @@
 - 传输：命名管道，宿主做**服务端**、执行器做**客户端**（高完整性的执行器能连上低完整性的宿主，
   反过来低完整性进程拿不到高完整性管道的写权限）。
   令牌在 `<数据根>/state/worker.token`（32 位小写十六进制），握手时定长比较。
+  管道名 `LToolsLink-<会话>-<数据根标识>`、握手还带客户端数据根——**连错安装直接拒绝并报出两个路径**，
+  不会悄悄重连刷「主程序已连接 / 已断开」。
 - 协议：`LinkMethods` 一张常量表 + DTO。请求 / 答复带超时（默认 5s），另有单向事件。
 - 读循环只负责收发：处理器一律投线程池（`LinkChannel.Dispatch` → `Task.Run`）。处理器常要再向对端发请求，
   在读循环上同步等答复会自锁。处理器要回 UI 线程用 `Ui.Enqueue`（没有 dispatcher 就地执行、绝不丢）。

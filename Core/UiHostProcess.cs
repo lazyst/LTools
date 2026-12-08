@@ -28,8 +28,8 @@ internal static class UiHostProcess
 {
     public const string ExeName = "UiHost.exe";
 
-    /// <summary>会话内唯一的互斥体名；宿主进程持有它直到退出。</summary>
-    public const string MutexName = @"Local\LToolsUiHost";
+    /// <summary>本数据根独占的宿主互斥体（开发版 / 发布版各一份，孤儿宿主不占新版本）。</summary>
+    public static string MutexName => @"Local\LToolsUiHost-" + AppPaths.InstanceKey;
 
     public const string RunIntent = "run";
     public const string ShowIntent = "show";

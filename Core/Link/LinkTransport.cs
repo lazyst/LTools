@@ -149,6 +149,15 @@ internal sealed class LinkServer : IAsyncDisposable
             if (hello == null || hello.Protocol != LinkNames.Protocol)
                 return LinkMessage.Response(request, error: $"协议版本不一致（本端 {LinkNames.Protocol}，对端 {hello?.Protocol}）");
 
+            if (!LinkNames.SameRoot(hello.Root, AppPaths.DataRoot))
+            {
+                // 最典型的来源：旧目录（发布版）的宿主还活着，新目录（开发版）的主程序连到了它。
+                // 管道名已经按数据根分开，走到这里是路径别名 / 老版本宿主；给一句能照着做的错误。
+                AppLog.Warn("Link", $"拒绝连接：数据目录不一致，宿主 {AppPaths.DataRoot}，客户端 {hello.Root}");
+                return LinkMessage.Response(request,
+                    error: $"数据目录不一致：宿主是「{AppPaths.DataRoot}」，客户端是「{hello.Root}」。先结束旧的 UiHost.exe 再启动。");
+            }
+
             if (!string.Equals(hello.Token, _token, StringComparison.Ordinal))
                 return LinkMessage.Response(request, error: "令牌不对");
 
@@ -212,7 +221,7 @@ internal sealed class LinkClient : IAsyncDisposable
             channel.Start();
 
             LinkMessage ack = await channel
-                .RequestAsync("hello", new LinkHello(LinkNames.Protocol, token, role), timeoutMs, cancellationToken)
+                .RequestAsync("hello", new LinkHello(LinkNames.Protocol, token, role, AppPaths.DataRoot), timeoutMs, cancellationToken)
                 .ConfigureAwait(false);
 
             if (!ack.Ok) throw new LinkException(ack.Error ?? "握手被拒绝");

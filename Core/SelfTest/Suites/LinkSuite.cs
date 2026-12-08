@@ -30,6 +30,7 @@ internal static class LinkSuite
         cases.Add(new("link", "坏帧：长度非法 / 不是 JSON / 缺方法名", BadFrames));
         cases.Add(new("link", "帧长度前缀就是负载字节数", Prefix));
         cases.Add(new("link", "管道名按会话区分", PipeName));
+        cases.Add(new("link", "宿主名按数据根隔离：管道 / 互斥体 / 根一致性", InstanceScope));
         cases.Add(new("link", "面板命令的负载形状（快照 / 新建 / 定位 / 显示）", PanelCommands));
         cases.Add(new("link", "宿主运行期状态：两个 ApplySettings 重载各管各的域", RuntimeStateOverloads));
     }
@@ -191,6 +192,33 @@ internal static class LinkSuite
         string two = LinkNames.Pipe(2);
         Check.True(one.StartsWith(LinkNames.PipePrefix, StringComparison.Ordinal), "带固定前缀（裸名，系统加 \\\\.\\pipe\\）");
         Check.True(one != two, "不同会话不同管道");
+        Check.True(one.EndsWith("-" + AppPaths.InstanceKey, StringComparison.Ordinal),
+            "管道名带数据根标识（开发版与发布版互不打扰）");
+    }
+
+    /// <summary>
+    /// 开发版（仓库根）与发布版（安装目录）是两个数据根：互斥体 / 管道都要分开，
+    /// 否则孤儿宿主会把新版本的主程序挡在门外，窗口永远不出来。
+    /// </summary>
+    private static void InstanceScope()
+    {
+        string root = AppPaths.DataRoot;
+        string key = AppPaths.InstanceKey;
+
+        Check.Equal(12, key.Length, "数据根标识 12 位十六进制");
+        Check.True(key.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f'), "小写十六进制");
+        Check.Equal(key, AppPaths.InstanceKey, "同一个进程里标识稳定");
+
+        Check.True(LinkNames.SameRoot(root, root), "同一个数据根");
+        Check.True(LinkNames.SameRoot(root, root.ToUpperInvariant() + Path.DirectorySeparatorChar),
+            "大小写 / 末尾分隔符不敏感");
+        Check.False(LinkNames.SameRoot(root, Path.Combine(root, "child")), "子目录不算同一个根");
+        Check.False(LinkNames.SameRoot(null, root), "空路径不算");
+        Check.False(LinkNames.SameRoot(root, "  "), "空白不算");
+
+        Check.True(UiHostProcess.MutexName.EndsWith("-" + key, StringComparison.Ordinal),
+            "宿主互斥体按数据根分开");
+        Check.True(UiHostProcess.MutexName.StartsWith(@"Local\", StringComparison.Ordinal), "互斥体只在当前会话");
     }
 
     private static void PanelCommands()

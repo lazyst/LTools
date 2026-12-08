@@ -9,7 +9,8 @@ using System.Threading.Tasks;
 namespace LTools.Core.Link;
 
 /// <summary>握手请求 / 答复（连接上来的第一条消息，<see cref="LinkServer"/> 只认它）。</summary>
-internal sealed record LinkHello(int Protocol, string Token, string Role);
+/// <remarks><see cref="Root"/> 是客户端的数据根：宿主拿它核对「连的是不是我这个安装」，不一致直接拒绝。</remarks>
+internal sealed record LinkHello(int Protocol, string Token, string Role, string Root = "");
 
 internal sealed record LinkHelloAck(int Protocol, string Version);
 
