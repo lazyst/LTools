@@ -94,7 +94,8 @@ UnitSpec
 - **图片**：`image.transform` 图片处理、`image.compose` 拼图、`image.crop` 按比例裁剪、
   `image.print` 打印图片、`image.qrcodeGen` 生成二维码、`image.qrcodeRead` 识别二维码
 - **界面**：`ui.input` 用户输入、`ui.select` 用户选择、`ui.confirm` 用户确认、`ui.toast` 消息提示、
-  `ui.textWindow` 文本窗口（`language` 决定高亮：`markdown` 可切预览，**可编辑时**给工具栏 / 回车续写 / Ctrl+F 查找替换 / Ctrl+G 跳行 / Ctrl+滚轮缩放 / 自动配对等编辑能力；`json` / `csharp` / `python` 等按语法高亮；图片按当前素材根解析）、`ui.xaml` 用户自定义界面
+  `ui.textWindow` 文本窗口（`language` 决定高亮：`markdown` 可切预览，**可编辑时**给工具栏 / 回车续写 / Ctrl+F 查找替换 / Ctrl+G 跳行 / Ctrl+滚轮缩放 / 自动配对等编辑能力；`json` / `csharp` / `python` 等按语法高亮；图片按当前素材根解析）、`ui.xaml` 用户自定义界面、
+  `ui.web` Web 应用（一段 HTML 开一个浏览器页面，`data-lt-event` 事件交给动作内子动作，本机访问；见 [web.md](web.md)）
   （窗口默认进任务栏、不挂 Owner；显式 `ShowInTaskbar="False"` 的窗口最小化会被还原并提示一次，
   否则关掉任务栏按钮后就没法找回来）
 - **脚本**：`script.ahk`、`script.csharp`、`script.assembly`（C# 类库 → DLL）、`script.dotnet`、`script.python`、`script.powershell`
@@ -147,6 +148,7 @@ UnitSpec
 
 - `ui.textWindow`：`read` 会等用户点确定；`show` 只有勾了 `wait` 才等；`close` 不等；
 - `ui.xaml`：`wait`（默认）等关窗，`show` / `close` 不等；
+- `ui.web`：`serve`（默认）等应用关闭，`close` 不等；
 - `screen.capture`：`interactive`（默认）等用户框选，其它模式不等。
 
 `mode` 是变量拼出来的判不了，按「会等」保守处理。声明里写了 `RequiresHuman` 的单元，索引行会带

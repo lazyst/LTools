@@ -40,6 +40,7 @@
 | 局域网共享 | [share.md](share.md) |
 | AI 接入 / MCP / 草稿 / 知识包 | [ai.md](ai.md) |
 | 本地接口（HTTP / SSE） | [api.md](api.md) |
+| Web 应用（`ui.web`：浏览器里的动作界面） | [web.md](web.md) |
 | 存储、资源回收、备份 | [storage.md](storage.md) |
 | WPF 与界面约定 | [wpf.md](wpf.md) |
 | 构建、发布、依赖 | [build.md](build.md) |

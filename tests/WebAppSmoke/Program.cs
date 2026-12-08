@@ -1,0 +1,339 @@
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using LTools.Core.Actions;
+using LTools.Core.Web;
+using LTools.Features.Web;
+
+namespace WebAppSmoke;
+
+/// <summary>
+/// Web 应用端到端：真起 Kestrel（环回 + 空闲端口），真登录、真点事件、真收 SSE。
+/// </summary>
+/// <remarks>
+/// 跑之前先构建产品（<c>dotnet build -p:NoWin32Manifest=true</c>），再
+/// <c>cd tests\WebAppSmoke; dotnet build -v q; dotnet run</c>。
+/// 不进 CI：要开监听端口，CI 里容易被环境挡住。
+/// </remarks>
+internal static class Program
+{
+    private const string Password = "smoke-pw-123";
+    private const string PageHtml = """
+        <h1>冒烟应用</h1>
+        <input name="keyword" data-lt-bind="keyword">
+        <button data-lt-event="search" data-lt-action="sub:echo">搜索</button>
+        <button data-lt-event="clear" data-lt-action="set:summary=">清空</button>
+        <button data-lt-event="bye" data-lt-action="close">关闭</button>
+        <div data-lt-bind="summary"></div>
+        """;
+
+    private const string SharedHtml = """
+        <button data-lt-event="bump" data-lt-action="set:count=1">加一</button>
+        <div data-lt-bind="count"></div>
+        """;
+
+    private static int _pass;
+    private static int _fail;
+
+    private static async Task<int> Main()
+    {
+        Console.OutputEncoding = Encoding.UTF8;
+        Console.WriteLine("WebAppSmoke · Web 应用端到端冒烟");
+
+        int port = FreePort();
+        var settings = new WebSettings { Enabled = true, Port = port };
+
+        try
+        {
+            await Run(port, settings);
+        }
+        catch (Exception ex)
+        {
+            Check("冒烟跑完", false, ex.ToString());
+        }
+        finally
+        {
+            WebAppHost.Stop();
+            await WaitPortFree(port);
+        }
+
+        Console.WriteLine();
+        Console.WriteLine($"通过 {_pass} · 失败 {_fail}");
+        return _fail == 0 ? 0 : 1;
+    }
+
+    private static async Task Run(int port, WebSettings settings)
+    {
+        StepContext ctx = BuildContext();
+        WebAppAccess access = NewAccess();
+
+        WebAppInstance app = Register(settings, "smoke", "冒烟应用", PageHtml, access, shared: false, ctx);
+        Check("应用已注册", WebAppHost.IsRunning && WebAppHost.RunningPort == port,
+            $"running={WebAppHost.IsRunning} port={WebAppHost.RunningPort}");
+        Check("对外地址是本机 /app/smoke/", app.Url.EndsWith("/app/smoke/", StringComparison.Ordinal), app.Url);
+
+        var jar = new CookieContainer();
+        using HttpClient http = Client(port, jar);
+
+        // —— 未登录：登录页，不泄露页面内容 ——
+        string anonymous = await GetString(http, "/app/smoke/");
+        Check("未登录给登录页", anonymous.Contains("访问密码", StringComparison.Ordinal), First(anonymous));
+        Check("登录页不含应用内容", !anonymous.Contains("data-lt-event", StringComparison.Ordinal), "没有把页面发出去");
+
+        string runtime = await GetString(http, "/app/smoke/runtime.js");
+        Check("运行时脚本可取", runtime.Contains("data-lt-event", StringComparison.Ordinal), First(runtime));
+        string css = await GetString(http, "/app/smoke/style.css");
+        Check("样式可取", css.Contains("lt-login", StringComparison.Ordinal), First(css));
+
+        // —— 错误密码 ——
+        Reply bad = await PostForm(http, "/app/smoke/login", "wrong");
+        Check("密码不对 → 401", bad.Status == HttpStatusCode.Unauthorized, $"status={(int)bad.Status}");
+
+        // —— 正确密码 → 会话 Cookie + CSRF ——
+        string csrf = await Login(http, "smoke");
+        string shell = await GetString(http, "/app/smoke/");
+        Check("登录后有页面", shell.Contains("冒烟应用</h1>", StringComparison.Ordinal), First(shell));
+        Check("页面壳带运行时", shell.Contains("runtime.js", StringComparison.Ordinal), "有脚本");
+
+        Reply state = await Get(http, "/app/smoke/state");
+        Check("state 需要登录才有数据", state.Status == HttpStatusCode.OK, state.Describe());
+        Check("state 角色是 operator", state.Body.Contains("\"role\":\"operator\"", StringComparison.Ordinal), First(state.Body));
+        Check("初始数据带到页面", state.Body.Contains("\"keyword\"", StringComparison.Ordinal), First(state.Body));
+
+        // —— 事件：表单值 → 子动作 → 输出回写 ——
+        Reply search = await PostJson(http, "/app/smoke/event",
+            new { @event = "search", values = new { keyword = "abc" } }, csrf);
+        Check("事件成功", search.Status == HttpStatusCode.OK && search.Body.Contains("\"ok\":true", StringComparison.Ordinal),
+            search.Describe());
+        Check("子动作输出回写到会话", search.Body.Contains("共 abc 条", StringComparison.Ordinal), First(search.Body));
+
+        Reply afterState = await Get(http, "/app/smoke/state");
+        Check("state 跟着变", afterState.Body.Contains("共 abc 条", StringComparison.Ordinal), First(afterState.Body));
+
+        // —— set: ——
+        Reply clear = await PostJson(http, "/app/smoke/event", new { @event = "clear" }, csrf);
+        Check("set: 事件成功", clear.Status == HttpStatusCode.OK, clear.Describe());
+        Check("set: 清空值", clear.Body.Contains("\"summary\":\"\"", StringComparison.Ordinal), First(clear.Body));
+
+        // —— 拒识别的请求 ——
+        Reply noCsrf = await PostJson(http, "/app/smoke/event", new { @event = "search" }, csrf: null);
+        Check("缺 CSRF → 403", noCsrf.Status == HttpStatusCode.Forbidden, noCsrf.Describe());
+
+        Reply unknown = await PostJson(http, "/app/smoke/event", new { @event = "hack" }, csrf);
+        Check("未声明事件 → 404", unknown.Status == HttpStatusCode.NotFound, unknown.Describe());
+
+        Reply noToken = await Get(http, "/app/other/state");
+        Check("别的应用 key → 404", noToken.Status == HttpStatusCode.NotFound, noToken.Describe());
+
+        // —— SSE：另一个标签页能收到状态变化 ——
+        using (HttpClient sse = Client(port, jar))
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/app/smoke/events");
+            using HttpResponseMessage response = await sse.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+            Check("SSE 连上", response.StatusCode == HttpStatusCode.OK, $"status={(int)response.StatusCode}");
+
+            using var stream = await response.Content.ReadAsStreamAsync();
+            using var reader = new StreamReader(stream);
+
+            Reply pushed = await PostJson(http, "/app/smoke/event",
+                new { @event = "search", values = new { keyword = "推送" } }, csrf);
+            Check("SSE 期间事件照常执行", pushed.Status == HttpStatusCode.OK, pushed.Describe());
+
+            string? frame = await ReadFrame(reader, "共 推送 条", TimeSpan.FromSeconds(5));
+            Check("SSE 推来状态变化", frame != null, frame ?? "5 秒没收到");
+        }
+
+        // —— shared 作用域：两个会话共用一份数据 ——
+        WebAppInstance shared = Register(settings, "shared", "共享应用", SharedHtml, NewAccess(), shared: true, ctx);
+        using HttpClient a = Client(port);
+        using HttpClient b = Client(port);
+        string csrfA = await Login(a, "shared");
+        await Login(b, "shared");
+
+        Reply bump = await PostJson(a, "/app/shared/event", new { @event = "bump" }, csrfA);
+        Check("shared 事件成功", bump.Status == HttpStatusCode.OK, bump.Describe());
+
+        Reply seenByB = await Get(b, "/app/shared/state");
+        Check("另一个会话看到共享数据", seenByB.Body.Contains("\"count\":1", StringComparison.Ordinal), First(seenByB.Body));
+
+        // —— 关闭：页面 404，serve 的等待被唤醒 ——
+        Check("按 key 关闭应用", WebAppHost.Close("smoke", "冒烟结束"), "应返回 true");
+        Check("关闭唤醒 serve", app.Closed.IsCompleted, "Closed 任务应已完成");
+
+        Reply gone = await Get(http, "/app/smoke/state");
+        Check("关闭后接口 404", gone.Status == HttpStatusCode.NotFound, gone.Describe());
+
+        Check("shared 应用还在", WebAppHost.Find("shared") != null, "另一个应用不受影响");
+        WebAppHost.Close("shared", "冒烟结束");
+        Check("全部关闭后服务停止", !WebAppHost.IsRunning, $"running={WebAppHost.IsRunning}");
+    }
+
+    private static StepContext BuildContext()
+    {
+        var program = new ActionProgram { Id = "smoke", Name = "冒烟" };
+
+        var echo = new SubActionDef { Id = "echo", Name = "回声" };
+        echo.Variables.Add(new VariableDef
+        {
+            Key = "keyword", Type = ValueKind.text, Direction = VariableDirection.input,
+        });
+        echo.Variables.Add(new VariableDef
+        {
+            Key = "summary", Type = ValueKind.text, Direction = VariableDirection.output,
+        });
+        echo.Steps.Add(Step.Of("flow.set").WithText("name", "summary").WithText("value", "共 ${keyword} 条"));
+        program.SubActions.Add(echo);
+
+        var engine = new ActionEngine();
+        var state = new ActionRunState(new ActionRunOptions(), program);
+        return new StepContext(engine, state, new VariableScope(), new Step { Unit = "selftest" });
+    }
+
+    private static WebAppAccess NewAccess()
+    {
+        var access = new WebAppAccess { Auth = WebAuthMode.Password };
+        access.Prepare(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        access.SetPassword(Password);
+        return access;
+    }
+
+    private static WebAppInstance Register(WebSettings settings, string key, string name, string html,
+        WebAppAccess access, bool shared, StepContext ctx)
+    {
+        WebAppDefinition definition = WebAppDefinition.Parse(html);
+        var initial = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["keyword"] = Value.Empty,
+            ["summary"] = Value.Empty,
+            ["count"] = Value.Empty,
+        };
+
+        return WebAppHost.Register(
+            new WebAppRegistration(key, name, definition, access, shared, initial, ctx.Engine, ctx.State),
+            settings);
+    }
+
+    // ============ HTTP ============
+
+    private static HttpClient Client(int port, CookieContainer? jar = null) =>
+        new(new HttpClientHandler
+        {
+            AllowAutoRedirect = false,
+            UseCookies = true,
+            CookieContainer = jar ?? new CookieContainer(),
+        })
+        {
+            BaseAddress = new Uri($"http://127.0.0.1:{port}"),
+        };
+
+    private static async Task<string> Login(HttpClient http, string key)
+    {
+        Reply reply = await PostForm(http, $"/app/{key}/login", Password);
+        Check($"{key} 登录跳转", reply.Status is HttpStatusCode.Redirect or HttpStatusCode.Found,
+            $"status={(int)reply.Status}");
+
+        string shell = await GetString(http, $"/app/{key}/");
+        Match match = Regex.Match(shell, "name=\"lt-csrf\" content=\"([^\"]+)\"");
+        Check($"{key} 页面壳带 CSRF", match.Success, First(shell));
+        return match.Success ? match.Groups[1].Value : "";
+    }
+
+    private static async Task<Reply> PostForm(HttpClient http, string path, string password)
+    {
+        using var form = new FormUrlEncodedContent(new[]
+        {
+            new KeyValuePair<string, string>("password", password),
+        });
+        using HttpResponseMessage response = await http.PostAsync(path, form);
+        return new Reply(response.StatusCode, await response.Content.ReadAsStringAsync());
+    }
+
+    private static async Task<Reply> PostJson(HttpClient http, string path, object body, string? csrf)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, path)
+        {
+            Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json"),
+        };
+        if (csrf != null) request.Headers.Add("X-LTools-CSRF", csrf);
+
+        using HttpResponseMessage response = await http.SendAsync(request);
+        return new Reply(response.StatusCode, await response.Content.ReadAsStringAsync());
+    }
+
+    private static async Task<Reply> Get(HttpClient http, string path)
+    {
+        using HttpResponseMessage response = await http.GetAsync(path);
+        return new Reply(response.StatusCode, await response.Content.ReadAsStringAsync());
+    }
+
+    private static async Task<string> GetString(HttpClient http, string path) => (await Get(http, path)).Body;
+
+    private static async Task<string?> ReadFrame(StreamReader reader, string needle, TimeSpan timeout)
+    {
+        using var cancel = new CancellationTokenSource(timeout);
+        try
+        {
+            while (!cancel.IsCancellationRequested)
+            {
+                Task<string?> line = reader.ReadLineAsync(cancel.Token).AsTask();
+                string? text = await line;
+                if (text == null) return null;
+                if (text.Contains(needle, StringComparison.Ordinal)) return text;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            /* 超时：返回 null，由断言报出来 */
+        }
+
+        return null;
+    }
+
+    // ============ 环境 ============
+
+    private static int FreePort()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        return port;
+    }
+
+    private static async Task WaitPortFree(int port)
+    {
+        for (int i = 0; i < 40; i++)
+        {
+            try
+            {
+                using var probe = new TcpClient();
+                await probe.ConnectAsync(IPAddress.Loopback, port);
+            }
+            catch (SocketException)
+            {
+                return;
+            }
+
+            await Task.Delay(100);
+        }
+    }
+
+    private static string First(string text) => text.Length <= 200 ? text : text[..200] + "…";
+
+    private static void Check(string what, bool ok, string detail)
+    {
+        if (ok) { _pass++; Console.WriteLine($"  ok   {what}"); return; }
+
+        _fail++;
+        Console.WriteLine($"  FAIL {what} — {detail}");
+    }
+
+    private sealed record Reply(HttpStatusCode Status, string Body)
+    {
+        public string Describe() => $"status={(int)Status} body={First(Body)}";
+    }
+}

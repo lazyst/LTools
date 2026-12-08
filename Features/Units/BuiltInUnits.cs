@@ -35,6 +35,7 @@ public static class BuiltInUnits
         registry.Register(new ToastUnit());
         registry.Register(new UserInputUnit());
         registry.Register(new UserXamlUnit());
+        registry.Register(new WebAppUnit());
         registry.Register(new ConfirmUnit());
         registry.Register(new SelectUnit());
         registry.Register(new TextWindowUnit());

@@ -94,7 +94,7 @@ public sealed class UserXamlUnit : IStepUnit
         if (string.IsNullOrWhiteSpace(xaml))
             throw new ActionException("ui.xaml 需要一段 XAML");
 
-        Dictionary<string, Value> state = BuildState(ctx, args);
+        Dictionary<string, Value> state = UiDataMap.Build(ctx, args.TryGet("data"));
         int tickMs = (int)Math.Clamp(args.TryGet("tickMs")?.AsNumber() ?? 0, 0, 3_600_000);
         string tickAction = args.Text("tickAction").Trim();
         if (tickAction.StartsWith("sub:", StringComparison.OrdinalIgnoreCase))
@@ -141,80 +141,5 @@ public sealed class UserXamlUnit : IStepUnit
             //       动作跑完之前事件只排队（见 UiXamlSession 的 waitForFinish）。
             if (waiting) session.Stop();
         }
-    }
-
-    /// <summary>把 <c>data</c> 声明的变量读进窗口状态；留空就整份同名带上。</summary>
-    private static Dictionary<string, Value> BuildState(StepContext ctx, StepArgs args)
-    {
-        var state = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase);
-        Value? data = args.TryGet("data");
-        Dictionary<string, string>? mapping = ParseMapping(data);
-
-        if (mapping == null)
-        {
-            foreach (KeyValuePair<string, Value> pair in ctx.Scope.Flatten())
-                state[pair.Key] = pair.Value;
-            return state;
-        }
-
-        foreach (KeyValuePair<string, string> pair in mapping)
-        {
-            string windowKey = pair.Key.Trim();
-            if (windowKey.Length == 0) continue;
-            string variable = pair.Value.Trim();
-            if (variable.Length == 0) variable = windowKey;
-
-            state[windowKey] = ctx.Scope.TryGet(variable, out Value? value) ? value : Value.Empty;
-        }
-
-        return state;
-    }
-
-    private static Dictionary<string, string>? ParseMapping(Value? data)
-    {
-        if (data == null || data.Kind == ValueKind.text && data.AsText().Trim().Length == 0)
-            return null;
-
-        if (data.Kind == ValueKind.@object)
-        {
-            var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (KeyValuePair<string, Value> pair in data.Members)
-                map[pair.Key] = pair.Value.AsText();
-            return map;
-        }
-
-        if (data.Kind != ValueKind.text)
-            throw new ActionException("data 要写对象（{\"窗口键\":\"变量名\"}）或每行「键=变量名」");
-
-        string text = data.AsText().Trim();
-        if (text.Length == 0) return null;
-
-        if (text.StartsWith('{'))
-        {
-            try
-            {
-                var parsed = JsonSerializer.Deserialize<Dictionary<string, string>>(text);
-                if (parsed != null) return new Dictionary<string, string>(parsed, StringComparer.OrdinalIgnoreCase);
-            }
-            catch (JsonException ex)
-            {
-                throw new ActionException("data 的 JSON 解析失败：" + ex.Message, ex);
-            }
-        }
-
-        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (string raw in text.Split('\n'))
-        {
-            string line = raw.Trim().TrimEnd('\r');
-            if (line.Length == 0 || line.StartsWith('#')) continue;
-
-            int equals = line.IndexOf('=');
-            if (equals <= 0)
-                throw new ActionException($"data 这一行看不懂：「{line}」（要写 键=变量名）");
-
-            result[line[..equals].Trim()] = line[(equals + 1)..].Trim();
-        }
-
-        return result;
     }
 }

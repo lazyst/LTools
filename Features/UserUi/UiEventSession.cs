@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using LTools.Core;
 using LTools.Core.Actions;
 
@@ -23,6 +24,10 @@ namespace LTools.Features.UserUi;
 /// <param name="Files">拖入 / 上传的文件路径。</param>
 /// <param name="State">事件发生时的整份状态（宿主才是用户改值的源头）。</param>
 /// <param name="Key">键盘事件，形如 <c>Ctrl+V</c>。</param>
+/// <param name="Done">
+/// 需要「等这一条执行完」的调用方挂在这里（Web 事件要同步回结果）；不挂就是纯通知。
+/// 成功完成 null，失败完成异常，会话停止 / 队列溢出完成 <see cref="OperationCanceledException"/>。
+/// </param>
 internal sealed record UiEvent(
     string Kind,
     string? Control,
@@ -31,7 +36,8 @@ internal sealed record UiEvent(
     int Index = -1,
     List<string>? Files = null,
     Dictionary<string, Value>? State = null,
-    string? Key = null);
+    string? Key = null,
+    TaskCompletionSource<Exception?>? Done = null);
 
 /// <summary>
 /// 事件会话的宿主：状态怎么回写、错误怎么提示、应用怎么关。
@@ -166,8 +172,10 @@ internal sealed class UiEventSession
             {
                 if (_urgent.Count >= MaxUrgent)
                 {
-                    _urgent.Dequeue();
+                    UiEvent dropped = _urgent.Dequeue();
                     Interlocked.Increment(ref _dropped);
+                    // 被挤掉的那条如果有人在等结果，必须当场结束，否则那个请求会一直挂着。
+                    dropped.Done?.TrySetException(new OperationCanceledException("事件太多，被更新的请求挤掉了"));
                 }
 
                 _urgent.Enqueue(uiEvent);
@@ -185,8 +193,14 @@ internal sealed class UiEventSession
 
         lock (_queueGate)
         {
-            _urgent.Clear();
+            while (_urgent.Count > 0)
+                _urgent.Dequeue().Done?.TrySetException(new OperationCanceledException("界面会话已停止"));
+
+            foreach (UiEvent pending in _coalesced.Values)
+                pending.Done?.TrySetException(new OperationCanceledException("界面会话已停止"));
+
             _coalesced.Clear();
+            _tick?.Done?.TrySetException(new OperationCanceledException("界面会话已停止"));
             _tick = null;
         }
 
@@ -255,13 +269,25 @@ internal sealed class UiEventSession
                 Handle(uiEvent);
                 Interlocked.Increment(ref _executed);
                 Volatile.Write(ref _lastKind, uiEvent.Kind);
+                uiEvent.Done?.TrySetResult(null);
             }
-            catch (OperationCanceledException) { Stop(); return; }
-            catch (ActionAbortedException) { Stop(); return; }
+            catch (OperationCanceledException ex)
+            {
+                uiEvent.Done?.TrySetException(ex);
+                Stop();
+                return;
+            }
+            catch (ActionAbortedException ex)
+            {
+                uiEvent.Done?.TrySetException(ex);
+                Stop();
+                return;
+            }
             catch (Exception ex)
             {
                 AppLog.Warn("Ui", $"界面事件「{uiEvent.Kind}」执行失败：{ex.Message}");
                 ReportFailure(uiEvent, ex);
+                uiEvent.Done?.TrySetResult(ex);
             }
             finally
             {

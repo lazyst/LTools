@@ -217,6 +217,21 @@ Host 不是环回 403、POST 非 JSON 415、坏 JSON / 缺 action 400、动作 /
 超过限额 429；再以 `AllowExec=false` 重启验「只读档 POST 一律 403、GET 照常」。
 不写仓库数据：`api/` 落在冒烟自己的 `bin` 下。
 
+### `WebAppSmoke`（Web 应用：真 Kestrel + 真 HttpClient）
+
+```powershell
+dotnet build -p:NoWin32Manifest=true      # 先有 bin\Debug 里的 LTools.dll
+cd tests\WebAppSmoke
+dotnet build -v q
+dotnet run --no-build                     # 36 条，约 2 秒
+```
+
+进程内 `WebAppHost.Register` 起真 Kestrel（环回 + 空闲端口）+ 真动作状态，只用 HTTP 客户端打：
+未登录给登录页、错误密码 401、正确密码拿会话 Cookie 与 CSRF、页面壳能取到、
+`/state` 带数据与角色、事件触发子动作并回写数据、`set:`、缺 CSRF 403、未声明事件 404、
+SSE 推状态、`shared` 作用域两个会话共享、关闭后接口 404 且唤醒 `serve`。
+不进 CI（要开监听端口）。
+
 ### `UiGallery`（UiKit 视觉画廊：真实组件离屏出图）
 
 ```powershell

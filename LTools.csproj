@@ -130,6 +130,8 @@
     <InternalsVisibleTo Include="ScriptSmoke" />
     <!-- 本地接口的冒烟（tests/ApiSmoke）：要直接起 ApiHost、读 internal 配置类型。 -->
     <InternalsVisibleTo Include="ApiSmoke" />
+    <!-- Web 应用的端到端冒烟（tests/WebAppSmoke）：要直接起 WebAppHost、注册应用、读会话。 -->
+    <InternalsVisibleTo Include="WebAppSmoke" />
     <!-- 浏览器桥的环回冒烟（tests/BrowserSmoke）：会话表与安装器都是 internal。 -->
     <InternalsVisibleTo Include="BrowserSmoke" />
     <!-- 参数表单冒烟（tests/ParamFormSmoke）：直接给应用选择器塞假列表、调过滤。 -->

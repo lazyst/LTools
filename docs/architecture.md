@@ -120,12 +120,15 @@ cache/              images/（程序产图，按天清）、screenshots/（运�
 logs/               ltools-*.log、action-*.log、last-failure.log
 trash/<时间戳>/      删除的动作 / 孤儿文件（保留 30 天）
 ai/                 令牌、审计、知识包
-api/                本地接口配置 / 令牌 / 审计（永不进备份）
+api/                本地接口 / Web 应用的配置、令牌、审计、证书（永不进备份）
 share/              共享清单、files/、inbox/
 backups/            ltools.backupNow 没指定目标时的默认导出目录（不进备份）
 ui-host/            intent.txt
 ocr-models/         需下载的 OCR 模型
 ```
+
+服务都在执行器：`ApiHost`（本地接口，18767）与 `WebAppHost`（Web 应用，18768）都是进程级 Kestrel，
+按需启动、只绑 `127.0.0.1`；`ui.web` 只注册 / 关闭应用，不拥有服务（见 [web.md](web.md)）。
 
 日志：`AppLog` 异步写、单文件 20 MB 滚动 `.1/.2`、队列上限 2 万行；宿主写 `ltools-uihost-*.log`
 （两进程共用一份会互相锁死）。滚动 / 清理 / 尾巴只写在 `Core/LogFiles`。失败报告见 [runtime.md](runtime.md)。
