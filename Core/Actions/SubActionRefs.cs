@@ -1,4 +1,5 @@
 using LTools.Features.UserUi;
+using LTools.Features.Web;
 
 namespace LTools.Core.Actions;
 
@@ -51,6 +52,16 @@ internal static class SubActionRefs
         if (tick.StartsWith("sub:", StringComparison.OrdinalIgnoreCase))
             tick = tick[4..].Trim();
         if (tick.Length > 0) yield return (tick, $"{label} · 定时子动作");
+
+        if (step.Unit.Equals("ui.web", StringComparison.OrdinalIgnoreCase))
+        {
+            string html = (ProgramWalker.LiteralText(step, "ui") ?? "").Trim();
+            if (html.Length == 0) yield break;
+
+            foreach (string id in WebAppDefinition.SubReferences(html))
+                yield return (id, $"{label} · Web 应用事件");
+            yield break;
+        }
 
         if (!step.Unit.Equals("ui.xaml", StringComparison.OrdinalIgnoreCase)) yield break;
         string xaml = (ProgramWalker.LiteralText(step, "xaml") ?? "").Trim();

@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using LTools.Core.Running;
 using LTools.Features;
 using LTools.Features.UserUi;
+using LTools.Features.Web;
 
 namespace LTools.Core.Actions;
 
@@ -999,6 +1000,9 @@ internal static class ActionValidator
     {
         if (step.Unit.Equals("ui.xaml", StringComparison.OrdinalIgnoreCase))
             ValidateUserXaml(step, path, label, resolveSubAction, issues);
+
+        if (step.Unit.Equals("ui.web", StringComparison.OrdinalIgnoreCase))
+            WebAppValidator.Validate(step, path, label, resolveSubAction, issues);
 
         if (step.Unit.Equals("sub.run", StringComparison.OrdinalIgnoreCase))
         {

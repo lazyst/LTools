@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using LTools.Core.Actions;
 using LTools.Core.Api;
 using LTools.Core.Web;
+using LTools.Features.Web;
 
 namespace LTools.Core.SelfTest;
 
@@ -21,6 +23,10 @@ internal static class WebSuite
         cases.Add(new("web", "Web 设置：端口 / 应用 key / 结构归一", Settings));
         cases.Add(new("web", "Web 会话表：过期 / 上限 / 按用户清 / 数据隔离", Sessions));
         cases.Add(new("web", "Web 审计：单行 JSON / 轮转 / 不写凭据", Audit));
+        cases.Add(new("web", "Web 页面解析：事件 / 绑定 / 列表 / 指令白名单", ParsesHtml));
+        cases.Add(new("web", "Web 事件 DSL：sub / action / set / close", Handlers));
+        cases.Add(new("web", "Web 页面校验：子动作引用 / 非法写法", Validates));
+        cases.Add(new("web", "Web 子动作引用：提取 / 改名改写", References));
     }
 
     private static void Passwords()
@@ -254,5 +260,171 @@ internal static class WebSuite
         {
             try { if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true); } catch { /* 临时目录删不掉不影响结论 */ }
         }
+    }
+
+    /// <summary>一份合法片段：覆盖 sub: / action: / set: / close、绑定、列表、禁用。</summary>
+    private const string GoodHtml = """
+        <div class="app">
+          <h1>文件搜索</h1>
+          <input name="keyword" data-lt-bind="keyword" placeholder="关键字">
+          <button data-lt-event="search" data-lt-action="sub:搜索">搜索</button>
+          <button data-lt-event="clear" data-lt-action="set:summary=">清空</button>
+          <button data-lt-event="run" data-lt-action="action:a1">跑</button>
+          <button data-lt-event="bye" data-lt-action="close">关闭</button>
+          <button data-lt-event="skip" data-lt-action="sub:搜索" data-lt-disabled>禁用</button>
+          <ul><li data-lt-repeat="results" data-lt-bind="."></li></ul>
+        </div>
+        """;
+
+    private static void ParsesHtml()
+    {
+        Check.True(WebAppDefinition.TryParse(GoodHtml, out WebAppDefinition? definition,
+            out IReadOnlyList<string> issues), "合法片段能解析：" + string.Join(" / ", issues));
+
+        Check.Equal(4, definition!.EventCount, "四个启用事件（data-lt-disabled 的不算）");
+        Check.True(definition.Events.ContainsKey("search"), "事件名原样保存");
+        Check.False(definition.Events.ContainsKey("Search"), "大小写不同就是另一个事件");
+        Check.True(definition.Bindings.Contains("keyword"), "收集 data-lt-bind");
+        Check.True(definition.Bindings.Contains("."), "点也能当绑定名（列表项自身）");
+        Check.True(definition.Repeats.Contains("results"), "收集 data-lt-repeat");
+        Check.True(definition.HasSubEvents, "有 sub: 事件");
+
+        ExpectBad("", "HTML", "空片段");
+        ExpectBad("<html><body>hi</body></html>", "片段", "整页 HTML（外壳负责 html/body）");
+        ExpectBad("<script>alert(1)</script>", "script", "内联脚本");
+        ExpectBad("<button onclick=\"go()\">x</button>", "onclick", "内联事件属性");
+        ExpectBad("<a href=\"javascript:alert(1)\">x</a>", "脚本地址", "javascript: 链接");
+        ExpectBad("<button data-lt-action=\"sub:a\">x</button>", "data-lt-event", "只有 action 没有事件名");
+        ExpectBad("<button data-lt-event=\"a\">x</button>", "data-lt-action", "只有事件名没有动作");
+        ExpectBad("<button data-lt-event=\"a\" data-lt-action=\"close\">x</button><button data-lt-event=\"a\" data-lt-action=\"close\">y</button>",
+            "重复", "事件名重复");
+        ExpectBad("<button data-lt-event=\"a b\" data-lt-action=\"close\">x</button>", "不合法", "事件名带空格");
+        ExpectBad("<button data-lt-event=\"a\" data-lt-action=\"hack:x\">x</button>", "看不懂", "未知动作写法");
+        ExpectBad("<button data-lt-event=\"a\" data-lt-action=\"set:key\">x</button>", "set:", "set 缺等号");
+        ExpectBad("<button data-lt-event=\"a\" data-lt-action=\"close:bad/key\">x</button>", "应用 key", "close 目标不是合法 key");
+        ExpectBad("<button data-lt-event=\"a\" data-lt-action=\"close\" data-lt-bind=\"a b\">x</button>",
+            "data-lt-bind", "绑定名非法");
+        ExpectBad("<button data-lt-event=\"a\" data-lt-action=\"close\" data-lt-foo=\"1\">x</button>",
+            "data-lt-foo", "不认识的指令");
+        ExpectBad(new string('x', WebAppDefinition.MaxHtmlChars + 1), "太长", "超长片段");
+    }
+
+    private static void Handlers()
+    {
+        Check.True(WebAppDefinition.TryParseHandler("close", out WebEventHandler? close, out _), "close");
+        Check.Equal(WebEventKind.Close, close!.Kind, "close 是关闭");
+        Check.Equal("", close.Target, "close 默认关自己");
+
+        Check.True(WebAppDefinition.TryParseHandler("close:demo", out WebEventHandler? other, out _), "close:key");
+        Check.Equal("demo", other!.Target, "close:key 记住目标");
+
+        Check.True(WebAppDefinition.TryParseHandler("sub:搜索", out WebEventHandler? sub, out _), "sub:子动作");
+        Check.Equal(WebEventKind.Sub, sub!.Kind, "sub: 是子动作");
+        Check.Equal("搜索", sub.Target, "子动作 id 原样");
+
+        Check.True(WebAppDefinition.TryParseHandler("action:a1", out WebEventHandler? action, out _), "action:动作");
+        Check.Equal(WebEventKind.Action, action!.Kind, "action: 是独立动作");
+
+        Check.True(WebAppDefinition.TryParseHandler("set:summary=共 3 条", out WebEventHandler? set, out _), "set:键=值");
+        Check.Equal("summary", set!.Target, "set 记住键");
+        Check.Equal("共 3 条", set.Value, "set 记住值（可以带空格）");
+
+        Check.True(WebAppDefinition.TryParseHandler("set:summary=a=b", out WebEventHandler? equals, out _), "值里还有等号");
+        Check.Equal("a=b", equals!.Value, "只按第一个等号切");
+
+        Check.True(WebAppDefinition.TryParseHandler("  SUB:x  ", out WebEventHandler? upper, out _), "前后空白 / 大写前缀");
+        Check.Equal("x", upper!.Target, "前缀大小写不敏感");
+
+        Check.False(WebAppDefinition.TryParseHandler("", out _, out _), "空写法不行");
+        Check.False(WebAppDefinition.TryParseHandler("close:", out _, out _), "只写冒号当笔误拒绝");
+        Check.False(WebAppDefinition.TryParseHandler("sub:", out _, out _), "sub: 后面要 id");
+        Check.False(WebAppDefinition.TryParseHandler("hack:x", out _, out _), "不认识的写法");
+        Check.False(WebAppDefinition.TryParseHandler("set:=值", out _, out _), "set 缺键");
+
+        Check.True(WebAppDefinition.IsEventName("search-1", out _), "事件名允许字母数字下划线连字符");
+        Check.False(WebAppDefinition.IsEventName("搜索", out _), "事件名不做中文（它是 URL 段）");
+        Check.False(WebAppDefinition.IsEventName("", out _), "事件名不能为空");
+        Check.False(WebAppDefinition.IsEventName(new string('a', 65), out _), "事件名最长 64");
+        Check.True(WebAppDefinition.IsName("结果.total-1", out _), "绑定名允许中文 / 点 / 连字符");
+        Check.False(WebAppDefinition.IsName("a b", out _), "绑定名不能有空格");
+    }
+
+    private static void Validates()
+    {
+        var step = Step.Of("ui.web").WithText("ui", GoodHtml);
+
+        var missing = new List<ActionIssue>();
+        WebAppValidator.Validate(step, "/steps/0", "#1", _ => null, missing);
+        Check.True(missing.Any(i => i.Key == "ui" && i.Severity == IssueSeverity.error), "找不到子动作要报错");
+        Check.True(missing.Any(i => i.Message.Contains("搜索", StringComparison.Ordinal)), "提示里点名缺的子动作");
+
+        var ok = new List<ActionIssue>();
+        WebAppValidator.Validate(step, "/steps/0", "#1",
+            id => id == "搜索" ? new SubActionDef { Id = id, Name = id } : null, ok);
+        Check.False(ok.Any(i => i.Severity == IssueSeverity.error),
+            "能解析到子动作就没有错误：" + string.Join(" / ", ok.Select(i => i.Message)));
+
+        var badKey = Step.Of("ui.web").WithText("ui", GoodHtml).WithText("key", "bad/key");
+        var badKeyIssues = new List<ActionIssue>();
+        WebAppValidator.Validate(badKey, "/steps/0", "#1", _ => new SubActionDef { Id = "搜索" }, badKeyIssues);
+        Check.True(badKeyIssues.Any(i => i.Key == "key" && i.Severity == IssueSeverity.error), "非法应用 key 报错");
+
+        var closeIssues = new List<ActionIssue>();
+        WebAppValidator.Validate(Step.Of("ui.web").WithText("mode", "close").WithText("key", "demo"),
+            "/steps/0", "#1", null, closeIssues);
+        Check.Equal(0, closeIssues.Count, "close 模式不需要 HTML");
+
+        var noEvent = new List<ActionIssue>();
+        WebAppValidator.Validate(Step.Of("ui.web").WithText("ui", "<div>只有文字</div>"),
+            "/steps/0", "#1", null, noEvent);
+        Check.True(noEvent.Any(i => i.Severity == IssueSeverity.warning), "没有事件只给提醒（不算错误）");
+        Check.False(noEvent.Any(i => i.Severity == IssueSeverity.error), "没有事件不是错误");
+    }
+
+    private static void References()
+    {
+        Check.Equal("搜索,搜索", string.Join(",", WebAppDefinition.SubReferences(GoodHtml)),
+            "提取 sub: 引用（禁用的那个也扫，重新启用时依赖还在）");
+        Check.Equal("a1", string.Join(",", WebAppDefinition.ActionReferences(GoodHtml)), "提取 action: 引用");
+        Check.Equal("", string.Join(",", WebAppDefinition.SubReferences("<div>没有事件</div>")), "没有事件就没有引用");
+        Check.Equal("搜索", string.Join(",",
+            WebAppDefinition.SubReferences("<button data-lt-event='x' data-lt-action='sub:搜索'>")), "单引号属性也能扫到");
+
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["搜索"] = "search2",
+            ["a1"] = "a2",
+        };
+
+        string rewritten = WebAppDefinition.RewriteSubReferences(GoodHtml, map, null, out int changed);
+        Check.Equal(2, changed, "两个 sub: 事件被改写（禁用的那个也算）");
+        Check.Contains(rewritten, "sub:search2", "改成了新 id");
+        Check.NotContains(rewritten, "sub:搜索", "旧 id 不在了");
+        Check.Contains(rewritten, "action:a1", "action: 不参与子动作映射");
+
+        string kept = WebAppDefinition.RewriteSubReferences(GoodHtml, map, new HashSet<string> { "搜索" },
+            out int skipped);
+        Check.Equal(0, skipped, "skipIds 里的本地子动作不改");
+        Check.Contains(kept, "sub:搜索", "本地子动作原样保留");
+
+        Step step = Step.Of("ui.web").WithText("ui", GoodHtml);
+        var refs = SubActionRefs.OfStep(step, "#1").ToList();
+        Check.True(refs.Any(r => r.Id == "搜索"), "SubActionRefs 认 ui.web 的 sub:");
+        Check.True(refs.Any(r => r.Where.Contains("Web 应用事件", StringComparison.Ordinal)),
+            "引用来源写清是 Web 应用事件");
+
+        var program = new ActionProgram();
+        program.Steps.Add(Step.Of("ui.web").WithText("ui", GoodHtml));
+        int count = SubActionRefRewriter.Apply(program,
+            new Dictionary<string, string> { ["搜索"] = "new1" });
+        Check.Equal(2, count, "改写计数");
+        Check.Contains(program.Steps[0].In["ui"].Literal.AsText(), "sub:new1", "动作体里的 HTML 被改写");
+    }
+
+    private static void ExpectBad(string html, string keyword, string what)
+    {
+        bool ok = WebAppDefinition.TryParse(html, out _, out IReadOnlyList<string> issues);
+        Check.False(ok, what + " 应被拒绝");
+        Check.Contains(string.Join(" / ", issues), keyword, what + " 的原因");
     }
 }
