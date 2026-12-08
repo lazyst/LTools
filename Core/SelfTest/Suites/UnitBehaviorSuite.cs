@@ -131,12 +131,18 @@ internal static class UnitBehaviorSuite
         Check.True(select.Ok, "ui.select 超时不该失败：" + select.Error);
         Check.False(select.Variables["found"].AsBool(), "ui.select 没作答 found=false");
 
+        ActionRunResult print = Run("image.print",
+            ("images", StepArg.FromValue(Value.FromList([Value.FromText(textFile)]))),
+            ("printer", StepArg.FromText("绝对不存在的打印机-自测")));
+        Check.False(print.Ok, "image.print 找不到打印机应失败");
+        Check.Equal(ActionErrorKind.precondition, print.ErrorKind, "image.print 打印机不存在是 precondition");
+
         Check.Note("B3 已真实执行：input.cursor / input.waitKey / data.json / data.random / data.time / " +
                    "state.get / clipboard.clear / file.exists / file.explorerPath / " +
                    "file.folderPath / file.hash / file.tempPath / file.write / path.parts / window.find / " +
                    "window.foreground / window.message / screen.pixel / screen.waitChange / " +
-                   "ltools.backupNow / ui.select；" +
-                   "clipboard.history / screen.pickPoint / image.print 需要真剪贴板历史 / 覆盖层 / 打印机，未在门禁执行");
+                   "ltools.backupNow / ui.select / image.print（无效打印机 → precondition）；" +
+                   "clipboard.history / screen.pickPoint 需要真剪贴板历史 / 覆盖层，未在门禁执行");
     }
 
     private static void HostUnits()
