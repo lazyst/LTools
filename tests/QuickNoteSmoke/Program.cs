@@ -102,6 +102,7 @@ internal static class Program
               && menuItems.Count(m => m.Command != null) == menuItems.Count - 1,
             "右键菜单只有「粘贴」由速记自己接（图片 / 图片文件），其余走标准命令");
         Check(PlaceholderVisible(placeholder), "空正文时占位文字可见");
+        CheckPlaceholderAligned(win, body, placeholder, textArea);
 
         // 置顶：默认不置顶；标题栏上有图钉，点了翻转并把状态交给 QuickNote 落盘
         var titleBar = Field(win, "NoteTitleBar");
@@ -451,6 +452,7 @@ internal static class Program
         Invoke(win, "NewNote");
         Flush(win);
         Check(PlaceholderVisible(placeholder), "新建后占位文字重新出现");
+        CheckPlaceholderAligned(win, body, placeholder, textArea);
         Save(Render(win), Path.Combine(_out, "empty.png"));
 
         // 冒烟改过正文：清掉脏标记，别弹「未保存」确认框（无人值守时会一直等）。
@@ -461,6 +463,21 @@ internal static class Program
 
     private static bool PlaceholderVisible(object placeholder)
         => (Visibility)Prop(placeholder, "Visibility")! == Visibility.Visible;
+
+    /// <summary>
+    /// 占位文字必须跟正文文字起点对齐：行号栏在编辑器左边占一条，占位字压在上面就是「正文错位」。
+    /// </summary>
+    private static void CheckPlaceholderAligned(Window win, object body, object placeholder, object textArea)
+    {
+        var textView = (UIElement)Prop(textArea, "TextView")!;
+        Point textOrigin = textView.TranslatePoint(new Point(0, 0), win);
+        Point placeholderOrigin = ((FrameworkElement)placeholder).TranslatePoint(new Point(0, 0), win);
+
+        Check(Math.Abs(placeholderOrigin.X - textOrigin.X) <= 3,
+            $"占位文字与正文起点对齐（占位 {placeholderOrigin.X:0.#} / 正文 {textOrigin.X:0.#}）");
+        Check(placeholderOrigin.Y >= textOrigin.Y - 4 && placeholderOrigin.Y <= textOrigin.Y + 8,
+            $"占位文字在第一行的高度上（占位 {placeholderOrigin.Y:0.#} / 正文 {textOrigin.Y:0.#}）");
+    }
 
     /// <summary>书写辅助（P3）：直接调那些私有方法，断言文档真的变成了期望的 Markdown 文本。</summary>
     private static void Editing(Window win, object body)

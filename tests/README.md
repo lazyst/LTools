@@ -89,7 +89,7 @@ dotnet run --no-build                     # 31 条，约 9 秒
 dotnet build -p:NoWin32Manifest=true      # 先构建产品（直接引用 bin\Debug 里的 LTools.dll）
 cd tests\QuickNoteSmoke
 dotnet build -v q
-dotnet run --no-build                     # 100 条，约 7 秒
+dotnet run --no-build                     # 105 条，约 7 秒
 ```
 
 用临时数据根构造真 `QuickNoteWindow`（反射驱动 internal 的 `NoteRepository`），断言「看得见的行为」：

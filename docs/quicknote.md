@@ -27,6 +27,8 @@
 ## 3. 编辑
 
 - 正文是 AvalonEdit，Markdown 源码；高亮定义按主题现拼（`MarkdownHighlighting`，不落 `.xshd`）。
+- 正文显示行号；空正文的占位文字按 `TextArea.TextView` 的原点对齐正文起点（行号栏右边），
+  不能按编辑器左边缘摆——压在行号栏上就是「正文错位」（第一行占位和后面输入的字不在一条竖线上）。
 - 书写辅助（`QuickNote.Editing.cs`）：Enter 续列表 / 引用、空项退出、Tab / Shift+Tab 缩进两格、
   Ctrl+B/I/E/K、一行工具栏（按钮 `Focusable=False`，不抢选区）。
 - `Ctrl+S` 保存正文；改正文标脏。

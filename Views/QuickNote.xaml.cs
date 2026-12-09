@@ -393,10 +393,34 @@ public partial class QuickNoteWindow : Window
         BodyBox.SyntaxHighlighting = MarkdownHighlighting.Create(this);
     }
 
-    /// <summary>AvalonEdit 没有占位文字：空正文时露出叠层灰字。</summary>
+    /// <summary>
+    /// AvalonEdit 没有占位文字：空正文时露出叠层灰字。
+    /// </summary>
+    /// <remarks>
+    /// 位置要跟**正文起点**对齐（行号栏右边），不能按编辑器左边缘摆：行号栏占着左边一条，
+    /// 占位字压在行号上就「错位」了（用户看到的第一行和后面输入的文字不在一条竖线上）。
+    /// </remarks>
     private void UpdateBodyPlaceholder()
     {
-        BodyPlaceholder.Visibility = BodyBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        bool empty = BodyBox.Text.Length == 0;
+        BodyPlaceholder.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+        if (!empty) return;
+
+        AlignBodyPlaceholder();
+        // 行号栏宽度随文档行数变（清空后要缩回去）：等这一轮布局做完再对齐一次。
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(AlignBodyPlaceholder));
+    }
+
+    /// <summary>把占位文字的左边距对到正文文字起点（<see cref="ICSharpCode.AvalonEdit.Rendering.TextView"/> 的原点）。</summary>
+    private void AlignBodyPlaceholder()
+    {
+        if (BodyPlaceholder.Visibility != Visibility.Visible) return;
+
+        Point textOrigin = BodyBox.TextArea.TextView.TranslatePoint(new Point(0, 0), BodyBox);
+        if (double.IsNaN(textOrigin.X)) return;   // 还没布局：等下一次 Loaded / TextChanged
+
+        Thickness margin = BodyPlaceholder.Margin;
+        BodyPlaceholder.Margin = new Thickness(textOrigin.X, margin.Top, margin.Right, margin.Bottom);
     }
 
     private void MarkDirty()
