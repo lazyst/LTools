@@ -115,6 +115,10 @@ public partial class ActionEditorWindow
                 string name = row.Name.Text.Trim();
                 return name.Length > 0 && !counts.ContainsKey(name);
             })
+            // 脚本动作的输入变量由源码同步，不按「没人引用」清掉。
+            .Where(row => !IsScriptOnly(_program)
+                          || (row.Direction?.SelectedItem as DirectionChoice)?.Direction
+                          != VariableDirection.input)
             .ToList();
     }
 
@@ -300,6 +304,19 @@ public partial class ActionEditorWindow
             .FirstOrDefault(d => d.Direction == direction);
         Grid.SetColumn(row.Direction, 1);
         meta.Children.Add(row.Direction);
+
+        // 脚本动作的参数以源码为准：输入变量是 Main 签名的镜像，改这里会被下次同步覆盖。
+        if (IsScriptOnly(_program) && direction == VariableDirection.input)
+        {
+            row.Name.IsReadOnly = true;
+            row.Type.IsEnabled = false;
+            row.Default.IsReadOnly = true;
+            row.Direction.IsEnabled = false;
+            remove.Visibility = Visibility.Collapsed;
+            const string tip = "参数从源码的 Main 签名同步：改源码，再保存";
+            row.Name.ToolTip = tip;
+            row.Default.ToolTip = tip;
+        }
 
         Grid.SetColumn(remove, 1);
         card.Children.Add(remove);
@@ -868,6 +885,9 @@ public partial class ActionEditorWindow
                 value = Value.FromText(row.Default.Text ?? "");
             }
 
+            VariableDef? existing = _program.Variables
+                .FirstOrDefault(v => string.Equals((v.Key ?? "").Trim(), key, StringComparison.OrdinalIgnoreCase));
+
             list.Add(new VariableDef
             {
                 Key = key,
@@ -875,10 +895,12 @@ public partial class ActionEditorWindow
                 Default = value,
                 Direction = (row.Direction?.SelectedItem as DirectionChoice)?.Direction
                     ?? VariableDirection.local,
-                // 显示名没有编辑框（AI 写的 / 文件里手写的有），保存时别把它抹掉。
-                Label = _program.Variables
-                    .FirstOrDefault(v => string.Equals((v.Key ?? "").Trim(), key, StringComparison.OrdinalIgnoreCase))
-                    ?.Label ?? "",
+                // 显示名 / 说明 / 选项 / 多行没有编辑框（AI 写的、脚本动作同步来的、文件里手写的有），
+                // 保存时别把它们抹掉。
+                Label = existing?.Label ?? "",
+                Description = existing?.Description ?? "",
+                Options = existing?.Options ?? "",
+                MultiLine = existing?.MultiLine ?? false,
             });
         }
 

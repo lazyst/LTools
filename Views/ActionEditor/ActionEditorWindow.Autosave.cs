@@ -154,6 +154,7 @@ public partial class ActionEditorWindow
         _program.Steps.Clear();
         foreach (var step in program.Steps) _program.Steps.Add(step.Clone());
         ReloadRows();
+        RefreshScriptPane();
     }
 
     /// <summary>保存 / 放弃 / 关窗时收尾：停计时器、删掉这份自动存盘。保存成功时它已经没必要存在。</summary>

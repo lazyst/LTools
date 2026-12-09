@@ -238,7 +238,7 @@ internal static class PanelHost
             : RunSource.Panel;
 
         // 与面板本地点击完全同一条路：ActionExecutor.RunRef 会 spawn 后台线程 / 走 AutomationRunner。
-        Ui.Post(() => ActionExecutor.RunRef(run.Reference, run.X, run.Y, source));
+        Ui.Post(() => ActionExecutor.RunRef(run.Reference, run.X, run.Y, source, run.ScriptEntry));
         return LinkMessage.Response(request);
     }
 }

@@ -67,6 +67,12 @@ public sealed class ActionRunOptions
     public Action<string>? Log { get; init; }
 
     /// <summary>
+    /// 这次运行要跑的脚本动作入口方法（<c>[ActionMenu]</c> 点击时带方法名）。
+    /// 空 = 步骤声明的 <c>entry</c>，再空 = <c>Main</c>。只对 <c>script.action</c> 有效。
+    /// </summary>
+    public string? ScriptEntry { get; init; }
+
+    /// <summary>
     /// 用户需要知道的运行期提醒（子动作声明了输出却没赋值、代码与代码文件都给等）。
     /// 为空时退回 <see cref="Log"/>；正式运行接到 <c>AppLog.Warn</c>，默认日志级别下也留得下来。
     /// 和 <see cref="Log"/> 分开：诊断日志量大、默认不进日志文件，提醒不能跟着一起沉掉。

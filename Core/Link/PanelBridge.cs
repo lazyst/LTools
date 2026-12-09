@@ -30,7 +30,8 @@ internal static class PanelHostBridge
     /// <summary>
     /// 宿主把「运行这个引用」转给提权进程。返回 true = 已接管（调用方不要再本地执行）。
     /// </summary>
-    public static bool TryForwardRun(string reference, int cursorX, int cursorY, RunSource source)
+    public static bool TryForwardRun(string reference, int cursorX, int cursorY, RunSource source,
+        string? scriptEntry = null)
     {
         LinkServer? server = Volatile.Read(ref _server);
         if (server == null) return false;
@@ -41,17 +42,19 @@ internal static class PanelHostBridge
             return true;
         }
 
-        _ = ForwardAsync(server, reference, cursorX, cursorY, source);
+        _ = ForwardAsync(server, reference, cursorX, cursorY, source, scriptEntry);
         return true;
     }
 
-    private static async Task ForwardAsync(LinkServer server, string reference, int cursorX, int cursorY, RunSource source)
+    private static async Task ForwardAsync(LinkServer server, string reference, int cursorX, int cursorY,
+        RunSource source, string? scriptEntry)
     {
         try
         {
             LinkMessage reply = await server
                 .RequestAsync(LinkMethods.RunAction,
-                    new RunActionRequest(reference, cursorX, cursorY, source.ToString()), timeoutMs: 5000)
+                    new RunActionRequest(reference, cursorX, cursorY, source.ToString(),
+                        string.IsNullOrWhiteSpace(scriptEntry) ? null : scriptEntry), timeoutMs: 5000)
                 .ConfigureAwait(false);
 
             if (!reply.Ok) AppLog.Warn("Link", $"转交动作失败：{reply.Error}");

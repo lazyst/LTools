@@ -34,19 +34,20 @@ internal static class ActionExecutor
     /// 返回这次提交的结局（钩子 / 面板 / 悬浮据此给提示）。
     /// </summary>
     public static RunSubmission RunRef(string reference, int cursorX, int cursorY,
-        RunSource source = RunSource.Manual)
+        RunSource source = RunSource.Manual, string? scriptEntry = null)
     {
         if (string.IsNullOrWhiteSpace(reference)) return RunSubmission.NotFound;
 
         // 普通权限宿主里不执行：面板搬过去之后，磁贴点击一律转给提权进程（见 PanelHostBridge）。
-        if (PanelHostBridge.TryForwardRun(reference, cursorX, cursorY, source)) return RunSubmission.Started;
+        if (PanelHostBridge.TryForwardRun(reference, cursorX, cursorY, source, scriptEntry))
+            return RunSubmission.Started;
 
         if (FeatureRunner.TryRun(reference, cursorX, cursorY)) return RunSubmission.Feature;
 
         var action = ActionRegistry.FindById(reference);
         if (action == null) return RunSubmission.NotFound;
 
-        return Run(action, cursorX, cursorY, null, source);
+        return Run(action, cursorX, cursorY, null, source, scriptEntry: scriptEntry);
     }
 
     /// <summary>
@@ -74,12 +75,13 @@ internal static class ActionExecutor
     /// </summary>
     public static RunSubmission Run(ActionDto action, int cursorX, int cursorY,
         IReadOnlyDictionary<string, Value>? initialVariables,
-        RunSource source = RunSource.Manual, bool allowResident = false)
+        RunSource source = RunSource.Manual, bool allowResident = false, string? scriptEntry = null)
     {
         // 从 CapsLock 菜单启动时 CapsLock 仍可能处于按下态；运行期间钩子会屏蔽 CapsLock，
         // 若不在启动前清掉，状态机可能一直认为它按着（见 AutomationRunner.PrepareToRun）。
         AutomationRunner.PrepareToRun();
-        return RunCoordinator.SubmitAction(action, cursorX, cursorY, initialVariables, source, allowResident);
+        return RunCoordinator.SubmitAction(action, cursorX, cursorY, initialVariables, source, allowResident,
+            scriptEntry);
     }
 
     /// <summary>

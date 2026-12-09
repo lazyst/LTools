@@ -70,6 +70,7 @@ internal static class KnowledgePack
         ("browser", "网页自动化", "browser.* / 定位器 / 会话 / 白名单"),
         ("ui-xaml", "用户界面（ui.xaml）", "表单 / 卡片 / 列表 / 预览"),
         ("scripts", "脚本（默认 script.csharp；Python / PS / AHK 按依赖挑）", "动作单元做不了的格式 / 写脚本"),
+        ("script-action", "脚本动作（整个动作就是源码）", "Main 参数 / 返回值 / 动作级菜单"),
         ("desktop-inspect", "桌面取参与验证", "窗口 / 控件 / 截图 / 取点 / 找图"),
         ("flows", "条件、循环与并行", "when / 循环体 / 并行分支 / 失败重试"),
         ("data-text", "文本与数据", "正则 / JSON / 列表 / 计算 / 编码"),
@@ -94,10 +95,11 @@ internal static class KnowledgePack
         ("script-api", "脚本 API（vars / ctx）"),
     };
 
-    /// <summary>docs/ 下接入 <c>docs_get</c> 的两篇长文档（运行时键 → 仓库路径）。</summary>
+    /// <summary>docs/ 下接入 <c>docs_get</c> 的长文档（运行时键 → 仓库路径）。</summary>
     internal static readonly (string Name, string Relative)[] DocCatalog =
     {
         ("script", "docs/script.md"),
+        ("script-actions", "docs/script-actions.md"),
         ("action-units", "docs/action-units.md"),
     };
 
@@ -363,10 +365,11 @@ internal static class KnowledgePack
                 "browser" => BrowserPath,
                 "ui" => UiPath,
                 "script" => Path.Combine(Dir, "docs", "script.md"),
+                "script-actions" => Path.Combine(Dir, "docs", "script-actions.md"),
                 "action-units" => Path.Combine(Dir, "docs", "action-units.md"),
                 "units/cards" or "cards" => Path.Combine(UnitsCardsDir, "cards.json"),
                 _ => throw new ArgumentException(
-                    $"未知的知识文件：{name}（可用 index / rules / format / units / examples / browser / ui / script / action-units / skills/名 / fields/名）"),
+                    $"未知的知识文件：{name}（可用 index / rules / format / units / examples / browser / ui / script / script-actions / action-units / skills/名 / fields/名）"),
             };
         }
 
@@ -847,6 +850,10 @@ C# 脚本（`script.csharp`）里可以用 `ctx.RunUnit("单元键", new { 参�
 | 等窗口 / 等文字 | `window.wait(title)` / `screen.findText(untilFound: true)`；`window.wait` 看 `done`（`found` 是当前有没有窗口），找字看 `found`；要不要算失败用「如果」判 |
 | 数字格式化 | `data.number(operation: "round" / "thousands" / "percent", digits)` |
 | 列表去重 / 排序 / 聚合 | `data.list(operation: "unique" / "sort" / "sum" / "avg")`；聚合结果在 `number`，格式化文本在 `text` |
+| 两支同时跑 | `flow.parallel(wait: all / any, timeoutMs)`，每支一个 `branches[]`；`state=timeout` 不算失败 |
+| 后台跑另一个动作 | `run.start(action)` → `run.wait(run, waitMs)` → 读 `outputs`；入参按目标动作的 input 变量名 |
+| 记速记 / 发共享 | `ltools.noteWrite` → `ltools.shareSendText`（先 `ltools.shareStatus` / `shareToggle`） |
+| 图片流水线 | `screen.capture` / `image.qrcodeGen` → `image.crop` / `image.transform` → `clipboard.image` 或 `image.print` |
 
 ## 7. 探索 → 动作（写步骤前先拿真实参数）
 
@@ -858,6 +865,88 @@ C# 脚本（`script.csharp`）里可以用 `ctx.RunUnit("单元键", new { 参�
 | 文件内容 / JSON / 正则 / 时间格式 | `ltools_probe`（`file.read` / `data.json` / `text.regex` / `data.time`） | 对应单元 |
 | 接口登录态 / 请求头 / 响应形状 | `ltools_http` | `web.request` / `web.download` |
 | 网页结构 / 定位器 | `ltools_browser_open` + `ltools_browser_inspect` | `browser.*` |
+
+## 8. 两支并行，最长等 5 秒
+
+```json
+{
+  "name": "两支并行，最长等 5 秒",
+  "variables": [
+    { "key": "parallelState", "type": "text", "default": "" },
+    { "key": "activeTitle", "type": "text", "default": "" }
+  ],
+  "steps": [
+    { "unit": "flow.parallel",
+      "in": { "wait": "all", "timeoutMs": 5000 },
+      "out": { "state": "parallelState" },
+      "branches": [
+        { "name": "短任务", "steps": [
+          { "unit": "flow.delay", "in": { "ms": 300 } },
+          { "unit": "ui.toast", "in": { "text": "分支一完成" } }
+        ] },
+        { "name": "取窗口", "steps": [
+          { "unit": "window.foreground", "out": { "title": "activeTitle" } }
+        ] }
+      ] },
+    { "unit": "ui.toast", "in": { "text": "并行收尾：${parallelState}；前台 ${activeTitle}" } }
+  ]
+}
+```
+
+分支各自是独立子运行：分支里不能 `break` / `continue` / `return` / `stop`，也不能两支写同一个父变量。
+`state=timeout` 表示到点停掉了没跑完的分支，不算失败。
+
+## 9. 后台启动另一个动作并等结果
+
+```json
+{
+  "name": "后台启动另一个动作并等结果",
+  "variables": [
+    { "key": "actionId", "type": "text", "default": "", "direction": "input" },
+    { "key": "runId", "type": "text", "default": "" },
+    { "key": "done", "type": "bool", "default": false },
+    { "key": "state", "type": "text", "default": "" },
+    { "key": "result", "type": "object", "default": {} }
+  ],
+  "steps": [
+    { "unit": "run.start", "in": { "action": { "var": "actionId" } }, "out": { "runId": "runId" } },
+    { "unit": "run.wait", "in": { "run": { "var": "runId" }, "waitMs": 60000 },
+      "out": { "done": "done", "state": "state", "outputs": "result" } },
+    { "unit": "flow.if",
+      "when": { "rows": [ { "left": { "var": "done" }, "op": "isTrue" } ] },
+      "then": [ { "unit": "ui.toast", "in": { "text": "后台完成：${state}" } } ],
+      "else": [ { "unit": "ui.toast", "in": { "text": "还没完成（${state}），稍后再 run.wait" } } ] }
+  ]
+}
+```
+
+`run.start` 的入参就是目标动作的 `direction: input` 变量名，写错会被忽略（不是「未知参数」）。
+`run.wait` 的 `done=false` 只表示没等到；目标动作的输出在 `outputs` 对象里。
+
+## 10. 记一条速记并通知局域网共享
+
+```json
+{
+  "name": "记一条速记并通知共享",
+  "variables": [
+    { "key": "notePath", "type": "text", "default": "" },
+    { "key": "shareRunning", "type": "bool", "default": false }
+  ],
+  "steps": [
+    { "unit": "ltools.noteWrite",
+      "in": { "body": "自动化处理完成", "mode": "create", "title": "自动化结果", "stamp": true },
+      "out": { "path": "notePath" } },
+    { "unit": "ltools.shareStatus", "out": { "running": "shareRunning" } },
+    { "unit": "flow.if",
+      "when": { "rows": [ { "left": { "var": "shareRunning" }, "op": "isTrue" } ] },
+      "then": [ { "unit": "ltools.shareSendText", "in": { "text": "完成，速记：${notePath}" } } ],
+      "else": [ { "unit": "ui.toast", "in": { "text": "共享没开：先 ltools.shareToggle(mode=on)" } } ] }
+  ]
+}
+```
+
+速记是 LTools 自带能力，不要绕成 `file.write` 自己存文件；共享发文字也先看 `shareStatus`，
+没开就提示用户，而不是整步失败。
 
 > 这些只读工具不改页面 / 文件；`ltools_probe` 只跑白名单（索引里标「可试跑」的单元）。带副作用的单元写进草稿分步真跑。
 """;
@@ -1321,7 +1410,7 @@ agent 自己不要去调 `browser.pick`，用 `ltools_browser_inspect` 探，或
         if (key.StartsWith("docs/", StringComparison.Ordinal))
             return DocCatalog.Any(item => string.Equals(item.Name, key["docs/".Length..], StringComparison.OrdinalIgnoreCase));
         return key is "index" or "rules" or "format" or "units" or "examples" or "browser" or "ui"
-            or "script" or "action-units" or "units/cards";
+            or "script" or "script-actions" or "action-units" or "units/cards";
     }
 
     /// <summary>卡片里给这个单元写的别名（大小写不敏感）。</summary>

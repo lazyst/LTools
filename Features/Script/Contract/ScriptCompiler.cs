@@ -64,6 +64,8 @@ internal static class ScriptCompiler
         // 进程 / 计时器：`new Process()` / `Stopwatch` 不写 using 也能编译（引用按代码内容补）。
         "System.Diagnostics",
         "LTools.Core.Actions",
+        // 脚本动作的 [ActionParameter] / [ActionMenu]：写属性不用再带命名空间。
+        "LTools.Scripting",
     };
 
     /// <summary>代码里出现这些关键字 / 类型名时补的框架程序集（表驱动，新增规则只加一行）。</summary>

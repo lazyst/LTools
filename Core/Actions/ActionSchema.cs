@@ -134,6 +134,9 @@ internal static class ActionSchema
             ["type"] = EnumSchema(Enum.GetNames<ValueKind>()),
             ["direction"] = EnumSchema(Enum.GetNames<VariableDirection>()),
             ["label"] = new JsonObject { ["type"] = "string" },
+            ["description"] = new JsonObject { ["type"] = "string" },
+            ["options"] = new JsonObject { ["type"] = "string" },
+            ["multiLine"] = new JsonObject { ["type"] = "boolean" },
         },
     };
 

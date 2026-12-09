@@ -11,6 +11,10 @@
 | 网页自动化 | `skills/browser` | `fields/browser-locators` | `browser.*` |
 | 写用户界面 | `skills/ui-xaml` | `fields/ui-xaml` | `ui.xaml` |
 | 写脚本（默认 C#，零依赖） | `skills/scripts` | `fields/script-api` → `format` §6 | `script.csharp` / `assembly` |
+| 整个动作写成一段 C#（Main 参数 / 返回值 / 动作菜单） | `skills/script-action` | `fields/script-api` | `script.action` |
+| 速记 / 局域网共享 / 面板 / 暂存区 / 备份 | — | `index` 能力地图 | `ltools.*` |
+| 图片 / 二维码 / 截图处理 | — | 单元卡片 | `image.*` / `screen.*` |
+| 并行 / 后台运行 / 等另一个动作 | `skills/flows` | `fields/conditions` | `flow.parallel` / `run.start` / `run.wait` |
 | 找窗口 / 控件 / 屏幕取字取图 | `skills/desktop-inspect` | 单元卡片 | `window.*` / `ui.uia` / `screen.*` |
 | 条件 / 循环 / 并行 | — | `fields/conditions` | `flow.if` / `flow.forEach` / `flow.parallel` |
 | 复杂参数（特殊值 / 键鼠数据） | — | `fields/special-values` / `fields/macro-data` | — |
@@ -34,11 +38,10 @@
 | 生成 / 识别二维码 | `image.qrcodeGen` / `image.qrcodeRead` | 外部工具 |
 | 弹表单收参数 | `ui.form`（声明式）/ `ui.xaml`（自定义） | 多个 `ui.input` 串联 |
 | 本机 HTTP 接口 | `server.http`（默认 loopback + 口令） | 脚本裸开 `HttpListener` |
-| 速记 | `ltools.note*` | 自己写文件 |
-| 局域网分享 | `ltools.share*` | 自己起网盘 |
-| 面板 / 暂存区 | `ltools.panel*` / `ltools.stash*` | 模拟点击界面 |
-| 立即备份 | `ltools.backupNow` | 手动复制数据根 |
+| 速记 / 分享 / 面板 / 暂存 / 备份 | `ltools.note*` / `share*` / `panel*` / `stash*` / `backupNow` | 自己写文件 / 模拟点界面 |
 | 启动程序 | `app.launch`（应用目录） | `app.runCommand` 拼路径 |
+| 裁剪 / 缩放 / 拼图 / 打印 | `image.transform` / `image.crop` / `image.compose` / `image.print` | 脚本手写图像库 |
+| 查进程 / 关窗口 / 发窗口消息 | `app.process` / `app.processList` / `window.message` | 模拟点任务管理器 |
 | 读文件当参数 | 草稿 `files/` + `__files` | 绝对路径写死 |
 
 ## 动作单元不直接做（要就写脚本 / 调外部程序）

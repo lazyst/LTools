@@ -32,6 +32,8 @@ internal static class Program
             Console.WriteLine("SKIP 普通权限宿主（当前冒烟进程不是管理员，de-elevation 不可用）");
         }
 
+        Run("script.action：继承权限（参数默认值）", ScriptActionInherit);
+        if (IsElevated()) Run("script.action：普通权限（[ActionParameter] 能编译）", ScriptActionNormal);
         Run("script.dotnet：继承权限", DotNetInherit);
         Run("script.dotnet：列表参数 / 源码路径", DotNetListArguments);
         Run("inherit：ctx.RunUnit 调动作单元", UnitCall);
@@ -85,6 +87,33 @@ internal static class Program
         Check(BoolOf(scope, "ok"), "UI 脚本成功");
     }
 
+    /// <summary>脚本动作继承权限：源码里的 [ActionParameter] + 默认值，一条调用尾巴。</summary>
+    private static void ScriptActionInherit()
+    {
+        var scope = new VariableScope();
+        new ScriptActionUnit().Execute(Context(scope), Args(
+            ("permission", "inherit"),
+            ("source",
+                "string Main([ActionParameter(\"文本\")] string text = \"hi\", bool upper = true)"
+                + " => upper ? text.ToUpperInvariant() : text;")));
+
+        Check(TextOf(scope, "value") == "HI", "继承权限的脚本动作返回：" + TextOf(scope, "value"));
+    }
+
+    /// <summary>普通权限宿主也要能编译 [ActionParameter]：属性类型随宿主程序集一起提供。</summary>
+    private static void ScriptActionNormal()
+    {
+        var scope = new VariableScope();
+        new ScriptActionUnit().Execute(Context(scope), Args(
+            ("permission", "normal"),
+            ("timeoutMs", "30000"),
+            ("source",
+                "string Main([ActionParameter(\"文本\", MultiLine = true)] string text = \"hi\")"
+                + " => text.ToUpperInvariant();")));
+
+        Check(TextOf(scope, "value") == "HI", "普通权限的脚本动作返回：" + TextOf(scope, "value"));
+        Check(TextOf(scope, "mode") == "normal", "普通权限模式");
+    }
     private static void NormalApartments()
     {
         var mtaScope = new VariableScope();

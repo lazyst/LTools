@@ -143,6 +143,7 @@ internal static class CodeCheck
     {
         "script.ahk" => CodeCheckKind.ahk,
         "script.csharp" => CodeCheckKind.csharp,
+        "script.action" => CodeCheckKind.csharp,
         "script.dotnet" => CodeCheckKind.csharpFile,
         "script.assembly" => CodeCheckKind.assembly,
         "script.python" => CodeCheckKind.python,

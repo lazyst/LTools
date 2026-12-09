@@ -150,6 +150,32 @@ internal static class CSharpSuite
         Check.True(ScriptInference.AwaitCrossesContext(
                 "await Task.Delay(1); ctx.Call(\"x\");"), "await + ctx.Call 应被识别");
         Check.False(ScriptInference.AwaitCrossesContext("ctx.Call(\"x\");"), "没有 await 不提醒");
+
+        // 校验与运行期同一套推断：没填 ≠ inherit，否则能跑的窗口脚本会被 check 拦下。
+        var ui = new ActionProgram { Name = "界面脚本" };
+        ui.Steps.Add(Step.Of(UnitKey).WithText("code", "var w = new System.Windows.Window();"));
+        ActionValidationResult inferred = ActionValidator.Validate(ui, null, null, draftCheck: false);
+        Check.True(inferred.Ok, "没填权限 / 线程时按源码推断成 normal + ui，不该拦：" + string.Join("；",
+            inferred.Issues.Where(i => i.Severity == IssueSeverity.error).Select(i => i.Message)));
+        Check.False(inferred.Issues.Any(i => i.Key is "permission" or "thread"),
+            "推断出来的组合不该带权限 / 线程提示");
+
+        var inherit = new ActionProgram { Name = "写死继承" };
+        inherit.Steps.Add(Step.Of(UnitKey)
+            .WithText("code", "var w = new System.Windows.Window();")
+            .WithText("permission", "inherit"));
+        Check.True(ActionValidator.Validate(inherit, null, null, draftCheck: false)
+                .Issues.Any(i => i.Severity == IssueSeverity.error && i.Key == "permission"),
+            "显式 inherit + 界面代码仍要报错");
+
+        var wrongThread = new ActionProgram { Name = "线程写错" };
+        wrongThread.Steps.Add(Step.Of(UnitKey)
+            .WithText("code", "var w = new System.Windows.Window();")
+            .WithText("permission", "normal")
+            .WithText("thread", "background"));
+        Check.True(ActionValidator.Validate(wrongThread, null, null, draftCheck: false)
+                .Issues.Any(i => i.Severity == IssueSeverity.warning && i.Key == "thread"),
+            "normal + background 开窗口要提醒换成 ui");
     }
 
     private static void DefaultImportsAndRules()

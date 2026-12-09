@@ -91,7 +91,7 @@ format.md         草稿 JSON 形状与工作流
 units.md          从 StepRegistry 生成的单元索引
 examples.md       完整示例
 browser.md / ui.md 现有领域文档
-docs/script.md / docs/action-units.md  两篇长文档（内嵌，docs_get 的 script / action-units）
+docs/script.md / docs/script-actions.md / docs/action-units.md  三篇长文档（内嵌，docs_get 的 script / script-actions / action-units）
 skills/           10 个技能（作者 / 改动作 / 浏览器 / 界面 / 脚本 / 桌面取参 / 流程 / 文本数据 / 表单 / 本机服务，每个 ≤8 KB、≤120 行）
 fields/           参数级文档：conditions / browser-locators / ui-xaml / macro-data / special-values /
                   failures / http / json-path / screen-region / ui-form / server-http

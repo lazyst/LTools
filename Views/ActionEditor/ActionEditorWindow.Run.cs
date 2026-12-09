@@ -74,6 +74,9 @@ public partial class ActionEditorWindow
         if (variables == null) return false;
         foreach (var variable in variables) _program.Variables.Add(variable);
 
+        // 脚本动作：源码写回这一步，并按 Main 的签名重建输入变量（代码是唯一真相）。
+        CommitScriptSource();
+
         // 写出的变量永远在变量表里（写配置的人不用再手动补声明）：输出映射与设置变量的目标名都算，
         // 判定见 VariableWrites。子动作不自动补：那里「本地 / 输出」是刻意标记的，补一条反而要用户再改。
         if (!_isSubAction)
@@ -243,6 +246,9 @@ public partial class ActionEditorWindow
     private void StartRun(RunScope scope)
     {
         if (_running) return;
+
+        // 脚本动作：跑的是源码视图里现在的内容（不必先保存）。
+        PushScriptSource();
 
         string? startPath = null;
         List<StepRow>? selection = null;

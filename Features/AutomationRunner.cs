@@ -62,7 +62,8 @@ internal static class AutomationRunner
         Action<StepTrace>? trace, Action<ActionRunResult>? completed, string? resourceRoot = null,
         RunSource source = RunSource.Manual, Action<SlowStepInfo>? slowStep = null,
         IReadOnlyDictionary<string, Value>? initialVariables = null, string? stopBeforePath = null,
-        bool allowReturn = false, IReadOnlyDictionary<string, StepPosition>? stepPositions = null)
+        bool allowReturn = false, IReadOnlyDictionary<string, StepPosition>? stepPositions = null,
+        string? scriptEntry = null)
     {
         var job = new RunJob
         {
@@ -80,6 +81,7 @@ internal static class AutomationRunner
             StepPositions = stepPositions,
             Notify = false,
             NoticeOverride = RunNoticeMode.always,
+            ScriptEntry = (scriptEntry ?? "").Trim(),
         };
 
         return RunCoordinator.SubmitTrial(job, out _);
@@ -254,6 +256,7 @@ internal static class AutomationRunner
                 ResourceRoot = job.ResolveResourceRoot(),
                 InitialVariables = job.InitialVariables,
                 StopBeforePath = job.StopBeforePath,
+                ScriptEntry = job.ScriptEntry,
                 AllowReturn = job.AllowReturn,
                 StepPositions = job.StepPositions,
                 PathPrefix = job.PathPrefix,

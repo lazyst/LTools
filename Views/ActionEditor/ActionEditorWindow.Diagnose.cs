@@ -40,6 +40,9 @@ public partial class ActionEditorWindow
     {
         EnsureTargetUiLoaded();
 
+        // 脚本动作：校验的是源码视图里现在的内容。
+        PushScriptSource();
+
         _program.Name = (NameBox.Text ?? "").Trim();
         _program.Icon = IconPicker.SelectedIcon ?? "";
         WriteResidentSettings(_program);

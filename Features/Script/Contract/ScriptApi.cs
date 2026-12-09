@@ -65,6 +65,9 @@ public sealed class CSharpHost
 
     public Value Get(string name) => _store.TryGet(name, out Value value) ? value : Value.Empty;
 
+    /// <summary>变量表里有没有这个名字（缺变量时用签名默认值，而不是类型的空值）。</summary>
+    public bool Has(string name) => _store.TryGet(name, out _);
+
     public string Text(string name) => Get(name).AsText();
 
     public double Number(string name) => Get(name).AsNumber();

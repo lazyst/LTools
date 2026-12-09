@@ -109,6 +109,12 @@ new InputSpec("timeoutMs", "最多等待", ValueKind.number, InputEditor.number,
 
 运行前问值（变量表方向 = 输入）见 [actions.md](actions.md) 第 8 节；`ParamInputDialog` 是唯一窗口。
 
+- 变量可以带三个可选的表单信息：`description`（输入框下方那行说明）、`options`（text 参数的下拉，
+  每行「标题|值」）、`multiLine`（多行输入框）。脚本动作从 `Main` 的 `[ActionParameter]` 同步；
+  其它动作可以手写进 `action.json`——编辑器变量行没有这三项的编辑框，保存时原样保留。
+- `text + options` 画成下拉：默认值按**选项值**匹配，匹配不到选第一项；下拉里选的就是选项值。
+- 多行仍然强制用于列表 / 对象类型；`multiLine` 只把 text 也变成多行。
+
 ## 10. 硬约束
 
 - 新增参数只加 `InputSpec`；别在 UI 里按 key 写特殊逻辑。

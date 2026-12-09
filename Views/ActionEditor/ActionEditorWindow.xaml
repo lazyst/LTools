@@ -606,6 +606,12 @@
                     <Grid DockPanel.Dock="Top" Margin="0,0,0,6">
                         <TextBlock x:Name="StepsHeader" Style="{StaticResource SectionLabel}" Text="步骤" VerticalAlignment="Center"/>
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <!-- 脚本动作：从步骤视图切回源码视图（动作只有一个 script.action 步骤时才显示）。 -->
+                            <Button x:Name="ScriptViewButton" Style="{StaticResource BtnGhost}" Content="源码"
+                                    FontSize="{StaticResource FontSizeHint}" Padding="6,0" MinHeight="22"
+                                    Margin="0,0,8,0" Visibility="Collapsed"
+                                    ToolTip="这个动作是脚本动作：回到源码视图（参数从 Main 签名来）"
+                                    Click="ScriptToggleView_Click"/>
                             <Button x:Name="JumpBackButton" Style="{StaticResource BtnGhost}" Content="← 返回调用处"
                                     FontSize="{StaticResource FontSizeHint}" Padding="6,0" MinHeight="22"
                                     Margin="0,0,8,0" Visibility="Collapsed"
@@ -625,7 +631,7 @@
                     </Grid>
 
                     <!-- 搜步骤：只在现有列表里定位（不筛选，避免打乱嵌套结构）；Enter 下一处、Shift+Enter 上一处、Esc 清空 -->
-                    <Grid DockPanel.Dock="Top" Margin="0,0,0,6">
+                    <Grid x:Name="StepSearchArea" DockPanel.Dock="Top" Margin="0,0,0,6">
                         <TextBox x:Name="StepSearchBox" MinHeight="28" Padding="6,3"
                                  controls:TextBoxPlaceholder.Text="搜索步骤…"
                                  TextChanged="StepSearchBox_TextChanged"
@@ -961,6 +967,9 @@
                     </Border>
 
                     <Grid>
+                    <!-- 步骤视图 / 源码视图共用这块「外观区」：试运行条、诊断、头部按钮都在外面，
+                         两者切换只换这一块，所以源码视图照样能看轨迹与状态。 -->
+                    <Grid x:Name="StepArea">
                     <ListBox x:Name="StepList" HorizontalContentAlignment="Stretch"
                              BorderThickness="0" Background="Transparent" SelectionMode="Extended"
                              ItemTemplate="{StaticResource StepRowTemplate}"
@@ -991,6 +1000,58 @@
                                    TextWrapping="Wrap" Margin="0,0,0,6"/>
                         <StackPanel x:Name="TemplateList"/>
                     </StackPanel>
+                    </Grid>
+
+                    <!-- 脚本动作：源码视图。动作只有一个 script.action 步骤时默认占住步骤区；
+                         源码是唯一真相，参数从 Main 签名同步（保存 / 「同步参数」）。 -->
+                    <Border x:Name="ScriptPane" Visibility="Collapsed"
+                            Background="{StaticResource SurfaceBrush}">
+                        <DockPanel>
+                            <Grid DockPanel.Dock="Top" Margin="0,0,0,6">
+                                <TextBlock x:Name="ScriptTitle" Style="{StaticResource SectionLabel}"
+                                           Text="脚本动作" VerticalAlignment="Center"/>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <Button Style="{StaticResource BtnGhost}" Content="同步参数"
+                                            FontSize="{StaticResource FontSizeHint}" Padding="6,0" MinHeight="22"
+                                            ToolTip="按 Main 的签名重建动作的输入变量（保存时也会自动同步）"
+                                            Click="ScriptSync_Click"/>
+                                    <Button Style="{StaticResource BtnGhost}" Content="✓ 检查"
+                                            FontSize="{StaticResource FontSizeHint}" Padding="6,0" MinHeight="22"
+                                            Margin="6,0,0,0" ToolTip="只编译、不执行（与试运行同一套引用与资源根）"
+                                            Click="ScriptCheck_Click"/>
+                                    <Button Style="{StaticResource BtnGhost}" Content="▶ 运行"
+                                            FontSize="{StaticResource FontSizeHint}" Padding="6,0" MinHeight="22"
+                                            Margin="6,0,0,0" ToolTip="试运行 Main（不必先保存；会真的操作鼠标键盘）"
+                                            Click="ScriptRun_Click"/>
+                                    <Button Style="{StaticResource BtnGhost}" Content="步骤视图"
+                                            FontSize="{StaticResource FontSizeHint}" Padding="6,0" MinHeight="22"
+                                            Margin="6,0,0,0" ToolTip="切回步骤列表（加步骤 / 改流程时用）"
+                                            Click="ScriptToggleView_Click"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <Border DockPanel.Dock="Bottom" x:Name="ScriptInfoPanel" Visibility="Collapsed"
+                                    Margin="0,6,0,0" Padding="8,6" CornerRadius="6"
+                                    Background="{StaticResource SurfaceAltBrush}"
+                                    BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                                <StackPanel>
+                                    <TextBlock x:Name="ScriptParamsText" FontSize="{StaticResource FontSizeHint}"
+                                               Foreground="{StaticResource SecondaryTextBrush}" TextWrapping="Wrap"/>
+                                    <TextBlock x:Name="ScriptMenusText" FontSize="{StaticResource FontSizeHint}"
+                                               Foreground="{StaticResource SecondaryTextBrush}" TextWrapping="Wrap"
+                                               Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock x:Name="ScriptHint" DockPanel.Dock="Bottom" Style="{StaticResource HintLabel}"
+                                       TextWrapping="Wrap" Margin="0,6,0,0"
+                                       Text="源码是唯一真相：Main 的参数就是动作参数，return 的值就是结果；[ActionMenu] 方法挂到磁贴 / 悬浮的右键菜单。"/>
+
+                            <controls:SyntaxEditor x:Name="ScriptEditor" SyntaxLanguage="csharp"
+                                                   TextChanged="ScriptEditor_TextChanged"
+                                                   MinHeight="220"/>
+                        </DockPanel>
+                    </Border>
                     </Grid>
                 </DockPanel>
 

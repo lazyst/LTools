@@ -1,7 +1,8 @@
 # C# 脚本
 
-C# 脚本有两个动作单元：`script.csharp`（脚本层，默认在 LTools 进程内或普通权限宿主里跑）和
-`script.dotnet`（.NET 10 文件应用，`dotnet run --file`）。两者都不做后台服务；要让脚本跟着动作一直跑，
+C# 脚本有三个动作单元：`script.csharp`（脚本层，默认在 LTools 进程内或普通权限宿主里跑）、
+`script.dotnet`（.NET 10 文件应用，`dotnet run --file`）和 `script.action`（整个动作就是源码，
+见 [script-actions.md](script-actions.md)）。前两者都不做后台服务；要让脚本跟着动作一直跑，
 把动作声明成**常驻运行**（见 §3.1）。
 
 ## 0. 选哪个脚本单元
@@ -12,6 +13,7 @@ C# 脚本有两个动作单元：`script.csharp`（脚本层，默认在 LTools 
 | 单元 | 依赖 | 适合 |
 | --- | --- | --- |
 | `script.csharp` | **无** | 默认：解析 / 转换 / 调单元 / 调子动作 / 常驻 |
+| `script.action` | **无** | 整个动作是一段 C#：`Main` 参数 = 动作参数、返回值 = 结果、`[ActionMenu]` = 动作右键菜单（[script-actions.md](script-actions.md)） |
 | `script.assembly` | **无**（Roslyn 随包） | 编译 DLL 给后续脚本 `Assembly.LoadFrom` |
 | `script.ahk` | **无**（`runtime\autohotkey` 随包，不依赖本机安装） | 输入模拟、热键 / 窗口的语义化写法 |
 | `script.powershell` | 系统自带（pwsh 7 优先，否则 5.1） | 系统管理、现成的 PS 脚本 |
@@ -39,7 +41,8 @@ C# 脚本有两个动作单元：`script.csharp`（脚本层，默认在 LTools 
   `DispatcherSynchronizationContext`，脚本里的 `await` 回到同一线程。
 - **没显式填权限 / 线程时按源码推断**：出现 `System.Windows` / `PresentationFramework` /
   `System.Windows.Forms` / `new Window(` / `new Form(` → `normal + ui`；出现 `GetActiveObject` →
-  `normal + sta`；其余 → `inherit + background`。显式填了 `inherit` 又写界面代码，校验器直接报错；
+  `normal + sta`；其余 → `inherit + background`。校验与运行同一套规则：没填就不拦；显式填了 `inherit`
+  又写界面代码，校验器直接报错；
   `background / inherit` 下 `await` 之后调 `ctx.Call` / `ctx.RunUnit` 会给 warning。
 - **`mta` / `sta` 第一版只开放普通权限**：宿主每次运行一个新进程，公寓边界干净；继承模式仍然只有
   `background`（执行器线程），不会静默把 `mta` / `sta` 当成 `background`。
@@ -68,6 +71,7 @@ C# 脚本有两个动作单元：`script.csharp`（脚本层，默认在 LTools 
 | --- | --- |
 | `vars.Get(name)` | 读成 `Value`（未定义 = 空文本） |
 | `vars.Text / Number / Flag / Items` | 按类型读 |
+| `vars.Has(name)` | 变量表里有没有这个名字（脚本动作缺参数时回退到签名默认值） |
 | `vars.Set(name, value)` | 写回变量，类型保真 |
 | `vars.SetText / SetNumber / SetFlag / SetList` | 常用写入 |
 | `vars.Print(text)` | 写输出的 `stdout`（每行一条） |

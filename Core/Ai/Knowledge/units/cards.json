@@ -707,6 +707,625 @@
             "steps": [ { "unit": "flow.set", "in": { "name": "RespBody", "value": "hi ${Method} ${Path}" } } ] }
         ]
       }
+    },
+    "ltools.noteWrite": {
+      "aliases": ["写速记", "note write", "noteWrite"],
+      "summary": "把一段文本写成 LTools 速记；append 追加到已有速记。",
+      "pitfalls": ["create 不填 target；append 必须用 target 指定追加到哪条。", "stamp=true 会在正文前加时间与标题，正文本身不要重复写时间。"],
+      "refs": ["index"],
+      "example": {
+        "name": "把处理结果写成速记",
+        "variables": [
+          { "key": "notePath", "type": "text", "default": "" }
+        ],
+        "steps": [
+          { "unit": "ltools.noteWrite",
+            "in": { "body": "处理完成：共 3 个文件", "mode": "create", "title": "自动化结果", "stamp": true },
+            "out": { "path": "notePath" } },
+          { "unit": "ui.toast", "in": { "text": "已写入 ${notePath}" } }
+        ]
+      }
+    },
+    "ltools.noteList": {
+      "aliases": ["速记列表", "note list", "noteList"],
+      "summary": "按分类 / 关键字列速记；limit 控制条数。",
+      "pitfalls": ["list 是速记对象列表（title / category / time / path），不是路径列表。", "要读正文用 ltools.noteRead / noteGet，不要拿列表里的 snippet 当全文。"],
+      "refs": ["index"],
+      "example": {
+        "name": "列最近 10 条速记",
+        "variables": [
+          { "key": "notes", "type": "list", "default": [] },
+          { "key": "noteCount", "type": "number", "default": 0 }
+        ],
+        "steps": [
+          { "unit": "ltools.noteList", "in": { "limit": 10 },
+            "out": { "list": "notes", "count": "noteCount" } }
+        ]
+      }
+    },
+    "ltools.noteRead": {
+      "aliases": ["读速记", "note read", "noteRead"],
+      "summary": "读一条速记的正文；不指定时读最近一条。",
+      "pitfalls": ["找不到是 found=false，不报错；要失败就 flow.if + flow.stop。", "正文在 text；分类 / 标题 / 时间 / 路径各有输出。"],
+      "refs": ["index"],
+      "example": {
+        "name": "读最新一条速记",
+        "variables": [
+          { "key": "noteText", "type": "text", "default": "" },
+          { "key": "noteFound", "type": "bool", "default": false }
+        ],
+        "steps": [
+          { "unit": "ltools.noteRead", "out": { "text": "noteText", "found": "noteFound" } }
+        ]
+      }
+    },
+    "ltools.shareStatus": {
+      "aliases": ["共享状态", "share status", "shareStatus"],
+      "summary": "看局域网共享是否在跑、地址、收件数与最近错误。",
+      "pitfalls": ["running=false 时 urls 为空，先 shareToggle 再发。", "这是只读查询，不会打开防火墙或改设置。"],
+      "refs": ["index"],
+      "example": {
+        "name": "看共享是否在跑",
+        "variables": [
+          { "key": "shareRunning", "type": "bool", "default": false },
+          { "key": "shareUrl", "type": "text", "default": "" }
+        ],
+        "steps": [
+          { "unit": "ltools.shareStatus", "out": { "running": "shareRunning", "url": "shareUrl" } }
+        ]
+      }
+    },
+    "ltools.shareToggle": {
+      "aliases": ["开共享", "关共享", "share toggle"],
+      "summary": "打开 / 关闭局域网共享；toggle 按当前状态取反。",
+      "pitfalls": ["mode=on 才能发文件 / 文字；发完要不要关由用户定，别默认关。", "端口被占是 precondition，换端口去设置里改。"],
+      "refs": ["index"],
+      "example": {
+        "name": "打开共享",
+        "variables": [
+          { "key": "shareRunning", "type": "bool", "default": false }
+        ],
+        "steps": [
+          { "unit": "ltools.shareToggle", "in": { "mode": "on" },
+            "out": { "running": "shareRunning" } }
+        ]
+      }
+    },
+    "ltools.shareSendText": {
+      "aliases": ["共享发文字", "share text", "shareSendText"],
+      "summary": "把一段文字发到局域网共享的收件箱。",
+      "pitfalls": ["共享没开就发会失败：先 shareStatus / shareToggle。", "name 只是收件箱里的显示名，可留空。"],
+      "refs": ["index"],
+      "example": {
+        "name": "把结果发到共享",
+        "variables": [
+          { "key": "message", "type": "text", "default": "处理完成" }
+        ],
+        "steps": [
+          { "unit": "ltools.shareSendText", "in": { "text": "${message}" } }
+        ]
+      }
+    },
+    "ltools.stashList": {
+      "aliases": ["暂存区列表", "stash list", "stashList"],
+      "summary": "列暂存区里的动作 / 子动作草稿。",
+      "pitfalls": ["这是给用户看的暂存区，不是正式动作库；正式动作用 ltools_actions_list。", "kind=all 会把动作与子动作混在一起，按需筛。"],
+      "refs": ["index"],
+      "example": {
+        "name": "列暂存区里的动作草稿",
+        "variables": [
+          { "key": "drafts", "type": "list", "default": [] },
+          { "key": "draftCount", "type": "number", "default": 0 }
+        ],
+        "steps": [
+          { "unit": "ltools.stashList", "in": { "kind": "action" },
+            "out": { "list": "drafts", "count": "draftCount" } }
+        ]
+      }
+    },
+    "ltools.stashRun": {
+      "aliases": ["运行暂存", "stash run", "stashRun"],
+      "summary": "运行暂存区里的一个草稿，拿它的输出。",
+      "pitfalls": ["target 是草稿 id 或标题；运行的是草稿当前内容，不需要先采纳。", "会真的动键鼠 / 脚本；不确定时先让用户确认。"],
+      "refs": ["index"],
+      "example": {
+        "name": "运行一个暂存草稿",
+        "variables": [
+          { "key": "draftId", "type": "text", "default": "", "direction": "input" },
+          { "key": "stashOutputs", "type": "object", "default": {} }
+        ],
+        "steps": [
+          { "unit": "ltools.stashRun", "in": { "target": { "var": "draftId" } },
+            "out": { "outputs": "stashOutputs" } }
+        ]
+      }
+    },
+    "ltools.panelOpen": {
+      "aliases": ["打开面板", "panel open", "panelOpen"],
+      "summary": "把超级面板打开到指定页（动作 / 暂存区 / 功能）。",
+      "pitfalls": ["只是打开面板，不选中某个动作；要运行用 ltools.stashRun 或 actions 引用。", "page 省略 = 上次那一页。"],
+      "refs": ["index"],
+      "example": {
+        "name": "打开面板到暂存区",
+        "steps": [
+          { "unit": "ltools.panelOpen", "in": { "page": "stash" } }
+        ]
+      }
+    },
+    "ltools.backupNow": {
+      "aliases": ["立即备份", "backup now", "backupNow"],
+      "summary": "把数据根（配置 / 动作 / 资源 / 速记）打包成一份备份。",
+      "pitfalls": ["路径留空 = 默认备份目录；includeNotes 才会把速记带上。", "返回 path / size，别把整份备份再读进变量。"],
+      "refs": ["index"],
+      "example": {
+        "name": "备份数据和速记",
+        "variables": [
+          { "key": "backupPath", "type": "text", "default": "" },
+          { "key": "backupSize", "type": "number", "default": 0 }
+        ],
+        "steps": [
+          { "unit": "ltools.backupNow", "in": { "includeNotes": true },
+            "out": { "path": "backupPath", "size": "backupSize" } }
+        ]
+      }
+    },
+    "flow.parallel": {
+      "aliases": ["并行", "parallel", "同时跑"],
+      "summary": "几段步骤各自在子运行里同时跑；wait=all/any，超时 state=timeout 不算失败。",
+      "pitfalls": ["分支里不能用 flow.break / continue / return / stop，也不能再嵌套 run.start 的父运行。", "两支写同一个父变量是校验错误；要合并结果先在分支里写自己的变量，再在分支 out 里映射。", "试运行里不能开并行；只在「并发运行」档可用。"],
+      "refs": ["fields/conditions", "skills/flows"],
+      "example": {
+        "name": "两支同时跑",
+        "variables": [
+          { "key": "parallelState", "type": "text", "default": "" },
+          { "key": "activeTitle", "type": "text", "default": "" }
+        ],
+        "steps": [
+          { "unit": "flow.parallel",
+            "in": { "wait": "all", "timeoutMs": 5000 },
+            "out": { "state": "parallelState" },
+            "branches": [
+              { "name": "等一会儿", "steps": [
+                { "unit": "flow.delay", "in": { "ms": 300 } },
+                { "unit": "ui.toast", "in": { "text": "分支一完成" } }
+              ] },
+              { "name": "取前台窗口", "steps": [
+                { "unit": "window.foreground", "out": { "title": "activeTitle" } }
+              ] }
+            ] },
+          { "unit": "ui.toast",
+            "in": { "text": "并行收尾：${parallelState}；前台 ${activeTitle}" } }
+        ]
+      }
+    },
+    "run.start": {
+      "aliases": ["启动动作", "run start", "后台运行"],
+      "summary": "起一个动作的独立运行，拿 runId；入参按目标动作的输入变量名传。",
+      "pitfalls": ["需要「并发运行」档；同一动作自调用会被拒绝。", "入参写目标动作的 input 变量名，写错会被忽略，不是「未知参数」。", "起完要 run.wait 收结果，别用 flow.delay 猜它跑完没有。"],
+      "refs": ["skills/flows", "index"],
+      "example": {
+        "name": "后台启动一个动作",
+        "variables": [
+          { "key": "targetAction", "type": "text", "default": "", "direction": "input" },
+          { "key": "runId", "type": "text", "default": "" }
+        ],
+        "steps": [
+          { "unit": "run.start", "in": { "action": { "var": "targetAction" } },
+            "out": { "runId": "runId" } }
+        ]
+      }
+    },
+    "run.wait": {
+      "aliases": ["等待运行", "run wait", "等后台跑完"],
+      "summary": "等一次运行结束；拿 done / state / error / outputs。",
+      "pitfalls": ["done=false 只表示没等到（超时 / 还在跑），不是失败；用 state 判。", "outputs 是目标动作的输出变量字典，读 ${outputs.名}，不是字符串。"],
+      "refs": ["skills/flows", "index"],
+      "example": {
+        "name": "等后台运行并看输出",
+        "variables": [
+          { "key": "runId", "type": "text", "default": "", "direction": "input" },
+          { "key": "done", "type": "bool", "default": false },
+          { "key": "state", "type": "text", "default": "" },
+          { "key": "result", "type": "object", "default": {} }
+        ],
+        "steps": [
+          { "unit": "run.wait",
+            "in": { "run": { "var": "runId" }, "waitMs": 30000 },
+            "out": { "done": "done", "state": "state", "outputs": "result" } }
+        ]
+      }
+    },
+    "image.qrcodeGen": {
+      "aliases": ["生成二维码", "qrcode gen", "二维码"],
+      "summary": "把文本编成二维码 png；输出文件可直接发给识字 / 图片处理 / 剪贴板。",
+      "pitfalls": ["内容越长边长要越大（64–2048），默认 256 只适合短网址。", "安静区 margin 一般 ≥ 4，太小扫码器认不出。"],
+      "refs": ["index", "skills/author-action"],
+      "example": {
+        "name": "生成一个网址二维码",
+        "variables": [
+          { "key": "qrFile", "type": "text", "default": "" }
+        ],
+        "steps": [
+          { "unit": "image.qrcodeGen", "in": { "text": "https://example.com", "size": 320 },
+            "out": { "file": "qrFile" } }
+        ]
+      }
+    },
+    "image.qrcodeRead": {
+      "aliases": ["识别二维码", "qrcode read", "扫码"],
+      "summary": "读图片里的二维码；输出内容与类型。",
+      "pitfalls": ["找不到是 found=false，不报错。", "小图 / 模糊图先 image.transform 放大再读。"],
+      "refs": ["index", "skills/author-action"],
+      "example": {
+        "name": "读一张二维码图片",
+        "variables": [
+          { "key": "qrText", "type": "text", "default": "" },
+          { "key": "qrFound", "type": "bool", "default": false }
+        ],
+        "steps": [
+          { "unit": "image.qrcodeRead", "in": { "image": "files/qr.png" },
+            "out": { "value": "qrText", "found": "qrFound" } }
+        ]
+      }
+    },
+    "image.crop": {
+      "aliases": ["裁剪", "crop image", "按比例裁剪"],
+      "summary": "按归一化矩形 x,y,w,h（0–1）裁图；配合 CropBox 用。",
+      "pitfalls": ["crop 是 x,y,w,h 四个数；大于 1 按像素算。", "留空 target 写运行期缓存，下次运行开始清空；要留住就填 files/ 路径。"],
+      "refs": ["index", "skills/author-action"],
+      "example": {
+        "name": "裁掉图片四周一圈",
+        "variables": [
+          { "key": "cropped", "type": "text", "default": "" }
+        ],
+        "steps": [
+          { "unit": "image.crop", "in": { "image": "files/photo.png", "crop": "0.1,0.1,0.8,0.8" },
+            "out": { "file": "cropped" } }
+        ]
+      }
+    },
+    "image.transform": {
+      "aliases": ["图片处理", "resize image", "转格式"],
+      "summary": "裁剪 / 缩放 / 旋转 / 灰度 / 翻转 / 转格式，一个 operation 一种动作。",
+      "pitfalls": ["resize 宽高只填一个按比例；都填 0 会报错。", "crop 用 region（像素或 x,y,w,h），不是 image.crop 的归一化矩形。"],
+      "refs": ["index", "skills/author-action"],
+      "example": {
+        "name": "把图片缩到宽 800",
+        "variables": [
+          { "key": "resized", "type": "text", "default": "" }
+        ],
+        "steps": [
+          { "unit": "image.transform", "in": { "image": "files/photo.png", "operation": "resize", "width": 800 },
+            "out": { "file": "resized" } }
+        ]
+      }
+    },
+    "image.compose": {
+      "aliases": ["拼图", "compose image", "图片拼接"],
+      "summary": "把多张图按纵向 / 横向 / 网格拼成一张；不缩放原图。",
+      "pitfalls": ["images 是列表，不是单个路径。", "grid 的 columns 留空 / 0 = 自动；间距 gap 单位是像素。"],
+      "refs": ["index", "skills/author-action"],
+      "example": {
+        "name": "两张图纵向拼接",
+        "variables": [
+          { "key": "composed", "type": "text", "default": "" }
+        ],
+        "steps": [
+          { "unit": "image.compose",
+            "in": { "images": ["files/a.png", "files/b.png"], "layout": "vertical", "gap": 8 },
+            "out": { "file": "composed" } }
+        ]
+      }
+    },
+    "image.print": {
+      "aliases": ["打印图片", "print image"],
+      "summary": "把一张或多张图片发给打印机，一张一页，不弹对话框。",
+      "pitfalls": ["images 是列表；printer 留空 = 系统默认打印机。", "打印不可撤销，确认打印机再跑。"],
+      "refs": ["index", "skills/author-action"],
+      "example": {
+        "name": "打印一张图片",
+        "variables": [
+          { "key": "printed", "type": "bool", "default": false }
+        ],
+        "steps": [
+          { "unit": "image.print", "in": { "images": ["files/photo.png"] },
+            "out": { "ok": "printed" } }
+        ]
+      }
+    },
+    "clipboard.image": {
+      "aliases": ["剪贴板图片", "clipboard image", "图片进剪贴板"],
+      "summary": "把剪贴板里的图片存成 png，或把图片文件放进剪贴板。",
+      "pitfalls": ["read 不需要 path；write 才要。", "读出来是 png 文件路径，不是位图对象；要给 OCR / 找图直接用这个路径。"],
+      "refs": ["index", "skills/desktop-inspect"],
+      "example": {
+        "name": "把剪贴板里的图片存下来",
+        "variables": [
+          { "key": "clipImage", "type": "text", "default": "" },
+          { "key": "hasImage", "type": "bool", "default": false }
+        ],
+        "steps": [
+          { "unit": "clipboard.image", "in": { "operation": "read" },
+            "out": { "path": "clipImage", "found": "hasImage" } }
+        ]
+      }
+    },
+    "clipboard.files": {
+      "aliases": ["剪贴板文件", "clipboard files", "复制文件路径"],
+      "summary": "读剪贴板里复制的文件 / 文件夹路径，或把路径放进剪贴板（可剪切）。",
+      "pitfalls": ["read 不需要 list；write 的路径必须存在。", "输出 list 是完整路径，可直接给 flow.forEach 逐个处理。"],
+      "refs": ["index", "skills/desktop-inspect"],
+      "example": {
+        "name": "读剪贴板里的文件路径",
+        "variables": [
+          { "key": "files", "type": "list", "default": [] },
+          { "key": "fileCount", "type": "number", "default": 0 }
+        ],
+        "steps": [
+          { "unit": "clipboard.files", "in": { "operation": "read" },
+            "out": { "list": "files", "count": "fileCount" } }
+        ]
+      }
+    },
+    "clipboard.history": {
+      "aliases": ["剪贴板历史", "clipboard history"],
+      "summary": "列 / 删剪贴板历史条目。",
+      "pitfalls": ["历史可能为空（用户没开历史），found=false。", "delete 用 id；list 的 items 是对象列表。"],
+      "refs": ["index", "skills/desktop-inspect"],
+      "example": {
+        "name": "列最近 5 条剪贴板历史",
+        "variables": [
+          { "key": "history", "type": "list", "default": [] },
+          { "key": "historyCount", "type": "number", "default": 0 }
+        ],
+        "steps": [
+          { "unit": "clipboard.history", "in": { "operation": "list", "limit": 5 },
+            "out": { "items": "history", "count": "historyCount" } }
+        ]
+      }
+    },
+    "file.write": {
+      "aliases": ["写文件", "write file", "保存文本"],
+      "summary": "把文本写进文件；append=false 覆盖，true 追加。",
+      "pitfalls": ["路径不存在时父目录不会自动建（先 file.operation mkdir）。", "写动作素材用 __files 拼绝对路径；写运行期临时文件先 file.tempPath。"],
+      "refs": ["skills/scripts", "index"],
+      "example": {
+        "name": "写一段文本到临时文件",
+        "variables": [
+          { "key": "tmpFile", "type": "text", "default": "" },
+          { "key": "written", "type": "text", "default": "" },
+          { "key": "writeOk", "type": "bool", "default": false }
+        ],
+        "steps": [
+          { "unit": "file.tempPath", "in": { "ext": "txt" }, "out": { "path": "tmpFile" } },
+          { "unit": "file.write", "in": { "path": { "var": "tmpFile" }, "text": "hello" },
+            "out": { "path": "written", "ok": "writeOk" } }
+        ]
+      }
+    },
+    "file.exists": {
+      "aliases": ["路径信息", "path exists", "文件存在"],
+      "summary": "查路径存在 / 文件还是文件夹 / 大小 / 时间。",
+      "pitfalls": ["不存在不是失败，exists=false。", "lnkTarget 只对快捷方式有意义。"],
+      "refs": ["skills/scripts", "index"],
+      "example": {
+        "name": "查 win.ini 是否存在",
+        "variables": [
+          { "key": "exists", "type": "bool", "default": false },
+          { "key": "size", "type": "number", "default": 0 }
+        ],
+        "steps": [
+          { "unit": "file.exists", "in": { "path": "C:/Windows/win.ini" },
+            "out": { "exists": "exists", "size": "size" } }
+        ]
+      }
+    },
+    "file.zip": {
+      "aliases": ["压缩", "解压", "zip"],
+      "summary": "压缩文件 / 文件夹，或解压 zip。",
+      "pitfalls": ["zip 的 path 是源、target 是目标 zip；unzip 反过来。", "overwrite=false 时目标已存在会失败，先 file.exists 判。"],
+      "refs": ["skills/scripts", "index"],
+      "example": {
+        "name": "把一个文件夹压成 zip",
+        "variables": [
+          { "key": "zipPath", "type": "text", "default": "" },
+          { "key": "zipCount", "type": "number", "default": 0 }
+        ],
+        "steps": [
+          { "unit": "file.zip", "in": { "operation": "zip", "path": "files", "target": "files/out.zip", "overwrite": true },
+            "out": { "path": "zipPath", "count": "zipCount" } }
+        ]
+      }
+    },
+    "file.tempPath": {
+      "aliases": ["临时文件", "temp path", "临时目录"],
+      "summary": "拿一个运行期临时文件路径（按扩展名）。",
+      "pitfalls": ["运行结束会清理，别把要保留的产物写这里。", "要落盘到动作素材就写 files/ 下的路径。"],
+      "refs": ["skills/scripts", "index"],
+      "example": {
+        "name": "拿一个临时 txt 路径",
+        "variables": [
+          { "key": "tmpFile", "type": "text", "default": "" }
+        ],
+        "steps": [
+          { "unit": "file.tempPath", "in": { "ext": "txt" }, "out": { "path": "tmpFile" } }
+        ]
+      }
+    },
+    "app.process": {
+      "aliases": ["进程操作", "process", "结束进程"],
+      "summary": "按进程名或 pid 查数量 / 进程号 / 结束进程。",
+      "pitfalls": ["进程名不含 .exe；给了 pid 就忽略 name。", "kill 会等它真的退出，杀不掉整步失败；系统进程不要碰。"],
+      "refs": ["skills/desktop-inspect", "index"],
+      "example": {
+        "name": "查记事本开了几个",
+        "variables": [
+          { "key": "notepadCount", "type": "number", "default": 0 },
+          { "key": "notepadRunning", "type": "bool", "default": false }
+        ],
+        "steps": [
+          { "unit": "app.process", "in": { "name": "notepad", "operation": "count" },
+            "out": { "count": "notepadCount", "found": "notepadRunning" } }
+        ]
+      }
+    },
+    "app.processList": {
+      "aliases": ["进程列表", "process list"],
+      "summary": "列进程；可按名称过滤、按内存 / 启动时间排序。",
+      "pitfalls": ["list 是对象列表（name / pid / mem 等），要字段先看 units_get 输出。", "limit 默认有限，别一次拉全机进程。"],
+      "refs": ["skills/desktop-inspect", "index"],
+      "example": {
+        "name": "列内存占用前 5 的进程",
+        "variables": [
+          { "key": "topProcesses", "type": "list", "default": [] }
+        ],
+        "steps": [
+          { "unit": "app.processList", "in": { "sort": "mem", "limit": 5 },
+            "out": { "list": "topProcesses" } }
+        ]
+      }
+    },
+    "window.foreground": {
+      "aliases": ["前台窗口", "foreground window"],
+      "summary": "拿当前前台窗口的标题 / 进程 / 句柄。",
+      "pitfalls": ["只读一次；焦点可能马上变，别隔很多步再用。", "没有前台窗口时 found=false。"],
+      "refs": ["skills/desktop-inspect"],
+      "example": {
+        "name": "读当前前台窗口",
+        "variables": [
+          { "key": "activeTitle", "type": "text", "default": "" },
+          { "key": "activeHandle", "type": "number", "default": 0 }
+        ],
+        "steps": [
+          { "unit": "window.foreground", "out": { "title": "activeTitle", "handle": "activeHandle" } }
+        ]
+      }
+    },
+    "window.message": {
+      "aliases": ["窗口消息", "window message", "WM_CLOSE"],
+      "summary": "向窗口发 Windows 消息（关闭 / 自定义 send / post）。",
+      "pitfalls": ["message 是十进制或 0x 十六进制；0x0010 = WM_CLOSE。", "send 等目标处理（带 timeoutMs），post 只投递；不确定用 post。"],
+      "refs": ["skills/desktop-inspect"],
+      "example": {
+        "name": "关闭记事本窗口",
+        "variables": [
+          { "key": "sent", "type": "bool", "default": false }
+        ],
+        "steps": [
+          { "unit": "window.message", "in": { "operation": "close", "title": "记事本" },
+            "out": { "sent": "sent" } }
+        ]
+      }
+    },
+    "ui.input": {
+      "aliases": ["用户输入", "input box", "输入框"],
+      "summary": "弹一个输入框收一行 / 一段文本；取消 found=false。",
+      "pitfalls": ["整步需要人操作，AI 真跑会被 needs_human 拦住。", "要多个字段用 ui.form；要选项用 ui.select。"],
+      "refs": ["skills/ui-xaml", "skills/forms"],
+      "example": {
+        "name": "让用户填一句备注",
+        "variables": [
+          { "key": "answer", "type": "text", "default": "" },
+          { "key": "answered", "type": "bool", "default": false }
+        ],
+        "steps": [
+          { "unit": "ui.input", "in": { "title": "备注", "prompt": "这一轮要记什么？" },
+            "out": { "text": "answer", "found": "answered" } }
+        ]
+      }
+    },
+    "ui.select": {
+      "aliases": ["用户选择", "select option", "让用户选"],
+      "summary": "列候选让用户选一项；取消 / 超时 found=false。",
+      "pitfalls": ["options 是列表（每行一项），不能为空。", "需要人操作；不要用它决定不可逆操作后还继续硬跑。"],
+      "refs": ["skills/ui-xaml", "skills/forms"],
+      "example": {
+        "name": "让用户选一个模式",
+        "variables": [
+          { "key": "choice", "type": "text", "default": "" },
+          { "key": "picked", "type": "bool", "default": false }
+        ],
+        "steps": [
+          { "unit": "ui.select", "in": { "title": "选择模式", "options": ["快速", "完整"] },
+            "out": { "value": "choice", "found": "picked" } }
+        ]
+      }
+    },
+    "input.clickText": {
+      "aliases": ["文字点击", "click text", "点文字"],
+      "summary": "在区域里 OCR 找文字并点击；找不到这一步失败。",
+      "pitfalls": ["同屏多个同名文字用 index 选第几个（1 起）。", "找不到是 notFound，不会静默跳过；需要等出现用 untilFound=true。"],
+      "refs": ["skills/desktop-inspect"],
+      "example": {
+        "name": "点前台窗口里的「确定」",
+        "steps": [
+          { "unit": "input.clickText", "in": { "text": "确定", "region": "foreground", "match": "exact" } }
+        ]
+      }
+    },
+    "input.clickImage": {
+      "aliases": ["图片点击", "click image", "点图"],
+      "summary": "按模板图在屏幕里找图并点击；找不到这一步失败。",
+      "pitfalls": ["模板图必须在草稿 files/ 里，先用 ltools_screenshot 产。", "相似度不够调 minScore，不要用坐标偏移硬凑。"],
+      "refs": ["skills/desktop-inspect"],
+      "example": {
+        "name": "在屏幕里点模板按钮",
+        "steps": [
+          { "unit": "input.clickImage",
+            "in": { "image": "files/button.png", "region": "screen", "minScore": 0.9 } }
+        ]
+      }
+    },
+    "input.waitKey": {
+      "aliases": ["等待按键", "wait key", "等快捷键"],
+      "summary": "等用户按下一个键 / 组合键，返回键名与是否等到。",
+      "pitfalls": ["超时是 found=false，不报错；要失败自己判。", "swallow=true 会吃掉这次按键，别对系统快捷键乱用。"],
+      "refs": ["skills/desktop-inspect"],
+      "example": {
+        "name": "等用户按 Esc",
+        "variables": [
+          { "key": "key", "type": "text", "default": "" },
+          { "key": "keyFound", "type": "bool", "default": false }
+        ],
+        "steps": [
+          { "unit": "input.waitKey", "in": { "keys": "esc", "timeoutMs": 5000 },
+            "out": { "key": "key", "found": "keyFound" } }
+        ]
+      }
+    },
+    "screen.table": {
+      "aliases": ["表格识别", "table ocr", "屏幕表格"],
+      "summary": "把屏幕 / 图片里的表格读成行列，可输出 TSV / CSV。",
+      "pitfalls": ["没有表格线也能按文字位置聚类，但窄列容易并在一起。", "识别不到是 found=false；别把它当 CSV 读写单元。"],
+      "refs": ["skills/desktop-inspect", "fields/screen-region"],
+      "example": {
+        "name": "识别前台窗口里的表格",
+        "variables": [
+          { "key": "tableText", "type": "text", "default": "" },
+          { "key": "tableFound", "type": "bool", "default": false }
+        ],
+        "steps": [
+          { "unit": "screen.table", "in": { "source": "foreground" },
+            "out": { "text": "tableText", "found": "tableFound" } }
+        ]
+      }
+    },
+    "script.action": {
+      "aliases": ["脚本动作", "script action", "Main 源码"],
+      "summary": "整个动作就是一段 C#：Main 参数 = 动作参数、return = 结果、[ActionMenu] = 右键菜单。",
+      "pitfalls": ["参数以 Main 签名为准；不要手写它的 input 变量，保存时按签名同步。", "菜单方法必须无参 void，点击只跑那个方法、不弹参数表单。", "动作只能有一个 script.action 步骤时才显示菜单。"],
+      "refs": ["skills/script-action", "fields/script-api"],
+      "example": {
+        "name": "用脚本动作打招呼",
+        "variables": [
+          { "key": "greeting", "type": "text", "default": "" }
+        ],
+        "steps": [
+          { "unit": "script.action",
+            "in": { "source": "string Main(string name = \"世界\") => $\"你好，{name}\";" },
+            "out": { "value": "greeting" } }
+        ]
+      }
     }
   }
 }

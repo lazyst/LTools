@@ -338,6 +338,9 @@ public partial class ActionEditorWindow
     /// </remarks>
     private void SyncCurrentTarget()
     {
+        // 脚本动作的源码视图：切目标前先把编辑器里的源码写回去，别让切换吞掉改动。
+        PushScriptSource();
+
         string name = (NameBox.Text ?? "").Trim();
         string description = (DescriptionBox.Text ?? "").Trim();
         string icon = IconPicker.SelectedIcon ?? "";
@@ -591,6 +594,7 @@ public partial class ActionEditorWindow
     {
         BuildVariableRows();
         ReloadRows();
+        RefreshScriptPane();
     }
 
     private void UpdateTargetBusy(bool busy)
@@ -601,8 +605,17 @@ public partial class ActionEditorWindow
         Cursor = busy ? System.Windows.Input.Cursors.Wait : null;
     }
 
-    private void UpdateStepsHeader() =>
+    private void UpdateStepsHeader()
+    {
+        // 脚本动作的源码视图把「步骤」换成「脚本动作」；其它调用点（切换目标时的忙碌态）别把它改回去。
+        if (_scriptView && IsScriptOnly(_program))
+        {
+            StepsHeader.Text = "脚本动作";
+            return;
+        }
+
         StepsHeader.Text = _targetLoadPending ? _targetHeader + " · 正在打开…" : _targetHeader;
+    }
 
 
     private string DisplayName() =>

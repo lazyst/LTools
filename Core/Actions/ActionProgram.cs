@@ -28,6 +28,20 @@ public sealed class VariableDef
     [JsonPropertyName("label")]
     public string Label { get; set; } = "";
 
+    /// <summary>参数框里输入框下方那行说明（可选；脚本动作从 <c>[ActionParameter]</c> 同步）。</summary>
+    [JsonPropertyName("description")]
+    public string Description { get; set; } = "";
+
+    /// <summary>
+    /// 参数框的下拉选项，每行「标题|值」（只对 text 变量有意义；空 = 普通输入框）。
+    /// </summary>
+    [JsonPropertyName("options")]
+    public string Options { get; set; } = "";
+
+    /// <summary>参数框用多行输入框。</summary>
+    [JsonPropertyName("multiLine")]
+    public bool MultiLine { get; set; }
+
     [JsonPropertyName("direction")]
     public VariableDirection Direction { get; set; }
 
@@ -41,6 +55,9 @@ public sealed class VariableDef
         Type = Type,
         Default = Default,
         Label = Label,
+        Description = Description,
+        Options = Options,
+        MultiLine = MultiLine,
         Direction = Direction,
     };
 

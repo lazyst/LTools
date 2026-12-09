@@ -150,22 +150,27 @@ public sealed class CSharpScriptUnit : IStepUnit, IValidatingUnit
 
         string? permission = ProgramWalker.LiteralText(ctx.Step, "permission")?.Trim().ToLowerInvariant();
         string? thread = ProgramWalker.LiteralText(ctx.Step, "thread")?.Trim().ToLowerInvariant();
-        string effectivePermission = permission ?? "inherit";
-        string effectiveThread = thread ?? "background";
+        bool permissionSet = ctx.Step.In.TryGetValue("permission", out StepArg? permissionArg)
+                             && !permissionArg.IsEmpty;
+        bool threadSet = ctx.Step.In.TryGetValue("thread", out StepArg? threadArg)
+                         && !threadArg.IsEmpty;
+        (string effectivePermission, string effectiveThread) =
+            ScriptInference.Effective(code, permissionSet, permission, threadSet, thread);
 
+        // 没填 = 运行期按源码推断（normal + ui），不能按 inherit 拦。
         if (ScriptInference.UsesUi(code))
         {
             if (effectivePermission == "inherit")
                 ctx.Error("permission",
                     "代码里有 WPF / WinForms 界面：必须用「普通权限 + UI 线程」，否则窗口留在提权进程里，"
                     + "资源管理器拖放与 UiHost 自动化都会失效");
-            else if (effectiveThread is not "ui")
+            else if (thread != null && thread != "ui")
                 ctx.Warning("thread",
                     "代码里有界面：建议 thread = ui（STA + WPF）；background / mta / sta 下开窗口会不稳");
         }
 
         if (ScriptInference.AwaitCrossesContext(code)
-            && (effectivePermission == "inherit" || effectiveThread == "background"))
+            && (effectivePermission is "inherit" || effectiveThread is "background"))
             ctx.Warning("thread",
                 "background / inherit 下 await 之后线程可能已变，再调 ctx.Call / ctx.RunUnit 会报 precondition；"
                 + "要这么写请用 normal + sta / ui");

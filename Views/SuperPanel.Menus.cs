@@ -11,6 +11,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using LTools.Config;
 using LTools.Core;
+using LTools.Core.Actions;
 using LTools.Core.Ai;
 using LTools.Core.Link;
 using LTools.Features;
@@ -47,6 +48,7 @@ public partial class SuperPanelWindow
         }
 
         var simple = SimpleActions.KindOf(action);
+        AppendScriptMenu(menu, action);
         AddMenuItem(menu, simple != null ? "编辑简单动作" : "编辑", () => EditAction(tref));
         if (simple != null)
             AddMenuItem(menu, "转换为组合动作", () => ConvertAction(tref));
@@ -76,6 +78,54 @@ public partial class SuperPanelWindow
         AddMenuItem(menu, "从此组移除", () => RemoveFromGroup(tref));
         AddMenuItem(menu, "删除动作", () => DeleteAction(tref.ActionId!), danger: true);
         return menu;
+    }
+
+    /// <summary>
+    /// 脚本动作的 <c>[ActionMenu]</c> 方法：直接挂在磁贴菜单最前面（标题里的 <c>/</c> 生成子菜单），
+    /// 点击只跑那个方法、不跑 <c>Main</c>、不弹参数表单。
+    /// </summary>
+    private void AppendScriptMenu(ContextMenu menu, ActionDto? action)
+    {
+        if (action == null) return;
+        IReadOnlyList<Core.Scripting.ScriptMenu> items = ScriptMenus.Of(action);
+        if (items.Count == 0) return;
+
+        foreach (ScriptMenuNode node in ScriptMenus.BuildTree(items))
+            menu.Items.Add(BuildScriptMenuItem(menu, node, action.Id));
+        menu.Items.Add(new Separator());
+    }
+
+    private MenuItem BuildScriptMenuItem(ContextMenu root, ScriptMenuNode node, string actionId)
+    {
+        var item = new MenuItem
+        {
+            Header = node.Title,
+            ToolTip = string.IsNullOrWhiteSpace(node.Item?.Description) ? null : node.Item.Description,
+        };
+        MenuIcons.Apply(item, node.Item?.Icon);
+
+        foreach (ScriptMenuNode child in node.Children)
+            item.Items.Add(BuildScriptMenuItem(root, child, actionId));
+
+        if (node.Item != null)
+        {
+            string method = node.Item.Method;
+            item.Click += (_, _) => InvokeAfterMenuClosed(root, () => RunScriptMenu(actionId, method));
+        }
+        else if (item.Items.Count > 0)
+        {
+            // 父菜单点一下也要展开（WPF 默认只认悬停）
+            item.Click += (_, _) => item.IsSubmenuOpen = true;
+        }
+
+        return item;
+    }
+
+    private void RunScriptMenu(string actionId, string method)
+    {
+        Features.SuperPanel.CloseAfterUse();
+        if (PanelHostBridge.TryForwardRun(actionId, _invokeX, _invokeY, RunSource.Panel, method)) return;
+        ActionExecutor.RunRef(actionId, _invokeX, _invokeY, RunSource.Panel, method);
     }
 
     /// <summary>内置功能的磁贴菜单：功能只读，能改的只有参数与悬浮 / 移除。</summary>

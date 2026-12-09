@@ -38,6 +38,8 @@
      `#r` 可写 DLL 路径（相对 `files/`）或框架程序集简单名（`#r "System.Diagnostics.Process"`）。
      找不到会报 `precondition`，同时提示两种写法；进程内不支持 NuGet。
    - 要跟着动作常驻：`program.resident = true` + 脚本 `timeoutMs = -1`。
+   - 要开窗口：只能 `permission: normal` + `thread: ui`（独立降权进程）；此时 `ctx.Call` / `ctx.RunUnit`
+     与提权窗口都不可用。界面 + 自动化用 `ui.xaml`（按钮事件 → `sub:子动作`）。
 2. **短脚本 · `script.python` / `script.powershell` / `script.ahk`（要依赖时才用）**
    - 变量用 `LTOOLS_VARS_IN`（全部变量 JSON，只读）与 `LTOOLS_VARS_OUT`（写回 JSON）交换。
    - Python 优先 `from ltools import vars`：`vars.get / set / list / flush`，类型按 JSON 保留。

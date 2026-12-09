@@ -376,7 +376,7 @@ internal static class ScrollInputKinds
 /// 执行一个动作 / 内置功能。引用形如 <c>01abc…</c>（动作 Id）或 <c>common.capture</c>（内置功能）。
 /// <c>Source</c> 是 <c>RunSource</c> 的枚举名（宿主不直接引用它，字符串最省事）。
 /// </summary>
-internal sealed record RunActionRequest(string Reference, int X, int Y, string Source);
+internal sealed record RunActionRequest(string Reference, int X, int Y, string Source, string? ScriptEntry = null);
 
 /// <summary>
 /// 面板的结构与执行类操作（**只剩提权进程才做得了的**）。建 / 改 / 删 / 复制动作本身走

@@ -24,7 +24,19 @@ namespace LTools.Views;
 /// </remarks>
 public partial class ParamInputDialog : Window
 {
-    private readonly List<(VariableDef Def, TextBox Box)> _rows = new();
+    /// <summary>一行参数：读 / 写都走同一对委托，输入框与下拉共用后面的逻辑。</summary>
+    private sealed class Row
+    {
+        public required VariableDef Def { get; init; }
+        public required Func<string> Read { get; init; }
+        public required Action<string> Write { get; init; }
+        public required Control Focus { get; init; }
+    }
+
+    private readonly List<Row> _rows = new();
+
+    /// <summary>下拉选项（ComboBox 的 item）。</summary>
+    private sealed record OptionItem(string Label, string Value);
 
     public IReadOnlyDictionary<string, Value> Values { get; private set; } =
         new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase);
@@ -39,7 +51,7 @@ public partial class ParamInputDialog : Window
         if (!string.IsNullOrWhiteSpace(hint)) HintText.Text = hint;
 
         Build(variables, initial);
-        Loaded += (_, _) => _rows.FirstOrDefault().Box?.Focus();
+        Loaded += (_, _) => _rows.FirstOrDefault()?.Focus.Focus();
     }
 
     /// <summary>
@@ -85,7 +97,8 @@ public partial class ParamInputDialog : Window
             string key = (variable.Key ?? "").Trim();
             if (key.Length == 0) continue;
 
-            bool multiLine = variable.Type is ValueKind.list or ValueKind.@object;
+            bool multiLine = variable.MultiLine
+                             || variable.Type is ValueKind.list or ValueKind.@object;
 
             // 有显示名就「显示名（变量名）」，没有就只写变量名 —— 变量名才是真参数名。
             string caption = string.IsNullOrWhiteSpace(variable.Label)
@@ -99,17 +112,62 @@ public partial class ParamInputDialog : Window
                 Margin = new Thickness(0, _rows.Count == 0 ? 0 : 10, 0, 4),
             });
 
-            var box = new TextBox
-            {
-                Text = Prefill(variable, initial),
-                MinHeight = multiLine ? 64 : 30,
-                AcceptsReturn = multiLine,
-                TextWrapping = multiLine ? TextWrapping.Wrap : TextWrapping.NoWrap,
-                VerticalScrollBarVisibility = multiLine ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled,
-            };
-            Inputs.Children.Add(box);
+            string prefill = Prefill(variable, initial);
+            Control editor;
+            Func<string> read;
+            Action<string> write;
 
-            _rows.Add((variable, box));
+            var options = variable.Type == ValueKind.text
+                ? ParamOptions.Parse(variable.Options)
+                : Array.Empty<(string Label, string Value)>();
+
+            if (options.Count > 0)
+            {
+                var items = options.Select(o => new OptionItem(o.Label, o.Value)).ToList();
+                var combo = new ComboBox
+                {
+                    MinHeight = 30,
+                    ItemsSource = items,
+                    DisplayMemberPath = nameof(OptionItem.Label),
+                    VerticalAlignment = VerticalAlignment.Top,
+                };
+                combo.SelectedItem = items.FirstOrDefault(o => o.Value == prefill)
+                                     ?? items.FirstOrDefault(o => o.Label == prefill)
+                                     ?? items[0];
+                editor = combo;
+                read = () => (combo.SelectedItem as OptionItem)?.Value ?? items[0].Value;
+                write = text => combo.SelectedItem =
+                    items.FirstOrDefault(o => o.Value == text) ?? items[0];
+            }
+            else
+            {
+                var box = new TextBox
+                {
+                    Text = prefill,
+                    MinHeight = multiLine ? 64 : 30,
+                    AcceptsReturn = multiLine,
+                    TextWrapping = multiLine ? TextWrapping.Wrap : TextWrapping.NoWrap,
+                    VerticalScrollBarVisibility = multiLine ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled,
+                };
+                editor = box;
+                read = () => box.Text;
+                write = text => box.Text = text;
+            }
+
+            Inputs.Children.Add(editor);
+
+            if (!string.IsNullOrWhiteSpace(variable.Description))
+            {
+                Inputs.Children.Add(new TextBlock
+                {
+                    Text = variable.Description,
+                    Style = (Style)FindResource("HintLabel"),
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 2, 0, 0),
+                });
+            }
+
+            _rows.Add(new Row { Def = variable, Read = read, Write = write, Focus = editor });
         }
     }
 
@@ -129,21 +187,22 @@ public partial class ParamInputDialog : Window
     /// <summary>每个框填回变量表里的默认值（用户改乱了想重来）。</summary>
     private void Defaults_Click(object sender, RoutedEventArgs e)
     {
-        foreach (var (def, box) in _rows) box.Text = ListText.Display(def.Seed());
+        foreach (Row row in _rows) row.Write(ListText.Display(row.Def.Seed()));
     }
 
     private void Ok_Click(object sender, RoutedEventArgs e)
     {
         var values = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var (variable, box) in _rows)
+        foreach (Row row in _rows)
         {
+            VariableDef variable = row.Def;
             string key = (variable.Key ?? "").Trim();
-            if (!ListText.TryParseDefault(variable.Type, box.Text, out Value? value, out string error))
+            if (!ListText.TryParseDefault(variable.Type, row.Read(), out Value? value, out string error))
             {
                 ConfirmDialog.Info(this, "参数", $"「{key}」填得不对：\n{error}");
-                box.Focus();
-                box.SelectAll();
+                row.Focus.Focus();
+                if (row.Focus is TextBox box) box.SelectAll();
                 return;
             }
 

@@ -9,6 +9,8 @@
 - 真实执行只受「设置 → 连接 → AI 助手 → 允许 AI 真跑」控制；关着时 `staging_run` / `probe` / `http` /
   `browser_*` 返回 `real_run_disabled`，别反复重试。
 - 不发明动作单元键、参数键、输出键、选项值。键以 `units_list` / `units_get` 为准。
+- 脚本动作（`script.action`）：参数以 `Main` 签名为准（`[ActionParameter]`），别手写它的 input 变量；
+  菜单方法用 `[ActionMenu]`（无参 `void`，标题唯一），点击只跑那个方法。
 - 一个意图查一次。没命中就说没命中，不换同义词反复查。
 
 ## 五步循环

@@ -7,7 +7,7 @@
 - XAML：`Views/ActionEditor/ActionEditorWindow.xaml`，`MinWidth 1046` / `MinHeight 560`。
 - 逻辑按职责拆 `partial`：`Toolbox` / `Steps` / `DragSort` / `Drawer` / `Panes` / `Variables` / `History` / `Dirty` /
   `Autosave` / `Diagnose` / `Search` / `Run` / `StepText` / `Templates` / `CategoryNav` / `Macro` / `Menu` /
-  `SubNav` / `Targets` / `Jump`。
+  `SubNav` / `Targets` / `Jump` / `Script`。
 - 右栏两页：变量表（360）与参数抽屉（打开 440，收起回 360；拖宽记 `ui.json` 的 `EditorDrawerWidth`，钳 300–720）。
   记下的是偏好，真正设宽度一律经 `ApplyDrawerWidth()` / `MaxFittingRightWidth()` 夹到窗口内。
 - 左右栏都能收起：分隔线旁的 14×44 胶囊把手，或双击分隔线；收起后留 16px 窄轨，中栏（`*`）吃满剩下的宽度。
@@ -40,6 +40,10 @@
     中间步骤行悬停是整行浅灰底（块头 / 注释用自己的淡底），选中是浅主色底（`PrimarySoft`）+ 左侧主色条。
 - 「改 id…」改的是动作内 slug，`LocalSubActionRename` 同时改 `sub.run` 的 `subAction`、`ui.xaml` 的
   `tickAction` 与 XAML 里所有 `sub:旧id`；只改字面量，变量引用的 id 留到运行期。
+- 动作只有一个 `script.action` 步骤时，中栏默认切到**源码视图**（`ActionEditorWindow.Script.cs`）：
+  检查（只编译）/ 试运行 / 同步参数 / 切回步骤视图；头部、试运行条与诊断仍在外层，切视图不丢它们。
+  源码是唯一真相：输入变量从 `Main` 签名同步，变量表里的输入行只读；源码视图里的改动随「确定」写回，
+  切目标 / 校验 / 试运行前也会先写回。详见 [script-actions.md](script-actions.md)。
 
 ## 2. 工具箱（左栏）
 

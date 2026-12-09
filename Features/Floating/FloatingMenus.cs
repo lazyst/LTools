@@ -4,6 +4,8 @@ using System.Windows;
 using System.Windows.Controls;
 using LTools.Config;
 using LTools.Core;
+using LTools.Core.Actions;
+using LTools.Core.Scripting;
 using LTools.Features.Builtin;
 using LTools.Features.Panel;
 using LTools.Views;
@@ -44,6 +46,7 @@ internal static class FloatingMenus
         {
             string name = BindingRef.Describe(item.Members[0].ActionId);
             Add(menu, $"运行「{name}」", () => Run(item.Members[0].ActionId));
+            AppendScriptMenu(menu, item.Members[0].ActionId);
         }
 
         // 内置功能不是动作：只给「参数…」，不给「编辑动作」
@@ -167,6 +170,54 @@ internal static class FloatingMenus
         }
         AppLog.Info("Floating", $"菜单运行：{BindingRef.Describe(actionId)}");
         ActionExecutor.RunRef(actionId, 0, 0, RunSource.Floating);
+    }
+
+    /// <summary>脚本动作的 <c>[ActionMenu]</c> 方法：标题里的 <c>/</c> 生成子菜单，点击只跑那个方法。</summary>
+    private static void AppendScriptMenu(ContextMenu menu, string actionId)
+    {
+        IReadOnlyList<ScriptMenu> items = ScriptMenus.Of(ActionRegistry.FindById(actionId));
+        if (items.Count == 0) return;
+
+        foreach (ScriptMenuNode node in ScriptMenus.BuildTree(items))
+            menu.Items.Add(BuildScriptItem(node, actionId));
+        menu.Items.Add(new Separator());
+    }
+
+    private static MenuItem BuildScriptItem(ScriptMenuNode node, string actionId)
+    {
+        var item = new MenuItem
+        {
+            Header = node.Title,
+            ToolTip = string.IsNullOrWhiteSpace(node.Item?.Description) ? null : node.Item.Description,
+        };
+        MenuIcons.Apply(item, node.Item?.Icon);
+
+        foreach (ScriptMenuNode child in node.Children)
+            item.Items.Add(BuildScriptItem(child, actionId));
+
+        if (node.Item != null)
+        {
+            string method = node.Item.Method;
+            item.Click += (_, _) => RunEntry(actionId, method);
+        }
+        else if (item.Items.Count > 0)
+        {
+            item.Click += (_, _) => item.IsSubmenuOpen = true;
+        }
+
+        return item;
+    }
+
+    private static void RunEntry(string actionId, string method)
+    {
+        if (!BindingRef.Exists(actionId))
+        {
+            ToastService.Show("动作 / 功能不存在：" + actionId);
+            FloatingManager.RefreshAll();
+            return;
+        }
+        AppLog.Info("Floating", $"菜单运行：{BindingRef.Describe(actionId)} · {method}");
+        ActionExecutor.RunRef(actionId, 0, 0, RunSource.Floating, method);
     }
 
     private static void EditAction(string actionId)

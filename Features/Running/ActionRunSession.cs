@@ -33,6 +33,9 @@ internal sealed record RunJob
     public IReadOnlyDictionary<string, Value>? InitialVariables { get; init; }
     public string? StopBeforePath { get; init; }
 
+    /// <summary>这次运行要跑的脚本动作入口（菜单点击带方法名）；空 = 步骤声明 / Main。</summary>
+    public string ScriptEntry { get; init; } = "";
+
     /// <summary>父运行的 <c>runId</c>；顶层运行为 null。</summary>
     public string? ParentRunId { get; init; }
 

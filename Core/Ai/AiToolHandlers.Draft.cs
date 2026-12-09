@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using LTools.Core.Actions;
+using LTools.Core.Scripting;
 using LTools.Core.Storage;
 using LTools.Features;
 using LTools.Features.Script;
@@ -265,28 +266,21 @@ internal static partial class AiToolHandlers
         string filesDir = DraftStore.FilesDir(draftId);
         foreach ((Step step, string path, string label, _) in steps)
         {
+            if (step.Unit.Equals("script.action", StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (ActionIssue issue in CheckScriptAction(step, path, label, filesDir))
+                    yield return issue;
+                continue;
+            }
+
             CodeCheckKind kind = CodeCheck.KindOf(step.Unit);
             if (kind == CodeCheckKind.none) continue;
 
             string code = Literal(step, "code");
-            if (string.IsNullOrWhiteSpace(code) && step.In.TryGetValue("file", out StepArg? fileArg)
-                && fileArg is { Kind: StepArgKind.literal })
+            if (string.IsNullOrWhiteSpace(code))
             {
-                string file = fileArg.Literal.AsText().Trim();
-                if (file.Length > 0)
-                {
-                    string relative = file.Replace('\\', '/');
-                    if (relative.StartsWith("files/", StringComparison.OrdinalIgnoreCase))
-                        relative = relative[6..];
-                    string full = Path.IsPathRooted(file)
-                        ? file
-                        : Path.Combine(filesDir, relative.Replace('/', Path.DirectorySeparatorChar));
-                    if (File.Exists(full))
-                    {
-                        try { code = File.ReadAllText(full, Encoding.UTF8); }
-                        catch { /* 读不到交给下面的空代码跳过；文件问题由资产/图片检查报 */ }
-                    }
-                }
+                string file = Literal(step, "file").Trim();
+                if (file.Length > 0) code = ReadCodeFile(file, filesDir) ?? "";
             }
 
             if (string.IsNullOrWhiteSpace(code)) continue;
@@ -305,6 +299,73 @@ internal static partial class AiToolHandlers
                 yield return new ActionIssue(path, label, step.Unit, "code",
                     $"脚本语法检查失败：{result.Message}", IssueSeverity.error);
         }
+    }
+
+    /// <summary>
+    /// 脚本动作：解析签名 → 在源码末尾拼上入口调用 → 走与 <c>script.csharp</c> 同一套 Roslyn 检查。
+    /// </summary>
+    /// <remarks>
+    /// 签名 / 入口 / 菜单方法的错误由动作单元校验器报（定位到 <c>source</c>），这里只补
+    /// 「签名没问题、但编译不过」的那一类，避免同一条错误出现两次。
+    /// </remarks>
+    private static IEnumerable<ActionIssue> CheckScriptAction(Step step, string path, string label,
+        string filesDir)
+    {
+        string source = Literal(step, "source");
+        string file = Literal(step, "sourceFile").Trim();
+        if (file.Length > 0 && !file.Contains("${", StringComparison.Ordinal))
+            source = ReadCodeFile(file, filesDir) ?? source;
+
+        if (string.IsNullOrWhiteSpace(source)) yield break;
+
+        ScriptSignature signature = ScriptSignature.Parse(source);
+        if (!signature.Ok) yield break;
+
+        string entry = Literal(step, "entry").Trim();
+        string? code = null;
+        string? entryError = null;
+        try
+        {
+            code = signature.Build(source, entry);
+        }
+        catch (ActionException ex)
+        {
+            entryError = ex.Message;
+        }
+
+        if (entryError != null)
+        {
+            yield return new ActionIssue(path, label, step.Unit, "entry", entryError, IssueSeverity.error);
+            yield break;
+        }
+
+        string? references = Literal(step, "references");
+        if (!string.IsNullOrWhiteSpace(references))
+            references = string.Join("\n", references
+                .Split('\n')
+                .Where(line => !line.Contains("${", StringComparison.Ordinal)));
+
+        bool uiThread = string.Equals(Literal(step, "thread"), "ui", StringComparison.OrdinalIgnoreCase);
+        ScriptCheckResult result = CodeCheck.Run(CodeCheckKind.csharp, code ?? "",
+            new CodeCheckOptions(references, filesDir, uiThread));
+        if (!result.Ok)
+            yield return new ActionIssue(path, label, step.Unit, "source",
+                $"脚本语法检查失败：{result.Message}", IssueSeverity.error);
+    }
+
+    /// <summary>草稿 <c>files/</c> 里的代码文件；相对路径、<c>files/</c> 前缀与绝对路径都认。</summary>
+    private static string? ReadCodeFile(string file, string filesDir)
+    {
+        string relative = file.Replace('\\', '/');
+        if (relative.StartsWith("files/", StringComparison.OrdinalIgnoreCase))
+            relative = relative[6..];
+        string full = Path.IsPathRooted(file)
+            ? file
+            : Path.Combine(filesDir, relative.Replace('/', Path.DirectorySeparatorChar));
+        if (!File.Exists(full)) return null;
+
+        try { return File.ReadAllText(full, Encoding.UTF8); }
+        catch { return null; }
     }
 
     private static string Literal(Step step, string key) =>

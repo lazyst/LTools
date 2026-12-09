@@ -30,7 +30,7 @@ internal static class RunCoordinator
     /// <summary>真实动作的提交（内置功能不走这里）。</summary>
     public static RunSubmission SubmitAction(ActionDto action, int cursorX, int cursorY,
         IReadOnlyDictionary<string, Value>? initialVariables, RunSource source,
-        bool allowResident = false)
+        bool allowResident = false, string? scriptEntry = null)
     {
         if (action?.Program == null)
         {
@@ -54,7 +54,10 @@ internal static class RunCoordinator
             Notify = true,
             CursorX = cursorX,
             CursorY = cursorY,
-            NeedsAsk = initialVariables == null && ActionParams.InputsOf(action.Program).Count > 0,
+            // 菜单方法（[ActionMenu]）本来就不该问参数：与 Main 的参数表单无关。
+            NeedsAsk = string.IsNullOrWhiteSpace(scriptEntry)
+                       && initialVariables == null && ActionParams.InputsOf(action.Program).Count > 0,
+            ScriptEntry = (scriptEntry ?? "").Trim(),
         };
 
         return SubmitCore(job).Submission;

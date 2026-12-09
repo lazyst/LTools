@@ -11,6 +11,7 @@
 | --- | --- |
 | `vars.Get("名")` | 读成 `Value`（不存在 = 空值，不报错） |
 | `vars.Text("名")` / `Number` / `Flag` / `Items` | 读成 `string` / `double` / `bool` / `IReadOnlyList<Value>` |
+| `vars.Has("名")` | 变量表里有没有这个名字（脚本动作缺参数时用签名默认值） |
 | `vars.Set("名", value)` | 写（`Value`） |
 | `vars.SetText("名", "文本")` | 写文本 |
 | `vars.SetNumber("名", 1.5)` | 写数字 |
