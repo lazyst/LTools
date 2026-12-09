@@ -565,7 +565,8 @@ internal static class DraftStore
             catch { continue; }
             if (program == null) continue;
 
-            if (SubActionRefs.Of(program)
+            // 界面可能放在草稿自己的 xamlFile 里：按草稿的资源根把文件也扫一遍。
+            if (SubActionRefs.Of(program, FilesDir(meta.Id))
                 .Any(r => string.Equals((r.Id ?? "").Trim(), key, StringComparison.OrdinalIgnoreCase)))
             {
                 names.Add(string.IsNullOrWhiteSpace(meta.Title) ? meta.Id : meta.Title!);

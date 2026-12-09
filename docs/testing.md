@@ -17,7 +17,7 @@ LTools.exe --selftest --filter capturePro --verbose     # 只跑一组
   `capturePro` / `categoryNav` / `menuCone` / `snapTree` / `tableDetect` / `uiaPick` / `findTargets` /
   `panelClipboard` / `panelDrop` / `panelHint` / `tileLayout` / `simpleAction` / `actionParams` /
   `settingsSearch` / `share` / `guide` / `infoHelper` / `knowledge` / `textWindow` / `link` /
-  `assembly` / `csharp` / `chain` / `features` /
+  `assembly` / `csharp` / `process` / `schema` / `subactions` / `ui` / `chain` / `features` /
   `browser` / `mcp` / `parallel` / `job`，以及运行内核的 `runAdmission` / `runHandle` / `runChild` / `runUnits` / `runCore` / `runGate` / `runHook` / `runQueue` / `runTarget` / `runLog` / …
 - `--selftest` 在 `OnStartup` 最前面分流（不建托盘 / 钩子 / 互斥体）；退出码靠 `Environment.ExitCode`。
 

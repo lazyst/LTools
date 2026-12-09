@@ -10,7 +10,7 @@
 | 改用户已有动作 | `skills/edit-action` | `format` §4 | `actions_get(view=summary)` |
 | 网页自动化 | `skills/browser` | `fields/browser-locators` | `browser.*` |
 | 写用户界面 | `skills/ui-xaml` | `fields/ui-xaml` | `ui.xaml` |
-| 写脚本（默认 C#，零依赖） | `skills/scripts` | `format` §6 | `script.csharp` / `assembly` |
+| 写脚本（默认 C#，零依赖） | `skills/scripts` | `fields/script-api` → `format` §6 | `script.csharp` / `assembly` |
 | 找窗口 / 控件 / 屏幕取字取图 | `skills/desktop-inspect` | 单元卡片 | `window.*` / `ui.uia` / `screen.*` |
 | 条件 / 循环 / 并行 | — | `fields/conditions` | `flow.if` / `flow.forEach` / `flow.parallel` |
 | 复杂参数（特殊值 / 键鼠数据） | — | `fields/special-values` / `fields/macro-data` | — |

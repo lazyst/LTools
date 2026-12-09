@@ -262,6 +262,8 @@ internal static class AutomationRunner
                 // 面板 / 快捷键 / 悬浮 / 触发发起的运行一律不动它们，用户可能正想把自己的窗口截进去。
                 HideOwnWindows = job.Source is RunSource.Editor or RunSource.SubAction,
                 Log = message => AppLog.Debug("Flow", message),
+                // 提醒（输出没赋值、文件和内联都给）单独走 Warn：默认日志级别下 Debug 不落盘，等于没提醒。
+                Warn = message => AppLog.Warn("Flow", message),
                 // 常驻：不设时长 / 步数 / 循环轮次预算，慢步骤看门狗也关掉（跑一天不该报「卡住」）。
                 Unlimited = resident,
                 SlowStepWarn = resident ? TimeSpan.Zero : TimeSpan.FromSeconds(30),

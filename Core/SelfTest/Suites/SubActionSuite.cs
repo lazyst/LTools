@@ -24,6 +24,7 @@ internal static class SubActionSuite
         cases.Add(new("subactions", "草稿：输入 / 顶层路径校验", DraftValidation));
         cases.Add(new("subactions", "采纳：新建 / 覆盖 / CAS / 素材", Adoption));
         cases.Add(new("subactions", "引用索引含动作与公共子动作", References));
+        cases.Add(new("subactions", "引用索引含 xamlFile 文件里的引用；改名同步文件", XamlFileReferences));
         cases.Add(new("subactions", "导出 / 导入：依赖闭包、素材、Id 重映射、重复导入复用", ExportImport));
         cases.Add(new("subactions", "导出 / 导入：依赖环重复导入也能复用", ExportImportCycle));
         cases.Add(new("subactions", "导出：动态子动作引用拒绝", ExportDynamicRefs));
@@ -31,6 +32,7 @@ internal static class SubActionSuite
         cases.Add(new("subactions", "草稿：草稿动作可调用草稿子动作，正式环境看不到", DraftSubActionCalls));
         cases.Add(new("subactions", "草稿：同 id 草稿优先、采纳 / 删除护栏", DraftSubActionGuards));
         cases.Add(new("subactions", "列表 / 对象穿过子动作与 sub.run 仍是列表", ListValuesSurvive));
+        cases.Add(new("subactions", "output 没被赋值：运行成功，按运行去重记警告", UnassignedOutputWarnsOnce));
     }
 
     private static void FilesRoundTrip() => InTemp(root =>
@@ -483,6 +485,46 @@ internal static class SubActionSuite
         }
     });
 
+    private static void XamlFileReferences()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ltools-xamlfile-ref-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(root);
+        try
+        {
+            // 界面放文件里：文件里的 sub: 必须参与引用索引 / 导出依赖 / 改名，否则删子动作时没人拦。
+            const string ns = "xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" xmlns:lt=\"clr-namespace:LTools.Features.UserUi;assembly=LTools\"";
+            File.WriteAllText(Path.Combine(root, "ui.xaml"),
+                $"<Border {ns}><Button lt:Att.Action=\"sub:g1\"/><Button lt:Att.Action=\"sub:本地\"/></Border>");
+
+            var program = new ActionProgram { Id = "a1", Name = "文件界面" };
+            var local = new SubActionDef { Id = "local", Name = "本地" };
+            program.SubActions.Add(local);
+            // 「files/ui.xaml」与裸「ui.xaml」都认：AI 常照图片素材的写法带前缀。
+            program.Steps.Add(Step.Of("ui.xaml").WithText("xamlFile", "files/ui.xaml"));
+
+            List<(string Id, string Where)> refs = SubActionRefs.Of(program, root).ToList();
+            Check.True(refs.Any(r => r.Id == "g1"), "xamlFile 里的全局子动作进了引用索引");
+            Check.True(refs.Any(r => r.Id == "local"), "xamlFile 里按名字写的本地子动作解析成 id");
+
+            int changed = LocalSubActionRename.Apply(program, "g1", "g9", root);
+            Check.Equal(1, changed, "改 id 只改文件里那一处引用");
+            Check.Contains(File.ReadAllText(Path.Combine(root, "ui.xaml")), "sub:g9",
+                "文件里的引用改到新 id");
+            Check.Contains(File.ReadAllText(Path.Combine(root, "ui.xaml")), "sub:本地",
+                "按名字的引用不受改 id 影响");
+
+            int renamed = LocalSubActionRename.ApplyName(program, local, "本地", "导出", root);
+            Check.Equal(1, renamed, "改名字改文件里按名字的引用");
+            string text = File.ReadAllText(Path.Combine(root, "ui.xaml"));
+            Check.Contains(text, "sub:导出", "文件里的名字引用改到新名字");
+            Check.NotContains(text, "sub:本地", "旧名字不再出现");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { /* 留给系统 */ }
+        }
+    }
+
     private static void ExportImport() => InTemp(root =>
     {
         string anchorA = Path.Combine(root, "configsA", "LTools.json");
@@ -701,6 +743,60 @@ internal static class SubActionSuite
         Check.False(missing.CanJump, "找不到不能跳");
         Check.Equal(SubActionScope.none, SubActionLookup.Resolve(Step.Of("ui.toast"), program, Global).Scope,
             "普通步骤不参与");
+    }
+
+    /// <summary>
+    /// 子动作声明了 output 却没写：运行照常成功；每个运行只记一条（含子动作名与变量名），
+    /// 别让循环里调 100 次刷 100 条。
+    /// </summary>
+    private static void UnassignedOutputWarnsOnce()
+    {
+        var program = new ActionProgram { Id = "output-warn", Name = "输出未赋值" };
+        var noop = new SubActionDef { Id = "noop", Name = "空输出" };
+        noop.Variables.Add(new VariableDef
+        {
+            Key = "outText", Type = ValueKind.text, Direction = VariableDirection.output,
+        });
+        program.SubActions.Add(noop);
+
+        var echo = new SubActionDef { Id = "echo", Name = "有输出" };
+        echo.Variables.Add(new VariableDef
+        {
+            Key = "outText", Type = ValueKind.text, Direction = VariableDirection.output,
+        });
+        echo.Steps.Add(Step.Of("flow.set").WithText("name", "outText").WithText("value", "x"));
+        program.SubActions.Add(echo);
+
+        program.Variables.Add(new VariableDef { Key = "got", Type = ValueKind.text });
+        program.Steps.Add(Step.Of("sub.run").WithText("subAction", "noop").Output("outText", "got"));
+        program.Steps.Add(Step.Of("sub.run").WithText("subAction", "noop").Output("outText", "got"));
+        program.Steps.Add(Step.Of("sub.run").WithText("subAction", "echo").Output("outText", "got"));
+
+        var logs = new List<string>();
+        var warnings = new List<string>();
+        ActionRunResult run = new ActionEngine().Run(program, new ActionRunOptions
+        {
+            // 提醒走 Warn（正式运行接 AppLog.Warn）；诊断日志默认级别下不落盘，不能靠它提醒。
+            Log = logs.Add,
+            Warn = warnings.Add,
+        });
+
+        Check.True(run.Ok, "输出没赋值不算失败：" + run.Error);
+        List<string> reported = warnings.Where(line => line.Contains("没有被赋值", StringComparison.Ordinal)).ToList();
+        Check.Equal(1, reported.Count, "同一个子动作 / 变量在一次运行里只警告一次：" + string.Join(" / ", warnings));
+        Check.Contains(reported[0], "空输出", "警告里带子动作名");
+        Check.Contains(reported[0], "outText", "警告里带变量名");
+        Check.False(warnings.Any(line => line.Contains("有输出", StringComparison.Ordinal)),
+            "真的写了的输出不该警告");
+        Check.False(logs.Any(line => line.Contains("没有被赋值", StringComparison.Ordinal)),
+            "提醒不该混进诊断日志");
+        Check.Equal("x", run.Variables["got"].AsText(), "最后一次调用拿到真的输出");
+
+        // 只接 Log 的场合（编辑器试运行 / 自测）也要看得见：Warn 为空时退回 Log。
+        var fallback = new List<string>();
+        new ActionEngine().Run(program, new ActionRunOptions { Log = fallback.Add });
+        Check.True(fallback.Any(line => line.Contains("没有被赋值", StringComparison.Ordinal)),
+            "没接 Warn 时提醒退回诊断日志");
     }
 
     private static string TextOf(ActionRunResult result, string key) =>

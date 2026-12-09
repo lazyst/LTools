@@ -17,7 +17,8 @@
 
 - 写前先 `staging_open` 拿 `revision`；写操作带 `expectedRevision`，冲突（`version_conflict`）就重读再写。
 - `staging_patch` 用 JSON Pointer 做最小改动；`staging_write` 整份覆盖，返回变更摘要与警告。
-- `check` 只证明结构与脚本语法；`runnable=true` 才允许跑。`checksUnavailable` 非空 = 有些检查没做。
+- `check` 先按注册表生成的 JSON Schema 校验原始 `program.json`（`schema.issues` 用 `/steps/0/in/键` 这类
+  RFC 6901 指针），再跑语义校验；只证明结构与脚本语法，`runnable=true` 才允许跑。`checksUnavailable` 非空 = 有些检查没做。
 - 运行/界面正确性必须真跑；真跑要 `AllowRealRun`，且会真的动键鼠、执行脚本。
 - 不可逆步骤（提交 / 删除 / 发送 / 付款）放最后，用 `stopBeforePath` 先跑前半段。
 

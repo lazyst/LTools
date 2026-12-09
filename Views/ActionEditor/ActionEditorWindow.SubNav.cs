@@ -148,7 +148,7 @@ public partial class ActionEditorWindow
         // 输入框关闭、id 校验通过后才离开子动作页。
         if (!SwitchToAction()) return;
         PushUndo("改动作内 id");
-        int refs = LocalSubActionRename.Apply(_actionProgram, oldId, newId);
+        int refs = LocalSubActionRename.Apply(_actionProgram, oldId, newId, ResourceRoot);
         def.Id = newId;
         BuildSubList(local: true);
         SelectSubRow(def, local: true);
@@ -158,6 +158,17 @@ public partial class ActionEditorWindow
     }
 
     // ============ 列表与引用 ============
+
+    /// <summary>
+    /// 动作内子动作改名：<c>ui.xaml</c> 里按名字写的 <c>sub:旧名</c> / <c>tickAction</c> 跟着改。
+    /// 按 id 引用的不动（id 没变）；全局子动作没有名字引用，直接跳过。
+    /// </summary>
+    private void RewriteNameReferences(string oldName, string newName)
+    {
+        if (!_isLocalSub || _subDef == null || _actionProgram == null) return;
+        if (string.Equals((oldName ?? "").Trim(), (newName ?? "").Trim(), StringComparison.Ordinal)) return;
+        LocalSubActionRename.ApplyName(_actionProgram, _subDef, oldName ?? "", newName ?? "", ResourceRoot);
+    }
 
     private void SelectSubRow(SubActionDef def, bool local)
     {
@@ -179,7 +190,7 @@ public partial class ActionEditorWindow
 
         if (_actionProgram != null)
         {
-            foreach (var (target, where) in SubActionRefs.Of(_actionProgram))
+            foreach (var (target, where) in SubActionRefs.Of(_actionProgram, ResourceRoot))
             {
                 if (!string.Equals(target, id, StringComparison.OrdinalIgnoreCase)) continue;
                 string line = $"· 动作「{DisplayName()}」 · 当前编辑中的步骤 · {where}";

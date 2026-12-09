@@ -74,6 +74,7 @@ public static class BuiltInUnits
         registry.Register(new LaunchAppUnit());
         registry.Register(new RunCommandUnit());
         registry.Register(new ProcessUnit());
+        registry.Register(new ProcessListUnit());
         registry.Register(new LogUnit());
 
         // —— 脚本 ——

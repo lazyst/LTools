@@ -91,6 +91,7 @@ internal static class KnowledgePack
         ("screen-region", "屏幕区域（region）"),
         ("ui-form", "ui.form 表单"),
         ("server-http", "server.http 路由与口令"),
+        ("script-api", "脚本 API（vars / ctx）"),
     };
 
     /// <summary>docs/ 下接入 <c>docs_get</c> 的两篇长文档（运行时键 → 仓库路径）。</summary>

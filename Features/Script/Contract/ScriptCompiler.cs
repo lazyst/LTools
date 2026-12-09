@@ -43,8 +43,9 @@ internal sealed class ScriptCompileOptions
 /// 或运行模式按需加，避免把整个 TPA 塞进编译拖慢首次运行。
 /// </para>
 /// <para>
-/// <c>#r</c> 由 Roslyn 的 <see cref="ScriptMetadataResolver"/> 按动作资源根解析；显式引用列表
-/// 在这里先校验存在性，路径不存在要报「引用不存在」而不是让 Roslyn 丢一句英文错误。
+/// <c>#r</c> 与显式引用列表都在这里解析：DLL 路径相对动作资源根，框架程序集简单名查运行时目录；
+/// 路径不存在报「引用不存在」（中文说明两种写法）。解析完的 <c>#r</c> 指令会从源码里抹掉，
+/// 避免 Roslyn 再按当前目录找一次、把 <c>#r "System.Diagnostics.Process"</c> 判成找不到。
 /// </para>
 /// <para>
 /// 编译缓存按「代码 + 资源根 + 引用 DLL 的路径 / 修改时间 / 长度」区分；带 <c>#load</c> 的脚本
@@ -60,6 +61,8 @@ internal static class ScriptCompiler
         "System", "System.Collections", "System.Collections.Generic", "System.Collections.Concurrent",
         "System.Linq", "System.IO", "System.Reflection", "System.Net", "System.Text",
         "System.Text.RegularExpressions", "System.Text.Json", "System.Threading", "System.Threading.Tasks",
+        // 进程 / 计时器：`new Process()` / `Stopwatch` 不写 using 也能编译（引用按代码内容补）。
+        "System.Diagnostics",
         "LTools.Core.Actions",
     };
 
@@ -77,6 +80,13 @@ internal static class ScriptCompiler
         ("System.Net.Sockets", new[] { "System.Net.Sockets" }),
         ("TcpClient", new[] { "System.Net.Sockets" }),
         ("UdpClient", new[] { "System.Net.Sockets" }),
+        // 进程枚举 / 启动 / 结束：`using System.Diagnostics;` 与 `new Process()` 都要能直接编译，
+        // 否则用户只能 `Assembly.Load("System.Diagnostics.Process").GetType(...)` 反射着用。
+        ("System.Diagnostics", new[] { "System.Diagnostics.Process" }),
+        ("Process.GetProcesses", new[] { "System.Diagnostics.Process" }),
+        ("Process.GetCurrentProcess", new[] { "System.Diagnostics.Process" }),
+        ("ProcessStartInfo", new[] { "System.Diagnostics.Process" }),
+        ("new Process", new[] { "System.Diagnostics.Process" }),
     };
 
     /// <summary>默认 using（顺序固定；自测按集合比较）。</summary>
@@ -266,7 +276,12 @@ internal static class ScriptCompiler
             .WithMetadataResolver(ScriptMetadataResolver.Default.WithBaseDirectory(baseDir))
             .WithSourceResolver(ScriptSourceResolver.Default.WithBaseDirectory(baseDir));
 
-        return CSharpScript.Create<object?>(request.Code ?? "", options, typeof(CSharpGlobals));
+        // #r 已经在 ResolvePaths 里变成 WithReferences：字面量指令再交给 Roslyn 解析一次，
+        // `#r "System.Diagnostics.Process"` 这种框架程序集简单名会按「当前目录下找 dll」失败。
+        // 非换行字符换成空格（换行原样保留），行号不变，编译错误仍指用户写的那一行。
+        string code = ReferenceDirective.Replace(request.Code ?? "",
+            match => new string(match.Value.Select(ch => ch is '\r' or '\n' ? ch : ' ').ToArray()));
+        return CSharpScript.Create<object?>(code, options, typeof(CSharpGlobals));
     }
 
     private static string BaseDirectoryOf(string? baseDirectory)
@@ -297,29 +312,40 @@ internal static class ScriptCompiler
                     + "或改用「C# 文件应用」（script.dotnet）");
             }
 
-            string path = Environment.ExpandEnvironmentVariables(raw.Trim().Trim('"'));
-            if (!Path.IsPathRooted(path)) path = Path.Combine(baseDir, path);
-            path = Path.GetFullPath(path);
-            if (!File.Exists(path))
-                throw ActionErrors.Precondition($"引用不存在：{path}");
-
-            paths.Add(path);
+            paths.Add(raw);
         }
 
-        // 显式引用列表里的相对路径按资源根解析；不存在的当场报，别让 Roslyn 丢英文错误。
+        // 每个引用按资源根解析；找不到再按「框架程序集简单名」查一次运行时目录
+        // （#r "System.Diagnostics.Process" 这种写法，用户不用知道 dll 在哪）。
         var resolved = new List<string>();
         foreach (string raw in paths)
         {
             if (string.IsNullOrWhiteSpace(raw)) continue;
-            string path = Environment.ExpandEnvironmentVariables(raw.Trim().Trim('"'));
-            if (!Path.IsPathRooted(path)) path = Path.Combine(baseDir, path);
-            path = Path.GetFullPath(path);
-            if (!File.Exists(path))
-                throw ActionErrors.Precondition($"引用不存在：{path}");
-            resolved.Add(path);
+            resolved.Add(ResolveReference(raw.Trim().Trim('"'), baseDir));
         }
 
         return resolved;
+    }
+
+    /// <summary>一条引用：绝对/相对路径，或框架程序集的简单名（查运行时目录）。</summary>
+    private static string ResolveReference(string raw, string baseDir)
+    {
+        string path = Environment.ExpandEnvironmentVariables(raw);
+        if (!Path.IsPathRooted(path)) path = Path.Combine(baseDir, path);
+        path = Path.GetFullPath(path);
+        if (File.Exists(path)) return path;
+
+        // 不是路径（没有目录分隔符）就当作程序集名：System.Diagnostics.Process / xxx.dll。
+        if (raw.IndexOfAny(new[] { '\\', '/', ':' }) < 0)
+        {
+            // 先按完整名字找：System.Diagnostics.Process 会被 GetFileNameWithoutExtension
+            // 当成「System.Diagnostics + .Process」；只有 xxx.dll 才需要去扩展名再找一次。
+            string? fromTpa = FindInTpa(raw) ?? FindInTpa(Path.GetFileNameWithoutExtension(raw));
+            if (fromTpa != null) return fromTpa;
+        }
+
+        throw ActionErrors.Precondition(
+            $"引用不存在：{path}（要么给出 dll 的路径，要么写框架程序集名，如 System.Diagnostics.Process）");
     }
 
     private static MetadataReference CreateReference(string path)

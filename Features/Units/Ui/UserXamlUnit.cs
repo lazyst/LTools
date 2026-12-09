@@ -34,9 +34,11 @@ public sealed class UserXamlUnit : IStepUnit, IValidatingUnit
         Kind = UnitKind.action,
         Inputs = new[]
         {
-            new InputSpec("xaml", "XAML", ValueKind.text, InputEditor.code, Required: true, Raw: true,
+            new InputSpec("xaml", "XAML", ValueKind.text, InputEditor.code, Raw: true,
                 Description: "根节点必须是 <Window>。事件写 lt:Att.Action=\"sub:名字\"，"
-                    + "支持 close / close:键 / sub:子动作 / set:键=值 四种。"),
+                    + "支持 close / close:键 / sub:子动作 / set:键=值 四种。与「XAML 文件」都给时以文件为准"),
+            new InputSpec("xamlFile", "XAML 文件", ValueKind.text, InputEditor.file,
+                Description: "相对动作 files/（资源根）的 .xaml 文件；文件缺失即报前置条件错误。与「XAML」至少填一个，两者都给时文件优先"),
 
             new InputSpec("data", "数据", null, InputEditor.multiline, Raw: true,
                 Description: "窗口键=变量名，一行一个；也可以写 JSON 对象 {\"标题\":\"title\"}。"
@@ -75,7 +77,26 @@ public sealed class UserXamlUnit : IStepUnit, IValidatingUnit
     };
 
     void IValidatingUnit.ValidateStep(StepValidationContext ctx) =>
-        ActionValidator.ValidateUserXaml(ctx.Step, ctx.Path, ctx.Label, ctx.ResolveSubAction, ctx.Issues);
+        ActionValidator.ValidateUserXaml(ctx.Program, ctx.Step, ctx.Path, ctx.Label, ctx.ResourceRoot,
+            ctx.ResolveSubAction, ctx.Issues);
+
+    /// <summary>内联 XAML / XAML 文件二选一；两者都给时文件优先（并记一条日志）。</summary>
+    internal static (string Xaml, bool FromFile) ResolveXaml(StepContext ctx, StepArgs args)
+    {
+        string inline = args.TryGet("xaml")?.AsText() ?? "";
+        string file = (args.TryGet("xamlFile")?.AsText() ?? "").Trim();
+        if (file.Length > 0)
+        {
+            if (!string.IsNullOrWhiteSpace(inline))
+                (ctx.State.Options.Warn ?? ctx.State.Options.Log)?.Invoke(
+                    "「用户界面（XAML）」同时给了「XAML」与「XAML 文件」，按文件运行：" + file);
+            return (UnitFile.Read(file, ctx.ResourceRoot, "XAML 文件"), true);
+        }
+
+        if (string.IsNullOrWhiteSpace(inline))
+            throw new ActionException("ui.xaml 需要一段 XAML（或指定「XAML 文件」）");
+        return (inline, false);
+    }
 
     public void Execute(StepContext ctx, StepArgs args)
     {
@@ -93,9 +114,7 @@ public sealed class UserXamlUnit : IStepUnit, IValidatingUnit
             return;
         }
 
-        string xaml = args.Text("xaml");
-        if (string.IsNullOrWhiteSpace(xaml))
-            throw new ActionException("ui.xaml 需要一段 XAML");
+        (string xaml, bool _) = ResolveXaml(ctx, args);
 
         Dictionary<string, Value> state = UiDataMap.Build(ctx, args.TryGet("data"));
         int tickMs = (int)Math.Clamp(args.TryGet("tickMs")?.AsNumber() ?? 0, 0, 3_600_000);

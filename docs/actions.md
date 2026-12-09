@@ -147,8 +147,11 @@ StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
 `Features/Units/Ui/UserXamlUnit.cs` + `Features/UserUi/`：用户写一段 XAML，窗口在**宿主**（asInvoker）
 渲染，事件逻辑回到**执行器**调用同一动作里的子动作。
 
-- 输入：`xaml`（Raw，根必须是 `<Window>`）、`data`（窗口键=变量名，一行一个或 JSON 对象；空 = 同名变量全部带入）、
-  `mode`（`wait` / `show` / `close`）、`key`（同键只留一扇，默认动作 Id）、`tickMs` / `tickAction`。
+- 输入：`xaml`（Raw，根必须是 `<Window>`）或 `xamlFile`（相对资源根的 `.xaml` 文件，写
+  `files/ui.xaml` 与 `ui.xaml` 都认；两者都给时文件优先，都空是校验错误）、`data`（窗口键=变量名，
+  一行一个或 JSON 对象；空 = 同名变量全部带入）、`mode`（`wait` / `show` / `close`）、
+  `key`（同键只留一扇，默认动作 Id）、`tickMs` / `tickAction`。
+  文件里的 `sub:` 与内联的一样进引用索引：删子动作 / 导出依赖 / 改 id 与名字都会跟着走。
 - 输出：`result`（关窗时的整份窗口状态）、`closed`。
 - 事件属性：`lt:Att.Action="sub:print"`，默认按控件推断事件；要别的写 `lt:Att.Event="doubleclick"`
   （支持 click / doubleclick / selectionchanged / textchanged / checked / unchecked / valuechanged /
@@ -161,7 +164,10 @@ StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
     中间值直接跳过（输入框连续打字不会把每一下都跑一遍子动作）。
   - tick：只留**一拍**，而且只在没有点击 / 输入等着时才跑——慢 tick 不会把用户操作挤到后面。
   - 优先队列封顶 256 条，溢出丢最旧的并写日志；合并槽和 tick 槽各自最多一条。
-- DSL 一条属性只做一件事：`close`、`close:key`、`sub:slug`、`set:key=value`。
+- DSL 一条属性只做一件事：`close`、`close:key`、`sub:子动作`、`set:key=value`。
+- `sub:` 与 `tickAction` **同时接受动作内子动作的 id 和名字**（id 优先）。名字只在动作内查：公共子动作库
+  按 ULID，不按名字找。同一个动作里两个子动作同名 = 歧义，校验 / 运行期都直接报错并列出候选 id，不按先后挑。
+  改名字时编辑器会把按名字写的 `sub:旧名` / `tickAction` 同步改到新名字；按 id 写的引用不动。
 - 事件子动作用得到的额外输入（声明了才收得到）：`uiControl` / `uiKind` / `uiValue` / `uiIndex` /
   `uiFiles`（拖入的文件路径）/ `uiKey`（键盘事件，形如 `Ctrl+V`，修饰键顺序固定 Ctrl→Shift→Alt→Win）。
 - `output` 变量合并回窗口状态并立即 `ui.window.patch`。事件调用会先把窗口里**所有同名变量**带进子动作
@@ -191,7 +197,8 @@ StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
 - `out` 的键必须是该单元 `Outputs` 里的键（拼错 = error）。
 - 当前选项不支持的参数 = warning；枚举 / 多选参数填了变量或取值 = error。
 - `flow.return` 出现在动作里 = error；子动作输出变量没人赋值 = warning；自调用成环按「正在写的这一份」算。
-- `ui.xaml` 的 XAML 字面量要能过净化（XML / 白名单 / 外部资源字典），`sub:` 与 `tickAction` 引用的子动作必须存在；
+- `ui.xaml` 的 XAML（或 `xamlFile` 读到的文件）要能过净化（XML / 白名单 / 外部资源字典），`xaml` 与
+  `xamlFile` 至少一个；`sub:` 与 `tickAction` 引用的子动作必须存在、同名必须唯一；
   变量拼出来的 XAML 到运行期才知道，静态不猜。
 - 结果是可点击诊断列表（见 [action-editor.md](action-editor.md)），不是弹框。
 

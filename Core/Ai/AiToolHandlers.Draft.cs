@@ -138,27 +138,68 @@ internal static partial class AiToolHandlers
     public static Dictionary<string, object?> StagingCheck(string draftId, bool checkScripts = true)
     {
         var snapshot = DraftStore.Read(draftId);
-        ActionValidationResult merged;
+
+        // 第一遍：按注册表生成的 JSON Schema 校验原始 program.json。类型 / 未知键 / 输出映射
+        // 在反序列化之前就能给出 RFC 6901 指针。
+        string programPath = DraftStore.ProgramPath(draftId);
+        IReadOnlyList<SchemaIssue> schemaIssues = ActionSchema.ValidateJson(
+            File.Exists(programPath) ? File.ReadAllText(programPath, Encoding.UTF8) : null);
+
+        // 第二遍：语义校验（必填 / 可见性 / 枚举 / 变量 / 子动作 / 脚本语法）。
+        ActionValidationResult validation;
+        List<ActionIssue> issues;
         if (snapshot.Meta.Kind == DraftKind.subaction)
         {
-            merged = SubActionDraftRunner.Check(snapshot, checkScripts);
+            validation = SubActionDraftRunner.Check(snapshot, checkScripts);
+            issues = validation.Issues.ToList();
         }
         else
         {
-            var validation = ActionValidator.Validate(snapshot.Program, snapshot.Revision,
+            validation = ActionValidator.Validate(snapshot.Program, snapshot.Revision,
                 DraftStore.FilesDir(draftId), draftCheck: true);
-            var issues = validation.Issues.Concat(DraftStore.ValidateAssets(draftId));
+            issues = validation.Issues.Concat(DraftStore.ValidateAssets(draftId)).ToList();
             if (checkScripts && snapshot.Program != null)
-                issues = issues.Concat(ScriptIssues(snapshot.Program, draftId));
-
-            merged = new ActionValidationResult
-            {
-                Revision = validation.Revision,
-                Issues = issues.ToList(),
-            };
+                issues.AddRange(ScriptIssues(snapshot.Program, draftId));
         }
 
+        // 合并：与 ActionValidator 同一处的问题不重复报；schema 的问题排在最前。
+        var added = new List<ActionIssue>();
+        foreach (SchemaIssue schemaIssue in schemaIssues)
+        {
+            // 「unit 不在枚举里」在 ActionValidator 里报在步骤路径上（key 为空），这里按同一处对齐。
+            string path = schemaIssue.Pointer.EndsWith("/unit", StringComparison.Ordinal)
+                ? schemaIssue.Pointer[..^5]
+                : schemaIssue.Pointer;
+            bool duplicate = issues.Any(issue =>
+                string.Equals(issue.Path, path, StringComparison.Ordinal)
+                && (issue.Key.Length == 0 || schemaIssue.Key.Length == 0
+                    || string.Equals(issue.Key, schemaIssue.Key, StringComparison.OrdinalIgnoreCase)));
+            if (duplicate) continue;
+
+            added.Add(new ActionIssue(schemaIssue.Pointer, "schema", "", schemaIssue.Key,
+                "schema：" + schemaIssue.Message, schemaIssue.Severity));
+        }
+
+        issues.InsertRange(0, added);
+
+        var merged = new ActionValidationResult
+        {
+            Revision = validation.Revision,
+            Issues = issues,
+        };
+
         var payload = CheckPayload(merged, merged.Ok && snapshot.Program != null, snapshot.Error);
+        payload["schema"] = new Dictionary<string, object?>
+        {
+            ["checked"] = true,
+            ["added"] = added.Count,
+            ["issues"] = schemaIssues.Select(issue => (object?)new Dictionary<string, object?>
+            {
+                ["pointer"] = issue.Pointer,
+                ["message"] = issue.Message,
+                ["severity"] = issue.Severity.ToString(),
+            }).ToList(),
+        };
         payload["kind"] = snapshot.Meta.Kind.ToString();
         var unavailable = (List<string>)payload["checksUnavailable"]!;
         if (snapshot.Program == null) unavailable.Add("program");

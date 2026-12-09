@@ -27,10 +27,16 @@
 ## 三种放法（按依赖从少到多）
 
 1. **短脚本 · `script.csharp`（默认）**
-   - `code` 是 Raw，不解析 `${变量}`；报错行号就是写的行。
-   - 最后一行表达式或 `return` 的值就是输出 `value`（保留 list / object / number / bool）。
+   - 代码放 `code`（Raw，不解析 `${变量}`）或 `codeFile`（相对动作 `files/`，写 `run.csx` 与
+     `files/run.csx` 都认；缺失按 `precondition` 报）；两者至少一个，都给时**文件优先**并记一条提示。
+   - 最后一行表达式或 `return` 的值就是输出 `value`（保留 list / object / number / bool）；`text` /
+     `found` / `stdout` 是它的文本、非空、打印输出。`Task<T>` 会自动等并取结果。
    - 变量用 `vars.Text("名")` / `vars.SetText("名", 值)`；`ctx` 提供状态、日志、`ctx.Call`、`ctx.RunUnit`。
+     完整方法表（含 `ctx.ValueOf` / `StateSet` / `TempDir` / `Cache`）见 `fields/script-api`，别靠反射猜。
    - `ctx.RunUnit("单元键", new { 参数 = 值 })` 复用单个动作单元（`flow.*` / `sub.run` / `script.*` / 带 body 的单元不行）；`ctx.Call("子动作id", …)` 调动作内子动作；控制流直接写 C#。
+   - 引用：`using System.Diagnostics;`、`new Process()`、`ProcessStartInfo` 自动补 `System.Diagnostics.Process`；
+     `#r` 可写 DLL 路径（相对 `files/`）或框架程序集简单名（`#r "System.Diagnostics.Process"`）。
+     找不到会报 `precondition`，同时提示两种写法；进程内不支持 NuGet。
    - 要跟着动作常驻：`program.resident = true` + 脚本 `timeoutMs = -1`。
 2. **短脚本 · `script.python` / `script.powershell` / `script.ahk`（要依赖时才用）**
    - 变量用 `LTOOLS_VARS_IN`（全部变量 JSON，只读）与 `LTOOLS_VARS_OUT`（写回 JSON）交换。

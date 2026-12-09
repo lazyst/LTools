@@ -375,9 +375,11 @@ public static class SubActionStore
         clone.Id = "";
 
         var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (id, _) in SubActionRefs.Of(clone))
+        foreach (var (id, _) in SubActionRefs.Of(clone, filesDir))
             map.TryAdd(id, RefToken(id, resolve, path));
 
+        // 这里只改内存里的副本、不算文件：ImportHash 在「导入预检」也要跑，别在预览时动用户文件。
+        // 文件内容由 AppendFiles 参与哈希，引用闭包靠上面的扫描保证。
         if (map.Count > 0) SubActionRefRewriter.Apply(clone, map);
 
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -434,7 +436,8 @@ public static class SubActionStore
                 ?? Enumerable.Empty<string>(),
                 StringComparer.OrdinalIgnoreCase);
 
-            foreach (var (target, where) in SubActionRefs.Of(action.Program))
+            string? filesRoot = ActionStore.ResourceRootFor(action.Id);
+            foreach (var (target, where) in SubActionRefs.Of(action.Program, filesRoot))
             {
                 if (localIds.Contains(target)) continue;   // 动作内 slug 优先，不是全局子动作
                 if (!map.TryGetValue(target, out var list))
@@ -445,7 +448,7 @@ public static class SubActionStore
 
         foreach (SubActionDef owner in LoadAll())
         {
-            foreach (var (target, where) in SubActionRefs.Of(owner))
+            foreach (var (target, where) in SubActionRefs.Of(owner, ResourceRootFor(owner.Id)))
             {
                 if (string.Equals(target, owner.Id, StringComparison.OrdinalIgnoreCase)) continue;
                 if (!map.TryGetValue(target, out var list))

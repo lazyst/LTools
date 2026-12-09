@@ -239,7 +239,7 @@ internal static class BackupService
         catch { /* 名字只用于 manifest 展示，读不出来不影响导出 */ }
 
         string name = action?.Name ?? "";
-        var dependencies = CollectDependencies(action?.Program);
+        var dependencies = CollectDependencies(action?.Program, ActionStore.FilesDir(cfgPath, actionId));
 
         var manifest = new Manifest
         {
@@ -286,7 +286,7 @@ internal static class BackupService
     /// <summary>
     /// 收集动作依赖的公共子动作闭包（动作内子动作不算依赖）。动态引用无法重映射，直接拒绝导出。
     /// </summary>
-    internal static List<(string Id, SubActionDef Def)> CollectDependencies(ActionProgram? program)
+    internal static List<(string Id, SubActionDef Def)> CollectDependencies(ActionProgram? program, string? resourceRoot = null)
     {
         var found = new List<(string Id, SubActionDef Def)>();
         if (program == null) return found;
@@ -295,7 +295,7 @@ internal static class BackupService
             program.SubActions.Select(s => (s.Id ?? "").Trim()).Where(s => s.Length > 0),
             StringComparer.OrdinalIgnoreCase);
 
-        EnsureStaticReferences(program);
+        EnsureStaticReferences(program, resourceRoot);
 
         var queued = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var pending = new List<string>();
@@ -306,7 +306,7 @@ internal static class BackupService
                     pending.Add(id);
         }
 
-        Enqueue(SubActionRefs.Of(program));
+        Enqueue(SubActionRefs.Of(program, resourceRoot));
 
         for (int i = 0; i < pending.Count; i++)
         {
@@ -316,36 +316,37 @@ internal static class BackupService
                     $"动作依赖的公共子动作不存在：{id}（先安装它，或把那段拆成动作内子动作）");
 
             found.Add((id, def));
-            EnsureStaticReferences(def);
-            Enqueue(SubActionRefs.Of(def));
+            string root = SubActionStore.FilesDir(id);
+            EnsureStaticReferences(def, root);
+            Enqueue(SubActionRefs.Of(def, root));
         }
 
         return found;
     }
 
     /// <summary>导出前确认所有子动作引用都是字面量：变量拼出来的无法确认依赖，也无法在导入时改 id。</summary>
-    private static void EnsureStaticReferences(ActionProgram program)
+    private static void EnsureStaticReferences(ActionProgram program, string? resourceRoot)
     {
         var steps = new List<(Step Step, string Path, string Label, int Depth)>();
         ProgramWalker.CollectSteps(program.Steps, "/steps", "", 1, steps);
-        foreach (var (step, _, label, _) in steps) EnsureStaticStep(step, label);
+        foreach (var (step, _, label, _) in steps) EnsureStaticStep(step, label, resourceRoot);
 
         foreach (SubActionDef local in program.SubActions)
         {
             steps.Clear();
             ProgramWalker.CollectSteps(local.Steps, "/steps", $"子动作「{local.Name}」", 1, steps);
-            foreach (var (step, _, label, _) in steps) EnsureStaticStep(step, label);
+            foreach (var (step, _, label, _) in steps) EnsureStaticStep(step, label, resourceRoot);
         }
     }
 
-    private static void EnsureStaticReferences(SubActionDef def)
+    private static void EnsureStaticReferences(SubActionDef def, string? resourceRoot)
     {
         var steps = new List<(Step Step, string Path, string Label, int Depth)>();
         ProgramWalker.CollectSteps(def.Steps, "/steps", "", 1, steps);
-        foreach (var (step, _, label, _) in steps) EnsureStaticStep(step, label);
+        foreach (var (step, _, label, _) in steps) EnsureStaticStep(step, label, resourceRoot);
     }
 
-    private static void EnsureStaticStep(Step step, string label)
+    private static void EnsureStaticStep(Step step, string label, string? resourceRoot)
     {
         if (step.Unit.Equals("sub.run", StringComparison.OrdinalIgnoreCase))
         {
@@ -359,12 +360,25 @@ internal static class BackupService
                 $"「{label}」的定时子动作是变量，导出时无法确认依赖；请改成字面量后再导出");
 
         if (!step.Unit.Equals("ui.xaml", StringComparison.OrdinalIgnoreCase)) return;
-        if (!step.In.TryGetValue("xaml", out StepArg? arg)) return;
-        if (arg.Kind != StepArgKind.literal)
+        if (step.In.TryGetValue("xaml", out StepArg? arg) && arg.Kind != StepArgKind.literal)
             throw new InvalidDataException(
                 $"「{label}」的 XAML 是变量，导出时无法确认里面的子动作引用；请改成字面量后再导出");
 
-        string xaml = arg.Literal.AsText();
+        // 界面在文件里：文件里的引用同样要在导出时能改 id，所以文件必须能读、且内容是字面量。
+        string? file = ProgramWalker.LiteralText(step, "xamlFile");
+        string fileXaml = "";
+        if (step.In.ContainsKey("xamlFile") && file == null)
+            throw new InvalidDataException(
+                $"「{label}」的 XAML 文件路径是变量，导出时无法确认里面的子动作引用；请改成字面量后再导出");
+
+        if (!string.IsNullOrWhiteSpace(file))
+        {
+            fileXaml = UnitFile.TryRead(file, resourceRoot)
+                ?? throw new InvalidDataException(
+                    $"「{label}」的 XAML 文件读不出来（{file}），导出时无法确认里面的子动作引用");
+        }
+
+        string xaml = (arg?.Kind == StepArgKind.literal ? arg.Literal.AsText() : "") + "\n" + fileXaml;
         foreach (string action in UiXamlLoader.ActionReferences(xaml))
         {
             if (action.Contains("${", StringComparison.Ordinal))
@@ -559,8 +573,9 @@ internal static class BackupService
             {
                 SubActionDef def = SubActionStore.Load(id)
                     ?? throw new InvalidDataException($"刚导入的子动作读不出来：{id}");
-                if (SubActionRefRewriter.Apply(def, map) > 0) SubActionStore.Save(def);
-                VerifyRefs(def);
+                string root = SubActionStore.FilesDir(id);
+                if (SubActionRefRewriter.Apply(def, map, resourceRoot: root) > 0) SubActionStore.Save(def);
+                VerifyRefs(def, root);
             }
 
             var localIds = new HashSet<string>(
@@ -570,8 +585,9 @@ internal static class BackupService
 
             if (dto.Program != null)
             {
-                SubActionRefRewriter.Apply(dto.Program, map, localIds);
-                VerifyRefs(dto.Program, localIds);
+                string actionFiles = Path.Combine(preview.StagingDir, "files");
+                SubActionRefRewriter.Apply(dto.Program, map, localIds, actionFiles);
+                VerifyRefs(dto.Program, localIds, actionFiles);
             }
 
             dto.Id = actionId;
@@ -725,7 +741,7 @@ internal static class BackupService
                 string.IsNullOrWhiteSpace(def.Name) ? package.Declared.Id : def.Name, names);
             names.Add(def.Name);
 
-            SubActionRefRewriter.Apply(def, map);
+            SubActionRefRewriter.Apply(def, map, resourceRoot: package.FilesDir);
             SubActionStore.Save(def, createNew: true, sourceFilesDir: package.FilesDir);
         }
     }
@@ -744,7 +760,7 @@ internal static class BackupService
             if (state.TryGetValue(oldId, out int mark) && mark != 0) return;
 
             state[oldId] = 1;
-            foreach (var (target, _) in SubActionRefs.Of(packages[index].Def))
+            foreach (var (target, _) in SubActionRefs.Of(packages[index].Def, packages[index].FilesDir))
             {
                 if (string.Equals(target, oldId, StringComparison.OrdinalIgnoreCase)) continue;
                 if (byOldId.TryGetValue(target, out int child)) Visit(child);
@@ -757,9 +773,9 @@ internal static class BackupService
         return order;
     }
 
-    private static void VerifyRefs(ActionProgram program, ISet<string>? localIds)
+    private static void VerifyRefs(ActionProgram program, ISet<string>? localIds, string? resourceRoot)
     {
-        foreach (var (id, where) in SubActionRefs.Of(program))
+        foreach (var (id, where) in SubActionRefs.Of(program, resourceRoot))
         {
             if (localIds != null && localIds.Contains(id)) continue;
             if (SubActionStore.Load(id) == null)
@@ -767,9 +783,9 @@ internal static class BackupService
         }
     }
 
-    private static void VerifyRefs(SubActionDef def)
+    private static void VerifyRefs(SubActionDef def, string? resourceRoot)
     {
-        foreach (var (id, where) in SubActionRefs.Of(def))
+        foreach (var (id, where) in SubActionRefs.Of(def, resourceRoot))
             if (SubActionStore.Load(id) == null)
                 throw new InvalidDataException($"动作包导入后仍找不到子动作：{id}（{where}）");
     }

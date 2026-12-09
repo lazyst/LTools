@@ -66,10 +66,10 @@ internal static class DraftPromoter
         }
 
         var program = snapshot.Program.Clone();
-        RequireAdoptedSubActions(snapshot.Program);
+        string draftFiles = DraftStore.FilesDir(draftId);
+        RequireAdoptedSubActions(snapshot.Program, draftFiles);
         string title = string.IsNullOrWhiteSpace(program.Name) ? meta.Title ?? "AI 动作" : program.Name.Trim();
         bool replace = mode.Equals("replace", StringComparison.OrdinalIgnoreCase);
-        string draftFiles = DraftStore.FilesDir(draftId);
 
         PromoteResult result = replace
             ? Replace(meta, program, title, draftFiles)
@@ -89,13 +89,13 @@ internal static class DraftPromoter
     /// 草稿环境里草稿优先，所以试运行跑的是未采纳的版本；直接采纳动作的话，正式动作会指向
     /// 不存在（或旧版）的子动作——「试运行好好的，采纳完就不一样了」。采纳前先问一遍。
     /// </remarks>
-    internal static List<string> PendingSubActionDrafts(ActionProgram program)
+    internal static List<string> PendingSubActionDrafts(ActionProgram program, string? resourceRoot = null)
     {
         var local = new HashSet<string>(
             program.SubActions.Select(s => (s.Id ?? "").Trim()), StringComparer.OrdinalIgnoreCase);
 
         var pending = new List<string>();
-        foreach ((string id, string _) in SubActionRefs.Of(program))
+        foreach ((string id, string _) in SubActionRefs.Of(program, resourceRoot))
         {
             string key = (id ?? "").Trim();
             if (key.Length == 0 || key.Contains("${", StringComparison.Ordinal)) continue;
@@ -111,9 +111,9 @@ internal static class DraftPromoter
     }
 
     /// <summary>采纳之前先确认：这份草稿调用的子动作，都已经有正式版本。</summary>
-    private static void RequireAdoptedSubActions(ActionProgram program)
+    private static void RequireAdoptedSubActions(ActionProgram program, string? resourceRoot)
     {
-        List<string> pending = PendingSubActionDrafts(program);
+        List<string> pending = PendingSubActionDrafts(program, resourceRoot);
         if (pending.Count == 0) return;
 
         throw new ActionException(

@@ -94,6 +94,7 @@ public partial class ActionEditorWindow
         if (_isSubAction)
         {
             var def = _subDef!;
+            RewriteNameReferences(def.Name, name);
             def.Name = name;
             def.Icon = _program.Icon;
             def.Description = _program.Description;

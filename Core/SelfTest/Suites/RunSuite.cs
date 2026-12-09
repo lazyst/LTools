@@ -34,6 +34,7 @@ internal static class RunSuite
         cases.Add(new("runHandle", "排队中的运行也能按 runId 停掉", QueuedCancel));
         cases.Add(new("runUnits", "运行原语：注册 / 试运行禁用 / 拒绝等自己", RunUnitsBasics));
         cases.Add(new("runUnits", "run.wait 只查一次（waitMs=0）报运行中，不算超时", WaitZeroState));
+        cases.Add(new("runUnits", "run.wait 带回子运行声明为 output 的变量", WaitOutputs));
         cases.Add(new("runAdmission", "配置夹取与各档的有效上限", ConfigClamp));
         cases.Add(new("runCore", "注册表：登记 / 摘除 / 计数 / 快照", RegistryBasics));
         cases.Add(new("runCore", "注册表：同一动作的副本号与显示名", CopyIndex));
@@ -392,6 +393,67 @@ internal static class RunSuite
         target.Complete(RunStatus.done, RunStopReason.none,
             ActionRunResult.Success(new Dictionary<string, Value>(), 1, TimeSpan.FromMilliseconds(5)));
         RunRegistry.MarkFinished(target);
+    }
+
+    private static void WaitOutputs()
+    {
+        string runId = "run-out-" + Guid.NewGuid().ToString("N")[..6];
+        var handle = new RunHandle(runId, "act-out", "带输出", null, null, RunStatus.running,
+            outputKeys: new[] { "answer" });
+        RunRegistry.Register(handle);
+        handle.Complete(RunStatus.done, RunStopReason.none, ActionRunResult.Success(
+            new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["answer"] = Value.FromText("42"),
+                ["internal"] = Value.FromText("不该带出来"),
+            }, 2, TimeSpan.FromMilliseconds(7)));
+        RunRegistry.MarkFinished(handle);
+
+        Check.Equal(1, handle.Outputs.Count, "句柄只留声明的输出");
+        Check.Equal("42", handle.Outputs["answer"].AsText(), "输出值保留");
+
+        var program = new ActionProgram { Name = "等输出" };
+        program.Variables.Add(new VariableDef { Key = "outputs", Type = ValueKind.@object });
+        program.Steps.Add(Step.Of("run.wait").WithText("run", runId).WithText("waitMs", "0")
+            .Output("outputs", "outputs"));
+        ActionRunResult waited = new ActionEngine().Run(program,
+            new ActionRunOptions { RunId = "run-outer", ActionId = "act-outer" });
+        Check.True(waited.Ok, "run.wait 应成功：" + waited.Error);
+        Value outputs = waited.Variables["outputs"];
+        Check.Equal(ValueKind.@object, outputs.Kind, "outputs 是对象");
+        Check.Equal("42", outputs.Members["answer"].AsText(), "带回了声明的输出");
+        Check.False(outputs.Members.ContainsKey("internal"), "未声明的变量不挂在句柄上");
+
+        string emptyId = "run-out-empty-" + Guid.NewGuid().ToString("N")[..6];
+        var emptyHandle = new RunHandle(emptyId, "act-out-empty", "没声明输出", null, null,
+            RunStatus.running, outputKeys: Array.Empty<string>());
+        RunRegistry.Register(emptyHandle);
+        emptyHandle.Complete(RunStatus.done, RunStopReason.none, ActionRunResult.Success(
+            new Dictionary<string, Value> { ["x"] = Value.FromText("1") }, 1, TimeSpan.Zero));
+        RunRegistry.MarkFinished(emptyHandle);
+
+        var emptyProgram = new ActionProgram { Name = "等空输出" };
+        emptyProgram.Variables.Add(new VariableDef { Key = "outputs", Type = ValueKind.@object });
+        emptyProgram.Steps.Add(Step.Of("run.wait").WithText("run", emptyId).WithText("waitMs", "0")
+            .Output("outputs", "outputs"));
+        ActionRunResult emptyWaited = new ActionEngine().Run(emptyProgram,
+            new ActionRunOptions { RunId = "run-outer", ActionId = "act-outer" });
+        Check.True(emptyWaited.Ok, "没声明输出也要成功：" + emptyWaited.Error);
+        Check.Equal(0, emptyWaited.Variables["outputs"].Members.Count, "没声明时是空对象");
+
+        // 大输出先截断再挂句柄：句柄留约 10 分钟，一个几十 MB 的列表不能整个挂上去。
+        string bigId = "run-out-big-" + Guid.NewGuid().ToString("N")[..6];
+        var bigHandle = new RunHandle(bigId, "act-out-big", "大输出", null, null, RunStatus.running,
+            outputKeys: new[] { "huge" });
+        RunRegistry.Register(bigHandle);
+        string huge = new('x', 40 * 1024);
+        bigHandle.Complete(RunStatus.done, RunStopReason.none, ActionRunResult.Success(
+            new Dictionary<string, Value> { ["huge"] = Value.FromText(huge) }, 1, TimeSpan.Zero));
+        RunRegistry.MarkFinished(bigHandle);
+
+        string clipped = bigHandle.Outputs["huge"].AsText();
+        Check.True(clipped.Length < huge.Length, "超过上限的输出被截断");
+        Check.Contains(clipped, "已截断", "截断后的值写明原因");
     }
 
     private static void RunUnitsBasics()

@@ -437,7 +437,19 @@ internal sealed class UiEventSession
         // 再拿它跑子动作只会报「CancellationTokenSource has been disposed」。
         ActionRunState runState = StateForEvent();
 
-        SubActionDef? def = _engine.ResolveSubAction(runState, slug);
+        // 动作内 id 与名字都认（id 优先）；重名直接失败，不猜。
+        SubActionDef? def;
+        try
+        {
+            def = _engine.ResolveSubActionRef(runState, slug);
+        }
+        catch (ActionException ex)
+        {
+            AppLog.Warn("Ui", $"界面事件子动作解析失败：{ex.Message}");
+            _host.ReportError(ex.Message);
+            return;
+        }
+
         if (def == null)
         {
             AppLog.Warn("Ui", $"界面事件找不到子动作：{slug}");
@@ -470,7 +482,7 @@ internal sealed class UiEventSession
         foreach (KeyValuePair<string, Value> pair in Injected(uiEvent))
             if (declared.Contains(pair.Key)) args[pair.Key] = pair.Value;
 
-        Dictionary<string, Value> outputs = _engine.RunSubActionWithInputs(runState, slug, args);
+        Dictionary<string, Value> outputs = _engine.RunSubActionWithInputs(runState, def.Id, args);
 
         // 没有输出就没有状态变化：别回发整份状态（键盘事件这类高频事件不值得每下都走一遍链路）。
         if (outputs.Count == 0) return;

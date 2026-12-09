@@ -142,6 +142,9 @@ internal static class RunUnits
                 new OutputSpec("state", "状态", ValueKind.text, "state",
                     "queued / running / done / stopped / failed / cancelled / timeout"),
                 new OutputSpec("error", "错误", ValueKind.text, "error", "失败 / 停止的原因；没有就是空。"),
+                new OutputSpec("outputs", "输出变量", ValueKind.@object, "outputs",
+                    "子运行变量表里声明为 output 的变量（名字 → 值）；没声明时是空对象，不报错。" +
+                    "单个值超过 32 KB 截成文本并注明「已截断」。"),
             },
         };
 
@@ -193,6 +196,12 @@ internal static class RunUnits
             ctx.SetOutput("done", Value.FromBool(handle.IsFinished));
             ctx.SetOutput("state", Value.FromText(timedOut ? "timeout" : StateText(handle.Status)));
             ctx.SetOutput("error", Value.FromText(handle.Error ?? ""));
+
+            // 还没结束 = 还没有最终变量；给空对象而不是上一轮 / 半截值。
+            Value outputs = handle.IsFinished && handle.Outputs.Count > 0
+                ? Value.FromObject(handle.Outputs)
+                : Value.Object();
+            ctx.SetOutput("outputs", outputs);
         }
 
         private static string StateText(RunStatus status) => status switch

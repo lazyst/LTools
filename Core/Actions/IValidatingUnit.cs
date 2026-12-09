@@ -33,6 +33,9 @@ internal sealed class StepValidationContext
 
     public Func<string, SubActionDef?>? ResolveSubAction { get; init; }
 
+    /// <summary>这次校验的资源根（草稿 / 动作的 <c>files/</c>）；检查文件类参数用。</summary>
+    public string? ResourceRoot { get; init; }
+
     /// <summary>这次校验的是暂存区里的草稿：草稿子动作（未采纳）也算数。</summary>
     public bool AllowDraftSubActions { get; init; }
 

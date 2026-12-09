@@ -101,12 +101,17 @@ public sealed class ProcessUnit : IStepUnit
         Name = "进程操作",
         Category = "窗口与程序",
         Icon = "process",
-        Description = "按进程名（不含 .exe）查询数量 / 进程号，或结束进程（结束时等它真的退出，杀不掉就整步报错）",
+        Description = "按进程名（不含 .exe）或进程号（pid）查询数量 / 进程号，或结束进程（结束时等它真的退出，杀不掉就整步报错）",
         Kind = UnitKind.pure,
         Inputs = new[]
         {
-            new InputSpec("name", "进程名", ValueKind.text, Required: true,
-                Pickers: PickerKind.variable | PickerKind.process | PickerKind.clear),
+            new InputSpec("name", "进程名", ValueKind.text,
+                Pickers: PickerKind.variable | PickerKind.process | PickerKind.clear,
+                Description: "不含 .exe；给了「进程号」时忽略它"),
+            new InputSpec("pid", "进程号", ValueKind.number, InputEditor.number,
+                Default: Value.FromNumber(0),
+                Description: "大于 0 = 只操作这一个进程（精确 count / kill），忽略进程名",
+                SpecialValues: SpecialValueList.Of(("按进程名", "0", null))),
             new InputSpec("operation", "操作", ValueKind.text, InputEditor.enumList,
                 Required: true, Default: Value.FromText("count"), Options: Operations),
         },
@@ -122,13 +127,35 @@ public sealed class ProcessUnit : IStepUnit
 
     public void Execute(StepContext ctx, StepArgs args)
     {
-        string name = args.Text("name").Trim();
+        int pid = (int)Math.Round(args.TryGet("pid")?.AsNumber() ?? 0);
+        string name = (args.TryGet("name")?.AsText() ?? "").Trim();
         if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
             name = name[..^4];
-        if (name.Length == 0) throw new ActionException("进程名为空");
 
         string op = args.Text("operation").Trim().ToLowerInvariant();
-        var processes = Process.GetProcessesByName(name);
+        Process[] processes;
+        if (pid > 0)
+        {
+            // 精确 PID：名字只用于报错文案；进程已退出时按「0 个」处理（kill 是幂等的）。
+            try
+            {
+                Process target = Process.GetProcessById(pid);
+                try { name = target.ProcessName; }
+                catch { /* 读不到名字不影响按 PID 操作 */ }
+                processes = new[] { target };
+            }
+            catch (ArgumentException)
+            {
+                processes = Array.Empty<Process>();
+            }
+        }
+        else
+        {
+            if (name.Length == 0)
+                throw ActionErrors.Precondition("进程名为空：按名字操作时必填，或给一个大于 0 的「进程号」");
+            processes = Process.GetProcessesByName(name);
+        }
+
         try
         {
             var pids = processes.Select(PidOf).Where(id => id > 0).ToList();
@@ -161,14 +188,14 @@ public sealed class ProcessUnit : IStepUnit
                 {
                     if (!killed[i]) continue;
 
-                    int pid = PidOf(processes[i]);
+                    int targetPid = PidOf(processes[i]);
                     try
                     {
                         while (!processes[i].HasExited)
                         {
                             if (Environment.TickCount64 >= deadline)
                             {
-                                failures[i] = $"PID {pid} 仍在运行（可能被保护，或需要更高权限）";
+                                failures[i] = $"PID {targetPid} 仍在运行（可能被保护，或需要更高权限）";
                                 break;
                             }
 
@@ -177,7 +204,7 @@ public sealed class ProcessUnit : IStepUnit
                         }
                     }
                     catch (ActionAbortedException) { throw; }
-                    catch (Exception ex) { failures[i] = $"PID {pid}：{ex.Message}"; }
+                    catch (Exception ex) { failures[i] = $"PID {targetPid}：{ex.Message}"; }
                 }
 
                 ctx.SetOutput("count", Value.FromNumber(processes.Length));
@@ -224,4 +251,156 @@ public sealed class ProcessUnit : IStepUnit
         ("number", Value.FromNumber(count)),
         ("found", Value.FromBool(count > 0)),
         ("pids", Value.FromList(pids.Select(id => Value.FromNumber(id)))));
+}
+
+/// <summary>
+/// 列出本机进程（带内存 / 路径 / 标题 / 线程 / 句柄），按过滤词与排序给一段。
+/// </summary>
+/// <remarks>
+/// 与 <c>app.process</c> 分开：那个是「按名字 / pid 精确 count / kill」，这个是「看一眼有什么、挑一个」。
+/// 一个单元一种语义，不把 list 塞回 <c>app.process</c> 的 operation。
+/// </remarks>
+public sealed class ProcessListUnit : IStepUnit
+{
+    private static readonly string[] Sorts = { "name", "mem", "pid", "started", "title" };
+
+    private static readonly Dictionary<string, string> SortLabels = new(StringComparer.Ordinal)
+    {
+        ["name"] = "名称",
+        ["mem"] = "内存（大到小）",
+        ["pid"] = "进程号",
+        ["started"] = "启动时间（早到晚）",
+        ["title"] = "窗口标题",
+    };
+
+    public UnitSpec Spec { get; } = new()
+    {
+        Key = "app.processList",
+        Name = "进程列表",
+        Category = "窗口与程序",
+        Icon = "process",
+        Description = "列出本机进程：pid / 名称 / 内存 / 路径 / 标题 / 启动时间 / 线程 / 句柄；可按过滤词与排序取前 N 个",
+        Kind = UnitKind.pure,
+        Inputs = new[]
+        {
+            new InputSpec("filter", "过滤", ValueKind.text,
+                Description: "名称 / 路径 / 标题里包含这段文字（不区分大小写）；留空 = 全部"),
+            new InputSpec("sort", "排序", ValueKind.text, InputEditor.enumList,
+                Default: Value.FromText("name"), Options: Sorts, Labels: SortLabels),
+            new InputSpec("limit", "最多条数", ValueKind.number, InputEditor.number,
+                Default: Value.FromNumber(200),
+                Description: "1–2000；默认 200"),
+        },
+        Outputs = new[]
+        {
+            new OutputSpec("list", "进程列表", ValueKind.@object, "processList",
+                Description: "对象：{ items: [{ pid, name, mem, memBytes, path, title, started, threads, handles }], count, total }；" +
+                             "mem 是 MB，memBytes 是原始字节"),
+        },
+    };
+
+    public void Execute(StepContext ctx, StepArgs args)
+    {
+        string filter = (args.TryGet("filter")?.AsText() ?? "").Trim();
+        string sort = (args.TryGet("sort")?.AsText() ?? "name").Trim().ToLowerInvariant();
+        if (sort.Length == 0) sort = "name";
+        if (!Sorts.Contains(sort, StringComparer.Ordinal))
+            throw ActionErrors.Precondition(
+                $"进程列表的排序只能是 {string.Join(" / ", Sorts)}（当前「{sort}」）");
+
+        int limit = (int)Math.Clamp(Math.Round(args.TryGet("limit")?.AsNumber() ?? 200), 1, 2000);
+
+        var rows = new List<Row>();
+        foreach (Process process in Process.GetProcesses())
+        {
+            using (process)
+            {
+                ctx.State.CheckBudget();
+
+                var row = Row.Of(process);
+                if (row == null) continue;
+                if (filter.Length > 0
+                    && !row.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)
+                    && !row.Path.Contains(filter, StringComparison.OrdinalIgnoreCase)
+                    && !row.Title.Contains(filter, StringComparison.OrdinalIgnoreCase)
+                    && !row.Pid.ToString().Contains(filter, StringComparison.Ordinal))
+                    continue;
+
+                rows.Add(row);
+            }
+        }
+
+        IEnumerable<Row> ordered = sort switch
+        {
+            "mem" => rows.OrderByDescending(row => row.MemBytes).ThenBy(row => row.Name, StringComparer.OrdinalIgnoreCase),
+            "pid" => rows.OrderBy(row => row.Pid),
+            "started" => rows.OrderBy(row => row.Started ?? DateTime.MaxValue).ThenBy(row => row.Name, StringComparer.OrdinalIgnoreCase),
+            "title" => rows.OrderBy(row => row.Title, StringComparer.OrdinalIgnoreCase).ThenBy(row => row.Name, StringComparer.OrdinalIgnoreCase),
+            _ => rows.OrderBy(row => row.Name, StringComparer.OrdinalIgnoreCase).ThenBy(row => row.Pid),
+        };
+
+        var items = ordered.Take(limit).Select(row => (Value)Value.Object(
+            ("pid", Value.FromNumber(row.Pid)),
+            ("name", Value.FromText(row.Name)),
+            ("mem", Value.FromNumber(row.Mem)),
+            ("memBytes", Value.FromNumber(row.MemBytes)),
+            ("path", Value.FromText(row.Path)),
+            ("title", Value.FromText(row.Title)),
+            ("started", Value.FromText(row.Started?.ToString("yyyy-MM-dd HH:mm:ss") ?? "")),
+            ("threads", Value.FromNumber(row.Threads)),
+            ("handles", Value.FromNumber(row.Handles)))).ToList();
+
+        ctx.SetOutput("list", Value.Object(
+            ("text", Value.FromText("")),
+            ("count", Value.FromNumber(items.Count)),
+            ("total", Value.FromNumber(rows.Count)),
+            ("items", Value.FromList(items))));
+    }
+
+    private sealed record Row(
+        int Pid, string Name, double Mem, long MemBytes, string Path, string Title,
+        DateTime? Started, int Threads, int Handles)
+    {
+        public static Row? Of(Process process)
+        {
+            int pid;
+            string name;
+            try
+            {
+                pid = process.Id;
+                name = process.ProcessName;
+            }
+            catch
+            {
+                return null;   // 刚好退出：跳过
+            }
+
+            string path = "";
+            try { path = process.MainModule?.FileName ?? ""; }
+            catch { /* 受保护 / 位数不同：路径拿不到就给空 */ }
+
+            string title = "";
+            try { title = process.MainWindowTitle; }
+            catch { /* 同上 */ }
+
+            DateTime? started = null;
+            try { started = process.StartTime; }
+            catch { /* 权限不足时读不到 */ }
+
+            int threads = 0;
+            try { threads = process.Threads.Count; }
+            catch { /* 同上 */ }
+
+            int handles = 0;
+            try { handles = process.HandleCount; }
+            catch { /* 同上 */ }
+
+            long bytes = 0;
+            try { bytes = process.WorkingSet64; }
+            catch { /* 同上 */ }
+
+            return new Row(pid, name, Math.Round(bytes / 1024d / 1024d, 1), bytes,
+                path, title, started, threads, handles);
+        }
+    }
 }

@@ -355,6 +355,7 @@ public partial class ActionEditorWindow
 
         if (_subDef != null)
         {
+            RewriteNameReferences(_subDef.Name, name);
             _subDef.Name = name;
             _subDef.Description = description;
             _subDef.Icon = icon;
@@ -389,6 +390,7 @@ public partial class ActionEditorWindow
     {
         if (_subDef != null)
         {
+            RewriteNameReferences(_subDef.Name, name);
             _subDef.Name = name;
             _subDef.Description = description;
             _subDef.Icon = icon;
@@ -483,6 +485,7 @@ public partial class ActionEditorWindow
         if (_subDef == null) return;
 
         string name = (NameBox.Text ?? "").Trim();
+        RewriteNameReferences(_subDef.Name, name);
         _program.Name = name;   // 标题 / 列表共用这一个名字
         _subDef.Name = name;
 

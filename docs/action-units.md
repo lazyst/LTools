@@ -49,7 +49,7 @@ UnitSpec
 
 ## 4. 单元清单
 
-以 `StepRegistry.Default` 为准（当前 162 个）；`--selftest --filter declaration` 守「键唯一 / 形状 / 声明完整」，
+以 `StepRegistry.Default` 为准（当前 163 个）；`--selftest --filter declaration` 守「键唯一 / 形状 / 声明完整」，
 `ai/knowledge/units.md` 是同源的自动生成索引（含参数与输出，改完代码自动重写）。
 
 - **键鼠与输入**：`input.sendKeys` 模拟按键、`input.mouse` 鼠标操作、`input.clickImage` 图片点击、
@@ -86,8 +86,9 @@ UnitSpec
   `browser.extractList` 列表提取、`browser.fillForm` 批量表单、`browser.waitResponse` 等响应、
   `browser.closeTab` 关闭标签页、`browser.close` 断开浏览器（见 [browser.md](browser.md)）
 - **窗口与程序**：`app.launch` 启动程序（「程序」可从「选择应用/程序…」挑开始菜单 / 商店应用；商店应用存
-  `shell:AppsFolder\…`，执行时交给 explorer）、`app.runCommand` 运行命令、`app.process` 进程操作、
-  `window.find` 查找窗口、`window.foreground` 前台窗口、`window.operate` 窗口操作、
+  `shell:AppsFolder\…`，执行时交给 explorer）、`app.runCommand` 运行命令、`app.process` 进程操作
+  （按名字或 `pid` 精确 count / exists / list / kill）、`app.processList` 进程列表（带内存 / 路径 / 标题 /
+  启动时间 / 线程 / 句柄，支持过滤 / 排序 / 条数）、`window.find` 查找窗口、`window.foreground` 前台窗口、`window.operate` 窗口操作、
   `window.wait` 等待窗口（出现 / 消失 / 成为前台 / 最小化 / 恢复；定位条件 = 标题包含 + 进程名 + 类名
   （AND），默认只找可见窗口，可勾「包含隐藏窗口」）、`window.message`、`ui.uia` 控件操作
   （按名称 / AutomationId 找控件并点击 / 读值 / 设值；窗口可按标题 / 进程名 / 类名定位；给了进程名却没命中
@@ -99,10 +100,12 @@ UnitSpec
   `image.print` 打印图片、`image.qrcodeGen` 生成二维码、`image.qrcodeRead` 识别二维码
 - **界面**：`ui.input` 用户输入、`ui.form` 声明式表单（JSON 字段 / 取消 found=false）、`ui.select` 用户选择、`ui.confirm` 用户确认、`ui.toast` 消息提示、
   `ui.textWindow` 文本窗口（`language` 决定高亮：`markdown` 可切预览，**可编辑时**给工具栏 / 回车续写 / Ctrl+F 查找替换 / Ctrl+G 跳行 / Ctrl+滚轮缩放 / 自动配对等编辑能力；`json` / `csharp` / `python` 等按语法高亮；图片按当前素材根解析）、`ui.xaml` 用户自定义界面
+  （`xaml` 内联或 `xamlFile` 文件，文件优先；事件 `sub:` / `tickAction` 认动作内子动作的 id 与名字）
   （窗口默认进任务栏、不挂 Owner；显式 `ShowInTaskbar="False"` 的窗口最小化会被还原并提示一次，
   否则关掉任务栏按钮后就没法找回来）
-- **脚本**：`script.ahk`、`script.csharp`、`script.assembly`（C# 类库 → DLL）、`script.dotnet`、`script.python`、`script.powershell`
-  （C# 的 vars / ctx / 引用 / 普通权限宿主见 [script.md](script.md)）
+- **脚本**：`script.ahk`、`script.csharp`（`code` 内联或 `codeFile` 文件，文件优先）、`script.assembly`（C# 类库 → DLL）、
+  `script.dotnet`、`script.python`、`script.powershell`
+  （C# 的 vars / ctx / 返回类型 / 引用 / 普通权限宿主见 [script.md](script.md)）
 - **LTools 功能**：LTools 自身的能力做成步骤——速记 `ltools.noteRead` / `noteWrite` / `noteList` / `noteGet` /
   `noteOpen` / `noteMove` / `noteReplace` / `noteDelete`；局域网共享 `ltools.shareStatus` / `shareToggle` /
   `shareSendFiles` / `shareSendText` / `shareList` / `shareRemove` / `shareWaitIncoming` / `shareConfigure`；

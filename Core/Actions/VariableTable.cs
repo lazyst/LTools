@@ -17,6 +17,7 @@ namespace LTools.Core.Actions;
 public sealed class VariableScope
 {
     private readonly Dictionary<string, Value> _values = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _written = new(StringComparer.OrdinalIgnoreCase);
 
     public VariableScope(VariableScope? parent = null) => Parent = parent;
 
@@ -40,13 +41,29 @@ public sealed class VariableScope
     public bool TryGetLocal(string name, out Value? value) =>
         _values.TryGetValue((name ?? "").Trim(), out value);
 
-    /// <summary>写入本作用域（已存在则覆盖）。</summary>
+    /// <summary>写入本作用域（已存在则覆盖）。算作「这一步真的写了它」。</summary>
     public void Set(string name, Value value)
     {
         name = (name ?? "").Trim();
         if (name.Length == 0) throw new ActionException("变量名为空");
         _values[name] = value ?? Value.Empty;
+        _written.Add(name);
     }
+
+    /// <summary>
+    /// 放入初始值 / 默认值：变量存在，但不计为「运行中被赋值」。
+    /// 子动作输出「声明了却没写」的判定靠这一条区分默认值与真实写入；
+    /// 引擎执行前清零输出也走这里（否则会被清零这一步掩盖）。
+    /// </summary>
+    public void Seed(string name, Value value)
+    {
+        name = (name ?? "").Trim();
+        if (name.Length == 0) throw new ActionException("变量名为空");
+        _values[name] = value ?? Value.Empty;
+    }
+
+    /// <summary>本作用域里是否被 <see cref="Set"/> 真正写过（<see cref="Seed"/> 不算）。</summary>
+    public bool WasWritten(string name) => _written.Contains((name ?? "").Trim());
 
     /// <summary>解析 <c>a.b[0].c</c> 形式的变量路径；未定义 / 成员不存在时抛出可读错误。</summary>
     public Value Resolve(string path)

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using LTools.Core.Actions;
@@ -49,7 +50,7 @@ public sealed class RunHandle
 
     internal RunHandle(string runId, string actionId, string label, string? parentRunId,
         IReadOnlyList<string>? ancestorActionIds, RunStatus status, RunSource source = RunSource.Manual,
-        bool resident = false)
+        bool resident = false, IReadOnlyList<string>? outputKeys = null)
     {
         RunId = runId;
         ActionId = actionId;
@@ -58,9 +59,12 @@ public sealed class RunHandle
         AncestorActionIds = ancestorActionIds ?? Array.Empty<string>();
         Source = source;
         Resident = resident;
+        _outputKeys = outputKeys ?? Array.Empty<string>();
         StartedTick = Environment.TickCount64;
         _status = (int)status;
     }
+
+    private readonly IReadOnlyList<string> _outputKeys;
 
     public string RunId { get; }
 
@@ -101,6 +105,18 @@ public sealed class RunHandle
 
     public long ElapsedMs { get; private set; }
 
+    /// <summary>
+    /// 这次运行**声明为 output** 的变量最终值（<c>run.wait</c> 的 <c>outputs</c>）。
+    /// 没声明输出时为空字典；只在完成时从结果里摘这些名字，别把整份变量表挂 10 分钟。
+    /// 单个值超过 <see cref="MaxOutputChars"/> 时截断成文本并注明：句柄要留约 10 分钟，
+    /// 一个几十 MB 的列表输出能把内存吃光，而调用方真正需要的通常只是开头。
+    /// </summary>
+    public IReadOnlyDictionary<string, Value> Outputs { get; private set; } =
+        new Dictionary<string, Value>();
+
+    /// <summary>单个输出值挂到句柄上的上限（字符，按 JSON 表示算）。</summary>
+    private const int MaxOutputChars = 32 * 1024;
+
     /// <summary>完成信号：<see cref="Wait"/> 与 SSE / 值守只等它，不轮询。</summary>
     internal ManualResetEventSlim Done { get; } = new(false);
 
@@ -111,6 +127,23 @@ public sealed class RunHandle
     public bool IsPinned => Volatile.Read(ref _pins) > 0;
 
     internal void SetLabel(string label) => Label = label;
+
+    /// <summary>
+    /// 超过 <see cref="MaxOutputChars"/> 的输出截成文本并说明：句柄要留约 10 分钟，
+    /// 单个值撑爆内存不值得，调用方一般只看开头。
+    /// </summary>
+    private static Value Clip(Value value)
+    {
+        string json;
+        try { json = JsonSerializer.Serialize(value); }
+        catch { return value; }   // 序列化不了的类型原样留着，别为了限流把值弄丢
+
+        if (json.Length <= MaxOutputChars) return value;
+
+        string text = value.AsText();
+        if (text.Length > MaxOutputChars) text = text[..MaxOutputChars];
+        return Value.FromText(text + $"\n…（输出超过 {MaxOutputChars / 1024} KB，已截断）");
+    }
 
     /// <summary>排队 → 开跑。</summary>
     internal void MarkRunning()
@@ -132,6 +165,19 @@ public sealed class RunHandle
         ElapsedMs = result != null
             ? (long)result.Elapsed.TotalMilliseconds
             : Math.Max(0, Environment.TickCount64 - StartedTick);
+
+        if (result?.Variables is { } variables && _outputKeys.Count > 0)
+        {
+            var outputs = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase);
+            foreach (string key in _outputKeys)
+                if (variables.TryGetValue(key, out Value? value) && value != null)
+                    outputs[key] = Clip(value);
+            Outputs = outputs;
+        }
+        else
+        {
+            Outputs = new Dictionary<string, Value>();
+        }
 
         Volatile.Write(ref _reason, (int)reason);
         FinishedTick = Environment.TickCount64;

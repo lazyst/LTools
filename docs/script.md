@@ -50,6 +50,18 @@ C# 脚本有两个动作单元：`script.csharp`（脚本层，默认在 LTools 
 - **inherit 的硬超时**：纯 CPU 紧密循环只能靠 `vars.CheckStop()` / `ctx.CheckStop()` 协作退出；
   普通权限模式由父进程杀整棵进程树，能真正超时。
 
+### 1.1 代码从哪来
+
+`script.csharp` 的代码有两个入口：
+
+- `code`：内联代码（Raw，不解析 `${变量}`）。
+- `codeFile`：相对动作 `files/`（资源根）的 `.csx` / `.cs` 文件；文件缺失按 `precondition` 报。
+  路径写 `run.csx` 与 `files/run.csx` 都认（与图片素材一个约定），也查 `resources/` 与数据根。
+
+两者**至少填一个**；都给时**以文件为准**，运行日志会提示一句。`codeFile` 的路径可以写变量
+（`${脚本文件}`），但运行前文件必须真的存在。文件内容决定 `permission` / `thread` 的源码推断，
+与内联代码同一套规则。
+
 ## 2. `vars`（与旧脚本兼容）
 
 | 成员 | 作用 |
@@ -78,6 +90,14 @@ C# 脚本有两个动作单元：`script.csharp`（脚本层，默认在 LTools 
 | `ctx.FilesDir` | 当前作用域的资源根：动作 / 草稿的 `files/`，公共子动作是自己的 `files/`；没有资源根时为空 |
 | `ctx.DataRoot` / `ctx.TempDir` | 数据根 / 本次运行临时目录（结束清理） |
 | `ctx.Token` / `ctx.CheckStop()` | 取消 |
+
+### 3.0 返回值
+
+- 最后一行表达式或 `return` 的值成为输出 `value`；`list` / `object` / `number` / `bool` **类型保真**，
+  不会压成文本。`text` 是它的文本形式，`found` = 返回值非空。
+- `Task` / `Task<T>` / `ValueTask<T>` 会自动等并取结果；`await` 之后的线程可能变化，见 §1。
+- `vars.Print` 写 `stdout`（每行一条），不改变 `value`；没有返回值时 `value` 为空、`found=false`。
+- 脚本失败时 `stdout` / `value` 仍按已经跑到的位置写出，方便定位。
 
 普通权限模式下 `ctx.Call` / `ctx.RunUnit` 直接报错：子动作与单元必须由提权进程执行，不能把提权能力借给低权限脚本。
 
@@ -168,11 +188,15 @@ finally
 ## 4. 引用
 
 - 默认引用：CoreLib、Linq、Regex、Json、LTools、`Microsoft.CSharp`（`dynamic` 用），
-  以及 `System.Security.Principal.Windows`。
+  以及 `System.Security.Principal.Windows`；默认 using 还带 `System.Diagnostics`。
 - 代码里出现 `System.Net.Http` / `HttpClient` 时补 `System.Net.Http`；出现 `HttpListener` 时补 `System.Net.HttpListener`；
   出现 `System.Xml` 时补 Xml；出现 `System.Windows` 或 `thread=ui` 时补 WPF。
-- 代码里可以写 `#r "路径"`；路径相对动作 `files/`。
-- 步骤参数「引用」每行一个 DLL 路径；也可以用变量模板。
+- **进程 / 计时器不用手写引用**：`using System.Diagnostics;`、`new Process()`、`ProcessStartInfo`、
+  `Process.GetProcesses()` 都会按代码内容自动补 `System.Diagnostics.Process`。
+- `#r` 有两种写法：**DLL 路径**（相对动作 `files/`）或**框架程序集简单名**
+  （`#r "System.Diagnostics.Process"`，到运行时目录按名字找）。两种都接受；找不到按 `precondition` 报，
+  文案同时提示「给 DLL 路径」与「写框架程序集名」。
+- 步骤参数「引用」每行一个 DLL 路径或框架程序集简单名；也可以用变量模板。
 - **不支持进程内 NuGet**：`#r "nuget:..."` 会明确报错。需要 NuGet 用 `script.dotnet`。
 
 语法检查（编辑器里的「检查语法」）与运行使用同一套引用与资源根，不会出现「检查报错、运行正常」。

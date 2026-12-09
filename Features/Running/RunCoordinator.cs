@@ -301,11 +301,22 @@ internal static class RunCoordinator
         return parent != null && parent.TryAddChild();
     }
 
-    private static RunHandle NewHandle(RunJob job, RunStatus status, bool? resident = null)    {
+    private static RunHandle NewHandle(RunJob job, RunStatus status, bool? resident = null)
+    {
         string runId = "run-" + IdFactory.ShortId(3);
         return new RunHandle(runId, job.ActionId, job.Name, job.ParentRunId,
-            job.AncestorActionIds, status, job.Source, resident ?? job.Resident);
+            job.AncestorActionIds, status, job.Source, resident ?? job.Resident,
+            DeclaredOutputs(job.Program));
     }
+
+    /// <summary>动作变量表里声明为 <c>output</c> 的键；<c>run.wait</c> 只带回这些。</summary>
+    private static IReadOnlyList<string> DeclaredOutputs(ActionProgram program) =>
+        program.Variables
+            .Where(v => v.Direction == VariableDirection.output)
+            .Select(v => (v.Key ?? "").Trim())
+            .Where(key => key.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
     /// <summary>运行结束（或空出槽位）后取下一个排队项；由 <c>RunCore</c> 的 finally 调。</summary>
     public static void Drain()

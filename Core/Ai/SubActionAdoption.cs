@@ -71,10 +71,11 @@ internal static class SubActionAdoption
         }
 
         SubActionDef def = SubActionDraft.ToDef(snapshot.Program, targetId);
-        if (map.Count > 0) SubActionRefRewriter.Apply(def, map);
+        string draftFiles = DraftStore.FilesDir(draftId);
+        if (map.Count > 0) SubActionRefRewriter.Apply(def, map, resourceRoot: draftFiles);
 
         var finalCheck = ActionValidator.ValidateSubAction(def, snapshot.Revision,
-            DraftStore.FilesDir(draftId), draftCheck: true);
+            draftFiles, draftCheck: true);
         if (!finalCheck.Ok)
         {
             string detail = string.Join("；", finalCheck.Issues
@@ -84,8 +85,7 @@ internal static class SubActionAdoption
             throw new ActionException($"采纳前校验失败：{detail}");
         }
 
-        string filesDir = DraftStore.FilesDir(draftId);
-        SubActionStore.Save(def, createNew: created, sourceFilesDir: filesDir);
+        SubActionStore.Save(def, createNew: created, sourceFilesDir: draftFiles);
 
         string? savedHash = SubActionStore.Revision(targetId);
         try

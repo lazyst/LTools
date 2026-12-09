@@ -27,6 +27,7 @@ internal static class CSharpSuite
         cases.Add(new("csharp", "COM：GetActiveObject 重写 / notFound / dynamic", ComHelpers));
         cases.Add(new("csharp", "错误性质跨执行保留", ErrorKind));
         cases.Add(new("csharp", "引用：Http / WPF / #r / 缺失 / NuGet", References));
+        cases.Add(new("csharp", "codeFile：相对资源根 / 文件优先 / 两者都空", CodeFile));
         cases.Add(new("csharp", "内存编译缓存命中", CompileCache));
         cases.Add(new("csharp", "编译缓存按资源根区分与 #load 失效", CacheScope));
         cases.Add(new("csharp", "ctx.Call 输入对象不因索引器报错", CallInputs));
@@ -186,7 +187,10 @@ internal static class CSharpSuite
         InputSpec code = spec.Inputs.Single(i => i.Key == "code");
         Check.True(code.Raw, "代码参数 Raw: true");
         Check.Equal(InputEditor.code, code.Editor, "代码编辑器形态");
-        Check.True(code.Required, "代码必填");
+        Check.False(code.Required, "代码不再单独必填（可与「代码文件」二选一）");
+        InputSpec codeFile = spec.Inputs.Single(i => i.Key == "codeFile");
+        Check.Equal(InputEditor.file, codeFile.Editor, "代码文件是文件选择器");
+        Check.False(codeFile.Raw, "代码文件路径要解析 ${变量}");
 
         InputSpec timeout = spec.Inputs.Single(i => i.Key == "timeoutMs");
         Check.False(timeout.Advanced, "timeoutMs 必须是可见参数");
@@ -318,6 +322,108 @@ internal static class CSharpSuite
         CSharpCheckResult listener = CSharpRunner.Check(
             "var server = new System.Net.HttpListener(); return server.IsListening;");
         Check.True(listener.Ok, "HttpListener 引用应自动补上：" + listener.Message);
+
+        // 进程：using 与直接 new 都不用手写 #r；#r 也可以写框架程序集的简单名。
+        CSharpCheckResult process = CSharpRunner.Check(
+            "using System.Diagnostics; return Process.GetCurrentProcess().Id > 0;");
+        Check.True(process.Ok, "System.Diagnostics 应自动引用：" + process.Message);
+
+        CSharpCheckResult processNew = CSharpRunner.Check(
+            "var info = new ProcessStartInfo(\"cmd\"); var p = new Process(); return info.FileName.Length + (p == null ? 0 : 1);");
+        Check.True(processNew.Ok, "new Process / ProcessStartInfo 不写 using 也应编译：" + processNew.Message);
+
+        CSharpCheckResult simpleRef = CSharpRunner.Check(
+            "#r \"System.Diagnostics.Process\"\nreturn typeof(System.Diagnostics.Process).Name;");
+        Check.True(simpleRef.Ok, "#r 应接受框架程序集简单名：" + simpleRef.Message);
+
+        CSharpCheckResult lineAfterRef = CSharpRunner.Check(
+            "#r \"System.Diagnostics.Process\"\nint a = ;");
+        Check.Contains(lineAfterRef.Message, "第 2 行", "#r 抹掉后行号不能漂");
+
+        CSharpCheckResult missingSimple = CSharpRunner.Check(
+            "#r \"No.Such.Framework.Assembly\"\nreturn 1;");
+        Check.False(missingSimple.Ok, "不存在的框架程序集名应报错");
+        Check.Contains(missingSimple.Message, "框架程序集名", "提示可以写框架程序集名");
+        Check.Contains(missingSimple.Message, "dll 的路径", "提示也可以写 dll 路径");
+    }
+
+    private static void CodeFile()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ltools-codefile-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(root);
+        try
+        {
+            File.WriteAllText(Path.Combine(root, "run.csx"),
+                "vars.SetText(\"fromFile\", \"文件\"); return \"file\";");
+
+            var program = new ActionProgram { Name = "代码文件" };
+            program.Variables.Add(new VariableDef { Key = "value", Type = ValueKind.text });
+            program.Variables.Add(new VariableDef { Key = "ok", Type = ValueKind.@bool });
+            program.Variables.Add(new VariableDef { Key = "fromFile", Type = ValueKind.text });
+            program.Steps.Add(Step.Of("script.csharp")
+                .WithText("codeFile", "run.csx")
+                .WithText("code", "return \"inline\";")
+                .WithText("permission", "inherit")
+                .Output("value", "value").Output("ok", "ok"));
+
+            var logs = new List<string>();
+            var warnings = new List<string>();
+            ActionRunResult run = new ActionEngine().Run(program, new ActionRunOptions
+            {
+                ResourceRoot = root,
+                Log = logs.Add,
+                Warn = warnings.Add,
+            });
+
+            Check.True(run.Ok, "codeFile 应能运行：" + run.Error);
+            Check.Equal("file", run.Variables["value"].AsText(), "同时给代码与文件时文件优先");
+            Check.Equal("文件", run.Variables["fromFile"].AsText(), "跑的是文件里的代码");
+            Check.True(warnings.Any(line => line.Contains("按文件运行", StringComparison.Ordinal)),
+                "两者都给时走 Warn 提醒：" + string.Join(" / ", warnings));
+            Check.False(logs.Any(line => line.Contains("按文件运行", StringComparison.Ordinal)),
+                "提醒不该混进诊断日志");
+
+            // 「files/run.csx」与裸「run.csx」都认（和图片素材一个约定）；否则 AI 照图片习惯写就报不存在。
+            var prefixed = new ActionProgram { Name = "带 files/ 前缀" };
+            prefixed.Variables.Add(new VariableDef { Key = "value", Type = ValueKind.text });
+            prefixed.Steps.Add(Step.Of("script.csharp")
+                .WithText("codeFile", "files/run.csx")
+                .WithText("permission", "inherit")
+                .Output("value", "value"));
+            ActionRunResult prefixedRun = new ActionEngine().Run(prefixed,
+                new ActionRunOptions { ResourceRoot = root });
+            Check.True(prefixedRun.Ok, "files/ 前缀也能解析：" + prefixedRun.Error);
+            Check.Equal("file", prefixedRun.Variables["value"].AsText(), "跑的是资源根下的同一个文件");
+
+            var validation = ActionValidator.Validate(program, null, root, draftCheck: true);
+            Check.True(validation.Issues.Any(i => i.Severity == IssueSeverity.warning
+                                                   && i.Key == "codeFile"
+                                                   && i.Message.Contains("代码文件", StringComparison.Ordinal)),
+                "校验应提示文件优先");
+
+            var empty = new ActionProgram { Name = "两个都空" };
+            empty.Steps.Add(Step.Of("script.csharp").WithText("permission", "inherit"));
+            ActionValidationResult emptyCheck = ActionValidator.Validate(empty, null, root, draftCheck: true);
+            Check.True(emptyCheck.Issues.Any(i => i.Severity == IssueSeverity.error
+                                                  && i.Message.Contains("脚本内容为空", StringComparison.Ordinal)),
+                "内联与文件都空时校验报错");
+
+            var missing = new ActionProgram { Name = "文件缺失" };
+            missing.Variables.Add(new VariableDef { Key = "ok", Type = ValueKind.@bool });
+            missing.Steps.Add(Step.Of("script.csharp")
+                .WithText("codeFile", "missing.csx")
+                .WithText("permission", "inherit")
+                .Output("ok", "ok"));
+            ActionRunResult missingRun = new ActionEngine().Run(missing,
+                new ActionRunOptions { ResourceRoot = root });
+            Check.False(missingRun.Ok, "代码文件缺失应失败");
+            Check.Equal(ActionErrorKind.precondition, missingRun.ErrorKind, "缺失文件按前置条件失败");
+            Check.Contains(missingRun.Error ?? "", "不存在", "错误里说清文件不存在");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { /* 文件还被占就留给系统 */ }
+        }
     }
 
     private static void CompileCache()

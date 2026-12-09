@@ -125,6 +125,7 @@ internal static class ActionValidator
     {
         var issues = new List<ActionIssue>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var sub in program.SubActions)
         {
@@ -143,7 +144,22 @@ internal static class ActionValidator
                 continue;
             }
 
-            issues.AddRange(ValidateSubActionCore(sub, revision, resourceRoot, draftCheck, resolve).Issues);
+            string name = (sub.Name ?? "").Trim();
+            if (name.Length > 0)
+            {
+                if (names.TryGetValue(name, out string? other))
+                {
+                    issues.Add(new ActionIssue("/subActions", "动作内子动作", "", name,
+                        $"动作内子动作「{other}」与「{id}」同名（{name}）：ui.xaml 按名字引用时会报歧义，" +
+                        "请改名或改用 id", IssueSeverity.warning));
+                }
+                else
+                {
+                    names[name] = id;
+                }
+            }
+
+            issues.AddRange(ValidateSubActionCore(sub, revision, resourceRoot, draftCheck, resolve, program).Issues);
         }
 
         return issues;
@@ -184,11 +200,12 @@ internal static class ActionValidator
             : target => (DraftSubActions.IsDraftRoot(resourceRoot) ? DraftSubActions.TryLoad(target)?.Def : null)
                         ?? SubActionStore.Load(target);
 
-        return ValidateSubActionCore(def, revision, resourceRoot, draftCheck, resolve);
+        return ValidateSubActionCore(def, revision, resourceRoot, draftCheck, resolve, owner);
     }
 
     private static ActionValidationResult ValidateSubActionCore(SubActionDef? def, string? revision,
-        string? resourceRoot, bool draftCheck, Func<string, SubActionDef?> resolveSubAction)
+        string? resourceRoot, bool draftCheck, Func<string, SubActionDef?> resolveSubAction,
+        ActionProgram? owner = null)
     {
         var issues = new List<ActionIssue>();
         if (def == null)
@@ -212,6 +229,12 @@ internal static class ActionValidator
         };
         foreach (var variable in def.Variables) program.Variables.Add(variable.Clone());
         foreach (var step in def.Steps) program.Steps.Add(step.Clone());
+
+        // ui.xaml 的 sub: 可以按名字引用「同一动作里」的其它子动作：校验这份子动作时
+        // 也要带上 owner 的全部动作内子动作，否则会误报「找不到」。
+        if (owner != null)
+            foreach (var local in owner.SubActions)
+                if (!ReferenceEquals(local, def)) program.SubActions.Add(local);
 
         var result = ValidateCore(program, revision, resourceRoot, draftCheck,
             allowReturn: true, resolveSubAction: resolveSubAction);
@@ -525,6 +548,7 @@ internal static class ActionValidator
                 AllowReturn = allowReturn,
                 Issues = issues,
                 ResolveSubAction = resolveSubAction,
+                ResourceRoot = resourceRoot,
                 AllowDraftSubActions = DraftSubActions.IsDraftRoot(resourceRoot),
             });
         }
@@ -1135,18 +1159,66 @@ internal static class ActionValidator
     /// <c>ui.xaml</c> 的静态检查：XAML 字面量要过净化（XML / 白名单 / 外部资源字典），
     /// <c>sub:</c> 与 <c>tickAction</c> 引用的子动作必须能解析。只查字面量——变量拼出来的到运行期才知道。
     /// </summary>
-    internal static void ValidateUserXaml(Step step, string path, string label,
-        Func<string, SubActionDef?>? resolveSubAction, List<ActionIssue> issues)
+    internal static void ValidateUserXaml(ActionProgram program, Step step, string path, string label,
+        string? resourceRoot, Func<string, SubActionDef?>? resolveSubAction, List<ActionIssue> issues)
     {
-        // 必填 / 类型由参数校验负责；这里只查字面量：变量拼出来的到运行期才知道。
-        if (!step.In.TryGetValue("xaml", out StepArg? arg)) return;
-        if (arg.Kind != StepArgKind.literal) return;
-
-        string xaml = arg.Literal.AsText().Trim();
-        if (xaml.Length == 0)
+        bool inlineGiven = step.In.TryGetValue("xaml", out StepArg? arg) && !arg.IsEmpty;
+        bool fileGiven = step.In.TryGetValue("xamlFile", out StepArg? fileArg) && !fileArg.IsEmpty;
+        if (!inlineGiven && !fileGiven)
         {
             issues.Add(new ActionIssue($"{path}/in/xaml", label, step.Unit, "xaml",
-                "ui.xaml 需要一段 XAML（根节点是 <Window>）", IssueSeverity.error));
+                "ui.xaml 需要一段 XAML 或一个「XAML 文件」（根节点是 <Window>）", IssueSeverity.error));
+            return;
+        }
+
+        if (inlineGiven && fileGiven)
+            issues.Add(new ActionIssue($"{path}/in/xamlFile", label, step.Unit, "xamlFile",
+                "同时填了「XAML」和「XAML 文件」，运行时以文件为准；建议删掉其中一个", IssueSeverity.warning));
+
+        string xaml = "";
+        if (fileGiven)
+        {
+            string? file = ProgramWalker.LiteralText(step, "xamlFile")?.Trim();
+            if (!string.IsNullOrEmpty(file) && !file.Contains("${", StringComparison.Ordinal))
+            {
+                string pathOnDisk;
+                try
+                {
+                    pathOnDisk = UnitFile.Resolve(file, resourceRoot);
+                    if (!File.Exists(pathOnDisk))
+                    {
+                        issues.Add(new ActionIssue($"{path}/in/xamlFile", label, step.Unit, "xamlFile",
+                            $"XAML 文件不存在：{pathOnDisk}（相对路径按当前作用域的资源根解析）",
+                            IssueSeverity.error));
+                        return;
+                    }
+
+                    xaml = File.ReadAllText(pathOnDisk);
+                }
+                catch (Exception ex) when (ex is ActionException or IOException
+                                               or UnauthorizedAccessException or NotSupportedException)
+                {
+                    issues.Add(new ActionIssue($"{path}/in/xamlFile", label, step.Unit, "xamlFile",
+                        ex.Message, IssueSeverity.error));
+                    return;
+                }
+            }
+            else
+            {
+                // 文件路径是变量 / 模板：静态读不到内容，后面的 XAML / 子动作检查只能跳过。
+                return;
+            }
+        }
+        else
+        {
+            if (arg == null || arg.Kind != StepArgKind.literal) return;
+            xaml = arg.Literal.AsText().Trim();
+        }
+
+        if (xaml.Trim().Length == 0)
+        {
+            issues.Add(new ActionIssue($"{path}/in/xaml", label, step.Unit, "xaml",
+                "ui.xaml 的 XAML 是空的（根节点是 <Window>）", IssueSeverity.error));
             return;
         }
 
@@ -1165,7 +1237,16 @@ internal static class ActionValidator
 
             string id = text[4..].Trim();
             if (id.Length == 0 || !reported.Add(id)) continue;
-            if (ResolveSubAction(id, resolveSubAction) != null) continue;
+            LocalSubActionMatch local = SubActionRefResolver.ResolveLocal(program, id);
+            if (local.Ambiguous)
+            {
+                issues.Add(new ActionIssue($"{path}/in/xaml", label, step.Unit, "xaml",
+                    SubActionRefResolver.AmbiguousMessage(id, local.Candidates) + "（XAML 里的 sub:）",
+                    IssueSeverity.error));
+                continue;
+            }
+
+            if (local.Def != null || ResolveSubAction(id, resolveSubAction) != null) continue;
 
             issues.Add(new ActionIssue($"{path}/in/xaml", label, step.Unit, "xaml",
                 $"XAML 里引用了 sub:{id}，但动作里没有这个子动作", IssueSeverity.error));
@@ -1174,10 +1255,18 @@ internal static class ActionValidator
         string tick = (ProgramWalker.LiteralText(step, "tickAction") ?? "").Trim();
         if (tick.Length > 0)
         {
-            string id = tick.StartsWith("sub:", StringComparison.OrdinalIgnoreCase) ? tick[4..].Trim() : tick;
-            if (id.Length > 0 && !reported.Contains(id) && ResolveSubAction(id, resolveSubAction) == null)
-                issues.Add(new ActionIssue($"{path}/in/tickAction", label, step.Unit, "tickAction",
-                    $"找不到子动作：{id}", IssueSeverity.error));
+            string id = SubActionRefResolver.Normalize(tick);
+            if (id.Length > 0 && !reported.Contains(id))
+            {
+                LocalSubActionMatch local = SubActionRefResolver.ResolveLocal(program, id);
+                if (local.Ambiguous)
+                    issues.Add(new ActionIssue($"{path}/in/tickAction", label, step.Unit, "tickAction",
+                        SubActionRefResolver.AmbiguousMessage(id, local.Candidates) + "（tickAction）",
+                        IssueSeverity.error));
+                else if (local.Def == null && ResolveSubAction(id, resolveSubAction) == null)
+                    issues.Add(new ActionIssue($"{path}/in/tickAction", label, step.Unit, "tickAction",
+                        $"找不到子动作：{id}", IssueSeverity.error));
+            }
         }
     }
 

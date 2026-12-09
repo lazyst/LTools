@@ -53,6 +53,10 @@ internal static class UserUiSuite
         cases.Add(new SelfTestCase("ui", "事件队列：合并、tick 让路、上限、show 等待", EventQueueRules));
         cases.Add(new SelfTestCase("ui", "动作结束后事件仍能跑（令牌不跟着动作释放）", EventsAfterActionFinished));
         cases.Add(new SelfTestCase("ui", "动作内子动作：改 id 同步引用", RenamesLocalReferences));
+        cases.Add(new SelfTestCase("ui", "ui.xaml：sub: 与 tickAction 接受动作内名字", XamlAcceptsLocalNames));
+        cases.Add(new SelfTestCase("ui", "ui.xaml：动作内同名子动作报歧义而不是猜", XamlAmbiguousName));
+        cases.Add(new SelfTestCase("ui", "ui.xaml：改名字同步按名字写的引用", RenamesNameReferences));
+        cases.Add(new SelfTestCase("ui", "ui.xaml：xamlFile 相对资源根 / 文件优先 / 两者都空", XamlFile));
     }
 
     private static void RejectsClass()
@@ -612,6 +616,148 @@ internal static class UserUiSuite
         finally
         {
             session.Stop();
+        }
+    }
+
+    private const string ActionXamlNs =
+        "xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" " +
+        "xmlns:lt=\"clr-namespace:LTools.Features.UserUi;assembly=LTools\"";
+
+    private static void XamlAcceptsLocalNames()
+    {
+        var program = new ActionProgram { Id = "xaml-name", Name = "按名字调用" };
+        var sub = new SubActionDef { Id = "print", Name = "打印" };
+        sub.Variables.Add(new VariableDef
+        {
+            Key = "n", Type = ValueKind.text, Direction = VariableDirection.output,
+        });
+        sub.Steps.Add(Step.Of("flow.set").WithText("name", "n").WithText("value", "1"));
+        program.SubActions.Add(sub);
+        program.Steps.Add(Step.Of("ui.xaml")
+            .WithText("tickAction", "打印")
+            .WithText("xaml",
+                $"<Window {ActionXamlNs}><Button lt:Att.Action=\"sub:打印\"/></Window>"));
+
+        // 子动作里的 ui.xaml 也能按名字找到同一动作的兄弟子动作（校验要带 owner 的本地清单）。
+        var caller = new SubActionDef { Id = "caller", Name = "调用方" };
+        caller.Steps.Add(Step.Of("ui.xaml").WithText("xaml",
+            $"<Window {ActionXamlNs}><Button lt:Att.Action=\"sub:打印\"/></Window>"));
+        program.SubActions.Add(caller);
+
+        ActionValidationResult validation = ActionValidator.Validate(program);
+        Check.True(validation.Ok, "动作内名字应能解析：" + string.Join("；",
+            validation.Issues.Select(issue => issue.Message)));
+
+        var engine = new ActionEngine();
+        var state = new ActionRunState(new ActionRunOptions(), program);
+        var context = new StepContext(engine, state, new VariableScope(), new Step { Unit = "selftest" });
+        var initial = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["n"] = Value.FromText("0"),
+        };
+        var session = new UiXamlSession(context, "selftest-name", "k", initial, "", waitForFinish: true);
+        try
+        {
+            state.MarkFinished();   // wait 模式：动作收尾后事件才开始跑
+            session.Enqueue(new UiWindowEvent("selftest-name", "click", "btn", "sub:打印", null));
+            Check.True(session.Drain(), "按名字的事件应能跑");
+            Check.Equal("1", session.Snapshot()["n"].AsText(), "事件跑到了 id=print 的子动作");
+        }
+        finally
+        {
+            session.Stop();
+        }
+    }
+
+    private static void XamlAmbiguousName()
+    {
+        var program = new ActionProgram { Id = "xaml-ambiguous", Name = "重名" };
+        program.SubActions.Add(new SubActionDef { Id = "a", Name = "同名" });
+        program.SubActions.Add(new SubActionDef { Id = "b", Name = "同名" });
+        program.Steps.Add(Step.Of("ui.xaml").WithText("xaml",
+            $"<Window {ActionXamlNs}><Button lt:Att.Action=\"sub:同名\"/></Window>"));
+
+        ActionValidationResult validation = ActionValidator.Validate(program);
+        string messages = string.Join("；", validation.Issues.Select(issue => issue.Message));
+        Check.False(validation.Ok, "重名引用不能猜");
+        Check.Contains(messages, "歧义", "报的是歧义");
+        Check.Contains(messages, "a", "给出候选 id a");
+        Check.Contains(messages, "b", "给出候选 id b");
+    }
+
+    private static void RenamesNameReferences()
+    {
+        var program = new ActionProgram { Id = "rename-name", Name = "改名字" };
+        var def = new SubActionDef { Id = "print", Name = "打印" };
+        program.SubActions.Add(def);
+        program.Steps.Add(Step.Of("ui.xaml")
+            .WithText("tickAction", "打印")
+            .WithText("xaml",
+                $"<Window {ActionXamlNs}><Button lt:Att.Action=\"sub:打印\"/>" +
+                "<Button lt:Att.Action=\"sub:print\"/></Window>"));
+
+        int changed = LocalSubActionRename.ApplyName(program, def, "打印", "导出");
+        Check.Equal(2, changed, "tickAction 与 XAML 名字引用各改一处");
+        Check.Equal("导出", program.Steps[0].In["tickAction"].Literal.AsText(), "tickAction 改到新名字");
+        string xaml = program.Steps[0].In["xaml"].Literal.AsText();
+        Check.Contains(xaml, "sub:导出", "XAML 按名字的引用改到新名字");
+        Check.Contains(xaml, "sub:print", "按 id 的引用不动");
+        Check.NotContains(xaml, "sub:打印", "旧名字不再出现");
+    }
+
+    private static void XamlFile()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ltools-xamlfile-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(root);
+        try
+        {
+            string fileXaml = $"<Window {ActionXamlNs}><TextBlock Text=\"文件\"/></Window>";
+            File.WriteAllText(Path.Combine(root, "ui.xaml"), fileXaml);
+
+            var program = new ActionProgram { Id = "xaml-file", Name = "XAML 文件" };
+            program.Steps.Add(Step.Of("ui.xaml")
+                .WithText("xaml", $"<Window {ActionXamlNs}><TextBlock Text=\"内联\"/></Window>")
+                .WithText("xamlFile", "ui.xaml"));
+
+            ActionValidationResult both = ActionValidator.Validate(program, null, root, draftCheck: true);
+            Check.True(both.Ok, "两者都给仍可运行：" + string.Join("；",
+                both.Issues.Select(issue => issue.Message)));
+            Check.True(both.Issues.Any(issue => issue.Severity == IssueSeverity.warning
+                                                && issue.Key == "xamlFile"
+                                                && issue.Message.Contains("文件为准", StringComparison.Ordinal)),
+                "校验应提示文件优先");
+
+            var engine = new ActionEngine();
+            var state = new ActionRunState(new ActionRunOptions { ResourceRoot = root },
+                new ActionProgram { Id = "selftest" });
+            var context = new StepContext(engine, state, new VariableScope(), new Step { Unit = "selftest" });
+            var values = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["xaml"] = Value.FromText("<Window><TextBlock Text=\"内联\"/></Window>"),
+                ["xamlFile"] = Value.FromText("ui.xaml"),
+            };
+            (string xaml, bool fromFile) = UserXamlUnit.ResolveXaml(context,
+                new StepArgs(values, values.Keys));
+            Check.True(fromFile, "运行时按文件");
+            Check.Contains(xaml, "文件", "读到的是文件内容");
+
+            var empty = new ActionProgram { Id = "xaml-empty", Name = "两个都空" };
+            empty.Steps.Add(Step.Of("ui.xaml"));
+            ActionValidationResult emptyCheck = ActionValidator.Validate(empty, null, root, draftCheck: true);
+            Check.True(emptyCheck.Issues.Any(issue => issue.Severity == IssueSeverity.error
+                                                      && issue.Message.Contains("XAML 文件", StringComparison.Ordinal)),
+                "内联与文件都空时校验报错");
+
+            var missing = new ActionProgram { Id = "xaml-missing", Name = "文件缺失" };
+            missing.Steps.Add(Step.Of("ui.xaml").WithText("xamlFile", "missing.xaml"));
+            ActionValidationResult missingCheck = ActionValidator.Validate(missing, null, root, draftCheck: true);
+            Check.True(missingCheck.Issues.Any(issue => issue.Severity == IssueSeverity.error
+                                                        && issue.Message.Contains("不存在", StringComparison.Ordinal)),
+                "XAML 文件缺失时校验报错");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { /* 文件还被占就留给系统 */ }
         }
     }
 

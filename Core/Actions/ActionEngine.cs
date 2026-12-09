@@ -369,7 +369,7 @@ public sealed class ActionEngine
             ValueKind? kind = spec.Outputs
                 .FirstOrDefault(o => string.Equals(o.Key, pair.Key, StringComparison.OrdinalIgnoreCase))?.Type;
 
-            ctx.Scope.Set(variable, Zero(kind));
+            ctx.Scope.Seed(variable, Zero(kind));
         }
     }
 
@@ -452,6 +452,22 @@ public sealed class ActionEngine
         string? resourceRoot = null) =>
         ResolveSubActionFor(state, id, program, resourceRoot).Def;
 
+    /// <summary>
+    /// 界面事件（<c>ui.xaml</c> 的 <c>sub:</c> / <c>tickAction</c>）的引用解析：
+    /// 动作内先按 id、再按名字；之后才查草稿 / 公共库（它们只认 id）。
+    /// </summary>
+    internal SubActionDef? ResolveSubActionRef(ActionRunState state, string reference,
+        ActionProgram? program = null, string? resourceRoot = null)
+    {
+        LocalSubActionMatch local = SubActionRefResolver.ResolveLocal(program ?? state.Program, reference);
+        if (local.Ambiguous)
+            throw ActionErrors.Precondition(
+                SubActionRefResolver.AmbiguousMessage(reference, local.Candidates));
+        if (local.Def != null) return local.Def;
+
+        return ResolveSubAction(state, SubActionRefResolver.Normalize(reference), program, resourceRoot);
+    }
+
     /// <summary>同 <see cref="ResolveSubAction"/>，但把「命中的草稿」一起带回来（要切资源根）。</summary>
     internal (SubActionDef? Def, DraftSubAction? Draft) ResolveSubActionFor(ActionRunState state, string id,
         ActionProgram? program, string? resourceRoot)
@@ -484,10 +500,10 @@ public sealed class ActionEngine
     /// 调用方的「输出映射」在这里就是「输出变量名 → 同名变量」，跑完从作用域读回来。
     /// </remarks>
     internal Dictionary<string, Value> RunSubActionWithInputs(
-        ActionRunState state, string id, IReadOnlyDictionary<string, Value> inputs)
+        ActionRunState state, string reference, IReadOnlyDictionary<string, Value> inputs)
     {
-        SubActionDef def = ResolveSubAction(state, id)
-            ?? throw new ActionException($"找不到子动作：{id}");
+        SubActionDef def = ResolveSubActionRef(state, reference)
+            ?? throw new ActionException($"找不到子动作：{SubActionRefResolver.Normalize(reference)}");
 
         var outputs = def.Variables
             .Where(v => v.Direction == VariableDirection.output)
@@ -512,7 +528,7 @@ public sealed class ActionEngine
 
         var values = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase);
         foreach (KeyValuePair<string, Value> pair in inputs) values[pair.Key] = pair.Value;
-        RunSubAction(caller, id, new StepArgs(values, values.Keys));
+        RunSubAction(caller, def.Id, new StepArgs(values, values.Keys));
 
         var result = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase);
         foreach (string key in outputs)
@@ -561,7 +577,7 @@ public sealed class ActionEngine
             {
                 string key = variable.Key?.Trim() ?? "";
                 if (key.Length == 0) continue;
-                scope.Set(key, args.Has(key) ? args.Get(key) : variable.Seed());
+                scope.Seed(key, args.Has(key) ? args.Get(key) : variable.Seed());
             }
 
             var ctx = new StepContext(this, caller.State, scope, new Step { Unit = "<subaction>" })
@@ -586,6 +602,16 @@ public sealed class ActionEngine
                 if (variable.Direction != VariableDirection.output) continue;
                 string key = variable.Key?.Trim() ?? "";
                 if (key.Length == 0 || !scope.TryGetLocal(key, out var value) || value == null) continue;
+
+                // 声明了 output 却一次都没写：调用方拿到的是默认值。不失败（老动作照常跑），
+                // 但每个运行只提醒一次，别让循环里调 100 次刷 100 条。
+                if (!scope.WasWritten(key))
+                {
+                    string subId = (def.Id ?? "").Trim();
+                    caller.State.WarnOnce($"sub-output-not-assigned:{(subId.Length > 0 ? subId : label)}:{key}",
+                        $"子动作「{label}」声明的输出「{key}」这次没有被赋值，调用方拿到的是默认值");
+                }
+
                 caller.SetOutput(key, value);
             }
         }
@@ -810,7 +836,7 @@ public sealed class ActionEngine
     private static void SeedVariables(IEnumerable<VariableDef> variables, VariableScope scope)
     {
         foreach (var variable in variables)
-            scope.Set(variable.Key, variable.Seed());
+            scope.Seed(variable.Key, variable.Seed());
     }
 
     /// <summary>
@@ -834,7 +860,7 @@ public sealed class ActionEngine
                 log?.Invoke($"初始变量「{key}」在变量表里没有声明，已忽略");
                 continue;
             }
-            try { scope.Set(def.Key, value.Coerce(def.Type)); }
+            try { scope.Seed(def.Key, value.Coerce(def.Type)); }
             catch (Exception ex) { log?.Invoke($"初始变量「{key}」类型转换失败：{ex.Message}"); }
         }
     }

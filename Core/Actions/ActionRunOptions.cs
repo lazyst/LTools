@@ -67,6 +67,13 @@ public sealed class ActionRunOptions
     public Action<string>? Log { get; init; }
 
     /// <summary>
+    /// 用户需要知道的运行期提醒（子动作声明了输出却没赋值、代码与代码文件都给等）。
+    /// 为空时退回 <see cref="Log"/>；正式运行接到 <c>AppLog.Warn</c>，默认日志级别下也留得下来。
+    /// 和 <see cref="Log"/> 分开：诊断日志量大、默认不进日志文件，提醒不能跟着一起沉掉。
+    /// </summary>
+    public Action<string>? Warn { get; init; }
+
+    /// <summary>
     /// 每一步结束时的轨迹回调（成功 / 失败 / 失败继续 / 被停止）。在后台线程同步调用，
     /// **不要在这里做重活**；抛出的异常会被引擎吞掉，不影响动作本身。
     /// </summary>

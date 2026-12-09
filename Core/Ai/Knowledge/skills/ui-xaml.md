@@ -17,9 +17,12 @@
 }
 ```
 
+- `xaml` 与 `xamlFile` 至少一个：`xamlFile` 相对动作 `files/`（缺失报 `precondition`，`ui.xaml` 与
+  `files/ui.xaml` 都认）；两者都给时文件优先。文件里的 `sub:` 与内联一样进引用索引（删子动作 / 导出 / 改名都跟着走）。
 - `data`：窗口键 → 动作变量名；不写 = 动作里的变量按同名全部带进窗口。
 - `mode`：`wait`（等关窗，默认）/ `show`（显示后继续）/ `close`。
 - 输出 `result`（整份窗口状态）与 `closed`。
+- `show` 的窗口在动作结束后才跑窗口事件（先排队）；事件子动作改用会话自己的运行状态，不会因动作令牌释放而报错。
 
 ## 状态与绑定
 
@@ -37,6 +40,8 @@
 <Button Content="清空" lt:Att.Action="set:标题=" />
 ```
 
+- `sub:名字` 与 `tickAction` 认动作内子动作的 **id 或名字**（id 优先）；动作内重名 = 歧义，直接报错不猜。
+  改名字时按名字写的引用会同步改；按 id 写的不动。公共子动作只按 id 找。
 - 默认事件按控件推断；要别的写 `lt:Att.Event`（`doubleclick` / `textchanged` / `keydown` / `drop` …）。
 - 事件额外输入：`uiControl` / `uiKind` / `uiValue` / `uiIndex` / `uiFiles` / `uiKey`。
 - 拖入：接收区域 `lt:Att.Event="drop"`，子动作声明 `uiFiles`。
@@ -52,6 +57,9 @@
 - 根必须 `<Window>`；不许 `x:Class` / `x:Code` / `x:Static`、任意 `clr-namespace`。
 - 写完先 `ltools_ui_preview(xaml, data?)` 离屏渲染成 PNG 看一眼；它不显示窗口、不执行事件。
 - `mode=wait` 会等人关窗，MCP 真跑返回 `needs_human`。
+- 实操坑：`xaml` / `data` 是 Raw（不解析 `${变量}`，窗口键用 `data` 映射）；列表要绑
+  `SelectedIndex="{Binding 下标}"`；事件里改的值只有声明成子动作 `output` 才会合并回窗口；
+  连续输入 / 滚轮只留最新一条，tick 让路给点击与输入。
 ## 何时用 / Checklist / 硬规则 / 模板 / Not for（技能卡固定五节）
 
 - **何时用**：本卡顶部的目标与触发场景；只在这些场景读它。

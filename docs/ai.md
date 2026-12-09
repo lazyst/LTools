@@ -54,7 +54,12 @@
 - `ltools_staging_patch`：JSON Pointer 的 `set / add / remove / move`，带 `expectedRevision`；
   回新 revision、`changed`、`diff` 与即时 `blocking / warning`。只想改一处时比整份 `staging_write` 省很多。
 - `staging_write` 也回 `diff`（步骤 / 变量增删改）与 `warnings`（未知键会被忽略）。
-- `staging_check` 回 `runnable` / `checksUnavailable` / `blocking` / `warning`；每条 issue 带 `hint` + `docs`。
+- `staging_check` 先按注册表生成的 **JSON Schema** 校验原始 `program.json`（类型 / 未知单元 / 未知参数 /
+  未知输出），再跑 `ActionValidator`；`schema.issues` 用 RFC 6901 指针（如 `/steps/0/in/nope`）。
+  未知参数 / 未知输出在 schema 段只是 **warning**（参数键大小写不敏感）：是拼错还是被选项收起由语义校验器定性，
+  别让 schema 把能跑的草稿判成 `runnable=false`。
+  回 `runnable` / `checksUnavailable` / `blocking` / `warning`；每条 issue 带 `hint` + `docs`。
+  同一处问题与语义校验不重复报（schema 里命中的按路径去重）。
 - `staging_history / restore / diff / export`：最近 3 份保存快照、恢复、与 saved / 来源对比、导出审阅 zip。
 - `staging_adoption_preview`：只读预检（缺素材 / 重复 Id / 需要人步骤 / 运行类步骤 / 脚本清单）；**不采纳**。
 - `apps_search`：复用开始菜单 / 商店应用 / 桌面 / 注册表目录，给 `app.launch` 取 `target`。

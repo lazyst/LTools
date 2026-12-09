@@ -16,6 +16,9 @@ internal sealed class ActionRunState
     private int _finished;
     private readonly ManualResetEventSlim _finishedSignal = new(false);
 
+    /// <summary>本次运行已经发过的「只报一次」诊断；键由调用方定（子动作名 + 变量名）。</summary>
+    private readonly HashSet<string> _loggedOnce = new(StringComparer.OrdinalIgnoreCase);
+
     private readonly IReadOnlyDictionary<string, StepPosition> _positions;
 
     private readonly int _maxSteps;
@@ -51,6 +54,24 @@ internal sealed class ActionRunState
 
     /// <summary>当前子动作调用深度。</summary>
     public int SubActionDepth { get; set; }
+
+    /// <summary>
+    /// 本次运行只提醒一次的运行期告警（同一个子动作反复调用不刷屏）。走 <see cref="ActionRunOptions.Warn"/>，
+    /// 没接就退回诊断日志；两样都没有时什么也不做。
+    /// </summary>
+    internal void WarnOnce(string key, string message)
+    {
+        Action<string>? report = _options.Warn ?? _options.Log;
+        if (report == null) return;
+
+        lock (_loggedOnce)
+        {
+            if (!_loggedOnce.Add(key ?? message)) return;
+        }
+
+        try { report(message); }
+        catch { /* 日志回调自己出错不影响动作 */ }
+    }
 
     public CancellationToken Token => _options.Token;
 
