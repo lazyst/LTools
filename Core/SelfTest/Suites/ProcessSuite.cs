@@ -179,7 +179,16 @@ internal static class ProcessSuite
 
         foreach (Value item in items.Items)
         {
-            Check.Contains(item.Members["name"].AsText(), self, "每项都过了过滤词");
+            // 过滤词匹配名称 / 路径 / 标题 / PID 四者之一（浏览器标题里带「LTools」也会命中）。
+            string name = item.Members["name"].AsText();
+            string path = item.Members["path"].AsText();
+            string title = item.Members["title"].AsText();
+            string pid = item.Members["pid"].AsNumber().ToString(System.Globalization.CultureInfo.InvariantCulture);
+            bool matched = name.Contains(self, StringComparison.OrdinalIgnoreCase)
+                           || path.Contains(self, StringComparison.OrdinalIgnoreCase)
+                           || title.Contains(self, StringComparison.OrdinalIgnoreCase)
+                           || pid.Contains(self, StringComparison.Ordinal);
+            Check.True(matched, $"每项都过了过滤词（名称 / 路径 / 标题 / PID）：{name}");
             foreach (string key in new[] { "pid", "name", "mem", "memBytes", "path", "title", "started", "threads", "handles" })
                 Check.True(item.Members.ContainsKey(key), $"每项应带 {key}");
         }

@@ -315,7 +315,7 @@ public partial class App : Application
         // 任务管理器里是几十 MB，而不是把启动阶段摸过的页一直算在这个进程上。热键 / 钩子是
         // 原生代码，不依赖这些页；第一次开窗只是软缺页回来。
         _ = System.Threading.Tasks.Task.Delay(TimeSpan.FromSeconds(20))
-            .ContinueWith(_ => Ui.Post(LTools.Native.Win32.TrimWorkingSet));
+            .ContinueWith(_ => Ui.Post(LTools.Features.Script.ScriptCompiler.TrimAfterWork));
     }
 
     private void BuildTray()

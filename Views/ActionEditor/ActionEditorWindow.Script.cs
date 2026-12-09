@@ -207,7 +207,7 @@ public partial class ActionEditorWindow
             ProgramWalker.LiteralText(_program.Steps[0], "references"));
         CSharpCheckResult result = CSharpRunner.Check(code, references, ResourceRoot);
         // 编译是这批脚本唯一的重活：收尾回收 + 交还工作集，检查完任务管理器里就回落。
-        ScriptCompiler.TrimAfterCheck();
+        ScriptCompiler.TrimAfterWork();
         SetStatus(result.Ok ? "检查通过（只编译，没有执行）" : "检查没通过：" + result.Message, hint: true);
         if (!result.Ok) ConfirmDialog.Info(this, "检查", result.Message);
     }

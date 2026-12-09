@@ -36,6 +36,35 @@ internal static class AutomationRunner
     /// <summary>是否有常驻动作在跑（常驻停止热键读取）。</summary>
     public static bool IsAnyResident => ResidentActions.IsAny;
 
+    private static int _idleTrimPending;
+    private static long _lastIdleTrimTicks;
+
+    /// <summary>
+    /// 所有运行都结束之后，延迟一拍回收一次编译 / 运行留下的内存与工作集。
+    /// </summary>
+    /// <remarks>
+    /// 常驻动作、界面 tick、值守重启都可能在收尾里立刻拉起下一次运行：到点再看一眼，有活就跳过；
+    /// 两次回收至少隔 20 秒，别让「一秒一跑」的动作反复把页换出去又换回来。
+    /// </remarks>
+    private static void ScheduleIdleTrim()
+    {
+        if (Interlocked.Exchange(ref _idleTrimPending, 1) == 1) return;
+
+        _ = System.Threading.Tasks.Task.Delay(2_000).ContinueWith(_ =>
+        {
+            Interlocked.Exchange(ref _idleTrimPending, 0);
+            if (IsAnyRunning) return;
+
+            long now = Environment.TickCount64;
+            long last = Interlocked.Read(ref _lastIdleTrimTicks);
+            if (now - last < 20_000) return;
+            if (Interlocked.CompareExchange(ref _lastIdleTrimTicks, now, last) != last) return;
+
+            try { LTools.Features.Script.ScriptCompiler.TrimAfterWork(); }
+            catch (Exception ex) { AppLog.Warn("Flow", $"运行结束后回收内存失败：{ex.Message}"); }
+        });
+    }
+
     /// <summary>
     /// 由 <see cref="ActionExecutor"/> 在**调用线程**（通常是 UI 线程）先调用：
     /// 清掉可能残留的 CapsLock 按下态，避免从 CapsLock 菜单启动后状态卡住。
@@ -405,6 +434,10 @@ internal static class AutomationRunner
             }
 
             if (!resident) RunCoordinator.Drain();
+
+            // 运行结束、没有其它活在跑：把这次编译 / 运行摸过的页交还系统。
+            // 延迟一拍再判一次，值守 / 界面事件可能紧接着又拉起一次运行。
+            ScheduleIdleTrim();
 
             // 指示器（B1 单行）：全空就收；还有别的顶层运行就显示最先开始的那个。子运行不进指示器。
             if (!resident && job.ShowInIndicator)

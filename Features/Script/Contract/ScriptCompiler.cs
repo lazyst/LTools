@@ -150,10 +150,10 @@ internal static class ScriptCompiler
     }
 
     /// <summary>
-    /// 一次检查的收尾：回收编译垃圾，再把工作集页交还系统。
-    /// 检查是一次性操作，慢一两百毫秒换任务管理器里立刻回落，值。
+    /// 一次性重活（检查 / 运行）的收尾：回收编译垃圾，再把工作集页交还系统。
+    /// 这类操作本来就不是热路径，慢一两百毫秒换任务管理器里立刻回落，值。
     /// </summary>
-    internal static void TrimAfterCheck()
+    internal static void TrimAfterWork()
     {
         TrimAfterCompile();
         try { EmptyWorkingSet(new IntPtr(-1)); }
