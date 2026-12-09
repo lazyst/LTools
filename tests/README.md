@@ -615,6 +615,26 @@ dotnet run --no-build                     # 70 条，约 12 秒
 再做一个浮条 `ShowPill` / `ContainsPoint` / `HidePill`。
 渲染 `window.png` / `library.png` / `pill.png` 供人眼看。数据根是冒烟自己的 bin 目录，跑完整体删掉。
 
+### `TrashSmoke`（设置 →「回收站」：真列表 + 搜索 / 分类 + 执行器侧恢复 / 删除 / 清空）
+
+```powershell
+dotnet build -p:NoWin32Manifest=true      # 先构建产品（同样直接引用 bin\Debug 里的 LTools.dll）
+cd tests\TrashSmoke
+dotnet run --no-build                     # 54 条，约 2 秒
+```
+
+两段。`page`：临时数据根里造两个批次（动作、操作指南、空壳、孤儿图、速记图片聚合），真开
+`ConfigHelperWindow` 并 `ApplyNavPage("trash")`，断言左栏有「回收站」一级项、`Host_Trash` 里是
+`TrashView`、列表行数与顺序（新批次在前、同批次按动作 → 指南 → 孤儿图 → 空壳 → 速记图片）、
+种类徽标、只有动作 / 指南有「恢复」、孤儿图 / 空壳 / 速记图片没有；**主程序没连上时**离线提示可见、
+行内按钮与「清空」禁用；行里写了删除时间 / 剩余天数 / 文件数；**分类胶囊七颗带计数、点「动作」真的
+只剩动作并显示「显示 2 / 6」，搜索框输入「第二个」只剩一行，两个条件叠加没有交集时给提示，清空搜索
+/ 点回「全部」能恢复**；设置搜索索引里有「回收站 / 清空回收站」。
+`host`：直接调 `TrashHost.Handle`（和链路处理器同一份实现）走 `trash.restore` / `trash.delete` /
+`trash.empty`：恢复动作后 `actions/<id>/` 回来、**执行器内存清单也重读到它**（下一次 `action.saveAll`
+不会又搬回 trash）、重复恢复 / 恢复空壳 / `..` 路径都被拒绝；恢复指南、删聚合行；清空只删批次、保留
+`trash/` 根目录。数据根在 `%TEMP%\opencode\trash-smoke\`，跑完清掉，并渲染一张 `page.png`。
+
 ### `NotePreviewSmoke`（速记：编辑 ↔ 预览切换保持滚动位置）
 
 ```powershell

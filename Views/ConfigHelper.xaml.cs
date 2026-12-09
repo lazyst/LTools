@@ -78,6 +78,7 @@ public partial class ConfigHelperWindow : Window
     private MacroView? _pageMacros;
     private SubActionLibraryView? _pageSubActions;
     private GuideLibraryView? _pageGuides;
+    private TrashView? _pageTrash;
     private TrayMenuView? _pageTray;
     private PanelManageView? _pageSuperPanel;
     private TriggersView? _pageTriggers;

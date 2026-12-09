@@ -100,6 +100,7 @@ internal static class SelfTestRunner
         HotkeySuite.Register(cases);
         MacroSuite.Register(cases);
         GuideSuite.Register(cases);
+        TrashSuite.Register(cases);
         BrowserSuite.Register(cases);
         FeatureSuite.Register(cases);
         TrayMenuSuite.Register(cases);

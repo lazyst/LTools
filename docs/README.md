@@ -41,7 +41,7 @@
 | 局域网共享 | [share.md](share.md) |
 | 连接（AI 助手 / 本地接口 / 审计）与 AI 草稿、知识包 | [ai.md](ai.md) |
 | 本地接口（HTTP / SSE） | [api.md](api.md) |
-| 存储、资源回收、备份 | [storage.md](storage.md) |
+| 存储、资源回收、备份、回收站 | [storage.md](storage.md) |
 | WPF 与界面约定 | [wpf.md](wpf.md) |
 | 构建、发布、依赖 | [build.md](build.md) |
 | 自测与冒烟 | [testing.md](testing.md) |

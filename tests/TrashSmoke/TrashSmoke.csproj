@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    回收站冒烟：真设置页 + 真列表 + 执行器侧恢复 / 删除 / 清空。不进 CI。
+
+    直接引用 bin\Debug 下的 LTools.dll（反射驱动 internal 的 TrashStore / TrashHost）：
+        dotnet build -p:NoWin32Manifest=true
+        cd tests\TrashSmoke
+        dotnet run
+
+    - page 段：真 ConfigHelperWindow 切到「回收站」，断言导航 / 列表行 / 种类 / 恢复按钮 / 离线提示 /
+      设置搜索索引都认这一页；
+    - host 段：在临时数据根上直接调 TrashHost（和链路处理器同一条实现），断言恢复动作后
+      动作目录回来、内存清单也重读到了，删除 / 清空别把别的批次留下。
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>false</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>TrashSmoke</AssemblyName>
+    <RootNamespace>TrashSmoke</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="LTools">
+      <HintPath>..\..\bin\Debug\net10.0-windows10.0.19041.0\LTools.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+
+</Project>

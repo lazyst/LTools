@@ -52,6 +52,9 @@ internal static class PanelHost
         // 应用级操作（开机自启）：任务计划要提权、注册的是本进程的 exe。
         if (AppHost.TryHandleAsync(request) is { } app) return app;
 
+        // 回收站（设置里的页面）：恢复动作要重读内存清单，删除 / 清空只动 trash/。
+        if (TrashHost.TryHandleAsync(channel, request) is { } trash) return trash;
+
         return Task.FromResult(Handle(request));
     }
 

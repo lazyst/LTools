@@ -30,7 +30,8 @@
 `guides/<id>/`：`guide.json`（真源）+ `images/NNN.png` + 派生的 `guide.md` / `guide.html`。
 
 - 保存 = 写 json 再重写 md / html（`GuideStore.Save`）。
-- 图片是用户资产，不参与按引用回收；删除指南 = 整个目录移进 `trash/<时间戳>/guides/`。
+- 图片是用户资产，不参与按引用回收；删除指南 = 整个目录移进 `trash/<时间戳>/guides/`，
+  在 设置 →「回收站」里还能恢复回来（动作也一样；恢复后原来的快捷键 / 面板 / 触发绑定要重新设置）。
 - 进备份域。
 
 ## 4. 结果窗

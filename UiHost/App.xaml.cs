@@ -228,6 +228,7 @@ public partial class App : Application
             McpBridge.Attach(server);
             ApiBridge.Attach(server);
             AppBridge.Attach(server);
+            TrashBridge.Attach(server);
             // 宿主是 configs/ 的写者：本地写完一个域，先刷自己那份运行期状态（AppState 的开关 /
             // RuntimeRefresh 的静态缓存），再让执行器重读它那份（钩子 / 触发器 / 宏 / 截图设置）。
             ConfigBundle.LocalWriteListener = name =>
@@ -542,6 +543,7 @@ public partial class App : Application
         _watch?.Stop();
 
         PanelHostBridge.Detach();
+        TrashBridge.Detach();
         LinkServer? link = Volatile.Read(ref _link);
         if (link != null) _ = link.DisposeAsync();
 

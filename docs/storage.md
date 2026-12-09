@@ -76,6 +76,15 @@
   出现 `${变量}` / `{"var":…}` 动态引用的动作整个跳过。启动时全量扫一次；长驻期间每天最多一次，
   只动 24 小时前就没再改过的图（编辑 / AI 采纳 / 运行期刚放进去的先留着），动作编辑器打开时顺延。
 - `trash/` 保留 30 天（`ActionStore.PruneTrash`）：启动清一次，长驻期间数据根维护每天再清一次。
+- 设置 →「回收站」页（`Views/Controls/TrashView`）列出回收站里的全部东西：删除的动作、操作指南、
+  动作空壳（没有 `action.json`）、动作目录的孤儿图、速记附件夹 / 多余图片，以及认不出归属的杂项。
+  顶部胶囊按种类筛选（计数跟着列表走），搜索框按名字 / Id / 批次 / 种类分词匹配（多个词要同时命中）。
+  列表由宿主直接读盘（`Core/Storage/TrashStore.List`）；恢复 / 彻底删除 / 清空经
+  `trash.restore` / `trash.delete` / `trash.empty` 交给执行器——恢复动作后它必须立刻重读内存清单，
+  否则下一次 `action.saveAll` 会把刚恢复的目录又当成「清单外」搬回 trash。
+- 恢复只给动作和操作指南（移回 `actions/<id>` / `guides/<id>`，目标已存在就拒绝）。空壳 / 孤儿图 /
+  速记附件只显示 + 彻底删除：空壳没有 `action.json`；孤儿图放回去还是没人引用；速记单张图没有归属信息。
+  动作恢复后快捷键 / 面板 / 触发绑定不会回来，要重新设置。清空 = 删掉所有批次，保留 `trash/` 根目录。
 - 每日维护（`Core/Storage/Housekeeping`）的时间记在 `state/housekeeping.txt`：执行器启动跑一次并记时；
   宿主里的 `HousekeepingService` 从 24 小时后开始，每小时检查一次是否到期。
 
@@ -121,4 +130,6 @@
 
 - 新增数据目录：`AppPaths` 加属性、`.gitignore` 加带前导斜杠的一行、备份白名单按需加一行。
 - 别在 `Config/` 源码目录旁边建单数 `config/`（Windows 大小写不敏感，会撞源码目录）。
+- 回收站的列表 / 恢复 / 删除只经 `TrashStore`（批次 + 相对路径定位，校验是否仍在 `trash/` 下）；
+  别在 UI 里直接拼 `trash/` 路径，也别把绝对路径交给链路。
 - 改 `IdFactory` / `HotkeyFile.Normalize` 前跑 `--selftest` 与相关冒烟。

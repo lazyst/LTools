@@ -430,6 +430,7 @@ public partial class ConfigHelperWindow
         Page_LogsHistory.Visibility = logs && page == "history" ? Visibility.Visible : Visibility.Collapsed;
         Host_Ai.Visibility = link ? Visibility.Visible : Visibility.Collapsed;
         Page_Backup.Visibility = tag == "backup" ? Visibility.Visible : Visibility.Collapsed;
+        Host_Trash.Visibility = tag == "trash" ? Visibility.Visible : Visibility.Collapsed;
         Page_About.Visibility = tag == "about" ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -507,6 +508,7 @@ public partial class ConfigHelperWindow
         if (tag == "actions") PopulateActions();
         if (tag == "subactions") Page_SubActions.RefreshIfNeeded();
         if (tag == "guides") DeferredFill.AfterPaint(Page_Guides, Page_Guides.Reload);
+        if (tag == "trash") DeferredFill.AfterPaint(Page_Trash, Page_Trash.Reload);
         if (tag == "tray") DeferredFill.AfterPaint(Page_Tray, Page_Tray.Reload);
         if (link) Page_Ai.RefreshIfNeeded();
         if (hotkeys && page == "groups") Page_Hotkeys.RefreshIfNeeded();

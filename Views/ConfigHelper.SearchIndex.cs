@@ -107,6 +107,7 @@ public partial class ConfigHelperWindow
         yield return ("logs-history", Page_LogsHistory);
         foreach (var root in Page_Ai.SearchRoots()) yield return root;
         yield return ("backup", Page_Backup);
+        yield return ("trash", Page_Trash);
         yield return ("about", Page_About);
     }
 

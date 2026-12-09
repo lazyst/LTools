@@ -1,0 +1,182 @@
+<UserControl x:Class="LTools.Views.Controls.TrashView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:LTools.Views.Controls"
+             FontFamily="{StaticResource UiFont}" FontSize="{StaticResource FontSizeBody}">
+    <UserControl.Resources>
+        <!-- 卡片容器（本页自带一份：ConfigHelper 的 CardBox 只在那个 Window 的资源里） -->
+        <Style x:Key="CardBox" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource SurfaceBrush}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="6"/>
+            <Setter Property="Padding" Value="10,4"/>
+            <Setter Property="Margin" Value="0,0,0,12"/>
+        </Style>
+
+        <Style x:Key="MiniBtn" TargetType="Button" BasedOn="{StaticResource BtnGhost}">
+            <Setter Property="Height" Value="26"/>
+            <Setter Property="Padding" Value="9,1"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="MinWidth" Value="0"/>
+        </Style>
+
+        <!-- 一行一项：种类 + 名字 / 删除时间 + 体积 + 行内操作 -->
+        <DataTemplate x:Key="TrashRowTemplate">
+            <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="2,8">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*" MinWidth="120"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <Border x:Name="KindChip" Grid.Column="0" VerticalAlignment="Center"
+                            Margin="0,0,10,0" Padding="6,2" CornerRadius="4"
+                            Background="{StaticResource SurfaceAltBrush}"
+                            BorderBrush="{StaticResource BorderStrongBrush}" BorderThickness="1">
+                        <TextBlock x:Name="KindText" Text="{Binding KindText}"
+                                   FontSize="{StaticResource FontSizeHint}" FontWeight="SemiBold"/>
+                    </Border>
+
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,10,0">
+                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold"
+                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"/>
+                        <TextBlock Text="{Binding Meta}" Margin="0,3,0,0"
+                                   FontSize="{StaticResource FontSizeHint}"
+                                   Foreground="{StaticResource SecondaryTextBrush}"
+                                   TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+
+                    <TextBlock Grid.Column="2" Text="{Binding SizeText}" VerticalAlignment="Center"
+                               Margin="0,0,10,0" FontSize="{StaticResource FontSizeHint}"
+                               Foreground="{StaticResource SecondaryTextBrush}"/>
+
+                    <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Style="{StaticResource MiniBtn}" Content="恢复" Tag="{Binding}"
+                                Click="Restore_Click" IsEnabled="{Binding CanOperate}"
+                                Visibility="{Binding RestoreVisibility}"
+                                ToolTip="把动作 / 操作指南移回去；快捷键 / 面板 / 触发绑定要重新设置"/>
+                        <Button Style="{StaticResource MiniBtn}" Content="位置" Margin="6,0,0,0"
+                                Tag="{Binding}" Click="Reveal_Click"
+                                ToolTip="在资源管理器里打开这一项"/>
+                        <Button Style="{StaticResource BtnGhostDanger}" Content="✕" Margin="6,0,0,0"
+                                MinWidth="28" Padding="6,0" FontSize="12" Focusable="False"
+                                Tag="{Binding}" Click="Delete_Click" IsEnabled="{Binding CanOperate}"
+                                ToolTip="从回收站彻底删除（不能恢复）"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding KindKey}" Value="action">
+                    <Setter TargetName="KindChip" Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
+                    <Setter TargetName="KindText" Property="Foreground" Value="{StaticResource AccentBrush}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding KindKey}" Value="guide">
+                    <Setter TargetName="KindChip" Property="BorderBrush" Value="{StaticResource SuccessBrush}"/>
+                    <Setter TargetName="KindText" Property="Foreground" Value="{StaticResource SuccessBrush}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding KindKey}" Value="shell">
+                    <Setter TargetName="KindChip" Property="BorderBrush" Value="{StaticResource WarningBrush}"/>
+                    <Setter TargetName="KindText" Property="Foreground" Value="{StaticResource WarningBrush}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding KindKey}" Value="orphan">
+                    <Setter TargetName="KindChip" Property="BorderBrush" Value="{StaticResource WarningBrush}"/>
+                    <Setter TargetName="KindText" Property="Foreground" Value="{StaticResource WarningBrush}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding KindKey}" Value="other">
+                    <Setter TargetName="KindChip" Property="Opacity" Value="0.7"/>
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- 页头 -->
+        <StackPanel Grid.Row="0" Margin="20,14,20,0">
+            <TextBlock Style="{StaticResource SectionLabel}" Text="回收站"/>
+            <TextBlock Style="{StaticResource HintLabel}" TextWrapping="Wrap" Margin="0,4,0,0"
+                       Text="删除的动作、操作指南，以及清理出来的孤儿图和速记多余附件都先落在这里，保留 30 天后自动清理。恢复只给动作和操作指南；动作恢复后快捷键 / 面板 / 触发绑定要重新设置。"/>
+        </StackPanel>
+
+        <!-- 工具行：目录 / 清空 / 搜索 / 刷新 -->
+        <Grid Grid.Row="1" Margin="20,12,20,8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <Button x:Name="OpenFolderButton" Style="{StaticResource BtnGhost}" Grid.Column="0"
+                    Content="打开目录" MinWidth="84" Click="OpenFolder_Click"
+                    ToolTip="打开 trash/ 目录（每一项都在自己的批次文件夹里，可直接手工捞回）"/>
+            <Button x:Name="EmptyButton" Style="{StaticResource BtnGhostDanger}" Grid.Column="1"
+                    Content="清空回收站" MinWidth="96" Margin="8,0,0,0" Click="Empty_Click"
+                    ToolTip="把回收站里的所有项永久删除（会先确认）"/>
+            <TextBox x:Name="SearchBox" Grid.Column="3" Width="230" MinHeight="30"
+                     HorizontalAlignment="Right" Padding="8,3,26,3"
+                     ToolTip="按名字 / Id / 批次 / 种类筛选；空白分隔的多个词要同时命中"
+                     controls:TextBoxPlaceholder.Text="搜索名字、Id 或批次…"
+                     TextChanged="Search_TextChanged"/>
+            <Button Grid.Column="4" Style="{StaticResource MiniBtn}" Content="刷新"
+                    MinWidth="56" Margin="8,0,0,0" Click="Refresh_Click"
+                    ToolTip="重新读一遍 trash/ 目录"/>
+        </Grid>
+
+        <!-- 分类：全部 / 动作 / 操作指南 / 空壳 / 孤儿图 / 速记 / 其它（计数跟着列表走） -->
+        <Grid Grid.Row="2" Margin="20,0,20,10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- 放在 ItemsControl 里：设置搜索索引会跳过它，别把筛选胶囊当设置项收进去 -->
+            <ItemsControl x:Name="KindChips" Grid.Column="0" VerticalAlignment="Center"
+                          HorizontalAlignment="Left">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <WrapPanel/>
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+            </ItemsControl>
+
+            <TextBlock x:Name="CountText" Grid.Column="1" Style="{StaticResource HintLabel}"
+                       Margin="12,0,0,0" VerticalAlignment="Center"/>
+        </Grid>
+
+        <!-- 主程序没连上：能看、能打开目录，操作按钮先禁用 -->
+        <TextBlock x:Name="OfflineText" Grid.Row="3" Margin="20,0,20,8" TextWrapping="Wrap"
+                   FontSize="{StaticResource FontSizeHint}" Foreground="{StaticResource WarningBrush}"
+                   Visibility="Collapsed"
+                   Text="主程序没连上：现在只能查看和打开目录，恢复 / 彻底删除 / 清空要等主程序运行。"/>
+
+        <!-- 列表 -->
+        <Border Grid.Row="4" Style="{StaticResource CardBox}" Margin="20,0,20,14">
+            <Grid>
+                <!-- 行内容自己透明，hover / 选中交给全局 ListItemTemplate 画在容器上 -->
+                <ListBox x:Name="TrashList" BorderThickness="0" Background="Transparent"
+                         ItemTemplate="{StaticResource TrashRowTemplate}"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         Padding="0"/>
+
+                <TextBlock x:Name="EmptyHint" Margin="4,10,4,10" TextWrapping="Wrap"
+                           VerticalAlignment="Top" Visibility="Collapsed"
+                           FontSize="{StaticResource FontSizeHint}"
+                           Foreground="{StaticResource HintTextBrush}"
+                           Text="回收站是空的。删除的动作 / 操作指南，以及清理出来的孤儿图和速记附件，都会先到这里。"/>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

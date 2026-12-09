@@ -37,6 +37,7 @@ public partial class ConfigHelperWindow
     private MacroView Page_Macros => _pageMacros ??= Mount(Host_Macros, () => new MacroView());
     private SubActionLibraryView Page_SubActions => _pageSubActions ??= Mount(Host_SubActions, () => new SubActionLibraryView());
     private GuideLibraryView Page_Guides => _pageGuides ??= Mount(Host_Guides, () => new GuideLibraryView());
+    private TrashView Page_Trash => _pageTrash ??= Mount(Host_Trash, () => new TrashView());
     private TrayMenuView Page_Tray => _pageTray ??= Mount(Host_Tray, () => new TrayMenuView());
     private PanelManageView Page_SuperPanel => _pageSuperPanel ??= Mount(Host_SuperPanel, () => new PanelManageView());
     private TriggersView Page_Triggers => _pageTriggers ??= Mount(Host_Triggers, () => new TriggersView());
@@ -62,6 +63,7 @@ public partial class ConfigHelperWindow
         if (_pageAi != null) _pageAi.Reload();
         if (_pageMacros != null) _pageMacros.Reload();
         if (_pageSubActions != null) _pageSubActions.Reload();
+        if (_pageTrash != null) _pageTrash.Reload();
         if (_pageTray != null) _pageTray.Reload();
         if (_pageTriggers != null) _pageTriggers.Reload();
         // 截图 Pro 的设置可能被覆盖层 / 录屏面板 / 颜色预设窗改过：正停在这一组就同步显示值

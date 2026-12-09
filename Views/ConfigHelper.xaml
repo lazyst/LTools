@@ -365,6 +365,8 @@
                         </Border>
                         <RadioButton Style="{StaticResource NavRow}" Content="备份与恢复"
                                      Checked="Nav_Changed" Tag="backup"/>
+                        <RadioButton Style="{StaticResource NavRow}" Content="回收站"
+                                     Checked="Nav_Changed" Tag="trash"/>
                         <RadioButton Style="{StaticResource NavRow}" Content="关于"
                                      Checked="Nav_Changed" Tag="about"/>
                     </StackPanel>
@@ -2568,6 +2570,9 @@
 
                 <!-- ============ 操作指南 ============ -->
                 <ContentControl x:Name="Host_Guides" Visibility="Collapsed"/>
+
+                <!-- ============ 回收站 ============ -->
+                <ContentControl x:Name="Host_Trash" Visibility="Collapsed"/>
 
                 <!-- ============ 托盘菜单 ============ -->
                 <ContentControl x:Name="Host_Tray" Visibility="Collapsed"/>

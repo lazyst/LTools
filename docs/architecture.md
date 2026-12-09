@@ -68,7 +68,7 @@
 
 | 方向 | 方法 |
 | --- | --- |
-| 宿主 → 执行器 | `run.action`、`action.add/update/delete/duplicate`、`panel.snapshot`、`panel.op`、`run.program`、`run.stop`、`macro.*`、`app.autostart`、`app.clearHistory`、`mcp.*`、`panel.state`、`input.picker`、`input.swallow`、`input.suspend`、`input.capture`、`input.pin`、`record.keys`、`pin.menu`、`scroll.capture`、`config.changed`、`ui.window.event/closed` |
+| 宿主 → 执行器 | `run.action`、`action.add/update/delete/duplicate`、`panel.snapshot`、`panel.op`、`run.program`、`run.stop`、`macro.*`、`app.autostart`、`app.clearHistory`、`trash.restore/delete/empty`、`mcp.*`、`panel.state`、`input.picker`、`input.swallow`、`input.suspend`、`input.capture`、`input.pin`、`record.keys`、`pin.menu`、`scroll.capture`、`config.changed`、`ui.window.event/closed` |
 | 执行器 → 宿主 | `panel.show/toggle/stash/dismiss/close`、`ui.input/choice/textWindow/selectFile/pickPoint/cancel`、`ui.window.open/close/patch`、`note.toggle/write/open/edit`、`share.status/toggle/sendFiles/sendText/list/remove/configure`、`info.toggle`、`settings.show`、`guide.open`、`subaction.save/delete`、`capture.run/direct/window`、`capture.recordDone`、`pin.menuClick`、`scroll.input`、`client.ready`、`actions.changed`、`run.state`、`config.reload` |
 
 ## 5. 身份与写权
@@ -123,7 +123,7 @@ state/              values.json / run-history.jsonl / trigger-history.jsonl / ac
 resources/          用户自己的脚本 / 程序 / 素材（启动只放 README.txt，之后不写、不建子目录、不清理）
 cache/              images/（程序产图，按天清）、screenshots/（运行期截图）、editor/（自动存盘）、record/、info-helper/、pin-copy/
 logs/               ltools-*.log、action-*.log、last-failure.log
-trash/<时间戳>/      删除的动作 / 孤儿文件（保留 30 天）
+trash/<时间戳>/      删除的动作 / 操作指南 / 孤儿文件 / 速记附件（保留 30 天；设置 →「回收站」管理）
 ai/                 令牌、审计、知识包
 api/                本地接口的配置、令牌、审计（永不进备份）
 share/              共享清单、files/、inbox/

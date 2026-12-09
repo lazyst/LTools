@@ -44,8 +44,8 @@ internal static class ActionStore
     /// <summary>动作私有资源目录名。</summary>
     private const string FilesDirName = "files";
 
-    /// <summary>删除保留期：超过这个天数的 trash 目录在启动时清掉。</summary>
-    private const int TrashKeepDays = 30;
+    /// <summary>删除保留期：超过这个天数的 trash 目录在启动时清掉（值在 <see cref="TrashStore.KeepDays"/>）。</summary>
+    private const int TrashKeepDays = TrashStore.KeepDays;
 
     /// <summary>
     /// 当前配置锚点（<see cref="ConfigStore.Initialize"/> 设置）。
@@ -154,7 +154,8 @@ internal static class ActionStore
     /// <summary>数据根下的 <c>trash/</c>（删除的动作目录与孤儿图都落这里，保留一段时间）。</summary>
     public static string TrashDir(string anchorPath) => Path.Combine(BaseDir(anchorPath), "trash");
 
-    private static string BaseDir(string anchorPath)
+    /// <summary>配置锚点 → 数据根（锚点所在目录）；没给锚点时用 <see cref="AppPaths.DataRoot"/>。</summary>
+    internal static string BaseDir(string anchorPath)
     {
         if (string.IsNullOrWhiteSpace(anchorPath)) return AppPaths.DataRoot;
         string full = Path.GetFullPath(anchorPath);

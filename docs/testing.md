@@ -16,7 +16,7 @@ LTools.exe --selftest --filter capturePro --verbose     # 只跑一组
   `templates` / `purity` / `helpers` / `json` / `list` / `markdown` / `hotkeys` / `macro` / `note` /
   `capturePro` / `categoryNav` / `menuCone` / `snapTree` / `tableDetect` / `uiaPick` / `findTargets` /
   `panelClipboard` / `panelDrop` / `panelHint` / `tileLayout` / `simpleAction` / `actionParams` /
-  `settingsSearch` / `share` / `guide` / `infoHelper` / `knowledge` / `textWindow` / `link` /
+  `settingsSearch` / `share` / `guide` / `trash` / `infoHelper` / `knowledge` / `textWindow` / `link` /
   `assembly` / `csharp` / `scriptAction` / `process` / `schema` / `subactions` / `ui` / `chain` / `features` /
   `browser` / `mcp` / `parallel` / `job`，以及运行内核的 `runAdmission` / `runHandle` / `runChild` / `runUnits` / `runCore` / `runGate` / `runHook` / `runQueue` / `runTarget` / `runLog` / …
 - `--selftest` 在 `OnStartup` 最前面分流（不建托盘 / 钩子 / 互斥体）；退出码靠 `Environment.ExitCode`。
@@ -55,6 +55,7 @@ dotnet run --no-build -- <段名>     # 只跑一段
 | `UiaPickSmoke` | 控件树与控件选择（两个进程） |
 | `QuickNoteSmoke` / `NotePreviewSmoke` | 速记编辑 / 预览与滚动位置 |
 | `GuideSmoke` | 操作指南录制与渲染 |
+| `TrashSmoke` | 设置 →「回收站」：真列表 / 种类胶囊筛选 / 搜索 / 恢复按钮 / 离线提示 / 设置搜索索引 + 执行器侧恢复 / 删除 / 清空 |
 | `ShareSmoke` | 局域网共享（真 Kestrel / 真拖放 / `--uihost`） |
 | `RecordFfmpegSmoke` | 录屏 ffmpeg 命令 |
 | `WorkspaceSmoke` | 草稿工作区与相对工作目录 |
