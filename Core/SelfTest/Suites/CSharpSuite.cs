@@ -30,6 +30,8 @@ internal static class CSharpSuite
         cases.Add(new("csharp", "codeFile：相对资源根 / 文件优先 / 两者都空", CodeFile));
         cases.Add(new("csharp", "内存编译缓存命中", CompileCache));
         cases.Add(new("csharp", "编译缓存按资源根区分与 #load 失效", CacheScope));
+        cases.Add(new("csharp", "检查结果缓存：同一段源码不重复编译", CheckResultCache));
+        cases.Add(new("csharp", "内存：连续检查 40 段脚本只占常量级", CheckMany));
         cases.Add(new("csharp", "ctx.Call 输入对象不因索引器报错", CallInputs));
         cases.Add(new("csharp", "ctx.Call 里的停止信号向上传播", CallStop));
         cases.Add(new("csharp", "vars.Print 并发写不丢行", PrintThreadSafe));
@@ -450,6 +452,46 @@ internal static class CSharpSuite
         {
             try { Directory.Delete(root, recursive: true); } catch { /* 文件还被占就留给系统 */ }
         }
+    }
+
+    /// <summary>
+    /// 检查结果按源码缓存：草稿检查会把同一段源码查两遍（validator + 脚本语法），
+    /// 第二遍不该再让 Roslyn 编一次——一段脚本的编译产物是几十 MB 的 gen2 垃圾。
+    /// </summary>
+    private static void CheckResultCache()
+    {
+        ScriptCompiler.ResetCacheForTests();
+        ScriptCompileOptions ok = ScriptCompiler.ForCode("return 42;", null, null, uiThread: false);
+
+        Check.True(ScriptCompiler.Check(ok).Ok, "合法源码检查通过");
+        Check.Equal(1, ScriptCompiler.CompileCount, "第一次检查编译一次");
+
+        Check.True(ScriptCompiler.Check(ok).Ok, "第二次同样通过");
+        Check.Equal(1, ScriptCompiler.CompileCount, "同一段源码第二次不再编译");
+
+        ScriptCompileOptions broken = ScriptCompiler.ForCode("int x = ;", null, null, uiThread: false);
+        Check.False(ScriptCompiler.Check(broken).Ok, "坏源码报错");
+        Check.Equal(2, ScriptCompiler.CompileCount, "不同源码要重新编译");
+    }
+
+    private static void CheckMany()
+    {
+        ScriptCompiler.ResetCacheForTests();
+        for (int i = 0; i < 40; i++)
+        {
+            ScriptCompileOptions options = ScriptCompiler.ForCode(
+                $"return {i} + 1;", null, null, uiThread: false);
+            Check.True(ScriptCompiler.Check(options).Ok, $"第 {i} 段检查通过");
+        }
+
+        Check.Equal(40, ScriptCompiler.CompileCount, "40 段各编译一次");
+
+        long live = GC.GetTotalMemory(true);
+        Check.True(live < 200 * 1024 * 1024,
+            $"检查完 40 段后托管活对象应很小，实际 {live / 1048576} MB");
+        long ws = System.Diagnostics.Process.GetCurrentProcess().WorkingSet64;
+        Check.True(ws < 900L * 1024 * 1024,
+            $"检查完 40 段后工作集应受控，实际 {ws / 1048576} MB");
     }
 
     private static void CompileCache()

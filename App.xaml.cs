@@ -295,10 +295,8 @@ public partial class App : Application
         // 默认关闭；产品路径上只多一次 e.Args 扫描。
         if (PerfRunner.IsRequested(e.Args)) PerfRunner.Start();
 
-        // Roslyn 脚本层：启动时后台 JIT 预热一次空脚本（S0 实测冷 Compile = 1074 ms，
-        // 同步跑会卡住 UI 线程约 1 秒，故只排队、不等它）。
-        System.Threading.Tasks.Task.Run(LTools.Features.Script.CSharpRunner.Warmup);
-
+        // Roslyn 脚本层不预热：一次空脚本编译实测多占 250 MB 左右（编译产物 + 符号表），
+        // 而脚本只有用户真用的时候才需要。首次编译多等约 1 秒，换常驻内存。
         // 采集历史 / 贴图历史（captures/ · pins/）的启动维护也跟着宿主走（见 UiHost 的 BootCaptureHistory）：
         // 两个目录不存在时直接返回，这里不用再兜一次；贴图窗口与采集历史窗口现在都在宿主里。
 
@@ -312,6 +310,12 @@ public partial class App : Application
             LTools.Features.CapturePro.PinDragRetention.CleanStale();
             LTools.Features.CapturePro.PinCopyCache.Sweep();
         });
+
+        // 启动爆发（托盘 / 钩子 / 宿主 / 知识包）结束之后把工作集交还系统：常驻托盘时
+        // 任务管理器里是几十 MB，而不是把启动阶段摸过的页一直算在这个进程上。热键 / 钩子是
+        // 原生代码，不依赖这些页；第一次开窗只是软缺页回来。
+        _ = System.Threading.Tasks.Task.Delay(TimeSpan.FromSeconds(20))
+            .ContinueWith(_ => Ui.Post(LTools.Native.Win32.TrimWorkingSet));
     }
 
     private void BuildTray()

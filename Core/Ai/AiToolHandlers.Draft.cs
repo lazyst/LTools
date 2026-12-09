@@ -217,6 +217,9 @@ internal static partial class AiToolHandlers
             payload["inputs"] = SubActionDraft.InputKeys(def);
             payload["outputs"] = SubActionDraft.OutputKeys(def);
         }
+
+        // 检查是「一次编译一批脚本」：收尾回收 + 交还工作集，回执返回时内存已经落回去。
+        if (checkScripts) ScriptCompiler.TrimAfterCheck();
         return payload;
     }
 

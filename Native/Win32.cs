@@ -718,4 +718,23 @@ internal static class Win32
 
     [DllImport("user32.dll", SetLastError = true)]
     public static extern bool ChangeWindowMessageFilterEx(IntPtr hwnd, uint message, int action, IntPtr changeFilterStruct);
+
+    // —— 内存 ——
+
+    /// <summary>
+    /// 把工作集页交还给系统（页面进 standby，再用时软缺页取回）。
+    /// </summary>
+    /// <remarks>
+    /// 用在「一次性重活」收尾和启动爆发结束之后：常驻托盘时任务管理器里是几十 MB。
+    /// 热键 / 钩子走原生代码，不依赖这些页；第一次开窗只是软缺页回来，不重新读盘。
+    /// </remarks>
+    [DllImport("psapi.dll")]
+    private static extern bool EmptyWorkingSet(IntPtr process);
+
+    public static void TrimWorkingSet()
+    {
+        try { EmptyWorkingSet(new IntPtr(-1)); }
+        catch (DllNotFoundException) { /* 没有 psapi：跳过，不影响功能 */ }
+        catch (EntryPointNotFoundException) { /* 同上 */ }
+    }
 }

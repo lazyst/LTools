@@ -258,11 +258,17 @@ internal static class ActionValidator
             foreach (var write in VariableWrites.Of(step))
                 written.Add(RootName(write.Name));
 
+        // 脚本步骤能按名字写任意变量（vars.Set / LTOOLS_VARS_OUT），静态看不出来：
+        // 有脚本就别报「输出没赋值」，否则带脚本的子动作全是假错。
+        bool scriptWrites = steps.Any(s =>
+            s.Step.Unit.StartsWith("script.", StringComparison.OrdinalIgnoreCase)
+            && !s.Step.Unit.Equals("script.assembly", StringComparison.OrdinalIgnoreCase));
+
         foreach (var variable in def.Variables)
         {
             if (variable.Direction != VariableDirection.output) continue;
             string key = (variable.Key ?? "").Trim();
-            if (key.Length == 0 || written.Contains(key)) continue;
+            if (key.Length == 0 || written.Contains(key) || scriptWrites) continue;
 
             issues.Add(new ActionIssue("/variables", "变量表", "", key,
                 $"输出「{key}」在步骤里没有被赋值，调用方拿到的会是默认值", IssueSeverity.warning));

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -54,7 +55,12 @@ internal sealed class ScriptCompileOptions
 /// </remarks>
 internal static class ScriptCompiler
 {
-    private const int MaxCachedScripts = 32;
+    /// <summary>
+    /// 编译好的脚本缓存上限。一份 <see cref="Script{object}"/> 带着自己的 Compilation（Roslyn 的
+    /// 符号表 + 引用元数据），一段小脚本也要几十 MB；缓存太多等于常驻几百 MB。
+    /// 循环 / 重复执行只命中同一段代码，4 份足够覆盖「一个动作里几段脚本交替跑」。
+    /// </summary>
+    private const int MaxCachedScripts = 4;
 
     private static readonly string[] Imports =
     {
@@ -112,8 +118,52 @@ internal static class ScriptCompiler
 
     private static int _compileCount;
 
-    /// <summary>实际创建过多少个 Script（缓存命中不增加）；自测用。</summary>
+    /// <summary>实际编译过多少次（缓存命中不增加）；自测用。</summary>
     internal static int CompileCount => Volatile.Read(ref _compileCount);
+
+    /// <summary>
+    /// 检查结果缓存：草稿检查会把同一段源码查两遍（validator 一遍、脚本语法一遍），
+    /// 第二次直接命中，别让 Roslyn 再编一次。
+    /// </summary>
+    private const int MaxCachedChecks = 64;
+
+    private static readonly Dictionary<string, CSharpCheckResult> CheckCache = new(StringComparer.Ordinal);
+    private static readonly Queue<string> CheckOrder = new();
+
+    /// <summary>
+    /// 编译完一批脚本后回收一次。
+    /// </summary>
+    /// <remarks>
+    /// Roslyn 的语法树 / 绑定结果 / 诊断大多直接进 gen2，空闲时没有新分配就不会触发回收：
+    /// 一段脚本几十 MB，十几段就是 GB 级，任务管理器会一直显示峰值（实测检查一个 13 段脚本的草稿到 1.9 GB，
+    /// 强制一次 GC 立刻回到 300 MB）。后台回收顶不住连续编译，这里只在堆明显长起来时才阻塞回收一次，
+    /// 把峰值压在阈值附近，又不至于每段脚本都停一下。
+    /// </remarks>
+    internal static void TrimAfterCompile()
+    {
+        // 连续编译时堆里多数是「编译产物 + 引用元数据的映射」，属于可回收 / 可终结的对象，
+        // 只有完整回收 + 跑终结器才放得掉；后台回收和 GetTotalMemory 都看不见这部分。
+        GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: false);
+        GC.WaitForPendingFinalizers();
+        // 终结器只把对象放进待回收队列：再收一次才真的释放（映射 / 句柄都在终结器里放）。
+        GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: false);
+    }
+
+    /// <summary>
+    /// 一次检查的收尾：回收编译垃圾，再把工作集页交还系统。
+    /// 检查是一次性操作，慢一两百毫秒换任务管理器里立刻回落，值。
+    /// </summary>
+    internal static void TrimAfterCheck()
+    {
+        TrimAfterCompile();
+        try { EmptyWorkingSet(new IntPtr(-1)); }
+        catch (DllNotFoundException) { /* 没有 psapi 的系统：跳过，不影响功能 */ }
+        catch (EntryPointNotFoundException) { /* 同上 */ }
+    }
+
+    /// <summary>把工作集页交还系统：页面进 standby，再用时软缺页取回。</summary>
+    [DllImport("psapi.dll")]
+    private static extern bool EmptyWorkingSet(IntPtr process);
 
     internal static void ResetCacheForTests()
     {
@@ -121,30 +171,65 @@ internal static class ScriptCompiler
         {
             ScriptCache.Clear();
             CacheOrder.Clear();
+            CheckCache.Clear();
+            CheckOrder.Clear();
         }
 
         Interlocked.Exchange(ref _compileCount, 0);
     }
 
-    /// <summary>启动时后台跑一次，把冷编译的 JIT 挪出 UI 线程。</summary>
-    public static void Warmup()
-    {
-        try
-        {
-            _ = Create(new ScriptCompileOptions { Code = "1 + 1" }).Compile();
-        }
-        catch
-        {
-            // 预热失败不影响功能；真正的错误在用户运行时再报。
-        }
-    }
 
-    /// <summary>只编译、不执行脚本（参数对话框的「检查语法」）。</summary>
+    /// <summary>只编译、不执行脚本（参数对话框的「检查语法」）。结果按键缓存，重复检查不再编译。</summary>
     public static CSharpCheckResult Check(ScriptCompileOptions request)
     {
+        string baseDir = BaseDirectoryOf(request.BaseDirectory);
+        List<string> paths;
         try
         {
-            Diagnostic[] errors = Create(request).Compile()
+            paths = ResolvePaths(request, baseDir);
+        }
+        catch (Exception ex)
+        {
+            return new CSharpCheckResult { Ok = false, Message = ex.Message };
+        }
+
+        // 带 #load 的源码内容不在键里（改了文件也还是同一个键），这种不缓存。
+        bool cacheable = !LoadDirective.IsMatch(request.Code ?? "");
+        string key = cacheable ? CacheKey(request, baseDir, paths) : "";
+
+        if (cacheable)
+        {
+            lock (CacheGate)
+                if (CheckCache.TryGetValue(key, out CSharpCheckResult? hit)) return hit;
+        }
+
+        CSharpCheckResult result = CheckCore(request, baseDir, paths);
+
+        if (cacheable)
+        {
+            lock (CacheGate)
+            {
+                if (!CheckCache.ContainsKey(key))
+                {
+                    CheckCache[key] = result;
+                    CheckOrder.Enqueue(key);
+                    while (CheckOrder.Count > MaxCachedChecks)
+                        CheckCache.Remove(CheckOrder.Dequeue());
+                }
+            }
+        }
+
+        TrimAfterCompile();
+        return result;
+    }
+
+    private static CSharpCheckResult CheckCore(
+        ScriptCompileOptions request, string baseDir, IReadOnlyList<string> paths)
+    {
+        try
+        {
+            Interlocked.Increment(ref _compileCount);
+            Diagnostic[] errors = Create(request, baseDir, paths).Compile()
                 .Where(d => d.Severity == DiagnosticSeverity.Error)
                 .ToArray();
             return new CSharpCheckResult
@@ -234,13 +319,18 @@ internal static class ScriptCompiler
         cacheHit = false;
         Interlocked.Increment(ref _compileCount);
         Script<object?> script = Create(request, baseDir, paths);
-        if (!cacheable) return script;
+        if (!cacheable)
+        {
+            TrimAfterCompile();
+            return script;
+        }
 
         lock (CacheGate)
         {
             if (ScriptCache.TryGetValue(key, out Script<object?>? raced))
             {
                 Touch(key);
+                TrimAfterCompile();
                 return raced;
             }
 
@@ -254,6 +344,7 @@ internal static class ScriptCompiler
             }
         }
 
+        TrimAfterCompile();
         return script;
     }
 

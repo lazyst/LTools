@@ -33,6 +33,7 @@ internal static class SubActionSuite
         cases.Add(new("subactions", "草稿：同 id 草稿优先、采纳 / 删除护栏", DraftSubActionGuards));
         cases.Add(new("subactions", "列表 / 对象穿过子动作与 sub.run 仍是列表", ListValuesSurvive));
         cases.Add(new("subactions", "output 没被赋值：运行成功，按运行去重记警告", UnassignedOutputWarnsOnce));
+        cases.Add(new("subactions", "校验：有脚本步骤时不报「输出没赋值」", ScriptOutputNotWarned));
     }
 
     private static void FilesRoundTrip() => InTemp(root =>
@@ -749,6 +750,31 @@ internal static class SubActionSuite
     /// 子动作声明了 output 却没写：运行照常成功；每个运行只记一条（含子动作名与变量名），
     /// 别让循环里调 100 次刷 100 条。
     /// </summary>
+    private static void ScriptOutputNotWarned()
+    {
+        var scripted = new SubActionDef { Id = "scripted", Name = "脚本子动作" };
+        scripted.Variables.Add(new VariableDef
+        {
+            Key = "status", Type = ValueKind.text, Direction = VariableDirection.output,
+        });
+        scripted.Steps.Add(Step.Of("script.csharp")
+            .WithText("code", "vars.SetText(\"status\", \"ok\");"));
+
+        ActionValidationResult result = ActionValidator.ValidateSubAction(scripted);
+        Check.False(result.Issues.Any(i => i.Key == "status" && i.Message.Contains("没有被赋值")),
+            "有脚本步骤时不该报输出没赋值（脚本能按名字写任意变量）");
+
+        var plain = new SubActionDef { Id = "plain", Name = "无脚本" };
+        plain.Variables.Add(new VariableDef
+        {
+            Key = "status", Type = ValueKind.text, Direction = VariableDirection.output,
+        });
+        plain.Steps.Add(Step.Of("ui.toast").WithText("text", "hi"));
+
+        Check.True(ActionValidator.ValidateSubAction(plain).Issues.Any(i => i.Key == "status"),
+            "没有脚本时仍然提醒输出没赋值");
+    }
+
     private static void UnassignedOutputWarnsOnce()
     {
         var program = new ActionProgram { Id = "output-warn", Name = "输出未赋值" };

@@ -15,19 +15,6 @@ namespace LTools.Features.Script;
 /// </remarks>
 internal static class CSharpRunner
 {
-    /// <summary>启动时后台跑一次，把冷编译的 JIT 挪出 UI 线程。</summary>
-    public static void Warmup()
-    {
-        try
-        {
-            ScriptCompiler.Warmup();
-        }
-        catch (Exception ex)
-        {
-            AppLog.Warn("csharp", $"预热失败：{ex.Message}");
-        }
-    }
-
     /// <summary>只编译、不执行脚本（参数对话框的「检查语法」）。</summary>
     public static CSharpCheckResult Check(
         string code, IReadOnlyList<string>? references = null, string? baseDirectory = null,

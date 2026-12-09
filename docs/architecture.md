@@ -45,7 +45,8 @@
 2. `ConfigLocator.FindPath` → `AppConfig.Load` → `AppLog.Configure`
 3. `AppState.ApplySettings` → `ConfigStore.Initialize` → `LinkWorker.Start()`（链路服务端 + 令牌）
 4. `MacroHost.Start` → `DataBridge.Attach`（配置转发写）→ 悬浮 / 设置 / 资源 / 模板图回收
-5. 知识包、MCP、`UiHostProcess.Start`、OCR 预热排后台；`FloatingManager.Initialize`
+5. 知识包、MCP、`UiHostProcess.Start`、OCR 预热排后台；`FloatingManager.Initialize`。
+   Roslyn **不预热**：一次空脚本编译多占 250 MB 常驻内存，脚本只在真用时才编译。
 6. `HookDispatcher.Start()` → `ForegroundAppCache.Start()` → `TriggerService.Start`
 7. 悬浮工具条、拖拽临时目录清理等收尾
 
