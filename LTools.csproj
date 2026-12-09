@@ -11,8 +11,8 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- exe 嵌入图标 -->
     <ApplicationIcon>Icon\LTools.ico</ApplicationIcon>
-    <Version>2.6.49</Version>
-    <AssemblyVersion>2.6.49.0</AssemblyVersion>
+    <Version>2.6.50</Version>
+    <AssemblyVersion>2.6.50.0</AssemblyVersion>
     <AssemblyName>LTools</AssemblyName>
     <RootNamespace>LTools</RootNamespace>
   </PropertyGroup>
@@ -114,6 +114,7 @@
     <EmbeddedResource Include="Core\Ai\Knowledge\**\*.json" />
     <!-- docs_get 也要能读到这两篇：仓库 docs/ 是唯一真源，按知识包的资源名内嵌。 -->
     <EmbeddedResource Include="docs\script.md" LogicalName="LTools.Core.Ai.Knowledge.docs.script.md" />
+    <EmbeddedResource Include="docs\script-actions.md" LogicalName="LTools.Core.Ai.Knowledge.docs.script-actions.md" />
     <EmbeddedResource Include="docs\action-units.md" LogicalName="LTools.Core.Ai.Knowledge.docs.action-units.md" />
   </ItemGroup>
 
