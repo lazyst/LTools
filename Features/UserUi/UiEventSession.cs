@@ -75,7 +75,8 @@ internal interface IUiEventHost
 /// </para>
 /// <para>
 /// <c>show</c> / <c>serve</c> 这类「动作先结束、界面还在」的会话，在动作跑完之前只收不发：
-/// 事件先排队，等 <see cref="ActionRunState.Finished"/> 放行后才执行，绝不和步骤线程同时碰同一份运行状态。
+/// 事件先排队，等 <see cref="ActionRunState.Finished"/> 放行后才执行，绝不和步骤线程同时碰同一份运行状态；
+/// 放行之后事件跑在会话自己的运行状态上（动作那次运行的令牌已经释放）。
 /// </para>
 /// </remarks>
 internal sealed class UiEventSession
@@ -90,6 +91,17 @@ internal sealed class UiEventSession
     private readonly bool _waitForFinish;
     private readonly Dictionary<string, Value> _values;
     private readonly object _gate = new();
+
+    /// <summary>
+    /// 动作跑完之后，事件子动作用会话自己的取消令牌：那次运行的令牌在收尾时已经 Dispose，
+    /// 顺着它跑只会得到 <c>CancellationTokenSource has been disposed</c>。
+    /// </summary>
+    /// <remarks>
+    /// <c>show</c> 模式的窗口可能在动作结束后还开几小时（定时刷新、按钮点击），
+    /// 令牌必须归会话管，不能借动作那次运行的。
+    /// </remarks>
+    private readonly CancellationTokenSource _events = new();
+    private ActionRunState? _eventState;
 
     private readonly object _queueGate = new();
     private readonly Queue<UiEvent> _urgent = new();
@@ -204,6 +216,11 @@ internal sealed class UiEventSession
 
         try { _signal.Release(); }
         catch (SemaphoreFullException) { /* 同上 */ }
+
+        // 正在跑的那条事件跟着会话一起停：它用的可能是会话自己的令牌（动作已结束的情况）。
+        // 不 Dispose：worker 可能还停在这次取消里，等它自然退出更安全。
+        try { _events.Cancel(); }
+        catch (ObjectDisposedException) { }
 
         if (_worker.IsAlive && !ReferenceEquals(Thread.CurrentThread, _worker))
         {
@@ -381,6 +398,30 @@ internal sealed class UiEventSession
         }
     }
 
+    /// <summary>
+    /// 事件子动作跑在哪份运行状态上：动作还在跑就用它（轨迹 / 预算 / 停止跟着动作走）；
+    /// 动作已经结束就换成会话自己的那份——令牌归会话，动作收尾不会把它带走。
+    /// </summary>
+    private ActionRunState StateForEvent()
+    {
+        if (!_state.Finished) return _state;
+
+        return _eventState ??= new ActionRunState(new ActionRunOptions
+        {
+            Token = _events.Token,
+            CursorX = _state.CursorX,
+            CursorY = _state.CursorY,
+            RunId = _state.Options.RunId,
+            ActionId = _state.Options.ActionId,
+            AncestorActionIds = _state.Options.AncestorActionIds,
+            AncestorRunIds = _state.Options.AncestorRunIds,
+            IsTrial = _state.Options.IsTrial,
+            Log = _state.Options.Log,
+            // 窗口开着的时候 tick 几秒一条：界面事件不该把动作那次运行的步数 / 时长预算耗光。
+            Budget = new RunBudget { Unlimited = true },
+        }, _state.Program);
+    }
+
     private void RunSub(string slug, UiEvent uiEvent)
     {
         slug = (slug ?? "").Trim();
@@ -392,7 +433,11 @@ internal sealed class UiEventSession
             && !_state.WaitFinished(() => Volatile.Read(ref _stopping) != 0))
             return;
 
-        SubActionDef? def = _engine.ResolveSubAction(_state, slug);
+        // 动作已经结束就换会话自己的运行状态：那次运行的令牌已经 Dispose，
+        // 再拿它跑子动作只会报「CancellationTokenSource has been disposed」。
+        ActionRunState runState = StateForEvent();
+
+        SubActionDef? def = _engine.ResolveSubAction(runState, slug);
         if (def == null)
         {
             AppLog.Warn("Ui", $"界面事件找不到子动作：{slug}");
@@ -425,7 +470,7 @@ internal sealed class UiEventSession
         foreach (KeyValuePair<string, Value> pair in Injected(uiEvent))
             if (declared.Contains(pair.Key)) args[pair.Key] = pair.Value;
 
-        Dictionary<string, Value> outputs = _engine.RunSubActionWithInputs(_state, slug, args);
+        Dictionary<string, Value> outputs = _engine.RunSubActionWithInputs(runState, slug, args);
 
         // 没有输出就没有状态变化：别回发整份状态（键盘事件这类高频事件不值得每下都走一遍链路）。
         if (outputs.Count == 0) return;

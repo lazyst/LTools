@@ -51,6 +51,7 @@ internal static class UserUiSuite
         cases.Add(new SelfTestCase("ui", "样张：裁剪子动作与空选区提示", SampleCropRuns));
         cases.Add(new SelfTestCase("ui", "窗口事件：宿主的改值先进子动作", EventStateFeedsSubAction));
         cases.Add(new SelfTestCase("ui", "事件队列：合并、tick 让路、上限、show 等待", EventQueueRules));
+        cases.Add(new SelfTestCase("ui", "动作结束后事件仍能跑（令牌不跟着动作释放）", EventsAfterActionFinished));
         cases.Add(new SelfTestCase("ui", "动作内子动作：改 id 同步引用", RenamesLocalReferences));
     }
 
@@ -562,6 +563,51 @@ internal static class UserUiSuite
             live.MarkFinished();
             Check.True(session.Drain(), "动作结束后队列能跑空");
             Check.Equal("tick", session.LastKind, "tick 让路：排在点击和输入后面最后跑");
+        }
+        finally
+        {
+            session.Stop();
+        }
+    }
+
+    /// <summary>
+    /// <c>show</c> 模式的窗口在动作结束之后还开着：事件子动作要能照常跑。
+    /// 动作那次运行的令牌在收尾时已经 Dispose，事件必须用会话自己的令牌——否则报的是
+    /// 「CancellationTokenSource has been disposed」，用户只看到红色错误框、刷新不动。
+    /// </summary>
+    private static void EventsAfterActionFinished()
+    {
+        var program = new ActionProgram { Id = "after-finish", Name = "结束后的事件" };
+        var sub = new SubActionDef { Id = "bump", Name = "写一个值" };
+        sub.Variables.Add(new VariableDef
+        {
+            Key = "n", Type = ValueKind.text, Direction = VariableDirection.output,
+        });
+        sub.Steps.Add(Step.Of("flow.delay").WithText("ms", "1"));
+        sub.Steps.Add(Step.Of("flow.set").WithText("name", "n").WithText("value", "1"));
+        program.SubActions.Add(sub);
+
+        var engine = new ActionEngine();
+        var cts = new CancellationTokenSource();
+        var state = new ActionRunState(new ActionRunOptions { Token = cts.Token }, program);
+        var context = new StepContext(engine, state, new VariableScope(), new Step { Unit = "selftest" });
+
+        state.MarkFinished();   // 动作跑完了
+        cts.Dispose();          // 运行收尾：动作那次运行的令牌已经释放
+
+        var initial = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["n"] = Value.FromText("0"),
+        };
+
+        var session = new UiXamlSession(context, "selftest-after-finish", "k", initial, "",
+            waitForFinish: true);
+        try
+        {
+            session.Enqueue(new UiWindowEvent("selftest-after-finish", "click", "btn", "sub:bump",
+                null));
+            Check.True(session.Drain(), "动作结束后事件仍能跑空");
+            Check.Equal("1", session.Snapshot()["n"].AsText(), "事件子动作的输出写回界面状态");
         }
         finally
         {

@@ -30,6 +30,7 @@ internal static class SubActionSuite
         cases.Add(new("subactions", "打开子动作：动作内优先、公共库兜底、动态 / 找不到", JumpTargets));
         cases.Add(new("subactions", "草稿：草稿动作可调用草稿子动作，正式环境看不到", DraftSubActionCalls));
         cases.Add(new("subactions", "草稿：同 id 草稿优先、采纳 / 删除护栏", DraftSubActionGuards));
+        cases.Add(new("subactions", "列表 / 对象穿过子动作与 sub.run 仍是列表", ListValuesSurvive));
     }
 
     private static void FilesRoundTrip() => InTemp(root =>
@@ -288,6 +289,65 @@ internal static class SubActionSuite
 
         ActionRunResult normal = new ActionEngine(TestRegistry.Create()).Run(early);
         Check.False(normal.Ok, "普通动作里的 flow.return 仍然失败");
+    }
+
+    /// <summary>列表 / 对象穿过子动作输出与 <c>sub.run</c> 不该被压成文本（窗口事件回写是同一套）。</summary>
+    /// <remarks>
+    /// 参数求值认得「整串只有一个 <c>${名}</c>」= 引用，所以列表能原样进函数；回写走
+    /// <see cref="StepContext.SetOutput"/> → <c>out</c> 映射 → <see cref="VariableScope"/>，全程是 <see cref="Value"/>。
+    /// 这条用例守着「列表只剩空值」那类回归：文本 / 数字看着正常，列表悄悄丢了。
+    /// </remarks>
+    private static void ListValuesSurvive()
+    {
+        var program = new ActionProgram { Id = "a1", Name = "列表往返" };
+        program.Variables.Add(new VariableDef { Key = "src", Type = ValueKind.list });
+        program.Variables.Add(new VariableDef { Key = "got", Type = ValueKind.list });
+
+        var sub = new SubActionDef { Id = "s1", Name = "过一手" };
+        sub.Variables.Add(new VariableDef
+        {
+            Key = "in", Type = ValueKind.list, Direction = VariableDirection.input,
+        });
+        sub.Variables.Add(new VariableDef
+        {
+            Key = "rows", Type = ValueKind.list, Direction = VariableDirection.output,
+        });
+        sub.Steps.Add(Step.Of("flow.set").WithText("name", "rows").WithVar("value", "in"));
+        program.SubActions.Add(sub);
+
+        Value twoRows = Value.FromList(new[]
+        {
+            Value.Object(("name", Value.FromText("a")), ("pid", Value.FromNumber(1))),
+            Value.Object(("name", Value.FromText("b")), ("pid", Value.FromNumber(2))),
+        });
+
+        program.Steps.Add(Step.Of("flow.set")
+            .WithText("name", "src")
+            .With("value", StepArg.FromValue(twoRows)));
+        program.Steps.Add(Step.Of("sub.run")
+            .WithText("subAction", "s1")
+            .WithVar("in", "src")
+            .Output("rows", "got"));
+
+        ActionRunResult result = new ActionEngine(TestRegistry.Create()).Run(program);
+        Check.True(result.Ok, "列表往返应成功：" + result.Error);
+        Check.True(result.Variables.TryGetValue("got", out Value? got) && got != null,
+            "子动作输出变量应存在");
+        if (got != null)
+        {
+            Check.Equal(ValueKind.list, got.Kind, "子动作输出仍是列表");
+            Check.Equal(2, got.Items.Count, "列表条数不变");
+            Check.Equal("a", got.Items[0].GetMember("name").AsText(), "第一项成员");
+            Check.Equal("2", got.Items[1].GetMember("pid").AsText(), "第二项成员");
+        }
+
+        // 窗口事件走 RunSubActionWithInputs：同一个列表也必须原样回来。
+        var state = new ActionRunState(new ActionRunOptions(), program);
+        Dictionary<string, Value> outputs = new ActionEngine().RunSubActionWithInputs(state, "s1",
+            new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase) { ["in"] = twoRows });
+        Check.True(outputs.TryGetValue("rows", out Value? rows) && rows != null,
+            "界面事件回写应带列表");
+        Check.Equal(2, rows?.Items.Count ?? -1, "界面事件回写条数");
     }
 
     private static void DraftValidation()
