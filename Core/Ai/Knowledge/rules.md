@@ -15,13 +15,16 @@
 
 ## 五步循环
 
-`units` → `create/open` → `patch` → `check` → `run` → `save`
+`guide` → `create` → `write/patch` → `check` →（按需 `run`）→ `save`
 
-- 写前先 `staging_open` 拿 `revision`；写操作带 `expectedRevision`，冲突（`version_conflict`）就重读再写。
+- `create` / `write` / `patch` / `check` 都回 `revision`，直接用；只有并发冲突（`version_conflict`）才重读。
+- `guide(task)` 在 `normal` 下直接带路线要用的精简卡（`routes[].cards`），先照卡写；缺参数再 `units_get`。
 - `staging_patch` 用 JSON Pointer 做最小改动；`staging_write` 整份覆盖，返回变更摘要与警告。
 - `check` 先按注册表生成的 JSON Schema 校验原始 `program.json`（`schema.issues` 用 `/steps/0/in/键` 这类
   RFC 6901 指针），再跑语义校验；只证明结构与脚本语法，`runnable=true` 才允许跑。`checksUnavailable` 非空 = 有些检查没做。
-- 运行/界面正确性必须真跑；真跑要 `AllowRealRun`，且会真的动键鼠、执行脚本。
+  `check` 回执的 `usedSpecs` 是程序实际引用的单元精简卡（含必填项），先写后补时按它核对。
+- `check` 通过即可交付；真跑只在用户要求、或静态无法判定（坐标 / 选择器 / 文案 / 视觉）时。
+  真跑用 `staging_run(wait:true)` 一次拿终态与轨迹摘要，只跑必要片段并用 `stopBeforePath` 避开不可逆步骤。
 - 不可逆步骤（提交 / 删除 / 发送 / 付款）放最后，用 `stopBeforePath` 先跑前半段。
 
 ## 失败怎么走
@@ -42,5 +45,6 @@
 ## 读取纪律
 
 - 本文件 + `index` 通常够开工；领域细节按 `guide` / 技能里的引用**按需读**。
-- 单元卡片（`units_list`）负责「去哪找」；`units_get` 负责「怎么写」。不要整份读 `docs_get("units")`。
-- 示例优先看 `units_get(key).example` 与 `examples`，照抄后只改参数。
+- `guide.route.cards` 与 `units_get` 的默认精简卡负责「怎么写」；`sections=full` 才要完整旧字段。
+- 找零散事实用 `knowledge_grep(query)`；单张单元小卡用 `docs_get("units/<key>")`。
+- 不要整份读 `docs_get("units")`；示例优先看 `units_get(key).example` 与 `examples`，照抄后只改参数。

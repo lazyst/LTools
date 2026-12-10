@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using LTools.Core.Actions;
 using LTools.Core.Scripting;
 using LTools.Core.Storage;
@@ -218,9 +219,65 @@ internal static partial class AiToolHandlers
             payload["outputs"] = SubActionDraft.OutputKeys(def);
         }
 
+        // 先写后补：把程序实际引用的单元压成精简卡，agent 不用再逐个 units_get。
+        (List<Dictionary<string, object?>> specs, string specHash) = UsedSpecs(snapshot.Program);
+        payload["usedSpecs"] = specs;
+        payload["specHash"] = specHash;
+        (ActionProgram? source, string sourceLabel) = SourceProgram(snapshot);
+        payload["sourceDiff"] = source == null || snapshot.Program == null
+            ? null
+            : new Dictionary<string, object?>
+            {
+                ["against"] = sourceLabel,
+                ["diff"] = ProgramDiff.Describe(source, snapshot.Program),
+            };
+
         // 检查是「一次编译一批脚本」：收尾回收 + 交还工作集，回执返回时内存已经落回去。
         if (checkScripts) ScriptCompiler.TrimAfterWork();
         return payload;
+    }
+
+    /// <summary>程序里实际引用的单元（含 then / elif / else / body / branches 与动作内子动作）。</summary>
+    private static (List<Dictionary<string, object?>> Specs, string Hash) UsedSpecs(ActionProgram? program)
+    {
+        var order = new List<string>();
+        var used = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        if (program != null)
+        {
+            var steps = new List<Step>(program.Steps.SelectMany(step => step.SelfAndDescendants()));
+            foreach (SubActionDef sub in program.SubActions)
+                steps.AddRange(sub.Steps.SelectMany(step => step.SelfAndDescendants()));
+
+            foreach (Step step in steps)
+            {
+                if (string.IsNullOrWhiteSpace(step.Unit)) continue;
+                if (!used.TryGetValue(step.Unit, out HashSet<string>? inputs))
+                {
+                    inputs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    used[step.Unit] = inputs;
+                    order.Add(step.Unit);
+                }
+
+                foreach (string key in step.In.Keys) inputs.Add(key);
+            }
+        }
+
+        var specs = new List<Dictionary<string, object?>>();
+        var canonical = new System.Text.StringBuilder();
+        foreach (string key in order)
+        {
+            if (!StepRegistry.Default.TryGet(key, out var unit)) continue;
+            HashSet<string> inputs = used[key];
+            specs.Add(KnowledgePack.CompactCard(unit.Spec, inputs));
+            canonical.Append(key).Append(':')
+                .Append(string.Join(",", inputs.OrderBy(item => item, StringComparer.OrdinalIgnoreCase)))
+                .Append(';');
+        }
+
+        string hash = Convert.ToHexString(
+            System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(canonical.ToString())))
+            .ToLowerInvariant()[..12];
+        return (specs, hash);
     }
 
     public static Dictionary<string, object?> StagingSave(string draftId, string expectedRevision, string? summary)
@@ -288,6 +345,9 @@ internal static partial class AiToolHandlers
 
             if (string.IsNullOrWhiteSpace(code)) continue;
 
+            foreach (ActionIssue issue in RunUnitIssues(code, path, label, step.Unit))
+                yield return issue;
+
             // 引用里的 ${…} 运行期才求值，检查时拿不到真实路径：这些行不参与检查（与编辑器一致）。
             string? references = Literal(step, "references");
             if (!string.IsNullOrWhiteSpace(references))
@@ -302,6 +362,44 @@ internal static partial class AiToolHandlers
                 yield return new ActionIssue(path, label, step.Unit, "code",
                     $"脚本语法检查失败：{result.Message}", IssueSeverity.error);
         }
+    }
+
+    /// <summary>
+    /// 脚本里写死的 <c>ctx.RunUnit("键")</c>：未知键报 error（运行期才炸的那种），
+    /// 控制流 / 子动作 / 脚本单元或带 body 的单元报 warning（ctx.RunUnit 跑不了它们）。
+    /// 变量拼出来的键仍靠运行期，这里只认字面量。
+    /// </summary>
+    internal static IEnumerable<ActionIssue> RunUnitIssues(string code, string path, string label, string unitKey)
+    {
+        if (code.Length == 0) return Array.Empty<ActionIssue>();
+        var issues = new List<ActionIssue>();
+        foreach (Match match in Regex.Matches(code,
+                     "ctx\\s*\\.\\s*RunUnit\\s*\\(\\s*(?:@\"(?<dq>[^\"]+)\"|\"(?<dq>[^\"]+)\"|'(?<sq>[^']+)')",
+                     RegexOptions.CultureInvariant))
+        {
+            string key = (match.Groups["dq"].Success ? match.Groups["dq"].Value : match.Groups["sq"].Value).Trim();
+            if (key.Length == 0) continue;
+
+            if (!StepRegistry.Default.TryGet(key, out var target))
+            {
+                issues.Add(new ActionIssue(path, label, unitKey, "runUnit",
+                    $"脚本里的 ctx.RunUnit(\"{key}\") 不是已注册的动作单元；先用 units_list / units_get 查键，不要发明键。",
+                    IssueSeverity.error));
+                continue;
+            }
+
+            bool control = key.StartsWith("flow.", StringComparison.OrdinalIgnoreCase) ||
+                           key.StartsWith("sub.", StringComparison.OrdinalIgnoreCase) ||
+                           key.StartsWith("script.", StringComparison.OrdinalIgnoreCase);
+            if (control || target.Spec.Body != BodyKind.none)
+            {
+                issues.Add(new ActionIssue(path, label, unitKey, "runUnit",
+                    $"ctx.RunUnit(\"{key}\") 不能在脚本里跑：控制流 / 子动作 / 脚本单元或带 body 的单元要写成步骤，或用 ctx.Call 调动作内子动作。",
+                    IssueSeverity.warning));
+            }
+        }
+
+        return issues;
     }
 
     /// <summary>
@@ -320,6 +418,9 @@ internal static partial class AiToolHandlers
             source = ReadCodeFile(file, filesDir) ?? source;
 
         if (string.IsNullOrWhiteSpace(source)) yield break;
+
+        foreach (ActionIssue issue in RunUnitIssues(source, path, label, step.Unit))
+            yield return issue;
 
         ScriptSignature signature = ScriptSignature.Parse(source);
         if (!signature.Ok) yield break;
@@ -386,7 +487,7 @@ internal static partial class AiToolHandlers
 
     public static Dictionary<string, object?> StagingRun(string draftId, string? startPath,
         string? stopBeforePath, string? expectedRevision, JsonElement? inputs,
-        string? source = null, string? requestId = null)
+        string? source = null, string? requestId = null, bool wait = false, int timeoutMs = 30000)
     {
         if (!AiSettings.Load().AllowRealRun)
             throw new AiToolException("real_run_disabled",
@@ -427,8 +528,8 @@ internal static partial class AiToolHandlers
             {
                 if (RequestRuns.TryGetValue(requestKey, out string? existing) &&
                     AiRuns.Find(existing) is { } prior)
-                    return RunStarted(prior, draftId, sourceRevision, expect, startPath, stopBeforePath,
-                        saved ? "saved" : "workingCopy", requestKey);
+                    return RunResult(prior, draftId, sourceRevision, expect, startPath, stopBeforePath,
+                        saved ? "saved" : "workingCopy", requestKey, wait, timeoutMs);
             }
         }
 
@@ -442,8 +543,8 @@ internal static partial class AiToolHandlers
         {
             var run = StartSubAction(program, snapshot, sourceRevision, resourceRoot,
                 startPath, stopBeforePath, inputs);
-            return RunStarted(run, draftId, sourceRevision, expect, startPath, stopBeforePath,
-                saved ? "saved" : "workingCopy", requestKey, kind: "subaction");
+            return RunResult(run, draftId, sourceRevision, expect, startPath, stopBeforePath,
+                saved ? "saved" : "workingCopy", requestKey, wait, timeoutMs, kind: "subaction");
         }
 
         var validation = ActionValidator.Validate(program, sourceRevision, resourceRoot, draftCheck: true);
@@ -501,8 +602,67 @@ internal static partial class AiToolHandlers
         if (started == null)
             throw new AiToolException("busy", "已有自动化正在运行，等它结束再试（不排队，避免两套键鼠注入打架）");
 
-        return RunStarted(started, draftId, sourceRevision, expect, startPath, stopBeforePath,
-            saved ? "saved" : "workingCopy", requestKey);
+        return RunResult(started, draftId, sourceRevision, expect, startPath, stopBeforePath,
+            saved ? "saved" : "workingCopy", requestKey, wait, timeoutMs);
+    }
+
+    /// <summary>起跑回执；<paramref name="wait"/> 时阻塞到终态或超时，附轨迹摘要。</summary>
+    private static Dictionary<string, object?> RunResult(AiRun run, string draftId, string? sourceRevision,
+        string? expectedRevision, string? startPath, string? stopBeforePath, string source,
+        string requestKey, bool wait, int timeoutMs, string? kind = null)
+    {
+        Dictionary<string, object?> payload = RunStarted(run, draftId, sourceRevision, expectedRevision,
+            startPath, stopBeforePath, source, requestKey, kind);
+        if (wait) AttachWait(payload, run, timeoutMs);
+        return payload;
+    }
+
+    /// <summary>最多等 <paramref name="timeoutMs"/>（夹到 1–120000）；超时只报状态，不取消运行。</summary>
+    internal static void AttachWait(Dictionary<string, object?> payload, AiRun run, int timeoutMs)
+    {
+        int budget = Math.Clamp(timeoutMs <= 0 ? 30000 : timeoutMs, 1, 120_000);
+        long started = Environment.TickCount64;
+        while (!run.Finished && Environment.TickCount64 - started < budget)
+            Thread.Sleep(100);
+
+        double waited = Environment.TickCount64 - started;
+        var (_, items, _, hasMore) = AiRuns.Read(run.Id, 0, 20);
+        payload["wait"] = true;
+        payload["finished"] = run.Finished;
+        payload["timedOut"] = !run.Finished;
+        payload["state"] = run.State;
+        payload["error"] = run.Error;
+        payload["elapsedMs"] = Math.Round(run.Finished ? run.ElapsedMs : waited);
+        payload["traceTotal"] = AiRuns.TraceCount(run.Id);
+        payload["traces"] = items.Select(item => (object?)new Dictionary<string, object?>
+        {
+            ["seq"] = item.Seq,
+            ["path"] = item.Trace.Path,
+            ["label"] = item.Trace.Label,
+            ["status"] = item.Trace.Status.ToString(),
+            ["elapsedMs"] = item.Trace.ElapsedMs,
+            ["error"] = item.Trace.Error,
+        }).ToList();
+        payload["hasMoreTraces"] = hasMore;
+        payload["outputs"] = AiRuns.OutputsOf(run);
+    }
+
+    /// <summary>草稿的来源正式动作 / 子动作（只读）；没有来源时 Program=null。</summary>
+    private static (ActionProgram? Program, string Label) SourceProgram(DraftSnapshot snapshot)
+    {
+        if (!string.IsNullOrWhiteSpace(snapshot.Meta.BaseActionId))
+        {
+            var action = AiUi.Run(() => ActionRegistry.FindById(snapshot.Meta.BaseActionId));
+            return (AiUi.Run(() => action?.Program?.Clone()), "source:" + snapshot.Meta.BaseActionId);
+        }
+
+        if (!string.IsNullOrWhiteSpace(snapshot.Meta.BaseSubActionId))
+        {
+            SubActionDef? def = SubActionStore.Load(snapshot.Meta.BaseSubActionId);
+            return (def == null ? null : ToProgram(def), "source:" + snapshot.Meta.BaseSubActionId);
+        }
+
+        return (null, "source");
     }
 
     /// <summary>读最近一次保存版本的 program（含它自己的 files 目录）。</summary>

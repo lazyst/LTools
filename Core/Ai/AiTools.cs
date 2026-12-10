@@ -27,11 +27,27 @@ public sealed class AiTools
     [McpServerTool(Name = "ltools_docs_get"), Description(
         "读随包分发的知识文件：guide 入口是 ltools_guide；本工具读 index（路由）/ rules（硬规则）/" +
         "format（动作 JSON 格式与工作流）/ units（全部动作单元目录）/ examples（完整示例）/" +
-        "browser（网页自动化）/ ui（ui.xaml）/ skills/<名>（技能）/ fields/<名>（复杂字段）。" +
-        "按需读，别整份读。")]
+        "browser（网页自动化）/ ui（ui.xaml）/ skills/<名>（技能）/ fields/<名>（复杂字段）/" +
+        "units/<key> 或 units/<分类>/<key>（单张单元小卡）。参数名是 name（不是 path）；" +
+        "names 可一次读 ≤5 份；offset/limit 按行切片（offset 0 基，limit=0 = 读到末尾）。按需读，别整份读。")]
     public static string DocsGet(
-        [Description("index / rules / format / units / examples / browser / ui / skills/<名> / fields/<名>")] string name) =>
-        AiToolHandlers.Call("ltools_docs_get", null, () => AiToolHandlers.DocsGet(name));
+        [Description("知识文件名，如 rules / fields/conditions / units/script.action")] string? name = null,
+        [Description("可选：一次读多份（≤5），如 [\"fields/conditions\",\"fields/failures\"]")] string[]? names = null,
+        [Description("可选：从第几行开始（0 基）")] int offset = 0,
+        [Description("可选：最多读多少行；0 = 从 offset 读到末尾")] int limit = 0) =>
+        AiToolHandlers.Call("ltools_docs_get", null, () => AiToolHandlers.DocsGet(name, names, offset, limit));
+
+    [McpServerTool(Name = "ltools_knowledge_grep"), Description(
+        "在知识包里做只读检索（默认字面量，regex=true 按正则）：返回 name（相对路径）/ line（1 基）/ text。" +
+        "用来找「哪份文档写了 staging_run」「哪些单元带 timeoutMs」这类零散事实，不用整份读。" +
+        "path 可限定到子目录或文件（如 fields / skills/author-action.md）；limit 默认 20、上限 50。")]
+    public static string KnowledgeGrep(
+        [Description("检索词（字面量；regex=true 时是正则）")] string query,
+        [Description("可选：限定相对路径，如 fields 或 units/script")] string? path = null,
+        [Description("最多返回多少条，默认 20，上限 50")] int limit = 20,
+        [Description("可选：把 query 当正则")] bool regex = false) =>
+        AiToolHandlers.Call("ltools_knowledge_grep", null,
+            () => AiToolHandlers.KnowledgeGrep(query, path, limit, regex));
 
     [McpServerTool(Name = "ltools_guide"), Description(
         "**先调它**：按任务给路线（该读哪个技能 / 文档、该用哪些单元）、五步循环、能力地图与下一步工具。" +
@@ -55,29 +71,32 @@ public sealed class AiTools
         AiToolHandlers.Call("ltools_skill_load", null, () => AiToolHandlers.SkillLoad(name));
 
     [McpServerTool(Name = "ltools_units_list"), Description(
-        "动作单元卡片索引：每行给 key / 名称 / 分类 / 一句说明（summary）/ 3 个关键参数 / 有无示例 / 别名，" +
-        "以及 in、out 两组**类型**（text number bool list object any，去重后就是参数个数）。" +
-        "可按关键词（含中文别名）、也可按类型反查：produces = 它产得出这个类型，consumes = 它有参数吃这个类型；" +
-        "多值用逗号，命中任一即可；any 不参与具体类型命中。" +
-        "分页用 limit/offset，回执带 total / hasMore；brief=false 只给旧字段。先缩到两三个候选，再 units_get。")]
+        "动作单元索引（默认 30 条）：每行给 key / 名称 / 分类 / 一句说明（summary）/ required 必填键 / " +
+        "in、out 两组类型 / 是否可试跑 / 是否等人。先缩到两三个候选，再 units_get。" +
+        "可按关键词（含中文别名）过滤，也可按类型反查：produces = 产得出，consumes = 吃这个类型；" +
+        "多值用逗号，命中任一即可。分页用 limit/offset；fields 可裁剪字段；brief=false 给旧字段。")]
     public static string UnitsList(
         [Description("可选：过滤词（key / 名称 / 分类 / 说明 / 别名）")] string? query = null,
         [Description("可选：只留产得出这个类型的单元，如 number 或 number,list")] string? produces = null,
         [Description("可选：只留有参数吃这个类型的单元，如 text")] string? consumes = null,
-        [Description("可选：本页最多多少条；0 = 全部")] int limit = 0,
+        [Description("可选：本页最多多少条，默认 30；0 = 全部")] int limit = 30,
         [Description("可选：跳过前面多少条")] int offset = 0,
-        [Description("可选：true（默认）返回卡片字段；false 只返回旧字段")] bool brief = true) =>
+        [Description("可选：true（默认）返回索引行；false 返回旧的详细字段")] bool brief = true,
+        [Description("可选：逗号分隔字段，如 key,name,summary")] string? fields = null) =>
         AiToolHandlers.Call("ltools_units_list", null,
-            () => AiToolHandlers.UnitsList(query, produces, consumes, limit, offset, brief));
+            () => AiToolHandlers.UnitsList(query, produces, consumes, limit, offset, brief, fields));
 
     [McpServerTool(Name = "ltools_units_get"), Description(
-        "取一个动作单元的完整规格：输入（类型 / 必填 / 默认 / 可见条件 / 枚举选项）、输出、子步骤；" +
-        "条件类单元还带 condition（ops / needsRight）；有卡片时附 example / pitfalls / knowledgeRefs。" +
-        "sections 可只取需要的部分（如 inputs,outputs,example），默认受控体积。")]
+        "取动作单元规格：**默认精简卡**（key / name / category / summary / oneLine / " +
+        "inputs(key,type,required,default,options) / outputs / body / condition；参数多时省略 label）。" +
+        "sections=full 才回完整旧字段（hint / visibleWhen / optionParams / specialValues / aliases / " +
+        "knowledgeRefs / pitfalls / example / subActions）。也可 sections=inputs,outputs,example 只取几块。" +
+        "keys 可一次取 ≤20 张（去重、按请求顺序）。")]
     public static string UnitsGet(
-        [Description("动作单元键，如 ui.toast；也接受卡片里的中文别名")] string key,
-        [Description("可选：逗号分隔的字段，如 inputs,outputs,example")] string? sections = null) =>
-        AiToolHandlers.Call("ltools_units_get", null, () => AiToolHandlers.UnitsGet(key, sections));
+        [Description("动作单元键，如 ui.toast；也接受卡片里的中文别名")] string? key = null,
+        [Description("可选：一次取多个键（≤20），如 [\"text.process\",\"data.list\"]")] string[]? keys = null,
+        [Description("可选：compact（默认）/ full / inputs,outputs,example 组合")] string? sections = null) =>
+        AiToolHandlers.Call("ltools_units_get", null, () => AiToolHandlers.UnitsGetBatch(key, keys, sections));
 
     [McpServerTool(Name = "ltools_screenshot"), Description(
         "截一张图，**图片会直接附在回执里**（你能看见），同时存成 png 并返回可写进「找图」「图片点击」" +
@@ -119,18 +138,20 @@ public sealed class AiTools
     public static string WindowsList(
         [Description("可选：过滤词（标题 / 进程名 / 类名，包含匹配）")] string? query = null,
         [Description("可选：连隐藏窗口一起列，默认 false")] bool includeHidden = false,
-        [Description("最多返回多少个，默认 120，上限 500")] int limit = 0) =>
+        [Description("最多返回多少个，默认 120，上限 500")] int limit = 0,
+        [Description("可选：逗号分隔字段，如 title,handle,bounds")] string? fields = null) =>
         AiToolHandlers.Call("ltools_windows_list", null,
-            () => AiToolHandlers.WindowsList(query, includeHidden, limit));
+            () => AiToolHandlers.WindowsList(query, includeHidden, limit, fields));
 
     [McpServerTool(Name = "ltools_process_list"), Description(
         "列出正在运行的进程（只读）：名称 / pid / 路径 / 主窗口标题。用来给 app.launch / app.process / " +
         "窗口动作取进程名；query 支持 notepad 或 notepad.exe。不返回命令行。")]
     public static string ProcessList(
         [Description("可选：进程名过滤（包含匹配）")] string? query = null,
-        [Description("最多返回多少个，默认 80，上限 300")] int limit = 0) =>
+        [Description("最多返回多少个，默认 80，上限 300")] int limit = 0,
+        [Description("可选：逗号分隔字段，如 name,pid")] string? fields = null) =>
         AiToolHandlers.Call("ltools_process_list", null,
-            () => AiToolHandlers.ProcessList(query, limit));
+            () => AiToolHandlers.ProcessList(query, limit, fields));
 
     [McpServerTool(Name = "ltools_browser_inspect"), Description(
         "只读浏览器工具（需要「允许 AI 真跑」）：**探索页面优先用它，不要为看一眼建临时动作**。" +
@@ -204,8 +225,9 @@ public sealed class AiTools
         "键鼠回放还带 macro.events / durationMs / dataChars。改动作必须先 staging_create(copyFromActionId:...) 复制到暂存区。")]
     public static string ActionsList(
         [Description("可选：按名称 / Id 过滤")] string? query = null,
-        [Description("最多返回多少条，默认 50")] int limit = 50) =>
-        AiToolHandlers.Call("ltools_actions_list", null, () => AiToolHandlers.ActionsList(query, limit));
+        [Description("最多返回多少条，默认 50")] int limit = 50,
+        [Description("可选：逗号分隔字段，如 id,name,type")] string? fields = null) =>
+        AiToolHandlers.Call("ltools_actions_list", null, () => AiToolHandlers.ActionsList(query, limit, fields));
 
     [McpServerTool(Name = "ltools_actions_get"), Description(
         "读一个正式动作：完整 ActionProgram + 动作目录（dir）+ files/ 文件清单（只读）。" +
@@ -220,8 +242,9 @@ public sealed class AiTools
         "列出全局子动作（只读）：id / 名称 / 输入 / 输出 / 步数。动作里用 sub.run 调用，参数名 = 输入变量名。")]
     public static string SubActionsList(
         [Description("可选：按名称 / id / 变量名过滤")] string? query = null,
-        [Description("最多返回多少条，默认 100")] int limit = 100) =>
-        AiToolHandlers.Call("ltools_subactions_list", null, () => AiToolHandlers.SubActionsList(query, limit));
+        [Description("最多返回多少条，默认 100")] int limit = 100,
+        [Description("可选：逗号分隔字段，如 id,name,inputs")] string? fields = null) =>
+        AiToolHandlers.Call("ltools_subactions_list", null, () => AiToolHandlers.SubActionsList(query, limit, fields));
 
     [McpServerTool(Name = "ltools_subactions_get"), Description(
         "读一个全局子动作的完整定义（变量方向 + 步骤）、输入 / 输出、files/ 清单与调用方（只读）。" +
@@ -241,9 +264,11 @@ public sealed class AiTools
         AiToolHandlers.UiPreview(xaml, data);
 
     [McpServerTool(Name = "ltools_staging_list"), Description(
-        "列出暂存区草稿：kind（action / subaction）、标题、来源动作 / 子动作、更新时间、状态（草稿 / 已保存 / 已采纳）。")]
-    public static string StagingList() =>
-        AiToolHandlers.Call("ltools_staging_list", null, AiToolHandlers.StagingList);
+        "列出暂存区草稿：kind（action / subaction）、标题、来源动作 / 子动作、更新时间、状态（草稿 / 已保存 / 已采纳）。" +
+        "fields 可裁剪字段（如 id,title,status）。")]
+    public static string StagingList(
+        [Description("可选：逗号分隔字段，如 id,title,status")] string? fields = null) =>
+        AiToolHandlers.Call("ltools_staging_list", null, () => AiToolHandlers.StagingList(fields));
 
     [McpServerTool(Name = "ltools_staging_create"), Description(
         "新建草稿。kind=action（默认）写动作；kind=subaction 写公共子动作。" +
@@ -292,12 +317,13 @@ public sealed class AiTools
             () => AiToolHandlers.StagingPatch(draftId, patch, expectedRevision));
 
     [McpServerTool(Name = "ltools_staging_check"), Description(
-        "静态校验草稿：返回 kind、ok、runnable（能不能跑）、checksUnavailable（哪些检查没做）、" +
-        "blocking / warning 计数、revision，以及 issues（path / label / message / severity / hint / docs）。" +
+        "静态校验草稿：返回 kind、ok、runnable（能不能跑）、checksUnavailable、blocking / warning 计数、revision、" +
+        "issues（path / label / message / severity / hint / docs），以及 **usedSpecs**（程序实际引用的单元精简卡：" +
+        "key / oneLine / 必填与用到的输入 / outputs；同键去重）与 specHash。先写后补时按 usedSpecs 核对键即可。" +
         "子动作草稿按子动作规则校验（flow.return 合法、输入 / 输出方向、输出是否赋值、调用成环）；" +
-        "默认同时检查脚本语法（script.python / powershell / csharp / dotnet / ahk，不执行脚本），" +
-        "checkScripts=false 只做结构校验。error 必须清零才能运行 / 采纳；warning 也要读——" +
-        "路径 / 选项组合 / 图片这类问题运行时才炸。check 只证明结构与语法，不证明运行 / 界面正确。")]
+        "默认同时检查脚本语法（不执行脚本）与脚本里的 ctx.RunUnit(\"字面量\")：未知键报 error，" +
+        "flow./sub./script. 或带 body 的键报 warning。checkScripts=false 只做结构校验。" +
+        "error 必须清零才能运行 / 采纳；warning 也要读。check 只证明结构与语法，不证明运行 / 界面正确。")]
     public static string StagingCheck(
         [Description("草稿 id")] string draftId,
         [Description("可选：检查脚本语法，默认 true")] bool checkScripts = true) =>
@@ -375,6 +401,8 @@ public sealed class AiTools
         "先跑前半段，去掉 / 修正不可逆步骤后再整份跑。子动作草稿按真实子动作语义跑：允许 flow.return，" +
         "input 变量用 inputs 传，output 变量在 run_output.outputs 里回读。" +
         "需要人操作的步骤会返回 needs_human，MCP 不会替你等用户。已有自动化在跑时返回 busy，不排队。" +
+        "wait=true 时阻塞到终态（或 timeoutMs）并直接回 state / elapsedMs / error / traceTotal / " +
+        "traces（前 20 条）——一次调用就能知道跑没跑通，不用再轮询 run_output。" +
         "回执带 runId、sourceRevision 与运行开始快照（program 名称 / 步数 / revision）。")]
     public static string StagingRun(
         [Description("草稿 id")] string draftId,
@@ -383,9 +411,12 @@ public sealed class AiTools
         [Description("可选：期望的当前 revision")] string? expectedRevision = null,
         [Description("可选：输入变量，JSON 对象「变量名 → 值」")] JsonElement? inputs = null,
         [Description("可选：workingCopy（默认）/ saved")] string? source = null,
-        [Description("可选：幂等键；同一 requestId 只执行一次")] string? requestId = null) =>
+        [Description("可选：幂等键；同一 requestId 只执行一次")] string? requestId = null,
+        [Description("可选：true = 阻塞到终态（默认 false，立即回 runId）")] bool wait = false,
+        [Description("可选：wait=true 时最多等多久，默认 30000，范围 1–120000 毫秒")] int timeoutMs = 30000) =>
         AiToolHandlers.Call("ltools_staging_run", draftId,
-            () => AiToolHandlers.StagingRun(draftId, startPath, stopBeforePath, expectedRevision, inputs, source, requestId));
+            () => AiToolHandlers.StagingRun(draftId, startPath, stopBeforePath, expectedRevision, inputs, source,
+                requestId, wait, timeoutMs));
 
     [McpServerTool(Name = "ltools_run_output"), Description(
         "按 cursor 分页读试运行轨迹与结果。view=traces（默认）/ overview / events / value；" +

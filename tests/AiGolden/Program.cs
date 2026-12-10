@@ -90,9 +90,8 @@ internal static class Program
     {
         if (task.Program.Length == 0) return await RunEditTask(task);
 
-        await Call("ltools_guide", new() { ["task"] = task.Keyword, ["depth"] = "brief" });
-        foreach (string unit in task.ExpectedUnits.Take(2))
-            await Call("ltools_units_get", new() { ["key"] = unit, ["sections"] = "summary,example" });
+        // guide(normal) 直接带路线精简卡，省掉逐个 units_get。
+        await Call("ltools_guide", new() { ["task"] = task.Keyword, ["depth"] = "normal" });
 
         JsonElement created = await Call("ltools_staging_create", new()
         {
@@ -127,7 +126,7 @@ internal static class Program
 
     private static async Task<(bool Runnable, int Blocking, string Detail)> RunEditTask(GoldenTask task)
     {
-        await Call("ltools_guide", new() { ["task"] = task.Keyword, ["depth"] = "brief" });
+        await Call("ltools_guide", new() { ["task"] = task.Keyword, ["depth"] = "normal" });
         JsonElement list = await Call("ltools_actions_list", new() { ["limit"] = 50 });
         JsonElement? source = null;
         if (list.TryGetProperty("actions", out JsonElement actions) && actions.ValueKind == JsonValueKind.Array)
@@ -145,7 +144,6 @@ internal static class Program
         if (source == null) return (false, 1, "动作库没有可复制的组合动作");
 
         string actionId = source.Value.GetProperty("id").GetString()!;
-        await Call("ltools_actions_get", new() { ["id"] = actionId, ["view"] = "summary" });
 
         JsonElement created = await Call("ltools_staging_create", new()
         {
@@ -177,10 +175,14 @@ internal static class Program
             bool runnable = check.GetProperty("ok").GetBoolean() && check.GetProperty("runnable").GetBoolean();
             int blocking = check.GetProperty("blocking").GetInt32();
 
-            JsonElement diff = await Call("ltools_staging_diff", new() { ["draftId"] = id, ["against"] = "source" });
-            bool diffOk = diff.TryGetProperty("available", out JsonElement available) && available.GetBoolean();
+            // check 已回源差异（sourceDiff），不再单独调 staging_diff。
+            bool diffOk = check.TryGetProperty("sourceDiff", out JsonElement sourceDiff) &&
+                          sourceDiff.ValueKind == JsonValueKind.Object &&
+                          sourceDiff.TryGetProperty("diff", out JsonElement diff) &&
+                          diff.TryGetProperty("changes", out JsonElement changes) &&
+                          changes.ValueKind == JsonValueKind.Array && changes.GetArrayLength() > 0;
             string detail = runnable && diffOk
-                ? $"复制 {actionId} 后只改 description，diff 可用"
+                ? $"复制 {actionId} 后只改 description，sourceDiff 可用"
                 : FirstIssues(check);
 
             return (runnable && diffOk, blocking, detail);
@@ -224,26 +226,20 @@ internal static class Program
                 ["draftId"] = id,
                 ["expectedRevision"] = writtenRevision,
                 ["requestId"] = "golden-run-" + id,
+                ["wait"] = true,
+                ["timeoutMs"] = 30000,
             });
             string runId = run.GetProperty("runId").GetString()!;
+            bool finished = run.TryGetProperty("finished", out JsonElement done) && done.GetBoolean();
+            bool timedOut = run.TryGetProperty("timedOut", out JsonElement timeout) && timeout.GetBoolean();
+            string state = run.TryGetProperty("state", out JsonElement stateElement) ? stateElement.GetString() ?? "" : "";
+            int traceTotal = run.TryGetProperty("traceTotal", out JsonElement total) ? total.GetInt32() : 0;
+            int traceCount = run.TryGetProperty("traces", out JsonElement traces) && traces.ValueKind == JsonValueKind.Array
+                ? traces.GetArrayLength()
+                : 0;
 
-            JsonElement overview = default;
-            for (int i = 0; i < 100; i++)
-            {
-                overview = await Call("ltools_run_output", new() { ["runId"] = runId, ["view"] = "overview" });
-                if (overview.GetProperty("finished").GetBoolean()) break;
-                await Task.Delay(100);
-            }
-
-            bool finished = overview.GetProperty("finished").GetBoolean();
-            string state = overview.GetProperty("state").GetString() ?? "";
-            JsonElement events = await Call("ltools_run_output", new() { ["runId"] = runId, ["view"] = "events" });
-            JsonElement values = await Call("ltools_run_output", new() { ["runId"] = runId, ["view"] = "value" });
-            int eventCount = events.GetProperty("events").GetArrayLength();
-            int valueCount = values.GetProperty("values").GetArrayLength();
-
-            bool ok = finished && state == "ok" && eventCount >= 2 && valueCount >= 1;
-            return (ok, $"state={state} events={eventCount} values={valueCount} finished={finished}");
+            bool ok = finished && !timedOut && state == "ok" && traceTotal >= 2 && traceCount >= 2;
+            return (ok, $"wait=true runId={runId} state={state} traces={traceCount}/{traceTotal} finished={finished}");
         }
         catch (Exception ex)
         {

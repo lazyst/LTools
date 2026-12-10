@@ -93,4 +93,7 @@ internal static partial class AiToolHandlers
     }
 
     private static string Serialize(object value) => JsonSerializer.Serialize(value, JsonOpt);
+
+    /// <summary>自测用：按真实回执格式序列化（不写审计，也不进 MCP）。</summary>
+    internal static string RenderReceipt(object value) => Serialize(value);
 }

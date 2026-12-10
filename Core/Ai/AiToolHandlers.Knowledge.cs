@@ -8,21 +8,23 @@ namespace LTools.Core.Ai;
 internal static partial class AiToolHandlers
 {
     /// <summary>任务路由（与 <c>index.md</c> 同一套说法；改这里同步改源文件）。</summary>
-    private static readonly (string When, string? Skill, string Docs, string Units)[] Routes =
+    private static readonly (string When, string? Skill, string Docs, string Units, string[] Cards, string? Slice)[] Routes =
     {
-        ("新建动作 / 组合流程", "author-action", "rules → format → 单元卡片", "按能力地图挑"),
-        ("改用户已有动作", "edit-action", "format §4", "actions_get(view=summary)"),
-        ("网页自动化", "browser", "fields/browser-locators", "browser.*"),
-        ("用户界面（表单 / 卡片 / 列表）", "ui-xaml", "fields/ui-xaml", "ui.xaml"),
-        ("脚本（默认 C#；Python / PS / AHK 按依赖挑）", "scripts", "format §6", "script.csharp → assembly / ahk"),
-        ("整个动作写成一段 C#（Main 参数 / 返回值 / 动作菜单）", "script-action", "fields/script-api", "script.action"),
-        ("速记 / 局域网共享 / 面板 / 暂存区 / 备份", null, "index 能力地图", "ltools.*"),
-        ("图片 / 二维码 / 截图处理", null, "单元卡片", "image.* / screen.*"),
-        ("并行 / 后台运行 / 等另一个动作", "flows", "fields/conditions", "flow.parallel / run.start / run.wait"),
-        ("窗口 / 控件 / 截图 / 取点 / 找图", "desktop-inspect", "单元卡片", "window.* / ui.uia / screen.*"),
-        ("条件 / 循环 / 并行", null, "fields/conditions", "flow.if / flow.forEach / flow.parallel"),
-        ("特殊值 / 键鼠录制数据", null, "fields/special-values / fields/macro-data", "—"),
-        ("失败性质 / 重试", null, "fields/failures", "retryOn / retry"),
+        ("新建动作 / 组合流程", "author-action", "rules → format → 单元卡片", "按能力地图挑", Array.Empty<string>(), "rules"),
+        ("改用户已有动作", "edit-action", "format §4", "actions_get(view=summary)", Array.Empty<string>(), "format"),
+        ("文本 / 表格 / 数据 / 文件 / JSON / 多分支", "script-action", "fields/script-api", "script.action", new[] { "script.action" }, "fields/script-api"),
+        ("网页自动化", "browser", "fields/browser-locators", "browser.*", new[] { "browser.open", "browser.getText" }, "fields/browser-locators"),
+        ("用户界面（表单 / 卡片 / 列表）", "ui-xaml", "fields/ui-xaml", "ui.xaml", new[] { "ui.xaml", "ui.toast" }, "fields/ui-xaml"),
+        ("脚本（默认 C#；Python / PS / AHK 按依赖挑）", "scripts", "fields/script-api → format §6", "script.csharp → assembly / ahk", new[] { "script.csharp" }, "fields/script-api"),
+        ("整个动作写成一段 C#（Main 参数 / 返回值 / 动作菜单）", "script-action", "fields/script-api", "script.action", new[] { "script.action" }, "fields/script-api"),
+        ("速记 / 局域网共享 / 面板 / 暂存区 / 备份", null, "index 能力地图", "ltools.*", Array.Empty<string>(), "index"),
+        ("图片 / 二维码 / 截图处理", null, "单元卡片", "image.* / screen.*", new[] { "image.transform", "screen.capture" }, null),
+        ("截图 / OCR / 识字 / 屏幕取字", "desktop-inspect", "fields/screen-region", "screen.capture / screen.ocr / screen.findText", new[] { "screen.capture", "screen.ocr" }, "fields/screen-region"),
+        ("并行 / 后台运行 / 等另一个动作", "flows", "fields/conditions", "flow.parallel / run.start / run.wait", new[] { "flow.parallel" }, "fields/conditions"),
+        ("窗口 / 控件 / 桌面 / 截图 / 取点 / 找图", "desktop-inspect", "单元卡片", "window.* / ui.uia / screen.*", new[] { "window.wait", "ui.uia" }, null),
+        ("条件 / 循环 / 并行", null, "fields/conditions", "flow.if / flow.forEach / flow.parallel", new[] { "flow.if" }, "fields/conditions"),
+        ("特殊值 / 键鼠录制数据", null, "fields/special-values / fields/macro-data", "—", Array.Empty<string>(), "fields/special-values"),
+        ("失败性质 / 重试", null, "fields/failures", "retryOn / retry", Array.Empty<string>(), "fields/failures"),
     };
 
     /// <summary>能力地图：用户想要 → 首选 → 不要（与 <c>index.md</c> 同一份，这里只留摘要）。</summary>
@@ -33,6 +35,7 @@ internal static partial class AiToolHandlers
         ("找屏幕上的字 / 图", "screen.findText / screen.findImage", "像素循环 / 脚本 OCR"),
         ("点网页元素", "browser.* + 定位器", "input.mouse 猜坐标"),
         ("点桌面控件", "ui.uia（Name / AutomationId）", "纯坐标点击"),
+        ("文本 / 表格 / JSON 的整段处理", "script.action（一段 C#）", "拆成一堆单元步骤绕来绕去"),
         ("并行 / 另起运行", "flow.parallel / run.start / run.wait", "delay 猜时间"),
         ("LTools 自身", "ltools.note* / share* / panel* / stash* / backupNow", "模拟点界面 / 自己写文件"),
         ("表单 / 本机接口", "ui.form / server.http（loopback + 口令）", "多个 ui.input / 脚本裸开端口"),
@@ -46,63 +49,82 @@ internal static partial class AiToolHandlers
         KnowledgePack.Ensure();
         string level = (depth ?? "normal").Trim().ToLowerInvariant();
         string text = (task ?? "").Trim();
+        var matched = Routes.Where(route => RouteMatches(route, text)).ToList();
+        bool exact = matched.Count > 0;
+        var picked = exact ? matched.Take(2).ToList() : Routes.ToList();
 
-        var routes = Routes
-            .Where(route => text.Length == 0 ||
-                            route.When.Contains(text, StringComparison.OrdinalIgnoreCase) ||
-                            (route.Skill ?? "").Contains(text, StringComparison.OrdinalIgnoreCase) ||
-                            route.Docs.Contains(text, StringComparison.OrdinalIgnoreCase))
-            .Select(route => new Dictionary<string, object?>
+        var routes = new List<Dictionary<string, object?>>();
+        foreach (var route in picked)
+        {
+            var row = new Dictionary<string, object?>
             {
                 ["when"] = route.When,
                 ["skill"] = route.Skill,
                 ["docs"] = route.Docs,
                 ["units"] = route.Units,
-            })
-            .ToList();
+            };
 
-        // 任务没命中路由时仍给完整表：agent 能自己挑，不要求它换同义词再问一次。
-        if (routes.Count == 0)
-            routes = Routes.Select(route => new Dictionary<string, object?>
+            if (level != "brief")
             {
-                ["when"] = route.When,
-                ["skill"] = route.Skill,
-                ["docs"] = route.Docs,
-                ["units"] = route.Units,
-            }).ToList();
+                var cards = route.Cards
+                    .Select(key => StepRegistry.Default.TryGet(key, out var unit)
+                        ? KnowledgePack.CompactCard(unit.Spec)
+                        : null)
+                    .Where(card => card != null)
+                    .Select(card => (object?)card)
+                    .ToList();
+                if (cards.Count > 0) row["cards"] = cards;
+
+                if (route.Slice is { } slice)
+                {
+                    Dictionary<string, object?>? doc = DocSliceOf(slice);
+                    if (doc != null) row["docSlice"] = doc;
+                }
+            }
+
+            routes.Add(row);
+        }
+
+        // 最多两张卡、两段文档：路线包要能直接开工，但不能比整份文档还大。
+        int budget = 2;
+        foreach (var row in routes)
+        {
+            if (row.TryGetValue("cards", out object? value) && value is List<object?> cards)
+                row["cards"] = cards.Take(budget).ToList();
+            budget = Math.Max(0, budget - (row.TryGetValue("cards", out object? kept) && kept is List<object?> list ? list.Count : 0));
+        }
 
         var payload = new Dictionary<string, object?>
         {
             ["version"] = KnowledgePack.VersionText,
             ["task"] = text.Length == 0 ? null : text,
-            ["loop"] = "units → create/open → patch → check → run → save",
+            ["loop"] = "guide.route.cards → create → write/patch → check →（按需 run）→ save",
             ["routes"] = routes,
-            ["skills"] = KnowledgePack.Skills()
-                .Select(skill => (object?)new Dictionary<string, object?>
-                {
-                    ["name"] = skill.Name,
-                    ["title"] = skill.Title,
-                }).ToList(),
-            ["next"] = new[] { "ltools_units_list", "ltools_staging_create" },
+            ["skills"] = SkillsFor(level, exact, matched),
+            ["next"] = new[] { "ltools_units_get", "ltools_staging_create", "ltools_staging_write" },
         };
 
         if (level != "brief")
         {
-            payload["capabilityMap"] = CapabilityMap
-                .Select(row => (object?)new Dictionary<string, object?>
-                {
-                    ["want"] = row.Want,
-                    ["use"] = row.Use,
-                    ["avoid"] = row.Avoid,
-                }).ToList();
+            // 任务已命中路线时不再铺能力地图：路线卡已经是「去哪找」的答案。
+            if (!exact)
+            {
+                payload["capabilityMap"] = CapabilityMap
+                    .Select(row => (object?)new Dictionary<string, object?>
+                    {
+                        ["want"] = row.Want,
+                        ["use"] = row.Use,
+                        ["avoid"] = row.Avoid,
+                    }).ToList();
+            }
+
             payload["rules"] = new[]
             {
                 "正式动作 / 子动作只读；只能写 staging；采纳由用户在面板点。",
-                "写前 staging_open 拿 revision；冲突先重读，不盲重试。",
-                "check 只证明结构与语法；runnable=true 才能跑，真跑要 AllowRealRun。",
-                "键以 units_list / units_get 为准；一个意图查一次。",
-                "写脚本默认 script.csharp（零依赖）；Python / dotnet 要本机环境，先 ltools_health 确认。",
-                "整段逻辑写 script.action；零散步骤用普通动作 + script.csharp；要一直活着才 resident（用户明确要求）。",
+                "create / write / patch / check 都回 revision；只有并发冲突才重读。",
+                "check 通过即可交付；真跑只在用户要求或静态无法判定（坐标 / 选择器 / 文案 / 视觉）时，用 staging_run(wait:true) 只跑必要片段。",
+                "键以 route.cards / units_get 为准；一个意图查一次。",
+                "整段逻辑写 script.action；零散步骤用普通动作 + script.csharp；常驻只在用户明确要求。",
                 "stateUnknown 先 staging_open；needs_human 留给用户；busy 不排队。",
             };
         }
@@ -111,6 +133,158 @@ internal static partial class AiToolHandlers
             payload["index"] = KnowledgePack.Read("index");
 
         return payload;
+    }
+
+    private static bool RouteMatches((string When, string? Skill, string Docs, string Units, string[] Cards, string? Slice) route,
+        string text) =>
+        text.Length == 0 ||
+        route.When.Contains(text, StringComparison.OrdinalIgnoreCase) ||
+        (route.Skill ?? "").Contains(text, StringComparison.OrdinalIgnoreCase) ||
+        route.Docs.Contains(text, StringComparison.OrdinalIgnoreCase) ||
+        route.Units.Contains(text, StringComparison.OrdinalIgnoreCase);
+
+    private static List<object?> SkillsFor(string level, bool exact,
+        List<(string When, string? Skill, string Docs, string Units, string[] Cards, string? Slice)> matched)
+    {
+        IEnumerable<(string Name, string Title)> skills = KnowledgePack.Skills().Select(skill => (skill.Name, skill.Title));
+        if (level != "brief" && exact)
+        {
+            var names = matched.Select(route => route.Skill)
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .Select(name => name!)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (names.Count > 0) skills = skills.Where(skill => names.Contains(skill.Name));
+        }
+
+        return skills
+            .Select(skill => (object?)new Dictionary<string, object?>
+            {
+                ["name"] = skill.Name,
+                ["title"] = skill.Title,
+            })
+            .ToList();
+    }
+
+    /// <summary>路线用的文档片段：前 16 行，带 name + offset + limit，模型可 docs_get 续读。</summary>
+    private static Dictionary<string, object?>? DocSliceOf(string name)
+    {
+        try
+        {
+            string content = KnowledgePack.Read(name);
+            string[] lines = content.Replace("\r\n", "\n").Split('\n');
+            int take = Math.Min(16, lines.Length);
+            string slice = string.Join("\n", lines.Take(take));
+            return new Dictionary<string, object?>
+            {
+                ["name"] = name,
+                ["offset"] = 0,
+                ["limit"] = take,
+                ["hasMore"] = take < lines.Length,
+                ["content"] = slice,
+            };
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>知识根只读检索：默认字面量，regex=true 按正则；返回相对路径 + 行号 + 文本。</summary>
+    public static Dictionary<string, object?> KnowledgeGrep(string query, string? path, int limit, bool regex)
+    {
+        KnowledgePack.Ensure();
+        string needle = (query ?? "").Trim();
+        if (needle.Length == 0)
+            throw new AiToolException("invalid_inputs", "query 不能为空。");
+        limit = Math.Clamp(limit <= 0 ? 20 : limit, 1, 50);
+
+        string root = Path.GetFullPath(KnowledgePack.Dir);
+        string scope = root;
+        if (!string.IsNullOrWhiteSpace(path))
+        {
+            string relative = path.Trim().Replace('/', Path.DirectorySeparatorChar)
+                .Replace('\\', Path.DirectorySeparatorChar).TrimStart(Path.DirectorySeparatorChar);
+            scope = Path.GetFullPath(Path.Combine(root, relative));
+            if (!scope.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(scope, root, StringComparison.OrdinalIgnoreCase))
+                throw new AiToolException("invalid_path", "path 只能指向知识包内部。");
+        }
+
+        if (!Directory.Exists(scope) && !File.Exists(scope))
+            throw new AiToolException("not_found", $"知识包里没有：{path}");
+
+        System.Text.RegularExpressions.Regex? pattern = null;
+        if (regex)
+        {
+            try
+            {
+                pattern = new System.Text.RegularExpressions.Regex(needle,
+                    System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromMilliseconds(200));
+            }
+            catch (ArgumentException ex)
+            {
+                throw new AiToolException("invalid_inputs", "正则无效：" + ex.Message);
+            }
+        }
+
+        var matches = new List<Dictionary<string, object?>>();
+        bool hasMore = false;
+        int files = 0;
+        IEnumerable<string> candidates = File.Exists(scope)
+            ? new[] { scope }
+            : Directory.EnumerateFiles(scope, "*", SearchOption.AllDirectories);
+        foreach (string file in candidates)
+        {
+            files++;
+            string name = Path.GetRelativePath(root, file).Replace('\\', '/');
+            string[] lines;
+            try { lines = File.ReadAllLines(file); }
+            catch { continue; }
+
+            for (int i = 0; i < lines.Length; i++)
+            {
+                bool hit;
+                try
+                {
+                    hit = pattern != null
+                        ? pattern.IsMatch(lines[i])
+                        : lines[i].Contains(needle, StringComparison.OrdinalIgnoreCase);
+                }
+                catch (System.Text.RegularExpressions.RegexMatchTimeoutException)
+                {
+                    continue;
+                }
+
+                if (!hit) continue;
+                if (matches.Count >= limit)
+                {
+                    hasMore = true;
+                    break;
+                }
+
+                string text = lines[i].Trim();
+                if (text.Length > 300) text = text[..300] + "…";
+                matches.Add(new Dictionary<string, object?>
+                {
+                    ["name"] = name,
+                    ["line"] = i + 1,
+                    ["text"] = text,
+                });
+            }
+
+            if (hasMore) break;
+        }
+
+        return new Dictionary<string, object?>
+        {
+            ["query"] = needle,
+            ["regex"] = regex,
+            ["path"] = path,
+            ["count"] = matches.Count,
+            ["hasMore"] = hasMore,
+            ["scannedFiles"] = files,
+            ["matches"] = matches,
+        };
     }
 
     public static Dictionary<string, object?> SkillList()

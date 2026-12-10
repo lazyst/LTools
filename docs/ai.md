@@ -26,10 +26,11 @@
 
 ## 3. 工具
 
-38 个（`Core/Ai/AiTools.cs`），按用途分组；所有回执统一带 `ok`，失败带 `{code, message, hint, docs, retryable, stateUnknown}`。
+39 个（`Core/Ai/AiTools.cs`），按用途分组；回执是**紧凑 JSON**（`WriteIndented=false`，同一份内容比缩进少 30–40% 字符），
+统一带 `ok`，失败带 `{code, message, hint, docs, retryable, stateUnknown}`。
 
 **知识（先 guide）**：`ltools_guide`、`ltools_skill_list`、`ltools_skill_load`、`ltools_docs_get`、
-`ltools_units_list`、`ltools_units_get`。
+`ltools_knowledge_grep`、`ltools_units_list`、`ltools_units_get`。
 
 **草稿（唯一写入口）**：`ltools_staging_list`、`ltools_staging_create`、`ltools_staging_open`、
 `ltools_staging_write`、`ltools_staging_patch`、`ltools_staging_check`、`ltools_staging_save`、
@@ -44,13 +45,20 @@
 `ltools_process_list`、`ltools_uia_tree`、`ltools_apps_search`、`ltools_browser_inspect`、`ltools_browser_open`、
 `ltools_browser_tabs`、`ltools_probe`、`ltools_http`、`ltools_ui_preview`。
 
-- `ltools_guide(task?, depth?)`：**先调它**。返回按需读的路线（任务 → 技能 / 文档 / 单元）、五步循环、
-  能力地图（想要 / 用 / 不要）与下一步工具；`depth=full` 才附 `index` 正文。回执 ≤6 KB。
-- `ltools_skill_list` / `ltools_skill_load`：10 个技能（作者 / 改动作 / 浏览器 / 界面 / 脚本 / 桌面取参 /
-  流程 / 文本数据 / 表单 / 本机服务）；未知技能返回可用清单。技能 ≤8 KB。
-- `ltools_units_list`：卡片（summary / 3 个关键参数 / hasExample / 别名）+ `in` / `out` 类型；
-  `limit` / `offset` / `total` / `hasMore`，`brief=false` 只回旧字段。`units_get` 带 `example` / `pitfalls` /
-  `knowledgeRefs`，`sections` 可只取 `inputs,outputs,example`。
+- `ltools_guide(task?, depth?)`：**先调它**。`normal` 直接带路线要用的 1–2 张精简卡（`routes[].cards`）
+  与文档片段（`routes[].docSlice`），路线没命中时才铺能力地图；`brief` 只给路线，`full` 再附 `index` 正文。
+  `normal` 回执 ≤4,000 字符，`brief` ≤2,000。
+- `ltools_skill_list` / `ltools_skill_load`：11 个技能（作者 / 改动作 / 浏览器 / 界面 / 脚本 / 脚本动作 / 桌面取参 /
+  流程 / 文本数据 / 表单 / 本机服务）；未知技能返回可用清单。技能 ≤8 KB、≤120 行，不再要求「固定五节」。
+- `ltools_units_list`：默认 30 条的索引行（`key / name / category / summary / required / in / out`，可试跑 / 等人只在为真时出现）；
+  `limit` / `offset` / `total` / `hasMore` / `fields`，`brief=false` 才给旧的详细字段。默认回执 ≤9,000 字符，带 `query` ≤4,000。
+- `ltools_units_get`：**默认精简卡**（`key / name / category / summary / oneLine / inputs / outputs / body / condition`，
+  单卡 ≤1,200 字符；参数多时省略 `label`，0 / false / 空文本这类天然默认也省略）；`sections=full` 仍回全部旧字段
+  （`hint / visibleWhen / optionParams / specialValues / aliases / knowledgeRefs / pitfalls / example / subActions`）；
+  `keys` 一次取 ≤20 张（五张 ≤5,000、当前最大卡 `input.mouse` 1,198 字符）。
+- `ltools_docs_get(name?, names?, offset?, limit?)`：参数名是 `name`（不是 `path`）；`names` 一次读 ≤5 份，
+  `offset/limit` 按行切片（0 基，`limit=0` 读到末尾），越界 `offset` 回 `precondition` 与可用范围。
+- `ltools_knowledge_grep(query, path?, limit?, regex?)`：对知识根做只读字面量 / 正则检索，回 `{name, line, text}`（默认 20 条、上限 50）。
 - `ltools_staging_patch`：JSON Pointer 的 `set / add / remove / move`，带 `expectedRevision`；
   回新 revision、`changed`、`diff` 与即时 `blocking / warning`。只想改一处时比整份 `staging_write` 省很多。
 - `staging_write` 也回 `diff`（步骤 / 变量增删改）与 `warnings`（未知键会被忽略）。
@@ -60,11 +68,15 @@
   别让 schema 把能跑的草稿判成 `runnable=false`。
   回 `runnable` / `checksUnavailable` / `blocking` / `warning`；每条 issue 带 `hint` + `docs`。
   同一处问题与语义校验不重复报（schema 里命中的按路径去重）。
+  `usedSpecs` 按程序实际引用的单元回精简卡（同键去重，含必填输入与一行签名）+ `specHash`；
+  有复制来源时 `sourceDiff` 直接给源差异（不必再调 `staging_diff`）。
+  脚本里的字面量 `ctx.RunUnit("键")` 也静态扫：未知键 `error`，`flow./sub./script.` 或带 body 的键 `warning`。
 - `staging_history / restore / diff / export`：最近 3 份保存快照、恢复、与 saved / 来源对比、导出审阅 zip。
 - `staging_adoption_preview`：只读预检（缺素材 / 重复 Id / 需要人步骤 / 运行类步骤 / 脚本清单）；**不采纳**。
 - `apps_search`：复用开始菜单 / 商店应用 / 桌面 / 注册表目录，给 `app.launch` 取 `target`。
 - `staging_run`：`source=workingCopy / saved`、`expectedRevision`、`requestId`（幂等）、运行开始快照；
-  `run_output` 支持 `view=traces / overview / events / value`。
+  `wait=true`（`timeoutMs` 夹到 1–120000）阻塞到终态并回 `state / elapsedMs / error / traceTotal / traces`（前 20 条），
+  一次调用就知道跑没跑通；超时只回当前状态，不取消运行。`run_output` 仍支持 `view=traces / overview / events / value`。
 - `ltools_screenshot` 与 `ltools_ui_preview` 会返回图片内容（文本 + 图片块）；`ltools_screenshot` 的回执带
   `bounds` 与 `thumbnail.scale`，agent 用「图片像素 ÷ scale + left/top」换算屏幕物理像素；
   `source=window` 走 `PrintWindow`（含边框 / 阴影，与 uia_tree 的 DWM 矩形不是同一口径）。
@@ -96,13 +108,14 @@ skills/           10 个技能（作者 / 改动作 / 浏览器 / 界面 / 脚�
 fields/           参数级文档：conditions / browser-locators / ui-xaml / macro-data / special-values /
                   failures / http / json-path / screen-region / ui-form / server-http
 units/cards.json  精选卡片：别名 / 摘要 / 坑 / knowledgeRefs / example；未手写的单元按 UnitSpec 自动生成摘要与坑
+units/<分类>/<key>.md  一台单元一份小卡（≤1 KB，`docs_get("units/<key>")` / `knowledge_grep` 用）
 .version          程序集版本 + 单元数 + 全部生成内容的哈希
-.manifest.json    每个知识文件的 SHA256 + 生成时间 + 单元 / 技能 / 卡片数
+.manifest.json    每个知识文件的 SHA256 + 生成时间 + 单元 / 技能 / 卡片数（fileCount = 164 单卡 + 34 份文档）
 ```
 
 - 单一真源：手写源在仓库，运行时由 `Ensure` / `Regenerate` 按内容重写；**手改运行时文件会被恢复**。
 - 自测守住：卡片覆盖全部已注册单元；每个 `example` 经注册表与 `ActionValidator`；别名与 knowledgeRefs
-  指向存在项；guide / 技能 / 卡片体积预算；manifest 哈希与磁盘一致。
+  指向存在项；guide / units_list / units_get / keys 批量 / 单卡 md 体积预算；紧凑回执 ≥30%；manifest 哈希与磁盘一致。
 - 详情仍按需 `units_get`（`optionParams` / `enabledWhen` / `requiresHuman` / `probeable` / `specialValues`
   来自同一份声明；条件类单元还带 `condition.ops` / `condition.needsRight`）。
 
@@ -150,7 +163,8 @@ files/         图片 / 脚本 / 文本数据 / 生成 DLL（图片 ≤ 16 MB、
   子动作的素材根是 `subactions/<id>/files/`；文件类单元要读它用保留变量 `__files` 拼绝对路径。
 - 路径参数：绝对路径正斜杠 / 反斜杠都行，运行时统一成 Windows 形式并展开 `%环境变量%`。
   `folder` 参数（如 `file.select.initialDir`）要的是文件夹；写成完整目标文件也能跑（会拆成父目录 + 文件名），
-  `staging_check` 会给 warning。静态校验不执行系统对话框 / 文件 IO，所以它只能发现结构 / 类型问题，不能替代这一步的真跑。
+  `staging_check` 会给 warning。静态校验不执行系统对话框 / 文件 IO，所以它只能发现结构 / 类型问题；
+  静态无法判定（坐标 / 选择器 / 文案 / 视觉）时再用 `staging_run(wait:true)` 真跑必要片段。
 - 采纳动作：`DraftPromoter` 把 `files/*` 复制进 `actions/<id>/files/`，保留 `files/x.png` 引用，
   内容相同的素材走硬链接。**采纳动作只在面板点**（工具面没有 promote）。
 - 采纳子动作：`SubActionAdoption` 新建时写 `subactions/<id>.json` + `subactions/<id>/files/`；

@@ -51,9 +51,9 @@ internal static partial class AiToolHandlers
         _ => false,
     };
 
-    public static Dictionary<string, object?> StagingList()
+    public static Dictionary<string, object?> StagingList(string? fields = null)
     {
-        var drafts = DraftStore.List().Select(meta => new Dictionary<string, object?>
+        var drafts = DraftStore.List().Select(meta => AiToolHandlers.SelectFields(new Dictionary<string, object?>
         {
             ["id"] = meta.Id,
             ["kind"] = meta.Kind.ToString(),
@@ -69,7 +69,7 @@ internal static partial class AiToolHandlers
             ["baseSubActionId"] = meta.BaseSubActionId,
             ["promotedSubActionId"] = meta.PromotedSubActionId,
             ["summary"] = meta.Summary,
-        }).ToList();
+        }, fields)).ToList();
 
         return new Dictionary<string, object?>
         {

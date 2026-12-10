@@ -39,6 +39,11 @@ internal static class KnowledgeSuite
         cases.Add(new("knowledge", "知识包：卡片示例经 ActionValidator", CardExamplesValidate));
         cases.Add(new("knowledge", "知识包：别名与知识引用都存在", AliasesAndRefsExist));
         cases.Add(new("knowledge", "知识包：体积预算", SizeBudgets));
+        cases.Add(new("knowledge", "工具面：精简卡 / 批量 / guide / 文档体积", ToolTextBudgets));
+        cases.Add(new("knowledge", "工具面：紧凑 JSON 回执 ≥30%", CompactReceipt));
+        cases.Add(new("knowledge", "check：usedSpecs 回填实际引用单元", CheckUsedSpecs));
+        cases.Add(new("knowledge", "check：ctx.RunUnit 字面量静态校验", CheckRunUnitLiteral));
+        cases.Add(new("knowledge", "知识包：单卡 md 与 knowledge_grep", UnitMarkdownAndGrep));
         cases.Add(new("knowledge", "知识包：manifest 哈希一致", ManifestMatches));
         cases.Add(new("knowledge", "知识包：guide / 技能 / 字段都读得到", GuideAndSkillsReadable));
         cases.Add(new("knowledge", "知识包：能力地图里的单元键都真实注册", IndexKeysRegistered));
@@ -62,8 +67,7 @@ internal static class KnowledgeSuite
             if (row == null) continue;
             Check.True(row.ContainsKey("summary") && row["summary"] is string text && text.Length > 0,
                 $"单元「{key}」卡片缺少 summary");
-            Check.True(row.ContainsKey("keyParams"), $"单元「{key}」卡片缺少 keyParams");
-            Check.True(row.ContainsKey("hasExample"), $"单元「{key}」卡片缺少 hasExample");
+            Check.True(row.ContainsKey("required"), $"单元「{key}」卡片缺少 required");
         }
 
         // 分页：limit/offset 不改变 total，hasMore 能继续。
@@ -188,9 +192,9 @@ internal static class KnowledgeSuite
         if (widestName.Length > 0) Check.Note($"最大技能 {widestName} {widestSkill} B / 8192 B");
 
         string guide = AiToolHandlers.Call("ltools_guide", null, () => AiToolHandlers.Guide(null, "normal"));
-        int guideBytes = Encoding.UTF8.GetByteCount(guide);
-        Check.True(guideBytes <= 6144, $"ltools_guide 回执超过 6 KB（{guideBytes}）");
-        Check.Note($"guide 回执 {guideBytes} B / 6144 B");
+        int guideChars = guide.Length;
+        Check.True(guideChars <= 4000, $"ltools_guide(normal) 回执超过 4,000 字符（{guideChars}）");
+        Check.Note($"guide 回执 {guideChars} 字符 / 4000");
 
         foreach (Dictionary<string, object?> row in Rows(Units(null, null, null)))
         {
@@ -199,9 +203,239 @@ internal static class KnowledgeSuite
         }
     }
 
+    /// <summary>P0/P1 的体积红线：默认索引 ≤9,000 字符、单卡 ≤1,200、keys 五张 ≤5,000、guide ≤4,000。</summary>
+    private static void ToolTextBudgets()
+    {
+        string index = AiToolHandlers.Call("ltools_units_list", null,
+            () => AiToolHandlers.UnitsList(null, null, null, 30, 0));
+        Check.True(index.Length <= 9000, $"units_list 默认回执超过 9,000 字符（{index.Length}）");
+        Check.Note($"units_list 默认 {index.Length} 字符 / 9000");
+
+        string filtered = AiToolHandlers.Call("ltools_units_list", null,
+            () => AiToolHandlers.UnitsList("窗口", null, null, 30, 0));
+        Check.True(filtered.Length <= 4000, $"units_list(query) 超过 4,000 字符（{filtered.Length}）");
+
+        string one = AiToolHandlers.Call("ltools_units_get", null,
+            () => AiToolHandlers.UnitsGet("text.clipboard"));
+        Check.True(one.Length <= 1200, $"units_get 单张精简卡超过 1,200 字符（{one.Length}）");
+        Check.Note($"units_get(text.clipboard) {one.Length} 字符 / 1200");
+
+        int maxCard = 0;
+        string maxKey = "";
+        foreach (IStepUnit unit in StepRegistry.Default.Units)
+        {
+            Dictionary<string, object?> payload = KnowledgePack.CompactCard(unit.Spec);
+            payload["ok"] = true;
+            string card = AiToolHandlers.RenderReceipt(payload);
+            if (card.Length <= maxCard) continue;
+            maxCard = card.Length;
+            maxKey = unit.Spec.Key;
+        }
+
+        Check.True(maxCard <= 1200, $"精简卡最大 {maxCard} 字符（{maxKey}）超过 1,200");
+        Check.Note($"最大精简卡 {maxKey} {maxCard} 字符 / 1200");
+
+        string many = AiToolHandlers.Call("ltools_units_get", null,
+            () => AiToolHandlers.UnitsGetBatch(null,
+                new[] { "text.clipboard", "text.process", "data.list", "data.json", "ui.toast" }));
+        Check.True(many.Length <= 5000, $"units_get keys 五张超过 5,000 字符（{many.Length}）");
+        Check.Note($"units_get 五张 {many.Length} 字符 / 5000");
+
+        string guideNormal = AiToolHandlers.Call("ltools_guide", null,
+            () => AiToolHandlers.Guide("文本", "normal"));
+        Check.True(guideNormal.Length <= 4000, $"guide(task, normal) 超过 4,000 字符（{guideNormal.Length}）");
+        Check.True(guideNormal.Contains("\"cards\"", StringComparison.Ordinal),
+            "guide(normal) 应直接带路线精简卡");
+        Check.True(guideNormal.Contains("script.action", StringComparison.Ordinal),
+            "文本类任务的路线卡应是 script.action");
+
+        string guideBrief = AiToolHandlers.Call("ltools_guide", null,
+            () => AiToolHandlers.Guide("网页", "brief"));
+        Check.True(guideBrief.Length <= 2000, $"guide(brief) 超过 2,000 字符（{guideBrief.Length}）");
+
+        string docs = AiToolHandlers.Call("ltools_docs_get", null,
+            () => AiToolHandlers.DocsGet(null, new[] { "fields/conditions", "fields/failures" }));
+        Check.True(docs.Length <= 4000, $"docs_get(names) 超过 4,000 字符（{docs.Length}）");
+
+        Dictionary<string, object?> slice = AiToolHandlers.DocsGet("format", null, 0, 5);
+        Check.Equal(5, ((string)slice["content"]!).Split('\n').Length, "docs_get(limit=5) 应只回 5 行");
+        Check.True((bool)slice["hasMore"]!, "还有后续行时 hasMore=true");
+        bool rangeFailed = false;
+        try { AiToolHandlers.DocsGet("format", null, 999_999); }
+        catch (AiToolException ex)
+        {
+            rangeFailed = true;
+            Check.Equal("precondition", ex.Code, "越界 offset 的错误码");
+            Check.Contains(ex.Message, "可用", "越界 offset 应给可用范围");
+        }
+
+        Check.True(rangeFailed, "越界 offset 应报错而不是静默空内容");
+
+        // 默认精简、sections=full 仍保留全部旧字段。
+        Dictionary<string, object?> compact = AiToolHandlers.UnitsGet("browser.open");
+        Check.True(compact.ContainsKey("oneLine") && compact.ContainsKey("inputs"), "默认应是精简卡");
+        Check.False(compact.ContainsKey("description"), "精简卡不该再带 description");
+
+        Dictionary<string, object?> full = AiToolHandlers.UnitsGet("browser.open", "full");
+        foreach (string field in new[]
+                 {
+                     "key", "name", "category", "kind", "summary", "aliases", "body", "conditions",
+                     "condition", "dynamicInputs", "requiresHuman", "failures", "probeable", "description",
+                     "inputs", "outputs",
+                 })
+            Check.True(full.ContainsKey(field), $"sections=full 缺少旧字段：{field}");
+
+        var inputs = (List<Dictionary<string, object?>>)full["inputs"]!;
+        foreach (string field in new[]
+                 {
+                     "key", "label", "type", "editor", "required", "default", "visibleWhen", "options",
+                     "labels", "raw", "description", "hint", "specialValues", "optionParams", "enabledWhen",
+                 })
+            Check.True(inputs[0].ContainsKey(field), $"sections=full 的输入缺少旧字段：{field}");
+
+        Dictionary<string, object?> example = AiToolHandlers.UnitsGet("window.wait", "full");
+        Check.True(example.ContainsKey("example") && example.ContainsKey("pitfalls"),
+            "window.wait 的完整卡应带 example / pitfalls");
+    }
+
     /// <summary>按「git 检出后」的字节数算：统一成 CRLF（本机工作副本的 LF 会比 CI 少一行 1 字节）。</summary>
     private static int CheckedOutBytes(string text) =>
         Encoding.UTF8.GetByteCount(text.Replace("\r\n", "\n").Replace("\n", "\r\n"));
+
+    /// <summary>同一个 units_list 内容：缩进 JSON vs 实际紧凑回执，字符数应至少降 30%。</summary>
+    private static void CompactReceipt()
+    {
+        Dictionary<string, object?> content = AiToolHandlers.UnitsList(null, null, null, 30, 0);
+        content.TryAdd("ok", true);
+        var indentedOptions = new JsonSerializerOptions
+        {
+            WriteIndented = true,
+            Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        };
+        string indented = JsonSerializer.Serialize(content, indentedOptions);
+        string compact = AiToolHandlers.Call("ltools_units_list", null,
+            () => AiToolHandlers.UnitsList(null, null, null, 30, 0));
+        Check.True(compact.Length <= indented.Length * 0.70,
+            $"紧凑回执应比缩进至少小 30%（{compact.Length} / {indented.Length}）");
+        Check.Note($"紧凑 {compact.Length} 字符 vs 缩进 {indented.Length}（-{100 - compact.Length * 100 / indented.Length}%）");
+    }
+
+    /// <summary>check 回填 usedSpecs：只列实际引用单元，含必填项与一行签名。</summary>
+    private static void CheckUsedSpecs()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ltools-usedspecs-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(root);
+        using var staging = DraftStore.UseDirectoryForTests(root);
+        DraftMeta? meta = null;
+        try
+        {
+            meta = DraftStore.Create("usedSpecs 校验");
+            ActionProgram program = JsonSerializer.Deserialize<ActionProgram>("""
+                {
+                  "name": "usedSpecs 校验",
+                  "variables": [{ "key": "raw", "type": "text", "default": "" }],
+                  "steps": [
+                    { "unit": "text.clipboard", "in": { "operation": "read" }, "out": { "text": "raw" } },
+                    { "unit": "ui.toast", "in": { "text": { "var": "raw" } } }
+                  ]
+                }
+                """, DraftStore.Json)!;
+            DraftStore.WriteProgram(meta.Id, program);
+
+            Dictionary<string, object?> check = AiToolHandlers.StagingCheck(meta.Id, checkScripts: false);
+            var specs = (List<Dictionary<string, object?>>)check["usedSpecs"]!;
+            Check.Equal(2, specs.Count, "usedSpecs 应回两个实际引用单元（同键去重）");
+            Dictionary<string, object?> clipboard = specs.First(row => (string?)row["key"] == "text.clipboard");
+            Check.True(((string)clipboard["oneLine"]!).StartsWith("text.clipboard(", StringComparison.Ordinal),
+                "usedSpecs 应带一行签名");
+            var inputs = (List<Dictionary<string, object?>>)clipboard["inputs"]!;
+            Check.True(inputs.Any(row => (string?)row["key"] == "operation"), "usedSpecs 应含实际用到的输入");
+            StepRegistry.Default.TryGet("text.clipboard", out var clipboardUnit);
+            foreach (InputSpec required in clipboardUnit.Spec.Inputs.Where(input => input.Required))
+                Check.True(inputs.Any(row => (string?)row["key"] == required.Key),
+                    $"usedSpecs 应含必填输入「{required.Key}」");
+            Check.True(check["specHash"] is string hash && hash.Length == 12, "specHash 应是 12 位哈希");
+            Check.True(Encoding.UTF8.GetByteCount(AiToolHandlers.Call("ltools_staging_check", meta.Id,
+                () => check)) <= 6000, "usedSpecs 回执应 ≤6,000 字符");
+        }
+        finally
+        {
+            if (meta != null) DraftStore.Delete(meta.Id, force: true);
+            try { Directory.Delete(root, recursive: true); } catch { /* 留给系统 */ }
+        }
+    }
+
+    /// <summary>脚本里 ctx.RunUnit("字面量")：未知键 error；flow./sub./script. 或带 body 的键 warning。</summary>
+    private static void CheckRunUnitLiteral()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ltools-rununit-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(root);
+        using var staging = DraftStore.UseDirectoryForTests(root);
+        DraftMeta? meta = null;
+        try
+        {
+            meta = DraftStore.Create("RunUnit 校验");
+
+            static ActionProgram Program(string key) => JsonSerializer.Deserialize<ActionProgram>($$"""
+                {
+                  "name": "RunUnit 校验",
+                  "steps": [
+                    { "unit": "script.csharp", "in": { "code": "var x = ctx.RunUnit(\"{{key}}\");" } }
+                  ]
+                }
+                """, DraftStore.Json)!;
+
+            DraftStore.WriteProgram(meta.Id, Program("no.such"));
+            Dictionary<string, object?> bad = AiToolHandlers.StagingCheck(meta.Id);
+            var badIssues = (List<Dictionary<string, object?>>)bad["issues"]!;
+            Check.True(badIssues.Any(row => (string?)row["key"] == "runUnit" &&
+                                             string.Equals((string?)row["severity"], "error", StringComparison.OrdinalIgnoreCase)),
+                "ctx.RunUnit(\"no.such\") 应静态报 error");
+            Check.False((bool)bad["ok"]!, "未知 RunUnit 键应让 check.ok=false");
+
+            DraftStore.WriteProgram(meta.Id, Program("flow.set"));
+            Dictionary<string, object?> warn = AiToolHandlers.StagingCheck(meta.Id);
+            var warnIssues = (List<Dictionary<string, object?>>)warn["issues"]!;
+            Check.True(warnIssues.Any(row => (string?)row["key"] == "runUnit" &&
+                                             string.Equals((string?)row["severity"], "warning", StringComparison.OrdinalIgnoreCase)),
+                "ctx.RunUnit(\"flow.set\") 应静态报 warning");
+        }
+        finally
+        {
+            if (meta != null) DraftStore.Delete(meta.Id, force: true);
+            try { Directory.Delete(root, recursive: true); } catch { /* 留给系统 */ }
+        }
+    }
+
+    /// <summary>单元单卡 md ≤1 KB；docs_get 能按 units/&lt;key&gt; 读；knowledge_grep 能命中文档事实。</summary>
+    private static void UnitMarkdownAndGrep()
+    {
+        string unitsRoot = Path.Combine(KnowledgePack.Dir, "units");
+        string[] unitFiles = Directory.Exists(unitsRoot)
+            ? Directory.GetFiles(unitsRoot, "*.md", SearchOption.AllDirectories)
+            : Array.Empty<string>();
+        Check.Equal(StepRegistry.Default.Units.Count, unitFiles.Length,
+            "每个注册单元都应有一份 units/<分类>/<key>.md");
+        foreach (string file in unitFiles)
+            Check.True(new FileInfo(file).Length <= 1024,
+                $"单卡 md 超过 1 KB：{Path.GetRelativePath(KnowledgePack.Dir, file)}（{new FileInfo(file).Length}）");
+
+        string path = Path.Combine(unitsRoot, "script", "script.action.md");
+        Check.True(File.Exists(path), "应生成 units/script/script.action.md");
+
+        Dictionary<string, object?> doc = AiToolHandlers.DocsGet("units/script.action");
+        Check.True(doc["content"] is string text && text.Contains("script.action", StringComparison.Ordinal),
+            "docs_get(units/script.action) 应读到单卡");
+        Dictionary<string, object?> slashed = AiToolHandlers.DocsGet("units/script/script.action");
+        Check.Equal((string?)doc["content"], (string?)slashed["content"],
+            "docs_get(units/<分类>/<key>) 应读到同一份单卡");
+
+        Dictionary<string, object?> grep = AiToolHandlers.KnowledgeGrep("staging_run", null, 20, false);
+        var matches = (List<Dictionary<string, object?>>)grep["matches"]!;
+        Check.True(matches.Count is >= 5 and <= 20, $"knowledge_grep 应命中 5–20 条（实际 {matches.Count}）");
+        Check.True(matches.All(row => row["name"] is string && row["line"] is int && row["text"] is string),
+            "grep 每条应有 name / line / text");
+    }
 
     /// <summary>manifest 里每个文件的哈希必须与磁盘内容一致；版本 / 单元数 / 技能数对得上。</summary>
     private static void ManifestMatches()
@@ -215,6 +449,10 @@ internal static class KnowledgeSuite
         Check.Equal(StepRegistry.Default.Units.Count, manifest.UnitCount, "manifest 单元数不对");
         Check.Equal(KnowledgePack.SkillCatalog.Length, manifest.SkillCount, "manifest 技能数不对");
         Check.Equal(KnowledgePack.Cards.Count, manifest.CardCount, "manifest 卡片数不对");
+        int docs = 7 + KnowledgePack.SkillCatalog.Length + KnowledgePack.FieldCatalog.Length +
+                   KnowledgePack.DocCatalog.Length + 1;
+        Check.Equal(StepRegistry.Default.Units.Count + docs, manifest.Files.Count,
+            "manifest 文件数应 = 单元单卡 + 文档 / 清单");
 
         foreach (var pair in manifest.Files)
         {
@@ -284,7 +522,7 @@ internal static class KnowledgeSuite
         }
     }
 
-    /// <summary>技能卡：≤120 行，固定五节（何时用 / Checklist / 硬规则 / 模板 / Not for）。</summary>
+    /// <summary>技能卡：≤120 行；不再强制「固定五节」，但生成器残留的整段模板必须清掉。</summary>
     private static void SkillCardShape()
     {
         Check.True(KnowledgePack.SkillCatalog.Length >= 8,
@@ -295,10 +533,10 @@ internal static class KnowledgeSuite
             string content = KnowledgePack.Read("skills/" + skill.Name);
             string[] lines = content.Replace("\r\n", "\n").Split('\n');
             Check.True(lines.Length <= 120, $"技能「{skill.Name}」超过 120 行（{lines.Length}）");
-
-            foreach (string section in new[] { "何时用", "Checklist", "硬规则", "模板", "Not for" })
-                Check.True(content.Contains(section, StringComparison.Ordinal),
-                    $"技能「{skill.Name}」缺少「{section}」小节");
+            Check.False(content.Contains("技能卡固定五节", StringComparison.Ordinal),
+                $"技能「{skill.Name}」还留着生成器的「固定五节」模板");
+            Check.True(content.Contains("## ", StringComparison.Ordinal),
+                $"技能「{skill.Name}」没有任何小节");
         }
     }
 
@@ -438,7 +676,8 @@ internal static class KnowledgeSuite
         foreach (Dictionary<string, object?> row in Rows(Units(null, null, null)))
         {
             string key = (string)row["key"]!;
-            Check.Equal(expected[key], (bool)row["requiresHuman"]!, $"单元「{key}」的 requiresHuman 与声明不一致");
+            bool human = row.TryGetValue("requiresHuman", out object? flag) && flag is true;
+            Check.Equal(expected[key], human, $"单元「{key}」的 requiresHuman 与声明不一致");
         }
 
         Check.True(expected["browser.pick"], "网页元素拾取器必须标成需要人操作");
@@ -494,7 +733,7 @@ internal static class KnowledgeSuite
             Check.True(row.ContainsKey("in") && row.ContainsKey("out"), $"{where}：缺少 in / out 类型");
             Check.False(row.ContainsKey("inputs") || row.ContainsKey("outputs"),
                 $"{where}：in / out 已经是类型与数量，不该再返回裸计数");
-            Check.False(row.ContainsKey("description") == false, $"{where}：缺少说明");
+            Check.True(row.ContainsKey("summary") && row["summary"] is string, $"{where}：缺少 summary");
 
             foreach (string name in Names(row, "in").Concat(Names(row, "out")))
                 Check.True(TypeNames.Contains(name), $"{where}：类型名「{name}」不在 {string.Join(" / ", TypeNames)} 里");

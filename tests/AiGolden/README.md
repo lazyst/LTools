@@ -34,13 +34,14 @@ dotnet run
 
 ## 记录口径
 
-- **工具调用数**：guide / units_get / create / write / check / delete（第 12 条多 actions_list / actions_get / diff）。
+- **工具调用数**：guide(normal，直接带路线卡) / create / write / check / delete；
+  第 12 条多一次 actions_list，`check` 的 `sourceDiff` 就是源差异（不再多调 staging_diff）。
+  目标：前 11 条 ≤5 次，第 12 条 ≤6 次。
 - **首次 check**：`checkScripts=false` 下的 `ok && runnable`；warning 不算失败，但要读。
 - **人工改动**：本次 12 条均为 0（草稿由 agent 一次写成）。
 - **失败归因**：范围外（缺浏览器扩展 / 缺 Python / 目标程序不在）先记录，不改成「目测通过」。
-- **真跑 / 轨迹视图**：12 条之后额外建一个 `flow.set + data.calc` 的无副作用草稿，真实 `staging_run` 一次，
-  再用 `run_output` 的 `overview / events / value` 视图确认 `state=ok`、2 条事件、1 条输出；
-  `AllowRealRun=false` 时跳过（护栏由 `tests/AiSmoke` 覆盖）。
+- **真跑 / 轨迹视图**：12 条之后额外建一个 `flow.set + data.calc` 的无副作用草稿，`staging_run(wait:true)` 一次，
+  确认 `state=ok`、`traceTotal=2`；`AllowRealRun=false` 时跳过（护栏由 `tests/AiSmoke` 覆盖）。
 
 ## 当前结果
 

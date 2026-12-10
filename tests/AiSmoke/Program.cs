@@ -189,9 +189,9 @@ internal static class Program
         Ok((int)list["total"]! >= 1, "units_list 应命中窗口单元");
         Ok(((IList)list["units"]!).Count <= 3, "units_list limit 生效");
 
-        Dictionary<string, object?> get = AiToolHandlers.UnitsGet("window.wait");
-        Ok(get["example"] != null, "window.wait 卡片应带 example");
-        Ok(get["pitfalls"] is IList, "window.wait 卡片应带 pitfalls");
+        Dictionary<string, object?> get = AiToolHandlers.UnitsGet("window.wait", "full");
+        Ok(get["example"] != null, "window.wait 完整卡应带 example");
+        Ok(get["pitfalls"] is IList, "window.wait 完整卡应带 pitfalls");
 
         Dictionary<string, object?> sliced = AiToolHandlers.UnitsGet("window.wait", "inputs,outputs");
         Ok(sliced.ContainsKey("inputs") && sliced.ContainsKey("outputs") && !sliced.ContainsKey("example"),

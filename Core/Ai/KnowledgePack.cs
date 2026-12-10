@@ -171,12 +171,18 @@ internal static class KnowledgePack
         foreach (var item in KnowledgeFiles())
             files[item.Relative] = item.Content;
 
+        // P2：一台单元一份小卡（units/<分类slug>/<key>.md），给 docs_get / grep 按需读。
+        foreach (IStepUnit unit in StepRegistry.Default.Units)
+            files[$"units/{UnitCategories.Slug(unit.Spec.Category)}/{unit.Spec.Key}.md"] = UnitMarkdown(unit.Spec);
+
         foreach (var pair in files)
         {
             string path = Path.Combine(Dir, pair.Key.Replace('/', Path.DirectorySeparatorChar));
             if (force) AtomicFile.WriteAllText(path, pair.Value);
             else WriteIfDifferent(path, pair.Value);
         }
+
+        RemoveStaleUnitMarkdown(files.Keys);
 
         string version = CurrentVersion(files);
         string previous = File.Exists(VersionPath) ? File.ReadAllText(VersionPath, Encoding.UTF8).Trim() : "";
@@ -222,6 +228,22 @@ internal static class KnowledgePack
             ?? throw new FileNotFoundException($"内置知识源读不到：{relative}");
         using var reader = new StreamReader(stream, Encoding.UTF8);
         return reader.ReadToEnd();
+    }
+
+    /// <summary>删掉上一版生成、这一版已不存在的单元小卡（分类改名 / 单元删除时不留孤儿）。</summary>
+    private static void RemoveStaleUnitMarkdown(IEnumerable<string> current)
+    {
+        if (!Directory.Exists(UnitsCardsDir)) return;
+        var keep = current
+            .Where(key => key.StartsWith("units/", StringComparison.Ordinal))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        foreach (string file in Directory.EnumerateFiles(UnitsCardsDir, "*.md", SearchOption.AllDirectories))
+        {
+            string relative = Path.GetRelativePath(Dir, file).Replace('\\', '/');
+            if (keep.Contains(relative)) continue;
+            try { File.Delete(file); } catch { /* 被占用就下次再清 */ }
+        }
     }
 
     /// <summary>内容不同才写：避免每次启动都重写全部文件（也保住文件的修改时间）。</summary>
@@ -352,6 +374,29 @@ internal static class KnowledgePack
                 throw new ArgumentException(
                     $"未知的文档：{doc}（可用 {string.Join(" / ", DocCatalog.Select(item => item.Name))}）");
             path = Path.Combine(Dir, "docs", doc + ".md");
+        }
+        else if (key.StartsWith("units/", StringComparison.Ordinal) && key != "units/cards")
+        {
+            string rest = key["units/".Length..].TrimEnd('/');
+            if (rest.EndsWith(".md", StringComparison.Ordinal)) rest = rest[..^3];
+            if (rest.Length == 0)
+                throw new ArgumentException("单元小卡要写 units/<key> 或 units/<分类>/<key>");
+
+            if (rest.Contains('/'))
+            {
+                path = Path.Combine(UnitsCardsDir, rest.Replace('/', Path.DirectorySeparatorChar) + ".md");
+                if (!File.Exists(path))
+                    throw new ArgumentException($"未知的单元小卡：{name}（用 units_get 取完整规格）");
+            }
+            else
+            {
+                path = Directory.Exists(UnitsCardsDir)
+                    ? Directory.EnumerateFiles(UnitsCardsDir, rest + ".md", SearchOption.AllDirectories)
+                        .FirstOrDefault() ?? ""
+                    : "";
+                if (path.Length == 0)
+                    throw new ArgumentException($"未知的单元小卡：{name}（用 units_get 取完整规格）");
+            }
         }
         else
         {
@@ -514,6 +559,141 @@ internal static class KnowledgePack
         _ => "any",
     };
 
+    // ============ 精简卡 / 单卡 md ============
+
+    /// <summary>
+    /// 精简卡：`units_get` 默认、`guide.route.cards`、`check.usedSpecs` 共用这一份。
+    /// 只给「写这一步」要用的字段；`hint / visibleWhen / optionParams / specialValues` 等留给 `sections=full`。
+    /// </summary>
+    /// <param name="onlyInputs">只保留这些输入键；<c>null</c> = 全部。必填项总会保留。</param>
+    internal static Dictionary<string, object?> CompactCard(UnitSpec spec, IReadOnlyCollection<string>? onlyInputs = null)
+    {
+        bool Keep(InputSpec input) =>
+            onlyInputs == null || input.Required ||
+            onlyInputs.Contains(input.Key, StringComparer.OrdinalIgnoreCase);
+
+        // 参数特别多的单元（如 ui.uia）不重复给中文 label；紧凑卡先保证 ≤1,200 字符。
+        bool labelled = spec.Inputs.Count <= 6;
+        var inputs = spec.Inputs.Where(Keep).Select(input =>
+        {
+            var row = new Dictionary<string, object?>
+            {
+                ["key"] = input.Key,
+                ["type"] = MachineName(input.Type),
+                ["required"] = input.Required,
+            };
+            if (labelled) row["label"] = input.Label;
+            if (input.Default is { } value && !IsNaturalDefault(value)) row["default"] = value;
+            if (input.Options is { Count: > 0 }) row["options"] = input.Options;
+            return row;
+        }).ToList();
+
+        var payload = new Dictionary<string, object?>
+        {
+            ["key"] = spec.Key,
+            ["name"] = spec.Name,
+            ["category"] = spec.Category,
+            ["summary"] = Clip(Cards.TryGetValue(spec.Key, out UnitCard? card) ? card.Summary : spec.Description, 120),
+            ["oneLine"] = OneLine(spec),
+            ["inputs"] = inputs,
+            ["outputs"] = spec.Outputs.Select(output => CompactOutput(output)).ToList(),
+        };
+        if (AiProbe.IsProbeable(spec.Key)) payload["probeable"] = true;
+        if (spec.RequiresHuman) payload["requiresHuman"] = true;
+        if (spec.DynamicInputs) payload["dynamicInputs"] = true;
+        if (spec.Body != BodyKind.none) payload["body"] = spec.Body.ToString();
+        if (spec.Conditioned)
+        {
+            payload["condition"] = new Dictionary<string, object?>
+            {
+                ["ops"] = FlowUnits.Compare.Ops,
+                ["needsRight"] = FlowUnits.Compare.BinaryOps,
+            };
+        }
+
+        return payload;
+    }
+
+    /// <summary>一行签名：`key(必填, …) -> 前几个输出`。索引行、单卡 md、usedSpecs 共用；完整参数看 inputs。</summary>
+    internal static string OneLine(UnitSpec spec)
+    {
+        var required = spec.Inputs.Where(input => input.Required).Select(input => input.Key + "!").ToList();
+        string args = required.Count == 0 && spec.Conditioned ? "when" : string.Join(", ", required);
+        if (spec.Inputs.Any(input => !input.Required)) args = args.Length == 0 ? "…" : args + ", …";
+        string outs = spec.Outputs.Count == 0
+            ? ""
+            : " -> " + string.Join(", ", spec.Outputs.Take(3).Select(output => output.Key)) +
+              (spec.Outputs.Count > 3 ? ", …" : "");
+        return $"{spec.Key}({args}){outs}";
+    }
+
+    /// <summary>0 / false / 空文本是参数的天然默认，精简卡不重复写（要完整默认看 sections=full）。</summary>
+    private static bool IsNaturalDefault(Value value) => value.Kind switch
+    {
+        ValueKind.number => value.NumberValue == 0,
+        ValueKind.@bool => !value.BoolValue,
+        ValueKind.text => value.AsText().Length == 0,
+        _ => false,
+    };
+
+    /// <summary>精简输出：`key` + 非 text 类型（text 是默认，省字符）。</summary>
+    private static Dictionary<string, object?> CompactOutput(OutputSpec output)
+    {
+        var row = new Dictionary<string, object?> { ["key"] = output.Key };
+        string type = MachineName(output.Type);
+        if (type is not ("text" or "any")) row["type"] = type;
+        return row;
+    }
+
+    /// <summary>
+    /// 单卡知识文件正文（`ai/knowledge/units/&lt;分类&gt;/&lt;key&gt;.md`，≤1 KB）。
+    /// 有示例且放得下才附；放不下就省略，信息仍可从 `units_get` 取。
+    /// </summary>
+    internal static string UnitMarkdown(UnitSpec spec)
+    {
+        Cards.TryGetValue(spec.Key, out UnitCard? card);
+        string summary = Clip(card?.Summary ?? spec.Description, 160);
+        var sb = new StringBuilder();
+        sb.Append("# ").Append(spec.Key).Append('\n').Append('\n');
+        sb.Append(spec.Name).Append(" · ").Append(spec.Category).Append('\n').Append('\n');
+        sb.Append(OneLine(spec)).Append('\n').Append('\n');
+        if (summary.Length > 0) sb.Append(summary).Append('\n').Append('\n');
+        sb.Append("必填：").Append(RequiredText(spec)).Append('\n');
+        sb.Append("输出：").Append(spec.Outputs.Count == 0
+            ? "无"
+            : string.Join(", ", spec.Outputs.Select(o => $"{o.Key}:{MachineName(o.Type)}"))).Append('\n');
+        if (spec.RequiresHuman) sb.Append("等人：是（MCP 真跑会先拦住）").Append('\n');
+        if (card is { Pitfalls.Count: > 0 })
+        {
+            sb.Append("坑：").Append(Clip(string.Join("；", card.Pitfalls.Take(3)), 260)).Append('\n');
+        }
+
+        string body = sb.ToString();
+        if (card?.Example is not null)
+        {
+            string withExample = body + "\n```json\n" + card.Example.ToJsonString() + "\n```\n";
+            if (Encoding.UTF8.GetByteCount(withExample.Replace("\n", "\r\n")) <= 1024) return withExample;
+        }
+
+        if (Encoding.UTF8.GetByteCount(body.Replace("\n", "\r\n")) <= 1024) return body;
+        // 极端情况（超长名称 / 坑）：按字符截到 1 KB 以内，保证自检预算成立。
+        while (body.Length > 64 && Encoding.UTF8.GetByteCount(body.Replace("\n", "\r\n")) > 1024)
+            body = body[..(body.Length - 32)];
+        return body;
+    }
+
+    private static string RequiredText(UnitSpec spec)
+    {
+        var required = spec.Inputs.Where(input => input.Required).Select(input => input.Key).ToList();
+        return required.Count == 0 ? "无" : string.Join(", ", required);
+    }
+
+    private static string Clip(string? text, int max)
+    {
+        string value = (text ?? "").Trim().Replace('\n', ' ');
+        return value.Length <= max ? value : value[..max] + "…";
+    }
+
     // ============ 手写部分 ============
 
     /// <summary>手写的「格式与工作流」。<c>internal</c> 是为了让自测直接读它（不为测试写文件）。</summary>
@@ -606,8 +786,8 @@ internal static class KnowledgePack
    **别猜坐标、别猜参数。**
 1. `ltools_units_list` / `ltools_units_get`：确认能力与参数，**不要臆造动作单元键**。列表可按类型反查（`produces` / `consumes`）；`units_get` 的 `optionParams` 说明「哪个选项要哪些参数」，**只填当前选项要用的**（别的填了不生效，`check` 给 warning）。
 2. `ltools_staging_create(title, description?, copyFromActionId?, kind?, copyFromSubActionId?)`：新草稿；改用户已有动作先 `ltools_actions_list` 找 id、`ltools_actions_get` 看结构，再传 `copyFromActionId`（program 与那个动作的 `files/` 会一起复制成独立副本）。要写**公共子动作草稿**传 `kind="subaction"`；改已有子动作再传 `copyFromSubActionId`（定义与 `files/` 一起复制）。键鼠回放（`type=macro`）**不能** `copyFromActionId`（会报错）：要改就让用户重录 / 在编辑器里处理；数据内联在动作里，复用要 `actions_get` 找到那一步再搬进草稿。
-3. `ltools_staging_open(draftId)`：拿 `kind`、`program`、`files`、`revision`、绝对目录 `directory`；子动作草稿还会给 `inputs` / `outputs` / `plannedSubActionId`。
-4. 写草稿：`ltools_staging_write(draftId, program, expectedRevision)` 整份写，或直接改 `<directory>/program.json` 与 `files/`（`revision` 从文件内容重算）。**草稿目录就是工作区**：动作单元拼不出来的那一段写成脚本放进 `files/`（见 6.1）。写的时候报 `version_conflict` = 内容被改过，先 `staging_open` 重读再写。
+3. `ltools_staging_open(draftId)`：需要看现有 `program` / `files` / 绝对目录 `directory` 时才读；`create` / `write` / `patch` / `check` 的回执都带 `revision`，不必为了拿 revision 先 open。
+4. 写草稿：`ltools_staging_write(draftId, program, expectedRevision)` 整份写，或直接改 `<directory>/program.json` 与 `files/`（`revision` 从文件内容重算）。**草稿目录就是工作区**：整段逻辑优先 `script.action`；要独立脚本文件就放进 `files/`（见 6.1）。写的时候报 `version_conflict` = 内容被改过，先 `staging_open` 重读再写。
 5. `ltools_staging_check(draftId, checkScripts?)`：`ok` 为真 = 没有 error。**warning 也要逐条看**（路径 / 选项组合 / 图片 / 未声明变量这类问题运行时才炸）；静态校验不执行系统对话框、文件 IO 或真跑。默认同时检查 `script.*` 的语法（`checkScripts=false` 只查结构）与 `files/` 的类型 / 大小。
 6. `ltools_staging_run(draftId, startPath?, stopBeforePath?, inputs?)`：**真实执行，没有干跑**——会真的动键鼠、执行草稿里的命令 / 脚本，需要用户在设置 → 连接 → AI 助手里打开「允许 AI 真跑」。开跑前先备份要改的目标，或只对副本操作；浏览器动作边操作边在真实页面上验证。先分步跑（动作草稿与子动作草稿都支持）：`startPath` 从某个**顶层**步骤开始（`/steps/N`），`stopBeforePath` 跑到不可逆步骤（提交 / 删除 / 发送 / 付款）之前停下，看轨迹确认前半段，再去掉（`disabled`）或修正不可逆步骤、整份跑。子动作草稿按真实子动作语义跑：允许 `flow.return`，`input` 变量用 `inputs` 传，结果在 `ltools_run_output(runId).outputs` 里读。`needs_human` = 这一步要人等（拾取 / 选文件 / 输入框 / 确认框 / 取点），MCP 不会替你等，把它留给用户。`inputs` 是变量展开后的参数。
 7. 写完就交给用户：告诉他草稿标题，去**超级面板左栏的暂存区**采纳（动作草稿才有「采纳到场景」；子动作草稿是「采纳为公共子动作 / 覆盖来源子动作」。**你没有采纳能力，也不用问他要不要采纳**）。`ltools_staging_save(draftId, expectedRevision, summary?)` 可选，给它标成「已保存」。废弃 / 失败的草稿用 `ltools_staging_delete` 删掉，别留在暂存区。
@@ -630,7 +810,8 @@ internal static class KnowledgePack
 
 ### 6.1 写脚本
 
-动作单元做不了的格式（Excel、PDF、批量重命名…）就写脚本，**目录就是你的开发目录**。
+整段逻辑优先 `script.action`（一段 C#，1 张卡开工）：文本 / 表格 / 文件 / JSON / 多分支都走它；
+只有单步补代码或要独立 `.py` / `.ps1` 文件时才用 `script.csharp` / 文件脚本，**目录就是你的开发目录**。
 
 **先挑运行时**（从零依赖到要本机环境，默认用前面的）：
 

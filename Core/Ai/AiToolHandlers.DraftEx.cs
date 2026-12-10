@@ -297,18 +297,7 @@ internal static partial class AiToolHandlers
 
         if (mode == "source")
         {
-            if (!string.IsNullOrWhiteSpace(snapshot.Meta.BaseActionId))
-            {
-                var action = AiUi.Run(() => ActionRegistry.FindById(snapshot.Meta.BaseActionId));
-                reference = AiUi.Run(() => action?.Program?.Clone());
-                label = "source:" + snapshot.Meta.BaseActionId;
-            }
-            else if (!string.IsNullOrWhiteSpace(snapshot.Meta.BaseSubActionId))
-            {
-                SubActionDef? def = SubActionStore.Load(snapshot.Meta.BaseSubActionId);
-                if (def != null) reference = ToProgram(def);
-                label = "source:" + snapshot.Meta.BaseSubActionId;
-            }
+            (reference, label) = SourceProgram(snapshot);
         }
         else if (mode == "saved")
         {

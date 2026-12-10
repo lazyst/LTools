@@ -40,14 +40,17 @@ internal static partial class AiToolHandlers
             ["toolGroups"] = new Dictionary<string, object?>
             {
                 ["status"] = new[] { "ltools_health" },
-                ["knowledge"] = new[] { "ltools_guide", "ltools_skill_list", "ltools_skill_load", "ltools_docs_get", "ltools_units_list", "ltools_units_get" },
+                ["knowledge"] = new[] { "ltools_guide", "ltools_skill_list", "ltools_skill_load", "ltools_docs_get", "ltools_knowledge_grep", "ltools_units_list", "ltools_units_get" },
                 ["library"] = new[] { "ltools_actions_list", "ltools_actions_get", "ltools_subactions_list", "ltools_subactions_get" },
                 ["draft"] = new[] { "ltools_staging_list", "ltools_staging_create", "ltools_staging_open", "ltools_staging_write", "ltools_staging_patch", "ltools_staging_check", "ltools_staging_save", "ltools_staging_delete", "ltools_staging_history", "ltools_staging_restore", "ltools_staging_diff", "ltools_staging_export", "ltools_staging_adoption_preview", "ltools_staging_run", "ltools_run_output", "ltools_run_stop" },
                 ["explore"] = new[] { "ltools_windows_list", "ltools_process_list", "ltools_uia_tree", "ltools_screenshot", "ltools_probe", "ltools_http", "ltools_apps_search", "ltools_browser_inspect", "ltools_browser_open", "ltools_browser_tabs", "ltools_ui_preview" },
             },
             ["limits"] = new Dictionary<string, object?>
             {
-                ["guideBytes"] = 6144,
+                ["guideBytes"] = 4096,
+                ["unitsListBytes"] = 9000,
+                ["unitCardBytes"] = 1200,
+                ["tagsBytes"] = 5000,
                 ["skillBytes"] = 8192,
                 ["unitCardChars"] = 200,
                 ["unitsGetBytes"] = 6144,
@@ -229,15 +232,73 @@ internal static partial class AiToolHandlers
     /// <summary>进程是否提权（UIA 读提权窗口需要，普通权限会拿到空树）。</summary>
     private static bool IsElevated() => Elevation.IsElevated;
 
-    public static Dictionary<string, object?> DocsGet(string name)
+    public static Dictionary<string, object?> DocsGet(string? name, string[]? names = null,
+        int offset = 0, int limit = 0)
     {
-        name = (name ?? "").Trim().ToLowerInvariant();
-        if (name.Length == 0) name = "format";
+        var requested = new List<string>();
+        if (!string.IsNullOrWhiteSpace(name)) requested.Add(name.Trim());
+        if (names != null)
+            requested.AddRange(names.Where(item => !string.IsNullOrWhiteSpace(item)).Select(item => item.Trim()));
+        if (requested.Count == 0)
+            throw new AiToolException("invalid_inputs",
+                "缺少文档名：参数名是 name（单个）或 names（最多 5 个），不是 path。");
+        if (requested.Count > 5)
+            throw new AiToolException("invalid_inputs", "names 一次最多 5 份；更多请分次读。");
+
+        var docs = requested
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(item => DocSlice(item, offset, limit))
+            .ToList();
+
+        if (docs.Count == 1)
+        {
+            Dictionary<string, object?> single = docs[0];
+            single["version"] = KnowledgePack.VersionText;
+            return single;
+        }
+
         return new Dictionary<string, object?>
         {
-            ["name"] = name,
             ["version"] = KnowledgePack.VersionText,
-            ["content"] = KnowledgePack.Read(name),
+            ["count"] = docs.Count,
+            ["docs"] = docs,
+        };
+    }
+
+    /// <summary>按行切片读一份知识文件：offset 是 0 基行号，limit=0 = 从 offset 读到末尾。</summary>
+    private static Dictionary<string, object?> DocSlice(string name, int offset, int limit)
+    {
+        string key = name.Trim().ToLowerInvariant();
+        string content;
+        try
+        {
+            content = KnowledgePack.Read(key);
+        }
+        catch (ArgumentException ex)
+        {
+            throw new AiToolException("unknown_doc",
+                ex.Message + "；参数名是 name，不是 path。");
+        }
+
+        string[] lines = content.Replace("\r\n", "\n").Split('\n');
+        int total = lines.Length;
+        if (offset < 0) offset = 0;
+        if (offset > 0 && offset >= total)
+            throw new AiToolException("precondition",
+                $"offset={offset} 越界：{key} 只有 {total} 行（可用 0..{Math.Max(0, total - 1)}）。");
+
+        int take = limit <= 0 ? total - offset : Math.Min(limit, total - offset);
+        string slice = string.Join("\n", lines.Skip(offset).Take(take));
+        bool more = offset + take < total;
+        return new Dictionary<string, object?>
+        {
+            ["name"] = key,
+            ["total"] = total,
+            ["offset"] = offset,
+            ["limit"] = limit <= 0 ? null : take,
+            ["hasMore"] = more,
+            ["nextOffset"] = more ? offset + take : null,
+            ["content"] = slice,
         };
     }
 
@@ -254,7 +315,7 @@ internal static partial class AiToolHandlers
     /// </remarks>
     public static Dictionary<string, object?> UnitsList(
         string? query, string? produces = null, string? consumes = null,
-        int limit = 0, int offset = 0, bool brief = true)
+        int limit = 30, int offset = 0, bool brief = true, string? fields = null)
     {
         query = (query ?? "").Trim();
         HashSet<string> wantProduced = ParseTypes(produces);
@@ -288,21 +349,36 @@ internal static partial class AiToolHandlers
         var page = all.Skip(start).Take(take)
             .Select(u =>
             {
+                KnowledgePack.Cards.TryGetValue(u.Spec.Key, out KnowledgePack.UnitCard? card);
                 var row = new Dictionary<string, object?>
                 {
                     ["key"] = u.Spec.Key,
                     ["name"] = u.Spec.Name,
                     ["category"] = u.Spec.Category,
-                    ["kind"] = u.Spec.Kind.ToString(),
-                    ["requiresHuman"] = u.Spec.RequiresHuman,
-                    ["probeable"] = AiProbe.IsProbeable(u.Spec.Key) ? true : null,
-                    ["description"] = u.Spec.Description,
+                    ["summary"] = Trim(card?.Summary ?? u.Spec.Description, 64),
+                    ["required"] = u.Spec.Inputs.Where(input => input.Required).Select(input => input.Key).ToList(),
                     ["in"] = u.In,
                     ["out"] = u.Out,
                 };
+                if (u.Spec.RequiresHuman) row["requiresHuman"] = true;
+                if (AiProbe.IsProbeable(u.Spec.Key)) row["probeable"] = true;
 
-                if (brief) AddCard(row, u.Spec);
-                return row;
+                if (!brief)
+                {
+                    // 旧调用方要的详细索引：仍给 kind / description / 关键参数 / 示例 / 别名。
+                    row["kind"] = u.Spec.Kind.ToString();
+                    row["description"] = u.Spec.Description;
+                    row["hasExample"] = card?.Example != null;
+                    row["keyParams"] = u.Spec.Inputs
+                        .Where(input => input.Required)
+                        .Concat(u.Spec.Inputs.Where(input => !input.Required))
+                        .Take(3)
+                        .Select(input => input.Key)
+                        .ToList();
+                    if (card is { Aliases.Count: > 0 }) row["aliases"] = card.Aliases;
+                }
+
+                return SelectFields(row, fields);
             })
             .ToList();
 
@@ -317,24 +393,16 @@ internal static partial class AiToolHandlers
         };
     }
 
-    /// <summary>
-    /// 卡片字段：一句说明 + 3 个关键参数 + 有无示例 + 别名。体积受控（≤200 字/条），
-    /// 细节仍走 <c>units_get</c>。
-    /// </summary>
-    private static void AddCard(Dictionary<string, object?> row, UnitSpec spec)
+    /// <summary>列表类工具的字段裁剪：`fields=a,b,c` 只留这些键（未知键忽略；空 = 全给）。</summary>
+    internal static Dictionary<string, object?> SelectFields(Dictionary<string, object?> row, string? fields)
     {
-        KnowledgePack.Cards.TryGetValue(spec.Key, out KnowledgePack.UnitCard? card);
-        var keyParams = spec.Inputs
-            .Where(input => input.Required)
-            .Concat(spec.Inputs.Where(input => !input.Required))
-            .Take(3)
-            .Select(input => input.Key)
-            .ToList();
-
-        row["summary"] = Trim(card?.Summary ?? spec.Description, 120);
-        row["keyParams"] = keyParams;
-        row["hasExample"] = card?.Example != null;
-        if (card is { Aliases.Count: > 0 }) row["aliases"] = card.Aliases;
+        if (string.IsNullOrWhiteSpace(fields)) return row;
+        var keep = new HashSet<string>(
+            fields.Split(new[] { ',', ' ', '|', ';' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(name => name.Trim()),
+            StringComparer.OrdinalIgnoreCase);
+        return row.Where(pair => keep.Contains(pair.Key))
+            .ToDictionary(pair => pair.Key, pair => pair.Value);
     }
 
     private static string Trim(string? text, int max)
@@ -361,18 +429,83 @@ internal static partial class AiToolHandlers
             .OrderBy(name => name, StringComparer.Ordinal)
             .ToList();
 
-    public static Dictionary<string, object?> UnitsGet(string key, string? sections = null)
+    /// <summary>取一个单元；默认精简卡，<c>sections=full</c> 给完整旧字段。</summary>
+    public static Dictionary<string, object?> UnitsGet(string key, string? sections = null) =>
+        UnitsCard(key, sections);
+
+    /// <summary>批量取精简卡（最多 20 个，去重后按请求顺序）。</summary>
+    public static Dictionary<string, object?> UnitsGetBatch(string? key, string[]? keys, string? sections = null)
+    {
+        if (keys is not { Length: > 0 })
+        {
+            if (string.IsNullOrWhiteSpace(key))
+                throw new AiToolException("invalid_inputs", "给 key（单个）或 keys[]（≤20 个）。");
+            return UnitsCard(key, sections);
+        }
+
+        if (keys.Length > 20)
+            throw new AiToolException("invalid_inputs", "keys 一次最多 20 个；更多请分次取。");
+
+        var units = new List<Dictionary<string, object?>>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string item in keys)
+        {
+            string trimmed = (item ?? "").Trim();
+            if (trimmed.Length == 0 || !seen.Add(trimmed)) continue;
+            units.Add(UnitsCard(trimmed, sections));
+        }
+
+        return new Dictionary<string, object?>
+        {
+            ["count"] = units.Count,
+            ["units"] = units,
+        };
+    }
+
+    private static Dictionary<string, object?> UnitsCard(string key, string? sections)
+    {
+        (UnitSpec spec, KnowledgePack.UnitCard? card) = ResolveUnit(key);
+        string mode = (sections ?? "").Trim().ToLowerInvariant();
+        if (mode.Length == 0 || mode == "compact")
+            return KnowledgePack.CompactCard(spec);
+
+        var payload = FullCard(spec, card);
+        if (mode == "full") return payload;
+
+        var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "key", "name", "category", "kind", "summary", "required", "oneLine",
+        };
+        foreach (string section in sections!.Split(new[] { ',', ' ', '|' }, StringSplitOptions.RemoveEmptyEntries))
+            keep.Add(section.Trim());
+
+        return payload
+            .Where(pair => keep.Contains(pair.Key))
+            .ToDictionary(pair => pair.Key, pair => pair.Value);
+    }
+
+    private static (UnitSpec Spec, KnowledgePack.UnitCard? Card) ResolveUnit(string key)
     {
         key = (key ?? "").Trim();
         if (!StepRegistry.Default.TryGet(key, out var unit))
         {
             string? alias = KnowledgePack.UnitOfAlias(key);
-            string extra = alias == null ? "" : $"（「{key}」是别名，对应 {alias}）";
-            throw new AiToolException("unknown_unit", $"未知的动作单元：{key}{extra}（先用 ltools_units_list 查）");
+            if (alias != null && StepRegistry.Default.TryGet(alias, out var aliased)) unit = aliased;
+            else
+            {
+                string extra = alias == null ? "" : $"（「{key}」是别名，对应 {alias}）";
+                throw new AiToolException("unknown_unit", $"未知的动作单元：{key}{extra}（先用 ltools_units_list 查）");
+            }
         }
 
         var spec = unit.Spec;
         KnowledgePack.Cards.TryGetValue(spec.Key, out KnowledgePack.UnitCard? card);
+        return (spec, card);
+    }
+
+    /// <summary>`sections=full` 的完整规格：保留旧字段（含 hint / visibleWhen / optionParams / specialValues）。</summary>
+    private static Dictionary<string, object?> FullCard(UnitSpec spec, KnowledgePack.UnitCard? card)
+    {
         var payload = new Dictionary<string, object?>
         {
             ["key"] = spec.Key,
@@ -380,6 +513,8 @@ internal static partial class AiToolHandlers
             ["category"] = spec.Category,
             ["kind"] = spec.Kind.ToString(),
             ["summary"] = card?.Summary ?? spec.Description,
+            ["oneLine"] = KnowledgePack.OneLine(spec),
+            ["required"] = spec.Inputs.Where(input => input.Required).Select(input => input.Key).ToList(),
             ["aliases"] = card is { Aliases.Count: > 0 } ? card.Aliases : null,
             ["body"] = spec.Body.ToString(),
             ["conditions"] = spec.Conditioned,
@@ -419,7 +554,6 @@ internal static partial class AiToolHandlers
                     }).ToList()
                     : null,
                 // 选项参数：驱动键本身给出「选项 → 启用了哪些参数」，其余参数给出「我由哪些选项启用」。
-                // 以前这里一个字段都没有，agent 只能猜「单击要不要写 dx」。
                 ["optionParams"] = input.OptionParams is { Count: > 0 }
                     ? input.OptionParams.ToDictionary(p => p.Key, p => (object?)p.Value.ToList())
                     : null,
@@ -445,20 +579,6 @@ internal static partial class AiToolHandlers
             if (card.Example is not null) payload["example"] = card.Example;
             if (card.Pitfalls.Count > 0) payload["pitfalls"] = card.Pitfalls;
             if (card.KnowledgeRefs.Count > 0) payload["knowledgeRefs"] = card.KnowledgeRefs;
-        }
-
-        if (!string.IsNullOrWhiteSpace(sections))
-        {
-            var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-            {
-                "key", "name", "category", "kind", "summary",
-            };
-            foreach (string section in sections.Split(new[] { ',', ' ', '|' }, StringSplitOptions.RemoveEmptyEntries))
-                keep.Add(section.Trim());
-
-            payload = payload
-                .Where(pair => keep.Contains(pair.Key))
-                .ToDictionary(pair => pair.Key, pair => pair.Value);
         }
 
         return payload;
@@ -543,7 +663,7 @@ internal static partial class AiToolHandlers
     private sealed record ActionRow(string Id, string Name, string Icon, int? StepCount, bool IsMacro,
         string? MacroData);
 
-    public static Dictionary<string, object?> ActionsList(string? query, int limit)
+    public static Dictionary<string, object?> ActionsList(string? query, int limit, string? fields = null)
     {
         query = (query ?? "").Trim();
         limit = Math.Clamp(limit, 1, 500);
@@ -596,7 +716,7 @@ internal static partial class AiToolHandlers
                 };
             }
 
-            return item;
+            return SelectFields(item, fields);
         }).ToList();
 
         return new Dictionary<string, object?>
@@ -701,7 +821,7 @@ internal static partial class AiToolHandlers
         return step.Note is { Length: > 0 } note ? note + " · " + text : text;
     }
 
-    public static Dictionary<string, object?> SubActionsList(string? query, int limit)
+    public static Dictionary<string, object?> SubActionsList(string? query, int limit, string? fields = null)
     {
         query = (query ?? "").Trim();
         limit = Math.Clamp(limit, 1, 200);
@@ -718,7 +838,7 @@ internal static partial class AiToolHandlers
                 row["icon"] = d.Icon;
                 row["description"] = d.Description;
                 row["stepCount"] = d.Steps.Count;
-                return row;
+                return SelectFields(row, fields);
             })
             .ToList();
 

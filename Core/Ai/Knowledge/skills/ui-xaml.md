@@ -60,10 +60,3 @@
 - 实操坑：`xaml` / `data` 是 Raw（不解析 `${变量}`，窗口键用 `data` 映射）；列表要绑
   `SelectedIndex="{Binding 下标}"`；事件里改的值只有声明成子动作 `output` 才会合并回窗口；
   连续输入 / 滚轮只留最新一条，tick 让路给点击与输入。
-## 何时用 / Checklist / 硬规则 / 模板 / Not for（技能卡固定五节）
-
-- **何时用**：本卡顶部的目标与触发场景；只在这些场景读它。
-- **Checklist**：先按本卡正文的编号顺序做完，再开始写草稿。
-- **硬规则**：`rules` 优先；不确定的键以 `units_get` 为准，不发明键 / 选项。
-- **模板**：改动写 `ltools_staging_patch` 的最小 JSON Pointer，不贴整段动作。
-- **Not for**：不属于本卡的任务读相邻技能（`ltools_skill_list`），别把本卡规则套过去。

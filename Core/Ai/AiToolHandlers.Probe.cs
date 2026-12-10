@@ -24,7 +24,8 @@ internal static partial class AiToolHandlers
     // ============ 桌面 ============
 
     /// <summary>列出顶层窗口（z 序），给 <c>window.*</c> / <c>ui.uia</c> / 截图取参数。</summary>
-    public static Dictionary<string, object?> WindowsList(string? query, bool includeHidden, int limit)
+    public static Dictionary<string, object?> WindowsList(string? query, bool includeHidden, int limit,
+        string? fields = null)
     {
         query = (query ?? "").Trim();
         limit = Math.Clamp(limit <= 0 ? 120 : limit, 1, 500);
@@ -75,12 +76,12 @@ internal static partial class AiToolHandlers
         return new Dictionary<string, object?>
         {
             ["count"] = rows.Count,
-            ["windows"] = rows,
+            ["windows"] = rows.Select(row => SelectFields(row, fields)).ToList(),
         };
     }
 
     /// <summary>列出进程，给 <c>app.launch</c> / <c>app.process</c> / 窗口动作取进程名。</summary>
-    public static Dictionary<string, object?> ProcessList(string? query, int limit)
+    public static Dictionary<string, object?> ProcessList(string? query, int limit, string? fields = null)
     {
         string needle = WindowFinder.NormalizeExe(query);
         limit = Math.Clamp(limit <= 0 ? 80 : limit, 1, 300);
@@ -113,13 +114,13 @@ internal static partial class AiToolHandlers
             .OrderBy(row => row.Name, StringComparer.OrdinalIgnoreCase)
             .ThenBy(row => row.Pid)
             .Take(limit)
-            .Select(row => new Dictionary<string, object?>
+            .Select(row => SelectFields(new Dictionary<string, object?>
             {
                 ["name"] = row.Name,
                 ["pid"] = row.Pid,
                 ["path"] = row.Path.Length > 0 ? row.Path : null,
                 ["title"] = row.Title.Length > 0 ? row.Title : null,
-            })
+            }, fields))
             .ToList();
 
         return new Dictionary<string, object?>

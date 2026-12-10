@@ -31,6 +31,7 @@ internal static class McpSuite
         cases.Add(new("mcp", "uia_tree：exe 没命中直接 not_found", UiaExeMissIsNotFound));
         cases.Add(new("mcp", "截图：窗口句柄为 0 报 invalid_window", ScreenshotWindowInvalid));
         cases.Add(new("mcp", "只读执行：file.list 的 limit=0 不变成 1", ProbeListLimitZero));
+        cases.Add(new("mcp", "staging_run(wait)：终态与超时摘要", WaitSummary));
     }
 
     private static void AllowListIsSafe()
@@ -182,12 +183,13 @@ internal static class McpSuite
     private static void UnitsGetProbeable()
     {
         Check.Equal(true, AiToolHandlers.UnitsGet("data.calc")["probeable"], "data.calc 可以只读执行");
-        Check.Equal(false, AiToolHandlers.UnitsGet("app.runCommand")["probeable"], "app.runCommand 不可以");
+        Check.False(AiToolHandlers.UnitsGet("app.runCommand").ContainsKey("probeable"),
+            "app.runCommand 不可以（不输出 probeable）");
     }
 
     private static void UnitsGetSpecialValues()
     {
-        var inputs = (List<Dictionary<string, object?>>)AiToolHandlers.UnitsGet("browser.open")["inputs"]!;
+        var inputs = (List<Dictionary<string, object?>>)AiToolHandlers.UnitsGet("browser.open", "full")["inputs"]!;
         var timeout = inputs.First(input => (string?)input["key"] == "timeoutMs");
         var specials = (List<Dictionary<string, object?>>)timeout["specialValues"]!;
         Check.True(specials.Any(v => (string?)v["value"] == "0" && (string?)v["label"] == "用默认值"),
@@ -266,6 +268,32 @@ internal static class McpSuite
         {
             try { Directory.Delete(dir, recursive: true); } catch { /* 清理失败不影响断言 */ }
         }
+    }
+
+    /// <summary>wait=true 的摘要：已结束时 finished/state/elapsedMs；未结束时 timedOut 且不取消运行。</summary>
+    private static void WaitSummary()
+    {
+        var done = new AiRun
+        {
+            Id = "run_wait_done",
+            DraftId = "d",
+            Name = "n",
+            Finished = true,
+            State = "ok",
+            ElapsedMs = 12,
+        };
+        var donePayload = new Dictionary<string, object?>();
+        AiToolHandlers.AttachWait(donePayload, done, 1000);
+        Check.Equal(true, donePayload["finished"], "已结束应 finished=true");
+        Check.Equal(false, donePayload["timedOut"], "已结束不应 timedOut");
+        Check.Equal("ok", donePayload["state"], "state 应是终态");
+        Check.Equal(12d, donePayload["elapsedMs"], "elapsedMs 用运行耗时");
+
+        var live = new AiRun { Id = "run_wait_live", DraftId = "d", Name = "n" };
+        var livePayload = new Dictionary<string, object?>();
+        AiToolHandlers.AttachWait(livePayload, live, 1);
+        Check.Equal(true, livePayload["timedOut"], "没结束时超时应 timedOut=true");
+        Check.Equal("running", livePayload["state"], "超时只回当前状态，不取消运行");
     }
 
     private static Dictionary<string, Value> Args(params (string Key, Value Value)[] pairs)

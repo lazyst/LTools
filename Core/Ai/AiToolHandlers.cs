@@ -17,7 +17,8 @@ internal static partial class AiToolHandlers
 {
     private static readonly JsonSerializerOptions JsonOpt = new()
     {
-        WriteIndented = true,
+        // MCP 回执只给模型读：紧凑 JSON 比缩进省 30–40% 字符，同一个内容不需要给人看。
+        WriteIndented = false,
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         PropertyNameCaseInsensitive = true,
         Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,

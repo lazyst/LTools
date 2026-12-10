@@ -11,6 +11,7 @@
 | 网页自动化 | `skills/browser` | `fields/browser-locators` | `browser.*` |
 | 写用户界面 | `skills/ui-xaml` | `fields/ui-xaml` | `ui.xaml` |
 | 写脚本（默认 C#，零依赖） | `skills/scripts` | `fields/script-api` → `format` §6 | `script.csharp` / `assembly` |
+| 文本 / 表格 / 文件 / JSON / 多分支（整段逻辑） | `skills/script-action` | `fields/script-api` | `script.action` |
 | 整个动作写成一段 C#（Main 参数 / 返回值 / 动作菜单） | `skills/script-action` | `fields/script-api` | `script.action` |
 | 速记 / 局域网共享 / 面板 / 暂存区 / 备份 | — | `index` 能力地图 | `ltools.*` |
 | 图片 / 二维码 / 截图处理 | — | 单元卡片 | `image.*` / `screen.*` |
@@ -44,22 +45,23 @@
 | 查进程 / 关窗口 / 发窗口消息 | `app.process` / `app.processList` / `window.message` | 模拟点任务管理器 |
 | 读文件当参数 | 草稿 `files/` + `__files` | 绝对路径写死 |
 
-## 动作单元不直接做（要就写脚本 / 调外部程序）
+## 动作单元不直接做（整段逻辑优先 script.action）
 
 PDF 生成与解析、Excel / Word 读写、SMTP 发信、WebSocket 服务、音频采集、输入法 / IME 控制、屏幕亮度、
-虚拟桌面切换、网页内嵌窗口、系统级录屏（录屏是内置功能，不是动作单元）。这些首选 `script.csharp`（零依赖），
-要库才换 Python，外部程序用 `app.runCommand`；别硬用鼠标坐标模拟。
+虚拟桌面切换、网页内嵌窗口、系统级录屏（录屏是内置功能，不是动作单元）。这些整段逻辑优先 `script.action`
+（一段 C#，1 张卡开工），要库才换 Python，外部程序用 `app.runCommand`；别硬用鼠标坐标模拟。
 
 ## 五步循环
 
-1. `units_list` / `units_get` 确认键与参数（不要发明键）。
+1. `guide(task)` 直接带路线卡；缺参数再 `units_get`（不要发明键）。
 2. `staging_create` 建草稿（改已有动作传 `copyFromActionId`）。
-3. `staging_patch` 增量写（或 `staging_write` 整份写）；写前 `staging_open` 拿 revision。
-4. `staging_check`：`runnable` 为真才能跑；`checksUnavailable` 说明哪些检查没做。
-5. `staging_run`（需要 AllowRealRun）→ `run_output` 看轨迹；最后 `staging_save`。
+3. `staging_patch` 增量写（或 `staging_write` 整份写）；`create / write / patch / check` 都回 revision。
+4. `staging_check`：`runnable` 为真才能交付；回执带 `usedSpecs`；`checksUnavailable` 说明哪些检查没做。
+5. 需要时 `staging_run(wait:true)` 一次拿终态与轨迹摘要；最后 `staging_save`。
 
 ## 知识文件
 
 `rules`（硬规则）· `format`（JSON 形状）· `examples`（完整例子）· `browser` / `ui`（领域）·
-`skills/<名>`（操作手册）· `fields/<名>`（复杂字段）· 单元卡片走 `units_list` / `units_get`。
+`skills/<名>`（操作手册）· `fields/<名>`（复杂字段）· 单张单元小卡 `units/<分类>/<key>.md`
+（也可 `docs_get("units/<key>")`）· 零散事实用 `knowledge_grep(query)`。
 `docs_get("units")` 是全量索引，最后手段。
