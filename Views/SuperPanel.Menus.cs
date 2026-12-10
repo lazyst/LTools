@@ -273,6 +273,7 @@ public partial class SuperPanelWindow
         var menu = new ContextMenu();
         AddSimpleMenu(menu, group);
         AddMenuItem(menu, "新建组合动作", () => NewActionFor(group));
+        AddMenuItem(menu, "新建脚本动作", () => NewScriptFor(group));
         AddMenuItem(menu, "从动作池选择", () => PickExistingFor(group));
         AddMenuItem(menu, "导入动作", () => ImportActionFor(group));
         AddMenuItem(menu, "● 录制键鼠回放", RecordMacro);
@@ -363,6 +364,7 @@ public partial class SuperPanelWindow
         var menu = NewTrackedMenu();
         AddSimpleMenu(menu, group);
         AddMenuItem(menu, "新建组合动作", () => NewActionFor(group));
+        AddMenuItem(menu, "新建脚本动作", () => NewScriptFor(group));
         AddMenuItem(menu, "从动作池选择", () => PickExistingFor(group));
         AddMenuItem(menu, "导入动作", () => ImportActionFor(group));
         AddMenuItem(menu, "● 录制键鼠回放", RecordMacro);
@@ -404,6 +406,7 @@ public partial class SuperPanelWindow
         {
             AddSimpleMenu(menu, target);
             AddMenuItem(menu, "新建组合动作", () => NewActionFor(target));
+            AddMenuItem(menu, "新建脚本动作", () => NewScriptFor(target));
             AddMenuItem(menu, "从动作池选择", () => PickExistingFor(target));
             AddMenuItem(menu, "导入动作", () => ImportActionFor(target));
             PanelPasteMenu.Append(menu, target, PasteIntoGroup);
@@ -789,6 +792,12 @@ public partial class SuperPanelWindow
         // 打开前把面板收起来（钉住也收，下次唤起仍带着钉住状态），避免它挡在编辑器前面。
         Features.SuperPanel.Close();
         PanelActionOps.AddNew(null, group);
+    }
+
+    private void NewScriptFor(PanelGroupDto group)
+    {
+        Features.SuperPanel.Close();
+        PanelActionOps.AddNewScript(null, group);
     }
 
     private void PickExistingFor(PanelGroupDto group)

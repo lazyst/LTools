@@ -12,9 +12,10 @@ namespace AiGolden;
 internal static class Program
 {
     private sealed record GoldenTask(string Name, string Keyword, string Query, string Program,
-        string[] ExpectedUnits);
+        string[] ExpectedUnits, bool Script = false);
 
     private static int _calls;
+    private static readonly List<string> _created = new();
     private static McpClient _client = null!;
 
     private static async Task<int> Main()
@@ -46,19 +47,52 @@ internal static class Program
             await using (_client = await McpClient.CreateAsync(transport))
             {
                 var tools = await _client.ListToolsAsync();
-                Console.WriteLine($"已连接：{tools.Count} 个工具（allowRealRun={allowRealRun}）");
+                string toolJson = JsonSerializer.Serialize(tools.Select(tool => new
+                {
+                    name = tool.Name,
+                    description = tool.Description,
+                    schema = tool.JsonSchema.ToString(),
+                }));
+                int toolTokens = toolJson.Length / 4;
+                bool toolsOk = tools.Count <= 12 && toolTokens <= 5000;
+                Console.WriteLine($"已连接：{tools.Count} 个工具，tools/list ≈{toolTokens} token（上限 12 / 5000）（allowRealRun={allowRealRun}）");
 
                 var rows = new List<string>();
+                bool allRunnable = true;
                 foreach (GoldenTask task in Tasks())
                 {
                     _calls = 0;
-                    (bool runnable, int blocking, string detail) = await RunTask(task);
+                    (bool runnable, int blocking, string detail) = task.Script
+                        ? await RunScriptTask(task)
+                        : await RunTask(task);
+                    allRunnable &= runnable;
                     rows.Add($"| {rows.Count + 1} | {task.Name} | {_calls} | {(runnable ? "✅" : "❌")} | {blocking} | {detail} |");
                     Console.WriteLine($"[{(runnable ? "PASS" : "FAIL")}] {task.Name} · {_calls} 次工具 · blocking={blocking} {detail}");
                 }
 
                 (bool runOk, string runDetail) = await RunSmoke(allowRealRun);
                 Console.WriteLine($"[{(runOk ? "PASS" : "INFO")}] 真跑 / 轨迹视图 · {runDetail}");
+
+                // 收尾：把这一轮建过的草稿再删一遍（每个用例的 finally 已删过，这里兜底并报实数）。
+                foreach (string id in _created.Distinct(StringComparer.Ordinal))
+                {
+                    try { await Call("ltools_staging_delete", new() { ["draftId"] = id }); }
+                    catch { /* 已经删掉的会报找不到，忽略 */ }
+                }
+
+                int leaked = 0;
+                try
+                {
+                    JsonElement list = await Call("ltools_staging_list", new());
+                    var alive = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (JsonElement draft in list.GetProperty("drafts").EnumerateArray())
+                        alive.Add(draft.GetProperty("id").GetString() ?? "");
+                    leaked = _created.Distinct(StringComparer.Ordinal).Count(alive.Contains);
+                }
+                catch { /* 列表失败不影响结果 */ }
+
+                int made = _created.Distinct(StringComparer.Ordinal).Count();
+                Console.WriteLine($"清理：{made - leaked}/{made} 个测试草稿已删除" + (leaked > 0 ? $"，仍剩 {leaked} 个" : ""));
 
                 string output = Path.Combine(AppContext.BaseDirectory, "golden-results.md");
                 var markdown = new StringBuilder();
@@ -75,7 +109,8 @@ internal static class Program
                 File.WriteAllText(output, markdown.ToString(), new UTF8Encoding(false));
                 Console.WriteLine("结果：" + output);
 
-                return rows.All(row => row.Contains("| ✅ |")) && runOk ? 0 : 1;
+                Console.WriteLine($"汇总：tasks={allRunnable} run={runOk} tools={toolsOk}（{tools.Count} 个 / {toolTokens} token）");
+                return allRunnable && runOk && toolsOk ? 0 : 1;
             }
         }
         catch (Exception ex)
@@ -99,6 +134,7 @@ internal static class Program
             ["description"] = "golden task",
         });
         string id = created.GetProperty("draftId").GetString()!;
+        _created.Add(id);
         string revision = created.GetProperty("revision").GetString()!;
 
         try
@@ -116,6 +152,62 @@ internal static class Program
             int blocking = check.GetProperty("blocking").GetInt32();
             string detail = runnable ? "首次通过" : FirstIssues(check);
             return (runnable, blocking, detail);
+        }
+        finally
+        {
+            try { await Call("ltools_staging_delete", new() { ["draftId"] = id }); }
+            catch { /* 清理失败不影响结果 */ }
+        }
+    }
+
+    /// <summary>
+    /// 第 13 条：脚本动作只走 create(shape=script) → write(source) → check。
+    /// 目标 ≤6 次工具调用、0 blocking，check 回 shape=script 与 contracts[]。
+    /// </summary>
+    private static async Task<(bool Runnable, int Blocking, string Detail)> RunScriptTask(GoldenTask task)
+    {
+        await Call("ltools_guide", new() { ["task"] = task.Keyword, ["depth"] = "brief" });
+
+        JsonElement created = await Call("ltools_staging_create", new()
+        {
+            ["title"] = "Golden · " + task.Name,
+            ["description"] = "golden script task",
+            ["shape"] = "script",
+        });
+        string id = created.GetProperty("draftId").GetString()!;
+        _created.Add(id);
+        string shape = created.GetProperty("shape").GetString()!;
+
+        try
+        {
+            const string source = """
+                string Main()
+                {
+                    var text = lt.Selection.GetText();
+                    if (string.IsNullOrWhiteSpace(text)) return "";
+                    var file = System.IO.Path.Combine(lt.Files.ActionDataDir(), "golden.md");
+                    lt.Files.AppendLines(file, new[] { lt.Text.MarkdownRow(DateTime.Now.ToString("yyyy-MM-dd HH:mm"), text) });
+                    return text;
+                }
+                """;
+
+            await Call("ltools_staging_write", new()
+            {
+                ["draftId"] = id,
+                ["source"] = source,
+            });
+
+            JsonElement check = await Call("ltools_staging_check", new() { ["draftId"] = id, ["checkScripts"] = true });
+            bool runnable = check.GetProperty("ok").GetBoolean() && check.GetProperty("runnable").GetBoolean();
+            int blocking = check.GetProperty("blocking").GetInt32();
+            bool contract = check.TryGetProperty("contracts", out JsonElement contracts) &&
+                            contracts.ValueKind == JsonValueKind.Array &&
+                            contracts.EnumerateArray().Any(item => item.GetString() == "api/selection");
+
+            string detail = runnable && shape == "script" && contract
+                ? "create(shape) → write(source) → check"
+                : FirstIssues(check);
+            return (runnable && shape == "script" && contract, blocking, detail);
         }
         finally
         {
@@ -152,6 +244,7 @@ internal static class Program
             ["copyFromActionId"] = actionId,
         });
         string id = created.GetProperty("draftId").GetString()!;
+        _created.Add(id);
         string revision = created.GetProperty("revision").GetString()!;
 
         try
@@ -204,6 +297,7 @@ internal static class Program
             ["description"] = "run / run_output 视图",
         });
         string id = created.GetProperty("draftId").GetString()!;
+        _created.Add(id);
         string revision = created.GetProperty("revision").GetString()!;
 
         try
@@ -380,5 +474,8 @@ internal static class Program
 
         // 第 12 条：复制一个正式动作 → 只改 description → check / diff（不碰正式库）。
         yield return new("复制正式动作并最小改动", "改动作", "staging_patch", "", new[] { "staging_patch", "actions_get" });
+
+        // 第 13 条：脚本动作 create(shape=script) → write(source) → check（≤6 次调用、0 blocking）。
+        yield return new("脚本动作写选区记录", "文本 / 表格 / 数据", "script.action", "", new[] { "script.action" }, Script: true);
     }
 }

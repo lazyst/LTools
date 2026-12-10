@@ -166,7 +166,11 @@ internal static class KnowledgePack
             ["examples.md"] = ExamplesText,
             ["browser.md"] = BrowserText,
             ["ui.md"] = UiText,
+            ["api.md"] = BuildApiIndex(),
         };
+
+        foreach (string domain in LTools.Features.Script.LtApiSurface.Domains)
+            files["api/" + domain.ToLowerInvariant() + ".md"] = BuildApiDomain(domain);
 
         foreach (var item in KnowledgeFiles())
             files[item.Relative] = item.Content;
@@ -375,6 +379,19 @@ internal static class KnowledgePack
                     $"未知的文档：{doc}（可用 {string.Join(" / ", DocCatalog.Select(item => item.Name))}）");
             path = Path.Combine(Dir, "docs", doc + ".md");
         }
+        else if (key == "api")
+        {
+            path = Path.Combine(Dir, "api.md");
+        }
+        else if (key.StartsWith("api/", StringComparison.Ordinal))
+        {
+            string domain = key["api/".Length..].TrimEnd('/');
+            if (!LTools.Features.Script.LtApiSurface.Domains
+                    .Contains(domain, StringComparer.OrdinalIgnoreCase))
+                throw new ArgumentException(
+                    $"未知的 lt 域：{domain}（可用 {string.Join(" / ", LTools.Features.Script.LtApiSurface.Domains)}）");
+            path = Path.Combine(Dir, "api", domain.ToLowerInvariant() + ".md");
+        }
         else if (key.StartsWith("units/", StringComparison.Ordinal) && key != "units/cards")
         {
             string rest = key["units/".Length..].TrimEnd('/');
@@ -414,7 +431,7 @@ internal static class KnowledgePack
                 "action-units" => Path.Combine(Dir, "docs", "action-units.md"),
                 "units/cards" or "cards" => Path.Combine(UnitsCardsDir, "cards.json"),
                 _ => throw new ArgumentException(
-                    $"未知的知识文件：{name}（可用 index / rules / format / units / examples / browser / ui / script / script-actions / action-units / skills/名 / fields/名）"),
+                    $"未知的知识文件：{name}（可用 index / rules / format / units / examples / browser / ui / api / api/域 / script / script-actions / action-units / skills/名 / fields/名）"),
             };
         }
 
@@ -443,6 +460,48 @@ internal static class KnowledgePack
             sb.Append(pair.Key).Append('\n').Append(pair.Value).Append('\n');
         byte[] hash = System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString()));
         return $"{assembly}|{StepRegistry.Default.Units.Count}|{Convert.ToHexString(hash)[..16].ToLowerInvariant()}";
+    }
+
+    /// <summary>`api` 索引页：10 个域、成员数、每域该读哪页；≤3,000 字符。</summary>
+    private static string BuildApiIndex()
+    {
+        var md = new StringBuilder();
+        md.AppendLine("# lt API 索引");
+        md.AppendLine();
+        md.AppendLine("脚本动作里写 `lt.<域>.<成员>(...)`；每个成员落到一个已注册动作单元，走 `ctx.RunUnit` 同一条管线。");
+        md.AppendLine("步骤里仍用单元键，两者是同一个键。写错域 / 成员 / 参数会在检查（check）时带行列报 error。");
+        md.AppendLine();
+        md.AppendLine("| 域 | 成员 | 该读 |");
+        md.AppendLine("| --- | ---: | --- |");
+        foreach (string domain in LTools.Features.Script.LtApiSurface.Domains)
+        {
+            var members = LTools.Features.Script.LtApiSurface.Of(domain);
+            md.AppendLine($"| {domain} | {members.Count} | `docs_get(\"api/{domain.ToLowerInvariant()}\")` |");
+        }
+
+        md.AppendLine();
+        md.AppendLine("常用：`lt.Selection.GetText()` / `lt.Files.ActionDataDir()` / `lt.Text.MarkdownCell` / `lt.Ui.Notify` / `lt.Actions.Call`。");
+        md.AppendLine("`lt.State.*` 与 `ctx.StateGet / StateSet` 是同一张表；`lt.Actions.CallSub` 动作内优先、公共库按 Id / 标题兜底。");
+        return md.ToString();
+    }
+
+    /// <summary>单域页：一行一个成员（签名 / 返回 / 单元键 / 一句话）；≤2,500 字符。</summary>
+    private static string BuildApiDomain(string domain)
+    {
+        var members = LTools.Features.Script.LtApiSurface.Of(domain);
+        var md = new StringBuilder();
+        md.AppendLine($"# lt.{domain}");
+        md.AppendLine();
+        md.AppendLine("`lt` 是动作单元的按域门面，不新增执行路径；参数为 null 时用单元默认值。");
+        md.AppendLine();
+        foreach (LTools.Features.Script.LtMemberSpec member in members)
+        {
+            string unit = member.Unit == null ? "纯函数" : "单元 `" + member.Unit + "`";
+            md.AppendLine($"- `{member.Signature}` → {member.Returns} · {unit}");
+            if (member.Summary.Length > 0) md.AppendLine("  " + member.Summary);
+        }
+
+        return md.ToString();
     }
 
     private static string BuildUnitsMarkdown()
@@ -1590,8 +1649,11 @@ agent 自己不要去调 `browser.pick`，用 `ltools_browser_inspect` 探，或
             return FieldCatalog.Any(item => string.Equals(item.Name, key["fields/".Length..], StringComparison.OrdinalIgnoreCase));
         if (key.StartsWith("docs/", StringComparison.Ordinal))
             return DocCatalog.Any(item => string.Equals(item.Name, key["docs/".Length..], StringComparison.OrdinalIgnoreCase));
+        if (key.StartsWith("api/", StringComparison.Ordinal))
+            return LTools.Features.Script.LtApiSurface.Domains
+                .Contains(key["api/".Length..], StringComparer.OrdinalIgnoreCase);
         return key is "index" or "rules" or "format" or "units" or "examples" or "browser" or "ui"
-            or "script" or "script-actions" or "action-units" or "units/cards";
+            or "api" or "script" or "script-actions" or "action-units" or "units/cards";
     }
 
     /// <summary>卡片里给这个单元写的别名（大小写不敏感）。</summary>

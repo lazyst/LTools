@@ -20,13 +20,14 @@ namespace LTools.Views;
 public partial class ActionEditorWindow
 {
     private const string ScriptDefaultHint =
-        "源码是唯一真相：Main 的参数就是动作参数，return 的值就是结果；[ActionMenu] 方法挂到磁贴 / 悬浮的右键菜单。";
+        "源码在脚本窗口里编辑（打开脚本动作时就是它）；这里是只读预览，两个视图不会各改一份。";
 
     private const string ScriptFileHint =
         "源码在「源码文件」里：这里只读（文件优先）。改代码请打开那个文件。";
 
     private bool _scriptView = true;
     private ActionProgram? _scriptLoaded;
+    private bool _scriptFromFile;
 
     /// <summary>中栏这块程序是不是「只有一个脚本步骤」——源码视图只对这种情况出现。</summary>
     private static bool IsScriptOnly(ActionProgram? program) =>
@@ -56,19 +57,15 @@ public partial class ActionEditorWindow
         ApplyScriptView(_scriptView);
         if (!_scriptView) return;
 
-        Step step = _program!.Steps[0];
-        bool fromFile = step.In.TryGetValue("sourceFile", out StepArg? file) && !file.IsEmpty;
-        string source = ProgramWalker.LiteralText(step, "source") ?? "";
-        if (fromFile)
-        {
-            string? path = ProgramWalker.LiteralText(step, "sourceFile")?.Trim();
-            if (!string.IsNullOrEmpty(path) && !path.Contains("${", StringComparison.Ordinal))
-                source = UnitFile.TryRead(path, ResourceRoot) ?? source;
-        }
+        bool fromFile = ScriptActionDocument.IsFromFile(_program);
+        string source = ScriptActionDocument.SourceOf(_program, ResourceRoot);
 
         if (!string.Equals(ScriptEditor.Text ?? "", source, StringComparison.Ordinal))
             ScriptEditor.Text = source;
-        ScriptEditor.IsReadOnly = fromFile;
+        // 只读预览：脚本动作的唯一作者面是 ScriptActionWindow（ActionEditor.Open 直接开它）。
+        // 这里再可编辑就会和窗口各改一份 source，后保存的覆盖前者。
+        _scriptFromFile = fromFile;
+        ScriptEditor.IsReadOnly = true;
         ScriptHint.Text = fromFile ? ScriptFileHint : ScriptDefaultHint;
         UpdateScriptInfo(ScriptSignature.Parse(source));
     }
@@ -89,14 +86,9 @@ public partial class ActionEditorWindow
         if (!IsScriptOnly(_program) || !_scriptView) return;
         // 还没给这份程序装过源码视图：别拿空编辑器覆盖磁盘上的 source。
         if (!ReferenceEquals(_scriptLoaded, _program)) return;
+        if (ScriptEditor.IsReadOnly) return;
 
-        Step step = _program!.Steps[0];
-        bool fromFile = step.In.TryGetValue("sourceFile", out StepArg? file) && !file.IsEmpty;
-        if (fromFile || ScriptEditor.IsReadOnly) return;
-
-        string text = ScriptEditor.Text ?? "";
-        if (!string.Equals(ProgramWalker.LiteralText(step, "source") ?? "", text, StringComparison.Ordinal))
-            step.In["source"] = StepArg.FromText(text);
+        ScriptActionDocument.WriteSource(_program, ScriptEditor.Text);
     }
 
     /// <summary>保存时调用：源码写回 + 按签名重建输入变量（代码是唯一真相）。</summary>
@@ -105,19 +97,7 @@ public partial class ActionEditorWindow
         if (!IsScriptOnly(_program)) return;
 
         PushScriptSource();
-
-        Step step = _program!.Steps[0];
-        bool fromFile = step.In.TryGetValue("sourceFile", out StepArg? file) && !file.IsEmpty;
-        string source = ProgramWalker.LiteralText(step, "source") ?? "";
-        if (fromFile)
-        {
-            string? path = ProgramWalker.LiteralText(step, "sourceFile")?.Trim();
-            if (!string.IsNullOrEmpty(path) && !path.Contains("${", StringComparison.Ordinal))
-                source = UnitFile.TryRead(path, ResourceRoot) ?? source;
-        }
-
-        ScriptSignature signature = ScriptSignature.Parse(source);
-        if (signature.Ok) ScriptParamsSync.Apply(_program, signature);
+        ScriptActionDocument.Commit(_program, ScriptEditor.Text, ResourceRoot);
     }
 
     private void UpdateScriptInfo(ScriptSignature signature)
@@ -144,7 +124,7 @@ public partial class ActionEditorWindow
             : Visibility.Collapsed;
 
         ScriptHint.Text = signature.Ok
-            ? (ScriptEditor.IsReadOnly ? ScriptFileHint : ScriptDefaultHint)
+            ? (_scriptFromFile ? ScriptFileHint : ScriptDefaultHint)
             : "源码有问题：" + string.Join("；", signature.Errors.Take(3));
     }
 
@@ -194,7 +174,7 @@ public partial class ActionEditorWindow
         if (!IsScriptOnly(_program)) return;
         PushScriptSource();
 
-        string source = ScriptEditor.Text ?? "";
+        string source = ScriptActionDocument.SourceOf(_program, ResourceRoot);
         ScriptSignature signature = ScriptSignature.Parse(source);
         if (!signature.Ok)
         {

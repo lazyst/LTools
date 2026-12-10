@@ -796,6 +796,7 @@ public partial class PanelManageView : UserControl
         }
         AddSimpleMenu(menu, group);
         Add("新建组合动作", () => PanelActionOps.AddNew(owner, group, _ => RefreshAll()));
+        Add("新建脚本动作", () => PanelActionOps.AddNewScript(owner, group, _ => RefreshAll()));
         Add("从动作池选择", () => PanelActionOps.AddExisting(owner, group));
         menu.PlacementTarget = btn;
         menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;

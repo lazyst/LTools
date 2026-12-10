@@ -1,4 +1,5 @@
 using LTools.Core.Actions;
+using LTools.Core.Scripting;
 using LTools.Features.Script;
 
 namespace LTools.Features.Units.Script;
@@ -148,6 +149,10 @@ public sealed class CSharpScriptUnit : IStepUnit, IValidatingUnit
 
         if (string.IsNullOrEmpty(code)) return;
 
+        // lt.* 的成员 / 参数在脚本里写错时，编译前就报 error（与 script.action / MCP 共用 LtUsage）。
+        foreach (LtIssue issue in LtUsage.Check(code))
+            ctx.Error("code", $"第 {issue.Line} 行第 {issue.Column} 列：{issue.Message}");
+
         string? permission = ProgramWalker.LiteralText(ctx.Step, "permission")?.Trim().ToLowerInvariant();
         string? thread = ProgramWalker.LiteralText(ctx.Step, "thread")?.Trim().ToLowerInvariant();
         bool permissionSet = ctx.Step.In.TryGetValue("permission", out StepArg? permissionArg)
@@ -223,6 +228,9 @@ public sealed class CSharpScriptUnit : IStepUnit, IValidatingUnit
         string mode = permission == "normal" ? (thread == "ui" ? "ui" : "normal") : "inherit";
         ctx.SetOutput("mode", Value.FromText(mode));
 
+        bool capture = ctx.State.Options.CaptureVariables;
+        Action<VariableChange>? onVariableSet = capture ? ctx.State.Options.OnVariableChanged : null;
+
         CSharpRunResult result;
         if (permission == "normal")
         {
@@ -239,8 +247,12 @@ public sealed class CSharpScriptUnit : IStepUnit, IValidatingUnit
         {
             result = CSharpRunner.Run(
                 code, ctx.Scope, timeoutMs, ctx.Token, references, ctx.ResourceRoot,
-                context: ctx, apartment: ScriptApartment.background);
+                context: ctx, apartment: ScriptApartment.background, onVariableSet: onVariableSet);
         }
+
+        // 普通权限宿主在结束时才回传变量：变化记录由结果补发（继承模式已经在 OnSet 里回调过）。
+        if (permission == "normal" && capture && onVariableSet != null)
+            foreach (VariableChange change in result.VariableChanges) onVariableSet(change);
 
         // 失败时也写输出，方便看脚本跑到哪一步（与 script.ahk 同口径）。
         ctx.SetOutput("stdout", Value.FromText(string.Join("\n", result.Printed)));

@@ -52,9 +52,10 @@ internal static class RunUnits
             if (id.Length == 0)
                 throw ActionErrors.Precondition("「启动动作」没有选动作");
 
-            ActionDto? target = ActionRegistry.FindById(id);
+            // 标题或 Id 都认：标题只在没有同 Id 时兜底，同名多个动作直接报错。
+            ActionDto? target = ActionTitles.Resolve(id);
             if (target?.Program == null)
-                throw ActionErrors.NotFound($"找不到动作「{id}」");
+                throw ActionErrors.NotFound($"找不到动作「{id}」（Id 或唯一标题）");
 
             if (target.Program.Resident)
                 throw ActionErrors.Precondition($"「{target.Name}」是常驻动作，不能用「启动动作」拉起");

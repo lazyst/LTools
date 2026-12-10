@@ -219,7 +219,7 @@ internal sealed class ScriptHostClient : IDisposable
                 : TimedOut(timeoutMs);
         }
 
-        ApplyVariables(scope, initial, message.finalVars);
+        IReadOnlyList<VariableChange> changes = ApplyVariables(scope, initial, message.finalVars);
         return new CSharpRunResult
         {
             Value = message.value ?? Value.Empty,
@@ -229,6 +229,7 @@ internal sealed class ScriptHostClient : IDisposable
             Apartment = message.apartment ?? "",
             TimedOut = message.timedOut == true,
             Cancelled = message.cancelled == true,
+            VariableChanges = changes,
         };
     }
 
@@ -281,18 +282,21 @@ internal sealed class ScriptHostClient : IDisposable
         return Path.Combine(AppPaths.AppDirectory, "LTools.ScriptHost.exe");
     }
 
-    private static void ApplyVariables(
+    private static IReadOnlyList<VariableChange> ApplyVariables(
         VariableScope scope, IReadOnlyDictionary<string, Value> initial,
         IReadOnlyDictionary<string, Value>? final)
     {
-        if (final == null) return;
+        if (final == null) return Array.Empty<VariableChange>();
+        var changes = new List<VariableChange>();
         foreach (KeyValuePair<string, Value> pair in final)
         {
-            if (initial.TryGetValue(pair.Key, out Value? before)
-                && ScriptValues.ValueEquals(before, pair.Value))
-                continue;
+            initial.TryGetValue(pair.Key, out Value? before);
+            if (before != null && ScriptValues.ValueEquals(before, pair.Value)) continue;
+            changes.Add(new VariableChange(pair.Key, before ?? Value.Empty, pair.Value));
             scope.Set(pair.Key, pair.Value);
         }
+
+        return changes;
     }
 
     private string ProcessDetail()

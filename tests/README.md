@@ -191,13 +191,16 @@ dotnet run -- --uihost                    # 再加一段：拉起 UiHost.exe，�
 
 ```powershell
 cd tests\RunConcurrencySmoke
-dotnet run                                # 93 条，约 20 秒
+dotnet run                                # 103 条，约 20 秒
 ```
 
 真起 `RunCoordinator` + 每条运行一条专用线程，跑假动作（`flow.delay`），**不注入键鼠、不弹窗口**：
 独占档拒绝第二个、并发档两个不同动作重叠、同一动作两份（`#2` 标签）、队列先进先出 + 同名不重复入队、
 按 `runId` 停一个（另一个照跑）、全停并清空队列、试运行忙碌直接拒、默认为「并发运行」+ 上限 32、
 托盘提示随后台运行数变化、运行历史按 `runId` 分开记（同名副本可区分）。
+脚本 ↔ 组合互调段：脚本 `lt.Actions.Call` 调组合并取回输出；组合 `run.start / run.wait` 调脚本并取回
+输出变量；`lt.Actions.CallSub` 按唯一标题调动作内子动作；两者互相调用时按调用链拒绝（不无限递归）。
+`sub.run` 也支持唯一标题寻址。
 并行分支段：两支各睡 1s 真的同时跑、`out` 合并回父变量、一支失败停掉其余、超时写 `state=timeout`、
 非并发档整组拒绝、分支里的控制信号被拦。
 值守段：常驻结束后按退避自动重启、重启来源是 `supervisor`、托盘提示「值守中」、用户停止后不再拉起。
@@ -233,7 +236,13 @@ dotnet run                                # 4 条断言 + PNG，约 1 秒
 ```powershell
 cd tests\ScriptSmoke
 dotnet run                                # 8 条（管理员）/ 4 条（非管理员），约 20–40 秒
+dotnet run --no-build window              # 脚本动作窗口：打开 / 检查 / 运行出结果 / 保存
 ```
+
+`window` 段在 STA 线程里真开 `ScriptActionWindow`，再走高亮链路
+`PanelActionOps.AddNewScript`（面板右键「新建脚本动作」的同一个入口）→ 写源码 → 检查 0 诊断 →
+运行 `lt.Actions.RunStep` 拿到返回值 → 保存 → 断言动作进动作库、磁贴进分组。配置根用
+`%TEMP%` 下的临时目录，不碰用户数据。
 
 先构建产品（`dotnet build -p:NoWin32Manifest=true`），冒烟会把 `LTools.ScriptHost.exe` 拷到自己的输出目录。
 需要管理员：普通权限用例要真的用 Explorer 令牌启动宿主；非管理员只跑 `script.dotnet` 的 inherit 分支。

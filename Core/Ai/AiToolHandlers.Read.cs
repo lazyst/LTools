@@ -37,14 +37,7 @@ internal static partial class AiToolHandlers
             ["lastError"] = McpServer.LastError ?? settings.LastError,
             ["browser"] = BrowserInfo(),
             ["environment"] = EnvironmentInfo(),
-            ["toolGroups"] = new Dictionary<string, object?>
-            {
-                ["status"] = new[] { "ltools_health" },
-                ["knowledge"] = new[] { "ltools_guide", "ltools_skill_list", "ltools_skill_load", "ltools_docs_get", "ltools_knowledge_grep", "ltools_units_list", "ltools_units_get" },
-                ["library"] = new[] { "ltools_actions_list", "ltools_actions_get", "ltools_subactions_list", "ltools_subactions_get" },
-                ["draft"] = new[] { "ltools_staging_list", "ltools_staging_create", "ltools_staging_open", "ltools_staging_write", "ltools_staging_patch", "ltools_staging_check", "ltools_staging_save", "ltools_staging_delete", "ltools_staging_history", "ltools_staging_restore", "ltools_staging_diff", "ltools_staging_export", "ltools_staging_adoption_preview", "ltools_staging_run", "ltools_run_output", "ltools_run_stop" },
-                ["explore"] = new[] { "ltools_windows_list", "ltools_process_list", "ltools_uia_tree", "ltools_screenshot", "ltools_probe", "ltools_http", "ltools_apps_search", "ltools_browser_inspect", "ltools_browser_open", "ltools_browser_tabs", "ltools_ui_preview" },
-            },
+            ["toolGroups"] = ToolGroups(),
             ["limits"] = new Dictionary<string, object?>
             {
                 ["guideBytes"] = 4096,
@@ -57,6 +50,19 @@ internal static partial class AiToolHandlers
             },
         };
     }
+
+    /// <summary>
+    /// 工具目录：`tools/list` 只挂 12 个常驻工具，其余按组列出名字。
+    /// `guide` 与 `health` 共用这一份，agent 据此发现隐藏工具（不需要第 13 个 tool_search）。
+    /// </summary>
+    internal static Dictionary<string, object?> ToolGroups() => new()
+    {
+        ["status"] = new[] { "ltools_health" },
+        ["knowledge"] = new[] { "ltools_guide", "ltools_skill_list", "ltools_skill_load", "ltools_docs_get", "ltools_knowledge_grep", "ltools_units_list", "ltools_units_get" },
+        ["library"] = new[] { "ltools_actions_list", "ltools_actions_get", "ltools_subactions_list", "ltools_subactions_get" },
+        ["draft"] = new[] { "ltools_staging_list", "ltools_staging_create", "ltools_staging_open", "ltools_staging_write", "ltools_staging_patch", "ltools_staging_check", "ltools_staging_save", "ltools_staging_delete", "ltools_staging_history", "ltools_staging_restore", "ltools_staging_diff", "ltools_staging_export", "ltools_staging_adoption_preview", "ltools_staging_run", "ltools_run_output", "ltools_run_stop" },
+        ["explore"] = new[] { "ltools_windows_list", "ltools_process_list", "ltools_uia_tree", "ltools_screenshot", "ltools_probe", "ltools_http", "ltools_apps_search", "ltools_browser_inspect", "ltools_browser_open", "ltools_browser_tabs", "ltools_ui_preview" },
+    };
 
     /// <summary>知识包摘要（版本 / 生成时间 / 技能数 / 卡片数）。</summary>
     private static Dictionary<string, object?> KnowledgeInfo()

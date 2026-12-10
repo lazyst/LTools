@@ -25,16 +25,13 @@ public sealed class AiTools
     public static string Health() => AiToolHandlers.Call("ltools_health", null, AiToolHandlers.Health);
 
     [McpServerTool(Name = "ltools_docs_get"), Description(
-        "读随包分发的知识文件：guide 入口是 ltools_guide；本工具读 index（路由）/ rules（硬规则）/" +
-        "format（动作 JSON 格式与工作流）/ units（全部动作单元目录）/ examples（完整示例）/" +
-        "browser（网页自动化）/ ui（ui.xaml）/ skills/<名>（技能）/ fields/<名>（复杂字段）/" +
-        "units/<key> 或 units/<分类>/<key>（单张单元小卡）。参数名是 name（不是 path）；" +
-        "names 可一次读 ≤5 份；offset/limit 按行切片（offset 0 基，limit=0 = 读到末尾）。按需读，别整份读。")]
+        "读知识文件：index / rules / format / units / examples / api / api/<域> / skills/<名> / fields/<名> / units/<key>。" +
+        "name 或 names（≤5）；offset/limit 按行切片。按需读。")]
     public static string DocsGet(
-        [Description("知识文件名，如 rules / fields/conditions / units/script.action")] string? name = null,
-        [Description("可选：一次读多份（≤5），如 [\"fields/conditions\",\"fields/failures\"]")] string[]? names = null,
-        [Description("可选：从第几行开始（0 基）")] int offset = 0,
-        [Description("可选：最多读多少行；0 = 从 offset 读到末尾")] int limit = 0) =>
+        [Description("知识文件名")] string? name = null,
+        [Description("一次读多份（≤5）")] string[]? names = null,
+        int offset = 0,
+        int limit = 0) =>
         AiToolHandlers.Call("ltools_docs_get", null, () => AiToolHandlers.DocsGet(name, names, offset, limit));
 
     [McpServerTool(Name = "ltools_knowledge_grep"), Description(
@@ -50,12 +47,10 @@ public sealed class AiTools
             () => AiToolHandlers.KnowledgeGrep(query, path, limit, regex));
 
     [McpServerTool(Name = "ltools_guide"), Description(
-        "**先调它**：按任务给路线（该读哪个技能 / 文档、该用哪些单元）、五步循环、能力地图与下一步工具。" +
-        "返回的是按需读的索引，不是全量文档；task 可填用户原话里的关键词。depth=brief 只给路线，" +
-        "normal（默认）加能力地图与硬规则，full 再附 index 正文。")]
+        "**先调它**：按任务给路线、形态（script / steps / either）、技能与下一步；depth=brief / normal / full。")]
     public static string Guide(
-        [Description("可选：任务关键词，如「网页」「脚本」「改动作」")] string? task = null,
-        [Description("可选：brief / normal（默认）/ full")] string? depth = null) =>
+        [Description("任务关键词")] string? task = null,
+        [Description("brief / normal / full")] string? depth = null) =>
         AiToolHandlers.Call("ltools_guide", null, () => AiToolHandlers.Guide(task, depth));
 
     [McpServerTool(Name = "ltools_skill_list"), Description(
@@ -71,31 +66,25 @@ public sealed class AiTools
         AiToolHandlers.Call("ltools_skill_load", null, () => AiToolHandlers.SkillLoad(name));
 
     [McpServerTool(Name = "ltools_units_list"), Description(
-        "动作单元索引（默认 30 条）：每行给 key / 名称 / 分类 / 一句说明（summary）/ required 必填键 / " +
-        "in、out 两组类型 / 是否可试跑 / 是否等人。先缩到两三个候选，再 units_get。" +
-        "可按关键词（含中文别名）过滤，也可按类型反查：produces = 产得出，consumes = 吃这个类型；" +
-        "多值用逗号，命中任一即可。分页用 limit/offset；fields 可裁剪字段；brief=false 给旧字段。")]
+        "动作单元索引（默认 30 条：key / 名称 / 分类 / 摘要 / 必填 / 类型）。" +
+        "query / produces / consumes 过滤；limit / offset 分页。先缩到候选再 units_get。")]
     public static string UnitsList(
-        [Description("可选：过滤词（key / 名称 / 分类 / 说明 / 别名）")] string? query = null,
-        [Description("可选：只留产得出这个类型的单元，如 number 或 number,list")] string? produces = null,
-        [Description("可选：只留有参数吃这个类型的单元，如 text")] string? consumes = null,
-        [Description("可选：本页最多多少条，默认 30；0 = 全部")] int limit = 30,
-        [Description("可选：跳过前面多少条")] int offset = 0,
-        [Description("可选：true（默认）返回索引行；false 返回旧的详细字段")] bool brief = true,
-        [Description("可选：逗号分隔字段，如 key,name,summary")] string? fields = null) =>
+        [Description("过滤词")] string? query = null,
+        [Description("产得出这个类型")] string? produces = null,
+        [Description("吃这个类型")] string? consumes = null,
+        int limit = 30,
+        int offset = 0,
+        bool brief = true,
+        string? fields = null) =>
         AiToolHandlers.Call("ltools_units_list", null,
             () => AiToolHandlers.UnitsList(query, produces, consumes, limit, offset, brief, fields));
 
     [McpServerTool(Name = "ltools_units_get"), Description(
-        "取动作单元规格：**默认精简卡**（key / name / category / summary / oneLine / " +
-        "inputs(key,type,required,default,options) / outputs / body / condition；参数多时省略 label）。" +
-        "sections=full 才回完整旧字段（hint / visibleWhen / optionParams / specialValues / aliases / " +
-        "knowledgeRefs / pitfalls / example / subActions）。也可 sections=inputs,outputs,example 只取几块。" +
-        "keys 可一次取 ≤20 张（去重、按请求顺序）。")]
+        "取动作单元规格：默认精简卡；sections=full 才回完整字段，也可 inputs,outputs,example。keys ≤20。")]
     public static string UnitsGet(
-        [Description("动作单元键，如 ui.toast；也接受卡片里的中文别名")] string? key = null,
-        [Description("可选：一次取多个键（≤20），如 [\"text.process\",\"data.list\"]")] string[]? keys = null,
-        [Description("可选：compact（默认）/ full / inputs,outputs,example 组合")] string? sections = null) =>
+        [Description("单元键或中文别名")] string? key = null,
+        [Description("一次取多个（≤20）")] string[]? keys = null,
+        [Description("compact / full / 组合")] string? sections = null) =>
         AiToolHandlers.Call("ltools_units_get", null, () => AiToolHandlers.UnitsGetBatch(key, keys, sections));
 
     [McpServerTool(Name = "ltools_screenshot"), Description(
@@ -264,24 +253,24 @@ public sealed class AiTools
         AiToolHandlers.UiPreview(xaml, data);
 
     [McpServerTool(Name = "ltools_staging_list"), Description(
-        "列出暂存区草稿：kind（action / subaction）、标题、来源动作 / 子动作、更新时间、状态（草稿 / 已保存 / 已采纳）。" +
-        "fields 可裁剪字段（如 id,title,status）。")]
+        "列草稿：kind / 标题 / 来源 / 更新时间 / 状态。fields 可裁剪。")]
     public static string StagingList(
-        [Description("可选：逗号分隔字段，如 id,title,status")] string? fields = null) =>
+        [Description("逗号分隔字段")] string? fields = null) =>
         AiToolHandlers.Call("ltools_staging_list", null, () => AiToolHandlers.StagingList(fields));
 
     [McpServerTool(Name = "ltools_staging_create"), Description(
-        "新建草稿。kind=action（默认）写动作；kind=subaction 写公共子动作。" +
-        "改用户已有动作传 copyFromActionId；改已有公共子动作传 copyFromSubActionId。" +
-        "两者都是只读复制到草稿，正式库不会被改；采纳只能由用户在暂存区点。")]
+        "新建草稿：kind=action / subaction；shape=script 建脚本动作（之后 write(source)）；" +
+        "copyFromActionId / copyFromSubActionId 只读复制。正式库不会被改。")]
     public static string StagingCreate(
-        [Description("草稿标题")] string title,
-        [Description("可选：一句话说明")] string? description = null,
-        [Description("可选：从哪个正式动作复制（program 与它的 files/ 一起复制成草稿）")] string? copyFromActionId = null,
-        [Description("可选：action / subaction，默认 action")] string? kind = null,
-        [Description("可选：从哪个公共子动作复制（定义与 files/ 一起复制）")] string? copyFromSubActionId = null) =>
+        [Description("标题")] string title,
+        [Description("一句话说明")] string? description = null,
+        [Description("复制来源动作")] string? copyFromActionId = null,
+        [Description("action / subaction")] string? kind = null,
+        [Description("复制来源子动作")] string? copyFromSubActionId = null,
+        [Description("script / steps")] string? shape = null) =>
         AiToolHandlers.Call("ltools_staging_create", null,
-            () => AiToolHandlers.StagingCreate(title, description, copyFromActionId, kind, copyFromSubActionId));
+            () => AiToolHandlers.StagingCreate(title, description, copyFromActionId, kind,
+                copyFromSubActionId, shape));
 
     [McpServerTool(Name = "ltools_staging_open"), Description(
         "读草稿：kind、program、输入 / 输出、文件清单、revision、绝对目录。**素材直接写 <目录>/files/**" +
@@ -294,53 +283,46 @@ public sealed class AiTools
         AiToolHandlers.Call("ltools_staging_open", draftId, () => AiToolHandlers.StagingOpen(draftId, sections));
 
     [McpServerTool(Name = "ltools_staging_write"), Description(
-        "整份写入草稿的 program.json（CAS：expectedRevision 与当前内容不一致时拒绝，要求重读）。" +
-        "返回新 revision 与变更摘要（diff：步骤 / 变量增删改）、警告（未知顶层键、被拒的未知键）。" +
-        "只想改一两处请用 staging_patch，少传很多 token。")]
+        "整份写 program.json（CAS：expectedRevision 不一致则拒绝）。脚本动作可只传 source。" +
+        "返回 revision / shape / diff / warnings；只想改一两处用 staging_patch。")]
     public static string StagingWrite(
         [Description("草稿 id")] string draftId,
-        [Description("完整 ActionProgram（JSON 对象）")] JsonElement program,
-        [Description("可选：期望的当前 revision")] string? expectedRevision = null) =>
+        [Description("完整 ActionProgram；传 source 时可省")] JsonElement? program = null,
+        [Description("期望的 revision")] string? expectedRevision = null,
+        [Description("脚本动作源码")] string? source = null) =>
         AiToolHandlers.Call("ltools_staging_write", draftId,
-            () => AiToolHandlers.StagingWrite(draftId, program, expectedRevision));
+            () => AiToolHandlers.StagingWrite(draftId, program, expectedRevision, source));
 
     [McpServerTool(Name = "ltools_staging_patch"), Description(
-        "增量修改草稿 program（JSON Pointer）：patch 是一组操作 op=set/add/remove/move，" +
-        "path 如 /steps/0/in/text，move 还要 from。带 expectedRevision 做 CAS。" +
-        "返回新 revision、changed（实际改到的路径）与即时问题（结构错误 / 警告）。" +
-        "路径进 then / elif / else / body / branches 与程序结构一致。")]
+        "JSON Pointer 增量改 program（op=set/add/remove/move，path 如 /steps/0/in/text，move 还要 from）；" +
+        "带 expectedRevision 做 CAS。返回 revision / changed / 问题。")]
     public static string StagingPatch(
         [Description("草稿 id")] string draftId,
-        [Description("操作数组：[{\"op\":\"set\",\"path\":\"/steps/0/in/text\",\"value\":\"…\"}]")] JsonElement patch,
-        [Description("可选：期望的当前 revision")] string? expectedRevision = null) =>
+        [Description("操作数组")] JsonElement patch,
+        [Description("期望的 revision")] string? expectedRevision = null) =>
         AiToolHandlers.Call("ltools_staging_patch", draftId,
             () => AiToolHandlers.StagingPatch(draftId, patch, expectedRevision));
 
     [McpServerTool(Name = "ltools_staging_check"), Description(
-        "静态校验草稿：返回 kind、ok、runnable（能不能跑）、checksUnavailable、blocking / warning 计数、revision、" +
-        "issues（path / label / message / severity / hint / docs），以及 **usedSpecs**（程序实际引用的单元精简卡：" +
-        "key / oneLine / 必填与用到的输入 / outputs；同键去重）与 specHash。先写后补时按 usedSpecs 核对键即可。" +
-        "子动作草稿按子动作规则校验（flow.return 合法、输入 / 输出方向、输出是否赋值、调用成环）；" +
-        "默认同时检查脚本语法（不执行脚本）与脚本里的 ctx.RunUnit(\"字面量\")：未知键报 error，" +
-        "flow./sub./script. 或带 body 的键报 warning。checkScripts=false 只做结构校验。" +
-        "error 必须清零才能运行 / 采纳；warning 也要读。check 只证明结构与语法，不证明运行 / 界面正确。")]
+        "静态校验：ok / runnable / shape、errors[]（行 / 列 / blocking）、contracts[]（该读的 api/<域>）、" +
+        "usedSpecs（实际引用的单元卡）。checkScripts=false 只查结构。error 清零才能运行 / 采纳。")]
     public static string StagingCheck(
         [Description("草稿 id")] string draftId,
-        [Description("可选：检查脚本语法，默认 true")] bool checkScripts = true) =>
+        [Description("检查脚本语法，默认 true")] bool checkScripts = true) =>
         AiToolHandlers.Call("ltools_staging_check", draftId,
             () => AiToolHandlers.StagingCheck(draftId, checkScripts));
 
     [McpServerTool(Name = "ltools_staging_save"), Description(
-        "把当前内容冻结为已保存版本（CAS），并记一份 history（只留最近 3 份）。")]
+        "冻结当前内容为已保存版本（CAS，留最近 3 份）。")]
     public static string StagingSave(
         [Description("草稿 id")] string draftId,
-        [Description("期望的当前 revision")] string expectedRevision,
-        [Description("可选：这次改了什么")] string? summary = null) =>
+        [Description("当前 revision")] string expectedRevision,
+        [Description("这次改了什么")] string? summary = null) =>
         AiToolHandlers.Call("ltools_staging_save", draftId,
             () => AiToolHandlers.StagingSave(draftId, expectedRevision, summary));
 
     [McpServerTool(Name = "ltools_staging_delete"), Description(
-        "删除一个草稿（一次一个）。")]
+        "删除一个草稿。")]
     public static string StagingDelete(
         [Description("草稿 id")] string draftId) =>
         AiToolHandlers.Call("ltools_staging_delete", draftId, () => AiToolHandlers.StagingDelete(draftId));
@@ -393,27 +375,19 @@ public sealed class AiTools
         AiToolHandlers.Call("ltools_apps_search", null, () => AiToolHandlers.AppsSearch(query, limit));
 
     [McpServerTool(Name = "ltools_staging_run"), Description(
-        "后台**真实试运行**草稿：会真的动键鼠、执行草稿里的命令 / 脚本，需要用户在 设置 → 连接 → AI 助手 打开「允许 AI 真跑」；" +
-        "没打开直接返回 real_run_disabled。目标环境先备份（或只拷副本操作），并让用户知道键鼠会被接管。" +
-        "source=workingCopy（默认，当前内容）/ saved（最近一次 staging_save 的冻结版本）；" +
-        "requestId 是幂等键：同一 requestId 重复调用返回同一个 runId，不重复执行。" +
-        "分步真跑（动作草稿与子动作草稿都支持）：startPath 从某个**顶层**步骤开始（/steps/N），stopBeforePath 跑到该步之前停下——" +
-        "先跑前半段，去掉 / 修正不可逆步骤后再整份跑。子动作草稿按真实子动作语义跑：允许 flow.return，" +
-        "input 变量用 inputs 传，output 变量在 run_output.outputs 里回读。" +
-        "需要人操作的步骤会返回 needs_human，MCP 不会替你等用户。已有自动化在跑时返回 busy，不排队。" +
-        "wait=true 时阻塞到终态（或 timeoutMs）并直接回 state / elapsedMs / error / traceTotal / " +
-        "traces（前 20 条）——一次调用就能知道跑没跑通，不用再轮询 run_output。" +
-        "回执带 runId、sourceRevision 与运行开始快照（program 名称 / 步数 / revision）。")]
+        "真实试运行草稿（会动键鼠 / 执行命令）；需用户开「允许 AI 真跑」，否则 real_run_disabled。" +
+        "startPath 从顶层步骤开始（/steps/N），stopBeforePath 跑到该步前停下；" +
+        "wait=true 阻塞到终态并回 state / error / traces（≤20）；requestId 幂等。")]
     public static string StagingRun(
         [Description("草稿 id")] string draftId,
-        [Description("可选：只从某个顶层步骤路径开始，如 /steps/2")] string? startPath = null,
-        [Description("可选：执行到这一步之前停下，如 /steps/5（分步真跑）")] string? stopBeforePath = null,
-        [Description("可选：期望的当前 revision")] string? expectedRevision = null,
-        [Description("可选：输入变量，JSON 对象「变量名 → 值」")] JsonElement? inputs = null,
-        [Description("可选：workingCopy（默认）/ saved")] string? source = null,
-        [Description("可选：幂等键；同一 requestId 只执行一次")] string? requestId = null,
-        [Description("可选：true = 阻塞到终态（默认 false，立即回 runId）")] bool wait = false,
-        [Description("可选：wait=true 时最多等多久，默认 30000，范围 1–120000 毫秒")] int timeoutMs = 30000) =>
+        [Description("从 /steps/N 开始")] string? startPath = null,
+        [Description("到 /steps/N 前停下")] string? stopBeforePath = null,
+        [Description("期望的 revision")] string? expectedRevision = null,
+        [Description("输入变量（JSON 对象）")] JsonElement? inputs = null,
+        [Description("workingCopy / saved")] string? source = null,
+        [Description("幂等键")] string? requestId = null,
+        [Description("阻塞到终态")] bool wait = false,
+        [Description("wait 上限毫秒")] int timeoutMs = 30000) =>
         AiToolHandlers.Call("ltools_staging_run", draftId,
             () => AiToolHandlers.StagingRun(draftId, startPath, stopBeforePath, expectedRevision, inputs, source,
                 requestId, wait, timeoutMs));

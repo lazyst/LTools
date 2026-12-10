@@ -84,7 +84,8 @@ C# 脚本有三个动作单元：`script.csharp`（脚本层，默认在 LTools 
 | 成员 | 作用 |
 | --- | --- |
 | `ctx.StateGet / StateTryGet / StateSet / StateSetText / StateRemove` | `state/values.json` 的跨动作状态；键名全局共享 |
-| `ctx.Call(id, new { ... })` | 调当前动作内的子动作，返回输出字典；只允许 `ActionProgram.SubActions`，不放开全局子动作库 |
+| `ctx.Call(id, new { ... })` | 调当前动作内的子动作（Id；动作内优先），返回输出字典；只允许动作自己的子动作，不放开全局子动作库 |
+| `ctx.CallSub(name, new { ... })` | 按 Id / 唯一标题调子动作：动作内优先，公共库兜底；同名多个直接报错。`lt.Actions.CallSub` 用它 |
 | `ctx.CallAsync` / `ctx.RunSpAsync` | 上面的异步写法（包成已完成的 Task）；线程约束不变 |
 | `ctx.RunUnit(key, new { ... })` | 调一个单步动作单元，返回输出字典；走与编辑器步骤相同的参数 / 输出 / 追踪 / 预算管线。禁止 `flow.*` / `sub.run` / `script.*` 与带 body 的单元，只能在脚本主线程、只在 `inherit` 模式用 |
 | `ctx.Fail(kind, message)` | 按失败性质抛错（`notFound` / `timeout` / `precondition` / `unknown`），动作层 / `retryOn` 看到同一性质 |
@@ -104,6 +105,14 @@ C# 脚本有三个动作单元：`script.csharp`（脚本层，默认在 LTools 
 - 脚本失败时 `stdout` / `value` 仍按已经跑到的位置写出，方便定位。
 
 普通权限模式下 `ctx.Call` / `ctx.RunUnit` 直接报错：子动作与单元必须由提权进程执行，不能把提权能力借给低权限脚本。
+
+### 3.0.1 `lt` 门面
+
+`lt.<域>.<成员>(...)` 是动作单元的按域门面：每个成员落到一个已注册单元键，走 `ctx.RunUnit` 的同一条管线
+（参数解析 / 输出 / 轨迹 / 预算），不新增执行路径，也不改动作格式。十个域：Selection / Clipboard / Files /
+Ui / Window / Apps / Screen / Text / State / Actions。知识包 `docs_get("api")` 是索引，`api/<域>` 是逐成员签名；
+写错域 / 成员 / 参数在检查阶段就带行列报 error。普通权限模式下只有纯函数成员
+（`lt.Text.MarkdownCell` / `lt.Files.ActionDataDir` / `lt.State.*`）可用，单元成员与 `ctx.RunUnit` 一样报前置条件错误。
 
 ## 3.1 常驻脚本
 

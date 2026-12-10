@@ -18,12 +18,23 @@ internal static partial class AiToolHandlers
     // ============ 草稿 ============
 
     public static Dictionary<string, object?> StagingCreate(string title, string? description,
-        string? copyFromActionId, string? kind = null, string? copyFromSubActionId = null)
+        string? copyFromActionId, string? kind = null, string? copyFromSubActionId = null,
+        string? shape = null)
     {
         bool subaction = string.Equals((kind ?? "").Trim(), "subaction", StringComparison.OrdinalIgnoreCase);
         if (!subaction && !string.IsNullOrWhiteSpace(kind) &&
             !string.Equals(kind.Trim(), "action", StringComparison.OrdinalIgnoreCase))
             throw new AiToolException("invalid_kind", "kind 只能是 action 或 subaction");
+
+        bool script = string.Equals((shape ?? "").Trim(), "script", StringComparison.OrdinalIgnoreCase);
+        if (!script && !string.IsNullOrWhiteSpace(shape) &&
+            !string.Equals(shape.Trim(), "steps", StringComparison.OrdinalIgnoreCase))
+            throw new AiToolException("invalid_shape", "shape 只能是 script 或 steps");
+        if (script && subaction)
+            throw new AiToolException("invalid_inputs", "公共子动作没有脚本形态：脚本动作是 kind=action 的一种");
+        if (script && !string.IsNullOrWhiteSpace(copyFromActionId))
+            throw new AiToolException("invalid_inputs",
+                "shape=script 建的是空脚本草稿；要改已有脚本动作请先 copyFromActionId 再 staging_write(source)");
 
         if (!string.IsNullOrWhiteSpace(copyFromActionId) && !string.IsNullOrWhiteSpace(copyFromSubActionId))
             throw new AiToolException("invalid_inputs", "copyFromActionId 与 copyFromSubActionId 只能给一个");
@@ -39,11 +50,19 @@ internal static partial class AiToolHandlers
                 ? DraftStore.CreateSubAction(title, description, copyFromSubActionId, origin: "mcp")
                 : DraftStore.Create(title, description, copyFromActionId, origin: "mcp"));
 
+        if (script)
+        {
+            ActionProgram template = ScriptActionDocument.NewProgram(meta.Title ?? title);
+            template.Id = "";
+            DraftStore.WriteProgram(meta.Id, template);
+        }
+
         return new Dictionary<string, object?>
         {
             ["draftId"] = meta.Id,
             ["title"] = meta.Title,
             ["kind"] = meta.Kind.ToString(),
+            ["shape"] = script ? ActionShape.script.ToString() : ActionShape.steps.ToString(),
             ["revision"] = DraftStore.ComputeRevision(meta.Id),
             ["directory"] = Path.GetFullPath(DraftStore.DirectoryOf(meta.Id)),
             ["editFile"] = DraftStore.ProgramPath(meta.Id),
@@ -116,24 +135,50 @@ internal static partial class AiToolHandlers
         return sliced;
     }
 
-    public static Dictionary<string, object?> StagingWrite(string draftId, JsonElement program, string? expectedRevision)
+    public static Dictionary<string, object?> StagingWrite(string draftId, JsonElement? program,
+        string? expectedRevision, string? source = null)
     {
         ActionProgram? before = null;
         try { before = DraftStore.Read(draftId).Program; }
         catch (ActionException) { /* 草稿不存在交给 WriteProgram 报 */ }
 
-        ActionProgram parsed = ParseProgram(program);
+        JsonElement payload = program ?? default;
+        if (source != null)
+        {
+            ActionProgram script = before?.Clone() ?? new ActionProgram();
+            if (script.Steps.Count > 0 && !ActionShapes.IsScript(script))
+                throw new AiToolException("invalid_inputs",
+                    "这份草稿不是脚本动作（有多个步骤）：脚本源码只能写进 shape=script 的草稿。" +
+                    "要改成脚本动作，请新建 shape=script 草稿，或传完整 program JSON。");
+
+            Step step = ActionShapes.ScriptStep(script) ?? new Step { Unit = ActionShapes.ScriptUnitKey };
+            step.In["source"] = StepArg.FromText(source);
+            step.In.Remove("sourceFile");
+            if (!step.In.ContainsKey("permission")) step.In["permission"] = StepArg.FromText("inherit");
+            if (!step.In.ContainsKey("thread")) step.In["thread"] = StepArg.FromText("background");
+            if (!step.In.ContainsKey("timeoutMs")) step.In["timeoutMs"] = StepArg.FromNumber(60_000);
+            script.Steps.Clear();
+            script.Steps.Add(step);
+            payload = JsonSerializer.SerializeToElement(script, DraftStore.Json);
+        }
+        else if (program == null)
+        {
+            throw new AiToolException("invalid_inputs", "staging_write 需要 program 或 source");
+        }
+
+        ActionProgram parsed = ParseProgram(payload);
         string revision = DraftStore.WriteProgram(draftId, parsed, expectedRevision);
         var meta = DraftStore.Find(draftId);
         return new Dictionary<string, object?>
         {
             ["draftId"] = draftId,
             ["kind"] = meta?.Kind.ToString(),
+            ["shape"] = ActionShapes.Of(parsed).ToString(),
             ["revision"] = revision,
             ["name"] = parsed.Name,
             ["steps"] = parsed.Steps.Count,
             ["diff"] = ProgramDiff.Describe(before, parsed),
-            ["warnings"] = ProgramDiff.UnknownKeys(program),
+            ["warnings"] = ProgramDiff.UnknownKeys(payload),
         };
     }
 
@@ -191,6 +236,13 @@ internal static partial class AiToolHandlers
         };
 
         var payload = CheckPayload(merged, merged.Ok && snapshot.Program != null, snapshot.Error);
+        payload["shape"] = ActionShapes.Of(snapshot.Program).ToString();
+        (List<Dictionary<string, object?>> scriptErrors, List<string> contracts) =
+            ScriptContract(snapshot, checkScripts);
+        payload["errors"] = scriptErrors;
+        payload["contracts"] = contracts;
+        payload["ok"] = payload["ok"] is true &&
+                        scriptErrors.All(error => error.TryGetValue("blocking", out object? blocking) && blocking is false);
         payload["schema"] = new Dictionary<string, object?>
         {
             ["checked"] = true,
@@ -374,16 +426,18 @@ internal static partial class AiToolHandlers
         if (code.Length == 0) return Array.Empty<ActionIssue>();
         var issues = new List<ActionIssue>();
         foreach (Match match in Regex.Matches(code,
-                     "ctx\\s*\\.\\s*RunUnit\\s*\\(\\s*(?:@\"(?<dq>[^\"]+)\"|\"(?<dq>[^\"]+)\"|'(?<sq>[^']+)')",
+                     "(?<callee>ctx\\s*\\.\\s*RunUnit|lt\\s*\\.\\s*Actions\\s*\\.\\s*RunStep)\\s*\\(\\s*" +
+                     "(?:@\"(?<dq>[^\"]+)\"|\"(?<dq>[^\"]+)\"|'(?<sq>[^']+)')",
                      RegexOptions.CultureInvariant))
         {
+            string callee = Regex.Replace(match.Groups["callee"].Value, "\\s+", "");
             string key = (match.Groups["dq"].Success ? match.Groups["dq"].Value : match.Groups["sq"].Value).Trim();
             if (key.Length == 0) continue;
 
             if (!StepRegistry.Default.TryGet(key, out var target))
             {
                 issues.Add(new ActionIssue(path, label, unitKey, "runUnit",
-                    $"脚本里的 ctx.RunUnit(\"{key}\") 不是已注册的动作单元；先用 units_list / units_get 查键，不要发明键。",
+                    $"脚本里的 {callee}(\"{key}\") 不是已注册的动作单元；先用 units_list / units_get 查键，不要发明键。",
                     IssueSeverity.error));
                 continue;
             }
@@ -394,12 +448,71 @@ internal static partial class AiToolHandlers
             if (control || target.Spec.Body != BodyKind.none)
             {
                 issues.Add(new ActionIssue(path, label, unitKey, "runUnit",
-                    $"ctx.RunUnit(\"{key}\") 不能在脚本里跑：控制流 / 子动作 / 脚本单元或带 body 的单元要写成步骤，或用 ctx.Call 调动作内子动作。",
+                    $"{callee}(\"{key}\") 不能在脚本里跑：控制流 / 子动作 / 脚本单元或带 body 的单元要写成步骤，或用 lt.Actions.CallSub 调子动作。",
                     IssueSeverity.warning));
             }
         }
 
         return issues;
+    }
+
+    /// <summary>
+    /// 脚本动作的逐条诊断 + 契约页：<c>staging_check</c> 的 <c>errors[]</c> / <c>contracts[]</c>。
+    /// 与编辑器「检查」共用同一套 <see cref="LtUsage"/> / <see cref="CSharpRunner"/>，不另造校验。
+    /// </summary>
+    private static (List<Dictionary<string, object?>> Errors, List<string> Contracts) ScriptContract(
+        DraftSnapshot snapshot, bool checkScripts)
+    {
+        var errors = new List<Dictionary<string, object?>>();
+        var contracts = new List<string>();
+        if (!checkScripts || snapshot.Program == null || !ActionShapes.IsScript(snapshot.Program))
+            return (errors, contracts);
+
+        Step? step = ActionShapes.ScriptStep(snapshot.Program);
+        if (step == null) return (errors, contracts);
+
+        string source = ScriptActionDocument.SourceOf(snapshot.Program, DraftStore.FilesDir(snapshot.Meta.Id));
+        if (string.IsNullOrWhiteSpace(source)) return (errors, contracts);
+
+        contracts.AddRange(LtUsage.ContractsOf(source));
+
+        ScriptSignature signature = ScriptSignature.Parse(source);
+        foreach (string error in signature.Errors)
+            errors.Add(new Dictionary<string, object?>
+            {
+                ["line"] = 1,
+                ["column"] = 1,
+                ["blocking"] = true,
+                ["message"] = error,
+            });
+
+        foreach (LtIssue issue in LtUsage.Check(source))
+            errors.Add(new Dictionary<string, object?>
+            {
+                ["line"] = issue.Line,
+                ["column"] = issue.Column,
+                ["blocking"] = issue.Blocking,
+                ["message"] = issue.Message,
+            });
+
+        if (signature.Ok)
+        {
+            string code = signature.Build(source, ProgramWalker.LiteralText(step, "entry"));
+            IReadOnlyList<string> references = ScriptCompiler.ParseReferences(
+                ProgramWalker.LiteralText(step, "references"));
+            CSharpCheckResult result = CSharpRunner.Check(code, references,
+                DraftStore.FilesDir(snapshot.Meta.Id));
+            foreach (CSharpDiagnostic diagnostic in result.Diagnostics)
+                errors.Add(new Dictionary<string, object?>
+                {
+                    ["line"] = diagnostic.Line,
+                    ["column"] = diagnostic.Column,
+                    ["blocking"] = diagnostic.Blocking,
+                    ["message"] = diagnostic.Message,
+                });
+        }
+
+        return (errors, contracts);
     }
 
     /// <summary>

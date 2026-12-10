@@ -1,9 +1,14 @@
 using System.IO;
 using System.Reflection;
 using System.Security.Principal;
+using LTools.Config;
 using LTools.Core.Actions;
 using LTools.Core.Storage;
+using LTools.Features;
+using LTools.Features.Panel;
+using LTools.Features.Script;
 using LTools.Features.Units.Script;
+using LTools.Views;
 
 namespace ScriptSmoke;
 
@@ -17,9 +22,16 @@ internal static class Program
     private static readonly string ResourceRoot = Path.Combine(
         Path.GetTempPath(), "ltools-script-smoke", Guid.NewGuid().ToString("N"));
 
-    private static int Main()
+    private static int Main(string[] args)
     {
         Console.OutputEncoding = System.Text.Encoding.UTF8;
+
+        if (args.Length > 0 && string.Equals(args[0], "window", StringComparison.OrdinalIgnoreCase))
+        {
+            Run("脚本动作窗口：打开 / 检查 / 保存", ScriptWindow);
+            Console.WriteLine(_failed == 0 ? "全部通过" : $"{_failed} 项失败");
+            return _failed == 0 ? 0 : 1;
+        }
 
         if (IsElevated())
         {
@@ -488,6 +500,189 @@ internal static class Program
 
     private static bool BoolOf(VariableScope scope, string key) =>
         scope.TryGet(key, out Value value) && value.AsBool();
+
+    /// <summary>
+    /// 脚本动作窗口：真开窗 → 起始模板可检查 → 改标题保存。
+    /// 走独立 STA 线程（冒烟进程本身是 MTA），关闭后退出应用。
+    /// </summary>
+    private static void ScriptWindow()
+    {
+        Exception? error = null;
+        var thread = new System.Threading.Thread(() =>
+        {
+            try
+            {
+                var app = new System.Windows.Application { ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown };
+                app.Resources.MergedDictionaries.Add(new System.Windows.ResourceDictionary
+                {
+                    Source = new Uri("pack://application:,,,/LTools;component/Themes/Modern.xaml"),
+                });
+
+                var dto = new ActionDto { Id = "smoke-script-window", Name = "冒烟脚本" };
+                ActionProgram program = ScriptActionDocument.NewProgram("冒烟脚本");
+                dto.Program = program;
+                var window = new ScriptActionWindow(dto, program, ResourceRoot);
+                window.Show();
+
+                string source = ScriptActionDocument.SourceOf(program, ResourceRoot);
+                Check(source.Contains("lt.Selection.GetText", StringComparison.Ordinal), "起始模板应读取选区");
+
+                // 检查按钮：合法模板不应有 error（问题页为空）。
+                var check = (System.Windows.Controls.Button)window.FindName("CheckButton")!;
+                check.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                var problems = (System.Windows.Controls.ListView)window.FindName("ProblemsList")!;
+                Check(problems.Items.Count == 0, "合法模板检查后问题页应为空（实际 " + problems.Items.Count + "）");
+
+                // 写错 lt 成员：检查要带 line/column，双击问题行跳到那一行。
+                var editor = (LTools.Views.Controls.SyntaxEditor)window.FindName("Editor")!;
+                string saved = editor.Text;
+                editor.Text = """
+                    string Main()
+                    {
+                        return lt.Seleciton.GetText();
+                    }
+                    """;
+                check.RaiseEvent(new System.Windows.RoutedEventArgs(
+                    System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                Check(problems.Items.Count > 0, "未知 lt 成员应报问题");
+                if (problems.Items.Count > 0)
+                {
+                    var issue = (LTools.Features.Script.CSharpDiagnostic)problems.Items[0]!;
+                    Check(issue.Line == 3 && issue.Column > 0, "问题应带行列（实际 " + issue.Line + ":" + issue.Column + "）");
+                    problems.SelectedItem = issue;
+                    var jump = typeof(ScriptActionWindow).GetMethod("Problems_DoubleClick",
+                        BindingFlags.Instance | BindingFlags.NonPublic)!;
+                    jump.Invoke(window, new object?[] { window, null });
+                    int line = (editor.Text ?? "")[..Math.Clamp(editor.CaretIndex, 0, (editor.Text ?? "").Length)]
+                        .Count(c => c == '\n') + 1;
+                    Check(line == issue.Line, "双击问题应跳到第 " + issue.Line + " 行（实际 " + line + "）");
+                }
+
+                editor.Text = saved;
+                check.RaiseEvent(new System.Windows.RoutedEventArgs(
+                    System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                Check(problems.Items.Count == 0, "改回模板后问题应清零");
+
+                var title = (System.Windows.Controls.TextBox)window.FindName("TitleBox")!;
+                title.Text = "冒烟脚本（已改）";
+                var save = (System.Windows.Controls.Button)window.FindName("SaveButton")!;
+                save.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+
+                Check(window.Result != null, "保存应带回 Result");
+                Check(window.Result?.Name == "冒烟脚本（已改）", "标题应写回动作");
+                Check(window.Result?.Program != null &&
+                      ActionShapes.IsScript(window.Result.Program), "保存后仍是脚本动作");
+
+                window.Close();
+
+                // 面板右键「新建脚本动作」的完整链路：AddNewScript → 窗口 → 检查 → 运行 → 保存 → 进分组。
+                RunPanelFlow();
+
+                app.Shutdown();
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+        });
+
+        thread.SetApartmentState(System.Threading.ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        if (error != null) throw error;
+    }
+
+    /// <summary>
+    /// 面板新建脚本动作的完整链路：<c>PanelActionOps.AddNewScript</c> → 脚本窗口 → 检查 → 运行 → 保存 → 进分组。
+    /// 用临时配置根（不碰用户数据），跑完删除动作与临时目录。
+    /// </summary>
+    private static void RunPanelFlow()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ltools-script-panel", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        ActionDto? saved = null;
+
+        try
+        {
+            ConfigStore.Initialize(Path.Combine(root, "LTools.json"));
+            PanelGroupDto group = PanelLibrary.NewGroup("冒烟分组");
+            PanelLibrary.Current.Context.Common.Add(group);
+
+            PanelActionOps.AddNewScript(null, group, dto => saved = dto);
+
+            ScriptActionWindow? window = System.Windows.Application.Current.Windows
+                .OfType<ScriptActionWindow>().LastOrDefault();
+            Check(window != null, "AddNewScript 应打开脚本窗口");
+            if (window == null) return;
+
+            ((System.Windows.Controls.TextBox)window.FindName("TitleBox")!).Text = "冒烟面板脚本";
+            var editor = (LTools.Views.Controls.SyntaxEditor)window.FindName("Editor")!;
+            editor.Text = """
+                string Main()
+                {
+                    var r = lt.Actions.RunStep("data.calc", new { operation = "add", a = 2, b = 3 });
+                    return r["text"].AsText();
+                }
+                """;
+
+            var check = (System.Windows.Controls.Button)window.FindName("CheckButton")!;
+            check.RaiseEvent(new System.Windows.RoutedEventArgs(
+                System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            var problems = (System.Windows.Controls.ListView)window.FindName("ProblemsList")!;
+            Check(problems.Items.Count == 0, "面板链路检查：0 诊断（实际 " + problems.Items.Count + "）");
+
+            var run = (System.Windows.Controls.Button)window.FindName("RunButton")!;
+            run.RaiseEvent(new System.Windows.RoutedEventArgs(
+                System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+
+            var status = (System.Windows.Controls.TextBlock)window.FindName("StatusText")!;
+            var output = (System.Windows.Controls.TextBox)window.FindName("OutputBox")!;
+            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+            var frame = new System.Windows.Threading.DispatcherFrame();
+            var timer = new System.Windows.Threading.DispatcherTimer(
+                System.Windows.Threading.DispatcherPriority.Background)
+            {
+                Interval = TimeSpan.FromMilliseconds(100),
+            };
+            timer.Tick += (_, _) =>
+            {
+                if (status.Text.StartsWith("运行完成", StringComparison.Ordinal) ||
+                    status.Text.StartsWith("运行失败", StringComparison.Ordinal) ||
+                    stopwatch.Elapsed > TimeSpan.FromSeconds(25))
+                {
+                    timer.Stop();
+                    frame.Continue = false;
+                }
+            };
+            timer.Start();
+            System.Windows.Threading.Dispatcher.PushFrame(frame);
+
+            Check(status.Text.StartsWith("运行完成", StringComparison.Ordinal),
+                "面板链路运行完成：" + status.Text);
+            Check(output.Text.Contains("返回值：5", StringComparison.Ordinal),
+                "面板链路运行结果 5：" + output.Text.Replace(Environment.NewLine, " | "));
+
+            var save = (System.Windows.Controls.Button)window.FindName("SaveButton")!;
+            save.RaiseEvent(new System.Windows.RoutedEventArgs(
+                System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+
+            Check(saved != null, "AddNewScript 回调带回动作");
+            Check(saved != null && group.Actions.Contains(saved.Id), "保存后磁贴进分组");
+            Check(saved != null && ActionRegistry.FindById(saved.Id) != null, "保存后动作进动作库");
+            Check(saved?.Program != null && ActionShapes.IsScript(saved.Program), "保存后仍是脚本动作");
+        }
+        finally
+        {
+            if (saved != null)
+            {
+                try { ActionWrites.Delete(saved.Id, out _); }
+                catch { /* 测试清理失败不影响结论 */ }
+            }
+
+            try { Directory.Delete(root, recursive: true); }
+            catch { /* 临时目录可能还被 WPF 文件句柄占用，留给系统清理 */ }
+        }
+    }
 
     private static void Run(string name, Action body)
     {

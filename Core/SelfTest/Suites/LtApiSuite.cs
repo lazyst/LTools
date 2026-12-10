@@ -1,0 +1,297 @@
+using LTools.Core.Actions;
+using LTools.Core.Ai;
+using LTools.Core.Scripting;
+using LTools.Features.Script;
+
+namespace LTools.Core.SelfTest;
+
+/// <summary>
+/// <c>lt</c> 门面的漂移 / 签名 / 文档 / 报错自测：表 ↔ 注册表 ↔ 方法 ↔ 知识页四边一致。
+/// </summary>
+internal static class LtApiSuite
+{
+    public static void Register(List<SelfTestCase> cases)
+    {
+        cases.Add(new("lt", "成员表与单元注册表不漂移", RegistryDrift));
+        cases.Add(new("lt", "成员签名与单元参数一致", SignatureDrift));
+        cases.Add(new("lt", "文档齐全且体积达标", Documentation));
+        cases.Add(new("lt", "未知成员 / 参数在编译前报 error", UsageErrors));
+        cases.Add(new("lt", "纯函数与单元调用走同一条管线", Runtime));
+        cases.Add(new("lt", "MCP：脚本形态 create / write / check", StagingScriptShape));
+        cases.Add(new("lt", "MCP：常驻工具面 12 个", ToolSurface));
+        cases.Add(new("lt", "脚本动作：模板可跑 / 源码读写 / 形态派生", ScriptDocument));
+        cases.Add(new("lt", "MCP：guide 形态三分与隐藏工具目录", GuideShape));
+    }
+
+    private static void RegistryDrift()
+    {
+        IReadOnlyList<LtMemberSpec> members = LtApiSurface.Members;
+        Check.True(members.Count >= 50, $"lt 成员应约 55 个（当前 {members.Count}）");
+        Check.Equal(LtApiSurface.Domains.Count,
+            members.Select(member => member.Domain).Distinct(StringComparer.Ordinal).Count(),
+            "每个域都应有成员");
+
+        foreach (LtMemberSpec member in members)
+        {
+            Check.True(member.Summary.Length > 0, $"{member.Domain}.{member.Member} 缺 Summary");
+            Check.True(member.Returns.Length > 0, $"{member.Domain}.{member.Member} 缺 Returns");
+            if (member.Unit == null) continue;
+
+            Check.True(StepRegistry.Default.TryGet(member.Unit, out IStepUnit? unit),
+                $"{member.Domain}.{member.Member} 映射的单元「{member.Unit}」没有注册");
+            if (unit == null) continue;
+
+            Check.True(unit.Spec.Body == BodyKind.none,
+                $"{member.Domain}.{member.Member} 映射了带 body 的单元「{member.Unit}」");
+            Check.True(!member.Unit.StartsWith("flow.", StringComparison.OrdinalIgnoreCase) &&
+                       !member.Unit.StartsWith("sub.", StringComparison.OrdinalIgnoreCase) &&
+                       !member.Unit.StartsWith("script.", StringComparison.OrdinalIgnoreCase),
+                $"{member.Domain}.{member.Member} 映射了脚本里不能 RunUnit 的单元「{member.Unit}」");
+        }
+    }
+
+    private static void SignatureDrift()
+    {
+        // 门面可以有更好读的参数名（className → class、lines → text、items → list）；
+        // 其余参数名必须能在单元输入里找到，拼错就红。
+        var aliases = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["className"] = "class",
+            ["files"] = "list",
+            ["lines"] = "text",
+            ["items"] = "list",
+        };
+
+        foreach (LtMemberSpec member in LtApiSurface.Members)
+        {
+            Check.Equal(member.Parameters.Select(parameter => parameter.Name).Distinct(StringComparer.Ordinal).Count(),
+                member.Parameters.Count, $"{member.Domain}.{member.Member} 参数名不能重复");
+
+            if (member.Unit == null || !StepRegistry.Default.TryGet(member.Unit, out IStepUnit? unit)) continue;
+            if (unit.Spec.DynamicInputs) continue;
+
+            var inputs = unit.Spec.Inputs.Select(input => input.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (LtParamSpec parameter in member.Parameters)
+            {
+                string key = aliases.TryGetValue(parameter.Name, out string? mapped) ? mapped : parameter.Name;
+                Check.True(inputs.Contains(key),
+                    $"{member.Domain}.{member.Member} 的参数「{parameter.Name}」不是「{member.Unit}」的输入键");
+            }
+        }
+    }
+
+    private static void Documentation()
+    {
+        KnowledgePack.Ensure();
+        string index = KnowledgePack.Read("api");
+        Check.True(index.Length <= 3000, $"docs_get(api) 超过 3,000 字符（{index.Length}）");
+        Check.True(index.Contains("lt API", StringComparison.Ordinal), "api 索引缺少标题");
+
+        foreach (string domain in LtApiSurface.Domains)
+        {
+            string page = KnowledgePack.Read("api/" + domain.ToLowerInvariant());
+            Check.True(page.Length <= 2500, $"api/{domain} 超过 2,500 字符（{page.Length}）");
+            foreach (LtMemberSpec member in LtApiSurface.Of(domain))
+                Check.True(page.Contains(member.Member, StringComparison.Ordinal),
+                    $"api/{domain} 缺成员「{member.Member}」");
+        }
+    }
+
+    private static void UsageErrors()
+    {
+        Check.Equal(0, LtUsage.Check("return lt.Text.MarkdownCell(\"a|b\");").Count,
+            "合法 lt 调用不应报错");
+        Check.Equal(0, LtUsage.Check("return lt.Files.ActionDataDir();").Count,
+            "纯函数成员不应报错");
+
+        IReadOnlyList<LtIssue> typo = LtUsage.Check("return lt.Seleciton.GetText();");
+        Check.True(typo.Count == 1, "未知域应报 1 条：" + typo.Count);
+        Check.True(typo.Count == 0 || typo[0].Message.Contains("Selection", StringComparison.Ordinal),
+            "未知域应给候选");
+
+        IReadOnlyList<LtIssue> member = LtUsage.Check("return lt.Selection.GetTex();");
+        Check.True(member.Count == 1 && member[0].Message.Contains("GetText", StringComparison.Ordinal),
+            "未知成员应给最近候选");
+
+        IReadOnlyList<LtIssue> arg = LtUsage.Check("return lt.Selection.GetText(timeout: 1);");
+        Check.True(arg.Count == 1 && arg[0].Message.Contains("timeoutMs", StringComparison.Ordinal),
+            "未知参数应列出可用参数");
+
+        IReadOnlyList<LtIssue> args = LtUsage.Check("return lt.Text.Replace(\"a\", \"b\");");
+        Check.True(args.Count == 1 && args[0].Message.Contains("至少要", StringComparison.Ordinal),
+            "位置参数不足应报错");
+
+        // lt.Actions.RunStep 的单元键也要在 check 阶段判（与 ctx.RunUnit 同一条规则）。
+        List<ActionIssue> runStep = AiToolHandlers
+            .RunUnitIssues("lt.Actions.RunStep(\"no.such\");", "/steps/0", "测试", "script.action")
+            .ToList();
+        Check.True(runStep.Count == 1 && runStep[0].Message.Contains("lt.Actions.RunStep", StringComparison.Ordinal),
+            "lt.Actions.RunStep 的未知键应报 error：" + string.Join("；", runStep.Select(issue => issue.Message)));
+        Check.True(AiToolHandlers
+                .RunUnitIssues("lt.Actions.RunStep(\"data.calc\");", "/steps/0", "测试", "script.action")
+                .Count() == 0,
+            "lt.Actions.RunStep 的合法键不应报错");
+
+        Check.Equal(0, LtUsage.Check(
+                "return lt.Text.Replace(text: \"a\", find: \"b\", replace: \"c\");").Count,
+            "全部用具名参数时不应误报缺参数");
+        Check.Equal(0, LtUsage.Check(
+                "return lt.Files.List(\"dir\", pattern: \"*.md\", recursive: true);").Count,
+            "位置 + 具名混用不应误报");
+    }
+
+    private static void Runtime()
+    {
+        var scope = new VariableScope();
+        var services = new MemoryScriptServices(CSharpRunner.CreateTempDirectory());
+        try
+        {
+            var host = new CSharpHost(new ScopeVariableStore(scope), default);
+            var context = new CSharpContext(host, services, default);
+            var lt = new LtRoot(context);
+
+            Check.Equal("a\\|b<br>c", lt.Text.MarkdownCell(" a|b\nc "), "MarkdownCell 转义");
+            Check.Equal("| a | b |", lt.Text.MarkdownRow("a", "b"), "MarkdownRow 拼接");
+
+            string dir = lt.Files.ActionDataDir("selftest");
+            Check.True(Directory.Exists(dir), "ActionDataDir 缺失即建");
+            Check.True(dir.StartsWith(services.TempDir, StringComparison.OrdinalIgnoreCase),
+                "没有资源根时数据目录落临时目录");
+
+            lt.State.Set("lt-suite", "x");
+            Check.Equal("x", lt.State.Get("lt-suite").AsText(), "State 与 ctx 同一张表");
+            Check.True(lt.State.Remove("lt-suite"), "State.Remove");
+        }
+        finally
+        {
+            CSharpRunner.TryDeleteDirectory(services.TempDir);
+        }
+
+        // 单元成员要走 ctx.RunUnit 的同一条管线：放进真实动作里跑一次。
+        var program = new ActionProgram { Id = "lt-suite-run" };
+        var step = new Step { Unit = "script.action" };
+        step.In["source"] = StepArg.FromText("""
+            string Main()
+            {
+                var calc = lt.Actions.RunStep("data.calc", new { operation = "add", a = 2, b = 3 });
+                return calc["text"].AsText();
+            }
+            """);
+        step.Out["value"] = "result";
+        program.Steps.Add(step);
+
+        ActionRunResult result = new ActionEngine().Run(program, new ActionRunOptions());
+        Check.True(result.Ok, "lt.Actions.RunStep 应成功：" + result.Error);
+        Check.Equal("5", result.Variables.TryGetValue("result", out Value? value) ? value?.AsText() : "",
+            "lt.Actions.RunStep 输出回写");
+    }
+
+    private static void StagingScriptShape()
+    {
+        string? draftId = null;
+        try
+        {
+            Dictionary<string, object?> created = AiToolHandlers.StagingCreate(
+                "lt-suite script", "契约自测", null, "action", null, "script");
+            draftId = (string?)created["draftId"];
+            Check.True(!string.IsNullOrEmpty(draftId), "应拿到 draftId");
+            if (string.IsNullOrEmpty(draftId)) return;
+            Check.Equal("script", (string?)created["shape"], "staging_create(shape=script) 应回 shape");
+
+            const string source = """
+                string Main()
+                {
+                    return lt.Text.MarkdownCell("a|b");
+                }
+                """;
+            Dictionary<string, object?> written = AiToolHandlers.StagingWrite(draftId, null, null, source);
+            Check.Equal("script", (string?)written["shape"], "staging_write(source) 应保持脚本形态");
+
+            Dictionary<string, object?> checkedPayload = AiToolHandlers.StagingCheck(draftId, true);
+            Check.Equal("script", (string?)checkedPayload["shape"], "staging_check 应回 shape");
+            Check.True(checkedPayload["errors"] is List<Dictionary<string, object?>> { Count: 0 },
+                "模板 + 合法 lt 调用不应有 error");
+
+            Dictionary<string, object?> broken = AiToolHandlers.StagingWrite(draftId, null, null,
+                "string Main() { return lt.Seleciton.GetText(); }");
+            Check.True(broken != null, "写入错误的 lt 成员");
+            Dictionary<string, object?> badCheck = AiToolHandlers.StagingCheck(draftId, true);
+            Check.True(badCheck["ok"] is false, "lt 成员写错时 check 应为 false");
+            var errors = (List<Dictionary<string, object?>>)badCheck["errors"]!;
+            Check.True(errors.Any(error => error["blocking"] is true && (int)error["line"]! >= 1),
+                "errors[] 应带行列与 blocking");
+        }
+        finally
+        {
+            if (draftId != null) DraftStore.Delete(draftId);
+        }
+    }
+
+    private static void ScriptDocument()
+    {
+        ActionProgram program = ScriptActionDocument.NewProgram("脚本动作自测");
+        Check.Equal(ActionShape.script, ActionShapes.Of(program), "新建脚本动作应是 script 形态");
+
+        string source = ScriptActionDocument.SourceOf(program, null);
+        Check.True(source.Contains("lt.Selection.GetText", StringComparison.Ordinal), "模板应读取选区");
+        Check.Equal(0, LtUsage.Check(source).Count, "模板里的 lt 调用应全部合法");
+
+        ScriptSignature signature = ScriptSignature.Parse(source);
+        Check.True(signature.Ok, "模板签名应合法");
+        CSharpCheckResult check = CSharpRunner.Check(signature.Build(source, null), null, null);
+        Check.True(check.Ok, "模板应能编译：" + check.Message);
+
+        Check.True(ScriptActionDocument.WriteSource(program, source + "\n// 改过"), "源码应能写回");
+        Check.True(ScriptActionDocument.SourceOf(program, null).Contains("改过", StringComparison.Ordinal),
+            "写回的源码应读回");
+
+        // 普通步骤不是脚本动作。
+        var steps = new ActionProgram();
+        steps.Steps.Add(new Step { Unit = "flow.delay" });
+        Check.Equal(ActionShape.steps, ActionShapes.Of(steps), "普通步骤应是 steps 形态");
+        Check.True(ActionShapes.ScriptStep(steps) == null, "普通步骤没有脚本步骤");
+
+        // 文件优先：sourceFile 有值时窗口只读。
+        var fromFile = ScriptActionDocument.NewProgram("来自文件");
+        ActionShapes.ScriptStep(fromFile)!.In["sourceFile"] = StepArg.FromText("script.cs");
+        Check.True(ScriptActionDocument.IsFromFile(fromFile), "sourceFile 应标成只读");
+        Check.False(ScriptActionDocument.WriteSource(fromFile, "不写回去"), "来自文件时不应写回源码");
+    }
+
+    private static void GuideShape()
+    {
+        Dictionary<string, object?> script = AiToolHandlers.Guide("文本", "brief");
+        Check.Equal("script", (string?)script["shape"], "数据变换路线应判为 script");
+        Check.True(script.ContainsKey("script"), "script 形态应带起模板");
+        Dictionary<string, object?> scriptDetail = (Dictionary<string, object?>)script["script"]!;
+        Check.True(((string?)scriptDetail["template"])?.Contains("lt.Selection.GetText",
+            StringComparison.Ordinal) == true, "script 模板应是可跑的起始源码");
+
+        Dictionary<string, object?> steps = AiToolHandlers.Guide("网页", "brief");
+        Check.Equal("steps", (string?)steps["shape"], "有现成单元的界面路线应判为 steps");
+
+        Dictionary<string, object?> either = AiToolHandlers.Guide("完全不存在的任务词", "brief");
+        Check.Equal("either", (string?)either["shape"], "没命中路线时不应硬判形态");
+
+        Dictionary<string, object?> normal = AiToolHandlers.Guide("文本", "normal");
+        var groups = (Dictionary<string, string[]>)normal["toolGroups"]!;
+        var hidden = groups.Values.SelectMany(names => names).ToList();
+        Check.True(hidden.Count > 0, "guide 应给隐藏工具目录");
+        Check.True(!hidden.Contains("ltools_guide"), "常驻工具不应重复出现在隐藏目录");
+        Check.True(hidden.Contains("ltools_actions_list"), "隐藏工具 actions_list 应可被发现");
+    }
+
+    private static void ToolSurface()
+    {        IReadOnlyList<string> resident = McpServer.ResidentTools;
+        Check.Equal(12, resident.Count, "常驻工具应正好 12 个");
+        Check.True(resident.Contains("ltools_guide"), "guide 必须常驻");
+        Check.True(resident.Contains("ltools_docs_get"), "docs_get 必须常驻");
+        Check.True(!resident.Contains("ltools_actions_list"), "actions_list 应按需发现，不常驻");
+
+        Dictionary<string, object?> groups = AiToolHandlers.ToolGroups();
+        Check.True(groups.Count >= 5, "工具目录应覆盖全部组");
+        foreach (string name in resident)
+            Check.True(groups.Values.OfType<string[]>().Any(names => names.Contains(name)),
+                $"常驻工具「{name}」不在工具目录里");
+    }
+}

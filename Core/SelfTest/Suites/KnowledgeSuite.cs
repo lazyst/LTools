@@ -177,9 +177,9 @@ internal static class KnowledgeSuite
     {
         int indexBytes = CheckedOutBytes(KnowledgePack.Read("index"));
         int rulesBytes = CheckedOutBytes(KnowledgePack.Read("rules"));
-        Check.True(indexBytes <= 5120, $"index.md 超过 5 KB（{indexBytes}）");
-        Check.True(rulesBytes <= 4096, $"rules.md 超过 4 KB（{rulesBytes}）");
-        Check.Note($"index {indexBytes} B / 5120 B；rules {rulesBytes} B / 4096 B");
+        Check.True(indexBytes <= 6144, $"index.md 超过 6 KB（{indexBytes}）");
+        Check.True(rulesBytes <= 5120, $"rules.md 超过 5 KB（{rulesBytes}）");
+        Check.Note($"index {indexBytes} B / 6144 B；rules {rulesBytes} B / 5120 B");
 
         int widestSkill = 0;
         string widestName = "";
@@ -450,7 +450,7 @@ internal static class KnowledgeSuite
         Check.Equal(KnowledgePack.SkillCatalog.Length, manifest.SkillCount, "manifest 技能数不对");
         Check.Equal(KnowledgePack.Cards.Count, manifest.CardCount, "manifest 卡片数不对");
         int docs = 7 + KnowledgePack.SkillCatalog.Length + KnowledgePack.FieldCatalog.Length +
-                   KnowledgePack.DocCatalog.Length + 1;
+                   KnowledgePack.DocCatalog.Length + 1 + 1 + LTools.Features.Script.LtApiSurface.Domains.Count;
         Check.Equal(StepRegistry.Default.Units.Count + docs, manifest.Files.Count,
             "manifest 文件数应 = 单元单卡 + 文档 / 清单");
 

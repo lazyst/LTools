@@ -27,7 +27,8 @@ internal static class CSharpRunner
     public static CSharpRunResult Run(
         string code, VariableScope scope, int timeoutMs, CancellationToken token,
         IReadOnlyList<string>? references = null, string? baseDirectory = null,
-        StepContext? context = null, ScriptApartment apartment = ScriptApartment.background)
+        StepContext? context = null, ScriptApartment apartment = ScriptApartment.background,
+        Action<VariableChange>? onVariableSet = null)
     {
         string tempDir = CreateTempDirectory();
         try
@@ -50,6 +51,7 @@ internal static class CSharpRunner
                 Variables = new ScopeVariableStore(scope),
                 Services = services,
                 Token = token,
+                OnVariableSet = onVariableSet,
             });
         }
         finally
@@ -168,6 +170,10 @@ internal sealed class MemoryScriptServices : IScriptServices
         string subActionId, IReadOnlyDictionary<string, Value> inputs) =>
         throw ActionErrors.Precondition("当前环境没有动作引擎，不能调用子动作");
 
+    public IReadOnlyDictionary<string, Value> CallSub(
+        string reference, IReadOnlyDictionary<string, Value> inputs) =>
+        throw ActionErrors.Precondition("当前环境没有动作引擎，不能调用子动作");
+
     public IReadOnlyDictionary<string, Value> RunUnit(
         string key, IReadOnlyDictionary<string, Value> inputs) =>
         throw ActionErrors.Precondition("当前环境没有动作引擎，不能调用动作单元");
@@ -232,6 +238,17 @@ internal sealed class EngineScriptServices : IScriptServices
                 $"ctx.Call 只能调用当前动作里的子动作：{id}（全局子动作库不开放给脚本）");
 
         return _context.Engine.RunSubActionWithInputs(_context.State, id, inputs);
+    }
+
+    public IReadOnlyDictionary<string, Value> CallSub(
+        string reference, IReadOnlyDictionary<string, Value> inputs)
+    {
+        EnsureOwnerThread("lt.Actions.CallSub");
+
+        string name = (reference ?? "").Trim();
+        if (name.Length == 0) throw ActionErrors.Precondition("lt.Actions.CallSub 的子动作名不能为空");
+
+        return _context.Engine.RunSubActionWithInputs(_context.State, name, inputs);
     }
 
     public IReadOnlyDictionary<string, Value> RunUnit(

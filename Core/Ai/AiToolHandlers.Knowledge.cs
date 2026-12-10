@@ -104,6 +104,30 @@ internal static partial class AiToolHandlers
             ["next"] = new[] { "ltools_units_get", "ltools_staging_create", "ltools_staging_write" },
         };
 
+        // 形态：数据变换 / 文本 / 表格直接给脚本骨架；有现成单元的界面流程仍走步骤。
+        bool scriptRoute = exact && matched.Any(route =>
+            route.Units.Contains("script.action", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(route.Skill, "script-action", StringComparison.Ordinal));
+        payload["shape"] = !exact ? "either" : scriptRoute ? "script" : "steps";
+        if (scriptRoute)
+        {
+            payload["script"] = new Dictionary<string, object?>
+            {
+                ["unit"] = ActionShapes.ScriptUnitKey,
+                ["create"] = "ltools_staging_create(title, shape=\"script\")",
+                ["write"] = "ltools_staging_write(draftId, source)",
+                ["template"] = ActionShapes.ScriptTemplate,
+            };
+        }
+
+        if (level != "brief")
+        {
+            // 隐藏工具目录（常驻的 12 个已在 tools/list 里）：按组给名字，agent 据此直接调用。
+            payload["toolGroups"] = ToolGroups()
+                .ToDictionary(pair => pair.Key, pair => ((string[])pair.Value!)
+                    .Where(name => !McpServer.ResidentTools.Contains(name)).ToArray());
+        }
+
         if (level != "brief")
         {
             // 任务已命中路线时不再铺能力地图：路线卡已经是「去哪找」的答案。

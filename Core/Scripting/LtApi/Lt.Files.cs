@@ -1,0 +1,94 @@
+using System.IO;
+using LTools.Core.Actions;
+
+namespace LTools.Features.Script;
+
+/// <summary>文件读写、目录、动作自己的数据目录。</summary>
+public sealed class LtFiles
+{
+    private readonly LtInvoke _lt;
+
+    internal LtFiles(LtInvoke lt) => _lt = lt;
+
+    /// <summary>读文本文件；不存在时返回空串。</summary>
+    [LtUnit("file.read", Summary = "读文本文件；不存在时返回空串", Returns = "string")]
+    public string ReadText(string path, string? encoding = null) =>
+        _lt.Text(_lt.Run("file.read", ("path", path), ("encoding", encoding)), "text");
+
+    /// <summary>写文本文件；目录不存在会自动建。</summary>
+    [LtUnit("file.write", Summary = "写文本文件；目录不存在会自动建", Returns = "bool")]
+    public bool WriteText(string path, string text, bool append = false) =>
+        _lt.Flag(_lt.Run("file.write", ("path", path), ("text", text), ("append", append)), "ok");
+
+    /// <summary>按行追加（每行后补换行）。</summary>
+    [LtUnit("file.write", Summary = "按行追加到文本文件（每行后补换行）", Returns = "bool")]
+    public bool AppendLines(string path, IEnumerable<string> lines) =>
+        _lt.Flag(_lt.Run("file.write",
+            ("path", path),
+            ("text", string.Join("\n", lines ?? Array.Empty<string>()) + "\n"),
+            ("append", true)), "ok");
+
+    /// <summary>路径是否存在。</summary>
+    [LtUnit("file.exists", Summary = "路径是否存在", Returns = "bool")]
+    public bool Exists(string path) =>
+        _lt.Flag(_lt.Run("file.exists", ("path", path)), "exists");
+
+    /// <summary>列出目录里的文件 / 子目录。</summary>
+    [LtUnit("file.list", Summary = "按通配符列出目录内容", Returns = "IReadOnlyList<string>")]
+    public IReadOnlyList<string> List(string path, string? pattern = null, bool recursive = false,
+        int? limit = null, string? include = null) =>
+        _lt.Items(_lt.Run("file.list",
+            ("path", path),
+            ("pattern", pattern),
+            ("recursive", recursive),
+            ("limit", limit),
+            ("include", include)), "list");
+
+    /// <summary>生成一个还没被占用的临时文件路径（不创建文件）。</summary>
+    [LtUnit("file.tempPath", Summary = "生成一个临时文件路径（不创建文件）", Returns = "string")]
+    public string TempPath(string? ext = null) =>
+        _lt.Text(_lt.Run("file.tempPath", ("ext", ext)), "path");
+
+    /// <summary>
+    /// 动作自己的数据目录（<c>files/data</c>），缺失即建；可选子目录名。
+    /// 跟着动作一起导出 / 备份，不用用户手拼路径。
+    /// </summary>
+    [LtUnit(null, Summary = "动作自己的数据目录（files/data，缺失即建）", Returns = "string")]
+    public string ActionDataDir(string? name = null)
+    {
+        string root = _lt.Context.FilesDir ?? _lt.Context.TempDir;
+        string dir = Path.Combine(root, "data");
+        string child = (name ?? "").Trim();
+        if (child.Length > 0)
+        {
+            if (child.IndexOfAny(new[] { '\\', '/' }) >= 0 || child is "." or "..")
+                throw ActionErrors.Precondition($"数据目录名不能带路径分隔符：{child}");
+            dir = Path.Combine(dir, child);
+        }
+
+        Directory.CreateDirectory(dir);
+        return dir;
+    }
+
+    /// <summary>复制文件或目录。</summary>
+    [LtUnit("file.operation", Summary = "复制文件或目录", Returns = "string")]
+    public string Copy(string path, string target, bool overwrite = false) =>
+        _lt.Text(_lt.Run("file.operation",
+            ("operation", "copy"), ("path", path), ("target", target), ("overwrite", overwrite)), "path");
+
+    /// <summary>移动 / 重命名文件或目录。</summary>
+    [LtUnit("file.operation", Summary = "移动 / 重命名文件或目录", Returns = "string")]
+    public string Move(string path, string target, bool overwrite = false) =>
+        _lt.Text(_lt.Run("file.operation",
+            ("operation", "move"), ("path", path), ("target", target), ("overwrite", overwrite)), "path");
+
+    /// <summary>删除文件或目录（目录递归删除）。</summary>
+    [LtUnit("file.operation", Summary = "删除文件或目录（目录递归删除）", Returns = "string")]
+    public string Delete(string path) =>
+        _lt.Text(_lt.Run("file.operation", ("operation", "delete"), ("path", path)), "path");
+
+    /// <summary>新建目录（已存在不报错）。</summary>
+    [LtUnit("file.operation", Summary = "新建目录（已存在不报错）", Returns = "string")]
+    public string MakeDir(string path) =>
+        _lt.Text(_lt.Run("file.operation", ("operation", "mkdir"), ("path", path)), "path");
+}

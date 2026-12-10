@@ -36,6 +36,8 @@ internal static class Program
             ConcurrentDifferent();
             ConcurrentSameAction();
             ChildRuns();
+            ScriptActionInterop();
+            SubActionTitleAddressing();
             ParallelBranches();
             QueueAndDedupe();
             CancelOne();
@@ -167,6 +169,219 @@ internal static class Program
 
         RunCoordinator.CancelAll();
         Check("子运行：全停后清空", WaitFor(() => RunningActions.Count == 0, 3000));
+    }
+
+    /// <summary>
+    /// 脚本动作 ↔ 组合动作：脚本用 <c>lt.Actions.Call</c> 调组合，组合用 <c>run.start / run.wait</c> 调脚本；
+    /// 两个互相调用时，调用链检查必须拒绝，不能无限递归。
+    /// </summary>
+    private static void ScriptActionInterop()
+    {
+        AppState.ActionRun = new ActionRunConfig(ActionRunMode.concurrent, MaxConcurrent: 4, MaxQueued: 4);
+
+        // 组合 C1：data.calc 2 + 3 → out（声明为输出）。
+        var combo = new ActionDto { Id = $"smoke-{Tag}-组合", Name = $"组合-{Tag}" };
+        var comboProgram = new ActionProgram { Name = combo.Name };
+        comboProgram.Variables.Add(new VariableDef
+        {
+            Key = "out", Type = ValueKind.text, Direction = VariableDirection.output,
+        });
+        var calc = Step.Of("data.calc").WithText("operation", "add")
+            .With("a", StepArg.FromNumber(2)).With("b", StepArg.FromNumber(3));
+        calc.Out["text"] = "out";
+        comboProgram.Steps.Add(calc);
+        combo.Program = comboProgram;
+        ActionRegistry.Register(combo);
+
+        // 脚本 S1：调组合，拿组合声明的输出。
+        var script = new ActionDto { Id = $"smoke-{Tag}-脚本", Name = $"脚本-{Tag}" };
+        var scriptProgram = new ActionProgram { Name = script.Name };
+        scriptProgram.Variables.Add(new VariableDef
+        {
+            Key = "answer", Type = ValueKind.text, Direction = VariableDirection.output,
+        });
+        var scriptStep = new Step { Unit = "script.action" };
+        scriptStep.In["permission"] = StepArg.FromText("inherit");
+        scriptStep.In["source"] = StepArg.FromText($$"""
+            string Main()
+            {
+                var r = lt.Actions.Call("{{combo.Name}}");
+                if (!r.Done || r.State != "done") throw new System.Exception(r.Error);
+                return r.Outputs["out"].AsText();
+            }
+            """);
+        scriptStep.Out["value"] = "answer";
+        scriptProgram.Steps.Add(scriptStep);
+        script.Program = scriptProgram;
+        ActionRegistry.Register(script);
+
+        ActionRunResult? scriptResult = RunActionToEnd(script);
+        Check("脚本调组合：成功", scriptResult?.Ok == true, scriptResult?.Error);
+        Check("脚本调组合：输出 5", Var(scriptResult, "answer") == "5", Var(scriptResult, "answer"));
+
+        // lt.Actions.CallSub：脚本按唯一标题调动作内子动作。
+        var subHost = new ActionDto { Id = $"smoke-{Tag}-CallSub", Name = $"CallSub-{Tag}" };
+        var subProgram = new ActionProgram { Name = subHost.Name };
+        subProgram.Variables.Add(new VariableDef
+        {
+            Key = "subAnswer", Type = ValueKind.text, Direction = VariableDirection.output,
+        });
+        var local = new SubActionDef { Id = "local-call", Name = $"本地子动作-{Tag}" };
+        local.Variables.Add(new VariableDef
+        {
+            Key = "y", Type = ValueKind.text, Direction = VariableDirection.output,
+        });
+        local.Steps.Add(Step.Of("flow.set").WithText("name", "y").WithText("value", "called"));
+        subProgram.SubActions.Add(local);
+        var callSubStep = new Step { Unit = "script.action" };
+        callSubStep.In["permission"] = StepArg.FromText("inherit");
+        callSubStep.In["source"] = StepArg.FromText($$"""
+            string Main()
+            {
+                var r = lt.Actions.CallSub("{{local.Name}}");
+                return r["y"].AsText();
+            }
+            """);
+        callSubStep.Out["value"] = "subAnswer";
+        subProgram.Steps.Add(callSubStep);
+        subHost.Program = subProgram;
+        ActionRegistry.Register(subHost);
+
+        ActionRunResult? subResult = RunActionToEnd(subHost);
+        Check("lt.Actions.CallSub：成功", subResult?.Ok == true, subResult?.Error);
+        Check("lt.Actions.CallSub：输出 called", Var(subResult, "subAnswer") == "called", Var(subResult, "subAnswer"));
+
+        // 脚本 S2：只返回一个值，供组合 C2 通过 run.start / run.wait 取回。
+        var leaf = new ActionDto { Id = $"smoke-{Tag}-叶子", Name = $"脚本叶子-{Tag}" };
+        var leafProgram = new ActionProgram { Name = leaf.Name };
+        leafProgram.Variables.Add(new VariableDef
+        {
+            Key = "answer", Type = ValueKind.text, Direction = VariableDirection.output,
+        });
+        var leafStep = new Step { Unit = "script.action" };
+        leafStep.In["permission"] = StepArg.FromText("inherit");
+        leafStep.In["source"] = StepArg.FromText("string Main() { return \"42\"; }");
+        leafStep.Out["value"] = "answer";
+        leafProgram.Steps.Add(leafStep);
+        leaf.Program = leafProgram;
+        ActionRegistry.Register(leaf);
+
+        var parent = new ActionDto { Id = $"smoke-{Tag}-父组合", Name = $"父组合-{Tag}" };
+        var parentProgram = new ActionProgram { Name = parent.Name };
+        parentProgram.Variables.Add(new VariableDef { Key = "subRunId", Type = ValueKind.text });
+        parentProgram.Variables.Add(new VariableDef { Key = "childOut", Type = ValueKind.@object });
+        var start = new Step { Unit = "run.start" };
+        start.In["action"] = StepArg.FromText(leaf.Name);
+        start.Out["runId"] = "subRunId";
+        parentProgram.Steps.Add(start);
+        var wait = new Step { Unit = "run.wait" };
+        wait.In["run"] = StepArg.FromVar("subRunId");
+        wait.In["waitMs"] = StepArg.FromNumber(-1);
+        wait.Out["outputs"] = "childOut";
+        parentProgram.Steps.Add(wait);
+        parent.Program = parentProgram;
+        ActionRegistry.Register(parent);
+
+        ActionRunResult? parentResult = RunActionToEnd(parent);
+        string childAnswer = "";
+        if (parentResult != null && parentResult.Variables.TryGetValue("childOut", out Value? child) &&
+            child != null && child.Members.TryGetValue("answer", out Value? answer) && answer != null)
+            childAnswer = answer.AsText();
+        Check("组合调脚本：成功", parentResult?.Ok == true, parentResult?.Error);
+        Check("组合调脚本：拿到 42", childAnswer == "42", childAnswer);
+
+        // 成环：组合 C3 的 run.start 指向脚本 S3，S3 又用 lt.Actions.Call 调 C3。
+        var loopCombo = new ActionDto { Id = $"smoke-{Tag}-循环组合", Name = $"循环组合-{Tag}" };
+        var loopProgram = new ActionProgram { Name = loopCombo.Name };
+        loopProgram.Variables.Add(new VariableDef { Key = "loopRunId", Type = ValueKind.text });
+        var loopStart = new Step { Unit = "run.start" };
+        loopStart.In["action"] = StepArg.FromText($"脚本循环-{Tag}");
+        loopStart.Out["runId"] = "loopRunId";
+        loopProgram.Steps.Add(loopStart);
+        var loopWait = new Step { Unit = "run.wait" };
+        loopWait.In["run"] = StepArg.FromVar("loopRunId");
+        loopWait.In["waitMs"] = StepArg.FromNumber(-1);
+        loopProgram.Steps.Add(loopWait);
+        loopCombo.Program = loopProgram;
+        ActionRegistry.Register(loopCombo);
+
+        var loopScript = new ActionDto { Id = $"smoke-{Tag}-循环脚本", Name = $"脚本循环-{Tag}" };
+        var loopScriptProgram = new ActionProgram { Name = loopScript.Name };
+        var loopStep = new Step { Unit = "script.action" };
+        loopStep.In["permission"] = StepArg.FromText("inherit");
+        loopStep.In["source"] = StepArg.FromText($$"""
+            string Main()
+            {
+                var r = lt.Actions.Call("{{loopCombo.Name}}");
+                if (!r.Done || r.State != "done") throw new System.Exception(r.Error);
+                return "should not run";
+            }
+            """);
+        loopScriptProgram.Steps.Add(loopStep);
+        loopScript.Program = loopScriptProgram;
+        ActionRegistry.Register(loopScript);
+
+        ActionRunResult? loopResult = RunActionToEnd(loopScript);
+        Check("脚本 ↔ 组合成环：被拒", loopResult?.Ok == false, loopResult?.Error);
+        Check("成环错误说明调用链",
+            (loopResult?.Error ?? "").Contains("调用链", StringComparison.Ordinal) ||
+            (loopResult?.Error ?? "").Contains("递归", StringComparison.Ordinal),
+            loopResult?.Error);
+
+        RunCoordinator.CancelAll();
+        WaitFor(() => RunningActions.Count == 0, 3000);
+    }
+
+    /// <summary>sub.run 的标题寻址：输入写子动作名称（不是 Id）也能调用，同名多个要拒绝。</summary>
+    private static void SubActionTitleAddressing()
+    {
+        var host = new ActionDto { Id = $"smoke-{Tag}-子动作宿主", Name = $"子动作宿主-{Tag}" };
+        var program = new ActionProgram { Name = host.Name };
+        program.Variables.Add(new VariableDef
+        {
+            Key = "out", Type = ValueKind.text, Direction = VariableDirection.output,
+        });
+
+        var sub = new SubActionDef { Id = "local-sub", Name = $"本地子动作-{Tag}" };
+        sub.Variables.Add(new VariableDef
+        {
+            Key = "y", Type = ValueKind.text, Direction = VariableDirection.output,
+        });
+        var set = new Step { Unit = "flow.set" };
+        set.In["name"] = StepArg.FromText("y");
+        set.In["value"] = StepArg.FromText("done");
+        sub.Steps.Add(set);
+        program.SubActions.Add(sub);
+
+        var run = new Step { Unit = "sub.run" };
+        run.In["subAction"] = StepArg.FromText(sub.Name);
+        run.Out["y"] = "out";
+        program.Steps.Add(run);
+        host.Program = program;
+        ActionRegistry.Register(host);
+
+        ActionRunResult? result = RunActionToEnd(host);
+        Check("sub.run 标题寻址：成功", result?.Ok == true, result?.Error);
+        Check("sub.run 标题寻址：输出回写", Var(result, "out") == "done", Var(result, "out"));
+    }
+
+    private static ActionRunResult? RunActionToEnd(ActionDto action)
+    {
+        ActionRunResult? captured = null;
+        RunSubmission submission = RunCoordinator.Submit(new RunJob
+        {
+            Program = action.Program!,
+            Name = action.Name,
+            ActionId = action.Id,
+            Notify = false,
+            RecordHistory = false,
+            WriteFailureReport = false,
+            Completed = result => captured = result,
+        });
+
+        if (submission != RunSubmission.Started) return captured;
+        WaitFor(() => captured != null && RunningActions.Count == 0, 10000);
+        return captured;
     }
 
     private static void ParallelBranches()

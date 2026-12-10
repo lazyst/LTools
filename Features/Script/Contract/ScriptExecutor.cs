@@ -30,6 +30,9 @@ internal sealed class ScriptExecution
     public required IScriptServices Services { get; init; }
 
     public CancellationToken Token { get; init; }
+
+    /// <summary>脚本每次写回变量（值真的变了）时回调；测试面板变量变化页用。</summary>
+    public Action<VariableChange>? OnVariableSet { get; init; }
 }
 
 /// <summary>
@@ -39,20 +42,27 @@ internal static class ScriptExecutor
 {
     public static CSharpRunResult Execute(ScriptExecution request)
     {
-        CSharpRunResult result = ExecuteCore(request);
+        var changes = new List<VariableChange>();
+        CSharpRunResult result = ExecuteCore(request, changes);
         result.Apartment = ScriptApartments.IsSta(request.Apartment)
             ? "STA"
             : request.Apartment == ScriptApartment.mta
                 ? "MTA"
                 : Thread.CurrentThread.GetApartmentState().ToString();
+        lock (changes) result.VariableChanges = changes.ToArray();
         return result;
     }
 
-    private static CSharpRunResult ExecuteCore(ScriptExecution request)
+    private static CSharpRunResult ExecuteCore(ScriptExecution request, List<VariableChange> changes)
     {
         var host = new CSharpHost(request.Variables, request.Token);
         var context = new CSharpContext(host, request.Services, request.Token);
-        var globals = new CSharpGlobals { vars = host, ctx = context };
+        var globals = new CSharpGlobals { vars = host, ctx = context, lt = new LtRoot(context) };
+        host.OnSet = change =>
+        {
+            lock (changes) changes.Add(change);
+            request.OnVariableSet?.Invoke(change);
+        };
 
         try
         {

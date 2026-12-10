@@ -119,6 +119,10 @@ public sealed class ScriptActionUnit : IStepUnit, IValidatingUnit
         foreach (string error in signature.Errors) ctx.Error("source", error);
         if (!signature.Ok) return;
 
+        // 成员 / 参数的拼写错误在编译前就是 error：别让它们只在运行期炸。
+        foreach (LtIssue issue in LtUsage.Check(source))
+            ctx.Error("source", $"第 {issue.Line} 行第 {issue.Column} 列：{issue.Message}");
+
         string? entry = ProgramWalker.LiteralText(ctx.Step, "entry")?.Trim();
         if (!string.IsNullOrEmpty(entry) && signature.Find(entry) == null)
             ctx.Error("entry", $"源码里没有入口方法「{entry}」：可用 "

@@ -477,11 +477,16 @@ public sealed class ActionEngine
 
         // 动作内子动作优先：它们只属于本次运行的动作，不经过全局库。
         // 本地 id 是 slug（如 print），全局是 ULID，两者实际不会撞；撞了也按本地算。
-        foreach (var local in (program ?? state.Program).SubActions)
+        var locals = (program ?? state.Program).SubActions;
+        foreach (var local in locals)
         {
             if (string.Equals((local.Id ?? "").Trim(), id, StringComparison.OrdinalIgnoreCase))
                 return (local, null);
         }
+
+        // 「调用子动作」也认标题：先按动作内名称（唯一），再按公共库名称（唯一）。
+        SubActionDef? localByName = FindSubActionByName(locals, id);
+        if (localByName != null) return (localByName, null);
 
         // 草稿环境里草稿优先：试运行要能跑到还没采纳的改动。
         string? scope = resourceRoot ?? state.Options.ResourceRoot;
@@ -489,7 +494,21 @@ public sealed class ActionEngine
             return (draft.Def, draft);
 
         var resolver = state.Options.SubActionResolver ?? SubActionStore.Load;
-        return (resolver(id), null);
+        SubActionDef? resolved = resolver(id);
+        return (resolved ?? FindSubActionByName(SubActionStore.LoadAll(), id), null);
+    }
+
+    /// <summary>按标题找子动作；同名多个时直接报错，不替用户猜。</summary>
+    private static SubActionDef? FindSubActionByName(IEnumerable<SubActionDef> defs, string name)
+    {
+        List<SubActionDef> matches = defs
+            .Where(def => string.Equals((def.Name ?? "").Trim(), name, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (matches.Count == 1) return matches[0];
+        if (matches.Count > 1)
+            throw ActionErrors.Precondition(
+                $"子动作标题「{name}」不唯一（{matches.Count} 个同名子动作）；请改用子动作 Id");
+        return null;
     }
 
     /// <summary>

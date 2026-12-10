@@ -63,6 +63,15 @@ public sealed class ActionRunOptions
     /// </summary>
     public bool Unlimited { get; init; }
 
+    /// <summary>
+    /// 记录脚本写回的变量（测试面板「变量变化」页）。打开后 <see cref="OnVariableChanged"/> 会在每次
+    /// <c>vars.Set*</c> 且值真的变化时回调；步骤之外的变量写入不受影响。
+    /// </summary>
+    public bool CaptureVariables { get; init; }
+
+    /// <summary>脚本写变量时的回调（只有 <see cref="CaptureVariables"/> 为真时触发）。</summary>
+    public Action<VariableChange>? OnVariableChanged { get; init; }
+
     /// <summary>诊断日志回调（不依赖 UI）。</summary>
     public Action<string>? Log { get; init; }
 

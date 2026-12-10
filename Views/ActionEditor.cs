@@ -3,6 +3,7 @@ using System.Windows;
 using LTools.Core.Actions;
 using LTools.Core.Storage;
 using LTools.Features;
+using LTools.Features.Script;
 
 namespace LTools.Views;
 
@@ -39,10 +40,18 @@ internal static class ActionEditor
     /// <param name="resourceRoot">草稿的资源根（<c>staging/&lt;id&gt;/files</c>）：编辑草稿时传它，
     /// 编辑器里的测试与校验才认 <c>files/x.png</c>；正式动作不传，自动取它自己的
     /// <c>actions/&lt;id&gt;/files</c>。</param>
+    /// <param name="shape">动作形态；不传就按 <see cref="ActionShapes.Of"/> 派生。
+    /// 新建脚本动作时传 <see cref="ActionShape.script"/>，直接进脚本窗口并带上起始模板。</param>
     public static void Open(Window? owner, string title, ActionDto? existing, Action<ActionDto> onSaved,
-        string? resourceRoot = null)
+        string? resourceRoot = null, ActionShape? shape = null)
     {
         existing ??= new ActionDto { Id = ActionRegistry.NextId(), Icon = IconCatalog.Default };
+
+        if ((shape ?? ActionShapes.Of(existing.Program)) == ActionShape.script)
+        {
+            OpenScript(owner, title, existing, onSaved, resourceRoot);
+            return;
+        }
 
         string? key = KeyOf(existing, resourceRoot);
         if (SingleEditor.Reveal(key)) return;
@@ -52,6 +61,38 @@ internal static class ActionEditor
             Owner = owner,
             Topmost = false,
             ResourceRoot = resourceRoot ?? ActionStore.EditorResourceRootFor(existing.Id),
+        };
+
+        Track(key, dlg, () =>
+        {
+            if (dlg.Result is { } saved) onSaved(saved);
+        });
+    }
+
+    /// <summary>脚本动作：独立窗口，写源码就是编辑动作本体（保存走同一套签名同步）。</summary>
+    private static void OpenScript(Window? owner, string title, ActionDto existing,
+        Action<ActionDto> onSaved, string? resourceRoot)
+    {
+        string? key = KeyOf(existing, resourceRoot);
+        if (SingleEditor.Reveal(key)) return;
+
+        ActionDto dto = existing.Clone();
+        if (string.IsNullOrWhiteSpace(dto.Id)) dto.Id = ActionRegistry.NextId();
+        if (string.IsNullOrWhiteSpace(dto.Name)) dto.Name = title;
+        if (string.IsNullOrWhiteSpace(dto.Icon) || dto.Icon == IconCatalog.Default) dto.Icon = "script";
+
+        ActionProgram program = ActionShapes.IsScript(dto.Program)
+            ? dto.Program!.Clone()
+            : ScriptActionDocument.NewProgram(dto.Name);
+        program.Id = dto.Id;
+        program.Name = dto.Name;
+        program.Icon = dto.Icon!;
+        dto.Program = program;
+
+        var dlg = new ScriptActionWindow(dto, program, resourceRoot ?? ActionStore.EditorResourceRootFor(dto.Id))
+        {
+            Owner = owner,
+            Topmost = false,
         };
 
         Track(key, dlg, () =>

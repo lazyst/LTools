@@ -1,4 +1,5 @@
 using System.Net;
+using System.Reflection;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -152,6 +153,9 @@ internal static class McpServer
             Args = Array.Empty<string>(),
         });
 
+        (McpServerPrimitiveCollection<McpServerTool> allTools,
+            McpServerPrimitiveCollection<McpServerTool> residentTools) = BuildTools();
+
         // 控制台日志在 WinExe 里没有意义，还会把 MCP 的 stdout 弄脏（stdio 桥以后要用）。
         // 只把 Warning 以上（MCP SDK 内部错误）写到 ai/mcp-debug.log，正常请求不落盘。
         builder.Logging.ClearProviders();
@@ -175,8 +179,14 @@ internal static class McpServer
                     "你只能写暂存区草稿（ltools_staging_*），正式动作与子动作对你只读；采纳只能由用户在面板左栏的暂存区点。" +
                     "check 只证明结构与语法；真跑要用户打开「允许 AI 真跑」。错误回执带 code / hint / docs / stateUnknown，先读 hint。";
             })
-            .WithHttpTransport(options => options.Stateless = true)
-            .WithToolsFromAssembly(typeof(AiTools).Assembly);
+            .WithHttpTransport(options => options.Stateless = true);
+        builder.Services.Configure<McpServerOptions>(options =>
+        {
+            options.ToolCollection = residentTools;
+            options.Capabilities ??= new ServerCapabilities();
+            options.Capabilities.Tools ??= new ToolsCapability();
+            options.Handlers.CallToolHandler = (context, token) => CallAny(allTools, context, token);
+        });
 
         var app = builder.Build();
 
@@ -245,6 +255,78 @@ internal static class McpServer
         }, TaskScheduler.Default);
 
         AppLog.Info("Ai", $"MCP 服务已启动：{url}{Route}（只读正式库，写草稿）");
+    }
+
+    /// <summary>
+    /// 常驻工具：`tools/list` 只列这 12 个（约 5,000 token 以内）。其余工具仍在全量表里，
+    /// 由 <see cref="CallAny"/> 按名字调用；`guide` 回执带工具目录，agent 按目录发现它们。
+    /// </summary>
+    private static readonly string[] ResidentToolNames =
+    {
+        "ltools_guide",
+        "ltools_staging_create", "ltools_staging_write", "ltools_staging_patch",
+        "ltools_staging_check", "ltools_staging_run", "ltools_staging_save",
+        "ltools_staging_list", "ltools_staging_delete",
+        "ltools_units_list", "ltools_units_get", "ltools_docs_get",
+    };
+
+    /// <summary>常驻工具名（`tools/list` 只列这些；自测用它守卫体积与顺序）。</summary>
+    internal static IReadOnlyList<string> ResidentTools => ResidentToolNames;
+
+    /// <summary>全量工具、常驻工具（`tools/list` 只挂后者）。</summary>
+    private static (McpServerPrimitiveCollection<McpServerTool> All,
+        McpServerPrimitiveCollection<McpServerTool> Resident) BuildTools()
+    {
+        var all = new McpServerPrimitiveCollection<McpServerTool>();
+        var resident = new McpServerPrimitiveCollection<McpServerTool>();
+
+        foreach (Type type in typeof(AiTools).Assembly.GetTypes())
+        {
+            foreach (MethodInfo method in type.GetMethods(
+                         BindingFlags.Public | BindingFlags.NonPublic |
+                         BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+            {
+                McpServerToolAttribute? attribute = method.GetCustomAttribute<McpServerToolAttribute>();
+                if (attribute?.Name == null) continue;
+
+                object? target = method.IsStatic ? null : Activator.CreateInstance(type);
+                McpServerTool tool = McpServerTool.Create(method, target, new McpServerToolCreateOptions());
+                all.Add(tool);
+            }
+        }
+
+        foreach (string name in ResidentToolNames)
+            if (all.TryGetPrimitive(name, out McpServerTool? tool) && tool != null)
+                resident.Add(tool);
+
+        return (all, resident);
+    }
+
+    /// <summary>按名字调任意已注册工具（常驻 + 隐藏）。</summary>
+    private static ValueTask<CallToolResult> CallAny(
+        McpServerPrimitiveCollection<McpServerTool> all,
+        RequestContext<CallToolRequestParams> context,
+        CancellationToken token)
+    {
+        string name = context.Params?.Name ?? "";
+        if (!all.TryGetPrimitive(name, out McpServerTool? tool) || tool == null)
+        {
+            return ValueTask.FromResult(new CallToolResult
+            {
+                IsError = true,
+                Content = new List<ContentBlock> { new TextContentBlock { Text = $"未知工具：{name}" } },
+            });
+        }
+
+        var call = new RequestContext<CallToolRequestParams>(
+            context.Server, context.JsonRpcRequest, context.Params!)
+        {
+            MatchedPrimitive = tool,
+            Services = context.Services,
+            User = context.User,
+            JsonRpcMessage = context.JsonRpcMessage,
+        };
+        return tool.InvokeAsync(call, token);
     }
 
     private static string ProvidedToken(HttpContext ctx)

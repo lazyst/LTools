@@ -82,6 +82,11 @@ internal sealed class HostScriptServices : IScriptServices
         throw ActionErrors.Precondition(
             "普通权限模式不支持 ctx.Call：改成「继承 LTools」权限，或用动作步骤编排子动作");
 
+    public IReadOnlyDictionary<string, Value> CallSub(
+        string reference, IReadOnlyDictionary<string, Value> inputs) =>
+        throw ActionErrors.Precondition(
+            "普通权限模式不支持 lt.Actions.CallSub：改成「继承 LTools」权限，或用动作步骤编排子动作");
+
     public IReadOnlyDictionary<string, Value> RunUnit(
         string key, IReadOnlyDictionary<string, Value> inputs) =>
         throw ActionErrors.Precondition(

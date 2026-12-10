@@ -27,8 +27,10 @@
     <Compile Include="..\Core\Running\RunStopReason.cs" Link="Contract\RunStopReason.cs" />
     <Compile Include="..\Core\Actions\ActionErrorKind.cs" Link="Contract\ActionErrorKind.cs" />
     <Compile Include="..\Core\Actions\StepFailureException.cs" Link="Contract\StepFailureException.cs" />
+    <Compile Include="..\Core\Actions\VariableChange.cs" Link="Contract\VariableChange.cs" />
     <!-- 脚本动作的 [ActionParameter] / [ActionMenu]：普通权限宿主也要能编译用到它们的源码。 -->
     <Compile Include="..\Core\Scripting\ScriptAttributes.cs" Link="Contract\ScriptAttributes.cs" />
+    <Compile Include="..\Core\Scripting\LtApi\*.cs" Link="Contract\LtApi\%(Filename)%(Extension)" />
     <Compile Include="..\Features\Script\Contract\*.cs" Link="Contract\%(Filename)%(Extension)" />
   </ItemGroup>
 

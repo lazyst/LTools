@@ -1,0 +1,59 @@
+namespace LTools.Features.Script;
+
+/// <summary>文本处理与 Markdown 表格片段。</summary>
+public sealed class LtText
+{
+    private readonly LtInvoke _lt;
+
+    internal LtText(LtInvoke lt) => _lt = lt;
+
+    /// <summary>
+    /// 转义成 Markdown 表格单元格：去首尾空白、<c>|</c> 转义、换行转 <c>&lt;br&gt;</c>。
+    /// </summary>
+    [LtUnit(null, Summary = "转义成 Markdown 表格单元格（去空白 / 转义 | / 换行转 <br>）", Returns = "string")]
+    public string MarkdownCell(string text) =>
+        (text ?? "").Trim()
+            .Replace("|", "\\|", StringComparison.Ordinal)
+            .Replace("\r\n", "<br>", StringComparison.Ordinal)
+            .Replace("\n", "<br>", StringComparison.Ordinal)
+            .Replace("\r", "<br>", StringComparison.Ordinal);
+
+    /// <summary>拼一行 Markdown 表格：<c>| a | b |</c>（单元格原样拼，不重复转义）。</summary>
+    [LtUnit(null, Summary = "拼一行 Markdown 表格：| a | b |", Returns = "string")]
+    public string MarkdownRow(params string[] cells) =>
+        "| " + string.Join(" | ", cells ?? Array.Empty<string>()) + " |";
+
+    /// <summary>去首尾空白。</summary>
+    [LtUnit("text.process", Summary = "去首尾空白", Returns = "string")]
+    public string Trim(string text) =>
+        _lt.Text(_lt.Run("text.process", ("operation", "trim"), ("text", text)), "text");
+
+    /// <summary>正则提取全部命中（或指定分组）。</summary>
+    [LtUnit("text.regex", Summary = "正则提取全部命中（或指定分组）", Returns = "IReadOnlyList<string>")]
+    public IReadOnlyList<string> Regex(string text, string pattern, int group = 0, bool ignoreCase = false) =>
+        _lt.Items(_lt.Run("text.regex",
+            ("text", text), ("pattern", pattern), ("group", group), ("ignoreCase", ignoreCase)), "list");
+
+    /// <summary>替换文本（区分大小写，与「文本处理」一致）。</summary>
+    [LtUnit("text.process", Summary = "替换文本", Returns = "string")]
+    public string Replace(string text, string find, string replace) =>
+        _lt.Text(_lt.Run("text.process",
+            ("operation", "replace"), ("text", text), ("find", find), ("replace", replace)), "text");
+
+    /// <summary>按分隔符拆成列表。</summary>
+    [LtUnit("text.process", Summary = "按分隔符拆成列表", Returns = "IReadOnlyList<string>")]
+    public IReadOnlyList<string> Split(string text, string? separator = null) =>
+        _lt.Items(_lt.Run("text.process",
+            ("operation", "split"), ("text", text), ("separator", separator)), "list");
+
+    /// <summary>把列表拼成一段文本。</summary>
+    [LtUnit("text.process", Summary = "把列表拼成一段文本", Returns = "string")]
+    public string Join(IEnumerable<string> items, string? separator = null) =>
+        _lt.Text(_lt.Run("text.process",
+            ("operation", "join"), ("list", items), ("separator", separator)), "text");
+
+    /// <summary>算文本摘要（md5 / sha1 / sha256 / sha512）。</summary>
+    [LtUnit("text.hash", Summary = "算文本摘要（md5 / sha1 / sha256 / sha512）", Returns = "string")]
+    public string Hash(string text, string algorithm = "sha256") =>
+        _lt.Text(_lt.Run("text.hash", ("text", text), ("algorithm", algorithm)), "hash");
+}

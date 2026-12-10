@@ -43,6 +43,28 @@ internal static class PanelActionOps
         });
     }
 
+    /// <summary>
+    /// 新建脚本动作并加入分组：直接进脚本窗口，起始模板可跑（取选区 → 判空 → 写一行到动作数据目录）。
+    /// 与 <see cref="AddNew"/> 同一条收尾：写库、进分组、刷新列表。
+    /// </summary>
+    public static void AddNewScript(Window? owner, PanelGroupDto group, Action<ActionDto>? onAdded = null)
+    {
+        ActionEditor.Open(owner, "新建脚本动作", null, dto =>
+        {
+            if (!ActionWrites.Add(dto, out string? error))
+            {
+                ConfirmDialog.Info(owner, "新建脚本动作", error);
+                return;
+            }
+
+            dto.Program?.Id = dto.Id;
+            group.Actions.Add(dto.Id);
+            PanelLibrary.Save();
+            ConfigStore.NotifyChanged();
+            onAdded?.Invoke(dto);
+        }, shape: ActionShape.script);
+    }
+
     /// <summary>新建一个简单动作并加入分组；取消返回 null。</summary>
     public static ActionDto? AddSimple(Window? owner, PanelGroupDto group, SimpleActions.Kind kind)
     {

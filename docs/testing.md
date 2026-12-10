@@ -44,7 +44,7 @@ dotnet run --no-build -- <段名>     # 只跑一段
 | `HotkeyScopeSmoke` | 热键生效范围与对话框 |
 | `MacroPlaybackSmoke` | 键鼠回放内容与设置初值（真注入 + 真钩子） |
 | `MouseDragSmoke` | `dragTo` / `drag` 与拖动取值器 |
-| `RunConcurrencySmoke` / `IndicatorSmoke` | 并发运行 / 子运行 / 并行分支 / 值守 / 运行指示器 |
+| `RunConcurrencySmoke` / `IndicatorSmoke` | 并发运行 / 子运行 / 并行分支 / 值守 / 运行指示器 / 脚本↔组合互调与成环 |
 | `ApiSmoke` | 本地接口：真 Kestrel + HttpClient（鉴权 / Host / Content-Type / 404 / 限流 / SSE / 只读档） |
 | `UiGallery` | UiKit 组件外观 / 主题 / 分段等分（出 PNG，不进 CI） |
 | `ScriptSmoke` | C# 脚本：普通权限令牌 / WPF 窗口 / dotnet 文件应用（inherit + normal）/ 真 COM 附着 / `assembly → csharp`、`assembly → dotnet` 组合链 |

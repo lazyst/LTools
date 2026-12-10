@@ -39,6 +39,9 @@ internal interface IScriptServices
 
     IReadOnlyDictionary<string, Value> Call(string subActionId, IReadOnlyDictionary<string, Value> inputs);
 
+    /// <summary>调用一个子动作：动作内优先，公共库按 Id / 标题兜底（<c>lt.Actions.CallSub</c>）。</summary>
+    IReadOnlyDictionary<string, Value> CallSub(string reference, IReadOnlyDictionary<string, Value> inputs);
+
     /// <summary>调用一个动作单元（<c>ctx.RunUnit</c>）；只有继承权限的进程内模式支持。</summary>
     IReadOnlyDictionary<string, Value> RunUnit(string key, IReadOnlyDictionary<string, Value> inputs);
 }
@@ -53,6 +56,9 @@ public sealed class CSharpHost
     private readonly CancellationToken _token;
     private readonly object _printGate = new();
     private readonly List<string> _printed = new();
+
+    /// <summary>变量写回回调（值真的变了才触发）；测试面板据此显示「变量变化」。</summary>
+    public Action<VariableChange>? OnSet { get; set; }
 
     /// <summary>常驻脚本可能跑几天：stdout 只留最后一份有界的快照，别把内存吃掉。</summary>
     private const int MaxPrintedLines = 2000;
@@ -76,7 +82,13 @@ public sealed class CSharpHost
 
     public IReadOnlyList<Value> Items(string name) => Get(name).AsList();
 
-    public void Set(string name, Value value) => _store.Set(name, value);
+    public void Set(string name, Value value)
+    {
+        Value old = Get(name);
+        _store.Set(name, value);
+        if (!ScriptValues.ValueEquals(old, value))
+            OnSet?.Invoke(new VariableChange(name, old, value));
+    }
 
     public void SetText(string name, string text) => Set(name, Value.FromText(text));
 
@@ -172,6 +184,13 @@ public sealed class CSharpContext
         _services.Call(subActionId, ScriptValues.ToValueMap(inputs));
 
     /// <summary>
+    /// 调用一个子动作（动作内按 Id / 标题优先，公共库按 Id / 标题兜底）。
+    /// <c>lt.Actions.CallSub</c> 用它；普通权限模式不支持（与 <see cref="Call"/> 同一条限制）。
+    /// </summary>
+    public IReadOnlyDictionary<string, Value> CallSub(string reference, object? inputs = null) =>
+        _services.CallSub(reference ?? "", ScriptValues.ToValueMap(inputs));
+
+    /// <summary>
     /// 调用一个动作单元：<c>ctx.RunUnit("input.sendKeys", new { key = "ctrl+s" })</c>。
     /// 走与编辑器步骤相同的参数解析 / 输出 / 追踪 / 预算管线，返回该单元声明的输出字典。
     /// </summary>
@@ -262,6 +281,9 @@ public sealed class CSharpGlobals
     public CSharpHost vars { get; set; } = null!;
 
     public CSharpContext ctx { get; set; } = null!;
+
+    /// <summary>按域寻址的动作单元门面；与 <c>ctx</c> 同一个对象图（<c>lt.Context == ctx</c>）。</summary>
+    public LtRoot lt { get; set; } = null!;
 }
 
 /// <summary>一次 C# 脚本执行的结果。</summary>
@@ -283,6 +305,9 @@ internal sealed class CSharpRunResult
     public bool TimedOut { get; init; }
 
     public bool Cancelled { get; init; }
+
+    /// <summary>脚本写回变量的记录（只有打开变量捕获时才有）。</summary>
+    public IReadOnlyList<VariableChange> VariableChanges { get; set; } = Array.Empty<VariableChange>();
 }
 
 /// <summary>任意 .NET 对象 → 五种值之一；脚本 API 的输入输出都经过这里。</summary>

@@ -8,8 +8,17 @@ using LTools.Core.Actions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Scripting;
 using Microsoft.CodeAnalysis.Scripting;
+using Microsoft.CodeAnalysis.Text;
 
 namespace LTools.Features.Script;
+
+/// <summary>一条编译诊断（行 / 列都是 1 基）。</summary>
+internal sealed record CSharpDiagnostic(
+    string Id, string Severity, int Line, int Column, string Message, string? Suggestion = null)
+{
+    /// <summary>error 才拦运行 / 采纳。</summary>
+    public bool Blocking => string.Equals(Severity, "error", StringComparison.OrdinalIgnoreCase);
+}
 
 /// <summary>语法检查结果；<see cref="Message"/> 只失败时有内容。</summary>
 internal sealed class CSharpCheckResult
@@ -17,6 +26,9 @@ internal sealed class CSharpCheckResult
     public bool Ok { get; init; }
 
     public string Message { get; init; } = "";
+
+    /// <summary>逐条诊断（带行列号，编辑器「问题」页与 MCP 的 errors[] 共用）。</summary>
+    public IReadOnlyList<CSharpDiagnostic> Diagnostics { get; init; } = Array.Empty<CSharpDiagnostic>();
 }
 
 /// <summary>一次脚本编译需要的材料（不含运行期上下文）。</summary>
@@ -229,19 +241,41 @@ internal static class ScriptCompiler
         try
         {
             Interlocked.Increment(ref _compileCount);
-            Diagnostic[] errors = Create(request, baseDir, paths).Compile()
-                .Where(d => d.Severity == DiagnosticSeverity.Error)
+            Diagnostic[] all = Create(request, baseDir, paths).Compile()
+                .Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning)
+                .Take(50)
                 .ToArray();
+            Diagnostic[] errors = all.Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
             return new CSharpCheckResult
             {
                 Ok = errors.Length == 0,
                 Message = errors.Length == 0 ? "语法没问题" : Describe(errors),
+                Diagnostics = all.Select(ToDiagnostic).ToArray(),
             };
         }
         catch (Exception ex)
         {
-            return new CSharpCheckResult { Ok = false, Message = ex.Message };
+            return new CSharpCheckResult
+            {
+                Ok = false,
+                Message = ex.Message,
+                Diagnostics = new[]
+                {
+                    new CSharpDiagnostic("LT0000", "error", 1, 1, ex.Message),
+                },
+            };
         }
+    }
+
+    private static CSharpDiagnostic ToDiagnostic(Diagnostic diagnostic)
+    {
+        FileLinePositionSpan span = diagnostic.Location.GetLineSpan();
+        return new CSharpDiagnostic(
+            diagnostic.Id,
+            diagnostic.Severity == DiagnosticSeverity.Error ? "error" : "warning",
+            span.StartLinePosition.Line + 1,
+            span.StartLinePosition.Character + 1,
+            diagnostic.GetMessage(CultureInfo.InvariantCulture));
     }
 
     /// <summary>按代码内容 / 运行模式决定要不要补 Http / Xml / WPF 引用。</summary>

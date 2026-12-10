@@ -29,6 +29,11 @@
 39 个（`Core/Ai/AiTools.cs`），按用途分组；回执是**紧凑 JSON**（`WriteIndented=false`，同一份内容比缩进少 30–40% 字符），
 统一带 `ok`，失败带 `{code, message, hint, docs, retryable, stateUnknown}`。
 
+**工具面分两层**：`tools/list` 只列 12 个常驻工具（`guide` / `staging_create` / `staging_write` /
+`staging_patch` / `staging_check` / `staging_run` / `staging_save` / `staging_list` / `staging_delete` /
+`units_list` / `units_get` / `docs_get`，约 2,900 token）；其余工具仍在全量表里，按名字可直接调用，
+`guide` 回执的 `toolGroups` 是隐藏工具目录（不另设 `tool_search`）。
+
 **知识（先 guide）**：`ltools_guide`、`ltools_skill_list`、`ltools_skill_load`、`ltools_docs_get`、
 `ltools_knowledge_grep`、`ltools_units_list`、`ltools_units_get`。
 
@@ -61,6 +66,9 @@
 - `ltools_knowledge_grep(query, path?, limit?, regex?)`：对知识根做只读字面量 / 正则检索，回 `{name, line, text}`（默认 20 条、上限 50）。
 - `ltools_staging_patch`：JSON Pointer 的 `set / add / remove / move`，带 `expectedRevision`；
   回新 revision、`changed`、`diff` 与即时 `blocking / warning`。只想改一处时比整份 `staging_write` 省很多。
+- 脚本动作：`staging_create(shape="script")` 建一个 `script.action` 草稿，`staging_write(draftId, source)`
+  直接写源码；`staging_check` 回 `shape`、`errors[]`（行 / 列 / blocking）与 `contracts[]`
+  （源码用到的 `lt` 域 → `api/<域>`），写错 `lt.<域>.<成员>` 在检查阶段就报。
 - `staging_write` 也回 `diff`（步骤 / 变量增删改）与 `warnings`（未知键会被忽略）。
 - `staging_check` 先按注册表生成的 **JSON Schema** 校验原始 `program.json`（类型 / 未知单元 / 未知参数 /
   未知输出），再跑 `ActionValidator`；`schema.issues` 用 RFC 6901 指针（如 `/steps/0/in/nope`）。

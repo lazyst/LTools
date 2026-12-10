@@ -63,6 +63,7 @@ public partial class PanelManageView : UserControl
 
         AddMenuItems(menu,
             ("新建组合动作", () => NewActionForSelectedScene()),
+            ("新建脚本动作", () => NewScriptForSelectedScene()),
             ("新建分组", AddGroupToSelectedScene));
         PanelPasteMenu.Append(menu, groups.Count > 0 ? groups[0] : null, PasteIntoGroup);
         return menu;
@@ -90,6 +91,7 @@ public partial class PanelManageView : UserControl
         {
             ("重命名场景", () => RenameScene(scene)),
             ("新建组合动作", () => NewActionForScene(scene)),
+            ("新建脚本动作", () => NewScriptForScene(scene)),
             ("新建分组", () => AddGroupToScene(scene)),
             ("-", null),
         };
@@ -106,6 +108,7 @@ public partial class PanelManageView : UserControl
         AddSimpleMenu(menu, group);
         AddMenuItems(menu,
             ("新建组合动作", () => AddActionToGroup(group)),
+            ("新建脚本动作", () => AddScriptToGroup(group)),
             ("从动作池选择", () => AddExistingToGroup(group)),
             ("导入动作…", () => ImportActionToGroup(group)));
         PanelPasteMenu.Append(menu, group, PasteIntoGroup);
@@ -204,6 +207,19 @@ public partial class PanelManageView : UserControl
         AddActionToGroup(scene.Groups[0]);
     }
 
+    private void NewScriptForSelectedScene()
+    {
+        var groups = GroupsOfSelectedScene();
+        if (groups.Count == 0) return;
+        AddScriptToGroup(groups[0]);
+    }
+
+    private void NewScriptForScene(PanelSceneDto scene)
+    {
+        if (scene.Groups.Count == 0) return;
+        AddScriptToGroup(scene.Groups[0]);
+    }
+
     private void AddGroupToSelectedScene()
     {
         var groups = GroupsOfSelectedScene();
@@ -229,6 +245,11 @@ public partial class PanelManageView : UserControl
     private void AddActionToGroup(PanelGroupDto group)
     {
         PanelActionOps.AddNew(Window.GetWindow(this), group, _ => RefreshAll());
+    }
+
+    private void AddScriptToGroup(PanelGroupDto group)
+    {
+        PanelActionOps.AddNewScript(Window.GetWindow(this), group, _ => RefreshAll());
     }
 
     private void AddExistingToGroup(PanelGroupDto group)
