@@ -38,7 +38,7 @@ internal sealed class CodeArgEditor : IArgEditor
             EditorTitle = "编辑 " + CodeLanguages.NameOf(language),
             ToolTip = kind switch
             {
-                CodeCheckKind.csharp => "C# 代码。vars.Text(\"名\") 读变量、vars.SetText(\"名\", 值) 写回、vars.Print 输出、vars.CheckStop 响应停止热键；ctx 提供状态 / 子动作 / 日志。",
+                CodeCheckKind.csharp => "C# 代码。lt.Vars.Text(\"名\") 读变量、lt.Vars.SetText(\"名\", 值) 写回、lt.Vars.Print 输出、lt.Stop.Check 响应停止热键；lt.State / lt.Actions / lt.Log 提供状态 / 子动作 / 日志。",
                 CodeCheckKind.csharpFile => "C# 文件应用（dotnet run）：支持 #:package / #:property / WPF；代码在独立进程里运行。",
                 CodeCheckKind.ahk => "AHK v2 代码。LT_Var 读变量、LT_Set 写回变量、LT_Print 写标准输出。",
                 CodeCheckKind.python => "Python 代码（原样执行，不解析 ${变量}）。"

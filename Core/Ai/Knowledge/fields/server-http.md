@@ -35,5 +35,5 @@
 - 口令必填；请求要带 `X-Token: <口令>` 或 `?token=<口令>`，否则 401。
 - `scope=loopback`（默认）只绑 `127.0.0.1`；`scope=lan` 绑所有网卡，口令仍必填。
 - 端口被占用 = `precondition`；未命中路由回落 `staticDir`，再没有就 404。
-- 长驻到停止热键 / `timeoutMs`；每轮走 `ctx.Wait`，请求在服务线程串行处理（`ctx.Call` 的线程约束）。
+- 长驻到停止热键 / `timeoutMs`；每轮走执行器的等待，请求在服务线程串行处理（子动作调用的线程约束）。
 - 打开 `lan` 前先确认动作可做的事；不要把口令写进动作默认值，用 `direction: input`。

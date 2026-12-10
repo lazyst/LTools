@@ -9,10 +9,10 @@ namespace LTools.Features.Units.Script;
 /// </summary>
 /// <remarks>
 /// <para>
-/// 脚本通过 globals 的 <c>vars</c> 与流程交互：<c>vars.Text / Number / Flag / Get</c> 读变量、
-/// <c>vars.SetText / SetNumber / SetFlag / SetList / Set</c> 写回变量（类型保真）、
-/// <c>vars.Print</c> 写输出、<c>vars.CheckStop()</c> 响应停止热键。
-/// 上下文 <c>ctx</c> 提供状态、子动作、日志、资源根与临时目录。
+/// 脚本通过 globals 的 <c>lt</c> 与流程交互：<c>lt.Vars.Text / Number / Flag / Get / Items</c> 读变量、
+/// <c>lt.Vars.SetText / SetNumber / SetFlag / SetList / Set</c> 写回变量（类型保真）、
+/// <c>lt.Vars.Print</c> 写输出、<c>lt.Vars.CheckStop()</c> / <c>lt.Stop.Check()</c> 响应停止热键。
+/// <c>lt.State</c> 给跨动作状态，<c>lt.Actions</c> 调子动作 / 单元，<c>lt.Files</c> 给资源根与临时目录。
 /// </para>
 /// <para>
 /// 失败语义与其它步骤一致：编译 / 运行错误抛 <see cref="ActionException"/>（编译错误带用户行号），
@@ -52,13 +52,13 @@ public sealed class CSharpScriptUnit : IStepUnit, IValidatingUnit
         Name = "C# 脚本",
         Category = "脚本",
         Icon = "script",
-        Description = "运行 C# 脚本；vars 读写变量，ctx 提供状态 / 子动作 / 日志；可选普通权限独立进程。零依赖：Roslyn 与普通权限宿主随 LTools 分发，不需要本机装 SDK",
+        Description = "运行 C# 脚本；lt 是唯一入口：lt.Vars 读写变量，lt.State / lt.Actions / lt.Log 提供状态 / 子动作 / 日志；可选普通权限独立进程。零依赖：Roslyn 与普通权限宿主随 LTools 分发，不需要本机装 SDK",
         Kind = UnitKind.action,
         Inputs = new[]
         {
             new InputSpec("code", "代码", ValueKind.text, InputEditor.code,
                 Raw: true,
-                Description: "C# 脚本；最后一行表达式或 return 的值成为输出 value。vars.Text(\"名\") 读变量、vars.SetText(\"名\", 值) 写回；ctx.StateSet / ctx.Call 见文档。与「代码文件」都给时以文件为准"),
+                Description: "C# 脚本；最后一行表达式或 return 的值成为输出 value。lt.Vars.Text(\"名\") 读变量、lt.Vars.SetText(\"名\", 值) 写回；lt.State / lt.Actions 见文档。与「代码文件」都给时以文件为准"),
             new InputSpec("codeFile", "代码文件", ValueKind.text, InputEditor.file,
                 Description: "相对动作 files/（资源根）的 .csx / .cs 文件；文件缺失即报前置条件错误。与「代码」至少填一个，两者都给时文件优先"),
             new InputSpec("permission", "权限", ValueKind.text, InputEditor.enumList,
@@ -73,7 +73,7 @@ public sealed class CSharpScriptUnit : IStepUnit, IValidatingUnit
                              "代码里也可以写 #r。不支持 NuGet，需 NuGet 用「C# 文件应用」"),
             new InputSpec("timeoutMs", "超时毫秒", ValueKind.number, InputEditor.number,
                 Default: Value.FromNumber(DefaultTimeoutMs),
-                Description: "0 / -1 = 不限制；其余夹到 1–600000 毫秒。普通权限模式超时会结束脚本进程；继承模式纯 CPU 循环只能靠 vars.CheckStop",
+                Description: "0 / -1 = 不限制；其余夹到 1–600000 毫秒。普通权限模式超时会结束脚本进程；继承模式纯 CPU 循环只能靠 lt.Vars.CheckStop / lt.Stop.Check",
                 SpecialValues: SpecialValueList.Of(
                     ("不限制（0）", "0", null),
                     ("不限制（-1）", "-1", null))),
@@ -82,7 +82,7 @@ public sealed class CSharpScriptUnit : IStepUnit, IValidatingUnit
         {
             new OutputSpec("value", "结果", Description: "脚本返回的值（保留 list / object / number / bool 类型）"),
             new OutputSpec("stdout", "输出", ValueKind.text, "output",
-                Description: "vars.Print 输出的内容（每行一条）"),
+                Description: "lt.Vars.Print 输出的内容（每行一条）"),
             new OutputSpec("text", "文本", ValueKind.text, Description: "结果的文本形式"),
             new OutputSpec("found", "有结果", ValueKind.@bool, Description: "脚本是否返回了非空值"),
             new OutputSpec("ok", "成功", ValueKind.@bool,
@@ -177,7 +177,7 @@ public sealed class CSharpScriptUnit : IStepUnit, IValidatingUnit
         if (ScriptInference.AwaitCrossesContext(code)
             && (effectivePermission is "inherit" || effectiveThread is "background"))
             ctx.Warning("thread",
-                "background / inherit 下 await 之后线程可能已变，再调 ctx.Call / ctx.RunUnit 会报 precondition；"
+                "background / inherit 下 await 之后线程可能已变，再调 lt.Actions.CallSub / lt.Actions.RunStep 会报 precondition；"
                 + "要这么写请用 normal + sta / ui");
     }
 

@@ -1,5 +1,6 @@
 using LTools.Core;
 using LTools.Core.Actions;
+using LTools.Core.Scripting;
 using LTools.Core.Storage;
 using LTools.Features.Units.Data;
 
@@ -11,7 +12,7 @@ namespace LTools.Features.Script;
 /// </summary>
 /// <remarks>
 /// 普通权限模式走 <see cref="ScriptHostClient"/>，与这一层共用 <see cref="ScriptExecution"/>
-/// 语义；两边唯一的差别是 <c>ctx.Call</c>（普通权限模式暂不支持）。
+/// 语义；两边唯一的差别是 <c>lt.Actions.CallSub</c>（普通权限模式暂不支持）。
 /// </remarks>
 internal static class CSharpRunner
 {
@@ -20,8 +21,38 @@ internal static class CSharpRunner
         string code, IReadOnlyList<string>? references = null, string? baseDirectory = null,
         bool uiThread = false, bool allowComRewrite = true)
     {
-        return ScriptCompiler.Check(
+        CSharpCheckResult result = ScriptCompiler.Check(
             ScriptCompiler.ForCode(code, references, baseDirectory, uiThread, allowComRewrite));
+
+        // script.csharp / script.action 的 globals 只有 lt：ctx. / vars. 在 check 阶段直接报 error，
+        // 不再等 Roslyn 报「找不到名称」。script.dotnet 没有这套 globals，不按这条规则判。
+        if (!allowComRewrite) return result;
+
+        IReadOnlyList<LtIssue> retired = LtUsage.Retired(code);
+        if (retired.Count == 0) return result;
+
+        // 退役词已经给出「改用 lt…」的精确替换；Roslyn 对同一位点还会再报一次 CS0103
+        // （name 'ctx' / 'vars' does not exist），按行列去掉那条重复，问题页与 errors[] 只留可执行的建议。
+        var retiredAt = retired
+            .Select(issue => (issue.Line, issue.Column))
+            .ToHashSet();
+
+        var diagnostics = new List<CSharpDiagnostic>();
+        foreach (LtIssue issue in retired)
+            diagnostics.Add(new CSharpDiagnostic("LT2001", "error", issue.Line, issue.Column, issue.Message));
+        diagnostics.AddRange(result.Diagnostics.Where(diagnostic =>
+            !(string.Equals(diagnostic.Id, "CS0103", StringComparison.OrdinalIgnoreCase) &&
+              retiredAt.Contains((diagnostic.Line, diagnostic.Column)))));
+
+        return new CSharpCheckResult
+        {
+            Ok = false,
+            Message = string.Join("；", diagnostics
+                .Where(diagnostic => diagnostic.Blocking)
+                .Take(5)
+                .Select(diagnostic => $"第 {diagnostic.Line} 行：{diagnostic.Message}")),
+            Diagnostics = diagnostics,
+        };
     }
 
     public static CSharpRunResult Run(
@@ -226,16 +257,16 @@ internal sealed class EngineScriptServices : IScriptServices
     public IReadOnlyDictionary<string, Value> Call(
         string subActionId, IReadOnlyDictionary<string, Value> inputs)
     {
-        EnsureOwnerThread("ctx.Call");
+        EnsureOwnerThread("lt.Actions.CallSub");
 
         string id = (subActionId ?? "").Trim();
-        if (id.Length == 0) throw ActionErrors.Precondition("ctx.Call 的子动作 id 不能为空");
+        if (id.Length == 0) throw ActionErrors.Precondition("lt.Actions.CallSub 的子动作 id 不能为空");
 
         bool local = _context.State.Program.SubActions
             .Any(s => string.Equals((s.Id ?? "").Trim(), id, StringComparison.OrdinalIgnoreCase));
         if (!local)
             throw ActionErrors.Precondition(
-                $"ctx.Call 只能调用当前动作里的子动作：{id}（全局子动作库不开放给脚本）");
+                $"lt.Actions.CallSub 只能调用当前动作里的子动作：{id}（全局子动作库不开放给脚本）");
 
         return _context.Engine.RunSubActionWithInputs(_context.State, id, inputs);
     }
@@ -254,7 +285,7 @@ internal sealed class EngineScriptServices : IScriptServices
     public IReadOnlyDictionary<string, Value> RunUnit(
         string key, IReadOnlyDictionary<string, Value> inputs)
     {
-        EnsureOwnerThread("ctx.RunUnit");
+        EnsureOwnerThread("lt.Actions.RunStep");
         return _context.Engine.RunUnit(_context, key, inputs);
     }
 

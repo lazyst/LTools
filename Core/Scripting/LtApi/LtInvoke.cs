@@ -15,10 +15,9 @@ public sealed class LtInvoke
 
     internal LtInvoke(CSharpContext context) => _context = context;
 
-    /// <summary>脚本里的 <c>ctx</c>；<c>lt.Context == ctx</c>。</summary>
-    public CSharpContext Context => _context;
+    internal CSharpContext Context => _context;
 
-    /// <summary>调一个单元并返回完整输出字典（与 <c>ctx.RunUnit</c> 同一个入口）。</summary>
+    /// <summary>调一个单元并返回完整输出字典（与 <see cref="CSharpContext.RunUnit"/> 同一个入口）。</summary>
     public IReadOnlyDictionary<string, Value> Run(string unit, params (string Key, object? Raw)[] args)
     {
         var values = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase);

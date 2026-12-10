@@ -8,8 +8,8 @@
 - 单元 `script.action`（`Features/Units/Script/ScriptActionUnit.cs`），输入：
   `source`（Raw 源码）/ `sourceFile`（相对资源根，文件优先）/ `entry`（高级，默认 `Main`）/
   `permission` / `thread` / `references` / `timeoutMs`（与 `script.csharp` 同语义）。
-- 运行：解析签名 → 在源码末尾追加一行 `return Main(...);`（参数从 `vars` 按名字取值并转成声明类型）→
-  交给 `script.csharp` 的同一套执行路径（编译缓存、普通权限宿主、超时 / 停止、`ctx` 能力都不另写）。
+- 运行：解析签名 → 在源码末尾追加一行 `return Main(...);`（参数从 `lt.Vars` 按名字取值并转成声明类型）→
+  交给 `script.csharp` 的同一套执行路径（编译缓存、普通权限宿主、超时 / 停止、`lt` 能力都不另写）。
 - 输出与 `script.csharp` 对齐：`value`（返回值，类型保真）/ `text` / `found` / `stdout` / `ok` /
   `mode` / `apartment`。
 - 追加的那一行在用户源码之后：编译错误的行号仍指用户写的行。
@@ -39,7 +39,7 @@ void Reset() { … }
   同一路径不能既是菜单项又是父菜单（解析时就报错）。
 - 菜单按**已保存源码**生成：改完源码要保存，右键菜单才会变。
 - 点击只跑那个方法：**不跑 `Main`、不弹参数表单**。入口经
-  `ActionRunOptions.ScriptEntry` → `RunJob` → `script.action`；`ctx.State.Options.ScriptEntry` 在脚本里可读。
+  `ActionRunOptions.ScriptEntry` → `RunJob` → `script.action`；入口名由运行时决定，脚本里不用自己判断。
 - 挂在**面板磁贴**与**悬浮按钮**的右键菜单（不是全局托盘菜单）；标题里的 `/` 生成子菜单。
 - 一个动作只有一个脚本步骤时才有菜单：多个脚本步骤的菜单方法没法确定归属，直接不显示。
 
@@ -62,16 +62,16 @@ void Reset() { … }
 - `inherit` 下不许有界面：`LTools.exe` 是 `requireAdministrator`，窗口会变成提权窗口，资源管理器拖放与
   UiHost 自动化被 UIPI 挡住。显式写 `inherit` 直接 error；没填权限 / 线程时按源码推断成
   `normal + ui`（与运行期同一套规则，不拦）。
-- 代价是动作能力：普通权限模式下 `ctx.Call` / `ctx.RunUnit` 抛 `precondition`——子动作、单元库、提权窗口
-  都用不了；变量是启动时的快照、结束才写回；停止是杀宿主进程（先发 cancel，等 2 秒）。
+- 代价是动作能力：普通权限模式下 `lt.Actions.CallSub` / `lt.Actions.RunStep` 抛 `precondition`——子动作、
+  单元库、提权窗口都用不了；变量是启动时的快照、结束才写回；停止是杀宿主进程（先发 cancel，等 2 秒）。
 - 生命周期：`ShowDialog()` 阻塞到关窗；`Show()` 的非模态窗口在 `Main` 返回后随线程关。要长期窗口用 `ui.xaml`。
 - **界面 + 桌面自动化**（点按钮去操作别的程序）用 `ui.xaml`（事件 → `sub:子动作`）或 `ui.form`，
   不要用脚本窗口：窗口在宿主、动作在执行器，单元与提权都保得住。
 
 ## 6. 有意不做的
 
-- **没有第二套引擎 / 第二套叫法**：脚本里的 API 仍是 `vars` / `ctx`；`lt` 只是按域寻址的门面，
-  每个成员落到一个已注册单元键（`ctx.RunUnit` 同一条管线），见 [script.md](script.md)。
+- **没有第二套引擎 / 第二套叫法**：脚本里的 API 只有 `lt`（`vars` / `ctx` 已退役，check 会报错并给替换）；
+  每个成员落到一个已注册单元键（与动作步骤同一条管线），见 [script.md](script.md)。
 - **没有每域运行限额**（键鼠次数 / 剪贴板次数这类）：LTools 用全局预算 + 停止热键 + 慢步骤看门狗。
 - **没有断点调试**：只有检查语法 + 试运行 + 轨迹。
 - **参数表单语义**：LTools 每次交互运行都问 `direction = input` 的变量（问过的记住）；

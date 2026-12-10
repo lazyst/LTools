@@ -27,9 +27,9 @@ internal static class ChainSuite
     private const string AssemblyCode =
         "namespace ChainDemo { public static class Api { public static int Add(int a, int b) => a + b; } }";
 
-    /// <summary>code 里用 <c>vars.Text</c> 取上一步写进作用域的 DLL 路径。</summary>
+    /// <summary>code 里用 <c>lt.Vars.Text</c> 取上一步写进作用域的 DLL 路径。</summary>
     private const string LoadCode = """
-        var asm = System.Reflection.Assembly.LoadFrom(vars.Text("dll"));
+        var asm = System.Reflection.Assembly.LoadFrom(lt.Vars.Text("dll"));
         var method = asm.GetType("ChainDemo.Api").GetMethod("Add");
         return (int)method.Invoke(null, new object[] { 2, 3 });
         """;
@@ -85,9 +85,9 @@ internal static class ChainSuite
         InTemp(root =>
         {
             const string code = """
-                from ltools import vars
-                vars.set("answer", 40 + 2)
-                vars.flush()
+                from ltools import vars as v
+                v.set("answer", 40 + 2)
+                v.flush()
                 """;
 
             var program = new ActionProgram { Id = "chain-python" };

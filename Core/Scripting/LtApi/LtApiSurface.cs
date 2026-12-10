@@ -23,17 +23,22 @@ public sealed record LtMemberSpec(
 }
 
 /// <summary>
-/// <c>lt</c> 的成员表：反射 <see cref="LtRoot"/> 的 10 个域 + <see cref="LtUnitAttribute"/>。
+/// <c>lt</c> 的成员表：反射 <see cref="LtRoot"/> 的域属性、根方法与 <see cref="LtUnitAttribute"/>。
 /// </summary>
 /// <remarks>
 /// 这是文档与静态校验的唯一数据源；<c>LtApiSuite</c> 断言「表 ↔ 注册表」「表 ↔ 方法」「表 ↔ 文档」三边一致。
 /// </remarks>
 public static class LtApiSurface
 {
-    /// <summary>域在文档与索引里的固定顺序（与 <see cref="LtRoot"/> 的属性顺序一致）。</summary>
+    /// <summary>根方法（直接挂在 <c>lt</c> 上，如 <c>lt.Fail</c>）的虚拟域名。</summary>
+    public const string RootDomain = "Root";
+
+    /// <summary>域在文档与索引里的固定顺序（与 <see cref="LtRoot"/> 的属性顺序一致，根方法在最后）。</summary>
     public static readonly IReadOnlyList<string> Domains = new[]
     {
+        "Vars", "Log", "Stop", "Cache",
         "Selection", "Clipboard", "Files", "Ui", "Window", "Apps", "Screen", "Text", "State", "Actions",
+        RootDomain,
     };
 
     private static readonly Lazy<IReadOnlyList<LtMemberSpec>> LazyMembers = new(Build, LazyThreadSafetyMode.ExecutionAndPublication);
@@ -76,8 +81,12 @@ public static class LtApiSurface
 
         foreach (string domain in Domains)
         {
-            if (!byName.TryGetValue(domain, out PropertyInfo? property)) continue;
-            foreach (MethodInfo method in property.PropertyType
+            Type? type = domain == RootDomain
+                ? typeof(LtRoot)
+                : byName.TryGetValue(domain, out PropertyInfo? domainProperty) ? domainProperty.PropertyType : null;
+            if (type == null) continue;
+
+            foreach (MethodInfo method in type
                          .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
                          .OrderBy(method => method.MetadataToken))
             {
@@ -101,6 +110,24 @@ public static class LtApiSurface
                     attribute.Summary,
                     string.IsNullOrWhiteSpace(attribute.Returns) ? Pretty(method.ReturnType) : attribute.Returns,
                     parameters));
+            }
+
+            // 无参属性（lt.Files.TempDir / lt.Stop.Token）：签名为属性名，参数为空。
+            foreach (PropertyInfo memberProperty in type
+                         .GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+                         .OrderBy(property => property.MetadataToken))
+            {
+                LtUnitAttribute? attribute = memberProperty.GetCustomAttribute<LtUnitAttribute>();
+                if (attribute == null) continue;
+
+                result.Add(new LtMemberSpec(
+                    domain,
+                    memberProperty.Name,
+                    memberProperty.Name,
+                    string.IsNullOrWhiteSpace(attribute.Unit) ? null : attribute.Unit,
+                    attribute.Summary,
+                    string.IsNullOrWhiteSpace(attribute.Returns) ? Pretty(memberProperty.PropertyType) : attribute.Returns,
+                    Array.Empty<LtParamSpec>()));
             }
         }
 

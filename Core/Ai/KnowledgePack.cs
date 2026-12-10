@@ -92,7 +92,7 @@ internal static class KnowledgePack
         ("screen-region", "屏幕区域（region）"),
         ("ui-form", "ui.form 表单"),
         ("server-http", "server.http 路由与口令"),
-        ("script-api", "脚本 API（vars / ctx）"),
+        ("script-api", "脚本 API（lt）"),
     };
 
     /// <summary>docs/ 下接入 <c>docs_get</c> 的长文档（运行时键 → 仓库路径）。</summary>
@@ -468,7 +468,7 @@ internal static class KnowledgePack
         var md = new StringBuilder();
         md.AppendLine("# lt API 索引");
         md.AppendLine();
-        md.AppendLine("脚本动作里写 `lt.<域>.<成员>(...)`；每个成员落到一个已注册动作单元，走 `ctx.RunUnit` 同一条管线。");
+        md.AppendLine("脚本动作里写 `lt.<域>.<成员>(...)`；每个成员落到一个已注册动作单元，走动作步骤同一条管线。");
         md.AppendLine("步骤里仍用单元键，两者是同一个键。写错域 / 成员 / 参数会在检查（check）时带行列报 error。");
         md.AppendLine();
         md.AppendLine("| 域 | 成员 | 该读 |");
@@ -481,7 +481,7 @@ internal static class KnowledgePack
 
         md.AppendLine();
         md.AppendLine("常用：`lt.Selection.GetText()` / `lt.Files.ActionDataDir()` / `lt.Text.MarkdownCell` / `lt.Ui.Notify` / `lt.Actions.Call`。");
-        md.AppendLine("`lt.State.*` 与 `ctx.StateGet / StateSet` 是同一张表；`lt.Actions.CallSub` 动作内优先、公共库按 Id / 标题兜底。");
+        md.AppendLine("`lt.State.*` 与状态动作单元是同一张表；`lt.Actions.CallSub` 动作内优先、公共库按 Id / 标题兜底。");
         return md.ToString();
     }
 
@@ -893,11 +893,12 @@ internal static class KnowledgePack
 4. 「运行命令」勾 `capture: true` 才有 `stdout` / `stderr` / `exit` / `ok`；**非 0 退出不算这一步失败**，要当失败就加一步「如果 `ok` 为假」。
 5. 调试完删掉临时文件，`files/` 里只留动作真正要用的东西。
 
-短脚本默认 `script.csharp`（`ctx.RunUnit` / `ctx.Call` 见下）。真要 Python 的库或 PowerShell 的系统命令，才换 `script.python` / `script.powershell`：`code` 是代码正文（不解析 `${变量}`），**不落文件**，报错行号就是写的那一行；变量用两个环境变量交换——`LTOOLS_VARS_IN` 是全部变量（JSON，只读），要写回就把 JSON 写到 `LTOOLS_VARS_OUT`（不写就什么都不变）。Python 优先用随脚本注入的 helper：`from ltools import vars`，`vars.get("名")` / `vars.set("名", 值)` / `vars.list()` / `vars.flush()`；类型按 JSON 保留，正常退出也会自动 flush。也可以直接 `json.load(open(os.environ["LTOOLS_VARS_IN"], encoding="utf-8"))` → `json.dump({...}, open(os.environ["LTOOLS_VARS_OUT"], "w", encoding="utf-8"))`。PowerShell：`Get-Content $env:LTOOLS_VARS_IN -Raw | ConvertFrom-Json` → `@{...} | ConvertTo-Json | Set-Content $env:LTOOLS_VARS_OUT -Encoding utf8`。退出码非 0 = 这一步失败。**要长期维护的大脚本仍然放 `files/`** 用「运行命令」跑（随动作备份 / 导出、能单独改）。
+短脚本默认 `script.csharp`（`lt.Actions.RunStep` / `lt.Actions.CallSub` 见下）。真要 Python 的库或 PowerShell 的系统命令，才换 `script.python` / `script.powershell`：`code` 是代码正文（不解析 `${变量}`），**不落文件**，报错行号就是写的那一行；变量用两个环境变量交换——`LTOOLS_VARS_IN` 是全部变量（JSON，只读），要写回就把 JSON 写到 `LTOOLS_VARS_OUT`（不写就什么都不变）。Python 优先用随脚本注入的 helper：`from ltools import vars as v`，`v.get("名")` / `v.set("名", 值)` / `v.list()` / `v.flush()`；类型按 JSON 保留，正常退出也会自动 flush。也可以直接 `json.load(open(os.environ["LTOOLS_VARS_IN"], encoding="utf-8"))` → `json.dump({...}, open(os.environ["LTOOLS_VARS_OUT"], "w", encoding="utf-8"))`。PowerShell：`Get-Content $env:LTOOLS_VARS_IN -Raw | ConvertFrom-Json` → `@{...} | ConvertTo-Json | Set-Content $env:LTOOLS_VARS_OUT -Encoding utf8`。退出码非 0 = 这一步失败。**要长期维护的大脚本仍然放 `files/`** 用「运行命令」跑（随动作备份 / 导出、能单独改）。
 
-C# 脚本（`script.csharp`）里可以用 `ctx.RunUnit("单元键", new { 参数 = 值 })` 复用单个动作单元（返回输出字典，
-`flow.*` / `sub.run` / `script.*` 和带 body 的单元不行），用 `ctx.Call("子动作id", …)` 调动作内子动作；
-控制流直接写 C#。要让脚本跟着动作一直跑，把动作设成常驻（`program.resident = true`）并把脚本超时设成 `-1`。
+C# 脚本（`script.csharp`）里可以用 `lt.Actions.RunStep("单元键", new { 参数 = 值 })` 复用单个动作单元（返回输出字典，
+`flow.*` / `sub.run` / `script.*` 和带 body 的单元不行），用 `lt.Actions.CallSub("子动作id", …)` 调子动作；
+变量用 `lt.Vars`，状态用 `lt.State`，日志用 `lt.Log`。控制流直接写 C#。要让脚本跟着动作一直跑，把动作设成常驻
+（`program.resident = true`）并把脚本超时设成 `-1`。
 
 要把 C# 类库编译成 DLL 给后续脚本 `Assembly.LoadFrom`，用 `script.assembly`：只编译不执行，生成物默认落
 `files/generated/assemblies`，支持 `#r`，不支持 NuGet / `#:package` / `#load`；输出 `path` / `name` / `types` / `cached`。
@@ -1504,7 +1505,7 @@ agent 自己不要去调 `browser.pick`，用 `ltools_browser_inspect` 探，或
         }
 
         if (spec.Body == BodyKind.body)
-            pitfalls.Add("循环体放 body；每轮走 ctx.Wait / EnterIteration，停止热键能打断。");
+            pitfalls.Add("循环体放 body；每轮走执行器的等待 / 迭代检查，停止热键能打断。");
         if (spec.Conditioned)
             pitfalls.Add("条件是步骤字段 when（条件组），不是 in 里的 left / op / right。");
         if (spec.DynamicInputs)

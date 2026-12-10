@@ -9,14 +9,15 @@
 - 整个动作的实质就是一段代码：复杂文本 / JSON / 文件、多分支循环。
 - 只有一步要代码、其它步骤还要给人看 → 普通动作 + 一步 `script.csharp`，不升级成整段脚本。
 - 三种写法怎么选（含常驻开关）见 `skills/author-action`。
-- 常驻 + 脚本：脚本 `timeoutMs` 设 `-1`，循环里调 `vars.CheckStop()`；不然到点会自己结束，或者停不下来。
+- 常驻 + 脚本：脚本 `timeoutMs` 设 `-1`，循环里调 `lt.Vars.CheckStop()` / `lt.Stop.Check()`；不然到点会自己结束，或者停不下来。
 
 ## Checklist
 
 1. 用 `staging_create` 建动作草稿，写一个步骤：`{ "unit": "script.action", "in": { "source": "..." } }`。
 2. 源码只写方法：`Main(...)` + 辅助方法；不要顶层语句、字段、`const`。
 3. 参数用 `[ActionParameter]` 标标题 / 说明 / 多行 / 选项；没有默认值的参数就是必填。
-4. 要返回值就 `return`；返回 `void` 表示没有结果。
+4. 要返回值就 `return`；返回 `void` 表示没有结果。MCP 试跑要读它：program 里声明输出变量并写
+   `"out": { "value": "变量名" }`，结果在 `run_output` 的 trace `outputs`；窗口「运行」直接显示「返回值」。
 5. 旁路操作写成 `[ActionMenu("工具/重置")] void Reset() { … }`：无参、`void`、标题唯一。
 6. `staging_check` 看 `blocking`；`runnable=true` 才能跑。
 
@@ -29,8 +30,8 @@
   同一路径不能既是菜单项又是父菜单。
 - 菜单点击**只跑那个方法**：不跑 `Main`、不弹参数表单。
 - 动作只有一个 `script.action` 步骤时才有菜单；多个脚本步骤的菜单不显示。
-- 用 `vars` / `ctx`（见 `fields/script-api`）：变量与上下文只有这一套，别造第二套 API。
-- 要开窗口：只能 `permission: normal` + `thread: ui`（独立降权进程）；这时 `ctx.Call` / `ctx.RunUnit`
+- 用 `lt`（见 `fields/script-api`）：变量 `lt.Vars`、状态 `lt.State`、子动作 `lt.Actions`，别造第二套 API。
+- 要开窗口：只能 `permission: normal` + `thread: ui`（独立降权进程）；这时 `lt.Actions.CallSub` / `lt.Actions.RunStep`
   与提权窗口都不可用。界面 + 自动化（点按钮去操作别的程序）用 `ui.xaml`（事件 → `sub:子动作`）。
 
 ## 模板
@@ -62,7 +63,7 @@ string Main([ActionParameter("文本", MultiLine = true)] string text, [ActionPa
 [ActionMenu("工具/重置", Description = "清掉运行计数")]
 void Reset()
 {
-    ctx.StateRemove("count");
+    lt.State.Remove("count");
 }
 ```
 

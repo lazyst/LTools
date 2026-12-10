@@ -4,10 +4,10 @@ namespace LTools.Features.Script;
 /// 把一个 <c>lt.*</c> 成员映射到一个已注册的动作单元键；<c>null</c> = 纯函数（不经过引擎）。
 /// </summary>
 /// <remarks>
-/// 这个属性只是**门面**的声明：运行时仍走 <c>ctx.RunUnit</c> 的同一条管线（参数解析 / 输出 / 轨迹 / 预算），
+/// 这个属性只是**门面**的声明：运行时仍走引擎的同一条管线（参数解析 / 输出 / 轨迹 / 预算），
 /// 不新增执行路径。自测与知识包按这张表核对「成员 ↔ 单元」是否漂移。
 /// </remarks>
-[AttributeUsage(AttributeTargets.Method, Inherited = false)]
+[AttributeUsage(AttributeTargets.Method | AttributeTargets.Property, Inherited = false)]
 public sealed class LtUnitAttribute : Attribute
 {
     public LtUnitAttribute(string? unit = null) => Unit = unit;

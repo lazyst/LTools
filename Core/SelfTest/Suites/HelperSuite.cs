@@ -379,16 +379,16 @@ internal static class HelperSuite
             scope.Set("who", Value.FromText("世界"));
 
             const string code = """
-from ltools import vars
-vars.set("text", "多行\n中文")
-vars.set("num", 42.5)
-vars.set("flag", True)
-vars.set("items", [1, "two", False])
-vars.set("obj", {"a": 1, "b": [2, 3]})
-vars.set("echo", str(vars.get("who")) + "!")
-vars.set("has_who", "who" in vars.list())
-vars.set("item_count", len(vars.items()))
-print("helper-ok", vars.flush())
+from ltools import vars as v
+v.set("text", "多行\n中文")
+v.set("num", 42.5)
+v.set("flag", True)
+v.set("items", [1, "two", False])
+v.set("obj", {"a": 1, "b": [2, 3]})
+v.set("echo", str(v.get("who")) + "!")
+v.set("has_who", "who" in v.list())
+v.set("item_count", len(v.items()))
+print("helper-ok", v.flush())
 """;
             ScriptRunResult result = ScriptHost.Run(ScriptLanguage.python, code,
                 null, dir, 60_000, scope, null);

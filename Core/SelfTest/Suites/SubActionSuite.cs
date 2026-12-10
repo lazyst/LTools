@@ -127,7 +127,7 @@ internal static class SubActionSuite
         var roots = new List<(string Label, string Root)>();
         var capture = new FakeUnit("test.capture", "记录资源根",
             inputs: new[] { new InputSpec("label", "标签") },
-            run: (ctx, args) => roots.Add((args.Text("label"), ctx.ResourceRoot ?? "")));
+            run: (step, args) => roots.Add((args.Text("label"), step.ResourceRoot ?? "")));
 
         ActionRunResult result = new ActionEngine(TestRegistry.Create(capture)).Run(program,
             new ActionRunOptions { ResourceRoot = actionRoot });
@@ -141,7 +141,7 @@ internal static class SubActionSuite
     });
 
     /// <summary>
-    /// 调用方没有资源根时，本地子动作的 <c>ctx.ResourceRoot</c> 必须保持 null：
+    /// 调用方没有资源根时，本地子动作的 <c>StepContext.ResourceRoot</c> 必须保持 null：
     /// 顶成数据根会让相对工作目录解析到数据根的父目录，也会把产物写到数据根。
     /// </summary>
     private static void NoRootSubAction() => InTemp(root =>
@@ -159,10 +159,10 @@ internal static class SubActionSuite
         string filesValue = "";
         var capture = new FakeUnit("test.capture", "记录资源根",
             inputs: new[] { new InputSpec("label", "标签") },
-            run: (ctx, _) =>
+            run: (step, _) =>
             {
-                rootValue = ctx.ResourceRoot;
-                filesValue = ctx.Scope.TryGet(ActionVariables.FilesDir, out Value value)
+                rootValue = step.ResourceRoot;
+                filesValue = step.Scope.TryGet(ActionVariables.FilesDir, out Value value)
                     ? value.AsText()
                     : "";
             });
@@ -171,7 +171,7 @@ internal static class SubActionSuite
             new ActionRunOptions());
 
         Check.True(result.Ok, "动作应跑完：" + result.Error);
-        Check.True(rootValue == null, "没有资源根时本地子动作的 ctx.ResourceRoot 保持 null");
+        Check.True(rootValue == null, "没有资源根时本地子动作的 ResourceRoot 保持 null");
         Check.Equal(AppPaths.DataRoot, filesValue, "__files 仍按约定退回数据根");
     });
 
@@ -192,9 +192,9 @@ internal static class SubActionSuite
         var values = new List<(string Label, string Files)>();
         var capture = new FakeUnit("test.capture", "记录 __files",
             inputs: new[] { new InputSpec("label", "标签") },
-            run: (ctx, args) =>
+            run: (step, args) =>
             {
-                string files = ctx.Scope.TryGet(ActionVariables.FilesDir, out Value value)
+                string files = step.Scope.TryGet(ActionVariables.FilesDir, out Value value)
                     ? value.AsText()
                     : "";
                 values.Add((args.Text("label"), files));
@@ -758,7 +758,7 @@ internal static class SubActionSuite
             Key = "status", Type = ValueKind.text, Direction = VariableDirection.output,
         });
         scripted.Steps.Add(Step.Of("script.csharp")
-            .WithText("code", "vars.SetText(\"status\", \"ok\");"));
+            .WithText("code", "lt.Vars.SetText(\"status\", \"ok\");"));
 
         ActionValidationResult result = ActionValidator.ValidateSubAction(scripted);
         Check.False(result.Issues.Any(i => i.Key == "status" && i.Message.Contains("没有被赋值")),

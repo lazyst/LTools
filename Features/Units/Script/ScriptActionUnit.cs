@@ -11,9 +11,9 @@ namespace LTools.Features.Units.Script;
 /// <remarks>
 /// <para>
 /// 不是第二套解释器：解析出 <c>Main</c> 的签名后，在源码末尾追加一行
-/// <c>return Main(...);</c>（参数从 <c>vars</c> 按名字取值并转换成声明类型），
+/// <c>return Main(...);</c>（参数从 <c>lt.Vars</c> 按名字取值并转换成声明类型），
 /// 再交给 <see cref="CSharpScriptUnit"/> 的同一套执行路径——编译缓存、普通权限宿主、
-/// 超时 / 停止、<c>ctx</c> 能力全部复用。
+/// 超时 / 停止、<c>lt</c> 能力全部复用。
 /// </para>
 /// <para>
 /// 与 <c>script.csharp</c> 的差别只有语义：这里是「整段动作」，所以参数来自签名、返回走动作输出、
@@ -51,7 +51,7 @@ public sealed class ScriptActionUnit : IStepUnit, IValidatingUnit
         Category = "脚本",
         Icon = "script",
         Description = "动作本身就是一段 C#：Main 的参数就是动作参数，return 的值就是结果；[ActionMenu] 方法挂到动作右键菜单。" +
-                      "vars 读写变量、ctx 提供状态 / 子动作 / 日志；零依赖（Roslyn 随包）",
+                      "lt 是唯一入口：lt.Vars 读写变量、lt.State / lt.Actions / lt.Log 提供状态 / 子动作 / 日志；零依赖（Roslyn 随包）",
         Kind = UnitKind.action,
         Inputs = new[]
         {
@@ -178,7 +178,7 @@ public sealed class ScriptActionUnit : IStepUnit, IValidatingUnit
         if (ScriptInference.AwaitCrossesContext(code)
             && (effectivePermission is "inherit" || effectiveThread is "background"))
             ctx.Warning("thread",
-                "background / inherit 下 await 之后线程可能已变，再调 ctx.Call / ctx.RunUnit 会报 precondition；"
+                "background / inherit 下 await 之后线程可能已变，再调 lt.Actions.CallSub / lt.Actions.RunStep 会报 precondition；"
                 + "要这么写请用 normal + sta / ui");
     }
 

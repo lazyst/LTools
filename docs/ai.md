@@ -78,7 +78,7 @@
   同一处问题与语义校验不重复报（schema 里命中的按路径去重）。
   `usedSpecs` 按程序实际引用的单元回精简卡（同键去重，含必填输入与一行签名）+ `specHash`；
   有复制来源时 `sourceDiff` 直接给源差异（不必再调 `staging_diff`）。
-  脚本里的字面量 `ctx.RunUnit("键")` 也静态扫：未知键 `error`，`flow./sub./script.` 或带 body 的键 `warning`。
+  脚本里的字面量 `lt.Actions.RunStep("键")` 也静态扫：未知键 `error`，`flow./sub./script.` 或带 body 的键 `warning`。
 - `staging_history / restore / diff / export`：最近 3 份保存快照、恢复、与 saved / 来源对比、导出审阅 zip。
 - `staging_adoption_preview`：只读预检（缺素材 / 重复 Id / 需要人步骤 / 运行类步骤 / 脚本清单）；**不采纳**。
 - `apps_search`：复用开始菜单 / 商店应用 / 桌面 / 注册表目录，给 `app.launch` 取 `target`。

@@ -36,10 +36,10 @@ string repo = FindRepoRoot();
 string bin = Path.Combine(repo, "bin", "Debug", "net10.0-windows10.0.19041.0");
 
 // Kestrel / ModelContextProtocol 的依赖不在冒烟输出目录：缺什么就从产品的 bin 里补。
-AssemblyLoadContext.Default.Resolving += (ctx, name) =>
+AssemblyLoadContext.Default.Resolving += (load, name) =>
 {
     string candidate = Path.Combine(bin, name.Name + ".dll");
-    return File.Exists(candidate) ? ctx.LoadFromAssemblyPath(candidate) : null;
+    return File.Exists(candidate) ? load.LoadFromAssemblyPath(candidate) : null;
 };
 
 Assembly asm = typeof(ShareOptions).Assembly;

@@ -110,7 +110,7 @@ public sealed class ActionEngine
     }
 
     /// <summary>
-    /// 脚本里调用一个动作单元（<c>ctx.RunUnit</c>）：合成一步、走完整的步骤管线
+    /// 脚本里调用一个动作单元（<c>lt.Actions.RunStep</c>）：合成一步、走完整的步骤管线
     ///（参数默认值 / 类型转换、清输出、轨迹、步数预算、停止），输出以字典返回。
     /// </summary>
     /// <remarks>
@@ -118,7 +118,7 @@ public sealed class ActionEngine
     /// 用一个**子作用域**接输出，调用方的变量不会被污染；输入里的 <c>${变量}</c> 仍按调用方作用域解析。
     /// </para>
     /// <para>
-    /// 只允许「单步、无 body」的单元：流程控制（<c>flow.*</c>）用 C# 控制流，子动作用 <c>ctx.Call</c>，
+    /// 只允许「单步、无 body」的单元：流程控制（<c>flow.*</c>）用 C# 控制流，子动作用 <c>lt.Actions.CallSub</c>，
     /// 脚本单元用脚本自己写，避免脚本里再套脚本。
     /// </para>
     /// </remarks>
@@ -126,7 +126,7 @@ public sealed class ActionEngine
         StepContext caller, string key, IReadOnlyDictionary<string, Value> inputs)
     {
         string unitKey = (key ?? "").Trim();
-        if (unitKey.Length == 0) throw new ActionException("ctx.RunUnit 的单元键为空");
+        if (unitKey.Length == 0) throw new ActionException("lt.Actions.RunStep 的单元键为空");
 
         IStepUnit unit = _registry.Get(unitKey);
         if (unit.Spec.Body != BodyKind.none)
@@ -140,7 +140,7 @@ public sealed class ActionEngine
             || unitKey.StartsWith("script.", StringComparison.OrdinalIgnoreCase))
         {
             throw new ActionException(
-                $"脚本里不能调用「{unit.Spec.Name}」：控制流用 C#，子动作用 ctx.Call，脚本用 C# 直接写");
+                $"脚本里不能调用「{unit.Spec.Name}」：控制流用 C#，子动作用 lt.Actions.CallSub，脚本用 C# 直接写");
         }
 
         var step = new Step { Unit = unitKey };

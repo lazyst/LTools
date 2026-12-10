@@ -10,6 +10,21 @@ public sealed class LtFiles
 
     internal LtFiles(LtInvoke lt) => _lt = lt;
 
+    /// <summary>本次运行专用临时目录；运行结束由宿主清理。</summary>
+    [LtUnit(null, Summary = "本次运行专用临时目录（结束由宿主清理）", Returns = "string")]
+    public string TempDir => _lt.Context.TempDir;
+
+    /// <summary>
+    /// 当前作用域的资源根：动作 / 草稿的 <c>files/</c>，公共子动作是自己的 <c>files/</c>；
+    /// 没有资源根时为空串。
+    /// </summary>
+    [LtUnit(null, Summary = "当前作用域的资源根（动作 / 草稿的 files/）；没有时为空串", Returns = "string")]
+    public string ActionDir => _lt.Context.FilesDir ?? "";
+
+    /// <summary>LTools 数据根。</summary>
+    [LtUnit(null, Summary = "LTools 数据根目录", Returns = "string")]
+    public string DataRoot => _lt.Context.DataRoot;
+
     /// <summary>读文本文件；不存在时返回空串。</summary>
     [LtUnit("file.read", Summary = "读文本文件；不存在时返回空串", Returns = "string")]
     public string ReadText(string path, string? encoding = null) =>

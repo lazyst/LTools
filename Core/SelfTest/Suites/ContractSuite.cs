@@ -221,7 +221,7 @@ internal static class ContractSuite
     {
         bool waiting = false;
         var unit = new FakeUnit("ui.confirm", "假确认", requiresHuman: true,
-            run: (ctx, _) => waiting = ctx.State.IsWaitingForUser);
+            run: (step, _) => waiting = step.State.IsWaitingForUser);
 
         var program = new ActionProgram { Name = "等人暂停" };
         program.Steps.Add(Step.Of("ui.confirm"));
@@ -232,7 +232,7 @@ internal static class ContractSuite
 
         bool after = false;
         var mark = new FakeUnit("test.mark", "计数测试",
-            run: (ctx, _) => after = ctx.State.IsWaitingForUser);
+            run: (step, _) => after = step.State.IsWaitingForUser);
         var program2 = new ActionProgram { Name = "非等人" };
         program2.Steps.Add(Step.Of("test.mark"));
         ActionEngine engine = new(TestRegistry.Create(mark));
@@ -289,7 +289,7 @@ internal static class ContractSuite
                 new OutputSpec("number", "数值", ValueKind.number),
                 new OutputSpec("list", "列表", ValueKind.list),
             },
-            run: (ctx, args) => ctx.SetOutput("text", args.TryGet("text") ?? Value.Empty));
+            run: (step, args) => step.SetOutput("text", args.TryGet("text") ?? Value.Empty));
 
         var program = new ActionProgram { Name = "预清输出" };
         program.Variables.Add(Var("t", ValueKind.text));

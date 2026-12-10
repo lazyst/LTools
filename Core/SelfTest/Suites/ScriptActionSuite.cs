@@ -22,7 +22,7 @@ internal static class ScriptActionSuite
         [ActionMenu("工具/重置", Description = "清掉计数")]
         void Reset()
         {
-            vars.SetText("touched", "reset");
+            lt.Vars.SetText("touched", "reset");
         }
         """;
 
@@ -68,7 +68,7 @@ internal static class ScriptActionSuite
 
         string built = signature.Build(Source);
         Check.Contains(built, "return Main(", "追加的是调用 Main");
-        Check.Contains(built, "vars.Text(\"text\")", "字符串参数按名字取值");
+        Check.Contains(built, "lt.Vars.Text(\"text\")", "字符串参数按名字取值");
         Check.True(built.StartsWith(Source.TrimEnd(), StringComparison.Ordinal), "用户源码原样在前，行号不变");
     }
 
@@ -198,7 +198,7 @@ internal static class ScriptActionSuite
                 string Main() => "file";
 
                 [ActionMenu("文件菜单")]
-                void Ping() { vars.SetText("result", "ping"); }
+                void Ping() { lt.Vars.SetText("result", "ping"); }
                 """);
 
             var program = new ActionProgram { Id = "file", Name = "文件源码" };

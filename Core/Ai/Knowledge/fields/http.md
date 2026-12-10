@@ -23,7 +23,7 @@
 
 - `url` 404 → `notFound`；其它非 2xx → `precondition`；超时 → `timeout`。
 - `folder` 是保存目录；同名文件会自动改名，不覆盖。
-- 大文件分块写盘，每块走 `ctx.EnterIteration`，停止热键能中断。
+- 大文件分块写盘，每块走执行器的迭代检查，停止热键能中断。
 
 ## 安全边界
 

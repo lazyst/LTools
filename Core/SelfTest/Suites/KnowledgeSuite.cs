@@ -42,7 +42,7 @@ internal static class KnowledgeSuite
         cases.Add(new("knowledge", "工具面：精简卡 / 批量 / guide / 文档体积", ToolTextBudgets));
         cases.Add(new("knowledge", "工具面：紧凑 JSON 回执 ≥30%", CompactReceipt));
         cases.Add(new("knowledge", "check：usedSpecs 回填实际引用单元", CheckUsedSpecs));
-        cases.Add(new("knowledge", "check：ctx.RunUnit 字面量静态校验", CheckRunUnitLiteral));
+        cases.Add(new("knowledge", "check：lt.Actions.RunStep 字面量静态校验", CheckRunUnitLiteral));
         cases.Add(new("knowledge", "知识包：单卡 md 与 knowledge_grep", UnitMarkdownAndGrep));
         cases.Add(new("knowledge", "知识包：manifest 哈希一致", ManifestMatches));
         cases.Add(new("knowledge", "知识包：guide / 技能 / 字段都读得到", GuideAndSkillsReadable));
@@ -365,7 +365,7 @@ internal static class KnowledgeSuite
         }
     }
 
-    /// <summary>脚本里 ctx.RunUnit("字面量")：未知键 error；flow./sub./script. 或带 body 的键 warning。</summary>
+    /// <summary>脚本里 lt.Actions.RunStep("字面量")：未知键 error；flow./sub./script. 或带 body 的键 warning。</summary>
     private static void CheckRunUnitLiteral()
     {
         string root = Path.Combine(Path.GetTempPath(), "ltools-rununit-" + Guid.NewGuid().ToString("N")[..8]);
@@ -380,7 +380,7 @@ internal static class KnowledgeSuite
                 {
                   "name": "RunUnit 校验",
                   "steps": [
-                    { "unit": "script.csharp", "in": { "code": "var x = ctx.RunUnit(\"{{key}}\");" } }
+                    { "unit": "script.csharp", "in": { "code": "var x = lt.Actions.RunStep(\"{{key}}\");" } }
                   ]
                 }
                 """, DraftStore.Json)!;
@@ -390,7 +390,7 @@ internal static class KnowledgeSuite
             var badIssues = (List<Dictionary<string, object?>>)bad["issues"]!;
             Check.True(badIssues.Any(row => (string?)row["key"] == "runUnit" &&
                                              string.Equals((string?)row["severity"], "error", StringComparison.OrdinalIgnoreCase)),
-                "ctx.RunUnit(\"no.such\") 应静态报 error");
+                "lt.Actions.RunStep(\"no.such\") 应静态报 error");
             Check.False((bool)bad["ok"]!, "未知 RunUnit 键应让 check.ok=false");
 
             DraftStore.WriteProgram(meta.Id, Program("flow.set"));
@@ -398,7 +398,7 @@ internal static class KnowledgeSuite
             var warnIssues = (List<Dictionary<string, object?>>)warn["issues"]!;
             Check.True(warnIssues.Any(row => (string?)row["key"] == "runUnit" &&
                                              string.Equals((string?)row["severity"], "warning", StringComparison.OrdinalIgnoreCase)),
-                "ctx.RunUnit(\"flow.set\") 应静态报 warning");
+                "lt.Actions.RunStep(\"flow.set\") 应静态报 warning");
         }
         finally
         {
@@ -659,7 +659,8 @@ internal static class KnowledgeSuite
 
         // docs/ 的两篇长文档也必须经 docs_get 读到（agent 不读仓库文件）。
         string script = (string)AiToolHandlers.DocsGet("script")["content"]!;
-        Check.True(script.Contains("ctx.Call") && script.Contains("permission"), "script.md 应说明 ctx 与权限");
+        Check.True(script.Contains("lt.Actions.CallSub") && script.Contains("permission"),
+            "script.md 应说明 lt.Actions 与权限");
         string unitsDoc = (string)AiToolHandlers.DocsGet("action-units")["content"]!;
         Check.True(unitsDoc.Contains("UnitSpec") && unitsDoc.Contains("IStepUnit"), "action-units.md 应说明单元契约");
         Check.True(KnowledgePack.KnowledgeRefExists("docs/script"), "docs/script 应能作为知识引用");

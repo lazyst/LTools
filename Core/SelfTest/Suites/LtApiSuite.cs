@@ -1,3 +1,4 @@
+using System.Reflection;
 using LTools.Core.Actions;
 using LTools.Core.Ai;
 using LTools.Core.Scripting;
@@ -15,6 +16,10 @@ internal static class LtApiSuite
         cases.Add(new("lt", "成员表与单元注册表不漂移", RegistryDrift));
         cases.Add(new("lt", "成员签名与单元参数一致", SignatureDrift));
         cases.Add(new("lt", "文档齐全且体积达标", Documentation));
+        cases.Add(new("lt", "根能力：Vars / Log / Fail / Stop / Cache / Files", RootCapabilities));
+        cases.Add(new("lt", "globals 只剩 lt，异步写法已去掉", GlobalsAreLtOnly));
+        cases.Add(new("lt", "退役：旧全局带行列报 error 并给替换", RetiredGlobals));
+        cases.Add(new("lt", "知识包里没有退役全局的调用", KnowledgeHasNoRetiredNames));
         cases.Add(new("lt", "未知成员 / 参数在编译前报 error", UsageErrors));
         cases.Add(new("lt", "纯函数与单元调用走同一条管线", Runtime));
         cases.Add(new("lt", "MCP：脚本形态 create / write / check", StagingScriptShape));
@@ -97,6 +102,127 @@ internal static class LtApiSuite
         }
     }
 
+    private static void RootCapabilities()
+    {
+        (string Domain, string Member)[] required =
+        {
+            ("Vars", "Get"), ("Vars", "Text"), ("Vars", "Number"), ("Vars", "Flag"), ("Vars", "Items"),
+            ("Vars", "Has"), ("Vars", "Set"), ("Vars", "SetText"), ("Vars", "SetNumber"),
+            ("Vars", "SetFlag"), ("Vars", "SetList"), ("Vars", "Print"), ("Vars", "CheckStop"),
+            ("Log", "Info"), ("Log", "Warn"), ("Log", "Error"),
+            ("Root", "Fail"),
+            ("Stop", "Check"), ("Stop", "Token"),
+            ("Cache", "Get"), ("Cache", "Set"), ("Cache", "Remove"), ("Cache", "Clear"),
+            ("Files", "TempDir"), ("Files", "ActionDir"), ("Files", "DataRoot"),
+        };
+
+        foreach ((string domain, string member) in required)
+            Check.True(LtApiSurface.Find(domain, member) != null, $"成员表缺少 {domain}.{member}");
+
+        // lt.Vars 必须就是脚本变量表那个对象，不是包装。
+        var scope = new VariableScope();
+        var services = new MemoryScriptServices(CSharpRunner.CreateTempDirectory());
+        try
+        {
+            var host = new CSharpHost(new ScopeVariableStore(scope), default);
+            var context = new CSharpContext(host, services, default);
+            var lt = new LtRoot(context);
+            Check.True(ReferenceEquals(host, lt.Vars), "lt.Vars 应与变量表是同一个对象");
+            Check.True(ReferenceEquals(context.Cache, lt.Cache), "lt.Cache 应是同一个缓存对象");
+
+            scope.Set("v", Value.FromText("x"));
+            Check.Equal("x", lt.Vars.Text("v"), "lt.Vars 读写同一张表");
+            lt.Log.Info("lt-suite log");
+            Check.True(lt.Files.TempDir.Length > 0 && lt.Files.DataRoot.Length > 0, "lt.Files 路径可用");
+        }
+        finally
+        {
+            CSharpRunner.TryDeleteDirectory(services.TempDir);
+        }
+
+        // 只用 lt 的脚本：能检查、能运行、能拿到结果。
+        const string code = "lt.Vars.SetText(\"a\", \"1\"); return lt.Vars.Text(\"a\");";
+        CSharpCheckResult check = CSharpRunner.Check(code);
+        Check.True(check.Ok, "只用 lt 的脚本应能通过检查：" + check.Message);
+        CSharpRunResult run = CSharpRunner.Run(code, new VariableScope(), 10_000, default);
+        Check.True(run.Error == null, "只用 lt 的脚本应能运行：" + run.Error);
+        Check.Equal("1", run.Value.AsText(), "只用 lt 的脚本应拿到结果");
+    }
+
+    private static void GlobalsAreLtOnly()
+    {
+        IReadOnlyList<string> names = typeof(CSharpGlobals)
+            .GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Select(property => property.Name)
+            .ToList();
+        Check.Equal(1, names.Count, "Roslyn globals 只应剩 lt：" + string.Join(" / ", names));
+        Check.Equal("lt", names.FirstOrDefault(), "globals 名字应是 lt");
+
+        PropertyInfo? context = typeof(LtRoot).GetProperty("Context",
+            BindingFlags.Public | BindingFlags.Instance);
+        Check.True(context == null, "LtRoot 不应再公开 Context");
+
+        foreach (string removed in new[] { "CallAsync", "RunSpAsync", "ValueOf" })
+            Check.True(typeof(CSharpContext).GetMethod(removed,
+                    BindingFlags.Public | BindingFlags.Instance) == null,
+                $"CSharpContext.{removed} 应已去掉");
+    }
+
+    private static void RetiredGlobals()
+    {
+        IReadOnlyList<LtIssue> issues = LtUsage.Check(
+            "ctx.RunUnit(\"data.calc\");\nvar v = vars.Text(\"a\");");
+        Check.Equal(2, issues.Count, "ctx. / vars. 应各报一条：" + issues.Count);
+        if (issues.Count == 2)
+        {
+            Check.Equal(1, issues[0].Line, "ctx. 行号");
+            Check.Equal(1, issues[0].Column, "ctx. 列号");
+            Check.True(issues[0].Message.Contains("lt.Actions.RunStep", StringComparison.Ordinal),
+                "ctx.RunUnit 应给 lt.Actions.RunStep：" + issues[0].Message);
+            Check.Equal(2, issues[1].Line, "vars. 行号");
+            Check.Equal(9, issues[1].Column, "vars. 列号");
+            Check.True(issues[1].Message.Contains("lt.Vars.Text", StringComparison.Ordinal),
+                "vars.Text 应给 lt.Vars.Text：" + issues[1].Message);
+        }
+
+        // 单看结构校验不应把退役词算进去（调用方会与 Roslyn 结果合并，避免重复）。
+        Check.Equal(0, LtUsage.CheckApi("ctx.RunUnit(\"data.calc\");").Count,
+            "CheckApi 只查 lt 成员");
+
+        CSharpCheckResult check = CSharpRunner.Check("var x = 1;\nctx.Call(\"a\");");
+        Check.False(check.Ok, "check 阶段应把 ctx. 判成 error");
+        CSharpDiagnostic? first = check.Diagnostics.FirstOrDefault(diagnostic => diagnostic.Blocking);
+        Check.True(first != null && first.Line == 2 && first.Column == 1,
+            "check 诊断应带行列：" + (first == null ? "无" : $"{first.Line}:{first.Column}"));
+        Check.True(first?.Message.Contains("lt.Actions.CallSub", StringComparison.Ordinal) == true,
+            "ctx.Call 应给 lt.Actions.CallSub");
+        Check.Equal(1, check.Diagnostics.Count(diagnostic => diagnostic.Blocking),
+            "同一位点只报一条退役 error：" + string.Join("；",
+                check.Diagnostics.Select(diagnostic => diagnostic.Message)));
+
+        // 字符串 / 注释里的同名文本不算（按语法树认成员访问）。
+        Check.Equal(0, LtUsage.Retired("var s = \"ctx.Call\"; // vars.Text").Count,
+            "字符串 / 注释里的 ctx. / vars. 不报");
+    }
+
+    private static void KnowledgeHasNoRetiredNames()
+    {
+        KnowledgePack.Ensure();
+        foreach (string file in Directory.EnumerateFiles(KnowledgePack.Dir, "*", SearchOption.AllDirectories))
+        {
+            // .manifest.json / .version 是索引（文件名不是 API 正文），只查文档与卡片内容。
+            if (Path.GetFileName(file).StartsWith(".", StringComparison.Ordinal)) continue;
+            if (!file.EndsWith(".md", StringComparison.OrdinalIgnoreCase) &&
+                !file.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            string text = File.ReadAllText(file);
+            string relative = Path.GetRelativePath(KnowledgePack.Dir, file);
+            Check.False(text.Contains("ctx.", StringComparison.Ordinal), $"知识包「{relative}」仍含 ctx.");
+            Check.False(text.Contains("vars.", StringComparison.Ordinal), $"知识包「{relative}」仍含 vars.");
+        }
+    }
+
     private static void UsageErrors()
     {
         Check.Equal(0, LtUsage.Check("return lt.Text.MarkdownCell(\"a|b\");").Count,
@@ -121,7 +247,7 @@ internal static class LtApiSuite
         Check.True(args.Count == 1 && args[0].Message.Contains("至少要", StringComparison.Ordinal),
             "位置参数不足应报错");
 
-        // lt.Actions.RunStep 的单元键也要在 check 阶段判（与 ctx.RunUnit 同一条规则）。
+        // lt.Actions.RunStep 的单元键也要在 check 阶段判。
         List<ActionIssue> runStep = AiToolHandlers
             .RunUnitIssues("lt.Actions.RunStep(\"no.such\");", "/steps/0", "测试", "script.action")
             .ToList();
@@ -159,7 +285,7 @@ internal static class LtApiSuite
                 "没有资源根时数据目录落临时目录");
 
             lt.State.Set("lt-suite", "x");
-            Check.Equal("x", lt.State.Get("lt-suite").AsText(), "State 与 ctx 同一张表");
+            Check.Equal("x", lt.State.Get("lt-suite").AsText(), "State 与状态动作单元同一张表");
             Check.True(lt.State.Remove("lt-suite"), "State.Remove");
         }
         finally
@@ -167,7 +293,7 @@ internal static class LtApiSuite
             CSharpRunner.TryDeleteDirectory(services.TempDir);
         }
 
-        // 单元成员要走 ctx.RunUnit 的同一条管线：放进真实动作里跑一次。
+        // 单元成员要走动作步骤的同一条管线：放进真实动作里跑一次。
         var program = new ActionProgram { Id = "lt-suite-run" };
         var step = new Step { Unit = "script.action" };
         step.In["source"] = StepArg.FromText("""

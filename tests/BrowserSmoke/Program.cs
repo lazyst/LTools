@@ -1022,14 +1022,14 @@ internal static class Program
         return step;
     }
 
-    private static double Num(IReadOnlyDictionary<string, Value> vars, string key) =>
-        vars.TryGetValue(key, out Value? value) ? value.AsNumber() : double.NaN;
+    private static double Num(IReadOnlyDictionary<string, Value> values, string key) =>
+        values.TryGetValue(key, out Value? value) ? value.AsNumber() : double.NaN;
 
-    private static string Text(IReadOnlyDictionary<string, Value> vars, string key) =>
-        vars.TryGetValue(key, out Value? value) ? value.AsText() : "";
+    private static string Text(IReadOnlyDictionary<string, Value> values, string key) =>
+        values.TryGetValue(key, out Value? value) ? value.AsText() : "";
 
-    private static bool Bool(IReadOnlyDictionary<string, Value> vars, string key) =>
-        vars.TryGetValue(key, out Value? value) && value.AsBool();
+    private static bool Bool(IReadOnlyDictionary<string, Value> values, string key) =>
+        values.TryGetValue(key, out Value? value) && value.AsBool();
 
     private static Process Launch(string exe, string profile, string extension)
     {

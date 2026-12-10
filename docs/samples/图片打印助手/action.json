@@ -140,7 +140,7 @@
           {
             "unit": "script.csharp",
             "in": {
-              "code": "var list = vars.Get(\"图片\").AsList().Select(v => v.AsText()).ToList();\nint i = (int)vars.Number(\"当前下标\");\nint j = i - 1;\nif (i > 0 && j < list.Count) {\n    (list[i], list[j]) = (list[j], list[i]);\n    vars.Set(\"图片\", Value.FromList(list.Select(Value.FromText)));\n    vars.SetNumber(\"当前下标\", j);\n    vars.SetText(\"当前图片\", list[j]);\n    vars.SetText(\"状态\", \"已上移。\");\n} else {\n    vars.SetText(\"状态\", \"已经是第一张了。\");\n}\nreturn list.Count;"
+              "code": "var list = lt.Vars.Get(\"图片\").AsList().Select(v => v.AsText()).ToList();\nint i = (int)lt.Vars.Number(\"当前下标\");\nint j = i - 1;\nif (i > 0 && j < list.Count) {\n    (list[i], list[j]) = (list[j], list[i]);\n    lt.Vars.Set(\"图片\", Value.FromList(list.Select(Value.FromText)));\n    lt.Vars.SetNumber(\"当前下标\", j);\n    lt.Vars.SetText(\"当前图片\", list[j]);\n    lt.Vars.SetText(\"状态\", \"已上移。\");\n} else {\n    lt.Vars.SetText(\"状态\", \"已经是第一张了。\");\n}\nreturn list.Count;"
             }
           }
         ]
@@ -158,7 +158,7 @@
           {
             "unit": "script.csharp",
             "in": {
-              "code": "var list = vars.Get(\"图片\").AsList().Select(v => v.AsText()).ToList();\nint i = (int)vars.Number(\"当前下标\");\nint j = i + 1;\nif (i >= 0 && j < list.Count) {\n    (list[i], list[j]) = (list[j], list[i]);\n    vars.Set(\"图片\", Value.FromList(list.Select(Value.FromText)));\n    vars.SetNumber(\"当前下标\", j);\n    vars.SetText(\"当前图片\", list[j]);\n    vars.SetText(\"状态\", \"已下移。\");\n} else {\n    vars.SetText(\"状态\", \"已经是最后一张了。\");\n}\nreturn list.Count;"
+              "code": "var list = lt.Vars.Get(\"图片\").AsList().Select(v => v.AsText()).ToList();\nint i = (int)lt.Vars.Number(\"当前下标\");\nint j = i + 1;\nif (i >= 0 && j < list.Count) {\n    (list[i], list[j]) = (list[j], list[i]);\n    lt.Vars.Set(\"图片\", Value.FromList(list.Select(Value.FromText)));\n    lt.Vars.SetNumber(\"当前下标\", j);\n    lt.Vars.SetText(\"当前图片\", list[j]);\n    lt.Vars.SetText(\"状态\", \"已下移。\");\n} else {\n    lt.Vars.SetText(\"状态\", \"已经是最后一张了。\");\n}\nreturn list.Count;"
             }
           }
         ]
@@ -186,7 +186,7 @@
           {
             "unit": "script.csharp",
             "in": {
-              "code": "var list = vars.Get(\"图片\").AsList().Select(v => v.AsText()).ToList();\nint i = (int)vars.Number(\"当前下标\");\nvar rotated = vars.Text(\"旋转后\");\nif (i >= 0 && i < list.Count && rotated.Length > 0) {\n    list[i] = rotated;\n    vars.Set(\"图片\", Value.FromList(list.Select(Value.FromText)));\n    vars.SetText(\"当前图片\", rotated);\n    vars.SetText(\"状态\", \"已旋转第 \" + i + \" 张。\");\n}\nreturn list.Count;"
+              "code": "var list = lt.Vars.Get(\"图片\").AsList().Select(v => v.AsText()).ToList();\nint i = (int)lt.Vars.Number(\"当前下标\");\nvar rotated = lt.Vars.Text(\"旋转后\");\nif (i >= 0 && i < list.Count && rotated.Length > 0) {\n    list[i] = rotated;\n    lt.Vars.Set(\"图片\", Value.FromList(list.Select(Value.FromText)));\n    lt.Vars.SetText(\"当前图片\", rotated);\n    lt.Vars.SetText(\"状态\", \"已旋转第 \" + i + \" 张。\");\n}\nreturn list.Count;"
             }
           }
         ]
@@ -222,7 +222,7 @@
           {
             "unit": "script.csharp",
             "in": {
-              "code": "var list = vars.Get(\"图片\").AsList().Select(v => v.AsText()).ToList();\nint i = (int)vars.Number(\"当前下标\");\nvar cropped = vars.Text(\"裁剪后\");\nif (i >= 0 && i < list.Count && cropped.Length > 0) {\n    list[i] = cropped;\n    vars.Set(\"图片\", Value.FromList(list.Select(Value.FromText)));\n    vars.SetText(\"当前图片\", cropped);\n    vars.SetText(\"裁剪\", \"0,0,1,1\");\n    vars.SetText(\"状态\", \"已按选区裁剪。\");\n}\nreturn list.Count;"
+              "code": "var list = lt.Vars.Get(\"图片\").AsList().Select(v => v.AsText()).ToList();\nint i = (int)lt.Vars.Number(\"当前下标\");\nvar cropped = lt.Vars.Text(\"裁剪后\");\nif (i >= 0 && i < list.Count && cropped.Length > 0) {\n    list[i] = cropped;\n    lt.Vars.Set(\"图片\", Value.FromList(list.Select(Value.FromText)));\n    lt.Vars.SetText(\"当前图片\", cropped);\n    lt.Vars.SetText(\"裁剪\", \"0,0,1,1\");\n    lt.Vars.SetText(\"状态\", \"已按选区裁剪。\");\n}\nreturn list.Count;"
             }
           }
         ]
@@ -355,7 +355,7 @@
           {
             "unit": "script.csharp",
             "in": {
-              "code": "var exts = new[] { \".png\", \".jpg\", \".jpeg\", \".bmp\", \".gif\", \".webp\", \".tif\", \".tiff\" };\nvar list = vars.Get(\"图片\").AsList().Select(v => v.AsText()).ToList();\nvar added = vars.Get(\"uiFiles\").AsList().Select(v => v.AsText())\n    .Where(p => p.Length > 0 && exts.Contains(System.IO.Path.GetExtension(p).ToLowerInvariant()))\n    .Where(p => !list.Contains(p, StringComparer.OrdinalIgnoreCase)).ToList();\nforeach (var p in added) list.Add(p);\nvars.Set(\"图片\", Value.FromList(list.Select(Value.FromText)));\nvars.SetNumber(\"新增\", added.Count);\nif (added.Count > 0)\n{\n    vars.SetNumber(\"当前下标\", list.Count - 1);\n    vars.SetText(\"当前图片\", list[list.Count - 1]);\n    vars.SetText(\"状态\", \"拖入 \" + added.Count + \" 张，共 \" + list.Count + \" 张。\");\n}\nelse\n{\n    vars.SetText(\"状态\", \"拖入的不是图片，或已经在列表里。\");\n}\nreturn added.Count;"
+              "code": "var exts = new[] { \".png\", \".jpg\", \".jpeg\", \".bmp\", \".gif\", \".webp\", \".tif\", \".tiff\" };\nvar list = lt.Vars.Get(\"图片\").AsList().Select(v => v.AsText()).ToList();\nvar added = lt.Vars.Get(\"uiFiles\").AsList().Select(v => v.AsText())\n    .Where(p => p.Length > 0 && exts.Contains(System.IO.Path.GetExtension(p).ToLowerInvariant()))\n    .Where(p => !list.Contains(p, StringComparer.OrdinalIgnoreCase)).ToList();\nforeach (var p in added) list.Add(p);\nlt.Vars.Set(\"图片\", Value.FromList(list.Select(Value.FromText)));\nlt.Vars.SetNumber(\"新增\", added.Count);\nif (added.Count > 0)\n{\n    lt.Vars.SetNumber(\"当前下标\", list.Count - 1);\n    lt.Vars.SetText(\"当前图片\", list[list.Count - 1]);\n    lt.Vars.SetText(\"状态\", \"拖入 \" + added.Count + \" 张，共 \" + list.Count + \" 张。\");\n}\nelse\n{\n    lt.Vars.SetText(\"状态\", \"拖入的不是图片，或已经在列表里。\");\n}\nreturn added.Count;"
             }
           }
         ]
@@ -397,7 +397,7 @@
                   {
                     "unit": "script.csharp",
                     "in": {
-                      "code": "var exts = new[] { \".png\", \".jpg\", \".jpeg\", \".bmp\", \".gif\", \".webp\", \".tif\", \".tiff\" };\nvar first = vars.Get(\"剪贴板文件\").AsList().Select(v => v.AsText())\n    .FirstOrDefault(p => p.Length > 0 && exts.Contains(System.IO.Path.GetExtension(p).ToLowerInvariant()));\nif (!string.IsNullOrEmpty(first))\n{\n    vars.SetText(\"粘贴路径\", first);\n    vars.Set(\"粘贴有图\", Value.FromBool(true));\n}\nreturn first ?? \"\";"
+                      "code": "var exts = new[] { \".png\", \".jpg\", \".jpeg\", \".bmp\", \".gif\", \".webp\", \".tif\", \".tiff\" };\nvar first = lt.Vars.Get(\"剪贴板文件\").AsList().Select(v => v.AsText())\n    .FirstOrDefault(p => p.Length > 0 && exts.Contains(System.IO.Path.GetExtension(p).ToLowerInvariant()));\nif (!string.IsNullOrEmpty(first))\n{\n    lt.Vars.SetText(\"粘贴路径\", first);\n    lt.Vars.Set(\"粘贴有图\", Value.FromBool(true));\n}\nreturn first ?? \"\";"
                     }
                   }
                 ]
@@ -409,7 +409,7 @@
                   {
                     "unit": "script.csharp",
                     "in": {
-                      "code": "var list = vars.Get(\"图片\").AsList().Select(v => v.AsText()).ToList();\nvar path = vars.Text(\"粘贴路径\");\nif (path.Length > 0 && !list.Contains(path, StringComparer.OrdinalIgnoreCase))\n{\n    list.Add(path);\n    vars.Set(\"图片\", Value.FromList(list.Select(Value.FromText)));\n    vars.SetNumber(\"当前下标\", list.Count - 1);\n    vars.SetText(\"当前图片\", path);\n    vars.SetText(\"状态\", \"已粘贴第 \" + list.Count + \" 张。\");\n}\nelse if (path.Length > 0)\n{\n    vars.SetText(\"状态\", \"这张图已经在列表里了。\");\n}\nreturn list.Count;"
+                      "code": "var list = lt.Vars.Get(\"图片\").AsList().Select(v => v.AsText()).ToList();\nvar path = lt.Vars.Text(\"粘贴路径\");\nif (path.Length > 0 && !list.Contains(path, StringComparer.OrdinalIgnoreCase))\n{\n    list.Add(path);\n    lt.Vars.Set(\"图片\", Value.FromList(list.Select(Value.FromText)));\n    lt.Vars.SetNumber(\"当前下标\", list.Count - 1);\n    lt.Vars.SetText(\"当前图片\", path);\n    lt.Vars.SetText(\"状态\", \"已粘贴第 \" + list.Count + \" 张。\");\n}\nelse if (path.Length > 0)\n{\n    lt.Vars.SetText(\"状态\", \"这张图已经在列表里了。\");\n}\nreturn list.Count;"
                     }
                   }
                 ],

@@ -65,7 +65,7 @@ public sealed class ActionRunOptions
 
     /// <summary>
     /// 记录脚本写回的变量（测试面板「变量变化」页）。打开后 <see cref="OnVariableChanged"/> 会在每次
-    /// <c>vars.Set*</c> 且值真的变化时回调；步骤之外的变量写入不受影响。
+    /// <c>lt.Vars.Set*</c> 且值真的变化时回调；步骤之外的变量写入不受影响。
     /// </summary>
     public bool CaptureVariables { get; init; }
 

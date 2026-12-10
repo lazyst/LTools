@@ -256,7 +256,8 @@ public partial class ScriptActionWindow : Window
 
         ScriptSignature signature = ScriptSignature.Parse(source);
         problems.AddRange(signature.Errors.Select(error => new CSharpDiagnostic("LT1000", "error", 1, 1, error)));
-        problems.AddRange(LtUsage.Check(source).Select(issue => new CSharpDiagnostic(
+        // 退役全局（ctx. / vars.）由下面的 CSharpRunner.Check 一起报，这里只查 lt 成员。
+        problems.AddRange(LtUsage.CheckApi(source).Select(issue => new CSharpDiagnostic(
             "LT2000", issue.Blocking ? "error" : "warning", issue.Line, issue.Column, issue.Message)));
 
         if (signature.Ok)

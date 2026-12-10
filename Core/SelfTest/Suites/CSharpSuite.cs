@@ -32,20 +32,20 @@ internal static class CSharpSuite
         cases.Add(new("csharp", "编译缓存按资源根区分与 #load 失效", CacheScope));
         cases.Add(new("csharp", "检查结果缓存：同一段源码不重复编译", CheckResultCache));
         cases.Add(new("csharp", "内存：连续检查 40 段脚本只占常量级", CheckMany));
-        cases.Add(new("csharp", "ctx.Call 输入对象不因索引器报错", CallInputs));
-        cases.Add(new("csharp", "ctx.Call 里的停止信号向上传播", CallStop));
-        cases.Add(new("csharp", "vars.Print 并发写不丢行", PrintThreadSafe));
+        cases.Add(new("csharp", "lt.Actions.CallSub 输入对象不因索引器报错", CallInputs));
+        cases.Add(new("csharp", "lt.Actions.CallSub 里的停止信号向上传播", CallStop));
+        cases.Add(new("csharp", "lt.Vars.Print 并发写不丢行", PrintThreadSafe));
         cases.Add(new("csharp", "启动阶段取消按已停止处理", HostStartCancel));
         cases.Add(new("csharp", "返回值与类型保真", ReturnValues));
         cases.Add(new("csharp", "await 与 Task 返回值", AsyncValues));
         cases.Add(new("csharp", "变量读写按类型保真", Variables));
-        cases.Add(new("csharp", "ctx：状态 / 日志 / 临时目录 / 子动作边界", Context));
+        cases.Add(new("csharp", "lt：状态 / 日志 / 临时目录 / 子动作边界", Context));
         cases.Add(new("csharp", "独立 STA / MTA 线程", UiThread));
         cases.Add(new("csharp", "公寓键与宿主协议校验", Apartments));
         cases.Add(new("csharp", "普通权限宿主：变量 / 状态 / STA / 硬超时", Host));
         cases.Add(new("csharp", "动作单元三种运行方式", UnitModes));
-        cases.Add(new("csharp", "ctx.Call 调当前动作的子动作", SubActionCall));
-        cases.Add(new("csharp", "ctx.RunUnit 调动作单元", UnitCall));
+        cases.Add(new("csharp", "lt.Actions.CallSub 调当前动作的子动作", SubActionCall));
+        cases.Add(new("csharp", "lt.Actions.RunStep 调动作单元", UnitCall));
         cases.Add(new("csharp", "script.dotnet 参数拆分", DotNetArguments));
         cases.Add(new("csharp", "script.dotnet 失败输出源码与错误", DotNetOutputs));
         cases.Add(new("csharp", "script.dotnet 语法检查跳过 #: 指令", DotNetCheck));
@@ -56,9 +56,9 @@ internal static class CSharpSuite
         cases.Add(new("csharp", "编译耗时提示（不验收）", Timing));
         cases.Add(new("csharp", "script.* 超时三值口径一致", ScriptTimeouts));
         cases.Add(new("csharp", "默认 using 与引用规则表", DefaultImportsAndRules));
-        cases.Add(new("csharp", "ctx 扩面：Fail / Cache / ValueOf / 异步包装", ContextExtensions));
+        cases.Add(new("csharp", "lt 扩面：Log / Fail / Cache / Stop / Files", ContextExtensions));
         cases.Add(new("csharp", "线程 / 权限按源码推断", Inference));
-        cases.Add(new("csharp", "docs/script.md 的 ctx 成员表与实现一致", CtxDocsMatch));
+        cases.Add(new("csharp", "docs/script.md 的 lt 入口与实现一致", Documented));
     }
 
     private static CSharpRunResult Run(string code, CancellationToken token = default) =>
@@ -100,42 +100,44 @@ internal static class CSharpSuite
         {
             new CSharpScriptUnit().Execute(ctx, Args(
                 ("permission", "inherit"),
-                ("code", "ctx.Fail(\"notFound\", \"找不到\");")));
+                ("code", "lt.Fail(\"notFound\", \"找不到\");")));
         }
         catch (ActionException ex)
         {
             failed = true;
-            Check.Equal(ActionErrorKind.notFound, ex.Kind, "ctx.Fail 应保留失败性质");
+            Check.Equal(ActionErrorKind.notFound, ex.Kind, "lt.Fail 应保留失败性质");
         }
 
-        Check.True(failed, "ctx.Fail 应抛出失败");
+        Check.True(failed, "lt.Fail 应抛出失败");
 
         new CSharpScriptUnit().Execute(ctx, Args(
             ("permission", "inherit"),
-            ("code", "vars.SetNumber(\"n\", 41); ctx.Cache.Set(\"a\", 7); " +
-                     "var r = ctx.RunSpAsync(\"data.calc\", new { a = 1, b = 2, operation = \"add\" }).GetAwaiter().GetResult(); " +
-                     "return ctx.Cache.Get<int>(\"a\") + ctx.ValueOf<int>(\"n\") + r[\"number\"].AsNumber();")));
+            ("code", "lt.Vars.SetNumber(\"n\", 41); lt.Cache.Set(\"a\", 7); " +
+                     "var r = lt.Actions.RunStep(\"data.calc\", new { a = 1, b = 2, operation = \"add\" }); " +
+                     "lt.Log.Info(\"lt test\"); " +
+                     "lt.Vars.SetFlag(\"dir\", System.IO.Directory.Exists(lt.Files.TempDir) " +
+                     "  && lt.Files.ActionDir.Length >= 0 && lt.Files.DataRoot.Length > 0); " +
+                     "int cached = (int)lt.Cache.Get(\"a\"); " +
+                     "lt.Cache.Remove(\"a\"); lt.Cache.Clear(); " +
+                     "return cached + (int)lt.Vars.Number(\"n\") + r[\"number\"].AsNumber();")));
 
-        Check.True(BoolOf(scope, "ok"), "扩展 ctx 调用应成功");
-        Check.Equal("51", TextOf(scope, "value"), "Cache + ValueOf + RunSpAsync 组合");
+        Check.True(BoolOf(scope, "ok"), "扩展 lt 调用应成功");
+        Check.Equal("51", TextOf(scope, "value"), "Cache + Vars.Number + RunStep 组合");
+        Check.True(BoolOf(scope, "dir"), "lt.Files 的临时 / 动作 / 数据目录都能读");
     }
 
-    private static void CtxDocsMatch()
+    private static void Documented()
     {
         string docs = (string)LTools.Core.Ai.AiToolHandlers.DocsGet("script")["content"]!;
-        var names = typeof(CSharpContext)
-            .GetMembers(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
-            .Where(member => member is PropertyInfo or MethodInfo)
-            .Where(member => member is not MethodInfo method || !method.IsSpecialName)
-            .Select(member => member.Name)
-            .Distinct(StringComparer.Ordinal)
-            .ToList();
-
-        Check.True(names.Count >= 16, $"ctx 成员应覆盖扩展后的 API（实际 {names.Count}）");
-        foreach (string name in names)
-            Check.True(docs.Contains("ctx." + name, StringComparison.Ordinal)
-                       || docs.Contains(name, StringComparison.Ordinal),
-                $"docs/script.md 的 ctx 表缺少 {name}");
+        foreach (string member in new[]
+                 {
+                     "lt.Vars.Get", "lt.Vars.SetText", "lt.Vars.Print", "lt.Vars.CheckStop",
+                     "lt.Log.Info", "lt.Fail", "lt.Stop.Token", "lt.Stop.Check",
+                     "lt.Cache", "lt.Files.ActionDir", "lt.Files.TempDir", "lt.Files.DataRoot",
+                     "lt.Actions.CallSub", "lt.Actions.RunStep",
+                 })
+            Check.True(docs.Contains(member, StringComparison.Ordinal),
+                $"docs/script.md 缺少 {member}");
     }
 
     private static void Inference()
@@ -150,8 +152,8 @@ internal static class CSharpSuite
         Check.Equal(("inherit", "background"), ScriptInference.Suggest("Console.WriteLine(1);"),
             "普通脚本 → 继承 + 后台");
         Check.True(ScriptInference.AwaitCrossesContext(
-                "await Task.Delay(1); ctx.Call(\"x\");"), "await + ctx.Call 应被识别");
-        Check.False(ScriptInference.AwaitCrossesContext("ctx.Call(\"x\");"), "没有 await 不提醒");
+                "await Task.Delay(1); lt.Actions.CallSub(\"x\");"), "await + lt.Actions.CallSub 应被识别");
+        Check.False(ScriptInference.AwaitCrossesContext("lt.Actions.CallSub(\"x\");"), "没有 await 不提醒");
 
         // 校验与运行期同一套推断：没填 ≠ inherit，否则能跑的窗口脚本会被 check 拦下。
         var ui = new ActionProgram { Name = "界面脚本" };
@@ -313,15 +315,15 @@ internal static class CSharpSuite
     private static void Variables()
     {
         CSharpRunResult text = Run(
-            "vars.SetText(\"a\", \"hi\"); return vars.Text(\"a\");");
-        Check.Equal("hi", text.Value.AsText(), "vars.SetText / vars.Text");
+            "lt.Vars.SetText(\"a\", \"hi\"); return lt.Vars.Text(\"a\");");
+        Check.Equal("hi", text.Value.AsText(), "lt.Vars.SetText / lt.Vars.Text");
         Check.Equal(3.5d,
-            Run("vars.SetNumber(\"n\", 3.5); return vars.Number(\"n\");").Value.AsNumber(),
-            "vars.SetNumber / vars.Number");
+            Run("lt.Vars.SetNumber(\"n\", 3.5); return lt.Vars.Number(\"n\");").Value.AsNumber(),
+            "lt.Vars.SetNumber / lt.Vars.Number");
 
         CSharpRunResult list = Run(
-            "vars.Set(\"x\", Value.FromList(new[] { Value.FromText(\"a\"), Value.FromText(\"b\") })); return vars.Get(\"x\");");
-        Check.Equal(ValueKind.list, list.Value.Kind, "vars.Set 写回的列表不压成文本");
+            "lt.Vars.Set(\"x\", Value.FromList(new[] { Value.FromText(\"a\"), Value.FromText(\"b\") })); return lt.Vars.Get(\"x\");");
+        Check.Equal(ValueKind.list, list.Value.Kind, "lt.Vars.Set 写回的列表不压成文本");
         Check.Equal(2, list.Value.Items.Count, "列表项数保真");
     }
 
@@ -382,7 +384,7 @@ internal static class CSharpSuite
         try
         {
             File.WriteAllText(Path.Combine(root, "run.csx"),
-                "vars.SetText(\"fromFile\", \"文件\"); return \"file\";");
+                "lt.Vars.SetText(\"fromFile\", \"文件\"); return \"file\";");
 
             var program = new ActionProgram { Name = "代码文件" };
             program.Variables.Add(new VariableDef { Key = "value", Type = ValueKind.text });
@@ -557,7 +559,7 @@ internal static class CSharpSuite
             ok = false;
         }
 
-        Check.True(ok, "ctx.Call 的输入对象不能因为索引器抛异常");
+        Check.True(ok, "lt.Actions.CallSub 的输入对象不能因为索引器抛异常");
         Check.Equal("x", ScriptValues.ToValueMap(new { who = "x" })["who"].AsText(),
             "匿名对象成员照常转换");
     }
@@ -574,7 +576,7 @@ internal static class CSharpSuite
         {
             new CSharpScriptUnit().Execute(Context(new VariableScope(), program), Args(
                 ("permission", "inherit"),
-                ("code", "ctx.Call(\"stop\", null); return 1;")));
+                ("code", "lt.Actions.CallSub(\"stop\", null); return 1;")));
         }
         catch (StopSignal)
         {
@@ -582,7 +584,7 @@ internal static class CSharpSuite
         }
         catch (Exception ex)
         {
-            Check.Fail("ctx.Call 停止信号", ex.ToString());
+            Check.Fail("lt.Actions.CallSub 停止信号", ex.ToString());
         }
 
         Check.True(stopped, "子动作里的 flow.stop 不能被当成脚本失败");
@@ -656,24 +658,24 @@ internal static class CSharpSuite
         var services = new MemoryScriptServices(Path.GetTempPath());
         CSharpRunResult result = CSharpRunner.RunCore(new ScriptExecution
         {
-            Code = "ctx.StateSetText(\"k\", \"v\"); ctx.Vars.SetText(\"a\", \"b\");"
-                   + " ctx.Log(\"ctx test\");"
-                   + " return ctx.StateGet(\"k\").AsText() + \"/\" + vars.Text(\"a\")"
-                   + " + \"/\" + (System.IO.Directory.Exists(ctx.TempDir) ? \"dir\" : \"nodir\");",
+            Code = "lt.State.Set(\"k\", \"v\"); lt.Vars.SetText(\"a\", \"b\");"
+                   + " lt.Log.Info(\"lt test\");"
+                   + " return lt.State.Get(\"k\").AsText() + \"/\" + lt.Vars.Text(\"a\")"
+                   + " + \"/\" + (System.IO.Directory.Exists(lt.Files.TempDir) ? \"dir\" : \"nodir\");",
             Variables = new ScopeVariableStore(scope),
             Services = services,
             TimeoutMs = 10_000,
         });
-        Check.Equal("v/b/dir", result.Value.AsText(), "ctx 状态 / 变量 / 临时目录");
+        Check.Equal("v/b/dir", result.Value.AsText(), "lt 状态 / 变量 / 临时目录");
 
         CSharpRunResult call = CSharpRunner.RunCore(new ScriptExecution
         {
-            Code = "return ctx.Call(\"nope\", new { x = 1 }).Count;",
+            Code = "return lt.Actions.CallSub(\"nope\", new { x = 1 }).Count;",
             Variables = new ScopeVariableStore(new VariableScope()),
             Services = services,
             TimeoutMs = 10_000,
         });
-        Check.Contains(call.Error ?? "", "没有动作引擎", "没有引擎时 ctx.Call 要明确拒绝");
+        Check.Contains(call.Error ?? "", "没有动作引擎", "没有引擎时 lt.Actions.CallSub 要明确拒绝");
     }
 
     private static void UiThread()
@@ -761,9 +763,9 @@ internal static class CSharpSuite
         using (var client = ScriptHostClient.Start(token, services, default, deElevate: false))
         {
             CSharpRunResult result = client.RunScript(
-                "vars.SetText(\"output\", vars.Text(\"input\") + \"!\");"
-                + " ctx.StateSetText(\"s\", \"1\");"
-                + " return vars.Text(\"output\");",
+                "lt.Vars.SetText(\"output\", lt.Vars.Text(\"input\") + \"!\");"
+                + " lt.State.Set(\"s\", \"1\");"
+                + " return lt.Vars.Text(\"output\");",
                 Array.Empty<string>(), null, null, ScriptApartment.background, 15_000, scope, default);
             Check.Equal("x!", result.Value.AsText(), "宿主变量往返");
             Check.True(scope.TryGet("output", out Value output), "变量应写回作用域");
@@ -824,9 +826,9 @@ internal static class CSharpSuite
                    Guid.NewGuid().ToString("N"), services, default, deElevate: false))
         {
             CSharpRunResult result = client.RunScript(
-                "return ctx.Call(\"x\", null).Count;", Array.Empty<string>(), null, null,
+                "return lt.Actions.CallSub(\"x\", null).Count;", Array.Empty<string>(), null, null,
                 ScriptApartment.background, 10_000, new VariableScope(), default);
-            Check.Contains(result.Error ?? "", "不支持 ctx.Call", "普通权限模式要拒绝 ctx.Call");
+            Check.Contains(result.Error ?? "", "不支持 lt.Actions.CallSub", "普通权限模式要拒绝 lt.Actions.CallSub");
         }
 
         using (var client = ScriptHostClient.Start(
@@ -846,7 +848,7 @@ internal static class CSharpSuite
         var inheritScope = new VariableScope();
         StepContext inherit = Context(inheritScope);
         unit.Execute(inherit, Args(
-            ("code", "vars.SetText(\"a\", \"1\"); return 1;"),
+            ("code", "lt.Vars.SetText(\"a\", \"1\"); return 1;"),
             ("permission", "inherit")));
         Check.Equal("inherit", TextOf(inheritScope, "mode"), "inherit 模式");
         Check.Equal("1", TextOf(inheritScope, "a"), "inherit 写变量");
@@ -863,7 +865,7 @@ internal static class CSharpSuite
         var normalScope = new VariableScope();
         StepContext normal = Context(normalScope);
         unit.Execute(normal, Args(
-            ("code", "vars.SetText(\"b\", \"2\"); return 3;"),
+            ("code", "lt.Vars.SetText(\"b\", \"2\"); return 3;"),
             ("permission", "normal")));
         Check.Equal("normal", TextOf(normalScope, "mode"), "normal 模式");
         Check.Equal("2", TextOf(normalScope, "b"), "normal 写变量");
@@ -1003,9 +1005,9 @@ internal static class CSharpSuite
     private static void Formatting()
     {
         Check.True(CodeFormatting.TryFormat(CodeLanguage.csharp,
-            "if(true){vars.Print(\"x\");}", out string cs, out string error), "C# 格式化成功：" + error);
+            "if(true){lt.Vars.Print(\"x\");}", out string cs, out string error), "C# 格式化成功：" + error);
         Check.Contains(cs, "if (true)", "C# 关键字与括号之间补空格");
-        Check.Contains(cs, "\n    vars.Print", "C# 块内缩进");
+        Check.Contains(cs, "\n    lt.Vars.Print", "C# 块内缩进");
 
         string fileApp = "#:property TargetFramework=net10.0-windows\nif(true){return 1;}";
         Check.True(CodeFormatting.TryFormat(CodeLanguage.csharpFile, fileApp, out string file, out error),
@@ -1090,10 +1092,10 @@ internal static class CSharpSuite
         StepContext ctx = Context(scope, program);
         new CSharpScriptUnit().Execute(ctx, Args(
             ("permission", "inherit"),
-            ("code", "return ctx.Call(\"echo\", new { who = \"LTools\" })[\"text\"].AsText();")));
+            ("code", "return lt.Actions.CallSub(\"echo\", new { who = \"LTools\" })[\"text\"].AsText();")));
 
-        Check.Equal("hi LTools", TextOf(scope, "value"), "ctx.Call 子动作输出");
-        Check.True(BoolOf(scope, "ok"), "ctx.Call 成功");
+        Check.Equal("hi LTools", TextOf(scope, "value"), "lt.Actions.CallSub 子动作输出");
+        Check.True(BoolOf(scope, "ok"), "lt.Actions.CallSub 成功");
     }
 
     private static void UnitCall()
@@ -1102,16 +1104,16 @@ internal static class CSharpSuite
         StepContext ctx = Context(scope);
         new CSharpScriptUnit().Execute(ctx, Args(
             ("permission", "inherit"),
-            ("code", "var r = ctx.RunUnit(\"data.calc\", new { a = 2, b = 3, operation = \"multiply\" }); " +
+            ("code", "var r = lt.Actions.RunStep(\"data.calc\", new { a = 2, b = 3, operation = \"multiply\" }); " +
                      "return r[\"number\"].AsNumber();")));
 
-        Check.Equal("6", TextOf(scope, "value"), "ctx.RunUnit 返回输出");
-        Check.True(BoolOf(scope, "ok"), "ctx.RunUnit 成功");
+        Check.Equal("6", TextOf(scope, "value"), "lt.Actions.RunStep 返回输出");
+        Check.True(BoolOf(scope, "ok"), "lt.Actions.RunStep 成功");
         Check.True(!scope.TryGet("number", out _), "单元输出不污染调用方变量");
 
         new CSharpScriptUnit().Execute(ctx, Args(
             ("permission", "inherit"),
-            ("code", "try { ctx.RunUnit(\"flow.set\", new { name = \"x\", value = \"y\" }); return \"没有拦住\"; }" +
+            ("code", "try { lt.Actions.RunStep(\"flow.set\", new { name = \"x\", value = \"y\" }); return \"没有拦住\"; }" +
                      " catch (Exception ex) { return ex.Message; }")));
         Check.Contains(TextOf(scope, "value"), "不能调用", "flow.* 被拒绝");
 
@@ -1120,7 +1122,7 @@ internal static class CSharpSuite
         {
             new CSharpScriptUnit().Execute(ctx, Args(
                 ("permission", "inherit"),
-                ("code", "var r = ctx.RunUnit(\"no.such.unit\"); return \"没有拦住\";")));
+                ("code", "var r = lt.Actions.RunStep(\"no.such.unit\"); return \"没有拦住\";")));
         }
         catch (ActionException)
         {
@@ -1179,8 +1181,8 @@ internal static class CSharpSuite
     {
         using var cts = new CancellationTokenSource();
         cts.Cancel();
-        CSharpRunResult result = Run("vars.CheckStop(); return 1;", cts.Token);
-        Check.True(result.Cancelled, "vars.CheckStop 应把停止转成中止而不是失败");
+        CSharpRunResult result = Run("lt.Vars.CheckStop(); return 1;", cts.Token);
+        Check.True(result.Cancelled, "lt.Vars.CheckStop 应把停止转成中止而不是失败");
     }
 
     private static void Timing()

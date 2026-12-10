@@ -20,8 +20,8 @@ namespace LTools.Features.Units.Web;
 /// <c>scope=lan</c> 才绑所有网卡，此时口令仍然必填；打开局域网前先想清楚这个动作能做什么。
 /// </para>
 /// <para>
-/// 长驻步骤：一直服务到停止热键 / <c>timeoutMs</c>；每轮走 <c>ctx.Wait</c>，接受连接后在同一线程
-/// 调子动作（<c>ctx.Call</c> 的线程约束）。未命中路由回落到 <c>staticDir</c>，再没有就 404。
+/// 长驻步骤：一直服务到停止热键 / <c>timeoutMs</c>；每轮走执行器的等待，接受连接后在同一线程
+/// 调子动作（子动作调用的线程约束）。未命中路由回落到 <c>staticDir</c>，再没有就 404。
 /// </para>
 /// </remarks>
 public sealed class HttpServerUnit : IStepUnit

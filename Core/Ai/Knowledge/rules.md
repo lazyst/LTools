@@ -16,6 +16,7 @@
 ## 形态判断
 
 - 数据变换 / 文本 / 表格 / JSON / 多分支：一个 `script.action` 写完（`create(shape="script")` → `write(source)`）。
+  要读 `return` 就在 program 里声明输出变量并写 `"out": { "value": "变量名" }`，试跑后看 `run_output` 的 trace outputs（窗口「运行」直接显示返回值）。
 - 界面 / 键鼠 / 等待且已有单元：普通步骤。
 - 脚本用 `lt.<域>.<成员>`；先 `docs_get("api")`，按 `contracts[]` 读域页；写错成员 check 报行列。
 

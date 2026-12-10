@@ -572,9 +572,9 @@
     },
     "script.csharp": {
       "aliases": ["C# 脚本", "csharp"],
-      "summary": "执行一段 C# 脚本，可用 ctx.RunUnit / ctx.Call。",
+      "summary": "执行一段 C# 脚本，可用 lt.Actions.RunStep / lt.Actions.CallSub。",
       "pitfalls": ["code 是 Raw；要让脚本跟着动作常驻，program.resident=true 且 timeoutMs=-1。",
-                   "vars / ctx 的方法名按 fields/script-api 写，别靠反射猜。"],
+                   "lt 的方法名按 fields/script-api 写，别靠反射猜。"],
       "refs": ["skills/scripts", "fields/script-api"],
       "example": {
         "name": "C# 输出一句话",

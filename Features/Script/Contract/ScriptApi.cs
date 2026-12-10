@@ -42,13 +42,13 @@ internal interface IScriptServices
     /// <summary>调用一个子动作：动作内优先，公共库按 Id / 标题兜底（<c>lt.Actions.CallSub</c>）。</summary>
     IReadOnlyDictionary<string, Value> CallSub(string reference, IReadOnlyDictionary<string, Value> inputs);
 
-    /// <summary>调用一个动作单元（<c>ctx.RunUnit</c>）；只有继承权限的进程内模式支持。</summary>
+    /// <summary>调用一个动作单元（<c>lt.Actions.RunStep</c>）；只有继承权限的进程内模式支持。</summary>
     IReadOnlyDictionary<string, Value> RunUnit(string key, IReadOnlyDictionary<string, Value> inputs);
 }
 
 /// <summary>
 /// 脚本里唯一能碰到的变量宿主：按名读写运行变量、写输出、检查停止。
-/// 通过 Roslyn globals 的 <c>vars</c> 暴露；脚本不需要（也不该）直接引用引擎类型。
+/// 通过 <c>lt.Vars</c> 暴露；脚本不需要（也不该）直接引用引擎类型。
 /// </summary>
 public sealed class CSharpHost
 {
@@ -69,19 +69,26 @@ public sealed class CSharpHost
         _token = token;
     }
 
+    [LtUnit(null, Summary = "读成 Value（未定义 = 空值，不报错）", Returns = "Value")]
     public Value Get(string name) => _store.TryGet(name, out Value value) ? value : Value.Empty;
 
     /// <summary>变量表里有没有这个名字（缺变量时用签名默认值，而不是类型的空值）。</summary>
+    [LtUnit(null, Summary = "变量表里有没有这个名字（缺变量时用签名默认值）", Returns = "bool")]
     public bool Has(string name) => _store.TryGet(name, out _);
 
+    [LtUnit(null, Summary = "按文本读变量", Returns = "string")]
     public string Text(string name) => Get(name).AsText();
 
+    [LtUnit(null, Summary = "按数字读变量", Returns = "double")]
     public double Number(string name) => Get(name).AsNumber();
 
+    [LtUnit(null, Summary = "按布尔读变量", Returns = "bool")]
     public bool Flag(string name) => Get(name).AsBool();
 
+    [LtUnit(null, Summary = "按列表读变量（每项是 Value）", Returns = "IReadOnlyList<Value>")]
     public IReadOnlyList<Value> Items(string name) => Get(name).AsList();
 
+    [LtUnit(null, Summary = "写回变量，类型保真", Returns = "void")]
     public void Set(string name, Value value)
     {
         Value old = Get(name);
@@ -90,16 +97,21 @@ public sealed class CSharpHost
             OnSet?.Invoke(new VariableChange(name, old, value));
     }
 
+    [LtUnit(null, Summary = "写文本变量", Returns = "void")]
     public void SetText(string name, string text) => Set(name, Value.FromText(text));
 
+    [LtUnit(null, Summary = "写数字变量", Returns = "void")]
     public void SetNumber(string name, double number) => Set(name, Value.FromNumber(number));
 
+    [LtUnit(null, Summary = "写布尔变量", Returns = "void")]
     public void SetFlag(string name, bool flag) => Set(name, Value.FromBool(flag));
 
+    [LtUnit(null, Summary = "写字符串列表变量", Returns = "void")]
     public void SetList(string name, params string[] items) =>
         Set(name, Value.FromList(items.Select(Value.FromText)));
 
     /// <summary>往标准输出写一行（对应输出的 <c>stdout</c>）。</summary>
+    [LtUnit(null, Summary = "写一行到输出的 stdout（每行一条）", Returns = "void")]
     public void Print(string text)
     {
         // 脚本里的 Task.WhenAll / Parallel 会并发写；List 本身不是线程安全的。
@@ -116,6 +128,7 @@ public sealed class CSharpHost
     /// 协作式停止点。Roslyn 不会强制中断纯 CPU 紧密循环，脚本里的长循环要自己调它；
     /// 普通权限模式由宿主进程兜底硬杀。
     /// </summary>
+    [LtUnit(null, Summary = "长循环里主动响应停止热键 / 超时", Returns = "void")]
     public void CheckStop() => _token.ThrowIfCancellationRequested();
 
     internal IReadOnlyList<string> Printed
@@ -130,7 +143,7 @@ public sealed class CSharpHost
 
 /// <summary>
 /// 脚本上下文：变量之外的宿主能力（状态、子动作、日志、路径、取消）。
-/// 通过 Roslyn globals 的 <c>ctx</c> 暴露；<see cref="Vars"/> 与 <c>vars</c> 是同一个对象。
+/// 只经 <c>lt</c> 的成员转出；Roslyn globals 里不再有 <c>ctx</c>。
 /// </summary>
 public sealed class CSharpContext
 {
@@ -143,7 +156,7 @@ public sealed class CSharpContext
         Token = token;
     }
 
-    /// <summary>与 globals 里的 <c>vars</c> 是同一个对象。</summary>
+    /// <summary>与 <c>lt.Vars</c> 是同一个对象。</summary>
     public CSharpHost Vars { get; }
 
     /// <summary>本次运行的停止令牌（停止热键 / 超时）。</summary>
@@ -191,23 +204,23 @@ public sealed class CSharpContext
         _services.CallSub(reference ?? "", ScriptValues.ToValueMap(inputs));
 
     /// <summary>
-    /// 调用一个动作单元：<c>ctx.RunUnit("input.sendKeys", new { key = "ctrl+s" })</c>。
+    /// 调用一个动作单元：<c>lt.Actions.RunStep("input.sendKeys", new { key = "ctrl+s" })</c>。
     /// 走与编辑器步骤相同的参数解析 / 输出 / 追踪 / 预算管线，返回该单元声明的输出字典。
     /// </summary>
     /// <remarks>
     /// <para>
-    /// 只支持**单步、无 body** 的单元；控制流用 C#，子动作用 <see cref="Call"/>，脚本单元直接写 C#。
-    /// 输出不会自动写进变量，需要就 <c>vars.Set...</c>。文本参数里的 <c>${变量}</c> 仍按本次运行解析。
+    /// 只支持**单步、无 body** 的单元；控制流用 C#，子动作用 <see cref="CallSub"/>，脚本单元直接写 C#。
+    /// 输出不会自动写进变量，需要就 <c>lt.Vars.Set...</c>。文本参数里的 <c>${变量}</c> 仍按本次运行解析。
     /// </para>
     /// <para>
     /// 只能在脚本主线程调用（变量作用域与运行状态不是线程安全的）；普通权限模式不支持。
-    /// 稳定复用仍推荐 <see cref="Call"/> + 动作内子动作：编辑器能看见、校验器能检查。
+    /// 稳定复用仍推荐 <see cref="CallSub"/> + 动作内子动作：编辑器能看见、校验器能检查。
     /// </para>
     /// </remarks>
     public IReadOnlyDictionary<string, Value> RunUnit(string key, object? inputs = null) =>
         _services.RunUnit(key ?? "", ScriptValues.ToValueMap(inputs));
 
-    /// <summary>按失败性质抛错：<c>ctx.Fail("notFound", "没找到")</c>（只认 ActionErrors.Keys）。</summary>
+    /// <summary>按失败性质抛错：<c>lt.Fail("notFound", "没找到")</c>（只认 ActionErrors.Keys）。</summary>
     public void Fail(string kind, string message)
     {
         ActionErrorKind parsed = ActionErrors.ParseKey(kind);
@@ -223,66 +236,30 @@ public sealed class CSharpContext
 
     /// <summary>本次运行的键值缓存（不落盘，运行结束清空；脚本自己起线程时不是线程安全）。</summary>
     public ScriptCache Cache { get; } = new();
-
-    /// <summary>
-    /// 调子动作的异步写法。只是把同步 <see cref="Call"/> 包成已完成的 Task；
-    /// **仍在脚本主线程调用**（不要 `await Task.Run(() =&gt; ctx.CallAsync(...))`）。
-    /// </summary>
-    public Task<IReadOnlyDictionary<string, Value>> CallAsync(string subActionId, object? inputs = null) =>
-        Task.FromResult(Call(subActionId, inputs));
-
-    /// <summary>调动作单元的异步写法；与 <see cref="RunUnit"/> 同一线程约束。</summary>
-    public Task<IReadOnlyDictionary<string, Value>> RunSpAsync(string key, object? inputs = null) =>
-        Task.FromResult(RunUnit(key, inputs));
-
-    /// <summary>按白名单类型读变量：string / double / bool / Value / IReadOnlyList&lt;Value&gt; / IReadOnlyDictionary。</summary>
-    public T ValueOf<T>(string name)
-    {
-        Value value = Vars.Get(name);
-        object? result = typeof(T) switch
-        {
-            Type t when t == typeof(Value) => value,
-            Type t when t == typeof(string) => value.AsText(),
-            Type t when t == typeof(double) => value.AsNumber(),
-            Type t when t == typeof(int) => (int)Math.Round(value.AsNumber()),
-            Type t when t == typeof(long) => (long)Math.Round(value.AsNumber()),
-            Type t when t == typeof(bool) => value.AsBool(),
-            Type t when t == typeof(IReadOnlyList<Value>) => value.AsList(),
-            Type t when t == typeof(IReadOnlyDictionary<string, Value>) => value.Members,
-            _ => null,
-        };
-
-        if (result is T typed) return typed;
-        throw ActionErrors.Precondition(
-            $"ValueOf<{typeof(T).Name}> 不支持：可用 Value / string / double / int / long / bool / IReadOnlyList<Value> / IReadOnlyDictionary<string, Value>");
-    }
 }
 
-/// <summary>脚本里 <c>ctx.Cache</c> 的键值缓存（本次运行内有效，不落盘）。</summary>
+/// <summary>脚本里 <c>lt.Cache</c> 的键值缓存（本次运行内有效，不落盘）。</summary>
 public sealed class ScriptCache
 {
     private readonly Dictionary<string, object?> _items = new(StringComparer.OrdinalIgnoreCase);
 
+    [LtUnit(null, Summary = "写一条运行内缓存（不落盘）", Returns = "void")]
     public void Set(string key, object? value) => _items[key ?? ""] = value;
 
+    [LtUnit(null, Summary = "读一条运行内缓存；不存在返回 null", Returns = "object?")]
     public object? Get(string key) => _items.TryGetValue(key ?? "", out object? value) ? value : null;
 
-    public T? Get<T>(string key, T? fallback = default) =>
-        _items.TryGetValue(key ?? "", out object? value) && value is T typed ? typed : fallback;
-
+    [LtUnit(null, Summary = "删掉一条运行内缓存", Returns = "bool")]
     public bool Remove(string key) => _items.Remove(key ?? "");
 
+    [LtUnit(null, Summary = "清空运行内缓存", Returns = "void")]
     public void Clear() => _items.Clear();
 }
 
-/// <summary>Roslyn globals：脚本里用 <c>vars</c> / <c>ctx</c> 访问宿主对象。</summary>
+/// <summary>Roslyn globals：脚本里只用 <c>lt</c> 访问宿主对象。</summary>
 public sealed class CSharpGlobals
 {
-    public CSharpHost vars { get; set; } = null!;
-
-    public CSharpContext ctx { get; set; } = null!;
-
-    /// <summary>按域寻址的动作单元门面；与 <c>ctx</c> 同一个对象图（<c>lt.Context == ctx</c>）。</summary>
+    /// <summary>按域寻址的动作单元门面；变量、日志、缓存、停止与路径都在它上面。</summary>
     public LtRoot lt { get; set; } = null!;
 }
 
@@ -402,7 +379,7 @@ internal static class ScriptValues
         }
     }
 
-    /// <summary>脚本里 <c>ctx.Call("id", new { who = "x" })</c> 的输入 → 字典。</summary>
+    /// <summary>脚本里 <c>lt.Actions.CallSub("id", new { who = "x" })</c> 的输入 → 字典。</summary>
     public static IReadOnlyDictionary<string, Value> ToValueMap(object? inputs)
     {
         var result = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase);

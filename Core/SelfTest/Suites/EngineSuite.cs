@@ -816,7 +816,7 @@ internal static class EngineSuite
         var increment = new FakeUnit("test.inc", "自增测试",
             inputs: new[] { new InputSpec("value", "值", ValueKind.number, Default: Value.FromNumber(0)) },
             outputs: new[] { new OutputSpec("value", "值", ValueKind.number) },
-            run: (ctx, args) => ctx.SetOutput("value", Value.FromNumber(args.Number("value") + 1)));
+            run: (step, args) => step.SetOutput("value", Value.FromNumber(args.Number("value") + 1)));
         Step whileInterval = Step.Of("flow.while")
             .With("intervalMs", StepArg.FromNumber(200));
         whileInterval.When.Rows.Add(ConditionRow.Of(StepArg.FromVar("n"), "less", StepArg.FromNumber(4)));
@@ -994,9 +994,9 @@ internal static class EngineSuite
         // 只看等待期：跑 1.5 秒但整段都在等用户，不该报。
         var waitingReports = new List<SlowStepInfo>();
         int waits = 0;
-        var waitUnit = new FakeUnit("test.wait", "等用户", run: (ctx, _) =>
+        var waitUnit = new FakeUnit("test.wait", "等用户", run: (step, _) =>
         {
-            using (ctx.State.WaitForUser()) Thread.Sleep(1500);
+            using (step.State.WaitForUser()) Thread.Sleep(1500);
         });
         var waitingOptions = new ActionRunOptions
         {
@@ -1014,9 +1014,9 @@ internal static class EngineSuite
 
         // 恢复后再跑 1 秒：报一次，且耗时不含前面等用户的 0.8 秒。
         var afterReports = new List<SlowStepInfo>();
-        var afterUnit = new FakeUnit("test.wait", "等用户", run: (ctx, _) =>
+        var afterUnit = new FakeUnit("test.wait", "等用户", run: (step, _) =>
         {
-            using (ctx.State.WaitForUser()) Thread.Sleep(800);
+            using (step.State.WaitForUser()) Thread.Sleep(800);
             Thread.Sleep(1000);
         });
         var afterOptions = new ActionRunOptions

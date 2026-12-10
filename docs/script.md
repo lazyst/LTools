@@ -27,7 +27,7 @@ C# 脚本有三个动作单元：`script.csharp`（脚本层，默认在 LTools 
 
 `script.csharp` 由 `permission` 与 `thread` 两个参数决定怎么跑：
 
-| permission | thread | 进程 | 公寓 | 硬超时 | `ctx.Call` / `ctx.RunUnit` |
+| permission | thread | 进程 | 公寓 | 硬超时 | `lt.Actions.CallSub` / `lt.Actions.RunStep` |
 | --- | --- | --- | --- | --- | --- |
 | `inherit`（默认） | `background` | `LTools.exe` | 执行器线程（通常 MTA） | 否 | 能 |
 | `inherit` | `mta` / `sta` / `ui` | 拒绝 | - | - | - |
@@ -43,14 +43,14 @@ C# 脚本有三个动作单元：`script.csharp`（脚本层，默认在 LTools 
   `System.Windows.Forms` / `new Window(` / `new Form(` → `normal + ui`；出现 `GetActiveObject` →
   `normal + sta`；其余 → `inherit + background`。校验与运行同一套规则：没填就不拦；显式填了 `inherit`
   又写界面代码，校验器直接报错；
-  `background / inherit` 下 `await` 之后调 `ctx.Call` / `ctx.RunUnit` 会给 warning。
+  `background / inherit` 下 `await` 之后调 `lt.Actions.CallSub` / `lt.Actions.RunStep` 会给 warning。
 - **`mta` / `sta` 第一版只开放普通权限**：宿主每次运行一个新进程，公寓边界干净；继承模式仍然只有
   `background`（执行器线程），不会静默把 `mta` / `sta` 当成 `background`。
 - **`sta` 不按线程补 WPF**：只给消息泵；代码里出现 `System.Windows` 时仍会按内容补 WPF 引用。
   `ui` 一定补 WPF，两者都能创建窗口，区别是 `ui` 专用于 UI 场景。
 - **普通权限不是沙箱**：它只是降权。脚本仍能读写当前用户的数据，也能联网；不能操作提权窗口。
 - 普通权限模式每次运行起一个宿主进程，编译缓存只在本次会话内；大量重复脚本优先用 `inherit`。
-- **inherit 的硬超时**：纯 CPU 紧密循环只能靠 `vars.CheckStop()` / `ctx.CheckStop()` 协作退出；
+- **inherit 的硬超时**：纯 CPU 紧密循环只能靠 `lt.Vars.CheckStop()` / `lt.Stop.Check()` 协作退出；
   普通权限模式由父进程杀整棵进程树，能真正超时。
 
 ### 1.1 代码从哪来
@@ -65,54 +65,52 @@ C# 脚本有三个动作单元：`script.csharp`（脚本层，默认在 LTools 
 （`${脚本文件}`），但运行前文件必须真的存在。文件内容决定 `permission` / `thread` 的源码推断，
 与内联代码同一套规则。
 
-## 2. `vars`（与旧脚本兼容）
+## 2. `lt`：脚本唯一的宿主入口
+
+脚本的 Roslyn globals 只有 `lt`；`vars` / `ctx` 已退役，check 阶段会带行列报 error 并给精确替换。
+变量、日志、失败、停止、缓存、路径都在 `lt` 上，其余按域寻址到动作单元。
+
+`lt.Vars` 与脚本变量表是**同一个对象**（不是包装），所以读写与步骤之间的变量完全一致。
 
 | 成员 | 作用 |
 | --- | --- |
-| `vars.Get(name)` | 读成 `Value`（未定义 = 空文本） |
-| `vars.Text / Number / Flag / Items` | 按类型读 |
-| `vars.Has(name)` | 变量表里有没有这个名字（脚本动作缺参数时回退到签名默认值） |
-| `vars.Set(name, value)` | 写回变量，类型保真 |
-| `vars.SetText / SetNumber / SetFlag / SetList` | 常用写入 |
-| `vars.Print(text)` | 写输出的 `stdout`（每行一条） |
-| `vars.CheckStop()` | 响应停止热键 / 超时 |
+| `lt.Vars.Get(name)` | 读成 `Value`（未定义 = 空文本） |
+| `lt.Vars.Text / Number / Flag / Items` | 按类型读 |
+| `lt.Vars.Has(name)` | 变量表里有没有这个名字（脚本动作缺参数时回退到签名默认值） |
+| `lt.Vars.Set(name, value)` | 写回变量，类型保真 |
+| `lt.Vars.SetText / SetNumber / SetFlag / SetList` | 常用写入 |
+| `lt.Vars.Print(text)` | 写输出的 `stdout`（每行一条） |
+| `lt.Vars.CheckStop()` | 响应停止热键 / 超时 |
+| `lt.Log.Info / Warn / Error` | 写 `AppLog` 的 `Script` 分类与本次运行日志 |
+| `lt.Fail(kind, message)` | 按失败性质抛错（`notFound` / `timeout` / `precondition` / `unknown`），动作层 / `retryOn` 看到同一性质 |
+| `lt.Stop.Token` / `lt.Stop.Check()` | 停止令牌 / 协作式停止点 |
+| `lt.Cache` | 本次运行的键值缓存（不落盘，运行结束清空）：`Set` / `Get` / `Remove` / `Clear` |
+| `lt.State.Get / Set / Remove` | `state/values.json` 的跨动作状态；键名全局共享 |
+| `lt.Files.ActionDir` | 当前作用域的资源根：动作 / 草稿的 `files/`，公共子动作是自己的 `files/`；没有资源根时为空串 |
+| `lt.Files.DataRoot` / `lt.Files.TempDir` | 数据根 / 本次运行临时目录（结束清理） |
+| `lt.Actions.CallSub(name, new { ... })` | 按 Id / 唯一标题调子动作：动作内优先，公共库兜底；同名多个直接报错 |
+| `lt.Actions.RunStep(key, new { ... })` | 调一个单步动作单元，返回输出字典；走与编辑器步骤相同的参数 / 输出 / 追踪 / 预算管线。禁止 `flow.*` / `sub.run` / `script.*` 与带 body 的单元，只能在脚本主线程、只在 `inherit` 模式用 |
+| `lt.Actions.Call(action, args?, timeoutMs)` | 启动并等待另一个动作（标题或 Id），返回 `LtRunResult`（`Done` / `State` / `Error` / `Outputs`） |
 
-## 3. `ctx`
-
-`ctx.Vars` 与 `vars` 是同一个对象。
-
-| 成员 | 作用 |
-| --- | --- |
-| `ctx.StateGet / StateTryGet / StateSet / StateSetText / StateRemove` | `state/values.json` 的跨动作状态；键名全局共享 |
-| `ctx.Call(id, new { ... })` | 调当前动作内的子动作（Id；动作内优先），返回输出字典；只允许动作自己的子动作，不放开全局子动作库 |
-| `ctx.CallSub(name, new { ... })` | 按 Id / 唯一标题调子动作：动作内优先，公共库兜底；同名多个直接报错。`lt.Actions.CallSub` 用它 |
-| `ctx.CallAsync` / `ctx.RunSpAsync` | 上面的异步写法（包成已完成的 Task）；线程约束不变 |
-| `ctx.RunUnit(key, new { ... })` | 调一个单步动作单元，返回输出字典；走与编辑器步骤相同的参数 / 输出 / 追踪 / 预算管线。禁止 `flow.*` / `sub.run` / `script.*` 与带 body 的单元，只能在脚本主线程、只在 `inherit` 模式用 |
-| `ctx.Fail(kind, message)` | 按失败性质抛错（`notFound` / `timeout` / `precondition` / `unknown`），动作层 / `retryOn` 看到同一性质 |
-| `ctx.Cache` | 本次运行的键值缓存（不落盘，运行结束清空）：`Set` / `Get<T>` / `Remove` / `Clear` |
-| `ctx.ValueOf<T>(name)` | 按白名单读变量：`Value` / `string` / `double` / `int` / `long` / `bool` / `IReadOnlyList<Value>` / `IReadOnlyDictionary<string, Value>` |
-| `ctx.Log / Warn / Error` | 写 `AppLog` 的 `Script` 分类与本次运行日志 |
-| `ctx.FilesDir` | 当前作用域的资源根：动作 / 草稿的 `files/`，公共子动作是自己的 `files/`；没有资源根时为空 |
-| `ctx.DataRoot` / `ctx.TempDir` | 数据根 / 本次运行临时目录（结束清理） |
-| `ctx.Token` / `ctx.CheckStop()` | 取消 |
-
-### 3.0 返回值
+### 2.0 返回值
 
 - 最后一行表达式或 `return` 的值成为输出 `value`；`list` / `object` / `number` / `bool` **类型保真**，
   不会压成文本。`text` 是它的文本形式，`found` = 返回值非空。
 - `Task` / `Task<T>` / `ValueTask<T>` 会自动等并取结果；`await` 之后的线程可能变化，见 §1。
-- `vars.Print` 写 `stdout`（每行一条），不改变 `value`；没有返回值时 `value` 为空、`found=false`。
+- `lt.Vars.Print` 写 `stdout`（每行一条），不改变 `value`；没有返回值时 `value` 为空、`found=false`。
 - 脚本失败时 `stdout` / `value` 仍按已经跑到的位置写出，方便定位。
 
-普通权限模式下 `ctx.Call` / `ctx.RunUnit` 直接报错：子动作与单元必须由提权进程执行，不能把提权能力借给低权限脚本。
+普通权限模式下 `lt.Actions.CallSub` / `lt.Actions.RunStep` 直接报错：子动作与单元必须由提权进程执行，
+不能把提权能力借给低权限脚本。
 
-### 3.0.1 `lt` 门面
+### 2.1 `lt` 的域
 
-`lt.<域>.<成员>(...)` 是动作单元的按域门面：每个成员落到一个已注册单元键，走 `ctx.RunUnit` 的同一条管线
-（参数解析 / 输出 / 轨迹 / 预算），不新增执行路径，也不改动作格式。十个域：Selection / Clipboard / Files /
-Ui / Window / Apps / Screen / Text / State / Actions。知识包 `docs_get("api")` 是索引，`api/<域>` 是逐成员签名；
-写错域 / 成员 / 参数在检查阶段就带行列报 error。普通权限模式下只有纯函数成员
-（`lt.Text.MarkdownCell` / `lt.Files.ActionDataDir` / `lt.State.*`）可用，单元成员与 `ctx.RunUnit` 一样报前置条件错误。
+`lt.<域>.<成员>(...)` 是动作单元的按域门面：每个成员落到一个已注册单元键，走动作步骤的同一条管线
+（参数解析 / 输出 / 轨迹 / 预算），不新增执行路径，也不改动作格式。十四个域：Vars / Log / Stop / Cache /
+Selection / Clipboard / Files / Ui / Window / Apps / Screen / Text / State / Actions，外加根方法 `lt.Fail`。
+知识包 `docs_get("api")` 是索引，`api/<域>` 是逐成员签名；写错域 / 成员 / 参数在检查阶段就带行列报 error。
+普通权限模式下只有纯函数成员（`lt.Text.MarkdownCell` / `lt.Files.ActionDir` / `lt.Vars.*` / `lt.State.*`）可用，
+单元成员与 `lt.Actions.RunStep` 一样报前置条件错误。
 
 ## 3.1 常驻脚本
 
@@ -120,21 +118,21 @@ Ui / Window / Apps / Screen / Text / State / Actions。知识包 `docs_get("api"
 就能跟着动作一直跑，例如剪贴板看门：
 
 ```csharp
-while (!ctx.Token.IsCancellationRequested)
+while (!lt.Stop.Token.IsCancellationRequested)
 {
-    ctx.CheckStop();
-    if (ctx.Token.WaitHandle.WaitOne(200)) break;
+    lt.Stop.Check();
+    if (lt.Stop.Token.WaitHandle.WaitOne(200)) break;
     // 读剪贴板 / 判断变化 …
-    ctx.RunUnit("input.sendKeys", new { key = "ctrl+s" });
-    // 或 ctx.Call("本地子动作", new { 文本 = text })
+    lt.Actions.RunStep("input.sendKeys", new { key = "ctrl+s" });
+    // 或 lt.Actions.CallSub("本地子动作", new { 文本 = text })
 }
 ```
 
 - 必须把 `script.csharp` 的「超时毫秒」设为 `-1`（默认 60 秒）；校验器会提醒。
 - 停止热键会停常驻（和普通动作一样）；也可以在托盘 →「运行中的动作」里单独停止。
 - 普通权限宿主在脚本步骤结束时整棵进程树被回收，**不要**指望起线程/子进程活过步骤；进程内 `inherit`
-  起线程虽然技术上能活过步骤，但 `ctx` 已失效、不受停止键与运行注册管理，不要用。
-- `vars.Print` 只保留前 2000 行（常驻脚本跑几天不会无限吃内存）。
+  起线程虽然技术上能活过步骤，但 `lt` 已失效、不受停止键与运行注册管理，不要用。
+- `lt.Vars.Print` 只保留前 2000 行（常驻脚本跑几天不会无限吃内存）。
 
 ## 3.2 本机页面（简单 web 应用）
 
@@ -147,7 +145,7 @@ var http = new System.Net.HttpListener();
 http.Prefixes.Add("http://localhost:18770/");
 http.Start();
 
-// 请求在别的线程上到；ctx.Call 只认脚本线程，所以先排队回主循环再调子动作。
+// 请求在别的线程上到；lt.Actions.CallSub 只认脚本线程，所以先排队回主循环再调子动作。
 var queue = new System.Collections.Concurrent.BlockingCollection<(System.Net.HttpListenerContext, string)>();
 for (int i = 0; i < 4; i++)
 {
@@ -165,9 +163,9 @@ for (int i = 0; i < 4; i++)
 
 try
 {
-    while (!ctx.Token.IsCancellationRequested)
+    while (!lt.Stop.Token.IsCancellationRequested)
     {
-        ctx.CheckStop();
+        lt.Stop.Check();
         if (!queue.TryTake(out var item, 200)) continue;
         var (c, body) = item;
 
@@ -175,7 +173,7 @@ try
         if (c.Request.HttpMethod == "POST")   // 页面按钮：POST /go
         {
             // 真正干活的是动作里的子动作；返回值就是它的输出变量
-            var result = ctx.Call("干活", new { 文本 = body });
+            var result = lt.Actions.CallSub("干活", new { 文本 = body });
             html = "<p>" + result["输出"].AsText() + "</p>";
         }
 
@@ -332,20 +330,20 @@ dynamic excel = Marshal.GetActiveObject("Excel.Application");
 ```csharp
 // script.assembly：把 path 输出到变量 dllPath
 // 后续 script.csharp（inherit）里：
-var assembly = System.Reflection.Assembly.LoadFrom(vars.Text("dllPath"));
+var assembly = System.Reflection.Assembly.LoadFrom(lt.Vars.Text("dllPath"));
 var api = assembly.GetType("Demo.Api")!;
 var result = api.GetMethod("Add")!.Invoke(null, new object[] { 2, 3 });
-vars.SetNumber("sum", System.Convert.ToDouble(result));
+lt.Vars.SetNumber("sum", System.Convert.ToDouble(result));
 ```
 
 ## 8. 已知限制
 
 - `inherit` 模式仍以管理员执行任意代码；导入共享动作时要看清 `permission`。
 - `inherit` 只有 `background`；`mta` / `sta` / `ui` 只开放普通权限，写错会被拒绝而不是静默降级。
-- `normal` 模式不能 `ctx.Call`，也不能操作提权窗口。
+- `normal` 模式不能 `lt.Actions.CallSub`，也不能操作提权窗口。
 - 普通权限宿主读不到动作 `files/` 以外的提权资源；这是 Windows 的完整性级别，不是 LTools 的额外限制。
-- `ctx.Call` / `ctx.RunUnit` 要求脚本主线程：`background` / `mta` 下 `await` 续体可能已经落到线程池，
-  跨 `await` 再调它们会报 `precondition`；要这么写就用 `sta` / `ui`。`vars` 也没有跨线程锁，
+- `lt.Actions.CallSub` / `lt.Actions.RunStep` 要求脚本主线程：`background` / `mta` 下 `await` 续体可能已经
+  落到线程池，跨 `await` 再调它们会报 `precondition`；要这么写就用 `sta` / `ui`。`lt.Vars` 也没有跨线程锁，
   脚本自己起的线程只能做纯计算。
 - 不做 CS-Script / GAC 仿真：.NET 10 没有 GAC；生成或已有的程序集按路径 `Assembly.LoadFrom`，
   不注册全局程序集。动态脚本也不做「运行时选语言」，按动作单元分开写。

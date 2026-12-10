@@ -57,7 +57,7 @@ internal static class ScriptExecutor
     {
         var host = new CSharpHost(request.Variables, request.Token);
         var context = new CSharpContext(host, request.Services, request.Token);
-        var globals = new CSharpGlobals { vars = host, ctx = context, lt = new LtRoot(context) };
+        var globals = new CSharpGlobals { lt = new LtRoot(context) };
         host.OnSet = change =>
         {
             lock (changes) changes.Add(change);
@@ -146,7 +146,7 @@ internal static class ScriptExecutor
         }
         catch (ActionAbortedException)
         {
-            // ctx.Call 里的子动作按了停止：停止信号要交回引擎，不能记成脚本失败。
+            // lt.Actions.CallSub 里的子动作按了停止：停止信号要交回引擎，不能记成脚本失败。
             throw;
         }
         catch (StopSignal)
@@ -172,7 +172,7 @@ internal static class ScriptExecutor
         }
         catch (ActionException ex)
         {
-            // 脚本里的 ctx.Call / COM / 前置条件错误要保留性质，别到动作层变成 unknown。
+            // 脚本里的 lt.Actions.CallSub / COM / 前置条件错误要保留性质，别到动作层变成 unknown。
             return Failure(DescribeRuntime(ex), host.Printed, ex.Kind);
         }
         catch (Exception ex)

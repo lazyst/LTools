@@ -417,8 +417,8 @@ internal static partial class AiToolHandlers
     }
 
     /// <summary>
-    /// 脚本里写死的 <c>ctx.RunUnit("键")</c>：未知键报 error（运行期才炸的那种），
-    /// 控制流 / 子动作 / 脚本单元或带 body 的单元报 warning（ctx.RunUnit 跑不了它们）。
+    /// 脚本里写死的 <c>lt.Actions.RunStep("键")</c>：未知键报 error（运行期才炸的那种），
+    /// 控制流 / 子动作 / 脚本单元或带 body 的单元报 warning（RunStep 跑不了它们）。
     /// 变量拼出来的键仍靠运行期，这里只认字面量。
     /// </summary>
     internal static IEnumerable<ActionIssue> RunUnitIssues(string code, string path, string label, string unitKey)
@@ -426,7 +426,7 @@ internal static partial class AiToolHandlers
         if (code.Length == 0) return Array.Empty<ActionIssue>();
         var issues = new List<ActionIssue>();
         foreach (Match match in Regex.Matches(code,
-                     "(?<callee>ctx\\s*\\.\\s*RunUnit|lt\\s*\\.\\s*Actions\\s*\\.\\s*RunStep)\\s*\\(\\s*" +
+                     "(?<callee>lt\\s*\\.\\s*Actions\\s*\\.\\s*RunStep)\\s*\\(\\s*" +
                      "(?:@\"(?<dq>[^\"]+)\"|\"(?<dq>[^\"]+)\"|'(?<sq>[^']+)')",
                      RegexOptions.CultureInvariant))
         {
@@ -486,7 +486,8 @@ internal static partial class AiToolHandlers
                 ["message"] = error,
             });
 
-        foreach (LtIssue issue in LtUsage.Check(source))
+        // 退役全局（ctx. / vars.）由下面的 CSharpRunner.Check 一起报，这里只查 lt 成员。
+        foreach (LtIssue issue in LtUsage.CheckApi(source))
             errors.Add(new Dictionary<string, object?>
             {
                 ["line"] = issue.Line,

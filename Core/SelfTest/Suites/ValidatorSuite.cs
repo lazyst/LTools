@@ -298,7 +298,7 @@ internal static class ValidatorSuite
 
     // ============ 工具 ============
 
-    /// <summary>WPF / WinForms 代码不能留在提权进程；background + await + ctx.Call 给提醒。</summary>
+    /// <summary>WPF / WinForms 代码不能留在提权进程；background + await + lt.Actions.CallSub 给提醒。</summary>
     private static void ScriptThreadRules()
     {
         ActionValidationResult ui = Validate(Program(Step.Of("script.csharp")
@@ -308,9 +308,9 @@ internal static class ValidatorSuite
             "WPF + inherit 应报错：" + Describe(ui));
 
         ActionValidationResult awaitCall = Validate(Program(Step.Of("script.csharp")
-            .WithText("code", "await Task.Delay(1); ctx.Call(\"x\");")));
+            .WithText("code", "await Task.Delay(1); lt.Actions.CallSub(\"x\");")));
         Check.True(Has(awaitCall, IssueSeverity.warning, "/steps/0/in/thread"),
-            "await + ctx.Call 应提醒线程：" + Describe(awaitCall));
+            "await + lt.Actions.CallSub 应提醒线程：" + Describe(awaitCall));
 
         ActionValidationResult plain = Validate(Program(Step.Of("script.csharp")
             .WithText("code", "return 1;")));

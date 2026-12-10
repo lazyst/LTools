@@ -48,7 +48,7 @@ internal static class Program
         if (IsElevated()) Run("script.action：普通权限（[ActionParameter] 能编译）", ScriptActionNormal);
         Run("script.dotnet：继承权限", DotNetInherit);
         Run("script.dotnet：列表参数 / 源码路径", DotNetListArguments);
-        Run("inherit：ctx.RunUnit 调动作单元", UnitCall);
+        Run("inherit：lt.Actions.RunStep 调动作单元", UnitCall);
         Run("script.assembly：编译并加载", Assembly);
         Run("script.assembly：动作没有 files/ 时按需建出", AssemblyCreatesActionFiles);
         Run("动作链：assembly → csharp 加载 DLL", ChainAssemblyToCSharp);
@@ -69,7 +69,7 @@ internal static class Program
             ("permission", "normal"),
             ("code",
                 "var id = System.Security.Principal.WindowsIdentity.GetCurrent();"
-                + " vars.SetText(\"who\", \"host\");"
+                + " lt.Vars.SetText(\"who\", \"host\");"
                 + " return new System.Security.Principal.WindowsPrincipal(id)"
                 + "   .IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);")));
 
@@ -254,12 +254,12 @@ internal static class Program
             ("permission", "inherit"),
             ("timeoutMs", "30000"),
             ("code",
-                "var r = ctx.RunUnit(\"data.calc\", new { operation = \"add\", a = 2, b = 3 });"
-                + " vars.SetNumber(\"value\", r[\"number\"].AsNumber());"
+                "var r = lt.Actions.RunStep(\"data.calc\", new { operation = \"add\", a = 2, b = 3 });"
+                + " lt.Vars.SetNumber(\"value\", r[\"number\"].AsNumber());"
                 + " return r[\"text\"].AsText();")));
 
-        Check(TextOf(scope, "value") == "5", "ctx.RunUnit 输出回写：" + TextOf(scope, "value"));
-        Check(BoolOf(scope, "ok"), "ctx.RunUnit 脚本成功");
+        Check(TextOf(scope, "value") == "5", "lt.Actions.RunStep 输出回写：" + TextOf(scope, "value"));
+        Check(BoolOf(scope, "ok"), "lt.Actions.RunStep 脚本成功");
     }
 
     private static void Assembly()
@@ -350,7 +350,7 @@ internal static class Program
         call.In["permission"] = StepArg.FromText("inherit");
         call.In["timeoutMs"] = StepArg.FromText("30000");
         call.In["code"] = StepArg.FromText(
-            "var asm = System.Reflection.Assembly.LoadFrom(vars.Text(\"dll\"));"
+            "var asm = System.Reflection.Assembly.LoadFrom(lt.Vars.Text(\"dll\"));"
             + " var method = asm.GetType(\"ChainSmoke.Api\").GetMethod(\"Add\");"
             + " return (int)method.Invoke(null, new object[] { 2, 3 });");
         call.Out["value"] = "sum";

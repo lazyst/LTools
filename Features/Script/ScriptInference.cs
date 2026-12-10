@@ -47,13 +47,12 @@ internal static class ScriptInference
     }
 
     /// <summary>
-    /// 背景线程 / 继承模式下出现 <c>await</c> 又调 <c>ctx.Call</c> / <c>ctx.RunUnit</c>：
+    /// 背景线程 / 继承模式下出现 <c>await</c> 又调 <c>lt.Actions.CallSub</c> / <c>lt.Actions.RunStep</c>：
     /// 续体可能落到线程池，运行期会报 precondition，静态先给一句提醒。
     /// </summary>
     public static bool AwaitCrossesContext(string code) =>
         Contains(code, "await")
-        && (Contains(code, "ctx.Call") || Contains(code, "ctx.RunUnit")
-            || Contains(code, "ctx.CallAsync") || Contains(code, "ctx.RunSpAsync"));
+        && (Contains(code, "lt.Actions.CallSub") || Contains(code, "lt.Actions.RunStep"));
 
     private static bool Contains(string? code, string text) =>
         !string.IsNullOrEmpty(code) && code.Contains(text, StringComparison.Ordinal);

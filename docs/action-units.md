@@ -66,7 +66,7 @@ UnitSpec
   `state.get` 读状态、`state.set` 存状态、`crypto.encrypt` 加密、`crypto.decrypt` 解密、
   `app.log` 输出日志（写 `logs/action-日期.log`，同时进运行日志）
 - **剪贴板**：`text.clipboard` 剪贴板文字、`input.waitClipboard` 等待剪贴板变化（超时返回 `changed=false`，
-  不是失败；等待类，每轮走 `ctx.Wait`，按停止热键可中断）、`clipboard.image` 剪贴板图片、`clipboard.files` 剪贴板文件、
+  不是失败；等待类，每轮走执行器的等待，按停止热键可中断）、`clipboard.image` 剪贴板图片、`clipboard.files` 剪贴板文件、
   `clipboard.history` 剪贴板历史、`clipboard.clear` 清空剪贴板
 - **文件**：`file.openFile` 用默认程序打开文件、`file.explorer` 在资源管理器中定位 / 打开文件夹、
   `file.read`、`file.write`、`file.operation`、`file.list`、`file.exists` 路径信息、`file.select` 选择文件、
@@ -118,16 +118,16 @@ UnitSpec
   `script.python` 会自动把 `ltools` helper 追加到 `PYTHONPATH`（不覆盖已有路径），变量不必手拼 JSON：
 
   ```python
-  from ltools import vars
+  from ltools import vars as v
 
-  name = vars.get("名字", "")
-  vars.set("结果", {"文本": name, "数字": 42, "列表": [1, 2]})
-  vars.flush()   # 显式落盘；正常退出 atexit 也会 flush
+  name = v.get("名字", "")
+  v.set("结果", {"文本": name, "数字": 42, "列表": [1, 2]})
+  v.flush()   # 显式落盘；正常退出 atexit 也会 flush
   ```
 
-  `vars.list()` 返回变量名，`vars.items()` 返回当前变量副本；`vars.flush()` 是 best-effort，
+  `v.list()` 返回变量名，`v.items()` 返回当前变量副本；`v.flush()` 是 best-effort，
   写临时文件后原子替换 `out.json`。步骤超时 / 停止时 `ScriptHost` 会先尝试收回已 flush 的变量。
-  Quicker 迁移：`quicker.context.SetVarValue("名", 值)` → `vars.set("名", 值)`。
+  Quicker 迁移：`quicker.context.SetVarValue("名", 值)` → `v.set("名", 值)`。
   第一版仍只接受 `code` 正文；已有 `.py` 文件用「运行命令」跑（可随动作备份 / 单独维护）。
 
 **没有通用 JavaScript 单元。** 网页内 JS 用 `browser.script`，通用逻辑用 `script.csharp` / `script.dotnet`；

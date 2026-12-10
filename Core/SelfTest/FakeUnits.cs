@@ -80,12 +80,12 @@ internal static class TestRegistry
             new OutputSpec("value", "原值"),
             new OutputSpec("count", "数字", ValueKind.number),
         },
-        run: (ctx, args) =>
+        run: (step, args) =>
         {
             Value text = args.TryGet("text") ?? Value.Empty;
-            ctx.SetOutput("text", text);
-            ctx.SetOutput("value", text);
-            ctx.SetOutput("count", Value.FromNumber(args.Has("number") ? args.Number("number") : 0));
+            step.SetOutput("text", text);
+            step.SetOutput("value", text);
+            step.SetOutput("count", Value.FromNumber(args.Has("number") ? args.Number("number") : 0));
         });
 
     /// <summary>总是失败：消息来自 <c>message</c>。</summary>
@@ -116,12 +116,12 @@ internal static class TestRegistry
     /// <summary>直接写当前作用域（验证作用域隔离 / 循环条件用，不依赖任何真实单元）。</summary>
     public static FakeUnit WriteScope() => new("test.scope", "写作用域测试",
         inputs: new[] { new InputSpec("name", "变量名", Required: true), new InputSpec("value", "值") },
-        run: (ctx, args) => ctx.Scope.Set(args.Text("name"), args.TryGet("value") ?? Value.Empty));
+        run: (step, args) => step.Scope.Set(args.Text("name"), args.TryGet("value") ?? Value.Empty));
 
     /// <summary>取值动作单元（<c>Kind = pure</c>）：只算值，不注入键鼠。</summary>
     public static FakeUnit Pure() => new("test.pure", "取值测试", UnitKind.pure,
         outputs: new[] { new OutputSpec("text", "文本", ValueKind.text, "pureValue") },
-        run: (ctx, _) => ctx.SetOutput("text", Value.FromText("pure")));
+        run: (step, _) => step.SetOutput("text", Value.FromText("pure")));
 
     /// <summary>睡一会儿（只看返回值时可用；自测里不依赖它计时）。</summary>
     public static FakeUnit Slow() => new("test.slow", "慢步骤测试",

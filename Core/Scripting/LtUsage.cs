@@ -16,8 +16,53 @@ internal sealed record LtIssue(int Line, int Column, string Message, bool Blocki
 /// </remarks>
 internal static class LtUsage
 {
-    /// <summary>扫描源码里的 <c>lt</c> 调用；没有问题时返回空。</summary>
+    /// <summary>扫描源码里的 <c>lt</c> 调用与已退役的 <c>ctx.</c> / <c>vars.</c>；没有问题时返回空。</summary>
     public static IReadOnlyList<LtIssue> Check(string? source)
+    {
+        if (string.IsNullOrWhiteSpace(source)) return Array.Empty<LtIssue>();
+
+        var issues = new List<LtIssue>(Retired(source));
+        issues.AddRange(CheckApi(source));
+        return issues;
+    }
+
+    /// <summary>
+    /// 已退役的脚本全局：<c>ctx.</c> / <c>vars.</c> 在 check 阶段直接报 error，并给精确替换。
+    /// 退役报错文案本身是唯一允许出现这两个词的地方。
+    /// </summary>
+    public static IReadOnlyList<LtIssue> Retired(string? source)
+    {
+        if (string.IsNullOrWhiteSpace(source)) return Array.Empty<LtIssue>();
+
+        SyntaxNode root = CSharpSyntaxTree.ParseText(source,
+            new CSharpParseOptions(LanguageVersion.Latest, kind: SourceCodeKind.Script)).GetRoot();
+
+        var issues = new List<LtIssue>();
+        foreach (MemberAccessExpressionSyntax access in root.DescendantNodes().OfType<MemberAccessExpressionSyntax>())
+        {
+            if (access.Expression is not IdentifierNameSyntax identifier) continue;
+            string name = identifier.Identifier.Text;
+            if (name is not ("ctx" or "vars")) continue;
+            issues.Add(Issue(identifier, "", Message(name, access.Name.Identifier.Text)));
+        }
+
+        // ctx?.Foo / vars?.Foo：条件访问没有 MemberAccess 节点，单独认一次。
+        foreach (ConditionalAccessExpressionSyntax access in root.DescendantNodes().OfType<ConditionalAccessExpressionSyntax>())
+        {
+            if (access.Expression is not IdentifierNameSyntax identifier) continue;
+            string name = identifier.Identifier.Text;
+            if (name is not ("ctx" or "vars")) continue;
+            string member = access.WhenNotNull is MemberBindingExpressionSyntax binding
+                ? binding.Name.Identifier.Text
+                : "";
+            issues.Add(Issue(identifier, "", Message(name, member)));
+        }
+
+        return issues;
+    }
+
+    /// <summary>脚本里 <c>lt.&lt;域&gt;.&lt;成员&gt;</c> 的静态校验（不含退役全局）。</summary>
+    public static IReadOnlyList<LtIssue> CheckApi(string? source)
     {
         if (string.IsNullOrWhiteSpace(source)) return Array.Empty<LtIssue>();
 
@@ -129,11 +174,55 @@ internal static class LtUsage
         if (invocation.Expression is not MemberAccessExpressionSyntax outer) return false;
         member = outer.Name.Identifier.Text;
 
+        // lt.Fail(...)：根方法直接挂在 lt 上。
+        if (outer.Expression is IdentifierNameSyntax root &&
+            string.Equals(root.Identifier.Text, "lt", StringComparison.Ordinal))
+        {
+            domain = LTools.Features.Script.LtApiSurface.RootDomain;
+            return true;
+        }
+
         if (outer.Expression is not MemberAccessExpressionSyntax middle) return false;
         domain = middle.Name.Identifier.Text;
 
         return middle.Expression is IdentifierNameSyntax identifier &&
                string.Equals(identifier.Identifier.Text, "lt", StringComparison.Ordinal);
+    }
+
+    /// <summary>退役全局 → 精确替换（<c>ctx.RunUnit</c> → <c>lt.Actions.RunStep</c> 这种）。</summary>
+    private static string Message(string retired, string member) =>
+        $"{retired}.{member} 已退役：改用 {Replacement(retired, member)}；脚本只剩 lt";
+
+    private static string Replacement(string retired, string member)
+    {
+        if (retired == "vars")
+            return LTools.Features.Script.LtApiSurface.Find("Vars", member) != null
+                ? $"lt.Vars.{member}"
+                : "lt.Vars（没有这个成员；看 docs_get(\"api/vars\")）";
+
+        return member switch
+        {
+            "RunUnit" => "lt.Actions.RunStep",
+            "Call" or "CallSub" => "lt.Actions.CallSub",
+            "CallAsync" => "lt.Actions.CallSub（异步写法已去掉，仍在脚本主线程调用）",
+            "RunSpAsync" => "lt.Actions.RunStep（异步写法已去掉，仍在脚本主线程调用）",
+            "ValueOf" => "lt.Vars.Get / Text / Number / Flag / Items（ValueOf 已去掉）",
+            "Vars" => "lt.Vars",
+            "StateGet" or "StateTryGet" => "lt.State.Get",
+            "StateSet" or "StateSetText" => "lt.State.Set",
+            "StateRemove" => "lt.State.Remove",
+            "Log" => "lt.Log.Info",
+            "Warn" => "lt.Log.Warn",
+            "Error" => "lt.Log.Error",
+            "Fail" => "lt.Fail",
+            "CheckStop" => "lt.Stop.Check",
+            "Token" => "lt.Stop.Token",
+            "Cache" => "lt.Cache",
+            "TempDir" => "lt.Files.TempDir",
+            "FilesDir" => "lt.Files.ActionDir",
+            "DataRoot" => "lt.Files.DataRoot",
+            _ => "lt（看 docs_get(\"api\") 找对应成员）",
+        };
     }
 
     private static LtIssue Issue(SyntaxNode node, string _, string message)

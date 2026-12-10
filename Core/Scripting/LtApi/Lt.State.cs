@@ -2,7 +2,7 @@ using LTools.Core.Actions;
 
 namespace LTools.Features.Script;
 
-/// <summary>跨动作状态（<c>state/values.json</c>）；与 <c>ctx.StateGet / StateSet / StateRemove</c> 是同一张表。</summary>
+/// <summary>跨动作状态（<c>state/values.json</c>）；与状态动作单元（<c>state.*</c>）是同一张表。</summary>
 public sealed class LtState
 {
     private readonly LtInvoke _lt;

@@ -13,7 +13,7 @@ namespace LTools.Core.Ai;
 /// <c>file.selection</c> 会发 Ctrl+C。所以不能按 Kind 批量放行。
 /// </para>
 /// <para>
-/// 执行走 <see cref="ActionEngine.RunUnit"/>，与 <c>script.csharp</c> 里的 <c>ctx.RunUnit</c> 同一条路径：
+/// 执行走 <see cref="ActionEngine.RunUnit"/>，与 <c>script.csharp</c> 里的 <c>lt.Actions.RunStep</c> 同一条路径：
 /// 默认值 / 类型转换 / 输出清零 / 步数预算都由引擎统一处理。失败会包成
 /// <see cref="StepFailureException"/>，这里必须自己翻译成 MCP 错误码，不能落到通用
 /// <c>internal_error</c>（那会把可预期的「文件不存在」写进错误日志）。

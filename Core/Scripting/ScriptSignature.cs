@@ -184,7 +184,7 @@ internal sealed class ScriptSignature
         return method.Name + "(" + string.Join(", ", args) + ")";
     }
 
-    /// <summary>参数 → 从 <c>vars</c> 取值并转换成声明类型的表达式。</summary>
+    /// <summary>参数 → 从 <c>lt.Vars</c> 取值并转换成声明类型的表达式。</summary>
     /// <remarks>
     /// 变量表里没有这个名字（源码没同步 / AI 草稿）时退回签名里的默认值：
     /// 直接把类型的空值塞进去会让 <c>string mode = "upper"</c> 这种默认值失效。
@@ -192,16 +192,16 @@ internal sealed class ScriptSignature
     private static string Bind(ScriptParam p)
     {
         string key = Literal(p.Name);
-        string text = $"vars.Text({key})";
-        string number = $"vars.Number({key})";
-        string items = $"vars.Items({key})";
+        string text = $"lt.Vars.Text({key})";
+        string number = $"lt.Vars.Number({key})";
+        string items = $"lt.Vars.Items({key})";
 
         string value = p.TypeName switch
         {
             "string" => p.Nullable
                 ? $"global::System.String.IsNullOrEmpty({text}) ? null : {text}"
                 : text,
-            "bool" => $"vars.Flag({key})",
+            "bool" => $"lt.Vars.Flag({key})",
             "int" => $"(int)global::System.Math.Round({number})",
             "long" => $"(long)global::System.Math.Round({number})",
             "short" => $"(short)global::System.Math.Round({number})",
@@ -215,14 +215,14 @@ internal sealed class ScriptSignature
                           + $": global::System.TimeSpan.Parse({text}, global::System.Globalization.CultureInfo.CurrentCulture)",
             "string[]" => $"{items}.Select(v => v.AsText()).ToArray()",
             "int[]" => $"{items}.Select(v => (int)global::System.Math.Round(v.AsNumber())).ToArray()",
-            "object" or "Value" => $"vars.Get({key})",
+            "object" or "Value" => $"lt.Vars.Get({key})",
             _ => throw ActionErrors.Precondition($"参数「{p.Name}」的类型 {p.TypeName} 不支持"),
         };
 
         string? fallback = FallbackOf(p);
         return fallback == null
             ? value
-            : $"vars.Has({key}) ? ({value}) : ({fallback})";
+            : $"lt.Vars.Has({key}) ? ({value}) : ({fallback})";
     }
 
     /// <summary>
