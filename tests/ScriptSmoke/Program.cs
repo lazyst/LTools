@@ -602,6 +602,64 @@ internal static class Program
                 var problems = (System.Windows.Controls.ListView)window.FindName("ProblemsList")!;
                 Check(problems.Items.Count == 0, "合法模板检查后问题页应为空（实际 " + problems.Items.Count + "）");
 
+                // 面板结构：变量页自绘三列（不再是 GridView）、两页各有空状态、页签是 keyed 样式。
+                var variables = (System.Windows.Controls.ListView)window.FindName("VariablesList")!;
+                var variablesEmpty = (System.Windows.Controls.TextBlock)window.FindName("VariablesEmpty")!;
+                var problemsEmpty = (System.Windows.Controls.TextBlock)window.FindName("ProblemsEmpty")!;
+                var tabs = (System.Windows.Controls.TabControl)window.FindName("TestTabs")!;
+                Check(variables.View == null, "变量变化不再用 GridView");
+                Check(variables.Items.Count == 0 &&
+                      variablesEmpty.Visibility == System.Windows.Visibility.Visible &&
+                      variablesEmpty.Text == "还没运行", "变量变化空状态：还没运行");
+                Check(problemsEmpty.Visibility == System.Windows.Visibility.Visible &&
+                      problemsEmpty.Text == "没有发现问题", "问题页空状态：没有发现问题");
+                Check(tabs.Style != null, "测试面板用 keyed 的下划线页签样式");
+                Check(!app.Resources.MergedDictionaries
+                          .SelectMany(dictionary => dictionary.Keys.Cast<object>())
+                          .Any(key => key is Type type &&
+                                      (type == typeof(System.Windows.Controls.TabItem) ||
+                                       type == typeof(System.Windows.Controls.TabControl))),
+                    "PanelTabItem 不是隐式样式（不影响别的窗口）");
+                Check(((System.Windows.Controls.CheckBox)window.FindName("AutoScrollCheck")!).IsChecked == true,
+                    "自动滚动默认勾上");
+                var autoScroll = (System.Windows.Controls.CheckBox)window.FindName("AutoScrollCheck")!;
+                tabs.SelectedIndex = 1;
+                Check(!autoScroll.IsEnabled, "变量页时自动滚动不可用");
+                tabs.SelectedIndex = 0;
+                Check(autoScroll.IsEnabled, "输出页时自动滚动可用");
+
+                // 下划线页签：页签撑满 34 条高，选中指示线贴页签最底边（不是文字下沿）。
+                window.UpdateLayout();
+                Check(tabs.ActualHeight >= 34, "页签条至少 34 高（实际 " + tabs.ActualHeight + "）");
+                Check(Math.Abs(SelectedTabHeight(tabs) - 34) <= 0.6,
+                    "页签撑满条高 34（实际 " + SelectedTabHeight(tabs) + "）");
+                Check(UnderlineAtBottom(tabs), "选中页签的 2px 指示线贴页签底边");
+                Check(HoverFillsTab(tabs), "悬停块撑满页签（上圆角 / 下边直角）");
+                Check(StripPaddingIs8(tabs), "页签条左右内边距 8");
+                Check(EditorFontMatchesStored(window), "字号来自设置值");
+
+                // 自动滚动：用户手动上滚后追加不许抢位置；停在底部时追加要跟到底。
+                var panelOutput = (System.Windows.Controls.TextBox)window.FindName("OutputBox")!;
+                panelOutput.Text = string.Join(Environment.NewLine,
+                    Enumerable.Range(1, 200).Select(i => "行 " + i));
+                panelOutput.UpdateLayout();
+                panelOutput.ScrollToHome();
+                var appendOutput = typeof(ScriptActionWindow).GetMethod("AppendOutput",
+                    BindingFlags.Instance | BindingFlags.NonPublic)!;
+                appendOutput.Invoke(window, new object[] { "不回到底" + Environment.NewLine });
+                var outputScroll = (System.Windows.Controls.ScrollViewer)
+                    panelOutput.Template.FindName("PART_ContentHost", panelOutput);
+                panelOutput.UpdateLayout();
+                Check(outputScroll.VerticalOffset <= 1,
+                    "手动上滚后追加不抢位置（实际 offset=" + outputScroll.VerticalOffset + "）");
+                panelOutput.ScrollToEnd();
+                panelOutput.UpdateLayout();
+                appendOutput.Invoke(window, new object[] { "跟到底" + Environment.NewLine });
+                panelOutput.UpdateLayout();
+                Check(outputScroll.VerticalOffset >= outputScroll.ScrollableHeight - 1,
+                    "在底部时追加跟到底（实际 " + outputScroll.VerticalOffset + "/" +
+                    outputScroll.ScrollableHeight + "）");
+
                 // 写错 lt 成员：检查要带 line/column，双击问题行跳到那一行。
                 var editor = (LTools.Views.Controls.SyntaxEditor)window.FindName("Editor")!;
                 string saved = editor.Text;
@@ -700,6 +758,21 @@ internal static class Program
             var problems = (System.Windows.Controls.ListView)window.FindName("ProblemsList")!;
             Check(problems.Items.Count == 0, "面板链路检查：0 诊断（实际 " + problems.Items.Count + "）");
 
+            // 字号：默认 16、输出同号、改完写回 ui.json 并能读回（不依赖 UI 重启）。
+            var fontEditor = (LTools.Views.Controls.SyntaxEditor)window.FindName("Editor")!;
+            var fontOutput = (System.Windows.Controls.TextBox)window.FindName("OutputBox")!;
+            Check(Math.Abs(fontEditor.EditorFontSize - 16) < 0.01,
+                "默认字号 16（实际 " + fontEditor.EditorFontSize + "）");
+            Check(Math.Abs(fontOutput.FontSize - fontEditor.EditorFontSize) < 0.01, "输出页与编辑器同号");
+            window.SetEditorFontSize(20);
+            Check(Math.Abs(fontEditor.EditorFontSize - 20) < 0.01, "改字号后编辑器 FontSize = 20");
+            Check(Math.Abs(fontOutput.FontSize - 20) < 0.01, "改字号后输出 FontSize = 20");
+            Check(Math.Abs(ScriptActionWindow.StoredEditorFontSize() - 20) < 0.01,
+                "字号写进 ui.json 并读回 20");
+            window.SetEditorFontSize(16);
+            Check(Math.Abs(ScriptActionWindow.StoredEditorFontSize() - 16) < 0.01,
+                "字号改回 16 也写回设置");
+
             var run = (System.Windows.Controls.Button)window.FindName("RunButton")!;
             run.RaiseEvent(new System.Windows.RoutedEventArgs(
                 System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
@@ -731,6 +804,21 @@ internal static class Program
             Check(output.Text.Contains("返回值：5", StringComparison.Ordinal),
                 "面板链路运行结果 5：" + output.Text.Replace(Environment.NewLine, " | "));
 
+            // 变量变化表：运行后应至少有一行（r），空状态收起；问题页仍绑定 CSharpDiagnostic。
+            var panelVariables = (System.Windows.Controls.ListView)window.FindName("VariablesList")!;
+            var panelVariablesEmpty = (System.Windows.Controls.TextBlock)window.FindName("VariablesEmpty")!;
+            Check(panelVariables.Items.Count > 0,
+                "运行后变量变化表有行（实际 " + panelVariables.Items.Count + "）");
+            Check(panelVariablesEmpty.Visibility == System.Windows.Visibility.Collapsed,
+                "有变量变化时收起空状态");
+
+            // 下划线页签 + 自绘变量表的 2× 面板图 / 窗口整图（给用户看）。
+            var panelTabs = (System.Windows.Controls.TabControl)window.FindName("TestTabs")!;
+            panelTabs.SelectedIndex = 1;
+            window.UpdateLayout();
+            CapturePanel(window);
+            panelTabs.SelectedIndex = 0;
+
             var save = (System.Windows.Controls.Button)window.FindName("SaveButton")!;
             save.RaiseEvent(new System.Windows.RoutedEventArgs(
                 System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
@@ -750,6 +838,86 @@ internal static class Program
 
             try { Directory.Delete(root, recursive: true); }
             catch { /* 临时目录可能还被 WPF 文件句柄占用，留给系统清理 */ }
+        }
+    }
+
+    /// <summary>选中页签的指示线是否贴在页签最底边（页签已撑满 34 条高）。</summary>
+    private static bool UnderlineAtBottom(System.Windows.Controls.TabControl tabs)
+    {
+        if (tabs.ItemContainerGenerator.ContainerFromIndex(tabs.SelectedIndex)
+                is not System.Windows.Controls.TabItem item)
+            return false;
+
+        item.ApplyTemplate();
+        if (item.Template.FindName("Underline", item) is not System.Windows.Controls.Border underline)
+            return false;
+        if (underline.ActualHeight <= 0 || item.ActualHeight < 33.5) return false;
+
+        System.Windows.Point bottom = underline.TranslatePoint(
+            new System.Windows.Point(0, underline.ActualHeight), item);
+        double gap = item.ActualHeight - bottom.Y;
+        return Math.Abs(gap) <= 0.5 && Math.Abs(underline.ActualHeight - 2) <= 0.1;
+    }
+
+    private static double SelectedTabHeight(System.Windows.Controls.TabControl tabs) =>
+        tabs.ItemContainerGenerator.ContainerFromIndex(tabs.SelectedIndex)
+            is System.Windows.Controls.TabItem item ? item.ActualHeight : -1;
+
+    /// <summary>悬停底层要铺满页签（现在只包住文字就是 bug）。</summary>
+    private static bool HoverFillsTab(System.Windows.Controls.TabControl tabs)
+    {
+        if (tabs.ItemContainerGenerator.ContainerFromIndex(tabs.SelectedIndex)
+                is not System.Windows.Controls.TabItem item)
+            return false;
+
+        item.ApplyTemplate();
+        if (item.Template.FindName("Hover", item) is not System.Windows.Controls.Border hover)
+            return false;
+        return Math.Abs(hover.ActualHeight - item.ActualHeight) <= 0.5
+               && Math.Abs(hover.ActualWidth - item.ActualWidth) <= 0.5;
+    }
+
+    /// <summary>页签条左右内边距统一 8（模板里页签 / 工具区那层 Grid 的 Margin）。</summary>
+    private static bool StripPaddingIs8(System.Windows.Controls.TabControl tabs)
+    {
+        if (tabs.Template.FindName("HeaderPanel", tabs)
+                is not System.Windows.Controls.Primitives.TabPanel panel)
+            return false;
+        if (System.Windows.Media.VisualTreeHelper.GetParent(panel)
+                is not System.Windows.Controls.Grid inner)
+            return false;
+        if (System.Windows.Media.VisualTreeHelper.GetParent(inner)
+                is not System.Windows.Controls.Grid strip)
+            return false;
+        return Math.Abs(strip.Margin.Left - 8) <= 0.01 && Math.Abs(strip.Margin.Right - 8) <= 0.01;
+    }
+
+    private static bool EditorFontMatchesStored(ScriptActionWindow window)
+    {
+        var editor = (LTools.Views.Controls.SyntaxEditor)window.FindName("Editor")!;
+        return Math.Abs(editor.EditorFontSize - ScriptActionWindow.StoredEditorFontSize()) < 0.01;
+    }
+
+    /// <summary>把整扇脚本窗口按 2× 渲染成 PNG（panel.png 与 window.png），路径打印出来。</summary>
+    private static void CapturePanel(System.Windows.Window window)
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "opencode", "script-smoke");
+        Directory.CreateDirectory(dir);
+
+        const double scale = 2;
+        var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(
+            Math.Max(1, (int)Math.Round(window.ActualWidth * scale)),
+            Math.Max(1, (int)Math.Round(window.ActualHeight * scale)),
+            96 * scale, 96 * scale, System.Windows.Media.PixelFormats.Pbgra32);
+        bitmap.Render(window);
+
+        foreach (string name in new[] { "panel.png", "window.png" })
+        {
+            string path = Path.Combine(dir, name);
+            var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+            encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
+            using (FileStream stream = File.Create(path)) encoder.Save(stream);
+            Console.WriteLine($"截图：{path}（{bitmap.PixelWidth}×{bitmap.PixelHeight}）");
         }
     }
 

@@ -6,6 +6,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using LTools.Config;
 using LTools.Core;
 using LTools.Core.Actions;
 using LTools.Core.Scripting;
@@ -39,6 +40,8 @@ public partial class ScriptActionWindow : Window
     private const string ResultVariable = "__lt_result";
     private bool _running;
     private bool _closingAfterSave;
+    private bool _variablesRan;
+    private double _editorFontSize = ScriptEditorFont.Default;
     private Value _lastValue = Value.Empty;
     private ICSharpCode.AvalonEdit.Search.SearchPanel? _search;
 
@@ -56,6 +59,10 @@ public partial class ScriptActionWindow : Window
         DescriptionBox.Text = program.Description;
         VariablesList.ItemsSource = _changes;
         ProblemsList.ItemsSource = _problems;
+        UpdateVariablesEmpty();
+        UpdateProblemsEmpty();
+        AutoScrollCheck.IsEnabled = TestTabs.SelectedIndex == 0;
+        ApplyEditorFontSize(StoredEditorFontSize(), persist: false);
 
         Editor.Text = ScriptActionDocument.SourceOf(program, resourceRoot);
         Editor.TextChanged += (_, _) => UpdateHeaderInfo();
@@ -182,6 +189,12 @@ public partial class ScriptActionWindow : Window
         menu.Items.Add(thread);
 
         menu.Items.Add(new Separator());
+        var font = new MenuItem { Header = "字号" };
+        foreach (double size in ScriptEditorFont.Sizes)
+            font.Items.Add(FontItem(size));
+        menu.Items.Add(font);
+
+        menu.Items.Add(new Separator());
         var folder = new MenuItem { Header = "打开动作数据目录" };
         folder.Click += (_, _) =>
         {
@@ -248,6 +261,79 @@ public partial class ScriptActionWindow : Window
         return item;
     }
 
+    private MenuItem FontItem(double size)
+    {
+        var item = new MenuItem
+        {
+            Header = size.ToString("0", System.Globalization.CultureInfo.InvariantCulture),
+            IsCheckable = true,
+            IsChecked = Math.Abs(size - _editorFontSize) < 0.01,
+        };
+        item.Click += (_, _) => SetEditorFontSize(size);
+        return item;
+    }
+
+    /// <summary>记住的字号（<c>ui.json</c>；读不出来就用默认 16，不挡打开窗口）。</summary>
+    internal static double StoredEditorFontSize()
+    {
+        try
+        {
+            return ScriptEditorFont.Normalize(UiStore.Read(ConfigStore.Anchor).ScriptEditorFontSize);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("ScriptAction", "读字号失败：" + ex.Message);
+            return ScriptEditorFont.Default;
+        }
+    }
+
+    /// <summary>代码区与输出同号；菜单 / 滚轮 / 快捷键都走这里，写的是同一个设置值。</summary>
+    internal void SetEditorFontSize(double size) => ApplyEditorFontSize(size, persist: true);
+
+    private void ApplyEditorFontSize(double size, bool persist)
+    {
+        _editorFontSize = ScriptEditorFont.Normalize(size);
+        Editor.EditorFontSize = _editorFontSize;
+        OutputBox.FontSize = _editorFontSize;
+        if (!persist) return;
+
+        try
+        {
+            UiStore.Modify(ConfigStore.Anchor, ui => ui.ScriptEditorFontSize = _editorFontSize);
+        }
+        catch (Exception ex)
+        {
+            // 记不住字号不是错误：这次照样用新字号，下次打开回到上一次记住的值。
+            AppLog.Warn("ScriptAction", "记字号失败：" + ex.Message);
+        }
+    }
+
+    /// <summary>Ctrl+加号 / 减号：整窗可用，按阶梯调字号。</summary>
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if ((Keyboard.Modifiers & ModifierKeys.Control) == 0) return;
+
+        int step = e.Key switch
+        {
+            Key.OemPlus or Key.Add => 1,
+            Key.OemMinus or Key.Subtract => -1,
+            _ => 0,
+        };
+        if (step == 0) return;
+
+        e.Handled = true;
+        SetEditorFontSize(ScriptEditorFont.Step(_editorFontSize, step));
+    }
+
+    /// <summary>Ctrl+滚轮在代码区缩放；不用 Ctrl 时交给编辑器自己滚。</summary>
+    private void Editor_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if ((Keyboard.Modifiers & ModifierKeys.Control) == 0) return;
+
+        e.Handled = true;
+        SetEditorFontSize(ScriptEditorFont.Step(_editorFontSize, e.Delta > 0 ? 1 : -1));
+    }
+
     private void Check_Click(object sender, RoutedEventArgs e)
     {
         PushSource();
@@ -282,7 +368,12 @@ public partial class ScriptActionWindow : Window
         foreach (CSharpDiagnostic problem in problems.OrderBy(p => p.Line).ThenBy(p => p.Column))
             _problems.Add(problem);
         ProblemsTab.Header = _problems.Count == 0 ? "问题" : $"问题（{_problems.Count}）";
+        UpdateProblemsEmpty();
     }
+
+    /// <summary>问题页的空状态：空表时才显示「没有发现问题」。</summary>
+    private void UpdateProblemsEmpty() =>
+        ProblemsEmpty.Visibility = _problems.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
     private void RunMenu_Click(object sender, RoutedEventArgs e)
     {
@@ -343,6 +434,9 @@ public partial class ScriptActionWindow : Window
         Dictionary<string, Value> before = Baseline(program);
 
         _changes.Clear();
+        _variablesRan = false;
+        VariablesTab.Header = "变量变化";
+        UpdateVariablesEmpty();
         OutputBox.Clear();
         _lastValue = Value.Empty;
         ShowProblems(Array.Empty<CSharpDiagnostic>());
@@ -385,8 +479,8 @@ public partial class ScriptActionWindow : Window
                 StepTraceStatus.aborted => "■",
                 _ => "✗",
             };
-            OutputBox.AppendText($"{mark} #{trace.Label} {trace.UnitName} · {trace.ElapsedMs} ms" +
-                                 (string.IsNullOrEmpty(trace.Error) ? "" : " · " + trace.Error) + Environment.NewLine);
+            AppendOutput($"{mark} #{trace.Label} {trace.UnitName} · {trace.ElapsedMs} ms" +
+                         (string.IsNullOrEmpty(trace.Error) ? "" : " · " + trace.Error) + Environment.NewLine);
         });
     }
 
@@ -396,8 +490,8 @@ public partial class ScriptActionWindow : Window
         {
             SetRunning(false);
 
-            OutputBox.AppendText(Environment.NewLine);
-            OutputBox.AppendText((result.Ok
+            AppendOutput(Environment.NewLine);
+            AppendOutput((result.Ok
                 ? $"完成 · {result.Steps} 步 · {result.Elapsed.TotalMilliseconds:0} ms"
                 : $"失败 · {result.Error ?? "已停止"}") + Environment.NewLine);
 
@@ -409,11 +503,115 @@ public partial class ScriptActionWindow : Window
                 result.Variables.TryGetValue("value", out Value? value) && value != null)
                 output = value;
             if (!string.IsNullOrEmpty(output.AsText()))
-                OutputBox.AppendText("返回值：" + output.AsText() + Environment.NewLine);
+                AppendOutput("返回值：" + output.AsText() + Environment.NewLine);
 
             if (capture) ShowVariableChanges(result, before);
             SetStatus(result.Ok ? "运行完成" : "运行失败：" + (result.Error ?? "已停止"), hint: result.Ok);
         });
+    }
+
+    /// <summary>
+    /// 追加输出并按「自动滚动」跟随：只在用户原本已经在底部（或勾选后主动滚到底）时才
+    /// <see cref="TextBox.ScrollToEnd"/>，手动上滚翻记录时不会被抢走位置。
+    /// </summary>
+    private void AppendOutput(string text)
+    {
+        if (text.Length == 0) return;
+        bool follow = AutoScrollCheck.IsChecked == true && IsOutputAtBottom();
+        OutputBox.AppendText(text);
+        if (follow) OutputBox.ScrollToEnd();
+    }
+
+    private bool IsOutputAtBottom()
+    {
+        if (OutputBox.Template?.FindName("PART_ContentHost", OutputBox) is not ScrollViewer scroll)
+            return true;   // 还没套上模板：当成在底部，追加后跟到底
+        return scroll.VerticalOffset >= scroll.ScrollableHeight - 0.5;
+    }
+
+    private void AutoScroll_Click(object sender, RoutedEventArgs e)
+    {
+        if (AutoScrollCheck.IsChecked == true) OutputBox.ScrollToEnd();
+    }
+
+    private void TestTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        // 内层 ListView 的选中变化也会冒到这里，只看页签自己的切换。
+        if (!ReferenceEquals(e.OriginalSource, TestTabs)) return;
+        if (AutoScrollCheck == null) return;   // InitializeComponent 期间的早事件
+        AutoScrollCheck.IsEnabled = TestTabs.SelectedIndex == 0;
+    }
+
+    /// <summary>复制当前这一页：输出原文 / 变量变化表 / 问题表（制表符分隔，粘进表格正好分列）。</summary>
+    private void CopyTab_Click(object sender, RoutedEventArgs e)
+    {
+        string text = TestTabs.SelectedIndex switch
+        {
+            0 => OutputBox.Text ?? "",
+            1 => VariablesText(),
+            2 => ProblemsText(),
+            _ => "",
+        };
+        if (text.Length == 0)
+        {
+            SetStatus("这一页还没有内容", hint: true);
+            return;
+        }
+
+        try
+        {
+            Clipboard.SetText(text);
+            SetStatus("已复制这一页的内容", hint: true);
+        }
+        catch (Exception ex)
+        {
+            SetStatus("复制失败：" + ex.Message, hint: false);
+        }
+    }
+
+    private string VariablesText()
+    {
+        if (_changes.Count == 0) return "";
+        var text = new System.Text.StringBuilder("变量\t原值\t新值").AppendLine();
+        foreach (VariableChangeRow row in _changes)
+            text.Append(row.Name).Append('\t').Append(row.OldText).Append('\t')
+                .Append(row.NewText).AppendLine();
+        return text.ToString();
+    }
+
+    private string ProblemsText()
+    {
+        if (_problems.Count == 0) return "";
+        var text = new System.Text.StringBuilder("级别\t位置\t说明").AppendLine();
+        foreach (CSharpDiagnostic problem in _problems)
+            text.Append(problem.Blocking ? "错误" : "警告").Append('\t')
+                .Append(problem.Line).Append(':').Append(problem.Column).Append('\t')
+                .Append(problem.Message).AppendLine();
+        return text.ToString();
+    }
+
+    private void ClearTab_Click(object sender, RoutedEventArgs e)
+    {
+        switch (TestTabs.SelectedIndex)
+        {
+            case 0:
+                OutputBox.Clear();
+                SetStatus("已清空输出", hint: true);
+                break;
+            case 1:
+                _changes.Clear();
+                _variablesRan = false;
+                VariablesTab.Header = "变量变化";
+                UpdateVariablesEmpty();
+                SetStatus("已清空变量变化", hint: true);
+                break;
+            case 2:
+                _problems.Clear();
+                ProblemsTab.Header = "问题";
+                UpdateProblemsEmpty();
+                SetStatus("已清空问题", hint: true);
+                break;
+        }
     }
 
     private void ShowVariableChanges(ActionRunResult result, Dictionary<string, Value> before)
@@ -434,7 +632,17 @@ public partial class ScriptActionWindow : Window
             _changes.Add(new VariableChangeRow(pair.Key, pair.Value, Value.Empty));
         }
 
+        _variablesRan = true;
         VariablesTab.Header = _changes.Count == 0 ? "变量变化" : $"变量变化（{_changes.Count}）";
+        UpdateVariablesEmpty();
+    }
+
+    /// <summary>变量页的空状态：「还没运行」与「本次运行没有变量变化」分开。</summary>
+    private void UpdateVariablesEmpty()
+    {
+        bool empty = _changes.Count == 0;
+        VariablesEmpty.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+        if (empty) VariablesEmpty.Text = _variablesRan ? "本次运行没有变量变化" : "还没运行";
     }
 
     private void SetRunning(bool running)
@@ -499,10 +707,29 @@ public partial class ScriptActionWindow : Window
         base.OnClosing(e);
     }
 
+    /// <summary>
+    /// 变量变化的一行。显示文本与 tooltip 文本分开：表格里多行值折成一行（换行 → <c>⏎</c>），
+    /// 否则 28 高的行会被撑开；tooltip 里仍是原文（可换行）。
+    /// </summary>
     private sealed record VariableChangeRow(string Name, Value OldValue, Value NewValue)
     {
-        public string OldText => OldValue.AsText();
+        public string OldText => Fold(SnapshotRow.Display(OldValue));
 
-        public string NewText => NewValue.AsText();
+        public string NewText => Fold(SnapshotRow.Display(NewValue));
+
+        public string OldTip => SnapshotRow.Display(OldValue);
+
+        public string NewTip => SnapshotRow.Display(NewValue);
+
+        public bool OldEmpty => IsEmpty(OldValue);
+
+        public bool NewEmpty => IsEmpty(NewValue);
+
+        /// <summary>空值沿用 <see cref="SnapshotRow.Display"/> 的（空）/（空列表）/（空对象）。</summary>
+        private static bool IsEmpty(Value value) =>
+            SnapshotRow.Display(value) is "（空）" or "（空列表）" or "（空对象）";
+
+        private static string Fold(string text) =>
+            text.Replace("\r\n", "\n").Replace('\r', '\n').Replace("\n", " ⏎ ");
     }
 }

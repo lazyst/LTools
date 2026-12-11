@@ -7,6 +7,7 @@
         Background="{StaticResource BgBrush}" Foreground="{StaticResource TextBrush}"
         FontFamily="{StaticResource UiFont}" FontSize="{StaticResource FontSizeBody}"
         WindowStartupLocation="CenterOwner"
+        PreviewKeyDown="Window_PreviewKeyDown"
         views:WindowSizing.Mode="Main">
     <Grid Margin="14">
         <Grid.RowDefinitions>
@@ -14,7 +15,7 @@
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
-            <RowDefinition Height="190"/>
+            <RowDefinition Height="220"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
@@ -63,42 +64,249 @@
         <Border Grid.Row="2" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
             <controls:SyntaxEditor x:Name="Editor" SyntaxLanguage="csharp" ShowCheck="False"
                                    ShowOpen="False" ShowClear="False" WordWrap="False"
+                                   PreviewMouseWheel="Editor_PreviewMouseWheel"
                                    HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
         </Border>
 
         <GridSplitter Grid.Row="3" Height="6" HorizontalAlignment="Stretch" Background="Transparent"/>
 
-        <!-- 测试面板：输出 / 变量变化 / 问题 -->
-        <TabControl Grid.Row="4" x:Name="TestTabs">
-            <TabItem Header="输出">
-                <TextBox x:Name="OutputBox" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap"
-                         VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
-                         FontFamily="{StaticResource MonoFont}" FontSize="{StaticResource FontSizeSecondary}"/>
-            </TabItem>
-            <TabItem Header="变量变化" x:Name="VariablesTab">
-                <ListView x:Name="VariablesList">
-                    <ListView.View>
-                        <GridView>
-                            <GridViewColumn Header="变量" Width="180" DisplayMemberBinding="{Binding Name}"/>
-                            <GridViewColumn Header="旧值" Width="280" DisplayMemberBinding="{Binding OldText}"/>
-                            <GridViewColumn Header="新值" Width="380" DisplayMemberBinding="{Binding NewText}"/>
-                        </GridView>
-                    </ListView.View>
-                </ListView>
-            </TabItem>
-            <TabItem Header="问题" x:Name="ProblemsTab">
-                <ListView x:Name="ProblemsList" MouseDoubleClick="Problems_DoubleClick">
-                    <ListView.View>
-                        <GridView>
-                            <GridViewColumn Header="级别" Width="64" DisplayMemberBinding="{Binding Severity}"/>
-                            <GridViewColumn Header="行" Width="56" DisplayMemberBinding="{Binding Line}"/>
-                            <GridViewColumn Header="列" Width="56" DisplayMemberBinding="{Binding Column}"/>
-                            <GridViewColumn Header="说明" Width="700" DisplayMemberBinding="{Binding Message}"/>
-                        </GridView>
-                    </ListView.View>
-                </ListView>
-            </TabItem>
-        </TabControl>
+        <!-- 测试面板：输出 / 变量变化 / 问题。白卡 + 1px 细边；页签是 keyed 的下划线样式
+             （Themes/Modern.xaml 的 PanelTabControl / PanelTabItem），不是全局页签。 -->
+        <Border Grid.Row="4" Background="{StaticResource SurfaceBrush}"
+                BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                CornerRadius="{StaticResource CornerMd}">
+            <TabControl x:Name="TestTabs" Style="{StaticResource PanelTabControl}"
+                        SelectionChanged="TestTabs_SelectionChanged">
+                <!-- Tag = 页签右侧的整条工具区（PanelTabControl 模板把这个 Tag 放在页签右边） -->
+                <TabControl.Tag>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="CopyTabButton" Content="复制" Style="{StaticResource BtnGhost}"
+                                MinHeight="26" Padding="8,1" FontSize="{StaticResource FontSizeHint}"
+                                ToolTip="复制这一页的内容" Click="CopyTab_Click"/>
+                        <Button x:Name="ClearTabButton" Content="清空" Style="{StaticResource BtnGhostDanger}"
+                                MinHeight="26" Padding="8,1" FontSize="{StaticResource FontSizeHint}"
+                                Margin="2,0,0,0" ToolTip="清空这一页" Click="ClearTab_Click"/>
+                        <CheckBox x:Name="AutoScrollCheck" Content="自动滚动" IsChecked="True"
+                                  FontSize="{StaticResource FontSizeHint}" VerticalAlignment="Center"
+                                  Margin="10,0,0,0" ToolTip="追加输出时跟到底部；手动上滚后不抢位置"
+                                  Click="AutoScroll_Click"/>
+                    </StackPanel>
+                </TabControl.Tag>
+
+                <TabItem Header="输出" Style="{StaticResource PanelTabItem}">
+                    <!-- 只读 TextBox：选中 / 复制 / 滚动都是免费的；去掉边框与底色，不再套第二层框。 -->
+                    <TextBox x:Name="OutputBox" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap"
+                             Background="Transparent" BorderThickness="0" Padding="8,8"
+                             VerticalContentAlignment="Top"
+                             VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                             FontFamily="{StaticResource MonoFont}" FontSize="16"/>
+                </TabItem>
+
+                <TabItem Header="变量变化" x:Name="VariablesTab" Style="{StaticResource PanelTabItem}">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="30"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+
+                        <!-- 表头与数据行用同一套列宽 / 同一份 10px 水平内边距，不再有 GridView 的错位。
+                             不开横向滚动：ListView 的横向滚动会让星号列按无限宽测量、跑到表头外面去；
+                             三列最小总宽 440 < 窗口 MinWidth 720，长值靠省略 + tooltip。 -->
+                        <Border Grid.Row="0" Background="{StaticResource SurfaceAltBrush}"
+                                BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="160"/>
+                                    <ColumnDefinition Width="*" MinWidth="120"/>
+                                    <ColumnDefinition Width="*" MinWidth="160"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="变量" Margin="10,0" VerticalAlignment="Center"
+                                           FontSize="{StaticResource FontSizeHint}" FontWeight="Medium"
+                                           Foreground="{StaticResource SecondaryTextBrush}"/>
+                                <TextBlock Grid.Column="1" Text="原值" Margin="10,0" VerticalAlignment="Center"
+                                           FontSize="{StaticResource FontSizeHint}" FontWeight="Medium"
+                                           Foreground="{StaticResource SecondaryTextBrush}"/>
+                                <TextBlock Grid.Column="2" Text="新值" Margin="10,0" VerticalAlignment="Center"
+                                           FontSize="{StaticResource FontSizeHint}" FontWeight="Medium"
+                                           Foreground="{StaticResource SecondaryTextBrush}"/>
+                            </Grid>
+                        </Border>
+
+                        <ListView x:Name="VariablesList" Grid.Row="1" Background="Transparent" BorderThickness="0"
+                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                  ScrollViewer.VerticalScrollBarVisibility="Auto">
+                            <ListView.ItemContainerStyle>
+                                <Style TargetType="ListViewItem">
+                                    <Setter Property="Padding" Value="0"/>
+                                    <Setter Property="Margin" Value="0"/>
+                                    <Setter Property="MinHeight" Value="28"/>
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                </Style>
+                            </ListView.ItemContainerStyle>
+                            <ListView.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Height="28">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="160"/>
+                                            <ColumnDefinition Width="*" MinWidth="120"/>
+                                            <ColumnDefinition Width="*" MinWidth="160"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="{Binding Name}" Margin="10,0"
+                                                   VerticalAlignment="Center" FontFamily="{StaticResource MonoFont}"
+                                                   FontSize="{StaticResource FontSizeHint}"
+                                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
+                                        <TextBlock Grid.Column="1" Text="{Binding OldText}" Margin="10,0"
+                                                   VerticalAlignment="Center" FontFamily="{StaticResource MonoFont}"
+                                                   FontSize="12.5" TextTrimming="CharacterEllipsis">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding OldEmpty}" Value="True">
+                                                            <Setter Property="Foreground"
+                                                                    Value="{StaticResource HintTextBrush}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                            <TextBlock.ToolTip>
+                                                <ToolTip>
+                                                    <TextBlock Text="{Binding OldTip}" TextWrapping="Wrap"
+                                                               MaxWidth="520" FontFamily="{StaticResource MonoFont}"
+                                                               FontSize="{StaticResource FontSizeHint}"/>
+                                                </ToolTip>
+                                            </TextBlock.ToolTip>
+                                        </TextBlock>
+                                        <TextBlock Grid.Column="2" Text="{Binding NewText}" Margin="10,0"
+                                                   VerticalAlignment="Center" FontFamily="{StaticResource MonoFont}"
+                                                   FontSize="12.5" TextTrimming="CharacterEllipsis">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding NewEmpty}" Value="True">
+                                                            <Setter Property="Foreground"
+                                                                    Value="{StaticResource HintTextBrush}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                            <TextBlock.ToolTip>
+                                                <ToolTip>
+                                                    <TextBlock Text="{Binding NewTip}" TextWrapping="Wrap"
+                                                               MaxWidth="520" FontFamily="{StaticResource MonoFont}"
+                                                               FontSize="{StaticResource FontSizeHint}"/>
+                                                </ToolTip>
+                                            </TextBlock.ToolTip>
+                                        </TextBlock>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+
+                        <TextBlock x:Name="VariablesEmpty" Grid.Row="1" Text="还没运行"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   IsHitTestVisible="False"
+                                   FontSize="{StaticResource FontSizeSecondary}"
+                                   Foreground="{StaticResource HintTextBrush}"/>
+                    </Grid>
+                </TabItem>
+
+                <TabItem Header="问题" x:Name="ProblemsTab" Style="{StaticResource PanelTabItem}">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="30"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+
+                        <Border Grid.Row="0" Background="{StaticResource SurfaceAltBrush}"
+                                BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="16"/>
+                                    <ColumnDefinition Width="72"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="1" Text="位置" VerticalAlignment="Center"
+                                           FontSize="{StaticResource FontSizeHint}" FontWeight="Medium"
+                                           Foreground="{StaticResource SecondaryTextBrush}"/>
+                                <TextBlock Grid.Column="2" Text="说明" Margin="0,0,10,0" VerticalAlignment="Center"
+                                           FontSize="{StaticResource FontSizeHint}" FontWeight="Medium"
+                                           Foreground="{StaticResource SecondaryTextBrush}"/>
+                            </Grid>
+                        </Border>
+
+                        <ListView x:Name="ProblemsList" Grid.Row="1" Background="Transparent" BorderThickness="0"
+                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                  ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                  MouseDoubleClick="Problems_DoubleClick">
+                            <ListView.ItemContainerStyle>
+                                <Style TargetType="ListViewItem">
+                                    <Setter Property="Padding" Value="0"/>
+                                    <Setter Property="Margin" Value="0"/>
+                                    <Setter Property="MinHeight" Value="28"/>
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                </Style>
+                            </ListView.ItemContainerStyle>
+                            <ListView.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Height="28">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="16"/>
+                                            <ColumnDefinition Width="72"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <!-- 级别只画字形：error = 红 ✕，warning = 警告色 !（不显示英文原文）。 -->
+                                        <TextBlock Grid.Column="0" HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center" FontSize="{StaticResource FontSizeHint}">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Text" Value="✕"/>
+                                                    <Setter Property="Foreground"
+                                                            Value="{StaticResource DangerBrush}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Severity}" Value="warning">
+                                                            <Setter Property="Text" Value="!"/>
+                                                            <Setter Property="Foreground"
+                                                                    Value="{StaticResource WarningBrush}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        <TextBlock Grid.Column="1" VerticalAlignment="Center"
+                                                   FontFamily="{StaticResource MonoFont}"
+                                                   FontSize="{StaticResource FontSizeHint}"
+                                                   Foreground="{StaticResource SecondaryTextBrush}">
+                                            <TextBlock.Text>
+                                                <MultiBinding StringFormat="{}{0}:{1}">
+                                                    <Binding Path="Line"/>
+                                                    <Binding Path="Column"/>
+                                                </MultiBinding>
+                                            </TextBlock.Text>
+                                        </TextBlock>
+                                        <TextBlock Grid.Column="2" Text="{Binding Message}" Margin="0,0,10,0"
+                                                   VerticalAlignment="Center"
+                                                   TextTrimming="CharacterEllipsis">
+                                            <TextBlock.ToolTip>
+                                                <ToolTip>
+                                                    <TextBlock Text="{Binding Message}" TextWrapping="Wrap"
+                                                               MaxWidth="520"/>
+                                                </ToolTip>
+                                            </TextBlock.ToolTip>
+                                        </TextBlock>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+
+                        <TextBlock x:Name="ProblemsEmpty" Grid.Row="1" Text="没有发现问题"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   IsHitTestVisible="False"
+                                   FontSize="{StaticResource FontSizeSecondary}"
+                                   Foreground="{StaticResource HintTextBrush}"/>
+                    </Grid>
+                </TabItem>
+            </TabControl>
+        </Border>
 
         <!-- 底栏 -->
         <Grid Grid.Row="5" Margin="0,10,0,0">

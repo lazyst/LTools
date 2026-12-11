@@ -1436,6 +1436,103 @@
     </Style>
 
     <!-- ============================================================
+         下划线页签（脚本动作窗口的测试面板）
+         **只是 keyed 样式**：别改成隐式 TabControl / TabItem 样式，系统那套页签在
+         截图快捷键窗（CaptureKeymapWindow）还有一处，胶囊页签在 CaptureTab。
+         条高 34 + 整条底边 1px；选中 = 主色字 + 贴底 2px 主色线；悬停 = 浅灰上圆角 4。
+         右侧工具区由 TabControl.Tag 承载（模板里的 ContentPresenter 绑 Tag），
+         因为 TabControl 没有「页签右侧额外内容」这种源，而工具又属于整条而非某一页。
+         ============================================================ -->
+    <Style x:Key="PanelTabControl" TargetType="TabControl">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderBrush" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="Padding" Value="0"/>
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="TabControl">
+                    <Grid Background="{TemplateBinding Background}">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="34"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <Grid Grid.Row="0" Margin="8,0">
+                            <!-- 整条底边：画在页签下面；选中页签的 2px 线盖住它。 -->
+                            <Border Height="1" VerticalAlignment="Bottom" IsHitTestVisible="False"
+                                    Background="{StaticResource BorderBrush}"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TabPanel x:Name="HeaderPanel" IsItemsHost="True" Panel.ZIndex="1"
+                                          KeyboardNavigation.TabIndex="1"/>
+                                <ContentPresenter Grid.Column="1" x:Name="ToolHost" Content="{TemplateBinding Tag}"
+                                                  VerticalAlignment="Center" Margin="8,0,0,0"/>
+                            </Grid>
+                        </Grid>
+                        <ContentPresenter x:Name="PART_SelectedContentHost" Grid.Row="1"
+                                          ContentSource="SelectedContent"
+                                          HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                                          KeyboardNavigation.TabIndex="2"
+                                          KeyboardNavigation.TabNavigation="Local"
+                                          KeyboardNavigation.DirectionalNavigation="Contained"/>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="PanelTabItem" TargetType="TabItem">
+        <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}"/>
+        <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
+        <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}"/>
+        <Setter Property="Padding" Value="12,0"/>
+        <Setter Property="MinHeight" Value="34"/>
+        <Setter Property="VerticalAlignment" Value="Stretch"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FocusVisualStyle" Value="{StaticResource SubtleFocusVisual}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="TabItem">
+                    <Grid Background="Transparent">
+                        <!-- 悬停块撑满条高：上圆角 = CornerSm，下边直角（不压住 / 不露在 2px 线外）。 -->
+                        <Border x:Name="Hover" Background="Transparent" CornerRadius="4,4,0,0"
+                                IsHitTestVisible="False"/>
+                        <Border x:Name="Underline" Height="2" VerticalAlignment="Bottom"
+                                Background="Transparent" IsHitTestVisible="False"/>
+                        <ContentPresenter x:Name="Header" ContentSource="Header"
+                                          Margin="{TemplateBinding Padding}"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center"
+                                          RecognizesAccessKey="True"
+                                          TextBlock.Foreground="{TemplateBinding Foreground}"
+                                          TextBlock.FontFamily="{TemplateBinding FontFamily}"
+                                          TextBlock.FontSize="{TemplateBinding FontSize}"/>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsMouseOver" Value="True"/>
+                                <Condition Property="IsSelected" Value="False"/>
+                            </MultiTrigger.Conditions>
+                            <Setter TargetName="Hover" Property="Background" Value="{StaticResource HoverBgBrush}"/>
+                        </MultiTrigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter Property="Foreground" Value="{StaticResource PrimaryBrush}"/>
+                            <Setter TargetName="Underline" Property="Background" Value="{StaticResource PrimaryBrush}"/>
+                            <Setter TargetName="Header" Property="TextBlock.FontWeight" Value="Medium"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.5"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- ============================================================
          共用对话框外壳 DialogShell：标题栏 36 / * 滚动内容 / Auto 常驻按钮栏。
          隐性样式（无 x:Key）自动套到所有 DialogShell；窗口仍用 ModernWindow 套外框。
          配 WindowSizing.Mode="Dialog"：窗口被工作区夹住时 * 行压缩、内容滚动，

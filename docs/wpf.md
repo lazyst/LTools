@@ -81,6 +81,15 @@
   400ms 悬停展开计时器，邻项不会闪一下再收。改菜单后跑 `tests/MenuConeSmoke` 与 `tests/PanelDragSmoke` ⑥⑦。
 - **删除 / 清空 / 移除类按钮一律红色**：`BtnDanger` / `BtnGhostDanger` / `BarBtnDanger`（红字红边），
   图标按钮也是；别用 `BtnGhost` / `MiniBtn`。
+- **页签两套语言，别混**：截图 Pro 的结果窗是胶囊 `CaptureTab`（RadioButton）；脚本动作的测试面板是
+  keyed 的 `PanelTabControl` / `PanelTabItem`（下划线：条高 34、选中主色字 + 2px 贴底主色线、
+  悬停浅灰上圆角 4、整条底边 1px）。`PanelTabItem` 用 `MinHeight 34` 撑满整条，指示线在页签
+  **最底边**（盖住条底那条 1px 分隔线），不是文字下沿；悬停底色也撑满整条（下边直角）。
+  条左右内边距统一 8，右侧工具区与页签文字同一条基线（34 高里垂直居中）。
+  两者都是 keyed，**不要**改成隐式 `TabControl` / `TabItem` 样式
+  （系统页签在截图快捷键窗还有一处）。`PanelTabControl` 的页签右侧工具区挂在 `Tag` 上
+  （模板里的 `ContentPresenter` 绑 `Tag`）；键盘行为保持 TabControl 默认（Tab 进内容、
+  方向键 / Ctrl+Tab 切页），别把页签的 `IsTabStop` 关掉，焦点框用 `SubtleFocusVisual`。
 - **提示卡片只报「看不见的结果」**：启动、失败 / 警告、长任务完成（录屏保存、合并、导出、试运行）、
   排队 / 停止、被拦下的无效操作。截图成功与取消、复制、对话框另存、贴图、删除、调大小 / 透明度这些
   一眼看得见的常规操作不要再 `ToastService.Show`。

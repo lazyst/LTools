@@ -231,6 +231,13 @@ public sealed class AppConfig
     public List<string>? RecentApps { get; set; }
 
     /// <summary>
+    /// 脚本动作窗口代码区 / 输出区的字号（12–20；0 = 默认 16）。「设置 ▾」菜单、
+    /// <c>Ctrl+滚轮</c>、<c>Ctrl+加号/减号</c> 改的都是这一个值，只在 <c>configs/ui.json</c> 里。
+    /// 只影响这扇窗口，不改动作编辑器等其它地方的字号。
+    /// </summary>
+    public double ScriptEditorFontSize { get; set; }
+
+    /// <summary>
     /// 贴图管理页每页几条（0 = 默认 20）。照上游 <c>interface/pinned_window_management_page_size</c>，
     /// 只在 <c>configs/ui.json</c> 里。
     /// </summary>

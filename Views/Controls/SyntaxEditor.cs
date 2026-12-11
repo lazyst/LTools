@@ -163,6 +163,21 @@ public sealed class SyntaxEditor : UserControl
         }
     }
 
+    /// <summary>
+    /// 正文与行号栏的字号（DIP）。AvalonEdit 会按新字号重算行高 / 行号栏宽度与滚动范围；
+    /// 默认跟主题（<c>FontSizeSecondary</c>），脚本动作窗口按设置改成 12–20。
+    /// </summary>
+    public double EditorFontSize
+    {
+        get => _editor.FontSize;
+        set
+        {
+            double size = Math.Clamp(value, 8, 40);
+            if (Math.Abs(_editor.FontSize - size) < 0.01) return;
+            _editor.FontSize = size;
+        }
+    }
+
     public string Text
     {
         get => _editor.Text;

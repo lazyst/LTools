@@ -164,6 +164,9 @@ public sealed class UiStateFile
     /// <summary>「选择应用 / 程序」最近用过的目标（exe 路径或 AUMID），最近的在前。</summary>
     public List<string>? RecentApps { get; set; }
 
+    /// <summary>脚本动作窗口代码区 / 输出区的字号（12–20，0 / 缺省 = 默认 16）。</summary>
+    public double ScriptEditorFontSize { get; set; }
+
     /// <summary>贴图管理页每页几条（0 / 缺省 = 默认 20）。</summary>
     public int PinPageSize { get; set; }
 

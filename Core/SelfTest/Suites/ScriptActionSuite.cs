@@ -39,6 +39,7 @@ internal static class ScriptActionSuite
         cases.Add(new("scriptAction", "校验：参数不同步只提示，不拦运行", ValidateUnsynchronized));
         cases.Add(new("scriptAction", "校验：界面代码按源码推断 normal + ui", ValidateUiInference));
         cases.Add(new("scriptAction", "AI 草稿检查：编译不过的源码报出来", DraftCheckCompiles));
+        cases.Add(new("scriptAction", "字号：默认 16 / 12–20 钳制 / 按阶梯步进", EditorFontLadder));
     }
 
     private static void ParseSignature()
@@ -274,6 +275,21 @@ internal static class ScriptActionSuite
         });
         Check.False(missing.Ok, "入口不存在应失败");
         Check.Equal(ActionErrorKind.precondition, missing.ErrorKind, "入口不存在按前置条件报");
+    }
+
+    /// <summary>字号阶梯：默认 16、范围 12–20、文件里奇怪的值按最近档归一。</summary>
+    private static void EditorFontLadder()
+    {
+        Check.Equal(16d, ScriptEditorFont.Default, "默认字号 16");
+        Check.Equal(16d, ScriptEditorFont.Normalize(0), "0 / 缺省回落默认 16");
+        Check.Equal(12d, ScriptEditorFont.Normalize(-5), "负数钳到最小 12");
+        Check.Equal(20d, ScriptEditorFont.Normalize(99), "超大钳到最大 20");
+        Check.Equal(16d, ScriptEditorFont.Normalize(17), "不在阶梯上的值取最近档");
+        Check.Equal(13d, ScriptEditorFont.Normalize(12.6), "12.6 取 13");
+        Check.Equal(18d, ScriptEditorFont.Step(16, 1), "上一档 16 → 18");
+        Check.Equal(16d, ScriptEditorFont.Step(18, -1), "下一档 18 → 16");
+        Check.Equal(20d, ScriptEditorFont.Step(20, 1), "最大档不再加");
+        Check.Equal(12d, ScriptEditorFont.Step(12, -1), "最小档不再减");
     }
 
     /// <summary>AI 草稿的 checkScripts 也要覆盖脚本动作：拼上入口调用后按 C# 编译。</summary>

@@ -144,6 +144,7 @@ internal static class ConfigBundle
         cfg.EditorRightCollapsed = ui.EditorRightCollapsed;
         cfg.EditorRunPanelRatio = ui.EditorRunPanelRatio;
         cfg.RecentApps = ui.RecentApps;
+        cfg.ScriptEditorFontSize = ui.ScriptEditorFontSize;
         cfg.PinPageSize = ui.PinPageSize;
         cfg.CaptureHistoryPageSize = ui.CaptureHistoryPageSize;
         cfg.QuickNoteTopmost = ui.QuickNoteTopmost;
@@ -511,6 +512,7 @@ internal static class ConfigBundle
         EditorRightCollapsed = cfg.EditorRightCollapsed,
         EditorRunPanelRatio = cfg.EditorRunPanelRatio,
         RecentApps = cfg.RecentApps,
+        ScriptEditorFontSize = cfg.ScriptEditorFontSize,
         PinPageSize = cfg.PinPageSize,
         CaptureHistoryPageSize = cfg.CaptureHistoryPageSize,
         QuickNoteTopmost = cfg.QuickNoteTopmost,
