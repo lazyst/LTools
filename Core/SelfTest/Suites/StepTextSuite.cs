@@ -21,6 +21,9 @@ internal static class StepTextSuite
         cases.Add(new("steptext", "值里的井号不切注释", HashInsideValue));
         cases.Add(new("steptext", "重试属性往返与错误", RetryAttribute));
         cases.Add(new("steptext", "真实动作库逐份往返", RealActionLibrary));
+        cases.Add(new("steptext", "程序文本：变量 / 子动作往返", ProgramTextRoundTrip));
+        cases.Add(new("steptext", "程序文本：错误给行号", ProgramTextErrors));
+        cases.Add(new("steptext", "程序文本：真实动作库逐份往返", ProgramTextRealLibrary));
     }
 
     private static void RoundTrip()
@@ -272,6 +275,161 @@ internal static class StepTextSuite
 
         Check.Note($"真实动作库往返 {checkedActions} 份" +
             (emptyActions > 0 ? $"（另有 {emptyActions} 份空动作跳过）" : ""));
+    }
+
+    /// <summary>程序文本外壳：变量（含方向 / 默认值 / 属性）+ 子动作 + 嵌套步骤，写 → 读 → 写一字不差。</summary>
+    private static void ProgramTextRoundTrip()
+    {
+        Check.True(StepText.TryParse(string.Join('\n',
+            "flow.if left=${向} op=\"greater\" right=1",
+            "  ui.toast text=\"大\"",
+            "else",
+            "  ui.toast text=\"小\""), out List<Step> steps, out string? stepError), "步骤夹具：" + stepError);
+
+        var program = new ActionProgram
+        {
+            Name = "程序文本",
+            Description = "说明 | 带竖线",
+            Icon = "icon.png",
+            Resident = true,
+            Restart = RestartMode.onFailure,
+            RestartBackoffMs = 2500,
+        };
+        program.Variables.Add(new VariableDef
+        {
+            Key = "raw", Type = ValueKind.text, Default = Value.FromText(""),
+        });
+        program.Variables.Add(new VariableDef
+        {
+            Key = "向", Type = ValueKind.number, Default = Value.FromNumber(2),
+            Label = "方向", Description = "选一个", Options = "上|1\n下|2", MultiLine = true,
+        });
+        program.Variables.Add(new VariableDef
+        {
+            Key = "结果", Type = ValueKind.list, Default = Value.FromList(),
+            Direction = VariableDirection.output,
+        });
+        program.Variables.Add(new VariableDef { Key = "无默认", Type = ValueKind.@bool });
+        program.Steps.AddRange(steps);
+
+        var sub = new SubActionDef
+        {
+            Id = "print", Name = "打印", Icon = "print.png", Description = "打印一段",
+        };
+        sub.Variables.Add(new VariableDef
+        {
+            Key = "文本", Type = ValueKind.text, Default = Value.FromText(""), Direction = VariableDirection.input,
+        });
+        sub.Steps.Add(new Step { Unit = "ui.toast" }.WithText("text", "打印：${文本}"));
+        sub.Steps.Add(new Step { Unit = "flow.delay" }.With("ms", StepArg.FromNumber(10)));
+        program.SubActions.Add(sub);
+
+        string text = ProgramText.Write(program);
+        Check.Contains(text, "[action] name=\"程序文本\"", "动作头应带名字");
+        Check.Contains(text, "[variables]", "应有变量节");
+        Check.Contains(text, "var 向: number = 2", "变量应写类型与默认值");
+        Check.Contains(text, "@direction=output", "输出方向应写出来");
+        Check.Contains(text, "@multiLine", "多行属性应写出来");
+        Check.Contains(text, "[sub print] name=\"打印\"", "子动作头应写出来");
+        Check.Contains(text, "ui.toast text=\"打印：${文本}\"", "子动作步骤应一行一步");
+
+        Check.True(ProgramText.TryParse(text, out ActionProgram back, out string? error), "应能读回：" + error);
+        Check.Equal(text, ProgramText.Write(back), "读回再写出应与原文一字不差");
+        Check.Equal("程序文本", back.Name, "名称");
+        Check.Equal("说明 | 带竖线", back.Description, "说明里的竖线");
+        Check.Equal("icon.png", back.Icon, "图标");
+        Check.True(back.Resident, "常驻");
+        Check.Equal(RestartMode.onFailure, back.Restart, "值守");
+        Check.Equal(2500, back.RestartBackoffMs, "退避");
+        Check.Equal(4, back.Variables.Count, "变量数");
+        Check.Equal(VariableDirection.output, back.Variables[2].Direction, "变量方向");
+        Check.Equal("上|1\n下|2", back.Variables[1].Options, "选项原样");
+        Check.True(back.Variables[1].MultiLine, "多行原样");
+        Check.True(back.Variables[3].Default == null, "没写默认值应保持 null");
+        Check.Equal(1, back.Steps.Count, "顶层一步（如果）");
+        Check.Equal(1, back.Steps[0].Else.Count, "否则分支");
+        Check.Equal(1, back.SubActions.Count, "子动作数");
+        Check.Equal("print", back.SubActions[0].Id, "子动作 id");
+        Check.Equal(2, back.SubActions[0].Steps.Count, "子动作步骤数");
+        Check.Equal(VariableDirection.input, back.SubActions[0].Variables[0].Direction, "子动作变量方向");
+        Check.Equal(2, back.Variables[1].Default?.AsNumber() ?? 0, "数字默认值");
+    }
+
+    private static void ProgramTextErrors()
+    {
+        Check.False(ProgramText.TryParse("no header\ntext.send text=\"x\"", out _, out string? missing),
+            "没有节头应报错");
+        Check.Contains(missing, "第 1 行", "错误带行号");
+
+        Check.False(ProgramText.TryParse("[action] name=\"x\"\n[bogus]\n", out _, out string? header),
+            "未知节头应报错");
+        Check.Contains(header, "bogus");
+
+        Check.False(ProgramText.TryParse("[action] name=\"x\"\n[variables]\nvar a: nope = 1\n", out _, out string? type),
+            "未知类型应报错");
+        Check.Contains(type, "第 3 行", "变量错误行号");
+
+        Check.False(ProgramText.TryParse("[action] name=\"x\"\n[variables]\nvar a: text = nope\n", out _, out string? value),
+            "默认值不是 JSON 应报错");
+        Check.Contains(value, "默认值", "默认值错误说明");
+
+        Check.False(ProgramText.TryParse("[action] name=\"x\"\n[steps]\ntext.send text=\"a\n", out _, out string? step),
+            "步骤错误应带行号");
+        Check.Contains(step, "第 3 行", "步骤错误行号按整份文本算");
+    }
+
+    /// <summary>真实动作库：整份动作（变量 + 子动作 + 步骤）也要逐份往返。CI 里没有 actions/ 时跳过。</summary>
+    private static void ProgramTextRealLibrary()
+    {
+        string dir = Path.Combine(AppPaths.DataRoot, "actions");
+        if (!Directory.Exists(dir))
+        {
+            Check.Note("动作库为空，跳过整份动作文本往返（CI 里没有 actions/ 是正常的）");
+            return;
+        }
+
+        int checkedActions = 0;
+        int emptyActions = 0;
+        foreach (string actionDir in Directory.GetDirectories(dir))
+        {
+            string file = Path.Combine(actionDir, "action.json");
+            if (!File.Exists(file)) continue;
+
+            ActionDto? dto;
+            try
+            {
+                dto = JsonSerializer.Deserialize<ActionDto>(File.ReadAllText(file), ConfigBundle.Options);
+            }
+            catch (Exception ex)
+            {
+                Check.Note($"跳过坏动作文件 {Path.GetFileName(actionDir)}：{ex.Message}");
+                continue;
+            }
+
+            if (dto?.Program == null) continue;
+            if (dto.Program.Steps.Count == 0)
+            {
+                emptyActions++;
+                continue;
+            }
+
+            string text = ProgramText.Write(dto.Program);
+            if (!ProgramText.TryParse(text, out ActionProgram back, out string? error))
+            {
+                Check.Fail("整份动作文本往返解析失败", $"{Path.GetFileName(actionDir)}：{error}");
+                continue;
+            }
+
+            Check.Equal(text, ProgramText.Write(back), "整份动作文本往返：" + Path.GetFileName(actionDir));
+            Check.Equal(dto.Program.Variables.Count, back.Variables.Count,
+                "变量数：" + Path.GetFileName(actionDir));
+            Check.Equal(dto.Program.SubActions.Count, back.SubActions.Count,
+                "子动作数：" + Path.GetFileName(actionDir));
+            checkedActions++;
+        }
+
+        Check.Note($"整份动作文本往返 {checkedActions} 份" +
+                   (emptyActions > 0 ? $"（另有 {emptyActions} 份空动作跳过）" : ""));
     }
 
     private static void RetryAttribute()

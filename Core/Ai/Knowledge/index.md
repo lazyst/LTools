@@ -54,10 +54,15 @@ PDF 生成与解析、Excel / Word 读写、SMTP 发信、WebSocket 服务、音
 ## 五步循环
 
 1. `guide(task)` 直接带路线卡；缺参数再 `units_get`（不要发明键）。
-2. `staging_create` 建草稿（改已有动作传 `copyFromActionId`）。
-3. `staging_patch` 增量写（或 `staging_write` 整份写）；`create / write / patch / check` 都回 revision。
-4. `staging_check`：`runnable` 为真才能交付；回执带 `usedSpecs`；`checksUnavailable` 说明哪些检查没做。
-5. 需要时 `staging_run(wait:true)` 一次拿终态与轨迹摘要；最后 `staging_save`。
+2. `staging_create(title, stepsText|program|source, check=true)` 一次建草稿 + 写初稿 + 校验；
+   改已有动作传 `copyFromActionId`。
+3. 需要微调时 `staging_patch`（或 `staging_write` 整份写）；`create / write / patch / check` 都回 revision。
+4. `staging_check` 默认 compact（`ok` / `blocking` / `checkToken`），`runnable` 为真才能交付；
+   要 `usedSpecs` / `schema` / `sourceDiff` 传 `sections`。
+5. 需要时 `staging_run(wait:true)` 一次拿终态与 `outputs`；最后 `staging_save(checkToken)`。
+
+**写步骤优先一行一步**：`text.clipboard operation="read" -> text=raw`；整份动作文本
+（`[action]` / `[variables]` / `[steps]`）用 `staging_open(format="text")` 读回，写回后再 open 一字不差。
 
 ## 知识文件
 

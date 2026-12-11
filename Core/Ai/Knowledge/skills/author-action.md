@@ -13,15 +13,42 @@
 1. `ltools_guide(task)` 拿路线；`normal` 直接带 `routes[].cards`（路线要用的精简卡），读一张就能开工。
 2. 卡里没有的参数再 `units_get(key)` / `units_list(query)`；需要完整旧字段才 `sections=full`。
 3. 需要真实取值（窗口 / 控件 / 屏幕 / 文件 / 接口）时用只读工具探一次，不要猜。
-4. `staging_create(title, description)`，然后 `staging_patch` 逐步写。
-5. `staging_check`（回执带 `usedSpecs`）→ 修 error → 需要时 `staging_run(wait:true)` → `staging_save`。
+4. `staging_create(title, description, stepsText=…, check=true)` 一次建草稿 + 写初稿 + 校验（推荐）；
+   或先建空草稿再 `staging_write(stepsText=…)`；只改一两处用 `staging_patch`。
+5. `staging_check`（默认 compact，要 `usedSpecs` 传 `sections="specs"`）→ 修 error →
+   需要时 `staging_run(wait:true)` → `staging_save(checkToken)`。
+
+## 一行一步
+
+步骤直接写文本，一行一步，缩进表示子步骤：
+
+```text
+text.clipboard operation="read" -> text=raw
+text.process operation="trim" text=${raw} -> text=clean
+flow.if left=${clean} op="isEmpty"
+  flow.stop
+```
+
+- 参数文本写 JSON 字符串（`"a\nb"`），数字 / `true` / `false` 裸写，`${变量}` 是变量引用。
+- 行尾属性：`@note="…"` / `@disabled` / `@onFail=continue` / `@delay=500` / `@retry=3` / `@retryOn=notFound,timeout`。
+- 变量可以单独用 `variables`（JSON 数组）给，也可以写整份动作文本：
+
+```text
+[action] name="剪贴板去空格"
+[variables]
+var raw: text = ""
+[steps]
+text.clipboard operation="read" -> text=raw
+```
+
+- `staging_open(format="text")` 读回整份动作文本；写回再 check、再 open，应一字不差。
 
 ## 结构要点
 
 - `variables` 先声明：`input` 让人运行时填，`local` 中间值，`output` 只在子动作里有意义。
 - 参数只有两种写法：字面量（可含 `${变量}`）或 `{ "var": "变量" }`。整串只有一个 `${名}` 等价于 `{"var":"名"}`。
 - 有条件 / 循环就写 `flow.if` / `flow.forEach` / `flow.while`；条件在 `when`，见 `fields/conditions`。
-- 取值单元（`kind=pure`）可以内联在参数里；有副作用的单元必须单独一步。
+- 取值单元（`kind=pure`）也要单独一步，结果用 `out` 写进变量；参数里不能内联动作单元。
 - 两张「等待」别混：步骤 `delayMs`、单元 `timeoutMs`、`flow.delay.ms`。
 - 看步骤要不要给人看：要给人看、要单独重试 / 拖位置 → 组合动作；整段逻辑自己跑、不需要逐步看 → `script.action`。
 

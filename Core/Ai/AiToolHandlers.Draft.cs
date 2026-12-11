@@ -19,8 +19,11 @@ internal static partial class AiToolHandlers
 
     public static Dictionary<string, object?> StagingCreate(string title, string? description,
         string? copyFromActionId, string? kind = null, string? copyFromSubActionId = null,
-        string? shape = null)
+        string? shape = null, JsonElement? program = null, string? source = null, string? stepsText = null,
+        JsonElement? variables = null, bool check = false, string? requestId = null)
     {
+        if (Recall("ltools_staging_create", null, requestId) is { } replay) return replay;
+
         bool subaction = string.Equals((kind ?? "").Trim(), "subaction", StringComparison.OrdinalIgnoreCase);
         if (!subaction && !string.IsNullOrWhiteSpace(kind) &&
             !string.Equals(kind.Trim(), "action", StringComparison.OrdinalIgnoreCase))
@@ -43,6 +46,12 @@ internal static partial class AiToolHandlers
         if (!subaction && !string.IsNullOrWhiteSpace(copyFromSubActionId))
             throw new AiToolException("invalid_inputs", "复制公共子动作请用 kind=subaction");
 
+        int inputs = (program != null ? 1 : 0) + (source != null ? 1 : 0) + (stepsText != null ? 1 : 0);
+        if (inputs > 1)
+            throw new AiToolException("invalid_inputs", "program / source / stepsText 只能给一个");
+        if (variables != null && stepsText == null)
+            throw new AiToolException("invalid_inputs", "variables 只和 stepsText 一起用（program 里直接写变量）");
+
         // 新建普通动作草稿只碰文件，不必回 UI 线程；复制正式动作要读 ActionRegistry（WPF 名单），才走 AiUi。
         var meta = !subaction && string.IsNullOrWhiteSpace(copyFromActionId)
             ? DraftStore.Create(title, description, null, origin: "mcp")
@@ -57,26 +66,64 @@ internal static partial class AiToolHandlers
             DraftStore.WriteProgram(meta.Id, template);
         }
 
-        return new Dictionary<string, object?>
+        ActionProgram? parsed = null;
+        string revision = DraftStore.ComputeRevision(meta.Id) ?? "";
+        if (inputs > 0)
+        {
+            (parsed, revision, _) = WriteDraftContent(meta.Id, program, source, stepsText, variables,
+                expectedRevision: null);
+        }
+
+        var payload = new Dictionary<string, object?>
         {
             ["draftId"] = meta.Id,
             ["title"] = meta.Title,
             ["kind"] = meta.Kind.ToString(),
-            ["shape"] = script ? ActionShape.script.ToString() : ActionShape.steps.ToString(),
-            ["revision"] = DraftStore.ComputeRevision(meta.Id),
-            ["directory"] = Path.GetFullPath(DraftStore.DirectoryOf(meta.Id)),
-            ["editFile"] = DraftStore.ProgramPath(meta.Id),
-            ["filesDir"] = Path.GetFullPath(DraftStore.FilesDir(meta.Id)),
+            ["shape"] = (parsed != null ? ActionShapes.Of(parsed) : script ? ActionShape.script : ActionShape.steps)
+                .ToString(),
+            ["revision"] = revision,
+            ["name"] = parsed?.Name,
+            ["steps"] = parsed?.Steps.Count,
             ["baseActionId"] = meta.BaseActionId,
             ["baseSubActionId"] = meta.BaseSubActionId,
             ["plannedSubActionId"] = meta.Kind == DraftKind.subaction ? DraftStore.SubActionIdOf(meta) : null,
         };
+
+        if (requestId != null && requestId.Trim().Length > 0) payload["requestId"] = requestId.Trim();
+        if (check)
+        {
+            if (parsed == null && inputs == 0)
+                throw new AiToolException("invalid_inputs", "check=true 要先给 program / source / stepsText");
+            payload["check"] = CompactCheck(StagingCheckFull(meta.Id, checkScripts: true));
+        }
+
+        Remember("ltools_staging_create", null, requestId, payload);
+        return payload;
     }
 
-    public static Dictionary<string, object?> StagingOpen(string draftId, string? sections = null)
+    public static Dictionary<string, object?> StagingOpen(string draftId, string? sections = null,
+        string? format = null)
     {
         var snapshot = DraftStore.Read(draftId);
         bool subaction = snapshot.Meta.Kind == DraftKind.subaction;
+
+        string mode = (format ?? "json").Trim().ToLowerInvariant();
+        if (mode is not ("json" or "text"))
+            throw new AiToolException("invalid_inputs", "format 只能是 json 或 text");
+        if (mode == "text")
+        {
+            if (snapshot.Program == null)
+                throw new AiToolException("invalid_program", snapshot.Error ?? "草稿内容不完整，无法读成文本");
+            return new Dictionary<string, object?>
+            {
+                ["draftId"] = snapshot.Meta.Id,
+                ["revision"] = snapshot.Revision,
+                ["kind"] = snapshot.Meta.Kind.ToString(),
+                ["format"] = "text",
+                ["text"] = ProgramText.Write(snapshot.Program),
+            };
+        }
+
         SubActionDef? def = subaction && snapshot.Program != null
             ? SubActionDraft.ToDef(snapshot.Program, DraftStore.SubActionIdOf(snapshot.Meta))
             : null;
@@ -136,16 +183,57 @@ internal static partial class AiToolHandlers
     }
 
     public static Dictionary<string, object?> StagingWrite(string draftId, JsonElement? program,
-        string? expectedRevision, string? source = null)
+        string? expectedRevision, string? source = null, string? stepsText = null, JsonElement? variables = null,
+        bool diff = false, string? requestId = null)
     {
+        if (Recall("ltools_staging_write", draftId, requestId) is { } replay) return replay;
+
+        int inputs = (program != null ? 1 : 0) + (source != null ? 1 : 0) + (stepsText != null ? 1 : 0);
+        if (inputs > 1)
+            throw new AiToolException("invalid_inputs", "program / source / stepsText 只能给一个");
+        if (inputs == 0)
+            throw new AiToolException("invalid_inputs", "staging_write 需要 program / source / stepsText");
+        if (variables != null && stepsText == null)
+            throw new AiToolException("invalid_inputs", "variables 只和 stepsText 一起用（program 里直接写变量）");
+
         ActionProgram? before = null;
         try { before = DraftStore.Read(draftId).Program; }
         catch (ActionException) { /* 草稿不存在交给 WriteProgram 报 */ }
 
-        JsonElement payload = program ?? default;
+        (ActionProgram parsed, string revision, List<string> warnings) = WriteDraftContent(
+            draftId, program, source, stepsText, variables, expectedRevision);
+        var meta = DraftStore.Find(draftId);
+        var payload = new Dictionary<string, object?>
+        {
+            ["draftId"] = draftId,
+            ["kind"] = meta?.Kind.ToString(),
+            ["shape"] = ActionShapes.Of(parsed).ToString(),
+            ["revision"] = revision,
+            ["name"] = parsed.Name,
+            ["steps"] = parsed.Steps.Count,
+            ["warnings"] = warnings,
+        };
+        if (diff) payload["diff"] = ProgramDiff.Describe(before, parsed);
+        if (requestId != null && requestId.Trim().Length > 0) payload["requestId"] = requestId.Trim();
+        Remember("ltools_staging_write", draftId, requestId, payload);
+        return payload;
+    }
+
+    /// <summary>
+    /// 把 program / source / stepsText 之一写进草稿工作副本，返回解析后的程序、revision 与未知键。
+    /// create / write 共用；<paramref name="expectedRevision"/> 为 null 表示不校验。
+    /// </summary>
+    private static (ActionProgram Parsed, string Revision, List<string> Warnings) WriteDraftContent(
+        string draftId, JsonElement? program, string? source, string? stepsText, JsonElement? variables,
+        string? expectedRevision)
+    {
+        var snapshot = DraftStore.Read(draftId);
+        ActionProgram parsed;
+        var warnings = new List<string>();
+
         if (source != null)
         {
-            ActionProgram script = before?.Clone() ?? new ActionProgram();
+            ActionProgram script = snapshot.Program?.Clone() ?? new ActionProgram();
             if (script.Steps.Count > 0 && !ActionShapes.IsScript(script))
                 throw new AiToolException("invalid_inputs",
                     "这份草稿不是脚本动作（有多个步骤）：脚本源码只能写进 shape=script 的草稿。" +
@@ -159,30 +247,64 @@ internal static partial class AiToolHandlers
             if (!step.In.ContainsKey("timeoutMs")) step.In["timeoutMs"] = StepArg.FromNumber(60_000);
             script.Steps.Clear();
             script.Steps.Add(step);
-            payload = JsonSerializer.SerializeToElement(script, DraftStore.Json);
+            parsed = script;
         }
-        else if (program == null)
+        else if (stepsText != null)
         {
-            throw new AiToolException("invalid_inputs", "staging_write 需要 program 或 source");
+            parsed = StepsTextProgram(snapshot, stepsText, variables);
+        }
+        else
+        {
+            parsed = ParseProgram(program!.Value);
+            warnings = ProgramDiff.UnknownKeys(program.Value);
         }
 
-        ActionProgram parsed = ParseProgram(payload);
         string revision = DraftStore.WriteProgram(draftId, parsed, expectedRevision);
-        var meta = DraftStore.Find(draftId);
-        return new Dictionary<string, object?>
-        {
-            ["draftId"] = draftId,
-            ["kind"] = meta?.Kind.ToString(),
-            ["shape"] = ActionShapes.Of(parsed).ToString(),
-            ["revision"] = revision,
-            ["name"] = parsed.Name,
-            ["steps"] = parsed.Steps.Count,
-            ["diff"] = ProgramDiff.Describe(before, parsed),
-            ["warnings"] = ProgramDiff.UnknownKeys(payload),
-        };
+        return (parsed, revision, warnings);
     }
 
-    public static Dictionary<string, object?> StagingCheck(string draftId, bool checkScripts = true)
+    /// <summary>
+    /// <c>stepsText</c>：整份动作外壳（<see cref="ProgramText"/>）或只写 steps（<see cref="StepText"/>）。
+    /// 只写 steps 时保留草稿现有变量；<paramref name="variables"/> 给了就整份换掉。
+    /// </summary>
+    private static ActionProgram StepsTextProgram(DraftSnapshot snapshot, string text, JsonElement? variables)
+    {
+        if (ProgramText.LooksLikeProgram(text))
+        {
+            if (variables != null)
+                throw new AiToolException("invalid_inputs", "整份动作文本已含变量声明，不要再给 variables");
+            if (!ProgramText.TryParse(text, out ActionProgram program, out string? error))
+                throw new AiToolException("invalid_inputs", "stepsText 解析失败：" + error);
+            return program;
+        }
+
+        if (!StepText.TryParse(text, out List<Step> steps, out string? stepsError))
+            throw new AiToolException("invalid_inputs", "stepsText 解析失败：" + stepsError);
+
+        ActionProgram baseProgram = snapshot.Program?.Clone() ?? new ActionProgram
+        {
+            Name = snapshot.Meta.Title ?? "",
+        };
+        baseProgram.Steps.Clear();
+        baseProgram.Steps.AddRange(steps);
+        if (variables != null)
+        {
+            baseProgram.Variables.Clear();
+            baseProgram.Variables.AddRange(ParseVariables(variables.Value));
+        }
+
+        return baseProgram;
+    }
+
+    public static Dictionary<string, object?> StagingCheck(string draftId, bool checkScripts = true,
+        string? sections = null)
+    {
+        Dictionary<string, object?> full = StagingCheckFull(draftId, checkScripts);
+        return IsFullRequest(sections) ? full : CompactCheck(full, ParseCheckSections(sections));
+    }
+
+    /// <summary>完整的检查回执（旧形状）；对 agent 默认回 <see cref="CompactCheck"/>。</summary>
+    private static Dictionary<string, object?> StagingCheckFull(string draftId, bool checkScripts)
     {
         var snapshot = DraftStore.Read(draftId);
 
@@ -286,7 +408,89 @@ internal static partial class AiToolHandlers
 
         // 检查是「一次编译一批脚本」：收尾回收 + 交还工作集，回执返回时内存已经落回去。
         if (checkScripts) ScriptCompiler.TrimAfterWork();
+        payload["checkToken"] = CheckTokenOf(snapshot.Revision);
         return payload;
+    }
+
+    /// <summary>
+    /// 默认的检查回执：只留下一步要用的数字与最多 5 条问题；<c>usedSpecs / schema / sourceDiff</c>
+    /// 用 <c>sections</c> 按需追加。checkToken 绑当前 revision，save 用它证明「这一版检过」。
+    /// </summary>
+    private static Dictionary<string, object?> CompactCheck(Dictionary<string, object?> full,
+        HashSet<string>? extra = null)
+    {
+        bool allIssues = extra != null && extra.Contains("issues");
+        var payload = new Dictionary<string, object?>
+        {
+            ["ok"] = full["ok"],
+            ["runnable"] = full["runnable"],
+            ["blocking"] = full["blocking"],
+            ["warning"] = full["warning"],
+            ["revision"] = full["revision"],
+            ["shape"] = full["shape"],
+            ["kind"] = full["kind"],
+            ["checkToken"] = full["checkToken"],
+            ["errors"] = Take(full["errors"], allIssues ? int.MaxValue : 5),
+            ["issues"] = Take(full["issues"], allIssues ? int.MaxValue : 5),
+        };
+
+        if (full.TryGetValue("parseError", out object? parseError) && parseError != null)
+            payload["parseError"] = parseError;
+        if (full["contracts"] is List<string> { Count: > 0 } contracts) payload["contracts"] = contracts;
+        if (full["checksUnavailable"] is List<string> { Count: > 0 } unavailable)
+            payload["checksUnavailable"] = unavailable;
+
+        if (extra == null) return payload;
+        if (extra.Contains("specs"))
+        {
+            payload["usedSpecs"] = full["usedSpecs"];
+            payload["specHash"] = full["specHash"];
+        }
+
+        if (extra.Contains("schema")) payload["schema"] = full["schema"];
+        if (extra.Contains("sourceDiff")) payload["sourceDiff"] = full["sourceDiff"];
+        if (extra.Contains("checks")) payload["checksUnavailable"] = full["checksUnavailable"];
+        if (extra.Contains("inputs"))
+        {
+            if (full.TryGetValue("inputs", out object? inputs)) payload["inputs"] = inputs;
+            if (full.TryGetValue("outputs", out object? outputs)) payload["outputs"] = outputs;
+        }
+
+        return payload;
+    }
+
+    private static List<object?> Take(object? items, int limit) =>
+        items is IEnumerable<Dictionary<string, object?>> rows
+            ? rows.Take(limit).Select(row => (object?)row).ToList()
+            : new List<object?>();
+
+    /// <summary><c>sections=full|all</c> 回旧形状；其余是「core + 这些块」。</summary>
+    private static bool IsFullRequest(string? sections)
+    {
+        if (string.IsNullOrWhiteSpace(sections)) return false;
+        return sections.Split(new[] { ',', ' ', '|' }, StringSplitOptions.RemoveEmptyEntries)
+            .Any(token => token.Trim().Equals("full", StringComparison.OrdinalIgnoreCase)
+                          || token.Trim().Equals("all", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static HashSet<string>? ParseCheckSections(string? sections)
+    {
+        if (string.IsNullOrWhiteSpace(sections)) return null;
+        var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string token in sections.Split(new[] { ',', ' ', '|' }, StringSplitOptions.RemoveEmptyEntries))
+            keep.Add(token.Trim());
+        keep.Remove("full");
+        keep.Remove("all");
+        keep.Remove("compact");
+        return keep.Count == 0 ? null : keep;
+    }
+
+    /// <summary>checkToken：绑定 revision；save 用它确认「这一版刚刚检过」。</summary>
+    internal static string CheckTokenOf(string? revision)
+    {
+        if (string.IsNullOrWhiteSpace(revision)) return "";
+        byte[] hash = System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(revision));
+        return "ck_" + Convert.ToHexString(hash)[..10].ToLowerInvariant();
     }
 
     /// <summary>程序里实际引用的单元（含 then / elif / else / body / branches 与动作内子动作）。</summary>
@@ -332,16 +536,46 @@ internal static partial class AiToolHandlers
         return (specs, hash);
     }
 
-    public static Dictionary<string, object?> StagingSave(string draftId, string expectedRevision, string? summary)
+    public static Dictionary<string, object?> StagingSave(string draftId, string expectedRevision,
+        string? summary, string? checkToken = null, string? requestId = null)
     {
+        if (Recall("ltools_staging_save", draftId, requestId) is { } replay) return replay;
+
+        string? current = DraftStore.ComputeRevision(draftId);
+        bool tokenChecked = false;
+        if (!string.IsNullOrWhiteSpace(checkToken))
+        {
+            if (!string.Equals(checkToken.Trim(), CheckTokenOf(current), StringComparison.OrdinalIgnoreCase))
+                throw new DraftConflictException(
+                    "checkToken 与当前内容不一致：内容改过或还没检查，先重新 staging_check（或 create(check=true)）");
+            tokenChecked = true;
+        }
+        else
+        {
+            // 没给 token 就自动检一次：保存版本必须是能过静态校验的那一版。
+            Dictionary<string, object?> check = StagingCheck(draftId, checkScripts: true);
+            int blocking = check["blocking"] is int count ? count : 0;
+            if (check["ok"] is not true || blocking > 0)
+            {
+                string first = check["issues"] is List<object?> issues && issues.Count > 0
+                    ? Serialize(issues[0] ?? "")
+                    : "先 staging_check 看 errors / issues";
+                throw new AiToolException("check_failed", $"保存前检查有 {blocking} 个 error：{first}");
+            }
+        }
+
         var meta = DraftStore.Save(draftId, expectedRevision, summary);
-        return new Dictionary<string, object?>
+        var payload = new Dictionary<string, object?>
         {
             ["draftId"] = draftId,
             ["savedRevision"] = meta.SavedRevision,
             ["editVersion"] = meta.EditVersion,
             ["status"] = meta.Status.ToString(),
         };
+        if (!tokenChecked) payload["checked"] = "auto";
+        if (requestId != null && requestId.Trim().Length > 0) payload["requestId"] = requestId.Trim();
+        Remember("ltools_staging_save", draftId, requestId, payload);
+        return payload;
     }
 
     public static Dictionary<string, object?> StagingDelete(string draftId)
@@ -601,7 +835,8 @@ internal static partial class AiToolHandlers
 
     public static Dictionary<string, object?> StagingRun(string draftId, string? startPath,
         string? stopBeforePath, string? expectedRevision, JsonElement? inputs,
-        string? source = null, string? requestId = null, bool wait = false, int timeoutMs = 30000)
+        string? source = null, string? requestId = null, bool wait = false, int timeoutMs = 30000,
+        bool traces = false)
     {
         if (!AiSettings.Load().AllowRealRun)
             throw new AiToolException("real_run_disabled",
@@ -643,7 +878,7 @@ internal static partial class AiToolHandlers
                 if (RequestRuns.TryGetValue(requestKey, out string? existing) &&
                     AiRuns.Find(existing) is { } prior)
                     return RunResult(prior, draftId, sourceRevision, expect, startPath, stopBeforePath,
-                        saved ? "saved" : "workingCopy", requestKey, wait, timeoutMs);
+                        saved ? "saved" : "workingCopy", requestKey, wait, timeoutMs, traces);
             }
         }
 
@@ -658,7 +893,7 @@ internal static partial class AiToolHandlers
             var run = StartSubAction(program, snapshot, sourceRevision, resourceRoot,
                 startPath, stopBeforePath, inputs);
             return RunResult(run, draftId, sourceRevision, expect, startPath, stopBeforePath,
-                saved ? "saved" : "workingCopy", requestKey, wait, timeoutMs, kind: "subaction");
+                saved ? "saved" : "workingCopy", requestKey, wait, timeoutMs, traces, kind: "subaction");
         }
 
         var validation = ActionValidator.Validate(program, sourceRevision, resourceRoot, draftCheck: true);
@@ -711,28 +946,32 @@ internal static partial class AiToolHandlers
         // 草稿里的图写在 files/x.png：把草稿目录当资源根，试运行就不用写绝对路径。
         var started = AiRuns.Start(draftId, name, program.Clone(), start, resourceRoot,
             notify: false, source: RunSource.Mcp, initialVariables: ParseInputs(inputs),
-            stopBeforePath: stop);
+            stopBeforePath: stop, outputKeys: program.Variables.Select(variable => variable.Key).ToList());
 
         if (started == null)
             throw new AiToolException("busy", "已有自动化正在运行，等它结束再试（不排队，避免两套键鼠注入打架）");
 
         return RunResult(started, draftId, sourceRevision, expect, startPath, stopBeforePath,
-            saved ? "saved" : "workingCopy", requestKey, wait, timeoutMs);
+            saved ? "saved" : "workingCopy", requestKey, wait, timeoutMs, traces);
     }
 
-    /// <summary>起跑回执；<paramref name="wait"/> 时阻塞到终态或超时，附轨迹摘要。</summary>
+    /// <summary>起跑回执；<paramref name="wait"/> 时阻塞到终态或超时，附结果变量（轨迹按需）。</summary>
     private static Dictionary<string, object?> RunResult(AiRun run, string draftId, string? sourceRevision,
         string? expectedRevision, string? startPath, string? stopBeforePath, string source,
-        string requestKey, bool wait, int timeoutMs, string? kind = null)
+        string requestKey, bool wait, int timeoutMs, bool traces = false, string? kind = null)
     {
         Dictionary<string, object?> payload = RunStarted(run, draftId, sourceRevision, expectedRevision,
             startPath, stopBeforePath, source, requestKey, kind);
-        if (wait) AttachWait(payload, run, timeoutMs);
+        if (wait) AttachWait(payload, run, timeoutMs, traces);
         return payload;
     }
 
-    /// <summary>最多等 <paramref name="timeoutMs"/>（夹到 1–120000）；超时只报状态，不取消运行。</summary>
-    internal static void AttachWait(Dictionary<string, object?> payload, AiRun run, int timeoutMs)
+    /// <summary>
+    /// 最多等 <paramref name="timeoutMs"/>（夹到 1–120000）；超时只报状态，不取消运行。
+    /// 默认只回终态与 outputs；<paramref name="traces"/> 才附前 20 条轨迹（完整轨迹走 run_output 分页）。
+    /// </summary>
+    internal static void AttachWait(Dictionary<string, object?> payload, AiRun run, int timeoutMs,
+        bool traces = false)
     {
         int budget = Math.Clamp(timeoutMs <= 0 ? 30000 : timeoutMs, 1, 120_000);
         long started = Environment.TickCount64;
@@ -740,7 +979,6 @@ internal static partial class AiToolHandlers
             Thread.Sleep(100);
 
         double waited = Environment.TickCount64 - started;
-        var (_, items, _, hasMore) = AiRuns.Read(run.Id, 0, 20);
         payload["wait"] = true;
         payload["finished"] = run.Finished;
         payload["timedOut"] = !run.Finished;
@@ -748,6 +986,10 @@ internal static partial class AiToolHandlers
         payload["error"] = run.Error;
         payload["elapsedMs"] = Math.Round(run.Finished ? run.ElapsedMs : waited);
         payload["traceTotal"] = AiRuns.TraceCount(run.Id);
+        payload["outputs"] = AiRuns.OutputsOf(run);
+        if (!traces) return;
+
+        var (_, items, _, hasMore) = AiRuns.Read(run.Id, 0, 20);
         payload["traces"] = items.Select(item => (object?)new Dictionary<string, object?>
         {
             ["seq"] = item.Seq,
@@ -758,7 +1000,6 @@ internal static partial class AiToolHandlers
             ["error"] = item.Trace.Error,
         }).ToList();
         payload["hasMoreTraces"] = hasMore;
-        payload["outputs"] = AiRuns.OutputsOf(run);
     }
 
     /// <summary>草稿的来源正式动作 / 子动作（只读）；没有来源时 Program=null。</summary>
@@ -805,7 +1046,7 @@ internal static partial class AiToolHandlers
         }
     }
 
-    private static Dictionary<string, object?> RunStarted(AiRun run, string draftId, string? sourceRevision,
+    internal static Dictionary<string, object?> RunStarted(AiRun run, string draftId, string? sourceRevision,
         string? expectedRevision, string? startPath, string? stopBeforePath, string source,
         string requestKey, string? kind = null)
     {
@@ -893,21 +1134,19 @@ internal static partial class AiToolHandlers
         if (run == null) throw new AiToolException("not_found", $"试运行记录不存在：{runId}");
 
         string mode = (view ?? "traces").Trim().ToLowerInvariant();
+        if (mode is not ("traces" or "overview" or "events"))
+            throw new AiToolException("invalid_inputs", "view 只能是 traces / overview / events（结果变量在 staging_run 的 outputs）");
+
         var payload = new Dictionary<string, object?>
         {
             ["runId"] = run.Id,
-            ["draftId"] = run.DraftId,
-            ["name"] = run.Name,
             ["state"] = run.State,
             ["finished"] = run.Finished,
-            ["steps"] = run.Steps,
-            ["elapsedMs"] = Math.Round(run.ElapsedMs),
             ["error"] = run.Error,
-            ["outputs"] = AiRuns.OutputsOf(run),
             ["view"] = mode,
         };
 
-        if (mode is "overview" or "events" or "value")
+        if (mode is "overview" or "events")
         {
             var all = new List<(int Seq, StepTrace Trace)>();
             int at = 0;
@@ -924,34 +1163,19 @@ internal static partial class AiToolHandlers
                 payload["traceCount"] = all.Count;
                 payload["truncated"] = run.TracesTruncated;
                 payload["startedAt"] = run.StartedAt.ToString("o");
-                payload["finished"] = run.Finished;
             }
-            else if (mode == "events")
+            else
             {
                 payload["events"] = all
                     .Select(item => (object?)new Dictionary<string, object?>
                     {
                         ["seq"] = item.Seq,
                         ["path"] = item.Trace.Path,
-                        ["label"] = item.Trace.Label,
                         ["status"] = item.Trace.Status.ToString(),
                         ["elapsedMs"] = item.Trace.ElapsedMs,
                         ["error"] = item.Trace.Error,
                     }).ToList();
                 payload["truncated"] = run.TracesTruncated;
-            }
-            else
-            {
-                payload["values"] = all
-                    .Where(item => item.Trace.Outputs.Count > 0)
-                    .Select(item => (object?)new Dictionary<string, object?>
-                    {
-                        ["seq"] = item.Seq,
-                        ["path"] = item.Trace.Path,
-                        ["unit"] = item.Trace.UnitKey,
-                        ["label"] = item.Trace.Label,
-                        ["outputs"] = item.Trace.Outputs,
-                    }).ToList();
             }
 
             return payload;

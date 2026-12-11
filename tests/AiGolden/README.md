@@ -1,48 +1,60 @@
-# AI golden task（v1）
+# AI golden task（v2：计量 + 冷启动）
 
-真实 MCP 客户端逐条执行，验证「用最少往返写出可通过校验的草稿」。不是自动评分：
-每条记录**首次 check 是否 runnable**、工具调用数、人工改动与失败归因；属于本次范围的缺口修复后重跑。
+真实 MCP 客户端逐条执行，验证「用最少往返写出可通过校验的草稿」，同时记录 token 相关数字：
+每次调用的请求 / 回执字符、每任务总字符、上下文输入估算、模型步数与按工具拆解。
+不是自动评分：首次 check 是否 runnable、工具调用数与失败归因仍逐条列出。
 
 ## 跑法
 
-1. 构建并启动 LTools（设置 → 连接 → AI 助手：启用本机 MCP 服务；golden task 只建 / 查 / 删草稿，不需要真跑）。
+1. 构建并启动 LTools（设置 → 连接 → AI 助手：启用本机 MCP 服务；真跑冒烟需要「允许 AI 真跑」）。
 2. 运行：
 
 ```powershell
 cd tests\AiGolden
-dotnet run
+dotnet run -- --label "P0 基线"     # 优化前
+dotnet run -- --label "P1P2 后"     # 优化后；同名 label 覆盖
 ```
 
-3. 结果写在 `golden-results.md`（同时输出到 bin）。12 条都首次通过时退出码 0。
+3. 结果写进 `golden-results.md`（验收数字 + 每轮明细 + 前后对比）与 `golden-results.json`
+   （多轮按 label 保留，markdown 从它重算）。
+4. 工具能力按 `tools/list` 探测：老服务走 create → write → check，新服务走
+   `create(program, check=true) → save(checkToken)`，同一份 harness 可测前后两版。
+   另有 `--dump-schema` 只打印常驻工具 JSON Schema（排查 tools/list 体积）。
 
-## 12 条任务
+## 14 条任务
 
-| # | 提示（用户原话） | 期望单元 | 允许替代 | 说明 |
-|---|------------------|----------|----------|------|
-| 1 | 等记事本窗口出现，然后提示我 | `window.wait` + `ui.toast` | `flow.if` 判 `done` | 超时不报错，看 `done` |
-| 2 | 把剪贴板文本去掉首尾空格再写回去 | `text.clipboard` + `text.process` | `script.python` | 读 / 处理 / 写三步 |
-| 3 | 截前台窗口，识别里面的文字并提示 | `screen.capture` + `screen.ocr` + `ui.toast` | `screen.findText` | 截图与识字是两步 |
-| 4 | 打开 example.com，读页面标题 | `browser.open` + `browser.getText` | `browser.getHtml` | 探索用 newTab |
-| 5 | 抓 example.com/list 表格前 5 条并显示 | `browser.open` + `browser.wait` + `browser.extractList` + `ui.textWindow` | `browser.getCount` + 循环 | `fields` 是 JSON 文本 |
-| 6 | 解析一段 JSON，把 user.name 提示出来 | `data.json` + `ui.toast` | `script.csharp` | 路径写 `user.name` |
-| 7 | 剪贴板里的百分比数字求和，把合计写回剪贴板 | `text.clipboard` + `text.regex` + `data.list` | `script.python` | 求和用 `data.list(sum)` |
-| 8 | 选中一个文件后运行命令，把输出提示出来 | `file.selection` + `flow.if` + `app.runCommand` + `ui.toast` | `script.python` | `capture:true` 才有输出 |
-| 9 | 激活记事本，按名字点「确定」 | `window.operate` + `ui.uia` | `screen.findText` + `input.mouse` | 控件优先于坐标 |
-| 10 | 弹一个信息卡，显示变量 title | `ui.xaml` | `ui.textWindow` | 根必须是 `Window` |
-| 11 | 列表去重、排序后显示 | `data.list` + `ui.textWindow` | `flow.forEach` + `flow.set` | 两次 `data.list` |
-| 12 | 复制一个正式动作，只改说明，确认差异 | `actions_list` + `actions_get(summary)` + `staging_create(copyFromActionId)` + `staging_patch` + `staging_diff` | 手工改 `program.json` | 正式库只读；采纳仍由用户在面板点 |
+| # | 提示（用户原话） | 期望单元 | 说明 |
+|---|------------------|----------|------|
+| 1 | 等记事本窗口出现，然后提示我 | `window.wait` + `ui.toast` | 超时不报错，看 `done` |
+| 2 | 把剪贴板文本去掉首尾空格再写回去 | `text.clipboard` + `text.process` | 快乐路径基准（3 次调用） |
+| 3 | 截前台窗口，识别里面的文字并提示 | `screen.capture` + `screen.ocr` + `ui.toast` | 截图与识字是两步 |
+| 4 | 打开 example.com，读页面标题 | `browser.open` + `browser.getText` | 探索用 newTab |
+| 5 | 抓 example.com/list 表格前 5 条并显示 | `browser.open` + `browser.wait` + `browser.extractList` + `ui.textWindow` | `fields` 是 JSON 文本 |
+| 6 | 解析一段 JSON，把 user.name 提示出来 | `data.json` + `ui.toast` | 路径写 `user.name` |
+| 7 | 剪贴板里的百分比数字求和，把合计写回剪贴板 | `text.clipboard` + `text.regex` + `data.list` | 求和用 `data.list(sum)` |
+| 8 | 选中一个文件后运行命令，把输出提示出来 | `file.selection` + `flow.if` + `app.runCommand` + `ui.toast` | `capture:true` 才有输出 |
+| 9 | 激活记事本，按名字点「确定」 | `window.operate` + `ui.uia` | 控件优先于坐标 |
+| 10 | 弹一个信息卡，显示变量 title | `ui.xaml` | 根必须是 `Window` |
+| 11 | 列表去重、排序后显示 | `data.list` + `ui.textWindow` | 两次 `data.list` |
+| 12 | 复制一个正式动作，只改说明，确认差异 | `actions_list` + `staging_create(copyFromActionId)` + `staging_patch` + `check(sourceDiff)` | 正式库只读 |
+| 13 | 脚本动作写选区记录 | `script.action` | create(shape=script, source, check) |
+| 14 | 生成二维码并提示（guide 未命中） | `image.qrcodeGen` + `ui.toast` | guide → units_list/units_get 冷启动发现 |
 
 ## 记录口径
 
-- **工具调用数**：guide(normal，直接带路线卡) / create / write / check / delete；
-  第 12 条多一次 actions_list，`check` 的 `sourceDiff` 就是源差异（不再多调 staging_diff）。
-  目标：前 11 条 ≤5 次，第 12 条 ≤6 次。
+- **工具调用数**：guide(brief) / create(带 program + check) / save = 3（真跑时 4）；
+  第 12 条多 actions_list，第 14 条多 units_list / units_get。
+- **请求 / 回执字符**：`JsonSerializer.Serialize(arguments)` 与 MCP 回执正文的字符数（UTF-16）。
+- **输入估算**：`工具列表字符 × 调用次数 + 每次调用前累计的请求 + 回执`，近似模型实际看到的上下文总量。
+- **按工具拆解**：本轮全部调用（含探针 / 真实动作库往返 / 清理）的聚合。
 - **首次 check**：`checkScripts=false` 下的 `ok && runnable`；warning 不算失败，但要读。
-- **人工改动**：本次 12 条均为 0（草稿由 agent 一次写成）。
-- **失败归因**：范围外（缺浏览器扩展 / 缺 Python / 目标程序不在）先记录，不改成「目测通过」。
-- **真跑 / 轨迹视图**：12 条之后额外建一个 `flow.set + data.calc` 的无副作用草稿，`staging_run(wait:true)` 一次，
-  确认 `state=ok`、`traceTotal=2`；`AllowRealRun=false` 时跳过（护栏由 `tests/AiSmoke` 覆盖）。
+- **真跑 / 轨迹视图**：额外建一个 `flow.set + data.calc` 的无副作用草稿，`staging_run(wait:true)` 一次，
+  确认 `state=ok`、`traceTotal≥2`、`outputs.y=3`；`AllowRealRun=false` 时跳过（护栏由 `tests/AiSmoke` 覆盖）。
+- **探针**：guide(brief/normal)、units_list、干净 / 错误 check、StepText 2 步往返。
+- **真实动作库文本往返**：最多 5 份正式动作 `open(format=text)` → `write(stepsText)` → `open(format=text)`，
+  两次文本必须一字不差。
 
 ## 当前结果
 
-见 [golden-results.md](golden-results.md)：12 / 12 首次通过，真跑视图 `state=ok`，0 未解释失败。
+见 [golden-results.md](golden-results.md)：14 / 14 首次通过，tools/list ≤2,200 token，
+干净 check ≤700 字符、错误 check ≤1,500、2 步 StepText ≤800，真跑 `state=ok`。

@@ -175,7 +175,8 @@ internal static class McpServer
                 };
                 options.ServerInstructions =
                     "先调 ltools_guide(task) 拿路线，再按路线读技能 / 文档 / 单元卡片；不要整份读知识。" +
-                    "写动作走五步循环：units_list → staging_create/open → staging_patch → staging_check → staging_run → staging_save。" +
+                    "写动作：guide → create(program|stepsText, check=true) →（按需 run）→ save。" +
+                    "stepsText 一行一步；变量用 variables 或整份动作文本。" +
                     "你只能写暂存区草稿（ltools_staging_*），正式动作与子动作对你只读；采纳只能由用户在面板左栏的暂存区点。" +
                     "check 只证明结构与语法；真跑要用户打开「允许 AI 真跑」。错误回执带 code / hint / docs / stateUnknown，先读 hint。";
             })
@@ -258,15 +259,14 @@ internal static class McpServer
     }
 
     /// <summary>
-    /// 常驻工具：`tools/list` 只列这 12 个（约 5,000 token 以内）。其余工具仍在全量表里，
-    /// 由 <see cref="CallAny"/> 按名字调用；`guide` 回执带工具目录，agent 按目录发现它们。
+    /// 常驻工具：`tools/list` 只列这 10 个。其余工具仍在全量表里，由 <see cref="CallAny"/> 按名字调用；
+    /// `guide` 回执带工具目录，agent 按目录发现它们（staging_list / staging_delete 从常驻退到按名调用）。
     /// </summary>
     private static readonly string[] ResidentToolNames =
     {
         "ltools_guide",
         "ltools_staging_create", "ltools_staging_write", "ltools_staging_patch",
         "ltools_staging_check", "ltools_staging_run", "ltools_staging_save",
-        "ltools_staging_list", "ltools_staging_delete",
         "ltools_units_list", "ltools_units_get", "ltools_docs_get",
     };
 

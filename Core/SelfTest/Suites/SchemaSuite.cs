@@ -111,7 +111,7 @@ internal static class SchemaSuite
                 }
                 """);
 
-            var payload = AiToolHandlers.StagingCheck(meta.Id, checkScripts: false);
+            var payload = AiToolHandlers.StagingCheck(meta.Id, checkScripts: false, sections: "schema,issues");
             Check.Equal(false, (bool)payload["ok"]!, "有 error 时 ok=false");
 
             var schema = (Dictionary<string, object?>)payload["schema"]!;
@@ -121,7 +121,7 @@ internal static class SchemaSuite
             Check.True(schemaIssues.Any(row => (string?)((Dictionary<string, object?>)row!)["pointer"] == "/steps/1/in/nope"),
                 "staging_check 的 schema 段带参数指针");
 
-            var merged = (List<Dictionary<string, object?>>)payload["issues"]!;
+            var merged = ((List<object?>)payload["issues"]!).OfType<Dictionary<string, object?>>().ToList();
             Check.True(merged.Any(row => (string?)row["path"] == "/steps/0"),
                 "合并后的 issues 里有未知单元（同一处不重复报两遍）");
             Check.True(merged.Any(row => (string?)row["path"] == "/steps/1/in/nope"),
@@ -130,7 +130,7 @@ internal static class SchemaSuite
             // 反序列化都会失败的形状：schema 仍然先给出指针。
             File.WriteAllText(DraftStore.ProgramPath(meta.Id),
                 """{ "name": "坏形状", "steps": { "0": { "unit": "flow.set" } } }""");
-            var broken = AiToolHandlers.StagingCheck(meta.Id, checkScripts: false);
+            var broken = AiToolHandlers.StagingCheck(meta.Id, checkScripts: false, sections: "schema,issues");
             Check.True(broken["parseError"] != null, "坏形状仍带 parseError");
             var brokenSchema = (Dictionary<string, object?>)broken["schema"]!;
             var brokenIssues = (List<object?>)brokenSchema["issues"]!;

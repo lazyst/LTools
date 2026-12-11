@@ -231,6 +231,33 @@ flow.parallel wait=all timeoutMs=0
 - 读要宽容（公共缩进、空行、注释、顺序），但缩进与 `else` 用栈严格归属；未知单元照读照写。
 - 改语法只改 `StepText`，并跑冒烟里的往返断言（含真实动作库逐份往返）。
 
+### 7.1 整份动作文本（MCP）
+
+`Core/Actions/ProgramText.cs` 在 `StepText` 外面补一层「整份动作」：动作头 + 变量 + steps + 动作内子动作。
+MCP 的 `staging_write(stepsText=…)` / `staging_open(format="text")` 用它；落盘仍是 `program.json`。
+
+```text
+[action] name="剪贴板去空格" icon="" resident=false
+[variables]
+var raw: text = ""
+var clean: text = "" @label="干净文本"
+[steps]
+text.clipboard operation="read" -> text=raw
+text.process operation="trim" text=${raw} -> text=clean
+[sub print] name="打印"
+[variables]
+var 张数: number = 1 @direction=input
+[steps]
+ui.toast text="打印 ${张数} 份"
+```
+
+- 节头只有 `[action]` / `[variables]` / `[steps]` / `[sub 名字]`；变量一行一个
+  `var 键: 类型 = 默认值 @label=… @description=… @options=… @direction=input @multiLine`。
+- 动作头只写非默认字段（`id / icon / description / resident / restart / restartBackoffMs`），
+  所以同一份动作每次写出的文本完全一样；写出 → 解析 → 再写出必须一字不差。
+- 只写 steps（没有节头）时按 `StepText` 解析；变量另外走 `variables` JSON 数组。
+- `ProgramText` 不碰执行器；它只做 `ActionProgram` 与文本之间的交换。
+
 ## 8. 动作参数
 
 - 面板 / 快捷键 / 悬浮 / 编辑器试运行在运行前弹 `ParamInputDialog`，只问变量表里**方向 = 输入**的变量。

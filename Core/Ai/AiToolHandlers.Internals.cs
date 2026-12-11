@@ -96,4 +96,80 @@ internal static partial class AiToolHandlers
 
     /// <summary>自测用：按真实回执格式序列化（不写审计，也不进 MCP）。</summary>
     internal static string RenderReceipt(object value) => Serialize(value);
+
+    // ============ 幂等 / 小工具 ============
+
+    /// <summary>requestId → 上一次成功回执（进程内；重启后失效，与 staging_run 的 requestId 边界一致）。</summary>
+    private static readonly Dictionary<string, string> IdempotentResults = new(StringComparer.Ordinal);
+    private static readonly object IdempotentGate = new();
+    private const int IdempotentCapacity = 500;
+
+    /// <summary>同名 requestId 的成功回执直接复用，避免断线重试时重复建草稿 / 重复写。</summary>
+    private static Dictionary<string, object?>? Recall(string tool, string? draftId, string? requestId)
+    {
+        string key = IdempotentKey(tool, draftId, requestId);
+        if (key.Length == 0) return null;
+        lock (IdempotentGate)
+        {
+            if (!IdempotentResults.TryGetValue(key, out string? json)) return null;
+            Dictionary<string, JsonElement>? stored =
+                JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json, JsonOpt);
+            return stored?.ToDictionary(pair => pair.Key, pair => Plain(pair.Value),
+                StringComparer.Ordinal);
+        }
+    }
+
+    /// <summary>JSON 元素 → 普通 CLR 值（回放回执给进程内调用方也保持 string / number / list 形状）。</summary>
+    private static object? Plain(JsonElement element) => element.ValueKind switch
+    {
+        JsonValueKind.String => element.GetString(),
+        JsonValueKind.Number => element.TryGetInt64(out long number) ? number : element.GetDouble(),
+        JsonValueKind.True => true,
+        JsonValueKind.False => false,
+        JsonValueKind.Null => null,
+        JsonValueKind.Array => element.EnumerateArray().Select(Plain).ToList(),
+        JsonValueKind.Object => element.EnumerateObject()
+            .ToDictionary(pair => pair.Name, pair => Plain(pair.Value), StringComparer.Ordinal),
+        _ => element.ToString(),
+    };
+
+    private static void Remember(string tool, string? draftId, string? requestId,
+        Dictionary<string, object?> payload)
+    {
+        string key = IdempotentKey(tool, draftId, requestId);
+        if (key.Length == 0) return;
+        lock (IdempotentGate)
+        {
+            if (IdempotentResults.Count >= IdempotentCapacity) IdempotentResults.Clear();
+            IdempotentResults[key] = Serialize(payload);
+        }
+    }
+
+    private static string IdempotentKey(string tool, string? draftId, string? requestId)
+    {
+        string id = (requestId ?? "").Trim();
+        if (id.Length == 0) return "";
+        return string.IsNullOrWhiteSpace(draftId) ? tool + "|" + id : tool + "|" + draftId + "|" + id;
+    }
+
+    /// <summary>步骤文本写进草稿时用的变量声明：JSON 数组 / <c>{"variables":[…]}</c>。</summary>
+    private static List<VariableDef> ParseVariables(JsonElement element)
+    {
+        JsonElement array = element;
+        if (element.ValueKind == JsonValueKind.Object &&
+            element.TryGetProperty("variables", out JsonElement nested))
+            array = nested;
+        if (array.ValueKind != JsonValueKind.Array)
+            throw new AiToolException("invalid_inputs", "variables 必须是变量声明数组（或 {\"variables\":[…]}）");
+
+        try
+        {
+            return JsonSerializer.Deserialize<List<VariableDef>>(array.GetRawText(), DraftStore.Json)
+                   ?? new List<VariableDef>();
+        }
+        catch (JsonException ex)
+        {
+            throw new AiToolException("invalid_inputs", "variables 解析失败：" + ex.Message);
+        }
+    }
 }

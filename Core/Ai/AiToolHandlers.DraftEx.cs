@@ -16,8 +16,11 @@ internal static partial class AiToolHandlers
 {
     // ============ 增量写 ============
 
-    public static Dictionary<string, object?> StagingPatch(string draftId, JsonElement patch, string? expectedRevision)
+    public static Dictionary<string, object?> StagingPatch(string draftId, JsonElement patch, string? expectedRevision,
+        bool diff = false, string? requestId = null)
     {
+        if (Recall("ltools_staging_patch", draftId, requestId) is { } replay) return replay;
+
         var snapshot = DraftStore.Read(draftId);
         if (snapshot.Program == null)
             throw new AiToolException("invalid_program", snapshot.Error ?? "草稿内容不完整，无法 patch");
@@ -85,15 +88,14 @@ internal static partial class AiToolHandlers
 
         string revision = DraftStore.WriteProgram(draftId, parsed, expectedRevision);
         var validation = ActionValidator.Validate(parsed, revision, DraftStore.FilesDir(draftId), draftCheck: true);
-        return new Dictionary<string, object?>
+        var payload = new Dictionary<string, object?>
         {
             ["draftId"] = draftId,
             ["revision"] = revision,
             ["changed"] = changed,
-            ["diff"] = ProgramDiff.Describe(snapshot.Program, parsed),
             ["blocking"] = validation.Errors,
             ["warning"] = validation.Warnings,
-            ["issues"] = validation.Issues.Take(20).Select(issue => (object?)new Dictionary<string, object?>
+            ["issues"] = validation.Issues.Take(5).Select(issue => (object?)new Dictionary<string, object?>
             {
                 ["path"] = issue.Path,
                 ["label"] = issue.Label,
@@ -101,6 +103,10 @@ internal static partial class AiToolHandlers
                 ["severity"] = issue.Severity.ToString(),
             }).ToList(),
         };
+        if (diff) payload["diff"] = ProgramDiff.Describe(snapshot.Program, parsed);
+        if (requestId != null && requestId.Trim().Length > 0) payload["requestId"] = requestId.Trim();
+        Remember("ltools_staging_patch", draftId, requestId, payload);
+        return payload;
     }
 
     private static string? GetString(JsonElement element, string name) =>

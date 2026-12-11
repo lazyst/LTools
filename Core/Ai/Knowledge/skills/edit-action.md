@@ -8,8 +8,9 @@
 2. 需要细节再 `ltools_actions_get(id)` 拿完整 program 与 files 清单。
 3. `ltools_staging_create(title, copyFromActionId: id)`：program 与 `files/` 一起复制成独立副本。
 4. `ltools_staging_open(draftId)` 拿 `revision`；用 `staging_patch` 做最小改动（改一个参数就只改那个路径）。
-5. `staging_check` → `staging_diff(against="source")` 确认只改了想改的。
-6. 需要真跑就 `staging_run`；最后 `staging_save`，让用户在暂存区采纳 / 覆盖。
+   要整份重写步骤时用 `staging_open(format="text")` 读一行一步文本，改完 `staging_write(stepsText=…)` 写回。
+5. `staging_check` → `staging_check(sections="sourceDiff")` 确认只改了想改的。
+6. 需要真跑就 `staging_run`；最后 `staging_save(checkToken=…)`，让用户在暂存区采纳 / 覆盖。
 
 ## 最小改动
 

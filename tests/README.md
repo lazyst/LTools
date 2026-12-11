@@ -332,14 +332,20 @@ cd tests\AiSmoke
 dotnet run                                # 33 条；建 / 查 / 删一个临时草稿
 
 cd tests\AiGolden
-dotnet run                                # 12 条 golden task；先启动 LTools（服务已启用）
+dotnet run -- --label "P1P2 后"           # 14 条 golden task；先启动 LTools（服务已启用）
 ```
 
 - `AiSmoke` 直接调 MCP 工具实现：guide → units → create → patch → check → save → history / diff /
   export / preview → restore → run 护栏，含 revision 冲突与错误包形状；结束时删除草稿。
-- `AiGolden` 用官方 `ModelContextProtocol` 客户端连本机 HTTP MCP，逐条执行 12 条 golden task，
-  记录工具调用数 / 首次 check / 失败归因，结果写 `tests/AiGolden/golden-results.md`；
-  只建 / 查 / 删草稿，不真跑（`run` 由 `AiSmoke` 验护栏）。
+- `AiGolden` 用官方 `ModelContextProtocol` 客户端连本机 HTTP MCP，逐条执行 14 条 golden task
+  （含第 14 条「未知单元冷启动」：guide 未命中，靠 `units_list` / `units_get` 发现 `image.qrcodeGen`），
+  记录工具调用数 / 首次 check / 失败归因。`--label` 给本轮命名、同名覆盖，`--dump-schema` 只打印
+  常驻工具的 JSON Schema（排查 `tools/list` 体积）。
+  结果同时写 `tests/AiGolden/golden-results.md`（验收数字 + 每轮明细 + 前后对比）与
+  `golden-results.json`（多轮按 label 保留，markdown 从它重算）。
+  每轮还会建一个 `flow.set + data.calc` 的无副作用草稿真跑一次（`staging_run(wait:true)`，需
+  「允许 AI 真跑」；断言 `state=ok`、`traceTotal≥2`、`outputs.y=3`），`AllowRealRun=false` 时跳过，
+  真跑护栏仍由 `AiSmoke` 覆盖。
 
 ### `PanelHostSmoke`（普通权限宿主的只读初始化）
 

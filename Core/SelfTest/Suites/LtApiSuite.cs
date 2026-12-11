@@ -23,7 +23,7 @@ internal static class LtApiSuite
         cases.Add(new("lt", "未知成员 / 参数在编译前报 error", UsageErrors));
         cases.Add(new("lt", "纯函数与单元调用走同一条管线", Runtime));
         cases.Add(new("lt", "MCP：脚本形态 create / write / check", StagingScriptShape));
-        cases.Add(new("lt", "MCP：常驻工具面 12 个", ToolSurface));
+        cases.Add(new("lt", "MCP：常驻工具面 10 个", ToolSurface));
         cases.Add(new("lt", "脚本动作：模板可跑 / 源码读写 / 形态派生", ScriptDocument));
         cases.Add(new("lt", "MCP：guide 形态三分与隐藏工具目录", GuideShape));
     }
@@ -335,7 +335,7 @@ internal static class LtApiSuite
 
             Dictionary<string, object?> checkedPayload = AiToolHandlers.StagingCheck(draftId, true);
             Check.Equal("script", (string?)checkedPayload["shape"], "staging_check 应回 shape");
-            Check.True(checkedPayload["errors"] is List<Dictionary<string, object?>> { Count: 0 },
+            Check.True(((List<object?>)checkedPayload["errors"]!).OfType<Dictionary<string, object?>>().Count() == 0,
                 "模板 + 合法 lt 调用不应有 error");
 
             Dictionary<string, object?> broken = AiToolHandlers.StagingWrite(draftId, null, null,
@@ -343,7 +343,7 @@ internal static class LtApiSuite
             Check.True(broken != null, "写入错误的 lt 成员");
             Dictionary<string, object?> badCheck = AiToolHandlers.StagingCheck(draftId, true);
             Check.True(badCheck["ok"] is false, "lt 成员写错时 check 应为 false");
-            var errors = (List<Dictionary<string, object?>>)badCheck["errors"]!;
+            var errors = ((List<object?>)badCheck["errors"]!).OfType<Dictionary<string, object?>>().ToList();
             Check.True(errors.Any(error => error["blocking"] is true && (int)error["line"]! >= 1),
                 "errors[] 应带行列与 blocking");
         }
@@ -409,13 +409,17 @@ internal static class LtApiSuite
 
     private static void ToolSurface()
     {        IReadOnlyList<string> resident = McpServer.ResidentTools;
-        Check.Equal(12, resident.Count, "常驻工具应正好 12 个");
+        Check.Equal(10, resident.Count, "常驻工具应正好 10 个");
         Check.True(resident.Contains("ltools_guide"), "guide 必须常驻");
         Check.True(resident.Contains("ltools_docs_get"), "docs_get 必须常驻");
         Check.True(!resident.Contains("ltools_actions_list"), "actions_list 应按需发现，不常驻");
+        Check.True(!resident.Contains("ltools_staging_list"), "staging_list 退常驻，按名调用");
+        Check.True(!resident.Contains("ltools_staging_delete"), "staging_delete 退常驻，按名调用");
 
         Dictionary<string, object?> groups = AiToolHandlers.ToolGroups();
         Check.True(groups.Count >= 5, "工具目录应覆盖全部组");
+        Check.True(groups.Values.OfType<string[]>().Any(names => names.Contains("ltools_staging_list")),
+            "退常驻的 staging_list 仍要在工具目录里");
         foreach (string name in resident)
             Check.True(groups.Values.OfType<string[]>().Any(names => names.Contains(name)),
                 $"常驻工具「{name}」不在工具目录里");

@@ -22,16 +22,18 @@
 
 ## 五步循环
 
-`guide` → `create` → `write/patch` → `check` →（按需 `run`）→ `save`
+`guide` → `create(program|stepsText, check=true)` →（按需 `patch` / `run`）→ `save(checkToken)`
 
+- 步骤优先写成「一行一步」文本：`create(stepsText, check=true)` 一次拿草稿 + revision + compact check；
+  整份动作文本（变量 + steps + 子动作）用 `open(format="text")` 读回，写完再 open 应一字不差。
 - `create` / `write` / `patch` / `check` 都回 `revision`，直接用；只有并发冲突（`version_conflict`）才重读。
 - `guide(task)` 在 `normal` 下直接带路线要用的精简卡（`routes[].cards`），先照卡写；缺参数再 `units_get`。
-- `staging_patch` 做最小改动；`staging_write` 整份覆盖，返回摘要与警告。
-- `check` 先按注册表生成的 JSON Schema 校验原始 `program.json`（`schema.issues` 用 `/steps/0/in/键` 这类
-  RFC 6901 指针），再跑语义校验；只证明结构与脚本语法，`runnable=true` 才允许跑。`checksUnavailable` 非空 = 有些检查没做。
-  `check` 回执的 `usedSpecs` 是程序实际引用的单元精简卡（含必填项），先写后补时按它核对。
-- `check` 通过即可交付；真跑只在用户要求、或静态无法判定（坐标 / 选择器 / 文案 / 视觉）时。
-  真跑用 `staging_run(wait:true)` 一次拿终态与轨迹摘要，只跑必要片段并用 `stopBeforePath` 避开不可逆步骤。
+- `staging_patch` 做最小改动；`staging_write` 整份覆盖，返回摘要与警告；两者默认不回 diff（要就 `diff=true`）。
+- `check` 默认 compact：`ok` / `blocking` / `warning` / `errors≤5` / `issues≤5` / `checkToken`。
+  要 `usedSpecs` / `schema` / `sourceDiff` 时传 `sections`；只证明结构与脚本语法，`runnable=true` 才允许跑。
+- `check` 通过即可交付；`save` 用 `checkToken` 冻结这一版（不给 token 会自动 check，有 error 拒绝保存）。
+- 真跑只在用户要求、或静态无法判定（坐标 / 选择器 / 文案 / 视觉）时。
+  `staging_run(wait:true)` 一次拿终态与 `outputs`；`traces=true` 才有前 20 条轨迹，完整轨迹用 `run_output` 分页。
 - 不可逆步骤（提交 / 删除 / 发送 / 付款）放最后，用 `stopBeforePath` 先跑前半段。
 
 ## 失败怎么走
@@ -51,8 +53,8 @@
 
 ## 读取纪律
 
-- `tools/list` 只挂 12 个常驻工具；其余（`probe` / `screenshot` / `uia_tree` / `actions_get` / `staging_open` /
-  `health` / `browser_*` …）**按名字调用**，清单与说明见 `guide` 回执的 `toolGroups`。
+- `tools/list` 只挂 10 个常驻工具；其余（`probe` / `screenshot` / `uia_tree` / `actions_get` / `staging_open` /
+  `staging_list` / `staging_delete` / `health` / `browser_*` …）**按名字调用**，清单见 `guide` 回执的 `toolGroups`。
 - 本文件 + `index` 通常够开工；领域细节按 `guide` / 技能里的引用**按需读**。
 - `guide.route.cards` 与 `units_get` 的默认精简卡负责「怎么写」；`sections=full` 才要完整旧字段。
 - 找零散事实用 `knowledge_grep(query)`；单张单元小卡用 `docs_get("units/<key>")`。

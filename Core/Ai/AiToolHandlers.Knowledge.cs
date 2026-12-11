@@ -98,7 +98,7 @@ internal static partial class AiToolHandlers
         {
             ["version"] = KnowledgePack.VersionText,
             ["task"] = text.Length == 0 ? null : text,
-            ["loop"] = "guide.route.cards → create → write/patch → check →（按需 run）→ save",
+            ["loop"] = "guide.route.cards → create(program|stepsText, check=true) →（按需 run）→ save(checkToken)",
             ["routes"] = routes,
             ["skills"] = SkillsFor(level, exact, matched),
             ["next"] = new[] { "ltools_units_get", "ltools_staging_create", "ltools_staging_write" },
@@ -122,7 +122,7 @@ internal static partial class AiToolHandlers
 
         if (level != "brief")
         {
-            // 隐藏工具目录（常驻的 12 个已在 tools/list 里）：按组给名字，agent 据此直接调用。
+            // 隐藏工具目录（常驻的 10 个已在 tools/list 里）：按组给名字，agent 据此直接调用。
             payload["toolGroups"] = ToolGroups()
                 .ToDictionary(pair => pair.Key, pair => ((string[])pair.Value!)
                     .Where(name => !McpServer.ResidentTools.Contains(name)).ToArray());
@@ -145,10 +145,11 @@ internal static partial class AiToolHandlers
             payload["rules"] = new[]
             {
                 "正式动作 / 子动作只读；只能写 staging；采纳由用户在面板点。",
+                "一行一步写步骤：create(stepsText, check=true) 或 write(stepsText)；整份动作文本用 open(format=text)。",
                 "create / write / patch / check 都回 revision；只有并发冲突才重读。",
-                "check 通过即可交付；真跑只在用户要求或静态无法判定（坐标 / 选择器 / 文案 / 视觉）时，用 staging_run(wait:true) 只跑必要片段。",
-                "键以 route.cards / units_get 为准；一个意图查一次。",
-                "整段逻辑写 script.action；零散步骤用普通动作 + script.csharp；常驻只在用户明确要求。",
+                "check 通过即可交付；save 用 check 回的 checkToken（不给就自动 check）。",
+                "真跑只在用户要求或静态无法判定（坐标 / 选择器 / 文案 / 视觉）时，用 staging_run(wait:true)；outputs 在回执里。",
+                "键以 route.cards / units_get 为准；一个意图查一次。常驻只在用户明确要求。",
                 "stateUnknown 先 staging_open；needs_human 留给用户；busy 不排队。",
             };
         }

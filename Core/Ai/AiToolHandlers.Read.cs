@@ -52,8 +52,8 @@ internal static partial class AiToolHandlers
     }
 
     /// <summary>
-    /// 工具目录：`tools/list` 只挂 12 个常驻工具，其余按组列出名字。
-    /// `guide` 与 `health` 共用这一份，agent 据此发现隐藏工具（不需要第 13 个 tool_search）。
+    /// 工具目录：`tools/list` 只挂 10 个常驻工具，其余按组列出名字。
+    /// `guide` 与 `health` 共用这一份，agent 据此发现隐藏工具（不必再加一个 tool_search 工具）。
     /// </summary>
     internal static Dictionary<string, object?> ToolGroups() => new()
     {

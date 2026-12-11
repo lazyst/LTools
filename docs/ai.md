@@ -29,10 +29,10 @@
 39 个（`Core/Ai/AiTools.cs`），按用途分组；回执是**紧凑 JSON**（`WriteIndented=false`，同一份内容比缩进少 30–40% 字符），
 统一带 `ok`，失败带 `{code, message, hint, docs, retryable, stateUnknown}`。
 
-**工具面分两层**：`tools/list` 只列 12 个常驻工具（`guide` / `staging_create` / `staging_write` /
-`staging_patch` / `staging_check` / `staging_run` / `staging_save` / `staging_list` / `staging_delete` /
-`units_list` / `units_get` / `docs_get`，约 2,900 token）；其余工具仍在全量表里，按名字可直接调用，
-`guide` 回执的 `toolGroups` 是隐藏工具目录（不另设 `tool_search`）。
+**工具面分两层**：`tools/list` 只列 10 个常驻工具（`guide` / `staging_create` / `staging_write` /
+`staging_patch` / `staging_check` / `staging_run` / `staging_save` / `units_list` / `units_get` / `docs_get`，
+约 2,200 token 以内）；其余工具仍在全量表里，按名字可直接调用，`guide` 回执的 `toolGroups` 是隐藏工具目录
+（`staging_list` / `staging_delete` 也从这里按名调用，不另设 `tool_search`）。
 
 **知识（先 guide）**：`ltools_guide`、`ltools_skill_list`、`ltools_skill_load`、`ltools_docs_get`、
 `ltools_knowledge_grep`、`ltools_units_list`、`ltools_units_get`。
@@ -65,26 +65,32 @@
   `offset/limit` 按行切片（0 基，`limit=0` 读到末尾），越界 `offset` 回 `precondition` 与可用范围。
 - `ltools_knowledge_grep(query, path?, limit?, regex?)`：对知识根做只读字面量 / 正则检索，回 `{name, line, text}`（默认 20 条、上限 50）。
 - `ltools_staging_patch`：JSON Pointer 的 `set / add / remove / move`，带 `expectedRevision`；
-  回新 revision、`changed`、`diff` 与即时 `blocking / warning`。只想改一处时比整份 `staging_write` 省很多。
-- 脚本动作：`staging_create(shape="script")` 建一个 `script.action` 草稿，`staging_write(draftId, source)`
-  直接写源码；`staging_check` 回 `shape`、`errors[]`（行 / 列 / blocking）与 `contracts[]`
-  （源码用到的 `lt` 域 → `api/<域>`），写错 `lt.<域>.<成员>` 在检查阶段就报。
-- `staging_write` 也回 `diff`（步骤 / 变量增删改）与 `warnings`（未知键会被忽略）。
-- `staging_check` 先按注册表生成的 **JSON Schema** 校验原始 `program.json`（类型 / 未知单元 / 未知参数 /
-  未知输出），再跑 `ActionValidator`；`schema.issues` 用 RFC 6901 指针（如 `/steps/0/in/nope`）。
-  未知参数 / 未知输出在 schema 段只是 **warning**（参数键大小写不敏感）：是拼错还是被选项收起由语义校验器定性，
-  别让 schema 把能跑的草稿判成 `runnable=false`。
-  回 `runnable` / `checksUnavailable` / `blocking` / `warning`；每条 issue 带 `hint` + `docs`。
-  同一处问题与语义校验不重复报（schema 里命中的按路径去重）。
-  `usedSpecs` 按程序实际引用的单元回精简卡（同键去重，含必填输入与一行签名）+ `specHash`；
-  有复制来源时 `sourceDiff` 直接给源差异（不必再调 `staging_diff`）。
+  回新 revision、`changed` 与即时 `blocking / warning`（默认不回 `diff`，要就 `diff=true`）。只想改一处时比整份 `staging_write` 省很多。
+- `ltools_staging_create(title, description?, copyFromActionId?, kind?, copyFromSubActionId?, shape?, program?, source?, stepsText?, variables?, check?)`：
+  建草稿时可一次给初稿（`program` / `source` / `stepsText` 三选一，`variables` 配 `stepsText`）；
+  `check=true` 直接回 `check`（compact，含 `checkToken`），不再多跑一次 check。
+- 脚本动作：`staging_create(shape="script", source=…)` 建一个 `script.action` 草稿并写源码；
+  `staging_check` 回 `shape`、`errors[]`（行 / 列 / blocking）与 `contracts[]`（源码用到的 `lt` 域 → `api/<域>`），
+  写错 `lt.<域>.<成员>` 在检查阶段就报。也可以先建空脚本草稿，再 `staging_write(source)`。
+- `staging_write` 支持 `program` / `source` / `stepsText`；默认不回 `diff`（要就 `diff=true`），
+  未知键仍以 `warnings` 报。
+- **`stepsText` 一行一步**：`unit 参数=值 -> 输出=变量`，缩进表示子步骤；参数文本写 JSON 字符串，
+  数字 / 布尔裸写，`${变量}` 是变量；属性写 `@note=` / `@disabled` / `@onFail=` / `@delay=` / `@retry=` / `@retryOn=`。
+  整份动作文本用 `staging_open(format="text")` 读回（`[action]` / `[variables]` / `[steps]` / `[sub 名字]`，
+  变量一行一个 `var 键: 类型 = 默认值`），写回再 check、再 open 一字不差。
+- `staging_check` 默认 **compact**：`ok / runnable / blocking / warning / errors≤5 / issues≤5 / checkToken`
+  （`revision` / `shape` / `kind` 一起回）。`sections` 按需追加 `specs`（`usedSpecs` / `specHash`）、
+  `schema`、`sourceDiff`、`issues`（全部）、`contracts`、`inputs`；`sections=full` 回旧的完整形状。
+  第一遍仍按注册表生成的 **JSON Schema** 校验原始 `program.json`（类型 / 未知单元 / 未知参数 / 未知输出），
+  再跑 `ActionValidator`；schema 指针是 RFC 6901（如 `/steps/0/in/nope`），同一处问题不重复报。
   脚本里的字面量 `lt.Actions.RunStep("键")` 也静态扫：未知键 `error`，`flow./sub./script.` 或带 body 的键 `warning`。
 - `staging_history / restore / diff / export`：最近 3 份保存快照、恢复、与 saved / 来源对比、导出审阅 zip。
 - `staging_adoption_preview`：只读预检（缺素材 / 重复 Id / 需要人步骤 / 运行类步骤 / 脚本清单）；**不采纳**。
 - `apps_search`：复用开始菜单 / 商店应用 / 桌面 / 注册表目录，给 `app.launch` 取 `target`。
 - `staging_run`：`source=workingCopy / saved`、`expectedRevision`、`requestId`（幂等）、运行开始快照；
-  `wait=true`（`timeoutMs` 夹到 1–120000）阻塞到终态并回 `state / elapsedMs / error / traceTotal / traces`（前 20 条），
-  一次调用就知道跑没跑通；超时只回当前状态，不取消运行。`run_output` 仍支持 `view=traces / overview / events / value`。
+  `wait=true`（`timeoutMs` 夹到 1–120000）阻塞到终态并回 `state / elapsedMs / error / traceTotal / outputs`，
+  一次调用就知道跑没跑通；`traces=true` 才附前 20 条轨迹（完整轨迹仍用 `run_output` 分页），
+  超时只回当前状态，不取消运行。`run_output` 只做分页 / 事件：`view=traces / overview / events`（结果变量在 `staging_run.outputs`）。
 - `ltools_screenshot` 与 `ltools_ui_preview` 会返回图片内容（文本 + 图片块）；`ltools_screenshot` 的回执带
   `bounds` 与 `thumbnail.scale`，agent 用「图片像素 ÷ scale + left/top」换算屏幕物理像素；
   `source=window` 走 `PrintWindow`（含边框 / 阴影，与 uia_tree 的 DWM 矩形不是同一口径）。
@@ -105,8 +111,8 @@
 `Core/Ai/KnowledgePack.cs` 把仓库 `Core/Ai/Knowledge/` 的嵌入资源组装到 `ai/knowledge/`：
 
 ```text
-index.md          任务路由 + 能力地图（≤5 KB）
-rules.md          硬规则 / 五步循环 / 停止条件（≤4 KB）
+index.md          任务路由 + 能力地图（≤6 KB）
+rules.md          硬规则 / 写作循环 / 停止条件（≤5 KB）
 format.md         草稿 JSON 形状与工作流
 units.md          从 StepRegistry 生成的单元索引
 examples.md       完整示例
@@ -156,11 +162,12 @@ files/         图片 / 脚本 / 文本数据 / 生成 DLL（图片 ≤ 16 MB、
 生成 / 上传的 DLL 在预检里标为可执行资产，采纳 / 导入前确认来源。
   `staging_check` / `staging_run` / 采纳前会重扫一遍：agent 拿绝对目录用自带 fs 直写也绕不过去。
 - `staging_check` 默认同时预检 `script.*`（含 `files/` 里的脚本文件）的语法，不执行代码；
-  `checkScripts=false` 只做结构 / 资产校验。回执带 `runnable` / `checksUnavailable` / `blocking` / `warning`，
-  每条 issue 带 `hint` 与 `docs`；check 只证明结构与语法，不证明运行 / 界面正确。
-- `staging_open(sections=steps,variables,files)` 只回需要的块，省 token。
+  `checkScripts=false` 只做结构 / 资产校验。默认回执是 compact（`runnable` / `blocking` / `warning` / `checkToken`），
+  要 `checksUnavailable` / 完整 issues / `usedSpecs` / `schema` / `sourceDiff` 用 `sections`；check 只证明结构与语法，不证明运行 / 界面正确。
+- `staging_open(sections=steps,variables,files)` 只回需要的块；`format=text` 回整份动作文本（一行一步）。
 - `staging_patch` 用 JSON Pointer 做最小改动（`set / add / remove / move`），带 `expectedRevision`；
-  回 `changed` / `diff` / 即时 `blocking` / `warning`。`staging_write` 整份写也回 `diff` 与未知键 `warnings`。
+  回 `changed` / 即时 `blocking` / `warning`（`diff=true` 才回差异）。`staging_write` 整份写也回未知键 `warnings`；
+  两者都支持 `requestId` 幂等。`staging_save` 认 check 回的 `checkToken`，不给就自动 check，有 error 拒绝保存。
 - `staging_history` 列最近 3 份保存快照；`staging_restore` 恢复（带 CAS）；`staging_diff` 与 saved / 来源对比；
   `staging_export` 导出 `program.json + files/` 的审阅 zip；`staging_adoption_preview` 只读预检
   （缺素材 / 重复 Id / 需要人步骤 / 运行类步骤 / 脚本）。**它们都不采纳**。

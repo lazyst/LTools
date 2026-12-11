@@ -794,6 +794,30 @@ internal static class KnowledgePack
 - 变量可以先不声明：`out` / `flow.set` 运行时会创建它，只是变量表里看不到（`check` 给 warning）。声明了更清楚，参数框也才知道要问什么。
 - 常驻 / 值守：`resident=true` 时不设时长 / 步数 / 循环轮次上限。常驻动作可再设 `restart`：`off`（默认）/ `onFailure`（`failed` / `budget` / `startFailed` 后重启）/ `always`（除 `user` / `parent` / `supervisor` / `appExit` 外都重启，含成功与 `flowStop`），`restartBackoffMs` 500–60000（默认 1000，指数递增封顶 60 秒）。只有常驻能设；用户停止 / 退出不重启。
 
+## 1.1 一行一步（推荐）
+
+MCP 直接收文本，不必拼 JSON：`ltools_staging_create(title, stepsText, check=true)`，
+或对已有草稿 `ltools_staging_write(draftId, stepsText, expectedRevision)`。
+
+- 步骤一行一步：`unit 参数=值 -> 输出=变量`；子步骤缩进两级；`elif` / `else` / `branch` 与对应行对齐。
+- 参数文本写 JSON 字符串（`"a\nb"`），数字 / `true` / `false` 裸写；`${变量}` 是变量引用；列表 / 对象写紧凑 JSON。
+- 属性接在行尾：`@note="…"` / `@disabled` / `@onFail=continue` / `@delay=500` / `@retry=3` / `@retryDelay=800` / `@retryOn=notFound,timeout`。
+- 变量可以单独给 `variables`（JSON 数组），也可以写进整份动作文本（`staging_open(format="text")` 的形状）：
+
+```text
+[action] name="剪贴板去空格"
+[variables]
+var raw: text = ""
+var clean: text = ""
+[steps]
+text.clipboard operation="read" -> text=raw
+text.process operation="trim" text=${raw} -> text=clean
+text.clipboard operation="write" text=${clean}
+```
+
+- `staging_open(format="text")` 读回同一份文本；写回文本 → check → 再 open 应一字不差。
+- JSON 仍然能用：`program`（整份）与 `variables`（变量数组）不会消失。
+
 ## 2. 参数两态
 
 `in` 里的每个值只有两种写法：
@@ -844,12 +868,12 @@ internal static class KnowledgePack
    - 浏览器：`ltools_browser_open` 打开页面 → `ltools_browser_inspect`（不带 locator 看大纲，带 fields 批量取字段）。
    **别猜坐标、别猜参数。**
 1. `ltools_units_list` / `ltools_units_get`：确认能力与参数，**不要臆造动作单元键**。列表可按类型反查（`produces` / `consumes`）；`units_get` 的 `optionParams` 说明「哪个选项要哪些参数」，**只填当前选项要用的**（别的填了不生效，`check` 给 warning）。
-2. `ltools_staging_create(title, description?, copyFromActionId?, kind?, copyFromSubActionId?)`：新草稿；改用户已有动作先 `ltools_actions_list` 找 id、`ltools_actions_get` 看结构，再传 `copyFromActionId`（program 与那个动作的 `files/` 会一起复制成独立副本）。要写**公共子动作草稿**传 `kind="subaction"`；改已有子动作再传 `copyFromSubActionId`（定义与 `files/` 一起复制）。键鼠回放（`type=macro`）**不能** `copyFromActionId`（会报错）：要改就让用户重录 / 在编辑器里处理；数据内联在动作里，复用要 `actions_get` 找到那一步再搬进草稿。
-3. `ltools_staging_open(draftId)`：需要看现有 `program` / `files` / 绝对目录 `directory` 时才读；`create` / `write` / `patch` / `check` 的回执都带 `revision`，不必为了拿 revision 先 open。
-4. 写草稿：`ltools_staging_write(draftId, program, expectedRevision)` 整份写，或直接改 `<directory>/program.json` 与 `files/`（`revision` 从文件内容重算）。**草稿目录就是工作区**：整段逻辑优先 `script.action`；要独立脚本文件就放进 `files/`（见 6.1）。写的时候报 `version_conflict` = 内容被改过，先 `staging_open` 重读再写。
-5. `ltools_staging_check(draftId, checkScripts?)`：`ok` 为真 = 没有 error。**warning 也要逐条看**（路径 / 选项组合 / 图片 / 未声明变量这类问题运行时才炸）；静态校验不执行系统对话框、文件 IO 或真跑。默认同时检查 `script.*` 的语法（`checkScripts=false` 只查结构）与 `files/` 的类型 / 大小。
-6. `ltools_staging_run(draftId, startPath?, stopBeforePath?, inputs?)`：**真实执行，没有干跑**——会真的动键鼠、执行草稿里的命令 / 脚本，需要用户在设置 → 连接 → AI 助手里打开「允许 AI 真跑」。开跑前先备份要改的目标，或只对副本操作；浏览器动作边操作边在真实页面上验证。先分步跑（动作草稿与子动作草稿都支持）：`startPath` 从某个**顶层**步骤开始（`/steps/N`），`stopBeforePath` 跑到不可逆步骤（提交 / 删除 / 发送 / 付款）之前停下，看轨迹确认前半段，再去掉（`disabled`）或修正不可逆步骤、整份跑。子动作草稿按真实子动作语义跑：允许 `flow.return`，`input` 变量用 `inputs` 传，结果在 `ltools_run_output(runId).outputs` 里读。`needs_human` = 这一步要人等（拾取 / 选文件 / 输入框 / 确认框 / 取点），MCP 不会替你等，把它留给用户。`inputs` 是变量展开后的参数。
-7. 写完就交给用户：告诉他草稿标题，去**超级面板左栏的暂存区**采纳（动作草稿才有「采纳到场景」；子动作草稿是「采纳为公共子动作 / 覆盖来源子动作」。**你没有采纳能力，也不用问他要不要采纳**）。`ltools_staging_save(draftId, expectedRevision, summary?)` 可选，给它标成「已保存」。废弃 / 失败的草稿用 `ltools_staging_delete` 删掉，别留在暂存区。
+2. `ltools_staging_create(title, description?, copyFromActionId?, kind?, copyFromSubActionId?, shape?, program?, source?, stepsText?, variables?, check?)`：新草稿；**推荐一次给初稿**（`program` / `source` / `stepsText` 三选一，`check=true` 直接回 compact check 与 `checkToken`）。改用户已有动作先 `ltools_actions_list` 找 id、`ltools_actions_get` 看结构，再传 `copyFromActionId`（program 与那个动作的 `files/` 会一起复制成独立副本）。要写**公共子动作草稿**传 `kind="subaction"`；改已有子动作再传 `copyFromSubActionId`（定义与 `files/` 一起复制）。键鼠回放（`type=macro`）**不能** `copyFromActionId`（会报错）：要改就让用户重录 / 在编辑器里处理；数据内联在动作里，复用要 `actions_get` 找到那一步再搬进草稿。
+3. `ltools_staging_open(draftId)`：需要看现有 `program` / `files` / 绝对目录 `directory` 时才读；`create` / `write` / `patch` / `check` 的回执都带 `revision`，不必为了拿 revision 先 open。`format="text"` 读整份动作文本（一行一步）。
+4. 写草稿：`ltools_staging_write(draftId, program|source|stepsText, expectedRevision)` 整份写（`variables` 配 `stepsText`），或直接改 `<directory>/program.json` 与 `files/`（`revision` 从文件内容重算）。**草稿目录就是工作区**：整段逻辑优先 `script.action`；要独立脚本文件就放进 `files/`（见 6.1）。写的时候报 `version_conflict` = 内容被改过，先 `staging_open` 重读再写。
+5. `ltools_staging_check(draftId, checkScripts?)`：默认 compact（`ok` / `blocking` / `warning` / `errors≤5` / `issues≤5` / `checkToken`）；`ok` 为真 = 没有 error。**warning 也要逐条看**（路径 / 选项组合 / 图片 / 未声明变量这类问题运行时才炸）；静态校验不执行系统对话框、文件 IO 或真跑。默认同时检查 `script.*` 的语法（`checkScripts=false` 只查结构）与 `files/` 的类型 / 大小。要 `usedSpecs` / `schema` / `sourceDiff` 时传 `sections`。
+6. `ltools_staging_run(draftId, startPath?, stopBeforePath?, inputs?)`：**真实执行，没有干跑**——会真的动键鼠、执行草稿里的命令 / 脚本，需要用户在设置 → 连接 → AI 助手里打开「允许 AI 真跑」。开跑前先备份要改的目标，或只对副本操作；浏览器动作边操作边在真实页面上验证。先分步跑（动作草稿与子动作草稿都支持）：`startPath` 从某个**顶层**步骤开始（`/steps/N`），`stopBeforePath` 跑到不可逆步骤（提交 / 删除 / 发送 / 付款）之前停下，看轨迹确认前半段，再去掉（`disabled`）或修正不可逆步骤、整份跑。子动作草稿按真实子动作语义跑：允许 `flow.return`，`input` 变量用 `inputs` 传，结果在 `outputs` 里读（`wait=true` 直接回；`traces=true` 才有前 20 条轨迹，完整轨迹用 `run_output` 分页）。`needs_human` = 这一步要人等（拾取 / 选文件 / 输入框 / 确认框 / 取点），MCP 不会替你等，把它留给用户。
+7. 写完就交给用户：告诉他草稿标题，去**超级面板左栏的暂存区**采纳（动作草稿才有「采纳到场景」；子动作草稿是「采纳为公共子动作 / 覆盖来源子动作」。**你没有采纳能力，也不用问他要不要采纳**）。`ltools_staging_save(draftId, expectedRevision, summary?, checkToken?)` 用 check 回的 `checkToken` 冻结版本；不给 token 会自动 check，有 error 拒绝保存。废弃 / 失败的草稿用 `ltools_staging_delete` 删掉，别留在暂存区。
 
 ## 5. 校验器拦什么
 
