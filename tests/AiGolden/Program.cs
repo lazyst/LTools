@@ -28,7 +28,7 @@ internal static class Program
     private sealed record CallRow(string Scope, string Tool, int RequestChars, int ReceiptChars);
 
     private sealed record TaskRow(string Name, int Calls, long RequestChars, long ReceiptChars,
-        long InputChars, bool Runnable, int Blocking, string Detail);
+        long InputChars, int? Checks, int? RunOutputs, bool Runnable, int Blocking, string Detail);
 
     private sealed record ProbeRow(string Name, string Detail, long Chars, bool Ok);
 
@@ -387,6 +387,10 @@ internal static class Program
             },
         });
         string patchedRevision = patched.GetProperty("revision").GetString()!;
+        bool patchToken = patched.TryGetProperty("checkToken", out JsonElement patchTokenValue) &&
+                          patchTokenValue.ValueKind == JsonValueKind.String;
+        bool patchClean = patched.TryGetProperty("blocking", out JsonElement patchBlocking) &&
+                          patchBlocking.TryGetInt32(out int patchErrors) && patchErrors == 0;
 
         var checkArgs = new Dictionary<string, object?> { ["draftId"] = id, ["checkScripts"] = false };
         if (_checkTakesSections) checkArgs["sections"] = "sourceDiff";
@@ -401,7 +405,7 @@ internal static class Program
                       diff.TryGetProperty("changes", out JsonElement changes) &&
                       changes.ValueKind == JsonValueKind.Array && changes.GetArrayLength() > 0;
         string detail = runnable && diffOk
-            ? $"复制 {actionId} 后只改 description，sourceDiff 可用"
+            ? $"复制 {actionId} 后只改 description，sourceDiff 可用（patch blocking=0 / token={patchToken}/{patchClean}）"
             : FirstIssues(check);
         await Save(id, Revision(check) ?? patchedRevision, check, "golden edit task");
         return (runnable && diffOk, blocking, detail);
@@ -712,20 +716,8 @@ internal static class Program
 
             bool tracesInline = run.TryGetProperty("traces", out JsonElement traces) &&
                                 traces.ValueKind == JsonValueKind.Array && traces.GetArrayLength() >= 2;
-            int traceCount = tracesInline ? traces.GetArrayLength() : 0;
-            if (!tracesInline && traceTotal >= 2)
-            {
-                JsonElement page = await Call("ltools_run_output", new()
-                {
-                    ["runId"] = runId,
-                    ["limit"] = 20,
-                    ["view"] = "traces",
-                });
-                traceCount = page.TryGetProperty("traces", out JsonElement items) &&
-                             items.ValueKind == JsonValueKind.Array
-                    ? items.GetArrayLength()
-                    : 0;
-            }
+            // wait=true 已经拿到终态：轨迹总数够就不再额外 run_output（P4-4）。
+            int traceCount = tracesInline ? traces.GetArrayLength() : traceTotal;
 
             bool ok = finished && !timedOut && state == "ok" && traceTotal >= 2 && traceCount >= 2 &&
                       (outputs || !requireOutputs);
@@ -777,7 +769,10 @@ internal static class Program
             context += row.RequestChars + row.ReceiptChars;
         }
 
-        return new TaskRow(name, rows.Count, request, receipt, input, runnable, blocking, detail);
+        return new TaskRow(name, rows.Count, request, receipt, input,
+            rows.Count(row => row.Tool == "ltools_staging_check"),
+            rows.Count(row => row.Tool == "ltools_run_output"),
+            runnable, blocking, detail);
     }
 
     private static long ReceiptChars() =>
@@ -1129,21 +1124,32 @@ internal static class Program
                 markdown.AppendLine($"- 真跑 / 轨迹：{(item.RunOk ? "✅" : "❌")} {Escape(item.RunDetail)}");
                 markdown.AppendLine($"- 真实动作库文本往返：{(item.RoundTripOk ? "✅" : "❌")} {Escape(item.RoundTripDetail)}");
                 markdown.AppendLine();
-                markdown.AppendLine("| # | 任务 | 工具调用 | 请求字符 | 回执字符 | 输入估算 | check | blocking | 说明 |");
-                markdown.AppendLine("|---|------|---------:|---------:|---------:|---------:|:-----:|---------:|------|");
+                markdown.AppendLine("| # | 任务 | 工具调用 | 请求字符 | 回执字符 | 输入估算 | check | run_output | blocking | 说明 |");
+                markdown.AppendLine("|---|------|---------:|---------:|---------:|---------:|:-----:|:----------:|---------:|------|");
                 int index = 0;
                 foreach (TaskRow task in item.Tasks)
                 {
                     index++;
                     markdown.AppendLine($"| {index} | {task.Name} | {task.Calls} | {task.RequestChars} | " +
-                                        $"{task.ReceiptChars} | {task.InputChars} | {(task.Runnable ? "✅" : "❌")} | " +
-                                        $"{task.Blocking} | {Escape(task.Detail)} |");
+                                        $"{task.ReceiptChars} | {task.InputChars} | " +
+                                        $"{task.Checks?.ToString() ?? "—"} | {task.RunOutputs?.ToString() ?? "—"} | " +
+                                        $"{(task.Runnable ? "✅" : "❌")} | {task.Blocking} | {Escape(task.Detail)} |");
                 }
 
+                string checksTotal = item.Tasks.Any(task => task.Checks.HasValue)
+                    ? item.Tasks.Sum(task => task.Checks ?? 0).ToString()
+                    : "—";
+                string runOutputTotal = item.Tasks.Any(task => task.RunOutputs.HasValue)
+                    ? item.Tasks.Sum(task => task.RunOutputs ?? 0).ToString()
+                    : "—";
                 markdown.AppendLine($"| | 合计 | {item.Tasks.Sum(task => task.Calls)} | " +
                                     $"{item.Tasks.Sum(task => task.RequestChars)} | " +
                                     $"{item.Tasks.Sum(task => task.ReceiptChars)} | " +
-                                    $"{item.Tasks.Sum(task => task.InputChars)} | | | |");
+                                    $"{item.Tasks.Sum(task => task.InputChars)} | " +
+                                    $"{checksTotal} | {runOutputTotal} | | | |");
+                markdown.AppendLine();
+                markdown.AppendLine($"- 任务内 check {checksTotal} 次、run_output {runOutputTotal} 次" +
+                                    "（wait=true 拿终态的不再补跑 run_output；第 12 条的 check 只为 sourceDiff）。");
                 markdown.AppendLine();
                 markdown.AppendLine("| 指标 | 值 |");
                 markdown.AppendLine("|------|----|");

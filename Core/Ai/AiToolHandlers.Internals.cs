@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using LTools.Core.Actions;
 using LTools.Core.Storage;
 using LTools.Features;
@@ -38,7 +39,7 @@ internal static partial class AiToolHandlers
 
     /// <summary>校验回执（草稿 check 与子动作 check 共用同一形状）。</summary>
     private static Dictionary<string, object?> CheckPayload(ActionValidationResult result, bool ok,
-        string? parseError) => new()
+        string? parseError, JsonNode? program = null) => new()
         {
             ["ok"] = ok,
             ["runnable"] = ok && parseError == null,
@@ -51,7 +52,7 @@ internal static partial class AiToolHandlers
             ["issues"] = result.Issues.Select(issue =>
             {
                 var (hint, docs) = IssueAdvice(issue);
-                return new Dictionary<string, object?>
+                var row = new Dictionary<string, object?>
                 {
                     ["path"] = issue.Path,
                     ["label"] = issue.Label,
@@ -62,6 +63,8 @@ internal static partial class AiToolHandlers
                     ["hint"] = hint,
                     ["docs"] = docs,
                 };
+                if (IssueFix(issue, program) is { } fix) row["fix"] = fix;
+                return row;
             }).ToList(),
             ["parseError"] = parseError,
         };
@@ -90,6 +93,201 @@ internal static partial class AiToolHandlers
         if (key is "assets")
             return ("草稿 files/ 的类型 / 大小超限：换小文件或改用脚本处理。", new[] { "format" });
         return ("按 path 回到那一步改；check 只证明结构与语法，不证明运行正确。", new[] { "rules" });
+    }
+
+    /// <summary>主循环回执的 pipeline：现在在哪一步、下一步做什么、哪些步骤可以跳。</summary>
+    private static Dictionary<string, object?> Pipeline(string stage, string next, params string[] canSkip) => new()
+    {
+        ["stage"] = stage,
+        ["next"] = next,
+        ["canSkip"] = canSkip.ToList(),
+    };
+
+    /// <summary>
+    /// 机械错误 → 可直接交给 <c>staging_patch</c> 的修法：RFC 6901 指针 + op + 候选值。
+    /// 只在能定位到指针、且候选值真实存在时给；语义错误（需要人判断）不给 fix。
+    /// </summary>
+    private static Dictionary<string, object?>? IssueFix(ActionIssue issue, JsonNode? program)
+    {
+        if (program == null || string.IsNullOrEmpty(issue.Path)) return null;
+        string pointer = issue.Path;
+        string message = issue.Message ?? "";
+
+        // 未知单元：schema 落在 /…/unit，ActionValidator 落在步骤对象上。
+        if (pointer.EndsWith("/unit", StringComparison.Ordinal) ||
+            message.Contains("未知的动作单元", StringComparison.Ordinal) ||
+            message.Contains("缺少动作单元键", StringComparison.Ordinal))
+        {
+            string unitPointer = pointer.EndsWith("/unit", StringComparison.Ordinal) ? pointer : pointer + "/unit";
+            if (NodeAt(program, unitPointer) is JsonValue unitValue
+                && unitValue.GetValueKind() == JsonValueKind.String)
+            {
+                List<string> options = UnitCandidates(unitValue.GetValue<string>());
+                return options.Count == 0 ? null : Fix(unitPointer, "set", options);
+            }
+
+            return null;
+        }
+
+        // 枚举：schema 生成的合法值就在消息括号里。
+        if (message.Contains("不在允许的选项里", StringComparison.Ordinal))
+        {
+            List<string> options = OptionsOf(message);
+            if (options.Count > 0) return Fix(pointer, "set", options);
+        }
+
+        int at = pointer.LastIndexOf("/in/", StringComparison.Ordinal);
+        if (at <= 0) return null;
+
+        string stepPointer = pointer[..at];
+        string unit = NodeAt(program, stepPointer + "/unit") is JsonValue uv
+                      && uv.GetValueKind() == JsonValueKind.String
+            ? uv.GetValue<string>()
+            : issue.Unit;
+        string key = issue.Key.Length > 0 ? issue.Key : pointer[(at + 4)..];
+        if (string.IsNullOrWhiteSpace(unit) || !StepRegistry.Default.TryGet(unit, out IStepUnit stepUnit)) return null;
+
+        if (message.Contains("没有参数", StringComparison.Ordinal))
+        {
+            List<string> options = Closest(stepUnit.Spec.Inputs.Select(input => input.Key), key);
+            return options.Count > 0 ? Fix(pointer, "set", options) : Fix(pointer, "remove");
+        }
+
+        InputSpec? input = stepUnit.Spec.Inputs
+            .FirstOrDefault(item => string.Equals(item.Key, key, StringComparison.OrdinalIgnoreCase));
+
+        if (message.Contains("缺少必填参数", StringComparison.Ordinal) ||
+            message.Contains("还是空的", StringComparison.Ordinal))
+        {
+            List<string> options = input?.Options?.Take(5).ToList() ?? new List<string>();
+            return Fix(pointer, "add", options);
+        }
+
+        if (!message.Contains("类型不对", StringComparison.Ordinal)) return null;
+
+        // 字面量类型不对：能从消息里的「应为 X」转换就直接给值，否则只给指针 + op。
+        object? value = Coerce(NodeAt(program, pointer), ExpectedTypeOf(message));
+        return value == null ? Fix(pointer, "set") : Fix(pointer, "set", new List<string>(), value);
+    }
+
+    private static Dictionary<string, object?> Fix(string pointer, string op, List<string>? options = null,
+        object? value = null)
+    {
+        var fix = new Dictionary<string, object?> { ["pointer"] = pointer, ["op"] = op };
+        if (value != null) fix["value"] = value;
+        if (options is { Count: > 0 }) fix["options"] = options.Take(5).ToList();
+        return fix;
+    }
+
+    private static JsonNode? NodeAt(JsonNode root, string pointer)
+    {
+        JsonNode? node = root;
+        foreach (string raw in pointer.Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            string token = raw.Replace("~1", "/").Replace("~0", "~");
+            if (node is JsonObject obj)
+            {
+                if (!obj.TryGetPropertyValue(token, out node)) return null;
+            }
+            else if (node is JsonArray array && int.TryParse(token, out int at) && at >= 0 && at < array.Count)
+            {
+                node = array[at];
+            }
+            else
+            {
+                return null;
+            }
+        }
+
+        return node;
+    }
+
+    /// <summary>同前缀单元键（或拼写很近的键），最多 5 个。</summary>
+    private static List<string> UnitCandidates(string bad)
+    {
+        var keys = StepRegistry.Default.Units.Select(unit => unit.Spec.Key).ToList();
+        int dot = bad.LastIndexOf('.');
+        if (dot > 0)
+        {
+            string prefix = bad[..(dot + 1)];
+            var same = keys.Where(key => key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (same.Count > 0) return Closest(same, bad);
+        }
+
+        return new List<string>();
+    }
+
+    /// <summary>候选值只给拼写接近的真实键（编辑距离 ≤3，最多 5 个）。</summary>
+    private static List<string> Closest(IEnumerable<string> keys, string bad)
+    {
+        string wanted = bad.ToLowerInvariant();
+        return keys
+            .Select(key => (Key: key, Distance: Distance(wanted, key.ToLowerInvariant())))
+            .Where(item => item.Distance <= 3)
+            .OrderBy(item => item.Distance)
+            .ThenBy(item => item.Key, StringComparer.Ordinal)
+            .Take(5)
+            .Select(item => item.Key)
+            .ToList();
+    }
+
+    private static int Distance(string left, string right)
+    {
+        var previous = new int[right.Length + 1];
+        var current = new int[right.Length + 1];
+        for (int j = 0; j <= right.Length; j++) previous[j] = j;
+        for (int i = 1; i <= left.Length; i++)
+        {
+            current[0] = i;
+            for (int j = 1; j <= right.Length; j++)
+            {
+                int cost = left[i - 1] == right[j - 1] ? 0 : 1;
+                current[j] = Math.Min(Math.Min(current[j - 1] + 1, previous[j] + 1), previous[j - 1] + cost);
+            }
+
+            (previous, current) = (current, previous);
+        }
+
+        return previous[right.Length];
+    }
+
+    private static List<string> OptionsOf(string message)
+    {
+        int open = message.LastIndexOf('（');
+        int close = message.LastIndexOf('）');
+        if (open < 0 || close <= open) return new List<string>();
+        return message[(open + 1)..close]
+            .Split(" / ", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Take(5)
+            .ToList();
+    }
+
+    private static string FixedTypeOf(string message)
+    {
+        int at = message.IndexOf("应为 ", StringComparison.Ordinal);
+        if (at < 0) return "";
+        string rest = message[(at + 3)..];
+        int slash = rest.IndexOf(' ');
+        return slash < 0 ? rest.Trim() : rest[..slash].Trim();
+    }
+
+    private static string ExpectedTypeOf(string message)
+    {
+        string first = FixedTypeOf(message).Split('/')[0].Trim();
+        return first;
+    }
+
+    private static object? Coerce(JsonNode? node, string type)
+    {
+        if (node is not JsonValue value || value.GetValueKind() != JsonValueKind.String) return null;
+        string text = value.GetValue<string>();
+        if (type is "integer" or "number")
+            return double.TryParse(text, System.Globalization.NumberStyles.Any,
+                System.Globalization.CultureInfo.InvariantCulture, out double number)
+                ? number
+                : null;
+        if (type == "boolean" && bool.TryParse(text, out bool flag)) return flag;
+        return null;
     }
 
     private static string Serialize(object value) => JsonSerializer.Serialize(value, JsonOpt);

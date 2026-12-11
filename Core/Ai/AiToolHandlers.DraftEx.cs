@@ -95,14 +95,22 @@ internal static partial class AiToolHandlers
             ["changed"] = changed,
             ["blocking"] = validation.Errors,
             ["warning"] = validation.Warnings,
-            ["issues"] = validation.Issues.Take(5).Select(issue => (object?)new Dictionary<string, object?>
+            ["issues"] = validation.Issues.Take(5).Select(issue =>
             {
-                ["path"] = issue.Path,
-                ["label"] = issue.Label,
-                ["message"] = issue.Message,
-                ["severity"] = issue.Severity.ToString(),
+                var row = new Dictionary<string, object?>
+                {
+                    ["path"] = issue.Path,
+                    ["label"] = issue.Label,
+                    ["message"] = issue.Message,
+                    ["severity"] = issue.Severity.ToString(),
+                };
+                if (IssueFix(issue, root) is { } fix) row["fix"] = fix;
+                return (object?)row;
             }).ToList(),
         };
+        bool clean = validation.Errors == 0;
+        if (clean) payload["checkToken"] = CheckTokenOf(revision);
+        payload["pipeline"] = clean ? Pipeline("checked", "save", "check") : Pipeline("written", "patch");
         if (diff) payload["diff"] = ProgramDiff.Describe(snapshot.Program, parsed);
         if (requestId != null && requestId.Trim().Length > 0) payload["requestId"] = requestId.Trim();
         Remember("ltools_staging_patch", draftId, requestId, payload);

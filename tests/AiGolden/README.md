@@ -36,7 +36,7 @@ dotnet run -- --label "P1P2 后"     # 优化后；同名 label 覆盖
 | 9 | 激活记事本，按名字点「确定」 | `window.operate` + `ui.uia` | 控件优先于坐标 |
 | 10 | 弹一个信息卡，显示变量 title | `ui.xaml` | 根必须是 `Window` |
 | 11 | 列表去重、排序后显示 | `data.list` + `ui.textWindow` | 两次 `data.list` |
-| 12 | 复制一个正式动作，只改说明，确认差异 | `actions_list` + `staging_create(copyFromActionId)` + `staging_patch` + `check(sourceDiff)` | 正式库只读 |
+| 12 | 复制一个正式动作，只改说明，确认差异 | `actions_list` + `staging_create(copyFromActionId)` + `staging_patch` + `check(sourceDiff)` | 正式库只读；patch(blocking=0) 回 checkToken，这里的 check 只为 sourceDiff |
 | 13 | 脚本动作写选区记录 | `script.action` | create(shape=script, source, check) |
 | 14 | 生成二维码并提示（guide 未命中） | `image.qrcodeGen` + `ui.toast` | guide → units_list/units_get 冷启动发现 |
 
@@ -48,6 +48,8 @@ dotnet run -- --label "P1P2 后"     # 优化后；同名 label 覆盖
 - **输入估算**：`工具列表字符 × 调用次数 + 每次调用前累计的请求 + 回执`，近似模型实际看到的上下文总量。
 - **按工具拆解**：本轮全部调用（含探针 / 真实动作库往返 / 清理）的聚合。
 - **首次 check**：`checkScripts=false` 下的 `ok && runnable`；warning 不算失败，但要读。
+- **check / run_output 次数**：每任务单独记；`create(check=true)`、`patch(blocking=0)` 已带 `checkToken` 的
+  任务不再补 check；`staging_run(wait:true)` 已拿终态就不再补 `run_output`（第 12 条的 check 只为 `sourceDiff`）。
 - **真跑 / 轨迹视图**：额外建一个 `flow.set + data.calc` 的无副作用草稿，`staging_run(wait:true)` 一次，
   确认 `state=ok`、`traceTotal≥2`、`outputs.y=3`；`AllowRealRun=false` 时跳过（护栏由 `tests/AiSmoke` 覆盖）。
 - **探针**：guide(默认 / brief / normal，各 ≤2,000 字符)、units_list 默认（≤3,200）、干净 / 错误 check、StepText 2 步往返。

@@ -300,7 +300,7 @@ public sealed class AiTools
                 variables, diff, requestId));
 
     [McpServerTool(Name = "ltools_staging_patch"), Description(
-        "JSON Pointer 增量改 program（op=set/add/remove/move；move 带 from）。diff=true 才回差异。")]
+        "JSON Pointer 增量改 program（op=set/add/remove/move；move 带 from）。blocking=0 回 checkToken；diff=true 才回差异。")]
     public static string StagingPatch(
         string draftId,
         JsonElement patch,
@@ -321,7 +321,7 @@ public sealed class AiTools
             () => AiToolHandlers.StagingCheck(draftId, checkScripts, sections));
 
     [McpServerTool(Name = "ltools_staging_save"), Description(
-        "冻结为保存版本（CAS，留最近 3 份）；checkToken 来自 check / create(check=true)，不给就自动 check。")]
+        "冻结为保存版本（CAS，留最近 3 份）；checkToken 来自 check / create(check=true) / patch(blocking=0)，不给就自动 check。")]
     public static string StagingSave(
         string draftId,
         string expectedRevision,

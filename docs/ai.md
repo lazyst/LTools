@@ -68,7 +68,9 @@
   `names` 一次读 ≤5 份，`offset/limit` 按行切片（0 基，`limit=0` 读到末尾），越界 `offset` 回 `precondition` 与可用范围。
 - `ltools_knowledge_grep(query, path?, limit?, regex?)`：对知识根做只读字面量 / 正则检索，回 `{name, line, text}`（默认 20 条、上限 50）。
 - `ltools_staging_patch`：JSON Pointer 的 `set / add / remove / move`，带 `expectedRevision`；
-  回新 revision、`changed` 与即时 `blocking / warning`（默认不回 `diff`，要就 `diff=true`）。只想改一处时比整份 `staging_write` 省很多。
+  回新 revision、`changed` 与即时 `blocking / warning`（默认不回 `diff`，要就 `diff=true`）。
+  `blocking=0` 时同时回 `checkToken`，可直接拿去 `staging_save`；`blocking>0` 只给 `issues`（含 `fix`）。
+  只想改一处时比整份 `staging_write` 省很多。
 - `ltools_staging_create(title, description?, copyFromActionId?, kind?, copyFromSubActionId?, shape?, program?, source?, stepsText?, variables?, check?)`：
   建草稿时可一次给初稿（`program` / `source` / `stepsText` 三选一，`variables` 配 `stepsText`）；
   `check=true` 直接回 `check`（compact，含 `checkToken`），不再多跑一次 check。
@@ -87,6 +89,11 @@
   第一遍仍按注册表生成的 **JSON Schema** 校验原始 `program.json`（类型 / 未知单元 / 未知参数 / 未知输出），
   再跑 `ActionValidator`；schema 指针是 RFC 6901（如 `/steps/0/in/nope`），同一处问题不重复报。
   脚本里的字面量 `lt.Actions.RunStep("键")` 也静态扫：未知键 `error`，`flow./sub./script.` 或带 body 的键 `warning`。
+- **pipeline / fix**：`create / write / patch / check / save / run` 的回执带
+  `pipeline: {stage, next, canSkip}`（stage = `draft / written / checked / saved / running`；next = 下一步工具 / 动作；
+  canSkip 是这版内容已经不必再走的步骤）。机械错误（未知单元 / 未知参数 / 类型 / 枚举 / 缺必填）的
+  `issues[]` 带 `fix: {pointer, op, value? | options?}`，指针是 RFC 6901，候选值只列真实存在的（≤5），
+  可直接拼成 `staging_patch`；需要人判断的语义错误不给 fix。
 - `staging_history / restore / diff / export`：最近 3 份保存快照、恢复、与 saved / 来源对比、导出审阅 zip。
 - `staging_adoption_preview`：只读预检（缺素材 / 重复 Id / 需要人步骤 / 运行类步骤 / 脚本清单）；**不采纳**。
 - `apps_search`：复用开始菜单 / 商店应用 / 桌面 / 注册表目录，给 `app.launch` 取 `target`。
@@ -94,6 +101,7 @@
   `wait=true`（`timeoutMs` 夹到 1–120000）阻塞到终态并回 `state / elapsedMs / error / traceTotal / outputs`，
   一次调用就知道跑没跑通；`traces=true` 才附前 20 条轨迹（完整轨迹仍用 `run_output` 分页），
   超时只回当前状态，不取消运行。`run_output` 只做分页 / 事件：`view=traces / overview / events`（结果变量在 `staging_run.outputs`）。
+  `wait=true` 已拿终态时回执直接给 `pipeline.next`（workingCopy → `save`，saved → `run_output`），不用再补一次 `run_output`。
 - `ltools_screenshot` 与 `ltools_ui_preview` 会返回图片内容（文本 + 图片块）；`ltools_screenshot` 的回执带
   `bounds` 与 `thumbnail.scale`，agent 用「图片像素 ÷ scale + left/top」换算屏幕物理像素；
   `source=window` 走 `PrintWindow`（含边框 / 阴影，与 uia_tree 的 DWM 矩形不是同一口径）。
@@ -187,8 +195,9 @@ files/         图片 / 脚本 / 文本数据 / 生成 DLL（图片 ≤ 16 MB、
   要 `checksUnavailable` / 完整 issues / `usedSpecs` / `schema` / `sourceDiff` 用 `sections`；check 只证明结构与语法，不证明运行 / 界面正确。
 - `staging_open(sections=steps,variables,files)` 只回需要的块；`format=text` 回整份动作文本（一行一步）。
 - `staging_patch` 用 JSON Pointer 做最小改动（`set / add / remove / move`），带 `expectedRevision`；
-  回 `changed` / 即时 `blocking` / `warning`（`diff=true` 才回差异）。`staging_write` 整份写也回未知键 `warnings`；
-  两者都支持 `requestId` 幂等。`staging_save` 认 check 回的 `checkToken`，不给就自动 check，有 error 拒绝保存。
+  回 `changed` / 即时 `blocking` / `warning`（`diff=true` 才回差异）。`blocking=0` 的回执同时带 `checkToken`，
+  `staging_save` 用它就不再重复 check；不带 token 仍自动 check 守门。`staging_write` 整份写也回未知键 `warnings`；
+  两者都支持 `requestId` 幂等。回执的 `pipeline` 说明当前阶段与下一步，`issues[].fix` 给可 patch 的指针。
 - `staging_history` 列最近 3 份保存快照；`staging_restore` 恢复（带 CAS）；`staging_diff` 与 saved / 来源对比；
   `staging_export` 导出 `program.json + files/` 的审阅 zip；`staging_adoption_preview` 只读预检
   （缺素材 / 重复 Id / 需要人步骤 / 运行类步骤 / 脚本）。**它们都不采纳**。

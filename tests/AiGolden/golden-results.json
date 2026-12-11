@@ -27,6 +27,8 @@
         "RequestChars": 884,
         "ReceiptChars": 5173,
         "InputChars": 74136,
+        "Checks": null,
+        "RunOutputs": null,
         "Runnable": true,
         "Blocking": 0,
         "Detail": "首次通过"
@@ -37,6 +39,8 @@
         "RequestChars": 899,
         "ReceiptChars": 4303,
         "InputChars": 70562,
+        "Checks": null,
+        "RunOutputs": null,
         "Runnable": true,
         "Blocking": 0,
         "Detail": "首次通过"
@@ -47,6 +51,8 @@
         "RequestChars": 869,
         "ReceiptChars": 3863,
         "InputChars": 68467,
+        "Checks": null,
+        "RunOutputs": null,
         "Runnable": true,
         "Blocking": 0,
         "Detail": "首次通过"
@@ -57,6 +63,8 @@
         "RequestChars": 927,
         "ReceiptChars": 3769,
         "InputChars": 68381,
+        "Checks": null,
+        "RunOutputs": null,
         "Runnable": true,
         "Blocking": 0,
         "Detail": "首次通过"
@@ -67,6 +75,8 @@
         "RequestChars": 1308,
         "ReceiptChars": 4928,
         "InputChars": 70854,
+        "Checks": null,
+        "RunOutputs": null,
         "Runnable": true,
         "Blocking": 0,
         "Detail": "首次通过"
@@ -77,6 +87,8 @@
         "RequestChars": 839,
         "ReceiptChars": 3980,
         "InputChars": 70280,
+        "Checks": null,
+        "RunOutputs": null,
         "Runnable": true,
         "Blocking": 0,
         "Detail": "首次通过"
@@ -87,6 +99,8 @@
         "RequestChars": 1080,
         "ReceiptChars": 4931,
         "InputChars": 71869,
+        "Checks": null,
+        "RunOutputs": null,
         "Runnable": true,
         "Blocking": 0,
         "Detail": "首次通过"
@@ -97,6 +111,8 @@
         "RequestChars": 1227,
         "ReceiptChars": 4691,
         "InputChars": 70641,
+        "Checks": null,
+        "RunOutputs": null,
         "Runnable": true,
         "Blocking": 0,
         "Detail": "首次通过"
@@ -107,6 +123,8 @@
         "RequestChars": 742,
         "ReceiptChars": 3717,
         "InputChars": 67690,
+        "Checks": null,
+        "RunOutputs": null,
         "Runnable": true,
         "Blocking": 0,
         "Detail": "首次通过"
@@ -117,6 +135,8 @@
         "RequestChars": 993,
         "ReceiptChars": 2969,
         "InputChars": 67592,
+        "Checks": null,
+        "RunOutputs": null,
         "Runnable": true,
         "Blocking": 0,
         "Detail": "首次通过"
@@ -127,6 +147,8 @@
         "RequestChars": 1011,
         "ReceiptChars": 4534,
         "InputChars": 71486,
+        "Checks": null,
+        "RunOutputs": null,
         "Runnable": true,
         "Blocking": 0,
         "Detail": "首次通过"
@@ -137,6 +159,8 @@
         "RequestChars": 639,
         "ReceiptChars": 4794,
         "InputChars": 88301,
+        "Checks": null,
+        "RunOutputs": null,
         "Runnable": true,
         "Blocking": 0,
         "Detail": "复制 01m8m8x03h87v41y9kz2kjk1dh 后只改 description，sourceDiff 可用"
@@ -147,6 +171,8 @@
         "RequestChars": 822,
         "ReceiptChars": 4344,
         "InputChars": 70788,
+        "Checks": null,
+        "RunOutputs": null,
         "Runnable": true,
         "Blocking": 0,
         "Detail": "create(shape) → write(source) → check"
@@ -157,6 +183,8 @@
         "RequestChars": 956,
         "ReceiptChars": 5936,
         "InputChars": 106982,
+        "Checks": null,
+        "RunOutputs": null,
         "Runnable": true,
         "Blocking": 0,
         "Detail": "guide 未命中 → units 发现 image.qrcodeGen → 首次通过"
@@ -307,6 +335,8 @@
         "RequestChars": 829,
         "ReceiptChars": 3160,
         "InputChars": 32988,
+        "Checks": null,
+        "RunOutputs": null,
         "Runnable": true,
         "Blocking": 0,
         "Detail": "create(program, check) 首次通过"
@@ -317,6 +347,8 @@
         "RequestChars": 844,
         "ReceiptChars": 2219,
         "InputChars": 31129,
+        "Checks": null,
+        "RunOutputs": null,
         "Runnable": true,
         "Blocking": 0,
         "Detail": "create(program, check) 首次通过"
@@ -327,6 +359,8 @@
         "RequestChars": 814,
         "ReceiptChars": 1701,
         "InputChars": 30034,
+        "Checks": null,
+        "RunOutputs": null,
         "Runnable": true,
         "Blocking": 0,
         "Detail": "create(program, check) 首次通过"
@@ -337,6 +371,8 @@
         "RequestChars": 872,
         "ReceiptChars": 1644,
         "InputChars": 30037,
+        "Checks": null,
+        "RunOutputs": null,
         "Runnable": true,
         "Blocking": 0,
         "Detail": "create(program, check) 首次通过"
@@ -347,6 +383,8 @@
         "RequestChars": 1253,
         "ReceiptChars": 1648,
         "InputChars": 30803,
+        "Checks": null,
+        "RunOutputs": null,
         "Runnable": true,
         "Blocking": 0,
         "Detail": "create(program, check) 首次通过"
@@ -357,6 +395,8 @@
         "RequestChars": 784,
         "ReceiptChars": 2324,
         "InputChars": 31214,
+        "Checks": null,
+        "RunOutputs": null,
         "Runnable": true,
         "Blocking": 0,
         "Detail": "create(program, check) 首次通过"
@@ -367,6 +407,8 @@
         "RequestChars": 1025,
         "ReceiptChars": 2219,
         "InputChars": 31491,
+        "Checks": null,
+        "RunOutputs": null,
         "Runnable": true,
         "Blocking": 0,
         "Detail": "create(program, check) 首次通过"
@@ -377,6 +419,8 @@
         "RequestChars": 1172,
         "ReceiptChars": 1700,
         "InputChars": 30747,
+        "Checks": null,
+        "RunOutputs": null,
         "Runnable": true,
         "Blocking": 0,
         "Detail": "create(program, check) 首次通过"
@@ -387,6 +431,8 @@
         "RequestChars": 687,
         "ReceiptChars": 1679,
         "InputChars": 29732,
+        "Checks": null,
+        "RunOutputs": null,
         "Runnable": true,
         "Blocking": 0,
         "Detail": "create(program, check) 首次通过"
@@ -397,6 +443,8 @@
         "RequestChars": 938,
         "ReceiptChars": 1652,
         "InputChars": 30179,
+        "Checks": null,
+        "RunOutputs": null,
         "Runnable": true,
         "Blocking": 0,
         "Detail": "create(program, check) 首次通过"
@@ -407,6 +455,8 @@
         "RequestChars": 956,
         "ReceiptChars": 2319,
         "InputChars": 31553,
+        "Checks": null,
+        "RunOutputs": null,
         "Runnable": true,
         "Blocking": 0,
         "Detail": "create(program, check) 首次通过"
@@ -417,6 +467,8 @@
         "RequestChars": 745,
         "ReceiptChars": 4343,
         "InputChars": 70390,
+        "Checks": null,
+        "RunOutputs": null,
         "Runnable": true,
         "Blocking": 0,
         "Detail": "复制 01m8m8x03h87v41y9kz2kjk1dh 后只改 description，sourceDiff 可用"
@@ -427,6 +479,8 @@
         "RequestChars": 854,
         "ReceiptChars": 2295,
         "InputChars": 31258,
+        "Checks": null,
+        "RunOutputs": null,
         "Runnable": true,
         "Blocking": 0,
         "Detail": "create(shape=script, source, check) → contracts"
@@ -437,6 +491,8 @@
         "RequestChars": 899,
         "ReceiptChars": 4273,
         "InputChars": 58198,
+        "Checks": null,
+        "RunOutputs": null,
         "Runnable": true,
         "Blocking": 0,
         "Detail": "guide 未命中 → units_list/units_get 发现 image.qrcodeGen → create(check) 通过"
@@ -611,6 +667,8 @@
         "RequestChars": 829,
         "ReceiptChars": 2361,
         "InputChars": 31366,
+        "Checks": null,
+        "RunOutputs": null,
         "Runnable": true,
         "Blocking": 0,
         "Detail": "create(program, check) 首次通过"
@@ -621,6 +679,8 @@
         "RequestChars": 844,
         "ReceiptChars": 1742,
         "InputChars": 30151,
+        "Checks": null,
+        "RunOutputs": null,
         "Runnable": true,
         "Blocking": 0,
         "Detail": "create(program, check) 首次通过"
@@ -631,6 +691,8 @@
         "RequestChars": 814,
         "ReceiptChars": 1767,
         "InputChars": 30142,
+        "Checks": null,
+        "RunOutputs": null,
         "Runnable": true,
         "Blocking": 0,
         "Detail": "create(program, check) 首次通过"
@@ -641,6 +703,8 @@
         "RequestChars": 872,
         "ReceiptChars": 1710,
         "InputChars": 30145,
+        "Checks": null,
+        "RunOutputs": null,
         "Runnable": true,
         "Blocking": 0,
         "Detail": "create(program, check) 首次通过"
@@ -651,6 +715,8 @@
         "RequestChars": 1253,
         "ReceiptChars": 1714,
         "InputChars": 30911,
+        "Checks": null,
+        "RunOutputs": null,
         "Runnable": true,
         "Blocking": 0,
         "Detail": "create(program, check) 首次通过"
@@ -661,6 +727,8 @@
         "RequestChars": 784,
         "ReceiptChars": 1847,
         "InputChars": 30236,
+        "Checks": null,
+        "RunOutputs": null,
         "Runnable": true,
         "Blocking": 0,
         "Detail": "create(program, check) 首次通过"
@@ -671,6 +739,8 @@
         "RequestChars": 1025,
         "ReceiptChars": 1742,
         "InputChars": 30513,
+        "Checks": null,
+        "RunOutputs": null,
         "Runnable": true,
         "Blocking": 0,
         "Detail": "create(program, check) 首次通过"
@@ -681,6 +751,8 @@
         "RequestChars": 1172,
         "ReceiptChars": 1766,
         "InputChars": 30855,
+        "Checks": null,
+        "RunOutputs": null,
         "Runnable": true,
         "Blocking": 0,
         "Detail": "create(program, check) 首次通过"
@@ -691,6 +763,8 @@
         "RequestChars": 687,
         "ReceiptChars": 1755,
         "InputChars": 29860,
+        "Checks": null,
+        "RunOutputs": null,
         "Runnable": true,
         "Blocking": 0,
         "Detail": "create(program, check) 首次通过"
@@ -701,6 +775,8 @@
         "RequestChars": 938,
         "ReceiptChars": 1718,
         "InputChars": 30287,
+        "Checks": null,
+        "RunOutputs": null,
         "Runnable": true,
         "Blocking": 0,
         "Detail": "create(program, check) 首次通过"
@@ -711,6 +787,8 @@
         "RequestChars": 956,
         "ReceiptChars": 1842,
         "InputChars": 30575,
+        "Checks": null,
+        "RunOutputs": null,
         "Runnable": true,
         "Blocking": 0,
         "Detail": "create(program, check) 首次通过"
@@ -721,6 +799,8 @@
         "RequestChars": 745,
         "ReceiptChars": 3544,
         "InputChars": 66347,
+        "Checks": null,
+        "RunOutputs": null,
         "Runnable": true,
         "Blocking": 0,
         "Detail": "复制 01m8m8x03h87v41y9kz2kjk1dh 后只改 description，sourceDiff 可用"
@@ -731,6 +811,8 @@
         "RequestChars": 854,
         "ReceiptChars": 1818,
         "InputChars": 30280,
+        "Checks": null,
+        "RunOutputs": null,
         "Runnable": true,
         "Blocking": 0,
         "Detail": "create(shape=script, source, check) → contracts"
@@ -741,6 +823,8 @@
         "RequestChars": 899,
         "ReceiptChars": 3433,
         "InputChars": 54777,
+        "Checks": null,
+        "RunOutputs": null,
         "Runnable": true,
         "Blocking": 0,
         "Detail": "guide 未命中 → units_list/units_get 发现 image.qrcodeGen → create(check) 通过"
@@ -884,6 +968,338 @@
     ],
     "RunOk": true,
     "RunDetail": "wait=true runId=run_44221881 state=ok traces=2/2 outputs=y:3 finished=True",
+    "RoundTripOk": true,
+    "RoundTripDetail": "真实动作库 5 份逐份往返一致",
+    "RoundTripRows": [
+      "| 01m8m8x03h87v41y9kz2kjk1dh | 64 | 145 | ✅ |",
+      "| 01m98azrc1jtfd8ycpfwqr5ybg | 64 | 195 | ✅ |",
+      "| sample-image-print | 64 | 14092 | ✅ |",
+      "| 01m97wbtv5dzrwrrpr76zwyhy4 | 64 | 1745 | ✅ |",
+      "| 01m8kjgkb2451815hd26r7j6cz | 64 | 213 | ✅ |"
+    ],
+    "Leaked": 0
+  },
+  {
+    "Label": "P4 后",
+    "Time": "2026-12-11 10:16:59",
+    "ToolCount": 10,
+    "ToolChars": 8786,
+    "ToolTokens": 2170,
+    "AllowRealRun": true,
+    "Tools": [
+      "ltools_guide",
+      "ltools_staging_create",
+      "ltools_staging_write",
+      "ltools_staging_patch",
+      "ltools_staging_check",
+      "ltools_staging_run",
+      "ltools_staging_save",
+      "ltools_units_list",
+      "ltools_units_get",
+      "ltools_docs_get"
+    ],
+    "Tasks": [
+      {
+        "Name": "等窗口出现并提示",
+        "Calls": 3,
+        "RequestChars": 829,
+        "ReceiptChars": 2481,
+        "InputChars": 31593,
+        "Checks": 0,
+        "RunOutputs": 0,
+        "Runnable": true,
+        "Blocking": 0,
+        "Detail": "create(program, check) 首次通过"
+      },
+      {
+        "Name": "剪贴板去空格写回",
+        "Calls": 3,
+        "RequestChars": 844,
+        "ReceiptChars": 1862,
+        "InputChars": 30378,
+        "Checks": 0,
+        "RunOutputs": 0,
+        "Runnable": true,
+        "Blocking": 0,
+        "Detail": "create(program, check) 首次通过"
+      },
+      {
+        "Name": "截前台窗口并识字",
+        "Calls": 3,
+        "RequestChars": 814,
+        "ReceiptChars": 1887,
+        "InputChars": 30369,
+        "Checks": 0,
+        "RunOutputs": 0,
+        "Runnable": true,
+        "Blocking": 0,
+        "Detail": "create(program, check) 首次通过"
+      },
+      {
+        "Name": "打开网页读标题",
+        "Calls": 3,
+        "RequestChars": 872,
+        "ReceiptChars": 1830,
+        "InputChars": 30372,
+        "Checks": 0,
+        "RunOutputs": 0,
+        "Runnable": true,
+        "Blocking": 0,
+        "Detail": "create(program, check) 首次通过"
+      },
+      {
+        "Name": "抓网页列表前 5 条",
+        "Calls": 3,
+        "RequestChars": 1253,
+        "ReceiptChars": 1834,
+        "InputChars": 31138,
+        "Checks": 0,
+        "RunOutputs": 0,
+        "Runnable": true,
+        "Blocking": 0,
+        "Detail": "create(program, check) 首次通过"
+      },
+      {
+        "Name": "解析 JSON 取字段",
+        "Calls": 3,
+        "RequestChars": 784,
+        "ReceiptChars": 1967,
+        "InputChars": 30463,
+        "Checks": 0,
+        "RunOutputs": 0,
+        "Runnable": true,
+        "Blocking": 0,
+        "Detail": "create(program, check) 首次通过"
+      },
+      {
+        "Name": "剪贴板百分比求和",
+        "Calls": 3,
+        "RequestChars": 1025,
+        "ReceiptChars": 1862,
+        "InputChars": 30740,
+        "Checks": 0,
+        "RunOutputs": 0,
+        "Runnable": true,
+        "Blocking": 0,
+        "Detail": "create(program, check) 首次通过"
+      },
+      {
+        "Name": "选中文件运行命令",
+        "Calls": 3,
+        "RequestChars": 1172,
+        "ReceiptChars": 1886,
+        "InputChars": 31082,
+        "Checks": 0,
+        "RunOutputs": 0,
+        "Runnable": true,
+        "Blocking": 0,
+        "Detail": "create(program, check) 首次通过"
+      },
+      {
+        "Name": "激活窗口并按控件名点击",
+        "Calls": 3,
+        "RequestChars": 687,
+        "ReceiptChars": 1875,
+        "InputChars": 30087,
+        "Checks": 0,
+        "RunOutputs": 0,
+        "Runnable": true,
+        "Blocking": 0,
+        "Detail": "create(program, check) 首次通过"
+      },
+      {
+        "Name": "用 ui.xaml 显示信息卡",
+        "Calls": 3,
+        "RequestChars": 938,
+        "ReceiptChars": 1838,
+        "InputChars": 30514,
+        "Checks": 0,
+        "RunOutputs": 0,
+        "Runnable": true,
+        "Blocking": 0,
+        "Detail": "create(program, check) 首次通过"
+      },
+      {
+        "Name": "列表去重排序显示",
+        "Calls": 3,
+        "RequestChars": 956,
+        "ReceiptChars": 1962,
+        "InputChars": 30802,
+        "Checks": 0,
+        "RunOutputs": 0,
+        "Runnable": true,
+        "Blocking": 0,
+        "Detail": "create(program, check) 首次通过"
+      },
+      {
+        "Name": "复制正式动作并最小改动",
+        "Calls": 6,
+        "RequestChars": 745,
+        "ReceiptChars": 3808,
+        "InputChars": 67088,
+        "Checks": 1,
+        "RunOutputs": 0,
+        "Runnable": true,
+        "Blocking": 0,
+        "Detail": "复制 01m8m8x03h87v41y9kz2kjk1dh 后只改 description，sourceDiff 可用（patch blocking=0 / token=True/True）"
+      },
+      {
+        "Name": "脚本动作写选区记录",
+        "Calls": 3,
+        "RequestChars": 854,
+        "ReceiptChars": 1938,
+        "InputChars": 30507,
+        "Checks": 0,
+        "RunOutputs": 0,
+        "Runnable": true,
+        "Blocking": 0,
+        "Detail": "create(shape=script, source, check) → contracts"
+      },
+      {
+        "Name": "未知单元冷启动（二维码生成）",
+        "Calls": 5,
+        "RequestChars": 899,
+        "ReceiptChars": 3553,
+        "InputChars": 55112,
+        "Checks": 0,
+        "RunOutputs": 0,
+        "Runnable": true,
+        "Blocking": 0,
+        "Detail": "guide 未命中 → units_list/units_get 发现 image.qrcodeGen → create(check) 通过"
+      }
+    ],
+    "Probes": [
+      {
+        "Name": "guide 默认",
+        "Detail": "回执 1620 字符（预算 2000）",
+        "Chars": 1620,
+        "Ok": true
+      },
+      {
+        "Name": "guide brief",
+        "Detail": "回执 937 字符（预算 2000）",
+        "Chars": 937,
+        "Ok": true
+      },
+      {
+        "Name": "guide normal",
+        "Detail": "回执 1574 字符（预算 2000）",
+        "Chars": 1574,
+        "Ok": true
+      },
+      {
+        "Name": "units_list 默认",
+        "Detail": "2861 字符；units=30",
+        "Chars": 2861,
+        "Ok": true
+      },
+      {
+        "Name": "干净 check",
+        "Detail": "328 字符（ok=True）",
+        "Chars": 328,
+        "Ok": true
+      },
+      {
+        "Name": "错误 check",
+        "Detail": "510 字符，blocking=1",
+        "Chars": 510,
+        "Ok": true
+      },
+      {
+        "Name": "StepText 2 步",
+        "Detail": "282 字符（含注释与变量声明）",
+        "Chars": 282,
+        "Ok": true
+      },
+      {
+        "Name": "StepText 写回",
+        "Detail": "一字不差",
+        "Chars": 282,
+        "Ok": true
+      }
+    ],
+    "ToolBreakdown": [
+      {
+        "Tool": "ltools_staging_open",
+        "Calls": 12,
+        "RequestChars": 672,
+        "ReceiptChars": 38246
+      },
+      {
+        "Tool": "ltools_guide",
+        "Calls": 17,
+        "RequestChars": 703,
+        "ReceiptChars": 19293
+      },
+      {
+        "Tool": "ltools_staging_create",
+        "Calls": 22,
+        "RequestChars": 9291,
+        "ReceiptChars": 11844
+      },
+      {
+        "Tool": "ltools_staging_save",
+        "Calls": 14,
+        "RequestChars": 3271,
+        "ReceiptChars": 3836
+      },
+      {
+        "Tool": "ltools_units_list",
+        "Calls": 2,
+        "RequestChars": 43,
+        "ReceiptChars": 3189
+      },
+      {
+        "Tool": "ltools_staging_list",
+        "Calls": 1,
+        "RequestChars": 2,
+        "ReceiptChars": 2835
+      },
+      {
+        "Tool": "ltools_staging_write",
+        "Calls": 10,
+        "RequestChars": 31213,
+        "ReceiptChars": 2612
+      },
+      {
+        "Tool": "ltools_staging_check",
+        "Calls": 3,
+        "RequestChars": 207,
+        "ReceiptChars": 1581
+      },
+      {
+        "Tool": "ltools_staging_delete",
+        "Calls": 22,
+        "RequestChars": 880,
+        "ReceiptChars": 1430
+      },
+      {
+        "Tool": "ltools_actions_list",
+        "Calls": 2,
+        "RequestChars": 24,
+        "ReceiptChars": 1002
+      },
+      {
+        "Tool": "ltools_units_get",
+        "Calls": 1,
+        "RequestChars": 25,
+        "ReceiptChars": 737
+      },
+      {
+        "Tool": "ltools_staging_run",
+        "Calls": 1,
+        "RequestChars": 208,
+        "ReceiptChars": 709
+      },
+      {
+        "Tool": "ltools_staging_patch",
+        "Calls": 1,
+        "RequestChars": 193,
+        "ReceiptChars": 367
+      }
+    ],
+    "RunOk": true,
+    "RunDetail": "wait=true runId=run_24460135 state=ok traces=2/2 outputs=y:3 finished=True",
     "RoundTripOk": true,
     "RoundTripDetail": "真实动作库 5 份逐份往返一致",
     "RoundTripRows": [

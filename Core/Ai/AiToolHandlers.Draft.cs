@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using LTools.Core.Actions;
 using LTools.Core.Scripting;
@@ -90,12 +91,19 @@ internal static partial class AiToolHandlers
         };
 
         if (requestId != null && requestId.Trim().Length > 0) payload["requestId"] = requestId.Trim();
+        bool checkedBlocked = false;
         if (check)
         {
             if (parsed == null && inputs == 0)
                 throw new AiToolException("invalid_inputs", "check=true 要先给 program / source / stepsText");
-            payload["check"] = CompactCheck(StagingCheckFull(meta.Id, checkScripts: true));
+            Dictionary<string, object?> nested = CompactCheck(StagingCheckFull(meta.Id, checkScripts: true), pipeline: false);
+            payload["check"] = nested;
+            checkedBlocked = nested["blocking"] is int blocked && blocked > 0;
         }
+
+        payload["pipeline"] = !check
+            ? inputs == 0 ? Pipeline("draft", "write") : Pipeline("written", "check")
+            : checkedBlocked ? Pipeline("written", "patch") : Pipeline("checked", "save", "check");
 
         Remember("ltools_staging_create", null, requestId, payload);
         return payload;
@@ -214,6 +222,7 @@ internal static partial class AiToolHandlers
             ["warnings"] = warnings,
         };
         if (diff) payload["diff"] = ProgramDiff.Describe(before, parsed);
+        payload["pipeline"] = Pipeline("written", "check");
         if (requestId != null && requestId.Trim().Length > 0) payload["requestId"] = requestId.Trim();
         Remember("ltools_staging_write", draftId, requestId, payload);
         return payload;
@@ -311,8 +320,9 @@ internal static partial class AiToolHandlers
         // 第一遍：按注册表生成的 JSON Schema 校验原始 program.json。类型 / 未知键 / 输出映射
         // 在反序列化之前就能给出 RFC 6901 指针。
         string programPath = DraftStore.ProgramPath(draftId);
-        IReadOnlyList<SchemaIssue> schemaIssues = ActionSchema.ValidateJson(
-            File.Exists(programPath) ? File.ReadAllText(programPath, Encoding.UTF8) : null);
+        string? programJson = File.Exists(programPath) ? File.ReadAllText(programPath, Encoding.UTF8) : null;
+        IReadOnlyList<SchemaIssue> schemaIssues = ActionSchema.ValidateJson(programJson);
+        JsonNode? programNode = ParseProgramNode(programJson);
 
         // 第二遍：语义校验（必填 / 可见性 / 枚举 / 变量 / 子动作 / 脚本语法）。
         ActionValidationResult validation;
@@ -357,7 +367,7 @@ internal static partial class AiToolHandlers
             Issues = issues,
         };
 
-        var payload = CheckPayload(merged, merged.Ok && snapshot.Program != null, snapshot.Error);
+        var payload = CheckPayload(merged, merged.Ok && snapshot.Program != null, snapshot.Error, programNode);
         payload["shape"] = ActionShapes.Of(snapshot.Program).ToString();
         (List<Dictionary<string, object?>> scriptErrors, List<string> contracts) =
             ScriptContract(snapshot, checkScripts);
@@ -409,7 +419,18 @@ internal static partial class AiToolHandlers
         // 检查是「一次编译一批脚本」：收尾回收 + 交还工作集，回执返回时内存已经落回去。
         if (checkScripts) ScriptCompiler.TrimAfterWork();
         payload["checkToken"] = CheckTokenOf(snapshot.Revision);
+        payload["pipeline"] = payload["ok"] is true && merged.Errors == 0
+            ? Pipeline("checked", "save")
+            : Pipeline("written", "patch");
         return payload;
+    }
+
+    /// <summary>回执里的 fix 用它按指针取真实值；解析失败就不给 fix，不影响检查本身。</summary>
+    private static JsonNode? ParseProgramNode(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try { return JsonNode.Parse(json); }
+        catch (JsonException) { return null; }
     }
 
     /// <summary>
@@ -417,7 +438,7 @@ internal static partial class AiToolHandlers
     /// 用 <c>sections</c> 按需追加。checkToken 绑当前 revision，save 用它证明「这一版检过」。
     /// </summary>
     private static Dictionary<string, object?> CompactCheck(Dictionary<string, object?> full,
-        HashSet<string>? extra = null)
+        HashSet<string>? extra = null, bool pipeline = true)
     {
         bool allIssues = extra != null && extra.Contains("issues");
         var payload = new Dictionary<string, object?>
@@ -433,6 +454,7 @@ internal static partial class AiToolHandlers
             ["errors"] = Take(full["errors"], allIssues ? int.MaxValue : 5),
             ["issues"] = Take(full["issues"], allIssues ? int.MaxValue : 5),
         };
+        if (pipeline && full.TryGetValue("pipeline", out object? pipelinePayload)) payload["pipeline"] = pipelinePayload;
 
         if (full.TryGetValue("parseError", out object? parseError) && parseError != null)
             payload["parseError"] = parseError;
@@ -573,6 +595,7 @@ internal static partial class AiToolHandlers
             ["status"] = meta.Status.ToString(),
         };
         if (!tokenChecked) payload["checked"] = "auto";
+        payload["pipeline"] = Pipeline("saved", "run");
         if (requestId != null && requestId.Trim().Length > 0) payload["requestId"] = requestId.Trim();
         Remember("ltools_staging_save", draftId, requestId, payload);
         return payload;
@@ -963,6 +986,13 @@ internal static partial class AiToolHandlers
         Dictionary<string, object?> payload = RunStarted(run, draftId, sourceRevision, expectedRevision,
             startPath, stopBeforePath, source, requestKey, kind);
         if (wait) AttachWait(payload, run, timeoutMs, traces);
+        if (run.Finished)
+        {
+            bool savedSource = string.Equals(source, "saved", StringComparison.OrdinalIgnoreCase);
+            payload["pipeline"] = savedSource
+                ? Pipeline("saved", "run_output")
+                : Pipeline("checked", "save");
+        }
         return payload;
     }
 
@@ -1075,6 +1105,7 @@ internal static partial class AiToolHandlers
             },
         };
         if (kind != null) payload["kind"] = kind;
+        payload["pipeline"] = run.Finished ? Pipeline("saved", "run_output") : Pipeline("running", "run_output");
         return payload;
     }
 
