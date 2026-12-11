@@ -2,6 +2,7 @@ using System.Reflection;
 using LTools.Core.Actions;
 using LTools.Core.Ai;
 using LTools.Core.Scripting;
+using LTools.Core.Storage;
 using LTools.Features.Script;
 
 namespace LTools.Core.SelfTest;
@@ -22,6 +23,7 @@ internal static class LtApiSuite
         cases.Add(new("lt", "知识包里没有退役全局的调用", KnowledgeHasNoRetiredNames));
         cases.Add(new("lt", "未知成员 / 参数在编译前报 error", UsageErrors));
         cases.Add(new("lt", "纯函数与单元调用走同一条管线", Runtime));
+        cases.Add(new("lt", "动作数据目录：没有 files/ 时按需建出", ActionDataDirCreatesActionFiles));
         cases.Add(new("lt", "MCP：脚本形态 create / write / check", StagingScriptShape));
         cases.Add(new("lt", "MCP：常驻工具面 10 个", ToolSurface));
         cases.Add(new("lt", "脚本动作：模板可跑 / 源码读写 / 形态派生", ScriptDocument));
@@ -113,7 +115,7 @@ internal static class LtApiSuite
             ("Root", "Fail"),
             ("Stop", "Check"), ("Stop", "Token"),
             ("Cache", "Get"), ("Cache", "Set"), ("Cache", "Remove"), ("Cache", "Clear"),
-            ("Files", "TempDir"), ("Files", "ActionDir"), ("Files", "DataRoot"),
+            ("Files", "TempDir"), ("Files", "ActionDir"), ("Files", "ActionDataDir"), ("Files", "DataRoot"),
         };
 
         foreach ((string domain, string member) in required)
@@ -310,6 +312,59 @@ internal static class LtApiSuite
         Check.True(result.Ok, "lt.Actions.RunStep 应成功：" + result.Error);
         Check.Equal("5", result.Variables.TryGetValue("result", out Value? value) ? value?.AsText() : "",
             "lt.Actions.RunStep 输出回写");
+    }
+
+    /// <summary>
+    /// 动作还没有 <c>files/</c> 时，脚本写「动作数据目录」必须按需建出 <c>actions/&lt;id&gt;/files/data</c>，
+    /// 不能落到运行结束就清的临时目录（新建脚本动作的模板「写表格到 records.md」就是这条路径）。
+    /// </summary>
+    private static void ActionDataDirCreatesActionFiles()
+    {
+        string root = Path.Combine(Path.GetTempPath(),
+            "ltools-selftest-datadir-" + Guid.NewGuid().ToString("N")[..8]);
+        string anchor = Path.Combine(root, "LTools.json");
+        string previous = ActionStore.Anchor;
+        const string ActionId = "01j0datadirselftest00000000";
+
+        try
+        {
+            ActionStore.Anchor = anchor;
+            string files = ActionStore.FilesDir(anchor, ActionId);
+            Check.Equal(files, ActionStore.FilesDirFor(ActionId),
+                "FilesDirFor 只给候选路径，不要求 files/ 已存在");
+            Check.False(Directory.Exists(files), "开始前动作没有 files/");
+
+            var program = new ActionProgram { Id = ActionId, Name = "数据目录" };
+            var step = new Step { Unit = "script.action" };
+            step.In["source"] = StepArg.FromText("""
+                string Main()
+                {
+                    string dir = lt.Files.ActionDataDir();
+                    lt.Files.WriteText(System.IO.Path.Combine(dir, "records.md"), "len=18", false);
+                    return dir;
+                }
+                """);
+            step.Out["value"] = "dir";
+            program.Steps.Add(step);
+
+            ActionRunResult result = new ActionEngine().Run(program, new ActionRunOptions());
+            Check.True(result.Ok, "脚本动作应成功：" + result.Error);
+
+            string dir = result.Variables.TryGetValue("dir", out Value? value) ? value?.AsText() ?? "" : "";
+            Check.Equal(Path.Combine(files, "data"), dir, "数据目录 = actions/<id>/files/data");
+            Check.True(Directory.Exists(files), "没有 files/ 时按需建出");
+
+            string file = Path.Combine(dir, "records.md");
+            Check.True(File.Exists(file), "运行结束后文件仍在动作目录");
+            Check.Equal("len=18", File.Exists(file) ? File.ReadAllText(file) : "", "写入内容正确");
+            Check.Equal(files, ActionStore.ResourceRootFor(ActionId),
+                "写完之后 files/ 就是常规运行资源根");
+        }
+        finally
+        {
+            ActionStore.Anchor = previous;
+            try { Directory.Delete(root, recursive: true); } catch { /* 临时目录 */ }
+        }
     }
 
     private static void StagingScriptShape()

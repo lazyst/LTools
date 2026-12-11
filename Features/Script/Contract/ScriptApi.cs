@@ -25,7 +25,17 @@ internal interface IScriptServices
 {
     string DataRoot { get; }
 
+    /// <summary>资源根（只读）：只有 <c>files/</c> 已经存在时才非空（<c>lt.Files.ActionDir</c> 的语义）。</summary>
     string? FilesDir { get; }
+
+    /// <summary><c>files/</c> 的候选路径：可能还不存在（动作还没有 <c>files/</c>）。</summary>
+    string? FilesPath { get; }
+
+    /// <summary>
+    /// 要往动作里写产物时用的资源根：<c>files/</c> 不存在就建出来。
+    /// 没有可用的动作作用域（自测 / 纯执行）时返回 null，由调用方退回运行期临时目录。
+    /// </summary>
+    string? EnsureFilesDir();
 
     string TempDir { get; }
 
@@ -168,6 +178,12 @@ public sealed class CSharpContext
 
     /// <summary>动作的 <c>files/</c>（草稿是资源根）；没有资源根时为空。</summary>
     public string? FilesDir => _services.FilesDir;
+
+    /// <summary><c>files/</c> 的候选路径：可能还不存在（动作还没有 <c>files/</c>）。</summary>
+    public string? FilesPath => _services.FilesPath;
+
+    /// <summary>往动作里写产物用：<c>files/</c> 不存在就建；没有动作作用域时 null。</summary>
+    internal string? EnsureFilesDir() => _services.EnsureFilesDir();
 
     /// <summary>本次运行专用临时目录；运行结束由宿主清理。</summary>
     public string TempDir => _services.TempDir;

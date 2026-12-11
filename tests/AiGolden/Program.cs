@@ -283,7 +283,9 @@ internal static class Program
                 var text = lt.Selection.GetText();
                 if (string.IsNullOrWhiteSpace(text)) return "";
                 var file = System.IO.Path.Combine(lt.Files.ActionDataDir(), "golden.md");
-                lt.Files.AppendLines(file, new[] { lt.Text.MarkdownRow(DateTime.Now.ToString("yyyy-MM-dd HH:mm"), text) });
+                var row = lt.Text.MarkdownRow(DateTime.Now.ToString("yyyy-MM-dd HH:mm"), lt.Text.MarkdownCell(text));
+                var lines = lt.Files.Exists(file) ? new[] { row } : new[] { "| 时间 | 内容 |", "| --- | --- |", row };
+                lt.Files.AppendLines(file, lines);
                 return text;
             }
             """;

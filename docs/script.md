@@ -92,6 +92,7 @@ C# 脚本有三个动作单元：`script.csharp`（脚本层，默认在 LTools 
 | `lt.Cache` | 本次运行的键值缓存（不落盘，运行结束清空）：`Set` / `Get` / `Remove` / `Clear` |
 | `lt.State.Get / Set / Remove` | `state/values.json` 的跨动作状态；键名全局共享 |
 | `lt.Files.ActionDir` | 当前作用域的资源根：动作 / 草稿的 `files/`，公共子动作是自己的 `files/`；没有资源根时为空串 |
+| `lt.Files.ActionDataDir(name?)` | 动作自己的数据目录 `files/data`（缺失即建）；动作还没有 `files/` 时按需建出，跟着导出 / 备份 / 复制走 |
 | `lt.Files.DataRoot` / `lt.Files.TempDir` | 数据根 / 本次运行临时目录（结束清理） |
 | `lt.Actions.CallSub(name, new { ... })` | 按 Id / 唯一标题调子动作：动作内优先，公共库兜底；同名多个直接报错 |
 | `lt.Actions.RunStep(key, new { ... })` | 调一个单步动作单元，返回输出字典；走与编辑器步骤相同的参数 / 输出 / 追踪 / 预算管线。禁止 `flow.*` / `sub.run` / `script.*` 与带 body 的单元，只能在脚本主线程、只在 `inherit` 模式用 |
@@ -114,8 +115,8 @@ C# 脚本有三个动作单元：`script.csharp`（脚本层，默认在 LTools 
 （参数解析 / 输出 / 轨迹 / 预算），不新增执行路径，也不改动作格式。十四个域：Vars / Log / Stop / Cache /
 Selection / Clipboard / Files / Ui / Window / Apps / Screen / Text / State / Actions，外加根方法 `lt.Fail`。
 知识包 `docs_get("api")` 是索引，`api/<域>` 是逐成员签名；写错域 / 成员 / 参数在检查阶段就带行列报 error。
-普通权限模式下只有纯函数成员（`lt.Text.MarkdownCell` / `lt.Files.ActionDir` / `lt.Vars.*` / `lt.State.*`）可用，
-单元成员与 `lt.Actions.RunStep` 一样报前置条件错误。
+普通权限模式下只有纯函数成员（`lt.Text.MarkdownCell` / `lt.Files.ActionDir` / `lt.Files.ActionDataDir` /
+`lt.Vars.*` / `lt.State.*`）可用，单元成员与 `lt.Actions.RunStep` 一样报前置条件错误。
 
 ## 3.1 常驻脚本
 

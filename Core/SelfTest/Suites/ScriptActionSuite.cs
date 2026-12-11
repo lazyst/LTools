@@ -1,6 +1,7 @@
 using LTools.Core.Actions;
 using LTools.Core.Ai;
 using LTools.Core.Scripting;
+using LTools.Core.Storage;
 using LTools.Features.Script;
 
 namespace LTools.Core.SelfTest;
@@ -41,6 +42,7 @@ internal static class ScriptActionSuite
         cases.Add(new("scriptAction", "AI 草稿检查：编译不过的源码报出来", DraftCheckCompiles));
         cases.Add(new("scriptAction", "字号：默认 16 / 12–20 钳制 / 按阶梯步进", EditorFontLadder));
         cases.Add(new("scriptAction", "起始模板：签名可解析、lt 成员都写对", TemplateIsValid));
+        cases.Add(new("scriptAction", "起始模板：首次写表头，之后只追加数据行", TemplateWritesMarkdownTable));
     }
 
     /// <summary>新建脚本动作的起始模板：能解析出 Main、调用的 lt 成员都真实存在。</summary>
@@ -59,6 +61,67 @@ internal static class ScriptActionSuite
         Check.Contains(ActionShapes.ScriptTemplate, "当前选区", "注释写清读的是当前选区");
         Check.Contains(ActionShapes.ScriptTemplate, "Ctrl+C", "注释写清 UIA 读不到时的模拟复制兜底");
         Check.Contains(ActionShapes.ScriptTemplate, "已记录", "写入成功后给可核对的提示");
+        Check.Contains(ActionShapes.ScriptTemplate, "lt.Files.Exists(file)", "用文件是否存在判断是不是第一次写");
+        Check.Contains(ActionShapes.ScriptTemplate, "| 时间 | 内容 |", "首次写 Markdown 表头");
+        Check.Contains(ActionShapes.ScriptTemplate, "| --- | --- |", "首次写 Markdown 分隔行");
+    }
+
+    /// <summary>
+    /// 起始模板真跑两遍：动作还没有 <c>files/</c> 时第一遍要落「表头 + 分隔行 + 一条数据」，
+    /// 第二遍只追加数据行，表头始终只有一份（把选区换成固定文本，其余照模板原文跑）。
+    /// </summary>
+    private static void TemplateWritesMarkdownTable()
+    {
+        string root = Path.Combine(Path.GetTempPath(),
+            "ltools-selftest-template-" + Guid.NewGuid().ToString("N")[..8]);
+        string anchor = Path.Combine(root, "LTools.json");
+        string previous = ActionStore.Anchor;
+        const string ActionId = "01j0templateselftest0000000";
+
+        try
+        {
+            ActionStore.Anchor = anchor;
+
+            string source = ActionShapes.ScriptTemplate
+                .Replace("lt.Selection.GetText()", "\"自测文本\"");
+            Check.False(source.Contains("lt.Selection.GetText()", StringComparison.Ordinal),
+                "夹具把读取选区换成固定文本，其余照模板跑");
+
+            var program = new ActionProgram { Id = ActionId, Name = "模板表格" };
+            var step = new Step { Unit = ActionShapes.ScriptUnitKey };
+            step.In["source"] = StepArg.FromText(source);
+            program.Steps.Add(step);
+
+            string file = Path.Combine(ActionStore.FilesDir(anchor, ActionId), "data", "records.md");
+            Check.False(Directory.Exists(ActionStore.FilesDir(anchor, ActionId)), "开始前动作没有 files/");
+
+            ActionRunResult first = new ActionEngine().Run(program, new ActionRunOptions());
+            Check.True(first.Ok, "模板第一遍应成功：" + first.Error);
+
+            string[] afterFirst = File.Exists(file) ? File.ReadAllLines(file) : Array.Empty<string>();
+            Check.Equal(3, afterFirst.Length, "首次 = 表头 + 分隔行 + 一条数据");
+            Check.Equal("| 时间 | 内容 |", afterFirst.Length > 0 ? afterFirst[0] : "", "第一行是表头");
+            Check.Equal("| --- | --- |", afterFirst.Length > 1 ? afterFirst[1] : "", "第二行是分隔行");
+            Check.True(afterFirst.Length > 2 && afterFirst[2].Contains("自测文本", StringComparison.Ordinal),
+                "第三行是数据：" + (afterFirst.Length > 2 ? afterFirst[2] : ""));
+
+            ActionRunResult second = new ActionEngine().Run(program, new ActionRunOptions());
+            Check.True(second.Ok, "模板第二遍应成功：" + second.Error);
+
+            string[] afterSecond = afterFirst.Length == 3 && File.Exists(file)
+                ? File.ReadAllLines(file)
+                : Array.Empty<string>();
+            Check.Equal(4, afterSecond.Length, "第二次运行只追加一条数据");
+            Check.Equal(1, afterSecond.Count(line => line == "| 时间 | 内容 |"), "表头只有一份");
+            Check.Equal(1, afterSecond.Count(line => line == "| --- | --- |"), "分隔行只有一份");
+            Check.Equal(2, afterSecond.Count(line => line.Contains("自测文本", StringComparison.Ordinal)),
+                "数据行两条");
+        }
+        finally
+        {
+            ActionStore.Anchor = previous;
+            try { Directory.Delete(root, recursive: true); } catch { /* 临时目录 */ }
+        }
     }
 
     private static void ParseSignature()

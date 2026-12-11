@@ -175,6 +175,10 @@ internal sealed class MemoryScriptServices : IScriptServices
 
     public string? FilesDir => null;
 
+    public string? FilesPath => null;
+
+    public string? EnsureFilesDir() => null;
+
     public string TempDir { get; }
 
     public bool TryGetState(string key, out Value value)
@@ -227,6 +231,16 @@ internal sealed class EngineScriptServices : IScriptServices
 
     public string? FilesDir =>
         _context.ResourceRoot ?? ActionStore.ResourceRootFor(_context.State.Program.Id);
+
+    public string? FilesPath =>
+        _context.ResourceRoot ?? ActionStore.FilesDirFor(_context.State.Program.Id);
+
+    /// <summary>
+    /// 脚本要写 <c>files/data</c> 时按需建出 <c>files/</c>：动作还没有 <c>files/</c> 也能写进自己的目录，
+    /// 不再落到运行结束就清的临时目录（草稿的显式资源根优先，不会动到草稿目录结构）。
+    /// </summary>
+    public string? EnsureFilesDir() =>
+        _context.ResourceRoot ?? ActionStore.EnsureResourceRootFor(_context.State.Program.Id);
 
     public string TempDir { get; }
 

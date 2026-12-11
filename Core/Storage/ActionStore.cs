@@ -89,16 +89,27 @@ internal static class ActionStore
     /// </remarks>
     public static string? ResourceRootFor(string? actionId)
     {
+        string? dir = FilesDirFor(actionId);
+        return dir != null && Directory.Exists(dir) ? dir : null;
+    }
+
+    /// <summary>
+    /// 某个动作的 <c>files/</c> 路径：**不要求存在，也不创建**。
+    /// 给「先拿到候选路径、真要写时再建」的调用方用（脚本的 <c>lt.Files.ActionDataDir</c>、
+    /// 普通权限脚本宿主）；没有可用的 Id / 锚点时 null。
+    /// </summary>
+    public static string? FilesDirFor(string? actionId)
+    {
         if (string.IsNullOrWhiteSpace(actionId) || string.IsNullOrEmpty(Anchor)) return null;
         if (!IsSafeId(actionId)) return null;
-        string dir = FilesDir(Anchor, actionId);
-        return Directory.Exists(dir) ? dir : null;
+        return FilesDir(Anchor, actionId);
     }
 
     /// <summary>
     /// 产物归动作所有的单元用的资源根：和 <see cref="ResourceRootFor"/> 一样，但 <c>files/</c> 不存在时建出来。
-    /// 只给「本来就要往动作里写产物」的单元用（如 <c>script.assembly</c> 生成的 DLL），
-    /// 免得动作还没有 <c>files/</c> 时把产物落到 <c>cache/</c>。普通读取仍用 <see cref="ResourceRootFor"/>。
+    /// 只给「本来就要往动作里写产物」的单元用（如 <c>script.assembly</c> 生成的 DLL、
+    /// 脚本要写的 <c>files/data</c>），免得动作还没有 <c>files/</c> 时把产物落到 <c>cache/</c> 或运行期临时目录。
+    /// 普通读取仍用 <see cref="ResourceRootFor"/>。
     /// </summary>
     /// <remarks>
     /// 没有可用的动作 Id / 锚点（临时程序、自测）时返回 null，由调用方退回运行期目录。
@@ -106,10 +117,9 @@ internal static class ActionStore
     /// </remarks>
     public static string? EnsureResourceRootFor(string? actionId)
     {
-        if (string.IsNullOrWhiteSpace(actionId) || string.IsNullOrEmpty(Anchor)) return null;
-        if (!IsSafeId(actionId)) return null;
+        string? dir = FilesDirFor(actionId);
+        if (dir == null) return null;
 
-        string dir = FilesDir(Anchor, actionId);
         try
         {
             Directory.CreateDirectory(dir);
@@ -146,9 +156,7 @@ internal static class ActionStore
     /// </remarks>
     public static string? EditorResourceRootFor(string? actionId)
     {
-        if (string.IsNullOrWhiteSpace(actionId) || string.IsNullOrEmpty(Anchor)) return null;
-        if (!IsSafeId(actionId)) return null;
-        return FilesDir(Anchor, actionId);
+        return FilesDirFor(actionId);
     }
 
     /// <summary>数据根下的 <c>trash/</c>（删除的动作目录与孤儿图都落这里，保留一段时间）。</summary>

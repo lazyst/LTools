@@ -22,7 +22,7 @@ public static class ActionShapes
     /// <summary>脚本动作的动作单元键。</summary>
     public const string ScriptUnitKey = "script.action";
 
-    /// <summary>新建脚本动作时的起始源码：取选区 → 判空提示 → 写一行到动作数据目录。</summary>
+    /// <summary>新建脚本动作时的起始源码：取选区 → 判空提示 → 写进动作数据目录里带表头的 Markdown 表格。</summary>
     /// <remarks>
     /// 前提：<c>text.selection</c> 读的是**当前选区**（UIA 优先，拿不到时给前台窗口模拟 Ctrl+C）。
     /// 用热键 / 面板磁贴 / 悬浮按钮触发，触发中途别点别的窗口；在脚本窗口点「运行」时前台是本产品自己的编辑器，
@@ -41,7 +41,10 @@ public static class ActionShapes
             }
 
             var file = System.IO.Path.Combine(lt.Files.ActionDataDir(), "records.md");
-            lt.Files.AppendLines(file, new[] { lt.Text.MarkdownRow(DateTime.Now.ToString("yyyy-MM-dd HH:mm"), lt.Text.MarkdownCell(text)) });
+            var row = lt.Text.MarkdownRow(DateTime.Now.ToString("yyyy-MM-dd HH:mm"), lt.Text.MarkdownCell(text));
+            // 第一次写先落表头与分隔行，之后只追加数据行（表头只有一份）。
+            var lines = lt.Files.Exists(file) ? new[] { row } : new[] { "| 时间 | 内容 |", "| --- | --- |", row };
+            lt.Files.AppendLines(file, lines);
             lt.Ui.Notify($"已记录 {text.Length} 字到 records.md");
             return text;
         }

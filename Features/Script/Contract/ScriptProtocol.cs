@@ -94,6 +94,11 @@ internal sealed class ScriptMessage
 
     public string? dataRoot { get; set; }
 
+    /// <summary>
+    /// <c>files/</c> 的候选路径：可能还不存在（动作还没有 <c>files/</c>）。
+    /// 宿主在脚本写 <c>lt.Files.ActionDataDir()</c> 时按需建出来；<c>lt.Files.ActionDir</c>
+    /// 仍只在目录已存在时非空。
+    /// </summary>
     public string? filesDir { get; set; }
 
     public string? runId { get; set; }
@@ -146,8 +151,8 @@ internal static class ScriptProtocol
     /// <summary>协议名；改名 / 改字段含义时一起改 <see cref="Version"/>。</summary>
     public const string Name = "ltools-script";
 
-    /// <summary>协议版本：<c>apartment</c> 取代 <c>ui</c> 后从 1 升到 2。</summary>
-    public const int Version = 2;
+    /// <summary>协议版本：<c>filesDir</c> 改为「候选路径（可能不存在，宿主按需建）」后从 2 升到 3。</summary>
+    public const int Version = 3;
 
     /// <summary>握手校验：协议名或版本对不上直接拒绝，不静默按旧语义跑。</summary>
     public static void ValidateHello(ScriptMessage hello)

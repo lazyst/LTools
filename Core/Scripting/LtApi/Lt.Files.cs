@@ -66,12 +66,17 @@ public sealed class LtFiles
 
     /// <summary>
     /// 动作自己的数据目录（<c>files/data</c>），缺失即建；可选子目录名。
-    /// 跟着动作一起导出 / 备份，不用用户手拼路径。
+    /// 跟着动作一起导出 / 备份 / 复制，不用用户手拼路径。
     /// </summary>
-    [LtUnit(null, Summary = "动作自己的数据目录（files/data，缺失即建）", Returns = "string")]
+    /// <remarks>
+    /// 动作还没有 <c>files/</c> 时**按需把它建出来**，不会落到运行结束就清的临时目录
+    /// （见 <see cref="CSharpContext.EnsureFilesDir"/>）；只有没有动作作用域（自测 / 纯执行）
+    /// 才退回 <see cref="CSharpContext.TempDir"/>。
+    /// </remarks>
+    [LtUnit(null, Summary = "动作自己的数据目录（files/data，缺失即建；动作没有 files/ 时按需建出）", Returns = "string")]
     public string ActionDataDir(string? name = null)
     {
-        string root = _lt.Context.FilesDir ?? _lt.Context.TempDir;
+        string root = _lt.Context.EnsureFilesDir() ?? _lt.Context.TempDir;
         string dir = Path.Combine(root, "data");
         string child = (name ?? "").Trim();
         if (child.Length > 0)

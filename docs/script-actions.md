@@ -50,8 +50,8 @@ void Reset() { … }
 - 源码视图的改动随「确定 / 保存」写回步骤；切目标（动作 ↔ 子动作）前也会先写回，不会吞改动。
 - `sourceFile` 指了文件时源码视图只读（文件优先），改代码请改文件。
 - **独立脚本窗口**（`Views/ScriptAction/ScriptActionWindow`）：「新建脚本动作」（面板 / 分组 / 空白处 /
-  面板管理的右键）直接进这个窗口，起始模板可跑（取选区 → 判空提示 → 写一行到
-  `files/data/records.md`）。窗口与内嵌源码视图是同一份 `ActionProgram`，保存同样走源码写回 +
+  面板管理的右键）直接进这个窗口，起始模板可跑（取选区 → 判空提示 → 写进
+  `files/data/records.md`，首次写表头）。窗口与内嵌源码视图是同一份 `ActionProgram`，保存同样走源码写回 +
   `ScriptParamsSync`；测试面板分「输出 / 变量变化 / 问题」，问题双击跳行。
   - 起始模板读的是**当前选区**：先问前台焦点元素（UIA `TextPattern`），拿不到再对前台窗口模拟一次
     `Ctrl+C`（读前快照整份剪贴板、读完原样还原，注入走 `InputGate`）。用热键 / 面板磁贴 / 悬浮按钮触发，
@@ -63,6 +63,11 @@ void Reset() { … }
   - 起始模板用 `lt.Text.MarkdownCell` 转义单元格（内容带 `|` 或换行不会撑坏表格），写入成功后
     再用 `lt.Ui.Notify` 提示「已记录 N 字到 records.md」：提示是宿主右下角的 4 秒卡片，容易错过，
     所以别把「有没有看到提示」当成写没写成功的判据，看文件。
+  - `lt.Files.ActionDataDir()` 写的是**动作自己的** `files/data`：动作还没有 `files/` 时按需建出来
+    （`ActionStore.EnsureResourceRootFor`），不是本次运行的临时目录；导出 / 备份 / 复制动作都会带上它。
+    `lt.Files.ActionDir` 仍是「只有 `files/` 已存在才非空」。
+  - 起始模板写的是**带表头的 Markdown 表格**：第一次写先落 `| 时间 | 内容 |` 与 `| --- | --- |`，
+    之后只追加数据行（用 `lt.Files.Exists(file)` 判断），所以 `records.md` 可以直接粘进表格工具。
 - 测试面板是白卡 + 下划线页签（`PanelTabControl` / `PanelTabItem`），高度 220；页签右侧是整条工具区：
   **复制**（当前页：输出原文 / 变量表 / 问题表；表格是制表符分隔）、**清空**（红字，只清当前页）、
   **自动滚动**（默认勾上，只在输出页可用）。

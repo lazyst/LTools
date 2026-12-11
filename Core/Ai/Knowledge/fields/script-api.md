@@ -32,6 +32,7 @@
 | `lt.Stop.Check()` | 协作式停止点（停止热键 / 超时会抛已停止） |
 | `lt.Cache` | 本次运行内的键值缓存（`Set` / `Get` / `Remove` / `Clear`），不落盘 |
 | `lt.Files.ActionDir` | 动作 / 草稿的 `files/`（资源根）；没有时为空串 |
+| `lt.Files.ActionDataDir(name?)` | 动作自己的 `files/data`（缺失即建）；动作还没有 `files/` 时按需建出，跟着导出 / 备份走 |
 | `lt.Files.TempDir` | 本次运行的临时目录（结束由宿主清理） |
 | `lt.Files.DataRoot` | LTools 数据根 |
 | `lt.State.Get / Set / Remove` | 跨动作状态（同 `state.*`） |

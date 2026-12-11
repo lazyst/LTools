@@ -55,6 +55,7 @@ internal static class Program
         Run("codeFile：AutoHotkey 脚本读文件", AhkCodeFile);
         Run("codeFile：C# 程序集读文件", AssemblyCodeFile);
         Run("script.assembly：动作没有 files/ 时按需建出", AssemblyCreatesActionFiles);
+        Run("script.action：动作没有 files/ 时数据目录按需建出", ScriptWritesActionDataDir);
         Run("动作链：assembly → csharp 加载 DLL", ChainAssemblyToCSharp);
         Run("动作链：assembly → dotnet 文件应用", ChainAssemblyToDotNet);
         Run("COM：附着已运行的 Word / Excel", ComAttach);
@@ -394,6 +395,72 @@ internal static class Program
             Check(dll.StartsWith(files + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase),
                 "DLL 落到动作 files/：" + dll);
             Check(File.Exists(dll), "DLL 已生成");
+        }
+        finally
+        {
+            ActionStore.Anchor = previous;
+            try { Directory.Delete(root, recursive: true); } catch { /* 临时目录 */ }
+        }
+    }
+
+    /// <summary>
+    /// 动作还没有 <c>files/</c> 时，脚本写 <c>lt.Files.ActionDataDir()</c> 要按需建出
+    /// <c>actions/&lt;id&gt;/files/data</c>，不能落到运行结束就清的临时目录。
+    /// 继承（进程内）与普通权限（脚本宿主）两条路都要走到。
+    /// </summary>
+    private static void ScriptWritesActionDataDir()
+    {
+        const string id = "01j0scriptsmokedatadir";
+        string root = Path.Combine(Path.GetTempPath(), "ltools-script-smoke",
+            Guid.NewGuid().ToString("N"));
+        string anchor = Path.Combine(root, "LTools.json");
+        string previous = ActionStore.Anchor;
+
+        try
+        {
+            ActionStore.Anchor = anchor;
+
+            foreach (string permission in new[] { "inherit", "normal" })
+            {
+                if (permission == "normal" && !IsElevated())
+                {
+                    Console.WriteLine("SKIP 普通权限：动作数据目录（当前冒烟进程不是管理员）");
+                    continue;
+                }
+
+                // 每一轮都从「没有 files/」开始，证明两条路各自会按需建。
+                try { Directory.Delete(ActionStore.FilesDir(anchor, id), recursive: true); }
+                catch { /* 不存在 */ }
+
+                string files = ActionStore.FilesDir(anchor, id);
+                string expected = Path.Combine(files, "data");
+
+                var program = new ActionProgram { Id = id, Name = "数据目录 " + permission };
+                var step = new Step { Unit = "script.action" };
+                step.In["permission"] = StepArg.FromText(permission);
+                step.In["timeoutMs"] = StepArg.FromText("30000");
+                step.In["source"] = StepArg.FromText("""
+                    string Main()
+                    {
+                        string dir = lt.Files.ActionDataDir();
+                        System.IO.File.WriteAllText(System.IO.Path.Combine(dir, "records.md"), "len=18");
+                        return dir;
+                    }
+                    """);
+                step.Out["value"] = "dir";
+                program.Steps.Add(step);
+
+                ActionRunResult result = new ActionEngine().Run(program, new ActionRunOptions());
+                Check(result.Ok, $"动作没有 files/ 也能写数据目录（{permission}）：" + result.Error);
+
+                string dir = TextOf(result, "dir");
+                Check(string.Equals(expected, dir, StringComparison.OrdinalIgnoreCase),
+                    $"数据目录落在动作 files/data（{permission}）：" + dir);
+                string file = Path.Combine(dir, "records.md");
+                Check(File.Exists(file), $"运行结束后文件仍在（{permission}）：" + file);
+                Check(File.Exists(file) && File.ReadAllText(file) == "len=18",
+                    $"写入内容正确（{permission}）");
+            }
         }
         finally
         {

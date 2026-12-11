@@ -191,12 +191,14 @@ public sealed class CSharpScriptUnit : IStepUnit, IValidatingUnit
         if (permission == "normal")
         {
             var services = new EngineScriptServices(ctx, tempDir: "");
-            // 脚本看到的 files/ 与解析 #r / #load 的基准必须是同一个目录。
-            string? filesDir = services.FilesDir;
+            // 解析 #r / #load 的基准 = 已经存在的 files/（与进程内口径一致）；
+            // 传给宿主的 filesDir 是候选路径：动作还没有 files/ 时，脚本写数据目录要能按需建出来。
+            string? baseDirectory = services.FilesDir;
+            string? filesDir = services.FilesPath;
             using ScriptHostClient client = ScriptHostClient.Start(
                 Guid.NewGuid().ToString("N"), services, ctx.Token);
             result = client.RunScript(
-                code, references, filesDir, filesDir, apartment, timeoutMs,
+                code, references, baseDirectory, filesDir, apartment, timeoutMs,
                 ctx.Scope, ctx.Token);
         }
         else

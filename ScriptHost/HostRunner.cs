@@ -40,19 +40,41 @@ internal sealed class DictionaryVariableStore : IScriptVariableStore
 internal sealed class HostScriptServices : IScriptServices
 {
     private readonly HostConnection _connection;
+    private readonly string? _filesPath;
 
     public HostScriptServices(
         HostConnection connection, string dataRoot, string? filesDir, string tempDir)
     {
         _connection = connection;
         DataRoot = dataRoot;
-        FilesDir = filesDir;
+        _filesPath = filesDir;
         TempDir = tempDir;
     }
 
     public string DataRoot { get; }
 
-    public string? FilesDir { get; }
+    /// <summary>父进程给的可能是候选路径：只有目录真的存在才当资源根（与进程内口径一致）。</summary>
+    public string? FilesDir =>
+        _filesPath != null && Directory.Exists(_filesPath) ? _filesPath : null;
+
+    public string? FilesPath => _filesPath;
+
+    /// <summary>脚本要写 <c>files/data</c> 时按需建出动作目录；建不出来返回 null（调用方退回临时目录）。</summary>
+    public string? EnsureFilesDir()
+    {
+        if (FilesDir is { Length: > 0 } existing) return existing;
+        if (string.IsNullOrEmpty(_filesPath)) return null;
+
+        try
+        {
+            Directory.CreateDirectory(_filesPath);
+            return _filesPath;
+        }
+        catch
+        {
+            return null;
+        }
+    }
 
     public string TempDir { get; }
 
