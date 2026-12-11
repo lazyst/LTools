@@ -30,6 +30,12 @@ internal static class SuperPanel
     private static SuperPanelWindow? _window;
     private static SuperPanelWindow? _parked;
     private static int _invokeX, _invokeY;
+
+    /// <summary>
+    /// 唤起面板时记下的目标窗口：动作跑完收起面板后把前台还给它。
+    /// Windows 只会随便挑「下一个」窗口（浏览器多窗口时经常挑错），动作就在别的窗口上取选区 / 注入。
+    /// </summary>
+    private static IntPtr _targetHwnd;
     private static bool _hiddenForRecording;
     private static bool _prewarmed;
 
@@ -371,6 +377,12 @@ internal static class SuperPanel
             if (contextHwnd != IntPtr.Zero && !ForegroundApp.IsShellWindow(targetHwnd))
                 WindowAction.ActivateNoWait(targetHwnd);
 
+            // 记住目标窗口：动作跑完 CloseAfterUse 收起面板时要把前台还给它。
+            // 桌面 / 任务栏和 LTools 自己的窗口不记（没有可还的「目标程序」）。
+            _targetHwnd = !ForegroundApp.IsShellWindow(targetHwnd) && !ForegroundApp.IsOwnWindow(targetHwnd)
+                ? targetHwnd
+                : IntPtr.Zero;
+
             // 预热好的那一扇先接上：省掉建窗 / BAML / 首次渲染，第一次唤起就和后续一样快。
             var win = _parked;
             _parked = null;
@@ -440,6 +452,7 @@ internal static class SuperPanel
         if (w == null) return;
         _window = null;
         _hiddenForRecording = false;
+        _targetHwnd = IntPtr.Zero;   // 主动收起：不替用户还焦点（下一次唤起会重新记）
         PublishMirror();   // 先撤镜像：钩子线程立刻知道面板已关，不必等窗口隐藏完
 
         try
@@ -463,10 +476,20 @@ internal static class SuperPanel
     /// 用完即收：跑完一个动作 / 草稿之后收起面板。
     /// **钉住时不收**——钉住就是把它当工具盘（用户要求：点动作、右键编辑都不该让它消失）。
     /// </summary>
+    /// <remarks>
+    /// 收起后把前台还给唤起时的目标窗口：Hide 之后 Windows 只会挑「下一个」窗口，
+    /// 浏览器这类多窗口程序经常挑中另一个窗口，动作就会在错的窗口上取选区 / 注入。
+    /// </remarks>
     internal static void CloseAfterUse()
     {
         if (!ShouldDismissAfterUse(IsPinned)) return;
+
+        IntPtr target = _targetHwnd;
+        _targetHwnd = IntPtr.Zero;
         Close();
+
+        if (target != IntPtr.Zero && Win32.IsWindow(target))
+            WindowAction.ActivateNoWait(target);
     }
 
     /// <summary>

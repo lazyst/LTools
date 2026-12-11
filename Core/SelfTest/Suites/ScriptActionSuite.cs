@@ -40,6 +40,25 @@ internal static class ScriptActionSuite
         cases.Add(new("scriptAction", "校验：界面代码按源码推断 normal + ui", ValidateUiInference));
         cases.Add(new("scriptAction", "AI 草稿检查：编译不过的源码报出来", DraftCheckCompiles));
         cases.Add(new("scriptAction", "字号：默认 16 / 12–20 钳制 / 按阶梯步进", EditorFontLadder));
+        cases.Add(new("scriptAction", "起始模板：签名可解析、lt 成员都写对", TemplateIsValid));
+    }
+
+    /// <summary>新建脚本动作的起始模板：能解析出 Main、调用的 lt 成员都真实存在。</summary>
+    private static void TemplateIsValid()
+    {
+        ScriptSignature signature = ScriptSignature.Parse(ActionShapes.ScriptTemplate);
+        Check.True(signature.Ok, "模板应解析通过：" + string.Join("；", signature.Errors));
+        Check.Equal("Main", signature.Entry?.Name, "模板入口是 Main");
+        Check.Equal(0, signature.Entry?.Params.Count ?? -1, "模板 Main 无参数");
+
+        IReadOnlyList<LtIssue> issues = LtUsage.Check(ActionShapes.ScriptTemplate);
+        Check.Equal(0, issues.Count,
+            "模板里的 lt 成员都真实存在：" + string.Join("；", issues.Select(x => x.Message)));
+
+        Check.Contains(ActionShapes.ScriptTemplate, "lt.Text.MarkdownCell(text)", "示例把文本转义成表格单元格");
+        Check.Contains(ActionShapes.ScriptTemplate, "当前选区", "注释写清读的是当前选区");
+        Check.Contains(ActionShapes.ScriptTemplate, "Ctrl+C", "注释写清 UIA 读不到时的模拟复制兜底");
+        Check.Contains(ActionShapes.ScriptTemplate, "已记录", "写入成功后给可核对的提示");
     }
 
     private static void ParseSignature()

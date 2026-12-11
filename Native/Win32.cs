@@ -344,6 +344,48 @@ internal static class Win32
     [DllImport("kernel32.dll")]
     public static extern uint GetCurrentThreadId();
 
+    // —— 进程可执行文件路径（快速、不做模块枚举）——
+
+    private const uint ProcessQueryLimitedInformation = 0x1000;
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr OpenProcess(uint access, bool inheritHandle, int processId);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool QueryFullProcessImageName(IntPtr process, uint flags,
+        StringBuilder name, ref int size);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool CloseHandle(IntPtr handle);
+
+    /// <summary>
+    /// 读进程的可执行文件完整路径。打不开 / 没有权限 / 进程已退出时返回 false。
+    /// </summary>
+    /// <remarks>
+    /// 别用 <see cref="System.Diagnostics.Process.MainModule"/>：它要枚举模块，单次可达几十毫秒；
+    /// 这里每个读选区动作都会查一次，走 <c>QueryFullProcessImageName</c> 只要零点几毫秒。
+    /// </remarks>
+    public static bool TryGetProcessPath(uint processId, out string path)
+    {
+        path = "";
+        if (processId == 0) return false;
+
+        IntPtr handle = OpenProcess(ProcessQueryLimitedInformation, false, (int)processId);
+        if (handle == IntPtr.Zero) return false;
+        try
+        {
+            var buffer = new StringBuilder(1024);
+            int size = buffer.Capacity;
+            if (!QueryFullProcessImageName(handle, 0, buffer, ref size)) return false;
+            path = buffer.ToString(0, size);
+            return path.Length > 0;
+        }
+        finally
+        {
+            CloseHandle(handle);
+        }
+    }
+
     [DllImport("user32.dll")]
     public static extern bool IsWindowVisible(IntPtr hWnd);
 

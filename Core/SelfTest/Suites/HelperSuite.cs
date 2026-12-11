@@ -4,6 +4,7 @@ using System.Text;
 using LTools.Core.Actions;
 using LTools.Features;
 using LTools.Features.Script;
+using LTools.Native;
 
 namespace LTools.Core.SelfTest;
 
@@ -21,6 +22,8 @@ internal static class HelperSuite
         cases.Add(new("helpers", "变量路径解析", ScopePaths));
         cases.Add(new("helpers", "等待上限：0 / -1 / 有限", TimeoutRules));
         cases.Add(new("helpers", "路径：正斜杠统一 / 文件路径拆起始目录", PathNormalization));
+        cases.Add(new("helpers", "自身进程判定：同目录的产品 exe 才算自己", OwnProcessRules));
+        cases.Add(new("helpers", "选区兜底：模拟复制的前台判定 / 剪贴板备份还原", SelectionFallbackRules));
         cases.Add(new("helpers", "动作工作目录：先认动作自己的目录", WorkdirResolution));
         cases.Add(new("helpers", "工作目录解析基准：自动 / 动作目录 / LTools 目录", WorkdirBasis));
         cases.Add(new("helpers", "命令输出解码：UTF-8 优先、OEM 兜底", CommandOutputDecoding));
@@ -66,6 +69,80 @@ internal static class HelperSuite
         finally
         {
             try { Directory.Delete(root, recursive: true); } catch { /* 文件可能还被占用 */ }
+        }
+    }
+
+    /// <summary>
+    /// 「这是我的窗口吗」：窗口都在 UiHost / ScriptHost / BrowserHost 里，只看 pid 会漏；
+    /// 判据 = 同安装目录下的产品 exe（查不到路径 / 查询抛异常都当「不是我们的」）。
+    /// </summary>
+    private static void OwnProcessRules()
+    {
+        string self = Environment.ProcessPath ?? "";
+        string dir = Path.GetDirectoryName(self) ?? "";
+        string other = Path.Combine(Path.GetTempPath(), "ltools-other-" + Guid.NewGuid().ToString("N")[..8]);
+
+        Check.True(SelectionCapture.IsOwnProcess((uint)Environment.ProcessId, _ => null),
+            "当前进程的 pid 直接算自己（不看路径）");
+        Check.True(SelectionCapture.IsOwnProcess(424242, _ => Path.Combine(dir, "UiHost.exe")),
+            "同目录的 UiHost 算自己");
+        Check.True(SelectionCapture.IsOwnProcess(424242, _ => Path.Combine(dir, "LTools.ScriptHost.exe")),
+            "同目录的 ScriptHost 算自己");
+
+        Check.False(SelectionCapture.IsOwnProcess(424242, _ => Path.Combine(other, "UiHost.exe")),
+            "别的目录下的同名 exe 不算自己");
+        Check.False(SelectionCapture.IsOwnProcess(424242, _ => Path.Combine(dir, "notepad.exe")),
+            "同目录下的别的程序不算自己");
+        Check.False(SelectionCapture.IsOwnProcess(424242, _ => null),
+            "拿不到路径时不抛，算「不是我们的」");
+        Check.False(SelectionCapture.IsOwnProcess(424242, _ => throw new InvalidOperationException("boom")),
+            "路径查询抛异常时算「不是我们的」");
+
+        Check.True(Win32.TryGetProcessPath((uint)Environment.ProcessId, out string selfPath)
+                   && string.Equals(selfPath, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase),
+            "真查一次进程路径：QueryFullProcessImageName 读回自己的 exe");
+    }
+
+    /// <summary>
+    /// 选区兜底的纯逻辑：能不能对前台模拟 Ctrl+C（自己的窗口不注入），以及
+    /// 「备份 → 读 → 还原」作用域真的把用户剪贴板放回去。
+    /// </summary>
+    private static void SelectionFallbackRules()
+    {
+        var any = new IntPtr(0x1234);
+        Check.False(SelectionCapture.ShouldSimulateCopy(IntPtr.Zero, _ => false), "没有前台窗口时不注入");
+        Check.False(SelectionCapture.ShouldSimulateCopy(any, _ => true), "前台是本产品窗口时不注入");
+        Check.True(SelectionCapture.ShouldSimulateCopy(any, _ => false), "前台是别的程序时注入");
+        Check.False(SelectionCapture.ShouldSimulateCopy(any, _ => throw new InvalidOperationException("boom")),
+            "前台判定抛异常时不注入");
+
+        // 真剪贴板：备份作用域内的清空 / 读取，结束后必须还原成用户原来的内容。
+        string marker = "ltools-selftest-clip-" + Guid.NewGuid().ToString("N");
+        System.Windows.IDataObject? before = null;
+        try { before = System.Windows.Clipboard.GetDataObject(); } catch { /* 被占用：只测返回值 */ }
+
+        try
+        {
+            try { System.Windows.Clipboard.SetText(marker); }
+            catch { Check.Note("剪贴板被占用，跳过还原用例"); return; }
+
+            string result = SelectionCapture.WithClipboardBackup(() =>
+            {
+                LTools.Native.NativeClipboard.Clear();
+                return "read-ok";
+            });
+
+            Check.Equal("read-ok", result, "备份作用域把读操作的结果带出来");
+            Check.Equal(marker, System.Windows.Clipboard.GetText(), "读操作清空剪贴板后仍还原成用户原来的内容");
+        }
+        finally
+        {
+            try
+            {
+                if (before != null) System.Windows.Clipboard.SetDataObject(before, copy: true);
+                else System.Windows.Clipboard.Clear();
+            }
+            catch { /* 还原失败不影响自测结论 */ }
         }
     }
 
