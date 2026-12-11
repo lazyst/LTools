@@ -8,7 +8,7 @@
 - 采纳只能由用户在面板左栏的暂存区点；你没有采纳能力，也不要声称已采纳。
 - 真实执行只受「设置 → 连接 → AI 助手 → 允许 AI 真跑」控制；关着时 `staging_run` 与真跑类工具（`probe` / `http` /
   `browser_*`）返回 `real_run_disabled`，别反复重试。
-- 不发明动作单元键、参数键、输出键、选项值。键以 `units_list` / `units_get` 为准。
+- 不发明动作单元键、参数键、输出键、选项值。键以 `units_list` / `docs_get("units/<key>")` / `units_get` 为准。
 - 脚本动作：参数以 `Main` 签名为准（`[ActionParameter]`），别手写 input 变量；
   菜单方法用 `[ActionMenu]`（无参 `void`，标题唯一），点击只跑那个方法。
 - 一个意图查一次。没命中就说没命中，不换同义词反复查。
@@ -27,7 +27,7 @@
 - 步骤优先写成「一行一步」文本：`create(stepsText, check=true)` 一次拿草稿 + revision + compact check；
   整份动作文本（变量 + steps + 子动作）用 `open(format="text")` 读回，写完再 open 应一字不差。
 - `create` / `write` / `patch` / `check` 都回 `revision`，直接用；只有并发冲突（`version_conflict`）才重读。
-- `guide(task)` 在 `normal` 下直接带路线要用的精简卡（`routes[].cards`），先照卡写；缺参数再 `units_get`。
+- `guide(task)` 在 `normal` 下直接带路线要用的精简卡（`routes[].cards`），先照卡写；缺参数再查单卡 / `units_get`。
 - `staging_patch` 做最小改动；`staging_write` 整份覆盖，返回摘要与警告；两者默认不回 diff（要就 `diff=true`）。
 - `check` 默认 compact：`ok` / `blocking` / `warning` / `errors≤5` / `issues≤5` / `checkToken`。
   要 `usedSpecs` / `schema` / `sourceDiff` 时传 `sections`；只证明结构与脚本语法，`runnable=true` 才允许跑。
@@ -54,8 +54,9 @@
 ## 读取纪律
 
 - `tools/list` 只挂 10 个常驻工具；其余（`probe` / `screenshot` / `uia_tree` / `actions_get` / `staging_open` /
-  `staging_list` / `staging_delete` / `health` / `browser_*` …）**按名字调用**，清单见 `guide` 回执的 `toolGroups`。
+  `staging_list` / `staging_delete` / `health` / `browser_*` …）**按名字调用**；清单用 `health.toolGroups` 或
+  `guide(depth="full")`。
 - 本文件 + `index` 通常够开工；领域细节按 `guide` / 技能里的引用**按需读**。
 - `guide.route.cards` 与 `units_get` 的默认精简卡负责「怎么写」；`sections=full` 才要完整旧字段。
 - 找零散事实用 `knowledge_grep(query)`；单张单元小卡用 `docs_get("units/<key>")`。
-- 不要整份读 `docs_get("units")`；示例优先看 `units_get(key).example` 与 `examples`，照抄后只改参数。
+- `units` 只是目录页；示例优先看 `units_get(key).example` 与 `examples`，照抄后只改参数。

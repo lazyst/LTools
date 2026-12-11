@@ -50,11 +50,12 @@ dotnet run -- --label "P1P2 后"     # 优化后；同名 label 覆盖
 - **首次 check**：`checkScripts=false` 下的 `ok && runnable`；warning 不算失败，但要读。
 - **真跑 / 轨迹视图**：额外建一个 `flow.set + data.calc` 的无副作用草稿，`staging_run(wait:true)` 一次，
   确认 `state=ok`、`traceTotal≥2`、`outputs.y=3`；`AllowRealRun=false` 时跳过（护栏由 `tests/AiSmoke` 覆盖）。
-- **探针**：guide(brief/normal)、units_list、干净 / 错误 check、StepText 2 步往返。
+- **探针**：guide(默认 / brief / normal，各 ≤2,000 字符)、units_list 默认（≤3,200）、干净 / 错误 check、StepText 2 步往返。
 - **真实动作库文本往返**：最多 5 份正式动作 `open(format=text)` → `write(stepsText)` → `open(format=text)`，
   两次文本必须一字不差。
 
 ## 当前结果
 
 见 [golden-results.md](golden-results.md)：14 / 14 首次通过，tools/list ≤2,200 token，
-干净 check ≤700 字符、错误 check ≤1,500、2 步 StepText ≤800，真跑 `state=ok`。
+guide 默认 ≤2,000 字符、units_list 默认 ≤3,200、干净 check ≤700 字符、错误 check ≤1,500、
+2 步 StepText ≤800，真跑 `state=ok`。

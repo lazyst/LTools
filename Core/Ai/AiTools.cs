@@ -25,7 +25,7 @@ public sealed class AiTools
     public static string Health() => AiToolHandlers.Call("ltools_health", null, AiToolHandlers.Health);
 
     [McpServerTool(Name = "ltools_docs_get"), Description(
-        "读知识文件：index / rules / format / units / api/<域> / skills/<名> / fields/<名> / units/<key>；names≤5，按行切片。")]
+        "读知识：index / rules / format / format-full / capabilities / units / api/<域> / skills / fields / units/<key>；names≤5，按行切片。")]
     public static string DocsGet(
         string? name = null,
         string[]? names = null,
@@ -64,7 +64,7 @@ public sealed class AiTools
         AiToolHandlers.Call("ltools_skill_load", null, () => AiToolHandlers.SkillLoad(name));
 
     [McpServerTool(Name = "ltools_units_list"), Description(
-        "单元索引（默认 30 条）：query / produces / consumes 过滤，limit / offset 分页。")]
+        "单元索引：默认 30 条（key / summary / in / out）；query / produces / consumes 过滤，brief=false 详细。")]
     public static string UnitsList(
         string? query = null,
         string? produces = null,
@@ -77,7 +77,7 @@ public sealed class AiTools
             () => AiToolHandlers.UnitsList(query, produces, consumes, limit, offset, brief, fields));
 
     [McpServerTool(Name = "ltools_units_get"), Description(
-        "取单元规格：默认精简卡；sections=full 回完整字段与 example。keys≤20。")]
+        "取单元规格：默认精简卡；sections=full 回完整字段。keys≤20。")]
     public static string UnitsGet(
         string? key = null,
         string[]? keys = null,

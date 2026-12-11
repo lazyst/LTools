@@ -11,7 +11,8 @@
 ## 开工顺序
 
 1. `ltools_guide(task)` 拿路线；`normal` 直接带 `routes[].cards`（路线要用的精简卡），读一张就能开工。
-2. 卡里没有的参数再 `units_get(key)` / `units_list(query)`；需要完整旧字段才 `sections=full`。
+2. 卡里没有的参数：`units_list(query)` 找键 → `docs_get("units/<key>")` 单卡 → 缺参数再 `units_get(key)`；
+   需要完整旧字段才 `sections=full`。
 3. 需要真实取值（窗口 / 控件 / 屏幕 / 文件 / 接口）时用只读工具探一次，不要猜。
 4. `staging_create(title, description, stepsText=…, check=true)` 一次建草稿 + 写初稿 + 校验（推荐）；
    或先建空草稿再 `staging_write(stepsText=…)`；只改一两处用 `staging_patch`。

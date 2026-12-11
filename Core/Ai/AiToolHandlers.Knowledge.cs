@@ -10,38 +10,21 @@ internal static partial class AiToolHandlers
     /// <summary>任务路由（与 <c>index.md</c> 同一套说法；改这里同步改源文件）。</summary>
     private static readonly (string When, string? Skill, string Docs, string Units, string[] Cards, string? Slice)[] Routes =
     {
-        ("新建动作 / 组合流程", "author-action", "rules → format → 单元卡片", "按能力地图挑", Array.Empty<string>(), "rules"),
+        ("新建动作 / 组合流程", "author-action", "rules → format（摘要）→ 单元单卡", "units_list → docs_get(\"units/<key>\")", Array.Empty<string>(), "rules"),
         ("改用户已有动作", "edit-action", "format §4", "actions_get(view=summary)", Array.Empty<string>(), "format"),
         ("文本 / 表格 / 数据 / 文件 / JSON / 多分支", "script-action", "fields/script-api", "script.action", new[] { "script.action" }, "fields/script-api"),
         ("网页自动化", "browser", "fields/browser-locators", "browser.*", new[] { "browser.open", "browser.getText" }, "fields/browser-locators"),
         ("用户界面（表单 / 卡片 / 列表）", "ui-xaml", "fields/ui-xaml", "ui.xaml", new[] { "ui.xaml", "ui.toast" }, "fields/ui-xaml"),
         ("脚本（默认 C#；Python / PS / AHK 按依赖挑）", "scripts", "fields/script-api → format §6", "script.csharp → assembly / ahk", new[] { "script.csharp" }, "fields/script-api"),
         ("整个动作写成一段 C#（Main 参数 / 返回值 / 动作菜单）", "script-action", "fields/script-api", "script.action", new[] { "script.action" }, "fields/script-api"),
-        ("速记 / 局域网共享 / 面板 / 暂存区 / 备份", null, "index 能力地图", "ltools.*", Array.Empty<string>(), "index"),
-        ("图片 / 二维码 / 截图处理", null, "单元卡片", "image.* / screen.*", new[] { "image.transform", "screen.capture" }, null),
+        ("速记 / 局域网共享 / 面板 / 暂存区 / 备份", null, "capabilities", "ltools.*", Array.Empty<string>(), "capabilities"),
+        ("图片 / 二维码 / 截图处理", null, "单卡 units/<key>", "image.* / screen.*", new[] { "image.transform", "screen.capture" }, null),
         ("截图 / OCR / 识字 / 屏幕取字", "desktop-inspect", "fields/screen-region", "screen.capture / screen.ocr / screen.findText", new[] { "screen.capture", "screen.ocr" }, "fields/screen-region"),
         ("并行 / 后台运行 / 等另一个动作", "flows", "fields/conditions", "flow.parallel / run.start / run.wait", new[] { "flow.parallel" }, "fields/conditions"),
-        ("窗口 / 控件 / 桌面 / 截图 / 取点 / 找图", "desktop-inspect", "单元卡片", "window.* / ui.uia / screen.*", new[] { "window.wait", "ui.uia" }, null),
+        ("窗口 / 控件 / 桌面 / 截图 / 取点 / 找图", "desktop-inspect", "单卡 units/<key>", "window.* / ui.uia / screen.*", new[] { "window.wait", "ui.uia" }, null),
         ("条件 / 循环 / 并行", null, "fields/conditions", "flow.if / flow.forEach / flow.parallel", new[] { "flow.if" }, "fields/conditions"),
         ("特殊值 / 键鼠录制数据", null, "fields/special-values / fields/macro-data", "—", Array.Empty<string>(), "fields/special-values"),
         ("失败性质 / 重试", null, "fields/failures", "retryOn / retry", Array.Empty<string>(), "fields/failures"),
-    };
-
-    /// <summary>能力地图：用户想要 → 首选 → 不要（与 <c>index.md</c> 同一份，这里只留摘要）。</summary>
-    private static readonly (string Want, string Use, string Avoid)[] CapabilityMap =
-    {
-        ("等窗口出现 / 消失", "window.wait", "flow.delay 猜时间"),
-        ("等剪贴板结果", "input.waitClipboard", "循环读剪贴板 + delay"),
-        ("找屏幕上的字 / 图", "screen.findText / screen.findImage", "像素循环 / 脚本 OCR"),
-        ("点网页元素", "browser.* + 定位器", "input.mouse 猜坐标"),
-        ("点桌面控件", "ui.uia（Name / AutomationId）", "纯坐标点击"),
-        ("文本 / 表格 / JSON 的整段处理", "script.action（一段 C#）", "拆成一堆单元步骤绕来绕去"),
-        ("并行 / 另起运行", "flow.parallel / run.start / run.wait", "delay 猜时间"),
-        ("LTools 自身", "ltools.note* / share* / panel* / stash* / backupNow", "模拟点界面 / 自己写文件"),
-        ("表单 / 本机接口", "ui.form / server.http（loopback + 口令）", "多个 ui.input / 脚本裸开端口"),
-        ("启动程序 / 读文件", "app.launch / 草稿 files/ + __files", "拼命令行 / 绝对路径"),
-        ("裁剪 / 缩放 / 拼图 / 打印", "image.transform / image.crop / image.compose / image.print", "脚本手写图像库"),
-        ("查进程 / 关窗口 / 发窗口消息", "app.process / app.processList / window.message", "模拟点任务管理器"),
     };
 
     public static Dictionary<string, object?> Guide(string? task, string? depth)
@@ -49,59 +32,69 @@ internal static partial class AiToolHandlers
         KnowledgePack.Ensure();
         string level = (depth ?? "normal").Trim().ToLowerInvariant();
         string text = (task ?? "").Trim();
-        var matched = Routes.Where(route => RouteMatches(route, text)).ToList();
+        bool rich = level != "brief";
+        var matched = text.Length == 0
+            ? new List<(string When, string? Skill, string Docs, string Units, string[] Cards, string? Slice)>()
+            : Routes.Where(route => RouteMatches(route, text)).ToList();
         bool exact = matched.Count > 0;
+        bool skillRoute = matched.Any(route => !string.IsNullOrWhiteSpace(route.Skill));
         var picked = exact ? matched.Take(2).ToList() : Routes.ToList();
 
         var routes = new List<Dictionary<string, object?>>();
+        // 路线只带 1 张卡（full 带 2 张）：第二张通常比它的摘要贵，缺的参数走单卡 / units_get。
+        int cardBudget = level == "full" ? 2 : 1;
         foreach (var route in picked)
         {
             var row = new Dictionary<string, object?>
             {
                 ["when"] = route.When,
                 ["skill"] = route.Skill,
-                ["docs"] = route.Docs,
-                ["units"] = route.Units,
             };
 
-            if (level != "brief")
+            // 没命中具体任务时只给一张路由表：知道「有哪些技能」即可，细节等 agent 带上 task。
+            if (exact)
+            {
+                row["docs"] = route.Docs;
+                row["units"] = route.Units;
+            }
+
+            if (rich && exact && route.Cards.Length > 0 && cardBudget > 0)
             {
                 var cards = route.Cards
+                    .Take(cardBudget)
                     .Select(key => StepRegistry.Default.TryGet(key, out var unit)
                         ? KnowledgePack.CompactCard(unit.Spec)
                         : null)
                     .Where(card => card != null)
+                    .Take(cardBudget)
                     .Select(card => (object?)card)
                     .ToList();
-                if (cards.Count > 0) row["cards"] = cards;
-
-                if (route.Slice is { } slice)
+                if (cards.Count > 0)
                 {
-                    Dictionary<string, object?>? doc = DocSliceOf(slice);
-                    if (doc != null) row["docSlice"] = doc;
+                    row["cards"] = cards;
+                    cardBudget -= cards.Count;
                 }
             }
 
-            routes.Add(row);
-        }
+            // 命中技能路由时技能正文负责细节；整条任务都没技能时才给前 16 行文档。
+            if (rich && exact && !skillRoute && route.Slice is { } slice)
+            {
+                Dictionary<string, object?>? doc = DocSliceOf(slice);
+                if (doc != null) row["docSlice"] = doc;
+            }
 
-        // 最多两张卡、两段文档：路线包要能直接开工，但不能比整份文档还大。
-        int budget = 2;
-        foreach (var row in routes)
-        {
-            if (row.TryGetValue("cards", out object? value) && value is List<object?> cards)
-                row["cards"] = cards.Take(budget).ToList();
-            budget = Math.Max(0, budget - (row.TryGetValue("cards", out object? kept) && kept is List<object?> list ? list.Count : 0));
+            routes.Add(row);
         }
 
         var payload = new Dictionary<string, object?>
         {
             ["version"] = KnowledgePack.VersionText,
             ["task"] = text.Length == 0 ? null : text,
-            ["loop"] = "guide.route.cards → create(program|stepsText, check=true) →（按需 run）→ save(checkToken)",
+            ["loop"] = "guide.route → units_list / docs_get(\"units/<key>\") / units_get → " +
+                       "create(program|stepsText, check=true) →（按需 run）→ save(checkToken)",
             ["routes"] = routes,
             ["skills"] = SkillsFor(level, exact, matched),
-            ["next"] = new[] { "ltools_units_get", "ltools_staging_create", "ltools_staging_write" },
+            ["next"] = new[] { "ltools_units_list", "ltools_docs_get", "ltools_staging_create", "ltools_staging_write" },
         };
 
         // 形态：数据变换 / 文本 / 表格直接给脚本骨架；有现成单元的界面流程仍走步骤。
@@ -109,39 +102,24 @@ internal static partial class AiToolHandlers
             route.Units.Contains("script.action", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(route.Skill, "script-action", StringComparison.Ordinal));
         payload["shape"] = !exact ? "either" : scriptRoute ? "script" : "steps";
-        if (scriptRoute)
+        if (scriptRoute && rich)
         {
             payload["script"] = new Dictionary<string, object?>
             {
                 ["unit"] = ActionShapes.ScriptUnitKey,
-                ["create"] = "ltools_staging_create(title, shape=\"script\")",
-                ["write"] = "ltools_staging_write(draftId, source)",
-                ["template"] = ActionShapes.ScriptTemplate,
+                ["create"] = "ltools_staging_create(title, shape=\"script\", source)",
             };
         }
 
-        if (level != "brief")
+        // 冷启动只给入口：整张能力地图按需读，别每次塞进回执。
+        if (!exact && rich)
+            payload["capabilities"] = "docs_get(\"capabilities\") 拿「用户想要 → 首选 → 不要」整表";
+
+        if (level == "full")
         {
-            // 隐藏工具目录（常驻的 10 个已在 tools/list 里）：按组给名字，agent 据此直接调用。
             payload["toolGroups"] = ToolGroups()
                 .ToDictionary(pair => pair.Key, pair => ((string[])pair.Value!)
                     .Where(name => !McpServer.ResidentTools.Contains(name)).ToArray());
-        }
-
-        if (level != "brief")
-        {
-            // 任务已命中路线时不再铺能力地图：路线卡已经是「去哪找」的答案。
-            if (!exact)
-            {
-                payload["capabilityMap"] = CapabilityMap
-                    .Select(row => (object?)new Dictionary<string, object?>
-                    {
-                        ["want"] = row.Want,
-                        ["use"] = row.Use,
-                        ["avoid"] = row.Avoid,
-                    }).ToList();
-            }
-
             payload["rules"] = new[]
             {
                 "正式动作 / 子动作只读；只能写 staging；采纳由用户在面板点。",
@@ -152,10 +130,25 @@ internal static partial class AiToolHandlers
                 "键以 route.cards / units_get 为准；一个意图查一次。常驻只在用户明确要求。",
                 "stateUnknown 先 staging_open；needs_human 留给用户；busy 不排队。",
             };
-        }
-
-        if (level == "full")
+            payload["capabilityMap"] = KnowledgePack.CapabilityRows
+                .Select(row => (object?)new Dictionary<string, object?>
+                {
+                    ["want"] = row.Want,
+                    ["use"] = row.Use,
+                    ["avoid"] = row.Avoid,
+                }).ToList();
             payload["index"] = KnowledgePack.Read("index");
+            if (scriptRoute)
+            {
+                payload["script"] = new Dictionary<string, object?>
+                {
+                    ["unit"] = ActionShapes.ScriptUnitKey,
+                    ["create"] = "ltools_staging_create(title, shape=\"script\")",
+                    ["write"] = "ltools_staging_write(draftId, source)",
+                    ["template"] = ActionShapes.ScriptTemplate,
+                };
+            }
+        }
 
         return payload;
     }

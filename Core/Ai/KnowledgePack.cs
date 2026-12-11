@@ -12,16 +12,21 @@ namespace LTools.Core.Ai;
 /// 目录见 <c>docs/ai.md</c>：
 /// <code>
 /// ai/knowledge/
-///   format.md   动作 JSON 格式与工作流（内置常量）
-///   units.md    从 StepRegistry 自动生成的动作单元索引（详情走 units_get）
-///   examples.md 完整示例 + 常用链路（内置常量）
-///   browser.md  网页自动化：定位器、会话与标签页、白名单、错误性质、真实执行纪律（内置常量）
-///   ui.md       ui.xaml 用户界面的写法与组件目录（内置常量）
-///   .version    生成版本（程序集版本 + 动作单元数 + units.md 正文哈希）
+///   index.md      任务路由（能力地图已移到 capabilities.md）
+///   rules.md      硬规则 / 五步循环 / 停止条件
+///   format.md     动作 JSON 骨架与工作流（摘要，≤4,000 字符）
+///   format-full.md 完整格式（类型表 / 全部字段 / 子动作 / 脚本细节，按需）
+///   capabilities.md 能力地图（用户想要 → 首选 → 不要）
+///   units.md      单元目录（只列分类与找法；单卡在 units/<分类>/<key>.md）
+///   examples.md   完整示例 + 常用链路（内置常量）
+///   browser.md    网页自动化：定位器、会话与标签页、白名单、错误性质、真实执行纪律（内置常量）
+///   ui.md         ui.xaml 用户界面的写法与组件目录（内置常量）
+///   skills/ fields/ docs/ api/
+///   .version      生成版本（程序集版本 + 动作单元数 + 全部生成内容的哈希）
 /// </code>
 /// </para>
 /// <para>
-/// 五份文件都**按内容比对重写**（<see cref="Ensure"/>）：手改过的、旧版本留下的都会恢复成本程序内置的内容。
+/// 全部文件都**按内容比对重写**（<see cref="Ensure"/>）：手改过的、旧版本留下的都会恢复成本程序内置的内容。
 /// AI 面向的规则必须和当前二进制一致，留着旧规则只会让 agent 写出程序不再接受的步骤。
 /// </para>
 /// <para>
@@ -33,9 +38,17 @@ internal static class KnowledgePack
 {
     public static string Dir => Path.Combine(AppPaths.AiDir, "knowledge");
 
+    /// <summary>格式摘要（日常读这一份，≤4,000 字符）。</summary>
     public static string FormatPath => Path.Combine(Dir, "format.md");
 
+    /// <summary>完整格式（按需；类型表 / 全部字段 / 子动作与脚本细节）。</summary>
+    public static string FormatFullPath => Path.Combine(Dir, "format-full.md");
+
+    /// <summary>单元目录（只列分类与找法，不内嵌全部单元）。</summary>
     public static string UnitsPath => Path.Combine(Dir, "units.md");
+
+    /// <summary>能力地图（「用户想要 → 首选 → 不要」整表，从 index 移出）。</summary>
+    public static string CapabilitiesPath => Path.Combine(Dir, "capabilities.md");
 
     public static string ExamplesPath => Path.Combine(Dir, "examples.md");
 
@@ -95,6 +108,31 @@ internal static class KnowledgePack
         ("script-api", "脚本 API（lt）"),
     };
 
+    /// <summary>能力地图（用户想要 → 首选 → 不要）。<c>guide</c> 冷启动只给入口，整表由 <c>docs_get("capabilities")</c> 按需读。</summary>
+    internal static readonly (string Want, string Use, string Avoid)[] CapabilityRows =
+    {
+        ("等窗口出现 / 消失", "window.wait", "flow.delay 猜时间"),
+        ("等剪贴板结果", "input.waitClipboard", "循环读剪贴板 + delay"),
+        ("找屏幕上的字 / 图", "screen.findText / screen.findImage", "像素循环 / 脚本 OCR"),
+        ("点网页元素", "browser.* + 定位器", "input.mouse 猜坐标"),
+        ("点桌面控件", "ui.uia（Name / AutomationId）", "纯坐标点击"),
+        ("文本 / 表格 / JSON 的整段处理", "script.action（一段 C#）", "拆成一堆单元步骤绕来绕去"),
+        ("处理文本", "text.process / text.regex", "脚本手写正则"),
+        ("解析 JSON / 列表", "data.json / data.list", "脚本手写解析"),
+        ("并行跑几件事", "flow.parallel（每支一个子运行）", "多个动作硬拼时间"),
+        ("启动 / 等待 / 停止另一个动作", "run.start / run.wait / run.stop", "flow.delay 猜它跑完"),
+        ("跨动作记状态", "state.get / state.set", "写临时文件"),
+        ("加密 / 解密 / 哈希", "crypto.encrypt / crypto.decrypt / text.hash", "脚本手写算法"),
+        ("生成 / 识别二维码", "image.qrcodeGen / image.qrcodeRead", "外部工具"),
+        ("弹表单收参数", "ui.form（声明式）/ ui.xaml（自定义）", "多个 ui.input 串联"),
+        ("本机 HTTP 接口", "server.http（默认 loopback + 口令）", "脚本裸开 HttpListener"),
+        ("速记 / 分享 / 面板 / 暂存 / 备份", "ltools.note* / share* / panel* / stash* / backupNow", "自己写文件 / 模拟点界面"),
+        ("启动程序", "app.launch（应用目录）", "app.runCommand 拼路径"),
+        ("裁剪 / 缩放 / 拼图 / 打印", "image.transform / image.crop / image.compose / image.print", "脚本手写图像库"),
+        ("查进程 / 关窗口 / 发窗口消息", "app.process / app.processList / window.message", "模拟点任务管理器"),
+        ("读文件当参数", "草稿 files/ + __files", "绝对路径写死"),
+    };
+
     /// <summary>docs/ 下接入 <c>docs_get</c> 的长文档（运行时键 → 仓库路径）。</summary>
     internal static readonly (string Name, string Relative)[] DocCatalog =
     {
@@ -149,7 +187,7 @@ internal static class KnowledgePack
         }
     }
 
-    /// <summary>写全部知识文件（units / 五份内置文档 / index / rules / 技能 / 字段 / 单元卡片）与 manifest。</summary>
+    /// <summary>写全部知识文件（目录 / 内置文档 / 技能 / 字段 / 单元卡片）与 manifest。</summary>
     private static void WriteAll(bool force)
     {
         System.IO.Directory.CreateDirectory(Dir);
@@ -163,6 +201,8 @@ internal static class KnowledgePack
         {
             ["units.md"] = units,
             ["format.md"] = FormatText,
+            ["format-full.md"] = FormatFullText,
+            ["capabilities.md"] = BuildCapabilitiesMarkdown(),
             ["examples.md"] = ExamplesText,
             ["browser.md"] = BrowserText,
             ["ui.md"] = UiText,
@@ -348,7 +388,7 @@ internal static class KnowledgePack
         }
     }
 
-    /// <summary>读一个知识文件（<c>index</c> / <c>rules</c> / <c>format</c> / <c>units</c> / <c>examples</c> / <c>browser</c> / <c>ui</c> / <c>skills/名</c> / <c>fields/名</c>），不存在时先补齐。</summary>
+    /// <summary>读一个知识文件（<c>index</c> / <c>rules</c> / <c>format</c> / <c>format-full</c> / <c>capabilities</c> / <c>units</c> / <c>examples</c> / <c>browser</c> / <c>ui</c> / <c>skills/名</c> / <c>fields/名</c> / <c>units/键</c>），不存在时先补齐。</summary>
     public static string Read(string name)
     {
         string key = (name ?? "").Trim().ToLowerInvariant();
@@ -422,6 +462,8 @@ internal static class KnowledgePack
                 "index" => IndexPath,
                 "rules" => RulesPath,
                 "format" => FormatPath,
+                "format-full" => FormatFullPath,
+                "capabilities" => CapabilitiesPath,
                 "units" => UnitsPath,
                 "examples" => ExamplesPath,
                 "browser" => BrowserPath,
@@ -431,7 +473,7 @@ internal static class KnowledgePack
                 "action-units" => Path.Combine(Dir, "docs", "action-units.md"),
                 "units/cards" or "cards" => Path.Combine(UnitsCardsDir, "cards.json"),
                 _ => throw new ArgumentException(
-                    $"未知的知识文件：{name}（可用 index / rules / format / units / examples / browser / ui / api / api/域 / script / script-actions / action-units / skills/名 / fields/名）"),
+                    $"未知的知识文件：{name}（可用 index / rules / format / format-full / capabilities / units / examples / browser / ui / api / api/域 / script / script-actions / action-units / skills/名 / fields/名 / units/键）"),
             };
         }
 
@@ -509,82 +551,40 @@ internal static class KnowledgePack
         var units = StepRegistry.Default.Units
             .OrderBy(u => UnitCategories.Rank(u.Spec.Category))
             .ThenBy(u => u.Spec.Category, StringComparer.Ordinal)
-            .ThenBy(u => u.Spec.Key, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
         var md = new StringBuilder();
-        md.AppendLine("# 动作单元目录（索引）");
+        md.AppendLine("# 动作单元目录");
         md.AppendLine();
-        md.AppendLine("> 由 LTools 从 `StepRegistry` 自动生成，**不要手改**。");
+        md.AppendLine("> 由 LTools 从 `StepRegistry` 自动生成，**不要手改**。这里只是目录，**不内嵌全部单元**。");
         md.AppendLine();
-        md.AppendLine("**别整份读**：先用 `ltools_units_list(query / produces / consumes)` 缩到两三个候选，再 `ltools_units_get(key)`；");
-        md.AppendLine("完整参数（默认值 / 说明 / 可见条件 / 「选项 → 生效参数」）只在 `units_get` 里。");
+        md.AppendLine("- 找单元：`ltools_units_list(query / produces / consumes)`，默认只回 `key / summary / in / out`；");
+        md.AppendLine("  `brief=false` 才给名称 / 分类 / 必填 / 说明。");
+        md.AppendLine("- 读单卡：`docs_get(\"units/<key>\")`（≤1 KB：必填 / 输出 / 坑 / 示例）。");
+        md.AppendLine("- 读参数：`ltools_units_get(key)` 默认精简卡；`sections=full` 才给 `optionParams` / `specialValues` 等完整字段。");
+        md.AppendLine("- 反查类型：`produces` / `consumes` 取 `text / number / bool / list / object / any`。");
         md.AppendLine();
-        md.AppendLine("**分类**：" + string.Join(" / ", units
+        md.AppendLine("## 分类");
+        md.AppendLine();
+        md.AppendLine(string.Join(" · ", units
             .GroupBy(u => u.Spec.Category)
             .Select(group => $"{group.Key} {group.Count()}")));
-        md.AppendLine();
-        md.AppendLine("记法：`键[:类型][!][选项/…]`，`!` = 必填，选项是**写进 JSON 的英文值**；`→ …` 是能 `out` 的键；");
-        md.AppendLine("`取值` = 可内联在参数 / 条件里（**不等于无副作用**，能不能直接执行看 `可试跑`）；");
-        md.AppendLine("`可试跑` = 只读白名单单元，可直接用 `ltools_probe` 跑一次真实输入输出；");
-        md.AppendLine("`body` / `then,elif,else` = 这一行要带子步骤；`需要人操作` = 会停下来等人（拾取 / 选文件 / 输入框 / 确认框 / 取点），MCP 真跑会在开跑前拦住。");
-        md.AppendLine();
-
-        foreach (var group in units.GroupBy(u => u.Spec.Category))
-        {
-            md.AppendLine($"## {group.Key}");
-            md.AppendLine();
-            foreach (var unit in group)
-                WriteIndexLine(md, unit.Spec);
-            md.AppendLine();
-        }
-
         return md.ToString();
     }
 
-    /// <summary>一个动作单元一行：够挑单元、够写 <c>in</c> 的键与选项，细节交给 <c>ltools_units_get</c>。</summary>
-    private static void WriteIndexLine(StringBuilder md, UnitSpec spec)
+    /// <summary>能力地图整表（从 index 移出，按需 <c>docs_get("capabilities")</c>）。</summary>
+    private static string BuildCapabilitiesMarkdown()
     {
-        md.Append("- `").Append(spec.Key).Append("` ").Append(spec.Name);
-        if (spec.Kind == UnitKind.pure) md.Append(" · 取值");
-        if (AiProbe.IsProbeable(spec.Key)) md.Append(" · 可试跑");
-        if (spec.Body == BodyKind.body) md.Append(" · body");
-        else if (spec.Body == BodyKind.thenElse) md.Append(" · then,elif,else");
-        else if (spec.Body == BodyKind.branches) md.Append(" · branches（每支一个子运行）");
-        if (spec.Conditioned) md.Append(" · 条件在 when（match + rows）");
-        if (spec.RequiresHuman) md.Append(" · 需要人操作");
-
-        md.Append(" — ");
-        if (spec.Inputs.Count == 0 && !spec.DynamicInputs)
-        {
-            md.Append(spec.Conditioned ? "条件见 when" : "无参数");
-        }
-        else
-        {
-            md.Append("in ").Append(string.Join(" ", spec.Inputs.Select(InputCell)));
-            if (spec.DynamicInputs) md.Append(" +子动作入参（按输入变量名）");
-        }
-
-        if (spec.Outputs.Count > 0)
-            md.Append(" → ").Append(string.Join(" ", spec.Outputs.Select(OutputCell)));
-
+        var md = new StringBuilder();
+        md.AppendLine("# 能力地图");
         md.AppendLine();
-    }
-
-    private static string InputCell(InputSpec input)
-    {
-        var sb = new StringBuilder(input.Key);
-        string type = MachineName(input.Type);
-        if (type is not ("text" or "any")) sb.Append(':').Append(type);
-        if (input.Required) sb.Append('!');
-        if (input.Options is { Count: > 0 }) sb.Append('[').Append(string.Join('/', input.Options)).Append(']');
-        return sb.ToString();
-    }
-
-    private static string OutputCell(OutputSpec output)
-    {
-        string type = MachineName(output.Type);
-        return type is "text" or "any" ? output.Key : $"{output.Key}:{type}";
+        md.AppendLine("> 用户想要 → 首选 → 不要。先 `guide(task)`；这里是它没命中时的整表。单元键用 `units_list` / 单卡确认。");
+        md.AppendLine();
+        md.AppendLine("| 用户想要 | 用 | 不要 |");
+        md.AppendLine("| --- | --- | --- |");
+        foreach (var row in CapabilityRows)
+            md.AppendLine($"| {row.Want} | {row.Use} | {row.Avoid} |");
+        return md.ToString();
     }
 
     /// <summary>驱动键 = 声明了 <see cref="InputSpec.OptionParams"/> 的那个枚举参数（每个动作单元最多一个）。</summary>
@@ -631,7 +631,7 @@ internal static class KnowledgePack
             onlyInputs == null || input.Required ||
             onlyInputs.Contains(input.Key, StringComparer.OrdinalIgnoreCase);
 
-        // 参数特别多的单元（如 ui.uia）不重复给中文 label；紧凑卡先保证 ≤1,200 字符。
+        // 参数特别多的单元（如 ui.uia）不重复给中文 label；紧凑卡先保证 ≤1,300 字符。
         bool labelled = spec.Inputs.Count <= 6;
         var inputs = spec.Inputs.Where(Keep).Select(input =>
         {
@@ -647,15 +647,21 @@ internal static class KnowledgePack
             return row;
         }).ToList();
 
+        Cards.TryGetValue(spec.Key, out UnitCard? known);
+        string docs = "units/" + spec.Key;
+        if (known is { KnowledgeRefs.Count: > 0 })
+            docs += " · " + string.Join(" · ", known.KnowledgeRefs);
+
         var payload = new Dictionary<string, object?>
         {
             ["key"] = spec.Key,
             ["name"] = spec.Name,
             ["category"] = spec.Category,
-            ["summary"] = Clip(Cards.TryGetValue(spec.Key, out UnitCard? card) ? card.Summary : spec.Description, 120),
+            ["summary"] = Clip(known?.Summary ?? spec.Description, 120),
             ["oneLine"] = OneLine(spec),
             ["inputs"] = inputs,
             ["outputs"] = spec.Outputs.Select(output => CompactOutput(output)).ToList(),
+            ["docs"] = docs,
         };
         if (AiProbe.IsProbeable(spec.Key)) payload["probeable"] = true;
         if (spec.RequiresHuman) payload["requiresHuman"] = true;
@@ -755,18 +761,85 @@ internal static class KnowledgePack
 
     // ============ 手写部分 ============
 
-    /// <summary>手写的「格式与工作流」。<c>internal</c> 是为了让自测直接读它（不为测试写文件）。</summary>
+    /// <summary>手写的格式摘要（日常读这一份，≤4,000 字符）；完整字段在 <see cref="FormatFullText"/>。</summary>
     internal const string FormatText = """
-# LTools 动作格式
+# 动作格式（摘要）
 
-> 随 LTools 分发，**每次启动按程序内置内容重写**（改规则请改仓库 `Core/Ai/Knowledge/`）。
-> 动作只能经暂存区产出草稿，正式动作与全局子动作对你**只读**；采纳由用户在面板左栏的暂存区点。
-> **先调 `ltools_guide(task)`**：它给任务路由（技能 / 文档 / 能力地图）。本文件是草稿 JSON 形状与工作流，
-> 不是入门读物；`units`（单元索引）、`examples`（完整例子）、`browser`（网页）、`ui`（XAML）按需读。
+> 先 `guide(task)`。本文只讲草稿 JSON 骨架与工作流；完整字段 / 类型表 / 子动作与脚本细节用 `docs_get("format-full")`，单元参数用 `docs_get("units/<key>")` 单卡或 `units_get(key)`。
 
 ## 1. 结构
 
-动作单元分 13 类：**键鼠与输入 / 流程 / 文本与数据 / 剪贴板 / 文件 / 网络 / 浏览器 / 窗口与程序 / 屏幕 / 图片 / 界面 / 脚本 / LTools 功能**；完整索引见 `docs_get("units")`（别整份读，用 `units_list` 过滤）。
+```json
+{"name":"动作","description":"一句话",
+ "variables":[{"key":"who","type":"text","default":"世界","direction":"input"}],
+ "steps":[{"unit":"ui.toast","in":{"text":"你好 ${who}"}}]}
+```
+
+- `variables[].type`：`text` / `number` / `bool` / `list` / `object`；`direction`：`input`（运行前问一次）/ `local`（默认）/ `output`（仅子动作）。
+- 控制流也是步骤：`flow.if` 的分支在 `then` / `elif` / `else`，循环体在 `body`，并行在 `branches`；条件在步骤字段 `when`（`{match, rows:[{left, op, right, negate}]}`），不在 `in`。
+- 步骤字段：`unit` / `in` / `out` / `note` / `disabled` / `onFail`（`stop` 默认、`continue`）/ `delayMs` / `retry` / `retryDelayMs`；`out` 的变量在这一步前会清成零值。
+- `op`：`equals` / `notEquals` / `contains` / `notContains` / `startsWith` / `endsWith` / `regex` / `isEmpty` / `isNotEmpty` / `greater` / `less` / `greaterOrEqual` / `lessOrEqual` / `isTrue` / `isFalse` / `found` / `notFound` / `active` / `notActive`。
+
+## 2. 一行一步（推荐）
+
+`staging_create(title, stepsText, check=true)`，或 `staging_write(draftId, stepsText)`；子步骤缩进两级。
+
+```text
+text.clipboard operation="read" -> text=raw
+text.process operation="trim" text=${raw} -> text=clean
+flow.if left=${clean} op="isEmpty"
+  flow.stop
+```
+
+- 参数写 JSON 字符串 / 数字 / `true` / `false`；`${变量}` 是变量引用。
+- 行尾属性：`@note="…"` / `@disabled` / `@onFail=continue` / `@delay=500` / `@retry=3` / `@retryOn=notFound,timeout`。
+- 整份动作文本（`[action]` / `[variables]` / `[steps]` / `[sub 名]`）用 `staging_open(format="text")` 读回，写回再 open 应一字不差。
+
+## 3. 参数与类型
+
+每个 `in` 值两种写法：字面量（可含 `${变量}`）或 `{"var":"变量"}`；整串只有一个 `${名}` 等于 `{"var":"名"}`。
+`Raw:true` 的参数不解析 `${…}`：`script.*` / `browser.script` 的 `code`，`ui.xaml` 的 `xaml` / `data`。
+
+目标类型转换：text→number 只认纯数字；text→bool 认 `true/false/1/0/yes/no/y/n/on/off`；text→list 按换行 / 逗号拆，`[…]` 当 JSON 数组。列表不能喂 number 参数（求和 / 平均用 `data.list`）；结构化互转只有 `data.json` / `data.jsonEncode`。
+
+## 4. 工作流
+
+1. `guide(task)` → 路线 / 技能 / 精简卡。
+2. `units_list(query / produces / consumes)` 找键 → `docs_get("units/<key>")` 单卡 → 缺参数再 `units_get(key)`。
+3. `staging_create(title, program|stepsText|source, check=true)` 建草稿 + 写 + 检；改已有动作传 `copyFromActionId`。
+4. `staging_patch` 最小改动 / `staging_write` 整份写；都回 `revision`。
+5. `staging_check` 默认 compact（`ok` / `blocking` / `warning` / `checkToken`）；`runnable=true` 才交付。
+6. 需要真跑再 `staging_run(wait:true)`；最后 `staging_save(checkToken)` 冻结。
+
+## 5. 校验器
+
+error：未知单元 / 参数 / 选项值；可见必填缺失；写死类型不符；`${变量}` 未声明；`out` 键不存在；条件无效；脚本语法 / 素材超限。
+warning：当前选项不支持的参数；列表输出写进 number / bool；`out` 写到未声明变量；文件夹参数写成文件路径。
+位置是 `#3 · 满足时 › 第 1 个`。子动作另有 `flow.return` 作用域、输出未赋值、调用成环。
+
+## 6. 文件与脚本
+
+草稿 `files/` 放图片 / 脚本 / 文本数据（图片 ≤16 MB、DLL ≤32 MB、其它 ≤4 MB、整夹 ≤64 MB）；`files/x.png` 与裸 `x.png` 都先在这里找，别写绝对路径；`__files` 是当前作用域资源根。
+整段逻辑优先 `script.action`（`create(shape="script", source=…)`）；单步补代码用 `script.csharp`；要 Python / PS / AHK / .NET SDK 才换 `script.python` / `powershell` / `ahk` / `dotnet`，先看 `health.environment.runtimes`。详见 `format-full` §6 与 `fields/script-api`。
+
+## 7. 下一步
+
+完整原始格式（类型表、全部字段、子动作）`docs_get("format-full")`；示例 `examples`；网页 `browser`；界面 `ui`；字段 `fields/<名>`；单元单卡 `docs_get("units/<key>")`。
+""";
+
+    /// <summary>手写的完整格式（按需读：<c>docs_get("format-full")</c>）。</summary>
+    internal const string FormatFullText = """
+# LTools 动作格式（完整）
+
+> 随 LTools 分发，**每次启动按程序内置内容重写**（改规则请改仓库 `Core/Ai/Knowledge/`）。
+> 动作只能经暂存区产出草稿，正式动作与全局子动作对你**只读**；采纳由用户在面板左栏的暂存区点。
+> **先调 `ltools_guide(task)`**：它给任务路由（技能 / 文档 / 单元）。日常读 `format` 摘要；
+> 本文是完整版（`format-full`），按需查字段、类型表与子动作。`examples`（完整例子）、`browser`（网页）、
+> `ui`（XAML）、`fields/<名>` 按需读。
+
+## 1. 结构
+
+动作单元分 13 类：**键鼠与输入 / 流程 / 文本与数据 / 剪贴板 / 文件 / 网络 / 浏览器 / 窗口与程序 / 屏幕 / 图片 / 界面 / 脚本 / LTools 功能**；用 `units_list` 找键，`docs_get("units/<key>")` 读单卡（`units` 只是目录）。
 
 容易忘的能力：`screen.table`（屏幕表格 → TSV / CSV）、`image.qrcodeGen` / `qrcodeRead`、`image.transform`（裁剪 / 缩放 / 转格式）、`input.macro`（键鼠回放）、`ui.xaml`（本机窗口界面，控件事件回动作内子动作）；`ui.textWindow`（结果窗；`language:"markdown"` 可切预览，`json` / `csharp` / `python` 等按语法高亮）、`ltools.note*`（速记）、`crypto.*` / `text.hash`、`app.runCommand` / `script.*`（脚本）。
 

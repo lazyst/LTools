@@ -205,7 +205,7 @@ internal static class Program
                 bool budgetsOk = label.Contains("基线", StringComparison.Ordinal) || budgets;
                 Console.WriteLine($"汇总：tasks={allRunnable} run={runOk} roundtrip={roundTripOk} " +
                                   $"tools={tools.Count}/{toolTokens}t 预算={(budgets ? "OK" : "超")} " +
-                                  $"（tools≤2200t，干净 check≤700，错误 check≤1500，StepText≤800）");
+                                  $"（tools≤2200t，guide≤2000，units_list≤3200，干净 check≤700，错误 check≤1500，StepText≤800）");
                 return allRunnable && runOk && roundTripOk && budgetsOk ? 0 : 1;
             }
         }
@@ -408,7 +408,7 @@ internal static class Program
     }
 
     /// <summary>
-    /// 第 14 条：guide 未命中的冷启动。guide 只给「either」与能力地图，agent 用 units_list / units_get
+    /// 第 14 条：guide 未命中的冷启动。guide 只给「either」与紧凑路由，agent 用 units_list / units_get
     /// 找到 image.qrcodeGen，再写一份能过的草稿。
     /// </summary>
     private static async Task<(bool Runnable, int Blocking, string Detail)> RunColdStartTask(GoldenTask task)
@@ -494,18 +494,26 @@ internal static class Program
     {
         var rows = new List<ProbeRow>();
 
-        foreach ((string depth, int budget) in new[] { ("brief", 2000), ("normal", 4000) })
+        foreach ((string name, string? task, string depth) in new[]
+                 {
+                     ("guide 默认", (string?)null, "normal"),
+                     ("guide brief", "文本", "brief"),
+                     ("guide normal", "文本", "normal"),
+                 })
         {
-            await Call("ltools_guide", new() { ["task"] = "文本", ["depth"] = depth });
+            var args = new Dictionary<string, object?>();
+            if (task != null) args["task"] = task;
+            args["depth"] = depth;
+            await Call("ltools_guide", args);
             long chars = ReceiptChars();
-            rows.Add(new ProbeRow($"guide({depth})", $"回执 {chars} 字符（预算 {budget}）", chars, chars <= budget));
+            rows.Add(new ProbeRow(name, $"回执 {chars} 字符（预算 2000）", chars, chars <= 2000));
         }
 
         JsonElement units = await Call("ltools_units_list", new());
         long unitChars = ReceiptChars();
         rows.Add(new ProbeRow("units_list 默认",
             $"{unitChars} 字符；units={(units.TryGetProperty("units", out JsonElement list) && list.ValueKind == JsonValueKind.Array ? list.GetArrayLength() : 0)}",
-            unitChars, unitChars <= 9000));
+            unitChars, unitChars <= 3200));
 
         (string checkId, string checkRevision) = await ProbeDraft("干净 / 错误 check");
         try
@@ -898,6 +906,19 @@ internal static class Program
         ProbeRow? clean = run.Probes.FirstOrDefault(probe => probe.Name == "干净 check");
         ProbeRow? bad = run.Probes.FirstOrDefault(probe => probe.Name == "错误 check");
         ProbeRow? stepText = run.Probes.FirstOrDefault(probe => probe.Name == "StepText 2 步");
+        foreach (ProbeRow guide in run.Probes.Where(probe => probe.Name.StartsWith("guide", StringComparison.Ordinal)))
+        {
+            ok &= guide.Chars <= 2000;
+            parts.Add($"{guide.Name} {guide.Chars}/2000");
+        }
+
+        ProbeRow? units = run.Probes.FirstOrDefault(probe => probe.Name == "units_list 默认");
+        if (units != null)
+        {
+            ok &= units.Chars <= 3200;
+            parts.Add($"units_list {units.Chars}/3200");
+        }
+
         if (clean != null)
         {
             ok &= clean.Chars <= 700;

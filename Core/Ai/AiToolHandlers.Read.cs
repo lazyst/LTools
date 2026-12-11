@@ -40,9 +40,9 @@ internal static partial class AiToolHandlers
             ["toolGroups"] = ToolGroups(),
             ["limits"] = new Dictionary<string, object?>
             {
-                ["guideBytes"] = 4096,
-                ["unitsListBytes"] = 9000,
-                ["unitCardBytes"] = 1200,
+                ["guideBytes"] = 2000,
+                ["unitsListBytes"] = 3200,
+                ["unitCardBytes"] = 1300,
                 ["tagsBytes"] = 5000,
                 ["skillBytes"] = 8192,
                 ["unitCardChars"] = 200,
@@ -309,7 +309,7 @@ internal static partial class AiToolHandlers
     }
 
     /// <summary>
-    /// 动作单元索引。<c>in</c> / <c>out</c> 是这个单元的输入 / 输出**类型**（去重、排序，兼作数量），
+    /// 动作单元索引。<c>in</c> / <c>out</c> 是这个单元的输入 / 输出**类型**（去重、排序，兼作数量；为空时不出现），
     /// <c>produces</c> / <c>consumes</c> 按类型反查（「谁会产数字」「谁能吃文本」）。
     /// 类型名与 <c>units_get</c> 的 <c>type</c> 字段同一套（<see cref="KnowledgePack.MachineName"/>），
     /// 类型不明写 <c>any</c>。
@@ -356,22 +356,24 @@ internal static partial class AiToolHandlers
             .Select(u =>
             {
                 KnowledgePack.Cards.TryGetValue(u.Spec.Key, out KnowledgePack.UnitCard? card);
+                // 默认只给「找键」要用的：键 / 一句摘要 / 输入输出类型。
+                // 名称 / 分类 / 必填 / 说明留给 brief=false；参数细节去 units_get / 单卡。
                 var row = new Dictionary<string, object?>
                 {
                     ["key"] = u.Spec.Key,
-                    ["name"] = u.Spec.Name,
-                    ["category"] = u.Spec.Category,
-                    ["summary"] = Trim(card?.Summary ?? u.Spec.Description, 64),
-                    ["required"] = u.Spec.Inputs.Where(input => input.Required).Select(input => input.Key).ToList(),
-                    ["in"] = u.In,
-                    ["out"] = u.Out,
+                    ["summary"] = Trim(card?.Summary ?? u.Spec.Description, 40),
                 };
+                if (u.In.Count > 0) row["in"] = u.In;
+                if (u.Out.Count > 0) row["out"] = u.Out;
                 if (u.Spec.RequiresHuman) row["requiresHuman"] = true;
                 if (AiProbe.IsProbeable(u.Spec.Key)) row["probeable"] = true;
 
                 if (!brief)
                 {
-                    // 旧调用方要的详细索引：仍给 kind / description / 关键参数 / 示例 / 别名。
+                    // 详细索引：名称 / 分类 / 必填 / kind / description / 关键参数 / 示例 / 别名。
+                    row["name"] = u.Spec.Name;
+                    row["category"] = u.Spec.Category;
+                    row["required"] = u.Spec.Inputs.Where(input => input.Required).Select(input => input.Key).ToList();
                     row["kind"] = u.Spec.Kind.ToString();
                     row["description"] = u.Spec.Description;
                     row["hasExample"] = card?.Example != null;

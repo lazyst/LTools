@@ -386,12 +386,9 @@ internal static class LtApiSuite
 
     private static void GuideShape()
     {
-        Dictionary<string, object?> script = AiToolHandlers.Guide("文本", "brief");
-        Check.Equal("script", (string?)script["shape"], "数据变换路线应判为 script");
-        Check.True(script.ContainsKey("script"), "script 形态应带起模板");
-        Dictionary<string, object?> scriptDetail = (Dictionary<string, object?>)script["script"]!;
-        Check.True(((string?)scriptDetail["template"])?.Contains("lt.Selection.GetText",
-            StringComparison.Ordinal) == true, "script 模板应是可跑的起始源码");
+        Dictionary<string, object?> brief = AiToolHandlers.Guide("文本", "brief");
+        Check.Equal("script", (string?)brief["shape"], "数据变换路线应判为 script");
+        Check.False(brief.ContainsKey("script"), "brief 只给形态，不带脚本模板");
 
         Dictionary<string, object?> steps = AiToolHandlers.Guide("网页", "brief");
         Check.Equal("steps", (string?)steps["shape"], "有现成单元的界面路线应判为 steps");
@@ -400,9 +397,20 @@ internal static class LtApiSuite
         Check.Equal("either", (string?)either["shape"], "没命中路线时不应硬判形态");
 
         Dictionary<string, object?> normal = AiToolHandlers.Guide("文本", "normal");
-        var groups = (Dictionary<string, string[]>)normal["toolGroups"]!;
+        Check.Equal("script", (string?)normal["shape"], "normal 也判 script 形态");
+        Dictionary<string, object?> normalScript = (Dictionary<string, object?>)normal["script"]!;
+        Check.True(normalScript.ContainsKey("create"), "normal 只给 create 提示，不带整份模板");
+        Check.False(normal.ContainsKey("toolGroups"), "toolGroups 只在 full 给");
+
+        // 完整模板与隐藏工具目录只在 depth=full。
+        Dictionary<string, object?> full = AiToolHandlers.Guide("文本", "full");
+        Dictionary<string, object?> scriptDetail = (Dictionary<string, object?>)full["script"]!;
+        Check.True(((string?)scriptDetail["template"])?.Contains("lt.Selection.GetText",
+            StringComparison.Ordinal) == true, "script 模板应是可跑的起始源码");
+
+        var groups = (Dictionary<string, string[]>)full["toolGroups"]!;
         var hidden = groups.Values.SelectMany(names => names).ToList();
-        Check.True(hidden.Count > 0, "guide 应给隐藏工具目录");
+        Check.True(hidden.Count > 0, "guide(full) 应给隐藏工具目录");
         Check.True(!hidden.Contains("ltools_guide"), "常驻工具不应重复出现在隐藏目录");
         Check.True(hidden.Contains("ltools_actions_list"), "隐藏工具 actions_list 应可被发现");
     }
