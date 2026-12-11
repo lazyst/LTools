@@ -515,6 +515,23 @@ internal static class Program
             rows.Add(new ProbeRow(name, $"回执 {chars} 字符（预算 2000）", chars, chars <= 2000));
         }
 
+        foreach ((string task, string expected) in new[]
+                 {
+                     ("等窗口出现", "steps"),
+                     ("把剪贴板文字转大写", "script"),
+                 })
+        {
+            JsonElement guide = await Call("ltools_guide", new()
+            {
+                ["task"] = task,
+                ["depth"] = "brief",
+            });
+            string shape = guide.TryGetProperty("shape", out JsonElement shapeValue)
+                ? shapeValue.GetString() ?? "?"
+                : "?";
+            rows.Add(new ProbeRow($"shape · {task}", $"shape={shape}（期望 {expected}）", ReceiptChars(), shape == expected));
+        }
+
         JsonElement units = await Call("ltools_units_list", new());
         long unitChars = ReceiptChars();
         rows.Add(new ProbeRow("units_list 默认",
@@ -992,6 +1009,7 @@ internal static class Program
                       {"unit":"ui.toast","in":{"text":"等到了：${done}","durationMs":3000}}]}
             """);
 
+        // 引擎覆盖样例（剪贴板 + 文本单元），非形态推荐。
         yield return new("剪贴板去空格写回", "文本", """
             {"name":"剪贴板去空格写回","variables":[{"key":"raw","type":"text","default":""},{"key":"clean","type":"text","default":""}],
              "steps":[{"unit":"text.clipboard","in":{"operation":"read"},"out":{"text":"raw"}},
@@ -1021,12 +1039,14 @@ internal static class Program
                       {"unit":"ui.textWindow","in":{"mode":"show","title":"抓取结果","text":{"var":"rows"},"monospace":true}}]}
             """);
 
+        // 引擎覆盖样例（JSON + 提示），非形态推荐。
         yield return new("解析 JSON 取字段", "数据", """
             {"name":"解析JSON取用户名","variables":[{"key":"name","type":"text","default":""},{"key":"found","type":"bool","default":false}],
              "steps":[{"unit":"data.json","in":{"text":"{\"user\":{\"name\":\"demo\"}}","path":"user.name"},"out":{"value":"name","found":"found"}},
                       {"unit":"ui.toast","in":{"text":{"var":"name"}}}]}
             """);
 
+        // 引擎覆盖样例（正则 + 求和），非形态推荐。
         yield return new("剪贴板百分比求和", "文本", """
             {"name":"剪贴板百分比求和","variables":[{"key":"raw","type":"text","default":""},{"key":"nums","type":"list","default":[]},{"key":"total","type":"number","default":0}],
              "steps":[{"unit":"text.clipboard","in":{"operation":"read"},"out":{"text":"raw"}},
@@ -1055,6 +1075,7 @@ internal static class Program
              "steps":[{"unit":"ui.xaml","in":{"xaml":"<Window xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" Title=\"示例\" Width=\"360\" Height=\"200\"><StackPanel Margin=\"16\"><TextBlock Text=\"{Binding title}\" /></StackPanel></Window>","data":{"title":"title"},"mode":"show"}}]}
             """);
 
+        // 引擎覆盖样例（列表 + 结果窗口），非形态推荐。
         yield return new("列表去重排序显示", "数据", """
             {"name":"列表去重排序显示","variables":[{"key":"raw","type":"list","default":["b","a","b"]},{"key":"unique","type":"list","default":[]},{"key":"sorted","type":"list","default":[]}],
              "steps":[{"unit":"data.list","in":{"operation":"unique","list":{"var":"raw"}},"out":{"list":"unique"}},
@@ -1068,8 +1089,8 @@ internal static class Program
         // 第 13 条：脚本动作 create(shape=script) → write(source) → check。
         yield return new("脚本动作写选区记录", "文本 / 表格 / 数据", "", Script: true);
 
-        // 第 14 条：guide 未命中的冷启动，靠 units 发现 image.qrcodeGen。
-        yield return new("未知单元冷启动（二维码生成）", "二维码生成", """
+        // 第 14 条：无路线命中的冷启动（关键词刻意不落在任何路线词上）。
+        yield return new("未知单元冷启动（二维码生成）", "冷启动未知单元", """
             {"name":"生成二维码并提示","variables":[{"key":"file","type":"text","default":""}],
              "steps":[{"unit":"image.qrcodeGen","in":{"text":"https://example.com","size":240},"out":{"file":"file"}},
                       {"unit":"ui.toast","in":{"text":"二维码已生成：${file}","durationMs":3000}}]}

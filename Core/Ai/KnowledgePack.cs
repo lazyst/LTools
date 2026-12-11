@@ -820,7 +820,7 @@ warning：当前选项不支持的参数；列表输出写进 number / bool；`o
 ## 6. 文件与脚本
 
 草稿 `files/` 放图片 / 脚本 / 文本数据（图片 ≤16 MB、DLL ≤32 MB、其它 ≤4 MB、整夹 ≤64 MB）；`files/x.png` 与裸 `x.png` 都先在这里找，别写绝对路径；`__files` 是当前作用域资源根。
-整段逻辑优先 `script.action`（`create(shape="script", source=…)`）；单步补代码用 `script.csharp`；要 Python / PS / AHK / .NET SDK 才换 `script.python` / `powershell` / `ahk` / `dotnet`，先看 `health.environment.runtimes`。详见 `format-full` §6 与 `fields/script-api`。
+默认 `script.action`（`create(shape="script", source=…)`）：文本 / 表格 / JSON / 文件 / 网络 / 循环与连续操作由代码实现；键鼠、窗口、截屏经 `lt.Actions.RunStep`、`lt.Window`、`lt.Screen` 调用。组合步骤仅用于需要逐步查看、单步重试、调整顺序、弹出界面，或流程仅 1–2 个单元组成。单步补代码用 `script.csharp`；需要解释器或第三方库时用 `script.python` / `powershell` / `ahk` / `dotnet`，先看 `health.environment.runtimes`。详见 `format-full` §6 与 `fields/script-api`。
 
 ## 7. 下一步
 
@@ -943,7 +943,7 @@ text.clipboard operation="write" text=${clean}
 1. `ltools_units_list` / `ltools_units_get`：确认能力与参数，**不要臆造动作单元键**。列表可按类型反查（`produces` / `consumes`）；`units_get` 的 `optionParams` 说明「哪个选项要哪些参数」，**只填当前选项要用的**（别的填了不生效，`check` 给 warning）。
 2. `ltools_staging_create(title, description?, copyFromActionId?, kind?, copyFromSubActionId?, shape?, program?, source?, stepsText?, variables?, check?)`：新草稿；**推荐一次给初稿**（`program` / `source` / `stepsText` 三选一，`check=true` 直接回 compact check 与 `checkToken`）。改用户已有动作先 `ltools_actions_list` 找 id、`ltools_actions_get` 看结构，再传 `copyFromActionId`（program 与那个动作的 `files/` 会一起复制成独立副本）。要写**公共子动作草稿**传 `kind="subaction"`；改已有子动作再传 `copyFromSubActionId`（定义与 `files/` 一起复制）。键鼠回放（`type=macro`）**不能** `copyFromActionId`（会报错）：要改就让用户重录 / 在编辑器里处理；数据内联在动作里，复用要 `actions_get` 找到那一步再搬进草稿。
 3. `ltools_staging_open(draftId)`：需要看现有 `program` / `files` / 绝对目录 `directory` 时才读；`create` / `write` / `patch` / `check` 的回执都带 `revision`，不必为了拿 revision 先 open。`format="text"` 读整份动作文本（一行一步）。
-4. 写草稿：`ltools_staging_write(draftId, program|source|stepsText, expectedRevision)` 整份写（`variables` 配 `stepsText`），或直接改 `<directory>/program.json` 与 `files/`（`revision` 从文件内容重算）。**草稿目录就是工作区**：整段逻辑优先 `script.action`；要独立脚本文件就放进 `files/`（见 6.1）。写的时候报 `version_conflict` = 内容被改过，先 `staging_open` 重读再写。
+4. 写草稿：`ltools_staging_write(draftId, program|source|stepsText, expectedRevision)` 整份写（`variables` 配 `stepsText`），或直接改 `<directory>/program.json` 与 `files/`（`revision` 从文件内容重算）。**草稿目录就是工作区**：形态按 `rules` 的形态判断（默认 `script.action`）；要独立脚本文件就放进 `files/`（见 6.1）。写的时候报 `version_conflict` = 内容被改过，先 `staging_open` 重读再写。
 5. `ltools_staging_check(draftId, checkScripts?)`：默认 compact（`ok` / `blocking` / `warning` / `errors≤5` / `issues≤5` / `checkToken`）；`ok` 为真 = 没有 error。**warning 也要逐条看**（路径 / 选项组合 / 图片 / 未声明变量这类问题运行时才炸）；静态校验不执行系统对话框、文件 IO 或真跑。默认同时检查 `script.*` 的语法（`checkScripts=false` 只查结构）与 `files/` 的类型 / 大小。要 `usedSpecs` / `schema` / `sourceDiff` 时传 `sections`。
 6. `ltools_staging_run(draftId, startPath?, stopBeforePath?, inputs?)`：**真实执行，没有干跑**——会真的动键鼠、执行草稿里的命令 / 脚本，需要用户在设置 → 连接 → AI 助手里打开「允许 AI 真跑」。开跑前先备份要改的目标，或只对副本操作；浏览器动作边操作边在真实页面上验证。先分步跑（动作草稿与子动作草稿都支持）：`startPath` 从某个**顶层**步骤开始（`/steps/N`），`stopBeforePath` 跑到不可逆步骤（提交 / 删除 / 发送 / 付款）之前停下，看轨迹确认前半段，再去掉（`disabled`）或修正不可逆步骤、整份跑。子动作草稿按真实子动作语义跑：允许 `flow.return`，`input` 变量用 `inputs` 传，结果在 `outputs` 里读（`wait=true` 直接回；`traces=true` 才有前 20 条轨迹，完整轨迹用 `run_output` 分页）。`needs_human` = 这一步要人等（拾取 / 选文件 / 输入框 / 确认框 / 取点），MCP 不会替你等，把它留给用户。
 7. 写完就交给用户：告诉他草稿标题，去**超级面板左栏的暂存区**采纳（动作草稿才有「采纳到场景」；子动作草稿是「采纳为公共子动作 / 覆盖来源子动作」。**你没有采纳能力，也不用问他要不要采纳**）。`ltools_staging_save(draftId, expectedRevision, summary?, checkToken?)` 用 check 回的 `checkToken` 冻结版本；不给 token 会自动 check，有 error 拒绝保存。废弃 / 失败的草稿用 `ltools_staging_delete` 删掉，别留在暂存区。
@@ -966,8 +966,10 @@ text.clipboard operation="write" text=${clean}
 
 ### 6.1 写脚本
 
-整段逻辑优先 `script.action`（一段 C#，1 张卡开工）：文本 / 表格 / 文件 / JSON / 多分支都走它；
-只有单步补代码或要独立 `.py` / `.ps1` 文件时才用 `script.csharp` / 文件脚本，**目录就是你的开发目录**。
+默认 `script.action`（一段 C#，1 张卡开工）：文本 / 表格 / JSON / 文件 / 网络 / 循环与连续操作由代码实现；
+键鼠、窗口、截屏经 `lt.Actions.RunStep`、`lt.Window`、`lt.Screen` 调用；
+组合步骤仅用于需要逐步查看、单步重试、调整顺序、弹出界面，或流程仅 1–2 个单元组成；
+单步补代码用 `script.csharp`；需要独立 `.py` / `.ps1` 文件时用文件脚本，**目录就是你的开发目录**。
 
 **先挑运行时**（从零依赖到要本机环境，默认用前面的）：
 

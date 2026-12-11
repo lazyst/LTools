@@ -1,8 +1,10 @@
 # AI golden task（v2：计量 + 冷启动）
 
-真实 MCP 客户端逐条执行，验证「用最少往返写出可通过校验的草稿」，同时记录 token 相关数字：
+固定样例回放：**不调用模型**，把预置的 `program` / `source` 通过真实 MCP 客户端逐条执行，
+验证「用最少往返写出可通过校验的草稿」，同时记录 token 相关数字：
 每次调用的请求 / 回执字符、每任务总字符、上下文输入估算、模型步数与按工具拆解。
 不是自动评分：首次 check 是否 runnable、工具调用数与失败归因仍逐条列出。
+另有 2 条 shape 探针走真实 `guide` / 路由，验证「等窗口出现」→ `steps`、「把剪贴板文字转大写」→ `script`。
 
 ## 跑法
 
@@ -26,19 +28,19 @@ dotnet run -- --label "P1P2 后"     # 优化后；同名 label 覆盖
 | # | 提示（用户原话） | 期望单元 | 说明 |
 |---|------------------|----------|------|
 | 1 | 等记事本窗口出现，然后提示我 | `window.wait` + `ui.toast` | 超时不报错，看 `done` |
-| 2 | 把剪贴板文本去掉首尾空格再写回去 | `text.clipboard` + `text.process` | 快乐路径基准（3 次调用） |
+| 2 | 把剪贴板文本去掉首尾空格再写回去 | `text.clipboard` + `text.process` | 快乐路径基准（3 次调用）；引擎覆盖样例 |
 | 3 | 截前台窗口，识别里面的文字并提示 | `screen.capture` + `screen.ocr` + `ui.toast` | 截图与识字是两步 |
 | 4 | 打开 example.com，读页面标题 | `browser.open` + `browser.getText` | 探索用 newTab |
 | 5 | 抓 example.com/list 表格前 5 条并显示 | `browser.open` + `browser.wait` + `browser.extractList` + `ui.textWindow` | `fields` 是 JSON 文本 |
-| 6 | 解析一段 JSON，把 user.name 提示出来 | `data.json` + `ui.toast` | 路径写 `user.name` |
-| 7 | 剪贴板里的百分比数字求和，把合计写回剪贴板 | `text.clipboard` + `text.regex` + `data.list` | 求和用 `data.list(sum)` |
+| 6 | 解析一段 JSON，把 user.name 提示出来 | `data.json` + `ui.toast` | 路径写 `user.name`；引擎覆盖样例 |
+| 7 | 剪贴板里的百分比数字求和，把合计写回剪贴板 | `text.clipboard` + `text.regex` + `data.list` | 求和用 `data.list(sum)`；引擎覆盖样例 |
 | 8 | 选中一个文件后运行命令，把输出提示出来 | `file.selection` + `flow.if` + `app.runCommand` + `ui.toast` | `capture:true` 才有输出 |
 | 9 | 激活记事本，按名字点「确定」 | `window.operate` + `ui.uia` | 控件优先于坐标 |
 | 10 | 弹一个信息卡，显示变量 title | `ui.xaml` | 根必须是 `Window` |
-| 11 | 列表去重、排序后显示 | `data.list` + `ui.textWindow` | 两次 `data.list` |
+| 11 | 列表去重、排序后显示 | `data.list` + `ui.textWindow` | 两次 `data.list`；引擎覆盖样例 |
 | 12 | 复制一个正式动作，只改说明，确认差异 | `actions_list` + `staging_create(copyFromActionId)` + `staging_patch` + `check(sourceDiff)` | 正式库只读；patch(blocking=0) 回 checkToken，这里的 check 只为 sourceDiff |
 | 13 | 脚本动作写选区记录 | `script.action` | create(shape=script, source, check) |
-| 14 | 生成二维码并提示（guide 未命中） | `image.qrcodeGen` + `ui.toast` | guide → units_list/units_get 冷启动发现 |
+| 14 | 生成二维码并提示（构造无路线命中的任务） | `image.qrcodeGen` + `ui.toast` | guide 未命中 → units_list/units_get 冷启动发现 |
 
 ## 记录口径
 

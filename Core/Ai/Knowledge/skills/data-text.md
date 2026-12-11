@@ -19,7 +19,7 @@
 4. `data.list` 的 `sum/avg` 遇到非数字项整步失败；空列表是 0。
 5. `data.calc` 只有 `add/sub/mul/div/mod/round/abs` 等，别把文本直接丢进去。
 6. 输出映射 `out` 的键必须在 `units_get(key).outputs` 里。
-7. 复杂格式（Excel / PDF / 嵌套解析）先问能否用 `script.*`，不要硬拼正则。
+7. 复杂格式（Excel / PDF / 嵌套解析）先看能否用 `script.*`，不要硬拼正则。
 
 ## 硬规则
 

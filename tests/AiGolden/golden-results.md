@@ -4,15 +4,15 @@
 
 ## 验收数字
 
-| 项 | 目标 | P0 基线 | 脚本文件化后 | 结果 |
+| 项 | 目标 | P0 基线 | P4 形态判据 | 结果 |
 |----|------|---------:|---------:|:----:|
 | tools/list token | ≤2200 | 2853 | 2170 | ✅ |
 | 快乐路径调用 | 3（含 run 4） | 5 | 3 | ✅ |
 | 干净 check 字符 | ≤700 | 938 | 328 | ✅ |
 | 错误 check 字符 | ≤1500 | 3319 | 510 | ✅ |
 | 2 步 StepText 字符 | ≤800 | 0 | 282 | ✅ |
-| 每任务总输入 | ≤基线 -25% | 1038029 | 490245（-52.8%） | ✅ |
-| 每任务回执字符 | 下降 | 61932 | 30583 | ✅ |
+| 每任务总输入 | ≤基线 -25% | 1038029 | 495562（-52.3%） | ✅ |
+| 每任务回执字符 | 下降 | 61932 | 33235 | ✅ |
 | 任务全绿 | 14/14 | 14/14 | 14/14 | ✅ |
 
 ## 运行：P0 基线
@@ -324,3 +324,69 @@
 | ltools_units_get | 1 | 25 | 737 |
 | ltools_staging_run | 1 | 208 | 710 |
 | ltools_staging_patch | 1 | 193 | 367 |
+
+## 运行：P4 形态判据
+
+- 时间：2026-12-11 23:24:08
+- 工具：10 个 · tools/list 8786 字符 ≈2170 token · allowRealRun：True
+- 真跑 / 轨迹：✅ wait=true runId=run_45500c3b state=ok traces=2/2 outputs=y:3 finished=True
+- 真实动作库文本往返：✅ 真实动作库 5 份逐份往返一致
+
+| # | 任务 | 工具调用 | 请求字符 | 回执字符 | 输入估算 | check | run_output | blocking | 说明 |
+|---|------|---------:|---------:|---------:|---------:|:-----:|:----------:|---------:|------|
+| 1 | 等窗口出现并提示 | 3 | 829 | 2113 | 30739 | 0 | 0 | ✅ | 0 | create(program, check) 首次通过 |
+| 2 | 剪贴板去空格写回 | 3 | 844 | 2108 | 30752 | 0 | 0 | ✅ | 0 | create(program, check) 首次通过 |
+| 3 | 截前台窗口并识字 | 3 | 814 | 2128 | 30733 | 0 | 0 | ✅ | 0 | create(program, check) 首次通过 |
+| 4 | 打开网页读标题 | 3 | 872 | 2071 | 30736 | 0 | 0 | ✅ | 0 | create(program, check) 首次通过 |
+| 5 | 抓网页列表前 5 条 | 3 | 1253 | 2075 | 31502 | 0 | 0 | ✅ | 0 | create(program, check) 首次通过 |
+| 6 | 解析 JSON 取字段 | 3 | 784 | 2213 | 30837 | 0 | 0 | ✅ | 0 | create(program, check) 首次通过 |
+| 7 | 剪贴板百分比求和 | 3 | 1025 | 2108 | 31114 | 0 | 0 | ✅ | 0 | create(program, check) 首次通过 |
+| 8 | 选中文件运行命令 | 3 | 1172 | 2127 | 31446 | 0 | 0 | ✅ | 0 | create(program, check) 首次通过 |
+| 9 | 激活窗口并按控件名点击 | 3 | 687 | 2116 | 30451 | 0 | 0 | ✅ | 0 | create(program, check) 首次通过 |
+| 10 | 用 ui.xaml 显示信息卡 | 3 | 938 | 2079 | 30878 | 0 | 0 | ✅ | 0 | create(program, check) 首次通过 |
+| 11 | 列表去重排序显示 | 3 | 956 | 2208 | 31176 | 0 | 0 | ✅ | 0 | create(program, check) 首次通过 |
+| 12 | 复制正式动作并最小改动 | 6 | 745 | 3904 | 68151 | 1 | 0 | ✅ | 0 | 复制 01m9j96kbm9pwd10ndbbaj8b9h 后只改 description，sourceDiff 可用（patch blocking=0 / token=True/True） |
+| 13 | 脚本动作写选区记录 | 3 | 1032 | 2184 | 31237 | 0 | 0 | ✅ | 0 | create(shape=script, source, check) → contracts |
+| 14 | 未知单元冷启动（二维码生成） | 5 | 911 | 3801 | 55810 | 0 | 0 | ✅ | 0 | guide 未命中 → units_list/units_get 发现 image.qrcodeGen → create(check) 通过 |
+| | 合计 | 47 | 12862 | 33235 | 495562 | 1 | 0 | | | |
+
+- 任务内 check 1 次、run_output 0 次（wait=true 拿终态的不再补跑 run_output；第 12 条的 check 只为 sourceDiff）。
+
+| 指标 | 值 |
+|------|----|
+| guide 默认 | ✅ 回执 1748 字符（预算 2000）（1748 字符） |
+| guide brief | ✅ 回执 1065 字符（预算 2000）（1065 字符） |
+| guide normal | ✅ 回执 1702 字符（预算 2000）（1702 字符） |
+| shape · 等窗口出现 | ✅ shape=steps（期望 steps）（1073 字符） |
+| shape · 把剪贴板文字转大写 | ✅ shape=script（期望 script）（1072 字符） |
+| units_list 默认 | ✅ 2861 字符；units=30（2861 字符） |
+| 干净 check | ✅ 328 字符（ok=True）（328 字符） |
+| 错误 check | ✅ 510 字符，blocking=1（510 字符） |
+| StepText 2 步 | ✅ 282 字符（含注释与变量声明）（282 字符） |
+| StepText 写回 | ✅ 一字不差（282 字符） |
+
+| 真实动作 | revision 长度 | 文本字符 | 往返一致 |
+|----------|-------------:|---------:|:--------:|
+| 01m9j96kbm9pwd10ndbbaj8b9h | 64 | 239 | ✅ |
+| 01m98azrc1jtfd8ycpfwqr5ybg | 64 | 4981 | ✅ |
+| sample-image-print | 64 | 14092 | ✅ |
+| 01m9jea1pyre4chnvkywkykp31 | 64 | 848 | ✅ |
+| 01m97wbtv5dzrwrrpr76zwyhy4 | 64 | 1745 | ✅ |
+
+### 按工具拆解
+
+| 工具 | 调用 | 请求字符 | 回执字符 |
+|------|-----:|---------:|---------:|
+| ltools_staging_open | 12 | 672 | 50452 |
+| ltools_guide | 19 | 853 | 22972 |
+| ltools_staging_create | 22 | 9469 | 14440 |
+| ltools_staging_save | 14 | 3271 | 3836 |
+| ltools_units_list | 2 | 43 | 3189 |
+| ltools_staging_write | 10 | 41838 | 2613 |
+| ltools_staging_list | 1 | 2 | 2205 |
+| ltools_staging_delete | 22 | 880 | 1430 |
+| ltools_staging_check | 3 | 207 | 1412 |
+| ltools_actions_list | 2 | 24 | 1202 |
+| ltools_units_get | 1 | 25 | 737 |
+| ltools_staging_run | 1 | 208 | 710 |
+| ltools_staging_patch | 1 | 193 | 286 |

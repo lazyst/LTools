@@ -286,8 +286,8 @@ internal static class KnowledgeSuite
                    detailedRow.ContainsKey("required"),
             "units_list(brief=false) 应有名称 / 分类 / 必填");
 
-        string cold = AiToolHandlers.Call("ltools_guide", null, () => AiToolHandlers.Guide("二维码生成", "brief"));
-        Check.Contains(cold, "\"either\"", "冷启动任务应是 either 形态");
+        string cold = AiToolHandlers.Call("ltools_guide", null, () => AiToolHandlers.Guide("冷启动未知单元", "brief"));
+        Check.Contains(cold, "\"either\"", "无路线命中的冷启动任务应是 either 形态");
         Check.True(AiToolHandlers.UnitsList("二维码", null, null, 10, 0)["units"] is { } list &&
                    ((IEnumerable<Dictionary<string, object?>>)list).Any(item =>
                        (string?)item["key"] == "image.qrcodeGen"),

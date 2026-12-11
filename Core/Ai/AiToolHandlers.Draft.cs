@@ -106,6 +106,7 @@ internal static partial class AiToolHandlers
         payload["pipeline"] = !check
             ? inputs == 0 ? Pipeline("draft", "write") : Pipeline("written", "check")
             : checkedBlocked ? Pipeline("written", "patch") : Pipeline("checked", "save", "check");
+        payload["hint"] = ShapeHint;
 
         Remember("ltools_staging_create", null, requestId, payload);
         return payload;

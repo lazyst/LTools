@@ -1,8 +1,8 @@
-# 技能：从 0 写一个组合动作
+# 技能：从 0 写一个动作
 
 > 目标：用最少往返写出一份 `check.runnable = true` 的草稿，并让用户能看懂、能改。
 
-## 先问清楚（缺了再问，不要一次问一堆）
+## 开工前弄清（缺了再问，不要一次问一堆）
 
 1. 触发方式与目标程序（窗口 / 网页 / 文件）。
 2. 输入是什么、输出给谁看。
@@ -51,20 +51,15 @@ text.clipboard operation="read" -> text=raw
 - 有条件 / 循环就写 `flow.if` / `flow.forEach` / `flow.while`；条件在 `when`，见 `fields/conditions`。
 - 取值单元（`kind=pure`）也要单独一步，结果用 `out` 写进变量；参数里不能内联动作单元。
 - 两张「等待」别混：步骤 `delayMs`、单元 `timeoutMs`、`flow.delay.ms`。
-- 看步骤要不要给人看：要给人看、要单独重试 / 拖位置 → 组合动作；整段逻辑自己跑、不需要逐步看 → `script.action`。
+- 形态判据见 `rules` 的「形态判断」，本技能不另列。
 
-## 写脚本的边界：三种写法怎么选
+## 脚本写法
 
-| 写法 | 什么时候选 | 什么时候别用 |
-| --- | --- | --- |
-| 普通组合动作 | 步骤能用现成单元拼；用户要看得见、能单独重试 | 一个动作只为包一层脚本 |
-| 普通动作 + 一步 `script.csharp` | 主体是单元，只有一处要代码 | 整段流程都塞进这一步 |
-| `script.action` | **文本 / 表格 / 文件 / JSON / 多分支**，或整个动作就是一段逻辑、要返回值或动作菜单 | 键鼠 / 窗口 / 浏览器这类用户要看步骤的流程 |
+`script.action` 用于整段逻辑（含返回值、动作菜单）；单步补代码用 `script.csharp`；需要解释器或第三方库时用 `script.python` / `powershell` / `ahk` / `dotnet`，见 `skills/scripts`。
 
 `program.resident` 是开关，不是第四种写法：要一直活着（监控 / 服务 / 事件循环）才开，且用户明确要求；
 常驻 + 脚本时脚本 `timeoutMs = -1`。详见 `skills/script-action`。
 
-整段逻辑优先 `script.action`（1 张卡开工）；单步补代码用 `script.csharp`，见 `skills/scripts`。
 脚本放草稿 `files/`，动作里用 `app.runCommand`（`workdir: "files"`）；短脚本用 `script.*`。
 
 ## 自检清单

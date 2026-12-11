@@ -12,7 +12,7 @@ internal static partial class AiToolHandlers
     {
         ("新建动作 / 组合流程", "author-action", "rules → format（摘要）→ 单元单卡", "units_list → docs_get(\"units/<key>\")", Array.Empty<string>(), "rules"),
         ("改用户已有动作", "edit-action", "format §4", "actions_get(view=summary)", Array.Empty<string>(), "format"),
-        ("文本 / 表格 / 数据 / 文件 / JSON / 多分支", "script-action", "fields/script-api", "script.action", new[] { "script.action" }, "fields/script-api"),
+        ("文本 / 文字 / 表格 / 数据 / 文件 / JSON / 多分支", "script-action", "fields/script-api", "script.action", new[] { "script.action" }, "fields/script-api"),
         ("网页自动化", "browser", "fields/browser-locators", "browser.*", new[] { "browser.open", "browser.getText" }, "fields/browser-locators"),
         ("用户界面（表单 / 卡片 / 列表）", "ui-xaml", "fields/ui-xaml", "ui.xaml", new[] { "ui.xaml", "ui.toast" }, "fields/ui-xaml"),
         ("脚本（默认 C#；Python / PS / AHK 按依赖挑）", "scripts", "fields/script-api → format §6", "script.csharp → assembly / ahk", new[] { "script.csharp" }, "fields/script-api"),
@@ -26,6 +26,11 @@ internal static partial class AiToolHandlers
         ("特殊值 / 键鼠录制数据", null, "fields/special-values / fields/macro-data", "—", Array.Empty<string>(), "fields/special-values"),
         ("失败性质 / 重试", null, "fields/failures", "retryOn / retry", Array.Empty<string>(), "fields/failures"),
     };
+
+    /// <summary>形态判据简版：guide / create 回执共用，避免两套说法。</summary>
+    internal const string ShapeHint =
+        "默认 script.action：文本 / 数据 / 文件 / 网络 / 循环用代码实现；键鼠、窗口、截屏调单元。" +
+        "仅当需逐步查看、单步重试、调整顺序、弹界面，或仅 1–2 个单元时用组合步骤。形态由模型判断，不询问。";
 
     public static Dictionary<string, object?> Guide(string? task, string? depth)
     {
@@ -94,10 +99,11 @@ internal static partial class AiToolHandlers
                        "create(program|stepsText, check=true) →（按需 run）→ save(checkToken)",
             ["routes"] = routes,
             ["skills"] = SkillsFor(level, exact, matched),
+            ["shapeHint"] = ShapeHint,
             ["next"] = new[] { "ltools_units_list", "ltools_docs_get", "ltools_staging_create", "ltools_staging_write" },
         };
 
-        // 形态：数据变换 / 文本 / 表格直接给脚本骨架；有现成单元的界面流程仍走步骤。
+        // 形态：数据变换 / 文本 / 表格默认给脚本骨架；要逐步看的流程仍走步骤。
         bool scriptRoute = exact && matched.Any(route =>
             route.Units.Contains("script.action", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(route.Skill, "script-action", StringComparison.Ordinal));
@@ -159,7 +165,15 @@ internal static partial class AiToolHandlers
         route.When.Contains(text, StringComparison.OrdinalIgnoreCase) ||
         (route.Skill ?? "").Contains(text, StringComparison.OrdinalIgnoreCase) ||
         route.Docs.Contains(text, StringComparison.OrdinalIgnoreCase) ||
-        route.Units.Contains(text, StringComparison.OrdinalIgnoreCase);
+        route.Units.Contains(text, StringComparison.OrdinalIgnoreCase) ||
+        RouteKeywords(route.When).Any(keyword => text.Contains(keyword, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>把路线标题按「/」、空白与标点切成可命中词；单字和 2 字母缩写（PS / UI）不算，避免全命中。</summary>
+    private static IEnumerable<string> RouteKeywords(string when) =>
+        when.Split(new[] { '/', ' ', '\t', '，', '、', '；', ';', '（', '）', '(', ')', '→' },
+                StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(keyword => keyword.Length >= 2 &&
+                              (keyword.Length >= 3 || keyword.Any(ch => ch > 0x7F)));
 
     private static List<object?> SkillsFor(string level, bool exact,
         List<(string When, string? Skill, string Docs, string Units, string[] Cards, string? Slice)> matched)
