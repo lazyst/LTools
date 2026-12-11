@@ -2,6 +2,34 @@
 
 所有项目的重要更改都将记录在此文件中。
 
+## [v2.6.56] - 2026-12-11
+
+### ✨ 新增
+
+- **脚本动作编辑器**：脚本动作有了独立窗口——标题 / 说明、运行▾、检查、搜索、撤销重做、变量变化记录、超时设置，
+  底部测试面板分三页，编译诊断带行列并双击跳行；面板与面板管理里的右键都能「新建脚本动作」。
+- **`lt` 脚本 API**：脚本里统一用 `lt.` 门面调用已注册单元（10 个域，成员逐个映射，与步骤走同一条管线），
+  删掉旧的 `ctx` / `vars`；脚本动作之间可互调（`lt.Actions.Call` / `CallSub` / `RunStep`）；
+  旧写法在检查阶段就报错并给出精确替换位置。
+- **脚本源码走文件**：python / powershell / ahk / assembly 等脚本单元补 `codeFile`，可直接引用 `files/` 里的源文件。
+
+### 🔧 改进
+
+- **AI 写动作更省**：常驻工具 12 → 10，`create(program|source|stepsText, check=true)` 一次成型；
+  `check` 默认 compact 并回 `checkToken`，`save` 校验 token 不再重复 check，`run` 只回 outputs；
+  整份动作文本可用 `program` / `stepsText` 写入，`open(format=text)` 换回文本，`StepText` 往返不丢。
+- **回执直给下一步**：主循环回执带 `pipeline {stage, next, canSkip}`；机械错误带 `fix`（JSON Pointer + 改法 + 候选值），
+  `patch` 没有阻断问题时直接回 `checkToken`。
+- **AI 知识包瘦身**：`index` / `rules` 收到 3,000 字符内，能力地图移到 `docs_get("capabilities")`，
+  `format` 拆摘要 + `format-full`；`units` 改为目录页、单卡带 docs 指针；
+  `guide` 默认 1,620 字符、`units_list` 默认 2,861 字符（原 55,208）。
+- **AI 写源码落文件**：写 `source` 时存进 `sourceFile` 并保留引用，越界路径报 `invalid_inputs`；
+  「复制为文本」把 `files/` 里的长文本内联，粘贴出去不断链。
+
+### 🐞 修复
+
+- **草稿路径收紧**：`DraftStore` 拒绝绝对路径、UNC、`..` 与链接逃逸，避免草稿读写跑到暂存区外面。
+
 ## [v2.6.55] - 2026-12-10
 
 ### 🔧 改进
