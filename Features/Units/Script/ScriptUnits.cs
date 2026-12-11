@@ -21,7 +21,7 @@ namespace LTools.Features.Units.Script;
 /// AHK 自己的错误弹窗已由前言的 <c>OnError</c> 抑制。
 /// </para>
 /// </remarks>
-public sealed class AhkScriptUnit : IStepUnit
+public sealed class AhkScriptUnit : IStepUnit, IValidatingUnit
 {
     public UnitSpec Spec { get; } = new()
     {
@@ -33,7 +33,10 @@ public sealed class AhkScriptUnit : IStepUnit
         Inputs = new[]
         {
             new InputSpec("code", "代码", ValueKind.text, InputEditor.code,
-                Required: true, Raw: true),
+                Raw: true,
+                Description: "AutoHotkey v2 代码，原样执行。与「代码文件」都给时以文件为准"),
+            new InputSpec("codeFile", "代码文件", ValueKind.text, InputEditor.file,
+                Description: "相对动作 files/（资源根）的 .ahk 文件；文件缺失即报前置条件错误。与「代码」至少填一个，两者都给时文件优先"),
             new InputSpec("workdir", "工作目录", ValueKind.text, InputEditor.folder),
             new InputSpec("timeoutMs", "超时毫秒", ValueKind.number, InputEditor.number,
                 Default: Value.FromNumber(60_000), Advanced: true,
@@ -57,11 +60,14 @@ public sealed class AhkScriptUnit : IStepUnit
         },
     };
 
+    void IValidatingUnit.ValidateStep(StepValidationContext ctx) =>
+        ScriptSource.Code(ctx, "code", "codeFile", "代码", "代码文件",
+            "脚本内容为空：填「代码」或「代码文件」其中一个");
+
     public void Execute(StepContext ctx, StepArgs args)
     {
-        string code = args.Text("code");
-        if (string.IsNullOrWhiteSpace(code))
-            throw new ActionException("脚本内容为空");
+        string code = ScriptSource.Read(ctx, args, "code", "codeFile", "AutoHotkey 脚本", "代码", "代码文件",
+            "脚本内容为空：填「代码」或「代码文件」其中一个");
 
         int timeoutMs = Timeouts.Script(args, 60_000);
 

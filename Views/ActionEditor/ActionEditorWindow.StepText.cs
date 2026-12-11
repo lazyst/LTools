@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Windows;
 using LTools.Core.Actions;
@@ -35,13 +36,47 @@ public partial class ActionEditorWindow
 
         try
         {
-            Clipboard.SetText(StepText.Write(steps));
-            SetStatus($"已复制 {steps.Count} 步的文本形式", hint: true);
+            // 引用文件的长文本（源码 / XAML）先内联：粘贴到别的动作后路径多半对不上，
+            // 复制过去就断链。文本里是自足的内联内容，粘回来也合法。
+            string text = StepText.Write(steps, ReadStepFile, out int inlined);
+            Clipboard.SetText(text);
+            SetStatus(inlined > 0
+                    ? $"已复制 {steps.Count} 步的文本形式（{inlined} 个文件内容已内联）"
+                    : $"已复制 {steps.Count} 步的文本形式",
+                hint: true);
         }
         catch (Exception ex)
         {
             ConfirmDialog.Info(this, "复制为文本", "复制失败：" + ex.Message);
         }
+    }
+
+    /// <summary>
+    /// 复制为文本时的文件读取：读不到 / 路径不合法就返回 null（保留原路径，不阻断复制）。
+    /// <c>script.dotnet</c> 的「文件」相对动作目录（<c>files/</c> 的上一级），其余相对 <c>files/</c>。
+    /// </summary>
+    private string? ReadStepFile(string unitKey, string path)
+    {
+        if (string.Equals(unitKey, "script.dotnet", StringComparison.OrdinalIgnoreCase))
+        {
+            string root = (ResourceRoot ?? "").Trim();
+            if (root.Length == 0) return null;
+
+            try
+            {
+                string actionDir = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(root)) ?? "";
+                string expanded = Environment.ExpandEnvironmentVariables(path.Trim());
+                string full = Path.GetFullPath(Path.Combine(actionDir, expanded));
+                return File.Exists(full) ? File.ReadAllText(full) : null;
+            }
+            catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException
+                                           or NotSupportedException)
+            {
+                return null;
+            }
+        }
+
+        return UnitFile.TryRead(path, ResourceRoot);
     }
 
     /// <summary>剪贴板里有没有可粘贴的文本（右键菜单的启用状态用它，拿不到就当没有）。</summary>

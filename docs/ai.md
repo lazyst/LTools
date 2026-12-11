@@ -79,6 +79,12 @@
   写错 `lt.<域>.<成员>` 在检查阶段就报。也可以先建空脚本草稿，再 `staging_write(source)`。
 - `staging_write` 支持 `program` / `source` / `stepsText`；默认不回 `diff`（要就 `diff=true`），
   未知键仍以 `warnings` 报。
+- **`source` 与 `sourceFile`**：草稿的脚本步骤本来就带 `sourceFile`（相对草稿 `files/` 的字面量路径）时，
+  `staging_create(source)` / `staging_write(source)` 把新源码写进**那个文件**、保留 `sourceFile`、删掉内联
+  `source`（文件优先，与运行时一致），回执带 `sourceFile`，revision 把文件内容算进去。
+  没有 `sourceFile` 时仍写内联 `source`——默认不落盘。路径必须落在草稿 `files/` 内：绝对路径 / 盘符 / `..` /
+  链接逃逸都按 `invalid_inputs` 拒绝，单文件与整夹上限同 `files/`。`sourceFile` 是变量 / 含 `${…}` 时写不进去，
+  回执会说清要改成字面量或删掉它用内联。
 - **`stepsText` 一行一步**：`unit 参数=值 -> 输出=变量`，缩进表示子步骤；参数文本写 JSON 字符串，
   数字 / 布尔裸写，`${变量}` 是变量；属性写 `@note=` / `@disabled` / `@onFail=` / `@delay=` / `@retry=` / `@retryOn=`。
   整份动作文本用 `staging_open(format="text")` 读回（`[action]` / `[variables]` / `[steps]` / `[sub 名字]`，

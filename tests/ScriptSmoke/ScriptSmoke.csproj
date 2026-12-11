@@ -5,6 +5,7 @@
     - 普通权限宿主的令牌 / 变量 / 状态 / 硬超时
     - 普通权限 + UI 线程真的能创建 WPF 窗口
     - script.dotnet 的 inherit / normal 两条路
+    - py / ps / ahk / assembly 的 codeFile（文件版脚本真的跑出结果）
     先构建产品：dotnet build -p:NoWin32Manifest=true
         cd tests\ScriptSmoke；dotnet run
   -->
@@ -30,6 +31,11 @@
     <!-- 宿主必须和冒烟程序同目录才能被 ScriptHostClient 找到；产品构建先生成它。 -->
     <None Include="..\..\bin\Debug\net10.0-windows10.0.19041.0\LTools.ScriptHost.*">
       <Link>%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <!-- 随包 AutoHotkey：codeFile 段要真的把文件版 AHK 脚本跑一次。没下载时这个通配不命中，不影响构建。 -->
+    <None Include="..\..\bin\Debug\net10.0-windows10.0.19041.0\runtime\autohotkey\**\*">
+      <Link>runtime\autohotkey\%(RecursiveDir)%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
   </ItemGroup>

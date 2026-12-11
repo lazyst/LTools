@@ -229,6 +229,10 @@ flow.parallel wait=all timeoutMs=0
   `out.键=变量`；分支体再缩进一层。`branch` 行不是步骤，不参与步号。
 - `@note` / `@disabled` / `@onFail=continue` / `@delay` / `@retry` / `@retryDelay` 是步骤附加属性。
 - 读要宽容（公共缩进、空行、注释、顺序），但缩进与 `else` 用栈严格归属；未知单元照读照写。
+- 编辑器「复制为文本」把**引用文件的长文本**换成文件内容再写（`script.action.sourceFile` /
+  `script.csharp` 等 `codeFile` / `ui.xaml.xamlFile` / `script.dotnet.file`）：粘贴到别的动作后不断链，
+  文本里是自足的内联内容；读不到 / 路径越界就保留原路径，不阻断复制。`StepText.Write` 不加读取器时
+  仍是原样写出（`ProgramText` / 保存路径不受影响）。
 - 改语法只改 `StepText`，并跑冒烟里的往返断言（含真实动作库逐份往返）。
 
 ### 7.1 整份动作文本（MCP）

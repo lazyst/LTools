@@ -610,6 +610,47 @@ internal static class DraftStore
     }
 
     /// <summary>
+    /// 一次写 <c>files/</c> 里的一个文件与 <c>program.json</c>（同一把草稿锁、同一份 CAS）。
+    /// </summary>
+    /// <remarks>
+    /// 「源码写进 <c>sourceFile</c>」必须是一步：先写 program 再写文件会留下「引用在、内容是旧的」的草稿，
+    /// 先写文件再单独写 program 又会让 CAS 把刚写的文件算成冲突。文件写失败时 program.json 不动。
+    /// revision 在两次写完之后重算，files/ 的内容照样算进去。
+    /// </remarks>
+    public static string WriteProgramAndFile(string id, ActionProgram program, string relativePath,
+        byte[] content, string? expectedRevision = null)
+    {
+        if (program == null) throw new ArgumentNullException(nameof(program));
+        if (content == null) throw new ArgumentNullException(nameof(content));
+        id = NormalizeId(id);
+        var meta = Find(id) ?? throw new ActionException($"草稿不存在：{id}");
+
+        if (meta.Kind == DraftKind.subaction)
+            SubActionDraft.Normalize(program, SubActionIdOf(meta));
+
+        lock (LockOf(id))
+        {
+            string? current = ComputeRevision(id);
+            RequireRevision(id, current, expectedRevision);
+
+            WriteFile(id, relativePath, content);
+
+            WriteJson(ProgramPath(id), program);
+
+            // WriteFile 已经更新过 meta；这里重新读一次，Title / UpdatedAt 都按最终状态写。
+            meta = Find(id) ?? meta;
+            if (!string.IsNullOrWhiteSpace(program.Name))
+                meta.Title = program.Name.Trim();
+            meta.UpdatedAt = Now();
+
+            string? revision = ComputeRevision(id);
+            WriteJson(MetaPath(id), meta);
+            DraftSubActionIndex.Invalidate();
+            return revision ?? "";
+        }
+    }
+
+    /// <summary>
     /// 冻结当前内容为「已保存版本」（CAS），并在 history 里留一份快照。
     /// </summary>
     public static DraftMeta Save(string id, string? expectedRevision = null, string? summary = null)
@@ -827,10 +868,44 @@ internal static class DraftStore
         if (!full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
             throw new ActionException($"草稿文件路径越界：{relativePath}");
 
+        EnsureNoLinkEscape(root, full, relativePath);
+
         if (mustExist && !File.Exists(full))
             throw new ActionException($"草稿文件不存在：{relativePath}");
 
         return full;
+    }
+
+    /// <summary>
+    /// files/ 里的目录联接 / 符号链接能把「相对路径」指到根外，只比较字面路径拦不住。
+    /// 逐段看已存在的路径：任何一段的真身落在根外就拒绝；还没存在的段按普通目录 / 文件新建。
+    /// </summary>
+    private static void EnsureNoLinkEscape(string root, string full, string relativePath)
+    {
+        string current = root;
+        string rest = Path.GetRelativePath(root, full);
+        foreach (string part in rest.Split(
+                     new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar },
+                     StringSplitOptions.RemoveEmptyEntries))
+        {
+            current = Path.Combine(current, part);
+            FileSystemInfo info = System.IO.Directory.Exists(current)
+                ? new DirectoryInfo(current)
+                : new FileInfo(current);
+            if (!info.Exists) return;
+            if (info.LinkTarget == null) continue;
+
+            string? target = info.ResolveLinkTarget(returnFinalTarget: true)?.FullName;
+            if (target == null)
+                throw new ActionException($"草稿文件路径越界（链接无法解析）：{relativePath}");
+
+            string resolved = Path.GetFullPath(target);
+            if (!string.Equals(resolved, root, StringComparison.OrdinalIgnoreCase)
+                && !resolved.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                throw new ActionException($"草稿文件路径越界（链接指向 files/ 之外）：{relativePath}");
+
+            current = resolved;
+        }
     }
 
     // ============ revision ============
@@ -975,7 +1050,13 @@ internal static class DraftStore
 
     private static string NormalizeRelative(string? path)
     {
-        string rel = (path ?? "").Trim().Replace('\\', '/');
+        string raw = (path ?? "").Trim();
+        if (raw.Length == 0)
+            throw new ActionException("草稿文件路径为空");
+        if (Path.IsPathRooted(raw))
+            throw new ActionException($"草稿文件路径不能是绝对路径：{path}");
+
+        string rel = raw.Replace('\\', '/');
         while (rel.StartsWith("./", StringComparison.Ordinal)) rel = rel[2..];
         rel = rel.Trim('/');
 

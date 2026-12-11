@@ -111,41 +111,8 @@ public sealed class CSharpScriptUnit : IStepUnit, IValidatingUnit
                     "常驻动作里的 C# 脚本会按「超时毫秒」结束，建议把超时设为 -1（不限）");
         }
 
-        bool codeGiven = HasValue(ctx.Step, "code");
-        bool fileGiven = HasValue(ctx.Step, "codeFile");
-        if (!codeGiven && !fileGiven)
-        {
-            ctx.Error("code", "脚本内容为空：填「代码」或「代码文件」其中一个");
-            return;
-        }
-
-        string? code = ProgramWalker.LiteralText(ctx.Step, "code");
-        string? codeFile = ProgramWalker.LiteralText(ctx.Step, "codeFile")?.Trim();
-
-        if (fileGiven && !string.IsNullOrEmpty(codeFile) && !codeFile.Contains("${", StringComparison.Ordinal))
-        {
-            try
-            {
-                string path = UnitFile.Resolve(codeFile, ctx.ResourceRoot);
-                if (!File.Exists(path))
-                {
-                    ctx.Error("codeFile", $"代码文件不存在：{path}（相对路径按当前作用域的资源根解析）");
-                }
-                else
-                {
-                    // 文件内容决定 permission / thread 推断：与运行期读的是同一份文件。
-                    code = File.ReadAllText(path);
-                }
-            }
-            catch (Exception ex) when (ex is ActionException or IOException
-                                           or UnauthorizedAccessException or NotSupportedException)
-            {
-                ctx.Error("codeFile", ex.Message);
-            }
-        }
-
-        if (codeGiven && fileGiven)
-            ctx.Warning("codeFile", "同时填了「代码」和「代码文件」，运行时以「代码文件」为准；建议删掉其中一个");
+        string? code = ScriptSource.Code(ctx, "code", "codeFile", "代码", "代码文件",
+            "脚本内容为空：填「代码」或「代码文件」其中一个");
 
         if (string.IsNullOrEmpty(code)) return;
 
@@ -183,19 +150,8 @@ public sealed class CSharpScriptUnit : IStepUnit, IValidatingUnit
 
     public void Execute(StepContext ctx, StepArgs args)
     {
-        string inline = args.TryGet("code")?.AsText() ?? "";
-        string codeFile = (args.TryGet("codeFile")?.AsText() ?? "").Trim();
-        string code = inline;
-        if (codeFile.Length > 0)
-        {
-            if (!string.IsNullOrWhiteSpace(inline))
-                (ctx.State.Options.Warn ?? ctx.State.Options.Log)?.Invoke(
-                    "「C# 脚本」同时给了「代码」与「代码文件」，按文件运行：" + codeFile);
-            code = UnitFile.Read(codeFile, ctx.ResourceRoot, "代码文件");
-        }
-
-        if (string.IsNullOrWhiteSpace(code))
-            throw new ActionException("脚本内容为空：填「代码」或「代码文件」其中一个");
+        string code = ScriptSource.Read(ctx, args, "code", "codeFile", "C# 脚本", "代码", "代码文件",
+            "脚本内容为空：填「代码」或「代码文件」其中一个");
 
         bool permissionSet = args.Has("permission");
         bool threadSet = args.Has("thread");
@@ -269,9 +225,6 @@ public sealed class CSharpScriptUnit : IStepUnit, IValidatingUnit
         if (result.Error != null)
             throw new ActionException(result.Error, result.Kind);
     }
-
-    private static bool HasValue(Step step, string key) =>
-        step.In.TryGetValue(key, out StepArg? arg) && !arg.IsEmpty;
 
     private static string Normalize(
         StepArgs args, string key, string fallback, IReadOnlyList<string> allowed, string label)

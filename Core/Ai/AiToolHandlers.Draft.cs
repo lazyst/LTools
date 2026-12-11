@@ -69,9 +69,10 @@ internal static partial class AiToolHandlers
 
         ActionProgram? parsed = null;
         string revision = DraftStore.ComputeRevision(meta.Id) ?? "";
+        string? sourceFile = null;
         if (inputs > 0)
         {
-            (parsed, revision, _) = WriteDraftContent(meta.Id, program, source, stepsText, variables,
+            (parsed, revision, _, sourceFile) = WriteDraftContent(meta.Id, program, source, stepsText, variables,
                 expectedRevision: null);
         }
 
@@ -91,6 +92,7 @@ internal static partial class AiToolHandlers
         };
 
         if (requestId != null && requestId.Trim().Length > 0) payload["requestId"] = requestId.Trim();
+        if (sourceFile != null) payload["sourceFile"] = sourceFile;
         bool checkedBlocked = false;
         if (check)
         {
@@ -208,7 +210,7 @@ internal static partial class AiToolHandlers
         try { before = DraftStore.Read(draftId).Program; }
         catch (ActionException) { /* 草稿不存在交给 WriteProgram 报 */ }
 
-        (ActionProgram parsed, string revision, List<string> warnings) = WriteDraftContent(
+        (ActionProgram parsed, string revision, List<string> warnings, string? sourceFile) = WriteDraftContent(
             draftId, program, source, stepsText, variables, expectedRevision);
         var meta = DraftStore.Find(draftId);
         var payload = new Dictionary<string, object?>
@@ -221,6 +223,7 @@ internal static partial class AiToolHandlers
             ["steps"] = parsed.Steps.Count,
             ["warnings"] = warnings,
         };
+        if (sourceFile != null) payload["sourceFile"] = sourceFile;
         if (diff) payload["diff"] = ProgramDiff.Describe(before, parsed);
         payload["pipeline"] = Pipeline("written", "check");
         if (requestId != null && requestId.Trim().Length > 0) payload["requestId"] = requestId.Trim();
@@ -229,16 +232,20 @@ internal static partial class AiToolHandlers
     }
 
     /// <summary>
-    /// 把 program / source / stepsText 之一写进草稿工作副本，返回解析后的程序、revision 与未知键。
+    /// 把 program / source / stepsText 之一写进草稿工作副本，返回解析后的程序、revision、未知键与
+    /// 写入的源码文件（<c>source</c> 写进 <c>sourceFile</c> 时是相对 <c>files/</c> 的路径）。
     /// create / write 共用；<paramref name="expectedRevision"/> 为 null 表示不校验。
     /// </summary>
-    private static (ActionProgram Parsed, string Revision, List<string> Warnings) WriteDraftContent(
-        string draftId, JsonElement? program, string? source, string? stepsText, JsonElement? variables,
-        string? expectedRevision)
+    private static (ActionProgram Parsed, string Revision, List<string> Warnings, string? SourceFile)
+        WriteDraftContent(string draftId, JsonElement? program, string? source, string? stepsText,
+            JsonElement? variables, string? expectedRevision)
     {
         var snapshot = DraftStore.Read(draftId);
         ActionProgram parsed;
         var warnings = new List<string>();
+        string? sourceFile = null;
+        string? writePath = null;
+        byte[]? sourceBytes = null;
 
         if (source != null)
         {
@@ -249,8 +256,20 @@ internal static partial class AiToolHandlers
                     "要改成脚本动作，请新建 shape=script 草稿，或传完整 program JSON。");
 
             Step step = ActionShapes.ScriptStep(script) ?? new Step { Unit = ActionShapes.ScriptUnitKey };
-            step.In["source"] = StepArg.FromText(source);
-            step.In.Remove("sourceFile");
+            string referenced = SourceFileOf(step);
+            if (referenced.Length > 0)
+            {
+                // 文件参数优先（与运行时一致）：源码写进那个文件，引用留着，内联源码删掉。
+                sourceFile = referenced;
+                writePath = DraftRelativeOf(draftId, referenced);
+                sourceBytes = new UTF8Encoding(false).GetBytes(source);
+            }
+            else
+            {
+                step.In["source"] = StepArg.FromText(source);
+                step.In.Remove("sourceFile");
+            }
+
             if (!step.In.ContainsKey("permission")) step.In["permission"] = StepArg.FromText("inherit");
             if (!step.In.ContainsKey("thread")) step.In["thread"] = StepArg.FromText("background");
             if (!step.In.ContainsKey("timeoutMs")) step.In["timeoutMs"] = StepArg.FromNumber(60_000);
@@ -268,8 +287,69 @@ internal static partial class AiToolHandlers
             warnings = ProgramDiff.UnknownKeys(program.Value);
         }
 
-        string revision = DraftStore.WriteProgram(draftId, parsed, expectedRevision);
-        return (parsed, revision, warnings);
+        string revision;
+        if (writePath != null && sourceBytes != null)
+        {
+            try
+            {
+                revision = DraftStore.WriteProgramAndFile(draftId, parsed, writePath, sourceBytes, expectedRevision);
+            }
+            catch (ActionException ex)
+            {
+                // 路径越界 / 文件类型 / 大小：都属于输入问题。写文件在写 program 之前，
+                // 失败时 program.json 没动过，草稿仍是上一版。
+                throw new AiToolException("invalid_inputs", "sourceFile 写不进草稿 files/：" + ex.Message);
+            }
+        }
+        else
+        {
+            revision = DraftStore.WriteProgram(draftId, parsed, expectedRevision);
+        }
+
+        return (parsed, revision, warnings, sourceFile);
+    }
+
+    /// <summary>
+    /// 脚本步骤里 <c>sourceFile</c> 的字面量路径；空 = 没有（内联），变量 / <c>${…}</c> = 写不进去。
+    /// </summary>
+    private static string SourceFileOf(Step step)
+    {
+        if (!step.In.TryGetValue("sourceFile", out StepArg? arg) || arg.IsEmpty) return "";
+        if (arg.Kind != StepArgKind.literal)
+            throw new AiToolException("invalid_inputs",
+                "脚本步骤的 sourceFile 是变量：AI 写不进运行期才定的路径。请把 sourceFile 改成字面量相对路径" +
+                "（相对草稿 files/），或删掉它用内联源码。");
+
+        string file = arg.Literal.AsText().Trim();
+        if (file.Length == 0) return "";
+        if (file.Contains("${", StringComparison.Ordinal))
+            throw new AiToolException("invalid_inputs",
+                $"脚本步骤的 sourceFile 含变量（{file}）：AI 写不进运行期才定的路径。" +
+                "请改成字面量相对路径（相对草稿 files/），或删掉它用内联源码。");
+        return file;
+    }
+
+    /// <summary>
+    /// <c>sourceFile</c> → 草稿 <c>files/</c> 下的相对路径：认 <c>files/</c> 前缀，越界 / 绝对路径直接拒。
+    /// </summary>
+    private static string DraftRelativeOf(string draftId, string raw)
+    {
+        string relative = raw.Replace('\\', '/').Trim();
+        while (relative.StartsWith("./", StringComparison.Ordinal)) relative = relative[2..];
+        if (relative.StartsWith("files/", StringComparison.OrdinalIgnoreCase)) relative = relative[6..];
+
+        try
+        {
+            DraftStore.ResolveDraftFile(draftId, relative, mustExist: false);
+        }
+        catch (ActionException ex)
+        {
+            throw new AiToolException("invalid_inputs",
+                $"sourceFile 必须是草稿 files/ 内的相对路径（不能是绝对路径 / 盘符 / .. / 链接逃逸）：" +
+                $"{raw}（{ex.Message}）");
+        }
+
+        return relative;
     }
 
     /// <summary>
@@ -648,8 +728,11 @@ internal static partial class AiToolHandlers
             string code = Literal(step, "code");
             if (string.IsNullOrWhiteSpace(code))
             {
+                // 文件参数：script.dotnet 的 file、其余脚本单元的 codeFile（与运行时同一条优先序）。
                 string file = Literal(step, "file").Trim();
-                if (file.Length > 0) code = ReadCodeFile(file, filesDir) ?? "";
+                if (file.Length == 0) file = Literal(step, "codeFile").Trim();
+                if (file.Length > 0 && !file.Contains("${", StringComparison.Ordinal))
+                    code = ReadCodeFile(file, filesDir) ?? "";
             }
 
             if (string.IsNullOrWhiteSpace(code)) continue;

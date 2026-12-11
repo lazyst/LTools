@@ -30,7 +30,8 @@ internal static class AssemblySuite
     {
         IStepUnit unit = StepRegistry.Default.Get("script.assembly");
         Check.Equal("script.assembly", unit.Spec.Key, "单元键");
-        Check.True(unit.Spec.Inputs.Any(i => i.Key == "code" && i.Required), "code 必填");
+        Check.True(unit.Spec.Inputs.Any(i => i.Key == "code" && !i.Required), "code 与 codeFile 二选一");
+        Check.True(unit.Spec.Inputs.Any(i => i.Key == "codeFile" && i.Editor == InputEditor.file), "有 codeFile 文件参数");
         Check.True(unit.Spec.Inputs.Any(i => i.Key == "references"), "有 references");
         Check.True(unit.Spec.Inputs.Any(i => i.Key == "assemblyName"), "有 assemblyName");
         Check.True(unit.Spec.Inputs.Any(i => i.Key == "outputPath"), "有 outputPath");

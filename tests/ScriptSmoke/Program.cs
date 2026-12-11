@@ -50,6 +50,10 @@ internal static class Program
         Run("script.dotnet：列表参数 / 源码路径", DotNetListArguments);
         Run("inherit：lt.Actions.RunStep 调动作单元", UnitCall);
         Run("script.assembly：编译并加载", Assembly);
+        Run("codeFile：Python 脚本读文件", PythonCodeFile);
+        Run("codeFile：PowerShell 脚本读文件", PowerShellCodeFile);
+        Run("codeFile：AutoHotkey 脚本读文件", AhkCodeFile);
+        Run("codeFile：C# 程序集读文件", AssemblyCodeFile);
         Run("script.assembly：动作没有 files/ 时按需建出", AssemblyCreatesActionFiles);
         Run("动作链：assembly → csharp 加载 DLL", ChainAssemblyToCSharp);
         Run("动作链：assembly → dotnet 文件应用", ChainAssemblyToDotNet);
@@ -291,6 +295,71 @@ internal static class Program
                 "namespace Smoke { public static class Api {"
                 + " public static int Add(int a, int b) => a + b; } }")));
         Check(BoolOf(again, "cached"), "第二次命中缓存");
+    }
+
+    /// <summary>文件版 Python 脚本：源码从 files/ 里的 .py 读，仍走 stdin 那条路。</summary>
+    private static void PythonCodeFile()
+    {
+        string name = WriteScriptFile("run-python.py", "print('py-file-ok')\n");
+        var scope = new VariableScope();
+        new PythonScriptUnit().Execute(Context(scope),
+            Args(("codeFile", name), ("workdir", ""), ("interpreter", ""), ("timeoutMs", "30000")));
+        Check(TextOf(scope, "stdout").Contains("py-file-ok", StringComparison.Ordinal),
+            "文件版 Python 脚本输出：" + TextOf(scope, "stdout"));
+        Check(BoolOf(scope, "ok"), "文件版 Python 脚本成功");
+    }
+
+    /// <summary>文件版 PowerShell 脚本。</summary>
+    private static void PowerShellCodeFile()
+    {
+        string name = WriteScriptFile("run-powershell.ps1", "Write-Output 'ps-file-ok'\n");
+        var scope = new VariableScope();
+        new PowerShellScriptUnit().Execute(Context(scope),
+            Args(("codeFile", name), ("workdir", ""), ("timeoutMs", "30000")));
+        Check(TextOf(scope, "stdout").Contains("ps-file-ok", StringComparison.Ordinal),
+            "文件版 PowerShell 脚本输出：" + TextOf(scope, "stdout"));
+        Check(BoolOf(scope, "ok"), "文件版 PowerShell 脚本成功");
+    }
+
+    /// <summary>文件版 AutoHotkey 脚本。</summary>
+    private static void AhkCodeFile()
+    {
+        if (!File.Exists(Path.Combine(AppContext.BaseDirectory, @"runtime\autohotkey\AutoHotkey64.exe")))
+        {
+            Console.WriteLine("SKIP codeFile：AutoHotkey（没有 runtime\\autohotkey，先跑 tools\\fetch-autohotkey.ps1）");
+            return;
+        }
+
+        string name = WriteScriptFile("run-ahk.ahk", "LT_Print(\"ahk-file-ok\")\n");
+        var scope = new VariableScope();
+        new AhkScriptUnit().Execute(Context(scope),
+            Args(("codeFile", name), ("workdir", ""), ("timeoutMs", "30000")));
+        Check(TextOf(scope, "stdout").Contains("ahk-file-ok", StringComparison.Ordinal),
+            "文件版 AHK 脚本输出：" + TextOf(scope, "stdout"));
+        Check(BoolOf(scope, "ok"), "文件版 AHK 脚本成功");
+    }
+
+    /// <summary>文件版 C# 程序集：代码从 .cs 读，编译产物照旧落 files/。</summary>
+    private static void AssemblyCodeFile()
+    {
+        string name = WriteScriptFile("run-assembly.cs",
+            "namespace FileSmoke { public static class Api { public static int Two() => 2; } }\n");
+        var scope = new VariableScope();
+        new AssemblyScriptUnit().Execute(Context(scope), Args(
+            ("codeFile", name),
+            ("assemblyName", "LTools.Smoke.FileAssembly"),
+            ("outputPath", "generated/file")));
+        Check(TextOf(scope, "types").Contains("FileSmoke.Api", StringComparison.Ordinal),
+            "文件版程序集类型：" + TextOf(scope, "types"));
+        Check(BoolOf(scope, "ok"), "文件版程序集成功：" + TextOf(scope, "error"));
+        Check(File.Exists(TextOf(scope, "path")), "文件版程序集生成 DLL：" + TextOf(scope, "path"));
+    }
+
+    private static string WriteScriptFile(string name, string code)
+    {
+        Directory.CreateDirectory(ResourceRoot);
+        File.WriteAllText(Path.Combine(ResourceRoot, name), code, new System.Text.UTF8Encoding(false));
+        return name;
     }
 
     /// <summary>

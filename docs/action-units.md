@@ -103,8 +103,9 @@ UnitSpec
   （`xaml` 内联或 `xamlFile` 文件，文件优先；事件 `sub:` / `tickAction` 认动作内子动作的 id 与名字）
   （窗口默认进任务栏、不挂 Owner；显式 `ShowInTaskbar="False"` 的窗口最小化会被还原并提示一次，
   否则关掉任务栏按钮后就没法找回来）
-- **脚本**：`script.ahk`、`script.csharp`（`code` 内联或 `codeFile` 文件，文件优先）、`script.assembly`（C# 类库 → DLL）、
-  `script.dotnet`、`script.python`、`script.powershell`；
+- **脚本**：`script.ahk`、`script.csharp`、`script.assembly`（C# 类库 → DLL）、
+  `script.dotnet`、`script.python`、`script.powershell`（前五个都有 `code` 内联与 `codeFile` 文件两个入口，文件优先；
+  `script.dotnet` 的文件参数叫 `file`）；
   `script.action` 是「整个动作就是源码」的形态（`Main` 参数 = 动作参数、`return` = 结果、`[ActionMenu]` = 动作右键菜单，
   见 [script-actions.md](script-actions.md)）
   （C# 的 vars / ctx / 返回类型 / 引用 / 普通权限宿主见 [script.md](script.md)）

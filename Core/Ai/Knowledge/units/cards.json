@@ -556,7 +556,7 @@
     "script.python": {
       "aliases": ["Python 脚本", "py"],
       "summary": "执行一段 Python 代码，变量经 LTOOLS_VARS_IN/OUT 交换。",
-      "pitfalls": ["code 是 Raw，不解析 ${变量}；用环境变量或 from ltools import vars。", "长脚本仍放 files/ 用 app.runCommand。"],
+      "pitfalls": ["code 是 Raw，不解析 ${变量}；用环境变量或 from ltools import vars。", "长脚本放 files/ 并填 codeFile（相对资源根，文件优先），运行方式仍是 stdin。"],
       "refs": ["skills/scripts"],
       "example": {
         "name": "Python 输出一句话",

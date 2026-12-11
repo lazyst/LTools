@@ -65,6 +65,11 @@ C# 脚本有三个动作单元：`script.csharp`（脚本层，默认在 LTools 
 （`${脚本文件}`），但运行前文件必须真的存在。文件内容决定 `permission` / `thread` 的源码推断，
 与内联代码同一套规则。
 
+其它脚本单元同一套规则：`script.python` / `script.powershell` / `script.ahk` / `script.assembly` 也是
+`code`（内联）与 `codeFile`（相对资源根的 `.py` / `.ps1` / `.ahk` / `.cs`）二选一、文件优先、缺文件按
+`precondition` 报。运行方式没变：前三个仍把源码经标准输入交给解释器（不落临时脚本），程序集仍用 Roslyn
+编译成 DLL；文件只决定「源码从哪来」。
+
 ## 2. `lt`：脚本唯一的宿主入口
 
 脚本的 Roslyn globals 只有 `lt`；`vars` / `ctx` 已退役，check 阶段会带行列报 error 并给精确替换。

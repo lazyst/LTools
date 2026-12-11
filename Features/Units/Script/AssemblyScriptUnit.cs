@@ -18,7 +18,7 @@ namespace LTools.Features.Units.Script;
 /// 都按 <c>Assembly.LoadFrom(path)</c> 重新加载。同名步骤重复生成时原子覆盖，不堆历史版本。
 /// </para>
 /// </remarks>
-public sealed class AssemblyScriptUnit : IStepUnit
+public sealed class AssemblyScriptUnit : IStepUnit, IValidatingUnit
 {
     private const int DefaultTimeoutMs = 30_000;
 
@@ -33,8 +33,10 @@ public sealed class AssemblyScriptUnit : IStepUnit
         Inputs = new[]
         {
             new InputSpec("code", "代码", ValueKind.text, InputEditor.code,
-                Required: true, Raw: true,
-                Description: "C# 类库代码（不能有顶层语句）；public 类型会列进 types。支持 #r \"DLL 路径\"，不支持 NuGet / #:package / #load"),
+                Raw: true,
+                Description: "C# 类库代码（不能有顶层语句）；public 类型会列进 types。支持 #r \"DLL 路径\"，不支持 NuGet / #:package / #load。与「代码文件」都给时以文件为准"),
+            new InputSpec("codeFile", "代码文件", ValueKind.text, InputEditor.file,
+                Description: "相对动作 files/（资源根）的 .cs / .csx 文件；文件缺失即报前置条件错误。与「代码」至少填一个，两者都给时文件优先"),
             new InputSpec("references", "引用", ValueKind.text, InputEditor.multiline,
                 Advanced: true,
                 Description: "每行一个 DLL 路径（相对动作 files/）；等价于源码里的 #r"),
@@ -66,11 +68,14 @@ public sealed class AssemblyScriptUnit : IStepUnit
         },
     };
 
+    void IValidatingUnit.ValidateStep(StepValidationContext ctx) =>
+        ScriptSource.Code(ctx, "code", "codeFile", "代码", "代码文件",
+            "程序集代码为空：填「代码」或「代码文件」其中一个");
+
     public void Execute(StepContext ctx, StepArgs args)
     {
-        string code = args.Text("code");
-        if (string.IsNullOrWhiteSpace(code))
-            throw ActionErrors.Precondition("程序集代码为空");
+        string code = ScriptSource.Read(ctx, args, "code", "codeFile", "C# 程序集", "代码", "代码文件",
+            "程序集代码为空：填「代码」或「代码文件」其中一个");
 
         int timeoutMs = Timeouts.Script(args, DefaultTimeoutMs);
 

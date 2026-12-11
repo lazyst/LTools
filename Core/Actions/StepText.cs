@@ -59,35 +59,70 @@ public static class StepText
 
     // ============ 写 ============
 
+    /// <summary>
+    /// 长文本的参数与文件参数：复制为文本时把文件内容内联进那一行（只影响文本，不改动作）。
+    /// </summary>
+    private static readonly (string Unit, string Text, string File)[] InlinePairs =
+    {
+        ("script.action", "source", "sourceFile"),
+        ("script.csharp", "code", "codeFile"),
+        ("script.python", "code", "codeFile"),
+        ("script.powershell", "code", "codeFile"),
+        ("script.ahk", "code", "codeFile"),
+        ("script.assembly", "code", "codeFile"),
+        ("script.dotnet", "code", "file"),
+        ("ui.xaml", "xaml", "xamlFile"),
+    };
+
+    /// <summary>
+    /// 复制为文本时读文件：参数是（动作单元键，路径）。路径的解析规则随单元而定
+    /// （<c>script.dotnet</c> 的「文件」相对动作目录，其余相对 <c>files/</c>），所以单元键一起传。
+    /// 返回 null = 读不到，保留原路径。
+    /// </summary>
+    public delegate string? StepFileReader(string unitKey, string path);
+
     /// <summary>把一串步骤写成文本（每行以 <c>\n</c> 结尾、末尾也有一个；贴进对话或记事本都正常）。</summary>
-    public static string Write(IEnumerable<Step> steps)
+    public static string Write(IEnumerable<Step> steps) => Write(steps, null, out _);
+
+    /// <summary>
+    /// 写成文本，并把引用文件的长文本参数换成文件内容（复制到别处后不断链）。
+    /// 文件参数随之去掉：文本里是自足的内联源码，粘贴回来也是一种合法结果。
+    /// </summary>
+    public static string Write(IEnumerable<Step> steps, StepFileReader? readFile) =>
+        Write(steps, readFile, out _);
+
+    /// <summary>同上；<paramref name="inlined"/> 是内联了几个文件（状态栏说明用）。</summary>
+    public static string Write(IEnumerable<Step> steps, StepFileReader? readFile, out int inlined)
     {
         var sb = new StringBuilder();
-        WriteSteps(steps as IReadOnlyList<Step> ?? steps.ToList(), 0, sb);
+        int count = 0;
+        WriteSteps(steps as IReadOnlyList<Step> ?? steps.ToList(), 0, readFile, sb, ref count);
+        inlined = count;
         return sb.ToString();
     }
 
-    private static void WriteSteps(IReadOnlyList<Step> steps, int indent, StringBuilder sb)
+    private static void WriteSteps(IReadOnlyList<Step> steps, int indent, StepFileReader? readFile,
+        StringBuilder sb, ref int inlined)
     {
         foreach (Step step in steps)
         {
             sb.Append(' ', indent);
-            WriteHead(step, sb, comment: true);
+            WriteHead(step, sb, comment: true, InlineOf(step, readFile, ref inlined));
             sb.Append('\n');
 
-            if (step.Body.Count > 0) WriteSteps(step.Body, indent + IndentSpaces, sb);
-            if (step.Then.Count > 0) WriteSteps(step.Then, indent + IndentSpaces, sb);
+            if (step.Body.Count > 0) WriteSteps(step.Body, indent + IndentSpaces, readFile, sb, ref inlined);
+            if (step.Then.Count > 0) WriteSteps(step.Then, indent + IndentSpaces, readFile, sb, ref inlined);
             foreach (Branch branch in step.Elif)
             {
                 sb.Append(' ', indent).Append(ElifKeyword);
                 WriteConditions(branch.When, sb);
                 sb.Append('\n');
-                WriteSteps(branch.Steps, indent + IndentSpaces, sb);
+                WriteSteps(branch.Steps, indent + IndentSpaces, readFile, sb, ref inlined);
             }
             if (step.Else.Count > 0)
             {
                 sb.Append(' ', indent).Append(ElseKeyword).Append('\n');
-                WriteSteps(step.Else, indent + IndentSpaces, sb);
+                WriteSteps(step.Else, indent + IndentSpaces, readFile, sb, ref inlined);
             }
             if (step.Branches.Count > 0)
             {
@@ -108,17 +143,47 @@ public static class StepText
                         sb.Append(" out.").Append(key).Append('=').Append(value);
                     }
                     sb.Append('\n');
-                    WriteSteps(branch.Steps, indent + IndentSpaces * 2, sb);
+                    WriteSteps(branch.Steps, indent + IndentSpaces * 2, readFile, sb, ref inlined);
                 }
             }
         }
     }
 
+    /// <summary>
+    /// 这一个步骤要做哪些参数替换：值 = 新的参数，null = 去掉（文件参数）。
+    /// 只认字面量路径；变量 / <c>${…}</c> 路径留给原样写出。
+    /// </summary>
+    private static Dictionary<string, StepArg?>? InlineOf(Step step, StepFileReader? readFile, ref int inlined)
+    {
+        if (readFile == null) return null;
+
+        Dictionary<string, StepArg?>? replace = null;
+        foreach (var (unit, textKey, fileKey) in InlinePairs)
+        {
+            if (!string.Equals(step.Unit, unit, StringComparison.OrdinalIgnoreCase)) continue;
+            if (!step.In.TryGetValue(fileKey, out StepArg? arg) || arg.Kind != StepArgKind.literal) continue;
+
+            string path = arg.Literal.AsText().Trim();
+            if (path.Length == 0 || path.Contains("${", StringComparison.Ordinal)) continue;
+
+            string? content = readFile(step.Unit, path);
+            if (content == null) continue;
+
+            replace ??= new Dictionary<string, StepArg?>(StringComparer.OrdinalIgnoreCase);
+            replace[textKey] = StepArg.FromText(content);
+            replace[fileKey] = null;
+            inlined++;
+        }
+
+        return replace;
+    }
+
     /// <summary>一行里的「单元 + 参数 + 条件 + 输出 + 属性」。</summary>
-    private static void WriteHead(Step step, StringBuilder sb, bool comment)
+    private static void WriteHead(Step step, StringBuilder sb, bool comment,
+        Dictionary<string, StepArg?>? replace)
     {
         sb.Append(step.Unit.Length == 0 ? "?" : step.Unit);
-        WriteArgs(OrderedArgs(step), sb);
+        WriteArgs(OrderedArgs(step, replace), sb);
 
         UnitSpec? spec = null;
         if (StepRegistry.Default.TryGet(step.Unit, out var unit)) spec = unit.Spec;
@@ -157,7 +222,8 @@ public static class StepText
     /// 参数按动作单元声明的顺序写（和参数表单一致），声明之外的键（动态输入 / 未知单元）
     /// 排在后面按名字排序——这样同样的步骤每次写出来的文本都一样。
     /// </summary>
-    private static IEnumerable<(string Key, StepArg Arg)> OrderedArgs(Step step)
+    private static IEnumerable<(string Key, StepArg Arg)> OrderedArgs(Step step,
+        Dictionary<string, StepArg?>? replace = null)
     {
         var written = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -165,15 +231,32 @@ public static class StepText
         {
             foreach (InputSpec input in unit.Spec.Inputs)
             {
-                if (!step.In.TryGetValue(input.Key, out StepArg? arg)) continue;
-                written.Add(input.Key);
-                yield return (input.Key, arg);
+                bool present = step.In.TryGetValue(input.Key, out StepArg? got);
+                if (present) written.Add(input.Key);
+
+                if (replace != null && replace.TryGetValue(input.Key, out StepArg? swapped))
+                {
+                    // null = 内联时去掉的文件参数；有值 = 换成文件内容。
+                    if (swapped != null) yield return (input.Key, swapped);
+                    continue;
+                }
+
+                if (got == null) continue;
+                yield return (input.Key, got);
             }
         }
 
         foreach (var pair in step.In.Where(p => !written.Contains(p.Key))
                      .OrderBy(p => p.Key, StringComparer.Ordinal))
+        {
+            if (replace != null && replace.TryGetValue(pair.Key, out StepArg? swapped))
+            {
+                if (swapped == null) continue;
+                yield return (pair.Key, swapped);
+                continue;
+            }
             yield return (pair.Key, pair.Value);
+        }
     }
 
     /// <summary>把一组参数按 <c> key=值</c> 写进一行。</summary>

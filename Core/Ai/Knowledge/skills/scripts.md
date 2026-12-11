@@ -44,10 +44,12 @@
    - 变量用 `LTOOLS_VARS_IN`（全部变量 JSON，只读）与 `LTOOLS_VARS_OUT`（写回 JSON）交换。
    - Python 优先 `from ltools import vars as v`：`v.get / set / list / flush`，类型按 JSON 保留。
    - 退出码非 0 = 这一步失败。
-3. **文件脚本 · 草稿 `files/extract.py` + `app.runCommand`（要解释器或第三方库、要长期维护）**
-   - 在草稿目录里先跑通：`cd <directory> && python files/extract.py <参数>`。
-   - 动作里 `workdir: "files"`、`command: "python extract.py <参数>"`；草稿与采纳后是同一位置。
-   - `capture: true` 才有 `stdout` / `stderr` / `exit` / `ok`；非 0 退出**不算这一步失败**，
+3. **文件脚本 · 脚本单元的 `codeFile`（要解释器或第三方库、要长期维护）**
+   - 源码放草稿 `files/extract.py`，步骤里写 `codeFile: "extract.py"`（`files/extract.py` 也认）；
+     与 `code` 二选一，都给时**文件优先**，缺文件按 `precondition` 报。运行方式不变。
+   - `staging_write(source)` 会写进已有的 `sourceFile`：改文件源码不用重传整份 program。
+   - 需要命令行参数 / 工作目录时用 `app.runCommand`：`workdir: "files"`、`command: "python extract.py <参数>"`。
+     这时 `capture: true` 才有 `stdout` / `stderr` / `exit` / `ok`；非 0 退出**不算这一步失败**，
      要当失败就加 `flow.if`（`ok isFalse`）。
 
 ## 依赖与文件

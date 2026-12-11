@@ -85,33 +85,8 @@ public sealed class ScriptActionUnit : IStepUnit, IValidatingUnit
 
     void IValidatingUnit.ValidateStep(StepValidationContext ctx)
     {
-        bool sourceGiven = HasValue(ctx.Step, "source");
-        bool fileGiven = HasValue(ctx.Step, "sourceFile");
-        if (!sourceGiven && !fileGiven)
-        {
-            ctx.Error("source", "脚本动作为空：写「源码」或指定「源码文件」");
-            return;
-        }
-
-        string? source = ProgramWalker.LiteralText(ctx.Step, "source");
-        string? file = ProgramWalker.LiteralText(ctx.Step, "sourceFile")?.Trim();
-        if (sourceGiven && fileGiven)
-            ctx.Warning("sourceFile", "同时填了「源码」和「源码文件」，运行时以文件为准；建议删掉其中一个");
-
-        if (!string.IsNullOrEmpty(file) && !file.Contains("${", StringComparison.Ordinal))
-        {
-            try
-            {
-                string path = UnitFile.Resolve(file, ctx.ResourceRoot);
-                if (!File.Exists(path)) ctx.Error("sourceFile", $"源码文件不存在：{path}");
-                else source = File.ReadAllText(path);
-            }
-            catch (Exception ex) when (ex is ActionException or IOException
-                                           or UnauthorizedAccessException or NotSupportedException)
-            {
-                ctx.Error("sourceFile", ex.Message);
-            }
-        }
+        string? source = ScriptSource.Code(ctx, "source", "sourceFile", "源码", "源码文件",
+            "脚本动作为空：写「源码」或指定「源码文件」");
 
         if (string.IsNullOrEmpty(source)) return;
 
@@ -184,19 +159,8 @@ public sealed class ScriptActionUnit : IStepUnit, IValidatingUnit
 
     public void Execute(StepContext ctx, StepArgs args)
     {
-        string inline = args.TryGet("source")?.AsText() ?? "";
-        string file = (args.TryGet("sourceFile")?.AsText() ?? "").Trim();
-        string source = inline;
-        if (file.Length > 0)
-        {
-            if (!string.IsNullOrWhiteSpace(inline))
-                (ctx.State.Options.Warn ?? ctx.State.Options.Log)?.Invoke(
-                    "「脚本动作」同时给了「源码」与「源码文件」，按文件运行：" + file);
-            source = UnitFile.Read(file, ctx.ResourceRoot, "源码文件");
-        }
-
-        if (string.IsNullOrWhiteSpace(source))
-            throw new ActionException("脚本动作为空：写「源码」或指定「源码文件」");
+        string source = ScriptSource.Read(ctx, args, "source", "sourceFile", "脚本动作", "源码", "源码文件",
+            "脚本动作为空：写「源码」或指定「源码文件」");
 
         ScriptSignature signature = ScriptSignature.Parse(source);
         if (!signature.Ok)
