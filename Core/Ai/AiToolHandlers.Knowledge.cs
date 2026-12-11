@@ -12,11 +12,11 @@ internal static partial class AiToolHandlers
     {
         ("新建动作 / 组合流程", "author-action", "rules → format（摘要）→ 单元单卡", "units_list → docs_get(\"units/<key>\")", Array.Empty<string>(), "rules"),
         ("改用户已有动作", "edit-action", "format §4", "actions_get(view=summary)", Array.Empty<string>(), "format"),
-        ("文本 / 文字 / 表格 / 数据 / 文件 / JSON / 多分支", "script-action", "fields/script-api", "script.action", new[] { "script.action" }, "fields/script-api"),
+        ("文本 / 文字 / 表格 / 数据 / 文件 / JSON / 多分支", "script-action", "fields/script-api → api", "script.action", new[] { "script.action" }, "api"),
         ("网页自动化", "browser", "fields/browser-locators", "browser.*", new[] { "browser.open", "browser.getText" }, "fields/browser-locators"),
         ("用户界面（表单 / 卡片 / 列表）", "ui-xaml", "fields/ui-xaml", "ui.xaml", new[] { "ui.xaml", "ui.toast" }, "fields/ui-xaml"),
-        ("脚本（默认 C#；Python / PS / AHK 按依赖挑）", "scripts", "fields/script-api → format §6", "script.csharp → assembly / ahk", new[] { "script.csharp" }, "fields/script-api"),
-        ("整个动作写成一段 C#（Main 参数 / 返回值 / 动作菜单）", "script-action", "fields/script-api", "script.action", new[] { "script.action" }, "fields/script-api"),
+        ("脚本（默认 C#；Python / PS / AHK 按依赖挑）", "scripts", "fields/script-api → api → format §6", "script.csharp → assembly / ahk", new[] { "script.csharp" }, "api"),
+        ("整个动作写成一段 C#（Main 参数 / 返回值 / 动作菜单）", "script-action", "fields/script-api → api", "script.action", new[] { "script.action" }, "api"),
         ("速记 / 局域网共享 / 面板 / 暂存区 / 备份", null, "capabilities", "ltools.*", Array.Empty<string>(), "capabilities"),
         ("图片 / 二维码 / 截图处理", null, "单卡 units/<key>", "image.* / screen.*", new[] { "image.transform", "screen.capture" }, null),
         ("截图 / OCR / 识字 / 屏幕取字", "desktop-inspect", "fields/screen-region", "screen.capture / screen.ocr / screen.findText", new[] { "screen.capture", "screen.ocr" }, "fields/screen-region"),
@@ -37,17 +37,19 @@ internal static partial class AiToolHandlers
         KnowledgePack.Ensure();
         string level = (depth ?? "normal").Trim().ToLowerInvariant();
         string text = (task ?? "").Trim();
+        bool full = level == "full";
         bool rich = level != "brief";
         var matched = text.Length == 0
             ? new List<(string When, string? Skill, string Docs, string Units, string[] Cards, string? Slice)>()
             : Routes.Where(route => RouteMatches(route, text)).ToList();
         bool exact = matched.Count > 0;
         bool skillRoute = matched.Any(route => !string.IsNullOrWhiteSpace(route.Skill));
-        var picked = exact ? matched.Take(2).ToList() : Routes.ToList();
+        // full 给路由全表；其余只给命中项。没命中时给整张表供发现。
+        var picked = !full && exact ? matched.Take(2).ToList() : Routes.ToList();
 
         var routes = new List<Dictionary<string, object?>>();
-        // 路线只带 1 张卡（full 带 2 张）：第二张通常比它的摘要贵，缺的参数走单卡 / units_get。
-        int cardBudget = level == "full" ? 2 : 1;
+        // 精简卡只在 normal 命中路线时带 1 张：第二张通常比它的摘要贵，缺的参数走单卡 / units_get。
+        int cardBudget = level == "normal" ? 1 : 0;
         foreach (var route in picked)
         {
             var row = new Dictionary<string, object?>
@@ -57,7 +59,7 @@ internal static partial class AiToolHandlers
             };
 
             // 没命中具体任务时只给一张路由表：知道「有哪些技能」即可，细节等 agent 带上 task。
-            if (exact)
+            if (exact || full)
             {
                 row["docs"] = route.Docs;
                 row["units"] = route.Units;
@@ -82,7 +84,7 @@ internal static partial class AiToolHandlers
             }
 
             // 命中技能路由时技能正文负责细节；整条任务都没技能时才给前 16 行文档。
-            if (rich && exact && !skillRoute && route.Slice is { } slice)
+            if (level == "normal" && exact && !skillRoute && route.Slice is { } slice)
             {
                 Dictionary<string, object?>? doc = DocSliceOf(slice);
                 if (doc != null) row["docSlice"] = doc;
@@ -98,7 +100,7 @@ internal static partial class AiToolHandlers
             ["loop"] = "guide.route → units_list / docs_get(\"units/<key>\") / units_get → " +
                        "create(program|stepsText, check=true) →（按需 run）→ save(checkToken)",
             ["routes"] = routes,
-            ["skills"] = SkillsFor(level, exact, matched),
+            ["skills"] = SkillsFor(level, full ? false : exact, matched),
             ["shapeHint"] = ShapeHint,
             ["next"] = new[] { "ltools_units_list", "ltools_docs_get", "ltools_staging_create", "ltools_staging_write" },
         };
@@ -110,50 +112,31 @@ internal static partial class AiToolHandlers
         payload["shape"] = !exact ? "either" : scriptRoute ? "script" : "steps";
         if (scriptRoute && rich)
         {
-            payload["script"] = new Dictionary<string, object?>
+            var script = new Dictionary<string, object?>
             {
                 ["unit"] = ActionShapes.ScriptUnitKey,
-                ["create"] = "ltools_staging_create(title, shape=\"script\", source)",
+                ["create"] = full
+                    ? "ltools_staging_create(title, shape=\"script\")"
+                    : "ltools_staging_create(title, shape=\"script\", source)",
             };
+            if (full)
+            {
+                script["write"] = "ltools_staging_write(draftId, source)";
+                script["template"] = ActionShapes.ScriptTemplate;
+            }
+            payload["script"] = script;
         }
 
-        // 冷启动只给入口：整张能力地图按需读，别每次塞进回执。
+        // 冷启动只给入口：整张能力地图 / index / rules 按需读，别每次塞进回执。
         if (!exact && rich)
             payload["capabilities"] = "docs_get(\"capabilities\") 拿「用户想要 → 首选 → 不要」整表";
 
-        if (level == "full")
+        // full 只多路由全表、脚本模板与工具目录，不复述知识正文。
+        if (full)
         {
             payload["toolGroups"] = ToolGroups()
                 .ToDictionary(pair => pair.Key, pair => ((string[])pair.Value!)
                     .Where(name => !McpServer.ResidentTools.Contains(name)).ToArray());
-            payload["rules"] = new[]
-            {
-                "正式动作 / 子动作只读；只能写 staging；采纳由用户在面板点。",
-                "一行一步写步骤：create(stepsText, check=true) 或 write(stepsText)；整份动作文本用 open(format=text)。",
-                "create / write / patch / check 都回 revision；只有并发冲突才重读。",
-                "check 通过即可交付；save 用 check 回的 checkToken（不给就自动 check）。",
-                "真跑只在用户要求或静态无法判定（坐标 / 选择器 / 文案 / 视觉）时，用 staging_run(wait:true)；outputs 在回执里。",
-                "键以 route.cards / units_get 为准；一个意图查一次。常驻只在用户明确要求。",
-                "stateUnknown 先 staging_open；needs_human 留给用户；busy 不排队。",
-            };
-            payload["capabilityMap"] = KnowledgePack.CapabilityRows
-                .Select(row => (object?)new Dictionary<string, object?>
-                {
-                    ["want"] = row.Want,
-                    ["use"] = row.Use,
-                    ["avoid"] = row.Avoid,
-                }).ToList();
-            payload["index"] = KnowledgePack.Read("index");
-            if (scriptRoute)
-            {
-                payload["script"] = new Dictionary<string, object?>
-                {
-                    ["unit"] = ActionShapes.ScriptUnitKey,
-                    ["create"] = "ltools_staging_create(title, shape=\"script\")",
-                    ["write"] = "ltools_staging_write(draftId, source)",
-                    ["template"] = ActionShapes.ScriptTemplate,
-                };
-            }
         }
 
         return payload;

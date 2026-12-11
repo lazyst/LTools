@@ -10,9 +10,9 @@
 | 改用户已有动作 | `skills/edit-action` | `format` §4 | `actions_get(view=summary)` |
 | 网页自动化 | `skills/browser` | `fields/browser-locators` | `browser.*` |
 | 写用户界面 | `skills/ui-xaml` | `fields/ui-xaml` | `ui.xaml` |
-| 写脚本（默认 C#，零依赖） | `skills/scripts` | `fields/script-api` → `format` §6 | `script.csharp` / `assembly` |
-| 文本 / 表格 / 文件 / JSON / 多分支 | `skills/script-action` | `fields/script-api` | `script.action` |
-| 整个动作写成一段 C# | `skills/script-action` | `fields/script-api` | `script.action` |
+| 写脚本（默认 C#，零依赖） | `skills/scripts` | `fields/script-api` → `api` → `format` §6 | `script.csharp` / `assembly` |
+| 文本 / 表格 / 文件 / JSON / 多分支 | `skills/script-action` | `fields/script-api` → `api` | `script.action` |
+| 整个动作写成一段 C# | `skills/script-action` | `fields/script-api` → `api` | `script.action` |
 | 速记 / 共享 / 面板 / 暂存 / 备份 | — | `capabilities` | `ltools.*` |
 | 图片 / 二维码 / 截图处理 | — | 单元单卡 | `image.*` / `screen.*` |
 | 并行 / 后台运行 / 等另一个动作 | `skills/flows` | `fields/conditions` | `flow.parallel` / `run.start` / `run.wait` |

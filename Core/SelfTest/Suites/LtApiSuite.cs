@@ -25,7 +25,7 @@ internal static class LtApiSuite
         cases.Add(new("lt", "纯函数与单元调用走同一条管线", Runtime));
         cases.Add(new("lt", "动作数据目录：没有 files/ 时按需建出", ActionDataDirCreatesActionFiles));
         cases.Add(new("lt", "MCP：脚本形态 create / write / check", StagingScriptShape));
-        cases.Add(new("lt", "MCP：常驻工具面 10 个", ToolSurface));
+        cases.Add(new("lt", "MCP：常驻工具面 11 个", ToolSurface));
         cases.Add(new("lt", "脚本动作：模板可跑 / 源码读写 / 形态派生", ScriptDocument));
         cases.Add(new("lt", "MCP：guide 形态三分与隐藏工具目录", GuideShape));
     }
@@ -91,16 +91,28 @@ internal static class LtApiSuite
     {
         KnowledgePack.Ensure();
         string index = KnowledgePack.Read("api");
-        Check.True(index.Length <= 3000, $"docs_get(api) 超过 3,000 字符（{index.Length}）");
+        Check.True(index.Length <= 6000, $"docs_get(api) 超过 6,000 字符（{index.Length}）");
         Check.True(index.Contains("lt API", StringComparison.Ordinal), "api 索引缺少标题");
+        Check.True(index.Contains("section=", StringComparison.Ordinal), "api 索引缺少 section 读法");
 
         foreach (string domain in LtApiSurface.Domains)
         {
             string page = KnowledgePack.Read("api/" + domain.ToLowerInvariant());
-            Check.True(page.Length <= 2500, $"api/{domain} 超过 2,500 字符（{page.Length}）");
+            Check.True(page.Length <= 9000, $"api/{domain} 超过 9,000 字符（{page.Length}）");
+            Check.True(page.Contains($"## ", StringComparison.Ordinal), $"api/{domain} 没有小节");
             foreach (LtMemberSpec member in LtApiSurface.Of(domain))
+            {
                 Check.True(page.Contains(member.Member, StringComparison.Ordinal),
                     $"api/{domain} 缺成员「{member.Member}」");
+                Check.True(index.Contains($"`{member.Member}`", StringComparison.Ordinal),
+                    $"api 索引缺 {domain}.{member.Member} 的入口");
+            }
+
+            foreach (string key in new[] { "- 签名：", "- 参数：", "- 返回：", "- 示例：" })
+                Check.True(page.Contains(key, StringComparison.Ordinal),
+                    $"api/{domain} 缺「{key.Trim()}」");
+            Check.Equal(KnowledgePack.SectionsOf(page).Count, LtApiSurface.Of(domain).Count,
+                $"api/{domain} 的小节数应与成员数一致");
         }
     }
 
@@ -468,13 +480,19 @@ internal static class LtApiSuite
         Check.True(hidden.Count > 0, "guide(full) 应给隐藏工具目录");
         Check.True(!hidden.Contains("ltools_guide"), "常驻工具不应重复出现在隐藏目录");
         Check.True(hidden.Contains("ltools_actions_list"), "隐藏工具 actions_list 应可被发现");
+
+        // full 只多路由全表、模板与工具目录；index / capabilityMap / rules 不再塞进回执。
+        Check.True(((System.Collections.IList)full["routes"]!).Count > 2, "guide(full) 应给路由全表");
+        foreach (string gone in new[] { "index", "capabilityMap", "rules" })
+            Check.False(full.ContainsKey(gone), $"guide(full) 不应再带 {gone}");
     }
 
     private static void ToolSurface()
     {        IReadOnlyList<string> resident = McpServer.ResidentTools;
-        Check.Equal(10, resident.Count, "常驻工具应正好 10 个");
+        Check.Equal(11, resident.Count, "常驻工具应正好 11 个");
         Check.True(resident.Contains("ltools_guide"), "guide 必须常驻");
         Check.True(resident.Contains("ltools_docs_get"), "docs_get 必须常驻");
+        Check.True(resident.Contains("ltools_knowledge_grep"), "knowledge_grep 必须常驻，不必先 tool_search");
         Check.True(!resident.Contains("ltools_actions_list"), "actions_list 应按需发现，不常驻");
         Check.True(!resident.Contains("ltools_staging_list"), "staging_list 退常驻，按名调用");
         Check.True(!resident.Contains("ltools_staging_delete"), "staging_delete 退常驻，按名调用");

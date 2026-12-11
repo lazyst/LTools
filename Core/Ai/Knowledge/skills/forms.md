@@ -41,6 +41,6 @@
 
 ## Not for
 
-- 不是动作参数框：动作输入用变量 `direction: input`，不要自己弹表单。
+- `ui.form` 不是动作参数框：动作输入用变量 `direction: input`，由参数框在面板磁贴 / 热键 / 悬浮按钮运行前询问，填过的值会记住；不要用 `ui.form` 代替。
 - 不是网页界面：浏览器页面用 `server.http` 或 `script.csharp`，不是 `ui.xaml`。
 - 不是截图取点 / 选文件：那些有 `screen.pickPoint` / `file.select`。

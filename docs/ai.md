@@ -29,10 +29,11 @@
 39 个（`Core/Ai/AiTools.cs`），按用途分组；回执是**紧凑 JSON**（`WriteIndented=false`，同一份内容比缩进少 30–40% 字符），
 统一带 `ok`，失败带 `{code, message, hint, docs, retryable, stateUnknown}`。
 
-**工具面分两层**：`tools/list` 只列 10 个常驻工具（`guide` / `staging_create` / `staging_write` /
-`staging_patch` / `staging_check` / `staging_run` / `staging_save` / `units_list` / `units_get` / `docs_get`，
-约 2,200 token 以内）；其余工具仍在全量表里，按名字可直接调用，目录在 `health.toolGroups` 与
-`guide(depth="full")`（`staging_list` / `staging_delete` 也从这里按名调用，不另设 `tool_search`）。
+**工具面分两层**：`tools/list` 只列 11 个常驻工具（`guide` / `knowledge_grep` / `staging_create` /
+`staging_write` / `staging_patch` / `staging_check` / `staging_run` / `staging_save` / `units_list` /
+`units_get` / `docs_get`，约 2,200 token 以内）；其余工具仍在全量表里，按名字可直接调用，目录在
+`health.toolGroups` 与 `guide(depth="full")`（`staging_list` / `staging_delete` 也从这里按名调用，不另设
+`tool_search`）。
 
 **知识（先 guide）**：`ltools_guide`、`ltools_skill_list`、`ltools_skill_load`、`ltools_docs_get`、
 `ltools_knowledge_grep`、`ltools_units_list`、`ltools_units_get`。
@@ -53,7 +54,8 @@
 - `ltools_guide(task?, depth?)`：**先调它**。`normal` 给命中路线的 1 张精简卡（`routes[].cards`）；
   命中技能时不再给 `docSlice`，只有整条任务都没命中技能才给前 16 行文档。没命中具体任务时只回一张
   「路由 + 技能」表，能力地图用 `docs_get("capabilities")`。默认（`normal`）回执 ≤2,000 字符，`brief` 更小；
-  `toolGroups` / `rules` / `index` / 完整能力地图只在 `depth="full"` 才附。
+  `full` 只多路由全表、脚本模板与工具目录，不再附 `index` / `capabilityMap` / `rules` 知识正文
+  （按需用 `docs_get("index")` / `docs_get("rules")` 读）。
 - `ltools_skill_list` / `ltools_skill_load`：11 个技能（作者 / 改动作 / 浏览器 / 界面 / 脚本 / 脚本动作 / 桌面取参 /
   流程 / 文本数据 / 表单 / 本机服务）；未知技能返回可用清单。技能 ≤8 KB、≤120 行，不再要求「固定五节」。
 - `ltools_units_list`：默认 30 条紧凑行（`key / summary / in / out`；为空时省略 `in` / `out`，可试跑 / 等人只在为真时出现）；
@@ -63,9 +65,12 @@
   `docs` 单卡指针，单卡 ≤1,300 字符；参数多时省略 `label`，0 / false / 空文本这类天然默认也省略）；
   `sections=full` 仍回全部旧字段（`hint / visibleWhen / optionParams / specialValues / aliases / knowledgeRefs / pitfalls / example / subActions`）；
   `keys` 一次取 ≤20 张（五张 ≤5,000）。
-- `ltools_docs_get(name?, names?, offset?, limit?)`：参数名是 `name`（不是 `path`）；可用 `index / rules / format`（摘要）/
-  `format-full`（完整格式）/ `capabilities`（能力地图）/ `units`（目录页）/ `api/<域> / skills/<名> / fields/<名> / units/<key>`；
+- `ltools_docs_get(name?, names?, offset?, limit?, section?)`：参数名是 `name`（不是 `path`）；可用 `index / rules / format`（摘要）/
+  `format-full`（完整格式）/ `capabilities`（能力地图）/ `units`（目录页）/ `api`（索引）/ `api/<域> / skills/<名> / fields/<名> / units/<key>`；
   `names` 一次读 ≤5 份，`offset/limit` 按行切片（0 基，`limit=0` 读到末尾），越界 `offset` 回 `precondition` 与可用范围。
+  **不做整页返回的兼容模式**：带 `##` 小节的页不带 `section` 时只回页首 + 小节清单（`id / title / chars`）；
+  取一节用 `section="<id>"`，锚点写在清单里（标题去掉编号、转小写、空白换 `-`）。`api`（本身就是索引页）/
+  `format` / `format-full` / `units` / `units/<key>` 始终整页。未知小节回 `unknown_section` 并列出可用锚点。
 - `ltools_knowledge_grep(query, path?, limit?, regex?)`：对知识根做只读字面量 / 正则检索，回 `{name, line, text}`（默认 20 条、上限 50）。
 - `ltools_staging_patch`：JSON Pointer 的 `set / add / remove / move`，带 `expectedRevision`；
   回新 revision、`changed` 与即时 `blocking / warning`（默认不回 `diff`，要就 `diff=true`）。
@@ -90,7 +95,7 @@
   整份动作文本用 `staging_open(format="text")` 读回（`[action]` / `[variables]` / `[steps]` / `[sub 名字]`，
   变量一行一个 `var 键: 类型 = 默认值`），写回再 check、再 open 一字不差。
 - `staging_check` 默认 **compact**：`ok / runnable / blocking / warning / errors≤5 / issues≤5 / checkToken`
-  （`revision` / `shape` / `kind` 一起回）。`sections` 按需追加 `specs`（`usedSpecs` / `specHash`）、
+  （`revision` / `shape` 一起回；`checksUnavailable` 只列真正没查的项，动作草稿固定的 `runtimeBehavior` 不再占字节）。`sections` 按需追加 `specs`（`usedSpecs` / `specHash`）、
   `schema`、`sourceDiff`、`issues`（全部）、`contracts`、`inputs`；`sections=full` 回旧的完整形状。
   第一遍仍按注册表生成的 **JSON Schema** 校验原始 `program.json`（类型 / 未知单元 / 未知参数 / 未知输出），
   再跑 `ActionValidator`；schema 指针是 RFC 6901（如 `/steps/0/in/nope`），同一处问题不重复报。
@@ -135,11 +140,13 @@ format-full.md    完整格式（类型表 / 全部字段 / 子动作 / 脚本�
 capabilities.md   能力地图（用户想要 → 首选 → 不要）
 units.md          单元目录（只列分类与找法，≤1,500 字符；不内嵌全部单元）
 examples.md       完整示例
+api.md            lt API 索引：域 → 成员名 + 一句用途（整页）
+api/<域>.md       16 个域页：一个成员一节（签名 / 参数 / 返回 / 单元 / 示例）
 browser.md / ui.md 现有领域文档
 docs/script.md / docs/script-actions.md / docs/action-units.md  三篇长文档（内嵌，docs_get 的 script / script-actions / action-units）
 skills/           11 个技能（作者 / 改动作 / 浏览器 / 界面 / 脚本 / 脚本动作 / 桌面取参 / 流程 / 文本数据 / 表单 / 本机服务，每个 ≤8 KB、≤120 行）
 fields/           12 篇参数级文档：conditions / browser-locators / ui-xaml / macro-data / special-values / failures /
-                  http / json-path / screen-region / ui-form / server-http / script-api
+                  http / json-path / screen-region / ui-form / server-http / script-api（≤1,000 字符，指到 api）
 units/cards.json  精选卡片：别名 / 摘要 / 坑 / knowledgeRefs / example；未手写的单元按 UnitSpec 自动生成摘要与坑
 units/<分类>/<key>.md  一台单元一份小卡（≤1 KB，`docs_get("units/<key>")` / `knowledge_grep` 用）
 .version          程序集版本 + 单元数 + 全部生成内容的哈希
@@ -148,6 +155,7 @@ units/<分类>/<key>.md  一台单元一份小卡（≤1 KB，`docs_get("units/<
 
 - **读取顺序**：`guide(task)` →（命中路线）技能 / `routes[].cards` → `units_list` 找键 → `docs_get("units/<key>")`
   单卡 → 缺参数 `units_get(key)`。只有 `format` 摘要不够时才 `docs_get("format-full")`；`units` 只是目录页。
+  脚本：`docs_get("api")` 找成员 → `docs_get("api/<域>")` 看小节清单 → `docs_get("api/<域>", section="<成员>")`。
 - 单一真源：手写源在仓库，运行时由 `Ensure` / `Regenerate` 按内容重写；**手改运行时文件会被恢复**。
 - 自测守住：卡片覆盖全部已注册单元；每个 `example` 经注册表与 `ActionValidator`；别名与 knowledgeRefs
   指向存在项；index / rules / format / units 目录 / guide 默认 / units_list 默认体积预算；紧凑回执 ≥30%；manifest 哈希与磁盘一致。
@@ -167,6 +175,32 @@ units/<分类>/<key>.md  一台单元一份小卡（≤1 KB，`docs_get("units/<
 | `units_list` 默认 | 4,572 | 2,861 字符（30 条 `key / summary / in / out`） |
 | 精简卡 | 最大 1,198 | 最大 1,293 字符（带 `docs` 指针） |
 | `tools/list` | 2,162 token | 2,158 token（10 个常驻） |
+
+**P5 后实测**（token 3+4，同一轮本机口径；前值取 token 1+2）：
+
+| 项 | P5 前 | P5 后 |
+| --- | ---: | ---: |
+| `tools/list` | 2,170 token（10 个） | 2,162 token（11 个，含常驻 `knowledge_grep`；单条约 +103 token，其余描述压缩抵消） |
+| `guide` 默认 `normal` | 1,748 | 1,748 字符 |
+| `guide(brief)` | 1,065 | 1,065 字符 |
+| `guide(normal, 任务)` | 1,702 | 1,702 字符 |
+| `guide(full, 任务)` | 7,777 | 4,234 字符（键只剩 `version / task / loop / routes / skills / shapeHint / next / shape / script / toolGroups`） |
+| 干净 check | 328 | 312 字符 |
+| 错误 check | 510 | 494 字符 |
+| 2 步 StepText | 282 | 282 字符 |
+| 冷启动 `guide → units_list → docs_get` | 2,737 | 2,737 字符 |
+
+**改法 5 后实测**（`docs_get` 按小节切片 + lt API 索引；同一轮本机口径）：
+
+| 项 | 改前 | 改后 |
+| --- | ---: | ---: |
+| `docs_get("api")` 回执 | 1,487 字符 | 3,197 字符（索引列出全部 16 域成员） |
+| `docs_get("api/window")` 整页 | 1,448 字符 | 571 字符（页首 + 6 个小节） |
+| `docs_get("api/window", section="find")` | — | 444 字符 |
+| `fields/script-api` 回执 | 3,567 字符 | 859 字符（只留入口） |
+| 典型脚本任务读取（guide + skill + api 单节） | 7,980–9,428 字符 | 4,792 字符 |
+| `tools/list` | 2,162 token | 2,177 token（11 个常驻） |
+| `rules` | 2,977 字符 | 3,000 字符 |
 
 ## 5. 草稿
 

@@ -25,28 +25,28 @@ public sealed class AiTools
     public static string Health() => AiToolHandlers.Call("ltools_health", null, AiToolHandlers.Health);
 
     [McpServerTool(Name = "ltools_docs_get"), Description(
-        "读知识：index / rules / format / format-full / capabilities / units / api/<域> / skills / fields / units/<key>；names≤5，按行切片。")]
+        "读知识；无 section 回小节清单（section=锚点）；names≤5。")]
     public static string DocsGet(
         string? name = null,
         string[]? names = null,
         int offset = 0,
-        int limit = 0) =>
-        AiToolHandlers.Call("ltools_docs_get", null, () => AiToolHandlers.DocsGet(name, names, offset, limit));
+        int limit = 0,
+        string? section = null) =>
+        AiToolHandlers.Call("ltools_docs_get", null,
+            () => AiToolHandlers.DocsGet(name, names, offset, limit, section));
 
     [McpServerTool(Name = "ltools_knowledge_grep"), Description(
-        "在知识包里做只读检索（默认字面量，regex=true 按正则）：返回 name（相对路径）/ line（1 基）/ text。" +
-        "用来找「哪份文档写了 staging_run」「哪些单元带 timeoutMs」这类零散事实，不用整份读。" +
-        "path 可限定到子目录或文件（如 fields / skills/author-action.md）；limit 默认 20、上限 50。")]
+        "知识包只读检索（regex=true）：回 name/line/text。")]
     public static string KnowledgeGrep(
-        [Description("检索词（字面量；regex=true 时是正则）")] string query,
-        [Description("可选：限定相对路径，如 fields 或 units/script")] string? path = null,
-        [Description("最多返回多少条，默认 20，上限 50")] int limit = 20,
-        [Description("可选：把 query 当正则")] bool regex = false) =>
+        string query,
+        string? path = null,
+        int limit = 20,
+        bool regex = false) =>
         AiToolHandlers.Call("ltools_knowledge_grep", null,
             () => AiToolHandlers.KnowledgeGrep(query, path, limit, regex));
 
     [McpServerTool(Name = "ltools_guide"), Description(
-        "**先调它**：按任务给路线、形态（script / steps / either）、技能与下一步。depth=brief|normal|full。")]
+        "先调：按任务给路线与形态；depth=brief|normal|full。")]
     public static string Guide(
         string? task = null,
         string? depth = null) =>
@@ -64,7 +64,7 @@ public sealed class AiTools
         AiToolHandlers.Call("ltools_skill_load", null, () => AiToolHandlers.SkillLoad(name));
 
     [McpServerTool(Name = "ltools_units_list"), Description(
-        "单元索引：默认 30 条（key / summary / in / out）；query / produces / consumes 过滤，brief=false 详细。")]
+        "单元索引：默认 30 条（key/summary/in/out）；query 过滤。")]
     public static string UnitsList(
         string? query = null,
         string? produces = null,
@@ -77,7 +77,7 @@ public sealed class AiTools
             () => AiToolHandlers.UnitsList(query, produces, consumes, limit, offset, brief, fields));
 
     [McpServerTool(Name = "ltools_units_get"), Description(
-        "取单元规格：默认精简卡；sections=full 回完整字段。keys≤20。")]
+        "取单元规格：默认精简卡；sections=full 回完整字段。")]
     public static string UnitsGet(
         string? key = null,
         string[]? keys = null,
@@ -256,8 +256,7 @@ public sealed class AiTools
         AiToolHandlers.Call("ltools_staging_list", null, () => AiToolHandlers.StagingList(fields));
 
     [McpServerTool(Name = "ltools_staging_create"), Description(
-        "新建草稿（action / subaction；shape=script）；可一次给 program | source | stepsText 初稿，" +
-        "check=true 直接回 compact check 与 checkToken。")]
+        "新建草稿（动作 / 子动作；shape=script）；可带初稿，check=true 回 checkToken。")]
     public static string StagingCreate(
         string title,
         string? description = null,
@@ -285,7 +284,7 @@ public sealed class AiTools
             () => AiToolHandlers.StagingOpen(draftId, sections, format));
 
     [McpServerTool(Name = "ltools_staging_write"), Description(
-        "整份写草稿（CAS）：program | source | stepsText 三选一；stepsText 一行一步。diff=true 才回差异。")]
+        "整份写草稿（CAS，三选一）；diff=true 才回差异。")]
     public static string StagingWrite(
         string draftId,
         JsonElement? program = null,
@@ -300,7 +299,7 @@ public sealed class AiTools
                 variables, diff, requestId));
 
     [McpServerTool(Name = "ltools_staging_patch"), Description(
-        "JSON Pointer 增量改 program（op=set/add/remove/move；move 带 from）。blocking=0 回 checkToken；diff=true 才回差异。")]
+        "JSON Pointer 增量改 program；blocking=0 回 checkToken；diff=true 才回差异。")]
     public static string StagingPatch(
         string draftId,
         JsonElement patch,
@@ -311,8 +310,7 @@ public sealed class AiTools
             () => AiToolHandlers.StagingPatch(draftId, patch, expectedRevision, diff, requestId));
 
     [McpServerTool(Name = "ltools_staging_check"), Description(
-        "静态校验：默认 compact（ok / runnable / blocking / warning / errors≤5 / issues≤5 / checkToken）。" +
-        "sections 按需追加 specs / schema / sourceDiff / issues / contracts / full。")]
+        "静态校验；默认 compact；sections 追加 specs/schema/sourceDiff。")]
     public static string StagingCheck(
         string draftId,
         bool checkScripts = true,
@@ -321,7 +319,7 @@ public sealed class AiTools
             () => AiToolHandlers.StagingCheck(draftId, checkScripts, sections));
 
     [McpServerTool(Name = "ltools_staging_save"), Description(
-        "冻结为保存版本（CAS，留最近 3 份）；checkToken 来自 check / create(check=true) / patch(blocking=0)，不给就自动 check。")]
+        "冻结保存（CAS，留 3 份）；checkToken 来自 check/create/patch。")]
     public static string StagingSave(
         string draftId,
         string expectedRevision,
@@ -385,7 +383,7 @@ public sealed class AiTools
         AiToolHandlers.Call("ltools_apps_search", null, () => AiToolHandlers.AppsSearch(query, limit));
 
     [McpServerTool(Name = "ltools_staging_run"), Description(
-        "真实试运行草稿（需允许 AI 真跑）；wait=true 回终态与 outputs，traces=true 才有前 20 条轨迹。")]
+        "真实试运行（需真跑开关）；wait=true 回终态与 outputs。")]
     public static string StagingRun(
         string draftId,
         string? startPath = null,

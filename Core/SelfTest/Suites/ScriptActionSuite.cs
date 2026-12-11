@@ -1,3 +1,4 @@
+using System.Text.Json;
 using LTools.Core.Actions;
 using LTools.Core.Ai;
 using LTools.Core.Scripting;
@@ -32,6 +33,9 @@ internal static class ScriptActionSuite
         cases.Add(new("scriptAction", "签名：参数属性 / 默认值 / 选项 / 菜单方法", ParseSignature));
         cases.Add(new("scriptAction", "签名：不支持的类型 / 菜单带参数 / 缺 Main 都报出来", ParseErrors));
         cases.Add(new("scriptAction", "参数同步：按 Main 重建输入变量，local 保留", SyncParams));
+        cases.Add(new("scriptAction", "参数同步：同名 local / 缺 direction 都按参数处理，不留重名", SyncSameNameVariables));
+        cases.Add(new("scriptAction", "运行：同名空变量回落到签名默认值", RunSameNameEmptyVariable));
+        cases.Add(new("scriptAction", "校验：同名变量给 warning 与 remove fix", ValidateSameNameVariable));
         cases.Add(new("scriptAction", "运行：参数来自变量、return 成为输出", RunMain));
         cases.Add(new("scriptAction", "运行：参数没同步时用签名默认值", RunUnsyncedDefaults));
         cases.Add(new("scriptAction", "运行：文件源码优先，菜单也从文件来", RunFromFile));
@@ -225,6 +229,162 @@ internal static class ScriptActionSuite
 
         Check.Equal(0, ScriptParamsSync.Changes(program, signature).Count, "再同步一次没有差异");
         Check.False(ScriptParamsSync.Apply(program, signature), "无差异时不写");
+    }
+
+    /// <summary>
+    /// MCP / AI 写的 <c>variables</c> 不带 <c>direction</c>（默认 local），与参数同名时也算同一个参数；
+    /// 编辑器里已经同步过又冒出一条同名 local 时，同步要一并删掉，不能留两条同名的。
+    /// </summary>
+    private static void SyncSameNameVariables()
+    {
+        const string source = "string Main(string file = \"D:/x.md\") => file;";
+        ScriptSignature signature = ScriptSignature.Parse(source);
+
+        var program = new ActionProgram { Id = "same-name", Name = "同名变量" };
+        program.Variables.Add(new VariableDef { Key = "file", Type = ValueKind.text });
+        program.Variables.Add(new VariableDef { Key = "note", Type = ValueKind.text });
+        program.Variables.Add(new VariableDef { Key = "old", Type = ValueKind.text, Direction = VariableDirection.input });
+
+        Check.True(ScriptParamsSync.Changes(program, signature).Count > 0, "同名变量应算作需要同步");
+        Check.True(ScriptParamsSync.Apply(program, signature), "同步应写回");
+
+        Check.Equal(1, program.Variables.Count(v =>
+            string.Equals(v.Key, "file", StringComparison.OrdinalIgnoreCase)), "file 只留一条");
+        VariableDef file = program.Variables.Single(v =>
+            string.Equals(v.Key, "file", StringComparison.OrdinalIgnoreCase));
+        Check.Equal(VariableDirection.input, file.Direction, "按参数改成 input");
+        Check.Equal("D:/x.md", file.Default?.AsText(), "默认值来自签名");
+        Check.True(program.Variables.Any(v => v.Key == "note"), "其它 local 保留");
+        Check.False(program.Variables.Any(v => v.Key == "old"), "源码里没有的旧参数删掉");
+        Check.Equal(0, ScriptParamsSync.Changes(program, signature).Count, "再同步一次没有差异");
+        Check.False(ScriptParamsSync.Apply(program, signature), "无差异时不写");
+
+        // 已经同步过（file 是 input），又手写了一条同名 local：留下的那条会盖掉参数。
+        var duplicated = new ActionProgram { Id = "duplicated", Name = "重复声明" };
+        duplicated.Variables.Add(new VariableDef
+        {
+            Key = "file", Type = ValueKind.text, Default = Value.FromText("旧值"),
+            Direction = VariableDirection.input,
+        });
+        duplicated.Variables.Add(new VariableDef { Key = "file", Type = ValueKind.text });
+
+        Check.True(ScriptParamsSync.Apply(duplicated, signature), "同名重复也应同步掉");
+        Check.Equal(1, duplicated.Variables.Count(v =>
+            string.Equals(v.Key, "file", StringComparison.OrdinalIgnoreCase)), "重复的同名变量只留参数那一条");
+        Check.Equal(VariableDirection.input, duplicated.Variables[0].Direction, "留下的是输入参数");
+        Check.Equal("D:/x.md", duplicated.Variables[0].Default?.AsText(), "默认值按签名重建");
+
+        // 同步后运行：参数值直接来自签名默认值。
+        var runnable = new ActionProgram { Id = "same-name-run", Name = "同步后运行" };
+        runnable.Variables.Add(new VariableDef { Key = "file", Type = ValueKind.text });
+        runnable.Variables.Add(new VariableDef { Key = "result", Type = ValueKind.text });
+        runnable.Steps.Add(Step.Of("script.action")
+            .WithText("source", source)
+            .WithText("permission", "inherit")
+            .Output("value", "result"));
+        Check.True(ScriptParamsSync.Apply(runnable, signature), "运行前先按签名同步");
+        ActionRunResult run = new ActionEngine().Run(runnable, new ActionRunOptions());
+        Check.True(run.Ok, "同步后应能运行：" + run.Error);
+        Check.Equal("D:/x.md", run.Variables["result"].AsText(), "运行取到的是签名默认值");
+    }
+
+    /// <summary>
+    /// 空串 local 与参数同名时不盖签名默认值；签名没有默认值时仍是空串，不抛。
+    /// </summary>
+    private static void RunSameNameEmptyVariable()
+    {
+        string root = Path.Combine(Path.GetTempPath(),
+            "ltools-script-params-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(root);
+        try
+        {
+            string file = Path.Combine(root, "note.md");
+            File.WriteAllText(file, "参数绑定\n");
+            string literal = file.Replace("\\", "\\\\");
+
+            var program = new ActionProgram { Id = "empty-default", Name = "空串回落" };
+            program.Variables.Add(new VariableDef { Key = "file", Type = ValueKind.text });
+            program.Variables.Add(new VariableDef { Key = "result", Type = ValueKind.text });
+            program.Steps.Add(Step.Of("script.action")
+                .WithText("source", $"string Main(string file = \"{literal}\") => lt.Files.ReadText(file).Trim();")
+                .WithText("permission", "inherit")
+                .Output("value", "result"));
+
+            ActionRunResult run = new ActionEngine().Run(program, new ActionRunOptions());
+            Check.True(run.Ok, "同名空变量不该盖签名默认值：" + run.Error);
+            Check.Equal("参数绑定", run.Variables["result"].AsText(), "取到签名默认值指向的文件");
+
+            // 没有默认值：空串原样传进去，不回落、不抛。
+            var required = new ActionProgram { Id = "empty-required", Name = "空串原样" };
+            required.Variables.Add(new VariableDef { Key = "file", Type = ValueKind.text });
+            required.Variables.Add(new VariableDef { Key = "result", Type = ValueKind.text });
+            required.Steps.Add(Step.Of("script.action")
+                .WithText("source", "string Main(string file) => file;")
+                .WithText("permission", "inherit")
+                .Output("value", "result"));
+
+            ActionRunResult noDefault = new ActionEngine().Run(required, new ActionRunOptions());
+            Check.True(noDefault.Ok, "没有默认值时不该报错：" + noDefault.Error);
+            Check.Equal("", noDefault.Variables["result"].AsText(), "没有默认值时仍是空串");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { /* 临时目录 */ }
+        }
+    }
+
+    /// <summary>重名在 check 里要说明「同名条目会盖掉 Main 参数」，fix 直接删掉那条变量。</summary>
+    private static void ValidateSameNameVariable()
+    {
+        const string source = "string Main(string file = \"D:/x.md\") => file;";
+        var program = new ActionProgram { Id = "warn", Name = "重名警告" };
+        program.Variables.Add(new VariableDef { Key = "file", Type = ValueKind.text });
+        program.Steps.Add(Step.Of("script.action").WithText("source", source));
+
+        ActionValidationResult validation = ActionValidator.Validate(program, null, null, draftCheck: true);
+        ActionIssue? conflict = validation.Issues.FirstOrDefault(issue =>
+            issue.Message.Contains("与 Main 参数同名", StringComparison.Ordinal));
+        Check.True(conflict != null, "同名变量应给 warning");
+        Check.Equal(IssueSeverity.warning, conflict?.Severity, "只是 warning，保存时同步会删掉");
+        Check.Equal("/variables/0", conflict?.Path, "指针指向变量表里那条");
+
+        string root = Path.Combine(Path.GetTempPath(),
+            "ltools-script-same-name-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(root);
+        using var staging = DraftStore.UseDirectoryForTests(root);
+        string? id = null;
+        try
+        {
+            using var doc = JsonDocument.Parse("""
+                {"name":"重名","variables":[{"key":"file","type":"text"}],
+                 "steps":[{"unit":"script.action","in":{"source":"string Main(string file = \"D:/x.md\") => file;"}}]}
+                """);
+            Dictionary<string, object?> created = AiToolHandlers.StagingCreate("重名警告", "params", null,
+                program: doc.RootElement, check: true);
+            id = (string)created["draftId"]!;
+            var check = (Dictionary<string, object?>)created["check"]!;
+            Check.True(check["ok"] is true, "重名只是 warning，check 仍应 ok");
+
+            var issues = ((List<object?>)check["issues"]!).OfType<Dictionary<string, object?>>().ToList();
+            Dictionary<string, object?>? row = issues.FirstOrDefault(item =>
+                ((string?)item["message"])?.Contains("与 Main 参数同名", StringComparison.Ordinal) == true);
+            Check.True(row?["fix"] is Dictionary<string, object?>,
+                "重名 warning 应带 fix（提示：" + row?["hint"] + "）");
+            if (row?["fix"] is Dictionary<string, object?> fix)
+            {
+                Check.Equal("/variables/0", (string)fix["pointer"]!, "fix 指到变量表条目");
+                Check.Equal("remove", (string)fix["op"]!, "fix 是 remove");
+            }
+        }
+        finally
+        {
+            if (id != null)
+            {
+                try { DraftStore.Delete(id, force: true); } catch { /* 清理失败不影响断言 */ }
+            }
+
+            try { Directory.Delete(root, recursive: true); } catch { /* 临时目录 */ }
+        }
     }
 
     private static void RunMain()

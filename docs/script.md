@@ -81,7 +81,7 @@ C# 脚本有三个动作单元：`script.csharp`（脚本层，默认在 LTools 
 | --- | --- |
 | `lt.Vars.Get(name)` | 读成 `Value`（未定义 = 空文本） |
 | `lt.Vars.Text / Number / Flag / Items` | 按类型读 |
-| `lt.Vars.Has(name)` | 变量表里有没有这个名字（脚本动作缺参数时回退到签名默认值） |
+| `lt.Vars.Has(name)` | 变量表里有没有这个名字（空串也算有）；脚本动作的参数在值为空串时仍用签名默认值 |
 | `lt.Vars.Set(name, value)` | 写回变量，类型保真 |
 | `lt.Vars.SetText / SetNumber / SetFlag / SetList` | 常用写入 |
 | `lt.Vars.Print(text)` | 写输出的 `stdout`（每行一条） |
@@ -114,7 +114,7 @@ C# 脚本有三个动作单元：`script.csharp`（脚本层，默认在 LTools 
 `lt.<域>.<成员>(...)` 是动作单元的按域门面：每个成员落到一个已注册单元键，走动作步骤的同一条管线
 （参数解析 / 输出 / 轨迹 / 预算），不新增执行路径，也不改动作格式。十四个域：Vars / Log / Stop / Cache /
 Selection / Clipboard / Files / Ui / Window / Apps / Screen / Text / State / Actions，外加根方法 `lt.Fail`。
-知识包 `docs_get("api")` 是索引，`api/<域>` 是逐成员签名；写错域 / 成员 / 参数在检查阶段就带行列报 error。
+知识包 `docs_get("api")` 是索引，`docs_get("api/<域>")` 回小节清单，`docs_get("api/<域>", section="<成员>")` 回参数、返回与示例；写错域 / 成员 / 参数在检查阶段就带行列报 error。
 普通权限模式下只有纯函数成员（`lt.Text.MarkdownCell` / `lt.Files.ActionDir` / `lt.Files.ActionDataDir` /
 `lt.Vars.*` / `lt.State.*`）可用，单元成员与 `lt.Actions.RunStep` 一样报前置条件错误。
 

@@ -530,7 +530,6 @@ internal static partial class AiToolHandlers
             ["warning"] = full["warning"],
             ["revision"] = full["revision"],
             ["shape"] = full["shape"],
-            ["kind"] = full["kind"],
             ["checkToken"] = full["checkToken"],
             ["errors"] = Take(full["errors"], allIssues ? int.MaxValue : 5),
             ["issues"] = Take(full["issues"], allIssues ? int.MaxValue : 5),
@@ -540,7 +539,9 @@ internal static partial class AiToolHandlers
         if (full.TryGetValue("parseError", out object? parseError) && parseError != null)
             payload["parseError"] = parseError;
         if (full["contracts"] is List<string> { Count: > 0 } contracts) payload["contracts"] = contracts;
-        if (full["checksUnavailable"] is List<string> { Count: > 0 } unavailable)
+        // runtimeBehavior 是动作草稿的固定缺口，默认不占字节；脚本语法等真正未查项照常回。
+        if (full["checksUnavailable"] is List<string> { Count: > 0 } unavailable &&
+            !(unavailable.Count == 1 && string.Equals(unavailable[0], "runtimeBehavior", StringComparison.Ordinal)))
             payload["checksUnavailable"] = unavailable;
 
         if (extra == null) return payload;
@@ -668,12 +669,11 @@ internal static partial class AiToolHandlers
         }
 
         var meta = DraftStore.Save(draftId, expectedRevision, summary);
+        // 回执只留读者要用的两项：版本号与保存后的 revision；draftId 与固定的 saved 状态由调用方已知。
         var payload = new Dictionary<string, object?>
         {
-            ["draftId"] = draftId,
             ["savedRevision"] = meta.SavedRevision,
             ["editVersion"] = meta.EditVersion,
-            ["status"] = meta.Status.ToString(),
         };
         if (!tokenChecked) payload["checked"] = "auto";
         payload["pipeline"] = Pipeline("saved", "run");
@@ -1176,10 +1176,6 @@ internal static partial class AiToolHandlers
             ["state"] = run.State,
             ["source"] = source,
             ["sourceRevision"] = sourceRevision,
-            ["expectedRevision"] = expectedRevision,
-            ["requestId"] = requestKey.Length == 0 ? null : requestKey,
-            ["startPath"] = string.IsNullOrWhiteSpace(startPath) ? null : startPath.Trim(),
-            ["stopBeforePath"] = string.IsNullOrWhiteSpace(stopBeforePath) ? null : stopBeforePath.Trim(),
             ["snapshot"] = new Dictionary<string, object?>
             {
                 ["name"] = run.Name,
@@ -1188,6 +1184,11 @@ internal static partial class AiToolHandlers
                 ["steps"] = run.Steps,
             },
         };
+        // 回执只回声调用方真正给过的参数；空值不占样板字节。
+        if (!string.IsNullOrWhiteSpace(expectedRevision)) payload["expectedRevision"] = expectedRevision;
+        if (requestKey.Length > 0) payload["requestId"] = requestKey;
+        if (!string.IsNullOrWhiteSpace(startPath)) payload["startPath"] = startPath.Trim();
+        if (!string.IsNullOrWhiteSpace(stopBeforePath)) payload["stopBeforePath"] = stopBeforePath.Trim();
         if (kind != null) payload["kind"] = kind;
         payload["pipeline"] = run.Finished ? Pipeline("saved", "run_output") : Pipeline("running", "run_output");
         return payload;

@@ -33,6 +33,13 @@ internal static class Program
             return _failed == 0 ? 0 : 1;
         }
 
+        if (args.Length > 0 && string.Equals(args[0], "params", StringComparison.OrdinalIgnoreCase))
+        {
+            Run("script.action：同名空变量不盖掉签名默认值", ScriptActionSameNameVariable);
+            Console.WriteLine(_failed == 0 ? "全部通过" : $"{_failed} 项失败");
+            return _failed == 0 ? 0 : 1;
+        }
+
         if (IsElevated())
         {
             Run("普通权限：令牌 / 变量", NormalHost);
@@ -45,6 +52,7 @@ internal static class Program
         }
 
         Run("script.action：继承权限（参数默认值）", ScriptActionInherit);
+        Run("script.action：同名空变量不盖掉签名默认值", ScriptActionSameNameVariable);
         if (IsElevated()) Run("script.action：普通权限（[ActionParameter] 能编译）", ScriptActionNormal);
         Run("script.dotnet：继承权限", DotNetInherit);
         Run("script.dotnet：列表参数 / 源码路径", DotNetListArguments);
@@ -115,6 +123,32 @@ internal static class Program
                 + " => upper ? text.ToUpperInvariant() : text;")));
 
         Check(TextOf(scope, "value") == "HI", "继承权限的脚本动作返回：" + TextOf(scope, "value"));
+    }
+
+    /// <summary>
+    /// 复现：动作 variables 里有一条与 Main 参数同名的 local（空串、不带 direction）。
+    /// 运行期不能让它盖掉签名默认值。
+    /// </summary>
+    private static void ScriptActionSameNameVariable()
+    {
+        string root = Path.Combine(ResourceRoot, "params");
+        Directory.CreateDirectory(root);
+        string file = Path.Combine(root, "note.md");
+        File.WriteAllText(file, "参数绑定\n");
+
+        var program = new ActionProgram { Id = "script-smoke-params", Name = "同名变量" };
+        program.Variables.Add(new VariableDef { Key = "file", Type = ValueKind.text });
+        program.Variables.Add(new VariableDef { Key = "result", Type = ValueKind.text });
+        program.Steps.Add(Step.Of("script.action")
+            .WithText("source",
+                "string Main(string file = \"" + file.Replace("\\", "\\\\") + "\")"
+                + " => lt.Files.ReadText(file).Trim();")
+            .WithText("permission", "inherit")
+            .Output("value", "result"));
+
+        ActionRunResult run = new ActionEngine().Run(program, new ActionRunOptions());
+        Check(run.Ok, "同名空变量不该盖掉签名默认值：" + run.Error);
+        Check(TextOf(run, "result") == "参数绑定", "读到签名默认值指向的文件：" + TextOf(run, "result"));
     }
 
     /// <summary>普通权限宿主也要能编译 [ActionParameter]：属性类型随宿主程序集一起提供。</summary>

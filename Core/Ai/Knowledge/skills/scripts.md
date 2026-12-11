@@ -32,7 +32,7 @@
    - 最后一行表达式或 `return` 的值就是输出 `value`（保留 list / object / number / bool）；`text` /
      `found` / `stdout` 是它的文本、非空、打印输出。`Task<T>` 会自动等并取结果。
    - 变量用 `lt.Vars.Text("名")` / `lt.Vars.SetText("名", 值)`；`lt` 提供状态、日志、缓存、停止与路径。
-     完整方法表见 `fields/script-api`，别靠反射猜。
+     完整方法表见 `api`（索引）；单成员按 `api/<域>` 的 section 读，别靠反射猜。
    - `lt.Actions.RunStep("单元键", new { 参数 = 值 })` 复用单个动作单元（`flow.*` / `sub.run` / `script.*` / 带 body 的单元不行）；`lt.Actions.CallSub("子动作id", …)` 调子动作；控制流直接写 C#。
    - 引用：`using System.Diagnostics;`、`new Process()`、`ProcessStartInfo` 自动补 `System.Diagnostics.Process`；
      `#r` 可写 DLL 路径（相对 `files/`）或框架程序集简单名（`#r "System.Diagnostics.Process"`）。

@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text;
+using System.Text.RegularExpressions;
 using LTools.Core.Actions;
 
 namespace LTools.Core.Ai;
@@ -388,6 +389,81 @@ internal static class KnowledgePack
         }
     }
 
+    /// <summary>一个二级小节：锚点、标题、正文（含标题行）、字符数。</summary>
+    internal sealed record KnowledgeSection(string Id, string Title, string Content, int Chars);
+
+    /// <summary>
+    /// 按 <c>## </c> 切小节。锚点 = 标题去掉编号，转小写，空白换 <c>-</c>，只留字母 / 数字 / 汉字 / <c>-</c> / <c>_</c>。
+    /// 重名时依次加 <c>-2</c> / <c>-3</c>。只认二级标题；<c>###</c> 属于上一节正文。
+    /// </summary>
+    internal static IReadOnlyList<KnowledgeSection> SectionsOf(string content)
+    {
+        string[] lines = content.Replace("\r\n", "\n").Split('\n');
+        var heads = new List<(int Line, string Title)>();
+        for (int i = 0; i < lines.Length; i++)
+        {
+            if (lines[i].StartsWith("## ", StringComparison.Ordinal))
+                heads.Add((i, lines[i][3..].Trim()));
+        }
+
+        var result = new List<KnowledgeSection>(heads.Count);
+        var used = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (int i = 0; i < heads.Count; i++)
+        {
+            int start = heads[i].Line;
+            int end = i + 1 < heads.Count ? heads[i + 1].Line : lines.Length;
+            string body = string.Join("\n", lines.Skip(start).Take(end - start)).TrimEnd('\n');
+            string id = AnchorOf(heads[i].Title);
+            if (used.TryGetValue(id, out int count))
+            {
+                count++;
+                used[id] = count;
+                id += "-" + count;
+            }
+            else
+            {
+                used[id] = 1;
+            }
+
+            result.Add(new KnowledgeSection(id, heads[i].Title, body, body.Length));
+        }
+
+        return result;
+    }
+
+    /// <summary>标题 → 锚点；<c>## 2.1 运行方式</c> → <c>运行方式</c>，<c>## Find</c> → <c>find</c>。</summary>
+    internal static string AnchorOf(string title)
+    {
+        string text = Regex.Replace(title.Trim(), @"^\d+(?:\.\d+)*[.)、]?\s*", "").ToLowerInvariant();
+        var sb = new StringBuilder(text.Length);
+        bool dash = false;
+        foreach (char ch in text)
+        {
+            if (char.IsLetterOrDigit(ch) || ch == '_')
+            {
+                if (dash && sb.Length > 0) sb.Append('-');
+                dash = false;
+                sb.Append(ch);
+            }
+            else
+            {
+                dash = true;
+            }
+        }
+
+        string anchor = sb.ToString().Trim('-');
+        return anchor.Length == 0 ? "section" : anchor;
+    }
+
+    /// <summary>页首：第一个 <c>## </c> 之前的内容，压到 <paramref name="maxChars"/> 以内。</summary>
+    internal static string HeadOf(string content, int maxChars = 600)
+    {
+        string[] lines = content.Replace("\r\n", "\n").Split('\n');
+        string head = string.Join("\n", lines.TakeWhile(line => !line.StartsWith("## ", StringComparison.Ordinal)))
+            .Trim();
+        return head.Length <= maxChars ? head : head[..maxChars] + "…";
+    }
+
     /// <summary>读一个知识文件（<c>index</c> / <c>rules</c> / <c>format</c> / <c>format-full</c> / <c>capabilities</c> / <c>units</c> / <c>examples</c> / <c>browser</c> / <c>ui</c> / <c>skills/名</c> / <c>fields/名</c> / <c>units/键</c>），不存在时先补齐。</summary>
     public static string Read(string name)
     {
@@ -504,30 +580,29 @@ internal static class KnowledgePack
         return $"{assembly}|{StepRegistry.Default.Units.Count}|{Convert.ToHexString(hash)[..16].ToLowerInvariant()}";
     }
 
-    /// <summary>`api` 索引页：10 个域、成员数、每域该读哪页；≤3,000 字符。</summary>
+    /// <summary>`api` 索引页：域 → 成员名 + 一句用途；整页返回，不分小节。</summary>
     private static string BuildApiIndex()
     {
         var md = new StringBuilder();
         md.AppendLine("# lt API 索引");
         md.AppendLine();
         md.AppendLine("脚本动作里写 `lt.<域>.<成员>(...)`；每个成员落到一个已注册动作单元，走动作步骤同一条管线。");
-        md.AppendLine("步骤里仍用单元键，两者是同一个键。写错域 / 成员 / 参数会在检查（check）时带行列报 error。");
-        md.AppendLine();
-        md.AppendLine("| 域 | 成员 | 该读 |");
-        md.AppendLine("| --- | ---: | --- |");
+        md.AppendLine("找法：本页找域与成员 → `docs_get(\"api/<域>\")` 看小节清单 → " +
+                      "`docs_get(\"api/<域>\", section=\"<成员>\")` 读参数、返回与示例。");
+        md.AppendLine("写错域 / 成员 / 参数在检查（check）时带行列报 error。");
         foreach (string domain in LTools.Features.Script.LtApiSurface.Domains)
         {
-            var members = LTools.Features.Script.LtApiSurface.Of(domain);
-            md.AppendLine($"| {domain} | {members.Count} | `docs_get(\"api/{domain.ToLowerInvariant()}\")` |");
+            md.AppendLine();
+            md.AppendLine($"## {domain}");
+            md.AppendLine();
+            foreach (LTools.Features.Script.LtMemberSpec member in LTools.Features.Script.LtApiSurface.Of(domain))
+                md.AppendLine($"- `{member.Member}` — {OneLine(member.Summary)}");
         }
 
-        md.AppendLine();
-        md.AppendLine("常用：`lt.Selection.GetText()` / `lt.Files.ActionDataDir()` / `lt.Text.MarkdownCell` / `lt.Ui.Notify` / `lt.Actions.Call`。");
-        md.AppendLine("`lt.State.*` 与状态动作单元是同一张表；`lt.Actions.CallSub` 动作内优先、公共库按 Id / 标题兜底。");
         return md.ToString();
     }
 
-    /// <summary>单域页：一行一个成员（签名 / 返回 / 单元键 / 一句话）；≤2,500 字符。</summary>
+    /// <summary>单域页：一个成员一节（签名 / 参数 / 返回 / 单元 / 示例），按 section 取。</summary>
     private static string BuildApiDomain(string domain)
     {
         var members = LTools.Features.Script.LtApiSurface.Of(domain);
@@ -535,15 +610,58 @@ internal static class KnowledgePack
         md.AppendLine($"# lt.{domain}");
         md.AppendLine();
         md.AppendLine("`lt` 是动作单元的按域门面，不新增执行路径；参数为 null 时用单元默认值。");
-        md.AppendLine();
+        md.AppendLine($"读单成员：`docs_get(\"api/{domain.ToLowerInvariant()}\", section=\"<成员>\")`。");
         foreach (LTools.Features.Script.LtMemberSpec member in members)
         {
-            string unit = member.Unit == null ? "纯函数" : "单元 `" + member.Unit + "`";
-            md.AppendLine($"- `{member.Signature}` → {member.Returns} · {unit}");
-            if (member.Summary.Length > 0) md.AppendLine("  " + member.Summary);
+            md.AppendLine();
+            md.AppendLine($"## {member.Member}");
+            md.AppendLine();
+            if (member.Summary.Length > 0) md.AppendLine(OneLine(member.Summary));
+            md.AppendLine($"- 签名：`{member.Signature}`");
+            md.AppendLine("- 参数：" + (member.Parameters.Count == 0
+                ? "无"
+                : string.Join("、", member.Parameters.Select(ParameterLine))));
+            md.AppendLine($"- 返回：`{member.Returns}`");
+            md.AppendLine("- 单元：" + (member.Unit == null ? "纯函数" : $"`{member.Unit}`"));
+            md.AppendLine($"- 示例：`{ExampleCall(domain, member)}`");
         }
 
         return md.ToString();
+    }
+
+    /// <summary>一句用途：压成单行，最长 80 字符。</summary>
+    private static string OneLine(string text)
+    {
+        string line = string.Join(" ", (text ?? "").Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+            .Trim();
+        return line.Length <= 80 ? line : line[..80] + "…";
+    }
+
+    private static string ParameterLine(LTools.Features.Script.LtParamSpec parameter) =>
+        $"`{parameter.Name}: {parameter.Type}`" + (parameter.Optional ? "（可选）" : "") +
+        (parameter.Variadic ? "（可变）" : "");
+
+    /// <summary>示例调用：按类型给占位值；参数多时保留全部，示例只用于看写法。</summary>
+    private static string ExampleCall(string domain, LTools.Features.Script.LtMemberSpec member)
+    {
+        string root = domain == LTools.Features.Script.LtApiSurface.RootDomain ? "lt" : "lt." + domain;
+        string args = string.Join(", ", member.Parameters.Select(ParameterValue));
+        return $"{root}.{member.Member}({args})";
+    }
+
+    private static string ParameterValue(LTools.Features.Script.LtParamSpec parameter)
+    {
+        string type = parameter.Type;
+        if (type.EndsWith("[]", StringComparison.Ordinal)) return "[]";
+        return type switch
+        {
+            "string" or "string?" => "\"…\"",
+            "bool" or "bool?" => "true",
+            "int" or "int?" or "long" or "long?" or "short" or "short?" or "byte" or "byte?"
+                or "double" or "double?" or "float" or "float?" or "decimal" or "decimal?" => "0",
+            "object" or "object?" => "new { }",
+            _ => "null",
+        };
     }
 
     private static string BuildUnitsMarkdown()
@@ -820,7 +938,7 @@ warning：当前选项不支持的参数；列表输出写进 number / bool；`o
 ## 6. 文件与脚本
 
 草稿 `files/` 放图片 / 脚本 / 文本数据（图片 ≤16 MB、DLL ≤32 MB、其它 ≤4 MB、整夹 ≤64 MB）；`files/x.png` 与裸 `x.png` 都先在这里找，别写绝对路径；`__files` 是当前作用域资源根。
-默认 `script.action`（`create(shape="script", source=…)`）：文本 / 表格 / JSON / 文件 / 网络 / 循环与连续操作由代码实现；键鼠、窗口、截屏经 `lt.Actions.RunStep`、`lt.Window`、`lt.Screen` 调用。组合步骤仅用于需要逐步查看、单步重试、调整顺序、弹出界面，或流程仅 1–2 个单元组成。单步补代码用 `script.csharp`；需要解释器或第三方库时用 `script.python` / `powershell` / `ahk` / `dotnet`，先看 `health.environment.runtimes`。详见 `format-full` §6 与 `fields/script-api`。
+默认 `script.action`（`create(shape="script", source=…)`）：文本 / 表格 / JSON / 文件 / 网络 / 循环与连续操作由代码实现；键鼠、窗口、截屏经 `lt.Actions.RunStep`、`lt.Window`、`lt.Screen` 调用。组合步骤仅用于需要逐步查看、单步重试、调整顺序、弹出界面，或流程仅 1–2 个单元组成。单步补代码用 `script.csharp`；需要解释器或第三方库时用 `script.python` / `powershell` / `ahk` / `dotnet`，先看 `health.environment.runtimes`。详见 `format-full` §6 与 `api` 索引。
 
 ## 7. 下一步
 
@@ -856,7 +974,7 @@ warning：当前选项不支持的参数；列表输出写进 number / bool；`o
 }
 ```
 
-- `variables[].type`：`text` / `number` / `bool` / `list` / `object`；`direction`：`input`（运行前弹一次参数框、记住填过的值）/ `local`（默认，不问）/ `output`（只在子动作里有意义，见第 8 节）。
+- `variables[].type`：`text` / `number` / `bool` / `list` / `object`；`direction`：`input`（参数框：面板磁贴 / 热键 / 悬浮按钮运行前弹一次、记住填过的值）/ `local`（默认，不问）/ `output`（只在子动作里有意义，见第 8 节）。
 - `steps` 是普通数组，控制流也是普通步骤：`flow.if` 的分支放 `then` / `elif` / `else`（`elif` 是数组，每项 `{"when": {...}, "steps": [...]}`，按顺序判定、第一个成立的执行），循环体放 `body`，并行放 `branches`（每项 `{"name": "...", "steps": [...], "out": {"分支变量": "父变量"}}`）。
 - 并行分支：`flow.parallel` 的每一支在独立子运行里同时跑，父运行按 `in.wait`（`all` / `any`）和 `in.timeoutMs` 等收尾；分支里不能用 `flow.break` / `continue` / `return` / `stop`；两支写同一个父变量 = 校验错误。
 - **条件是条件组，不是步骤参数**：`flow.if` / `flow.while` 用步骤字段 `when`，形状是 `{"match": "all|any", "rows": [{"left": ..., "op": "equals", "right": ..., "negate": false}]}`。`match` 省略 = `all`（全部满足 / 且），`any` = 任一满足（或）；一元判断（`isEmpty` / `isTrue` / `found` …）不写 `right`；`negate` 把这一行的结论取反。多行就是「数值范围」这类条件，`A 且 (B 或 C)` 请用嵌套的 `flow.if`。它们的 `in` 里没有 `left` / `op` / `right`。
@@ -864,7 +982,7 @@ warning：当前选项不支持的参数；列表输出写进 number / bool；`o
 - 步骤字段：`unit` / `in` / `out` / `note` / `disabled` / `onFail`（`stop` 默认、`continue`）/ `delayMs`（成功后等多少毫秒）/ `retry` + `retryDelayMs`（失败后重试，默认 0 次 / 500 ms）；循环步骤另有 `intervalMs`（两轮之间等，`0` = 不等）。
 - 「等待」有三种，别混：步骤 `delayMs`（这一步成功后等）、单元 `timeoutMs`（等目标出现）、`flow.delay.ms`（无条件等）。用户说「改等待」时先确认是哪一种。
 - `out` 映射到的变量在这一步执行前会清成零值（`bool` false、`number` 0、`list` / `object` 空、`text` 空），所以「这次没写」读到的是空值，不是旧值；参数在清空之前求值，`${同名变量}` 当输入照常能读旧值。
-- 变量可以先不声明：`out` / `flow.set` 运行时会创建它，只是变量表里看不到（`check` 给 warning）。声明了更清楚，参数框也才知道要问什么。
+- 变量可以先不声明：`out` / `flow.set` 运行时会创建它，只是变量表里看不到（`check` 给 warning）。声明了更清楚；只有 `direction: input` 的变量会进参数框。
 - 常驻 / 值守：`resident=true` 时不设时长 / 步数 / 循环轮次上限。常驻动作可再设 `restart`：`off`（默认）/ `onFailure`（`failed` / `budget` / `startFailed` 后重启）/ `always`（除 `user` / `parent` / `supervisor` / `appExit` 外都重启，含成功与 `flowStop`），`restartBackoffMs` 500–60000（默认 1000，指数递增封顶 60 秒）。只有常驻能设；用户停止 / 退出不重启。
 
 ## 1.1 一行一步（推荐）

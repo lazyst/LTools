@@ -128,7 +128,13 @@ internal static class CSharpSuite
 
     private static void Documented()
     {
-        string docs = (string)LTools.Core.Ai.AiToolHandlers.DocsGet("script")["content"]!;
+        var payload = LTools.Core.Ai.AiToolHandlers.DocsGet("script");
+        string docs = payload.TryGetValue("content", out object? value) && value is string text
+            ? text
+            : string.Join("\n",
+            ((List<Dictionary<string, object?>>)payload["sections"]!)
+            .Select(section => (string)LTools.Core.Ai.AiToolHandlers.DocsGet("script",
+                section: (string)section["id"]!)["content"]!));
         foreach (string member in new[]
                  {
                      "lt.Vars.Get", "lt.Vars.SetText", "lt.Vars.Print", "lt.Vars.CheckStop",

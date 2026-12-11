@@ -186,8 +186,14 @@ internal sealed class ScriptSignature
 
     /// <summary>参数 → 从 <c>lt.Vars</c> 取值并转换成声明类型的表达式。</summary>
     /// <remarks>
+    /// <para>
     /// 变量表里没有这个名字（源码没同步 / AI 草稿）时退回签名里的默认值：
     /// 直接把类型的空值塞进去会让 <c>string mode = "upper"</c> 这种默认值失效。
+    /// </para>
+    /// <para>
+    /// 文本类参数的变量值是空串时也退回默认值：MCP / AI 写的同名空变量不该让签名默认值失效。
+    /// 要显式传空串就不要给参数默认值——没有默认值时不回落，传进来的空串原样使用。
+    /// </para>
     /// </remarks>
     private static string Bind(ScriptParam p)
     {
@@ -220,9 +226,13 @@ internal sealed class ScriptSignature
         };
 
         string? fallback = FallbackOf(p);
-        return fallback == null
-            ? value
-            : $"lt.Vars.Has({key}) ? ({value}) : ({fallback})";
+        if (fallback == null) return value;
+
+        // 文本类参数的变量值为空串时同样回落，但只在签名给了默认值时生效（要显式传空串就别给默认值）。
+        string present = p.Kind == ValueKind.text && p.Default != null
+            ? $"lt.Vars.Has({key}) && !global::System.String.IsNullOrEmpty({text})"
+            : $"lt.Vars.Has({key})";
+        return $"{present} ? ({value}) : ({fallback})";
     }
 
     /// <summary>

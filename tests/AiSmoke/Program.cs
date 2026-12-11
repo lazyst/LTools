@@ -65,7 +65,8 @@ internal static class Program
 
             // save → history → diff（无改动）。
             Dictionary<string, object?> saved = AiToolHandlers.StagingSave(id, revision2, "smoke save");
-            Ok((string?)saved["status"] == "saved", "save 后状态应为 saved");
+            Ok(saved["savedRevision"] is string savedRevision0 && savedRevision0.Length > 0,
+                "save 后应回 savedRevision");
             string savedRevision = (string)saved["savedRevision"]!;
 
             Dictionary<string, object?> history = AiToolHandlers.StagingHistory(id);

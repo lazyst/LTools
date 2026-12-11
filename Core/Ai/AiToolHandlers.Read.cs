@@ -52,7 +52,7 @@ internal static partial class AiToolHandlers
     }
 
     /// <summary>
-    /// 工具目录：`tools/list` 只挂 10 个常驻工具，其余按组列出名字。
+    /// 工具目录：`tools/list` 只挂 11 个常驻工具，其余按组列出名字。
     /// `guide` 与 `health` 共用这一份，agent 据此发现隐藏工具（不必再加一个 tool_search 工具）。
     /// </summary>
     internal static Dictionary<string, object?> ToolGroups() => new()
@@ -239,7 +239,7 @@ internal static partial class AiToolHandlers
     private static bool IsElevated() => Elevation.IsElevated;
 
     public static Dictionary<string, object?> DocsGet(string? name, string[]? names = null,
-        int offset = 0, int limit = 0)
+        int offset = 0, int limit = 0, string? section = null)
     {
         var requested = new List<string>();
         if (!string.IsNullOrWhiteSpace(name)) requested.Add(name.Trim());
@@ -250,10 +250,12 @@ internal static partial class AiToolHandlers
                 "缺少文档名：参数名是 name（单个）或 names（最多 5 个），不是 path。");
         if (requested.Count > 5)
             throw new AiToolException("invalid_inputs", "names 一次最多 5 份；更多请分次读。");
+        if (!string.IsNullOrWhiteSpace(section) && requested.Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1)
+            throw new AiToolException("invalid_inputs", "section 只用于单个 name；批量读请分次。");
 
         var docs = requested
             .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Select(item => DocSlice(item, offset, limit))
+            .Select(item => DocSlice(item, offset, limit, section))
             .ToList();
 
         if (docs.Count == 1)
@@ -271,8 +273,12 @@ internal static partial class AiToolHandlers
         };
     }
 
-    /// <summary>按行切片读一份知识文件：offset 是 0 基行号，limit=0 = 从 offset 读到末尾。</summary>
-    private static Dictionary<string, object?> DocSlice(string name, int offset, int limit)
+    /// <summary>
+    /// 读一份知识文件。三种形态：
+    /// 只取一节（<paramref name="section"/>）；默认回页首 + 小节清单（带字数）；<c>api</c> / <c>format</c> /
+    /// <c>format-full</c> / <c>units</c> / <c>units/…</c> 与不带小节的文件回整页。offset / limit 显式给定时按行切整页（0 基）。
+    /// </summary>
+    private static Dictionary<string, object?> DocSlice(string name, int offset, int limit, string? section)
     {
         string key = name.Trim().ToLowerInvariant();
         string content;
@@ -287,11 +293,66 @@ internal static partial class AiToolHandlers
         }
 
         string[] lines = content.Replace("\r\n", "\n").Split('\n');
+        IReadOnlyList<KnowledgePack.KnowledgeSection> sections = KnowledgePack.SectionsOf(content);
+        if (!string.IsNullOrWhiteSpace(section))
+            return SectionResult(key, sections, section.Trim(), offset, limit);
+
+        if (offset > 0 || limit > 0 || sections.Count == 0 || WholePage(key))
+            return SliceResult(key, lines, offset, limit, null);
+
+        return new Dictionary<string, object?>
+        {
+            ["name"] = key,
+            ["kind"] = "outline",
+            ["total"] = content.Replace("\r\n", "\n").Length,
+            ["head"] = KnowledgePack.HeadOf(content),
+            ["sections"] = sections.Select(item => new Dictionary<string, object?>
+            {
+                ["id"] = item.Id,
+                ["title"] = item.Title,
+                ["chars"] = item.Chars,
+            }).ToList(),
+            ["hint"] = $"取一节：docs_get(\"{key}\", section=\"<id>\")。",
+        };
+    }
+
+    /// <summary>整页返回的例外：快照格式、完整格式、单元目录与单卡；<c>api</c> 本身已是索引页。</summary>
+    private static bool WholePage(string key) =>
+        key is "format" or "format-full" or "units" or "api" ||
+        key.StartsWith("units/", StringComparison.Ordinal);
+
+    private static Dictionary<string, object?> SectionResult(string key,
+        IReadOnlyList<KnowledgePack.KnowledgeSection> sections, string wanted, int offset, int limit)
+    {
+        string anchor = KnowledgePack.AnchorOf(wanted);
+        KnowledgePack.KnowledgeSection? found = sections.FirstOrDefault(item =>
+            string.Equals(item.Id, anchor, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(item.Id, wanted, StringComparison.OrdinalIgnoreCase));
+        if (found == null)
+        {
+            string available = sections.Count == 0
+                ? "无（整页读，不要传 section）"
+                : string.Join(" / ", sections.Select(item => item.Id));
+            throw new AiToolException("unknown_section",
+                $"未知小节：{key} 没有「{wanted}」。可用：{available}。");
+        }
+
+        Dictionary<string, object?> result = SliceResult(key, found.Content.Split('\n'), offset, limit, found);
+        result["section"] = found.Id;
+        result["title"] = found.Title;
+        return result;
+    }
+
+    /// <summary>按行切片：offset 是 0 基行号，limit=0 = 从 offset 读到末尾。</summary>
+    private static Dictionary<string, object?> SliceResult(string key, string[] lines, int offset, int limit,
+        KnowledgePack.KnowledgeSection? section)
+    {
         int total = lines.Length;
         if (offset < 0) offset = 0;
         if (offset > 0 && offset >= total)
             throw new AiToolException("precondition",
-                $"offset={offset} 越界：{key} 只有 {total} 行（可用 0..{Math.Max(0, total - 1)}）。");
+                $"offset={offset} 越界：{(section == null ? key : key + " 的 " + section.Id)} 只有 {total} 行" +
+                $"（可用 0..{Math.Max(0, total - 1)}）。");
 
         int take = limit <= 0 ? total - offset : Math.Min(limit, total - offset);
         string slice = string.Join("\n", lines.Skip(offset).Take(take));

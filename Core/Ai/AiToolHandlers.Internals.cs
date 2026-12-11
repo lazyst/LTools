@@ -74,6 +74,10 @@ internal static partial class AiToolHandlers
     {
         string key = (issue.Key ?? "").ToLowerInvariant();
         string unit = (issue.Unit ?? "").ToLowerInvariant();
+        string message = issue.Message ?? "";
+        if (message.Contains("与 Main 参数同名", StringComparison.Ordinal))
+            return ("变量与参数同名：删掉这条变量；参数只在 Main 签名里声明。",
+                new[] { "skills/script-action" });
         if (key is "code") return ("脚本语法错误：按报错行修；脚本里的 ${} 不是模板，别改写成变量。",
             new[] { "skills/scripts" });
         if (key is "image" || key is "file" || key is "files")
@@ -112,6 +116,10 @@ internal static partial class AiToolHandlers
         if (program == null || string.IsNullOrEmpty(issue.Path)) return null;
         string pointer = issue.Path;
         string message = issue.Message ?? "";
+
+        // 变量表里的条目：与 Main 参数同名的那条删掉即可（参数由签名重建）。
+        if (pointer.StartsWith("/variables/", StringComparison.Ordinal))
+            return Fix(pointer, "remove");
 
         // 未知单元：schema 落在 /…/unit，ActionValidator 落在步骤对象上。
         if (pointer.EndsWith("/unit", StringComparison.Ordinal) ||

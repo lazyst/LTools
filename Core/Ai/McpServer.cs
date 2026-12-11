@@ -259,12 +259,12 @@ internal static class McpServer
     }
 
     /// <summary>
-    /// 常驻工具：`tools/list` 只列这 10 个。其余工具仍在全量表里，由 <see cref="CallAny"/> 按名字调用；
+    /// 常驻工具：`tools/list` 只列这 11 个。其余工具仍在全量表里，由 <see cref="CallAny"/> 按名字调用；
     /// `guide` 回执带工具目录，agent 按目录发现它们（staging_list / staging_delete 从常驻退到按名调用）。
     /// </summary>
     private static readonly string[] ResidentToolNames =
     {
-        "ltools_guide",
+        "ltools_guide", "ltools_knowledge_grep",
         "ltools_staging_create", "ltools_staging_write", "ltools_staging_patch",
         "ltools_staging_check", "ltools_staging_run", "ltools_staging_save",
         "ltools_units_list", "ltools_units_get", "ltools_docs_get",

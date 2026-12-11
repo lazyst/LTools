@@ -31,6 +31,7 @@ internal static class KnowledgeSuite
         cases.Add(new("knowledge", "索引：无命中返回空表", NoMatch));
         cases.Add(new("knowledge", "工具面：只写草稿，碰不到正式库", ToolSurface));
         cases.Add(new("knowledge", "文档：五份知识文件都读得到", DocsRead));
+        cases.Add(new("knowledge", "文档：按小节取（默认清单 / 未知小节列可用）", DocsSections));
         cases.Add(new("knowledge", "索引：requiresHuman 与声明一致", RequiresHumanFlag));
         cases.Add(new("knowledge", "真实执行：需要人操作的步骤按模式拦住", HumanStepModes));
         cases.Add(new("knowledge", "示例：单元 / 参数 / 输出 / 选项都真的存在", ExamplesUseRealKeys));
@@ -264,8 +265,10 @@ internal static class KnowledgeSuite
         Check.False(normal.Contains("\"docSlice\"", StringComparison.Ordinal), "命中技能时不该再给 docSlice");
 
         string fullGuide = AiToolHandlers.Call("ltools_guide", null, () => AiToolHandlers.Guide("文本", "full"));
-        Check.True(fullGuide.Contains("\"toolGroups\"") && fullGuide.Contains("\"rules\""),
-            "guide(full) 才带工具目录与规则");
+        Check.True(fullGuide.Contains("\"toolGroups\""), "guide(full) 才带工具目录");
+        foreach (string gone in new[] { "index", "capabilityMap", "rules" })
+            Check.False(fullGuide.Contains($"\"{gone}\"", StringComparison.Ordinal),
+                $"guide(full) 不应再带 {gone}");
 
         foreach (string key in new[] { "browser.open", "script.action", "text.clipboard" })
         {
@@ -1090,6 +1093,7 @@ internal static class KnowledgeSuite
             .Select(reference => reference["fields/".Length..])
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
+        string index = KnowledgePack.Read("index");
         foreach (var field in KnowledgePack.FieldCatalog)
         {
             string content = KnowledgePack.Read("fields/" + field.Name);
@@ -1097,8 +1101,12 @@ internal static class KnowledgeSuite
             Check.True(lines.Length <= 200, $"字段文档「{field.Name}」超过 200 行（{lines.Length}）");
             Check.True(lines.Length > 0 && lines[0].Contains("检索别名", StringComparison.Ordinal),
                 $"字段文档「{field.Name}」首行应写检索别名");
-            Check.True(referenced.Contains(field.Name),
+            // script-api 只是入口短引导，由 index 指到 api；其余字段文档必须被卡片引用。
+            bool entryOnly = field.Name == "script-api";
+            Check.True(referenced.Contains(field.Name) ||
+                       (entryOnly && index.Contains("fields/script-api", StringComparison.Ordinal)),
                 $"字段文档「{field.Name}」没有被任何卡片 refs 引用");
+            if (entryOnly) Check.True(content.Length <= 1000, $"script-api 应 ≤1,000 字符（{content.Length}）");
         }
     }
 
@@ -1220,8 +1228,8 @@ internal static class KnowledgeSuite
         {
             Dictionary<string, object?> payload = AiToolHandlers.DocsGet(name);
             Check.Equal(name, (string?)payload["name"], $"docs_get({name}) 返回的名字");
-            Check.True(payload["content"] is string content && content.Length > 200,
-                $"docs_get({name}) 的内容太短：知识包没生成？");
+            string content = FullContent(name, payload);
+            Check.True(content.Length > 200, $"docs_get({name}) 的内容太短：知识包没生成？");
             Check.True(payload.ContainsKey("version"), $"docs_get({name}) 应带版本号");
         }
 
@@ -1237,26 +1245,124 @@ internal static class KnowledgeSuite
             "capabilities 应包含能力地图整表");
 
         // ui.md 是 ui.xaml 的唯一写法说明，缺了 agent 只能臆造控件。
-        string ui = (string)AiToolHandlers.DocsGet("ui")["content"]!;
+        string ui = FullContent("ui");
         Check.True(ui.Contains("ui.xaml", StringComparison.OrdinalIgnoreCase), "ui.md 应说明 ui.xaml");
         Check.True(ui.Contains("StackPanel", StringComparison.OrdinalIgnoreCase), "ui.md 应列出可用控件（至少 StackPanel）");
 
         // browser.md 是 agent 写 browser.* 的唯一纪律来源：定位器、会话、白名单、真实执行都要讲到。
-        string browser = (string)AiToolHandlers.DocsGet("browser")["content"]!;
+        string browser = FullContent("browser");
         Check.True(browser.Contains("定位器"), "browser.md 应说明定位器");
         Check.True(browser.Contains("allowedHosts"), "browser.md 应说明站点白名单");
         Check.True(browser.Contains("没有干跑"), "browser.md 应说明真实执行纪律");
         Check.True(browser.Contains("browser.pick"), "browser.md 应标注拾取器需要人操作");
 
         // docs/ 的两篇长文档也必须经 docs_get 读到（agent 不读仓库文件）。
-        string script = (string)AiToolHandlers.DocsGet("script")["content"]!;
+        string script = FullContent("script");
         Check.True(script.Contains("lt.Actions.CallSub") && script.Contains("permission"),
             "script.md 应说明 lt.Actions 与权限");
-        string unitsDoc = (string)AiToolHandlers.DocsGet("action-units")["content"]!;
+        string unitsDoc = FullContent("action-units");
         Check.True(unitsDoc.Contains("UnitSpec") && unitsDoc.Contains("IStepUnit"), "action-units.md 应说明单元契约");
         Check.True(KnowledgePack.KnowledgeRefExists("docs/script"), "docs/script 应能作为知识引用");
         Check.True(KnowledgePack.KnowledgeRefExists("fields/failures"), "fields/failures 应能作为知识引用");
         Check.True(KnowledgePack.Read("fields/failures").Contains("retryOn"), "fields/failures 应说明 retryOn");
+    }
+
+    /// <summary>整页内容：整页返回的直接取 content；大纲则逐节读完再拼起来。</summary>
+    private static string FullContent(string name, Dictionary<string, object?>? payload = null)
+    {
+        payload ??= AiToolHandlers.DocsGet(name);
+        if (payload.TryGetValue("content", out object? value) && value is string content) return content;
+
+        Check.True(payload["sections"] is List<Dictionary<string, object?>> { Count: > 0 },
+            $"docs_get({name}) 既没有 content 也没有小节清单");
+        if (payload["sections"] is not List<Dictionary<string, object?>> sections) return "";
+
+        return string.Join("\n", sections.Select(section =>
+            (string)AiToolHandlers.DocsGet(name, section: (string)section["id"]!)["content"]!));
+    }
+
+    /// <summary>按小节取：默认清单、单节、未知小节列可用、例外页仍整页。</summary>
+    private static void DocsSections()
+    {
+        KnowledgePack.Ensure();
+        var members = LTools.Features.Script.LtApiSurface.Of("window");
+        Dictionary<string, object?> outline = AiToolHandlers.DocsGet("api/window");
+        Check.Equal("outline", (string?)outline["kind"], "api/window 默认应是页首 + 小节清单");
+        Check.False(outline.ContainsKey("content"), "大纲不该带整页正文");
+        Check.True(outline["head"] is string head && head.Contains("lt.Window", StringComparison.Ordinal),
+            "大纲应带页首（lt.Window 标题）");
+        Check.True(outline["sections"] is List<Dictionary<string, object?>> list &&
+                   list.Count == members.Count,
+            "api/window 的小节数应等于成员数");
+        if (outline["sections"] is List<Dictionary<string, object?>> sections)
+        {
+            Check.True(sections.Any(item => (string?)item["id"] == "find"), "小节清单应含 find");
+            Check.True(sections.All(item => item["chars"] is int), "每节应带字符数");
+        }
+
+        string page = KnowledgePack.Read("api/window");
+        Dictionary<string, object?> find = AiToolHandlers.DocsGet("api/window", section: "find");
+        Check.Equal("find", (string?)find["section"], "section 回显锚点");
+        string findText = (string)find["content"]!;
+        Check.True(findText.Contains("Find", StringComparison.Ordinal) && findText.Contains("示例："),
+            "单节应含签名与示例");
+        Check.True(findText.Length < page.Length, "单节应短于整页");
+
+        Dictionary<string, object?> titled = AiToolHandlers.DocsGet("api/window", section: "Find");
+        Check.Equal(findText, (string?)titled["content"], "锚点大小写不敏感");
+
+        Dictionary<string, object?> limited = AiToolHandlers.DocsGet("api/window", section: "find", limit: 1);
+        Check.Equal(1, ((string)limited["content"]!).Split('\n').Length, "section 内也可按行切片");
+
+        bool unknown = false;
+        try { AiToolHandlers.DocsGet("api/window", section: "no-such"); }
+        catch (AiToolException ex)
+        {
+            unknown = true;
+            Check.Equal("unknown_section", ex.Code, "未知小节错误码");
+            Check.Contains(ex.Message, "find", "未知小节应列出可用锚点");
+        }
+
+        Check.True(unknown, "未知小节应报错而不是空内容");
+
+        string errorReceipt = AiToolHandlers.Call("ltools_docs_get", null,
+            () => AiToolHandlers.DocsGet("api/window", section: "no-such"));
+        Check.Contains(errorReceipt, "unknown_section", "错误回执应带 unknown_section");
+        Check.Contains(errorReceipt, "find", "错误回执应列出可用锚点");
+        Check.Note("未知 section 回执：" + errorReceipt);
+
+        bool noSections = false;
+        try { AiToolHandlers.DocsGet("capabilities", section: "x"); }
+        catch (AiToolException ex)
+        {
+            noSections = true;
+            Check.Contains(ex.Message, "整页", "无小节页应说明整页读");
+        }
+
+        Check.True(noSections, "无小节页传 section 应报错");
+
+        // 例外：format / units 单卡仍整页。
+        Check.True(AiToolHandlers.DocsGet("format")["content"] is string formatText &&
+                   formatText.Contains("## ", StringComparison.Ordinal), "format 应保持整页");
+        Check.True(AiToolHandlers.DocsGet("units/script.action")["content"] is string card &&
+                   card.Contains("script.action", StringComparison.Ordinal), "units/<key> 应保持整页");
+
+        // 体积实测：单页 / 大纲 / 单节，以及一次脚本任务的知识读取总量。
+        string apiIndex = AiToolHandlers.Call("ltools_docs_get", null, () => AiToolHandlers.DocsGet("api"));
+        string outlineText = AiToolHandlers.Call("ltools_docs_get", null, () => AiToolHandlers.DocsGet("api/window"));
+        string sectionText = AiToolHandlers.Call("ltools_docs_get", null,
+            () => AiToolHandlers.DocsGet("api/window", section: "find"));
+        string fieldText = AiToolHandlers.Call("ltools_docs_get", null,
+            () => AiToolHandlers.DocsGet("fields/script-api"));
+        string guideText = AiToolHandlers.Call("ltools_guide", null,
+            () => AiToolHandlers.Guide("把剪贴板文字转大写写进文件", "brief"));
+        string skillText = AiToolHandlers.Call("ltools_skill_load", null,
+            () => AiToolHandlers.SkillLoad("script-action"));
+        string apiSection = AiToolHandlers.Call("ltools_docs_get", null,
+            () => AiToolHandlers.DocsGet("api/clipboard", section: "gettext"));
+        Check.Note($"docs_get(api) {apiIndex.Length}；api/window 大纲 {outlineText.Length} / 单节 find {sectionText.Length}；" +
+                   $"fields/script-api {fieldText.Length}；脚本任务读取合计 {guideText.Length + skillText.Length + apiSection.Length}" +
+                   $"（guide {guideText.Length} + skill {skillText.Length} + api 单节 {apiSection.Length}）");
     }
 
     /// <summary>索引里的 <c>requiresHuman</c> 必须和动作单元声明一致：MCP 据此在开跑前拦住等人步骤。</summary>

@@ -111,6 +111,26 @@ public sealed class ScriptActionUnit : IStepUnit, IValidatingUnit
                 + string.Join("；", changes.Take(3)) + (changes.Count > 3 ? " …" : ""));
         }
 
+        // 与 Main 参数同名的 local / output 会被当成参数值：变量表按名覆盖，同名的先把签名默认值顶掉。
+        // 保存时同步会删掉这些条目；检查阶段先说清是「重名」，别让人以为是「源码里多了参数」。
+        foreach ((int index, VariableDef variable) in ScriptParamsSync.Conflicts(ctx.Program, signature))
+        {
+            string key = (variable.Key ?? "").Trim();
+            string path = $"/variables/{index}";
+            if (ctx.Issues.Any(issue => string.Equals(issue.Path, path, StringComparison.Ordinal))) continue;
+
+            string direction = variable.Direction switch
+            {
+                VariableDirection.output => "输出",
+                VariableDirection.input => "输入",
+                _ => "本地",
+            };
+            ctx.Issues.Add(new ActionIssue(path, "变量表", Spec.Key, key,
+                $"变量「{key}」与 Main 参数同名：变量表同名条目会盖掉 Main 参数；"
+                + $"参数只由签名声明，删掉这条{direction}变量",
+                IssueSeverity.warning));
+        }
+
         // 常驻动作里的脚本如果还带有限超时，跑到那个点会自己结束——与 script.csharp 同一条规则。
         if (ctx.Program.Resident)
         {
