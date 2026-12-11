@@ -599,12 +599,6 @@ public sealed class StepRow : INotifyPropertyChanged
     /// <summary>缩进导轨宽度：每层 20px（与 <c>StepRails.StepWidth</c> 同一份）。</summary>
     public double IndentWidth => Rails.Count * 20.0;
 
-    /// <summary>普通步骤前的 4px 中性圆点；注释 / 块头 / 流程控制不画。</summary>
-    public Visibility BulletVisibility =>
-        Step != null && !IsComment && !IsBlock && !IsFlowControl
-            ? Visibility.Visible
-            : Visibility.Collapsed;
-
     /// <summary>流程控制行首的 ↳。</summary>
     public Visibility LeadGlyphVisibility =>
         IsFlowControl ? Visibility.Visible : Visibility.Collapsed;

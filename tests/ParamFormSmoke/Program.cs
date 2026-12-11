@@ -1679,11 +1679,15 @@ internal static partial class Program
             .WithText("text", "这是一段很长的提示，用来验证内容超过一行时会自然换行，而不是被截断");
         longText.Note = "第一行备注：先给客户看\n第二行补充：多行会压成一行用 · 连接，超出行宽再省略";
 
+        // 控制行（行首 ↳）：和普通步骤的行首槽同宽，文字起点一致。
+        var stop = Step.Of("flow.stop");
+
         program.Steps.Add(comment);
         program.Steps.Add(branch);
         program.Steps.Add(repeat);
         program.Steps.Add(parallel);
         program.Steps.Add(longText);
+        program.Steps.Add(stop);
 
         var editor = new ActionEditorWindow("冒烟", new ActionDto { Name = "步骤外观", Program = program });
         editor.Show();
@@ -1693,17 +1697,18 @@ internal static partial class Program
 
         var list = (ListBox?)Field(editor, "StepList");
         List<StepRow> rows = list?.Items.Cast<StepRow>().ToList() ?? new();
-        Check(rows.Count == 20,
-            $"注释 + 如果块 + 循环（含嵌套如果 / 跳出）+ 并行块 + 长文本（实际 {rows.Count} 行）");
-        if (rows.Count != 20) { editor.Close(); return; }
+        Check(rows.Count == 21,
+            $"注释 + 如果块 + 循环（含嵌套如果 / 跳出）+ 并行块 + 长文本 + 停止（实际 {rows.Count} 行）");
+        if (rows.Count != 21) { editor.Close(); return; }
 
-        // 注释：单色斜体正文，行首 // 由模板画；没有圆点。
+        // 注释：单色斜体正文，行首 // 由模板画；行首槽不画装饰。
         Check(rows[0].IsComment, "第一条是注释行");
         Check(rows[0].Segments.Count == 1 && rows[0].Segments[0].Tone == StepTone.Comment,
             "注释行只有正文、用注释语气");
         Check(rows[0].Segments[0].Text.Contains("报表截图", StringComparison.Ordinal),
             "注释正文进到行内容里");
-        Check(rows[0].BulletVisibility == Visibility.Collapsed, "注释行不画圆点");
+        Check(list != null && FindAll<TextBlock>(list).Any(t => t.Text == "//" && t.IsVisible),
+            "注释的 // 画在行首槽里");
 
         // 如果块：条件色 + 淡底；顶层不缩进，子步骤一层 20px。
         StepRow outerIf = rows[1];
@@ -1718,7 +1723,6 @@ internal static partial class Program
         Check(shotRow != null, "截图步骤在列表里");
         Check(shotRow?.Rails.Count == 1 && shotRow.IndentWidth == 20,
             $"子步骤缩进一层 20px（实际 {shotRow?.IndentWidth}）");
-        Check(shotRow?.BulletVisibility == Visibility.Visible, "普通步骤画中性圆点");
         Check(shotRow?.Output == "shot", "输出变量保留在行尾");
         Check(shotRow?.NoteText == "这一张要给客户看", $"备注展开成一行文本（实际「{shotRow?.NoteText}」）");
         Check(shotRow?.NoteVisibility == Visibility.Visible, "有备注时备注行可见");
@@ -1754,8 +1758,7 @@ internal static partial class Program
         // 流程控制的一行：↳ + 蓝灰关键字，没有块。
         StepRow breakRow = rows.First(r => r.Step?.Unit == "flow.break");
         Check(breakRow.IsFlowControl, "跳出循环是流程控制行");
-        Check(!breakRow.IsBlock && breakRow.BulletVisibility == Visibility.Collapsed,
-            "控制行没有块、也不画圆点");
+        Check(!breakRow.IsBlock, "控制行没有块");
         Check(breakRow.LeadGlyphVisibility == Visibility.Visible, "控制行首是 ↳");
         Check(RailColor(breakRow.FlowBrush) == Color.FromRgb(0x47, 0x55, 0x69), "控制关键字是蓝灰色");
 
@@ -1799,6 +1802,60 @@ internal static partial class Program
         Check(rails.Any(r => r.Rails?.Count >= 2), "第二层嵌套有两根祖先导轨");
 
         SavePng(editor, "step-rows.png");
+
+        // 行首对齐（结构断言）：普通步骤 / 块头 / 控制行 / 否则 / 结束 / 空分支占位 / 块后的顶层步骤，
+        // 文字起点必须是同一条竖线；层级只由导轨的 20px 缩进表达。步号两格定宽 + 右对齐，
+        // 有没有折叠箭头、几位数都不该动右缘。
+        if (list != null)
+        {
+            // 21 行比默认视口高：拉高窗口让每一行都实化，才量得到全部起点。
+            editor.Height = 980;
+            Pump(editor);
+            editor.UpdateLayout();
+
+            var textStarts = new List<(string Label, int Depth, double X)>();
+            var numberRights = new List<(string Number, double Right, double Size)>();
+            for (int i = 0; i < list.Items.Count; i++)
+            {
+                if (list.ItemContainerGenerator.ContainerFromIndex(i) is not ListBoxItem item) continue;
+                if (item.Content is not StepRow row) continue;
+
+                StepLineText? body = FindAll<StepLineText>(item).FirstOrDefault(t => t.IsVisible);
+                if (body != null)
+                    textStarts.Add((row.IsMarker ? row.MarkerText : row.Title, row.Depth,
+                        body.TransformToAncestor(list).Transform(new Point(0, 0)).X));
+
+                TextBlock? number = row.Number.Length == 0
+                    ? null
+                    : FindAll<TextBlock>(item).FirstOrDefault(t =>
+                        t.Text == row.Number
+                        && t.FontFamily.Source.Contains("Consolas", StringComparison.OrdinalIgnoreCase));
+                if (number != null)
+                    numberRights.Add((row.Number,
+                        number.TransformToAncestor(list).Transform(new Point(0, 0)).X + number.ActualWidth,
+                        number.FontSize));
+            }
+
+            Check(textStarts.Count >= 21, $"所有行都量到了文字起点（实际 {textStarts.Count}）");
+            double top = textStarts.First(s => s.Depth == 0).X;
+            var off = textStarts.Where(s => s.Depth == 0 && Math.Abs(s.X - top) > 0.01).ToList();
+            Check(off.Count == 0,
+                $"顶层文字起点一致（{top:F0}；偏的：{string.Join(" / ", off.Select(o => $"{o.Label} {o.X:F1}"))}）");
+            Check(textStarts.Where(s => s.Depth == 1).All(s => Math.Abs(s.X - top - 20) < 0.01),
+                "子步骤只比顶层多一层 20px");
+            var misaligned = textStarts
+                .Where(s => Math.Abs(s.X - (top + s.Depth * 20)) > 0.01)
+                .ToList();
+            Check(misaligned.Count == 0,
+                $"每行文字起点 = 顶层 + 20×深度（偏的：{string.Join(" / ", misaligned.Select(o => $"{o.Label} d{o.Depth} {o.X:F1}"))}）");
+            Check(numberRights.Select(n => Math.Round(n.Right, 1)).Distinct().Count() == 1,
+                $"步号右缘一致（{string.Join(" / ", numberRights.Select(n => $"{n.Number}:{n.Right:F1}"))}）");
+            Check(numberRights.All(n => n.Size == 13), "步号字号 13（原来 10）");
+            Check(!FindAll<Border>(list).Any(b => b.Width == 4 && b.Height == 4 && b.IsVisible),
+                "行首不再画装饰圆点");
+
+            SavePng2x(list, "smoke-step-list.png");
+        }
 
         // 选中态人工看一眼：浅主色底 + 最左侧 2px 主色条 + 行内按钮显形。
         if (list != null)
@@ -2732,6 +2789,27 @@ internal static partial class Program
         encoder.Frames.Add(BitmapFrame.Create(bitmap));
         encoder.Save(stream);
         Console.WriteLine("    png: " + file);
+    }
+
+    /// <summary>把任意元素按 2× 渲染成 png（量像素 / 看行首对齐用；不参与断言）。</summary>
+    private static void SavePng2x(FrameworkElement element, string name)
+    {
+        element.UpdateLayout();
+        int w = (int)Math.Ceiling(element.ActualWidth);
+        int h = (int)Math.Ceiling(element.ActualHeight);
+        if (w <= 0 || h <= 0) return;
+
+        var bitmap = new RenderTargetBitmap(w * 2, h * 2, 192, 192, PixelFormats.Pbgra32);
+        bitmap.Render(element);
+
+        string dir = Path.Combine(Path.GetTempPath(), "opencode", "param-form-smoke");
+        Directory.CreateDirectory(dir);
+        string file = Path.Combine(dir, name);
+        using FileStream stream = File.Create(file);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        encoder.Save(stream);
+        Console.WriteLine($"    png: {file} ({w * 2}×{h * 2}px)");
     }
 
     private const System.Reflection.BindingFlags Any =

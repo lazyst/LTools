@@ -110,7 +110,7 @@
                 <!-- 真实步骤 / 注释 / 块头 / 流程控制 -->
                 <Grid x:Name="StepHost" Margin="2,0,4,0">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="42"/>
+                        <ColumnDefinition Width="56"/>
                         <ColumnDefinition Width="14"/>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
@@ -121,17 +121,25 @@
                         <ColumnDefinition Width="24"/>
                     </Grid.ColumnDefinitions>
 
-                    <!-- 折叠箭头 + 扁平步号（注释也占号；标记行不占号） -->
-                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button x:Name="FoldButton" Style="{StaticResource BtnGhost}" Content="{Binding FoldGlyph}"
-                                Padding="0" Width="14" Height="20" FontSize="{StaticResource FontSizeHint}"
+                    <!-- 折叠箭头 + 扁平步号：两格都定宽，没有子步骤的行（箭头收起）步号右缘也不动。
+                         步号用等宽字体 + 右对齐：两位数、三位数右缘在同一条竖线上。 -->
+                    <Grid Grid.Column="0" VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="14"/>
+                            <ColumnDefinition Width="36"/>
+                        </Grid.ColumnDefinitions>
+                        <Button x:Name="FoldButton" Grid.Column="0" Style="{StaticResource BtnGhost}"
+                                Content="{Binding FoldGlyph}" Padding="0" Width="14" Height="20"
+                                FontSize="{StaticResource FontSizeHint}"
                                 VerticalAlignment="Center" Foreground="{Binding FlowBrush}"
                                 Visibility="{Binding FoldVisibility}" ToolTip="{Binding FoldTip}"
                                 Click="FoldToggle_Click"/>
-                        <TextBlock Text="{Binding Number}" Width="24" TextAlignment="Right"
+                        <TextBlock Grid.Column="1" Text="{Binding Number}" TextAlignment="Right"
                                    VerticalAlignment="Center" FontFamily="{StaticResource MonoFont}"
-                                   FontSize="10" Foreground="{StaticResource HintTextBrush}"/>
-                    </StackPanel>
+                                   Typography.NumeralAlignment="Tabular"
+                                   FontSize="{StaticResource FontSizeSecondary}"
+                                   Foreground="{StaticResource HintTextBrush}"/>
+                    </Grid>
 
                     <!-- 校验标记：✕ = 错误、！ = 提醒（悬停看具体问题） -->
                     <TextBlock x:Name="IssueMark" Grid.Column="1" Text="{Binding IssueMark}"
@@ -146,23 +154,22 @@
                         <controls:StepRails Rails="{Binding Rails}" RenderOptions.EdgeMode="Aliased"/>
                     </Grid>
 
-                    <!-- 中性圆点 / 注释 // / 流程控制 ↳ + 单色的行内容；备注另起一行（备注：…） -->
+                    <!-- 中性行首槽（16px）+ 单色的行内容；备注另起一行（备注：…）。
+                         槽宽固定：注释 // / 控制行 ↳ 都画在这一格里，普通行与块头留空，
+                         所以所有行的文字起点是同一条竖线，层级只由缩进导轨表达。 -->
                     <StackPanel Grid.Column="3" Margin="4,0,6,0" VerticalAlignment="Center">
                         <Grid>
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="16"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <Border Width="4" Height="4" CornerRadius="2"
-                                    VerticalAlignment="Center" Margin="0,0,6,0"
-                                    Background="{StaticResource StepBulletBrush}"
-                                    Visibility="{Binding BulletVisibility}"/>
                             <TextBlock x:Name="CommentMark" Text="//" Visibility="Collapsed"
-                                       VerticalAlignment="Center" Margin="0,0,5,0"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
                                        FontFamily="{StaticResource MonoFont}" FontSize="11"
                                        Foreground="{StaticResource HintTextBrush}"/>
-                            <TextBlock Text="{Binding LeadGlyph}"
-                                       VerticalAlignment="Center" Margin="0,0,5,0"
+                            <TextBlock Text="{Binding LeadGlyph}" HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
                                        FontSize="{StaticResource FontSizeHint}"
                                        Foreground="{Binding FlowBrush}"
                                        Visibility="{Binding LeadGlyphVisibility}"/>
@@ -173,8 +180,9 @@
                                                    ToolTip="{Binding RowTip}"/>
                         </Grid>
 
-                        <!-- 备注：压成一行，「备注：」用小字提示色，正文次要色；超出行宽自动 …，悬停看全文 -->
-                        <Grid Margin="0,1,0,0" Visibility="{Binding NoteVisibility}"
+                        <!-- 备注：压成一行，「备注：」用小字提示色，正文次要色；超出行宽自动 …，悬停看全文。
+                             左边与正文同一条竖线（跳过行首槽 16px）。 -->
+                        <Grid Margin="16,1,0,0" Visibility="{Binding NoteVisibility}"
                               ToolTip="{Binding NoteTip}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto"/>
@@ -256,10 +264,10 @@
                 <!-- 标记行：否则 / 否则如果 / 结束如果 / 分支 / 空分支（选中后可在这里插入步骤） -->
                 <Grid x:Name="MarkerHost" Visibility="Collapsed" Margin="2,0,4,0">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="42"/>
+                        <ColumnDefinition Width="56"/>
                         <ColumnDefinition Width="14"/>
                         <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="14"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
                     <Grid Grid.Column="2" Width="{Binding IndentWidth}">
@@ -267,7 +275,8 @@
                     </Grid>
 
                     <!-- 连接符：2px 竖线正好接在子步骤的导轨上，横线从竖线中段往右；
-                         ├ 的竖线穿过整行，└ 只留上半段（这一块到此结束）。 -->
+                         ├ 的竖线穿过整行，└ 只留上半段（这一块到此结束）。
+                         连接符列定宽 14：空分支占位不画线，文字仍与子步骤同一条竖线。 -->
                     <Grid Grid.Column="3" Width="14" Visibility="{Binding MarkerConnectorVisibility}">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="*"/>
@@ -284,7 +293,7 @@
 
                     <controls:StepLineText Grid.Column="4" Segments="{Binding MarkerSegments}"
                                            KeywordBrush="{Binding MarkerConnectorBrush}"
-                                           Margin="4,0,6,0" VerticalAlignment="Center"
+                                           Margin="6,0,6,0" VerticalAlignment="Center"
                                            FontSize="{StaticResource FontSizeHint}"
                                            TextWrapping="Wrap" LineHeight="16" MaxHeight="32"
                                            ToolTip="{Binding MarkerText}"/>

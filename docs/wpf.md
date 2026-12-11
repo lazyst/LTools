@@ -65,8 +65,8 @@
 - 截图 / 录屏工具条是独立调色板（`CaptureChrome.xaml` 的 `CapturePrimary*`），四色跟主色一致：
   `#4D6BFE / #3A55E5 / #2A44CC / #EAEEFE`。别再写 `#1677FF` / `#3B82F6` 这种随手蓝。
 - 状态色各管各的：危险 `#DC2626`、成功 `#16A34A`、警告 `#B45309`。不要为了「清新」把它们染蓝。
-- 步骤行是单色正文 + 流程色：结构色只有 `StepDivider` / `StepBlockRule` / `StepCommentBg` /
-  `StepBullet`；流程色（条件 / 循环 / 并行 / 控制）在 `Views/ActionEditor/StepRowText.cs` 的
+- 步骤行是单色正文 + 流程色：结构色只有 `StepDivider` / `StepBlockRule` / `StepCommentBg`；
+  流程色（条件 / 循环 / 并行 / 控制）在 `Views/ActionEditor/StepRowText.cs` 的
   `FlowPalette`，按语义分组，只落在关键字 / 折叠箭头 / 2px 竖条 / `├` `└` 连接符。不要再加语法色
   或分类色点。
 

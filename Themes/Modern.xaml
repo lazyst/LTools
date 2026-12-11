@@ -68,11 +68,10 @@
 
     <!-- 步骤列表的结构色（只给动作编辑器主步骤栏）。
          流程色（条件 / 循环 / 并行 / 控制）在 FlowPalette 里按语义分 4 组；
-         这里只放中性的分隔线、块头细线、注释底与中性圆点。 -->
+         这里只放中性的分隔线、块头细线与注释底。 -->
     <Color x:Key="StepDividerColor">#E9ECF1</Color>
     <Color x:Key="StepBlockRuleColor">#DDE1E8</Color>
     <Color x:Key="StepCommentBgColor">#FAFBFC</Color>
-    <Color x:Key="StepBulletColor">#C4C9D2</Color>
 
     <!-- 链接：比主色深一档，白底上正文对比更稳 -->
     <Color x:Key="LinkColor">#3A55E5</Color>
@@ -121,7 +120,6 @@
     <SolidColorBrush x:Key="StepDividerBrush" Color="{StaticResource StepDividerColor}"/>
     <SolidColorBrush x:Key="StepBlockRuleBrush" Color="{StaticResource StepBlockRuleColor}"/>
     <SolidColorBrush x:Key="StepCommentBgBrush" Color="{StaticResource StepCommentBgColor}"/>
-    <SolidColorBrush x:Key="StepBulletBrush" Color="{StaticResource StepBulletColor}"/>
     <SolidColorBrush x:Key="LinkBrush" Color="{StaticResource LinkColor}"/>
     <SolidColorBrush x:Key="EditorSelectionBrush" Color="{StaticResource EditorSelectionColor}"/>
     <SolidColorBrush x:Key="ScrollThumbBrush" Color="{StaticResource ScrollThumbColor}"/>
