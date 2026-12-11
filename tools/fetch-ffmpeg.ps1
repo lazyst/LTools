@@ -15,11 +15,17 @@
 # /runtime/ffmpeg/），只在本地构建 / CI 发布前临时放进去。
 #
 # GPL 要求随二进制提供许可证与源码出处，故同步写 licenses\FFmpeg-NOTICE.txt。
+#
+# 已存在即跳过，-Force 重新下载：二进制不进仓库，本地反复构建 / 发布不该每次都重下 100 MB。
+# 「已存在」= runtime\ffmpeg\ffmpeg.exe 是非空文件、能跑 -version，且 licenses\FFmpeg-NOTICE.txt
+# 也在（NOTICE 与现有 exe 对应；缺了就属于需要补齐，走下载）。
 
 [CmdletBinding()]
 param(
     # 固定版本 / 排查时传具体 zip 地址：给了就只下这一个，不再自动找来源。
-    [string] $Url
+    [string] $Url,
+    # 无视本地已有的 ffmpeg，强制重新下载并覆盖（含重写 NOTICE）。
+    [switch] $Force
 )
 
 $ErrorActionPreference = 'Stop'
@@ -83,6 +89,28 @@ function Get-GitHubMirrorUrlFromRedirect {
         Write-Warning "从 releases/latest 推直链失败（$($_.Exception.Message)）"
         return $null
     }
+}
+
+# 本地已有可用的 ffmpeg 就跳过（-Force 例外）。判断只看「非空文件 + 能跑 + NOTICE 在」，
+# 任一不满足都按没有处理，走正常下载路径补齐。
+$existing = Join-Path $target 'ffmpeg.exe'
+$noticeFile = Join-Path $licenses 'FFmpeg-NOTICE.txt'
+if (-not $Force -and (Test-Path -LiteralPath $existing -PathType Leaf) -and
+    (Get-Item -LiteralPath $existing).Length -gt 0 -and
+    (Test-Path -LiteralPath $noticeFile -PathType Leaf)) {
+    $runnable = $false
+    try {
+        # 截断的文件 / 半截下载会在这里失败；只吞这一个判断，不让它变成未处理异常
+        & $existing -version *> $null
+        $runnable = $LASTEXITCODE -eq 0
+    }
+    catch { $runnable = $false }
+    if ($runnable) {
+        $sizeMb = [math]::Round((Get-Item -LiteralPath $existing).Length / 1MB, 1)
+        Write-Host "已有 ffmpeg（$sizeMb MB），跳过（要更新传 -Force）"
+        exit 0
+    }
+    Write-Warning '现有 runtime\ffmpeg\ffmpeg.exe 跑不起来，按无效处理，重新下载。'
 }
 
 # 候选直链：显式 -Url 只用它；否则 GitHub 优先（API → 跳转），最后 gyan.dev 兜底
