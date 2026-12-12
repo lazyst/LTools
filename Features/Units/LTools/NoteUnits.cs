@@ -257,11 +257,13 @@ public sealed class NoteReplaceUnit : IStepUnit
         Name = "替换速记正文",
         Category = "LTools 功能",
         Icon = "edit",
-        Description = "用新正文覆盖一篇速记；不改标题 / 分类 / 文件名",
+        Description = "用新正文整篇替换一篇速记的正文；不改标题 / 分类 / 文件名；" +
+                      "只想追加内容用 ltools.noteWrite 的 append",
         Inputs = new[]
         {
             new InputSpec("target", "标题或路径", ValueKind.text, Required: true,
-                Pickers: PickerKind.variable | PickerKind.clear),
+                Pickers: PickerKind.variable | PickerKind.clear,
+                Description: "整篇替换这一篇；追加内容不要走这一步"),
             new InputSpec("body", "正文", ValueKind.text, InputEditor.multiline, Required: true),
         },
         Outputs = new[]

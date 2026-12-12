@@ -12,8 +12,8 @@ public sealed class NoteWriteUnit : IStepUnit
 
     private static readonly Dictionary<string, string> ModeLabels = new()
     {
-        ["create"] = "新建一条",
-        ["append"] = "追加到已有",
+        ["create"] = "新建一条（不用 target）",
+        ["append"] = "追加到已有（按 target 选目标）",
     };
 
     public UnitSpec Spec { get; } = new()
@@ -23,7 +23,7 @@ public sealed class NoteWriteUnit : IStepUnit
         Category = "LTools 功能",
         Icon = "note",
         Description = "把正文按 Markdown 源码存进速记；标题留空时取正文第一行，分类留空 = 默认分类；" +
-                      "可把图片一起存成附件，或追加到已有速记",
+                      "可把图片一起存成附件，或用 append 追加到 target 指定的那一篇",
         Inputs = new[]
         {
             new InputSpec("body", "正文", ValueKind.text, InputEditor.multiline, Required: true),
@@ -37,7 +37,8 @@ public sealed class NoteWriteUnit : IStepUnit
                 SpecialValues: SpecialValueList.Of(("正文第一行", "", null))),
             new InputSpec("target", "追加到", ValueKind.text, InputEditor.file,
                 Pickers: PickerKind.variable | PickerKind.file | PickerKind.clear,
-                Description: "要追加的速记文件；留空 = 同分类下最近修改的一条，该分类还没有就新建一条",
+                Description: "追加目标的速记文件路径（相对路径按数据根算）；要反复记进同一篇就填它，" +
+                             "不要读全文再整篇替换；留空 = 同分类下最近修改的一条，没有就新建一条",
                 SpecialValues: SpecialValueList.Of(("同分类最近一条", "", null))),
             new InputSpec("category", "分类", ValueKind.text,
                 Pickers: PickerKind.variable | PickerKind.noteCategory | PickerKind.clear),

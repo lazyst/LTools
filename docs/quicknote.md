@@ -65,6 +65,9 @@
 - 速记相关的动作单元归「LTools 功能」分类，键统一 `ltools.note*`。
 - `ltools.noteWrite` 写：方式 = 新建 / 追加。追加先找目标（`target` → 同分类最近一条 → 新建），
   `stamp` 时插入时间标题，换行跟随旧正文。
+- 追加到表格：旧正文以表格收尾、新内容又从表格行开始时只换行、不空行（空行会终止 Markdown 表格，
+  下一次追加还会再补一份表头）；带 `stamp` 时不续行（时间标题本身就得独占一段）。
+- 脚本 / 动作单元写完，宿主会通知已打开的速记窗口（见 §7）；面板磁贴连点几次，表还是一张。
 - `Images` 参数把图片复制进 `.files/` 并改写正文（出现原路径就原地换，没有就补末尾）；
   源图缺失抛 `ActionErrors.Precondition`。「截图 → 写速记」必须带 `Images`。
 - `ltools.noteRead` 读：取最近修改的一条；没匹配只是 `found = false` / `count = 0`。
@@ -81,9 +84,15 @@
   `noteWrite` 走 `note.write`，`noteOpen` 走 `note.open`，改 / 替换 / 删走 `note.edit`
   （宿主 `NoteHost`）。转出去后宿主报错就直接抛、不回退。
 - `noteRead` / `noteList` / `noteGet` 两边各读同一批文件；改 / 删 / 打开走宿主是因为写者与窗口都在那边。
+- 宿主写完速记（`noteWrite` / `noteReplace` / `noteMove` / `noteDelete`）会通知已打开的速记窗口：
+  `NoteHost` → `QuickNote.NotesChanged` → `QuickNoteWindow.ApplyExternalChange`。
+  编辑器没有未保存改动就当场换成磁盘版本（列表一并刷新）；有未保存改动时**不覆盖编辑器**，
+  只把角标标成「磁盘已更新」，`Ctrl+S` 前弹一次确认（取消 = 盘上内容原样留着）。
+  只在本进程写完时通知，不监视文件：别人在资源管理器里改文件仍要重开窗口才看到。
 - 建目录 / 迁移跟宿主启动跑，附件维护每天一次（窗口关闭后才跑），执行器启动不再初始化速记。
 
 ## 8. 验证
 
-`--selftest --filter note` + `tests/QuickNoteSmoke`（100 条）+ `tests/NotePreviewSmoke`（滚动位置）。
+`--selftest --filter note` + `tests/QuickNoteSmoke`（120+ 条，含外部写入后窗口跟随）
++ `tests/NotePreviewSmoke`（滚动位置）。
 中文输入法组字仍需真机。

@@ -710,8 +710,8 @@
     },
     "ltools.noteWrite": {
       "aliases": ["写速记", "note write", "noteWrite"],
-      "summary": "把一段文本写成 LTools 速记；append 追加到已有速记。",
-      "pitfalls": ["create 不填 target；append 必须用 target 指定追加到哪条。", "stamp=true 会在正文前加时间与标题，正文本身不要重复写时间。"],
+      "summary": "写一条速记；反复记进同一篇用 append + target，不要读全文再整篇替换。",
+      "pitfalls": ["append 的 target 是文件路径（相对路径按数据根算），可由 ltools.noteGet 按标题取 path；不填 target 时取同分类最近修改的一条。", "stamp=true 会在正文前加时间与标题，正文本身不要重复写时间。"],
       "refs": ["skills/author"],
       "example": {
         "name": "把处理结果写成速记",
@@ -745,8 +745,8 @@
     },
     "ltools.noteRead": {
       "aliases": ["读速记", "note read", "noteRead"],
-      "summary": "读一条速记的正文；不指定时读最近一条。",
-      "pitfalls": ["找不到是 found=false，不报错；要失败就 flow.if + flow.stop。", "正文在 text；分类 / 标题 / 时间 / 路径各有输出。"],
+      "summary": "读一篇速记的正文；分类与关键字都留空时取最近修改的一篇。",
+      "pitfalls": ["不给分类与关键字时取的是最近修改的一篇，不一定是你要找的那篇；要指定就填 category / filter，或改用 ltools.noteGet。", "找不到是 found=false，不报错；要失败就 flow.if + flow.stop。", "正文在 text；分类 / 标题 / 时间 / 路径各有输出。"],
       "refs": ["skills/author"],
       "example": {
         "name": "读最新一条速记",
@@ -758,6 +758,12 @@
           { "unit": "ltools.noteRead", "out": { "text": "noteText", "found": "noteFound" } }
         ]
       }
+    },
+    "ltools.noteReplace": {
+      "aliases": ["替换速记", "note replace", "noteReplace"],
+      "summary": "整篇替换一篇速记的正文；只想追加内容用 ltools.noteWrite 的 append。",
+      "pitfalls": ["整篇替换会丢正文：只想追加内容用 ltools.noteWrite 的 append + target。", "只能按标题或路径定位已有速记；找不到是 notFound。"],
+      "refs": ["skills/author"]
     },
     "ltools.shareStatus": {
       "aliases": ["共享状态", "share status", "shareStatus"],

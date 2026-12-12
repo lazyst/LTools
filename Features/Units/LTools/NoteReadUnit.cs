@@ -13,14 +13,16 @@ public sealed class NoteReadUnit : IStepUnit
         Name = "读速记",
         Category = "LTools 功能",
         Icon = "noteRead",
-        Description = "按分类与关键字取最近修改的一条；没有匹配时 found = false",
+        Description = "读一篇速记的正文；分类与关键字都留空时取全部速记里最近修改的一篇；没有匹配时 found = false",
         Kind = UnitKind.pure,
         Inputs = new[]
         {
             new InputSpec("category", "分类", ValueKind.text,
-                Pickers: PickerKind.variable | PickerKind.noteCategory | PickerKind.clear),
+                Pickers: PickerKind.variable | PickerKind.noteCategory | PickerKind.clear,
+                Description: "留空 = 全部分类；与关键字都留空 = 最近修改的一篇"),
             new InputSpec("filter", "关键字", ValueKind.text,
-                Description: "匹配标题或正文（包含即可，忽略大小写）；留空 = 该分类最近修改的一条",
+                Description: "匹配标题或正文（包含即可，忽略大小写）；留空 = 该分类里最近修改的一篇；" +
+                             "与分类都留空 = 全部速记里最近修改的一篇",
                 SpecialValues: SpecialValueList.Of(("最近修改的一条", "", null))),
         },
         Outputs = new[]

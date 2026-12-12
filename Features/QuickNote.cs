@@ -49,6 +49,19 @@ internal static class QuickNote
         if (_form != null) _form.ReloadFromRepository();
     }
 
+    /// <summary>
+    /// 宿主刚替脚本 / 动作单元写过一篇速记（新建、改、换分类、删）：通知已打开的窗口跟上。
+    /// </summary>
+    /// <remarks>
+    /// 写速记只发生在宿主进程（<see cref="Core.Link.NoteHost"/>），所以不用文件监视器：
+    /// 窗口开着就通知它，没开就什么也不做（下次打开自然读到磁盘上的版本）。
+    /// 必须在 UI 线程调用。
+    /// </remarks>
+    public static void NotesChanged(string? path)
+    {
+        if (_form != null) _form.ApplyExternalChange(path);
+    }
+
     private static QuickNoteWindow EnsureWindow()
     {
         if (_form != null) return _form;

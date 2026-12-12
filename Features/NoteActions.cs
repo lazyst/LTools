@@ -184,17 +184,56 @@ internal static class NoteActions
     /// <c>## yyyy-MM-dd HH:mm</c>（日志式速记一眼能看出这次是什么时候追加的）。
     /// 换行跟随旧正文（旧文件是 <c>\r\n</c> 就继续用 <c>\r\n</c>），不把一份文件混成两种行尾。
     /// </summary>
+    /// <remarks>
+    /// 旧正文以表格收尾、新内容又从表格行开始时只换行、不空行：空行会终止 Markdown 表格，
+    /// 涨出来的那一行就落到表外，下一次追加还会再补一份表头。带时间标题时这条不适用——标题行
+    /// 本身就得独占一段，插进表格里同样会把表断掉。
+    /// </remarks>
     internal static string ComposeAppend(string existing, string addition, bool stamp, DateTime now)
     {
         string nl = existing.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
-        var sb = new StringBuilder(existing.TrimEnd());
-        if (sb.Length > 0) sb.Append(nl).Append(nl);
+        string kept = existing.TrimEnd();
+        var sb = new StringBuilder(kept);
+        if (sb.Length > 0)
+        {
+            bool continueTable = !stamp && EndsWithTable(kept) && StartsWithTableRow(addition);
+            sb.Append(nl);
+            if (!continueTable) sb.Append(nl);
+        }
         if (stamp)
             sb.Append("## ").Append(now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture))
               .Append(nl).Append(nl);
         sb.Append(addition.TrimEnd()).Append(nl);
         return sb.ToString();
     }
+
+    /// <summary>
+    /// 正文是否以一张 Markdown 表格收尾：末尾连续一段 <c>|</c> 开头的行至少两行，
+    /// 且这段的第二行是分隔行（<c>| --- | :---: |</c>）。只认行结构，不认表头文案。
+    /// </summary>
+    private static bool EndsWithTable(string text)
+    {
+        string[] lines = text.Replace("\r\n", "\n").Split('\n');
+        int end = lines.Length - 1;
+        while (end >= 0 && lines[end].Trim().Length == 0) end--;
+        int start = end;
+        while (start >= 0 && lines[start].TrimStart().StartsWith('|')) start--;
+        start++;
+        return end - start + 1 >= 2 && IsTableDelimiterRow(lines[start + 1]);
+    }
+
+    /// <summary>表格分隔行：以 <c>|</c> 开头结尾，只由 <c>| - :</c> 与空白组成，且至少有一个 <c>-</c>。</summary>
+    private static bool IsTableDelimiterRow(string line)
+    {
+        line = line.Trim();
+        if (line.Length < 3 || line[0] != '|' || line[^1] != '|' || line.IndexOf('-') < 0) return false;
+        foreach (char c in line)
+            if (c is not ('|' or '-' or ':' or ' ' or '\t')) return false;
+        return true;
+    }
+
+    /// <summary>新内容的第一行有效行是不是表格行（以 <c>|</c> 开头）。</summary>
+    private static bool StartsWithTableRow(string addition) => addition.TrimStart().StartsWith('|');
 
     /// <summary>
     /// 正文里的图片：出现了原路径就原地换成相对链接（保留用户自己写的 alt / 尖括号），

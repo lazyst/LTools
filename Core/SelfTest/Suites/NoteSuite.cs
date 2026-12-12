@@ -32,6 +32,8 @@ internal static class NoteSuite
         cases.Add(new("note", "速记：置顶状态走 ui.json", TopmostPref));
         cases.Add(new("note", "速记：记住上次查看的分类（ui.json）", CategoryPref));
         cases.Add(new("note", "速记：动作单元的列 / 取 / 改 / 删", ListResolveEdit));
+        cases.Add(new("note", "速记：追加到表格末尾不插空行", AppendTableTail));
+        cases.Add(new("note", "速记：按标题「速记」记表格（建 → 追加 → 追加）", AppendRowLog));
     }
 
     private static void SaveAndParse()
@@ -580,6 +582,142 @@ internal static class NoteSuite
             Check.False(Directory.Exists(newDir), "删除连带附件夹");
             Check.True(NoteActions.Resolve("改名后", "", root) == null, "删完按标题找不到");
         });
+    }
+
+    /// <summary>
+    /// 追加到表格末尾：旧正文以表格收尾、新内容又是表格行时不插空行（空行会把表断成两截），
+    /// 表头只有一份、正文其它内容一字不动；普通正文仍按老行为空一行分段。
+    /// </summary>
+    private static void AppendTableTail()
+    {
+        const string prose = "把所选文本按表格记入同一篇速记。\n\n说明：每次运行一行。\n\n";
+        const string header = "| 时间 | 内容 |\n| --- | --- |\n";
+        const string first = prose + header + "| 09:00:00 | 甲 |\n";
+        var now = new DateTime(2026, 12, 13, 9, 1, 0);
+
+        string one = NoteActions.ComposeAppend(first, "| 09:01:00 | 乙 |", false, now);
+        Check.True(one.StartsWith(first.TrimEnd(), StringComparison.Ordinal), "表格追加：旧正文一字不动（仍是前缀）");
+        Check.Contains(one, "| 09:00:00 | 甲 |\n| 09:01:00 | 乙 |\n", "新行紧跟表尾，中间没有空行");
+        Check.False(one.Contains("| 甲 |\n\n", StringComparison.Ordinal), "旧行后面没多出空行");
+        Check.Equal(1, CountOccurrences(one, "| 时间 | 内容 |"), "表头只有一份");
+
+        string two = NoteActions.ComposeAppend(one, "| 09:02:00 | 丙 |", false, now);
+        Check.Contains(two, "| 09:01:00 | 乙 |\n| 09:02:00 | 丙 |\n", "第二次追加仍接在同一张表里");
+        Check.Equal(1, CountOccurrences(two, "| 时间 | 内容 |"), "第二次追加不再补表头");
+
+        // 边界：正文为空 → 不加空行
+        Check.Equal("内容\n", NoteActions.ComposeAppend("", "内容", false, now), "空正文追加：不加空行");
+
+        // 边界：正文末尾有多余空行 → 仍按表格收尾
+        string padded = NoteActions.ComposeAppend(first + "\n\n\n", "| 09:03:00 | 丁 |", false, now);
+        Check.Contains(padded, "| 甲 |\n| 09:03:00 | 丁 |\n", "末尾多余空行不影响表格续行");
+
+        // 边界：正文末尾是分隔行（表头刚写完，还没有数据行）
+        string headOnly = NoteActions.ComposeAppend(prose + header, "| 09:04:00 | 戊 |", false, now);
+        Check.Contains(headOnly, "| --- | --- |\n| 09:04:00 | 戊 |\n", "末尾是分隔行时也接在表里");
+
+        // 边界：只有一行竖线内容（没有分隔行）不算表格 → 照老行为空一行
+        string notTable = NoteActions.ComposeAppend("说明\n| 只是一行 |\n", "| 09:05:00 | 己 |", false, now);
+        Check.Contains(notTable, "| 只是一行 |\n\n| 09:05:00 | 己 |", "没有分隔行的竖线行不按表格续行");
+
+        // 普通正文：仍空一行分段（别把普通追加也改了）
+        Check.Equal("第一段\n\n第二段\n", NoteActions.ComposeAppend("第一段\n", "第二段", false, now),
+            "非表格正文仍空一行分段");
+
+        // 带时间标题时插不进表格：仍空行 + 标题（表格在标题前结束）
+        string stamped = NoteActions.ComposeAppend(first, "| 09:06:00 | 庚 |", true, now);
+        Check.Contains(stamped, "| 甲 |\n\n## 2026-12-13 09:01\n\n| 09:06:00 | 庚 |\n",
+            "带时间标题时不续行");
+    }
+
+    /// <summary>
+    /// 脚本口径：按标题「速记」找目标（同 <c>ltools.noteGet</c>），找不到就建一篇「表头 + 第一行」，
+    /// 找到就只追加数据行。连跑三次后应该只有一张表、一份表头、行与行之间没有空行。
+    /// </summary>
+    private static void AppendRowLog()
+    {
+        WithRepo((repo, root) =>
+        {
+            const string header = "| 时间 | 内容 |\n| --- | --- |\n";
+            string[] rows =
+            {
+                "| 09:00:00 | 甲 |",
+                "| 09:01:00 | 乙 |",
+                "| 09:02:00 | 丙 |",
+            };
+
+            foreach (string row in rows)
+            {
+                // 「按标题找目标」= ltools.noteGet：找不到 found = false（不是错误）
+                NoteEntry? target = NoteActions.Resolve(repo, "速记", "", root);
+                if (target == null)
+                {
+                    NoteActions.Write(new NoteWriteRequest
+                    {
+                        Body = header + row + "\n",
+                        Title = "速记",
+                        Category = NoteRepository.DefaultCategory,
+                        Append = false,
+                        Stamp = false,
+                    }, root);
+                    continue;
+                }
+
+                NoteActions.Write(new NoteWriteRequest
+                {
+                    Body = ScriptAddRow(target.Body, row, header),
+                    Append = true,
+                    Target = target.Path,
+                    Stamp = false,
+                }, root);
+            }
+
+            NoteEntry? entry = NoteActions.Resolve(repo, "速记", "", root)
+                ?? throw new InvalidOperationException("三次运行后按标题找不到「速记」");
+            string text = File.ReadAllText(entry.Path);
+
+            Check.Equal(header + rows[0] + "\n" + rows[1] + "\n" + rows[2] + "\n", text,
+                "三次运行后正文 = 一份表头 + 三行连续的数据行（其它内容一字不差）");
+            Check.Equal(1, CountOccurrences(text, "| 时间 | 内容 |"), "表头只有一份（没有第二次补表头）");
+            Check.False(text.Contains("| 甲 |\n\n", StringComparison.Ordinal), "行与行之间没有空行");
+            Check.Equal(1, repo.CountNotes(NoteRepository.DefaultCategory), "只有一篇「速记」，没有多出文件");
+            Check.Equal("速记", entry.Title, "标题仍是「速记」");
+        });
+    }
+
+    /// <summary>
+    /// 脚本里「追加一行」的正文：正文以表格收尾就只给这一行，否则补一份表头
+    /// （表头补了也不会重复：下一次正文已是表格收尾）。
+    /// </summary>
+    private static string ScriptAddRow(string body, string row, string header)
+        => ScriptEndsWithTable(body) ? row : header + row;
+
+    /// <summary>与脚本里的判定同构：末尾连续一段竖线行至少两行，且第二行是分隔行。</summary>
+    private static bool ScriptEndsWithTable(string text)
+    {
+        string[] lines = text.Replace("\r\n", "\n").Split('\n');
+        int end = lines.Length - 1;
+        while (end >= 0 && lines[end].Trim().Length == 0) end--;
+        int start = end;
+        while (start >= 0 && lines[start].TrimStart().StartsWith('|')) start--;
+        start++;
+        return end - start + 1 >= 2 && ScriptIsDelimiterRow(lines[start + 1]);
+    }
+
+    private static bool ScriptIsDelimiterRow(string line)
+    {
+        line = line.Trim();
+        if (line.Length < 3 || line[0] != '|' || line[^1] != '|' || line.IndexOf('-') < 0) return false;
+        foreach (char c in line)
+            if (c is not ('|' or '-' or ':' or ' ' or '\t')) return false;
+        return true;
+    }
+
+    private static int CountOccurrences(string text, string part)
+    {
+        int count = 0, at = 0;
+        while ((at = text.IndexOf(part, at, StringComparison.Ordinal)) >= 0) { count++; at += part.Length; }
+        return count;
     }
 
     /// <summary>在临时数据根里跑一段，跑完整个删掉（速记是用户资产，自测不碰真实目录）。</summary>

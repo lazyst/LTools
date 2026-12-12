@@ -42,6 +42,7 @@ internal static class KnowledgeSuite
         cases.Add(new("knowledge", "知识包：卡片覆盖全部已注册单元", CardsCoverAllUnits));
         cases.Add(new("knowledge", "知识包：每张卡片都有 summary 与 pitfalls", CardsHaveSummaryAndPitfalls));
         cases.Add(new("knowledge", "知识包：卡片示例经 ActionValidator", CardExamplesValidate));
+        cases.Add(new("knowledge", "知识包：速记读写写明追加目标", NoteUnitsGuidance));
         cases.Add(new("knowledge", "知识包：别名与知识引用都存在", AliasesAndRefsExist));
         cases.Add(new("knowledge", "知识包：体积预算", SizeBudgets));
         cases.Add(new("knowledge", "知识包：分层文档与精简指针", LayeredDocs));
@@ -166,6 +167,54 @@ internal static class KnowledgeSuite
         }
 
         Check.True(examples >= 20, $"精选示例太少（实际 {examples}，计划 20–30）");
+    }
+
+    /// <summary>
+    /// 速记读写的说明必须点明「不指定就取最近修改的一篇」与「追加用 append + target」，
+    /// 否则 agent 会先读一篇再整篇替换，把内容写进自己没打算改的那篇。
+    /// 措辞落在两个面上：声明（编辑器提示 / 校验消息）与规格卡（units(key) 的摘要 / 坑）。
+    /// </summary>
+    private static void NoteUnitsGuidance()
+    {
+        if (!StepRegistry.Default.TryGet("ltools.noteRead", out IStepUnit read) ||
+            !StepRegistry.Default.TryGet("ltools.noteWrite", out IStepUnit write) ||
+            !StepRegistry.Default.TryGet("ltools.noteReplace", out IStepUnit replace))
+        {
+            Check.True(false, "速记读写的三个单元都应注册");
+            return;
+        }
+
+        Check.Contains(read.Spec.Description, "最近修改", "ltools.noteRead 的说明应写明默认取最近修改的一篇");
+        Check.Contains(read.Spec.Description, "都留空", "ltools.noteRead 的说明应写明分类与关键字都留空");
+        Check.Contains(read.Spec.Inputs.Single(input => input.Key == "category").Description, "都留空",
+            "ltools.noteRead 的分类说明应写明与关键字都留空");
+        Check.Contains(read.Spec.Inputs.Single(input => input.Key == "filter").Description, "都留空",
+            "ltools.noteRead 的关键字说明应写明与分类都留空");
+
+        InputSpec target = write.Spec.Inputs.Single(input => input.Key == "target");
+        Check.Contains(target.Description, "不要读全文", "ltools.noteWrite 的追加目标应写明不要读全文再整篇替换");
+        Check.Contains(target.Description, "路径", "ltools.noteWrite 的追加目标应写明是文件路径");
+        InputSpec mode = write.Spec.Inputs.Single(input => input.Key == "mode");
+        Check.Contains(mode.Labels?["append"] ?? "", "target", "ltools.noteWrite 的 append 选项应写明按 target 选目标");
+
+        Check.Contains(replace.Spec.Description, "append", "ltools.noteReplace 的说明应指向 ltools.noteWrite 的 append");
+
+        var shown = new (string Key, string Phrase)[]
+        {
+            ("ltools.noteRead", "最近修改"),
+            ("ltools.noteWrite", "不要读全文"),
+            ("ltools.noteReplace", "append"),
+        };
+        foreach ((string key, string phrase) in shown)
+        {
+            Dictionary<string, object?> payload = KnowledgePack.CompactCard(
+                StepRegistry.Default.Units.Single(unit => unit.Spec.Key == key).Spec);
+            payload["ok"] = true;
+            string card = AiToolHandlers.RenderReceipt(payload);
+            Check.Contains(card, phrase, $"单元卡「{key}」应写明「{phrase}」");
+            Check.True(card.Length <= 1300, $"单元卡「{key}」超过 1,300 字符（{card.Length}）");
+            Check.Note($"速记卡 {key} {card.Length}/1300");
+        }
     }
 
     /// <summary>别名必须指向存在的单元；同一别名不能指两个单元。</summary>
@@ -1042,7 +1091,7 @@ internal static class KnowledgeSuite
         }
     }
 
-    /// <summary>脚本里 lt.Actions.RunStep("字面量")：未知键 error；flow./sub./script. 或带 body 的键 warning。</summary>
+    /// <summary>脚本里 lt.Actions.RunStep("字面量")：未知键 / 控制流 / 子动作 / 脚本单元 error；带 body 的键 warning。</summary>
     private static void CheckRunUnitLiteral()
     {
         string root = Path.Combine(Path.GetTempPath(), "ltools-rununit-" + Guid.NewGuid().ToString("N")[..8]);
@@ -1074,8 +1123,9 @@ internal static class KnowledgeSuite
             Dictionary<string, object?> warn = AiToolHandlers.StagingCheck(meta.Id);
             var warnIssues = ((List<object?>)warn["issues"]!).OfType<Dictionary<string, object?>>();
             Check.True(warnIssues.Any(row => (string?)row["key"] == "runUnit" &&
-                                             string.Equals((string?)row["severity"], "warning", StringComparison.OrdinalIgnoreCase)),
-                "lt.Actions.RunStep(\"flow.set\") 应静态报 warning");
+                                             string.Equals((string?)row["severity"], "error", StringComparison.OrdinalIgnoreCase)),
+                "lt.Actions.RunStep(\"flow.set\") 应静态报 error");
+            Check.False((bool)warn["ok"]!, "控制流 RunUnit 应让 check.ok=false");
         }
         finally
         {

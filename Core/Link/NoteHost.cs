@@ -35,6 +35,7 @@ internal static class NoteHost
         {
             VarValue result = NoteActions.Write(req);
             AppLog.Info("Note", $"替主程序写入速记：{result.File}");
+            NotifyNoteWindow(result.File);
             return LinkMessage.Response(request,
                 new NoteWriteReply(true, result.Title, result.Time, result.File, null));
         }
@@ -106,6 +107,7 @@ internal static class NoteHost
                 ? null
                 : NoteActions.Resolve(result.File)?.Category;
             AppLog.Info("Note", $"速记 {op}：{result.File}");
+            NotifyNoteWindow(result.File);
             return LinkMessage.Response(request, new NoteEditReply(
                 true, null, result.Title, result.File, category, result.Time, op == "delete"));
         }
@@ -116,5 +118,19 @@ internal static class NoteHost
                 new NoteEditReply(false, ex.Message, null, null, null, null, false,
                     ActionErrors.KindOf(ex) == ActionErrorKind.notFound));
         }
+    }
+
+    /// <summary>
+    /// 落盘之后通知已打开的速记窗口（走 <see cref="QuickNote.NotesChanged"/>）：投到 UI 线程，不等。
+    /// 窗口没开、界面线程还没准备好时什么也不做——下次打开自然读到磁盘上的版本。
+    /// </summary>
+    private static void NotifyNoteWindow(string? path)
+    {
+        if (!Ui.Available) return;
+        Ui.Post(() =>
+        {
+            try { QuickNote.NotesChanged(path); }
+            catch (Exception ex) { CrashLog.Write("速记窗口通知失败", ex); }
+        });
     }
 }

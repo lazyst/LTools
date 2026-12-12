@@ -448,6 +448,9 @@ internal static class Program
         // 书写辅助（P3）：续列表 / 缩进 / 包裹 / 行首记号 / 链接 / 表格
         Editing(win, body);
 
+        // 外部写入（脚本 / ltools.noteWrite）：窗口要跟上，不能等切分类。
+        ExternalWriteSection(lt, win, body, title, status, root);
+
         // 空态：新建后占位文字回来，截图留着人眼看一眼位置对不对。
         Invoke(win, "NewNote");
         Flush(win);
@@ -477,6 +480,132 @@ internal static class Program
             $"占位文字与正文起点对齐（占位 {placeholderOrigin.X:0.#} / 正文 {textOrigin.X:0.#}）");
         Check(placeholderOrigin.Y >= textOrigin.Y - 4 && placeholderOrigin.Y <= textOrigin.Y + 8,
             $"占位文字在第一行的高度上（占位 {placeholderOrigin.Y:0.#} / 正文 {textOrigin.Y:0.#}）");
+    }
+
+    /// <summary>
+    /// 宿主的速记窗口：脚本（<c>ltools.noteWrite</c> / <c>noteReplace</c> / <c>noteDelete</c>）写完速记后要跟上。
+    /// </summary>
+    /// <remarks>
+    /// 冒烟直接 new 的窗口没经过 <c>QuickNote.TryOpen</c>，所以把协调器的 <c>_form</c> 指过去：
+    /// 之后调的就是宿主 <c>NoteHost</c> 落盘后用的那条通知链（<c>QuickNote.NotesChanged</c>）。
+    /// 没有未保存改动 → 直接载入磁盘版本；有未保存改动 → 不覆盖编辑器，保存前确认一次。
+    /// </remarks>
+    private static void ExternalWriteSection(Assembly lt, Window win, object body, object title,
+                                             object status, string root)
+    {
+        Type actionsType = lt.GetType("LTools.Features.NoteActions", true)!;
+        Type requestType = lt.GetType("LTools.Features.NoteWriteRequest", true)!;
+        Type quickNoteType = lt.GetType("LTools.Features.QuickNote", true)!;
+        object badge = Field(win, "SaveBadge");
+
+        quickNoteType.GetField("_form", Any)!.SetValue(null, win);
+
+        object Request(params (string Name, object? Value)[] properties)
+        {
+            object request = Activator.CreateInstance(requestType)!;
+            foreach ((string name, object? value) in properties)
+                requestType.GetProperty(name, Any)!.SetValue(request, value);
+            return request;
+        }
+
+        // 1) 窗口自己存一篇，正文末尾是一张表格
+        Invoke(win, "NewNote");
+        Flush(win);
+        PropSet(title, "Text", "速记");
+        PropSet(body, "Text", "把所选文本按表格记入同一篇速记。\n\n| 时间 | 内容 |\n| --- | --- |\n| 09:00 | 甲 |\n");
+        Flush(win);
+        Invoke(win, "SaveCurrent");
+        Flush(win);
+
+        string path = (string)Prop(Field(win, "_current"), "Path")!;
+        Check(File.Exists(path), "窗口自己存出了这篇速记（" + Path.GetFileName(path) + "）");
+
+        void AppendRow(string row)
+        {
+            // 与 note 单元同一个写实现：append + target，正文仍按「表格续行」拼
+            InvokeStatic(actionsType, "Write",
+                Request(("Body", row), ("Append", true), ("Target", path), ("Stamp", false)), root);
+            InvokeStatic(quickNoteType, "NotesChanged", path);   // = NoteHost 落盘后的通知
+            Flush(win);
+        }
+
+        // 2) 没有未保存改动：外部追加的行立刻出现在编辑器里
+        AppendRow("| 09:10 | 乙 |");
+        string shown = Normalize((string)Prop(body, "Text")!);
+        Check(shown.Contains("| 09:00 | 甲 |\n| 09:10 | 乙 |"),
+            "没有未保存改动：外部追加的行直接出现在编辑器里");
+        Check(Prop(badge, "Text") as string == "已保存", "重载后角标仍是「已保存」（没有标脏）");
+        Check((string?)Prop(status, "Text") == "磁盘已更新 · 已载入最新版本", "状态栏说明已载入磁盘版本");
+
+        // 3) 有未保存改动：不覆盖编辑器，只标「磁盘已更新」
+        PropSet(body, "Text", shown + "\n本地草稿一行\n");
+        Flush(win);
+        AppendRow("| 09:20 | 丙 |");
+        string edited = Normalize((string)Prop(body, "Text")!);
+        Check(edited.Contains("本地草稿一行"), "有未保存改动：编辑器内容原样保留");
+        Check(!edited.Contains("| 09:20 | 丙 |"), "外部追加的行没有盖进编辑器");
+        Check(File.ReadAllText(path).Contains("| 09:20 | 丙 |", StringComparison.Ordinal),
+            "外部追加的行确实还在磁盘上");
+        Check(Prop(badge, "Text") as string == "磁盘已更新", "角标标出「磁盘已更新」");
+
+        // 保存前确认：取消 = 两边都不动；覆盖 = 编辑器正文写进磁盘
+        ClickConfirmSoon("CancelBtn");
+        Invoke(win, "SaveCurrent");
+        Flush(win);
+        Check(_confirmClicked, "磁盘已更新 + 有未保存改动：Ctrl+S 前弹出确认框");
+        string afterCancel = File.ReadAllText(path);
+        Check(afterCancel.Contains("| 09:20 | 丙 |", StringComparison.Ordinal)
+              && !afterCancel.Contains("本地草稿一行", StringComparison.Ordinal),
+            "取消保存：磁盘版本原样留着（外部追加的行没丢）");
+        Check(Normalize((string)Prop(body, "Text")!).Contains("本地草稿一行"), "取消保存：编辑器里的草稿也还在");
+
+        ClickConfirmSoon("OkBtn");
+        Invoke(win, "SaveCurrent");
+        Flush(win);
+        Check(_confirmClicked, "「覆盖保存」同样先确认");
+        Check(File.ReadAllText(path).Contains("本地草稿一行", StringComparison.Ordinal),
+            "覆盖保存：编辑器正文写回磁盘");
+        Check(Prop(badge, "Text") as string == "已保存", "保存后角标回到「已保存」");
+
+        // 4) 外部删除：编辑区跟着清空，不留指向已删文件的「正在编辑」
+        InvokeStatic(actionsType, "Delete", path, root);
+        InvokeStatic(quickNoteType, "NotesChanged", path);
+        Flush(win);
+        Check(((string)Prop(body, "Text")!).Length == 0, "外部删除后编辑区清空",
+            "文件还在 " + File.Exists(path) + " · 正文 = " + Normalize((string)Prop(body, "Text")!));
+        Check((string?)Prop(status, "Text") == "这条速记已在外部删除", "状态栏说明已在外部删除",
+            "状态栏 = " + Prop(status, "Text"));
+
+        quickNoteType.GetField("_form", Any)!.SetValue(null, null);
+    }
+
+    private static bool _confirmClicked;
+    private static DispatcherTimer? _confirmTimer;
+
+    /// <summary>
+    /// 排一个定时器：确认框一出现就点指定按钮（无人值守时模态框不能留在屏幕上）。
+    /// 模态框有自己的消息循环，定时器照常跑。
+    /// </summary>
+    private static void ClickConfirmSoon(string button)
+    {
+        _confirmClicked = false;
+        _confirmTimer?.Stop();
+
+        DispatcherTimer? timer = null;
+        timer = new DispatcherTimer(TimeSpan.FromMilliseconds(200), DispatcherPriority.Send, (_, _) =>
+        {
+            var dialog = Application.Current.Windows.OfType<Window>()
+                .FirstOrDefault(w => w.GetType().Name == "ConfirmDialog");
+            if (dialog == null) return;
+
+            _confirmClicked = true;
+            timer!.Stop();
+            var target = (System.Windows.Controls.Button)dialog.FindName(button);
+            try { target.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); }
+            catch { dialog.Close(); }
+        }, Dispatcher.CurrentDispatcher);
+        timer.Start();
+        _confirmTimer = timer;
     }
 
     /// <summary>书写辅助（P3）：直接调那些私有方法，断言文档真的变成了期望的 Markdown 文本。</summary>

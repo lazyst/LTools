@@ -21,6 +21,12 @@ public partial class QuickNoteWindow : Window
     private bool _dirty;
     private string _filter = "";
 
+    /// <summary>
+    /// 编辑器里攒着未保存改动、磁盘上这篇又被外部写过：保存前要确认一次（见 <see cref="SaveCurrent"/>）。
+    /// 值是那篇速记的路径；载入 / 新建 / 保存成功后清空。
+    /// </summary>
+    private string? _externalPath;
+
     /// <summary>打开窗口时仍有几条旧 <c>.txt</c> 没能改名成 <c>.md</c>（被占用），状态栏提示一次。</summary>
     private readonly int _pendingMigration;
 
@@ -56,12 +62,74 @@ public partial class QuickNoteWindow : Window
             StatusBar.Text = "有 " + _pendingMigration + " 条旧速记被占用，未能改名成 .md（关掉占用它的程序后重开速记）";
     }
 
-    /// <summary>外部（QuickNote.Refresh）通知仓库可能变化，重刷分类+列表。</summary>
+    /// <summary>外部（QuickNote.Refresh：设置里改过分类等）通知仓库可能变化，重刷分类+列表。</summary>
     public void ReloadFromRepository()
     {
         string? sel = CategoryBox.SelectedItem as string;
         PopulateCategoryBox(sel ?? NoteRepository.AllCategories);
         ReloadList();
+    }
+
+    /// <summary>
+    /// 宿主刚在磁盘上写过一篇速记（<c>ltools.noteWrite</c> / <c>noteReplace</c> / <c>noteMove</c> /
+    /// <c>noteDelete</c>）：刷新列表；正在编辑的那篇没有未保存改动就同步磁盘版本。
+    /// </summary>
+    /// <remarks>
+    /// 只在宿主自己写完时由 <c>QuickNote.NotesChanged</c> 调进来，不监视文件（别人在资源管理器里改文件不通知）。
+    /// 有未保存改动时**绝不覆盖编辑器**：正文是用户的，脚本追加的行也还在磁盘上；
+    /// 只标出「磁盘已更新」，等保存时再确认一次（见 <see cref="ConfirmExternalOverwrite"/>）。
+    /// </remarks>
+    public void ApplyExternalChange(string? path)
+    {
+        bool onCurrent = _current != null && SamePath(path, _current.Path);
+
+        string? category = CategoryBox.SelectedItem as string;
+        PopulateCategoryBox(category ?? NoteRepository.AllCategories);
+        ReloadList();
+
+        if (!onCurrent) return;
+        if (!_dirty)
+        {
+            SyncCurrentFromDisk();
+            return;
+        }
+
+        _externalPath = _current!.Path;
+        StatusBar.Text = File.Exists(_current.Path)
+            ? "磁盘已更新（外部写入）· 保存前会确认"
+            : "这条速记已在外部删除 · 保存会重新建一份";
+        UpdateSaveBadge();
+    }
+
+    /// <summary>两个速记路径是不是同一个文件（大小写不敏感；空路径 = 还没落盘的新笔记，永不相等）。</summary>
+    private static bool SamePath(string? a, string? b)
+        => !string.IsNullOrEmpty(a) && !string.IsNullOrEmpty(b)
+           && string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>把当前笔记换成磁盘上的版本（只在编辑器没有未保存改动时走）：光标位置尽量保住。</summary>
+    private void SyncCurrentFromDisk()
+    {
+        NoteEntry? fresh = _repo.Load(_current!.Path);
+        if (fresh == null)
+        {
+            // 外部删掉了这篇：编辑区清空，别留一份指向已删文件的「正在编辑」
+            NewNote();
+            StatusBar.Text = "这条速记已在外部删除";
+            return;
+        }
+
+        int caret = Math.Min(BodyBox.CaretOffset, fresh.Body.Length);
+        _loading = true;
+        _current = fresh;
+        _externalPath = null;
+        TitleBox.Text = fresh.Title;
+        BodyBox.Text = fresh.Body;
+        _loading = false;
+        UpdateBodyPlaceholder();
+        BodyBox.CaretOffset = Math.Max(0, caret);
+        if (_previewMode) EnterPreview();   // 预览里也换成磁盘版本（沿用预览自己的滚动位置）
+        StatusBar.Text = "磁盘已更新 · 已载入最新版本";
+        UpdateSaveBadge();
     }
 
     // —— 顶栏：分类 ——
@@ -262,6 +330,7 @@ public partial class QuickNoteWindow : Window
         _current = entry;
         _attachmentDir = AttachmentFolderOf(entry.Path);
         _dirty = false;
+        _externalPath = null;
         TitleBox.Text = entry.Title;
         BodyBox.Text = entry.Body;
         _loading = false;
@@ -354,6 +423,7 @@ public partial class QuickNoteWindow : Window
         _current = null;
         _attachmentDir = null;
         _dirty = false;
+        _externalPath = null;
         TitleBox.Text = "";
         BodyBox.Text = "";
         _loading = false;
@@ -432,7 +502,12 @@ public partial class QuickNoteWindow : Window
 
     private void UpdateSaveBadge()
     {
-        if (_dirty)
+        if (_externalPath != null)
+        {
+            SaveBadge.Text = "磁盘已更新";
+            SaveBadge.Foreground = (Brush)FindResource("WarningBrush");
+        }
+        else if (_dirty)
         {
             SaveBadge.Text = "未保存";
             SaveBadge.Foreground = (Brush)FindResource("HintTextBrush");
@@ -457,6 +532,7 @@ public partial class QuickNoteWindow : Window
             ConfirmDialog.Info(this, "速记", "标题和正文都为空，未保存");
             return;
         }
+        if (!ConfirmExternalOverwrite()) return;
 
         string category = ResolveSaveCategory();
         string? oldPath = _current?.Path;
@@ -496,6 +572,7 @@ public partial class QuickNoteWindow : Window
         TrayService.Notify("已保存「" + (string.IsNullOrEmpty(title) ? Path.GetFileNameWithoutExtension(savedPath) : title) + "」");
         _current = _repo.Load(savedPath);
         _dirty = false;
+        _externalPath = null;
         // 在「全部」视图里保存就留在「全部」；在具体分类里保存当然还留在那个分类。
         PopulateCategoryBox(CategoryBox.SelectedItem as string ?? category);
         ReloadList();
@@ -509,6 +586,18 @@ public partial class QuickNoteWindow : Window
         if (CategoryBox.SelectedItem is string s && !string.IsNullOrEmpty(s) && s != NoteRepository.AllCategories)
             return s;
         return _current?.Category ?? NoteRepository.DefaultCategory;
+    }
+
+    /// <summary>
+    /// 磁盘上这篇被外部写过、编辑器里又攒着改动：保存前确认一次，讲清「继续保存会覆盖磁盘版本」。
+    /// 返回 false = 这次不保存（盘上内容原样留着，用户可以先把编辑器里的正文另存）。
+    /// </summary>
+    private bool ConfirmExternalOverwrite()
+    {
+        if (_externalPath == null) return true;
+        return ConfirmDialog.Confirm(this, "速记",
+            "这条速记在磁盘上的内容已被外部写入改动（或整篇删除）。继续保存会用编辑器里的正文写回磁盘，外部写入的内容将丢失。",
+            okText: "覆盖保存");
     }
 
     // —— 未保存保护 ——
