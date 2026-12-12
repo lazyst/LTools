@@ -91,9 +91,15 @@ C# 脚本有三个动作单元：`script.csharp`（脚本层，默认在 LTools 
 | `lt.Stop.Token` / `lt.Stop.Check()` | 停止令牌 / 协作式停止点 |
 | `lt.Cache` | 本次运行的键值缓存（不落盘，运行结束清空）：`Set` / `Get` / `Remove` / `Clear` |
 | `lt.State.Get / Set / Remove` | `state/values.json` 的跨动作状态；键名全局共享 |
+| `lt.Data.Calc(operation, a, b?, digits?)` | 按运算算一个数，返回结果文本；`operation` 与 `digits` 交给单元（`digits` 只对 `round` 生效） |
+| `lt.Data.Json(text, path?)` | 解析 JSON 并按 `a.b[0]` 取值，返回保类型的值；取不到为空值 |
+| `lt.Data.JsonEncode(value, indented?)` | 值 → JSON 文本（列表 / 对象保留结构） |
+| `lt.Data.Time(format?)` | 当前时间文本；`format` 留空为 `yyyy-MM-dd HH:mm:ss` |
+| `lt.Text.Encode(operation, text?, file?, charset?)` | Base64 / URL / HTML 编解码；解码写入 `file` 时返回空串 |
 | `lt.Files.ActionDir` | 当前作用域的资源根：动作 / 草稿的 `files/`，公共子动作是自己的 `files/`；没有资源根时为空串 |
 | `lt.Files.ActionDataDir(name?)` | 动作自己的数据目录 `files/data`（缺失即建）；动作还没有 `files/` 时按需建出，跟着导出 / 备份 / 复制走 |
 | `lt.Files.DataRoot` / `lt.Files.TempDir` | 数据根 / 本次运行临时目录（结束清理） |
+| `lt.Files.Hash(path, algorithm?, workdir?)` | 文件哈希（md5 / sha1 / sha256 / crc32），返回小写十六进制；读不到为空串 |
 | `lt.Actions.CallSub(name, new { ... })` | 按 Id / 唯一标题调子动作：动作内优先，公共库兜底；同名多个直接报错 |
 | `lt.Actions.RunStep(key, new { ... })` | 调一个单步动作单元，返回输出字典；走与编辑器步骤相同的参数 / 输出 / 追踪 / 预算管线。禁止 `flow.*` / `sub.run` / `script.*` 与带 body 的单元，只能在脚本主线程、只在 `inherit` 模式用 |
 | `lt.Actions.Call(action, args?, timeoutMs)` | 启动并等待另一个动作（标题或 Id），返回 `LtRunResult`（`Done` / `State` / `Error` / `Outputs`） |
@@ -114,11 +120,12 @@ C# 脚本有三个动作单元：`script.csharp`（脚本层，默认在 LTools 
 ### 2.1 `lt` 的域
 
 `lt.<域>.<成员>(...)` 是动作单元的按域门面：每个成员落到一个已注册单元键，走动作步骤的同一条管线
-（参数解析 / 输出 / 轨迹 / 预算），不新增执行路径，也不改动作格式。十四个域：Vars / Log / Stop / Cache /
-Selection / Clipboard / Files / Ui / Window / Apps / Screen / Text / State / Actions，外加根方法 `lt.Fail`。
+（参数解析 / 输出 / 轨迹 / 预算），不新增执行路径，也不改动作格式。十五个域：Vars / Log / Stop / Cache /
+Selection / Clipboard / Files / Ui / Window / Apps / Screen / Text / State / Data / Actions，外加根方法 `lt.Fail`。
 知识包 `knowledge(name="api")` 是索引，`knowledge(name="api/<域>")` 回小节清单，`knowledge(name="api/<域>", section="<成员>")` 回参数、返回与示例；写错域 / 成员 / 参数在检查阶段就带行列报 error。
 普通权限模式下只有纯函数成员（`lt.Text.MarkdownCell` / `lt.Files.ActionDir` / `lt.Files.ActionDataDir` /
-`lt.Vars.*` / `lt.State.*`）可用，单元成员与 `lt.Actions.RunStep` 一样报前置条件错误。
+`lt.Vars.*` / `lt.State.*`）可用，单元成员与 `lt.Actions.RunStep` 一样报前置条件错误；`lt.Data.*` /
+`lt.Text.Encode` / `lt.Files.Hash` 都是单元成员，不是普通权限下的额外能力。
 
 ## 3.1 常驻脚本
 

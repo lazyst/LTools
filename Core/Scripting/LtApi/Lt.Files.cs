@@ -65,6 +65,15 @@ public sealed class LtFiles
         _lt.Text(_lt.Run("file.tempPath", ("ext", ext)), "path");
 
     /// <summary>
+    /// 算文件的哈希（md5 / sha1 / sha256 / crc32），返回小写十六进制；文件不存在或读不到时为空串。
+    /// </summary>
+    /// <remarks>流式读取，大文件也能算；<paramref name="workdir"/> 只用于解析相对路径。</remarks>
+    [LtUnit("file.hash", Summary = "算文件的 md5 / sha1 / sha256 / crc32，返回小写十六进制；读不到时为空串", Returns = "string")]
+    public string Hash(string path, string? algorithm = null, string? workdir = null) =>
+        _lt.Text(_lt.Run("file.hash",
+            ("path", path), ("algorithm", algorithm), ("workdir", workdir)), "hash");
+
+    /// <summary>
     /// 动作自己的数据目录（<c>files/data</c>），缺失即建；可选子目录名。
     /// 跟着动作一起导出 / 备份 / 复制，不用用户手拼路径。
     /// </summary>

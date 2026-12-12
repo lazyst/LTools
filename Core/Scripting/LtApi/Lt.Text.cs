@@ -56,4 +56,16 @@ public sealed class LtText
     [LtUnit("text.hash", Summary = "算文本摘要（md5 / sha1 / sha256 / sha512）", Returns = "string")]
     public string Hash(string text, string algorithm = "sha256") =>
         _lt.Text(_lt.Run("text.hash", ("text", text), ("algorithm", algorithm)), "hash");
+
+    /// <summary>
+    /// 编解码：<c>base64 / unbase64 / url / unurl / html / unhtml</c>；返回结果文本。
+    /// </summary>
+    /// <remarks>
+    /// 填 <paramref name="file"/> 时 Base64 读整个文件编码，解码则把字节写进这个文件并返回空串；
+    /// 不需要落盘时留空，只处理 <paramref name="text"/>。
+    /// </remarks>
+    [LtUnit("text.encode", Summary = "按 operation 做 Base64 / URL / HTML 编解码，返回结果文本；解码写入 file 时为空串", Returns = "string")]
+    public string Encode(string operation, string? text = null, string? file = null, string? charset = null) =>
+        _lt.Text(_lt.Run("text.encode",
+            ("operation", operation), ("text", text), ("file", file), ("charset", charset)), "text");
 }

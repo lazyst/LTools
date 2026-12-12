@@ -293,7 +293,7 @@ internal static class Program
             ("permission", "inherit"),
             ("timeoutMs", "30000"),
             ("code",
-                "var r = lt.Actions.RunStep(\"data.calc\", new { operation = \"add\", a = 2, b = 3 });"
+                "var r = lt.Actions.RunStep(\"data.number\", new { operation = \"ceil\", value = \"4.2\" });"
                 + " lt.Vars.SetNumber(\"value\", r[\"number\"].AsNumber());"
                 + " return r[\"text\"].AsText();")));
 
@@ -848,8 +848,8 @@ internal static class Program
             editor.Text = """
                 string Main()
                 {
-                    var r = lt.Actions.RunStep("data.calc", new { operation = "add", a = 2, b = 3 });
-                    return r["text"].AsText();
+                    var r = lt.Data.Calc("add", 2, 3);
+                    return r;
                 }
                 """;
 

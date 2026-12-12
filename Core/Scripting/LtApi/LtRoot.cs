@@ -33,6 +33,7 @@ public sealed class LtRoot
         Screen = new LtScreen(Invoke);
         Text = new LtText(Invoke);
         State = new LtState(Invoke);
+        Data = new LtData(Invoke);
         Actions = new LtActions(Invoke);
     }
 
@@ -66,6 +67,8 @@ public sealed class LtRoot
     public LtText Text { get; }
 
     public LtState State { get; }
+
+    public LtData Data { get; }
 
     public LtActions Actions { get; }
 

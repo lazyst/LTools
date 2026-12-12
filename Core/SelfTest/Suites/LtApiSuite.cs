@@ -25,6 +25,7 @@ internal static class LtApiSuite
         cases.Add(new("lt", "未知成员 / 参数在编译前报 error", UsageErrors));
         cases.Add(new("lt", "lt.Actions.RunStep 键与参数名在 check 期校验", RunStepCheckPhase));
         cases.Add(new("lt", "纯函数与单元调用走同一条管线", Runtime));
+        cases.Add(new("lt", "数据 / 编码 / 哈希成员：映射与真实调用", DataAndFileUnits));
         cases.Add(new("lt", "动作数据目录：没有 files/ 时按需建出", ActionDataDirCreatesActionFiles));
         cases.Add(new("lt", "MCP：脚本形态 create / write / check", StagingScriptShape));
         cases.Add(new("lt", "MCP：常驻工具面 10 个", ToolSurface));
@@ -426,17 +427,104 @@ internal static class LtApiSuite
         step.In["source"] = StepArg.FromText("""
             string Main()
             {
-                var calc = lt.Actions.RunStep("data.calc", new { operation = "add", a = 2, b = 3 });
-                return calc["text"].AsText();
+                return lt.Data.Calc("add", 2, 3);
             }
             """);
         step.Out["value"] = "result";
         program.Steps.Add(step);
 
         ActionRunResult result = new ActionEngine().Run(program, new ActionRunOptions());
-        Check.True(result.Ok, "lt.Actions.RunStep 应成功：" + result.Error);
+        Check.True(result.Ok, "lt.Data.Calc 应成功：" + result.Error);
         Check.Equal("5", result.Variables.TryGetValue("result", out Value? value) ? value?.AsText() : "",
-            "lt.Actions.RunStep 输出回写");
+            "lt.Data.Calc 输出回写");
+    }
+
+    /// <summary>
+    /// 数据 / 编码 / 哈希这批类型化成员：映射必须指向已注册单元（参数名等于输入键由 <see cref="SignatureDrift"/> 守），
+    /// 再真跑一次，确认它们走的是单元的同一条管线。
+    /// </summary>
+    private static void DataAndFileUnits()
+    {
+        (string Domain, string Member, string Unit)[] expected =
+        {
+            ("Data", "Calc", "data.calc"),
+            ("Data", "Json", "data.json"),
+            ("Data", "JsonEncode", "data.jsonEncode"),
+            ("Data", "Time", "data.time"),
+            ("Text", "Encode", "text.encode"),
+            ("Files", "Hash", "file.hash"),
+        };
+
+        foreach ((string domain, string member, string unit) in expected)
+        {
+            LtMemberSpec? spec = LtApiSurface.Find(domain, member);
+            Check.True(spec != null, $"成员表缺少 {domain}.{member}");
+            Check.Equal(unit, spec?.Unit ?? "", $"{domain}.{member} 应映射 {unit}");
+        }
+
+        var program = new ActionProgram { Id = "lt-suite-data" };
+        var step = new Step { Unit = "script.action" };
+        step.In["source"] = StepArg.FromText("""
+            string Main()
+            {
+                string file = System.IO.Path.Combine(lt.Files.TempDir, "hash.txt");
+                System.IO.File.WriteAllText(file, "abc", new System.Text.UTF8Encoding(false));
+                return string.Join("\n",
+                    lt.Data.Calc("add", 2, 3),
+                    lt.Data.Calc("round", 2.567, digits: 2),
+                    lt.Data.Json("{\"a\":[{\"b\":7}]}", "a[0].b").AsText(),
+                    lt.Data.Json("{\"a\":1}", "nope").AsText(),
+                    lt.Data.JsonEncode(new { name = "表", n = 1 }),
+                    lt.Data.Time("yyyy"),
+                    lt.Text.Encode("base64", "abc"),
+                    lt.Text.Encode("url", "a b"),
+                    lt.Text.Encode("html", "<b>"),
+                    lt.Files.Hash(file, "md5"),
+                    lt.Files.Hash(file, "sha256"));
+            }
+            """);
+        step.Out["value"] = "result";
+        program.Steps.Add(step);
+
+        ActionRunResult result = new ActionEngine().Run(program, new ActionRunOptions());
+        Check.True(result.Ok, "类型化数据成员应跑通：" + result.Error);
+
+        string text = result.Variables.TryGetValue("result", out Value? value) ? value?.AsText() ?? "" : "";
+        string[] parts = text.Split('\n');
+        Check.Equal(11, parts.Length, "应拿到 11 段结果：" + string.Join(" | ", parts));
+        if (parts.Length != 11) return;
+
+        Check.Equal("5", parts[0], "Calc(operation = add)");
+        Check.Equal("2.57", parts[1], "Calc(operation = round, digits = 2)");
+        Check.Equal("7", parts[2], "Json 按 a[0].b 取值");
+        Check.Equal("", parts[3], "Json 路径不存在给空值");
+        Check.Equal("{\"name\":\"表\",\"n\":1}", parts[4], "JsonEncode 紧凑一行");
+        Check.True(int.TryParse(parts[5], out int year) && Math.Abs(year - DateTime.Now.Year) <= 1,
+            "Time(format) 给年份：" + parts[5]);
+        Check.Equal("YWJj", parts[6], "Encode(operation = base64)");
+        Check.Equal("a%20b", parts[7], "Encode(operation = url)");
+        Check.Equal("&lt;b&gt;", parts[8], "Encode(operation = html)");
+        Check.Equal("900150983cd24fb0d6963f7d28e17f72", parts[9], "Hash(algorithm = md5)");
+        Check.Equal("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", parts[10],
+            "Hash(algorithm = sha256)");
+
+        // 没有动作引擎时（普通权限宿主同一条返回）：类型化方法仍落到 RunUnit，报 precondition，
+        // 不是给低权限脚本开的新能力。
+        var services = new MemoryScriptServices(CSharpRunner.CreateTempDirectory());
+        try
+        {
+            var host = new CSharpHost(new ScopeVariableStore(new VariableScope()), default);
+            var context = new CSharpContext(host, services, default);
+            var lt = new LtRoot(context);
+            bool precondition = false;
+            try { lt.Data.Calc("add", 1, 2); }
+            catch (ActionException ex) { precondition = ex.Kind == ActionErrorKind.precondition; }
+            Check.True(precondition, "没有动作引擎时 lt.Data.Calc 应按 precondition 失败");
+        }
+        finally
+        {
+            CSharpRunner.TryDeleteDirectory(services.TempDir);
+        }
     }
 
     /// <summary>

@@ -246,7 +246,7 @@ internal static class KnowledgeSuite
 
     /// <summary>
     /// 体积预算：rules ≤900、tools ≤700、11 篇技能与 9 篇字段各按单页预算、
-    /// 知识目录 ≤110,000 字符、页数 39；guide 默认 / brief ≤500、命中任务 ≤600。
+    /// 知识目录 ≤110,000 字符、页数 40；guide 默认 / brief ≤500、命中任务 ≤600。
     /// </summary>
     /// <remarks>
     /// 知识文件按「检出的样子」计量：本机工作副本是 LF，CI 检出是 CRLF，同一份文件差一行 1 字节。
@@ -289,8 +289,8 @@ internal static class KnowledgeSuite
             }
 
             Check.True(total <= 110_000, $"知识目录超过 110,000 字符（{total}）");
-            Check.Equal(39, manifest.Files.Count, "知识目录应有 39 个文件（11 技能 + 9 字段 + rules / tools / api / 15 域页 / cards）");
-            Check.Note($"知识目录 {total} 字符 / 110,000；文件 {manifest.Files.Count} / 39");
+            Check.Equal(40, manifest.Files.Count, "知识目录应有 40 个文件（11 技能 + 9 字段 + rules / tools / api / 16 域页 / cards）");
+            Check.Note($"知识目录 {total} 字符 / 110,000；文件 {manifest.Files.Count} / 40");
         }
 
         string guide = AiToolHandlers.Call("ltools_guide", null, () => AiToolHandlers.Guide(null, false));

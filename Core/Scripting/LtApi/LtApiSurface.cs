@@ -37,7 +37,7 @@ public static class LtApiSurface
     public static readonly IReadOnlyList<string> Domains = new[]
     {
         "Vars", "Log", "Stop", "Cache",
-        "Selection", "Clipboard", "Files", "Ui", "Window", "Apps", "Screen", "Text", "State", "Actions",
+        "Selection", "Clipboard", "Files", "Ui", "Window", "Apps", "Screen", "Text", "State", "Data", "Actions",
         RootDomain,
     };
 

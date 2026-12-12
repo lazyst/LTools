@@ -114,16 +114,16 @@ internal static class CSharpSuite
         new CSharpScriptUnit().Execute(ctx, Args(
             ("permission", "inherit"),
             ("code", "lt.Vars.SetNumber(\"n\", 41); lt.Cache.Set(\"a\", 7); " +
-                     "var r = lt.Actions.RunStep(\"data.calc\", new { a = 1, b = 2, operation = \"add\" }); " +
+                     "string sum = lt.Data.Calc(\"add\", 1, 2); " +
                      "lt.Log.Info(\"lt test\"); " +
                      "lt.Vars.SetFlag(\"dir\", System.IO.Directory.Exists(lt.Files.TempDir) " +
                      "  && lt.Files.ActionDir.Length >= 0 && lt.Files.DataRoot.Length > 0); " +
                      "int cached = (int)lt.Cache.Get(\"a\"); " +
                      "lt.Cache.Remove(\"a\"); lt.Cache.Clear(); " +
-                     "return cached + (int)lt.Vars.Number(\"n\") + r[\"number\"].AsNumber();")));
+                     "return cached + (int)lt.Vars.Number(\"n\") + int.Parse(sum);")));
 
         Check.True(BoolOf(scope, "ok"), "扩展 lt 调用应成功");
-        Check.Equal("51", TextOf(scope, "value"), "Cache + Vars.Number + RunStep 组合");
+        Check.Equal("51", TextOf(scope, "value"), "Cache + Vars.Number + lt.Data.Calc 组合");
         Check.True(BoolOf(scope, "dir"), "lt.Files 的临时 / 动作 / 数据目录都能读");
     }
 
@@ -142,6 +142,8 @@ internal static class CSharpSuite
                      "lt.Vars.Get", "lt.Vars.SetText", "lt.Vars.Print", "lt.Vars.CheckStop",
                      "lt.Log.Info", "lt.Fail", "lt.Stop.Token", "lt.Stop.Check",
                      "lt.Cache", "lt.Files.ActionDir", "lt.Files.TempDir", "lt.Files.DataRoot",
+                     "lt.Data.Calc", "lt.Data.Json", "lt.Data.JsonEncode", "lt.Data.Time",
+                     "lt.Text.Encode", "lt.Files.Hash",
                      "lt.Actions.CallSub", "lt.Actions.RunStep",
                  })
             Check.True(docs.Contains(member, StringComparison.Ordinal),
@@ -1126,7 +1128,7 @@ internal static class CSharpSuite
         StepContext ctx = Context(scope);
         new CSharpScriptUnit().Execute(ctx, Args(
             ("permission", "inherit"),
-            ("code", "var r = lt.Actions.RunStep(\"data.calc\", new { a = 2, b = 3, operation = \"multiply\" }); " +
+            ("code", "var r = lt.Actions.RunStep(\"data.number\", new { operation = \"ceil\", value = \"5.2\" }); " +
                      "return r[\"number\"].AsNumber();")));
 
         Check.Equal("6", TextOf(scope, "value"), "lt.Actions.RunStep 返回输出");
