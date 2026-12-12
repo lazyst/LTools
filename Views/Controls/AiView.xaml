@@ -16,6 +16,41 @@
             <Setter Property="Padding" Value="8,1"/>
             <Setter Property="FontSize" Value="12"/>
         </Style>
+        <!-- 接入方式的两格下划线页签：RadioButton 分组（Tab 焦点进选中项，左右方向键在 ModeTabs_PreviewKeyDown 里切）。
+             选中只靠 2px 下划线，没有边框盒子；悬停只加深文字。
+             主题里的 PanelTabItem 是 TabItem 专用（整条 1px 底线 + 悬停灰底块），与这里不一致，故就近定义。 -->
+        <Style x:Key="AiModeTab" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}"/>
+            <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}"/>
+            <Setter Property="Padding" Value="0,0,0,6"/>
+            <Setter Property="Margin" Value="0,0,20,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource SubtleFocusVisual}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Grid Background="Transparent">
+                            <Border x:Name="Underline" Height="2" VerticalAlignment="Bottom"
+                                    Background="Transparent" IsHitTestVisible="False"/>
+                            <ContentPresenter Margin="{TemplateBinding Padding}"
+                                              HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              RecognizesAccessKey="True"
+                                              TextBlock.Foreground="{TemplateBinding Foreground}"
+                                              TextBlock.FontSize="{TemplateBinding FontSize}"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+                                <Setter TargetName="Underline" Property="Background" Value="{StaticResource PrimaryBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </UserControl.Resources>
 
     <!-- 子页同层：由设置左栏「连接」的二级下拉切换（ShowPage） -->
@@ -110,24 +145,19 @@
                 </Border>
 
 
-                <!-- 让 agent 帮你连接：一段提示词，粘过去 agent 就会自己接好 -->
+                <!-- 接入方式：下划线页签（选中只靠 2px 下划线；不再用下拉框） -->
                 <Border Style="{StaticResource AiCard}" Margin="0,0,0,14">
                     <StackPanel>
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}" Text="让 agent 帮你连接"
-                                       VerticalAlignment="Center"/>
-                            <ComboBox Grid.Column="1" x:Name="ModeBox" Width="150" SelectedIndex="0"
-                                      VerticalAlignment="Center" ToolTip="接入方式；两种都能用，HTTP 少一层转发"
-                                      SelectionChanged="PromptMode_Changed">
-                                <ComboBoxItem Content="HTTP（推荐）" Tag="http"/>
-                                <ComboBoxItem Content="stdio（命令行）" Tag="stdio"/>
-                            </ComboBox>
-                        </Grid>
-                        <TextBox x:Name="PromptBox" Margin="0,8,0,0" Height="110" MinHeight="90"
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,12"
+                                    PreviewKeyDown="ModeTabs_PreviewKeyDown">
+                            <RadioButton x:Name="ModeHttpTab" Style="{StaticResource AiModeTab}"
+                                         GroupName="AiPromptMode" Content="HTTP（推荐）" Tag="http"
+                                         IsChecked="True" Checked="ModeTab_Changed"/>
+                            <RadioButton x:Name="ModeStdioTab" Style="{StaticResource AiModeTab}"
+                                         GroupName="AiPromptMode" Content="stdio（命令行）" Tag="stdio"
+                                         Checked="ModeTab_Changed"/>
+                        </StackPanel>
+                        <TextBox x:Name="PromptBox" Height="110" MinHeight="90"
                                  IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
                                  VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"
                                  FontFamily="Consolas" FontSize="{StaticResource FontSizeSecondary}"

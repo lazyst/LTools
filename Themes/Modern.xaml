@@ -1199,18 +1199,23 @@
     <!-- ============================================================
          工具提示
          ============================================================ -->
+    <!-- 白底黑字：深色 / 彩色背景的窗口上也读得清。
+         只有细描边 + 极浅阴影，不要箭头、不要深色底、不要渐变；字号取次要字号（13），别缩到 10。 -->
     <Style TargetType="ToolTip">
-        <Setter Property="Foreground" Value="{StaticResource OnPrimaryTextBrush}"/>
+        <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
         <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
         <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}"/>
+        <Setter Property="HasDropShadow" Value="False"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ToolTip">
-                    <Border Background="{StaticResource TextBrush}" CornerRadius="{StaticResource CornerSm}"
-                            Padding="9,5" Margin="4">
+                    <Border Background="{StaticResource SurfaceBrush}"
+                            BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                            CornerRadius="{StaticResource CornerSm}"
+                            Padding="8,6" Margin="5">
                         <Border.Effect>
-                            <DropShadowEffect BlurRadius="10" ShadowDepth="2" Direction="270"
-                                              Opacity="0.22" Color="#000000"/>
+                            <DropShadowEffect BlurRadius="8" ShadowDepth="1" Direction="270"
+                                              Opacity="0.10" Color="#000000"/>
                         </Border.Effect>
                         <ContentPresenter/>
                     </Border>

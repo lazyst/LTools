@@ -56,8 +56,9 @@
   正文 `#1B1F27`、次要 `#6B7280`、提示 `#9AA3AF`。
 - 主色 `#4D6BFE`（悬停变深 `#3A55E5`、按下 `#2A44CC`），**只做交互主色**：主按钮、当前项、勾选、
   焦点边、链接（`#3A55E5`）、编辑器选区（`#DCE4FE`）。不要拿它铺大面积，也不要当深色墨水。
-- **`PrimaryBrush` 不当深色墨水**：ToolTip 背景用 `TextBrush`；代码高亮的 `Keyword` / `Tag` 也是正文墨色
-  （全蓝会糊成一片）；深色底上的品牌强调用 `AccentOnDarkBrush`（`#7C93FF`）。
+- **`PrimaryBrush` 不当深色墨水**：ToolTip 是白底黑字（`SurfaceBrush` 底 + `TextBrush` 字 + 1px
+  `BorderBrush` 描边、`CornerSm` 圆角，不加箭头 / 深色底 / 渐变，深色窗口上也读得清）；代码高亮的
+  `Keyword` / `Tag` 也是正文墨色（全蓝会糊成一片）；深色底上的品牌强调用 `AccentOnDarkBrush`（`#7C93FF`）。
 - 选中 / 导航统一「浅主色底 + 主色字」：选中底 `#EAEEFE`（`SelectedBg` / `NavSelectedBg` / `PrimarySoft`），
   导航文字用 `PrimaryBrush`。别用灰底黑字，也别把选中铺成实心蓝块。
 - 深色浮层（Toast / 鼠标提示 / 控件拾取 / 屏幕拾取 / 截图覆盖层 / 贴图窗口）保持自己的深色配色，
@@ -81,12 +82,15 @@
   400ms 悬停展开计时器，邻项不会闪一下再收。改菜单后跑 `tests/MenuConeSmoke` 与 `tests/PanelDragSmoke` ⑥⑦。
 - **删除 / 清空 / 移除类按钮一律红色**：`BtnDanger` / `BtnGhostDanger` / `BarBtnDanger`（红字红边），
   图标按钮也是；别用 `BtnGhost` / `MiniBtn`。
-- **页签两套语言，别混**：截图 Pro 的结果窗是胶囊 `CaptureTab`（RadioButton）；脚本动作的测试面板是
+- **页签三套语言，别混**：截图 Pro 的结果窗是胶囊 `CaptureTab`（RadioButton）；脚本动作的测试面板是
   keyed 的 `PanelTabControl` / `PanelTabItem`（下划线：条高 34、选中主色字 + 2px 贴底主色线、
-  悬停浅灰上圆角 4、整条底边 1px）。`PanelTabItem` 用 `MinHeight 34` 撑满整条，指示线在页签
+  悬停浅灰上圆角 4、整条底边 1px）；AI 设置页的接入方式是 `AiView` 里的 keyed `AiModeTab`
+  （RadioButton 分组的下划线页签：只有 2px 下划线，无整条底线、无悬停底色盒子，悬停只加深文字，
+  左右方向键在 `ModeTabs_PreviewKeyDown` 里显式切）。
+  `PanelTabItem` 用 `MinHeight 34` 撑满整条，指示线在页签
   **最底边**（盖住条底那条 1px 分隔线），不是文字下沿；悬停底色也撑满整条（下边直角）。
   条左右内边距统一 8，右侧工具区与页签文字同一条基线（34 高里垂直居中）。
-  两者都是 keyed，**不要**改成隐式 `TabControl` / `TabItem` 样式
+  都是 keyed，**不要**改成隐式 `TabControl` / `TabItem` 样式
   （系统页签在截图快捷键窗还有一处）。`PanelTabControl` 的页签右侧工具区挂在 `Tag` 上
   （模板里的 `ContentPresenter` 绑 `Tag`）；键盘行为保持 TabControl 默认（Tab 进内容、
   方向键 / Ctrl+Tab 切页），别把页签的 `IsTabStop` 关掉，焦点框用 `SubtleFocusVisual`。

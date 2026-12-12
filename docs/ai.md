@@ -343,8 +343,9 @@ files/         图片 / 脚本 / 文本数据 / 生成 DLL（图片 ≤ 16 MB、
   （`mcp.status` / `apply` / `resetToken` / `knowledge`），状态轮询要异步。
 - 知识包卡片显示版本 / 生成时间 / 动作单元 / 技能 / 卡片 / 文件数，并提供「重新生成知识包」与「打开目录」；
   manifest 缺失时提示重新生成。
-- 「让 agent 帮你连接」只给连接方式（HTTP 地址 / 令牌，或 stdio 命令）；客户端 JSON 归「复制配置」。
-  提示词不再重复工具顺序——`ServerInstructions` 与 `ltools_guide` 已经是入口。
+- 接入说明卡片顶部是 HTTP / stdio 两格下划线页签（左对齐，选中只靠 2px 下划线），切换时地址 / 命令、
+  按钮文案与提示语一起换。正文只给连接方式（HTTP 地址 / 令牌，或 stdio 命令），不附工作顺序——
+  `ServerInstructions` 与 `ltools_guide` 已经是入口；客户端 JSON 归「复制配置」。
 - 审计表 `AuditGrid` 5 列（时间 / 工具 / 草稿 / 结果 / 耗时），表格内滚轮转交给页面。
 - 暂存区在面板左栏（见 [panel.md](panel.md) 第 9 节），不在设置里。
 

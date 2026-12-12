@@ -482,7 +482,7 @@ public partial class AiView : UserControl
         }
     }
 
-    // ============ 让 agent 帮你连接（一句提示词，直接粘给客户端） ============
+    // ============ 接入提示词（一段连接说明，直接粘给客户端） ============
 
     private string SelectedClientKind() =>
         (ClientKindBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "opencode";
@@ -500,11 +500,10 @@ public partial class AiView : UserControl
         PromptBox.ScrollToHome();   // 换文案后别停在末尾（只读框看不到滚动条位置）
     }
 
-    /// <summary>提示词当前是不是 stdio 版（下拉「方式」选的）。</summary>
-    private bool PromptIsStdio =>
-        (ModeBox.SelectedItem as ComboBoxItem)?.Tag as string == "stdio";
+    /// <summary>提示词当前是不是 stdio 版（页签「stdio（命令行）」选中时）。</summary>
+    private bool PromptIsStdio => ModeStdioTab.IsChecked == true;
 
-    private void PromptMode_Changed(object sender, SelectionChangedEventArgs e)
+    private void ModeTab_Changed(object sender, RoutedEventArgs e)
     {
         if (_loading || PromptBox == null) return;
 
@@ -518,8 +517,25 @@ public partial class AiView : UserControl
     }
 
     /// <summary>
-    /// 生成「让 agent 帮你连接」的接入提示词：连接方式（地址 / 令牌，或 stdio 命令）+ 一句入口。
-    /// 具体工作指令交给 ServerInstructions 与 ltools_guide，正文里不重复整张工具表（用户要求删掉冗长的工作说明）。
+    /// 左右方向键在两格页签间切换（Tab 焦点进选中项，方向键换选中并把焦点带过去）。
+    /// 在这里显式处理，保证选中态与下划线始终同步。
+    /// </summary>
+    private void ModeTabs_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key is not (Key.Left or Key.Right)) return;
+
+        bool toStdio = e.Key == Key.Right;
+        if (PromptIsStdio == toStdio) return;
+
+        RadioButton target = toStdio ? ModeStdioTab : ModeHttpTab;
+        target.IsChecked = true;
+        target.Focus();
+        e.Handled = true;
+    }
+
+    /// <summary>
+    /// 生成接入提示词：只给连接方式（地址 / 令牌，或 stdio 命令）。
+    /// 具体工作说明交给 ServerInstructions 与 ltools_guide，正文里不重复（用户要求删掉冗长的工作说明）。
     /// </summary>
     /// <param name="hideToken">截图 / 分享时用占位符替换令牌（只影响 HTTP 版）。</param>
     private string BuildPrompt(bool hideToken)
@@ -531,7 +547,6 @@ public partial class AiView : UserControl
 
                 命令："{AiSettings.StdioExePath}" --mcp-stdio
                 （客户端的 command / args 填这个；桥自己读本机令牌，不需要 URL 和 Bearer）
-                接上后先调 ltools_guide(task) 拿路线，再按需读技能 / 单元卡片。
                 """;
         }
 
@@ -543,7 +558,6 @@ public partial class AiView : UserControl
 
             地址：{url}（Streamable HTTP、无状态）
             令牌：Authorization: Bearer {token}（也接受 X-LTools-Token）
-            接上后先调 ltools_guide(task) 拿路线，再按需读技能 / 单元卡片。
             """;
     }
 
