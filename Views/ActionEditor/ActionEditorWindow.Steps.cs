@@ -285,12 +285,15 @@ public partial class ActionEditorWindow
                     ParallelBranch branch = step.Branches[b];
                     string name = (branch.Name ?? "").Trim();
                     string title = name.Length == 0 ? $"分支 {b + 1}（未命名）" : $"分支「{name}」";
-                    if (branch.Out.Count > 0)
-                        title += " · 输出 " + string.Join("、", branch.Out.Values.Where(v => !string.IsNullOrWhiteSpace(v)));
+                    List<string> outputs = branch.Out
+                        .Where(pair => !string.IsNullOrWhiteSpace(pair.Value))
+                        .Select(pair => ParallelBranchOut.Line(pair.Key, pair.Value))
+                        .ToList();
+                    if (outputs.Count > 0) title += " · 输出 " + string.Join("、", outputs);
                     into.Add(MarkerRow(title, depth, branch.Steps, 0,
                         parallel: branch, parallelOwner: step,
                         rails: rails, connected: true, connectorBrush: ownRail,
-                        segments: StepSummary.BranchSegments(name, b + 1, branch.Out.Values)));
+                        segments: StepSummary.BranchSegments(name, b + 1, outputs)));
                     AddBranch(branch.Steps, depth + 1, "这一支为空 · 选中这一行后从左侧添加",
                         numbers, childRails, into);
                 }
@@ -662,10 +665,11 @@ public partial class ActionEditorWindow
         if (attached && !YieldDrawerFor(owner, "改这一支并行")) return false;
 
         var lines = new List<string> { (branch.Name ?? "").Trim() };
-        foreach (var pair in branch.Out) lines.Add($"{pair.Key}={pair.Value}");
+        foreach (var pair in branch.Out) lines.Add(ParallelBranchOut.Line(pair.Key, pair.Value));
 
         var (ok, text) = InputDialog.Show(this, "并行分支",
-            "第一行：分支名（必填，不能和别的分支重名）\n后面每行：分支里的变量=父运行的变量（可留空）",
+            "第一行：分支名（必填，不能和别的分支重名）\n" +
+            $"其余每行：{ParallelBranchOut.Shape}（可留空，留空表示这一支不带回）",
             string.Join("\n", lines), multiline: true);
         if (!ok) return false;
 
@@ -689,15 +693,14 @@ public partial class ActionEditorWindow
             string line = typed[i].Trim();
             if (line.Length == 0) continue;
 
-            int eq = line.IndexOf('=');
-            if (eq <= 0 || eq == line.Length - 1)
+            if (!ParallelBranchOut.TryParseLine(line, out string key, out string target))
             {
-                ToastService.Show($"第 {i + 1} 行要写成「变量=父变量」", "并行分支", 3500, ToastKind.error);
+                ToastService.Show(
+                    $"第 {i + 1} 行要写成「{ParallelBranchOut.Shape}」（=、->、→ 都可以）",
+                    "并行分支", 3500, ToastKind.error);
                 return false;
             }
 
-            string key = line[..eq].Trim();
-            string target = line[(eq + 1)..].Trim();
             bool taken = outs.Any(o => string.Equals(o.Target, target, StringComparison.OrdinalIgnoreCase))
                 || owner.Out.Values.Any(v => string.Equals((v ?? "").Trim(), target, StringComparison.OrdinalIgnoreCase))
                 || owner.Branches.Any(b => !ReferenceEquals(b, branch)

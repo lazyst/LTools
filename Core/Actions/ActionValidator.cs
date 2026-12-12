@@ -703,6 +703,8 @@ internal static class ActionValidator
                     IssueSeverity.error));
             }
 
+            bool staticWrites = TryWrittenVariables(branch, out HashSet<string> written);
+
             foreach (var pair in branch.Out)
             {
                 string key = (pair.Key ?? "").Trim();
@@ -721,6 +723,14 @@ internal static class ActionValidator
                         $"变量「{target}」被两个分支（或这一步自己的 out）同时写；并行时谁后完成谁覆盖，" +
                         "结果不确定，换一个目标变量",
                         IssueSeverity.error));
+                }
+
+                // 左边必须是这一支真的写过的变量；拼错时映射永远匹配不上，运行起来静默不带回。
+                if (staticWrites && !written.Contains(key))
+                {
+                    issues.Add(new ActionIssue($"{branchPath}/out/{key}", where, step.Unit, key,
+                        $"「{key}」不是这一支写过的变量，这一支不会带回任何值",
+                        IssueSeverity.warning));
                 }
             }
 
@@ -744,6 +754,41 @@ internal static class ActionValidator
             issues.Add(new ActionIssue($"{path}/in/wait", label, step.Unit, "wait",
                 $"等待方式只能是 all / any（现在「{wait}」）", IssueSeverity.error));
         }
+    }
+
+    /// <summary>
+    /// 一支并行分支在静态上写过哪些变量（<see cref="VariableWrites"/> 的口径）。
+    /// 返回 false = 这一支里存在「写哪个变量运行期才知道」的步骤，不能据此判断：
+    /// 脚本（<c>script.*</c>，<c>script.assembly</c> 除外）能按名字写任意变量；
+    /// 动态参数单元（<c>sub.run</c> / <c>run.start</c>）的输出来自别处；
+    /// 「设置变量」的目标名写成变量 / 模板时也是算出来的。
+    /// </summary>
+    private static bool TryWrittenVariables(ParallelBranch branch, out HashSet<string> written)
+    {
+        written = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (Step child in branch.Steps.SelectMany(step => step.SelfAndDescendants()))
+        {
+            if (!StepRegistry.Default.TryGet(child.Unit, out var unit)) return false;
+            if (unit.Spec.DynamicInputs) return false;
+
+            if (child.Unit.StartsWith("script.", StringComparison.OrdinalIgnoreCase)
+                && !child.Unit.Equals("script.assembly", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            if (child.Unit.Equals(VariableWrites.SetUnitKey, StringComparison.OrdinalIgnoreCase)
+                && (ProgramWalker.LiteralText(child, "name") is not { } name
+                    || name.Contains("${", StringComparison.Ordinal)))
+                return false;
+
+            foreach (var write in VariableWrites.Of(child))
+            {
+                string key = RootName(write.Name);
+                if (key.Length > 0) written.Add(key);
+            }
+        }
+
+        return true;
     }
 
     /// <summary>变量表里声明的名字 → 类型（名字按大小写不敏感，与运行时一致）。</summary>

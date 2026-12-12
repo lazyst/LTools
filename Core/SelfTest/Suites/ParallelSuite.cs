@@ -17,7 +17,9 @@ internal static class ParallelSuite
         cases.Add(new("parallel", "模型：分支随 Clone / 遍历走，路径与步号一致", Model));
         cases.Add(new("parallel", "子步骤归属：branches 只给并行，别的列表要报错", Body));
         cases.Add(new("parallel", "步骤文本：分支往返保真，错写法给出行号", Text));
+        cases.Add(new("parallel", "对话框：输出映射认 =、->、→ 三种写法", OutLines));
         cases.Add(new("parallel", "静态校验：分支名 / 输出目标 / 控制信号 / 等待方式", Validation));
+        cases.Add(new("parallel", "静态校验：左边不是这一支写过的变量给提醒", OutWarning));
         cases.Add(new("parallel", "运行期：试运行不做并行", Trial));
         cases.Add(new("parallel", "预算：子运行继承剩余步数，常驻父不限", Budgets));
         cases.Add(new("parallel", "路径前缀：子运行的轨迹路径与位置标签对得上", PathPrefix));
@@ -157,6 +159,31 @@ internal static class ParallelSuite
         Check.Contains(outError, "out.键=变量", outError ?? "");
     }
 
+    // ============ 对话框解析 ============
+
+    private static void OutLines()
+    {
+        foreach (string line in new[] { "a1 -> a", "a1 → a", "a1=a", "  a1  ->  a  " })
+        {
+            Check.True(ParallelBranchOut.TryParseLine(line, out string key, out string target),
+                $"「{line}」能解析");
+            Check.Equal("a1", key, $"「{line}」左边是分支变量");
+            Check.Equal("a", target, $"「{line}」右边是父变量");
+        }
+
+        Check.Equal("a1 → a", ParallelBranchOut.Line("a1", "a"), "回显 / 行头用箭头");
+
+        // 两侧留空、不写分隔符、一行写了两个分隔符：都按原提示报错。
+        foreach (string bad in new[]
+                 {
+                     "", "a1", "a1 ->", "-> a", "=a", "a=",
+                     "a1 -> a=b", "a1=b->c", "a1 -> a -> b", "a1 → → b",
+                 })
+        {
+            Check.False(ParallelBranchOut.TryParseLine(bad, out _, out _), $"「{bad}」应报错");
+        }
+    }
+
     // ============ 静态校验 ============
 
     private static void Validation()
@@ -190,6 +217,38 @@ internal static class ParallelSuite
         Step tooMany = Step.Of("flow.parallel");        for (int i = 0; i < RunLimits.MaxChildRunsPerParent + 1; i++)
             tooMany.Branches.Add(Branch("B" + i, "v" + i, "o" + i));
         Check.True(HasError(tooMany, "最多"), "超过并发上限的分支数要报错");
+    }
+
+    /// <summary>左边必须是这一支写过的变量；静态判不出来时整支跳过，避免误报。</summary>
+    private static void OutWarning()
+    {
+        // 分支只跑 flow.delay，没写过 a1：warning，但仍是可运行。
+        Step typo = Parallel(Branch("A", "a1", "savedToken"));
+        ActionValidationResult result = ActionValidator.Validate(Program(typo));
+        Check.Equal(0, result.Errors, "拼错的左边只是提醒：" + Describe(result));
+        Check.True(HasWarning(typo, "不是这一支写过的变量"), "左边没写过的变量要警告");
+        Check.True(HasWarning(typo, "不会带回"), "警告要说明不会带回值");
+        Check.True(result.Ok, "warning 不改变 check.ok");
+
+        // 这一支用「设置变量」写过 a1：不警告。
+        Step setter = Parallel(Branch("A", "a1", "savedToken"));
+        setter.Branches[0].Steps.Add(Step.Of("flow.set").WithText("name", "a1").WithText("value", "x"));
+        Check.False(HasWarning(setter, "不是这一支写过的变量"), "flow.set 写过就不警告");
+
+        // 这一支用 out 映射写过 a1：不警告。
+        Step mapped = Parallel(Branch("A", "a1", "savedToken"));
+        mapped.Branches[0].Steps.Add(Step.Of("state.set").WithText("key", "k").Output("value", "a1"));
+        Check.False(HasWarning(mapped, "不是这一支写过的变量"), "out 映射写过就不警告");
+
+        // 输出不可静态确定：脚本能按名字写任意变量，整支不判断。
+        Step scripted = Parallel(Branch("A", "a1", "savedToken"));
+        scripted.Branches[0].Steps.Add(Step.Of("script.ahk").WithText("code", "LT_Set(\"a1\", 1)"));
+        Check.False(HasWarning(scripted, "不是这一支写过的变量"), "分支里有脚本时不判断左边");
+
+        // 子动作调用的输出按被调用的子动作决定，同样跳过。
+        Step subCall = Parallel(Branch("A", "a1", "savedToken"));
+        subCall.Branches[0].Steps.Add(Step.Of("sub.run").WithText("subAction", "other"));
+        Check.False(HasWarning(subCall, "不是这一支写过的变量"), "分支里调用子动作时不判断左边");
     }
 
     // ============ 运行期 ============
@@ -294,6 +353,13 @@ internal static class ParallelSuite
     {
         ActionValidationResult result = ActionValidator.Validate(Program(step));
         return result.Issues.Any(i => i.Severity == IssueSeverity.error
+            && i.Message.Contains(text, StringComparison.Ordinal));
+    }
+
+    private static bool HasWarning(Step step, string text)
+    {
+        ActionValidationResult result = ActionValidator.Validate(Program(step));
+        return result.Issues.Any(i => i.Severity == IssueSeverity.warning
             && i.Message.Contains(text, StringComparison.Ordinal));
     }
 

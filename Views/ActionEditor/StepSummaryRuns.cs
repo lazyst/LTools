@@ -158,7 +158,7 @@ internal static partial class StepSummary
         return parts;
     }
 
-    /// <summary>并行分支标记：<c>分支「抓取」· 输出 a、b</c>（连接符由行模板画）。</summary>
+    /// <summary>并行分支标记：<c>分支「抓取」· 输出 a1 → a、b2 → b</c>（连接符由行模板画）。</summary>
     public static List<StepSegment> BranchSegments(string? name, int number,
         IEnumerable<string> outputs)
     {
