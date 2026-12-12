@@ -61,7 +61,7 @@ self-contained 解压约 400 MB、zip 约 170 MB、7z 约 112 MB。大头：
 | --- | --- |
 | `H.NotifyIcon.Wpf` 2.4.1 | 托盘图标 |
 | `OpenCvSharp4` 4.13 | 模板匹配 |
-| `FlaUI.UIA3` 5.0 | UI Automation（控件操作 / 选中文本 / 吸附） |
+| `FlaUI.UIA3` 5.0 | UI Automation（控件操作 / 吸附） |
 | `RapidOcrNet` 4.2 | PP-OCRv6 推理（ONNX + SkiaSharp） |
 | `NAudio` 2.2.1 | 录屏环回 / 麦克风 |
 | `ModelContextProtocol.AspNetCore` 2.3.0 | MCP 服务 |

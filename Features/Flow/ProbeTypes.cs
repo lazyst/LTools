@@ -17,7 +17,7 @@ public enum ProbeKind
     /// <summary>读取一个变量。</summary>
     variable,
 
-    /// <summary>获取前台应用当前选中的文本（UI Automation，必要时退回 WM_COPY）。</summary>
+    /// <summary>获取前台应用当前选中的文本（模拟一次复制，读完还原剪贴板）。</summary>
     selection,
 
     /// <summary>读取剪贴板文本。</summary>

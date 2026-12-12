@@ -493,9 +493,6 @@ internal static class Win32
     /// <summary>SendMessageTimeout 的 SMTO_ABORTIFHUNG。</summary>
     public const uint SmtoAbortIfHung = 0x0002;
 
-    /// <summary>WM_COPY：让窗口把当前选区复制到剪贴板（标准消息，不是按键模拟）。</summary>
-    public const uint WmCopy = 0x0301;
-
     // —— 剪贴板变化监听（自动触发 P2.2 的 clipboard.change 事件源）——
     /// <summary>WM_CLIPBOARDUPDATE：剪贴板内容变化（需先 AddClipboardFormatListener）。</summary>
     public const int WmClipboardUpdate = 0x031D;
@@ -505,9 +502,6 @@ internal static class Win32
 
     [DllImport("user32.dll", SetLastError = true)]
     public static extern bool RemoveClipboardFormatListener(IntPtr hwnd);
-
-    [DllImport("user32.dll")]
-    public static extern bool GetGUIThreadInfo(uint idThread, ref Guithreadinfo lpgui);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     public static extern IntPtr GetModuleHandle(string? moduleName);
@@ -584,25 +578,6 @@ internal static class Win32
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Rect { public int Left; public int Top; public int Right; public int Bottom; }
-
-    /// <summary>
-    /// GUITHREADINFO（x64 布局，共 72 字节）。
-    /// 字段偏移与原 AHK GetCaretPosEx 的 NumGet 偏移一致：
-    /// hwndFocus=16, hwndCaret=48, rcCaret=56。
-    /// </summary>
-    [StructLayout(LayoutKind.Sequential)]
-    public struct Guithreadinfo
-    {
-        public int cbSize;          // 0
-        public uint flags;          // 4
-        public IntPtr hwndActive;   // 8
-        public IntPtr hwndFocus;    // 16
-        public IntPtr hwndCapture;  // 24
-        public IntPtr hwndMenuOwner;// 32
-        public IntPtr hwndMoveSize; // 40
-        public IntPtr hwndCaret;    // 48
-        public Rect rcCaret;        // 56
-    }
 
     /// <summary>低级键盘钩子事件数据（WH_KEYBOARD_LL）。</summary>
     [StructLayout(LayoutKind.Sequential)]

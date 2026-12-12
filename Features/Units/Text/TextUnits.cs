@@ -4,7 +4,7 @@ using LTools.Native;
 
 namespace LTools.Features.Units.Text;
 
-/// <summary>读取前台应用里选中的文本（UI Automation，必要时退回 WM_COPY）。</summary>
+/// <summary>读取前台应用里选中的文本（模拟一次复制，读完还原用户的剪贴板）。</summary>
 public sealed class SelectionUnit : IStepUnit
 {
     public UnitSpec Spec { get; } = new()
@@ -18,7 +18,8 @@ public sealed class SelectionUnit : IStepUnit
         Inputs = new[]
         {
             new InputSpec("timeoutMs", "超时毫秒", ValueKind.number, InputEditor.number,
-                Default: Value.FromNumber(800), Advanced: true),
+                Default: Value.FromNumber(SelectionCapture.DefaultTimeoutMs), Advanced: true,
+                Description: "整段预算（注入 + 停顿 + 轮询）；夹到 0–5000 毫秒"),
         },
         Outputs = new[]
         {
@@ -29,8 +30,8 @@ public sealed class SelectionUnit : IStepUnit
 
     public void Execute(StepContext ctx, StepArgs args)
     {
-        int timeout = (int)Math.Clamp(args.Number("timeoutMs"), 0, 10_000);
-        string text = SelectionCapture.Capture(timeout);
+        int timeout = (int)Math.Clamp(args.Number("timeoutMs"), 0, 5_000);
+        string text = SelectionCapture.Capture(timeout).Text;
         ctx.SetOutput("text", Value.FromText(text));
         ctx.SetOutput("found", Value.FromBool(text.Length > 0));
     }

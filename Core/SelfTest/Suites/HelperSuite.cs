@@ -23,7 +23,7 @@ internal static class HelperSuite
         cases.Add(new("helpers", "等待上限：0 / -1 / 有限", TimeoutRules));
         cases.Add(new("helpers", "路径：正斜杠统一 / 文件路径拆起始目录", PathNormalization));
         cases.Add(new("helpers", "自身进程判定：同目录的产品 exe 才算自己", OwnProcessRules));
-        cases.Add(new("helpers", "选区兜底：模拟复制的前台判定 / 剪贴板备份还原", SelectionFallbackRules));
+        cases.Add(new("helpers", "选区取词：模拟复制的前台判定 / 轮询预算 / 剪贴板备份还原", SelectionFallbackRules));
         cases.Add(new("helpers", "动作工作目录：先认动作自己的目录", WorkdirResolution));
         cases.Add(new("helpers", "工作目录解析基准：自动 / 动作目录 / LTools 目录", WorkdirBasis));
         cases.Add(new("helpers", "命令输出解码：UTF-8 优先、OEM 兜底", CommandOutputDecoding));
@@ -104,8 +104,8 @@ internal static class HelperSuite
     }
 
     /// <summary>
-    /// 选区兜底的纯逻辑：能不能对前台模拟 Ctrl+C（自己的窗口不注入），以及
-    /// 「备份 → 读 → 还原」作用域真的把用户剪贴板放回去。
+    /// 选区取词的纯逻辑：能不能对前台模拟 Ctrl+C（自己的窗口不注入）、轮询预算怎么从 <c>timeoutMs</c> 里扣，
+    /// 「备份 → 读 → 还原」在捕获失败 / 还原失败时怎么报告，以及真剪贴板里真的把内容放回去。
     /// </summary>
     private static void SelectionFallbackRules()
     {
@@ -116,31 +116,93 @@ internal static class HelperSuite
         Check.False(SelectionCapture.ShouldSimulateCopy(any, _ => throw new InvalidOperationException("boom")),
             "前台判定抛异常时不注入");
 
-        // 真剪贴板：备份作用域内的清空 / 读取，结束后必须还原成用户原来的内容。
+        Check.Equal(380, SelectionCapture.DefaultTimeoutMs, "默认预算 = 注入 30ms + 停顿 50ms + 轮询 300ms");
+        Check.Equal(0, SelectionCapture.PollBudget(0), "预算不足注入与停顿时没有轮询余量");
+        Check.Equal(0, SelectionCapture.PollBudget(80), "预算刚好等于注入与停顿时不再轮询");
+        Check.Equal(300, SelectionCapture.PollBudget(380), "默认预算用满 300ms 轮询");
+        Check.Equal(920, SelectionCapture.PollBudget(1000), "timeoutMs 放大时轮询跟着放大（扣掉注入与停顿）");
+        Check.Equal(5000, SelectionCapture.PollBudget(10_000), "轮询最多 5000ms");
+
+        BackupScopeState();
+        BackupScopeOnRealClipboard();
+    }
+
+    /// <summary>
+    /// 捕获 / 还原换成假的，把「剪贴板被占用」与「还原失败」两条边界钉在自测里，
+    /// 不靠真剪贴板碰运气。
+    /// </summary>
+    private static void BackupScopeState()
+    {
+        int reads = 0;
+        var busy = SelectionCapture.WithClipboardBackup(
+            () => { reads++; return "read-ok"; },
+            capture: () => null);
+        Check.Equal(0, reads, "快照拿不到时读回调不执行");
+        Check.Equal("", busy.Text, "没执行就没有读结果");
+        Check.Equal(SelectionCapture.ClipboardBackupState.Busy, busy.State, "被占用要报「没执行」，不是照样返回空串");
+
+        var snapshot = new NativeClipboard.ClipboardSnapshot();
+        var restored = SelectionCapture.WithClipboardBackup(
+            () => "read-ok", capture: () => snapshot, restore: _ => true);
+        Check.Equal("read-ok", restored.Text, "正常一轮把读结果带出来");
+        Check.Equal(SelectionCapture.ClipboardBackupState.Restored, restored.State, "还原成功报「已还原」");
+
+        var failed = SelectionCapture.WithClipboardBackup(
+            () => "read-ok", capture: () => snapshot, restore: _ => false);
+        Check.Equal("read-ok", failed.Text, "还原失败不影响读结果");
+        Check.Equal(SelectionCapture.ClipboardBackupState.RestoreFailed, failed.State, "还原失败单独报出来");
+
+        NativeClipboard.ClipboardSnapshot? seen = null;
+        SelectionCapture.WithClipboardBackup(() => "", capture: () => snapshot,
+            restore: s => { seen = s; return true; });
+        Check.True(ReferenceEquals(snapshot, seen), "写回去的就是同一次捕获的那份快照");
+    }
+
+    /// <summary>
+    /// 真剪贴板：标记的写入与校验都与 <see cref="NativeClipboard.Capture"/> / <see cref="NativeClipboard.Restore"/>
+    /// 同层（Win32），作用域内清空剪贴板后必须还原成写进去的标记。
+    /// </summary>
+    private static void BackupScopeOnRealClipboard()
+    {
         string marker = "ltools-selftest-clip-" + Guid.NewGuid().ToString("N");
+
+        // 用户原来的整份剪贴板（文本 / 图片 / 文件列表都覆盖）：结束后用这份 OLE 数据放回去。
         System.Windows.IDataObject? before = null;
-        try { before = System.Windows.Clipboard.GetDataObject(); } catch { /* 被占用：只测返回值 */ }
+        try { before = System.Windows.Clipboard.GetDataObject(); } catch { /* 被占用：结束时不动剪贴板 */ }
 
         try
         {
-            try { System.Windows.Clipboard.SetText(marker); }
-            catch { Check.Note("剪贴板被占用，跳过还原用例"); return; }
-
-            string result = SelectionCapture.WithClipboardBackup(() =>
+            // 标记写不进去说明剪贴板被占着，这一轮不做，别把「没跑」判成失败。
+            if (!NativeClipboard.SetText(marker))
             {
-                LTools.Native.NativeClipboard.Clear();
+                Check.Note("剪贴板被占用：写不进标记，备份还原用例本轮未执行");
+                return;
+            }
+
+            SelectionCapture.ClipboardReadResult result = SelectionCapture.WithClipboardBackup(() =>
+            {
+                NativeClipboard.Clear();
                 return "read-ok";
             });
 
-            Check.Equal("read-ok", result, "备份作用域把读操作的结果带出来");
-            Check.Equal(marker, System.Windows.Clipboard.GetText(), "读操作清空剪贴板后仍还原成用户原来的内容");
+            if (result.State == SelectionCapture.ClipboardBackupState.Busy)
+            {
+                Check.Note("剪贴板被占用：备份还原用例本轮未执行");
+                return;
+            }
+
+            Check.Equal("read-ok", result.Text, "备份作用域把读操作的结果带出来");
+            Check.Equal(SelectionCapture.ClipboardBackupState.Restored, result.State, "读操作之后把备份还原了");
+
+            bool got = NativeClipboard.TryGetText(out string back);
+            Check.True(got, "还原后从剪贴板读得回文本");
+            Check.Equal(marker, back, "读操作清空剪贴板后仍还原成用户原来的内容");
         }
         finally
         {
             try
             {
                 if (before != null) System.Windows.Clipboard.SetDataObject(before, copy: true);
-                else System.Windows.Clipboard.Clear();
             }
             catch { /* 还原失败不影响自测结论 */ }
         }

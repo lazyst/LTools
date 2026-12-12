@@ -24,12 +24,12 @@ public static class ActionShapes
 
     /// <summary>新建脚本动作时的起始源码：取选区 → 判空提示 → 写进动作数据目录里带表头的 Markdown 表格。</summary>
     /// <remarks>
-    /// 前提：<c>text.selection</c> 读的是**当前选区**（UIA 优先，拿不到时给前台窗口模拟 Ctrl+C）。
+    /// 前提：<c>text.selection</c> 读的是**当前选区**（模拟一次复制，备份并还原剪贴板）。
     /// 用热键 / 面板磁贴 / 悬浮按钮触发，触发中途别点别的窗口；在脚本窗口点「运行」时前台是本产品自己的编辑器，
     /// 不会注入，必然读不到。
     /// </remarks>
     public const string ScriptTemplate = """
-        // 读的是「当前选区」：UIA 优先；拿不到再给前台窗口模拟一次 Ctrl+C（读完还原剪贴板）。
+        // 读的是「当前选区」：给前台窗口模拟一次 Ctrl+C（读前备份、读后还原剪贴板）。
         // 用热键 / 面板磁贴 / 悬浮按钮触发，中途不要切到别的窗口；在脚本窗口点「运行」时前台是编辑器，必然读不到。
         string Main()
         {

@@ -536,6 +536,25 @@ dotnet run                                # 32 条，约 6 秒
 会死锁（消息循环发不出响应）。所以 `dotnet run` 不带参数是父进程，带 `host` 是子进程窗口。
 子进程结束后父进程 `Kill(entireProcessTree: true)`，不会留下窗口。
 
+### `SelectionSmoke`（读取选中文本：真窗口 + 真注入 + 真剪贴板）
+
+```powershell
+cd tests\SelectionSmoke
+dotnet run                       # 四个用例：edit / rich / chromium / terminal
+dotnet run edit                  # 只跑一个
+```
+
+先 `dotnet build -p:NoWin32Manifest=true`。每个用例把剪贴板写成标记 → 让目标窗口里有一段选中文字 →
+把窗口置前台 → 从**后台线程**调 `SelectionCapture.Capture` → 断言取回的就是那段文字，并再读一次
+剪贴板确认还是那个标记（用户的剪贴板没被破坏）。
+
+- `edit` / `rich`：子进程里开 WPF `TextBox` / `RichTextBox`，选中中间一段。目标必须在别的进程里——
+  同进程窗口会被判成「本产品自己的窗口」，注入会被正确跳过。
+- `chromium`：Edge / Chrome 以 `--app` 打开临时目录里的静态页，页面脚本自己选中中间那段；
+  等页面报出「拿到焦点」再注入。
+- `terminal`：`wt -w new` 开新窗口、`cmd /k echo` 打出标记行，`Ctrl+Shift+A` 全选后取词。
+  正在运行的 Windows Terminal 是管理员进程时，普通权限的冒烟无法向它注入（UIPI），用例报「未测」。
+
 ### `RecordFfmpegSmoke`（录屏用 ffmpeg）
 
 ```powershell

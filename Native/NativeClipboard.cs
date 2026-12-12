@@ -810,7 +810,13 @@ internal static class NativeClipboard
         public bool IsEmpty => Formats.Count == 0;
     }
 
-    /// <summary>把剪贴板当前所有能按字节保存的格式整块读下来。剪贴板被占用时返回 null。</summary>
+    /// <summary>把剪贴板当前所有能按字节保存的格式整块读下来。拿不到快照时返回 null。</summary>
+    /// <remarks>
+    /// <para>
+    /// 「拿不到」有两种：<c>OpenClipboard</c> 一直被拒；或者打开成功却一个格式的内容都读不出来。
+    /// 后者不能当成「剪贴板是空的」——空快照写回去就是把用户的内容清掉。
+    /// </para>
+    /// </remarks>
     public static ClipboardSnapshot? Capture()
     {
         if (!OpenWithRetry()) return null;
@@ -818,15 +824,22 @@ internal static class NativeClipboard
         try
         {
             var snapshot = new ClipboardSnapshot();
+            int unreadable = 0;
             uint format = 0;
             while ((format = EnumClipboardFormats(format)) != 0)
             {
                 if (!IsByteFormat(format)) continue;
                 byte[]? data = ReadAll(GetClipboardData(format));
-                if (data == null || data.Length == 0) continue;
+                if (data == null || data.Length == 0)
+                {
+                    unreadable++;
+                    continue;
+                }
                 snapshot.Formats.Add(new ClipboardFormat { Format = format, Data = data });
             }
-            return snapshot;
+
+            // 有格式却一个字节都读不出来：当作「被占用、快照没拿到」，别还原出一个空剪贴板。
+            return snapshot.IsEmpty && unreadable > 0 ? null : snapshot;
         }
         finally { CloseClipboard(); }
     }

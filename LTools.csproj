@@ -134,6 +134,8 @@
     <InternalsVisibleTo Include="BrowserSmoke" />
     <!-- 参数表单冒烟（tests/ParamFormSmoke）：直接给应用选择器塞假列表、调过滤。 -->
     <InternalsVisibleTo Include="ParamFormSmoke" />
+    <!-- 选区取词的真机端到端冒烟（tests/SelectionSmoke）：直接调 internal 的 SelectionCapture。 -->
+    <InternalsVisibleTo Include="SelectionSmoke" />
   </ItemGroup>
 
   <ItemGroup>
