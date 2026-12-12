@@ -1,7 +1,7 @@
 [
   {
-    "Label": "P5 最终",
-    "Time": "2026-12-12 18:32:15",
+    "Label": "P3 守卫",
+    "Time": "2026-12-12 20:56:55",
     "ToolCount": 10,
     "ToolChars": 7426,
     "ToolTokens": 1845,
@@ -22,10 +22,11 @@
       {
         "Name": "等窗口出现并提示",
         "Calls": 3,
+        "KnowledgeCalls": 0,
         "RequestChars": 704,
-        "ReceiptChars": 1607,
-        "InputChars": 24996,
-        "KnowledgeChars": 296,
+        "ReceiptChars": 1846,
+        "InputChars": 25405,
+        "KnowledgeChars": 355,
         "Checks": 0,
         "RunOutputs": 0,
         "Runnable": true,
@@ -35,10 +36,11 @@
       {
         "Name": "剪贴板去空格写回",
         "Calls": 3,
+        "KnowledgeCalls": 0,
         "RequestChars": 710,
-        "ReceiptChars": 1599,
-        "InputChars": 24985,
-        "KnowledgeChars": 287,
+        "ReceiptChars": 1968,
+        "InputChars": 25654,
+        "KnowledgeChars": 476,
         "Checks": 0,
         "RunOutputs": 0,
         "Runnable": true,
@@ -48,10 +50,11 @@
       {
         "Name": "截前台窗口并识字",
         "Calls": 3,
+        "KnowledgeCalls": 0,
         "RequestChars": 662,
-        "ReceiptChars": 1616,
-        "InputChars": 24924,
-        "KnowledgeChars": 305,
+        "ReceiptChars": 1846,
+        "InputChars": 25315,
+        "KnowledgeChars": 355,
         "Checks": 0,
         "RunOutputs": 0,
         "Runnable": true,
@@ -61,10 +64,11 @@
       {
         "Name": "打开网页读标题",
         "Calls": 3,
+        "KnowledgeCalls": 0,
         "RequestChars": 726,
-        "ReceiptChars": 1556,
-        "InputChars": 24933,
-        "KnowledgeChars": 246,
+        "ReceiptChars": 1805,
+        "InputChars": 25362,
+        "KnowledgeChars": 315,
         "Checks": 0,
         "RunOutputs": 0,
         "Runnable": true,
@@ -74,10 +78,11 @@
       {
         "Name": "抓网页列表前 5 条",
         "Calls": 3,
+        "KnowledgeCalls": 0,
         "RequestChars": 1102,
-        "ReceiptChars": 1560,
-        "InputChars": 25689,
-        "KnowledgeChars": 246,
+        "ReceiptChars": 1809,
+        "InputChars": 26118,
+        "KnowledgeChars": 315,
         "Checks": 0,
         "RunOutputs": 0,
         "Runnable": true,
@@ -87,9 +92,10 @@
       {
         "Name": "解析 JSON 取字段",
         "Calls": 3,
+        "KnowledgeCalls": 0,
         "RequestChars": 668,
-        "ReceiptChars": 1653,
-        "InputChars": 25004,
+        "ReceiptChars": 1833,
+        "InputChars": 25295,
         "KnowledgeChars": 336,
         "Checks": 0,
         "RunOutputs": 0,
@@ -100,10 +106,11 @@
       {
         "Name": "剪贴板百分比求和",
         "Calls": 3,
+        "KnowledgeCalls": 0,
         "RequestChars": 865,
-        "ReceiptChars": 1599,
-        "InputChars": 25295,
-        "KnowledgeChars": 287,
+        "ReceiptChars": 1968,
+        "InputChars": 25964,
+        "KnowledgeChars": 476,
         "Checks": 0,
         "RunOutputs": 0,
         "Runnable": true,
@@ -113,10 +120,11 @@
       {
         "Name": "选中文件运行命令",
         "Calls": 3,
+        "KnowledgeCalls": 0,
         "RequestChars": 903,
-        "ReceiptChars": 1606,
-        "InputChars": 25385,
-        "KnowledgeChars": 294,
+        "ReceiptChars": 1852,
+        "InputChars": 25808,
+        "KnowledgeChars": 360,
         "Checks": 0,
         "RunOutputs": 0,
         "Runnable": true,
@@ -126,10 +134,11 @@
       {
         "Name": "激活窗口并按控件名点击",
         "Calls": 3,
+        "KnowledgeCalls": 0,
         "RequestChars": 617,
-        "ReceiptChars": 1610,
-        "InputChars": 24818,
-        "KnowledgeChars": 295,
+        "ReceiptChars": 1850,
+        "InputChars": 25229,
+        "KnowledgeChars": 355,
         "Checks": 0,
         "RunOutputs": 0,
         "Runnable": true,
@@ -139,10 +148,11 @@
       {
         "Name": "用 ui.xaml 显示信息卡",
         "Calls": 3,
+        "KnowledgeCalls": 0,
         "RequestChars": 903,
-        "ReceiptChars": 1573,
-        "InputChars": 25315,
-        "KnowledgeChars": 257,
+        "ReceiptChars": 1805,
+        "InputChars": 25710,
+        "KnowledgeChars": 309,
         "Checks": 0,
         "RunOutputs": 0,
         "Runnable": true,
@@ -152,9 +162,10 @@
       {
         "Name": "列表去重排序显示",
         "Calls": 3,
+        "KnowledgeCalls": 0,
         "RequestChars": 810,
-        "ReceiptChars": 1648,
-        "InputChars": 25283,
+        "ReceiptChars": 1828,
+        "InputChars": 25574,
         "KnowledgeChars": 336,
         "Checks": 0,
         "RunOutputs": 0,
@@ -165,714 +176,11 @@
       {
         "Name": "复制正式动作并最小改动",
         "Calls": 7,
+        "KnowledgeCalls": 0,
         "RequestChars": 897,
-        "ReceiptChars": 4298,
-        "InputChars": 64675,
-        "KnowledgeChars": 194,
-        "Checks": 1,
-        "RunOutputs": 0,
-        "Runnable": true,
-        "Blocking": 0,
-        "Detail": "复制 01m9j96kbm9pwd10ndbbaj8b9h 后只改 description，sourceDiff 可用"
-      },
-      {
-        "Name": "脚本动作写选区记录",
-        "Calls": 3,
-        "RequestChars": 963,
-        "ReceiptChars": 1675,
-        "InputChars": 25600,
-        "KnowledgeChars": 297,
-        "Checks": 0,
-        "RunOutputs": 0,
-        "Runnable": true,
-        "Blocking": 0,
-        "Detail": "create(shape=script, text, check) → contracts"
-      },
-      {
-        "Name": "未知单元冷启动（二维码生成）",
-        "Calls": 5,
-        "RequestChars": 811,
-        "ReceiptChars": 2754,
-        "InputChars": 43306,
-        "KnowledgeChars": 1438,
-        "Checks": 0,
-        "RunOutputs": 0,
-        "Runnable": true,
-        "Blocking": 0,
-        "Detail": "guide 未命中 → units 发现 image.qrcodeGen → create(check) 通过"
-      }
-    ],
-    "Probes": [
-      {
-        "Name": "guide 默认",
-        "Detail": "回执 873 字符（预算 2000）",
-        "Chars": 873,
-        "Ok": true
-      },
-      {
-        "Name": "guide brief",
-        "Detail": "回执 287 字符（预算 2000）",
-        "Chars": 287,
-        "Ok": true
-      },
-      {
-        "Name": "guide 任务",
-        "Detail": "回执 967 字符（预算 2000）",
-        "Chars": 967,
-        "Ok": true
-      },
-      {
-        "Name": "shape · 等窗口出现",
-        "Detail": "shape=steps（期望 steps）",
-        "Chars": 298,
-        "Ok": true
-      },
-      {
-        "Name": "shape · 把剪贴板文字转大写",
-        "Detail": "shape=script（期望 script）",
-        "Chars": 294,
-        "Ok": true
-      },
-      {
-        "Name": "units 索引",
-        "Detail": "2839 字符；units=30",
-        "Chars": 2839,
-        "Ok": true
-      },
-      {
-        "Name": "干净 check",
-        "Detail": "424 字符（ok=True）",
-        "Chars": 424,
-        "Ok": true
-      },
-      {
-        "Name": "错误 check",
-        "Detail": "652 字符，blocking=1",
-        "Chars": 652,
-        "Ok": true
-      },
-      {
-        "Name": "StepText 2 步",
-        "Detail": "238 字符（含注释与变量声明）",
-        "Chars": 238,
-        "Ok": true
-      },
-      {
-        "Name": "StepText 写回",
-        "Detail": "一字不差",
-        "Chars": 238,
-        "Ok": true
-      }
-    ],
-    "ToolBreakdown": [
-      {
-        "Tool": "ltools_staging_read",
-        "Calls": 13,
-        "RequestChars": 520,
-        "ReceiptChars": 50850
-      },
-      {
-        "Tool": "ltools_staging_create",
-        "Calls": 22,
-        "RequestChars": 8901,
-        "ReceiptChars": 14186
-      },
-      {
-        "Tool": "ltools_staging_save",
-        "Calls": 14,
-        "RequestChars": 2123,
-        "ReceiptChars": 6790
-      },
-      {
-        "Tool": "ltools_guide",
-        "Calls": 19,
-        "RequestChars": 769,
-        "ReceiptChars": 6593
-      },
-      {
-        "Tool": "ltools_staging_write",
-        "Calls": 10,
-        "RequestChars": 41226,
-        "ReceiptChars": 4481
-      },
-      {
-        "Tool": "ltools_units",
-        "Calls": 3,
-        "RequestChars": 68,
-        "ReceiptChars": 4079
-      },
-      {
-        "Tool": "ltools_staging_check",
-        "Calls": 3,
-        "RequestChars": 134,
-        "ReceiptChars": 2747
-      },
-      {
-        "Tool": "ltools_staging_list",
-        "Calls": 1,
-        "RequestChars": 2,
-        "ReceiptChars": 2545
-      },
-      {
-        "Tool": "ltools_staging_delete",
-        "Calls": 22,
-        "RequestChars": 880,
-        "ReceiptChars": 1430
-      },
-      {
-        "Tool": "ltools_actions_list",
-        "Calls": 2,
-        "RequestChars": 24,
-        "ReceiptChars": 1202
-      },
-      {
-        "Tool": "ltools_staging_run",
-        "Calls": 1,
-        "RequestChars": 122,
-        "ReceiptChars": 802
-      },
-      {
-        "Tool": "ltools_staging_edit",
-        "Calls": 1,
-        "RequestChars": 421,
-        "ReceiptChars": 477
-      }
-    ],
-    "RunOk": true,
-    "RunDetail": "wait=true runId=run_0c5a767a state=ok traces=2/2 outputs=y:3 finished=True",
-    "RoundTripOk": true,
-    "RoundTripDetail": "真实动作库 5 份逐份往返一致",
-    "RoundTripRows": [
-      "| 01m9j96kbm9pwd10ndbbaj8b9h | 64 | 238 | ✅ |",
-      "| 01m98azrc1jtfd8ycpfwqr5ybg | 64 | 4980 | ✅ |",
-      "| sample-image-print | 64 | 14091 | ✅ |",
-      "| 01m9jea1pyre4chnvkywkykp31 | 64 | 575 | ✅ |",
-      "| 01m97wbtv5dzrwrrpr76zwyhy4 | 64 | 1744 | ✅ |"
-    ],
-    "Leaked": 0
-  },
-  {
-    "Label": "K0 基线",
-    "Time": "2026-12-12 19:06:22",
-    "ToolCount": 10,
-    "ToolChars": 7426,
-    "ToolTokens": 1845,
-    "AllowRealRun": true,
-    "Tools": [
-      "ltools_guide",
-      "ltools_knowledge",
-      "ltools_units",
-      "ltools_staging_create",
-      "ltools_staging_read",
-      "ltools_staging_write",
-      "ltools_staging_edit",
-      "ltools_staging_check",
-      "ltools_staging_run",
-      "ltools_staging_save"
-    ],
-    "Tasks": [
-      {
-        "Name": "等窗口出现并提示",
-        "Calls": 3,
-        "RequestChars": 704,
-        "ReceiptChars": 1607,
-        "InputChars": 24996,
-        "KnowledgeChars": 296,
-        "Checks": 0,
-        "RunOutputs": 0,
-        "Runnable": true,
-        "Blocking": 0,
-        "Detail": "create(text, check) 首次通过"
-      },
-      {
-        "Name": "剪贴板去空格写回",
-        "Calls": 3,
-        "RequestChars": 710,
-        "ReceiptChars": 1599,
-        "InputChars": 24985,
-        "KnowledgeChars": 287,
-        "Checks": 0,
-        "RunOutputs": 0,
-        "Runnable": true,
-        "Blocking": 0,
-        "Detail": "create(text, check) 首次通过"
-      },
-      {
-        "Name": "截前台窗口并识字",
-        "Calls": 3,
-        "RequestChars": 662,
-        "ReceiptChars": 1616,
-        "InputChars": 24924,
-        "KnowledgeChars": 305,
-        "Checks": 0,
-        "RunOutputs": 0,
-        "Runnable": true,
-        "Blocking": 0,
-        "Detail": "create(text, check) 首次通过"
-      },
-      {
-        "Name": "打开网页读标题",
-        "Calls": 3,
-        "RequestChars": 726,
-        "ReceiptChars": 1556,
-        "InputChars": 24933,
-        "KnowledgeChars": 246,
-        "Checks": 0,
-        "RunOutputs": 0,
-        "Runnable": true,
-        "Blocking": 0,
-        "Detail": "create(text, check) 首次通过"
-      },
-      {
-        "Name": "抓网页列表前 5 条",
-        "Calls": 3,
-        "RequestChars": 1102,
-        "ReceiptChars": 1560,
-        "InputChars": 25689,
-        "KnowledgeChars": 246,
-        "Checks": 0,
-        "RunOutputs": 0,
-        "Runnable": true,
-        "Blocking": 0,
-        "Detail": "create(text, check) 首次通过"
-      },
-      {
-        "Name": "解析 JSON 取字段",
-        "Calls": 3,
-        "RequestChars": 668,
-        "ReceiptChars": 1653,
-        "InputChars": 25004,
-        "KnowledgeChars": 336,
-        "Checks": 0,
-        "RunOutputs": 0,
-        "Runnable": true,
-        "Blocking": 0,
-        "Detail": "create(text, check) 首次通过"
-      },
-      {
-        "Name": "剪贴板百分比求和",
-        "Calls": 3,
-        "RequestChars": 865,
-        "ReceiptChars": 1599,
-        "InputChars": 25295,
-        "KnowledgeChars": 287,
-        "Checks": 0,
-        "RunOutputs": 0,
-        "Runnable": true,
-        "Blocking": 0,
-        "Detail": "create(text, check) 首次通过"
-      },
-      {
-        "Name": "选中文件运行命令",
-        "Calls": 3,
-        "RequestChars": 903,
-        "ReceiptChars": 1606,
-        "InputChars": 25385,
-        "KnowledgeChars": 294,
-        "Checks": 0,
-        "RunOutputs": 0,
-        "Runnable": true,
-        "Blocking": 0,
-        "Detail": "create(text, check) 首次通过"
-      },
-      {
-        "Name": "激活窗口并按控件名点击",
-        "Calls": 3,
-        "RequestChars": 617,
-        "ReceiptChars": 1610,
-        "InputChars": 24818,
-        "KnowledgeChars": 295,
-        "Checks": 0,
-        "RunOutputs": 0,
-        "Runnable": true,
-        "Blocking": 0,
-        "Detail": "create(text, check) 首次通过"
-      },
-      {
-        "Name": "用 ui.xaml 显示信息卡",
-        "Calls": 3,
-        "RequestChars": 903,
-        "ReceiptChars": 1573,
-        "InputChars": 25315,
-        "KnowledgeChars": 257,
-        "Checks": 0,
-        "RunOutputs": 0,
-        "Runnable": true,
-        "Blocking": 0,
-        "Detail": "create(text, check) 首次通过"
-      },
-      {
-        "Name": "列表去重排序显示",
-        "Calls": 3,
-        "RequestChars": 810,
-        "ReceiptChars": 1648,
-        "InputChars": 25283,
-        "KnowledgeChars": 336,
-        "Checks": 0,
-        "RunOutputs": 0,
-        "Runnable": true,
-        "Blocking": 0,
-        "Detail": "create(text, check) 首次通过"
-      },
-      {
-        "Name": "复制正式动作并最小改动",
-        "Calls": 7,
-        "RequestChars": 897,
-        "ReceiptChars": 4298,
-        "InputChars": 64675,
-        "KnowledgeChars": 194,
-        "Checks": 1,
-        "RunOutputs": 0,
-        "Runnable": true,
-        "Blocking": 0,
-        "Detail": "复制 01m9j96kbm9pwd10ndbbaj8b9h 后只改 description，sourceDiff 可用"
-      },
-      {
-        "Name": "脚本动作写选区记录",
-        "Calls": 3,
-        "RequestChars": 963,
-        "ReceiptChars": 1675,
-        "InputChars": 25600,
-        "KnowledgeChars": 297,
-        "Checks": 0,
-        "RunOutputs": 0,
-        "Runnable": true,
-        "Blocking": 0,
-        "Detail": "create(shape=script, text, check) → contracts"
-      },
-      {
-        "Name": "未知单元冷启动（二维码生成）",
-        "Calls": 5,
-        "RequestChars": 811,
-        "ReceiptChars": 2754,
-        "InputChars": 43306,
-        "KnowledgeChars": 1438,
-        "Checks": 0,
-        "RunOutputs": 0,
-        "Runnable": true,
-        "Blocking": 0,
-        "Detail": "guide 未命中 → units 发现 image.qrcodeGen → create(check) 通过"
-      }
-    ],
-    "Probes": [
-      {
-        "Name": "guide 默认",
-        "Detail": "回执 873 字符（预算 2000）",
-        "Chars": 873,
-        "Ok": true
-      },
-      {
-        "Name": "guide brief",
-        "Detail": "回执 287 字符（预算 2000）",
-        "Chars": 287,
-        "Ok": true
-      },
-      {
-        "Name": "guide 任务",
-        "Detail": "回执 967 字符（预算 2000）",
-        "Chars": 967,
-        "Ok": true
-      },
-      {
-        "Name": "shape · 等窗口出现",
-        "Detail": "shape=steps（期望 steps）",
-        "Chars": 298,
-        "Ok": true
-      },
-      {
-        "Name": "shape · 把剪贴板文字转大写",
-        "Detail": "shape=script（期望 script）",
-        "Chars": 294,
-        "Ok": true
-      },
-      {
-        "Name": "units 索引",
-        "Detail": "2839 字符；units=30",
-        "Chars": 2839,
-        "Ok": true
-      },
-      {
-        "Name": "干净 check",
-        "Detail": "424 字符（ok=True）",
-        "Chars": 424,
-        "Ok": true
-      },
-      {
-        "Name": "错误 check",
-        "Detail": "652 字符，blocking=1",
-        "Chars": 652,
-        "Ok": true
-      },
-      {
-        "Name": "StepText 2 步",
-        "Detail": "238 字符（含注释与变量声明）",
-        "Chars": 238,
-        "Ok": true
-      },
-      {
-        "Name": "StepText 写回",
-        "Detail": "一字不差",
-        "Chars": 238,
-        "Ok": true
-      }
-    ],
-    "ToolBreakdown": [
-      {
-        "Tool": "ltools_staging_read",
-        "Calls": 13,
-        "RequestChars": 520,
-        "ReceiptChars": 50850
-      },
-      {
-        "Tool": "ltools_staging_create",
-        "Calls": 22,
-        "RequestChars": 8901,
-        "ReceiptChars": 14186
-      },
-      {
-        "Tool": "ltools_staging_save",
-        "Calls": 14,
-        "RequestChars": 2123,
-        "ReceiptChars": 6790
-      },
-      {
-        "Tool": "ltools_guide",
-        "Calls": 19,
-        "RequestChars": 769,
-        "ReceiptChars": 6593
-      },
-      {
-        "Tool": "ltools_staging_write",
-        "Calls": 10,
-        "RequestChars": 41226,
-        "ReceiptChars": 4481
-      },
-      {
-        "Tool": "ltools_units",
-        "Calls": 3,
-        "RequestChars": 68,
-        "ReceiptChars": 4079
-      },
-      {
-        "Tool": "ltools_staging_check",
-        "Calls": 3,
-        "RequestChars": 134,
-        "ReceiptChars": 2747
-      },
-      {
-        "Tool": "ltools_staging_list",
-        "Calls": 1,
-        "RequestChars": 2,
-        "ReceiptChars": 2545
-      },
-      {
-        "Tool": "ltools_staging_delete",
-        "Calls": 22,
-        "RequestChars": 880,
-        "ReceiptChars": 1430
-      },
-      {
-        "Tool": "ltools_actions_list",
-        "Calls": 2,
-        "RequestChars": 24,
-        "ReceiptChars": 1202
-      },
-      {
-        "Tool": "ltools_staging_run",
-        "Calls": 1,
-        "RequestChars": 122,
-        "ReceiptChars": 802
-      },
-      {
-        "Tool": "ltools_staging_edit",
-        "Calls": 1,
-        "RequestChars": 421,
-        "ReceiptChars": 477
-      }
-    ],
-    "RunOk": true,
-    "RunDetail": "wait=true runId=run_6fb5b6bf state=ok traces=2/2 outputs=y:3 finished=True",
-    "RoundTripOk": true,
-    "RoundTripDetail": "真实动作库 5 份逐份往返一致",
-    "RoundTripRows": [
-      "| 01m9j96kbm9pwd10ndbbaj8b9h | 64 | 238 | ✅ |",
-      "| 01m98azrc1jtfd8ycpfwqr5ybg | 64 | 4980 | ✅ |",
-      "| sample-image-print | 64 | 14091 | ✅ |",
-      "| 01m9jea1pyre4chnvkywkykp31 | 64 | 575 | ✅ |",
-      "| 01m97wbtv5dzrwrrpr76zwyhy4 | 64 | 1744 | ✅ |"
-    ],
-    "Leaked": 0
-  },
-  {
-    "Label": "P1",
-    "Time": "2026-12-12 19:54:27",
-    "ToolCount": 10,
-    "ToolChars": 7426,
-    "ToolTokens": 1845,
-    "AllowRealRun": true,
-    "Tools": [
-      "ltools_guide",
-      "ltools_knowledge",
-      "ltools_units",
-      "ltools_staging_create",
-      "ltools_staging_read",
-      "ltools_staging_write",
-      "ltools_staging_edit",
-      "ltools_staging_check",
-      "ltools_staging_run",
-      "ltools_staging_save"
-    ],
-    "Tasks": [
-      {
-        "Name": "等窗口出现并提示",
-        "Calls": 3,
-        "RequestChars": 704,
-        "ReceiptChars": 1638,
-        "InputChars": 25058,
+        "ReceiptChars": 4520,
+        "InputChars": 66384,
         "KnowledgeChars": 327,
-        "Checks": 0,
-        "RunOutputs": 0,
-        "Runnable": true,
-        "Blocking": 0,
-        "Detail": "create(text, check) 首次通过"
-      },
-      {
-        "Name": "剪贴板去空格写回",
-        "Calls": 3,
-        "RequestChars": 710,
-        "ReceiptChars": 1759,
-        "InputChars": 25305,
-        "KnowledgeChars": 447,
-        "Checks": 0,
-        "RunOutputs": 0,
-        "Runnable": true,
-        "Blocking": 0,
-        "Detail": "create(text, check) 首次通过"
-      },
-      {
-        "Name": "截前台窗口并识字",
-        "Calls": 3,
-        "RequestChars": 662,
-        "ReceiptChars": 1637,
-        "InputChars": 24966,
-        "KnowledgeChars": 326,
-        "Checks": 0,
-        "RunOutputs": 0,
-        "Runnable": true,
-        "Blocking": 0,
-        "Detail": "create(text, check) 首次通过"
-      },
-      {
-        "Name": "打开网页读标题",
-        "Calls": 3,
-        "RequestChars": 726,
-        "ReceiptChars": 1596,
-        "InputChars": 25013,
-        "KnowledgeChars": 286,
-        "Checks": 0,
-        "RunOutputs": 0,
-        "Runnable": true,
-        "Blocking": 0,
-        "Detail": "create(text, check) 首次通过"
-      },
-      {
-        "Name": "抓网页列表前 5 条",
-        "Calls": 3,
-        "RequestChars": 1102,
-        "ReceiptChars": 1600,
-        "InputChars": 25769,
-        "KnowledgeChars": 286,
-        "Checks": 0,
-        "RunOutputs": 0,
-        "Runnable": true,
-        "Blocking": 0,
-        "Detail": "create(text, check) 首次通过"
-      },
-      {
-        "Name": "解析 JSON 取字段",
-        "Calls": 3,
-        "RequestChars": 668,
-        "ReceiptChars": 1624,
-        "InputChars": 24946,
-        "KnowledgeChars": 307,
-        "Checks": 0,
-        "RunOutputs": 0,
-        "Runnable": true,
-        "Blocking": 0,
-        "Detail": "create(text, check) 首次通过"
-      },
-      {
-        "Name": "剪贴板百分比求和",
-        "Calls": 3,
-        "RequestChars": 865,
-        "ReceiptChars": 1759,
-        "InputChars": 25615,
-        "KnowledgeChars": 447,
-        "Checks": 0,
-        "RunOutputs": 0,
-        "Runnable": true,
-        "Blocking": 0,
-        "Detail": "create(text, check) 首次通过"
-      },
-      {
-        "Name": "选中文件运行命令",
-        "Calls": 3,
-        "RequestChars": 903,
-        "ReceiptChars": 1643,
-        "InputChars": 25459,
-        "KnowledgeChars": 331,
-        "Checks": 0,
-        "RunOutputs": 0,
-        "Runnable": true,
-        "Blocking": 0,
-        "Detail": "create(text, check) 首次通过"
-      },
-      {
-        "Name": "激活窗口并按控件名点击",
-        "Calls": 3,
-        "RequestChars": 617,
-        "ReceiptChars": 1641,
-        "InputChars": 24880,
-        "KnowledgeChars": 326,
-        "Checks": 0,
-        "RunOutputs": 0,
-        "Runnable": true,
-        "Blocking": 0,
-        "Detail": "create(text, check) 首次通过"
-      },
-      {
-        "Name": "用 ui.xaml 显示信息卡",
-        "Calls": 3,
-        "RequestChars": 903,
-        "ReceiptChars": 1596,
-        "InputChars": 25361,
-        "KnowledgeChars": 280,
-        "Checks": 0,
-        "RunOutputs": 0,
-        "Runnable": true,
-        "Blocking": 0,
-        "Detail": "create(text, check) 首次通过"
-      },
-      {
-        "Name": "列表去重排序显示",
-        "Calls": 3,
-        "RequestChars": 810,
-        "ReceiptChars": 1619,
-        "InputChars": 25225,
-        "KnowledgeChars": 307,
-        "Checks": 0,
-        "RunOutputs": 0,
-        "Runnable": true,
-        "Blocking": 0,
-        "Detail": "create(text, check) 首次通过"
-      },
-      {
-        "Name": "复制正式动作并最小改动",
-        "Calls": 7,
-        "RequestChars": 897,
-        "ReceiptChars": 4387,
-        "InputChars": 65289,
-        "KnowledgeChars": 299,
         "Checks": 1,
         "RunOutputs": 0,
         "Runnable": true,
@@ -882,10 +190,11 @@
       {
         "Name": "脚本动作写选区记录",
         "Calls": 3,
+        "KnowledgeCalls": 0,
         "RequestChars": 963,
-        "ReceiptChars": 1835,
-        "InputChars": 25920,
-        "KnowledgeChars": 457,
+        "ReceiptChars": 2034,
+        "InputChars": 26249,
+        "KnowledgeChars": 476,
         "Checks": 0,
         "RunOutputs": 0,
         "Runnable": true,
@@ -895,10 +204,11 @@
       {
         "Name": "未知单元冷启动（二维码生成）",
         "Calls": 5,
+        "KnowledgeCalls": 0,
         "RequestChars": 811,
-        "ReceiptChars": 2867,
-        "InputChars": 43660,
-        "KnowledgeChars": 1551,
+        "ReceiptChars": 3028,
+        "InputChars": 43875,
+        "KnowledgeChars": 1532,
         "Checks": 0,
         "RunOutputs": 0,
         "Runnable": true,
@@ -909,384 +219,26 @@
     "Probes": [
       {
         "Name": "guide 默认",
-        "Detail": "回执 193 字符（预算 2000）",
+        "Detail": "回执 193 字符（预算 500）",
         "Chars": 193,
         "Ok": true
       },
       {
-        "Name": "guide brief",
-        "Detail": "回执 447 字符（预算 2000）",
-        "Chars": 447,
-        "Ok": true
-      },
-      {
         "Name": "guide 任务",
-        "Detail": "回执 447 字符（预算 2000）",
-        "Chars": 447,
+        "Detail": "回执 476 字符（预算 600）",
+        "Chars": 476,
         "Ok": true
       },
       {
-        "Name": "shape · 等窗口出现",
-        "Detail": "shape=steps（期望 steps）",
-        "Chars": 329,
+        "Name": "knowledge 大纲",
+        "Detail": "406 字符；sections=6",
+        "Chars": 406,
         "Ok": true
       },
       {
-        "Name": "shape · 把剪贴板文字转大写",
-        "Detail": "shape=script（期望 script）",
-        "Chars": 338,
-        "Ok": true
-      },
-      {
-        "Name": "units 索引",
-        "Detail": "2967 字符；units=30",
-        "Chars": 2967,
-        "Ok": true
-      },
-      {
-        "Name": "干净 check",
-        "Detail": "424 字符（ok=True）",
-        "Chars": 424,
-        "Ok": true
-      },
-      {
-        "Name": "错误 check",
-        "Detail": "652 字符，blocking=1",
-        "Chars": 652,
-        "Ok": true
-      },
-      {
-        "Name": "StepText 2 步",
-        "Detail": "238 字符（含注释与变量声明）",
-        "Chars": 238,
-        "Ok": true
-      },
-      {
-        "Name": "StepText 写回",
-        "Detail": "一字不差",
-        "Chars": 238,
-        "Ok": true
-      }
-    ],
-    "ToolBreakdown": [
-      {
-        "Tool": "ltools_staging_read",
-        "Calls": 13,
-        "RequestChars": 520,
-        "ReceiptChars": 50850
-      },
-      {
-        "Tool": "ltools_staging_create",
-        "Calls": 22,
-        "RequestChars": 8901,
-        "ReceiptChars": 14186
-      },
-      {
-        "Tool": "ltools_staging_save",
-        "Calls": 14,
-        "RequestChars": 2123,
-        "ReceiptChars": 6790
-      },
-      {
-        "Tool": "ltools_guide",
-        "Calls": 19,
-        "RequestChars": 769,
-        "ReceiptChars": 6378
-      },
-      {
-        "Tool": "ltools_staging_write",
-        "Calls": 10,
-        "RequestChars": 41226,
-        "ReceiptChars": 4481
-      },
-      {
-        "Tool": "ltools_units",
-        "Calls": 3,
-        "RequestChars": 68,
-        "ReceiptChars": 4320
-      },
-      {
-        "Tool": "ltools_staging_check",
-        "Calls": 3,
-        "RequestChars": 134,
-        "ReceiptChars": 2731
-      },
-      {
-        "Tool": "ltools_staging_list",
-        "Calls": 1,
-        "RequestChars": 2,
-        "ReceiptChars": 2545
-      },
-      {
-        "Tool": "ltools_staging_delete",
-        "Calls": 22,
-        "RequestChars": 880,
-        "ReceiptChars": 1430
-      },
-      {
-        "Tool": "ltools_actions_list",
-        "Calls": 2,
-        "RequestChars": 24,
-        "ReceiptChars": 1202
-      },
-      {
-        "Tool": "ltools_staging_run",
-        "Calls": 1,
-        "RequestChars": 122,
-        "ReceiptChars": 802
-      },
-      {
-        "Tool": "ltools_staging_edit",
-        "Calls": 1,
-        "RequestChars": 421,
-        "ReceiptChars": 477
-      }
-    ],
-    "RunOk": true,
-    "RunDetail": "wait=true runId=run_96510cf4 state=ok traces=2/2 outputs=y:3 finished=True",
-    "RoundTripOk": true,
-    "RoundTripDetail": "真实动作库 5 份逐份往返一致",
-    "RoundTripRows": [
-      "| 01m9j96kbm9pwd10ndbbaj8b9h | 64 | 238 | ✅ |",
-      "| 01m98azrc1jtfd8ycpfwqr5ybg | 64 | 4980 | ✅ |",
-      "| sample-image-print | 64 | 14091 | ✅ |",
-      "| 01m9jea1pyre4chnvkywkykp31 | 64 | 575 | ✅ |",
-      "| 01m97wbtv5dzrwrrpr76zwyhy4 | 64 | 1744 | ✅ |"
-    ],
-    "Leaked": 0
-  },
-  {
-    "Label": "P2",
-    "Time": "2026-12-12 20:34:38",
-    "ToolCount": 10,
-    "ToolChars": 7426,
-    "ToolTokens": 1845,
-    "AllowRealRun": true,
-    "Tools": [
-      "ltools_guide",
-      "ltools_knowledge",
-      "ltools_units",
-      "ltools_staging_create",
-      "ltools_staging_read",
-      "ltools_staging_write",
-      "ltools_staging_edit",
-      "ltools_staging_check",
-      "ltools_staging_run",
-      "ltools_staging_save"
-    ],
-    "Tasks": [
-      {
-        "Name": "等窗口出现并提示",
-        "Calls": 3,
-        "RequestChars": 704,
-        "ReceiptChars": 1859,
-        "InputChars": 25431,
-        "KnowledgeChars": 368,
-        "Checks": 0,
-        "RunOutputs": 0,
-        "Runnable": true,
-        "Blocking": 0,
-        "Detail": "create(text, check) 首次通过"
-      },
-      {
-        "Name": "剪贴板去空格写回",
-        "Calls": 3,
-        "RequestChars": 710,
-        "ReceiptChars": 1980,
-        "InputChars": 25678,
-        "KnowledgeChars": 488,
-        "Checks": 0,
-        "RunOutputs": 0,
-        "Runnable": true,
-        "Blocking": 0,
-        "Detail": "create(text, check) 首次通过"
-      },
-      {
-        "Name": "截前台窗口并识字",
-        "Calls": 3,
-        "RequestChars": 662,
-        "ReceiptChars": 1858,
-        "InputChars": 25339,
-        "KnowledgeChars": 367,
-        "Checks": 0,
-        "RunOutputs": 0,
-        "Runnable": true,
-        "Blocking": 0,
-        "Detail": "create(text, check) 首次通过"
-      },
-      {
-        "Name": "打开网页读标题",
-        "Calls": 3,
-        "RequestChars": 726,
-        "ReceiptChars": 1817,
-        "InputChars": 25386,
-        "KnowledgeChars": 327,
-        "Checks": 0,
-        "RunOutputs": 0,
-        "Runnable": true,
-        "Blocking": 0,
-        "Detail": "create(text, check) 首次通过"
-      },
-      {
-        "Name": "抓网页列表前 5 条",
-        "Calls": 3,
-        "RequestChars": 1102,
-        "ReceiptChars": 1821,
-        "InputChars": 26142,
-        "KnowledgeChars": 327,
-        "Checks": 0,
-        "RunOutputs": 0,
-        "Runnable": true,
-        "Blocking": 0,
-        "Detail": "create(text, check) 首次通过"
-      },
-      {
-        "Name": "解析 JSON 取字段",
-        "Calls": 3,
-        "RequestChars": 668,
-        "ReceiptChars": 1845,
-        "InputChars": 25319,
-        "KnowledgeChars": 348,
-        "Checks": 0,
-        "RunOutputs": 0,
-        "Runnable": true,
-        "Blocking": 0,
-        "Detail": "create(text, check) 首次通过"
-      },
-      {
-        "Name": "剪贴板百分比求和",
-        "Calls": 3,
-        "RequestChars": 865,
-        "ReceiptChars": 1980,
-        "InputChars": 25988,
-        "KnowledgeChars": 488,
-        "Checks": 0,
-        "RunOutputs": 0,
-        "Runnable": true,
-        "Blocking": 0,
-        "Detail": "create(text, check) 首次通过"
-      },
-      {
-        "Name": "选中文件运行命令",
-        "Calls": 3,
-        "RequestChars": 903,
-        "ReceiptChars": 1864,
-        "InputChars": 25832,
-        "KnowledgeChars": 372,
-        "Checks": 0,
-        "RunOutputs": 0,
-        "Runnable": true,
-        "Blocking": 0,
-        "Detail": "create(text, check) 首次通过"
-      },
-      {
-        "Name": "激活窗口并按控件名点击",
-        "Calls": 3,
-        "RequestChars": 617,
-        "ReceiptChars": 1862,
-        "InputChars": 25253,
-        "KnowledgeChars": 367,
-        "Checks": 0,
-        "RunOutputs": 0,
-        "Runnable": true,
-        "Blocking": 0,
-        "Detail": "create(text, check) 首次通过"
-      },
-      {
-        "Name": "用 ui.xaml 显示信息卡",
-        "Calls": 3,
-        "RequestChars": 903,
-        "ReceiptChars": 1817,
-        "InputChars": 25734,
-        "KnowledgeChars": 321,
-        "Checks": 0,
-        "RunOutputs": 0,
-        "Runnable": true,
-        "Blocking": 0,
-        "Detail": "create(text, check) 首次通过"
-      },
-      {
-        "Name": "列表去重排序显示",
-        "Calls": 3,
-        "RequestChars": 810,
-        "ReceiptChars": 1840,
-        "InputChars": 25598,
-        "KnowledgeChars": 348,
-        "Checks": 0,
-        "RunOutputs": 0,
-        "Runnable": true,
-        "Blocking": 0,
-        "Detail": "create(text, check) 首次通过"
-      },
-      {
-        "Name": "复制正式动作并最小改动",
-        "Calls": 7,
-        "RequestChars": 897,
-        "ReceiptChars": 4533,
-        "InputChars": 66462,
-        "KnowledgeChars": 340,
-        "Checks": 1,
-        "RunOutputs": 0,
-        "Runnable": true,
-        "Blocking": 0,
-        "Detail": "复制 01m9j96kbm9pwd10ndbbaj8b9h 后只改 description，sourceDiff 可用"
-      },
-      {
-        "Name": "脚本动作写选区记录",
-        "Calls": 3,
-        "RequestChars": 963,
-        "ReceiptChars": 2056,
-        "InputChars": 26293,
-        "KnowledgeChars": 498,
-        "Checks": 0,
-        "RunOutputs": 0,
-        "Runnable": true,
-        "Blocking": 0,
-        "Detail": "create(shape=script, text, check) → contracts"
-      },
-      {
-        "Name": "未知单元冷启动（二维码生成）",
-        "Calls": 5,
-        "RequestChars": 811,
-        "ReceiptChars": 3045,
-        "InputChars": 43943,
-        "KnowledgeChars": 1549,
-        "Checks": 0,
-        "RunOutputs": 0,
-        "Runnable": true,
-        "Blocking": 0,
-        "Detail": "guide 未命中 → units 发现 image.qrcodeGen → create(check) 通过"
-      }
-    ],
-    "Probes": [
-      {
-        "Name": "guide 默认",
-        "Detail": "回执 205 字符（预算 2000）",
-        "Chars": 205,
-        "Ok": true
-      },
-      {
-        "Name": "guide brief",
-        "Detail": "回执 488 字符（预算 2000）",
-        "Chars": 488,
-        "Ok": true
-      },
-      {
-        "Name": "guide 任务",
-        "Detail": "回执 488 字符（预算 2000）",
-        "Chars": 488,
-        "Ok": true
-      },
-      {
-        "Name": "shape · 等窗口出现",
-        "Detail": "shape=steps（期望 steps）",
-        "Chars": 370,
-        "Ok": true
-      },
-      {
-        "Name": "shape · 把剪贴板文字转大写",
-        "Detail": "shape=script（期望 script）",
-        "Chars": 379,
+        "Name": "knowledge 单节",
+        "Detail": "350 字符；section=find",
+        "Chars": 350,
         "Ok": true
       },
       {
@@ -1334,16 +286,16 @@
         "ReceiptChars": 20345
       },
       {
-        "Tool": "ltools_guide",
-        "Calls": 19,
-        "RequestChars": 769,
-        "ReceiptChars": 7085
-      },
-      {
         "Tool": "ltools_staging_write",
         "Calls": 10,
         "RequestChars": 32516,
         "ReceiptChars": 5649
+      },
+      {
+        "Tool": "ltools_guide",
+        "Calls": 16,
+        "RequestChars": 601,
+        "ReceiptChars": 5639
       },
       {
         "Tool": "ltools_staging_save",
@@ -1385,7 +337,13 @@
         "Tool": "ltools_staging_run",
         "Calls": 1,
         "RequestChars": 122,
-        "ReceiptChars": 895
+        "ReceiptChars": 894
+      },
+      {
+        "Tool": "ltools_knowledge",
+        "Calls": 2,
+        "RequestChars": 59,
+        "ReceiptChars": 756
       },
       {
         "Tool": "ltools_staging_edit",
@@ -1395,7 +353,7 @@
       }
     ],
     "RunOk": true,
-    "RunDetail": "wait=true runId=run_62042534 state=ok traces=2/2 outputs=y:3 finished=True",
+    "RunDetail": "wait=true runId=run_3c93e678 state=ok traces=2/2 outputs=y:3 finished=True",
     "RoundTripOk": true,
     "RoundTripDetail": "真实动作库 5 份逐份往返一致",
     "RoundTripRows": [

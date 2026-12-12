@@ -221,6 +221,27 @@ internal static class Program
         Dictionary<string, object?> guide = AiToolHandlers.Guide("网页", true);
         Ok(guide["routes"] is IList routes && routes.Count > 0, "guide 应给路线");
         Ok(guide["ruleIds"] is IList ids && ids.Count == 3, "guide 只给 3 个规则 id");
+        Ok(!guide.ContainsKey("task"), "guide 不回显 task（长度随任务串）");
+        Ok(!guide.ContainsKey("more"), "guide 不再带非常驻工具目录");
+        var route = ((IList)guide["routes"]!).Cast<Dictionary<string, object?>>().First();
+        Ok(route["read"] is Dictionary<string, object?> read &&
+           (string?)read["page"] == "skills/browser" && (string?)read["when"] is { Length: > 0 },
+            "命中路线的 read 指向 skills/browser 并带 when");
+        Ok(guide["next"] is Dictionary<string, object?> next0 &&
+           (string?)next0["tool"] == "ltools_staging_create", "guide.next 指向 staging_create");
+
+        Dictionary<string, object?> created = AiToolHandlers.StagingCreate("冒烟 · guide", "smoke", null);
+        try
+        {
+            Ok(created["next"] is Dictionary<string, object?> next &&
+               (string?)next["tool"] == "ltools_staging_write", "create.next 指向 staging_write");
+            Ok(created["rules"] is IList rules && ((IList)created["rules"]!).Cast<Dictionary<string, object?>>()
+                   .Any(rule => (string?)rule["id"] == "shape"), "create 回执挂 shape");
+        }
+        finally
+        {
+            AiToolHandlers.StagingDelete((string)created["draftId"]!);
+        }
 
         Dictionary<string, object?> list = AiToolHandlers.Units("窗口", null, null, null, null, 3);
         Ok((int)list["total"]! >= 1, "units 应命中窗口单元");
@@ -236,8 +257,15 @@ internal static class Program
     {
         Dictionary<string, object?> skill = AiToolHandlers.Knowledge("skills/author", null, null, false);
         Ok(((string)skill["content"]!).Contains("staging_edit"), "skills/author 应说明增量写（staging_edit）");
+        Ok(((string)skill["content"]!).Contains("## 可直接写的单元"), "skills/author 应有可直接写的单元清单");
+
         Dictionary<string, object?> tools = AiToolHandlers.Knowledge("tools", null, null, false);
-        Ok(((string)tools["content"]!).Contains("ltools_staging_list"), "tools 页应列出非常驻工具");
+        string content = (string)tools["content"]!;
+        int hidden = KnowledgePack.HiddenToolGroups.Sum(group => group.Tools.Length);
+        Ok(hidden == 25, $"非常驻工具应 25 个（实际 {hidden}）");
+        foreach (var group in KnowledgePack.HiddenToolGroups)
+            Ok(group.Tools.All(tool => content.Contains(tool, StringComparison.Ordinal)),
+                $"tools 页应列出「{group.Name}」组的全部工具");
     }
 
     private static JsonElement Edits(params (string Old, string New)[] rows) =>

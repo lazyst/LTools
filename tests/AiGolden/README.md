@@ -4,7 +4,8 @@
 验证「用最少往返写出可通过校验的草稿」，同时记录 token 相关数字：
 每次调用的请求 / 回执字符、每任务总字符、上下文输入估算、模型步数与按工具拆解。
 不是自动评分：首次 check 是否 runnable、工具调用数与失败归因仍逐条列出。
-另有 2 条 shape 探针走真实 `guide` / 路由，验证「等窗口出现」→ `steps`、「把剪贴板文字转大写」→ `script`。
+另有探针走真实 `guide`（默认 / 任务）、`knowledge`（大纲 / 单节）与 `units` 索引，盯住知识面体积；
+第 13 条脚本路径另外记 `ltools_knowledge` 调用数，守住「默认不读手册」。
 
 ## 跑法
 
@@ -13,8 +14,8 @@
 
 ```powershell
 cd tests\AiGolden
-dotnet run -- --label "P5 最终"     # 本轮基线
-dotnet run -- --label "P5"          # 复测；同名 label 覆盖
+dotnet run -- --label "P3 守卫"     # 本轮基线
+dotnet run -- --label "P3"          # 复测；同名 label 覆盖
 ```
 
 3. 结果写进 `golden-results.md`（验收数字 + 每轮明细 + 前后对比）与 `golden-results.json`
@@ -43,7 +44,7 @@ dotnet run -- --label "P5"          # 复测；同名 label 覆盖
 
 ## 记录口径
 
-- **工具调用数**：guide(brief) / create(text + check) / save = 3（真跑时 4）；
+- **工具调用数**：guide / create(text + check) / save = 3（真跑时 4）；
   第 12 条多 actions_list，第 14 条多 units 索引与规格卡。
 - **请求 / 回执字符**：`JsonSerializer.Serialize(arguments)` 与 MCP 回执正文的字符数（UTF-16）。
 - **输入估算**：`工具列表字符 × 调用次数 + 每次调用前累计的请求 + 回执`，近似模型实际看到的上下文总量。
@@ -54,12 +55,13 @@ dotnet run -- --label "P5"          # 复测；同名 label 覆盖
   `staging_run(wait:true)` 已拿终态就不再补 `run_output`（第 12 条的 check 只为 `sourceDiff`）。
 - **真跑 / 轨迹视图**：额外建一个 `flow.set + data.calc` 的无副作用草稿，`staging_run(wait:true)` 一次，
   确认 `state=ok`、`traceTotal≥2`、`outputs.y=3`；`AllowRealRun=false` 时跳过（护栏由 `tests/AiSmoke` 覆盖）。
-- **探针**：guide(默认 / brief / 任务，各 ≤2,000 字符)、units 索引（≤3,200）、干净 / 错误 check、StepText 2 步往返。
+- **探针**：guide 默认（≤500）/ 任务（≤600）、knowledge 大纲（≤700）/ 单节（≤600）、units 索引（≤3,200）、
+  干净 / 错误 check、StepText 2 步往返。
 - **真实动作库文本往返**：最多 5 份正式动作 `read` → `write(text)` → `read`，
   两次文本必须一字不差。
 
 ## 当前结果
 
-见 [golden-results.md](golden-results.md)：只保留 P5 最终一轮，14 / 14 首次通过，tools/list 1,845 token，
-guide 默认 873 / brief 287 / 命中任务 967 字符，units 索引 2,839、单卡最大 1,275 字符，
-干净 check 424 字符、错误 check 652、2 步 StepText 238，真跑 `state=ok`。
+见 [golden-results.md](golden-results.md)：只保留 P3 守卫一轮，14 / 14 首次通过，tools/list 1,845 token，
+guide 默认 193 / 命中任务 476 字符，knowledge 大纲 406 / 单节 350、units 索引 2,967，
+干净 check 451 字符、错误 check 679、2 步 StepText 238，14 条知识读取合计 6,323（P2 6,508），真跑 `state=ok`。

@@ -22,6 +22,10 @@ internal static class KnowledgeSuite
     /// <summary>给 agent 看的类型名（与 <c>units(key)</c> 的 <c>type</c> 字段同一套）。</summary>
     private static readonly string[] TypeNames = { "any", "bool", "list", "number", "object", "text" };
 
+    /// <summary>11 个任务族的探针词；路线页由它们现算，不另留一份页名清单。</summary>
+    private static readonly string[] RouteTasks =
+        { "新建", "改动作", "脚本", "Python", "网页", "界面", "桌面", "流程", "数据", "表单", "服务" };
+
     public static void Register(List<SelfTestCase> cases)
     {
         cases.Add(new("knowledge", "索引：每个单元都有类型标签", TypeTags));
@@ -30,7 +34,7 @@ internal static class KnowledgeSuite
         cases.Add(new("knowledge", "索引：过滤词与反查是 AND", FilterCombines));
         cases.Add(new("knowledge", "索引：无命中返回空表", NoMatch));
         cases.Add(new("knowledge", "工具面：只写草稿，碰不到正式库", ToolSurface));
-        cases.Add(new("knowledge", "文档：五份知识文件都读得到", DocsRead));
+        cases.Add(new("knowledge", "文档：顶层页都读得到（rules / tools / api）", DocsRead));
         cases.Add(new("knowledge", "文档：按小节取（默认清单 / 未知小节列可用）", DocsSections));
         cases.Add(new("knowledge", "索引：requiresHuman 与声明一致", RequiresHumanFlag));
         cases.Add(new("knowledge", "真实执行：需要人操作的步骤按模式拦住", HumanStepModes));
@@ -54,9 +58,12 @@ internal static class KnowledgeSuite
         cases.Add(new("knowledge", "知识包：guide / 技能 / 字段都读得到", GuideAndSkillsReadable));
         cases.Add(new("knowledge", "知识包：相对链接都指向存在的文件", KnowledgeLinksResolve));
         cases.Add(new("knowledge", "知识包：guide 路线的页都存在", GuideRoutesResolve));
+        cases.Add(new("knowledge", "知识包：每页都有入口（无孤儿页）", NoOrphanPages));
+        cases.Add(new("knowledge", "知识包：规则挂载都指向真实小节", MountsResolve));
         cases.Add(new("knowledge", "知识包：字段目录与文件一一对应", FieldCatalogMatches));
         cases.Add(new("knowledge", "参数级文档：别名 / 行数 / 被卡片引用", FieldDocsQuality));
         cases.Add(new("knowledge", "技能页：≤120 行且 ≤单页预算", SkillCardShape));
+        cases.Add(new("knowledge", "知识包：页首读法行（技能 / 字段）", PageHeaders));
         cases.Add(new("knowledge", "知识页：超过 1,200 字符必须有 ## 小节", LongPagesHaveSections));
         cases.Add(new("knowledge", "知识包：未知页回最近的三个名字", UnknownDocCandidates));
         cases.Add(new("knowledge", "工具面：路由与写作闭环工具已暴露", ToolSurfaceHasWritingTools));
@@ -189,9 +196,8 @@ internal static class KnowledgeSuite
     }
 
     /// <summary>
-    /// 体积预算：rules ≤900、tools ≤800、11 篇技能与 9 篇字段各按单页预算、
-    /// 知识目录 ≤110,000 字符、页数 39；guide 默认 / 命中 / brief 都 ≤500；
-    /// 每条挂载 ≤400、ServerInstructions ≤300。
+    /// 体积预算：rules ≤900、tools ≤700、11 篇技能与 9 篇字段各按单页预算、
+    /// 知识目录 ≤110,000 字符、页数 39；guide 默认 / brief ≤500、命中任务 ≤600。
     /// </summary>
     /// <remarks>
     /// 知识文件按「检出的样子」计量：本机工作副本是 LF，CI 检出是 CRLF，同一份文件差一行 1 字节。
@@ -202,36 +208,25 @@ internal static class KnowledgeSuite
         int rulesChars = CheckedOutChars(KnowledgePack.Read("rules"));
         int toolsChars = CheckedOutChars(KnowledgePack.Read("tools"));
         Check.True(rulesChars <= 900, $"rules.md 超过 900 字符（{rulesChars}）");
-        Check.True(toolsChars <= 800, $"tools.md 超过 800 字符（{toolsChars}）");
-        Check.Note($"rules {rulesChars}/900；tools {toolsChars}/800");
+        Check.True(toolsChars <= 700, $"tools.md 超过 700 字符（{toolsChars}）");
+        Check.Note($"rules {rulesChars}/900；tools {toolsChars}/700");
 
-        string instructions = RuleAttachments.ServerInstructions();
-        Check.True(instructions.Length <= RuleAttachments.ServerInstructionChars,
-            $"ServerInstructions 超过 {RuleAttachments.ServerInstructionChars} 字符（{instructions.Length}）");
-        Check.Note($"ServerInstructions {instructions.Length}/300");
-
-        foreach ((string tool, RuleAttachments.Mount mount, bool stateUnknown) in RuleAttachments.Entries)
-        {
-            List<Dictionary<string, object?>> slice = RuleAttachments.Slice(tool, stateUnknown);
-            Check.Equal(1, slice.Count, $"挂载「{mount.Id}」应回一条");
-            Check.Equal(mount.Id, (string?)slice[0]["id"], $"挂载 id 应为 {mount.Id}");
-            int chars = ((string)slice[0]["text"]!).Length;
-            Check.True(chars <= RuleAttachments.RuleChars,
-                $"挂载「{mount.Id}」超过 {RuleAttachments.RuleChars} 字符（{chars}）");
-            Check.Note($"挂载 {mount.Id} {chars}/400（{mount.Page}#{mount.Section}）");
-        }
-
+        var pageSizes = new List<string>();
         foreach ((string name, int budget) in SkillBudgets())
         {
             int chars = CheckedOutChars(KnowledgePack.Read($"skills/{name}"));
             Check.True(chars <= budget, $"技能「{name}」超过预算（{chars} / {budget}）");
+            pageSizes.Add($"{name} {chars}/{budget}");
         }
 
         foreach ((string name, int budget) in FieldBudgets())
         {
             int chars = CheckedOutChars(KnowledgePack.Read($"fields/{name}"));
             Check.True(chars <= budget, $"字段页「{name}」超过预算（{chars} / {budget}）");
+            pageSizes.Add($"fields/{name} {chars}/{budget}");
         }
+
+        Check.Note("单页：" + string.Join("；", pageSizes));
 
         KnowledgePack.KnowledgeManifest? manifest = KnowledgePack.Manifest();
         Check.True(manifest != null, "知识包缺少 .manifest.json");
@@ -254,9 +249,17 @@ internal static class KnowledgeSuite
             () => AiToolHandlers.Guide("文本 / 表格 / 数据", false));
         string brief = AiToolHandlers.Call("ltools_guide", null, () => AiToolHandlers.Guide(null, true));
         Check.True(guide.Length <= 500, $"ltools_guide(默认) 回执超过 500 字符（{guide.Length}）");
-        Check.True(matched.Length <= 500, $"ltools_guide(命中) 回执超过 500 字符（{matched.Length}）");
+        Check.True(matched.Length <= 600, $"ltools_guide(命中) 回执超过 600 字符（{matched.Length}）");
         Check.True(brief.Length <= 500, $"ltools_guide(brief) 回执超过 500 字符（{brief.Length}）");
-        Check.Note($"guide 默认 {guide.Length}；命中 {matched.Length}；brief {brief.Length}（均 ≤500）");
+        Check.Note($"guide 默认 {guide.Length}/500；命中 {matched.Length}/600；brief {brief.Length}/500");
+
+        // 边界：任务串不回显，再长也只影响匹配，不顶破回执（两条路线同时命中的最坏情况）。
+        string longTask = "文本 网页 " + new string('长', 194);
+        Check.Equal(200, longTask.Length, "长任务串应是 200 字符");
+        string longGuide = AiToolHandlers.Call("ltools_guide", null, () => AiToolHandlers.Guide(longTask, false));
+        Check.True(longGuide.Length <= 600, $"ltools_guide(200 字任务) 回执超过 600 字符（{longGuide.Length}）");
+        Check.False(longGuide.Contains("\"task\"", StringComparison.Ordinal), "长任务也不回显 task");
+        Check.Note($"guide(200 字任务) {longGuide.Length}/600");
 
         foreach (Dictionary<string, object?> row in Rows(Units(null, null, null)))
         {
@@ -265,7 +268,14 @@ internal static class KnowledgeSuite
         }
     }
 
-    /// <summary>11 篇技能的单页预算（§3.2；P2 起每页含 §4 的读法行与三句引导）。</summary>
+    /// <summary>
+    /// 11 篇技能的单页预算（§3.2）。
+    /// </summary>
+    /// <remarks>
+    /// P2 上调理由：每页多一行读法句 + 三句引导（§4 #8 / #11 / #12），
+    /// runtimes 1,600→1,720、desktop 1,600→1,700、flows / data 1,700→1,820、forms 1,600→1,710、
+    /// server 1,400→1,530、edit 1,300→1,400、browser 2,600→2,700。数字与实测只差余量，别再随手加。
+    /// </remarks>
     private static IEnumerable<(string Name, int Budget)> SkillBudgets()
     {
         yield return ("author", 3400);
@@ -281,7 +291,13 @@ internal static class KnowledgeSuite
         yield return ("server", 1530);
     }
 
-    /// <summary>9 篇字段页的单页预算（§3.2 + P2 的 binding 与读法行）。</summary>
+    /// <summary>
+    /// 9 篇字段页的单页预算（§3.2 + P2 的 binding 与读法行）。
+    /// </summary>
+    /// <remarks>
+    /// P2 上调理由：第 2 行多一句「只读被指向的那一节」+ 三句引导（§4 #14 / #15 / #16），
+    /// conditions 1,100→1,120、failures 1,800→1,860、screen-region 700→710、json-path 650→670、http 1,100→1,120。
+    /// </remarks>
     private static IEnumerable<(string Name, int Budget)> FieldBudgets()
     {
         yield return ("conditions", 1120);
@@ -352,6 +368,30 @@ internal static class KnowledgeSuite
                    ((IEnumerable<Dictionary<string, object?>>)list).Any(item =>
                        (string?)item["key"] == "image.qrcodeGen"),
             "guide 未命中后应能靠 units 找到 image.qrcodeGen");
+
+        CheckAuthorKnownUnits();
+    }
+
+    /// <summary>
+    /// <c>skills/author</c> 的「可直接写的单元」是模型直写的白名单：每个键都必须真的注册。
+    /// 键写错时模型会照抄出一个不存在的单元，比清单缺失更难查。
+    /// </summary>
+    private static void CheckAuthorKnownUnits()
+    {
+        string content = KnowledgePack.Read("skills/author");
+        KnowledgePack.KnowledgeSection? section = KnowledgePack.SectionsOf(content)
+            .FirstOrDefault(item => item.Id == "可直接写的单元");
+        Check.True(section != null, "skills/author 缺少「可直接写的单元」小节");
+        if (section == null) return;
+
+        var keys = Regex.Matches(section.Content, "`([a-z][A-Za-z0-9]*(?:\\.[A-Za-z0-9]+)+)`")
+            .Select(match => match.Groups[1].Value)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        Check.True(keys.Count >= 18, $"「可直接写的单元」应列 ≥18 个键（实际 {keys.Count}）");
+        foreach (string key in keys)
+            Check.True(StepRegistry.Default.TryGet(key, out _), $"「可直接写的单元」里的「{key}」不是已注册单元");
+        Check.Note($"可直接写的单元 {keys.Count} 个");
     }
 
     /// <summary>P1 体积红线：索引 ≤3,200、单卡 ≤1,300、keys 五张 ≤5,000、guide ≤500。</summary>
@@ -395,13 +435,15 @@ internal static class KnowledgeSuite
 
         string guideNormal = AiToolHandlers.Call("ltools_guide", null,
             () => AiToolHandlers.Guide("文本", false));
-        Check.True(guideNormal.Length <= 500, $"guide(task) 超过 500 字符（{guideNormal.Length}）");
-        Check.Note($"guide(task) {guideNormal.Length} 字符 / 500");
+        Check.True(guideNormal.Length <= 600, $"guide(task) 超过 600 字符（{guideNormal.Length}）");
+        Check.Note($"guide(task) {guideNormal.Length} 字符 / 600");
         Check.True(guideNormal.Contains("\"routes\"", StringComparison.Ordinal), "命中任务应给路线");
         Check.True(guideNormal.Contains("script.action", StringComparison.Ordinal),
             "文本类任务的路线应是 script.action");
         Check.False(guideNormal.Contains("\"cards\"", StringComparison.Ordinal),
             "guide 不该再内联卡片");
+        Check.False(guideNormal.Contains("\"task\"", StringComparison.Ordinal),
+            "guide 不回显 task（长度随任务串，顶破回执预算）");
 
         string guideDefault = AiToolHandlers.Call("ltools_guide", null,
             () => AiToolHandlers.Guide(null, false));
@@ -1103,8 +1145,7 @@ internal static class KnowledgeSuite
     private static void GuideRoutesResolve()
     {
         var pages = new HashSet<string>(StringComparer.Ordinal);
-        foreach (string task in new[]
-                 { "新建", "改动作", "脚本", "Python", "网页", "界面", "桌面", "流程", "数据", "表单", "服务" })
+        foreach (string task in RouteTasks)
         {
             Dictionary<string, object?> guide = AiToolHandlers.Guide(task, true);
             Check.True(guide["routes"] is List<Dictionary<string, object?>> { Count: > 0 },
@@ -1120,8 +1161,119 @@ internal static class KnowledgeSuite
             }
         }
 
-        Check.True(pages.Count >= 8, $"11 个任务族应覆盖多数手册（实际 {pages.Count}）");
+        Check.Equal(KnowledgePack.SkillCatalog.Length, pages.Count,
+            $"11 个任务族应各指向一篇技能页（实际 {pages.Count}）");
+        foreach (var skill in KnowledgePack.SkillCatalog)
+            Check.True(pages.Contains("skills/" + skill.Name), $"技能「{skill.Name}」不在任何 guide 路线里");
         Check.Note("路线页：" + string.Join(" / ", pages.OrderBy(page => page, StringComparer.Ordinal)));
+    }
+
+    /// <summary>
+    /// 无孤儿页：每个知识页都要有一个入口——<c>guide.read</c>、卡片 <c>refs</c>、回执挂载、
+    /// <c>tools.md</c>（它本身是入口页），或 <c>api</c> 索引列出的域。新页不接入口就会红。
+    /// </summary>
+    private static void NoOrphanPages()
+    {
+        KnowledgePack.Ensure();
+        KnowledgePack.KnowledgeManifest? manifest = KnowledgePack.Manifest();
+        Check.True(manifest != null, "知识包缺少 .manifest.json");
+        if (manifest == null) return;
+
+        var entries = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (string task in RouteTasks)
+        {
+            if (AiToolHandlers.Guide(task, true)["routes"] is not List<Dictionary<string, object?>> routes) continue;
+            foreach (Dictionary<string, object?> route in routes)
+                entries.TryAdd((string)((Dictionary<string, object?>)route["read"]!)["page"]!, "guide.read");
+        }
+
+        foreach (var pair in KnowledgePack.Cards)
+            foreach (string reference in pair.Value.KnowledgeRefs)
+                entries.TryAdd(reference, $"卡片 {pair.Key}");
+
+        foreach (RuleAttachments.Mount mount in RuleAttachments.All)
+            entries.TryAdd(mount.Page, "回执挂载");
+
+        // tools 与 api 是入口页本身：前者按名读非常驻工具，后者按 ## 域分发域页。
+        entries.TryAdd("tools", "入口页");
+        entries.TryAdd("api", "入口页");
+        foreach (KnowledgePack.KnowledgeSection section in KnowledgePack.SectionsOf(KnowledgePack.Read("api")))
+            entries.TryAdd("api/" + section.Id, "api 索引");
+
+        int pages = 0;
+        foreach (string file in manifest.Files.Keys)
+        {
+            if (!file.EndsWith(".md", StringComparison.OrdinalIgnoreCase)) continue;
+            pages++;
+            string page = file[..^3];
+            Check.True(entries.ContainsKey(page),
+                $"知识页「{page}」没有入口：guide.read / 卡片 refs / 回执挂载 / tools / api 索引都没有它");
+        }
+
+        Check.Note($"入口覆盖 {pages} 页 / {manifest.Files.Count} 文件");
+    }
+
+    /// <summary>
+    /// 规则挂载：每条「工具 → 页 + 小节」都要能解析成真实小节，切片只有一条、不超 400 字符；
+    /// <c>ServerInstructions</c> 与 <c>boundary</c> 同源。
+    /// </summary>
+    private static void MountsResolve()
+    {
+        foreach ((string tool, RuleAttachments.Mount mount, bool stateUnknown) in RuleAttachments.Entries)
+        {
+            string where = $"{mount.Page}#{mount.Section}（{mount.Id}）";
+            Check.True(KnowledgePack.KnowledgeRefExists(mount.Page), $"挂载页不存在：{where}");
+            List<string> sections = KnowledgePack.SectionsOf(KnowledgePack.Read(mount.Page))
+                .Select(section => section.Id).ToList();
+            Check.True(sections.Contains(mount.Section), $"挂载小节不存在：{where}");
+            Check.True(RuleAttachments.Of(tool, stateUnknown) is { } found && found.Id == mount.Id,
+                $"{tool}{(stateUnknown ? "(stateUnknown)" : "")} 应挂 {mount.Id}");
+
+            List<Dictionary<string, object?>> slice = RuleAttachments.Slice(tool, stateUnknown);
+            Check.Equal(1, slice.Count, $"挂载「{mount.Id}」应回一条");
+            if (slice.Count != 1) continue;
+            Check.Equal(mount.Id, (string?)slice[0]["id"], $"挂载 id 应为 {mount.Id}");
+            int chars = ((string)slice[0]["text"]!).Length;
+            Check.True(chars <= RuleAttachments.RuleChars,
+                $"挂载「{mount.Id}」超过 {RuleAttachments.RuleChars} 字符（{chars}）");
+            Check.Note($"挂载 {mount.Id} {chars}/400 → {where}");
+        }
+
+        Check.True(RuleAttachments.HasBranch("ltools_staging_run"), "run 应有 stateUnknown 分支");
+        Check.Equal("stateUnknown", RuleAttachments.Of("ltools_staging_run", stateUnknown: true)?.Id,
+            "stateUnknown 改挂 boundary 的第 3 句（挂载 id 仍是 stateUnknown）");
+
+        string instructions = RuleAttachments.ServerInstructions();
+        Check.True(instructions.Length <= RuleAttachments.ServerInstructionChars,
+            $"ServerInstructions 超过 {RuleAttachments.ServerInstructionChars} 字符（{instructions.Length}）");
+        Check.Contains(instructions, RuleAttachments.Slice("ltools_staging_save")[0]["text"] as string ?? "",
+            "ServerInstructions 应复用 rules#boundary 切片");
+        Check.Note($"ServerInstructions {instructions.Length}/300");
+    }
+
+    /// <summary>
+    /// 页首读法行：技能页第 2 或第 3 行写「读法：整篇 ≤…」；字段页第 2 行写「只读被指向的那一节」。
+    /// 两行都在正文之前，模型读第一屏就知道该整篇读还是按节读。
+    /// </summary>
+    private static void PageHeaders()
+    {
+        foreach (var skill in KnowledgePack.SkillCatalog)
+        {
+            string[] lines = KnowledgePack.Read("skills/" + skill.Name).Replace("\r\n", "\n").Split('\n');
+            bool readable = lines.Length >= 3 &&
+                            (lines[1].Contains("读法：整篇 ≤", StringComparison.Ordinal) ||
+                             lines[2].Contains("读法：整篇 ≤", StringComparison.Ordinal));
+            Check.True(readable, $"技能「{skill.Name}」第 2 或第 3 行应是读法句");
+        }
+
+        foreach (var field in KnowledgePack.FieldCatalog)
+        {
+            string[] lines = KnowledgePack.Read("fields/" + field.Name).Replace("\r\n", "\n").Split('\n');
+            Check.True(lines.Length >= 2 &&
+                       Regex.IsMatch(lines[1], "只读被指向的(?:那)?一节"),
+                $"字段页「{field.Name}」第 2 行应是「只读被指向（那）一节」");
+        }
     }
 
     /// <summary>FieldCatalog 与运行时 fields/ 目录一一对应。</summary>
@@ -1166,7 +1318,7 @@ internal static class KnowledgeSuite
         }
     }
 
-    /// <summary>技能页：固定 11 篇；≤120 行；首行读法、有 ## 小节。</summary>
+    /// <summary>技能页：固定 11 篇；≤120 行；有 ## 小节与「离开」。</summary>
     private static void SkillCardShape()
     {
         Check.Equal(11, KnowledgePack.SkillCatalog.Length, "技能应固定 11 篇");
@@ -1176,7 +1328,6 @@ internal static class KnowledgeSuite
             string content = KnowledgePack.Read("skills/" + skill.Name);
             string[] lines = content.Replace("\r\n", "\n").Split('\n');
             Check.True(lines.Length <= 120, $"技能「{skill.Name}」超过 120 行（{lines.Length}）");
-            Check.Contains(content, "读法：整篇 ≤", $"技能「{skill.Name}」缺少页首读法行");
             Check.True(content.Contains("## ", StringComparison.Ordinal),
                 $"技能「{skill.Name}」没有任何小节");
             Check.True(content.Contains("## 离开", StringComparison.Ordinal),
@@ -1215,6 +1366,17 @@ internal static class KnowledgeSuite
                 Check.Equal("unknown_doc", ex.Code, $"旧页「{retired}」应报 unknown_doc");
                 Check.Contains(ex.Message, "最近", $"旧页「{retired}」应给最近的名字");
                 Check.Contains(ex.Message, "路线用 guide", $"旧页「{retired}」应指回 guide");
+
+                const string marker = "最近：";
+                int start = ex.Message.IndexOf(marker, StringComparison.Ordinal);
+                string tail = start < 0 ? "" : ex.Message[(start + marker.Length)..];
+                int end = tail.IndexOf('。');
+                if (end >= 0) tail = tail[..end];
+                string[] candidates = tail.Split(" / ", StringSplitOptions.RemoveEmptyEntries);
+                Check.Equal(3, candidates.Length, $"旧页「{retired}」应回 3 个候选（实际：{tail}）");
+                foreach (string candidate in candidates)
+                    Check.True(KnowledgePack.KnowledgeRefExists(candidate),
+                        $"旧页「{retired}」的候选「{candidate}」不是真实知识页");
             }
 
             Check.True(failed, $"旧页「{retired}」不应还能读到");

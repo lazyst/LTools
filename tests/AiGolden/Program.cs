@@ -27,7 +27,7 @@ internal static class Program
 
     private sealed record CallRow(string Scope, string Tool, int RequestChars, int ReceiptChars);
 
-    private sealed record TaskRow(string Name, int Calls, long RequestChars, long ReceiptChars,
+    private sealed record TaskRow(string Name, int Calls, int KnowledgeCalls, long RequestChars, long ReceiptChars,
         long InputChars, long KnowledgeChars, int? Checks, int? RunOutputs, bool Runnable, int Blocking, string Detail);
 
     private sealed record ProbeRow(string Name, string Detail, long Chars, bool Ok);
@@ -195,7 +195,7 @@ internal static class Program
                 bool budgetsOk = label.Contains("基线", StringComparison.Ordinal) || budgets;
                 Console.WriteLine($"汇总：tasks={allRunnable} run={runOk} roundtrip={roundTripOk} " +
                                   $"tools={tools.Count}/{toolTokens}t 预算={(budgets ? "OK" : "超")} " +
-                                  $"（tools≤2200t，guide≤2000，units≤3200，干净 check≤700，错误 check≤1500，StepText≤800）");
+                                  $"（tools≤2200t，guide≤500/600，knowledge≤700/600，units≤3200，干净 check≤700，错误 check≤1500，StepText≤800）");
                 return allRunnable && runOk && roundTripOk && budgetsOk ? 0 : 1;
             }
         }
@@ -399,37 +399,30 @@ internal static class Program
     {
         var rows = new List<ProbeRow>();
 
-        foreach ((string name, string? task, bool brief) in new[]
+        foreach ((string name, string? task, int budget) in new[]
                  {
-                     ("guide 默认", (string?)null, false),
-                     ("guide brief", "文本", true),
-                     ("guide 任务", "文本", false),
+                     ("guide 默认", (string?)null, 500),
+                     ("guide 任务", "文本", 600),
                  })
         {
             var args = new Dictionary<string, object?>();
             if (task != null) args["task"] = task;
-            if (brief) args["brief"] = true;
             await Call("ltools_guide", args);
             long chars = ReceiptChars();
-            rows.Add(new ProbeRow(name, $"回执 {chars} 字符（预算 2000）", chars, chars <= 2000));
+            rows.Add(new ProbeRow(name, $"回执 {chars} 字符（预算 {budget}）", chars, chars <= budget));
         }
 
-        foreach ((string task, string expected) in new[]
-                 {
-                     ("等窗口出现", "steps"),
-                     ("把剪贴板文字转大写", "script"),
-                 })
-        {
-            JsonElement guide = await Call("ltools_guide", new()
-            {
-                ["task"] = task,
-                ["brief"] = true,
-            });
-            string shape = guide.TryGetProperty("shape", out JsonElement shapeValue)
-                ? shapeValue.GetString() ?? "?"
-                : "?";
-            rows.Add(new ProbeRow($"shape · {task}", $"shape={shape}（期望 {expected}）", ReceiptChars(), shape == expected));
-        }
+        JsonElement outline = await Call("ltools_knowledge", new() { ["name"] = "api/window" });
+        long outlineChars = ReceiptChars();
+        rows.Add(new ProbeRow("knowledge 大纲",
+            $"{outlineChars} 字符；sections={(outline.TryGetProperty("sections", out JsonElement sections) && sections.ValueKind == JsonValueKind.Array ? sections.GetArrayLength() : 0)}",
+            outlineChars, outlineChars <= 700));
+
+        JsonElement section = await Call("ltools_knowledge", new() { ["name"] = "api/window", ["section"] = "find" });
+        long sectionChars = ReceiptChars();
+        rows.Add(new ProbeRow("knowledge 单节",
+            $"{sectionChars} 字符；section={(section.TryGetProperty("section", out JsonElement sectionId) ? sectionId.GetString() : "?")}",
+            sectionChars, sectionChars <= 600));
 
         JsonElement units = await Call("ltools_units", new());
         long unitChars = ReceiptChars();
@@ -676,7 +669,8 @@ internal static class Program
             context += row.RequestChars + row.ReceiptChars;
         }
 
-        return new TaskRow(name, rows.Count, request, receipt, input,
+        return new TaskRow(name, rows.Count,
+            rows.Count(row => row.Tool == "ltools_knowledge"), request, receipt, input,
             rows.Where(row => row.Tool is "ltools_guide" or "ltools_units" or "ltools_knowledge")
                 .Sum(row => (long)row.ReceiptChars),
             rows.Count(row => row.Tool == "ltools_staging_check"),
@@ -791,8 +785,16 @@ internal static class Program
         ProbeRow? stepText = run.Probes.FirstOrDefault(probe => probe.Name == "StepText 2 步");
         foreach (ProbeRow guide in run.Probes.Where(probe => probe.Name.StartsWith("guide", StringComparison.Ordinal)))
         {
-            ok &= guide.Chars <= 2000;
-            parts.Add($"{guide.Name} {guide.Chars}/2000");
+            long budget = guide.Name == "guide 任务" ? 600 : 500;
+            ok &= guide.Chars <= budget;
+            parts.Add($"{guide.Name} {guide.Chars}/{budget}");
+        }
+
+        foreach (ProbeRow knowledge in run.Probes.Where(probe => probe.Name.StartsWith("knowledge", StringComparison.Ordinal)))
+        {
+            long budget = knowledge.Name == "knowledge 单节" ? 600 : 700;
+            ok &= knowledge.Chars <= budget;
+            parts.Add($"{knowledge.Name} {knowledge.Chars}/{budget}");
         }
 
         ProbeRow? units = run.Probes.FirstOrDefault(probe => probe.Name == "units 索引");
@@ -1049,7 +1051,7 @@ internal static class Program
             var markdown = new StringBuilder();
             markdown.AppendLine("# Golden task 执行结果（真实 MCP 客户端）");
             markdown.AppendLine();
-            markdown.AppendLine("由 `tests/AiGolden` 生成：`dotnet run -- --label \"P5 最终\"`。多轮结果按 label 保留。");
+            markdown.AppendLine("由 `tests/AiGolden` 生成：`dotnet run -- --label \"<本轮>\"`。多轮结果按 label 保留。");
             markdown.AppendLine();
 
             RunReport? baseline = runs.FirstOrDefault(item => item.Label.Contains("基线", StringComparison.Ordinal))
@@ -1180,6 +1182,16 @@ internal static class Program
                 $"{baseline.Tasks.Count(task => task.Runnable)}/{baseline.Tasks.Count}",
                 $"{latest.Tasks.Count(task => task.Runnable)}/{latest.Tasks.Count}",
                 latest.Tasks.All(task => task.Runnable) && latest.Tasks.Count >= 14);
+
+            // 第 13 条是脚本形态：guide.read.when 不成立，默认一轮不读任何手册。
+            TaskRow? script = LatestTask("脚本动作写选区记录");
+            Row("第 13 条脚本路径", "不读手册", "—",
+                $"{script?.KnowledgeCalls ?? -1} 次 knowledge", script is { KnowledgeCalls: 0 });
+
+            Row("14 条知识读取合计", "≤6,508（P2）",
+                single ? "—" : baseline.Tasks.Sum(task => task.KnowledgeChars).ToString(),
+                latest.Tasks.Sum(task => task.KnowledgeChars).ToString(),
+                latest.Tasks.Sum(task => task.KnowledgeChars) <= 6508);
             markdown.AppendLine();
         }
 
