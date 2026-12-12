@@ -41,8 +41,8 @@ public sealed class LtActions
     public IReadOnlyDictionary<string, Value> CallSub(string name, object? args = null) =>
         _lt.Context.CallSub(name ?? "", args);
 
-    /// <summary>调一个动作单元（与动作步骤同一条管线），返回输出字典。</summary>
-    [LtUnit(null, Summary = "调一个动作单元（与动作步骤同一条管线）", Returns = "IReadOnlyDictionary<string, Value>")]
+    /// <summary>调一个动作单元（与动作步骤同一条管线），返回输出字典；键与参数名先用 units(key) 查。</summary>
+    [LtUnit(null, Summary = "调一个动作单元（与动作步骤同一条管线）；键与参数名先用 units(key) 查，不要猜", Returns = "IReadOnlyDictionary<string, Value>")]
     public IReadOnlyDictionary<string, Value> RunStep(string key, object? args = null) =>
         _lt.Run(key ?? "", LtInvoke.Map(args));
 }

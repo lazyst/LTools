@@ -23,6 +23,7 @@ internal static class LtApiSuite
         cases.Add(new("lt", "退役：旧全局带行列报 error 并给替换", RetiredGlobals));
         cases.Add(new("lt", "知识包里没有退役全局的调用", KnowledgeHasNoRetiredNames));
         cases.Add(new("lt", "未知成员 / 参数在编译前报 error", UsageErrors));
+        cases.Add(new("lt", "lt.Actions.RunStep 键与参数名在 check 期校验", RunStepCheckPhase));
         cases.Add(new("lt", "纯函数与单元调用走同一条管线", Runtime));
         cases.Add(new("lt", "动作数据目录：没有 files/ 时按需建出", ActionDataDirCreatesActionFiles));
         cases.Add(new("lt", "MCP：脚本形态 create / write / check", StagingScriptShape));
@@ -281,7 +282,116 @@ internal static class LtApiSuite
         Check.Equal(0, LtUsage.Check(
                 "return lt.Files.List(\"dir\", pattern: \"*.md\", recursive: true);").Count,
             "位置 + 具名混用不应误报");
+
+        // 参数名与单元键一样在 check 期判：拼错报 error，行号指到脚本那一行。
+        List<ActionIssue> misspelled = AiToolHandlers.RunUnitIssues(
+                "var a = 1;\nlt.Actions.RunStep(\"data.calc\", new { a = 1, operaton = \"add\" });",
+                "/steps/0", "测试", "script.action")
+            .ToList();
+        Check.True(misspelled.Count == 1 && misspelled[0].Severity == IssueSeverity.error &&
+                   misspelled[0].Line == 2 &&
+                   misspelled[0].Message.Contains("没有参数「operaton」", StringComparison.Ordinal),
+            "RunStep 的拼错参数应报 error 并带脚本行号：" +
+            string.Join("；", misspelled.Select(issue => issue.Message)));
+
+        // 键或参数是变量 / 动态构造：认不出目标，跳过，不误报。
+        Check.Equal(0, AiToolHandlers.RunUnitIssues(
+                "var k = \"data.calc\";\nvar args = new { a = 1, operaton = \"add\" };\nlt.Actions.RunStep(k, args);",
+                "/steps/0", "测试", "script.action").Count(),
+            "变量键 / 变量参数应跳过");
+
+        List<ActionIssue> flow = AiToolHandlers.RunUnitIssues(
+                "lt.Actions.RunStep(\"flow.parallel\");", "/steps/0", "测试", "script.action")
+            .ToList();
+        Check.True(flow.Count == 1 && flow[0].Severity == IssueSeverity.error,
+            "flow.parallel 应在 check 期报 error");
     }
+
+    /// <summary>
+    /// 脚本动作里的 <c>lt.Actions.RunStep</c>：check 期就查字面量键与参数名，行号指到脚本源码；
+    /// 变量 / 动态构造跳过。回执体积守预算。
+    /// </summary>
+    private static void RunStepCheckPhase()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ltools-runstep-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(root);
+        using var staging = DraftStore.UseDirectoryForTests(root);
+        string? draftId = null;
+        try
+        {
+            Dictionary<string, object?> created = AiToolHandlers.StagingCreate(
+                "RunStep 检查", "契约自测", null, "action", null, "script");
+            draftId = (string?)created["draftId"];
+            if (string.IsNullOrEmpty(draftId))
+            {
+                Check.Fail("RunStep 检查", "应拿到 draftId");
+                return;
+            }
+
+            static string Script(string body) => "string Main()\n{\n" + body + "\n}";
+
+            AiToolHandlers.StagingWrite(draftId, Script(
+                "    var r = lt.Actions.RunStep(\"data.calcc\", new { a = 1, b = 2 });\n" +
+                "    return r[\"text\"].AsText();"));
+            Dictionary<string, object?> badKey = AiToolHandlers.StagingCheck(draftId);
+            Check.True(UnitRows(badKey).Any(row => row["severity"] is "error" &&
+                        ((string)row["message"]!).Contains("不是已注册", StringComparison.Ordinal) &&
+                        Convert.ToInt32(row["line"]) == 3),
+                "拼错的 RunStep 键应在第 3 行报 error：" + Describe(badKey));
+            Check.False((bool)badKey["ok"]!, "拼错的 RunStep 键应让 check.ok=false");
+
+            AiToolHandlers.StagingWrite(draftId, Script(
+                "    var r = lt.Actions.RunStep(\"data.calc\", new { a = 1, b = 2, operationn = \"add\" });\n" +
+                "    return r[\"text\"].AsText();"));
+            Dictionary<string, object?> badParam = AiToolHandlers.StagingCheck(draftId);
+            Check.True(UnitRows(badParam).Any(row => row["severity"] is "error" &&
+                        ((string)row["message"]!).Contains("「计算」没有参数「operationn」", StringComparison.Ordinal) &&
+                        Convert.ToInt32(row["line"]) == 3),
+                "拼错的 RunStep 参数名应在第 3 行报 error：" + Describe(badParam));
+            Check.False((bool)badParam["ok"]!, "拼错的 RunStep 参数名应让 check.ok=false");
+
+            string errorReceipt = AiToolHandlers.RenderReceipt(badParam);
+            Check.True(errorReceipt.Length <= 1500, $"错误 check 回执超过 1,500 字符（{errorReceipt.Length}）");
+            Check.Note($"RunStep 错误 check 回执 {errorReceipt.Length}/1500");
+
+            AiToolHandlers.StagingWrite(draftId, Script(
+                "    var key = \"data.calc\";\n" +
+                "    var args = new { a = 1, b = 2, operationn = \"add\" };\n" +
+                "    var r = lt.Actions.RunStep(key, args);\n" +
+                "    return r[\"text\"].AsText();"));
+            Dictionary<string, object?> dynamic = AiToolHandlers.StagingCheck(draftId);
+            Check.Equal(0, UnitRows(dynamic).Count, "变量键 / 变量参数应跳过：" + Describe(dynamic));
+            Check.True((bool)dynamic["ok"]!, "动态 RunStep 的 check 应通过：" + Describe(dynamic));
+
+            string cleanReceipt = AiToolHandlers.RenderReceipt(dynamic);
+            Check.True(cleanReceipt.Length <= 700, $"干净 check 回执超过 700 字符（{cleanReceipt.Length}）");
+            Check.Note($"RunStep 干净 check 回执 {cleanReceipt.Length}/700");
+
+            AiToolHandlers.StagingWrite(draftId, Script(
+                "    lt.Actions.RunStep(\"flow.parallel\", new { count = 2 });\n" +
+                "    return \"\";"));
+            Dictionary<string, object?> flow = AiToolHandlers.StagingCheck(draftId);
+            Check.True(UnitRows(flow).Any(row => row["severity"] is "error" && Convert.ToInt32(row["line"]) == 3),
+                "flow.parallel 应在 check 期就在第 3 行报 error：" + Describe(flow));
+            Check.False((bool)flow["ok"]!, "flow.parallel 不应通过 check");
+        }
+        finally
+        {
+            if (draftId != null) DraftStore.Delete(draftId, force: true);
+            try { Directory.Delete(root, recursive: true); } catch { /* 临时目录 */ }
+        }
+    }
+
+    /// <summary>回执里 <c>key = runUnit</c> 的问题行。</summary>
+    private static List<Dictionary<string, object?>> UnitRows(Dictionary<string, object?> payload) =>
+        payload.TryGetValue("issues", out object? raw) && raw is List<object?> rows
+            ? rows.OfType<Dictionary<string, object?>>()
+                .Where(row => string.Equals((string?)row["key"], "runUnit", StringComparison.Ordinal))
+                .ToList()
+            : new List<Dictionary<string, object?>>();
+
+    private static string Describe(Dictionary<string, object?> payload) =>
+        string.Join("；", UnitRows(payload).Select(row => (string?)row["message"]));
 
     private static void Runtime()
     {

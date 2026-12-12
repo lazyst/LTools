@@ -165,8 +165,8 @@ internal static class LtUsage
         }
     }
 
-    /// <summary>识别 <c>lt.&lt;域&gt;.&lt;成员&gt;(…)</c> 这种三层调用。</summary>
-    private static bool TryMember(InvocationExpressionSyntax invocation, out string domain, out string member)
+    /// <summary>识别 <c>lt.&lt;域&gt;.&lt;成员&gt;(…)</c> 这种三层调用（<c>lt.Fail</c> 算根域）。</summary>
+    internal static bool TryMember(InvocationExpressionSyntax invocation, out string domain, out string member)
     {
         domain = "";
         member = "";

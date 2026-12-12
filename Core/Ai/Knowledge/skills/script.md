@@ -51,8 +51,8 @@ void Reset()
 ```
 
 - `lt` 是唯一 API：`lt.Vars` 变量、`lt.State` 状态、`lt.Actions` 子动作、`lt.Window` / `lt.Screen` / `lt.Files` 等。
-- 常用域：`lt.Clipboard` / `lt.Selection` / `lt.Text` / `lt.Ui` / `lt.Window` / `lt.Screen` / `lt.Files` / `lt.Apps` / `lt.Actions`；根成员 `lt.Fail` / `lt.Stop` / `lt.Cache` / `lt.Log` / `lt.State`。- 成员不确定才 `knowledge(name="api")` 找域，再 `api/<域>` 读单节；不要靠猜参数。
-- 复用单元：`lt.Actions.RunStep("单元键", new { 参数 = 值 })`；调子动作：`lt.Actions.CallSub("子动作id", …)`。
+- 成员不确定才 `knowledge(name="api")` 找域，再 `api/<域>` 读单节。
+- 复用单元：`lt.Actions.RunStep("单元键", new { 参数 = 值 })`；键与参数名用 `units(key)` 的 `inputs` 查，不要猜。`null` 参数视为没给（走默认），空串仍是一次赋值；调子动作用 `lt.Actions.CallSub("子动作id", …)`。
 
 ## 坑与修法 {#fix}
 

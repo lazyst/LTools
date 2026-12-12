@@ -15,6 +15,7 @@ internal enum IssueSeverity
 /// <summary>
 /// 一个静态校验问题。位置用引擎现成的步骤路径与人话标签（<c>#3 · 满足时 › 第 1 个</c>），
 /// 与试运行轨迹 / 失败提示同一套规则，不再另造「第几步」。
+/// <paramref name="Line"/> 是脚本源码里的行号（1 起）：只有脚本问题给，步骤问题按步骤路径定位。
 /// </summary>
 internal sealed record ActionIssue(
     string Path,
@@ -22,7 +23,8 @@ internal sealed record ActionIssue(
     string Unit,
     string Key,
     string Message,
-    IssueSeverity Severity);
+    IssueSeverity Severity,
+    int? Line = null);
 
 /// <summary>一次静态校验的结果（照 Quicker 的 check 回执：可运行性 + 精确定位 + revision）。</summary>
 internal sealed class ActionValidationResult
@@ -59,6 +61,10 @@ internal static class ActionValidator
 
     /// <summary>嵌套深度提醒阈值（子动作递归上限见 <see cref="ActionEngine.MaxSubActionDepth"/>）。</summary>
     private const int DeepNesting = 8;
+
+    /// <summary>未知参数的报错文案：步骤校验与脚本里的 <c>lt.Actions.RunStep</c> 共用一份。</summary>
+    internal static string UnknownInputMessage(UnitSpec spec, string key) =>
+        $"「{spec.Name}」没有参数「{key}」（检查拼写）";
 
     /// <summary>并行分支里不允许的控制信号（独立运行，作用不到父运行）。</summary>
     private static readonly string[] ParallelForbiddenUnits =
@@ -484,7 +490,7 @@ internal static class ActionValidator
             }
 
             issues.Add(new ActionIssue($"{path}/in/{key}", label, step.Unit, key,
-                $"「{spec.Name}」没有参数「{key}」（检查拼写）", IssueSeverity.error));
+                UnknownInputMessage(spec, key), IssueSeverity.error));
         }
 
         // —— 当前操作不支持的参数 ——

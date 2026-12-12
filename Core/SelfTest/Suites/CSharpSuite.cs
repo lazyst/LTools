@@ -46,6 +46,7 @@ internal static class CSharpSuite
         cases.Add(new("csharp", "动作单元三种运行方式", UnitModes));
         cases.Add(new("csharp", "lt.Actions.CallSub 调当前动作的子动作", SubActionCall));
         cases.Add(new("csharp", "lt.Actions.RunStep 调动作单元", UnitCall));
+        cases.Add(new("csharp", "lt.Actions.RunStep：null / 空串 / 省略三态", RunStepNullInputs));
         cases.Add(new("csharp", "script.dotnet 参数拆分", DotNetArguments));
         cases.Add(new("csharp", "script.dotnet 失败输出源码与错误", DotNetOutputs));
         cases.Add(new("csharp", "script.dotnet 语法检查跳过 #: 指令", DotNetCheck));
@@ -1153,7 +1154,31 @@ internal static class CSharpSuite
         Check.True(threw, "未知单元应让脚本失败");
     }
 
-    private static StepContext Context(VariableScope scope, ActionProgram? program = null)
+    private static void RunStepNullInputs()
+    {
+        var unit = new FakeUnit("test.defaulted", "默认值测试",
+            inputs: new[] { new InputSpec("who", "谁", Default: Value.FromText("world")) },
+            outputs: new[] { new OutputSpec("text", "文本", ValueKind.text) },
+            run: (step, args) => step.SetOutput("text", Value.FromText(args.Text("who"))));
+
+        var scope = new VariableScope();
+        StepContext ctx = Context(scope, registry: TestRegistry.Create(unit));
+        new CSharpScriptUnit().Execute(ctx, Args(
+            ("permission", "inherit"),
+            ("code", """
+                string a = lt.Actions.RunStep("test.defaulted", new { who = (string?)null })["text"].AsText();
+                string b = lt.Actions.RunStep("test.defaulted", new { who = "" })["text"].AsText();
+                string c = lt.Actions.RunStep("test.defaulted")["text"].AsText();
+                return a + "|" + b + "|" + c;
+                """)));
+
+        Check.Equal("world||world", TextOf(scope, "value"),
+            "null 与省略走单元默认值，空串仍是一次显式赋值");
+        Check.True(BoolOf(scope, "ok"), "lt.Actions.RunStep 三态调用应成功");
+    }
+
+    private static StepContext Context(VariableScope scope, ActionProgram? program = null,
+        StepRegistry? registry = null)
     {
         program ??= new ActionProgram { Id = "selftest" };
         var state = new ActionRunState(new ActionRunOptions(), program);
@@ -1170,7 +1195,7 @@ internal static class CSharpSuite
             ["error"] = "error",
             ["sourcePath"] = "sourcePath",
         };
-        return new StepContext(new ActionEngine(), state, scope,
+        return new StepContext(new ActionEngine(registry), state, scope,
             new Step { Unit = "script.csharp" }, outputs,
             (key, value) =>
             {

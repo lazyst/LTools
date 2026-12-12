@@ -98,6 +98,8 @@ C# 脚本有三个动作单元：`script.csharp`（脚本层，默认在 LTools 
 | `lt.Actions.RunStep(key, new { ... })` | 调一个单步动作单元，返回输出字典；走与编辑器步骤相同的参数 / 输出 / 追踪 / 预算管线。禁止 `flow.*` / `sub.run` / `script.*` 与带 body 的单元，只能在脚本主线程、只在 `inherit` 模式用 |
 | `lt.Actions.Call(action, args?, timeoutMs)` | 启动并等待另一个动作（标题或 Id），返回 `LtRunResult`（`Done` / `State` / `Error` / `Outputs`） |
 
+`lt.Actions.RunStep` 的第二个参数就是目标单元的参数：键与参数名从 `units(key)` 的 `inputs` 查，不要猜。值为 `null` 的项视为没给，单元走自己的默认值；空串仍是一次显式赋值。字面量的键与参数名在 check 阶段就校验，拼错带脚本行号报 error；变量拼出来的键或参数跳过。
+
 ### 2.0 返回值
 
 - 最后一行表达式或 `return` 的值成为输出 `value`；`list` / `object` / `number` / `bool` **类型保真**，

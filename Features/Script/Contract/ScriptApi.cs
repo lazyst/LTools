@@ -395,7 +395,10 @@ internal static class ScriptValues
         }
     }
 
-    /// <summary>脚本里 <c>lt.Actions.CallSub("id", new { who = "x" })</c> 的输入 → 字典。</summary>
+    /// <summary>
+    /// 脚本里 <c>lt.Actions.CallSub("id", new { who = "x" })</c> 的输入 → 字典。
+    /// 值为 <c>null</c> 的项视为没给：不放进字典，让单元 / 子动作走自己的默认值；空串仍是一次显式赋值。
+    /// </summary>
     public static IReadOnlyDictionary<string, Value> ToValueMap(object? inputs)
     {
         var result = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase);
@@ -403,13 +406,15 @@ internal static class ScriptValues
 
         if (inputs is IReadOnlyDictionary<string, Value> readOnlyValues)
         {
-            foreach (KeyValuePair<string, Value> pair in readOnlyValues) result[pair.Key] = pair.Value;
+            foreach (KeyValuePair<string, Value> pair in readOnlyValues)
+                if (pair.Value != null) result[pair.Key] = pair.Value;
             return result;
         }
 
         if (inputs is IDictionary<string, Value> values)
         {
-            foreach (KeyValuePair<string, Value> pair in values) result[pair.Key] = pair.Value;
+            foreach (KeyValuePair<string, Value> pair in values)
+                if (pair.Value != null) result[pair.Key] = pair.Value;
             return result;
         }
 
@@ -417,6 +422,7 @@ internal static class ScriptValues
         {
             foreach (DictionaryEntry entry in dictionary)
             {
+                if (entry.Value == null) continue;
                 if (entry.Key is string key) result[key] = ToValue(entry.Value);
             }
 
@@ -425,7 +431,8 @@ internal static class ScriptValues
 
         if (inputs is IEnumerable<KeyValuePair<string, object?>> pairs)
         {
-            foreach (KeyValuePair<string, object?> pair in pairs) result[pair.Key] = ToValue(pair.Value);
+            foreach (KeyValuePair<string, object?> pair in pairs)
+                if (pair.Value != null) result[pair.Key] = ToValue(pair.Value);
             return result;
         }
 
@@ -433,7 +440,9 @@ internal static class ScriptValues
         {
             // 索引器（List 的 Item、字典的 indexer）需要参数，按普通属性读会抛 TargetParameterCountException。
             if (!property.CanRead || property.GetIndexParameters().Length > 0) continue;
-            result[property.Name] = ToValue(property.GetValue(inputs));
+            object? value = property.GetValue(inputs);
+            if (value == null) continue;
+            result[property.Name] = ToValue(value);
         }
 
         return result;

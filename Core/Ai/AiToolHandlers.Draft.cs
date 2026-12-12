@@ -1,13 +1,15 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 using LTools.Core.Actions;
 using LTools.Core.Scripting;
 using LTools.Core.Storage;
 using LTools.Features;
 using LTools.Features.Script;
 using LTools.Native;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace LTools.Core.Ai;
 
@@ -430,7 +432,7 @@ internal static partial class AiToolHandlers
         return payload;
     }
 
-    /// <summary>问题所在的行：先按步骤路径取整行，再按变量声明行取。</summary>
+    /// <summary>问题所在的行：先按步骤路径取整行，再取脚本问题自带的源码行，最后按变量声明行取。</summary>
     private static int? IssueLine(ActionIssue issue, string text, IReadOnlyDictionary<string, int> stepLines)
     {
         string path = issue.Path ?? "";
@@ -441,6 +443,9 @@ internal static partial class AiToolHandlers
                  path.StartsWith(stepPath + "/", StringComparison.Ordinal)))
                 best = stepPath;
         if (best.Length > 0) return stepLines[best];
+
+        // 脚本动作的源码不在步骤文本里，行号由检查器从源码位置带回。
+        if (issue.Line is int line) return line;
 
         string key = (issue.Key ?? "").Trim();
         if (path.StartsWith("/variables", StringComparison.Ordinal) && key.Length > 0)
@@ -699,8 +704,10 @@ internal static partial class AiToolHandlers
 
             if (string.IsNullOrWhiteSpace(code)) continue;
 
-            foreach (ActionIssue issue in RunUnitIssues(code, path, label, step.Unit))
-                yield return issue;
+            // 只有 C# 系脚本有 lt.Actions.RunStep；把 .py / .ps1 / .ahk 当 C# 解析会把注释里的文字认成调用。
+            if (kind is CodeCheckKind.csharp or CodeCheckKind.csharpFile or CodeCheckKind.assembly)
+                foreach (ActionIssue issue in RunUnitIssues(code, path, label, step.Unit))
+                    yield return issue;
 
             // 引用里的 ${…} 运行期才求值，检查时拿不到真实路径：这些行不参与检查（与编辑器一致）。
             string? references = Literal(step, "references");
@@ -719,44 +726,134 @@ internal static partial class AiToolHandlers
     }
 
     /// <summary>
-    /// 脚本里写死的 <c>lt.Actions.RunStep("键")</c>：未知键报 error（运行期才炸的那种），
-    /// 控制流 / 子动作 / 脚本单元或带 body 的单元报 warning（RunStep 跑不了它们）。
-    /// 变量拼出来的键仍靠运行期，这里只认字面量。
+    /// 脚本里写死的 <c>lt.Actions.RunStep("键", new { … })</c>：未知键、拼错的参数名、控制流 / 子动作 /
+    /// 脚本单元都在 check 期报 error（运行期才会炸的那几种），并带脚本行号。
+    /// 键或参数是变量 / 动态构造时认不出目标，跳过，留给运行期。
     /// </summary>
+    /// <remarks>
+    /// 参数集合只从目标单元的 <see cref="UnitSpec.Inputs"/> 取，与 <see cref="ActionValidator"/> 同一份；
+    /// 报错文案也共用 <see cref="ActionValidator.UnknownInputMessage"/>。
+    /// </remarks>
     internal static IEnumerable<ActionIssue> RunUnitIssues(string code, string path, string label, string unitKey)
     {
-        if (code.Length == 0) return Array.Empty<ActionIssue>();
+        if (string.IsNullOrWhiteSpace(code)) return Array.Empty<ActionIssue>();
+
+        SyntaxNode root = CSharpSyntaxTree.ParseText(code,
+            new CSharpParseOptions(LanguageVersion.Latest, kind: SourceCodeKind.Script)).GetRoot();
+
         var issues = new List<ActionIssue>();
-        foreach (Match match in Regex.Matches(code,
-                     "(?<callee>lt\\s*\\.\\s*Actions\\s*\\.\\s*RunStep)\\s*\\(\\s*" +
-                     "(?:@\"(?<dq>[^\"]+)\"|\"(?<dq>[^\"]+)\"|'(?<sq>[^']+)')",
-                     RegexOptions.CultureInvariant))
+        foreach (InvocationExpressionSyntax invocation in root.DescendantNodes()
+                     .OfType<InvocationExpressionSyntax>())
         {
-            string callee = Regex.Replace(match.Groups["callee"].Value, "\\s+", "");
-            string key = (match.Groups["dq"].Success ? match.Groups["dq"].Value : match.Groups["sq"].Value).Trim();
+            if (!LtUsage.TryMember(invocation, out string domain, out string member)) continue;
+            if (!string.Equals(domain, "Actions", StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(member, "RunStep", StringComparison.Ordinal)) continue;
+
+            if (!TryRunStepKey(invocation, out string key, out int line)) continue;
             if (key.Length == 0) continue;
 
-            if (!StepRegistry.Default.TryGet(key, out var target))
+            if (!StepRegistry.Default.TryGet(key, out IStepUnit target))
             {
                 issues.Add(new ActionIssue(path, label, unitKey, "runUnit",
-                    $"脚本里的 {callee}(\"{key}\") 不是已注册的动作单元；先用 units 查键，不要发明键。",
-                    IssueSeverity.error));
+                    $"lt.Actions.RunStep(\"{key}\") 不是已注册的动作单元；先用 units(key) 查键，不要发明键。",
+                    IssueSeverity.error, line));
                 continue;
             }
 
             bool control = key.StartsWith("flow.", StringComparison.OrdinalIgnoreCase) ||
                            key.StartsWith("sub.", StringComparison.OrdinalIgnoreCase) ||
                            key.StartsWith("script.", StringComparison.OrdinalIgnoreCase);
-            if (control || target.Spec.Body != BodyKind.none)
+            if (control)
             {
                 issues.Add(new ActionIssue(path, label, unitKey, "runUnit",
-                    $"{callee}(\"{key}\") 不能在脚本里跑：控制流 / 子动作 / 脚本单元或带 body 的单元要写成步骤，或用 lt.Actions.CallSub 调子动作。",
-                    IssueSeverity.warning));
+                    $"脚本里不能调用「{target.Spec.Name}」：控制流用 C#，子动作用 lt.Actions.CallSub，脚本用 C# 直接写。",
+                    IssueSeverity.error, line));
+                continue;
+            }
+
+            // 带 body 的单元运行期同样拒绝；这里只提醒，是否换写法由作者判断。
+            if (target.Spec.Body != BodyKind.none)
+            {
+                issues.Add(new ActionIssue(path, label, unitKey, "runUnit",
+                    $"「{target.Spec.Name}」带子步骤，不能在脚本里按单个单元调用",
+                    IssueSeverity.warning, line));
+                continue;
+            }
+
+            foreach (AnonymousObjectMemberDeclaratorSyntax input in RunStepInputs(invocation))
+            {
+                // 动态参数（子动作输入等）没有固定集合，逐项校验只会误报。
+                if (target.Spec.DynamicInputs) break;
+
+                string? name = AnonymousMemberName(input);
+                if (name == null) continue;
+                if (target.Spec.Inputs.Any(spec =>
+                        string.Equals(spec.Key, name, StringComparison.OrdinalIgnoreCase))) continue;
+
+                issues.Add(new ActionIssue(path, label, unitKey, "runUnit",
+                    ActionValidator.UnknownInputMessage(target.Spec, name),
+                    IssueSeverity.error, ScriptLine(input)));
             }
         }
 
         return issues;
     }
+
+    /// <summary>取 <c>RunStep</c> 的第一个实参：只有字面量字符串才有键；变量 / 拼接返回 false。</summary>
+    private static bool TryRunStepKey(InvocationExpressionSyntax invocation, out string key, out int line)
+    {
+        key = "";
+        line = 0;
+        ArgumentSyntax? argument = RunStepArgument(invocation, "key", position: 1);
+        if (argument?.Expression is not LiteralExpressionSyntax literal ||
+            !literal.IsKind(SyntaxKind.StringLiteralExpression))
+            return false;
+
+        key = literal.Token.ValueText.Trim();
+        line = ScriptLine(literal);
+        return true;
+    }
+
+    /// <summary>取 <c>RunStep</c> 的第二个实参：只有匿名对象字面量才逐项查；变量 / 字典跳过。</summary>
+    private static IEnumerable<AnonymousObjectMemberDeclaratorSyntax> RunStepInputs(
+        InvocationExpressionSyntax invocation) =>
+        RunStepArgument(invocation, "args", position: 2)?.Expression is AnonymousObjectCreationExpressionSyntax args
+            ? args.Initializers
+            : Array.Empty<AnonymousObjectMemberDeclaratorSyntax>();
+
+    /// <summary>按参数名或位置取实参：<c>RunStep(key: "x", args: new { … })</c> 也认。</summary>
+    private static ArgumentSyntax? RunStepArgument(InvocationExpressionSyntax invocation, string name, int position)
+    {
+        ArgumentSyntax? positional = null;
+        int index = 0;
+        foreach (ArgumentSyntax argument in invocation.ArgumentList.Arguments)
+        {
+            if (argument.NameColon != null)
+            {
+                if (string.Equals(argument.NameColon.Name.Identifier.Text, name, StringComparison.Ordinal))
+                    return argument;
+                continue;
+            }
+
+            index++;
+            if (index == position) positional = argument;
+        }
+
+        return positional;
+    }
+
+    /// <summary>匿名对象成员的参数名：<c>new { 参数 = 值 }</c> 与 <c>new { 参数 }</c> 都认。</summary>
+    private static string? AnonymousMemberName(AnonymousObjectMemberDeclaratorSyntax member) =>
+        member.NameEquals?.Name.Identifier.Text ?? (member.Expression switch
+        {
+            IdentifierNameSyntax identifier => identifier.Identifier.Text,
+            MemberAccessExpressionSyntax access => access.Name.Identifier.Text,
+            _ => null,
+        });
+
+    /// <summary>源码行号（1 起）。</summary>
+    private static int ScriptLine(SyntaxNode node) =>
+        node.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
 
     /// <summary>
     /// 脚本动作的逐条诊断 + 契约页：<c>staging_check</c> 的 <c>errors[]</c> / <c>contracts[]</c>。
