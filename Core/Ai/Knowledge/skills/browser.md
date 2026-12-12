@@ -1,6 +1,6 @@
 # 网页自动化
 
-> 读法：整篇 ≤2,600 字符；读完就写，不要顺着链接再读。
+> 读法：整篇 ≤2,600 字符；读完再动手，中途只查被指向那一节。
 > 适用：browser.* / 定位器 / 会话 / 白名单 ｜ 不适用：只要 HTTP → `fields/http`。
 
 ## 何时用 / 不用
@@ -49,6 +49,7 @@ ui.toast title="登录结果" text=${message}
 - `browser.wait` 超时不报错，`done=false`；要当失败就 `flow.if` + `flow.stop`。
 - 等页面变化优先 `browser.wait` / `getText(timeoutMs)`，不要固定 `flow.delay`。
 - `browser.pick` 要人拾取，真跑返回 `needs_human`；已有自动化在跑返回 `busy`。
+- 只做用户要求的事；不加时钟、剪贴板写入、菜单、额外提示。
 
 ## 试跑 {#run}
 
@@ -60,7 +61,9 @@ ui.toast title="登录结果" text=${message}
 
 - locator 都经 `browser_inspect` 确认过，且 `count` 与预期一致。
 - 站点不在白名单时停，先让用户加；不绕过扩展。
+- 先写能跑的最小版本；warning 留到 check 后逐条看。
 
 ## 离开
 
 - 只要 HTTP → `fields/http`；页面内 JS 逻辑大 → `browser.script` 或 `skills/script`。
+- 本页不适用回 `guide`；没有可用单元也不值得写脚本：说不支持，不编造。

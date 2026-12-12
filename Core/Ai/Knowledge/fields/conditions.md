@@ -1,4 +1,5 @@
 > 检索别名：条件组 · when · condition · match · rows · equals · 条件
+> 读法：别名只给 knowledge(query) 用；只读被指向的一节，读完回任务，不顺着链接再读。
 
 # 字段：条件（写在步骤行上）
 

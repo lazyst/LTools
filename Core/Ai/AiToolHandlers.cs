@@ -106,7 +106,7 @@ internal static partial class AiToolHandlers
     {
         var (hint, docs, retryable) = Advice(code);
         bool stateUnknown = code == "internal_error" && WriteTools.Contains(tool);
-        return Serialize(new Dictionary<string, object?>
+        var payload = new Dictionary<string, object?>
         {
             ["ok"] = false,
             ["code"] = code,
@@ -115,6 +115,10 @@ internal static partial class AiToolHandlers
             ["docs"] = docs,
             ["retryable"] = retryable,
             ["stateUnknown"] = stateUnknown,
-        });
+        };
+        // 只有带分支的工具（staging_run）在 stateUnknown 时改挂那一条：先 check 读回，不重试。
+        if (stateUnknown && RuleAttachments.HasBranch(tool))
+            RuleAttachments.Attach(payload, tool, stateUnknown: true);
+        return Serialize(payload);
     }
 }

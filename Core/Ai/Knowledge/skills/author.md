@@ -1,29 +1,32 @@
 # 从零写动作
 
-> 读法：整篇 ≤3,400 字符；读完就写，不要顺着链接再读。
+> 读法：整篇 ≤3,400 字符；读完再动手，中途只查被指向那一节。
 > 适用：新建动作、组合流程、变量与子动作 ｜ 不适用：改已有动作 → `skills/edit`；整段 C# → `skills/script`。
 
 ## 何时用 / 不用
 
 - 用：用户要一个新动作；步骤以动作单元为主；需要逐步查看、单步重试或调整顺序。
-- 用：要弹界面、要组合 3 个以上单元、要把一段流程做成子动作复用。
+- 用：要弹界面、组合 3 个以上单元、子动作复用。
 - 不用：只有一段文本 / 表格 / JSON 处理，直接 `script.action`，见 `skills/script`。
 - 不用：要用 Python / PS / AHK / dotnet，先看 `skills/runtimes`。
 
 ## 形态 {#shape}
 
-- 默认 `steps`：`[action]` + `[variables]` + `[steps]`，一行一步。
-- `script`：整个动作是一段 C#，用 `create(shape="script", text=脚本体)`。
-- 用户指定形态时按用户；缺目标、路径、账号、不可逆确认时再问。
-- 组合步骤用于要在步骤树里看、要单步重试、要弹界面，或只用 1–2 个单元。
+- 组合步骤：要逐步查看、单步重试、调整顺序；要弹界面（`ui.xaml` / `ui.textWindow`）；或只 1–2 个单元。
+- 脚本：文本 / 数据 / 文件 / 网络 / 循环用代码实现；键鼠、窗口、截屏调 `lt.*` 单元。
+- 形态以 `guide` 的 `shape` 为准；用户指定时按用户。
+- 组合步骤的返回值写 `-> value=变量名`（变量 `direction: output`）；脚本形态用 `return`。
 
 ## 开工
 
-1. `guide(task)` 拿路线与 `read`；`read.when` 不成立就直接写。
+1. `guide` 拿路线；`read.when` 不成立就直接写。
 2. 单元不确定才 `units(query)` 找键，再 `units(key)` 读参数与示例。
 3. 变量先声明：`direction=input` 让用户运行时填，`local` 中间值，`output` 只在子动作里用。
 4. `staging_create(title, text=整份动作, check=true)` 一次建草稿、写入、校验。
 5. error 清零后 `save`；用户要求或静态判不了才 `run`。
+6. `text` 是整份动作文本（`[action]` / `[variables]` / `[steps]` / `[sub 名字]`）；没有 JSON 写入口。
+7. `create` / `write` / `edit` / `check` 都回 `revision`，直接用；只有 `version_conflict` 才重读。
+8. 回执 `next` 只有一件；`detail=true` 才给 `usedSpecs` / `schema` / `sourceDiff`。
 
 ## 写入参数 {#params}
 
@@ -59,17 +62,22 @@ text.clipboard operation="write" text=${clean}
 - 枚举值不在选项里：以 `units(key).options` 为准，不写自造值。
 - 缺必填：补参数，不把必填改成默认值。
 - 语义错误没有 `fix`：按 `hint` 改那一行，不整篇重写。
+- 只做用户要求的事；不加时钟、剪贴板写入、菜单、额外提示。
 
 ## 试跑 {#run}
 
-- `staging_run(wait=true)` 一次拿终态、`outputs` 与 `traceTotal`；跑通即停。
+- `staging_run(wait=true)` 一次拿终态、`outputs` 与 `traceTotal`；跑通即停，不补 `check` / `run_output`。
+- 脚本传参：`inputs:{"Main 参数名":值}`，键是 `Main` 参数名，不写 `variables`；细节读 `fields/binding`。
 - 不可逆步骤放最后，先用 `stopBeforePath` 跑到它之前。
 - 需要人操作的步骤（拾取 / 选文件 / 确认）留给用户，真跑返回 `needs_human`。
 
 ## 可直接写的单元
 
-常用键直接写，不查卡：`text.clipboard` `text.process` `text.regex` `data.json` `data.jsonEncode` `data.list` `data.calc` `data.number` `flow.if` `flow.forEach` `flow.while` `flow.set` `flow.delay` `ui.toast` `ui.textWindow` `window.wait` `window.operate` `ui.uia` `screen.capture` `screen.ocr` `screen.findText` `input.mouse` `file.read` `file.write` `file.list` `app.launch` `app.runCommand`。
-参数或输出不确定才 `units(key)`；一张卡只回答一步。
+- 下列键直接写，不查卡、不重读目录：`text.clipboard` `text.process` `text.regex` `data.json` `data.jsonEncode` `data.list` `data.calc` `data.number` `flow.if` `flow.forEach` `flow.while` `flow.set` `flow.delay` `ui.toast` `ui.textWindow` `window.wait` `window.operate` `ui.uia` `screen.capture` `screen.ocr` `screen.findText` `input.mouse` `file.read` `file.write` `file.list` `app.launch` `app.runCommand`。
+
+## 一张卡
+
+- 一张卡只回答一步。参数或输出不确定才 `units(key)`；不要为同一单元连读多张卡。
 
 ## 最小改动 {#minimal}
 
@@ -81,8 +89,9 @@ text.clipboard operation="write" text=${clean}
 - 每个 `in` 键在 `units(key).inputs` 里，`out` 键在 `outputs` 里，变量已声明。
 - 等待类超时不报错；要当失败就 `flow.if` 判 `done` / `found`。
 - `check` 无 error 即交付；`runnable=true` 才允许跑。
+- 先写能跑的最小版本；warning 留到 check 后逐条看。
 
 ## 离开
 
 - 改已有动作回 `skills/edit`；脚本回 `skills/script`；运行时回 `skills/runtimes`。
-- 单元不够且不值得写脚本：说明不支持，不编造。
+- 本页不适用回 `guide`；单元不够且不值得写脚本：说明不支持，不编造。

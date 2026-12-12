@@ -1,6 +1,6 @@
 # 文本与数据
 
-> 读法：整篇 ≤1,700 字符；读完就写，不要顺着链接再读。
+> 读法：整篇 ≤1,700 字符；读完再动手，中途只查被指向那一节。
 > 适用：文本 / JSON / 列表 / 计算 / 类型转换 ｜ 不适用：表格 OCR / 复杂格式 → `skills/script`。
 
 ## 何时用 / 不用
@@ -50,6 +50,7 @@ ui.toast text="合计 ${text}%"
 
 - 输出映射 `out` 的键必须在 `units(key).outputs` 里。
 - 不发明 `operation` 值；以 `units(key).options` 为准。
+- 只做用户要求的事；不加时钟、剪贴板写入、菜单、额外提示。
 
 ## 试跑 {#run}
 
@@ -58,7 +59,9 @@ ui.toast text="合计 ${text}%"
 ## 自检 / 停
 
 - 输出的键与类型对得上；列表别喂数字参数。
+- 先写能跑的最小版本；warning 留到 check 后逐条看。
 
 ## 离开
 
 - 整段解析 → `skills/script`；JSON 路径 → `fields/json-path`；类型错误 → `skills/author#params`。
+- 本页不适用回 `guide`；没有可用单元也不值得写脚本：说不支持，不编造。

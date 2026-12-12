@@ -1,4 +1,5 @@
 > 检索别名：HTTP · web.request · web.download · server.http · headers · body · 超时 · 状态码
+> 读法：别名只给 knowledge(query) 用；只读被指向的一节，读完回任务，不顺着链接再读。
 
 # 字段：HTTP 请求与下载
 

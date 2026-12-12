@@ -1,4 +1,5 @@
 > 检索别名：JSON 路径 · data.json · path · a.b[0] · 取值 · json encode
+> 读法：别名只给 knowledge(query) 用；只读被指向的一节，读完回任务，不顺着链接再读。
 
 # 字段：JSON 路径（data.json）
 

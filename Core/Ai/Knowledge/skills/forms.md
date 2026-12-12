@@ -1,6 +1,6 @@
 # 声明式表单（ui.form）
 
-> 读法：整篇 ≤1,600 字符；读完就写，不要顺着链接再读。
+> 读法：整篇 ≤1,600 字符；读完再动手，中途只查被指向那一节。
 > 适用：ui.form / 字段 / 结果 ｜ 不适用：按钮 / 列表 / 预览 → `skills/ui`。
 
 ## 何时用 / 不用
@@ -49,6 +49,7 @@ flow.if left=${found} op="isTrue"
 - `select` / `radio` 漏 `options`：整步失败或窗口无法提交。
 - 必填留空不关窗；要允许空值就不要写 `required`。
 - `ui.form` 不是动作参数框，不要代替 `direction: input`。
+- 只做用户要求的事；不加时钟、剪贴板写入、菜单、额外提示。
 
 ## 试跑 {#run}
 
@@ -57,7 +58,9 @@ flow.if left=${found} op="isTrue"
 ## 自检 / 停
 
 - `key` 唯一；类型在九种里；`select` / `radio` 有 `options`。
+- 先写能跑的最小版本；warning 留到 check 后逐条看。
 
 ## 离开
 
 - 自定义界面 → `skills/ui`；动作参数 → `skills/author#params`。
+- 本页不适用回 `guide`；没有可用单元也不值得写脚本：说不支持，不编造。

@@ -62,10 +62,16 @@ internal static partial class AiToolHandlers
             ["shape"] = !exact ? "either" : scriptRoute ? "script" : "steps",
             ["routes"] = routes,
             ["ruleIds"] = RuleIds(),
+            ["next"] = text.Length == 0
+                ? Next("ltools_staging_create", "先给任务再建草稿；单元参数不确定才 units(key)")
+                : exact
+                    ? Next("ltools_staging_create",
+                        "read.when 成立才读，是全部；否则直写；形态看 shape，用户指定按用户；不确定用 units(key)")
+                    : Next("ltools_units", "路线未命中：检索一次；没有就说没有，不换同义词"),
         };
     }
 
-    /// <summary>rules.md 的小节锚点：guide 只回 id，正文按需 `knowledge(name="rules", section=…)` 读。</summary>
+    /// <summary>rules.md 的小节锚点：guide 只回这三个 id，正文按需 `knowledge(name="rules", section=…)` 读。</summary>
     private static List<string> RuleIds() =>
         KnowledgePack.SectionsOf(KnowledgePack.Read("rules")).Select(section => section.Id).ToList();
 

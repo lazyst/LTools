@@ -189,8 +189,9 @@ internal static class KnowledgeSuite
     }
 
     /// <summary>
-    /// 体积预算：rules ≤3,000、tools ≤800、11 篇技能与 8 篇字段各按单页预算、
-    /// 知识目录 ≤110,000 字符、页数 38；guide 默认 / 命中 / brief 都 ≤500。
+    /// 体积预算：rules ≤900、tools ≤800、11 篇技能与 9 篇字段各按单页预算、
+    /// 知识目录 ≤110,000 字符、页数 39；guide 默认 / 命中 / brief 都 ≤500；
+    /// 每条挂载 ≤400、ServerInstructions ≤300。
     /// </summary>
     /// <remarks>
     /// 知识文件按「检出的样子」计量：本机工作副本是 LF，CI 检出是 CRLF，同一份文件差一行 1 字节。
@@ -200,9 +201,25 @@ internal static class KnowledgeSuite
     {
         int rulesChars = CheckedOutChars(KnowledgePack.Read("rules"));
         int toolsChars = CheckedOutChars(KnowledgePack.Read("tools"));
-        Check.True(rulesChars <= 3000, $"rules.md 超过 3,000 字符（{rulesChars}）");
+        Check.True(rulesChars <= 900, $"rules.md 超过 900 字符（{rulesChars}）");
         Check.True(toolsChars <= 800, $"tools.md 超过 800 字符（{toolsChars}）");
-        Check.Note($"rules {rulesChars}/3000；tools {toolsChars}/800");
+        Check.Note($"rules {rulesChars}/900；tools {toolsChars}/800");
+
+        string instructions = RuleAttachments.ServerInstructions();
+        Check.True(instructions.Length <= RuleAttachments.ServerInstructionChars,
+            $"ServerInstructions 超过 {RuleAttachments.ServerInstructionChars} 字符（{instructions.Length}）");
+        Check.Note($"ServerInstructions {instructions.Length}/300");
+
+        foreach ((string tool, RuleAttachments.Mount mount, bool stateUnknown) in RuleAttachments.Entries)
+        {
+            List<Dictionary<string, object?>> slice = RuleAttachments.Slice(tool, stateUnknown);
+            Check.Equal(1, slice.Count, $"挂载「{mount.Id}」应回一条");
+            Check.Equal(mount.Id, (string?)slice[0]["id"], $"挂载 id 应为 {mount.Id}");
+            int chars = ((string)slice[0]["text"]!).Length;
+            Check.True(chars <= RuleAttachments.RuleChars,
+                $"挂载「{mount.Id}」超过 {RuleAttachments.RuleChars} 字符（{chars}）");
+            Check.Note($"挂载 {mount.Id} {chars}/400（{mount.Page}#{mount.Section}）");
+        }
 
         foreach ((string name, int budget) in SkillBudgets())
         {
@@ -228,8 +245,8 @@ internal static class KnowledgeSuite
             }
 
             Check.True(total <= 110_000, $"知识目录超过 110,000 字符（{total}）");
-            Check.Equal(38, manifest.Files.Count, "知识目录应有 38 个文件（11 技能 + 8 字段 + rules / tools / api / 15 域页 / cards）");
-            Check.Note($"知识目录 {total} 字符 / 110,000；文件 {manifest.Files.Count} / 38");
+            Check.Equal(39, manifest.Files.Count, "知识目录应有 39 个文件（11 技能 + 9 字段 + rules / tools / api / 15 域页 / cards）");
+            Check.Note($"知识目录 {total} 字符 / 110,000；文件 {manifest.Files.Count} / 39");
         }
 
         string guide = AiToolHandlers.Call("ltools_guide", null, () => AiToolHandlers.Guide(null, false));
@@ -248,33 +265,34 @@ internal static class KnowledgeSuite
         }
     }
 
-    /// <summary>11 篇技能的单页预算（§3.2；合计 22,300）。</summary>
+    /// <summary>11 篇技能的单页预算（§3.2；P2 起每页含 §4 的读法行与三句引导）。</summary>
     private static IEnumerable<(string Name, int Budget)> SkillBudgets()
     {
         yield return ("author", 3400);
         yield return ("script", 2600);
-        yield return ("runtimes", 1600);
-        yield return ("edit", 1300);
-        yield return ("browser", 2600);
+        yield return ("runtimes", 1720);
+        yield return ("edit", 1400);
+        yield return ("browser", 2700);
         yield return ("ui", 2800);
-        yield return ("desktop", 1600);
-        yield return ("flows", 1700);
-        yield return ("data", 1700);
-        yield return ("forms", 1600);
-        yield return ("server", 1400);
+        yield return ("desktop", 1700);
+        yield return ("flows", 1820);
+        yield return ("data", 1820);
+        yield return ("forms", 1710);
+        yield return ("server", 1530);
     }
 
-    /// <summary>8 篇字段页的单页预算（§3.2）。</summary>
+    /// <summary>9 篇字段页的单页预算（§3.2 + P2 的 binding 与读法行）。</summary>
     private static IEnumerable<(string Name, int Budget)> FieldBudgets()
     {
-        yield return ("conditions", 1100);
-        yield return ("failures", 1800);
+        yield return ("conditions", 1120);
+        yield return ("failures", 1860);
         yield return ("special-values", 700);
         yield return ("macro-data", 800);
         yield return ("browser-locators", 1300);
-        yield return ("screen-region", 700);
-        yield return ("json-path", 650);
-        yield return ("http", 1100);
+        yield return ("screen-region", 710);
+        yield return ("json-path", 670);
+        yield return ("http", 1120);
+        yield return ("binding", 1400);
     }
 
     /// <summary>
@@ -286,6 +304,9 @@ internal static class KnowledgeSuite
         string rules = KnowledgePack.Read("rules");
         Check.True(KnowledgePack.SectionsOf(rules).Any(section => section.Id == "boundary"),
             "rules 应保留 boundary 小节");
+        Check.Equal("boundary,ask,stop",
+            string.Join(",", KnowledgePack.SectionsOf(rules).Select(section => section.Id)),
+            "rules 只留边界 / 问不问 / 何时停三节");
         string tools = KnowledgePack.Read("tools");
         Check.True(tools.Contains("ltools_staging_list", StringComparison.Ordinal) &&
                    tools.Contains("ltools_uia_tree", StringComparison.Ordinal),
@@ -299,6 +320,7 @@ internal static class KnowledgeSuite
         Check.False(normal.Contains("\"cards\"", StringComparison.Ordinal), "guide 不应内联卡片");
         Check.Contains(normal, "\"read\":{\"page\":\"skills/script\"", "命中路线的 read 指向唯一手册");
         Check.Contains(normal, "\"when\":", "read 带 when");
+        Check.Contains(normal, "\"next\":{\"tool\":\"ltools_staging_create\"", "命中路线时 next 指向 create");
 
         string brief = AiToolHandlers.Call("ltools_guide", null, () => AiToolHandlers.Guide("文本", true));
         Check.False(brief.Contains("\"more\"", StringComparison.Ordinal), "guide(brief) 不带隐藏工具目录");
@@ -506,7 +528,7 @@ internal static class KnowledgeSuite
         {
             string create = AiToolHandlers.Call("ltools_staging_create", null,
                 () => AiToolHandlers.StagingCreate("回执预算", "budget", null));
-            Check.True(create.Length <= 450, $"create 回执超过 450 字符（{create.Length}）");
+            Check.True(create.Length <= 620, $"create 回执超过 620 字符（{create.Length}）");
             using JsonDocument createDoc = JsonDocument.Parse(create);
             string id = createDoc.RootElement.GetProperty("draftId").GetString()!;
             created.Add(id);
@@ -523,7 +545,7 @@ internal static class KnowledgeSuite
                 """;
             string write = AiToolHandlers.Call("ltools_staging_write", id,
                 () => AiToolHandlers.StagingWrite(id, text, revision));
-            Check.True(write.Length <= 560, $"write 回执超过 560 字符（{write.Length}）");
+            Check.True(write.Length <= 590, $"write 回执超过 590 字符（{write.Length}）");
             Check.False(write.Contains("\"diff\"", StringComparison.Ordinal), "write 不再有 diff");
             using JsonDocument writeDoc = JsonDocument.Parse(write);
             revision = writeDoc.RootElement.GetProperty("revision").GetString()!;
@@ -579,7 +601,7 @@ internal static class KnowledgeSuite
             string combined = AiToolHandlers.Call("ltools_staging_create", null,
                 () => AiToolHandlers.StagingCreate("回执预算 · check", "budget", null, text: text, check: true));
             guard = combined;
-            Check.True(combined.Length <= 1000, $"create(text, check=true) 回执超过 1,000 字符（{combined.Length}）");
+            Check.True(combined.Length <= 1100, $"create(text, check=true) 回执超过 1,100 字符（{combined.Length}）");
             using JsonDocument combinedDoc = JsonDocument.Parse(combined);
             string combinedId = combinedDoc.RootElement.GetProperty("draftId").GetString()!;
             created.Add(combinedId);
@@ -599,7 +621,7 @@ internal static class KnowledgeSuite
                 null, null, "workingCopy", "");
             runPayload.TryAdd("ok", true);
             string runReceipt = AiToolHandlers.RenderReceipt(runPayload);
-            Check.True(runReceipt.Length <= 680, $"run 起跑回执超过 680 字符（{runReceipt.Length}）");
+            Check.True(runReceipt.Length <= 770, $"run 起跑回执超过 770 字符（{runReceipt.Length}）");
         }
         catch (Exception ex)
         {
@@ -620,7 +642,7 @@ internal static class KnowledgeSuite
 
     /// <summary>
     /// 主循环回执只有一个 <c>next</c>（tool + why），不再有三段式 pipeline；规则随回执挂一条
-    /// （create / save → boundary，write / edit → shape，check / run → stop）。
+    /// （create / write / edit / check / run / save → 各自页的小节）。
     /// 机械错误带能原样回喂 staging_edit 的 fix；edit 一批原子，save 总是先校验。
     /// </summary>
     private static void ReceiptNextAndFix()
@@ -662,12 +684,12 @@ internal static class KnowledgeSuite
                     ["newText"] = row.New,
                 }).ToList());
 
-            // 1. 空 create → next = write，挂 boundary。
+            // 1. 空 create → next = write，挂 shape。
             Dictionary<string, object?> empty = AiToolHandlers.StagingCreate("pipeline", "pipeline", null);
             string id = (string)empty["draftId"]!;
             created.Add(id);
             AssertNext(empty, "ltools_staging_write");
-            Check.False(empty.ContainsKey("rules"), "create 不挂规则（同一规则在 save 挂）");
+            AssertRule(empty, "shape");
 
             // 2. write → next = check，挂 shape。
             stage = "write";
@@ -681,11 +703,11 @@ internal static class KnowledgeSuite
             AssertNext(written, "ltools_staging_check");
             AssertRule(written, "params");
 
-            // 3. 干净 check → next = save，挂 stop；4. save → next = run，挂 boundary。
+            // 3. 干净 check → next = save，挂 fix；4. save → next = run，挂 boundary。
             stage = "cleanCheck";
             Dictionary<string, object?> clean = AiToolHandlers.StagingCheck(id);
             AssertNext(clean, "ltools_staging_save");
-            AssertRule(clean, "stop");
+            AssertRule(clean, "fix");
             Check.False(clean.ContainsKey("issues"), "干净 check 不再回空 issues");
             stage = "save";
             Dictionary<string, object?> saved = AiToolHandlers.StagingSave(id, (string)clean["revision"]!,
@@ -702,7 +724,7 @@ internal static class KnowledgeSuite
                 Edits((toastLine, toastNew)), (string)clean["revision"]!);
             Check.True(edited["blocking"] is 0, "edit 无 error 时 blocking=0");
             AssertNext(edited, "ltools_staging_save");
-            AssertRule(edited, "edit");
+            AssertRule(edited, "minimal");
             var applied = (List<object?>)edited["applied"]!;
             Check.Equal(1, applied.Count, "edit 应报告应用 1 项");
             int editedLine = (int)((Dictionary<string, object?>)applied[0]!)["lineStart"]!;
@@ -719,7 +741,7 @@ internal static class KnowledgeSuite
                 Edits((toastNew, "window.wat")), (string)savedByEdit["savedRevision"]!);
             Check.True(broken["blocking"] is int bad && bad > 0, "未知单元应让 edit blocking>0");
             AssertNext(broken, "ltools_staging_edit");
-            AssertRule(broken, "edit");
+            AssertRule(broken, "minimal");
 
             // 7. fix：未知单元 / 未知参数 / 缺必填都给 fix.edits，原样回喂 staging_edit 能修好。
             stage = "fixUnit";
@@ -794,7 +816,7 @@ internal static class KnowledgeSuite
                 Check.True(fixedEdit["blocking"] is 0, "枚举修法回喂后应无 error");
             }
 
-            // 8. run 起跑 → next = run_output，挂 stop。
+            // 8. run 起跑 → next = run_output，挂 run。
             stage = "run";
             var run = new AiRun { Id = "run_pipeline", DraftId = id, Name = "pipeline", Steps = 1 };
             Dictionary<string, object?> started = AiToolHandlers.RunStarted(run, id, "rev",
@@ -1121,10 +1143,10 @@ internal static class KnowledgeSuite
             "fields/ 目录与 FieldCatalog 必须一一对应");
     }
 
-    /// <summary>每篇字段文档：首行检索别名、≤200 行、被至少一张卡片引用；目录固定 8 篇。</summary>
+    /// <summary>每篇字段文档：首行检索别名、≤200 行、被至少一张卡片引用；目录固定 9 篇。</summary>
     private static void FieldDocsQuality()
     {
-        Check.Equal(8, KnowledgePack.FieldCatalog.Length, "字段文档应收敛到 8 篇");
+        Check.Equal(9, KnowledgePack.FieldCatalog.Length, "字段文档应收敛到 9 篇");
 
         var referenced = KnowledgePack.Cards.Values
             .SelectMany(card => card.KnowledgeRefs)
@@ -1204,8 +1226,8 @@ internal static class KnowledgeSuite
         Dictionary<string, object?> guide = AiToolHandlers.Guide("网页", true);
         Check.True(guide.ContainsKey("routes") && ((System.Collections.IList)guide["routes"]!).Count > 0,
             "guide 应给路线");
-        Check.True(guide.ContainsKey("ruleIds") && ((System.Collections.IList)guide["ruleIds"]!).Count >= 4,
-            "guide 应给规则 id");
+        Check.True(guide.ContainsKey("ruleIds") && ((System.Collections.IList)guide["ruleIds"]!).Count == 3,
+            "guide 只给 3 个规则 id");
 
         foreach (var skill in KnowledgePack.SkillCatalog)
         {

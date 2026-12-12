@@ -1,6 +1,6 @@
 # 条件、循环与并行
 
-> 读法：整篇 ≤1,700 字符；读完就写，不要顺着链接再读。
+> 读法：整篇 ≤1,700 字符；读完再动手，中途只查被指向那一节。
 > 适用：when / 循环 / 并行 / 跨动作 ｜ 不适用：等目标 → `skills/desktop`。
 
 ## 何时用 / 不用
@@ -38,6 +38,7 @@ flow.forEach items=${名单} -> item=当前项 index=下标
 - 并行分支是独立子运行：分支里不能用 `break` / `continue` / `return` / `stop`。
 - `run.start` 的入参是目标动作的 `direction: input` 变量名，写错会被忽略。
 - `run.wait` 的 `done=false` 只表示没等到；输出在 `outputs` 对象里。
+- 只做用户要求的事；不加时钟、剪贴板写入、菜单、额外提示。
 
 ## 写法
 
@@ -64,7 +65,9 @@ ui.toast text="并行收尾：${state}；前台 ${title}"
 ## 自检 / 停
 
 - 循环有上限或可停；分支不写同一个父变量。
+- 先写能跑的最小版本；warning 留到 check 后逐条看。
 
 ## 离开
 
 - 等待目标出现 → `skills/desktop` / `skills/browser`；失败重试 → `fields/failures`。
+- 本页不适用回 `guide`；没有可用单元也不值得写脚本：说不支持，不编造。

@@ -347,7 +347,7 @@ internal static class McpSuite
             string id = createRoot.GetProperty("draftId").GetString()!;
             created.Add(id);
             AssertNext(createRoot, "ltools_staging_write");
-            Check.False(createRoot.TryGetProperty("rules", out _), "create 不挂规则（同一规则在 save 挂）");
+            AssertRules(createRoot, "shape");
 
             // 读结果省略自然默认值：没有素材就不回 files。
             stage = "read";
@@ -355,14 +355,27 @@ internal static class McpSuite
                 () => AiToolHandlers.StagingRead(id));
             Check.False(Parse(read).TryGetProperty("files", out _), "read 没有素材时不应回 files: []");
 
-            // 规则 id 必须在 rules.md 里真实存在，且 guide 只回 id 不回正文。
+            // 挂载表的页与小节必须真实存在；run 的 stateUnknown 分支改挂 boundary 第 3 句。
             stage = "rules";
-            List<string> sectionIds = KnowledgePack.SectionsOf(KnowledgePack.Read("rules"))
-                .Select(section => section.Id).ToList();
-            foreach (string ruleId in RuleAttachments.All.Values.Distinct(StringComparer.Ordinal))
-                Check.True(sectionIds.Contains(ruleId), $"规则 id「{ruleId}」应在 rules.md 里有小节");
+            foreach (RuleAttachments.Mount mount in RuleAttachments.All)
+            {
+                List<string> sectionIds = KnowledgePack.SectionsOf(KnowledgePack.Read(mount.Page))
+                    .Select(section => section.Id).ToList();
+                Check.True(sectionIds.Contains(mount.Section),
+                    $"挂载「{mount.Id}」应在 {mount.Page} 里有「{mount.Section}」小节");
+                Check.True(mount.Id.Length > 0, "挂载应有回执 id");
+            }
+
+            List<Dictionary<string, object?>> unknown = RuleAttachments.Slice("ltools_staging_run", stateUnknown: true);
+            Check.Equal(1, unknown.Count, "stateUnknown 只挂一条");
+            Check.Equal("stateUnknown", (string?)unknown[0]["id"], "stateUnknown 分支的 id");
+            string unknownText = (string)unknown[0]["text"]!;
+            Check.Contains(unknownText, "stateUnknown", "分支正文要讲 stateUnknown");
+            Check.Contains(unknownText, "不重试", "分支正文要讲不重试");
+            Check.False(RuleAttachments.Slice("ltools_staging_run", stateUnknown: false)[0]["id"] is "stateUnknown",
+                "常规 run 回执不挂 stateUnknown");
             Check.Contains((string)AiToolHandlers.Knowledge("rules", null, "boundary", false)["content"]!,
-                "正式动作与子动作对你", "rules 小节可按 id 直接读");
+                "正式动作与子动作只读", "rules 小节可按 id 直接读");
             string guide = AiToolHandlers.Call("ltools_guide", null, () => AiToolHandlers.Guide("文本", false));
             Check.False(guide.Contains("\"rules\"", StringComparison.Ordinal), "guide 只回 ruleIds，不挂规则正文");
 
@@ -384,7 +397,7 @@ internal static class McpSuite
                 () => AiToolHandlers.StagingCheck(id));
             JsonElement cleanRoot = Parse(clean);
             AssertNext(cleanRoot, "ltools_staging_save");
-            AssertRules(cleanRoot, "stop");
+            AssertRules(cleanRoot, "fix");
             Check.False(cleanRoot.TryGetProperty("issues", out _), "干净 check 不应回空 issues");
             Check.True(clean.Length <= 700, $"干净 check 超过 700 字符（{clean.Length}）");
 
@@ -402,7 +415,7 @@ internal static class McpSuite
                 () => AiToolHandlers.StagingCheck(id));
             JsonElement brokenRoot = Parse(broken);
             AssertNext(brokenRoot, "ltools_staging_edit");
-            AssertRules(brokenRoot, "stop");
+            AssertRules(brokenRoot, "fix");
             Check.True(brokenRoot.GetProperty("issues").GetArrayLength() > 0, "错误 check 应带 issues");
             Check.True(broken.Length <= 1500, $"错误 check 超过 1,500 字符（{broken.Length}）");
 
@@ -418,7 +431,7 @@ internal static class McpSuite
             JsonElement failedRoot = Parse(failed);
             Check.False(failedRoot.GetProperty("ok").GetBoolean(), "找不到 oldText 应失败");
             AssertNext(failedRoot, "ltools_staging_edit");
-            AssertRules(failedRoot, "edit");
+            AssertRules(failedRoot, "minimal");
 
             // 空运行：没有 outputs / error / 轨迹时用 note 说清，不留空对象。
             stage = "emptyRun";

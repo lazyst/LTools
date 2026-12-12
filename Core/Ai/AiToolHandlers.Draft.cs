@@ -101,6 +101,7 @@ internal static partial class AiToolHandlers
                 : Next("ltools_staging_save", "校验已通过：可直接保存；不改内容不必再 check");
 
         Remember("ltools_staging_create", null, requestId, payload);
+        RuleAttachments.Attach(payload, "ltools_staging_create");
         return payload;
     }
 

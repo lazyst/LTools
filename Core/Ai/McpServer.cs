@@ -173,11 +173,7 @@ internal static class McpServer
                     Title = "LTools",
                     Version = typeof(McpServer).Assembly.GetName().Version?.ToString(3) ?? "0.0.0",
                 };
-                options.ServerInstructions =
-                    "先调 ltools_guide 取路线。写动作只经草稿：ltools_staging_create 建，ltools_staging_read 看，" +
-                    "ltools_staging_edit 改；ltools_staging_check 通过再 ltools_staging_save。" +
-                    "正式动作与子动作对你只读，采纳由用户在面板左栏点。" +
-                    "ltools_staging_run 要用户先开「允许 AI 真跑」；check 只证明结构与语法。回执带 hint 或 rules 时先读。";
+                options.ServerInstructions = RuleAttachments.ServerInstructions();
             })
             .WithHttpTransport(options => options.Stateless = true);
         builder.Services.Configure<McpServerOptions>(options =>

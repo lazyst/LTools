@@ -1,4 +1,5 @@
 > 检索别名：网页定位器 · locator · css · xpath · role · text · selector
+> 读法：别名只给 knowledge(query) 用；只读被指向的一节，读完回任务，不顺着链接再读。
 
 # 字段：网页定位器
 
@@ -18,19 +19,19 @@ css=.row >> nth=2              # 第 2 个（从 1 开始）
 
 - `index` 参数覆盖定位器末尾的 `>> nth`（0 = 不覆盖）。
 - `role=` 的名称取自可见文字 / `aria-label` / `aria-labelledby` / `title` / `alt` / `value` / `placeholder`。
-- 默认取第 1 个匹配。只读工具 `count > 1` 就收窄（加 class / 父级 / nth），别假定第一个就是目标。
+- 默认取第 1 个匹配。`count > 1` 就收窄（class / 父级 / nth），别假定第一个是目标。
 
 ## 探索顺序
 
 1. `ltools_browser_inspect()` 不带定位器：看页面大纲与候选 locator / matches。
 2. `ltools_browser_inspect(locator)`：看元素详情与匹配数。
 3. `ltools_browser_inspect(locator, fields)`：批量取文本 / 属性（`{"链接":"a@href"}`，**JSON 对象**）。
-4. 写进动作：`browser.click` / `browser.type` / `browser.getText` 等；`browser.extractList` 的 `fields` 是
-   **JSON 文本**（字符串），两种形状别混用。
+4. 写进动作：`browser.click` / `type` / `getText` 等；`browser.extractList` 的 `fields` 是
+   **JSON 文本**，与对象形状别混。
 
 ## 常见坑
 
-- `a@href` 是页面原样属性，可能是相对链接；要绝对地址用 `browser.script` 的 `new URL(href, location.href).href`。
+- `a@href` 是原样属性，可能相对；绝对地址用 `browser.script` 的 `new URL(href, location.href).href`。
 - 页面加载后内容才出现：用 `browser.wait` / `getText(timeoutMs)`，不要 `flow.delay` 猜时间。
 - 站点不在白名单会被扩展按 `precondition` 拦；白名单只看 `health.browser.allowedHosts`。
-- 拾取器（`browser.pick`）需要人点；MCP 真跑会 `needs_human`，先让用户拾取后把 locator 给你。
+- 拾取器（`browser.pick`）要人点；真跑 `needs_human`，让用户拾取后给你 locator。

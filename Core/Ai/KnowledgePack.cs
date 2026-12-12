@@ -16,7 +16,7 @@ namespace LTools.Core.Ai;
 ///   rules.md      边界 / 问不问 / 何时停
 ///   tools.md      25 个非常驻工具的名字与用途
 ///   skills/       11 篇任务手册
-///   fields/       8 篇参数级合同
+///   fields/       9 篇参数级合同
 ///   api.md        脚本 API 索引；api/&lt;域&gt;.md 单域成员
 ///   units/cards.json 手写卡（运行时与自动生成合并）
 ///   .version      生成版本（程序集版本 + 动作单元数 + 全部生成内容的哈希）
@@ -72,6 +72,7 @@ internal static class KnowledgePack
     internal static readonly (string Name, string Title)[] FieldCatalog =
     {
         ("conditions", "条件组（when）"),
+    ("binding", "脚本参数绑定"),
         ("browser-locators", "网页定位器"),
         ("macro-data", "键鼠录制数据"),
         ("special-values", "特殊值（0 / -1 / 留空）"),

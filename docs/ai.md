@@ -89,8 +89,9 @@
   脚本里的字面量 `lt.Actions.RunStep("键")` 也静态扫：未知键 `error`，`flow./sub./script.` 或带 body 的键 `warning`。
 - **next / rules / 省略默认值**：`create / write / edit / check / save / run` 的回执只带一个
   `next: {tool, why}`（下一步调什么、为什么）。
-  `write` 挂 `rules: [{id:"params", text}]`，`edit` 挂 `edit`，`check` 挂 `stop`，`run` 挂 `run`，`save` 挂 `boundary`；
-  正文就是 `rules.md` 同名小节的切片（每条 ≤400 字符，单一来源），`create` 不挂（同一条在 `save` 挂）。
+  规则挂载是「页 + 小节」，每条 ≤400 字符：`create` → `skills/author#shape`，`write` → `skills/author#params`，
+  `edit` → `skills/edit#minimal`，`check` → `skills/author#fix`，`run` → `skills/author#run`，
+  `save` → `rules#boundary`；`run` 的回执带 `stateUnknown` 时改挂 `rules#boundary` 第 3 句。正文只有一处来源。
   机械错误（未知单元 / 未知参数 / 类型 / 枚举 / 缺必填）的 `issues[]` 带 `line` 与 `fix: {edits}`，
   `edits` 可原样回喂 `staging_edit`；需要人判断的语义错误不给 fix。
   读结果省略自然默认值：空 `files` / `issues` / `outputs` / `traces` 不写；`run` 没有输出 / 错误 / 轨迹时
@@ -128,7 +129,7 @@
 
 ```text
 index.md          任务路由（≤3,000 字符；能力地图已移出）
-rules.md          硬规则 / 写作循环 / 停止条件（≤3,000 字符；小节带 {#id}，写作面回执按需挂切片）
+rules.md          边界 / 问不问 / 何时停（≤900 字符；小节带 {#id}，写作面回执按页 + 小节挂切片）
 format.md         格式摘要（≤4,000 字符；日常读这份）
 format-full.md    完整格式（类型表 / 全部字段 / 子动作 / 脚本细节，按需）
 capabilities.md   能力地图（用户想要 → 首选 → 不要）
@@ -252,7 +253,7 @@ files/         图片 / 脚本 / 文本数据 / 生成 DLL（图片 ≤ 16 MB、
 - 真实执行与面板 / 快捷键跑动作同一套保险（运行指示器 + 停止热键 + 结果提示），没有额外确认框。
 - 目标文件先备份（或只对副本操作）；浏览器动作边操作边制作，用 `ltools_browser_inspect` 检查页面状态，
   不要靠固定延迟猜。
-- 知识包（`rules` 的 `run` 小节与 `format-full` 第 7 节）写的是同一套纪律：这是给 agent 的提醒，硬边界仍是 `AllowRealRun`
+- 知识包（`skills/author#run` 与 `rules#boundary`）写的是同一套纪律：这是给 agent 的提醒，硬边界仍是 `AllowRealRun`
   与「正式动作只读」。
 
 ## 7. 界面

@@ -1,6 +1,6 @@
 # 桌面取参与操作
 
-> 读法：整篇 ≤1,600 字符；读完就写，不要顺着链接再读。
+> 读法：整篇 ≤1,600 字符；读完再动手，中途只查被指向那一节。
 > 适用：窗口 / 控件 / 截图 / 取字 / 坐标 / 等待 ｜ 不适用：网页 → `skills/browser`。
 
 ## 何时用 / 不用
@@ -40,6 +40,7 @@ ui.uia name="确定" action="click" timeoutMs=8000
 - 命中类（点击 / 读文本 / 点图 / 点字）找不到才是失败。
 - 点不动就是没找对：收窄标题 / 调 `minScore` / 换控件。
 - `screen.capture(mode=interactive)` 与 `screen.pickPoint` 要人操作，真跑返回 `needs_human`。
+- 只做用户要求的事；不加时钟、剪贴板写入、菜单、额外提示。
 
 ## 试跑 {#run}
 
@@ -48,7 +49,9 @@ ui.uia name="确定" action="click" timeoutMs=8000
 ## 自检 / 停
 
 - 参数来自只读工具的真实输出，不猜坐标。
+- 先写能跑的最小版本；warning 留到 check 后逐条看。
 
 ## 离开
 
 - 网页 → `skills/browser`；文本 / 数据 → `skills/data`；窗口内界面 → `skills/ui`。
+- 本页不适用回 `guide`；没有可用单元也不值得写脚本：说不支持，不编造。

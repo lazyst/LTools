@@ -1,6 +1,6 @@
 # 脚本动作
 
-> 读法：整篇 ≤2,600 字符；读完就写，不要顺着链接再读。
+> 读法：整篇 ≤2,600 字符；读完再动手，中途只查被指向那一节。
 > 适用：整个动作就是一段 C# ｜ 不适用：只有一步要代码 → `skills/author`；要解释器 → `skills/runtimes`。
 
 ## 何时用 / 不用
@@ -30,9 +30,8 @@
 
 - 参数类型只支持 `string / string? / bool / int / long / short / byte / double / float / decimal / DateTime / DateTimeOffset / TimeSpan / string[] / int[] / object / Value`。
 - 默认值写签名里（`string mode = "upper"`），不在变量表里填；没有默认值就是必填。
-- 参数框按变量表询问；同名 `local` 会盖掉签名默认值，空串回落默认值。
-- `staging_run(inputs)` 只用 `Main` 参数名；`-> value=…` 的变量不要与参数同名。
-- 要显式传空串，参数就不要给默认值。
+- 参数绑定（`inputs` 键、空串、同名 `local`）只查 `fields/binding`。
+- `-> value=…` 的变量不要与参数同名。
 
 ## 写法
 
@@ -57,9 +56,9 @@ void Reset()
 
 ## 坑与修法 {#fix}
 
-- 保存后参数被同步成 `input` 变量；不要再手写参数变量。
 - 同名 `local` 或 `out` 变量会让参数取到空值，报「路径为空」时先查这个。
 - 脚本语法错误带行列；按行改，不整篇重写。
+- 只做用户要求的事；不加时钟、剪贴板写入、菜单、额外提示。
 
 ## 试跑 {#run}
 
@@ -69,7 +68,9 @@ void Reset()
 
 - `check` 无 error 且 `runnable=true` 才算能跑。
 - 需要 NuGet / .NET SDK 工程 → `script.dotnet`，见 `skills/runtimes`。
+- 先写能跑的最小版本；warning 留到 check 后逐条看。
 
 ## 离开
 
 - 只补一段代码 → `skills/author`；运行时依赖 → `skills/runtimes`；单元 API → `api`。
+- 本页不适用回 `guide`；没有可用单元也不值得写脚本：说不支持，不编造。

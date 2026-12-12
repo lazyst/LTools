@@ -1,4 +1,5 @@
 > 检索别名：键鼠录制数据 · macro data · input.macro · 回放数据 · 紧凑文本
+> 读法：别名只给 knowledge(query) 用；只读被指向的一节，读完回任务，不顺着链接再读。
 
 # 字段：键鼠录制数据（input.macro）
 

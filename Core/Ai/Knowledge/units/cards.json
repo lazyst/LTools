@@ -1313,8 +1313,8 @@
     "script.action": {
       "aliases": ["脚本动作", "script action", "Main 源码"],
       "summary": "整个动作就是一段 C#：Main 参数 = 动作参数、return = 结果、[ActionMenu] = 右键菜单。",
-      "pitfalls": ["参数只由 Main 签名声明；同名变量会盖掉签名默认值，空串回落默认值；详见 skills/script。", "菜单方法必须无参 void，点击只跑那个方法、不弹参数表单。", "动作只能有一个 script.action 步骤时才显示菜单。"],
-      "refs": ["skills/script", "api"],
+      "pitfalls": ["参数只由 Main 签名声明；同名变量会盖掉签名默认值，空串回落默认值；详见 fields/binding。", "菜单方法必须无参 void，点击只跑那个方法、不弹参数表单。", "动作只能有一个 script.action 步骤时才显示菜单。"],
+      "refs": ["skills/script", "fields/binding", "api"],
       "example": {
         "name": "用脚本动作打招呼",
         "variables": [

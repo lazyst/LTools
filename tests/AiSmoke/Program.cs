@@ -220,7 +220,7 @@ internal static class Program
     {
         Dictionary<string, object?> guide = AiToolHandlers.Guide("网页", true);
         Ok(guide["routes"] is IList routes && routes.Count > 0, "guide 应给路线");
-        Ok(guide["ruleIds"] is IList ids && ids.Count >= 4, "guide 应给规则 id");
+        Ok(guide["ruleIds"] is IList ids && ids.Count == 3, "guide 只给 3 个规则 id");
 
         Dictionary<string, object?> list = AiToolHandlers.Units("窗口", null, null, null, null, 3);
         Ok((int)list["total"]! >= 1, "units 应命中窗口单元");
