@@ -10,9 +10,8 @@
 
 ## 开工顺序
 
-1. `ltools_guide(task)` 拿路线；`normal` 直接带 `routes[].cards`（路线要用的精简卡），读一张就能开工。
-2. 卡里没有的参数：`units_list(query)` 找键 → `docs_get("units/<key>")` 单卡 → 缺参数再 `units_get(key)`；
-   需要完整旧字段才 `sections=full`。
+1. `ltools_guide(task)` 拿路线（≤2 条）；参数与示例用 `ltools_units(key)` 规格卡。
+2. 卡里没有的参数：`ltools_units(query)` 找键 → `ltools_units(key)` 规格卡（参数 / 输出 / 坑 / 示例）。
 3. 需要真实取值（窗口 / 控件 / 屏幕 / 文件 / 接口）时用只读工具探一次，不要猜。
 4. `staging_create(title, description, stepsText=…, check=true)` 一次建草稿 + 写初稿 + 校验（推荐）；
    或先建空草稿再 `staging_write(stepsText=…)`；只改一两处用 `staging_patch`。
@@ -64,7 +63,7 @@ text.clipboard operation="read" -> text=raw
 
 ## 自检清单
 
-- 每个 `in` 的键都在 `units_get(key).inputs` 里；写死的选项值在 `options` 里。
+- 每个 `in` 的键都在 `ltools_units(key).inputs` 里；写死的选项值在 `options` 里。
 - 每个 `out` 的键都在 `outputs` 里，且变量已声明（否则 `check` 给 warning）。
 - `${变量}` 都已声明；图片 / 文件在 `files/` 里。
 - 等待类单元的超时不报错，要当失败就用 `flow.if` 判 `done` / `found`。

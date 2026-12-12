@@ -50,7 +50,7 @@ UnitSpec
 ## 4. 单元清单
 
 以 `StepRegistry.Default` 为准（当前 164 个）；`--selftest --filter declaration` 守「键唯一 / 形状 / 声明完整」，
-`ai/knowledge/units.md` 是同源的自动生成索引（含参数与输出，改完代码自动重写）。
+`ai/knowledge/units.md` 是同源的自动生成目录（只列分类与找法；规格卡由 `ltools_units(key)` 现取，改完代码自动重写）。
 
 - **键鼠与输入**：`input.sendKeys` 模拟按键、`input.mouse` 鼠标操作、`input.clickImage` 图片点击、
   `input.clickText` 文字点击、`input.cursor` 光标位置、`input.waitKey` 等待按键、
@@ -160,7 +160,7 @@ UnitSpec
 - `screen.capture`：`interactive`（默认）等用户框选，其它模式不等。
 
 `mode` 是变量拼出来的判不了，按「会等」保守处理。声明里写了 `RequiresHuman` 的单元，索引行会带
-`需要人操作`，`ltools_units_get` 也返回 `requiresHuman`。
+`需要人操作`，`ltools_units(key)` 也返回 `requiresHuman`。
 
 ## 7. 新增单元的清单
 

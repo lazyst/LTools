@@ -75,7 +75,7 @@ internal static partial class AiToolHandlers
     {
         "version_conflict" => ("草稿内容已被改动：先 staging_open 重读 revision，再决定是否重写。",
             new[] { "rules", "format" }, true),
-        "unknown_unit" => ("键不在注册表：用 units_list 查（先试别名），别发明键。",
+        "unknown_unit" => ("键不在注册表：用 units 查（先试别名），别发明键。",
             new[] { "units", "index" }, true),
         "not_found" => ("按名字没找到：确认目标存在；不要换同义词反复试。",
             new[] { "skills/desktop-inspect" }, true),

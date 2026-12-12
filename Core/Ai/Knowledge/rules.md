@@ -8,7 +8,7 @@
 - 采纳只能由用户在面板左栏的暂存区点；你没有采纳能力，也不要声称已采纳。
 - 真实执行只受「设置 → 连接 → AI 助手 → 允许 AI 真跑」控制；关着时 `staging_run` 与真跑类工具（`probe` / `http` /
   `browser_*`）返回 `real_run_disabled`，别反复重试。
-- 不发明动作单元键、参数键、输出键、选项值。键以 `units_list` / `docs_get("units/<key>")` / `units_get` 为准。
+- 不发明动作单元键、参数键、输出键、选项值。键以 `units` 索引与 `units(key)` 规格卡为准。
 - 脚本动作：参数只在 `Main` 签名里声明，不要写 `variables`；变量为空串时回落签名默认值，中间变量与 `out` 变量另起名字。
   菜单方法用 `[ActionMenu]`（无参 `void`，标题唯一），点击只跑那个方法。
 - 一个意图查一次。没命中就说没命中，不换同义词反复查。
@@ -20,7 +20,7 @@
 - 组合步骤仅用于：需在步骤树里逐步查看、单步重试或调整顺序；需弹出界面（`ui.xaml` / `ui.textWindow`）；或仅 1–2 个单元。
 - 形态由模型判断；用户指定形态时按指定，缺目标 / 路径 / 账号等信息时再询问。
 - 返回值写入 `"out": { "value": "变量名" }`。
-- 脚本 `lt.<域>.<成员>`；`docs_get("api")` 找成员，`docs_get("api/<域>", section="<成员>")` 读；写错 check 报行列。
+- 脚本 `lt.<域>.<成员>`；`knowledge(name="api")` 找成员，`knowledge(name="api/<域>", section="<成员>")` 读；写错 check 报行列。
 
 ## 五步循环
 
@@ -29,7 +29,7 @@
 - 步骤写成「一行一步」文本：`create(stepsText, check=true)` 一次拿草稿 + revision + compact check；
   整份动作文本用 `open(format="text")` 读回，写完再 open 一致。
 - `create` / `write` / `patch` / `check` 都回 `revision`，直接用；只有并发冲突（`version_conflict`）才重读。
-- `guide(task)` 在 `normal` 下带路线精简卡（`routes[].cards`），照卡写；缺参数查单卡。
+- `guide(task)` 给路线（≤2 条）与 `ruleIds`；参数查 `units(key)` 规格卡，示例照抄后只改参数。
 - `staging_patch` 做最小改动；`staging_write` 整份覆盖；两者默认不回 diff（要就 `diff=true`）。
 - 回执 `pipeline`：`stage / next / canSkip`；`create(check)` / `patch(blocking=0)` 回 `checkToken`；
   机械错误按 `issues[].fix` patch。
@@ -57,10 +57,9 @@
 
 ## 读取纪律
 
-- `tools/list` 只挂 10 个常驻工具；其余（`probe` / `screenshot` / `uia_tree` / `actions_get` / `staging_open` /
-  `staging_list` / `staging_delete` / `health` / `browser_*` …）**按名字调用**；清单用 `health.toolGroups` 或
-  `guide(depth="full")`。
+- `tools/list` 只挂 9 个常驻工具；其余（`probe` / `screenshot` / `uia_tree` / `actions_get` / `staging_open` /
+  `staging_list` / `staging_delete` / `health` / `browser_*` …）**按名字调用**；清单见 `guide.more` 或 `health.toolGroups`。
 - 本文件 + `index` 通常够开工；领域细节按 `guide` / 技能里的引用**按需读**。
-- `guide.route.cards` 与 `units_get` 的默认精简卡负责「怎么写」；`sections=full` 才要完整旧字段。
-- 找零散事实用 `knowledge_grep(query)`；单张单元小卡用 `docs_get("units/<key>")`。
-- `units` 只是目录页；示例优先看 `units_get(key).example` 与 `examples`，照抄后只改参数。
+- `units(key)` 的规格卡负责「怎么写」（参数 / 坑 / 示例）；`units` 目录页只列分类。
+- 找零散事实用 `knowledge(query=…)`。
+- `units` 只是目录页；示例优先看 `units(key).example` 与 `examples`，照抄后只改参数。

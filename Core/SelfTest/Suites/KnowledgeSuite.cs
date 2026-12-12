@@ -10,7 +10,7 @@ using ModelContextProtocol.Server;
 namespace LTools.Core.SelfTest;
 
 /// <summary>
-/// 动作单元索引（<c>ltools_units_list</c>）与知识包示例的自检：类型标签、按类型反查，以及示例里写的键 / 参数 / 选项是否真的存在。
+/// 动作单元索引（<c>ltools_units</c>）与知识包示例的自检：类型标签、按类型反查，以及示例里写的键 / 参数 / 选项是否真的存在。
 /// </summary>
 /// <remarks>
 /// 索引是 agent 找动作单元的唯一入口（「谁产数字」「谁能吃文本」都靠它），
@@ -19,7 +19,7 @@ namespace LTools.Core.SelfTest;
 /// </remarks>
 internal static class KnowledgeSuite
 {
-    /// <summary>给 agent 看的类型名（与 <c>units_get</c> 的 <c>type</c> 字段同一套）。</summary>
+    /// <summary>给 agent 看的类型名（与 <c>units(key)</c> 的 <c>type</c> 字段同一套）。</summary>
     private static readonly string[] TypeNames = { "any", "bool", "list", "number", "object", "text" };
 
     public static void Register(List<SelfTestCase> cases)
@@ -41,7 +41,7 @@ internal static class KnowledgeSuite
         cases.Add(new("knowledge", "知识包：别名与知识引用都存在", AliasesAndRefsExist));
         cases.Add(new("knowledge", "知识包：体积预算", SizeBudgets));
         cases.Add(new("knowledge", "知识包：分层文档与精简指针", LayeredDocs));
-        cases.Add(new("knowledge", "工具面：精简卡 / 批量 / guide / 文档体积", ToolTextBudgets));
+        cases.Add(new("knowledge", "工具面：规格卡 / 批量 / guide / 知识体积", ToolTextBudgets));
         cases.Add(new("knowledge", "工具面：紧凑 JSON 回执 ≥30%", CompactReceipt));
         cases.Add(new("knowledge", "工具面：create / write / check / run 回执预算", DraftReceiptBudgets));
         cases.Add(new("knowledge", "工具面：pipeline 阶段 / fix 修法 / patch 回 token", PipelineAndFix));
@@ -49,7 +49,7 @@ internal static class KnowledgeSuite
         cases.Add(new("knowledge", "工具面：requestId 幂等", RequestIdempotent));
         cases.Add(new("knowledge", "check：usedSpecs 回填实际引用单元", CheckUsedSpecs));
         cases.Add(new("knowledge", "check：lt.Actions.RunStep 字面量静态校验", CheckRunUnitLiteral));
-        cases.Add(new("knowledge", "知识包：单卡 md 与 knowledge_grep", UnitMarkdownAndGrep));
+        cases.Add(new("knowledge", "知识包：规格卡与 knowledge 检索", UnitCardsAndSearch));
         cases.Add(new("knowledge", "知识包：manifest 哈希一致", ManifestMatches));
         cases.Add(new("knowledge", "知识包：guide / 技能 / 字段都读得到", GuideAndSkillsReadable));
         cases.Add(new("knowledge", "知识包：能力地图里的单元键都真实注册", IndexKeysRegistered));
@@ -59,43 +59,38 @@ internal static class KnowledgeSuite
         cases.Add(new("knowledge", "工具面：路由与写作闭环工具已暴露", ToolSurfaceHasWritingTools));
     }
 
-    /// <summary>units_list 的卡片必须覆盖注册表里的每一个单元（新单元不需要手写卡片也有摘要）。</summary>
+    /// <summary>索引必须覆盖注册表里的每一个单元（新单元不需要手写卡片也有摘要）；规格卡给出真实必填参数。</summary>
     private static void CardsCoverAllUnits()
     {
         var rows = Rows(Units(null, null, null));
         var registered = StepRegistry.Default.Units.Select(unit => unit.Spec.Key).ToList();
 
-        Check.Equal(registered.Count, rows.Count, "卡片数量应与注册单元一致");
-        var required = Rows(Units(null, null, null, 0, 0, brief: false, fields: "key,required"))
-            .ToDictionary(row => (string)row["key"]!, row => row, StringComparer.OrdinalIgnoreCase);
+        Check.Equal(registered.Count, rows.Count, "索引行数应与注册单元一致");
         foreach (string key in registered)
         {
             Dictionary<string, object?>? row = RowOf(Units(null, null, null), key);
-            Check.True(row != null, $"单元「{key}」没有卡片");
+            Check.True(row != null, $"单元「{key}」没有索引行");
             if (row == null) continue;
             Check.True(row.ContainsKey("summary") && row["summary"] is string text && text.Length > 0,
-                $"单元「{key}」卡片缺少 summary");
-            Check.True(!row.ContainsKey("required"), $"单元「{key}」默认行不该带 required（用 fields 取）");
+                $"单元「{key}」缺少 summary");
+            Check.True(!row.ContainsKey("required"), $"单元「{key}」索引行不该带 required（用 units(key) 取卡）");
 
-            Check.True(required.TryGetValue(key, out Dictionary<string, object?>? requiredRow),
-                $"单元「{key}」用 fields=key,required 取不到");
-            if (requiredRow == null) continue;
             if (!StepRegistry.Default.TryGet(key, out IStepUnit unit))
             {
                 Check.True(false, $"单元「{key}」不在注册表里");
                 continue;
             }
 
+            var card = CardRow(key);
             var expected = unit.Spec.Inputs.Where(input => input.Required).Select(input => input.Key).ToList();
-            var actual = requiredRow.TryGetValue("required", out object? value) && value is IEnumerable<string> keys
-                ? keys.ToList()
-                : new List<string>();
+            var actual = InputsOf(card).Where(input => input["required"] is true)
+                .Select(input => (string)input["key"]!).ToList();
             Check.Equal(string.Join(",", expected), string.Join(",", actual),
                 $"单元「{key}」的必填参数与声明不一致");
         }
 
-        // 分页：limit/offset 不改变 total，hasMore 能继续。
-        Dictionary<string, object?> first = Units(null, null, null, 5, 0);
+        // 分页：limit 不改变 total，hasMore 能继续。
+        Dictionary<string, object?> first = Units(null, null, null, 5);
         Check.Equal(5, Rows(first).Count, "limit=5 应只回 5 条");
         Check.Equal(registered.Count, (int)first["total"]!, "分页不应改变 total");
         Check.True((bool)first["hasMore"]!, "还有剩余时 hasMore 应为真");
@@ -181,7 +176,7 @@ internal static class KnowledgeSuite
             }
         }
 
-        // 别名真的能从 units_list 查到。
+        // 别名真的能从 units 查到。
         foreach (var pair in seen.Take(5))
         {
             var rows = Rows(Units(pair.Key, null, null));
@@ -223,12 +218,12 @@ internal static class KnowledgeSuite
         }
         if (widestName.Length > 0) Check.Note($"最大技能 {widestName} {widestSkill} B / 8192 B");
 
-        string guide = AiToolHandlers.Call("ltools_guide", null, () => AiToolHandlers.Guide(null, "normal"));
+        string guide = AiToolHandlers.Call("ltools_guide", null, () => AiToolHandlers.Guide(null, false));
         int guideChars = guide.Length;
-        Check.True(guideChars <= 2000, $"ltools_guide(默认 normal) 回执超过 2,000 字符（{guideChars}）");
+        Check.True(guideChars <= 2000, $"ltools_guide(默认) 回执超过 2,000 字符（{guideChars}）");
         Check.Note($"guide 默认回执 {guideChars} 字符 / 2000");
 
-        string brief = AiToolHandlers.Call("ltools_guide", null, () => AiToolHandlers.Guide(null, "brief"));
+        string brief = AiToolHandlers.Call("ltools_guide", null, () => AiToolHandlers.Guide(null, true));
         Check.True(brief.Length < guideChars, $"guide(brief) 应比默认更小（{brief.Length} / {guideChars}）");
 
         foreach (Dictionary<string, object?> row in Rows(Units(null, null, null)))
@@ -239,8 +234,8 @@ internal static class KnowledgeSuite
     }
 
     /// <summary>
-    /// P3 分层：format（摘要）/ format-full（全文）/ units（目录）/ capabilities（能力地图）；
-    /// guide 默认不带 toolGroups / rules；精简卡带 docs 单卡指针；units_list 默认只回找键要用的字段。
+    /// 分层：format（摘要）/ format-full（全文）/ units（目录）/ capabilities（能力地图）/ skills（目录）；
+    /// guide 只给路线与 ruleIds（默认再给 next / more）；规格卡用 refs 指向真实知识页，不再有单卡指针。
     /// </summary>
     private static void LayeredDocs()
     {
@@ -259,60 +254,54 @@ internal static class KnowledgeSuite
             "capabilities 应包含能力地图整表");
         Check.True(CheckedOutChars(KnowledgePack.Read("index")) <= 3000, "index 超过 3,000 字符");
 
-        string normal = AiToolHandlers.Call("ltools_guide", null, () => AiToolHandlers.Guide("文本", "normal"));
-        Check.False(normal.Contains("\"toolGroups\"", StringComparison.Ordinal), "guide 默认不应带 toolGroups");
-        Check.False(normal.Contains("\"rules\"", StringComparison.Ordinal), "guide 默认不应带 rules");
-        Check.False(normal.Contains("\"docSlice\"", StringComparison.Ordinal), "命中技能时不该再给 docSlice");
+        string normal = AiToolHandlers.Call("ltools_guide", null, () => AiToolHandlers.Guide("文本", false));
+        Check.False(normal.Contains("\"toolGroups\"", StringComparison.Ordinal), "guide 不应带 toolGroups");
+        Check.False(normal.Contains("\"skills\"", StringComparison.Ordinal), "guide 不应再列技能表");
+        Check.False(normal.Contains("\"cards\"", StringComparison.Ordinal), "guide 不应内联卡片");
+        Check.False(normal.Contains("\"docSlice\"", StringComparison.Ordinal), "guide 不应内联文档片段");
+        Check.False(normal.Contains("\"loop\"", StringComparison.Ordinal), "guide 不应复述五步循环");
 
-        string fullGuide = AiToolHandlers.Call("ltools_guide", null, () => AiToolHandlers.Guide("文本", "full"));
-        Check.True(fullGuide.Contains("\"toolGroups\""), "guide(full) 才带工具目录");
-        foreach (string gone in new[] { "index", "capabilityMap", "rules" })
-            Check.False(fullGuide.Contains($"\"{gone}\"", StringComparison.Ordinal),
-                $"guide(full) 不应再带 {gone}");
+        string brief = AiToolHandlers.Call("ltools_guide", null, () => AiToolHandlers.Guide("文本", true));
+        Check.False(brief.Contains("\"more\"", StringComparison.Ordinal), "guide(brief) 不带隐藏工具目录");
+        Check.False(brief.Contains("\"next\"", StringComparison.Ordinal), "guide(brief) 不带下一步");
 
         foreach (string key in new[] { "browser.open", "script.action", "text.clipboard" })
         {
-            Dictionary<string, object?> card = AiToolHandlers.UnitsGet(key);
-            Check.True(card["docs"] is string docs && docs.StartsWith("units/" + key, StringComparison.Ordinal),
-                $"精简卡「{key}」应带 docs 单卡指针");
+            Dictionary<string, object?> card = CardRow(key);
+            Check.True(card["refs"] is List<string> refs && refs.Count > 0,
+                $"规格卡「{key}」应带真实知识页引用");
+            Check.False(card.ContainsKey("docs"), $"规格卡「{key}」不该再带 units/<key> 指针");
         }
 
-        Dictionary<string, object?> brief = AiToolHandlers.UnitsList(null, null, null, 5, 0);
-        Dictionary<string, object?> row = Rows(brief)[0];
-        Check.True(row.ContainsKey("key") && row.ContainsKey("summary"), "units_list 默认行应有 key / summary");
+        Dictionary<string, object?> row = Rows(Units(null, null, null, 5))[0];
+        Check.True(row.ContainsKey("key") && row.ContainsKey("summary"), "索引行应有 key / summary");
         Check.False(row.ContainsKey("required") || row.ContainsKey("description") || row.ContainsKey("pitfalls"),
-            "units_list 默认行不该带必填 / 长文 / 坑");
+            "索引行不该带必填 / 长文 / 坑");
 
-        Dictionary<string, object?> detailed = AiToolHandlers.UnitsList(null, null, null, 5, 0, brief: false);
-        Dictionary<string, object?> detailedRow = Rows(detailed)[0];
-        Check.True(detailedRow.ContainsKey("name") && detailedRow.ContainsKey("category") &&
-                   detailedRow.ContainsKey("required"),
-            "units_list(brief=false) 应有名称 / 分类 / 必填");
-
-        string cold = AiToolHandlers.Call("ltools_guide", null, () => AiToolHandlers.Guide("冷启动未知单元", "brief"));
+        string cold = AiToolHandlers.Call("ltools_guide", null, () => AiToolHandlers.Guide("冷启动未知单元", true));
         Check.Contains(cold, "\"either\"", "无路线命中的冷启动任务应是 either 形态");
-        Check.True(AiToolHandlers.UnitsList("二维码", null, null, 10, 0)["units"] is { } list &&
+        Check.True(AiToolHandlers.Units("二维码", null, null, null, null, 10)["units"] is { } list &&
                    ((IEnumerable<Dictionary<string, object?>>)list).Any(item =>
                        (string?)item["key"] == "image.qrcodeGen"),
-            "guide 未命中后应能靠 units_list 找到 image.qrcodeGen");
+            "guide 未命中后应能靠 units 找到 image.qrcodeGen");
     }
 
-    /// <summary>P0/P1/P3 的体积红线：默认索引 ≤3,200、单卡 ≤1,300、keys 五张 ≤5,000、guide ≤2,000。</summary>
+    /// <summary>P1 体积红线：索引 ≤3,200、单卡 ≤1,300、keys 五张 ≤5,000、guide ≤2,000、交接知识页 ≤4,000。</summary>
     private static void ToolTextBudgets()
     {
-        string index = AiToolHandlers.Call("ltools_units_list", null,
-            () => AiToolHandlers.UnitsList(null, null, null, 30, 0));
-        Check.True(index.Length <= 3200, $"units_list 默认回执超过 3,200 字符（{index.Length}）");
-        Check.Note($"units_list 默认 {index.Length} 字符 / 3200");
+        string index = AiToolHandlers.Call("ltools_units", null,
+            () => AiToolHandlers.Units(null, null, null, null, null, 30));
+        Check.True(index.Length <= 3200, $"units 索引超过 3,200 字符（{index.Length}）");
+        Check.Note($"units 索引 {index.Length} 字符 / 3200");
 
-        string filtered = AiToolHandlers.Call("ltools_units_list", null,
-            () => AiToolHandlers.UnitsList("窗口", null, null, 30, 0));
-        Check.True(filtered.Length <= 4000, $"units_list(query) 超过 4,000 字符（{filtered.Length}）");
+        string filtered = AiToolHandlers.Call("ltools_units", null,
+            () => AiToolHandlers.Units("窗口", null, null, null, null, 30));
+        Check.True(filtered.Length <= 4000, $"units(query) 超过 4,000 字符（{filtered.Length}）");
 
-        string one = AiToolHandlers.Call("ltools_units_get", null,
-            () => AiToolHandlers.UnitsGet("text.clipboard"));
-        Check.True(one.Length <= 1300, $"units_get 单张精简卡超过 1,300 字符（{one.Length}）");
-        Check.Note($"units_get(text.clipboard) {one.Length} 字符 / 1300");
+        string one = AiToolHandlers.Call("ltools_units", null,
+            () => AiToolHandlers.Units(null, "text.clipboard", null, null, null, 30));
+        Check.True(one.Length <= 1300, $"units(key) 单张规格卡超过 1,300 字符（{one.Length}）");
+        Check.Note($"units(text.clipboard) {one.Length} 字符 / 1300");
 
         int maxCard = 0;
         string maxKey = "";
@@ -326,99 +315,86 @@ internal static class KnowledgeSuite
             maxKey = unit.Spec.Key;
         }
 
-        Check.True(maxCard <= 1300, $"精简卡最大 {maxCard} 字符（{maxKey}）超过 1,300");
-        Check.Note($"最大精简卡 {maxKey} {maxCard} 字符 / 1300");
+        Check.True(maxCard <= 1300, $"规格卡最大 {maxCard} 字符（{maxKey}）超过 1,300");
+        Check.Note($"最大规格卡 {maxKey} {maxCard} 字符 / 1300");
 
-        string many = AiToolHandlers.Call("ltools_units_get", null,
-            () => AiToolHandlers.UnitsGetBatch(null,
-                new[] { "text.clipboard", "text.process", "data.list", "data.json", "ui.toast" }));
-        Check.True(many.Length <= 5000, $"units_get keys 五张超过 5,000 字符（{many.Length}）");
-        Check.Note($"units_get 五张 {many.Length} 字符 / 5000");
+        string many = AiToolHandlers.Call("ltools_units", null,
+            () => AiToolHandlers.Units(null, null,
+                new[] { "text.clipboard", "text.process", "data.list", "data.json", "ui.toast" },
+                null, null, 30));
+        Check.True(many.Length <= 5000, $"units keys 五张超过 5,000 字符（{many.Length}）");
+        Check.Note($"units 五张 {many.Length} 字符 / 5000");
 
         string guideNormal = AiToolHandlers.Call("ltools_guide", null,
-            () => AiToolHandlers.Guide("文本", "normal"));
-        Check.True(guideNormal.Length <= 2000, $"guide(task, normal) 超过 2,000 字符（{guideNormal.Length}）");
-        Check.True(guideNormal.Contains("\"cards\"", StringComparison.Ordinal),
-            "guide(normal) 应直接带路线精简卡");
+            () => AiToolHandlers.Guide("文本", false));
+        Check.True(guideNormal.Length <= 2000, $"guide(task) 超过 2,000 字符（{guideNormal.Length}）");
+        Check.True(guideNormal.Contains("\"routes\"", StringComparison.Ordinal), "命中任务应给路线");
         Check.True(guideNormal.Contains("script.action", StringComparison.Ordinal),
-            "文本类任务的路线卡应是 script.action");
-        Check.False(guideNormal.Contains("\"docSlice\"", StringComparison.Ordinal),
-            "命中技能路由时不该再给 docSlice");
+            "文本类任务的路线应是 script.action");
+        Check.False(guideNormal.Contains("\"cards\"", StringComparison.Ordinal),
+            "guide 不该再内联卡片");
 
         string guideDefault = AiToolHandlers.Call("ltools_guide", null,
-            () => AiToolHandlers.Guide(null, "normal"));
+            () => AiToolHandlers.Guide(null, false));
         Check.True(guideDefault.Length <= 2000, $"guide() 默认超过 2,000 字符（{guideDefault.Length}）");
         Check.False(guideDefault.Contains("\"toolGroups\"", StringComparison.Ordinal),
-            "guide 默认不应再带 toolGroups");
-        Check.False(guideDefault.Contains("\"rules\"", StringComparison.Ordinal),
-            "guide 默认不应再带 rules");
+            "guide 不应再带 toolGroups");
+        Check.True(guideDefault.Contains("\"more\"", StringComparison.Ordinal),
+            "guide 默认应给隐藏工具目录");
+        Check.True(guideDefault.Contains("\"ruleIds\"", StringComparison.Ordinal),
+            "guide 应给规则 id");
 
         string guideBrief = AiToolHandlers.Call("ltools_guide", null,
-            () => AiToolHandlers.Guide("网页", "brief"));
+            () => AiToolHandlers.Guide("网页", true));
         Check.True(guideBrief.Length <= 2000, $"guide(brief) 超过 2,000 字符（{guideBrief.Length}）");
 
-        string docs = AiToolHandlers.Call("ltools_docs_get", null,
-            () => AiToolHandlers.DocsGet(null, new[] { "fields/conditions", "fields/failures" }));
-        Check.True(docs.Length <= 4000, $"docs_get(names) 超过 4,000 字符（{docs.Length}）");
-
-        string formatDoc = AiToolHandlers.Call("ltools_docs_get", null,
-            () => AiToolHandlers.DocsGet("format"));
-        Check.True(formatDoc.Length <= 4000, $"docs_get(format) 超过 4,000 字符（{formatDoc.Length}）");
+        string formatDoc = AiToolHandlers.Call("ltools_knowledge", null,
+            () => AiToolHandlers.Knowledge("format", null, null, false));
+        Check.True(formatDoc.Length <= 4000, $"knowledge(format) 超过 4,000 字符（{formatDoc.Length}）");
         Check.True(formatDoc.Contains("format-full", StringComparison.Ordinal),
             "format 摘要应指向 format-full");
 
-        Dictionary<string, object?> fullDoc = AiToolHandlers.DocsGet("format-full");
+        Dictionary<string, object?> fullDoc = AiToolHandlers.Knowledge("format-full", null, null, false);
         Check.True(fullDoc["content"] is string fullContent && fullContent.Length > formatDoc.Length * 2,
             "format-full 应是完整版");
         Check.True(((string)fullDoc["content"]!).Contains("## 8.", StringComparison.Ordinal),
             "format-full 应保留子动作章节");
 
-        Dictionary<string, object?> unitsDoc = AiToolHandlers.DocsGet("units");
+        Dictionary<string, object?> unitsDoc = AiToolHandlers.Knowledge("units", null, null, false);
         Check.True(unitsDoc["content"] is string unitsContent && unitsContent.Length <= 1500,
             "units 应是目录页（≤1,500 字符）");
         Check.False(((string)unitsDoc["content"]!).Contains("- `flow.if`", StringComparison.Ordinal),
             "units 目录不应内嵌全部单元");
 
-        Dictionary<string, object?> slice = AiToolHandlers.DocsGet("format", null, 0, 5);
-        Check.Equal(5, ((string)slice["content"]!).Split('\n').Length, "docs_get(limit=5) 应只回 5 行");
-        Check.True((bool)slice["hasMore"]!, "还有后续行时 hasMore=true");
-        bool rangeFailed = false;
-        try { AiToolHandlers.DocsGet("format", null, 999_999); }
-        catch (AiToolException ex)
+        Dictionary<string, object?> skillsDoc = AiToolHandlers.Knowledge("skills", null, null, false);
+        Check.Equal("page", (string?)skillsDoc["kind"], "skills 应是技能目录页");
+        Check.True(((string)skillsDoc["content"]!).Contains("skills/author-action", StringComparison.Ordinal),
+            "skills 目录应列出技能名");
+
+        Dictionary<string, object?> slice = AiToolHandlers.Knowledge("api/window", null, "find", false);
+        Check.True(((string)slice["content"]!).Contains("Find", StringComparison.Ordinal),
+            "knowledge(section) 应只回那一节");
+
+        Dictionary<string, object?> compact = CardRow("browser.open");
+        Check.True(compact.ContainsKey("inputs") && compact.ContainsKey("outputs"),
+            "规格卡应有 inputs / outputs");
+        Check.False(compact.ContainsKey("description") || compact.ContainsKey("category") ||
+                    compact.ContainsKey("oneLine"), "规格卡不该带 description / category / oneLine");
+
+        int withExample = 0, withPitfalls = 0;
+        foreach (IStepUnit unit in StepRegistry.Default.Units)
         {
-            rangeFailed = true;
-            Check.Equal("precondition", ex.Code, "越界 offset 的错误码");
-            Check.Contains(ex.Message, "可用", "越界 offset 应给可用范围");
+            Dictionary<string, object?> card = KnowledgePack.CompactCard(unit.Spec);
+            if (card.ContainsKey("example")) withExample++;
+            if (card.ContainsKey("pitfalls")) withPitfalls++;
         }
 
-        Check.True(rangeFailed, "越界 offset 应报错而不是静默空内容");
-
-        // 默认精简、sections=full 仍保留全部旧字段。
-        Dictionary<string, object?> compact = AiToolHandlers.UnitsGet("browser.open");
-        Check.True(compact.ContainsKey("oneLine") && compact.ContainsKey("inputs"), "默认应是精简卡");
-        Check.False(compact.ContainsKey("description"), "精简卡不该再带 description");
-
-        Dictionary<string, object?> full = AiToolHandlers.UnitsGet("browser.open", "full");
-        foreach (string field in new[]
-                 {
-                     "key", "name", "category", "kind", "summary", "aliases", "body", "conditions",
-                     "condition", "dynamicInputs", "requiresHuman", "failures", "probeable", "description",
-                     "inputs", "outputs",
-                 })
-            Check.True(full.ContainsKey(field), $"sections=full 缺少旧字段：{field}");
-
-        var inputs = (List<Dictionary<string, object?>>)full["inputs"]!;
-        foreach (string field in new[]
-                 {
-                     "key", "label", "type", "editor", "required", "default", "visibleWhen", "options",
-                     "labels", "raw", "description", "hint", "specialValues", "optionParams", "enabledWhen",
-                 })
-            Check.True(inputs[0].ContainsKey(field), $"sections=full 的输入缺少旧字段：{field}");
-
-        Dictionary<string, object?> example = AiToolHandlers.UnitsGet("window.wait", "full");
-        Check.True(example.ContainsKey("example") && example.ContainsKey("pitfalls"),
-            "window.wait 的完整卡应带 example / pitfalls");
+        Check.True(withPitfalls == StepRegistry.Default.Units.Count, "每张规格卡都应带 pitfalls");
+        Check.True(withExample >= 20, $"规格卡应普遍带 example（实际 {withExample}）");
+        Check.Note($"规格卡：{withExample} 张带 example / {withPitfalls} 张带 pitfalls");
+        Check.True(CardRow("window.wait").ContainsKey("pitfalls"), "window.wait 的规格卡应带 pitfalls");
     }
+
 
     /// <summary>按「git 检出后」的字节数算：统一成 CRLF（本机工作副本的 LF 会比 CI 少一行 1 字节）。</summary>
     private static int CheckedOutBytes(string text) =>
@@ -427,10 +403,10 @@ internal static class KnowledgeSuite
     /// <summary>字符数（UTF-16）：统一成 LF，避免本机 / CI 的行尾差异。</summary>
     private static int CheckedOutChars(string text) => text.Replace("\r\n", "\n").Length;
 
-    /// <summary>同一个 units_list 内容：缩进 JSON vs 实际紧凑回执，字符数应至少降 30%。</summary>
+    /// <summary>同一个 units 索引内容：缩进 JSON vs 实际紧凑回执，字符数应至少降 30%。</summary>
     private static void CompactReceipt()
     {
-        Dictionary<string, object?> content = AiToolHandlers.UnitsList(null, null, null, 30, 0);
+        Dictionary<string, object?> content = AiToolHandlers.Units(null, null, null, null, null, 30);
         content.TryAdd("ok", true);
         var indentedOptions = new JsonSerializerOptions
         {
@@ -438,8 +414,8 @@ internal static class KnowledgeSuite
             Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         };
         string indented = JsonSerializer.Serialize(content, indentedOptions);
-        string compact = AiToolHandlers.Call("ltools_units_list", null,
-            () => AiToolHandlers.UnitsList(null, null, null, 30, 0));
+        string compact = AiToolHandlers.Call("ltools_units", null,
+            () => AiToolHandlers.Units(null, null, null, null, null, 30));
         Check.True(compact.Length <= indented.Length * 0.70,
             $"紧凑回执应比缩进至少小 30%（{compact.Length} / {indented.Length}）");
         Check.Note($"紧凑 {compact.Length} 字符 vs 缩进 {indented.Length}（-{100 - compact.Length * 100 / indented.Length}%）");
@@ -477,8 +453,8 @@ internal static class KnowledgeSuite
             var specs = (List<Dictionary<string, object?>>)check["usedSpecs"]!;
             Check.Equal(2, specs.Count, "usedSpecs 应回两个实际引用单元（同键去重）");
             Dictionary<string, object?> clipboard = specs.First(row => (string?)row["key"] == "text.clipboard");
-            Check.True(((string)clipboard["oneLine"]!).StartsWith("text.clipboard(", StringComparison.Ordinal),
-                "usedSpecs 应带一行签名");
+            Check.True(clipboard.ContainsKey("name") && clipboard.ContainsKey("summary"),
+                "usedSpecs 应带名称与摘要");
             var inputs = (List<Dictionary<string, object?>>)clipboard["inputs"]!;
             Check.True(inputs.Any(row => (string?)row["key"] == "operation"), "usedSpecs 应含实际用到的输入");
             StepRegistry.Default.TryGet("text.clipboard", out var clipboardUnit);
@@ -984,35 +960,35 @@ internal static class KnowledgeSuite
         }
     }
 
-    /// <summary>单元单卡 md ≤1 KB；docs_get 能按 units/&lt;key&gt; 读；knowledge_grep 能命中文档事实。</summary>
-    private static void UnitMarkdownAndGrep()
+    /// <summary>单卡已并入 units：卡片带 pitfalls / example；不再生成 units/*.md；检索仍覆盖 cards.json。</summary>
+    private static void UnitCardsAndSearch()
     {
         string unitsRoot = Path.Combine(KnowledgePack.Dir, "units");
         string[] unitFiles = Directory.Exists(unitsRoot)
             ? Directory.GetFiles(unitsRoot, "*.md", SearchOption.AllDirectories)
             : Array.Empty<string>();
-        Check.Equal(StepRegistry.Default.Units.Count, unitFiles.Length,
-            "每个注册单元都应有一份 units/<分类>/<key>.md");
-        foreach (string file in unitFiles)
-            Check.True(new FileInfo(file).Length <= 1024,
-                $"单卡 md 超过 1 KB：{Path.GetRelativePath(KnowledgePack.Dir, file)}（{new FileInfo(file).Length}）");
+        Check.Equal(0, unitFiles.Length, "不再生成 units/<key>.md 单卡");
 
-        string path = Path.Combine(unitsRoot, "script", "script.action.md");
-        Check.True(File.Exists(path), "应生成 units/script/script.action.md");
+        Dictionary<string, object?> card = CardRow("script.action");
+        Check.Equal("script.action", (string?)card["key"], "units(key) 应回对应单元");
+        Check.True(card.ContainsKey("pitfalls") && card.ContainsKey("example"),
+            "script.action 卡应带 pitfalls / example");
+        Check.False(card.ContainsKey("docs"), "卡片不再指向 units/<key> 单卡");
 
-        Dictionary<string, object?> doc = AiToolHandlers.DocsGet("units/script.action");
-        Check.True(doc["content"] is string text && text.Contains("script.action", StringComparison.Ordinal),
-            "docs_get(units/script.action) 应读到单卡");
-        Dictionary<string, object?> slashed = AiToolHandlers.DocsGet("units/script/script.action");
-        Check.Equal((string?)doc["content"], (string?)slashed["content"],
-            "docs_get(units/<分类>/<key>) 应读到同一份单卡");
-
-        Dictionary<string, object?> grep = AiToolHandlers.KnowledgeGrep("staging_run", null, 20, false);
+        Dictionary<string, object?> grep = AiToolHandlers.Knowledge(null, "staging_run", null, false);
+        Check.Equal("search", (string?)grep["kind"], "检索回执应是 search");
         var matches = (List<Dictionary<string, object?>>)grep["matches"]!;
-        Check.True(matches.Count is >= 5 and <= 20, $"knowledge_grep 应命中 5–20 条（实际 {matches.Count}）");
+        Check.True(matches.Count is >= 5 and <= 20, $"knowledge 检索应命中 5–20 条（实际 {matches.Count}）");
         Check.True(matches.All(row => row["name"] is string && row["line"] is int && row["text"] is string),
-            "grep 每条应有 name / line / text");
+            "检索每条应有 name / line / text");
+
+        // 单卡文本并进 cards.json 后仍要能被检索到（否则知识从工具面消失）。
+        Dictionary<string, object?> cardHit = AiToolHandlers.Knowledge(null, "不是精确标题", null, false);
+        var cardMatches = (List<Dictionary<string, object?>>)cardHit["matches"]!;
+        Check.True(cardMatches.Any(row => (string?)row["name"] == "units/cards.json"),
+            "knowledge 检索应扫到 units/cards.json");
     }
+
 
     /// <summary>manifest 里每个文件的哈希必须与磁盘内容一致；版本 / 单元数 / 技能数对得上。</summary>
     private static void ManifestMatches()
@@ -1026,10 +1002,10 @@ internal static class KnowledgeSuite
         Check.Equal(StepRegistry.Default.Units.Count, manifest.UnitCount, "manifest 单元数不对");
         Check.Equal(KnowledgePack.SkillCatalog.Length, manifest.SkillCount, "manifest 技能数不对");
         Check.Equal(KnowledgePack.Cards.Count, manifest.CardCount, "manifest 卡片数不对");
-        int docs = 9 + KnowledgePack.SkillCatalog.Length + KnowledgePack.FieldCatalog.Length +
+        int docs = 10 + KnowledgePack.SkillCatalog.Length + KnowledgePack.FieldCatalog.Length +
                    KnowledgePack.DocCatalog.Length + 1 + 1 + LTools.Features.Script.LtApiSurface.Domains.Count;
-        Check.Equal(StepRegistry.Default.Units.Count + docs, manifest.Files.Count,
-            "manifest 文件数应 = 单元单卡 + 文档 / 清单");
+        Check.Equal(docs, manifest.Files.Count,
+            "manifest 文件数应 = 知识文档 / 清单（单卡已并入 units，不再落盘）");
 
         foreach (var pair in manifest.Files)
         {
@@ -1130,25 +1106,29 @@ internal static class KnowledgeSuite
 
     private static void GuideAndSkillsReadable()
     {
-        Dictionary<string, object?> guide = AiToolHandlers.Guide("网页", "brief");
+        Dictionary<string, object?> guide = AiToolHandlers.Guide("网页", true);
         Check.True(guide.ContainsKey("routes") && ((System.Collections.IList)guide["routes"]!).Count > 0,
             "guide 应给路线");
-        Check.True(guide.ContainsKey("skills") && ((System.Collections.IList)guide["skills"]!).Count >= 6,
-            "guide 应列技能");
+        Check.True(guide.ContainsKey("ruleIds") && ((System.Collections.IList)guide["ruleIds"]!).Count >= 4,
+            "guide 应给规则 id");
+
+        Dictionary<string, object?> catalog = AiToolHandlers.Knowledge("skills", null, null, false);
+        Check.True(((string)catalog["content"]!).Contains("skills/author-action", StringComparison.Ordinal),
+            "skills 目录应列出技能名");
 
         foreach (var skill in KnowledgePack.SkillCatalog)
         {
-            Dictionary<string, object?> payload = AiToolHandlers.SkillLoad(skill.Name);
+            Dictionary<string, object?> payload = AiToolHandlers.Knowledge("skills/" + skill.Name, null, null, false);
             Check.True(payload["content"] is string content && content.Length > 200,
                 $"技能「{skill.Name}」内容太短");
         }
 
         bool unknown = false;
-        try { AiToolHandlers.SkillLoad("no-such-skill"); }
+        try { AiToolHandlers.Knowledge("skills/no-such-skill", null, null, false); }
         catch (AiToolException ex)
         {
             unknown = true;
-            Check.Equal("unknown_skill", ex.Code, "未知技能的错误码");
+            Check.Equal("unknown_doc", ex.Code, "未知技能的错误码");
         }
 
         Check.True(unknown, "未知技能应报错");
@@ -1170,7 +1150,7 @@ internal static class KnowledgeSuite
 
         foreach (string name in new[]
                  {
-                     "ltools_guide", "ltools_skill_list", "ltools_skill_load",
+                     "ltools_guide", "ltools_knowledge", "ltools_units",
                      "ltools_staging_patch", "ltools_staging_history", "ltools_staging_restore",
                      "ltools_staging_diff", "ltools_staging_export", "ltools_staging_adoption_preview",
                      "ltools_apps_search",
@@ -1219,28 +1199,27 @@ internal static class KnowledgeSuite
     }
 
     /// <summary>
-    /// 五份知识文件都要能通过 <c>ltools_docs_get</c> 读到：agent 只认工具回执，
+    /// 知识页都要能通过 <c>ltools_knowledge</c> 读到：agent 只认工具回执，
     /// 文件在磁盘上但工具读不出来等于没有。顺带确认 <c>ui</c> / <c>browser</c> 不再漏在工具说明之外。
     /// </summary>
     private static void DocsRead()
     {
-        foreach (string name in new[] { "format", "format-full", "capabilities", "units", "examples", "browser", "ui", "script", "action-units" })
+        foreach (string name in new[] { "format", "format-full", "capabilities", "units", "skills", "examples", "browser", "ui", "script", "action-units" })
         {
-            Dictionary<string, object?> payload = AiToolHandlers.DocsGet(name);
-            Check.Equal(name, (string?)payload["name"], $"docs_get({name}) 返回的名字");
+            Dictionary<string, object?> payload = AiToolHandlers.Knowledge(name, null, null, false);
+            Check.Equal(name, (string?)payload["name"], $"knowledge({name}) 返回的名字");
             string content = FullContent(name, payload);
-            Check.True(content.Length > 200, $"docs_get({name}) 的内容太短：知识包没生成？");
-            Check.True(payload.ContainsKey("version"), $"docs_get({name}) 应带版本号");
+            Check.True(content.Length > 200, $"knowledge({name}) 的内容太短：知识包没生成？");
         }
 
         // 摘要 / 全文 / 目录的分层：format 指向 format-full，units 只是目录。
-        string format = (string)AiToolHandlers.DocsGet("format")["content"]!;
+        string format = (string)AiToolHandlers.Knowledge("format", null, null, false)["content"]!;
         Check.True(format.Contains("format-full", StringComparison.Ordinal), "format 应指向 format-full");
-        string units = (string)AiToolHandlers.DocsGet("units")["content"]!;
-        Check.True(units.Contains("units_list", StringComparison.Ordinal) &&
+        string units = (string)AiToolHandlers.Knowledge("units", null, null, false)["content"]!;
+        Check.True(units.Contains("units(", StringComparison.Ordinal) &&
                    !units.Contains("- `flow.if`", StringComparison.Ordinal),
             "units 应是目录页而不是全量索引");
-        string capabilities = (string)AiToolHandlers.DocsGet("capabilities")["content"]!;
+        string capabilities = (string)AiToolHandlers.Knowledge("capabilities", null, null, false)["content"]!;
         Check.True(capabilities.Contains("window.wait", StringComparison.Ordinal),
             "capabilities 应包含能力地图整表");
 
@@ -1256,7 +1235,7 @@ internal static class KnowledgeSuite
         Check.True(browser.Contains("没有干跑"), "browser.md 应说明真实执行纪律");
         Check.True(browser.Contains("browser.pick"), "browser.md 应标注拾取器需要人操作");
 
-        // docs/ 的两篇长文档也必须经 docs_get 读到（agent 不读仓库文件）。
+        // docs/ 的两篇长文档也必须经 knowledge 读到（agent 不读仓库文件）。
         string script = FullContent("script");
         Check.True(script.Contains("lt.Actions.CallSub") && script.Contains("permission"),
             "script.md 应说明 lt.Actions 与权限");
@@ -1267,30 +1246,28 @@ internal static class KnowledgeSuite
         Check.True(KnowledgePack.Read("fields/failures").Contains("retryOn"), "fields/failures 应说明 retryOn");
     }
 
-    /// <summary>整页内容：整页返回的直接取 content；大纲则逐节读完再拼起来。</summary>
+    /// <summary>整页内容：整页回执直接取 content；大纲则逐节读完再拼起来。</summary>
     private static string FullContent(string name, Dictionary<string, object?>? payload = null)
     {
-        payload ??= AiToolHandlers.DocsGet(name);
+        payload ??= AiToolHandlers.Knowledge(name, null, null, false);
         if (payload.TryGetValue("content", out object? value) && value is string content) return content;
 
         Check.True(payload["sections"] is List<Dictionary<string, object?>> { Count: > 0 },
-            $"docs_get({name}) 既没有 content 也没有小节清单");
+            $"knowledge({name}) 既没有 content 也没有小节清单");
         if (payload["sections"] is not List<Dictionary<string, object?>> sections) return "";
 
         return string.Join("\n", sections.Select(section =>
-            (string)AiToolHandlers.DocsGet(name, section: (string)section["id"]!)["content"]!));
+            (string)AiToolHandlers.Knowledge(name, null, (string)section["id"]!, false)["content"]!));
     }
 
-    /// <summary>按小节取：默认清单、单节、未知小节列可用、例外页仍整页。</summary>
+    /// <summary>按小节取：默认清单、单节、未知小节列可用、例外页仍整页、name / query 互斥。</summary>
     private static void DocsSections()
     {
         KnowledgePack.Ensure();
         var members = LTools.Features.Script.LtApiSurface.Of("window");
-        Dictionary<string, object?> outline = AiToolHandlers.DocsGet("api/window");
-        Check.Equal("outline", (string?)outline["kind"], "api/window 默认应是页首 + 小节清单");
+        Dictionary<string, object?> outline = AiToolHandlers.Knowledge("api/window", null, null, false);
+        Check.Equal("outline", (string?)outline["kind"], "api/window 默认应是小节清单");
         Check.False(outline.ContainsKey("content"), "大纲不该带整页正文");
-        Check.True(outline["head"] is string head && head.Contains("lt.Window", StringComparison.Ordinal),
-            "大纲应带页首（lt.Window 标题）");
         Check.True(outline["sections"] is List<Dictionary<string, object?>> list &&
                    list.Count == members.Count,
             "api/window 的小节数应等于成员数");
@@ -1301,21 +1278,22 @@ internal static class KnowledgeSuite
         }
 
         string page = KnowledgePack.Read("api/window");
-        Dictionary<string, object?> find = AiToolHandlers.DocsGet("api/window", section: "find");
+        Dictionary<string, object?> find = AiToolHandlers.Knowledge("api/window", null, "find", false);
         Check.Equal("find", (string?)find["section"], "section 回显锚点");
         string findText = (string)find["content"]!;
         Check.True(findText.Contains("Find", StringComparison.Ordinal) && findText.Contains("示例："),
             "单节应含签名与示例");
         Check.True(findText.Length < page.Length, "单节应短于整页");
 
-        Dictionary<string, object?> titled = AiToolHandlers.DocsGet("api/window", section: "Find");
+        Dictionary<string, object?> titled = AiToolHandlers.Knowledge("api/window", null, "Find", false);
         Check.Equal(findText, (string?)titled["content"], "锚点大小写不敏感");
 
-        Dictionary<string, object?> limited = AiToolHandlers.DocsGet("api/window", section: "find", limit: 1);
-        Check.Equal(1, ((string)limited["content"]!).Split('\n').Length, "section 内也可按行切片");
+        Dictionary<string, object?> formatSection = AiToolHandlers.Knowledge("format", null, "结构", false);
+        Check.True(((string)formatSection["content"]!).Contains("## 1. 结构", StringComparison.Ordinal),
+            "整页文档也能按小节取");
 
         bool unknown = false;
-        try { AiToolHandlers.DocsGet("api/window", section: "no-such"); }
+        try { AiToolHandlers.Knowledge("api/window", null, "no-such", false); }
         catch (AiToolException ex)
         {
             unknown = true;
@@ -1325,14 +1303,14 @@ internal static class KnowledgeSuite
 
         Check.True(unknown, "未知小节应报错而不是空内容");
 
-        string errorReceipt = AiToolHandlers.Call("ltools_docs_get", null,
-            () => AiToolHandlers.DocsGet("api/window", section: "no-such"));
+        string errorReceipt = AiToolHandlers.Call("ltools_knowledge", null,
+            () => AiToolHandlers.Knowledge("api/window", null, "no-such", false));
         Check.Contains(errorReceipt, "unknown_section", "错误回执应带 unknown_section");
         Check.Contains(errorReceipt, "find", "错误回执应列出可用锚点");
         Check.Note("未知 section 回执：" + errorReceipt);
 
         bool noSections = false;
-        try { AiToolHandlers.DocsGet("capabilities", section: "x"); }
+        try { AiToolHandlers.Knowledge("capabilities", null, "x", false); }
         catch (AiToolException ex)
         {
             noSections = true;
@@ -1341,26 +1319,46 @@ internal static class KnowledgeSuite
 
         Check.True(noSections, "无小节页传 section 应报错");
 
-        // 例外：format / units 单卡仍整页。
-        Check.True(AiToolHandlers.DocsGet("format")["content"] is string formatText &&
+        // 例外：format 仍整页；单卡不再是知识页。
+        Check.True(AiToolHandlers.Knowledge("format", null, null, false)["content"] is string formatText &&
                    formatText.Contains("## ", StringComparison.Ordinal), "format 应保持整页");
-        Check.True(AiToolHandlers.DocsGet("units/script.action")["content"] is string card &&
-                   card.Contains("script.action", StringComparison.Ordinal), "units/<key> 应保持整页");
+        bool noUnitPage = false;
+        try { AiToolHandlers.Knowledge("units/script.action", null, null, false); }
+        catch (AiToolException ex)
+        {
+            noUnitPage = true;
+            Check.Equal("unknown_doc", ex.Code, "单卡不是知识页");
+            Check.Contains(ex.Message, "ltools_units", "单卡错误应指向 ltools_units");
+        }
+
+        Check.True(noUnitPage, "units/<key> 不应再作为知识页");
+
+        bool both = false;
+        try { AiToolHandlers.Knowledge("rules", "retryOn", null, false); }
+        catch (AiToolException ex)
+        {
+            both = true;
+            Check.Equal("invalid_inputs", ex.Code, "name 与 query 同时给应报 invalid_inputs");
+        }
+
+        Check.True(both, "name / query 必须二选一");
 
         // 体积实测：单页 / 大纲 / 单节，以及一次脚本任务的知识读取总量。
-        string apiIndex = AiToolHandlers.Call("ltools_docs_get", null, () => AiToolHandlers.DocsGet("api"));
-        string outlineText = AiToolHandlers.Call("ltools_docs_get", null, () => AiToolHandlers.DocsGet("api/window"));
-        string sectionText = AiToolHandlers.Call("ltools_docs_get", null,
-            () => AiToolHandlers.DocsGet("api/window", section: "find"));
-        string fieldText = AiToolHandlers.Call("ltools_docs_get", null,
-            () => AiToolHandlers.DocsGet("fields/script-api"));
+        string apiIndex = AiToolHandlers.Call("ltools_knowledge", null,
+            () => AiToolHandlers.Knowledge("api", null, null, false));
+        string outlineText = AiToolHandlers.Call("ltools_knowledge", null,
+            () => AiToolHandlers.Knowledge("api/window", null, null, false));
+        string sectionText = AiToolHandlers.Call("ltools_knowledge", null,
+            () => AiToolHandlers.Knowledge("api/window", null, "find", false));
+        string fieldText = AiToolHandlers.Call("ltools_knowledge", null,
+            () => AiToolHandlers.Knowledge("fields/script-api", null, null, false));
         string guideText = AiToolHandlers.Call("ltools_guide", null,
-            () => AiToolHandlers.Guide("把剪贴板文字转大写写进文件", "brief"));
-        string skillText = AiToolHandlers.Call("ltools_skill_load", null,
-            () => AiToolHandlers.SkillLoad("script-action"));
-        string apiSection = AiToolHandlers.Call("ltools_docs_get", null,
-            () => AiToolHandlers.DocsGet("api/clipboard", section: "gettext"));
-        Check.Note($"docs_get(api) {apiIndex.Length}；api/window 大纲 {outlineText.Length} / 单节 find {sectionText.Length}；" +
+            () => AiToolHandlers.Guide("把剪贴板文字转大写写进文件", true));
+        string skillText = AiToolHandlers.Call("ltools_knowledge", null,
+            () => AiToolHandlers.Knowledge("skills/script-action", null, null, false));
+        string apiSection = AiToolHandlers.Call("ltools_knowledge", null,
+            () => AiToolHandlers.Knowledge("api/clipboard", null, "gettext", false));
+        Check.Note($"knowledge(api) {apiIndex.Length}；api/window 大纲 {outlineText.Length} / 单节 find {sectionText.Length}；" +
                    $"fields/script-api {fieldText.Length}；脚本任务读取合计 {guideText.Length + skillText.Length + apiSection.Length}" +
                    $"（guide {guideText.Length} + skill {skillText.Length} + api 单节 {apiSection.Length}）");
     }
@@ -1431,7 +1429,7 @@ internal static class KnowledgeSuite
             Check.False(row.ContainsKey("inputs") || row.ContainsKey("outputs"),
                 $"{where}：in / out 已经是类型与数量，不该再返回裸计数");
             Check.False(row.ContainsKey("description") || row.ContainsKey("pitfalls") || row.ContainsKey("required"),
-                $"{where}：默认索引只留 key / summary / in / out，长文与必填用 brief=false / fields");
+                $"{where}：默认索引只留 key / summary / in / out，长文与必填用 units(key)");
             Check.True(row.ContainsKey("summary") && row["summary"] is string, $"{where}：缺少 summary");
 
             foreach (string name in Names(row, "in").Concat(Names(row, "out")))
@@ -1630,8 +1628,18 @@ internal static class KnowledgeSuite
     // ===== 小工具 =====
 
     private static Dictionary<string, object?> Units(string? query, string? produces, string? consumes,
-        int limit = 0, int offset = 0, bool brief = true, string? fields = null) =>
-        AiToolHandlers.UnitsList(query, produces, consumes, limit, offset, brief, fields);
+        int limit = 0) =>
+        AiToolHandlers.Units(query, null, null, produces, consumes, limit);
+
+    private static Dictionary<string, object?> UnitCard(string key) =>
+        AiToolHandlers.Units(null, key, null, null, null, 30);
+
+    private static Dictionary<string, object?> CardRow(string key) => Rows(UnitCard(key))[0];
+
+    private static List<Dictionary<string, object?>> InputsOf(Dictionary<string, object?> card) =>
+        card.TryGetValue("inputs", out object? value) && value is List<Dictionary<string, object?>> inputs
+            ? inputs
+            : new List<Dictionary<string, object?>>();
 
     private static List<Dictionary<string, object?>> Rows(Dictionary<string, object?> payload) =>
         ((IEnumerable<Dictionary<string, object?>>)payload["units"]!).ToList();

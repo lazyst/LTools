@@ -2,7 +2,7 @@
 
 # 字段：ui.xaml
 
-> 完整写法见 `skills/ui-xaml` 与 `docs_get("ui")`。这里只列动作里的形状与硬限制。
+> 完整写法见 `skills/ui-xaml` 与 `knowledge(name="ui")`。这里只列动作里的形状与硬限制。
 
 ## 步骤形状
 

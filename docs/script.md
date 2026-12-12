@@ -114,7 +114,7 @@ C# 脚本有三个动作单元：`script.csharp`（脚本层，默认在 LTools 
 `lt.<域>.<成员>(...)` 是动作单元的按域门面：每个成员落到一个已注册单元键，走动作步骤的同一条管线
 （参数解析 / 输出 / 轨迹 / 预算），不新增执行路径，也不改动作格式。十四个域：Vars / Log / Stop / Cache /
 Selection / Clipboard / Files / Ui / Window / Apps / Screen / Text / State / Actions，外加根方法 `lt.Fail`。
-知识包 `docs_get("api")` 是索引，`docs_get("api/<域>")` 回小节清单，`docs_get("api/<域>", section="<成员>")` 回参数、返回与示例；写错域 / 成员 / 参数在检查阶段就带行列报 error。
+知识包 `knowledge(name="api")` 是索引，`knowledge(name="api/<域>")` 回小节清单，`knowledge(name="api/<域>", section="<成员>")` 回参数、返回与示例；写错域 / 成员 / 参数在检查阶段就带行列报 error。
 普通权限模式下只有纯函数成员（`lt.Text.MarkdownCell` / `lt.Files.ActionDir` / `lt.Files.ActionDataDir` /
 `lt.Vars.*` / `lt.State.*`）可用，单元成员与 `lt.Actions.RunStep` 一样报前置条件错误。
 

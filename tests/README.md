@@ -338,7 +338,7 @@ dotnet run -- --label "P1P2 后"           # 14 条 golden task；先启动 LToo
 - `AiSmoke` 直接调 MCP 工具实现：guide → units → create → patch → check → save → history / diff /
   export / preview → restore → run 护栏，含 revision 冲突与错误包形状；结束时删除草稿。
 - `AiGolden` 用官方 `ModelContextProtocol` 客户端连本机 HTTP MCP，逐条执行 14 条 golden task
-  （含第 14 条「未知单元冷启动」：guide 未命中，靠 `units_list` / `units_get` 发现 `image.qrcodeGen`），
+  （含第 14 条「未知单元冷启动」：guide 未命中，靠 `units` 的索引与规格卡发现 `image.qrcodeGen`），
   记录工具调用数 / 首次 check / 失败归因。`--label` 给本轮命名、同名覆盖，`--dump-schema` 只打印
   常驻工具的 JSON Schema（排查 `tools/list` 体积）。
   结果同时写 `tests/AiGolden/golden-results.md`（验收数字 + 每轮明细 + 前后对比）与

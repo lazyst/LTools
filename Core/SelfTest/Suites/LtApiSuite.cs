@@ -25,7 +25,7 @@ internal static class LtApiSuite
         cases.Add(new("lt", "纯函数与单元调用走同一条管线", Runtime));
         cases.Add(new("lt", "动作数据目录：没有 files/ 时按需建出", ActionDataDirCreatesActionFiles));
         cases.Add(new("lt", "MCP：脚本形态 create / write / check", StagingScriptShape));
-        cases.Add(new("lt", "MCP：常驻工具面 11 个", ToolSurface));
+        cases.Add(new("lt", "MCP：常驻工具面 9 个", ToolSurface));
         cases.Add(new("lt", "脚本动作：模板可跑 / 源码读写 / 形态派生", ScriptDocument));
         cases.Add(new("lt", "MCP：guide 形态三分与隐藏工具目录", GuideShape));
     }
@@ -91,7 +91,7 @@ internal static class LtApiSuite
     {
         KnowledgePack.Ensure();
         string index = KnowledgePack.Read("api");
-        Check.True(index.Length <= 6000, $"docs_get(api) 超过 6,000 字符（{index.Length}）");
+        Check.True(index.Length <= 6000, $"knowledge(api) 超过 6,000 字符（{index.Length}）");
         Check.True(index.Contains("lt API", StringComparison.Ordinal), "api 索引缺少标题");
         Check.True(index.Contains("section=", StringComparison.Ordinal), "api 索引缺少 section 读法");
 
@@ -453,56 +453,46 @@ internal static class LtApiSuite
 
     private static void GuideShape()
     {
-        Dictionary<string, object?> brief = AiToolHandlers.Guide("文本", "brief");
+        Dictionary<string, object?> brief = AiToolHandlers.Guide("文本", true);
         Check.Equal("script", (string?)brief["shape"], "数据变换路线应判为 script");
-        Check.False(brief.ContainsKey("script"), "brief 只给形态，不带脚本模板");
+        Check.False(brief.ContainsKey("more"), "brief 只给核心字段，不带隐藏工具目录");
 
-        Dictionary<string, object?> steps = AiToolHandlers.Guide("网页", "brief");
+        Dictionary<string, object?> steps = AiToolHandlers.Guide("网页", true);
         Check.Equal("steps", (string?)steps["shape"], "有现成单元的界面路线应判为 steps");
 
-        Dictionary<string, object?> either = AiToolHandlers.Guide("完全不存在的任务词", "brief");
+        Dictionary<string, object?> either = AiToolHandlers.Guide("完全不存在的任务词", true);
         Check.Equal("either", (string?)either["shape"], "没命中路线时不应硬判形态");
+        Check.Equal(0, ((System.Collections.IList)either["routes"]!).Count, "没命中时不给路线");
 
-        Dictionary<string, object?> normal = AiToolHandlers.Guide("文本", "normal");
-        Check.Equal("script", (string?)normal["shape"], "normal 也判 script 形态");
-        Dictionary<string, object?> normalScript = (Dictionary<string, object?>)normal["script"]!;
-        Check.True(normalScript.ContainsKey("create"), "normal 只给 create 提示，不带整份模板");
-        Check.False(normal.ContainsKey("toolGroups"), "toolGroups 只在 full 给");
+        Dictionary<string, object?> normal = AiToolHandlers.Guide("文本", false);
+        Check.Equal("script", (string?)normal["shape"], "默认也判 script 形态");
+        Check.True(normal.ContainsKey("next"), "默认给下一步");
+        Check.False(normal.ContainsKey("script"), "guide 不再带脚本模板");
+        Check.False(normal.ContainsKey("skills"), "guide 不再内联技能表");
 
-        // 完整模板与隐藏工具目录只在 depth=full。
-        Dictionary<string, object?> full = AiToolHandlers.Guide("文本", "full");
-        Dictionary<string, object?> scriptDetail = (Dictionary<string, object?>)full["script"]!;
-        Check.True(((string?)scriptDetail["template"])?.Contains("lt.Selection.GetText",
-            StringComparison.Ordinal) == true, "script 模板应是可跑的起始源码");
-
-        var groups = (Dictionary<string, string[]>)full["toolGroups"]!;
-        var hidden = groups.Values.SelectMany(names => names).ToList();
-        Check.True(hidden.Count > 0, "guide(full) 应给隐藏工具目录");
-        Check.True(!hidden.Contains("ltools_guide"), "常驻工具不应重复出现在隐藏目录");
+        var groups = (Dictionary<string, object?>)normal["more"]!;
+        var hidden = groups.Values.SelectMany(value => (string[])value!).ToList();
         Check.True(hidden.Contains("ltools_actions_list"), "隐藏工具 actions_list 应可被发现");
-
-        // full 只多路由全表、模板与工具目录；index / capabilityMap / rules 不再塞进回执。
-        Check.True(((System.Collections.IList)full["routes"]!).Count > 2, "guide(full) 应给路由全表");
-        foreach (string gone in new[] { "index", "capabilityMap", "rules" })
-            Check.False(full.ContainsKey(gone), $"guide(full) 不应再带 {gone}");
+        Check.True(!hidden.Contains("ltools_guide"), "常驻工具不应重复出现在隐藏目录");
+        Check.True(!hidden.Contains("ltools_staging_create"), "常驻的 create 不在隐藏目录");
     }
 
     private static void ToolSurface()
     {        IReadOnlyList<string> resident = McpServer.ResidentTools;
-        Check.Equal(11, resident.Count, "常驻工具应正好 11 个");
+        Check.Equal(9, resident.Count, "常驻工具应正好 9 个");
         Check.True(resident.Contains("ltools_guide"), "guide 必须常驻");
-        Check.True(resident.Contains("ltools_docs_get"), "docs_get 必须常驻");
-        Check.True(resident.Contains("ltools_knowledge_grep"), "knowledge_grep 必须常驻，不必先 tool_search");
+        Check.True(resident.Contains("ltools_knowledge"), "knowledge 必须常驻");
+        Check.True(resident.Contains("ltools_units"), "units 必须常驻");
         Check.True(!resident.Contains("ltools_actions_list"), "actions_list 应按需发现，不常驻");
         Check.True(!resident.Contains("ltools_staging_list"), "staging_list 退常驻，按名调用");
         Check.True(!resident.Contains("ltools_staging_delete"), "staging_delete 退常驻，按名调用");
 
         Dictionary<string, object?> groups = AiToolHandlers.ToolGroups();
-        Check.True(groups.Count >= 5, "工具目录应覆盖全部组");
+        Check.True(groups.Count >= 3, "工具目录应覆盖读正式库 / 草稿维护 / 探索三组");
         Check.True(groups.Values.OfType<string[]>().Any(names => names.Contains("ltools_staging_list")),
             "退常驻的 staging_list 仍要在工具目录里");
         foreach (string name in resident)
-            Check.True(groups.Values.OfType<string[]>().Any(names => names.Contains(name)),
-                $"常驻工具「{name}」不在工具目录里");
+            Check.False(groups.Values.OfType<string[]>().Any(names => names.Contains(name)),
+                $"常驻工具「{name}」不该重复出现在隐藏目录");
     }
 }

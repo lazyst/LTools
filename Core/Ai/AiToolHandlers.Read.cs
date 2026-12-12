@@ -41,26 +41,23 @@ internal static partial class AiToolHandlers
             ["limits"] = new Dictionary<string, object?>
             {
                 ["guideBytes"] = 2000,
-                ["unitsListBytes"] = 3200,
+                ["unitsIndexBytes"] = 3200,
                 ["unitCardBytes"] = 1300,
                 ["tagsBytes"] = 5000,
                 ["skillBytes"] = 8192,
                 ["unitCardChars"] = 200,
-                ["unitsGetBytes"] = 6144,
+                ["unitsCardsBytes"] = 5000,
             },
         };
     }
 
     /// <summary>
-    /// 工具目录：`tools/list` 只挂 11 个常驻工具，其余按组列出名字。
-    /// `guide` 与 `health` 共用这一份，agent 据此发现隐藏工具（不必再加一个 tool_search 工具）。
+    /// 工具目录：`tools/list` 只挂常驻工具，其余按组列出名字；`guide.more` 与 `health` 共用这一份。
     /// </summary>
     internal static Dictionary<string, object?> ToolGroups() => new()
     {
-        ["status"] = new[] { "ltools_health" },
-        ["knowledge"] = new[] { "ltools_guide", "ltools_skill_list", "ltools_skill_load", "ltools_docs_get", "ltools_knowledge_grep", "ltools_units_list", "ltools_units_get" },
-        ["library"] = new[] { "ltools_actions_list", "ltools_actions_get", "ltools_subactions_list", "ltools_subactions_get" },
-        ["draft"] = new[] { "ltools_staging_list", "ltools_staging_create", "ltools_staging_open", "ltools_staging_write", "ltools_staging_patch", "ltools_staging_check", "ltools_staging_save", "ltools_staging_delete", "ltools_staging_history", "ltools_staging_restore", "ltools_staging_diff", "ltools_staging_export", "ltools_staging_adoption_preview", "ltools_staging_run", "ltools_run_output", "ltools_run_stop" },
+        ["library"] = new[] { "ltools_health", "ltools_actions_list", "ltools_actions_get", "ltools_subactions_list", "ltools_subactions_get" },
+        ["draft"] = new[] { "ltools_staging_list", "ltools_staging_open", "ltools_staging_delete", "ltools_staging_history", "ltools_staging_restore", "ltools_staging_diff", "ltools_staging_export", "ltools_staging_adoption_preview", "ltools_run_output", "ltools_run_stop" },
         ["explore"] = new[] { "ltools_windows_list", "ltools_process_list", "ltools_uia_tree", "ltools_screenshot", "ltools_probe", "ltools_http", "ltools_apps_search", "ltools_browser_inspect", "ltools_browser_open", "ltools_browser_tabs", "ltools_ui_preview" },
     };
 
@@ -238,47 +235,29 @@ internal static partial class AiToolHandlers
     /// <summary>进程是否提权（UIA 读提权窗口需要，普通权限会拿到空树）。</summary>
     private static bool IsElevated() => Elevation.IsElevated;
 
-    public static Dictionary<string, object?> DocsGet(string? name, string[]? names = null,
-        int offset = 0, int limit = 0, string? section = null)
+    /// <summary>知识入口：<c>name</c> 读页 / 大纲 / 单节，<c>query</c> 检索；两者二选一。</summary>
+    public static Dictionary<string, object?> Knowledge(string? name, string? query, string? section, bool regex)
     {
-        var requested = new List<string>();
-        if (!string.IsNullOrWhiteSpace(name)) requested.Add(name.Trim());
-        if (names != null)
-            requested.AddRange(names.Where(item => !string.IsNullOrWhiteSpace(item)).Select(item => item.Trim()));
-        if (requested.Count == 0)
+        KnowledgePack.Ensure();
+        bool named = !string.IsNullOrWhiteSpace(name);
+        if (named == !string.IsNullOrWhiteSpace(query))
             throw new AiToolException("invalid_inputs",
-                "缺少文档名：参数名是 name（单个）或 names（最多 5 个），不是 path。");
-        if (requested.Count > 5)
-            throw new AiToolException("invalid_inputs", "names 一次最多 5 份；更多请分次读。");
-        if (!string.IsNullOrWhiteSpace(section) && requested.Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1)
-            throw new AiToolException("invalid_inputs", "section 只用于单个 name；批量读请分次。");
-
-        var docs = requested
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Select(item => DocSlice(item, offset, limit, section))
-            .ToList();
-
-        if (docs.Count == 1)
+                "name（读页：index / rules / format / api / skills …）与 query（检索）二选一。");
+        if (!named)
         {
-            Dictionary<string, object?> single = docs[0];
-            single["version"] = KnowledgePack.VersionText;
-            return single;
+            if (!string.IsNullOrWhiteSpace(section))
+                throw new AiToolException("invalid_inputs", "section 只配 name（读页时切小节），检索不切节。");
+            return Search(query!, regex);
         }
 
-        return new Dictionary<string, object?>
-        {
-            ["version"] = KnowledgePack.VersionText,
-            ["count"] = docs.Count,
-            ["docs"] = docs,
-        };
+        return Page(name!, section);
     }
 
     /// <summary>
-    /// 读一份知识文件。三种形态：
-    /// 只取一节（<paramref name="section"/>）；默认回页首 + 小节清单（带字数）；<c>api</c> / <c>format</c> /
-    /// <c>format-full</c> / <c>units</c> / <c>units/…</c> 与不带小节的文件回整页。offset / limit 显式给定时按行切整页（0 基）。
+    /// 读一页知识：给 <paramref name="section"/> 只回那一节；<c>format</c> / <c>format-full</c> / <c>units</c> /
+    /// <c>skills</c> / <c>api</c> 与没有 <c>##</c> 的页回整页，其余先回小节清单（带字数）让模型按节读。
     /// </summary>
-    private static Dictionary<string, object?> DocSlice(string name, int offset, int limit, string? section)
+    private static Dictionary<string, object?> Page(string name, string? section)
     {
         string key = name.Trim().ToLowerInvariant();
         string content;
@@ -288,116 +267,176 @@ internal static partial class AiToolHandlers
         }
         catch (ArgumentException ex)
         {
-            throw new AiToolException("unknown_doc",
-                ex.Message + "；参数名是 name，不是 path。");
+            throw new AiToolException("unknown_doc", ex.Message);
         }
 
-        string[] lines = content.Replace("\r\n", "\n").Split('\n');
         IReadOnlyList<KnowledgePack.KnowledgeSection> sections = KnowledgePack.SectionsOf(content);
         if (!string.IsNullOrWhiteSpace(section))
-            return SectionResult(key, sections, section.Trim(), offset, limit);
+        {
+            string wanted = section.Trim();
+            string anchor = KnowledgePack.AnchorOf(wanted);
+            KnowledgePack.KnowledgeSection? found = sections.FirstOrDefault(item =>
+                string.Equals(item.Id, anchor, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(item.Id, wanted, StringComparison.OrdinalIgnoreCase));
+            if (found == null)
+            {
+                string available = sections.Count == 0
+                    ? "无（整页读，不要传 section）"
+                    : string.Join(" / ", sections.Select(item => item.Id));
+                throw new AiToolException("unknown_section",
+                    $"未知小节：{key} 没有「{wanted}」。可用：{available}。");
+            }
 
-        if (offset > 0 || limit > 0 || sections.Count == 0 || WholePage(key))
-            return SliceResult(key, lines, offset, limit, null);
+            return new Dictionary<string, object?>
+            {
+                ["kind"] = "page",
+                ["name"] = key,
+                ["section"] = found.Id,
+                ["title"] = found.Title,
+                ["content"] = found.Content,
+            };
+        }
+
+        if (sections.Count == 0 || WholePage(key))
+        {
+            return new Dictionary<string, object?>
+            {
+                ["kind"] = "page",
+                ["name"] = key,
+                ["content"] = content,
+            };
+        }
 
         return new Dictionary<string, object?>
         {
-            ["name"] = key,
             ["kind"] = "outline",
-            ["total"] = content.Replace("\r\n", "\n").Length,
-            ["head"] = KnowledgePack.HeadOf(content),
+            ["name"] = key,
             ["sections"] = sections.Select(item => new Dictionary<string, object?>
             {
                 ["id"] = item.Id,
                 ["title"] = item.Title,
                 ["chars"] = item.Chars,
             }).ToList(),
-            ["hint"] = $"取一节：docs_get(\"{key}\", section=\"<id>\")。",
+            ["hint"] = $"取一节：knowledge(name=\"{key}\", section=\"<id>\")。",
         };
     }
 
-    /// <summary>整页返回的例外：快照格式、完整格式、单元目录与单卡；<c>api</c> 本身已是索引页。</summary>
+    /// <summary>整页返回的页：格式、单元目录、技能目录与技能正文、API 索引本身是索引页。</summary>
     private static bool WholePage(string key) =>
-        key is "format" or "format-full" or "units" or "api" ||
-        key.StartsWith("units/", StringComparison.Ordinal);
+        key is "format" or "format-full" or "units" or "skills" or "api" ||
+        key.StartsWith("skills/", StringComparison.Ordinal);
 
-    private static Dictionary<string, object?> SectionResult(string key,
-        IReadOnlyList<KnowledgePack.KnowledgeSection> sections, string wanted, int offset, int limit)
+    /// <summary>知识根只读检索：默认字面量，<paramref name="regex"/>=true 按正则；回相对路径 + 行号 + 文本。</summary>
+    private static Dictionary<string, object?> Search(string query, bool regex)
     {
-        string anchor = KnowledgePack.AnchorOf(wanted);
-        KnowledgePack.KnowledgeSection? found = sections.FirstOrDefault(item =>
-            string.Equals(item.Id, anchor, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(item.Id, wanted, StringComparison.OrdinalIgnoreCase));
-        if (found == null)
+        const int limit = 20;
+        string needle = query.Trim();
+        if (needle.Length == 0)
+            throw new AiToolException("invalid_inputs", "query 不能为空。");
+
+        System.Text.RegularExpressions.Regex? pattern = null;
+        if (regex)
         {
-            string available = sections.Count == 0
-                ? "无（整页读，不要传 section）"
-                : string.Join(" / ", sections.Select(item => item.Id));
-            throw new AiToolException("unknown_section",
-                $"未知小节：{key} 没有「{wanted}」。可用：{available}。");
+            try
+            {
+                pattern = new System.Text.RegularExpressions.Regex(needle,
+                    System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromMilliseconds(200));
+            }
+            catch (ArgumentException ex)
+            {
+                throw new AiToolException("invalid_inputs", "正则无效：" + ex.Message);
+            }
         }
 
-        Dictionary<string, object?> result = SliceResult(key, found.Content.Split('\n'), offset, limit, found);
-        result["section"] = found.Id;
-        result["title"] = found.Title;
-        return result;
-    }
+        string root = Path.GetFullPath(KnowledgePack.Dir);
+        var matches = new List<Dictionary<string, object?>>();
+        bool hasMore = false;
+        foreach (string file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+        {
+            string name = Path.GetRelativePath(root, file).Replace('\\', '/');
+            string[] lines;
+            try { lines = File.ReadAllLines(file); }
+            catch { continue; }
 
-    /// <summary>按行切片：offset 是 0 基行号，limit=0 = 从 offset 读到末尾。</summary>
-    private static Dictionary<string, object?> SliceResult(string key, string[] lines, int offset, int limit,
-        KnowledgePack.KnowledgeSection? section)
-    {
-        int total = lines.Length;
-        if (offset < 0) offset = 0;
-        if (offset > 0 && offset >= total)
-            throw new AiToolException("precondition",
-                $"offset={offset} 越界：{(section == null ? key : key + " 的 " + section.Id)} 只有 {total} 行" +
-                $"（可用 0..{Math.Max(0, total - 1)}）。");
+            for (int i = 0; i < lines.Length; i++)
+            {
+                bool hit;
+                try
+                {
+                    hit = pattern != null
+                        ? pattern.IsMatch(lines[i])
+                        : lines[i].Contains(needle, StringComparison.OrdinalIgnoreCase);
+                }
+                catch (System.Text.RegularExpressions.RegexMatchTimeoutException)
+                {
+                    continue;
+                }
 
-        int take = limit <= 0 ? total - offset : Math.Min(limit, total - offset);
-        string slice = string.Join("\n", lines.Skip(offset).Take(take));
-        bool more = offset + take < total;
+                if (!hit) continue;
+                if (matches.Count >= limit)
+                {
+                    hasMore = true;
+                    break;
+                }
+
+                string text = lines[i].Trim();
+                if (text.Length > 300) text = text[..300] + "…";
+                matches.Add(new Dictionary<string, object?>
+                {
+                    ["name"] = name,
+                    ["line"] = i + 1,
+                    ["text"] = text,
+                });
+            }
+
+            if (hasMore) break;
+        }
+
         return new Dictionary<string, object?>
         {
-            ["name"] = key,
-            ["total"] = total,
-            ["offset"] = offset,
-            ["limit"] = limit <= 0 ? null : take,
-            ["hasMore"] = more,
-            ["nextOffset"] = more ? offset + take : null,
-            ["content"] = slice,
+            ["kind"] = "search",
+            ["count"] = matches.Count,
+            ["hasMore"] = hasMore,
+            ["matches"] = matches,
         };
     }
 
     /// <summary>
-    /// 动作单元索引。<c>in</c> / <c>out</c> 是这个单元的输入 / 输出**类型**（去重、排序，兼作数量；为空时不出现），
-    /// <c>produces</c> / <c>consumes</c> 按类型反查（「谁会产数字」「谁能吃文本」）。
-    /// 类型名与 <c>units_get</c> 的 <c>type</c> 字段同一套（<see cref="KnowledgePack.MachineName"/>），
-    /// 类型不明写 <c>any</c>。
+    /// 动作单元：<c>query</c> / <c>produces</c> / <c>consumes</c> 查索引（默认 30 条），
+    /// <c>key</c> / <c>keys</c>（≤20）取规格卡；两组二选一。
     /// </summary>
     /// <remarks>
-    /// 反查是 <b>OR</b>：写 <c>produces: "number,list"</c> = 产数字**或**产列表。与 <paramref name="query"/> 是 AND。
-    /// 这里刻意不返回参数级细节（名字 / 必填 / 默认值）——那是 <c>ltools_units_get</c> 的活，
-    /// 索引只回答「去哪儿找」，回答得越多越像一份要全量读的目录。
+    /// 索引行的 <c>in</c> / <c>out</c> 是**类型**（去重、排序，兼作数量），不是参数表；参数细节在规格卡。
+    /// 反查是 <b>OR</b>：<c>produces: "number,list"</c> = 产数字**或**产列表。与 <paramref name="query"/> 是 AND。
     /// </remarks>
-    public static Dictionary<string, object?> UnitsList(
-        string? query, string? produces = null, string? consumes = null,
-        int limit = 30, int offset = 0, bool brief = true, string? fields = null)
+    public static Dictionary<string, object?> Units(string? query, string? key, string[]? keys,
+        string? produces, string? consumes, int limit)
     {
-        query = (query ?? "").Trim();
+        bool card = !string.IsNullOrWhiteSpace(key) || keys is { Length: > 0 };
+        bool index = !string.IsNullOrWhiteSpace(query) ||
+                     !string.IsNullOrWhiteSpace(produces) || !string.IsNullOrWhiteSpace(consumes);
+        if (card && index)
+            throw new AiToolException("invalid_inputs",
+                "查索引用 query / produces / consumes；取规格卡用 key / keys；两组二选一。");
+
+        return card ? UnitCards(key, keys) : UnitIndex(query, produces, consumes, limit);
+    }
+
+    private static Dictionary<string, object?> UnitIndex(string? query, string? produces, string? consumes,
+        int limit)
+    {
+        string text = (query ?? "").Trim();
         HashSet<string> wantProduced = ParseTypes(produces);
         HashSet<string> wantConsumed = ParseTypes(consumes);
-        int start = Math.Max(0, offset);
 
         var all = StepRegistry.Default.Units
-            .Where(u => query.Length == 0
-                        || u.Spec.Key.Contains(query, StringComparison.OrdinalIgnoreCase)
-                        || u.Spec.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
-                        || u.Spec.Category.Contains(query, StringComparison.OrdinalIgnoreCase)
-                        || u.Spec.Description.Contains(query, StringComparison.OrdinalIgnoreCase)
+            .Where(u => text.Length == 0
+                        || u.Spec.Key.Contains(text, StringComparison.OrdinalIgnoreCase)
+                        || u.Spec.Name.Contains(text, StringComparison.OrdinalIgnoreCase)
+                        || u.Spec.Category.Contains(text, StringComparison.OrdinalIgnoreCase)
+                        || u.Spec.Description.Contains(text, StringComparison.OrdinalIgnoreCase)
                         || KnowledgePack.AliasesOf(u.Spec.Key).Any(alias =>
-                            alias.Contains(query, StringComparison.OrdinalIgnoreCase)
-                            || query.Contains(alias, StringComparison.OrdinalIgnoreCase)))
+                            alias.Contains(text, StringComparison.OrdinalIgnoreCase)))
             .Select(u => new
             {
                 Spec = u.Spec,
@@ -413,12 +452,11 @@ internal static partial class AiToolHandlers
 
         int total = all.Count;
         int take = limit <= 0 ? total : Math.Min(limit, total);
-        var page = all.Skip(start).Take(take)
+        var page = all.Take(take)
             .Select(u =>
             {
                 KnowledgePack.Cards.TryGetValue(u.Spec.Key, out KnowledgePack.UnitCard? card);
-                // 默认只给「找键」要用的：键 / 一句摘要 / 输入输出类型。
-                // 名称 / 分类 / 必填 / 说明留给 brief=false；参数细节去 units_get / 单卡。
+                // 索引只回「找键」要用的：键 / 一句摘要 / 输入输出类型；参数细节去规格卡。
                 var row = new Dictionary<string, object?>
                 {
                     ["key"] = u.Spec.Key,
@@ -428,26 +466,7 @@ internal static partial class AiToolHandlers
                 if (u.Out.Count > 0) row["out"] = u.Out;
                 if (u.Spec.RequiresHuman) row["requiresHuman"] = true;
                 if (AiProbe.IsProbeable(u.Spec.Key)) row["probeable"] = true;
-
-                if (!brief)
-                {
-                    // 详细索引：名称 / 分类 / 必填 / kind / description / 关键参数 / 示例 / 别名。
-                    row["name"] = u.Spec.Name;
-                    row["category"] = u.Spec.Category;
-                    row["required"] = u.Spec.Inputs.Where(input => input.Required).Select(input => input.Key).ToList();
-                    row["kind"] = u.Spec.Kind.ToString();
-                    row["description"] = u.Spec.Description;
-                    row["hasExample"] = card?.Example != null;
-                    row["keyParams"] = u.Spec.Inputs
-                        .Where(input => input.Required)
-                        .Concat(u.Spec.Inputs.Where(input => !input.Required))
-                        .Take(3)
-                        .Select(input => input.Key)
-                        .ToList();
-                    if (card is { Aliases.Count: > 0 }) row["aliases"] = card.Aliases;
-                }
-
-                return SelectFields(row, fields);
+                return row;
             })
             .ToList();
 
@@ -455,11 +474,55 @@ internal static partial class AiToolHandlers
         {
             ["count"] = page.Count,
             ["total"] = total,
-            ["limit"] = limit <= 0 ? null : take,
-            ["offset"] = start,
-            ["hasMore"] = start + page.Count < total,
+            ["hasMore"] = page.Count < total,
             ["units"] = page,
         };
+    }
+
+    private static Dictionary<string, object?> UnitCards(string? key, string[]? keys)
+    {
+        var requested = new List<string>();
+        if (!string.IsNullOrWhiteSpace(key)) requested.Add(key.Trim());
+        if (keys != null)
+            requested.AddRange(keys.Where(item => !string.IsNullOrWhiteSpace(item)).Select(item => item.Trim()));
+        if (requested.Count == 0)
+            throw new AiToolException("invalid_inputs", "给 key（单个）或 keys[]（≤20 个）。");
+        if (requested.Count > 20)
+            throw new AiToolException("invalid_inputs", "keys 一次最多 20 个；更多请分次取。");
+
+        var units = new List<Dictionary<string, object?>>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string item in requested)
+        {
+            if (!seen.Add(item)) continue;
+            (UnitSpec spec, _) = ResolveUnit(item);
+            units.Add(KnowledgePack.CompactCard(spec));
+        }
+
+        return new Dictionary<string, object?>
+        {
+            ["count"] = units.Count,
+            ["units"] = units,
+        };
+    }
+
+    private static (UnitSpec Spec, KnowledgePack.UnitCard? Card) ResolveUnit(string key)
+    {
+        key = (key ?? "").Trim();
+        if (!StepRegistry.Default.TryGet(key, out var unit))
+        {
+            string? alias = KnowledgePack.UnitOfAlias(key);
+            if (alias != null && StepRegistry.Default.TryGet(alias, out var aliased)) unit = aliased;
+            else
+            {
+                string extra = alias == null ? "" : $"（「{key}」是别名，对应 {alias}）";
+                throw new AiToolException("unknown_unit", $"未知的动作单元：{key}{extra}（先用 ltools_units 查）");
+            }
+        }
+
+        var spec = unit.Spec;
+        KnowledgePack.Cards.TryGetValue(spec.Key, out KnowledgePack.UnitCard? card);
+        return (spec, card);
     }
 
     /// <summary>列表类工具的字段裁剪：`fields=a,b,c` 只留这些键（未知键忽略；空 = 全给）。</summary>
@@ -474,6 +537,7 @@ internal static partial class AiToolHandlers
             .ToDictionary(pair => pair.Key, pair => pair.Value);
     }
 
+    /// <summary>压成一行再截断（索引行的摘要）。</summary>
     private static string Trim(string? text, int max)
     {
         string value = (text ?? "").Trim().Replace('\n', ' ');
@@ -497,177 +561,6 @@ internal static partial class AiToolHandlers
             .Distinct(StringComparer.Ordinal)
             .OrderBy(name => name, StringComparer.Ordinal)
             .ToList();
-
-    /// <summary>取一个单元；默认精简卡，<c>sections=full</c> 给完整旧字段。</summary>
-    public static Dictionary<string, object?> UnitsGet(string key, string? sections = null) =>
-        UnitsCard(key, sections);
-
-    /// <summary>批量取精简卡（最多 20 个，去重后按请求顺序）。</summary>
-    public static Dictionary<string, object?> UnitsGetBatch(string? key, string[]? keys, string? sections = null)
-    {
-        if (keys is not { Length: > 0 })
-        {
-            if (string.IsNullOrWhiteSpace(key))
-                throw new AiToolException("invalid_inputs", "给 key（单个）或 keys[]（≤20 个）。");
-            return UnitsCard(key, sections);
-        }
-
-        if (keys.Length > 20)
-            throw new AiToolException("invalid_inputs", "keys 一次最多 20 个；更多请分次取。");
-
-        var units = new List<Dictionary<string, object?>>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (string item in keys)
-        {
-            string trimmed = (item ?? "").Trim();
-            if (trimmed.Length == 0 || !seen.Add(trimmed)) continue;
-            units.Add(UnitsCard(trimmed, sections));
-        }
-
-        return new Dictionary<string, object?>
-        {
-            ["count"] = units.Count,
-            ["units"] = units,
-        };
-    }
-
-    private static Dictionary<string, object?> UnitsCard(string key, string? sections)
-    {
-        (UnitSpec spec, KnowledgePack.UnitCard? card) = ResolveUnit(key);
-        string mode = (sections ?? "").Trim().ToLowerInvariant();
-        if (mode.Length == 0 || mode == "compact")
-            return KnowledgePack.CompactCard(spec);
-
-        var payload = FullCard(spec, card);
-        if (mode == "full") return payload;
-
-        var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            "key", "name", "category", "kind", "summary", "required", "oneLine",
-        };
-        foreach (string section in sections!.Split(new[] { ',', ' ', '|' }, StringSplitOptions.RemoveEmptyEntries))
-            keep.Add(section.Trim());
-
-        return payload
-            .Where(pair => keep.Contains(pair.Key))
-            .ToDictionary(pair => pair.Key, pair => pair.Value);
-    }
-
-    private static (UnitSpec Spec, KnowledgePack.UnitCard? Card) ResolveUnit(string key)
-    {
-        key = (key ?? "").Trim();
-        if (!StepRegistry.Default.TryGet(key, out var unit))
-        {
-            string? alias = KnowledgePack.UnitOfAlias(key);
-            if (alias != null && StepRegistry.Default.TryGet(alias, out var aliased)) unit = aliased;
-            else
-            {
-                string extra = alias == null ? "" : $"（「{key}」是别名，对应 {alias}）";
-                throw new AiToolException("unknown_unit", $"未知的动作单元：{key}{extra}（先用 ltools_units_list 查）");
-            }
-        }
-
-        var spec = unit.Spec;
-        KnowledgePack.Cards.TryGetValue(spec.Key, out KnowledgePack.UnitCard? card);
-        return (spec, card);
-    }
-
-    /// <summary>`sections=full` 的完整规格：保留旧字段（含 hint / visibleWhen / optionParams / specialValues）。</summary>
-    private static Dictionary<string, object?> FullCard(UnitSpec spec, KnowledgePack.UnitCard? card)
-    {
-        var payload = new Dictionary<string, object?>
-        {
-            ["key"] = spec.Key,
-            ["name"] = spec.Name,
-            ["category"] = spec.Category,
-            ["kind"] = spec.Kind.ToString(),
-            ["summary"] = card?.Summary ?? spec.Description,
-            ["oneLine"] = KnowledgePack.OneLine(spec),
-            ["required"] = spec.Inputs.Where(input => input.Required).Select(input => input.Key).ToList(),
-            ["aliases"] = card is { Aliases.Count: > 0 } ? card.Aliases : null,
-            ["body"] = spec.Body.ToString(),
-            ["conditions"] = spec.Conditioned,
-            ["condition"] = spec.Conditioned
-                ? new Dictionary<string, object?>
-                {
-                    ["ops"] = FlowUnits.Compare.Ops,
-                    ["needsRight"] = FlowUnits.Compare.BinaryOps,
-                }
-                : null,
-            ["dynamicInputs"] = spec.DynamicInputs,
-            ["requiresHuman"] = spec.RequiresHuman,
-            ["failures"] = spec.Failures.Select(kind => ActionErrors.KeyOf(kind) ?? "aborted").ToList(),
-            ["probeable"] = AiProbe.IsProbeable(spec.Key),
-            ["description"] = spec.Description,
-            ["inputs"] = spec.Inputs.Select(input => new Dictionary<string, object?>
-            {
-                ["key"] = input.Key,
-                ["label"] = input.Label,
-                ["type"] = input.Type?.ToString(),
-                ["editor"] = input.Editor.ToString(),
-                ["required"] = input.Required,
-                ["default"] = input.Default,
-                ["visibleWhen"] = input.VisibleWhen,
-                ["options"] = input.Options,
-                ["labels"] = input.Labels,
-                ["raw"] = input.Raw,
-                ["description"] = input.Description,
-                ["hint"] = InputHint.Of(input),
-                // 特殊值：0 / -1 / 留空这类会换语义的取值，界面下拉与这里同一份声明
-                ["specialValues"] = input.SpecialValues is { Count: > 0 } specials
-                    ? specials.Select(v => new Dictionary<string, object?>
-                    {
-                        ["label"] = v.Label,
-                        ["value"] = v.Value,
-                        ["description"] = v.Description,
-                    }).ToList()
-                    : null,
-                // 选项参数：驱动键本身给出「选项 → 启用了哪些参数」，其余参数给出「我由哪些选项启用」。
-                ["optionParams"] = input.OptionParams is { Count: > 0 }
-                    ? input.OptionParams.ToDictionary(p => p.Key, p => (object?)p.Value.ToList())
-                    : null,
-                ["enabledWhen"] = OptionScope(input, spec),
-            }).ToList(),
-            ["outputs"] = spec.Outputs.Select(output => new Dictionary<string, object?>
-            {
-                ["key"] = output.Key,
-                ["label"] = output.Label,
-                ["type"] = output.Type?.ToString(),
-                ["defaultVariable"] = OutputNaming.Suggest(spec.Key, output),
-                ["description"] = output.Description,
-            }).ToList(),
-        };
-
-        // 「调用子动作」的参数名来自用户的子动作库（参数名 = 输入变量名），
-        // 动作单元声明里只有一个 subAction，不一起给出签名就只能瞎猜。
-        if (string.Equals(spec.Key, "sub.run", StringComparison.OrdinalIgnoreCase))
-            payload["subActions"] = SubActionStore.LoadAll().Select(Signature).ToList();
-
-        if (card is not null)
-        {
-            if (card.Example is not null) payload["example"] = card.Example;
-            if (card.Pitfalls.Count > 0) payload["pitfalls"] = card.Pitfalls;
-            if (card.KnowledgeRefs.Count > 0) payload["knowledgeRefs"] = card.KnowledgeRefs;
-        }
-
-        return payload;
-    }
-
-    /// <summary>
-    /// 这个参数由「哪个选项参数的哪些值」启用（<c>null</c> = 不受选项管，任何选项下都可见）。
-    /// 与 <c>units_get</c> 的 <c>enabledWhen</c> 同源（<see cref="KnowledgePack.EnabledOptions"/>），别各算一遍。
-    /// </summary>
-    private static Dictionary<string, object?>? OptionScope(InputSpec input, UnitSpec spec)
-    {
-        var options = KnowledgePack.EnabledOptions(input, spec);
-        if (options.Count == 0) return null;
-
-        return new Dictionary<string, object?>
-        {
-            ["key"] = KnowledgePack.OptionDriver(spec)?.Key,
-            ["in"] = options,
-        };
-    }
 
     /// <summary>
     /// 只读浏览器工具：不带定位器给页面大纲，带定位器给元素详情，带 fields 批量取字段。

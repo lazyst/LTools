@@ -84,9 +84,9 @@ internal static partial class AiToolHandlers
             return ("素材不在草稿 files/：用 ltools_screenshot(draftId) 产模板，或把文件放进 files/。",
                 new[] { "skills/desktop-inspect", "format" });
         if (unit.Length == 0 && key is "unit")
-            return ("动作单元键不存在：用 units_list 查（先试别名），别发明键。", new[] { "units", "index" });
+            return ("动作单元键不存在：用 units 查（先试别名），别发明键。", new[] { "units", "index" });
         if (key is "in" || key is "out" || key is "required" || key is "options" || key is "type")
-            return ("参数 / 输出键与声明不符：units_get(key) 看 inputs / outputs / optionParams。",
+            return ("参数 / 输出键与声明不符：units(key) 看 inputs / outputs。",
                 new[] { "format", "units" });
         if (key is "when" || key is "op" || key is "regex")
             return ("条件组形状不对：看 fields/conditions 的 ops / needsRight。", new[] { "fields/conditions" });

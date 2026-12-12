@@ -484,7 +484,7 @@ internal static partial class AiToolHandlers
             payload["outputs"] = SubActionDraft.OutputKeys(def);
         }
 
-        // 先写后补：把程序实际引用的单元压成精简卡，agent 不用再逐个 units_get。
+        // 先写后补：把程序实际引用的单元压成规格卡，agent 不用再逐个 units(key)。
         (List<Dictionary<string, object?>> specs, string specHash) = UsedSpecs(snapshot.Program);
         payload["usedSpecs"] = specs;
         payload["specHash"] = specHash;
@@ -778,7 +778,7 @@ internal static partial class AiToolHandlers
             if (!StepRegistry.Default.TryGet(key, out var target))
             {
                 issues.Add(new ActionIssue(path, label, unitKey, "runUnit",
-                    $"脚本里的 {callee}(\"{key}\") 不是已注册的动作单元；先用 units_list / units_get 查键，不要发明键。",
+                    $"脚本里的 {callee}(\"{key}\") 不是已注册的动作单元；先用 units 查键，不要发明键。",
                     IssueSeverity.error));
                 continue;
             }

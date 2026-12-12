@@ -182,28 +182,25 @@ internal static class Program
 
     private static void GuideAndUnits()
     {
-        Dictionary<string, object?> guide = AiToolHandlers.Guide("网页", "brief");
+        Dictionary<string, object?> guide = AiToolHandlers.Guide("网页", true);
         Ok(guide["routes"] is IList routes && routes.Count > 0, "guide 应给路线");
-        Ok(guide["skills"] is IList skills && skills.Count >= 6, "guide 应列技能");
+        Ok(guide["ruleIds"] is IList ids && ids.Count >= 4, "guide 应给规则 id");
 
-        Dictionary<string, object?> list = AiToolHandlers.UnitsList("窗口", null, null, 3, 0);
-        Ok((int)list["total"]! >= 1, "units_list 应命中窗口单元");
-        Ok(((IList)list["units"]!).Count <= 3, "units_list limit 生效");
+        Dictionary<string, object?> list = AiToolHandlers.Units("窗口", null, null, null, null, 3);
+        Ok((int)list["total"]! >= 1, "units 应命中窗口单元");
+        Ok(((IList)list["units"]!).Count <= 3, "units limit 生效");
 
-        Dictionary<string, object?> get = AiToolHandlers.UnitsGet("window.wait", "full");
-        Ok(get["example"] != null, "window.wait 完整卡应带 example");
-        Ok(get["pitfalls"] is IList, "window.wait 完整卡应带 pitfalls");
-
-        Dictionary<string, object?> sliced = AiToolHandlers.UnitsGet("window.wait", "inputs,outputs");
-        Ok(sliced.ContainsKey("inputs") && sliced.ContainsKey("outputs") && !sliced.ContainsKey("example"),
-            "units_get(sections) 应只返回请求的块");
+        Dictionary<string, object?> get = AiToolHandlers.Units(null, "text.clipboard", null, null, null, 30);
+        var card = ((IList)get["units"]!).Cast<Dictionary<string, object?>>().First();
+        Ok(card["example"] != null, "text.clipboard 规格卡应带 example");
+        Ok(card["pitfalls"] is IList, "规格卡应带 pitfalls");
     }
 
     private static void Skills()
     {
-        Dictionary<string, object?> list = AiToolHandlers.SkillList();
-        Ok(((IList)list["skills"]!).Count >= 6, "skill_list 应列出 6 个技能");
-        Dictionary<string, object?> skill = AiToolHandlers.SkillLoad("author-action");
+        Dictionary<string, object?> catalog = AiToolHandlers.Knowledge("skills", null, null, false);
+        Ok(((string)catalog["content"]!).Contains("skills/author-action"), "skills 目录应列出技能");
+        Dictionary<string, object?> skill = AiToolHandlers.Knowledge("skills/author-action", null, null, false);
         Ok(((string)skill["content"]!).Contains("staging_patch"), "author-action 应说明增量写（staging_patch）");
     }
 

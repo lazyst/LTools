@@ -1172,7 +1172,7 @@
     "app.processList": {
       "aliases": ["进程列表", "process list"],
       "summary": "列进程；可按名称过滤、按内存 / 启动时间排序。",
-      "pitfalls": ["list 是对象列表（name / pid / mem 等），要字段先看 units_get 输出。", "limit 默认有限，别一次拉全机进程。"],
+      "pitfalls": ["list 是对象列表（name / pid / mem 等），要字段先看 units(key) 输出。", "limit 默认有限，别一次拉全机进程。"],
       "refs": ["skills/desktop-inspect", "index"],
       "example": {
         "name": "列内存占用前 5 的进程",

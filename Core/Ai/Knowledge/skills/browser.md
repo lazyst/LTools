@@ -1,7 +1,7 @@
 # 技能：网页自动化
 
 > LTools 控制的是用户正在用的 Chrome / Edge（已登录、已装扩展、已开的标签页），不是隔离浏览器。
-> 定位器写法见 `fields/browser-locators`；完整纪律见 `docs_get("browser")`。
+> 定位器写法见 `fields/browser-locators`；完整纪律见 `knowledge(name="browser")`。
 
 ## 开跑前
 

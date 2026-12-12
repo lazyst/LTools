@@ -25,8 +25,8 @@ internal static class McpSuite
         cases.Add(new("mcp", "窗口清单每项字段完整", WindowListShape));
         cases.Add(new("mcp", "前台窗口：零句柄返回空", ForegroundZeroIsNull));
         cases.Add(new("mcp", "HTTP：非法 URL / 头不联网直接拒绝", HttpRejectsInvalid));
-        cases.Add(new("mcp", "units_get 暴露 probeable", UnitsGetProbeable));
-        cases.Add(new("mcp", "units_get 暴露 specialValues", UnitsGetSpecialValues));
+        cases.Add(new("mcp", "units(key) 暴露 probeable", UnitsGetProbeable));
+        cases.Add(new("mcp", "units(key) 暴露默认值与选项", UnitsCardDetails));
         cases.Add(new("mcp", "索引 / 条件规格：可试跑与运算符", UnitsListProbeableAndCondition));
         cases.Add(new("mcp", "uia_tree：exe 没命中直接 not_found", UiaExeMissIsNotFound));
         cases.Add(new("mcp", "截图：窗口句柄为 0 报 invalid_window", ScreenshotWindowInvalid));
@@ -182,35 +182,30 @@ internal static class McpSuite
 
     private static void UnitsGetProbeable()
     {
-        Check.Equal(true, AiToolHandlers.UnitsGet("data.calc")["probeable"], "data.calc 可以只读执行");
-        Check.False(AiToolHandlers.UnitsGet("app.runCommand").ContainsKey("probeable"),
+        Check.Equal(true, CardOf("data.calc")["probeable"], "data.calc 可以只读执行");
+        Check.False(CardOf("app.runCommand").ContainsKey("probeable"),
             "app.runCommand 不可以（不输出 probeable）");
     }
 
-    private static void UnitsGetSpecialValues()
+    private static void UnitsCardDetails()
     {
-        var inputs = (List<Dictionary<string, object?>>)AiToolHandlers.UnitsGet("browser.open", "full")["inputs"]!;
+        var inputs = InputsOf(CardOf("browser.open"));
         var timeout = inputs.First(input => (string?)input["key"] == "timeoutMs");
-        var specials = (List<Dictionary<string, object?>>)timeout["specialValues"]!;
-        Check.True(specials.Any(v => (string?)v["value"] == "0" && (string?)v["label"] == "用默认值"),
-            "浏览器超时给出「用默认值」");
-        Check.True(specials.Any(v => (string?)v["value"] == "-1" && (string?)v["label"] == "一直等"),
-            "浏览器超时给出「一直等」");
+        Check.True(timeout.ContainsKey("default"), "浏览器超时给出非天然默认值");
 
-        var session = inputs.First(input => (string?)input["key"] == "session");
-        var sessionSpecials = (List<Dictionary<string, object?>>)session["specialValues"]!;
-        Check.True(sessionSpecials.Any(v => (string?)v["value"] == "" && (string?)v["label"] == "最近连接的浏览器"),
-            "文本参数也能声明「留空」特殊值");
+        var operation = InputsOf(CardOf("data.calc")).First(input => (string?)input["key"] == "operation");
+        Check.True(operation["options"] is IEnumerable<string> options && options.Any(),
+            "枚举参数带 options");
     }
 
     private static void UnitsListProbeableAndCondition()
     {
-        Dictionary<string, object?> list = AiToolHandlers.UnitsList("file.read", null, null);
+        Dictionary<string, object?> list = AiToolHandlers.Units("file.read", null, null, null, null, 30);
         var rows = (List<Dictionary<string, object?>>)list["units"]!;
         Check.True(rows.Any(row => (string?)row["key"] == "file.read" && true.Equals(row["probeable"])),
-            "units_list 用 probeable 标出可试跑单元");
+            "units 索引用 probeable 标出可试跑单元");
 
-        Dictionary<string, object?> get = AiToolHandlers.UnitsGet("flow.if");
+        Dictionary<string, object?> get = CardOf("flow.if");
         var condition = (Dictionary<string, object?>)get["condition"]!;
         var ops = (string[])condition["ops"]!;
         var needsRight = (string[])condition["needsRight"]!;
@@ -218,6 +213,13 @@ internal static class McpSuite
         Check.True(needsRight.Contains("greater") && !needsRight.Contains("isTrue"),
             "needsRight 只列要右值的运算符");
     }
+
+    private static Dictionary<string, object?> CardOf(string key) =>
+        ((IEnumerable<Dictionary<string, object?>>)AiToolHandlers.Units(null, key, null, null, null, 30)["units"]!)
+        .First();
+
+    private static List<Dictionary<string, object?>> InputsOf(Dictionary<string, object?> card) =>
+        (List<Dictionary<string, object?>>)card["inputs"]!;
 
     private static void UiaExeMissIsNotFound()
     {

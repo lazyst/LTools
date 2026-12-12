@@ -18,7 +18,7 @@
 3. `data.json` 的路径写 `a.b[0]`；路径不存在是 `found=false`，不是失败。
 4. `data.list` 的 `sum/avg` 遇到非数字项整步失败；空列表是 0。
 5. `data.calc` 只有 `add/sub/mul/div/mod/round/abs` 等，别把文本直接丢进去。
-6. 输出映射 `out` 的键必须在 `units_get(key).outputs` 里。
+6. 输出映射 `out` 的键必须在 `units(key).outputs` 里。
 7. 复杂格式（Excel / PDF / 嵌套解析）先看能否用 `script.*`，不要硬拼正则。
 
 ## 硬规则
@@ -26,7 +26,7 @@
 - 列表参数可以直接绑列表变量；不要先 join 成文本再 split。
 - `${变量}` 整串只有一个时保留类型；夹在文本里会被压成字符串。
 - `found` 只对查找类操作有意义；其余操作是 `false`（引擎会预清，这里也显式写）。
-- 不发明 `operation` 值；以 `units_get` 的 `options` 为准。
+- 不发明 `operation` 值；以 `units(key)` 的 `options` 为准。
 
 ## 参数模板
 

@@ -24,65 +24,34 @@ public sealed class AiTools
         "写浏览器动作前先看 browser，没连扩展就会在第一步失败；要写脚本就先看 runtimes 里有没有 python / uv / node。不返回令牌。")]
     public static string Health() => AiToolHandlers.Call("ltools_health", null, AiToolHandlers.Health);
 
-    [McpServerTool(Name = "ltools_docs_get"), Description(
-        "读知识；无 section 回小节清单（section=锚点）；names≤5。")]
-    public static string DocsGet(
-        string? name = null,
-        string[]? names = null,
-        int offset = 0,
-        int limit = 0,
-        string? section = null) =>
-        AiToolHandlers.Call("ltools_docs_get", null,
-            () => AiToolHandlers.DocsGet(name, names, offset, limit, section));
-
-    [McpServerTool(Name = "ltools_knowledge_grep"), Description(
-        "知识包只读检索（regex=true）：回 name/line/text。")]
-    public static string KnowledgeGrep(
-        string query,
-        string? path = null,
-        int limit = 20,
-        bool regex = false) =>
-        AiToolHandlers.Call("ltools_knowledge_grep", null,
-            () => AiToolHandlers.KnowledgeGrep(query, path, limit, regex));
-
     [McpServerTool(Name = "ltools_guide"), Description(
-        "先调：按任务给路线与形态；depth=brief|normal|full。")]
+        "先调：按任务给路线（≤2 条）与形态；brief 只回路线。")]
     public static string Guide(
         string? task = null,
-        string? depth = null) =>
-        AiToolHandlers.Call("ltools_guide", null, () => AiToolHandlers.Guide(task, depth));
+        bool brief = false) =>
+        AiToolHandlers.Call("ltools_guide", null, () => AiToolHandlers.Guide(task, brief));
 
-    [McpServerTool(Name = "ltools_skill_list"), Description(
-        "列出技能（名称 / 标题 / 何时读 / 字节数）；先看这里再 skill_load。")]
-    public static string SkillList() =>
-        AiToolHandlers.Call("ltools_skill_list", null, AiToolHandlers.SkillList);
-
-    [McpServerTool(Name = "ltools_skill_load"), Description(
-        "读一个技能正文；未知技能返回可用清单。")]
-    public static string SkillLoad(
-        [Description("技能名，如 author-action")] string name) =>
-        AiToolHandlers.Call("ltools_skill_load", null, () => AiToolHandlers.SkillLoad(name));
-
-    [McpServerTool(Name = "ltools_units_list"), Description(
-        "单元索引：默认 30 条（key/summary/in/out）；query 过滤。")]
-    public static string UnitsList(
+    [McpServerTool(Name = "ltools_knowledge"), Description(
+        "读知识页 / 大纲 / 单节（name），或全文检索（query）；二选一。")]
+    public static string Knowledge(
+        string? name = null,
         string? query = null,
-        string? produces = null,
-        string? consumes = null,
-        int limit = 30,
-        int offset = 0,
-        bool brief = true,
-        string? fields = null) =>
-        AiToolHandlers.Call("ltools_units_list", null,
-            () => AiToolHandlers.UnitsList(query, produces, consumes, limit, offset, brief, fields));
+        [Description("只取一节（锚点，配 name）")] string? section = null,
+        [Description("query 按正则")] bool regex = false) =>
+        AiToolHandlers.Call("ltools_knowledge", null,
+            () => AiToolHandlers.Knowledge(name, query, section, regex));
 
-    [McpServerTool(Name = "ltools_units_get"), Description(
-        "取单元规格：默认精简卡；sections=full 回完整字段。")]
-    public static string UnitsGet(
+    [McpServerTool(Name = "ltools_units"), Description(
+        "查动作单元：query / produces / consumes 给索引（key / 摘要 / 类型）；key / keys 取规格卡。")]
+    public static string Units(
+        string? query = null,
         string? key = null,
         string[]? keys = null,
-        string? sections = null) =>
-        AiToolHandlers.Call("ltools_units_get", null, () => AiToolHandlers.UnitsGetBatch(key, keys, sections));
+        string? produces = null,
+        string? consumes = null,
+        int limit = 30) =>
+        AiToolHandlers.Call("ltools_units", null,
+            () => AiToolHandlers.Units(query, key, keys, produces, consumes, limit));
 
     [McpServerTool(Name = "ltools_screenshot"), Description(
         "截一张图，**图片会直接附在回执里**（你能看见），同时存成 png 并返回可写进「找图」「图片点击」" +
@@ -180,12 +149,12 @@ public sealed class AiTools
     [McpServerTool(Name = "ltools_probe"), Description(
         "直接执行一个只读动作单元（需要「允许 AI 真跑」）：key + inputs，返回该单元声明的 outputs。" +
         "写步骤前用它验证真实行为（file.read / text.regex / screen.ocr / screen.findImage / window.find …）。" +
-        "只对 units_get 里 probeable=true 的单元开放；不写文件、不注入键鼠、不发网络、不等人。" +
+        "只对 units(key) 里 probeable=true 的单元开放；不写文件、不注入键鼠、不发网络、不等人。" +
         "inputs 是 JSON 字面量，但按空变量作用域渲染：写 ${x} 会报未定义变量，字面 $ 写 $$。" +
         "draftId 只影响图片解析（files/x.png）；读草稿文件仍要写绝对路径。超时默认 20 秒；真跑期间返回 busy。")]
     public static string Probe(
         [Description("动作单元键，如 data.calc / screen.ocr / file.read")] string key,
-        [Description("可选：参数 JSON 对象，键见 units_get 的 inputs")] JsonElement? inputs = null,
+        [Description("可选：参数 JSON 对象，键见 units(key) 的 inputs")] JsonElement? inputs = null,
         [Description("可选：草稿 id（只影响图片相对路径）")] string? draftId = null,
         [Description("可选：超时毫秒，默认 20000，上限 120000")] int timeoutMs = 0) =>
         AiToolHandlers.Call("ltools_probe", draftId, () => AiToolHandlers.Probe(key, inputs, draftId, timeoutMs));

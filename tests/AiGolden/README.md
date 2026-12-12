@@ -40,12 +40,12 @@ dotnet run -- --label "P1P2 后"     # 优化后；同名 label 覆盖
 | 11 | 列表去重、排序后显示 | `data.list` + `ui.textWindow` | 两次 `data.list`；引擎覆盖样例 |
 | 12 | 复制一个正式动作，只改说明，确认差异 | `actions_list` + `staging_create(copyFromActionId)` + `staging_patch` + `check(sourceDiff)` | 正式库只读；patch(blocking=0) 回 checkToken，这里的 check 只为 sourceDiff |
 | 13 | 脚本动作写选区记录 | `script.action` | create(shape=script, source, check) |
-| 14 | 生成二维码并提示（构造无路线命中的任务） | `image.qrcodeGen` + `ui.toast` | guide 未命中 → units_list/units_get 冷启动发现 |
+| 14 | 生成二维码并提示（构造无路线命中的任务） | `image.qrcodeGen` + `ui.toast` | guide 未命中 → units 索引 + 规格卡冷启动发现 |
 
 ## 记录口径
 
 - **工具调用数**：guide(brief) / create(带 program + check) / save = 3（真跑时 4）；
-  第 12 条多 actions_list，第 14 条多 units_list / units_get。
+  第 12 条多 actions_list，第 14 条多 units 索引与规格卡。
 - **请求 / 回执字符**：`JsonSerializer.Serialize(arguments)` 与 MCP 回执正文的字符数（UTF-16）。
 - **输入估算**：`工具列表字符 × 调用次数 + 每次调用前累计的请求 + 回执`，近似模型实际看到的上下文总量。
 - **按工具拆解**：本轮全部调用（含探针 / 真实动作库往返 / 清理）的聚合。
@@ -54,12 +54,12 @@ dotnet run -- --label "P1P2 后"     # 优化后；同名 label 覆盖
   任务不再补 check；`staging_run(wait:true)` 已拿终态就不再补 `run_output`（第 12 条的 check 只为 `sourceDiff`）。
 - **真跑 / 轨迹视图**：额外建一个 `flow.set + data.calc` 的无副作用草稿，`staging_run(wait:true)` 一次，
   确认 `state=ok`、`traceTotal≥2`、`outputs.y=3`；`AllowRealRun=false` 时跳过（护栏由 `tests/AiSmoke` 覆盖）。
-- **探针**：guide(默认 / brief / normal，各 ≤2,000 字符)、units_list 默认（≤3,200）、干净 / 错误 check、StepText 2 步往返。
+- **探针**：guide(默认 / brief / 任务，各 ≤2,000 字符)、units 索引（≤3,200）、干净 / 错误 check、StepText 2 步往返。
 - **真实动作库文本往返**：最多 5 份正式动作 `open(format=text)` → `write(stepsText)` → `open(format=text)`，
   两次文本必须一字不差。
 
 ## 当前结果
 
 见 [golden-results.md](golden-results.md)：14 / 14 首次通过，tools/list ≤2,200 token，
-guide 默认 ≤2,000 字符、units_list 默认 ≤3,200、干净 check ≤700 字符、错误 check ≤1,500、
+guide 默认 ≤2,000 字符、units 索引 ≤3,200、干净 check ≤700 字符、错误 check ≤1,500、
 2 步 StepText ≤800，真跑 `state=ok`。

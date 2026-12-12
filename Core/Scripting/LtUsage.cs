@@ -198,7 +198,7 @@ internal static class LtUsage
         if (retired == "vars")
             return LTools.Features.Script.LtApiSurface.Find("Vars", member) != null
                 ? $"lt.Vars.{member}"
-                : "lt.Vars（没有这个成员；看 docs_get(\"api/vars\")）";
+                : "lt.Vars（没有这个成员；看 knowledge(name=\"api/vars\")）";
 
         return member switch
         {
@@ -221,7 +221,7 @@ internal static class LtUsage
             "TempDir" => "lt.Files.TempDir",
             "FilesDir" => "lt.Files.ActionDir",
             "DataRoot" => "lt.Files.DataRoot",
-            _ => "lt（看 docs_get(\"api\") 找对应成员）",
+            _ => "lt（看 knowledge(name=\"api\") 找对应成员）",
         };
     }
 

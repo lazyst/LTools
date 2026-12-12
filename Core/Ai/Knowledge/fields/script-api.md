@@ -2,8 +2,8 @@
 
 # 脚本 API（`lt`）
 
-`script.action` / `script.csharp` 的 globals 只有 `lt`。先 `docs_get("api")` 找域与成员，
-再 `docs_get("api/<域>", section="<成员>")` 读参数、返回与示例。
+`script.action` / `script.csharp` 的 globals 只有 `lt`。先 `knowledge(name="api")` 找域与成员，
+再 `knowledge(name="api/<域>", section="<成员>")` 读参数、返回与示例。
 
 - 变量：`lt.Vars.Text("名")` / `lt.Vars.SetText("名", 值)`；数字、布尔、列表与 `Print` 同域。
 - 常用域：`lt.Selection` 取选中文本、`lt.Clipboard` 剪贴板、`lt.Text` 文本工具、`lt.Ui` 通知、

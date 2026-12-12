@@ -11,7 +11,7 @@ namespace AiGolden;
 /// <remarks>
 /// <para>
 /// 每条任务记录：工具调用数（模型步数）、每次请求 / 回执字符、任务总字符、上下文输入估算与按工具拆解；
-/// 另外测 tools/list、guide、units_list、干净 / 错误 check、真实 run、StepText 往返与真实动作库往返。
+/// 另外测 tools/list、guide、units、干净 / 错误 check、真实 run、StepText 往返与真实动作库往返。
 /// 结果写进 <c>golden-results.md</c> 与 <c>golden-results.json</c>（按 label 保留多轮，便于前后对比）。
 /// </para>
 /// <para>
@@ -205,7 +205,7 @@ internal static class Program
                 bool budgetsOk = label.Contains("基线", StringComparison.Ordinal) || budgets;
                 Console.WriteLine($"汇总：tasks={allRunnable} run={runOk} roundtrip={roundTripOk} " +
                                   $"tools={tools.Count}/{toolTokens}t 预算={(budgets ? "OK" : "超")} " +
-                                  $"（tools≤2200t，guide≤2000，units_list≤3200，干净 check≤700，错误 check≤1500，StepText≤800）");
+                                  $"（tools≤2200t，guide≤2000，units≤3200，干净 check≤700，错误 check≤1500，StepText≤800）");
                 return allRunnable && runOk && roundTripOk && budgetsOk ? 0 : 1;
             }
         }
@@ -221,7 +221,7 @@ internal static class Program
 
     private static async Task<(bool Runnable, int Blocking, string Detail)> RunTask(GoldenTask task)
     {
-        await Call("ltools_guide", new() { ["task"] = task.Keyword, ["depth"] = "brief" });
+        await Call("ltools_guide", new() { ["task"] = task.Keyword, ["brief"] = true });
 
         if (_createTakesProgram && _createTakesCheck)
         {
@@ -275,7 +275,7 @@ internal static class Program
 
     private static async Task<(bool Runnable, int Blocking, string Detail)> RunScriptTask(GoldenTask task)
     {
-        await Call("ltools_guide", new() { ["task"] = task.Keyword, ["depth"] = "brief" });
+        await Call("ltools_guide", new() { ["task"] = task.Keyword, ["brief"] = true });
 
         const string source = """
             string Main()
@@ -346,7 +346,7 @@ internal static class Program
 
     private static async Task<(bool Runnable, int Blocking, string Detail)> RunEditTask(GoldenTask task)
     {
-        await Call("ltools_guide", new() { ["task"] = task.Keyword, ["depth"] = "brief" });
+        await Call("ltools_guide", new() { ["task"] = task.Keyword, ["brief"] = true });
         JsonElement list = await Call("ltools_actions_list", new() { ["limit"] = 50 });
         JsonElement? source = null;
         if (list.TryGetProperty("actions", out JsonElement actions) && actions.ValueKind == JsonValueKind.Array)
@@ -414,25 +414,29 @@ internal static class Program
     }
 
     /// <summary>
-    /// 第 14 条：guide 未命中的冷启动。guide 只给「either」与紧凑路由，agent 用 units_list / units_get
+    /// 第 14 条：guide 未命中的冷启动。guide 只给「either」，agent 用 units 的索引与规格卡
     /// 找到 image.qrcodeGen，再写一份能过的草稿。
     /// </summary>
     private static async Task<(bool Runnable, int Blocking, string Detail)> RunColdStartTask(GoldenTask task)
     {
-        JsonElement guide = await Call("ltools_guide", new() { ["task"] = task.Keyword, ["depth"] = "brief" });
+        JsonElement guide = await Call("ltools_guide", new() { ["task"] = task.Keyword, ["brief"] = true });
         string shape = guide.TryGetProperty("shape", out JsonElement s) ? s.GetString() ?? "" : "";
         bool missed = shape == "either";
 
-        JsonElement list = await Call("ltools_units_list", new() { ["query"] = "二维码", ["limit"] = 10 });
+        JsonElement list = await Call("ltools_units", new() { ["query"] = "二维码", ["limit"] = 10 });
         bool found = HasUnit(list, "image.qrcodeGen");
         JsonElement spec = found
-            ? await Call("ltools_units_get", new() { ["key"] = "image.qrcodeGen" })
+            ? await Call("ltools_units", new() { ["key"] = "image.qrcodeGen" })
             : default;
-        bool hasInputs = found && spec.TryGetProperty("inputs", out JsonElement inputs) &&
-                         inputs.ValueKind == JsonValueKind.Array &&
-                         inputs.EnumerateArray().Any(item =>
-                             item.TryGetProperty("key", out JsonElement key) &&
-                             string.Equals(key.GetString(), "text", StringComparison.Ordinal));
+        bool hasInputs = found &&
+                         spec.TryGetProperty("units", out JsonElement cards) &&
+                         cards.ValueKind == JsonValueKind.Array &&
+                         cards.EnumerateArray().Any(card =>
+                             card.TryGetProperty("inputs", out JsonElement inputs) &&
+                             inputs.ValueKind == JsonValueKind.Array &&
+                             inputs.EnumerateArray().Any(item =>
+                                 item.TryGetProperty("key", out JsonElement key) &&
+                                 string.Equals(key.GetString(), "text", StringComparison.Ordinal)));
 
         using JsonDocument program = JsonDocument.Parse(task.Program);
         if (_createTakesProgram && _createTakesCheck)
@@ -451,7 +455,7 @@ internal static class Program
             bool coldRunnable = Runnable(coldCheck);
             int coldBlocking = Blocking(coldCheck);
             string coldDetail = missed && found && hasInputs && coldRunnable
-                ? "guide 未命中 → units_list/units_get 发现 image.qrcodeGen → create(check) 通过"
+                ? "guide 未命中 → units 发现 image.qrcodeGen → create(check) 通过"
                 : FirstIssues(coldCheck);
             await Save(id, Revision(created), coldCheck, "golden cold start task");
             return (missed && found && hasInputs && coldRunnable, coldBlocking, coldDetail);
@@ -500,16 +504,16 @@ internal static class Program
     {
         var rows = new List<ProbeRow>();
 
-        foreach ((string name, string? task, string depth) in new[]
+        foreach ((string name, string? task, bool brief) in new[]
                  {
-                     ("guide 默认", (string?)null, "normal"),
-                     ("guide brief", "文本", "brief"),
-                     ("guide normal", "文本", "normal"),
+                     ("guide 默认", (string?)null, false),
+                     ("guide brief", "文本", true),
+                     ("guide 任务", "文本", false),
                  })
         {
             var args = new Dictionary<string, object?>();
             if (task != null) args["task"] = task;
-            args["depth"] = depth;
+            if (brief) args["brief"] = true;
             await Call("ltools_guide", args);
             long chars = ReceiptChars();
             rows.Add(new ProbeRow(name, $"回执 {chars} 字符（预算 2000）", chars, chars <= 2000));
@@ -524,7 +528,7 @@ internal static class Program
             JsonElement guide = await Call("ltools_guide", new()
             {
                 ["task"] = task,
-                ["depth"] = "brief",
+                ["brief"] = true,
             });
             string shape = guide.TryGetProperty("shape", out JsonElement shapeValue)
                 ? shapeValue.GetString() ?? "?"
@@ -532,9 +536,9 @@ internal static class Program
             rows.Add(new ProbeRow($"shape · {task}", $"shape={shape}（期望 {expected}）", ReceiptChars(), shape == expected));
         }
 
-        JsonElement units = await Call("ltools_units_list", new());
+        JsonElement units = await Call("ltools_units", new());
         long unitChars = ReceiptChars();
-        rows.Add(new ProbeRow("units_list 默认",
+        rows.Add(new ProbeRow("units 索引",
             $"{unitChars} 字符；units={(units.TryGetProperty("units", out JsonElement list) && list.ValueKind == JsonValueKind.Array ? list.GetArrayLength() : 0)}",
             unitChars, unitChars <= 3200));
 
@@ -840,7 +844,7 @@ internal static class Program
         _createTakesProgram = Has(Tool("ltools_staging_create"), "program");
         _createTakesCheck = Has(Tool("ltools_staging_create"), "check");
         _writeTakesText = Has(Tool("ltools_staging_write"), "stepsText");
-        // staging_open 不常驻（guide.toolGroups 按名调用），tools/list 看不到它的参数；同版本一起提供 P2。
+        // staging_open 不常驻（guide.more 按名列出），tools/list 看不到它的参数；同版本一起提供 P2。
         _openTakesFormat = _writeTakesText;
         _checkTakesSections = Has(Tool("ltools_staging_check"), "sections");
         _saveTakesRequestId = Has(Tool("ltools_staging_save"), "requestId");
@@ -926,11 +930,11 @@ internal static class Program
             parts.Add($"{guide.Name} {guide.Chars}/2000");
         }
 
-        ProbeRow? units = run.Probes.FirstOrDefault(probe => probe.Name == "units_list 默认");
+        ProbeRow? units = run.Probes.FirstOrDefault(probe => probe.Name == "units 索引");
         if (units != null)
         {
             ok &= units.Chars <= 3200;
-            parts.Add($"units_list {units.Chars}/3200");
+            parts.Add($"units {units.Chars}/3200");
         }
 
         if (clean != null)

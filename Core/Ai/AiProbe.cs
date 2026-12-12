@@ -65,7 +65,7 @@ internal static class AiProbe
     {
         key = (key ?? "").Trim();
         if (!StepRegistry.Default.TryGet(key, out IStepUnit unit))
-            throw new AiToolException("unknown_unit", $"未知的动作单元：{key}（先用 ltools_units_list 查）");
+            throw new AiToolException("unknown_unit", $"未知的动作单元：{key}（先用 ltools_units 查）");
 
         if (!IsProbeable(key))
             throw new AiToolException("not_probeable",
