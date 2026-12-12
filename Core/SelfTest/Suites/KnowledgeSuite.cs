@@ -328,6 +328,7 @@ internal static class KnowledgeSuite
         string guideNormal = AiToolHandlers.Call("ltools_guide", null,
             () => AiToolHandlers.Guide("文本", false));
         Check.True(guideNormal.Length <= 2000, $"guide(task) 超过 2,000 字符（{guideNormal.Length}）");
+        Check.Note($"guide(task) {guideNormal.Length} 字符 / 2000");
         Check.True(guideNormal.Contains("\"routes\"", StringComparison.Ordinal), "命中任务应给路线");
         Check.True(guideNormal.Contains("script.action", StringComparison.Ordinal),
             "文本类任务的路线应是 script.action");
@@ -337,6 +338,7 @@ internal static class KnowledgeSuite
         string guideDefault = AiToolHandlers.Call("ltools_guide", null,
             () => AiToolHandlers.Guide(null, false));
         Check.True(guideDefault.Length <= 2000, $"guide() 默认超过 2,000 字符（{guideDefault.Length}）");
+        Check.Note($"guide() {guideDefault.Length} 字符 / 2000");
         Check.False(guideDefault.Contains("\"toolGroups\"", StringComparison.Ordinal),
             "guide 不应再带 toolGroups");
         Check.True(guideDefault.Contains("\"more\"", StringComparison.Ordinal),
@@ -347,6 +349,7 @@ internal static class KnowledgeSuite
         string guideBrief = AiToolHandlers.Call("ltools_guide", null,
             () => AiToolHandlers.Guide("网页", true));
         Check.True(guideBrief.Length <= 2000, $"guide(brief) 超过 2,000 字符（{guideBrief.Length}）");
+        Check.Note($"guide(brief) {guideBrief.Length} 字符 / 2000");
 
         string formatDoc = AiToolHandlers.Call("ltools_knowledge", null,
             () => AiToolHandlers.Knowledge("format", null, null, false));

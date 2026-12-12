@@ -54,12 +54,8 @@ internal static partial class AiToolHandlers
             ["ruleIds"] = RuleIds(),
         };
 
-        // brief 只回路线与规则 id；常驻工具入口与隐藏工具目录默认给，冷启动靠它发现能力。
-        if (!brief)
-        {
-            payload["tools"] = new[] { "ltools_knowledge", "ltools_units", "ltools_staging_create", "ltools_staging_write" };
-            payload["more"] = MoreTools();
-        }
+        // brief 只回路线与规则 id；默认再给隐藏工具名录（常驻工具已在 tools/list，不重复列）。
+        if (!brief) payload["more"] = MoreTools();
 
         return payload;
     }
@@ -68,13 +64,38 @@ internal static partial class AiToolHandlers
     private static List<string> RuleIds() =>
         KnowledgePack.SectionsOf(KnowledgePack.Read("rules")).Select(section => section.Id).ToList();
 
-    /// <summary>隐藏工具名单（按组只列名字）：常驻工具从 <see cref="ToolGroups"/> 里过滤掉。</summary>
-    private static Dictionary<string, object?> MoreTools() =>
-        ToolGroups()
-            .Select(pair => (pair.Key, Tools: ((string[])pair.Value!)
-                .Where(name => !McpServer.ResidentTools.Contains(name)).ToArray()))
-            .Where(pair => pair.Tools.Length > 0)
-            .ToDictionary(pair => pair.Key, pair => (object?)pair.Tools);
+    /// <summary>
+    /// `guide.more`：非常驻工具，按「读正式库 / 草稿维护 / 探索」三组只列名字与一句用途。
+    /// 与 <see cref="McpServer.ResidentTools"/> 不重叠；自测守卫两者合计等于全量工具面。
+    /// </summary>
+    private static readonly (string Name, string Use, string[] Tools)[] HiddenToolGroups =
+    {
+        ("library", "读正式动作与子动作",
+            new[] { "ltools_actions_list", "ltools_actions_get", "ltools_subactions_list", "ltools_subactions_get" }),
+        ("draft", "维护草稿、看历史、试运行",
+            new[]
+            {
+                "ltools_staging_list", "ltools_staging_delete", "ltools_staging_history",
+                "ltools_staging_restore", "ltools_staging_diff", "ltools_staging_export",
+                "ltools_staging_adoption_preview", "ltools_run_output", "ltools_run_stop",
+            }),
+        ("explore", "看环境，探查本机窗口、网页与界面",
+            new[]
+            {
+                "ltools_health", "ltools_windows_list", "ltools_process_list", "ltools_uia_tree",
+                "ltools_screenshot", "ltools_probe", "ltools_http", "ltools_apps_search",
+                "ltools_browser_inspect", "ltools_browser_open", "ltools_browser_tabs",
+                "ltools_ui_preview",
+            }),
+    };
+
+    private static Dictionary<string, object?> MoreTools()
+    {
+        var groups = new Dictionary<string, object?>(StringComparer.Ordinal);
+        foreach ((string name, string use, string[] tools) in HiddenToolGroups)
+            groups[name] = new Dictionary<string, object?> { ["use"] = use, ["tools"] = tools };
+        return groups;
+    }
 
     private static bool RouteMatches((string When, string? Skill, string Units) route, string text) =>
         text.Length == 0 ||

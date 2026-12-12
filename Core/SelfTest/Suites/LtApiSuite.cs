@@ -4,6 +4,7 @@ using LTools.Core.Ai;
 using LTools.Core.Scripting;
 using LTools.Core.Storage;
 using LTools.Features.Script;
+using McpServerToolAttribute = ModelContextProtocol.Server.McpServerToolAttribute;
 
 namespace LTools.Core.SelfTest;
 
@@ -28,6 +29,8 @@ internal static class LtApiSuite
         cases.Add(new("lt", "MCP：常驻工具面 10 个", ToolSurface));
         cases.Add(new("lt", "脚本动作：模板可跑 / 源码读写 / 形态派生", ScriptDocument));
         cases.Add(new("lt", "MCP：guide 形态三分与隐藏工具目录", GuideShape));
+        cases.Add(new("lt", "MCP：未知工具提示最近 3 个", UnknownToolHint));
+        cases.Add(new("lt", "MCP：health 不再列工具目录与预算", HealthReceipt));
     }
 
     private static void RegistryDrift()
@@ -466,13 +469,22 @@ internal static class LtApiSuite
 
         Dictionary<string, object?> normal = AiToolHandlers.Guide("文本", false);
         Check.Equal("script", (string?)normal["shape"], "默认也判 script 形态");
-        Check.True(normal.ContainsKey("tools"), "默认给常驻工具入口");
+        Check.False(normal.ContainsKey("tools"), "常驻工具已在 tools/list，guide 不再重复列");
         Check.False(normal.ContainsKey("script"), "guide 不再带脚本模板");
         Check.False(normal.ContainsKey("skills"), "guide 不再内联技能表");
 
         var groups = (Dictionary<string, object?>)normal["more"]!;
-        var hidden = groups.Values.SelectMany(value => (string[])value!).ToList();
+        Check.Equal(3, groups.Count, "guide.more 应是读正式库 / 草稿维护 / 探索三组");
+        var hidden = new List<string>();
+        foreach (object? value in groups.Values)
+        {
+            var group = (Dictionary<string, object?>)value!;
+            Check.True(group["use"] is string use && use.Length > 0, "guide.more 每组要有一句用途");
+            hidden.AddRange((string[])group["tools"]!);
+        }
+
         Check.True(hidden.Contains("ltools_actions_list"), "隐藏工具 actions_list 应可被发现");
+        Check.True(hidden.Contains("ltools_health"), "health 应按需发现，不再常驻");
         Check.True(!hidden.Contains("ltools_guide"), "常驻工具不应重复出现在隐藏目录");
         Check.True(!hidden.Contains("ltools_staging_create"), "常驻的 create 不在隐藏目录");
     }
@@ -490,12 +502,60 @@ internal static class LtApiSuite
         Check.True(!resident.Contains("ltools_staging_list"), "staging_list 退常驻，按名调用");
         Check.True(!resident.Contains("ltools_staging_delete"), "staging_delete 退常驻，按名调用");
 
-        Dictionary<string, object?> groups = AiToolHandlers.ToolGroups();
-        Check.True(groups.Count >= 3, "工具目录应覆盖读正式库 / 草稿维护 / 探索三组");
-        Check.True(groups.Values.OfType<string[]>().Any(names => names.Contains("ltools_staging_list")),
-            "退常驻的 staging_list 仍要在工具目录里");
+        // 常驻 10 + 隐藏 25 = 全量 35：名单一个不多一个不少。
+        List<string> all = typeof(AiTools).GetMethods()
+            .Select(method => method.GetCustomAttribute<McpServerToolAttribute>()?.Name)
+            .Where(name => !string.IsNullOrEmpty(name))
+            .Select(name => name!)
+            .ToList();
+        Check.Equal(35, all.Count, $"全量工具应是 35 个（当前 {all.Count}）");
+
+        Dictionary<string, object?> more =
+            (Dictionary<string, object?>)AiToolHandlers.Guide(null, false)["more"]!;
+        Check.Equal(3, more.Count, "guide.more 应是三组");
+        var hidden = more.Values
+            .OfType<Dictionary<string, object?>>()
+            .SelectMany(group => (string[])group["tools"]!)
+            .ToList();
+        Check.Equal(25, hidden.Count, $"非常驻工具应是 25 个（当前 {hidden.Count}）");
+        Check.Equal(all.Count, resident.Concat(hidden).Distinct(StringComparer.Ordinal).Count(),
+            "常驻 + 隐藏应正好覆盖全量工具名");
         foreach (string name in resident)
-            Check.False(groups.Values.OfType<string[]>().Any(names => names.Contains(name)),
-                $"常驻工具「{name}」不该重复出现在隐藏目录");
+            Check.False(hidden.Contains(name), $"常驻工具「{name}」不该重复出现在隐藏目录");
+    }
+
+    /// <summary>
+    /// 未知工具的回执要列出最接近的三个名字：agent 拿着旧名（如 ltools_docs_get）来调时，
+    /// 提示要能把它带到新名上，而不是只回一句「未知」。
+    /// </summary>
+    private static void UnknownToolHint()
+    {
+        List<string> all = typeof(AiTools).GetMethods()
+            .Select(method => method.GetCustomAttribute<McpServerToolAttribute>()?.Name)
+            .Where(name => !string.IsNullOrEmpty(name))
+            .Select(name => name!)
+            .ToList();
+
+        IReadOnlyList<string> nearest = McpServer.NearestToolNames("ltools_docs_get");
+        Check.Equal(3, nearest.Count, "未知工具提示应给 3 个名字");
+        Check.Equal(3, nearest.Distinct(StringComparer.Ordinal).Count(), "提示的三个名字不能重复");
+        foreach (string name in nearest)
+            Check.True(all.Contains(name), $"提示的名字「{name}」必须是真实工具");
+
+        string text = McpServer.UnknownToolText("ltools_docs_get");
+        Check.Contains(text, "ltools_docs_get", "回执要带上原名字");
+        foreach (string name in nearest)
+            Check.Contains(text, name, "回执要列出最接近的名字");
+        Check.Note(text);
+    }
+
+    /// <summary>health 只报环境与运行时，不再重复工具目录（tools/list / guide.more 各管一段）与预算数字。</summary>
+    private static void HealthReceipt()
+    {
+        Dictionary<string, object?> health = AiToolHandlers.Health();
+        Check.False(health.ContainsKey("toolGroups"), "health 不再列工具目录");
+        Check.False(health.ContainsKey("limits"), "health 不再列预算");
+        Check.True(health.ContainsKey("environment"), "health 仍要带环境");
+        Check.Note($"health {AiToolHandlers.RenderReceipt(health).Length} 字符");
     }
 }

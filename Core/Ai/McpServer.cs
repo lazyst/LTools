@@ -174,10 +174,10 @@ internal static class McpServer
                     Version = typeof(McpServer).Assembly.GetName().Version?.ToString(3) ?? "0.0.0",
                 };
                 options.ServerInstructions =
-                    "先调 ltools_guide(task) 拿路线，再按路线读知识（ltools_knowledge）与单元卡（ltools_units）；不要整份读知识。" +
-                    "写动作：guide → create(text, check=true) →（按需 read / edit / run）→ save。" +
-                    "你只能写暂存区草稿（ltools_staging_*），正式动作与子动作对你只读；采纳只能由用户在面板左栏的暂存区点。" +
-                    "check 只证明结构与语法；真跑要用户打开「允许 AI 真跑」。错误回执带 code / hint / docs / stateUnknown，先读 hint。";
+                    "先调 ltools_guide 取路线。写动作只经草稿：ltools_staging_create 建，ltools_staging_read 看，" +
+                    "ltools_staging_edit 改；ltools_staging_check 通过再 ltools_staging_save。" +
+                    "正式动作与子动作对你只读，采纳由用户在面板左栏点。" +
+                    "ltools_staging_run 要用户先开「允许 AI 真跑」；check 只证明结构与语法。回执带 hint 或 rules 时先读。";
             })
             .WithHttpTransport(options => options.Stateless = true);
         builder.Services.Configure<McpServerOptions>(options =>
@@ -258,8 +258,9 @@ internal static class McpServer
     }
 
     /// <summary>
-    /// 常驻工具：`tools/list` 只列这些。其余工具仍在全量表里，由 <see cref="CallAny"/> 按名字调用；
-    /// `guide.more` 回执按组列出隐藏工具名，agent 按名发现它们。
+    /// 常驻工具（定稿 10 个）：知识面 3 个（guide / knowledge / units）+ 写作面 7 个（create / read / write / edit / check / run / save）。
+    /// 顺序就是 `tools/list` 的输出顺序。其余 25 个工具仍在全量表里，由 <see cref="CallAny"/> 按名字调用；
+    /// `guide.more` 按组列出它们的名字，agent 按名发现。
     /// </summary>
     private static readonly string[] ResidentToolNames =
     {
@@ -271,13 +272,13 @@ internal static class McpServer
     /// <summary>常驻工具名（`tools/list` 只列这些；自测用它守卫体积与顺序）。</summary>
     internal static IReadOnlyList<string> ResidentTools => ResidentToolNames;
 
-    /// <summary>全量工具、常驻工具（`tools/list` 只挂后者）。</summary>
-    private static (McpServerPrimitiveCollection<McpServerTool> All,
-        McpServerPrimitiveCollection<McpServerTool> Resident) BuildTools()
-    {
-        var all = new McpServerPrimitiveCollection<McpServerTool>();
-        var resident = new McpServerPrimitiveCollection<McpServerTool>();
+    /// <summary>全量工具名（反射一次，未知工具的近似提示与自测共用它）。</summary>
+    internal static IReadOnlyList<string> AllToolNames { get; } =
+        DiscoverToolMethods().Select(pair => pair.Name).ToList();
 
+    /// <summary>带 <see cref="McpServerToolAttribute"/> 的全部工具方法（工具面只在 <see cref="AiTools"/> 上声明）。</summary>
+    private static IEnumerable<(MethodInfo Method, string Name)> DiscoverToolMethods()
+    {
         foreach (Type type in typeof(AiTools).Assembly.GetTypes())
         {
             foreach (MethodInfo method in type.GetMethods(
@@ -285,12 +286,22 @@ internal static class McpServer
                          BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly))
             {
                 McpServerToolAttribute? attribute = method.GetCustomAttribute<McpServerToolAttribute>();
-                if (attribute?.Name == null) continue;
-
-                object? target = method.IsStatic ? null : Activator.CreateInstance(type);
-                McpServerTool tool = McpServerTool.Create(method, target, new McpServerToolCreateOptions());
-                all.Add(tool);
+                if (attribute?.Name != null) yield return (method, attribute.Name);
             }
+        }
+    }
+
+    /// <summary>全量工具、常驻工具（`tools/list` 只挂后者）。</summary>
+    private static (McpServerPrimitiveCollection<McpServerTool> All,
+        McpServerPrimitiveCollection<McpServerTool> Resident) BuildTools()
+    {
+        var all = new McpServerPrimitiveCollection<McpServerTool>();
+        var resident = new McpServerPrimitiveCollection<McpServerTool>();
+
+        foreach ((MethodInfo method, _) in DiscoverToolMethods())
+        {
+            object? target = method.IsStatic ? null : Activator.CreateInstance(method.DeclaringType!);
+            all.Add(McpServerTool.Create(method, target, new McpServerToolCreateOptions()));
         }
 
         foreach (string name in ResidentToolNames)
@@ -300,7 +311,48 @@ internal static class McpServer
         return (all, resident);
     }
 
-    /// <summary>按名字调任意已注册工具（常驻 + 隐藏）。</summary>
+    /// <summary>与给定名字最接近的工具名（编辑距离，命中数不足时给现有的全部）。</summary>
+    internal static IReadOnlyList<string> NearestToolNames(string name, int count = 3) =>
+        AllToolNames
+            .OrderBy(candidate => EditDistance(name, candidate))
+            .ThenBy(candidate => candidate, StringComparer.Ordinal)
+            .Take(count)
+            .ToList();
+
+    /// <summary>未知工具的回执：列出最接近的三个名字，帮 agent 从旧名过渡。</summary>
+    internal static string UnknownToolText(string name)
+    {
+        IReadOnlyList<string> nearest = NearestToolNames(name);
+        return nearest.Count == 0
+            ? $"未知工具：{name}"
+            : $"未知工具：{name}。最接近：{string.Join("、", nearest)}。名单见 tools/list 与 ltools_guide 的 more。";
+    }
+
+    /// <summary>编辑距离（忽略大小写）；工具名很短，朴素两行动态规划足够。</summary>
+    private static int EditDistance(string left, string right)
+    {
+        left = left.ToLowerInvariant();
+        right = right.ToLowerInvariant();
+        var previous = new int[right.Length + 1];
+        var current = new int[right.Length + 1];
+        for (int j = 0; j <= right.Length; j++) previous[j] = j;
+
+        for (int i = 1; i <= left.Length; i++)
+        {
+            current[0] = i;
+            for (int j = 1; j <= right.Length; j++)
+            {
+                int cost = left[i - 1] == right[j - 1] ? 0 : 1;
+                current[j] = Math.Min(Math.Min(current[j - 1] + 1, previous[j] + 1), previous[j - 1] + cost);
+            }
+
+            (previous, current) = (current, previous);
+        }
+
+        return previous[right.Length];
+    }
+
+    /// <summary>按名字调任意已注册工具（常驻 + 隐藏）；名字不存在时给最接近的三个。</summary>
     private static ValueTask<CallToolResult> CallAny(
         McpServerPrimitiveCollection<McpServerTool> all,
         RequestContext<CallToolRequestParams> context,
@@ -312,7 +364,7 @@ internal static class McpServer
             return ValueTask.FromResult(new CallToolResult
             {
                 IsError = true,
-                Content = new List<ContentBlock> { new TextContentBlock { Text = $"未知工具：{name}" } },
+                Content = new List<ContentBlock> { new TextContentBlock { Text = UnknownToolText(name) } },
             });
         }
 
