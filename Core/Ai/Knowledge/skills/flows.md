@@ -1,31 +1,26 @@
-# 技能：条件、循环与并行
+# 条件、循环与并行
 
-> 检索别名：如果 · 条件循环 · 遍历 · 并行 · when · flow.parallel · break · continue
+> 读法：整篇 ≤1,700 字符；读完就写，不要顺着链接再读。
+> 适用：when / 循环 / 并行 / 跨动作 ｜ 不适用：等目标 → `skills/desktop`。
 
-## 何时用
+## 何时用 / 不用
 
-- 要按一个 / 多个条件选分支：`flow.if`（`then` / `elif[]` / `else`）。
-- 要重复固定次数 / 遍历列表 / 条件成立就继续：`flow.repeat` / `flow.forEach` / `flow.while`。
-- 要几件事同时跑、最后一起收：`flow.parallel`（每支一个子运行）。
-- 要从循环里跳出 / 跳过本轮：`flow.break` / `flow.continue`；结束子动作用 `flow.return`。
+- 用：按条件选分支、重复固定次数、遍历列表、条件成立就继续。
+- 用：几件事同时跑、后台启动另一个动作并等结果。
+- 不用：等窗口 / 文字 / 网页元素出现，用对应单元的 `timeoutMs`，不要 `flow.while` + delay。
 
-## Checklist
+## 形态 {#shape}
 
-1. 条件写在步骤字段 `when`，不是 `in`；形状 `{ "match": "all|any", "rows": [ ... ] }`。
-2. 二元比较才写 `right`（`equals` / `contains` / `greater` …）；一元判断（`isEmpty` / `found`）不写。
-3. 多行 = AND；`A 且 (B 或 C)` 用嵌套 `flow.if`，不要硬拼一行。
-4. 循环体放 `body`；遍历列表用 `item` / `index` 输出，累积值先声明。
-5. 每轮间隔写 `intervalMs`；最后一轮与「跳出」后都不再等。
-6. 并行分支里不能用 `break` / `continue` / `return` / `stop`；两支写同一个父变量是错误。
-7. 分支输出用 `out` 映射回父变量；`run.wait` 等子运行用 `flow.parallel` 的 `in.wait`（`all` / `any`）。
-8. 无界循环有运行预算（最多 2 万轮）；能写上限就写上。
+- `flow.if`：`then` / `elif[]` / `else`；`flow.while` 条件成立就继续；`flow.forEach` 遍历列表；`flow.repeat` 固定次数。
+- `flow.parallel`：每支 `branch "名字"`，独立子运行，父按 `wait`（all / any）与 `timeoutMs` 收尾。
+- `flow.break` / `flow.continue` 跳出 / 跳过；`flow.return` 结束子动作。
 
-## 硬规则
+## 开工
 
-- 条件不是参数：`in.left` / `in.op` / `in.right` 已退役，写了不生效。
-- 停止热键打断循环：每轮走执行器的等待 / 迭代检查；跑长任务别用纯 CPU 死循环。
-- 循环里的变量作用域是同一个；`item` 每轮覆盖，累积值要在循环外先建。
-- 并行分支是独立子运行：父被停会一起停，父正常结束它们继续（按 `wait` 决定等多久）。
+1. 条件写在步骤行：`left=… op="…" right=…`；多行用 `and` / `or`，一行只写一种，取反 `negate=true`。
+2. 一元判断（`isEmpty` / `isTrue` / `found`）不写 `right`；`A 且 (B 或 C)` 用嵌套 `flow.if`。
+3. 循环体缩进两格；遍历输出 `item` / `index`；累积值在循环外先建。
+4. 并行分支输出用 `out.父变量=分支变量`；两支写同一个父变量是 error。
 
 ## 参数模板
 
@@ -34,10 +29,42 @@ flow.forEach items=${名单} -> item=当前项 index=下标
   ui.toast text=${当前项}
 ```
 
-放进 `create(text)` 的 `[steps]`；已有草稿就用 `staging_edit` 换掉那几行。
+- 每轮间隔 `intervalMs`；最后一轮与跳出后都不再等。
+- 无界循环有运行预算（最多 2 万轮）；能写上限就写上。
 
-## Not for
+## 坑与修法 {#fix}
 
-- 不是用来做「等待目标出现」的：用 `window.wait` / `browser.wait` / `screen.waitChange`，别用 `flow.while` + delay。
-- 不是用来起后台服务的：常驻用 `[action] resident=true` + 脚本 / `server.http`。
-- 不是子动作：复用一段流程用 `sub.run`，不要把同一段复制到每个分支。
+- 条件不是参数：`in.left` / `in.op` / `in.right` 已退役，写了不生效。
+- 并行分支是独立子运行：分支里不能用 `break` / `continue` / `return` / `stop`。
+- `run.start` 的入参是目标动作的 `direction: input` 变量名，写错会被忽略。
+- `run.wait` 的 `done=false` 只表示没等到；输出在 `outputs` 对象里。
+
+## 写法
+
+```text
+[action] name="两支并行，最长等 5 秒"
+[variables]
+var state: text = ""
+var title: text = ""
+[steps]
+flow.parallel wait="all" timeoutMs=5000 -> state=state
+  branch "短任务"
+    flow.delay ms=300
+    ui.toast text="分支一完成"
+  branch "取窗口"
+    window.foreground -> title=title
+ui.toast text="并行收尾：${state}；前台 ${title}"
+```
+
+## 试跑 {#run}
+
+- `state=timeout` 表示到点停掉没跑完的分支，不算失败。
+- 后台动作先 `run.start` 再 `run.wait(waitMs)`，读 `outputs`。
+
+## 自检 / 停
+
+- 循环有上限或可停；分支不写同一个父变量。
+
+## 离开
+
+- 等待目标出现 → `skills/desktop` / `skills/browser`；失败重试 → `fields/failures`。

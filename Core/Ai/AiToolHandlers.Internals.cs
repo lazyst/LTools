@@ -84,25 +84,25 @@ internal static partial class AiToolHandlers
         string message = issue.Message ?? "";
         if (message.Contains("与 Main 参数同名", StringComparison.Ordinal))
             return ("变量与参数同名：删掉这条变量；参数只在 Main 签名里声明。",
-                new[] { "skills/script-action" });
+                new[] { "skills/script" });
         if (key is "code") return ("脚本语法错误：按报错行修；脚本里的 ${} 不是模板，别改写成变量。",
-            new[] { "skills/scripts" });
+            new[] { "skills/runtimes" });
         if (key is "image" || key is "file" || key is "files")
             return ("素材不在草稿 files/：用 ltools_screenshot(draftId) 产模板，或把文件放进 files/。",
-                new[] { "skills/desktop-inspect", "format" });
+                new[] { "skills/desktop", "skills/runtimes" });
         if (unit.Length == 0 && key is "unit")
-            return ("动作单元键不存在：用 units 查（先试别名），别发明键。", new[] { "units", "index" });
+            return ("动作单元键不存在：用 units 查（先试别名），别发明键。", new[] { "tools", "skills/author" });
         if (key is "in" || key is "out" || key is "required" || key is "options" || key is "type")
             return ("参数 / 输出键与声明不符：units(key) 看 inputs / outputs。",
-                new[] { "format", "units" });
+                new[] { "skills/author", "tools" });
         if (key is "when" || key is "op" || key is "regex")
             return ("条件组形状不对：看 fields/conditions 的 ops / needsRight。", new[] { "fields/conditions" });
         if (key is "subaction" or "subactionId")
-            return ("子动作不存在 / 调用成环：先 subactions_list / subactions_get 确认。", new[] { "format" });
+            return ("子动作不存在 / 调用成环：先 subactions_list / subactions_get 确认。", new[] { "skills/author" });
         if (key is "variables" or "variable")
-            return ("变量未声明：在 variables 里声明，或改成 out 自动创建。", new[] { "format" });
+            return ("变量未声明：在 variables 里声明，或改成 out 自动创建。", new[] { "skills/author" });
         if (key is "assets")
-            return ("草稿 files/ 的类型 / 大小超限：换小文件或改用脚本处理。", new[] { "format" });
+            return ("草稿 files/ 的类型 / 大小超限：换小文件或改用脚本处理。", new[] { "skills/runtimes" });
         return ("按 path 回到那一步改；check 只证明结构与语法，不证明运行正确。", new[] { "rules" });
     }
 

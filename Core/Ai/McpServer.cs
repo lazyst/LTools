@@ -260,7 +260,7 @@ internal static class McpServer
     /// <summary>
     /// 常驻工具（定稿 10 个）：知识面 3 个（guide / knowledge / units）+ 写作面 7 个（create / read / write / edit / check / run / save）。
     /// 顺序就是 `tools/list` 的输出顺序。其余 25 个工具仍在全量表里，由 <see cref="CallAny"/> 按名字调用；
-    /// `guide.more` 按组列出它们的名字，agent 按名发现。
+    /// <c>knowledge(name="tools")</c> 按组列出它们的名字，agent 按名发现。
     /// </summary>
     private static readonly string[] ResidentToolNames =
     {
@@ -325,7 +325,7 @@ internal static class McpServer
         IReadOnlyList<string> nearest = NearestToolNames(name);
         return nearest.Count == 0
             ? $"未知工具：{name}"
-            : $"未知工具：{name}。最接近：{string.Join("、", nearest)}。名单见 tools/list 与 ltools_guide 的 more。";
+            : $"未知工具：{name}。最接近：{string.Join("、", nearest)}。名单见 tools/list 与 knowledge(name=\"tools\")。";
     }
 
     /// <summary>编辑距离（忽略大小写）；工具名很短，朴素两行动态规划足够。</summary>

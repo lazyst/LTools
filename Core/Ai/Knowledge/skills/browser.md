@@ -1,43 +1,66 @@
-# 技能：网页自动化
+# 网页自动化
 
-> LTools 控制的是用户正在用的 Chrome / Edge（已登录、已装扩展、已开的标签页），不是隔离浏览器。
-> 定位器写法见 `fields/browser-locators`；完整纪律见 `knowledge(name="browser")`。
+> 读法：整篇 ≤2,600 字符；读完就写，不要顺着链接再读。
+> 适用：browser.* / 定位器 / 会话 / 白名单 ｜ 不适用：只要 HTTP → `fields/http`。
 
-## 开跑前
+## 何时用 / 不用
 
-1. `ltools_health` 的 `browser`：`enabled`、`defaultBrowser`、`inputMode`、`allowedHosts`、`sessions`。
-   `sessions` 为空 = 没连扩展，先让用户安装 / 启用。
-2. 探索页面（**不要建临时动作**）：
-   - `ltools_browser_open(url, newTab: true)` 打开 / 导航（别顶掉用户当前页）；
-   - `ltools_browser_inspect()` 看大纲；`(locator)` 看元素；`(locator, fields)` 批量取字段；
-   - `ltools_browser_tabs(action)` 列 / 切 / 关标签页。
-3. 只读工具与真跑都受「允许 AI 真跑」管；关着返回 `real_run_disabled`。
+- 用：操作真实 Chrome / Edge 页面（已登录、已装扩展、已开的标签）。
+- 用：抓列表、填表、点按钮、等元素、读文本或属性。
+- 不用：只要发请求 / 下载 → `web.request` / `web.download`。
+- 不用：为看一眼页面建临时动作；用 `browser_open` + `browser_inspect`。
 
-## 写进动作
+## 开工
 
-| 想做的事 | 单元 |
-| --- | --- |
-| 打开 / 刷新 / 后退 | `browser.open` / `browser.reload` / `browser.back` |
-| 点击 / 悬停 / 按键 | `browser.click` / `browser.hover` / `browser.press` |
-| 填输入框 | `browser.type`（`clearFirst` 默认 true） |
-| 下拉 / 勾选 | `browser.select` / `browser.check` |
-| 读文本 / 值 / 属性 / HTML | `browser.getText` / `getValue` / `getAttribute` / `getHtml` |
-| 数元素 / 抓列表 / 批量填表 | `browser.getCount` / `browser.extractList` / `browser.fillForm` |
-| 等元素 / 地址 / 数量 | `browser.wait`（`exists/visible/hidden/text/url/count`） |
-| 截图 / Cookie / 下载 / 等响应 | `browser.screenshot` / `browser.cookie*` / `browser.download` / `browser.waitResponse` |
-| 注入脚本 | `browser.script`（`world=MAIN/ISOLATED`） |
+1. `health.browser`：`enabled` / `defaultBrowser` / `inputMode` / `allowedHosts` / `sessions`；`sessions` 空 = 没连扩展。
+2. 探索：`browser_open(url, newTab=true)` → `browser_inspect()` 看大纲 → `browser_inspect(locator)` 看元素 → `browser_inspect(locator, fields)` 批量取字段（`fields` 是 JSON 对象）。
+3. 定位器：`css=` / `xpath=` / `text=` / `text~=` / `role=` / `testid=`；`>> nth=2` 从 1 开始。
+   - 无前缀 = `css=`；默认取第 1 个匹配；`count > 1` 就收窄 class / 父级 / nth。
+   - `role=` 的名称取可见文字 / `aria-label` / `title` / `alt` / `value` / `placeholder`。
+4. 把验证过的步骤写进草稿；只读工具与真跑都受「允许 AI 真跑」管。
 
-会话：`browser.open` / `browser.attach` 输出 `session`；后续步骤留空 = 最近一个会话，多浏览器时显式传。
+## 写入参数 {#params}
 
-## 错误与等待
+- `browser.open` 输出 `session` / `tab` / `url` / `title`；后续步骤 `session` 留空 = 最近一个会话。
+- `browser.extractList` / `fillForm` 的 `fields` 是 JSON 文本；`browser_inspect` 的 `fields` 是 JSON 对象，别混。
+- `a@href` 原样返回页面属性，可能是相对链接；要绝对地址用 `browser.script` 的 `new URL(href, location.href).href`。
+
+## 写法
+
+常用：`browser.open` / `reload` / `back` · `click` / `hover` / `press` · `type` / `select` / `check` · `getText` / `getValue` / `getAttribute` / `getHtml` · `getCount` / `extractList` / `fillForm` · `wait`（exists / visible / hidden / text / url / count）· `screenshot` / `cookie*` / `download` / `waitResponse` · `script`（world=MAIN / ISOLATED）。
+
+```text
+[action] name="登录示例站并读结果"
+[variables]
+var session: text = ""
+var message: text = ""
+[steps]
+browser.open url="https://example.com/login" newTab=true -> session=session
+browser.type session=${session} locator="css=#user" text="demo"
+browser.type session=${session} locator="css=#pass" text="secret"
+browser.click session=${session} locator="role=button[name=\"登录\"]"
+browser.getText session=${session} locator="css=.message" timeoutMs=10000 -> text=message
+ui.toast title="登录结果" text=${message}
+```
+
+## 坑与修法 {#fix}
 
 - 找不到 / 不可见 / 禁用 = `notfound`；超时 = `timeout`；扩展没连 / 不能注入 / 白名单 = `precondition`。
-- `browser.wait` 超时**不报错**，只把 `done` 置 false；要当失败就 `flow.if` + `flow.stop`。
-- 等页面变成某个样子优先 `browser.wait` / `getText(timeoutMs)`，不要固定 `flow.delay`。
+- `browser.wait` 超时不报错，`done=false`；要当失败就 `flow.if` + `flow.stop`。
+- 等页面变化优先 `browser.wait` / `getText(timeoutMs)`，不要固定 `flow.delay`。
+- `browser.pick` 要人拾取，真跑返回 `needs_human`；已有自动化在跑返回 `busy`。
 
-## 真实执行
+## 试跑 {#run}
 
-- 没有干跑：`staging_run` 直接作用在真实页面。动作边做边让真实页面验证。
-- 不可逆步骤（提交 / 发送 / 付款）放最后，先 `stopBeforePath` 跑到它之前。
-- `browser.pick` 需要人拾取，MCP 真跑会 `needs_human`；让用户拾取后把 locator 给你。
-- 已有自动化在跑返回 `busy`，不排队。
+- 没有干跑：`staging_run` 直接作用在真实页面。
+- 不可逆步骤（提交 / 发送 / 付款）放最后，先用 `stopBeforePath`。
+- 每一步都确认定位器还命中。
+
+## 自检 / 停
+
+- locator 都经 `browser_inspect` 确认过，且 `count` 与预期一致。
+- 站点不在白名单时停，先让用户加；不绕过扩展。
+
+## 离开
+
+- 只要 HTTP → `fields/http`；页面内 JS 逻辑大 → `browser.script` 或 `skills/script`。

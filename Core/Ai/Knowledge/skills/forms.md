@@ -1,39 +1,63 @@
-# 技能：声明式表单（ui.form）与自定义界面
+# 声明式表单（ui.form）
 
-> 检索别名：表单 · ui.form · ui.xaml · 收参数 · 卡片 · 列表 · 预览
+> 读法：整篇 ≤1,600 字符；读完就写，不要顺着链接再读。
+> 适用：ui.form / 字段 / 结果 ｜ 不适用：按钮 / 列表 / 预览 → `skills/ui`。
 
-## 何时用
+## 何时用 / 不用
 
-- 运行时向用户要一组值（姓名 / 年龄 / 套餐 / 同意）：`ui.form` + JSON 字段。
-- 要按钮事件、列表选择、图片预览、拖入文件：`ui.xaml`。
-- 只要一个值：`ui.input` / `ui.select` / `ui.confirm` 更轻。
+- 用：运行时向用户要一组值（姓名 / 年龄 / 套餐 / 同意）。
+- 用：多字段、分组、必填、下拉、单选、日期。
+- 不用：只要一个值 → `ui.input` / `ui.select` / `ui.confirm`；动作参数框用 `direction: input`。
 
-## Checklist
-
-1. 字段写成 JSON 数组；`key` 唯一，`type` 用支持的九种之一。
-2. `select` / `radio` 必须给 `options`；`required` 的字段留空会在窗口里提示。
-3. 数字范围写 `min` / `max`；日期写 `type: "dateTime"`，只要日期加 `onlyDate`。
-4. 结果读 `values` 对象；取消不是失败，`found: false`。
-5. 需要逐字段变量时，用 `flow.set` 从 `values` 里取，不要发明输出键。
-6. `ui.xaml` 的事件写 `lt:Att.Action="sub:名字"`，先 `ltools_ui_preview` 看渲染。
-
-## 硬规则
-
-- `ui.form` 只收一份值；按钮流程 / 窗口状态用 `ui.xaml`。
-- `ui.xaml` 根必须是 `<Window>`，不许 `x:Class` / `x:Code` / `x:Static` / 任意 `clr-namespace`。
-- 窗口在宿主（普通权限）渲染；提权进程只发请求、等结果。
-- 等人窗口不计运行上限与慢步骤；停止热键会关窗并中止。
-
-## 参数模板
+## 形态 {#shape}
 
 ```text
 ui.form title="新建任务" fields="[{\"key\":\"name\",\"label\":\"名称\",\"type\":\"text\",\"required\":true}]" -> values=表单 found=填了
 ```
 
-放进 `create(text)` 的 `[steps]`；已有草稿就用 `staging_edit` 把这一行并进相邻行。
+- `fields` 是 JSON 数组；输出 `values` 与 `found`。
+- 取消 / 关窗 / 超时 = `found: false`，不是失败。
 
-## Not for
+## 写入参数 {#params}
 
-- `ui.form` 不是动作参数框：动作输入用变量 `direction: input`，由参数框在面板磁贴 / 热键 / 悬浮按钮运行前询问，填过的值会记住；不要用 `ui.form` 代替。
-- 不是网页界面：浏览器页面用 `server.http` 或 `script.csharp`，不是 `ui.xaml`。
-- 不是截图取点 / 选文件：那些有 `screen.pickPoint` / `file.select`。
+| 键 | 说明 |
+| --- | --- |
+| `key` | 结果对象的键（必填、同表唯一） |
+| `label` / `group` | 显示名 / 分组 |
+| `type` | `text` / `textarea` / `number` / `integer` / `boolean` / `select` / `radio` / `dateTime` / `password` |
+| `required` | 必填；空值留在窗口提示，不关窗 |
+| `options` | `select` / `radio` 的候选，必填 |
+| `min` / `max` / `onlyDate` | 数值范围 / 只要日期 |
+
+- 逐字段变量用 `flow.set` 从 `values` 取，不发明输出键。
+
+## 写法
+
+```text
+[action] name="收一个任务"
+[variables]
+var values: object = {}
+var found: bool = false
+[steps]
+ui.form title="新建任务" fields="[{\"key\":\"name\",\"label\":\"名称\",\"type\":\"text\",\"required\":true},{\"key\":\"plan\",\"type\":\"select\",\"options\":[\"基础\",\"专业\"]}]" -> values=values found=found
+flow.if left=${found} op="isTrue"
+  ui.toast text="已收到"
+```
+
+## 坑与修法 {#fix}
+
+- `select` / `radio` 漏 `options`：整步失败或窗口无法提交。
+- 必填留空不关窗；要允许空值就不要写 `required`。
+- `ui.form` 不是动作参数框，不要代替 `direction: input`。
+
+## 试跑 {#run}
+
+- `ui.form` 要人填，真跑返回 `needs_human`；`found=false` 当取消，不报错。
+
+## 自检 / 停
+
+- `key` 唯一；类型在九种里；`select` / `radio` 有 `options`。
+
+## 离开
+
+- 自定义界面 → `skills/ui`；动作参数 → `skills/author#params`。

@@ -33,10 +33,3 @@
   `notFound` / `timeout` / `precondition` / `unknown`，`aborted` 永远不在里面。
 - 参数写错（`precondition`）重试没有意义；找图 / 等窗口（`notFound` / `timeout`）重试才有意义。
 - 失败性质会跨普通权限脚本宿主保留：脚本里抛 `ActionErrors.NotFound`，动作层看到的仍是 `notFound`。
-
-## 单元怎么标
-
-- 在 `UnitSpec.Failures` 上声明这个单元**可能抛**的性质（见 `docs/action-units.md`）；
-  等待类单元把超时写进 `Failures` 但运行时不抛——「等不到 = 正常返回」由输出说明。
-- `declaration` 自测会遍历全部单元：每个单元至少声明一类性质（含 `unknown`），带 `timeoutMs` 的单元必须声明
-  `timeout`，`RequiresHuman` 的单元不能声明 `aborted`。

@@ -4,7 +4,7 @@
       "aliases": ["等窗口", "wait window", "waitWindow"],
       "summary": "等窗口出现 / 消失 / 前台 / 最小化，返回是等到了还是当前状态。",
       "pitfalls": ["超时不报错，看 done；要当失败就 flow.if + flow.stop。", "title 是包含匹配，不是精确标题。"],
-      "refs": ["skills/desktop-inspect"],
+      "refs": ["skills/desktop"],
       "example": {
         "name": "等记事本出现并提示",
         "variables": [
@@ -22,7 +22,7 @@
       "aliases": ["找窗口", "find window"],
       "summary": "按标题 / 进程 / 类名查一个窗口，拿句柄与是否前台。",
       "pitfalls": ["只查一次；没命中就是没有，别换同义词反复试。"],
-      "refs": ["skills/desktop-inspect"],
+      "refs": ["skills/desktop"],
       "example": {
         "name": "查记事本窗口",
         "variables": [
@@ -39,7 +39,7 @@
       "aliases": ["窗口操作", "activate window"],
       "summary": "激活 / 最大化 / 最小化 / 还原 / 调整窗口位置与大小。",
       "pitfalls": ["只改位置或大小也要先给 operation=resize；x/y/w/h 只对 resize 生效。"],
-      "refs": ["skills/desktop-inspect"],
+      "refs": ["skills/desktop"],
       "example": {
         "name": "激活记事本",
         "steps": [
@@ -51,7 +51,7 @@
       "aliases": ["剪贴板", "clipboard"],
       "summary": "读 / 写剪贴板文本，可选 HTML / RTF 格式。",
       "pitfalls": ["写纯文本用 operation=write；要保留格式才写 format。", "读之前先让目标程序复制，或用 input.waitClipboard 等变化。"],
-      "refs": ["examples"],
+      "refs": ["skills/data"],
       "example": {
         "name": "把剪贴板内容加前缀写回",
         "variables": [ { "key": "raw", "type": "text", "default": "" } ],
@@ -65,7 +65,7 @@
       "aliases": ["等剪贴板", "wait clipboard"],
       "summary": "等剪贴板发生变化，返回 changed 与新文本。",
       "pitfalls": ["超时不报错，看 changed；不要用循环读剪贴板 + delay。"],
-      "refs": ["skills/desktop-inspect"],
+      "refs": ["skills/desktop"],
       "example": {
         "name": "等剪贴板更新",
         "variables": [
@@ -82,7 +82,7 @@
       "aliases": ["找文字", "找字", "find text", "OCR 找字"],
       "summary": "在屏幕 / 前台窗口里找文字，返回坐标与是否找到。",
       "pitfalls": ["region 默认 foreground；多屏坐标是物理像素。", "untilFound=true 时超时不报错，看 done。"],
-      "refs": ["skills/desktop-inspect"],
+      "refs": ["skills/desktop"],
       "example": {
         "name": "在前台窗口找「确定」",
         "variables": [
@@ -101,7 +101,7 @@
       "aliases": ["找图", "find image"],
       "summary": "按模板图在屏幕里找图，返回中心坐标与相似度。",
       "pitfalls": ["image 必须是草稿 files/ 里的图片；先用 ltools_screenshot(draftId) 产模板。", "相似度不够就调 minScore，不要用偏移硬凑。"],
-      "refs": ["skills/desktop-inspect"],
+      "refs": ["skills/desktop"],
       "example": {
         "name": "在屏幕里找模板图",
         "variables": [
@@ -119,7 +119,7 @@
       "aliases": ["截图", "screenshot", "capture"],
       "summary": "截屏幕 / 前台窗口 / 固定区域，输出 png 路径。",
       "pitfalls": ["interactive 需要人框选；MCP 真跑会返回 needs_human。", "截图与识字是两步：屏幕看完再把 file 交给 screen.ocr。"],
-      "refs": ["skills/desktop-inspect"],
+      "refs": ["skills/desktop"],
       "example": {
         "name": "截整屏并提示文件",
         "variables": [ { "key": "shot", "type": "text", "default": "" } ],
@@ -133,7 +133,7 @@
       "aliases": ["识字", "OCR", "识别文字"],
       "summary": "识别一张图片里的文字。",
       "pitfalls": ["默认 source=image；直接给图片路径或变量。", "先 screen.capture 出图片，再识字。"],
-      "refs": ["skills/desktop-inspect"],
+      "refs": ["skills/desktop"],
       "example": {
         "name": "截前台窗口并识字",
         "variables": [
@@ -151,7 +151,7 @@
       "aliases": ["取色", "拾色", "pixel color"],
       "summary": "取屏幕上一点的 RGB 颜色。",
       "pitfalls": ["坐标是虚拟桌面物理像素，多屏可能是负坐标。", "先看 health.environment.screens。"],
-      "refs": ["skills/desktop-inspect"],
+      "refs": ["skills/desktop"],
       "example": {
         "name": "取屏幕一角颜色",
         "variables": [
@@ -253,7 +253,7 @@
       "aliases": ["控件操作", "UIA", "点控件"],
       "summary": "按名称 / AutomationId 操作桌面控件。",
       "pitfalls": ["它不会自动激活窗口；先 window.operate(activate)。", "提权窗口要 LTools 也以管理员运行。"],
-      "refs": ["skills/desktop-inspect"],
+      "refs": ["skills/desktop"],
       "example": {
         "name": "点「确定」按钮",
         "steps": [
@@ -265,7 +265,7 @@
       "aliases": ["文本处理", "trim", "replace"],
       "summary": "去空白 / 大小写 / 截取 / 替换 / 拆分 / 拼接等文本操作。",
       "pitfalls": ["split 输出列表，join 吃列表；别用 flow.set 的 append 当累加。"],
-      "refs": ["skills/author-action"],
+      "refs": ["skills/author"],
       "example": {
         "name": "去掉首尾空格",
         "variables": [ { "key": "out", "type": "text", "default": "" } ],
@@ -279,7 +279,7 @@
       "aliases": ["正则", "regex", "提取数字"],
       "summary": "正则匹配 / 提取文本，group 选捕获组。",
       "pitfalls": ["group 从 1 开始；group=0 是整段匹配。", "多段结果在 list，第一段在 text。"],
-      "refs": ["examples"],
+      "refs": ["skills/data"],
       "example": {
         "name": "提取文本里的数字",
         "variables": [ { "key": "nums", "type": "list", "default": [] } ],
@@ -293,7 +293,7 @@
       "aliases": ["解析 JSON", "json parse"],
       "summary": "JSON 文本 → 值，可按路径取值。",
       "pitfalls": ["路径写 a.b[0]；取不到时 found=false，不报错。", "web.request 的 json 输出已经是对象，不用再 data.json。"],
-      "refs": ["examples"],
+      "refs": ["skills/data"],
       "example": {
         "name": "从 JSON 文本取用户名",
         "variables": [
@@ -310,7 +310,7 @@
       "aliases": ["JSON 序列化", "json encode", "对象转文本"],
       "summary": "值 → JSON 文本。",
       "pitfalls": ["对象 / 列表直接拼进文本会变成 {k=v}；要传接口先编码。"],
-      "refs": ["examples"],
+      "refs": ["skills/data"],
       "example": {
         "name": "把对象编码成 JSON",
         "variables": [
@@ -327,7 +327,7 @@
       "aliases": ["列表操作", "sum", "排序去重"],
       "summary": "列表求个数 / 求和 / 平均 / 排序 / 去重 / 取项。",
       "pitfalls": ["列表不能直接喂数字参数；求和用 operation=sum。", "空列表 avg 是 0，用 count 判断。"],
-      "refs": ["examples"],
+      "refs": ["skills/data"],
       "example": {
         "name": "列表求和",
         "variables": [
@@ -344,7 +344,7 @@
       "aliases": ["计算", "加减乘除"],
       "summary": "两个数的加减乘除 / 取模 / 幂 / 最值 / 四舍五入。",
       "pitfalls": ["a / b 是数字类型，转不了会报类型错；先清洗货币符号。"],
-      "refs": ["examples"],
+      "refs": ["skills/data"],
       "example": {
         "name": "加法",
         "variables": [ { "key": "sum", "type": "number", "default": 0 } ],
@@ -358,7 +358,7 @@
       "aliases": ["数字格式化", "round", "千分位"],
       "summary": "取整 / 千分位 / 百分比 / 进制转换。",
       "pitfalls": ["value 是文本参数，数字也能绑定（会转文本）。"],
-      "refs": ["examples"],
+      "refs": ["skills/data"],
       "example": {
         "name": "保留两位小数",
         "variables": [ { "key": "text", "type": "text", "default": "" } ],
@@ -372,7 +372,7 @@
       "aliases": ["提示", "通知", "toast"],
       "summary": "弹一条轻提示。",
       "pitfalls": ["durationMs 默认很短；要用户读完就调大。"],
-      "refs": ["skills/ui-xaml"],
+      "refs": ["skills/ui"],
       "example": {
         "name": "提示完成",
         "steps": [
@@ -384,7 +384,7 @@
       "aliases": ["用户界面", "窗口界面", "XAML 表单"],
       "summary": "写一段 WPF XAML 做卡片 / 表单 / 列表窗口，事件交给动作内子动作。",
       "pitfalls": ["根必须是 Window；不许 x:Class / x:Code / x:Static。", "mode=wait 会等人关窗，MCP 真跑返回 needs_human。"],
-      "refs": ["skills/ui-xaml", "fields/ui-xaml"],
+      "refs": ["skills/ui"],
       "example": {
         "name": "显示一个只读信息窗",
         "steps": [
@@ -397,7 +397,7 @@
       "aliases": ["确认框", "confirm"],
       "summary": "弹确认框，返回用户点了哪个按钮。",
       "pitfalls": ["需要人操作；MCP 真跑会返回 needs_human。", "不要把不可逆操作的确认写进 MCP 真跑硬等。"],
-      "refs": ["skills/ui-xaml"],
+      "refs": ["skills/ui"],
       "example": {
         "name": "确认继续",
         "variables": [ { "key": "confirmed", "type": "bool", "default": false } ],
@@ -411,7 +411,7 @@
       "aliases": ["文本窗口", "结果窗", "text window"],
       "summary": "把文本 / 列表 / Markdown 显示在结果窗里。",
       "pitfalls": ["mode=read 与 show+wait 会等人；默认 show 不阻塞。", "language=markdown 可切预览。"],
-      "refs": ["skills/ui-xaml"],
+      "refs": ["skills/ui"],
       "example": {
         "name": "显示结果窗",
         "steps": [
@@ -423,7 +423,7 @@
       "aliases": ["启动程序", "打开应用", "launch app"],
       "summary": "启动 exe / 商店应用 / 文档，返回 pid。",
       "pitfalls": ["target 优先用应用目录（ltools_apps_search），别手拼路径。", "启动后要等窗口用 window.wait，不要硬 delay。"],
-      "refs": ["skills/desktop-inspect"],
+      "refs": ["skills/desktop"],
       "example": {
         "name": "启动记事本",
         "variables": [ { "key": "pid", "type": "number", "default": 0 } ],
@@ -436,7 +436,7 @@
       "aliases": ["运行命令", "shell", "命令行"],
       "summary": "运行一条命令，可选捕获 stdout / stderr / exit。",
       "pitfalls": ["capture=true 才有输出；非 0 退出不算这一步失败。", "依赖别装进 files/；用 uv run --with。"],
-      "refs": ["skills/scripts"],
+      "refs": ["skills/runtimes"],
       "example": {
         "name": "运行命令并回读输出",
         "variables": [
@@ -453,7 +453,7 @@
       "aliases": ["读文件", "read file"],
       "summary": "读一个文本文件。",
       "pitfalls": ["大文件先看大小；编码不对就写 encoding。", "草稿素材用 __files 拼绝对路径。"],
-      "refs": ["skills/scripts"],
+      "refs": ["skills/runtimes"],
       "example": {
         "name": "读文件内容",
         "variables": [ { "key": "text", "type": "text", "default": "" } ],
@@ -466,7 +466,7 @@
       "aliases": ["列文件", "目录列表", "list files"],
       "summary": "列目录里的文件 / 文件夹。",
       "pitfalls": ["list 是完整路径；递归要显式 recursive=true。", "limit=0 是默认上限，不是 0 条。"],
-      "refs": ["skills/scripts"],
+      "refs": ["skills/runtimes"],
       "example": {
         "name": "列临时目录",
         "variables": [
@@ -483,7 +483,7 @@
       "aliases": ["选中的文件", "资源管理器选择"],
       "summary": "读资源管理器里当前选中的文件。",
       "pitfalls": ["没选中只是 found=false，不报错；用 flow.if 判断。"],
-      "refs": ["skills/scripts"],
+      "refs": ["skills/runtimes"],
       "example": {
         "name": "取选中文件的第一个",
         "variables": [
@@ -532,7 +532,7 @@
       "aliases": ["设置变量", "赋值", "set variable"],
       "summary": "给变量赋值，可选追加到文本。",
       "pitfalls": ["append 是文本拼接，不是数值累加；累加用 data.calc。"],
-      "refs": ["skills/author-action"],
+      "refs": ["skills/author"],
       "example": {
         "name": "设置一个变量",
         "variables": [ { "key": "x", "type": "number", "default": 0 } ],
@@ -545,7 +545,7 @@
       "aliases": ["等待", "延时", "sleep"],
       "summary": "无条件等一段时间。",
       "pitfalls": ["等目标出现用单元 timeoutMs / window.wait，不要用 delay 猜时间。"],
-      "refs": ["skills/author-action"],
+      "refs": ["skills/author"],
       "example": {
         "name": "等 500 毫秒",
         "steps": [
@@ -557,7 +557,7 @@
       "aliases": ["Python 脚本", "py"],
       "summary": "执行一段 Python 代码，变量经 LTOOLS_VARS_IN/OUT 交换。",
       "pitfalls": ["code 是 Raw，不解析 ${变量}；用环境变量或 from ltools import vars。", "长脚本放 files/ 并填 codeFile（相对资源根，文件优先），运行方式仍是 stdin。"],
-      "refs": ["skills/scripts"],
+      "refs": ["skills/runtimes"],
       "example": {
         "name": "Python 输出一句话",
         "variables": [
@@ -575,7 +575,7 @@
       "summary": "执行一段 C# 脚本，可用 lt.Actions.RunStep / lt.Actions.CallSub。",
       "pitfalls": ["code 是 Raw；要让脚本跟着动作常驻，program.resident=true 且 timeoutMs=-1。",
                    "lt 的方法名按 api 索引写，别靠反射猜。"],
-      "refs": ["skills/scripts", "api"],
+      "refs": ["skills/script", "api"],
       "example": {
         "name": "C# 输出一句话",
         "variables": [
@@ -592,7 +592,7 @@
       "aliases": ["鼠标", "点击坐标", "mouse click"],
       "summary": "移动 / 点击 / 拖拽鼠标。",
       "pitfalls": ["坐标是物理像素；能用 ui.uia / clickText 就别猜坐标。", "点不动就是没找对，不要用偏移硬凑。"],
-      "refs": ["skills/desktop-inspect"],
+      "refs": ["skills/desktop"],
       "example": {
         "name": "点击屏幕坐标",
         "steps": [
@@ -604,7 +604,7 @@
       "aliases": ["按键", "快捷键", "send keys"],
       "summary": "模拟按键 / 组合键。",
       "pitfalls": ["先激活目标窗口（target 或 window.operate）。", "键名用英文（enter / f5 / a）。"],
-      "refs": ["skills/desktop-inspect"],
+      "refs": ["skills/desktop"],
       "example": {
         "name": "按回车",
         "steps": [
@@ -616,7 +616,7 @@
       "aliases": ["发送文本", "打字"],
       "summary": "向当前焦点或目标窗口发送一段文本。",
       "pitfalls": ["target 填标题片段会自动激活；中文优先 mode=auto。"],
-      "refs": ["skills/desktop-inspect"],
+      "refs": ["skills/desktop"],
       "example": {
         "name": "输入一行文字",
         "steps": [
@@ -628,7 +628,7 @@
       "aliases": ["HTTP 请求", "接口", "api"],
       "summary": "发 HTTP 请求，返回文本 / 状态 / JSON。",
       "pitfalls": ["headers 是逐行「名字: 值」文本，不是 JSON 对象。", "要在浏览器登录态里请求，先 browser.getCookies。"],
-      "refs": ["skills/author-action"],
+      "refs": ["skills/author"],
       "example": {
         "name": "GET 一个接口",
         "variables": [
@@ -645,7 +645,7 @@
       "aliases": ["HTML 提取", "xpath"],
       "summary": "用 XPath 从 HTML 文本里取值。",
       "pitfalls": ["html 参数是 HTML 文本本身，不是网址。", "多结果在 list。"],
-      "refs": ["skills/author-action"],
+      "refs": ["skills/author"],
       "example": {
         "name": "取第一个段落",
         "variables": [ { "key": "paragraph", "type": "text", "default": "" } ],
@@ -663,7 +663,7 @@
         "整步需要人操作，AI 真跑会被 needs_human 拦住。",
         "取消 / 关窗不是失败，found=false；复杂界面用 ui.xaml。"
       ],
-      "refs": ["fields/ui-form", "skills/forms"],
+      "refs": ["skills/forms"],
       "example": {
         "name": "登记一张表单",
         "variables": [
@@ -685,7 +685,7 @@
         "长驻步骤：timeoutMs 用 -1，停止热键收尾；端口占用是 precondition。",
         "子动作必须是本动作的 subActions；找不到整步失败。"
       ],
-      "refs": ["fields/server-http", "fields/http", "skills/server"],
+      "refs": ["fields/http", "skills/server"],
       "example": {
         "name": "开一个 hello 服务",
         "variables": [
@@ -712,7 +712,7 @@
       "aliases": ["写速记", "note write", "noteWrite"],
       "summary": "把一段文本写成 LTools 速记；append 追加到已有速记。",
       "pitfalls": ["create 不填 target；append 必须用 target 指定追加到哪条。", "stamp=true 会在正文前加时间与标题，正文本身不要重复写时间。"],
-      "refs": ["index"],
+      "refs": ["skills/author"],
       "example": {
         "name": "把处理结果写成速记",
         "variables": [
@@ -730,7 +730,7 @@
       "aliases": ["速记列表", "note list", "noteList"],
       "summary": "按分类 / 关键字列速记；limit 控制条数。",
       "pitfalls": ["list 是速记对象列表（title / category / time / path），不是路径列表。", "要读正文用 ltools.noteRead / noteGet，不要拿列表里的 snippet 当全文。"],
-      "refs": ["index"],
+      "refs": ["skills/author"],
       "example": {
         "name": "列最近 10 条速记",
         "variables": [
@@ -747,7 +747,7 @@
       "aliases": ["读速记", "note read", "noteRead"],
       "summary": "读一条速记的正文；不指定时读最近一条。",
       "pitfalls": ["找不到是 found=false，不报错；要失败就 flow.if + flow.stop。", "正文在 text；分类 / 标题 / 时间 / 路径各有输出。"],
-      "refs": ["index"],
+      "refs": ["skills/author"],
       "example": {
         "name": "读最新一条速记",
         "variables": [
@@ -763,7 +763,7 @@
       "aliases": ["共享状态", "share status", "shareStatus"],
       "summary": "看局域网共享是否在跑、地址、收件数与最近错误。",
       "pitfalls": ["running=false 时 urls 为空，先 shareToggle 再发。", "这是只读查询，不会打开防火墙或改设置。"],
-      "refs": ["index"],
+      "refs": ["skills/author"],
       "example": {
         "name": "看共享是否在跑",
         "variables": [
@@ -779,7 +779,7 @@
       "aliases": ["开共享", "关共享", "share toggle"],
       "summary": "打开 / 关闭局域网共享；toggle 按当前状态取反。",
       "pitfalls": ["mode=on 才能发文件 / 文字；发完要不要关由用户定，别默认关。", "端口被占是 precondition，换端口去设置里改。"],
-      "refs": ["index"],
+      "refs": ["skills/author"],
       "example": {
         "name": "打开共享",
         "variables": [
@@ -795,7 +795,7 @@
       "aliases": ["共享发文字", "share text", "shareSendText"],
       "summary": "把一段文字发到局域网共享的收件箱。",
       "pitfalls": ["共享没开就发会失败：先 shareStatus / shareToggle。", "name 只是收件箱里的显示名，可留空。"],
-      "refs": ["index"],
+      "refs": ["skills/author"],
       "example": {
         "name": "把结果发到共享",
         "variables": [
@@ -810,7 +810,7 @@
       "aliases": ["暂存区列表", "stash list", "stashList"],
       "summary": "列暂存区里的动作 / 子动作草稿。",
       "pitfalls": ["这是给用户看的暂存区，不是正式动作库；正式动作用 ltools_actions_list。", "kind=all 会把动作与子动作混在一起，按需筛。"],
-      "refs": ["index"],
+      "refs": ["skills/author"],
       "example": {
         "name": "列暂存区里的动作草稿",
         "variables": [
@@ -827,7 +827,7 @@
       "aliases": ["运行暂存", "stash run", "stashRun"],
       "summary": "运行暂存区里的一个草稿，拿它的输出。",
       "pitfalls": ["target 是草稿 id 或标题；运行的是草稿当前内容，不需要先采纳。", "会真的动键鼠 / 脚本；不确定时先让用户确认。"],
-      "refs": ["index"],
+      "refs": ["skills/author"],
       "example": {
         "name": "运行一个暂存草稿",
         "variables": [
@@ -844,7 +844,7 @@
       "aliases": ["打开面板", "panel open", "panelOpen"],
       "summary": "把超级面板打开到指定页（动作 / 暂存区 / 功能）。",
       "pitfalls": ["只是打开面板，不选中某个动作；要运行用 ltools.stashRun 或 actions 引用。", "page 省略 = 上次那一页。"],
-      "refs": ["index"],
+      "refs": ["skills/author"],
       "example": {
         "name": "打开面板到暂存区",
         "steps": [
@@ -856,7 +856,7 @@
       "aliases": ["立即备份", "backup now", "backupNow"],
       "summary": "把数据根（配置 / 动作 / 资源 / 速记）打包成一份备份。",
       "pitfalls": ["路径留空 = 默认备份目录；includeNotes 才会把速记带上。", "返回 path / size，别把整份备份再读进变量。"],
-      "refs": ["index"],
+      "refs": ["skills/author"],
       "example": {
         "name": "备份数据和速记",
         "variables": [
@@ -902,7 +902,7 @@
       "aliases": ["启动动作", "run start", "后台运行"],
       "summary": "起一个动作的独立运行，拿 runId；入参按目标动作的输入变量名传。",
       "pitfalls": ["需要「并发运行」档；同一动作自调用会被拒绝。", "入参写目标动作的 input 变量名，写错会被忽略，不是「未知参数」。", "起完要 run.wait 收结果，别用 flow.delay 猜它跑完没有。"],
-      "refs": ["skills/flows", "index"],
+      "refs": ["skills/flows"],
       "example": {
         "name": "后台启动一个动作",
         "variables": [
@@ -919,7 +919,7 @@
       "aliases": ["等待运行", "run wait", "等后台跑完"],
       "summary": "等一次运行结束；拿 done / state / error / outputs。",
       "pitfalls": ["done=false 只表示没等到（超时 / 还在跑），不是失败；用 state 判。", "outputs 是目标动作的输出变量字典，读 ${outputs.名}，不是字符串。"],
-      "refs": ["skills/flows", "index"],
+      "refs": ["skills/flows"],
       "example": {
         "name": "等后台运行并看输出",
         "variables": [
@@ -939,7 +939,7 @@
       "aliases": ["生成二维码", "qrcode gen", "二维码"],
       "summary": "把文本编成二维码 png；输出文件可直接发给识字 / 图片处理 / 剪贴板。",
       "pitfalls": ["内容越长边长要越大（64–2048），默认 256 只适合短网址。", "安静区 margin 一般 ≥ 4，太小扫码器认不出。"],
-      "refs": ["index", "skills/author-action"],
+      "refs": ["skills/author"],
       "example": {
         "name": "生成一个网址二维码",
         "variables": [
@@ -955,7 +955,7 @@
       "aliases": ["识别二维码", "qrcode read", "扫码"],
       "summary": "读图片里的二维码；输出内容与类型。",
       "pitfalls": ["找不到是 found=false，不报错。", "小图 / 模糊图先 image.transform 放大再读。"],
-      "refs": ["index", "skills/author-action"],
+      "refs": ["skills/author"],
       "example": {
         "name": "读一张二维码图片",
         "variables": [
@@ -972,7 +972,7 @@
       "aliases": ["裁剪", "crop image", "按比例裁剪"],
       "summary": "按归一化矩形 x,y,w,h（0–1）裁图；配合 CropBox 用。",
       "pitfalls": ["crop 是 x,y,w,h 四个数；大于 1 按像素算。", "留空 target 写运行期缓存，下次运行开始清空；要留住就填 files/ 路径。"],
-      "refs": ["index", "skills/author-action"],
+      "refs": ["skills/author"],
       "example": {
         "name": "裁掉图片四周一圈",
         "variables": [
@@ -988,7 +988,7 @@
       "aliases": ["图片处理", "resize image", "转格式"],
       "summary": "裁剪 / 缩放 / 旋转 / 灰度 / 翻转 / 转格式，一个 operation 一种动作。",
       "pitfalls": ["resize 宽高只填一个按比例；都填 0 会报错。", "crop 用 region（像素或 x,y,w,h），不是 image.crop 的归一化矩形。"],
-      "refs": ["index", "skills/author-action"],
+      "refs": ["skills/author"],
       "example": {
         "name": "把图片缩到宽 800",
         "variables": [
@@ -1004,7 +1004,7 @@
       "aliases": ["拼图", "compose image", "图片拼接"],
       "summary": "把多张图按纵向 / 横向 / 网格拼成一张；不缩放原图。",
       "pitfalls": ["images 是列表，不是单个路径。", "grid 的 columns 留空 / 0 = 自动；间距 gap 单位是像素。"],
-      "refs": ["index", "skills/author-action"],
+      "refs": ["skills/author"],
       "example": {
         "name": "两张图纵向拼接",
         "variables": [
@@ -1021,7 +1021,7 @@
       "aliases": ["打印图片", "print image"],
       "summary": "把一张或多张图片发给打印机，一张一页，不弹对话框。",
       "pitfalls": ["images 是列表；printer 留空 = 系统默认打印机。", "打印不可撤销，确认打印机再跑。"],
-      "refs": ["index", "skills/author-action"],
+      "refs": ["skills/author"],
       "example": {
         "name": "打印一张图片",
         "variables": [
@@ -1037,7 +1037,7 @@
       "aliases": ["剪贴板图片", "clipboard image", "图片进剪贴板"],
       "summary": "把剪贴板里的图片存成 png，或把图片文件放进剪贴板。",
       "pitfalls": ["read 不需要 path；write 才要。", "读出来是 png 文件路径，不是位图对象；要给 OCR / 找图直接用这个路径。"],
-      "refs": ["index", "skills/desktop-inspect"],
+      "refs": ["skills/author", "skills/desktop"],
       "example": {
         "name": "把剪贴板里的图片存下来",
         "variables": [
@@ -1054,7 +1054,7 @@
       "aliases": ["剪贴板文件", "clipboard files", "复制文件路径"],
       "summary": "读剪贴板里复制的文件 / 文件夹路径，或把路径放进剪贴板（可剪切）。",
       "pitfalls": ["read 不需要 list；write 的路径必须存在。", "输出 list 是完整路径，可直接给 flow.forEach 逐个处理。"],
-      "refs": ["index", "skills/desktop-inspect"],
+      "refs": ["skills/author", "skills/desktop"],
       "example": {
         "name": "读剪贴板里的文件路径",
         "variables": [
@@ -1071,7 +1071,7 @@
       "aliases": ["剪贴板历史", "clipboard history"],
       "summary": "列 / 删剪贴板历史条目。",
       "pitfalls": ["历史可能为空（用户没开历史），found=false。", "delete 用 id；list 的 items 是对象列表。"],
-      "refs": ["index", "skills/desktop-inspect"],
+      "refs": ["skills/author", "skills/desktop"],
       "example": {
         "name": "列最近 5 条剪贴板历史",
         "variables": [
@@ -1088,7 +1088,7 @@
       "aliases": ["写文件", "write file", "保存文本"],
       "summary": "把文本写进文件；append=false 覆盖，true 追加。",
       "pitfalls": ["路径不存在时父目录不会自动建（先 file.operation mkdir）。", "写动作素材用 __files 拼绝对路径；写运行期临时文件先 file.tempPath。"],
-      "refs": ["skills/scripts", "index"],
+      "refs": ["skills/runtimes"],
       "example": {
         "name": "写一段文本到临时文件",
         "variables": [
@@ -1107,7 +1107,7 @@
       "aliases": ["路径信息", "path exists", "文件存在"],
       "summary": "查路径存在 / 文件还是文件夹 / 大小 / 时间。",
       "pitfalls": ["不存在不是失败，exists=false。", "lnkTarget 只对快捷方式有意义。"],
-      "refs": ["skills/scripts", "index"],
+      "refs": ["skills/runtimes"],
       "example": {
         "name": "查 win.ini 是否存在",
         "variables": [
@@ -1124,7 +1124,7 @@
       "aliases": ["压缩", "解压", "zip"],
       "summary": "压缩文件 / 文件夹，或解压 zip。",
       "pitfalls": ["zip 的 path 是源、target 是目标 zip；unzip 反过来。", "overwrite=false 时目标已存在会失败，先 file.exists 判。"],
-      "refs": ["skills/scripts", "index"],
+      "refs": ["skills/runtimes"],
       "example": {
         "name": "把一个文件夹压成 zip",
         "variables": [
@@ -1141,7 +1141,7 @@
       "aliases": ["临时文件", "temp path", "临时目录"],
       "summary": "拿一个运行期临时文件路径（按扩展名）。",
       "pitfalls": ["运行结束会清理，别把要保留的产物写这里。", "要落盘到动作素材就写 files/ 下的路径。"],
-      "refs": ["skills/scripts", "index"],
+      "refs": ["skills/runtimes"],
       "example": {
         "name": "拿一个临时 txt 路径",
         "variables": [
@@ -1156,7 +1156,7 @@
       "aliases": ["进程操作", "process", "结束进程"],
       "summary": "按进程名或 pid 查数量 / 进程号 / 结束进程。",
       "pitfalls": ["进程名不含 .exe；给了 pid 就忽略 name。", "kill 会等它真的退出，杀不掉整步失败；系统进程不要碰。"],
-      "refs": ["skills/desktop-inspect", "index"],
+      "refs": ["skills/desktop"],
       "example": {
         "name": "查记事本开了几个",
         "variables": [
@@ -1173,7 +1173,7 @@
       "aliases": ["进程列表", "process list"],
       "summary": "列进程；可按名称过滤、按内存 / 启动时间排序。",
       "pitfalls": ["list 是对象列表（name / pid / mem 等），要字段先看 units(key) 输出。", "limit 默认有限，别一次拉全机进程。"],
-      "refs": ["skills/desktop-inspect", "index"],
+      "refs": ["skills/desktop"],
       "example": {
         "name": "列内存占用前 5 的进程",
         "variables": [
@@ -1189,7 +1189,7 @@
       "aliases": ["前台窗口", "foreground window"],
       "summary": "拿当前前台窗口的标题 / 进程 / 句柄。",
       "pitfalls": ["只读一次；焦点可能马上变，别隔很多步再用。", "没有前台窗口时 found=false。"],
-      "refs": ["skills/desktop-inspect"],
+      "refs": ["skills/desktop"],
       "example": {
         "name": "读当前前台窗口",
         "variables": [
@@ -1205,7 +1205,7 @@
       "aliases": ["窗口消息", "window message", "WM_CLOSE"],
       "summary": "向窗口发 Windows 消息（关闭 / 自定义 send / post）。",
       "pitfalls": ["message 是十进制或 0x 十六进制；0x0010 = WM_CLOSE。", "send 等目标处理（带 timeoutMs），post 只投递；不确定用 post。"],
-      "refs": ["skills/desktop-inspect"],
+      "refs": ["skills/desktop"],
       "example": {
         "name": "关闭记事本窗口",
         "variables": [
@@ -1221,7 +1221,7 @@
       "aliases": ["用户输入", "input box", "输入框"],
       "summary": "弹一个输入框收一行 / 一段文本；取消 found=false。",
       "pitfalls": ["整步需要人操作，AI 真跑会被 needs_human 拦住。", "要多个字段用 ui.form；要选项用 ui.select。"],
-      "refs": ["skills/ui-xaml", "skills/forms"],
+      "refs": ["skills/ui", "skills/forms"],
       "example": {
         "name": "让用户填一句备注",
         "variables": [
@@ -1238,7 +1238,7 @@
       "aliases": ["用户选择", "select option", "让用户选"],
       "summary": "列候选让用户选一项；取消 / 超时 found=false。",
       "pitfalls": ["options 是列表（每行一项），不能为空。", "需要人操作；不要用它决定不可逆操作后还继续硬跑。"],
-      "refs": ["skills/ui-xaml", "skills/forms"],
+      "refs": ["skills/ui", "skills/forms"],
       "example": {
         "name": "让用户选一个模式",
         "variables": [
@@ -1255,7 +1255,7 @@
       "aliases": ["文字点击", "click text", "点文字"],
       "summary": "在区域里 OCR 找文字并点击；找不到这一步失败。",
       "pitfalls": ["同屏多个同名文字用 index 选第几个（1 起）。", "找不到是 notFound，不会静默跳过；需要等出现用 untilFound=true。"],
-      "refs": ["skills/desktop-inspect"],
+      "refs": ["skills/desktop"],
       "example": {
         "name": "点前台窗口里的「确定」",
         "steps": [
@@ -1267,7 +1267,7 @@
       "aliases": ["图片点击", "click image", "点图"],
       "summary": "按模板图在屏幕里找图并点击；找不到这一步失败。",
       "pitfalls": ["模板图必须在草稿 files/ 里，先用 ltools_screenshot 产。", "相似度不够调 minScore，不要用坐标偏移硬凑。"],
-      "refs": ["skills/desktop-inspect"],
+      "refs": ["skills/desktop"],
       "example": {
         "name": "在屏幕里点模板按钮",
         "steps": [
@@ -1280,7 +1280,7 @@
       "aliases": ["等待按键", "wait key", "等快捷键"],
       "summary": "等用户按下一个键 / 组合键，返回键名与是否等到。",
       "pitfalls": ["超时是 found=false，不报错；要失败自己判。", "swallow=true 会吃掉这次按键，别对系统快捷键乱用。"],
-      "refs": ["skills/desktop-inspect"],
+      "refs": ["skills/desktop"],
       "example": {
         "name": "等用户按 Esc",
         "variables": [
@@ -1297,7 +1297,7 @@
       "aliases": ["表格识别", "table ocr", "屏幕表格"],
       "summary": "把屏幕 / 图片里的表格读成行列，可输出 TSV / CSV。",
       "pitfalls": ["没有表格线也能按文字位置聚类，但窄列容易并在一起。", "识别不到是 found=false；别把它当 CSV 读写单元。"],
-      "refs": ["skills/desktop-inspect", "fields/screen-region"],
+      "refs": ["skills/desktop", "fields/screen-region"],
       "example": {
         "name": "识别前台窗口里的表格",
         "variables": [
@@ -1313,8 +1313,8 @@
     "script.action": {
       "aliases": ["脚本动作", "script action", "Main 源码"],
       "summary": "整个动作就是一段 C#：Main 参数 = 动作参数、return = 结果、[ActionMenu] = 右键菜单。",
-      "pitfalls": ["参数只由 Main 签名声明；同名变量会盖掉签名默认值，空串回落默认值；详见 skills/script-action。", "菜单方法必须无参 void，点击只跑那个方法、不弹参数表单。", "动作只能有一个 script.action 步骤时才显示菜单。"],
-      "refs": ["skills/script-action", "api"],
+      "pitfalls": ["参数只由 Main 签名声明；同名变量会盖掉签名默认值，空串回落默认值；详见 skills/script。", "菜单方法必须无参 void，点击只跑那个方法、不弹参数表单。", "动作只能有一个 script.action 步骤时才显示菜单。"],
+      "refs": ["skills/script", "api"],
       "example": {
         "name": "用脚本动作打招呼",
         "variables": [

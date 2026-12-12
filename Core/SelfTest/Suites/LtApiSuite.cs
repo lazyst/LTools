@@ -473,20 +473,15 @@ internal static class LtApiSuite
         Check.False(normal.ContainsKey("script"), "guide 不再带脚本模板");
         Check.False(normal.ContainsKey("skills"), "guide 不再内联技能表");
 
-        var groups = (Dictionary<string, object?>)normal["more"]!;
-        Check.Equal(3, groups.Count, "guide.more 应是读正式库 / 草稿维护 / 探索三组");
-        var hidden = new List<string>();
-        foreach (object? value in groups.Values)
-        {
-            var group = (Dictionary<string, object?>)value!;
-            Check.True(group["use"] is string use && use.Length > 0, "guide.more 每组要有一句用途");
-            hidden.AddRange((string[])group["tools"]!);
-        }
-
-        Check.True(hidden.Contains("ltools_actions_list"), "隐藏工具 actions_list 应可被发现");
-        Check.True(hidden.Contains("ltools_health"), "health 应按需发现，不再常驻");
-        Check.True(!hidden.Contains("ltools_guide"), "常驻工具不应重复出现在隐藏目录");
-        Check.True(!hidden.Contains("ltools_staging_create"), "常驻的 create 不在隐藏目录");
+        Check.False(normal.ContainsKey("more"), "guide 不再带隐藏工具目录");
+        Check.True(normal["routes"] is List<Dictionary<string, object?>> { Count: > 0 }, "命中任务应给路线");
+        var routes = (List<Dictionary<string, object?>>)normal["routes"]!;
+        Check.True(routes.All(route => route["read"] is Dictionary<string, object?> read &&
+                                       read["page"] is string page && page.StartsWith("skills/", StringComparison.Ordinal)),
+            "每条路线的 read.page 都应是任务手册");
+        Check.True(routes.All(route => route["read"] is Dictionary<string, object?> read &&
+                                       read["when"] is string when && when.Length > 0),
+            "每条路线的 read.when 都应非空");
     }
 
     private static void ToolSurface()
@@ -510,18 +505,16 @@ internal static class LtApiSuite
             .ToList();
         Check.Equal(35, all.Count, $"全量工具应是 35 个（当前 {all.Count}）");
 
-        Dictionary<string, object?> more =
-            (Dictionary<string, object?>)AiToolHandlers.Guide(null, false)["more"]!;
-        Check.Equal(3, more.Count, "guide.more 应是三组");
-        var hidden = more.Values
-            .OfType<Dictionary<string, object?>>()
-            .SelectMany(group => (string[])group["tools"]!)
-            .ToList();
-        Check.Equal(25, hidden.Count, $"非常驻工具应是 25 个（当前 {hidden.Count}）");
+        Check.Equal(25, KnowledgePack.HiddenToolGroups.Sum(group => group.Tools.Length),
+            "非常驻工具应是 25 个");
+        var hidden = KnowledgePack.HiddenToolGroups.SelectMany(group => group.Tools).ToList();
         Check.Equal(all.Count, resident.Concat(hidden).Distinct(StringComparer.Ordinal).Count(),
-            "常驻 + 隐藏应正好覆盖全量工具名");
+            "常驻 + 非常驻应正好覆盖全量工具名");
         foreach (string name in resident)
-            Check.False(hidden.Contains(name), $"常驻工具「{name}」不该重复出现在隐藏目录");
+            Check.False(hidden.Contains(name), $"常驻工具「{name}」不该重复出现在 tools 页");
+        string toolsPage = KnowledgePack.Read("tools");
+        foreach (string name in hidden)
+            Check.True(toolsPage.Contains(name, StringComparison.Ordinal), $"tools 页缺少 {name}");
     }
 
     /// <summary>

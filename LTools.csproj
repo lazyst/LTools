@@ -112,10 +112,6 @@
          单一真源在仓库里，不手改运行时文件；新增 / 改名后同步 KnowledgePack 的清单与自测。 -->
     <EmbeddedResource Include="Core\Ai\Knowledge\**\*.md" />
     <EmbeddedResource Include="Core\Ai\Knowledge\**\*.json" />
-    <!-- knowledge 也要能读到这三篇：仓库 docs/ 是唯一真源，按知识包的资源名内嵌。 -->
-    <EmbeddedResource Include="docs\script.md" LogicalName="LTools.Core.Ai.Knowledge.docs.script.md" />
-    <EmbeddedResource Include="docs\script-actions.md" LogicalName="LTools.Core.Ai.Knowledge.docs.script-actions.md" />
-    <EmbeddedResource Include="docs\action-units.md" LogicalName="LTools.Core.Ai.Knowledge.docs.action-units.md" />
   </ItemGroup>
 
   <ItemGroup>

@@ -1,0 +1,75 @@
+# 脚本动作
+
+> 读法：整篇 ≤2,600 字符；读完就写，不要顺着链接再读。
+> 适用：整个动作就是一段 C# ｜ 不适用：只有一步要代码 → `skills/author`；要解释器 → `skills/runtimes`。
+
+## 何时用 / 不用
+
+- 用：用户说「写个脚本 / 一段 C#」；要 `run.wait` 的 `outputs`；要 `[ActionMenu]` 菜单。
+- 用：文本 / 表格 / JSON / 文件 / 网络 / 多分支循环，整段代码比步骤树清楚。
+- 不用：需要逐步查看、单步重试或弹界面 → 组合动作 + 一步 `script.csharp`。
+- 不用：只做 1–2 个单元能完成的事，不值得包一层脚本。
+
+## 形态 {#shape}
+
+- `staging_create(shape="script", text=脚本体, check=true)`；`text` 就是代码。
+- 源码只写方法：`Main(...)` 与辅助方法；不要顶层语句、字段、`const`。
+- 参数只在 `Main` 签名里声明，不写 `[variables]`；保存时按签名同步成 `direction=input`。
+- 有返回值就 `return`；`void` 表示没有结果。动作文本里声明输出变量，再 `-> value=变量名`。
+- 菜单方法：`[ActionMenu("工具/重置")] void Reset()`；无参、`void`、标题唯一。
+- 常驻动作的脚本 `timeoutMs=-1`，循环里 `lt.Vars.CheckStop()` / `lt.Stop.Check()`。
+
+## 开工
+
+1. `guide(task)`；需要脚本形态时路线给 `skills/script`。
+2. 参数与返回定好：`Main` 参数名就是 `staging_run(inputs)` 的键。
+3. `create(shape="script", text=脚本体, check=true)`；error 清零再 `save`。
+4. 要试跑给 `staging_run(draftId, inputs:{"参数名":值}, wait=true)`。
+
+## 写入参数 {#params}
+
+- 参数类型只支持 `string / string? / bool / int / long / short / byte / double / float / decimal / DateTime / DateTimeOffset / TimeSpan / string[] / int[] / object / Value`。
+- 默认值写签名里（`string mode = "upper"`），不在变量表里填；没有默认值就是必填。
+- 参数框按变量表询问；同名 `local` 会盖掉签名默认值，空串回落默认值。
+- `staging_run(inputs)` 只用 `Main` 参数名；`-> value=…` 的变量不要与参数同名。
+- 要显式传空串，参数就不要给默认值。
+
+## 写法
+
+```csharp
+string Main([ActionParameter("文本", MultiLine = true)] string text,
+            [ActionParameter("模式", Options = "大写|upper\n小写|lower")] string mode = "upper")
+{
+    string trimmed = text.Trim();
+    return mode == "upper" ? trimmed.ToUpperInvariant() : trimmed;
+}
+
+[ActionMenu("工具/重置", Description = "清掉运行计数")]
+void Reset()
+{
+    lt.State.Remove("count");
+}
+```
+
+- `lt` 是唯一 API：`lt.Vars` 变量、`lt.State` 状态、`lt.Actions` 子动作、`lt.Window` / `lt.Screen` / `lt.Files` 等。
+- 常用域：`lt.Clipboard` / `lt.Selection` / `lt.Text` / `lt.Ui` / `lt.Window` / `lt.Screen` / `lt.Files` / `lt.Apps` / `lt.Actions`；根成员 `lt.Fail` / `lt.Stop` / `lt.Cache` / `lt.Log` / `lt.State`。- 成员不确定才 `knowledge(name="api")` 找域，再 `api/<域>` 读单节；不要靠猜参数。
+- 复用单元：`lt.Actions.RunStep("单元键", new { 参数 = 值 })`；调子动作：`lt.Actions.CallSub("子动作id", …)`。
+
+## 坑与修法 {#fix}
+
+- 保存后参数被同步成 `input` 变量；不要再手写参数变量。
+- 同名 `local` 或 `out` 变量会让参数取到空值，报「路径为空」时先查这个。
+- 脚本语法错误带行列；按行改，不整篇重写。
+
+## 试跑 {#run}
+
+- `staging_run(wait=true, inputs={...})`；结果读 `outputs`，轨迹用 `run_output`。
+
+## 自检 / 停
+
+- `check` 无 error 且 `runnable=true` 才算能跑。
+- 需要 NuGet / .NET SDK 工程 → `script.dotnet`，见 `skills/runtimes`。
+
+## 离开
+
+- 只补一段代码 → `skills/author`；运行时依赖 → `skills/runtimes`；单元 API → `api`。

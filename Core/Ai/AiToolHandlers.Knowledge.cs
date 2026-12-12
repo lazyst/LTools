@@ -1,51 +1,61 @@
 namespace LTools.Core.Ai;
 
 /// <summary>
-/// 知识入口：`guide`。返回**按任务算出来的**路线与下一步，不复述知识正文（正文用 `knowledge` / `units` 按需读）。
+/// 知识入口：`guide`。返回**按任务算出来的**路线与要读的页，不复述知识正文（正文用 `knowledge` / `units` 按需读）。
 /// </summary>
 internal static partial class AiToolHandlers
 {
-    /// <summary>任务路由（与 <c>index.md</c> 的路由表同一套说法；改这里同步改源文件）。</summary>
-    private static readonly (string When, string? Skill, string Units)[] Routes =
+    /// <summary>一条任务路线：任务族 → 任务手册 → 什么时候才读它 → 示例单元。</summary>
+    private sealed record Route(string When, string Page, string ReadWhen, string Units);
+
+    /// <summary>任务路由：11 个任务族。`Page` 是这一族唯一的手册；`ReadWhen` 不成立就不读。</summary>
+    private static readonly Route[] Routes =
     {
-        ("新建动作 / 组合流程", "author-action", "units(query / produces) → units(key)"),
-        ("改用户已有动作", "edit-action", "actions_get(view=summary)"),
-        ("文本 / 文字 / 表格 / 数据 / 文件 / JSON / 多分支", "script-action", "script.action"),
-        ("网页自动化", "browser", "browser.*"),
-        ("用户界面（表单 / 卡片 / 列表）", "ui-xaml", "ui.xaml"),
-        ("脚本（默认 C#；Python / PS / AHK 按依赖挑）", "scripts", "script.csharp → assembly / ahk"),
-        ("整个动作写成一段 C#（Main 参数 / 返回值 / 动作菜单）", "script-action", "script.action"),
-        ("速记 / 局域网共享 / 面板 / 暂存区 / 备份", null, "ltools.*"),
-        ("图片 / 二维码 / 截图处理", null, "image.* / screen.*"),
-        ("截图 / OCR / 识字 / 屏幕取字", "desktop-inspect", "screen.capture / screen.ocr / screen.findText"),
-        ("并行 / 后台运行 / 等另一个动作", "flows", "flow.parallel / run.start / run.wait"),
-        ("窗口 / 控件 / 桌面 / 截图 / 取点 / 找图", "desktop-inspect", "window.* / ui.uia / screen.*"),
-        ("条件 / 循环 / 并行", null, "flow.if / flow.forEach / flow.parallel"),
-        ("特殊值 / 键鼠录制数据", null, "—"),
-        ("失败性质 / 重试", null, "retryOn / retry"),
+        new("新建 / 组合", "skills/author", "超过 3 个单元，或含条件、循环、子动作",
+            "units(query) → units(key)"),
+        new("改已有动作 / 改动作", "skills/edit", "改结构，或要回归",
+            "actions_get(view=summary)"),
+        new("脚本 / 整段 C# / 文本 / 文字 / 表格 / JSON / 多分支", "skills/script",
+            "有参数、返回值、菜单，或手册未列的 lt 成员", "script.action"),
+        new("Python / PowerShell / AHK / dotnet / 文件", "skills/runtimes", "用解释器或文件脚本",
+            "script.python / powershell / ahk / dotnet"),
+        new("网页 / 浏览器", "skills/browser", "多步、登录态、定位器不稳", "browser.*"),
+        new("界面 / ui.xaml", "skills/ui", "有事件、组件、预览", "ui.xaml"),
+        new("桌面 / 窗口 / 控件 / 屏幕 / 截图 / 坐标", "skills/desktop", "坐标换算、UIA 策略、等待",
+            "window.* / ui.uia / screen.*"),
+        new("流程 / 条件 / 循环 / 并行 / 跨动作", "skills/flows", "并行、嵌套、跨动作",
+            "flow.* / run.*"),
+        new("数据 / 文本处理 / 列表 / 计算", "skills/data", "类型转换、JSON 嵌套、聚合超过两步",
+            "text.* / data.*"),
+        new("表单 / ui.form / 字段", "skills/forms", "多字段、分组、校验", "ui.form"),
+        new("服务 / server.http / 路由", "skills/server", "路由带子动作", "server.http"),
     };
 
     public static Dictionary<string, object?> Guide(string? task, bool brief)
     {
         KnowledgePack.Ensure();
         string text = (task ?? "").Trim();
-        var matched = text.Length == 0 ? new List<(string When, string? Skill, string Units)>()
-            : Routes.Where(route => RouteMatches(route, text)).ToList();
+        var matched = text.Length == 0 ? new List<Route>() : Routes.Where(route => RouteMatches(route, text)).ToList();
         bool exact = matched.Count > 0;
-        bool scriptRoute = exact && matched.Any(route =>
-            route.Units.Contains("script.action", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(route.Skill, "script-action", StringComparison.Ordinal));
+        bool scriptRoute = exact && matched.Any(route => route.Page == "skills/script");
 
         var routes = matched.Take(2)
             .Select(route => new Dictionary<string, object?>
             {
                 ["when"] = route.When,
-                ["skill"] = route.Skill,
+                ["read"] = new Dictionary<string, object?>
+                {
+                    ["page"] = route.Page,
+                    ["when"] = route.ReadWhen,
+                },
                 ["units"] = route.Units,
             })
             .ToList();
 
-        var payload = new Dictionary<string, object?>
+        // brief 与默认同形：常驻工具目录已移入 knowledge(name="tools")。
+        _ = brief;
+
+        return new Dictionary<string, object?>
         {
             ["version"] = KnowledgePack.VersionText,
             ["task"] = text.Length == 0 ? null : text,
@@ -53,54 +63,16 @@ internal static partial class AiToolHandlers
             ["routes"] = routes,
             ["ruleIds"] = RuleIds(),
         };
-
-        // brief 只回路线与规则 id；默认再给隐藏工具名录（常驻工具已在 tools/list，不重复列）。
-        if (!brief) payload["more"] = MoreTools();
-
-        return payload;
     }
 
     /// <summary>rules.md 的小节锚点：guide 只回 id，正文按需 `knowledge(name="rules", section=…)` 读。</summary>
     private static List<string> RuleIds() =>
         KnowledgePack.SectionsOf(KnowledgePack.Read("rules")).Select(section => section.Id).ToList();
 
-    /// <summary>
-    /// `guide.more`：非常驻工具，按「读正式库 / 草稿维护 / 探索」三组只列名字与一句用途。
-    /// 与 <see cref="McpServer.ResidentTools"/> 不重叠；自测守卫两者合计等于全量工具面。
-    /// </summary>
-    private static readonly (string Name, string Use, string[] Tools)[] HiddenToolGroups =
-    {
-        ("library", "读正式动作与子动作",
-            new[] { "ltools_actions_list", "ltools_actions_get", "ltools_subactions_list", "ltools_subactions_get" }),
-        ("draft", "维护草稿、看历史、试运行",
-            new[]
-            {
-                "ltools_staging_list", "ltools_staging_delete", "ltools_staging_history",
-                "ltools_staging_restore", "ltools_staging_diff", "ltools_staging_export",
-                "ltools_staging_adoption_preview", "ltools_run_output", "ltools_run_stop",
-            }),
-        ("explore", "看环境，探查本机窗口、网页与界面",
-            new[]
-            {
-                "ltools_health", "ltools_windows_list", "ltools_process_list", "ltools_uia_tree",
-                "ltools_screenshot", "ltools_probe", "ltools_http", "ltools_apps_search",
-                "ltools_browser_inspect", "ltools_browser_open", "ltools_browser_tabs",
-                "ltools_ui_preview",
-            }),
-    };
-
-    private static Dictionary<string, object?> MoreTools()
-    {
-        var groups = new Dictionary<string, object?>(StringComparer.Ordinal);
-        foreach ((string name, string use, string[] tools) in HiddenToolGroups)
-            groups[name] = new Dictionary<string, object?> { ["use"] = use, ["tools"] = tools };
-        return groups;
-    }
-
-    private static bool RouteMatches((string When, string? Skill, string Units) route, string text) =>
+    private static bool RouteMatches(Route route, string text) =>
         text.Length == 0 ||
         route.When.Contains(text, StringComparison.OrdinalIgnoreCase) ||
-        (route.Skill ?? "").Contains(text, StringComparison.OrdinalIgnoreCase) ||
+        route.Page.Contains(text, StringComparison.OrdinalIgnoreCase) ||
         route.Units.Contains(text, StringComparison.OrdinalIgnoreCase) ||
         RouteKeywords(route.When).Any(keyword => text.Contains(keyword, StringComparison.OrdinalIgnoreCase));
 

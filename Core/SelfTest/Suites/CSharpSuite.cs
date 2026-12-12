@@ -128,13 +128,14 @@ internal static class CSharpSuite
 
     private static void Documented()
     {
-        var payload = LTools.Core.Ai.AiToolHandlers.Knowledge("script", null, null, false);
-        string docs = payload.TryGetValue("content", out object? value) && value is string text
-            ? text
-            : string.Join("\n",
-            ((List<Dictionary<string, object?>>)payload["sections"]!)
-            .Select(section => (string)LTools.Core.Ai.AiToolHandlers.Knowledge("script", null,
-                (string)section["id"]!, false)["content"]!));
+        string? file = FindRepoFile(System.IO.Path.Combine("docs", "script.md"));
+        if (file == null)
+        {
+            Check.Note("没有找到 docs/script.md，跳过文档一致性校验");
+            return;
+        }
+
+        string docs = System.IO.File.ReadAllText(file);
         foreach (string member in new[]
                  {
                      "lt.Vars.Get", "lt.Vars.SetText", "lt.Vars.Print", "lt.Vars.CheckStop",
@@ -144,6 +145,20 @@ internal static class CSharpSuite
                  })
             Check.True(docs.Contains(member, StringComparison.Ordinal),
                 $"docs/script.md 缺少 {member}");
+    }
+
+    /// <summary>从输出目录往上找仓库文件（开发 / CI 检出有仓库；发布包里没有就跳过）。</summary>
+    private static string? FindRepoFile(string relative)
+    {
+        string? dir = AppContext.BaseDirectory;
+        for (int i = 0; i < 8 && !string.IsNullOrEmpty(dir); i++)
+        {
+            string candidate = System.IO.Path.Combine(dir, relative);
+            if (System.IO.File.Exists(candidate)) return candidate;
+            dir = System.IO.Path.GetDirectoryName(dir.TrimEnd(System.IO.Path.DirectorySeparatorChar));
+        }
+
+        return null;
     }
 
     private static void Inference()

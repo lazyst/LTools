@@ -39,7 +39,7 @@ internal static class UserUiSuite
         cases.Add(new SelfTestCase("ui", "事件子动作：输入注入 / 输出收成字典", SubActionInputsAndOutputs));
         cases.Add(new SelfTestCase("ui", "组件库：Card / Badge / ImageList 能加载", LoadsUiKit));
         cases.Add(new SelfTestCase("ui", "MCP：ltools_ui_preview 离屏出图", PreviewToolRenders));
-        cases.Add(new SelfTestCase("ui", "知识包：ui.md 写了组件与预览工具", UiKnowledgeExists));
+        cases.Add(new SelfTestCase("ui", "知识包：skills/ui 写了组件与预览工具", UiKnowledgeExists));
         cases.Add(new SelfTestCase("ui", "ui.form：字段声明 / 类型 / 取消语义", FormFields));
         cases.Add(new SelfTestCase("ui", "样张：图片打印助手能通过校验", SampleActionIsValid));
         cases.Add(new SelfTestCase("ui", "校验：XAML 里的 sub: 引用必须存在", XamlReferencesAreChecked));
@@ -860,12 +860,12 @@ internal static class UserUiSuite
         Check.True(spec.RequiresHuman, "表单要等用户");
         Check.True(spec.Failures.Contains(ActionErrorKind.precondition), "字段写错是 precondition");
         Check.True(KnowledgePack.Cards.TryGetValue("ui.form", out var card)
-                   && card.KnowledgeRefs.Contains("fields/ui-form"), "ui.form 卡片应引用表单文档");
+                   && card.KnowledgeRefs.Contains("skills/forms"), "ui.form 卡片应引用表单手册");
     }
 
     private static void UiKnowledgeExists()
     {
-        string text = LTools.Core.Ai.KnowledgePack.Read("ui");
+        string text = LTools.Core.Ai.KnowledgePack.Read("skills/ui");
         Check.Contains(text, "ltools_ui_preview");
         Check.Contains(text, "ui:Card");
         Check.Contains(text, "sub:");

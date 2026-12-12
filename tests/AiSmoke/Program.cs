@@ -234,10 +234,10 @@ internal static class Program
 
     private static void Skills()
     {
-        Dictionary<string, object?> catalog = AiToolHandlers.Knowledge("skills", null, null, false);
-        Ok(((string)catalog["content"]!).Contains("skills/author-action"), "skills 目录应列出技能");
-        Dictionary<string, object?> skill = AiToolHandlers.Knowledge("skills/author-action", null, null, false);
-        Ok(((string)skill["content"]!).Contains("staging_edit"), "author-action 应说明增量写（staging_edit）");
+        Dictionary<string, object?> skill = AiToolHandlers.Knowledge("skills/author", null, null, false);
+        Ok(((string)skill["content"]!).Contains("staging_edit"), "skills/author 应说明增量写（staging_edit）");
+        Dictionary<string, object?> tools = AiToolHandlers.Knowledge("tools", null, null, false);
+        Ok(((string)tools["content"]!).Contains("ltools_staging_list"), "tools 页应列出非常驻工具");
     }
 
     private static JsonElement Edits(params (string Old, string New)[] rows) =>

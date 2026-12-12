@@ -221,7 +221,7 @@ internal static partial class AiToolHandlers
         bool named = !string.IsNullOrWhiteSpace(name);
         if (named == !string.IsNullOrWhiteSpace(query))
             throw new AiToolException("invalid_inputs",
-                "name（读页：index / rules / format / api / skills …）与 query（检索）二选一。");
+                "name（读页：rules / tools / api / skills/名 / fields/名）与 query（检索）二选一。");
         if (!named)
         {
             if (!string.IsNullOrWhiteSpace(section))
@@ -233,8 +233,8 @@ internal static partial class AiToolHandlers
     }
 
     /// <summary>
-    /// 读一页知识：给 <paramref name="section"/> 只回那一节；<c>format</c> / <c>format-full</c> / <c>units</c> /
-    /// <c>skills</c> / <c>api</c> 与没有 <c>##</c> 的页回整页，其余先回小节清单（带字数）让模型按节读。
+    /// 读一页知识：给 <paramref name="section"/> 只回那一节；任务手册、<c>api</c> 与没有 <c>##</c> 的页回整页，
+    /// 其余先回小节清单（带字数）让模型按节读。
     /// </summary>
     private static Dictionary<string, object?> Page(string name, string? section)
     {
@@ -300,10 +300,9 @@ internal static partial class AiToolHandlers
         };
     }
 
-    /// <summary>整页返回的页：格式、单元目录、技能目录与技能正文、API 索引本身是索引页。</summary>
+    /// <summary>整页返回的页：任务手册（<c>skills/*</c>）与 API 索引本身是索引页。</summary>
     private static bool WholePage(string key) =>
-        key is "format" or "format-full" or "units" or "skills" or "api" ||
-        key.StartsWith("skills/", StringComparison.Ordinal);
+        key == "api" || key.StartsWith("skills/", StringComparison.Ordinal);
 
     /// <summary>知识根只读检索：默认字面量，<paramref name="regex"/>=true 按正则；回相对路径 + 行号 + 文本。</summary>
     private static Dictionary<string, object?> Search(string query, bool regex)
@@ -451,12 +450,21 @@ internal static partial class AiToolHandlers
 
         return new Dictionary<string, object?>
         {
+            ["categories"] = CategoryLine(),
             ["count"] = page.Count,
             ["total"] = total,
             ["hasMore"] = page.Count < total,
             ["units"] = page,
         };
     }
+
+    /// <summary>索引顶部的一行分类计数（替代已删除的 <c>units.md</c>；不逐行加分类，免得超 3,200）。</summary>
+    private static string CategoryLine() =>
+        string.Join(" · ", StepRegistry.Default.Units
+            .GroupBy(unit => unit.Spec.Category)
+            .OrderBy(group => UnitCategories.Rank(group.Key))
+            .ThenBy(group => group.Key, StringComparer.Ordinal)
+            .Select(group => $"{group.Key} {group.Count()}"));
 
     private static Dictionary<string, object?> UnitCards(string? key, string[]? keys)
     {
