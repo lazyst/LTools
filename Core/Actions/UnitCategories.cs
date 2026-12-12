@@ -47,37 +47,4 @@ internal static class UnitCategories
         int index = Array.IndexOf(Order, category);
         return index < 0 ? Order.Length : index;
     }
-
-    /// <summary>
-    /// 知识包目录名：分类 → 稳定 ASCII slug（<c>ai/knowledge/units/input/…</c>）。
-    /// 分类名会随界面文案改，目录名不能跟着漂；新增分类时在这里补一行。
-    /// </summary>
-    private static readonly (string Category, string Slug)[] Slugs =
-    {
-        ("键鼠与输入", "input"),
-        ("流程", "flow"),
-        ("文本与数据", "text"),
-        ("剪贴板", "clipboard"),
-        ("文件", "file"),
-        ("网络", "network"),
-        ("浏览器", "browser"),
-        ("窗口与程序", "window"),
-        ("屏幕", "screen"),
-        ("图片", "image"),
-        ("界面", "ui"),
-        ("脚本", "script"),
-        ("LTools 功能", "ltools"),
-    };
-
-    /// <summary>分类目录 slug；未知分类归 <c>other</c>（不让它落在知识根上）。</summary>
-    public static string Slug(string? category)
-    {
-        if (!string.IsNullOrEmpty(category))
-        {
-            foreach ((string name, string slug) in Slugs)
-                if (string.Equals(name, category, StringComparison.Ordinal)) return slug;
-        }
-
-        return "other";
-    }
 }

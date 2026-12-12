@@ -31,8 +31,8 @@
 
 **工具面分两层**：`tools/list` 只列 10 个常驻工具（`guide` / `knowledge` / `units` / `staging_create` /
 `staging_read` / `staging_write` / `staging_edit` / `staging_check` / `staging_run` / `staging_save`）；其余 25 个仍在
-全量表里，按名字可直接调用，`guide.more` 按「读正式库 / 草稿维护 / 探索」三组列名字（`staging_list` / `staging_delete`
-也从这里按名调用，不另设 `tool_search`）。
+全量表里，按名字可直接调用。名字与一句用途在 `knowledge(name="tools")`（`tools.md`，按「读正式库 / 草稿维护 / 探索」
+三组），不另设 `tool_search`。
 
 **知识（先 guide）**：`ltools_guide`、`ltools_knowledge`、`ltools_units`。
 
@@ -49,19 +49,19 @@
 `ltools_process_list`、`ltools_uia_tree`、`ltools_apps_search`、`ltools_browser_inspect`、`ltools_browser_open`、
 `ltools_browser_tabs`、`ltools_probe`、`ltools_http`、`ltools_ui_preview`。
 
-- `ltools_guide(task?, brief?)`：**先调它**。命中任务给 ≤2 条路线（`when / skill / units`）、形态
-  （`script / steps / either`）与 `ruleIds`；默认另给 `more`（非驻留工具名录，按「读正式库 / 草稿维护 / 探索」
-  三组列名字与一句用途），`brief=true` 只回核心字段。回执 ≤2,000 字符；不复述技能表、卡片、文档片段与写作循环
-  （分别用 `knowledge` / `units` / `rules`）。没有路线命中时 `shape=either`，靠 `units` 找键。
-- `ltools_knowledge(name?, query?, section?, regex?)`：`name` 读页（`index / rules / format / format-full /
-  capabilities / units / skills / api / api/<域> / skills/<名> / fields/<名> / script / script-actions /
-  action-units`），`query` 全文检索；两者二选一。带 `##` 小节的页不给 `section` 时回小节清单
-  （`kind:outline`，`id / title / chars`），`section="<id>"` 只回那一节；`format / format-full / units /
-  skills / 技能正文 / api` 始终整页。检索回 `{kind:search, count, hasMore, matches[{name,line,text}]}`（20 条）。
+- `ltools_guide(task?, brief?)`：**先调它**。命中任务给 ≤2 条路线（`when / read{page, when} / units`）、形态
+  （`script / steps / either`）与 `ruleIds`（`rules.md` 的 3 个 id）。`read.when` 不成立就不读；`read.page`
+  是这次要读的全部。没有路线命中时 `routes` 为空、`next` 指向 `units`。回执 ≤500 字符（命中 ≤600）；
+  不复述技能正文、卡片与写作循环（分别用 `knowledge` / `units`）。`brief` 与默认同形。
+- `ltools_knowledge(name?, query?, section?, regex?)`：`name` 读页（`rules / tools / api / api/<域> / skills/<名> /
+  fields/<名>`），`query` 全文检索；两者二选一。`skills/*` 与 `api` 始终整页；其余带 `##` 小节的页不给 `section`
+  时回小节清单（`kind:outline`，`id / title / chars`），`section="<id>"` 只回那一节。
+  检索回 `{kind:search, count, hasMore, matches[{name,line,text}]}`（20 条）。
   规则页的小节标题带 `{#id}`（如 `## 边界（不可越） {#boundary}`），`section` 用这个 id；标记不进正文。
-  未知页 / 未知小节回 `unknown_doc` / `unknown_section` 并列出可用项。
+  未知页 / 未知小节回 `unknown_doc` / `unknown_section`，并给最近 3 个名字。
 - `ltools_units(query?, key?, keys?, produces?, consumes?, limit?)`：`query / produces / consumes` 查索引
-  （默认 30 条，`key / summary / in / out`，带 `total / hasMore`），`key / keys`（≤20）取规格卡
+  （顶部 `categories` 是一行分类计数；默认 30 条，`key / summary / in / out`，带 `total / hasMore`），
+  `key / keys`（≤20）取规格卡
   （`key / name / summary / inputs / outputs / body / condition / pitfalls / example / probeable /
   requiresHuman`）；单卡 ≤1,300 字符，示例与坑放不下时按预算裁掉。索引 ≤3,200、五张卡 ≤5,000。
   别名与 `produces` / `consumes` 反查都在这里。
@@ -116,62 +116,143 @@
 - `ltools_probe` 直接执行一个只读动作单元（`units(key)` 里 `probeable=true`）：给 agent 在写步骤前验证
   `file.read` / `data.*` / `text.regex` / `window.find` / `screen.ocr` / `screen.findImage` 的真实行为。
 - `ltools_http` 发一次真实请求（需要 `AllowRealRun`）：状态码 / 响应头 / 文本片段 / JSON。
-- `ltools_health` 带环境与运行时状态、`knowledge`（版本 / 生成时间 / 单元 / 技能 / 卡片 / manifest）、浏览器会话；
-  不重复工具目录（`tools/list` 与 `guide.more` 各管一段），也不报预算数字。
+- `ltools_health` 带环境与运行时状态、`knowledge`（版本 / 生成时间 / 单元 / 技能 / 卡片 / 文件数 / manifest）、浏览器会话；
+  不重复工具目录（`tools/list` 与 `tools` 页各管一段），也不报预算数字。
 - `ltools_actions_list` 的键鼠回放行带 `macro.events` / `durationMs` / `dataChars`；录制数据内联在动作里，
   要复用就 `actions_get` 找到那一步，用文件工具搬进草稿（或让用户重录）。
 
 ## 4. 知识包
 
-`Core/Ai/KnowledgePack.cs` 把 `Core/Ai/Knowledge/` 的嵌入文件（`index` / `rules` / `skills/` / `fields/` /
-`docs/` / `units/cards.json`）、同一文件里的手写常量（`format` / `format-full` / `examples` / `browser` / `ui`）
-与按注册表现算的目录（`capabilities` / `units` / `skills` / `api`）组装到 `ai/knowledge/`：
+`Core/Ai/KnowledgePack.cs` 把三类内容写进 `ai/knowledge/`：`Core/Ai/Knowledge/` 的嵌入源（`rules` / 11 篇技能 /
+9 篇字段 / `units/cards.json`）、按注册表现算的 `api` 索引与 15 个域页、按 `HiddenToolGroups` 现算的 `tools`。
+共 39 个文件。
+
+原则是**一个语义一个家**：同一个问题只在一页有正文，其余页只指过去。入口只有 `guide`：没有路由页、
+能力地图页与技能目录页，路由表只存在于 `AiToolHandlers.Knowledge.cs` 的 `Routes`。
 
 ```text
-index.md          任务路由（≤3,000 字符；能力地图已移出）
-rules.md          边界 / 问不问 / 何时停（≤900 字符；小节带 {#id}，写作面回执按页 + 小节挂切片）
-format.md         格式摘要（≤4,000 字符；日常读这份）
-format-full.md    完整格式（类型表 / 全部字段 / 子动作 / 脚本细节，按需）
-capabilities.md   能力地图（用户想要 → 首选 → 不要）
-units.md          单元目录（只列分类与找法，≤1,500 字符；不内嵌全部单元）
-skills.md         技能目录（名字 / 标题 / 何时读；正文在 skills/<名>.md）
-examples.md       完整示例
-api.md            lt API 索引：域 → 成员名 + 一句用途（整页）
-api/<域>.md       16 个域页：一个成员一节（签名 / 参数 / 返回 / 单元 / 示例）
-browser.md / ui.md 现有领域文档
-docs/script.md / docs/script-actions.md / docs/action-units.md  三篇长文档（内嵌，knowledge 的 script / script-actions / action-units）
-skills/           11 个技能（作者 / 改动作 / 浏览器 / 界面 / 脚本 / 脚本动作 / 桌面取参 / 流程 / 文本数据 / 表单 / 本机服务，每个 ≤8 KB、≤120 行）
-fields/           12 篇参数级文档：conditions / browser-locators / ui-xaml / macro-data / special-values / failures /
-                  http / json-path / screen-region / ui-form / server-http / script-api（≤1,000 字符，指到 api）
-units/cards.json  精选卡片：别名 / 摘要 / 坑 / knowledgeRefs / example；未手写的单元按 UnitSpec 自动生成摘要与坑
-.version          程序集版本 + 单元数 + 全部生成内容的哈希
-.manifest.json    每个知识文件的 SHA256 + 生成时间 + 单元 / 技能 / 卡片数（单卡并入 units，不再落盘）
+rules.md             边界 / 问不问 / 何时停，3 节（≤900 字符）
+tools.md             25 个非常驻工具的名字与一句用途，3 组（≤700 字符）
+skills/              11 篇技能页：author / edit / script / runtimes / browser / ui / desktop / flows / data / forms / server
+fields/              9 篇字段页：conditions / binding / browser-locators / macro-data / special-values /
+                     failures / http / json-path / screen-region
+api.md               lt API 索引：15 个域 → 成员名 + 一句用途
+api/<域>.md          15 个域页：一个成员一节（签名 / 参数 / 返回 / 单元 / 示例）
+units/cards.json     83 张手写卡；只由 units 工具现取，不进上下文
+.version             程序集版本 + 单元数 + 全部生成内容的哈希
+.manifest.json       每个文件的 SHA256 + 生成时间 + 单元 / 技能 / 卡片 / 文件数
 ```
 
-- **读取顺序**：`guide(task)` → 路线里的技能 → `units(query)` 找键 → `units(key)` 规格卡（参数 / 坑 / 示例）。
-  只有 `format` 摘要不够时才 `knowledge(name="format-full")`；`units` 只是目录页。
-  脚本：`knowledge(name="api")` 找成员 → `knowledge(name="api/<域>")` 看小节清单 →
-  `knowledge(name="api/<域>", section="<成员>")`。
-- 单一真源：手写源在仓库，运行时由 `Ensure` / `Regenerate` 按内容重写；**手改运行时文件会被恢复**。
-- 自测守住：卡片覆盖全部已注册单元；每个 `example` 经注册表与 `ActionValidator`；别名与 knowledgeRefs
-  指向存在项；index / rules / format / units 目录 / guide 默认 / units 索引体积预算；紧凑回执 ≥30%；manifest 哈希与磁盘一致。
+39 = `rules` + `tools` + 11 篇技能 + 9 篇字段 + `api` 索引 + 15 个域页 + `cards.json`；`.version` 与
+`.manifest.json` 是元数据，不计入页数。
+
+### 4.1 每页的职责与读法
+
+`skills/*` 整篇读；`fields/*` 与 `api/<域>` 只读被指向的一节；一页超过 1,200 字符必须带 `##` 小节（自测守住）。
+
+| 文件 | 职责 | 读法 |
+| --- | --- | --- |
+| `rules.md` | 边界、问不问、何时停 | 不整页读：`save` 回执挂 `boundary`，`guide.ruleIds` 只给 3 个 id，按 id 取一节 |
+| `tools.md` | 25 个非常驻工具的名字与一句用途 | `tools/list` 里没有、要按名调用时读整页 |
+| `skills/author.md` | 从零写组合动作：形态 / 开工 / 写入参数 / 写法 / 坑与修法 / 试跑 / 可直接写的单元 / 离开 | `guide.read.when` 成立才整篇读；读完就写 |
+| `skills/edit.md` | 改已有动作：复制 → 按行读 → 最小改动 → 回归 | 改结构或要回归时整篇读 |
+| `skills/script.md` | 整个动作是一段 C#：`Main` / 参数 / 返回 / 菜单 / `lt` 常用域 / 脚本步骤 | 有参数、返回值、菜单，或 `lt` 成员不在本页时整篇读 |
+| `skills/runtimes.md` | Python / PowerShell / AHK / dotnet / 文件脚本与环境检查 | 用解释器或文件脚本时整篇读 |
+| `skills/browser.md` | 浏览器：会话 / 白名单 / 错误 / 探索顺序 / 登录例 | 多步、登录态或定位器不稳时整篇读 |
+| `skills/ui.md` | `ui.xaml`：形状 / 绑定 / 事件 / 组件 / 预览 / 安全 | 有事件、组件或预览时整篇读 |
+| `skills/desktop.md` | 窗口 / 控件 / 截图 / 取字 / 坐标 / 等待 | 坐标换算、UIA 策略或等待拿不准时整篇读 |
+| `skills/flows.md` | 条件 / 循环 / 并行 / 等待的选择与边界 | 并行、嵌套或跨动作时整篇读 |
+| `skills/data.md` | 文本 / JSON / 列表 / 计算 / 类型转换 | 类型转换、JSON 嵌套或聚合超过两步时整篇读 |
+| `skills/forms.md` | `ui.form`：字段 / 结果 / 分组 / 校验 | 多字段、分组或校验时整篇读 |
+| `skills/server.md` | `server.http`：路由 / 口令 / 子动作输出 / 范围 | 路由带子动作时整篇读 |
+| `fields/conditions.md` | 条件组形状与运算符 | 卡片的 `refs` 或回执指向时，按节读 |
+| `fields/binding.md` | 脚本参数：`Main` 参数名、`direction`、`staging_run(inputs)`、空串覆盖默认值 | 脚本传参对不上时按节读；`skills/author#run` 指向它 |
+| `fields/browser-locators.md` | 定位器语法与探索顺序 | 定位器不稳时按节读 |
+| `fields/macro-data.md` | 键鼠录制数据的形状与边界 | 要搬录制数据时按节读 |
+| `fields/special-values.md` | `0` / `-1` / 留空的语义 | 参数取值存疑时按节读 |
+| `fields/failures.md` | 失败性质、等待类与命中类、`retryOn` | 失败归因或重试时按节读 |
+| `fields/http.md` | `web.request` / `web.download` 的参数与安全 | 写 HTTP 步骤时按节读 |
+| `fields/json-path.md` | `data.json` 路径 | 整页读（无小节） |
+| `fields/screen-region.md` | `region` 语义与物理像素 | 整页读（无小节） |
+| `api.md` | 15 个域 → 成员名 + 一句用途 | 脚本用到 `lt` 而技能页没列的成员时整页读 |
+| `api/<域>.md` | 单个域：一个成员一节 | 先看小节清单，再按 `section` 读单成员；域不确定时先读 `api` 索引 |
+| `units/cards.json` | 83 张手写卡（别名 / 摘要 / 坑 / 引用 / 示例） | 不进上下文；只由 `units` 工具现取 |
+
+### 4.2 入口：`guide.read`
+
+`guide(task?)` 回 `{version, shape, routes[≤2], ruleIds[3], next[≤1]}`。每条路线是
+`{when, read{page, when}, units}`：
+
+- `read.when` 不成立就不读，直接 `staging_create`；成立就读 `read.page` 整篇，**这就是这次要读的全部**。
+- `routes` 为空表示路线未命中：`units` 检索一次；没有就说没有，不换同义词。
+- `shape` 是 `script / steps / either`；用户指定形态时按用户。
+- `ruleIds` 只有 `boundary / ask / stop` 三个；要正文才按 id 读一节。
+- `brief` 与默认同形：非常驻工具名录已移进 `tools.md`，回执不再带它。
+
+11 条路线各有一篇技能页（§4.1 的前 11 行）；没有路线命中时靠 `units(query)` → `units(key)` 找单元。
+
+### 4.3 取页、取节与未知页
+
+- `knowledge(name)`：`rules` / `tools` / `api` / `api/<域>` / `skills/<名>` / `fields/<名>`。
+- `skills/*` 与 `api` 始终整页；其余页带 `##` 小节时，不给 `section` 只回清单（`kind:outline`，`id / title / chars`），
+  `section="<id>"` 回那一节；没有小节的页整页回。
+- `knowledge(query, regex?)`：检索现存页与卡片，最多 20 条，命中行带相对路径与行号。
+- 未知页 / 未知小节回 `unknown_doc` / `unknown_section`，并给最近 3 个名字；不设别名，旧页名直接消失。
+- 单元规格不走知识页：`units(query)` 查索引（顶部一行分类计数），`units(key)` 取规格卡（单卡 ≤1,300 字符）。
+
+### 4.4 规则：三节与回执挂载
+
+`rules.md` 只有三节，正文只有这一处来源：
+
+| 小节 | 正文 | 谁挂它 |
+| --- | --- | --- |
+| `boundary` | 正式库只读、采纳只能由用户点、真跑受开关控制、`stateUnknown` 先读回 | `staging_save`；`ServerInstructions`（一句入口 + 本节切片，≤300 字符） |
+| `ask` | 缺目标、路径、账号、不可逆确认才问；形状、命名、默认值、实现方式不问 | `guide.ruleIds` 列出 id |
+| `stop` | `check` 无 error 即交付；`runnable=true` 才跑；需要人的步骤列缺口结束 | `guide.ruleIds` 列出 id |
+
+写作面回执各挂一条「页 + 小节」切片，每条 ≤400 字符，一张回执只挂一条：
+
+| 工具 | 挂载 |
+| --- | --- |
+| `staging_create` | `skills/author#shape` |
+| `staging_write` | `skills/author#params` |
+| `staging_edit` | `skills/edit#minimal` |
+| `staging_check` | `skills/author#fix` |
+| `staging_run` | `skills/author#run`；回执带 `stateUnknown` 时改挂 `rules#boundary` 第 3 句（二选一） |
+| `staging_save` | `rules#boundary` |
+
+### 4.5 非常驻工具：`tools.md`
+
+`tools/list` 只列 10 个常驻工具；`tools.md` 列其余 25 个，分「读正式库 / 草稿维护 / 探索」三组，只给名字与一句用途，
+不给参数。未知工具名回最近的名字，并指到 `tools` 页与 `tools/list`。
+
+### 4.6 生成、单一真源与自测
+
+- 手写源在仓库 `Core/Ai/Knowledge/`；`tools` / `api` / 域页按注册表现算。`Ensure` / `Regenerate` 按内容比对重写，
+  **手改运行时文件会被恢复**；退役页在每次生成时删除，留在磁盘上不会被当成现行规则。
+- `--selftest --filter knowledge` 守住：39 个文件、目录 ≤110,000 字符、每页预算、`guide` 回执预算、规则挂载都能解析、
+  链接都指向存在的页、无孤儿页、字段目录与文件一一对应、每页读法行、无小节的长页、未知页给出 3 个候选、
+  卡片覆盖全部已注册单元、每个 `example` 经 `ActionValidator`、别名与引用存在、manifest 哈希与磁盘一致。
 - 详情仍按需 `units(key)`（`requiresHuman` / `probeable` / `condition.ops` / `condition.needsRight`
-  来自同一份声明；`optionParams` / `specialValues` 这类字段不再进卡，特殊值见 `fields/special-values`）。
+  来自同一份声明；`optionParams` / `specialValues` 这类字段不进卡，特殊值见 `fields/special-values`）。
 
-**P5 收口后实测**（同一轮本机口径；`tests/AiGolden` 标签「P5 最终」）：
+**P4 收口后实测**（本机口径；`tests/AiGolden` 只有「P4 收口」一轮）：
 
-| 项 | 目标 | P5 最终 |
+| 项 | 目标 | P4 收口 |
 | --- | ---: | ---: |
 | 常驻工具 / 全量工具 | 10 / 35 | **10 / 35** |
 | `tools/list`（仓库口径） | ≤2,200 token | **1,845 token**（7,426 字符） |
-| `guide` 默认 / `brief` / 命中任务 | ≤2,000 字符 | **873 / 287 / 967 字符** |
-| `units` 索引 / 单卡最大 / 五张 | 3,200 / 1,300 / 5,000 | **2,839 / 1,275 / 4,449 字符** |
+| 知识页数 / 知识目录字符 | 39 / ≤110,000 | **39 / 102,322** |
+| 手写正文（不含 `api` 与卡片） | ≤33,450 | **33,015** |
+| `guide` 默认 / `brief` / 命中任务 | ≤500 / ≤500 / ≤600 | **193 / 193 / 476 字符** |
+| `rules.md` / `tools.md` | ≤900 / ≤700 | **383 / 613 字符** |
+| `units` 索引 / 单卡最大 / 五张 | 3,200 / 1,300 / 5,000 | **2,967 / 1,284 / 4,397 字符** |
 | `knowledge(api)` / 大纲 / 单节 | — | **3,373 / 406 / 350 字符** |
-| 冷启动第 14 条调用次数 / 知识字符 | ≤5 次 | **5 / 1,438**（guide + 索引 + 卡） |
-| 14 条任务知识读取合计 | — | **5,114 字符**（每任务 194–336，第 14 条 1,438） |
-| 干净 / 错误 check · 2 步文本 | 700 / 1,500 / 800 | **424 / 652 / 238 字符** |
-| `rules` / `index` / `format` / `units` 目录 / `capabilities` | 3,000 / 3,000 / 4,000 / 1,500 / — | **2,923 / 1,926 / 2,918 / 415 / 1,308 字符** |
-| `--selftest` | 0 失败 | **831 用例 / 30,980 断言**（0 失败） |
+| 冷启动第 14 条调用次数 / 知识字符 | ≤5 次 | **5 / 1,532**（guide + 索引 + 卡） |
+| 14 条任务知识读取合计 | 记录 | **6,323 字符**（每任务 309–476，第 14 条 1,532） |
+| 脚本参数路径知识读取 | ≤6,300 | **4,509 字符**（guide + `skills/script` + `fields/binding` 大纲与单节 + `api/text` 大纲与单节） |
+| 干净 / 错误 check · 2 步文本 | 700 / 1,500 / 800 | **451 / 679 / 238 字符** |
+| `--selftest` | 0 失败 | **836 用例 / 31,155 断言**（0 失败） |
 | `tests/AiGolden` | 14 / 14 | **14 / 14**（首次通过，真跑 `state=ok`，预算全 OK） |
 
 单卡不再落盘：`units/cards.json` 是唯一卡片数据源，`units(key)` 现取（`pitfalls / example` 放得下才附，
@@ -260,7 +341,7 @@ files/         图片 / 脚本 / 文本数据 / 生成 DLL（图片 ≤ 16 MB、
 
 - 「连接 → AI 助手」页在宿主，但不拥有 `ai/`：页面只经 `Features/McpControl`
   （`mcp.status` / `apply` / `resetToken` / `knowledge`），状态轮询要异步。
-- 知识包卡片显示版本 / 生成时间 / 动作单元 / 技能 / 卡片数，并提供「重新生成知识包」与「打开目录」；
+- 知识包卡片显示版本 / 生成时间 / 动作单元 / 技能 / 卡片 / 文件数，并提供「重新生成知识包」与「打开目录」；
   manifest 缺失时提示重新生成。
 - 「让 agent 帮你连接」只给连接方式（HTTP 地址 / 令牌，或 stdio 命令）；客户端 JSON 归「复制配置」。
   提示词不再重复工具顺序——`ServerInstructions` 与 `ltools_guide` 已经是入口。

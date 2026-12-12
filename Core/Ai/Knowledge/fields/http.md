@@ -30,4 +30,4 @@
 
 - 不要把令牌 / 密码写进动作默认值；需要就让用户运行时填（`direction: input`）。
 - 默认只访问用户给的地址；本机服务用 `127.0.0.1`，别监听 `0.0.0.0`。
-- `server.http` 是长驻步骤：默认 loopback + 口令（D1 落地后见 docs/action-units.md）。
+- `server.http` 是长驻步骤：默认 loopback + 口令；路由按请求交给动作内子动作。

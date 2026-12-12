@@ -476,7 +476,7 @@ internal static class KnowledgePack
         }
     }
 
-    // ============ units.md ============
+    // ============ 版本与哈希 ============
 
     private static string CurrentVersion(IReadOnlyDictionary<string, string> files)
     {

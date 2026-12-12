@@ -1,7 +1,7 @@
 [
   {
-    "Label": "P3 守卫",
-    "Time": "2026-12-12 20:56:55",
+    "Label": "P4 收口",
+    "Time": "2026-12-12 21:46:34",
     "ToolCount": 10,
     "ToolChars": 7426,
     "ToolTokens": 1845,
@@ -337,7 +337,7 @@
         "Tool": "ltools_staging_run",
         "Calls": 1,
         "RequestChars": 122,
-        "ReceiptChars": 894
+        "ReceiptChars": 895
       },
       {
         "Tool": "ltools_knowledge",
@@ -353,7 +353,7 @@
       }
     ],
     "RunOk": true,
-    "RunDetail": "wait=true runId=run_3c93e678 state=ok traces=2/2 outputs=y:3 finished=True",
+    "RunDetail": "wait=true runId=run_fc524629 state=ok traces=2/2 outputs=y:3 finished=True",
     "RoundTripOk": true,
     "RoundTripDetail": "真实动作库 5 份逐份往返一致",
     "RoundTripRows": [

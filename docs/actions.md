@@ -205,6 +205,7 @@ StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
 ## 7. 步骤文本（DSL）
 
 `Core/Actions/StepText.cs` 是唯一实现（`Write` / `TryParse`）；落盘仍是 `action.json`，DSL 只是交换格式。
+一个语义一个家：一行在 `StepText`，整份在 `ProgramText`；文档与知识页只写用法，不复述格式定义。
 
 ```text
 flow.if left=${计数} op="greaterOrEqual" right=3

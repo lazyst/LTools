@@ -50,7 +50,7 @@ UnitSpec
 ## 4. 单元清单
 
 以 `StepRegistry.Default` 为准（当前 164 个）；`--selftest --filter declaration` 守「键唯一 / 形状 / 声明完整」，
-`ai/knowledge/units.md` 是同源的自动生成目录（只列分类与找法；规格卡由 `ltools_units(key)` 现取，改完代码自动重写）。
+`ltools_units(query)` 的回执顶部带一行分类计数，规格卡由 `ltools_units(key)` 现取；知识页改完代码后按内容哈希自动重写。
 
 - **键鼠与输入**：`input.sendKeys` 模拟按键、`input.mouse` 鼠标操作、`input.clickImage` 图片点击、
   `input.clickText` 文字点击、`input.cursor` 光标位置、`input.waitKey` 等待按键、
@@ -172,4 +172,4 @@ UnitSpec
 6. 需要「一直等」就给 `untilFound` / `timeoutMs`，走 `Timeouts.FromArgs`。
 7. 需要新图标就加 `IconCatalog`，并确认码点是已收录的 Segoe 字形。
 8. 跑 `--selftest --filter declaration` 与 `--filter contract`；必要时在 `ContractSuite` 补「枚举值能被派发」。
-9. `ai/knowledge/units.md` 会按内容哈希自动重写，不用手改。
+9. 知识页由 `KnowledgePack` 按内容哈希自动重写，不用手改；分类计数与规格卡由 `ltools_units` 现算。

@@ -62,6 +62,6 @@ dotnet run -- --label "P3"          # 复测；同名 label 覆盖
 
 ## 当前结果
 
-见 [golden-results.md](golden-results.md)：只保留 P3 守卫一轮，14 / 14 首次通过，tools/list 1,845 token，
+见 [golden-results.md](golden-results.md)：只保留 P4 收口一轮，14 / 14 首次通过，tools/list 1,845 token，
 guide 默认 193 / 命中任务 476 字符，knowledge 大纲 406 / 单节 350、units 索引 2,967，
 干净 check 451 字符、错误 check 679、2 步 StepText 238，14 条知识读取合计 6,323（P2 6,508），真跑 `state=ok`。

@@ -4,7 +4,7 @@
 
 ## 验收数字
 
-| 项 | 目标 | P3 守卫 | 结果 |
+| 项 | 目标 | P4 收口 | 结果 |
 |----|------|---------:|:----:|
 | tools/list token | ≤2200 | 1845 | ✅ |
 | 快乐路径调用 | 3（含 run 4） | 3 | ✅ |
@@ -16,11 +16,11 @@
 | 第 13 条脚本路径 | 不读手册 | 0 次 knowledge | ✅ |
 | 14 条知识读取合计 | ≤6,508（P2） | 6323 | ✅ |
 
-## 运行：P3 守卫
+## 运行：P4 收口
 
-- 时间：2026-12-12 20:56:55
+- 时间：2026-12-12 21:46:34
 - 工具：10 个 · tools/list 7426 字符 ≈1845 token · allowRealRun：True
-- 真跑 / 轨迹：✅ wait=true runId=run_3c93e678 state=ok traces=2/2 outputs=y:3 finished=True
+- 真跑 / 轨迹：✅ wait=true runId=run_fc524629 state=ok traces=2/2 outputs=y:3 finished=True
 - 真实动作库文本往返：✅ 真实动作库 5 份逐份往返一致
 
 | # | 任务 | 工具调用 | 请求字符 | 回执字符 | 知识字符 | 输入估算 | check | run_output | blocking | 说明 |
@@ -77,6 +77,6 @@
 | ltools_staging_check | 3 | 134 | 2812 |
 | ltools_staging_delete | 22 | 880 | 1430 |
 | ltools_actions_list | 2 | 24 | 1198 |
-| ltools_staging_run | 1 | 122 | 894 |
+| ltools_staging_run | 1 | 122 | 895 |
 | ltools_knowledge | 2 | 59 | 756 |
 | ltools_staging_edit | 1 | 421 | 404 |

@@ -141,8 +141,8 @@ public partial class AiView : UserControl
             StdioHintText.Text = $"只支持 stdio 的客户端：在上面的下拉选「stdio（命令行）」，把复制到的命令填进 command / args。" +
                                  $"桥由普通权限的 \"{AiSettings.StdioExePath}\" 拉起并转发给本机服务（所以 LTools 要先开着、服务已启用）。";
 
-            KnowledgePathText.Text = "index.md · rules.md · format.md · units.md · examples.md · browser.md · ui.md · " +
-                                     "skills/ · fields/ · units/cards.json · .manifest.json";
+            KnowledgePathText.Text = "rules.md · tools.md · api.md · api/ · skills/ · fields/ · units/cards.json · " +
+                                     ".manifest.json";
             KnowledgePathText.ToolTip = KnowledgePack.Dir;
             KnowledgeStatusText.Text = KnowledgeStatus();
             RefreshStatus(state);

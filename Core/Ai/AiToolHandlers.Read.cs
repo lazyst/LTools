@@ -458,7 +458,7 @@ internal static partial class AiToolHandlers
         };
     }
 
-    /// <summary>索引顶部的一行分类计数（替代已删除的 <c>units.md</c>；不逐行加分类，免得超 3,200）。</summary>
+    /// <summary>索引顶部的一行分类计数（替代已删除的目录页；不逐行加分类，免得超 3,200）。</summary>
     private static string CategoryLine() =>
         string.Join(" · ", StepRegistry.Default.Units
             .GroupBy(unit => unit.Spec.Category)

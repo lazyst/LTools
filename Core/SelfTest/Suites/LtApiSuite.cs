@@ -543,7 +543,7 @@ internal static class LtApiSuite
         Check.Note(text);
     }
 
-    /// <summary>health 只报环境与运行时，不再重复工具目录（tools/list / guide.more 各管一段）与预算数字。</summary>
+    /// <summary>health 只报环境与运行时，不再重复工具目录（tools/list 与 tools 页各管一段）与预算数字。</summary>
     private static void HealthReceipt()
     {
         Dictionary<string, object?> health = AiToolHandlers.Health();
