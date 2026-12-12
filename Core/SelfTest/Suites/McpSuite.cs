@@ -32,6 +32,7 @@ internal static class McpSuite
         cases.Add(new("mcp", "截图：窗口句柄为 0 报 invalid_window", ScreenshotWindowInvalid));
         cases.Add(new("mcp", "只读执行：file.list 的 limit=0 不变成 1", ProbeListLimitZero));
         cases.Add(new("mcp", "staging_run(wait)：终态与超时摘要", WaitSummary));
+        cases.Add(new("mcp", "回执快照：next 单一形状 / rules 挂载 / 空结果负证据", ReceiptSnapshot));
     }
 
     private static void AllowListIsSafe()
@@ -296,6 +297,174 @@ internal static class McpSuite
         AiToolHandlers.AttachWait(livePayload, live, 1);
         Check.Equal(true, livePayload["timedOut"], "没结束时超时应 timedOut=true");
         Check.Equal("running", livePayload["state"], "超时只回当前状态，不取消运行");
+    }
+
+    /// <summary>
+    /// 回执快照：锁住 P3 的形状——没有 <c>pipeline</c>；<c>next</c> 只有 tool / why；
+    /// <c>rules</c> 一条且 id 来自 rules.md；空输出 / 空轨迹用 note 说清；读结果省掉空列表。
+    /// </summary>
+    private static void ReceiptSnapshot()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ltools-receipt-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(root);
+        using var staging = DraftStore.UseDirectoryForTests(root);
+        var created = new List<string>();
+        string stage = "create";
+        try
+        {
+            void AssertNext(JsonElement receipt, string wantTool)
+            {
+                Check.False(receipt.TryGetProperty("pipeline", out _), "回执不应再有 pipeline");
+                Check.True(receipt.TryGetProperty("next", out JsonElement next) &&
+                           next.ValueKind == JsonValueKind.Object, "next 应是对象");
+                var names = next.EnumerateObject().Select(property => property.Name).ToList();
+                Check.Equal("tool,why", string.Join(",", names), "next 只有 tool / why");
+                Check.Equal(wantTool, next.GetProperty("tool").GetString(), $"next.tool 应为 {wantTool}");
+                Check.True(next.GetProperty("why").GetString()?.Length > 0, "next.why 应有说明");
+            }
+
+            void AssertRules(JsonElement receipt, string wantId)
+            {
+                Check.True(receipt.TryGetProperty("rules", out JsonElement rules) &&
+                           rules.ValueKind == JsonValueKind.Array && rules.GetArrayLength() == 1,
+                    $"回执应挂 1 条规则（{wantId}）");
+                JsonElement rule = receipt.GetProperty("rules")[0];
+                Check.Equal(wantId, rule.GetProperty("id").GetString(), $"规则 id 应为 {wantId}");
+                string text = rule.GetProperty("text").GetString() ?? "";
+                Check.True(text.Length > 0 && text.Length <= RuleAttachments.RuleChars,
+                    $"规则正文应在 1–{RuleAttachments.RuleChars} 字符之间（{text.Length}）");
+            }
+
+            JsonElement Parse(string json)
+            {
+                using JsonDocument document = JsonDocument.Parse(json);
+                return document.RootElement.Clone();
+            }
+
+            string create = AiToolHandlers.Call("ltools_staging_create", null,
+                () => AiToolHandlers.StagingCreate("回执快照", "snapshot", null));
+            JsonElement createRoot = Parse(create);
+            string id = createRoot.GetProperty("draftId").GetString()!;
+            created.Add(id);
+            AssertNext(createRoot, "ltools_staging_write");
+            Check.False(createRoot.TryGetProperty("rules", out _), "create 不挂规则（同一规则在 save 挂）");
+
+            // 读结果省略自然默认值：没有素材就不回 files。
+            stage = "read";
+            string read = AiToolHandlers.Call("ltools_staging_read", id,
+                () => AiToolHandlers.StagingRead(id));
+            Check.False(Parse(read).TryGetProperty("files", out _), "read 没有素材时不应回 files: []");
+
+            // 规则 id 必须在 rules.md 里真实存在，且 guide 只回 id 不回正文。
+            stage = "rules";
+            List<string> sectionIds = KnowledgePack.SectionsOf(KnowledgePack.Read("rules"))
+                .Select(section => section.Id).ToList();
+            foreach (string ruleId in RuleAttachments.All.Values.Distinct(StringComparer.Ordinal))
+                Check.True(sectionIds.Contains(ruleId), $"规则 id「{ruleId}」应在 rules.md 里有小节");
+            Check.Contains((string)AiToolHandlers.Knowledge("rules", null, "boundary", false)["content"]!,
+                "正式动作与子动作对你", "rules 小节可按 id 直接读");
+            string guide = AiToolHandlers.Call("ltools_guide", null, () => AiToolHandlers.Guide("文本", false));
+            Check.False(guide.Contains("\"rules\"", StringComparison.Ordinal), "guide 只回 ruleIds，不挂规则正文");
+
+            stage = "write";
+            const string text = """
+                [action] name="回执快照"
+                [steps]
+                ui.toast text="x"
+                """;
+            string write = AiToolHandlers.Call("ltools_staging_write", id,
+                () => AiToolHandlers.StagingWrite(id, text, createRoot.GetProperty("revision").GetString()));
+            JsonElement writeRoot = Parse(write);
+            AssertNext(writeRoot, "ltools_staging_check");
+            AssertRules(writeRoot, "params");
+
+            // 干净 check：没有 error 时不回空 issues；next 是 save；挂 stop。
+            stage = "cleanCheck";
+            string clean = AiToolHandlers.Call("ltools_staging_check", id,
+                () => AiToolHandlers.StagingCheck(id));
+            JsonElement cleanRoot = Parse(clean);
+            AssertNext(cleanRoot, "ltools_staging_save");
+            AssertRules(cleanRoot, "stop");
+            Check.False(cleanRoot.TryGetProperty("issues", out _), "干净 check 不应回空 issues");
+            Check.True(clean.Length <= 700, $"干净 check 超过 700 字符（{clean.Length}）");
+
+            // 错误 check：issues 带行号与 fix.edits；next 回到 edit。
+            stage = "badCheck";
+            const string bad = """
+                [action] name="回执快照"
+                [steps]
+                window.wat
+                """;
+            string badWrite = AiToolHandlers.Call("ltools_staging_write", id,
+                () => AiToolHandlers.StagingWrite(id, bad, cleanRoot.GetProperty("revision").GetString()));
+            Check.Contains(badWrite, "revision", "坏文本写入仍要回 revision");
+            string broken = AiToolHandlers.Call("ltools_staging_check", id,
+                () => AiToolHandlers.StagingCheck(id));
+            JsonElement brokenRoot = Parse(broken);
+            AssertNext(brokenRoot, "ltools_staging_edit");
+            AssertRules(brokenRoot, "stop");
+            Check.True(brokenRoot.GetProperty("issues").GetArrayLength() > 0, "错误 check 应带 issues");
+            Check.True(broken.Length <= 1500, $"错误 check 超过 1,500 字符（{broken.Length}）");
+
+            // 失败的 edit：整批不落盘，但 next / rules 与成功回执同一形状。
+            stage = "editFailed";
+            JsonElement noMatch = JsonSerializer.SerializeToElement(new[]
+            {
+                new Dictionary<string, object?> { ["oldText"] = "不存在的行", ["newText"] = "x" },
+            });
+            string failed = AiToolHandlers.Call("ltools_staging_edit", id,
+                () => AiToolHandlers.StagingEdit(id, noMatch,
+                    brokenRoot.GetProperty("revision").GetString()));
+            JsonElement failedRoot = Parse(failed);
+            Check.False(failedRoot.GetProperty("ok").GetBoolean(), "找不到 oldText 应失败");
+            AssertNext(failedRoot, "ltools_staging_edit");
+            AssertRules(failedRoot, "edit");
+
+            // 空运行：没有 outputs / error / 轨迹时用 note 说清，不留空对象。
+            stage = "emptyRun";
+            var run = new AiRun
+            {
+                Id = "run_receipt_empty",
+                DraftId = id,
+                Name = "空",
+                Steps = 1,
+                Finished = true,
+                State = "ok",
+            };
+            var payload = new Dictionary<string, object?>();
+            AiToolHandlers.AttachWait(payload, run, 1000);
+            payload["ok"] = true;
+            JsonElement runRoot = Parse(AiToolHandlers.RenderReceipt(payload));
+            Check.False(runRoot.TryGetProperty("outputs", out _), "空 outputs 应省略，不写空对象");
+            Check.False(runRoot.TryGetProperty("error", out _), "没有 error 时不应回 null");
+            string note = runRoot.GetProperty("note").GetString() ?? "";
+            Check.Contains(note, "没有声明输出", "空输出要有负证据句");
+            Check.Contains(note, "没有 error", "没有错误要说出来");
+            Check.Contains(note, "没有轨迹", "没有日志要说出来");
+
+            stage = "runStarted";
+            var running = new AiRun { Id = "run_receipt_live", DraftId = id, Name = "跑" };
+            Dictionary<string, object?> started = AiToolHandlers.RunStarted(running, id, "rev",
+                null, null, "workingCopy", "");
+            started["ok"] = true;
+            JsonElement startedRoot = Parse(AiToolHandlers.RenderReceipt(started));
+            AssertNext(startedRoot, "ltools_run_output");
+            AssertRules(startedRoot, "run");
+        }
+        catch (Exception ex)
+        {
+            throw new InvalidOperationException($"回执快照用例在「{stage}」失败：{ex.Message}", ex);
+        }
+        finally
+        {
+            foreach (string id in created)
+            {
+                try { DraftStore.Delete(id, force: true); }
+                catch { /* 清理失败不影响断言 */ }
+            }
+
+            try { Directory.Delete(root, recursive: true); } catch { /* 留给系统 */ }
+        }
     }
 
     private static Dictionary<string, Value> Args(params (string Key, Value Value)[] pairs)

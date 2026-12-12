@@ -50,7 +50,7 @@ text.clipboard operation="read" -> text=raw
 - 有条件 / 循环就写 `flow.if` / `flow.forEach` / `flow.while`；条件在 `when`，见 `fields/conditions`。
 - 取值单元（`kind=pure`）也要单独一步，结果用 `out` 写进变量；参数里不能内联动作单元。
 - 两张「等待」别混：步骤 `delayMs`、单元 `timeoutMs`、`flow.delay.ms`。
-- 形态判据见 `rules` 的「形态判断」，本技能不另列。
+- 形态判据见 `rules` 的 `shape` 小节（`write` / `edit` 回执也挂这份），本技能不另列。
 
 ## 脚本写法
 

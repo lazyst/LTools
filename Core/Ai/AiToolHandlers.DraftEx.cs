@@ -72,7 +72,10 @@ internal static partial class AiToolHandlers
                 ["severity"] = issue.Severity.ToString(),
             }).ToList(),
         };
-        payload["pipeline"] = validation.Errors == 0 ? Pipeline("checked", "save") : Pipeline("written", "edit");
+        payload["next"] = validation.Errors == 0
+            ? Next("ltools_staging_save", "改完没有 error：可直接保存")
+            : Next("ltools_staging_edit", "改完还有 error：按 issues 再改一处，别整篇重写");
+        RuleAttachments.Attach(payload, "ltools_staging_edit");
         if (requestId != null && requestId.Trim().Length > 0) payload["requestId"] = requestId.Trim();
         Remember("ltools_staging_edit", draftId, requestId, payload);
         return payload;
@@ -99,6 +102,8 @@ internal static partial class AiToolHandlers
                 },
             },
         };
+        payload["next"] = Next("ltools_staging_edit", "这一批没落盘：先 staging_read 重读那几行，再改");
+        RuleAttachments.Attach(payload, "ltools_staging_edit");
         if (requestId != null && requestId.Trim().Length > 0) payload["requestId"] = requestId.Trim();
         Remember("ltools_staging_edit", draftId, requestId, payload);
         return payload;

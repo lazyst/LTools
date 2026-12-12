@@ -389,17 +389,26 @@ internal static class KnowledgePack
     internal sealed record KnowledgeSection(string Id, string Title, string Content, int Chars);
 
     /// <summary>
-    /// 按 <c>## </c> 切小节。锚点 = 标题去掉编号，转小写，空白换 <c>-</c>，只留字母 / 数字 / 汉字 / <c>-</c> / <c>_</c>。
-    /// 重名时依次加 <c>-2</c> / <c>-3</c>。只认二级标题；<c>###</c> 属于上一节正文。
+    /// 按 <c>## </c> 切小节。锚点默认 = 标题去掉编号，转小写，空白换 <c>-</c>，只留字母 / 数字 / 汉字 / <c>-</c> / <c>_</c>。
+    /// 标题末尾写 <c>{#id}</c> 时用它当锚点（<c>## 边界（不可越） {#boundary}</c> → <c>boundary</c>），
+    /// 标记不进标题与正文。重名时依次加 <c>-2</c> / <c>-3</c>。只认二级标题；<c>###</c> 属于上一节正文。
     /// </summary>
     internal static IReadOnlyList<KnowledgeSection> SectionsOf(string content)
     {
         string[] lines = content.Replace("\r\n", "\n").Split('\n');
-        var heads = new List<(int Line, string Title)>();
+        var heads = new List<(int Line, string Title, string? Id)>();
         for (int i = 0; i < lines.Length; i++)
         {
-            if (lines[i].StartsWith("## ", StringComparison.Ordinal))
-                heads.Add((i, lines[i][3..].Trim()));
+            if (!lines[i].StartsWith("## ", StringComparison.Ordinal)) continue;
+            string title = lines[i][3..].Trim();
+            string? explicitId = null;
+            Match marker = Regex.Match(title, @"\s*\{#([A-Za-z0-9_-]+)\}\s*$", RegexOptions.CultureInvariant);
+            if (marker.Success)
+            {
+                explicitId = marker.Groups[1].Value;
+                title = title[..marker.Index].TrimEnd();
+            }
+            heads.Add((i, title, explicitId));
         }
 
         var result = new List<KnowledgeSection>(heads.Count);
@@ -409,7 +418,10 @@ internal static class KnowledgePack
             int start = heads[i].Line;
             int end = i + 1 < heads.Count ? heads[i + 1].Line : lines.Length;
             string body = string.Join("\n", lines.Skip(start).Take(end - start)).TrimEnd('\n');
-            string id = AnchorOf(heads[i].Title);
+            // 标题行按去掉锚点标记后的写法重建，正文里不出现 {#id}。
+            int newline = body.IndexOf('\n');
+            body = "## " + heads[i].Title + (newline < 0 ? "" : body[newline..]);
+            string id = heads[i].Id ?? AnchorOf(heads[i].Title);
             if (used.TryGetValue(id, out int count))
             {
                 count++;

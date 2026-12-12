@@ -29,15 +29,15 @@
 35 个（`Core/Ai/AiTools.cs`），按用途分组；回执是**紧凑 JSON**（`WriteIndented=false`，同一份内容比缩进少 30–40% 字符），
 统一带 `ok`，失败带 `{code, message, hint, docs, retryable, stateUnknown}`。
 
-**工具面分两层**：`tools/list` 只列 9 个常驻工具（`guide` / `knowledge` / `units` / `staging_create` /
-`staging_write` / `staging_patch` / `staging_check` / `staging_run` / `staging_save`）；其余工具仍在全量表里，
-按名字可直接调用，`guide.more` 按「读正式库 / 草稿维护 / 探索」三组列名字（`staging_open` / `staging_list` /
-`staging_delete` 也从这里按名调用，不另设 `tool_search`）。
+**工具面分两层**：`tools/list` 只列 10 个常驻工具（`guide` / `knowledge` / `units` / `staging_create` /
+`staging_read` / `staging_write` / `staging_edit` / `staging_check` / `staging_run` / `staging_save`）；其余工具仍在全量表里，
+按名字可直接调用，`guide.more` 按「读正式库 / 草稿维护 / 探索」三组列名字（`staging_list` / `staging_delete`
+也从这里按名调用，不另设 `tool_search`）。
 
 **知识（先 guide）**：`ltools_guide`、`ltools_knowledge`、`ltools_units`。
 
-**草稿（唯一写入口）**：`ltools_staging_list`、`ltools_staging_create`、`ltools_staging_open`、
-`ltools_staging_write`、`ltools_staging_patch`、`ltools_staging_check`、`ltools_staging_save`、
+**草稿（唯一写入口）**：`ltools_staging_list`、`ltools_staging_create`、`ltools_staging_read`、
+`ltools_staging_write`、`ltools_staging_edit`、`ltools_staging_check`、`ltools_staging_save`、
 `ltools_staging_delete`、`ltools_staging_history`、`ltools_staging_restore`、`ltools_staging_diff`、
 `ltools_staging_export`、`ltools_staging_adoption_preview`、`ltools_staging_run`、`ltools_run_output`、
 `ltools_run_stop`。
@@ -50,7 +50,7 @@
 `ltools_browser_tabs`、`ltools_probe`、`ltools_http`、`ltools_ui_preview`。
 
 - `ltools_guide(task?, brief?)`：**先调它**。命中任务给 ≤2 条路线（`when / skill / units`）、形态
-  （`script / steps / either`）与 `ruleIds`；默认另给 `next`（下一步工具）与 `more`（隐藏工具名录，按组），
+  （`script / steps / either`）与 `ruleIds`；默认另给 `tools`（常驻工具入口）与 `more`（隐藏工具名录，按组），
   `brief=true` 只回核心字段。回执 ≤2,000 字符；不复述技能表、卡片、文档片段与五步循环
   （分别用 `knowledge` / `units` / `rules`）。
 - `ltools_knowledge(name?, query?, section?, regex?)`：`name` 读页（`index / rules / format / format-full /
@@ -58,53 +58,50 @@
   action-units`），`query` 全文检索；两者二选一。带 `##` 小节的页不给 `section` 时回小节清单
   （`kind:outline`，`id / title / chars`），`section="<id>"` 只回那一节；`format / format-full / units /
   skills / 技能正文 / api` 始终整页。检索回 `{kind:search, count, hasMore, matches[{name,line,text}]}`（20 条）。
+  规则页的小节标题带 `{#id}`（如 `## 边界（不可越） {#boundary}`），`section` 用这个 id；标记不进正文。
   未知页 / 未知小节回 `unknown_doc` / `unknown_section` 并列出可用项。
 - `ltools_units(query?, key?, keys?, produces?, consumes?, limit?)`：`query / produces / consumes` 查索引
   （默认 30 条，`key / summary / in / out`，带 `total / hasMore`），`key / keys`（≤20）取规格卡
   （`key / name / summary / inputs / outputs / body / condition / pitfalls / example / probeable /
   requiresHuman`）；单卡 ≤1,300 字符，示例与坑放不下时按预算裁掉。索引 ≤3,200、五张卡 ≤5,000。
   别名与 `produces` / `consumes` 反查都在这里。
-- `ltools_staging_patch`：JSON Pointer 的 `set / add / remove / move`，带 `expectedRevision`；
-  回新 revision、`changed` 与即时 `blocking / warning`（默认不回 `diff`，要就 `diff=true`）。
-  `blocking=0` 时同时回 `checkToken`，可直接拿去 `staging_save`；`blocking>0` 只给 `issues`（含 `fix`）。
-  只想改一处时比整份 `staging_write` 省很多。
-- `ltools_staging_create(title, description?, copyFromActionId?, kind?, copyFromSubActionId?, shape?, program?, source?, stepsText?, variables?, check?)`：
-  建草稿时可一次给初稿（`program` / `source` / `stepsText` 三选一，`variables` 配 `stepsText`）；
-  `check=true` 直接回 `check`（compact，含 `checkToken`），不再多跑一次 check。
-- 脚本动作：`staging_create(shape="script", source=…)` 建一个 `script.action` 草稿并写源码；
-  `staging_check` 回 `shape`、`errors[]`（行 / 列 / blocking）与 `contracts[]`（源码用到的 `lt` 域 → `api/<域>`），
-  写错 `lt.<域>.<成员>` 在检查阶段就报。也可以先建空脚本草稿，再 `staging_write(source)`。
-- `staging_write` 支持 `program` / `source` / `stepsText`；默认不回 `diff`（要就 `diff=true`），
-  未知键仍以 `warnings` 报。
-- **`source` 与 `sourceFile`**：草稿的脚本步骤本来就带 `sourceFile`（相对草稿 `files/` 的字面量路径）时，
-  `staging_create(source)` / `staging_write(source)` 把新源码写进**那个文件**、保留 `sourceFile`、删掉内联
-  `source`（文件优先，与运行时一致），回执带 `sourceFile`，revision 把文件内容算进去。
-  没有 `sourceFile` 时仍写内联 `source`——默认不落盘。路径必须落在草稿 `files/` 内：绝对路径 / 盘符 / `..` /
-  链接逃逸都按 `invalid_inputs` 拒绝，单文件与整夹上限同 `files/`。`sourceFile` 是变量 / 含 `${…}` 时写不进去，
-  回执会说清要改成字面量或删掉它用内联。
-- **`stepsText` 一行一步**：`unit 参数=值 -> 输出=变量`，缩进表示子步骤；参数文本写 JSON 字符串，
+- `ltools_staging_create(title, description?, kind?, shape?, copyFromActionId?, copyFromSubActionId?, text?, check?, requestId?)`：
+  建草稿，`text` 是整份动作文本（`shape=steps`）或脚本体（`shape=script`）；`check=true` 顺带做一次 compact check。
+- `ltools_staging_read(draftId, lineStart?, lineCount?)`：按行读可编辑文本；没素材时不回 `files`。
+- `ltools_staging_write(draftId, text, expectedRevision?, requestId?)` 整份替换（CAS）；
+  `ltools_staging_edit(draftId, edits[], expectedRevision?, requestId?)` 按 `oldText` → `newText` 增量改，
+  一批全成或全不落盘；失败回执 `applied` 为空、`revision` 不变。
+- **`text` 一行一步**：`unit 参数=值 -> 输出=变量`，缩进表示子步骤；参数文本写 JSON 字符串，
   数字 / 布尔裸写，`${变量}` 是变量；属性写 `@note=` / `@disabled` / `@onFail=` / `@delay=` / `@retry=` / `@retryOn=`。
-  整份动作文本用 `staging_open(format="text")` 读回（`[action]` / `[variables]` / `[steps]` / `[sub 名字]`，
-  变量一行一个 `var 键: 类型 = 默认值`），写回再 check、再 open 一字不差。
-- `staging_check` 默认 **compact**：`ok / runnable / blocking / warning / errors≤5 / issues≤5 / checkToken`
-  （`revision` / `shape` 一起回；`checksUnavailable` 只列真正没查的项，动作草稿固定的 `runtimeBehavior` 不再占字节）。`sections` 按需追加 `specs`（`usedSpecs` / `specHash`）、
-  `schema`、`sourceDiff`、`issues`（全部）、`contracts`、`inputs`；`sections=full` 回旧的完整形状。
+  整份动作文本（`[action]` / `[variables]` / `[steps]` / `[sub 名字]`，变量一行一个 `var 键: 类型 = 默认值`）
+  用 `staging_read` 读回，写回再读一字不差。
+- 脚本动作：`staging_create(shape="script", text="…")` 建 `script.action` 草稿并写脚本体；
+  草稿的脚本步骤带 `sourceFile`（相对草稿 `files/` 的字面量路径）时写进那个文件、回执带 `sourceFile`，
+  路径越界 / 变量 / 含 `${…}` 都按 `invalid_inputs` 拒绝。`staging_check` 回 `shape`、`errors[]`（行 / 列 / blocking）
+  与 `contracts[]`（源码用到的 `lt` 域 → `api/<域>`）。
+- `staging_check` 默认 **compact**：`ok / runnable / blocking / warning / revision / shape / issues≤5`
+  （问题带 `line` 与可回喂的 `fix.edits`；`checksUnavailable` 只列真正没查的项）。`detail=true` 追加
+  `usedSpecs` / `specHash` / `schema` / `sourceDiff` / 全部 issues / `contracts` / `inputs`。
   第一遍仍按注册表生成的 **JSON Schema** 校验原始 `program.json`（类型 / 未知单元 / 未知参数 / 未知输出），
   再跑 `ActionValidator`；schema 指针是 RFC 6901（如 `/steps/0/in/nope`），同一处问题不重复报。
   脚本里的字面量 `lt.Actions.RunStep("键")` 也静态扫：未知键 `error`，`flow./sub./script.` 或带 body 的键 `warning`。
-- **pipeline / fix**：`create / write / patch / check / save / run` 的回执带
-  `pipeline: {stage, next, canSkip}`（stage = `draft / written / checked / saved / running`；next = 下一步工具 / 动作；
-  canSkip 是这版内容已经不必再走的步骤）。机械错误（未知单元 / 未知参数 / 类型 / 枚举 / 缺必填）的
-  `issues[]` 带 `fix: {pointer, op, value? | options?}`，指针是 RFC 6901，候选值只列真实存在的（≤5），
-  可直接拼成 `staging_patch`；需要人判断的语义错误不给 fix。
+- **next / rules / 省略默认值**：`create / write / edit / check / save / run` 的回执只带一个
+  `next: {tool, why}`（下一步调什么、为什么）。
+  `write` 挂 `rules: [{id:"params", text}]`，`edit` 挂 `edit`，`check` 挂 `stop`，`run` 挂 `run`，`save` 挂 `boundary`；
+  正文就是 `rules.md` 同名小节的切片（每条 ≤400 字符，单一来源），`create` 不挂（同一条在 `save` 挂）。
+  机械错误（未知单元 / 未知参数 / 类型 / 枚举 / 缺必填）的 `issues[]` 带 `line` 与 `fix: {edits}`，
+  `edits` 可原样回喂 `staging_edit`；需要人判断的语义错误不给 fix。
+  读结果省略自然默认值：空 `files` / `issues` / `outputs` / `traces` 不写；`run` 没有输出 / 错误 / 轨迹时
+  用 `note` 说明「本动作没有声明输出变量」这类事实，不留空对象让模型猜。
 - `staging_history / restore / diff / export`：最近 3 份保存快照、恢复、与 saved / 来源对比、导出审阅 zip。
 - `staging_adoption_preview`：只读预检（缺素材 / 重复 Id / 需要人步骤 / 运行类步骤 / 脚本清单）；**不采纳**。
 - `apps_search`：复用开始菜单 / 商店应用 / 桌面 / 注册表目录，给 `app.launch` 取 `target`。
-- `staging_run`：`source=workingCopy / saved`、`expectedRevision`、`requestId`（幂等）、运行开始快照；
+- `staging_run`：`source=workingCopy / saved`、`requestId`（幂等）、运行开始快照；
   `wait=true`（`timeoutMs` 夹到 1–120000）阻塞到终态并回 `state / elapsedMs / error / traceTotal / outputs`，
-  一次调用就知道跑没跑通；`traces=true` 才附前 20 条轨迹（完整轨迹仍用 `run_output` 分页），
-  超时只回当前状态，不取消运行。`run_output` 只做分页 / 事件：`view=traces / overview / events`（结果变量在 `staging_run.outputs`）。
-  `wait=true` 已拿终态时回执直接给 `pipeline.next`（workingCopy → `save`，saved → `run_output`），不用再补一次 `run_output`。
+  一次调用就知道跑没跑通；完整轨迹用 `run_output` 分页，
+  超时只回当前状态，不取消运行。`run_output` 只做分页 / 事件：`view=traces / overview / events`（结果变量在 `staging_run.outputs`，分页游标回 `cursor`）。
+  `wait=true` 已拿终态时回执直接给 `next`（workingCopy 且 state=ok → `staging_save`，saved → `run_output`，
+  失败 → `staging_edit`），不用再补一次 `run_output`。
 - `ltools_screenshot` 与 `ltools_ui_preview` 会返回图片内容（文本 + 图片块）；`ltools_screenshot` 的回执带
   `bounds` 与 `thumbnail.scale`，agent 用「图片像素 ÷ scale + left/top」换算屏幕物理像素；
   `source=window` 走 `PrintWindow`（含边框 / 阴影，与 uia_tree 的 DWM 矩形不是同一口径）。
@@ -126,7 +123,7 @@
 
 ```text
 index.md          任务路由（≤3,000 字符；能力地图已移出）
-rules.md          硬规则 / 写作循环 / 停止条件（≤3,000 字符）
+rules.md          硬规则 / 写作循环 / 停止条件（≤3,000 字符；小节带 {#id}，写作面回执按需挂切片）
 format.md         格式摘要（≤4,000 字符；日常读这份）
 format-full.md    完整格式（类型表 / 全部字段 / 子动作 / 脚本细节，按需）
 capabilities.md   能力地图（用户想要 → 首选 → 不要）
@@ -203,17 +200,15 @@ files/         图片 / 脚本 / 文本数据 / 生成 DLL（图片 ≤ 16 MB、
 生成 / 上传的 DLL 在预检里标为可执行资产，采纳 / 导入前确认来源。
   `staging_check` / `staging_run` / 采纳前会重扫一遍：agent 拿绝对目录用自带 fs 直写也绕不过去。
 - `staging_check` 默认同时预检 `script.*`（含 `files/` 里的脚本文件）的语法，不执行代码；
-  `checkScripts=false` 只做结构 / 资产校验。默认回执是 compact（`runnable` / `blocking` / `warning` / `checkToken`），
-  要 `checksUnavailable` / 完整 issues / `usedSpecs` / `schema` / `sourceDiff` 用 `sections`；check 只证明结构与语法，不证明运行 / 界面正确。
-- `staging_open(sections=steps,variables,files)` 只回需要的块；`format=text` 回整份动作文本（一行一步）。
-- `staging_patch` 用 JSON Pointer 做最小改动（`set / add / remove / move`），带 `expectedRevision`；
-  回 `changed` / 即时 `blocking` / `warning`（`diff=true` 才回差异）。`blocking=0` 的回执同时带 `checkToken`，
-  `staging_save` 用它就不再重复 check；不带 token 仍自动 check 守门。`staging_write` 整份写也回未知键 `warnings`；
-  两者都支持 `requestId` 幂等。回执的 `pipeline` 说明当前阶段与下一步，`issues[].fix` 给可 patch 的指针。
+  默认回执是 compact（`ok / runnable / blocking / warning / revision / shape`，问题 ≤5、带 `line` 与 `fix`），
+  要 `usedSpecs` / `schema` / `sourceDiff` / 全部 issues 用 `detail=true`；check 只证明结构与语法，不证明运行 / 界面正确。
+- `staging_read(lineStart?, lineCount?)` 按行读可编辑文本；`staging_write(text)` 整份写、`staging_edit(edits)` 增量改
+  （一批全成或全不落盘），两者都带 `expectedRevision` 与 `requestId` 幂等。
+  回执的 `next` 给下一步，`issues[].fix.edits` 可原样回喂 `staging_edit`。
 - `staging_history` 列最近 3 份保存快照；`staging_restore` 恢复（带 CAS）；`staging_diff` 与 saved / 来源对比；
   `staging_export` 导出 `program.json + files/` 的审阅 zip；`staging_adoption_preview` 只读预检
   （缺素材 / 重复 Id / 需要人步骤 / 运行类步骤 / 脚本）。**它们都不采纳**。
-- 写操作遇连接中断：错误回执 `stateUnknown=true`，先 `staging_open` 看 revision 再决定是否重试；不盲重试。
+- 写操作遇连接中断：错误回执 `stateUnknown=true`，先 `staging_read` 看 revision 再决定是否重试；不盲重试。
 - 动作单元 `ltools.stashRun` 能把一份草稿**内联**跑进正在运行的动作（不另起运行、不抢互斥，
   `ActionEngine.RunProgramInline`）；它与 `staging_run`（独立试运行）是两条路，别混。
 - 工作目录：`workdir` 相对路径先认 `actions/<id>` / `staging/<id>`，再退 LTools 目录（`AppPaths.ResolveWorkdir`）。
@@ -238,17 +233,17 @@ files/         图片 / 脚本 / 文本数据 / 生成 DLL（图片 ≤ 16 MB、
   接口用 `ltools_http`。验证过的参数再写进草稿，别把探索步骤留在成品里。
 - **探索不建临时动作**：看页面 / 找定位器 / 批量取字段用 `ltools_browser_open` + `ltools_browser_inspect`
   （必要时 `ltools_browser_tabs`）；草稿只放最终动作。
-- `ltools_staging_run(draftId, startPath?, stopBeforePath?, expectedRevision?, inputs?, source?, requestId?)`：
+- `ltools_staging_run(draftId, startPath?, stopBeforePath?, inputs?, source?, requestId?, wait?, timeoutMs?)`：
   - `source=workingCopy`（默认，当前内容）/ `saved`（最近一次 save 的冻结版本）；回执带 `sourceRevision`
     与运行开始快照（program 名称 / 步数 / 时间）。
   - `requestId` 是幂等键：同一 requestId 重复调用返回同一个 runId，不重复执行（进程内）。
   - `startPath` 从某个顶层步骤开始，`stopBeforePath` 跑到该步之前正常收尾——先跑前半段，确认参数与分支，
     再去掉 / 修正不可逆步骤后整份跑（动作草稿、子动作草稿都适用）。嵌套路径会明确报错（前面的控制流会被跳过）。
   - `inputs` 是 JSON 对象，按变量名注入试运行（不填用声明里的默认值）。子动作草稿只接受 `input` 变量。
-  - 子动作草稿允许 `flow.return`；跑完在 `ltools_run_output.outputs` 回读 `output` 变量。
+  - 子动作草稿允许 `flow.return`；结果变量在 `staging_run.outputs`（`wait=true` 直接回），轨迹里的 `outputs` 用 `ltools_run_output` 看。
   - 需要人操作的步骤在开跑前拦住：`needs_human`（拾取 / 选文件 / 输入框 / 确认框 / 取点，以及部分模式）。
 - `ltools_run_output(runId, cursor?, limit?, view?)`：`view=traces`（默认）/ `overview`（状态 / 步数 / 耗时）/
-  `events`（每步状态）/ `value`（每步输出与最终 outputs）。轨迹里的 `inputs` 是变量展开后的真实参数。
+  `events`（每步状态与输出）；分页游标回 `cursor`。轨迹里的 `inputs` 是变量展开后的真实参数。
 - 真实执行与面板 / 快捷键跑动作同一套保险（运行指示器 + 停止热键 + 结果提示），没有额外确认框。- 目标文件先备份（或只对副本操作）；浏览器动作边操作边制作，用 `ltools_browser_inspect` 检查页面状态，
   不要靠固定延迟猜。
 - 知识包（`format.md` 第 6、7 节）写的是同一套纪律：这是给 agent 的提醒，硬边界仍是 `AllowRealRun`

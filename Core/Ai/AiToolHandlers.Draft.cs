@@ -92,9 +92,13 @@ internal static partial class AiToolHandlers
             checkedBlocked = nested["blocking"] is int blocked && blocked > 0;
         }
 
-        payload["pipeline"] = !check
-            ? text == null ? Pipeline("draft", "write") : Pipeline("written", "check")
-            : checkedBlocked ? Pipeline("written", "edit") : Pipeline("checked", "save", "check");
+        payload["next"] = !check
+            ? text == null
+                ? Next("ltools_staging_write", "草稿是空的：先整份写入动作文本")
+                : Next("ltools_staging_check", "已写入初稿，但还没校验：先 check")
+            : checkedBlocked
+                ? Next("ltools_staging_edit", "校验有 error：按 issues 的 line 与 fix 改，别整篇重写")
+                : Next("ltools_staging_save", "校验已通过：可直接保存；不改内容不必再 check");
 
         Remember("ltools_staging_create", null, requestId, payload);
         return payload;
@@ -135,6 +139,7 @@ internal static partial class AiToolHandlers
             }).ToList(),
         };
         if (from - 1 + count < total) payload["more"] = true;
+        OmitEmpty(payload, "files");
         return payload;
     }
 
@@ -157,7 +162,8 @@ internal static partial class AiToolHandlers
             ["name"] = parsed.Name,
             ["steps"] = parsed.Steps.Count,
         };
-        payload["pipeline"] = Pipeline("written", "check");
+        payload["next"] = Next("ltools_staging_check", "整份写好了，还没校验：先 check");
+        RuleAttachments.Attach(payload, "ltools_staging_write");
         if (requestId != null && requestId.Trim().Length > 0) payload["requestId"] = requestId.Trim();
         Remember("ltools_staging_write", draftId, requestId, payload);
         return payload;
@@ -389,9 +395,10 @@ internal static partial class AiToolHandlers
 
         // 检查是「一次编译一批脚本」：收尾回收 + 交还工作集，回执返回时内存已经落回去。
         ScriptCompiler.TrimAfterWork();
-        payload["pipeline"] = payload["ok"] is true && merged.Errors == 0
-            ? Pipeline("checked", "save")
-            : Pipeline("written", "edit");
+        payload["next"] = payload["ok"] is true && merged.Errors == 0
+            ? Next("ltools_staging_save", "校验通过：可直接保存，不必再 check")
+            : Next("ltools_staging_edit", "有 error：按 issues 的 line 与 fix.edits 最小改动，别整篇重写");
+        RuleAttachments.Attach(payload, "ltools_staging_check");
         return detail ? payload : CompactCheck(payload);
     }
 
@@ -407,7 +414,8 @@ internal static partial class AiToolHandlers
             ["revision"] = full["revision"],
             ["shape"] = full["shape"],
             ["issues"] = Take(full["issues"], 5),
-            ["pipeline"] = full["pipeline"],
+            ["next"] = full["next"],
+            ["rules"] = full["rules"],
         };
         if (Take(full["errors"], 5) is { Count: > 0 } errors) payload["errors"] = errors;
         if (full.TryGetValue("parseError", out object? parseError) && parseError != null)
@@ -417,6 +425,7 @@ internal static partial class AiToolHandlers
         if (full["checksUnavailable"] is List<string> { Count: > 0 } unavailable &&
             !(unavailable.Count == 1 && string.Equals(unavailable[0], "runtimeBehavior", StringComparison.Ordinal)))
             payload["checksUnavailable"] = unavailable;
+        OmitEmpty(payload, "issues");
         return payload;
     }
 
@@ -626,7 +635,8 @@ internal static partial class AiToolHandlers
             ["editVersion"] = meta.EditVersion,
             ["check"] = new Dictionary<string, object?> { ["blocking"] = 0 },
         };
-        payload["pipeline"] = Pipeline("saved", "run");
+        payload["next"] = Next("ltools_staging_run", "保存只冻结这一版草稿，不等于采纳；要验证运行就真跑一次");
+        RuleAttachments.Attach(payload, "ltools_staging_save");
         if (requestId != null && requestId.Trim().Length > 0) payload["requestId"] = requestId.Trim();
         Remember("ltools_staging_save", draftId, requestId, payload);
         return payload;
@@ -1016,10 +1026,19 @@ internal static partial class AiToolHandlers
         if (run.Finished)
         {
             bool savedSource = string.Equals(source, "saved", StringComparison.OrdinalIgnoreCase);
-            payload["pipeline"] = savedSource
-                ? Pipeline("saved", "run_output")
-                : Pipeline("checked", "save");
+            payload["next"] = run.State switch
+            {
+                "ok" when savedSource => Next("ltools_run_output", "跑的是保存版本：完整轨迹按需分页"),
+                "ok" => Next("ltools_staging_save", "试运行已通过：保存这一版"),
+                "stopped" => Next("ltools_run_output", "运行已停止：看轨迹决定是否继续"),
+                _ => Next("ltools_staging_edit", "运行失败：按 error 与轨迹改那一步"),
+            };
         }
+        else if (!wait)
+        {
+            payload["note"] = "wait=false：只回了起跑快照，outputs / error / 轨迹都没取；要终态用 wait=true。";
+        }
+
         return payload;
     }
 
@@ -1035,14 +1054,25 @@ internal static partial class AiToolHandlers
             Thread.Sleep(100);
 
         double waited = Environment.TickCount64 - started;
+        Dictionary<string, Value> outputs = AiRuns.OutputsOf(run);
+        int traceTotal = AiRuns.TraceCount(run.Id);
         payload["wait"] = true;
         payload["finished"] = run.Finished;
         payload["timedOut"] = !run.Finished;
         payload["state"] = run.State;
         payload["error"] = run.Error;
         payload["elapsedMs"] = Math.Round(run.Finished ? run.ElapsedMs : waited);
-        payload["traceTotal"] = AiRuns.TraceCount(run.Id);
-        payload["outputs"] = AiRuns.OutputsOf(run);
+        payload["traceTotal"] = traceTotal;
+        payload["outputs"] = outputs;
+        OmitEmpty(payload, "outputs", "error");
+
+        // 负证据：空结果不是「没查」，是「没有」。用一句人话说明，别让 agent 猜空对象。
+        var facts = new List<string>();
+        if (!run.Finished) facts.Add("等待超时：运行还没结束，state 是当时的状态。");
+        else if (string.IsNullOrWhiteSpace(run.Error)) facts.Add("运行已结束，没有 error。");
+        if (outputs.Count == 0) facts.Add("本动作没有声明输出变量。");
+        if (traceTotal == 0) facts.Add("没有轨迹记录。");
+        if (facts.Count > 0) payload["note"] = string.Join(" ", facts);
     }
 
     /// <summary>草稿的来源正式动作 / 子动作（只读）；没有来源时 Program=null。</summary>
@@ -1118,7 +1148,8 @@ internal static partial class AiToolHandlers
         if (!string.IsNullOrWhiteSpace(startPath)) payload["startPath"] = startPath.Trim();
         if (!string.IsNullOrWhiteSpace(stopBeforePath)) payload["stopBeforePath"] = stopBeforePath.Trim();
         if (kind != null) payload["kind"] = kind;
-        payload["pipeline"] = run.Finished ? Pipeline("saved", "run_output") : Pipeline("running", "run_output");
+        payload["next"] = Next("ltools_run_output", "看轨迹；要一次拿终态与 outputs 用 staging_run(wait=true)");
+        RuleAttachments.Attach(payload, "ltools_staging_run");
         return payload;
     }
 
@@ -1222,6 +1253,7 @@ internal static partial class AiToolHandlers
                 payload["truncated"] = run.TracesTruncated;
             }
 
+            OmitEmpty(payload, "error");
             return payload;
         }
 
@@ -1239,9 +1271,11 @@ internal static partial class AiToolHandlers
             ["inputs"] = item.Trace.Inputs,
             ["outputs"] = item.Trace.Outputs,
         }).ToList();
-        payload["next"] = next;
+        payload["cursor"] = next;
         payload["hasMore"] = hasMore;
         payload["truncated"] = run.TracesTruncated;
+        OmitEmpty(payload, "traces", "error");
+        if (run.Traces.Count == 0) payload["note"] = "这次运行没有轨迹记录。";
         return payload;
     }
 

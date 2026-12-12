@@ -466,7 +466,7 @@ internal static class LtApiSuite
 
         Dictionary<string, object?> normal = AiToolHandlers.Guide("文本", false);
         Check.Equal("script", (string?)normal["shape"], "默认也判 script 形态");
-        Check.True(normal.ContainsKey("next"), "默认给下一步");
+        Check.True(normal.ContainsKey("tools"), "默认给常驻工具入口");
         Check.False(normal.ContainsKey("script"), "guide 不再带脚本模板");
         Check.False(normal.ContainsKey("skills"), "guide 不再内联技能表");
 

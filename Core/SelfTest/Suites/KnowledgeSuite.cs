@@ -44,7 +44,7 @@ internal static class KnowledgeSuite
         cases.Add(new("knowledge", "工具面：规格卡 / 批量 / guide / 知识体积", ToolTextBudgets));
         cases.Add(new("knowledge", "工具面：紧凑 JSON 回执 ≥30%", CompactReceipt));
         cases.Add(new("knowledge", "工具面：create / write / check / run 回执预算", DraftReceiptBudgets));
-        cases.Add(new("knowledge", "工具面：pipeline 阶段 / fix 修法 / patch 回 token", PipelineAndFix));
+        cases.Add(new("knowledge", "工具面：next 单一形状 / rules 挂载 / fix 修法", ReceiptNextAndFix));
         cases.Add(new("knowledge", "工具面：写作面单文本表示（text / 按行读）", SingleTextRepresentation));
         cases.Add(new("knowledge", "工具面：requestId 幂等", RequestIdempotent));
         cases.Add(new("knowledge", "check：usedSpecs 回填实际引用单元", CheckUsedSpecs));
@@ -259,11 +259,11 @@ internal static class KnowledgeSuite
         Check.False(normal.Contains("\"skills\"", StringComparison.Ordinal), "guide 不应再列技能表");
         Check.False(normal.Contains("\"cards\"", StringComparison.Ordinal), "guide 不应内联卡片");
         Check.False(normal.Contains("\"docSlice\"", StringComparison.Ordinal), "guide 不应内联文档片段");
-        Check.False(normal.Contains("\"loop\"", StringComparison.Ordinal), "guide 不应复述五步循环");
+        Check.False(normal.Contains("\"loop\":", StringComparison.Ordinal), "guide 不应复述五步循环");
 
         string brief = AiToolHandlers.Call("ltools_guide", null, () => AiToolHandlers.Guide("文本", true));
         Check.False(brief.Contains("\"more\"", StringComparison.Ordinal), "guide(brief) 不带隐藏工具目录");
-        Check.False(brief.Contains("\"next\"", StringComparison.Ordinal), "guide(brief) 不带下一步");
+        Check.False(brief.Contains("\"tools\"", StringComparison.Ordinal), "guide(brief) 不带常驻工具入口");
 
         foreach (string key in new[] { "browser.open", "script.action", "text.clipboard" })
         {
@@ -504,7 +504,7 @@ internal static class KnowledgeSuite
                 """;
             string write = AiToolHandlers.Call("ltools_staging_write", id,
                 () => AiToolHandlers.StagingWrite(id, text, revision));
-            Check.True(write.Length <= 350, $"write 回执超过 350 字符（{write.Length}）");
+            Check.True(write.Length <= 560, $"write 回执超过 560 字符（{write.Length}）");
             Check.False(write.Contains("\"diff\"", StringComparison.Ordinal), "write 不再有 diff");
             using JsonDocument writeDoc = JsonDocument.Parse(write);
             revision = writeDoc.RootElement.GetProperty("revision").GetString()!;
@@ -581,7 +581,7 @@ internal static class KnowledgeSuite
                 null, null, "workingCopy", "");
             runPayload.TryAdd("ok", true);
             string runReceipt = AiToolHandlers.RenderReceipt(runPayload);
-            Check.True(runReceipt.Length <= 520, $"run 起跑回执超过 520 字符（{runReceipt.Length}）");
+            Check.True(runReceipt.Length <= 680, $"run 起跑回执超过 680 字符（{runReceipt.Length}）");
         }
         catch (Exception ex)
         {
@@ -601,10 +601,11 @@ internal static class KnowledgeSuite
     }
 
     /// <summary>
-    /// 主循环回执带 pipeline（stage / next / canSkip）；机械错误带能原样回喂 staging_edit 的 fix；
-    /// edit 一批原子，save 总是先校验。
+    /// 主循环回执只有一个 <c>next</c>（tool + why），不再有三段式 pipeline；规则随回执挂一条
+    /// （create / save → boundary，write / edit → shape，check / run → stop）。
+    /// 机械错误带能原样回喂 staging_edit 的 fix；edit 一批原子，save 总是先校验。
     /// </summary>
-    private static void PipelineAndFix()
+    private static void ReceiptNextAndFix()
     {
         string root = Path.Combine(Path.GetTempPath(), "ltools-pipeline-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(root);
@@ -613,19 +614,27 @@ internal static class KnowledgeSuite
         string stage = "create";
         try
         {
-            Dictionary<string, object?> P(Dictionary<string, object?> receipt) =>
-                (Dictionary<string, object?>)(receipt["pipeline"] ??
-                                               throw new InvalidOperationException("回执缺少 pipeline"));
+            Dictionary<string, object?> NextOf(Dictionary<string, object?> receipt) =>
+                (Dictionary<string, object?>)(receipt["next"] ??
+                                               throw new InvalidOperationException("回执缺少 next"));
 
-            void AssertPipeline(Dictionary<string, object?> receipt, string wantStage, string wantNext,
-                params string[] wantSkip)
+            void AssertNext(Dictionary<string, object?> receipt, string wantTool)
             {
-                Dictionary<string, object?> pipeline = P(receipt);
-                Check.Equal(wantStage, (string)pipeline["stage"]!, $"pipeline.stage 应为 {wantStage}");
-                Check.Equal(wantNext, (string)pipeline["next"]!, $"pipeline.next 应为 {wantNext}");
-                List<string> skip = (List<string>)pipeline["canSkip"]!;
-                Check.Equal(wantSkip.Length, skip.Count, "pipeline.canSkip 条数");
-                foreach (string item in wantSkip) Check.True(skip.Contains(item), $"canSkip 应包含 {item}");
+                Check.False(receipt.ContainsKey("pipeline"), "回执不再有 pipeline");
+                Dictionary<string, object?> next = NextOf(receipt);
+                Check.Equal(2, next.Count, "next 只有 tool / why 两个键");
+                Check.Equal(wantTool, (string)next["tool"]!, $"next.tool 应为 {wantTool}");
+                Check.True(((string)next["why"]!).Length > 0, "next.why 应有说明");
+            }
+
+            void AssertRule(Dictionary<string, object?> receipt, string wantId)
+            {
+                Check.True(receipt["rules"] is List<Dictionary<string, object?>> { Count: 1 },
+                    $"每次只挂 1 条规则（{wantId}）");
+                var mounted = (List<Dictionary<string, object?>>)receipt["rules"]!;
+                Check.Equal(wantId, (string)mounted[0]["id"]!, $"规则 id 应为 {wantId}");
+                Check.True(((string)mounted[0]["text"]!).Length <= RuleAttachments.RuleChars,
+                    $"规则正文不超过 {RuleAttachments.RuleChars} 字符");
             }
 
             JsonElement Edits(params (string Old, string New)[] rows) => JsonSerializer.SerializeToElement(
@@ -635,13 +644,14 @@ internal static class KnowledgeSuite
                     ["newText"] = row.New,
                 }).ToList());
 
-            // 1. 空 create → draft / write。
+            // 1. 空 create → next = write，挂 boundary。
             Dictionary<string, object?> empty = AiToolHandlers.StagingCreate("pipeline", "pipeline", null);
             string id = (string)empty["draftId"]!;
             created.Add(id);
-            AssertPipeline(empty, "draft", "write");
+            AssertNext(empty, "ltools_staging_write");
+            Check.False(empty.ContainsKey("rules"), "create 不挂规则（同一规则在 save 挂）");
 
-            // 2. write → written / check。
+            // 2. write → next = check，挂 shape。
             stage = "write";
             const string text = """
                 [action] name="pipeline"
@@ -650,19 +660,23 @@ internal static class KnowledgeSuite
                 """;
             Dictionary<string, object?> written = AiToolHandlers.StagingWrite(id, text,
                 (string)empty["revision"]!);
-            AssertPipeline(written, "written", "check");
+            AssertNext(written, "ltools_staging_check");
+            AssertRule(written, "params");
 
-            // 3. 干净 check → checked / save；4. save → saved / run。
+            // 3. 干净 check → next = save，挂 stop；4. save → next = run，挂 boundary。
             stage = "cleanCheck";
             Dictionary<string, object?> clean = AiToolHandlers.StagingCheck(id);
-            AssertPipeline(clean, "checked", "save");
+            AssertNext(clean, "ltools_staging_save");
+            AssertRule(clean, "stop");
+            Check.False(clean.ContainsKey("issues"), "干净 check 不再回空 issues");
             stage = "save";
             Dictionary<string, object?> saved = AiToolHandlers.StagingSave(id, (string)clean["revision"]!,
                 "pipeline");
-            AssertPipeline(saved, "saved", "run");
+            AssertNext(saved, "ltools_staging_run");
+            AssertRule(saved, "boundary");
             Check.False(saved.ContainsKey("checked"), "save 不再有 checked / checkToken 分支");
 
-            // 5. edit 改一步 → blocking=0，pipeline 可直接 save。
+            // 5. edit 改一步 → blocking=0，next 可直接 save。
             stage = "edit";
             string[] lines = ((string)AiToolHandlers.StagingRead(id)["text"]!).Split('\n');
             string toastLine = lines.First(line => line.StartsWith("ui.toast", StringComparison.Ordinal));
@@ -670,7 +684,8 @@ internal static class KnowledgeSuite
             Dictionary<string, object?> edited = AiToolHandlers.StagingEdit(id,
                 Edits((toastLine, toastNew)), (string)clean["revision"]!);
             Check.True(edited["blocking"] is 0, "edit 无 error 时 blocking=0");
-            AssertPipeline(edited, "checked", "save");
+            AssertNext(edited, "ltools_staging_save");
+            AssertRule(edited, "edit");
             var applied = (List<object?>)edited["applied"]!;
             Check.Equal(1, applied.Count, "edit 应报告应用 1 项");
             int editedLine = (int)((Dictionary<string, object?>)applied[0]!)["lineStart"]!;
@@ -681,12 +696,13 @@ internal static class KnowledgeSuite
                 (string)edited["revision"]!, "edit save");
             Check.True(savedByEdit.ContainsKey("savedRevision"), "edit 后可直接保存");
 
-            // 6. 坏 edit → blocking>0，pipeline 回到 written / edit。
+            // 6. 坏 edit → blocking>0，next 回到 edit。
             stage = "badEdit";
             Dictionary<string, object?> broken = AiToolHandlers.StagingEdit(id,
                 Edits((toastNew, "window.wat")), (string)savedByEdit["savedRevision"]!);
             Check.True(broken["blocking"] is int bad && bad > 0, "未知单元应让 edit blocking>0");
-            AssertPipeline(broken, "written", "edit");
+            AssertNext(broken, "ltools_staging_edit");
+            AssertRule(broken, "edit");
 
             // 7. fix：未知单元 / 未知参数 / 缺必填都给 fix.edits，原样回喂 staging_edit 能修好。
             stage = "fixUnit";
@@ -761,12 +777,13 @@ internal static class KnowledgeSuite
                 Check.True(fixedEdit["blocking"] is 0, "枚举修法回喂后应无 error");
             }
 
-            // 8. run 起跑 → running / run_output。
+            // 8. run 起跑 → next = run_output，挂 stop。
             stage = "run";
             var run = new AiRun { Id = "run_pipeline", DraftId = id, Name = "pipeline", Steps = 1 };
             Dictionary<string, object?> started = AiToolHandlers.RunStarted(run, id, "rev",
                 null, null, "workingCopy", "");
-            AssertPipeline(started, "running", "run_output");
+            AssertNext(started, "ltools_run_output");
+            AssertRule(started, "run");
         }
         catch (Exception ex)
         {

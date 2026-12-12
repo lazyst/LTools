@@ -25,11 +25,6 @@ internal static partial class AiToolHandlers
         ("失败性质 / 重试", null, "retryOn / retry"),
     };
 
-    /// <summary>形态判据简版：guide / create 回执共用，避免两套说法。</summary>
-    internal const string ShapeHint =
-        "默认 script.action：文本 / 数据 / 文件 / 网络 / 循环用代码实现；键鼠、窗口、截屏调单元。" +
-        "仅当需逐步查看、单步重试、调整顺序、弹界面，或仅 1–2 个单元时用组合步骤。形态由模型判断，不询问。";
-
     public static Dictionary<string, object?> Guide(string? task, bool brief)
     {
         KnowledgePack.Ensure();
@@ -59,10 +54,10 @@ internal static partial class AiToolHandlers
             ["ruleIds"] = RuleIds(),
         };
 
-        // brief 只回路线与规则 id；下一步与隐藏工具目录默认给，冷启动靠它发现能力。
+        // brief 只回路线与规则 id；常驻工具入口与隐藏工具目录默认给，冷启动靠它发现能力。
         if (!brief)
         {
-            payload["next"] = new[] { "ltools_knowledge", "ltools_units", "ltools_staging_create", "ltools_staging_write" };
+            payload["tools"] = new[] { "ltools_knowledge", "ltools_units", "ltools_staging_create", "ltools_staging_write" };
             payload["more"] = MoreTools();
         }
 

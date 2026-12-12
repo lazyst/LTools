@@ -106,13 +106,35 @@ internal static partial class AiToolHandlers
         return ("按 path 回到那一步改；check 只证明结构与语法，不证明运行正确。", new[] { "rules" });
     }
 
-    /// <summary>主循环回执的 pipeline：现在在哪一步、下一步做什么、哪些步骤可以跳。</summary>
-    private static Dictionary<string, object?> Pipeline(string stage, string next, params string[] canSkip) => new()
+    /// <summary>
+    /// 回执的 <c>next</c>：下一步该调什么、为什么。全协议只有这一种形状，
+    /// 分页游标叫 <c>cursor</c>，常驻工具入口叫 <c>tools</c>。
+    /// </summary>
+    private static Dictionary<string, object?> Next(string tool, string why) => new()
     {
-        ["stage"] = stage,
-        ["next"] = next,
-        ["canSkip"] = canSkip.ToList(),
+        ["tool"] = tool,
+        ["why"] = why,
     };
+
+    /// <summary>
+    /// 读结果省略自然默认值：值为 null / 空串 / 空列表的键不写进回执（<c>files: []</c>、<c>issues: []</c>）。
+    /// 只用于「空 = 没有这回事」的字段；<c>false</c> 与 <c>0</c> 有语义，不能省。
+    /// </summary>
+    private static void OmitEmpty(Dictionary<string, object?> payload, params string[] keys)
+    {
+        foreach (string key in keys)
+        {
+            if (!payload.TryGetValue(key, out object? value)) continue;
+            bool empty = value switch
+            {
+                null => true,
+                string text => text.Length == 0,
+                System.Collections.IEnumerable items => !items.GetEnumerator().MoveNext(),
+                _ => false,
+            };
+            if (empty) payload.Remove(key);
+        }
+    }
 
     /// <summary>同前缀单元键（或拼写很近的键），最多 5 个。</summary>
     private static List<string> UnitCandidates(string bad)

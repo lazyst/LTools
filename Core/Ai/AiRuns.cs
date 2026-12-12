@@ -162,7 +162,7 @@ internal static class AiRuns
         }
     }
 
-    /// <summary>读轨迹：<paramref name="cursor"/> 是上次回执的 next（第几条）。</summary>
+    /// <summary>读轨迹：<paramref name="cursor"/> 是上次回执的 <c>cursor</c>（第几条）。</summary>
     public static (AiRun? Run, IReadOnlyList<(int Seq, StepTrace Trace)> Items, int Next, bool HasMore) Read(
         string id, int cursor, int limit = 200)
     {
