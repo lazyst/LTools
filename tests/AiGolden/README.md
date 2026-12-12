@@ -13,8 +13,8 @@
 
 ```powershell
 cd tests\AiGolden
-dotnet run -- --label "P2 基线"     # 本轮基线
-dotnet run -- --label "P2"          # 复测；同名 label 覆盖
+dotnet run -- --label "P5 最终"     # 本轮基线
+dotnet run -- --label "P5"          # 复测；同名 label 覆盖
 ```
 
 3. 结果写进 `golden-results.md`（验收数字 + 每轮明细 + 前后对比）与 `golden-results.json`
@@ -48,6 +48,7 @@ dotnet run -- --label "P2"          # 复测；同名 label 覆盖
 - **请求 / 回执字符**：`JsonSerializer.Serialize(arguments)` 与 MCP 回执正文的字符数（UTF-16）。
 - **输入估算**：`工具列表字符 × 调用次数 + 每次调用前累计的请求 + 回执`，近似模型实际看到的上下文总量。
 - **按工具拆解**：本轮全部调用（含探针 / 真实动作库往返 / 清理）的聚合。
+- **知识字符**：该任务里 `guide` / `units` / `knowledge` 的回执字符合计（每任务实际读到的知识量）。
 - **首次 check**：`create(check=true)` 回执里的 `ok && runnable`；warning 不算失败，但要读。
 - **check / run_output 次数**：每任务单独记；`create(check=true)` 已检过就不再补 check；
   `staging_run(wait:true)` 已拿终态就不再补 `run_output`（第 12 条的 check 只为 `sourceDiff`）。
@@ -59,6 +60,6 @@ dotnet run -- --label "P2"          # 复测；同名 label 覆盖
 
 ## 当前结果
 
-见 [golden-results.md](golden-results.md)：14 / 14 首次通过，tools/list ≤2,200 token，
-guide 默认 ≤2,000 字符、units 索引 ≤3,200、干净 check ≤700 字符、错误 check ≤1,500、
-2 步 StepText ≤800，真跑 `state=ok`。
+见 [golden-results.md](golden-results.md)：只保留 P5 最终一轮，14 / 14 首次通过，tools/list 1,845 token，
+guide 默认 873 / brief 287 / 命中任务 967 字符，units 索引 2,839、单卡最大 1,275 字符，
+干净 check 424 字符、错误 check 652、2 步 StepText 238，真跑 `state=ok`。

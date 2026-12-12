@@ -6,15 +6,19 @@
 
 ## 最小步骤
 
-```json
-{
-  "unit": "ui.xaml",
-  "in": {
-    "xaml": "<Window xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" Title=\"示例\" Width=\"420\" Height=\"260\"><StackPanel Margin=\"16\"><TextBlock Text=\"{Binding 标题}\" /><Button Content=\"打印\" lt:Att.Action=\"sub:print\" /></StackPanel></Window>",
-    "data": { "标题": "title" },
-    "mode": "show"
-  }
-}
+```text
+ui.xaml xamlFile="card.xaml" data={"标题":"title"} mode="show"
+```
+
+`xaml` 是 Raw，内联时整段 XAML 写成一行 JSON 字符串；换成 `xamlFile` 时文件相对动作 `files/`：
+
+```xml
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Title="示例" Width="420" Height="260">
+  <StackPanel Margin="16">
+    <TextBlock Text="{Binding 标题}" />
+    <Button Content="打印" lt:Att.Action="sub:print" />
+  </StackPanel>
+</Window>
 ```
 
 - `xaml` 与 `xamlFile` 至少一个：`xamlFile` 相对动作 `files/`（缺失报 `precondition`，`ui.xaml` 与

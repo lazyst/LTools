@@ -207,7 +207,7 @@ StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
 `Core/Actions/StepText.cs` 是唯一实现（`Write` / `TryParse`）；落盘仍是 `action.json`，DSL 只是交换格式。
 
 ```text
-flow.if left="${计数}" op=>= right=3
+flow.if left=${计数} op="greaterOrEqual" right=3
     ui.toast text="完成"
 elif
     ui.toast text="继续"
@@ -238,10 +238,11 @@ flow.parallel wait=all timeoutMs=0
 ### 7.1 整份动作文本（MCP）
 
 `Core/Actions/ProgramText.cs` 在 `StepText` 外面补一层「整份动作」：动作头 + 变量 + steps + 动作内子动作。
-MCP 的 `staging_write(stepsText=…)` / `staging_open(format="text")` 用它；落盘仍是 `program.json`。
+MCP 的 `staging_read` / `staging_write(text)` / `staging_create(text)` 用它：文本是 AI 的唯一编辑形态，
+落盘仍是 `program.json`（由程序从文本生成，不手写）。
 
 ```text
-[action] name="剪贴板去空格" icon="" resident=false
+[action] name="剪贴板去空格"
 [variables]
 var raw: text = ""
 var clean: text = "" @label="干净文本"
@@ -259,7 +260,7 @@ ui.toast text="打印 ${张数} 份"
   `var 键: 类型 = 默认值 @label=… @description=… @options=… @direction=input @multiLine`。
 - 动作头只写非默认字段（`id / icon / description / resident / restart / restartBackoffMs`），
   所以同一份动作每次写出的文本完全一样；写出 → 解析 → 再写出必须一字不差。
-- 只写 steps（没有节头）时按 `StepText` 解析；变量另外走 `variables` JSON 数组。
+- MCP 只收整份动作文本：第一个非注释行必须是 `[action]`（子动作草稿也是）。
 - `ProgramText` 不碰执行器；它只做 `ActionProgram` 与文本之间的交换。
 
 ## 8. 动作参数

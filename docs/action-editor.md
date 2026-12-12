@@ -236,6 +236,8 @@
 ## 9. 步骤文本
 
 右键「复制为文本」/「粘贴步骤（文本）」与 `Ctrl+Shift+C / V`；格式见 [actions.md](actions.md) 第 7 节。
+MCP 写作面也只收这份文本（`staging_read` / `staging_write` / `create(text)`）：文本是 AI 的唯一编辑形态，
+落盘仍是 `program.json`。
 引用文件的长文本（脚本源码 / XAML）复制时把文件内容内联进文本（读不到就保留原路径），状态栏会说内联了几个文件；
 粘贴回来是内联版，不反推文件。普通 `Ctrl+C / V` 仍是内部步骤剪贴板，两者别混。
 

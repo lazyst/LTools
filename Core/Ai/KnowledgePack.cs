@@ -252,10 +252,33 @@ internal static class KnowledgePack
             yield return ($"fields/{name}.md", LoadEmbedded($"fields/{name}.md"));
 
         foreach ((string name, string relative) in DocCatalog)
-            yield return ($"docs/{name}.md", LoadEmbedded(relative));
+            yield return ($"docs/{name}.md", DocLinksRelative(LoadEmbedded(relative)));
 
         yield return ("units/cards.json", LoadEmbedded("units/cards.json"));
     }
+
+    /// <summary>
+    /// `docs/` 下的副本比仓库源文件深一层：同目录文档链接原样保留、知识包根目录的页改 `../`，
+    /// 其余只在仓库里存在的文档去掉链接只留文件名（运行时打不开）。
+    /// </summary>
+    private static string DocLinksRelative(string content) =>
+        Regex.Replace(content, @"\[([^\]]+)\]\((?!https?:|/)([A-Za-z0-9._-]+)\.md(#[^)]*)?\)", match =>
+        {
+            string label = match.Groups[1].Value;
+            string name = match.Groups[2].Value;
+            string anchor = match.Groups[3].Value;
+            if (DocCatalog.Any(item => string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase)))
+                return $"[{label}]({name}.md{anchor})";
+            if (RootKnowledgePages.Contains(name, StringComparer.OrdinalIgnoreCase))
+                return $"[{label}](../{name}.md{anchor})";
+            return label;
+        });
+
+    /// <summary>知识包根目录的页（生成在 <c>ai/knowledge/</c> 直下）。</summary>
+    private static readonly string[] RootKnowledgePages =
+    {
+        "index", "rules", "format", "format-full", "capabilities", "units", "skills", "examples", "browser", "ui",
+    };
 
     /// <summary>读一份仓库内的嵌入知识源；资源名按 <c>LTools.Core.Ai.Knowledge.*</c> 解析。</summary>
     private static string LoadEmbedded(string relative)
@@ -835,24 +858,26 @@ internal static class KnowledgePack
     internal const string FormatText = """
 # 动作格式（摘要）
 
-> 先 `guide(task)`。本文只讲草稿 JSON 骨架与工作流；完整字段 / 类型表 / 子动作与脚本细节用 `knowledge(name="format-full")`，单元参数用 `units(key)`。
+> 先 `guide(task)`。本文只讲动作文本与工作流；完整字段 / 类型表 / 子动作与脚本细节用 `knowledge(name="format-full")`，单元参数用 `units(key)`。
 
 ## 1. 结构
 
-```json
-{"name":"动作","description":"一句话",
- "variables":[{"key":"who","type":"text","default":"世界","direction":"input"}],
- "steps":[{"unit":"ui.toast","in":{"text":"你好 ${who}"}}]}
+一份文本就是一份动作；`staging_read` 读回的就是这份文本，落盘由程序转成 `program.json`。
+
+```text
+[action] name="问候" description="一句话"
+[variables]
+var who: text = "世界" @direction=input
+[steps]
+ui.toast text="你好 ${who}"
 ```
 
-- `variables[].type`：`text` / `number` / `bool` / `list` / `object`；`direction`：`input`（运行前问一次）/ `local`（默认）/ `output`（仅子动作）。
-- 控制流也是步骤：`flow.if` 的分支在 `then` / `elif` / `else`，循环体在 `body`，并行在 `branches`；条件在步骤字段 `when`（`{match, rows:[{left, op, right, negate}]}`），不在 `in`。
-- 步骤字段：`unit` / `in` / `out` / `note` / `disabled` / `onFail`（`stop` 默认、`continue`）/ `delayMs` / `retry` / `retryDelayMs`；`out` 的变量在这一步前会清成零值。
-- `op`：`equals` / `notEquals` / `contains` / `notContains` / `startsWith` / `endsWith` / `regex` / `isEmpty` / `isNotEmpty` / `greater` / `less` / `greaterOrEqual` / `lessOrEqual` / `isTrue` / `isFalse` / `found` / `notFound` / `active` / `notActive`。
+- `[action]` 只写非默认字段：`name` / `description` / `icon` / `resident` / `restart` / `restartBackoffMs`。
+- `[variables]` 一行一个：`var 键: 类型 = 默认值 @direction=input @label="…" @options="A,B" @multiLine`。类型 `text` / `number` / `bool` / `list` / `object`；方向 `input`（运行前问一次）/ `local`（默认）/ `output`（仅子动作）。
+- `[steps]` 一行一步：`unit 参数=值 -> 输出=变量`；子步骤缩进两格。
+- 子动作写成 `[sub 名字]` 节，后面再跟自己的 `[variables]` / `[steps]`。
 
-## 2. 一行一步（推荐）
-
-`staging_create(title, text, check=true)`，或 `staging_write(draftId, text)`；子步骤缩进两级。
+## 2. 一行一步
 
 ```text
 text.clipboard operation="read" -> text=raw
@@ -861,16 +886,18 @@ flow.if left=${clean} op="isEmpty"
   flow.stop
 ```
 
-- 参数写 JSON 字符串 / 数字 / `true` / `false`；`${变量}` 是变量引用。
-- 行尾属性：`@note="…"` / `@disabled` / `@onFail=continue` / `@delay=500` / `@retry=3` / `@retryOn=notFound,timeout`。
-- 整份动作文本（`[action]` / `[variables]` / `[steps]` / `[sub 名]`）用 `staging_read` 按行读回，写回再读应一字不差；脚本体是 `shape=script` 的 `text`。
+- 参数值写 JSON 字面量：文本带引号，数字 / `true` / `false` 裸写，列表 / 对象写紧凑 JSON。
+- `${变量}` 是引用；整串只有一个 `${名}` 时取变量本身（列表 / 对象不会被压成文本）。
+- 条件写在步骤行上：`left=… op="…" right=…`；多行用 `and`（全部满足）/ `or`（任一满足）连接，取反加 `negate=true`。`elif` / `else` 与对应步骤对齐。
+- 行尾属性：`@note="…"` / `@disabled` / `@onFail=continue` / `@delay=500` / `@retry=3` / `@retryDelay=800` / `@retryOn=notFound,timeout`。
+- `Raw` 参数原样传入、不解析 `${…}`：`script.*` / `browser.script` 的 `code`，`ui.xaml` 的 `xaml` / `data`。
+- 写回再读应一字不差；脚本体是 `shape=script` 的 `text`。
 
 ## 3. 参数与类型
 
-每个 `in` 值两种写法：字面量（可含 `${变量}`）或 `{"var":"变量"}`；整串只有一个 `${名}` 等于 `{"var":"名"}`。
-`Raw:true` 的参数不解析 `${…}`：`script.*` / `browser.script` 的 `code`，`ui.xaml` 的 `xaml` / `data`。
+参数表里的类型是目标类型，绑定参数时转换一次；转不了才报类型错。
 
-目标类型转换：text→number 只认纯数字；text→bool 认 `true/false/1/0/yes/no/y/n/on/off`；text→list 按换行 / 逗号拆，`[…]` 当 JSON 数组。列表不能喂 number 参数（求和 / 平均用 `data.list`）；结构化互转只有 `data.json` / `data.jsonEncode`。
+text→number 只认纯数字（`12元` / `1,234` 失败）；text→bool 认 `true/false/1/0/yes/no/y/n/on/off`；text→list 按换行 / 逗号拆，`[…]` 当 JSON 数组。列表不能喂 number 参数（求和 / 平均用 `data.list`）；结构化互转只有 `data.json` / `data.jsonEncode`。
 
 ## 4. 工作流
 
@@ -890,7 +917,7 @@ warning：当前选项不支持的参数；列表输出写进 number / bool；`o
 ## 6. 文件与脚本
 
 草稿 `files/` 放图片 / 脚本 / 文本数据（图片 ≤16 MB、DLL ≤32 MB、其它 ≤4 MB、整夹 ≤64 MB）；`files/x.png` 与裸 `x.png` 都先在这里找，别写绝对路径；`__files` 是当前作用域资源根。
-默认 `script.action`（`create(shape="script", source=…)`）：文本 / 表格 / JSON / 文件 / 网络 / 循环与连续操作由代码实现；键鼠、窗口、截屏经 `lt.Actions.RunStep`、`lt.Window`、`lt.Screen` 调用。组合步骤仅用于需要逐步查看、单步重试、调整顺序、弹出界面，或流程仅 1–2 个单元组成。单步补代码用 `script.csharp`；需要解释器或第三方库时用 `script.python` / `powershell` / `ahk` / `dotnet`，先看 `health.environment.runtimes`。详见 `format-full` §6 与 `api` 索引。
+默认 `script.action`（`create(shape="script", text=…)`）：文本 / 表格 / JSON / 文件 / 网络 / 循环与连续操作由代码实现；键鼠、窗口、截屏经 `lt.Actions.RunStep`、`lt.Window`、`lt.Screen` 调用。组合步骤仅用于需要逐步查看、单步重试、调整顺序、弹出界面，或流程仅 1–2 个单元组成。单步补代码用 `script.csharp`；需要解释器或第三方库时用 `script.python` / `powershell` / `ahk` / `dotnet`，先看 `health.environment.runtimes`。详见 `format-full` §6 与 `api` 索引。
 
 ## 7. 下一步
 
@@ -913,37 +940,32 @@ warning：当前选项不支持的参数；列表输出写进 number / bool；`o
 
 容易忘的能力：`screen.table`（屏幕表格 → TSV / CSV）、`image.qrcodeGen` / `qrcodeRead`、`image.transform`（裁剪 / 缩放 / 转格式）、`input.macro`（键鼠回放）、`ui.xaml`（本机窗口界面，控件事件回动作内子动作）；`ui.textWindow`（结果窗；`language:"markdown"` 可切预览，`json` / `csharp` / `python` 等按语法高亮）、`ltools.note*`（速记）、`crypto.*` / `text.hash`、`app.runCommand` / `script.*`（脚本）。
 
-```json
-{
-  "name": "动作名称",
-  "description": "一句话说明",
-  "variables": [
-    { "key": "who", "type": "text", "default": "世界", "direction": "input" }
-  ],
-  "steps": [
-    { "unit": "ui.toast", "in": { "text": "你好 ${who}" } }
-  ]
-}
+```text
+[action] name="动作名称" description="一句话说明"
+[variables]
+var who: text = "世界" @direction=input
+[steps]
+ui.toast text="你好 ${who}"
 ```
 
-- `variables[].type`：`text` / `number` / `bool` / `list` / `object`；`direction`：`input`（参数框：面板磁贴 / 热键 / 悬浮按钮运行前弹一次、记住填过的值）/ `local`（默认，不问）/ `output`（只在子动作里有意义，见第 8 节）。
-- `steps` 是普通数组，控制流也是普通步骤：`flow.if` 的分支放 `then` / `elif` / `else`（`elif` 是数组，每项 `{"when": {...}, "steps": [...]}`，按顺序判定、第一个成立的执行），循环体放 `body`，并行放 `branches`（每项 `{"name": "...", "steps": [...], "out": {"分支变量": "父变量"}}`）。
-- 并行分支：`flow.parallel` 的每一支在独立子运行里同时跑，父运行按 `in.wait`（`all` / `any`）和 `in.timeoutMs` 等收尾；分支里不能用 `flow.break` / `continue` / `return` / `stop`；两支写同一个父变量 = 校验错误。
-- **条件是条件组，不是步骤参数**：`flow.if` / `flow.while` 用步骤字段 `when`，形状是 `{"match": "all|any", "rows": [{"left": ..., "op": "equals", "right": ..., "negate": false}]}`。`match` 省略 = `all`（全部满足 / 且），`any` = 任一满足（或）；一元判断（`isEmpty` / `isTrue` / `found` …）不写 `right`；`negate` 把这一行的结论取反。多行就是「数值范围」这类条件，`A 且 (B 或 C)` 请用嵌套的 `flow.if`。它们的 `in` 里没有 `left` / `op` / `right`。
+- `[variables]` 一行一个：`var 键: 类型 = 默认值 @direction=input @label="…" @options="A,B" @multiLine`。类型 `text` / `number` / `bool` / `list` / `object`；方向 `input`（参数框：面板磁贴 / 热键 / 悬浮按钮运行前弹一次，记住填过的值）/ `local`（默认，不问）/ `output`（只在子动作里有意义，见第 8 节）。
+- `[steps]` 一行一步：`unit 参数=值 -> 输出=变量`；子步骤缩进两格，缩进决定归属：`flow.if` 的 `then` / `elif` / `else`，循环的 `body`，并行的 `branch`。
+- 并行分支：`flow.parallel` 的每一支在独立子运行里同时跑，用 `branch "名字" out.父变量=分支变量` 起头；父运行按 `wait`（`all` / `any`）与 `timeoutMs` 等收尾；分支里不能用 `flow.break` / `continue` / `return` / `stop`；两支写同一个父变量 = 校验错误。
+- **条件是这一行上的条件组**：`flow.if` / `flow.while` 写 `left=… op="…" right=…`；多行用 `and`（全部满足）或 `or`（任一满足）连接，一行只写一种；`negate=true` 把这一行取反；一元判断（`isEmpty` / `isTrue` / `found` …）不写 `right`；`A 且 (B 或 C)` 用嵌套的 `flow.if`。
   `op`：`equals` / `notEquals` / `contains` / `notContains` / `startsWith` / `endsWith` / `regex` / `isEmpty` / `isNotEmpty` / `greater` / `less` / `greaterOrEqual` / `lessOrEqual` / `isTrue` / `isFalse` / `found` / `notFound` / `active` / `notActive`；`units(key)` 的 `condition` 也给同一份（`needsRight` = 要写 `right` 的那些）。
-- 步骤字段：`unit` / `in` / `out` / `note` / `disabled` / `onFail`（`stop` 默认、`continue`）/ `delayMs`（成功后等多少毫秒）/ `retry` + `retryDelayMs`（失败后重试，默认 0 次 / 500 ms）；循环步骤另有 `intervalMs`（两轮之间等，`0` = 不等）。
-- 「等待」有三种，别混：步骤 `delayMs`（这一步成功后等）、单元 `timeoutMs`（等目标出现）、`flow.delay.ms`（无条件等）。用户说「改等待」时先确认是哪一种。
-- `out` 映射到的变量在这一步执行前会清成零值（`bool` false、`number` 0、`list` / `object` 空、`text` 空），所以「这次没写」读到的是空值，不是旧值；参数在清空之前求值，`${同名变量}` 当输入照常能读旧值。
-- 变量可以先不声明：`out` / `flow.set` 运行时会创建它，只是变量表里看不到（`check` 给 warning）。声明了更清楚；只有 `direction: input` 的变量会进参数框。
-- 常驻 / 值守：`resident=true` 时不设时长 / 步数 / 循环轮次上限。常驻动作可再设 `restart`：`off`（默认）/ `onFailure`（`failed` / `budget` / `startFailed` 后重启）/ `always`（除 `user` / `parent` / `supervisor` / `appExit` 外都重启，含成功与 `flowStop`），`restartBackoffMs` 500–60000（默认 1000，指数递增封顶 60 秒）。只有常驻能设；用户停止 / 退出不重启。
+- 行尾属性：`@note="…"` / `@disabled` / `@onFail=continue` / `@delay=500`（成功后等多少毫秒）/ `@retry=3` + `@retryDelay=800` + `@retryOn=notFound,timeout`（失败后重试，默认 0 次 / 500 ms）；循环步骤另有 `intervalMs`（两轮之间等，`0` = 不等）。
+- 「等待」有三种，别混：步骤 `@delay`（这一步成功后等）、单元 `timeoutMs`（等目标出现）、`flow.delay.ms`（无条件等）。用户说「改等待」时先确认是哪一种。
+- `->` 映射到的变量在这一步执行前会清成零值（`bool` false、`number` 0、`list` / `object` 空、`text` 空），所以「这次没写」读到的是空值，不是旧值；参数在清空之前求值，`${同名变量}` 当输入照常能读旧值。
+- 变量可以先不声明：`->` / `flow.set` 运行时会创建它，只是变量表里看不到（`check` 给 warning）。声明了更清楚；只有 `direction: input` 的变量会进参数框。
+- 常驻 / 值守：`[action] resident=true` 时不设时长 / 步数 / 循环轮次上限。常驻动作可再设 `restart`：`off`（默认）/ `onFailure`（`failed` / `budget` / `startFailed` 后重启）/ `always`（除 `user` / `parent` / `supervisor` / `appExit` 外都重启，含成功与 `flowStop`），`restartBackoffMs` 500–60000（默认 1000，指数递增封顶 60 秒）。只有常驻能设；用户停止 / 退出不重启。
 
 ## 1.1 一行一步（推荐）
 
-MCP 直接收文本，不必拼 JSON：`ltools_staging_create(title, text, check=true)`，
+MCP 只收文本，不必拼 JSON：`ltools_staging_create(title, text, check=true)`，
 或对已有草稿 `ltools_staging_write(draftId, text, expectedRevision)`。
 
 - 步骤一行一步：`unit 参数=值 -> 输出=变量`；子步骤缩进两级；`elif` / `else` / `branch` 与对应行对齐。
-- 参数文本写 JSON 字符串（`"a\nb"`），数字 / `true` / `false` 裸写；`${变量}` 是变量引用；列表 / 对象写紧凑 JSON。
+- 参数值写 JSON 字面量（文本带引号，`"a\nb"`），数字 / `true` / `false` 裸写；`${变量}` 是变量引用；列表 / 对象写紧凑 JSON。
 - 属性接在行尾：`@note="…"` / `@disabled` / `@onFail=continue` / `@delay=500` / `@retry=3` / `@retryDelay=800` / `@retryOn=notFound,timeout`。
 - 变量写进整份动作文本的 `[variables]` 节：
 
@@ -961,19 +983,15 @@ text.clipboard operation="write" text=${clean}
 - `staging_read` 读回同一份文本；写回文本 → check → 再 read 应一字不差。
 - 脚本动作的 `text` 是脚本体；`files/` 里的源码文件优先，写回时仍然写进那个文件。
 
-## 2. 参数两态
+## 2. 参数与条件
 
-`in` 里的每个值只有两种写法：
+参数值只有一种写法：`键=JSON 字面量`（文本带引号，数字 / `true` / `false` 裸写，列表 / 对象写紧凑 JSON）。
 
-```json
-{ "text": "字面量，可含 ${变量}" }
-{ "text": { "var": "变量名" } }
-```
-
-- 字面量可以是字符串 / 数字 / 布尔 / 数组 / 对象；文本里的 `${名}` 运行时求值，`$$` 是字面的 `$`。
-- **整串只有一个 `${名}` 等价于 `{"var": "名"}`**：拿到变量本身，列表 / 对象不会被压成文本；夹在文本里（`"共 ${n} 项"`）才是拼接。路径可写 `a.b[0]`。
-- **要先算一个值再当参数，就写成单独一步**（`"out": { "x": "foundX" }`），下一步 `{"var": "foundX"}` 引用。参数里不能内联动作单元。
-- 例外：`Raw: true` 的参数原样传入、**不解析 `${…}`**：`script.*` 与 `browser.script` 的 `code`，以及 `ui.xaml` 的 `xaml` / `data`。
+- 字面量里的 `${名}` 运行时求值，`$$` 是字面的 `$`。
+- **整串只有一个 `${名}` 时取变量本身**：拿到的是变量里的值，列表 / 对象不会被压成文本；夹在文本里（`"共 ${n} 项"`）才是拼接。路径可写 `a.b[0]`。
+- **要先算一个值再当参数，就写成单独一步**（`-> x=foundX`），下一步写 `键=${foundX}` 引用。参数里不能内联动作单元。
+- `Raw` 参数原样传入、**不解析 `${…}`**：`script.*` 与 `browser.script` 的 `code`，以及 `ui.xaml` 的 `xaml` / `data`。
+- 条件组写在同一行：`left=… op="…" right=…`；`and` / `or` 一行只出现一种，取反用 `negate=true`；运算符表见第 1 节。
 
 ## 3. 类型转换
 
@@ -1091,24 +1109,19 @@ C# 脚本（`script.csharp`）里可以用 `lt.Actions.RunStep("单元键", new 
 
 ## 8. 子动作（函数）
 
-子动作与动作同构（`variables` + `steps`），只多一个方向约定：
+子动作与动作同构（`[variables]` + `[steps]`），只多一个方向约定。子动作草稿的文本就是它自己的整份动作：
 
-```json
-{
-  "id": "01j2k4m6p8q0r2s4t6v8w0x2y4",
-  "name": "打招呼",
-  "variables": [
-    { "key": "who",  "type": "text", "default": "世界", "direction": "input" },
-    { "key": "text", "type": "text", "default": "",     "direction": "output" }
-  ],
-  "steps": [
-    { "unit": "flow.set", "in": { "name": "text", "value": "你好 ${who}" } }
-  ]
-}
+```text
+[action] name="打招呼"
+[variables]
+var who: text = "世界" @direction=input
+var text: text = "" @direction=output
+[steps]
+flow.set name="text" value="你好 ${who}"
 ```
 
-- `id` 就是文件名（26 位小写 ULID，首字符 `0`–`7`）。**正式库仍然只读**；要写就 `ltools_staging_create(kind="subaction", copyFromSubActionId?)` 建草稿，写完交给用户采纳。
-- `input` = 调用方按名字传值，`output` = 按 `out` 映射写回调用方。调用：`{"unit":"sub.run","in":{"subAction":"<id>","who":"LTools"},"out":{"text":"greeting"}}`——参数名就是输入变量名，先 `ltools_subactions_get(id)` 看签名。
+- 子动作 id 就是文件名（26 位小写 ULID，首字符 `0`–`7`）。**正式库仍然只读**；要写就 `ltools_staging_create(kind="subaction", copyFromSubActionId?)` 建草稿，写完交给用户采纳。
+- `flow.return` 结束子动作；`sub.run` 调它：`sub.run subAction="<子动作 id>" who="LTools" -> text=greeting`——参数名就是输入变量名，先 `ltools_subactions_get(id)` 看签名。
 - 子动作草稿的 `program` 仍是 ActionProgram：变量用 `direction` 标 `input` / `output` / `local`；固定 `resident=false`、`restart=off`、`subActions=[]`。写文本时按子动作语义归一化，越界的字段会被清掉。
 - 试跑用 `ltools_staging_run`：`inputs` 只接受 `input` 变量；`startPath` / `stopBeforePath` 只支持顶层步骤；`flow.return` 正常结束；输出在 `run_output.outputs`。
 - 子动作自己的素材写进草稿 `files/`，采纳后整目录进 `subactions/<id>/files/`；运行时就是它的资源根，`__files` 跟着切换。
@@ -1121,76 +1134,50 @@ C# 脚本（`script.csharp`）里可以用 `lt.Actions.RunStep("单元键", new 
     internal const string ExamplesText = """
 # 完整示例
 
-> 随 LTools 分发，**每次启动按程序内置内容重写**。每段都可以直接当草稿的 `program.json`（`id` 由 LTools 管）。
+> 随 LTools 分发，**每次启动按程序内置内容重写**。每段都是一份完整动作文本，可原样交给 `staging_create(text=…)`；`id` 由 LTools 管，落盘前才转成 `program.json`。
 
 ## 1. 打开记事本写一句话
 
-```json
-{
-  "name": "打开记事本写一句话",
-  "description": "启动记事本，等窗口出来，输入一行文字并回车",
-  "steps": [
-    { "unit": "app.launch", "in": { "target": "notepad.exe" } },
-    { "unit": "flow.delay", "in": { "ms": 800 } },
-    { "unit": "text.send", "in": { "text": "Hello from LTools", "appendEnter": true } }
-  ]
-}
+```text
+[action] name="打开记事本写一句话" description="启动记事本，等窗口出来，输入一行文字并回车"
+[steps]
+app.launch target="notepad.exe"
+flow.delay ms=800
+text.send text="Hello from LTools" appendEnter=true
 ```
 
 ## 2. 截前台窗口 → 识字 → 提示
 
-```json
-{
-  "name": "识别前台窗口文字",
-  "description": "截前台窗口，识别其中的文字并提示",
-  "variables": [
-    { "key": "shot", "type": "text", "default": "" },
-    { "key": "words", "type": "text", "default": "" }
-  ],
-  "steps": [
-    { "unit": "screen.capture", "in": { "mode": "foreground" }, "out": { "file": "shot" } },
-    { "unit": "screen.ocr", "in": { "image": { "var": "shot" } }, "out": { "text": "words" } },
-    { "unit": "ui.toast", "in": { "title": "识别结果", "text": "${words}", "durationMs": 6000 } }
-  ]
-}
+```text
+[action] name="识别前台窗口文字" description="截前台窗口，识别其中的文字并提示"
+[variables]
+var shot: text = ""
+var words: text = ""
+[steps]
+screen.capture mode="foreground" -> file=shot
+screen.ocr image=${shot} -> text=words
+ui.toast title="识别结果" text=${words} durationMs=6000
 ```
 
 截图与识字是两步：`screen.capture` 出 png 文件的路径，`screen.ocr` 只读图片（图片来源用 `source` 选，默认 `image`）。
 
 ## 3. 剪贴板里的百分比求和（正则 + 循环累加）
 
-```json
-{
-  "name": "百分比相加并写回剪贴板",
-  "description": "读出剪贴板文本里的百分比数字相加，结果写回剪贴板",
-  "variables": [
-    { "key": "sum", "type": "number", "default": 0 },
-    { "key": "raw", "type": "text", "default": "" },
-    { "key": "nums", "type": "list", "default": [] },
-    { "key": "n", "type": "text", "default": "" },
-    { "key": "rounded", "type": "text", "default": "" }
-  ],
-  "steps": [
-    { "unit": "text.clipboard", "in": { "operation": "read" }, "out": { "text": "raw" } },
-    { "unit": "text.regex",
-      "in": { "text": { "var": "raw" }, "pattern": "(-?\\d+(?:\\.\\d+)?)\\s*%", "group": 1 },
-      "out": { "list": "nums" } },
-    {
-      "unit": "flow.forEach",
-      "in": { "items": { "var": "nums" } },
-      "out": { "item": "n" },
-      "body": [
-        { "unit": "data.calc",
-          "in": { "operation": "add", "a": { "var": "sum" }, "b": { "var": "n" } },
-          "out": { "number": "sum" } }
-      ]
-    },
-    { "unit": "data.number",
-      "in": { "value": { "var": "sum" }, "operation": "round", "digits": 1 },
-      "out": { "text": "rounded" } },
-    { "unit": "text.clipboard", "in": { "operation": "write", "text": "百分比合计：${rounded}%" } }
-  ]
-}
+```text
+[action] name="百分比相加并写回剪贴板" description="读出剪贴板文本里的百分比数字相加，结果写回剪贴板"
+[variables]
+var sum: number = 0
+var raw: text = ""
+var nums: list = []
+var n: text = ""
+var rounded: text = ""
+[steps]
+text.clipboard operation="read" -> text=raw
+text.regex text=${raw} pattern="(-?\\d+(?:\\.\\d+)?)\\s*%" group=1 -> list=nums
+flow.forEach items=${nums} -> item=n
+  data.calc operation="add" a=${sum} b=${n} -> number=sum
+data.number value=${sum} operation="round" digits=1 -> text=rounded
+text.clipboard operation="write" text="百分比合计：${rounded}%"
 ```
 
 要点：`data.calc` 的 `a` / `b` 是数字参数，正则取出的 `2.7` 直接喂进去就行；`sum` 由变量默认值 0 开始；
@@ -1200,37 +1187,22 @@ C# 脚本（`script.csharp`）里可以用 `lt.Actions.RunStep("单元键", new 
 
 `files/extract.py`（openpyxl）在草稿目录里先跑通，动作只负责选文件、跑脚本、看结果：
 
-```json
-{
-  "name": "提取表格里的金额",
-  "description": "选中一个 xlsx，把金额列在 3 与 6 之间的行另存为 *_out.xlsx",
-  "variables": [
-    { "key": "input",  "type": "text", "default": "" },
-    { "key": "picked", "type": "bool", "default": false },
-    { "key": "stdout", "type": "text", "default": "" },
-    { "key": "stderr", "type": "text", "default": "" },
-    { "key": "ok",     "type": "bool", "default": false }
-  ],
-  "steps": [
-    {
-      "unit": "file.select",
-      "in": { "kind": "openFile", "filter": "Excel|*.xlsx", "title": "选要处理的表格" },
-      "out": { "path": "input", "found": "picked" }
-    },
-    { "unit": "flow.if",
-      "when": { "rows": [ { "left": { "var": "picked" }, "op": "isFalse" } ] },
-      "then": [ { "unit": "flow.stop" } ] },
-    {
-      "unit": "app.runCommand",
-      "in": { "command": "uv run --with openpyxl extract.py \"${input}\"", "workdir": "files", "capture": true },
-      "out": { "stdout": "stdout", "stderr": "stderr", "ok": "ok" }
-    },
-    { "unit": "flow.if",
-      "when": { "rows": [ { "left": { "var": "ok" }, "op": "isFalse" } ] },
-      "then": [ { "unit": "ui.toast", "in": { "title": "脚本失败", "text": "${stderr}", "durationMs": 12000 } } ] },
-    { "unit": "ui.toast", "in": { "text": "完成：${stdout}", "durationMs": 6000 } }
-  ]
-}
+```text
+[action] name="提取表格里的金额" description="选中一个 xlsx，把金额列在 3 与 6 之间的行另存为 *_out.xlsx"
+[variables]
+var input: text = ""
+var picked: bool = false
+var stdout: text = ""
+var stderr: text = ""
+var ok: bool = false
+[steps]
+file.select kind="openFile" filter="Excel|*.xlsx" title="选要处理的表格" -> path=input found=picked
+flow.if left=${picked} op="isFalse"
+  flow.stop
+app.runCommand command="uv run --with openpyxl extract.py \"${input}\"" workdir="files" capture=true -> stdout=stdout stderr=stderr ok=ok
+flow.if left=${ok} op="isFalse"
+  ui.toast title="脚本失败" text=${stderr} durationMs=12000
+ui.toast text="完成：${stdout}" durationMs=6000
 ```
 
 要点：`workdir: "files"` 在草稿与采纳后是同一个目录；`capture: true` 才有 `stdout` / `stderr` / `ok`；
@@ -1242,7 +1214,7 @@ C# 脚本（`script.csharp`）里可以用 `lt.Actions.RunStep("单元键", new 
 
 ## 5. 在真实网页上登录并读提示
 
-完整 JSON 见 `knowledge(name="browser")` 第 8 节（同一份登录例子 + 抓列表）。要点：先 `ltools_browser_inspect` 确认定位器与匹配数；
+完整示例见 `knowledge(name="browser")` 第 8 节（同一份登录例子 + 抓列表）。要点：先 `ltools_browser_inspect` 确认定位器与匹配数；
 `browser.open` 的输出 `session` 传给后续步骤（留空也行，会用最近一个会话）；
 点登录后页面可能还在加载，后面用 `browser.getText` 的 `timeoutMs` 等目标元素，不要在两步之间硬写 `flow.delay` 猜时间。
 
@@ -1278,29 +1250,19 @@ C# 脚本（`script.csharp`）里可以用 `lt.Actions.RunStep("单元键", new 
 
 ## 8. 两支并行，最长等 5 秒
 
-```json
-{
-  "name": "两支并行，最长等 5 秒",
-  "variables": [
-    { "key": "parallelState", "type": "text", "default": "" },
-    { "key": "activeTitle", "type": "text", "default": "" }
-  ],
-  "steps": [
-    { "unit": "flow.parallel",
-      "in": { "wait": "all", "timeoutMs": 5000 },
-      "out": { "state": "parallelState" },
-      "branches": [
-        { "name": "短任务", "steps": [
-          { "unit": "flow.delay", "in": { "ms": 300 } },
-          { "unit": "ui.toast", "in": { "text": "分支一完成" } }
-        ] },
-        { "name": "取窗口", "steps": [
-          { "unit": "window.foreground", "out": { "title": "activeTitle" } }
-        ] }
-      ] },
-    { "unit": "ui.toast", "in": { "text": "并行收尾：${parallelState}；前台 ${activeTitle}" } }
-  ]
-}
+```text
+[action] name="两支并行，最长等 5 秒"
+[variables]
+var parallelState: text = ""
+var activeTitle: text = ""
+[steps]
+flow.parallel wait="all" timeoutMs=5000 -> state=parallelState
+  branch "短任务"
+    flow.delay ms=300
+    ui.toast text="分支一完成"
+  branch "取窗口"
+    window.foreground -> title=activeTitle
+ui.toast text="并行收尾：${parallelState}；前台 ${activeTitle}"
 ```
 
 分支各自是独立子运行：分支里不能 `break` / `continue` / `return` / `stop`，也不能两支写同一个父变量。
@@ -1308,26 +1270,21 @@ C# 脚本（`script.csharp`）里可以用 `lt.Actions.RunStep("单元键", new 
 
 ## 9. 后台启动另一个动作并等结果
 
-```json
-{
-  "name": "后台启动另一个动作并等结果",
-  "variables": [
-    { "key": "actionId", "type": "text", "default": "", "direction": "input" },
-    { "key": "runId", "type": "text", "default": "" },
-    { "key": "done", "type": "bool", "default": false },
-    { "key": "state", "type": "text", "default": "" },
-    { "key": "result", "type": "object", "default": {} }
-  ],
-  "steps": [
-    { "unit": "run.start", "in": { "action": { "var": "actionId" } }, "out": { "runId": "runId" } },
-    { "unit": "run.wait", "in": { "run": { "var": "runId" }, "waitMs": 60000 },
-      "out": { "done": "done", "state": "state", "outputs": "result" } },
-    { "unit": "flow.if",
-      "when": { "rows": [ { "left": { "var": "done" }, "op": "isTrue" } ] },
-      "then": [ { "unit": "ui.toast", "in": { "text": "后台完成：${state}" } } ],
-      "else": [ { "unit": "ui.toast", "in": { "text": "还没完成（${state}），稍后再 run.wait" } } ] }
-  ]
-}
+```text
+[action] name="后台启动另一个动作并等结果"
+[variables]
+var actionId: text = "" @direction=input
+var runId: text = ""
+var done: bool = false
+var state: text = ""
+var result: object = {}
+[steps]
+run.start action=${actionId} -> runId=runId
+run.wait run=${runId} waitMs=60000 -> done=done state=state outputs=result
+flow.if left=${done} op="isTrue"
+  ui.toast text="后台完成：${state}"
+else
+  ui.toast text="还没完成（${state}），稍后再 run.wait"
 ```
 
 `run.start` 的入参就是目标动作的 `direction: input` 变量名，写错会被忽略（不是「未知参数」）。
@@ -1335,24 +1292,18 @@ C# 脚本（`script.csharp`）里可以用 `lt.Actions.RunStep("单元键", new 
 
 ## 10. 记一条速记并通知局域网共享
 
-```json
-{
-  "name": "记一条速记并通知共享",
-  "variables": [
-    { "key": "notePath", "type": "text", "default": "" },
-    { "key": "shareRunning", "type": "bool", "default": false }
-  ],
-  "steps": [
-    { "unit": "ltools.noteWrite",
-      "in": { "body": "自动化处理完成", "mode": "create", "title": "自动化结果", "stamp": true },
-      "out": { "path": "notePath" } },
-    { "unit": "ltools.shareStatus", "out": { "running": "shareRunning" } },
-    { "unit": "flow.if",
-      "when": { "rows": [ { "left": { "var": "shareRunning" }, "op": "isTrue" } ] },
-      "then": [ { "unit": "ltools.shareSendText", "in": { "text": "完成，速记：${notePath}" } } ],
-      "else": [ { "unit": "ui.toast", "in": { "text": "共享没开：先 ltools.shareToggle(mode=on)" } } ] }
-  ]
-}
+```text
+[action] name="记一条速记并通知共享"
+[variables]
+var notePath: text = ""
+var shareRunning: bool = false
+[steps]
+ltools.noteWrite body="自动化处理完成" mode="create" title="自动化结果" stamp=true -> path=notePath
+ltools.shareStatus -> running=shareRunning
+flow.if left=${shareRunning} op="isTrue"
+  ltools.shareSendText text="完成，速记：${notePath}"
+else
+  ui.toast text="共享没开：先 ltools.shareToggle(mode=on)"
 ```
 
 速记是 LTools 自带能力，不要绕成 `file.write` 自己存文件；共享发文字也先看 `shareStatus`，
@@ -1472,42 +1423,32 @@ agent 自己不要去调 `browser.pick`，用 `ltools_browser_inspect` 探，或
 
 登录并读提示（先 `browser_inspect` 确认 `#user` / `#pass` / 按钮 / `.message`）：
 
-```json
-{
-  "name": "登录示例站并读结果",
-  "steps": [
-    { "unit": "browser.open", "in": { "url": "https://example.com/login", "newTab": true },
-      "out": { "session": "session" } },
-    { "unit": "browser.type", "in": { "session": { "var": "session" }, "locator": "css=#user", "text": "demo" } },
-    { "unit": "browser.type", "in": { "session": { "var": "session" }, "locator": "css=#pass", "text": "secret" } },
-    { "unit": "browser.click", "in": { "session": { "var": "session" }, "locator": "role=button[name=\"登录\"]" } },
-    { "unit": "browser.getText", "in": { "session": { "var": "session" }, "locator": "css=.message", "timeoutMs": 10000 },
-      "out": { "text": "message" } },
-    { "unit": "ui.toast", "in": { "title": "登录结果", "text": "${message}" } }
-  ]
-}
+```text
+[action] name="登录示例站并读结果"
+[variables]
+var session: text = ""
+var message: text = ""
+[steps]
+browser.open url="https://example.com/login" newTab=true -> session=session
+browser.type session=${session} locator="css=#user" text="demo"
+browser.type session=${session} locator="css=#pass" text="secret"
+browser.click session=${session} locator="role=button[name=\"登录\"]"
+browser.getText session=${session} locator="css=.message" timeoutMs=10000 -> text=message
+ui.toast title="登录结果" text=${message}
 ```
 
 抓列表前 5 条（字段映射是 JSON 文本；`a@href` = 子元素 `a` 的 `href` 属性）：
 
-```json
-{
-  "name": "抓取列表前 5 条",
-  "variables": [
-    { "key": "rows", "type": "list", "default": [] },
-    { "key": "rowCount", "type": "number", "default": 0 }
-  ],
-  "steps": [
-    { "unit": "browser.open", "in": { "url": "https://example.com/list", "newTab": true } },
-    { "unit": "browser.wait", "in": { "condition": "visible", "locator": "css=table tbody tr", "timeoutMs": 10000 } },
-    { "unit": "browser.extractList",
-      "in": { "itemLocator": "css=table tbody tr",
-              "fields": "{\"标题\":\".title\",\"链接\":\"a@href\"}", "limit": 5 },
-      "out": { "items": "rows", "count": "rowCount" } },
-    { "unit": "ui.textWindow", "in": { "mode": "show", "title": "抓取结果", "text": { "var": "rows" },
-                                       "monospace": true } }
-  ]
-}
+```text
+[action] name="抓取列表前 5 条"
+[variables]
+var rows: list = []
+var rowCount: number = 0
+[steps]
+browser.open url="https://example.com/list" newTab=true
+browser.wait condition="visible" locator="css=table tbody tr" timeoutMs=10000
+browser.extractList itemLocator="css=table tbody tr" fields="{\"标题\":\".title\",\"链接\":\"a@href\"}" limit=5 -> items=rows count=rowCount
+ui.textWindow mode="show" title="抓取结果" text=${rows} monospace=true
 ```
 """;
 
@@ -1524,17 +1465,17 @@ agent 自己不要去调 `browser.pick`，用 `ltools_browser_inspect` 探，或
 
 ## 2. 最小例子
 
-```json
-{
-  "unit": "ui.xaml",
-  "in": {
-    "xaml": "<Window xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\" xmlns:lt=\"clr-namespace:LTools.Features.UserUi;assembly=LTools\" Title=\"示例\" Width=\"420\" Height=\"260\"><StackPanel Margin=\"16\"><TextBlock Text=\"{Binding 标题}\"/><Button Content=\"打印\" lt:Att.Action=\"sub:print\"/></StackPanel></Window>",
-    "data": { "标题": "title" },
-    "mode": "wait"
-  },
-  "out": { "result": "uiResult", "closed": "closed" }
-}
+```text
+[action] name="信息卡"
+[variables]
+var title: text = "示例"
+var uiResult: object = {}
+var closed: bool = false
+[steps]
+ui.xaml xaml="<Window xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" xmlns:lt=\"clr-namespace:LTools.Features.UserUi;assembly=LTools\" Title=\"示例\" Width=\"420\" Height=\"260\"><StackPanel Margin=\"16\"><TextBlock Text=\"{Binding 标题}\"/><Button Content=\"打印\" lt:Att.Action=\"sub:print\"/></StackPanel></Window>" data={"标题":"title"} mode="wait" -> result=uiResult closed=closed
 ```
+
+`xaml` 是 Raw；长的写进 `files/`，那一步改成 `ui.xaml xamlFile="card.xaml" mode="wait"`。
 
 - `data`：窗口键 → 动作变量名。不写 = 动作里的变量按同名全部带进窗口。
 - `mode`：`wait`（等关窗，默认）/ `show`（显示后继续）/ `close`（关掉同键窗口）。

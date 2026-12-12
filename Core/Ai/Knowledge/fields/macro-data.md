@@ -6,18 +6,8 @@
 
 ## 形状
 
-```json
-{
-  "unit": "input.macro",
-  "in": {
-    "data": "<录制数据文本>",
-    "speed": 1,
-    "loops": 1,
-    "gapMs": 0,
-    "countdownMs": 0,
-    "content": "all"
-  }
-}
+```text
+input.macro data="<录制数据文本>" speed=1 loops=1 gapMs=0 countdownMs=0 content="all"
 ```
 
 - `data`：录制数据（紧凑文本，由录制器产出）；不要手写。

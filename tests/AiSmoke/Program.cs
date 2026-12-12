@@ -95,10 +95,9 @@ internal static class Program
             Dictionary<string, object?> restoredText = AiToolHandlers.StagingWrite(id, StartText, dupRevision);
             revision = (string)restoredText["revision"]!;
 
-            // check：runnable、无 checkToken。
+            // check：runnable、回 shape。
             Dictionary<string, object?> check = AiToolHandlers.StagingCheck(id);
             Ok(check["runnable"] is true, $"check 应 runnable（blocking={(check["blocking"] ?? "?")}）");
-            Ok(!check.ContainsKey("checkToken"), "check 不再回 checkToken");
             Ok(check["shape"] is "steps", "check 应回 shape=steps");
 
             // save → history → diff（无改动）。

@@ -46,8 +46,8 @@ text.clipboard operation="read" -> text=raw
 ## 结构要点
 
 - `variables` 先声明：`input` 让人运行时填，`local` 中间值，`output` 只在子动作里有意义。
-- 参数只有两种写法：字面量（可含 `${变量}`）或 `{ "var": "变量" }`。整串只有一个 `${名}` 等价于 `{"var":"名"}`。
-- 有条件 / 循环就写 `flow.if` / `flow.forEach` / `flow.while`；条件在 `when`，见 `fields/conditions`。
+- 参数只有一种写法：`键=JSON 字面量`（文本带引号，数字 / 布尔裸写）。整串只有一个 `${名}` 表示取变量本身，列表 / 对象不会被压成文本。
+- 有条件 / 循环就写 `flow.if` / `flow.forEach` / `flow.while`；条件在步骤行（`left=` / `op=` / `right=`），见 `fields/conditions`。
 - 取值单元（`kind=pure`）也要单独一步，结果用 `out` 写进变量；参数里不能内联动作单元。
 - 两张「等待」别混：步骤 `delayMs`、单元 `timeoutMs`、`flow.delay.ms`。
 - 形态判据见 `rules` 的 `shape` 小节（`write` / `edit` 回执也挂这份），本技能不另列。
@@ -56,7 +56,7 @@ text.clipboard operation="read" -> text=raw
 
 `script.action` 用于整段逻辑（含返回值、动作菜单）；单步补代码用 `script.csharp`；需要解释器或第三方库时用 `script.python` / `powershell` / `ahk` / `dotnet`，见 `skills/scripts`。
 
-`program.resident` 是开关，不是第四种写法：要一直活着（监控 / 服务 / 事件循环）才开，且用户明确要求；
+`[action] resident=true` 是开关，不是第四种写法：要一直活着（监控 / 服务 / 事件循环）才开，且用户明确要求；
 常驻 + 脚本时脚本 `timeoutMs = -1`。详见 `skills/script-action`。
 
 脚本放草稿 `files/`，动作里用 `app.runCommand`（`workdir: "files"`）；短脚本用 `script.*`。

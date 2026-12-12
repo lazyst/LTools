@@ -401,7 +401,7 @@ internal static class LtApiSuite
                 }
                 """;
             Dictionary<string, object?> written = AiToolHandlers.StagingWrite(draftId, source);
-            Check.Equal("script", (string?)written["shape"], "staging_write(source) 应保持脚本形态");
+            Check.Equal("script", (string?)written["shape"], "staging_write(脚本体) 应保持脚本形态");
 
             Dictionary<string, object?> checkedPayload = AiToolHandlers.StagingCheck(draftId);
             Check.Equal("script", (string?)checkedPayload["shape"], "staging_check 应回 shape");
@@ -525,8 +525,8 @@ internal static class LtApiSuite
     }
 
     /// <summary>
-    /// 未知工具的回执要列出最接近的三个名字：agent 拿着旧名（如 ltools_docs_get）来调时，
-    /// 提示要能把它带到新名上，而不是只回一句「未知」。
+    /// 未知工具的回执要列出最接近的三个名字：agent 把工具名写错（少一个字母 / 拼错）时，
+    /// 提示要能把它带到真实工具上，而不是只回一句「未知」。
     /// </summary>
     private static void UnknownToolHint()
     {
@@ -536,14 +536,15 @@ internal static class LtApiSuite
             .Select(name => name!)
             .ToList();
 
-        IReadOnlyList<string> nearest = McpServer.NearestToolNames("ltools_docs_get");
+        const string wrong = "ltools_staging_editt";
+        IReadOnlyList<string> nearest = McpServer.NearestToolNames(wrong);
         Check.Equal(3, nearest.Count, "未知工具提示应给 3 个名字");
         Check.Equal(3, nearest.Distinct(StringComparer.Ordinal).Count(), "提示的三个名字不能重复");
         foreach (string name in nearest)
             Check.True(all.Contains(name), $"提示的名字「{name}」必须是真实工具");
 
-        string text = McpServer.UnknownToolText("ltools_docs_get");
-        Check.Contains(text, "ltools_docs_get", "回执要带上原名字");
+        string text = McpServer.UnknownToolText(wrong);
+        Check.Contains(text, wrong, "回执要带上原名字");
         foreach (string name in nearest)
             Check.Contains(text, name, "回执要列出最接近的名字");
         Check.Note(text);

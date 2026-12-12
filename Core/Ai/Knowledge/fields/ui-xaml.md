@@ -6,17 +6,11 @@
 
 ## 步骤形状
 
-```json
-{
-  "unit": "ui.xaml",
-  "in": {
-    "xaml": "<Window xmlns=\"…\"><StackPanel><TextBlock Text=\"{Binding 标题}\" /></StackPanel></Window>",
-    "data": { "标题": "title" },
-    "mode": "wait"
-  },
-  "out": { "result": "uiResult", "closed": "closed" }
-}
+```text
+ui.xaml xaml="<Window …><TextBlock Text=\"{Binding 标题}\" /></Window>" data={"标题":"title"} mode="wait" -> result=uiResult closed=closed
 ```
+
+长 XAML 写进 `files/`，那一步改成 `ui.xaml xamlFile="card.xaml" mode="wait"`。
 
 - `xaml` / `data` 是 **Raw**：不解析 `${变量}`；`data` 是「窗口键 → 动作变量名」。
 - `xamlFile`：相对动作 `files/`（资源根）的 `.xaml` 文件；与 `xaml` 至少一个，都给时文件优先（会记日志）。

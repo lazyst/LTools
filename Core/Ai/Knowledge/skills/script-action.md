@@ -13,11 +13,11 @@
 
 ## Checklist
 
-1. 用 `staging_create` 建动作草稿，写一个步骤：`{ "unit": "script.action", "in": { "source": "..." } }`。
+1. 用 `staging_create(shape="script", text=脚本体, check=true)` 建草稿；脚本动作的 `text` 就是代码。
 2. 源码只写方法：`Main(...)` + 辅助方法；不要顶层语句、字段、`const`。
 3. 参数用 `[ActionParameter]` 标标题 / 说明 / 多行 / 选项；没有默认值的参数就是必填。参数在源码里改，变量表只读。
-4. 要返回值就 `return`；返回 `void` 表示没有结果。MCP 试跑要读它：program 里声明输出变量并写
-   `"out": { "value": "变量名" }`，结果在 `run_output` 的 trace `outputs`；窗口「运行」直接显示「返回值」。
+4. 要返回值就 `return`；返回 `void` 表示没有结果。MCP 试跑要读它：动作文本里声明输出变量，步骤写 `-> value=变量名`，
+   结果在 `run_output` 的 trace `outputs`；窗口「运行」直接显示「返回值」。
 5. 旁路操作写成 `[ActionMenu("工具/重置")] void Reset() { … }`：无参、`void`、标题唯一。
 6. `staging_check` 看 `blocking`；`runnable=true` 才能跑。
 
@@ -28,7 +28,7 @@
 - 参数框仍按变量表询问：`direction: input` 变量在面板磁贴 / 热键 / 悬浮按钮运行前弹一次，填过的值会记住。
 - 保存时按签名同步成 `direction: input` 变量，并删掉与参数同名的 `local` / `output` 条目；MCP / AI 写的 `variables` 不带 `direction`，检查时按重名 warning 提示。
 - 变量表里没有该名字、或值是空串时走签名默认值；要显式传空串，参数就不要给默认值。报「文件路径为空」或输出为空，先查同名空变量。
-- `staging_run(inputs)` 的键用 `Main` 参数名；不要为参数写 `variables`。`"out": { "value": "…" }` 的变量也不要与参数同名。
+- `staging_run(inputs)` 的键用 `Main` 参数名；不要为参数写 `variables`。`-> value=…` 的变量也不要与参数同名。
 
 ## 硬规则
 
@@ -45,22 +45,7 @@
 
 ## 模板
 
-```json
-{
-  "name": "清理剪贴板",
-  "variables": [ { "key": "result", "type": "text" } ],
-  "steps": [
-    {
-      "unit": "script.action",
-      "in": {
-        "source": "string Main([ActionParameter(\"文本\", MultiLine = true)] string text)\n{\n    return text.Trim();\n}",
-        "permission": "inherit"
-      },
-      "out": { "value": "result" }
-    }
-  ]
-}
-```
+整段脚本用 `create(shape="script", text=脚本体)`；下面两段就是完整的 `text`。组合动作里补一段代码用 `script.csharp` 的 `code`（`Raw`，不解析 `${…}`），返回值写 `-> text=result`。
 
 ```csharp
 string Main([ActionParameter("文本", MultiLine = true)] string text, [ActionParameter("模式", Options = "大写|upper\n小写|lower")] string mode = "upper")

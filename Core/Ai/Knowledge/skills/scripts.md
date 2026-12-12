@@ -37,7 +37,7 @@
    - 引用：`using System.Diagnostics;`、`new Process()`、`ProcessStartInfo` 自动补 `System.Diagnostics.Process`；
      `#r` 可写 DLL 路径（相对 `files/`）或框架程序集简单名（`#r "System.Diagnostics.Process"`）。
      找不到会报 `precondition`，同时提示两种写法；进程内不支持 NuGet。
-   - 要跟着动作常驻：`program.resident = true` + 脚本 `timeoutMs = -1`。
+   - 要跟着动作常驻：`[action] resident=true` + 脚本 `timeoutMs = -1`。
    - 要开窗口：只能 `permission: normal` + `thread: ui`（独立降权进程）；此时 `lt.Actions.CallSub` / `lt.Actions.RunStep`
      与提权窗口都不可用。界面 + 自动化用 `ui.xaml`（按钮事件 → `sub:子动作`）。
 2. **短脚本 · `script.python` / `script.powershell` / `script.ahk`（要依赖时才用）**
@@ -47,7 +47,7 @@
 3. **文件脚本 · 脚本单元的 `codeFile`（要解释器或第三方库、要长期维护）**
    - 源码放草稿 `files/extract.py`，步骤里写 `codeFile: "extract.py"`（`files/extract.py` 也认）；
      与 `code` 二选一，都给时**文件优先**，缺文件按 `precondition` 报。运行方式不变。
-   - `staging_write(source)` 会写进已有的 `sourceFile`：改文件源码不用重传整份 program。
+   - `staging_write(text)` 写进已有的 `sourceFile`：改文件源码不用重传整份动作。
    - 需要命令行参数 / 工作目录时用 `app.runCommand`：`workdir: "files"`、`command: "python extract.py <参数>"`。
      这时 `capture: true` 才有 `stdout` / `stderr` / `exit` / `ok`；非 0 退出**不算这一步失败**，
      要当失败就加 `flow.if`（`ok isFalse`）。

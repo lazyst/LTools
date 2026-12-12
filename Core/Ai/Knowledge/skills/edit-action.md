@@ -6,7 +6,7 @@
 
 1. `ltools_actions_list(query)` 找 id；`ltools_actions_get(id, view="summary")` 先看每步一行。
 2. 需要细节再 `ltools_actions_get(id)` 拿动作文本与 files 清单。
-3. `ltools_staging_create(title, copyFromActionId: id)`：program 与 `files/` 一起复制成独立副本。
+3. `ltools_staging_create(title, copyFromActionId: id)`：动作内容与 `files/` 一起复制成独立副本。
 4. `ltools_staging_read(draftId)` 拿 `revision` 与整份文本；只要一段就给 `lineStart` / `lineCount`。
 5. 用 `staging_edit(edits=[{oldText, newText, lineStart?}])` 只换那几行；一批全成或全不落盘。
 6. `staging_check(detail=true)` 确认只改了想改的（来源差异在 `sourceDiff`）。

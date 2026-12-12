@@ -617,7 +617,7 @@ internal static partial class AiToolHandlers
     {
         if (Recall("ltools_staging_save", draftId, requestId) is { } replay) return replay;
 
-        // 保存版本必须是能过静态校验的那一版：保存总是先校验，不再有 checkToken。
+        // 保存版本必须是能过静态校验的那一版：保存总是先校验。
         Dictionary<string, object?> check = StagingCheck(draftId);
         int blocking = check["blocking"] is int count ? count : 0;
         if (check["ok"] is not true || blocking > 0)

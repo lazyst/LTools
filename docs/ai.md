@@ -30,8 +30,8 @@
 统一带 `ok`，失败带 `{code, message, hint, docs, retryable, stateUnknown}`。
 
 **工具面分两层**：`tools/list` 只列 10 个常驻工具（`guide` / `knowledge` / `units` / `staging_create` /
-`staging_read` / `staging_write` / `staging_edit` / `staging_check` / `staging_run` / `staging_save`）；其余工具仍在全量表里，
-按名字可直接调用，`guide.more` 按「读正式库 / 草稿维护 / 探索」三组列名字（`staging_list` / `staging_delete`
+`staging_read` / `staging_write` / `staging_edit` / `staging_check` / `staging_run` / `staging_save`）；其余 25 个仍在
+全量表里，按名字可直接调用，`guide.more` 按「读正式库 / 草稿维护 / 探索」三组列名字（`staging_list` / `staging_delete`
 也从这里按名调用，不另设 `tool_search`）。
 
 **知识（先 guide）**：`ltools_guide`、`ltools_knowledge`、`ltools_units`。
@@ -50,9 +50,9 @@
 `ltools_browser_tabs`、`ltools_probe`、`ltools_http`、`ltools_ui_preview`。
 
 - `ltools_guide(task?, brief?)`：**先调它**。命中任务给 ≤2 条路线（`when / skill / units`）、形态
-  （`script / steps / either`）与 `ruleIds`；默认另给 `tools`（常驻工具入口）与 `more`（隐藏工具名录，按组），
-  `brief=true` 只回核心字段。回执 ≤2,000 字符；不复述技能表、卡片、文档片段与五步循环
-  （分别用 `knowledge` / `units` / `rules`）。
+  （`script / steps / either`）与 `ruleIds`；默认另给 `more`（非驻留工具名录，按「读正式库 / 草稿维护 / 探索」
+  三组列名字与一句用途），`brief=true` 只回核心字段。回执 ≤2,000 字符；不复述技能表、卡片、文档片段与写作循环
+  （分别用 `knowledge` / `units` / `rules`）。没有路线命中时 `shape=either`，靠 `units` 找键。
 - `ltools_knowledge(name?, query?, section?, regex?)`：`name` 读页（`index / rules / format / format-full /
   capabilities / units / skills / api / api/<域> / skills/<名> / fields/<名> / script / script-actions /
   action-units`），`query` 全文检索；两者二选一。带 `##` 小节的页不给 `section` 时回小节清单
@@ -69,8 +69,10 @@
   建草稿，`text` 是整份动作文本（`shape=steps`）或脚本体（`shape=script`）；`check=true` 顺带做一次 compact check。
 - `ltools_staging_read(draftId, lineStart?, lineCount?)`：按行读可编辑文本；没素材时不回 `files`。
 - `ltools_staging_write(draftId, text, expectedRevision?, requestId?)` 整份替换（CAS）；
-  `ltools_staging_edit(draftId, edits[], expectedRevision?, requestId?)` 按 `oldText` → `newText` 增量改，
-  一批全成或全不落盘；失败回执 `applied` 为空、`revision` 不变。
+  `ltools_staging_edit(draftId, edits[], expectedRevision?, requestId?)` 按 `oldText` → `newText` 增量改
+  （可带 `lineStart` / `replaceAll`），一批全成或全不落盘；失败回执 `applied` 为空、`revision` 不变。
+- **文本是唯一编辑形态**：AI 只读、写这份文本；`program.json` 是落盘形态，由程序从文本生成，不手改。
+  `staging_read` 读回的文本原样写回，再读一字不差。
 - **`text` 一行一步**：`unit 参数=值 -> 输出=变量`，缩进表示子步骤；参数文本写 JSON 字符串，
   数字 / 布尔裸写，`${变量}` 是变量；属性写 `@note=` / `@disabled` / `@onFail=` / `@delay=` / `@retry=` / `@retryOn=`。
   整份动作文本（`[action]` / `[variables]` / `[steps]` / `[sub 名字]`，变量一行一个 `var 键: 类型 = 默认值`）
@@ -113,13 +115,16 @@
 - `ltools_probe` 直接执行一个只读动作单元（`units(key)` 里 `probeable=true`）：给 agent 在写步骤前验证
   `file.read` / `data.*` / `text.regex` / `window.find` / `screen.ocr` / `screen.findImage` 的真实行为。
 - `ltools_http` 发一次真实请求（需要 `AllowRealRun`）：状态码 / 响应头 / 文本片段 / JSON。
-- `ltools_health` 带环境、`knowledge`（版本 / 生成时间 / 单元 / 技能 / 卡片 / manifest）、`toolGroups` 与 `limits`。
+- `ltools_health` 带环境与运行时状态、`knowledge`（版本 / 生成时间 / 单元 / 技能 / 卡片 / manifest）、浏览器会话；
+  不重复工具目录（`tools/list` 与 `guide.more` 各管一段），也不报预算数字。
 - `ltools_actions_list` 的键鼠回放行带 `macro.events` / `durationMs` / `dataChars`；录制数据内联在动作里，
   要复用就 `actions_get` 找到那一步，用文件工具搬进草稿（或让用户重录）。
 
 ## 4. 知识包
 
-`Core/Ai/KnowledgePack.cs` 把仓库 `Core/Ai/Knowledge/` 的嵌入资源组装到 `ai/knowledge/`：
+`Core/Ai/KnowledgePack.cs` 把 `Core/Ai/Knowledge/` 的嵌入文件（`index` / `rules` / `skills/` / `fields/` /
+`docs/` / `units/cards.json`）、同一文件里的手写常量（`format` / `format-full` / `examples` / `browser` / `ui`）
+与按注册表现算的目录（`capabilities` / `units` / `skills` / `api`）组装到 `ai/knowledge/`：
 
 ```text
 index.md          任务路由（≤3,000 字符；能力地图已移出）
@@ -152,21 +157,21 @@ units/cards.json  精选卡片：别名 / 摘要 / 坑 / knowledgeRefs / example
 - 详情仍按需 `units(key)`（`requiresHuman` / `probeable` / `condition.ops` / `condition.needsRight`
   来自同一份声明；`optionParams` / `specialValues` 这类字段不再进卡，特殊值见 `fields/special-values`）。
 
-**P1 知识面收口后实测**（同一轮本机口径；`tests/AiGolden` 标签「P1 知识面」）：
+**P5 收口后实测**（同一轮本机口径；`tests/AiGolden` 标签「P5 最终」）：
 
-| 项 | P1 前（HEAD） | P1 后 |
+| 项 | 目标 | P5 最终 |
 | --- | ---: | ---: |
-| 常驻工具 | 11 | **9**（`guide / knowledge / units` + 写作面 6） |
-| 全量工具 | 39 | **35** |
-| `tools/list`（仓库口径） | 2,178 token | **1,909 token**（协议口径 1,546.9） |
-| `guide` 默认 / `brief` / 命中任务 | 1,694 / — / — | **848 / 244 / 942 字符** |
-| `units` 索引 / 单卡最大 / 五张 | 2,861 / 1,293 / — | **2,839 / 1,275 / 4,449 字符** |
-| `knowledge(api)` / 大纲 / 单节 | 3,197 / 571 / 444 | **3,373 / 406 / 350 字符** |
-| 冷启动第 14 条调用次数 / 知识字符 | 5 / — | **5 / 1,395**（guide 155 + 索引 307 + 卡 933） |
-| 14 条任务知识读取合计 | — | **4,512 字符**（每任务 151–293，第 14 条 1,395） |
-| `rules` / `index` / `format` / `units` 目录 / `capabilities` | 3,000 / 2,408 / 3,191 / 415 / 1,308 | **2,918 / 2,278 / 3,191 / 415 / 1,308 字符** |
-| `--selftest` | 822 用例 / 31,837 断言 | **822 用例 / 30,821 断言**（0 失败） |
-| `tests/AiGolden` | 14 / 14 | **14 / 14**（首次通过，预算全 OK） |
+| 常驻工具 / 全量工具 | 10 / 35 | **10 / 35** |
+| `tools/list`（仓库口径） | ≤2,200 token | **1,845 token**（7,426 字符） |
+| `guide` 默认 / `brief` / 命中任务 | ≤2,000 字符 | **873 / 287 / 967 字符** |
+| `units` 索引 / 单卡最大 / 五张 | 3,200 / 1,300 / 5,000 | **2,839 / 1,275 / 4,449 字符** |
+| `knowledge(api)` / 大纲 / 单节 | — | **3,373 / 406 / 350 字符** |
+| 冷启动第 14 条调用次数 / 知识字符 | ≤5 次 | **5 / 1,438**（guide + 索引 + 卡） |
+| 14 条任务知识读取合计 | — | **5,114 字符**（每任务 194–336，第 14 条 1,438） |
+| 干净 / 错误 check · 2 步文本 | 700 / 1,500 / 800 | **424 / 652 / 238 字符** |
+| `rules` / `index` / `format` / `units` 目录 / `capabilities` | 3,000 / 3,000 / 4,000 / 1,500 / — | **2,923 / 1,926 / 2,918 / 415 / 1,308 字符** |
+| `--selftest` | 0 失败 | **831 用例 / 30,980 断言**（0 失败） |
+| `tests/AiGolden` | 14 / 14 | **14 / 14**（首次通过，真跑 `state=ok`，预算全 OK） |
 
 单卡不再落盘：`units/cards.json` 是唯一卡片数据源，`units(key)` 现取（`pitfalls / example` 放得下才附，
 单卡 ≤1,300 字符）；检索仍覆盖 `units/cards.json`。技能正文用 `knowledge(name="skills/<名>")` 整页读。
@@ -176,7 +181,7 @@ units/cards.json  精选卡片：别名 / 摘要 / 坑 / knowledgeRefs / example
 `Core/Ai/DraftStore.cs`：`staging/<draftId>/`
 
 ```text
-program.json   唯一内容真源（ActionProgram：名称 / 图标 / 说明 / 变量 / 步骤）
+program.json   唯一内容真源（ActionProgram：名称 / 图标 / 说明 / 变量 / 步骤；由动作文本生成，AI 不手写）
 draft.json     宿主状态（kind、来源动作 / 子动作、已采纳 Id、上次 revision）
 files/         图片 / 脚本 / 文本数据 / 生成 DLL（图片 ≤ 16 MB、DLL ≤ 32 MB、其它单个 ≤ 4 MB，整夹 ≤ 64 MB）
 ```
@@ -194,7 +199,7 @@ files/         图片 / 脚本 / 文本数据 / 生成 DLL（图片 ≤ 16 MB、
   删除还被草稿引用的子动作草稿也会被 `DraftStore.Delete` 拦住。
 
 - `revision = sha256(规范化 program + 排序后的 files 内容哈希)`，**必须能从文件内容重算**：
-  agent 用自己的 fs 工具改 `program.json` 与 `staging_write` 走同一条 CAS。
+  文本写回与直接改文件走同一条 CAS；AI 只走文本。
 - `files/` 允许的扩展名只有 `DraftStore.AssetExtensions`（图片 + `.py/.js/.ps1/.sh/.bat/.cmd/.ahk` + `.cs/.csx` + `.dll` + 文本数据），
   其它类型（安装包 / 模型）直接拒；DLL 允许但单文件 ≤ 32 MB，脚本 / 文本单文件 ≤ 4 MB，图片 ≤ 16 MB，整个 `files/` ≤ 64 MB；
 生成 / 上传的 DLL 在预检里标为可执行资产，采纳 / 导入前确认来源。
@@ -244,9 +249,10 @@ files/         图片 / 脚本 / 文本数据 / 生成 DLL（图片 ≤ 16 MB、
   - 需要人操作的步骤在开跑前拦住：`needs_human`（拾取 / 选文件 / 输入框 / 确认框 / 取点，以及部分模式）。
 - `ltools_run_output(runId, cursor?, limit?, view?)`：`view=traces`（默认）/ `overview`（状态 / 步数 / 耗时）/
   `events`（每步状态与输出）；分页游标回 `cursor`。轨迹里的 `inputs` 是变量展开后的真实参数。
-- 真实执行与面板 / 快捷键跑动作同一套保险（运行指示器 + 停止热键 + 结果提示），没有额外确认框。- 目标文件先备份（或只对副本操作）；浏览器动作边操作边制作，用 `ltools_browser_inspect` 检查页面状态，
+- 真实执行与面板 / 快捷键跑动作同一套保险（运行指示器 + 停止热键 + 结果提示），没有额外确认框。
+- 目标文件先备份（或只对副本操作）；浏览器动作边操作边制作，用 `ltools_browser_inspect` 检查页面状态，
   不要靠固定延迟猜。
-- 知识包（`format.md` 第 6、7 节）写的是同一套纪律：这是给 agent 的提醒，硬边界仍是 `AllowRealRun`
+- 知识包（`rules` 的 `run` 小节与 `format-full` 第 7 节）写的是同一套纪律：这是给 agent 的提醒，硬边界仍是 `AllowRealRun`
   与「正式动作只读」。
 
 ## 7. 界面
@@ -267,6 +273,6 @@ files/         图片 / 脚本 / 文本数据 / 生成 DLL（图片 ≤ 16 MB、
   stdio 命令用 `AiSettings.StdioExePath`。
 - `using ModelContextProtocol.Protocol` 里也有 `LogLevel`，日志 API 要写全限定名。
 - 验证：`--selftest --filter knowledge`（卡片 / 示例 / 别名 / 体积 / manifest）、`--filter mcp`（只读执行），
-  以及 `tests/AiSmoke` 的写作闭环冒烟（guide → units → create → patch → check → save → history / diff /
-  export / preview → restore → run 护栏，含 revision 冲突与错误包形状）。真实 MCP 客户端再连一次走完
-  「guide → units → create → patch → check → run → 采纳」。
+  以及 `tests/AiSmoke` 的写作闭环冒烟（guide → units → create(text) → read → edit → check → save →
+  history / diff / export / preview → restore → run 护栏，含 revision 冲突与错误包形状）。真实 MCP 客户端再连一次走完
+  「guide → units → create → edit → check → run → 采纳」。

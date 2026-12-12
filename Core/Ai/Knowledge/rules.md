@@ -15,15 +15,15 @@
 - 默认 `script.action`：文本 / 数据 / 文件 / 网络 / 循环用代码实现；键鼠、窗口、截屏调 `lt.*` 单元。
 - 组合步骤仅用于：要在步骤树里逐步查看、单步重试或调整顺序；要弹界面（`ui.xaml` / `ui.textWindow`）；或仅 1–2 个单元。
 - 形态由模型判断；用户指定时按指定，缺目标 / 路径 / 账号时再问。
-- 返回值写 `"out": { "value": "变量名" }`。
+- 组合步骤的返回值写 `-> value=变量名`（变量用 `direction: output`）；脚本形态用 `return`。
 
 ## 五步循环 {#loop}
 
 `guide` → `create(text, check=true)` →（按需 `read` / `edit` / `run`）→ `save`
 
-- `text` 是整份动作文本（`[action]` / `[variables]` / `[steps]` / `[sub 名字]`）或脚本体。
+- `text` 是整份动作文本（`[action]` / `[variables]` / `[steps]` / `[sub 名字]`）或脚本体；AI 没有 JSON 写入口，落盘的 `program.json` 不用你写。
 - `create` / `write` / `edit` / `check` 都回 `revision`，直接用；只有 `version_conflict` 才重读。
-- 参数查 `units(key)` 规格卡，示例照抄后只改参数。
+- 参数查 `units(key)` 规格卡；卡里的 `example` 给的是那几步与参数，按文本写法落成一行一步，只改参数。
 - 回执的 `next` 只有一件：下一步调什么、为什么。机械错误按 `issues[].fix.edits` 原样喂 `staging_edit`。
 - 要 `usedSpecs` / `schema` / `sourceDiff` 时给 `detail=true`。
 

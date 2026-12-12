@@ -15,7 +15,7 @@ namespace AiGolden;
 /// 结果写进 <c>golden-results.md</c> 与 <c>golden-results.json</c>（按 label 保留多轮，便于前后对比）。
 /// </para>
 /// <para>
-/// 用 <c>--label &lt;名字&gt;</c> 区分轮次（默认「当前」）；基线用 <c>--label "P2 基线"</c>。
+/// 用 <c>--label &lt;名字&gt;</c> 区分轮次（默认「当前」）；基线用 <c>--label "P5 最终"</c>。
 /// 写作面只有一种内容参数：任务夹具是整份动作文本（脚本任务是脚本体），
 /// 快乐路径 create(text, check=true) → save。
 /// </para>
@@ -28,7 +28,7 @@ internal static class Program
     private sealed record CallRow(string Scope, string Tool, int RequestChars, int ReceiptChars);
 
     private sealed record TaskRow(string Name, int Calls, long RequestChars, long ReceiptChars,
-        long InputChars, int? Checks, int? RunOutputs, bool Runnable, int Blocking, string Detail);
+        long InputChars, long KnowledgeChars, int? Checks, int? RunOutputs, bool Runnable, int Blocking, string Detail);
 
     private sealed record ProbeRow(string Name, string Detail, long Chars, bool Ok);
 
@@ -229,7 +229,7 @@ internal static class Program
         int blocking = Blocking(check);
         string detail = runnable ? "create(text, check) 首次通过" : FirstIssues(check);
 
-        // 保存：保存总是先校验，不再带 checkToken（快乐路径 3 次调用）。
+        // 保存：保存总是先校验（快乐路径 3 次调用）。
         await Save(id, Revision(created), "golden task");
         return (runnable, blocking, detail);
     }
@@ -677,6 +677,8 @@ internal static class Program
         }
 
         return new TaskRow(name, rows.Count, request, receipt, input,
+            rows.Where(row => row.Tool is "ltools_guide" or "ltools_units" or "ltools_knowledge")
+                .Sum(row => (long)row.ReceiptChars),
             rows.Count(row => row.Tool == "ltools_staging_check"),
             rows.Count(row => row.Tool == "ltools_run_output"),
             runnable, blocking, detail);
@@ -1047,7 +1049,7 @@ internal static class Program
             var markdown = new StringBuilder();
             markdown.AppendLine("# Golden task 执行结果（真实 MCP 客户端）");
             markdown.AppendLine();
-            markdown.AppendLine("由 `tests/AiGolden` 生成：`dotnet run -- --label \"P0 基线\"`。多轮结果按 label 保留。");
+            markdown.AppendLine("由 `tests/AiGolden` 生成：`dotnet run -- --label \"P5 最终\"`。多轮结果按 label 保留。");
             markdown.AppendLine();
 
             RunReport? baseline = runs.FirstOrDefault(item => item.Label.Contains("基线", StringComparison.Ordinal))
@@ -1064,14 +1066,14 @@ internal static class Program
                 markdown.AppendLine($"- 真跑 / 轨迹：{(item.RunOk ? "✅" : "❌")} {Escape(item.RunDetail)}");
                 markdown.AppendLine($"- 真实动作库文本往返：{(item.RoundTripOk ? "✅" : "❌")} {Escape(item.RoundTripDetail)}");
                 markdown.AppendLine();
-                markdown.AppendLine("| # | 任务 | 工具调用 | 请求字符 | 回执字符 | 输入估算 | check | run_output | blocking | 说明 |");
-                markdown.AppendLine("|---|------|---------:|---------:|---------:|---------:|:-----:|:----------:|---------:|------|");
+                markdown.AppendLine("| # | 任务 | 工具调用 | 请求字符 | 回执字符 | 知识字符 | 输入估算 | check | run_output | blocking | 说明 |");
+                markdown.AppendLine("|---|------|---------:|---------:|---------:|---------:|---------:|:-----:|:----------:|---------:|------|");
                 int index = 0;
                 foreach (TaskRow task in item.Tasks)
                 {
                     index++;
                     markdown.AppendLine($"| {index} | {task.Name} | {task.Calls} | {task.RequestChars} | " +
-                                        $"{task.ReceiptChars} | {task.InputChars} | " +
+                                        $"{task.ReceiptChars} | {task.KnowledgeChars} | {task.InputChars} | " +
                                         $"{task.Checks?.ToString() ?? "—"} | {task.RunOutputs?.ToString() ?? "—"} | " +
                                         $"{(task.Runnable ? "✅" : "❌")} | {task.Blocking} | {Escape(task.Detail)} |");
                 }
@@ -1085,6 +1087,7 @@ internal static class Program
                 markdown.AppendLine($"| | 合计 | {item.Tasks.Sum(task => task.Calls)} | " +
                                     $"{item.Tasks.Sum(task => task.RequestChars)} | " +
                                     $"{item.Tasks.Sum(task => task.ReceiptChars)} | " +
+                                    $"{item.Tasks.Sum(task => task.KnowledgeChars)} | " +
                                     $"{item.Tasks.Sum(task => task.InputChars)} | " +
                                     $"{checksTotal} | {runOutputTotal} | | | |");
                 markdown.AppendLine();
@@ -1118,15 +1121,21 @@ internal static class Program
 
         private static void Acceptance(StringBuilder markdown, RunReport baseline, RunReport latest)
         {
+            // 只留一轮时没有基线可比：单列展示，差值行不写。
+            bool single = ReferenceEquals(baseline, latest);
             markdown.AppendLine("## 验收数字");
             markdown.AppendLine();
-            markdown.AppendLine("| 项 | 目标 | " + baseline.Label + " | " + latest.Label + " | 结果 |");
-            markdown.AppendLine("|----|------|---------:|---------:|:----:|");
+            markdown.AppendLine(single
+                ? $"| 项 | 目标 | {latest.Label} | 结果 |"
+                : $"| 项 | 目标 | {baseline.Label} | {latest.Label} | 结果 |");
+            markdown.AppendLine(single ? "|----|------|---------:|:----:|" : "|----|------|---------:|---------:|:----:|");
 
             void Row(string name, string target, string before, string after, bool? ok)
             {
                 string status = ok == null ? "—" : ok.Value ? "✅" : "❌";
-                markdown.AppendLine($"| {name} | {target} | {before} | {after} | {status} |");
+                markdown.AppendLine(single
+                    ? $"| {name} | {target} | {after} | {status} |"
+                    : $"| {name} | {target} | {before} | {after} | {status} |");
             }
 
             Row("tools/list token", "≤2200", baseline.ToolTokens.ToString(), latest.ToolTokens.ToString(),
@@ -1154,12 +1163,19 @@ internal static class Program
 
             long beforeInput = baseline.Tasks.Sum(task => task.InputChars);
             long afterInput = latest.Tasks.Sum(task => task.InputChars);
-            decimal drop = beforeInput == 0 ? 0 : 100m - afterInput * 100m / beforeInput;
-            Row("每任务总输入", "≤基线 -25%", beforeInput.ToString(),
-                $"{afterInput}（-{drop:0.0}%）", drop >= 25);
-            Row("每任务回执字符", "下降", baseline.Tasks.Sum(task => task.ReceiptChars).ToString(),
-                latest.Tasks.Sum(task => task.ReceiptChars).ToString(),
-                latest.Tasks.Sum(task => task.ReceiptChars) < baseline.Tasks.Sum(task => task.ReceiptChars));
+            if (single)
+            {
+                Row("每任务总输入", "记录", "", afterInput.ToString(), null);
+            }
+            else
+            {
+                decimal drop = beforeInput == 0 ? 0 : 100m - afterInput * 100m / beforeInput;
+                Row("每任务总输入", "≤基线 -25%", beforeInput.ToString(),
+                    $"{afterInput}（-{drop:0.0}%）", drop >= 25);
+                Row("每任务回执字符", "下降", baseline.Tasks.Sum(task => task.ReceiptChars).ToString(),
+                    latest.Tasks.Sum(task => task.ReceiptChars).ToString(),
+                    latest.Tasks.Sum(task => task.ReceiptChars) < baseline.Tasks.Sum(task => task.ReceiptChars));
+            }
             Row("任务全绿", "14/14",
                 $"{baseline.Tasks.Count(task => task.Runnable)}/{baseline.Tasks.Count}",
                 $"{latest.Tasks.Count(task => task.Runnable)}/{latest.Tasks.Count}",

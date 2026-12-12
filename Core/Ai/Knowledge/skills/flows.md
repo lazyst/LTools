@@ -39,5 +39,5 @@ flow.forEach items=${名单} -> item=当前项 index=下标
 ## Not for
 
 - 不是用来做「等待目标出现」的：用 `window.wait` / `browser.wait` / `screen.waitChange`，别用 `flow.while` + delay。
-- 不是用来起后台服务的：常驻用 `program.resident` + 脚本 / `server.http`。
+- 不是用来起后台服务的：常驻用 `[action] resident=true` + 脚本 / `server.http`。
 - 不是子动作：复用一段流程用 `sub.run`，不要把同一段复制到每个分支。
