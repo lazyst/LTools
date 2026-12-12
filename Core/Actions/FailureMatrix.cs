@@ -51,6 +51,8 @@ internal static class FailureMatrix
             return Set(ActionErrorKind.notFound, ActionErrorKind.precondition);
         if (key.StartsWith("screen.", StringComparison.OrdinalIgnoreCase))
             return Set(ActionErrorKind.notFound, ActionErrorKind.precondition, ActionErrorKind.timeout);
+        if (key.StartsWith("system.", StringComparison.OrdinalIgnoreCase))
+            return Set(ActionErrorKind.notFound, ActionErrorKind.precondition);
         if (key.StartsWith("window.", StringComparison.OrdinalIgnoreCase)
             || key.StartsWith("ui.uia", StringComparison.OrdinalIgnoreCase)
             || key.StartsWith("app.", StringComparison.OrdinalIgnoreCase))

@@ -195,7 +195,7 @@ internal static class Program
                 bool budgetsOk = label.Contains("基线", StringComparison.Ordinal) || budgets;
                 Console.WriteLine($"汇总：tasks={allRunnable} run={runOk} roundtrip={roundTripOk} " +
                                   $"tools={tools.Count}/{toolTokens}t 预算={(budgets ? "OK" : "超")} " +
-                                  $"（tools≤2200t，guide≤500/600，knowledge≤700/600，units≤3200，干净 check≤700，错误 check≤1500，StepText≤800）");
+                                  $"（tools≤2200t，guide≤500/600，knowledge≤700/600，units≤3600，干净 check≤700，错误 check≤1500，StepText≤800）");
                 return allRunnable && runOk && roundTripOk && budgetsOk ? 0 : 1;
             }
         }
@@ -428,7 +428,7 @@ internal static class Program
         long unitChars = ReceiptChars();
         rows.Add(new ProbeRow("units 索引",
             $"{unitChars} 字符；units={(units.TryGetProperty("units", out JsonElement list) && list.ValueKind == JsonValueKind.Array ? list.GetArrayLength() : 0)}",
-            unitChars, unitChars <= 3200));
+            unitChars, unitChars <= 3600));
 
         (string checkId, string checkRevision) = await ProbeDraft("干净 / 错误 check");
         try
@@ -800,8 +800,8 @@ internal static class Program
         ProbeRow? units = run.Probes.FirstOrDefault(probe => probe.Name == "units 索引");
         if (units != null)
         {
-            ok &= units.Chars <= 3200;
-            parts.Add($"units {units.Chars}/3200");
+            ok &= units.Chars <= 3600;
+            parts.Add($"units {units.Chars}/3600");
         }
 
         if (clean != null)

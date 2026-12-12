@@ -14,6 +14,13 @@ public sealed class LtScreen
     public string Capture(string mode = "screen", string? rect = null) =>
         _lt.Text(_lt.Run("screen.capture", ("mode", mode), ("rect", rect)), "file");
 
+    /// <summary>截取指定窗口（被遮挡也能截），返回 png 路径。</summary>
+    [LtUnit("screen.captureWindow", Summary = "截取指定窗口（被遮挡也能截），返回 png 路径", Returns = "string")]
+    public string CaptureWindow(string? title = null, string? exe = null, string? className = null,
+        string? target = null, int? delayMs = null) =>
+        _lt.Text(_lt.Run("screen.captureWindow",
+            ("title", title), ("exe", exe), ("class", className), ("target", target), ("delayMs", delayMs)), "path");
+
     /// <summary>在屏幕区域里找文字；没找到返回 null。</summary>
     [LtUnit("screen.findText", Summary = "在屏幕区域里找文字；没找到返回 null", Returns = "LtHit?")]
     public LtHit? FindText(string text, string? region = null, string? rect = null, bool all = false,

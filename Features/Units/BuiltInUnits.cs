@@ -6,6 +6,7 @@ using LTools.Features.Units.Files;
 using LTools.Features.Units.Input;
 using LTools.Features.Units.Screen;
 using LTools.Features.Units.Script;
+using LTools.Features.Units.SystemUnits;
 using LTools.Features.Units.Text;
 using LTools.Features.Units.Tools;
 using LTools.Features.Units.Ui;
@@ -40,6 +41,7 @@ public static class BuiltInUnits
         registry.Register(new SelectUnit());
         registry.Register(new TextWindowUnit());
         registry.Register(new UiaUnit());
+        registry.Register(new PlaySoundUnit());
         registry.Register(new ClipboardUnit());
         registry.Register(new ClipboardHistoryUnit());
         registry.Register(new ClipboardClearUnit());
@@ -47,6 +49,7 @@ public static class BuiltInUnits
         registry.Register(new SendTextUnit());
         registry.Register(new ProcessTextUnit());
         registry.Register(new RegexUnit());
+        registry.Register(new InitialsUnit());
         registry.Register(new EncodeUnit());
         registry.Register(new HashUnit());
 
@@ -101,10 +104,13 @@ public static class BuiltInUnits
         registry.Register(new WindowWaitUnit());
         registry.Register(new ForegroundWindowUnit());
         registry.Register(new OperateWindowUnit());
+        registry.Register(new TopmostWindowUnit());
         registry.Register(new MessageUnit());
 
         // —— 屏幕 ——
         registry.Register(new CaptureScreenUnit());
+        registry.Register(new CaptureWindowUnit());
+        registry.Register(new ScreenInfoUnit());
         registry.Register(new PickPointUnit());
         registry.Register(new FindImageUnit());
         registry.Register(new OcrUnit());
@@ -123,6 +129,7 @@ public static class BuiltInUnits
         registry.Register(new ListUnit());
         registry.Register(new JsonUnit());
         registry.Register(new JsonEncodeUnit());
+        registry.Register(new DictUnit());
         registry.Register(new CalcUnit());
         registry.Register(new NumberUnit());
         registry.Register(new CryptoEncryptUnit());

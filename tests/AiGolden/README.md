@@ -55,13 +55,13 @@ dotnet run -- --label "P3"          # 复测；同名 label 覆盖
   `staging_run(wait:true)` 已拿终态就不再补 `run_output`（第 12 条的 check 只为 `sourceDiff`）。
 - **真跑 / 轨迹视图**：额外建一个 `flow.set + data.calc` 的无副作用草稿，`staging_run(wait:true)` 一次，
   确认 `state=ok`、`traceTotal≥2`、`outputs.y=3`；`AllowRealRun=false` 时跳过（护栏由 `tests/AiSmoke` 覆盖）。
-- **探针**：guide 默认（≤500）/ 任务（≤600）、knowledge 大纲（≤700）/ 单节（≤600）、units 索引（≤3,200）、
+- **探针**：guide 默认（≤500）/ 任务（≤600）、knowledge 大纲（≤700）/ 单节（≤600）、units 索引（≤3,600）、
   干净 / 错误 check、StepText 2 步往返。
 - **真实动作库文本往返**：最多 5 份正式动作 `read` → `write(text)` → `read`，
   两次文本必须一字不差。
 
 ## 当前结果
 
-见 [golden-results.md](golden-results.md)：只保留 P4 收口一轮，14 / 14 首次通过，tools/list 1,845 token，
-guide 默认 193 / 命中任务 476 字符，knowledge 大纲 406 / 单节 350、units 索引 2,967，
-干净 check 451 字符、错误 check 679、2 步 StepText 238，14 条知识读取合计 6,323（P2 6,508），真跑 `state=ok`。
+见 [golden-results.md](golden-results.md)：保留 P4 收口与「批1 窗口与屏幕」两轮，最新一轮 14 / 14 首次通过，
+tools/list 1,845 token，guide 默认 193 / 命中任务 476 字符，knowledge 大纲 453 / 单节 350、units 索引 2,968 / 3,600，
+干净 check 451 字符、错误 check 679、2 步 StepText 238，14 条知识读取合计 6,324（P2 6,508），真跑 `state=ok`。

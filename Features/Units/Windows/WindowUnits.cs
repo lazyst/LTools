@@ -32,6 +32,11 @@ public sealed class FindWindowUnit : IStepUnit
             new OutputSpec("found", "找到", ValueKind.@bool, "windowFound", Description: "是否找到窗口"),
             new OutputSpec("active", "在前台", ValueKind.@bool, Description: "该窗口是否在前台"),
             new OutputSpec("handle", "句柄", ValueKind.number, Description: "窗口句柄"),
+            new OutputSpec("x", "X", ValueKind.number, "windowX",
+                Description: "窗口可见边界左上角 X（物理像素；DWM 可见边框，不含阴影）"),
+            new OutputSpec("y", "Y", ValueKind.number, "windowY", Description: "窗口可见边界左上角 Y（物理像素）"),
+            new OutputSpec("width", "宽", ValueKind.number, "windowW", Description: "窗口可见边界宽度"),
+            new OutputSpec("height", "高", ValueKind.number, "windowH", Description: "窗口可见边界高度"),
             new OutputSpec("value", "完整结果", ValueKind.@object, Description: "整步结果（含以上各项），一般不需要，除非要整体传给子动作或打印调试"),
         },
     };
@@ -49,11 +54,18 @@ public sealed class FindWindowUnit : IStepUnit
         bool found = hwnd != IntPtr.Zero;
         bool active = found && hwnd == Win32.GetForegroundWindow();
 
+        int x = 0, y = 0, w = 0, h = 0;
+        if (found) (x, y, w, h) = WindowFinder.GetVisibleBounds(hwnd);
+
         ctx.SetOutput("title", Value.FromText(matched));
         ctx.SetOutput("exe", Value.FromText(found ? WindowFinder.GetProcessName(hwnd) : ""));
         ctx.SetOutput("found", Value.FromBool(found));
         ctx.SetOutput("active", Value.FromBool(active));
         ctx.SetOutput("handle", Value.FromNumber(hwnd.ToInt64()));
+        ctx.SetOutput("x", Value.FromNumber(x));
+        ctx.SetOutput("y", Value.FromNumber(y));
+        ctx.SetOutput("width", Value.FromNumber(w));
+        ctx.SetOutput("height", Value.FromNumber(h));
         ctx.SetOutput("value", UnitValues.Window(matched, found, active, hwnd.ToInt64()));
     }
 }

@@ -47,6 +47,12 @@
         ]
       }
     },
+    "window.topmost": {
+      "aliases": ["置顶", "窗口置顶", "topmost"],
+      "summary": "置顶 / 取消置顶窗口，并读回真实状态。",
+      "pitfalls": ["找不到窗口是 notFound；不会退回前台窗口。", "输出是读回的 WS_EX_TOPMOST，不是传进去的开关。"],
+      "refs": ["skills/desktop"]
+    },
     "text.clipboard": {
       "aliases": ["剪贴板", "clipboard"],
       "summary": "读 / 写剪贴板文本，可选 HTML / RTF 格式。",
@@ -128,6 +134,18 @@
           { "unit": "ui.toast", "in": { "text": "${shot}" } }
         ]
       }
+    },
+    "screen.captureWindow": {
+      "aliases": ["截取窗口", "截窗", "captureWindow"],
+      "summary": "截取指定窗口（被遮挡也能截），存 png 并给可见边界。",
+      "pitfalls": ["找不到窗口是 notFound，不会给空图。", "图片尺寸按 DWM 可见边界裁掉不可见边距，等于输出的 bounds。"],
+      "refs": ["skills/desktop"]
+    },
+    "screen.info": {
+      "aliases": ["显示器", "屏幕信息", "monitor"],
+      "summary": "列出每块显示器的边界、工作区与 DPI（物理像素）。",
+      "pitfalls": ["不填 index = 全部；填了越界会失败。", "多屏时 x / y 可能是负数，别假设从 0 开始。"],
+      "refs": ["fields/screen-region"]
     },
     "screen.ocr": {
       "aliases": ["识字", "OCR", "识别文字"],
@@ -275,6 +293,12 @@
         ]
       }
     },
+    "text.initials": {
+      "aliases": ["拼音首字母", "首字母", "initials"],
+      "summary": "取文本的拼音首字母；ASCII 字母与数字原样保留。",
+      "pitfalls": ["只认常用汉字区，生僻字可能取不到首字母。", "英文不取词首字母：字母原样保留，大小写不变。"],
+      "refs": ["skills/data"]
+    },
     "text.regex": {
       "aliases": ["正则", "regex", "提取数字"],
       "summary": "正则匹配 / 提取文本，group 选捕获组。",
@@ -323,6 +347,12 @@
         ]
       }
     },
+    "data.dict": {
+      "aliases": ["构造对象", "键值对象", "dict"],
+      "summary": "把多行 key=value 建成一个对象值；重复键后者覆盖。",
+      "pitfalls": ["值可以含 =，只按第一个 = 切分。", "只构造对象；不解析 JSON、不做增删改键。"],
+      "refs": ["skills/data"]
+    },
     "data.list": {
       "aliases": ["列表操作", "sum", "排序去重"],
       "summary": "列表求个数 / 求和 / 平均 / 排序 / 去重 / 取项。",
@@ -367,6 +397,12 @@
             "out": { "text": "text" } }
         ]
       }
+    },
+    "system.playSound": {
+      "aliases": ["播放声音", "提示音", "playSound"],
+      "summary": "播放系统提示音或 .wav 文件，不阻塞。",
+      "pitfalls": ["文件不存在是 notFound；名字只认 asterisk / beep / exclamation / hand / question。", "只保证交给系统播放，听不听得到看音量和设备。"],
+      "refs": ["skills/ui"]
     },
     "ui.toast": {
       "aliases": ["提示", "通知", "toast"],

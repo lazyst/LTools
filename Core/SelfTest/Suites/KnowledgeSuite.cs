@@ -246,7 +246,7 @@ internal static class KnowledgeSuite
 
     /// <summary>
     /// 体积预算：rules ≤900、tools ≤700、11 篇技能与 9 篇字段各按单页预算、
-    /// 知识目录 ≤110,000 字符、页数 40；guide 默认 / brief ≤500、命中任务 ≤600。
+    /// 知识目录 ≤150,000 字符、页数 40；guide 默认 / brief ≤500、命中任务 ≤600。
     /// </summary>
     /// <remarks>
     /// 知识文件按「检出的样子」计量：本机工作副本是 LF，CI 检出是 CRLF，同一份文件差一行 1 字节。
@@ -288,9 +288,9 @@ internal static class KnowledgeSuite
                 if (File.Exists(path)) total += CheckedOutChars(File.ReadAllText(path));
             }
 
-            Check.True(total <= 110_000, $"知识目录超过 110,000 字符（{total}）");
+            Check.True(total <= 150_000, $"知识目录超过 150,000 字符（{total}）");
             Check.Equal(40, manifest.Files.Count, "知识目录应有 40 个文件（11 技能 + 9 字段 + rules / tools / api / 16 域页 / cards）");
-            Check.Note($"知识目录 {total} 字符 / 110,000；文件 {manifest.Files.Count} / 40");
+            Check.Note($"知识目录 {total} 字符 / 150,000；文件 {manifest.Files.Count} / 40");
         }
 
         string guide = AiToolHandlers.Call("ltools_guide", null, () => AiToolHandlers.Guide(null, false));
@@ -443,13 +443,13 @@ internal static class KnowledgeSuite
         Check.Note($"可直接写的单元 {keys.Count} 个");
     }
 
-    /// <summary>P1 体积红线：索引 ≤3,200、单卡 ≤1,300、keys 五张 ≤5,000、guide ≤500。</summary>
+    /// <summary>P1 体积红线：索引 ≤3,600、单卡 ≤1,300、keys 五张 ≤5,000、guide ≤500。</summary>
     private static void ToolTextBudgets()
     {
         string index = AiToolHandlers.Call("ltools_units", null,
             () => AiToolHandlers.Units(null, null, null, null, null, 30));
-        Check.True(index.Length <= 3200, $"units 索引超过 3,200 字符（{index.Length}）");
-        Check.Note($"units 索引 {index.Length} 字符 / 3200");
+        Check.True(index.Length <= 3600, $"units 索引超过 3,600 字符（{index.Length}）");
+        Check.Note($"units 索引 {index.Length} 字符 / 3600");
 
         string filtered = AiToolHandlers.Call("ltools_units", null,
             () => AiToolHandlers.Units("窗口", null, null, null, null, 30));

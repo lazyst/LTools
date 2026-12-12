@@ -49,7 +49,7 @@ UnitSpec
 
 ## 4. 单元清单
 
-以 `StepRegistry.Default` 为准（当前 164 个）；`--selftest --filter declaration` 守「键唯一 / 形状 / 声明完整」，
+以 `StepRegistry.Default` 为准（当前 170 个）；`--selftest --filter declaration` 守「键唯一 / 形状 / 声明完整」，
 `ltools_units(query)` 的回执顶部带一行分类计数，规格卡由 `ltools_units(key)` 现取；知识页改完代码后按内容哈希自动重写。
 
 - **键鼠与输入**：`input.sendKeys` 模拟按键、`input.mouse` 鼠标操作、`input.clickImage` 图片点击、
@@ -60,9 +60,10 @@ UnitSpec
   `flow.return` 结束子动作、`flow.delay` 等待、`flow.comment` 注释（只在编辑器显示，运行跳过）、`flow.parallel` 并行分支、`sub.run` 调用子动作、`run.start` 启动动作（不等待）、
   `run.wait` 等待运行、`run.stop` 停止运行、`flow.lastError` 最近一次错误、
   `flow.lastErrorStep` 上一次失败的步骤
-- **文本与数据**：`text.process` 文本处理、`text.regex` 正则提取、`text.hash` 文本哈希、`text.encode` 编解码、
+- **文本与数据**：`text.process` 文本处理、`text.regex` 正则提取、`text.initials` 拼音首字母、
+  `text.hash` 文本哈希、`text.encode` 编解码、
   `data.calc` 计算、`data.number` 数字换算、`data.random` 随机、`data.time` 时间、`data.json` 读取 JSON、
-  `data.jsonEncode` JSON 序列化、`data.list` 列表操作、
+  `data.jsonEncode` JSON 序列化、`data.dict` 构造对象、`data.list` 列表操作、
   `state.get` 读状态、`state.set` 存状态、`crypto.encrypt` 加密、`crypto.decrypt` 解密、
   `app.log` 输出日志（写 `logs/action-日期.log`，同时进运行日志）
 - **剪贴板**：`text.clipboard` 剪贴板文字、`input.waitClipboard` 等待剪贴板变化（超时返回 `changed=false`，
@@ -89,16 +90,19 @@ UnitSpec
   `shell:AppsFolder\…`，执行时交给 explorer）、`app.runCommand` 运行命令、`app.process` 进程操作
   （按名字或 `pid` 精确 count / exists / list / kill）、`app.processList` 进程列表（带内存 / 路径 / 标题 /
   启动时间 / 线程 / 句柄，支持过滤 / 排序 / 条数）、`window.find` 查找窗口、`window.foreground` 前台窗口、`window.operate` 窗口操作、
+  `window.topmost` 窗口置顶（按标题 / 进程名 / 类名定位，读回 `WS_EX_TOPMOST`）、
   `window.wait` 等待窗口（出现 / 消失 / 成为前台 / 最小化 / 恢复；定位条件 = 标题包含 + 进程名 + 类名
   （AND），默认只找可见窗口，可勾「包含隐藏窗口」）、`window.message`、`ui.uia` 控件操作
   （按名称 / AutomationId 找控件并点击 / 读值 / 设值；窗口可按标题 / 进程名 / 类名定位；给了进程名却没命中
   直接按「未找到」失败，不退回前台；定位条件可用「▾ 来源 → 选控件…」点选）
-- **屏幕**：`screen.capture` 截图、`screen.ocr` 文字识别、`screen.table` 表格识别、`screen.findImage` 找图、
+- **屏幕**：`screen.capture` 截图、`screen.captureWindow` 截取窗口（PrintWindow，被遮挡也能截）、
+  `screen.info` 显示器（边界 / 工作区 / DPI）、`screen.ocr` 文字识别、`screen.table` 表格识别、`screen.findImage` 找图、
   `screen.findText` 找文字、`screen.pickPoint` 屏幕取点、`screen.pixel` 取像素颜色、
   `screen.waitChange` 等待区域变化
 - **图片**：`image.transform` 图片处理、`image.compose` 拼图、`image.crop` 按比例裁剪、
   `image.print` 打印图片、`image.qrcodeGen` 生成二维码、`image.qrcodeRead` 识别二维码
 - **界面**：`ui.input` 用户输入、`ui.form` 声明式表单（JSON 字段 / 取消 found=false）、`ui.select` 用户选择、`ui.confirm` 用户确认、`ui.toast` 消息提示、
+  `system.playSound` 播放声音（系统提示音 / .wav，异步不阻塞）、
   `ui.textWindow` 文本窗口（`language` 决定高亮：`markdown` 可切预览，**可编辑时**给工具栏 / 回车续写 / Ctrl+F 查找替换 / Ctrl+G 跳行 / Ctrl+滚轮缩放 / 自动配对等编辑能力；`json` / `csharp` / `python` 等按语法高亮；图片按当前素材根解析）、`ui.xaml` 用户自定义界面
   （`xaml` 内联或 `xamlFile` 文件，文件优先；事件 `sub:` / `tickAction` 认动作内子动作的 id 与名字）
   （窗口默认进任务栏、不挂 Owner；显式 `ShowInTaskbar="False"` 的窗口最小化会被还原并提示一次，

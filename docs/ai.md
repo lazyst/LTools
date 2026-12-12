@@ -63,7 +63,7 @@
   （顶部 `categories` 是一行分类计数；默认 30 条，`key / summary / in / out`，带 `total / hasMore`），
   `key / keys`（≤20）取规格卡
   （`key / name / summary / inputs / outputs / body / condition / pitfalls / example / probeable /
-  requiresHuman`）；单卡 ≤1,300 字符，示例与坑放不下时按预算裁掉。索引 ≤3,200、五张卡 ≤5,000。
+  requiresHuman`）；单卡 ≤1,300 字符，示例与坑放不下时按预算裁掉。索引 ≤3,600、五张卡 ≤5,000。
   别名与 `produces` / `consumes` 反查都在这里。
 - `ltools_staging_create(title, description?, kind?, shape?, copyFromActionId?, copyFromSubActionId?, text?, check?, requestId?)`：
   建草稿，`text` 是整份动作文本（`shape=steps`）或脚本体（`shape=script`）；`check=true` 顺带做一次 compact check。
@@ -138,7 +138,7 @@ fields/              9 篇字段页：conditions / binding / browser-locators / 
                      failures / http / json-path / screen-region
 api.md               lt API 索引：16 个域 → 成员名 + 一句用途
 api/<域>.md          16 个域页：一个成员一节（签名 / 参数 / 返回 / 单元 / 示例）
-units/cards.json     83 张手写卡；只由 units 工具现取，不进上下文
+units/cards.json     90 张手写卡；只由 units 工具现取，不进上下文
 .version             程序集版本 + 单元数 + 全部生成内容的哈希
 .manifest.json       每个文件的 SHA256 + 生成时间 + 单元 / 技能 / 卡片 / 文件数
 ```
@@ -176,7 +176,7 @@ units/cards.json     83 张手写卡；只由 units 工具现取，不进上下�
 | `fields/screen-region.md` | `region` 语义与物理像素 | 整页读（无小节） |
 | `api.md` | 16 个域 → 成员名 + 一句用途 | 脚本用到 `lt` 而技能页没列的成员时整页读 |
 | `api/<域>.md` | 单个域：一个成员一节 | 先看小节清单，再按 `section` 读单成员；域不确定时先读 `api` 索引 |
-| `units/cards.json` | 83 张手写卡（别名 / 摘要 / 坑 / 引用 / 示例） | 不进上下文；只由 `units` 工具现取 |
+| `units/cards.json` | 90 张手写卡（别名 / 摘要 / 坑 / 引用 / 示例） | 不进上下文；只由 `units` 工具现取 |
 
 ### 4.2 入口：`guide.read`
 
@@ -230,7 +230,7 @@ units/cards.json     83 张手写卡；只由 units 工具现取，不进上下�
 
 - 手写源在仓库 `Core/Ai/Knowledge/`；`tools` / `api` / 域页按注册表现算。`Ensure` / `Regenerate` 按内容比对重写，
   **手改运行时文件会被恢复**；退役页在每次生成时删除，留在磁盘上不会被当成现行规则。
-- `--selftest --filter knowledge` 守住：40 个文件、目录 ≤110,000 字符、每页预算、`guide` 回执预算、规则挂载都能解析、
+- `--selftest --filter knowledge` 守住：40 个文件、目录 ≤150,000 字符、每页预算、`guide` 回执预算、规则挂载都能解析、
   链接都指向存在的页、无孤儿页、字段目录与文件一一对应、每页读法行、无小节的长页、未知页给出 3 个候选、
   卡片覆盖全部已注册单元、每个 `example` 经 `ActionValidator`、别名与引用存在、manifest 哈希与磁盘一致。
 - 详情仍按需 `units(key)`（`requiresHuman` / `probeable` / `condition.ops` / `condition.needsRight`

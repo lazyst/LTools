@@ -11,6 +11,7 @@ internal static class StepTextSuite
     public static void Register(List<SelfTestCase> cases)
     {
         cases.Add(new("steptext", "完整往返", RoundTrip));
+        cases.Add(new("steptext", "批 1 新单元往返", NewUnitsRoundTrip));
         cases.Add(new("steptext", "否则如果往返与顺序", ElifRoundTrip));
         cases.Add(new("steptext", "多行条件与 and / or", ConditionsRoundTrip));
         cases.Add(new("steptext", "缩进错误报行号", IndentError));
@@ -51,6 +52,45 @@ internal static class StepTextSuite
         Check.Equal("带 \"引号\" 与\n换行", back[1].Note, "备注里的引号与换行应原样返回");
         Check.Equal(StepArgKind.variable, back[3].In["value"].Kind, "变量引用应保留");
         Check.Equal("v", back[3].In["value"].VariablePath, "变量名应原样返回");
+    }
+
+    /// <summary>批 1 的六个新单元都要能被步骤文本写出再读回（键 / 参数 / 输出映射一字不差）。</summary>
+    private static void NewUnitsRoundTrip()
+    {
+        static Step S(string unit, params (string Key, StepArg Value)[] inputs)
+        {
+            Step step = Step.Of(unit);
+            foreach (var (key, value) in inputs) step.In[key] = value;
+            return step;
+        }
+
+        var steps = new List<Step>
+        {
+            S("screen.captureWindow",
+                ("title", StepArg.FromText("记事本")), ("target", StepArg.FromText(@"C:\temp\shot.png")),
+                ("delayMs", StepArg.FromNumber(120))),
+            S("screen.info", ("index", StepArg.FromNumber(1))),
+            S("window.topmost", ("title", StepArg.FromText("记事本")), ("topmost", StepArg.FromBool(true))),
+            S("text.initials", ("text", StepArg.FromText("计算器"))),
+            S("data.dict", ("text", StepArg.FromText("a=1\nb=2"))),
+            S("system.playSound", ("sound", StepArg.FromText("beep"))),
+        };
+        steps[0].Out["path"] = "shot";
+        steps[2].Out["topmost"] = "pinned";
+        steps[3].Out["initials"] = "short";
+        steps[4].Out["value"] = "object";
+
+        string text = StepText.Write(steps);
+        foreach (string key in new[] { "screen.captureWindow", "screen.info", "window.topmost",
+                     "text.initials", "data.dict", "system.playSound" })
+            Check.Contains(text, key, "步骤文本应写出 " + key);
+
+        Check.True(StepText.TryParse(text, out List<Step> back, out string? error), "应能读回：" + error);
+        Check.Equal(text, StepText.Write(back), "新单元读回再写出应一字不差");
+        Check.Equal(6, back.Count, "六个新单元都读回");
+        Check.Equal("C:\\temp\\shot.png", back[0].In["target"].Literal.AsText(), "路径原样");
+        Check.Equal("a=1\nb=2", back[4].In["text"].Literal.AsText(), "data.dict 的多行文本原样");
+        Check.Equal("object", back[4].Out["value"], "输出映射原样");
     }
 
     private static void ElifRoundTrip()

@@ -94,6 +94,41 @@ internal static class UnitBehaviorSuite
         Check.True(parts.Ok, "path.parts 应成功：" + parts.Error);
         Check.Equal("input", parts.Variables["stem"].AsText(), "path.parts 去扩展名");
 
+        ActionRunResult initials = Run("text.initials",
+            ("text", StepArg.FromText("中华人民共和国")));
+        Check.True(initials.Ok, "text.initials 应成功：" + initials.Error);
+        Check.Equal("zhrmghg", initials.Variables["initials"].AsText(), "text.initials 取汉字拼音首字母");
+        Check.Equal("jsq", Run("text.initials", ("text", StepArg.FromText("计算器")))
+            .Variables["initials"].AsText(), "text.initials：计算器 → jsq");
+        Check.Equal("dkChrome2", Run("text.initials", ("text", StepArg.FromText("打开 Chrome 2!")))
+            .Variables["initials"].AsText(), "text.initials：ASCII 与数字原样保留、标点丢弃");
+
+        ActionRunResult dict = Run("data.dict",
+            ("text", StepArg.FromText("a=1\nname=表\nlink=x=y\n\n")));
+        Check.True(dict.Ok, "data.dict 应成功：" + dict.Error);
+        Value built = dict.Variables["value"];
+        Check.Equal(ValueKind.@object, built.Kind, "data.dict 输出对象");
+        Check.Equal("x=y", built.Members["link"].AsText(), "data.dict 值可以含 =");
+        Check.Equal(3d, dict.Variables["count"].AsNumber(), "data.dict 计数去重");
+        ActionRunResult encoded = Run("data.jsonEncode", ("value", StepArg.FromValue(built)));
+        Check.Equal("{\"a\":\"1\",\"name\":\"表\",\"link\":\"x=y\"}", encoded.Variables["text"].AsText(),
+            "data.dict 建出的对象能 JSON 序列化");
+
+        ActionRunResult sound = Run("system.playSound",
+            ("sound", StepArg.FromText(Path.Combine(root, "missing.wav"))));
+        Check.False(sound.Ok, "system.playSound 文件不存在应失败");
+        Check.Equal(ActionErrorKind.notFound, sound.ErrorKind, "system.playSound 文件不存在是 notFound");
+
+        ActionRunResult capture = Run("screen.captureWindow",
+            ("title", StepArg.FromText("绝对不存在的窗口-自测")));
+        Check.False(capture.Ok, "screen.captureWindow 找不到窗口应失败");
+        Check.Equal(ActionErrorKind.notFound, capture.ErrorKind, "screen.captureWindow 找不到窗口是 notFound");
+
+        ActionRunResult topmost = Run("window.topmost",
+            ("title", StepArg.FromText("绝对不存在的窗口-自测")));
+        Check.False(topmost.Ok, "window.topmost 找不到窗口应失败");
+        Check.Equal(ActionErrorKind.notFound, topmost.ErrorKind, "window.topmost 找不到窗口是 notFound");
+
         ActionRunResult find = Run("window.find", ("title", StepArg.FromText("绝对不存在的窗口-自测")));
         Check.True(find.Ok, "window.find 没命中不该失败：" + find.Error);
         Check.False(find.Variables["found"].AsBool(), "window.find 没命中 found=false");
@@ -139,10 +174,13 @@ internal static class UnitBehaviorSuite
 
         Check.Note("B3 已真实执行：input.cursor / input.waitKey / data.json / data.random / data.time / " +
                    "state.get / clipboard.clear / file.exists / file.explorerPath / " +
-                   "file.folderPath / file.hash / file.tempPath / file.write / path.parts / window.find / " +
+                   "file.folderPath / file.hash / file.tempPath / file.write / path.parts / " +
+                   "text.initials / data.dict / system.playSound（缺文件）/ screen.captureWindow / " +
+                   "window.topmost / window.find / " +
                    "window.foreground / window.message / screen.pixel / screen.waitChange / " +
                    "ltools.backupNow / ui.select / image.print（无效打印机 → precondition）；" +
-                   "clipboard.history / screen.pickPoint 需要真剪贴板历史 / 覆盖层，未在门禁执行");
+                   "clipboard.history / screen.pickPoint 需要真剪贴板历史 / 覆盖层，未在门禁执行；" +
+                   "screen.info 与真窗口的截图 / 置顶在 tests/WindowScreenSmoke 验证");
     }
 
     private static void HostUnits()

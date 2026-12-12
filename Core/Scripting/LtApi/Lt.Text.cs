@@ -28,6 +28,11 @@ public sealed class LtText
     public string Trim(string text) =>
         _lt.Text(_lt.Run("text.process", ("operation", "trim"), ("text", text)), "text");
 
+    /// <summary>取拼音首字母（汉字按拼音，ASCII 字母与数字原样保留）。</summary>
+    [LtUnit("text.initials", Summary = "取汉字拼音首字母；ASCII 字母与数字原样保留", Returns = "string")]
+    public string Initials(string text) =>
+        _lt.Text(_lt.Run("text.initials", ("text", text)), "initials");
+
     /// <summary>正则提取全部命中（或指定分组）。</summary>
     [LtUnit("text.regex", Summary = "正则提取全部命中（或指定分组）", Returns = "IReadOnlyList<string>")]
     public IReadOnlyList<string> Regex(string text, string pattern, int group = 0, bool ignoreCase = false) =>

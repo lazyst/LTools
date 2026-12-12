@@ -347,6 +347,21 @@ dotnet run -- --label "P1P2 后"           # 14 条 golden task；先启动 LToo
   「允许 AI 真跑」；断言 `state=ok`、`traceTotal≥2`、`outputs.y=3`），`AllowRealRun=false` 时跳过，
   真跑护栏仍由 `AiSmoke` 覆盖。
 
+### `WindowScreenSmoke`（窗口与屏幕事实：被遮挡截图 / 置顶 / 矩形 / 显示器 / 拼音 / 提示音）
+
+```powershell
+dotnet build -p:NoWin32Manifest=true      # 先构建产品（直接引用 bin\Debug 里的 LTools.dll）
+cd tests\WindowScreenSmoke
+dotnet run                                # 42 条，约 5 秒
+```
+
+开一个真记事本窗口（临时 txt），再用一扇洋红 WPF 盖板把它盖住，走真 `ActionEngine`：`window.find` 的
+`x / y / width / height` 与 DWM 可见边界一致（±1px）；`window.topmost` 置顶 / 取消置顶后用
+`GetWindowLong(WS_EX_TOPMOST)` 读回；`screen.captureWindow` 截出来的图尺寸 = 可见边界、不是洋红盖板、
+不是纯色 / 全透明（图留在 `%TEMP%\opencode\window-screen-smoke\`）；`screen.info` 至少 1 块屏且主屏恰好 1 块、
+DPI > 0；`text.initials` 三组样例；`data.dict` → `data.jsonEncode`；`system.playSound` 缺文件 → `notFound`、
+存在的 wav / 系统声音名成功（听不听得到无法断言）。结束用 `WM_CLOSE` 关掉记事本。
+
 ### `PanelHostSmoke`（普通权限宿主的只读初始化）
 
 ```powershell

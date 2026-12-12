@@ -27,6 +27,13 @@ public sealed class LtWindow
         return true;
     }
 
+    /// <summary>置顶 / 取消置顶窗口；返回读回的当前状态。</summary>
+    [LtUnit("window.topmost", Summary = "置顶 / 取消置顶窗口，返回读回的状态", Returns = "bool")]
+    public bool Topmost(string? title = null, string? exe = null, string? className = null,
+        bool topmost = true) =>
+        _lt.Flag(_lt.Run("window.topmost",
+            ("title", title), ("exe", exe), ("class", className), ("topmost", topmost)), "topmost");
+
     /// <summary>读当前前台窗口。</summary>
     [LtUnit("window.foreground", Summary = "读当前前台窗口的标题与进程名", Returns = "LtWindowInfo")]
     public LtWindowInfo Foreground()

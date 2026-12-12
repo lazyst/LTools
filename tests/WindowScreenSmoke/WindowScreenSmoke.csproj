@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    窗口与屏幕事实的真机冒烟（不进 CI）：截取被遮挡的窗口 / 置顶开关 / 窗口矩形 / 显示器 / 拼音首字母 / 提示音 / 构造对象。
+
+    - 直接引用 bin\Debug 下的 LTools.dll，走真 ActionEngine 与真动作单元
+    - 会开一个记事本窗口（临时文件）并用一扇洋红 WPF 窗口把它盖住；结束时关掉
+    - 要求先构建产品：dotnet build -p:NoWin32Manifest=true
+        cd tests\WindowScreenSmoke
+        dotnet run
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>WindowScreenSmoke</AssemblyName>
+    <RootNamespace>WindowScreenSmoke</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="LTools">
+      <HintPath>..\..\bin\Debug\net10.0-windows10.0.19041.0\LTools.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+
+</Project>
