@@ -6,6 +6,7 @@ using LTools.Core.Actions;
 using LTools.Core.Apps;
 using LTools.Core.Storage;
 using LTools.Features;
+using LTools.Features.Script;
 
 namespace LTools.Core.Ai;
 
@@ -16,104 +17,90 @@ internal static partial class AiToolHandlers
 {
     // ============ 增量写 ============
 
-    public static Dictionary<string, object?> StagingPatch(string draftId, JsonElement patch, string? expectedRevision,
-        bool diff = false, string? requestId = null)
+    /// <summary>一条文本替换：按行整块匹配，缩进算内容，行尾空白忽略。</summary>
+    private sealed record TextEdit(string OldText, string NewText, int? LineStart, bool ReplaceAll);
+
+    /// <summary>
+    /// 按文本增量改草稿：<c>edits[]</c> 逐条应用，一批全成或全不落盘。
+    /// 任一项失败时 <c>revision</c> 不变、<c>applied</c> 为空，<c>failed[]</c> 给逐项原因。
+    /// </summary>
+    public static Dictionary<string, object?> StagingEdit(string draftId, JsonElement edits,
+        string? expectedRevision = null, string? requestId = null)
     {
-        if (Recall("ltools_staging_patch", draftId, requestId) is { } replay) return replay;
+        if (Recall("ltools_staging_edit", draftId, requestId) is { } replay) return replay;
 
         var snapshot = DraftStore.Read(draftId);
         if (snapshot.Program == null)
-            throw new AiToolException("invalid_program", snapshot.Error ?? "草稿内容不完整，无法 patch");
+            throw new AiToolException("invalid_program", snapshot.Error ?? "草稿内容不完整，无法改");
 
-        if (patch.ValueKind != JsonValueKind.Array)
-            throw new AiToolException("invalid_patch", "patch 必须是操作数组：[{\"op\":\"set\",\"path\":\"…\",\"value\":…}]");
+        List<TextEdit> ops = ParseEdits(edits);
+        bool script = ActionShapes.IsScript(snapshot.Program);
+        string current = script
+            ? ScriptActionDocument.SourceOf(snapshot.Program, DraftStore.FilesDir(draftId))
+            : ProgramText.Write(snapshot.Program);
+        var applied = new List<object?>();
 
-        JsonNode root = JsonNode.Parse(JsonSerializer.Serialize(snapshot.Program, DraftStore.Json))!.AsObject();
-        var changed = new List<string>();
-        int index = 0;
-
-        foreach (JsonElement operation in patch.EnumerateArray())
+        for (int i = 0; i < ops.Count; i++)
         {
-            index++;
-            if (operation.ValueKind != JsonValueKind.Object)
-                throw new AiToolException("invalid_patch", $"第 {index} 个操作不是对象");
+            ProgramTextEdit.Result result = ProgramTextEdit.Apply(
+                current, ops[i].OldText, ops[i].NewText, ops[i].LineStart, ops[i].ReplaceAll);
+            if (!result.Ok) return EditFailed(draftId, snapshot.Revision, requestId, i, result.Code, result.Message);
 
-            string op = GetString(operation, "op")?.Trim().ToLowerInvariant() ?? "";
-            string path = GetString(operation, "path") ?? "";
-            ValidatePointer(path, index);
+            if (!script && !ProgramText.TryParse(result.Text, out _, out string? parseError))
+                return EditFailed(draftId, snapshot.Revision, requestId, i, "edit_invalid",
+                    "改完不是合法动作文本：" + parseError);
 
-            switch (op)
-            {
-                case "set":
-                case "add":
-                    if (!operation.TryGetProperty("value", out JsonElement value))
-                        throw new AiToolException("invalid_patch", $"第 {index} 个操作缺少 value");
-                    ApplySet(root, Tokens(path), JsonNode.Parse(value.GetRawText()), add: op == "add", index);
-                    changed.Add(path);
-                    break;
-
-                case "remove":
-                    ApplyRemove(root, Tokens(path), index);
-                    changed.Add(path);
-                    break;
-
-                case "move":
-                {
-                    string from = GetString(operation, "from") ?? "";
-                    ValidatePointer(from, index);
-                    JsonNode? moved = Get(root, Tokens(from));
-                    if (moved == null) throw new AiToolException("invalid_patch", $"第 {index} 个操作：from 路径不存在：{from}");
-                    JsonNode clone = moved.DeepClone();
-                    ApplyRemove(root, Tokens(from), index);
-                    ApplySet(root, Tokens(path), clone, add: true, index);
-                    changed.Add(path);
-                    break;
-                }
-
-                default:
-                    throw new AiToolException("invalid_patch", $"第 {index} 个操作的 op 不认识：{op}（set/add/remove/move）");
-            }
+            current = result.Text;
+            applied.Add(new Dictionary<string, object?> { ["index"] = i, ["lineStart"] = result.LineStart });
         }
 
-        ActionProgram parsed;
-        try
-        {
-            parsed = JsonSerializer.Deserialize<ActionProgram>(root.ToJsonString(), DraftStore.Json)
-                     ?? throw new AiToolException("invalid_program", "patch 后的 program 解析结果为空");
-        }
-        catch (JsonException ex)
-        {
-            throw new AiToolException("invalid_program", "patch 后的 program 解析失败：" + ex.Message);
-        }
-
-        string revision = DraftStore.WriteProgram(draftId, parsed, expectedRevision);
+        (ActionProgram parsed, string revision) = WriteDraftText(draftId, current, expectedRevision);
         var validation = ActionValidator.Validate(parsed, revision, DraftStore.FilesDir(draftId), draftCheck: true);
         var payload = new Dictionary<string, object?>
         {
             ["draftId"] = draftId,
             ["revision"] = revision,
-            ["changed"] = changed,
+            ["shape"] = script ? ActionShape.script.ToString() : ActionShapes.Of(parsed).ToString(),
+            ["applied"] = applied,
             ["blocking"] = validation.Errors,
             ["warning"] = validation.Warnings,
-            ["issues"] = validation.Issues.Take(5).Select(issue =>
+            ["issues"] = validation.Issues.Take(5).Select(issue => (object?)new Dictionary<string, object?>
             {
-                var row = new Dictionary<string, object?>
-                {
-                    ["path"] = issue.Path,
-                    ["label"] = issue.Label,
-                    ["message"] = issue.Message,
-                    ["severity"] = issue.Severity.ToString(),
-                };
-                if (IssueFix(issue, root) is { } fix) row["fix"] = fix;
-                return (object?)row;
+                ["path"] = issue.Path,
+                ["label"] = issue.Label,
+                ["message"] = issue.Message,
+                ["severity"] = issue.Severity.ToString(),
             }).ToList(),
         };
-        bool clean = validation.Errors == 0;
-        if (clean) payload["checkToken"] = CheckTokenOf(revision);
-        payload["pipeline"] = clean ? Pipeline("checked", "save", "check") : Pipeline("written", "patch");
-        if (diff) payload["diff"] = ProgramDiff.Describe(snapshot.Program, parsed);
+        payload["pipeline"] = validation.Errors == 0 ? Pipeline("checked", "save") : Pipeline("written", "edit");
         if (requestId != null && requestId.Trim().Length > 0) payload["requestId"] = requestId.Trim();
-        Remember("ltools_staging_patch", draftId, requestId, payload);
+        Remember("ltools_staging_edit", draftId, requestId, payload);
+        return payload;
+    }
+
+    /// <summary>失败回执：没有一项落盘，revision 仍是原值。</summary>
+    private static Dictionary<string, object?> EditFailed(string draftId, string? revision, string? requestId,
+        int index, string code, string message)
+    {
+        var payload = new Dictionary<string, object?>
+        {
+            ["ok"] = false,
+            ["code"] = "edit_failed",
+            ["draftId"] = draftId,
+            ["revision"] = revision,
+            ["applied"] = new List<object?>(),
+            ["failed"] = new List<object?>
+            {
+                new Dictionary<string, object?>
+                {
+                    ["index"] = index,
+                    ["code"] = code,
+                    ["message"] = message,
+                },
+            },
+        };
+        if (requestId != null && requestId.Trim().Length > 0) payload["requestId"] = requestId.Trim();
+        Remember("ltools_staging_edit", draftId, requestId, payload);
         return payload;
     }
 
@@ -122,103 +109,47 @@ internal static partial class AiToolHandlers
             ? value.GetString()
             : null;
 
-    private static void ValidatePointer(string path, int index)
+    /// <summary><c>edits</c> 数组：每项 <c>oldText</c> / <c>newText?</c> / <c>lineStart?</c> / <c>replaceAll?</c>。</summary>
+    private static List<TextEdit> ParseEdits(JsonElement edits)
     {
-        if (string.IsNullOrEmpty(path) || path[0] != '/')
-            throw new AiToolException("invalid_patch", $"第 {index} 个操作的 path 必须以 / 开头：{path}");
-    }
+        if (edits.ValueKind != JsonValueKind.Array)
+            throw new AiToolException("invalid_inputs", "edits 必须是数组：[{oldText, newText, lineStart?, replaceAll?}]");
 
-    private static List<string> Tokens(string pointer) =>
-        pointer.TrimStart('/').Split('/', StringSplitOptions.None)
-            .Select(token => token.Replace("~1", "/").Replace("~0", "~"))
-            .ToList();
-
-    private static JsonNode? Get(JsonNode root, IReadOnlyList<string> tokens)
-    {
-        JsonNode? node = root;
-        foreach (string token in tokens)
+        var ops = new List<TextEdit>();
+        int at = 0;
+        foreach (JsonElement item in edits.EnumerateArray())
         {
-            if (node == null) return null;
-            if (node is JsonObject obj)
-            {
-                if (!obj.TryGetPropertyValue(token, out node)) return null;
-            }
-            else if (node is JsonArray array && int.TryParse(token, out int at) && at >= 0 && at < array.Count)
-            {
-                node = array[at];
-            }
-            else
-            {
-                return null;
-            }
-        }
+            if (item.ValueKind != JsonValueKind.Object)
+                throw new AiToolException("invalid_inputs", $"edits[{at}] 不是对象");
 
-        return node;
-    }
+            string? old = GetString(item, "oldText");
+            if (string.IsNullOrWhiteSpace(old))
+                throw new AiToolException("invalid_inputs", $"edits[{at}] 缺少 oldText");
 
-    private static void ApplySet(JsonNode root, IReadOnlyList<string> tokens, JsonNode? value, bool add, int index)
-    {
-        if (tokens.Count == 0)
-            throw new AiToolException("invalid_patch", $"第 {index} 个操作不能替换整份 program，改具体字段");
-
-        JsonNode? parent = Get(root, tokens.Take(tokens.Count - 1).ToList());
-        string last = tokens[^1];
-        if (parent is JsonObject obj)
-        {
-            if (!add && !obj.ContainsKey(last))
-                throw new AiToolException("invalid_patch", $"第 {index} 个操作：path 不存在：{string.Join('/', tokens)}");
-            obj[last] = value?.DeepClone();
-        }
-        else if (parent is JsonArray array)
-        {
-            if (add && last == "-")
+            int? from = null;
+            if (item.TryGetProperty("lineStart", out JsonElement line) && line.ValueKind != JsonValueKind.Null)
             {
-                array.Add(value?.DeepClone());
-                return;
+                if (line.ValueKind != JsonValueKind.Number || !line.TryGetInt32(out int number) || number < 1)
+                    throw new AiToolException("invalid_inputs", $"edits[{at}].lineStart 必须是 1 起算的整数");
+                from = number;
             }
 
-            if (!int.TryParse(last, out int at) || at < 0)
-                throw new AiToolException("invalid_patch", $"第 {index} 个操作：数组下标不合法：{last}");
-
-            if (add)
+            bool all = false;
+            if (item.TryGetProperty("replaceAll", out JsonElement replace) && replace.ValueKind != JsonValueKind.Null)
             {
-                if (at > array.Count) throw new AiToolException("invalid_patch", $"第 {index} 个操作：数组越界：{at}");
-                array.Insert(at, value?.DeepClone());
+                if (replace.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                    throw new AiToolException("invalid_inputs", $"edits[{at}].replaceAll 必须是布尔");
+                all = replace.GetBoolean();
             }
-            else
-            {
-                if (at >= array.Count) throw new AiToolException("invalid_patch", $"第 {index} 个操作：数组越界：{at}");
-                array[at] = value?.DeepClone();
-            }
-        }
-        else
-        {
-            throw new AiToolException("invalid_patch", $"第 {index} 个操作：父路径不存在：{string.Join('/', tokens)}");
-        }
-    }
 
-    private static void ApplyRemove(JsonNode root, IReadOnlyList<string> tokens, int index)
-    {
-        if (tokens.Count == 0)
-            throw new AiToolException("invalid_patch", $"第 {index} 个操作不能删除整份 program");
+            if (all && from != null)
+                throw new AiToolException("invalid_inputs", $"edits[{at}] 的 lineStart 与 replaceAll 只能给一个");
+            ops.Add(new TextEdit(old, GetString(item, "newText") ?? "", from, all));
+            at++;
+        }
 
-        JsonNode? parent = Get(root, tokens.Take(tokens.Count - 1).ToList());
-        string last = tokens[^1];
-        if (parent is JsonObject obj)
-        {
-            if (!obj.Remove(last))
-                throw new AiToolException("invalid_patch", $"第 {index} 个操作：path 不存在：{string.Join('/', tokens)}");
-        }
-        else if (parent is JsonArray array)
-        {
-            if (!int.TryParse(last, out int at) || at < 0 || at >= array.Count)
-                throw new AiToolException("invalid_patch", $"第 {index} 个操作：数组下标不合法：{last}");
-            array.RemoveAt(at);
-        }
-        else
-        {
-            throw new AiToolException("invalid_patch", $"第 {index} 个操作：父路径不存在：{string.Join('/', tokens)}");
-        }
+        if (ops.Count == 0) throw new AiToolException("invalid_inputs", "edits 不能为空");
+        return ops;
     }
 
     // ============ 历史 / 恢复 / 差异 / 导出 ============

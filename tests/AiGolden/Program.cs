@@ -15,14 +15,14 @@ namespace AiGolden;
 /// 结果写进 <c>golden-results.md</c> 与 <c>golden-results.json</c>（按 label 保留多轮，便于前后对比）。
 /// </para>
 /// <para>
-/// 用 <c>--label &lt;名字&gt;</c> 区分轮次（默认「当前」）；首轮建议 <c>--label "P0 基线"</c>。
-/// 工具能力按 <c>tools/list</c> 的参数探测：老服务走 create → write → check，新服务走
-/// create(program, check=true) → save(checkToken)，同一份 harness 能测前后两版。
+/// 用 <c>--label &lt;名字&gt;</c> 区分轮次（默认「当前」）；基线用 <c>--label "P2 基线"</c>。
+/// 写作面只有一种内容参数：任务夹具是整份动作文本（脚本任务是脚本体），
+/// 快乐路径 create(text, check=true) → save。
 /// </para>
 /// </remarks>
 internal static class Program
 {
-    private sealed record GoldenTask(string Name, string Keyword, string Program,
+    private sealed record GoldenTask(string Name, string Keyword, string Text,
         bool Script = false, bool ColdStart = false);
 
     private sealed record CallRow(string Scope, string Tool, int RequestChars, int ReceiptChars);
@@ -61,12 +61,6 @@ internal static class Program
     private static string _scope = "setup";
     private static int _toolsChars;
 
-    private static bool _createTakesProgram;
-    private static bool _createTakesCheck;
-    private static bool _writeTakesText;
-    private static bool _openTakesFormat;
-    private static bool _checkTakesSections;
-    private static bool _saveTakesRequestId;
 
     private static async Task<int> Main(string[] args)
     {
@@ -115,13 +109,9 @@ internal static class Program
                 _toolsChars = toolJson.Length;
                 int toolTokens = EstimateTokens(toolJson);
                 double charsPerToken = toolTokens == 0 ? 0 : (double)_toolsChars / toolTokens;
-                DetectCapabilities(tools);
 
                 Console.WriteLine($"已连接：{tools.Count} 个工具，tools/list {_toolsChars} 字符 ≈{toolTokens} token" +
                                   $"（{charsPerToken:0.00} 字符/token，allowRealRun={allowRealRun}）");
-                Console.WriteLine($"能力：create(program={_createTakesProgram}, check={_createTakesCheck}) " +
-                                  $"write(stepsText={_writeTakesText}) open(format={_openTakesFormat}) " +
-                                  $"check(sections={_checkTakesSections})");
 
                 var taskRows = new List<TaskRow>();
                 bool allRunnable = true;
@@ -133,7 +123,7 @@ internal static class Program
                         ? await RunColdStartTask(task)
                         : task.Script
                             ? await RunScriptTask(task)
-                            : task.Program.Length == 0
+                            : task.Text.Length == 0
                                 ? await RunEditTask(task)
                                 : await RunTask(task);
                     allRunnable &= runnable;
@@ -223,54 +213,25 @@ internal static class Program
     {
         await Call("ltools_guide", new() { ["task"] = task.Keyword, ["brief"] = true });
 
-        if (_createTakesProgram && _createTakesCheck)
-        {
-            // 新路径：建草稿 + 写初稿 + 首次 check（1 次调用）。
-            using JsonDocument program = JsonDocument.Parse(task.Program);
-            JsonElement created = await Call("ltools_staging_create", new()
-            {
-                ["title"] = "Golden · " + task.Name,
-                ["description"] = "golden task",
-                ["program"] = program.RootElement,
-                ["check"] = true,
-                ["requestId"] = "golden-create-" + Guid.NewGuid().ToString("N")[..8],
-            });
-            string id = created.GetProperty("draftId").GetString()!;
-            Created.Add(id);
-            JsonElement check = created.GetProperty("check");
-            bool runnable = Runnable(check);
-            int blocking = Blocking(check);
-            string detail = runnable ? "create(program, check) 首次通过" : FirstIssues(check);
-
-            // 保存：checkToken 直接复用，不重复 check（快乐路径 3 次调用）。
-            await Save(id, Revision(created), check, "golden task");
-            return (runnable, blocking, detail);
-        }
-
-        JsonElement legacy = await Call("ltools_staging_create", new()
+        // 建草稿 + 写初稿 + 首次 check（1 次调用）。
+        JsonElement created = await Call("ltools_staging_create", new()
         {
             ["title"] = "Golden · " + task.Name,
             ["description"] = "golden task",
+            ["text"] = task.Text,
+            ["check"] = true,
+            ["requestId"] = "golden-create-" + Guid.NewGuid().ToString("N")[..8],
         });
-        string legacyId = legacy.GetProperty("draftId").GetString()!;
-        Created.Add(legacyId);
-        string revision = legacy.GetProperty("revision").GetString()!;
+        string id = created.GetProperty("draftId").GetString()!;
+        Created.Add(id);
+        JsonElement check = created.GetProperty("check");
+        bool runnable = Runnable(check);
+        int blocking = Blocking(check);
+        string detail = runnable ? "create(text, check) 首次通过" : FirstIssues(check);
 
-        using JsonDocument legacyProgram = JsonDocument.Parse(task.Program);
-        JsonElement written = await Call("ltools_staging_write", new()
-        {
-            ["draftId"] = legacyId,
-            ["program"] = legacyProgram.RootElement,
-            ["expectedRevision"] = revision,
-        });
-
-        JsonElement legacyCheck = await Call("ltools_staging_check",
-            new() { ["draftId"] = legacyId, ["checkScripts"] = false });
-        bool legacyRunnable = Runnable(legacyCheck);
-        int legacyBlocking = Blocking(legacyCheck);
-        string legacyDetail = legacyRunnable ? "首次通过" : FirstIssues(legacyCheck);
-        await Save(legacyId, Revision(legacyCheck) ?? Revision(written) ?? revision, legacyCheck, "golden task");
-        return (legacyRunnable, legacyBlocking, legacyDetail);
+        // 保存：保存总是先校验，不再带 checkToken（快乐路径 3 次调用）。
+        await Save(id, Revision(created), "golden task");
+        return (runnable, blocking, detail);
     }
 
     private static async Task<(bool Runnable, int Blocking, string Detail)> RunScriptTask(GoldenTask task)
@@ -290,58 +251,28 @@ internal static class Program
             }
             """;
 
-        if (_createTakesProgram && _createTakesCheck)
-        {
-            JsonElement created = await Call("ltools_staging_create", new()
-            {
-                ["title"] = "Golden · " + task.Name,
-                ["description"] = "golden script task",
-                ["shape"] = "script",
-                ["source"] = source,
-                ["check"] = true,
-                ["requestId"] = "golden-script-" + Guid.NewGuid().ToString("N")[..8],
-            });
-            string id = created.GetProperty("draftId").GetString()!;
-            Created.Add(id);
-            JsonElement scriptCheck = created.GetProperty("check");
-            bool scriptRunnable = Runnable(scriptCheck) &&
-                                  string.Equals(created.GetProperty("shape").GetString(), "script",
-                                      StringComparison.Ordinal);
-            bool scriptContract = HasContract(scriptCheck, "api/selection");
-            int scriptBlocking = Blocking(scriptCheck);
-            string scriptDetail = scriptRunnable && scriptContract
-                ? "create(shape=script, source, check) → contracts"
-                : FirstIssues(scriptCheck);
-            await Save(id, Revision(created), scriptCheck, "golden script task");
-            return (scriptRunnable && scriptContract, scriptBlocking, scriptDetail);
-        }
-
-        JsonElement legacy = await Call("ltools_staging_create", new()
+        JsonElement created = await Call("ltools_staging_create", new()
         {
             ["title"] = "Golden · " + task.Name,
             ["description"] = "golden script task",
             ["shape"] = "script",
+            ["text"] = source,
+            ["check"] = true,
+            ["requestId"] = "golden-script-" + Guid.NewGuid().ToString("N")[..8],
         });
-        string legacyId = legacy.GetProperty("draftId").GetString()!;
-        Created.Add(legacyId);
-
-        JsonElement written = await Call("ltools_staging_write", new()
-        {
-            ["draftId"] = legacyId,
-            ["source"] = source,
-        });
-        JsonElement check = await Call("ltools_staging_check",
-            new() { ["draftId"] = legacyId, ["checkScripts"] = true });
-        bool runnable = Runnable(check) &&
-                        string.Equals(legacy.GetProperty("shape").GetString(), "script", StringComparison.Ordinal);
-        bool contract = HasContract(check, "api/selection");
-        int blocking = Blocking(check);
-        string detail = runnable && contract
-            ? "create(shape) → write(source) → check"
-            : FirstIssues(check);
-        await Save(legacyId, Revision(check) ?? Revision(written) ?? legacy.GetProperty("revision").GetString()!,
-            check, "golden script task");
-        return (runnable && contract, blocking, detail);
+        string id = created.GetProperty("draftId").GetString()!;
+        Created.Add(id);
+        JsonElement scriptCheck = created.GetProperty("check");
+        bool scriptRunnable = Runnable(scriptCheck) &&
+                              string.Equals(created.GetProperty("shape").GetString(), "script",
+                                  StringComparison.Ordinal);
+        bool scriptContract = HasContract(scriptCheck, "api/selection");
+        int scriptBlocking = Blocking(scriptCheck);
+        string scriptDetail = scriptRunnable && scriptContract
+            ? "create(shape=script, text, check) → contracts"
+            : FirstIssues(scriptCheck);
+        await Save(id, Revision(created), "golden script task");
+        return (scriptRunnable && scriptContract, scriptBlocking, scriptDetail);
     }
 
     private static async Task<(bool Runnable, int Blocking, string Detail)> RunEditTask(GoldenTask task)
@@ -372,45 +303,41 @@ internal static class Program
         });
         string id = created.GetProperty("draftId").GetString()!;
         Created.Add(id);
-        string revision = created.GetProperty("revision").GetString()!;
 
-        JsonElement patched = await Call("ltools_staging_patch", new()
+        // 先读，再只改 [action] 行里的 description。
+        JsonElement read = await Call("ltools_staging_read", new() { ["draftId"] = id });
+        string text = TextOf(read);
+        string header = text.Split('\n').First(line => line.StartsWith("[action]", StringComparison.Ordinal));
+        string headerEdit = header.Contains("description=", StringComparison.Ordinal)
+            ? header[..header.IndexOf(" description=", StringComparison.Ordinal)] + " description=\"golden edit\""
+            : header + " description=\"golden edit\"";
+        JsonElement edited = await Call("ltools_staging_edit", new()
         {
             ["draftId"] = id,
-            ["expectedRevision"] = revision,
-            ["patch"] = new object[]
+            ["expectedRevision"] = read.GetProperty("revision").GetString(),
+            ["edits"] = new[]
             {
-                new Dictionary<string, object>
-                {
-                    ["op"] = "set",
-                    ["path"] = "/description",
-                    ["value"] = "golden edit",
-                },
+                new Dictionary<string, object> { ["oldText"] = header, ["newText"] = headerEdit },
             },
         });
-        string patchedRevision = patched.GetProperty("revision").GetString()!;
-        bool patchToken = patched.TryGetProperty("checkToken", out JsonElement patchTokenValue) &&
-                          patchTokenValue.ValueKind == JsonValueKind.String;
-        bool patchClean = patched.TryGetProperty("blocking", out JsonElement patchBlocking) &&
-                          patchBlocking.TryGetInt32(out int patchErrors) && patchErrors == 0;
+        string editedRevision = edited.GetProperty("revision").GetString()!;
+        bool applied = edited.TryGetProperty("applied", out JsonElement appliedRows) &&
+                       appliedRows.ValueKind == JsonValueKind.Array && appliedRows.GetArrayLength() == 1;
 
-        var checkArgs = new Dictionary<string, object?> { ["draftId"] = id, ["checkScripts"] = false };
-        if (_checkTakesSections) checkArgs["sections"] = "sourceDiff";
-        JsonElement check = await Call("ltools_staging_check", checkArgs);
+        JsonElement check = await Call("ltools_staging_check", new() { ["draftId"] = id, ["detail"] = true });
         bool runnable = Runnable(check);
         int blocking = Blocking(check);
 
-        // 新 check 默认不带 sourceDiff（按需）；老 check 一直带。
         bool diffOk = check.TryGetProperty("sourceDiff", out JsonElement sourceDiff) &&
                       sourceDiff.ValueKind == JsonValueKind.Object &&
                       sourceDiff.TryGetProperty("diff", out JsonElement diff) &&
                       diff.TryGetProperty("changes", out JsonElement changes) &&
                       changes.ValueKind == JsonValueKind.Array && changes.GetArrayLength() > 0;
-        string detail = runnable && diffOk
-            ? $"复制 {actionId} 后只改 description，sourceDiff 可用（patch blocking=0 / token={patchToken}/{patchClean}）"
+        string detail = runnable && applied && diffOk
+            ? $"复制 {actionId} 后只改 description，sourceDiff 可用"
             : FirstIssues(check);
-        await Save(id, Revision(check) ?? patchedRevision, check, "golden edit task");
-        return (runnable && diffOk, blocking, detail);
+        await Save(id, Revision(check) ?? editedRevision, "golden edit task");
+        return (runnable && applied && diffOk, blocking, detail);
     }
 
     /// <summary>
@@ -438,63 +365,31 @@ internal static class Program
                                  item.TryGetProperty("key", out JsonElement key) &&
                                  string.Equals(key.GetString(), "text", StringComparison.Ordinal)));
 
-        using JsonDocument program = JsonDocument.Parse(task.Program);
-        if (_createTakesProgram && _createTakesCheck)
-        {
-            JsonElement created = await Call("ltools_staging_create", new()
-            {
-                ["title"] = "Golden · " + task.Name,
-                ["description"] = "golden cold start task",
-                ["program"] = program.RootElement,
-                ["check"] = true,
-                ["requestId"] = "golden-cold-" + Guid.NewGuid().ToString("N")[..8],
-            });
-            string id = created.GetProperty("draftId").GetString()!;
-            Created.Add(id);
-            JsonElement coldCheck = created.GetProperty("check");
-            bool coldRunnable = Runnable(coldCheck);
-            int coldBlocking = Blocking(coldCheck);
-            string coldDetail = missed && found && hasInputs && coldRunnable
-                ? "guide 未命中 → units 发现 image.qrcodeGen → create(check) 通过"
-                : FirstIssues(coldCheck);
-            await Save(id, Revision(created), coldCheck, "golden cold start task");
-            return (missed && found && hasInputs && coldRunnable, coldBlocking, coldDetail);
-        }
-
-        JsonElement legacy = await Call("ltools_staging_create", new()
+        JsonElement created = await Call("ltools_staging_create", new()
         {
             ["title"] = "Golden · " + task.Name,
             ["description"] = "golden cold start task",
+            ["text"] = task.Text,
+            ["check"] = true,
+            ["requestId"] = "golden-cold-" + Guid.NewGuid().ToString("N")[..8],
         });
-        string legacyId = legacy.GetProperty("draftId").GetString()!;
-        Created.Add(legacyId);
-        string revision = legacy.GetProperty("revision").GetString()!;
-        JsonElement written = await Call("ltools_staging_write", new()
-        {
-            ["draftId"] = legacyId,
-            ["program"] = program.RootElement,
-            ["expectedRevision"] = revision,
-        });
-        JsonElement check = await Call("ltools_staging_check",
-            new() { ["draftId"] = legacyId, ["checkScripts"] = false });
-        bool ok = Runnable(check);
-        string legacyDetail = missed && found && hasInputs && ok
-            ? "guide 未命中 → units 发现 image.qrcodeGen → 首次通过"
-            : FirstIssues(check);
-        await Save(legacyId, Revision(check) ?? Revision(written) ?? revision, check, "golden cold start task");
-        return (missed && found && hasInputs && ok, Blocking(check), legacyDetail);
+        string id = created.GetProperty("draftId").GetString()!;
+        Created.Add(id);
+        JsonElement coldCheck = created.GetProperty("check");
+        bool coldRunnable = Runnable(coldCheck);
+        int coldBlocking = Blocking(coldCheck);
+        string coldDetail = missed && found && hasInputs && coldRunnable
+            ? "guide 未命中 → units 发现 image.qrcodeGen → create(check) 通过"
+            : FirstIssues(coldCheck);
+        await Save(id, Revision(created), "golden cold start task");
+        return (missed && found && hasInputs && coldRunnable, coldBlocking, coldDetail);
     }
 
-    private static async Task Save(string draftId, string? revision, JsonElement check, string? summary)
+    private static async Task Save(string draftId, string? revision, string? summary)
     {
         var args = new Dictionary<string, object?> { ["draftId"] = draftId };
         if (!string.IsNullOrWhiteSpace(revision)) args["expectedRevision"] = revision;
         if (summary != null) args["summary"] = summary;
-        if (check.ValueKind == JsonValueKind.Object &&
-            check.TryGetProperty("checkToken", out JsonElement token) &&
-            token.ValueKind == JsonValueKind.String)
-            args["checkToken"] = token.GetString();
-        if (_saveTakesRequestId) args["requestId"] = "golden-save-" + draftId;
         await Call("ltools_staging_save", args);
     }
 
@@ -545,36 +440,41 @@ internal static class Program
         (string checkId, string checkRevision) = await ProbeDraft("干净 / 错误 check");
         try
         {
-            using var clean = JsonDocument.Parse("""
-                {"name":"检查体积","variables":[{"key":"raw","type":"text","default":""}],
-                 "steps":[{"unit":"text.clipboard","in":{"operation":"read"},"out":{"text":"raw"}},
-                          {"unit":"ui.toast","in":{"text":"${raw}"}}]}
-                """);
+            const string cleanText = """
+                [action] name="检查体积"
+                [variables]
+                var raw: text = ""
+                [steps]
+                text.clipboard operation="read" -> text=raw
+                ui.toast text=${raw}
+                """;
             JsonElement cleanWrite = await Call("ltools_staging_write", new()
             {
                 ["draftId"] = checkId,
-                ["program"] = clean.RootElement,
+                ["text"] = cleanText,
                 ["expectedRevision"] = checkRevision,
             });
             checkRevision = Revision(cleanWrite) ?? checkRevision;
             JsonElement cleanCheck = await Call("ltools_staging_check",
-                new() { ["draftId"] = checkId, ["checkScripts"] = false }, allowError: true);
+                new() { ["draftId"] = checkId }, allowError: true);
             long cleanChars = ReceiptChars();
             rows.Add(new ProbeRow("干净 check", $"{cleanChars} 字符（ok={Runnable(cleanCheck)}）", cleanChars,
                 cleanChars <= 700));
 
-            using var bad = JsonDocument.Parse("""
-                {"name":"坏单元","steps":[{"unit":"no.such.unit","in":{"x":1}}]}
-                """);
+            const string badText = """
+                [action] name="坏单元"
+                [steps]
+                no.such.unit x=1
+                """;
             JsonElement badWrite = await Call("ltools_staging_write", new()
             {
                 ["draftId"] = checkId,
-                ["program"] = bad.RootElement,
+                ["text"] = badText,
                 ["expectedRevision"] = checkRevision,
             });
             checkRevision = Revision(badWrite) ?? checkRevision;
             JsonElement badCheck = await Call("ltools_staging_check",
-                new() { ["draftId"] = checkId, ["checkScripts"] = false }, allowError: true);
+                new() { ["draftId"] = checkId }, allowError: true);
             long badChars = ReceiptChars();
             int blocking = Blocking(badCheck);
             rows.Add(new ProbeRow("错误 check", $"{badChars} 字符，blocking={blocking}", badChars,
@@ -585,57 +485,46 @@ internal static class Program
             await Delete(checkId);
         }
 
-        if (_writeTakesText && _openTakesFormat)
+        (string textId, string textRevision) = await ProbeDraft("StepText 往返");
+        try
         {
-            (string textId, string textRevision) = await ProbeDraft("StepText 往返");
-            try
+            const string steps = """
+                [action] name="两步文本"
+                [variables]
+                var raw: text = ""
+                var clean: text = ""
+                [steps]
+                text.clipboard operation="read" -> text=raw
+                text.process operation="trim" text=${raw} -> text=clean
+                """;
+            JsonElement written = await Call("ltools_staging_write", new()
             {
-                const string steps = "text.clipboard operation=\"read\" -> text=raw\ntext.process operation=\"trim\" text=${raw} -> text=clean";
-                using var vars = JsonDocument.Parse("""
-                    [{"key":"raw","type":"text","default":""},{"key":"clean","type":"text","default":""}]
-                    """);
-                JsonElement written = await Call("ltools_staging_write", new()
-                {
-                    ["draftId"] = textId,
-                    ["stepsText"] = steps,
-                    ["variables"] = vars.RootElement,
-                    ["expectedRevision"] = textRevision,
-                });
-                textRevision = Revision(written) ?? textRevision;
+                ["draftId"] = textId,
+                ["text"] = steps,
+                ["expectedRevision"] = textRevision,
+            });
+            textRevision = Revision(written) ?? textRevision;
 
-                JsonElement opened = await Call("ltools_staging_open", new()
-                {
-                    ["draftId"] = textId,
-                    ["format"] = "text",
-                });
-                string canonical = TextOf(opened);
-                long chars = canonical.Length;
-                rows.Add(new ProbeRow("StepText 2 步", $"{chars} 字符（含注释与变量声明）", chars, chars <= 800));
+            JsonElement opened = await Call("ltools_staging_read", new() { ["draftId"] = textId });
+            string canonical = TextOf(opened);
+            long chars = canonical.Length;
+            rows.Add(new ProbeRow("StepText 2 步", $"{chars} 字符（含注释与变量声明）", chars, chars <= 800));
 
-                // 写回同一份文本 → 再读 → 一字不差。
-                JsonElement rewritten = await Call("ltools_staging_write", new()
-                {
-                    ["draftId"] = textId,
-                    ["stepsText"] = canonical,
-                    ["expectedRevision"] = textRevision,
-                });
-                textRevision = Revision(rewritten) ?? textRevision;
-                JsonElement reopened = await Call("ltools_staging_open", new()
-                {
-                    ["draftId"] = textId,
-                    ["format"] = "text",
-                });
-                bool same = TextOf(reopened) == canonical;
-                rows.Add(new ProbeRow("StepText 写回", same ? "一字不差" : "回读与写入不一致", canonical.Length, same));
-            }
-            finally
+            // 写回同一份文本 → 再读 → 一字不差。
+            JsonElement rewritten = await Call("ltools_staging_write", new()
             {
-                await Delete(textId);
-            }
+                ["draftId"] = textId,
+                ["text"] = canonical,
+                ["expectedRevision"] = textRevision,
+            });
+            textRevision = Revision(rewritten) ?? textRevision;
+            JsonElement reopened = await Call("ltools_staging_read", new() { ["draftId"] = textId });
+            bool same = TextOf(reopened) == canonical;
+            rows.Add(new ProbeRow("StepText 写回", same ? "一字不差" : "回读与写入不一致", canonical.Length, same));
         }
-        else
+        finally
         {
-            rows.Add(new ProbeRow("StepText 2 步", "本轮服务未提供 stepsText / format=text（P2 前）", 0, true));
+            await Delete(textId);
         }
 
         return rows;
@@ -643,9 +532,6 @@ internal static class Program
 
     private static async Task<(bool Ok, string Detail, List<string> Rows)> RunActionLibraryRoundTrip()
     {
-        if (!(_writeTakesText && _openTakesFormat))
-            return (true, "P2 前：跳过真实动作库文本往返", new List<string>());
-
         JsonElement list = await Call("ltools_actions_list", new() { ["limit"] = 50 });
         var ids = new List<string>();
         if (list.TryGetProperty("actions", out JsonElement actions) && actions.ValueKind == JsonValueKind.Array)
@@ -669,16 +555,16 @@ internal static class Program
                 id = created.GetProperty("draftId").GetString();
                 if (id != null) Created.Add(id);
 
-                JsonElement first = await Call("ltools_staging_open", new() { ["draftId"] = id, ["format"] = "text" });
+                JsonElement first = await Call("ltools_staging_read", new() { ["draftId"] = id });
                 string t1 = TextOf(first);
                 JsonElement written = await Call("ltools_staging_write", new()
                 {
                     ["draftId"] = id,
-                    ["stepsText"] = t1,
-                    ["expectedRevision"] = Revision(created),
+                    ["text"] = t1,
+                    ["expectedRevision"] = first.GetProperty("revision").GetString(),
                 });
                 string revision = Revision(written) ?? "";
-                JsonElement second = await Call("ltools_staging_open", new() { ["draftId"] = id, ["format"] = "text" });
+                JsonElement second = await Call("ltools_staging_read", new() { ["draftId"] = id });
                 string t2 = TextOf(second);
                 bool same = t1 == t2;
                 ok &= same;
@@ -705,15 +591,19 @@ internal static class Program
         (string id, string revision) = await ProbeDraft("真跑冒烟");
         try
         {
-            using var program = JsonDocument.Parse("""
-                {"name":"Golden 真跑冒烟","variables":[{"key":"x","type":"number","default":0},{"key":"y","type":"number","default":0}],
-                 "steps":[{"unit":"flow.set","in":{"name":"x","value":1}},
-                          {"unit":"data.calc","in":{"operation":"add","a":1,"b":2},"out":{"number":"y"}}]}
-                """);
+            const string smokeText = """
+                [action] name="Golden 真跑冒烟"
+                [variables]
+                var x: number = 0
+                var y: number = 0
+                [steps]
+                flow.set name="x" value=1
+                data.calc operation="add" a=1 b=2 -> number=y
+                """;
             JsonElement written = await Call("ltools_staging_write", new()
             {
                 ["draftId"] = id,
-                ["program"] = program.RootElement,
+                ["text"] = smokeText,
                 ["expectedRevision"] = revision,
             });
             revision = Revision(written) ?? revision;
@@ -721,7 +611,6 @@ internal static class Program
             JsonElement run = await Call("ltools_staging_run", new()
             {
                 ["draftId"] = id,
-                ["expectedRevision"] = revision,
                 ["requestId"] = "golden-run-" + id,
                 ["wait"] = true,
                 ["timeoutMs"] = 30000,
@@ -735,15 +624,10 @@ internal static class Program
                            output.ValueKind == JsonValueKind.Object &&
                            output.TryGetProperty("y", out JsonElement y) &&
                            y.ToString() == "3";
-            bool requireOutputs = _createTakesCheck;   // P1 前顶层 outputs 为空，不当作失败。
-
-            bool tracesInline = run.TryGetProperty("traces", out JsonElement traces) &&
-                                traces.ValueKind == JsonValueKind.Array && traces.GetArrayLength() >= 2;
             // wait=true 已经拿到终态：轨迹总数够就不再额外 run_output（P4-4）。
-            int traceCount = tracesInline ? traces.GetArrayLength() : traceTotal;
+            int traceCount = traceTotal;
 
-            bool ok = finished && !timedOut && state == "ok" && traceTotal >= 2 && traceCount >= 2 &&
-                      (outputs || !requireOutputs);
+            bool ok = finished && !timedOut && state == "ok" && traceTotal >= 2 && traceCount >= 2 && outputs;
             return (ok, $"wait=true runId={runId} state={state} traces={traceCount}/{traceTotal} " +
                         $"outputs=y:{(outputs ? "3" : "空")} finished={finished}");
         }
@@ -828,27 +712,6 @@ internal static class Program
                 group.Sum(row => (long)row.ReceiptChars)))
             .OrderByDescending(row => row.ReceiptChars)
             .ToList();
-
-    private static void DetectCapabilities(IEnumerable<McpClientTool> tools)
-    {
-        var list = tools.ToList();
-        McpClientTool? Tool(string name) => list.FirstOrDefault(tool => tool.Name == name);
-        static bool Has(McpClientTool? tool, string property)
-        {
-            if (tool == null || tool.JsonSchema.ValueKind != JsonValueKind.Object) return false;
-            return tool.JsonSchema.TryGetProperty("properties", out JsonElement properties) &&
-                   properties.ValueKind == JsonValueKind.Object &&
-                   properties.TryGetProperty(property, out _);
-        }
-
-        _createTakesProgram = Has(Tool("ltools_staging_create"), "program");
-        _createTakesCheck = Has(Tool("ltools_staging_create"), "check");
-        _writeTakesText = Has(Tool("ltools_staging_write"), "stepsText");
-        // staging_open 不常驻（guide.more 按名列出），tools/list 看不到它的参数；同版本一起提供 P2。
-        _openTakesFormat = _writeTakesText;
-        _checkTakesSections = Has(Tool("ltools_staging_check"), "sections");
-        _saveTakesRequestId = Has(Tool("ltools_staging_save"), "requestId");
-    }
 
     /// <summary>按字节形态估 token：CJK 一字 ≈1 token，其它 ≈4 字符 1 token（与 2,892 基线同一口径）。</summary>
     private static int EstimateTokens(string text)
@@ -1008,96 +871,146 @@ internal static class Program
     private static IEnumerable<GoldenTask> CoreTasks()
     {
         yield return new("等窗口出现并提示", "等窗口", """
-            {"name":"等记事本并提示","variables":[{"key":"found","type":"bool","default":false},{"key":"done","type":"bool","default":false}],
-             "steps":[{"unit":"window.wait","in":{"condition":"appear","title":"记事本","timeoutMs":5000},"out":{"found":"found","done":"done"}},
-                      {"unit":"ui.toast","in":{"text":"等到了：${done}","durationMs":3000}}]}
+            [action] name="等记事本并提示"
+            [variables]
+            var found: bool = false
+            var done: bool = false
+            [steps]
+            window.wait condition="appear" title="记事本" timeoutMs=5000 -> found=found done=done
+            ui.toast text="等到了：${done}" durationMs=3000
             """);
 
         // 引擎覆盖样例（剪贴板 + 文本单元），非形态推荐。
         yield return new("剪贴板去空格写回", "文本", """
-            {"name":"剪贴板去空格写回","variables":[{"key":"raw","type":"text","default":""},{"key":"clean","type":"text","default":""}],
-             "steps":[{"unit":"text.clipboard","in":{"operation":"read"},"out":{"text":"raw"}},
-                      {"unit":"text.process","in":{"operation":"trim","text":{"var":"raw"}},"out":{"text":"clean"}},
-                      {"unit":"text.clipboard","in":{"operation":"write","text":{"var":"clean"}}}]}
+            [action] name="剪贴板去空格写回"
+            [variables]
+            var raw: text = ""
+            var clean: text = ""
+            [steps]
+            text.clipboard operation="read" -> text=raw
+            text.process operation="trim" text=${raw} -> text=clean
+            text.clipboard operation="write" text=${clean}
             """);
 
         yield return new("截前台窗口并识字", "屏幕", """
-            {"name":"截前台窗口识字","variables":[{"key":"shot","type":"text","default":""},{"key":"words","type":"text","default":""}],
-             "steps":[{"unit":"screen.capture","in":{"mode":"foreground"},"out":{"file":"shot"}},
-                      {"unit":"screen.ocr","in":{"image":{"var":"shot"}},"out":{"text":"words"}},
-                      {"unit":"ui.toast","in":{"text":{"var":"words"},"durationMs":6000}}]}
+            [action] name="截前台窗口识字"
+            [variables]
+            var shot: text = ""
+            var words: text = ""
+            [steps]
+            screen.capture mode="foreground" -> file=shot
+            screen.ocr image=${shot} -> text=words
+            ui.toast text=${words} durationMs=6000
             """);
 
         yield return new("打开网页读标题", "网页", """
-            {"name":"打开网页读标题","variables":[{"key":"session","type":"text","default":""},{"key":"heading","type":"text","default":""}],
-             "steps":[{"unit":"browser.open","in":{"url":"https://example.com","newTab":true},"out":{"session":"session"}},
-                      {"unit":"browser.getText","in":{"session":{"var":"session"},"locator":"css=h1","timeoutMs":10000},"out":{"text":"heading"}},
-                      {"unit":"ui.toast","in":{"text":{"var":"heading"}}}]}
+            [action] name="打开网页读标题"
+            [variables]
+            var session: text = ""
+            var heading: text = ""
+            [steps]
+            browser.open url="https://example.com" newTab=true -> session=session
+            browser.getText session=${session} locator="css=h1" timeoutMs=10000 -> text=heading
+            ui.toast text=${heading}
             """);
 
         yield return new("抓网页列表前 5 条", "网页", """
-            {"name":"抓网页列表前5条","variables":[{"key":"session","type":"text","default":""},{"key":"rows","type":"list","default":[]},{"key":"rowCount","type":"number","default":0}],
-             "steps":[{"unit":"browser.open","in":{"url":"https://example.com/list","newTab":true},"out":{"session":"session"}},
-                      {"unit":"browser.wait","in":{"session":{"var":"session"},"condition":"visible","locator":"css=table tbody tr","timeoutMs":10000}},
-                      {"unit":"browser.extractList","in":{"session":{"var":"session"},"itemLocator":"css=table tbody tr","fields":"{\"标题\":\".title\",\"链接\":\"a@href\"}","limit":5},"out":{"items":"rows","count":"rowCount"}},
-                      {"unit":"ui.textWindow","in":{"mode":"show","title":"抓取结果","text":{"var":"rows"},"monospace":true}}]}
+            [action] name="抓网页列表前5条"
+            [variables]
+            var session: text = ""
+            var rows: list = []
+            var rowCount: number = 0
+            [steps]
+            browser.open url="https://example.com/list" newTab=true -> session=session
+            browser.wait session=${session} condition="visible" locator="css=table tbody tr" timeoutMs=10000
+            browser.extractList session=${session} itemLocator="css=table tbody tr" fields="{\"标题\":\".title\",\"链接\":\"a@href\"}" limit=5 -> items=rows count=rowCount
+            ui.textWindow mode="show" title="抓取结果" text=${rows} monospace=true
             """);
 
         // 引擎覆盖样例（JSON + 提示），非形态推荐。
         yield return new("解析 JSON 取字段", "数据", """
-            {"name":"解析JSON取用户名","variables":[{"key":"name","type":"text","default":""},{"key":"found","type":"bool","default":false}],
-             "steps":[{"unit":"data.json","in":{"text":"{\"user\":{\"name\":\"demo\"}}","path":"user.name"},"out":{"value":"name","found":"found"}},
-                      {"unit":"ui.toast","in":{"text":{"var":"name"}}}]}
+            [action] name="解析JSON取用户名"
+            [variables]
+            var name: text = ""
+            var found: bool = false
+            [steps]
+            data.json text="{\"user\":{\"name\":\"demo\"}}" path="user.name" -> value=name found=found
+            ui.toast text=${name}
             """);
 
         // 引擎覆盖样例（正则 + 求和），非形态推荐。
         yield return new("剪贴板百分比求和", "文本", """
-            {"name":"剪贴板百分比求和","variables":[{"key":"raw","type":"text","default":""},{"key":"nums","type":"list","default":[]},{"key":"total","type":"number","default":0}],
-             "steps":[{"unit":"text.clipboard","in":{"operation":"read"},"out":{"text":"raw"}},
-                      {"unit":"text.regex","in":{"text":{"var":"raw"},"pattern":"(-?\\d+(?:\\.\\d+)?)\\s*%","group":1},"out":{"list":"nums"}},
-                      {"unit":"data.list","in":{"operation":"sum","list":{"var":"nums"}},"out":{"number":"total"}},
-                      {"unit":"text.clipboard","in":{"operation":"write","text":"合计 ${total}%"}}]}
+            [action] name="剪贴板百分比求和"
+            [variables]
+            var raw: text = ""
+            var nums: list = []
+            var total: number = 0
+            [steps]
+            text.clipboard operation="read" -> text=raw
+            text.regex text=${raw} pattern="(-?\\d+(?:\\.\\d+)?)\\s*%" group=1 -> list=nums
+            data.list operation="sum" list=${nums} -> number=total
+            text.clipboard operation="write" text="合计 ${total}%"
             """);
 
         yield return new("选中文件运行命令", "脚本", """
-            {"name":"选中文件运行命令","variables":[{"key":"path","type":"text","default":""},{"key":"found","type":"bool","default":false},{"key":"stdout","type":"text","default":""},{"key":"ok","type":"bool","default":false}],
-             "steps":[{"unit":"file.selection","out":{"first":"path","found":"found"}},
-                      {"unit":"flow.if","when":{"rows":[{"left":{"var":"found"},"op":"isFalse"}]},"then":[{"unit":"flow.stop"}]},
-                      {"unit":"app.runCommand","in":{"command":"python --version","capture":true},"out":{"stdout":"stdout","ok":"ok"}},
-                      {"unit":"flow.if","when":{"rows":[{"left":{"var":"ok"},"op":"isFalse"}]},"then":[{"unit":"ui.toast","in":{"text":"脚本失败"}}]},
-                      {"unit":"ui.toast","in":{"text":{"var":"stdout"}}}]}
+            [action] name="选中文件运行命令"
+            [variables]
+            var path: text = ""
+            var found: bool = false
+            var stdout: text = ""
+            var ok: bool = false
+            [steps]
+            file.selection -> first=path found=found
+            flow.if left=${found} op="isFalse"
+              flow.stop
+            app.runCommand command="python --version" capture=true -> stdout=stdout ok=ok
+            flow.if left=${ok} op="isFalse"
+              ui.toast text="脚本失败"
+            ui.toast text=${stdout}
             """);
 
         yield return new("激活窗口并按控件名点击", "桌面", """
-            {"name":"激活窗口并点确定","steps":[
-              {"unit":"window.operate","in":{"operation":"activate","title":"记事本"}},
-              {"unit":"ui.uia","in":{"name":"确定","action":"click","timeoutMs":8000}}]}
+            [action] name="激活窗口并点确定"
+            [steps]
+            window.operate operation="activate" title="记事本"
+            ui.uia name="确定" action="click" timeoutMs=8000
             """);
 
         yield return new("用 ui.xaml 显示信息卡", "界面", """
-            {"name":"显示信息卡","variables":[{"key":"title","type":"text","default":"示例"}],
-             "steps":[{"unit":"ui.xaml","in":{"xaml":"<Window xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" Title=\"示例\" Width=\"360\" Height=\"200\"><StackPanel Margin=\"16\"><TextBlock Text=\"{Binding title}\" /></StackPanel></Window>","data":{"title":"title"},"mode":"show"}}]}
+            [action] name="显示信息卡"
+            [variables]
+            var title: text = "示例"
+            [steps]
+            ui.xaml xaml="<Window xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" Title=\"示例\" Width=\"360\" Height=\"200\"><StackPanel Margin=\"16\"><TextBlock Text=\"{Binding title}\" /></StackPanel></Window>" data={"title":"title"} mode="show"
             """);
 
         // 引擎覆盖样例（列表 + 结果窗口），非形态推荐。
         yield return new("列表去重排序显示", "数据", """
-            {"name":"列表去重排序显示","variables":[{"key":"raw","type":"list","default":["b","a","b"]},{"key":"unique","type":"list","default":[]},{"key":"sorted","type":"list","default":[]}],
-             "steps":[{"unit":"data.list","in":{"operation":"unique","list":{"var":"raw"}},"out":{"list":"unique"}},
-                      {"unit":"data.list","in":{"operation":"sort","list":{"var":"unique"}},"out":{"list":"sorted"}},
-                      {"unit":"ui.textWindow","in":{"mode":"show","title":"结果","text":{"var":"sorted"},"monospace":true}}]}
+            [action] name="列表去重排序显示"
+            [variables]
+            var raw: list = ["b","a","b"]
+            var unique: list = []
+            var sorted: list = []
+            [steps]
+            data.list operation="unique" list=${raw} -> list=unique
+            data.list operation="sort" list=${unique} -> list=sorted
+            ui.textWindow mode="show" title="结果" text=${sorted} monospace=true
             """);
 
-        // 第 12 条：复制一个正式动作 → 只改 description → check / diff（不碰正式库）。
+        // 第 12 条：复制一个正式动作 → 只改 description → check / sourceDiff（不碰正式库）。
         yield return new("复制正式动作并最小改动", "改动作", "");
 
-        // 第 13 条：脚本动作 create(shape=script) → write(source) → check。
+        // 第 13 条：脚本动作 create(shape=script, text=脚本体) → check。
         yield return new("脚本动作写选区记录", "文本 / 表格 / 数据", "", Script: true);
 
         // 第 14 条：无路线命中的冷启动（关键词刻意不落在任何路线词上）。
         yield return new("未知单元冷启动（二维码生成）", "冷启动未知单元", """
-            {"name":"生成二维码并提示","variables":[{"key":"file","type":"text","default":""}],
-             "steps":[{"unit":"image.qrcodeGen","in":{"text":"https://example.com","size":240},"out":{"file":"file"}},
-                      {"unit":"ui.toast","in":{"text":"二维码已生成：${file}","durationMs":3000}}]}
+            [action] name="生成二维码并提示"
+            [variables]
+            var file: text = ""
+            [steps]
+            image.qrcodeGen text="https://example.com" size=240 -> file=file
+            ui.toast text="二维码已生成：${file}" durationMs=3000
             """, ColdStart: true);
     }
 

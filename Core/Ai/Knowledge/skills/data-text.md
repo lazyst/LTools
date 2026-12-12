@@ -30,15 +30,11 @@
 
 ## 参数模板
 
-```json
-{ "tool": "ltools_staging_patch", "arguments": { "draftId": "<id>", "patch": [
-  { "op": "add", "path": "/steps/-", "value": {
-    "unit": "data.json",
-    "in": { "text": "{\"user\":{\"name\":\"demo\"}}", "path": "user.name" },
-    "out": { "value": "名字", "found": "找到了" }
-  } }
-] } }
+```text
+data.json text="{\"user\":{\"name\":\"demo\"}}" path="user.name" -> value=名字 found=找到了
 ```
+
+放进 `create(text)` 的 `[steps]`；已有草稿就用 `staging_edit` 把这一行并进相邻行。
 
 ## Not for
 

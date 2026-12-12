@@ -814,7 +814,7 @@ internal static class DraftStore
     /// 草稿资产审计：文件类型 / 单文件大小 / 草稿总量。check / run / promote 共用。
     /// </summary>
     /// <remarks>
-    /// 通过 MCP 写文件会当场拒绝；但 <c>staging_open</c> 给了绝对目录，agent 用自己的 fs 直接写就能绕过，
+    /// 通过 MCP 写文件会当场拒绝；但草稿目录本身可写，agent 用自己的 fs 直接写就能绕过，
     /// 所以检查 / 采纳前必须再扫一遍。否则一个几 GB 的文件或安装包会被原样复制进正式动作。
     /// </remarks>
     public static IReadOnlyList<ActionIssue> ValidateAssets(string id)

@@ -58,7 +58,7 @@ internal static class Program
             string bigError = Rejects(() => Call(draftStore, "WriteFile", id, "big.txt", new byte[5 * 1024 * 1024]));
             Check(bigError.Contains("上限"), "超过 4 MB 被拒：" + bigError);
 
-            // staging_open 给出绝对目录，agent 用自带 fs 直写会绕过 WriteFile；check / 采纳前的资产审计要能补拦。
+            // 草稿目录本身可写，agent 用自带 fs 直写会绕过 WriteFile；check / 采纳前的资产审计要能补拦。
             string bypass = Path.Combine(filesDir, "tool.exe");
             File.WriteAllBytes(bypass, new byte[] { 1, 2, 3 });
             var issues = ((IEnumerable<object>)Call(draftStore, "ValidateAssets", id)!).ToList();
@@ -94,7 +94,7 @@ internal static class Program
             string missing = Rejects(() => RunCommand("echo hi", actionDir, "no-such-dir"));
             Check(missing.Contains("工作目录不存在"), "不存在的工作目录报错：" + missing);
 
-            // —— ④ staging_check 预检脚本语法（checkScripts 可关） ——
+            // —— ④ staging_check 预检脚本语法（总是查） ——
             if (python != null)
             {
                 string programPath = (string)Call(draftStore, "ProgramPath", id)!;
@@ -103,15 +103,10 @@ internal static class Program
                     new UTF8Encoding(false));
 
                 var handlers = Type("LTools.Core.Ai.AiToolHandlers");
-                var checkedAll = (Dictionary<string, object?>)Call(handlers, "StagingCheck", id, true)!;
+                var checkedAll = (Dictionary<string, object?>)Call(handlers, "StagingCheck", id, false)!;
                 bool scriptError = ((IEnumerable<Dictionary<string, object?>>)checkedAll["issues"]!)
                     .Any(issue => ((string)issue["message"]!).Contains("脚本语法检查失败"));
                 Check(!(bool)checkedAll["ok"]! && scriptError, "staging_check 拦住语法错误");
-
-                var structural = (Dictionary<string, object?>)Call(handlers, "StagingCheck", id, false)!;
-                bool scriptErrorSkipped = !((IEnumerable<Dictionary<string, object?>>)structural["issues"]!)
-                    .Any(issue => ((string)issue["message"]!).Contains("脚本语法检查失败"));
-                Check((bool)structural["ok"]! && scriptErrorSkipped, "checkScripts=false 只做结构校验");
             }
         }
         finally

@@ -8,19 +8,28 @@ namespace AiSmoke;
 
 /// <summary>
 /// AI 写作闭环的端到端冒烟：直接调 MCP 工具实现，覆盖
-/// guide → units → create → patch → check → save → history / diff / export / preview → restore → run，
-/// 以及 revision 冲突与错误包形状。可重复执行，结束时删除自己建的草稿。
+/// guide → units → create(text) → read → edit → check → run → save →
+/// history / diff / export / adoption_preview → restore，以及 revision 冲突与错误包形状。
+/// 可重复执行，结束时删除自己建的草稿。
 /// </summary>
 internal static class Program
 {
     private static int _pass, _fail;
+
+    private const string StartText = """
+        [action] name="AI 冒烟"
+        [steps]
+        flow.set name="x" value=1
+        flow.delay ms=1
+        """;
 
     private static async Task<int> Main()
     {
         Console.OutputEncoding = System.Text.Encoding.UTF8;
 
         string title = "AI 冒烟 " + Guid.NewGuid().ToString("N")[..6];
-        Dictionary<string, object?> created = AiToolHandlers.StagingCreate(title, "e2e smoke", null, "action", null);
+        Dictionary<string, object?> created = AiToolHandlers.StagingCreate(title, "e2e smoke", null,
+            text: StartText);
         string id = (string)created["draftId"]!;
         string revision = (string)created["revision"]!;
         string? exportPath = null;
@@ -30,43 +39,74 @@ internal static class Program
             GuideAndUnits();
             Skills();
 
-            // create → patch：两步（flow.set 设变量 + ui.toast 引用它）。
-            var patchDoc = JsonDocument.Parse("""
-                [
-                  { "op": "add", "path": "/steps/-", "value": { "unit": "flow.set", "in": { "name": "x", "value": 1 } } },
-                  { "op": "add", "path": "/steps/-", "value": { "unit": "data.calc", "in": { "operation": "add", "a": 1, "b": 2 }, "out": { "number": "y" } } }
-                ]
-                """);
-            Dictionary<string, object?> patched = AiToolHandlers.StagingPatch(id, patchDoc.RootElement, revision);
-            string revision2 = (string)patched["revision"]!;
-            Ok(revision2 != revision, "patch 后 revision 应变化");
-            Ok(((IList)patched["changed"]!).Count == 2, "patch 应报告 2 个变更路径");
+            // 读：整份文本 + 按行切片。
+            Dictionary<string, object?> read = AiToolHandlers.StagingRead(id);
+            string text = (string)read["text"]!;
+            Ok(text.Contains("[steps]", StringComparison.Ordinal), "read 应回整份动作文本");
+            Ok((int)read["totalLines"]! >= 4, "read 应回总行数");
+            Dictionary<string, object?> slice = AiToolHandlers.StagingRead(id, 3, 2);
+            Ok((int)slice["lineCount"]! == 2 && ((string)slice["text"]!).Split('\n').Length == 2,
+                "read(lineStart, lineCount) 应只回两行");
 
-            // revision 冲突：旧 revision 再写必须拒绝。
+            // edit：只改 delay 那一行，其余不变。
+            string[] before = text.Split('\n');
+            string delay = before.First(line => line.StartsWith("flow.delay", StringComparison.Ordinal));
+            string delayNew = delay.Replace("ms=1", "ms=2", StringComparison.Ordinal);
+            Dictionary<string, object?> edited = AiToolHandlers.StagingEdit(id, Edits((delay, delayNew)), revision);
+            revision = (string)edited["revision"]!;
+            Ok(revision != (string)created["revision"]!, "edit 后 revision 应变化");
+            Ok(edited["applied"] is IList one && one.Count == 1, "edit 应报告应用 1 项");
+            string afterEdit = (string)(AiToolHandlers.StagingRead(id)["text"]!);
+            string[] after = afterEdit.Split('\n');
+            bool othersSame = after.Length == before.Length;
+            for (int i = 0; i < before.Length && othersSame; i++)
+                if (!before[i].StartsWith("flow.delay", StringComparison.Ordinal))
+                    othersSame = after[i] == before[i];
+            Ok(othersSame && afterEdit.Contains(delayNew, StringComparison.Ordinal), "只改命中那一行，其余字节不变");
+
+            // revision 冲突：旧 revision 再改必须拒绝，内容不变。
             bool conflict = false;
-            try { AiToolHandlers.StagingPatch(id, patchDoc.RootElement, revision); }
+            try { AiToolHandlers.StagingEdit(id, Edits((delayNew, delay)), (string)created["revision"]!); }
             catch (Exception ex) when (ex.GetType().Name == "DraftConflictException") { conflict = true; }
             Ok(conflict, "旧 revision 应触发 version_conflict");
 
-            // open sections：只取 steps，不返回 variables。
-            Dictionary<string, object?> opened = AiToolHandlers.StagingOpen(id, "steps");
-            Ok(opened["program"] is JsonObject sliced && sliced.ContainsKey("steps") && !sliced.ContainsKey("variables"),
-                "open(sections=steps) 只应返回 steps");
+            // 歧义：两处同名整批不落盘。
+            const string dup = """
+                [action] name="AI 冒烟 · 歧义"
+                [steps]
+                flow.set name="x" value=1
+                flow.set name="x" value=1
+                """;
+            Dictionary<string, object?> dupWritten = AiToolHandlers.StagingWrite(id, dup, revision);
+            string dupRevision = (string)dupWritten["revision"]!;
+            string dupText = (string)(AiToolHandlers.StagingRead(id)["text"]!);
+            string dupLine = dupText.Split('\n')
+                .First(line => line.StartsWith("flow.set", StringComparison.Ordinal));
+            string beforeRejected = (string)(AiToolHandlers.StagingRead(id)["text"]!);
+            Dictionary<string, object?> rejected = AiToolHandlers.StagingEdit(id,
+                Edits((dupLine, dupLine.Replace("value=1", "value=2", StringComparison.Ordinal))), dupRevision);
+            Ok(rejected["ok"] is false, "两处命中应失败");
+            Ok(((Dictionary<string, object?>)((IList)rejected["failed"]!)[0]!)["code"] as string == "ambiguous_edit",
+                "不唯一给 ambiguous_edit");
+            Ok(rejected["revision"] as string == dupRevision, "失败时 revision 不变");
+            Ok((string)(AiToolHandlers.StagingRead(id)["text"]!) == beforeRejected, "失败回执不改内容");
 
-            // check：runnable、checksUnavailable、issues 带 hint/docs。
-            Dictionary<string, object?> check = AiToolHandlers.StagingCheck(id, checkScripts: false);
+            // 回到合法草稿再走保存链路。
+            Dictionary<string, object?> restoredText = AiToolHandlers.StagingWrite(id, StartText, dupRevision);
+            revision = (string)restoredText["revision"]!;
+
+            // check：runnable、无 checkToken。
+            Dictionary<string, object?> check = AiToolHandlers.StagingCheck(id);
             Ok(check["runnable"] is true, $"check 应 runnable（blocking={(check["blocking"] ?? "?")}）");
-            Ok(((IList)check["checksUnavailable"]!).Contains("scriptSyntax"), "checkScripts=false 应标 scriptSyntax 未检查");
-            foreach (Dictionary<string, object?> issue in Rows(check["issues"]))
-            {
-                Ok(issue.ContainsKey("hint") && issue.ContainsKey("docs"), "每条 issue 应带 hint / docs");
-                break;
-            }
+            Ok(!check.ContainsKey("checkToken"), "check 不再回 checkToken");
+            Ok(check["shape"] is "steps", "check 应回 shape=steps");
 
             // save → history → diff（无改动）。
-            Dictionary<string, object?> saved = AiToolHandlers.StagingSave(id, revision2, "smoke save");
+            Dictionary<string, object?> saved = AiToolHandlers.StagingSave(id, revision, "smoke save");
             Ok(saved["savedRevision"] is string savedRevision0 && savedRevision0.Length > 0,
                 "save 后应回 savedRevision");
+            Ok(saved["check"] is Dictionary<string, object?> nested && nested["blocking"] is 0,
+                "save 总是先校验，回执带 check.blocking");
             string savedRevision = (string)saved["savedRevision"]!;
 
             Dictionary<string, object?> history = AiToolHandlers.StagingHistory(id);
@@ -91,25 +131,23 @@ internal static class Program
             Ok(preview["needsHuman"] is IList human && human.Count == 0, "普通草稿不应有需要人步骤");
 
             // 改一下，再恢复快照。
-            var extra = JsonDocument.Parse("""
-                [ { "op": "add", "path": "/steps/-", "value": { "unit": "flow.delay", "in": { "ms": 1 } } } ]
-                """);
-            Dictionary<string, object?> patched2 = AiToolHandlers.StagingPatch(id, extra.RootElement, savedRevision);
-            Dictionary<string, object?> restored = AiToolHandlers.StagingRestore(id, snapshot,
+            Dictionary<string, object?> patched2 = AiToolHandlers.StagingEdit(id,
+                Edits((delayNew, delayNew.Replace("ms=2", "ms=3", StringComparison.Ordinal))), savedRevision);
+            Dictionary<string, object?> afterRestore = AiToolHandlers.StagingRestore(id, snapshot,
                 (string)patched2["revision"]!);
-            Ok((string?)restored["revision"] == savedRevision, "restore 应回到保存版本");
+            Ok((string?)afterRestore["revision"] == savedRevision, "restore 应回到保存版本");
 
-            // run：AllowRealRun 关着是 real_run_disabled；开着就无害地跑一次（flow.set + toast）。
-            RunSmoke(id, savedRevision);
+            // run：AllowRealRun 关着是 real_run_disabled；开着就无害地跑一次。
+            RunSmoke(id);
 
-            // 错误包形状：用过期 revision 触发冲突，验证 code / hint / docs / stateUnknown。
-            using var bad = JsonDocument.Parse("""{ "name": "x", "steps": [] }""");
+            // 错误包形状：过期 revision 触发冲突，验证 code / hint / docs / stateUnknown，且没有 error 别名。
             string errorJson = AiToolHandlers.Call("ltools_staging_write", id,
-                () => AiToolHandlers.StagingWrite(id, bad.RootElement, "deadbeefdeadbeefdeadbeefdeadbeef"));
+                () => AiToolHandlers.StagingWrite(id, StartText, "deadbeefdeadbeefdeadbeefdeadbeef"));
             using var errorDoc = JsonDocument.Parse(errorJson);
             JsonElement root = errorDoc.RootElement;
             Ok(root.GetProperty("ok").GetBoolean() == false, "错误回执 ok 应为 false");
             Ok(root.GetProperty("code").GetString() == "version_conflict", "错误回执 code 应为 version_conflict");
+            Ok(!root.TryGetProperty("error", out _), "错误回执不再有 error 别名");
             Ok(root.GetProperty("hint").GetString()?.Length > 0, "错误回执应带 hint");
             Ok(root.GetProperty("docs").GetArrayLength() > 0, "错误回执应带 docs");
             Ok(root.TryGetProperty("stateUnknown", out _), "错误回执应带 stateUnknown");
@@ -140,19 +178,18 @@ internal static class Program
         return _fail == 0 ? 0 : 1;
     }
 
-    private static void RunSmoke(string id, string revision)
+    private static void RunSmoke(string id)
     {
         string requestId = "smoke-" + id;
         try
         {
-            Dictionary<string, object?> run = AiToolHandlers.StagingRun(id, null, null, revision,
+            Dictionary<string, object?> run = AiToolHandlers.StagingRun(id, null, null,
                 null, "workingCopy", requestId);
             string runId = (string)run["runId"]!;
             Ok((string?)run["source"] == "workingCopy", "run 应回 source=workingCopy");
-            Ok((string?)run["sourceRevision"] == revision, "run 应回 sourceRevision");
 
             // requestId 幂等：同一 requestId 不重复执行。
-            Dictionary<string, object?> again = AiToolHandlers.StagingRun(id, null, null, revision,
+            Dictionary<string, object?> again = AiToolHandlers.StagingRun(id, null, null,
                 null, "workingCopy", requestId);
             Ok((string?)again["runId"] == runId, "同一 requestId 应复用 runId");
 
@@ -201,15 +238,15 @@ internal static class Program
         Dictionary<string, object?> catalog = AiToolHandlers.Knowledge("skills", null, null, false);
         Ok(((string)catalog["content"]!).Contains("skills/author-action"), "skills 目录应列出技能");
         Dictionary<string, object?> skill = AiToolHandlers.Knowledge("skills/author-action", null, null, false);
-        Ok(((string)skill["content"]!).Contains("staging_patch"), "author-action 应说明增量写（staging_patch）");
+        Ok(((string)skill["content"]!).Contains("staging_edit"), "author-action 应说明增量写（staging_edit）");
     }
 
-    private static List<Dictionary<string, object?>> Rows(object? value) =>
-        value is IEnumerable enumerable and not string
-            ? enumerable.Cast<object>()
-                .OfType<Dictionary<string, object?>>()
-                .ToList()
-            : new List<Dictionary<string, object?>>();
+    private static JsonElement Edits(params (string Old, string New)[] rows) =>
+        JsonSerializer.SerializeToElement(rows.Select(row => new Dictionary<string, object?>
+        {
+            ["oldText"] = row.Old,
+            ["newText"] = row.New,
+        }).ToList());
 
     private static void Ok(bool condition, string message)
     {

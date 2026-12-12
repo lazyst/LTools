@@ -1,6 +1,6 @@
 # AI golden task（v2：计量 + 冷启动）
 
-固定样例回放：**不调用模型**，把预置的 `program` / `source` 通过真实 MCP 客户端逐条执行，
+固定样例回放：**不调用模型**，把预置的整份动作文本 / 脚本体通过真实 MCP 客户端逐条执行，
 验证「用最少往返写出可通过校验的草稿」，同时记录 token 相关数字：
 每次调用的请求 / 回执字符、每任务总字符、上下文输入估算、模型步数与按工具拆解。
 不是自动评分：首次 check 是否 runnable、工具调用数与失败归因仍逐条列出。
@@ -13,15 +13,14 @@
 
 ```powershell
 cd tests\AiGolden
-dotnet run -- --label "P0 基线"     # 优化前
-dotnet run -- --label "P1P2 后"     # 优化后；同名 label 覆盖
+dotnet run -- --label "P2 基线"     # 本轮基线
+dotnet run -- --label "P2"          # 复测；同名 label 覆盖
 ```
 
 3. 结果写进 `golden-results.md`（验收数字 + 每轮明细 + 前后对比）与 `golden-results.json`
    （多轮按 label 保留，markdown 从它重算）。
-4. 工具能力按 `tools/list` 探测：老服务走 create → write → check，新服务走
-   `create(program, check=true) → save(checkToken)`，同一份 harness 可测前后两版。
-   另有 `--dump-schema` 只打印常驻工具 JSON Schema（排查 tools/list 体积）。
+4. 写作面只有一种内容参数：`create(text, check=true) → save`；第 12 条先 `read` 再 `edit`，
+   第 13 条 `shape=script` 的 `text` 是脚本体。另有 `--dump-schema` 只打印常驻工具 JSON Schema（排查 tools/list 体积）。
 
 ## 14 条任务
 
@@ -38,24 +37,24 @@ dotnet run -- --label "P1P2 后"     # 优化后；同名 label 覆盖
 | 9 | 激活记事本，按名字点「确定」 | `window.operate` + `ui.uia` | 控件优先于坐标 |
 | 10 | 弹一个信息卡，显示变量 title | `ui.xaml` | 根必须是 `Window` |
 | 11 | 列表去重、排序后显示 | `data.list` + `ui.textWindow` | 两次 `data.list`；引擎覆盖样例 |
-| 12 | 复制一个正式动作，只改说明，确认差异 | `actions_list` + `staging_create(copyFromActionId)` + `staging_patch` + `check(sourceDiff)` | 正式库只读；patch(blocking=0) 回 checkToken，这里的 check 只为 sourceDiff |
-| 13 | 脚本动作写选区记录 | `script.action` | create(shape=script, source, check) |
+| 12 | 复制一个正式动作，只改说明，确认差异 | `actions_list` + `staging_create(copyFromActionId)` + `read` + `edit` + `check(detail)` | 正式库只读；只换 `[action]` 那一行，`detail=true` 看 sourceDiff |
+| 13 | 脚本动作写选区记录 | `script.action` | create(shape=script, text=脚本体, check) |
 | 14 | 生成二维码并提示（构造无路线命中的任务） | `image.qrcodeGen` + `ui.toast` | guide 未命中 → units 索引 + 规格卡冷启动发现 |
 
 ## 记录口径
 
-- **工具调用数**：guide(brief) / create(带 program + check) / save = 3（真跑时 4）；
+- **工具调用数**：guide(brief) / create(text + check) / save = 3（真跑时 4）；
   第 12 条多 actions_list，第 14 条多 units 索引与规格卡。
 - **请求 / 回执字符**：`JsonSerializer.Serialize(arguments)` 与 MCP 回执正文的字符数（UTF-16）。
 - **输入估算**：`工具列表字符 × 调用次数 + 每次调用前累计的请求 + 回执`，近似模型实际看到的上下文总量。
 - **按工具拆解**：本轮全部调用（含探针 / 真实动作库往返 / 清理）的聚合。
-- **首次 check**：`checkScripts=false` 下的 `ok && runnable`；warning 不算失败，但要读。
-- **check / run_output 次数**：每任务单独记；`create(check=true)`、`patch(blocking=0)` 已带 `checkToken` 的
-  任务不再补 check；`staging_run(wait:true)` 已拿终态就不再补 `run_output`（第 12 条的 check 只为 `sourceDiff`）。
+- **首次 check**：`create(check=true)` 回执里的 `ok && runnable`；warning 不算失败，但要读。
+- **check / run_output 次数**：每任务单独记；`create(check=true)` 已检过就不再补 check；
+  `staging_run(wait:true)` 已拿终态就不再补 `run_output`（第 12 条的 check 只为 `sourceDiff`）。
 - **真跑 / 轨迹视图**：额外建一个 `flow.set + data.calc` 的无副作用草稿，`staging_run(wait:true)` 一次，
   确认 `state=ok`、`traceTotal≥2`、`outputs.y=3`；`AllowRealRun=false` 时跳过（护栏由 `tests/AiSmoke` 覆盖）。
 - **探针**：guide(默认 / brief / 任务，各 ≤2,000 字符)、units 索引（≤3,200）、干净 / 错误 check、StepText 2 步往返。
-- **真实动作库文本往返**：最多 5 份正式动作 `open(format=text)` → `write(stepsText)` → `open(format=text)`，
+- **真实动作库文本往返**：最多 5 份正式动作 `read` → `write(text)` → `read`，
   两次文本必须一字不差。
 
 ## 当前结果

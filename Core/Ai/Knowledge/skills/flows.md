@@ -29,16 +29,12 @@
 
 ## 参数模板
 
-```json
-{ "tool": "ltools_staging_patch", "arguments": { "draftId": "<id>", "patch": [
-  { "op": "add", "path": "/steps/-", "value": {
-    "unit": "flow.forEach",
-    "in": { "items": { "var": "名单" } },
-    "out": { "item": "当前项", "index": "下标" },
-    "body": [ { "unit": "ui.toast", "in": { "text": "${当前项}" } } ]
-  } }
-] } }
+```text
+flow.forEach items=${名单} -> item=当前项 index=下标
+  ui.toast text=${当前项}
 ```
+
+放进 `create(text)` 的 `[steps]`；已有草稿就用 `staging_edit` 换掉那几行。
 
 ## Not for
 

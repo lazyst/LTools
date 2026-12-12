@@ -66,14 +66,14 @@ internal static partial class AiToolHandlers
     /// <summary>写工具：连接中断后可能已经部分生效，回执带 <c>stateUnknown</c> 让 agent 先重读。</summary>
     private static readonly HashSet<string> WriteTools = new(StringComparer.Ordinal)
     {
-        "ltools_staging_create", "ltools_staging_write", "ltools_staging_patch", "ltools_staging_save",
+        "ltools_staging_create", "ltools_staging_read", "ltools_staging_write", "ltools_staging_edit", "ltools_staging_save",
         "ltools_staging_delete", "ltools_staging_restore", "ltools_staging_run", "ltools_run_stop",
     };
 
     /// <summary>错误码 → 下一步（hint / 该读的文档 / 能不能重试）。</summary>
     private static (string Hint, string[] Docs, bool Retryable) Advice(string code) => code switch
     {
-        "version_conflict" => ("草稿内容已被改动：先 staging_open 重读 revision，再决定是否重写。",
+        "version_conflict" => ("草稿内容已被改动：先 staging_read 重读 revision，再决定是否重写。",
             new[] { "rules", "format" }, true),
         "unknown_unit" => ("键不在注册表：用 units 查（先试别名），别发明键。",
             new[] { "units", "index" }, true),
@@ -88,13 +88,13 @@ internal static partial class AiToolHandlers
         "busy" => ("已有自动化在跑：等结束或 run_stop，不排队。", new[] { "rules" }, true),
         "check_failed" => ("先 staging_check 修 error（看 issues.path 与每条的 hint）。",
             new[] { "format", "rules" }, true),
-        "invalid_program" => ("program 形状不对：按 format 检查，或 staging_open 重读当前内容。",
+        "invalid_program" => ("动作文本形状不对：先 staging_read 重读当前文本。",
             new[] { "format" }, true),
         "invalid_inputs" => ("参数形状不对：按工具说明给（如 inputs 是 JSON 对象）。",
             new[] { "format" }, false),
-        "invalid_path" => ("步骤路径不存在：先 staging_open 看已展开的 steps 路径。",
+        "invalid_path" => ("步骤路径不存在：先 staging_read 看步骤行与 staging_check 的 path。",
             new[] { "format" }, true),
-        "internal_error" => ("内部错误：先 staging_open 看当前 revision 与内容，再决定是否重试。",
+        "internal_error" => ("内部错误：先 staging_read 看当前 revision 与内容，再决定是否重试。",
             new[] { "rules" }, false),
         "timeout" => ("超时：确认目标存在；等待类超时看 done / found，不要当异常。",
             new[] { "rules" }, true),
@@ -110,7 +110,6 @@ internal static partial class AiToolHandlers
         {
             ["ok"] = false,
             ["code"] = code,
-            ["error"] = code,          // 兼容旧客户端：error 与 code 同值
             ["message"] = message,
             ["hint"] = hint,
             ["docs"] = docs,

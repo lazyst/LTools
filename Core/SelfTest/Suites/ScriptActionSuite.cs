@@ -35,7 +35,7 @@ internal static class ScriptActionSuite
         cases.Add(new("scriptAction", "参数同步：按 Main 重建输入变量，local 保留", SyncParams));
         cases.Add(new("scriptAction", "参数同步：同名 local / 缺 direction 都按参数处理，不留重名", SyncSameNameVariables));
         cases.Add(new("scriptAction", "运行：同名空变量回落到签名默认值", RunSameNameEmptyVariable));
-        cases.Add(new("scriptAction", "校验：同名变量给 warning 与 remove fix", ValidateSameNameVariable));
+        cases.Add(new("scriptAction", "校验：同名变量给 warning（脚本文本无变量行，不给 fix）", ValidateSameNameVariable));
         cases.Add(new("scriptAction", "运行：参数来自变量、return 成为输出", RunMain));
         cases.Add(new("scriptAction", "运行：参数没同步时用签名默认值", RunUnsyncedDefaults));
         cases.Add(new("scriptAction", "运行：文件源码优先，菜单也从文件来", RunFromFile));
@@ -359,8 +359,10 @@ internal static class ScriptActionSuite
                 {"name":"重名","variables":[{"key":"file","type":"text"}],
                  "steps":[{"unit":"script.action","in":{"source":"string Main(string file = \"D:/x.md\") => file;"}}]}
                 """);
+            ActionProgram clash = JsonSerializer.Deserialize<ActionProgram>(doc.RootElement.GetRawText(),
+                DraftStore.Json)!;
             Dictionary<string, object?> created = AiToolHandlers.StagingCreate("重名警告", "params", null,
-                program: doc.RootElement, check: true);
+                text: ProgramText.Write(clash), check: true);
             id = (string)created["draftId"]!;
             var check = (Dictionary<string, object?>)created["check"]!;
             Check.True(check["ok"] is true, "重名只是 warning，check 仍应 ok");
@@ -368,13 +370,9 @@ internal static class ScriptActionSuite
             var issues = ((List<object?>)check["issues"]!).OfType<Dictionary<string, object?>>().ToList();
             Dictionary<string, object?>? row = issues.FirstOrDefault(item =>
                 ((string?)item["message"])?.Contains("与 Main 参数同名", StringComparison.Ordinal) == true);
-            Check.True(row?["fix"] is Dictionary<string, object?>,
-                "重名 warning 应带 fix（提示：" + row?["hint"] + "）");
-            if (row?["fix"] is Dictionary<string, object?> fix)
-            {
-                Check.Equal("/variables/0", (string)fix["pointer"]!, "fix 指到变量表条目");
-                Check.Equal("remove", (string)fix["op"]!, "fix 是 remove");
-            }
+            Check.True(row != null && !row.ContainsKey("fix"),
+                "脚本形态的文本里没有变量行，不该给无法落地的 fix");
+            Check.Contains((string?)row?["hint"] ?? "", "删掉这条变量", "hint 说清怎么改");
         }
         finally
         {

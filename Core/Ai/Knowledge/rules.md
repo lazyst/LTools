@@ -24,20 +24,20 @@
 
 ## 五步循环
 
-`guide` → `create(program|stepsText, check=true)` →（按需 `patch` / `run`）→ `save(checkToken)`
+`guide` → `create(text, check=true)` →（按需 `read` / `edit` / `run`）→ `save`
 
-- 步骤写成「一行一步」文本：`create(stepsText, check=true)` 一次拿草稿 + revision + compact check；
-  整份动作文本用 `open(format="text")` 读回，写完再 open 一致。
-- `create` / `write` / `patch` / `check` 都回 `revision`，直接用；只有并发冲突（`version_conflict`）才重读。
+- `text` 是整份动作文本（`[action]` / `[variables]` / `[steps]` / `[sub 名字]`）或脚本体：`create(text, check=true)` 一次拿草稿 + revision + compact check；
+  `staging_read` 按行读回（`lineStart` / `lineCount`），写完再读一致。
+- `create` / `write` / `edit` / `check` 都回 `revision`，直接用；只有并发冲突（`version_conflict`）才重读。
 - `guide(task)` 给路线（≤2 条）与 `ruleIds`；参数查 `units(key)` 规格卡，示例照抄后只改参数。
-- `staging_patch` 做最小改动；`staging_write` 整份覆盖；两者默认不回 diff（要就 `diff=true`）。
-- 回执 `pipeline`：`stage / next / canSkip`；`create(check)` / `patch(blocking=0)` 回 `checkToken`；
-  机械错误按 `issues[].fix` patch。
-- `check` 默认 compact：`ok` / `blocking` / `warning` / `errors≤5` / `issues≤5` / `checkToken`。
-  要 `usedSpecs` / `schema` / `sourceDiff` 时传 `sections`；只证明结构与脚本语法，`runnable=true` 才允许跑。
-- `check` 通过即可交付；`save` 用 `checkToken` 冻结这一版（不给 token 会自动 check，有 error 拒绝保存）。
+- `staging_edit(edits)` 做最小改动（一批全成或全不落盘）；`staging_write(text)` 整份覆盖。
+- 回执 `pipeline`：`stage / next / canSkip`；机械错误按 `issues[].fix.edits` 原样喂 `staging_edit`。
+- 要 `usedSpecs` / `schema` / `sourceDiff` 时给 `detail=true`。
+- `check` 默认 compact：`ok` / `blocking` / `warning` / `errors≤5` / `issues≤5`（问题带 `line` 与 `fix.edits`）。
+  只证明结构与脚本语法，`runnable=true` 才允许跑。
+- `check` 通过即可交付；`save` 会先校验再冻结这一版，有 error 拒绝保存。
 - 真跑只在用户要求或静态无法判定时。
-  `staging_run(wait:true)` 一次拿终态与 `outputs`；`traces=true` 才有前 20 条轨迹，完整轨迹用 `run_output` 分页。
+  `staging_run(wait:true)` 一次拿终态与 `outputs`；完整轨迹用 `run_output` 分页。
 - 不可逆步骤（提交 / 删除 / 发送 / 付款）放最后，用 `stopBeforePath` 先跑前半段。
 
 ## 失败怎么走
@@ -57,8 +57,8 @@
 
 ## 读取纪律
 
-- `tools/list` 只挂 9 个常驻工具；其余（`probe` / `screenshot` / `uia_tree` / `actions_get` / `staging_open` /
-  `staging_list` / `staging_delete` / `health` / `browser_*` …）**按名字调用**；清单见 `guide.more` 或 `health.toolGroups`。
+`tools/list` 只挂 10 个常驻工具；其余（`probe` / `screenshot` / `uia_tree` / `actions_get` / `staging_list` /
+`staging_delete` / `health` / `browser_*` …）**按名字调用**；清单见 `guide.more`。
 - 本文件 + `index` 通常够开工；领域细节按 `guide` / 技能里的引用**按需读**。
 - `units(key)` 的规格卡负责「怎么写」（参数 / 坑 / 示例）；`units` 目录页只列分类。
 - 找零散事实用 `knowledge(query=…)`。

@@ -52,24 +52,44 @@ public static class ProgramText
     // ============ 写 ============
 
     /// <summary>把整份动作写成文本（末尾带一个 <c>\n</c>）。</summary>
-    public static string Write(ActionProgram program)
+    public static string Write(ActionProgram program) => Write(program, null);
+
+    /// <summary>
+    /// 同上；<paramref name="stepLines"/> 收到每一步在文本里的行号（路径与 <c>StepLocator</c> 一致）。
+    /// 动作内子动作的路径是 <c>/subActions/&lt;id&gt;/steps/…</c>，与根步骤路径分得开。
+    /// </summary>
+    public static string Write(ActionProgram program, IDictionary<string, int>? stepLines)
     {
         var sb = new StringBuilder();
         sb.Append("# LTools 动作文本：一行一步；[variables] 里一行一个变量\n");
         WriteAction(sb, program);
         WriteVariables(sb, program.Variables);
         sb.Append(StepsHeader).Append('\n');
-        sb.Append(StepText.Write(program.Steps));
+        sb.Append(stepLines == null
+            ? StepText.Write(program.Steps)
+            : StepText.Write(program.Steps, (path, line) => stepLines[path] = line, LineCount(sb) + 1));
 
         foreach (SubActionDef sub in program.SubActions)
         {
             WriteSub(sb, sub);
             WriteVariables(sb, sub.Variables);
             sb.Append(StepsHeader).Append('\n');
-            sb.Append(StepText.Write(sub.Steps));
+            sb.Append(stepLines == null
+                ? StepText.Write(sub.Steps)
+                : StepText.Write(sub.Steps, (path, line) => stepLines.TryAdd(path, line), LineCount(sb) + 1,
+                    $"/subActions/{sub.Id}/steps"));
         }
 
         return sb.ToString();
+    }
+
+    /// <summary>已经写了几行（每行都以 <c>\n</c> 收尾）。</summary>
+    private static int LineCount(StringBuilder sb)
+    {
+        int count = 0;
+        foreach (char c in sb.ToString())
+            if (c == '\n') count++;
+        return count;
     }
 
     private static void WriteAction(StringBuilder sb, ActionProgram program)

@@ -45,7 +45,7 @@ internal static class KnowledgeSuite
         cases.Add(new("knowledge", "工具面：紧凑 JSON 回执 ≥30%", CompactReceipt));
         cases.Add(new("knowledge", "工具面：create / write / check / run 回执预算", DraftReceiptBudgets));
         cases.Add(new("knowledge", "工具面：pipeline 阶段 / fix 修法 / patch 回 token", PipelineAndFix));
-        cases.Add(new("knowledge", "工具面：stepsText 纯步骤 / 整份动作文本", StepsTextGlue));
+        cases.Add(new("knowledge", "工具面：写作面单文本表示（text / 按行读）", SingleTextRepresentation));
         cases.Add(new("knowledge", "工具面：requestId 幂等", RequestIdempotent));
         cases.Add(new("knowledge", "check：usedSpecs 回填实际引用单元", CheckUsedSpecs));
         cases.Add(new("knowledge", "check：lt.Actions.RunStep 字面量静态校验", CheckRunUnitLiteral));
@@ -443,13 +443,12 @@ internal static class KnowledgeSuite
                 """, DraftStore.Json)!;
             DraftStore.WriteProgram(meta.Id, program);
 
-            Dictionary<string, object?> compact = AiToolHandlers.StagingCheck(meta.Id, checkScripts: false);
-            Check.True(!compact.ContainsKey("usedSpecs"), "默认 compact 检查不应带 usedSpecs（按需 sections=specs）");
-            Check.True(!compact.ContainsKey("schema"), "默认 compact 检查不应带 schema");
-            Check.True(compact.ContainsKey("checkToken"), "compact 检查应带 checkToken");
+            Dictionary<string, object?> compact = AiToolHandlers.StagingCheck(meta.Id);
+            Check.True(!compact.ContainsKey("usedSpecs"), "默认 check 不应带 usedSpecs（按需 detail=true）");
+            Check.True(!compact.ContainsKey("schema"), "默认 check 不应带 schema");
+            Check.False(compact.ContainsKey("checkToken"), "check 不再有 checkToken（保存总是先校验）");
 
-            Dictionary<string, object?> check = AiToolHandlers.StagingCheck(meta.Id, checkScripts: false,
-                sections: "specs");
+            Dictionary<string, object?> check = AiToolHandlers.StagingCheck(meta.Id, detail: true);
             var specs = (List<Dictionary<string, object?>>)check["usedSpecs"]!;
             Check.Equal(2, specs.Count, "usedSpecs 应回两个实际引用单元（同键去重）");
             Dictionary<string, object?> clipboard = specs.First(row => (string?)row["key"] == "text.clipboard");
@@ -473,8 +472,8 @@ internal static class KnowledgeSuite
     }
 
     /// <summary>
-    /// P0 预算：create / write / check / run 的回执大小。数字来自实测（P1 前 create 503、2 步 write 1,442、
-    /// 干净 check 901、错误 check 3,295），这里留一点余量，超了就是又有人往默认回执里塞东西。
+    /// 回执预算：create / write / check / run 的默认大小。数字来自实测，留一点余量，
+    /// 超了就是又有人往默认回执里塞东西。
     /// </summary>
     private static void DraftReceiptBudgets()
     {
@@ -495,97 +494,93 @@ internal static class KnowledgeSuite
             string revision = createDoc.RootElement.GetProperty("revision").GetString()!;
 
             stage = "write";
-            using var program = JsonDocument.Parse("""
-                {"name":"回执预算","variables":[{"key":"raw","type":"text","default":""}],
-                 "steps":[{"unit":"text.clipboard","in":{"operation":"read"},"out":{"text":"raw"}},
-                          {"unit":"ui.toast","in":{"text":"${raw}"}}]}
-                """);
+            const string text = """
+                [action] name="回执预算"
+                [variables]
+                var raw: text = ""
+                [steps]
+                text.clipboard operation="read" -> text=raw
+                ui.toast text=${raw}
+                """;
             string write = AiToolHandlers.Call("ltools_staging_write", id,
-                () => AiToolHandlers.StagingWrite(id, program.RootElement, revision));
+                () => AiToolHandlers.StagingWrite(id, text, revision));
             Check.True(write.Length <= 350, $"write 回执超过 350 字符（{write.Length}）");
-            Check.False(write.Contains("\"diff\"", StringComparison.Ordinal), "write 默认不应带 diff");
+            Check.False(write.Contains("\"diff\"", StringComparison.Ordinal), "write 不再有 diff");
             using JsonDocument writeDoc = JsonDocument.Parse(write);
             revision = writeDoc.RootElement.GetProperty("revision").GetString()!;
 
             stage = "cleanCheck";
             string clean = AiToolHandlers.Call("ltools_staging_check", id,
-                () => AiToolHandlers.StagingCheck(id, checkScripts: false));
+                () => AiToolHandlers.StagingCheck(id));
             Check.True(clean.Length <= 700, $"干净 check 回执超过 700 字符（{clean.Length}）");
-            Check.False(clean.Contains("usedSpecs", StringComparison.Ordinal), "check 默认不应带 usedSpecs");
-            Check.False(clean.Contains("\"schema\"", StringComparison.Ordinal), "check 默认不应带 schema");
-            Check.False(clean.Contains("sourceDiff", StringComparison.Ordinal), "check 默认不应带 sourceDiff");
-            Check.Contains(clean, "checkToken", "check 默认应带 checkToken");
+            Check.False(clean.Contains("usedSpecs", StringComparison.Ordinal), "默认 check 不应带 usedSpecs");
+            Check.False(clean.Contains("\"schema\"", StringComparison.Ordinal), "默认 check 不应带 schema");
+            Check.False(clean.Contains("sourceDiff", StringComparison.Ordinal), "默认 check 不应带 sourceDiff");
+            Check.False(clean.Contains("checkToken", StringComparison.Ordinal), "check 不应再有 checkToken");
             using JsonDocument cleanDoc = JsonDocument.Parse(clean);
-            string checkToken = cleanDoc.RootElement.GetProperty("checkToken").GetString()!;
             string checkedRevision = cleanDoc.RootElement.GetProperty("revision").GetString()!;
 
-            stage = "sections";
-            string withSpecs = AiToolHandlers.Call("ltools_staging_check", id,
-                () => AiToolHandlers.StagingCheck(id, checkScripts: false, sections: "specs,schema,sourceDiff"));
-            Check.Contains(withSpecs, "usedSpecs", "sections=specs 应带 usedSpecs");
-            Check.Contains(withSpecs, "\"schema\"", "sections=schema 应带 schema");
-            Check.Contains(withSpecs, "sourceDiff", "sections=sourceDiff 应带 sourceDiff");
+            stage = "detail";
+            string detail = AiToolHandlers.Call("ltools_staging_check", id,
+                () => AiToolHandlers.StagingCheck(id, detail: true));
+            Check.Contains(detail, "usedSpecs", "detail=true 应带 usedSpecs");
+            Check.Contains(detail, "\"schema\"", "detail=true 应带 schema");
 
             stage = "badWrite";
-            using var bad = JsonDocument.Parse("""
-                {"name":"坏单元","steps":[{"unit":"no.such.unit","in":{"x":1}}]}
-                """);
+            const string bad = """
+                [action] name="坏单元"
+                [steps]
+                window.wat
+                """;
             string badWrite = AiToolHandlers.Call("ltools_staging_write", id,
-                () => AiToolHandlers.StagingWrite(id, bad.RootElement, checkedRevision));
+                () => AiToolHandlers.StagingWrite(id, bad, checkedRevision));
             using JsonDocument badDoc = JsonDocument.Parse(badWrite);
-            string badRevision = badDoc.RootElement.GetProperty("revision").GetString()!;
+            _ = badDoc.RootElement.GetProperty("revision").GetString()!;
             stage = "brokenCheck";
             string broken = AiToolHandlers.Call("ltools_staging_check", id,
-                () => AiToolHandlers.StagingCheck(id, checkScripts: false));
+                () => AiToolHandlers.StagingCheck(id));
             Check.True(broken.Length <= 1500, $"错误 check 回执超过 1,500 字符（{broken.Length}）");
             using JsonDocument brokenDoc = JsonDocument.Parse(broken);
             Check.False(brokenDoc.RootElement.GetProperty("ok").GetBoolean(), "坏单元 check.ok=false");
             Check.True(brokenDoc.RootElement.GetProperty("blocking").GetInt32() > 0, "坏单元应有 blocking");
-            _ = badRevision;
+            JsonElement firstIssue = brokenDoc.RootElement.GetProperty("issues")[0];
+            Check.True(firstIssue.GetProperty("line").GetInt32() > 0, "问题应带行号");
+            Check.True(firstIssue.TryGetProperty("fix", out JsonElement fix) &&
+                       fix.GetProperty("edits").GetArrayLength() > 0, "问题应带可回喂的 fix.edits");
 
-            // create(check=true)：建草稿 + 写 + 检一次拿完，回执也不能膨胀。
+            // 保存总是先校验：坏单元不能保存。
+            stage = "saveRejected";
+            AiToolException saveError = Check.Throws<AiToolException>(
+                () => AiToolHandlers.StagingSave(id,
+                    brokenDoc.RootElement.GetProperty("revision").GetString()!, "budget"),
+                "有 error 的草稿不能保存");
+            Check.Equal("check_failed", saveError?.Code, "拒绝保存的错误码");
+
+            // create(text, check=true)：建草稿 + 写 + 检一次拿完，回执也不能膨胀。
             stage = "combinedCreate";
             string combined = AiToolHandlers.Call("ltools_staging_create", null,
-                () => AiToolHandlers.StagingCreate("回执预算 · check", "budget", null, null, null, null,
-                    program.RootElement, null, null, null, check: true));
+                () => AiToolHandlers.StagingCreate("回执预算 · check", "budget", null, text: text, check: true));
             guard = combined;
-            Check.True(combined.Length <= 1000, $"create(check=true) 回执超过 1,000 字符（{combined.Length}）");
+            Check.True(combined.Length <= 1000, $"create(text, check=true) 回执超过 1,000 字符（{combined.Length}）");
             using JsonDocument combinedDoc = JsonDocument.Parse(combined);
             string combinedId = combinedDoc.RootElement.GetProperty("draftId").GetString()!;
             created.Add(combinedId);
             Check.True(combinedDoc.RootElement.TryGetProperty("check", out JsonElement nested) &&
-                       nested.TryGetProperty("checkToken", out _), "create(check=true) 应带 checkToken");
+                       nested.GetProperty("blocking").GetInt32() == 0, "create(check=true) 的嵌套 check 应无 error");
 
-            // save 认 checkToken；过期 token 拒绝。
             stage = "save";
             string combinedRevision = combinedDoc.RootElement.GetProperty("revision").GetString()!;
-            string token = combinedDoc.RootElement.GetProperty("check").GetProperty("checkToken").GetString()!;
             string saved = AiToolHandlers.Call("ltools_staging_save", combinedId,
-                () => AiToolHandlers.StagingSave(combinedId, combinedRevision, "budget", token));
-            Check.Contains(saved, "savedRevision", "带 checkToken 的 save 应成功");
-
-            stage = "staleToken";
-            bool rejected = false;
-            try
-            {
-                AiToolHandlers.StagingSave(combinedId, combinedRevision, "budget", "ck_wrong");
-            }
-            catch (DraftConflictException ex)
-            {
-                rejected = true;
-                Check.Contains(ex.Message, "checkToken", "过期 token 的错误说明");
-            }
-
-            Check.True(rejected, "过期 checkToken 应拒绝保存");
+                () => AiToolHandlers.StagingSave(combinedId, combinedRevision, "budget"));
+            Check.Contains(saved, "savedRevision", "save 应成功");
 
             // run 起跑回执（不真跑）：字段只有 runId / 状态 / revision / 快照。
             stage = "runReceipt";
             var run = new AiRun { Id = "run_budget", DraftId = id, Name = "回执预算", Steps = 2 };
-            Dictionary<string, object?> runPayload = AiToolHandlers.RunStarted(run, id, revision, null,
+            Dictionary<string, object?> runPayload = AiToolHandlers.RunStarted(run, id, revision,
                 null, null, "workingCopy", "");
             runPayload.TryAdd("ok", true);
             string runReceipt = AiToolHandlers.RenderReceipt(runPayload);
-            // P4 给每条主循环回执加了 pipeline（stage / next / canSkip）；run 起跑从 450 放到 520。
             Check.True(runReceipt.Length <= 520, $"run 起跑回执超过 520 字符（{runReceipt.Length}）");
         }
         catch (Exception ex)
@@ -606,8 +601,8 @@ internal static class KnowledgeSuite
     }
 
     /// <summary>
-    /// P4：主循环回执带 pipeline（stage / next / canSkip），机械错误带可直接 patch 的 fix，
-    /// patch(blocking=0) 回 checkToken 后 save 不再重复 check。
+    /// 主循环回执带 pipeline（stage / next / canSkip）；机械错误带能原样回喂 staging_edit 的 fix；
+    /// edit 一批原子，save 总是先校验。
     /// </summary>
     private static void PipelineAndFix()
     {
@@ -633,6 +628,13 @@ internal static class KnowledgeSuite
                 foreach (string item in wantSkip) Check.True(skip.Contains(item), $"canSkip 应包含 {item}");
             }
 
+            JsonElement Edits(params (string Old, string New)[] rows) => JsonSerializer.SerializeToElement(
+                rows.Select(row => new Dictionary<string, object?>
+                {
+                    ["oldText"] = row.Old,
+                    ["newText"] = row.New,
+                }).ToList());
+
             // 1. 空 create → draft / write。
             Dictionary<string, object?> empty = AiToolHandlers.StagingCreate("pipeline", "pipeline", null);
             string id = (string)empty["draftId"]!;
@@ -641,119 +643,128 @@ internal static class KnowledgeSuite
 
             // 2. write → written / check。
             stage = "write";
-            using var program = JsonDocument.Parse("""
-                {"name":"pipeline","steps":[{"unit":"ui.toast","in":{"text":"x"}}]}
-                """);
-            Dictionary<string, object?> written = AiToolHandlers.StagingWrite(id, program.RootElement,
+            const string text = """
+                [action] name="pipeline"
+                [steps]
+                ui.toast text="x"
+                """;
+            Dictionary<string, object?> written = AiToolHandlers.StagingWrite(id, text,
                 (string)empty["revision"]!);
             AssertPipeline(written, "written", "check");
 
             // 3. 干净 check → checked / save；4. save → saved / run。
             stage = "cleanCheck";
-            Dictionary<string, object?> clean = AiToolHandlers.StagingCheck(id, checkScripts: false);
+            Dictionary<string, object?> clean = AiToolHandlers.StagingCheck(id);
             AssertPipeline(clean, "checked", "save");
             stage = "save";
             Dictionary<string, object?> saved = AiToolHandlers.StagingSave(id, (string)clean["revision"]!,
-                "pipeline", (string)clean["checkToken"]!);
+                "pipeline");
             AssertPipeline(saved, "saved", "run");
-            Check.False(saved.ContainsKey("checked"), "带 checkToken 的 save 不应再自动 check");
+            Check.False(saved.ContainsKey("checked"), "save 不再有 checked / checkToken 分支");
 
-            // 5. patch(blocking=0) → 回 checkToken，pipeline 可直接 save；save 不再 check。
-            stage = "patch";
-            using var patch = JsonDocument.Parse("""
-                [{"op":"set","path":"/description","value":"patched"}]
-                """);
-            Dictionary<string, object?> patched = AiToolHandlers.StagingPatch(id, patch.RootElement,
-                (string)clean["revision"]!);
-            Check.True(patched["blocking"] is 0, "patch 无 error 时 blocking=0");
-            Check.True(patched.ContainsKey("checkToken"), "patch(blocking=0) 应回 checkToken");
-            Check.Equal(AiToolHandlers.CheckTokenOf((string)patched["revision"]!),
-                (string)patched["checkToken"]!, "patch 与 check 的 checkToken 必须同一算法");
-            AssertPipeline(patched, "checked", "save", "check");
-            Dictionary<string, object?> savedByPatch = AiToolHandlers.StagingSave(id,
-                (string)patched["revision"]!, "patch save", (string)patched["checkToken"]!);
-            Check.False(savedByPatch.ContainsKey("checked"), "patch 的 token 应能直接 save，不再二次 check");
+            // 5. edit 改一步 → blocking=0，pipeline 可直接 save。
+            stage = "edit";
+            string[] lines = ((string)AiToolHandlers.StagingRead(id)["text"]!).Split('\n');
+            string toastLine = lines.First(line => line.StartsWith("ui.toast", StringComparison.Ordinal));
+            string toastNew = toastLine.Replace("text=\"x\"", "text=\"y\"", StringComparison.Ordinal);
+            Dictionary<string, object?> edited = AiToolHandlers.StagingEdit(id,
+                Edits((toastLine, toastNew)), (string)clean["revision"]!);
+            Check.True(edited["blocking"] is 0, "edit 无 error 时 blocking=0");
+            AssertPipeline(edited, "checked", "save");
+            var applied = (List<object?>)edited["applied"]!;
+            Check.Equal(1, applied.Count, "edit 应报告应用 1 项");
+            int editedLine = (int)((Dictionary<string, object?>)applied[0]!)["lineStart"]!;
+            Check.True(editedLine > 0 &&
+                       ((string)AiToolHandlers.StagingRead(id)["text"]!).Split('\n')[editedLine - 1]
+                       .Contains("text=\"y\"", StringComparison.Ordinal), "applied 的行号指向改过的那一行");
+            Dictionary<string, object?> savedByEdit = AiToolHandlers.StagingSave(id,
+                (string)edited["revision"]!, "edit save");
+            Check.True(savedByEdit.ContainsKey("savedRevision"), "edit 后可直接保存");
 
-            // 6. 坏 patch → blocking>0，不回 token，pipeline 回到 written / patch。
-            stage = "badPatch";
-            using var badUnit = JsonDocument.Parse("""
-                [{"op":"set","path":"/steps/0/unit","value":"window.wat"}]
-                """);
-            Dictionary<string, object?> broken = AiToolHandlers.StagingPatch(id, badUnit.RootElement,
-                (string)savedByPatch["savedRevision"]!);
-            Check.True(broken["blocking"] is int bad && bad > 0, "未知单元应让 patch blocking>0");
-            Check.False(broken.ContainsKey("checkToken"), "blocking>0 的 patch 不应回 checkToken");
-            AssertPipeline(broken, "written", "patch");
+            // 6. 坏 edit → blocking>0，pipeline 回到 written / edit。
+            stage = "badEdit";
+            Dictionary<string, object?> broken = AiToolHandlers.StagingEdit(id,
+                Edits((toastNew, "window.wat")), (string)savedByEdit["savedRevision"]!);
+            Check.True(broken["blocking"] is int bad && bad > 0, "未知单元应让 edit blocking>0");
+            AssertPipeline(broken, "written", "edit");
 
-            // 7. fix：未知单元给同前缀候选，未知参数给真实参数名，缺必填给 add。
-            stage = "fix";
-            using var badProgram = JsonDocument.Parse("""
-                {"name":"fix","steps":[{"unit":"window.wat","in":{}}]}
-                """);
-            Dictionary<string, object?> badCreated = AiToolHandlers.StagingCreate("fix", null, null,
-                program: badProgram.RootElement, check: true);
-            string badId = (string)badCreated["draftId"]!;
-            created.Add(badId);
-            Dictionary<string, object?> badCheck = (Dictionary<string, object?>)badCreated["check"]!;
-            var issues = ((List<object?>)badCheck["issues"]!).OfType<Dictionary<string, object?>>().ToList();
-
-            Dictionary<string, object?>? unitIssue = issues.FirstOrDefault(row =>
+            // 7. fix：未知单元 / 未知参数 / 缺必填都给 fix.edits，原样回喂 staging_edit 能修好。
+            stage = "fixUnit";
+            Dictionary<string, object?> unitCreated = AiToolHandlers.StagingCreate("fix unit", null, null,
+                text: """
+                    [action] name="fix unit"
+                    [steps]
+                    window.wat
+                    """, check: true);
+            string unitId = (string)unitCreated["draftId"]!;
+            created.Add(unitId);
+            Dictionary<string, object?> unitCheck = (Dictionary<string, object?>)unitCreated["check"]!;
+            Dictionary<string, object?>? unitIssue = IssuesOf(unitCheck).FirstOrDefault(row =>
                 ((string?)row["message"])?.Contains("未知的动作单元", StringComparison.Ordinal) == true);
-            Check.True(unitIssue != null, "坏单元应有 error issue");
-            Dictionary<string, object?>? unitFix = unitIssue?["fix"] as Dictionary<string, object?>;
-            Check.True(unitFix != null,
-                $"未知单元应带 fix（path={unitIssue?["path"]} message={unitIssue?["message"]}）");
-            if (unitFix != null)
+            Check.True(unitIssue?["fix"] is Dictionary<string, object?> &&
+                       ((List<object?>)((Dictionary<string, object?>)unitIssue["fix"]!)["edits"]!).Count == 1,
+                $"未知单元应带一条 fix.edit（path={unitIssue?["path"]} key={unitIssue?["key"]} " +
+                $"message={unitIssue?["message"]}）");
+            if (unitIssue?["fix"] is Dictionary<string, object?> unitFix)
             {
-                Check.Equal("/steps/0/unit", (string)unitFix["pointer"]!, "未知单元的 fix 指针");
-                Check.Equal("set", (string)unitFix["op"]!, "未知单元的 fix op");
-                var options = (List<string>)unitFix["options"]!;
-                Check.True(options.Count is > 0 and <= 5, "候选单元 ≤5");
-                Check.True(options.Contains("window.wait"), "同前缀候选应含 window.wait");
+                var edit = (Dictionary<string, object?>)((List<object?>)unitFix["edits"]!)[0]!;
+                Check.Equal("window.wat", (string?)edit["oldText"], "fix 的 oldText 是那一行");
+                Check.Contains((string)edit["newText"]!, "window.wait", "fix 换成同前缀的真实单元");
+                Dictionary<string, object?> fixedEdit = AiToolHandlers.StagingEdit(unitId,
+                    JsonSerializer.SerializeToElement(unitFix["edits"]), (string)unitCreated["revision"]!);
+                Check.True(fixedEdit["blocking"] is 0, "fix.edits 原样回喂后应无 error");
+                Check.True(AiToolHandlers.StagingCheck(unitId)["ok"] is true, "修完 check 应通过");
             }
 
-            // 未知参数要落在能解析出 spec 的单元上，否则给不出真实参数名。
-            using var paramProgram = JsonDocument.Parse("""
-                {"name":"fix param","steps":[{"unit":"ui.toast","in":{"txt":"x"}}]}
-                """);
+            stage = "fixParam";
             Dictionary<string, object?> paramCreated = AiToolHandlers.StagingCreate("fix param", null, null,
-                program: paramProgram.RootElement, check: true);
+                text: """
+                    [action] name="fix param"
+                    [steps]
+                    flow.set name="x" value=1 txt="y"
+                    """, check: true);
             string paramId = (string)paramCreated["draftId"]!;
             created.Add(paramId);
-            var paramIssues = ((List<object?>)((Dictionary<string, object?>)paramCreated["check"]!)["issues"]!)
-                .OfType<Dictionary<string, object?>>();
-            Dictionary<string, object?>? keyIssue = paramIssues.FirstOrDefault(row => string.Equals((string?)row["path"], "/steps/0/in/txt",
-                StringComparison.Ordinal));
+            var paramIssues = IssuesOf((Dictionary<string, object?>)paramCreated["check"]!);
+            Dictionary<string, object?>? keyIssue = paramIssues.FirstOrDefault(row =>
+                string.Equals((string?)row["path"], "/steps/0/in/txt", StringComparison.Ordinal));
             Check.True(keyIssue?["fix"] is Dictionary<string, object?>, "未知参数应带 fix");
             if (keyIssue?["fix"] is Dictionary<string, object?> keyFix)
             {
-                Check.Equal("/steps/0/in/txt", (string)keyFix["pointer"]!, "未知参数的 fix 指针");
-                Check.True(((List<string>)keyFix["options"]!).Contains("text"), "未知参数应给真实参数名 text");
+                var edit = (Dictionary<string, object?>)((List<object?>)keyFix["edits"]!)[0]!;
+                Check.Contains((string)edit["oldText"]!, "txt=", "fix 的 oldText 是那一行");
+                Check.False(((string)edit["newText"]!).Contains("txt=", StringComparison.Ordinal),
+                    "fix 去掉未知参数");
+                Dictionary<string, object?> fixedEdit = AiToolHandlers.StagingEdit(paramId,
+                    JsonSerializer.SerializeToElement(keyFix["edits"]), (string)paramCreated["revision"]!);
+                Check.True(fixedEdit["blocking"] is 0, "参数修法回喂后应无 error");
             }
 
-            // 缺必填：ui.toast 的 text 是必填，fix 用 add 指到同一指针。
-            using var missing = JsonDocument.Parse("""
-                {"name":"fix","steps":[{"unit":"ui.toast","in":{}}]}
-                """);
-            Dictionary<string, object?> missingCreated = AiToolHandlers.StagingCreate("fix missing", null, null,
-                program: missing.RootElement, check: true);
-            string missingId = (string)missingCreated["draftId"]!;
-            created.Add(missingId);
-            var missingIssues = ((List<object?>)((Dictionary<string, object?>)missingCreated["check"]!)["issues"]!)
-                .OfType<Dictionary<string, object?>>();
-            Dictionary<string, object?>? required = missingIssues.FirstOrDefault(row =>
-                ((string?)row["message"])?.Contains("缺少必填参数", StringComparison.Ordinal) == true);
-            Check.True(required?["fix"] is Dictionary<string, object?>, "缺必填应带 fix");
-            if (required?["fix"] is Dictionary<string, object?> requiredFix)
+            stage = "fixEnum";
+            Dictionary<string, object?> enumCreated = AiToolHandlers.StagingCreate("fix enum", null, null,
+                text: """
+                    [action] name="fix enum"
+                    [steps]
+                    text.clipboard operation="nosuch"
+                    """, check: true);
+            string enumId = (string)enumCreated["draftId"]!;
+            created.Add(enumId);
+            var enumIssues = IssuesOf((Dictionary<string, object?>)enumCreated["check"]!);
+            Dictionary<string, object?>? badOption = enumIssues.FirstOrDefault(row =>
+                ((string?)row["message"])?.Contains("不在可选范围里", StringComparison.Ordinal) == true);
+            Check.True(badOption?["fix"] is Dictionary<string, object?>, "枚举值不合法应带 fix");
+            if (badOption?["fix"] is Dictionary<string, object?> optionFix)
             {
-                Check.Equal("/steps/0/in/text", (string)requiredFix["pointer"]!, "缺必填的 fix 指针");
-                Check.Equal("add", (string)requiredFix["op"]!, "缺必填的 fix op = add");
+                Check.True(((List<object?>)optionFix["edits"]!).Count == 1, "枚举修法是一条 edit");
+                Dictionary<string, object?> fixedEdit = AiToolHandlers.StagingEdit(enumId,
+                    JsonSerializer.SerializeToElement(optionFix["edits"]), (string)enumCreated["revision"]!);
+                Check.True(fixedEdit["blocking"] is 0, "枚举修法回喂后应无 error");
             }
 
             // 8. run 起跑 → running / run_output。
             stage = "run";
             var run = new AiRun { Id = "run_pipeline", DraftId = id, Name = "pipeline", Steps = 1 };
-            Dictionary<string, object?> started = AiToolHandlers.RunStarted(run, id, "rev", null,
+            Dictionary<string, object?> started = AiToolHandlers.RunStarted(run, id, "rev",
                 null, null, "workingCopy", "");
             AssertPipeline(started, "running", "run_output");
         }
@@ -773,15 +784,18 @@ internal static class KnowledgeSuite
         }
     }
 
+    private static List<Dictionary<string, object?>> IssuesOf(Dictionary<string, object?> check) =>
+        check.TryGetValue("issues", out object? value) && value is System.Collections.IEnumerable items
+            ? items.OfType<Dictionary<string, object?>>().ToList()
+            : new List<Dictionary<string, object?>>();
 
     /// <summary>
-    /// MCP 粘合层的 <c>stepsText</c> 两条入口：纯步骤 + <c>variables</c>，和整份动作文本
-    /// （<c>[action]</c> / <c>[variables]</c> / <c>[steps]</c>）。整份文本已含变量声明时再给
-    /// <c>variables</c> 必须拒绝，否则两处变量会打架。
+    /// 写作面只有一种内容参数：<c>text</c>。steps 形态是整份动作文本，script 形态是脚本体；
+    /// 读按行切片，写回再读一字不差。
     /// </summary>
-    private static void StepsTextGlue()
+    private static void SingleTextRepresentation()
     {
-        string root = Path.Combine(Path.GetTempPath(), "ltools-steps-text-" + Guid.NewGuid().ToString("N")[..8]);
+        string root = Path.Combine(Path.GetTempPath(), "ltools-one-text-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(root);
         using var staging = DraftStore.UseDirectoryForTests(root);
         var created = new List<string>();
@@ -789,62 +803,67 @@ internal static class KnowledgeSuite
         try
         {
             stage = "createSteps";
-            using var variables = JsonDocument.Parse("""
-                [{"key":"raw","type":"text","default":""},{"key":"clean","type":"text","default":""}]
-                """);
-            const string steps = "text.clipboard operation=\"read\" -> text=raw\n" +
-                                  "text.process operation=\"trim\" text=${raw} -> text=clean";
-            string create = AiToolHandlers.Call("ltools_staging_create", null,
-                () => AiToolHandlers.StagingCreate("步骤文本粘合", "stepsText", null,
-                    stepsText: steps, variables: variables.RootElement, check: true));
-            using JsonDocument createDoc = JsonDocument.Parse(create);
-            Check.True(createDoc.RootElement.GetProperty("ok").GetBoolean(),
-                "纯步骤 + variables 的 create 应成功");
-            string id = createDoc.RootElement.GetProperty("draftId").GetString()!;
+            const string text = """
+                [action] name="单表示"
+                [variables]
+                var raw: text = ""
+                var clean: text = ""
+                [steps]
+                text.clipboard operation="read" -> text=raw
+                text.process operation="trim" text=${raw} -> text=clean
+                """;
+            Dictionary<string, object?> createdPayload = AiToolHandlers.StagingCreate("单表示", "text", null,
+                text: text, check: true);
+            string id = (string)createdPayload["draftId"]!;
             created.Add(id);
-            string revision = createDoc.RootElement.GetProperty("revision").GetString()!;
-            Check.Equal(2, createDoc.RootElement.GetProperty("steps").GetInt32(),
-                "纯步骤文本应解析出 2 步");
-            Check.True(createDoc.RootElement.TryGetProperty("check", out JsonElement check) &&
-                       check.TryGetProperty("checkToken", out _),
-                "create(check=true) 应带 checkToken");
+            Check.Equal(2, (int)createdPayload["steps"]!, "整份动作文本应解析出 2 步");
+            Check.Equal(0, (int)((Dictionary<string, object?>)createdPayload["check"]!)["blocking"]!,
+                "create(text, check=true) 应无 error");
 
-            stage = "variables";
-            string opened = AiToolHandlers.Call("ltools_staging_open", id,
-                () => AiToolHandlers.StagingOpen(id, "variables"));
-            using JsonDocument openDoc = JsonDocument.Parse(opened);
-            Check.Equal(2, openDoc.RootElement.GetProperty("program").GetProperty("variables").GetArrayLength(),
-                "variables 应写进草稿");
+            stage = "readWhole";
+            Dictionary<string, object?> read = AiToolHandlers.StagingRead(id);
+            string whole = (string)read["text"]!;
+            Check.Contains(whole, "[variables]", "整份动作文本应带 [variables] 节");
+            Check.Equal(1, (int)read["lineStart"]!, "默认从第 1 行读");
+            Check.Equal((int)read["totalLines"]!, (int)read["lineCount"]!, "默认读整份");
+            Check.False(read.ContainsKey("more"), "读整份时没有 more");
 
-            stage = "fullText";
-            string full = AiToolHandlers.Call("ltools_staging_open", id,
-                () => AiToolHandlers.StagingOpen(id, null, "text"));
-            using JsonDocument fullDoc = JsonDocument.Parse(full);
-            string text = fullDoc.RootElement.GetProperty("text").GetString()!;
-            Check.Contains(text, "[variables]", "整份动作文本应带 [variables] 节");
+            stage = "readSlice";
+            Dictionary<string, object?> slice = AiToolHandlers.StagingRead(id, 3, 2);
+            Check.Equal(3, (int)slice["lineStart"]!, "切片起点");
+            Check.Equal(2, (int)slice["lineCount"]!, "切片行数");
+            Check.Equal(2, ((string)slice["text"]!).Split('\n').Length, "切片应只有两行");
+            Check.True(slice["more"] is true, "后面还有行时 more=true");
+            Check.True((int)slice["totalLines"]! > 2, "totalLines 是整份行数");
 
-            stage = "fullTextWithVariables";
-            string rejected = AiToolHandlers.Call("ltools_staging_write", id,
-                () => AiToolHandlers.StagingWrite(id, null, revision, stepsText: text,
-                    variables: variables.RootElement));
-            using JsonDocument rejectedDoc = JsonDocument.Parse(rejected);
-            Check.False(rejectedDoc.RootElement.GetProperty("ok").GetBoolean(),
-                "整份动作文本再带 variables 应失败");
-            Check.Equal("invalid_inputs", rejectedDoc.RootElement.GetProperty("code").GetString(),
-                "整份动作文本再带 variables 的错误码");
+            stage = "writeBack";
+            Dictionary<string, object?> written = AiToolHandlers.StagingWrite(id, whole,
+                (string)read["revision"]!);
+            Check.Equal(2, (int)written["steps"]!, "整份动作文本写回仍解析出 2 步");
+            Check.Equal(whole, (string)AiToolHandlers.StagingRead(id)["text"]!, "写回再读一字不差");
 
-            stage = "fullTextOnly";
-            string written = AiToolHandlers.Call("ltools_staging_write", id,
-                () => AiToolHandlers.StagingWrite(id, null, revision, stepsText: text));
-            using JsonDocument writtenDoc = JsonDocument.Parse(written);
-            Check.True(writtenDoc.RootElement.GetProperty("ok").GetBoolean(),
-                "只给整份动作文本应成功");
-            Check.Equal(2, writtenDoc.RootElement.GetProperty("steps").GetInt32(),
-                "整份动作文本应解析出 2 步");
+            stage = "rejectBare";
+            AiToolException error = Check.Throws<AiToolException>(
+                () => AiToolHandlers.StagingWrite(id, "ui.toast text=\"没有外壳\"",
+                    (string)written["revision"]!),
+                "只有步骤、没有 [action] 的文本应被拒");
+            Check.Equal("invalid_inputs", error?.Code, "缺外壳的错误码");
+
+            stage = "script";
+            const string body = "string Main() => \"ok\";";
+            Dictionary<string, object?> script = AiToolHandlers.StagingCreate("单表示 · 脚本", null, null,
+                shape: "script", text: body, check: true);
+            string scriptId = (string)script["draftId"]!;
+            created.Add(scriptId);
+            Check.Equal("script", (string?)script["shape"], "shape=script");
+            Check.Equal(0, (int)((Dictionary<string, object?>)script["check"]!)["blocking"]!,
+                "脚本体应能过检查");
+            Check.Equal(body, (string)AiToolHandlers.StagingRead(scriptId)["text"]!,
+                "脚本形态读回脚本体");
         }
         catch (Exception ex)
         {
-            throw new InvalidOperationException($"stepsText 粘合用例在「{stage}」失败：{ex.Message}", ex);
+            throw new InvalidOperationException($"单文本表示用例在「{stage}」失败：{ex.Message}", ex);
         }
         finally
         {
@@ -876,33 +895,40 @@ internal static class KnowledgeSuite
             Check.Equal(id, (string)again["draftId"]!, "同 requestId 的 create 应回同一个草稿");
             Check.Equal(1, DraftStore.List().Count, "同 requestId 不应建第二份草稿");
 
-            using var program = JsonDocument.Parse("""
-                {"name":"幂等","steps":[{"unit":"ui.toast","in":{"text":"x"}}]}
-                """);
+            const string text = """
+                [action] name="幂等"
+                [steps]
+                ui.toast text="x"
+                """;
             string revision = (string)first["revision"]!;
-            Dictionary<string, object?> written = AiToolHandlers.StagingWrite(id, program.RootElement,
+            Dictionary<string, object?> written = AiToolHandlers.StagingWrite(id, text,
                 revision, requestId: "write-1");
-            Dictionary<string, object?> writtenAgain = AiToolHandlers.StagingWrite(id, program.RootElement,
+            Dictionary<string, object?> writtenAgain = AiToolHandlers.StagingWrite(id, text,
                 "stale-revision-is-ignored-on-replay", requestId: "write-1");
             Check.Equal((string)written["revision"]!, (string)writtenAgain["revision"]!,
                 "同 requestId 的 write 应回同一 revision");
 
-            using var patch = JsonDocument.Parse("""
-                [{"op":"set","path":"/description","value":"幂等"}]
-                """);
-            Dictionary<string, object?> patched = AiToolHandlers.StagingPatch(id, patch.RootElement,
-                (string)written["revision"]!, requestId: "patch-1");
-            Dictionary<string, object?> patchedAgain = AiToolHandlers.StagingPatch(id, patch.RootElement,
-                (string)patched["revision"]!, requestId: "patch-1");
-            Check.Equal((string)patched["revision"]!, (string)patchedAgain["revision"]!,
-                "同 requestId 的 patch 应回同一 revision");
+            string line = ((string)AiToolHandlers.StagingRead(id)["text"]!)
+                .Split('\n').First(item => item.StartsWith("ui.toast", StringComparison.Ordinal));
+            JsonElement edits = JsonSerializer.SerializeToElement(new[]
+            {
+                new Dictionary<string, object?>
+                {
+                    ["oldText"] = line,
+                    ["newText"] = line.Replace("text=\"x\"", "text=\"幂等\"", StringComparison.Ordinal),
+                },
+            });
+            Dictionary<string, object?> edited = AiToolHandlers.StagingEdit(id, edits,
+                (string)written["revision"]!, requestId: "edit-1");
+            Dictionary<string, object?> editedAgain = AiToolHandlers.StagingEdit(id, edits,
+                (string)edited["revision"]!, requestId: "edit-1");
+            Check.Equal((string)edited["revision"]!, (string)editedAgain["revision"]!,
+                "同 requestId 的 edit 应回同一 revision");
 
-            Dictionary<string, object?> check = AiToolHandlers.StagingCheck(id, checkScripts: false);
-            string token = (string)check["checkToken"]!;
-            Dictionary<string, object?> saved = AiToolHandlers.StagingSave(id, (string)patched["revision"]!,
-                "幂等", token, requestId: "save-1");
-            Dictionary<string, object?> savedAgain = AiToolHandlers.StagingSave(id, (string)patched["revision"]!,
-                "幂等", token, requestId: "save-1");
+            Dictionary<string, object?> saved = AiToolHandlers.StagingSave(id, (string)edited["revision"]!,
+                "幂等", requestId: "save-1");
+            Dictionary<string, object?> savedAgain = AiToolHandlers.StagingSave(id, (string)edited["revision"]!,
+                "幂等", requestId: "save-1");
             Check.Equal((string)saved["savedRevision"]!, (string)savedAgain["savedRevision"]!,
                 "同 requestId 的 save 应回同一保存版本");
         }
@@ -1151,7 +1177,7 @@ internal static class KnowledgeSuite
         foreach (string name in new[]
                  {
                      "ltools_guide", "ltools_knowledge", "ltools_units",
-                     "ltools_staging_patch", "ltools_staging_history", "ltools_staging_restore",
+                     "ltools_staging_read", "ltools_staging_edit", "ltools_staging_history", "ltools_staging_restore",
                      "ltools_staging_diff", "ltools_staging_export", "ltools_staging_adoption_preview",
                      "ltools_apps_search",
                  })

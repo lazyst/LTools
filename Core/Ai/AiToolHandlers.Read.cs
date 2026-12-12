@@ -57,7 +57,7 @@ internal static partial class AiToolHandlers
     internal static Dictionary<string, object?> ToolGroups() => new()
     {
         ["library"] = new[] { "ltools_health", "ltools_actions_list", "ltools_actions_get", "ltools_subactions_list", "ltools_subactions_get" },
-        ["draft"] = new[] { "ltools_staging_list", "ltools_staging_open", "ltools_staging_delete", "ltools_staging_history", "ltools_staging_restore", "ltools_staging_diff", "ltools_staging_export", "ltools_staging_adoption_preview", "ltools_run_output", "ltools_run_stop" },
+        ["draft"] = new[] { "ltools_staging_list", "ltools_staging_delete", "ltools_staging_history", "ltools_staging_restore", "ltools_staging_diff", "ltools_staging_export", "ltools_staging_adoption_preview", "ltools_run_output", "ltools_run_stop" },
         ["explore"] = new[] { "ltools_windows_list", "ltools_process_list", "ltools_uia_tree", "ltools_screenshot", "ltools_probe", "ltools_http", "ltools_apps_search", "ltools_browser_inspect", "ltools_browser_open", "ltools_browser_tabs", "ltools_ui_preview" },
     };
 
@@ -716,18 +716,14 @@ internal static partial class AiToolHandlers
                     ["type"] = v.Type.ToString(),
                     ["direction"] = v.Direction.ToString(),
                 }).ToList() ?? new List<object?>(),
-                ["steps"] = steps.Select((item, index) => (object?)new Dictionary<string, object?>
-                {
-                    ["index"] = index + 1,
-                    ["path"] = item.Path,
-                    ["unit"] = item.Step.Unit,
-                    ["name"] = UnitName(item.Step.Unit),
-                    ["summary"] = StepSummary(item.Step),
-                    ["hasChildren"] = item.Step.Body.Count + item.Step.Then.Count + item.Step.Else.Count + item.Step.Elif.Count + item.Step.Branches.Count > 0,
-                    ["disabled"] = item.Step.Disabled,
-                }).ToList(),
+                ["steps"] = steps.Select((item, index) =>
+                    (object?)$"{index + 1}. {item.Step.Unit} {UnitName(item.Step.Unit)} · {StepSummary(item.Step)}"
+                        .TrimEnd()).ToList(),
             };
         }
+
+        if (mode != "full")
+            throw new AiToolException("invalid_inputs", "view 只能是 full 或 summary");
 
         // 动作自己的目录与文件清单：agent 才知道这个动作带没带脚本 / 模板图（正式动作只读，别去写它）。
         string? filesDir = AiUi.Run(() => ActionStore.ResourceRootFor(action.Id));
@@ -758,7 +754,7 @@ internal static partial class AiToolHandlers
             ["type"] = MacroAction.IsMacro(action) ? "macro" : "action",
             ["dir"] = dir,
             ["files"] = files,
-            ["program"] = program,
+            ["text"] = program == null ? null : ProgramText.Write(program),
         };
     }
 

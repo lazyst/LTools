@@ -10,7 +10,7 @@ namespace LTools.Core.Ai;
 internal static class SubActionDraftRunner
 {
     /// <summary>静态校验：子动作规则 + 草稿素材 + 脚本语法。</summary>
-    public static ActionValidationResult Check(DraftSnapshot snapshot, bool checkScripts = true)
+    public static ActionValidationResult Check(DraftSnapshot snapshot)
     {
         if (snapshot.Program == null)
             return new ActionValidationResult
@@ -31,9 +31,7 @@ internal static class SubActionDraftRunner
             Revision = validation.Revision,
             Issues = validation.Issues
                 .Concat(DraftStore.ValidateAssets(snapshot.Meta.Id))
-                .Concat(checkScripts
-                    ? AiToolHandlers.ScriptIssues(snapshot.Program, snapshot.Meta.Id)
-                    : Enumerable.Empty<ActionIssue>())
+                .Concat(AiToolHandlers.ScriptIssues(snapshot.Program, snapshot.Meta.Id))
                 .ToList(),
         };
     }

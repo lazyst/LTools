@@ -31,13 +31,13 @@
 ## 五步循环
 
 1. `guide(task)` 带路线（≤2 条）、形态与规则 id；缺参数按上面的顺序查。
-2. `staging_create(title, stepsText|program|source, check=true)` 一次建草稿 + 写初稿 + 校验。
-3. 微调 `staging_patch`；整份写 `staging_write`；`create / write / patch / check` 都回 `revision`。
-4. `staging_check` 默认 compact（`ok` / `blocking` / `checkToken`），`runnable` 为真才交付。
-5. 需要时 `staging_run(wait:true)`；最后 `staging_save(checkToken)`。
+2. `staging_create(title, text, check=true)` 一次建草稿 + 写初稿 + 校验（`text` 是整份动作文本或脚本体）。
+3. 微调 `staging_edit(edits)`；整份写 `staging_write(text)`；`create / read / edit / check` 都回 `revision`。
+4. `staging_check` 默认 compact（`ok` / `blocking` / `issues`），`runnable` 为真才交付。
+5. 需要时 `staging_run(wait:true)`；最后 `staging_save`（保存总是先校验）。
 
 **写步骤优先一行一步**：`text.clipboard operation="read" -> text=raw`；整份动作文本
-（`[action]` / `[variables]` / `[steps]`）用 `staging_open(format="text")` 读回，写回后再 open 一字不差。
+用 `staging_read` 按行读回，写回后再读一字不差。
 
 ## 知识文件
 

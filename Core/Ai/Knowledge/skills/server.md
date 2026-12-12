@@ -28,20 +28,11 @@
 
 ## 参数模板
 
-```json
-{ "tool": "ltools_staging_patch", "arguments": { "draftId": "<id>", "patch": [
-  { "op": "add", "path": "/steps/-", "value": {
-    "unit": "server.http",
-    "in": {
-      "port": 18770,
-      "password": { "var": "口令" },
-      "routes": "^/hello$:GET:hello",
-      "scope": "loopback",
-      "timeoutMs": -1
-    }
-  } }
-] } }
+```text
+server.http port=18770 password=${口令} routes="^/hello$:GET:hello" scope="loopback" timeoutMs=-1
 ```
+
+放进 `create(text)` 的 `[steps]`；已有草稿就用 `staging_edit` 把这一行并进相邻行。
 
 ## Not for
 

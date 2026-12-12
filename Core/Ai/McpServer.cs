@@ -175,7 +175,7 @@ internal static class McpServer
                 };
                 options.ServerInstructions =
                     "先调 ltools_guide(task) 拿路线，再按路线读知识（ltools_knowledge）与单元卡（ltools_units）；不要整份读知识。" +
-                    "写动作：guide → create(program|stepsText, check=true) →（按需 run）→ save。" +
+                    "写动作：guide → create(text, check=true) →（按需 read / edit / run）→ save。" +
                     "你只能写暂存区草稿（ltools_staging_*），正式动作与子动作对你只读；采纳只能由用户在面板左栏的暂存区点。" +
                     "check 只证明结构与语法；真跑要用户打开「允许 AI 真跑」。错误回执带 code / hint / docs / stateUnknown，先读 hint。";
             })
@@ -264,7 +264,7 @@ internal static class McpServer
     private static readonly string[] ResidentToolNames =
     {
         "ltools_guide", "ltools_knowledge", "ltools_units",
-        "ltools_staging_create", "ltools_staging_write", "ltools_staging_patch",
+        "ltools_staging_create", "ltools_staging_read", "ltools_staging_write", "ltools_staging_edit",
         "ltools_staging_check", "ltools_staging_run", "ltools_staging_save",
     };
 

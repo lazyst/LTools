@@ -26,18 +26,11 @@
 
 ## 参数模板
 
-```json
-{ "tool": "ltools_staging_patch", "arguments": { "draftId": "<id>", "patch": [
-  { "op": "add", "path": "/steps/-", "value": {
-    "unit": "ui.form",
-    "in": {
-      "title": "新建任务",
-      "fields": "[{\"key\":\"name\",\"label\":\"名称\",\"type\":\"text\",\"required\":true}]"
-    },
-    "out": { "values": "表单", "found": "填了" }
-  } }
-] } }
+```text
+ui.form title="新建任务" fields="[{\"key\":\"name\",\"label\":\"名称\",\"type\":\"text\",\"required\":true}]" -> values=表单 found=填了
 ```
+
+放进 `create(text)` 的 `[steps]`；已有草稿就用 `staging_edit` 把这一行并进相邻行。
 
 ## Not for
 

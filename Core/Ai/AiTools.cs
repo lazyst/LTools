@@ -185,9 +185,8 @@ public sealed class AiTools
         AiToolHandlers.Call("ltools_actions_list", null, () => AiToolHandlers.ActionsList(query, limit, fields));
 
     [McpServerTool(Name = "ltools_actions_get"), Description(
-        "读一个正式动作：完整 ActionProgram + 动作目录（dir）+ files/ 文件清单（只读）。" +
-        "view=summary 时只给每步一行（index / unit / 名称 / 关键参数摘要 / 有无子步骤），编辑前先看形状。" +
-        "要修改请先复制到暂存区。")]
+        "读一个正式动作：动作文本 + 目录 + files/ 清单（只读）。" +
+        "view=summary 给一行一步（unit / 名称 / 参数摘要）。要修改请先复制到暂存区。")]
     public static string ActionsGet(
         [Description("动作 Id，如 a3")] string id,
         [Description("可选：full（默认）/ summary")] string? view = null) =>
@@ -225,7 +224,7 @@ public sealed class AiTools
         AiToolHandlers.Call("ltools_staging_list", null, () => AiToolHandlers.StagingList(fields));
 
     [McpServerTool(Name = "ltools_staging_create"), Description(
-        "新建草稿（动作 / 子动作；shape=script）；可带初稿，check=true 回 checkToken。")]
+        "新建草稿；text = 整份动作文本（shape=steps）或脚本体（script），check=true 顺带校验。")]
     public static string StagingCreate(
         string title,
         string? description = null,
@@ -233,70 +232,59 @@ public sealed class AiTools
         string? kind = null,
         string? copyFromSubActionId = null,
         string? shape = null,
-        JsonElement? program = null,
-        string? source = null,
-        string? stepsText = null,
-        JsonElement? variables = null,
+        string? text = null,
         bool check = false,
         string? requestId = null) =>
         AiToolHandlers.Call("ltools_staging_create", null,
             () => AiToolHandlers.StagingCreate(title, description, copyFromActionId, kind,
-                copyFromSubActionId, shape, program, source, stepsText, variables, check, requestId));
+                copyFromSubActionId, shape, text, check, requestId));
 
-    [McpServerTool(Name = "ltools_staging_open"), Description(
-        "读草稿；format=text 回整份动作文本（一行一步），默认整份 JSON（sections 可裁）。")]
-    public static string StagingOpen(
+    [McpServerTool(Name = "ltools_staging_read"), Description(
+        "按行读草稿的可编辑文本（整份动作文本 / 脚本体）；不传 lineCount = 整份。")]
+    public static string StagingRead(
         string draftId,
-        string? sections = null,
-        string? format = null) =>
-        AiToolHandlers.Call("ltools_staging_open", draftId,
-            () => AiToolHandlers.StagingOpen(draftId, sections, format));
+        int lineStart = 1,
+        int lineCount = 0) =>
+        AiToolHandlers.Call("ltools_staging_read", draftId,
+            () => AiToolHandlers.StagingRead(draftId, lineStart, lineCount));
 
     [McpServerTool(Name = "ltools_staging_write"), Description(
-        "整份写草稿（CAS，三选一）；diff=true 才回差异。")]
+        "整份替换草稿文本（CAS）；text 的含义由草稿形态定。")]
     public static string StagingWrite(
         string draftId,
-        JsonElement? program = null,
+        string text,
         string? expectedRevision = null,
-        string? source = null,
-        string? stepsText = null,
-        JsonElement? variables = null,
-        bool diff = false,
         string? requestId = null) =>
         AiToolHandlers.Call("ltools_staging_write", draftId,
-            () => AiToolHandlers.StagingWrite(draftId, program, expectedRevision, source, stepsText,
-                variables, diff, requestId));
+            () => AiToolHandlers.StagingWrite(draftId, text, expectedRevision, requestId));
 
-    [McpServerTool(Name = "ltools_staging_patch"), Description(
-        "JSON Pointer 增量改 program；blocking=0 回 checkToken；diff=true 才回差异。")]
-    public static string StagingPatch(
+    [McpServerTool(Name = "ltools_staging_edit"), Description(
+        "按行文本增量改（oldText / newText / lineStart? / replaceAll?）；一批全成或全不落盘。")]
+    public static string StagingEdit(
         string draftId,
-        JsonElement patch,
+        JsonElement edits,
         string? expectedRevision = null,
-        bool diff = false,
         string? requestId = null) =>
-        AiToolHandlers.Call("ltools_staging_patch", draftId,
-            () => AiToolHandlers.StagingPatch(draftId, patch, expectedRevision, diff, requestId));
+        AiToolHandlers.Call("ltools_staging_edit", draftId,
+            () => AiToolHandlers.StagingEdit(draftId, edits, expectedRevision, requestId));
 
     [McpServerTool(Name = "ltools_staging_check"), Description(
-        "静态校验；默认 compact；sections 追加 specs/schema/sourceDiff。")]
+        "静态校验；问题带 line 与可回喂 staging_edit 的 fix；detail 追加规格 / schema / 来源差异。")]
     public static string StagingCheck(
         string draftId,
-        bool checkScripts = true,
-        string? sections = null) =>
+        bool detail = false) =>
         AiToolHandlers.Call("ltools_staging_check", draftId,
-            () => AiToolHandlers.StagingCheck(draftId, checkScripts, sections));
+            () => AiToolHandlers.StagingCheck(draftId, detail));
 
     [McpServerTool(Name = "ltools_staging_save"), Description(
-        "冻结保存（CAS，留 3 份）；checkToken 来自 check/create/patch。")]
+        "校验并冻结保存（CAS，留 3 份）；保存总是先校验。")]
     public static string StagingSave(
         string draftId,
         string expectedRevision,
         string? summary = null,
-        string? checkToken = null,
         string? requestId = null) =>
         AiToolHandlers.Call("ltools_staging_save", draftId,
-            () => AiToolHandlers.StagingSave(draftId, expectedRevision, summary, checkToken, requestId));
+            () => AiToolHandlers.StagingSave(draftId, expectedRevision, summary, requestId));
 
     [McpServerTool(Name = "ltools_staging_delete"), Description(
         "删除一个草稿。")]
@@ -357,16 +345,14 @@ public sealed class AiTools
         string draftId,
         string? startPath = null,
         string? stopBeforePath = null,
-        string? expectedRevision = null,
         JsonElement? inputs = null,
         string? source = null,
         string? requestId = null,
         bool wait = false,
-        int timeoutMs = 30000,
-        bool traces = false) =>
+        int timeoutMs = 30000) =>
         AiToolHandlers.Call("ltools_staging_run", draftId,
-            () => AiToolHandlers.StagingRun(draftId, startPath, stopBeforePath, expectedRevision, inputs, source,
-                requestId, wait, timeoutMs, traces));
+            () => AiToolHandlers.StagingRun(draftId, startPath, stopBeforePath, inputs, source,
+                requestId, wait, timeoutMs));
 
     [McpServerTool(Name = "ltools_run_output"), Description(
         "分页读试运行轨迹 / 事件（view=traces|overview|events）；结果变量看 staging_run 的 outputs。")]

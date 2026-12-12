@@ -4,7 +4,7 @@ using LTools.Core.Actions;
 namespace LTools.Core.Ai;
 
 /// <summary>
-/// 草稿程序的结构差异：staging_write / staging_patch / staging_diff 共用一份，
+/// 草稿程序的结构差异：staging_diff 与 check 的来源差异共用一份，
 /// 只比 program 的语义（步骤 / 参数 / 变量），不解析文件内容。
 /// </summary>
 internal static class ProgramDiff

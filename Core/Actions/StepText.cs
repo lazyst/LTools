@@ -96,57 +96,84 @@ public static class StepText
     {
         var sb = new StringBuilder();
         int count = 0;
-        WriteSteps(steps as IReadOnlyList<Step> ?? steps.ToList(), 0, readFile, sb, ref count);
+        WriteSteps(steps as IReadOnlyList<Step> ?? steps.ToList(), 0, readFile, sb, ref count, null, "/steps", 1);
         inlined = count;
         return sb.ToString();
     }
 
-    private static void WriteSteps(IReadOnlyList<Step> steps, int indent, StepFileReader? readFile,
-        StringBuilder sb, ref int inlined)
+    /// <summary>
+    /// 同 <see cref="Write(IEnumerable{Step})"/>，并把每一步所在的行号交给
+    /// <paramref name="lineSink"/>（路径与 <c>StepLocator</c> 一致）；<paramref name="firstLine"/> 是这段文本的第一行在整份文本里的行号。
+    /// </summary>
+    public static string Write(IEnumerable<Step> steps, Action<string, int> lineSink, int firstLine,
+        string pathPrefix = "/steps")
     {
-        foreach (Step step in steps)
+        var sb = new StringBuilder();
+        int count = 0;
+        WriteSteps(steps as IReadOnlyList<Step> ?? steps.ToList(), 0, null, sb, ref count, lineSink, pathPrefix,
+            firstLine);
+        return sb.ToString();
+    }
+
+    private static int WriteSteps(IReadOnlyList<Step> steps, int indent, StepFileReader? readFile,
+        StringBuilder sb, ref int inlined, Action<string, int>? lineSink, string pathPrefix, int line)
+    {
+        int start = line;
+        for (int i = 0; i < steps.Count; i++)
         {
+            Step step = steps[i];
+            lineSink?.Invoke($"{pathPrefix}/{i}", line);
+
             sb.Append(' ', indent);
             WriteHead(step, sb, comment: true, InlineOf(step, readFile, ref inlined));
             sb.Append('\n');
+            line++;
 
-            if (step.Body.Count > 0) WriteSteps(step.Body, indent + IndentSpaces, readFile, sb, ref inlined);
-            if (step.Then.Count > 0) WriteSteps(step.Then, indent + IndentSpaces, readFile, sb, ref inlined);
-            foreach (Branch branch in step.Elif)
+            line += WriteSteps(step.Body, indent + IndentSpaces, readFile, sb, ref inlined, lineSink,
+                $"{pathPrefix}/{i}/body", line);
+            line += WriteSteps(step.Then, indent + IndentSpaces, readFile, sb, ref inlined, lineSink,
+                $"{pathPrefix}/{i}/then", line);
+            for (int b = 0; b < step.Elif.Count; b++)
             {
                 sb.Append(' ', indent).Append(ElifKeyword);
-                WriteConditions(branch.When, sb);
+                WriteConditions(step.Elif[b].When, sb);
                 sb.Append('\n');
-                WriteSteps(branch.Steps, indent + IndentSpaces, readFile, sb, ref inlined);
+                line++;
+                line += WriteSteps(step.Elif[b].Steps, indent + IndentSpaces, readFile, sb, ref inlined, lineSink,
+                    $"{pathPrefix}/{i}/elif{b + 1}", line);
             }
             if (step.Else.Count > 0)
             {
                 sb.Append(' ', indent).Append(ElseKeyword).Append('\n');
-                WriteSteps(step.Else, indent + IndentSpaces, readFile, sb, ref inlined);
+                line++;
+                line += WriteSteps(step.Else, indent + IndentSpaces, readFile, sb, ref inlined, lineSink,
+                    $"{pathPrefix}/{i}/else", line);
             }
-            if (step.Branches.Count > 0)
+            for (int b = 0; b < step.Branches.Count; b++)
             {
-                foreach (ParallelBranch branch in step.Branches)
+                ParallelBranch branch = step.Branches[b];
+                sb.Append(' ', indent + IndentSpaces).Append(BranchKeyword);
+                if (!string.IsNullOrEmpty(branch.Name))
                 {
-                    sb.Append(' ', indent + IndentSpaces).Append(BranchKeyword);
-                    if (!string.IsNullOrEmpty(branch.Name))
-                    {
-                        sb.Append(' ');
-                        WriteLiteral(Value.FromText(branch.Name), sb);
-                    }
-                    foreach (var pair in branch.Out.OrderBy(p => p.Key, StringComparer.Ordinal))
-                    {
-                        // 空键 / 空目标都不写：写出来是 `out.k=`，再解析会当成语法错误，文本往返就断了。
-                        string key = (pair.Key ?? "").Trim();
-                        string value = (pair.Value ?? "").Trim();
-                        if (key.Length == 0 || value.Length == 0) continue;
-                        sb.Append(" out.").Append(key).Append('=').Append(value);
-                    }
-                    sb.Append('\n');
-                    WriteSteps(branch.Steps, indent + IndentSpaces * 2, readFile, sb, ref inlined);
+                    sb.Append(' ');
+                    WriteLiteral(Value.FromText(branch.Name), sb);
                 }
+                foreach (var pair in branch.Out.OrderBy(p => p.Key, StringComparer.Ordinal))
+                {
+                    // 空键 / 空目标都不写：写出来是 `out.k=`，再解析会当成语法错误，文本往返就断了。
+                    string key = (pair.Key ?? "").Trim();
+                    string value = (pair.Value ?? "").Trim();
+                    if (key.Length == 0 || value.Length == 0) continue;
+                    sb.Append(" out.").Append(key).Append('=').Append(value);
+                }
+                sb.Append('\n');
+                line++;
+                line += WriteSteps(branch.Steps, indent + IndentSpaces * 2, readFile, sb, ref inlined, lineSink,
+                    $"{pathPrefix}/{i}/branches/{b + 1}", line);
             }
         }
+
+        return line - start;
     }
 
     /// <summary>

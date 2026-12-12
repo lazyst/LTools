@@ -13,10 +13,10 @@
 1. `ltools_guide(task)` 拿路线（≤2 条）；参数与示例用 `ltools_units(key)` 规格卡。
 2. 卡里没有的参数：`ltools_units(query)` 找键 → `ltools_units(key)` 规格卡（参数 / 输出 / 坑 / 示例）。
 3. 需要真实取值（窗口 / 控件 / 屏幕 / 文件 / 接口）时用只读工具探一次，不要猜。
-4. `staging_create(title, description, stepsText=…, check=true)` 一次建草稿 + 写初稿 + 校验（推荐）；
-   或先建空草稿再 `staging_write(stepsText=…)`；只改一两处用 `staging_patch`。
-5. `staging_check`（默认 compact，要 `usedSpecs` 传 `sections="specs"`）→ 修 error →
-   需要时 `staging_run(wait:true)` → `staging_save(checkToken)`。
+4. `staging_create(title, description, text=…, check=true)` 一次建草稿 + 写初稿 + 校验（推荐）；
+   或先建空草稿再 `staging_write(text=…)`；只改一两处用 `staging_edit(edits)`。
+5. `staging_check`（默认 compact，要 `usedSpecs` 传 `detail=true`）→ 修 error →
+   需要时 `staging_run(wait:true)` → `staging_save`。
 
 ## 一行一步
 
@@ -31,7 +31,7 @@ flow.if left=${clean} op="isEmpty"
 
 - 参数文本写 JSON 字符串（`"a\nb"`），数字 / `true` / `false` 裸写，`${变量}` 是变量引用。
 - 行尾属性：`@note="…"` / `@disabled` / `@onFail=continue` / `@delay=500` / `@retry=3` / `@retryOn=notFound,timeout`。
-- 变量可以单独用 `variables`（JSON 数组）给，也可以写整份动作文本：
+- 变量写进整份动作文本的 `[variables]` 节：
 
 ```text
 [action] name="剪贴板去空格"
@@ -41,7 +41,7 @@ var raw: text = ""
 text.clipboard operation="read" -> text=raw
 ```
 
-- `staging_open(format="text")` 读回整份动作文本；写回再 check、再 open，应一字不差。
+- `staging_read` 读回整份动作文本；写回再 check、再 read，应一字不差。
 
 ## 结构要点
 

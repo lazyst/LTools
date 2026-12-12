@@ -104,13 +104,11 @@ internal static class ScriptFileSuite
                 Encoding.UTF8.GetBytes("string Main() => \"old\";"));
             string revision = DraftStore.ComputeRevision(draftId)!;
 
-            using var program = ProgramJson("main.csx");
-            Dictionary<string, object?> seeded = AiToolHandlers.StagingWrite(draftId, program.RootElement, revision);
-            revision = (string)seeded["revision"]!;
+            DraftStore.WriteProgram(draftId, ProgramOf("main.csx"));
+            revision = DraftStore.ComputeRevision(draftId)!;
 
             const string source = "string Main() => \"new\";";
-            Dictionary<string, object?> written = AiToolHandlers.StagingWrite(draftId, null, revision, source);
-            Check.Equal("main.csx", written["sourceFile"] as string, "回执应带写入的 sourceFile");
+            Dictionary<string, object?> written = AiToolHandlers.StagingWrite(draftId, source, revision);
 
             string afterRevision = (string)written["revision"]!;
             Check.NotEqual(revision, afterRevision, "写文件后 revision 应变");
@@ -131,10 +129,10 @@ internal static class ScriptFileSuite
 
             foreach (string escaped in new[] { "../escape.csx", "C:\\temp\\escape.csx", "/abs/escape.csx" })
             {
-                using var bad = ProgramJson(escaped);
-                string badRevision = (string)AiToolHandlers.StagingWrite(draftId, bad.RootElement, null)["revision"]!;
+                DraftStore.WriteProgram(draftId, ProgramOf(escaped));
+                string badRevision = DraftStore.ComputeRevision(draftId)!;
                 AiToolException error = Check.Throws<AiToolException>(
-                    () => AiToolHandlers.StagingWrite(draftId, null, badRevision, source),
+                    () => AiToolHandlers.StagingWrite(draftId, source, badRevision),
                     $"越界路径应被拒：{escaped}");
                 Check.Equal("invalid_inputs", error?.Code, "越界路径的错误码");
                 Check.True(error != null && error.Message.Contains("files/", StringComparison.Ordinal),
@@ -159,10 +157,10 @@ internal static class ScriptFileSuite
 
             if (linked)
             {
-                using var escape = ProgramJson("linked.csx");
-                string escapeRevision = (string)AiToolHandlers.StagingWrite(draftId, escape.RootElement, null)["revision"]!;
+                DraftStore.WriteProgram(draftId, ProgramOf("linked.csx"));
+                string escapeRevision = DraftStore.ComputeRevision(draftId)!;
                 Check.Throws<AiToolException>(
-                    () => AiToolHandlers.StagingWrite(draftId, null, escapeRevision, source),
+                    () => AiToolHandlers.StagingWrite(draftId, source, escapeRevision),
                     "指向 files/ 之外的链接应被拒");
             }
         }
@@ -229,25 +227,17 @@ internal static class ScriptFileSuite
         return program;
     }
 
-    /// <summary>一个只有脚本步骤的 program JSON（路径按真实字符串序列化，别手拼转义）。</summary>
-    private static JsonDocument ProgramJson(string sourceFile) =>
-        JsonDocument.Parse(JsonSerializer.Serialize(new
-        {
-            name = "脚本文件化",
-            steps = new[]
-            {
-                new
-                {
-                    unit = "script.action",
-                    @in = new Dictionary<string, object>
-                    {
-                        ["sourceFile"] = sourceFile,
-                        ["permission"] = "inherit",
-                        ["thread"] = "background",
-                    },
-                },
-            },
-        }));
+    /// <summary>一个只有脚本步骤、引用文件的 program（路径按真实字符串设置，别手拼转义）。</summary>
+    private static ActionProgram ProgramOf(string sourceFile)
+    {
+        Step step = Step.Of("script.action")
+            .WithText("sourceFile", sourceFile)
+            .WithText("permission", "inherit")
+            .WithText("thread", "background");
+        var program = new ActionProgram { Name = "脚本文件化" };
+        program.Steps.Add(step);
+        return program;
+    }
 
     private static string Describe(ActionValidationResult result) =>
         string.Join(" / ", result.Issues.Select(issue => issue.Severity + ":" + issue.Key + ":" + issue.Message));

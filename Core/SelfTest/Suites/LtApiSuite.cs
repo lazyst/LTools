@@ -25,7 +25,7 @@ internal static class LtApiSuite
         cases.Add(new("lt", "纯函数与单元调用走同一条管线", Runtime));
         cases.Add(new("lt", "动作数据目录：没有 files/ 时按需建出", ActionDataDirCreatesActionFiles));
         cases.Add(new("lt", "MCP：脚本形态 create / write / check", StagingScriptShape));
-        cases.Add(new("lt", "MCP：常驻工具面 9 个", ToolSurface));
+        cases.Add(new("lt", "MCP：常驻工具面 10 个", ToolSurface));
         cases.Add(new("lt", "脚本动作：模板可跑 / 源码读写 / 形态派生", ScriptDocument));
         cases.Add(new("lt", "MCP：guide 形态三分与隐藏工具目录", GuideShape));
     }
@@ -397,18 +397,18 @@ internal static class LtApiSuite
                     return lt.Text.MarkdownCell("a|b");
                 }
                 """;
-            Dictionary<string, object?> written = AiToolHandlers.StagingWrite(draftId, null, null, source);
+            Dictionary<string, object?> written = AiToolHandlers.StagingWrite(draftId, source);
             Check.Equal("script", (string?)written["shape"], "staging_write(source) 应保持脚本形态");
 
-            Dictionary<string, object?> checkedPayload = AiToolHandlers.StagingCheck(draftId, true);
+            Dictionary<string, object?> checkedPayload = AiToolHandlers.StagingCheck(draftId);
             Check.Equal("script", (string?)checkedPayload["shape"], "staging_check 应回 shape");
-            Check.True(((List<object?>)checkedPayload["errors"]!).OfType<Dictionary<string, object?>>().Count() == 0,
-                "模板 + 合法 lt 调用不应有 error");
+            Check.True(!checkedPayload.ContainsKey("errors"),
+                "模板 + 合法 lt 调用不应有 error（干净回执不带 errors）");
 
-            Dictionary<string, object?> broken = AiToolHandlers.StagingWrite(draftId, null, null,
+            Dictionary<string, object?> broken = AiToolHandlers.StagingWrite(draftId,
                 "string Main() { return lt.Seleciton.GetText(); }");
             Check.True(broken != null, "写入错误的 lt 成员");
-            Dictionary<string, object?> badCheck = AiToolHandlers.StagingCheck(draftId, true);
+            Dictionary<string, object?> badCheck = AiToolHandlers.StagingCheck(draftId);
             Check.True(badCheck["ok"] is false, "lt 成员写错时 check 应为 false");
             var errors = ((List<object?>)badCheck["errors"]!).OfType<Dictionary<string, object?>>().ToList();
             Check.True(errors.Any(error => error["blocking"] is true && (int)error["line"]! >= 1),
@@ -478,11 +478,14 @@ internal static class LtApiSuite
     }
 
     private static void ToolSurface()
-    {        IReadOnlyList<string> resident = McpServer.ResidentTools;
-        Check.Equal(9, resident.Count, "常驻工具应正好 9 个");
+    {
+        IReadOnlyList<string> resident = McpServer.ResidentTools;
+        Check.Equal(10, resident.Count, "常驻工具应正好 10 个");
         Check.True(resident.Contains("ltools_guide"), "guide 必须常驻");
         Check.True(resident.Contains("ltools_knowledge"), "knowledge 必须常驻");
         Check.True(resident.Contains("ltools_units"), "units 必须常驻");
+        Check.True(resident.Contains("ltools_staging_read"), "staging_read 必须常驻（改之前先读）");
+        Check.True(resident.Contains("ltools_staging_edit"), "staging_edit 必须常驻");
         Check.True(!resident.Contains("ltools_actions_list"), "actions_list 应按需发现，不常驻");
         Check.True(!resident.Contains("ltools_staging_list"), "staging_list 退常驻，按名调用");
         Check.True(!resident.Contains("ltools_staging_delete"), "staging_delete 退常驻，按名调用");

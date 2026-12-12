@@ -44,6 +44,7 @@ internal static class SelfTestRunner
         ModelSuite.Register(cases);
         ValidatorSuite.Register(cases);
         StepTextSuite.Register(cases);
+        StepTextEditSuite.Register(cases);
         HelperSuite.Register(cases);
         TemplateSuite.Register(cases);
         DeclarationSuite.Register(cases);
