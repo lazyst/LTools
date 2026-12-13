@@ -158,13 +158,9 @@ internal static class PanelHostBridge
 
         if (!state.Open || wasOpen || state.Hwnd == 0) return;
 
-        var hwnd = new IntPtr(state.Hwnd);
-        Ui.Post(() =>
-        {
-            // 鼠标唤起的面板不拿前台：目标程序要继续拿着键盘焦点与选区。
-            if (state.TakeForeground) WindowAction.ActivateNoWait(hwnd);
-            FloatingManager.RaiseAllAbove();
-        });
+        // 面板显示不拿前台（所有入口一致）：目标程序要继续拿着键盘焦点与选区。
+        // 这里只把悬浮项顶回最前面，不再替面板抢前台。
+        Ui.Post(() => FloatingManager.RaiseAllAbove());
     }
 
     /// <summary>断开就当面板没了（否则钩子会一直以为面板开着、再也不起长按手势）。</summary>

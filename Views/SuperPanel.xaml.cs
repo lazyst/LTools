@@ -100,15 +100,16 @@ public partial class SuperPanelWindow : Window
     /// <summary>是否已钉住（点外部不关闭）。</summary>
     internal bool IsPinned => _pinned;
 
-    /// <summary>鼠标唤起时窗口不激活（目标程序要继续拿着键盘焦点与选区）；输入 / 菜单要用时再激活。</summary>
+    /// <summary>面板显示时不激活（目标程序要继续拿着键盘焦点与选区）；输入 / 菜单要用时再激活。</summary>
     private bool _noActivate;
 
-    /// <summary>这扇面板当前要不要拿前台。键盘 / 托盘唤起 = 要；鼠标唤起 = 不要。</summary>
-    internal bool TakesForeground => !_noActivate;
+    /// <summary>这次激活是「用户点了输入框 / 菜单」触发的：别在 Activated 里再把焦点抢到搜索框。</summary>
+    private bool _activatingForInput;
 
     /// <summary>
-    /// 鼠标唤起：显示时不激活。目标程序（QQ 这类）一旦被重新激活就会把键盘焦点挪进输入框，
-    /// 消息列表里的选区看着还在，模拟 <c>Ctrl+C</c> 却只复制空输入框。面板不拿前台就没有这一步。
+    /// 面板显示时不激活。所有入口（鼠标 / 键盘 / 托盘 / 动作单元）都走这条：目标程序（QQ 这类）
+    /// 一旦被重新激活就会把键盘焦点挪进输入框，消息列表里的选区看着还在，模拟 <c>Ctrl+C</c>
+    /// 却只复制空输入框。面板不拿前台就没有这一步。
     /// </summary>
     /// <remarks>要在 <see cref="Adopt"/> 之前调：Adopt 会按这个标志把 <see cref="Window.ShowActivated"/> 复位。</remarks>
     internal void PrepareNoActivate()
@@ -116,14 +117,6 @@ public partial class SuperPanelWindow : Window
         _noActivate = true;
         ShowActivated = false;
         ApplyNoActivate(true);
-    }
-
-    /// <summary>键盘 / 托盘唤起：这扇待命窗口可能还带着上一次鼠标唤起的「不激活」，先复位。</summary>
-    internal void PrepareActivate()
-    {
-        _noActivate = false;
-        ShowActivated = true;
-        ApplyNoActivate(false);
     }
 
     /// <summary>把 <c>WS_EX_NOACTIVATE</c> 加上 / 去掉（窗口句柄还没建就等 SourceInitialized 再补）。</summary>
@@ -149,7 +142,10 @@ public partial class SuperPanelWindow : Window
         _noActivate = false;
         ShowActivated = true;
         ApplyNoActivate(false);
+        _activatingForInput = true;
         try { Activate(); } catch { /* 前台锁拒绝：输入框点不到就再点一次 */ }
+        // Activated 之后焦点归用户点的那一处；别让 FocusSearch 把搜索框抢过来。
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() => _activatingForInput = false));
     }
 
     /// <summary>
@@ -409,9 +405,9 @@ public partial class SuperPanelWindow : Window
         _searchDebounce.Cancel();   // 清空搜索框引起的那次防抖不用再跑，重建与否交给下面的内容指纹
 
         // 预热时为了不闪、不抢焦点临时改过的窗口属性，这里全部还原；
-        // 鼠标唤起这一扇例外：显示本身也不激活，交给 PrepareNoActivate 的标志。
+        // 显示本身也不激活：所有入口都靠 PrepareNoActivate 标出的「不拿前台」。
         Topmost = true;
-        ShowActivated = !_noActivate;
+        ShowActivated = false;
         ShowInTaskbar = false;
 
         // 内容没变（同一份配置、同一场景、同一个空搜索词）就直接复用预热时建好的磁贴。

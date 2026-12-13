@@ -161,12 +161,6 @@ internal static class SuperPanel
     /// <summary>面板是否已钉住——钉住时点击外部不关闭（钩子那边读镜像里的 <c>Pinned</c>）。</summary>
     public static bool IsPinned => _window?.IsPinned == true;
 
-    /// <summary>
-    /// 当前这扇面板要不要拿前台：鼠标唤起的不拿（目标程序要留着键盘焦点），键盘 / 托盘唤起要。
-    /// 宿主推面板状态时带上它，提权进程据此决定要不要替面板抢一次前台。
-    /// </summary>
-    internal static bool TakesForeground => _window?.TakesForeground != false;
-
     /// <summary>面板状态变了（宿主据此把整份状态推给提权进程的钩子）。</summary>
     internal static event Action? StateChanged;
 
@@ -393,21 +387,19 @@ internal static class SuperPanel
             var win = _parked;
             _parked = null;
 
-            // 鼠标长按唤起（唯一给 contextHwnd 的入口）：面板**不拿前台**，目标程序继续拿着
-            // 键盘焦点与选区，否则 QQ 这类应用在重新激活时会把焦点交给输入框，取词就是空的。
-            // 键盘 / 托盘唤起（contextHwnd == 0）打开就要能打字，照旧激活。
-            bool mouseEntry = contextHwnd != IntPtr.Zero;
-
+            // 所有入口（鼠标 / 键盘 / 托盘 / 动作单元）都**不拿前台**：目标程序继续拿着键盘焦点
+            // 与选区，否则 QQ 这类应用在被重新激活时会把焦点交给输入框，取词就是空的。
+            // 键盘入口不再「唤起即可打字」：要输入时点一下搜索框（ActivateForInput）再激活。
+            // 一套语义优先——两条入口只有一条修复，用户主要用的那条会撞上另一条的坑。
             if (win != null)
             {
-                if (mouseEntry) win.PrepareNoActivate();   // 要在 Adopt 之前：Adopt 会复位 ShowActivated
-                else win.PrepareActivate();                // 上一次可能是鼠标唤起，别把「不激活」带到这次
+                win.PrepareNoActivate();   // 要在 Adopt 之前：Adopt 会复位 ShowActivated
                 win.Adopt(foreground, _invokeX, _invokeY);
             }
             else
             {
                 win = CreateWindow(foreground);
-                if (mouseEntry) win.PrepareNoActivate();
+                win.PrepareNoActivate();
             }
 
             _window = win;
@@ -420,15 +412,6 @@ internal static class SuperPanel
             else if (openOnPage != null) ApplyPage(win, openOnPage);
             else if (openOnGroup != null) win.ShowActionPage(openOnGroup);
             FloatingManager.RaiseAllAbove();
-
-            if (mouseEntry) return;   // 不抢前台：这扇面板点磁贴时目标程序仍是前台
-
-            win.Activate();
-            // 刚把前台让给目标窗口，前台锁可能让面板的 Activate() 抢不回来：兜底再抢一次
-            var winHwnd = new WindowInteropHelper(win).Handle;
-            if (winHwnd != IntPtr.Zero && Win32.GetForegroundWindow() != winHwnd)
-                WindowAction.ActivateNoWait(winHwnd);
-            FloatingManager.RaiseAllAbove();   // 兜底激活也可能把面板提到最前
         });
     }
 

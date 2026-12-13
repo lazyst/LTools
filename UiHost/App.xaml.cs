@@ -313,7 +313,6 @@ public partial class App : Application
             snap.Interacting,
             active,
             snap.Hwnd.ToInt64(),
-            Features.SuperPanel.TakesForeground,
             snap.MenuRects.Select(r => new PanelMenuRect(r.Left, r.Top, r.Right, r.Bottom)).ToList());
 
         if (_panelState != null && SamePanelState(_panelState, state)) return;
@@ -323,7 +322,7 @@ public partial class App : Application
 
     private static bool SamePanelState(PanelStateEvent a, PanelStateEvent b) =>
         a.Open == b.Open && a.Pinned == b.Pinned && a.Interacting == b.Interacting
-        && a.Active == b.Active && a.Hwnd == b.Hwnd && a.TakeForeground == b.TakeForeground
+        && a.Active == b.Active && a.Hwnd == b.Hwnd
         && (a.Menus ?? new List<PanelMenuRect>()).SequenceEqual(b.Menus ?? new List<PanelMenuRect>());
 
     private void OnLinkEvent(LinkMessage message)

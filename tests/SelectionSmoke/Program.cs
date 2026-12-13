@@ -56,7 +56,7 @@ internal static class Program
         if (args.Length >= 2 && args[0] == "--target")
             return RunTarget(args[1]);
 
-        string[] names = args.Length > 0 ? args : new[] { "edit", "rich", "chromium", "terminal", "panel", "history" };
+        string[] names = args.Length > 0 ? args : new[] { "edit", "rich", "chromium", "terminal", "panel", "keyboard", "history" };
         var results = new List<Result>();
         foreach (string name in names)
         {
@@ -71,9 +71,10 @@ internal static class Program
                     "rich" => RunRich(),
                     "chromium" => RunChromium(),
                     "terminal" => RunTerminal(),
-                    "panel" => RunPanel(),
+                    "panel" => RunPanel(keyboard: false),
+                    "keyboard" => RunPanel(keyboard: true),
                     "history" => RunHistory(),
-                    _ => Result.Failed(name, "未知用例（可用 edit / rich / chromium / terminal / panel / history）"),
+                    _ => Result.Failed(name, "未知用例（可用 edit / rich / chromium / terminal / panel / keyboard / history）"),
                 };
             }
             catch (Exception ex)
@@ -283,17 +284,18 @@ internal static class Program
     }
 
     /// <summary>
-    /// 面板路径：目标窗口里选好文字 → 用真面板按「鼠标唤起」显示（光标下的窗口是目标）→
-    /// 收起面板（点磁贴那一步）→ 取词。
+    /// 面板路径：目标窗口里选好文字 → 用真面板按「鼠标 / 键盘唤起」显示 → 点磁贴（收起面板）→ 取词。
     /// </summary>
     /// <remarks>
     /// 目标是「照 QQ 做」的窗口：重新激活时键盘焦点落进空的输入框，消息列表里的选区仍然画着。
     /// 面板只要抢了一次前台，目标就会在收起后被重新激活，焦点跟着离开选区，模拟复制只剩空内容；
-    /// 鼠标唤起的面板不抢前台，目标一直拿着焦点，取词才拿得到。见 <c>SelectionCapture</c> 的说明。
+    /// 面板不抢前台（两种入口都一样），目标一直拿着焦点，取词才拿得到。见 <c>SelectionCapture</c> 的说明。
     /// </remarks>
-    private static Result RunPanel()
+    private static Result RunPanel(bool keyboard)
     {
-        const string label = "panel（鼠标唤起：面板不抢前台，仍取到目标选区）";
+        string label = keyboard
+            ? "keyboard（键盘唤起：面板不抢前台，仍取到目标选区）"
+            : "panel（鼠标唤起：面板不抢前台，仍取到目标选区）";
 
         // 先预热（真宿主在启动空闲时就做完了），再开目标、选文字：面板唤醒时接的是待命窗口。
         if (!EnsurePanel()) return Result.Failed(label, "面板起不来（主题 / 配置初始化失败）");
@@ -313,13 +315,24 @@ internal static class Program
                     "没能把目标窗口切到前台（前台是 " + DescribeWindow(GetForegroundWindow()) + "）");
             Thread.Sleep(300);
 
-            // 真面板、真唤起路径：鼠标长按传进来的是「光标下的那个窗口」。
-            LTools.Features.SuperPanel.Show(hwnd, 200, 200);
-            for (int i = 0; i < 10; i++) Pump(100);   // 留出「延迟激活」的窗口（真宿主约 100ms 后会补激活一次）
+            // 真面板、真唤起路径：鼠标长按传「光标下的那个窗口」，键盘 / 托盘传 0（按前台算）。
+            ShowPanelForTest(hwnd, keyboard);
+            for (int i = 0; i < 10; i++) Pump(100);   // 给显示 / 延迟激活留一秒：面板要是抢了前台，这里能抓出来
 
             IntPtr foreground = GetForegroundWindow();
             bool foregroundKept = foreground == hwnd;
             string titleAtCapture = TitleOf(hwnd);
+
+            // CapsLock+T 再按一次 = 同一个 Toggle：面板不拿前台也要关得掉（全局钩子不依赖前台）。
+            bool toggleClosed = true;
+            if (keyboard)
+            {
+                LTools.Features.SuperPanel.Toggle();
+                Pump(300);
+                toggleClosed = !LTools.Features.SuperPanel.IsOpen;
+                ShowPanelForTest(hwnd, keyboard);
+                for (int i = 0; i < 5; i++) Pump(100);
+            }
 
             // 点磁贴执行的那一步：ExecuteAction → CloseAfterUse（未钉住时收起面板）→ ActionExecutor.RunRef。
             // 真鼠标点击，才能验出「点磁贴」本身会不会把面板激活。
@@ -340,8 +353,8 @@ internal static class Program
             sw.Stop();
 
             // 钉住（工具盘）：面板不收，取词照样要在面板开着的时候成功
-            // （鼠标唤起的面板不拿前台，点磁贴也不动目标程序的焦点）。
-            LTools.Features.SuperPanel.Show(hwnd, 200, 200);
+            // （面板不拿前台，点磁贴也不动目标程序的焦点）。
+            ShowPanelForTest(hwnd, keyboard);
             Pump(600);
             PinPanel(true);
             Pump(300);
@@ -349,12 +362,6 @@ internal static class Program
             var pinnedRead = SelectionCapture.Capture(SelectionCapture.DefaultTimeoutMs);
             PinPanel(false);
 
-            if (LTools.Features.SuperPanel.IsOpen) LTools.Features.SuperPanel.Close();
-
-            // 键盘 / 托盘唤起（contextHwnd == 0）：同一扇待命窗口不能把上一次鼠标唤起的「不激活」带过来。
-            LTools.Features.SuperPanel.Show(IntPtr.Zero, 200, 200);
-            Pump(500);
-            bool keyboardTakesForeground = LTools.Features.SuperPanel.TakesForeground;
             if (LTools.Features.SuperPanel.IsOpen) LTools.Features.SuperPanel.Close();
             Pump(300);
 
@@ -387,12 +394,12 @@ internal static class Program
             if (!pinnedOk)
                 note = (note == null ? "" : note + "；")
                        + "钉住状态下没取到选区（面板还开着=" + pinnedOpen + "，State = " + pinnedRead.State + "）";
-            if (!keyboardTakesForeground)
-                note = (note == null ? "" : note + "；") + "键盘唤起沿用了鼠标唤起的「不激活」";
+            if (!toggleClosed)
+                note = (note == null ? "" : note + "；") + "再按一次 CapsLock+T（Toggle）没关掉面板";
 
             return new Result(label, EditSelected, captured, sw.ElapsedMilliseconds, clipboardSame,
                 foregroundKept && clickKept && clicked && stateOk && textOk && clipboardSame && pinnedOk
-                && keyboardTakesForeground, false, note);
+                && toggleClosed, false, note);
         }
         finally
         {
@@ -448,6 +455,10 @@ internal static class Program
             return false;
         }
     }
+
+    /// <summary>按入口显示面板：鼠标长按传「光标下的窗口」，键盘 / 托盘 / 动作单元传 0（按前台窗口算）。</summary>
+    private static void ShowPanelForTest(IntPtr target, bool keyboard) =>
+        LTools.Features.SuperPanel.Show(keyboard ? IntPtr.Zero : target, 200, 200);
 
     /// <summary>钉住 / 取消钉住面板（真窗口的私有 SetPinned）。钉住 = 跑动作后面板不收。</summary>
     private static void PinPanel(bool pinned)
