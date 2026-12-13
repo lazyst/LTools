@@ -2,10 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
-using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using LTools.Config;
@@ -99,6 +99,58 @@ public partial class SuperPanelWindow : Window
 
     /// <summary>是否已钉住（点外部不关闭）。</summary>
     internal bool IsPinned => _pinned;
+
+    /// <summary>鼠标唤起时窗口不激活（目标程序要继续拿着键盘焦点与选区）；输入 / 菜单要用时再激活。</summary>
+    private bool _noActivate;
+
+    /// <summary>这扇面板当前要不要拿前台。键盘 / 托盘唤起 = 要；鼠标唤起 = 不要。</summary>
+    internal bool TakesForeground => !_noActivate;
+
+    /// <summary>
+    /// 鼠标唤起：显示时不激活。目标程序（QQ 这类）一旦被重新激活就会把键盘焦点挪进输入框，
+    /// 消息列表里的选区看着还在，模拟 <c>Ctrl+C</c> 却只复制空输入框。面板不拿前台就没有这一步。
+    /// </summary>
+    /// <remarks>要在 <see cref="Adopt"/> 之前调：Adopt 会按这个标志把 <see cref="Window.ShowActivated"/> 复位。</remarks>
+    internal void PrepareNoActivate()
+    {
+        _noActivate = true;
+        ShowActivated = false;
+        ApplyNoActivate(true);
+    }
+
+    /// <summary>键盘 / 托盘唤起：这扇待命窗口可能还带着上一次鼠标唤起的「不激活」，先复位。</summary>
+    internal void PrepareActivate()
+    {
+        _noActivate = false;
+        ShowActivated = true;
+        ApplyNoActivate(false);
+    }
+
+    /// <summary>把 <c>WS_EX_NOACTIVATE</c> 加上 / 去掉（窗口句柄还没建就等 SourceInitialized 再补）。</summary>
+    private void ApplyNoActivate(bool noActivate)
+    {
+        IntPtr hwnd = IntPtr.Zero;
+        try { hwnd = new WindowInteropHelper(this).Handle; } catch { /* 还没建窗 */ }
+        if (hwnd == IntPtr.Zero) return;
+
+        try
+        {
+            long style = Win32.GetWindowLongPtr(hwnd, Win32.GwlExstyle).ToInt64();
+            long next = noActivate ? (style | Win32.WsExNoactivate) : (style & ~(long)Win32.WsExNoactivate);
+            if (next != style) Win32.SetWindowLongPtr(hwnd, Win32.GwlExstyle, new IntPtr(next));
+        }
+        catch { /* 窗口正在关 / 句柄无效：不影响显示 */ }
+    }
+
+    /// <summary>用户要点输入框 / 开菜单了：这次真的拿前台，键盘才有地方去。</summary>
+    internal void ActivateForInput()
+    {
+        if (!_noActivate) return;
+        _noActivate = false;
+        ShowActivated = true;
+        ApplyNoActivate(false);
+        try { Activate(); } catch { /* 前台锁拒绝：输入框点不到就再点一次 */ }
+    }
 
     /// <summary>
     /// 仅用于启动预热：Load 时不按光标定位，而是停在屏幕外，避免不可见窗口（Opacity=0）
@@ -201,7 +253,26 @@ public partial class SuperPanelWindow : Window
         PreviewMouseLeftButtonDown += OnWindowMouseDown;
         PreviewMouseMove += OnWindowMouseMove;
         PreviewMouseLeftButtonUp += (_, _) => _blankDragArmed = false;
+        PreviewMouseDown += OnWindowPreviewMouseDown;
         ContextMenuOpening += OnWindowContextMenuOpening;
+        SourceInitialized += (_, _) => { if (_noActivate) ApplyNoActivate(true); };
+    }
+
+    /// <summary>鼠标唤起的面板被点到输入框：先激活，否则键盘输入还留在目标程序里。</summary>
+    private void OnWindowPreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (!_noActivate) return;
+        if (IsTextInput(e.OriginalSource as DependencyObject)) ActivateForInput();
+    }
+
+    /// <summary>点在文本输入类控件里（搜索框 / 暂存区输入框 / 下拉框）。只认这几种，点磁贴不激活。</summary>
+    private static bool IsTextInput(DependencyObject? node)
+    {
+        for (DependencyObject? d = node; d != null; d = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
+        {
+            if (d is TextBox or PasswordBox or ComboBox) return true;
+        }
+        return false;
     }
 
     /// <summary>
@@ -223,6 +294,9 @@ public partial class SuperPanelWindow : Window
     /// <summary>右键：没有自带菜单的地方（空白 / 分组标题 / 标题栏）弹出面板菜单。</summary>
     private void OnWindowContextMenuOpening(object sender, ContextMenuEventArgs e)
     {
+        // 菜单要键盘（方向键 / 子菜单），先把这次唤起的面板激活；只是点磁贴跑动作时不会走到这。
+        ActivateForInput();
+
         var src = e.OriginalSource as DependencyObject;
         if (FindContextMenuOwner(src) != null) return;   // 磁贴 / 场景标签 / 分组导航条自己的菜单
         if (IsInteractive(src)) return;                  // 输入框 / 滚动条 / 分割条等，别抢原生行为
@@ -334,9 +408,10 @@ public partial class SuperPanelWindow : Window
         if (!string.IsNullOrEmpty(SearchBox.Text)) SearchBox.Text = string.Empty;
         _searchDebounce.Cancel();   // 清空搜索框引起的那次防抖不用再跑，重建与否交给下面的内容指纹
 
-        // 预热时为了不闪、不抢焦点临时改过的窗口属性，这里全部还原。
+        // 预热时为了不闪、不抢焦点临时改过的窗口属性，这里全部还原；
+        // 鼠标唤起这一扇例外：显示本身也不激活，交给 PrepareNoActivate 的标志。
         Topmost = true;
-        ShowActivated = true;
+        ShowActivated = !_noActivate;
         ShowInTaskbar = false;
 
         // 内容没变（同一份配置、同一场景、同一个空搜索词）就直接复用预热时建好的磁贴。

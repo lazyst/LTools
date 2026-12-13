@@ -240,6 +240,10 @@ internal sealed record PanelShowRequest(long Hwnd, int X, int Y, string? Page = 
 /// <see cref="Hwnd"/> 用 <see cref="long"/>（跨 JSON 直接是整数），钩子在跨进程窗口上用
 /// <c>GetWindowRect</c> 算矩形，所以窗口拖动不必推送。
 /// </para>
+/// <para>
+/// <see cref="TakeForeground"/> 是鼠标唤起与键盘唤起的区别：鼠标唤起的面板**不拿前台**
+/// （目标程序要继续拿着键盘焦点），提权进程那边就不要再替它抢一次。
+/// </para>
 /// </remarks>
 internal sealed record PanelStateEvent(
     bool Open,
@@ -247,6 +251,7 @@ internal sealed record PanelStateEvent(
     bool Interacting = false,
     bool Active = false,
     long Hwnd = 0,
+    bool TakeForeground = true,
     List<PanelMenuRect>? Menus = null);
 
 /// <summary>面板上开着的一块右键菜单（含已展开的子菜单），屏幕物理像素。</summary>

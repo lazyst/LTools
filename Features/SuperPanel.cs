@@ -161,6 +161,12 @@ internal static class SuperPanel
     /// <summary>面板是否已钉住——钉住时点击外部不关闭（钩子那边读镜像里的 <c>Pinned</c>）。</summary>
     public static bool IsPinned => _window?.IsPinned == true;
 
+    /// <summary>
+    /// 当前这扇面板要不要拿前台：鼠标唤起的不拿（目标程序要留着键盘焦点），键盘 / 托盘唤起要。
+    /// 宿主推面板状态时带上它，提权进程据此决定要不要替面板抢一次前台。
+    /// </summary>
+    internal static bool TakesForeground => _window?.TakesForeground != false;
+
     /// <summary>面板状态变了（宿主据此把整份状态推给提权进程的钩子）。</summary>
     internal static event Action? StateChanged;
 
@@ -386,20 +392,38 @@ internal static class SuperPanel
             // 预热好的那一扇先接上：省掉建窗 / BAML / 首次渲染，第一次唤起就和后续一样快。
             var win = _parked;
             _parked = null;
-            if (win != null) win.Adopt(foreground, _invokeX, _invokeY);
-            else win = CreateWindow(foreground);
+
+            // 鼠标长按唤起（唯一给 contextHwnd 的入口）：面板**不拿前台**，目标程序继续拿着
+            // 键盘焦点与选区，否则 QQ 这类应用在重新激活时会把焦点交给输入框，取词就是空的。
+            // 键盘 / 托盘唤起（contextHwnd == 0）打开就要能打字，照旧激活。
+            bool mouseEntry = contextHwnd != IntPtr.Zero;
+
+            if (win != null)
+            {
+                if (mouseEntry) win.PrepareNoActivate();   // 要在 Adopt 之前：Adopt 会复位 ShowActivated
+                else win.PrepareActivate();                // 上一次可能是鼠标唤起，别把「不激活」带到这次
+                win.Adopt(foreground, _invokeX, _invokeY);
+            }
+            else
+            {
+                win = CreateWindow(foreground);
+                if (mouseEntry) win.PrepareNoActivate();
+            }
 
             _window = win;
             _hiddenForRecording = false;
             win.ApplyRunState(PanelRunState.Current);
+
             win.Show();
             PublishMirror();   // 建窗后才有 HWND，这时推第一份镜像
             if (openOnStash) win.ShowStashPage();
             else if (openOnPage != null) ApplyPage(win, openOnPage);
             else if (openOnGroup != null) win.ShowActionPage(openOnGroup);
-            win.Activate();
             FloatingManager.RaiseAllAbove();
 
+            if (mouseEntry) return;   // 不抢前台：这扇面板点磁贴时目标程序仍是前台
+
+            win.Activate();
             // 刚把前台让给目标窗口，前台锁可能让面板的 Activate() 抢不回来：兜底再抢一次
             var winHwnd = new WindowInteropHelper(win).Handle;
             if (winHwnd != IntPtr.Zero && Win32.GetForegroundWindow() != winHwnd)

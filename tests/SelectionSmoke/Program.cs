@@ -1,16 +1,21 @@
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
+using System.Windows.Media;
 using System.Windows.Threading;
+using LTools.Config;
 using LTools.Core;
 using LTools.Core.Actions;
 using LTools.Features;
+using LTools.Features.Panel;
 using LTools.Native;
+using LTools.Views.Controls;
 
 namespace SelectionSmoke;
 
@@ -40,6 +45,8 @@ internal static class Program
     private const string RichText = "富文本前段 " + RichSelected + " 富文本后段";
     private const string ChromiumSelected = "Chromium 选区取词冒烟 ABCDEFG";
     private const string TerminalMarker = "LTools_terminal_selection_smoke_ZZZ";
+    private const string ComposerTitle = "LTools Selection Smoke Composer";
+    private const string ComposerReady = ComposerTitle + " READY";
 
     [STAThread]
     private static int Main(string[] args)
@@ -49,7 +56,7 @@ internal static class Program
         if (args.Length >= 2 && args[0] == "--target")
             return RunTarget(args[1]);
 
-        string[] names = args.Length > 0 ? args : new[] { "edit", "rich", "chromium", "terminal", "history" };
+        string[] names = args.Length > 0 ? args : new[] { "edit", "rich", "chromium", "terminal", "panel", "history" };
         var results = new List<Result>();
         foreach (string name in names)
         {
@@ -64,8 +71,9 @@ internal static class Program
                     "rich" => RunRich(),
                     "chromium" => RunChromium(),
                     "terminal" => RunTerminal(),
+                    "panel" => RunPanel(),
                     "history" => RunHistory(),
-                    _ => Result.Failed(name, "未知用例（可用 edit / rich / chromium / terminal / history）"),
+                    _ => Result.Failed(name, "未知用例（可用 edit / rich / chromium / terminal / panel / history）"),
                 };
             }
             catch (Exception ex)
@@ -152,6 +160,61 @@ internal static class Program
                 break;
             }
 
+            case "composer":
+            {
+                window.Title = ComposerTitle;
+
+                var grid = new Grid();
+                grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+                grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+                var box = new TextBox
+                {
+                    Text = EditText,
+                    FontSize = 20,
+                    Padding = new Thickness(14),
+                    TextWrapping = TextWrapping.Wrap,
+                    IsReadOnly = true,
+                    IsInactiveSelectionHighlightEnabled = true,
+                };
+                var composer = new TextBox { MinHeight = 44, Margin = new Thickness(14, 4, 14, 14) };
+
+                Grid.SetRow(box, 0);
+                Grid.SetRow(composer, 1);
+                grid.Children.Add(box);
+                grid.Children.Add(composer);
+                window.Content = grid;
+
+                // 照 QQ：窗口被重新激活时键盘焦点落在输入框（消息列表里的选区还画着），
+                // 这时模拟 Ctrl+C 复制的是输入框（空），不是那段选区。
+                bool first = true;
+                window.Activated += (_, _) =>
+                {
+                    if (first)
+                    {
+                        first = false;
+                        box.Focus();
+                        SelectBox(box);
+                        window.Title = ComposerReady;
+                        return;
+                    }
+                    composer.Focus();
+                };
+
+                window.Show();
+                window.Activate();
+                box.Focus();
+                SelectBox(box);
+                window.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+                {
+                    if (!first) return;
+                    box.Focus();
+                    SelectBox(box);
+                    window.Title = ComposerReady;
+                }));
+                break;
+            }
+
             default:
                 return 2;
         }
@@ -217,6 +280,246 @@ internal static class Program
         {
             Kill(child);
         }
+    }
+
+    /// <summary>
+    /// 面板路径：目标窗口里选好文字 → 用真面板按「鼠标唤起」显示（光标下的窗口是目标）→
+    /// 收起面板（点磁贴那一步）→ 取词。
+    /// </summary>
+    /// <remarks>
+    /// 目标是「照 QQ 做」的窗口：重新激活时键盘焦点落进空的输入框，消息列表里的选区仍然画着。
+    /// 面板只要抢了一次前台，目标就会在收起后被重新激活，焦点跟着离开选区，模拟复制只剩空内容；
+    /// 鼠标唤起的面板不抢前台，目标一直拿着焦点，取词才拿得到。见 <c>SelectionCapture</c> 的说明。
+    /// </remarks>
+    private static Result RunPanel()
+    {
+        const string label = "panel（鼠标唤起：面板不抢前台，仍取到目标选区）";
+
+        // 先预热（真宿主在启动空闲时就做完了），再开目标、选文字：面板唤醒时接的是待命窗口。
+        if (!EnsurePanel()) return Result.Failed(label, "面板起不来（主题 / 配置初始化失败）");
+
+        using var child = StartTarget("composer");
+        try
+        {
+            IntPtr hwnd = WaitWindow(ComposerReady, 15_000);
+            if (hwnd == IntPtr.Zero) return Result.Failed(label, "子进程窗口没出现");
+
+            string marker = "ltools-selection-smoke-" + Guid.NewGuid().ToString("N")[..10];
+            if (!WriteClipboard(marker)) return Result.Failed(label, "写不进剪贴板标记（剪贴板被占用）");
+            string before = ReadClipboard();
+
+            if (!ForceForeground(hwnd))
+                return Result.Failed(label,
+                    "没能把目标窗口切到前台（前台是 " + DescribeWindow(GetForegroundWindow()) + "）");
+            Thread.Sleep(300);
+
+            // 真面板、真唤起路径：鼠标长按传进来的是「光标下的那个窗口」。
+            LTools.Features.SuperPanel.Show(hwnd, 200, 200);
+            for (int i = 0; i < 10; i++) Pump(100);   // 留出「延迟激活」的窗口（真宿主约 100ms 后会补激活一次）
+
+            IntPtr foreground = GetForegroundWindow();
+            bool foregroundKept = foreground == hwnd;
+            string titleAtCapture = TitleOf(hwnd);
+
+            // 点磁贴执行的那一步：ExecuteAction → CloseAfterUse（未钉住时收起面板）→ ActionExecutor.RunRef。
+            // 真鼠标点击，才能验出「点磁贴」本身会不会把面板激活。
+            bool clicked = ClickPanelTile(_panelActionId);
+            Pump(600);
+            bool clickKept = GetForegroundWindow() == hwnd;
+
+            var sw = Stopwatch.StartNew();
+            var read = default(SelectionCapture.SelectionReadResult);
+            Exception? error = null;
+            var worker = new Thread(() =>
+            {
+                try { read = SelectionCapture.Capture(SelectionCapture.DefaultTimeoutMs); }
+                catch (Exception ex) { error = ex; }
+            }) { IsBackground = true };
+            worker.Start();
+            worker.Join();
+            sw.Stop();
+
+            // 钉住（工具盘）：面板不收，取词照样要在面板开着的时候成功
+            // （鼠标唤起的面板不拿前台，点磁贴也不动目标程序的焦点）。
+            LTools.Features.SuperPanel.Show(hwnd, 200, 200);
+            Pump(600);
+            PinPanel(true);
+            Pump(300);
+            bool pinnedOpen = LTools.Features.SuperPanel.IsOpen;
+            var pinnedRead = SelectionCapture.Capture(SelectionCapture.DefaultTimeoutMs);
+            PinPanel(false);
+
+            if (LTools.Features.SuperPanel.IsOpen) LTools.Features.SuperPanel.Close();
+
+            // 键盘 / 托盘唤起（contextHwnd == 0）：同一扇待命窗口不能把上一次鼠标唤起的「不激活」带过来。
+            LTools.Features.SuperPanel.Show(IntPtr.Zero, 200, 200);
+            Pump(500);
+            bool keyboardTakesForeground = LTools.Features.SuperPanel.TakesForeground;
+            if (LTools.Features.SuperPanel.IsOpen) LTools.Features.SuperPanel.Close();
+            Pump(300);
+
+            string captured = read.Text ?? "";
+            string after = ReadClipboard();
+            bool clipboardSame = string.Equals(after, before, StringComparison.Ordinal);
+            bool textOk = string.Equals(captured, EditSelected, StringComparison.Ordinal);
+            bool stateOk = read.State == SelectionCapture.SelectionReadState.Captured;
+            bool pinnedOk = pinnedOpen
+                            && pinnedRead.State == SelectionCapture.SelectionReadState.Captured
+                            && string.Equals(pinnedRead.Text, EditSelected, StringComparison.Ordinal);
+
+            string? note = null;
+            if (error != null)
+                note = "取词抛异常：" + error.Message;
+            else if (!clicked)
+                note = "没找到面板上的磁贴（临时数据根里的动作没进面板）";
+            else if (!foregroundKept)
+                note = "面板抢了前台（唤起后前台是 " + DescribeWindow(foreground)
+                       + "）；目标窗口重新激活后焦点被应用挪走，模拟复制不再作用在那段选区上";
+            else if (!clickKept)
+                note = "点磁贴时面板抢了前台（前台是 " + DescribeWindow(GetForegroundWindow()) + "）";
+            else if (!stateOk)
+                note = "这一轮没跑：State = " + read.State;
+            else if (!textOk)
+                note = "取回的文本与选区不一致（读取时窗口标题「" + titleAtCapture + "」，"
+                       + (foregroundKept ? "前台仍是目标" : "前台在面板上") + "）";
+            if (!clipboardSame)
+                note = (note == null ? "" : note + "；") + "剪贴板没还原";
+            if (!pinnedOk)
+                note = (note == null ? "" : note + "；")
+                       + "钉住状态下没取到选区（面板还开着=" + pinnedOpen + "，State = " + pinnedRead.State + "）";
+            if (!keyboardTakesForeground)
+                note = (note == null ? "" : note + "；") + "键盘唤起沿用了鼠标唤起的「不激活」";
+
+            return new Result(label, EditSelected, captured, sw.ElapsedMilliseconds, clipboardSame,
+                foregroundKept && clickKept && clicked && stateOk && textOk && clipboardSame && pinnedOk
+                && keyboardTakesForeground, false, note);
+        }
+        finally
+        {
+            Kill(child);
+        }
+    }
+
+    // ============ 真面板（测试进程里就相当于宿主） ============
+
+    private static Application? _panelApp;
+    private static string? _panelRoot;
+    private static string _panelActionId = "";
+
+    /// <summary>给面板准备一个临时数据根（不碰用户配置）、一个磁贴与主题资源，只做一次。</summary>
+    private static bool EnsurePanel()
+    {
+        try
+        {
+            if (_panelApp != null) return true;
+
+            _panelApp = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            _panelApp.Resources.MergedDictionaries.Add(new ResourceDictionary
+            {
+                Source = new Uri("pack://application:,,,/LTools;component/Themes/Modern.xaml", UriKind.Absolute),
+            });
+
+            _panelRoot = Path.Combine(Path.GetTempPath(),
+                "ltools-selection-panel-" + Guid.NewGuid().ToString("N")[..8]);
+            Directory.CreateDirectory(_panelRoot);
+            ConfigStore.Initialize(Path.Combine(_panelRoot, "LTools.json"));
+
+            var action = new ActionDto { Name = "面板取词冒烟", Icon = "app" };
+            if (!ConfigStore.AddAction(action)) return false;
+            _panelActionId = action.Id;
+
+            var panel = PanelLibrary.Current;
+            if (panel.Global.Scenes.Count == 0)
+                panel.Global.Scenes.Add(new PanelSceneDto { Id = "s1", Name = "全局" });
+            if (panel.Global.Scenes[0].Groups.Count == 0)
+                panel.Global.Scenes[0].Groups.Add(new PanelGroupDto { Id = "g1", Name = "常用" });
+            panel.Global.Scenes[0].Groups[0].Actions.Clear();
+            panel.Global.Scenes[0].Groups[0].Actions.Add(_panelActionId);
+            PanelLibrary.Save();
+
+            // 和真宿主一样先预热一份待命窗口：第一次唤起接的是「已经 Show/Hide 过一次」的窗口。
+            LTools.Features.SuperPanel.Prewarm();
+            Pump(1600);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("面板初始化失败：" + ex);
+            return false;
+        }
+    }
+
+    /// <summary>钉住 / 取消钉住面板（真窗口的私有 SetPinned）。钉住 = 跑动作后面板不收。</summary>
+    private static void PinPanel(bool pinned)
+    {
+        try
+        {
+            Window? panel = Application.Current?.Windows
+                .OfType<Window>()
+                .FirstOrDefault(w => w is LTools.Views.SuperPanelWindow);
+            panel?.GetType()
+                .GetMethod("SetPinned", BindingFlags.Instance | BindingFlags.NonPublic)
+                ?.Invoke(panel, new object[] { pinned });
+            Pump(200);
+        }
+        catch
+        {
+            // 钉不住就不测钉住的路径（上面的断言会红）。
+        }
+    }
+
+    /// <summary>在真面板上点一下磁贴（真鼠标点击，走 ExecuteAction → CloseAfterUse → 转给执行器）。</summary>
+    private static bool ClickPanelTile(string actionId)
+    {
+        Window? panel = Application.Current?.Windows
+            .OfType<Window>()
+            .FirstOrDefault(w => w.IsVisible && w is LTools.Views.SuperPanelWindow);
+        if (panel == null) return false;
+
+        Button? tile = Descendants(panel)
+            .OfType<Button>()
+            .FirstOrDefault(b => b.Tag is PanelTileRef { ActionId: not null } tref
+                                 && string.Equals(tref.ActionId, actionId, StringComparison.Ordinal));
+        if (tile == null || tile.ActualWidth <= 0 || tile.ActualHeight <= 0) return false;
+
+        Point center = tile.PointToScreen(new Point(tile.ActualWidth / 2, tile.ActualHeight / 2));
+        SetCursorPos((int)Math.Round(center.X), (int)Math.Round(center.Y));
+        Thread.Sleep(120);
+        mouse_event(MouseeventfLeftdown, 0, 0, 0, IntPtr.Zero);
+        Thread.Sleep(60);
+        mouse_event(MouseeventfLeftup, 0, 0, 0, IntPtr.Zero);
+        return true;
+    }
+
+    private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
+    {
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(root, i);
+            yield return child;
+            foreach (DependencyObject inner in Descendants(child)) yield return inner;
+        }
+    }
+
+    private const uint MouseeventfLeftdown = 0x0002;
+    private const uint MouseeventfLeftup = 0x0004;
+
+    [DllImport("user32.dll")]
+    private static extern bool SetCursorPos(int x, int y);
+
+    [DllImport("user32.dll")]
+    private static extern void mouse_event(uint flags, int dx, int dy, uint data, IntPtr extraInfo);
+
+    /// <summary>跑一小段消息泵：面板显示 / 收起都是 WPF 操作，测试进程没有 Application.Run。</summary>
+    private static void Pump(int ms)
+    {
+        var frame = new DispatcherFrame();
+        var stop = new DispatcherTimer(TimeSpan.FromMilliseconds(ms), DispatcherPriority.Background,
+            (_, _) => frame.Continue = false, Dispatcher.CurrentDispatcher);
+        stop.Start();
+        Dispatcher.PushFrame(frame);
+        stop.Stop();
     }
 
     private static Result RunChromium()

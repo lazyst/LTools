@@ -161,7 +161,8 @@ internal static class PanelHostBridge
         var hwnd = new IntPtr(state.Hwnd);
         Ui.Post(() =>
         {
-            WindowAction.ActivateNoWait(hwnd);
+            // 鼠标唤起的面板不拿前台：目标程序要继续拿着键盘焦点与选区。
+            if (state.TakeForeground) WindowAction.ActivateNoWait(hwnd);
             FloatingManager.RaiseAllAbove();
         });
     }

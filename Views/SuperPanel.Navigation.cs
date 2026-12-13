@@ -30,6 +30,8 @@ public partial class SuperPanelWindow
 
     private void FocusSearch()
     {
+        // 鼠标唤起的面板不拿前台：给非活动窗口里的控件设焦点会把它推成前台（目标程序就丢了选区）。
+        if (_noActivate) return;
         // 暂存区页没有搜索框：别把焦点塞给隐藏的 TextBox（Esc / 方向键仍由窗口处理）
         if (SearchHost.Visibility != Visibility.Visible) return;
         SearchBox.Focus();

@@ -261,10 +261,15 @@ internal static class LinkSuite
         // 面板状态：宿主把整份状态推给提权进程的钩子（开 / 钉住 / 菜单 / 前台 / 窗口句柄）。
         PanelStateEvent? state = RoundTrip(LinkMessage.Request(13, LinkMethods.EventPanelState,
             new PanelStateEvent(true, Pinned: true, Interacting: false, Active: true, Hwnd: 4242,
-                Menus: new List<PanelMenuRect> { new(1, 2, 3, 4) }))).Read<PanelStateEvent>();
+                TakeForeground: false, Menus: new List<PanelMenuRect> { new(1, 2, 3, 4) }))).Read<PanelStateEvent>();
         Check.True(state?.Open == true, "面板状态往返：开着");
         Check.True(state?.Pinned == true && state.Active && state.Hwnd == 4242, "面板状态往返：钉住 / 前台 / 句柄");
+        Check.True(state?.TakeForeground == false, "面板状态往返：鼠标唤起的不拿前台");
         Check.True(state?.Menus is [{ Left: 1, Top: 2, Right: 3, Bottom: 4 }], "面板状态往返：菜单矩形");
+
+        PanelStateEvent? keyboard = RoundTrip(LinkMessage.Request(131, LinkMethods.EventPanelState,
+            new PanelStateEvent(true))).Read<PanelStateEvent>();
+        Check.True(keyboard?.TakeForeground == true, "面板状态往返：键盘唤起默认拿前台");
 
         // 运行表（执行器 → 宿主）：面板磁贴右上角的绿色角标靠它。
         RunStateEvent? runState = RoundTrip(LinkMessage.Request(14, LinkMethods.EventRunState,
