@@ -104,7 +104,7 @@ public partial class QuickNoteWindow : Window
         StatusBar.Text = File.Exists(_current.Path)
             ? "磁盘已更新（外部写入）· 保存前会确认"
             : "这条速记已在外部删除 · 保存会重新建一份";
-        UpdateSaveBadge();
+        UpdateSaveState();
     }
 
     /// <summary>两个速记路径是不是同一个文件（大小写不敏感；空路径 = 还没落盘的新笔记，永不相等）。</summary>
@@ -135,7 +135,7 @@ public partial class QuickNoteWindow : Window
         BodyBox.CaretOffset = Math.Max(0, caret);
         if (_previewMode) EnterPreview();   // 预览里也换成磁盘版本（沿用预览自己的滚动位置）
         StatusBar.Text = "磁盘已更新 · 已载入最新版本";
-        UpdateSaveBadge();
+        UpdateSaveState();
     }
 
     // —— 顶栏：分类 ——
@@ -358,14 +358,14 @@ public partial class QuickNoteWindow : Window
                     _loading = false;
                     UpdateBodyPlaceholder();
                 }
-                UpdateSaveBadge();
+                UpdateSaveState();
                 if (_previewMode) EnterPreview(); // 附件相对路径按新目录解析
             }
         }
 
         PopulateCategoryBox(CategoryBox.SelectedItem as string ?? NoteRepository.AllCategories);
         ReloadList();
-        UpdateSaveBadge();   // 丢弃改动（或搬运失败）时按钮 / 角标要跟着当前脏标记走
+        UpdateSaveState();   // 丢弃改动（或搬运失败）时按钮 / 状态文案要跟着当前脏标记走
 
         if (failures.Count > 0)
             ConfirmDialog.Info(this, "移动分类",
@@ -518,7 +518,7 @@ public partial class QuickNoteWindow : Window
         UpdateBodyPlaceholder();
         BodyBox.ScrollToHome();
         StatusBar.Text = "正在编辑「" + entry.Title + "」";
-        UpdateSaveBadge();
+        UpdateSaveState();
         BodyBox.Focus();
         BodyBox.CaretOffset = BodyBox.Text.Length;
         if (keepPreview) EnterPreview();
@@ -611,7 +611,7 @@ public partial class QuickNoteWindow : Window
         UpdateBodyPlaceholder();
         BodyBox.ScrollToHome();
         StatusBar.Text = "输入标题与正文后点「保存」或按 Ctrl+S";
-        UpdateSaveBadge();
+        UpdateSaveState();
         TitleBox.Focus();
     }
 
@@ -677,33 +677,30 @@ public partial class QuickNoteWindow : Window
     private void MarkDirty()
     {
         _dirty = true;
-        StatusBar.Text = "未保存改动 · 点「保存」或按 Ctrl+S";
-        UpdateSaveBadge();
+        StatusBar.Text = "";
+        UpdateSaveState();
     }
 
-    /// <summary>刷新右下角角标与「保存」按钮的可用性（脏标记状态机见 <see cref="NoteSaveState"/>）。</summary>
-    private void UpdateSaveBadge()
+    /// <summary>
+    /// 刷新状态栏右侧的保存状态与「保存」按钮（状态机见 <see cref="NoteSaveState"/>）：
+    /// 有未保存改动 = 主色实心按钮，其余 = 次要按钮且不可点。
+    /// </summary>
+    private void UpdateSaveState()
     {
-        NoteSaveBadge badge = NoteSaveState.Badge(_dirty, _externalPath != null, _current != null);
-        SaveBadge.Text = NoteSaveState.BadgeText(badge);
-        switch (badge)
+        NoteSaveStatus status = NoteSaveState.Status(_dirty, _externalPath != null, _current != null);
+        SaveButton.Style = (Style)FindResource(NoteSaveState.StyleKey(status));
+        SaveButton.IsEnabled = NoteSaveState.CanSave(status);
+        SaveStateText.Text = NoteSaveState.Text(status);
+        SaveStateText.Foreground = (Brush)FindResource(status switch
         {
-            case NoteSaveBadge.StaleOnDisk:
-                SaveBadge.Foreground = (Brush)FindResource("WarningBrush");
-                break;
-            case NoteSaveBadge.Clean:
-                SaveBadge.Foreground = (Brush)FindResource("SuccessBrush");
-                break;
-            case NoteSaveBadge.Dirty:
-                SaveBadge.Foreground = (Brush)FindResource("HintTextBrush");
-                break;
-            default:
-                break;
-        }
-        SaveButton.IsEnabled = NoteSaveState.CanSave(_dirty);
+            NoteSaveStatus.StaleOnDisk => "WarningBrush",
+            NoteSaveStatus.Dirty => "TextBrush",
+            NoteSaveStatus.Clean => "SuccessBrush",
+            _ => "HintTextBrush",
+        });
     }
 
-    /// <summary>工具栏「保存」：与 Ctrl+S 走同一个 <see cref="SaveCurrent"/>。</summary>
+    /// <summary>状态栏「保存」：与 Ctrl+S 走同一个 <see cref="SaveCurrent"/>。</summary>
     private void Save_Click(object sender, RoutedEventArgs e) => SaveCurrent();
 
 
@@ -760,8 +757,8 @@ public partial class QuickNoteWindow : Window
         // 在「全部」视图里保存就留在「全部」；在具体分类里保存当然还留在那个分类。
         PopulateCategoryBox(CategoryBox.SelectedItem as string ?? category);
         ReloadList();
-        StatusBar.Text = "已保存";
-        UpdateSaveBadge();
+        StatusBar.Text = "";
+        UpdateSaveState();
         BodyBox.Focus();
     }
 
@@ -798,7 +795,7 @@ public partial class QuickNoteWindow : Window
                 return true;
             case SaveConfirmResult.Discard:
                 _dirty = false;
-                UpdateSaveBadge();
+                UpdateSaveState();
                 return true;
             default:
                 return false;
@@ -819,7 +816,7 @@ public partial class QuickNoteWindow : Window
                 break;
             case SaveConfirmResult.Discard:
                 _dirty = false;
-                UpdateSaveBadge();
+                UpdateSaveState();
                 break;
         }
     }

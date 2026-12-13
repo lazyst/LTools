@@ -105,11 +105,13 @@ internal static class Program
         Check(PlaceholderVisible(placeholder), "空正文时占位文字可见");
         CheckPlaceholderAligned(win, body, placeholder, textArea);
 
-        // 保存按钮：没有未保存改动时禁用（新建态也不该是点了没反应的可用按钮）
+        // 保存按钮：没有未保存改动时是次要按钮且不可点（新建态也不该是点了没反应的可用按钮）
         var saveButton = (System.Windows.Controls.Button)Field(win, "SaveButton");
-        var saveBadge = (System.Windows.Controls.TextBlock)Field(win, "SaveBadge");
-        Check(!saveButton.IsEnabled, "新建无改动：工具栏「保存」禁用");
-        Check((saveBadge.Text ?? "").Length == 0, "新建无改动：角标留空");
+        var saveState = (System.Windows.Controls.TextBlock)Field(win, "SaveStateText");
+        var toolbar = (System.Windows.Controls.StackPanel)Field(win, "MarkdownToolbar");
+        Check(!saveButton.IsEnabled, "新建无改动：状态栏「保存」不可点");
+        Check(StyleIs(saveButton, "Btn"), "新建无改动：「保存」是次要按钮样式");
+        Check((saveState.Text ?? "").Length == 0, "新建无改动：按钮旁不写字");
 
         // 置顶：默认不置顶；标题栏上有图钉，点了翻转并把状态交给 QuickNote 落盘
         var titleBar = Field(win, "NoteTitleBar");
@@ -153,18 +155,54 @@ internal static class Program
         Flush(win);
 
         Check(!PlaceholderVisible(placeholder), "有正文后占位文字隐藏");
-        Check((Prop(status, "Text") as string ?? "").Contains("未保存"), "改正文会标脏（状态栏提示未保存）");
+        Check((Prop(status, "Text") as string ?? "").Length == 0, "改正文标脏：状态行不留旧消息（状态写在保存按钮旁）");
 
-        // ============ 保存按钮：脏标记 → 可用 / 禁用，点一次真写盘 ============
-        Check(saveButton.IsEnabled, "有未保存改动：工具栏「保存」可用");
-        Check(saveBadge.Text == "未保存", "有未保存改动：角标写「未保存」（实际 " + saveBadge.Text + "）");
+        // ============ 保存按钮：脏标记 → 主操作 / 次要按钮，点一次真写盘 ============
+        Check(saveButton.IsEnabled, "有未保存改动：状态栏「保存」可点");
+        Check(StyleIs(saveButton, "BtnPrimary"), "有未保存改动：「保存」换主色实心样式");
+        Check(IsPrimaryFill(saveButton), "有未保存改动：按钮底色就是 PrimaryBrush（不只是换了个 Style 引用）");
+        Check(saveState.Text == "未保存", "有未保存改动：按钮旁写「未保存」（实际 " + saveState.Text + "）");
+        double saveButtonWidth = saveButton.ActualWidth;
+        double saveStateWidth = saveState.ActualWidth;
+        Point saveAt = saveButton.TranslatePoint(new Point(0, 0), win);
         Save(Render(win, 2), Path.Combine(_out, "save-button-dirty-2x.png"));
+
+        // 最小宽度（窗口 MinWidth=600）：工具栏与保存都留在窗口里，保存按钮不被文案挤动
+        double wideWidth = win.Width;
+        win.Width = win.MinWidth;
+        Flush(win);
+        Point saveAtNarrow = saveButton.TranslatePoint(new Point(0, 0), win);
+        Check(saveAtNarrow.X >= 0 && saveAtNarrow.X + saveButton.ActualWidth <= win.ActualWidth + 0.5,
+            "最小宽度下「保存」完整落在窗口里（右缘 " + (saveAtNarrow.X + saveButton.ActualWidth).ToString("0.#")
+            + " / 窗口 " + win.ActualWidth.ToString("0.#") + "）");
+        Point stateAtNarrow = saveState.TranslatePoint(new Point(0, 0), win);
+        double gapAtNarrow = saveAtNarrow.X - (stateAtNarrow.X + saveState.ActualWidth);
+        Check(gapAtNarrow >= 0 && gapAtNarrow <= 20,
+            "最小宽度下状态文案与「保存」不重叠（间距 " + gapAtNarrow.ToString("0.#") + "）");
+        FrameworkElement lastTool = (FrameworkElement)toolbar.Children[^1];
+        double toolRight = lastTool.TranslatePoint(new Point(lastTool.ActualWidth, 0), win).X;
+        double contentRight = win.ActualWidth - 14;   // 右列右侧留白
+        Check(toolRight <= contentRight + 0.5,
+            "最小宽度下 Markdown 工具栏没有溢出右列（右缘 " + toolRight.ToString("0.#")
+            + " / 可用 " + contentRight.ToString("0.#") + "）");
+        Save(Render(win, 2), Path.Combine(_out, "save-button-narrow-2x.png"));
+        win.Width = wideWidth;
+        Flush(win);
 
         saveButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
         Flush(win);
-        Check(!saveButton.IsEnabled, "点「保存」后清脏：按钮回到禁用");
-        Check(saveBadge.Text == "已保存", "点「保存」后角标变「已保存」（实际 " + saveBadge.Text + "）");
-        Check((Prop(status, "Text") as string ?? "") == "已保存", "状态行也写「已保存」");
+        Check(!saveButton.IsEnabled, "点「保存」后清脏：按钮回到不可点");
+        Check(StyleIs(saveButton, "Btn"), "点「保存」后清脏：回到次要按钮样式");
+        Check(saveState.Text == "已保存", "点「保存」后按钮旁写「已保存」（实际 " + saveState.Text + "）");
+        Check((Prop(status, "Text") as string ?? "").Length == 0,
+            "保存成功不在状态行重复写「已保存」（状态在按钮旁）");
+        Check(Math.Abs(saveButton.ActualWidth - saveButtonWidth) < 0.5,
+            "样式切换不改按钮宽度（" + saveButtonWidth.ToString("0.#") + " → " + saveButton.ActualWidth.ToString("0.#") + "）");
+        Check(Math.Abs(saveState.ActualWidth - saveStateWidth) < 0.5,
+            "文案换长度不改文案位宽度（" + saveStateWidth.ToString("0.#") + " → " + saveState.ActualWidth.ToString("0.#") + "）");
+        Point saveAfter = saveButton.TranslatePoint(new Point(0, 0), win);
+        Check(Math.Abs(saveAfter.X - saveAt.X) < 0.5,
+            "「未保存」→「已保存」按钮不左右跳（" + saveAt.X.ToString("0.#") + " → " + saveAfter.X.ToString("0.#") + "）");
         object? current = Field(win, "_current");
         string savedPath = current == null ? "" : (string?)Prop(current, "Path") ?? "";
         Check(savedPath.Length > 0 && File.Exists(savedPath), "保存后磁盘上有这一篇：" + savedPath);
@@ -179,8 +217,9 @@ internal static class Program
         // 再改一次：按钮重新可用（同一个入口，Ctrl+S 也走 SaveCurrent）
         PropSet(title, "Text", "冒烟2");
         Flush(win);
-        Check(saveButton.IsEnabled, "再改一次：按钮重新可用");
-        Check(saveBadge.Text == "未保存", "再改一次：角标回到「未保存」");
+        Check(saveButton.IsEnabled, "再改一次：按钮重新可点");
+        Check(StyleIs(saveButton, "BtnPrimary"), "再改一次：按钮重新是主色实心");
+        Check(saveState.Text == "未保存", "再改一次：文案回到「未保存」");
         PropSet(title, "Text", "冒烟");
         Flush(win);
         int savedFiles = Directory.GetFiles(Path.GetDirectoryName(savedPath)!, "*.md").Length;
@@ -545,7 +584,8 @@ internal static class Program
         Type actionsType = lt.GetType("LTools.Features.NoteActions", true)!;
         Type requestType = lt.GetType("LTools.Features.NoteWriteRequest", true)!;
         Type quickNoteType = lt.GetType("LTools.Features.QuickNote", true)!;
-        object badge = Field(win, "SaveBadge");
+        object saveState = Field(win, "SaveStateText");
+        var saveButton = (System.Windows.Controls.Button)Field(win, "SaveButton");
 
         quickNoteType.GetField("_form", Any)!.SetValue(null, win);
 
@@ -583,7 +623,7 @@ internal static class Program
         string shown = Normalize((string)Prop(body, "Text")!);
         Check(shown.Contains("| 09:00 | 甲 |\n| 09:10 | 乙 |"),
             "没有未保存改动：外部追加的行直接出现在编辑器里");
-        Check(Prop(badge, "Text") as string == "已保存", "重载后角标仍是「已保存」（没有标脏）");
+        Check(Prop(saveState, "Text") as string == "已保存", "重载后按钮旁仍是「已保存」（没有标脏）");
         Check((string?)Prop(status, "Text") == "磁盘已更新 · 已载入最新版本", "状态栏说明已载入磁盘版本");
 
         // 3) 有未保存改动：不覆盖编辑器，只标「磁盘已更新」
@@ -595,7 +635,10 @@ internal static class Program
         Check(!edited.Contains("| 09:20 | 丙 |"), "外部追加的行没有盖进编辑器");
         Check(File.ReadAllText(path).Contains("| 09:20 | 丙 |", StringComparison.Ordinal),
             "外部追加的行确实还在磁盘上");
-        Check(Prop(badge, "Text") as string == "磁盘已更新", "角标标出「磁盘已更新」");
+        Check(Prop(saveState, "Text") as string == "磁盘已更新", "保存状态写「磁盘已更新」（与「未保存」可区分）");
+        Check(saveButton.IsEnabled && StyleIs(saveButton, "BtnPrimary"),
+            "磁盘已更新 + 有未保存改动：保存仍是可点的主色实心按钮");
+        Save(Render(win, 2), Path.Combine(_out, "save-button-external-2x.png"));
 
         // 保存前确认：取消 = 两边都不动；覆盖 = 编辑器正文写进磁盘
         ClickConfirmSoon("CancelBtn");
@@ -614,7 +657,7 @@ internal static class Program
         Check(_confirmClicked, "「覆盖保存」同样先确认");
         Check(File.ReadAllText(path).Contains("本地草稿一行", StringComparison.Ordinal),
             "覆盖保存：编辑器正文写回磁盘");
-        Check(Prop(badge, "Text") as string == "已保存", "保存后角标回到「已保存」");
+        Check(Prop(saveState, "Text") as string == "已保存", "保存后状态文案回到「已保存」");
 
         // 4) 外部删除：编辑区跟着清空，不留指向已删文件的「正在编辑」
         InvokeStatic(actionsType, "Delete", path, root);
@@ -1182,4 +1225,14 @@ internal static class Program
         Check(ok, what);
         if (!ok) Console.WriteLine(detail);
     }
+
+    /// <summary>按钮当前样式是不是主题里的那个资源（XAML 与代码换样式都拿同一个实例）。</summary>
+    private static bool StyleIs(System.Windows.Controls.Button button, string key)
+        => ReferenceEquals(button.Style, Application.Current.TryFindResource(key));
+
+    /// <summary>按钮底色就是主色（证明真的换到了实心主操作，而不只是换了个 Style 引用）。</summary>
+    private static bool IsPrimaryFill(System.Windows.Controls.Button button)
+        => button.Background is SolidColorBrush fill
+           && Application.Current.TryFindResource("PrimaryBrush") is SolidColorBrush primary
+           && fill.Color == primary.Color;
 }

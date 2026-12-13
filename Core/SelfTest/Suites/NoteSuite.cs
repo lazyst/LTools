@@ -812,31 +812,36 @@ internal static class NoteSuite
     }
 
     /// <summary>
-    /// 保存按钮与角标共用一个状态机（<see cref="NoteSaveState"/>）：无改动禁用、有改动可用、
-    /// 保存后清脏回到禁用；外部写入优先提示「磁盘已更新」。
+    /// 保存按钮与状态文案共用一个状态机（<see cref="NoteSaveState"/>）：逐条钉住三种状态下
+    /// 按钮的样式、可点性与旁边那句文案；外部写入优先提示「磁盘已更新」。
     /// </summary>
     private static void SaveStateMachine()
     {
-        Check.False(NoteSaveState.CanSave(false), "没有未保存改动：保存按钮禁用");
-        Check.True(NoteSaveState.CanSave(true), "有未保存改动：保存按钮可用");
+        var none = NoteSaveState.Status(false, false, false);
+        Check.Equal(NoteSaveStatus.None, none, "新建还没输入：无保存状态");
+        Check.Equal("", NoteSaveState.Text(none), "无状态：按钮旁不写字");
+        Check.False(NoteSaveState.CanSave(none), "无状态：保存按钮不可点");
+        Check.Equal("Btn", NoteSaveState.StyleKey(none), "无状态：次要按钮样式（不用主色抢眼）");
 
-        Check.Equal(NoteSaveBadge.None, NoteSaveState.Badge(false, false, false),
-            "新建还没输入：角标留空");
-        Check.Equal("", NoteSaveState.BadgeText(NoteSaveBadge.None), "空状态没有角标文字");
+        var clean = NoteSaveState.Status(false, false, true);
+        Check.Equal(NoteSaveStatus.Clean, clean, "保存后（清脏）：已保存");
+        Check.Equal("已保存", NoteSaveState.Text(clean), "已保存：按钮旁写「已保存」");
+        Check.False(NoteSaveState.CanSave(clean), "已保存：保存按钮不可点（没有死按钮）");
+        Check.Equal("Btn", NoteSaveState.StyleKey(clean), "已保存：仍是次要按钮样式");
 
-        Check.Equal(NoteSaveBadge.Dirty, NoteSaveState.Badge(true, false, true), "改过：未保存");
-        Check.Equal("未保存", NoteSaveState.BadgeText(NoteSaveBadge.Dirty), "脏标记角标写「未保存」");
+        var dirty = NoteSaveState.Status(true, false, true);
+        Check.Equal(NoteSaveStatus.Dirty, dirty, "改过：未保存");
+        Check.Equal("未保存", NoteSaveState.Text(dirty), "未保存：按钮旁写「未保存」");
+        Check.True(NoteSaveState.CanSave(dirty), "未保存：保存按钮可点");
+        Check.Equal("BtnPrimary", NoteSaveState.StyleKey(dirty), "未保存：主色实心按钮");
+        Check.Equal("BtnPrimary", NoteSaveState.StyleKey(NoteSaveState.Status(true, false, false)),
+            "新建后已输入：同样按主操作呈现");
 
-        Check.Equal(NoteSaveBadge.StaleOnDisk, NoteSaveState.Badge(true, true, true),
-            "有改动且磁盘被外部写过：先提示磁盘已更新");
-        Check.Equal("磁盘已更新", NoteSaveState.BadgeText(NoteSaveBadge.StaleOnDisk),
-            "外部写入的角标文字");
-
-        // 保存成功 = 清脏 + 仍在编辑这一篇：按钮回到禁用，角标变「已保存」。
-        Check.Equal(NoteSaveBadge.Clean, NoteSaveState.Badge(false, false, true),
-            "保存后（清脏）：已保存");
-        Check.Equal("已保存", NoteSaveState.BadgeText(NoteSaveBadge.Clean), "已保存角标");
-        Check.False(NoteSaveState.CanSave(false), "保存后按钮回到禁用（没有死按钮）");
+        var stale = NoteSaveState.Status(true, true, true);
+        Check.Equal(NoteSaveStatus.StaleOnDisk, stale, "有改动且磁盘被外部写过：磁盘已更新");
+        Check.Equal("磁盘已更新", NoteSaveState.Text(stale), "外部写入：文案与「未保存」可区分");
+        Check.True(NoteSaveState.CanSave(stale), "磁盘已更新仍有未保存改动：保存按钮可点");
+        Check.Equal("BtnPrimary", NoteSaveState.StyleKey(stale), "磁盘已更新：仍是主色实心按钮");
     }
 
     /// <summary>预览里的双击已经交还给 RichTextBox 选词：窗口上不应再有跳回源码的处理器。</summary>
