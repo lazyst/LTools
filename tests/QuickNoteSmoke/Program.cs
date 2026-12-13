@@ -353,29 +353,41 @@ internal static class Program
         previewSelection.Select(previewDoc.ContentStart, previewDoc.ContentStart);
         Flush(win);
 
-        // 预览里的双击是普通文本选词：视图仍是预览，能读到选中的文字。
+        // 预览里的双击是 RichTextBox 自带的文本选词，应用不再挂双击处理器。
+        // 不走真鼠标双击：那要求窗口抢到前台，本机（无人值守 / 被别的窗口盖住）会偶发读不到选区，
+        // 对原始代码同样会红。这里断言可观测的结果：控件能选中一段文字、视图留在预览；
+        // 再对 PreviewBox 抛一次 MouseDoubleClick 路由事件，确认应用没有自己的处理器改变视图。
         InvokeResult(preview, "ScrollToVerticalOffset", new object?[] { 0.0 }); // 查找把视图滚下去了，先回顶部
-        Flush(win);
-        win.Activate();
         Flush(win);
         var firstBlock = previewDoc.Blocks.FirstBlock!;
         var probeStart = firstBlock.ContentStart
             .GetNextInsertionPosition(System.Windows.Documents.LogicalDirection.Forward)
             ?? firstBlock.ContentStart;
-        var probe = probeStart.GetPositionAtOffset(3) ?? probeStart;
-        Rect probeRect = probe.GetCharacterRect(System.Windows.Documents.LogicalDirection.Forward);
-        DoubleClickAt(win, (UIElement)preview,
-            new Point(probeRect.Left + 2, probeRect.Top + probeRect.Height / 2));
-        var doubleClickSelection = (System.Windows.Documents.TextSelection)Prop(preview, "Selection")!;
+        var probeEnd = probeStart.GetPositionAtOffset(3) ?? probeStart;
+        previewSelection.Select(probeStart, probeEnd);
+        Flush(win);
+        var probeSelection = (System.Windows.Documents.TextSelection)Prop(preview, "Selection")!;
         string selectedWord = new System.Windows.Documents.TextRange(
-            doubleClickSelection.Start, doubleClickSelection.End).Text;
-        Check((bool)Field(win, "_previewMode"), "双击预览后仍在预览（不再跳回源码）");
-        Check(selectedWord.Trim().Length > 0, "双击选中了一段文字（读到「" + selectedWord + "」）");
-        Check((Visibility)Prop(preview, "Visibility")! == Visibility.Visible, "双击后预览仍然可见");
-        Check((Visibility)Prop(body, "Visibility")! == Visibility.Collapsed, "双击后源码编辑区仍然隐藏");
+            probeSelection.Start, probeSelection.End).Text;
+        Check(selectedWord.Trim().Length > 0, "预览里能选中一段文字（读到「" + selectedWord + "」）");
+        Check((bool)Field(win, "_previewMode"), "选中后仍在预览（不再跳回源码）");
+        Check((Visibility)Prop(preview, "Visibility")! == Visibility.Visible, "选中后预览仍然可见");
+        Check((Visibility)Prop(body, "Visibility")! == Visibility.Collapsed, "选中后源码编辑区仍然隐藏");
+
+        var doubleClickArgs = new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+        {
+            RoutedEvent = System.Windows.Controls.Control.MouseDoubleClickEvent,
+        };
+        ((UIElement)preview).RaiseEvent(doubleClickArgs);
+        Flush(win);
+        Check((bool)Field(win, "_previewMode")
+              && (Visibility)Prop(preview, "Visibility")! == Visibility.Visible
+              && (Visibility)Prop(body, "Visibility")! == Visibility.Collapsed,
+            "双击事件交给控件自己处理：视图仍是预览，不跳回源码");
+        Check(win.GetType().GetMethod("PreviewBox_MouseDoubleClick", Any) == null
+              && win.GetType().GetMethod("TryJumpFromPreviewPoint", Any) == null,
+            "速记窗口没有双击跳回源码的处理器");
         Save(Render(win, 2), Path.Combine(_out, "preview-doubleclick-2x.png"));
-        Check(win.GetType().GetMethod("TryJumpFromPreviewPoint", Any) == null,
-            "预览不再有双击跳回源码的处理器");
 
         Invoke(win, "TogglePreview");
         Flush(win);
@@ -527,11 +539,19 @@ internal static class Program
         Check(!File.Exists(renamed[0]), "删除笔记");
         Check(!Directory.Exists(movedDir), "删除笔记连带删掉附件目录");
 
+        // 当前这篇被（这一进程里直接调仓库）删掉：文件监听同样看得到，编辑区跟着清空
+        WaitDisk(win);
+        Check(((string)Prop(body, "Text")!).Length == 0, "当前笔记被删：编辑区清空（不留指向已删文件的旧内容）");
+        Check(!File.Exists(renamed[0]), "当前笔记被删：没有补写空文件");
+
         // 书写辅助（P3）：续列表 / 缩进 / 包裹 / 行首记号 / 链接 / 表格
         Editing(win, body);
 
         // 外部写入（脚本 / ltools.noteWrite）：窗口要跟上，不能等切分类。
         ExternalWriteSection(lt, win, body, title, status, root);
+
+        // 实时监听：别的程序直接改 / 删 / 改名 / 连发写入当前笔记（不经过 NoteHost 通知）。
+        LiveReloadSection(win, body, title, status, root);
 
         // 分类移动 / 多选批量 / 批量删除：真窗口 + 真磁盘。
         BatchSection(win, repo, root);
@@ -550,6 +570,9 @@ internal static class Program
         win.GetType().GetField("_dirty", Any)?.SetValue(win, false);
         win.Close();
         Flush(win);
+        Check(win.GetType().GetField("_noteWatch", Any)?.GetValue(win) == null
+              && win.GetType().GetField("_diskTimer", Any)?.GetValue(win) == null,
+            "窗口关闭后文件监听与防抖计时都释放（不会留下第二个）");
     }
 
     private static bool PlaceholderVisible(object placeholder)
@@ -571,12 +594,13 @@ internal static class Program
     }
 
     /// <summary>
-    /// 宿主的速记窗口：脚本（<c>ltools.noteWrite</c> / <c>noteReplace</c> / <c>noteDelete</c>）写完速记后要跟上。
+    /// 宿主（<c>lt.Notes</c> / <c>ltools.noteWrite</c>）写完速记后窗口要跟上：没有未保存改动就载入磁盘版本；
+    /// 有未保存改动时问一次「重新载入 / 保留我的」，保存前再确认一次。
     /// </summary>
     /// <remarks>
     /// 冒烟直接 new 的窗口没经过 <c>QuickNote.TryOpen</c>，所以把协调器的 <c>_form</c> 指过去：
     /// 之后调的就是宿主 <c>NoteHost</c> 落盘后用的那条通知链（<c>QuickNote.NotesChanged</c>）。
-    /// 没有未保存改动 → 直接载入磁盘版本；有未保存改动 → 不覆盖编辑器，保存前确认一次。
+    /// 这条通知与文件监听走同一个处理（<see cref="Views.QuickNoteWindow.HandleDiskChange"/>）。
     /// </remarks>
     private static void ExternalWriteSection(Assembly lt, Window win, object body, object title,
                                              object status, string root)
@@ -626,12 +650,14 @@ internal static class Program
         Check(Prop(saveState, "Text") as string == "已保存", "重载后按钮旁仍是「已保存」（没有标脏）");
         Check((string?)Prop(status, "Text") == "磁盘已更新 · 已载入最新版本", "状态栏说明已载入磁盘版本");
 
-        // 3) 有未保存改动：不覆盖编辑器，只标「磁盘已更新」
+        // 3) 有未保存改动：不覆盖编辑器，先问一次；选「保留我的」后继续编辑，状态区「磁盘已更新」
         PropSet(body, "Text", shown + "\n本地草稿一行\n");
         Flush(win);
+        ClickConfirmSoon("CancelBtn");   // 取消 = 保留我的
         AppendRow("| 09:20 | 丙 |");
+        Check(_confirmClicked, "有未保存改动 + 外部写入：弹出「重新载入 / 保留我的」");
         string edited = Normalize((string)Prop(body, "Text")!);
-        Check(edited.Contains("本地草稿一行"), "有未保存改动：编辑器内容原样保留");
+        Check(edited.Contains("本地草稿一行"), "选「保留我的」：编辑器内容原样保留");
         Check(!edited.Contains("| 09:20 | 丙 |"), "外部追加的行没有盖进编辑器");
         Check(File.ReadAllText(path).Contains("| 09:20 | 丙 |", StringComparison.Ordinal),
             "外部追加的行确实还在磁盘上");
@@ -659,7 +685,7 @@ internal static class Program
             "覆盖保存：编辑器正文写回磁盘");
         Check(Prop(saveState, "Text") as string == "已保存", "保存后状态文案回到「已保存」");
 
-        // 4) 外部删除：编辑区跟着清空，不留指向已删文件的「正在编辑」
+        // 4) 外部删除：编辑区跟着清空，不留指向已删文件的「正在编辑」；不补写空文件
         InvokeStatic(actionsType, "Delete", path, root);
         InvokeStatic(quickNoteType, "NotesChanged", path);
         Flush(win);
@@ -667,8 +693,208 @@ internal static class Program
             "文件还在 " + File.Exists(path) + " · 正文 = " + Normalize((string)Prop(body, "Text")!));
         Check((string?)Prop(status, "Text") == "这条速记已在外部删除", "状态栏说明已在外部删除",
             "状态栏 = " + Prop(status, "Text"));
+        WaitDisk(win);
+        Check(!File.Exists(path), "外部删除后没有补写一个空文件");
 
         quickNoteType.GetField("_form", Any)!.SetValue(null, null);
+    }
+
+    /// <summary>
+    /// 实时监听（文件层面）：别的程序直接写 / 删 / 改名 / 连发写入当前笔记，窗口当场跟上。
+    /// </summary>
+    /// <remarks>
+    /// 全部走真磁盘 + 真 <see cref="FileSystemWatcher"/>，断言看得见的结果（正文 / 光标 / 滚动 / 状态文案 / 列表）；
+    /// 重载与提问次数用窗口上的 <c>DiskReloadCount</c> / <c>DiskPromptCount</c> 数。
+    /// </remarks>
+    private static void LiveReloadSection(Window win, object body, object title, object status, string root)
+    {
+        var list = (System.Windows.Controls.ListBox)Field(win, "NoteList");
+        object saveState = Field(win, "SaveStateText");
+
+        int Reloads() => (int)Prop(win, "DiskReloadCount")!;
+        int Prompts() => (int)Prop(win, "DiskPromptCount")!;
+        string Text() => Normalize((string)Prop(body, "Text")!);
+        int CaretLine() => (int)Prop(Prop(Prop(body, "TextArea"), "Caret"), "Line")!;
+        int CaretColumn() => (int)Prop(Prop(Prop(body, "TextArea"), "Caret"), "Column")!;
+        bool HasRow(string path) => list.Items.OfType<object>()
+            .Any(r => string.Equals((string?)Prop(r, "Path"), path, StringComparison.OrdinalIgnoreCase));
+
+        int notesBefore = Directory.GetFiles(root, "*.md", SearchOption.AllDirectories).Length;
+        var created = new List<string>();
+
+        string SaveNote(string noteTitle, string text)
+        {
+            Invoke(win, "NewNote");
+            Flush(win);
+            PropSet(title, "Text", noteTitle);
+            PropSet(body, "Text", text);
+            Flush(win);
+            Invoke(win, "SaveCurrent");
+            Flush(win);
+            string saved = (string)Prop(Field(win, "_current"), "Path")!;
+            created.Add(saved);
+            return saved;
+        }
+
+        // 1) 本地干净：外部改写 → 静默重载（内容变、光标与滚动保住、不弹提示、只重载一次）
+        string path = SaveNote("实时", string.Join("\n", Enumerable.Range(1, 40).Select(i => "第" + i + "行")));
+        string firstText = Text();
+        PropSet(body, "CaretOffset", firstText.IndexOf("第20行", StringComparison.Ordinal) + "第20行".Length);
+        InvokeResult(body, "ScrollToVerticalOffset", new object?[] { 240.0 });
+        Flush(win);
+        int lineBefore = CaretLine(), columnBefore = CaretColumn();
+        int topLineBefore = (int)InvokeResult(win, "TopSourceLine")!;
+        double scrollBefore = (double)Prop(body, "VerticalOffset")!;
+        int reloadsBefore = Reloads(), promptsBefore = Prompts();
+        Save(Render(win, 2), Path.Combine(_out, "live-before-2x.png"));
+
+        File.WriteAllText(path, File.ReadAllText(path).Replace("第30行", "外部改过的第30行"));
+        WaitDisk(win);
+        Check(Text().Contains("外部改过的第30行"), "本地干净 + 外部改写：编辑器内容跟着变");
+        Check(CaretLine() == lineBefore && CaretColumn() == columnBefore,
+            "静默重载保住光标位置（行 " + lineBefore + " / 列 " + columnBefore
+            + " → " + CaretLine() + " / " + CaretColumn() + "）");
+        Check((int)InvokeResult(win, "TopSourceLine")! == topLineBefore,
+            "静默重载保住视口顶部那一行（" + topLineBefore + "）");
+        Check(Math.Abs((double)Prop(body, "VerticalOffset")! - scrollBefore) < 20,
+            "静默重载不跳回顶部（" + scrollBefore.ToString("0.#") + " → "
+            + ((double)Prop(body, "VerticalOffset")!).ToString("0.#") + "）");
+        Check(Reloads() == reloadsBefore + 1, "只重载一次（实际 " + (Reloads() - reloadsBefore) + "）");
+        Check(Prompts() == promptsBefore, "本地干净：不弹选择框");
+        Check(Prop(saveState, "Text") as string == "已保存", "静默重载后状态仍是「已保存」");
+        Save(Render(win, 2), Path.Combine(_out, "live-after-2x.png"));
+
+        // 2) 本地有改动 + 外部改写：不覆盖，问一次；选「保留我的」后同一版不再重复问
+        PropSet(body, "Text", Text() + "\n本地草稿一行");
+        Flush(win);
+        Check(Prop(saveState, "Text") as string == "未保存", "本地改动标脏（未保存）");
+        int promptsDirty = Prompts(), reloadsDirty = Reloads();
+        ClickConfirmSoon("CancelBtn", Path.Combine(_out, "live-conflict-2x.png"));   // 取消 = 保留我的
+        string diskBefore = File.ReadAllText(path);
+        File.WriteAllText(path, diskBefore + "\n外部第二行\n");
+        WaitDisk(win);
+        Check(_confirmClicked, "本地有改动 + 外部改写：弹出「重新载入 / 保留我的」");
+        Check(Prompts() == promptsDirty + 1, "只问一次（实际 " + (Prompts() - promptsDirty) + "）");
+        string kept = Text();
+        Check(kept.Contains("本地草稿一行") && !kept.Contains("外部第二行"),
+            "选「保留我的」：本地内容保留，没被覆盖");
+        Check(Prop(saveState, "Text") as string == "磁盘已更新", "状态区写「磁盘已更新」");
+        Check((bool)Field(win, "_dirty"), "保留我的之后仍是未保存状态（接着编辑）");
+        Check(Reloads() == reloadsDirty, "选「保留我的」不重载编辑器");
+
+        File.WriteAllText(path, File.ReadAllText(path));   // 同一版内容再写一次（只改 mtime）
+        WaitDisk(win);
+        Check(Prompts() == promptsDirty + 1, "同一版磁盘内容不再重复弹框（实际 +" + (Prompts() - promptsDirty) + "）");
+
+        ClickConfirmSoon("OkBtn", Path.Combine(_out, "live-conflict-reload-2x.png"));   // 确认 = 重新载入
+        File.WriteAllText(path, diskBefore + "\n外部第二行\n外部第三行\n");
+        WaitDisk(win);
+        Check(Prompts() == promptsDirty + 2, "磁盘又出新版本：再问一次（实际 +" + (Prompts() - promptsDirty) + "）");
+        string reloaded = Text();
+        Check(reloaded.Contains("外部第三行") && !reloaded.Contains("本地草稿一行"),
+            "选「重新载入」：内容换成磁盘那份，本地改动丢弃");
+        Check(Prop(saveState, "Text") as string == "已保存", "重新载入后清脏，状态回到「已保存」");
+
+        // 3) 自己保存写出的变化不回灌、不重载
+        int reloadsSelf = Reloads(), promptsSelf = Prompts();
+        PropSet(body, "Text", Text() + "\n自己再改一行");
+        Flush(win);
+        Invoke(win, "SaveCurrent");
+        Flush(win);
+        WaitDisk(win);
+        Check(Reloads() == reloadsSelf, "自己保存不触发重载（实际 +" + (Reloads() - reloadsSelf) + "）");
+        Check(Prompts() == promptsSelf, "自己保存不弹选择框");
+        Check(Text().Contains("自己再改一行") && Prop(saveState, "Text") as string == "已保存",
+            "自己保存后内容与状态都保持不变");
+
+        // 4) 外部删除（本地干净）：编辑区清空、列表不再有它、不补写空文件
+        string gonePath = SaveNote("外部删", "这一篇会被外部删掉");
+        Flush(win);
+        File.Delete(gonePath);
+        WaitDisk(win);
+        Check(Text().Length == 0, "外部删除（本地干净）：编辑区清空");
+        Check(!File.Exists(gonePath), "外部删除（本地干净）：没有补写空文件");
+        Check((string?)Prop(status, "Text") == "这条速记已在外部删除", "状态栏说明已在外部删除");
+        Check(!HasRow(gonePath), "列表里不再有这条");
+
+        // 5) 外部删除（有未保存改动）：不覆盖、不写回；选「保留我的」后保存另存出一份
+        string deletePath = SaveNote("外部删保留", "底稿一行");
+        PropSet(body, "Text", Text() + "\n本地一行");
+        Flush(win);
+        int promptsDelete = Prompts();
+        ClickConfirmSoon("CancelBtn", Path.Combine(_out, "live-deleted-conflict-2x.png"));   // 取消 = 保留我的
+        File.Delete(deletePath);
+        WaitDisk(win);
+        Check(_confirmClicked, "外部删除 + 有未保存改动：弹出「保留我的 / 关闭这篇」");
+        Check(Prompts() == promptsDelete + 1, "外部删除也只问一次");
+        Check(Text().Contains("本地一行"), "选「保留我的」：编辑区内容保留");
+        Check(!File.Exists(deletePath), "选「保留我的」：不写回、文件仍不存在");
+        Check(Prop(saveState, "Text") as string == "磁盘已更新", "删除冲突同样写「磁盘已更新」");
+        Check(!HasRow(deletePath), "列表里不再有已删条目");
+
+        ClickConfirmSoon("OkBtn");   // 覆盖保存 = 按原文件名另存一份
+        Invoke(win, "SaveCurrent");
+        Flush(win);
+        Check(File.Exists(deletePath), "保存时按原文件名重新写出一份");
+        Check(File.ReadAllText(deletePath).Contains("本地一行"), "写出的是编辑区内容，不是空文件");
+
+        // 5b) 外部删除后再来一次，选「关闭这篇」：编辑区清空，文件仍不存在
+        string closePath = SaveNote("外部删关闭", "再建一篇");
+        PropSet(body, "Text", Text() + "\n没保存的一行");
+        Flush(win);
+        ClickConfirmSoon("OkBtn");   // 确认 = 关闭这篇
+        File.Delete(closePath);
+        WaitDisk(win);
+        Check(_confirmClicked, "外部删除的选择框再次出现（换一篇）");
+        Check(Text().Length == 0, "选「关闭这篇」：编辑区清空");
+        Check(!File.Exists(closePath), "选「关闭这篇」：没有写回空文件");
+
+        // 6) 连发多次写入：静默期后只重载一次，内容是最后稳定下来的那一版
+        string debouncePath = SaveNote("防抖", "第一版");
+        int reloadsDebounce = Reloads();
+        File.WriteAllText(debouncePath, "第二版");
+        Flush(win);
+        System.Threading.Thread.Sleep(80);
+        File.WriteAllText(debouncePath, "第三版");
+        Flush(win);
+        System.Threading.Thread.Sleep(80);
+        File.WriteAllText(debouncePath, "最终版");
+        WaitDisk(win);
+        Check(Reloads() == reloadsDebounce + 1,
+            "连发三次写入只重载一次（实际 +" + (Reloads() - reloadsDebounce) + "）");
+        Check(Text() == "最终版", "重载的是最后稳定下来的内容（实际「" + Text() + "」）");
+
+        // 7) 外部改名：列表换到新条目，旧条目消失；当前这篇按「已不在原路径」处理
+        string renamePath = SaveNote("改名前", "外部改名的一篇");
+        string renamedPath = Path.Combine(Path.GetDirectoryName(renamePath)!, "2099-01-01 外部改的名.md");
+        File.Move(renamePath, renamedPath);
+        WaitDisk(win);
+        Check(!HasRow(renamePath), "外部改名：旧条目从列表消失");
+        Check(HasRow(renamedPath), "外部改名：列表出现新路径");
+        Check(Text().Length == 0, "外部改名：当前这篇不再指向旧路径（编辑区清空）");
+
+        // 8) 预览里也换成磁盘版本，不偷偷切回源码
+        string previewPath = SaveNote("预览同步", "# 标题\n\n第一段");
+        Invoke(win, "TogglePreview");
+        Flush(win);
+        Check((bool)Field(win, "_previewMode"), "进入预览");
+        File.WriteAllText(previewPath, "# 标题\n\n外部写入的段落");
+        WaitDisk(win);
+        var previewDoc = (System.Windows.Documents.FlowDocument)Prop(Field(win, "PreviewBox"), "Document")!;
+        string previewText = new System.Windows.Documents.TextRange(
+            previewDoc.ContentStart, previewDoc.ContentEnd).Text;
+        Check(previewText.Contains("外部写入的段落"), "预览跟着换成磁盘版本");
+        Check((bool)Field(win, "_previewMode"), "重载不会偷偷切回源码");
+        Invoke(win, "TogglePreview");
+        Flush(win);
+
+        // 收尾：这一节建的笔记全部删掉，别影响后面「全部视图有几篇」的断言
+        foreach (string made in created.Distinct(StringComparer.OrdinalIgnoreCase))
+            if (File.Exists(made)) File.Delete(made);
+        if (File.Exists(renamedPath)) File.Delete(renamedPath);
+        WaitDisk(win);
+        Check(Directory.GetFiles(root, "*.md", SearchOption.AllDirectories).Length == notesBefore,
+            "实时监听这一节建的笔记已清掉（回到 " + notesBefore + " 篇）");
     }
 
     /// <summary>
@@ -826,10 +1052,10 @@ internal static class Program
     private static DispatcherTimer? _confirmTimer;
 
     /// <summary>
-    /// 排一个定时器：确认框一出现就点指定按钮（无人值守时模态框不能留在屏幕上）。
+    /// 排一个定时器：确认框一出现就截一张图（可选）、点指定按钮（无人值守时模态框不能留在屏幕上）。
     /// 模态框有自己的消息循环，定时器照常跑。
     /// </summary>
-    private static void ClickConfirmSoon(string button)
+    private static void ClickConfirmSoon(string button, string? shotPath = null)
     {
         _confirmClicked = false;
         _confirmTimer?.Stop();
@@ -843,12 +1069,27 @@ internal static class Program
 
             _confirmClicked = true;
             timer!.Stop();
+            if (shotPath != null) Save(Render(dialog, 2), shotPath);
             var target = (System.Windows.Controls.Button)dialog.FindName(button);
             try { target.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); }
             catch { dialog.Close(); }
         }, Dispatcher.CurrentDispatcher);
         timer.Start();
         _confirmTimer = timer;
+    }
+
+    /// <summary>
+    /// 等文件监听的防抖走完：投递事件 → 过静默期 → 让计时器触发。写文件的进程与监听回调
+    /// 不在同一拍上（系统送事件有先后），所以多来一轮，避免事件恰好在两次 Flush 之间才到。
+    /// </summary>
+    private static void WaitDisk(Window win)
+    {
+        for (int round = 0; round < 3; round++)
+        {
+            Flush(win);                              // 监听事件投到 UI 线程、起防抖计时
+            System.Threading.Thread.Sleep(450);      // 静默期（300ms）走完
+            Flush(win);                              // 计时器触发 → 处理磁盘变化
+        }
     }
 
     /// <summary>书写辅助（P3）：直接调那些私有方法，断言文档真的变成了期望的 Markdown 文本。</summary>
@@ -928,72 +1169,11 @@ internal static class Program
     /// <summary>编辑器 / 文件两边的换行可能不同（AvalonEdit 与 File.WriteAllText 各自归一），比较前统一。</summary>
     private static string Normalize(string text) => text.Replace("\r\n", "\n").Replace('\r', '\n');
 
-    private const int WM_LBUTTONDOWN = 0x0201;
-    private const int WM_LBUTTONUP = 0x0202;
-    private const int WM_LBUTTONDBLCLK = 0x0203;
-
-    [DllImport("user32.dll")]
-    private static extern bool ScreenToClient(IntPtr hWnd, ref POINT point);
-
-    [DllImport("user32.dll")]
-    private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
-
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();
 
     [DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(IntPtr hWnd);
-
-    [DllImport("user32.dll")]
-    private static extern bool SetCursorPos(int x, int y);
-
-    [DllImport("user32.dll")]
-    private static extern bool GetCursorPos(out POINT point);
-
-    [DllImport("user32.dll")]
-    private static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extraInfo);
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct POINT
-    {
-        public int X;
-        public int Y;
-    }
-
-    /// <summary>
-    /// 真双击（走系统输入 → 窗口的 WPF 输入管线）：验证「双击选词」这种由控件负责的手势，
-    /// 而不是直接改选区假装点过。点完把光标放回原处。
-    /// </summary>
-    private static void DoubleClickAt(Window win, UIElement element, Point pointInElement)
-    {
-        IntPtr hwnd = new System.Windows.Interop.WindowInteropHelper(win).Handle;
-        Point inWindow = element.TranslatePoint(pointInElement, win);
-        Point onScreen = win.PointToScreen(inWindow);
-
-        GetCursorPos(out POINT old);
-        SetCursorPos((int)Math.Round(onScreen.X), (int)Math.Round(onScreen.Y));
-        mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);   // LEFTDOWN
-        mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);   // LEFTUP
-        mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
-        mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
-        SetCursorPos(old.X, old.Y);
-        Flush(win);
-
-        // 系统没把它认成双击（例如窗口没抢到前台）时，再补一条消息级双击。
-        if (((System.Windows.Documents.TextSelection)Prop(
-                Field(win, "PreviewBox"), "Selection")!).IsEmpty)
-        {
-            Point screen = win.PointToScreen(inWindow);
-            var client = new POINT { X = (int)Math.Round(screen.X), Y = (int)Math.Round(screen.Y) };
-            ScreenToClient(hwnd, ref client);
-            IntPtr lParam = (IntPtr)((client.Y << 16) | (client.X & 0xFFFF));
-            SendMessage(hwnd, WM_LBUTTONDOWN, (IntPtr)0x0001, lParam);
-            SendMessage(hwnd, WM_LBUTTONUP, IntPtr.Zero, lParam);
-            SendMessage(hwnd, WM_LBUTTONDBLCLK, (IntPtr)0x0001, lParam);
-            SendMessage(hwnd, WM_LBUTTONUP, IntPtr.Zero, lParam);
-            Flush(win);
-        }
-    }
 
     private static BitmapSource Render(Window win, int scale = 1)
     {

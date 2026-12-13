@@ -18,9 +18,11 @@ public partial class ConfirmDialog : Window
     /// <param name="message">正文消息。</param>
     /// <param name="danger">危险动作（如删除）→ 确认按钮用红色 BtnDanger。</param>
     /// <param name="okText">确认按钮文案（默认：danger 时「确认删除」，否则「确认」）。导出/导入等非删除动作应显式传入。</param>
+    /// <param name="cancelText">取消按钮文案（默认「取消」）。两选都不是取消语义时显式传入（速记的「保留我的」）。</param>
     /// <param name="info">仅提示（单按钮）→ 隐藏取消，确认按钮文案「确定」。</param>
     /// <param name="discard">三选（保存 / 不保存 / 取消）→ 显示「取消 / 不保存 / 保存」。</param>
-    private ConfirmDialog(string title, string message, bool danger, bool info, bool discard, string? okText)
+    private ConfirmDialog(string title, string message, bool danger, bool info, bool discard,
+                          string? okText, string? cancelText)
     {
         InitializeComponent();
         Title = title;
@@ -47,15 +49,17 @@ public partial class ConfirmDialog : Window
             {
                 OkBtn.Content = string.IsNullOrEmpty(okText) ? "确认" : okText;
             }
+            if (!string.IsNullOrWhiteSpace(cancelText)) CancelBtn.Content = cancelText;
         }
 
         Loaded += (_, _) => OkBtn.Focus();
     }
 
     /// <summary>是/否确认。danger=true 时确认按钮为红色。返回是否确认。</summary>
-    public static bool Confirm(Window? owner, string title, string message, bool danger = false, string? okText = null)
+    public static bool Confirm(Window? owner, string title, string message, bool danger = false,
+                               string? okText = null, string? cancelText = null)
     {
-        var dlg = new ConfirmDialog(title, message, danger, false, false, okText);
+        var dlg = new ConfirmDialog(title, message, danger, false, false, okText, cancelText);
         ApplyOwner(dlg, owner);
         dlg.ShowDialog();
         return dlg._ok;
@@ -71,7 +75,7 @@ public partial class ConfirmDialog : Window
     /// </remarks>
     internal static bool Confirm(Window? owner, string title, string message, string okText, CancellationToken cancel)
     {
-        var dlg = new ConfirmDialog(title, message, false, false, false, okText);
+        var dlg = new ConfirmDialog(title, message, false, false, false, okText, null);
         ApplyOwner(dlg, owner);
 
         // 取消可能正好发生在「框还没显示出来」的那一下（注册时 IsVisible 还是 false），
@@ -101,7 +105,7 @@ public partial class ConfirmDialog : Window
     /// <summary>单按钮提示（<paramref name="message"/> 允许为空，显示成空白正文）。</summary>
     public static void Info(Window? owner, string title, string? message)
     {
-        var dlg = new ConfirmDialog(title, message ?? "", false, true, false, null);
+        var dlg = new ConfirmDialog(title, message ?? "", false, true, false, null, null);
         ApplyOwner(dlg, owner);
         dlg.ShowDialog();
     }
@@ -109,7 +113,7 @@ public partial class ConfirmDialog : Window
     /// <summary>三选：保存 / 不保存 / 取消（速记、动作编辑器关闭时共用）。</summary>
     public static SaveConfirmResult ConfirmDiscard(Window? owner, string title, string message)
     {
-        var dlg = new ConfirmDialog(title, message, false, false, true, null);
+        var dlg = new ConfirmDialog(title, message, false, false, true, null, null);
         ApplyOwner(dlg, owner);
         dlg.ShowDialog();
         if (dlg._ok) return SaveConfirmResult.Save;

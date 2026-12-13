@@ -53,6 +53,8 @@ public partial class QuickNoteWindow : Window
         BuildMarkdownToolbar();
         _searchDebounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
         _searchDebounce.Tick += (_, _) => { _searchDebounce.Stop(); ReloadList(); };
+        StartNoteWatch();   // 外部程序改 / 删 / 改名速记时跟着更新（见 QuickNote.Watch.cs）
+        Closed += (_, _) => StopNoteWatch();
         Loaded += OnLoaded;
         // 系统给窗口画的那圈阴影在小窗上显得重：关掉 DWM 的非客户区渲染（圆角仍在，见 Win32 里的说明）
         Loaded += (_, _) => Win32.TryDisableWindowShadow(new WindowInteropHelper(this).Handle);
@@ -76,67 +78,10 @@ public partial class QuickNoteWindow : Window
         ReloadList();
     }
 
-    /// <summary>
-    /// 宿主刚在磁盘上写过一篇速记（<c>ltools.noteWrite</c> / <c>noteReplace</c> / <c>noteMove</c> /
-    /// <c>noteDelete</c>）：刷新列表；正在编辑的那篇没有未保存改动就同步磁盘版本。
-    /// </summary>
-    /// <remarks>
-    /// 只在宿主自己写完时由 <c>QuickNote.NotesChanged</c> 调进来，不监视文件（别人在资源管理器里改文件不通知）。
-    /// 有未保存改动时**绝不覆盖编辑器**：正文是用户的，脚本追加的行也还在磁盘上；
-    /// 只标出「磁盘已更新」，等保存时再确认一次（见 <see cref="ConfirmExternalOverwrite"/>）。
-    /// </remarks>
-    public void ApplyExternalChange(string? path)
-    {
-        bool onCurrent = _current != null && SamePath(path, _current.Path);
-
-        string? category = CategoryBox.SelectedItem as string;
-        PopulateCategoryBox(category ?? NoteRepository.AllCategories);
-        ReloadList();
-
-        if (!onCurrent) return;
-        if (!_dirty)
-        {
-            SyncCurrentFromDisk();
-            return;
-        }
-
-        _externalPath = _current!.Path;
-        StatusBar.Text = File.Exists(_current.Path)
-            ? "磁盘已更新（外部写入）· 保存前会确认"
-            : "这条速记已在外部删除 · 保存会重新建一份";
-        UpdateSaveState();
-    }
-
     /// <summary>两个速记路径是不是同一个文件（大小写不敏感；空路径 = 还没落盘的新笔记，永不相等）。</summary>
     private static bool SamePath(string? a, string? b)
         => !string.IsNullOrEmpty(a) && !string.IsNullOrEmpty(b)
            && string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>把当前笔记换成磁盘上的版本（只在编辑器没有未保存改动时走）：光标位置尽量保住。</summary>
-    private void SyncCurrentFromDisk()
-    {
-        NoteEntry? fresh = _repo.Load(_current!.Path);
-        if (fresh == null)
-        {
-            // 外部删掉了这篇：编辑区清空，别留一份指向已删文件的「正在编辑」
-            NewNote();
-            StatusBar.Text = "这条速记已在外部删除";
-            return;
-        }
-
-        int caret = Math.Min(BodyBox.CaretOffset, fresh.Body.Length);
-        _loading = true;
-        _current = fresh;
-        _externalPath = null;
-        TitleBox.Text = fresh.Title;
-        BodyBox.Text = fresh.Body;
-        _loading = false;
-        UpdateBodyPlaceholder();
-        BodyBox.CaretOffset = Math.Max(0, caret);
-        if (_previewMode) EnterPreview();   // 预览里也换成磁盘版本（沿用预览自己的滚动位置）
-        StatusBar.Text = "磁盘已更新 · 已载入最新版本";
-        UpdateSaveState();
-    }
 
     // —— 顶栏：分类 ——
 
@@ -349,6 +294,8 @@ public partial class QuickNoteWindow : Window
                 _current = fresh;                 // 正文没动，只换了目录
                 _attachmentDir = AttachmentFolderOf(fresh.Path);
                 _externalPath = null;
+                _externalSeenBody = null;
+                _externalGoneSeen = false;
                 if (!_dirty && !string.Equals(BodyBox.Text, fresh.Body, StringComparison.Ordinal))
                 {
                     // 用户在「未保存改动」里选了丢弃：编辑区跟着磁盘版本走
@@ -512,6 +459,8 @@ public partial class QuickNoteWindow : Window
         _attachmentDir = AttachmentFolderOf(entry.Path);
         _dirty = false;
         _externalPath = null;
+        _externalSeenBody = null;
+        _externalGoneSeen = false;
         TitleBox.Text = entry.Title;
         BodyBox.Text = entry.Body;
         _loading = false;
@@ -543,9 +492,15 @@ public partial class QuickNoteWindow : Window
                 snippet.Length > 0 ? Visibility.Visible : Visibility.Collapsed);
         }).ToList();
         string? keep = _current?.Path;
+        // 列表随时会被外部变化 / 搜索防抖重刷：按路径保住已经选中的几行，别把多选清掉
+        var stillSelected = NoteList.SelectedItems.OfType<NoteRow>()
+            .Select(r => r.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
         NoteList.ItemsSource = rows;
         EmptyHint.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        if (keep != null)
+        foreach (NoteRow row in rows)
+            if (stillSelected.Contains(row.Path)) NoteList.SelectedItems.Add(row);
+        if (keep != null && !NoteList.SelectedItems.OfType<NoteRow>()
+                .Any(r => string.Equals(r.Path, keep, StringComparison.OrdinalIgnoreCase)))
         {
             var sel = rows.FirstOrDefault(r => string.Equals(r.Path, keep, StringComparison.OrdinalIgnoreCase));
             if (sel != null) NoteList.SelectedItem = sel;
@@ -605,6 +560,8 @@ public partial class QuickNoteWindow : Window
         _attachmentDir = null;
         _dirty = false;
         _externalPath = null;
+        _externalSeenBody = null;
+        _externalGoneSeen = false;
         TitleBox.Text = "";
         BodyBox.Text = "";
         _loading = false;
@@ -754,6 +711,8 @@ public partial class QuickNoteWindow : Window
         _current = _repo.Load(savedPath);
         _dirty = false;
         _externalPath = null;
+        _externalSeenBody = null;
+        _externalGoneSeen = false;
         // 在「全部」视图里保存就留在「全部」；在具体分类里保存当然还留在那个分类。
         PopulateCategoryBox(CategoryBox.SelectedItem as string ?? category);
         ReloadList();
