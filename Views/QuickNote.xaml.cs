@@ -21,6 +21,12 @@ public partial class QuickNoteWindow : Window
     private bool _dirty;
     private string _filter = "";
 
+    /// <summary>右键落在哪一行（右键菜单按它决定动一条还是动整组）；菜单打开一次就清空。</summary>
+    private NoteRow? _menuRow;
+
+    /// <summary>这一次右键点在空白处：不弹一个只能作用于旧选择的菜单。</summary>
+    private bool _contextOnBlank;
+
     /// <summary>
     /// 编辑器里攒着未保存改动、磁盘上这篇又被外部写过：保存前要确认一次（见 <see cref="SaveCurrent"/>）。
     /// 值是那篇速记的路径；载入 / 新建 / 保存成功后清空。
@@ -221,24 +227,26 @@ public partial class QuickNoteWindow : Window
         NewNote();
     }
 
-    /// <summary>删除列表中选中的速记（右键菜单 / Ctrl+Del）。删除的是列表条目，
-    /// 只有恰好是正在编辑的笔记时才清空编辑区。</summary>
-    private void DeleteNote_Click(object sender, RoutedEventArgs e) => DeleteSelectedNote();
+    /// <summary>删除列表中选中的速记（右键菜单 / Ctrl+Del）：单条与批量走同一条删除口径。</summary>
+    private void DeleteNote_Click(object sender, RoutedEventArgs e) => DeleteSelectedNotes();
 
-    private void DeleteSelectedNote()
+    private void DeleteSelectedNotes()
     {
-        var row = NoteList.SelectedItem as NoteRow;
-        if (row == null)
+        var rows = NoteList.SelectedItems.OfType<NoteRow>().ToList();
+        if (rows.Count == 0)
         {
             ConfirmDialog.Info(this, "删除速记", "请先在列表中选中要删除的速记");
             return;
         }
+        DeleteNotes(rows);
+    }
 
-        bool isCurrent = _current != null
-            && string.Equals(_current.Path, row.Path, StringComparison.OrdinalIgnoreCase);
-
-        string path = row.Path;
-        if (isCurrent)
+    private void DeleteNotes(IReadOnlyList<NoteRow> rows)
+    {
+        string? currentBefore = _current?.Path;
+        bool touchesCurrent = currentBefore != null
+            && rows.Any(r => SamePath(r.Path, currentBefore));
+        if (touchesCurrent)
         {
             // 新建未保存：磁盘上没有对应文件
             if (_current!.IsNew)
@@ -247,36 +255,141 @@ public partial class QuickNoteWindow : Window
                 return;
             }
             // 已保存但有未落盘改动：先保存/丢弃/取消，避免静默丢失修改
-            if (_dirty)
-            {
-                if (!EnsureSavedOrDiscarded()) return;
-                // 保存后路径可能变更（新建、改名或改分类），要按最终路径删除
-                path = _current?.Path ?? row.Path;
-            }
+            if (_dirty && !EnsureSavedOrDiscarded()) return;
         }
 
-        var name = Path.GetFileName(path);
-        if (!ConfirmDialog.Confirm(this, "删除速记", "确认删除「" + name + "」？此操作不可撤销。", danger: true))
-            return;
+        // 保存后路径可能变更（新建、改名或改分类），按最终路径删除
+        var paths = new List<string>(rows.Count);
+        foreach (NoteRow row in rows)
+        {
+            string path = touchesCurrent && SamePath(row.Path, currentBefore)
+                ? _current!.Path : row.Path;
+            if (!string.IsNullOrEmpty(path) && !paths.Contains(path, StringComparer.OrdinalIgnoreCase))
+                paths.Add(path);
+        }
+        if (paths.Count == 0) return;
 
-        _repo.Delete(path);
-        TrayService.Notify("已删除「" + name + "」");
-        if (isCurrent)
+        string message = paths.Count == 1
+            ? "确认删除「" + Path.GetFileName(paths[0]) + "」？正文与附件一起删除，此操作不可撤销。"
+            : "确认删除 " + paths.Count + " 篇速记？正文与附件一起删除，此操作不可撤销。";
+        if (!ConfirmDialog.Confirm(this, "删除速记", message, danger: true)) return;
+
+        var failures = new List<string>();
+        int deleted = 0;
+        foreach (string path in paths)
+        {
+            try { NoteActions.Delete(path, _repo.Root); deleted++; }
+            catch (Exception ex) { failures.Add(Path.GetFileName(path) + "：" + ex.Message); }
+        }
+
+        bool currentDeleted = touchesCurrent && paths.Any(p => SamePath(p, _current?.Path));
+        if (currentDeleted)
         {
             _current = null;
             _dirty = false;
             NewNote();
         }
         ReloadList();
+
+        if (failures.Count > 0)
+            ConfirmDialog.Info(this, "删除速记",
+                "有 " + failures.Count + " 篇没能删除：" + string.Join("\n", failures));
+        else
+            TrayService.Notify("已删除 " + deleted + " 篇速记");
+        StatusBar.Text = failures.Count > 0
+            ? "已删除 " + deleted + " 篇，" + failures.Count + " 篇失败"
+            : "已删除 " + deleted + " 篇速记";
+    }
+
+    /// <summary>
+    /// 把这几条速记搬到目标分类：明细走 <see cref="NoteActions.Move"/>（附件夹与正文里的相对链接一起搬）。
+    /// 正在编辑的那篇若在选中的几条里，先保存 / 丢弃 / 取消，再跟着新路径继续编辑。
+    /// </summary>
+    private void MoveNotesToCategory(IReadOnlyList<NoteRow> rows, string category)
+    {
+        if (rows.Count == 0 || string.IsNullOrWhiteSpace(category)) return;
+
+        string? currentBefore = _current?.Path;
+        bool touchesCurrent = currentBefore != null && rows.Any(r => SamePath(r.Path, currentBefore));
+        if (touchesCurrent && !EnsureSavedOrDiscarded()) return;
+
+        int moved = 0;
+        string? currentMovedTo = null;
+        var failures = new List<string>();
+        foreach (NoteRow row in rows)
+        {
+            bool isCurrent = currentBefore != null && SamePath(row.Path, currentBefore);
+            string path = isCurrent ? _current?.Path ?? row.Path : row.Path;
+
+            NoteEntry? entry = _repo.Load(path);
+            if (entry == null)
+            {
+                failures.Add(Path.GetFileName(path) + "：文件已不存在");
+                continue;
+            }
+            if (string.Equals(entry.Category, category, StringComparison.OrdinalIgnoreCase)) continue;
+
+            try
+            {
+                var result = NoteActions.Move(path, "", category, _repo.Root);
+                moved++;
+                if (isCurrent) currentMovedTo = result.File;
+            }
+            catch (Exception ex)
+            {
+                failures.Add(Path.GetFileName(path) + "：" + ex.Message);
+            }
+        }
+
+        if (currentMovedTo != null)
+        {
+            NoteEntry? fresh = _repo.Load(currentMovedTo);
+            if (fresh != null)
+            {
+                _current = fresh;                 // 正文没动，只换了目录
+                _attachmentDir = AttachmentFolderOf(fresh.Path);
+                _externalPath = null;
+                if (!_dirty && !string.Equals(BodyBox.Text, fresh.Body, StringComparison.Ordinal))
+                {
+                    // 用户在「未保存改动」里选了丢弃：编辑区跟着磁盘版本走
+                    _loading = true;
+                    TitleBox.Text = fresh.Title;
+                    BodyBox.Text = fresh.Body;
+                    _loading = false;
+                    UpdateBodyPlaceholder();
+                }
+                UpdateSaveBadge();
+                if (_previewMode) EnterPreview(); // 附件相对路径按新目录解析
+            }
+        }
+
+        PopulateCategoryBox(CategoryBox.SelectedItem as string ?? NoteRepository.AllCategories);
+        ReloadList();
+
+        if (failures.Count > 0)
+            ConfirmDialog.Info(this, "移动分类",
+                "有 " + failures.Count + " 篇没能移动：" + string.Join("\n", failures));
+        if (moved > 0)
+        {
+            StatusBar.Text = "已把 " + moved + " 篇速记移到「" + category + "」";
+            TrayService.Notify(StatusBar.Text);
+        }
+        else if (failures.Count == 0)
+        {
+            StatusBar.Text = "所选速记已在「" + category + "」";
+        }
     }
 
     // —— 列表 ——
 
     private void NoteList_Click(object sender, MouseButtonEventArgs e)
     {
+        _contextOnBlank = false;
         // 从命中点沿可视化树向上找 ListBoxItem，取其 DataContext(NoteRow)
         var item = VisualTree.FindAncestor<ListBoxItem>(e.OriginalSource as DependencyObject);
         if (item?.DataContext is not NoteRow row) return;
+        // Ctrl / Shift 只调整多选，不切换编辑器内容（否则批量选择会一路改当前笔记）
+        if ((Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) != 0) return;
         // 点击的就是当前正在编辑的笔记 → 无需切换
         if (_current != null && string.Equals(_current.Path, row.Path, StringComparison.OrdinalIgnoreCase)) return;
         if (!EnsureSavedOrDiscarded()) return;
@@ -287,11 +400,78 @@ public partial class QuickNoteWindow : Window
 
     /// <summary>右键列表项：先确定性选中命中项，再弹出右键菜单。
     /// WPF 的 ListBox 默认只在左键下选中，右键不保证更新 SelectedItem；
-    /// 若不处理，菜单的「删除」可能作用于陈旧选中项而误删。</summary>
+    /// 若不处理，菜单可能作用于陈旧选中项而误删。点在已选中的行上时保留整组多选。</summary>
     private void NoteList_RightClick(object sender, MouseButtonEventArgs e)
     {
         var item = VisualTree.FindAncestor<ListBoxItem>(e.OriginalSource as DependencyObject);
-        if (item?.DataContext is NoteRow) NoteList.SelectedItem = item.DataContext;
+        if (item?.DataContext is not NoteRow row)
+        {
+            _menuRow = null;
+            _contextOnBlank = true;
+            return;
+        }
+
+        _contextOnBlank = false;
+        _menuRow = row;
+        if (NoteList.SelectedItems.OfType<NoteRow>().Any(r => ReferenceEquals(r, row))) return;
+        NoteList.SelectedItems.Clear();
+        NoteList.SelectedItem = row;
+    }
+
+    /// <summary>右键菜单打开前，按当前选择（或右键那一条）重建「移动分类」子菜单，并写明批量删除的条数。</summary>
+    private void NoteList_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        bool onBlank = _contextOnBlank;
+        _contextOnBlank = false;
+        NoteRow? clicked = _menuRow;
+        _menuRow = null;
+
+        if (onBlank)
+        {
+            e.Handled = true;   // 点在空白处：不拿旧选择弹菜单
+            return;
+        }
+
+        var selected = NoteList.SelectedItems.OfType<NoteRow>().ToList();
+        var targets = ResolveActionRows(selected, clicked);
+        if (targets.Count == 0)
+        {
+            e.Handled = true;   // 空白处 / 没有选择：不弹一个什么也动不了的菜单
+            return;
+        }
+
+        MoveCategoryItem.Items.Clear();
+        foreach (string category in _repo.Categories())
+        {
+            string target = category;
+            var item = new MenuItem
+            {
+                Header = "移到「" + category + "」",
+                IsCheckable = true,
+                IsChecked = targets.All(r =>
+                    string.Equals(r.Category, target, StringComparison.OrdinalIgnoreCase)),
+            };
+            item.Click += (_, _) => MoveNotesToCategory(targets, target);
+            MoveCategoryItem.Items.Add(item);
+        }
+        MoveCategoryItem.IsEnabled = MoveCategoryItem.Items.Count > 0;
+
+        DeleteNoteItem.Header = targets.Count > 1 ? "删除 " + targets.Count + " 篇…" : "删除…";
+    }
+
+    /// <summary>菜单作用对象：右键那条没选中就只动它，已选中就动整组（判定见 <see cref="NoteBatch"/>）。</summary>
+    private static IReadOnlyList<NoteRow> ResolveActionRows(IReadOnlyList<NoteRow> selected, NoteRow? clicked)
+    {
+        var paths = NoteBatch.ResolveTargets(selected.Select(r => r.Path).ToList(), clicked?.Path);
+
+        var byPath = new Dictionary<string, NoteRow>(StringComparer.OrdinalIgnoreCase);
+        foreach (NoteRow row in selected) byPath[row.Path] = row;
+        if (clicked != null) byPath[clicked.Path] = clicked;
+
+        var rows = new List<NoteRow>(paths.Count);
+        foreach (string path in paths)
+            if (byPath.TryGetValue(path, out NoteRow? row)) rows.Add(row);
+        return rows;
     }
 
     /// <summary>双击是否命中一条速记（抽成纯函数便于无头冒烟直接断言）。</summary>
@@ -668,7 +848,7 @@ public partial class QuickNoteWindow : Window
             else if (e.Key == Key.Delete && !IsTextCaretFocused())
             {
                 // 焦点在标题/正文时 Ctrl+Del 留给编辑（删到文末），不触发删除速记
-                DeleteSelectedNote();
+                DeleteSelectedNotes();
                 e.Handled = true;
             }
         }

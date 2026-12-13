@@ -18,6 +18,13 @@
 
 - 第一次打开分类下拉默认选「全部」（跨分类列表，每行显示分类标签）；在「全部」里保存不会把视图强行切走。
 - 退出时把当前分类记到 `ui.json` 的 `QuickNoteCategory`，下次打开恢复；分类已删 / 改名时回落到「全部」。
+- 列表支持多选（`SelectionMode=Extended`）：`Ctrl` 点选、`Shift` 连选；`Ctrl` / `Shift` 点击只调整选择，不改编辑器内容。
+- 右键任意一行：「移动分类 ▸ 移到「分类」」把这一行（已选中时整组）搬到目标分类，明细走 `NoteActions.Move`
+  （附件夹与正文里的相对链接一起搬）；「删除…」按当前选择删，确认框写明条数（单条与批量同一口径：硬删，连附件夹）。
+- 列表立即跟随写结果：移动 / 删除后重扫分类与列表，正在编辑的那篇跟着新路径（不重启）。
+- 「打开速记」不是开关：窗口没开就打开；开着但不是**系统前台窗口**（最小化 / 被别的窗口盖住 / 在别的显示器但没焦点）
+  就提到前台；只有它已经是前台窗口时才关闭。判定只认 `GetForegroundWindow`（`WindowFront.IsForeground`）；
+  有模态框开着时按「在前台」处理，只提到前台，不连带关掉弹窗。
 
 - 默认**不置顶**；标题栏图钉翻转后经 `TopmostChanged` 写回 `ui.json` 的 `QuickNoteTopmost`。
 - `ShowInTaskbar="True"`（无边框窗没有任务栏按钮时，最小化后会留在屏幕左下角）。
@@ -53,7 +60,8 @@
 ## 5. 预览
 
 - `Ctrl+P` 切只读预览：`MarkdownRender` 把 Markdig AST 映射成 FlowDocument，每块 `Tag = 源码行号`。
-- **双击预览块才回源码**（单击只做选中 / 点链接）；判定在 `TryJumpFromPreviewPoint`。
+- 预览里的双击是普通**文本选词**（RichTextBox 自带），不切回源码；源码 / 预览只由 `Ctrl+P` 或「预览 / 编辑」按钮切换。
+  别在 `PreviewBox` 上再挂双击处理器——那会和选词抢同一手势。
 - 选区透明度不要设 1（否则选区色把字盖住，看起来「选不中」）；预览里点另一条笔记仍停在预览。
 - 编辑 ↔ 预览切换按**源码行号**对齐滚动位置（`TopSourceLine` / `TopPreviewLine`），别按比例；
   切回源码只滚视线、不搬插入点。
@@ -82,7 +90,8 @@
 
 - 窗口与 `速记/` 的写者在宿主：`QuickNote.Toggle()` 在执行器只发 `note.toggle`；
   `noteWrite` 走 `note.write`，`noteOpen` 走 `note.open`，改 / 替换 / 删走 `note.edit`
-  （宿主 `NoteHost`）。转出去后宿主报错就直接抛、不回退。
+  （宿主 `NoteHost`）。转出去后宿主报错就直接抛、不回退。宿主收到 `note.toggle` 后投到 UI 线程，
+  按「是否系统前台窗口」决定唤起还是关闭（见 §2），钩子回调不碰 WPF。
 - `noteRead` / `noteList` / `noteGet` 两边各读同一批文件；改 / 删 / 打开走宿主是因为写者与窗口都在那边。
 - 宿主写完速记（`noteWrite` / `noteReplace` / `noteMove` / `noteDelete`）会通知已打开的速记窗口：
   `NoteHost` → `QuickNote.NotesChanged` → `QuickNoteWindow.ApplyExternalChange`。
@@ -93,6 +102,7 @@
 
 ## 8. 验证
 
-`--selftest --filter note` + `tests/QuickNoteSmoke`（120+ 条，含外部写入后窗口跟随）
+`--selftest --filter note`（含分类归属、批量选择集合、前台判定、预览双击不再跳转的断言）
++ `tests/QuickNoteSmoke`（140+ 条，含外部写入后窗口跟随、右键移动分类、多选批量移动 / 删除）
 + `tests/NotePreviewSmoke`（滚动位置）。
 中文输入法组字仍需真机。

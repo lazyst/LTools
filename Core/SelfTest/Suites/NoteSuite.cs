@@ -1,8 +1,10 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Reflection;
 using LTools.Config;
 using LTools.Core.Actions;
 using LTools.Features;
+using LTools.Views;
 
 namespace LTools.Core.SelfTest;
 
@@ -34,6 +36,10 @@ internal static class NoteSuite
         cases.Add(new("note", "速记：动作单元的列 / 取 / 改 / 删", ListResolveEdit));
         cases.Add(new("note", "速记：追加到表格末尾不插空行", AppendTableTail));
         cases.Add(new("note", "速记：按标题「速记」记表格（建 → 追加 → 追加）", AppendRowLog));
+        cases.Add(new("note", "速记：批量动作对象（右键一条 / 整组）", BatchTargets));
+        cases.Add(new("note", "速记：批量移动分类与删除", BatchMoveAndDelete));
+        cases.Add(new("note", "速记：打开速记的前台判定", ToggleFront));
+        cases.Add(new("note", "速记：预览双击不再跳回源码", PreviewDoubleClickRemoved));
     }
 
     private static void SaveAndParse()
@@ -718,6 +724,99 @@ internal static class NoteSuite
         int count = 0, at = 0;
         while ((at = text.IndexOf(part, at, StringComparison.Ordinal)) >= 0) { count++; at += part.Length; }
         return count;
+    }
+
+    /// <summary>
+    /// 右键批量：点在已选中的行上动整组；点在没选中的行上只动它；键盘菜单动已选。
+    /// </summary>
+    private static void BatchTargets()
+    {
+        string[] group = { @"速记\默认分类\a.md", @"速记\默认分类\b.md" };
+
+        Check.Equal(2, NoteBatch.ResolveTargets(group, group[0]).Count, "右键点在已选行上 → 作用整组");
+        Check.Equal(2, NoteBatch.ResolveTargets(group, null).Count, "键盘菜单（没有右键点）→ 作用已选");
+        Check.Equal(2, NoteBatch.ResolveTargets(group, @"速记\默认分类\A.MD").Count,
+            "路径比较忽略大小写（同一条算已选）");
+
+        var single = NoteBatch.ResolveTargets(group, @"速记\默认分类\c.md");
+        Check.Equal(1, single.Count, "右键点在没选中的行上 → 只作用这一条");
+        Check.Equal("c.md", Path.GetFileName(single[0]), "作用的就是右键那一条");
+
+        Check.Equal(0, NoteBatch.ResolveTargets(Array.Empty<string>(), null).Count,
+            "没有选择、也没有右键点 → 什么也不作用");
+        Check.Equal(1, NoteBatch.ResolveTargets(Array.Empty<string>(), group[0]).Count,
+            "没有选择时右键一条 → 仍作用它");
+    }
+
+    /// <summary>批量移动分类与批量删除：走 <see cref="NoteActions"/> 的同一条写 / 删口径，附件夹一起搬 / 删。</summary>
+    private static void BatchMoveAndDelete()
+    {
+        WithRepo((repo, root) =>
+        {
+            string a = repo.Save(new NoteEntry
+            {
+                Title = "甲", Category = "收集箱", Body = "甲正文", Mtime = DateTime.Now,
+            }, null);
+            string b = repo.Save(new NoteEntry
+            {
+                Title = "乙", Category = "收集箱", Body = "乙正文", Mtime = DateTime.Now,
+            }, null);
+            repo.Save(new NoteEntry
+            {
+                Title = "丙", Category = "收集箱", Body = "丙正文", Mtime = DateTime.Now,
+            }, null);
+
+            string attach = NoteRepository.AttachmentsDirFor(a);
+            Directory.CreateDirectory(attach);
+            File.WriteAllText(Path.Combine(attach, "a.png"), "png");
+            repo.WriteExisting(a, "![a](<" + Path.GetFileNameWithoutExtension(a) + ".files/a.png>)",
+                DateTime.Now);
+
+            var movedA = NoteActions.Move(a, "", "归档", root);
+            var movedB = NoteActions.Move(b, "", "归档", root);
+
+            Check.Equal(2, repo.CountNotes("归档"), "两篇搬到目标分类");
+            Check.Equal(1, repo.CountNotes("收集箱"), "原分类只剩没搬的那篇");
+            Check.False(File.Exists(a), "甲的旧文件已删（不是留两份）");
+            Check.False(File.Exists(b), "乙的旧文件已删");
+            Check.Equal("归档", repo.Load(movedA.File!)?.Category, "甲的分类归属跟着目录变");
+            Check.Equal("归档", repo.Load(movedB.File!)?.Category, "乙的分类归属跟着目录变");
+            Check.True(File.Exists(Path.Combine(NoteRepository.AttachmentsDirFor(movedA.File!), "a.png")),
+                "附件夹跟着搬到新分类");
+            Check.False(Directory.Exists(attach), "旧附件夹已搬走");
+            Check.Contains(File.ReadAllText(movedA.File!),
+                Path.GetFileName(NoteRepository.AttachmentsDirFor(movedA.File!)),
+                "正文里的附件相对链接改成新目录名");
+
+            NoteActions.Delete(movedA.File!, root);
+            NoteActions.Delete(movedB.File!, root);
+
+            Check.Equal(0, repo.CountNotes("归档"), "两篇都删掉");
+            Check.Equal(1, repo.CountNotes("收集箱"), "另一篇不受影响");
+            Check.Equal(1, repo.List(null, null).Count, "全部分类只剩一篇");
+            Check.False(File.Exists(movedA.File), "甲的文件不在了");
+            Check.False(Directory.Exists(NoteRepository.AttachmentsDirFor(movedA.File!)),
+                "删除连带附件夹");
+        });
+    }
+
+    /// <summary>「打开速记」的前台判定：只认同一个前台窗口句柄，0 永远不算前台。</summary>
+    private static void ToggleFront()
+    {
+        var hwnd = new IntPtr(0x1234);
+        Check.True(WindowFront.IsForeground(hwnd, hwnd), "系统前台就是它 → 算在前台（触发时关闭）");
+        Check.False(WindowFront.IsForeground(hwnd, new IntPtr(0x5678)),
+            "前台是别的窗口 → 不在前台（被盖住 / 最小化 / 切走，触发时唤起）");
+        Check.False(WindowFront.IsForeground(IntPtr.Zero, IntPtr.Zero), "窗口还没有句柄 → 不算前台");
+    }
+
+    /// <summary>预览里的双击已经交还给 RichTextBox 选词：窗口上不应再有跳回源码的处理器。</summary>
+    private static void PreviewDoubleClickRemoved()
+    {
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        foreach (string name in new[] { "PreviewBox_MouseDoubleClick", "TryJumpFromPreviewPoint", "JumpToLine" })
+            Check.True(typeof(QuickNoteWindow).GetMethod(name, flags) == null,
+                "速记预览不再挂「" + name + "」（双击交给文本选词）");
     }
 
     /// <summary>在临时数据根里跑一段，跑完整个删掉（速记是用户资产，自测不碰真实目录）。</summary>

@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -276,24 +277,29 @@ internal static class Program
         previewSelection.Select(previewDoc.ContentStart, previewDoc.ContentStart);
         Flush(win);
 
-        // 预览里「去改这一块」是双击：单击只做选中 / 点链接，不再一点就掉回源码
+        // 预览里的双击是普通文本选词：视图仍是预览，能读到选中的文字。
         InvokeResult(preview, "ScrollToVerticalOffset", new object?[] { 0.0 }); // 查找把视图滚下去了，先回顶部
         Flush(win);
-        var firstBlockRect = previewDoc.Blocks.FirstBlock!.ContentStart
-            .GetCharacterRect(System.Windows.Documents.LogicalDirection.Forward);
-        bool jumped = (bool)InvokeResult(win, "TryJumpFromPreviewPoint",
-            new Point(firstBlockRect.Left + 4, firstBlockRect.Top + firstBlockRect.Height / 2))!;
-        Check(jumped, "双击预览第一块 → 回到源码");
-        Check((Visibility)Prop(preview, "Visibility")! == Visibility.Collapsed, "双击后回到编辑");
-        Invoke(win, "TogglePreview"); // 回到预览，后面的检查照旧在预览里做
+        win.Activate();
         Flush(win);
-
-        // 回源码定位：行号 → 光标偏移（命中哪一块才算点击成功，靠真机点）。
-        var sourceDoc = (ICSharpCode.AvalonEdit.Document.TextDocument)Prop(body, "Document")!;
-        int targetLine = 12;
-        InvokeWith(win, "JumpToLine", targetLine);
-        Check(Prop(body, "CaretOffset") is int offset && offset == sourceDoc.GetOffset(targetLine, 1),
-            "JumpToLine 把光标放到那一行行首");
+        var firstBlock = previewDoc.Blocks.FirstBlock!;
+        var probeStart = firstBlock.ContentStart
+            .GetNextInsertionPosition(System.Windows.Documents.LogicalDirection.Forward)
+            ?? firstBlock.ContentStart;
+        var probe = probeStart.GetPositionAtOffset(3) ?? probeStart;
+        Rect probeRect = probe.GetCharacterRect(System.Windows.Documents.LogicalDirection.Forward);
+        DoubleClickAt(win, (UIElement)preview,
+            new Point(probeRect.Left + 2, probeRect.Top + probeRect.Height / 2));
+        var doubleClickSelection = (System.Windows.Documents.TextSelection)Prop(preview, "Selection")!;
+        string selectedWord = new System.Windows.Documents.TextRange(
+            doubleClickSelection.Start, doubleClickSelection.End).Text;
+        Check((bool)Field(win, "_previewMode"), "双击预览后仍在预览（不再跳回源码）");
+        Check(selectedWord.Trim().Length > 0, "双击选中了一段文字（读到「" + selectedWord + "」）");
+        Check((Visibility)Prop(preview, "Visibility")! == Visibility.Visible, "双击后预览仍然可见");
+        Check((Visibility)Prop(body, "Visibility")! == Visibility.Collapsed, "双击后源码编辑区仍然隐藏");
+        Save(Render(win, 2), Path.Combine(_out, "preview-doubleclick-2x.png"));
+        Check(win.GetType().GetMethod("TryJumpFromPreviewPoint", Any) == null,
+            "预览不再有双击跳回源码的处理器");
 
         Invoke(win, "TogglePreview");
         Flush(win);
@@ -451,12 +457,18 @@ internal static class Program
         // 外部写入（脚本 / ltools.noteWrite）：窗口要跟上，不能等切分类。
         ExternalWriteSection(lt, win, body, title, status, root);
 
+        // 分类移动 / 多选批量 / 批量删除：真窗口 + 真磁盘。
+        BatchSection(win, repo, root);
+
         // 空态：新建后占位文字回来，截图留着人眼看一眼位置对不对。
         Invoke(win, "NewNote");
         Flush(win);
         Check(PlaceholderVisible(placeholder), "新建后占位文字重新出现");
         CheckPlaceholderAligned(win, body, placeholder, textArea);
         Save(Render(win), Path.Combine(_out, "empty.png"));
+
+        // 「打开速记」不再是一开一关：被盖住时唤起，前台时才关。
+        ToggleSection(lt, win);
 
         // 冒烟改过正文：清掉脏标记，别弹「未保存」确认框（无人值守时会一直等）。
         win.GetType().GetField("_dirty", Any)?.SetValue(win, false);
@@ -579,6 +591,157 @@ internal static class Program
         quickNoteType.GetField("_form", Any)!.SetValue(null, null);
     }
 
+    /// <summary>
+    /// 分类移动与批量：右键菜单的「移动分类 ▸」、多选整组移动、批量删除（确认框报条数）。
+    /// 全部在真窗口里点菜单项，再对磁盘上的文件核对归属。
+    /// </summary>
+    private static void BatchSection(Window win, object repo, string root)
+    {
+        var title = Field(win, "TitleBox");
+        var body = Field(win, "BodyBox");
+        var list = (System.Windows.Controls.ListBox)Field(win, "NoteList");
+        var moveRoot = (System.Windows.Controls.MenuItem)Field(win, "MoveCategoryItem");
+        var deleteItem = (System.Windows.Controls.MenuItem)Field(win, "DeleteNoteItem");
+
+        MethodInfo ensure = repo.GetType().GetMethod("EnsureCategory", Any)!;
+        ensure.Invoke(repo, new object[] { "工作" });
+        ensure.Invoke(repo, new object[] { "归档" });
+
+        InvokeWith(win, "PopulateCategoryBox", "工作");
+        Invoke(win, "ReloadList");
+        foreach ((string name, string text) in new[] { ("甲", "甲正文"), ("乙", "乙正文"), ("丙", "丙正文") })
+        {
+            Invoke(win, "NewNote");
+            PropSet(title, "Text", name);
+            PropSet(body, "Text", text);
+            Flush(win);
+            Invoke(win, "SaveCurrent");
+            Flush(win);
+        }
+        Check(list.Items.Count == 3, "「工作」里建了三篇速记（实际 " + list.Items.Count + "）");
+
+        object Row(string name) => list.Items.Cast<object>()
+            .First(r => (string?)Prop(r, "Title") == name);
+
+        void Select(params object[] rows)
+        {
+            list.SelectedItems.Clear();
+            foreach (object row in rows) list.SelectedItems.Add(row);
+        }
+
+        void OpenMenu(object clicked)
+        {
+            SetField(win, "_menuRow", clicked);
+            var args = (System.Windows.Controls.ContextMenuEventArgs)Activator.CreateInstance(
+                typeof(System.Windows.Controls.ContextMenuEventArgs),
+                BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public,
+                null, new object?[] { list, true }, null)!;
+            InvokeWith(win, "NoteList_ContextMenuOpening", list, args);
+            Flush(win);
+        }
+
+        void MoveTo(string category)
+        {
+            var item = moveRoot.Items.OfType<System.Windows.Controls.MenuItem>()
+                .First(m => (string?)m.Header == "移到「" + category + "」");
+            item.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.MenuItem.ClickEvent));
+            Flush(win);
+        }
+
+        string[] Notes() => Directory.GetFiles(root, "*.md", SearchOption.AllDirectories);
+
+        // 1) 右键一篇 → 移动分类
+        object first = Row("甲");
+        Select(first);
+        OpenMenu(first);
+        Check(moveRoot.Items.Count == 3, "右键菜单列出全部分类（实际 " + moveRoot.Items.Count + "）");
+        Check(moveRoot.Items.OfType<System.Windows.Controls.MenuItem>().Any(m => (string?)m.Header == "移到「归档」"),
+            "菜单里有目标分类「归档」");
+        var checkedItems = moveRoot.Items.OfType<System.Windows.Controls.MenuItem>()
+            .Where(m => m.IsChecked).ToList();
+        Check(checkedItems.Count == 1 && (string?)checkedItems[0].Header == "移到「工作」",
+            "当前分类打勾（实际勾 " + checkedItems.Count + " 项）");
+        MoveTo("归档");
+
+        Check(list.Items.Count == 2, "单篇移动后列表立刻少一条");
+        Check(Notes().Any(p => p.Contains(Path.Combine("归档", ""), StringComparison.Ordinal)
+                               && Path.GetFileName(p).Contains("甲", StringComparison.Ordinal)),
+            "磁盘上「甲」已在归档分类");
+        Check(!Notes().Any(p => p.Contains(Path.Combine("工作", ""), StringComparison.Ordinal)
+                                && Path.GetFileName(p).Contains("甲", StringComparison.Ordinal)),
+            "「工作」里已经没有「甲」");
+
+        // 2) 多选两篇 → 批量移动
+        Select(Row("乙"), Row("丙"));
+        OpenMenu(Row("乙"));
+        Check((string?)deleteItem.Header == "删除 2 篇…",
+            "多选时删除项写明条数（实际 " + deleteItem.Header + "）");
+        MoveTo("归档");
+
+        Check(list.Items.Count == 0, "批量移动后「工作」清空");
+        Check(Notes().Count(p => p.Contains(Path.Combine("归档", ""), StringComparison.Ordinal)) == 3,
+            "三篇都到了归档分类");
+
+        // 3) 全部视图里多选两篇 → 批量删除
+        InvokeWith(win, "PopulateCategoryBox", "全部");
+        Invoke(win, "ReloadList");
+        Check(list.Items.Count == 3, "全部视图看到三篇");
+        Select(Row("甲"), Row("乙"));
+        OpenMenu(Row("甲"));
+
+        ClickConfirmSoon("OkBtn");
+        deleteItem.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.MenuItem.ClickEvent));
+        Flush(win);
+        Check(_confirmClicked, "批量删除先弹确认框");
+        Check(list.Items.Count == 1, "批量删除后列表只剩一篇（实际 " + list.Items.Count + "）");
+        Check(Notes().Length == 1, "磁盘上也只剩一篇（实际 " + Notes().Length + "）");
+        Check(Notes()[0].Contains("丙", StringComparison.Ordinal), "留下的是没被选中的「丙」");
+
+        Save(Render(win), Path.Combine(_out, "batch-list.png"));
+    }
+
+    /// <summary>
+    /// 「打开速记」：被别的窗口盖住时触发 → 到前台且不关闭；紧接着在前台再触发 → 关闭。
+    /// </summary>
+    private static void ToggleSection(Assembly lt, Window win)
+    {
+        Type quickNoteType = lt.GetType("LTools.Features.QuickNote", true)!;
+        Type appRoleType = lt.GetType("LTools.Core.AppRole", true)!;
+        appRoleType.GetMethod("MarkUiHost", Any)!.Invoke(null, null);
+        quickNoteType.GetField("_form", Any)!.SetValue(null, win);
+
+        IntPtr noteHwnd = new System.Windows.Interop.WindowInteropHelper(win).Handle;
+
+        var blocker = new Window
+        {
+            Width = 240,
+            Height = 120,
+            WindowStyle = WindowStyle.ToolWindow,
+            ShowInTaskbar = false,
+            Title = "盖住速记的窗口",
+        };
+        blocker.Show();
+        blocker.Activate();
+        IntPtr blockerHwnd = new System.Windows.Interop.WindowInteropHelper(blocker).Handle;
+        SetForegroundWindow(blockerHwnd);
+        Flush(win);
+        Check(GetForegroundWindow() == blockerHwnd, "先让另一个窗口在前台（速记被盖住）");
+
+        quickNoteType.GetMethod("Toggle", Any)!.Invoke(null, null);
+        Flush(win);
+        Check(win.IsVisible, "被盖住时触发「打开速记」→ 不关闭");
+        Check(GetForegroundWindow() == noteHwnd, "被盖住时触发「打开速记」→ 唤到前台（实际 "
+            + GetForegroundWindow() + "）");
+
+        quickNoteType.GetMethod("Toggle", Any)!.Invoke(null, null);
+        Flush(win);
+        Check(!win.IsVisible, "在前台时再触发 → 关闭");
+        Check(quickNoteType.GetField("_form", Any)!.GetValue(null) == null,
+            "关掉后协调器不再留着窗口");
+
+        blocker.Close();
+    }
+
     private static bool _confirmClicked;
     private static DispatcherTimer? _confirmTimer;
 
@@ -685,6 +848,73 @@ internal static class Program
     /// <summary>编辑器 / 文件两边的换行可能不同（AvalonEdit 与 File.WriteAllText 各自归一），比较前统一。</summary>
     private static string Normalize(string text) => text.Replace("\r\n", "\n").Replace('\r', '\n');
 
+    private const int WM_LBUTTONDOWN = 0x0201;
+    private const int WM_LBUTTONUP = 0x0202;
+    private const int WM_LBUTTONDBLCLK = 0x0203;
+
+    [DllImport("user32.dll")]
+    private static extern bool ScreenToClient(IntPtr hWnd, ref POINT point);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetCursorPos(int x, int y);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetCursorPos(out POINT point);
+
+    [DllImport("user32.dll")]
+    private static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extraInfo);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT
+    {
+        public int X;
+        public int Y;
+    }
+
+    /// <summary>
+    /// 真双击（走系统输入 → 窗口的 WPF 输入管线）：验证「双击选词」这种由控件负责的手势，
+    /// 而不是直接改选区假装点过。点完把光标放回原处。
+    /// </summary>
+    private static void DoubleClickAt(Window win, UIElement element, Point pointInElement)
+    {
+        IntPtr hwnd = new System.Windows.Interop.WindowInteropHelper(win).Handle;
+        Point inWindow = element.TranslatePoint(pointInElement, win);
+        Point onScreen = win.PointToScreen(inWindow);
+
+        GetCursorPos(out POINT old);
+        SetCursorPos((int)Math.Round(onScreen.X), (int)Math.Round(onScreen.Y));
+        mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);   // LEFTDOWN
+        mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);   // LEFTUP
+        mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+        SetCursorPos(old.X, old.Y);
+        Flush(win);
+
+        // 系统没把它认成双击（例如窗口没抢到前台）时，再补一条消息级双击。
+        if (((System.Windows.Documents.TextSelection)Prop(
+                Field(win, "PreviewBox"), "Selection")!).IsEmpty)
+        {
+            Point screen = win.PointToScreen(inWindow);
+            var client = new POINT { X = (int)Math.Round(screen.X), Y = (int)Math.Round(screen.Y) };
+            ScreenToClient(hwnd, ref client);
+            IntPtr lParam = (IntPtr)((client.Y << 16) | (client.X & 0xFFFF));
+            SendMessage(hwnd, WM_LBUTTONDOWN, (IntPtr)0x0001, lParam);
+            SendMessage(hwnd, WM_LBUTTONUP, IntPtr.Zero, lParam);
+            SendMessage(hwnd, WM_LBUTTONDBLCLK, (IntPtr)0x0001, lParam);
+            SendMessage(hwnd, WM_LBUTTONUP, IntPtr.Zero, lParam);
+            Flush(win);
+        }
+    }
+
     private static BitmapSource Render(Window win, int scale = 1)
     {
         win.UpdateLayout();
@@ -759,6 +989,10 @@ internal static class Program
     private static object Field(object target, string name)
         => target.GetType().GetField(name, Any)?.GetValue(target)
            ?? throw new InvalidOperationException($"找不到字段 {name}");
+
+    private static void SetField(object target, string name, object? value)
+        => (target.GetType().GetField(name, Any)
+            ?? throw new InvalidOperationException($"找不到字段 {name}")).SetValue(target, value);
 
     private static object? Prop(object? target, string name)
         => target?.GetType().GetProperty(name, Any)?.GetValue(target);

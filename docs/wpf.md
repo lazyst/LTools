@@ -131,8 +131,8 @@
   `Views/Controls/MarkdownToolbar.cs`（11 个按钮的按钮表）。不要在两处各写一份。
   文本窗口另有 Ctrl+F / Ctrl+H 查找替换（区分大小写 / 全词 / 正则，源码与预览共用查找条、
   替换只对源码）、Ctrl+G 跳行、Ctrl+滚轮 / Ctrl+±0 缩放、Ctrl+Shift+V 纯文本粘贴；
-  预览是只读 RichTextBox，双击某块跳回源码对应行。改这里跑 `tests/TextWindowSmoke`
-  与 `tests/QuickNoteSmoke`。
+  预览是只读 RichTextBox，双击某块跳回源码对应行（文本窗口；速记的预览双击是选词，见 `docs/quicknote.md` §5）。
+  改这里跑 `tests/TextWindowSmoke` 与 `tests/QuickNoteSmoke`。
 - 搜索输入统一 150ms 防抖（`SearchDebounce`）；带 ↑↓ / Enter 的搜索框读结果前先 `Flush()`。
 - `DataGrid` 行高全局 30；模板列别堆两行；每列写 `MinWidth` + 横向滚动；
   `PreviewMouseLeftButtonDown` 先 `cell.Focus()`（否则第一次点不中）。

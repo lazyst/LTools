@@ -73,13 +73,16 @@
                 <!-- 速记列表 -->
                 <Grid Grid.Row="2">
                     <ListBox x:Name="NoteList"
+                             SelectionMode="Extended"
                              PreviewMouseLeftButtonUp="NoteList_Click"
                              PreviewMouseRightButtonUp="NoteList_RightClick"
+                             ContextMenuOpening="NoteList_ContextMenuOpening"
                              MouseDoubleClick="NoteList_MouseDoubleClick"
-                             ToolTip="单击切换到这条速记；双击把焦点拉回正文，接着写">
+                             ToolTip="单击切换到这条速记；Ctrl / Shift 多选；右键移动分类或批量删除；双击把焦点拉回正文">
                         <ListBox.ContextMenu>
                             <ContextMenu>
-                                <MenuItem Header="删除" Click="DeleteNote_Click"/>
+                                <MenuItem x:Name="MoveCategoryItem" Header="移动分类"/>
+                                <MenuItem x:Name="DeleteNoteItem" Header="删除…" Click="DeleteNote_Click"/>
                             </ContextMenu>
                         </ListBox.ContextMenu>
                         <ListBox.ItemTemplate>
@@ -198,10 +201,9 @@
                                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                                      FontFamily="{StaticResource UiFont}" FontSize="{StaticResource FontSizeBody}"
                                      Padding="0,4" SpellCheck.IsEnabled="False"
-                                     ToolTip="双击某一块回到源码对应行（Ctrl+P 切回编辑）"
+                                     ToolTip="双击选中文字（Ctrl+P 切回编辑）"
                                      ScrollViewer.ScrollChanged="PreviewBox_ScrollChanged"
-                                     SizeChanged="PreviewBox_SizeChanged"
-                                     MouseDoubleClick="PreviewBox_MouseDoubleClick"/>
+                                     SizeChanged="PreviewBox_SizeChanged"/>
                         <!-- 命中框画在预览上面（半透明）：垫在下面会被代码块 / 行内代码自己的底色盖住。 -->
                         <Canvas x:Name="FindLayer" Visibility="Collapsed" IsHitTestVisible="False" ClipToBounds="True"/>
                         <!-- 预览里的查找条（Ctrl+F）：悬浮在预览右上角，不占正文高度 -->

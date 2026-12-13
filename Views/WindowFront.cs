@@ -30,6 +30,18 @@ internal static class WindowFront
         Bring(window);
     }
 
+    /// <summary>
+    /// 窗口是不是系统的前台窗口：最小化、被别的窗口盖住、切到别的程序都算「不在前台」。
+    /// </summary>
+    /// <remarks>只认 <see cref="Win32.GetForegroundWindow"/>：WPF 的 <c>IsActive</c> 在前台锁压着时也会报 true。</remarks>
+    public static bool IsForeground(Window window)
+        => window.IsVisible
+           && IsForeground(new WindowInteropHelper(window).Handle, Win32.GetForegroundWindow());
+
+    /// <summary>前台判定的纯逻辑：两个句柄相同才算；0 永远不算。</summary>
+    internal static bool IsForeground(IntPtr window, IntPtr foreground)
+        => window != IntPtr.Zero && window == foreground;
+
     /// <summary>把已经打开的窗口提到最前（最小化先还原）。</summary>
     public static void Bring(Window window)
     {

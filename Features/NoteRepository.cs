@@ -35,6 +35,9 @@ internal sealed class NoteRepository
 
     public NoteRepository(string root) => _root = root;
 
+    /// <summary>速记根目录（数据根的 <c>速记/</c>）：批量写操作转给 <see cref="NoteActions"/> 时要同一份根。</summary>
+    internal string Root => _root;
+
     /// <summary>枚举分类（子目录名），保证「默认分类」在列。</summary>
     public IReadOnlyList<string> Categories()
     {

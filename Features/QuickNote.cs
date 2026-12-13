@@ -79,10 +79,13 @@ internal static class QuickNote
         return _form = form;
     }
 
-    /// <summary>CapsLock+N 切换：已打开则关闭，否则打开。</summary>
+    /// <summary>
+    /// CapsLock+N：窗口没开就打开；开着但不在前台就提到前台；只有它已经是前台窗口时才关闭。
+    /// </summary>
     /// <remarks>
-    /// 窗口归**普通权限宿主**（<c>docs/architecture.md</c>）：提权进程只把「开关速记」转过去，
+    /// 窗口归**普通权限宿主**（<c>docs/architecture.md</c>）：提权进程只把「打开速记」转过去，
     /// 宿主还没连上就先记着（连上补发）——不在提权进程里开第二份，否则 <c>速记/</c> 会有两个写者。
+    /// 前台判定与唤起都在宿主 UI 线程（<see cref="Views.WindowFront"/>），钩子回调只表达意图。
     /// </remarks>
     public static void Toggle()
     {
@@ -94,8 +97,15 @@ internal static class QuickNote
 
         if (_form != null)
         {
-            _form.Close();
-            _form = null;
+            // 重命名 / 删除分类这类模态框开着时，宿主窗口不算「在前台」：别把弹窗一起关掉。
+            bool inFront = Views.WindowFront.IsForeground(_form) || _form.OwnedWindows.Count > 0;
+            if (inFront)
+            {
+                _form.Close();
+                _form = null;
+                return;
+            }
+            Views.WindowFront.Bring(_form);
             return;
         }
         Views.WindowFront.Show(EnsureWindow());
