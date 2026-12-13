@@ -26,7 +26,7 @@
 | CapsLock、钩子、热键、生效范围 | [hotkeys.md](hotkeys.md) |
 | 键鼠回放：录制、回放、数据存哪 | [macros.md](macros.md) |
 | 自动触发：事件源、Cron、安全 | [triggers.md](triggers.md) |
-| 浏览器自动化（扩展 / Native Host / 动作单元） | [browser.md](browser.md) |
+| 浏览器连接（扩展 / Native Host / 动作单元） | [browser.md](browser.md) |
 | 内置功能目录（面板 / 快捷键 / 悬浮的入口） | [builtin.md](builtin.md) |
 | 托盘右键菜单（可自定义） | [tray.md](tray.md) |
 | 超级面板、场景、暂存区、复制粘贴、简单动作 | [panel.md](panel.md) |
@@ -39,7 +39,7 @@
 | 速记 | [quicknote.md](quicknote.md) |
 | 辅助工具（取值卡） | [info-helper.md](info-helper.md) |
 | 局域网共享 | [share.md](share.md) |
-| 连接（AI 助手 / 本地接口 / 审计）与 AI 草稿、知识包 | [ai.md](ai.md) |
+| 连接（AI 助手 / 本地接口 / 审计 / 翻译配置 / 浏览器连接）与 AI 草稿、知识包 | [ai.md](ai.md) |
 | 本地接口（HTTP / SSE） | [api.md](api.md) |
 | 存储、资源回收、备份、回收站 | [storage.md](storage.md) |
 | WPF 与界面约定 | [wpf.md](wpf.md) |

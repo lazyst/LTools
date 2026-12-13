@@ -818,7 +818,7 @@ _不要用_：密码、口令、key
 `http://<ip>:<端口>/`；启用令牌后是 `http://<ip>:<端口>/s/<令牌>`。
 _不要用_：链接、网址、URL
 
-## 浏览器自动化
+## 浏览器连接
 
 **浏览器桥**：
 LTools 与浏览器扩展之间的本机链路：命名管道 + `LTools.BrowserHost.exe` + Native Messaging。

@@ -40,7 +40,7 @@
 
 ## 3. 编辑
 
-设置 → **托盘菜单**（`Views/Controls/TrayMenuView`）：
+设置 → 通用 → **托盘菜单**（`Views/Controls/TrayMenuView`）：
 
 - 「添加功能 / 动作…」复用 `ActionPoolPicker`：一份可搜索列表里同时有内置功能与动作；内置功能带参数时会先弹参数对话框。
 - 「托盘命令…」只列上面五个命令；「分隔线」直接插。

@@ -20,7 +20,7 @@ namespace LTools.Views.CapturePro;
 /// 翻译期间按钮变成「取消」（真能取消，<see cref="TranslationClient"/> 走 linked token）。
 /// </para>
 /// <para>
-/// 没配端点时点「翻译」给一句可读的提示（「在设置 → 文字识别 → 在线翻译里配置」），
+/// 没配端点时点「翻译」给一句可读的提示（「在设置 → 连接 → 翻译配置里配置」），
 /// 配置入口只留工具条右边那颗齿轮，点了跳到设置那一页——结果窗自己不再带配置编辑器。
 /// 目标语言换一下立刻落盘（<see cref="TranslationStore.SetTarget"/>），下次还是这个目标。
 /// </para>
@@ -86,9 +86,9 @@ public partial class CaptureResultWindow
     private void TranslateSettings_Click(object sender, RoutedEventArgs e) => OpenTranslationSettings();
 
     /// <summary>
-    /// 翻译配置只在「设置 → 文字识别 → 在线翻译」里改：这一下把人送到那一页，结果窗自己不再带编辑器。
+    /// 翻译配置只在「设置 → 连接 → 翻译配置」里改：这一下把人送到那一页，结果窗自己不再带编辑器。
     /// </summary>
-    private void OpenTranslationSettings() => LTools.Features.ConfigHelper.OpenOcr();
+    private void OpenTranslationSettings() => LTools.Features.ConfigHelper.OpenTranslation();
 
     /// <summary>翻一遍 / 取消 / 切回原文（「翻译」按钮与「截图并翻译」入口共用）。</summary>
     internal async System.Threading.Tasks.Task ToggleTranslationAsync()
@@ -125,7 +125,7 @@ public partial class CaptureResultWindow
         TranslationConfig config = TranslationStore.Config;
         if (!config.IsReady)
         {
-            StatusText.Text = "翻译需要先在「设置 → 文字识别 → 在线翻译」里配置端点与模型";
+            StatusText.Text = "翻译需要先在「设置 → 连接 → 翻译配置」里配置端点与模型";
             ToastService.Show(StatusText.Text, "识别结果", 2600, ToastKind.warning);
             return;
         }

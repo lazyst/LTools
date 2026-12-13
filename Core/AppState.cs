@@ -79,7 +79,7 @@ internal static class AppState
     public static volatile bool ShowRunIndicator = true;
 
     /// <summary>
-    /// 浏览器自动化配置（默认浏览器 / 超时 / 站点白名单）。设置页保存后经
+    /// 浏览器连接配置（默认浏览器 / 超时 / 站点白名单）。设置页保存后经
     /// <see cref="ApplySettings(Config.SettingsFile)"/> 同步；单元与安装器都读这一份。
     /// </summary>
     public static Config.BrowserConfig Browser = new();

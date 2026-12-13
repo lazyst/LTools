@@ -133,10 +133,10 @@ public partial class ConfigHelperWindow
         if (Page_LogsRecent.Visibility == Visibility.Visible) RefreshLogPreview();
     }
 
-    /// <summary>「停止普通 / 停止常驻热键」只有一个写入口（热键 → 键鼠回放）；这里只负责跳过去。</summary>
+    /// <summary>「停止普通 / 停止常驻热键」只有一个写入口（热键 → 录制与停止热键）；这里只负责跳过去。</summary>
     private void OpenStopHotkeySettings_Click(object sender, RoutedEventArgs e)
     {
-        // 停止热键已搬到「热键 → 键鼠回放」（与录制热键同一页），别再跳「键鼠回放 → 设置」。
+        // 停止热键已搬到「热键 → 录制与停止热键」（与录制热键同一页），别再跳「键鼠回放 → 设置」。
         SelectNavItem("hotkeys-macro");
         ApplyNavPage("hotkeys-macro");
     }

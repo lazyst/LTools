@@ -59,7 +59,7 @@ public sealed class BrowserPressUnit : IStepUnit
         if (follow && !BrowserUnitHelpers.SupportsFollowNewTab(bridge.Host.ExtensionVersion))
         {
             throw ActionErrors.Precondition(
-                "「跟随新标签页」需要浏览器扩展 1.6.3 或更新：设置 → 浏览器自动化 → 安装 / 修复扩展，再到扩展页点「重新加载」");
+                "「跟随新标签页」需要浏览器扩展 1.6.3 或更新：设置 → 连接 → 浏览器连接 → 安装 / 修复扩展，再到扩展页点「重新加载」");
         }
         parameters["follow"] = follow;
         JsonNode? result = locator == null

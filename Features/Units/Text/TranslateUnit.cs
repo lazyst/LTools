@@ -12,7 +12,7 @@ namespace LTools.Features.Units.Text;
 /// <remarks>
 /// <para>
 /// 端点 / 模型 / 密钥 / 超时读的是 <c>configs/settings.json</c> 的 <c>Translation</c> 段
-/// （设置 → 文字识别 → 在线翻译），与识别结果窗的翻译共用同一份配置，本单元**不带**端点类参数。
+/// （设置 → 连接 → 翻译配置），与识别结果窗的翻译共用同一份配置，本单元**不带**端点类参数。
 /// </para>
 /// <para>
 /// 翻译本身是 <see cref="TranslationClient"/> 的事：那个客户端按行翻译、行数对齐，所以这里把输入
@@ -80,7 +80,7 @@ public sealed class TranslateUnit : IStepUnit
         TranslationConfig config = TranslationStore.Config;
         if (!config.IsReady)
             throw ActionErrors.Precondition(
-                "还没配置翻译服务：在设置 → 文字识别 → 在线翻译里填端点与模型");
+                "还没配置翻译服务：在设置 → 连接 → 翻译配置里填端点与模型");
 
         string target = args.Text("target").Trim();
         if (target.Length > 0 && !target.Equals("auto", StringComparison.OrdinalIgnoreCase))

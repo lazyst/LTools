@@ -157,8 +157,21 @@
                     </Grid.RowDefinitions>
 
                     <!-- 一行紧凑工具栏：按钮表与文本窗口共用（见 Controls/MarkdownToolbar），
-                         构造函数里填进来；按钮 Focusable=False，点它不抢编辑器的选区 / 光标。 -->
-                    <StackPanel x:Name="MarkdownToolbar" Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,6"/>
+                         构造函数里填进来；按钮 Focusable=False，点它不抢编辑器的选区 / 光标。
+                         「保存」与 Ctrl+S 同一个入口（SaveCurrent），只在有未保存改动时可用。 -->
+                    <Grid Grid.Row="0" Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel x:Name="MarkdownToolbar" Grid.Column="0" Orientation="Horizontal"
+                                    VerticalAlignment="Center"/>
+                        <Button x:Name="SaveButton" Grid.Column="1" Style="{StaticResource BtnGhost}"
+                                Content="保存" Padding="6,1" MinHeight="0" Margin="0,0,2,0"
+                                FontSize="{StaticResource FontSizeHint}" Focusable="False"
+                                IsEnabled="False" Click="Save_Click"
+                                ToolTip="保存速记（Ctrl+S）；没有未保存改动时不可用"/>
+                    </Grid>
 
                     <Grid Grid.Row="1">
                         <!-- 正文是 Markdown 源码：TextBox 不能局部着色，换 AvalonEdit（逐 token 高亮 + 虚拟化）。 -->

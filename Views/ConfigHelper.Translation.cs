@@ -11,7 +11,7 @@ using LTools.Features.CapturePro;
 namespace LTools.Views;
 
 /// <summary>
-/// 设置「文字识别」页里的在线翻译卡片（照 Snow Shot 的 <c>screenshot_translation/*</c>）：
+/// 设置「连接 → 翻译配置」页的在线翻译卡片（照 Snow Shot 的 <c>screenshot_translation/*</c>）：
 /// 服务端点 / 模型 / 密钥 / 超时、源与目标语言、第二目标语言、检测门槛、断行处理与两个显示项。
 /// </summary>
 /// <remarks>
@@ -21,7 +21,7 @@ namespace LTools.Views;
 /// 与识别结果窗、<c>text.translate</c> 动作单元共用同一份值。
 /// </para>
 /// <para>
-/// 文本框失焦 / 回车落盘，下拉与勾选当场落盘——与同页其它卡片一致，没有「保存」按钮。
+/// 文本框失焦 / 回车落盘，下拉与勾选当场落盘——与设置页其它卡片一致，没有「保存」按钮。
 /// 填错时把原因写在卡片底部，并且**不写盘**（不让一个半截值悄悄覆盖掉好配置）。
 /// </para>
 /// </remarks>

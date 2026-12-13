@@ -105,6 +105,12 @@ internal static class Program
         Check(PlaceholderVisible(placeholder), "空正文时占位文字可见");
         CheckPlaceholderAligned(win, body, placeholder, textArea);
 
+        // 保存按钮：没有未保存改动时禁用（新建态也不该是点了没反应的可用按钮）
+        var saveButton = (System.Windows.Controls.Button)Field(win, "SaveButton");
+        var saveBadge = (System.Windows.Controls.TextBlock)Field(win, "SaveBadge");
+        Check(!saveButton.IsEnabled, "新建无改动：工具栏「保存」禁用");
+        Check((saveBadge.Text ?? "").Length == 0, "新建无改动：角标留空");
+
         // 置顶：默认不置顶；标题栏上有图钉，点了翻转并把状态交给 QuickNote 落盘
         var titleBar = Field(win, "NoteTitleBar");
         Check(!win.Topmost, "速记窗口默认不置顶（不再常驻压着别的程序）");
@@ -148,6 +154,37 @@ internal static class Program
 
         Check(!PlaceholderVisible(placeholder), "有正文后占位文字隐藏");
         Check((Prop(status, "Text") as string ?? "").Contains("未保存"), "改正文会标脏（状态栏提示未保存）");
+
+        // ============ 保存按钮：脏标记 → 可用 / 禁用，点一次真写盘 ============
+        Check(saveButton.IsEnabled, "有未保存改动：工具栏「保存」可用");
+        Check(saveBadge.Text == "未保存", "有未保存改动：角标写「未保存」（实际 " + saveBadge.Text + "）");
+        Save(Render(win, 2), Path.Combine(_out, "save-button-dirty-2x.png"));
+
+        saveButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Flush(win);
+        Check(!saveButton.IsEnabled, "点「保存」后清脏：按钮回到禁用");
+        Check(saveBadge.Text == "已保存", "点「保存」后角标变「已保存」（实际 " + saveBadge.Text + "）");
+        Check((Prop(status, "Text") as string ?? "") == "已保存", "状态行也写「已保存」");
+        object? current = Field(win, "_current");
+        string savedPath = current == null ? "" : (string?)Prop(current, "Path") ?? "";
+        Check(savedPath.Length > 0 && File.Exists(savedPath), "保存后磁盘上有这一篇：" + savedPath);
+        if (savedPath.Length > 0)
+        {
+            string disk = File.ReadAllText(savedPath);
+            Check(disk.Contains("围栏代码块") && disk.Contains("P1 存储"),
+                "磁盘正文已更新（不是只清了个标记）");
+        }
+        Save(Render(win, 2), Path.Combine(_out, "save-button-saved-2x.png"));
+
+        // 再改一次：按钮重新可用（同一个入口，Ctrl+S 也走 SaveCurrent）
+        PropSet(title, "Text", "冒烟2");
+        Flush(win);
+        Check(saveButton.IsEnabled, "再改一次：按钮重新可用");
+        Check(saveBadge.Text == "未保存", "再改一次：角标回到「未保存」");
+        PropSet(title, "Text", "冒烟");
+        Flush(win);
+        int savedFiles = Directory.GetFiles(Path.GetDirectoryName(savedPath)!, "*.md").Length;
+        Check(savedFiles == 1, "还没点保存：磁盘上没有多出第二篇（实际 " + savedFiles + " 篇）");
 
         // 高亮「真的落在对的字符上」：围栏块要跨行、不能漏到下一段；粗体要带 FontWeight。
         // 直接拿同一个定义对整篇文本跑一遍（TextEditor 内部也是 DocumentHighlighter）。

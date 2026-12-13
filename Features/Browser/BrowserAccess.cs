@@ -11,7 +11,7 @@ internal static class BrowserAccess
         if (!AppState.Browser.Enabled)
         {
             throw ActionErrors.Precondition(
-                "浏览器自动化没有开启：设置 → 浏览器自动化 → 勾选「允许动作控制浏览器」。");
+                "浏览器连接没有开启：设置 → 连接 → 浏览器连接 → 勾选「允许动作控制浏览器」。");
         }
     }
 }

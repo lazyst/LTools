@@ -74,8 +74,8 @@ public partial class ConfigHelperWindow
             _initializing = false;
         }
 
-        // 热键页：正在「键鼠回放」子页时回填三个录入框（别处改了 macros.json / 导入配置）
-        if (NavFamilyOf(_currentNav) == FamilyHotkeys && SubPageOf(FamilyHotkeys, _currentNav) == "macro")
+        // 热键页：正在「录制与停止热键」子页时回填三个录入框（别处改了 macros.json / 导入配置）
+        if (NavFamilyOf(_currentNav) == FamilyHotkeys && SubPageOf(_currentNav) == "macro")
             PopulateMacroHotkeys();
     }
 

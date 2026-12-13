@@ -175,7 +175,7 @@ internal static class MacroSettings
 
     /// <summary>
     /// 只写 <c>configs/macros.json</c> 的全局设置，然后立刻重载运行期缓存（钩子下一次按键就是新值）。
-    /// 「键鼠回放 → 设置」与「热键 → 键鼠回放」共用这一份写入口，别再各写一遍。
+    /// 「键鼠回放 → 设置」与「热键 → 录制与停止热键」共用这一份写入口，别再各写一遍。
     /// </summary>
     public static void SaveAndReload(Action<MacroConfig> change)
     {

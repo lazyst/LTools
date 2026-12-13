@@ -12,7 +12,7 @@ using LTools.Views.CapturePro;
 namespace CaptureOverlaySmoke;
 
 /// <summary>
-/// 截图 Pro →「文字识别」页的在线翻译卡片：端点 / 模型 / 密钥 / 超时 / 语言 / 断行与显示项的回显与落盘，
+/// 截图 Pro →「连接 · 翻译配置」页的翻译卡片：端点 / 模型 / 密钥 / 超时 / 语言 / 断行与显示项的回显与落盘，
 /// 以及「原文已经是目标语言就改译第二目标语言」这条真行为。
 /// </summary>
 internal static partial class Program
@@ -171,7 +171,7 @@ internal static partial class Program
             initField.SetValue(reopened, false);
             typeof(LTools.Views.ConfigHelperWindow).GetMethod("PopulateTranslation", Inst)!
                 .Invoke(reopened, null);
-            reopened.NavigateTo("ocr");
+            reopened.NavigateTo("link-translation");
             Pump(reopened);
             Pump(reopened);
 
@@ -187,7 +187,7 @@ internal static partial class Program
             Check(Box("TranslationOriginalImageBox").IsChecked == true, "重开设置：译文画进原图还在");
             Check(Box("TranslationCopyAsImageBox").IsChecked == true, "重开设置：复制成图片还在");
 
-            // 截图：设置 → 文字识别 → 在线翻译（真窗口、真 XAML、真配置）。
+            // 截图：设置 → 连接 → 翻译配置（真窗口、真 XAML、真配置）。
             // 把窗口临时拉高，好让整张翻译卡片一次进画面（Render 只画客户区里看得到的部分）。
             var endpointBox = Input("TranslationEndpointBox");
             Border? card = null;

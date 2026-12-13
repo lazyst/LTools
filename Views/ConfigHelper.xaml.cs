@@ -26,18 +26,21 @@ using SaveFileDialog = Microsoft.Win32.SaveFileDialog;
 namespace LTools.Views;
 
 /// <summary>
-/// 设置 GUI（阶段 3 重构为左导航 + 多页面）。页面：通用 / 动作管理 / 子动作库 / 快捷键 / 超级面板 / AI / 终端路径 / 日志 / 备份与恢复。
+/// 设置 GUI（阶段 3 重构为左导航 + 多页面）。分组与页面见 `Core/SettingsNav.cs`（动作 / 录制与回放 / 连接…）。
 /// 沿用 v2.1.0 防抖自动保存（800ms），扩展到动作 / 快捷键 / 超级面板编辑。
 /// 三个全局开关（CapsLock 修饰键 / 边缘滚轮音量 / 超级面板）即时落盘，重启不丢失。
 /// </summary>
 public partial class ConfigHelperWindow : Window
 {
-    // 二级下拉导航的父项（AppConfig.NavExpandedGroups 里也用这些值；五组共用一套机制）
-    private const string FamilySuperPanel = "superpanel";
-    private const string FamilyLink = "link";
-    private const string FamilyLogs = "logs";
-    private const string FamilyCapture = "capture";
-    private const string FamilyHotkeys = "hotkeys";
+    // 二级下拉导航的父项（AppConfig.NavExpandedGroups 里也用这些值；分组表见 Core/SettingsNav）
+    private const string FamilyCommon = SettingsNav.FamilyCommon;
+    private const string FamilyAction = SettingsNav.FamilyAction;
+    private const string FamilyReplay = SettingsNav.FamilyReplay;
+    private const string FamilySuperPanel = SettingsNav.FamilySuperPanel;
+    private const string FamilyLink = SettingsNav.FamilyLink;
+    private const string FamilyLogs = SettingsNav.FamilyLogs;
+    private const string FamilyCapture = SettingsNav.FamilyCapture;
+    private const string FamilyHotkeys = SettingsNav.FamilyHotkeys;
 
     // 别处改了动作 / 宏（面板删除、录制完成、AI 采纳…）：合批后只刷已建页，避免一次操作反复 Reload
     private readonly DispatcherTimer _refreshDebounce;
@@ -57,16 +60,10 @@ public partial class ConfigHelperWindow : Window
     private bool _syncingNav;            // 程序化点亮二级导航时不重复导航
     private bool _restoringNav;          // 恢复上次导航时不写盘、不播动画
     private string _currentNav = "";     // 当前导航 tag（具体子页，如 link-audit）
-    private readonly HashSet<string> _expandedGroups = new();   // 展开着的二级分组（superpanel / link / logs / capture / hotkeys）
+    private readonly HashSet<string> _expandedGroups = new();   // 展开着的二级分组（SettingsNav.Families）
     // 每个二级分组上次所在的子页：点父项切进来时回到这里，而不是永远回第一页
-    private readonly Dictionary<string, string> _lastSubPage = new()
-    {
-        [FamilySuperPanel] = "general",
-        [FamilyLink] = "mcp",
-        [FamilyLogs] = "settings",
-        [FamilyCapture] = "general",
-        [FamilyHotkeys] = "groups",
-    };
+    private readonly Dictionary<string, string> _lastSubPage = SettingsNav.Families
+        .ToDictionary(g => g.Key, g => g.DefaultPage.SubPage);
     private bool _backupBusy;            // 备份 / 导入进行中，禁用重复点击
     private bool _loadingRunNotice;      // 通用页「运行提示」回填期间抑制保存事件
     private bool _loadingActionRun;      // 通用页「动作运行时」回填期间抑制保存事件
@@ -90,7 +87,7 @@ public partial class ConfigHelperWindow : Window
         using var perfSeg = PerfProbe.Measure("ctor:total");
         InitializeComponent();
         WindowChromeHelper.FixMaximize(this);
-        AttachMacroHotkeys();   // 「热键 → 键鼠回放」的三个录入框（在本窗口里，不再放在 MacroView）
+        AttachMacroHotkeys();   // 「热键 → 录制与停止热键」的三个录入框（在本窗口里，不再放在 MacroView）
         BuildGeneralNav();      // 「通用」页顶部那排页内锚点（按小节标题生成，纯建控件）
 
         // 「通用」页一显示就量一次（隐藏时量不到视口高，末尾留白会停在 0）。只投递一次，
@@ -157,7 +154,13 @@ public partial class ConfigHelperWindow : Window
             {
                 if (rb.Tag is string t && t == lastNav) { rb.IsChecked = true; navMatched = true; break; }
             }
-            if (!navMatched) NavActions.IsChecked = true;
+            if (!navMatched)
+            {
+                foreach (var rb in AllNavItems())
+                {
+                    if (rb.Tag is string t && t == "actions") { rb.IsChecked = true; break; }
+                }
+            }
             ApplyNavExpandedStates(animate: false);   // 首帧就到位，不做动画
         }
         finally { _syncingNav = false; _restoringNav = false; }

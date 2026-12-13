@@ -36,7 +36,7 @@
 | 图片工具 | 拼图、切图、长截图拼接、PDF、二维码、格式转换 | [image-tools.md](docs/image-tools.md) |
 | 录屏 | 区域 / 窗口 / 全屏录制 | [recording.md](docs/recording.md) |
 | 速记 | `CapsLock+N` 打开；Markdown 源码 + 渲染预览 + 附件随笔记走 | [quicknote.md](docs/quicknote.md) |
-| 浏览器自动化 | 随包扩展 + 动作单元：导航、点、读、截图、标签页 | [browser.md](docs/browser.md) |
+| 浏览器连接 | 随包扩展 + 动作单元：导航、点、读、截图、标签页 | [browser.md](docs/browser.md) |
 | 自动触发 | 按时间（Cron）或事件自动跑动作，默认关 | [triggers.md](docs/triggers.md) |
 | 局域网共享 | 同一局域网里互发文件与文本 | [share.md](docs/share.md) |
 | AI 助手 | 本地 MCP 服务：agent 读知识、写草稿，采纳由人点 | [ai.md](docs/ai.md) |

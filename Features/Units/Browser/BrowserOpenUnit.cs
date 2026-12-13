@@ -70,7 +70,7 @@ public sealed class BrowserOpenUnit : IStepUnit
             throw ActionErrors.Precondition(
                 "后台打开需要浏览器扩展 1.6.2 或更新（扩展 " +
                 (bridge.Host.ExtensionVersion.Length == 0 ? "版本未知" : bridge.Host.ExtensionVersion) +
-                "）：设置 → 浏览器自动化 → 安装 / 修复扩展，再到扩展页点「重新加载」");
+                "）：设置 → 连接 → 浏览器连接 → 安装 / 修复扩展，再到扩展页点「重新加载」");
         }
 
         var parameters = new JsonObject

@@ -92,7 +92,7 @@
                         <Button x:Name="TranslateSettingsBtn" Style="{StaticResource BtnGhost}"
                                 Content="⚙" Width="26" Height="26" Padding="0" FontSize="15"
                                 Margin="6,0,0,0" Focusable="False"
-                                ToolTip="翻译在「设置 → 文字识别 → 在线翻译」里配置（端点 / 模型 / 密钥 / 语言）"
+                                ToolTip="翻译在「设置 → 连接 → 翻译配置」里配置（端点 / 模型 / 密钥 / 语言）"
                                 Click="TranslateSettings_Click"/>
                     </StackPanel>
 

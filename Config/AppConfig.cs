@@ -90,7 +90,7 @@ public sealed class LogConfig
 }
 
 /// <summary>
-/// 浏览器自动化配置。
+/// 浏览器连接配置。
 /// </summary>
 public sealed class BrowserConfig
 {
@@ -342,7 +342,7 @@ public sealed class AppConfig
     /// </summary>
     public bool ShowRunIndicator { get; set; } = true;
 
-    /// <summary>浏览器自动化：扩展安装状态、默认浏览器、超时与站点白名单。</summary>
+    /// <summary>浏览器连接：扩展安装状态、默认浏览器、超时与站点白名单。</summary>
     public BrowserConfig Browser { get; set; } = new();
 
     /// <summary>

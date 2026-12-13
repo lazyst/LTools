@@ -365,6 +365,7 @@ public partial class QuickNoteWindow : Window
 
         PopulateCategoryBox(CategoryBox.SelectedItem as string ?? NoteRepository.AllCategories);
         ReloadList();
+        UpdateSaveBadge();   // 丢弃改动（或搬运失败）时按钮 / 角标要跟着当前脏标记走
 
         if (failures.Count > 0)
             ConfirmDialog.Info(this, "移动分类",
@@ -609,7 +610,7 @@ public partial class QuickNoteWindow : Window
         _loading = false;
         UpdateBodyPlaceholder();
         BodyBox.ScrollToHome();
-        StatusBar.Text = "输入标题与正文后 Ctrl+S 保存";
+        StatusBar.Text = "输入标题与正文后点「保存」或按 Ctrl+S";
         UpdateSaveBadge();
         TitleBox.Focus();
     }
@@ -676,32 +677,35 @@ public partial class QuickNoteWindow : Window
     private void MarkDirty()
     {
         _dirty = true;
-        StatusBar.Text = "未保存改动 · Ctrl+S 保存";
+        StatusBar.Text = "未保存改动 · 点「保存」或按 Ctrl+S";
         UpdateSaveBadge();
     }
 
+    /// <summary>刷新右下角角标与「保存」按钮的可用性（脏标记状态机见 <see cref="NoteSaveState"/>）。</summary>
     private void UpdateSaveBadge()
     {
-        if (_externalPath != null)
+        NoteSaveBadge badge = NoteSaveState.Badge(_dirty, _externalPath != null, _current != null);
+        SaveBadge.Text = NoteSaveState.BadgeText(badge);
+        switch (badge)
         {
-            SaveBadge.Text = "磁盘已更新";
-            SaveBadge.Foreground = (Brush)FindResource("WarningBrush");
+            case NoteSaveBadge.StaleOnDisk:
+                SaveBadge.Foreground = (Brush)FindResource("WarningBrush");
+                break;
+            case NoteSaveBadge.Clean:
+                SaveBadge.Foreground = (Brush)FindResource("SuccessBrush");
+                break;
+            case NoteSaveBadge.Dirty:
+                SaveBadge.Foreground = (Brush)FindResource("HintTextBrush");
+                break;
+            default:
+                break;
         }
-        else if (_dirty)
-        {
-            SaveBadge.Text = "未保存";
-            SaveBadge.Foreground = (Brush)FindResource("HintTextBrush");
-        }
-        else if (_current != null)
-        {
-            SaveBadge.Text = "已保存";
-            SaveBadge.Foreground = (Brush)FindResource("SuccessBrush");
-        }
-        else
-        {
-            SaveBadge.Text = "";
-        }
+        SaveButton.IsEnabled = NoteSaveState.CanSave(_dirty);
     }
+
+    /// <summary>工具栏「保存」：与 Ctrl+S 走同一个 <see cref="SaveCurrent"/>。</summary>
+    private void Save_Click(object sender, RoutedEventArgs e) => SaveCurrent();
+
 
     private void SaveCurrent()
     {
@@ -794,6 +798,7 @@ public partial class QuickNoteWindow : Window
                 return true;
             case SaveConfirmResult.Discard:
                 _dirty = false;
+                UpdateSaveBadge();
                 return true;
             default:
                 return false;
@@ -814,6 +819,7 @@ public partial class QuickNoteWindow : Window
                 break;
             case SaveConfirmResult.Discard:
                 _dirty = false;
+                UpdateSaveBadge();
                 break;
         }
     }

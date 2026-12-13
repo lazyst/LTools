@@ -27,7 +27,7 @@
   - `Start()` / `Toggle()`：热键、托盘、面板菜单 —— 录完**新建一个键鼠回放动作**。
   - `StartForStep(ticket)`：动作编辑器里「录制 / 重新录制」—— 录完把数据交给那一步。
 - 透明录制（默认）：钩子只观察放行，跳过 CapsLock、热键、鼠标手势；与操作指南录制互斥。
-- `MacroConfig.KeepHotkeysWhileRecording`（设置 →「键鼠回放」）打开后，录制期间 CapsLock 与已绑定
+- `MacroConfig.KeepHotkeysWhileRecording`（设置 → 录制与回放 →「键鼠回放」）打开后，录制期间 CapsLock 与已绑定
   LTools 热键照常工作：被 LTools 吃掉的键**不录进宏**，其余键照旧录；鼠标手势仍透明。
   默认关闭，录到的输入与目标程序实际收到的一致。
 - 停止 = 录制热键 / 界面按钮。`Stop` 不落盘，只触发 `Recorded(MacroRecordResult)`：
@@ -74,7 +74,7 @@
 
 ## 4. 设置只是初值
 
-`MacroView`（设置 →「键鼠回放」）改的是**全局默认**：录制新数据时由 `MacroPlayback.FromSettings()`
+`MacroView`（设置 → 录制与回放 →「键鼠回放」）改的是**全局默认**：录制新数据时由 `MacroPlayback.FromSettings()`
 写进那一步，之后改设置**不影响已有步骤**。每段的微调都在动作自己的表单（简单动作表单 / 那一步的参数）上。
 
 ## 5. 键鼠回放 ↔ 动作
@@ -98,7 +98,7 @@
   动作编辑器横幅（`ActionEditorWindow.Macro.cs`）显示数据摘要 + 回放参数，「重新录制」按票号写回 `data`。
 - `Views/ActionEditor/MacroDataArgEditor.cs` 只是把 `MacroDataPicker` 接成参数编辑器的适配层。
 - 面板磁贴右键：「▶ 试放」「● 录制键鼠回放…」。
-- 设置 →「键鼠回放」：录制（含「录制时保留快捷键」）/ 回放默认值 / 高级（采样与上限）+ 去「热键 → 键鼠回放」改三个全局热键。
+- 设置 → 录制与回放 →「键鼠回放」：录制（含「录制时保留快捷键」）/ 回放默认值 / 高级（采样与上限）+ 去「热键 → 录制与停止热键」改三个全局热键。
 
 ## 7. 硬约束
 

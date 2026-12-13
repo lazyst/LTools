@@ -40,6 +40,7 @@ internal static class NoteSuite
         cases.Add(new("note", "速记：批量移动分类与删除", BatchMoveAndDelete));
         cases.Add(new("note", "速记：打开速记的前台判定", ToggleFront));
         cases.Add(new("note", "速记：预览双击不再跳回源码", PreviewDoubleClickRemoved));
+        cases.Add(new("note", "速记：保存按钮的脏标记状态机", SaveStateMachine));
     }
 
     private static void SaveAndParse()
@@ -808,6 +809,34 @@ internal static class NoteSuite
         Check.False(WindowFront.IsForeground(hwnd, new IntPtr(0x5678)),
             "前台是别的窗口 → 不在前台（被盖住 / 最小化 / 切走，触发时唤起）");
         Check.False(WindowFront.IsForeground(IntPtr.Zero, IntPtr.Zero), "窗口还没有句柄 → 不算前台");
+    }
+
+    /// <summary>
+    /// 保存按钮与角标共用一个状态机（<see cref="NoteSaveState"/>）：无改动禁用、有改动可用、
+    /// 保存后清脏回到禁用；外部写入优先提示「磁盘已更新」。
+    /// </summary>
+    private static void SaveStateMachine()
+    {
+        Check.False(NoteSaveState.CanSave(false), "没有未保存改动：保存按钮禁用");
+        Check.True(NoteSaveState.CanSave(true), "有未保存改动：保存按钮可用");
+
+        Check.Equal(NoteSaveBadge.None, NoteSaveState.Badge(false, false, false),
+            "新建还没输入：角标留空");
+        Check.Equal("", NoteSaveState.BadgeText(NoteSaveBadge.None), "空状态没有角标文字");
+
+        Check.Equal(NoteSaveBadge.Dirty, NoteSaveState.Badge(true, false, true), "改过：未保存");
+        Check.Equal("未保存", NoteSaveState.BadgeText(NoteSaveBadge.Dirty), "脏标记角标写「未保存」");
+
+        Check.Equal(NoteSaveBadge.StaleOnDisk, NoteSaveState.Badge(true, true, true),
+            "有改动且磁盘被外部写过：先提示磁盘已更新");
+        Check.Equal("磁盘已更新", NoteSaveState.BadgeText(NoteSaveBadge.StaleOnDisk),
+            "外部写入的角标文字");
+
+        // 保存成功 = 清脏 + 仍在编辑这一篇：按钮回到禁用，角标变「已保存」。
+        Check.Equal(NoteSaveBadge.Clean, NoteSaveState.Badge(false, false, true),
+            "保存后（清脏）：已保存");
+        Check.Equal("已保存", NoteSaveState.BadgeText(NoteSaveBadge.Clean), "已保存角标");
+        Check.False(NoteSaveState.CanSave(false), "保存后按钮回到禁用（没有死按钮）");
     }
 
     /// <summary>预览里的双击已经交还给 RichTextBox 选词：窗口上不应再有跳回源码的处理器。</summary>

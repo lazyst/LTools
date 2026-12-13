@@ -152,17 +152,29 @@
   是滚动内容），加动画只会让 thumb / 值落在指针后面。滑块本来就用滚轮改值，所以滚轮掠过它不滚页面；
   滚动条只是一块可以滚的表面，滚轮掠过它照常平滑滚列表。
 - 双击语义抽纯判定函数便于自测（`DoubleClickEditRow` / `IsRowIconDoubleClick` / `SnapshotDoubleClickValue` …）。
-- 设置左栏是「主导航 + 二级下拉」：`NavFamilyOf` / `SubPageOf` / `NavTagOf` / `DefaultSubPage` + 四张 `switch` 表；
+- 设置左栏是「主导航 + 二级下拉」，**分组与归属只有 `Core/SettingsNav.cs` 一张表**：
+  `SettingsNav.FamilyOf / SubPageOf / TagOf / DefaultSubPage` 取代原来的四张 `switch`；
   子项各有 `GroupName`，切页要清另外几组；父项点击 = 进组 / 展开收起（`PreviewMouseLeftButtonUp`），
   **绝不 `e.Handled = true`**（会卡住鼠标捕获）。
+- 分组顺序 = 左栏顺序：通用（常规 / 托盘菜单 / 终端路径）、动作（动作管理 / 子动作库）、
+  录制与回放（操作指南 / 键鼠回放）、热键、截图 Pro、文字识别、自动触发、面板管理、
+  运行日志、连接（AI 助手 / 本地接口 / 审计 / 翻译配置 / 浏览器连接）、备份与恢复、回收站、关于。
+  组内顺序按重要性排，不按字母序。单项分组仍是一级页（文字识别 / 自动触发 / 备份与恢复 / 回收站 / 关于）。
+- **每个设置项恰好归属一个分组**：`SettingsNav.Validate()` 是守卫（无孤项、无重复归属、父项 tag 不与页 tag 撞车），
+  `--selftest --filter settings` 断言它为空。搬条目只改注册表与左栏 XAML；两边对不上时真机冒烟先炸。
+- 叶名要能区分：除各组默认页的「常规 / 设置」外，同名叶会让人在左栏与搜索里分不清（「键鼠回放」就踩过，
+  热键那项已按字段改成「录制与停止热键」）；重名守卫在 `SettingsNavSuite`。
+- 页面 tag 是 `ui.json` 的 `LastNavPage`，改名时别动（「连接 · 浏览器连接」仍用 `browser`）。
 - 记住上次子页 / 展开状态（`ui.json`）；启动时当前页所在分组一定展开。
 - 设置页搜索：索引从逻辑树自动抓（`SectionLabel` 当分组；`Grid` 里的 `SectionLabel` 是行标签）；
   Popup 用 `StaysOpen=True` + 手动关闭；点结果走 `PreviewMouseLeftButtonUp` + `ContainerFromElement`。
+  页面名从导航读（`SettingsNav.TitleOf` 同一套分组），改名后旧词不再命中。
 
-### 设置页：文字识别 · 在线翻译
+### 设置页：连接 · 翻译配置
 
-端点类配置只有这一处（`Views/ConfigHelper.Translation.cs` + `Views/ConfigHelper.xaml` 的「在线翻译」卡片），
-识别结果窗只留一颗指路齿轮（`ConfigHelper.OpenOcr()` 跳到 `ocr` 页），不再自带编辑器。
+端点类配置只有这一处（`Views/ConfigHelper.Translation.cs` + `Views/ConfigHelper.xaml` 的 `Page_Translation` 卡片），
+识别结果窗只留一颗指路齿轮（`ConfigHelper.OpenTranslation()` 跳到 `link-translation`），不再自带编辑器。
+文字识别页只管模型 / 排版 / 标点。
 
 - 字段 = `TranslationClient` 真正用到的那些：服务端点、模型、API Key、超时（秒）、源语言、目标语言、
   第二目标语言、语言检测门槛，加上断行处理（`layout_processing`）与两个显示项（译文画进原图 / 复制成图片）。

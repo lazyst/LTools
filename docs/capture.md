@@ -116,8 +116,8 @@
 - 无边框窗自己量边 / 角改尺寸；最大化铺满工作区（不用 `WindowState`）；`ShowInTaskbar` 必须为 true。
 - 表格页是唯一一套可编辑表格（`CaptureTableGrid`）：单击进编辑、Tab 折行、合并 / 拆分 / 撤销 / 右键菜单。
 - 翻译 / 排版 / 标点是结果窗内的工具条；在线翻译的端点 / 模型 / 密钥 / 语言 / 断行与显示项全在
-  「设置 → 文字识别 → 在线翻译」那一张卡片里（`ConfigHelper.Translation.cs`），结果窗只留一个齿轮按钮跳过去
-  （`ConfigHelper.OpenOcr`）。没配时点「翻译」给一句可读的提示，不弹空窗、不报栈。
+  「设置 → 连接 → 翻译配置」那一张卡片里（`ConfigHelper.Translation.cs`），结果窗只留一个齿轮按钮跳过去
+  （`ConfigHelper.OpenTranslation`）。没配时点「翻译」给一句可读的提示，不弹空窗、不报栈。
 
 ## 6b. 复制与「图片文件也放剪贴板」
 

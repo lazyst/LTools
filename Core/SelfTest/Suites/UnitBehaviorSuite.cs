@@ -476,6 +476,9 @@ internal static class UnitBehaviorSuite
             Check.False(unconfigured.Ok, "没配端点时不能假装成功");
             Check.Equal(ActionErrorKind.precondition, unconfigured.ErrorKind, "没配端点是 precondition");
             Check.Contains(unconfigured.Error ?? "", "设置", "没配端点的提示指向设置");
+            Check.Contains(unconfigured.Error ?? "", "连接", "没配端点的提示指到「连接」分组");
+            Check.Contains(unconfigured.Error ?? "", "翻译配置", "没配端点的提示指到「翻译配置」页");
+            Check.NotContains(unconfigured.Error ?? "", "文字识别", "没配端点的提示不再指旧位置");
 
             // ② 配上临时配置（模型 / 密钥 / 目标语言都写进去，供请求体断言）。
             Directory.CreateDirectory(Path.Combine(root, "configs"));

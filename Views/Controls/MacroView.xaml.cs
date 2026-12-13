@@ -166,7 +166,7 @@ public partial class MacroView : UserControl
         }
     }
 
-    /// <summary>去「热键 → 键鼠回放」改录制 / 停止热键（本页不再放录入框，避免两处各存一份）。</summary>
+    /// <summary>去「热键 → 录制与停止热键」改录制 / 停止热键（本页不再放录入框，避免两处各存一份）。</summary>
     private void OpenHotkeySettings_Click(object sender, RoutedEventArgs e)
         => ConfigHelper.OpenHotkeys("macro");
 }

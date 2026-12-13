@@ -8,7 +8,7 @@ using LTools.Features.CapturePro;
 namespace LTools.Views;
 
 /// <summary>
-/// 设置「通用 → 截图 Pro · 文字识别」：默认排版 / 标点、模型档（含下载）、
+/// 设置「文字识别」页（一级页）：默认排版 / 标点、模型档（含下载）、
 /// 检测缩放与处理、常驻与热启动、填充样式、文字遮罩、保存结果图、原图预览。
 /// </summary>
 /// <remarks>

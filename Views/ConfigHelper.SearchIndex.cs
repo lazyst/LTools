@@ -77,16 +77,20 @@ public partial class ConfigHelperWindow
     /// <summary>所有设置页的逻辑树根，顺序与左栏导航一致（结果并列时按页面顺序）。</summary>
     private IEnumerable<(string Tag, FrameworkElement Root)> EnumerateSearchRoots()
     {
+        // 通用
         yield return ("general", Page_General);
         yield return ("tray", Page_Tray);
+        yield return ("terminals", Page_Terminals);
+        // 动作
         yield return ("actions", Page_Actions);
         yield return ("subactions", Page_SubActions);
-        // 「热键」三个同层子页（预设组是惰性视图，另两个是内联页）
+        // 录制与回放
+        yield return ("guides", Page_Guides);
+        foreach (var root in Page_Macros.SearchRoots()) yield return root;
+        // 热键（预设组是惰性视图，另两个是内联页）
         yield return ("hotkeys-groups", Page_Hotkeys);
         yield return ("hotkeys-macro", Page_HotkeysMacro);
         yield return ("hotkeys-capture", Page_HotkeysCapture);
-        // 「文字识别」是一级页（从截图 Pro 抽出来），其余八个是截图 Pro 的子页
-        yield return ("ocr", Page_CaptureOcr);
         // 截图 Pro 的八个同层子页（与 SetPageVisibility 一一对应）
         yield return ("capture-general", Page_CaptureGeneral);
         yield return ("capture-behavior", Page_CaptureBehavior);
@@ -96,58 +100,32 @@ public partial class ConfigHelperWindow
         yield return ("capture-record", Page_CaptureRecord);
         yield return ("capture-history", Page_CaptureHistory);
         yield return ("capture-output", Page_Output);
-        // 键鼠回放 / 面板管理 / AI 各自有同层子页，由控件自己给出各自的根
-        foreach (var root in Page_Macros.SearchRoots()) yield return root;
+        // 文字识别 / 自动触发
+        yield return ("ocr", Page_CaptureOcr);
         yield return ("triggers", Page_Triggers);
+        // 面板管理
         foreach (var root in Page_SuperPanel.SearchRoots()) yield return root;
-        yield return ("terminals", Page_Terminals);
-        yield return ("browser", Page_Browser);
+        // 运行日志
         yield return ("logs-settings", Page_LogsSettings);
         yield return ("logs-recent", Page_LogsRecent);
         yield return ("logs-history", Page_LogsHistory);
+        // 连接：AI 的三个同层子页 + 翻译配置 + 浏览器连接
         foreach (var root in Page_Ai.SearchRoots()) yield return root;
+        yield return ("link-translation", Page_Translation);
+        yield return ("browser", Page_Browser);
         yield return ("backup", Page_Backup);
         yield return ("trash", Page_Trash);
         yield return ("about", Page_About);
     }
 
-    /// <summary>导航 tag → 显示名；二级子项带父项前缀（「截图 Pro · 常规」），搜「截图」也能收窄到该组。</summary>
-    private Dictionary<string, string> BuildNavTitles()
+    /// <summary>导航 tag → 显示名；分组与页面名只有 <see cref="SettingsNav"/> 一份，别再解析左栏文字。</summary>
+    private static Dictionary<string, string> BuildNavTitles()
     {
         var map = new Dictionary<string, string>(StringComparer.Ordinal);
-        string lastTop = "";
-        foreach (object child in NavList.Children)
-        {
-            if (child is RadioButton rb && rb.Tag is string tag)
-            {
-                lastTop = NavItemText(rb);
-                map[tag] = lastTop;
-            }
-            else if (child is Border border && border.Child is StackPanel sub)
-            {
-                foreach (RadioButton subItem in sub.Children.OfType<RadioButton>())
-                {
-                    if (subItem.Tag is string subTag)
-                        map[subTag] = lastTop + " · " + NavItemText(subItem);
-                }
-            }
-        }
+        foreach (SettingsNavPage page in SettingsNav.Pages)
+            map[page.Tag] = SettingsNav.TitleOf(page.Tag);
         return map;
     }
-
-    /// <summary>导航项的文字：一级父项是 StackPanel（文字 + MDL2 箭头），子项是字符串。</summary>
-    private static string NavItemText(RadioButton item) => item.Content switch
-    {
-        string s => s.Trim(),
-        TextBlock block => block.Text.Trim(),
-        Panel panel => panel.Children.OfType<TextBlock>()
-            .Select(t => t.Text?.Trim() ?? "")
-            .FirstOrDefault(t => t.Length > 0 && !IsGlyphText(t)) ?? "",
-        _ => "",
-    };
-
-    /// <summary>MDL2 的私有区字形（箭头等），不是给用户看的文字。</summary>
-    private static bool IsGlyphText(string text) => text.Length > 0 && text[0] is >= '\uE000' and <= '\uF8FF';
 
     private void CollectSearchItems(DependencyObject node, SearchCollect collect)
     {

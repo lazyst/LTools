@@ -199,18 +199,78 @@
                                   HorizontalScrollBarVisibility="Disabled"
                                   Focusable="False" Padding="0">
                         <StackPanel x:Name="NavList" Margin="0,4">
-                        <RadioButton Style="{StaticResource NavRow}" Content="通用"
-                                     Checked="Nav_Changed" Tag="general"/>
-                        <RadioButton Style="{StaticResource NavRow}" Content="托盘菜单"
-                                     Checked="Nav_Changed" Tag="tray"/>
-                        <RadioButton x:Name="NavActions" Style="{StaticResource NavRow}" Content="动作管理"
-                                     Checked="Nav_Changed" Tag="actions"/>
-                        <RadioButton Style="{StaticResource NavRow}" Content="子动作库"
-                                     Checked="Nav_Changed" Tag="subactions"/>
-                        <!-- 操作指南：录完的操作指南都在这儿，关掉结果窗也能重新打开（不再只能重录一遍） -->
-                        <RadioButton Style="{StaticResource NavRow}" Content="操作指南"
-                                     Checked="Nav_Changed" Tag="guides"/>
-                        <!-- 热键：二级分组（预设组 / 键鼠回放 / 截图热键），与面板管理 / AI / 日志共用一套机制。
+                        <!-- 通用：工具开关（常规）/ 托盘菜单 / 终端路径。点父项先落到「常规」。 -->
+                        <RadioButton x:Name="NavCommon" Style="{StaticResource NavRow}"
+                                     Checked="Nav_Changed" Tag="common"
+                                     PreviewMouseLeftButtonUp="NavCommon_MouseUp">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="通用" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="NavCommonChevron" Text="&#xE76C;"
+                                           FontFamily="Segoe MDL2 Assets" FontSize="9"
+                                           Margin="6,1,0,0" VerticalAlignment="Center"
+                                           RenderTransformOrigin="0.5,0.5"
+                                           Foreground="{StaticResource HintTextBrush}"/>
+                            </StackPanel>
+                        </RadioButton>
+                        <Border x:Name="CommonSubNavHost" Visibility="Collapsed" ClipToBounds="True"
+                                Margin="22,0,0,6" Padding="6,2,0,2"
+                                BorderBrush="{StaticResource BorderBrush}" BorderThickness="2,0,0,0">
+                            <StackPanel x:Name="CommonSubNav">
+                                <RadioButton Style="{StaticResource SubNavRow}" GroupName="subnav-common"
+                                             Content="常规" Checked="Nav_Changed" Tag="general"/>
+                                <RadioButton Style="{StaticResource SubNavRow}" GroupName="subnav-common"
+                                             Content="托盘菜单" Checked="Nav_Changed" Tag="tray"/>
+                                <RadioButton Style="{StaticResource SubNavRow}" GroupName="subnav-common"
+                                             Content="终端路径" Checked="Nav_Changed" Tag="terminals"/>
+                            </StackPanel>
+                        </Border>
+                        <!-- 动作：动作与子动作是同一件事的两面，放一个分组里。 -->
+                        <RadioButton x:Name="NavAction" Style="{StaticResource NavRow}"
+                                     Checked="Nav_Changed" Tag="action"
+                                     PreviewMouseLeftButtonUp="NavAction_MouseUp">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="动作" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="NavActionChevron" Text="&#xE76C;"
+                                           FontFamily="Segoe MDL2 Assets" FontSize="9"
+                                           Margin="6,1,0,0" VerticalAlignment="Center"
+                                           RenderTransformOrigin="0.5,0.5"
+                                           Foreground="{StaticResource HintTextBrush}"/>
+                            </StackPanel>
+                        </RadioButton>
+                        <Border x:Name="ActionSubNavHost" Visibility="Collapsed" ClipToBounds="True"
+                                Margin="22,0,0,6" Padding="6,2,0,2"
+                                BorderBrush="{StaticResource BorderBrush}" BorderThickness="2,0,0,0">
+                            <StackPanel x:Name="ActionSubNav">
+                                <RadioButton Style="{StaticResource SubNavRow}" GroupName="subnav-action"
+                                             Content="动作管理" Checked="Nav_Changed" Tag="actions"/>
+                                <RadioButton Style="{StaticResource SubNavRow}" GroupName="subnav-action"
+                                             Content="子动作库" Checked="Nav_Changed" Tag="subactions"/>
+                            </StackPanel>
+                        </Border>
+                        <!-- 录制与回放：录下来的操作指南与键鼠回放。 -->
+                        <RadioButton x:Name="NavReplay" Style="{StaticResource NavRow}"
+                                     Checked="Nav_Changed" Tag="replay"
+                                     PreviewMouseLeftButtonUp="NavReplay_MouseUp">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="录制与回放" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="NavReplayChevron" Text="&#xE76C;"
+                                           FontFamily="Segoe MDL2 Assets" FontSize="9"
+                                           Margin="6,1,0,0" VerticalAlignment="Center"
+                                           RenderTransformOrigin="0.5,0.5"
+                                           Foreground="{StaticResource HintTextBrush}"/>
+                            </StackPanel>
+                        </RadioButton>
+                        <Border x:Name="ReplaySubNavHost" Visibility="Collapsed" ClipToBounds="True"
+                                Margin="22,0,0,6" Padding="6,2,0,2"
+                                BorderBrush="{StaticResource BorderBrush}" BorderThickness="2,0,0,0">
+                            <StackPanel x:Name="ReplaySubNav">
+                                <RadioButton Style="{StaticResource SubNavRow}" GroupName="subnav-replay"
+                                             Content="操作指南" Checked="Nav_Changed" Tag="guides"/>
+                                <RadioButton Style="{StaticResource SubNavRow}" GroupName="subnav-replay"
+                                             Content="键鼠回放" Checked="Nav_Changed" Tag="macros"/>
+                            </StackPanel>
+                        </Border>
+                        <!-- 热键：二级分组（预设组 / 录制与停止热键 / 截图热键），与其它分组共用一套机制。
                              2026-11-28：原「快捷键」页改名为「热键」，并把键鼠回放的录制 / 停止热键收进来 -->
                         <RadioButton x:Name="NavHotkeys" Style="{StaticResource NavRow}"
                                      Checked="Nav_Changed" Tag="hotkeys"
@@ -231,7 +291,7 @@
                                 <RadioButton Style="{StaticResource SubNavRow}" GroupName="subnav-hotkeys"
                                              Content="预设组" Checked="Nav_Changed" Tag="hotkeys-groups"/>
                                 <RadioButton Style="{StaticResource SubNavRow}" GroupName="subnav-hotkeys"
-                                             Content="键鼠回放" Checked="Nav_Changed" Tag="hotkeys-macro"/>
+                                             Content="录制与停止热键" Checked="Nav_Changed" Tag="hotkeys-macro"/>
                                 <RadioButton Style="{StaticResource SubNavRow}" GroupName="subnav-hotkeys"
                                              Content="截图热键" Checked="Nav_Changed" Tag="hotkeys-capture"/>
                             </StackPanel>
@@ -273,17 +333,12 @@
                                              Content="截图输出" Checked="Nav_Changed" Tag="capture-output"/>
                             </StackPanel>
                         </Border>
-                        <!-- 文字识别：从「截图 Pro」里抽出来的一级页（模型 / 排版 / 标点 + 在线翻译）
+                        <!-- 文字识别：一级页（模型 / 排版 / 标点）。
                              Tag="ocr"；页面控件仍是 Page_CaptureOcr，别按名字找别的 -->
                         <RadioButton x:Name="NavOcr" Style="{StaticResource NavRow}" Content="文字识别"
                                      Checked="Nav_Changed" Tag="ocr"/>
-                        <!-- 键鼠回放：一级页（录制热键 / 回放默认值 / 停止热键都在这一页），不再有二级下拉 -->
-                        <RadioButton x:Name="NavMacros" Style="{StaticResource NavRow}" Content="键鼠回放"
-                                     Checked="Nav_Changed" Tag="macros"/>
                         <RadioButton Style="{StaticResource NavRow}" Content="自动触发"
                                      Checked="Nav_Changed" Tag="triggers"/>
-                        <RadioButton Style="{StaticResource NavRow}" Content="浏览器自动化"
-                                     Checked="Nav_Changed" Tag="browser"/>
                         <!-- 面板管理：点它进「常规」主页面，并在下方展开二级下拉导航 -->
                         <RadioButton x:Name="NavSuperPanel" Style="{StaticResource NavRow}"
                                      Checked="Nav_Changed" Tag="superpanel"
@@ -309,8 +364,6 @@
                                              Content="禁止弹出" Checked="Nav_Changed" Tag="superpanel-blocked"/>
                             </StackPanel>
                         </Border>
-                        <RadioButton Style="{StaticResource NavRow}" Content="终端路径"
-                                     Checked="Nav_Changed" Tag="terminals"/>
                         <!-- 运行日志：第三个带二级下拉的父项（设置 / 最近日志），
                              与面板管理 / 连接共用 NavFamilyOf / SyncNavGroup / AnimateSubNav 一套机制 -->
                         <RadioButton x:Name="NavLogs" Style="{StaticResource NavRow}"
@@ -337,7 +390,7 @@
                                              Content="运行历史" Checked="Nav_Changed" Tag="logs-history"/>
                             </StackPanel>
                         </Border>
-                        <!-- 连接：对外 / 对本机的入口都收在这里（AI 助手、本地接口、Web 应用、审计）。
+                        <!-- 连接：对外 / 对本机的入口都收在这里（AI 助手、本地接口、审计、翻译配置、浏览器连接）。
                              与面板管理 / 运行日志共用一套二级下拉机制。 -->
                         <RadioButton x:Name="NavAi" Style="{StaticResource NavRow}"
                                      Checked="Nav_Changed" Tag="link"
@@ -361,6 +414,10 @@
                                              Content="本地接口" Checked="Nav_Changed" Tag="link-api"/>
                                 <RadioButton Style="{StaticResource SubNavRow}" GroupName="subnav-link"
                                              Content="审计" Checked="Nav_Changed" Tag="link-audit"/>
+                                <RadioButton Style="{StaticResource SubNavRow}" GroupName="subnav-link"
+                                             Content="翻译配置" Checked="Nav_Changed" Tag="link-translation"/>
+                                <RadioButton Style="{StaticResource SubNavRow}" GroupName="subnav-link"
+                                             Content="浏览器连接" Checked="Nav_Changed" Tag="browser"/>
                             </StackPanel>
                         </Border>
                         <RadioButton Style="{StaticResource NavRow}" Content="备份与恢复"
@@ -1937,7 +1994,7 @@
                 <ScrollViewer x:Name="Page_CaptureOcr" VerticalScrollBarVisibility="Auto"
                               Visibility="Collapsed" Padding="20,14,20,14">
                     <StackPanel>
-                        <TextBlock Style="{StaticResource SectionLabel}" Text="截图 Pro · 文字识别" Margin="0,0,0,8"/>
+                        <TextBlock Style="{StaticResource SectionLabel}" Text="文字识别" Margin="0,0,0,8"/>
                         <Border Style="{StaticResource CardBox}">
                             <StackPanel>
                                 <Grid>
@@ -2063,183 +2120,6 @@
                                           ToolTip="照上游 text_recognition/show_original_image_preview：打开结果窗时先在同一个窗口里显示原图（可随时勾「显示原图」切回来）"/>
                             </StackPanel>
                         </Border>
-
-                        <TextBlock Style="{StaticResource SectionLabel}" Text="截图 Pro · 在线翻译" Margin="0,4,0,8"/>
-                        <Border Style="{StaticResource CardBox}">
-                            <StackPanel>
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="142"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
-                                               Text="服务端点" VerticalAlignment="Center"/>
-                                    <TextBox Grid.Column="1" x:Name="TranslationEndpointBox" MinHeight="32"
-                                             VerticalContentAlignment="Center"
-                                             LostFocus="TranslationTextBox_LostFocus"
-                                             KeyDown="TranslationTextBox_KeyDown"
-                                             ToolTip="OpenAI 兼容的地址，写到 …/v1 即可；带不带 /chat/completions 都认"/>
-                                </Grid>
-                                <TextBlock Style="{StaticResource HintLabel}" Margin="142,6,0,0"
-                                           TextWrapping="Wrap"
-                                           Text="例 https://api.openai.com/v1；本地网关填 http://127.0.0.1:端口/v1。端点或模型留空 = 还没配翻译服务。"/>
-
-                                <Grid Margin="0,10,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="142"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
-                                               Text="模型" VerticalAlignment="Center"/>
-                                    <TextBox Grid.Column="1" x:Name="TranslationModelBox" MinHeight="32"
-                                             VerticalContentAlignment="Center"
-                                             LostFocus="TranslationTextBox_LostFocus"
-                                             KeyDown="TranslationTextBox_KeyDown"
-                                             ToolTip="端点上要调用的对话模型名，例如 gpt-4o-mini / qwen-plus"/>
-                                </Grid>
-
-                                <Grid Margin="0,10,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="142"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
-                                               Text="API Key" VerticalAlignment="Center"/>
-                                    <TextBox Grid.Column="1" x:Name="TranslationKeyBox" MinHeight="32"
-                                             VerticalContentAlignment="Center" FontFamily="Consolas"
-                                             LostFocus="TranslationTextBox_LostFocus"
-                                             KeyDown="TranslationTextBox_KeyDown"
-                                             ToolTip="以 Bearer 方式发出去；本地无鉴权的网关可以留空"/>
-                                    <CheckBox Grid.Column="2" x:Name="TranslationKeyShowBox" Content="显示"
-                                              Margin="10,0,0,0" VerticalAlignment="Center"
-                                              Checked="TranslationKeyShow_Changed"
-                                              Unchecked="TranslationKeyShow_Changed"
-                                              ToolTip="默认遮起来只显示头尾；勾上才显示明文并可编辑"/>
-                                </Grid>
-                                <TextBlock Style="{StaticResource HintLabel}" Margin="142,6,0,0"
-                                           TextWrapping="Wrap"
-                                           Text="只存本机（configs/settings.json 的 Translation 段）。默认遮起来，勾「显示」才能改。"/>
-
-                                <Grid Margin="0,10,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="142"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
-                                               Text="超时（秒）" VerticalAlignment="Center"/>
-                                    <TextBox Grid.Column="1" x:Name="TranslationTimeoutBox" MinHeight="32"
-                                             VerticalContentAlignment="Center" MaxWidth="120"
-                                             HorizontalAlignment="Left" MinWidth="88"
-                                             controls:TextBoxClear.Attach="False"
-                                             LostFocus="TranslationTextBox_LostFocus"
-                                             KeyDown="TranslationTextBox_KeyDown"
-                                             ToolTip="单次请求的上限，1–120 秒，默认 30；超了这一步按超时失败"/>
-                                </Grid>
-
-                                <Grid Margin="0,12,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="142"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <Button Grid.Column="0" x:Name="TranslationTestButton"
-                                            Style="{StaticResource Btn}" Content="测试连接"
-                                            Padding="12,4" MinHeight="30" HorizontalAlignment="Left"
-                                            Click="TranslationTest_Click"
-                                            ToolTip="把「Hello, world!」发给端点，成功就显示译文"/>
-                                    <TextBlock Grid.Column="1" x:Name="TranslationTestText"
-                                               Style="{StaticResource HintLabel}" Margin="10,0,0,0"
-                                               VerticalAlignment="Center" TextWrapping="Wrap"/>
-                                </Grid>
-
-                                <Grid Margin="0,12,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="142"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
-                                               Text="源语言" VerticalAlignment="Center"/>
-                                    <ComboBox Grid.Column="1" x:Name="TranslationSourceCombo" MinHeight="32"
-                                              SelectionChanged="TranslationLanguage_Changed"
-                                              ToolTip="照 Snow Shot 的 screenshot_translation/source_language"/>
-                                </Grid>
-
-                                <Grid Margin="0,10,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="142"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
-                                               Text="目标语言" VerticalAlignment="Center"/>
-                                    <ComboBox Grid.Column="1" x:Name="TranslationTargetCombo" MinHeight="32"
-                                              SelectionChanged="TranslationLanguage_Changed"
-                                              ToolTip="照 Snow Shot 的 screenshot_translation/target_language；动作步骤 text.translate 默认也用它"/>
-                                </Grid>
-
-                                <Grid Margin="0,10,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="142"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
-                                               Text="第二目标语言" VerticalAlignment="Center"/>
-                                    <ComboBox Grid.Column="1" x:Name="TranslationSecondaryCombo" MinHeight="32"
-                                              SelectionChanged="TranslationLanguage_Changed"
-                                              ToolTip="照 Snow Shot 的 screenshot_translation/secondary_target_language：原文本来就是目标语言时改译成它"/>
-                                </Grid>
-                                <TextBlock Style="{StaticResource HintLabel}" Margin="142,6,0,0"
-                                           TextWrapping="Wrap"
-                                           Text="自动判断出原文本来就是目标语言时，改译成第二目标语言（例如中文界面译中文稿 → 出英文）。选「不用」就关掉。"/>
-
-                                <Grid Margin="0,10,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="142"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
-                                               Text="检测门槛（%）" VerticalAlignment="Center"/>
-                                    <TextBox Grid.Column="1" x:Name="TranslationThresholdBox" MinHeight="32"
-                                             VerticalContentAlignment="Center" MaxWidth="120"
-                                             HorizontalAlignment="Left" MinWidth="88"
-                                             controls:TextBoxClear.Attach="False"
-                                             LostFocus="TranslationTextBox_LostFocus"
-                                             KeyDown="TranslationTextBox_KeyDown"
-                                             ToolTip="照 Snow Shot 的 screenshot_translation/language_detection_confidence_threshold：30–100，默认 60"/>
-                                </Grid>
-                                <TextBlock Style="{StaticResource HintLabel}" Margin="142,6,0,0"
-                                           TextWrapping="Wrap"
-                                           Text="语言检测置信度低于这个门槛就不换目标语言。30–100，默认 60。"/>
-
-                                <Grid Margin="0,12,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="142"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
-                                               Text="断行处理" VerticalAlignment="Center"/>
-                                    <ComboBox Grid.Column="1" x:Name="TranslationLayoutCombo" MinHeight="32"
-                                              SelectionChanged="TranslationDisplay_Changed"
-                                              ToolTip="照 Snow Shot 的 screenshot_translation/layout_processing：识别结果窗翻译时怎么处理断行"/>
-                                </Grid>
-                                <TextBlock x:Name="TranslationLayoutHint" Style="{StaticResource HintLabel}"
-                                           Margin="142,6,0,0" TextWrapping="Wrap"/>
-
-                                <CheckBox x:Name="TranslationOriginalImageBox" Content="译文画进原图"
-                                          Margin="0,12,0,0" Checked="TranslationDisplay_Changed"
-                                          Unchecked="TranslationDisplay_Changed"
-                                          ToolTip="照上游 screenshot_translation/original_image_translation：译文直接铺在截图原图上"/>
-                                <CheckBox x:Name="TranslationCopyAsImageBox" Content="复制译文时复制成图片"
-                                          Margin="0,8,0,0" Checked="TranslationDisplay_Changed"
-                                          Unchecked="TranslationDisplay_Changed"
-                                          ToolTip="照上游 screenshot_translation/copy_translation_results_as_image：关着复制纯文本，打开复制渲染好的图"/>
-
-                                <TextBlock x:Name="TranslationErrorText" Foreground="{StaticResource DangerBrush}"
-                                           Margin="0,10,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
-                                <TextBlock x:Name="TranslationSummaryText" Style="{StaticResource HintLabel}"
-                                           Margin="0,8,0,0" TextWrapping="Wrap"/>
-                            </StackPanel>
-                        </Border>
-
                     </StackPanel>
                 </ScrollViewer>
 
@@ -2380,17 +2260,17 @@
                 <!-- ============ 热键 · 预设组（HotkeysView：整张预设组 / 绑定表） ============ -->
                 <ContentControl x:Name="Host_Hotkeys" Visibility="Collapsed"/>
 
-                <!-- ============ 热键 · 键鼠回放（录制 / 停止普通 / 停止常驻热键，从「键鼠回放 → 设置」搬来） ============ -->
+                <!-- ============ 热键 · 录制与停止热键（录制 / 停止普通 / 停止常驻，从「键鼠回放」页搬来） ============ -->
                 <ScrollViewer x:Name="Page_HotkeysMacro" VerticalScrollBarVisibility="Auto"
                               HorizontalScrollBarVisibility="Disabled"
                               Visibility="Collapsed" Padding="20,14,20,14">
                     <StackPanel>
-                        <TextBlock Style="{StaticResource SectionLabel}" Text="键鼠回放" Margin="0,0,0,8"/>
+                        <TextBlock Style="{StaticResource SectionLabel}" Text="录制与停止热键" Margin="0,0,0,8"/>
                         <Border Style="{StaticResource CardBox}">
                             <StackPanel>
                                 <TextBlock Style="{StaticResource HintLabel}" TextWrapping="Wrap"
                                            Margin="0,0,0,10"
-                                           Text="录制与停止是 LTools 自己的全局热键；「启用键鼠回放」和「回放默认值」（倒计时 / 速度 / 循环 / 回放内容）仍在「键鼠回放 → 设置」里。"/>
+                                           Text="录制与停止是 LTools 自己的全局热键；「启用键鼠回放」和「回放默认值」（倒计时 / 速度 / 循环 / 回放内容）仍在「录制与回放 → 键鼠回放」里。"/>
 
                                 <Grid Margin="0,0,0,8">
                                     <Grid.ColumnDefinitions>
@@ -2730,11 +2610,194 @@
                     </StackPanel>
                 </ScrollViewer>
 
-                <!-- ============ 浏览器自动化 ============ -->
+                <!-- ============ 连接 · 翻译配置（端点 / 模型 / 密钥 / 语言 / 断行 / 显示项） ============ -->
+                <ScrollViewer x:Name="Page_Translation" VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled"
+                              Visibility="Collapsed" Padding="20,14,20,14">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource SectionLabel}" Text="在线翻译" Margin="0,4,0,8"/>
+                        <Border Style="{StaticResource CardBox}">
+                            <StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="142"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
+                                               Text="服务端点" VerticalAlignment="Center"/>
+                                    <TextBox Grid.Column="1" x:Name="TranslationEndpointBox" MinHeight="32"
+                                             VerticalContentAlignment="Center"
+                                             LostFocus="TranslationTextBox_LostFocus"
+                                             KeyDown="TranslationTextBox_KeyDown"
+                                             ToolTip="OpenAI 兼容的地址，写到 …/v1 即可；带不带 /chat/completions 都认"/>
+                                </Grid>
+                                <TextBlock Style="{StaticResource HintLabel}" Margin="142,6,0,0"
+                                           TextWrapping="Wrap"
+                                           Text="例 https://api.openai.com/v1；本地网关填 http://127.0.0.1:端口/v1。端点或模型留空 = 还没配翻译服务。"/>
+
+                                <Grid Margin="0,10,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="142"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
+                                               Text="模型" VerticalAlignment="Center"/>
+                                    <TextBox Grid.Column="1" x:Name="TranslationModelBox" MinHeight="32"
+                                             VerticalContentAlignment="Center"
+                                             LostFocus="TranslationTextBox_LostFocus"
+                                             KeyDown="TranslationTextBox_KeyDown"
+                                             ToolTip="端点上要调用的对话模型名，例如 gpt-4o-mini / qwen-plus"/>
+                                </Grid>
+
+                                <Grid Margin="0,10,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="142"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
+                                               Text="API Key" VerticalAlignment="Center"/>
+                                    <TextBox Grid.Column="1" x:Name="TranslationKeyBox" MinHeight="32"
+                                             VerticalContentAlignment="Center" FontFamily="Consolas"
+                                             LostFocus="TranslationTextBox_LostFocus"
+                                             KeyDown="TranslationTextBox_KeyDown"
+                                             ToolTip="以 Bearer 方式发出去；本地无鉴权的网关可以留空"/>
+                                    <CheckBox Grid.Column="2" x:Name="TranslationKeyShowBox" Content="显示"
+                                              Margin="10,0,0,0" VerticalAlignment="Center"
+                                              Checked="TranslationKeyShow_Changed"
+                                              Unchecked="TranslationKeyShow_Changed"
+                                              ToolTip="默认遮起来只显示头尾；勾上才显示明文并可编辑"/>
+                                </Grid>
+                                <TextBlock Style="{StaticResource HintLabel}" Margin="142,6,0,0"
+                                           TextWrapping="Wrap"
+                                           Text="只存本机（configs/settings.json 的 Translation 段）。默认遮起来，勾「显示」才能改。"/>
+
+                                <Grid Margin="0,10,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="142"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
+                                               Text="超时（秒）" VerticalAlignment="Center"/>
+                                    <TextBox Grid.Column="1" x:Name="TranslationTimeoutBox" MinHeight="32"
+                                             VerticalContentAlignment="Center" MaxWidth="120"
+                                             HorizontalAlignment="Left" MinWidth="88"
+                                             controls:TextBoxClear.Attach="False"
+                                             LostFocus="TranslationTextBox_LostFocus"
+                                             KeyDown="TranslationTextBox_KeyDown"
+                                             ToolTip="单次请求的上限，1–120 秒，默认 30；超了这一步按超时失败"/>
+                                </Grid>
+
+                                <Grid Margin="0,12,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="142"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Button Grid.Column="0" x:Name="TranslationTestButton"
+                                            Style="{StaticResource Btn}" Content="测试连接"
+                                            Padding="12,4" MinHeight="30" HorizontalAlignment="Left"
+                                            Click="TranslationTest_Click"
+                                            ToolTip="把「Hello, world!」发给端点，成功就显示译文"/>
+                                    <TextBlock Grid.Column="1" x:Name="TranslationTestText"
+                                               Style="{StaticResource HintLabel}" Margin="10,0,0,0"
+                                               VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                </Grid>
+
+                                <Grid Margin="0,12,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="142"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
+                                               Text="源语言" VerticalAlignment="Center"/>
+                                    <ComboBox Grid.Column="1" x:Name="TranslationSourceCombo" MinHeight="32"
+                                              SelectionChanged="TranslationLanguage_Changed"
+                                              ToolTip="照 Snow Shot 的 screenshot_translation/source_language"/>
+                                </Grid>
+
+                                <Grid Margin="0,10,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="142"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
+                                               Text="目标语言" VerticalAlignment="Center"/>
+                                    <ComboBox Grid.Column="1" x:Name="TranslationTargetCombo" MinHeight="32"
+                                              SelectionChanged="TranslationLanguage_Changed"
+                                              ToolTip="照 Snow Shot 的 screenshot_translation/target_language；动作步骤 text.translate 默认也用它"/>
+                                </Grid>
+
+                                <Grid Margin="0,10,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="142"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
+                                               Text="第二目标语言" VerticalAlignment="Center"/>
+                                    <ComboBox Grid.Column="1" x:Name="TranslationSecondaryCombo" MinHeight="32"
+                                              SelectionChanged="TranslationLanguage_Changed"
+                                              ToolTip="照 Snow Shot 的 screenshot_translation/secondary_target_language：原文本来就是目标语言时改译成它"/>
+                                </Grid>
+                                <TextBlock Style="{StaticResource HintLabel}" Margin="142,6,0,0"
+                                           TextWrapping="Wrap"
+                                           Text="自动判断出原文本来就是目标语言时，改译成第二目标语言（例如中文界面译中文稿 → 出英文）。选「不用」就关掉。"/>
+
+                                <Grid Margin="0,10,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="142"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
+                                               Text="检测门槛（%）" VerticalAlignment="Center"/>
+                                    <TextBox Grid.Column="1" x:Name="TranslationThresholdBox" MinHeight="32"
+                                             VerticalContentAlignment="Center" MaxWidth="120"
+                                             HorizontalAlignment="Left" MinWidth="88"
+                                             controls:TextBoxClear.Attach="False"
+                                             LostFocus="TranslationTextBox_LostFocus"
+                                             KeyDown="TranslationTextBox_KeyDown"
+                                             ToolTip="照 Snow Shot 的 screenshot_translation/language_detection_confidence_threshold：30–100，默认 60"/>
+                                </Grid>
+                                <TextBlock Style="{StaticResource HintLabel}" Margin="142,6,0,0"
+                                           TextWrapping="Wrap"
+                                           Text="语言检测置信度低于这个门槛就不换目标语言。30–100，默认 60。"/>
+
+                                <Grid Margin="0,12,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="142"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
+                                               Text="断行处理" VerticalAlignment="Center"/>
+                                    <ComboBox Grid.Column="1" x:Name="TranslationLayoutCombo" MinHeight="32"
+                                              SelectionChanged="TranslationDisplay_Changed"
+                                              ToolTip="照 Snow Shot 的 screenshot_translation/layout_processing：识别结果窗翻译时怎么处理断行"/>
+                                </Grid>
+                                <TextBlock x:Name="TranslationLayoutHint" Style="{StaticResource HintLabel}"
+                                           Margin="142,6,0,0" TextWrapping="Wrap"/>
+
+                                <CheckBox x:Name="TranslationOriginalImageBox" Content="译文画进原图"
+                                          Margin="0,12,0,0" Checked="TranslationDisplay_Changed"
+                                          Unchecked="TranslationDisplay_Changed"
+                                          ToolTip="照上游 screenshot_translation/original_image_translation：译文直接铺在截图原图上"/>
+                                <CheckBox x:Name="TranslationCopyAsImageBox" Content="复制译文时复制成图片"
+                                          Margin="0,8,0,0" Checked="TranslationDisplay_Changed"
+                                          Unchecked="TranslationDisplay_Changed"
+                                          ToolTip="照上游 screenshot_translation/copy_translation_results_as_image：关着复制纯文本，打开复制渲染好的图"/>
+
+                                <TextBlock x:Name="TranslationErrorText" Foreground="{StaticResource DangerBrush}"
+                                           Margin="0,10,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
+                                <TextBlock x:Name="TranslationSummaryText" Style="{StaticResource HintLabel}"
+                                           Margin="0,8,0,0" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- ============ 连接 · 浏览器连接 ============ -->
                 <ScrollViewer x:Name="Page_Browser" VerticalScrollBarVisibility="Auto"
                               Visibility="Collapsed" Padding="20,14,20,14">
                     <StackPanel>
-                        <TextBlock Style="{StaticResource SectionLabel}" Text="浏览器自动化" Margin="0,0,0,8"/>
+                        <TextBlock Style="{StaticResource SectionLabel}" Text="浏览器连接" Margin="0,0,0,8"/>
                         <TextBlock Style="{StaticResource HintLabel}" Margin="0,0,0,8" TextWrapping="Wrap"
                                    Text="让动作控制你正在用的浏览器（Chrome / Edge / Brave / Vivaldi / Chromium / Firefox）：已登录、已装扩展、已开的标签页。扩展随包提供，只连本机的 LTools 桥；先安装 / 修复，再在浏览器扩展页用「加载已解压的扩展程序」选这个目录。"/>
                         <Border Style="{StaticResource CardBox}">
@@ -2898,7 +2961,7 @@
                                 </Grid>
                                 <TextBlock Style="{StaticResource HintLabel}" TextWrapping="Wrap"
                                            Margin="120,0,0,8"
-                                           Text="普通动作 / 宏回放与常驻动作各有自己的停止键（默认 CapsLock+F3 / CapsLock+F4，只在有运行时生效）。它们与「热键 → 键鼠回放」里的两个停止键是同一份值，改一处两边都生效。"/>
+                                           Text="普通动作 / 宏回放与常驻动作各有自己的停止键（默认 CapsLock+F3 / CapsLock+F4，只在有运行时生效）。它们与「热键 → 录制与停止热键」里的两个停止键是同一份值，改一处两边都生效。"/>
                                 <Button Style="{StaticResource BtnGhost}" Content="去热键设置…"
                                         HorizontalAlignment="Left" MinWidth="120"
                                         Click="OpenStopHotkeySettings_Click"/>

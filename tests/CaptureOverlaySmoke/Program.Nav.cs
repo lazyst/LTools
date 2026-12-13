@@ -59,6 +59,146 @@ internal static partial class Program
             Check(!parents.Any(rb => Equals(rb.Tag, "output")), "「截图输出」不再是一级项（已并进截图 Pro）");
             Check(Named<TextBlock>("NavCaptureChevron").Text.Length > 0, "父项带展开箭头");
 
+            // ============ ①b 分组重排：通用 / 动作 / 录制与回放 / 连接 ============
+            List<string> SubTags(string name) =>
+                ((StackPanel)settings.FindName(name)!).Children.OfType<RadioButton>()
+                    .Select(rb => (string)rb.Tag).ToList();
+            List<string> SubLabels(string name) =>
+                ((StackPanel)settings.FindName(name)!).Children.OfType<RadioButton>()
+                    .Select(rb => rb.Content?.ToString() ?? "").ToList();
+
+            var navCommon = Named<RadioButton>("NavCommon");
+            var navAction = Named<RadioButton>("NavAction");
+            var navReplay = Named<RadioButton>("NavReplay");
+            var navAi = Named<RadioButton>("NavAi");
+            Check(parents.Contains(navCommon) && Equals(navCommon.Tag, "common"), "「通用」是分组父项");
+            Check(parents.Contains(navAction) && Equals(navAction.Tag, "action"), "「动作」是分组父项");
+            Check(parents.Contains(navReplay) && Equals(navReplay.Tag, "replay"), "「录制与回放」是分组父项");
+            Check(parents.Contains(navAi) && Equals(navAi.Tag, "link"), "「连接」是分组父项");
+
+            Check(string.Join(",", SubTags("CommonSubNav")) == "general,tray,terminals",
+                "通用组内顺序：" + string.Join(",", SubTags("CommonSubNav")));
+            Check(string.Join(",", SubLabels("CommonSubNav")) == "常规,托盘菜单,终端路径",
+                "通用组内中文名：" + string.Join(",", SubLabels("CommonSubNav")));
+            Check(string.Join(",", SubTags("ActionSubNav")) == "actions,subactions",
+                "动作组内顺序：" + string.Join(",", SubTags("ActionSubNav")));
+            Check(string.Join(",", SubLabels("ActionSubNav")) == "动作管理,子动作库",
+                "动作组内中文名：" + string.Join(",", SubLabels("ActionSubNav")));
+            Check(string.Join(",", SubTags("ReplaySubNav")) == "guides,macros",
+                "录制与回放组内顺序：" + string.Join(",", SubTags("ReplaySubNav")));
+            Check(string.Join(",", SubLabels("ReplaySubNav")) == "操作指南,键鼠回放",
+                "录制与回放组内中文名：" + string.Join(",", SubLabels("ReplaySubNav")));
+            Check(string.Join(",", SubTags("AiSubNav")) == "link-mcp,link-api,link-audit,link-translation,browser",
+                "连接组内顺序：" + string.Join(",", SubTags("AiSubNav")));
+            Check(string.Join(",", SubLabels("AiSubNav")) == "AI 助手,本地接口,审计,翻译配置,浏览器连接",
+                "连接组内中文名：" + string.Join(",", SubLabels("AiSubNav")));
+
+            // 旧位置不再有它们：搬进分组的条目不再是左栏一级项
+            string[] moved = { "tray", "terminals", "actions", "subactions", "guides", "macros", "browser" };
+            foreach (string tag in moved)
+                Check(!parents.Any(rb => Equals(rb.Tag, tag)), "「" + tag + "」不再是左栏一级项");
+
+            // 注册表（Core/SettingsNav）里登记的每一页都必须在左栏里；两边对不上就炸。
+            var settingsNavType = asm.GetType("LTools.Core.SettingsNav")!;
+            var registryTags = new HashSet<string>(StringComparer.Ordinal);
+            foreach (object page in (System.Collections.IEnumerable)settingsNavType
+                         .GetProperty("Pages", Any)!.GetValue(null)!)
+                registryTags.Add((string)page.GetType().GetProperty("Tag")!.GetValue(page)!);
+            var groupTags = new HashSet<string>(StringComparer.Ordinal);
+            foreach (object group in (System.Collections.IEnumerable)settingsNavType
+                         .GetProperty("Groups", Any)!.GetValue(null)!)
+            {
+                if ((bool)group.GetType().GetProperty("IsGroup")!.GetValue(group)!)
+                    groupTags.Add((string)group.GetType().GetProperty("Key")!.GetValue(group)!);
+            }
+
+            var navAll = parents
+                .Concat(Named<StackPanel>("CaptureSubNav").Children.OfType<RadioButton>())
+                .Concat(Named<StackPanel>("CommonSubNav").Children.OfType<RadioButton>())
+                .Concat(Named<StackPanel>("ActionSubNav").Children.OfType<RadioButton>())
+                .Concat(Named<StackPanel>("ReplaySubNav").Children.OfType<RadioButton>())
+                .Concat(Named<StackPanel>("HotkeysSubNav").Children.OfType<RadioButton>())
+                .Concat(Named<StackPanel>("AiSubNav").Children.OfType<RadioButton>())
+                .Concat(Named<StackPanel>("SuperPanelSubNav").Children.OfType<RadioButton>())
+                .Concat(Named<StackPanel>("LogsSubNav").Children.OfType<RadioButton>())
+                .ToList();
+            var navLeaves = navAll.Select(rb => rb.Tag).OfType<string>()
+                .Where(t => !groupTags.Contains(t)).ToHashSet(StringComparer.Ordinal);
+            foreach (string tag in registryTags)
+                Check(navLeaves.Contains(tag), "注册表里的「" + tag + "」在左栏里有入口");
+            foreach (string tag in navLeaves)
+                Check(registryTags.Contains(tag), "左栏的「" + tag + "」在注册表里登记了");
+            Check(navAll.Count == registryTags.Count + groupTags.Count, "左栏页数 = 注册表页数 + 分组父项数");
+
+            // 程序化选中（恢复上次页 / 搜索跳转 / 托盘跳转）要能点亮新分组里的子项：
+            // 漏在 AllNavItems 外时页面会切过去，左栏却没有任何高亮。
+            var selectNavItem = typeof(LTools.Views.ConfigHelperWindow).GetMethod("SelectNavItem", Inst)!;
+            foreach (string tag in new[] { "general", "tray", "terminals", "actions", "subactions", "guides", "macros" })
+            {
+                selectNavItem.Invoke(settings, new object[] { tag });
+                var item = navAll.First(rb => Equals(rb.Tag, tag));
+                Check(item.IsChecked == true, "程序化选中「" + tag + "」时左栏子项高亮");
+            }
+
+            // 点父项落到该组默认页
+            Nav("common");
+            Check(Page("Page_General").Visibility == Visibility.Visible, "点「通用」落到常规页");
+            Check(navCommon.IsChecked == true, "「通用」父项高亮");
+            Check(Named<Border>("CommonSubNavHost").Visibility == Visibility.Visible, "「通用」二级下拉展开");
+            Nav("action");
+            Check(Page("Page_Actions").Visibility == Visibility.Visible, "点「动作」落到动作管理");
+            Nav("replay");
+            Check(Named<ContentControl>("Host_Guides").Visibility == Visibility.Visible,
+                "点「录制与回放」落到操作指南");
+            Save(RenderHi(settings), Path.Combine(_outDir, "settings-nav-groups.png"));
+
+            // 翻译配置：连接组里的独立页，卡片已搬出文字识别页
+            Nav("link-translation");
+            Check(Page("Page_Translation").Visibility == Visibility.Visible, "翻译配置页可见");
+            Check(Named<ContentControl>("Host_Ai").Visibility == Visibility.Collapsed,
+                "翻译配置页显示时 AI 视图让位（同一分组不叠两层）");
+            Check(Page("Page_CaptureOcr").Visibility == Visibility.Collapsed, "文字识别页收起");
+            object? endpointBox = settings.FindName("TranslationEndpointBox");
+            Check(endpointBox != null && OwnerPage(endpointBox) == "Page_Translation",
+                $"翻译卡片在 Page_Translation 里（实际 {OwnerPage(endpointBox!)}）");
+            object? ocrModel = settings.FindName("OcrModelCombo");
+            Check(ocrModel != null && OwnerPage(ocrModel) == "Page_CaptureOcr",
+                "识别模型仍在文字识别页");
+            var translationNav = ((StackPanel)settings.FindName("AiSubNav")!).Children.OfType<RadioButton>()
+                .First(rb => Equals(rb.Tag, "link-translation"));
+            Check(translationNav.IsChecked == true, "「翻译配置」子项高亮");
+            Save(RenderHi(settings), Path.Combine(_outDir, "settings-translation-page.png"));
+
+            // 浏览器连接：导航名与页标题都改了，旧名不再出现在界面上
+            Nav("browser");
+            Check(Page("Page_Browser").Visibility == Visibility.Visible, "浏览器连接页可见");
+            Check(Named<ContentControl>("Host_Ai").Visibility == Visibility.Collapsed,
+                "浏览器连接页显示时 AI 视图让位");
+            var browserNavItem = ((StackPanel)settings.FindName("AiSubNav")!).Children.OfType<RadioButton>()
+                .First(rb => Equals(rb.Tag, "browser"));
+            Check(browserNavItem.Content?.ToString() == "浏览器连接", "导航项叫「浏览器连接」");
+            Check(browserNavItem.IsChecked == true, "「浏览器连接」子项高亮");
+            var browserStack = (StackPanel)((ScrollViewer)Page("Page_Browser")).Content;
+            var browserTitle = browserStack.Children.OfType<TextBlock>().First();
+            Check(browserTitle.Text == "浏览器连接", "页面标题叫「浏览器连接」（实际 " + browserTitle.Text + "）");
+            Save(RenderHi(settings), Path.Combine(_outDir, "settings-browser-connection.png"));
+
+            // 搜索关键字跟着改名：旧词搜不到、新词搜得到
+            var settingsSearchBox = Named<TextBox>("SettingsSearchBox");
+            var settingsSearchResults = Named<ListBox>("SearchResults");
+            typeof(LTools.Views.ConfigHelperWindow).GetMethod("EnsureSearchIndex", Inst)!
+                .Invoke(settings, null);
+            settingsSearchBox.Text = "浏览器自动化";
+            PumpFor(350);
+            Check(settingsSearchResults.Items.Count == 0,
+                "搜索旧名「浏览器自动化」没有结果（实际 " + settingsSearchResults.Items.Count + " 条）");
+            settingsSearchBox.Text = "浏览器连接";
+            PumpFor(350);
+            Check(settingsSearchResults.Items.Count > 0,
+                "搜索新名「浏览器连接」有结果（实际 " + settingsSearchResults.Items.Count + " 条）");
+            settingsSearchBox.Text = "";
+            PumpFor(50);
+
             var sub = Named<StackPanel>("CaptureSubNav");
             var items = sub.Children.OfType<RadioButton>().ToList();
             Check(items.Count == 8, $"二级分类 8 项（实际 {items.Count}）");
@@ -210,7 +350,7 @@ internal static partial class Program
             Check(string.Join(",", hotkeyItems.Select(i => i.Tag)) ==
                   "hotkeys-groups,hotkeys-macro,hotkeys-capture",
                 "热键子页顺序：" + string.Join(",", hotkeyItems.Select(i => i.Tag)));
-            Check(string.Join(",", hotkeyItems.Select(i => i.Content?.ToString())) == "预设组,键鼠回放,截图热键",
+            Check(string.Join(",", hotkeyItems.Select(i => i.Content?.ToString())) == "预设组,录制与停止热键,截图热键",
                 "热键子页中文名：" + string.Join(",", hotkeyItems.Select(i => i.Content)));
             Check(hotkeyItems.All(i => i.GroupName == "subnav-hotkeys"), "热键子项同一 GroupName（互斥）");
 
@@ -228,15 +368,15 @@ internal static partial class Program
             Save(RenderHi(settings), Path.Combine(_outDir, "settings-hotkeys-groups.png"));
 
             Nav("hotkeys-macro");
-            Check(Page("Page_HotkeysMacro").Visibility == Visibility.Visible, "「键鼠回放」子页可见");
+            Check(Page("Page_HotkeysMacro").Visibility == Visibility.Visible, "「录制与停止热键」子页可见");
             Check(Named<ContentControl>("Host_Hotkeys").Visibility == Visibility.Collapsed
-                  && Page("Page_HotkeysCapture").Visibility == Visibility.Collapsed, "「键鼠回放」：另两页收起");
-            Check(hotkeyItems[1].IsChecked == true && hotkeyItems[0].IsChecked != true, "「键鼠回放」子项高亮");
+                  && Page("Page_HotkeysCapture").Visibility == Visibility.Collapsed, "「录制与停止热键」：另两页收起");
+            Check(hotkeyItems[1].IsChecked == true && hotkeyItems[0].IsChecked != true, "「录制与停止热键」子项高亮");
             var recordBox = settings.FindName("MacroRecordHotkeyBox") as TextBox;
             var playBox = settings.FindName("MacroPlayHotkeyBox") as TextBox;
             var residentStopBox = settings.FindName("MacroResidentStopHotkeyBox") as TextBox;
             Check(recordBox != null && playBox != null && residentStopBox != null,
-                "键鼠回放子页有录制 / 停止普通 / 停止常驻三个热键框");
+                "录制与停止热键子页有录制 / 停止普通 / 停止常驻三个热键框");
             if (recordBox != null)
                 Check(OwnerPage(recordBox) == "Page_HotkeysMacro", "录制热键框在 Page_HotkeysMacro 里");
             Save(RenderHi(settings), Path.Combine(_outDir, "settings-hotkeys-macro.png"));
@@ -267,20 +407,25 @@ internal static partial class Program
             typeof(LTools.Views.ConfigHelperWindow).GetMethod("FlushNavPersist", Inst)!
                 .Invoke(settings, null);
             string uiPath = Path.Combine(configRoot, "configs", "ui.json");
-            // 落盘走后台任务（不占 UI 线程）：等它写完，最多 3 秒
-            for (int i = 0; i < 30 && !File.Exists(uiPath); i++) PumpFor(100);
-            Check(File.Exists(uiPath), "切页写出 ui.json");
-            if (File.Exists(uiPath))
+            // 落盘走后台任务（不占 UI 线程）：前面的切页可能已经触发过一次防抖写，
+            // 这里等到「最后一次写」真落下来（最多 4 秒），别读到上一页的旧值。
+            string lastWritten = "";
+            var writtenGroups = new List<string?>();
+            for (int i = 0; i < 40; i++)
             {
+                PumpFor(100);
+                if (!File.Exists(uiPath)) continue;
                 using var doc = JsonDocument.Parse(File.ReadAllText(uiPath));
                 var root = doc.RootElement;
-                Check(root.TryGetProperty("LastNavPage", out var last) && last.GetString() == "capture-record",
-                    "LastNavPage 记的是具体子页（" + (root.TryGetProperty("LastNavPage", out var l2) ? l2.GetString() : "缺") + "）");
-                var groups = root.TryGetProperty("NavExpandedGroups", out var g) && g.ValueKind == JsonValueKind.Array
+                lastWritten = root.TryGetProperty("LastNavPage", out var last) ? last.GetString() ?? "" : "";
+                writtenGroups = root.TryGetProperty("NavExpandedGroups", out var g) && g.ValueKind == JsonValueKind.Array
                     ? g.EnumerateArray().Select(x => x.GetString()).ToList()
                     : new List<string?>();
-                Check(groups.Contains("capture"), "展开状态记进 NavExpandedGroups");
+                if (lastWritten == "capture-record" && writtenGroups.Contains("capture")) break;
             }
+            Check(File.Exists(uiPath), "切页写出 ui.json");
+            Check(lastWritten == "capture-record", "LastNavPage 记的是具体子页（实际 " + lastWritten + "）");
+            Check(writtenGroups.Contains("capture"), "展开状态记进 NavExpandedGroups");
 
             // ============ ⑦ 存的是父项 / 旧 tag 时怎么落 ============
             var normalize = typeof(LTools.Views.ConfigHelperWindow)
@@ -292,7 +437,7 @@ internal static partial class Program
             Check((string)normalize.Invoke(settings, new object?[] { "ocr" })! == "ocr",
                 "文字识别一级页原样保留");
             Check((string)normalize.Invoke(settings, new object?[] { "browser" })! == "browser",
-                "浏览器自动化一级页原样保留（曾被手写白名单漏掉，重开跳回动作管理）");
+                "浏览器连接页原样保留（曾被手写白名单漏掉，重开跳回动作管理）");
             Check((string)normalize.Invoke(settings, new object?[] { "output" })! == "actions",
                 "「截图输出」不再是合法一级页（旧值回到动作管理，不做旧 tag 兼容）");
 
@@ -302,9 +447,13 @@ internal static partial class Program
             {
                 string navTag = (string)rb.Tag;
                 string restored = (string)normalize.Invoke(settings, new object?[] { navTag })!;
-                Check(restored == navTag || restored.StartsWith(navTag + "-", StringComparison.Ordinal),
+                Check(restored == navTag || Family(restored) == Family(navTag),
                     $"左栏 tag「{navTag}」能恢复（实际 {restored}）");
             }
+
+            string? Family(string tag) =>
+                (string?)typeof(LTools.Views.ConfigHelperWindow)
+                    .GetMethod("NavFamilyOf", Any)!.Invoke(null, new object?[] { tag });
 
             // ============ ⑧ 重开设置：展开状态要真的恢复 ============
             // 只把 capture 记进 NavExpandedGroups、启动却只套另外四个分组时，界面仍是折叠的，
@@ -341,8 +490,8 @@ internal static partial class Program
                 PumpFor(100);
             }
 
-            // ============ ⑨ 浏览器自动化页重开必须回到自己 ============
-            // 原 bug：切到「浏览器自动化」能显示，落盘后重开被当成旧 tag 回退到「动作管理」
+            // ============ ⑨ 浏览器连接页重开必须回到自己 ============
+            // 原 bug：切到「浏览器连接」能显示，落盘后重开被当成旧 tag 回退到「动作管理」
             // （合法 tag 靠一份手写白名单，新增一级页漏登记）。现在合法值直接问左栏。
             File.WriteAllText(uiPath, "{\"LastNavPage\":\"browser\"}");
             var browserWindow = new LTools.Views.ConfigHelperWindow(configPath);
@@ -353,17 +502,17 @@ internal static partial class Program
                 Pump(browserWindow);
                 var browserPage = (FrameworkElement)browserWindow.FindName("Page_Browser")!;
                 Check(browserPage.Visibility == Visibility.Visible,
-                    "重开设置后回到「浏览器自动化」页（不是动作管理）");
+                    "重开设置后回到「浏览器连接」页（不是动作管理）");
                 Check(browserWindow.FindName("BrowserAllowedHostsBox") is TextBox,
                     "浏览器页有站点白名单输入框");
                 Check(browserWindow.FindName("BrowserInputModeBox") is ComboBox,
                     "浏览器页有输入方式下拉框");
                 Check(((FrameworkElement)browserWindow.FindName("Page_Actions")!).Visibility
                       == Visibility.Collapsed, "「动作管理」页收起");
-                var reopenedNavList = (StackPanel)browserWindow.FindName("NavList")!;
-                var browserNav = reopenedNavList.Children.OfType<RadioButton>()
+                var reopenedAiSub = (StackPanel)browserWindow.FindName("AiSubNav")!;
+                var browserNav = reopenedAiSub.Children.OfType<RadioButton>()
                     .First(rb => Equals(rb.Tag, "browser"));
-                Check(browserNav.IsChecked == true, "「浏览器自动化」导航项高亮");
+                Check(browserNav.IsChecked == true, "「浏览器连接」导航项高亮");
 
                 // ============ ⑨b 关于页 / 底部操作栏版本号 ============
                 var versionButton = (Button)browserWindow.FindName("AboutVersionButton")!;
@@ -379,6 +528,7 @@ internal static partial class Program
                       == Visibility.Visible, "点版本号切到「关于」页");
                 Check(((FrameworkElement)browserWindow.FindName("Page_Browser")!).Visibility
                       == Visibility.Collapsed, "「关于」页显示时浏览器页收起");
+                var reopenedNavList = (StackPanel)browserWindow.FindName("NavList")!;
                 Check(reopenedNavList.Children.OfType<RadioButton>()
                         .First(rb => Equals(rb.Tag, "about")).IsChecked == true,
                     "「关于」导航项高亮");
@@ -401,6 +551,31 @@ internal static partial class Program
             finally
             {
                 browserWindow.Close();
+                PumpFor(100);
+            }
+
+            // ============ ⑨c 新分组的页面重开要回到自己并点亮子项 ============
+            // 「通用 / 动作 / 录制与回放」的子项搬进二级下拉后，AllNavItems 若漏掉它们，
+            // 页面能切过去、左栏却没有高亮（恢复导航时最容易看出来）。
+            File.WriteAllText(uiPath, "{\"LastNavPage\":\"general\"}");
+            var commonWindow = new LTools.Views.ConfigHelperWindow(configPath);
+            try
+            {
+                commonWindow.Show();
+                Pump(commonWindow);
+                Pump(commonWindow);
+                Check(((FrameworkElement)commonWindow.FindName("Page_General")!).Visibility
+                      == Visibility.Visible, "重开设置后回到「通用 → 常规」页");
+                var commonSub = (StackPanel)commonWindow.FindName("CommonSubNav")!;
+                Check(commonSub.Children.OfType<RadioButton>()
+                        .First(rb => Equals(rb.Tag, "general")).IsChecked == true,
+                    "「常规」子项高亮");
+                Check(((FrameworkElement)commonWindow.FindName("CommonSubNavHost")!).Visibility
+                      == Visibility.Visible, "重开按记录展开「通用」分组");
+            }
+            finally
+            {
+                commonWindow.Close();
                 PumpFor(100);
             }
 

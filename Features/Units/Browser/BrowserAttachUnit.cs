@@ -37,7 +37,7 @@ public sealed class BrowserAttachUnit : IStepUnit
     public void Execute(StepContext ctx, StepArgs args)
     {
         if (!AppState.Browser.Enabled)
-            throw ActionErrors.Precondition("浏览器自动化已在设置里关闭，动作不能连接浏览器");
+            throw ActionErrors.Precondition("浏览器连接已在设置里关闭，动作不能连接浏览器");
 
         string browser = args.Text("browser").Trim();
         string profile = args.Text("profile").Trim();

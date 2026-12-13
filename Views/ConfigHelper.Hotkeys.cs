@@ -7,7 +7,7 @@ using LTools.Features;
 namespace LTools.Views;
 
 /// <summary>
-/// 设置「热键 → 键鼠回放」子页：录制 / 停止普通 / 停止常驻三个全局热键。
+/// 设置「热键 → 录制与停止热键」子页：录制 / 停止普通 / 停止常驻三个全局热键。
 /// </summary>
 /// <remarks>
 /// <para>

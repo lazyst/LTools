@@ -658,7 +658,7 @@ dotnet run --no-build                     # 23 条，约 3 秒
 最后直接驱动「屏幕拖动…」的遮罩（不弹真遮罩）：按下定起点、终点跟着光标、松手才确认，
 只单击不取值；同时渲染一张 `%TEMP%\opencode\mouse-drag-smoke\picker-drag.png` 供人眼看。
 
-### `BrowserSmoke`（浏览器自动化：真 Edge + 本地测试站 + 真动作引擎）
+### `BrowserSmoke`（浏览器连接：真 Edge + 本地测试站 + 真动作引擎）
 
 ```powershell
 dotnet build -p:NoWin32Manifest=true      # 先构建产品（直接引用 bin\Debug 里的 LTools.dll）

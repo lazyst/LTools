@@ -87,7 +87,7 @@ internal static class Settings
     public static void SetBrowserEnabled(bool enabled)
     {
         AppState.Browser.Enabled = enabled;
-        AppLog.Info("Settings", $"浏览器自动化 = {(enabled ? "启用" : "禁用")}");
+        AppLog.Info("Settings", $"浏览器连接 = {(enabled ? "启用" : "禁用")}");
         Save(() => SettingsStore.Modify(s =>
         {
             s.Browser ??= new BrowserConfig();
@@ -95,7 +95,7 @@ internal static class Settings
         }));
     }
 
-    /// <summary>改浏览器自动化的默认浏览器（auto / chrome / edge / brave / vivaldi / chromium）。</summary>
+    /// <summary>改浏览器连接的默认浏览器（auto / chrome / edge / brave / vivaldi / chromium）。</summary>
     public static void SetBrowserDefault(string browser)
     {
         string value = (browser ?? "").Trim().ToLowerInvariant();

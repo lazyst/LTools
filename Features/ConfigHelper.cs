@@ -137,12 +137,12 @@ internal static class ConfigHelper
         EnsureWindow().NavigateToAi();
     }
 
-    /// <summary>打开设置并切到「文字识别」（识别结果窗的翻译配置指路按钮用）。</summary>
-    public static void OpenOcr()
+    /// <summary>打开设置并切到「连接 → 翻译配置」（识别结果窗的翻译配置指路按钮用）。</summary>
+    public static void OpenTranslation()
     {
-        if (Remote(SettingsActions.Open, "ocr")) return;
+        if (Remote(SettingsActions.Open, "link-translation")) return;
 
-        EnsureWindow().NavigateTo("ocr");
+        EnsureWindow().NavigateTo("link-translation");
     }
 
     /// <summary>打开设置并切到「键鼠回放」（托盘「键鼠回放…」与录制完的提示用）。</summary>

@@ -96,7 +96,7 @@
 
 - `hotkeys-groups`：预设组 + 热键表（默认）。表格每列写 `MinWidth`，启用勾选框在 `PreviewMouseLeftButtonDown`
   里先 `cell.Focus()`，否则第一次点不到；`BindingRow` 实现 `INotifyPropertyChanged`，点击即写回 + 保存。
-- `hotkeys-macro`：录制 / 停止普通 / 停止常驻三个全局热键（唯一写入口 `MacroSettings.SaveAndReload`）。
+- `hotkeys-macro`：「录制与停止热键」子页，录制 / 停止普通 / 停止常驻三个全局热键（唯一写入口 `MacroSettings.SaveAndReload`）。
 - `hotkeys-capture`：截图 / 延时 / 录屏入口与已绑摘要。
 
 设置里统一叫「热键」；「覆盖层内快捷键」是另一个概念（在截图 Pro 的常规页）。
@@ -104,8 +104,8 @@
 ## 8. 托盘双击与前台缓存
 
 - 托盘左键双击按 `settings.json` 的 `TrayDoubleClick` 分发（`Core/TrayDoubleClickAction` 0–5，与下拉顺序一一对应）；
-  `superpanel` 传父项 tag，由导航落到该组上次的子页；`macros` 直接打开「键鼠回放」页。右键单击仍是托盘菜单
-  （条目与顺序可在 设置 →「托盘菜单」改，见 [tray.md](tray.md)）。
+  `superpanel` 传父项 tag，由导航落到该组上次的子页；`macros` 直接打开「录制与回放 → 键鼠回放」。右键单击仍是托盘菜单
+  （条目与顺序可在 设置 → 通用 →「托盘菜单」改，见 [tray.md](tray.md)）。
 - `ForegroundAppCache`：`SetWinEventHook(EVENT_SYSTEM_FOREGROUND)` 只负责通知换窗口，解析在后台线程；
   按窗口句柄去重（同一窗口的补解析 / 重复事件不再通知）。
 
