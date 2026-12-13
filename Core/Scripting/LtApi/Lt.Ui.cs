@@ -41,4 +41,20 @@ public sealed class LtUi
     public bool ShowText(string text, string? title = null, bool wait = false, string? language = null) =>
         _lt.Flag(_lt.Run("ui.textWindow",
             ("mode", "show"), ("text", text), ("title", title), ("wait", wait), ("language", language)), "found");
+
+    /// <summary>弹声明式表单；确定后返回字段值与 found，取消 / 超时 found = false 且 values 为空对象。</summary>
+    [LtUnit("ui.form", Summary = "弹声明式表单收集多个字段；取消 / 超时为 found = false", Returns = "LtFormResult")]
+    public LtFormResult Form(string fields, string? title = null, int? timeoutMs = null)
+    {
+        IReadOnlyDictionary<string, LTools.Core.Actions.Value> r = _lt.Run("ui.form",
+            ("fields", fields), ("title", title), ("timeoutMs", timeoutMs));
+        return new LtFormResult(_lt.Raw(r, "values"), _lt.Flag(r, "found"));
+    }
+
+    /// <summary>显示 / 更新 / 关闭一扇带百分比的进度窗；不阻塞后续步骤。</summary>
+    [LtUnit("ui.progress", Summary = "显示进度窗，同一复用键就地更新，不阻塞后续步骤", Returns = "bool")]
+    public bool Progress(string? mode = null, double? value = null, string? text = null,
+        string? title = null, string? key = null) =>
+        _lt.Flag(_lt.Run("ui.progress",
+            ("mode", mode), ("value", value), ("text", text), ("title", title), ("key", key)), "shown");
 }

@@ -40,6 +40,7 @@ public static class BuiltInUnits
         registry.Register(new ConfirmUnit());
         registry.Register(new SelectUnit());
         registry.Register(new TextWindowUnit());
+        registry.Register(new ProgressUnit());
         registry.Register(new UiaUnit());
         registry.Register(new PlaySoundUnit());
         registry.Register(new ClipboardUnit());

@@ -29,3 +29,6 @@ public sealed record LtRunResult(
     string State,
     string Error,
     IReadOnlyDictionary<string, LTools.Core.Actions.Value> Outputs);
+
+/// <summary><c>lt.Ui.Form</c> 的表单结果：字段值对象 + 用户是否点了确定（取消 / 超时为 false，值为空对象）。</summary>
+public sealed record LtFormResult(LTools.Core.Actions.Value Values, bool Found);

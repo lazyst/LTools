@@ -6,6 +6,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using LTools.Core.Actions;
+using LTools.Features.Units.Ui;
 
 namespace LTools.Core.SelfTest;
 
@@ -30,6 +31,7 @@ internal static class UnitBehaviorSuite
         cases.Add(new("units", "file.info 的文件 / 目录 / 不存在与只读", FileInfoFacts));
         cases.Add(new("units", "file.search 的行号 / 内容 / 跳过 / 截断", ContentSearch));
         cases.Add(new("units", "data.color 的 hex / RGB / HSL 与透明通道", ColorConversion));
+        cases.Add(new("units", "ui.progress 的 mode / 百分比与宿主回退", ProgressUnitFacts));
     }
 
     private static void PureUnits()
@@ -639,6 +641,46 @@ internal static class UnitBehaviorSuite
     }
 
     /// <summary>测试侧的最小 HSL → RGB（只用来验证单元输出的 h / s / l 能还原）。</summary>
+    /// <summary>
+    /// 进度窗：mode 只认三取值、百分比按 0–100 收边；宿主没连上时回退成 shown=false（不抛、不自己开窗）。
+    /// </summary>
+    private static void ProgressUnitFacts()
+    {
+        Check.Equal("show", ProgressUnit.NormalizeMode(""), "省略 mode = show");
+        Check.Equal("update", ProgressUnit.NormalizeMode(" UPDATE "), "mode 大小写 / 空白不敏感");
+        Check.Equal("close", ProgressUnit.NormalizeMode("close"), "mode 三取值之一");
+        bool invalid = false;
+        try { ProgressUnit.NormalizeMode("cancel"); }
+        catch (ActionException ex) { invalid = ex.Kind == ActionErrorKind.precondition; }
+        Check.True(invalid, "未知 mode 应报 precondition");
+
+        Check.Equal(0d, ProgressUnit.ClampPercent(-5), "value < 0 收到 0");
+        Check.Equal(100d, ProgressUnit.ClampPercent(180), "value > 100 收到 100");
+        Check.Equal(42.5d, ProgressUnit.ClampPercent(42.5), "范围内的值原样");
+        Check.Equal(0d, ProgressUnit.ClampPercent(double.NaN), "非有限数当 0");
+
+        UnitSpec spec = StepRegistry.Default.Get("ui.progress").Spec;
+        Check.False(spec.RequiresHuman, "进度窗不需要人操作");
+        Check.True(spec.Inputs.Single(input => input.Key == "mode").Options is { Count: 3 } modes &&
+                   modes.Contains("show") && modes.Contains("update") && modes.Contains("close"),
+            "mode 应恰好是 show / update / close");
+        Check.Equal("shown", spec.Outputs.Single().Key, "输出只有 shown");
+
+        // 没有宿主（自测进程不启动链路）：三种 mode 都照常返回 shown=false，不失败。
+        foreach (string mode in new[] { "show", "update", "close" })
+        {
+            ActionRunResult result = Run("ui.progress",
+                ("mode", StepArg.FromText(mode)), ("value", StepArg.FromNumber(30)),
+                ("key", StepArg.FromText("selftest")));
+            Check.True(result.Ok, $"宿主不可用时 {mode} 不应失败：" + result.Error);
+            Check.False(result.Variables["shown"].AsBool(), $"宿主不可用时 {mode} 的 shown=false");
+        }
+
+        ActionRunResult bad = Run("ui.progress", ("mode", StepArg.FromText("cancel")));
+        Check.False(bad.Ok, "未知 mode 应失败");
+        Check.Equal(ActionErrorKind.precondition, bad.ErrorKind, "未知 mode 是 precondition");
+    }
+
     private static (int R, int G, int B) FromHsl(double h, double s, double l)
     {
         double hue = ((h % 360) + 360) % 360 / 360;

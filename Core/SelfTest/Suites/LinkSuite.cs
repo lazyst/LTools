@@ -295,7 +295,7 @@ internal static class LinkSuite
 
         // —— 交互服务（执行器 → 宿主）——
         var uiNames = new[] { UiMethods.Input, UiMethods.Choice, UiMethods.Cancel,
-            UiMethods.TextWindow, UiMethods.SelectFile, UiMethods.PickPoint };
+            UiMethods.TextWindow, UiMethods.SelectFile, UiMethods.PickPoint, UiMethods.Form, UiMethods.Progress };
         Check.Equal(uiNames.Length, new HashSet<string>(uiNames, StringComparer.Ordinal).Count, "交互方法名互不相同");
         Check.True(uiNames.All(n => n.StartsWith("ui.", StringComparison.Ordinal)), "交互方法名都有 ui. 前缀");
 
@@ -351,6 +351,16 @@ internal static class LinkSuite
                 LinkMessage.Request(23, UiMethods.PickPoint), new UiPickPointReply(true, 1280, 720)))
             .Read<UiPickPointReply>();
         Check.True(pickReply is { Ok: true, X: 1280, Y: 720 }, "取点的坐标往返");
+
+        UiProgressRequest? progress = RoundTrip(LinkMessage.Request(26, UiMethods.Progress,
+            new UiProgressRequest("d5", "update", "main", "导出", 42.5, "正在处理"))).Read<UiProgressRequest>();
+        Check.True(progress is { Mode: "update", Key: "main", Title: "导出", Value: 42.5, Text: "正在处理" },
+            "进度窗：方式 / 复用键 / 标题 / 百分比 / 说明原样");
+
+        UiProgressReply? progressReply = RoundTrip(LinkMessage.Response(
+                LinkMessage.Request(27, UiMethods.Progress), new UiProgressReply(true)))
+            .Read<UiProgressReply>();
+        Check.True(progressReply is { Shown: true }, "进度窗的结果往返");
 
         // —— 用户 XAML 窗口（执行器 ↔ 宿主）——
         var xamlNames = new[] { UiXamlMethods.Open, UiXamlMethods.Event, UiXamlMethods.Closed,

@@ -82,12 +82,17 @@ public sealed class FormUnit : IStepUnit
         }
 
         var members = new List<KeyValuePair<string, Value>>();
-        foreach (UiFormField field in fields)
+        if (ok)
         {
-            values.TryGetValue(field.Key, out string? raw);
-            members.Add(new KeyValuePair<string, Value>(field.Key, ToValue(field, raw ?? field.Default ?? "")));
+            foreach (UiFormField field in fields)
+            {
+                values.TryGetValue(field.Key, out string? raw);
+                members.Add(new KeyValuePair<string, Value>(field.Key,
+                    ToValue(field, raw ?? field.Default ?? "")));
+            }
         }
 
+        // 取消 / 关窗 / 超时给空对象：与「空表单」区分开，脚本侧只看 found 与 values 是否为空。
         ctx.SetOutput("values", Value.FromObject(members));
         ctx.SetOutput("found", Value.FromBool(ok));
     }

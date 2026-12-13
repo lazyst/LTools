@@ -3,7 +3,15 @@ using System.Reflection;
 namespace LTools.Features.Script;
 
 /// <summary>一个 <c>lt</c> 成员的声明（参数 / 单元键 / 文档）。</summary>
-public sealed record LtParamSpec(string Name, string Type, bool Optional, bool Variadic);
+/// <param name="Default">可选参数的渲染默认值：值为 <c>null</c> 时写 null，否则是能编译的字面量。</param>
+/// <param name="CanBeNull">类型可空（引用类型或 <see cref="Nullable{T}"/>）。</param>
+public sealed record LtParamSpec(
+    string Name,
+    string Type,
+    bool Optional,
+    bool Variadic,
+    string? Default = null,
+    bool CanBeNull = false);
 
 /// <summary>一个 <c>lt</c> 成员的只读描述；知识包与静态校验都从这里取，避免两份表。</summary>
 public sealed record LtMemberSpec(
@@ -98,7 +106,11 @@ public static class LtApiSurface
                         parameter.Name ?? "",
                         Pretty(parameter.ParameterType),
                         parameter.HasDefaultValue || parameter.IsOptional,
-                        parameter.GetCustomAttribute<ParamArrayAttribute>() != null))
+                        parameter.GetCustomAttribute<ParamArrayAttribute>() != null,
+                        parameter.HasDefaultValue || parameter.IsOptional
+                            ? DefaultOf(parameter.ParameterType, parameter.DefaultValue)
+                            : null,
+                        CanBeNull(parameter.ParameterType)))
                     .ToList();
 
                 string signature = method.Name + "(" + string.Join(", ", parameters.Select(Format)) + ")";
@@ -137,8 +149,39 @@ public static class LtApiSurface
     private static string Format(LtParamSpec parameter)
     {
         string prefix = parameter.Variadic ? "params " : "";
-        string suffix = parameter.Optional && !parameter.Variadic ? " = null" : "";
+        string suffix = parameter.Optional && !parameter.Variadic
+            ? " = " + (parameter.Default ?? "null")
+            : "";
         return prefix + parameter.Type + " " + parameter.Name + suffix;
+    }
+
+    /// <summary>引用类型与 <c>Nullable&lt;T&gt;</c> 才能写 <c>= null</c>。</summary>
+    internal static bool CanBeNull(Type type)
+    {
+        if (type.IsByRef) type = type.GetElementType() ?? type;
+        return !type.IsValueType || Nullable.GetUnderlyingType(type) != null;
+    }
+
+    /// <summary>
+    /// 可选参数的渲染默认值：可空类型一律 <c>null</c>（门面把 null 当「用单元默认值」）；
+    /// 值类型写真实字面量，没有默认值时写 <c>default</c>。
+    /// </summary>
+    private static string? DefaultOf(Type type, object? value)
+    {
+        if (CanBeNull(type)) return null;
+        if (value == null || value == DBNull.Value || value == System.Reflection.Missing.Value) return "default";
+
+        return value switch
+        {
+            bool flag => flag ? "true" : "false",
+            string text => "\"" + text.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"",
+            char character => "'" + character.ToString().Replace("\\", "\\\\").Replace("'", "\\'") + "'",
+            double number => number.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+            float number => number.ToString("R", System.Globalization.CultureInfo.InvariantCulture) + "f",
+            decimal number => number.ToString(System.Globalization.CultureInfo.InvariantCulture) + "m",
+            IFormattable formattable => formattable.ToString(null, System.Globalization.CultureInfo.InvariantCulture),
+            _ => value.ToString() ?? "default",
+        };
     }
 
     private static string Pretty(Type type)

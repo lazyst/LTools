@@ -49,7 +49,7 @@ UnitSpec
 
 ## 4. 单元清单
 
-以 `StepRegistry.Default` 为准（当前 174 个）；`--selftest --filter declaration` 守「键唯一 / 形状 / 声明完整」，
+以 `StepRegistry.Default` 为准（当前 175 个）；`--selftest --filter declaration` 守「键唯一 / 形状 / 声明完整」，
 `ltools_units(query)` 的回执顶部带一行分类计数，规格卡由 `ltools_units(key)` 现取；知识页改完代码后按内容哈希自动重写。
 
 - **键鼠与输入**：`input.sendKeys` 模拟按键、`input.mouse` 鼠标操作、`input.clickImage` 图片点击、
@@ -115,6 +115,7 @@ UnitSpec
 - **图片**：`image.transform` 图片处理、`image.compose` 拼图、`image.crop` 按比例裁剪、
   `image.print` 打印图片、`image.qrcodeGen` 生成二维码、`image.qrcodeRead` 识别二维码
 - **界面**：`ui.input` 用户输入、`ui.form` 声明式表单（JSON 字段 / 取消 found=false）、`ui.select` 用户选择、`ui.confirm` 用户确认、`ui.toast` 消息提示、
+  `ui.progress` 进度窗（同一复用键就地更新百分比，不阻塞后续步骤）、
   `system.playSound` 播放声音（系统提示音 / .wav，异步不阻塞）、
   `ui.textWindow` 文本窗口（`language` 决定高亮：`markdown` 可切预览，**可编辑时**给工具栏 / 回车续写 / Ctrl+F 查找替换 / Ctrl+G 跳行 / Ctrl+滚轮缩放 / 自动配对等编辑能力；`json` / `csharp` / `python` 等按语法高亮；图片按当前素材根解析）、`ui.xaml` 用户自定义界面
   （`xaml` 内联或 `xamlFile` 文件，文件优先；事件 `sub:` / `tickAction` 认动作内子动作的 id 与名字）

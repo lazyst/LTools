@@ -74,6 +74,7 @@ internal static class UiDialogHost
         UiMethods.SelectFile => SelectFileAsync(request),
         UiMethods.PickPoint => PickPointAsync(request),
         UiMethods.Form => FormAsync(request),
+        UiMethods.Progress => ProgressAsync(request),
         UiMethods.Cancel => Task.FromResult(Cancel(request)),
         _ => null,
     };
@@ -180,6 +181,41 @@ internal static class UiDialogHost
         {
             Gate.Release();
             Cancelled.TryRemove(req.DialogId, out _);
+        }
+    }
+
+    private static async Task<LinkMessage> ProgressAsync(LinkMessage request)
+    {
+        UiProgressRequest? req = request.Read<UiProgressRequest>();
+        if (req == null) return LinkMessage.Response(request, error: "缺少参数");
+
+        // 进度窗不是模态的，也不排队：显示 / 更新马上答复，流程继续跑。
+        var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Open[req.DialogId] = () => ProgressService.Apply("close", req.Key ?? "", "", 0, "");
+        Ui.Post(() =>
+        {
+            try
+            {
+                done.TrySetResult(ProgressService.Apply(
+                    req.Mode ?? "", req.Key ?? "", req.Title ?? "", req.Value, req.Text ?? ""));
+            }
+            catch (Exception ex)
+            {
+                done.TrySetException(ex);
+            }
+        });
+
+        try
+        {
+            return LinkMessage.Response(request, new UiProgressReply(await done.Task.ConfigureAwait(false)));
+        }
+        catch (Exception ex)
+        {
+            return LinkMessage.Response(request, error: ex.Message);
+        }
+        finally
+        {
+            Open.TryRemove(req.DialogId, out _);
         }
     }
 

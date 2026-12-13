@@ -136,6 +136,8 @@
     <InternalsVisibleTo Include="ParamFormSmoke" />
     <!-- 选区取词的真机端到端冒烟（tests/SelectionSmoke）：直接调 internal 的 SelectionCapture。 -->
     <InternalsVisibleTo Include="SelectionSmoke" />
+    <!-- 进度窗 / 表单的真机冒烟（tests/ProgressSmoke）：直接起链路服务端与窗口服务。 -->
+    <InternalsVisibleTo Include="ProgressSmoke" />
   </ItemGroup>
 
   <ItemGroup>

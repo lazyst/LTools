@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    进度窗 / 声明式表单的真机冒烟（不进 CI）：
+    - 进程内起 LinkServer + LinkWorker，UiDialogHost 作为服务端处理 ui.progress / ui.form；
+    - 真跑一段脚本：进度从 10 刷到 90 再关窗，并在 WPF 里自动填表单。
+    前提：先构建产品（dotnet build -p:NoWin32Manifest=true）。
+        cd tests\ProgressSmoke
+        dotnet run
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>ProgressSmoke</AssemblyName>
+    <RootNamespace>ProgressSmoke</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="LTools">
+      <HintPath>..\..\bin\Debug\net10.0-windows10.0.19041.0\LTools.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+
+</Project>

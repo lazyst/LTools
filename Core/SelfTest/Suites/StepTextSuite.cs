@@ -14,6 +14,7 @@ internal static class StepTextSuite
         cases.Add(new("steptext", "批 1 新单元往返", NewUnitsRoundTrip));
         cases.Add(new("steptext", "批 2 参数往返", ParamUnitsRoundTrip));
         cases.Add(new("steptext", "批 2 新单元往返", BatchTwoUnitsRoundTrip));
+        cases.Add(new("steptext", "进度窗：省略可选参数与显式给值", ProgressUnitRoundTrip));
         cases.Add(new("steptext", "否则如果往返与顺序", ElifRoundTrip));
         cases.Add(new("steptext", "多行条件与 and / or", ConditionsRoundTrip));
         cases.Add(new("steptext", "缩进错误报行号", IndentError));
@@ -230,8 +231,44 @@ internal static class StepTextSuite
         Check.Equal("mtime", back[0].Out["modified"], "新输出映射原样");
     }
 
+    /// <summary>进度窗：省略可选参数时不写出来；显式给的 mode / value / text / title / key 原样读回。</summary>
+    private static void ProgressUnitRoundTrip()
+    {
+        var steps = new List<Step>
+        {
+            // 省略全部可选参数：只有单元键。
+            Step.Of("ui.progress"),
+            // 显式值：更新 / 百分比 / 说明 / 标题 / 复用键。
+            Step.Of("ui.progress").WithText("mode", "update").With("value", StepArg.FromNumber(42))
+                .WithText("text", "正在处理").WithText("title", "导出").WithText("key", "main"),
+            // 关闭窗口：mode=close + key。
+            Step.Of("ui.progress").WithText("mode", "close").WithText("key", "main"),
+        };
+        steps[0].Out["shown"] = "visible";
+        steps[1].Out["shown"] = "visible";
+
+        string text = StepText.Write(steps);
+        Check.Contains(text, "ui.progress", "步骤文本应写出 ui.progress");
+        Check.False(text.Split('\n')[0].Contains("mode=", StringComparison.Ordinal),
+            "省略 mode 时不写它");
+
+        Check.True(StepText.TryParse(text, out List<Step> back, out string? error), "应能读回：" + error);
+        Check.Equal(text, StepText.Write(back), "进度窗读回再写出应一字不差");
+        Check.Equal(3, back.Count, "三步都读回");
+        Check.False(back[0].In.ContainsKey("mode"), "省略 mode 时不凭空写出来");
+        Check.False(back[0].In.ContainsKey("value"), "省略 value 时不凭空写出来");
+        Check.Equal("update", back[1].In["mode"].Literal.AsText(), "mode 原样");
+        Check.Equal(42d, back[1].In["value"].Literal.AsNumber(), "value 原样");
+        Check.Equal("正在处理", back[1].In["text"].Literal.AsText(), "text 原样");
+        Check.Equal("导出", back[1].In["title"].Literal.AsText(), "title 原样");
+        Check.Equal("main", back[1].In["key"].Literal.AsText(), "key 原样");
+        Check.Equal("close", back[2].In["mode"].Literal.AsText(), "close 原样");
+        Check.Equal("visible", back[0].Out["shown"], "输出映射原样");
+    }
+
     private static void ElifRoundTrip()
-    {        string text = string.Join('\n',
+    {
+        string text = string.Join('\n',
             "flow.if left=${a} op=equals right=1",
             "  flow.set name=flag value=A",
             "elif left=${a} op=equals right=2",

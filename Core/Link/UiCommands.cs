@@ -31,6 +31,9 @@ internal static class UiMethods
 
     /// <summary>声明式表单（对应 <c>ui.form</c>）。</summary>
     public const string Form = "ui.form";
+
+    /// <summary>进度窗（对应 <c>ui.progress</c>）。</summary>
+    public const string Progress = "ui.progress";
 }
 
 /// <summary>要文本：<see cref="DialogId"/> 用来在停止 / 超时时把窗口关掉。</summary>
@@ -113,3 +116,18 @@ internal sealed record UiFormRequest(string DialogId, string Title, List<UiFormF
 
 /// <summary>表单结果；<see cref="Ok"/> = 用户点了确定，<see cref="Values"/> = 字段键 → 文本值。</summary>
 internal sealed record UiFormReply(bool Ok, Dictionary<string, string> Values);
+
+/// <summary>
+/// 进度窗（<c>ui.progress</c>）：<see cref="Mode"/> = show / update / close；
+/// <see cref="Key"/> 是复用键（同键就地更新，留空 = 默认那一扇）。
+/// </summary>
+internal sealed record UiProgressRequest(
+    string DialogId,
+    string Mode,
+    string Key,
+    string Title,
+    double Value,
+    string Text);
+
+/// <summary>进度窗的结果；<see cref="Shown"/> = 窗口在显示中（close 时 = 真的关掉了一扇）。</summary>
+internal sealed record UiProgressReply(bool Shown);

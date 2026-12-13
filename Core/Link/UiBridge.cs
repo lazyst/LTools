@@ -89,6 +89,20 @@ internal static class UiBridge
         return Ask<UiFormReply>(UiMethods.Form, request, dialogId, timeoutMs, token);
     }
 
+    /// <summary>
+    /// 进度窗；<c>null</c> = 没转交（宿主没起，调用方回退成 shown = false）。
+    /// 显示 / 更新都是**立刻返回**，不把流程卡在窗口上。
+    /// </summary>
+    public static bool? TryProgress(string mode, string key, string title, double value, string text,
+        CancellationToken token)
+    {
+        string dialogId = NewDialogId();
+        var request = new UiProgressRequest(dialogId, mode, key, title, value, text);
+        UiProgressReply? reply = Ask<UiProgressReply>(UiMethods.Progress, request, dialogId,
+            timeoutMs: 5000, token);
+        return reply?.Shown;
+    }
+
     private static string NewDialogId() => Guid.NewGuid().ToString("N");
 
     private static T? Ask<T>(string method, object request, string dialogId, int timeoutMs, CancellationToken token)

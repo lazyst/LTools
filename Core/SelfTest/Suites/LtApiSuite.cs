@@ -17,6 +17,8 @@ internal static class LtApiSuite
     {
         cases.Add(new("lt", "成员表与单元注册表不漂移", RegistryDrift));
         cases.Add(new("lt", "成员签名与单元参数一致", SignatureDrift));
+        cases.Add(new("lt", "签名渲染：= null 只给可空 / 引用类型", SignatureDefaults));
+        cases.Add(new("lt", "Ui.Form / Ui.Progress 的门面映射", UiFacades));
         cases.Add(new("lt", "文档齐全且体积达标", Documentation));
         cases.Add(new("lt", "根能力：Vars / Log / Fail / Stop / Cache / Files", RootCapabilities));
         cases.Add(new("lt", "globals 只剩 lt，异步写法已去掉", GlobalsAreLtOnly));
@@ -90,6 +92,53 @@ internal static class LtApiSuite
                     $"{member.Domain}.{member.Member} 的参数「{parameter.Name}」不是「{member.Unit}」的输入键");
             }
         }
+    }
+
+    /// <summary>
+    /// 渲染出的签名要能编过：<c>= null</c> 只出现在引用类型与 <c>Nullable&lt;T&gt;</c> 上；
+    /// 值类型可选参数写真实默认值（例如 <c>bool multiline = false</c>，不是 <c>bool multiline = null</c>）。
+    /// </summary>
+    private static void SignatureDefaults()
+    {
+        foreach (LtMemberSpec member in LtApiSurface.Members)
+        {
+            foreach (LtParamSpec parameter in member.Parameters)
+            {
+                if (!parameter.Optional || parameter.Variadic) continue;
+                if (parameter.Default == null)
+                    Check.True(parameter.CanBeNull,
+                        $"{member.Domain}.{member.Member} 的参数「{parameter.Name}: {parameter.Type}」" +
+                        "不是可空 / 引用类型，不该写 = null");
+                else
+                    Check.True(!parameter.CanBeNull || parameter.Default == "null",
+                        $"{member.Domain}.{member.Member} 的可空参数「{parameter.Name}」应写 = null");
+            }
+        }
+
+        LtMemberSpec? ask = LtApiSurface.Find("Ui", "Ask");
+        Check.True(ask != null && ask.Signature.Contains("bool multiline = false", StringComparison.Ordinal),
+            "lt.Ui.Ask 的值类型默认值应渲染成 false：" + (ask?.Signature ?? "缺少成员"));
+        LtMemberSpec? showText = LtApiSurface.Find("Ui", "ShowText");
+        Check.True(showText != null && showText.Signature.Contains("bool wait = false", StringComparison.Ordinal),
+            "lt.Ui.ShowText 的值类型默认值应渲染成 false：" + (showText?.Signature ?? "缺少成员"));
+    }
+
+    /// <summary>两个新门面都映射到真实单元；表单返回记录，进度返回 bool。</summary>
+    private static void UiFacades()
+    {
+        LtMemberSpec? form = LtApiSurface.Find("Ui", "Form");
+        Check.True(form != null && form.Unit == "ui.form", "lt.Ui.Form 应映射 ui.form");
+        Check.Equal("LtFormResult", form?.Returns ?? "", "lt.Ui.Form 返回 LtFormResult");
+        Check.Equal("fields,title,timeoutMs",
+            string.Join(",", form?.Parameters.Select(parameter => parameter.Name) ?? Array.Empty<string>()),
+            "lt.Ui.Form 参数名与单元输入一致");
+
+        LtMemberSpec? progress = LtApiSurface.Find("Ui", "Progress");
+        Check.True(progress != null && progress.Unit == "ui.progress", "lt.Ui.Progress 应映射 ui.progress");
+        Check.Equal("bool", progress?.Returns ?? "", "lt.Ui.Progress 返回 bool");
+        Check.Equal("mode,value,text,title,key",
+            string.Join(",", progress?.Parameters.Select(parameter => parameter.Name) ?? Array.Empty<string>()),
+            "lt.Ui.Progress 参数名与单元输入一致");
     }
 
     private static void Documentation()
