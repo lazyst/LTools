@@ -28,6 +28,8 @@ internal static class LtApiSuite
         cases.Add(new("lt", "lt.Actions.RunStep 键与参数名在 check 期校验", RunStepCheckPhase));
         cases.Add(new("lt", "纯函数与单元调用走同一条管线", Runtime));
         cases.Add(new("lt", "数据 / 编码 / 哈希成员：映射与真实调用", DataAndFileUnits));
+        cases.Add(new("lt", "Notes 门面：成员映射与返回类型", NotesFacade));
+        cases.Add(new("lt", "Notes 门面：无宿主时全部按 precondition 失败", NotesWithoutHost));
         cases.Add(new("lt", "动作数据目录：没有 files/ 时按需建出", ActionDataDirCreatesActionFiles));
         cases.Add(new("lt", "MCP：脚本形态 create / write / check", StagingScriptShape));
         cases.Add(new("lt", "MCP：常驻工具面 10 个", ToolSurface));
@@ -605,6 +607,119 @@ internal static class LtApiSuite
             catch (ActionException ex) { searchPrecondition = ex.Kind == ActionErrorKind.precondition; }
             Check.True(infoPrecondition, "没有动作引擎时 lt.Files.Info 应按 precondition 失败");
             Check.True(searchPrecondition, "没有动作引擎时 lt.Files.Search 应按 precondition 失败");
+        }
+        finally
+        {
+            CSharpRunner.TryDeleteDirectory(services.TempDir);
+        }
+    }
+
+    /// <summary>
+    /// 速记门面：每个成员对应哪个单元、参数名与顺序、必填项、不能重载；
+    /// 返回记录（<see cref="LtNoteContent"/> / <see cref="LtNoteSummary"/>）的字段逐条对上单元输出键。
+    /// </summary>
+    private static void NotesFacade()
+    {
+        (string Member, string Unit, string Parameters)[] expected =
+        {
+            ("List", "ltools.noteList", "category,keyword,limit"),
+            ("Get", "ltools.noteGet", "target,category"),
+            ("Read", "ltools.noteRead", "category,filter"),
+            ("Write", "ltools.noteWrite", "body,mode,title,target,category,stamp,images"),
+            ("Move", "ltools.noteMove", "target,title,category"),
+            ("Replace", "ltools.noteReplace", "target,body"),
+            ("Delete", "ltools.noteDelete", "target"),
+            ("Open", "ltools.noteOpen", "target,category"),
+        };
+
+        foreach ((string member, string unit, string parameters) in expected)
+        {
+            LtMemberSpec? spec = LtApiSurface.Find("Notes", member);
+            Check.True(spec != null, $"成员表缺少 Notes.{member}");
+            Check.Equal(unit, spec?.Unit ?? "", $"Notes.{member} 应映射 {unit}");
+            Check.Equal(parameters,
+                string.Join(",", spec?.Parameters.Select(parameter => parameter.Name) ?? Array.Empty<string>()),
+                $"Notes.{member} 的参数名与顺序应照单元声明");
+
+            Check.True(StepRegistry.Default.TryGet(unit, out IStepUnit? step), $"{unit} 应注册");
+            if (step != null)
+            {
+                string required = string.Join(",",
+                    step.Spec.Inputs.Where(input => input.Required).Select(input => input.Key));
+                string requiredParameters = string.Join(",",
+                    spec?.Parameters.Where(parameter => !parameter.Optional).Select(parameter => parameter.Name)
+                    ?? Array.Empty<string>());
+                Check.Equal(required, requiredParameters, $"Notes.{member} 只有 Required 输入必填");
+            }
+
+            Check.Equal(1, typeof(LtNotes)
+                    .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+                    .Count(method => string.Equals(method.Name, member, StringComparison.Ordinal)),
+                $"Notes.{member} 不能有重载");
+        }
+
+        AssertRecordFields(typeof(LtNoteContent), "ltools.noteGet", "value");
+        Check.Equal("Title,Category,Time,Path,Snippet",
+            string.Join(",", typeof(LtNoteSummary).GetProperties(BindingFlags.Public | BindingFlags.Instance)
+                .Select(property => property.Name)),
+            "LtNoteSummary 的字段应是速记列表每项的键");
+    }
+
+    /// <summary>记录的字段名 = 单元输出键（按声明顺序，<c>value</c> 是整步结果，不进记录）。</summary>
+    private static void AssertRecordFields(Type record, string unit, params string[] excluded)
+    {
+        Check.True(StepRegistry.Default.TryGet(unit, out IStepUnit? step), $"{unit} 应注册");
+        if (step == null) return;
+
+        string expected = string.Join(",", step.Spec.Outputs
+            .Select(output => output.Key)
+            .Where(key => !excluded.Contains(key, StringComparer.OrdinalIgnoreCase))
+            .Select(key => key.ToLowerInvariant()));
+        string actual = string.Join(",", record
+            .GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Select(property => property.Name.ToLowerInvariant()));
+        Check.Equal(expected, actual, $"{record.Name} 的字段应与 {unit} 输出键一致");
+    }
+
+    /// <summary>没有动作引擎时，每个成员都必须落到 <c>RunUnit</c> 并按 <c>precondition</c> 失败。</summary>
+    private static void NotesWithoutHost()
+    {
+        var services = new MemoryScriptServices(CSharpRunner.CreateTempDirectory());
+        try
+        {
+            var host = new CSharpHost(new ScopeVariableStore(new VariableScope()), default);
+            var context = new CSharpContext(host, services, default);
+            var lt = new LtRoot(context);
+
+            (string Member, Func<object?> Call)[] calls =
+            {
+                ("List", () => lt.Notes.List()),
+                ("Get", () => lt.Notes.Get("x")),
+                ("Read", () => lt.Notes.Read()),
+                ("Write", () => lt.Notes.Write("正文")),
+                ("Move", () => lt.Notes.Move("x")),
+                ("Replace", () => lt.Notes.Replace("x", "正文")),
+                ("Delete", () => lt.Notes.Delete("x")),
+                ("Open", () => lt.Notes.Open()),
+            };
+
+            foreach ((string member, Func<object?> call) in calls)
+            {
+                bool precondition = false;
+                string detail = "";
+                try { call(); }
+                catch (ActionException exception)
+                {
+                    precondition = exception.Kind == ActionErrorKind.precondition;
+                    detail = exception.Message;
+                }
+                catch (Exception exception)
+                {
+                    detail = exception.GetType().Name + "：" + exception.Message;
+                }
+
+                Check.True(precondition, $"没有动作引擎时 Notes.{member} 应按 precondition 失败：{detail}");
+            }
         }
         finally
         {

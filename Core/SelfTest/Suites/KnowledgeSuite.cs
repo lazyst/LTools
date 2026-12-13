@@ -291,8 +291,8 @@ internal static class KnowledgeSuite
             }
 
             Check.True(total <= 150_000, $"知识目录超过 150,000 字符（{total}）");
-            Check.Equal(40, manifest.Files.Count, "知识目录应有 40 个文件（11 技能 + 9 字段 + rules / tools / api / 16 域页 / cards）");
-            Check.Note($"知识目录 {total} 字符 / 150,000；文件 {manifest.Files.Count} / 40");
+            Check.Equal(41, manifest.Files.Count, "知识目录应有 41 个文件（11 技能 + 9 字段 + rules / tools / api / 17 域页 / cards）");
+            Check.Note($"知识目录 {total} 字符 / 150,000；文件 {manifest.Files.Count} / 41");
         }
 
         string guide = AiToolHandlers.Call("ltools_guide", null, () => AiToolHandlers.Guide(null, false));

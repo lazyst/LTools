@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    速记门面（lt.Notes）的真跑冒烟（仓库外跑，不进 CI）：
+    - 走真实 ActionEngine + script.csharp，与动作步骤同一条管线；
+    - 一轮：写入 → 读正文 → 列出 → 移动分类 → 删除，每步对照磁盘上的
+      速记/<分类>/<日期> <标题>.md；
+    - 数据根是冒烟自己的 bin（不是用户数据根），结束后删掉 速记/。
+    先构建产品：dotnet build -p:NoWin32Manifest=true
+        cd tests\LtNotesSmoke；dotnet run
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>LtNotesSmoke</AssemblyName>
+    <RootNamespace>LtNotesSmoke</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="LTools">
+      <HintPath>..\..\bin\Debug\net10.0-windows10.0.19041.0\LTools.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+
+</Project>

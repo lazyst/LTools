@@ -32,3 +32,19 @@ public sealed record LtRunResult(
 
 /// <summary><c>lt.Ui.Form</c> 的表单结果：字段值对象 + 用户是否点了确定（取消 / 超时为 false，值为空对象）。</summary>
 public sealed record LtFormResult(LTools.Core.Actions.Value Values, bool Found);
+
+/// <summary><c>lt.Notes.List</c> 的一条速记：标题 / 分类 / 时间 / 文件 / 摘要。</summary>
+public sealed record LtNoteSummary(string Title, string Category, string Time, string Path, string Snippet);
+
+/// <summary>
+/// <c>lt.Notes.Get</c> 读到的整篇：正文与头部事实；找不到时 <c>Found=false</c>、其余为空。
+/// </summary>
+public sealed record LtNoteContent(
+    string Text,
+    string Title,
+    string Category,
+    string Time,
+    string Path,
+    string Snippet,
+    bool Found,
+    int Count);

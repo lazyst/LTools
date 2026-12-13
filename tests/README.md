@@ -115,6 +115,20 @@ dotnet run --no-build                     # 105 条，约 7 秒
 `%TEMP%\opencode\quicknote-smoke\out\`，并逐像素确认代码色 / 链接色真的画在画面上。
 **中文输入法的组字手感、预览里「点某一块跳回源码」的命中，自动化替不了，仍要真机点一遍。**
 
+### `LtNotesSmoke`（`lt.Notes` 门面真跑）
+
+```powershell
+dotnet build -p:NoWin32Manifest=true      # 先构建产品
+cd tests\LtNotesSmoke
+dotnet build -v q
+dotnet run --no-build                     # 29 条
+```
+
+走真实 `ActionEngine` + `script.csharp`（与动作步骤同一条管线），一轮「写入 → 按标题读 → 读最近一篇 → 列出 →
+移动分类 → 删除」，每步的返回值与磁盘上的 `速记/<分类>/<日期> <标题>.md` 对照；再用 `lt.Actions.RunStep`
+取单元真实输出，逐字段核对 `LtNoteSummary` / `LtNoteContent` 的记录字段。数据根是冒烟自己的 `bin`，
+结束删掉 `速记/`，不碰用户数据根。
+
 ### `PanelClipboardSmoke`（复制引用 / 复制为副本 / 粘贴）
 
 ```powershell

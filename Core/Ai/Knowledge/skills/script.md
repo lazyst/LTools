@@ -1,19 +1,19 @@
 # 脚本动作
 
-> 读法：整篇 ≤2,600 字符；读完再动手，中途只查被指向那一节。
-> 适用：整个动作就是一段 C# ｜ 不适用：只有一步要代码 → `skills/author`；要解释器 → `skills/runtimes`。
+> 读法：整篇 ≤2,600 字符；读完再动手，中途只查指向的那一节。
+> 适用：整个动作是一段 C#；只有一步要代码 → `skills/author`；要解释器 → `skills/runtimes`。
 
 ## 何时用 / 不用
 
-- 用：用户说「写个脚本 / 一段 C#」；要 `run.wait` 的 `outputs`；要 `[ActionMenu]` 菜单。
+- 用：用户说「写个脚本 / 一段 C#」；要 `run.wait` 的 `outputs` 或 `[ActionMenu]` 菜单。
 - 用：文本 / 表格 / JSON / 文件 / 网络 / 多分支循环，整段代码比步骤树清楚。
 - 不用：需要逐步查看、单步重试或弹界面 → 组合动作 + 一步 `script.csharp`。
-- 不用：只做 1–2 个单元能完成的事，不值得包一层脚本。
+- 不用：1–2 个单元能做完的，不必包脚本。
 
 ## 形态 {#shape}
 
 - `staging_create(shape="script", text=脚本体, check=true)`；`text` 就是代码。
-- 源码只写方法：`Main(...)` 与辅助方法；不要顶层语句、字段、`const`。
+- 源码只写 `Main` 与辅助方法；不要顶层语句、字段、`const`。
 - 参数只在 `Main` 签名里声明，不写 `[variables]`；保存时按签名同步成 `direction=input`。
 - 有返回值就 `return`；`void` 表示没有结果。动作文本里声明输出变量，再 `-> value=变量名`。
 - 菜单方法：`[ActionMenu("工具/重置")] void Reset()`；无参、`void`、标题唯一。
@@ -51,7 +51,8 @@ void Reset()
 ```
 
 - `lt` 是唯一 API：`lt.Vars` 变量、`lt.State` 状态、`lt.Actions` 子动作、`lt.Window` / `lt.Screen` / `lt.Files` 等。
-- 成员不确定才 `knowledge(name="api")` 找域，再 `api/<域>` 读单节。
+- 速记用 `lt.Notes` 的 `List / Get / Read / Write / Move / Replace / Delete / Open`；不要自己拼 `速记/` 路径。
+- 成员不确定就查 `api` 找域，再 `api/<域>` 读单节。
 - 复用单元：`lt.Actions.RunStep("单元键", new { 参数 = 值 })`；键与参数名用 `units(key)` 的 `inputs` 查，不要猜。`null` 参数视为没给（走默认），空串仍是一次赋值；调子动作用 `lt.Actions.CallSub("子动作id", …)`。
 
 ## 坑与修法 {#fix}

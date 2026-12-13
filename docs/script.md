@@ -100,6 +100,14 @@ C# 脚本有三个动作单元：`script.csharp`（脚本层，默认在 LTools 
 | `lt.Files.ActionDataDir(name?)` | 动作自己的数据目录 `files/data`（缺失即建）；动作还没有 `files/` 时按需建出，跟着导出 / 备份 / 复制走 |
 | `lt.Files.DataRoot` / `lt.Files.TempDir` | 数据根 / 本次运行临时目录（结束清理） |
 | `lt.Files.Hash(path, algorithm?, workdir?)` | 文件哈希（md5 / sha1 / sha256 / crc32），返回小写十六进制；读不到为空串 |
+| `lt.Notes.List(category?, keyword?, limit?)` | 按分类 / 关键字列出速记（新的在前，带摘要与路径）；`limit` 留空为 50，`0` 不限 |
+| `lt.Notes.Get(target, category?)` | 按标题或路径读一篇，返回 `LtNoteContent`；找不到 `Found=false`，不报错 |
+| `lt.Notes.Read(category?, filter?)` | 读最近修改的一篇正文；没匹配为空串 |
+| `lt.Notes.Write(body, mode?, title?, target?, category?, stamp?, images?)` | 写一条速记，返回文件路径；`mode="append"` 追加到 `target` |
+| `lt.Notes.Move(target, title?, category?)` | 改标题 / 分类（附件与正文链接一起搬），返回新路径 |
+| `lt.Notes.Replace(target, body)` | 整篇替换正文，返回文件路径；追加用 `Write` 的 `append` |
+| `lt.Notes.Delete(target)` | 硬删一篇（连同附件目录），返回是否已删除 |
+| `lt.Notes.Open(target?, category?)` | 打开速记窗口并定位；需要界面宿主 |
 | `lt.Actions.CallSub(name, new { ... })` | 按 Id / 唯一标题调子动作：动作内优先，公共库兜底；同名多个直接报错 |
 | `lt.Actions.RunStep(key, new { ... })` | 调一个单步动作单元，返回输出字典；走与编辑器步骤相同的参数 / 输出 / 追踪 / 预算管线。禁止 `flow.*` / `sub.run` / `script.*` 与带 body 的单元，只能在脚本主线程、只在 `inherit` 模式用 |
 | `lt.Actions.Call(action, args?, timeoutMs)` | 启动并等待另一个动作（标题或 Id），返回 `LtRunResult`（`Done` / `State` / `Error` / `Outputs`） |
@@ -120,12 +128,12 @@ C# 脚本有三个动作单元：`script.csharp`（脚本层，默认在 LTools 
 ### 2.1 `lt` 的域
 
 `lt.<域>.<成员>(...)` 是动作单元的按域门面：每个成员落到一个已注册单元键，走动作步骤的同一条管线
-（参数解析 / 输出 / 轨迹 / 预算），不新增执行路径，也不改动作格式。十五个域：Vars / Log / Stop / Cache /
-Selection / Clipboard / Files / Ui / Window / Apps / Screen / Text / State / Data / Actions，外加根方法 `lt.Fail`。
+（参数解析 / 输出 / 轨迹 / 预算），不新增执行路径，也不改动作格式。十六个域：Vars / Log / Stop / Cache /
+Selection / Clipboard / Files / Ui / Window / Apps / Screen / Text / Notes / State / Data / Actions，外加根方法 `lt.Fail`。
 知识包 `knowledge(name="api")` 是索引，`knowledge(name="api/<域>")` 回小节清单，`knowledge(name="api/<域>", section="<成员>")` 回参数、返回与示例；写错域 / 成员 / 参数在检查阶段就带行列报 error。
 普通权限模式下只有纯函数成员（`lt.Text.MarkdownCell` / `lt.Files.ActionDir` / `lt.Files.ActionDataDir` /
 `lt.Vars.*` / `lt.State.*`）可用，单元成员与 `lt.Actions.RunStep` 一样报前置条件错误；`lt.Data.*` /
-`lt.Text.Encode` / `lt.Files.Hash` 都是单元成员，不是普通权限下的额外能力。
+`lt.Text.Encode` / `lt.Files.Hash` / `lt.Notes.*` 都是单元成员，不是普通权限下的额外能力。
 
 ## 3.1 常驻脚本
 
