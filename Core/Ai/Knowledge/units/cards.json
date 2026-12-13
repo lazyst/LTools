@@ -165,6 +165,12 @@
         ]
       }
     },
+    "screen.pickColor": {
+      "aliases": ["屏幕取色", "取色器", "pickColor"],
+      "summary": "弹取色遮罩让人点一下，输出 #RRGGBB 与屏幕物理坐标；取消不算失败。",
+      "pitfalls": ["取消时 found=false、color 为空串，用「如果」判断，别当错误。", "需要人点；真跑会一直等，先交给用户验证。", "坐标是虚拟桌面物理像素，多屏可能是负坐标。"],
+      "refs": ["skills/desktop"]
+    },
     "screen.pixel": {
       "aliases": ["取色", "拾色", "pixel color"],
       "summary": "取屏幕上一点的 RGB 颜色。",
@@ -415,6 +421,12 @@
       "pitfalls": ["文件不存在是 notFound；名字只认 asterisk / beep / exclamation / hand / question。", "只保证交给系统播放，听不听得到看音量和设备。"],
       "refs": ["skills/ui"]
     },
+    "system.registry": {
+      "aliases": ["注册表", "读注册表", "registry"],
+      "summary": "只读读注册表一个值，统一成文本；值与键不存在都是 notFound。",
+      "pitfalls": ["只读：没有写 / 建键的参数，也没有这个语义。", "二进制是连续大写十六进制，多字符串按行用 \\n 连接；DWORD / QWORD 写十进制。", "expand 类型给的是展开环境变量后的文本。", "位数默认跟随进程（64 位），要读 WOW64 那一份才选 32 位。"],
+      "refs": ["skills/desktop"]
+    },
     "ui.toast": {
       "aliases": ["提示", "通知", "toast"],
       "summary": "弹一条轻提示。",
@@ -659,6 +671,12 @@
           { "unit": "input.sendKeys", "in": { "key": "enter" } }
         ]
       }
+    },
+    "input.keyState": {
+      "aliases": ["按键状态", "是否按下", "key state"],
+      "summary": "读某个键当前是否按着（GetAsyncKeyState）；只读，不发送、不吞键。",
+      "pitfalls": ["键名与「模拟按键」同一份；字母写 a，不用大写。", "读的是这一瞬间；松开后再读就是 false。", "不进输入闸：并发时也不会挡住别的注入。"],
+      "refs": ["skills/desktop"]
     },
     "text.send": {
       "aliases": ["发送文本", "打字"],
@@ -906,6 +924,12 @@
           { "unit": "ltools.panelOpen", "in": { "page": "stash" } }
         ]
       }
+    },
+    "ltools.pinImage": {
+      "aliases": ["贴图", "贴图片", "pin image"],
+      "summary": "把一张图片贴到屏幕上（窗口在宿主建），输出窗口的实际屏幕矩形。",
+      "pitfalls": ["路径按动作资源根解析：files/x.png 与 x.png 都认。", "X / Y 要么都填，要么都留空（留空 = 光标所在显示器居中）。", "缩放留空 = 原尺寸，居中且装不下自动缩小；给了就按它（0.1–4）。", "贴图窗口关掉就没了，不进配置；这张图被步骤引用时不会被当孤儿回收。"],
+      "refs": ["skills/ui"]
     },
     "ltools.backupNow": {
       "aliases": ["立即备份", "backup now", "backupNow"],

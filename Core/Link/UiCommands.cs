@@ -88,11 +88,17 @@ internal sealed record UiSelectFileRequest(string Kind, string Title, string Fil
 /// <summary>选择文件的结果；<see cref="Ok"/> = 用户选了（取消为 false）。</summary>
 internal sealed record UiSelectFileReply(bool Ok, string Path);
 
-/// <summary>屏幕取点：<see cref="Hint"/> 是遮罩顶部那句「点哪里」，空 = 默认提示。</summary>
-internal sealed record UiPickPointRequest(string DialogId, string Hint);
+/// <summary>
+/// 屏幕取点 / 取色：<see cref="Hint"/> 是遮罩顶部那句「点哪里」，空 = 默认提示；
+/// <see cref="WantColor"/> = 显示放大镜并带回色值（同一套遮罩，不是第二种选取方式）。
+/// </summary>
+internal sealed record UiPickPointRequest(string DialogId, string Hint, bool WantColor = false);
 
-/// <summary>取点结果；<see cref="Ok"/> = 取到了（右键 / Esc 取消为 false）。坐标是虚拟桌面物理像素。</summary>
-internal sealed record UiPickPointReply(bool Ok, int X, int Y);
+/// <summary>
+/// 取点 / 取色结果；<see cref="Ok"/> = 取到了（右键 / Esc 取消为 false）。坐标是虚拟桌面物理像素，
+/// <see cref="Color"/> 只在取色时有值（<c>#RRGGBB</c>）。
+/// </summary>
+internal sealed record UiPickPointReply(bool Ok, int X, int Y, string Color = "");
 
 /// <summary>
 /// 声明式表单的一个字段：<see cref="Type"/> = text / textarea / number / integer / boolean /

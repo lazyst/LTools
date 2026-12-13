@@ -424,8 +424,19 @@ internal static class UiDialogHost
             try
             {
                 Window? owner = Application.Current?.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive);
-                bool ok = ScreenPicker.TryPickPoint(owner, req.Hint ?? "", out int x, out int y);
-                done.TrySetResult(new UiPickPointReply(ok, x, y));
+                bool ok;
+                int x, y;
+                string color = "";
+                if (req.WantColor)
+                {
+                    ok = ScreenPicker.TryPickColor(owner, out color, out x, out y);
+                }
+                else
+                {
+                    ok = ScreenPicker.TryPickPoint(owner, req.Hint ?? "", out x, out y);
+                }
+
+                done.TrySetResult(new UiPickPointReply(ok, x, y, color));
             }
             catch (Exception ex)
             {

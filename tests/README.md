@@ -347,12 +347,12 @@ dotnet run -- --label "P1P2 后"           # 14 条 golden task；先启动 LToo
   「允许 AI 真跑」；断言 `state=ok`、`traceTotal≥2`、`outputs.y=3`），`AllowRealRun=false` 时跳过，
   真跑护栏仍由 `AiSmoke` 覆盖。
 
-### `WindowScreenSmoke`（窗口与屏幕事实：被遮挡截图 / 置顶 / 矩形 / 显示器 / 拼音 / 提示音 / 找色）
+### `WindowScreenSmoke`（窗口与屏幕事实：被遮挡截图 / 置顶 / 矩形 / 显示器 / 拼音 / 提示音 / 找色 / 取色）
 
 ```powershell
 dotnet build -p:NoWin32Manifest=true      # 先构建产品（直接引用 bin\Debug 里的 LTools.dll）
 cd tests\WindowScreenSmoke
-dotnet run                                # 48 条，约 6 秒
+dotnet run                                # 61 条，约 10 秒
 ```
 
 开一个真记事本窗口（临时 txt），再用一扇洋红 WPF 盖板把它盖住，走真 `ActionEngine`：`window.find` 的
@@ -363,6 +363,24 @@ DPI > 0；`text.initials` 三组样例；`data.dict` → `data.jsonEncode`；`sy
 存在的 wav / 系统声音名成功（听不听得到无法断言）。
 再开一扇 32×32 洋红色块，`screen.findColor` 在它的可见边界里找 `#FF00FF`：`step=1` 命中点数等于像素数、
 `step=4` 等于采样点数、第一个命中点落在色块内；找不到的颜色 → `notFound`。结束用 `WM_CLOSE` 关掉记事本。
+取色再起一个子进程显示 240×160 的 `#3366CC` 色块（另一个进程才不会被取色遮罩的「收起自己窗口」收走），
+程序化单击色块中心：断言 `screen.pickColor` 的 `color` 等于该点像素、坐标在 ±2px 内；右键取消与
+`screen.pickPoint` 的右键取消同性质（都不失败、`found=false`、`color` 为空串）。遮罩截图在
+`%TEMP%\opencode\window-screen-smoke\pickcolor-overlay.png`。
+
+### `PinSmoke`（贴图单元：窗口出现 / 尺寸 / 孤儿图两条）
+
+```powershell
+dotnet build -p:NoWin32Manifest=true      # 先构建产品
+cd tests\PinSmoke
+dotnet run                                # 22 条，约 3 秒
+```
+
+进程内同时扮演宿主（`LinkServer` + `PinHost`）与执行器（`LinkWorker` + 动作引擎），真跑
+`ltools.pinImage`：指定落点 + 1.5 倍缩放后窗口出现在 (120,80)、尺寸 = 图片像素 × 1.5，`GetWindowRect`
+与输出逐项一致；居中贴图尺寸 = 原图像素；图片不存在 → `notFound`、不是图片 / 只给 X 不给 Y → `precondition`。
+再验孤儿图两条：步骤引用着 `files/pin.png` 时回收不动它，去掉这一步后同一张图被移进 `trash/`。
+截图在 `%TEMP%\opencode\pin-smoke\pin-positioned.png`。
 
 ### `PanelHostSmoke`（普通权限宿主的只读初始化）
 

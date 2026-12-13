@@ -14,7 +14,8 @@ namespace LTools.Core.Storage;
 /// </summary>
 /// <remarks>
 /// <para>
-/// 引用来源是步骤的 <c>image</c> 参数（含嵌套块）。出现动态引用
+/// 引用来源是步骤里**声明为图片的参数**（<see cref="InputEditor.image"/>：模板图叫 <c>image</c>，
+/// 贴图 / 图片信息叫 <c>path</c>），含嵌套块。出现动态引用
 /// （<c>${变量}</c>、<c>{"var": …}</c>）时**整个动作跳过**——算不准就不动它。
 /// </para>
 /// <para>
@@ -118,13 +119,30 @@ internal static class OrphanFiles
 
         foreach (var step in ProgramWalker.AllSteps(program))
         {
-            if (!step.In.TryGetValue("image", out var arg)) continue;
-            if (arg.Kind != StepArgKind.literal) return false;   // 变量：算不准
-            string text = arg.Literal.AsText();
-            if (text.Contains("${", StringComparison.Ordinal)) return false;
-            if (!TryAddPath(text, referenced)) return false;     // 含 .. 之类不可信的路径
+            foreach (var (key, arg) in step.In)
+            {
+                if (!IsImageInput(step.Unit, key)) continue;
+                if (arg.Kind != StepArgKind.literal) return false;   // 变量：算不准
+                string text = arg.Literal.AsText();
+                if (text.Contains("${", StringComparison.Ordinal)) return false;
+                if (!TryAddPath(text, referenced)) return false;     // 含 .. 之类不可信的路径
+            }
         }
         return true;
+    }
+
+    /// <summary>
+    /// 这个参数是不是「引用一张图」：以单元声明为准（<see cref="InputEditor.image"/>），
+    /// 另保留 <c>image</c> 这个键给未注册单元的旧动作兜底。
+    /// </summary>
+    private static bool IsImageInput(string unitKey, string inputKey)
+    {
+        if (string.Equals(inputKey, "image", StringComparison.OrdinalIgnoreCase)) return true;
+
+        return StepRegistry.Default.TryGet(unitKey, out IStepUnit unit) &&
+               unit.Spec.Inputs.Any(input =>
+                   input.Editor == InputEditor.image &&
+                   string.Equals(input.Key, inputKey, StringComparison.OrdinalIgnoreCase));
     }
 
     private static bool TryAddVariableDefault(VariableDef variable, HashSet<string> referenced)

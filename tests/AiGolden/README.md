@@ -62,6 +62,6 @@ dotnet run -- --label "P3"          # 复测；同名 label 覆盖
 
 ## 当前结果
 
-见 [golden-results.md](golden-results.md)：保留 P4 收口与「批1 窗口与屏幕」两轮，最新一轮 14 / 14 首次通过，
-tools/list 1,845 token，guide 默认 193 / 命中任务 476 字符，knowledge 大纲 453 / 单节 350、units 索引 2,968 / 3,600，
-干净 check 451 字符、错误 check 679、2 步 StepText 238，14 条知识读取合计 6,324（P2 6,508），真跑 `state=ok`。
+见 [golden-results.md](golden-results.md)：保留 P4 收口、「批1 窗口与屏幕」与「批3 系统与端点」三轮，最新一轮 14 / 14 首次通过，
+tools/list 1,845 token，guide 默认 193 / 命中任务 476 字符，knowledge 大纲 453 / 单节 350、units 索引 2,949 / 3,600，
+干净 check 451 字符、错误 check 679、2 步 StepText 238，14 条知识读取合计 6,323（P2 6,508），真跑 `state=ok`。

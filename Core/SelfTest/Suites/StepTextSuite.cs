@@ -14,6 +14,7 @@ internal static class StepTextSuite
         cases.Add(new("steptext", "批 1 新单元往返", NewUnitsRoundTrip));
         cases.Add(new("steptext", "批 2 参数往返", ParamUnitsRoundTrip));
         cases.Add(new("steptext", "批 2 新单元往返", BatchTwoUnitsRoundTrip));
+        cases.Add(new("steptext", "批 3 新单元往返", BatchThreeUnitsRoundTrip));
         cases.Add(new("steptext", "进度窗：省略可选参数与显式给值", ProgressUnitRoundTrip));
         cases.Add(new("steptext", "否则如果往返与顺序", ElifRoundTrip));
         cases.Add(new("steptext", "多行条件与 and / or", ConditionsRoundTrip));
@@ -229,6 +230,60 @@ internal static class StepTextSuite
         Check.Equal(4d, back[4].In["step"].Literal.AsNumber(), "采样步长读回");
         Check.Equal("rgb(255,136,0)", back[5].In["color"].Literal.AsText(), "rgb() 写法原样");
         Check.Equal("mtime", back[0].Out["modified"], "新输出映射原样");
+    }
+
+    /// <summary>
+    /// 批 3 的四个新单元都要能在步骤文本里写出再读回：省略可选参数时不写出，显式给了的原样读回。
+    /// </summary>
+    private static void BatchThreeUnitsRoundTrip()
+    {
+        var steps = new List<Step>
+        {
+            // system.registry：只给根键 / 路径（值名留空 = 默认值，位数跟随进程）。
+            Step.Of("system.registry").WithText("hive", "HKLM")
+                .WithText("path", @"SOFTWARE\Microsoft\Windows NT\CurrentVersion"),
+            // system.registry：值名 + 32 位视图都显式给。
+            Step.Of("system.registry").WithText("hive", "HKCU").WithText("path", @"Software\LTools")
+                .WithText("name", "Path").WithText("view", "32"),
+            // screen.pickColor：没有输入参数，只有输出（取到色 / 取消）。
+            Step.Of("screen.pickColor"),
+            Step.Of("screen.pickColor"),
+            // ltools.pinImage：只给图片（落点与缩放都留空）。
+            Step.Of("ltools.pinImage").WithText("path", "files/shot.png"),
+            // ltools.pinImage：落点与缩放都显式给。
+            Step.Of("ltools.pinImage").WithText("path", "shot.png")
+                .With("x", StepArg.FromNumber(120)).With("y", StepArg.FromNumber(80))
+                .With("scale", StepArg.FromNumber(1.5)),
+            // input.keyState：只给按键（必填），两次分别是字母与修饰键。
+            Step.Of("input.keyState").WithText("key", "a"),
+            Step.Of("input.keyState").WithText("key", "ctrl"),
+        };
+        steps[2].Out["found"] = "picked";
+        steps[3].Out["found"] = "picked";
+        steps[4].Out["shown"] = "pinned";
+        steps[5].Out["shown"] = "pinned";
+        steps[6].Out["down"] = "aDown";
+        steps[7].Out["down"] = "ctrlDown";
+
+        string text = StepText.Write(steps);
+        foreach (string key in new[]
+                 {
+                     "system.registry", "screen.pickColor", "ltools.pinImage", "input.keyState",
+                 })
+            Check.Contains(text, key, "步骤文本应写出 " + key);
+
+        Check.True(StepText.TryParse(text, out List<Step> back, out string? error), "应能读回：" + error);
+        Check.Equal(text, StepText.Write(back), "批 3 新单元读回再写出应一字不差");
+        Check.Equal(steps.Count, back.Count, "八步都读回");
+
+        Check.False(back[0].In.ContainsKey("name"), "system.registry 省略值名时不写它");
+        Check.False(back[0].In.ContainsKey("view"), "system.registry 省略位数时不写它");
+        Check.Equal("Path", back[1].In["name"].Literal.AsText(), "值名原样");
+        Check.Equal("32", back[1].In["view"].Literal.AsText(), "位数原样");
+        Check.Equal("files/shot.png", back[4].In["path"].Literal.AsText(), "图片路径原样");
+        Check.Equal(1.5, back[5].In["scale"].Literal.AsNumber(), "贴图缩放读回");
+        Check.Equal("ctrl", back[7].In["key"].Literal.AsText(), "修饰键名原样");
+        Check.Equal("pinned", back[5].Out["shown"], "新输出映射原样");
     }
 
     /// <summary>进度窗：省略可选参数时不写出来；显式给的 mode / value / text / title / key 原样读回。</summary>

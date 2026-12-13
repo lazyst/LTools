@@ -264,7 +264,8 @@ public partial class App : Application
             ?? ShareHost.TryHandleAsync(request)
             ?? ActionHost.TryHandleAsync(request)
             ?? SubActionHost.TryHandleAsync(request)
-            ?? CaptureHost.TryHandleAsync(request);
+            ?? CaptureHost.TryHandleAsync(request)
+            ?? PinHost.TryHandleAsync(request);
         return handled ?? Task.FromResult(LinkMessage.Response(request, error: "宿主暂不支持该命令"));
     }
 

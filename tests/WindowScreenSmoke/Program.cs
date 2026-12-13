@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
@@ -9,6 +10,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using LTools.Core.Actions;
+using LTools.Views;
 
 namespace WindowScreenSmoke;
 
@@ -32,10 +34,13 @@ internal static class Program
     private static readonly IntPtr HwndTopmost = new(-1);
 
     [STAThread]
-    private static int Main()
+    private static int Main(string[] args)
     {
         Console.OutputEncoding = Encoding.UTF8;
         SetProcessDpiAwarenessContext(new IntPtr(-4));   // PerMonitorV2：与产品同一套物理像素
+
+        if (args.Length >= 7 && args[0] == "--color-window")
+            return ColorWindow(args);
 
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         int code = 1;
@@ -47,6 +52,40 @@ internal static class Program
         };
         app.Run();
         return code;
+    }
+
+    /// <summary>
+    /// 子进程模式：在指定物理矩形里显示一块纯色窗口（取色的「已知颜色」来自另一个进程，
+    /// 免得 <c>TransientMinimize</c> 把它一起收起来），写一个 ready 文件后一直开着。
+    /// </summary>
+    private static int ColorWindow(string[] args)
+    {
+        int x = int.Parse(args[1]), y = int.Parse(args[2]);
+        int w = int.Parse(args[3]), h = int.Parse(args[4]);
+        string hex = args[5];
+        string ready = args[6];
+
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        app.Startup += (_, _) =>
+        {
+            System.Windows.Media.Color color = (System.Windows.Media.Color)
+                System.Windows.Media.ColorConverter.ConvertFromString(hex);
+            var window = new Window
+            {
+                Title = "WindowScreenSmoke 取色块",
+                WindowStyle = WindowStyle.None,
+                ResizeMode = ResizeMode.NoResize,
+                ShowInTaskbar = false,
+                Topmost = true,
+                Background = new SolidColorBrush(color),
+            };
+            window.Show();
+            IntPtr hwnd = new WindowInteropHelper(window).Handle;
+            SetWindowPos(hwnd, HwndTopmost, x, y, w, h, SwpShowwindow);
+            File.WriteAllText(ready, "ready");
+        };
+        app.Run();
+        return 0;
     }
 
     private static int Run()
@@ -61,6 +100,7 @@ internal static class Program
         IntPtr hwnd = IntPtr.Zero;
         Window? cover = null;
         Window? block = null;
+        Process? colorChild = null;
         try
         {
             Process.Start(new ProcessStartInfo("notepad.exe", $"\"{textFile}\"") { UseShellExecute = true });
@@ -296,11 +336,59 @@ internal static class Program
             Check(named.Ok && named.Variables["played"].AsBool(), "system.playSound 播放系统声音 beep：" + named.Error);
 
             Console.WriteLine("提示：无法用断言确认「真的听见了声音」，这里只验证播放请求被接受。");
+
+            // —— screen.pickColor：另一进程里的已知色块 + 程序化点击 / 右键取消 ——
+            string ready = Path.Combine(root, "pickcolor-ready.txt");
+            if (File.Exists(ready)) File.Delete(ready);
+            string self = Process.GetCurrentProcess().MainModule?.FileName ?? "WindowScreenSmoke.exe";
+            colorChild = Process.Start(new ProcessStartInfo(self,
+                $"--color-window 100 100 240 160 #3366CC \"{ready}\"") { UseShellExecute = false });
+            for (int i = 0; i < 300 && !File.Exists(ready); i++) Pump(50);
+            bool colorReady = File.Exists(ready);
+            Check(colorReady, "取色色块子进程已就绪");
+            Pump(200);
+
+            const int colorX = 220, colorY = 180;
+            if (colorReady)
+            {
+                SetCursorPos(colorX, colorY);
+                Pump(100);
+
+                ActionRunResult reference = RunUnit("screen.pixel",
+                    ("x", StepArg.FromNumber(colorX)), ("y", StepArg.FromNumber(colorY)));
+                Check(reference.Ok, "取色前先读一次参考像素：" + reference.Error);
+                string expectedColor = reference.Ok ? reference.Variables["color"].AsText() : "";
+
+                string overlayShot = Path.Combine(root, "pickcolor-overlay.png");
+                ActionRunResult picked = RunWithOverlay("screen.pickColor", colorX, colorY, overlayShot, confirm: true);
+                Check(picked.Ok, "screen.pickColor 真跑成功：" + picked.Error);
+                Check(picked.Ok && picked.Variables["found"].AsBool(), "取色时 found = true");
+                Check(!string.IsNullOrEmpty(expectedColor) &&
+                      string.Equals(picked.Variables["color"].AsText(), expectedColor, StringComparison.OrdinalIgnoreCase),
+                    $"取到的颜色 = 该点像素（{picked.Variables["color"].AsText()} vs {expectedColor}）");
+                Check(Math.Abs(picked.Variables["x"].AsNumber() - colorX) <= 2 &&
+                      Math.Abs(picked.Variables["y"].AsNumber() - colorY) <= 2,
+                    $"取色坐标在点击位置 ±2px（{picked.Variables["x"].AsNumber()},{picked.Variables["y"].AsNumber()}）");
+                Check(File.Exists(overlayShot), "取色遮罩截图写出了：" + overlayShot);
+
+                ActionRunResult cancelled = RunWithOverlay("screen.pickColor", colorX, colorY, null, confirm: false);
+                Check(cancelled.Ok, "取消取色不算失败：" + cancelled.Error);
+                Check(!cancelled.Variables["found"].AsBool(), "取消取色 found = false");
+                Check(cancelled.Variables["color"].AsText().Length == 0, "取消取色 color 为空串");
+
+                ActionRunResult pointCancelled = RunWithOverlay("screen.pickPoint", colorX, colorY, null, confirm: false);
+                Check(pointCancelled.Ok, "取消取点不算失败：" + pointCancelled.Error);
+                Check(!pointCancelled.Variables["found"].AsBool(), "取消取点 found = false");
+                Check(cancelled.Ok == pointCancelled.Ok &&
+                      cancelled.Variables["found"].AsBool() == pointCancelled.Variables["found"].AsBool(),
+                    "取色与取点的取消路径同性质（都不失败、found=false）");
+            }
         }
         finally
         {
             cover?.Close();
             block?.Close();
+            try { colorChild?.Kill(); } catch { /* 已经退出 */ }
             CloseNotepad(hwnd, stem);
             try { File.Delete(textFile); } catch { /* 记事本可能还占着 */ }
         }
@@ -341,6 +429,86 @@ internal static class Program
         var program = new ActionProgram { Name = key };
         program.Steps.Add(step);
         return new ActionEngine().Run(program);
+    }
+
+    /// <summary>
+    /// 跑到遮罩类单元上：单元在后台线程里弹遮罩（本进程本地兜底），另起一个点击线程——
+    /// 遮罩是模态 ShowDialog，主线程泵消息时会一直卡在它里面，只有另一个线程能在遮罩开着时点它。
+    /// 查到遮罩后等它 Loaded，把光标钉在 <paramref name="x"/> / <paramref name="y"/> 再点。
+    /// </summary>
+    private static ActionRunResult RunWithOverlay(string unit, int x, int y, string? shotPath, bool confirm)
+    {
+        Task<ActionRunResult> task = Task.Run(() => RunUnit(unit));
+        var clicker = new Thread(() =>
+        {
+            long started = Environment.TickCount64;
+            while (!task.IsCompleted && Environment.TickCount64 - started < 20_000)
+            {
+                Thread.Sleep(100);
+                bool open;
+                try
+                {
+                    open = Application.Current?.Dispatcher.Invoke(OverlayOpen) == true;
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine("[clicker] " + ex.GetType().Name + "：" + ex.Message);
+                    return;
+                }
+
+                if (!open) continue;
+
+                Thread.Sleep(300);                      // 等 Loaded 里的 PinToMonitor / 十字准线
+                if (shotPath != null) ShootVirtual(shotPath);
+
+                // 多试几下：注入点击在「窗口刚显示、还没拿到前台」的那一拍可能被吞掉。
+                for (int n = 0; n < 3 && !task.IsCompleted; n++)
+                {
+                    SetCursorPos(x, y);
+                    Thread.Sleep(80);
+                    GetCursorPos(out var at);
+                    Console.WriteLine($"click at {at.X},{at.Y}");
+                    Click(confirm);                     // 左键确认取点，右键取消
+                    Thread.Sleep(400);
+                }
+                return;
+            }
+        })
+        { IsBackground = true };
+
+        clicker.Start();
+        long waited = Environment.TickCount64;
+        while (!task.IsCompleted && Environment.TickCount64 - waited < 25_000) Pump(80);
+
+        if (!task.IsCompleted) throw new TimeoutException($"{unit} 的遮罩没有在 20 秒内结束");
+        return task.Result;
+    }
+
+    /// <summary>取点 / 取色遮罩在本进程里弹出来了吗。</summary>
+    private static bool OverlayOpen() =>
+        Application.Current?.Windows.OfType<ScreenPickerWindow>().Any() == true;
+
+    private static void Click(bool confirm)
+    {
+        uint down = confirm ? MouseLeftDown : MouseRightDown;
+        uint up = confirm ? MouseLeftUp : MouseRightUp;
+        mouse_event(down, 0, 0, 0, IntPtr.Zero);
+        Thread.Sleep(40);
+        mouse_event(up, 0, 0, 0, IntPtr.Zero);
+        Thread.Sleep(40);
+    }
+
+    /// <summary>把整个虚拟桌面截下来（遮罩开着的时候 = 冻结画面 + 遮罩本身）。</summary>
+    private static void ShootVirtual(string path)
+    {
+        int left = GetSystemMetrics(76);    // SM_XVIRTUALSCREEN
+        int top = GetSystemMetrics(77);     // SM_YVIRTUALSCREEN
+        int width = Math.Max(1, GetSystemMetrics(78));
+        int height = Math.Max(1, GetSystemMetrics(79));
+        using var bitmap = new Bitmap(width, height);
+        using (Graphics graphics = Graphics.FromImage(bitmap))
+            graphics.CopyFromScreen(left, top, 0, 0, new System.Drawing.Size(width, height));
+        bitmap.Save(path, ImageFormat.Png);
     }
 
     private static void CheckInt(IReadOnlyDictionary<string, Value> values, string key, int expected, string what)
@@ -460,6 +628,23 @@ internal static class Program
 
     [DllImport("user32.dll")]
     private static extern bool SetProcessDpiAwarenessContext(IntPtr context);
+
+    private const uint MouseLeftDown = 0x0002;
+    private const uint MouseLeftUp = 0x0004;
+    private const uint MouseRightDown = 0x0008;
+    private const uint MouseRightUp = 0x0010;
+
+    [DllImport("user32.dll")]
+    private static extern void mouse_event(uint flags, int dx, int dy, uint data, IntPtr extra);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetCursorPos(int x, int y);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetCursorPos(out POINT point);
+
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int index);
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out RECT rect, int size);

@@ -346,11 +346,21 @@ internal static class LinkSuite
         UiPickPointRequest? pickPoint = RoundTrip(LinkMessage.Request(22, UiMethods.PickPoint,
             new UiPickPointRequest("d4", "点一下那个按钮"))).Read<UiPickPointRequest>();
         Check.Equal("点一下那个按钮", pickPoint?.Hint, "取点：提示语原样");
+        Check.False(pickPoint?.WantColor ?? true, "取点：默认不带取色");
+
+        UiPickPointRequest? pickColor = RoundTrip(LinkMessage.Request(22, UiMethods.PickPoint,
+            new UiPickPointRequest("d4", "", WantColor: true))).Read<UiPickPointRequest>();
+        Check.True(pickColor?.WantColor ?? false, "取色：与取点同一条请求，只带取色开关");
 
         UiPickPointReply? pickReply = RoundTrip(LinkMessage.Response(
                 LinkMessage.Request(23, UiMethods.PickPoint), new UiPickPointReply(true, 1280, 720)))
             .Read<UiPickPointReply>();
-        Check.True(pickReply is { Ok: true, X: 1280, Y: 720 }, "取点的坐标往返");
+        Check.True(pickReply is { Ok: true, X: 1280, Y: 720, Color: "" }, "取点的坐标往返（无色值）");
+
+        UiPickPointReply? colorReply = RoundTrip(LinkMessage.Response(
+                LinkMessage.Request(23, UiMethods.PickPoint), new UiPickPointReply(true, 10, 20, "#12ABEF")))
+            .Read<UiPickPointReply>();
+        Check.True(colorReply is { Ok: true, X: 10, Y: 20, Color: "#12ABEF" }, "取色的色值往返");
 
         UiProgressRequest? progress = RoundTrip(LinkMessage.Request(26, UiMethods.Progress,
             new UiProgressRequest("d5", "update", "main", "导出", 42.5, "正在处理"))).Read<UiProgressRequest>();

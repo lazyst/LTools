@@ -80,6 +80,16 @@ internal static class UiBridge
         return Ask<UiPickPointReply>(UiMethods.PickPoint, request, dialogId, timeoutMs: 0, token);
     }
 
+    /// <summary>屏幕取色；与取点走同一个遮罩与同一条请求，只是带回色值。</summary>
+    public static UiPickPointReply? TryPickColor(CancellationToken token)
+    {
+        string dialogId = NewDialogId();
+        var request = new UiPickPointRequest(dialogId, "", WantColor: true);
+
+        // 模态遮罩：等用户点完或按 Esc（与取点同口径）。
+        return Ask<UiPickPointReply>(UiMethods.PickPoint, request, dialogId, timeoutMs: 0, token);
+    }
+
     /// <summary>声明式表单；<c>null</c> = 没转交（调用方本地弹）。</summary>
     public static UiFormReply? TryForm(string title, IReadOnlyList<UiFormField> fields, int timeoutMs,
         CancellationToken token)

@@ -30,7 +30,7 @@ internal static class PanelClipboardSuite
         cases.Add(new("panelClipboard", "剪贴板状态：放进去 / 清空", ClipState));
         cases.Add(new("panelClipboard", "复制为副本：新 Id + 新名字 + files/ 一起带走", DuplicateKeepsFiles));
         cases.Add(new("panelClipboard", "编辑期资源根：没 files/ 也给路径；空壳目录进 trash", EditorRootAndShellSweep));
-        cases.Add(new("panelClipboard", "孤儿图：只搬一天前的未引用图，可中止", OrphanAgeAndAbort));
+        cases.Add(new("panelClipboard", "孤儿图：只搬一天前的未引用图，可中止（含贴图 path）", OrphanAgeAndAbort));
     }
 
     private static void CopyNames()
@@ -267,6 +267,25 @@ internal static class PanelClipboardSuite
             Check.Equal(0, OrphanFiles.Collect(anchor, new[] { dto }, TimeSpan.Zero, () => true),
                 "中止回调为真时一张都不搬");
             Check.True(File.Exists(pending), "中止时文件还在");
+
+            // 贴图（ltools.pinImage 的 path）与模板图（image）同属图片引用：被引用时留着，去掉引用后可回收。
+            string pinned = Path.Combine(files, "pinned.png");
+            File.WriteAllText(pinned, "p");
+            File.SetLastWriteTime(pinned, twoDaysAgo);
+            var pinStep = new Step { Unit = "ltools.pinImage" };
+            pinStep.In["path"] = StepArg.FromText("files/pinned.png");
+            var pinProgram = new ActionProgram { Id = Id, Name = "贴图动作" };
+            pinProgram.Steps.Add(pinStep);
+            var pinDto = new ActionDto { Id = Id, Name = "贴图动作", Program = pinProgram };
+
+            OrphanFiles.Collect(anchor, new[] { pinDto }, TimeSpan.FromDays(1));
+            Check.True(File.Exists(pinned), "ltools.pinImage 引用的图不被回收");
+
+            var plainProgram = new ActionProgram { Id = Id, Name = "不再贴图" };
+            plainProgram.Steps.Add(new Step { Unit = "input.cursor" });
+            var plainDto = new ActionDto { Id = Id, Name = "不再贴图", Program = plainProgram };
+            OrphanFiles.Collect(anchor, new[] { plainDto }, TimeSpan.FromDays(1));
+            Check.False(File.Exists(pinned), "去掉 ltools.pinImage 引用后，图被回收");
         }
         catch (Exception ex)
         {

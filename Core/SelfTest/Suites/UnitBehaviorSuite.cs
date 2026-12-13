@@ -5,12 +5,14 @@ using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Threading;
 using LTools.Config;
 using LTools.Core.Actions;
 using LTools.Features;
 using LTools.Features.CapturePro;
 using LTools.Features.Units.Text;
 using LTools.Features.Units.Ui;
+using Microsoft.Win32;
 
 namespace LTools.Core.SelfTest;
 
@@ -36,6 +38,7 @@ internal static class UnitBehaviorSuite
         cases.Add(new("units", "file.info 的文件 / 目录 / 不存在与只读", FileInfoFacts));
         cases.Add(new("units", "file.search 的行号 / 内容 / 跳过 / 截断", ContentSearch));
         cases.Add(new("units", "data.color 的 hex / RGB / HSL 与透明通道", ColorConversion));
+        cases.Add(new("units", "system.registry 读值与 input.keyState 按键状态", RegistryAndKeyState));
         cases.Add(new("units", "ui.progress 的 mode / 百分比与宿主回退", ProgressUnitFacts));
     }
 
@@ -203,6 +206,12 @@ internal static class UnitBehaviorSuite
 
     private static void HostUnits()
     {
+        // 贴图只验「没宿主时明确 precondition」：图必须是真存在的图片扩展名，才不会先报 notFound。
+        string pinRoot = Path.Combine(Path.GetTempPath(), "ltools-selftest", "host-units");
+        Directory.CreateDirectory(pinRoot);
+        string pinPath = Path.Combine(pinRoot, "pin.png");
+        File.WriteAllBytes(pinPath, new byte[] { 0x89, 0x50, 0x4E, 0x47 });
+
         var cases = new (string Key, (string Key, StepArg Value)[] Args)[]
         {
             ("ltools.noteList", new[] { ("keyword", StepArg.FromText("")) }),
@@ -237,6 +246,7 @@ internal static class UnitBehaviorSuite
                 ("timeoutMs", StepArg.FromNumber(1)), ("intervalMs", StepArg.FromNumber(1)),
             }),
             ("ltools.shareConfigure", new[] { ("inbound", StepArg.FromText("confirm")) }),
+            ("ltools.pinImage", new[] { ("path", StepArg.FromText(pinPath)) }),
         };
 
         foreach (var (key, args) in cases)
@@ -940,6 +950,137 @@ internal static class UnitBehaviorSuite
         return ((int)Math.Round(Channel(hue + 1.0 / 3) * 255),
             (int)Math.Round(Channel(hue) * 255),
             (int)Math.Round(Channel(hue - 1.0 / 3) * 255));
+    }
+
+    /// <summary>
+    /// <c>system.registry</c>：读本机必有的 ProductName、临时键的五种类型、默认值、缺值 / 缺键的 notFound。
+    /// <c>input.keyState</c>：未按下是 false，按住期间是 true（结束时一定抬起）。
+    /// </summary>
+    /// <remarks>
+    /// 临时键建在 <c>HKCU\Software\LToolsSelftest</c>，跑完删掉；不碰用户数据根。
+    /// 注册表读取本身是只读的，写临时键只是为了让五种类型都有真值可读。
+    /// </remarks>
+    private static void RegistryAndKeyState()
+    {
+        const string tempKey = @"Software\LToolsSelftest";
+        try
+        {
+            using (RegistryKey key = Registry.CurrentUser.CreateSubKey(tempKey, writable: true))
+            {
+                key.SetValue("Dword", 42, RegistryValueKind.DWord);
+                key.SetValue("Qword", 5_000_000_000L, RegistryValueKind.QWord);
+                key.SetValue("Expand", @"%SystemRoot%\notepad.exe", RegistryValueKind.ExpandString);
+                key.SetValue("Multi", new[] { "甲", "乙" }, RegistryValueKind.MultiString);
+                key.SetValue("Binary", new byte[] { 0x01, 0xAB, 0xFF }, RegistryValueKind.Binary);
+                key.SetValue("", "默认值", RegistryValueKind.String);
+            }
+
+            ActionRunResult product = Run("system.registry",
+                ("hive", StepArg.FromText("HKLM")),
+                ("path", StepArg.FromText(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion")),
+                ("name", StepArg.FromText("ProductName")));
+            Check.True(product.Ok, "读 HKLM 的 ProductName 应成功：" + product.Error);
+            Check.True(product.Ok && product.Variables["value"].AsText().Trim().Length > 0,
+                "ProductName 应非空（实际「" + product.Variables["value"].AsText() + "」）");
+            Check.Equal("string", product.Variables["kind"].AsText(), "ProductName 的类型是 string");
+
+            ActionRunResult dword = Run("system.registry",
+                ("hive", StepArg.FromText("HKCU")), ("path", StepArg.FromText(tempKey)),
+                ("name", StepArg.FromText("Dword")));
+            Check.True(dword.Ok, "读临时键的 DWORD 应成功：" + dword.Error);
+            Check.Equal("42", dword.Variables["value"].AsText(), "DWORD 写十进制");
+            Check.Equal("dword", dword.Variables["kind"].AsText(), "DWORD 类型名");
+
+            ActionRunResult qword = Run("system.registry",
+                ("hive", StepArg.FromText("HKCU")), ("path", StepArg.FromText(tempKey)),
+                ("name", StepArg.FromText("Qword")), ("view", StepArg.FromText("64")));
+            Check.True(qword.Ok, "读临时键的 QWORD 应成功：" + qword.Error);
+            Check.Equal("5000000000", qword.Variables["value"].AsText(), "QWORD 写十进制");
+            Check.Equal("qword", qword.Variables["kind"].AsText(), "QWORD 类型名");
+
+            ActionRunResult expand = Run("system.registry",
+                ("hive", StepArg.FromText("HKCU")), ("path", StepArg.FromText(tempKey)),
+                ("name", StepArg.FromText("Expand")));
+            Check.True(expand.Ok, "读临时键的可扩展字符串应成功：" + expand.Error);
+            Check.Equal("expand", expand.Variables["kind"].AsText(), "可扩展字符串类型名");
+            Check.Equal(Environment.ExpandEnvironmentVariables(@"%SystemRoot%\notepad.exe"),
+                expand.Variables["value"].AsText(), "expand 给展开后的文本");
+
+            ActionRunResult multi = Run("system.registry",
+                ("hive", StepArg.FromText("HKCU")), ("path", StepArg.FromText(tempKey)),
+                ("name", StepArg.FromText("Multi")));
+            Check.Equal("甲\n乙", multi.Variables["value"].AsText(), "多字符串按行用 \\n 连接");
+            Check.Equal("multi", multi.Variables["kind"].AsText(), "多字符串类型名");
+
+            ActionRunResult binary = Run("system.registry",
+                ("hive", StepArg.FromText("HKCU")), ("path", StepArg.FromText(tempKey)),
+                ("name", StepArg.FromText("Binary")));
+            Check.Equal("01ABFF", binary.Variables["value"].AsText(), "二进制写连续大写十六进制");
+            Check.Equal("binary", binary.Variables["kind"].AsText(), "二进制类型名");
+
+            ActionRunResult fallback = Run("system.registry",
+                ("hive", StepArg.FromText("HKCU")), ("path", StepArg.FromText(tempKey)));
+            Check.True(fallback.Ok, "值名留空应读默认值：" + fallback.Error);
+            Check.Equal("默认值", fallback.Variables["value"].AsText(), "默认值原样");
+
+            ActionRunResult missingValue = Run("system.registry",
+                ("hive", StepArg.FromText("HKCU")), ("path", StepArg.FromText(tempKey)),
+                ("name", StepArg.FromText("NoSuchValue")));
+            Check.False(missingValue.Ok, "值不存在应失败");
+            Check.Equal(ActionErrorKind.notFound, missingValue.ErrorKind, "值不存在是 notFound");
+
+            ActionRunResult missingKey = Run("system.registry",
+                ("hive", StepArg.FromText("HKCU")), ("path", StepArg.FromText(tempKey + @"\NoSuchKey")),
+                ("name", StepArg.FromText("Dword")));
+            Check.False(missingKey.Ok, "键不存在应失败");
+            Check.Equal(ActionErrorKind.notFound, missingKey.ErrorKind, "键不存在是 notFound");
+
+            ActionRunResult badHive = Run("system.registry",
+                ("hive", StepArg.FromText("HKXX")), ("path", StepArg.FromText(tempKey)));
+            Check.Equal(ActionErrorKind.precondition, badHive.ErrorKind, "根键写错是 precondition");
+        }
+        finally
+        {
+            try { Registry.CurrentUser.DeleteSubKeyTree(tempKey, throwOnMissingSubKey: false); }
+            catch { /* 清理失败不改变断言结果 */ }
+        }
+
+        // —— input.keyState：F23 在普通键盘上不会被物理按住，按下 / 抬起都由这里控制 ——
+        ActionRunResult up = Run("input.keyState", ("key", StepArg.FromText("f23")));
+        Check.True(up.Ok, "查未按下的 F23 应成功：" + up.Error);
+        Check.False(up.Variables["down"].AsBool(), "未按下时 down=false");
+
+        bool held = false;
+        try
+        {
+            ActionRunResult down = Run("input.sendKeys",
+                ("key", StepArg.FromText("f23")), ("action", StepArg.FromText("down")));
+            Check.True(down.Ok, "按下 F23 应成功：" + down.Error);
+            held = down.Ok;
+            Thread.Sleep(30);
+
+            ActionRunResult state = Run("input.keyState", ("key", StepArg.FromText("f23")));
+            Check.True(state.Ok, "按住期间查 F23 应成功：" + state.Error);
+            Check.True(state.Variables["down"].AsBool(), "按住期间 down=true");
+        }
+        finally
+        {
+            if (held)
+            {
+                ActionRunResult release = Run("input.sendKeys",
+                    ("key", StepArg.FromText("f23")), ("action", StepArg.FromText("up")));
+                Check.True(release.Ok, "抬起 F23 应成功：" + release.Error);
+            }
+        }
+
+        ActionRunResult after = Run("input.keyState", ("key", StepArg.FromText("f23")));
+        Check.False(after.Variables["down"].AsBool(), "抬起之后 down=false（不残留按键）");
+
+        ActionRunResult unknown = Run("input.keyState", ("key", StepArg.FromText("no-such-key")));
+        Check.Equal(ActionErrorKind.precondition, unknown.ErrorKind, "未知按键是 precondition");
+
+        Check.Note("system.registry：HKLM ProductName / 临时键 dword·qword·expand·multi·binary / 默认值 / " +
+                   "缺值·缺键 notFound；input.keyState：F23 未按下 false、按住 true、抬起后 false");
     }
 
     private static void Write(string folder, string name, int bytes, DateTime modified)

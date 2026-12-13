@@ -138,6 +138,8 @@
     <InternalsVisibleTo Include="SelectionSmoke" />
     <!-- 进度窗 / 表单的真机冒烟（tests/ProgressSmoke）：直接起链路服务端与窗口服务。 -->
     <InternalsVisibleTo Include="ProgressSmoke" />
+    <!-- 贴图单元的真机冒烟（tests/PinSmoke）：直接起链路服务端、调 PinHost 与孤儿图回收。 -->
+    <InternalsVisibleTo Include="PinSmoke" />
   </ItemGroup>
 
   <ItemGroup>

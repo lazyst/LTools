@@ -43,6 +43,7 @@ public static class BuiltInUnits
         registry.Register(new ProgressUnit());
         registry.Register(new UiaUnit());
         registry.Register(new PlaySoundUnit());
+        registry.Register(new RegistryUnit());
         registry.Register(new ClipboardUnit());
         registry.Register(new ClipboardHistoryUnit());
         registry.Register(new ClipboardClearUnit());
@@ -96,6 +97,7 @@ public static class BuiltInUnits
         // —— 输入 ——
         registry.Register(new SendKeysUnit());
         registry.Register(new WaitKeyUnit());
+        registry.Register(new KeyStateUnit());
         registry.Register(new WaitClipboardUnit());
         registry.Register(new MouseUnit());
         registry.Register(new CursorUnit());
@@ -116,6 +118,7 @@ public static class BuiltInUnits
         registry.Register(new CaptureWindowUnit());
         registry.Register(new ScreenInfoUnit());
         registry.Register(new PickPointUnit());
+        registry.Register(new PickColorUnit());
         registry.Register(new FindImageUnit());
         registry.Register(new OcrUnit());
         registry.Register(new TableUnit());
@@ -221,5 +224,8 @@ public static class BuiltInUnits
 
         // —— LTools 功能：备份 ——
         registry.Register(new BackupNowUnit());
+
+        // —— LTools 功能：贴图 ——
+        registry.Register(new PinImageUnit());
     }
 }

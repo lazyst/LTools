@@ -82,6 +82,12 @@ internal static class LinkMethods
     /// <summary>直接截图（不弹覆盖层）：抓一块 → 复制 → 记采集历史。负载 <see cref="CaptureDirectRequest"/>。</summary>
     public const string CaptureDirect = "capture.direct";
 
+    /// <summary>
+    /// 把一张图片贴到屏幕上（窗口归宿主）。负载 <see cref="PinImageRequest"/>，
+    /// 答复 <see cref="PinImageReply"/>（窗口的实际屏幕矩形）。
+    /// </summary>
+    public const string PinImage = "pin.image";
+
     /// <summary>录屏跑完了（宿主 → 提权进程）：提权进程据此恢复被临时收起的自动化指示器。</summary>
     public const string EventCaptureRecordDone = "capture.recordDone";
 
@@ -281,6 +287,19 @@ internal sealed record CaptureDirectRequest(int X, int Y, int W, int H, string S
 
 /// <summary>直接截图的结果；失败原因原样带回来（调用方是功能入口，由 <c>FeatureRunner</c> 弹提示）。</summary>
 internal sealed record CaptureDirectReply(bool Ok, string? Error);
+
+/// <summary>
+/// 贴一张图到屏幕上。<see cref="Path"/> = 已解析好的绝对路径；<see cref="X"/> / <see cref="Y"/>
+/// 都给 = 左上角的屏幕物理坐标，都空 = 光标所在显示器工作区居中；<see cref="Scale"/> 空 = 窗口默认
+/// （显示原尺寸，装不下等比缩小），给了 = 初始缩放比例。
+/// </summary>
+internal sealed record PinImageRequest(string Path, int? X = null, int? Y = null, double? Scale = null);
+
+/// <summary>
+/// 贴图结果：<see cref="Ok"/> = 窗口已经贴出；<see cref="X"/> / <see cref="Y"/> / <see cref="W"/> / <see cref="H"/>
+/// 是窗口的**实际**屏幕矩形（物理像素，来自 <c>GetWindowRect</c>）；失败时 <see cref="Error"/> 带原因。
+/// </summary>
+internal sealed record PinImageReply(bool Ok, int X, int Y, int W, int H, string? Error);
 
 /// <summary>
 /// 要打开的截图相关窗口 / 要执行的那条贴图命令（<see cref="Target"/> 取值见 <c>CaptureWindows</c>）。

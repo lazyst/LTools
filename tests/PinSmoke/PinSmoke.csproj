@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    贴图单元的真机冒烟（不进 CI）：
+    - 进程内同时扮演宿主（LinkServer + PinHost）与执行器（LinkWorker + 动作引擎），
+      真跑 ltools.pinImage：贴图窗口出现、尺寸等于图片像素 × 缩放、输出等于 GetWindowRect；
+    - 再验孤儿图两条：步骤引用着的图不回收，去掉引用后回收。
+    前提：先构建产品（dotnet build -p:NoWin32Manifest=true），并先关掉 LTools / UiHost。
+        cd tests\PinSmoke
+        dotnet run
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>PinSmoke</AssemblyName>
+    <RootNamespace>PinSmoke</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="LTools">
+      <HintPath>..\..\bin\Debug\net10.0-windows10.0.19041.0\LTools.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+
+</Project>

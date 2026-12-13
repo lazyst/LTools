@@ -49,11 +49,12 @@ UnitSpec
 
 ## 4. 单元清单
 
-以 `StepRegistry.Default` 为准（当前 176 个）；`--selftest --filter declaration` 守「键唯一 / 形状 / 声明完整」，
+以 `StepRegistry.Default` 为准（当前 180 个）；`--selftest --filter declaration` 守「键唯一 / 形状 / 声明完整」，
 `ltools_units(query)` 的回执顶部带一行分类计数，规格卡由 `ltools_units(key)` 现取；知识页改完代码后按内容哈希自动重写。
 
 - **键鼠与输入**：`input.sendKeys` 模拟按键、`input.mouse` 鼠标操作、`input.clickImage` 图片点击、
   `input.clickText` 文字点击、`input.cursor` 光标位置、`input.waitKey` 等待按键、
+  `input.keyState` 按键状态（读某个键当前是否按着，键名与「模拟按键」同一份；只读，不注入、不吞键）、
   `input.macro` 键鼠回放、`text.send` 发送文本、`text.selection` 读取选中文本
 - **流程**：`flow.set` 设置变量、`flow.if` 如果、`flow.repeat` 重复、`flow.forEach` 遍历列表、
   `flow.while` 条件循环、`flow.break` 跳出循环、`flow.continue` 跳到下一次、`flow.stop` 停止、
@@ -108,11 +109,14 @@ UnitSpec
   `window.wait` 等待窗口（出现 / 消失 / 成为前台 / 最小化 / 恢复；定位条件 = 标题包含 + 进程名 + 类名
   （AND），默认只找可见窗口，可勾「包含隐藏窗口」）、`window.message`、`ui.uia` 控件操作
   （按名称 / AutomationId 找控件并点击 / 读值 / 设值；窗口可按标题 / 进程名 / 类名定位；给了进程名却没命中
-  直接按「未找到」失败，不退回前台；定位条件可用「▾ 来源 → 选控件…」点选）
+  直接按「未找到」失败，不退回前台；定位条件可用「▾ 来源 → 选控件…」点选）、
+  `system.registry` 读注册表（HKCU / HKLM / HKCR 只读读一个值，统一成文本；
+  值与键不存在都是 notFound，不写注册表）
 - **屏幕**：`screen.capture` 截图、`screen.captureWindow` 截取窗口（PrintWindow，被遮挡也能截）、
   `screen.info` 显示器（边界 / 工作区 / DPI）、`screen.ocr` 文字识别、`screen.table` 表格识别、`screen.findImage` 找图、
   `screen.findText` 找文字、`screen.findColor` 区域找色（`tolerance` + `step`；找不到颜色这一步失败，
-  不是 `found=false`）、`screen.pickPoint` 屏幕取点、`screen.pixel` 取像素颜色、
+  不是 `found=false`）、`screen.pickPoint` 屏幕取点、`screen.pickColor` 屏幕取色（弹遮罩让人点一下，
+  取 `#RRGGBB` 与物理坐标；取消 found=false，与取点同口径）、`screen.pixel` 取像素颜色、
   `screen.waitChange` 等待区域变化
 - **图片**：`image.transform` 图片处理、`image.compose` 拼图、`image.crop` 按比例裁剪、
   `image.print` 打印图片、`image.qrcodeGen` 生成二维码、`image.qrcodeRead` 识别二维码
@@ -132,7 +136,8 @@ UnitSpec
 - **LTools 功能**：LTools 自身的能力做成步骤——速记 `ltools.noteRead` / `noteWrite` / `noteList` / `noteGet` /
   `noteOpen` / `noteMove` / `noteReplace` / `noteDelete`；局域网共享 `ltools.shareStatus` / `shareToggle` /
   `shareSendFiles` / `shareSendText` / `shareList` / `shareRemove` / `shareWaitIncoming` / `shareConfigure`；
-  面板 `ltools.panelOpen` / `panelClose`、暂存区 `ltools.stashList` / `stashRun`；备份 `ltools.backupNow`。
+  面板 `ltools.panelOpen` / `panelClose`、暂存区 `ltools.stashList` / `stashRun`；备份 `ltools.backupNow`；
+  贴图 `ltools.pinImage`（把一张图片贴到屏幕上，窗口在宿主建；输出窗口的实际屏幕矩形）。
   速记窗口 / 写者与共享服务都在宿主，跨进程的单元走链路（见 [quicknote.md](quicknote.md)、[share.md](share.md)、
   [panel.md](panel.md)、[storage.md](storage.md)）
 
