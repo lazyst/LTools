@@ -55,10 +55,18 @@ internal static class OptionLabels
         ["upper"] = "转大写",
         ["lower"] = "转小写",
         ["length"] = "取长度",
+        ["stats"] = "统计行列词",
         ["substring"] = "截取",
         ["replace"] = "替换",
         ["startsWith"] = "开头是",
         ["endsWith"] = "结尾是",
+
+        // —— 列表分组 / 时间 ——
+        ["group"] = "分组",
+        ["chunk"] = "分块",
+        ["now"] = "现在",
+        ["parse"] = "解析",
+        ["diff"] = "求差",
 
         // —— 打开 / 选择 / 文件操作 ——
         ["file"] = "文件",

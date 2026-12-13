@@ -8,7 +8,7 @@
       「本产品自己的窗口」，注入会被正确跳过，所以目标必须在别的进程里。
     - 依赖交互桌面与真实注入：先 dotnet build -p:NoWin32Manifest=true，再
         cd tests\SelectionSmoke
-        dotnet run            四个用例：编辑框 / 富文本 / Chromium / Windows Terminal
+        dotnet run            五个用例：编辑框 / 富文本 / Chromium / Windows Terminal / 剪贴板历史还原
         dotnet run edit       只跑一个
   -->
   <PropertyGroup>

@@ -95,12 +95,12 @@ public sealed class SendTextUnit : IStepUnit
     }
 }
 
-/// <summary>文本处理：去空白 / 大小写 / 替换 / 截取 / 拆分 / 查找。</summary>
+/// <summary>文本处理：去空白 / 大小写 / 替换 / 截取 / 拆分 / 查找 / 统计。</summary>
 public sealed class ProcessTextUnit : IStepUnit
 {
     private static readonly string[] Operations =
     {
-        "trim", "upper", "lower", "length", "substring", "replace",
+        "trim", "upper", "lower", "length", "stats", "substring", "replace",
         "split", "join", "contains", "indexOf", "startsWith", "endsWith",
     };
 
@@ -110,7 +110,7 @@ public sealed class ProcessTextUnit : IStepUnit
         Name = "文本处理",
         Category = "文本与数据",
         Icon = "text",
-        Description = "去空白、改大小写、替换、截取、拆分、拼接、查找",
+        Description = "去空白、改大小写、替换（可忽略大小写 / 整词）、截取、拆分、拼接、查找、统计行列词",
         Kind = UnitKind.pure,
         Inputs = new[]
         {
@@ -121,8 +121,9 @@ public sealed class ProcessTextUnit : IStepUnit
                     ("upper", ["text"]),
                     ("lower", ["text"]),
                     ("length", ["text"]),
+                    ("stats", ["text"]),
                     ("substring", ["text", "start", "count"]),
-                    ("replace", ["text", "find", "replace"]),
+                    ("replace", ["text", "find", "replace", "ignoreCase", "wholeWord"]),
                     ("split", ["text", "separator"]),
                     ("join", ["list", "separator", "text"]),
                     ("contains", ["text", "find"]),
@@ -138,6 +139,12 @@ public sealed class ProcessTextUnit : IStepUnit
             new InputSpec("replace", "替换为", ValueKind.text,
                 Description: "替换成什么；留空 = 删掉",
                 SpecialValues: SpecialValueList.Of(("删掉（替换为空）", "", null))),
+            new InputSpec("ignoreCase", "忽略大小写", ValueKind.@bool, InputEditor.boolean,
+                Default: Value.FromBool(false),
+                Description: "只对「替换」有效；关 = 现在的区分大小写"),
+            new InputSpec("wholeWord", "整词匹配", ValueKind.@bool, InputEditor.boolean,
+                Default: Value.FromBool(false),
+                Description: "只对「替换」有效；开 = 只替换前后都不是字母数字 / 汉字的完整词，关 = 现在的子串替换"),
             new InputSpec("separator", "分隔符", ValueKind.text,
                 Pickers: PickerKind.variable | PickerKind.separator | PickerKind.clear,
                 Default: Value.FromText(","),
@@ -156,7 +163,13 @@ public sealed class ProcessTextUnit : IStepUnit
             new OutputSpec("list", "结果列表", ValueKind.list,
                 Description: "split 拆出的列表，可直接给「遍历列表」；其余操作不写"),
             new OutputSpec("number", "数值", ValueKind.number,
-                Description: "length 的字符数、split 的项数、indexOf 的位置（-1 = 没找到）；其余操作不写"),
+                Description: "length / stats 的字符数、split 的项数、indexOf 的位置（-1 = 没找到）；其余操作不写"),
+            new OutputSpec("lines", "行数", ValueKind.number,
+                Description: "stats 的总行数（按换行切分，末尾换行不多算一行）；其余操作不写"),
+            new OutputSpec("nonEmptyLines", "非空行数", ValueKind.number,
+                Description: "stats 里去掉全空白行之后的行数；其余操作不写"),
+            new OutputSpec("words", "词数", ValueKind.number,
+                Description: "stats 里按空白切分的词数（中文整段算一个词）；其余操作不写"),
             new OutputSpec("found", "成立", ValueKind.@bool,
                 Description: "contains / startsWith / endsWith / indexOf 是否命中；其余操作一律写 false"),
         },
@@ -193,6 +206,30 @@ public sealed class ProcessTextUnit : IStepUnit
                 result = text.Length.ToString();
                 break;
 
+            case "stats":
+            {
+                // 一律先去首尾空白再算：从剪贴板 / 文件读来的文本常带整段缩进和空行。
+                string body = text.Trim();
+                int rows = 0;
+                int filled = 0;
+                int words = 0;
+                if (body.Length > 0)
+                {
+                    string[] lines = body.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+                    rows = lines.Length;
+                    filled = lines.Count(line => line.Trim().Length > 0);
+                    words = lines.Sum(line =>
+                        line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length);
+                }
+
+                result = body;
+                number = body.Length;
+                ctx.SetOutput("lines", Value.FromNumber(rows));
+                ctx.SetOutput("nonEmptyLines", Value.FromNumber(filled));
+                ctx.SetOutput("words", Value.FromNumber(words));
+                break;
+            }
+
             case "substring":
             {
                 int start = (int)Math.Round(args.Number("start"));
@@ -207,8 +244,31 @@ public sealed class ProcessTextUnit : IStepUnit
             }
 
             case "replace":
-                result = text.Replace(find, args.Text("replace"), StringComparison.Ordinal);
+            {
+                string replacement = args.Text("replace");
+                bool ignoreCase = args.Bool("ignoreCase");
+                bool wholeWord = args.Bool("wholeWord");
+
+                // 两个开关都关 = 与以前完全一致的字面替换（Ordinal）。
+                if (!ignoreCase && !wholeWord)
+                {
+                    result = text.Replace(find, replacement, StringComparison.Ordinal);
+                    break;
+                }
+
+                if (find.Length == 0) throw new ActionException("「替换」的查找内容不能为空");
+
+                string pattern = Regex.Escape(find);
+                if (wholeWord) pattern = $@"(?<!\w){pattern}(?!\w)";
+
+                var options = RegexOptions.CultureInvariant;
+                if (ignoreCase) options |= RegexOptions.IgnoreCase;
+
+                // 用 MatchEvaluator：替换文本按字面写入，不会被当成 $1。
+                result = Regex.Replace(text, pattern, _ => replacement, options,
+                    TimeSpan.FromSeconds(2));
                 break;
+            }
 
             case "split":
                 if (separator.Length == 0) separator = ",";
@@ -262,7 +322,7 @@ public sealed class ProcessTextUnit : IStepUnit
     }
 }
 
-/// <summary>用正则把文本里所有命中提取成列表。</summary>
+/// <summary>正则：提取全部命中（或某一组）；填了「替换为」就改成整段替换。</summary>
 public sealed class RegexUnit : IStepUnit
 {
     public UnitSpec Spec { get; } = new()
@@ -271,7 +331,7 @@ public sealed class RegexUnit : IStepUnit
         Name = "正则提取",
         Category = "文本与数据",
         Icon = "filter",
-        Description = "找出全部命中（或其中某一组）放进列表；没命中只是「找到」为假",
+        Description = "找出全部命中（或其中某一组）放进列表；填了「替换为」就把命中换成那段文本（可引用 $1 分组）",
         Kind = UnitKind.pure,
         Inputs = new[]
         {
@@ -279,9 +339,12 @@ public sealed class RegexUnit : IStepUnit
                 Description: "要匹配的文本；可写 ${变量}"),
             new InputSpec("pattern", "正则", ValueKind.text, Required: true,
                 Description: "正则表达式（.NET 写法）；写错会直接失败"),
+            new InputSpec("replace", "替换为", ValueKind.text, InputEditor.multiline,
+                Description: "填了 = 把全部命中换成这段文本，$1 引用第一个捕获组；留空 = 只提取",
+                SpecialValues: SpecialValueList.Of(("只提取（不替换）", "", null))),
             new InputSpec("group", "分组", ValueKind.number, InputEditor.number,
                 Default: Value.FromNumber(0),
-                Description: "取第几个括号分组；0 = 整个匹配",
+                Description: "只提取时取第几个括号分组；0 = 整个匹配",
                 SpecialValues: SpecialValueList.Of(("整个匹配", "0", null))),
             new InputSpec("ignoreCase", "忽略大小写", ValueKind.@bool, InputEditor.boolean),
         },
@@ -292,6 +355,8 @@ public sealed class RegexUnit : IStepUnit
             new OutputSpec("count", "数量", ValueKind.number, Description: "命中个数"),
             new OutputSpec("text", "第一个", ValueKind.text, Description: "第一个命中的文本"),
             new OutputSpec("found", "找到", ValueKind.@bool, Description: "是否至少命中一次"),
+            new OutputSpec("result", "替换结果", ValueKind.text, "replaced",
+                Description: "整段替换后的文本；「替换为」留空（只提取）时为空"),
         },
     };
 
@@ -301,6 +366,9 @@ public sealed class RegexUnit : IStepUnit
         string pattern = args.Text("pattern");
         if (pattern.Length == 0) throw new ActionException("正则为空");
 
+        string replacement = args.Text("replace");
+        bool replacing = replacement.Length > 0;
+
         int group = (int)Math.Round(args.Number("group"));
         if (group < 0) throw new ActionException($"分组不能是负数（当前 {group}）");
 
@@ -308,16 +376,28 @@ public sealed class RegexUnit : IStepUnit
         if (args.Bool("ignoreCase")) options |= RegexOptions.IgnoreCase;
 
         var matches = new List<Value>();
+        string replaced = "";
         try
         {
             var regex = new Regex(pattern, options, TimeSpan.FromSeconds(2));
+            int picked = replacing ? 0 : group;
             foreach (Match match in regex.Matches(text))
             {
-                if (group >= match.Groups.Count)
+                // 只提取时要校验分组；替换时分组由 $1 自己引用，这个参数不起作用。
+                if (!replacing && group >= match.Groups.Count)
                     throw new ActionException(
                         $"正则只有 {match.Groups.Count - 1} 个分组（当前要第 {group} 组）");
 
-                matches.Add(Value.FromText(match.Groups[group].Value));
+                matches.Add(Value.FromText(match.Groups[picked].Value));
+            }
+
+            if (replacing)
+            {
+                try { replaced = regex.Replace(text, replacement); }
+                catch (ArgumentException ex)
+                {
+                    throw new ActionException($"「替换为」里的分组引用不对：{ex.Message}", ex);
+                }
             }
         }
         catch (RegexMatchTimeoutException ex)
@@ -333,5 +413,6 @@ public sealed class RegexUnit : IStepUnit
         ctx.SetOutput("count", Value.FromNumber(matches.Count));
         ctx.SetOutput("text", Value.FromText(matches.Count > 0 ? matches[0].AsText() : ""));
         ctx.SetOutput("found", Value.FromBool(matches.Count > 0));
+        ctx.SetOutput("result", Value.FromText(replaced));
     }
 }

@@ -281,8 +281,9 @@
     },
     "text.process": {
       "aliases": ["文本处理", "trim", "replace"],
-      "summary": "去空白 / 大小写 / 截取 / 替换 / 拆分 / 拼接等文本操作。",
-      "pitfalls": ["split 输出列表，join 吃列表；别用 flow.set 的 append 当累加。"],
+      "summary": "去空白 / 大小写 / 截取 / 替换 / 拆分 / 拼接 / 统计行列词。",
+      "pitfalls": ["split 输出列表，join 吃列表；别用 flow.set 的 append 当累加。",
+                   "stats 的四个数先去首尾空白再算；replace 的 ignoreCase / wholeWord 默认关。"],
       "refs": ["skills/author"],
       "example": {
         "name": "去掉首尾空格",
@@ -301,8 +302,9 @@
     },
     "text.regex": {
       "aliases": ["正则", "regex", "提取数字"],
-      "summary": "正则匹配 / 提取文本，group 选捕获组。",
-      "pitfalls": ["group 从 1 开始；group=0 是整段匹配。", "多段结果在 list，第一段在 text。"],
+      "summary": "正则提取文本；填了 replace 就整段替换（$1 引用分组）。",
+      "pitfalls": ["group 从 1 开始；group=0 是整段匹配。", "多段结果在 list，第一段在 text。",
+                   "replace 留空 = 只提取；替换后的整段在 result。"],
       "refs": ["skills/data"],
       "example": {
         "name": "提取文本里的数字",
@@ -355,8 +357,9 @@
     },
     "data.list": {
       "aliases": ["列表操作", "sum", "排序去重"],
-      "summary": "列表求个数 / 求和 / 平均 / 排序 / 去重 / 取项。",
-      "pitfalls": ["列表不能直接喂数字参数；求和用 operation=sum。", "空列表 avg 是 0，用 count 判断。"],
+      "summary": "列表求个数 / 求和 / 平均 / 排序 / 去重 / 取项 / 分组 / 分块。",
+      "pitfalls": ["列表不能直接喂数字参数；求和用 operation=sum。", "空列表 avg 是 0，用 count 判断。",
+                   "分组 / 分块的结果在 lists（组名在 keys），不写 list。"],
       "refs": ["skills/data"],
       "example": {
         "name": "列表求和",
@@ -500,8 +503,9 @@
     },
     "file.list": {
       "aliases": ["列文件", "目录列表", "list files"],
-      "summary": "列目录里的文件 / 文件夹。",
-      "pitfalls": ["list 是完整路径；递归要显式 recursive=true。", "limit=0 是默认上限，不是 0 条。"],
+      "summary": "列目录里的文件 / 文件夹，带大小与修改时间。",
+      "pitfalls": ["list 是完整路径；递归要显式 recursive=true。", "limit=0 是默认上限，不是 0 条。",
+                   "sizes / times 与 list 同序；sort 默认 name，descending 默认 off。"],
       "refs": ["skills/runtimes"],
       "example": {
         "name": "列临时目录",
@@ -662,8 +666,9 @@
     },
     "web.request": {
       "aliases": ["HTTP 请求", "接口", "api"],
-      "summary": "发 HTTP 请求，返回文本 / 状态 / JSON。",
-      "pitfalls": ["headers 是逐行「名字: 值」文本，不是 JSON 对象。", "要在浏览器登录态里请求，先 browser.getCookies。"],
+      "summary": "发 HTTP 请求，返回文本 / 状态 / JSON / Cookie。",
+      "pitfalls": ["headers 是逐行「名字: 值」文本，不是 JSON 对象。", "要在浏览器登录态里请求，先 browser.getCookies。",
+                   "Cookie 用 cookies 参数，别在 headers 里再写一遍；响应的 Set-Cookie 在 setCookies。"],
       "refs": ["skills/author"],
       "example": {
         "name": "GET 一个接口",
@@ -1111,8 +1116,9 @@
     },
     "clipboard.history": {
       "aliases": ["剪贴板历史", "clipboard history"],
-      "summary": "列 / 删剪贴板历史条目。",
-      "pitfalls": ["历史可能为空（用户没开历史），found=false。", "delete 用 id；list 的 items 是对象列表。"],
+      "summary": "列 / 删 / 还原剪贴板历史条目。",
+      "pitfalls": ["历史可能为空（用户没开历史），found=false。", "delete 用 id；list 的 items 是对象列表。",
+                   "restore 的 index 从 0 数（0 = 最新）；非文本条目不能还原。"],
       "refs": ["skills/author", "skills/desktop"],
       "example": {
         "name": "列最近 5 条剪贴板历史",

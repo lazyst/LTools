@@ -35,7 +35,7 @@ public sealed class WebRequestUnit : IStepUnit
         Name = "HTTP 请求",
         Category = "网络",
         Icon = "globe",
-        Description = "发 HTTP 请求（GET/POST/PUT/PATCH/DELETE）；返回文本 / 状态码，JSON 顺手解析，也能直接存成文件",
+        Description = "发 HTTP 请求（GET/POST/PUT/PATCH/DELETE）；返回文本 / 状态码 / Set-Cookie，JSON 顺手解析，也能直接存成文件",
         Inputs = new[]
         {
             new InputSpec("url", "地址", ValueKind.text, InputEditor.text, Required: true,
@@ -63,6 +63,8 @@ public sealed class WebRequestUnit : IStepUnit
                 Description: "请求体的 Content-Type；表单用 application/x-www-form-urlencoded"),
             new InputSpec("headers", "请求头", ValueKind.text, InputEditor.multiline,
                 Description: "每行一条，写成「名字: 值」，如 Authorization: Bearer xxx"),
+            new InputSpec("cookies", "Cookie", ValueKind.text, InputEditor.multiline,
+                Description: "要带的 Cookie，写成 a=1; b=2；留空 = 不带。与「请求头」里的 Cookie 只用一处"),
             new InputSpec("saveTo", "存成文件", ValueKind.text, InputEditor.file,
                 Description: "填了就边下边写文件（下载大文件用），响应文本输出为空；留空 = 读进内存",
                 SpecialValues: SpecialValueList.Of(("读进内存", "", null))),
@@ -87,6 +89,8 @@ public sealed class WebRequestUnit : IStepUnit
                 Description: "存成文件时的完整路径；没存为空"),
             new OutputSpec("size", "字节数", ValueKind.number,
                 Description: "响应体字节数"),
+            new OutputSpec("setCookies", "响应 Cookie", ValueKind.list,
+                Description: "响应的 Set-Cookie，每行一条（原样，含属性）；没有时是空列表"),
         },
     };
 
@@ -123,11 +127,16 @@ public sealed class WebRequestUnit : IStepUnit
 
         ApplyHeaders(request, args.Text("headers"));
 
+        // Cookie 单独一个参数：登录态接口常要带一长串，不必手拼 Cookie 头。
+        string cookies = args.Text("cookies").Trim();
+        if (cookies.Length > 0) request.Headers.TryAddWithoutValidation("Cookie", cookies);
+
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ctx.Token);
         cts.CancelAfter(timeoutMs);
 
         using HttpResponseMessage response = Send(request, cts, ctx, timeoutMs, url);
         int status = (int)response.StatusCode;
+        IReadOnlyList<Value> setCookies = ReadSetCookies(response);
 
         string file = "";
         long size;
@@ -168,7 +177,14 @@ public sealed class WebRequestUnit : IStepUnit
         ctx.SetOutput("json", ParseJson(text));
         ctx.SetOutput("file", Value.FromText(file));
         ctx.SetOutput("size", Value.FromNumber(size));
+        ctx.SetOutput("setCookies", Value.FromList(setCookies));
     }
+
+    /// <summary>响应的 Set-Cookie：原样收进列表，不改写属性、不做 Cookie 容器。</summary>
+    internal static IReadOnlyList<Value> ReadSetCookies(HttpResponseMessage response) =>
+        response.Headers.TryGetValues("Set-Cookie", out IEnumerable<string>? values)
+            ? values.Select(value => Value.FromText(value)).ToList()
+            : Array.Empty<Value>();
 
     /// <summary>发请求并统一翻译「停止 / 超时 / 网络错误」；<c>web.download</c> 复用。</summary>
     internal static HttpResponseMessage Send(HttpRequestMessage request, CancellationTokenSource cts,

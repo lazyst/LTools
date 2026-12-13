@@ -1,6 +1,10 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
 using LTools.Core.Actions;
 
 namespace LTools.Core.SelfTest;
@@ -19,6 +23,10 @@ internal static class UnitBehaviorSuite
     {
         cases.Add(new("units", "B3 纯逻辑单元：真实执行并断言输出", PureUnits));
         cases.Add(new("units", "B3 宿主单元：没有宿主时明确 precondition", HostUnits));
+        cases.Add(new("units", "text.regex 替换 / text.process 统计与替换开关", TextParams));
+        cases.Add(new("units", "data.time 解析与求差（跨天 / 跨月 / 时区）", TimeParseAndDiff));
+        cases.Add(new("units", "web.request 的 Cookie 收发（假服务端）", RequestCookies));
+        cases.Add(new("units", "file.list 的大小 / 修改时间与排序", FileListSorts));
     }
 
     private static void PureUnits()
@@ -259,9 +267,229 @@ internal static class UnitBehaviorSuite
                    string.Join(" / ", cases.Select(c => c.Key)));
     }
 
-    private static ActionRunResult Run(string key, params (string Key, StepArg Value)[] args)
+    /// <summary>正则替换（捕获组 / 无匹配 / 留空仍是提取）与文本统计、替换开关。</summary>
+    private static void TextParams()
     {
-        IStepUnit unit = StepRegistry.Default.Get(key);
+        ActionRunResult replace = Run("text.regex",
+            ("text", StepArg.FromText("a1 b22")), ("pattern", StepArg.FromText(@"(\d+)")),
+            ("replace", StepArg.FromText("[$1]")));
+        Check.True(replace.Ok, "正则替换应成功：" + replace.Error);
+        Check.Equal("a[1] b[22]", replace.Variables["result"].AsText(), "「替换为」里的 $1 引用捕获组");
+        Check.Equal(2d, replace.Variables["count"].AsNumber(), "替换时命中个数照旧给出");
+
+        ActionRunResult none = Run("text.regex",
+            ("text", StepArg.FromText("abc")), ("pattern", StepArg.FromText(@"\d")),
+            ("replace", StepArg.FromText("x")));
+        Check.True(none.Ok, "没有命中不该失败：" + none.Error);
+        Check.Equal("abc", none.Variables["result"].AsText(), "没有命中时原样返回");
+        Check.False(none.Variables["found"].AsBool(), "没有命中 found=false");
+
+        ActionRunResult extract = Run("text.regex",
+            ("text", StepArg.FromText("a1b22")), ("pattern", StepArg.FromText(@"\d+")));
+        Check.Equal("1", extract.Variables["text"].AsText(), "「替换为」留空仍是提取第一个");
+        Check.Equal("", extract.Variables["result"].AsText(), "不替换时替换结果为空");
+
+        // 统计：首尾空白先去掉；空行算行不算非空行；中文按字符数。
+        ActionRunResult stats = Run("text.process",
+            ("operation", StepArg.FromText("stats")),
+            ("text", StepArg.FromText("  你好 世界\n\n 第二行 \n")));
+        Check.True(stats.Ok, "统计应成功：" + stats.Error);
+        Check.Equal(3d, stats.Variables["lines"].AsNumber(), "总共 3 行（末尾换行不多算）");
+        Check.Equal(2d, stats.Variables["nonEmptyLines"].AsNumber(), "非空行 2 行");
+        Check.Equal(3d, stats.Variables["words"].AsNumber(), "按空白切出 3 个词");
+        Check.Equal(11d, stats.Variables["number"].AsNumber(), "字符按字符数算（中文不是按字节）");
+
+        ActionRunResult empty = Run("text.process",
+            ("operation", StepArg.FromText("stats")), ("text", StepArg.FromText("   ")));
+        Check.Equal(0d, empty.Variables["lines"].AsNumber(), "全空白 = 0 行");
+        Check.Equal(0d, empty.Variables["number"].AsNumber(), "全空白 = 0 字符");
+
+        // 默认区分大小写：只换小写那个。
+        ActionRunResult sensitive = Run("text.process",
+            ("operation", StepArg.FromText("replace")), ("text", StepArg.FromText("Alpha alpha")),
+            ("find", StepArg.FromText("alpha")), ("replace", StepArg.FromText("X")));
+        Check.Equal("Alpha X", sensitive.Variables["text"].AsText(), "关着「忽略大小写」时只换一模一样的那处");
+
+        ActionRunResult insensitive = Run("text.process",
+            ("operation", StepArg.FromText("replace")), ("text", StepArg.FromText("Alpha alpha")),
+            ("find", StepArg.FromText("alpha")), ("replace", StepArg.FromText("X")),
+            ("ignoreCase", StepArg.FromBool(true)));
+        Check.Equal("X X", insensitive.Variables["text"].AsText(), "开了「忽略大小写」两处都换");
+
+        ActionRunResult partWord = Run("text.process",
+            ("operation", StepArg.FromText("replace")), ("text", StepArg.FromText("cat scatter cat")),
+            ("find", StepArg.FromText("cat")), ("replace", StepArg.FromText("dog")));
+        Check.Equal("dog sdogter dog", partWord.Variables["text"].AsText(), "关着「整词匹配」时词中间的也换");
+
+        ActionRunResult wholeWord = Run("text.process",
+            ("operation", StepArg.FromText("replace")), ("text", StepArg.FromText("cat scatter cat")),
+            ("find", StepArg.FromText("cat")), ("replace", StepArg.FromText("dog")),
+            ("wholeWord", StepArg.FromBool(true)));
+        Check.Equal("dog scatter dog", wholeWord.Variables["text"].AsText(), "开了「整词匹配」不碰词中间");
+    }
+
+    /// <summary>时间解析与求差：跨天 / 跨月 / 带时区偏移；非法格式是 precondition。</summary>
+    private static void TimeParseAndDiff()
+    {
+        ActionRunResult parse = Run("data.time",
+            ("operation", StepArg.FromText("parse")), ("text", StepArg.FromText("2026-12-13 10:00:00")));
+        Check.True(parse.Ok, "解析时间应成功：" + parse.Error);
+        Check.Equal("2026-12-13 10:00:00", parse.Variables["text"].AsText(), "解析后按同一格式输出");
+        Check.Equal("2026-12-13", parse.Variables["date"].AsText(), "解析出日期");
+        Check.Equal(DateTimeOffset.Parse("2026-12-13 10:00:00", CultureInfo.InvariantCulture)
+                .ToUnixTimeMilliseconds(),
+            parse.Variables["timestamp"].AsNumber(), "解析出 Unix 毫秒");
+
+        ActionRunResult crossMonth = Run("data.time",
+            ("operation", StepArg.FromText("diff")),
+            ("from", StepArg.FromText("2026-01-31 23:30:00")),
+            ("to", StepArg.FromText("2026-02-01 00:30:00")));
+        Check.True(crossMonth.Ok, "求差应成功：" + crossMonth.Error);
+        Check.Equal(3_600_000d, crossMonth.Variables["diffMs"].AsNumber(), "跨月求差 1 小时");
+        Check.Equal("1 小时", crossMonth.Variables["diff"].AsText(), "可读间隔");
+
+        ActionRunResult crossDay = Run("data.time",
+            ("operation", StepArg.FromText("diff")),
+            ("from", StepArg.FromText("2026-12-13 10:00:00")),
+            ("to", StepArg.FromText("2026-12-15 12:34:05")));
+        Check.Equal(182_045_000d, crossDay.Variables["diffMs"].AsNumber(), "跨天求差的毫秒数");
+        Check.Equal("2 天 2 小时 34 分 5 秒", crossDay.Variables["diff"].AsText(), "跨天可读间隔");
+
+        // 带时区偏移：+08:00 的 10:00 与 +01:00 的 03:00 是同一时刻。
+        ActionRunResult zoned = Run("data.time",
+            ("operation", StepArg.FromText("diff")),
+            ("format", StepArg.FromText("yyyy-MM-dd HH:mm:ss zzz")),
+            ("from", StepArg.FromText("2026-12-13 10:00:00 +08:00")),
+            ("to", StepArg.FromText("2026-12-13 03:00:00 +01:00")));
+        Check.True(zoned.Ok, "带时区偏移应能解析：" + zoned.Error);
+        Check.Equal(0d, zoned.Variables["diffMs"].AsNumber(), "同一时刻求差 = 0");
+        Check.Equal("0 秒", zoned.Variables["diff"].AsText(), "可读间隔写 0 秒");
+
+        ActionRunResult bad = Run("data.time",
+            ("operation", StepArg.FromText("parse")), ("text", StepArg.FromText("2026/12/13")));
+        Check.False(bad.Ok, "格式对不上应失败");
+        Check.Equal(ActionErrorKind.precondition, bad.ErrorKind, "解析不了是 precondition");
+
+        // 省略 operation 仍是「现在」，与以前一致。
+        ActionRunResult now = Run("data.time", ("format", StepArg.FromText("yyyy")));
+        Check.True(now.Ok, "省略操作仍是取当前时间：" + now.Error);
+        Check.Equal(4, now.Variables["text"].AsText().Length, "按格式输出当前时间");
+    }
+
+    /// <summary>假服务端：请求要带 Cookie，响应的 Set-Cookie 要收得出来。</summary>
+    private static void RequestCookies()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        string seen = "";
+
+        var server = new Thread(() =>
+        {
+            try
+            {
+                using TcpClient client = listener.AcceptTcpClient();
+                using NetworkStream stream = client.GetStream();
+                var buffer = new byte[8192];
+                var received = new StringBuilder();
+                while (!received.ToString().Contains("\r\n\r\n"))
+                {
+                    int read = stream.Read(buffer, 0, buffer.Length);
+                    if (read <= 0) break;
+                    received.Append(Encoding.ASCII.GetString(buffer, 0, read));
+                }
+
+                seen = received.ToString();
+                byte[] reply = Encoding.ASCII.GetBytes(
+                    "HTTP/1.1 200 OK\r\nSet-Cookie: sid=abc; Path=/\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+                stream.Write(reply, 0, reply.Length);
+                stream.Flush();
+            }
+            catch
+            {
+                // 断言会按 seen 为空报出来，这里不抛。
+            }
+        })
+        { IsBackground = true };
+        server.Start();
+
+        try
+        {
+            ActionRunResult result = Run("web.request",
+                ("url", StepArg.FromText($"http://127.0.0.1:{port}/hello")),
+                ("cookies", StepArg.FromText("a=1; b=2")));
+            Check.True(result.Ok, "带 Cookie 的请求应成功：" + result.Error);
+            Check.Contains(seen, "Cookie: a=1; b=2", "请求要带上内部 Cookie 串");
+
+            Value cookies = result.Variables["setCookies"];
+            Check.Equal(1, cookies.Items.Count, "收出一条 Set-Cookie");
+            Check.Contains(cookies.Items[0].AsText(), "sid=abc", "Set-Cookie 原样收出来");
+        }
+        finally
+        {
+            server.Join(5000);
+            listener.Stop();
+        }
+    }
+
+    /// <summary>临时目录造三个大小 / 修改时间都不同的文件，三种排序各断言一次。</summary>
+    private static void FileListSorts()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ltools-selftest", "file-list-" +
+            Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(root);
+        try
+        {
+            // 名称顺序 a / b / c；大小 10 / 30 / 20；修改时间 a 最新、b 最旧、c 居中。
+            Write(root, "a.txt", 10, new DateTime(2026, 12, 15, 10, 0, 0));
+            Write(root, "b.txt", 30, new DateTime(2026, 12, 13, 10, 0, 0));
+            Write(root, "c.txt", 20, new DateTime(2026, 12, 14, 10, 0, 0));
+
+            ActionRunResult byName = Run("file.list", ("path", StepArg.FromText(root)));
+            Check.True(byName.Ok, "file.list 应成功：" + byName.Error);
+            Check.Equal("a.txt,b.txt,c.txt", Names(byName), "默认按名称升序（与以前一致）");
+
+            ActionRunResult bySize = Run("file.list",
+                ("path", StepArg.FromText(root)), ("sort", StepArg.FromText("size")));
+            Check.Equal("a.txt,c.txt,b.txt", Names(bySize), "按大小升序");
+            Check.Equal("10,20,30", string.Join(",", bySize.Variables["sizes"].Items
+                .Select(value => value.AsNumber().ToString("0"))), "大小与列表同序");
+
+            ActionRunResult bySizeDesc = Run("file.list",
+                ("path", StepArg.FromText(root)), ("sort", StepArg.FromText("size")),
+                ("descending", StepArg.FromBool(true)));
+            Check.Equal("b.txt,c.txt,a.txt", Names(bySizeDesc), "按大小降序");
+
+            ActionRunResult byTime = Run("file.list",
+                ("path", StepArg.FromText(root)), ("sort", StepArg.FromText("time")));
+            Check.Equal("b.txt,c.txt,a.txt", Names(byTime), "按修改时间升序");
+            Check.Equal("2026-12-13 10:00:00", byTime.Variables["times"].Items[0].AsText(),
+                "修改时间写成 yyyy-MM-dd HH:mm:ss");
+
+            ActionRunResult byTimeDesc = Run("file.list",
+                ("path", StepArg.FromText(root)), ("sort", StepArg.FromText("time")),
+                ("descending", StepArg.FromBool(true)));
+            Check.Equal("a.txt,c.txt,b.txt", Names(byTimeDesc), "按修改时间降序");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { /* 文件可能还被占用 */ }
+        }
+    }
+
+    private static void Write(string folder, string name, int bytes, DateTime modified)
+    {
+        string path = Path.Combine(folder, name);
+        File.WriteAllText(path, new string('x', bytes));
+        File.SetLastWriteTime(path, modified);
+    }
+
+    private static string Names(ActionRunResult result) =>
+        string.Join(",", result.Variables["list"].Items
+            .Select(value => Path.GetFileName(value.AsText())));
+
+    private static ActionRunResult Run(string key, params (string Key, StepArg Value)[] args)
+    {        IStepUnit unit = StepRegistry.Default.Get(key);
         var step = Step.Of(key);
         foreach (var (argKey, value) in args) step.In[argKey] = value;
         foreach (OutputSpec output in unit.Spec.Outputs)

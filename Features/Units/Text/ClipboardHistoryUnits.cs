@@ -7,12 +7,12 @@ using LTools.Native;
 namespace LTools.Features.Units.Text;
 
 /// <summary>
-/// 剪贴板历史（Win+V）：<c>operation = list | delete</c>。
-/// 只能读和删——历史条目是系统快照，没有「改」的接口。
+/// 剪贴板历史（Win+V）：<c>operation = list | delete | restore</c>。
+/// 历史条目是系统快照，不能就地改；「还原」是把其中一条的文本重新写进剪贴板。
 /// </summary>
 public sealed class ClipboardHistoryUnit : IStepUnit
 {
-    private static readonly string[] Operations = { "list", "delete" };
+    private static readonly string[] Operations = { "list", "delete", "restore" };
 
     public UnitSpec Spec { get; } = new()
     {
@@ -20,14 +20,15 @@ public sealed class ClipboardHistoryUnit : IStepUnit
         Name = "剪贴板历史",
         Category = "剪贴板",
         Icon = "clipboard",
-        Description = "读取 Windows 剪贴板历史（Win+V）的最近记录，或删掉其中一条；需要系统开启剪贴板历史",
+        Description = "读取 Windows 剪贴板历史（Win+V）的最近记录，删掉其中一条，或把某一条写回剪贴板；需要系统开启剪贴板历史",
         Inputs = new[]
         {
             new InputSpec("operation", "操作", ValueKind.text, InputEditor.enumList,
                 Required: true, Default: Value.FromText("list"), Options: Operations,
                 OptionParams: OptionMap.Of(
                     ("list", ["limit"]),
-                    ("delete", ["id"]))),
+                    ("delete", ["id"]),
+                    ("restore", ["index"]))),
             new InputSpec("limit", "最多条数", ValueKind.number, InputEditor.number,
                 Default: Value.FromNumber(25),
                 Description: "系统默认只留 25 条；填 0 = 能读多少读多少",
@@ -35,6 +36,10 @@ public sealed class ClipboardHistoryUnit : IStepUnit
             new InputSpec("id", "记录 ID", ValueKind.text,
                 Description: "从「记录 ID」输出里挑一条；留空 = 删最新一条",
                 SpecialValues: SpecialValueList.Of(("最新一条", "", null))),
+            new InputSpec("index", "序号", ValueKind.number, InputEditor.number,
+                Default: Value.FromNumber(0),
+                Description: "还原第几条：0 = 最新一条，1 = 上一条，按「记录列表」的顺序数",
+                SpecialValues: SpecialValueList.Of(("最新一条", "0", null))),
         },
         Outputs = new[]
         {
@@ -47,6 +52,8 @@ public sealed class ClipboardHistoryUnit : IStepUnit
             new OutputSpec("count", "条数", ValueKind.number, Description: "读到 / 删完后剩下的条数"),
             new OutputSpec("first", "最新一条", ValueKind.text,
                 Description: "最新一条的全文（删除后是删完之后的）"),
+            new OutputSpec("text", "还原的文本", ValueKind.text,
+                Description: "这次写回剪贴板的文本；列表 / 删除时不写"),
             new OutputSpec("deleted", "已删除", ValueKind.@bool,
                 Description: "这次是否真的删掉了一条（找不到 / 历史为空 = 假，不算错误）"),
             new OutputSpec("found", "有记录", ValueKind.@bool, Description: "历史里是否有记录"),
@@ -72,16 +79,46 @@ public sealed class ClipboardHistoryUnit : IStepUnit
             return;
         }
 
-        if (operation != "list")
-            throw new ActionException($"剪贴板历史操作只能是 list / delete（当前 {operation}）");
+        if (operation == "restore")
+        {
+            int index = (int)Math.Round(args.Number("index"));
+            if (index < 0) throw new ActionException($"「序号」不能是负数（当前 {index}）");
 
+            var entries = ReadHistory(args, ctx);
+            if (index >= entries.Count)
+                throw ActionErrors.Precondition(
+                    $"剪贴板历史只有 {entries.Count} 条，没有第 {index} 条（序号从 0 数）");
+
+            ClipboardHistoryEntry entry = entries[index];
+            if (entry.Text.Length == 0)
+                throw ActionErrors.Precondition("这一条不是文本（图片 / 文件 / 链接），不能写回剪贴板");
+
+            // 与「剪贴板文字」写入走同一条路：NativeClipboard + InputGate。
+            if (!NativeClipboard.SetText(entry.Text))
+                throw new ActionException("写入剪贴板失败（可能被其他程序占用）");
+
+            WriteOutputs(ctx, entries, deleted: false);
+            ctx.SetOutput("text", Value.FromText(entry.Text));
+            return;
+        }
+
+        if (operation != "list")
+            throw new ActionException($"剪贴板历史操作只能是 list / delete / restore（当前 {operation}）");
+
+        WriteOutputs(ctx, ReadHistory(args, ctx), deleted: false);
+    }
+
+    /// <summary>按「最多条数」读历史；读失败直接报错（原因由 Native 层给出）。</summary>
+    private static IReadOnlyList<ClipboardHistoryEntry> ReadHistory(StepArgs args, StepContext ctx)
+    {
         int limit = (int)Math.Round(args.Number("limit"));
         if (limit < 0) throw new ActionException($"「最多条数」不能是负数（当前 {limit}）");
 
         var entries = ClipboardHistory.List(limit, out string? error);
         if (error != null) throw new ActionException(error);
 
-        WriteOutputs(ctx, entries, deleted: false);
+        ctx.EnterIteration();
+        return entries;
     }
 
     private static void WriteOutputs(

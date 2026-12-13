@@ -10,7 +10,7 @@ public sealed class ListUnit : IStepUnit
     private static readonly string[] Operations =
     {
         "count", "sum", "avg", "get", "join", "split", "indexOf", "contains",
-        "sort", "unique", "reverse", "add", "removeAt",
+        "sort", "unique", "reverse", "add", "removeAt", "group", "chunk",
     };
 
     public UnitSpec Spec { get; } = new()
@@ -19,7 +19,7 @@ public sealed class ListUnit : IStepUnit
         Name = "列表操作",
         Category = "文本与数据",
         Icon = "list",
-        Description = "取项、拼接、拆分、查找、排序、去重、反转、追加、删除、求和 / 平均",
+        Description = "取项、拼接、拆分、查找、排序、去重、反转、追加、删除、求和 / 平均、分组、分块",
         Kind = UnitKind.pure,
         Inputs = new[]
         {
@@ -38,7 +38,9 @@ public sealed class ListUnit : IStepUnit
                     ("unique", ["list"]),
                     ("reverse", ["list"]),
                     ("add", ["list", "value"]),
-                    ("removeAt", ["list", "index"]))),
+                    ("removeAt", ["list", "index"]),
+                    ("group", ["list", "key"]),
+                    ("chunk", ["list", "size"]))),
             new InputSpec("list", "列表", ValueKind.list,
                 Description: "要处理的列表；拆分时可留空、改用下面的「值」"),
             new InputSpec("index", "下标", ValueKind.number, InputEditor.number, Default: Value.FromNumber(0),
@@ -49,6 +51,12 @@ public sealed class ListUnit : IStepUnit
                 Pickers: PickerKind.variable | PickerKind.separator | PickerKind.clear,
                 Default: Value.FromText(","),
                 Description: "拆分 / 拼接用的分隔符；换行写 \\n、制表符写 \\t，例如 , 或 \\r\\n"),
+            new InputSpec("key", "分组字段", ValueKind.text,
+                Description: "分组时按项里的哪个成员分组（项是对象时）；留空 = 按整项文本分组",
+                SpecialValues: SpecialValueList.Of(("按整项文本", "", null))),
+            new InputSpec("size", "每组项数", ValueKind.number, InputEditor.number,
+                Default: Value.FromNumber(10),
+                Description: "分块时每 N 项一组（默认 10）；最后一块可以不满，必须大于 0"),
         },
         Outputs = new[]
         {
@@ -57,7 +65,11 @@ public sealed class ListUnit : IStepUnit
             new OutputSpec("text", "文本", ValueKind.text, "text",
                 Description: "get 取出的那一项、join 拼出的文本、sum / avg 的结果文本；其余操作不写"),
             new OutputSpec("number", "数值", ValueKind.number,
-                Description: "项数（count / split / sort / unique / reverse / add / removeAt）、indexOf 的下标（-1 = 没找到）、sum / avg 的结果；其余操作不写"),
+                Description: "项数（count / split / sort / unique / reverse / add / removeAt）、分组数 / 块数（group / chunk）、indexOf 的下标（-1 = 没找到）、sum / avg 的结果；其余操作不写"),
+            new OutputSpec("lists", "列表的列表", ValueKind.list, "groups",
+                Description: "group / chunk 的结果：每一项是一个列表；其余操作不写"),
+            new OutputSpec("keys", "组名", ValueKind.list,
+                Description: "group 的组名，与「列表的列表」同序（按首次出现排）；chunk 不写"),
             new OutputSpec("found", "成立", ValueKind.@bool,
                 Description: "indexOf / contains 是否命中；其余操作一律写 false"),
         },
@@ -172,6 +184,28 @@ public sealed class ListUnit : IStepUnit
                 ctx.SetOutput("number", Value.FromNumber(items.Count));
                 return;
 
+            case "group":
+            {
+                string key = args.Text("key").Trim();
+                var groups = Group(items, key);
+                ctx.SetOutput("keys", Value.FromList(groups.Select(group => Value.FromText(group.Name))));
+                ctx.SetOutput("lists", Value.FromList(
+                    groups.Select(group => Value.FromList(group.Items))));
+                ctx.SetOutput("number", Value.FromNumber(groups.Count));
+                return;
+            }
+
+            case "chunk":
+            {
+                int size = (int)Math.Round(args.Number("size"));
+                if (size <= 0) throw new ActionException($"「每组项数」必须大于 0（当前 {size}）");
+
+                var chunks = Chunk(items, size);
+                ctx.SetOutput("lists", Value.FromList(chunks.Select(chunk => Value.FromList(chunk))));
+                ctx.SetOutput("number", Value.FromNumber(chunks.Count));
+                return;
+            }
+
             default:
                 throw new ActionException($"未知列表操作：{op}");
         }
@@ -197,6 +231,51 @@ public sealed class ListUnit : IStepUnit
         }
 
         return op == "avg" && items.Count > 0 ? total / items.Count : total;
+    }
+
+    /// <summary>
+    /// 分组（<c>group</c>）：键 = 项里的成员名，留空 = 整项文本；组名按首次出现排。
+    /// 项不是对象 / 没有这个成员时归到组名为空串的那一组（不报错）。
+    /// </summary>
+    internal static IReadOnlyList<(string Name, List<Value> Items)> Group(
+        IReadOnlyList<Value> items, string key)
+    {
+        var order = new List<string>();
+        var groups = new Dictionary<string, List<Value>>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (Value item in items)
+        {
+            string name = key.Length == 0 ? item.AsText() : GroupKeyOf(item, key);
+            if (!groups.TryGetValue(name, out List<Value>? bucket))
+            {
+                bucket = new List<Value>();
+                groups[name] = bucket;
+                order.Add(name);
+            }
+
+            bucket.Add(item);
+        }
+
+        return order.Select(name => (name, groups[name])).ToList();
+    }
+
+    /// <summary>分块（<c>chunk</c>）：每 <paramref name="size"/> 项一组，最后一块可以不满。</summary>
+    internal static IReadOnlyList<List<Value>> Chunk(IReadOnlyList<Value> items, int size)
+    {
+        if (size <= 0) throw new ActionException($"「每组项数」必须大于 0（当前 {size}）");
+
+        var chunks = new List<List<Value>>();
+        for (int i = 0; i < items.Count; i += size)
+            chunks.Add(items.Skip(i).Take(size).ToList());
+
+        return chunks;
+    }
+
+    /// <summary>分组时取项里的成员；项不是对象 / 没有这个成员 = 空组名。</summary>
+    private static string GroupKeyOf(Value item, string key)
+    {
+        if (item.Kind != ValueKind.@object) return "";
+        return item.Members.TryGetValue(key, out Value? member) && member != null ? member.AsText() : "";
     }
 
     /// <summary>

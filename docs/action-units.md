@@ -60,22 +60,30 @@ UnitSpec
   `flow.return` 结束子动作、`flow.delay` 等待、`flow.comment` 注释（只在编辑器显示，运行跳过）、`flow.parallel` 并行分支、`sub.run` 调用子动作、`run.start` 启动动作（不等待）、
   `run.wait` 等待运行、`run.stop` 停止运行、`flow.lastError` 最近一次错误、
   `flow.lastErrorStep` 上一次失败的步骤
-- **文本与数据**：`text.process` 文本处理、`text.regex` 正则提取、`text.initials` 拼音首字母、
+- **文本与数据**：`text.process` 文本处理（`stats` 统计行 / 非空行 / 词 / 字符，去掉首尾空白后再算；
+  `replace` 可开 `ignoreCase` 与 `wholeWord`，两个开关默认关 = 原来的字面替换）、
+  `text.regex` 正则（`replace` 留空 = 只提取，填了 = 按 `$1` 替换）、`text.initials` 拼音首字母、
   `text.hash` 文本哈希、`text.encode` 编解码、
-  `data.calc` 计算、`data.number` 数字换算、`data.random` 随机、`data.time` 时间、`data.json` 读取 JSON、
-  `data.jsonEncode` JSON 序列化、`data.dict` 构造对象、`data.list` 列表操作、
+  `data.calc` 计算、`data.number` 数字换算、`data.random` 随机、
+  `data.time` 时间（`now` 现在 / `parse` 按 `format` 解析文本 / `diff` 两个时间的间隔）、
+  `data.json` 读取 JSON、
+  `data.jsonEncode` JSON 序列化、`data.dict` 构造对象、
+  `data.list` 列表操作（`group` 按 `key` 分组、`chunk` 每 `size` 项一块，结果都在 `lists`）、
   `state.get` 读状态、`state.set` 存状态、`crypto.encrypt` 加密、`crypto.decrypt` 解密、
   `app.log` 输出日志（写 `logs/action-日期.log`，同时进运行日志）
 - **剪贴板**：`text.clipboard` 剪贴板文字、`input.waitClipboard` 等待剪贴板变化（超时返回 `changed=false`，
   不是失败；等待类，每轮走执行器的等待，按停止热键可中断）、`clipboard.image` 剪贴板图片、`clipboard.files` 剪贴板文件、
-  `clipboard.history` 剪贴板历史、`clipboard.clear` 清空剪贴板
+  `clipboard.history` 剪贴板历史（`list` 列出 / `delete` 删除 / `restore` 按 `index` 写回剪贴板）、
+  `clipboard.clear` 清空剪贴板
 - **文件**：`file.openFile` 用默认程序打开文件、`file.explorer` 在资源管理器中定位 / 打开文件夹、
-  `file.read`、`file.write`、`file.operation`、`file.list`、`file.exists` 路径信息、`file.select` 选择文件、
+  `file.read`、`file.write`、`file.operation`、`file.list`（带 `sizes` / `times`，`sort` 按名称 / 大小 / 修改时间 + `descending`）、
+  `file.exists` 路径信息、`file.select` 选择文件、
   `file.selection` 选中的文件、`file.explorerPath` 资源管理器路径、`file.folderPath` 系统文件夹、
   `file.hash`、`file.zip`、`file.tempPath`、`path.parts`、`image.info`
 - **路径参数**：绝对路径正斜杠 / 反斜杠都行（`AppPaths.NormalizePath` 统一成 Windows 形式，并展开 `%环境变量%`）。
   `file.select` 的「起始位置」既可以是文件夹，也可以是完整目标文件；填文件时自动拆成父目录 + 预填文件名。
-- **网络**：`web.open` 用浏览器打开网址、`web.request` HTTP 请求、`web.download`、`web.html` HTML 提取、
+- **网络**：`web.open` 用浏览器打开网址、`web.request` HTTP 请求（`cookies` 直接给 Cookie 串，
+  响应的 `Set-Cookie` 收进 `setCookies`）、`web.download`、`web.html` HTML 提取、
   `server.http` 本机 HTTP 服务（路由到动作内子动作，默认 loopback + 口令）
 - **浏览器**：`browser.status` 已连接的扩展、`browser.attach` 连接浏览器、`browser.open` 打开网页、
   `browser.newWindow` 新建窗口、`browser.click` 点击、`browser.type` 填写、`browser.press` 按键、`browser.hover` 悬停、

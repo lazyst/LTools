@@ -8,6 +8,7 @@ using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Threading;
 using LTools.Core;
+using LTools.Core.Actions;
 using LTools.Features;
 using LTools.Native;
 
@@ -48,7 +49,7 @@ internal static class Program
         if (args.Length >= 2 && args[0] == "--target")
             return RunTarget(args[1]);
 
-        string[] names = args.Length > 0 ? args : new[] { "edit", "rich", "chromium", "terminal" };
+        string[] names = args.Length > 0 ? args : new[] { "edit", "rich", "chromium", "terminal", "history" };
         var results = new List<Result>();
         foreach (string name in names)
         {
@@ -63,7 +64,8 @@ internal static class Program
                     "rich" => RunRich(),
                     "chromium" => RunChromium(),
                     "terminal" => RunTerminal(),
-                    _ => Result.Failed(name, "未知用例（可用 edit / rich / chromium / terminal）"),
+                    "history" => RunHistory(),
+                    _ => Result.Failed(name, "未知用例（可用 edit / rich / chromium / terminal / history）"),
                 };
             }
             catch (Exception ex)
@@ -325,6 +327,77 @@ internal static class Program
             launcher?.Dispose();
             // 只关我们刚开出来的那个窗口（终端转发到已有窗口时不会命中）。
             CloseWindow(before);
+        }
+    }
+
+    /// <summary>
+    /// 剪贴板历史还原：先往剪贴板写两条不同文本（系统会把它们记进 Win+V 历史），
+    /// 再按序号把较早那条还原回剪贴板，断言剪贴板里读到的就是它。
+    /// 历史没开 / 被组策略禁用 / 剪贴板被占用都按「未测」跳过。
+    /// </summary>
+    private static Result RunHistory()
+    {
+        const string label = "history（剪贴板历史还原）";
+        if (!ClipboardHistory.IsEnabled())
+            return Result.Skip(label, "系统没开剪贴板历史（设置 → 系统 → 剪贴板）");
+
+        string older = "LTools 历史还原较早 A " + Guid.NewGuid().ToString("N")[..6];
+        string newer = "LTools 历史还原较晚 B " + Guid.NewGuid().ToString("N")[..6];
+
+        NativeClipboard.TryGetText(out string keep);
+        try
+        {
+            if (!NativeClipboard.SetText(older)) return Result.Skip(label, "剪贴板被占用，写不进标记");
+            Thread.Sleep(600);
+            if (!NativeClipboard.SetText(newer)) return Result.Skip(label, "剪贴板被占用，写不进标记");
+
+            // 历史服务收条目有延迟：等到两条都出现，并记下较早那条的序号。
+            int olderIndex = -1;
+            int newerIndex = -1;
+            DateTime deadline = DateTime.UtcNow.AddSeconds(8);
+            while (DateTime.UtcNow < deadline && (olderIndex < 0 || newerIndex < 0))
+            {
+                var entries = ClipboardHistory.List(0, out string? error);
+                if (error != null) return Result.Skip(label, "读不到剪贴板历史：" + error);
+
+                for (int i = 0; i < entries.Count; i++)
+                {
+                    if (entries[i].Text == older) olderIndex = i;
+                    else if (entries[i].Text == newer) newerIndex = i;
+                }
+
+                if (olderIndex < 0 || newerIndex < 0) Thread.Sleep(250);
+            }
+
+            if (olderIndex < 0 || newerIndex < 0)
+                return Result.Skip(label, "等不到刚写的两条进历史（系统可能没记录本程序的复制）");
+
+            var unit = StepRegistry.Default.Get("clipboard.history");
+            var step = Step.Of("clipboard.history")
+                .WithText("operation", "restore")
+                .With("index", StepArg.FromNumber(olderIndex));
+            foreach (OutputSpec output in unit.Spec.Outputs) step.Out[output.Key] = output.Key;
+            var program = new ActionProgram { Name = "clipboard.history" };
+            program.Steps.Add(step);
+
+            var result = new ActionEngine().Run(program);
+            if (!result.Ok)
+                return Result.Failed(label, "还原失败：" + result.Error);
+
+            string restored = "";
+            for (int attempt = 0; attempt < 20 && restored.Length == 0; attempt++)
+            {
+                if (NativeClipboard.TryGetText(out string text)) restored = text;
+                else Thread.Sleep(100);
+            }
+
+            bool same = restored == older;
+            return new Result(label, older, restored, 0, same, same, false,
+                same ? "第 " + olderIndex + " 条还原成功" : "剪贴板里不是那条（被别的程序抢走了？）");
+        }
+        finally
+        {
+            if (keep.Length > 0) NativeClipboard.SetText(keep);
         }
     }
 

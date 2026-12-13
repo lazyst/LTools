@@ -555,7 +555,7 @@ dotnet run                                # 32 条，约 6 秒
 
 ```powershell
 cd tests\SelectionSmoke
-dotnet run                       # 四个用例：edit / rich / chromium / terminal
+dotnet run                       # 五个用例：edit / rich / chromium / terminal / history
 dotnet run edit                  # 只跑一个
 ```
 
@@ -569,6 +569,9 @@ dotnet run edit                  # 只跑一个
   等页面报出「拿到焦点」再注入。
 - `terminal`：`wt -w new` 开新窗口、`cmd /k echo` 打出标记行，`Ctrl+Shift+A` 全选后取词。
   正在运行的 Windows Terminal 是管理员进程时，普通权限的冒烟无法向它注入（UIPI），用例报「未测」。
+- `history`：往剪贴板写两条不同文本让系统记进 Win+V 历史，再按序号还原较早那条，断言
+  `NativeClipboard.TryGetText` 读到的就是它。剪贴板历史没开 / 剪贴板被占用时报「未测」；
+  它会往用户历史里留下两条标记条目，跑完把剪贴板恢复成跑之前的内容。
 
 ### `RecordFfmpegSmoke`（录屏用 ffmpeg）
 
