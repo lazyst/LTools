@@ -71,7 +71,9 @@
 ## 8. 界面
 
 - 一级页「自动触发」= `Views/Controls/TriggersView` 表格 + `Views/TriggerRuleEditDialog`。
-- 保存走 `TriggerService.Reload`（立即生效 + 重算排程 + 通知事件源）+ `TriggerStore.Modify`。
+- 保存走 `TriggerService.Reload`（立即生效 + 重算排程 + 通知事件源）+ `TriggerStore.ReplaceRules`：
+  整份写回前用「本页读到的快照」核对磁盘，会删掉本页没见过的规则就拒写并说明理由
+  （`Config/TriggerWriteGuard.cs`）。空列表保护不能只看「空不许覆盖非空」——那会把「逐条删掉最后一条」也挡住。
 - 编辑对话框是 760 左右分栏（左：说明 / 启用 / 方式 / 动作 / 动作参数；右：参数区 / 作用范围 / 高级）。
   字段能选就别让用户抄：可编辑下拉 + 预设、目录浏览、变量插入、窗口 / 进程点选器。
 - `ActionParam` / `SkipFurther` 只在事件规则显示，保存时也只对 `event` 写入。
@@ -80,6 +82,8 @@
 ## 9. 硬约束
 
 - `DomainPaths` 必须包含 `triggers.json`，否则配置每次都会整份扩写。
+- 宿主只读初始化必须 `TriggerRegistry.Load(cfg)`（照 `HotkeyRegistry.Load`）：触发页只读这份快照，
+  漏了它页面首开是 0 条，之后任何一次保存都会把 `Rules` 整份写空。
 - 新增事件类型：只改 `EventParams` 表与事件源，别在 `TriggerService` 里写 `if (type == …)`。
 - 事件类型中文短名只在 `OptionLabels`；编辑对话框的长名另有一份，两者别混用。
 - 删动作由 `ActionRemoval` 清悬空触发引用并 `ReloadFromDisk`。

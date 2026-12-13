@@ -36,6 +36,11 @@ public partial class TriggersView : UserControl
     private readonly ObservableCollection<RuleRow> _rows = new();
     private readonly ObservableCollection<HistoryRow> _history = new();
     private TriggersFile _file = new();
+    /// <summary>
+    /// 本页**读到**的那份快照（载入时 / 上一次写下去的结果）：整份写回前拿它核对来源，
+    /// 磁盘上有本页没见过的规则就拒绝写（见 <see cref="TriggerWriteGuard"/>）。
+    /// </summary>
+    private TriggersFile _origin = new();
     private bool _loading;
     private bool _loaded;
 
@@ -64,6 +69,7 @@ public partial class TriggersView : UserControl
     {
         _loaded = true;
         _file = TriggerRegistry.File.Clone();
+        _origin = _file.Clone();
         _loading = true;
         try { MasterBox.IsChecked = _file.Enabled; }
         finally { _loading = false; }
@@ -150,29 +156,47 @@ public partial class TriggersView : UserControl
     private void Save(string? keepId = null)
     {
         _file.Normalize();
+        if (Persist(_origin, _file) is { } reason)
+        {
+            // 本页读到的是空 / 过期快照（宿主只读初始化没装载时就是这种）：不写盘，
+            // 也不拿这份去换运行期规则，先按磁盘回到真实那份再让用户改。
+            RefuseSave(reason);
+            return;
+        }
+
         TriggerService.Reload(_file);   // 立即生效 + 重算排程
-        Persist(_file);
+        _origin = _file.Clone();        // 下一次保存的来源就是刚写下去这份
         PopulateRows(keepId);
     }
 
-    private static void Persist(TriggersFile file)
+    /// <summary>保存被拒：记日志、按磁盘重载本页、把理由说清楚（不静默丢改动）。</summary>
+    private void RefuseSave(string reason)
+    {
+        AppLog.Warn("Triggers", "保存被拒绝：" + reason);
+
+        string path = string.IsNullOrWhiteSpace(ConfigStore.ConfigPath)
+            ? ConfigLocator.FindPath()
+            : ConfigStore.ConfigPath;
+        TriggerService.ReloadFromDisk(path);   // 运行期与页面都回到磁盘那份
+        Reload();
+        ConfirmDialog.Info(Window.GetWindow(this), "自动触发",
+            reason + "\n\n已按磁盘重新载入规则，请再改一次。");
+    }
+
+    /// <returns>拒绝原因；<c>null</c> = 已写。</returns>
+    private static string? Persist(TriggersFile origin, TriggersFile file)
     {
         string path = string.IsNullOrWhiteSpace(ConfigStore.ConfigPath)
             ? ConfigLocator.FindPath()
             : ConfigStore.ConfigPath;
         try
         {
-            TriggerStore.Modify(path, store =>
-            {
-                var copy = file.Clone();
-                store.SchemaVersion = copy.SchemaVersion;
-                store.Enabled = copy.Enabled;
-                store.Rules = copy.Rules;
-            });
+            return TriggerStore.ReplaceRules(path, origin, file);
         }
         catch (Exception ex)
         {
             AppLog.Warn("Triggers", "保存 configs/triggers.json 失败：" + ex.Message);
+            return null;
         }
     }
 

@@ -96,4 +96,28 @@ internal static class TriggerStore
 
     public static void Modify(string path, Action<TriggersFile> change)
         => ConfigIO.ModifyDomain(path, ConfigDomain.triggers, ConfigBundle.ToTriggers, change, ConfigBundle.WriteTriggers);
+
+    /// <summary>
+    /// 设置页整份写回规则表：先拿页面读到的来源快照 <paramref name="origin"/> 与磁盘比对，
+    /// 会把页面没见过（含「页面读到空」）的规则删掉就**拒写**（见 <see cref="TriggerWriteGuard"/>）。
+    /// </summary>
+    /// <remarks>
+    /// 拒写时回调什么都不改：域文件序列化结果与磁盘一致，<c>WriteIfChanged</c> 不会落盘。
+    /// </remarks>
+    /// <returns>拒绝原因；<c>null</c> = 已写入。</returns>
+    public static string? ReplaceRules(string path, TriggersFile origin, TriggersFile file)
+    {
+        string? rejected = null;
+        ConfigIO.ModifyDomain(path, ConfigDomain.triggers, ConfigBundle.ToTriggers, store =>
+        {
+            rejected = TriggerWriteGuard.Check(origin, store);
+            if (rejected != null) return;
+
+            var copy = file.Clone();
+            store.SchemaVersion = copy.SchemaVersion;
+            store.Enabled = copy.Enabled;
+            store.Rules = copy.Rules;
+        }, ConfigBundle.WriteTriggers);
+        return rejected;
+    }
 }

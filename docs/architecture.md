@@ -76,8 +76,8 @@
 - `Core/AppRole.IsUiHost` 回答「窗口 / 交互归谁」；只有 `UiHost.App.OnStartup` 最前面调 `MarkUiHost()`。
 - `ConfigStore.ReadOnly` 只回答「这个进程能不能写配置」。**新代码判身份一律用 `AppRole.IsUiHost`**，
   别拿 `ReadOnly` 兼职。
-- 宿主启动先 `ConfigStore.UsePathOnly`，再后台 `ConfigStore.InitializeReadOnly`（读得到动作 / 面板，
-  一个字都不写：不修引用、不播种、不清 trash）；同时灌好 `AppState` 运行期缓存。
+- 宿主启动先 `ConfigStore.UsePathOnly`，再后台 `ConfigStore.InitializeReadOnly`（读得到动作 / 面板 / 热键 /
+  触发规则，一个字都不写：不修引用、不播种、不清 trash）；同时灌好 `AppState` 运行期缓存。
   动作库 / trash 的每日维护另起后台定时器（`Features.HousekeepingService`），从 24 小时后开始，不算初始化写入。
 - 宿主和主程序一样要注册 `ComboBoxAssist.Register()` / `WindowCorners.Attach()` / `WindowSizing.Attach()`。
 - 宿主启动后在 UI 空闲时 `Features.SuperPanel.Prewarm()`：建一扇面板窗口藏到屏幕外待命（不算打开）。

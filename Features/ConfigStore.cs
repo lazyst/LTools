@@ -61,6 +61,10 @@ internal static class ConfigStore
             AppConfig cfg = AppConfig.Load(configPath);
             ActionLibrary.LoadFrom(cfg);
             HotkeyRegistry.Load(cfg);
+            // 触发页只从 TriggerRegistry 读列表（照 HotkeyRegistry）：宿主里漏了这一步，页面首开
+            // 就是 0 条，之后任何一次保存都会把 configs/triggers.json 的 Rules 整份写空。
+            // 这里不调 TriggerService.Reload：宿主没有排程器与事件源，只装只读快照。
+            TriggerRegistry.Load(cfg);
             // 宿主也跑截图 / 录屏：延时秒数、录屏默认开关、导出场景这些「运行期缓存」要跟提权进程同源；
             // 宿主自己写完 settings.json 后再调一次（见 DataHost）。
             AppState.ApplySettings(cfg);
