@@ -6,12 +6,13 @@ using LTools.Config;
 using LTools.Core;
 using LTools.Features;
 using LTools.Features.Panel;
+using LTools.Native;
 
 namespace LTools.Core.SelfTest;
 
 /// <summary>
 /// 面板磁贴右键「绑定热键 / 自动触发」这一段的纯逻辑：菜单项与顺序、末项「在设置中管理」的去向、
-/// 新绑定落哪个组、已有绑定改哪一条、同键冲突的确认与取消、触发规则的窗口条件门槛。
+/// 新绑定落哪个组、已有绑定改哪一条、同键冲突的确认与取消、触发规则的窗口条件门槛与前台进程预填。
 /// </summary>
 /// <remarks>
 /// 只测纯数据 / 读改写的结果：不建菜单、不弹对话框、不开窗口（自测约定）。
@@ -30,6 +31,11 @@ internal static class PanelEntrySuite
         cases.Add(new("triggers", "面板建触发：没有窗口条件不许保存", TriggerNeedsWindowCondition));
         cases.Add(new("triggers", "面板建触发：填一条窗口条件后可保存，目标动作 = 磁贴动作", TriggerSavedForAction));
         cases.Add(new("triggers", "面板建触发：同条件不重复建，一个动作允许多条", TriggerDuplicates));
+        cases.Add(new("triggers", "面板建触发：预填前台窗口的进程名（事件固定窗口切换，其余留空）",
+            TriggerPrefillFromForeground));
+        cases.Add(new("triggers", "面板建触发：桌面 / 任务栏 / 自己的窗口不预填，门槛仍在", TriggerPrefillSkipped));
+        cases.Add(new("triggers", "面板建触发：预填的条件命中该进程、不命中别的进程", TriggerPrefillMatches));
+        cases.Add(new("triggers", "面板建触发：前台被自己抢走时退回面板唤起时记的那份", TriggerPrefillFallback));
     }
 
     // ============ 菜单 ============
@@ -235,7 +241,117 @@ internal static class PanelEntrySuite
         finally { Cleanup(anchor); }
     }
 
+    // ============ 预填（点击那一刻的前台窗口） ============
+
+    /// <summary>前台是记事本：预填进程名，事件固定窗口切换，其余字段留空。</summary>
+    private static void TriggerPrefillFromForeground()
+    {
+        TriggerRule rule = TriggerPrefill.Draft(Notepad, "act1");
+
+        Check.Equal("act1", rule.ActionRef, "目标动作 = 磁贴动作");
+        Check.Equal(TriggerKind.@event, rule.Kind, "触发方式固定「事件」");
+        Check.Equal("window.foreground", rule.EventType, "事件类型固定「窗口切换」");
+        Check.True(rule.Enabled, "新规则默认启用");
+        Check.Equal(1, rule.Params?.Count ?? 0, "只预填一条条件");
+        Check.Equal("notepad.exe", rule.Params?["process"], "进程名取自前台窗口");
+        Check.False(rule.Params!.ContainsKey("title"), "不填窗口标题（标题会变）");
+        Check.False(rule.Params.ContainsKey("class"), "不加窗口类名（进程条件已能命中该窗口）");
+        Check.False(rule.Params.ContainsKey("prevProcess"), "不填「上一个进程」");
+        Check.Equal("", rule.Note, "说明留空");
+        Check.True(rule.Scope == null, "作用范围留空");
+        Check.True(rule.IntervalMs == null && rule.Cron == null && rule.DailyAt == null, "定时字段留空");
+        Check.True(TriggerOps.WindowConditionError(rule) == null, "预填后直接过「至少一条窗口条件」");
+    }
+
+    /// <summary>桌面 / 任务栏 / 我们自己的窗口：不预填，门槛照旧。</summary>
+    private static void TriggerPrefillSkipped()
+    {
+        var skipped = new (string Name, ForegroundApp? App)[]
+        {
+            ("桌面", Desktop),
+            ("任务栏", Taskbar),
+            ("LTools.exe", OwnExecutor),
+            ("UiHost.exe", OwnHost),
+            ("取不到前台", null),
+        };
+
+        foreach (var (name, app) in skipped)
+        {
+            TriggerRule draft = TriggerPrefill.Draft(app, "act1");
+            Check.True(draft.Params == null || draft.Params.Count == 0, $"{name}为前台：不预填条件");
+            Check.Equal("act1", draft.ActionRef, $"{name}为前台：目标动作仍然填好");
+            Check.True(TriggerOps.WindowConditionError(draft) != null, $"{name}为前台：没有条件就保存被拒");
+        }
+    }
+
+    /// <summary>预填的进程条件命中该窗口、不命中别的进程（同一纯判断 = 运行时投递用的那一个）。</summary>
+    private static void TriggerPrefillMatches()
+    {
+        TriggerRule rule = TriggerPrefill.Draft(Notepad, "act1");
+
+        Check.True(EventMatcher.Matches(rule, WindowEvent("notepad.exe", "无标题 - 记事本", "Notepad")),
+            "命中同一个进程的窗口");
+        Check.True(EventMatcher.Matches(rule, WindowEvent("notepad.exe", "另一个标题", "Notepad")),
+            "同一进程换了标题仍然命中");
+        Check.True(EventMatcher.Matches(rule, WindowEvent("notepad.exe", "另存为", "#32770")),
+            "同一进程的另一个窗口类也命中（只按进程就不误伤）");
+        Check.False(EventMatcher.Matches(rule, WindowEvent("chrome.exe", "某页面 - Google Chrome", "Chrome_WidgetWin_1")),
+            "不命中别的进程");
+        Check.False(EventMatcher.Matches(rule, WindowEvent("explorer.exe", "下载", "CabinetWClass")),
+            "不命中别的进程（explorer）");
+    }
+
+    /// <summary>实时前台的选取：可用就用实时的；被自己抢走时退回面板唤起时那份。</summary>
+    private static void TriggerPrefillFallback()
+    {
+        Check.True(ReferenceEquals(Chrome, TriggerPrefill.Choose(Chrome, Notepad)),
+            "实时前台可用：用它");
+        Check.True(ReferenceEquals(Notepad, TriggerPrefill.Choose(OwnHost, Notepad)),
+            "前台被面板 / 菜单 / 设置抢走：退回唤起面板时记的那份");
+        Check.True(ReferenceEquals(Notepad, TriggerPrefill.Choose(null, Notepad)),
+            "取不到前台：用唤起面板时那份");
+        Check.True(TriggerPrefill.Choose(Desktop, Notepad) == null,
+            "前台是桌面：不预填（不拿唤起时那份顶）");
+        Check.True(TriggerPrefill.Choose(OwnHost, OwnExecutor) == null,
+            "唤起时前台也是自己的窗口：不预填");
+        Check.True(TriggerPrefill.IsTarget(Notepad), "记事本可以当目标");
+        Check.False(TriggerPrefill.IsTarget(Taskbar), "任务栏不能当目标");
+        Check.False(TriggerPrefill.IsTarget(OwnHost), "宿主窗口不能当目标");
+    }
+
     // ============ 造数据 ============
+
+    private static readonly ForegroundApp Notepad = new(
+        IntPtr.Zero, @"C:\Windows\System32\notepad.exe", "notepad.exe", "无标题 - 记事本", "Notepad");
+
+    private static readonly ForegroundApp Chrome = new(
+        IntPtr.Zero, @"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        "chrome.exe", "某页面 - Google Chrome", "Chrome_WidgetWin_1");
+
+    private static readonly ForegroundApp Desktop = new(
+        IntPtr.Zero, @"C:\Windows\explorer.exe", "explorer.exe", "", "Progman");
+
+    private static readonly ForegroundApp Taskbar = new(
+        IntPtr.Zero, @"C:\Windows\explorer.exe", "explorer.exe", "", "Shell_TrayWnd");
+
+    private static readonly ForegroundApp OwnHost = new(
+        IntPtr.Zero, @"C:\Program Files\LTools\UiHost.exe", "UiHost.exe", "面板", "HwndWrapper");
+
+    private static readonly ForegroundApp OwnExecutor = new(
+        IntPtr.Zero, @"C:\Program Files\LTools\LTools.exe", "LTools.exe", "LTools", "#32770");
+
+    /// <summary>一次窗口切换事件的字段（与 <see cref="WindowForegroundSource"/> 投递的一致）。</summary>
+    private static TriggerEvent WindowEvent(string process, string title, string className) => new()
+    {
+        EventType = "window.foreground",
+        Fields = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["process"] = process,
+            ["title"] = title,
+            ["class"] = className,
+        },
+    };
+
 
     private static HotkeyBinding Binding(string actionId, string chord) => new()
     {

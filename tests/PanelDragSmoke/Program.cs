@@ -883,46 +883,183 @@ internal static class Program
                     hotkeys.Groups.SelectMany(g => g.Bindings).First(b => b.ActionId == tileAction).Chord
                     == "capslock+f9");
 
-                // ⑱ 自动触发：不预填条件；没窗口条件保存被拒；填一条进程后写进 triggers.json。
-                bool triggerDriven = OpenAndDrive(triggerDialogType, () => ClickMenuEntry(entryMenu, "自动触发"),
-                    dialog =>
+                // ⑱ 自动触发预填（2026-12-14 用户改主意）：前台真实记事本 → 进程条件已填 notepad.exe、
+                //    事件固定「窗口切换」、其余字段留空；预填值可改，保存后写进 triggers.json。
+                Type fgCaptureType = Lt.GetType("LTools.Native.ForegroundApp", true)!;
+                object? CaptureForeground() => fgCaptureType.GetMethod("Capture", Any)!.Invoke(null, null);
+                string ExeNameOf(object? app) => (string?)app?.GetType().GetProperty("ExeName")!.GetValue(app) ?? "";
+                string ClassOf(object? app) => (string?)app?.GetType().GetProperty("ClassName")!.GetValue(app) ?? "";
+
+                System.Diagnostics.Process? notepad = null;
+                IntPtr notepadHwnd = IntPtr.Zero;
+                try
+                {
+                    System.Diagnostics.Process.Start("notepad.exe");
+                    DateTime wait = DateTime.UtcNow.AddSeconds(10);
+                    while (notepad == null && DateTime.UtcNow < wait)
                     {
-                        var actionBox = (TextBox)dialog.FindName("ActionBox");
-                        var kindBox = (ComboBox)dialog.FindName("KindBox");
-                        var errorText = (TextBlock)dialog.FindName("ErrorText");
-                        Check("⑱ 目标动作预填成这块磁贴的动作", actionBox.Text == "冒烟动作 3", actionBox.Text);
-                        Check("⑱ 触发方式没预填（默认「定时」）",
-                            (kindBox.SelectedItem as ComboBoxItem)?.Tag as string == "timer",
-                            (kindBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "(空)");
+                        // Win11 的记事本是打包应用：启动器进程很快就退，窗口在另一个 notepad 进程上，
+                        // 所以按进程名找那个「有主窗口」的，而不是盯着 Process.Start 返回的那个。
+                        foreach (System.Diagnostics.Process candidate in
+                                 System.Diagnostics.Process.GetProcessesByName("notepad"))
+                        {
+                            if (candidate.MainWindowHandle == IntPtr.Zero) { candidate.Dispose(); continue; }
+                            notepad = candidate;
+                            notepadHwnd = candidate.MainWindowHandle;
+                            break;
+                        }
+                        if (notepad == null) Pump(null, 150);
+                    }
+                    Check("⑱ 记事本窗口建出来了", notepadHwnd != IntPtr.Zero, notepadHwnd.ToString("X"));
 
-                        ClickDialog(triggerDialogType, dialog, "Ok_Click");
-                        Check("⑱ 没有窗口条件：保存被拒", errorText.Visibility == Visibility.Visible, errorText.Text);
-                        Check("⑱ 保存被拒时对话框不关", dialog.IsVisible);
+                    if (notepadHwnd != IntPtr.Zero)
+                    {
+                        Type windowActionType = Lt.GetType("LTools.Features.WindowAction", true)!;
+                        windowActionType.GetMethod("ActivateNoWait", Any)!
+                            .Invoke(null, new object?[] { notepadHwnd });
+                        Pump(null, 400);
 
-                        foreach (ComboBoxItem item in kindBox.Items)
-                            if (item.Tag as string == "event") kindBox.SelectedItem = item;
-                        ClickDialog(triggerDialogType, dialog, "Ok_Click");
-                        Check("⑱ 选了事件但没填条件：仍然被拒",
-                            errorText.Visibility == Visibility.Visible, errorText.Text);
+                        // 前台是否稳定：右键菜单本身会不会把前台挪走（探针菜单，不点任何项）。
+                        object? beforeMenu = CaptureForeground();
+                        var probeMenu = new ContextMenu
+                        {
+                            Placement = PlacementMode.AbsolutePoint,
+                            HorizontalOffset = 240,
+                            VerticalOffset = 240,
+                        };
+                        probeMenu.Items.Add(new MenuItem { Header = "探针" });
+                        probeMenu.IsOpen = true;
+                        Pump(null, 250);
+                        object? duringMenu = CaptureForeground();
+                        probeMenu.IsOpen = false;
+                        Pump(null, 150);
+                        object? afterMenu = CaptureForeground();
+                        Console.WriteLine($"PROBE foreground before={ExeNameOf(beforeMenu)} "
+                            + $"menuOpen={ExeNameOf(duringMenu)}({ClassOf(duringMenu)}) after={ExeNameOf(afterMenu)}");
 
-                        var host = (StackPanel)dialog.FindName("ParamsHost");
-                        TextBox? processBox = ParamBox(host, "进程名");
-                        Check("⑱ 事件参数表里有「进程名」一行", processBox != null);
-                        if (processBox != null) processBox.Text = "chrome.exe";
-                        Pump(dialog, 150);   // 让切换后的「事件设置」与参数行先布局出来，截图才是最终样子
-                        SaveShot(dialog, Path.Combine(shots, "trigger-dialog.png"));
+                        // 唤起面板时记录的那份（正式链路由 SuperPanel.Adopt 写入）：菜单抢前台时用它兜底。
+                        panelType.GetField("_foreground", Any)!.SetValue(reopened,
+                            fgCaptureType.GetMethod("FromHandle", Any)!.Invoke(null, new object?[] { notepadHwnd }));
 
-                        ClickDialog(triggerDialogType, dialog, "Ok_Click");
+                        bool prefilled = OpenAndDrive(triggerDialogType, () => ClickMenuEntry(entryMenu, "自动触发"),
+                            dialog =>
+                            {
+                                var actionBox = (TextBox)dialog.FindName("ActionBox");
+                                var kindBox = (ComboBox)dialog.FindName("KindBox");
+                                var eventTypeBox = (ComboBox)dialog.FindName("EventTypeBox");
+                                var host = (StackPanel)dialog.FindName("ParamsHost");
+                                TextBox? processBox = ParamBox(host, "进程名");
+                                string title = ParamBox(host, "窗口标题")?.Text ?? "";
+                                string className = ParamBox(host, "窗口类名")?.Text ?? "";
+
+                                Check("⑱ 目标动作预填成这块磁贴的动作", actionBox.Text == "冒烟动作 3", actionBox.Text);
+                                Check("⑱ 触发方式固定「事件」",
+                                    (kindBox.SelectedItem as ComboBoxItem)?.Tag as string == "event",
+                                    (kindBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "(空)");
+                                Check("⑱ 事件类型固定「窗口切换」",
+                                    (eventTypeBox.SelectedItem as ComboBoxItem)?.Tag as string == "window.foreground",
+                                    (eventTypeBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "(空)");
+                                Check("⑱ 进程条件 = 前台窗口的进程名",
+                                    string.Equals(processBox?.Text, "notepad.exe", StringComparison.OrdinalIgnoreCase),
+                                    processBox?.Text ?? "(没有这一行)");
+                                Check("⑱ 预填值可改（不是只读展示）",
+                                    processBox is { IsReadOnly: false, IsEnabled: true },
+                                    processBox == null ? "(没有)" : $"ReadOnly={processBox.IsReadOnly} Enabled={processBox.IsEnabled}");
+                                Check("⑱ 其余条件留空（窗口标题 / 窗口类名）", title == "" && className == "",
+                                    (title.Length == 0 ? "(空)" : title) + " / " + (className.Length == 0 ? "(空)" : className));
+                                Check("⑱ 说明留空", ((TextBox)dialog.FindName("NoteBox")).Text == "",
+                                    ((TextBox)dialog.FindName("NoteBox")).Text);
+
+                                Pump(dialog, 150);
+                                SaveShot(dialog, Path.Combine(shots, "trigger-prefill-notepad.png"));
+                                ClickDialog(triggerDialogType, dialog, "Ok_Click");
+                            });
+                        Check("⑱ 预填后直接能保存", prefilled);
+
+                        var triggers = AppConfig.Load(configPath).Triggers!;
+                        Check("⑱ 规则写进去了（1 条）", triggers.Rules.Count == 1, triggers.Rules.Count.ToString());
+                        Check("⑱ 目标动作 = 磁贴的动作", triggers.Rules.FirstOrDefault()?.ActionRef == tileAction,
+                            triggers.Rules.FirstOrDefault()?.ActionRef ?? "(空)");
+                        Check("⑱ 落盘的进程条件 = notepad.exe",
+                            string.Equals(triggers.Rules.FirstOrDefault()?.Params?.GetValueOrDefault("process"),
+                                "notepad.exe", StringComparison.OrdinalIgnoreCase),
+                            triggers.Rules.FirstOrDefault()?.Params?.GetValueOrDefault("process") ?? "(空)");
+                        Check("⑱ 落盘的事件 = 窗口切换",
+                            triggers.Rules.FirstOrDefault()?.EventType == "window.foreground",
+                            triggers.Rules.FirstOrDefault()?.EventType ?? "(空)");
+                    }
+                }
+                finally
+                {
+                    try { if (notepad is { HasExited: false }) notepad.Kill(); } catch { /* 已经退了 */ }
+                    Pump(null, 200);
+                }
+
+                // ⑲ 前台是桌面（唤起面板时记的也是桌面）：不预填；没有条件保存被拒；手填一条能存。
+                {
+                    object desktopApp = fgCaptureType.GetConstructors(Any)[0].Invoke(new object?[]
+                    {
+                        IntPtr.Zero, @"C:\Windows\explorer.exe", "explorer.exe", "", "Progman",
                     });
-                Check("⑱ 填了一条窗口条件后保存成功", triggerDriven);
+                    panelType.GetField("_foreground", Any)!.SetValue(reopened, desktopApp);
 
-                var triggers = AppConfig.Load(configPath).Triggers!;
-                Check("⑱ 触发页能看到的规则写进去了", triggers.Rules.Count == 1, triggers.Rules.Count.ToString());
-                Check("⑱ 目标动作 = 磁贴的动作", triggers.Rules.FirstOrDefault()?.ActionRef == tileAction,
-                    triggers.Rules.FirstOrDefault()?.ActionRef ?? "(空)");
-                Check("⑱ 窗口条件原样落盘",
-                    triggers.Rules.FirstOrDefault()?.Params?.GetValueOrDefault("process") == "chrome.exe",
-                    triggers.Rules.FirstOrDefault()?.Params?.GetValueOrDefault("process") ?? "(空)");
+                    // 实时前台做成不可用：自己的探针窗口拿前台（正式链路里是面板 / 菜单）。
+                    Window ownProbe = new()
+                    {
+                        Width = 220,
+                        Height = 120,
+                        WindowStartupLocation = WindowStartupLocation.Manual,
+                        Left = 380,
+                        Top = 420,
+                    };
+                    ownProbe.Show();
+                    ownProbe.Activate();
+                    Pump(ownProbe, 250);
+                    object? liveNow = CaptureForeground();
+                    Console.WriteLine($"PROBE desktop case foreground={ExeNameOf(liveNow)}({ClassOf(liveNow)})");
+
+                    bool emptyDriven = OpenAndDrive(triggerDialogType, () => ClickMenuEntry(entryMenu, "自动触发"),
+                        dialog =>
+                        {
+                            var eventTypeBox = (ComboBox)dialog.FindName("EventTypeBox");
+                            var errorText = (TextBlock)dialog.FindName("ErrorText");
+                            var host = (StackPanel)dialog.FindName("ParamsHost");
+                            TextBox? processBox = ParamBox(host, "进程名");
+                            string title = ParamBox(host, "窗口标题")?.Text ?? "";
+                            string className = ParamBox(host, "窗口类名")?.Text ?? "";
+
+                            Check("⑲ 桌面为前台：进程条件留空", (processBox?.Text ?? "") == "",
+                                processBox?.Text ?? "(没有这一行)");
+                            Check("⑲ 桌面为前台：窗口标题 / 类名也留空", title == "" && className == "",
+                                (title.Length == 0 ? "(空)" : title) + " / " + (className.Length == 0 ? "(空)" : className));
+                            Check("⑲ 事件仍固定「窗口切换」",
+                                (eventTypeBox.SelectedItem as ComboBoxItem)?.Tag as string == "window.foreground",
+                                (eventTypeBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "(空)");
+
+                            ClickDialog(triggerDialogType, dialog, "Ok_Click");
+                            Check("⑲ 没有条件：保存被拒", errorText.Visibility == Visibility.Visible, errorText.Text);
+                            Check("⑲ 保存被拒时对话框不关", dialog.IsVisible);
+                            Pump(dialog, 120);
+                            SaveShot(dialog, Path.Combine(shots, "trigger-prefill-empty.png"));
+
+                            // 空值也能手填：填一条进程条件后保存成功（门槛在看条件，不在预填）。
+                            if (processBox != null) processBox.Text = "chrome.exe";
+                            ClickDialog(triggerDialogType, dialog, "Ok_Click");
+                        });
+                    Check("⑲ 手填一条窗口条件后保存成功", emptyDriven);
+
+                    var triggers2 = AppConfig.Load(configPath).Triggers!;
+                    Check("⑲ 第二条规则也落在同一个动作上",
+                        triggers2.Rules.Count == 2 && triggers2.Rules[1].ActionRef == tileAction,
+                        triggers2.Rules.Count.ToString());
+                    Check("⑲ 手填的进程条件原样落盘",
+                        triggers2.Rules.Count == 2
+                        && triggers2.Rules[1].Params?.GetValueOrDefault("process") == "chrome.exe",
+                        triggers2.Rules.ElementAtOrDefault(1)?.Params?.GetValueOrDefault("process") ?? "(空)");
+
+                    ownProbe.Close();
+                    Pump(null, 120);
+                }
             }
 
             reopened.Close();

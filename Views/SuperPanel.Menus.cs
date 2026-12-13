@@ -241,14 +241,17 @@ public partial class SuperPanelWindow
     }
 
     /// <summary>
-    /// 为一个动作新建一条触发规则：对话框里自己选触发方式与条件（不预填任何值），
+    /// 为一个动作新建一条触发规则：事件固定「窗口切换」，前台拿得到进程名时预填成窗口条件；
     /// 至少一条窗口条件才写得下去；目标动作就是这块磁贴的动作。
     /// </summary>
     private void AddTriggerFor(string actionId)
     {
+        // 预填取「点击那一刻」的前台；右键菜单 / 面板自己拿了前台时退回唤起面板时记的那一份。
+        TriggerRule draft = TriggerPrefill.Draft(
+            TriggerPrefill.Choose(ForegroundApp.Capture(), _foreground), actionId);
+
         using var aside = Features.SuperPanel.StepAside();
-        var rule = TriggerRuleEditDialog.Show(null, new TriggerRule { ActionRef = actionId },
-            TriggerOps.WindowConditionError);
+        var rule = TriggerRuleEditDialog.Show(null, draft, TriggerOps.WindowConditionError);
         if (rule == null) return;
 
         TriggerAddResult added = TriggerOps.Add(ConfigStore.Anchor, rule);
