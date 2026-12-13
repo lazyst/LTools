@@ -257,8 +257,265 @@ internal static class Program
         RenderPreview(view, 1180, 700, "view.png");
         RenderPreview(view, 660, 700, "view-narrow.png");   // ≈ 设置窗口拉到最小 820 时的内容区
 
+        // 移到其他预设组：右键菜单（候选组）+ 移过去之后的目标组（两张截图）。
+        MoveGroupSegment(view);
+
         // capslock 前缀的组合键解析由 --selftest --filter hotkeys 断言（HotkeyChord 是 internal）。
     }
+
+    /// <summary>
+    /// 「移到其他预设组」：真开一页热键页 → 右键菜单（候选组列表）→ 移到目标组（截图）→ 多选一起移。
+    /// 写盘走 <c>HotkeyOps</c>，配置落在临时数据根里（不碰用户数据根）。
+    /// </summary>
+    private static void MoveGroupSegment(HotkeysView view)
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ltools-hotkey-move-" + Guid.NewGuid().ToString("N")[..8]);
+        string anchor = Path.Combine(root, "LTools.json");
+        string shots = Path.Combine(Path.GetTempPath(), "opencode", "hotkey-move-group");
+
+        var moveFile = new HotkeyFile();
+        moveFile.Groups.Add(new HotkeyGroup
+        {
+            Id = "g1",
+            Name = "组一",
+            Bindings =
+            {
+                new HotkeyBinding { Id = "b1", Chord = "capslock+h", ActionId = "common.capture", Note = "取选区" },
+                new HotkeyBinding { Id = "b2", Chord = "f9", ActionId = "ltools.panel" },
+                new HotkeyBinding { Id = "b3", Chord = "f8", ActionId = "ltools.note" },
+            },
+        });
+        moveFile.Groups.Add(new HotkeyGroup { Id = "g2", Name = "工作" });
+        moveFile.Groups.Add(new HotkeyGroup { Id = "g4", Name = "临时" });
+        moveFile.Groups.Add(new HotkeyGroup { Id = "g3", Name = "CapsLock 经典", BuiltIn = true });
+        moveFile.Normalize();
+
+        // 临时数据根：配置锚点指向它，之后 HotkeyOps 的读改写都落在临时目录。
+        Type storeType = typeof(HotkeyFile).Assembly.GetType("LTools.Features.ConfigStore", true)!;
+        storeType.GetMethod("UsePathOnly", Any)!.Invoke(null, new object[] { anchor });
+        typeof(HotkeysView).GetMethod("Persist", Any)!.Invoke(null, new object[] { moveFile });
+        LoadRegistry(moveFile);
+
+        var host = new Window
+        {
+            Width = 1180,
+            Height = 700,
+            WindowStartupLocation = WindowStartupLocation.Manual,
+            Left = 40,
+            Top = 40,
+            Background = (Brush)Application.Current.FindResource("BgBrush"),
+            Content = view,
+        };
+        host.Show();
+        host.UpdateLayout();
+        Pump(250);
+        view.Reload();
+        Pump(250);
+
+        var grid = (DataGrid)Field(view, "BindingGrid")!;
+        var groupList = (ListBox)Field(view, "GroupList")!;
+        Check("移动段：热键表列出现在组里的 3 条", grid.Items.Count == 3, grid.Items.Count.ToString());
+
+        // ① 右键菜单：只有「移到其他预设组 ▸」，候选 = 工作 / 临时（当前组、内置组都不列）
+        var current = (HotkeysView.BindingRow)grid.Items[0]!;
+        var menu = (ContextMenu?)Invoke(view, "BuildBindingMenu", current);
+        Check("右键菜单建出来了", menu != null);
+
+        var move = menu?.Items.OfType<MenuItem>().FirstOrDefault();
+        Check("菜单里是「移到其他预设组」", move?.Header as string == "移到其他预设组",
+            move?.Header as string ?? "(空)");
+        var names = move?.Items.OfType<MenuItem>().Select(item => item.Header as string ?? "").ToList()
+            ?? new List<string>();
+        Check("候选组 = 工作 / 临时（当前组与内置组都不列）",
+            string.Join(",", names) == "工作,临时", string.Join(",", names));
+
+        if (menu != null && move != null)
+        {
+            menu.PlacementTarget = grid;
+            menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Center;
+            menu.IsOpen = true;
+            Pump(250);
+
+            // 展开子菜单再截图：看的是一眼能选的组名，不是「移到其他预设组 ▸」这一行。
+            move.IsSubmenuOpen = true;
+            Pump(300);
+            SaveMenuShot(move, Path.Combine(shots, "move-menu.png"));
+
+            move.IsSubmenuOpen = false;
+            menu.IsOpen = false;
+            Pump(120);
+        }
+
+        // ② 移到「工作」：目标组里出现、原组消失、条目数与字段不变、选中跟过去
+        var target = moveFile.Groups.First(g => g.Id == "g2");
+        Invoke(view, "MoveSelectedTo", target);
+        Pump(250);
+
+        HotkeyFile afterMove = AppConfig.Load(anchor).Hotkeys!;
+        var from = afterMove.Groups.First(g => g.Id == "g1");
+        var to = afterMove.Groups.First(g => g.Id == "g2");
+        Check("移动后：目标组里有这一条", to.Bindings.Any(b => b.Id == "b1"),
+            string.Join(",", to.Bindings.Select(b => b.Id)));
+        Check("移动后：原组里没有了", !from.Bindings.Any(b => b.Id == "b1"),
+            string.Join(",", from.Bindings.Select(b => b.Id)));
+        Check("移动后：条目数不变", afterMove.Groups.Sum(g => g.Bindings.Count) == 3,
+            afterMove.Groups.Sum(g => g.Bindings.Count).ToString());
+
+        HotkeyBinding? moved = to.Bindings.FirstOrDefault(b => b.Id == "b1");
+        Check("移动后：组合键 / 动作 / 备注 / Id 都没变",
+            moved is { Chord: "capslock+h", ActionId: "common.capture", Note: "取选区", Id: "b1" },
+            moved == null ? "(没了)" : $"{moved.Id} {moved.Chord} {moved.ActionId} {moved.Note}");
+
+        var groupRow = groupList.SelectedItem as HotkeysView.GroupRow;
+        Check("移动后：左边切到目标组", groupRow?.Source.Id == "g2", groupRow?.Source.Id ?? "(空)");
+        var selected = grid.SelectedItems.OfType<HotkeysView.BindingRow>().Select(r => r.Source.Id).ToList();
+        Check("移动后：选中跟着过去", selected.Count == 1 && selected[0] == "b1", string.Join(",", selected));
+
+        SaveShot(view, Path.Combine(shots, "move-target.png"), withBackground: true);
+
+        // ③ 多选一次移：回「组一」选中两条 → 一起移到「临时」，选中仍然跟过去
+        groupList.SelectedIndex = 0;
+        Pump(150);
+        grid.SelectedItems.Clear();
+        foreach (var row in grid.Items.OfType<HotkeysView.BindingRow>()) grid.SelectedItems.Add(row);
+        Check("多选：选中两条", grid.SelectedItems.Count == 2, grid.SelectedItems.Count.ToString());
+
+        var temp = afterMove.Groups.First(g => g.Id == "g4");
+        Invoke(view, "MoveSelectedTo", temp);
+        Pump(250);
+
+        HotkeyFile afterMulti = AppConfig.Load(anchor).Hotkeys!;
+        Check("多选移动：两条都落到目标组",
+            afterMulti.Groups.First(g => g.Id == "g4").Bindings.Count == 2,
+            afterMulti.Groups.First(g => g.Id == "g4").Bindings.Count.ToString());
+        Check("多选移动：原组清空", afterMulti.Groups.First(g => g.Id == "g1").Bindings.Count == 0,
+            afterMulti.Groups.First(g => g.Id == "g1").Bindings.Count.ToString());
+
+        var multiSelected = grid.SelectedItems.OfType<HotkeysView.BindingRow>().Select(r => r.Source.Id).ToList();
+        Check("多选移动：选中跟着过去",
+            multiSelected.Count == 2 && multiSelected.Contains("b2") && multiSelected.Contains("b3"),
+            string.Join(",", multiSelected));
+        Check("多选移动：左边切到「临时」",
+            (groupList.SelectedItem as HotkeysView.GroupRow)?.Source.Id == "g4",
+            (groupList.SelectedItem as HotkeysView.GroupRow)?.Source.Id ?? "(空)");
+
+        host.Content = null;
+        host.Close();
+        Pump(120);
+        try { Directory.Delete(root, recursive: true); } catch { /* 临时目录 */ }
+    }
+
+    private static void Pump(int ms = 200)
+    {
+        var frame = new System.Windows.Threading.DispatcherFrame();
+        var timer = new System.Windows.Threading.DispatcherTimer(
+            TimeSpan.FromMilliseconds(ms), System.Windows.Threading.DispatcherPriority.Background,
+            (_, _) => frame.Continue = false, System.Windows.Threading.Dispatcher.CurrentDispatcher);
+        timer.Start();
+        System.Windows.Threading.Dispatcher.PushFrame(frame);
+        timer.Stop();
+    }
+
+    /// <summary>把一块界面（窗口 / 右键菜单）画成 png：给人看，不做断言。</summary>
+    /// <param name="withBackground">先铺一层页面底色（控件本身背景透明时不留黑边）。</param>
+    private static void SaveShot(FrameworkElement visual, string path, bool withBackground = false)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            visual.UpdateLayout();
+            double w = Math.Max(visual.ActualWidth, 1);
+            double h = Math.Max(visual.ActualHeight, 1);
+
+            var bmp = new RenderTargetBitmap((int)Math.Ceiling(w * 2), (int)Math.Ceiling(h * 2),
+                192, 192, PixelFormats.Pbgra32);
+            if (withBackground)
+            {
+                var background = (Brush)Application.Current.FindResource("BgBrush");
+                var drawing = new DrawingVisual();
+                using (DrawingContext dc = drawing.RenderOpen())
+                {
+                    dc.DrawRectangle(background, null, new Rect(0, 0, w, h));
+                    dc.DrawRectangle(new VisualBrush(visual), null, new Rect(0, 0, w, h));
+                }
+                bmp.Render(drawing);
+            }
+            else
+            {
+                bmp.Render(visual);
+            }
+
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(bmp));
+            using var stream = File.Create(path);
+            encoder.Save(stream);
+            Console.WriteLine("截图：" + path);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("截图失败：" + ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// 右键菜单 + 已展开的子菜单拼成一张图（子菜单是独立的 Popup，单独渲染父项只剩一行）。
+    /// 取不到子菜单就退回只画父项。
+    /// </summary>
+    private static void SaveMenuShot(MenuItem parent, string path)
+    {
+        var popup = parent.Template?.FindName("PART_Popup", parent)
+            as System.Windows.Controls.Primitives.Popup;
+        if (popup?.Child is not FrameworkElement submenu || submenu.ActualWidth <= 0)
+        {
+            SaveShot(parent, path);
+            return;
+        }
+
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            parent.UpdateLayout();
+            submenu.UpdateLayout();
+
+            double pw = Math.Max(parent.ActualWidth, 1);
+            double ph = Math.Max(parent.ActualHeight, 1);
+            double sw = Math.Max(submenu.ActualWidth, 1);
+            double sh = Math.Max(submenu.ActualHeight, 1);
+            const double gap = 10;
+            const double pad = 12;
+
+            double w = pw + gap + sw + pad * 2;
+            double h = Math.Max(ph, sh) + pad * 2;
+            var background = (Brush)Application.Current.FindResource("BgBrush");
+
+            var drawing = new DrawingVisual();
+            using (DrawingContext dc = drawing.RenderOpen())
+            {
+                dc.DrawRectangle(background, null, new Rect(0, 0, w, h));
+                dc.DrawRectangle(new VisualBrush(parent), null,
+                    new Rect(pad, (h - ph) / 2, pw, ph));
+                dc.DrawRectangle(new VisualBrush(submenu), null,
+                    new Rect(pad + pw + gap, (h - sh) / 2, sw, sh));
+            }
+
+            var bmp = new RenderTargetBitmap((int)Math.Ceiling(w * 2), (int)Math.Ceiling(h * 2),
+                192, 192, PixelFormats.Pbgra32);
+            bmp.Render(drawing);
+
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(bmp));
+            using var stream = File.Create(path);
+            encoder.Save(stream);
+            Console.WriteLine("截图：" + path);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("截图失败：" + ex.Message);
+        }
+    }
+
+    private static object? Invoke(object instance, string method, params object?[] args) =>
+        instance.GetType().GetMethod(method, Any)!.Invoke(instance, args);
 
     /// <summary>把一块界面渲染成 png（人眼看工具行会不会挤 / 组行第二行对不对 / 名单行对不对齐）。</summary>
     private static void RenderPreview(FrameworkElement content, int width, int height, string name)
@@ -388,7 +645,7 @@ internal static class Program
         instance.GetType().GetField(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
             ?.GetValue(instance);
 
-    private static void Check(string what, bool ok, string detail)
+    private static void Check(string what, bool ok, string detail = "")
     {
         if (ok)
         {

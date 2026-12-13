@@ -103,6 +103,7 @@ internal static class SelfTestRunner
         SettingsNavSuite.Register(cases);
         QuickSearchSuite.Register(cases);
         HotkeySuite.Register(cases);
+        HotkeyMoveSuite.Register(cases);
         PanelEntrySuite.Register(cases);
         MacroSuite.Register(cases);
         GuideSuite.Register(cases);

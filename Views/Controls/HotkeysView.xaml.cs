@@ -486,6 +486,97 @@ public partial class HotkeysView : UserControl
         Dispatcher.BeginInvoke(new Action(() => EditBinding_Click(sender, e)));
     }
 
+    // ============ 移到其他预设组 ============
+
+    /// <summary>
+    /// 右键菜单必须在**按下时**就装好（WPF 的菜单服务在 <c>ContextMenuOpening</c> 触发后才取菜单，
+    /// 在事件里现赋赶不上，第一次右键只存不弹）；键盘（Shift+F10）仍走 Opening 兜底。
+    /// </summary>
+    private void BindingGrid_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e) =>
+        BindingGrid.ContextMenu = BuildBindingMenu(RowAt(e.OriginalSource as DependencyObject));
+
+    private void BindingGrid_ContextMenuOpening(object sender, ContextMenuEventArgs e) =>
+        BindingGrid.ContextMenu = BuildBindingMenu(RowAt(e.OriginalSource as DependencyObject));
+
+    private static BindingRow? RowAt(DependencyObject? source) =>
+        VisualTree.FindAncestor<DataGridRow>(source)?.Item as BindingRow;
+
+    /// <summary>
+    /// 绑定的右键菜单：只有「移到其他预设组 ▸」一项（移动只有这一个入口）。
+    /// 候选组每次从当前配置现算（<see cref="HotkeyOps.MoveTargets"/>）：当前组不列、内置组不列，
+    /// 组增删后菜单跟着变。
+    /// </summary>
+    /// <remarks>右键点在某一行上时：这一行已在多选里就保留整组，否则先把它单独选中——菜单说的「选中」与高亮一致。</remarks>
+    private ContextMenu? BuildBindingMenu(BindingRow? row)
+    {
+        if (row == null || _group == null) return null;   // 表头 / 空白处不弹
+
+        if (!BindingGrid.SelectedItems.Contains(row))
+        {
+            BindingGrid.SelectedItems.Clear();
+            BindingGrid.SelectedItem = row;
+        }
+
+        var move = new MenuItem { Header = "移到其他预设组" };
+        var targets = HotkeyOps.MoveTargets(_file, _group.Id);
+        if (targets.Count == 0)
+        {
+            move.IsEnabled = false;
+            move.ToolTip = "没有别的可移入的预设组";
+        }
+        foreach (var target in targets)
+        {
+            var item = new MenuItem { Header = target.Name };
+            item.Click += (_, _) => MoveSelectedTo(target);
+            move.Items.Add(item);
+        }
+
+        var menu = new ContextMenu();
+        menu.Items.Add(move);
+        return menu;
+    }
+
+    /// <summary>
+    /// 把选中的几条一起移到目标组：只改归属（组合键 / 动作 / 范围 / 备注 / Id 原样）；
+    /// 目标组里已有同一个组合键时先确认「仍然保存」，取消就什么都不动。
+    /// 移完切到目标组，并把刚移过去的那几条选中。
+    /// </summary>
+    private void MoveSelectedTo(HotkeyGroup target)
+    {
+        if (_group == null || string.Equals(_group.Id, target.Id, StringComparison.Ordinal)) return;
+
+        var moving = BindingGrid.SelectedItems.OfType<BindingRow>().Select(r => r.Source).ToList();
+        if (moving.Count == 0) return;
+
+        string? warning = HotkeyOps.MoveConflictText(target, moving);
+        if (!HotkeyOps.AllowSave(warning,
+                text => ConfirmDialog.Confirm(Window.GetWindow(this), "热键重复", text, danger: true, okText: "仍然保存")))
+            return;
+
+        var ids = moving.Select(b => b.Id).ToList();
+        HotkeyMoveResult moved = HotkeyOps.Move(ConfigStore.Anchor, _group.Id, target.Id, ids);
+        if (moved.Error is { Length: > 0 } error)
+        {
+            ToastService.Show(error, "热键", 4000, ToastKind.error);
+            return;
+        }
+        if (moved.Count == 0) return;
+
+        // 选中跟着过去：切到目标组，再把刚移过去的都选上（用户不用重新找）。
+        _keepGroupId = target.Id;
+        _keepBindingId = ids[0];
+        Reload();
+        SelectBindings(ids);
+    }
+
+    private void SelectBindings(IReadOnlyList<string> ids)
+    {
+        var wanted = new HashSet<string>(ids, StringComparer.Ordinal);
+        BindingGrid.SelectedItems.Clear();
+        foreach (BindingRow row in _rows.Where(r => wanted.Contains(r.Source.Id)))
+            BindingGrid.SelectedItems.Add(row);
+    }
+
     // ============ 全局默认名单 ============
 
     private void DefaultScope_Changed(object sender, SelectionChangedEventArgs e)

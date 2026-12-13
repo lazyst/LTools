@@ -10,6 +10,11 @@ namespace LTools.Features;
 /// <summary>一条同键冲突：哪个预设组里的哪条绑定。</summary>
 internal sealed record HotkeyConflict(HotkeyGroup Group, HotkeyBinding Binding);
 
+/// <summary>移动绑定到别的预设组的结果。</summary>
+/// <param name="Count">实际挪过去的条数（0 = 没挪：组不对 / 内置组 / 传进来的 Id 都不在原组）。</param>
+/// <param name="Error">失败原因；<c>null</c> = 正常。</param>
+internal sealed record HotkeyMoveResult(int Count, string? Error);
+
 /// <summary>面板入口保存一条绑定的结果。</summary>
 /// <param name="GroupName">落进的预设组名（失败时为空）。</param>
 /// <param name="GroupEnabled">该组启用着没有（停用的组写进去也不生效）。</param>
@@ -92,9 +97,105 @@ internal static class HotkeyOps
         string text = $"{HotkeyChord.Format(chord)} 已被「{BindingRef.Describe(first.Binding.ActionId)}」占用"
             + $"（组：{first.Group.Name}），仍然保存？";
         if (conflicts.Count > 1) text += $"另有 {conflicts.Count - 1} 条绑定用的是同一个组合键。";
-        return text + "\n\n保存后两条并存：生效范围重叠时只有排在前面的那条会触发；"
-            + "不替换、也不删掉原来那条。要替换请到「设置 → 热键」改绑。";
+        return text + "\n\n" + ConflictTail;
     }
+
+    /// <summary>两条并存的口径：同一句同时用于「新增绑定」与「移到别的组」两处确认。</summary>
+    private const string ConflictTail =
+        "保存后两条并存：生效范围重叠时只有排在前面的那条会触发；"
+        + "不替换、也不删掉原来那条。要替换请到「设置 → 热键」改绑。";
+
+    /// <summary>
+    /// 移到目标组前的同键确认（口径与 <see cref="ConflictConfirmText"/> 一致：只算目标组里**启用着**的同键条目）：
+    /// <c>null</c> = 没有冲突，直接移。确认后两条并存，不替换目标组里那条。
+    /// </summary>
+    public static string? MoveConflictText(HotkeyGroup target, IReadOnlyList<HotkeyBinding> moving)
+    {
+        var lines = new List<string>();
+        foreach (var binding in moving)
+        {
+            string chord = HotkeyChord.Normalize(binding.Chord);
+            if (chord.Length == 0) continue;
+
+            var clash = target.Bindings.FirstOrDefault(b =>
+                b.Enabled
+                && !string.Equals(b.Id, binding.Id, StringComparison.Ordinal)
+                && string.Equals(HotkeyChord.Normalize(b.Chord), chord, StringComparison.Ordinal));
+            if (clash == null) continue;
+
+            lines.Add($"{HotkeyChord.Format(chord)} 已被「{BindingRef.Describe(clash.ActionId)}」占用"
+                + $"（组：{target.Name}），仍然保存？");
+        }
+
+        return lines.Count == 0 ? null : string.Join("\n", lines) + "\n\n" + ConflictTail;
+    }
+
+    /// <summary>
+    /// 绑定能移到哪些组：当前组不在内（已经在里面），内置组不在内（内容由播种维护，不接收用户条目）。
+    /// 列表每次从传进来的那份配置现算，组增删后菜单跟着变。
+    /// </summary>
+    public static IReadOnlyList<HotkeyGroup> MoveTargets(HotkeyFile file, string? currentGroupId) =>
+        file.Groups
+            .Where(g => !string.Equals(g.Id, currentGroupId, StringComparison.Ordinal))
+            .Where(g => !HotkeySeeding.IsBuiltInGroup(g))
+            .ToList();
+
+    /// <summary>
+    /// 把几条绑定从一组挪到另一组（唯一写入口）：只改归属，<c>Chord</c> / 动作 / 生效范围 / 备注 / Id 原样。
+    /// </summary>
+    /// <param name="path">配置锚点（自测传临时目录）。</param>
+    /// <param name="fromGroupId">原组。</param>
+    /// <param name="toGroupId">目标组（内置组 / 同一个组一律不动）。</param>
+    /// <param name="bindingIds">要挪的绑定 Id（不在原组里的跳过）。</param>
+    public static HotkeyMoveResult Move(string path, string fromGroupId, string toGroupId,
+        IReadOnlyList<string> bindingIds)
+    {
+        HotkeyFile? written = null;
+        int moved = 0;
+
+        try
+        {
+            HotkeyStore.Modify(path, file =>
+            {
+                var from = file.Groups.FirstOrDefault(g =>
+                    string.Equals(g.Id, fromGroupId, StringComparison.Ordinal));
+                var to = file.Groups.FirstOrDefault(g =>
+                    string.Equals(g.Id, toGroupId, StringComparison.Ordinal));
+                if (from == null || to == null || ReferenceEquals(from, to)) return;
+                if (HotkeySeeding.IsBuiltInGroup(to)) return;   // 内置组不接收用户条目
+
+                foreach (string id in bindingIds)
+                {
+                    int index = from.Bindings.FindIndex(b =>
+                        string.Equals(b.Id, id, StringComparison.Ordinal));
+                    if (index < 0) continue;
+
+                    var binding = from.Bindings[index];
+                    from.Bindings.RemoveAt(index);
+                    to.Bindings.Add(binding);   // 同一个对象：除归属外一个字都不改
+                    moved++;
+                }
+
+                if (moved == 0) return;
+
+                file.Normalize();
+                written = file;
+            });
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("Hotkeys", "移动热键到别的预设组失败：" + ex.Message);
+            return new HotkeyMoveResult(0, ex.Message);
+        }
+
+        if (written != null) HotkeyRegistry.Load(written);   // 钩子立即按新组顺序匹配
+        return new HotkeyMoveResult(moved, null);
+    }
+
+    /// <summary>面板入口保存一条绑定（唯一写入口）。</summary>
+    /// <param name="path">配置锚点（自测传临时目录）。</param>
+    /// <param name="draft">录入框的结果（<see cref="HotkeyBinding.Id"/> 非空 = 改这一条）。</param>
+    /// <param name="groupId">改的那条所在的组；新建传 null = 落「我的热键」。</param>
 
     /// <summary>
     /// 保存前的冲突确认（面板入口）：没有冲突直接写；有冲突必须用户确认过才写。
@@ -105,7 +206,8 @@ internal static class HotkeyOps
     public static bool AllowSave(string? warning, Func<string, bool> confirm) =>
         warning == null || confirm(warning);
 
-    /// <summary>面板入口保存一条绑定（唯一写入口）。</summary>    /// <param name="path">配置锚点（自测传临时目录）。</param>
+    /// <summary>面板入口保存一条绑定（唯一写入口）。</summary>
+    /// <param name="path">配置锚点（自测传临时目录）。</param>
     /// <param name="draft">录入框的结果（<see cref="HotkeyBinding.Id"/> 非空 = 改这一条）。</param>
     /// <param name="groupId">改的那条所在的组；新建传 null = 落「我的热键」。</param>
     public static HotkeySaveResult Save(string path, HotkeyBinding draft, string? groupId)

@@ -154,9 +154,11 @@
                           CanUserResizeRows="False" CanUserSortColumns="False" CanUserReorderColumns="False"
                           IsReadOnly="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal"
                           Background="Transparent" BorderThickness="0"
-                          SelectionMode="Single" SelectionUnit="FullRow"
+                          SelectionMode="Extended" SelectionUnit="FullRow"
                           ScrollViewer.HorizontalScrollBarVisibility="Auto"
-                          PreviewMouseLeftButtonDown="BindingGrid_PreviewMouseLeftButtonDown">
+                          PreviewMouseLeftButtonDown="BindingGrid_PreviewMouseLeftButtonDown"
+                          PreviewMouseRightButtonDown="BindingGrid_PreviewMouseRightButtonDown"
+                          ContextMenuOpening="BindingGrid_ContextMenuOpening">
                     <DataGrid.Columns>
                         <!-- 每列都写 MinWidth：窗口变窄时 DataGrid 会把列按比例压扁，压到 20 时
                              启用勾选框会被裁成空矩形（点不到、也看不见），所以宁可出横向滚动条。 -->
@@ -270,7 +272,7 @@
                     <TextBlock Grid.Column="0" x:Name="HintText" Style="{StaticResource HintLabel}"
                                VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                     <TextBlock Grid.Column="1" Style="{StaticResource HintLabel}" VerticalAlignment="Center"
-                               Margin="12,0,0,0" Text="双击一行也能编辑。"/>
+                               Margin="12,0,0,0" Text="双击一行也能编辑；右键一行可移到其他预设组（可多选）。"/>
                 </Grid>
             </Grid>
 
