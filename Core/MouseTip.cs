@@ -7,6 +7,7 @@ namespace LTools.Core;
 /// <summary>
 /// 跟随鼠标的提示文本框（替代系统托盘气球，对应原版 AHK <c>ToolTip</c> + <c>SetTimer(() =&gt; ToolTip(), -N)</c>）。
 /// 在光标右下角显示一段文字，约 1.8s 后自动隐藏；可从任意线程调用（自动 marshal 到 UI 线程）。
+/// 外观是主题的轻提示卡片（白底深色字，与角落提示卡片同一份样式），落点见 <see cref="HintPlacement"/>。
 /// </summary>
 internal static class MouseTip
 {

@@ -41,8 +41,9 @@
     <Color x:Key="PrimarySoftBorderColor">#C9D2FA</Color>
     <Color x:Key="PrimaryInkColor">#2A44CC</Color>
 
-    <!-- 深色浮层（Toast / 截图覆盖层 / 贴图 / 取色器）上的品牌强调：
-         深底上看不清 #4D6BFE，提亮一档；只用于描边 / 小图标 / 选中态。 -->
+    <!-- 深色浮层（截图覆盖层 / 贴图 / 取色遮罩）上的品牌强调：
+         深底上看不清 #4D6BFE，提亮一档；只用于描边 / 小图标 / 选中态。
+         轻提示（TipCard）是白底，品牌色直接用 PrimaryBrush / LightAccentTextBrush。 -->
     <Color x:Key="AccentOnDarkColor">#7C93FF</Color>
     <Color x:Key="AccentOnDarkFillColor">#664D6BFE</Color>
 
@@ -1222,6 +1223,76 @@
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+    </Style>
+
+    <!-- ============================================================
+         轻提示（跟随鼠标的提示 / 屏幕角落的提示卡片）
+         ============================================================ -->
+    <!-- 一条口径：白底 + 深色字 + 1px 浅灰描边 + CornerLg 圆角 + 克制阴影，字号取次要字号（13）。
+         语义色（成功 / 警告 / 错误）只许落在左侧色条 / 图标这类小面积上，不许把整张卡片铺成深色底。
+         调用方只给文字与语气：颜色、字号、圆角、阴影都在这里，窗口里别再就地写。
+         Margin 10 是给阴影留的透明外扩（窗口按内容自适应时，阴影画在窗口外面会被裁掉）。
+         登记与断言见 Core/HintRegistry.cs 与 Core/SelfTest/Suites/HintSuite.cs。 -->
+    <Style x:Key="TipCard" TargetType="Border">
+        <Setter Property="Background" Value="{StaticResource SurfaceBrush}"/>
+        <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="{StaticResource CornerLg}"/>
+        <Setter Property="Padding" Value="0"/>
+        <Setter Property="Margin" Value="10"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Setter Property="Effect">
+            <Setter.Value>
+                <DropShadowEffect BlurRadius="14" ShadowDepth="2" Direction="270"
+                                  Opacity="0.12" Color="#000000"/>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="TipTitle" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+        <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="TextWrapping" Value="Wrap"/>
+    </Style>
+
+    <Style x:Key="TipBody" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+        <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}"/>
+        <Setter Property="TextWrapping" Value="Wrap"/>
+        <Setter Property="LineHeight" Value="19"/>
+        <Setter Property="LineStackingStrategy" Value="BlockLineHeight"/>
+    </Style>
+
+    <!-- 卡片底部的主操作：主色字 + 悬停浅主色底（不铺实心蓝块，免得抢过提示正文）。 -->
+    <Style x:Key="TipAction" TargetType="Button" BasedOn="{StaticResource BtnGhost}">
+        <Setter Property="Foreground" Value="{StaticResource LightAccentTextBrush}"/>
+        <Setter Property="Tag" Value="{StaticResource PrimarySoftBrush}"/>
+        <Setter Property="Padding" Value="10,4"/>
+    </Style>
+
+    <!-- 次要动作（「关闭」）：灰字，悬停浅灰底。 -->
+    <Style x:Key="TipQuiet" TargetType="Button" BasedOn="{StaticResource BtnGhost}">
+        <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}"/>
+        <Setter Property="Tag" Value="{StaticResource HoverBgBrush}"/>
+        <Setter Property="Padding" Value="10,4"/>
+    </Style>
+
+    <!-- 右上角 ✕：只关闭，平时淡灰，悬停加深。 -->
+    <Style x:Key="TipClose" TargetType="Button" BasedOn="{StaticResource BtnGhost}">
+        <Setter Property="Foreground" Value="{StaticResource HintTextBrush}"/>
+        <Setter Property="Tag" Value="{StaticResource HoverBgBrush}"/>
+        <Setter Property="FontSize" Value="{StaticResource FontSizeHint}"/>
+        <Setter Property="Width" Value="22"/>
+        <Setter Property="Height" Value="22"/>
+        <Setter Property="MinWidth" Value="0"/>
+        <Setter Property="MinHeight" Value="0"/>
+        <Setter Property="Padding" Value="0"/>
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+            </Trigger>
+        </Style.Triggers>
     </Style>
 
     <!-- ============================================================

@@ -61,8 +61,18 @@
   `Keyword` / `Tag` 也是正文墨色（全蓝会糊成一片）；深色底上的品牌强调用 `AccentOnDarkBrush`（`#7C93FF`）。
 - 选中 / 导航统一「浅主色底 + 主色字」：选中底 `#EAEEFE`（`SelectedBg` / `NavSelectedBg` / `PrimarySoft`），
   导航文字用 `PrimaryBrush`。别用灰底黑字，也别把选中铺成实心蓝块。
-- 深色浮层（Toast / 鼠标提示 / 控件拾取 / 屏幕拾取 / 截图覆盖层 / 贴图窗口）保持自己的深色配色，
-  不强行染蓝；只有品牌小标记 / 描边跟进 `AccentOnDarkBrush`。
+- **轻提示一律白底深色字**：`ToastService`（角落提示卡片）与 `TrayService.Notify`（跟随鼠标的提示）
+  共用主题的 `TipCard` / `TipTitle` / `TipBody`（`SurfaceBrush` 底 + `TextBrush` 字 + 1px `BorderBrush`
+  描边 + `CornerLg` 圆角 + 克制阴影，字号 13）。语义色只落在左侧 4px 色条 / 图标 / 1px 细边这类小面积上，
+  **不把整张卡片铺成红 / 绿深底**；窗口里不许再就地写颜色与字号，调用方只给文字与语气。
+  跟随鼠标的落点只有 `Core/HintPlacement.cs` 一份（光标右下角、偏移 16 DIP、贴边自动翻转并留 8 DIP）。
+  登记表 `Core/HintRegistry.cs`；`--selftest --filter toast` 断言白底深色字、样式键唯一与三种贴边情形。
+- **深色只留给遮罩上的提示**（已登记例外）：屏幕取点 / 取色的顶部说明卡片（`ScreenPickerWindow.HintBox`）、
+  窗口点选（`WindowPickOverlay.HintBar`）、控件点选（`ControlPickOverlay.TopBar`）压在实时画面 / 遮罩上方，
+  白底遇到浅色画面会失去对比，所以保留深底 + 浅字；理由同时写在 `HintRegistry` 与这几处 XAML 注释里。
+  运行指示器 / 录制状态条（`RecordingIndicatorWindow` / `GuidePill`）是常驻状态，不算轻提示，同样保留深底。
+  其余深色浮层（截图覆盖层 / 贴图窗口）保持自己的深色配色，不强行染蓝；
+  只有品牌小标记 / 描边跟进 `AccentOnDarkBrush`。
 - 截图 / 录屏工具条是独立调色板（`CaptureChrome.xaml` 的 `CapturePrimary*`），四色跟主色一致：
   `#4D6BFE / #3A55E5 / #2A44CC / #EAEEFE`。别再写 `#1677FF` / `#3B82F6` 这种随手蓝。
 - 状态色各管各的：危险 `#DC2626`、成功 `#16A34A`、警告 `#B45309`。不要为了「清新」把它们染蓝。

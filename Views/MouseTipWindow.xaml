@@ -8,10 +8,11 @@
         ShowInTaskbar="False" ResizeMode="NoResize" Focusable="False"
         WindowStartupLocation="Manual"
         Background="Transparent" ShowActivated="False"
+        FontFamily="{StaticResource UiFont}" FontSize="{StaticResource FontSizeSecondary}"
         views:WindowSizing.Mode="Overlay">
-    <Border Background="#18181B" CornerRadius="6" Padding="12,7"
-            BorderBrush="#00000000" BorderThickness="0" MaxWidth="380">
-        <TextBlock x:Name="TipText" Foreground="White" FontSize="{StaticResource FontSizeBody}"
-                   FontFamily="{StaticResource UiFont}" TextWrapping="Wrap"/>
+    <!-- 跟随鼠标右下角的轻提示：与角落提示卡片同一份样式（TipCard / TipBody），
+         白底深色字，窗口里不写颜色与字号。 -->
+    <Border x:Name="Card" Style="{StaticResource TipCard}" Padding="12,7" MaxWidth="360">
+        <TextBlock x:Name="TipText" Style="{StaticResource TipBody}"/>
     </Border>
 </Window>

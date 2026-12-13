@@ -80,7 +80,9 @@
         </Canvas>
 
         <!-- 顶部提示 + 次要入口（无窗口进程 / 精确挑窗口时仍可列表选） -->
-        <Border HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,18,0,0"
+        <!-- 已登记的深色例外（见 Core/HintRegistry.cs）：这一条压在任意窗口画面上，
+             白底遇到浅色窗口会看不清；只此一类遮罩提示保留深底。 -->
+        <Border x:Name="HintBar" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,18,0,0"
                 Background="#E618181B" CornerRadius="6" Padding="14,8">
             <StackPanel Orientation="Horizontal">
                 <TextBlock x:Name="HintText" Foreground="#F4F4F5" FontSize="13"

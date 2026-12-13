@@ -340,26 +340,24 @@ public partial class ToastWindow : Window
         Card.ToolTip = hasAction ? null : "点击关闭";
     }
 
-    /// <summary>按等级换左侧色条；失败 / 成功一眼能分清。</summary>
+    /// <summary>按等级换左侧色条与细边：失败 / 成功一眼能分清，但**白底正文永远是深色**。
+    /// 语义色只落在 4px 色条与 1px 边上，不把整张卡片铺成红 / 绿深底（配色口径见主题的 TipCard）。</summary>
     private void ApplyKind(ToastKind kind)
     {
-        AccentBar.Background = new SolidColorBrush(kind switch
+        AccentBar.Background = (Brush)FindResource(kind switch
         {
-            ToastKind.success => Color.FromRgb(0x22, 0xC5, 0x5E),
-            ToastKind.warning => Color.FromRgb(0xF5, 0x9E, 0x0B),
-            ToastKind.error => Color.FromRgb(0xEF, 0x44, 0x44),
-            _ => Color.FromRgb(0x7C, 0x93, 0xFF),
+            ToastKind.success => "SuccessBrush",
+            ToastKind.warning => "WarningBrush",
+            ToastKind.error => "DangerBrush",
+            _ => "PrimaryBrush",
         });
 
-        if (kind == ToastKind.error)
+        Card.BorderBrush = (Brush)FindResource(kind switch
         {
-            // 失败提示要留得住：边框也带一点红，扫一眼就知道不是普通消息。
-            Card.BorderBrush = new SolidColorBrush(Color.FromArgb(0x66, 0xEF, 0x44, 0x44));
-        }
-        else
-        {
-            Card.BorderBrush = new SolidColorBrush(Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF));
-        }
+            ToastKind.error => "DangerBorderBrush",
+            ToastKind.warning => "WarningBorderBrush",
+            _ => "BorderBrush",
+        });
     }
 
     /// <summary>淡入 + 从右侧滑入 20px。</summary>

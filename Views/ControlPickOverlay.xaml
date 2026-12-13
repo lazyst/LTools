@@ -56,6 +56,7 @@
         </Canvas>
 
         <!-- 顶部提示 + 两个纯鼠标出口（控件树 / 取消） -->
+        <!-- 已登记的深色例外（见 Core/HintRegistry.cs）：压在实时窗口画面上，深底保证任何画面都读得清。 -->
         <Border x:Name="TopBar" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,18,0,0"
                 Background="#E618181B" CornerRadius="6" Padding="14,8">
             <StackPanel Orientation="Horizontal">

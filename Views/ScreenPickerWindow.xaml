@@ -56,6 +56,8 @@
                 <TextBlock x:Name="InfoText" Foreground="#F4F4F5" FontFamily="Consolas" FontSize="13"/>
             </Border>
 
+            <!-- 说明卡片：已登记的深色例外（见 Core/HintRegistry.cs）——
+                 它压在实时屏幕画面上，白底遇到浅色画面会看不清，所以保留深底。 -->
             <Border x:Name="HintBox" Background="#D9101014" CornerRadius="4" Padding="14,7"
                     IsHitTestVisible="False">
                 <TextBlock x:Name="HintText" Foreground="#E4E4E7" FontSize="13"/>
