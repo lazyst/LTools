@@ -6,14 +6,14 @@ using System.Reflection;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using LTools.Views.CapturePro;
 
 namespace CaptureOverlaySmoke;
 
 /// <summary>
-/// 截图 Pro →「文字识别」页的在线翻译卡片（2026-11-20）：五项设置的回显与落盘
-/// （源语言 / 目标语言 / 第二目标语言 / 检测门槛 + 完整设置入口），以及
-/// 「原文已经是目标语言就改译第二目标语言」这条真行为。
+/// 截图 Pro →「文字识别」页的在线翻译卡片：端点 / 模型 / 密钥 / 超时 / 语言 / 断行与显示项的回显与落盘，
+/// 以及「原文已经是目标语言就改译第二目标语言」这条真行为。
 /// </summary>
 internal static partial class Program
 {
@@ -27,7 +27,6 @@ internal static partial class Program
         var configPathSet = configPathProp.GetSetMethod(true)!;
         string oldConfigPath = (string)configPathProp.GetValue(null)!;
 
-        var languagesType = asm.GetType("LTools.Features.CapturePro.TranslationLanguages")!;
         var storeType = asm.GetType("LTools.Features.CapturePro.TranslationStore")!;
 
         string configRoot = Path.Combine(_outDir, "translation-config");
@@ -54,24 +53,65 @@ internal static partial class Program
             ComboBox Combo(string name) => (ComboBox)settings.FindName(name)!;
             TextBox Input(string name) => (TextBox)settings.FindName(name)!;
             TextBlock Text(string name) => (TextBlock)settings.FindName(name)!;
+            CheckBox Box(string name) => (CheckBox)settings.FindName(name)!;
+            var commit = typeof(LTools.Views.ConfigHelperWindow).GetMethod("CommitTranslation", Inst)!;
 
+            var endpoint = Input("TranslationEndpointBox");
+            var model = Input("TranslationModelBox");
+            var key = Input("TranslationKeyBox");
+            var keyShow = Box("TranslationKeyShowBox");
+            var timeout = Input("TranslationTimeoutBox");
             var source = Combo("TranslationSourceCombo");
             var target = Combo("TranslationTargetCombo");
             var secondary = Combo("TranslationSecondaryCombo");
             var threshold = Input("TranslationThresholdBox");
+            var layout = Combo("TranslationLayoutCombo");
+            var original = Box("TranslationOriginalImageBox");
+            var copy = Box("TranslationCopyAsImageBox");
 
             // ============ ① 回显（默认值照上游 configurationschema）============
             Check(source.Items.Count == 10, $"源语言 = 自动判断 + 9 门（实际 {source.Items.Count}）");
             Check(target.Items.Count == 9, $"目标语言 9 门（实际 {target.Items.Count}）");
             Check(secondary.Items.Count == 10, $"第二目标语言 = 不用 + 9 门（实际 {secondary.Items.Count}）");
+            Check(layout.Items.Count == 2, $"断行处理两项（实际 {layout.Items.Count}）");
             Check(Equals(TagOf(source), "auto"), "源语言默认自动判断");
             Check(Equals(TagOf(target), "zh-CN"), "目标语言默认简体中文");
             Check(Equals(TagOf(secondary), ""), "第二目标语言默认不用");
             Check(threshold.Text == "60", "检测门槛默认 60");
+            Check(timeout.Text == "30", "超时默认 30 秒");
+            Check(endpoint.Text == "" && model.Text == "", "没配过时端点与模型是空的");
             Check(Text("TranslationSummaryText").Text.Contains("还没配"), "没配服务时摘要提示去配置");
             Check(!File.Exists(settingsFile), "只回显不写盘");
 
-            // ============ ② 改下拉：立刻落盘到 settings.json 的 Translation 段 ============
+            // ============ ② 端点 / 模型 / 密钥 / 超时：提交即落盘到 Translation 段 ============
+            endpoint.Text = "http://127.0.0.1:1/v1/";
+            model.Text = "smoke-model";
+            keyShow.IsChecked = true;
+            key.Text = "sk-smoke-key";
+            timeout.Text = "45";
+            commit.Invoke(settings, null);
+            Check(TranslationField(settingsFile, "Endpoint") == "http://127.0.0.1:1/v1",
+                "端点去尾斜杠后落盘：" + TranslationField(settingsFile, "Endpoint"));
+            Check(TranslationField(settingsFile, "Model") == "smoke-model", "模型落盘");
+            Check(TranslationField(settingsFile, "ApiKey") == "sk-smoke-key", "密钥落盘");
+            Check(TranslationField(settingsFile, "TimeoutMs") == "45000", "超时按毫秒落盘");
+
+            keyShow.IsChecked = false;
+            Check(key.Text != "sk-smoke-key" && key.IsReadOnly, "不勾「显示」时密钥遮起来且只读");
+
+            // 填错端点：报原因，不写盘（好配置不被半截值盖掉）。
+            endpoint.Text = "not-a-url";
+            commit.Invoke(settings, null);
+            Check(Text("TranslationErrorText").Visibility == Visibility.Visible, "填错端点时显示原因");
+            Check(TranslationField(settingsFile, "Endpoint") == "http://127.0.0.1:1/v1", "填错端点不写盘");
+            endpoint.Text = "http://127.0.0.1:1/v1";
+
+            timeout.Text = "aaa";
+            commit.Invoke(settings, null);
+            Check(TranslationField(settingsFile, "TimeoutMs") == "45000", "超时填错不写盘");
+            timeout.Text = "45";
+
+            // ============ ③ 语言 / 门槛 / 断行 / 显示项 ============
             SelectTag(target, "en");
             Pump(settings);
             Check(TranslationField(settingsFile, "Target") == "en", "目标语言改成 English 立刻落盘");
@@ -85,30 +125,33 @@ internal static partial class Program
             Pump(settings);
             Check(TranslationField(settingsFile, "SecondaryTarget") == "", "第二目标选「不用」→ 落空");
 
-            // ============ ③ 门槛：失焦 / 回车落盘，越界夹取，填错回默认 ============
             threshold.Text = "45";
-            typeof(LTools.Views.ConfigHelperWindow).GetMethod("CommitThreshold", Inst)!
-                .Invoke(settings, null);
+            commit.Invoke(settings, null);
             Check(TranslationField(settingsFile, "DetectionThreshold") == "45", "门槛 45 落盘");
-            Check(threshold.Text == "45", "门槛写回控件");
 
             threshold.Text = "5";
-            typeof(LTools.Views.ConfigHelperWindow).GetMethod("CommitThreshold", Inst)!
-                .Invoke(settings, null);
+            commit.Invoke(settings, null);
             Check(TranslationField(settingsFile, "DetectionThreshold") == "30", "低于 30 夹到 30");
             Check(threshold.Text == "30", "夹取后写回控件");
 
             threshold.Text = "abc";
-            typeof(LTools.Views.ConfigHelperWindow).GetMethod("CommitThreshold", Inst)!
-                .Invoke(settings, null);
-            Check(TranslationField(settingsFile, "DetectionThreshold") == "60", "填错回默认 60");
+            commit.Invoke(settings, null);
+            Check(TranslationField(settingsFile, "DetectionThreshold") == "30", "填错门槛不写盘");
+            threshold.Text = "60";
+
+            SelectTag(layout, "original");
+            original.IsChecked = true;
+            copy.IsChecked = true;
+            Pump(settings);
+            Check(TranslationField(settingsFile, "LayoutProcessing") == "original", "断行处理落盘");
+            Check(TranslationField(settingsFile, "OriginalImage") == "true", "译文画进原图落盘");
+            Check(TranslationField(settingsFile, "CopyAsImage") == "true", "复制成图片落盘");
 
             // ============ ④ 真行为：原文已经是目标语言就改译第二目标语言 ============
             SelectTag(target, "zh-CN");
             SelectTag(secondary, "en");
             threshold.Text = "60";
-            typeof(LTools.Views.ConfigHelperWindow).GetMethod("CommitThreshold", Inst)!
-                .Invoke(settings, null);
+            commit.Invoke(settings, null);
             Pump(settings);
 
             var resolve = storeType.GetMethod("ResolveTarget", BindingFlags.Static | BindingFlags.Public
@@ -118,29 +161,53 @@ internal static partial class Program
             Check((string)resolve.Invoke(null, new object?[] { "zh-CN", "Hello world" })! == "zh-CN",
                 "英文稿 + 目标中文 → 照旧译中文");
 
-            // ============ ⑤ 完整设置框也认这两项 ============
-            var dialogType = asm.GetType("LTools.Views.CapturePro.TranslationSettingsWindow")!;
-            var configType = asm.GetType("LTools.Features.CapturePro.TranslationConfig")!;
-            var configEmpty = configType.GetField("Empty", BindingFlags.Static | BindingFlags.Public
-                | BindingFlags.NonPublic)!.GetValue(null)!;
-            var dialog = (Window)Activator.CreateInstance(dialogType, Inst, null,
-                new[] { configEmpty }, null)!;
-            try
-            {
-                dialog.Show();
-                Pump(dialog);
+            // ============ ⑤ 关掉重开：值还在（读的是真磁盘配置）============
+            settings.Close();
+            var reopened = new LTools.Views.ConfigHelperWindow(configPath);
+            settings = reopened;
+            reopened.Show();
+            Pump(reopened);
+            Pump(reopened);
+            initField.SetValue(reopened, false);
+            typeof(LTools.Views.ConfigHelperWindow).GetMethod("PopulateTranslation", Inst)!
+                .Invoke(reopened, null);
+            reopened.NavigateTo("ocr");
+            Pump(reopened);
+            Pump(reopened);
 
-                var dialogSecondary = (ComboBox)dialog.FindName("SecondaryBox")!;
-                var dialogThreshold = (TextBox)dialog.FindName("ThresholdBox")!;
-                Check(dialogSecondary.Items.Count == 10, "设置框的第二目标语言也是「不用 + 9 门」");
-                Check(Equals((dialogSecondary.SelectedItem as ComboBoxItem)?.Tag, "en"),
-                    "设置框回显当前第二目标语言");
-                Check(dialogThreshold.Text == "60", "设置框回显门槛 60");
-            }
-            finally
+            Check(Input("TranslationEndpointBox").Text == "http://127.0.0.1:1/v1",
+                "重开设置：端点还在（" + Input("TranslationEndpointBox").Text + "）");
+            Check(Input("TranslationModelBox").Text == "smoke-model", "重开设置：模型还在");
+            Check(Input("TranslationTimeoutBox").Text == "45", "重开设置：超时还在");
+            Check(Input("TranslationKeyBox").IsReadOnly &&
+                  Input("TranslationKeyBox").Text != "sk-smoke-key",
+                "重开设置：密钥默认遮起来（只读 + 打码）");
+            Check(Text("TranslationSummaryText").Text.Contains("smoke-model"), "重开设置：摘要显示当前服务");
+            Check(Equals(TagOf(Combo("TranslationLayoutCombo")), "original"), "重开设置：断行处理还在");
+            Check(Box("TranslationOriginalImageBox").IsChecked == true, "重开设置：译文画进原图还在");
+            Check(Box("TranslationCopyAsImageBox").IsChecked == true, "重开设置：复制成图片还在");
+
+            // 截图：设置 → 文字识别 → 在线翻译（真窗口、真 XAML、真配置）。
+            // 把窗口临时拉高，好让整张翻译卡片一次进画面（Render 只画客户区里看得到的部分）。
+            var endpointBox = Input("TranslationEndpointBox");
+            Border? card = null;
+            for (DependencyObject? node = endpointBox; node != null;
+                 node = VisualTreeHelper.GetParent(node))
             {
-                dialog.Close();
+                if (node is Border { Parent: StackPanel } border) { card = border; break; }
             }
+
+            Check(card != null, "翻译卡片是 StackPanel 里的一张 CardBox");
+            reopened.Height = 1320;
+            reopened.Width = 1000;
+            reopened.UpdateLayout();
+            card?.BringIntoView();
+            Pump(reopened);
+            Pump(reopened);
+
+            Save(Render(reopened), Path.Combine(_outDir, "settings-translation.png"));
+            if (card != null)
+                Save(CropElement(reopened, card), Path.Combine(_outDir, "settings-translation-card.png"));
         }
         finally
         {
@@ -160,6 +227,8 @@ internal static partial class Program
         {
             JsonValueKind.String => value.GetString() ?? "",
             JsonValueKind.Number => value.GetRawText(),
+            JsonValueKind.True => "true",
+            JsonValueKind.False => "false",
             JsonValueKind.Null => "",
             _ => value.GetRawText(),
         };

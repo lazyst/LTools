@@ -33,14 +33,43 @@ internal sealed record TranslationConfig(string Endpoint, string Model, string A
         TranslationLanguages.Auto, 30000);
 }
 
-/// <summary>一次翻译的结果（失败时 <see cref="Error"/> 是能直接给人看的中文原因）。</summary>
-internal sealed record TranslationResult(bool Ok, IReadOnlyList<string> Lines, string Error)
+/// <summary>失败的性质：调用方据此决定是「前置条件 / 超时 / 取消」还是普通失败。</summary>
+/// <remarks>
+/// 文字是给最终用户看的，程序按性质分支时读这里，别按 <see cref="TranslationResult.Error"/> 猜。
+/// </remarks>
+internal enum TranslationFailure
 {
-    public static readonly TranslationResult Failed = new(false, Array.Empty<string>(), "翻译失败");
+    none,
 
-    public static TranslationResult Fail(string error) => new(false, Array.Empty<string>(), error);
+    /// <summary>端点 / 模型没配，或参数本身不成立。</summary>
+    precondition,
 
-    public static TranslationResult Success(IReadOnlyList<string> lines) => new(true, lines, "");
+    /// <summary>用户按了取消 / 关了窗。</summary>
+    cancelled,
+
+    /// <summary>超过配置里的单次请求超时。</summary>
+    timeout,
+
+    /// <summary>连不上，或端点回了非 2xx。</summary>
+    http,
+
+    /// <summary>回包解析不出译文（没有正文 / 行数对不上）。</summary>
+    parse,
+
+    /// <summary>其它未分类失败。</summary>
+    unknown,
+}
+
+/// <summary>一次翻译的结果（失败时 <see cref="Error"/> 是能直接给人看的中文原因）。</summary>
+internal sealed record TranslationResult(bool Ok, IReadOnlyList<string> Lines, string Error,
+    TranslationFailure Failure = TranslationFailure.unknown)
+{
+    public static TranslationResult Fail(string error,
+        TranslationFailure failure = TranslationFailure.unknown) =>
+        new(false, Array.Empty<string>(), error, failure);
+
+    public static TranslationResult Success(IReadOnlyList<string> lines) =>
+        new(true, lines, "", TranslationFailure.none);
 }
 
 /// <summary>
@@ -335,10 +364,12 @@ internal static class TranslationClient
     public static async Task<TranslationResult> TranslateAsync(TranslationConfig config,
         IReadOnlyList<string> lines, string sourceKey, CancellationToken token)
     {
-        if (!config.IsReady) return TranslationResult.Fail("还没配置翻译端点或模型");
+        if (!config.IsReady)
+            return TranslationResult.Fail("还没配置翻译端点或模型", TranslationFailure.precondition);
         if (!ValidateEndpoint(config.Endpoint, out string endpointError))
-            return TranslationResult.Fail(endpointError);
-        if (lines.Count == 0) return TranslationResult.Fail("没有要翻译的内容");
+            return TranslationResult.Fail(endpointError, TranslationFailure.precondition);
+        if (lines.Count == 0)
+            return TranslationResult.Fail("没有要翻译的内容", TranslationFailure.precondition);
 
         TranslationConfig request = config with
         {
@@ -368,31 +399,34 @@ internal static class TranslationClient
                 .ConfigureAwait(false);
 
             if (!response.IsSuccessStatusCode)
-                return TranslationResult.Fail(Describe(response.StatusCode, responseBody));
+                return TranslationResult.Fail(Describe(response.StatusCode, responseBody),
+                    TranslationFailure.http);
 
             string? content = ExtractContent(responseBody);
             if (content == null)
-                return TranslationResult.Fail("翻译端点返回的内容里没有 choices[0].message.content");
+                return TranslationResult.Fail("翻译端点返回的内容里没有 choices[0].message.content",
+                    TranslationFailure.parse);
 
             return TryParseLines(content, lines.Count, out IReadOnlyList<string> translated,
                 out string parseError)
                 ? TranslationResult.Success(translated)
-                : TranslationResult.Fail(parseError);
+                : TranslationResult.Fail(parseError, TranslationFailure.parse);
         }
         catch (OperationCanceledException)
         {
-            return TranslationResult.Fail(token.IsCancellationRequested
-                ? "已取消翻译"
-                : string.Format(CultureInfo.CurrentCulture, "翻译超时（{0} 秒）",
-                    Math.Max(1, config.TimeoutMs / 1000)));
+            return token.IsCancellationRequested
+                ? TranslationResult.Fail("已取消翻译", TranslationFailure.cancelled)
+                : TranslationResult.Fail(
+                    string.Format(CultureInfo.CurrentCulture, "翻译超时（{0} 秒）",
+                        Math.Max(1, config.TimeoutMs / 1000)), TranslationFailure.timeout);
         }
         catch (HttpRequestException ex)
         {
-            return TranslationResult.Fail("连不上翻译端点：" + ex.Message);
+            return TranslationResult.Fail("连不上翻译端点：" + ex.Message, TranslationFailure.http);
         }
         catch (Exception ex)
         {
-            return TranslationResult.Fail("翻译失败：" + ex.Message);
+            return TranslationResult.Fail("翻译失败：" + ex.Message, TranslationFailure.unknown);
         }
     }
 

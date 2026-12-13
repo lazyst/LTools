@@ -49,7 +49,7 @@ UnitSpec
 
 ## 4. 单元清单
 
-以 `StepRegistry.Default` 为准（当前 175 个）；`--selftest --filter declaration` 守「键唯一 / 形状 / 声明完整」，
+以 `StepRegistry.Default` 为准（当前 176 个）；`--selftest --filter declaration` 守「键唯一 / 形状 / 声明完整」，
 `ltools_units(query)` 的回执顶部带一行分类计数，规格卡由 `ltools_units(key)` 现取；知识页改完代码后按内容哈希自动重写。
 
 - **键鼠与输入**：`input.sendKeys` 模拟按键、`input.mouse` 鼠标操作、`input.clickImage` 图片点击、
@@ -63,6 +63,8 @@ UnitSpec
 - **文本与数据**：`text.process` 文本处理（`stats` 统计行 / 非空行 / 词 / 字符，去掉首尾空白后再算；
   `replace` 可开 `ignoreCase` 与 `wholeWord`，两个开关默认关 = 原来的字面替换）、
   `text.regex` 正则（`replace` 留空 = 只提取，填了 = 按 `$1` 替换）、`text.initials` 拼音首字母、
+  `text.translate` 翻译文本（端点 / 模型 / 密钥 / 超时读设置 → 文字识别的在线翻译；
+  `target` 选「跟随设置」= 用设置里的目标语言；多行按行对齐，单次最多 4000 字，超了报 precondition）、
   `text.hash` 文本哈希、`text.encode` 编解码、
   `data.calc` 计算、`data.number` 数字换算、`data.random` 随机、
   `data.time` 时间（`now` 现在 / `parse` 按 `format` 解析文本 / `diff` 两个时间的间隔）、

@@ -159,6 +159,20 @@
 - 设置页搜索：索引从逻辑树自动抓（`SectionLabel` 当分组；`Grid` 里的 `SectionLabel` 是行标签）；
   Popup 用 `StaysOpen=True` + 手动关闭；点结果走 `PreviewMouseLeftButtonUp` + `ContainerFromElement`。
 
+### 设置页：文字识别 · 在线翻译
+
+端点类配置只有这一处（`Views/ConfigHelper.Translation.cs` + `Views/ConfigHelper.xaml` 的「在线翻译」卡片），
+识别结果窗只留一颗指路齿轮（`ConfigHelper.OpenOcr()` 跳到 `ocr` 页），不再自带编辑器。
+
+- 字段 = `TranslationClient` 真正用到的那些：服务端点、模型、API Key、超时（秒）、源语言、目标语言、
+  第二目标语言、语言检测门槛，加上断行处理（`layout_processing`）与两个显示项（译文画进原图 / 复制成图片）。
+- 落盘：文本框失焦 / 回车、下拉与勾选当场写；唯一写入口是 `TranslationStore.Save`（`configs/settings.json`
+  的 `Translation` 段），没有「保存」按钮。
+- 校验：端点非空必须是 http(s) 绝对地址且不带 `#fragment`、有端点就得有模型、超时 1–120 秒、门槛 30–100。
+  填错时把原因写在卡片底部且**不写盘**（半截值不覆盖好配置）。
+- 密钥默认遮起来（`TokenUtil.Mask`，只读），勾「显示」才显示明文并可编辑。
+- 端点或模型为空 = 还没配：卡片摘要、识别结果窗点「翻译」、`text.translate` 都按这个事实给一句人话。
+
 ## 5.1 打开 / 切页：两段式加载
 
 本机是软件渲染（VM 无 GPU）：`Window.Show()` 空窗口约 80ms，一页界面的成本几乎全在**行**上

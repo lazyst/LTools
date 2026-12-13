@@ -8,9 +8,9 @@ namespace LTools.Features.CapturePro;
 /// 翻译设置的读写：<c>configs/settings.json</c> 的 <c>Translation</c> 段。
 /// </summary>
 /// <remarks>
-/// 和 <see cref="SelectionStore"/> 的差别是**不缓存、不防抖**：翻译设置只在设置框点「保存」、
-/// 或结果窗换目标语言时改一次，不是滚轮连续操作，直接读 / 写一个域最省事，也免得缓存与
-/// 设置页（P7）各存一份。
+/// 和 <see cref="SelectionStore"/> 的差别是**不缓存、不防抖**：翻译设置只在设置页提交（失焦 / 回车）、
+/// 或结果窗换目标语言时改一次，不是滚轮连续操作，直接读 / 写一个域最省事；
+/// 写入口只有 <see cref="Save"/> 一个，读到的永远是盘上的值，设置页与结果窗不会各存一份。
 /// </remarks>
 internal static class TranslationStore
 {
@@ -44,35 +44,15 @@ internal static class TranslationStore
     public static string ResolveTarget(string? target, string? text) =>
         TranslationLanguages.ResolveTarget(target, SecondaryTarget, DetectionThreshold, text);
 
-    /// <summary>只改第二目标语言（空 = 不用）。</summary>
-    public static void SetSecondaryTarget(string? key)
+    /// <summary>
+    /// 一次写全：端点 / 模型 / 密钥 / 超时 + 语言 + 断行 + 两个显示项 + 检测门槛
+    /// （只动 <c>settings.json</c> 的 <c>Translation</c> 段）。
+    /// </summary>
+    /// <remarks>写入口只有这一个：设置页提交、结果窗换目标语言都走它，不另留「只写一半」的 setter。</remarks>
+    public static void Save(TranslationConfig config, bool originalImage, bool copyAsImage,
+        string? layout, string? secondaryTarget, int threshold)
     {
-        string normalized = TranslationLanguages.NormalizeSecondary(key);
-        Modify(file => file.SecondaryTarget = normalized.Length == 0 ? null : normalized);
-    }
-
-    /// <summary>只改置信度门槛（30–100，越界按范围夹取）。</summary>
-    public static void SetDetectionThreshold(int percent) =>
-        Modify(file => file.DetectionThreshold = TranslationLanguages.NormalizeThreshold(percent));
-
-    public static void Save(TranslationConfig config)
-    {
-        Modify(file =>
-        {
-            file.Endpoint = config.Endpoint;
-            file.Model = config.Model;
-            file.ApiKey = config.ApiKey;
-            file.Target = config.Target;
-            file.Source = config.Source;
-            file.TimeoutMs = config.TimeoutMs;
-        });
-    }
-
-    /// <summary>设置框「保存」：端点 / 语言与三个显示选项一次写完（只动 <c>settings.json</c>）。</summary>
-    public static void SaveWithDisplay(TranslationConfig config, bool originalImage,
-        bool copyAsImage, string? layout, string? secondaryTarget = null, int? threshold = null)
-    {
-        string normalized = TranslationLayout.Normalize(layout);
+        string normalizedLayout = TranslationLayout.Normalize(layout);
         string secondary = TranslationLanguages.NormalizeSecondary(secondaryTarget);
         Modify(file =>
         {
@@ -84,23 +64,21 @@ internal static class TranslationStore
             file.TimeoutMs = config.TimeoutMs;
             file.OriginalImage = originalImage;
             file.CopyAsImage = copyAsImage;
-            file.LayoutProcessing = normalized;
-            if (secondaryTarget != null) file.SecondaryTarget = secondary.Length == 0 ? null : secondary;
-            if (threshold != null) file.DetectionThreshold = TranslationLanguages.NormalizeThreshold(threshold.Value);
+            file.LayoutProcessing = normalizedLayout;
+            file.SecondaryTarget = secondary.Length == 0 ? null : secondary;
+            file.DetectionThreshold = TranslationLanguages.NormalizeThreshold(threshold);
         });
     }
 
-    /// <summary>译文画进原图（只动这一个字段）。</summary>
-    public static void SetOriginalImage(bool on) => Modify(file => file.OriginalImage = on);
-
-    /// <summary>复制译文时复制成图片（只动这一个字段）。</summary>
-    public static void SetCopyAsImage(bool on) => Modify(file => file.CopyAsImage = on);
-
-    /// <summary>翻译前的版面处理（只动这一个字段；不认识的值回落到智能合并）。</summary>
-    public static void SetLayout(string? layout)
+    /// <summary>只换目标语言（结果窗下拉立刻落盘，下次还是这个目标）。</summary>
+    public static TranslationConfig SetTarget(string target)
     {
-        string normalized = TranslationLayout.Normalize(layout);
-        Modify(file => file.LayoutProcessing = normalized);
+        TranslationConfig current = Config;
+        TranslationConfig next = current with { Target = TranslationLanguages.Normalize(target) };
+        if (next.Target != current.Target)
+            Save(next, OriginalImage, CopyAsImage, Layout, SecondaryTarget, DetectionThreshold);
+
+        return next;
     }
 
     /// <summary>
@@ -124,15 +102,6 @@ internal static class TranslationStore
         {
             AppLog.Warn("CapturePro.Translate", "保存翻译设置失败：" + ex.Message);
         }
-    }
-
-    /// <summary>只换目标语言（结果窗下拉立刻落盘，下次还是这个目标）。</summary>
-    public static TranslationConfig SetTarget(string target)
-    {
-        TranslationConfig current = Config;
-        TranslationConfig next = current with { Target = TranslationLanguages.Normalize(target) };
-        if (next.Target != current.Target) Save(next);
-        return next;
     }
 
     private static TranslationFile Load()

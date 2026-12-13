@@ -5,7 +5,11 @@ using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using LTools.Config;
 using LTools.Core.Actions;
+using LTools.Features;
+using LTools.Features.CapturePro;
+using LTools.Features.Units.Text;
 using LTools.Features.Units.Ui;
 
 namespace LTools.Core.SelfTest;
@@ -27,6 +31,7 @@ internal static class UnitBehaviorSuite
         cases.Add(new("units", "text.regex 替换 / text.process 统计与替换开关", TextParams));
         cases.Add(new("units", "data.time 解析与求差（跨天 / 跨月 / 时区）", TimeParseAndDiff));
         cases.Add(new("units", "web.request 的 Cookie 收发（假服务端）", RequestCookies));
+        cases.Add(new("units", "text.translate 的请求 / 解析 / 失败（假端点）", TranslateUnitFacts));
         cases.Add(new("units", "file.list 的大小 / 修改时间与排序", FileListSorts));
         cases.Add(new("units", "file.info 的文件 / 目录 / 不存在与只读", FileInfoFacts));
         cases.Add(new("units", "file.search 的行号 / 内容 / 跳过 / 截断", ContentSearch));
@@ -434,6 +439,238 @@ internal static class UnitBehaviorSuite
         {
             server.Join(5000);
             listener.Stop();
+        }
+    }
+
+    /// <summary>
+    /// <c>text.translate</c>：请求体带配置里的模型与目标语言、回包解析成 <c>text</c>，
+    /// 以及未配置 / 超长 / 非 2xx / 解析不出 / 超时各自的失败性质。
+    /// </summary>
+    /// <remarks>
+    /// 端点用本机 <see cref="TcpListener"/> 起的假 OpenAI 兼容服务（照 <see cref="RequestCookies"/> 的写法：
+    /// <c>HttpListener</c> 在非管理员进程上要 URL ACL，门禁不能依赖这一点）。
+    /// 配置写进临时目录，不碰本机正在用的 <c>configs/settings.json</c>。
+    /// </remarks>
+    private static void TranslateUnitFacts()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ltools-selftest", "translate-" +
+            Guid.NewGuid().ToString("N")[..8]);
+        string configPath = Path.Combine(root, "LTools.json");
+        string oldConfigPath = ConfigStore.ConfigPath;
+        try
+        {
+            // ① 没配：precondition，提示去设置里配。
+            ConfigStore.UsePathOnly("");
+            ActionRunResult unconfigured = Run("text.translate",
+                ("text", StepArg.FromText("Hello")), ("target", StepArg.FromText("auto")));
+            Check.False(unconfigured.Ok, "没配端点时不能假装成功");
+            Check.Equal(ActionErrorKind.precondition, unconfigured.ErrorKind, "没配端点是 precondition");
+            Check.Contains(unconfigured.Error ?? "", "设置", "没配端点的提示指向设置");
+
+            // ② 配上临时配置（模型 / 密钥 / 目标语言都写进去，供请求体断言）。
+            Directory.CreateDirectory(Path.Combine(root, "configs"));
+            ConfigStore.UsePathOnly(configPath);
+            void Configure(string endpoint, string target, int timeoutMs) =>
+                SettingsStore.Modify(configPath, settings => settings.Translation = new TranslationFile
+                {
+                    Endpoint = endpoint,
+                    Model = "ltools-test",
+                    ApiKey = "sk-test",
+                    Target = target,
+                    Source = TranslationLanguages.Auto,
+                    TimeoutMs = timeoutMs,
+                });
+
+            Configure("http://127.0.0.1:9/v1", "zh-CN", 5000);
+            ActionRunResult tooLong = Run("text.translate",
+                ("text", StepArg.FromText(new string('长', TranslateUnit.MaxChars + 1))),
+                ("target", StepArg.FromText("auto")));
+            Check.False(tooLong.Ok, "超过上限不静默截断");
+            Check.Equal(ActionErrorKind.precondition, tooLong.ErrorKind, "超长是 precondition");
+            Check.Contains(tooLong.Error ?? "", TranslateUnit.MaxChars.ToString(), "超长的提示写明上限");
+
+            // ③ 真发一次：请求体带模型与目标语言，回包解析成 text（多行按行对齐）。
+            var endpoint = new FakeHttpEndpoint(request => HttpReply(200, "OK",
+                TranslateReply(request.Contains("苹果", StringComparison.Ordinal)
+                    ? "[\"Apple\"]"
+                    : "[\"你好\",\"世界\"]")));
+            try
+            {
+                Configure(endpoint.Url, "zh-CN", 5000);
+                ActionRunResult ok = Run("text.translate",
+                    ("text", StepArg.FromText("Hello\r\nWorld")), ("target", StepArg.FromText("auto")));
+                Check.True(ok.Ok, "假端点回了译文就该成功：" + ok.Error);
+                Check.Equal("你好\n世界", ok.Variables["text"].AsText(), "两行逐行接回，用 \\n 连接");
+
+                string body = endpoint.LastRequest;
+                Check.Contains(body, "\"model\":\"ltools-test\"", "请求体带配置里的模型");
+                Check.Contains(body, "简体中文", "请求体带设置里的目标语言");
+                Check.Contains(body, "Bearer sk-test", "请求头带配置里的密钥");
+
+                // 单元自己的 target 覆盖设置里的目标语言。
+                Configure(endpoint.Url, "zh-CN", 5000);
+                ActionRunResult english = Run("text.translate",
+                    ("text", StepArg.FromText("苹果")), ("target", StepArg.FromText("en")));
+                Check.True(english.Ok, "指定目标语言也该成功：" + english.Error);
+                Check.Contains(endpoint.LastRequest, "English", "target=en 时请求体的目标语言是 English");
+
+                // ④ 非 2xx：失败，message 带状态码（不贴整段响应）。
+                endpoint.Respond = _ => HttpReply(401, "Unauthorized",
+                    "{\"error\":{\"message\":\"invalid api key\"}}");
+                ActionRunResult denied = Run("text.translate",
+                    ("text", StepArg.FromText("Hello")), ("target", StepArg.FromText("auto")));
+                Check.False(denied.Ok, "401 不假装成功");
+                Check.Contains(denied.Error ?? "", "401", "失败原因带状态码");
+                Check.False((denied.Error ?? "").Contains('\n'), "失败原因不贴整段响应");
+
+                // ⑤ 回包解析不出译文：失败，提示指向 choices。
+                endpoint.Respond = _ => HttpReply(200, "OK", "{\"choices\":[]}");
+                ActionRunResult empty = Run("text.translate",
+                    ("text", StepArg.FromText("Hello")), ("target", StepArg.FromText("auto")));
+                Check.False(empty.Ok, "没有正文时失败");
+                Check.Contains(empty.Error ?? "", "choices[0]", "解析失败的提示说清缺什么");
+
+                // ⑥ 超时：按配置里的超时（1 秒）报 timeout，不挂到门禁超时。
+                endpoint.Hang = true;
+                Configure(endpoint.Url, "zh-CN", 1000);
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                ActionRunResult slow = Run("text.translate",
+                    ("text", StepArg.FromText("Hello")), ("target", StepArg.FromText("auto")));
+                watch.Stop();
+                Check.False(slow.Ok, "端点不回话时失败");
+                Check.Equal(ActionErrorKind.timeout, slow.ErrorKind, "超时按 timeout 报");
+                Check.Contains(slow.Error ?? "", "超时", "超时的提示写明超时");
+                Check.True(watch.ElapsedMilliseconds < 15_000,
+                    $"超时按配置的 1 秒报，不该拖成 {watch.ElapsedMilliseconds} ms");
+            }
+            finally
+            {
+                endpoint.Dispose();
+            }
+        }
+        finally
+        {
+            ConfigStore.UsePathOnly(oldConfigPath);
+            try { Directory.Delete(root, recursive: true); } catch { /* 文件可能还被占用 */ }
+        }
+    }
+
+    /// <summary>OpenAI 兼容回包：正文是一条 JSON 数组字符串（与真实端点同形状）。</summary>
+    private static string TranslateReply(string arrayJson) =>
+        "{\"id\":\"x\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":" +
+        System.Text.Json.JsonSerializer.Serialize(arrayJson) + "}}]}";
+
+    private static string HttpReply(int status, string reason, string body) =>
+        $"HTTP/1.1 {status} {reason}\r\nContent-Type: application/json; charset=utf-8\r\n" +
+        $"Content-Length: {Encoding.UTF8.GetByteCount(body)}\r\nConnection: close\r\n\r\n{body}";
+
+    /// <summary>本机假端点：每个请求交给 <see cref="Respond"/>；<see cref="Hang"/> 时只收不回。</summary>
+    private sealed class FakeHttpEndpoint : IDisposable
+    {
+        private readonly TcpListener _listener;
+        private readonly Thread _thread;
+        private readonly ManualResetEventSlim _stop = new(false);
+        private readonly object _gate = new();
+        private string _lastRequest = "";
+
+        public FakeHttpEndpoint(Func<string, string> respond)
+        {
+            Respond = respond;
+            _listener = new TcpListener(IPAddress.Loopback, 0);
+            _listener.Start();
+            Url = $"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}/v1";
+            _thread = new Thread(Loop) { IsBackground = true };
+            _thread.Start();
+        }
+
+        public string Url { get; }
+
+        public Func<string, string> Respond { get; set; }
+
+        /// <summary>只收不回：让客户端按自己的超时失败。</summary>
+        public bool Hang { get; set; }
+
+        public string LastRequest
+        {
+            get { lock (_gate) return _lastRequest; }
+        }
+
+        private void Loop()
+        {
+            while (!_stop.IsSet)
+            {
+                TcpClient client;
+                try
+                {
+                    client = _listener.AcceptTcpClient();
+                }
+                catch
+                {
+                    return;
+                }
+
+                using (client)
+                using (NetworkStream stream = client.GetStream())
+                {
+                    string request = ReadRequest(stream);
+                    lock (_gate) _lastRequest = request;
+
+                    if (Hang)
+                    {
+                        _stop.Wait(30_000);
+                        return;
+                    }
+
+                    byte[] reply = Encoding.UTF8.GetBytes(Respond(request));
+                    try
+                    {
+                        stream.Write(reply, 0, reply.Length);
+                        stream.Flush();
+                    }
+                    catch
+                    {
+                        // 断言会按回包报出来
+                    }
+                }
+            }
+        }
+
+        /// <summary>读到请求头结束 + Content-Length 指定的正文（够断言模型与语言即可）。</summary>
+        private static string ReadRequest(NetworkStream stream)
+        {
+            var head = new StringBuilder();
+            var buffer = new byte[4096];
+            while (!head.ToString().Contains("\r\n\r\n", StringComparison.Ordinal))
+            {
+                int read = stream.Read(buffer, 0, buffer.Length);
+                if (read <= 0) return head.ToString();
+                head.Append(Encoding.UTF8.GetString(buffer, 0, read));
+            }
+
+            string text = head.ToString();
+            int length = 0;
+            foreach (string line in text.Split("\r\n"))
+                if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
+                    int.TryParse(line["Content-Length:".Length..].Trim(), out length);
+
+            int bodyStart = text.IndexOf("\r\n\r\n", StringComparison.Ordinal) + 4;
+            var body = new StringBuilder(text[bodyStart..]);
+            while (Encoding.UTF8.GetByteCount(body.ToString()) < length)
+            {
+                int read = stream.Read(buffer, 0, buffer.Length);
+                if (read <= 0) break;
+                body.Append(Encoding.UTF8.GetString(buffer, 0, read));
+            }
+
+            return text[..bodyStart] + body;
+        }
+
+        public void Dispose()
+        {
+            _stop.Set();
+            try { _listener.Stop(); } catch { /* 已经停了 */ }
+            _thread.Join(3000);
+            _stop.Dispose();
         }
     }
 

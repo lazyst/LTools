@@ -11,7 +11,7 @@ using LTools.Features.CapturePro;
 namespace LTools.Views.CapturePro;
 
 /// <summary>
-/// 识别结果窗的翻译页：目标语言下拉、翻译 / 取消 / 切回原文、设置入口。
+/// 识别结果窗的翻译页：目标语言下拉、翻译 / 取消 / 切回原文、配置指路。
 /// </summary>
 /// <remarks>
 /// <para>
@@ -20,7 +20,8 @@ namespace LTools.Views.CapturePro;
 /// 翻译期间按钮变成「取消」（真能取消，<see cref="TranslationClient"/> 走 linked token）。
 /// </para>
 /// <para>
-/// 没配端点时点「翻译」直接把设置框弹出来——不做「点一下什么都没发生」的死按钮。
+/// 没配端点时点「翻译」给一句可读的提示（「在设置 → 文字识别 → 在线翻译里配置」），
+/// 配置入口只留工具条右边那颗齿轮，点了跳到设置那一页——结果窗自己不再带配置编辑器。
 /// 目标语言换一下立刻落盘（<see cref="TranslationStore.SetTarget"/>），下次还是这个目标。
 /// </para>
 /// </remarks>
@@ -82,35 +83,12 @@ public partial class CaptureResultWindow
 
     private void Translate_Click(object sender, RoutedEventArgs e) => _ = ToggleTranslationAsync();
 
-    private void TranslateSettings_Click(object sender, RoutedEventArgs e)
-    {
-        if (TranslateSettings())
-        {
-            SelectTargetLanguage(TranslationStore.Config.Target);
-            RefreshStatus();
-        }
-    }
+    private void TranslateSettings_Click(object sender, RoutedEventArgs e) => OpenTranslationSettings();
 
-    /// <summary>弹翻译设置；返回 true = 保存了。冒烟用反射调它（并在外面直接改配置）。</summary>
-    internal bool TranslateSettings()
-    {
-        bool saved = TranslationSettingsWindow.Show(this, TranslationStore.Config);
-        if (saved)
-        {
-            UpdateTranslateBar();
-            // 「译文画进原图」「复制成图片」是保存后立刻生效的显示项：
-            // 已经显示译文时把画布底图 / 文案一起换过来，不必重新翻一次。
-            if (_translatedLines != null)
-            {
-                OcrCanvas.SetTranslation(_translatedLines, _translationOverlay?.Layer,
-                    TranslationStore.OriginalImage);
-                UpdateTabs();
-                RefreshStatus();
-            }
-        }
-
-        return saved;
-    }
+    /// <summary>
+    /// 翻译配置只在「设置 → 文字识别 → 在线翻译」里改：这一下把人送到那一页，结果窗自己不再带编辑器。
+    /// </summary>
+    private void OpenTranslationSettings() => LTools.Features.ConfigHelper.OpenOcr();
 
     /// <summary>翻一遍 / 取消 / 切回原文（「翻译」按钮与「截图并翻译」入口共用）。</summary>
     internal async System.Threading.Tasks.Task ToggleTranslationAsync()
@@ -147,16 +125,13 @@ public partial class CaptureResultWindow
         TranslationConfig config = TranslationStore.Config;
         if (!config.IsReady)
         {
-            if (!TranslateSettings())
-            {
-                StatusText.Text = "翻译需要先配置端点与模型";
-                ToastService.Show("翻译需要先配置端点与模型", "识别结果", 2400, ToastKind.warning);
-                return;
-            }
-
-            config = TranslationStore.Config;
-            if (!config.IsReady) return;
+            StatusText.Text = "翻译需要先在「设置 → 文字识别 → 在线翻译」里配置端点与模型";
+            ToastService.Show(StatusText.Text, "识别结果", 2600, ToastKind.warning);
+            return;
         }
+
+        // 目标语言可能在设置页刚改过：以落盘值为准（下拉只是这一处的快速切换）。
+        SelectTargetLanguage(config.Target);
 
         // 翻的是「当前文字层」：用户改过的字也一起翻（与上游一致）。
         // 版面处理（上游 layout_processing）默认 smart_merge：先把断行接成段落再翻，

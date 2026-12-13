@@ -88,7 +88,8 @@ PDF 与图片导出共用 `CaptureSave` / `ExportSettings` / `ExportNames`。
 
 - 表格识别见 [capture.md](capture.md) 第 9 节；表格文档 `TableDocument` 负责 Markdown / CSV / JSON / HTML / TSV 导出。
 - 文本转换：`ConversionDocument`（Markdown / HTML / LaTeX / 纯文本）+ `DocumentExport`（docx / pdf / md / html / tex）。
-- 翻译：`TranslationClient` / `TranslationLanguages` / `TranslationLayout`，结果窗里选语言后翻译。
+- 翻译：`TranslationClient` / `TranslationLanguages` / `TranslationLayout`，结果窗里选语言后翻译；
+  端点 / 模型 / 密钥 / 超时在设置 → 文字识别 → 在线翻译里配，动作单元 `text.translate` 共用这一份。
 
 ## 7. 硬约束
 

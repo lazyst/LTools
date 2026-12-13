@@ -92,7 +92,8 @@
                         <Button x:Name="TranslateSettingsBtn" Style="{StaticResource BtnGhost}"
                                 Content="⚙" Width="26" Height="26" Padding="0" FontSize="15"
                                 Margin="6,0,0,0" Focusable="False"
-                                ToolTip="翻译设置…" Click="TranslateSettings_Click"/>
+                                ToolTip="翻译在「设置 → 文字识别 → 在线翻译」里配置（端点 / 模型 / 密钥 / 语言）"
+                                Click="TranslateSettings_Click"/>
                     </StackPanel>
 
                     <!-- 排版 / 标点（照上游文字模式工具条的两个下拉 + 重置）：只在文字页露面。

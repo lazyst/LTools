@@ -109,15 +109,15 @@ internal static class KnowledgeSuite
         Check.True((bool)first["hasMore"]!, "还有剩余时 hasMore 应为真");
     }
 
-    /// <summary>每张卡片都要有一句摘要和至少一条坑；卡片数必须等于注册单元数（当前 175）。</summary>
+    /// <summary>每张卡片都要有一句摘要和至少一条坑；卡片数必须等于注册单元数（当前 176）。</summary>
     private static void CardsHaveSummaryAndPitfalls()
     {
         var registered = StepRegistry.Default.Units.Select(unit => unit.Spec.Key)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         Check.Equal(registered.Count, KnowledgePack.Cards.Count, "卡片数应与注册单元数一致");
-        Check.True(KnowledgePack.Cards.Count >= 175,
-            $"知识包应至少 175 张卡片（实际 {KnowledgePack.Cards.Count}）");
+        Check.True(KnowledgePack.Cards.Count >= 176,
+            $"知识包应至少 176 张卡片（实际 {KnowledgePack.Cards.Count}）");
 
         foreach (var pair in KnowledgePack.Cards)
         {

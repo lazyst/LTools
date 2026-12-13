@@ -548,7 +548,7 @@ internal static partial class Program
         // ============ 文字识别设置（P9-e：默认值 / 落盘 / 设置卡片 / 识别后自动执行） ============
         OcrSettingsSection();
 
-        // ============ 在线翻译设置（P9-f：源 / 目标 / 第二目标 / 检测门槛 + 完整设置框） ============
+        // ============ 在线翻译设置（P9-f：端点 / 模型 / 密钥 / 超时 / 语言 / 断行 / 显示项） ============
         TranslationSection();
 
         // ============ 采集历史策略（P9-j：开关 / 永久保留 / 天数 / 条数 / 磁盘上限） ============
@@ -4414,20 +4414,18 @@ internal static partial class Program
         var storeConfigProp = translationStoreType
             .GetProperty("Config", BindingFlags.Static | BindingFlags.Public)!;
 
-        void Configure(string endpoint)
-        {
-            object cfg = normalizeMethod.Invoke(null,
-                new object[] { endpoint, "ltools-test", "", "zh-CN", "auto", 10000 })!;
-            saveMethod.Invoke(null, new[] { cfg });
-        }
+        // 写入口只有 TranslationStore.Save（配置 + 显示项一次写全）。
+        void SaveTranslation(string endpoint, bool originalImage, bool copyAsImage, string layout) =>
+            saveMethod.Invoke(null, new[]
+            {
+                normalizeMethod.Invoke(null,
+                    new object[] { endpoint, "ltools-test", "", "zh-CN", "auto", 10000 })!,
+                originalImage, copyAsImage, layout, "", 60,
+            });
 
-        // P4-h 的三个显示项（版面处理 / 画进原图 / 复制成图片）走各自的静态 setter
-        var setLayoutMethod = translationStoreType
-            .GetMethod("SetLayout", BindingFlags.Static | BindingFlags.Public)!;
-        var setOriginalImageMethod = translationStoreType
-            .GetMethod("SetOriginalImage", BindingFlags.Static | BindingFlags.Public)!;
-        var setCopyAsImageMethod = translationStoreType
-            .GetMethod("SetCopyAsImage", BindingFlags.Static | BindingFlags.Public)!;
+        void Configure(string endpoint) => SaveTranslation(endpoint, false, false, "original");
+
+        // P4-h 的三个显示项（版面处理 / 画进原图 / 复制成图片）与端点同一份配置。
         var layoutProp = translationStoreType
             .GetProperty("Layout", BindingFlags.Static | BindingFlags.Public)!;
         var originalImageProp = translationStoreType
@@ -4436,9 +4434,7 @@ internal static partial class Program
             .GetProperty("CopyAsImage", BindingFlags.Static | BindingFlags.Public)!;
 
         // 老口径（逐行翻、不画进原图、复制文本）先钉住，后面再逐项打开
-        setLayoutMethod.Invoke(null, new object[] { "original" });
-        setOriginalImageMethod.Invoke(null, new object[] { false });
-        setCopyAsImageMethod.Invoke(null, new object[] { false });
+        SaveTranslation("", false, false, "original");
         Check((string)layoutProp.GetValue(null)! == "original", "版面处理落盘 = 按原行");
         Check((bool)originalImageProp.GetValue(null)! == false, "译文画进原图默认关");
         Check((bool)copyAsImageProp.GetValue(null)! == false, "复制成图片默认关");
@@ -4457,6 +4453,14 @@ internal static partial class Program
         Check(targetBox.SelectedItem != null,
             "目标语言有默认值：" + ((ComboBoxItem)targetBox.SelectedItem!).Content);
         Check(translateBtn.IsEnabled, "有文字时「翻译」可用");
+
+        // 配置入口只留一颗指路齿轮：结果窗自己不再带编辑器（旧对话框已删）。
+        var settingsBtn = (Button)Field(window, "TranslateSettingsBtn");
+        Check((settingsBtn.ToolTip as string ?? "").Contains("设置"), "齿轮的提示指向设置");
+        Check(windowType.GetMethod("TranslateSettings", Private) == null,
+            "结果窗不再自带翻译设置对话框");
+        Check(asm.GetType("LTools.Views.CapturePro.TranslationSettingsWindow") == null,
+            "翻译设置对话框已移除（配置只在设置页一处）");
 
         ((RadioButton)Field(window, "TabTable")).IsChecked = true;
         Pump(window);
@@ -4548,15 +4552,14 @@ internal static partial class Program
         // ============ 版面处理 / 译文画进原图 / 复制译文图（P4-h）============
         // 两行紧挨着（y=0/40，行高 30）→ 智能合并成 1 段；译文直接铺在原图上；
         // 复制得到的是图片，不是文本。
-        setLayoutMethod.Invoke(null, new object[] { "smart_merge" });
-        setOriginalImageMethod.Invoke(null, new object[] { true });
-        setCopyAsImageMethod.Invoke(null, new object[] { true });
+        SaveTranslation(openAi.Url, false, true, "smart_merge");
         Check((string)layoutProp.GetValue(null)! == "smart_merge", "版面处理改回智能合并");
-        Check((bool)originalImageProp.GetValue(null)!, "译文画进原图已打开");
+        Check(!(bool)originalImageProp.GetValue(null)!, "译文画进原图仍关着");
         Check((bool)copyAsImageProp.GetValue(null)!, "复制成图片已打开");
 
         using var merged = new FakeOpenAiServer("[\"Name Count Apple 12\"]", 200, openAiShape: true);
-        Configure(merged.Url);
+        SaveTranslation(merged.Url, true, true, "smart_merge");
+        Check((bool)originalImageProp.GetValue(null)!, "译文画进原图已打开");
         translateBtn.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         WaitTranslation(window);
         Pump(window);
@@ -4591,7 +4594,7 @@ internal static partial class Program
         Save(Render(window), Path.Combine(_outDir, "result-translate-on-image.png"));
 
         // 关掉「复制成图片」→ 同一份译文复制成文本
-        setCopyAsImageMethod.Invoke(null, new object[] { false });
+        SaveTranslation(merged.Url, true, false, "smart_merge");
         System.Windows.Clipboard.Clear();
         ((Button)Field(window, "CopyBtn")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         Pump(window);
@@ -4602,10 +4605,9 @@ internal static partial class Program
         // 版面处理改回「按原行」→ 又是 2 行，且译文仍画在原图上
         translateBtn.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));   // 先切回原文
         Pump(window);
-        setLayoutMethod.Invoke(null, new object[] { "original" });
         using var rowByRow = new FakeOpenAiServer("[\"Name Count\",\"Apple 12\"]", 200,
             openAiShape: true);
-        Configure(rowByRow.Url);
+        SaveTranslation(rowByRow.Url, true, false, "original");
         translateBtn.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         WaitTranslation(window);
         Pump(window);

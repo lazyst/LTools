@@ -51,6 +51,7 @@ public static class BuiltInUnits
         registry.Register(new ProcessTextUnit());
         registry.Register(new RegexUnit());
         registry.Register(new InitialsUnit());
+        registry.Register(new TranslateUnit());
         registry.Register(new EncodeUnit());
         registry.Register(new HashUnit());
 

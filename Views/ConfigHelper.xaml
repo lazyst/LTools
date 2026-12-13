@@ -2073,6 +2073,91 @@
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
+                                               Text="服务端点" VerticalAlignment="Center"/>
+                                    <TextBox Grid.Column="1" x:Name="TranslationEndpointBox" MinHeight="32"
+                                             VerticalContentAlignment="Center"
+                                             LostFocus="TranslationTextBox_LostFocus"
+                                             KeyDown="TranslationTextBox_KeyDown"
+                                             ToolTip="OpenAI 兼容的地址，写到 …/v1 即可；带不带 /chat/completions 都认"/>
+                                </Grid>
+                                <TextBlock Style="{StaticResource HintLabel}" Margin="142,6,0,0"
+                                           TextWrapping="Wrap"
+                                           Text="例 https://api.openai.com/v1；本地网关填 http://127.0.0.1:端口/v1。端点或模型留空 = 还没配翻译服务。"/>
+
+                                <Grid Margin="0,10,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="142"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
+                                               Text="模型" VerticalAlignment="Center"/>
+                                    <TextBox Grid.Column="1" x:Name="TranslationModelBox" MinHeight="32"
+                                             VerticalContentAlignment="Center"
+                                             LostFocus="TranslationTextBox_LostFocus"
+                                             KeyDown="TranslationTextBox_KeyDown"
+                                             ToolTip="端点上要调用的对话模型名，例如 gpt-4o-mini / qwen-plus"/>
+                                </Grid>
+
+                                <Grid Margin="0,10,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="142"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
+                                               Text="API Key" VerticalAlignment="Center"/>
+                                    <TextBox Grid.Column="1" x:Name="TranslationKeyBox" MinHeight="32"
+                                             VerticalContentAlignment="Center" FontFamily="Consolas"
+                                             LostFocus="TranslationTextBox_LostFocus"
+                                             KeyDown="TranslationTextBox_KeyDown"
+                                             ToolTip="以 Bearer 方式发出去；本地无鉴权的网关可以留空"/>
+                                    <CheckBox Grid.Column="2" x:Name="TranslationKeyShowBox" Content="显示"
+                                              Margin="10,0,0,0" VerticalAlignment="Center"
+                                              Checked="TranslationKeyShow_Changed"
+                                              Unchecked="TranslationKeyShow_Changed"
+                                              ToolTip="默认遮起来只显示头尾；勾上才显示明文并可编辑"/>
+                                </Grid>
+                                <TextBlock Style="{StaticResource HintLabel}" Margin="142,6,0,0"
+                                           TextWrapping="Wrap"
+                                           Text="只存本机（configs/settings.json 的 Translation 段）。默认遮起来，勾「显示」才能改。"/>
+
+                                <Grid Margin="0,10,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="142"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
+                                               Text="超时（秒）" VerticalAlignment="Center"/>
+                                    <TextBox Grid.Column="1" x:Name="TranslationTimeoutBox" MinHeight="32"
+                                             VerticalContentAlignment="Center" MaxWidth="120"
+                                             HorizontalAlignment="Left" MinWidth="88"
+                                             controls:TextBoxClear.Attach="False"
+                                             LostFocus="TranslationTextBox_LostFocus"
+                                             KeyDown="TranslationTextBox_KeyDown"
+                                             ToolTip="单次请求的上限，1–120 秒，默认 30；超了这一步按超时失败"/>
+                                </Grid>
+
+                                <Grid Margin="0,12,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="142"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Button Grid.Column="0" x:Name="TranslationTestButton"
+                                            Style="{StaticResource Btn}" Content="测试连接"
+                                            Padding="12,4" MinHeight="30" HorizontalAlignment="Left"
+                                            Click="TranslationTest_Click"
+                                            ToolTip="把「Hello, world!」发给端点，成功就显示译文"/>
+                                    <TextBlock Grid.Column="1" x:Name="TranslationTestText"
+                                               Style="{StaticResource HintLabel}" Margin="10,0,0,0"
+                                               VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                </Grid>
+
+                                <Grid Margin="0,12,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="142"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
                                                Text="源语言" VerticalAlignment="Center"/>
                                     <ComboBox Grid.Column="1" x:Name="TranslationSourceCombo" MinHeight="32"
                                               SelectionChanged="TranslationLanguage_Changed"
@@ -2088,7 +2173,7 @@
                                                Text="目标语言" VerticalAlignment="Center"/>
                                     <ComboBox Grid.Column="1" x:Name="TranslationTargetCombo" MinHeight="32"
                                               SelectionChanged="TranslationLanguage_Changed"
-                                              ToolTip="照 Snow Shot 的 screenshot_translation/target_language"/>
+                                              ToolTip="照 Snow Shot 的 screenshot_translation/target_language；动作步骤 text.translate 默认也用它"/>
                                 </Grid>
 
                                 <Grid Margin="0,10,0,0">
@@ -2117,8 +2202,8 @@
                                              VerticalContentAlignment="Center" MaxWidth="120"
                                              HorizontalAlignment="Left" MinWidth="88"
                                              controls:TextBoxClear.Attach="False"
-                                             LostFocus="TranslationThreshold_LostFocus"
-                                             KeyDown="TranslationThreshold_KeyDown"
+                                             LostFocus="TranslationTextBox_LostFocus"
+                                             KeyDown="TranslationTextBox_KeyDown"
                                              ToolTip="照 Snow Shot 的 screenshot_translation/language_detection_confidence_threshold：30–100，默认 60"/>
                                 </Grid>
                                 <TextBlock Style="{StaticResource HintLabel}" Margin="142,6,0,0"
@@ -2131,15 +2216,27 @@
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
-                                               Text="翻译服务" VerticalAlignment="Center"/>
-                                    <Button Grid.Column="1" x:Name="TranslationSettingsButton"
-                                            Style="{StaticResource Btn}" Content="设置…" MinHeight="32"
-                                            Padding="14,4" HorizontalAlignment="Left"
-                                            Click="TranslationSettings_Click"
-                                            ToolTip="端点 / 模型 / 密钥 / 超时 / 译文画进原图 / 复制成图片 / 版面处理"/>
+                                               Text="断行处理" VerticalAlignment="Center"/>
+                                    <ComboBox Grid.Column="1" x:Name="TranslationLayoutCombo" MinHeight="32"
+                                              SelectionChanged="TranslationDisplay_Changed"
+                                              ToolTip="照 Snow Shot 的 screenshot_translation/layout_processing：识别结果窗翻译时怎么处理断行"/>
                                 </Grid>
-                                <TextBlock x:Name="TranslationSummaryText" Style="{StaticResource HintLabel}"
+                                <TextBlock x:Name="TranslationLayoutHint" Style="{StaticResource HintLabel}"
                                            Margin="142,6,0,0" TextWrapping="Wrap"/>
+
+                                <CheckBox x:Name="TranslationOriginalImageBox" Content="译文画进原图"
+                                          Margin="0,12,0,0" Checked="TranslationDisplay_Changed"
+                                          Unchecked="TranslationDisplay_Changed"
+                                          ToolTip="照上游 screenshot_translation/original_image_translation：译文直接铺在截图原图上"/>
+                                <CheckBox x:Name="TranslationCopyAsImageBox" Content="复制译文时复制成图片"
+                                          Margin="0,8,0,0" Checked="TranslationDisplay_Changed"
+                                          Unchecked="TranslationDisplay_Changed"
+                                          ToolTip="照上游 screenshot_translation/copy_translation_results_as_image：关着复制纯文本，打开复制渲染好的图"/>
+
+                                <TextBlock x:Name="TranslationErrorText" Foreground="{StaticResource DangerBrush}"
+                                           Margin="0,10,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
+                                <TextBlock x:Name="TranslationSummaryText" Style="{StaticResource HintLabel}"
+                                           Margin="0,8,0,0" TextWrapping="Wrap"/>
                             </StackPanel>
                         </Border>
 

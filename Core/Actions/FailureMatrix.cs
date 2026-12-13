@@ -42,6 +42,9 @@ internal static class FailureMatrix
             return Set(ActionErrorKind.notFound, ActionErrorKind.timeout, ActionErrorKind.precondition);
         if (key.StartsWith("browser.", StringComparison.OrdinalIgnoreCase))
             return Set(ActionErrorKind.notFound, ActionErrorKind.timeout, ActionErrorKind.precondition);
+        // 翻译走外部端点：超时来自设置里的「超时」（单元本身不带 timeoutMs 参数），所以单独标。
+        if (key is "text.translate")
+            return Set(ActionErrorKind.timeout, ActionErrorKind.precondition);
         if (key.StartsWith("web.", StringComparison.OrdinalIgnoreCase))
             return Set(ActionErrorKind.notFound, ActionErrorKind.timeout, ActionErrorKind.precondition);
         if (key.StartsWith("script.", StringComparison.OrdinalIgnoreCase))

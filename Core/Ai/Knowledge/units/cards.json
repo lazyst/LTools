@@ -300,6 +300,14 @@
       "pitfalls": ["只认常用汉字区，生僻字可能取不到首字母。", "英文不取词首字母：字母原样保留，大小写不变。"],
       "refs": ["skills/data"]
     },
+    "text.translate": {
+      "aliases": ["翻译", "translate", "译成英文"],
+      "summary": "把一段文本译成目标语言；端点与密钥读设置里的在线翻译。",
+      "pitfalls": ["没配端点或模型时是 precondition，先去设置 → 文字识别里填。",
+                   "单次最多 4000 字，超了直接报错；多行按行对齐，空行保留。",
+                   "target 选「跟随设置」= 用设置里的目标语言；这一步不换第二目标语言。"],
+      "refs": ["skills/data"]
+    },
     "text.regex": {
       "aliases": ["正则", "regex", "提取数字"],
       "summary": "正则提取文本；填了 replace 就整段替换（$1 引用分组）。",
