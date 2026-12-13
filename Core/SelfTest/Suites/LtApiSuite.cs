@@ -277,6 +277,26 @@ internal static class LtApiSuite
                 .Count() == 0,
             "lt.Actions.RunStep 的合法键不应报错");
 
+        // 批 2 新单元的键与参数名也要能在 check 期按字面量认出来。
+        (string Key, string Args)[] newUnits =
+        {
+            ("file.info", "path = \".\""),
+            ("file.search", "path = \".\", pattern = \"x\", maxResults = 5"),
+            ("screen.findColor", "color = \"#FFFFFF\", tolerance = 4"),
+            ("data.color", "color = \"#FFFFFF\""),
+        };
+        foreach ((string key, string input) in newUnits)
+            Check.Equal(0, AiToolHandlers.RunUnitIssues(
+                    $"lt.Actions.RunStep(\"{key}\", new {{ {input} }});", "/steps/0", "测试", "script.action")
+                .Count(), $"{key} 的 RunStep 参数应通过 check");
+
+        List<ActionIssue> badParam = AiToolHandlers.RunUnitIssues(
+                "lt.Actions.RunStep(\"screen.findColor\", new { color = \"#FFFFFF\", tolerence = 1 });",
+                "/steps/0", "测试", "script.action")
+            .ToList();
+        Check.True(badParam.Any(issue => issue.Message.Contains("tolerence", StringComparison.Ordinal)),
+            "screen.findColor 的拼错参数应报 error：" + string.Join("；", badParam.Select(issue => issue.Message)));
+
         Check.Equal(0, LtUsage.Check(
                 "return lt.Text.Replace(text: \"a\", find: \"b\", replace: \"c\");").Count,
             "全部用具名参数时不应误报缺参数");
@@ -453,6 +473,8 @@ internal static class LtApiSuite
             ("Data", "Time", "data.time"),
             ("Text", "Encode", "text.encode"),
             ("Files", "Hash", "file.hash"),
+            ("Files", "Info", "file.info"),
+            ("Files", "Search", "file.search"),
         };
 
         foreach ((string domain, string member, string unit) in expected)
@@ -480,7 +502,10 @@ internal static class LtApiSuite
                     lt.Text.Encode("url", "a b"),
                     lt.Text.Encode("html", "<b>"),
                     lt.Files.Hash(file, "md5"),
-                    lt.Files.Hash(file, "sha256"));
+                    lt.Files.Hash(file, "sha256"),
+                    lt.Files.Info(file).Size.ToString(),
+                    lt.Files.Search(lt.Files.TempDir, "abc").Count.ToString(),
+                    lt.Files.Search(lt.Files.TempDir, "abc")[0].Line.ToString());
             }
             """);
         step.Out["value"] = "result";
@@ -491,8 +516,8 @@ internal static class LtApiSuite
 
         string text = result.Variables.TryGetValue("result", out Value? value) ? value?.AsText() ?? "" : "";
         string[] parts = text.Split('\n');
-        Check.Equal(11, parts.Length, "应拿到 11 段结果：" + string.Join(" | ", parts));
-        if (parts.Length != 11) return;
+        Check.Equal(14, parts.Length, "应拿到 14 段结果：" + string.Join(" | ", parts));
+        if (parts.Length != 14) return;
 
         Check.Equal("5", parts[0], "Calc(operation = add)");
         Check.Equal("2.57", parts[1], "Calc(operation = round, digits = 2)");
@@ -507,9 +532,11 @@ internal static class LtApiSuite
         Check.Equal("900150983cd24fb0d6963f7d28e17f72", parts[9], "Hash(algorithm = md5)");
         Check.Equal("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", parts[10],
             "Hash(algorithm = sha256)");
+        Check.Equal("3", parts[11], "Info(Size) 读回");
+        Check.Equal("1", parts[12], "Search 命中条数");
+        Check.Equal("1", parts[13], "Search 行号");
 
-        // 没有动作引擎时（普通权限宿主同一条返回）：类型化方法仍落到 RunUnit，报 precondition，
-        // 不是给低权限脚本开的新能力。
+        // 没有动作引擎时（普通权限宿主同一条返回）：两个新成员都要落到 RunUnit，报 precondition。
         var services = new MemoryScriptServices(CSharpRunner.CreateTempDirectory());
         try
         {
@@ -520,6 +547,15 @@ internal static class LtApiSuite
             try { lt.Data.Calc("add", 1, 2); }
             catch (ActionException ex) { precondition = ex.Kind == ActionErrorKind.precondition; }
             Check.True(precondition, "没有动作引擎时 lt.Data.Calc 应按 precondition 失败");
+
+            bool infoPrecondition = false, searchPrecondition = false;
+            string path = Path.Combine(services.TempDir, "x.txt");
+            try { lt.Files.Info(path); }
+            catch (ActionException ex) { infoPrecondition = ex.Kind == ActionErrorKind.precondition; }
+            try { lt.Files.Search(services.TempDir, "x"); }
+            catch (ActionException ex) { searchPrecondition = ex.Kind == ActionErrorKind.precondition; }
+            Check.True(infoPrecondition, "没有动作引擎时 lt.Files.Info 应按 precondition 失败");
+            Check.True(searchPrecondition, "没有动作引擎时 lt.Files.Search 应按 precondition 失败");
         }
         finally
         {

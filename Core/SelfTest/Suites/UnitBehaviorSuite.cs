@@ -27,6 +27,9 @@ internal static class UnitBehaviorSuite
         cases.Add(new("units", "data.time 解析与求差（跨天 / 跨月 / 时区）", TimeParseAndDiff));
         cases.Add(new("units", "web.request 的 Cookie 收发（假服务端）", RequestCookies));
         cases.Add(new("units", "file.list 的大小 / 修改时间与排序", FileListSorts));
+        cases.Add(new("units", "file.info 的文件 / 目录 / 不存在与只读", FileInfoFacts));
+        cases.Add(new("units", "file.search 的行号 / 内容 / 跳过 / 截断", ContentSearch));
+        cases.Add(new("units", "data.color 的 hex / RGB / HSL 与透明通道", ColorConversion));
     }
 
     private static void PureUnits()
@@ -475,6 +478,189 @@ internal static class UnitBehaviorSuite
         {
             try { Directory.Delete(root, recursive: true); } catch { /* 文件可能还被占用 */ }
         }
+    }
+
+    /// <summary>文件 / 目录 / 不存在的路径各断言一次；只读属性设上后能读回。</summary>
+    private static void FileInfoFacts()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ltools-selftest", "file-info-" +
+            Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(root);
+        string file = Path.Combine(root, "known.txt");
+        try
+        {
+            File.WriteAllText(file, new string('x', 11));
+            File.SetLastWriteTime(file, new DateTime(2026, 12, 13, 10, 0, 0));
+
+            ActionRunResult info = Run("file.info", ("path", StepArg.FromText(file)));
+            Check.True(info.Ok, "file.info 文件应成功：" + info.Error);
+            Check.True(info.Variables["exists"].AsBool(), "file.info 存在的文件 exists=true");
+            Check.False(info.Variables["isDirectory"].AsBool(), "file.info 文件 isDirectory=false");
+            Check.Equal(11d, info.Variables["size"].AsNumber(), "file.info 大小（字节）");
+            Check.Equal("2026-12-13 10:00:00", info.Variables["modified"].AsText(),
+                "file.info 修改时间与仓库口径一致");
+            Check.True(info.Variables["created"].AsText().Length > 0 &&
+                       info.Variables["accessed"].AsText().Length > 0, "file.info 创建 / 访问时间非空");
+
+            File.SetAttributes(file, FileAttributes.ReadOnly);
+            ActionRunResult readOnly = Run("file.info", ("path", StepArg.FromText(file)));
+            Check.True(readOnly.Ok && readOnly.Variables["readOnly"].AsBool(),
+                "file.info 只读属性读回 true：" + readOnly.Error);
+
+            ActionRunResult folder = Run("file.info", ("path", StepArg.FromText(root)));
+            Check.True(folder.Ok && folder.Variables["exists"].AsBool() &&
+                       folder.Variables["isDirectory"].AsBool(), "file.info 目录 isDirectory=true");
+            Check.Equal(0d, folder.Variables["size"].AsNumber(), "file.info 目录大小给 0");
+
+            string missing = Path.Combine(root, "no-such.txt");
+            ActionRunResult none = Run("file.info", ("path", StepArg.FromText(missing)));
+            Check.True(none.Ok, "file.info 路径不存在不是失败：" + none.Error);
+            Check.False(none.Variables["exists"].AsBool(), "file.info 不存在 exists=false");
+            Check.False(none.Variables["isDirectory"].AsBool(), "file.info 不存在 isDirectory=false");
+            Check.Equal(0d, none.Variables["size"].AsNumber(), "file.info 不存在 size=0");
+            Check.Equal("", none.Variables["modified"].AsText(), "file.info 不存在 modified 为空串");
+            Check.Note("file.info：文件 / 目录 / 不存在 / 只读 四种断言");
+        }
+        finally
+        {
+            try
+            {
+                if (File.Exists(file)) File.SetAttributes(file, FileAttributes.Normal);
+                Directory.Delete(root, recursive: true);
+            }
+            catch { /* 临时目录 */ }
+        }
+    }
+
+    /// <summary>三个文本文件（含子目录）+ 一个二进制；断言命中行、跳过、忽略大小写与截断。</summary>
+    private static void ContentSearch()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ltools-selftest", "file-search-" +
+            Guid.NewGuid().ToString("N")[..8]);
+        string sub = Path.Combine(root, "sub");
+        Directory.CreateDirectory(sub);
+        try
+        {
+            File.WriteAllText(Path.Combine(root, "a.txt"), "alpha\nneedle here\nomega",
+                new UTF8Encoding(false));
+            File.WriteAllText(Path.Combine(root, "b.txt"), "nothing to see", new UTF8Encoding(false));
+            File.WriteAllText(Path.Combine(sub, "c.txt"), "x\nneedle deep", new UTF8Encoding(false));
+            File.WriteAllText(Path.Combine(root, "d.md"), "needle in markdown", new UTF8Encoding(false));
+            File.WriteAllBytes(Path.Combine(root, "binary.txt"),
+                new byte[] { (byte)'n', (byte)'e', (byte)'e', (byte)'d', (byte)'l', (byte)'e', 0, 1, 2 });
+
+            ActionRunResult found = Run("file.search",
+                ("path", StepArg.FromText(root)), ("pattern", StepArg.FromText("needle")));
+            Check.True(found.Ok, "file.search 应成功：" + found.Error);
+            Check.Equal(3d, found.Variables["count"].AsNumber(), "递归默认开：a.txt / 子目录 c.txt / d.md 三条命中");
+            Check.Equal(1d, found.Variables["skipped"].AsNumber(), "含 NUL 的二进制计入 skipped");
+            Check.False(found.Variables["truncated"].AsBool(), "没触顶时 truncated=false");
+
+            IReadOnlyList<Value> hits = found.Variables["list"].AsList();
+            Check.Equal(3, hits.Count, "命中列表条数");
+            if (hits.Count >= 2)
+            {
+                Value first = hits.First(item => Path.GetFileName(item.Members["file"].AsText()) == "a.txt");
+                Check.Equal(2d, first.Members["line"].AsNumber(), "a.txt 的命中行号是 2");
+                Check.Equal("needle here", first.Members["text"].AsText(), "命中行内容原样");
+                Value nested = hits.First(item => Path.GetFileName(item.Members["file"].AsText()) == "c.txt");
+                Check.Equal(2d, nested.Members["line"].AsNumber(), "子目录 c.txt 也被搜到，行号 2");
+            }
+
+            ActionRunResult glob = Run("file.search",
+                ("path", StepArg.FromText(root)), ("pattern", StepArg.FromText("needle")),
+                ("glob", StepArg.FromText("*.md")));
+            Check.Equal(1d, glob.Variables["count"].AsNumber(), "glob 只搜 *.md");
+
+            ActionRunResult upper = Run("file.search",
+                ("path", StepArg.FromText(root)), ("pattern", StepArg.FromText("NEEDLE")),
+                ("ignoreCase", StepArg.FromBool(true)));
+            Check.Equal(3d, upper.Variables["count"].AsNumber(), "ignoreCase=true 命中同样 3 条");
+
+            ActionRunResult limited = Run("file.search",
+                ("path", StepArg.FromText(root)), ("pattern", StepArg.FromText("needle")),
+                ("maxResults", StepArg.FromNumber(1)));
+            Check.Equal(1d, limited.Variables["count"].AsNumber(), "maxResults=1 只回 1 条");
+            Check.True(limited.Variables["truncated"].AsBool(), "触顶时 truncated=true");
+
+            ActionRunResult none = Run("file.search",
+                ("path", StepArg.FromText(root)), ("pattern", StepArg.FromText("absent")));
+            Check.True(none.Ok && none.Variables["count"].AsNumber() == 0, "搜不到是空列表，不是失败");
+
+            ActionRunResult missing = Run("file.search",
+                ("path", StepArg.FromText(Path.Combine(root, "no-such"))), ("pattern", StepArg.FromText("x")));
+            Check.False(missing.Ok, "目录不存在应失败");
+            Check.Equal(ActionErrorKind.notFound, missing.ErrorKind, "目录不存在是 notFound");
+            Check.Note("file.search：行号 / 行内容 / 子目录 / glob / 忽略大小写 / 截断 / 二进制跳过");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { /* 临时目录 */ }
+        }
+    }
+
+    /// <summary>#FF8800 ↔ rgb ↔ hsl 往返；8 位透明通道与非法写法。</summary>
+    private static void ColorConversion()
+    {
+        ActionRunResult hex = Run("data.color", ("color", StepArg.FromText("#FF8800")));
+        Check.True(hex.Ok, "data.color 应成功：" + hex.Error);
+        Check.Equal("#FF8800", hex.Variables["hex"].AsText(), "hex 统一成 #RRGGBB");
+        Check.Equal(255d, hex.Variables["r"].AsNumber(), "r");
+        Check.Equal(136d, hex.Variables["g"].AsNumber(), "g");
+        Check.Equal(0d, hex.Variables["b"].AsNumber(), "b");
+        Check.Equal(32d, hex.Variables["h"].AsNumber(), "h（度）");
+        Check.Equal(100d, hex.Variables["s"].AsNumber(), "s（%）");
+        Check.Equal(50d, hex.Variables["l"].AsNumber(), "l（%）");
+        Check.Equal(255d, hex.Variables["alpha"].AsNumber(), "不带透明通道时 alpha=255");
+
+        var (r, g, b) = FromHsl(hex.Variables["h"].AsNumber(), hex.Variables["s"].AsNumber(),
+            hex.Variables["l"].AsNumber());
+        Check.True(Math.Abs(r - 255) <= 1 && Math.Abs(g - 136) <= 1 && Math.Abs(b - 0) <= 1,
+            $"HSL 转回 RGB 允许 ±1（{r},{g},{b}）");
+
+        ActionRunResult rgb = Run("data.color", ("color", StepArg.FromText("rgb(255, 136, 0)")));
+        Check.True(rgb.Ok && rgb.Variables["hex"].AsText() == "#FF8800", "rgb() 写法同一结果");
+
+        ActionRunResult alpha = Run("data.color", ("color", StepArg.FromText("#FF880080")));
+        Check.Equal("#FF8800", alpha.Variables["hex"].AsText(), "8 位 hex 的 RGB 部分");
+        Check.Equal(128d, alpha.Variables["alpha"].AsNumber(), "8 位 hex 的 alpha=128");
+
+        ActionRunResult bare = Run("data.color", ("color", StepArg.FromText("FF8800")));
+        Check.Equal("#FF8800", bare.Variables["hex"].AsText(), "不带 # 也能读");
+
+        ActionRunResult bad = Run("data.color", ("color", StepArg.FromText("#GG0000")));
+        Check.False(bad.Ok, "非法颜色应失败");
+        Check.Equal(ActionErrorKind.precondition, bad.ErrorKind, "非法颜色是 precondition");
+
+        ActionRunResult badChannel = Run("data.color", ("color", StepArg.FromText("rgb(300,0,0)")));
+        Check.False(badChannel.Ok, "rgb 通道越界应失败");
+        Check.Equal(ActionErrorKind.precondition, badChannel.ErrorKind, "通道越界是 precondition");
+        Check.Note("data.color：#FF8800 / rgb() / 8 位 alpha / HSL 往返 / 非法写法");
+    }
+
+    /// <summary>测试侧的最小 HSL → RGB（只用来验证单元输出的 h / s / l 能还原）。</summary>
+    private static (int R, int G, int B) FromHsl(double h, double s, double l)
+    {
+        double hue = ((h % 360) + 360) % 360 / 360;
+        double saturation = s / 100, lightness = l / 100;
+        double q = lightness < 0.5
+            ? lightness * (1 + saturation)
+            : lightness + saturation - lightness * saturation;
+        double p = 2 * lightness - q;
+
+        double Channel(double t)
+        {
+            if (t < 0) t += 1;
+            if (t > 1) t -= 1;
+            if (t < 1.0 / 6) return p + (q - p) * 6 * t;
+            if (t < 1.0 / 2) return q;
+            if (t < 2.0 / 3) return p + (q - p) * (2.0 / 3 - t) * 6;
+            return p;
+        }
+
+        return ((int)Math.Round(Channel(hue + 1.0 / 3) * 255),
+            (int)Math.Round(Channel(hue) * 255),
+            (int)Math.Round(Channel(hue - 1.0 / 3) * 255));
     }
 
     private static void Write(string folder, string name, int bytes, DateTime modified)

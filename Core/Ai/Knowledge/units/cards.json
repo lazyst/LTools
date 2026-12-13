@@ -1374,6 +1374,30 @@
             "out": { "value": "greeting" } }
         ]
       }
+    },
+    "file.info": {
+      "aliases": ["路径详情", "file info", "文件信息"],
+      "summary": "单个文件 / 目录的大小、三个时间与只读 / 隐藏。",
+      "pitfalls": ["路径不存在不是失败，exists=false，其余给 0 / 空串。", "时间是本地时间 yyyy-MM-dd HH:mm:ss；目录的 size 恒为 0。"],
+      "refs": ["skills/runtimes"]
+    },
+    "file.search": {
+      "aliases": ["内容搜索", "搜索文件内容", "grep 文本"],
+      "summary": "按字面内容搜文本文件，返回文件 / 行号 / 该行。",
+      "pitfalls": ["只做字面包含；要正则用 text.regex。", "二进制与非法 UTF-8 记 skipped；递归默认开，maxResults=0 不限。", "目录不存在是 notFound；搜不到是空列表，不是失败。"],
+      "refs": ["skills/runtimes"]
+    },
+    "screen.findColor": {
+      "aliases": ["找色", "区域找色", "find color"],
+      "summary": "在屏幕区域里按容差找一种颜色。",
+      "pitfalls": ["找不到颜色是这一步失败（notFound），不是 found=false。", "坐标是物理像素；区域只填一部分会报前置条件，越界部分裁掉。"],
+      "refs": ["skills/desktop", "fields/screen-region"]
+    },
+    "data.color": {
+      "aliases": ["颜色换算", "color convert", "hex 转 rgb"],
+      "summary": "一种颜色换算成 hex / RGB / HSL，不改颜色本身。",
+      "pitfalls": ["只做表示换算，不做混合 / 调亮 / 取反 / 调色板。", "输入不带透明通道时 alpha 给 255；h / s / l 是数字（度 / 百分比）。"],
+      "refs": ["skills/data"]
     }
   }
 }

@@ -60,6 +60,8 @@ public static class BuiltInUnits
         registry.Register(new WriteFileUnit());
         registry.Register(new FileOperationUnit());
         registry.Register(new PathInfoUnit());
+        registry.Register(new FileInfoUnit());
+        registry.Register(new SearchContentUnit());
         registry.Register(new PathPartsUnit());
         registry.Register(new ZipUnit());
         registry.Register(new ListFolderUnit());
@@ -116,6 +118,7 @@ public static class BuiltInUnits
         registry.Register(new OcrUnit());
         registry.Register(new TableUnit());
         registry.Register(new FindTextUnit());
+        registry.Register(new FindColorUnit());
         registry.Register(new WaitChangeUnit());
         registry.Register(new PixelUnit());
         registry.Register(new ImageTransformUnit());
@@ -130,6 +133,7 @@ public static class BuiltInUnits
         registry.Register(new JsonUnit());
         registry.Register(new JsonEncodeUnit());
         registry.Register(new DictUnit());
+        registry.Register(new ColorUnit());
         registry.Register(new CalcUnit());
         registry.Register(new NumberUnit());
         registry.Register(new CryptoEncryptUnit());

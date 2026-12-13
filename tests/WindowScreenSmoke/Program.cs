@@ -60,12 +60,13 @@ internal static class Program
 
         IntPtr hwnd = IntPtr.Zero;
         Window? cover = null;
+        Window? block = null;
         try
         {
             Process.Start(new ProcessStartInfo("notepad.exe", $"\"{textFile}\"") { UseShellExecute = true });
-            ActionRunResult? find = WaitForWindow(stem, 12_000);
-            bool windowFound = find is { Ok: true } && find.Variables["found"].AsBool();
-            Check(windowFound, windowFound ? "找到记事本窗口" : "找不到记事本窗口：" + (find?.Error ?? "超时"));
+            ActionRunResult find = WaitForWindow(stem, 12_000)!;
+            bool windowFound = find.Ok && find.Variables["found"].AsBool();
+            Check(windowFound, windowFound ? "找到记事本窗口" : "找不到记事本窗口：" + (find.Error ?? "超时"));
 
             if (!windowFound)
             {
@@ -179,6 +180,65 @@ internal static class Program
             cover = null;
             Pump(100);
 
+            // —— screen.findColor：一扇 32×32 洋红窗口，按区域取色 ——
+            block = new Window
+            {
+                Title = "WindowScreenSmoke 色块",
+                WindowStyle = WindowStyle.None,
+                ResizeMode = ResizeMode.NoResize,
+                ShowInTaskbar = false,
+                Topmost = true,
+                Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 0, 255)),
+            };
+            block.Show();
+            block.UpdateLayout();
+            IntPtr blockHwnd = new WindowInteropHelper(block).Handle;
+            SetWindowPos(blockHwnd, HwndTopmost, 40, 40, 32, 32, SwpShowwindow);
+            Pump(300);
+
+            RECT blockRect = VisibleBounds(blockHwnd);
+            Console.WriteLine($"色块：{blockRect.Left},{blockRect.Top} {blockRect.Width}×{blockRect.Height}");
+
+            static (string Key, StepArg Value)[] BlockArgs(RECT rect, string color, int step) => new[]
+            {
+                ("color", StepArg.FromText(color)),
+                ("tolerance", StepArg.FromNumber(0)),
+                ("x", StepArg.FromNumber(rect.Left)), ("y", StepArg.FromNumber(rect.Top)),
+                ("width", StepArg.FromNumber(rect.Width)), ("height", StepArg.FromNumber(rect.Height)),
+                ("step", StepArg.FromNumber(step)),
+            };
+
+            ActionRunResult one = RunUnit("screen.findColor", BlockArgs(blockRect, "#FF00FF", 1));
+            Check(one.Ok, "screen.findColor 找洋红成功：" + one.Error);
+            if (one.Ok)
+            {
+                int hitX = (int)one.Variables["x"].AsNumber();
+                int hitY = (int)one.Variables["y"].AsNumber();
+                Check(hitX >= blockRect.Left && hitX < blockRect.Right &&
+                      hitY >= blockRect.Top && hitY < blockRect.Bottom,
+                    $"第一个命中点落在色块内（{hitX},{hitY}）");
+                int expected = blockRect.Width * blockRect.Height;
+                Check(Math.Abs(one.Variables["count"].AsNumber() - expected) < 0.5,
+                    $"step=1 的命中点数 = {expected}（实际 {one.Variables["count"].AsNumber()}）");
+            }
+
+            ActionRunResult four = RunUnit("screen.findColor", BlockArgs(blockRect, "FF00FF", 4));
+            Check(four.Ok, "screen.findColor（step=4）成功：" + four.Error);
+            if (four.Ok)
+            {
+                int expected = ((blockRect.Width + 3) / 4) * ((blockRect.Height + 3) / 4);
+                Check(Math.Abs(four.Variables["count"].AsNumber() - expected) < 0.5,
+                    $"step=4 的命中点数 = {expected}（实际 {four.Variables["count"].AsNumber()}）");
+            }
+
+            ActionRunResult absent = RunUnit("screen.findColor", BlockArgs(blockRect, "#123456", 1));
+            Check(!absent.Ok && absent.ErrorKind == ActionErrorKind.notFound,
+                $"找不到颜色是 notFound（实际 {absent.ErrorKind}）：{absent.Error}");
+
+            block.Close();
+            block = null;
+            Pump(100);
+
             // —— screen.info ——
             ActionRunResult info = RunUnit("screen.info");
             Check(info.Ok, "screen.info 成功：" + info.Error);
@@ -240,6 +300,7 @@ internal static class Program
         finally
         {
             cover?.Close();
+            block?.Close();
             CloseNotepad(hwnd, stem);
             try { File.Delete(textFile); } catch { /* 记事本可能还占着 */ }
         }

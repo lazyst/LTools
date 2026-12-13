@@ -49,7 +49,7 @@ UnitSpec
 
 ## 4. 单元清单
 
-以 `StepRegistry.Default` 为准（当前 170 个）；`--selftest --filter declaration` 守「键唯一 / 形状 / 声明完整」，
+以 `StepRegistry.Default` 为准（当前 174 个）；`--selftest --filter declaration` 守「键唯一 / 形状 / 声明完整」，
 `ltools_units(query)` 的回执顶部带一行分类计数，规格卡由 `ltools_units(key)` 现取；知识页改完代码后按内容哈希自动重写。
 
 - **键鼠与输入**：`input.sendKeys` 模拟按键、`input.mouse` 鼠标操作、`input.clickImage` 图片点击、
@@ -69,6 +69,8 @@ UnitSpec
   `data.json` 读取 JSON、
   `data.jsonEncode` JSON 序列化、`data.dict` 构造对象、
   `data.list` 列表操作（`group` 按 `key` 分组、`chunk` 每 `size` 项一块，结果都在 `lists`）、
+  `data.color` 颜色换算（同一种颜色的 `hex` / `r` / `g` / `b` / `h` / `s` / `l` / `alpha`；
+  只换算表示，不混合、不调亮、不取反）、
   `state.get` 读状态、`state.set` 存状态、`crypto.encrypt` 加密、`crypto.decrypt` 解密、
   `app.log` 输出日志（写 `logs/action-日期.log`，同时进运行日志）
 - **剪贴板**：`text.clipboard` 剪贴板文字、`input.waitClipboard` 等待剪贴板变化（超时返回 `changed=false`，
@@ -77,7 +79,9 @@ UnitSpec
   `clipboard.clear` 清空剪贴板
 - **文件**：`file.openFile` 用默认程序打开文件、`file.explorer` 在资源管理器中定位 / 打开文件夹、
   `file.read`、`file.write`、`file.operation`、`file.list`（带 `sizes` / `times`，`sort` 按名称 / 大小 / 修改时间 + `descending`）、
-  `file.exists` 路径信息、`file.select` 选择文件、
+  `file.exists` 路径信息、`file.info` 路径详情（单个文件 / 目录的大小、创建 / 修改 / 访问时间、只读 / 隐藏；
+  不存在给 `exists=false` 不报错）、`file.search` 按内容搜文本文件（字面包含，可给 `glob` / `ignoreCase` /
+  `maxResults` / `recursive`；二进制与读不了的文件计入 `skipped`）、`file.select` 选择文件、
   `file.selection` 选中的文件、`file.explorerPath` 资源管理器路径、`file.folderPath` 系统文件夹、
   `file.hash`、`file.zip`、`file.tempPath`、`path.parts`、`image.info`
 - **路径参数**：绝对路径正斜杠 / 反斜杠都行（`AppPaths.NormalizePath` 统一成 Windows 形式，并展开 `%环境变量%`）。
@@ -105,7 +109,8 @@ UnitSpec
   直接按「未找到」失败，不退回前台；定位条件可用「▾ 来源 → 选控件…」点选）
 - **屏幕**：`screen.capture` 截图、`screen.captureWindow` 截取窗口（PrintWindow，被遮挡也能截）、
   `screen.info` 显示器（边界 / 工作区 / DPI）、`screen.ocr` 文字识别、`screen.table` 表格识别、`screen.findImage` 找图、
-  `screen.findText` 找文字、`screen.pickPoint` 屏幕取点、`screen.pixel` 取像素颜色、
+  `screen.findText` 找文字、`screen.findColor` 区域找色（`tolerance` + `step`；找不到颜色这一步失败，
+  不是 `found=false`）、`screen.pickPoint` 屏幕取点、`screen.pixel` 取像素颜色、
   `screen.waitChange` 等待区域变化
 - **图片**：`image.transform` 图片处理、`image.compose` 拼图、`image.crop` 按比例裁剪、
   `image.print` 打印图片、`image.qrcodeGen` 生成二维码、`image.qrcodeRead` 识别二维码

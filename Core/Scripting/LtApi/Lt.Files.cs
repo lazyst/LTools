@@ -59,6 +59,58 @@ public sealed class LtFiles
             ("limit", limit),
             ("include", include)), "list");
 
+    /// <summary>取单个文件或目录的事实；路径不存在时 <c>Exists=false</c>，不报错。</summary>
+    [LtUnit("file.info", Summary = "取单个文件或目录的大小 / 时间 / 只读 / 隐藏；不存在时 Exists=false", Returns = "LtFileInfo")]
+    public LtFileInfo Info(string path, string? workdir = null)
+    {
+        IReadOnlyDictionary<string, Value> r = _lt.Run("file.info",
+            ("path", path), ("workdir", workdir));
+        return new LtFileInfo(
+            _lt.Flag(r, "exists"),
+            _lt.Flag(r, "isDirectory"),
+            (long)_lt.Number(r, "size"),
+            _lt.Text(r, "created"),
+            _lt.Text(r, "modified"),
+            _lt.Text(r, "accessed"),
+            _lt.Flag(r, "readOnly"),
+            _lt.Flag(r, "hidden"));
+    }
+
+    /// <summary>按字面内容搜目录里的文本文件；每条命中给文件、行号与该行内容。</summary>
+    /// <remarks>
+    /// <paramref name="glob"/> 留空 = 全部文件；<paramref name="ignoreCase"/> / <paramref name="maxResults"/> /
+    /// <paramref name="recursive"/> 为 <c>null</c> 时由单元默认值生效（区分大小写 / 200 条 / 连子目录）。
+    /// 二进制与读不了的文件跳过，不进结果。
+    /// </remarks>
+    [LtUnit("file.search", Summary = "按字面内容搜目录里的文本文件，返回文件 / 行号 / 该行内容", Returns = "IReadOnlyList<LtSearchHit>")]
+    public IReadOnlyList<LtSearchHit> Search(string path, string pattern, string? glob = null,
+        bool? ignoreCase = null, int? maxResults = null, bool? recursive = null)
+    {
+        Value raw = _lt.Raw(_lt.Run("file.search",
+            ("path", path),
+            ("pattern", pattern),
+            ("glob", glob),
+            ("ignoreCase", ignoreCase),
+            ("maxResults", maxResults),
+            ("recursive", recursive)), "list");
+
+        var result = new List<LtSearchHit>();
+        if (raw.Kind != ValueKind.list) return result;
+        foreach (Value item in raw.Items)
+        {
+            if (item.Kind != ValueKind.@object) continue;
+            result.Add(new LtSearchHit(
+                Member(item, "file").AsText(),
+                (int)Math.Round(Member(item, "line").AsNumber()),
+                Member(item, "text").AsText()));
+        }
+
+        return result;
+    }
+
+    private static Value Member(Value value, string key) =>
+        value.Members.TryGetValue(key, out Value? member) && member != null ? member : Value.Empty;
+
     /// <summary>生成一个还没被占用的临时文件路径（不创建文件）。</summary>
     [LtUnit("file.tempPath", Summary = "生成一个临时文件路径（不创建文件）", Returns = "string")]
     public string TempPath(string? ext = null) =>

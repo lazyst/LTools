@@ -13,6 +13,7 @@ internal static class StepTextSuite
         cases.Add(new("steptext", "完整往返", RoundTrip));
         cases.Add(new("steptext", "批 1 新单元往返", NewUnitsRoundTrip));
         cases.Add(new("steptext", "批 2 参数往返", ParamUnitsRoundTrip));
+        cases.Add(new("steptext", "批 2 新单元往返", BatchTwoUnitsRoundTrip));
         cases.Add(new("steptext", "否则如果往返与顺序", ElifRoundTrip));
         cases.Add(new("steptext", "多行条件与 and / or", ConditionsRoundTrip));
         cases.Add(new("steptext", "缩进错误报行号", IndentError));
@@ -172,6 +173,61 @@ internal static class StepTextSuite
         Check.Equal("size", back[13].In["sort"].Literal.AsText(), "排序字段读回");
         Check.True(back[13].In["descending"].Literal.AsBool(), "降序读回 true");
         Check.Equal("replaced", back[0].Out["result"], "新输出映射原样");
+    }
+
+    /// <summary>
+    /// 批 2 的四个新单元都要能在步骤文本里写出再读回：省略可选参数时不写出，显式给了的原样读回。
+    /// </summary>
+    private static void BatchTwoUnitsRoundTrip()
+    {
+        var steps = new List<Step>
+        {
+            // file.info：只给路径（workdir 省略）
+            Step.Of("file.info").WithText("path", @"C:\temp\a.txt"),
+            // file.search：只给目录与内容，其余走默认
+            Step.Of("file.search").WithText("path", @"C:\temp").WithText("pattern", "needle"),
+            // file.search：通配 / 忽略大小写 / 截断 / 递归都显式给
+            Step.Of("file.search").WithText("path", @"C:\temp").WithText("pattern", "Needle")
+                .WithText("glob", "*.cs;*.txt").With("ignoreCase", StepArg.FromBool(true))
+                .With("maxResults", StepArg.FromNumber(5)).With("recursive", StepArg.FromBool(false)),
+            // screen.findColor：只给颜色（区域省略 = 主屏）
+            Step.Of("screen.findColor").WithText("color", "#FF00FF"),
+            // screen.findColor：容差 / 区域 / 步长全部显式给
+            Step.Of("screen.findColor").WithText("color", "FF8800")
+                .With("tolerance", StepArg.FromNumber(8))
+                .With("x", StepArg.FromNumber(10)).With("y", StepArg.FromNumber(20))
+                .With("width", StepArg.FromNumber(64)).With("height", StepArg.FromNumber(32))
+                .With("step", StepArg.FromNumber(4)),
+            // data.color：只给颜色
+            Step.Of("data.color").WithText("color", "rgb(255,136,0)"),
+        };
+        steps[0].Out["modified"] = "mtime";
+        steps[1].Out["count"] = "hits";
+        steps[4].Out["count"] = "sampleCount";
+
+        string text = StepText.Write(steps);
+        foreach (string key in new[] { "file.info", "file.search", "screen.findColor", "data.color" })
+            Check.Contains(text, key, "步骤文本应写出 " + key);
+
+        Check.True(StepText.TryParse(text, out List<Step> back, out string? error), "应能读回：" + error);
+        Check.Equal(text, StepText.Write(back), "四个新单元读回再写出应一字不差");
+        Check.Equal(steps.Count, back.Count, "六步都读回");
+
+        Check.False(back[0].In.ContainsKey("workdir"), "file.info 省略工作目录时不写它");
+        Check.False(back[1].In.ContainsKey("glob"), "file.search 省略通配时不写它");
+        Check.False(back[1].In.ContainsKey("ignoreCase"), "file.search 省略忽略大小写时不写它");
+        Check.False(back[3].In.ContainsKey("x"), "screen.findColor 省略区域时不写它");
+        Check.False(back[3].In.ContainsKey("step"), "screen.findColor 省略步长时不写它");
+
+        Check.Equal("*.cs;*.txt", back[2].In["glob"].Literal.AsText(), "通配原样");
+        Check.True(back[2].In["ignoreCase"].Literal.AsBool(), "ignoreCase 读回 true");
+        Check.Equal(5d, back[2].In["maxResults"].Literal.AsNumber(), "maxResults 读回");
+        Check.False(back[2].In["recursive"].Literal.AsBool(), "recursive 读回 false");
+        Check.Equal(8d, back[4].In["tolerance"].Literal.AsNumber(), "容差读回");
+        Check.Equal(64d, back[4].In["width"].Literal.AsNumber(), "区域宽读回");
+        Check.Equal(4d, back[4].In["step"].Literal.AsNumber(), "采样步长读回");
+        Check.Equal("rgb(255,136,0)", back[5].In["color"].Literal.AsText(), "rgb() 写法原样");
+        Check.Equal("mtime", back[0].Out["modified"], "新输出映射原样");
     }
 
     private static void ElifRoundTrip()

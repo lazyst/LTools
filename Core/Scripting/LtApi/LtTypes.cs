@@ -9,6 +9,20 @@ public sealed record LtWindowInfo(string Title, string Exe, bool Found, bool Act
 /// <summary><c>lt.Apps.*</c> 的进程信息。</summary>
 public sealed record LtProcessInfo(string Name, int Pid, bool Found, int Count = 0);
 
+/// <summary><c>lt.Files.Search</c> 的一条命中：文件、行号（从 1 起）与那一行的内容。</summary>
+public sealed record LtSearchHit(string File, int Line, string Text);
+
+/// <summary><c>lt.Files.Info</c> 的路径事实；时间与单元输出同一口径（本地时间 yyyy-MM-dd HH:mm:ss）。</summary>
+public sealed record LtFileInfo(
+    bool Exists,
+    bool IsDirectory,
+    long Size,
+    string Created,
+    string Modified,
+    string Accessed,
+    bool ReadOnly,
+    bool Hidden);
+
 /// <summary><c>lt.Actions.Call</c> 的等待结果：状态 + 目标动作声明的输出变量。</summary>
 public sealed record LtRunResult(
     bool Done,
