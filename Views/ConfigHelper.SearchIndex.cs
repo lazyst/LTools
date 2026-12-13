@@ -81,6 +81,7 @@ public partial class ConfigHelperWindow
         yield return ("general", Page_General);
         yield return ("tray", Page_Tray);
         yield return ("terminals", Page_Terminals);
+        yield return ("quicksearch", Page_QuickSearch);
         // 动作
         yield return ("actions", Page_Actions);
         yield return ("subactions", Page_SubActions);

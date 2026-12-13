@@ -68,6 +68,45 @@ internal static class Settings
         Save(() => SettingsStore.Modify(s => s.PythonInterpreter = value));
     }
 
+    /// <summary>
+    /// 改「快速搜索/打开」的引擎与自定义模板。自定义模板不合法时返回 false 并给出原因，
+    /// **不写盘**（半截值不覆盖好配置）。合法时同步 <see cref="AppState.QuickSearch"/> 并只写 settings 域。
+    /// </summary>
+    public static bool TrySetQuickSearch(string engine, string urlTemplate, out string? error)
+    {
+        string key = QuickSearchRules.NormalizeEngine(engine);
+        string template = (urlTemplate ?? "").Trim();
+        error = QuickSearchRules.TemplateError(key, template);
+        if (error != null) return false;
+
+        QuickSearchSettings next = AppState.QuickSearch with { Engine = key, UrlTemplate = template };
+        AppState.QuickSearch = next;
+        AppLog.Info("Settings", $"快速搜索/打开 = {key}" + (template.Length > 0 ? "；模板 " + template : ""));
+        Save(() => SettingsStore.Modify(s =>
+        {
+            s.QuickSearch ??= new QuickSearchFile();
+            s.QuickSearch.Engine = next.Engine;
+            s.QuickSearch.UrlTemplate = next.UrlTemplate;
+        }));
+        return true;
+    }
+
+    /// <summary>
+    /// 改「快速搜索/打开」的浏览器路径（空 = 系统默认）。路径不存在也允许保存，
+    /// 运行时会回退系统默认；卡片里给出警告。
+    /// </summary>
+    public static void SetQuickSearchBrowser(string path)
+    {
+        string value = (path ?? "").Trim();
+        AppState.QuickSearch = AppState.QuickSearch with { Browser = value };
+        AppLog.Info("Settings", value.Length == 0 ? "快速搜索/打开浏览器 = 系统默认" : $"快速搜索/打开浏览器 = {value}");
+        Save(() => SettingsStore.Modify(s =>
+        {
+            s.QuickSearch ??= new QuickSearchFile();
+            s.QuickSearch.Browser = value;
+        }));
+    }
+
     /// <summary>改「延时截图」的等待秒数（1–10）。立即生效（同步 <see cref="AppState.ScreenshotDelaySeconds"/>）并落盘。</summary>
     public static void SetScreenshotDelay(int seconds)
     {

@@ -363,6 +363,11 @@
     "PdfExportMode": "combined",
     "PdfImageQuality": 100
   },
+  "QuickSearch": {
+    "Engine": "bing",
+    "UrlTemplate": "",
+    "Browser": ""
+  },
   "Screenshot": {
     "DelaySeconds": 3,
     "DoubleClickAction": "copy",

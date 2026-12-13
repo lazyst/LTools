@@ -71,11 +71,12 @@ internal static class SettingsNavSuite
         Check.Equal(SettingsNav.FamilyReplay, SettingsNav.FamilyOf("macros"), "键鼠回放归「录制与回放」");
         Check.Equal("guides,macros", Tags(SettingsNav.FamilyReplay), "「录制与回放」组内顺序按重要性");
 
-        // 通用 → 常规 / 托盘菜单 / 终端路径
+        // 通用 → 常规 / 托盘菜单 / 终端路径 / 快速搜索/打开
         Check.Equal(SettingsNav.FamilyCommon, SettingsNav.FamilyOf("general"), "常规页归「通用」");
         Check.Equal(SettingsNav.FamilyCommon, SettingsNav.FamilyOf("tray"), "托盘菜单归「通用」");
         Check.Equal(SettingsNav.FamilyCommon, SettingsNav.FamilyOf("terminals"), "终端路径归「通用」");
-        Check.Equal("general,tray,terminals", Tags(SettingsNav.FamilyCommon), "「通用」组内顺序按重要性");
+        Check.Equal(SettingsNav.FamilyCommon, SettingsNav.FamilyOf("quicksearch"), "快速搜索/打开归「通用」");
+        Check.Equal("general,tray,terminals,quicksearch", Tags(SettingsNav.FamilyCommon), "「通用」组内顺序按重要性");
 
         // 连接 → AI 助手 / 本地接口 / 审计 / 翻译配置 / 浏览器连接
         Check.Equal(SettingsNav.FamilyLink, SettingsNav.FamilyOf("link-translation"), "翻译配置归「连接」");
@@ -85,8 +86,8 @@ internal static class SettingsNavSuite
 
         // 旧位置不再有它们：父项 / 其它分组里都找不到
         Check.False(SettingsNav.Groups.Any(g => g.Key != SettingsNav.FamilyCommon
-                                                 && g.Pages.Any(p => p.Tag is "tray" or "terminals")),
-            "托盘菜单 / 终端路径不在别处");
+                                                 && g.Pages.Any(p => p.Tag is "tray" or "terminals" or "quicksearch")),
+            "托盘菜单 / 终端路径 / 快速搜索/打开不在别处");
         Check.False(SettingsNav.Groups.Any(g => g.Key != SettingsNav.FamilyAction
                                                  && g.Pages.Any(p => p.Tag is "actions" or "subactions")),
             "动作管理 / 子动作库不在别处");

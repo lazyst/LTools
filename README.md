@@ -69,7 +69,7 @@
 | `CapsLock+\` | 打开设置 |
 | `CapsLock+T` | 动作面板 |
 | `CapsLock+N` | 速记 |
-| `CapsLock+Q` | 快速搜索：选中网址 / 路径 / 普通文本分别打开或搜索 |
+| `CapsLock+Q` | 快速搜索/打开：选中网址用浏览器打开、文件或目录用资源管理器打开、其余搜索 |
 | `CapsLock+Tab` | 放大镜 |
 | `CapsLock+W` / `R` | 行首 / 行尾 |
 | `CapsLock+E` / `D` | 上移一行 / 下移一行 |

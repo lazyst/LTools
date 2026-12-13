@@ -57,6 +57,12 @@ internal static class AppState
     /// </summary>
     public static string PythonInterpreter = "";
 
+    /// <summary>
+    /// 「快速搜索/打开」的搜索引擎与浏览器。两个进程都从 <c>settings.json</c> 的 <c>QuickSearch</c> 段灌进来；
+    /// 设置页改完立即换一个新实例（不就地改，钩子线程可能正在读）。
+    /// </summary>
+    public static volatile Features.QuickSearchSettings QuickSearch = Features.QuickSearchSettings.Default;
+
     /// <summary>「延时截图」先等多少秒（1–10，默认 3）。启动时从 <c>settings.json</c> 灌进来，设置页改值经 <see cref="Settings.SetScreenshotDelay"/> 同步。</summary>
     public static volatile int ScreenshotDelaySeconds = 3;
 
@@ -123,6 +129,8 @@ internal static class AppState
         PythonInterpreter = (settings.PythonInterpreter ?? "").Trim();
         ShowRunIndicator = settings.ShowRunIndicator;
         Browser = settings.Browser ?? new Config.BrowserConfig();
+        // 快速搜索/打开：搜索引擎与浏览器（未知引擎在这里就已归一成 bing）。
+        QuickSearch = Features.QuickSearchSettings.From(settings.QuickSearch);
         // 动作运行时档位（钩子 / 准入只读这份）：两个进程都从同一处灌。
         ActionRun = (settings.ActionRun ?? new Config.ActionRunFile()).ToConfig();
         ScreenshotDelaySeconds = Features.CapturePro.CaptureDelay.Normalize(

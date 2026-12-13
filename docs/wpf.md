@@ -156,7 +156,7 @@
   `SettingsNav.FamilyOf / SubPageOf / TagOf / DefaultSubPage` 取代原来的四张 `switch`；
   子项各有 `GroupName`，切页要清另外几组；父项点击 = 进组 / 展开收起（`PreviewMouseLeftButtonUp`），
   **绝不 `e.Handled = true`**（会卡住鼠标捕获）。
-- 分组顺序 = 左栏顺序：通用（常规 / 托盘菜单 / 终端路径）、动作（动作管理 / 子动作库）、
+- 分组顺序 = 左栏顺序：通用（常规 / 托盘菜单 / 终端路径 / 快速搜索/打开）、动作（动作管理 / 子动作库）、
   录制与回放（操作指南 / 键鼠回放）、热键、截图 Pro、文字识别、自动触发、面板管理、
   运行日志、连接（AI 助手 / 本地接口 / 审计 / 翻译配置 / 浏览器连接）、备份与恢复、回收站、关于。
   组内顺序按重要性排，不按字母序。单项分组仍是一级页（文字识别 / 自动触发 / 备份与恢复 / 回收站 / 关于）。
@@ -169,6 +169,19 @@
 - 设置页搜索：索引从逻辑树自动抓（`SectionLabel` 当分组；`Grid` 里的 `SectionLabel` 是行标签）；
   Popup 用 `StaysOpen=True` + 手动关闭；点结果走 `PreviewMouseLeftButtonUp` + `ContainerFromElement`。
   页面名从导航读（`SettingsNav.TitleOf` 同一套分组），改名后旧词不再命中。
+
+### 设置页：通用 · 快速搜索/打开
+
+CapsLock+Q 的三个参数集中在 `Page_QuickSearch` 一张卡片，写入口是 `Settings.TrySetQuickSearch`
+（引擎 + 模板）与 `Settings.SetQuickSearchBrowser`（浏览器），只写 `configs/settings.json` 的 `QuickSearch` 段。
+
+- 引擎：`bing`（默认）/ `google` / `baidu` / `custom`；未知值按 `bing`。
+- 模板：仅 `custom` 可编辑；必须含 `{q}` 且是 http(s) 绝对地址。非法时卡片底部红字且**不写盘**；
+  手改配置写坏了，运行时也回退 `bing`。关键词用 `Uri.EscapeDataString` 转义。
+- 浏览器：空 = 系统默认；非空是 exe 完整路径。文件不存在时允许保存并给警告，运行时回退系统默认。
+- 不加「是否启用」：要关就关热键那一条（`Enabled`），否则按键仍被吞但什么都不做。
+- 路径判断（盘符 / UNC、成对引号）与三条分支在 `Features/QuickSearchRules` + `QuickSearch.Dispatch`，
+  自测用注入的假启动器断言，不真开窗口。
 
 ### 设置页：连接 · 翻译配置
 

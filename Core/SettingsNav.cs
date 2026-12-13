@@ -44,11 +44,12 @@ internal static class SettingsNav
 
     public static IReadOnlyList<SettingsNavGroup> Groups { get; } = new[]
     {
-        // 通用：工具开关 / 托盘菜单 / 终端路径。点击父项先落到「常规」。
+        // 通用：工具开关 / 托盘菜单 / 终端路径 / 快速搜索/打开。点击父项先落到「常规」。
         Group(FamilyCommon, "通用",
             Page("general", "常规", "general"),
             Page("tray", "托盘菜单", "tray"),
-            Page("terminals", "终端路径", "terminals")),
+            Page("terminals", "终端路径", "terminals"),
+            Page("quicksearch", "快速搜索/打开", "quicksearch")),
         Group(FamilyAction, "动作",
             Page("actions", "动作管理", "actions"),
             Page("subactions", "子动作库", "subactions")),

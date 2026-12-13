@@ -84,6 +84,9 @@ public sealed class SettingsFile
     /// <summary>拼图默认设置（方向 / 尺寸方式 / 外边距 / 间距 / 背景色 / 宫格行列）。</summary>
     public CollageFile Collage { get; set; } = new();
 
+    /// <summary>快速搜索/打开：搜索引擎与浏览器。</summary>
+    public QuickSearchFile QuickSearch { get; set; } = new();
+
     /// <summary>截图 Pro 的全局设置（「延时截图」的等待秒数 + 覆盖层指针动作）。</summary>
     public ScreenshotFile Screenshot { get; set; } = new();
 
@@ -95,6 +98,28 @@ public sealed class SettingsFile
 
     /// <summary>截图输出：格式 / 质量 / 压缩 / 目录 / 文件名模板 / 另存为对话框 / 自动保存。</summary>
     public ExportFile Export { get; set; } = new();
+}
+
+/// <summary>
+/// <c>settings.json</c> 的 <c>QuickSearch</c>：快速搜索/打开用哪个搜索引擎、用哪个浏览器。
+/// 字段含义与校验见 <see cref="LTools.Features.QuickSearchRules"/>。
+/// </summary>
+/// <remarks>
+/// <c>Engine</c> 存英文键：<c>bing</c> / <c>google</c> / <c>baidu</c> / <c>custom</c>；
+/// 未知值运行时按 <c>bing</c>。<c>UrlTemplate</c> 只在 <c>custom</c> 时使用，必须含 <c>{q}</c>
+/// 且是 http(s) 绝对地址——不合法时保存会被拒绝，运行时回退 <c>bing</c>。
+/// <c>Browser</c> 为空 = 系统默认；非空是浏览器 exe 的完整路径，文件不存在时运行时回退系统默认。
+/// </remarks>
+public sealed class QuickSearchFile
+{
+    /// <summary>搜索引擎键：bing / google / baidu / custom（缺省 bing）。</summary>
+    public string Engine { get; set; } = "bing";
+
+    /// <summary>自定义搜索地址，用 <c>{q}</c> 表示关键词；仅 <c>custom</c> 使用。</summary>
+    public string UrlTemplate { get; set; } = "";
+
+    /// <summary>浏览器 exe 的完整路径；空 = 系统默认浏览器。</summary>
+    public string Browser { get; set; } = "";
 }
 
 /// <summary>

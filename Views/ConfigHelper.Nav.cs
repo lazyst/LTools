@@ -399,6 +399,7 @@ public partial class ConfigHelperWindow
         Host_Triggers.Visibility = tag == "triggers" ? Visibility.Visible : Visibility.Collapsed;
         Host_SuperPanel.Visibility = superPanel ? Visibility.Visible : Visibility.Collapsed;
         Page_Terminals.Visibility = tag == "terminals" ? Visibility.Visible : Visibility.Collapsed;
+        Page_QuickSearch.Visibility = tag == "quicksearch" ? Visibility.Visible : Visibility.Collapsed;
         Page_Translation.Visibility = tag == "link-translation" ? Visibility.Visible : Visibility.Collapsed;
         Page_Browser.Visibility = tag == "browser" ? Visibility.Visible : Visibility.Collapsed;
         // 「运行日志」拆成三个同层页：设置（记录设置 + 日志文件）/ 最近日志 / 运行历史（P2-2）
@@ -445,6 +446,13 @@ public partial class ConfigHelperWindow
         }
 
         if (tag == "terminals") PopulateTerminals();
+        if (tag == "quicksearch")
+        {
+            // 运行期缓存可能在别处（导入配置 / 重新加载）被换过：每次进页按它回显。
+            _initializing = true;
+            PopulateQuickSearch();
+            _initializing = false;
+        }
         if (tag == "browser") PopulateBrowser();
         if (tag == "link-translation")
         {

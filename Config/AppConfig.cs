@@ -318,6 +318,9 @@ public sealed class AppConfig
     /// <summary>拼图默认设置（方向 / 尺寸方式 / 外边距 / 间距 / 背景色 / 宫格行列）。</summary>
     public CollageFile Collage { get; set; } = new();
 
+    /// <summary>快速搜索/打开：搜索引擎与浏览器（运行期缓存 <see cref="AppState.QuickSearch"/>）。</summary>
+    public QuickSearchFile QuickSearch { get; set; } = new();
+
     /// <summary>截图 Pro 的全局设置（「延时截图」的等待秒数 + 覆盖层指针动作）。</summary>
     public ScreenshotFile Screenshot { get; set; } = new();
 
