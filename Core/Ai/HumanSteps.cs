@@ -6,47 +6,105 @@ namespace LTools.Core.Ai;
 /// 需要人操作的步骤：MCP 真跑会一直等下去，所以 <c>ltools_staging_run</c> 开跑前拦住。
 /// </summary>
 /// <remarks>
-/// 大部分是「整步都等人」；<c>ui.xaml</c> / <c>screen.capture</c> / <c>ui.textWindow</c> 只有某个模式才等，
-/// 所以这里按 <c>mode</c>（以及 <c>ui.textWindow</c> 的 <c>wait</c>）字面量判。
-/// 变量里拼出来的模式判不了，按默认（会等）处理。
+/// <para>
+/// 判定只有一处：单元声明 <see cref="UnitSpec.RequiresHuman"/>、条件型（<c>mode</c> / <c>wait</c>），
+/// 以及没写声明但默认一直等人的 <c>input.waitKey</c>。条件型按单元实现里的分支判，不另抄名单；
+/// 变量拼出来的模式判不了，按「可能等人」处理。
+/// </para>
+/// <para>
+/// 脚本里的调用由 <see cref="ScriptHumanSteps"/> 翻成伪步骤后走同一套判定，见 <see cref="MayWaitForUser"/>。
+/// 判定只是提示：动作照常可存，MCP 真跑前拦下并回 <c>needs_human</c>。
+/// </para>
 /// </remarks>
 internal static class HumanSteps
 {
-    public static bool IsHuman(Step step) => step.Unit switch
+    /// <summary>整步会停下等人：只看单元声明与条件参数，不读脚本源码（引擎按这条暂停预算）。</summary>
+    public static bool IsHuman(Step step) => Declared(step.Unit) || Undeclared(step.Unit) || Conditional(step);
+
+    /// <summary>AI 判定：整步等人，或脚本源码里调了会等人的单元（写进草稿时就要提示）。</summary>
+    public static bool MayWaitForUser(Step step, string? resourceRoot) =>
+        IsHuman(step) || ScriptHumanSteps.IsHuman(step, resourceRoot);
+
+    /// <summary>整段动作里会等人的步骤：路径 / 标签与校验回执一致；禁用的步骤跳过。</summary>
+    /// <param name="resourceRoot">草稿或动作的 <c>files/</c>；脚本 <c>sourceFile</c> 按它解析。</param>
+    public static List<Dictionary<string, object?>> Report(ActionProgram? program, string? resourceRoot)
     {
-        "browser.pick" or "file.select" or "ui.input" or "ui.confirm"
-            or "ui.select" or "screen.pickPoint" => true,
-        "ui.textWindow" => TextWindowIsHuman(step),
-        "ui.xaml" => Mode(step) is null or "wait",
-        "screen.capture" => Mode(step) is null or "interactive",
+        var rows = new List<Dictionary<string, object?>>();
+        if (program == null) return rows;
+
+        var steps = new List<(Step Step, string Path, string Label, int Depth)>();
+        ProgramWalker.CollectSteps(program.Steps, "/steps", "", 1, steps);
+        foreach (var (step, path, label, _) in steps)
+        {
+            if (step.Disabled || !MayWaitForUser(step, resourceRoot)) continue;
+            rows.Add(new Dictionary<string, object?>
+            {
+                ["path"] = path,
+                ["label"] = label,
+                ["unit"] = step.Unit,
+            });
+        }
+
+        return rows;
+    }
+
+    /// <summary>声明为「整步等人」的单元：<see cref="UnitSpec.RequiresHuman"/> 是唯一来源，别在这里抄名单。</summary>
+    private static bool Declared(string unit) =>
+        StepRegistry.Default.TryGet(unit, out IStepUnit builtIn) && builtIn.Spec.RequiresHuman;
+
+    /// <summary>没写 <see cref="UnitSpec.RequiresHuman"/>、但一定等人的单元。</summary>
+    /// <remarks>
+    /// <c>input.waitKey</c> 等的是用户按键，默认 <c>timeoutMs = 0</c> 一直等；它不是窗口，没有 mode / wait 可判，
+    /// 所以按整步处理。改成声明会连带索引 / 卡片 / 探针白名单，超出「判定」这一层的范围。
+    /// </remarks>
+    private static bool Undeclared(string unit) => unit switch
+    {
+        "input.waitKey" => true,
         _ => false,
     };
 
-    private static bool TextWindowIsHuman(Step step)
+    /// <summary>条件型：整步不等人，只有某个模式才等。依据是单元实现里的分支。</summary>
+    private static bool Conditional(Step step) => step.Unit switch
     {
-        // 不写 mode = 默认 show（默认不等）；wait 是变量时按会等保守处理。
+        "ui.textWindow" => TextWindow(step),
+        // ui.xaml：只有 wait（默认）等关窗；show / close 立即返回（UserXamlUnit.Execute）。
+        "ui.xaml" => Mode(step) is not ("show" or "close"),
+        // screen.capture：interactive（默认，空串也算）等用户框选；其余模式直接取图（CaptureScreenUnit）。
+        "screen.capture" => Mode(step) switch
+        {
+            "foreground" or "screen" or "rect" => false,
+            _ => true,
+        },
+        _ => false,
+    };
+
+    /// <summary>
+    /// ui.textWindow：read 等用户点确定；show 只有勾了 wait 才等；close 不等（TextWindowUnit.Execute）。
+    /// 模式是变量时按会等处理；不写模式 = 默认 show，等不等看 wait。
+    /// </summary>
+    private static bool TextWindow(Step step)
+    {
         if (!step.In.TryGetValue("mode", out StepArg? arg)) return Flag(step, "wait") ?? true;
-        // 变量里拼的 mode 判不了：按会等处理。
-        if (arg is not { Kind: StepArgKind.literal }) return true;
+        if (arg.Kind != StepArgKind.literal) return true;
 
         return arg.Literal.AsText().Trim().ToLowerInvariant() switch
         {
             "close" => false,
             "read" => true,
-            "show" => Flag(step, "wait") ?? true,
+            "show" or "" => Flag(step, "wait") ?? true,
             _ => true,
         };
     }
 
+    /// <summary>mode 的字面量（小写）；没写或不是字面量时返回 null（判不了）。</summary>
     private static string? Mode(Step step) =>
-        step.In.TryGetValue("mode", out StepArg? arg) && arg is { Kind: StepArgKind.literal }
+        step.In.TryGetValue("mode", out StepArg? arg) && arg.Kind == StepArgKind.literal
             ? arg.Literal.AsText().Trim().ToLowerInvariant()
             : null;
 
-    private static bool? Flag(Step step, string key)
-    {
-        // 缺省 = false（ui.textWindow 的 wait 默认不勾）；变量里拼的判不了。
-        if (!step.In.TryGetValue(key, out StepArg? arg)) return false;
-        return arg is { Kind: StepArgKind.literal } ? arg.Literal.AsBool() : null;
-    }
+    /// <summary>布尔参数：缺省 = false（wait 默认不勾）；变量里拼的返回 null。</summary>
+    private static bool? Flag(Step step, string key) =>
+        step.In.TryGetValue(key, out StepArg? arg)
+            ? arg.Kind == StepArgKind.literal ? arg.Literal.AsBool() : null
+            : false;
 }

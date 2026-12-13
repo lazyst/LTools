@@ -48,7 +48,7 @@ internal static class SubActionDraftRunner
         SubActionDef def = SubActionDraft.ToDef(snapshot.Program, id);
         ValidateInputs(def, inputs);
         (string? start, string? stop) = ResolveRange(def.Steps, startPath, stopBeforePath);
-        CheckHuman(def.Steps, start, stop);
+        CheckHuman(def.Steps, start, stop, DraftStore.FilesDir(snapshot.Meta.Id));
 
         ActionProgram program = SubActionDraft.BuildTestProgram(def, inputs);
         return (def, program, start, stop);
@@ -121,7 +121,8 @@ internal static class SubActionDraftRunner
         return index;
     }
 
-    private static void CheckHuman(IReadOnlyList<Step> steps, string? startPath, string? stopPath)
+    private static void CheckHuman(IReadOnlyList<Step> steps, string? startPath, string? stopPath,
+        string? resourceRoot)
     {
         int start = startPath == null ? 0 : ParseTopLevel(startPath, steps.Count, "起点");
         int end = stopPath == null ? steps.Count : ParseTopLevel(stopPath, steps.Count, "停止点");
@@ -130,7 +131,7 @@ internal static class SubActionDraftRunner
         {
             foreach (Step step in steps[i].SelfAndDescendants())
             {
-                if (step.Disabled || !HumanSteps.IsHuman(step)) continue;
+                if (step.Disabled || !HumanSteps.MayWaitForUser(step, resourceRoot)) continue;
                 throw new ActionException(
                     $"这一步需要人操作（第 {i + 1} 步 · {step.Unit}），MCP 不能真跑；写完后让用户手动验证。");
             }

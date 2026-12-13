@@ -38,6 +38,8 @@ internal static class KnowledgeSuite
         cases.Add(new("knowledge", "文档：按小节取（默认清单 / 未知小节列可用）", DocsSections));
         cases.Add(new("knowledge", "索引：requiresHuman 与声明一致", RequiresHumanFlag));
         cases.Add(new("knowledge", "真实执行：需要人操作的步骤按模式拦住", HumanStepModes));
+        cases.Add(new("knowledge", "真实执行：脚本里调会等人的单元也算", ScriptHumanCalls));
+        cases.Add(new("knowledge", "工具面：create(check) 回执标出需要人步骤", StagingNeedsHuman));
         cases.Add(new("knowledge", "示例：单元 / 参数 / 输出 / 选项都真的存在", ExamplesUseRealKeys));
         cases.Add(new("knowledge", "知识包：卡片覆盖全部已注册单元", CardsCoverAllUnits));
         cases.Add(new("knowledge", "知识包：每张卡片都有 summary 与 pitfalls", CardsHaveSummaryAndPitfalls));
@@ -1690,7 +1692,7 @@ internal static class KnowledgeSuite
         Check.False(expected["ui.textWindow"], "文本窗口的模式相关，不能整步标成需要人操作");
     }
 
-    /// <summary>模式相关的单元按字面量 mode / wait 判断；变量模式按「会等」保守处理。</summary>
+    /// <summary>等人判定：声明优先，条件型按字面量 mode / wait；变量模式按「会等」保守处理。</summary>
     private static void HumanStepModes()
     {
         static Step S(string unit, params (string Key, StepArg Value)[] args)
@@ -1701,12 +1703,25 @@ internal static class KnowledgeSuite
         }
 
         Check.True(HumanSteps.IsHuman(S("browser.pick")), "拾取器整步等人");
+        Check.True(HumanSteps.IsHuman(S("file.select")), "选文件整步等人");
+        Check.True(HumanSteps.IsHuman(S("screen.pickPoint")), "取点整步等人");
+        Check.True(HumanSteps.IsHuman(S("ui.confirm")), "确认框整步等人");
         Check.True(HumanSteps.IsHuman(S("ui.input")), "输入框整步等人");
+        Check.True(HumanSteps.IsHuman(S("ui.select")), "选择整步等人");
+        Check.True(HumanSteps.IsHuman(S("ui.form")), "声明式表单整步等人");
+        Check.False(HumanSteps.IsHuman(S("ui.toast")), "提示不阻塞");
+        Check.False(HumanSteps.IsHuman(S("ui.progress")), "进度窗不阻塞");
+        Check.True(HumanSteps.IsHuman(S("input.waitKey")), "等按键默认一直等用户按键");
         Check.True(HumanSteps.IsHuman(S("ui.textWindow", ("mode", StepArg.FromText("read")))),
             "文本窗口「读取」会等用户点确定");
         Check.True(HumanSteps.IsHuman(S("ui.textWindow",
                 ("mode", StepArg.FromText("show")), ("wait", StepArg.FromBool(true)))),
             "文本窗口「显示 + 等关闭」会等");
+        Check.True(HumanSteps.IsHuman(S("ui.textWindow", ("wait", StepArg.FromBool(true)))),
+            "不写 mode 默认「显示」，勾了 wait 也等");
+        Check.False(HumanSteps.IsHuman(S("ui.textWindow",
+                ("mode", StepArg.FromText("show")), ("wait", StepArg.FromBool(false)))),
+            "文本窗口「显示 + 不等关闭」不阻塞");
         Check.False(HumanSteps.IsHuman(S("ui.textWindow", ("mode", StepArg.FromText("show")))),
             "文本窗口「显示」默认不阻塞");
         Check.True(HumanSteps.IsHuman(S("ui.textWindow",
@@ -1719,12 +1734,178 @@ internal static class KnowledgeSuite
             "模式是变量时按会等保守处理");
         Check.True(HumanSteps.IsHuman(S("screen.capture", ("mode", StepArg.FromText("interactive")))),
             "交互截图会等用户框选");
+        Check.True(HumanSteps.IsHuman(S("screen.capture")), "不写 mode 默认「交互框选」");
         Check.False(HumanSteps.IsHuman(S("screen.capture", ("mode", StepArg.FromText("screen")))),
             "整屏截图不等");
         Check.True(HumanSteps.IsHuman(S("ui.xaml", ("mode", StepArg.FromText("wait")))),
             "用户界面等待关窗");
+        Check.True(HumanSteps.IsHuman(S("ui.xaml")), "不写 mode 默认「等待窗口关闭」");
         Check.False(HumanSteps.IsHuman(S("ui.xaml", ("mode", StepArg.FromText("show")))),
             "用户界面显示后继续");
+        Check.False(HumanSteps.IsHuman(S("ui.xaml", ("mode", StepArg.FromText("close")))),
+            "用户界面只关窗口");
+    }
+
+    /// <summary>
+    /// 脚本里的调用：门面（<c>lt.Ui.Ask</c> …）与 <c>RunStep</c> 字面量键都算；
+    /// 只写通知 / 进度不算；<c>wait</c> 是变量时按可能等人；<c>sourceFile</c> 读文件，读不到不报错。
+    /// </summary>
+    private static void ScriptHumanCalls()
+    {
+        static Step Script(string source)
+        {
+            var step = new Step { Unit = "script.action" };
+            step.In["source"] = StepArg.FromText(source);
+            return step;
+        }
+
+        static bool Human(string source) => HumanSteps.MayWaitForUser(Script(source), null);
+
+        Check.True(Human("lt.Ui.Ask(\"名字\");"), "门面 lt.Ui.Ask 会等人");
+        Check.True(Human("lt.Ui.Form(\"[]\");"), "门面 lt.Ui.Form 会等人");
+        Check.True(Human("lt.Ui.Confirm(\"继续吗\");"), "门面 lt.Ui.Confirm 会等人");
+        Check.False(Human("lt.Ui.Notify(\"完成\");"), "门面 lt.Ui.Notify 不等人");
+        Check.False(Human("lt.Ui.Notify(\"完成\");\nlt.Ui.Progress(value: 50);"),
+            "只写通知与进度不该误报");
+        Check.False(Human("// lt.Ui.Ask(\"注释里\");"), "注释里的调用不算");
+        Check.False(Human("string text = \"lt.Ui.Ask\";"), "字符串里的文字不算");
+
+        Check.True(Human("lt.Actions.RunStep(\"ui.form\", new { fields = \"[]\" });"),
+            "RunStep 字面量键 ui.form 会等人");
+        Check.False(Human("lt.Actions.RunStep(\"ui.toast\", new { text = \"ok\" });"),
+            "RunStep 字面量键 ui.toast 不等人");
+        Check.True(Human("bool wait = true;\nlt.Ui.ShowText(\"内容\", wait: wait);"),
+            "ShowText 的 wait 是变量时按可能等人");
+        Check.False(Human("lt.Ui.ShowText(\"内容\");"), "ShowText 默认不等关窗");
+        Check.False(Human("lt.Screen.Capture();"), "截图门面默认整屏，不等");
+        Check.True(Human("lt.Screen.Capture(\"interactive\");"), "截图门面交互框选会等人");
+        Check.True(Human("lt.Actions.RunStep(\"ui.textWindow\", new { mode = \"show\", wait = wait });"),
+            "RunStep 的 wait 是变量时按可能等人");
+
+        // sourceFile：与 ScriptActionDocument.SourceOf 同一读法；读不到按「不判定」，不抛错。
+        string dir = Path.Combine(Path.GetTempPath(), "ltools-human-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(dir);
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "ask.csx"), "lt.Ui.Ask(\"名字\");");
+            var fromFile = new Step { Unit = "script.action" };
+            fromFile.In["sourceFile"] = StepArg.FromText("ask.csx");
+            Check.True(HumanSteps.MayWaitForUser(fromFile, dir), "sourceFile 里的 lt.Ui.Ask 也算");
+
+            var missing = new Step { Unit = "script.action" };
+            missing.In["sourceFile"] = StepArg.FromText("missing.csx");
+            bool threw = false;
+            bool human = true;
+            try { human = HumanSteps.MayWaitForUser(missing, dir); }
+            catch { threw = true; }
+
+            Check.False(threw, "源码文件读不到不该抛错");
+            Check.False(human, "源码文件读不到按不判定处理");
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { /* 留给系统 */ }
+        }
+    }
+
+    /// <summary>
+    /// 写作面端到端：<c>create(shape=script, text, check=true)</c> 与 <c>write</c> 提交脚本，
+    /// 回执（顶层与 check）先标出需要人步骤；只写通知 / 进度时不标。needsHuman 只是提示，不影响 runnable。
+    /// </summary>
+    private static void StagingNeedsHuman()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ltools-human-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(root);
+        using var staging = DraftStore.UseDirectoryForTests(root);
+        var created = new List<string>();
+        string stage = "ask";
+        try
+        {
+            const string ask = """
+                void Main()
+                {
+                    lt.Ui.Ask("名字");
+                }
+                """;
+            string askReceipt = AiToolHandlers.Call("ltools_staging_create", null,
+                () => AiToolHandlers.StagingCreate("需要人 · 脚本", "e2e", null,
+                    shape: "script", text: ask, check: true));
+            using (JsonDocument doc = JsonDocument.Parse(askReceipt))
+            {
+                JsonElement element = doc.RootElement;
+                created.Add(element.GetProperty("draftId").GetString()!);
+                Check.True(element.TryGetProperty("needsHuman", out JsonElement top) &&
+                           top.ValueKind == JsonValueKind.Array && top.GetArrayLength() > 0,
+                    "create 回执顶层应带 needsHuman");
+                JsonElement check = element.GetProperty("check");
+                Check.True(check.TryGetProperty("needsHuman", out JsonElement humans) &&
+                           humans.ValueKind == JsonValueKind.Array && humans.GetArrayLength() > 0,
+                    "含 lt.Ui.Ask 的脚本：create(check) 回执应带 needsHuman");
+                if (check.TryGetProperty("needsHuman", out JsonElement rows) && rows.GetArrayLength() > 0)
+                {
+                    JsonElement row = rows[0];
+                    Check.Equal("script.action", row.GetProperty("unit").GetString(),
+                        "needsHuman 应指到脚本动作这一步");
+                    Check.Note($"create(check) 回执 {askReceipt.Length} 字符；needsHuman " +
+                               $"{row.GetProperty("path").GetString()} · {row.GetProperty("unit").GetString()}");
+                }
+
+                Check.True(check.GetProperty("runnable").GetBoolean(), "needsHuman 只是提示，check 仍 runnable");
+            }
+
+            stage = "notify";
+            const string notify = """
+                void Main()
+                {
+                    lt.Ui.Notify("完成");
+                    lt.Ui.Progress(value: 50);
+                }
+                """;
+            string notifyReceipt = AiToolHandlers.Call("ltools_staging_create", null,
+                () => AiToolHandlers.StagingCreate("不需要人 · 脚本", "e2e", null,
+                    shape: "script", text: notify, check: true));
+            using (JsonDocument doc = JsonDocument.Parse(notifyReceipt))
+            {
+                JsonElement element = doc.RootElement;
+                created.Add(element.GetProperty("draftId").GetString()!);
+                Check.False(element.TryGetProperty("needsHuman", out _),
+                    "只写通知 / 进度的 create 回执不该带 needsHuman");
+                JsonElement check = element.GetProperty("check");
+                Check.False(check.TryGetProperty("needsHuman", out _),
+                    "只写通知 / 进度的脚本不该带 needsHuman");
+                Check.Note($"只通知 / 进度的 create(check) 回执 {notifyReceipt.Length} 字符");
+            }
+
+            stage = "write";
+            Dictionary<string, object?> empty = AiToolHandlers.StagingCreate("需要人 · 写入", "e2e", null,
+                shape: "script");
+            string writeId = (string)empty["draftId"]!;
+            created.Add(writeId);
+            string writeReceipt = AiToolHandlers.Call("ltools_staging_write", writeId,
+                () => AiToolHandlers.StagingWrite(writeId, ask, (string)empty["revision"]!));
+            using (JsonDocument doc = JsonDocument.Parse(writeReceipt))
+            {
+                JsonElement element = doc.RootElement;
+                Check.True(element.TryGetProperty("needsHuman", out JsonElement rows) &&
+                           rows.ValueKind == JsonValueKind.Array && rows.GetArrayLength() > 0,
+                    "staging_write 回执应带 needsHuman");
+                Check.Note($"含 lt.Ui.Ask 的 staging_write 回执 {writeReceipt.Length} 字符");
+            }
+        }
+        catch (Exception ex)
+        {
+            throw new InvalidOperationException($"需要人回执用例在「{stage}」失败：{ex.Message}", ex);
+        }
+        finally
+        {
+            foreach (string id in created)
+            {
+                try { DraftStore.Delete(id, force: true); }
+                catch { /* 清理失败不影响断言 */ }
+            }
+
+            try { Directory.Delete(root, recursive: true); } catch { /* 留给系统 */ }
+        }
     }
 
     private static void TypeTags()

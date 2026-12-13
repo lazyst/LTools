@@ -360,14 +360,12 @@ internal static partial class AiToolHandlers
         if (snapshot.Meta.Kind == DraftKind.action)
             issues.AddRange(DraftStore.ValidateAssets(draftId));
 
-        var needsHuman = new List<object>();
+        var needsHuman = HumanSteps.Report(snapshot.Program, DraftStore.FilesDir(draftId));
         var runUnits = new List<string>();
         var steps = new List<(Step Step, string Path, string Label, int Depth)>();
         ProgramWalker.CollectSteps(snapshot.Program.Steps, "/steps", "", 1, steps);
-        foreach (var (step, path, label, _) in steps)
+        foreach (var (step, _, _, _) in steps)
         {
-            if (HumanSteps.IsHuman(step))
-                needsHuman.Add(new Dictionary<string, object?> { ["path"] = path, ["label"] = label, ["unit"] = step.Unit });
             if (step.Unit is "run.start" or "run.wait" or "run.stop" && !runUnits.Contains(step.Unit))
                 runUnits.Add(step.Unit);
         }

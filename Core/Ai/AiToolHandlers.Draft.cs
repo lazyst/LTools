@@ -83,6 +83,10 @@ internal static partial class AiToolHandlers
         };
 
         if (requestId != null && requestId.Trim().Length > 0) payload["requestId"] = requestId.Trim();
+        // 会停下等人的步骤：写进草稿时就提示（空表不写；check=true 时嵌套回执里有同一份）。
+        List<Dictionary<string, object?>> needsHuman = HumanSteps.Report(
+            parsed ?? DraftStore.Read(meta.Id).Program, DraftStore.FilesDir(meta.Id));
+        if (needsHuman.Count > 0) payload["needsHuman"] = needsHuman;
         bool checkedBlocked = false;
         if (check)
         {
@@ -166,6 +170,9 @@ internal static partial class AiToolHandlers
             ["steps"] = parsed.Steps.Count,
         };
         payload["next"] = Next("ltools_staging_check", "整份写好了，还没校验：先 check");
+        // 会停下等人的步骤：写进草稿时就提示；空表不写。
+        List<Dictionary<string, object?>> needsHuman = HumanSteps.Report(parsed, DraftStore.FilesDir(draftId));
+        if (needsHuman.Count > 0) payload["needsHuman"] = needsHuman;
         RuleAttachments.Attach(payload, "ltools_staging_write");
         if (requestId != null && requestId.Trim().Length > 0) payload["requestId"] = requestId.Trim();
         Remember("ltools_staging_write", draftId, requestId, payload);
@@ -368,6 +375,10 @@ internal static partial class AiToolHandlers
             }).ToList(),
         };
         payload["kind"] = snapshot.Meta.Kind.ToString();
+        // 会停下等人的步骤：提示，不是错误；空表不写（干净 check 的字节不动）。
+        List<Dictionary<string, object?>> needsHuman =
+            HumanSteps.Report(snapshot.Program, DraftStore.FilesDir(draftId));
+        if (needsHuman.Count > 0) payload["needsHuman"] = needsHuman;
         var unavailable = (List<string>)payload["checksUnavailable"]!;
         if (snapshot.Program == null) unavailable.Add("program");
         if (snapshot.Meta.Kind == DraftKind.action)
@@ -424,6 +435,9 @@ internal static partial class AiToolHandlers
         if (full.TryGetValue("parseError", out object? parseError) && parseError != null)
             payload["parseError"] = parseError;
         if (full["contracts"] is List<string> { Count: > 0 } contracts) payload["contracts"] = contracts;
+        if (full.TryGetValue("needsHuman", out object? humans) &&
+            humans is List<Dictionary<string, object?>> { Count: > 0 } rows)
+            payload["needsHuman"] = rows;
         // runtimeBehavior 是动作草稿的固定缺口，默认不占字节；脚本语法等真正未查项照常回。
         if (full["checksUnavailable"] is List<string> { Count: > 0 } unavailable &&
             !(unavailable.Count == 1 && string.Equals(unavailable[0], "runtimeBehavior", StringComparison.Ordinal)))
@@ -1092,7 +1106,7 @@ internal static partial class AiToolHandlers
 
         for (int i = startIndex; i < endIndex; i++)
         {
-            if (steps[i].Step.Disabled || !HumanSteps.IsHuman(steps[i].Step)) continue;
+            if (steps[i].Step.Disabled || !HumanSteps.MayWaitForUser(steps[i].Step, resourceRoot)) continue;
             throw new AiToolException("needs_human",
                 $"这一步需要人操作（{steps[i].Label} · {steps[i].Step.Unit}），MCP 不能真跑；写完后让用户手动验证。");
         }

@@ -67,6 +67,7 @@ void Reset()
 ## 自检 / 停
 
 - `check` 无 error 且 `runnable=true` 才算能跑。
+- 脚本里调 `lt.Ui.Ask` / `Confirm` / `Form` 会等用户：`check` 回 `needsHuman`，真跑回 `needs_human`。
 - 需要 NuGet / .NET SDK 工程 → `script.dotnet`，见 `skills/runtimes`。
 - 先写能跑的最小版本；warning 留到 check 后逐条看。
 

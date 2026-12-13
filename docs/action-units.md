@@ -168,17 +168,20 @@ UnitSpec
 ## 6. 需要人操作
 
 `UnitSpec.RequiresHuman = true` 表示**整步**都会停下来等人：`browser.pick` / `file.select` / `ui.input` /
-`ui.confirm` / `ui.select` / `screen.pickPoint`。MCP 的 `ltools_staging_run` 在开跑前扫一遍要执行的步骤，
-命中就返回 `needs_human`，不替用户等（否则 agent 会卡到超时）。
+`ui.confirm` / `ui.select` / `ui.form` / `screen.pickPoint`。`input.waitKey` 没写声明（它也有超时语义），
+但默认一直等用户按键，判定层同样算。MCP 的 `ltools_staging_run` 在开跑前扫一遍要执行的步骤，
+命中就返回 `needs_human`，不替用户等（否则 agent 会卡到超时）；写作面 `create` / `write` / `check` 先用 `needsHuman` 提示。
 
 模式相关的步骤不在声明里标，统一由 `Core/Ai/HumanSteps` 按字面量判定：
 
 - `ui.textWindow`：`read` 会等用户点确定；`show` 只有勾了 `wait` 才等；`close` 不等；
 - `ui.xaml`：`wait`（默认）等关窗，`show` / `close` 不等；
-- `screen.capture`：`interactive`（默认）等用户框选，其它模式不等。
+- `screen.capture`：`interactive`（默认，空也算）等用户框选，其它模式不等。
 
-`mode` 是变量拼出来的判不了，按「会等」保守处理。声明里写了 `RequiresHuman` 的单元，索引行会带
-`需要人操作`，`ltools_units(key)` 也返回 `requiresHuman`。
+`mode` / `wait` 是变量拼出来的判不了，按「会等」保守处理。脚本里的调用也扫（`Core/Ai/ScriptHumanSteps`）：
+`lt.Ui.Ask` / `lt.Ui.Form` 这类门面调用按映射到的单元判，`lt.Actions.RunStep("单元键", …)` 认字面量键与字面量参数；
+包了一层辅助方法、`CallSub` / `Call` 跨动作、非字面量键扫不到，按漏报处理。声明里写了 `RequiresHuman`
+的单元，索引行会带 `需要人操作`，`ltools_units(key)` 也返回 `requiresHuman`。
 
 ## 7. 新增单元的清单
 

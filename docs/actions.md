@@ -38,8 +38,9 @@ StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
   带循环 / 轮询的单元必须走 `ctx.Wait` / `ctx.EnterIteration`（停止响应 < 500ms）。
 - **等用户不算执行**：`ui.xaml` 窗口 / 参数框期间走 `ActionRunState.WaitForUser()`，时间不计入慢步骤与运行时长；
   全部运行都在等用户时，屏幕顶部的运行指示器自动收起。
-- **需要人操作**（`UnitSpec.RequiresHuman`）：拾取 / 选文件 / 输入框 / 确认框这类步骤会一直等人，MCP 真跑在开跑前拦住
-  （`needs_human`），不替用户等；`ui.xaml` / `screen.capture` / `ui.textWindow` 按 `mode` 判定，见 [action-units.md](action-units.md#6-需要人操作)。
+- **需要人操作**（`UnitSpec.RequiresHuman`）：拾取 / 选文件 / 输入框 / 确认框 / 表单这类步骤会一直等人，MCP 真跑在开跑前拦住
+  （`needs_human`），不替用户等；`ui.xaml` / `screen.capture` / `ui.textWindow` 按 `mode` 判定，
+  `input.waitKey` 与脚本里的 `lt.Ui.Ask` 这类调用也算，见 [action-units.md](action-units.md#6-需要人操作)。
 - **试运行 / 正式运行共用** `AutomationRunner.RunCore`（单次运行状态、停止热键、结果提示、运行历史都在这里收口）。
 
 ## 2.1 常驻运行

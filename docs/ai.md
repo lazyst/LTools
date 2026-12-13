@@ -87,6 +87,8 @@
   第一遍仍按注册表生成的 **JSON Schema** 校验原始 `program.json`（类型 / 未知单元 / 未知参数 / 未知输出），
   再跑 `ActionValidator`；schema 指针是 RFC 6901（如 `/steps/0/in/nope`），同一处问题不重复报。
   脚本里的字面量 `lt.Actions.RunStep("键")` 也静态扫：未知键 `error`，`flow./sub./script.` 或带 body 的键 `warning`。
+  `create / write / check` 的回执带 `needsHuman`（`path` / `label` / `unit`），先列出会等用户的步骤
+  （含脚本里调 `lt.Ui.Ask` 这类单元）；只是提示，不影响 `ok` / `runnable`，没有就不写。
 - **next / rules / 省略默认值**：`create / write / edit / check / save / run` 的回执只带一个
   `next: {tool, why}`（下一步调什么、为什么）。
   规则挂载是「页 + 小节」，每条 ≤400 字符：`create` → `skills/author#shape`，`write` → `skills/author#params`，
@@ -328,7 +330,8 @@ files/         图片 / 脚本 / 文本数据 / 生成 DLL（图片 ≤ 16 MB、
     再去掉 / 修正不可逆步骤后整份跑（动作草稿、子动作草稿都适用）。嵌套路径会明确报错（前面的控制流会被跳过）。
   - `inputs` 是 JSON 对象，按变量名注入试运行（不填用声明里的默认值）。子动作草稿只接受 `input` 变量。
   - 子动作草稿允许 `flow.return`；结果变量在 `staging_run.outputs`（`wait=true` 直接回），轨迹里的 `outputs` 用 `ltools_run_output` 看。
-  - 需要人操作的步骤在开跑前拦住：`needs_human`（拾取 / 选文件 / 输入框 / 确认框 / 取点，以及部分模式）。
+  - 需要人操作的步骤在开跑前拦住：`needs_human`（拾取 / 选文件 / 输入框 / 确认框 / 表单 / 等按键，以及部分模式；
+    脚本里调 `lt.Ui.Ask` 这类单元同样算）。
 - `ltools_run_output(runId, cursor?, limit?, view?)`：`view=traces`（默认）/ `overview`（状态 / 步数 / 耗时）/
   `events`（每步状态与输出）；分页游标回 `cursor`。轨迹里的 `inputs` 是变量展开后的真实参数。
 - 真实执行与面板 / 快捷键跑动作同一套保险（运行指示器 + 停止热键 + 结果提示），没有额外确认框。

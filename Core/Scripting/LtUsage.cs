@@ -16,6 +16,13 @@ internal sealed record LtIssue(int Line, int Column, string Message, bool Blocki
 /// </remarks>
 internal static class LtUsage
 {
+    /// <summary>脚本源码的解析选项：脚本形态 + 最新语言版本（下面所有扫描共用）。</summary>
+    private static readonly CSharpParseOptions ParseOptions =
+        new(LanguageVersion.Latest, kind: SourceCodeKind.Script);
+
+    /// <summary>按脚本口径解析源码，返回语法树根（<see cref="Check"/> / <see cref="CheckApi"/> 同一套选项）。</summary>
+    internal static SyntaxNode Tree(string source) => CSharpSyntaxTree.ParseText(source, ParseOptions).GetRoot();
+
     /// <summary>扫描源码里的 <c>lt</c> 调用与已退役的 <c>ctx.</c> / <c>vars.</c>；没有问题时返回空。</summary>
     public static IReadOnlyList<LtIssue> Check(string? source)
     {
@@ -34,8 +41,7 @@ internal static class LtUsage
     {
         if (string.IsNullOrWhiteSpace(source)) return Array.Empty<LtIssue>();
 
-        SyntaxNode root = CSharpSyntaxTree.ParseText(source,
-            new CSharpParseOptions(LanguageVersion.Latest, kind: SourceCodeKind.Script)).GetRoot();
+        SyntaxNode root = Tree(source);
 
         var issues = new List<LtIssue>();
         foreach (MemberAccessExpressionSyntax access in root.DescendantNodes().OfType<MemberAccessExpressionSyntax>())
@@ -67,8 +73,7 @@ internal static class LtUsage
         if (string.IsNullOrWhiteSpace(source)) return Array.Empty<LtIssue>();
 
         var issues = new List<LtIssue>();
-        SyntaxNode root = CSharpSyntaxTree.ParseText(source,
-            new CSharpParseOptions(LanguageVersion.Latest, kind: SourceCodeKind.Script)).GetRoot();
+        SyntaxNode root = Tree(source);
 
         foreach (InvocationExpressionSyntax invocation in root.DescendantNodes().OfType<InvocationExpressionSyntax>())
         {
@@ -104,8 +109,7 @@ internal static class LtUsage
     {
         if (string.IsNullOrWhiteSpace(source)) return Array.Empty<string>();
 
-        SyntaxNode root = CSharpSyntaxTree.ParseText(source,
-            new CSharpParseOptions(LanguageVersion.Latest, kind: SourceCodeKind.Script)).GetRoot();
+        SyntaxNode root = Tree(source);
         var result = new List<string>();
         foreach (InvocationExpressionSyntax invocation in root.DescendantNodes().OfType<InvocationExpressionSyntax>())
         {

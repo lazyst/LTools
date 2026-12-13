@@ -5,13 +5,15 @@ namespace LTools.Features.Script;
 /// <summary>一个 <c>lt</c> 成员的声明（参数 / 单元键 / 文档）。</summary>
 /// <param name="Default">可选参数的渲染默认值：值为 <c>null</c> 时写 null，否则是能编译的字面量。</param>
 /// <param name="CanBeNull">类型可空（引用类型或 <see cref="Nullable{T}"/>）。</param>
+/// <param name="ValueDefault">源码里的默认值（引用类型也保留，如 <c>string mode = "screen"</c>）；签名渲染仍按 <paramref name="Default"/>。</param>
 public sealed record LtParamSpec(
     string Name,
     string Type,
     bool Optional,
     bool Variadic,
     string? Default = null,
-    bool CanBeNull = false);
+    bool CanBeNull = false,
+    object? ValueDefault = null);
 
 /// <summary>一个 <c>lt</c> 成员的只读描述；知识包与静态校验都从这里取，避免两份表。</summary>
 public sealed record LtMemberSpec(
@@ -110,7 +112,8 @@ public static class LtApiSurface
                         parameter.HasDefaultValue || parameter.IsOptional
                             ? DefaultOf(parameter.ParameterType, parameter.DefaultValue)
                             : null,
-                        CanBeNull(parameter.ParameterType)))
+                        CanBeNull(parameter.ParameterType),
+                        parameter.HasDefaultValue ? parameter.DefaultValue : null))
                     .ToList();
 
                 string signature = method.Name + "(" + string.Join(", ", parameters.Select(Format)) + ")";
