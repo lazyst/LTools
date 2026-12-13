@@ -70,6 +70,10 @@ public partial class SuperPanelWindow
         AddMenuItem(menu, "复制名称", () => ClipboardCopy.Text(action?.Name ?? id, "SuperPanel.CopyName"));
         AddMenuItem(menu, "复制 Id", () => ClipboardCopy.Text(id, "SuperPanel.CopyId"));
         menu.Items.Add(new Separator());
+        // 唤起方式：为这个动作绑一条热键 / 建一条触发规则，末项回设置页管理。
+        // 改的是动作的全局配置（与场景 / 分组无关），面板里不做排序 / 启停 / 删除。
+        AppendEntryMenu(menu, id);
+        menu.Items.Add(new Separator());
         bool floating = IsFloating(id);
         string label = !floating ? "悬浮此动作"
             : _preview || FloatingManager.IsOnDesktop(id) ? "取消悬浮" : "显示悬浮";
@@ -166,6 +170,102 @@ public partial class SuperPanelWindow
         }
         AddMenuItem(menu, "从此组移除", () => RemoveFromGroup(tref));
         return menu;
+    }
+
+    /// <summary>
+    /// 「唤起方式」一段：为这个动作绑一条热键 / 建一条触发规则，末项「在设置中管理」回对应页。
+    /// 文案只写「绑定热键」「自动触发」——改的是动作的全局配置，不是「只对这个面板生效」。
+    /// </summary>
+    private void AppendEntryMenu(ContextMenu menu, string actionId)
+    {
+        foreach (PanelEntryItem entry in PanelEntryMenu.Items())
+        {
+            var item = new MenuItem { Header = entry.Header, ToolTip = entry.Hint };
+            if (entry.Action == PanelEntryAction.ManageInSettings)
+            {
+                foreach (PanelSettingsTarget target in PanelEntryMenu.ManageTargets())
+                {
+                    string tag = target.Tag;
+                    var leaf = new MenuItem { Header = target.Header };
+                    leaf.Click += (_, _) => InvokeAfterMenuClosed(menu, () => ManageEntryInSettings(tag));
+                    item.Items.Add(leaf);
+                }
+                menu.Items.Add(item);
+                continue;
+            }
+
+            PanelEntryAction action = entry.Action;
+            item.Click += (_, _) => InvokeAfterMenuClosed(menu, action == PanelEntryAction.BindHotkey
+                ? () => BindHotkeyFor(actionId)
+                : () => AddTriggerFor(actionId));
+            menu.Items.Add(item);
+        }
+    }
+
+    /// <summary>「在设置中管理」：面板先收起，再打开设置并定位到那一页。</summary>
+    private void ManageEntryInSettings(string tag)
+    {
+        Features.SuperPanel.Close();
+        ConfigHelper.OpenSettingsPage(tag);
+    }
+
+    /// <summary>
+    /// 为一个动作绑 / 改一条热键：就地弹既有录入框（动作已预填），该动作已有绑定就改那一条；
+    /// 新绑定固定落「我的热键」（组不存在就建）。同键冲突只确认，不替换、不删旧绑定。
+    /// </summary>
+    private void BindHotkeyFor(string actionId)
+    {
+        var existing = HotkeyOps.Find(actionId);
+        var draft = existing is { } found
+            ? found.Binding.Clone()
+            : new HotkeyBinding { ActionId = actionId, Enabled = true };
+
+        using var aside = Features.SuperPanel.StepAside();
+        var result = HotkeyEditDialog.Show(null, draft,
+            binding => HotkeyOps.ConflictConfirmText(binding.Chord, binding.Id));
+        if (result == null) return;   // 取消 / 冲突里选了「取消」：一个字都不写
+
+        HotkeySaveResult saved = HotkeyOps.Save(ConfigStore.Anchor, result, existing?.Group.Id);
+        if (saved.Error is { Length: > 0 } error)
+        {
+            ToastService.Show(error, "热键", ToastService.LongMs, ToastKind.error);
+            return;
+        }
+
+        string text = "已绑定 " + HotkeyChord.Format(result.Chord);
+        if (!saved.GroupEnabled)
+            text += $"（组「{saved.GroupName}」已停用，启用后才生效）";
+        else if (_pinned)
+            text += "；收起面板后按一次试试";
+        ToastService.Show(text, "热键", ToastService.DefaultDurationMs);
+    }
+
+    /// <summary>
+    /// 为一个动作新建一条触发规则：对话框里自己选触发方式与条件（不预填任何值），
+    /// 至少一条窗口条件才写得下去；目标动作就是这块磁贴的动作。
+    /// </summary>
+    private void AddTriggerFor(string actionId)
+    {
+        using var aside = Features.SuperPanel.StepAside();
+        var rule = TriggerRuleEditDialog.Show(null, new TriggerRule { ActionRef = actionId },
+            TriggerOps.WindowConditionError);
+        if (rule == null) return;
+
+        TriggerAddResult added = TriggerOps.Add(ConfigStore.Anchor, rule);
+        if (added.Error is { Length: > 0 } error)
+        {
+            ToastService.Show(error, "自动触发", ToastService.LongMs, ToastKind.error);
+            return;
+        }
+        if (added.Duplicate)
+        {
+            ToastService.Show("已有一条相同条件的触发规则，这次没有新建。", "自动触发");
+            return;
+        }
+
+        string tail = added.MasterEnabled ? "已立即生效" : "总开关关闭，暂不生效";
+        ToastService.Show($"已为「{BindingRef.Describe(actionId)}」新建触发规则 · {tail}",
+            "自动触发", ToastService.LongMs);
     }
 
     /// <summary>改功能参数：面板让开（钉住时只隐藏，改完回来），改完写回槽位引用。</summary>

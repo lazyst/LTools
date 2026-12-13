@@ -43,6 +43,7 @@ public partial class TriggersView : UserControl
     private TriggersFile _origin = new();
     private bool _loading;
     private bool _loaded;
+    private int _renderedRevision = -1;   // 本页最后一次重建时 TriggerRegistry.Revision 的值
 
     // 进程内「复制规则」剪贴板（跨动作窗口共享，跟步骤编辑器一个做法）。
     private static readonly List<TriggerRule> _ruleClipboard = new();
@@ -68,6 +69,7 @@ public partial class TriggersView : UserControl
     public void Reload()
     {
         _loaded = true;
+        _renderedRevision = TriggerRegistry.Revision;
         _file = TriggerRegistry.File.Clone();
         _origin = _file.Clone();
         _loading = true;
@@ -79,12 +81,15 @@ public partial class TriggersView : UserControl
     }
 
     /// <summary>
-    /// 切到本页时调用：已建页且数据没变就不重建（首次建页时 Loaded 与 ApplyNavPage 只让
-    /// 第一次真正 Reload）；数据真变时（导入 / 保存 / 删动作）调用方仍直接调 <see cref="Reload"/>。
+    /// 切到本页时调用：运行期规则表没变就不重建（首次建页时 Loaded 与 ApplyNavPage 只让
+    /// 第一次真正 Reload）；数据真变时（导入 / 保存 / 别处新建 / 删动作）按
+    /// <see cref="TriggerRegistry.Revision"/> 重读一遍。
     /// </summary>
     public void RefreshIfNeeded()
     {
-        if (!_loaded) Reload();
+        if (!_loaded) { Reload(); return; }
+        if (_renderedRevision == TriggerRegistry.Revision) return;
+        Reload();
     }
 
     private void PopulateRows(string? keepId = null)

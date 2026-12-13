@@ -64,14 +64,21 @@ public partial class HotkeyEditDialog : Window
     /// <summary>录入结果（仅 <see cref="Window.DialogResult"/> 为 true 时有效）。</summary>
     public HotkeyBinding Result { get; private set; } = new();
 
-    /// <summary>编辑一条已有绑定（<paramref name="binding"/> 会被克隆，取消时不影响原对象）。</summary>
-    public static HotkeyBinding? Show(Window? owner, HotkeyBinding binding)
+    /// <summary>编辑一条已有绑定（只读回填，取消时不影响原对象）。</summary>
+    /// <param name="warn">
+    /// 确定时的额外检查：返回 <c>null</c> = 直接保存；否则先弹「仍然保存 / 取消」确认框，
+    /// 取消就留在对话框里继续改（面板入口用同键冲突确认，见 <see cref="Features.HotkeyOps.ConflictConfirmText"/>）。
+    /// </param>
+    public static HotkeyBinding? Show(Window? owner, HotkeyBinding binding, Func<HotkeyBinding, string?>? warn = null)
     {
-        var dlg = new HotkeyEditDialog(binding);
+        var dlg = new HotkeyEditDialog(binding) { Warn = warn };
         if (owner != null) { dlg.Owner = owner; dlg.Topmost = owner.Topmost; }
         WindowSizing.CenterWhenNoOwner(dlg, owner);
         return dlg.ShowDialog() == true ? dlg.Result : null;
     }
+
+    /// <summary>确定时的额外检查（见 <see cref="Show"/>）。</summary>
+    private Func<HotkeyBinding, string?>? Warn { get; init; }
 
     // ============ 组合键录制 ============
 
@@ -265,7 +272,7 @@ public partial class HotkeyEditDialog : Window
         }
 
         var scope = ScopeEditor.SelectedScope;
-        Result = new HotkeyBinding
+        var built = new HotkeyBinding
         {
             Id = _binding.Id,
             Enabled = _binding.Enabled,
@@ -275,6 +282,14 @@ public partial class HotkeyEditDialog : Window
             Scope = scope,
             Filter = ScopeEditor.SelectedFilter,
         };
+
+        // 同键冲突只确认、不替换：取消就留在对话框里改键，不写盘。
+        string? warning = Warn?.Invoke(built);
+        if (!HotkeyOps.AllowSave(warning,
+                text => ConfirmDialog.Confirm(this, "热键重复", text, danger: true, okText: "仍然保存")))
+            return;
+
+        Result = built;
         DialogResult = true;
     }
 

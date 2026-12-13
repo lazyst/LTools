@@ -43,6 +43,11 @@
 - 冲突：`FindConflicts` 只算已启用组里的重复组合键，两条都标红；不精确算两份范围是否重叠（宁可多报）。
 - `HotkeyRegistry.Revision`：保存 / 导入 / 播种 / 删动作后 `Load` 递增，热键页只在落后时重建。
 
+面板磁贴右键「绑定热键」走同一个录入框（动作预填）：动作已有绑定就改那一条，否则新建一条落
+「我的热键」（组不存在就建）。写盘只经 `Features/Hotkeys/HotkeyOps.Save`（读磁盘 → 只改这一条 →
+只写 `hotkeys.json`），写完 `HotkeyRegistry.Load`。同一组合键被占用时确认后两条并存：不替换、
+不删旧绑定。管理（排序 / 启停 / 删除 / 搬组）只在热键页。
+
 键鼠回放的三个全局热键（`MacroSettings`，存在 `configs/macros.json`）走同一套 `HotkeyChord` 解析，
 默认 `CapsLock+F2`（录制）/ `CapsLock+F3`（停普通动作 + 宏回放）/ `CapsLock+F4`（只停常驻动作）：
 

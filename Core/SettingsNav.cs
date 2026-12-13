@@ -42,6 +42,9 @@ internal static class SettingsNav
     public const string FamilyLink = "link";
     public const string FamilyLogs = "logs";
 
+    /// <summary>单项页「自动触发」的导航 tag（面板磁贴「在设置中管理」也指向它）。</summary>
+    public const string TriggersTag = "triggers";
+
     public static IReadOnlyList<SettingsNavGroup> Groups { get; } = new[]
     {
         // 通用：工具开关 / 托盘菜单 / 终端路径 / 快速搜索/打开。点击父项先落到「常规」。
@@ -70,7 +73,7 @@ internal static class SettingsNav
             Page("capture-history", "采集历史", "history"),
             Page("capture-output", "截图输出", "output")),
         Single("ocr", "文字识别"),
-        Single("triggers", "自动触发"),
+        Single(TriggersTag, "自动触发"),
         Group(FamilySuperPanel, "面板管理",
             Page("superpanel-general", "常规", "general"),
             Page("superpanel-scenes", "场景", "scenes"),

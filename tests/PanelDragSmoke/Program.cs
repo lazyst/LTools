@@ -175,6 +175,48 @@ internal static class Program
             panelType.GetMethod("ApplyRunState", Any)!.Invoke(panel, new object?[] { emptyRuns });
             Check("运行结束：角标灭掉", RunBadgeOf(panel, ids[0])?.Visibility != Visibility.Visible);
 
+            // ---- ②c 磁贴右键「唤起方式」段：绑定热键 / 自动触发 / 在设置中管理（2026-12-14）----
+            {
+                var contextMenu = TileButtonOf(panel, ids[2])?.ContextMenu;
+                var items = contextMenu?.Items.OfType<MenuItem>()
+                    .Where(item => item.Visibility == Visibility.Visible).ToList() ?? new List<MenuItem>();
+                int copyId = items.FindIndex(item => item.Header as string == "复制 Id");
+                Check("②c 磁贴菜单有「复制 Id」", copyId >= 0);
+                if (copyId >= 0)
+                {
+                    string Header(int at) => items[at].Header as string ?? "";
+                    Check("②c「复制 Id」之后是「绑定热键」", copyId + 1 < items.Count && Header(copyId + 1) == "绑定热键",
+                        copyId + 1 < items.Count ? Header(copyId + 1) : "（没有）");
+                    Check("②c 接着是「自动触发」", copyId + 2 < items.Count && Header(copyId + 2) == "自动触发",
+                        copyId + 2 < items.Count ? Header(copyId + 2) : "（没有）");
+                    Check("②c 这一段末项是「在设置中管理」",
+                        copyId + 3 < items.Count && Header(copyId + 3) == "在设置中管理",
+                        copyId + 3 < items.Count ? Header(copyId + 3) : "（没有）");
+                    Check("②c 之后是「悬浮此动作」（唤起方式连在一起）",
+                        copyId + 4 < items.Count && Header(copyId + 4).StartsWith("悬浮", StringComparison.Ordinal),
+                        copyId + 4 < items.Count ? Header(copyId + 4) : "（没有）");
+
+                    var manage = items.FirstOrDefault(item => item.Header as string == "在设置中管理");
+                    var targets = manage?.Items.OfType<MenuItem>().Select(item => item.Header as string).ToList()
+                        ?? new List<string?>();
+                    Check("②c「在设置中管理」下是「热键 / 自动触发」两页",
+                        string.Join(",", targets) == "热键,自动触发", string.Join(" / ", targets));
+                    Check("②c 两项的悬停说明写明是全局配置",
+                        items.Where(item => item.Header as string is "绑定热键" or "自动触发")
+                            .All(item => (item.ToolTip as string ?? "").Contains("全局", StringComparison.Ordinal)),
+                        string.Join(" / ", items.Select(item => item.ToolTip as string ?? "(空)")));
+
+                    // 面板只做「为这个动作建 / 改一条」：排序、启停、删除都在两页上。
+                    var segment = items.Skip(copyId + 1).Take(3).Select(item => item.Header as string ?? "").ToList();
+                    if (manage != null)
+                        segment.AddRange(manage.Items.OfType<MenuItem>().Select(item => item.Header as string ?? ""));
+                    foreach (string word in new[] { "排序", "上移", "下移", "启用", "停用", "删除" })
+                        Check($"②c 这一段没有「{word}」项",
+                            segment.All(header => !header.Contains(word, StringComparison.Ordinal)),
+                            string.Join(" / ", segment));
+                }
+            }
+
             // ---- ③ 真鼠标：源窗口 → 网格中间，停住并来回抖，期间采样占位 ----
             string file = Path.Combine(root, "拖我.txt");
             File.WriteAllText(file, "panel-drag");
@@ -721,6 +763,168 @@ internal static class Program
             if (addMenu != null) addMenu.IsOpen = false;
             Pump(reopened, 120);
 
+            // ---- ⑮ 磁贴右键「绑定热键」/「自动触发」：真弹对话框，真写盘，真进匹配表 ----
+            // 钩子忽略注入事件（键盘 / 鼠标都一样），所以「真按一次」验不了；这里断言绑定进了
+            // HotkeyRegistry.Entries —— 键盘钩子就是按这份表逐条命中的，进了它就是按一下就生效。
+            // 截图给的是真对话框（RenderTargetBitmap 画的这扇窗，不是拼图）。
+            string shots = Path.Combine(Path.GetTempPath(), "opencode", "panel-entry-smoke");
+            Type hotkeyDialogType = Lt.GetType("LTools.Views.HotkeyEditDialog", true)!;
+            Type triggerDialogType = Lt.GetType("LTools.Views.TriggerRuleEditDialog", true)!;
+            Type confirmDialogType = Lt.GetType("LTools.Views.ConfirmDialog", true)!;
+            Type hotkeyOpsType = Lt.GetType("LTools.Features.HotkeyOps", true)!;
+            string tileAction = ids[2];
+            ContextMenu? entryMenu = TileButtonOf(reopened, tileAction)?.ContextMenu;
+            Check("⑮ 磁贴挂了右键菜单", entryMenu != null);
+
+            // 面板先收起来：正式链路里 StepAside 会把面板让开，对话框才不被置顶面板挡住。
+            reopened.Close();
+            Pump(null, 120);
+
+            if (entryMenu != null)
+            {
+                bool bound = OpenAndDrive(hotkeyDialogType, () => ClickMenuEntry(entryMenu, "绑定热键"),
+                    dialog =>
+                    {
+                        var actionBox = (TextBox)dialog.FindName("ActionBox");
+                        Check("⑮ 录入框预填了这块磁贴的动作", actionBox.Text == "冒烟动作 3", actionBox.Text);
+                        Check("⑮ 新绑定没有预填组合键", ChordOf(hotkeyDialogType, dialog).Length == 0,
+                            ChordOf(hotkeyDialogType, dialog));
+                        SaveShot(dialog, Path.Combine(shots, "hotkey-dialog.png"));
+
+                        FeedChord(hotkeyDialogType, dialog, Key.CapsLock, Key.H);
+                        Check("⑮ 录到 CapsLock+H", ChordOf(hotkeyDialogType, dialog) == "capslock+h",
+                            ChordOf(hotkeyDialogType, dialog));
+                        ClickDialog(hotkeyDialogType, dialog, "Ok_Click");
+                    });
+                Check("⑮ 右键「绑定热键」弹出了录入框并点了确定", bound);
+
+                var hotkeys = AppConfig.Load(configPath).Hotkeys!;
+                var mine = hotkeys.Groups.FirstOrDefault(g => g.Name == "我的热键");
+                Check("⑮ 新绑定落「我的热键」组（组不存在就建）", mine != null);
+                Check("⑮ 组里只有这一条", mine?.Bindings.Count == 1, mine?.Bindings.Count.ToString());
+                Check("⑮ 组合键与动作写对了",
+                    mine?.Bindings.FirstOrDefault()?.Chord == "capslock+h"
+                    && mine?.Bindings.FirstOrDefault()?.ActionId == tileAction,
+                    mine?.Bindings.FirstOrDefault() is { } b ? b.Chord + " → " + b.ActionId : "(空)");
+                Check("⑮ 绑定进了运行期匹配表（键盘钩子按这一份命中）",
+                    LiveHotkeyCount(tileAction) == 1, LiveHotkeyCount(tileAction).ToString());
+
+                // ⑯ 再绑一次：动作已有绑定 → 回填原来那条，改完条数不增。
+                bool rebound = OpenAndDrive(hotkeyDialogType, () => ClickMenuEntry(entryMenu, "绑定热键"),
+                    dialog =>
+                    {
+                        Check("⑯ 再绑一次：录入框回填原来那条",
+                            ChordOf(hotkeyDialogType, dialog) == "capslock+h", ChordOf(hotkeyDialogType, dialog));
+                        FeedChord(hotkeyDialogType, dialog, Key.CapsLock, Key.F9);
+                        ClickDialog(hotkeyDialogType, dialog, "Ok_Click");
+                    });
+                Check("⑯ 改绑的对话框走完了", rebound);
+
+                hotkeys = AppConfig.Load(configPath).Hotkeys!;
+                int forAction = hotkeys.Groups.SelectMany(g => g.Bindings).Count(b => b.ActionId == tileAction);
+                Check("⑯ 改的是原来那条（条数不增）", forAction == 1, forAction.ToString());
+                Check("⑯ 组合键换成了新的",
+                    hotkeys.Groups.SelectMany(g => g.Bindings).First(b => b.ActionId == tileAction).Chord
+                    == "capslock+f9");
+
+                // ⑰ 同键冲突：另一条绑定占住 CapsLock+F10，再给这个动作录同一个键 → 先确认，取消不写盘。
+                hotkeyOpsType.GetMethod("Save", Any)!.Invoke(null, new object?[]
+                {
+                    configPath, new HotkeyBinding { Chord = "capslock+f10", ActionId = ids[3] }, null,
+                });
+
+                string? conflictText = null;
+                bool conflictCancelled = false;
+                bool conflictDriven = OpenAndDrive(hotkeyDialogType, () => ClickMenuEntry(entryMenu, "绑定热键"),
+                    dialog =>
+                    {
+                        // 确认框是点「确定」之后才弹的第二层模态：先挂监看，再喂键点确定。
+                        var guard = new DispatcherTimer(TimeSpan.FromMilliseconds(80), DispatcherPriority.Background,
+                            (_, _) => { }, Dispatcher.CurrentDispatcher);
+                        DateTime guardDeadline = DateTime.UtcNow.AddMilliseconds(3000);
+                        guard.Tick += (_, _) =>
+                        {
+                            Window? confirm = Application.Current.Windows.OfType<Window>()
+                                .FirstOrDefault(w => w.GetType() == confirmDialogType && w.IsVisible);
+                            if (confirm == null)
+                            {
+                                if (DateTime.UtcNow > guardDeadline) guard.Stop();
+                                return;
+                            }
+
+                            guard.Stop();
+                            conflictText = ((TextBlock)confirm.FindName("MessageText")).Text;
+                            SaveShot(confirm, Path.Combine(shots, "conflict-confirm.png"));
+                            ((Button)confirm.FindName("CancelBtn"))
+                                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                            conflictCancelled = true;
+                        };
+                        guard.Start();
+
+                        FeedChord(hotkeyDialogType, dialog, Key.CapsLock, Key.F10);
+                        ClickDialog(hotkeyDialogType, dialog, "Ok_Click");
+                        guard.Stop();
+
+                        Check("⑰ 冲突里选「取消」后录入框还开着", dialog.IsVisible);
+                        ClickDialog(hotkeyDialogType, dialog, "Cancel_Click");
+                    });
+
+                Check("⑰ 同键冲突先弹确认框", conflictDriven && conflictCancelled);
+                Check("⑰ 确认框写明被谁占用（冒烟动作 4）",
+                    conflictText?.Contains("冒烟动作 4", StringComparison.Ordinal) == true, conflictText ?? "(没弹)");
+                Check("⑰ 确认框问「仍然保存」",
+                    conflictText?.Contains("仍然保存", StringComparison.Ordinal) == true, conflictText ?? "(没弹)");
+
+                hotkeys = AppConfig.Load(configPath).Hotkeys!;
+                int total = hotkeys.Groups.SelectMany(g => g.Bindings)
+                    .Count(b => b.Chord is "capslock+f9" or "capslock+f10");
+                Check("⑰ 取消后没有多出第三条（这条动作仍是 CapsLock+F9）", total == 2, total.ToString());
+                Check("⑰ 取消后组合键没变",
+                    hotkeys.Groups.SelectMany(g => g.Bindings).First(b => b.ActionId == tileAction).Chord
+                    == "capslock+f9");
+
+                // ⑱ 自动触发：不预填条件；没窗口条件保存被拒；填一条进程后写进 triggers.json。
+                bool triggerDriven = OpenAndDrive(triggerDialogType, () => ClickMenuEntry(entryMenu, "自动触发"),
+                    dialog =>
+                    {
+                        var actionBox = (TextBox)dialog.FindName("ActionBox");
+                        var kindBox = (ComboBox)dialog.FindName("KindBox");
+                        var errorText = (TextBlock)dialog.FindName("ErrorText");
+                        Check("⑱ 目标动作预填成这块磁贴的动作", actionBox.Text == "冒烟动作 3", actionBox.Text);
+                        Check("⑱ 触发方式没预填（默认「定时」）",
+                            (kindBox.SelectedItem as ComboBoxItem)?.Tag as string == "timer",
+                            (kindBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "(空)");
+
+                        ClickDialog(triggerDialogType, dialog, "Ok_Click");
+                        Check("⑱ 没有窗口条件：保存被拒", errorText.Visibility == Visibility.Visible, errorText.Text);
+                        Check("⑱ 保存被拒时对话框不关", dialog.IsVisible);
+
+                        foreach (ComboBoxItem item in kindBox.Items)
+                            if (item.Tag as string == "event") kindBox.SelectedItem = item;
+                        ClickDialog(triggerDialogType, dialog, "Ok_Click");
+                        Check("⑱ 选了事件但没填条件：仍然被拒",
+                            errorText.Visibility == Visibility.Visible, errorText.Text);
+
+                        var host = (StackPanel)dialog.FindName("ParamsHost");
+                        TextBox? processBox = ParamBox(host, "进程名");
+                        Check("⑱ 事件参数表里有「进程名」一行", processBox != null);
+                        if (processBox != null) processBox.Text = "chrome.exe";
+                        Pump(dialog, 150);   // 让切换后的「事件设置」与参数行先布局出来，截图才是最终样子
+                        SaveShot(dialog, Path.Combine(shots, "trigger-dialog.png"));
+
+                        ClickDialog(triggerDialogType, dialog, "Ok_Click");
+                    });
+                Check("⑱ 填了一条窗口条件后保存成功", triggerDriven);
+
+                var triggers = AppConfig.Load(configPath).Triggers!;
+                Check("⑱ 触发页能看到的规则写进去了", triggers.Rules.Count == 1, triggers.Rules.Count.ToString());
+                Check("⑱ 目标动作 = 磁贴的动作", triggers.Rules.FirstOrDefault()?.ActionRef == tileAction,
+                    triggers.Rules.FirstOrDefault()?.ActionRef ?? "(空)");
+                Check("⑱ 窗口条件原样落盘",
+                    triggers.Rules.FirstOrDefault()?.Params?.GetValueOrDefault("process") == "chrome.exe",
+                    triggers.Rules.FirstOrDefault()?.Params?.GetValueOrDefault("process") ?? "(空)");
+            }
+
             reopened.Close();
             Pump(null, 100);
         }
@@ -736,6 +940,136 @@ internal static class Program
         }
 
         return Finish();
+    }
+
+    // ============ 面板右键「绑定热键 / 自动触发」：真弹对话框（2026-12-14） ============
+
+    /// <summary>点磁贴右键菜单里的一项（Click 会等菜单真收起来才执行命令）。</summary>
+    private static void ClickMenuEntry(ContextMenu menu, string header)
+    {
+        menu.Items.OfType<MenuItem>().FirstOrDefault(item => item.Header as string == header)
+            ?.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+    }
+
+    /// <summary>
+    /// 执行 <paramref name="open"/> 并驱动它弹出的模态对话框。<c>ShowDialog</c> 自己跑消息循环，
+    /// 只能用 DispatcherTimer 在循环里驱动（与 <c>CaptureOverlaySmoke</c> 的模态确认同一做法）；
+    /// 超时 / 驱动失败就把对话框关掉，别把整条冒烟拖死。
+    /// </summary>
+    private static bool OpenAndDrive(Type dialogType, Action open, Action<Window> drive, int timeoutMs = 6000)
+    {
+        bool drove = false;
+        DateTime deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+
+        var driver = new DispatcherTimer(TimeSpan.FromMilliseconds(80), DispatcherPriority.Background,
+            (_, _) => { }, Dispatcher.CurrentDispatcher);
+        driver.Tick += (_, _) =>
+        {
+            Window? dialog = Application.Current.Windows.OfType<Window>()
+                .FirstOrDefault(w => w.GetType() == dialogType && w.IsVisible);
+            if (dialog == null)
+            {
+                if (DateTime.UtcNow > deadline) driver.Stop();
+                return;
+            }
+
+            driver.Stop();
+            drove = true;
+            try
+            {
+                drive(dialog);
+            }
+            catch (Exception ex)
+            {
+                Check("驱动对话框未抛异常", false, ex.ToString());
+                try { dialog.Close(); } catch { /* 已经关了 */ }
+            }
+        };
+
+        driver.Start();
+        open();
+        while (!drove && DateTime.UtcNow < deadline) Pump(null, 40);
+        driver.Stop();
+
+        Window? stray = Application.Current.Windows.OfType<Window>()
+            .FirstOrDefault(w => w.GetType() == dialogType && w.IsVisible);
+        if (stray != null)
+        {
+            try { stray.Close(); } catch { /* 已经关了 */ }
+            Pump(null, 80);
+        }
+
+        return drove && stray == null;
+    }
+
+    /// <summary>录入框当前录到的 canonical 组合键。</summary>
+    private static string ChordOf(Type dialogType, Window dialog) =>
+        (string?)dialogType.GetField("_chord", Any)!.GetValue(dialog) ?? "";
+
+    /// <summary>照 <c>HotkeyScopeSmoke</c> 的做法直接喂键盘事件（不经过钩子）：先按 CapsLock，再按主键。</summary>
+    private static void FeedChord(Type dialogType, Window dialog, Key holdFirst, Key? main = null)
+    {
+        var begin = dialogType.GetMethod("BeginCapture", Any)!;
+        var onKey = dialogType.GetMethod("OnChordKeyDown", Any)!;
+        var box = (TextBox)dialog.FindName("ChordBox");
+
+        PresentationSource? source = PresentationSource.FromVisual(dialog)
+            ?? PresentationSource.FromVisual((Visual)dialog.Content);
+        if (source == null) throw new InvalidOperationException("录入框没有 PresentationSource");
+
+        begin.Invoke(dialog, null);
+        onKey.Invoke(dialog, new object[] { box, ChordKeyArgs(holdFirst, source) });
+        if (main is { } key) onKey.Invoke(dialog, new object[] { box, ChordKeyArgs(key, source) });
+    }
+
+    private static KeyEventArgs ChordKeyArgs(Key key, PresentationSource source) =>
+        new(Keyboard.PrimaryDevice, source, 0, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+
+    /// <summary>点对话框里的「确定 / 取消」（方法名就是 XAML 里挂的那个）。</summary>
+    private static void ClickDialog(Type dialogType, Window dialog, string method) =>
+        dialogType.GetMethod(method, Any)!.Invoke(dialog, new object?[] { dialog, new RoutedEventArgs() });
+
+    /// <summary>事件参数表里某一行的输入框（行是「标签 + 控件」；进程 / 标题 / 类名再包一层 Grid）。</summary>
+    private static TextBox? ParamBox(StackPanel host, string label)
+    {
+        foreach (Grid row in host.Children.OfType<Grid>())
+        {
+            string text = row.Children.OfType<TextBlock>().FirstOrDefault()?.Text ?? "";
+            if (text != label) continue;
+
+            FrameworkElement? input = row.Children.OfType<FrameworkElement>().Skip(1).FirstOrDefault();
+            return input as TextBox ?? FindDescendant<TextBox>(input);
+        }
+        return null;
+    }
+
+    private static T? FindDescendant<T>(DependencyObject? node) where T : DependencyObject
+    {
+        if (node == null) return null;
+        int count = VisualTreeHelper.GetChildrenCount(node);
+        for (int i = 0; i < count; i++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(node, i);
+            if (child is T hit) return hit;
+            if (FindDescendant<T>(child) is { } deep) return deep;
+        }
+        return null;
+    }
+
+    /// <summary>运行期热键表里绑到这个动作的条目数（键盘钩子按这一份表命中）。</summary>
+    private static int LiveHotkeyCount(string actionId)
+    {
+        Type registry = Lt.GetType("LTools.Core.HotkeyRegistry", true)!;
+        object entries = registry.GetProperty("Entries", Any)!.GetValue(null)!;
+        int count = 0;
+        foreach (object entry in (System.Collections.IEnumerable)entries)
+        {
+            object binding = entry.GetType().GetProperty("Binding")!.GetValue(entry)!;
+            if (string.Equals(binding.GetType().GetProperty("ActionId")!.GetValue(binding) as string,
+                    actionId, StringComparison.Ordinal))
+                count++;
+        }
+        return count;
     }
 
     // ============ 拖放驱动（真鼠标，照 tests/ShareSmoke/DragSmoke 的 Drive） ============

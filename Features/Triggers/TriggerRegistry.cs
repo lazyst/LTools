@@ -25,6 +25,13 @@ internal static class TriggerRegistry
 {
     private static TriggersFile _file = new();
     private static TriggerRule[] _active = Array.Empty<TriggerRule>();
+    private static int _revision;
+
+    /// <summary>
+    /// 每次 <see cref="Load(TriggersFile)"/> 自增（照 <c>HotkeyRegistry.Revision</c>）：触发页用它判断
+    /// 「运行期规则表换没换」，别处（面板磁贴「自动触发」）刚写的规则切回本页就能看见。
+    /// </summary>
+    public static int Revision => System.Threading.Volatile.Read(ref _revision);
 
     /// <summary>当前生效配置（界面直接读它再 Clone 编辑）。</summary>
     public static TriggersFile File => _file;
@@ -39,6 +46,7 @@ internal static class TriggerRegistry
 
     public static void Load(TriggersFile file)
     {
+        System.Threading.Interlocked.Increment(ref _revision);
         _file = file ?? new TriggersFile();
         _file.Normalize();
         Rebuild();

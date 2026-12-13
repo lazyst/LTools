@@ -115,14 +115,21 @@ public partial class TriggerRuleEditDialog : Window
     /// <summary>录入结果（仅 <see cref="Window.DialogResult"/> 为 true 时有效）。</summary>
     public TriggerRule Result { get; private set; } = new();
 
-    /// <summary>编辑一条规则（会被克隆，取消时不影响原对象）。</summary>
-    public static TriggerRule? Show(Window? owner, TriggerRule rule)
+    /// <summary>编辑一条规则（只读回填，取消时不影响原对象）。</summary>
+    /// <param name="check">
+    /// 确定时的额外检查：返回 <c>null</c> = 直接保存；否则把原因显示在底部错误行里、对话框不关
+    /// （面板入口用「至少一条窗口条件」门槛，见 <see cref="Features.TriggerOps.WindowConditionError"/>）。
+    /// </param>
+    public static TriggerRule? Show(Window? owner, TriggerRule rule, Func<TriggerRule, string?>? check = null)
     {
-        var dlg = new TriggerRuleEditDialog(rule);
+        var dlg = new TriggerRuleEditDialog(rule) { Check = check };
         if (owner != null) { dlg.Owner = owner; dlg.Topmost = owner.Topmost; }
         WindowSizing.CenterWhenNoOwner(dlg, owner);
         return dlg.ShowDialog() == true ? dlg.Result : null;
     }
+
+    /// <summary>确定时的额外检查（见 <see cref="Show"/>）。</summary>
+    private Func<TriggerRule, string?>? Check { get; init; }
 
     // ============ 触发方式 ============
 
@@ -757,6 +764,14 @@ public partial class TriggerRuleEditDialog : Window
             ThrottleMs = throttleMs,
             LastEditTimeUtc = DateTime.UtcNow.Ticks,
         };
+
+        // 面板入口的额外门槛（至少一条窗口条件）：不通过就把原因留在底部，对话框不关。
+        if (Check?.Invoke(Result) is { Length: > 0 } error)
+        {
+            ShowError(error);
+            return;
+        }
+
         DialogResult = true;
     }
 

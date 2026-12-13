@@ -1,0 +1,272 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using LTools.Config;
+using LTools.Core;
+using LTools.Features;
+using LTools.Features.Panel;
+
+namespace LTools.Core.SelfTest;
+
+/// <summary>
+/// 面板磁贴右键「绑定热键 / 自动触发」这一段的纯逻辑：菜单项与顺序、末项「在设置中管理」的去向、
+/// 新绑定落哪个组、已有绑定改哪一条、同键冲突的确认与取消、触发规则的窗口条件门槛。
+/// </summary>
+/// <remarks>
+/// 只测纯数据 / 读改写的结果：不建菜单、不弹对话框、不开窗口（自测约定）。
+/// 真机点一遍（右键 → 录入 → 按一次生效）走仓库外的冒烟与手测。
+/// </remarks>
+internal static class PanelEntrySuite
+{
+    public static void Register(List<SelfTestCase> cases)
+    {
+        cases.Add(new("panelEntry", "磁贴菜单「唤起方式」段：项、顺序、末项「在设置中管理」的目标页", MenuSegment));
+        cases.Add(new("hotkeys", "面板绑热键：组不存在时建「我的热键」，新绑定落在里面", DefaultGroupCreated));
+        cases.Add(new("hotkeys", "面板绑热键：「我的热键」已存在时新绑定进同一个组", DefaultGroupReused));
+        cases.Add(new("hotkeys", "面板绑热键：动作已有绑定就改那一条（条数不增）", EditExistingBinding));
+        cases.Add(new("hotkeys", "面板绑热键：同键冲突只确认，确认后两条并存", ConflictKept));
+        cases.Add(new("hotkeys", "面板绑热键：冲突里选「取消」不写盘", ConflictCancelled));
+        cases.Add(new("triggers", "面板建触发：没有窗口条件不许保存", TriggerNeedsWindowCondition));
+        cases.Add(new("triggers", "面板建触发：填一条窗口条件后可保存，目标动作 = 磁贴动作", TriggerSavedForAction));
+        cases.Add(new("triggers", "面板建触发：同条件不重复建，一个动作允许多条", TriggerDuplicates));
+    }
+
+    // ============ 菜单 ============
+
+    /// <summary>段里有什么项、什么顺序、末项「在设置中管理」指向哪一页；面板不做排序 / 启停 / 删除。</summary>
+    private static void MenuSegment()
+    {
+        var items = PanelEntryMenu.Items();
+        Check.Equal(3, items.Count, "这一段三项");
+        Check.Equal(PanelEntryMenu.BindHotkeyHeader, items[0].Header, "第一项：绑定热键");
+        Check.Equal(PanelEntryAction.BindHotkey, items[0].Action, "第一项就地绑热键");
+        Check.Equal(PanelEntryMenu.AutoTriggerHeader, items[1].Header, "第二项：自动触发");
+        Check.Equal(PanelEntryAction.AutoTrigger, items[1].Action, "第二项就地建触发规则");
+        Check.Equal(PanelEntryMenu.ManageHeader, items[^1].Header, "末项固定「在设置中管理」");
+        Check.Equal(PanelEntryAction.ManageInSettings, items[^1].Action, "末项回设置页管理");
+
+        var targets = PanelEntryMenu.ManageTargets();
+        Check.Equal(2, targets.Count, "「在设置中管理」下两个权威页各一条");
+        Check.Equal(SettingsNav.TagOf(SettingsNav.FamilyHotkeys, "groups"), targets[0].Tag, "热键 → 热键页");
+        Check.Equal(SettingsNav.TriggersTag, targets[1].Tag, "触发 → 触发页");
+        Check.Equal("groups", SettingsNav.PageOf(targets[0].Tag)?.SubPage, "热键页是「预设组」");
+        Check.Equal("自动触发", SettingsNav.PageOf(targets[1].Tag)?.Label, "触发 tag 落在「自动触发」页");
+
+        // 面板只提供「为这个动作建 / 改一条」：排序、启停、删除都在两页上。
+        string[] forbidden = { "排序", "上移", "下移", "启用", "停用", "删除", "移除" };
+        foreach (string header in items.Select(i => i.Header).Concat(targets.Select(t => t.Header)))
+            foreach (string word in forbidden)
+                Check.False(header.Contains(word, StringComparison.Ordinal), $"菜单里不该有「{word}」：{header}");
+    }
+
+    // ============ 热键 ============
+
+    /// <summary>组不存在时建「我的热键」，新绑定落在里面（并分到自己的 Id）。</summary>
+    private static void DefaultGroupCreated()
+    {
+        string anchor = TempAnchor("entry-hotkeys-new");
+        try
+        {
+            Check.True(LoadHotkeys(anchor).Groups.All(g => g.Name != HotkeyOps.DefaultGroupName),
+                "临时配置里一开始没有「我的热键」");
+
+            var saved = HotkeyOps.Save(anchor, Binding("act1", "capslock+h"), groupId: null);
+
+            Check.True(saved.Error == null, "写盘成功：" + (saved.Error ?? ""));
+            Check.Equal(HotkeyOps.DefaultGroupName, saved.GroupName, "新绑定落「我的热键」");
+
+            var file = LoadHotkeys(anchor);
+            var group = file.Groups.FirstOrDefault(g => g.Name == HotkeyOps.DefaultGroupName);
+            Check.True(group != null, "「我的热键」组被创建");
+            Check.Equal(1, group!.Bindings.Count, "组里只有这一条");
+            Check.Equal("act1", group.Bindings[0].ActionId, "绑定指向这个动作");
+            Check.Equal("capslock+h", group.Bindings[0].Chord, "组合键按 canonical 写法落盘");
+            Check.True(group.Bindings[0].Id.Length > 0, "绑定分到了自己的 Id");
+        }
+        finally { Cleanup(anchor); }
+    }
+
+    /// <summary>「我的热键」已存在时，新绑定进同一个组，不再建第二个。</summary>
+    private static void DefaultGroupReused()
+    {
+        string anchor = TempAnchor("entry-hotkeys-reuse");
+        try
+        {
+            HotkeyOps.Save(anchor, Binding("act1", "capslock+h"), groupId: null);
+            HotkeyOps.Save(anchor, Binding("act2", "capslock+j"), groupId: null);
+
+            var file = LoadHotkeys(anchor);
+            var groups = file.Groups.Where(g => g.Name == HotkeyOps.DefaultGroupName).ToList();
+            Check.Equal(1, groups.Count, "「我的热键」只有一个");
+            Check.Equal(2, groups[0].Bindings.Count, "两条绑定都在这个组里");
+        }
+        finally { Cleanup(anchor); }
+    }
+
+    /// <summary>动作已有绑定：再绑一次改的是原来那条，组内条数不增。</summary>
+    private static void EditExistingBinding()
+    {
+        string anchor = TempAnchor("entry-hotkeys-edit");
+        try
+        {
+            HotkeyOps.Save(anchor, Binding("act1", "capslock+h"), groupId: null);
+
+            var found = HotkeyOps.Find("act1", LoadHotkeys(anchor));
+            Check.True(found != null, "读得到这个动作已有的绑定");
+
+            var draft = found!.Value.Binding.Clone();
+            draft.Chord = "capslock+j";
+            var saved = HotkeyOps.Save(anchor, draft, found.Value.Group.Id);
+
+            Check.True(saved.Error == null, "改绑写盘成功：" + (saved.Error ?? ""));
+            var file = LoadHotkeys(anchor);
+            Check.Equal(1, file.Groups.Sum(g => g.Bindings.Count), "条数不增（改的是原来那条）");
+
+            var after = HotkeyOps.Find("act1", file);
+            Check.Equal("capslock+j", after!.Value.Binding.Chord, "组合键换成了新的");
+            Check.Equal(found.Value.Binding.Id, after.Value.Binding.Id, "绑定 Id 不变（还是原来那条）");
+        }
+        finally { Cleanup(anchor); }
+    }
+
+    /// <summary>同键冲突：保存前给一句确认，确认后两条并存（不替换、不删旧绑定）。</summary>
+    private static void ConflictKept()
+    {
+        string anchor = TempAnchor("entry-hotkeys-conflict");
+        try
+        {
+            HotkeyOps.Save(anchor, Binding("act1", "capslock+h"), groupId: null);
+
+            string? warning = HotkeyOps.ConflictConfirmText("capslock+h", null, LoadHotkeys(anchor));
+            Check.True(warning != null, "同一个组合键被占用时要先确认");
+            Check.True(warning!.Contains("仍然保存", StringComparison.Ordinal), "确认框问的是「仍然保存」");
+            Check.True(HotkeyOps.AllowSave(warning, _ => true), "选「仍然保存」→ 继续写");
+
+            var saved = HotkeyOps.Save(anchor, Binding("act2", "capslock+h"), groupId: null);
+            Check.True(saved.Error == null, "第二条写盘成功");
+
+            var file = LoadHotkeys(anchor);
+            Check.Equal(2, file.Groups.SelectMany(g => g.Bindings).Count(b => b.Chord == "capslock+h"),
+                "两条并存");
+            Check.Equal(1, file.Groups.SelectMany(g => g.Bindings).Count(b => b.ActionId == "act1"),
+                "原来那条没被删");
+        }
+        finally { Cleanup(anchor); }
+    }
+
+    /// <summary>冲突里选「取消」：不写盘（面板入口据此提前返回）。</summary>
+    private static void ConflictCancelled()
+    {
+        string anchor = TempAnchor("entry-hotkeys-cancel");
+        try
+        {
+            HotkeyOps.Save(anchor, Binding("act1", "capslock+h"), groupId: null);
+
+            string? warning = HotkeyOps.ConflictConfirmText("capslock+h", null, LoadHotkeys(anchor));
+            Check.True(warning != null, "有冲突");
+            Check.False(HotkeyOps.AllowSave(warning, _ => false), "选「取消」→ 不保存");
+
+            Check.Equal(1, LoadHotkeys(anchor).Groups.Sum(g => g.Bindings.Count), "磁盘上一条没多");
+            Check.True(HotkeyOps.ConflictConfirmText("capslock+j", null, LoadHotkeys(anchor)) == null,
+                "没占用过的组合键不需要确认（直接保存）");
+        }
+        finally { Cleanup(anchor); }
+    }
+
+    // ============ 自动触发 ============
+
+    /// <summary>没有窗口条件（含「只有布尔开关」的情况）一律不许保存。</summary>
+    private static void TriggerNeedsWindowCondition()
+    {
+        Check.True(TriggerOps.WindowConditionError(Draft(TriggerKind.timer)) != null,
+            "定时规则在面板入口不许保存（没有窗口条件）");
+        Check.True(TriggerOps.WindowConditionError(Draft(TriggerKind.@event, new() { ["excludeOwn"] = "true" })) != null,
+            "只有「排除自己的窗口」这种开关不算窗口条件");
+        Check.True(TriggerOps.WindowConditionError(Draft(TriggerKind.@event, new() { ["title"] = "  " })) != null,
+            "空白值不算条件");
+        Check.True(TriggerOps.WindowConditionError(Draft(TriggerKind.@event, new() { ["process"] = "chrome.exe" })) == null,
+            "填一条窗口条件就可以保存");
+    }
+
+    /// <summary>填一条窗口条件后写得下去，目标动作就是这个磁贴的动作。</summary>
+    private static void TriggerSavedForAction()
+    {
+        string anchor = TempAnchor("entry-trigger-save");
+        try
+        {
+            var rule = Draft(TriggerKind.@event, new() { ["process"] = "chrome.exe" });
+            Check.True(TriggerOps.WindowConditionError(rule) == null, "有条件，可以保存");
+
+            var added = TriggerOps.Add(anchor, rule);
+            Check.True(added.Error == null, "写盘成功：" + (added.Error ?? ""));
+            Check.False(added.Duplicate, "第一次不是重复");
+            Check.True(added.MasterEnabled == false, "临时配置的总开关默认关（提示要说清暂不生效）");
+
+            var file = LoadTriggers(anchor);
+            Check.Equal(1, file.Rules.Count, "磁盘上多了一条规则");
+            Check.Equal("act1", file.Rules[0].ActionRef, "目标动作 = 磁贴的动作");
+            Check.Equal("window.foreground", file.Rules[0].EventType, "事件类型是窗口切换");
+            Check.Equal("chrome.exe", file.Rules[0].Params!["process"], "窗口条件原样落盘");
+            Check.True(file.Rules[0].Id.Length > 0, "规则分到了自己的 Id");
+        }
+        finally { Cleanup(anchor); }
+    }
+
+    /// <summary>同一条件不重复建；条件不同 = 多条并存（一个动作允许多条触发）。</summary>
+    private static void TriggerDuplicates()
+    {
+        string anchor = TempAnchor("entry-trigger-dup");
+        try
+        {
+            TriggerOps.Add(anchor, Draft(TriggerKind.@event, new() { ["process"] = "chrome.exe" }));
+
+            var again = TriggerOps.Add(anchor, Draft(TriggerKind.@event, new() { ["process"] = "chrome.exe" }));
+            Check.True(again.Duplicate, "条件完全相同的再建一次 = 判重");
+            Check.False(again.Written, "判重时不写盘");
+            Check.Equal(1, LoadTriggers(anchor).Rules.Count, "还是只有一条");
+
+            var other = TriggerOps.Add(anchor, Draft(TriggerKind.@event, new() { ["process"] = "notepad.exe" }));
+            Check.True(other.Written, "条件不同 = 再建一条");
+
+            Check.Equal(2, TriggerOps.RulesOf("act1").Count, "运行期表里这个动作有两条规则");
+            Check.Equal(2, LoadTriggers(anchor).Rules.Count, "磁盘上也是两条");
+        }
+        finally { Cleanup(anchor); }
+    }
+
+    // ============ 造数据 ============
+
+    private static HotkeyBinding Binding(string actionId, string chord) => new()
+    {
+        Chord = chord,
+        ActionId = actionId,
+        Enabled = true,
+    };
+
+    /// <summary>面板入口的最小草稿：只填目标动作，触发方式 / 事件 / 条件都由用户在对话框里选。</summary>
+    private static TriggerRule Draft(TriggerKind kind, Dictionary<string, string>? parameters = null) => new()
+    {
+        ActionRef = "act1",
+        Kind = kind,
+        EventType = kind == TriggerKind.@event ? TriggerOps.WindowEventType : null,
+        Params = parameters,
+        Enabled = true,
+    };
+
+    private static HotkeyFile LoadHotkeys(string anchor) =>
+        AppConfig.Load(anchor).Hotkeys ?? new HotkeyFile();
+
+    private static TriggersFile LoadTriggers(string anchor) =>
+        AppConfig.Load(anchor).Triggers ?? new TriggersFile();
+
+    /// <summary>临时配置锚点（与 <c>TriggerSuite</c> 同做法：只在临时目录里造配置，用户数据根一个字都不碰）。</summary>
+    private static string TempAnchor(string name) =>
+        Path.Combine(Path.GetTempPath(), "ltools-selftest", name + "-" + Guid.NewGuid().ToString("N")[..8],
+            "LTools.json");
+
+    private static void Cleanup(string anchor)
+    {
+        try { Directory.Delete(Path.GetDirectoryName(anchor)!, recursive: true); } catch { /* 删不掉不影响断言 */ }
+    }
+}

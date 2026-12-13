@@ -174,6 +174,17 @@ internal static class ConfigHelper
     }
 
     /// <summary>
+    /// 打开设置并切到指定导航页（面板磁贴「在设置中管理」用；tag 取自 <see cref="SettingsNav"/>）。
+    /// </summary>
+    public static void OpenSettingsPage(string tag)
+    {
+        if (string.IsNullOrWhiteSpace(tag)) return;
+        if (Remote(SettingsActions.Open, tag)) return;
+
+        EnsureWindow().NavigateTo(tag);
+    }
+
+    /// <summary>
     /// 左键双击托盘图标：按 <see cref="AppState.TrayDoubleClick"/> 打开设置窗口并停到对应页。
     /// <c>settings</c> = 普通打开（停上次记住的页），其余跳到指定导航 tag；
     /// <c>superpanel</c> 是二级分组的父项 tag，<see cref="ConfigHelperWindow.NavigateTo"/> 会落在该组上次停留的子页；<c>macros</c> 是一级页。
