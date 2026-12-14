@@ -91,10 +91,10 @@ internal static partial class AiToolHandlers
             return ("素材不在草稿 files/：用 ltools_screenshot(draftId) 产模板，或把文件放进 files/。",
                 new[] { "skills/desktop", "skills/runtimes" });
         if (unit.Length == 0 && key is "unit")
-            return ("动作单元键不存在：用 units 查（先试别名），别发明键。", new[] { "tools", "skills/author" });
+            return ("动作单元键不存在：用 units 查（先试别名），别发明键。", new[] { "skills/author" });
         if (key is "in" || key is "out" || key is "required" || key is "options" || key is "type")
             return ("参数 / 输出键与声明不符：units(key) 看 inputs / outputs。",
-                new[] { "skills/author", "tools" });
+                new[] { "skills/author" });
         if (key is "when" || key is "op" || key is "regex")
             return ("条件组形状不对：看 fields/conditions 的 ops / needsRight。", new[] { "fields/conditions" });
         if (key is "subaction" or "subactionId")
@@ -108,7 +108,7 @@ internal static partial class AiToolHandlers
 
     /// <summary>
     /// 回执的 <c>next</c>：下一步该调什么、为什么。全协议只有这一种形状，
-    /// 分页游标叫 <c>cursor</c>，常驻工具入口叫 <c>tools</c>。
+    /// 分页游标叫 <c>cursor</c>，工具名单只有 <c>tools/list</c> 一处。
     /// </summary>
     private static Dictionary<string, object?> Next(string tool, string why) => new()
     {

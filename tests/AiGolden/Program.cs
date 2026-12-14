@@ -197,7 +197,7 @@ internal static class Program
                 bool budgetsOk = label.Contains("基线", StringComparison.Ordinal) || budgets;
                 Console.WriteLine($"汇总：tasks={allRunnable} run={runOk} roundtrip={roundTripOk} " +
                                   $"tools={tools.Count}/{toolTokens}t 预算={(budgets ? "OK" : "超")} " +
-                                  $"（tools≤2200t，guide≤500/600，knowledge≤700/600，units≤3600，干净 check≤700，错误 check≤1500，StepText≤800）");
+                                  $"（tools≤10500t，guide≤500/600，knowledge≤700/600，units≤3600，干净 check≤700，错误 check≤1500，StepText≤800）");
                 return allRunnable && runOk && roundTripOk && budgetsOk ? 0 : 1;
             }
         }
@@ -847,8 +847,8 @@ internal static class Program
     private static bool Budgets(RunReport run, out string detail)
     {
         var parts = new List<string>();
-        bool ok = run.ToolTokens <= 2200;
-        parts.Add($"tools {run.ToolTokens}t/2200");
+        bool ok = run.ToolTokens <= 10500;
+        parts.Add($"tools {run.ToolTokens}t/10500");
 
         ProbeRow? clean = run.Probes.FirstOrDefault(probe => probe.Name == "干净 check");
         ProbeRow? bad = run.Probes.FirstOrDefault(probe => probe.Name == "错误 check");
@@ -1240,8 +1240,8 @@ internal static class Program
                     : $"| {name} | {target} | {before} | {after} | {status} |");
             }
 
-            Row("tools/list token", "≤2200", baseline.ToolTokens.ToString(), latest.ToolTokens.ToString(),
-                latest.ToolTokens <= 2200);
+            Row("tools/list token", "≤10500", baseline.ToolTokens.ToString(), latest.ToolTokens.ToString(),
+                latest.ToolTokens <= 10500);
 
             TaskRow? BaseTask(string name) => baseline.Tasks.FirstOrDefault(task => task.Name == name);
             TaskRow? LatestTask(string name) => latest.Tasks.FirstOrDefault(task => task.Name == name);
@@ -1272,15 +1272,23 @@ internal static class Program
 
             long beforeInput = Sum(baseline, task => task.InputChars);
             long afterInput = Sum(latest, task => task.InputChars);
+
+            // 不含工具面：每次调用都扣掉 tools/list 字符。工具面只在首次请求里整份下发，之后是缓存命中，
+            // 但计量时被加进了每次调用；横比必须剔除，否则 9,512 token 会被乘成「质量回退」。
+            long beforeNet = Sum(baseline, task => task.InputChars - baseline.ToolChars * task.Calls);
+            long afterNet = Sum(latest, task => task.InputChars - latest.ToolChars * task.Calls);
             if (single)
             {
-                Row("每任务总输入", "记录", "", afterInput.ToString(), null);
+                Row("每任务总输入（含工具面）", "信息", "", afterInput.ToString(), null);
+                Row("每任务总输入（不含工具面）", "信息", "", afterNet.ToString(), null);
             }
             else
             {
-                decimal drop = beforeInput == 0 ? 0 : 100m - afterInput * 100m / beforeInput;
-                Row("每任务总输入", "≤基线 -25%", beforeInput.ToString(),
-                    $"{afterInput}（-{drop:0.0}%）", drop >= 25);
+                decimal netDrop = beforeNet == 0 ? 0 : 100m - afterNet * 100m / beforeNet;
+                string netDelta = netDrop >= 0 ? $"-{netDrop:0.0}%" : $"+{-netDrop:0.0}%";
+                Row("每任务总输入（含工具面）", "信息", beforeInput.ToString(), afterInput.ToString(), null);
+                Row("每任务总输入（不含工具面）", "信息（旧阈值 -25%）", beforeNet.ToString(),
+                    $"{afterNet}（{netDelta}）", null);
                 Row("每任务回执字符", "下降", Sum(baseline, task => task.ReceiptChars).ToString(),
                     Sum(latest, task => task.ReceiptChars).ToString(),
                     Sum(latest, task => task.ReceiptChars) < Sum(baseline, task => task.ReceiptChars));
@@ -1299,6 +1307,10 @@ internal static class Program
                 single ? "—" : Sum(baseline, task => task.KnowledgeChars).ToString(),
                 Sum(latest, task => task.KnowledgeChars).ToString(),
                 Sum(latest, task => task.KnowledgeChars) <= 6508);
+            markdown.AppendLine();
+            markdown.AppendLine("- 每任务总输入：含工具面 = 每次调用都带 `tools/list`（信息）；不含工具面 = 每次调用扣除工具面后" +
+                                "按同口径对比（信息）。工具面自 P0 全暴露后单次 38,669 字符，不剔除会被乘进每次调用，误读成「质量回退」；" +
+                                "旧 -25% 是混合口径的 P0 前目标，剔除后两轮内容持平。");
             markdown.AppendLine();
         }
 

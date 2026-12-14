@@ -221,7 +221,7 @@ internal static partial class AiToolHandlers
         bool named = !string.IsNullOrWhiteSpace(name);
         if (named == !string.IsNullOrWhiteSpace(query))
             throw new AiToolException("invalid_inputs",
-                "name（读页：rules / tools / api / skills/名 / fields/名）与 query（检索）二选一。");
+                "name（读页：rules / api / skills/名 / fields/名）与 query（检索）二选一。");
         if (!named)
         {
             if (!string.IsNullOrWhiteSpace(section))
@@ -304,10 +304,13 @@ internal static partial class AiToolHandlers
     private static bool WholePage(string key) =>
         key == "api" || key.StartsWith("skills/", StringComparison.Ordinal);
 
-    /// <summary>知识根只读检索：默认字面量，<paramref name="regex"/>=true 按正则；回相对路径 + 行号 + 文本。</summary>
+    /// <summary>
+    /// 知识根只读检索：默认按词检索（空白 / <c>|</c> / 逗号 / <c>、</c> 切词，任一命中即入选，
+    /// 命中词多的排前面）；<paramref name="regex"/>=true 时整串按正则。回相对路径 + 行号 + 文本。
+    /// </summary>
     private static Dictionary<string, object?> Search(string query, bool regex)
     {
-        const int limit = 20;
+        const int limit = 12;
         string needle = query.Trim();
         if (needle.Length == 0)
             throw new AiToolException("invalid_inputs", "query 不能为空。");
@@ -326,64 +329,87 @@ internal static partial class AiToolHandlers
             }
         }
 
+        List<string> tokens = regex ? new List<string>() : QueryTokens(needle);
         string root = Path.GetFullPath(KnowledgePack.Dir);
-        var matches = new List<Dictionary<string, object?>>();
-        bool hasMore = false;
+        var hits = new List<(int Tokens, string Name, int Line, string Text)>();
         foreach (string file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
         {
             string name = Path.GetRelativePath(root, file).Replace('\\', '/');
+            // 只查知识正文与卡片：.manifest.json / .version 是元数据，命中的是哈希噪音。
+            if (!name.EndsWith(".md", StringComparison.OrdinalIgnoreCase) && name != "units/cards.json") continue;
+
             string[] lines;
             try { lines = File.ReadAllLines(file); }
             catch { continue; }
 
             for (int i = 0; i < lines.Length; i++)
             {
-                bool hit;
+                int matched;
                 try
                 {
-                    hit = pattern != null
-                        ? pattern.IsMatch(lines[i])
-                        : lines[i].Contains(needle, StringComparison.OrdinalIgnoreCase);
+                    matched = pattern != null
+                        ? pattern.IsMatch(lines[i]) ? 1 : 0
+                        : tokens.Count(token => lines[i].Contains(token, StringComparison.OrdinalIgnoreCase));
                 }
                 catch (System.Text.RegularExpressions.RegexMatchTimeoutException)
                 {
                     continue;
                 }
 
-                if (!hit) continue;
-                if (matches.Count >= limit)
-                {
-                    hasMore = true;
-                    break;
-                }
-
+                if (matched == 0) continue;
                 string text = lines[i].Trim();
                 if (text.Length > 300) text = text[..300] + "…";
-                matches.Add(new Dictionary<string, object?>
-                {
-                    ["name"] = name,
-                    ["line"] = i + 1,
-                    ["text"] = text,
-                });
+                hits.Add((matched, name, i + 1, text));
             }
-
-            if (hasMore) break;
         }
+
+        int total = hits.Count;
+        var matches = hits
+            .OrderByDescending(hit => hit.Tokens)
+            .ThenBy(hit => KnowledgeRank(hit.Name))
+            .ThenBy(hit => hit.Name, StringComparer.Ordinal)
+            .ThenBy(hit => hit.Line)
+            .Take(limit)
+            .Select(hit => new Dictionary<string, object?>
+            {
+                ["name"] = hit.Name,
+                ["line"] = hit.Line,
+                ["text"] = hit.Text,
+            })
+            .ToList();
 
         return new Dictionary<string, object?>
         {
             ["kind"] = "search",
             ["count"] = matches.Count,
-            ["hasMore"] = hasMore,
+            ["total"] = total,
+            ["hasMore"] = total > matches.Count,
             ["matches"] = matches,
         };
     }
+
+    /// <summary>检索词：空白 / <c>|</c> / 半角与全角逗号 / <c>、</c> / 分号切词；去重保序。</summary>
+    private static List<string> QueryTokens(string query) =>
+        query.Split([' ', '\t', '\r', '\n', '|', ',', '，', '、', ';'],
+                StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(token => token.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+    /// <summary>知识页的类别序：任务手册先于字段 / 规则 / API / 卡片，同分时先给任务手册。</summary>
+    private static int KnowledgeRank(string name) =>
+        name.StartsWith("skills/", StringComparison.Ordinal) ? 0
+        : name == "rules.md" ? 1
+        : name.StartsWith("fields/", StringComparison.Ordinal) ? 2
+        : name == "api.md" || name.StartsWith("api/", StringComparison.Ordinal) ? 3
+        : 4;
 
     /// <summary>
     /// 动作单元：<c>query</c> / <c>produces</c> / <c>consumes</c> 查索引（默认 30 条），
     /// <c>key</c> / <c>keys</c>（≤20）取规格卡；两组二选一。
     /// </summary>
     /// <remarks>
+    /// <c>query</c> 按词切分（空白 / <c>|</c> / 逗号 / <c>、</c>），任一命中即入选，命中词多的排前面。
     /// 索引行的 <c>in</c> / <c>out</c> 是**类型**（去重、排序，兼作数量），不是参数表；参数细节在规格卡。
     /// 反查是 <b>OR</b>：<c>produces: "number,list"</c> = 产数字**或**产列表。与 <paramref name="query"/> 是 AND。
     /// </remarks>
@@ -403,27 +429,28 @@ internal static partial class AiToolHandlers
     private static Dictionary<string, object?> UnitIndex(string? query, string? produces, string? consumes,
         int limit)
     {
-        string text = (query ?? "").Trim();
+        List<string> tokens = QueryTokens((query ?? "").Trim());
         HashSet<string> wantProduced = ParseTypes(produces);
         HashSet<string> wantConsumed = ParseTypes(consumes);
 
         var all = StepRegistry.Default.Units
-            .Where(u => text.Length == 0
-                        || u.Spec.Key.Contains(text, StringComparison.OrdinalIgnoreCase)
-                        || u.Spec.Name.Contains(text, StringComparison.OrdinalIgnoreCase)
-                        || u.Spec.Category.Contains(text, StringComparison.OrdinalIgnoreCase)
-                        || u.Spec.Description.Contains(text, StringComparison.OrdinalIgnoreCase)
-                        || KnowledgePack.AliasesOf(u.Spec.Key).Any(alias =>
-                            alias.Contains(text, StringComparison.OrdinalIgnoreCase)))
-            .Select(u => new
+            .Select(unit => new
             {
-                Spec = u.Spec,
-                In = Types(u.Spec.Inputs.Select(i => i.Type)),
-                Out = Types(u.Spec.Outputs.Select(o => o.Type)),
+                Spec = unit.Spec,
+                Hits = tokens.Count(token => UnitMatches(unit.Spec, token)),
+            })
+            .Where(unit => tokens.Count == 0 || unit.Hits > 0)
+            .Select(unit => new
+            {
+                unit.Spec,
+                unit.Hits,
+                In = Types(unit.Spec.Inputs.Select(i => i.Type)),
+                Out = Types(unit.Spec.Outputs.Select(o => o.Type)),
             })
             .Where(u => wantProduced.Count == 0 || u.Out.Any(wantProduced.Contains))
             .Where(u => wantConsumed.Count == 0 || u.In.Any(wantConsumed.Contains))
-            .OrderBy(u => UnitCategories.Rank(u.Spec.Category))
+            .OrderByDescending(u => u.Hits)
+            .ThenBy(u => UnitCategories.Rank(u.Spec.Category))
             .ThenBy(u => u.Spec.Category, StringComparer.Ordinal)
             .ThenBy(u => u.Spec.Key, StringComparer.OrdinalIgnoreCase)
             .ToList();
@@ -465,6 +492,15 @@ internal static partial class AiToolHandlers
             .OrderBy(group => UnitCategories.Rank(group.Key))
             .ThenBy(group => group.Key, StringComparer.Ordinal)
             .Select(group => $"{group.Key} {group.Count()}"));
+
+    /// <summary>一个检索词是否命中单元：键 / 名称 / 分类 / 说明 / 别名（大小写不敏感）。</summary>
+    private static bool UnitMatches(UnitSpec spec, string token) =>
+        spec.Key.Contains(token, StringComparison.OrdinalIgnoreCase)
+        || spec.Name.Contains(token, StringComparison.OrdinalIgnoreCase)
+        || spec.Category.Contains(token, StringComparison.OrdinalIgnoreCase)
+        || spec.Description.Contains(token, StringComparison.OrdinalIgnoreCase)
+        || KnowledgePack.AliasesOf(spec.Key).Any(alias =>
+            alias.Contains(token, StringComparison.OrdinalIgnoreCase));
 
     private static Dictionary<string, object?> UnitCards(string? key, string[]? keys)
     {

@@ -1,6 +1,6 @@
 # 桌面取参与操作
 
-> 读法：整篇 ≤1,600 字符；读完再动手，中途只查被指向那一节。
+> 读法：整篇 ≤2,100 字符；读完再动手，中途只查被指向那一节。
 > 适用：窗口 / 控件 / 截图 / 取字 / 坐标 / 等待 ｜ 不适用：网页 → `skills/browser`。
 
 ## 何时用 / 不用
@@ -44,6 +44,9 @@ ui.uia name="确定" action="click" timeoutMs=8000
 
 ## 试跑 {#run}
 
+- 看界面用 `ltools_screenshot(source="window", window=句柄)`（句柄来自 `ltools_windows_list`）；UWP / 硬件加速截白改 `source="region"` + 窗口 `bounds`，再不行 `source="foreground"`。
+- 坐标只从回执换算：图片像素 ÷ `thumbnail.scale` + `bounds.left/top`；不要用 PowerShell `CopyFromScreen` 另截一张来对。
+- 保存后的动作截图：`screen.captureWindow`（title / exe / class）或 `screen.capture mode="rect"`。
 - 截图 / 识字 / 点控件都有副作用或等人：先 `stopBeforePath` 跑到它之前。
 
 ## 自检 / 停

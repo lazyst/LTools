@@ -576,6 +576,9 @@ internal static class ScriptCompiler
     private static string? FindInTpa(string simpleName) =>
         Tpa.Value.TryGetValue(simpleName, out string? path) ? path : null;
 
+    /// <summary>运行时目录里的程序集路径（按简单名）；没有就返回 null。检查器补引用用。</summary>
+    internal static string? FindAssemblyPath(string simpleName) => FindInTpa(simpleName);
+
     private static IReadOnlyDictionary<string, string> ReadTrustedPlatformAssemblies()
     {
         var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);

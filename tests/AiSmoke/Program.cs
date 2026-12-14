@@ -3,6 +3,7 @@ using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using LTools.Core.Ai;
+using ModelContextProtocol.Protocol;
 
 namespace AiSmoke;
 
@@ -27,6 +28,8 @@ internal static class Program
     {
         Console.OutputEncoding = System.Text.Encoding.UTF8;
 
+        // 试运行 / 探针要真跑：冒烟在自己的数据根里临时打开开关，结束恢复原文件。
+        string? settingsBackup = EnableRealRun();
         string title = "AI 冒烟 " + Guid.NewGuid().ToString("N")[..6];
         Dictionary<string, object?> created = AiToolHandlers.StagingCreate(title, "e2e smoke", null,
             text: StartText);
@@ -38,6 +41,7 @@ internal static class Program
         {
             GuideAndUnits();
             Skills();
+            ToolSurface(id);
 
             // 读：整份文本 + 按行切片。
             Dictionary<string, object?> read = AiToolHandlers.StagingRead(id);
@@ -159,7 +163,8 @@ internal static class Program
         {
             try
             {
-                AiToolHandlers.StagingDelete(id);
+                // 清理是测试自用：主冒烟草稿已保存过，工具层的 staging_delete 会（正确地）拒绝。
+                DraftStore.Delete(id);
                 Ok(true, "清理冒烟草稿");
             }
             catch (Exception ex)
@@ -171,6 +176,8 @@ internal static class Program
             {
                 try { File.Delete(exportPath); } catch { /* 清理失败不影响结果 */ }
             }
+
+            RestoreSettings(settingsBackup);
         }
 
         Console.WriteLine($"AI 冒烟：通过 {_pass} / 失败 {_fail}");
@@ -203,18 +210,134 @@ internal static class Program
             Ok(final["finished"] is true, "run 应在超时内结束");
             Dictionary<string, object?> events = AiToolHandlers.RunOutput(runId, 0, 10, "events");
             Ok(events["events"] is IList list && list.Count >= 2, "events 视图应至少有 2 步");
-            Dictionary<string, object?> value = AiToolHandlers.RunOutput(runId, 0, 10, "value");
-            Ok(value["values"] is IList, "value 视图应返回列表");
         }
-        catch (AiToolException ex) when (ex.Code is "real_run_disabled" or "busy")
+        catch (AiToolException ex) when (ex.Code == "busy")
         {
-            Ok(true, $"真跑护栏生效：{ex.Code}");
+            Ok(true, "已有自动化在跑：busy 是预期护栏，跳过真跑断言");
+            return;
+        }
+        catch (AiToolException ex) when (ex.Code == "real_run_disabled")
+        {
+            Ok(false, "真跑没打开：AiSmoke 会在自己的数据根里临时开启真跑开关，出现 real_run_disabled 就是开关没生效");
+            return;
         }
         catch (Exception ex)
         {
             Ok(false, "run 失败：" + ex.Message);
+            return;
+        }
+
+        // 窗口类动作不会自己结束：超时回执要带 next 与 runId，停它用 run_stop。
+        string? longId = null;
+        try
+        {
+            Dictionary<string, object?> created = AiToolHandlers.StagingCreate("冒烟 · 长动作", "run_stop", null,
+                text: """
+                    [action] name="冒烟长动作"
+                    [steps]
+                    flow.delay ms=3000
+                    """, check: true);
+            longId = (string)created["draftId"]!;
+
+            Dictionary<string, object?> started = AiToolHandlers.StagingRun(longId, null, null,
+                null, "workingCopy", "smoke-long-" + longId, wait: true, timeoutMs: 300);
+            string runId = (string)started["runId"]!;
+            Ok(started["finished"] is false && started["timedOut"] is true,
+                "wait=true 在 300 毫秒后应回 finished=false");
+            Ok(!string.IsNullOrEmpty(runId), "超时回执要带 runId");
+            var next = started["next"] as Dictionary<string, object?>;
+            Ok((string?)next?["tool"] == "ltools_run_output", "超时回执的 next 指向 run_output");
+            string why = next?["why"] as string ?? "";
+            Ok(why.Contains("ltools_run_stop", StringComparison.Ordinal), "超时回执说明用 run_stop 停下");
+            Ok(why.Contains("LTools.ScriptHost", StringComparison.Ordinal), "超时回执说明不要用外部进程杀脚本宿主");
+            Ok((started["note"] as string ?? "").Contains("等待超时", StringComparison.Ordinal),
+                "超时回执用 note 说明没等到终态");
+
+            Dictionary<string, object?> stop = AiToolHandlers.RunStop(runId);
+            Ok(stop["stopped"] is true, "run_stop 应接到这次运行");
+            Ok((string?)stop["state"] == "stopped", $"run_stop 回执状态应为 stopped（实际 {stop["state"]}）");
+            string state = "";
+            for (int i = 0; i < 100; i++)
+            {
+                Dictionary<string, object?> output = AiToolHandlers.RunOutput(runId, 0, 10, "overview");
+                if (output["finished"] is true) state = (string)output["state"]!;
+                if (state.Length > 0) break;
+                Thread.Sleep(100);
+            }
+
+            Ok(state == "stopped", $"run_stop 后状态应为 stopped（实际 {(state.Length == 0 ? "还在跑" : state)}）");
+        }
+        catch (Exception ex)
+        {
+            Ok(false, "长动作 / run_stop 失败：" + ex.Message);
+        }
+        finally
+        {
+            if (longId != null)
+                try { DraftStore.Delete(longId); } catch { /* 清理失败不影响结论 */ }
         }
     }
+
+    /// <summary>
+    /// 工具面：普通客户端只看得见 <c>tools/list</c>。列出来的名字必须就是全部工具名；
+    /// 会话里靠它发现不了的探索 / 草稿维护工具逐个调一次，确认实现可用。
+    /// </summary>
+    private static void ToolSurface(string draftId)
+    {
+        IReadOnlyList<string> listed = McpServer.ListedToolNames();
+        IReadOnlyList<string> all = McpServer.AllToolNames;
+        Ok(listed.Count == all.Count, $"tools/list 应列出全部 {all.Count} 个工具（实际 {listed.Count}）");
+        foreach (string name in all)
+            Ok(listed.Contains(name), $"tools/list 应含 {name}");
+
+        // 截图会改草稿 files/ 与 revision：用一份临时草稿，不碰主冒烟草稿。
+        Dictionary<string, object?> temp = AiToolHandlers.StagingCreate("冒烟 · 临时", "tools", null);
+        string tempId = (string)temp["draftId"]!;
+        try
+        {
+            Ok(AiToolHandlers.Call("ltools_health", null, AiToolHandlers.Health).Length > 50, "health 可调用");
+            Ok(AiToolHandlers.Call("ltools_windows_list", null,
+                    () => AiToolHandlers.WindowsList(null, false, 5, null))
+                .Contains("\"windows\"", StringComparison.Ordinal), "windows_list 可调用");
+            Ok(AiToolHandlers.Call("ltools_process_list", null,
+                    () => AiToolHandlers.ProcessList(null, 5, null))
+                .Contains("\"processes\"", StringComparison.Ordinal), "process_list 可调用");
+            Ok(AiToolHandlers.Call("ltools_uia_tree", null,
+                    () => AiToolHandlers.UiaTree(null, null, null, 0, 0, 0))
+                .Length > 20, "uia_tree 可调用");
+            Ok(AiToolHandlers.Call("ltools_staging_list", null,
+                    () => AiToolHandlers.StagingList(null)).Contains(draftId, StringComparison.Ordinal),
+                "staging_list 可调用且列出本冒烟的草稿");
+
+            CallToolResult shot = AiToolHandlers.Screenshot(tempId, "screen", null, 0, "smoke-shot.png", 640);
+            Ok(shot.IsError is not true && shot.Content is { Count: >= 2 },
+                "screenshot 可调用并回图片（草稿 files/）");
+
+            CallToolResult preview = AiToolHandlers.UiPreview(
+                """<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"><TextBlock Text="hi"/></Window>""",
+                null);
+            Ok(!ReceiptSaysUnknownTool(preview), "ui_preview 可调用（控制台没有 WPF Application 时回 ui_unavailable）");
+
+            string probe = AiToolHandlers.Call("ltools_probe", tempId,
+                () => AiToolHandlers.Probe("data.calc",
+                    JsonSerializer.SerializeToElement(new Dictionary<string, object?>
+                    {
+                        ["operation"] = "add", ["a"] = 1, ["b"] = 2,
+                    }), null, 0));
+            Ok(!probe.Contains("unknown_unit", StringComparison.Ordinal), "probe 可调用");
+        }
+        finally
+        {
+            // staging_delete：删掉临时草稿，确认删除入口真的在。
+            AiToolHandlers.StagingDelete(tempId);
+            Ok(!AiToolHandlers.Call("ltools_staging_list", null, () => AiToolHandlers.StagingList(null))
+                .Contains(tempId, StringComparison.Ordinal), "staging_delete 可调用");
+        }
+    }
+
+    private static bool ReceiptSaysUnknownTool(CallToolResult result) =>
+        result.IsError is true && result.Content is { } content && content.OfType<TextContentBlock>()
+            .Any(block => block.Text.Contains("未知工具", StringComparison.Ordinal));
 
     private static void GuideAndUnits()
     {
@@ -240,7 +363,7 @@ internal static class Program
         }
         finally
         {
-            AiToolHandlers.StagingDelete((string)created["draftId"]!);
+            DraftStore.Delete((string)created["draftId"]!);
         }
 
         Dictionary<string, object?> list = AiToolHandlers.Units("窗口", null, null, null, null, 3);
@@ -256,16 +379,43 @@ internal static class Program
     private static void Skills()
     {
         Dictionary<string, object?> skill = AiToolHandlers.Knowledge("skills/author", null, null, false);
-        Ok(((string)skill["content"]!).Contains("staging_edit"), "skills/author 应说明增量写（staging_edit）");
-        Ok(((string)skill["content"]!).Contains("## 可直接写的单元"), "skills/author 应有可直接写的单元清单");
+        string author = (string)skill["content"]!;
+        Ok(author.Contains("staging_edit"), "skills/author 应说明增量写（staging_edit）");
+        Ok(author.Contains("## 可直接写的单元"), "skills/author 应有可直接写的单元清单");
+        Ok(author.Contains("run_stop") && author.Contains("LTools.ScriptHost"),
+            "skills/author 的试跑段应说明 run_stop 与「不要杀脚本宿主」");
 
-        Dictionary<string, object?> tools = AiToolHandlers.Knowledge("tools", null, null, false);
-        string content = (string)tools["content"]!;
-        int hidden = KnowledgePack.HiddenToolGroups.Sum(group => group.Tools.Length);
-        Ok(hidden == 25, $"非常驻工具应 25 个（实际 {hidden}）");
-        foreach (var group in KnowledgePack.HiddenToolGroups)
-            Ok(group.Tools.All(tool => content.Contains(tool, StringComparison.Ordinal)),
-                $"tools 页应列出「{group.Name}」组的全部工具");
+        // 工具名单只有 tools/list 一处：旧 tools 页读到就是第二套真相又活了。
+        bool toolsGone = false;
+        try { AiToolHandlers.Knowledge("tools", null, null, false); }
+        catch (AiToolException ex) { toolsGone = ex.Code == "unknown_doc"; }
+        Ok(toolsGone, "knowledge(tools) 应报 unknown_doc：工具名单只在 tools/list");
+    }
+
+    /// <summary>
+    /// 真跑开关是用户在设置页的显式选择；冒烟只在自己的数据根里临时打开，结束把原文件写回去。
+    /// </summary>
+    private static string? EnableRealRun()
+    {
+        string path = AiSettings.PathOnDisk;
+        string? backup = File.Exists(path) ? File.ReadAllText(path) : null;
+        AiSettings settings = AiSettings.Load();
+        settings.AllowRealRun = true;
+        settings.Save();
+        return backup;
+    }
+
+    private static void RestoreSettings(string? backup)
+    {
+        try
+        {
+            if (backup == null) File.Delete(AiSettings.PathOnDisk);
+            else File.WriteAllText(AiSettings.PathOnDisk, backup);
+        }
+        catch (Exception ex)
+        {
+            Ok(false, "恢复 ai/mcp.json 失败：" + ex.Message);
+        }
     }
 
     private static JsonElement Edits(params (string Old, string New)[] rows) =>

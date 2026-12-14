@@ -185,7 +185,7 @@
                 <Border Style="{StaticResource AiCard}">
                     <StackPanel>
                         <TextBlock Style="{StaticResource HintLabel}" TextWrapping="Wrap"
-                                   Text="AI 先调 ltools_guide 拿路线，再按需读：任务路由、硬规则、单元卡片（自动生成）、6 个技能、复杂字段与示例。启动时按程序内置内容核对，手改过的文件会被恢复。"/>
+                                   Text="AI 先调 ltools_guide 拿路线，再按需读：任务路由、硬规则、单元卡片（自动生成）、11 篇技能、复杂字段与示例。启动时按程序内置内容核对，手改过的文件会被恢复。"/>
                         <TextBlock x:Name="KnowledgeStatusText" Margin="0,8,0,0" TextWrapping="Wrap"
                                    FontSize="{StaticResource FontSizeSecondary}"/>
                         <TextBlock x:Name="KnowledgePathText" Margin="0,6,0,0" FontFamily="Consolas"

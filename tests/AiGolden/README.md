@@ -21,7 +21,7 @@ dotnet run -- --label "P3"          # 复测；同名 label 覆盖
 3. 结果写进 `golden-results.md`（验收数字 + 每轮明细 + 前后对比）与 `golden-results.json`
    （多轮按 label 保留，markdown 从它重算）。
 4. 写作面只有一种内容参数：`create(text, check=true) → save`；第 12 条先 `read` 再 `edit`，
-   第 13 条 `shape=script` 的 `text` 是脚本体。另有 `--dump-schema` 只打印常驻工具 JSON Schema（排查 tools/list 体积）。
+   第 13 条 `shape=script` 的 `text` 是脚本体。另有 `--dump-schema` 只打印全部工具的 JSON Schema（排查 tools/list 体积）。
 
 ## 15 条任务
 
@@ -49,6 +49,9 @@ dotnet run -- --label "P3"          # 复测；同名 label 覆盖
   第 12 条多 actions_list，第 14 条多 units 索引与规格卡，第 15 条真跑一次（窗口自己关）。
 - **请求 / 回执字符**：`JsonSerializer.Serialize(arguments)` 与 MCP 回执正文的字符数（UTF-16）。
 - **输入估算**：`工具列表字符 × 调用次数 + 每次调用前累计的请求 + 回执`，近似模型实际看到的上下文总量。
+- **工具面必须剔除**：P0 起 `tools/list` 随每次请求下发，横比时按每次调用扣除工具面，算不含工具面的数；
+  它只作信息展示——旧 -25% 是混合口径的 P0 前目标，剔除后两轮内容持平。不剔除会把 token 乘进每次调用，
+  得出「质量回退」的错误结论。
 - **按工具拆解**：本轮全部调用（含探针 / 真实动作库往返 / 清理）的聚合。
 - **知识字符**：该任务里 `guide` / `units` / `knowledge` 的回执字符合计（每任务实际读到的知识量）。
 - **首次 check**：`create(check=true)` 回执里的 `ok && runnable`；warning 不算失败，但要读。
@@ -58,13 +61,16 @@ dotnet run -- --label "P3"          # 复测；同名 label 覆盖
   确认 `state=ok`、`traceTotal≥2`、`outputs.y=3`；`AllowRealRun=false` 时跳过（护栏由 `tests/AiSmoke` 覆盖）。
 - **探针**：guide 默认（≤500）/ 任务（≤600）、knowledge 大纲（≤700）/ 单节（≤600）、units 索引（≤3,600）、
   干净 / 错误 check、StepText 2 步往返。
+- **`tools/list` 预算**：≤10,500 token。P0 起 35 个工具全暴露，描述与参数 schema 都保留；
+  9,512 token = `EstimateTokens` 对 38,669 字符的估算（中文按非 ASCII 转义，约放大 1.5 倍）。
+  参数说明不是可压项，允许削减的只有与 `skills` 重复的描述正文。
 - **真实动作库文本往返**：最多 5 份正式动作 `read` → `write(text)` → `read`，
   两次文本必须一字不差。
 
 ## 当前结果
 
-见 [golden-results.md](golden-results.md)：保留 P4 收口、「批1 窗口与屏幕」与「批3 系统与端点」三轮，最新一轮 15 / 15 首次通过，
-tools/list 1,845 token，guide 默认 193 / 命中任务 476 字符，knowledge 大纲 453 / 单节 350、units 索引 2,949 / 3,600，
-干净 check 451 字符、错误 check 679、2 步 StepText 238，同一批任务知识读取合计 6,145（P2 6,508），真跑 `state=ok`。
-第 15 条（自绘窗口）guide=script，输入估算 39,176 字符 ≈6,507 token，真跑 `state=ok`；它的知识读取另记 462 字符。
+见 [golden-results.md](golden-results.md)：保留 P0 工具面、P4 收口、「批1 窗口与屏幕」与「批3 系统与端点」四轮，最新一轮 15 / 15 首次通过，
+tools/list 9,512 token（38,669 字符 / 35 个工具），guide 默认 193 / 命中任务 373 字符，knowledge 大纲 453 / 单节 350、units 索引 2,950 / 3,600，
+干净 check 434 字符、错误 check 662、2 步 StepText 238，真跑 `state=ok`。
+第 15 条（自绘窗口）guide=script，输入估算 164,031 字符，真跑 `state=ok`。
 跨轮只比较两轮共有的任务，新加任务不会把总量顶上去。

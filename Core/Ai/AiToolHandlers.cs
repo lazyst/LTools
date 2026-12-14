@@ -76,7 +76,7 @@ internal static partial class AiToolHandlers
         "version_conflict" => ("草稿内容已被改动：先 staging_read 重读 revision，再决定是否重写。",
             new[] { "rules", "skills/edit" }, true),
         "unknown_unit" => ("键不在注册表：用 units 查（先试别名），别发明键。",
-            new[] { "tools", "skills/author" }, true),
+            new[] { "skills/author" }, true),
         "not_found" => ("按名字没找到：确认目标存在；不要换同义词反复试。",
             new[] { "skills/desktop" }, true),
         "real_run_disabled" => ("用户在 设置 → 连接 → AI 助手 打开「允许 AI 真跑」后才能执行；别反复重试。",
@@ -99,7 +99,9 @@ internal static partial class AiToolHandlers
         "timeout" => ("超时：确认目标存在；等待类超时看 done / found，不要当异常。",
             new[] { "rules" }, true),
         "precondition" => ("前置条件不满足：按 hint 检查环境 / 参数。", new[] { "rules" }, true),
-        _ => ("先按 docs 读对应文档；仍不确定就把 code / message 告诉用户。", new[] { "tools" }, true),
+        "not_allowed" => ("这条只能让用户在面板暂存区操作；agent 不删用户建的 / 已保存 / 已采纳的草稿。",
+            new[] { "skills/author" }, false),
+        _ => ("先按 docs 读对应文档；仍不确定就把 code / message 告诉用户。", new[] { "rules" }, true),
     };
 
     private static string Error(string tool, string code, string message)

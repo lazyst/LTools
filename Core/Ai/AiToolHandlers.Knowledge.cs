@@ -52,7 +52,7 @@ internal static partial class AiToolHandlers
             })
             .ToList();
 
-        // brief 与默认同形：常驻工具目录已移入 knowledge(name="tools")。
+        // brief 与默认同形：回执不带工具目录，工具名单只在 tools/list。
         _ = brief;
 
         // 不回显 task：模型自己知道任务，原样回显会随任务串长度顶破回执预算。

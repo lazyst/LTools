@@ -20,8 +20,7 @@ public sealed class AiTools
         "检查 LTools 的 AI 接入状态：版本、是否启用、端口、草稿数、最近错误，以及环境信息" +
         "（操作系统 / 是否提权 / 每块屏幕的物理矩形与工作区与 DPI / 虚拟桌面 / 光标位置 / 前台窗口 / 常用目录 / 本机运行时 / 默认 OCR 引擎）。" +
         "allowRealRun 表示能不能在真实环境执行（真跑草稿 / 浏览器只读工具 / 只读执行 / HTTP 试探）；browser 是浏览器自动化状态（开关 / 默认浏览器 / 输入方式 / 站点白名单 / " +
-        "已连接的会话与扩展版本）。写坐标类动作（鼠标操作、屏幕区域、截图、图片点击）前先看 environment，别猜屏幕大小；" +
-        "写浏览器动作前先看 browser，没连扩展就会在第一步失败；要写脚本就先看 runtimes 里有没有 python / uv / node。不返回令牌。")]
+        "已连接的会话与扩展版本）。写坐标类动作前先看 environment，别猜屏幕大小。不返回令牌。")]
     public static string Health() => AiToolHandlers.Call("ltools_health", null, AiToolHandlers.Health);
 
     [McpServerTool(Name = "ltools_guide"), Description(
@@ -57,8 +56,8 @@ public sealed class AiTools
         "截一张图，**图片会直接附在回执里**（你能看见），同时存成 png 并返回可写进「找图」「图片点击」" +
         "image 参数的路径。source = screen（整块虚拟桌面，默认）/ foreground（前台窗口）/ region（固定区域，" +
         "要 region = x,y,w,h，物理像素）/ window（指定句柄，配 window 参数，可截后台窗口）。传 draftId 就写进草稿 " +
-        "files/（返回 files/xxx.png）；不传写进 cache/images/（返回文件名）。坐标换算：屏幕物理像素 = " +
-        "图片像素 ÷ thumbnail.scale + bounds.left/top。window 截图走 PrintWindow，UWP / 硬件加速窗口可能白屏。")]
+        "files/（返回 files/xxx.png）；不传写进 cache/images/（返回文件名）。" +
+        "window 截图走 PrintWindow，UWP / 硬件加速窗口可能白屏。")]
     public static CallToolResult Screenshot(
         [Description("可选：目标草稿 id；给了就写进它的 files/")] string? draftId = null,
         [Description("screen / foreground / region / window，默认 screen")] string? source = null,
@@ -72,7 +71,6 @@ public sealed class AiTools
         "读一个窗口的 UI Automation 控件树快照（只读）：名称 / 控件类型 / automationId / 类名 / 屏幕矩形 / " +
         "是否启用，每个元素带 path 与 depth。可用 title / exe / className 定位，或直接给 handle；" +
         "只给 title / className 且没找到时退回前台窗口（note 说明），exe / handle 没命中直接报 not_found。" +
-        "用它找「按名字点」的目标：把元素的 name 填进「文字点击」，或把 bounds 中心当「鼠标操作」的坐标。" +
         "depth 默认 12（上限 12；想省 token 就调小，Chromium 类应用要 8–10 层才到真正的内容），" +
         "limit 默认 300（上限 1000）；被截断时 truncated = true，note 里写着是深度还是数量截的。" +
         "提权窗口要 LTools 也以管理员运行，否则读到的是空树（uia_unavailable）。")]
@@ -88,8 +86,7 @@ public sealed class AiTools
 
     [McpServerTool(Name = "ltools_windows_list"), Description(
         "列出顶层窗口（只读，按 z 序）：标题 / 进程名 / 类名 / pid / 句柄 / 屏幕矩形 / 是否前台 / 是否最小化。" +
-        "用来给 window.* / ui.uia / 截图取参数；query 同时匹配标题 / 进程名 / 类名。句柄可直接传给 " +
-        "ltools_uia_tree(handle) 或 ltools_screenshot(source=window)。包含 LTools / UiHost 自己的窗口，按 exe 过滤目标。")]
+        "包含 LTools / UiHost 自己的窗口，按 exe 过滤目标。")]
     public static string WindowsList(
         [Description("可选：过滤词（标题 / 进程名 / 类名，包含匹配）")] string? query = null,
         [Description("可选：连隐藏窗口一起列，默认 false")] bool includeHidden = false,
@@ -125,8 +122,8 @@ public sealed class AiTools
 
     [McpServerTool(Name = "ltools_browser_open"), Description(
         "直接打开 / 导航一个网页（需要「允许 AI 真跑」）：url、newTab、waitLoad、session、timeoutMs。" +
-        "**探索用**：先把目标页打开（建议 newTab: true，别顶掉用户当前页），再用 browser_inspect 看结构；" +
-        "写进动作仍用 browser.open。返回 session 与 tab。")]
+        "**探索用**：先把目标页打开（建议 newTab: true，别顶掉用户当前页），再用 browser_inspect 看结构。" +
+        "返回 session 与 tab。")]
     public static string BrowserOpen(
         [Description("完整网址（http://、https://、file: 或 about:）")] string url,
         [Description("可选：在新标签页打开，默认 false = 当前标签导航")] bool newTab = false,
@@ -138,7 +135,7 @@ public sealed class AiTools
 
     [McpServerTool(Name = "ltools_browser_tabs"), Description(
         "直接列出 / 激活 / 关闭浏览器标签页（需要「允许 AI 真跑」）：action = list / activate / close，" +
-        "tab 可选（留空 = 最近打开 / 切换的标签）。**探索用**；写进动作仍用 browser.listTabs / activateTab / closeTab。")]
+        "tab 可选（留空 = 最近打开 / 切换的标签）。**探索用**。")]
     public static string BrowserTabs(
         [Description("list / activate / close，默认 list")] string action = "list",
         [Description("可选：标签页 id（activate / close 用）")] int? tab = null,
@@ -218,10 +215,11 @@ public sealed class AiTools
         AiToolHandlers.UiPreview(xaml, data);
 
     [McpServerTool(Name = "ltools_staging_list"), Description(
-        "列草稿：kind / 标题 / 来源 / 更新时间 / 状态。fields 可裁剪。")]
+        "列草稿：kind / 标题 / 来源 / 更新时间 / 状态。默认只列 agent 建的（origin=mcp）；origin=all 才全列。fields 可裁剪。")]
     public static string StagingList(
-        [Description("逗号分隔字段")] string? fields = null) =>
-        AiToolHandlers.Call("ltools_staging_list", null, () => AiToolHandlers.StagingList(fields));
+        [Description("逗号分隔字段")] string? fields = null,
+        [Description("mcp（默认）或 all")] string? origin = null) =>
+        AiToolHandlers.Call("ltools_staging_list", null, () => AiToolHandlers.StagingList(fields, origin));
 
     [McpServerTool(Name = "ltools_staging_create"), Description(
         "新建草稿；text = 整份动作文本（shape=steps）或脚本体（script），check=true 顺带校验。")]
@@ -287,7 +285,7 @@ public sealed class AiTools
             () => AiToolHandlers.StagingSave(draftId, expectedRevision, summary, requestId));
 
     [McpServerTool(Name = "ltools_staging_delete"), Description(
-        "删除一个草稿。")]
+        "删除一个草稿：只能删 agent 建的、未保存、未采纳的；其余让用户在面板删。")]
     public static string StagingDelete(
         [Description("草稿 id")] string draftId) =>
         AiToolHandlers.Call("ltools_staging_delete", draftId, () => AiToolHandlers.StagingDelete(draftId));
@@ -340,7 +338,8 @@ public sealed class AiTools
         AiToolHandlers.Call("ltools_apps_search", null, () => AiToolHandlers.AppsSearch(query, limit));
 
     [McpServerTool(Name = "ltools_staging_run"), Description(
-        "真实试运行（需真跑开关）；wait=true 回终态与 outputs。")]
+        "真实试运行（需真跑开关）。wait=true 阻塞到终态或超时（timeoutMs）；窗口 / 菜单类动作不会自己结束，" +
+        "只回 state=running 时用 run_output 看已完成步骤、run_stop 停下，别杀外部进程。")]
     public static string StagingRun(
         string draftId,
         string? startPath = null,
@@ -355,7 +354,8 @@ public sealed class AiTools
                 requestId, wait, timeoutMs));
 
     [McpServerTool(Name = "ltools_run_output"), Description(
-        "分页读试运行轨迹 / 事件（view=traces|overview|events）；结果变量看 staging_run 的 outputs。")]
+        "读一次试运行的进度与轨迹；staging_run 只回 running 时先调它。view=traces / overview / events，" +
+        "结果变量仍看 staging_run 的 outputs。")]
     public static string RunOutput(
         string runId,
         int cursor = 0,
@@ -364,7 +364,9 @@ public sealed class AiTools
         AiToolHandlers.Call("ltools_run_output", null,
             () => AiToolHandlers.RunOutput(runId, cursor, limit, view));
 
-    [McpServerTool(Name = "ltools_run_stop"), Description("停止一次正在跑的试运行（停止热键不变）。")]
+    [McpServerTool(Name = "ltools_run_stop"), Description(
+        "停止一次还在跑的试运行，等它收尾后回 state；窗口 / 菜单类动作不会自己结束，用它停（停止热键不变），" +
+        "不要杀 LTools.ScriptHost。")]
     public static string RunStop(
         [Description("runId")] string runId) =>
         AiToolHandlers.Call("ltools_run_stop", null, () => AiToolHandlers.RunStop(runId));

@@ -353,11 +353,13 @@ dotnet run -- --label "P1P2 后"           # 14 条 golden task；先启动 LToo
 ```
 
 - `AiSmoke` 直接调 MCP 工具实现：guide → units → create → patch → check → save → history / diff /
-  export / preview → restore → run 护栏，含 revision 冲突与错误包形状；结束时删除草稿。
-- `AiGolden` 用官方 `ModelContextProtocol` 客户端连本机 HTTP MCP，逐条执行 14 条 golden task
+  export / preview → restore → run / run_stop，含 revision 冲突与错误包形状；另守 `tools/list` == 全部工具名
+  （含 screenshot / windows_list / process_list / staging_list / staging_delete / ui_preview / probe / health）；
+  结束时删除草稿。冒烟会在自己的数据根里临时打开真跑开关，结束恢复原文件。
+- `AiGolden` 用官方 `ModelContextProtocol` 客户端连本机 HTTP MCP，逐条执行 15 条 golden task
   （含第 14 条「未知单元冷启动」：guide 未命中，靠 `units` 的索引与规格卡发现 `image.qrcodeGen`），
   记录工具调用数 / 首次 check / 失败归因。`--label` 给本轮命名、同名覆盖，`--dump-schema` 只打印
-  常驻工具的 JSON Schema（排查 `tools/list` 体积）。
+  全部工具的 JSON Schema（排查 `tools/list` 体积）。
   结果同时写 `tests/AiGolden/golden-results.md`（验收数字 + 每轮明细 + 前后对比）与
   `golden-results.json`（多轮按 label 保留，markdown 从它重算）。
   每轮还会建一个 `flow.set + data.calc` 的无副作用草稿真跑一次（`staging_run(wait:true)`，需

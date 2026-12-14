@@ -885,7 +885,7 @@ internal static class LtApiSuite
 
         Dictionary<string, object?> normal = AiToolHandlers.Guide("文本", false);
         Check.Equal("script", (string?)normal["shape"], "默认也判 script 形态");
-        Check.False(normal.ContainsKey("tools"), "常驻工具已在 tools/list，guide 不再重复列");
+        Check.False(normal.ContainsKey("tools"), "工具名单只在 tools/list，guide 不重复列");
         Check.False(normal.ContainsKey("script"), "guide 不再带脚本模板");
         Check.False(normal.ContainsKey("skills"), "guide 不再内联技能表");
 
@@ -902,35 +902,25 @@ internal static class LtApiSuite
 
     private static void ToolSurface()
     {
-        IReadOnlyList<string> resident = McpServer.ResidentTools;
-        Check.Equal(10, resident.Count, "常驻工具应正好 10 个");
-        Check.True(resident.Contains("ltools_guide"), "guide 必须常驻");
-        Check.True(resident.Contains("ltools_knowledge"), "knowledge 必须常驻");
-        Check.True(resident.Contains("ltools_units"), "units 必须常驻");
-        Check.True(resident.Contains("ltools_staging_read"), "staging_read 必须常驻（改之前先读）");
-        Check.True(resident.Contains("ltools_staging_edit"), "staging_edit 必须常驻");
-        Check.True(!resident.Contains("ltools_actions_list"), "actions_list 应按需发现，不常驻");
-        Check.True(!resident.Contains("ltools_staging_list"), "staging_list 退常驻，按名调用");
-        Check.True(!resident.Contains("ltools_staging_delete"), "staging_delete 退常驻，按名调用");
+        // tools/list 与 tools/call 共用同一份集合：列出来的名字 == 全量工具名，一个不少。
+        IReadOnlyList<string> listed = McpServer.ListedToolNames();
+        IReadOnlyList<string> all = McpServer.AllToolNames;
+        Check.Equal(all.Count, listed.Count,
+            $"tools/list 应列出全部工具（实际 {listed.Count} / {all.Count}）");
+        Check.Equal(all.Count, listed.Distinct(StringComparer.Ordinal).Count(), "tools/list 不应重名");
+        foreach (string name in all)
+            Check.True(listed.Contains(name), $"tools/list 缺少 {name}");
 
-        // 常驻 10 + 隐藏 25 = 全量 35：名单一个不多一个不少。
-        List<string> all = typeof(AiTools).GetMethods()
-            .Select(method => method.GetCustomAttribute<McpServerToolAttribute>()?.Name)
-            .Where(name => !string.IsNullOrEmpty(name))
-            .Select(name => name!)
-            .ToList();
-        Check.Equal(35, all.Count, $"全量工具应是 35 个（当前 {all.Count}）");
+        // 会话里真正用到的探索 / 草稿维护工具：普通客户端必须能在 tools/list 看见。
+        foreach (string name in new[]
+                 {
+                     "ltools_screenshot", "ltools_windows_list", "ltools_process_list", "ltools_run_output",
+                     "ltools_run_stop", "ltools_staging_list", "ltools_staging_delete", "ltools_ui_preview",
+                     "ltools_uia_tree", "ltools_probe", "ltools_health",
+                 })
+            Check.True(listed.Contains(name), $"普通客户端要能看见 {name}");
 
-        Check.Equal(25, KnowledgePack.HiddenToolGroups.Sum(group => group.Tools.Length),
-            "非常驻工具应是 25 个");
-        var hidden = KnowledgePack.HiddenToolGroups.SelectMany(group => group.Tools).ToList();
-        Check.Equal(all.Count, resident.Concat(hidden).Distinct(StringComparer.Ordinal).Count(),
-            "常驻 + 非常驻应正好覆盖全量工具名");
-        foreach (string name in resident)
-            Check.False(hidden.Contains(name), $"常驻工具「{name}」不该重复出现在 tools 页");
-        string toolsPage = KnowledgePack.Read("tools");
-        foreach (string name in hidden)
-            Check.True(toolsPage.Contains(name, StringComparison.Ordinal), $"tools 页缺少 {name}");
+        Check.False(KnowledgePack.KnowledgeRefExists("tools"), "工具名单只有 tools/list 一处，知识包不再有 tools 页");
     }
 
     /// <summary>
@@ -956,10 +946,13 @@ internal static class LtApiSuite
         Check.Contains(text, wrong, "回执要带上原名字");
         foreach (string name in nearest)
             Check.Contains(text, name, "回执要列出最接近的名字");
+        Check.Contains(text, "tools/list", "回执要指到 tools/list");
+        Check.False(text.Contains("knowledge", StringComparison.Ordinal),
+            "工具名单只在 tools/list：未知工具不再指向 knowledge 页");
         Check.Note(text);
     }
 
-    /// <summary>health 只报环境与运行时，不再重复工具目录（tools/list 与 tools 页各管一段）与预算数字。</summary>
+    /// <summary>health 只报环境与运行时，不再重复工具目录与预算数字。</summary>
     private static void HealthReceipt()
     {
         Dictionary<string, object?> health = AiToolHandlers.Health();

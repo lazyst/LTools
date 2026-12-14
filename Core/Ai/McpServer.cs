@@ -153,8 +153,7 @@ internal static class McpServer
             Args = Array.Empty<string>(),
         });
 
-        (McpServerPrimitiveCollection<McpServerTool> allTools,
-            McpServerPrimitiveCollection<McpServerTool> residentTools) = BuildTools();
+        McpServerPrimitiveCollection<McpServerTool> tools = BuildTools();
 
         // 控制台日志在 WinExe 里没有意义，还会把 MCP 的 stdout 弄脏（stdio 桥以后要用）。
         // 只把 Warning 以上（MCP SDK 内部错误）写到 ai/mcp-debug.log，正常请求不落盘。
@@ -178,10 +177,11 @@ internal static class McpServer
             .WithHttpTransport(options => options.Stateless = true);
         builder.Services.Configure<McpServerOptions>(options =>
         {
-            options.ToolCollection = residentTools;
+            // tools/list 与 tools/call 共用这一个集合：列出来的名字都能按名调用。
+            options.ToolCollection = tools;
             options.Capabilities ??= new ServerCapabilities();
             options.Capabilities.Tools ??= new ToolsCapability();
-            options.Handlers.CallToolHandler = (context, token) => CallAny(allTools, context, token);
+            options.Handlers.CallToolHandler = (context, token) => CallTool(tools, context, token);
         });
 
         var app = builder.Build();
@@ -254,19 +254,10 @@ internal static class McpServer
     }
 
     /// <summary>
-    /// 常驻工具（定稿 10 个）：知识面 3 个（guide / knowledge / units）+ 写作面 7 个（create / read / write / edit / check / run / save）。
-    /// 顺序就是 `tools/list` 的输出顺序。其余 25 个工具仍在全量表里，由 <see cref="CallAny"/> 按名字调用；
-    /// <c>knowledge(name="tools")</c> 按组列出它们的名字，agent 按名发现。
+    /// 工具面：<see cref="AiTools"/> 上声明了 <see cref="McpServerToolAttribute"/> 的方法全部进 `tools/list`，
+    /// 顺序与反射发现顺序一致。没有「常驻 / 隐藏」之分——列出来的名字都能按名调用。
     /// </summary>
-    private static readonly string[] ResidentToolNames =
-    {
-        "ltools_guide", "ltools_knowledge", "ltools_units",
-        "ltools_staging_create", "ltools_staging_read", "ltools_staging_write", "ltools_staging_edit",
-        "ltools_staging_check", "ltools_staging_run", "ltools_staging_save",
-    };
-
-    /// <summary>常驻工具名（`tools/list` 只列这些；自测用它守卫体积与顺序）。</summary>
-    internal static IReadOnlyList<string> ResidentTools => ResidentToolNames;
+    internal static IReadOnlyList<string> ListedToolNames() => BuildTools().PrimitiveNames.ToList();
 
     /// <summary>全量工具名（反射一次，未知工具的近似提示与自测共用它）。</summary>
     internal static IReadOnlyList<string> AllToolNames { get; } =
@@ -287,24 +278,17 @@ internal static class McpServer
         }
     }
 
-    /// <summary>全量工具、常驻工具（`tools/list` 只挂后者）。</summary>
-    private static (McpServerPrimitiveCollection<McpServerTool> All,
-        McpServerPrimitiveCollection<McpServerTool> Resident) BuildTools()
+    /// <summary>全部工具（`tools/list` 与 <see cref="CallTool"/> 共用这一份）。</summary>
+    private static McpServerPrimitiveCollection<McpServerTool> BuildTools()
     {
-        var all = new McpServerPrimitiveCollection<McpServerTool>();
-        var resident = new McpServerPrimitiveCollection<McpServerTool>();
-
+        var tools = new McpServerPrimitiveCollection<McpServerTool>();
         foreach ((MethodInfo method, _) in DiscoverToolMethods())
         {
             object? target = method.IsStatic ? null : Activator.CreateInstance(method.DeclaringType!);
-            all.Add(McpServerTool.Create(method, target, new McpServerToolCreateOptions()));
+            tools.Add(McpServerTool.Create(method, target, new McpServerToolCreateOptions()));
         }
 
-        foreach (string name in ResidentToolNames)
-            if (all.TryGetPrimitive(name, out McpServerTool? tool) && tool != null)
-                resident.Add(tool);
-
-        return (all, resident);
+        return tools;
     }
 
     /// <summary>与给定名字最接近的工具名（编辑距离，命中数不足时给现有的全部）。</summary>
@@ -315,13 +299,13 @@ internal static class McpServer
             .Take(count)
             .ToList();
 
-    /// <summary>未知工具的回执：列出最接近的三个名字，帮 agent 从旧名过渡。</summary>
+    /// <summary>未知工具的回执：列出最接近的三个名字（它们都在 tools/list 里）。</summary>
     internal static string UnknownToolText(string name)
     {
         IReadOnlyList<string> nearest = NearestToolNames(name);
         return nearest.Count == 0
             ? $"未知工具：{name}"
-            : $"未知工具：{name}。最接近：{string.Join("、", nearest)}。名单见 tools/list 与 knowledge(name=\"tools\")。";
+            : $"未知工具：{name}。最接近：{string.Join("、", nearest)}。全部工具见 tools/list。";
     }
 
     /// <summary>编辑距离（忽略大小写）；工具名很短，朴素两行动态规划足够。</summary>
@@ -348,14 +332,14 @@ internal static class McpServer
         return previous[right.Length];
     }
 
-    /// <summary>按名字调任意已注册工具（常驻 + 隐藏）；名字不存在时给最接近的三个。</summary>
-    private static ValueTask<CallToolResult> CallAny(
-        McpServerPrimitiveCollection<McpServerTool> all,
+    /// <summary>按名字调用工具；名字不存在时给最接近的三个。</summary>
+    private static ValueTask<CallToolResult> CallTool(
+        McpServerPrimitiveCollection<McpServerTool> tools,
         RequestContext<CallToolRequestParams> context,
         CancellationToken token)
     {
         string name = context.Params?.Name ?? "";
-        if (!all.TryGetPrimitive(name, out McpServerTool? tool) || tool == null)
+        if (!tools.TryGetPrimitive(name, out McpServerTool? tool) || tool == null)
         {
             return ValueTask.FromResult(new CallToolResult
             {

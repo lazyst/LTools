@@ -1,6 +1,6 @@
 # 用户界面（ui.xaml）
 
-> 读法：整篇 ≤2,800 字符；读完再动手，中途只查被指向那一节。
+> 读法：整篇 ≤3,000 字符；读完再动手，中途只查被指向那一节。
 > 适用：卡片 / 列表 / 预览 / 工具栏 / 事件 ｜ 不适用：只收一组值 → `skills/forms`；网页 → `skills/browser`。
 
 ## 何时用 / 不用
@@ -66,6 +66,8 @@ ui.xaml xamlFile="card.xaml" data={"标题":"title"} mode="show"
 ## 试跑 {#run}
 
 - `mode=wait` 会等人关窗，真跑返回 `needs_human`；先 `ui_preview` 看渲染。
+- 真窗口用 `ltools_screenshot(source="window", window=句柄)` 看布局（句柄来自 `ltools_windows_list`）；UWP / 硬件加速截白改 `source="region"` + 窗口 `bounds`。
+- 坐标按回执换算：图片像素 ÷ `thumbnail.scale` + `bounds.left/top`；不用 PowerShell `CopyFromScreen`。
 - 窗口非模态；停止热键会关窗并中止动作。
 
 ## 自检 / 停

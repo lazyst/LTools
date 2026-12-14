@@ -191,5 +191,13 @@ internal static class AiRuns
         return true;
     }
 
+    /// <summary>等一次运行收尾（停止信号发出后，运行线程还要退出脚本 / 关窗）。</summary>
+    public static void WaitFinished(AiRun run, int timeoutMs)
+    {
+        long deadline = Environment.TickCount64 + Math.Max(0, timeoutMs);
+        while (!run.Finished && Environment.TickCount64 < deadline)
+            Thread.Sleep(50);
+    }
+
     private static string NewId() => "run_" + IdFactory.ShortId(4);
 }

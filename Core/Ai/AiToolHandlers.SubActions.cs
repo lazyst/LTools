@@ -51,29 +51,41 @@ internal static partial class AiToolHandlers
         _ => false,
     };
 
-    public static Dictionary<string, object?> StagingList(string? fields = null)
+    /// <summary>
+    /// 列草稿。默认只列 <c>origin=mcp</c>（agent 自己建的），避免把用户手工草稿倒给模型；
+    /// <paramref name="origin"/>=<c>all</c> 时才全列。字段可裁剪。
+    /// </summary>
+    public static Dictionary<string, object?> StagingList(string? fields = null, string? origin = null)
     {
-        var drafts = DraftStore.List().Select(meta => AiToolHandlers.SelectFields(new Dictionary<string, object?>
-        {
-            ["id"] = meta.Id,
-            ["kind"] = meta.Kind.ToString(),
-            ["title"] = meta.Title,
-            ["status"] = meta.Status.ToString(),
-            ["origin"] = meta.Origin,
-            ["createdAt"] = meta.CreatedAt,
-            ["updatedAt"] = meta.UpdatedAt,
-            ["savedRevision"] = meta.SavedRevision,
-            ["editVersion"] = meta.EditVersion,
-            ["baseActionId"] = meta.BaseActionId,
-            ["promotedActionId"] = meta.PromotedActionId,
-            ["baseSubActionId"] = meta.BaseSubActionId,
-            ["promotedSubActionId"] = meta.PromotedSubActionId,
-            ["summary"] = meta.Summary,
-        }, fields)).ToList();
+        bool all = string.Equals((origin ?? "").Trim(), "all", StringComparison.OrdinalIgnoreCase);
+        if (!all && !string.IsNullOrWhiteSpace(origin) &&
+            !string.Equals(origin.Trim(), "mcp", StringComparison.OrdinalIgnoreCase))
+            throw new AiToolException("invalid_inputs", "origin 只能是 mcp 或 all。");
+
+        var drafts = DraftStore.List()
+            .Where(meta => all || string.Equals(meta.Origin, "mcp", StringComparison.OrdinalIgnoreCase))
+            .Select(meta => AiToolHandlers.SelectFields(new Dictionary<string, object?>
+            {
+                ["id"] = meta.Id,
+                ["kind"] = meta.Kind.ToString(),
+                ["title"] = meta.Title,
+                ["status"] = meta.Status.ToString(),
+                ["origin"] = meta.Origin,
+                ["createdAt"] = meta.CreatedAt,
+                ["updatedAt"] = meta.UpdatedAt,
+                ["savedRevision"] = meta.SavedRevision,
+                ["editVersion"] = meta.EditVersion,
+                ["baseActionId"] = meta.BaseActionId,
+                ["promotedActionId"] = meta.PromotedActionId,
+                ["baseSubActionId"] = meta.BaseSubActionId,
+                ["promotedSubActionId"] = meta.PromotedSubActionId,
+                ["summary"] = meta.Summary,
+            }, fields)).ToList();
 
         return new Dictionary<string, object?>
         {
             ["count"] = drafts.Count,
+            ["scope"] = all ? "all" : "mcp",
             ["drafts"] = drafts,
         };
     }

@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using LTools.Core.Actions;
 using LTools.Core.Ai;
+using LTools.Features.Script;
 using ModelContextProtocol.Server;
 
 namespace LTools.Core.SelfTest;
@@ -33,8 +34,10 @@ internal static class KnowledgeSuite
         cases.Add(new("knowledge", "索引：按类型反查", FilterByType));
         cases.Add(new("knowledge", "索引：过滤词与反查是 AND", FilterCombines));
         cases.Add(new("knowledge", "索引：无命中返回空表", NoMatch));
+        cases.Add(new("knowledge", "索引：多词检索按词切分（任一命中）", TokenSearch));
+        cases.Add(new("knowledge", "知识包：脚本形态的权限推断写清", ScriptPermissionGuidance));
         cases.Add(new("knowledge", "工具面：只写草稿，碰不到正式库", ToolSurface));
-        cases.Add(new("knowledge", "文档：顶层页都读得到（rules / tools / api）", DocsRead));
+        cases.Add(new("knowledge", "文档：顶层页都读得到（rules / api），tools 页已退役", DocsRead));
         cases.Add(new("knowledge", "文档：按小节取（默认清单 / 未知小节列可用）", DocsSections));
         cases.Add(new("knowledge", "索引：requiresHuman 与声明一致", RequiresHumanFlag));
         cases.Add(new("knowledge", "真实执行：需要人操作的步骤按模式拦住", HumanStepModes));
@@ -51,6 +54,7 @@ internal static class KnowledgeSuite
         cases.Add(new("knowledge", "工具面：规格卡 / 批量 / guide / 知识体积", ToolTextBudgets));
         cases.Add(new("knowledge", "工具面：紧凑 JSON 回执 ≥30%", CompactReceipt));
         cases.Add(new("knowledge", "工具面：create / write / check / run 回执预算", DraftReceiptBudgets));
+        cases.Add(new("knowledge", "草稿卫生：同名提示 / 默认范围 / 删除保护", DraftHygiene));
         cases.Add(new("knowledge", "工具面：next 单一形状 / rules 挂载 / fix 修法", ReceiptNextAndFix));
         cases.Add(new("knowledge", "工具面：写作面单文本表示（text / 按行读）", SingleTextRepresentation));
         cases.Add(new("knowledge", "工具面：requestId 幂等", RequestIdempotent));
@@ -68,7 +72,7 @@ internal static class KnowledgeSuite
         cases.Add(new("knowledge", "技能页：≤120 行且 ≤单页预算", SkillCardShape));
         cases.Add(new("knowledge", "知识包：页首读法行（技能 / 字段）", PageHeaders));
         cases.Add(new("knowledge", "知识页：超过 1,200 字符必须有 ## 小节", LongPagesHaveSections));
-        cases.Add(new("knowledge", "知识包：未知页回最近的三个名字", UnknownDocCandidates));
+        cases.Add(new("knowledge", "知识包：未知页回最近的名字", UnknownDocCandidates));
         cases.Add(new("knowledge", "工具面：路由与写作闭环工具已暴露", ToolSurfaceHasWritingTools));
     }
 
@@ -142,39 +146,64 @@ internal static class KnowledgeSuite
 
     private static void CardExamplesValidate()
     {
+        string root = Path.Combine(Path.GetTempPath(), "ltools-card-scripts-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(root);
+        using var staging = DraftStore.UseDirectoryForTests(root);
         int examples = 0;
-        foreach (var pair in KnowledgePack.Cards)
+        try
         {
-            Check.True(StepRegistry.Default.TryGet(pair.Key, out _), $"卡片「{pair.Key}」不是已注册单元");
-
-            var card = pair.Value;
-            foreach (string reference in card.KnowledgeRefs)
-                Check.True(KnowledgePack.KnowledgeRefExists(reference),
-                    $"卡片「{pair.Key}」引用了不存在的知识：{reference}");
-
-            if (card.Example == null) continue;
-            examples++;
-
-            ActionProgram? program;
-            try
+            foreach (var pair in KnowledgePack.Cards)
             {
-                program = JsonSerializer.Deserialize<ActionProgram>(card.Example.ToJsonString(), DraftStore.Json);
-            }
-            catch (JsonException ex)
-            {
-                Check.True(false, $"卡片「{pair.Key}」的示例不是合法 ActionProgram：{ex.Message}");
-                continue;
-            }
+                Check.True(StepRegistry.Default.TryGet(pair.Key, out _), $"卡片「{pair.Key}」不是已注册单元");
 
-            if (program == null)
-            {
-                Check.True(false, $"卡片「{pair.Key}」的示例解析为空");
-                continue;
-            }
+                var card = pair.Value;
+                foreach (string reference in card.KnowledgeRefs)
+                    Check.True(KnowledgePack.KnowledgeRefExists(reference),
+                        $"卡片「{pair.Key}」引用了不存在的知识：{reference}");
 
-            ActionValidationResult result = ActionValidator.Validate(program, null, null, draftCheck: false);
-            foreach (ActionIssue issue in result.Issues.Where(i => i.Severity == IssueSeverity.error))
-                Check.True(false, $"卡片「{pair.Key}」示例校验失败：{issue.Label}{issue.Message}");
+                if (card.Example == null) continue;
+                examples++;
+
+                ActionProgram? program;
+                try
+                {
+                    program = JsonSerializer.Deserialize<ActionProgram>(card.Example.ToJsonString(),
+                        DraftStore.Json);
+                }
+                catch (JsonException ex)
+                {
+                    Check.True(false, $"卡片「{pair.Key}」的示例不是合法 ActionProgram：{ex.Message}");
+                    continue;
+                }
+
+                if (program == null)
+                {
+                    Check.True(false, $"卡片「{pair.Key}」的示例解析为空");
+                    continue;
+                }
+
+                ActionValidationResult result = ActionValidator.Validate(program, null, null, draftCheck: false);
+                foreach (ActionIssue issue in result.Issues.Where(i => i.Severity == IssueSeverity.error))
+                    Check.True(false, $"卡片「{pair.Key}」示例校验失败：{issue.Label}{issue.Message}");
+
+                // 脚本示例要真的能编译：走 staging_check 同一套 ScriptIssues。
+                // 只查 C# 系（csharp / 文件应用 / 程序集）：python / powershell 依赖本机解释器，门禁里不跑。
+                var csharpSteps = program.Steps
+                    .Where(step => CodeCheck.KindOf(step.Unit) is CodeCheckKind.csharp
+                        or CodeCheckKind.csharpFile or CodeCheckKind.assembly)
+                    .ToList();
+                if (csharpSteps.Count == 0) continue;
+
+                var subset = new ActionProgram { Name = program.Name };
+                foreach (Step step in csharpSteps) subset.Steps.Add(step);
+                foreach (ActionIssue issue in AiToolHandlers.ScriptIssues(subset, IdFactory.NewId()))
+                    Check.True(issue.Severity != IssueSeverity.error,
+                        $"卡片「{pair.Key}」示例脚本编译失败：{issue.Label}{issue.Message}");
+            }
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { /* 留给系统 */ }
         }
 
         Check.True(examples >= 20, $"精选示例太少（实际 {examples}，计划 20–30）");
@@ -256,7 +285,7 @@ internal static class KnowledgeSuite
     }
 
     /// <summary>
-    /// 体积预算：rules ≤900、tools ≤700、11 篇技能与 9 篇字段各按单页预算、
+    /// 体积预算：rules ≤900、11 篇技能与 9 篇字段各按单页预算、
     /// 知识目录 ≤150,000 字符、页数 40；guide 默认 / brief ≤500、命中任务 ≤600。
     /// </summary>
     /// <remarks>
@@ -266,10 +295,8 @@ internal static class KnowledgeSuite
     private static void SizeBudgets()
     {
         int rulesChars = CheckedOutChars(KnowledgePack.Read("rules"));
-        int toolsChars = CheckedOutChars(KnowledgePack.Read("tools"));
         Check.True(rulesChars <= 900, $"rules.md 超过 900 字符（{rulesChars}）");
-        Check.True(toolsChars <= 700, $"tools.md 超过 700 字符（{toolsChars}）");
-        Check.Note($"rules {rulesChars}/900；tools {toolsChars}/700");
+        Check.Note($"rules {rulesChars}/900");
 
         var pageSizes = new List<string>();
         foreach ((string name, int budget) in SkillBudgets())
@@ -300,8 +327,8 @@ internal static class KnowledgeSuite
             }
 
             Check.True(total <= 150_000, $"知识目录超过 150,000 字符（{total}）");
-            Check.Equal(41, manifest.Files.Count, "知识目录应有 41 个文件（11 技能 + 9 字段 + rules / tools / api / 17 域页 / cards）");
-            Check.Note($"知识目录 {total} 字符 / 150,000；文件 {manifest.Files.Count} / 41");
+            Check.Equal(40, manifest.Files.Count, "知识目录应有 40 个文件（11 技能 + 9 字段 + rules / api / 17 域页 / cards）");
+            Check.Note($"知识目录 {total} 字符 / 150,000；文件 {manifest.Files.Count} / 40");
         }
 
         string guide = AiToolHandlers.Call("ltools_guide", null, () => AiToolHandlers.Guide(null, false));
@@ -343,8 +370,8 @@ internal static class KnowledgeSuite
         yield return ("runtimes", 1720);
         yield return ("edit", 1400);
         yield return ("browser", 2700);
-        yield return ("ui", 2800);
-        yield return ("desktop", 1700);
+        yield return ("ui", 3000);
+        yield return ("desktop", 2100);
         yield return ("flows", 1820);
         yield return ("data", 1820);
         yield return ("forms", 1710);
@@ -372,7 +399,7 @@ internal static class KnowledgeSuite
     }
 
     /// <summary>
-    /// 分层：<c>rules</c> 只给边界、<c>tools</c> 只列非常驻工具、任务手册按 <c>guide.read</c> 整篇读；
+    /// 分层：<c>rules</c> 只给边界，任务手册按 <c>guide.read</c> 整篇读，工具名单只在 <c>tools/list</c>；
     /// 规格卡用 refs 指向真实知识页，不再有单卡指针与 index / capabilities 副本。
     /// </summary>
     private static void LayeredDocs()
@@ -383,12 +410,8 @@ internal static class KnowledgeSuite
         Check.Equal("boundary,ask,stop",
             string.Join(",", KnowledgePack.SectionsOf(rules).Select(section => section.Id)),
             "rules 只留边界 / 问不问 / 何时停三节");
-        string tools = KnowledgePack.Read("tools");
-        Check.True(tools.Contains("ltools_staging_list", StringComparison.Ordinal) &&
-                   tools.Contains("ltools_uia_tree", StringComparison.Ordinal),
-            "tools 应列出非常驻工具");
-        Check.Equal(25, KnowledgePack.HiddenToolGroups.Sum(group => group.Tools.Length),
-            "tools 页应覆盖 25 个非常驻工具");
+        Check.False(KnowledgePack.KnowledgeRefExists("tools"),
+            "工具名单只在 tools/list：知识包不再有 tools 页");
 
         string normal = AiToolHandlers.Call("ltools_guide", null, () => AiToolHandlers.Guide("文本", false));
         Check.False(normal.Contains("\"more\"", StringComparison.Ordinal), "guide 不再带 more");
@@ -730,6 +753,13 @@ internal static class KnowledgeSuite
                 null, null, "workingCopy", "");
             runPayload.TryAdd("ok", true);
             string runReceipt = AiToolHandlers.RenderReceipt(runPayload);
+            int whyChars = runPayload["next"] is Dictionary<string, object?> next
+                ? ((string)next["why"]!).Length
+                : 0;
+            int rulesChars = runPayload["rules"] is List<Dictionary<string, object?>> { Count: > 0 } mounted
+                ? ((string)mounted[0]["text"]!).Length
+                : 0;
+            Check.Note($"run 回执 {runReceipt.Length}/770（next {whyChars} / rules {rulesChars}）");
             Check.True(runReceipt.Length <= 770, $"run 起跑回执超过 770 字符（{runReceipt.Length}）");
         }
         catch (Exception ex)
@@ -932,6 +962,22 @@ internal static class KnowledgeSuite
                 null, null, "workingCopy", "");
             AssertNext(started, "ltools_run_output");
             AssertRule(started, "run");
+
+            // 9. 没等到终态（窗口类动作）：next 说明看轨迹与停下，回执带 runId。
+            stage = "runUnfinished";
+            var waiting = new AiRun { Id = "run_waiting", DraftId = id, Name = "窗口", Steps = 1 };
+            Dictionary<string, object?> unfinished = AiToolHandlers.RunStarted(waiting, id, "rev",
+                null, null, "workingCopy", "");
+            AiToolHandlers.AttachWait(unfinished, waiting, 1);
+            Dictionary<string, object?> unfinishedNext = NextOf(unfinished);
+            Check.Equal("ltools_run_output", (string)unfinishedNext["tool"]!, "超时回执的 next 指向 run_output");
+            string why = (string)unfinishedNext["why"]!;
+            Check.Contains(why, "ltools_run_stop", "超时回执的 next 要说明用 run_stop 停下");
+            Check.Contains(why, "LTools.ScriptHost", "超时回执要说明不要用外部进程杀脚本宿主");
+            Check.Equal("run_waiting", (string?)unfinished["runId"], "超时回执带 runId");
+            Check.True(unfinished["timedOut"] is true && unfinished["finished"] is false,
+                "1 毫秒等不到终态：timedOut=true");
+            Check.Contains((string)unfinished["note"]!, "等待超时", "超时回执用 note 说明没等到终态");
         }
         catch (Exception ex)
         {
@@ -1194,10 +1240,10 @@ internal static class KnowledgeSuite
         Check.Equal(StepRegistry.Default.Units.Count, manifest.UnitCount, "manifest 单元数不对");
         Check.Equal(KnowledgePack.SkillCatalog.Length, manifest.SkillCount, "manifest 技能数不对");
         Check.Equal(KnowledgePack.Cards.Count, manifest.CardCount, "manifest 卡片数不对");
-        int docs = 2 + KnowledgePack.SkillCatalog.Length + KnowledgePack.FieldCatalog.Length +
+        int docs = 1 + KnowledgePack.SkillCatalog.Length + KnowledgePack.FieldCatalog.Length +
                    1 + 1 + LTools.Features.Script.LtApiSurface.Domains.Count;
         Check.Equal(docs, manifest.Files.Count,
-            "manifest 文件数应 = rules / tools / 技能 / 字段 / api 索引 / 卡片 / 域页");
+            "manifest 文件数应 = rules / 技能 / 字段 / api 索引 / 卡片 / 域页");
 
         foreach (var pair in manifest.Files)
         {
@@ -1237,8 +1283,8 @@ internal static class KnowledgeSuite
     }
 
     /// <summary>
-    /// 无孤儿页：每个知识页都要有一个入口——<c>guide.read</c>、卡片 <c>refs</c>、回执挂载、
-    /// <c>tools.md</c>（它本身是入口页），或 <c>api</c> 索引列出的域。新页不接入口就会红。
+    /// 无孤儿页：每个知识页都要有一个入口——<c>guide.read</c>、卡片 <c>refs</c>、回执挂载，
+    /// 或 <c>api</c> 索引列出的域。新页不接入口就会红。
     /// </summary>
     private static void NoOrphanPages()
     {
@@ -1263,8 +1309,7 @@ internal static class KnowledgeSuite
         foreach (RuleAttachments.Mount mount in RuleAttachments.All)
             entries.TryAdd(mount.Page, "回执挂载");
 
-        // tools 与 api 是入口页本身：前者按名读非常驻工具，后者按 ## 域分发域页。
-        entries.TryAdd("tools", "入口页");
+        // api 是入口页本身：按 ## 域分发域页。
         entries.TryAdd("api", "入口页");
         foreach (KnowledgePack.KnowledgeSection section in KnowledgePack.SectionsOf(KnowledgePack.Read("api")))
             entries.TryAdd("api/" + section.Id, "api 索引");
@@ -1276,7 +1321,7 @@ internal static class KnowledgeSuite
             pages++;
             string page = file[..^3];
             Check.True(entries.ContainsKey(page),
-                $"知识页「{page}」没有入口：guide.read / 卡片 refs / 回执挂载 / tools / api 索引都没有它");
+                $"知识页「{page}」没有入口：guide.read / 卡片 refs / 回执挂载 / api 索引都没有它");
         }
 
         Check.Note($"入口覆盖 {pages} 页 / {manifest.Files.Count} 文件");
@@ -1421,7 +1466,7 @@ internal static class KnowledgeSuite
         }
     }
 
-    /// <summary>未知页只回最近三个名字，并指回 guide；不保留旧页别名。</summary>
+    /// <summary>未知页只回最近的名字（最多三个），并指回 guide；不保留旧页别名。</summary>
     private static void UnknownDocCandidates()
     {
         foreach (string retired in new[] { "format-full", "script", "skills/author-action", "fields/script-api" })
@@ -1441,7 +1486,8 @@ internal static class KnowledgeSuite
                 int end = tail.IndexOf('。');
                 if (end >= 0) tail = tail[..end];
                 string[] candidates = tail.Split(" / ", StringSplitOptions.RemoveEmptyEntries);
-                Check.Equal(3, candidates.Length, $"旧页「{retired}」应回 3 个候选（实际：{tail}）");
+                Check.True(candidates.Length is >= 2 and <= 3,
+                    $"旧页「{retired}」应回 2–3 个候选（实际：{tail}）");
                 foreach (string candidate in candidates)
                     Check.True(KnowledgePack.KnowledgeRefExists(candidate),
                         $"旧页「{retired}」的候选「{candidate}」不是真实知识页");
@@ -1547,13 +1593,19 @@ internal static class KnowledgeSuite
     /// </summary>
     private static void DocsRead()
     {
-        foreach (string name in new[] { "rules", "tools", "api" })
+        foreach (string name in new[] { "rules", "api" })
         {
             Dictionary<string, object?> payload = AiToolHandlers.Knowledge(name, null, null, false);
             Check.Equal(name, (string?)payload["name"], $"knowledge({name}) 返回的名字");
             string content = FullContent(name, payload);
             Check.True(content.Length > 200, $"knowledge({name}) 的内容太短：知识包没生成？");
         }
+
+        // 工具名单只有 tools/list 一处：旧 tools 页已退役，读到它就是第二套真相复活了。
+        bool toolsGone = false;
+        try { AiToolHandlers.Knowledge("tools", null, null, false); }
+        catch (AiToolException ex) { toolsGone = ex.Code == "unknown_doc"; }
+        Check.True(toolsGone, "knowledge(tools) 应报 unknown_doc：工具名单只在 tools/list");
 
         // ui / browser 的唯一手册：缺了 agent 只能臆造控件与定位器。
         string ui = FullContent("skills/ui");
@@ -1637,7 +1689,7 @@ internal static class KnowledgeSuite
         Check.Note("未知 section 回执：" + errorReceipt);
 
         bool noSections = false;
-        try { AiToolHandlers.Knowledge("tools", null, "x", false); }
+        try { AiToolHandlers.Knowledge("fields/json-path", null, "x", false); }
         catch (AiToolException ex)
         {
             noSections = true;
@@ -2004,6 +2056,77 @@ internal static class KnowledgeSuite
         Check.True(Rows(Units(null, null, "number")).Count > 0, "应该有吃数字参数的单元");
     }
 
+    /// <summary>
+    /// 草稿卫生：同名未保存草稿只提示 <c>existingDraftId</c>；<c>staging_list</c> 默认只列 agent 的；
+    /// <c>staging_delete</c> 只删 agent 建、未保存、未采纳的——其余拒绝，让用户在面板删。
+    /// </summary>
+    private static void DraftHygiene()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "ltools-drafts-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(root);
+        using var staging = DraftStore.UseDirectoryForTests(root);
+        var ids = new List<string>();
+        try
+        {
+            const string text = """
+                [action] name="卫生"
+                [steps]
+                ui.toast text="x"
+                """;
+            Dictionary<string, object?> first = AiToolHandlers.StagingCreate("卫生", null, null,
+                text: text, check: true);
+            string firstId = (string)first["draftId"]!;
+            ids.Add(firstId);
+            Check.False(first.ContainsKey("existingDraftId"), "第一份不该有同名提示");
+
+            // 同名只提示、不阻止：第二份照样建出来。
+            Dictionary<string, object?> second = AiToolHandlers.StagingCreate("卫生", null, null,
+                text: text, check: true);
+            string secondId = (string)second["draftId"]!;
+            ids.Add(secondId);
+            Check.True(secondId != firstId, "同名创建应仍建出新草稿");
+            Check.Equal(firstId, (string?)second["existingDraftId"], "同名未保存草稿应回 existingDraftId");
+            var next = (Dictionary<string, object?>)second["next"]!;
+            Check.Equal("ltools_staging_write", (string)next["tool"]!, "同名提示的 next 应是 write");
+
+            // 用户草稿不进默认列表，也不许 agent 删。
+            DraftMeta user = DraftStore.Create("用户的草稿", origin: "user");
+            ids.Add(user.Id);
+            Dictionary<string, object?> mine = AiToolHandlers.StagingList();
+            Check.Equal("mcp", (string)mine["scope"]!, "staging_list 默认 scope=mcp");
+            Check.True(mine["drafts"] is List<Dictionary<string, object?>> list &&
+                       list.All(row => (string)row["origin"]! == "mcp"), "默认列表只含 agent 的草稿");
+            Dictionary<string, object?> all = AiToolHandlers.StagingList(null, "all");
+            Check.True(all["drafts"] is List<Dictionary<string, object?>> every &&
+                       every.Any(row => (string)row["id"]! == user.Id), "origin=all 才列出用户草稿");
+            Check.Equal("not_allowed", CodeOf(() => AiToolHandlers.StagingDelete(user.Id)),
+                "不能删用户的草稿");
+
+            // 保存过的不许删；没保存的可以。
+            Dictionary<string, object?> check = AiToolHandlers.StagingCheck(firstId);
+            AiToolHandlers.StagingSave(firstId, (string)check["revision"]!);
+            Check.Equal("not_allowed", CodeOf(() => AiToolHandlers.StagingDelete(firstId)),
+                "不能删已保存的草稿");
+            Check.True((bool)AiToolHandlers.StagingDelete(secondId)["deleted"]!, "未保存的 agent 草稿可以删");
+            ids.Remove(secondId);
+        }
+        finally
+        {
+            foreach (string id in ids)
+            {
+                try { DraftStore.Delete(id); } catch { /* 已删或残留 */ }
+            }
+            try { Directory.Delete(root, recursive: true); } catch { /* 留给系统 */ }
+        }
+
+        static string CodeOf(Action action)
+        {
+            try { action(); }
+            catch (AiToolException ex) { return ex.Code; }
+            return "";
+        }
+    }
+
     private static void FilterCombines()
     {
         Dictionary<string, object?> combined = Units("data", "list", null);
@@ -2032,6 +2155,69 @@ internal static class KnowledgeSuite
     }
 
     /// <summary>
+    /// 检索按词切分：空白 / <c>|</c> / 半角与全角逗号 / <c>、</c> 都是分隔符，任一 token 命中即入选，
+    /// 命中词多的排前面。回归集取自真实会话里查空的那几条——整串匹配时它们全是 0。
+    /// </summary>
+    private static void TokenSearch()
+    {
+        foreach (string query in new[] { "窗口 列表 枚举", "菜单 选择 列表 枚举 窗口", "ui_events 事件 hover 鼠标" })
+            Check.True((int)Units(query, null, null)["total"]! > 0, $"units(\"{query}\") 应该按词命中");
+
+        // 一个词不存在不该让整条查询报废；全都不存在才是空。
+        Check.True((int)Units("绝不存在的词 窗口", null, null)["total"]! > 0,
+            "多词检索应任一命中即入选");
+        Check.Equal(0, (int)Units("绝不存在的词", null, null)["total"]!, "全都不存在时才返回空");
+
+        Check.Equal((int)Units("窗口 列表", null, null)["total"]!,
+            (int)Units("窗口|列表", null, null)["total"]!, "竖线应与空格一样切词");
+
+        foreach (string query in new[] { "thread=ui permission normal", "Dispatcher|STA|UI 线程", "窗口、列表" })
+        {
+            var hit = AiToolHandlers.Knowledge(null, query, null, false);
+            var rows = (List<Dictionary<string, object?>>)hit["matches"]!;
+            Check.True(rows.Count > 0, $"knowledge(\"{query}\") 应该按词命中");
+            Check.True(rows.Count <= 12, $"knowledge 检索上限应为 12（实际 {rows.Count}）");
+        }
+
+        // 确实不存在的词给明确的空结果：不抛，也不说还有更多。
+        var none = AiToolHandlers.Knowledge(null, "MouseEnter", null, false);
+        Check.Equal(0, (int)none["total"]!, "MouseEnter 不存在时 total 应为 0");
+        Check.Equal(0, (int)none["count"]!, "空结果不该带 matches");
+        Check.False((bool)none["hasMore"]!, "空结果不该说还有更多");
+
+        var ranked = (List<Dictionary<string, object?>>)AiToolHandlers
+            .Knowledge(null, "脚本 权限", null, false)["matches"]!;
+        Check.True(ranked.Count > 0, "「脚本 权限」应有命中");
+        int lastBoth = ranked.FindLastIndex(row => Both("脚本", "权限", (string)row["text"]!));
+        int firstOne = ranked.FindIndex(row => !Both("脚本", "权限", (string)row["text"]!));
+        if (lastBoth >= 0 && firstOne >= 0)
+            Check.True(lastBoth < firstOne, "命中两个词的行应排在只命中一个的前面");
+
+        static bool Both(string a, string b, string text) =>
+            text.Contains(a, StringComparison.OrdinalIgnoreCase) &&
+            text.Contains(b, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// <c>shape=script</c> 不写 <c>permission</c> / <c>thread</c>：运行期与校验期按源码推断。
+    /// 这条契约必须写在技能页与卡片里，否则 agent 会照「参数优先」的旧习惯去填或写 <c>// @permission</c> 头。
+    /// </summary>
+    private static void ScriptPermissionGuidance()
+    {
+        string page = KnowledgePack.Read("skills/script");
+        Check.True(page.Contains("按源码推断", StringComparison.Ordinal),
+            "skills/script 要写明 permission / thread 按源码推断");
+        Check.True(page.Contains("normal+ui", StringComparison.Ordinal),
+            "skills/script 要给出 WPF → normal+ui 的判据");
+        Check.True(page.Contains("不写 `// @permission` 头", StringComparison.Ordinal),
+            "skills/script 要明确不写 @permission 头");
+
+        KnowledgePack.UnitCard card = KnowledgePack.Cards["script.action"];
+        Check.True(card.Pitfalls.Any(text => text.Contains("permission / thread 不写", StringComparison.Ordinal)),
+            "script.action 卡片要写明 permission / thread 不写");
+    }
+
+    /// <summary>
     /// 知识包里的每段动作文本示例都要真的能跑：先按 <see cref="ProgramText"/> 解析成动作，
     /// 再拿 <see cref="StepRegistry.Default"/> 现算单元键、参数键、输出键与写死的选项值。
     /// 示例写错是 agent 最容易照抄出错的地方（曾经把「选择文件」的选项写成 <c>file</c>、
@@ -2042,7 +2228,7 @@ internal static class KnowledgeSuite
         StepRegistry registry = StepRegistry.Default;
         int blocks = 0, steps = 0;
 
-        var sources = new List<string> { KnowledgePack.Read("rules"), KnowledgePack.Read("tools") };
+        var sources = new List<string> { KnowledgePack.Read("rules") };
         sources.AddRange(KnowledgePack.SkillCatalog.Select(skill => KnowledgePack.Read("skills/" + skill.Name)));
         sources.AddRange(KnowledgePack.FieldCatalog.Select(field => KnowledgePack.Read("fields/" + field.Name)));
 

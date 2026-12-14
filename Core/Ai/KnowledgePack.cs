@@ -14,7 +14,6 @@ namespace LTools.Core.Ai;
 /// <code>
 /// ai/knowledge/
 ///   rules.md      边界 / 问不问 / 何时停
-///   tools.md      25 个非常驻工具的名字与用途
 ///   skills/       11 篇任务手册
 ///   fields/       9 篇参数级合同
 ///   api.md        脚本 API 索引；api/&lt;域&gt;.md 单域成员
@@ -37,9 +36,6 @@ internal static class KnowledgePack
 
     /// <summary>边界 / 问不问 / 何时停。</summary>
     public static string RulesPath => Path.Combine(Dir, "rules.md");
-
-    /// <summary>非常驻工具名录（按「读正式库 / 草稿维护 / 探索」三组）。</summary>
-    public static string ToolsPath => Path.Combine(Dir, "tools.md");
 
     public static string SkillsDir => Path.Combine(Dir, "skills");
 
@@ -137,7 +133,6 @@ internal static class KnowledgePack
 
         var files = new SortedDictionary<string, string>(StringComparer.Ordinal)
         {
-            ["tools.md"] = BuildToolsMarkdown(),
             ["api.md"] = BuildApiIndex(),
         };
 
@@ -184,7 +179,7 @@ internal static class KnowledgePack
     private static readonly string[] RetiredPages =
     {
         "index.md", "format.md", "format-full.md", "examples.md", "capabilities.md", "units.md", "skills.md",
-        "browser.md", "ui.md",
+        "browser.md", "ui.md", "tools.md",
         "docs/script.md", "docs/script-actions.md", "docs/action-units.md",
         "skills/author-action.md", "skills/edit-action.md", "skills/ui-xaml.md", "skills/scripts.md",
         "skills/script-action.md", "skills/desktop-inspect.md", "skills/data-text.md",
@@ -411,7 +406,7 @@ internal static class KnowledgePack
         return anchor.Length == 0 ? "section" : anchor;
     }
 
-    /// <summary>读一个知识文件（<c>rules</c> / <c>tools</c> / <c>api</c> / <c>api/域</c> / <c>skills/名</c> / <c>fields/名</c>），不存在时先补齐。</summary>
+    /// <summary>读一个知识文件（<c>rules</c> / <c>api</c> / <c>api/域</c> / <c>skills/名</c> / <c>fields/名</c>），不存在时先补齐。</summary>
     public static string Read(string name)
     {
         string key = (name ?? "").Trim().ToLowerInvariant();
@@ -456,7 +451,6 @@ internal static class KnowledgePack
             path = key switch
             {
                 "rules" => RulesPath,
-                "tools" => ToolsPath,
                 _ => throw new ArgumentException(
                     $"未知的知识文件：{name}。最近：{Nearest(key, TopLevelNames)}。路线用 guide。"),
             };
@@ -571,45 +565,6 @@ internal static class KnowledgePack
             "object" or "object?" => "new { }",
             _ => "null",
         };
-    }
-
-    /// <summary>非常驻工具名录（按「读正式库 / 草稿维护 / 探索」三组）。<c>guide</c> 不回传它，需要时读 <c>tools</c> 页。</summary>
-    internal static readonly (string Name, string Use, string[] Tools)[] HiddenToolGroups =
-    {
-        ("library", "读正式动作与子动作",
-            new[] { "ltools_actions_list", "ltools_actions_get", "ltools_subactions_list", "ltools_subactions_get" }),
-        ("draft", "维护草稿、看历史、试运行",
-            new[]
-            {
-                "ltools_staging_list", "ltools_staging_delete", "ltools_staging_history",
-                "ltools_staging_restore", "ltools_staging_diff", "ltools_staging_export",
-                "ltools_staging_adoption_preview", "ltools_run_output", "ltools_run_stop",
-            }),
-        ("explore", "看环境，探查本机窗口、网页与界面",
-            new[]
-            {
-                "ltools_health", "ltools_windows_list", "ltools_process_list", "ltools_uia_tree",
-                "ltools_screenshot", "ltools_probe", "ltools_http", "ltools_apps_search",
-                "ltools_browser_inspect", "ltools_browser_open", "ltools_browser_tabs",
-                "ltools_ui_preview",
-            }),
-    };
-
-    /// <summary>工具面：10 个常驻在 tools/list，其余按组列名字与用途（<c>knowledge(name="tools")</c>）。</summary>
-    private static string BuildToolsMarkdown()
-    {
-        var md = new StringBuilder();
-        md.AppendLine("# 非常驻工具");
-        md.AppendLine();
-        md.AppendLine("> 10 个常驻工具在 tools/list；下面 25 个按名字直接调，不必先读。");
-        foreach ((string name, string use, string[] tools) in HiddenToolGroups)
-        {
-            md.AppendLine();
-            md.AppendLine($"**{name switch { "library" => "读正式库", "draft" => "草稿维护", _ => "探索" }}**：{use}");
-            md.AppendLine(string.Join(" ", tools));
-        }
-
-        return md.ToString();
     }
 
     /// <summary>驱动键 = 声明了 <see cref="InputSpec.OptionParams"/> 的那个枚举参数（每个动作单元最多一个）。</summary>
@@ -939,7 +894,7 @@ internal static class KnowledgePack
         });
 
     /// <summary>知识包顶层页名（不含 skills/ 与 fields/ 前缀的页）。</summary>
-    private static readonly string[] TopLevelNames = { "rules", "tools", "api" };
+    private static readonly string[] TopLevelNames = { "rules", "api" };
 
     /// <summary>按编辑距离取最近的三个名字（未知页回执用；不设别名）。</summary>
     private static string Nearest(string key, IEnumerable<string> names) =>

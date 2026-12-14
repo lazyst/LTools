@@ -175,7 +175,7 @@ internal static class CodeCheck
             ? new ScriptCheckResult(true,
                 "文件应用带 #:package / #:project / #:sdk：这些引用由 dotnet 解析，这里跳过 Roslyn 检查")
             : Wrap(CSharpRunner.Check(
-                StripFileAppDirectives(code), ScriptCompiler.ParseReferences(options.References),
+                StripFileAppDirectives(code), FileAppReferences(options.References),
                 options.BaseDirectory, allowComRewrite: false)),
         CodeCheckKind.assembly => Wrap(AssemblyCompiler.Check(
             code, ScriptCompiler.ParseReferences(options.References), options.BaseDirectory)),
@@ -188,6 +188,17 @@ internal static class CodeCheck
     private static string StripFileAppDirectives(string code) =>
         string.Join("\n", (code ?? "").Split('\n')
             .Select(line => line.TrimStart().StartsWith("#:", StringComparison.Ordinal) ? "" : line));
+
+    /// <summary>
+    /// 文件应用由 <c>dotnet run --file</c> 跑，是控制台程序：<c>Console</c> 合法，检查时补上它的引用，
+    /// 免得把能跑的示例报成语法错。进程内脚本（csharp / action）没有控制台，不补这一条。
+    /// </summary>
+    private static IReadOnlyList<string> FileAppReferences(string? references)
+    {
+        var paths = ScriptCompiler.ParseReferences(references);
+        if (ScriptCompiler.FindAssemblyPath("System.Console") is { } console) paths.Add(console);
+        return paths;
+    }
 
     /// <summary>
     /// 带包 / 项目 / 自定义 SDK 指令的文件应用：Roslyn 检查时没有这些引用，硬查只会误报

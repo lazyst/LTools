@@ -106,6 +106,20 @@ internal static partial class AiToolHandlers
                 ? Next("ltools_staging_edit", "校验有 error：按 issues 的 line 与 fix 改，别整篇重写")
                 : Next("ltools_staging_save", "校验已通过：可直接保存；不改内容不必再 check");
 
+        // 同名未保存草稿只提示、不阻止：一个动作应该只留一份，版本用 staging_save 冻结。
+        DraftMeta? sibling = DraftStore.List().FirstOrDefault(item =>
+            !string.Equals(item.Id, meta.Id, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(item.Origin, "mcp", StringComparison.OrdinalIgnoreCase)
+            && string.IsNullOrWhiteSpace(item.SavedRevision)
+            && string.Equals((item.Title ?? "").Trim(), (meta.Title ?? title).Trim(),
+                StringComparison.OrdinalIgnoreCase));
+        if (sibling != null)
+        {
+            payload["existingDraftId"] = sibling.Id;
+            payload["next"] = Next("ltools_staging_write",
+                "同名未保存草稿已存在（existingDraftId）：改那一份，别再建新的；版本用 staging_save 冻结");
+        }
+
         Remember("ltools_staging_create", null, requestId, payload);
         RuleAttachments.Attach(payload, "ltools_staging_create");
         return payload;
@@ -661,9 +675,23 @@ internal static partial class AiToolHandlers
         return payload;
     }
 
+    /// <summary>
+    /// 删草稿：只允许删 agent 自己建的（<c>origin=mcp</c>）、还没保存、也没采纳过的；
+    /// 其余一律拒绝并让用户在面板暂存区删——AI 不能替用户清他的东西。
+    /// </summary>
     public static Dictionary<string, object?> StagingDelete(string draftId)
     {
         var meta = DraftStore.Find(draftId) ?? throw new AiToolException("not_found", $"草稿不存在：{draftId}");
+        if (!string.Equals(meta.Origin, "mcp", StringComparison.OrdinalIgnoreCase))
+            throw new AiToolException("not_allowed",
+                $"草稿 {draftId} 不是 agent 建的（origin={meta.Origin}），要删请让用户在面板暂存区删。");
+        if (!string.IsNullOrWhiteSpace(meta.PromotedActionId) || !string.IsNullOrWhiteSpace(meta.PromotedSubActionId))
+            throw new AiToolException("not_allowed",
+                $"草稿 {draftId} 已采纳，不能由 agent 删除；要删请让用户在面板暂存区删。");
+        if (!string.IsNullOrWhiteSpace(meta.SavedRevision))
+            throw new AiToolException("not_allowed",
+                $"草稿 {draftId} 已保存过版本（editVersion={meta.EditVersion}），不能由 agent 删除；要删请让用户在面板暂存区删。");
+
         DraftStore.Delete(draftId);
         return new Dictionary<string, object?> { ["deleted"] = true, ["draftId"] = draftId };
     }
@@ -1143,11 +1171,20 @@ internal static partial class AiToolHandlers
         }
         else if (!wait)
         {
-            payload["note"] = "wait=false：只回了起跑快照，outputs / error / 轨迹都没取；要终态用 wait=true。";
+            payload["note"] = "wait=false：只回了起跑快照，outputs / error / 轨迹都没取。";
         }
 
         return payload;
     }
+
+    /// <summary>
+    /// 没等到终态时的下一步：先看已完成到哪一步，再决定继续等还是停。
+    /// 窗口 / 菜单类动作不会自己结束，停靠 <c>run_stop</c>，不靠杀宿主进程。
+    /// </summary>
+    private static Dictionary<string, object?> NextUnfinished() =>
+        Next("ltools_run_output",
+            "还没结束：用 ltools_run_output 看已完成步骤，用 ltools_run_stop 停下。" +
+            "窗口类动作不会自己结束；不要用外部进程杀 LTools.ScriptHost。");
 
     /// <summary>
     /// 最多等 <paramref name="timeoutMs"/>（夹到 1–120000）；超时只报状态，不取消运行。
@@ -1175,8 +1212,16 @@ internal static partial class AiToolHandlers
 
         // 负证据：空结果不是「没查」，是「没有」。用一句人话说明，别让 agent 猜空对象。
         var facts = new List<string>();
-        if (!run.Finished) facts.Add("等待超时：运行还没结束，state 是当时的状态。");
-        else if (string.IsNullOrWhiteSpace(run.Error)) facts.Add("运行已结束，没有 error。");
+        if (!run.Finished)
+        {
+            facts.Add("等待超时：运行还没结束，state 是当时的状态。");
+            payload["next"] = NextUnfinished();
+        }
+        else if (string.IsNullOrWhiteSpace(run.Error))
+        {
+            facts.Add("运行已结束，没有 error。");
+        }
+
         if (outputs.Count == 0) facts.Add("本动作没有声明输出变量。");
         if (traceTotal == 0) facts.Add("没有轨迹记录。");
         if (facts.Count > 0) payload["note"] = string.Join(" ", facts);
@@ -1255,7 +1300,7 @@ internal static partial class AiToolHandlers
         if (!string.IsNullOrWhiteSpace(startPath)) payload["startPath"] = startPath.Trim();
         if (!string.IsNullOrWhiteSpace(stopBeforePath)) payload["stopBeforePath"] = stopBeforePath.Trim();
         if (kind != null) payload["kind"] = kind;
-        payload["next"] = Next("ltools_run_output", "看轨迹；要一次拿终态与 outputs 用 staging_run(wait=true)");
+        payload["next"] = NextUnfinished();
         RuleAttachments.Attach(payload, "ltools_staging_run");
         return payload;
     }
@@ -1390,10 +1435,21 @@ internal static partial class AiToolHandlers
     {
         bool stopped = AiRuns.Stop(runId);
         var run = AiRuns.Find(runId) ?? throw new AiToolException("not_found", $"试运行记录不存在：{runId}");
-        return new Dictionary<string, object?>
+
+        // 停是发信号，运行线程收尾要一会儿：等它落地，回执才说得清状态。
+        if (stopped) AiRuns.WaitFinished(run, 3000);
+
+        var payload = new Dictionary<string, object?>
         {
+            ["runId"] = run.Id,
             ["stopped"] = stopped,
+            ["finished"] = run.Finished,
             ["state"] = run.State,
+            ["error"] = run.Error,
         };
+        OmitEmpty(payload, "error");
+        if (stopped && !run.Finished)
+            payload["note"] = "停止已发出，运行还没退出：用 run_output 再看一眼。";
+        return payload;
     }
 }
