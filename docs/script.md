@@ -109,7 +109,7 @@ C# 脚本有三个动作单元：`script.csharp`（脚本层，默认在 LTools 
 | `lt.Notes.Delete(target)` | 硬删一篇（连同附件目录），返回是否已删除 |
 | `lt.Notes.Open(target?, category?)` | 打开速记窗口并定位；需要界面宿主 |
 | `lt.Actions.CallSub(name, new { ... })` | 按 Id / 唯一标题调子动作：动作内优先，公共库兜底；同名多个直接报错 |
-| `lt.Actions.RunStep(key, new { ... })` | 调一个单步动作单元，返回输出字典；走与编辑器步骤相同的参数 / 输出 / 追踪 / 预算管线。禁止 `flow.*` / `sub.run` / `script.*` 与带 body 的单元，只能在脚本主线程、只在 `inherit` 模式用 |
+| `lt.Actions.RunStep(key, new { ... })` | 调一个单步动作单元，返回输出字典；走与编辑器步骤相同的参数 / 输出 / 追踪 / 预算管线。禁止 `flow.*` / `sub.run` / `script.*` / `ui.xaml` 与带 body 的单元，只能在脚本主线程、只在 `inherit` 模式用 |
 | `lt.Actions.Call(action, args?, timeoutMs)` | 启动并等待另一个动作（标题或 Id），返回 `LtRunResult`（`Done` / `State` / `Error` / `Outputs`） |
 
 `lt.Actions.RunStep` 的第二个参数就是目标单元的参数：键与参数名从 `units(key)` 的 `inputs` 查，不要猜。值为 `null` 的项视为没给，单元走自己的默认值；空串仍是一次显式赋值。字面量的键与参数名在 check 阶段就校验，拼错带脚本行号报 error；变量拼出来的键或参数跳过。
@@ -370,7 +370,9 @@ lt.Vars.SetNumber("sum", System.Convert.ToDouble(result));
   脚本自己起的线程只能做纯计算。
 - 不做 CS-Script / GAC 仿真：.NET 10 没有 GAC；生成或已有的程序集按路径 `Assembly.LoadFrom`，
   不注册全局程序集。动态脚本也不做「运行时选语言」，按动作单元分开写。
-- WPF 窗口在脚本返回后随 STA 线程结束；要长期窗口用 `ui.xaml`。
+- 脚本里不能调 `ui.xaml`（`lt.Actions.RunStep` 按 `precondition` 拒绝）：宿主窗口在 `inherit` 下用
+  `lt.Ui.Form`，要自绘窗口用 `normal + ui` 自己建。
+- WPF 窗口在脚本返回后随 STA 线程结束；要长期窗口就停在 `ShowDialog()`，或改用步骤里的 `ui.xaml`。
 
 ## 9. 验证
 

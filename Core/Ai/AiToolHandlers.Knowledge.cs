@@ -15,7 +15,7 @@ internal static partial class AiToolHandlers
             "units(query) → units(key)"),
         new("改已有动作 / 改动作", "skills/edit", "改结构，或要回归",
             "actions_get(view=summary)"),
-        new("脚本 / 整段 C# / 文本 / 文字 / 表格 / JSON / 多分支", "skills/script",
+        new("脚本 / 整段 C# / 自绘界面 / 带界面 / 文本 / 文字 / 表格 / JSON / 多分支", "skills/script",
             "有参数、返回值、菜单，或手册未列的 lt 成员", "script.action"),
         new("Python / PowerShell / AHK / dotnet / 文件", "skills/runtimes", "用解释器或文件脚本",
             "script.python / powershell / ahk / dotnet"),
@@ -77,7 +77,9 @@ internal static partial class AiToolHandlers
 
     private static bool RouteMatches(Route route, string text) =>
         text.Length == 0 ||
-        route.When.Contains(text, StringComparison.OrdinalIgnoreCase) ||
+        // 「界面」「网页」这种两字泛词只认路线词，不按整串包含判：
+        // 路线标题里的「带界面」不该让一句「界面」也命中脚本路线（默认仍是组合步骤）。
+        (text.Length >= 3 && route.When.Contains(text, StringComparison.OrdinalIgnoreCase)) ||
         route.Page.Contains(text, StringComparison.OrdinalIgnoreCase) ||
         route.Units.Contains(text, StringComparison.OrdinalIgnoreCase) ||
         RouteKeywords(route.When).Any(keyword => text.Contains(keyword, StringComparison.OrdinalIgnoreCase));

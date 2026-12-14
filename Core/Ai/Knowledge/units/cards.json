@@ -633,8 +633,8 @@
     "script.csharp": {
       "aliases": ["C# 脚本", "csharp"],
       "summary": "执行一段 C# 脚本，可用 lt.Actions.RunStep / lt.Actions.CallSub。",
-      "pitfalls": ["code 是 Raw；要让脚本跟着动作常驻，program.resident=true 且 timeoutMs=-1。",
-                   "lt 的方法名按 api 索引写，别靠反射猜。"],
+      "pitfalls": ["自绘 WPF 窗口要 normal+ui；此模式 lt.Ui / lt.Actions.RunStep 不可用。",
+                   "窗口随 Main 返回关，常驻要 timeoutMs=-1；NuGet 走 script.dotnet。"],
       "refs": ["skills/script", "api"],
       "example": {
         "name": "C# 输出一句话",
@@ -644,6 +644,25 @@
         ],
         "steps": [
           { "unit": "script.csharp", "in": { "code": "Console.WriteLine(\"hello\");" },
+            "out": { "stdout": "stdout", "ok": "ok" } }
+        ]
+      }
+    },
+    "script.dotnet": {
+      "aliases": ["dotnet 文件应用", ".NET 文件应用", "NuGet 脚本"],
+      "summary": "用本机 .NET SDK 运行 C# 文件应用（dotnet run --file）：支持 NuGet、WPF 与任意 .NET API。",
+      "pitfalls": ["要本机 .NET SDK（不是 runtime）；没有就按 precondition 失败，先用 health.environment.runtimes 查。",
+                   "内联代码每次落临时文件；跑已有文件填 file，代码参数被忽略。",
+                   "超时默认 5 分钟，到点杀整棵进程树；非 0 退出算这一步失败。"],
+      "refs": ["skills/runtimes", "skills/script"],
+      "example": {
+        "name": "dotnet 文件应用输出一句话",
+        "variables": [
+          { "key": "stdout", "type": "text", "default": "" },
+          { "key": "ok", "type": "bool", "default": false }
+        ],
+        "steps": [
+          { "unit": "script.dotnet", "in": { "code": "Console.WriteLine(\"hello\");" },
             "out": { "stdout": "stdout", "ok": "ok" } }
         ]
       }

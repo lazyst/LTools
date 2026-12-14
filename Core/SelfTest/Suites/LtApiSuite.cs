@@ -861,6 +861,16 @@ internal static class LtApiSuite
         Dictionary<string, object?> steps = AiToolHandlers.Guide("网页", true);
         Check.Equal("steps", (string?)steps["shape"], "有现成单元的界面路线应判为 steps");
 
+        // 「带界面的小工具」= 整段脚本自绘窗口；只说「界面」仍走 ui.xaml（默认组合步骤）。
+        Dictionary<string, object?> tool = AiToolHandlers.Guide("做个带界面的小工具，脚本实现", true);
+        Check.Equal("script", (string?)tool["shape"], "带界面的小工具应按脚本形态");
+        Check.True(tool["routes"] is List<Dictionary<string, object?>> toolRoutes &&
+                   toolRoutes.Any(route => (string)((Dictionary<string, object?>)route["read"]!)["page"]! ==
+                                           "skills/script"),
+            "带界面的小工具应给 skills/script 路线");
+        Dictionary<string, object?> uiOnly = AiToolHandlers.Guide("界面", true);
+        Check.Equal("steps", (string?)uiOnly["shape"], "只说「界面」仍是 ui.xaml 的 steps 形态");
+
         Dictionary<string, object?> either = AiToolHandlers.Guide("完全不存在的任务词", true);
         Check.Equal("either", (string?)either["shape"], "没命中路线时不应硬判形态");
         Check.Equal(0, ((System.Collections.IList)either["routes"]!).Count, "没命中时不给路线");

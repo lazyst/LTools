@@ -23,7 +23,7 @@ namespace AiGolden;
 internal static class Program
 {
     private sealed record GoldenTask(string Name, string Keyword, string Text,
-        bool Script = false, bool ColdStart = false);
+        bool Script = false, bool ColdStart = false, bool Window = false);
 
     private sealed record CallRow(string Scope, string Tool, int RequestChars, int ReceiptChars);
 
@@ -121,11 +121,13 @@ internal static class Program
                     _scope = task.Name;
                     (bool runnable, int blocking, string detail) = task.ColdStart
                         ? await RunColdStartTask(task)
-                        : task.Script
-                            ? await RunScriptTask(task)
-                            : task.Text.Length == 0
-                                ? await RunEditTask(task)
-                                : await RunTask(task);
+                        : task.Window
+                            ? await RunWindowScriptTask(task, allowRealRun)
+                            : task.Script
+                                ? await RunScriptTask(task)
+                                : task.Text.Length == 0
+                                    ? await RunEditTask(task)
+                                    : await RunTask(task);
                     allRunnable &= runnable;
                     TaskRow row = Aggregate(task.Name, start, runnable, blocking, detail);
                     taskRows.Add(row);
@@ -273,6 +275,74 @@ internal static class Program
             : FirstIssues(scriptCheck);
         await Save(id, Revision(created), "golden script task");
         return (scriptRunnable && scriptContract, scriptBlocking, scriptDetail);
+    }
+
+    /// <summary>
+    /// 第 15 条：做一个带界面的小工具 = 整段脚本自绘 WPF 窗口。guide 要判成 script 形态并给
+    /// <c>skills/script</c>；<c>create(shape=script)</c> 的 check 要过（权限 / 线程按源码推断成
+    /// `normal + ui`）；允许真跑时窗口由脚本自己开、自己关，run 回 <c>state=ok</c>。
+    /// </summary>
+    private static async Task<(bool Runnable, int Blocking, string Detail)> RunWindowScriptTask(
+        GoldenTask task, bool allowRealRun)
+    {
+        JsonElement guide = await Call("ltools_guide", new() { ["task"] = task.Keyword, ["brief"] = true });
+        string shape = guide.TryGetProperty("shape", out JsonElement shapeElement)
+            ? shapeElement.GetString() ?? ""
+            : "";
+        bool scriptRoute = guide.TryGetProperty("routes", out JsonElement routes) &&
+                           routes.ValueKind == JsonValueKind.Array &&
+                           routes.EnumerateArray().Any(route =>
+                               route.TryGetProperty("read", out JsonElement read) &&
+                               read.TryGetProperty("page", out JsonElement page) &&
+                               page.GetString() == "skills/script");
+
+        JsonElement created = await Call("ltools_staging_create", new()
+        {
+            ["title"] = "Golden · " + task.Name,
+            ["description"] = "golden window script task",
+            ["shape"] = "script",
+            ["text"] = task.Text,
+            ["check"] = true,
+            ["requestId"] = "golden-window-" + Guid.NewGuid().ToString("N")[..8],
+        });
+        string id = created.GetProperty("draftId").GetString()!;
+        Created.Add(id);
+        JsonElement check = created.GetProperty("check");
+        bool runnable = Runnable(check);
+        int blocking = Blocking(check);
+        string detail = $"guide={shape}／{(scriptRoute ? "skills/script" : "无脚本路线")}；" +
+                        $"create(shape=script, check)：{(runnable ? "首次通过" : FirstIssues(check))}";
+
+        if (allowRealRun)
+        {
+            JsonElement run = await Call("ltools_staging_run", new()
+            {
+                ["draftId"] = id,
+                ["requestId"] = "golden-window-run-" + id,
+                ["wait"] = true,
+                ["timeoutMs"] = 90000,
+            });
+            bool finished = run.TryGetProperty("finished", out JsonElement done) && done.GetBoolean();
+            bool timedOut = run.TryGetProperty("timedOut", out JsonElement timeout) && timeout.GetBoolean();
+            string state = run.TryGetProperty("state", out JsonElement stateElement)
+                ? stateElement.GetString() ?? ""
+                : "";
+            int traceTotal = run.TryGetProperty("traceTotal", out JsonElement total) ? total.GetInt32() : 0;
+            string error = run.TryGetProperty("error", out JsonElement errorElement)
+                ? errorElement.GetString() ?? ""
+                : "";
+            bool ran = finished && !timedOut && state == "ok" && traceTotal >= 1;
+            detail += $"；真跑 state={state} traces={traceTotal} finished={finished} timedOut={timedOut}" +
+                      (error.Length > 0 ? " error=" + error : "");
+            runnable &= ran;
+        }
+        else
+        {
+            detail += "；AllowRealRun=false：未真跑";
+        }
+
+        await Save(id, Revision(created), "golden window script task");
+        return (runnable && shape == "script" && scriptRoute, blocking, detail);
     }
 
     private static async Task<(bool Runnable, int Blocking, string Detail)> RunEditTask(GoldenTask task)
@@ -1016,6 +1086,36 @@ internal static class Program
             image.qrcodeGen text="https://example.com" size=240 -> file=file
             ui.toast text="二维码已生成：${file}" durationMs=3000
             """, ColdStart: true);
+
+        // 第 15 条：整段脚本自绘 WPF 窗口（normal + ui 由源码推断），窗口自己关掉才算跑通。
+        yield return new("带界面的小工具（自绘窗口）", "做个带界面的小工具，脚本实现", """
+            string Main()
+            {
+                var window = new System.Windows.Window
+                {
+                    Title = "Golden 界面小工具",
+                    Width = 360,
+                    Height = 200,
+                    WindowStartupLocation = System.Windows.WindowStartupLocation.CenterScreen,
+                };
+                var panel = new System.Windows.Controls.StackPanel
+                {
+                    Margin = new System.Windows.Thickness(16),
+                };
+                panel.Children.Add(new System.Windows.Controls.TextBlock { Text = "自绘窗口已打开" });
+                window.Content = panel;
+
+                // 自测里关得掉：窗口起来 800 毫秒后自己关，脚本随 Main 返回结束。
+                var timer = new System.Windows.Threading.DispatcherTimer
+                {
+                    Interval = TimeSpan.FromMilliseconds(800),
+                };
+                timer.Tick += (_, _) => { timer.Stop(); window.Close(); };
+                window.Loaded += (_, _) => timer.Start();
+                window.ShowDialog();
+                return "窗口已关闭";
+            }
+            """, Window: true);
     }
 
     // ============ 结果（JSON + Markdown） ============
@@ -1163,8 +1263,15 @@ internal static class Program
             Row("2 步 StepText 字符", "≤800", Text(baseline)?.Chars.ToString() ?? "—",
                 Text(latest)?.Chars.ToString() ?? "—", Text(latest) is { Chars: > 0 and <= 800 });
 
-            long beforeInput = baseline.Tasks.Sum(task => task.InputChars);
-            long afterInput = latest.Tasks.Sum(task => task.InputChars);
+            // 新增任务只影响自己：跨轮比较只算两轮共有的任务，否则加一条任务就把总量顶上去。
+            var shared = new HashSet<string>(
+                latest.Tasks.Select(task => task.Name).Where(name => baseline.Tasks.Any(task => task.Name == name)),
+                StringComparer.Ordinal);
+            long Sum(RunReport run, Func<TaskRow, long> value) =>
+                run.Tasks.Where(task => shared.Contains(task.Name)).Sum(value);
+
+            long beforeInput = Sum(baseline, task => task.InputChars);
+            long afterInput = Sum(latest, task => task.InputChars);
             if (single)
             {
                 Row("每任务总输入", "记录", "", afterInput.ToString(), null);
@@ -1174,11 +1281,11 @@ internal static class Program
                 decimal drop = beforeInput == 0 ? 0 : 100m - afterInput * 100m / beforeInput;
                 Row("每任务总输入", "≤基线 -25%", beforeInput.ToString(),
                     $"{afterInput}（-{drop:0.0}%）", drop >= 25);
-                Row("每任务回执字符", "下降", baseline.Tasks.Sum(task => task.ReceiptChars).ToString(),
-                    latest.Tasks.Sum(task => task.ReceiptChars).ToString(),
-                    latest.Tasks.Sum(task => task.ReceiptChars) < baseline.Tasks.Sum(task => task.ReceiptChars));
+                Row("每任务回执字符", "下降", Sum(baseline, task => task.ReceiptChars).ToString(),
+                    Sum(latest, task => task.ReceiptChars).ToString(),
+                    Sum(latest, task => task.ReceiptChars) < Sum(baseline, task => task.ReceiptChars));
             }
-            Row("任务全绿", "14/14",
+            Row("任务全绿", "全部",
                 $"{baseline.Tasks.Count(task => task.Runnable)}/{baseline.Tasks.Count}",
                 $"{latest.Tasks.Count(task => task.Runnable)}/{latest.Tasks.Count}",
                 latest.Tasks.All(task => task.Runnable) && latest.Tasks.Count >= 14);
@@ -1188,10 +1295,10 @@ internal static class Program
             Row("第 13 条脚本路径", "不读手册", "—",
                 $"{script?.KnowledgeCalls ?? -1} 次 knowledge", script is { KnowledgeCalls: 0 });
 
-            Row("14 条知识读取合计", "≤6,508（P2）",
-                single ? "—" : baseline.Tasks.Sum(task => task.KnowledgeChars).ToString(),
-                latest.Tasks.Sum(task => task.KnowledgeChars).ToString(),
-                latest.Tasks.Sum(task => task.KnowledgeChars) <= 6508);
+            Row("知识读取合计", "≤6,508（P2）",
+                single ? "—" : Sum(baseline, task => task.KnowledgeChars).ToString(),
+                Sum(latest, task => task.KnowledgeChars).ToString(),
+                Sum(latest, task => task.KnowledgeChars) <= 6508);
             markdown.AppendLine();
         }
 

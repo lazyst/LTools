@@ -197,9 +197,10 @@ public sealed class ScriptActionUnit : IStepUnit, IValidatingUnit
             ["code"] = Value.FromText(code),
         };
         var provided = new List<string> { "code" };
+        // 只转发作者真写了的键：默认值不算，交给 script.csharp 按源码推断（界面 → normal + ui）。
         foreach (string key in new[] { "permission", "thread", "references", "timeoutMs" })
         {
-            if (!args.Has(key)) continue;
+            if (!args.Written(key)) continue;
             values[key] = args.Get(key);
             provided.Add(key);
         }

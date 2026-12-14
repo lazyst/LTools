@@ -6,7 +6,7 @@
 ## 何时用 / 不用
 
 - 默认 `script.csharp`：零依赖，解析 / 转换 / 调单元。
-- 要第三方库 → `script.python`；要 .NET SDK 工程 / NuGet → `script.dotnet`。
+- 要第三方库 → `script.python`；要 .NET SDK 工程 / NuGet → `script.dotnet`（自绘 WPF + NuGet 走它）。
 - 要 PS 系统命令 → `script.powershell`；要 AHK 输入语义 → `script.ahk`（随包）。
 - 单个动作单元能做，不写脚本。
 
@@ -42,7 +42,7 @@ flow.if left=${ok} op="isFalse"
 
 ## 坑与修法 {#fix}
 
-- 解释器不在 PATH：先让用户安装，或改 `script.csharp`；不要反复重试。
+- 解释器不在 PATH：让用户安装，或改 `script.csharp`；不要重试。
 - 中文乱码：捕获输出按 UTF-8 → 系统 OEM 解码；含空格路径加引号。
 - 只做用户要求的事；不加时钟、剪贴板写入、菜单、额外提示。
 

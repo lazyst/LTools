@@ -86,7 +86,8 @@
   `usedSpecs` / `specHash` / `schema` / `sourceDiff` / 全部 issues / `contracts` / `inputs`。
   第一遍仍按注册表生成的 **JSON Schema** 校验原始 `program.json`（类型 / 未知单元 / 未知参数 / 未知输出），
   再跑 `ActionValidator`；schema 指针是 RFC 6901（如 `/steps/0/in/nope`），同一处问题不重复报。
-  脚本里的字面量 `lt.Actions.RunStep("键")` 也静态扫：未知键 `error`，`flow./sub./script.` 或带 body 的键 `warning`。
+  脚本里的字面量 `lt.Actions.RunStep("键")` 也静态扫：未知键 `error`，`flow./sub./script.` 与 `ui.xaml` `error`，
+  带 body 的键 `warning`。
   `create / write / check` 的回执带 `needsHuman`（`path` / `label` / `unit`），先列出会等用户的步骤
   （含脚本里调 `lt.Ui.Ask` 这类单元）；只是提示，不影响 `ok` / `runnable`，没有就不写。
 - **next / rules / 省略默认值**：`create / write / edit / check / save / run` 的回执只带一个

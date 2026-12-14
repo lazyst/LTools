@@ -119,7 +119,8 @@ public sealed class ActionEngine
     /// </para>
     /// <para>
     /// 只允许「单步、无 body」的单元：流程控制（<c>flow.*</c>）用 C# 控制流，子动作用 <c>lt.Actions.CallSub</c>，
-    /// 脚本单元用脚本自己写，避免脚本里再套脚本。
+    /// 脚本单元用脚本自己写，避免脚本里再套脚本；`ui.xaml` 走宿主窗口，同样不开放（见
+    /// <see cref="RunStepRejection"/>）。
     /// </para>
     /// </remarks>
     internal Dictionary<string, Value> RunUnit(
@@ -135,13 +136,8 @@ public sealed class ActionEngine
                 $"「{unit.Spec.Name}」带子步骤，不能在脚本里按单个单元调用");
         }
 
-        if (unitKey.StartsWith("flow.", StringComparison.OrdinalIgnoreCase)
-            || unitKey.StartsWith("sub.", StringComparison.OrdinalIgnoreCase)
-            || unitKey.StartsWith("script.", StringComparison.OrdinalIgnoreCase))
-        {
-            throw new ActionException(
-                $"脚本里不能调用「{unit.Spec.Name}」：控制流用 C#，子动作用 lt.Actions.CallSub，脚本用 C# 直接写");
-        }
+        if (RunStepRejection(unitKey, unit.Spec.Name) is { } rejected)
+            throw ActionErrors.Precondition(rejected);
 
         var step = new Step { Unit = unitKey };
         foreach (KeyValuePair<string, Value> pair in inputs)
@@ -171,6 +167,32 @@ public sealed class ActionEngine
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// 脚本里 <c>lt.Actions.RunStep</c> 不能调的单元：返回拒绝文案，能调返回 <c>null</c>。
+    /// </summary>
+    /// <remarks>
+    /// 运行期（<see cref="RunUnit"/>）与 check 期（<c>lt.Actions.RunStep</c> 的字面量键校验）共用这一句，
+    /// 免得两边说法不一致。`ui.xaml` 与脚本互斥：`inherit` 有 <c>lt.Ui.Form</c>，
+    /// 要自绘窗口只能 `normal+ui` 自己建窗，而那个模式下 `lt.Actions.RunStep` 本身不可用。
+    /// </remarks>
+    internal static string? RunStepRejection(string unitKey, string unitName)
+    {
+        if (string.Equals(unitKey, "ui.xaml", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"脚本里不能调用「{unitName}」：宿主窗口请在 inherit 下用 lt.Ui.Form；"
+                   + "要自绘窗口用 normal+ui 的脚本自己建窗口";
+        }
+
+        if (unitKey.StartsWith("flow.", StringComparison.OrdinalIgnoreCase)
+            || unitKey.StartsWith("sub.", StringComparison.OrdinalIgnoreCase)
+            || unitKey.StartsWith("script.", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"脚本里不能调用「{unitName}」：控制流用 C#，子动作用 lt.Actions.CallSub，脚本用 C# 直接写。";
+        }
+
+        return null;
     }
 
     /// <summary>执行一组步骤（循环体 / 分支体复用）。异常向调用方传播，由顶层统一收口。</summary>
@@ -724,6 +746,7 @@ public sealed class ActionEngine
     {
         var values = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase);
         var provided = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var written = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var input in spec.Inputs)
         {
@@ -736,6 +759,7 @@ public sealed class ActionEngine
             if (visible && step.In.TryGetValue(input.Key, out var arg))
             {
                 provided.Add(input.Key);
+                written.Add(input.Key);
                 try { value = arg.Resolve(ctx, renderLiteral: !input.Raw); }
                 catch (ActionException ex)
                 {
@@ -773,6 +797,7 @@ public sealed class ActionEngine
 
             // 动态参数（如子动作的输入变量）：保留原始类型，不做类型转换。
             provided.Add(extra.Key);
+            written.Add(extra.Key);
             try { values[extra.Key] = extra.Value.Resolve(ctx); }
             catch (ActionException ex)
             {
@@ -780,7 +805,7 @@ public sealed class ActionEngine
             }
         }
 
-        return new StepArgs(values, provided);
+        return new StepArgs(values, provided, written);
     }
 
     /// <summary>

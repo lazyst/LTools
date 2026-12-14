@@ -209,8 +209,7 @@ internal static partial class AiToolHandlers
             step.In.Remove("sourceFile");
         }
 
-        if (!step.In.ContainsKey("permission")) step.In["permission"] = StepArg.FromText("inherit");
-        if (!step.In.ContainsKey("thread")) step.In["thread"] = StepArg.FromText("background");
+        // 权限 / 线程没填就按源码推断（界面代码 → normal + ui）；写死 inherit 会拦掉自绘窗口。
         if (!step.In.ContainsKey("timeoutMs")) step.In["timeoutMs"] = StepArg.FromNumber(60_000);
         script.Steps.Clear();
         script.Steps.Add(step);
@@ -774,13 +773,9 @@ internal static partial class AiToolHandlers
                 continue;
             }
 
-            bool control = key.StartsWith("flow.", StringComparison.OrdinalIgnoreCase) ||
-                           key.StartsWith("sub.", StringComparison.OrdinalIgnoreCase) ||
-                           key.StartsWith("script.", StringComparison.OrdinalIgnoreCase);
-            if (control)
+            if (ActionEngine.RunStepRejection(key, target.Spec.Name) is { } blocked)
             {
-                issues.Add(new ActionIssue(path, label, unitKey, "runUnit",
-                    $"脚本里不能调用「{target.Spec.Name}」：控制流用 C#，子动作用 lt.Actions.CallSub，脚本用 C# 直接写。",
+                issues.Add(new ActionIssue(path, label, unitKey, "runUnit", blocked,
                     IssueSeverity.error, line));
                 continue;
             }

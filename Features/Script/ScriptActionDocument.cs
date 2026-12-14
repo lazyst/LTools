@@ -12,12 +12,15 @@ namespace LTools.Features.Script;
 internal static class ScriptActionDocument
 {
     /// <summary>新建一份脚本动作程序（唯一一步，起始源码可跑）。</summary>
+    /// <remarks>
+    /// 不写 <c>permission</c> / <c>thread</c>：没填时运行期与校验期都按源码推断
+    ///（界面代码 → `normal + ui`，其余 → `inherit + background`）。写死 `inherit` 会把
+    ///「用户把模板换成自绘窗口」的脚本拦在 check 上。
+    /// </remarks>
     public static ActionProgram NewProgram(string title, string? id = null)
     {
         var step = new Step { Unit = ActionShapes.ScriptUnitKey };
         step.In["source"] = StepArg.FromText(ActionShapes.ScriptTemplate);
-        step.In["permission"] = StepArg.FromText("inherit");
-        step.In["thread"] = StepArg.FromText("background");
         step.In["timeoutMs"] = StepArg.FromNumber(60_000);
 
         return new ActionProgram

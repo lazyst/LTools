@@ -96,17 +96,27 @@ void Reset() { … }
 
 ## 5. 界面（WPF / WinForms）
 
-- 能开窗口，但只有一种组合：`permission: normal` + `thread: ui`。窗口开在 `LTools.ScriptHost.exe`
-  （asInvoker）的专用 STA 线程上，装了 `DispatcherSynchronizationContext`，`await` 回到同一线程；
-  编译时强制补 WPF。
+界面有两种做法，**互斥**：脚本自绘窗口要 `permission: normal` + `thread: ui`；宿主窗口（`ui.form` /
+`ui.toast` / `ui.xaml`）要 `inherit`。
+
+| 做法 | 模式 | 能用的东西 |
+| --- | --- | --- |
+| 脚本自己 `new Window()` / `new Form()` | `normal` + `ui` | WPF、P/Invoke、任意 .NET API；`lt.Ui.*` / `lt.Actions.*` / `lt.Window.*` / `lt.Screen.*` 全按 `precondition` 失败 |
+| 宿主窗口 `lt.Ui.Form` / `Notify` / `Ask` | `inherit` | 全部 `lt.*` 与单元；不能有界面代码 |
+
+- 自绘窗口开在 `LTools.ScriptHost.exe`（asInvoker）的专用 STA 线程上，装了
+  `DispatcherSynchronizationContext`，`await` 回到同一线程；编译时强制补 WPF。
+- 自绘模式下只剩纯函数门面：`lt.Vars` / `lt.Log` / `lt.Stop` / `lt.State` / `lt.Cache` /
+  `lt.Text.Markdown*` / `lt.Files.TempDir|ActionDir|DataRoot|ActionDataDir` / `lt.Fail`。
+  变量是启动时的快照、结束才写回；停止是杀宿主进程（先发 cancel，等 2 秒）。
 - `inherit` 下不许有界面：`LTools.exe` 是 `requireAdministrator`，窗口会变成提权窗口，资源管理器拖放与
-  UiHost 自动化被 UIPI 挡住。显式写 `inherit` 直接 error；没填权限 / 线程时按源码推断成
+  UiHost 自动化被 UIPI 挡住。显式写 `inherit` + 界面代码直接 error；没填权限 / 线程时按源码推断成
   `normal + ui`（与运行期同一套规则，不拦）。
-- 代价是动作能力：普通权限模式下 `lt.Actions.CallSub` / `lt.Actions.RunStep` 抛 `precondition`——子动作、
-  单元库、提权窗口都用不了；变量是启动时的快照、结束才写回；停止是杀宿主进程（先发 cancel，等 2 秒）。
-- 生命周期：`ShowDialog()` 阻塞到关窗；`Show()` 的非模态窗口在 `Main` 返回后随线程关。要长期窗口用 `ui.xaml`。
-- **界面 + 桌面自动化**：需要界面时用 `ui.xaml`（事件 → `sub:子动作`）或 `ui.form`。
-  桌面自动化可在脚本中实现（`lt.Window` / `lt.Screen` / `lt.Actions.RunStep`）；脚本不能弹出 `ui.xaml` 界面。
+- 生命周期：`ShowDialog()` 阻塞到关窗；`Show()` 的非模态窗口在 `Main` 返回后随线程关。工具窗要留到用户
+  关窗，就 `ShowDialog()` 或自己跑消息泵，并把 `timeoutMs` 设成 `-1`（默认 60 秒，`normal` 到点杀进程树）。
+- `ui.xaml` 不能在脚本里调：`lt.Actions.RunStep("ui.xaml", …)` 按 `precondition` 拒绝。要宿主窗口就
+  写 `lt.Ui.Form`；要自绘窗口就用 `normal + ui` 自己建。
+- NuGet：`script.csharp` / `script.action` 都没有；要第三方库用 `script.dotnet`（`#:package`，同样能开 WPF）。
   界面窗口位于宿主进程，动作单元与提权能力保留在执行器。
 
 ## 6. 有意不做的

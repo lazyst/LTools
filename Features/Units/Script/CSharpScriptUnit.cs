@@ -153,8 +153,10 @@ public sealed class CSharpScriptUnit : IStepUnit, IValidatingUnit
         string code = ScriptSource.Read(ctx, args, "code", "codeFile", "C# 脚本", "代码", "代码文件",
             "脚本内容为空：填「代码」或「代码文件」其中一个");
 
-        bool permissionSet = args.Has("permission");
-        bool threadSet = args.Has("thread");
+        // 参数解析会把声明的默认值填进 args，不能拿 args.Has 判「作者填了没有」：
+        // 没填权限 / 线程按源码推断（与校验同一套规则），否则界面脚本会被默认的 inherit 拦住。
+        bool permissionSet = args.Written("permission");
+        bool threadSet = args.Written("thread");
         (string suggestedPermission, string suggestedThread) = ScriptInference.Suggest(code);
 
         string permission = permissionSet

@@ -23,7 +23,7 @@ dotnet run -- --label "P3"          # 复测；同名 label 覆盖
 4. 写作面只有一种内容参数：`create(text, check=true) → save`；第 12 条先 `read` 再 `edit`，
    第 13 条 `shape=script` 的 `text` 是脚本体。另有 `--dump-schema` 只打印常驻工具 JSON Schema（排查 tools/list 体积）。
 
-## 14 条任务
+## 15 条任务
 
 | # | 提示（用户原话） | 期望单元 | 说明 |
 |---|------------------|----------|------|
@@ -41,11 +41,12 @@ dotnet run -- --label "P3"          # 复测；同名 label 覆盖
 | 12 | 复制一个正式动作，只改说明，确认差异 | `actions_list` + `staging_create(copyFromActionId)` + `read` + `edit` + `check(detail)` | 正式库只读；只换 `[action]` 那一行，`detail=true` 看 sourceDiff |
 | 13 | 脚本动作写选区记录 | `script.action` | create(shape=script, text=脚本体, check) |
 | 14 | 生成二维码并提示（构造无路线命中的任务） | `image.qrcodeGen` + `ui.toast` | guide 未命中 → units 索引 + 规格卡冷启动发现 |
+| 15 | 做个带界面的小工具，脚本实现 | `script.action`（`normal+ui` 自绘 WPF） | guide 判 script；create(shape=script, check) → 真跑（窗口起来、计时器自己关）→ save |
 
 ## 记录口径
 
 - **工具调用数**：guide / create(text + check) / save = 3（真跑时 4）；
-  第 12 条多 actions_list，第 14 条多 units 索引与规格卡。
+  第 12 条多 actions_list，第 14 条多 units 索引与规格卡，第 15 条真跑一次（窗口自己关）。
 - **请求 / 回执字符**：`JsonSerializer.Serialize(arguments)` 与 MCP 回执正文的字符数（UTF-16）。
 - **输入估算**：`工具列表字符 × 调用次数 + 每次调用前累计的请求 + 回执`，近似模型实际看到的上下文总量。
 - **按工具拆解**：本轮全部调用（含探针 / 真实动作库往返 / 清理）的聚合。
@@ -62,6 +63,8 @@ dotnet run -- --label "P3"          # 复测；同名 label 覆盖
 
 ## 当前结果
 
-见 [golden-results.md](golden-results.md)：保留 P4 收口、「批1 窗口与屏幕」与「批3 系统与端点」三轮，最新一轮 14 / 14 首次通过，
+见 [golden-results.md](golden-results.md)：保留 P4 收口、「批1 窗口与屏幕」与「批3 系统与端点」三轮，最新一轮 15 / 15 首次通过，
 tools/list 1,845 token，guide 默认 193 / 命中任务 476 字符，knowledge 大纲 453 / 单节 350、units 索引 2,949 / 3,600，
-干净 check 451 字符、错误 check 679、2 步 StepText 238，14 条知识读取合计 6,323（P2 6,508），真跑 `state=ok`。
+干净 check 451 字符、错误 check 679、2 步 StepText 238，同一批任务知识读取合计 6,145（P2 6,508），真跑 `state=ok`。
+第 15 条（自绘窗口）guide=script，输入估算 39,176 字符 ≈6,507 token，真跑 `state=ok`；它的知识读取另记 462 字符。
+跨轮只比较两轮共有的任务，新加任务不会把总量顶上去。

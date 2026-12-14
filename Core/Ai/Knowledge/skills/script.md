@@ -7,8 +7,9 @@
 
 - 用：用户说「写个脚本 / 一段 C#」；要 `run.wait` 的 `outputs` 或 `[ActionMenu]` 菜单。
 - 用：文本 / 表格 / JSON / 文件 / 网络 / 多分支循环，整段代码比步骤树清楚。
-- 不用：需要逐步查看、单步重试或弹界面 → 组合动作 + 一步 `script.csharp`。
-- 不用：1–2 个单元能做完的，不必包脚本。
+- 逐步查看 / 单步重试 → 组合动作 + 一步 `script.csharp`。
+- 整个工具要自绘界面 → 整段脚本，`permission=normal` + `thread=ui`；此模式 `lt.Ui` / `lt.Actions.RunStep` 会 `precondition`。
+- 1–2 个单元能做完的，不必包脚本。
 
 ## 形态 {#shape}
 
@@ -51,9 +52,9 @@ void Reset()
 ```
 
 - `lt` 是唯一 API：`lt.Vars` 变量、`lt.State` 状态、`lt.Actions` 子动作、`lt.Window` / `lt.Screen` / `lt.Files` 等。
-- 速记用 `lt.Notes` 的 `List / Get / Read / Write / Move / Replace / Delete / Open`；不要自己拼 `速记/` 路径。
+- 速记用 `lt.Notes` 的成员；不要自己拼 `速记/` 路径。
 - 成员不确定就查 `api` 找域，再 `api/<域>` 读单节。
-- 复用单元：`lt.Actions.RunStep("单元键", new { 参数 = 值 })`；键与参数名用 `units(key)` 的 `inputs` 查，不要猜。`null` 参数视为没给（走默认），空串仍是一次赋值；调子动作用 `lt.Actions.CallSub("子动作id", …)`。
+- 复用单元：`lt.Actions.RunStep("单元键", new { 参数 = 值 })`；键与参数名用 `units(key)` 的 `inputs` 查。`null` 视为没给，空串仍赋值；子动作用 `lt.Actions.CallSub`。
 
 ## 坑与修法 {#fix}
 

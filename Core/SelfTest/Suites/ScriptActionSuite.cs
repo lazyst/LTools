@@ -43,6 +43,7 @@ internal static class ScriptActionSuite
         cases.Add(new("scriptAction", "运行：菜单入口只跑方法，不跑 Main", RunMenuEntry));
         cases.Add(new("scriptAction", "校验：参数不同步只提示，不拦运行", ValidateUnsynchronized));
         cases.Add(new("scriptAction", "校验：界面代码按源码推断 normal + ui", ValidateUiInference));
+        cases.Add(new("scriptAction", "运行：RunStep 拒 ui.xaml，普通单元照常", RunStepRejectsUiXaml));
         cases.Add(new("scriptAction", "AI 草稿检查：编译不过的源码报出来", DraftCheckCompiles));
         cases.Add(new("scriptAction", "字号：默认 16 / 12–20 钳制 / 按阶梯步进", EditorFontLadder));
         cases.Add(new("scriptAction", "起始模板：签名可解析、lt 成员都写对", TemplateIsValid));
@@ -604,5 +605,55 @@ internal static class ScriptActionSuite
         ActionValidationResult inferredThread = ActionValidator.Validate(program, null, null, draftCheck: false);
         Check.True(inferredThread.Issues.Any(i => i.Severity == IssueSeverity.warning && i.Key == "thread"),
             "权限留给推断、线程写死 sta 时仍要提醒换成 ui");
+    }
+
+    /// <summary>
+    /// 脚本里 <c>lt.Actions.RunStep("ui.xaml")</c> 按 <c>precondition</c> 拒绝（`inherit` 有 `lt.Ui.Form`，
+    /// 自绘窗口只能在 `normal+ui`，而那里 RunStep 本身不可用）；同一脚本里普通单元照常能调。
+    /// check 期用同一句文案，带脚本行号。
+    /// </summary>
+    private static void RunStepRejectsUiXaml()
+    {
+        var program = new ActionProgram { Id = "runstep-uixaml", Name = "RunStep 拒 ui.xaml" };
+        program.Variables.Add(new VariableDef { Key = "result", Type = ValueKind.text });
+        program.Steps.Add(Step.Of("script.action")
+            .WithText("source", """
+                string Main()
+                {
+                    string bad = "";
+                    try
+                    {
+                        lt.Actions.RunStep("ui.xaml", new { xaml = "<Window />", mode = "show" });
+                    }
+                    catch (ActionException ex)
+                    {
+                        bad = ex.Kind + "｜" + ex.Message;
+                    }
+
+                    var unit = lt.Actions.RunStep("data.calc", new { operation = "add", a = 1, b = 2 });
+                    return bad + "｜" + unit["number"].AsText();
+                }
+                """)
+            .WithText("permission", "inherit")
+            .Output("value", "result"));
+
+        ActionRunResult run = new ActionEngine().Run(program, new ActionRunOptions());
+        Check.True(run.Ok, "同一次运行里普通单元仍应可用：" + run.Error);
+
+        string result = run.Variables.TryGetValue("result", out Value? value) ? value?.AsText() ?? "" : "";
+        Check.True(result.StartsWith("precondition｜", StringComparison.Ordinal),
+            "ui.xaml 应按 precondition 失败：" + result);
+        Check.True(result.Contains("lt.Ui.Form", StringComparison.Ordinal), "文案要指向 lt.Ui.Form：" + result);
+        Check.True(result.Contains("normal+ui", StringComparison.Ordinal), "文案要指向 normal+ui：" + result);
+        Check.True(result.EndsWith("｜3", StringComparison.Ordinal), "普通单元的输出应拿到：" + result);
+
+        // check 期同一句文案：AI 写完不等真跑就知道这条路不通。
+        List<ActionIssue> issues = AiToolHandlers.RunUnitIssues(
+            "lt.Actions.RunStep(\"ui.xaml\", new { xaml = \"<Window />\" });", "/steps/0", "测试", "script.action")
+            .ToList();
+        Check.True(issues.Any(issue => issue.Severity == IssueSeverity.error &&
+                                       issue.Message.Contains("lt.Ui.Form", StringComparison.Ordinal) &&
+                                       issue.Message.Contains("normal+ui", StringComparison.Ordinal)),
+            "check 期应报 ui.xaml 不能调，并指向 lt.Ui.Form / normal+ui");
     }
 }

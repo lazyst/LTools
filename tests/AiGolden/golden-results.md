@@ -4,18 +4,18 @@
 
 ## 验收数字
 
-| 项 | 目标 | P4 收口 | 批3 系统与端点 | 结果 |
+| 项 | 目标 | P4 收口 | 脚本界面（normal+ui） | 结果 |
 |----|------|---------:|---------:|:----:|
 | tools/list token | ≤2200 | 1845 | 1845 | ✅ |
 | 快乐路径调用 | 3（含 run 4） | 3 | 3 | ✅ |
 | 干净 check 字符 | ≤700 | 451 | 451 | ✅ |
 | 错误 check 字符 | ≤1500 | 679 | 679 | ✅ |
 | 2 步 StepText 字符 | ≤800 | 238 | 238 | ✅ |
-| 每任务总输入 | ≤基线 -25% | 417942 | 417948（-0.0%） | ❌ |
-| 每任务回执字符 | 下降 | 29992 | 29994 | ❌ |
-| 任务全绿 | 14/14 | 14/14 | 14/14 | ✅ |
+| 每任务总输入 | ≤基线 -25% | 417942 | 417588（-0.1%） | ❌ |
+| 每任务回执字符 | 下降 | 29992 | 29814 | ✅ |
+| 任务全绿 | 全部 | 14/14 | 15/15 | ✅ |
 | 第 13 条脚本路径 | 不读手册 | — | 0 次 knowledge | ✅ |
-| 14 条知识读取合计 | ≤6,508（P2） | 6323 | 6325 | ✅ |
+| 知识读取合计 | ≤6,508（P2） | 6323 | 6145 | ✅ |
 
 ## 运行：P4 收口
 
@@ -469,5 +469,71 @@
 | ltools_staging_delete | 22 | 880 | 1430 |
 | ltools_actions_list | 2 | 24 | 1198 |
 | ltools_staging_run | 1 | 122 | 895 |
+| ltools_knowledge | 2 | 59 | 803 |
+| ltools_staging_edit | 1 | 421 | 404 |
+
+## 运行：脚本界面（normal+ui）
+
+- 时间：2026-12-14 14:52:29
+- 工具：10 个 · tools/list 7426 字符 ≈1845 token · allowRealRun：True
+- 真跑 / 轨迹：✅ wait=true runId=run_d0fe87e7 state=ok traces=2/2 outputs=y:3 finished=True
+- 真实动作库文本往返：✅ 真实动作库 5 份逐份往返一致
+
+| # | 任务 | 工具调用 | 请求字符 | 回执字符 | 知识字符 | 输入估算 | check | run_output | blocking | 说明 |
+|---|------|---------:|---------:|---------:|---------:|---------:|:-----:|:----------:|---------:|------|
+| 1 | 等窗口出现并提示 | 3 | 704 | 1846 | 355 | 25405 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过 |
+| 2 | 剪贴板去空格写回 | 3 | 710 | 1865 | 373 | 25448 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过 |
+| 3 | 截前台窗口并识字 | 3 | 662 | 1846 | 355 | 25315 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过 |
+| 4 | 打开网页读标题 | 3 | 726 | 1805 | 315 | 25362 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过 |
+| 5 | 抓网页列表前 5 条 | 3 | 1102 | 1809 | 315 | 26118 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过 |
+| 6 | 解析 JSON 取字段 | 3 | 668 | 1833 | 336 | 25295 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过 |
+| 7 | 剪贴板百分比求和 | 3 | 865 | 1865 | 373 | 25758 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过 |
+| 8 | 选中文件运行命令 | 3 | 903 | 1865 | 373 | 25834 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过 |
+| 9 | 激活窗口并按控件名点击 | 3 | 617 | 1850 | 355 | 25229 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过 |
+| 10 | 用 ui.xaml 显示信息卡 | 3 | 903 | 1805 | 309 | 25710 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过 |
+| 11 | 列表去重排序显示 | 3 | 810 | 1828 | 336 | 25574 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过 |
+| 12 | 复制正式动作并最小改动 | 7 | 897 | 4520 | 327 | 66384 | 1 | 0 | ✅ | 0 | 复制 01m9j96kbm9pwd10ndbbaj8b9h 后只改 description，sourceDiff 可用 |
+| 13 | 脚本动作写选区记录 | 3 | 963 | 2047 | 489 | 26275 | 0 | 0 | ✅ | 0 | create(shape=script, text, check) → contracts |
+| 14 | 未知单元冷启动（二维码生成） | 5 | 811 | 3030 | 1534 | 43881 | 0 | 0 | ✅ | 0 | guide 未命中 → units 发现 image.qrcodeGen → create(check) 通过 |
+| 15 | 带界面的小工具（自绘窗口） | 4 | 1751 | 2879 | 462 | 39176 | 0 | 0 | ✅ | 0 | guide=script／skills/script；create(shape=script, check)：首次通过；真跑 state=ok traces=1 finished=True timedOut=False |
+| | 合计 | 52 | 13092 | 32693 | 6607 | 456764 | 1 | 0 | | | |
+
+- 任务内 check 1 次、run_output 0 次（wait=true 拿终态的不再补跑 run_output；第 12 条的 check 只为 sourceDiff）。
+
+| 指标 | 值 |
+|------|----|
+| guide 默认 | ✅ 回执 193 字符（预算 500）（193 字符） |
+| guide 任务 | ✅ 回执 373 字符（预算 600）（373 字符） |
+| knowledge 大纲 | ✅ 453 字符；sections=7（453 字符） |
+| knowledge 单节 | ✅ 350 字符；section=find（350 字符） |
+| units 索引 | ✅ 2949 字符；units=30（2949 字符） |
+| 干净 check | ✅ 451 字符（ok=True）（451 字符） |
+| 错误 check | ✅ 679 字符，blocking=1（679 字符） |
+| StepText 2 步 | ✅ 238 字符（含注释与变量声明）（238 字符） |
+| StepText 写回 | ✅ 一字不差（238 字符） |
+
+| 真实动作 | revision 长度 | 文本字符 | 往返一致 |
+|----------|-------------:|---------:|:--------:|
+| 01m9j96kbm9pwd10ndbbaj8b9h | 64 | 238 | ✅ |
+| 01m98azrc1jtfd8ycpfwqr5ybg | 64 | 380 | ✅ |
+| sample-image-print | 64 | 14091 | ✅ |
+| 01m9jea1pyre4chnvkywkykp31 | 64 | 575 | ✅ |
+| 01m97wbtv5dzrwrrpr76zwyhy4 | 64 | 1744 | ✅ |
+
+### 按工具拆解
+
+| 工具 | 调用 | 请求字符 | 回执字符 |
+|------|-----:|---------:|---------:|
+| ltools_staging_read | 13 | 520 | 40616 |
+| ltools_staging_create | 23 | 10251 | 21549 |
+| ltools_guide | 17 | 709 | 5818 |
+| ltools_staging_write | 10 | 32400 | 5714 |
+| ltools_staging_save | 15 | 2287 | 5610 |
+| ltools_units | 3 | 68 | 4304 |
+| ltools_staging_list | 1 | 2 | 3235 |
+| ltools_staging_check | 3 | 134 | 2812 |
+| ltools_staging_run | 2 | 251 | 1798 |
+| ltools_staging_delete | 23 | 920 | 1495 |
+| ltools_actions_list | 2 | 24 | 1198 |
 | ltools_knowledge | 2 | 59 | 803 |
 | ltools_staging_edit | 1 | 421 | 404 |

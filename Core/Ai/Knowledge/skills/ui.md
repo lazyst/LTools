@@ -76,5 +76,5 @@ ui.xaml xamlFile="card.xaml" data={"标题":"title"} mode="show"
 
 ## 离开
 
-- 只收参数 → `skills/forms`；网页 → `skills/browser`；脚本窗口 → 不支持。
+- 只收参数 → `skills/forms`；网页 → `skills/browser`；自绘 WPF 窗口 → `skills/script`（`normal+ui`）。
 - 本页不适用回 `guide`；没有可用单元也不值得写脚本：说不支持，不编造。

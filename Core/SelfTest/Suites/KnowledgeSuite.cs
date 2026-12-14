@@ -128,6 +128,15 @@ internal static class KnowledgeSuite
             Check.True(value.Pitfalls.All(pitfall => pitfall.Trim().Length > 0),
                 $"卡片「{pair.Key}」有空的 pitfall");
         }
+
+        // 界面路线：写成脚本体才是自绘窗口，卡片要把模式和不可用项放在坑里。
+        Check.True(KnowledgePack.Cards.TryGetValue("script.csharp", out var csharp) &&
+                   csharp.Pitfalls.Any(pitfall => pitfall.Contains("normal+ui", StringComparison.Ordinal) &&
+                                                  pitfall.Contains("RunStep", StringComparison.Ordinal)),
+            "script.csharp 卡应写明 normal+ui 与 RunStep 不可用");
+        Check.True(KnowledgePack.Cards.TryGetValue("script.dotnet", out var dotnet) &&
+                   dotnet.Pitfalls.Count > 0 && dotnet.Example != null,
+            "script.dotnet 应有卡（含 pitfalls 与 example）");
     }
 
 
@@ -476,6 +485,13 @@ internal static class KnowledgeSuite
 
         Check.True(maxCard <= 1300, $"规格卡最大 {maxCard} 字符（{maxKey}）超过 1,300");
         Check.Note($"最大规格卡 {maxKey} {maxCard} 字符 / 1300");
+
+        Dictionary<string, object?> csharpCard = KnowledgePack.CompactCard(
+            StepRegistry.Default.Get("script.csharp").Spec);
+        Check.True(csharpCard["pitfalls"] is List<string> csharpTips &&
+                   csharpTips.Any(tip => tip.Contains("normal+ui", StringComparison.Ordinal) &&
+                                         tip.Contains("RunStep", StringComparison.Ordinal)),
+            "script.csharp 规格卡要留住 normal+ui 那条坑（预算裁剪不能先删它）");
 
         string many = AiToolHandlers.Call("ltools_units", null,
             () => AiToolHandlers.Units(null, null,
