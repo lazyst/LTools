@@ -20,6 +20,9 @@ C# 脚本有三个动作单元：`script.csharp`（脚本层，默认在 LTools 
 | `script.dotnet` | 本机 **.NET SDK** | 多文件工程、NuGet、`dotnet run --file` |
 | `script.python` | 本机 **CPython** | 必须用第三方库（openpyxl / pandas / pdfplumber…） |
 
+> `script.action` 不是一种步骤，而是「整个动作就是一段 C#」这一形态的载体：只有动作里就它一步时，`Main` 参数、
+> `[ActionMenu]` 与源码编辑窗口才成立；多步动作里要写代码请用 `script.csharp`。
+
 只有前面的做不了、或者复杂度真的过高，才往下走；`script.python` / `script.dotnet` 没装会按
 `precondition` 失败（`ltools_health.environment.runtimes` 能先查）。
 

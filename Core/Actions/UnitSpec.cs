@@ -227,6 +227,13 @@ public sealed class UnitSpec
     /// </summary>
     public bool EditorOnly { get; init; }
 
+    /// <summary>
+    /// 这一单元是某种**动作形态**的载体（<c>script.action</c> 之于脚本动作）：形态由程序结构派生，
+    /// 载体只是它的落点，不是可插的步骤——不进工具箱与插入菜单，只能由形态自己的入口创建。
+    /// 将来再有同类载体，在这一位声明即可，过滤器不必按单元键点名。
+    /// </summary>
+    public bool ShapeCarrier { get; init; }
+
     public IReadOnlyList<InputSpec> Inputs { get; init; } = Array.Empty<InputSpec>();
 
     public IReadOnlyList<OutputSpec> Outputs { get; init; } = Array.Empty<OutputSpec>();

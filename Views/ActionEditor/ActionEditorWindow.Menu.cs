@@ -170,12 +170,12 @@ public partial class ActionEditorWindow
         return menu;
     }
 
-    /// <summary>按分类列全部动作单元，点了就插到 <paramref name="list"/> 的第 <paramref name="index"/> 项之前。</summary>
+    /// <summary>按分类列全部可插步骤的单元，点了就插到 <paramref name="list"/> 的第 <paramref name="index"/> 项之前。</summary>
     private static MenuItem InsertUnitMenu(string header, List<Step> list, int index)
     {
         var root = MenuFx.Create(header);
 
-        foreach (var group in StepRegistry.Default.Units
+        foreach (var group in StepRegistry.Default.StepUnits
                      .GroupBy(u => u.Spec.Category ?? "")
                      .OrderBy(g => UnitCategories.Rank(g.Key))
                      .ThenBy(g => g.Key, StringComparer.CurrentCulture))

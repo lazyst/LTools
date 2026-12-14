@@ -53,6 +53,8 @@ public sealed class ScriptActionUnit : IStepUnit, IValidatingUnit
         Description = "动作本身就是一段 C#：Main 的参数就是动作参数，return 的值就是结果；[ActionMenu] 方法挂到动作右键菜单。" +
                       "lt 是唯一入口：lt.Vars 读写变量、lt.State / lt.Actions / lt.Log 提供状态 / 子动作 / 日志；零依赖（Roslyn 随包）",
         Kind = UnitKind.action,
+        // 形态载体：动作里就它一步时才是「脚本动作」，所以不进工具箱与插入菜单。
+        ShapeCarrier = true,
         Inputs = new[]
         {
             new InputSpec("source", "源码", ValueKind.text, InputEditor.code,
@@ -85,6 +87,13 @@ public sealed class ScriptActionUnit : IStepUnit, IValidatingUnit
 
     void IValidatingUnit.ValidateStep(StepValidationContext ctx)
     {
+        // 形态载体只在「整个动作就是这段脚本」时成立：多步里它退化成普通脚本步骤，
+        // 菜单 / 签名参数 / 源码窗口都不再生效，说清楚别让人以为还在用脚本动作。
+        if (!ActionShapes.IsScript(ctx.Program))
+            ctx.Warning("",
+                "多步动作里请用「C# 脚本」（script.csharp）：脚本动作只在整段动作就是这段脚本时成立"
+                + "（Main 参数、右键菜单、源码窗口都会失效）");
+
         string? source = ScriptSource.Code(ctx, "source", "sourceFile", "源码", "源码文件",
             "脚本动作为空：写「源码」或指定「源码文件」");
 

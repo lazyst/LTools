@@ -105,7 +105,7 @@ public partial class ActionEditorWindow
     }
 
     /// <summary>注册表里出现过的分类（用于「全部收起」与按钮可用性）。</summary>
-    private static List<string> ToolboxCategories() => StepRegistry.Default.Units
+    private static List<string> ToolboxCategories() => StepRegistry.Default.StepUnits
         .Select(u => u.Spec.Category ?? "")
         .Distinct(StringComparer.Ordinal)
         .ToList();
@@ -258,7 +258,8 @@ public partial class ActionEditorWindow
         if (ExpandAllButton != null) ExpandAllButton.IsEnabled = !searching && anyCollapsed;
         if (CollapseAllButton != null) CollapseAllButton.IsEnabled = !searching && !allCollapsed;
 
-        List<IStepUnit> units = StepRegistry.Default.Units.Where(u => Match(u.Spec, query)).ToList();
+        // StepUnits 已排除形态载体（script.action 只能从面板「新建脚本动作」进）。
+        List<IStepUnit> units = StepRegistry.Default.StepUnits.Where(u => Match(u.Spec, query)).ToList();
 
         // 收藏 → 最近使用 → 分类。搜索时只留分类段：搜什么就出什么，别让固定两段混进来。
         if (!searching)

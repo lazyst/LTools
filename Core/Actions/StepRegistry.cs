@@ -15,6 +15,13 @@ public sealed class StepRegistry
     /// <summary>已注册的全部动作单元。</summary>
     public IReadOnlyCollection<IStepUnit> Units => _units.Values;
 
+    /// <summary>
+    /// 可以当普通步骤插入的单元：工具箱、步骤右键「插入」菜单都只列这一份。
+    /// 排除 <see cref="UnitSpec.ShapeCarrier"/>——那是动作形态的载体，只由形态自己的入口创建，
+    /// 混进步骤列表就会造出「形态退化成的普通步骤」。
+    /// </summary>
+    public IEnumerable<IStepUnit> StepUnits => Units.Where(unit => !unit.Spec.ShapeCarrier);
+
     public void Register(IStepUnit unit)
     {
         if (unit == null) throw new ArgumentNullException(nameof(unit));

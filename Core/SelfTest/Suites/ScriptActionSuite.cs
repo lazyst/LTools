@@ -48,6 +48,8 @@ internal static class ScriptActionSuite
         cases.Add(new("scriptAction", "字号：默认 16 / 12–20 钳制 / 按阶梯步进", EditorFontLadder));
         cases.Add(new("scriptAction", "起始模板：签名可解析、lt 成员都写对", TemplateIsValid));
         cases.Add(new("scriptAction", "起始模板：首次写表头，之后只追加数据行", TemplateWritesMarkdownTable));
+        cases.Add(new("scriptAction", "形态载体：不进步骤列表，C# 脚本仍在", ShapeCarrierIsNotAStep));
+        cases.Add(new("scriptAction", "校验：多步里的脚本动作给 warning，单步 / C# 脚本不提示", MultiStepScriptActionWarns));
     }
 
     /// <summary>新建脚本动作的起始模板：能解析出 Main、调用的 lt 成员都真实存在。</summary>
@@ -655,5 +657,66 @@ internal static class ScriptActionSuite
                                        issue.Message.Contains("lt.Ui.Form", StringComparison.Ordinal) &&
                                        issue.Message.Contains("normal+ui", StringComparison.Ordinal)),
             "check 期应报 ui.xaml 不能调，并指向 lt.Ui.Form / normal+ui");
+    }
+
+    /// <summary>
+    /// 形态载体不进步骤列表：<c>script.action</c> 只能从「新建脚本动作」进，
+    /// 工具箱与「插入」菜单都按 <see cref="UnitSpec.ShapeCarrier"/> 排除它；其它单元不受影响。
+    /// </summary>
+    private static void ShapeCarrierIsNotAStep()
+    {
+        Check.True(StepRegistry.Default.Get(ActionShapes.ScriptUnitKey).Spec.ShapeCarrier,
+            "script.action 应声明为形态载体");
+
+        List<IStepUnit> stepUnits = StepRegistry.Default.StepUnits.ToList();
+        Check.False(stepUnits.Any(unit => string.Equals(unit.Spec.Key, ActionShapes.ScriptUnitKey,
+                StringComparison.OrdinalIgnoreCase)),
+            "步骤列表里不该出现脚本动作");
+
+        foreach (IStepUnit carrier in StepRegistry.Default.Units.Where(unit => unit.Spec.ShapeCarrier))
+            Check.False(stepUnits.Contains(carrier), "形态载体不该出现在步骤列表：" + carrier.Spec.Key);
+
+        Check.True(stepUnits.Any(unit => string.Equals(unit.Spec.Key, "script.csharp",
+                StringComparison.OrdinalIgnoreCase)),
+            "C# 脚本仍是可插步骤");
+        Check.Equal(StepRegistry.Default.Units.Count(unit => !unit.Spec.ShapeCarrier), stepUnits.Count,
+            "步骤列表 = 全部单元减去形态载体");
+        Check.True(StepRegistry.Default.Units.Count > stepUnits.Count, "至少要有一个形态载体");
+    }
+
+    /// <summary>
+    /// 多步动作里的 <c>script.action</c> 退化成普通脚本步骤：校验给一条 warning（不是 error），
+    /// 单步脚本动作与同样多步的 <c>script.csharp</c> 都不提示。
+    /// </summary>
+    private static void MultiStepScriptActionWarns()
+    {
+        const string Body = "string Main() => \"ok\";";
+
+        var single = new ActionProgram { Id = "single", Name = "单步脚本动作" };
+        single.Steps.Add(Step.Of("script.action").WithText("source", Body));
+        ActionValidationResult singleResult = ActionValidator.Validate(single, null, null, draftCheck: false);
+        Check.False(singleResult.Issues.Any(issue => issue.Message.Contains("多步动作里", StringComparison.Ordinal)),
+            "单步脚本动作不该提示形态失效");
+        Check.Equal(0, singleResult.Issues.Count, "单步脚本动作本身没有别的问题");
+
+        var multi = new ActionProgram { Id = "multi", Name = "两步" };
+        multi.Steps.Add(Step.Of("script.action").WithText("source", Body));
+        multi.Steps.Add(Step.Of("ui.toast").WithText("text", "完成"));
+        ActionValidationResult multiResult = ActionValidator.Validate(multi, null, null, draftCheck: false);
+        ActionIssue? warning = multiResult.Issues.FirstOrDefault(issue =>
+            issue.Message.Contains("多步动作里", StringComparison.Ordinal));
+        Check.True(warning != null, "两步动作里的脚本动作应给提示");
+        Check.Equal(IssueSeverity.warning, warning?.Severity, "只是 warning，不是失败");
+        Check.Equal("/steps/0", warning?.Path, "指针落在那个脚本步骤上");
+        Check.Contains(warning?.Message ?? "", "script.csharp", "提示要指路 C# 脚本");
+        Check.True(multiResult.Ok, "warning 不该让校验失败");
+
+        var csharp = new ActionProgram { Id = "multi-csharp", Name = "两步 C# 脚本" };
+        csharp.Steps.Add(Step.Of("script.csharp").WithText("code", "return 1;"));
+        csharp.Steps.Add(Step.Of("ui.toast").WithText("text", "完成"));
+        ActionValidationResult csharpResult = ActionValidator.Validate(csharp, null, null, draftCheck: false);
+        Check.False(csharpResult.Issues.Any(issue => issue.Message.Contains("多步动作里", StringComparison.Ordinal)),
+            "script.csharp 在多步里是正常步骤，不该提示");
+        Check.True(csharpResult.Ok, "多步 C# 脚本应校验通过");
     }
 }
