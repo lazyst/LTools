@@ -3,6 +3,7 @@ using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using LTools.Core;
 using LTools.Core.Actions;
@@ -30,6 +31,33 @@ internal static class Program
 <body>
   <button id="btn" data-testid="save"
           onclick="document.getElementById('out').textContent='clicked'">保存</button>
+  <button id="save-close" onclick="document.getElementById('out').textContent='save-close'">保存并关闭</button>
+  <button id="login-btn" onclick="document.getElementById('out').textContent='login'">登录系统</button>
+  <button id="hidden-login" style="display:none">登录</button>
+  <label for="label-input">用户名</label>
+  <input id="label-input" placeholder="请输入用户名">
+  <label>邮箱 <input id="wrap-input"></label>
+  <input id="aria-input" aria-label="搜索框">
+  <input id="phone" placeholder="请输入手机号">
+  <label for="spaced">姓  名</label>
+  <input id="spaced">
+  <button class="dup" id="dup-hidden" style="display:none">隐藏</button>
+  <button class="dup" id="dup-visible"
+          onclick="document.getElementById('dupOut').textContent='dup-visible'">可见</button>
+  <div id="dupOut">dup-idle</div>
+  <button class="alldead" style="display:none">死1</button>
+  <button class="alldead" style="display:none">死2</button>
+  <div style="position:relative;width:120px;height:32px">
+    <button id="covered" style="width:120px;height:32px"
+            onclick="document.getElementById('out').textContent='covered-clicked'">被盖</button>
+    <div id="cover" style="position:absolute;inset:0;background:#eee;z-index:2">盖住</div>
+  </div>
+  <button class="samebtn" onclick="window.__sameClicks=(window.__sameClicks||0)+1;document.getElementById('sameOut').textContent='same1'">同样</button>
+  <button class="samebtn" onclick="window.__sameClicks=(window.__sameClicks||0)+1;document.getElementById('sameOut').textContent='same2'">同样</button>
+  <div id="sameOut">same-idle</div>
+  <button id=":r1:" data-testid="volatile-btn"
+          onclick="document.getElementById('out').textContent='volatile'">动态按钮</button>
+  <div id="mui-123" class="volatile-card">动态卡片</div>
   <div id="hoverbox"></div>
   <div id="out">idle</div>
   <a id="blank" href="/blank.html" target="_blank">新标签</a>
@@ -345,6 +373,7 @@ internal static class Program
         waitMissing.In["value"] = StepArg.FromText("never");
         waitMissing.In["timeoutMs"] = StepArg.FromNumber(300);
         waitMissing.Out["done"] = "waitMissingDone";
+        waitMissing.Out["lastReason"] = "waitMissingReason";
 
         Step tabs = Add(happy, "browser.listTabs");
         tabs.Out["count"] = "tabCount";
@@ -519,6 +548,8 @@ internal static class Program
         Check(Bool(result.Variables, "waitDone"), "wait 等到文本");
         Check(Bool(result.Variables, "waitHiddenDone"), "wait 等到元素消失");
         Check(!Bool(result.Variables, "waitMissingDone"), "wait 超时返回 done=false");
+        Check(Text(result.Variables, "waitMissingReason").Contains("文本不包含", StringComparison.Ordinal),
+            "wait 超时输出 lastReason（实际 " + Text(result.Variables, "waitMissingReason") + "）");
         Check(Num(result.Variables, "tabCount") >= 1, "listTabs 列出了标签页");
         Check(Text(result.Variables, "activateUrl").Contains("basic.html"), "activateTab 激活了标签页");
         Check(Text(result.Variables, "reloadUrl").Contains("basic.html"), "reload 带回地址");
@@ -550,7 +581,11 @@ internal static class Program
         Check(Num(result.Variables, "pingStatus") == 200, "waitResponse 等到状态码");
         Check(File.Exists(Text(result.Variables, "downloadPath")) &&
               Num(result.Variables, "downloadBytes") == 1024, "download 落盘 1024 字节");
-        Check(Text(result.Variables, "pickedLocator").Contains("btn"), "pick 生成了定位器");
+        Check(Text(result.Variables, "pickedLocator").Contains("保存") ||
+              Text(result.Variables, "pickedLocator").Contains("testid=save") ||
+              Text(result.Variables, "pickedLocator").Contains("btn"),
+            "pick 生成了定位器（实际 " + Text(result.Variables, "pickedLocator") + "）");
+        Check(Text(result.Variables, "pickedLocator").Length > 0, "pick 定位器非空");
         Check(Bool(result.Variables, "tabClosed"), "closeTab 真的关了标签页");
         Check(Bool(result.Variables, "closed"), "close 断开了会话");
 
@@ -571,6 +606,14 @@ internal static class Program
             "找不到元素的失败性质是 timeout（实际 " + missingResult.ErrorKind + "：" + missingResult.Error + "）");
         Check(missingResult.FailedStepLabel != null,
             "失败定位到步骤：" + missingResult.FailedStepLabel);
+        string missingError = missingResult.Error ?? "";
+        Check(missingError.Contains("最后原因", StringComparison.Ordinal) &&
+              missingError.Contains("没有找到元素", StringComparison.Ordinal),
+            "超时错误保留最后原因：" + missingError);
+        Check(missingError.Contains("当前匹配数", StringComparison.Ordinal) &&
+              missingError.Contains("页面：LTools 测试站", StringComparison.Ordinal) &&
+              missingError.Contains("basic.html", StringComparison.Ordinal),
+            "超时错误带匹配数与页面标题 / 地址：" + missingError);
 
         // 站点白名单：127.0.0.1 不在 example.com 里，browser.open 应在扩展侧被拦成 precondition。
         AppState.Browser.AllowedHosts = "example.com";
@@ -704,10 +747,11 @@ internal static class Program
         {
             ["timeoutMs"] = 8000,
             ["useLastContext"] = true,
-            ["hierarchy"] = true,
         }, 9000, CancellationToken.None);
         string contextLocator = contextPick?["locator"]?.GetValue<string>() ?? "";
-        Check(contextLocator.Contains("btn"), "右键预选从右键元素开始（实际 " + contextLocator + "）");
+        Check(contextLocator.Contains("保存") || contextLocator.Contains("save"),
+            "右键预选从右键元素开始（实际 " + contextLocator + "）");
+        Check(contextPick?["candidates"] is JsonArray { Count: > 0 }, "拾取结果带回候选数组");
 
         // 只读工具：页面地址 / 标题 / 匹配数 / 元素属性都要回来，且不改页面。
         JsonNode? probe = BrowserProbe.Inspect(null, "#btn", null, null, 5);
@@ -718,7 +762,13 @@ internal static class Program
         Check(first?["tag"]?.GetValue<string>() == "button", "只读工具元素标签");
         Check(first?["attributes"]?["data-testid"]?.GetValue<string>() == "save", "只读工具带回元素属性");
         Check(first?["rect"]?["width"]?.GetValue<int>() > 0, "只读工具带回元素尺寸");
-        Check((first?["locator"]?.GetValue<string>() ?? "").Contains("btn"), "只读工具给出候选定位器");
+        Check((first?["locator"]?.GetValue<string>() ?? "").Length > 0, "只读工具给出候选定位器");
+        JsonNode? firstCandidates = first?["candidates"];
+        Check(firstCandidates is JsonArray && firstCandidates.AsArray().Count >= 2,
+            "只读工具元素带多套候选");
+        Check(firstCandidates?.AsArray().Any(c => c?["kind"]?.GetValue<string>() == "testid" &&
+                                                    c?["matches"]?.GetValue<int>() == 1) == true,
+            "探针候选含 testid 与各自 matches");
 
         // 不带定位器 = 页面大纲：可交互元素 + 高频 class，agent 不用先猜定位器。
         JsonNode? outline = BrowserProbe.Inspect(null, null, null, null, 0);
@@ -726,8 +776,10 @@ internal static class Program
         JsonNode? outlineElements = outline?["elements"];
         Check(outlineElements?.AsArray().Any(e => e?["tag"]?.GetValue<string>() == "button") == true,
             "大纲里有按钮");
-        Check(outlineElements?.AsArray().Any(e => (e?["locator"]?.GetValue<string>() ?? "").Length > 0) == true,
-            "大纲元素带候选定位器");
+        Check(outlineElements?.AsArray().Any(e =>
+                (e?["locator"]?.GetValue<string>() ?? "").Length > 0 &&
+                e?["candidates"] is JsonArray { Count: > 0 }) == true,
+            "大纲元素带候选定位器与多候选");
         Check(outline?["classes"]?.AsArray().Any(c => c?["name"]?.GetValue<string>() == "row") == true,
             "大纲带高频 class");
 
@@ -738,6 +790,8 @@ internal static class Program
         Check(probeFields?["total"]?.GetValue<int>() == 2, "字段提取总数正确");
         Check(probeFields?["items"]?[0]?["title"]?.GetValue<string>() == "一", "字段提取属性");
         Check(probeFields?["items"]?[1]?["text"]?.GetValue<string>() == "二", "字段提取文本");
+
+        LocatorFlow(url);
 
         // 直连导航 / 标签页：探索阶段打开页面不再需要临时动作。
         JsonNode? opened = BrowserNavigation.Open(null, url, newTab: true, waitLoad: true, timeoutMs: 15000);
@@ -872,6 +926,294 @@ internal static class Program
                 BrowserNavigation.Tabs(null, "close", id, 15000);
             }
         }
+    }
+
+    private static void LocatorFlow(string url)
+    {
+        string evidenceDir = Path.Combine(Path.GetTempPath(), "opencode", "browser-locators");
+        Directory.CreateDirectory(evidenceDir);
+
+        var openFlow = new ActionProgram { Name = "browser-smoke-locators-open" };
+        Step open = Add(openFlow, "browser.open");
+        open.In["url"] = StepArg.FromText(url);
+        open.In["newTab"] = StepArg.FromBool(true);
+        open.In["active"] = StepArg.FromText("foreground");
+        open.Out["tab"] = "locatorTab";
+        ActionRunResult opened = RunAction(openFlow);
+        Check(opened.Ok, "定位器测试页打开成功：" + opened.Error);
+        if (!opened.Ok) return;
+
+        int tab = (int)Num(opened.Variables, "locatorTab");
+        BrowserBridge bridge = BrowserSessions.Require(null, 5000);
+        bridge.Tab = "";
+        bridge.RunScope = "";
+
+        JsonNode? Call(string method, JsonObject parameters, int timeout = 10_000)
+        {
+            parameters["tab"] = tab;
+            return bridge.Call(method, parameters, timeout, CancellationToken.None);
+        }
+
+        int Count(string locator) =>
+            Call("element.getCount", new JsonObject { ["locator"] = locator })?["count"]?.GetValue<int>() ?? -1;
+
+        string Eval(string code)
+        {
+            JsonNode? result = Call("script.execute", new JsonObject { ["code"] = code });
+            JsonNode? value = result?["value"];
+            if (value == null) return "";
+            if (value is JsonValue jv && jv.TryGetValue<string>(out string? text)) return text ?? "";
+            return value.ToJsonString();
+        }
+
+        string Attr(string locator, string attribute) =>
+            Call("element.getAttribute", new JsonObject
+            {
+                ["locator"] = locator,
+                ["attribute"] = attribute,
+            })?["value"]?.GetValue<string>() ?? "";
+
+        // C2：label= / placeholder= / role 可访问名补 label 关联与空白折叠；name= 精确，name~= 包含。
+        Check(Count("label=用户名") == 1, "label=用户名 命中 1 个");
+        Check(Attr("label=用户名", "id") == "label-input",
+            "label= 通过 <label for> 命中输入框（实际 " + Attr("label=用户名", "id") + "）");
+        Check(Count("label=邮箱") == 1 && Attr("label=邮箱", "id") == "wrap-input",
+            "label= 通过包裹 label 命中输入框");
+        Check(Count("label=搜索框") == 1 && Attr("label=搜索框", "id") == "aria-input",
+            "label= 回退 aria-label");
+        Check(Count("label=请输入手机号") == 1 && Attr("label=请输入手机号", "id") == "phone",
+            "label= 无关联 label 时回退 placeholder");
+        Check(Count("placeholder=请输入手机号") == 1 && Attr("placeholder=请输入手机号", "id") == "phone",
+            "placeholder= 命中输入框");
+        Check(Count("placeholder=请输入用户名") == 1, "placeholder=请输入用户名 命中 1 个");
+        Check(Count("role=textbox[name=\"用户名\"]") == 1,
+            "role 可访问名支持 <label for> 关联（旧行为 0，新行为 1）");
+        Check(Count("role=textbox[name=\"邮箱\"]") == 1,
+            "role 可访问名支持包裹 label（旧行为 0，新行为 1）");
+        Check(Count("role=textbox[name=\"搜索框\"]") == 1, "role 可访问名支持 aria-label");
+        Check(Count("role=textbox[name=\"姓 名\"]") == 1, "role 可访问名空白折叠");
+        Check(Count("role=button[name=\"保存\"]") == 1, "role name= 保持精确匹配");
+        Check(Count("role=button[name~=\"保存\"]") == 2, "role name~= 支持包含匹配");
+        string labelValue = Eval("''");
+        var typeFlow = new ActionProgram { Name = "browser-smoke-label-type" };
+        Step typeLabel = Add(typeFlow, "browser.type");
+        typeLabel.In["tab"] = StepArg.FromText(tab.ToString());
+        typeLabel.In["locator"] = StepArg.FromText("label=用户名");
+        typeLabel.In["text"] = StepArg.FromText("来自label");
+        typeLabel.Out["value"] = "labelTyped";
+        ActionRunResult typed = RunAction(typeFlow);
+        Check(typed.Ok && Text(typed.Variables, "labelTyped") == "来自label",
+            "browser.type 用 label= 真的写进输入框：" + typed.Error);
+        labelValue = Text(typed.Variables, "labelTyped");
+        File.WriteAllText(Path.Combine(evidenceDir, "label-locator.txt"),
+            "label=用户名 -> id=" + Attr("label=用户名", "id") + "\n" +
+            "placeholder=请输入手机号 -> id=" + Attr("placeholder=请输入手机号", "id") + "\n" +
+            "role=textbox[name=\"用户名\"] count=" + Count("role=textbox[name=\"用户名\"]") + "\n" +
+            "role=button[name~=\"保存\"] count=" + Count("role=button[name~=\"保存\"]") + "\n" +
+            "browser.type label=用户名 value=" + labelValue + "\n", Encoding.UTF8);
+
+        // C3：没写 nth / index 且多匹配时取第一个可见可操作候选；显式 nth / index 精确取第 N 个。
+        Check(Call("element.getText", new JsonObject { ["locator"] = "css=.dup" })?["text"]?.GetValue<string>() == "可见",
+            "多匹配默认取可见的第二个（不看隐藏的首元素）");
+        Check(Call("element.getText", new JsonObject { ["locator"] = "css=.dup >> nth=1" })?["text"]?.GetValue<string>() == "隐藏",
+            "显式 nth=1 仍精确取隐藏的首元素");
+        JsonNode? dupClick = Call("element.click", new JsonObject { ["locator"] = "css=.dup" });
+        Check(dupClick?["tag"]?.GetValue<string>() == "button" &&
+              Eval("document.getElementById('dupOut').textContent") == "dup-visible",
+            "多匹配默认点击可见的第二个");
+
+        string timedOutClick(string locator, int timeoutMs)
+        {
+            var flow = new ActionProgram { Name = "browser-smoke-click-fail" };
+            Step step = Add(flow, "browser.click");
+            step.In["tab"] = StepArg.FromText(tab.ToString());
+            step.In["locator"] = StepArg.FromText(locator);
+            step.In["timeoutMs"] = StepArg.FromNumber(timeoutMs);
+            ActionRunResult result = RunAction(flow);
+            Check(!result.Ok && result.ErrorKind == ActionErrorKind.timeout,
+                locator + " 失败性质是 timeout（实际 " + result.ErrorKind + "：" + result.Error + "）");
+            return result.Error ?? "";
+        }
+
+        string explicitErrors = new StringBuilder()
+            .AppendLine("css=.dup >> nth=1:")
+            .AppendLine(timedOutClick("css=.dup >> nth=1", 300))
+            .AppendLine("role=button[name=\"登录\"]:")
+            .AppendLine("notfound hidden role probe below")
+            .ToString();
+        Check(explicitErrors.Contains("不可见", StringComparison.Ordinal),
+            "显式 nth 取隐藏元素按旧语义失败，原因写不可见");
+        string coveredError = timedOutClick("#covered", 300);
+        Check(coveredError.Contains("被其他元素遮挡", StringComparison.Ordinal),
+            "被遮挡的元素失败原因写遮挡：" + coveredError);
+        string nthError = timedOutClick("#btn >> nth=3", 200);
+        Check(nthError.Contains("取不到第 3 个", StringComparison.Ordinal) &&
+              nthError.Contains("当前匹配数：1", StringComparison.Ordinal),
+            "nth 越界原因与当前匹配数进错误：" + nthError);
+        string deadError = timedOutClick("css=.alldead", 250);
+        Check(deadError.Contains("没有一个可操作", StringComparison.Ordinal) &&
+              deadError.Contains("第 1 个：不可见", StringComparison.Ordinal),
+            "全部不可操作时失败文案列出各候选状态：" + deadError);
+        File.WriteAllText(Path.Combine(evidenceDir, "failure-context.txt"),
+            explicitErrors + "\n" + coveredError + "\n" + nthError + "\n" + deadError + "\n", Encoding.UTF8);
+
+        JsonNode? waitVisible = Call("element.find", new JsonObject { ["locator"] = "#no-such-element" });
+        Check(waitVisible?["found"]?.GetValue<bool>() == false, "find 不存在元素返回 found=false");
+
+        // C4：字段键报错与非法相对选择器。
+        var badExtract = new ActionProgram { Name = "browser-smoke-bad-extract" };
+        Step extractStep = Add(badExtract, "browser.extractList");
+        extractStep.In["tab"] = StepArg.FromText(tab.ToString());
+        extractStep.In["itemLocator"] = StepArg.FromText("css=.row");
+        extractStep.In["fields"] = StepArg.FromText("{\"坏字段\":\".row[\"}");
+        ActionRunResult badExtractResult = RunAction(badExtract);
+        Check(!badExtractResult.Ok && badExtractResult.ErrorKind == ActionErrorKind.precondition &&
+              (badExtractResult.Error ?? "").Contains("坏字段", StringComparison.Ordinal) &&
+              (badExtractResult.Error ?? "").Contains(".row[", StringComparison.Ordinal),
+            "extractList 非法相对选择器报错带字段键与选择器：" + badExtractResult.Error);
+
+        var multiMissing = new ActionProgram { Name = "browser-smoke-fill-missing" };
+        Step fillStep = Add(multiMissing, "browser.fillForm");
+        fillStep.In["tab"] = StepArg.FromText(tab.ToString());
+        fillStep.In["fields"] = StepArg.FromText("{\"#missing1\":\"a\",\"#missing2\":\"b\",\"#missing3\":\"c\"}");
+        ActionRunResult fillResult = RunAction(multiMissing);
+        string fillError = fillResult.Error ?? "";
+        Check(!fillResult.Ok && fillResult.ErrorKind == ActionErrorKind.precondition &&
+              fillError.Contains("#missing1", StringComparison.Ordinal) &&
+              fillError.Contains("#missing2", StringComparison.Ordinal) &&
+              fillError.Contains("#missing3", StringComparison.Ordinal) &&
+              fillError.Contains("3 个", StringComparison.Ordinal),
+            "fillForm 全失败列出全部缺失字段键：" + fillError);
+
+        // C6 / C8：拾取器多候选 HUD、按键循环、多匹配 nth、易变 id 过滤、探针多候选与近邻。
+        Eval(@"(() => {
+            const el = document.getElementById('label-input');
+            const r = el.getBoundingClientRect();
+            const x = r.left + r.width / 2, y = r.top + r.height / 2;
+            setTimeout(() => document.dispatchEvent(new MouseEvent('mousemove',
+              { clientX: x, clientY: y, bubbles: true })), 600);
+            setTimeout(() => {
+              const hud = document.querySelector('[data-ltools-pick=hud]');
+              window.__hudCandidate1 = hud ? hud.textContent : '';
+              document.dispatchEvent(new KeyboardEvent('keydown',
+                { key: ']', bubbles: true, cancelable: true }));
+            }, 900);
+            setTimeout(() => {
+              const hud = document.querySelector('[data-ltools-pick=hud]');
+              window.__hudCandidate2 = hud ? hud.textContent : '';
+              document.dispatchEvent(new KeyboardEvent('keydown',
+                { key: 'Enter', bubbles: true, cancelable: true }));
+            }, 1150);
+            return 'scheduled';
+        })()");
+        JsonNode? pickCycle = bridge.Call("element.pick",
+            new JsonObject { ["tab"] = tab, ["timeoutMs"] = 8000 }, 9000, CancellationToken.None);
+        string hudCandidate1 = Eval("window.__hudCandidate1 || ''");
+        string hudCandidate2 = Eval("window.__hudCandidate2 || ''");
+        string cycleLocator = pickCycle?["locator"]?.GetValue<string>() ?? "";
+        Check(hudCandidate1.Contains("role=textbox", StringComparison.Ordinal) &&
+              hudCandidate1.Contains("个匹配", StringComparison.Ordinal),
+            "拾取 HUD 显示首候选与匹配数：" + hudCandidate1);
+        Check(hudCandidate2.Contains("label=用户名", StringComparison.Ordinal) &&
+              cycleLocator == "label=用户名",
+            "拾取 HUD 按 ] 切到 label= 候选并确认（实际 " + cycleLocator + "）");
+        JsonNode? cycleCandidates = pickCycle?["candidates"];
+        Check(cycleCandidates is JsonArray && cycleCandidates.AsArray().Count >= 4 &&
+              cycleCandidates.AsArray().All(c => c?["matches"] != null),
+            "拾取结果每个候选带 matches");
+
+        Eval(@"(() => {
+            const el = document.querySelectorAll('.samebtn')[1];
+            const r = el.getBoundingClientRect();
+            const x = r.left + r.width / 2, y = r.top + r.height / 2;
+            setTimeout(() => document.dispatchEvent(new MouseEvent('mousemove',
+              { clientX: x, clientY: y, bubbles: true })), 600);
+            setTimeout(() => {
+              const hud = document.querySelector('[data-ltools-pick=hud]');
+              window.__hudSame1 = hud ? hud.textContent : '';
+              document.dispatchEvent(new KeyboardEvent('keydown',
+                { key: 'ArrowLeft', bubbles: true, cancelable: true }));
+            }, 900);
+            setTimeout(() => {
+              const hud = document.querySelector('[data-ltools-pick=hud]');
+              window.__hudSame2 = hud ? hud.textContent : '';
+              document.dispatchEvent(new KeyboardEvent('keydown',
+                { key: 'Enter', bubbles: true, cancelable: true }));
+            }, 1150);
+            return 'scheduled';
+        })()");
+        JsonNode? pickSame = bridge.Call("element.pick",
+            new JsonObject { ["tab"] = tab, ["timeoutMs"] = 8000 }, 9000, CancellationToken.None);
+        string hudSame1 = Eval("window.__hudSame1 || ''");
+        string hudSame2 = Eval("window.__hudSame2 || ''");
+        string sameLocator = pickSame?["locator"]?.GetValue<string>() ?? "";
+        Check(hudSame1.Contains("第 2/2 个", StringComparison.Ordinal),
+            "拾取 HUD 显示多匹配当前第 2/2 个：" + hudSame1);
+        Check(hudSame2.Contains("第 1/2 个", StringComparison.Ordinal),
+            "拾取 HUD 按 ← 选第 1 个：" + hudSame2);
+        Check(sameLocator.Contains(">> nth=1", StringComparison.Ordinal) &&
+              pickSame?["matches"]?.GetValue<int>() == 2,
+            "多匹配拾取结果带显式 nth 与匹配数（实际 " + sameLocator + "）");
+
+        Eval(@"(() => {
+            const el = document.getElementById(':r1:');
+            el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+            setTimeout(() => document.dispatchEvent(new KeyboardEvent('keydown',
+              { key: 'Enter', bubbles: true, cancelable: true })), 600);
+            return 'scheduled';
+        })()");
+        JsonNode? volatilePick = bridge.Call("element.pick",
+            new JsonObject { ["tab"] = tab, ["timeoutMs"] = 8000, ["useLastContext"] = true },
+            9000, CancellationToken.None);
+        string volatileLocator = volatilePick?["locator"]?.GetValue<string>() ?? "";
+        JsonNode? volatileCandidates = volatilePick?["candidates"];
+        Check(!volatileLocator.Contains(":r1:", StringComparison.Ordinal),
+            "易变 id 不优先作为定位器（实际 " + volatileLocator + "）");
+        Check(volatileCandidates is JsonArray &&
+              volatileCandidates.AsArray().All(c => !(c?["locator"]?.GetValue<string>() ?? "").Contains(":r1:", StringComparison.Ordinal)) &&
+              volatileCandidates.AsArray().Any(c => c?["kind"]?.GetValue<string>() == "testid"),
+            "候选生成过滤易变 id 且优先稳定属性");
+
+        File.WriteAllText(Path.Combine(evidenceDir, "picker-hud.txt"),
+            "=== HUD 候选切换 ===\n" + hudCandidate1 + "\n---\n" + hudCandidate2 + "\n" +
+            "confirmed locator: " + cycleLocator + "\n" +
+            "candidates: " + cycleCandidates?.ToJsonString() + "\n\n" +
+            "=== HUD 多匹配 ===\n" + hudSame1 + "\n---\n" + hudSame2 + "\n" +
+            "confirmed locator: " + sameLocator + "\n\n" +
+            "=== 易变 id ===\nlocator: " + volatileLocator + "\n" +
+            "candidates: " + volatileCandidates?.ToJsonString() + "\n", Encoding.UTF8);
+
+        JsonNode? labelProbe = BrowserProbe.Inspect(null, "label=用户名", null, null, 5);
+        JsonNode? labelElement = labelProbe?["elements"]?.AsArray().FirstOrDefault();
+        JsonNode? labelCandidates = labelElement?["candidates"];
+        Check(labelProbe?["count"]?.GetValue<int>() == 1 &&
+              labelCandidates is JsonArray && labelCandidates.AsArray().Count >= 4,
+            "探针按 label= 命中并给多候选");
+        Check(labelCandidates?.AsArray().Any(c => c?["kind"]?.GetValue<string>() == "label" &&
+                                                    c?["locator"]?.GetValue<string>() == "label=用户名" &&
+                                                    c?["matches"]?.GetValue<int>() == 1) == true &&
+              labelCandidates?.AsArray().Any(c => c?["kind"]?.GetValue<string>() == "placeholder") == true,
+            "探针候选含 label / placeholder 与各自 matches");
+
+        JsonNode? missingProbe = BrowserProbe.Inspect(null, "role=button[name=\"登录\"]", null, null, 5);
+        Check(missingProbe?["count"]?.GetValue<int>() == 0, "0 命中探针返回 count=0");
+        Check(missingProbe?["hiddenMatches"]?.GetValue<int>() >= 1,
+            "0 命中探针说明被过滤的隐藏匹配数（实际 " + missingProbe?["hiddenMatches"] + "）");
+        JsonNode? near = missingProbe?["near"];
+        Check(near is JsonArray && near.AsArray().Count > 0,
+            "0 命中探针给出最接近的候选");
+        Check(near is JsonArray && near.AsArray().Any(n =>
+                (n?["why"]?.GetValue<string>() ?? "").Contains("同角色", StringComparison.Ordinal) ||
+                (n?["why"]?.GetValue<string>() ?? "").Contains("相近文本", StringComparison.Ordinal)) &&
+              near.AsArray().Any(n => (n?["locator"]?.GetValue<string>() ?? "").Length > 0),
+            "近邻候选说明相近文本 / 同角色并带定位器");
+
+        File.WriteAllText(Path.Combine(evidenceDir, "probe-candidates.txt"),
+            "=== probe(label=用户名) ===\n" + labelProbe?.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n\n" +
+            "=== probe(role=button[name=\"登录\"]) 0 命中 ===\n" +
+            missingProbe?.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n", Encoding.UTF8);
+
+        BrowserNavigation.Tabs(null, "close", tab, 15000);
     }
 
     private static List<int> TabIds(BrowserBridge bridge) =>

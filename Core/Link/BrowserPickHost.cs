@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -6,6 +7,7 @@ using System.Threading.Tasks;
 using LTools.Core.Actions;
 using LTools.Features.Browser;
 using LTools.Features.Running;
+using LTools.Features.Units.Browser;
 
 namespace LTools.Core.Link;
 
@@ -106,11 +108,15 @@ internal static class BrowserPickHost
             BrowserBridge bridge = await Task.Run(
                 () => resolver(req.Session, 5000), cts.Token).ConfigureAwait(false);
             bridge.RunScope = "";
+            if (!BrowserUnitHelpers.SupportsElementV17(bridge.Host.ExtensionVersion))
+            {
+                throw new BrowserException("precondition",
+                    BrowserUnitHelpers.ElementExtensionMessage(bridge.Host.ExtensionVersion, "拾取网页元素"));
+            }
 
             var parameters = new JsonObject
             {
                 ["timeoutMs"] = timeout,
-                ["hierarchy"] = true,
                 ["source"] = req.Source ?? "",
             };
 
@@ -119,10 +125,25 @@ internal static class BrowserPickHost
                 () => bridge.Call("element.pick", parameters, waitMs, cts.Token),
                 cts.Token).ConfigureAwait(false);
 
+            List<BrowserPickCandidateDto>? candidates = null;
+            if (node?["candidates"] is JsonArray array)
+            {
+                candidates = new List<BrowserPickCandidateDto>();
+                foreach (JsonNode? item in array)
+                {
+                    if (item is JsonObject candidate)
+                    {
+                        candidates.Add(new BrowserPickCandidateDto(
+                            Text(candidate, "kind"), Text(candidate, "locator"),
+                            (int)Number(candidate, "matches")));
+                    }
+                }
+            }
+
             evt = new BrowserPickEvent(req.Token, true, Result: new BrowserPickResultDto(
                 Text(node, "locator"), Text(node, "css"), Text(node, "tag"),
                 Text(node, "text"), Text(node, "id"), Text(node, "className"),
-                (int)Number(node, "matches")));
+                (int)Number(node, "matches"), candidates));
         }
         catch (ActionAbortedException)
         {

@@ -21,7 +21,8 @@ public sealed class BrowserFillFormUnit : IStepUnit
             BrowserInputs.Session(),
             BrowserInputs.Tab(),
             new InputSpec("fields", "字段映射", ValueKind.text, InputEditor.multiline, Required: true,
-                Description: "JSON 文本（字符串）：键 = 网页元素选择器，值 = 要填的内容；例：{\"#name\":\"张三\",\"#agree\":true}"),
+                Description: "JSON 文本（字符串）：键 = 网页元素选择器，值 = 要填的内容；例：{\"#name\":\"张三\",\"#agree\":true}",
+                Language: CodeLanguage.json),
             BrowserInputs.Timeout(5000),
         },
         Outputs = new[]
@@ -65,15 +66,38 @@ public sealed class BrowserFillFormUnit : IStepUnit
 
         if (count == 0)
         {
-            string detail = "没有匹配到字段";
-            if (result?["missing"] is JsonArray { Count: > 0 } missing)
-            {
-                JsonNode? first = missing[0];
-                detail = first is JsonObject item
-                    ? item["error"]?.GetValue<string>() ?? detail
-                    : first?.GetValue<string>() ?? detail;
-            }
-            throw ActionErrors.Precondition("表单一个字段都没填上：" + detail);
+            JsonArray missing = result?["missing"] is JsonArray array ? array : new JsonArray();
+            throw ActionErrors.Precondition(DescribeFillFailure(missing));
         }
+    }
+
+    /// <summary>全失败时的报错：列出缺失字段键（有界前 5 条），别只取第一条。</summary>
+    internal static string DescribeFillFailure(JsonArray missing)
+    {
+        int total = missing.Count;
+        if (total == 0) return "表单一个字段都没填上：没有匹配到字段";
+
+        var parts = new List<string>();
+        for (int i = 0; i < total && i < 5; i++)
+        {
+            JsonNode? item = missing[i];
+            if (item is JsonObject obj)
+            {
+                string key = obj["locator"]?.GetValue<string>() ?? "";
+                string error = obj["error"]?.GetValue<string>() ?? "";
+                parts.Add(key.Length > 0
+                    ? key + (error.Length > 0 ? "（" + error + "）" : "")
+                    : error);
+            }
+            else if (item is JsonValue value && value.TryGetValue<string>(out string? text) &&
+                     !string.IsNullOrWhiteSpace(text))
+            {
+                parts.Add(text.Trim());
+            }
+        }
+
+        string detail = parts.Count > 0 ? string.Join("；", parts) : "没有匹配到字段";
+        if (total > parts.Count) detail += $"；…等 {total} 个";
+        return $"表单一个字段都没填上（{total} 个）：{detail}";
     }
 }

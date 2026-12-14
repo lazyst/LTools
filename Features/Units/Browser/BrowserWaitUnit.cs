@@ -59,6 +59,8 @@ public sealed class BrowserWaitUnit : IStepUnit
             new OutputSpec("text", "元素文本", ValueKind.text),
             new OutputSpec("url", "当前地址", ValueKind.text),
             new OutputSpec("elapsedMs", "等了多久", ValueKind.number),
+            new OutputSpec("lastReason", "最后原因", ValueKind.text,
+                Description: "没等到时最后一次没达成的原因（如不可见 / 被遮挡 / 没有找到元素）"),
         },
     };
 
@@ -98,10 +100,12 @@ public sealed class BrowserWaitUnit : IStepUnit
         int count = 0;
         string text = "";
         string url = "";
+        string lastReason = "";
         var watch = Stopwatch.StartNew();
 
         while (true)
         {
+            string iterationReason = "";
             try
             {
                 switch (condition)
@@ -113,9 +117,21 @@ public sealed class BrowserWaitUnit : IStepUnit
                             bridge, "element.find", parameters, 15_000, ctx.Token);
                         count = (int)BrowserUnitHelpers.Number(found, "count");
                         bool exists = BrowserUnitHelpers.Bool(found, "found");
+                        bool visible = BrowserUnitHelpers.Bool(found, "visible");
                         done = condition == "exists"
                             ? exists
-                            : exists && BrowserUnitHelpers.Bool(found, "visible");
+                            : exists && visible;
+                        if (!done)
+                        {
+                            if (!exists)
+                                iterationReason = $"没有找到元素：{locator}（共 0 个匹配）";
+                            else if (condition == "visible" && !visible)
+                                iterationReason = BrowserUnitHelpers.Text(found, "reason") is { Length: > 0 } r
+                                    ? r
+                                    : $"匹配 {count} 个元素，但没有一个可见";
+                            else if (condition == "visible")
+                                iterationReason = $"匹配 {count} 个元素，选中的元素不可见";
+                        }
                         break;
                     }
 
@@ -124,8 +140,11 @@ public sealed class BrowserWaitUnit : IStepUnit
                         JsonNode? found = BrowserUnitHelpers.Call(
                             bridge, "element.find", parameters, 15_000, ctx.Token);
                         count = (int)BrowserUnitHelpers.Number(found, "count");
-                        done = !BrowserUnitHelpers.Bool(found, "found") ||
-                               !BrowserUnitHelpers.Bool(found, "visible");
+                        bool exists = BrowserUnitHelpers.Bool(found, "found");
+                        bool visible = BrowserUnitHelpers.Bool(found, "visible");
+                        done = !exists || !visible;
+                        if (!done)
+                            iterationReason = $"匹配 {count} 个元素，元素仍然可见";
                         break;
                     }
 
@@ -136,6 +155,8 @@ public sealed class BrowserWaitUnit : IStepUnit
                         count = (int)BrowserUnitHelpers.Number(found, "count");
                         text = BrowserUnitHelpers.Text(found, "text");
                         done = text.Contains(wanted, StringComparison.Ordinal);
+                        if (!done)
+                            iterationReason = $"文本不包含「{wanted}」（当前文本：{text}；匹配 {count} 个元素）";
                         break;
                     }
 
@@ -145,6 +166,8 @@ public sealed class BrowserWaitUnit : IStepUnit
                             bridge, "page.info", parameters, 15_000, ctx.Token);
                         url = BrowserUnitHelpers.Text(info?["tab"], "url");
                         done = url.Contains(wanted, StringComparison.OrdinalIgnoreCase);
+                        if (!done)
+                            iterationReason = $"地址不包含「{wanted}」（当前地址：{url}）";
                         break;
                     }
 
@@ -154,6 +177,8 @@ public sealed class BrowserWaitUnit : IStepUnit
                             bridge, "element.getCount", parameters, 15_000, ctx.Token);
                         count = (int)BrowserUnitHelpers.Number(found, "count");
                         done = count == countWanted;
+                        if (!done)
+                            iterationReason = $"当前匹配 {count} 个元素，要等 {countWanted} 个";
                         break;
                     }
                 }
@@ -164,9 +189,15 @@ public sealed class BrowserWaitUnit : IStepUnit
                 // 元素还没出现 / 单次探测超时：都按「还没达成」继续等，
                 // 整体期限到了才由下面的 done=false 收尾。
                 done = condition == "hidden" && ex.Kind == ActionErrorKind.notFound;
+                if (!done) iterationReason = ex.Message;
             }
 
-            if (done) break;
+            if (done)
+            {
+                lastReason = "";
+                break;
+            }
+            if (iterationReason.Length > 0) lastReason = iterationReason;
             if (timeout == 0) break;
             if (timeout > 0 && watch.ElapsedMilliseconds >= timeout) break;
 
@@ -180,5 +211,6 @@ public sealed class BrowserWaitUnit : IStepUnit
         ctx.SetOutput("text", Value.FromText(text));
         ctx.SetOutput("url", Value.FromText(url));
         ctx.SetOutput("elapsedMs", Value.FromNumber(watch.ElapsedMilliseconds));
+        ctx.SetOutput("lastReason", Value.FromText(done ? "" : lastReason));
     }
 }

@@ -60,6 +60,27 @@ internal static class BrowserUnitHelpers
         Version.TryParse((extensionVersion ?? "").Trim(), out Version? version) &&
         version >= new Version(1, 6, 3);
 
+    /// <summary>
+    /// 网页元素相关的扩展协议（表单定位、可见优先、多候选、探针诊断）要扩展 ≥ 1.7.0。
+    /// 旧扩展连新程序时直接给出升级 / 重新加载提示，别让新语法与新匹配规则静默失效。
+    /// </summary>
+    public static bool SupportsElementV17(string? extensionVersion) =>
+        Version.TryParse((extensionVersion ?? "").Trim(), out Version? version) &&
+        version >= new Version(1, 7, 0);
+
+    public static string ElementExtensionMessage(string? extensionVersion, string what = "网页元素操作")
+    {
+        string current = string.IsNullOrWhiteSpace(extensionVersion) ? "版本未知" : extensionVersion.Trim();
+        return $"{what}需要浏览器扩展 1.7.0 或更新（当前 {current}）：" +
+               "设置 → 连接 → 浏览器连接 → 安装 / 修复扩展，再到扩展页点「重新加载」";
+    }
+
+    public static void RequireElementExtension(string? extensionVersion, string what = "网页元素操作")
+    {
+        if (!SupportsElementV17(extensionVersion))
+            throw ActionErrors.Precondition(ElementExtensionMessage(extensionVersion, what));
+    }
+
     public static BrowserBridge Bridge(StepArgs args, int timeoutMs)
     {
         if (!AppState.Browser.Enabled)
@@ -101,6 +122,8 @@ internal static class BrowserUnitHelpers
     public static JsonNode? Call(BrowserBridge bridge, string method, JsonObject parameters,
         int timeoutMs, CancellationToken token)
     {
+        if (method.StartsWith("element.", StringComparison.Ordinal))
+            RequireElementExtension(bridge.Host.ExtensionVersion);
         try
         {
             return bridge.Call(method, parameters, timeoutMs, token);
@@ -141,6 +164,7 @@ internal static class BrowserUnitHelpers
         int callTimeoutMs = 15_000, InputKind? gate = null)
     {
         var watch = Stopwatch.StartNew();
+        string lastReason = "";
         while (true)
         {
             try
@@ -151,15 +175,74 @@ internal static class BrowserUnitHelpers
             }
             catch (ActionException ex) when (ex.Kind == ActionErrorKind.notFound)
             {
-                if (timeoutMs == 0) throw;
+                lastReason = ex.Message;
+                if (timeoutMs == 0)
+                    throw ActionErrors.NotFound(
+                        DescribeFailure(bridge, parameters, locator, 0, watch.ElapsedMilliseconds,
+                            lastReason, ctx), ex);
                 if (timeoutMs > 0 && watch.ElapsedMilliseconds >= timeoutMs)
-                    throw ActionErrors.Timeout($"在 {timeoutMs}ms 内没有找到网页元素：{locator}");
+                    throw ActionErrors.Timeout(
+                        DescribeFailure(bridge, parameters, locator, timeoutMs,
+                            watch.ElapsedMilliseconds, lastReason, ctx));
 
                 ctx.EnterIteration();
                 if (!ctx.Wait(Math.Clamp(intervalMs, 50, 5_000)))
                     throw new ActionAbortedException("已停止", userCancelled: true);
             }
         }
+    }
+
+    /// <summary>
+    /// 失败 / 超时收尾：只在最后一次补一次只读 <c>element.getCount</c> 与 <c>page.info</c>，
+    /// 把等了多久、最后原因、当前匹配数、页面标题与地址合进错误，别在每轮轮询里多问。
+    /// </summary>
+    private static string DescribeFailure(BrowserBridge bridge, JsonObject parameters,
+        BrowserLocator locator, int timeoutMs, long elapsedMs, string lastReason, StepContext ctx)
+    {
+        string reason = string.IsNullOrWhiteSpace(lastReason) ? "没有找到元素" : lastReason.Trim();
+        string count = "未知";
+        try
+        {
+            var countParams = new JsonObject { ["locator"] = locator.ToString() };
+            CopyTab(parameters, countParams);
+            JsonNode? result = bridge.Call("element.getCount", countParams, 3_000, ctx.Token);
+            if (result?["count"] is JsonValue value &&
+                value.TryGetValue<double>(out double total) && double.IsFinite(total))
+                count = ((long)Math.Round(total)).ToString(CultureInfo.InvariantCulture);
+        }
+        catch
+        {
+            // 诊断本身失败不掩盖原错误。
+        }
+
+        string page = "未知";
+        try
+        {
+            var infoParams = new JsonObject();
+            CopyTab(parameters, infoParams);
+            JsonNode? info = bridge.Call("page.info", infoParams, 3_000, ctx.Token);
+            JsonNode? tab = info?["tab"];
+            string title = BrowserBridge.Text(tab, "title").Trim();
+            string url = BrowserBridge.Text(tab, "url").Trim();
+            if (title.Length > 0 && url.Length > 0) page = title + "（" + url + "）";
+            else if (title.Length > 0) page = title;
+            else if (url.Length > 0) page = url;
+        }
+        catch
+        {
+            // 页面已关 / 桥断：保留「未知」。
+        }
+
+        string waited = timeoutMs > 0
+            ? $"在 {timeoutMs}ms 内没有找到网页元素（实际等了 {elapsedMs}ms）"
+            : $"没有找到网页元素（等了 {elapsedMs}ms）";
+        return $"{waited}：{locator}；最后原因：{reason}；当前匹配数：{count}；页面：{page}";
+    }
+
+    private static void CopyTab(JsonObject source, JsonObject target)
+    {
+        if (source.TryGetPropertyValue("tab", out JsonNode? tab) && tab != null)
+            target["tab"] = tab.DeepClone();
     }
 
     /// <summary>标签页类命令的参数：<c>tab</c> 留空 = 当前活动标签。</summary>

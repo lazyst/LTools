@@ -15,12 +15,12 @@ internal static class BrowserInputs
     public static InputSpec Locator() => new(
         "locator", "网页元素", ValueKind.text, Required: true,
         Pickers: PickerKind.variable | PickerKind.browserElement | PickerKind.clear,
-        Description: "css=.item / xpath=//button / text=登录 / text~=登录 / role=button[name=\"保存\"] / testid=submit；末尾可加 >> nth=2");
+        Description: "css=.item / xpath=//button / text=登录 / text~=登录 / role=button[name=\"保存\"] / role=button[name~=\"保存\"] / testid=submit / label=用户名 / placeholder=请输入手机号；末尾可加 >> nth=2");
 
     public static InputSpec Index() => new(
         "index", "取第几个", ValueKind.number, InputEditor.number,
         Default: Value.FromNumber(0), Advanced: true,
-        Description: "0 = 用 locator 里的 nth；1 = 第一个",
+        Description: "0 = 用 locator 里的 nth（多匹配时优先可见可操作）；1 = 精确第一个",
         SpecialValues: SpecialValueList.Of(
             ("用 locator 里的 nth", "0", "不覆盖 locator 末尾的 >> nth"),
             ("第一个", "1", null)));

@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using LTools.Core.Actions;
+using LTools.Features.Units.Browser;
 
 namespace LTools.Features.Browser;
 
@@ -38,6 +39,7 @@ internal static class BrowserProbe
             string.IsNullOrWhiteSpace(session) ? null : session.Trim(), 5_000);
         // 探索工具不属于哪次运行：不沿用动作记下的「当前标签」。
         bridge.RunScope = "";
+        BrowserUnitHelpers.RequireElementExtension(bridge.Host.ExtensionVersion, "只读探针");
         return bridge.Call("element.probe", parameters, 20_000, CancellationToken.None);
     }
 }

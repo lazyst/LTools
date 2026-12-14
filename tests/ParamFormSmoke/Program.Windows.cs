@@ -253,7 +253,7 @@ internal static partial class Program
             Content = content,
             Width = 980,
             Height = 720,
-            WindowStyle = WindowStyle.None,
+            WindowStyle = System.Windows.WindowStyle.None,
             ShowInTaskbar = false,
         };
     }

@@ -3,7 +3,7 @@
 // 协议：{ id, method, params } -> { id, ok, result } / { id, ok:false, error:{code,message} }
 
 const NATIVE_HOST = "com.lazyst.ltools.browser";
-const VERSION = "1.6.3";
+const VERSION = "1.7.0";
 
 let port = null;
 let reconnectTimer = null;
@@ -364,6 +364,7 @@ async function savePick(tabId, result, source) {
     tag: result.tag || "",
     text: result.text || "",
     matches: Number(result.matches) || 0,
+    candidates: Array.isArray(result.candidates) ? result.candidates : [],
     attributes: result.attributes || {},
     source: source || "",
     at: Date.now(),
@@ -424,7 +425,7 @@ async function startPopupPick() {
     return { ok: false, error: "此页面不允许拾取元素（chrome:// / 扩展页 / Web Store）" };
   }
 
-  pickInTab(tab.id, { hierarchy: true, source: "popup" })
+  pickInTab(tab.id, { source: "popup" })
     .then((picked) => (picked.ok ? savePick(tab.id, picked.result, "popup") : showPickFailure()))
     .catch(() => showPickFailure());
   return { ok: true };
@@ -439,7 +440,6 @@ function showPickFailure() {
 async function pickFromContext(tab) {
   const picked = await pickInTab(tab.id, {
     useLastContext: true,
-    hierarchy: true,
     source: "context",
   });
   if (!picked.ok) {

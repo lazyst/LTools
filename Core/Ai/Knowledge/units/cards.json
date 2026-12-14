@@ -235,7 +235,7 @@
     "browser.click": {
       "aliases": ["点网页元素", "click element"],
       "summary": "按定位器点击网页元素。",
-      "pitfalls": ["定位器匹配多个时用 index 或收窄；先 ltools_browser_inspect 确认 count。", "页面变化后每步重新定位，不跨步骤缓存。"],
+      "pitfalls": ["多匹配且没写 index/nth 时优先可见、未禁用、未遮挡的（遮挡只对视口内有效）；显式 index/nth 精确取第 N 个。", "先看探针 candidates 与 matches；页面变化后每步重新定位。"],
       "refs": ["skills/browser", "fields/browser-locators"],
       "example": {
         "name": "点登录按钮",
@@ -247,7 +247,7 @@
     "browser.type": {
       "aliases": ["填输入框", "type text", "输入文本"],
       "summary": "在网页输入框里填文本。",
-      "pitfalls": ["clearFirst 默认 true；要追加就设 false。", "多匹配时先收窄定位器。"],
+      "pitfalls": ["clearFirst 默认 true；要追加就设 false。", "表单优先 label= / placeholder= 或 role=textbox[name=...]；多匹配先收窄。"],
       "refs": ["skills/browser", "fields/browser-locators"],
       "example": {
         "name": "填用户名",
@@ -259,7 +259,7 @@
     "browser.getText": {
       "aliases": ["读网页文本", "get text"],
       "summary": "读网页元素的可见文本。",
-      "pitfalls": ["新页面内容用 timeoutMs 等它出现，不要先 flow.delay。", "多元素要全部文本用 values / count 或 extractList。"],
+      "pitfalls": ["多匹配默认取可见可操作元素；要精确用 index/nth。", "新内容用 timeoutMs 等它出现；全部文本用 values / count 或 extractList。"],
       "refs": ["skills/browser", "fields/browser-locators"],
       "example": {
         "name": "读提示文字",
@@ -274,7 +274,7 @@
     "browser.wait": {
       "aliases": ["等网页", "wait element"],
       "summary": "等元素 / 地址 / 数量达到条件。",
-      "pitfalls": ["超时不报错，看 done；要当失败就 flow.if + flow.stop。", "condition=url 时 value 填地址片段。"],
+      "pitfalls": ["超时不报错，看 done 与 lastReason；要当失败就 flow.if + flow.stop。", "condition=url 时 value 填地址片段。"],
       "refs": ["skills/browser", "fields/browser-locators"],
       "example": {
         "name": "等列表出现",
@@ -286,7 +286,7 @@
     "browser.extractList": {
       "aliases": ["抓列表", "extract list", "批量取字段"],
       "summary": "按条目定位器批量抓字段，输出对象列表。",
-      "pitfalls": ["fields 是 JSON 文本（字符串），不是对象。", "只取当前 DOM；翻页要循环。"],
+      "pitfalls": ["fields 是 JSON 文本（字符串），不是对象；非法相对选择器报错带字段键。", "只取当前 DOM；翻页要循环。"],
       "refs": ["skills/browser", "fields/browser-locators"],
       "example": {
         "name": "抓列表前 5 条",

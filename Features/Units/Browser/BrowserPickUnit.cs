@@ -31,6 +31,8 @@ public sealed class BrowserPickUnit : IStepUnit
             new OutputSpec("text", "文本", ValueKind.text),
             new OutputSpec("id", "id", ValueKind.text),
             new OutputSpec("className", "class", ValueKind.text),
+            new OutputSpec("candidates", "其他候选", ValueKind.list,
+                Description: "可选的多套候选定位器（每项含 kind / locator / matches）"),
         },
     };
 
@@ -51,5 +53,6 @@ public sealed class BrowserPickUnit : IStepUnit
         ctx.SetOutput("text", Value.FromText(BrowserUnitHelpers.Text(result, "text")));
         ctx.SetOutput("id", Value.FromText(BrowserUnitHelpers.Text(result, "id")));
         ctx.SetOutput("className", Value.FromText(BrowserUnitHelpers.Text(result, "className")));
+        ctx.SetOutput("candidates", BrowserUnitHelpers.JsonValue(result?["candidates"], Value.FromList()));
     }
 }

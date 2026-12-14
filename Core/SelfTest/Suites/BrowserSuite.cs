@@ -31,6 +31,7 @@ internal static class BrowserSuite
         cases.Add(new SelfTestCase("browser", "扩展版本三处一致", ExtensionVersionsMatch));
         cases.Add(new SelfTestCase("browser", "假 Host：请求 / 超时 / 断线", FakeHost));
         cases.Add(new SelfTestCase("browser", "单元声明与分类顺序", UnitDeclarations));
+        cases.Add(new SelfTestCase("browser", "表单失败文案列出字段键", FillFailureFormat));
         cases.Add(new SelfTestCase("browser", "拾取器：定位器参数契约", PickerContract));
         cases.Add(new SelfTestCase("browser", "拾取器：跨进程消息往返", PickProtocol));
         cases.Add(new SelfTestCase("browser", "拾取器：执行器开始 / 取消 / 超时", PickExecutor));
@@ -49,13 +50,27 @@ internal static class BrowserSuite
         Check.Equal("text~", BrowserLocator.Parse("text~=登录").By, "text 包含");
         Check.Equal("role", BrowserLocator.Parse("role=button[name=\"保存\"]").By, "role 前缀");
         Check.Equal("testid", BrowserLocator.Parse("testid=submit").By, "testid 前缀");
+        Check.Equal("label", BrowserLocator.Parse("label=用户名").By, "label 前缀");
+        Check.Equal("用户名", BrowserLocator.Parse("label=用户名").Value, "label 值");
+        Check.Equal("placeholder", BrowserLocator.Parse("placeholder=请输入手机号").By, "placeholder 前缀");
+        Check.Equal("请输入手机号", BrowserLocator.Parse("placeholder=请输入手机号").Value, "placeholder 值");
+        Check.Equal("role", BrowserLocator.Parse("role=button[name~=\"保存\"]").By, "role name~ 前缀");
+        Check.Equal("button[name~=\"保存\"]", BrowserLocator.Parse("role=button[name~=\"保存\"]").Value,
+            "role name~ 写法原样传给扩展（精确语义不变）");
 
         BrowserLocator nth = BrowserLocator.Parse("css=.row >> nth=3");
         Check.Equal(".row", nth.Value, "nth 前面的选择器");
         Check.Equal(3, nth.Index, "nth 解析");
+        Check.True(nth.ExplicitIndex, "写了 nth 就是显式索引");
+        Check.False(BrowserLocator.Parse("css=.row").ExplicitIndex, "没写 nth 不是显式索引");
+        BrowserLocator nthOne = BrowserLocator.Parse("css=.row >> nth=1");
+        Check.True(nthOne.ExplicitIndex && nthOne.Index == 1, "nth=1 也保留显式语义");
+        Check.Equal("css=.row >> nth=1", nthOne.ToString(), "显式 nth=1 不丢");
 
         Check.Equal(5, nth.WithIndex(5).Index, "参数 index 覆盖 nth");
         Check.Equal(3, nth.WithIndex(0).Index, "index 0 不覆盖 nth");
+        Check.True(nth.WithIndex(1).ExplicitIndex, "显式 index=1 也精确取第一个");
+        Check.Equal("css=.row >> nth=1", nth.WithIndex(1).ToString(), "index=1 序列化成显式 nth");
 
         Check.True(Throws(() => BrowserLocator.Parse("")), "空选择器报错");
         Check.True(Throws(() => BrowserLocator.Parse("css=")), "只有前缀报错");
@@ -240,6 +255,15 @@ internal static class BrowserSuite
         Check.False(BrowserUnitHelpers.SupportsBackgroundOpen("1.6.1"), "1.6.1 不支持（它不记当前标签）");
         Check.False(BrowserUnitHelpers.SupportsBackgroundOpen(""), "版本未知按不支持");
         Check.False(BrowserUnitHelpers.SupportsBackgroundOpen("abc"), "解析不了按不支持");
+
+        Check.True(BrowserUnitHelpers.SupportsElementV17("1.7.0"), "扩展 1.7.0 起支持新元素协议");
+        Check.True(BrowserUnitHelpers.SupportsElementV17(" 1.8.1 "), "更新的扩展也支持");
+        Check.False(BrowserUnitHelpers.SupportsElementV17("1.6.3"), "旧扩展不认新定位器 / 可见优先 / 多候选");
+        Check.False(BrowserUnitHelpers.SupportsElementV17(""), "版本未知按不支持");
+        string oldMessage = BrowserUnitHelpers.ElementExtensionMessage("1.6.3", "拾取网页元素");
+        Check.True(oldMessage.Contains("1.7.0", StringComparison.Ordinal) &&
+                   oldMessage.Contains("重新加载", StringComparison.Ordinal),
+            "旧扩展提示要写明 1.7.0 与重新加载：" + oldMessage);
     }
 
     /// <summary>显式 tab 覆盖到哪些单元；「跟随新标签页」的默认值与版本闸。</summary>
@@ -496,13 +520,49 @@ internal static class BrowserSuite
             .Any(input => input.Key == "locator" && input.Required), "点击要求 locator");
         Check.True(StepRegistry.Default.Get("browser.wait")!.Spec.Inputs
             .Any(input => input.Key == "condition" && input.Options?.Count == 6), "等待有六种条件");
+        Check.True(StepRegistry.Default.Get("browser.wait")!.Spec.Outputs
+            .Any(output => output.Key == "lastReason"), "等待输出带最后原因 lastReason");
+        Check.True(StepRegistry.Default.Get("browser.pick")!.Spec.Outputs
+            .Any(output => output.Key == "candidates"), "拾取输出带可选候选数组");
         Check.True(StepRegistry.Default.Get("browser.getHtml")!.Spec.Inputs
             .Any(input => input.Key == "html") == false, "读取 HTML 没有名为 html 的输入");
+
+        foreach (string key in new[] { "browser.extractList", "browser.fillForm" })
+        {
+            InputSpec fields = StepRegistry.Default.Get(key)!.Spec.Inputs.Single(input => input.Key == "fields");
+            Check.Equal(CodeLanguage.json, fields.Language, key + " 的 fields 按 JSON 高亮");
+        }
 
         Check.True(UnitCategories.Rank("浏览器") > UnitCategories.Rank("网络"),
             "浏览器分类排在网络后面");
         Check.True(UnitCategories.Rank("浏览器") < UnitCategories.Rank("窗口与程序"),
             "浏览器分类排在窗口与程序前面");
+    }
+
+    /// <summary>fillForm 全失败时列出多个缺失字段键（有界前 5 条），不只取第一条。</summary>
+    private static void FillFailureFormat()
+    {
+        var missing = new JsonArray();
+        for (int i = 1; i <= 7; i++)
+        {
+            missing.Add(new JsonObject
+            {
+                ["locator"] = "#field" + i,
+                ["error"] = "没有找到元素：css=#field" + i,
+            });
+        }
+
+        string text = BrowserFillFormUnit.DescribeFillFailure(missing);
+        Check.True(text.Contains("#field1", StringComparison.Ordinal) &&
+                   text.Contains("#field5", StringComparison.Ordinal),
+            "报错列出前 5 个缺失字段键：" + text);
+        Check.False(text.Contains("#field6", StringComparison.Ordinal),
+            "只列前 5 条，不无限展开");
+        Check.True(text.Contains("等 7 个", StringComparison.Ordinal), "写明总共有 7 个失败字段");
+        Check.True(text.Contains("没有找到元素", StringComparison.Ordinal), "保留各字段失败原因");
+
+        Check.Contains(BrowserFillFormUnit.DescribeFillFailure(new JsonArray()), "没有匹配到字段",
+            "空 missing 仍给默认原因");
     }
 
     /// <summary>拾取器只挂在「网页元素」上：会话 / 比较值这些参数不该出现这个入口。</summary>
@@ -555,7 +615,12 @@ internal static class BrowserSuite
         Check.Equal("editor", read?.Source ?? "", "来源往返");
 
         var dto = new BrowserPickResultDto(
-            "testid=save", "button[data-testid='save']", "button", "保存", "", "", 2);
+            "testid=save", "button[data-testid='save']", "button", "保存", "", "", 2,
+            new[]
+            {
+                new BrowserPickCandidateDto("role", "role=button[name=\"保存\"]", 1),
+                new BrowserPickCandidateDto("testid", "testid=save", 2),
+            });
         LinkMessage message = LinkMessage.Event(BrowserPickMethods.EventResult,
             new BrowserPickEvent("tok-1", true, Result: dto));
         BrowserPickEvent? evt = message.Read<BrowserPickEvent>();
@@ -565,6 +630,17 @@ internal static class BrowserSuite
         Check.Equal("button[data-testid='save']", evt?.Result?.Css ?? "", "CSS 往返");
         Check.Equal(2, evt?.Result?.Matches ?? 0, "匹配数往返");
         Check.Equal("保存", evt?.Result?.Text ?? "", "文本往返");
+        Check.Equal(2, evt?.Result?.Candidates?.Count ?? 0, "候选数组往返");
+        Check.Equal("role=button[name=\"保存\"]", evt?.Result?.Candidates?[0].Locator ?? "", "候选定位器往返");
+        Check.Equal(1, evt?.Result?.Candidates?[0].Matches ?? 0, "候选匹配数往返");
+
+        // 旧扩展不返回 candidates：新 DTO 仍能读，旧字段全在。
+        LinkMessage legacy = LinkMessage.Event(BrowserPickMethods.EventResult,
+            new BrowserPickEvent("tok-old", true, Result: new BrowserPickResultDto(
+                "css=#btn", "#btn", "button", "保存", "btn", "", 1)));
+        BrowserPickEvent? oldEvt = legacy.Read<BrowserPickEvent>();
+        Check.Equal("css=#btn", oldEvt?.Result?.Locator ?? "", "没有候选字段的旧结果仍能读");
+        Check.True(oldEvt?.Result?.Candidates == null, "旧结果没有候选数组时为 null");
 
         LinkMessage failed = LinkMessage.Event(BrowserPickMethods.EventResult,
             new BrowserPickEvent("tok-2", false, "已取消拾取", "cancel"));
@@ -590,6 +666,7 @@ internal static class BrowserSuite
             PickExecutorNoSession(events, signal);
             PickExecutorSingleFlight(events, signal);
             PickExecutorTimeout(events, signal);
+            PickExecutorOldExtension(events, signal);
         }
         finally
         {
@@ -619,6 +696,11 @@ internal static class BrowserSuite
                 ["id"] = "",
                 ["className"] = "",
                 ["matches"] = 1,
+                ["candidates"] = new JsonArray
+                {
+                    new JsonObject { ["kind"] = "testid", ["locator"] = "testid=save", ["matches"] = 1 },
+                    new JsonObject { ["kind"] = "text", ["locator"] = "text=保存", ["matches"] = 1 },
+                },
             }, null, null);
         }, out NamedPipeServerStream server);
 
@@ -630,10 +712,12 @@ internal static class BrowserSuite
             BrowserPickEvent evt = WaitPick(events, signal, "ok-1");
             Check.Equal("element.pick", seenMethod, "假 Host 收到拾取命令");
             Check.Equal(5000, seenTimeout, "超时参数传给页面");
-            Check.True(seenHierarchy, "要求父子层级");
+            Check.False(seenHierarchy, "不再传死的 hierarchy 参数");
             Check.True(evt.Ok, "拾取成功");
             Check.Equal("testid=save", evt.Result?.Locator ?? "", "定位器带回");
             Check.Equal(1, evt.Result?.Matches ?? -1, "匹配数带回");
+            Check.Equal(2, evt.Result?.Candidates?.Count ?? 0, "候选数组带回");
+            Check.Equal("text=保存", evt.Result?.Candidates?[1].Locator ?? "", "候选内容带回");
         }
         finally
         {
@@ -736,6 +820,37 @@ internal static class BrowserSuite
         }
     }
 
+    private static void PickExecutorOldExtension(
+        ConcurrentQueue<BrowserPickEvent> events, AutoResetEvent signal)
+    {
+        bool called = false;
+        BrowserBridge bridge = ConnectFakePick(command =>
+        {
+            called = true;
+            return new FakePickReply(true, new JsonObject { ["locator"] = "css=#btn" }, null, null);
+        }, out NamedPipeServerStream server, version: "1.6.3");
+
+        try
+        {
+            BrowserPickHost.SessionResolver = (_, _) => bridge;
+            Check.True(StartPick("old-ext-1", 5000).Started, "旧扩展也先接受，结果异步回推");
+
+            BrowserPickEvent evt = WaitPick(events, signal, "old-ext-1");
+            Check.False(evt.Ok, "旧扩展拾取被拒而不是静默按旧行为跑");
+            Check.Equal("precondition", evt.Code ?? "", "旧扩展失败性质");
+            Check.False(called, "旧扩展根本没收到 element.pick");
+            Check.True((evt.Error ?? "").Contains("1.7.0", StringComparison.Ordinal) &&
+                       (evt.Error ?? "").Contains("重新加载", StringComparison.Ordinal),
+                "旧扩展提示写明升级与重新加载：" + evt.Error);
+        }
+        finally
+        {
+            BrowserPickHost.SessionResolver = null;
+            bridge.Dispose();
+            server.Dispose();
+        }
+    }
+
     private static BrowserPickStartReply StartPick(string token, int timeoutMs)
     {
         LinkMessage reply = BrowserPickHost.Handle(LinkMessage.Request(1, BrowserPickMethods.Start,
@@ -768,7 +883,8 @@ internal static class BrowserSuite
     private static BrowserBridge ConnectFakePick(
         Func<JsonObject, FakePickReply> handle,
         out NamedPipeServerStream server,
-        Action<JsonObject>? onCancel = null)
+        Action<JsonObject>? onCancel = null,
+        string version = "1.7.0")
     {
         string pipe = BrowserProtocol.PipePrefix + ".pick." + Guid.NewGuid().ToString("N")[..8];
         string token = "token-" + Guid.NewGuid().ToString("N")[..8];
@@ -816,7 +932,7 @@ internal static class BrowserSuite
         thread.Start();
 
         var info = new BrowserHostInfo(Environment.ProcessId, pipe, token,
-            "chrome", "default", "1.0.0", "1.0.0", 1);
+            "chrome", "default", "1.0.0", version, 1);
         return BrowserBridge.Connect(info, 3000);
     }
 

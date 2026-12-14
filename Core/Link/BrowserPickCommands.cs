@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 namespace LTools.Core.Link;
 
 /// <summary>
@@ -32,9 +34,13 @@ internal sealed record BrowserPickStartReply(bool Started, string? Error = null)
 /// <summary>取消某个拾取（<see cref="Token"/> 是开始时的票号）。</summary>
 internal sealed record BrowserPickCancelRequest(string Token);
 
+/// <summary>拾取器为同一个元素生成的一套候选定位器与其当前匹配数。</summary>
+internal sealed record BrowserPickCandidateDto(string Kind, string Locator, int Matches);
+
 /// <summary>
 /// 拾取到的元素信息。<see cref="Locator"/> 是 LTools 定位器（编辑器回填、剪贴板默认复制这个），
 /// <see cref="Css"/> 是纯 CSS（扩展面板的「复制 CSS」用），<see cref="Matches"/> 是定位器在当前页面的匹配数。
+/// <see cref="Candidates"/> 是可选的新字段：旧扩展不返回时为空，旧客户端忽略它即可。
 /// </summary>
 internal sealed record BrowserPickResultDto(
     string Locator,
@@ -43,7 +49,8 @@ internal sealed record BrowserPickResultDto(
     string Text,
     string Id,
     string ClassName,
-    int Matches);
+    int Matches,
+    IReadOnlyList<BrowserPickCandidateDto>? Candidates = null);
 
 /// <summary>
 /// 一次拾取的结果。<see cref="Ok"/> = false 时 <see cref="Code"/> 是失败性质

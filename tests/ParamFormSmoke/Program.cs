@@ -453,7 +453,7 @@ internal static partial class Program
             Content = page,
             Width = 420,
             Height = 420,
-            WindowStyle = WindowStyle.None,
+            WindowStyle = System.Windows.WindowStyle.None,
             ShowInTaskbar = false,
             ShowActivated = false,
         };
@@ -2160,6 +2160,11 @@ internal static partial class Program
         json.In["text"] = StepArg.FromText("{\"a\":1,\"b\":[2,3]}");
         program.Steps.Add(json);
 
+        var extract = new Step { Unit = "browser.extractList" };
+        extract.In["itemLocator"] = StepArg.FromText("css=.row");
+        extract.In["fields"] = StepArg.FromText("{\"标题\":\".title\"}");
+        program.Steps.Add(extract);
+
         var editor = new ActionEditorWindow("冒烟", new ActionDto { Name = "长文本框冒烟", Program = program });
         editor.Show();
         editor.UpdateLayout();
@@ -2191,6 +2196,12 @@ internal static partial class Program
         Check(jsonEditor?.Format() == true, "JSON 框内格式化成功");
         Check(jsonEditor?.Text.Contains("\"a\": 1", StringComparison.Ordinal) == true,
             $"JSON 格式化补空格（实际「{jsonEditor?.Text}」）");
+
+        Call(editor, "OpenRootEdit", extract, program.Steps, 3, false);
+        editor.UpdateLayout();
+        SyntaxEditor? extractFields = DrawerSyntax(editor);
+        Check(extractFields?.SyntaxLanguage == CodeLanguage.json,
+            "browser.extractList 的 fields 按 JSON 高亮");
 
         editor.GetType()
             .GetField("_saved", Any)?.SetValue(editor, true);
@@ -2676,7 +2687,7 @@ internal static partial class Program
             Content = viewer,
             Width = 250,
             Height = 200,
-            WindowStyle = WindowStyle.None,
+            WindowStyle = System.Windows.WindowStyle.None,
             ShowInTaskbar = false,
             ShowActivated = false,
         };
@@ -2748,7 +2759,7 @@ internal static partial class Program
             Content = outer,
             Width = 250,
             Height = 200,
-            WindowStyle = WindowStyle.None,
+            WindowStyle = System.Windows.WindowStyle.None,
             ShowInTaskbar = false,
             ShowActivated = false,
         };
@@ -2857,7 +2868,7 @@ internal static partial class Program
             Content = combo,
             Width = 320,
             Height = 200,
-            WindowStyle = WindowStyle.None,
+            WindowStyle = System.Windows.WindowStyle.None,
             ShowInTaskbar = false,
             ShowActivated = false,
         };

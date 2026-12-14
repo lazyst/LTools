@@ -1616,6 +1616,12 @@ internal static class KnowledgeSuite
         Check.True(browser.Contains("allowedHosts"), "skills/browser 应说明站点白名单");
         Check.True(browser.Contains("没有干跑"), "skills/browser 应说明真实执行纪律");
         Check.True(browser.Contains("browser.pick"), "skills/browser 应标注拾取器需要人操作");
+        Check.True(browser.Contains("label=") && browser.Contains("placeholder="),
+            "skills/browser 应说明 label= 与 placeholder= 表单定位");
+        Check.True(browser.Contains("name~="), "skills/browser 应说明 role name~= 包含匹配");
+        Check.True(browser.Contains("candidates") && browser.Contains("hiddenMatches"),
+            "skills/browser 应说明探针多候选与 0 命中诊断");
+        Check.True(browser.Contains("lastReason"), "skills/browser 应说明等待超时的 lastReason");
         string script = FullContent("skills/script");
         Check.True(script.Contains("lt.Actions") && script.Contains("Main"),
             "skills/script 应说明 Main 与 lt.Actions");

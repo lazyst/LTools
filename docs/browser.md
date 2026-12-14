@@ -58,7 +58,7 @@ browser-extension/（MV3，随包，用户本地加载）
 命令面（`background.js` 的 `dispatch`）：`ping`、`cancel`、`tabs.list/create/newWindow/activate/close/info`、
 `page.navigate/reload/back/forward/info/capture/captureRegion/metrics/scrollTo`、`script.execute`、
 `cookies.get/set/delete`、`downloads.click/get`、`network.list/wait`、
-`element.find/click/type/press/hover/select/check/focus/scroll/getText/getHtml/getAttribute/getValue/getCount/probe/upload/uploadBegin/uploadChunk/uploadEnd/uploadAbort/extractList/fillForm/pick/cancel/selector`。
+`element.find/click/type/press/hover/select/check/focus/scroll/getText/getHtml/getAttribute/getValue/getCount/probe/upload/uploadBegin/uploadChunk/uploadEnd/uploadAbort/extractList/fillForm/pick/cancel`。
 
 约束：
 
@@ -81,6 +81,10 @@ browser-extension/（MV3，随包，用户本地加载）
   下拉与上传请用 `browser.select` / `browser.upload`。
 - 元素被覆盖层挡住（`pointer-events:none`、自定义控件）时，`auto` 模式会退回合成点击；
   `cdp` 模式按 `notfound` 失败，不会悄悄换实现。
+- 扩展版本：`manifest.json`、`background.js` 的 `VERSION`、`BrowserProtocol.ExtensionVersion` 三处同步为
+  `1.7.0`。本批新增的表单定位、可见优先、拾取候选与探针诊断都在 1.7.0 扩展侧；旧扩展连新程序执行任何
+  `element.*` 操作（含 `browser.pick` 与只读探针）会按 `precondition` 提示先「安装 / 修复扩展」并到扩展页
+  「重新加载」，不会静默按旧规则跑。协议新字段（拾取结果的 `candidates`）是可选字段，旧字段保持不变。
 
 ## 4. 定位器
 
@@ -91,15 +95,27 @@ css=.order-row
 xpath=//button[text()="保存"]
 text=登录          # 精确
 text~=登录         # 包含
-role=button[name="保存"]
+role=button[name="保存"]    # 名称精确
+role=button[name~="保存"]   # 名称包含
 testid=submit      # data-testid / data-test / data-qa
+label=用户名        # <label for> / 包裹 label / aria-label，必要时回退 placeholder
+placeholder=请输入手机号
 css=.row >> nth=2  # 第 2 个，从 1 开始
 ```
 
 - 无前缀 = `css=`。
-- 步骤参数 `index` 覆盖定位器末尾的 `nth`；`0` 表示不覆盖。
+- `role=` 的可访问名按 aria → label 关联 → 可见文字 → title / alt / value / placeholder 计算，
+  空白折叠；`name=` 精确相等，`name~=` 是包含。
+- 没写 `>> nth` 且 `index` 未指定时，多匹配取第一个**可见、未禁用、未被遮挡**的候选；一个都没有
+  就按 `notfound` 失败并列出各候选状态。遮挡判断只用 `elementFromPoint`，**只对视口内元素有效**，
+  视口外候选不做遮挡判断（视为可操作）。
+- 显式 `>> nth=N` 或 `index=N`（含 `nth=1` / `index=1`）仍精确取第 N 个，行为不变；`index` 覆盖
+  locator 末尾的 `nth`，`0` 表示不覆盖。
 - 每步重新定位，不跨步骤缓存元素句柄。
 - 找不到 / 被禁用 = `notFound`；等待超时 = `timeout`；扩展没连 / 页面不能注入 = `precondition`。
+- 命中类失败 / 超时的错误保留最后一次具体原因（没有找到 / 不可见 / 被遮挡 / 被禁用 / nth 越界），
+  只在失败收尾补一次只读的当前匹配数与 `page.info`，合成「等了多久 + 最后原因 + 当前匹配数 +
+  页面标题 / 地址」；不会在每轮轮询里多查一次。
 
 ## 4.1 网页元素拾取器
 
@@ -111,12 +127,19 @@ css=.row >> nth=2  # 第 2 个，从 1 开始
 | 扩展面板「拾取网页元素」 | 复制到剪贴板 + 记住上次结果 | 否 |
 | 浏览器右键「LTools：拾取网页元素…」 | 同上，并从右键元素开始 | 否 |
 
-- 交互：高亮框跟随鼠标，信息条显示元素、定位器与匹配数；滚轮向上切父元素、向下切第一个子元素
-  （切完先锁定，鼠标移出当前元素范围再恢复跟随）；Enter / 单击确认，Esc 取消。信息条用 `textContent` 写，不拼 HTML。
-- 返回：`locator`（LTools 定位器）、`css`（纯 CSS）、`tag` / `text` / `id` / `className`（`class` 属性）/
-  `matches`（定位器在当前页的匹配数）/ `attributes`（id / name / type / data-testid / data-test / data-qa /
-  aria-label / placeholder / role 里非空的）。v1 不返回候选列表；`matches > 1` 时 HUD 和编辑器都提示
-  「可能不唯一」，不阻止保存。
+- 交互：高亮框跟随鼠标，信息条显示元素、当前候选定位器与匹配数；滚轮 / ↑↓ 切父元素与子元素
+  （切完先锁定，鼠标移出当前元素范围再恢复跟随）；`Tab` / `]`（`Shift+Tab` / `[` 反向）循环切换候选，
+  `←` / `→` 在当前候选的多个匹配里选第 N 个；Enter / 单击确认，Esc 取消。按键都在 capture 阶段
+  `preventDefault`，不抢页面按键；信息条用 `textContent` 写，不拼 HTML。
+- 候选：同一个元素同时生成 role / testid / label / placeholder / text / 短 CSS / id 多套候选，各带实时
+  匹配数；易变 id（`:r1:`、`mui-123`、`radix-` 等）被过滤，优先稳定属性。候选按匹配数比较，
+  多匹配时确认的定位器末尾带 `>> nth=N` 精确指向所选第 N 个。
+- 返回：`locator`（LTools 定位器，仍是唯一存盘文本）、`css`（纯 CSS）、`tag` / `text` / `id` / `className`
+  / `matches`（定位器在当前页的匹配数）/ `attributes`（id / name / type / data-testid / data-test / data-qa /
+  aria-label / placeholder / role 里非空的）/ `candidates`（可选数组：每项 `kind` / `locator` / `matches`，
+  旧字段不变、旧客户端忽略即可）。`matches > 1` 时 HUD 和编辑器仍提示「可能不唯一」。
+- `background.js` 存 `lastPick` 时也带上可选的 `candidates`；编辑器只把选中的 `locator` 文本写回参数，
+  不为候选新增动作参数模式。
 - 约束：一次只允许一个拾取；正在运行动作时拒绝（先停再拾取）。`browser.pick` 单元仍在，供动作运行时拾取。
   MCP agent 不能自己调用它（需要人点选，`ltools_staging_run` 会返回 `needs_human`）；它应改用只读工具
   `ltools_browser_inspect`，或让用户拾取后把定位器交给它。
@@ -134,8 +157,11 @@ agent 看页面 / 找定位器不要再建临时动作，直接用这三个工�
 | `ltools_browser_tabs` | 列 / 激活 / 关闭标签页（`action` = `list` / `activate` / `close`） |
 | `ltools_browser_inspect` | 只读工具：不带 `locator` = 页面大纲；带 `locator` = 元素详情；再带 `fields` = 批量取字段 |
 
-- 大纲：`url` / `title` / 可交互元素（每个带候选 `locator` 与 `matches`）/ 标题 / 地标 / 高频 `class`，
-  agent 先看 `classes` 找容器，再看 `elements` 找入口。
+- 大纲：`url` / `title` / 可交互元素（每个带 `candidates` 多套候选与各自 `matches`；`locator` / `matches`
+  是首选候选）/ 标题 / 地标 / 高频 `class`，agent 先看 `classes` 找容器，再看 `elements` 找入口。
+- 元素详情：`candidates` 与拾取器共用同一份候选生成规则（过滤易变 id）；0 命中时返回 `count=0`、
+  `hiddenMatches`（被可见性过滤掉的隐藏匹配数）与 `near`（最接近的前几个候选：相近文本 / aria-label /
+  相似 class / 同角色，各带 `locator` / `matches` / `why`）。
 - 批量取字段：`fields` 是 JSON 对象，`"a@href"` = 子元素 `a` 的 `href`，`"@href"` = 元素自己的 `href`，
   `""` = 元素文本；例如 `{"链接":"a@href","标题":".title"}`。
 - 不点击、不滚动、不等待；真正改页面的步骤仍写进草稿（`browser.click` / `browser.type` / …）。
@@ -166,7 +192,7 @@ agent 看页面 / 找定位器不要再建临时动作，直接用这三个工�
 | `browser.check` | 勾选网页控件 | `locator` / `checked` / `timeoutMs` | `checked` / `tag` / `text` / `count` |
 | `browser.focus` | 聚焦网页元素 | `locator` / `timeoutMs` | `focused` / `tag` / `count` |
 | `browser.scroll` | 滚动网页 | `locator`（可空） / `to` / `timeoutMs` | `scrolled` / `x` / `y` / `tag` |
-| `browser.wait` | 等待网页状态 | `condition` / `locator` / `value` / `timeoutMs` | `done` / `count` / `text` / `url` / `elapsedMs` |
+| `browser.wait` | 等待网页状态 | `condition` / `locator` / `value` / `timeoutMs` | `done` / `count` / `text` / `url` / `elapsedMs` / `lastReason` |
 | `browser.getAttribute` | 读取网页属性 | `locator` / `attribute` / `property` / `timeoutMs` | `value` / `values` / `count` |
 | `browser.getValue` | 读取网页值 | `locator` / `timeoutMs` | `value` / `count` |
 | `browser.getCount` | 数网页元素 | `locator` / `timeoutMs` | `count` / `found` |
@@ -200,7 +226,8 @@ agent 看页面 / 找定位器不要再建临时动作，直接用这三个工�
   （Chrome 在这种状态下报 `No current window`）；其它失败照原样抛出。
   不勾「新标签页」仍是「当前标签页跳转」——目标是最近打开的标签（没有才用活动标签），没有活动标签页就按 `precondition` 失败。
 - `browser.wait` 的六种条件：`exists` / `visible` / `hidden` / `text` / `url` / `count`。
-  **超时只把 `done` 置 false，不中断动作**；要按失败处理就在步骤上配「失败时停止 / 重试」。
+  **超时只把 `done` 置 false，不中断动作**；`lastReason` 输出最后一次没达成的原因（不可见 / 被遮挡 /
+  文本不包含 / 地址不包含 / 数量不符等），要按失败处理就在步骤上配「失败时停止 / 重试」。
 - 点击 / 悬停 / 按键 / 输入优先走真实输入（见上）；`InputMode = synthetic` 时退回合成事件，
   合成按键只覆盖 Ctrl/Cmd+A 全选、Tab 切换焦点、Escape 失焦、输入框里 Enter 提交表单。
   `cdp` 模式下浏览器不支持 / 开发者工具占用会直接按 `precondition` 失败，不会悄悄换实现。
@@ -229,7 +256,7 @@ agent 看页面 / 找定位器不要再建临时动作，直接用这三个工�
 | `browser.getCookies` | 读取网页 Cookie | `url`（可空 = 当前标签） | `cookies` / `count` / `url` |
 | `browser.setCookie` | 写入网页 Cookie | `name` / `value` / `url` / `domain` / `path` / `sameSite` / `secure` / `httpOnly` / `expirationDays` | `cookie` / `name` |
 | `browser.deleteCookies` | 删除网页 Cookie | `name` / `url` | `removed` / `name` |
-| `browser.pick` | 拾取网页元素 | `timeoutMs` | `locator` / `css` / `matches` / `tag` / `text` / `id` / `className` |
+| `browser.pick` | 拾取网页元素 | `timeoutMs` | `locator` / `css` / `matches` / `tag` / `text` / `id` / `className` / `candidates` |
 | `browser.extractList` | 提取网页列表 | `itemLocator` / `fields`(JSON) / `limit` | `items` / `count` / `total` |
 | `browser.fillForm` | 填写网页表单 | `fields`(JSON) | `filled` / `missing` / `count` |
 | `browser.waitResponse` | 等待网页响应 | `urlContains` / `status` / `tab` / `timeoutMs` | `url` / `status` / `method` / `type` / `elapsedMs` |
@@ -247,9 +274,10 @@ agent 看页面 / 找定位器不要再建临时动作，直接用这三个工�
   不需要调试端口，单次总量限制 48 MB。
 - 下载：点击后扩展只等「下载开始」，完成状态由 LTools 侧轮询 `downloads.get`，停止热键能打断。
 - Cookie：`url` 留空用最近打开的标签（没有才用活动标签）；值按原样输出，不会写日志。
-- 列表：`fields` 是 JSON 对象，键 = 输出字段，值 = 相对选择器；`a@href` 读属性，空字符串读元素文本。
-- 表单：`fields` 是 JSON 对象，键 = 选择器，值 = 内容；自动识别输入框 / 下拉 / 复选框，
-  失败字段进 `missing`，一个都没填上才按失败处理。
+- 列表：`fields` 是 JSON 文本（编辑器按 JSON 高亮），键 = 输出字段，值 = 相对选择器；`a@href` 读属性，
+  空字符串读元素文本。某个字段的相对选择器非法时按 `precondition` 报错，并写明字段键与选择器。
+- 表单：`fields` 是 JSON 文本（编辑器按 JSON 高亮），键 = 选择器，值 = 内容；自动识别输入框 / 下拉 /
+  复选框，失败字段进 `missing`，一个都没填上才按失败处理，报错列出全部缺失键（有界前 5 条）。
 - 等响应：扩展用 `webRequest.onCompleted` 记最近 300 条响应；`waitResponse` 从命令开始时按序号等，
   地址 / 状态码匹配就返回，超时按 `timeout` 失败。
 
