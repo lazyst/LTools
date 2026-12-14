@@ -146,6 +146,7 @@ internal static class Program
         string dataRoot = Path.Combine(root, "data");
         string appDir = Path.Combine(root, "app");
         string profile = Path.Combine(root, "profile");
+        string hostRoot = Path.Combine(root, "local", "LTools", "browser-host");
         string hostsDir = Path.Combine(dataRoot, "browser", "hosts");
         string extensionDir = Path.Combine(dataRoot, "browser", "extension");
 
@@ -169,12 +170,30 @@ internal static class Program
         Process? chrome = null;
         try
         {
-            var installer = new BrowserInstaller(dataRoot, appDir);
+            // 升级路径：先放一个旧版本副本与旧 manifest，再用当前版本触发启动刷新。
+            var legacy = new BrowserInstaller(dataRoot, appDir, hostRoot, "0.0.1");
+            legacy.Install(writeRegistry: false);
+            string legacyDir = Path.Combine(hostRoot, "0.0.1");
+            Check(Directory.Exists(legacyDir), "旧版本宿主副本已建立");
+
+            var installer = new BrowserInstaller(dataRoot, appDir, hostRoot);
+            BrowserHostRefreshResult refresh = installer.EnsureHost();
+            Check(refresh.Copied, "升级后 EnsureHost 复制新版本副本");
+            Check(Path.GetFullPath(refresh.HostExe).StartsWith(
+                      Path.GetFullPath(hostRoot) + Path.DirectorySeparatorChar,
+                      StringComparison.OrdinalIgnoreCase), "宿主副本在 LOCALAPPDATA 根下");
+            Check(!Path.GetFullPath(refresh.HostExe).StartsWith(
+                      Path.GetFullPath(appDir) + Path.DirectorySeparatorChar,
+                      StringComparison.OrdinalIgnoreCase), "宿主副本不在安装目录内");
+            Check(!Directory.Exists(legacyDir), "升级刷新清掉旧版本副本");
+
             BrowserInstallResult install = installer.Install(writeRegistry: true);
             Check(install.Warnings.Count == 0, "安装器没有警告：" + string.Join(" / ", install.Warnings));
             Check(install.Registered.Contains(browser, StringComparer.OrdinalIgnoreCase),
                 "写了 Native Host 注册表项：" + string.Join(",", install.Registered));
             Check(File.Exists(Path.Combine(extensionDir, "manifest.json")), "扩展复制到数据根");
+            Check(string.Equals(install.HostExe, refresh.HostExe, StringComparison.OrdinalIgnoreCase),
+                "安装过的清单与刷新后的副本路径一致");
 
             chrome = Launch(exe, profile, extensionDir);
             Console.WriteLine($"浏览器：{browser}（{exe}）");
@@ -190,6 +209,38 @@ internal static class Program
             }
 
             Check(connected, "扩展连上了 Native Host");
+
+            // 锁验证：宿主正连着浏览器，安装目录里的同名 exe 仍可覆盖，且没有宿主进程在安装目录内。
+            if (connected)
+            {
+                string installHost = Path.Combine(appDir, "LTools.BrowserHost.exe");
+                bool overwritten = true;
+                try { File.WriteAllText(installHost, "overwritten-while-host-connected"); }
+                catch { overwritten = false; }
+                Check(overwritten, "宿主保持连接时安装目录同名文件可覆盖");
+
+                string appPrefix = Path.GetFullPath(appDir) + Path.DirectorySeparatorChar;
+                string hostPrefix = Path.GetFullPath(hostRoot) + Path.DirectorySeparatorChar;
+                var paths = new List<string>();
+                foreach (Process process in Process.GetProcessesByName("LTools.BrowserHost"))
+                {
+                    using (process)
+                    {
+                        try
+                        {
+                            string? path = process.MainModule?.FileName;
+                            if (!string.IsNullOrEmpty(path)) paths.Add(Path.GetFullPath(path));
+                        }
+                        catch { /* 读不到路径就跳过 */ }
+                    }
+                }
+
+                Check(!paths.Any(path => path.StartsWith(appPrefix, StringComparison.OrdinalIgnoreCase)),
+                    "没有运行中的 LTools.BrowserHost.exe 位于安装目录内：" + string.Join("；", paths));
+                Check(paths.Any(path => path.StartsWith(hostPrefix, StringComparison.OrdinalIgnoreCase)),
+                    "有运行中的 LTools.BrowserHost.exe 位于副本目录：" + string.Join("；", paths));
+            }
+
             if (!connected)
             {
                 Console.Error.WriteLine("发现目录：" + hostsDir +

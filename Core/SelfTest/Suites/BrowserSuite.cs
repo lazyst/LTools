@@ -28,6 +28,11 @@ internal static class BrowserSuite
         cases.Add(new SelfTestCase("browser", "「打开网页」前台 / 后台三态", OpenMode));
         cases.Add(new SelfTestCase("browser", "显式标签页与跟随新标签页", ExplicitTabAndFollow));
         cases.Add(new SelfTestCase("browser", "安装器复制扩展与 manifest", InstallerCopy));
+        cases.Add(new SelfTestCase("browser", "宿主副本按版本落盘与 manifest 指向", HostDeploymentPaths));
+        cases.Add(new SelfTestCase("browser", "宿主副本同版本不重拷、升级换新清旧", HostUpgrade));
+        cases.Add(new SelfTestCase("browser", "旧宿主目录被占用时清理跳过", HostCleanupLocked));
+        cases.Add(new SelfTestCase("browser", "后台刷新与安装共用部署锁排队", HostDeployLockSerializes));
+        cases.Add(new SelfTestCase("browser", "宿主 exe 版本与主程序一致", HostVersionMatchesApp));
         cases.Add(new SelfTestCase("browser", "扩展版本三处一致", ExtensionVersionsMatch));
         cases.Add(new SelfTestCase("browser", "假 Host：请求 / 超时 / 断线", FakeHost));
         cases.Add(new SelfTestCase("browser", "单元声明与分类顺序", UnitDeclarations));
@@ -300,30 +305,34 @@ internal static class BrowserSuite
         string root = TempDir("install");
         string dataRoot = Path.Combine(root, "data");
         string appDir = Path.Combine(root, "app");
-        Directory.CreateDirectory(appDir);
-        Directory.CreateDirectory(Path.Combine(appDir, BrowserProtocol.ExtensionFolder));
-        File.WriteAllText(Path.Combine(appDir, BrowserProtocol.ExtensionFolder, "manifest.json"),
-            "{\"version\":\"1.0.0\",\"permissions\":[\"debugger\",\"identity.email\"]}");
-        File.WriteAllText(Path.Combine(appDir, BrowserProtocol.ExtensionFolder, "background.js"), "//");
-        File.WriteAllText(Path.Combine(appDir, "LTools.BrowserHost.exe"), "");
+        string hostRoot = Path.Combine(root, "local", "LTools", "browser-host");
+        MakeFakeApp(appDir);
 
         try
         {
-            var installer = new BrowserInstaller(dataRoot, appDir);
+            var installer = new BrowserInstaller(dataRoot, appDir, hostRoot);
+            string expectedVersion = BrowserHostDeployer.ResolveVersion(
+                Path.Combine(appDir, BrowserHostDeployer.HostExeName));
+            string expectedHost = Path.Combine(hostRoot, expectedVersion,
+                BrowserHostDeployer.HostExeName);
+
             // Status 只认本数据根的注册；仍比较前后数量，确保 Install(writeRegistry:false) 真没写。
             int registeredBefore = installer.Status().Registered.Count;
             BrowserInstallResult result = installer.Install(writeRegistry: false);
 
             Check.True(File.Exists(Path.Combine(result.ExtensionDir, "manifest.json")), "扩展被复制");
             Check.True(File.Exists(Path.Combine(result.ExtensionDir, "background.js")), "扩展资源被复制");
-            Check.Equal(Path.Combine(appDir, "LTools.BrowserHost.exe"), result.HostExe, "Host 路径");
+            Check.Equal(expectedHost, result.HostExe, "Host 路径指向外置版本副本");
+            Check.True(File.Exists(expectedHost), "宿主副本被复制");
+            Check.True(!DevicePath(result.HostExe).StartsWith(DevicePath(appDir) + Path.DirectorySeparatorChar,
+                StringComparison.OrdinalIgnoreCase), "宿主副本不在安装目录内");
 
             string manifest = Path.Combine(result.NativeHostDir, "chrome.json");
             Check.True(File.Exists(manifest), "写了 Chrome Native Host manifest");
 
             JsonNode? node = JsonNode.Parse(File.ReadAllText(manifest));
             Check.Equal(BrowserProtocol.NativeHostName, node?["name"]?.GetValue<string>(), "host 名");
-            Check.Equal(result.HostExe, node?["path"]?.GetValue<string>(), "manifest 指向 Host");
+            Check.Equal(result.HostExe, node?["path"]?.GetValue<string>(), "manifest 指向副本 Host");
             Check.Equal("chrome-extension://" + BrowserProtocol.ExtensionId + "/",
                 node?["allowed_origins"]?[0]?.GetValue<string>(), "allowed_origins 固定扩展 ID");
 
@@ -349,8 +358,11 @@ internal static class BrowserSuite
                 File.ReadAllText(Path.Combine(result.ExtensionDir, "manifest.json")));
             Check.True(HasPermission(chromeCopy, "debugger"), "Chrome 扩展带 debugger 权限");
 
-            string hostConfig = Path.Combine(appDir, BrowserProtocol.HostConfigFile);
-            Check.True(File.Exists(hostConfig), "写了 browser-host.json");
+            string hostConfig = Path.Combine(Path.GetDirectoryName(result.HostExe)!,
+                BrowserProtocol.HostConfigFile);
+            Check.True(File.Exists(hostConfig), "副本同目录写了 browser-host.json");
+            Check.False(File.Exists(Path.Combine(appDir, BrowserProtocol.HostConfigFile)),
+                "安装目录不再写 browser-host.json");
             Check.Equal(Path.GetFullPath(dataRoot),
                 JsonNode.Parse(File.ReadAllText(hostConfig))?["dataRoot"]?.GetValue<string>(),
                 "dataRoot 写对");
@@ -363,6 +375,7 @@ internal static class BrowserSuite
             // 自测绝不能动真实注册表：只清临时数据根，注册表留给真实安装 / 卸载。
             installer.Uninstall(deleteExtension: true, deleteRegistry: false);
             Check.False(Directory.Exists(result.ExtensionDir), "卸载删掉了扩展副本");
+            Check.False(File.Exists(expectedHost), "卸载尽力删掉了宿主副本");
             Check.False(installer.Status().ExtensionInstalled, "卸载后状态为未安装");
         }
         finally
@@ -370,6 +383,238 @@ internal static class BrowserSuite
             TryDeleteDir(root);
         }
     }
+
+    private static void HostDeploymentPaths()
+    {
+        string root = TempDir("host-paths");
+        string dataRoot = Path.Combine(root, "data");
+        string appDir = Path.Combine(root, "app");
+        string hostRoot = Path.Combine(root, "local", "LTools", "browser-host");
+        MakeFakeApp(appDir, selfContained: true);
+        File.WriteAllText(Path.Combine(appDir, "Fake.Runtime.dll"), "runtime");
+        File.WriteAllText(Path.Combine(appDir, "fake.native.dll"), "native");
+
+        try
+        {
+            string expectedBase = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "LTools", "browser-host");
+            Check.Equal(Path.GetFullPath(expectedBase),
+                Path.GetFullPath(BrowserHostDeployer.DefaultHostRoot), "默认副本根在 LOCALAPPDATA 下");
+
+            var installer = new BrowserInstaller(dataRoot, appDir, hostRoot, "3.1.4");
+            Check.Equal("3.1.4", installer.HostVersion, "HostVersion 按宿主版本");
+
+            // 没装过（没有 manifest）时启动刷新什么都不做，不提前复制几十 MB。
+            BrowserHostRefreshResult nothing = installer.EnsureHost();
+            Check.False(nothing.Copied, "没装过浏览器桥不复制");
+            Check.False(Directory.Exists(hostRoot), "没装过浏览器桥不建副本根目录");
+
+            BrowserInstallResult result = installer.Install(writeRegistry: false);
+            string versionDir = Path.Combine(hostRoot, "3.1.4");
+            string expectedExe = Path.Combine(versionDir, BrowserHostDeployer.HostExeName);
+            Check.Equal(expectedExe, result.HostExe, "副本目标路径按版本");
+            Check.True(File.Exists(expectedExe), "副本 exe 存在");
+            Check.True(File.Exists(Path.Combine(versionDir, "LTools.BrowserHost.dll")), "宿主 dll 一并复制");
+            Check.True(File.Exists(Path.Combine(versionDir, "LTools.BrowserHost.deps.json")), "宿主 deps 一并复制");
+            Check.True(File.Exists(Path.Combine(versionDir, "LTools.BrowserHost.runtimeconfig.json")),
+                "宿主 runtimeconfig 一并复制");
+            Check.True(File.Exists(Path.Combine(versionDir, "Fake.Runtime.dll")), "自包含运行时资产被复制");
+            Check.True(File.Exists(Path.Combine(versionDir, "fake.native.dll")), "自包含 native 资产被复制");
+            Check.False(File.Exists(Path.Combine(appDir, "browser-host.json")),
+                "安装目录没有 browser-host.json");
+
+            foreach (string browser in new[] { "chrome", "edge", "brave", "vivaldi", "chromium", "firefox" })
+            {
+                string manifest = Path.Combine(dataRoot, "browser", "native-host", browser + ".json");
+                JsonNode? node = JsonNode.Parse(File.ReadAllText(manifest));
+                Check.Equal(expectedExe, node?["path"]?.GetValue<string>(),
+                    browser + " manifest 指向副本");
+            }
+        }
+        finally
+        {
+            TryDeleteDir(root);
+        }
+    }
+
+    private static void HostUpgrade()
+    {
+        string root = TempDir("host-upgrade");
+        string dataRoot = Path.Combine(root, "data");
+        string appDir = Path.Combine(root, "app");
+        string hostRoot = Path.Combine(root, "local", "LTools", "browser-host");
+        MakeFakeApp(appDir);
+        File.WriteAllText(Path.Combine(appDir, "LTools.BrowserHost.dll"), "v1");
+
+        try
+        {
+            var v1 = new BrowserInstaller(dataRoot, appDir, hostRoot, "1.0.0");
+            BrowserInstallResult first = v1.Install(writeRegistry: false);
+            string v1Dir = Path.Combine(hostRoot, "1.0.0");
+            string v1Exe = Path.Combine(v1Dir, BrowserHostDeployer.HostExeName);
+            Check.Equal(v1Exe, first.HostExe, "首次装到 1.0.0");
+            Check.Equal("v1",
+                File.ReadAllText(Path.Combine(v1Dir, "LTools.BrowserHost.dll")), "首次副本内容对");
+
+            // 同版本：不重复拷贝；旧 manifest 若还指向安装目录则覆盖为副本路径。
+            File.WriteAllText(Path.Combine(v1Dir, "marker.txt"), "keep");
+            File.WriteAllText(Path.Combine(appDir, "LTools.BrowserHost.dll"), "v1-source-changed");
+            string manifest = Path.Combine(dataRoot, "browser", "native-host", "chrome.json");
+            JsonNode oldManifest = JsonNode.Parse(File.ReadAllText(manifest))!;
+            oldManifest["path"] = Path.Combine(appDir, BrowserHostDeployer.HostExeName);
+            File.WriteAllText(manifest, oldManifest.ToJsonString());
+
+            BrowserHostRefreshResult same = v1.EnsureHost();
+            Check.False(same.Copied, "版本相同不重复拷贝");
+            Check.True(same.ManifestsUpdated, "旧 manifest 被覆盖为副本路径");
+            Check.True(File.Exists(Path.Combine(v1Dir, "marker.txt")), "同版本已有副本未被覆盖");
+            Check.Equal("v1",
+                File.ReadAllText(Path.Combine(v1Dir, "LTools.BrowserHost.dll")), "同版本不拷贝新源文件");
+            Check.Equal(v1Exe,
+                JsonNode.Parse(File.ReadAllText(manifest))?["path"]?.GetValue<string>(),
+                "manifest 指向副本");
+
+            // 升级：安装目录换成新版本宿主 -> 刷新副本、manifest 指向新版本、旧目录清掉。
+            File.WriteAllText(Path.Combine(appDir, "LTools.BrowserHost.dll"), "v2");
+            var v2 = new BrowserInstaller(dataRoot, appDir, hostRoot, "2.0.0");
+            BrowserHostRefreshResult upgraded = v2.EnsureHost();
+            string v2Dir = Path.Combine(hostRoot, "2.0.0");
+            string v2Exe = Path.Combine(v2Dir, BrowserHostDeployer.HostExeName);
+            Check.True(upgraded.Copied, "升级后复制新版本副本");
+            Check.Equal("2.0.0", upgraded.Version, "刷新后版本为 2.0.0");
+            Check.Equal(v2Exe, upgraded.HostExe, "刷新后指向 2.0.0 副本");
+            Check.Equal("v2",
+                File.ReadAllText(Path.Combine(v2Dir, "LTools.BrowserHost.dll")), "新副本内容对");
+            Check.True(File.Exists(Path.Combine(v2Dir, BrowserProtocol.HostConfigFile)),
+                "新副本目录有 browser-host.json");
+            Check.Equal(Path.GetFullPath(dataRoot),
+                JsonNode.Parse(File.ReadAllText(Path.Combine(v2Dir, BrowserProtocol.HostConfigFile)))
+                    ?["dataRoot"]?.GetValue<string>(), "新副本 dataRoot 写对");
+            Check.Equal(v2Exe,
+                JsonNode.Parse(File.ReadAllText(manifest))?["path"]?.GetValue<string>(),
+                "manifest 覆盖指向 2.0.0 副本");
+            Check.False(Directory.Exists(v1Dir), "升级后旧版本目录被清理");
+        }
+        finally
+        {
+            TryDeleteDir(root);
+        }
+    }
+
+    private static void HostCleanupLocked()
+    {
+        string root = TempDir("host-locked");
+        string dataRoot = Path.Combine(root, "data");
+        string appDir = Path.Combine(root, "app");
+        string hostRoot = Path.Combine(root, "local", "LTools", "browser-host");
+        MakeFakeApp(appDir);
+
+        try
+        {
+            var installer = new BrowserInstaller(dataRoot, appDir, hostRoot, "1.0.0");
+            installer.Install(writeRegistry: false);
+
+            string oldDir = Path.Combine(hostRoot, "0.9.0");
+            Directory.CreateDirectory(oldDir);
+            string lockedFile = Path.Combine(oldDir, "locked.bin");
+            File.WriteAllText(lockedFile, "locked");
+
+            using (var hold = new FileStream(lockedFile, FileMode.Open,
+                       FileAccess.ReadWrite, FileShare.Read))
+            {
+                BrowserHostRefreshResult blocked = installer.EnsureHost();
+                Check.True(Directory.Exists(oldDir), "旧版本目录被占用时保留");
+                Check.Equal(0, blocked.Warnings.Count, "清理失败不报错不产生警告");
+            }
+
+            BrowserHostRefreshResult next = installer.EnsureHost();
+            Check.False(Directory.Exists(oldDir), "占用解除后下次刷新清掉旧版本");
+            Check.Equal(0, next.Warnings.Count, "下次清理正常");
+        }
+        finally
+        {
+            TryDeleteDir(root);
+        }
+    }
+
+    private static void HostDeployLockSerializes()
+    {
+        string root = TempDir("host-lock-serial");
+        string dataRoot = Path.Combine(root, "data");
+        string appDir = Path.Combine(root, "app");
+        string hostRoot = Path.Combine(root, "local", "LTools", "browser-host");
+        MakeFakeApp(appDir);
+
+        try
+        {
+            var v1 = new BrowserInstaller(dataRoot, appDir, hostRoot, "1.0.0");
+            v1.Install(writeRegistry: false);
+            string manifest = Path.Combine(dataRoot, "browser", "native-host", "chrome.json");
+            string v1Exe = Path.Combine(hostRoot, "1.0.0", BrowserHostDeployer.HostExeName);
+            string v2Exe = Path.Combine(hostRoot, "2.0.0", BrowserHostDeployer.HostExeName);
+
+            var v2 = new BrowserInstaller(dataRoot, appDir, hostRoot, "2.0.0");
+            using (var hold = new FileStream(v2.HostDeployLockPath, FileMode.OpenOrCreate,
+                       FileAccess.ReadWrite, FileShare.None))
+            {
+                Task<BrowserHostRefreshResult> task = Task.Run(() => v2.EnsureHost());
+                Thread.Sleep(250);
+                Check.False(task.IsCompleted, "部署锁被占用时刷新在等锁");
+                Check.Equal(v1Exe,
+                    JsonNode.Parse(File.ReadAllText(manifest))?["path"]?.GetValue<string>(),
+                    "等锁期间不写 manifest");
+                Check.False(File.Exists(v2Exe), "等锁期间不复制新副本");
+
+                hold.Dispose();
+                Check.True(task.Wait(5000), "锁释放后刷新完成");
+                Check.Equal(v2Exe,
+                    JsonNode.Parse(File.ReadAllText(manifest))?["path"]?.GetValue<string>(),
+                    "取得锁后 manifest 指向 2.0.0 副本");
+            }
+
+            Check.False(Directory.Exists(Path.Combine(hostRoot, "1.0.0")), "取得锁后清掉旧版本");
+        }
+        finally
+        {
+            TryDeleteDir(root);
+        }
+    }
+
+    private static void HostVersionMatchesApp()
+    {
+        string hostExe = Path.Combine(AppPaths.AppDirectory, BrowserHostDeployer.HostExeName);
+        Check.True(File.Exists(hostExe), "随包有 LTools.BrowserHost.exe");
+        if (!File.Exists(hostExe)) return;
+
+        string appVersion = typeof(BrowserInstaller).Assembly.GetName().Version?.ToString(3) ?? "";
+        string hostVersion = BrowserHostDeployer.ReadHostVersion(hostExe);
+        Check.Equal(appVersion, hostVersion, "宿主 exe 版本与主程序同口径");
+    }
+
+    private static void MakeFakeApp(string appDir, bool selfContained = false)
+    {
+        Directory.CreateDirectory(appDir);
+        Directory.CreateDirectory(Path.Combine(appDir, BrowserProtocol.ExtensionFolder));
+        File.WriteAllText(Path.Combine(appDir, BrowserProtocol.ExtensionFolder, "manifest.json"),
+            "{\"version\":\"1.0.0\",\"permissions\":[\"debugger\",\"identity.email\"]}");
+        File.WriteAllText(Path.Combine(appDir, BrowserProtocol.ExtensionFolder, "background.js"), "//");
+        File.WriteAllText(Path.Combine(appDir, BrowserHostDeployer.HostExeName), "");
+        File.WriteAllText(Path.Combine(appDir, "LTools.BrowserHost.dll"), "v1");
+
+        string runtimeConfig = selfContained
+            ? "{\"runtimeOptions\":{\"includedFrameworks\":[{\"name\":\"Microsoft.NETCore.App\",\"version\":\"10.0.0\"}]}}"
+            : "{\"runtimeOptions\":{}}";
+        File.WriteAllText(Path.Combine(appDir, "LTools.BrowserHost.runtimeconfig.json"), runtimeConfig);
+        File.WriteAllText(Path.Combine(appDir, "LTools.BrowserHost.deps.json"),
+            "{\"targets\":{\".NETCoreApp,Version=v10.0/win-x64\":{" +
+            "\"LTools.BrowserHost/1.0.0\":{\"runtime\":{\"LTools.BrowserHost.dll\":{}}}," +
+            "\"runtimepack.Test/1.0.0\":{\"runtime\":{\"Fake.Runtime.dll\":{}}," +
+            "\"native\":{\"fake.native.dll\":{}}}}}}");
+    }
+
+    private static string DevicePath(string path) => Path.GetFullPath(path).TrimEnd(
+        Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
     /// <summary>
     /// 扩展版本在三个地方各写一份：随包的 <c>manifest.json</c>、<c>background.js</c> 的 <c>VERSION</c>，

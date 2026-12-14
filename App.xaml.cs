@@ -11,6 +11,7 @@ using LTools.Core.Link;
 using LTools.Core.SelfTest;
 using LTools.Core.Share;
 using LTools.Features;
+using LTools.Features.Browser;
 using LTools.Features.Running;
 using LTools.Features.Api;
 using LTools.Features.CapturePro;
@@ -275,6 +276,11 @@ public partial class App : Application
         // 主 UI 线程从此只负责 WPF，开窗首帧 / 切页再重也不会把输入消息顶在队列里。
         // 卸载同样由该线程在泵收尾时做（见 ExitApplication → HookDispatcher.Stop）。
         HookDispatcher.Start();
+
+        // 浏览器宿主副本刷新（升级后首次启动的自动换副本）放到钩子装好之后的后台线程：
+        // 升级后第一次启动要复制几十 MB，不能堵在钩子安装 / 启动关键路径之前；
+        // 没装过浏览器桥只做一次检查，同版本不拷贝；失败只记日志，已有 manifest 不动。
+        _ = Task.Run(BrowserInstaller.RefreshHostAtStartup);
 
         // —— 启动提示：屏幕右下角的 toast（抽屉式从右侧滑入、点一下就关）。
         //    Start() 返回时两个钩子已经装好，热键从这里起就能用；提示排在 UI 空闲时投递：

@@ -37,11 +37,26 @@ browser-extension/（MV3，随包，用户本地加载）
 数据根下的 `browser/`：
 
 - `extension/`：随包扩展的副本（安装器写入，用户加载这个目录）。
-- `native-host/`：每个浏览器一份 Native Host manifest，注册表指向它。
+- `native-host/`：每个浏览器一份 Native Host manifest，注册表指向它；`path` 指向宿主副本（见下）。
 - `hosts/`：发现文件（pid / 管道 / token / 浏览器 / profile / 版本 / 启动时间）。
 - `shots/`：`browser.screenshot` 的默认输出目录。
 
 整个 `browser/` 可删除重建，不进备份、不进仓库。
+
+浏览器宿主运行在安装目录之外的版本化副本（不是用户数据根）：
+
+```text
+%LOCALAPPDATA%\LTools\browser-host\<版本>\
+     LTools.BrowserHost.exe        # 宿主及运行依赖（自包含发布时按 deps.json 一并复制）
+     LTools.BrowserHost.dll
+     LTools.BrowserHost.deps.json
+     LTools.BrowserHost.runtimeconfig.json
+     <运行时依赖文件>
+     browser-host.json             # dataRoot，Host 启动时据此找数据根
+```
+
+版本取宿主 exe 的版本（与主程序同一版本口径，`LTools.Version.props` 统一声明）。浏览器只拉起这份副本，
+所以浏览器或扩展连着时不会锁住安装目录，覆盖解压升级可以照常进行。
 
 ## 3. 扩展
 
@@ -287,21 +302,40 @@ agent 看页面 / 找定位器不要再建临时动作，直接用这三个工�
 
 1. 从 `LTools.exe` 旁边的 `browser-extension/`（开发时回退到仓库根）复制到 `browser/extension/`；
    同时生成 Firefox 副本 `browser/extension-firefox/`（`background.scripts` + gecko id）。
-2. 在 `browser/native-host/` 写 `chrome/edge/brave/vivaldi/chromium.json`（`allowed_origins`）与
-   `firefox.json`（`allowed_extensions`）；`path` 指向同目录的 `LTools.BrowserHost.exe`，
+2. 把 `LTools.BrowserHost.exe` 及其运行依赖复制到
+   `%LOCALAPPDATA%\LTools\browser-host\<版本>\`（安装目录之外；版本取宿主 exe 版本，同版本已存在就跳过，
+   先写同级临时目录再整体改名）。自包含发布（`PublishBrowserHost` / `release.yml` 的 self-contained 口径）
+   按 `LTools.BrowserHost.deps.json` 声明的 runtime / native 资产一并复制，副本才能独立运行。
+3. 在 `browser/native-host/` 写 `chrome/edge/brave/vivaldi/chromium.json`（`allowed_origins`）与
+   `firefox.json`（`allowed_extensions`）；`path` 指向**副本**里的
+   `%LOCALAPPDATA%\LTools\browser-host\<版本>\LTools.BrowserHost.exe`，不指向安装目录；
    Chrome 系只允许固定扩展 ID。
-3. 在 `HKCU\Software\<浏览器>\NativeMessagingHosts\com.lazyst.ltools.browser` 写 manifest 路径——
+4. 在 `HKCU\Software\<浏览器>\NativeMessagingHosts\com.lazyst.ltools.browser` 写 manifest 路径——
    **不需要管理员**。
-4. 在 `LTools.BrowserHost.exe` 同目录写 `browser-host.json`（`dataRoot`），Host 启动时据此找数据根。
-5. 用户在浏览器扩展页打开「开发者模式」→「加载已解压的扩展程序」→ 选 `browser/extension/`。
-   扩展 ID 由 `manifest.key` 固定，升级 LTools 后先点一次「安装 / 修复扩展」把副本换成新版本，
-   再到扩展页点「重新加载」即可，不用重新注册 Host。
+5. 在副本目录写 `browser-host.json`（`dataRoot`），Host 启动时据此找数据根（不再写进安装目录）。
+6. 用户在浏览器扩展页打开「开发者模式」→「加载已解压的扩展程序」→ 选 `browser/extension/`。
+   扩展 ID 由 `manifest.key` 固定，升级 LTools 后扩展版本变化仍点到扩展页点「重新加载」，
+   不用重新注册 Host。
+
+**升级时自动换副本**：LTools 每次启动在 `HookDispatcher.Start()` 之后把
+`BrowserInstaller.RefreshHostAtStartup` 投到线程池（不占启动主线程、不拖后钩子安装），内部调用
+`EnsureHost()`。没装过浏览器桥（没有任何 Native Host manifest）时只做一次存在性检查，不复制任何东西；
+已安装时比较安装目录宿主 exe 版本与 `%LOCALAPPDATA%\LTools\browser-host\` 下的副本：版本相同且副本存在
+就不重复拷贝，版本变化才把新版本复制到新版本目录、覆盖已有 manifest 的 `path` 指向新副本（不新建第二份
+manifest），并刷新副本里的 `browser-host.json`。刷新失败只记日志，不改已有 manifest，不影响启动路径。
+`EnsureHost`、`Install`、`Uninstall` 共用同一把跨进程部署锁（`browser-host.lock` 文件锁）：
+后台正在拷贝 / 写 manifest 时用户点「安装 / 修复扩展」会等锁释放后再接着做，不会写打架。
+点「安装 / 修复扩展」也会走同一套副本逻辑。
+
+**旧副本清理**：复制好当前版本后（以及之后每次 `EnsureHost`），遍历 `browser-host/` 下除当前版本外的
+目录并尽力 `Directory.Delete`；目录或文件正被浏览器连着的旧宿主占用时删不掉就跳过、不报错、不阻塞，
+留在下次启动再清。卸载浏览器桥时也会尽力清理所有副本目录。
 
 设置 →「连接 → 浏览器连接」页提供：允许动作控制浏览器的开关（`Enabled`）、默认浏览器、默认超时、
 **输入方式**、**站点白名单**、**安装 / 修复扩展**、**打开扩展目录**、**打开扩展页**、**重新检测**、**卸载**。
 状态会显示扩展副本版本、注册了哪些浏览器、哪些 Host 正在跑；副本版本比随包版本旧时提示
 「有新版本，点『安装 / 修复扩展』」，浏览器里加载的扩展版本与随包版本不一致时提示「到扩展页点重新加载」。
-`BrowserInstaller` 还提供 `Status()`、`Uninstall()`、`OpenExtensionsPage()` 供其它入口复用。
+`BrowserInstaller` 还提供 `Status()`、`EnsureHost()`、`Uninstall()`、`OpenExtensionsPage()` 供其它入口复用。
 
 ## 7. 多浏览器 / 多 Profile / 右键菜单
 
@@ -340,7 +374,8 @@ agent 看页面 / 找定位器不要再建临时动作，直接用这三个工�
 
 ## 9. 测试
 
-- L1 / L2 在 `--selftest`：`[browser]` 组（定位器、帧往返、发现文件、安装器、假 Host 的请求 / 超时 / 断线、
+- L1 / L2 在 `--selftest`：`[browser]` 组（定位器、帧往返、发现文件、安装器、宿主副本按版本落盘 /
+  同版本不重拷 / 升级换新清旧 / 旧目录占用跳过 / 宿主 exe 版本与主程序一致、假 Host 的请求 / 超时 / 断线、
   单元声明，以及拾取器的定位器参数契约 / 链路往返 / 执行器开始 / 取消 / 超时）。
   `--filter browser` 只跑这一组。
 - L3 真浏览器：`tests/BrowserSmoke`。

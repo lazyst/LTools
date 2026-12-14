@@ -22,6 +22,14 @@ internal sealed record BrowserInstallStatus(
     IReadOnlyList<string> Registered,
     IReadOnlyList<BrowserHostInfo> Hosts);
 
+/// <summary>启动时刷新浏览器宿主副本的结果。</summary>
+internal sealed record BrowserHostRefreshResult(
+    string HostExe,
+    string Version,
+    bool Copied,
+    bool ManifestsUpdated,
+    IReadOnlyList<string> Warnings);
+
 /// <summary>
 /// 随包扩展的安装器：复制扩展、写 Native Host manifest、写 HKCU 注册表、打开目录。
 /// </summary>
@@ -43,11 +51,16 @@ internal sealed class BrowserInstaller
 
     private readonly string _dataRoot;
     private readonly string _appDir;
+    private readonly string _hostRoot;
+    private readonly string? _hostVersion;
 
-    public BrowserInstaller(string? dataRoot = null, string? appDir = null)
+    public BrowserInstaller(string? dataRoot = null, string? appDir = null,
+        string? hostRoot = null, string? hostVersion = null)
     {
         _dataRoot = dataRoot ?? AppPaths.DataRoot;
         _appDir = appDir ?? AppPaths.AppDirectory;
+        _hostRoot = hostRoot ?? BrowserHostDeployer.DefaultHostRoot;
+        _hostVersion = hostVersion;
     }
 
     public string ExtensionDir => Path.Combine(_dataRoot, "browser", "extension");
@@ -56,6 +69,76 @@ internal sealed class BrowserInstaller
 
     public string NativeHostDir => Path.Combine(_dataRoot, "browser", "native-host");
 
+    public string HostRootDir => Path.GetFullPath(_hostRoot);
+
+    internal string HostDeployLockPath =>
+        Path.TrimEndingDirectorySeparator(HostRootDir) + ".lock";
+
+    public string HostVersion => CreateDeployer().Version;
+
+    public string HostExe => CreateDeployer().HostExe;
+
+    private BrowserHostDeployer CreateDeployer() =>
+        new(_appDir, _hostRoot, _hostVersion);
+
+    /// <summary>启动后台刷新入口：任何失败只记日志，绝不抛回启动路径。</summary>
+    public static void RefreshHostAtStartup() => RefreshHostAtStartup(new BrowserInstaller());
+
+    internal static void RefreshHostAtStartup(BrowserInstaller installer)
+    {
+        try
+        {
+            BrowserHostRefreshResult refresh = installer.EnsureHost();
+            if (refresh.Copied)
+                AppLog.Info("Browser", $"浏览器宿主副本已刷新到 {refresh.Version}：{refresh.HostExe}");
+            else if (refresh.ManifestsUpdated)
+                AppLog.Info("Browser", "浏览器 Native Host manifest 已指向宿主副本：" + refresh.HostExe);
+            foreach (string warning in refresh.Warnings)
+                AppLog.Warn("Browser", warning);
+        }
+        catch (Exception ex)
+        {
+            // 刷新失败不能拦住启动；已有 manifest 不动，下次启动或点「安装 / 修复扩展」再试。
+            AppLog.Warn("Browser", "刷新浏览器宿主副本失败：" + ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// 浏览器宿主部署锁：后台刷新与界面进程里的「安装 / 修复扩展」「卸载」互斥，
+    /// 用共享目录旁的锁文件实现（跨 LTools.exe / UiHost.exe 两个进程，同进程同样排队）。
+    /// </summary>
+    private IDisposable AcquireHostDeployLock()
+    {
+        string lockPath = HostDeployLockPath;
+        string? dir = Path.GetDirectoryName(lockPath);
+        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+
+        DateTime deadline = DateTime.UtcNow + TimeSpan.FromSeconds(60);
+        while (true)
+        {
+            try
+            {
+                var stream = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite,
+                    FileShare.None, bufferSize: 1, FileOptions.None);
+                return new HostDeployFileLock(stream);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (DateTime.UtcNow >= deadline)
+                    throw new TimeoutException("等待浏览器宿主部署锁超时：" + lockPath, ex);
+                Thread.Sleep(40);
+            }
+        }
+    }
+
+    private sealed class HostDeployFileLock(FileStream stream) : IDisposable
+    {
+        public void Dispose()
+        {
+            try { stream.Dispose(); } catch { /* 释放在即 */ }
+        }
+    }
+
     public BrowserInstallResult Install(bool writeRegistry = true)
     {
         string source = FindExtensionSource()
@@ -63,23 +146,88 @@ internal sealed class BrowserInstaller
         CopyDirectory(source, ExtensionDir);
         WriteFirefoxExtension(source);
 
-        string hostExe = Path.Combine(_appDir, "LTools.BrowserHost.exe");
-        var warnings = new List<string>();
-        if (!File.Exists(hostExe))
-            warnings.Add("找不到 LTools.BrowserHost.exe，扩展会连不上。请先完整构建 / 解压发布包。");
+        using (AcquireHostDeployLock())
+        {
+            BrowserHostDeployer deployer = CreateDeployer();
+            BrowserHostDeployResult deploy = deployer.EnsureCurrent();
+            var warnings = new List<string>(deploy.Warnings);
+            string hostExe = deploy.HostExe;
+            if (File.Exists(hostExe))
+                WriteHostConfig(deploy.HostDir);
 
-        WriteHostConfig();
-        Dictionary<string, string> manifests = WriteNativeHostManifests(hostExe);
-        IReadOnlyList<string> registered = writeRegistry
-            ? Register(manifests, warnings)
-            : Array.Empty<string>();
+            Dictionary<string, string> manifests = WriteNativeHostManifests(hostExe);
+            IReadOnlyList<string> registered = writeRegistry
+                ? Register(manifests, warnings)
+                : Array.Empty<string>();
 
-        return new BrowserInstallResult(
-            ExtensionDir,
-            NativeHostDir,
-            hostExe,
-            registered,
-            warnings);
+            return new BrowserInstallResult(
+                ExtensionDir,
+                NativeHostDir,
+                hostExe,
+                registered,
+                warnings);
+        }
+    }
+
+    /// <summary>
+    /// 启动时刷新已安装的浏览器宿主副本：版本变了就复制新副本、覆盖现有 manifest 指向它，
+    /// 并尽力清掉旧版本目录。没装过浏览器桥（没有任何 manifest）时什么都不做。
+    /// </summary>
+    public BrowserHostRefreshResult EnsureHost()
+    {
+        BrowserHostDeployer deployer = CreateDeployer();
+        string version = deployer.Version;
+        if (!HasNativeHostManifests())
+            return new BrowserHostRefreshResult(deployer.HostExe, version, false, false,
+                Array.Empty<string>());
+
+        using (AcquireHostDeployLock())
+        {
+            // 等锁期间可能被卸载 / 安装改写，持锁后再确认一次。
+            if (!HasNativeHostManifests())
+                return new BrowserHostRefreshResult(deployer.HostExe, version, false, false,
+                    Array.Empty<string>());
+
+            BrowserHostDeployResult deploy = deployer.EnsureCurrent();
+            var warnings = new List<string>(deploy.Warnings);
+            bool manifestsUpdated = false;
+            if (File.Exists(deploy.HostExe))
+            {
+                bool configWritten = true;
+                try
+                {
+                    WriteHostConfig(deploy.HostDir);
+                }
+                catch (Exception ex)
+                {
+                    configWritten = false;
+                    warnings.Add("写 browser-host.json 失败：" + ex.Message);
+                }
+
+                // 配置没写成功就不碰现有 manifest，避免把浏览器指到一个跑不起来的副本。
+                if (configWritten)
+                    manifestsUpdated = RefreshNativeHostManifests(deploy.HostExe, warnings);
+            }
+
+            return new BrowserHostRefreshResult(
+                deploy.HostExe,
+                deploy.Version,
+                deploy.Copied,
+                manifestsUpdated,
+                warnings);
+        }
+    }
+
+    private bool HasNativeHostManifests()
+    {
+        string manifestDir = NativeHostDir;
+        if (!Directory.Exists(manifestDir)) return false;
+        foreach ((string browser, string _) in RegistryKeys)
+        {
+            if (File.Exists(Path.Combine(manifestDir, browser + ".json"))) return true;
+        }
+
+        return false;
     }
 
     public BrowserInstallStatus Status()
@@ -132,6 +280,12 @@ internal sealed class BrowserInstaller
 
     public void Uninstall(bool deleteExtension = false, bool deleteRegistry = true)
     {
+        using (AcquireHostDeployLock())
+            UninstallCore(deleteExtension, deleteRegistry);
+    }
+
+    private void UninstallCore(bool deleteExtension, bool deleteRegistry)
+    {
         if (deleteRegistry)
         {
             foreach ((string _, string subKey) in RegistryKeys)
@@ -156,6 +310,26 @@ internal sealed class BrowserInstaller
         catch
         {
             // 目录不存在 / 被占用都当作已清理。
+        }
+
+        // 外置宿主副本也尽力清理：正在被浏览器连着用的删不掉就留着，不报错。
+        try
+        {
+            string hostRoot = HostRootDir;
+            if (Directory.Exists(hostRoot))
+            {
+                foreach (string dir in Directory.EnumerateDirectories(hostRoot))
+                {
+                    try { Directory.Delete(dir, recursive: true); } catch { /* 被占用 */ }
+                }
+
+                if (Directory.GetFileSystemEntries(hostRoot).Length == 0)
+                    try { Directory.Delete(hostRoot); } catch { /* 被占用 */ }
+            }
+        }
+        catch
+        {
+            // 根目录不存在 / 读不了都当作已清理。
         }
 
         if (deleteExtension)
@@ -259,47 +433,93 @@ internal sealed class BrowserInstaller
         }));
     }
 
-    private void WriteHostConfig()
+    private void WriteHostConfig(string hostDir)
     {
-        Directory.CreateDirectory(_appDir);
+        Directory.CreateDirectory(hostDir);
         var node = new JsonObject { ["dataRoot"] = _dataRoot };
-        File.WriteAllText(Path.Combine(_appDir, BrowserProtocol.HostConfigFile), node.ToJsonString());
+        string json = node.ToJsonString();
+        string path = Path.Combine(hostDir, BrowserProtocol.HostConfigFile);
+        if (File.Exists(path))
+        {
+            try
+            {
+                if (File.ReadAllText(path) == json) return;
+            }
+            catch
+            {
+                // 读不了就当内容不一致，下面覆盖。
+            }
+        }
+
+        File.WriteAllText(path, json);
+    }
+
+    private static string BuildNativeHostManifest(string browser, string hostExe)
+    {
+        var node = new JsonObject
+        {
+            ["name"] = BrowserProtocol.NativeHostName,
+            ["description"] = "LTools 浏览器桥",
+            ["path"] = hostExe,
+            ["type"] = "stdio",
+        };
+
+        if (browser == "firefox")
+        {
+            node["allowed_extensions"] = new JsonArray(
+                JsonValue.Create(BrowserProtocol.FirefoxExtensionId));
+        }
+        else
+        {
+            node["allowed_origins"] = new JsonArray(
+                JsonValue.Create("chrome-extension://" + BrowserProtocol.ExtensionId + "/"));
+        }
+
+        return node.ToJsonString();
     }
 
     private Dictionary<string, string> WriteNativeHostManifests(string hostExe)
     {
-        string manifestDir = Path.Combine(_dataRoot, "browser", "native-host");
+        string manifestDir = NativeHostDir;
         Directory.CreateDirectory(manifestDir);
 
         var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        string origin = "chrome-extension://" + BrowserProtocol.ExtensionId + "/";
-
         foreach ((string browser, string _) in RegistryKeys)
         {
-            var node = new JsonObject
-            {
-                ["name"] = BrowserProtocol.NativeHostName,
-                ["description"] = "LTools 浏览器桥",
-                ["path"] = hostExe,
-                ["type"] = "stdio",
-            };
-
-            if (browser == "firefox")
-            {
-                node["allowed_extensions"] = new JsonArray(
-                    JsonValue.Create(BrowserProtocol.FirefoxExtensionId));
-            }
-            else
-            {
-                node["allowed_origins"] = new JsonArray(JsonValue.Create(origin));
-            }
-
             string path = Path.Combine(manifestDir, browser + ".json");
-            File.WriteAllText(path, node.ToJsonString());
+            File.WriteAllText(path, BuildNativeHostManifest(browser, hostExe));
             result[browser] = path;
         }
 
         return result;
+    }
+
+    /// <summary>只覆盖已经存在的 manifest（升级后把旧安装目录路径改成副本路径），不新建第二份。</summary>
+    private bool RefreshNativeHostManifests(string hostExe, List<string> warnings)
+    {
+        string manifestDir = NativeHostDir;
+        if (!Directory.Exists(manifestDir)) return false;
+
+        bool updated = false;
+        foreach ((string browser, string _) in RegistryKeys)
+        {
+            string path = Path.Combine(manifestDir, browser + ".json");
+            if (!File.Exists(path)) continue;
+
+            try
+            {
+                string json = BuildNativeHostManifest(browser, hostExe);
+                if (string.Equals(File.ReadAllText(path), json, StringComparison.Ordinal)) continue;
+                File.WriteAllText(path, json);
+                updated = true;
+            }
+            catch (Exception ex)
+            {
+                warnings.Add(browser + " manifest 刷新失败：" + ex.Message);
+            }
+        }
+
+        return updated;
     }
 
     private static IReadOnlyList<string> Register(
