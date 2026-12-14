@@ -239,7 +239,11 @@
   <!-- Microsoft.CodeAnalysis.CSharp.Scripting 带 13 种语言的诊断消息卫星程序集
        （publish\<lang>\Microsoft.CodeAnalysis*.resources.dll，约 7 MB）。脚本层只用
        InvariantCulture 取英文诊断，缺卫星程序集时 .NET 自动回退主程序集里的中性资源，
-       不会抛异常；与 OpenCV ffmpeg / OCR v5 模型同一套「构建 / 发布后删掉」做法。 -->
+       不会抛异常；与 OpenCV ffmpeg / OCR v5 模型同一套「构建 / 发布后删掉」做法。
+       与 ReadyToRun 的先后：R2R 编译在 Publish 目标内部完成，这些 AfterTargets="Publish"
+       的清理都排在它之后，删的是 R2R 也顺带处理过的 .resources.dll，发布目录本来就不发；
+       下面 PublishUiHost / PublishScriptHost / PublishBrowserHost 把 PublishReadyToRun 透传给
+       三个宿主，宿主自己带 R2R 镜像（它们的清理目标各自在本工程里）。 -->
   <Target Name="RemoveRoslynSatelliteResources" AfterTargets="Build">
     <ItemGroup>
       <_RoslynSatellites Include="$(TargetDir)**\Microsoft.CodeAnalysis*.resources.dll" />
@@ -271,7 +275,7 @@
   <Target Name="PublishUiHost" AfterTargets="Publish">
     <MSBuild Projects="$(MSBuildProjectDirectory)\UiHost\UiHost.csproj"
              Targets="Restore;Publish"
-             Properties="Configuration=$(Configuration);RuntimeIdentifier=$(RuntimeIdentifier);SelfContained=$(SelfContained);PublishDir=$(MSBuildProjectDirectory)\obj\uihost-publish\" />
+             Properties="Configuration=$(Configuration);RuntimeIdentifier=$(RuntimeIdentifier);SelfContained=$(SelfContained);PublishReadyToRun=$(PublishReadyToRun);PublishReadyToRunComposite=$(PublishReadyToRunComposite);PublishDir=$(MSBuildProjectDirectory)\obj\uihost-publish\" />
     <ItemGroup>
       <_UiHostPublish Include="$(MSBuildProjectDirectory)\obj\uihost-publish\UiHost.*" />
     </ItemGroup>
@@ -289,7 +293,7 @@
              Properties="Configuration=$(Configuration);RuntimeIdentifier=$(RuntimeIdentifier);SelfContained=$(SelfContained)" />
     <MSBuild Projects="$(MSBuildProjectDirectory)\ScriptHost\LTools.ScriptHost.csproj"
              Targets="Publish"
-             Properties="Configuration=$(Configuration);RuntimeIdentifier=$(RuntimeIdentifier);SelfContained=$(SelfContained);PublishDir=$(MSBuildProjectDirectory)\obj\scripthost-publish\" />
+             Properties="Configuration=$(Configuration);RuntimeIdentifier=$(RuntimeIdentifier);SelfContained=$(SelfContained);PublishReadyToRun=$(PublishReadyToRun);PublishReadyToRunComposite=$(PublishReadyToRunComposite);PublishDir=$(MSBuildProjectDirectory)\obj\scripthost-publish\" />
     <ItemGroup>
       <_ScriptHostPublish Include="$(MSBuildProjectDirectory)\obj\scripthost-publish\LTools.ScriptHost.*" />
     </ItemGroup>
@@ -325,7 +329,7 @@
              Properties="Configuration=$(Configuration);RuntimeIdentifier=$(RuntimeIdentifier);SelfContained=$(SelfContained)" />
     <MSBuild Projects="$(MSBuildProjectDirectory)\BrowserHost\LTools.BrowserHost.csproj"
              Targets="Publish"
-             Properties="Configuration=$(Configuration);RuntimeIdentifier=$(RuntimeIdentifier);SelfContained=$(SelfContained);PublishDir=$(MSBuildProjectDirectory)\obj\browserhost-publish\" />
+             Properties="Configuration=$(Configuration);RuntimeIdentifier=$(RuntimeIdentifier);SelfContained=$(SelfContained);PublishReadyToRun=$(PublishReadyToRun);PublishReadyToRunComposite=$(PublishReadyToRunComposite);PublishDir=$(MSBuildProjectDirectory)\obj\browserhost-publish\" />
     <ItemGroup>
       <_BrowserHostPublish Include="$(MSBuildProjectDirectory)\obj\browserhost-publish\LTools.BrowserHost.*" />
     </ItemGroup>

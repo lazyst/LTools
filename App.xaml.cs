@@ -268,11 +268,6 @@ public partial class App : Application
         // 第一次识别不必等加载；关着 / 非常驻时 OnSettingsChanged 自己直接返回，不白占内存。
         _ = Task.Run(PaddleOcr.OnSettingsChanged);
 
-        // —— 启动提示：屏幕右下角的 toast（抽屉式从右侧滑入、点一下就关），不再跟着鼠标弹小字。
-        //    仍在无钩子阶段同步显示：首个 WPF 窗口的首帧会初始化渲染栈（D3D 等），
-        //    耗时落在此处，不阻塞任何钩子回调。 ——
-        ToastService.Show("LTools 已启动", null, 2500, ToastKind.success);
-
         // —— 悬浮项无状态：启动不恢复任何按钮（等用户从面板悬浮），只把偏好准备好 ——
         FloatingManager.Initialize();
 
@@ -280,6 +275,13 @@ public partial class App : Application
         // 主 UI 线程从此只负责 WPF，开窗首帧 / 切页再重也不会把输入消息顶在队列里。
         // 卸载同样由该线程在泵收尾时做（见 ExitApplication → HookDispatcher.Stop）。
         HookDispatcher.Start();
+
+        // —— 启动提示：屏幕右下角的 toast（抽屉式从右侧滑入、点一下就关）。
+        //    Start() 返回时两个钩子已经装好，热键从这里起就能用；提示排在 UI 空闲时投递：
+        //    首个 WPF 窗口的首帧会初始化渲染栈（D3D 等，实测 400 ms 量级），放在装钩子之前
+        //    会把「热键可用」整整推后这一拍；而排在普通优先级又会挡住用户启动后立刻长按 CapsLock
+        //    唤出的面板 / 菜单。空闲优先级让这几件事互不遮挡：钩子先可用，提示最后出来。 ——
+        Ui.PostIdle(() => ToastService.Show("LTools 已启动", null, 2500, ToastKind.success));
 
         // 快捷键白 / 黑名单：跟踪前台窗口变化，进程解析放在后台线程（钩子回调里只做字符串比较）。
         ForegroundAppCache.Start();

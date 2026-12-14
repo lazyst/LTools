@@ -41,6 +41,20 @@ internal static class Ui
     }
 
     /// <summary>
+    /// 排到主 UI 线程的**空闲**优先级：不急着显示的东西（启动提示）让开用户刚触发的窗口 / 菜单。
+    /// </summary>
+    /// <remarks>
+    /// 和 <see cref="Post"/> 一样只排队、不阻塞；没有 dispatcher（自测 / 控制台冒烟）时就地执行，
+    /// 免得提示在那些路径里静默消失。
+    /// </remarks>
+    public static void PostIdle(Action action)
+    {
+        var d = _dispatcher;
+        if (d == null) { action(); return; }
+        d.BeginInvoke(action, DispatcherPriority.ApplicationIdle);
+    }
+
+    /// <summary>
     /// 在 UI 线程上**同步**执行（等它做完再返回）。
     /// </summary>
     /// <remarks>

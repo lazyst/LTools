@@ -42,6 +42,7 @@ internal static class RunSuite
         cases.Add(new("runCore", "按住键是每运行一份（互不干扰）", HoldIsolation));
         cases.Add(new("runCore", "失败报告按运行分文件，runId 不会跑出目录", ReportPaths));
         cases.Add(new("runCore", "运行资源根：常规运行按动作 files/ 补，草稿用显式值", JobResourceRoot));
+        cases.Add(new("runCore", "开跑前让位：只有面板还开着才等，停止令牌优先", InputSettle));
         cases.Add(new("runQueue", "队列：先进先出 / 同名去重 / 清空", QueueBasics));
         cases.Add(new("runHook", "动作运行时：档位决定钩子让路", HookPolicy));
         cases.Add(new("runHook", "运行中轻按 CapsLock 不补 Esc", CapsLockTap));
@@ -730,6 +731,39 @@ internal static class RunSuite
         {
             ActionStore.Anchor = previous;
             try { Directory.Delete(root, recursive: true); } catch { /* 临时目录 */ }
+        }
+    }
+
+    /// <summary>
+    /// 开跑前让位：只有面板 / 菜单还开着才等（最多 80 ms），停止令牌随时优先。
+    /// 固定等待会把每次运行白抬 80 ms，见 <c>AutomationRunner.WaitInputSettled</c>。
+    /// </summary>
+    private static void InputSettle()
+    {
+        HookMirror.PanelSnapshot saved = HookMirror.Panel;
+        try
+        {
+            HookMirror.PublishPanel(HookMirror.PanelSnapshot.Empty);
+
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            Check.True(AutomationRunner.WaitInputSettled(CancellationToken.None), "触发源没开着：直接开跑");
+            Check.True(watch.ElapsedMilliseconds < 40, $"触发源没开着不等（{watch.ElapsedMilliseconds} ms）");
+
+            HookMirror.PublishPanel(new HookMirror.PanelSnapshot { Open = true });
+            watch.Restart();
+            Check.True(AutomationRunner.WaitInputSettled(CancellationToken.None), "面板开着：等到上限仍然开跑");
+            Check.True(watch.ElapsedMilliseconds >= 60, $"面板开着会等（{watch.ElapsedMilliseconds} ms）");
+            Check.True(watch.ElapsedMilliseconds < 400, $"最多等 80 ms 量级（{watch.ElapsedMilliseconds} ms）");
+
+            using var cts = new CancellationTokenSource();
+            cts.Cancel();
+            watch.Restart();
+            Check.False(AutomationRunner.WaitInputSettled(cts.Token), "令牌已取消：不再开跑");
+            Check.True(watch.ElapsedMilliseconds < 40, $"已取消立即返回（{watch.ElapsedMilliseconds} ms）");
+        }
+        finally
+        {
+            HookMirror.PublishPanel(saved);
         }
     }
 }

@@ -13,7 +13,17 @@ dotnet build -c Release
 
 # 发布独立部署（内嵌运行时）；必须显式写 LTools.csproj
 dotnet publish LTools.csproj -c Release -r win-x64 --self-contained true -o publish
+
+# 正式发版：在上面基础上加 ReadyToRun（三个宿主一起），包体变大、冷启动不再全部 JIT
+dotnet publish LTools.csproj -c Release -r win-x64 --self-contained true \
+  -p:DebugType=none -p:PublishReadyToRun=true -p:PublishReadyToRunComposite=false -o publish
 ```
+
+- ReadyToRun：`PublishUiHost` / `PublishScriptHost` / `PublishBrowserHost` 把这两个属性透传给三个宿主，
+  所以 `LTools.exe` / `UiHost.exe` / `LTools.ScriptHost.exe` / `LTools.BrowserHost.exe` 都是 R2R 镜像。
+  复合 R2R（`PublishReadyToRunComposite`）保持关闭。删卫星程序集 / OpenCV ffmpeg / OCR v5 模型的
+  `AfterTargets="Publish"` 清理排在 R2R 编译之后，与它们不冲突。
+  开发构建不带 R2R（改完即跑）；只影响发布包大小与冷启动。
 
 - 构建前：`Stop-Process -Name LTools`。输出被占用会刷 `MSB3026` 重试、最终 `MSB3027`。
 - 输出：`bin/Debug/net10.0-windows10.0.19041.0/LTools.exe`；TFM 带 Windows SDK 投影（OCR 用 `Windows.Media.Ocr`）。
@@ -31,7 +41,8 @@ dotnet publish LTools.csproj -c Release -r win-x64 --self-contained true -o publ
 
 - `build.yml`：push / PR 到 `master` → `dotnet restore` → `dotnet build -c Release --no-restore` →
   `LTools.exe --selftest`（退出码非 0 即失败，失败先打印报告）。只验证不产出。
-- `release.yml`：推 `v*` tag → `tools/fetch-ffmpeg.ps1` → `dotnet publish … -o publish` →
+- `release.yml`：推 `v*` tag → `tools/fetch-ffmpeg.ps1` → `dotnet publish … -o publish`
+  （`PublishReadyToRun=true`、复合 R2R 关）→
   **在 publish 目录里跑一遍 `LTools.exe --selftest`**（发布包缺框架程序集只有这里能测出来）→
   打包 `LTools-<tag>-win-x64.zip` 与 `.7z` 上传到该 tag 的 Release；发布说明自动取 commits。
 - 发版靠打 tag，不手工传包。

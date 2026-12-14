@@ -121,6 +121,12 @@
 `RunSession` / `ActionRunState` 持有：按住状态、日志 `runId`（`AppLog.BeginRun`，`AsyncLocal`）、
 失败报告、toast key（`run:<runId>`）、运行历史行、轨迹、预算。**别改回全局单份。**
 
+- 开跑前只在「触发源还开着」时让位（`AutomationRunner.WaitInputSettled`）：面板 / 悬浮 / 贴图菜单
+  收起前每 5 ms 看一眼，最多 80 ms；快捷键 / 托盘 / 接口 / 自动触发本来就没开着这些界面，直接进引擎。
+  别再改回每次固定等待——那会把每次运行的端到端时间白抬 80 ms。
+- 日志里的「前台」只读 `ForegroundAppCache.Current`（钩子侧后台线程已解析好的快照）；
+  `MainModule` 在卡死进程上可能阻塞几百毫秒，不要为了这行日志同步补解析，缓存为空就写「未知」。
+
 ## 6. 可见性
 
 - 指示器栈 `RecordingIndicatorWindow` 在注册表所在进程直接读 `RunningActions.Snapshot()`；

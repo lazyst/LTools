@@ -80,6 +80,51 @@ internal static class AutomationRunner
     }
 
     /// <summary>
+    /// 开跑前最多让位多久（原固定值）。
+    /// </summary>
+    private const int InputSettleLimitMs = 80;
+
+    /// <summary>
+    /// 开跑前让出最多 <see cref="InputSettleLimitMs"/> ms，直到「触发的那一下还开着」的界面收完。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 这 80 ms 从 v2.4.0 的流程运行器（ee012bc 的 <c>ctx.Wait(80)</c>）就有，f14ab3c 原样搬进
+    /// <c>AutomationRunner</c>；两处都没有注释、没有文档说明它在等什么。它实际要挡的只有
+    /// 「注入的键鼠和用户正在收的手势抢同一拍」——面板 / 悬浮 / 贴图菜单还开着时先等它收起。
+    /// 触发源本来就没开着（快捷键、托盘、接口、自动触发）时没有可等的东西，
+    /// 固定等 80 ms 只是把每次运行的端到端时间抬高一整拍。
+    /// </para>
+    /// <para>
+    /// 条件不成立立即开跑；成立时每 5 ms 看一次，最多等到上限；停止令牌随时优先（开跑瞬间按停止热键仍算数）。
+    /// </para>
+    /// </remarks>
+    private static bool WaitInputSettled(ActionRunSession session) => WaitInputSettled(session.Cts.Token);
+
+    /// <summary>同上，令牌化版本：自测直接喂令牌与面板快照。</summary>
+    internal static bool WaitInputSettled(CancellationToken token)
+    {
+        if (!InputSettleNeeded()) return !token.IsCancellationRequested;
+
+        long deadline = Environment.TickCount64 + InputSettleLimitMs;
+        while (InputSettleNeeded())
+        {
+            long left = deadline - Environment.TickCount64;
+            if (left <= 0) break;
+            if (token.WaitHandle.WaitOne((int)Math.Min(left, 5))) return false;
+        }
+
+        return !token.IsCancellationRequested;
+    }
+
+    /// <summary>这次运行是不是从「还开着的面板 / 菜单」发起的（只读钩子侧快照，不碰 WPF）。</summary>
+    private static bool InputSettleNeeded() =>
+        HookMirror.Panel.Open
+        || HookMirror.Panel.MenuRects.Length > 0
+        || HookMirror.Float.MenuOpen
+        || HookMirror.Pin.MenuOpen;
+
+    /// <summary>
     /// 编辑器「试运行」/ MCP / 子动作：跑一份内存里的动作（**不必先保存**），轨迹与结果回调给调用方。
     /// </summary>
     /// <returns>false = 已有动作在运行（试运行不排队，见 docs/runtime.md）。</returns>
@@ -258,16 +303,18 @@ internal static class AutomationRunner
             AppLog.Info("Flow", $"开始执行「{session.Label}」· 光标 ({job.CursorX},{job.CursorY})");
 
             // 排查「为什么打到别处」：运行开始记一次前台程序（并发 / 用户中途切走时是唯一线索）。
-            LTools.Native.ForegroundApp? foreground = LTools.Native.ForegroundApp.Capture();
-            if (foreground != null)
-                AppLog.Info("Flow", $"前台：{foreground.ExeName} · {foreground.Title}");
+            // 只读钩子侧缓存：MainModule 在卡死进程上可能阻塞几百毫秒，而这行只是日志。
+            LTools.Native.ForegroundApp? foreground = ForegroundAppCache.Current;
+            AppLog.Info("Flow", foreground != null
+                ? $"前台：{foreground.ExeName} · {foreground.Title}"
+                : "前台：未知");
 
             // CapsLock 组合只走钩子（RegisterHotKey 不支持），不会抢裸 F2/F3/F4；
             // 非 CapsLock 的自定义组合仍在运行期间注册系统热键兜底。
             if (resident) MacroHotkey.RegisterResidentStop();
             else MacroHotkey.RegisterPlaybackStop();
             if (!resident && job.ShowInIndicator) RecordingIndicatorWindow.ShowAutomation();
-            if (session.Cts.Token.WaitHandle.WaitOne(80))
+            if (!WaitInputSettled(session))
                 throw new FlowAbortException("已停止", userCancelled: true);
 
             var options = new ActionRunOptions
