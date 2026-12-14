@@ -382,13 +382,7 @@ public partial class CaptureOverlayWindow
         _dragGroup = null;
 
         if (group is { Count: > 0 } && delta.Length >= 1)
-        {
-            _doc.EditBatch(list =>
-            {
-                foreach (var (index, mark) in group)
-                    if (index >= 0 && index < list.Count) list[index] = mark.MoveBy(delta);
-            });
-        }
+            _doc.MoveMarks(group.Select(entry => entry.Index).ToList(), delta);
 
         RefreshMarks();
     }

@@ -298,6 +298,15 @@ public partial class CaptureOverlayWindow : Window
                 return;
             }
 
+            // 正在拖（改框 / 拖标注 / 画标注 / 框选标注）：Esc 只取消这一下，回到按下前，覆盖层留着。
+            // 没在拖的时候 Esc 照旧 = 退出这次截图（上游 cancel_screenshot）。
+            if (_drag != DragMode.None)
+            {
+                CancelDrag();
+                e.Handled = true;
+                return;
+            }
+
             // 上游 Esc = cancel_screenshot：直接退出这次截图。**不是**「退一步」——
             // 右键才是逐级往回收（上游 handleRightClick：预选态退出 / 有选区时回 Move）。
             RequestCancelViaShortcut();

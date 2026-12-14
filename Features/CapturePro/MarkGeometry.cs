@@ -212,6 +212,22 @@ internal static class MarkGeometry
     public static Rect PaddedFrame(Rect frame) => Inflate(frame, FramePad);
 
     /// <summary>
+    /// 多选的整体外框：几条标注的选中框（已含 <see cref="FramePad"/>）的并集。
+    /// 多选只画这一个框，不给每条各画一圈；空集合 = <see cref="Rect.Empty"/>。
+    /// </summary>
+    public static Rect GroupFrame(IEnumerable<Rect> frames)
+    {
+        Rect group = Rect.Empty;
+        foreach (var frame in frames)
+        {
+            var box = PaddedFrame(frame);
+            if (!box.IsEmpty) group.Union(box);
+        }
+
+        return group;
+    }
+
+    /// <summary>
     /// 旧框 → 新框时「线宽 / 字号 / 块大小」的倍数：取两个方向的几何平均，
     /// 这样只横向拉长时不会把线画成一条歪斜的纸条。
     /// </summary>

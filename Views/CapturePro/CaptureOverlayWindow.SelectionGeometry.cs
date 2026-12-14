@@ -139,22 +139,19 @@ public partial class CaptureOverlayWindow
 
     /// <summary>
     /// 选区边框命中：**整条边都能抓**（照 Snow Shot 的边带判定，见 <see cref="MarkGeometry.HitFrameEdge"/>），
-    /// 不再只有八个「看不见的把手」周围那点方块。
+    /// 不再只有八个「看不见的把手」周围那点方块；角优先于边，边优先于框内移动。
     /// </summary>
     /// <remarks>
-    /// 减区挖掉的洞、外接框里的空角不是选区（那里按下等于「框外」：加区 / 减区 / 重框），
-    /// 所以命中点落在洞里的边框一律当没命中，别拿它去改框。
+    /// 减区挖掉的洞、圆角外那四个空角不是选区（那里按下等于「框外」：加区 / 减区 / 重框），
+    /// 所以命中点落在洞里的「移动」一律当没命中——**但边 / 角把手不受这条影响**
+    /// （圆角选区的角把手就在圆角外面，见 <see cref="SelectionSet.HandleAt"/>）。
     /// </remarks>
     private FrameHandle HitTest(Point p)
     {
         if (_sel is not Rect s) return FrameHandle.None;
 
-        FrameHandle hit = MarkGeometry.HitFrameEdge(s, p, GripHit);
-        if (hit is not (FrameHandle.None or FrameHandle.Move) &&
-            s.Contains(p) && !SelectionSet.Contains(_regions, p, _selStyle.CornerRadius))
-            return FrameHandle.None;
-
-        return hit;
+        return SelectionSet.HandleAt(s, p, GripHit,
+            SelectionSet.Contains(_regions, p, _selStyle.CornerRadius));
     }
 
     /// <summary>

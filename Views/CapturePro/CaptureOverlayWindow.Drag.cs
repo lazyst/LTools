@@ -192,11 +192,19 @@ public partial class CaptureOverlayWindow
         FrameHandle hit = HitTest(p);
         FrameHandle markHit = MarkHandleAt(p);
 
-        // 「移动」模式：选区里 / 边框上是抓手，外面还是十字——标注一律不抢光标
+        // 「移动」模式：边框 / 八个角是缩放指针，框内与阴影上是抓手，外面还是十字——标注一律不抢光标
         if (_moveMode)
         {
+            if (CanDragFrameHandle(hit))
+            {
+                Cursor = FrameCursors.For(hit, CrossCursor, Cursors.SizeAll);
+                return;
+            }
+
             bool overSelection = IsValid(_sel) && SelectionSet.Contains(_regions, p, _selStyle.CornerRadius);
-            Cursor = CanDragFrameHandle(hit) || overSelection ? Cursors.SizeAll : CrossCursor;
+            Cursor = overSelection || SelectionSet.MovesOnOutsideDrag(_regions, true, false, false)
+                ? Cursors.SizeAll
+                : CrossCursor;
             return;
         }
 
@@ -228,11 +236,9 @@ public partial class CaptureOverlayWindow
         Cursor = _tool switch
         {
             CaptureTool.Select when hit == FrameHandle.Move => Cursors.SizeAll,
-            // 单块矩形 + 选择工具：外面那圈阴影也是「挪整块」的抓手（见 SelectionSet.MovesOnOutsideDrag），
-            // 光标跟着说清楚——否则用户只会看到箭头，不知道那里能拖
-            CaptureTool.Select when SelectionSet.MovesOnOutsideDrag(_regions, true, false, false) => Cursors.SizeAll,
             CaptureTool.Select when !IsValid(_sel) => CrossCursor,
-            CaptureTool.Select => _doc.HitTest(p, MarkHitSlop) >= 0 ? Cursors.SizeAll : Cursors.Arrow,
+            // 选择工具下空白拖动 = 框选标注：十字（「这里能框」），不是箭头
+            CaptureTool.Select => _doc.HitTest(p, MarkHitSlop) >= 0 ? Cursors.SizeAll : CrossCursor,
             CaptureTool.Text => Cursors.IBeam,
             _ => CrossCursor,
         };

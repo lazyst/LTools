@@ -146,7 +146,7 @@ internal sealed class CaptureCanvas : FrameworkElement
     /// <summary>多选整体拖动时的那几条（由预览代画，按 <see cref="SelectedIndices"/> 跳过原件）。</summary>
     public IReadOnlyList<Mark>? Previews { get; set; }
 
-    /// <summary>正在框选标注的矩形（Shift+拖，照上游 <c>InteractionState::MarqueeSelection</c>）。</summary>
+    /// <summary>正在框选标注的矩形（选择工具空白拖动，照上游 <c>InteractionState::MarqueeSelection</c>）。</summary>
     public Rect MarkMarquee { get; set; } = Rect.Empty;
 
     /// <summary>框选过程中已命中的标注（只画候选轮廓，松手才真的选中）。</summary>
@@ -266,28 +266,46 @@ internal sealed class CaptureCanvas : FrameworkElement
 
         DrawAutoFilter(dc);
 
-        // 选中的那些：各自一圈虚线（与上游 selection_elements 的逐条轮廓一致）；
-        // 八个把手只在**单条**选中时出现（多选整体缩放还没做，见 docs/capture.md）
+        // 选中的那些：单条 = 它自己一圈虚线 + 八个把手；
+        // 多选 = **一个**统一外框（选区的并集），不给每条各画一圈——用户看到的是一组
         var selection = SelectedIndices.Count > 0
             ? SelectedIndices
             : SelectedIndex >= 0 ? new[] { SelectedIndex } : Array.Empty<int>();
         bool handles = ShowHandles && selection.Count == 1;
 
-        foreach (int index in selection)
+        if (selection.Count > 1)
         {
-            if (index < 0 || index >= doc.Marks.Count || index == SkipIndex) continue;
-            var mark = doc.Marks[index];
-            var box = MarkGeometry.PaddedFrame(mark.Frame);
-            if (!box.IsEmpty)
+            var frames = new List<Rect>(selection.Count);
+            foreach (int index in selection)
             {
+                if (index < 0 || index >= doc.Marks.Count || index == SkipIndex) continue;
+                frames.Add(doc.Marks[index].Frame);
+            }
+
+            Rect group = MarkGeometry.GroupFrame(frames);
+            if (!group.IsEmpty) dc.DrawRectangle(null, SelectPen, group);
+        }
+        else
+        {
+            foreach (int index in selection)
+            {
+                if (index < 0 || index >= doc.Marks.Count || index == SkipIndex) continue;
+                var mark = doc.Marks[index];
+                var box = MarkGeometry.PaddedFrame(mark.Frame);
+                if (box.IsEmpty) continue;
+
                 dc.DrawRectangle(null, SelectPen, box);
                 if (handles && mark.CanScale) DrawHandles(dc, box);
             }
+        }
 
-            // 放大镜额外画源轮廓与移动手柄（照上游 overlay_composition 的
-            // magnifier_source_outline + magnifier_move_grip）：源轮廓一直看得见，
-            // 手柄在镜头下方 24 DIP，抓着它 = 只挪镜头
-            if (mark is Mark.Magnifier magnifier) DrawMagnifierChrome(dc, magnifier);
+        // 放大镜额外画源轮廓与移动手柄（照上游 overlay_composition 的
+        // magnifier_source_outline + magnifier_move_grip）：源轮廓一直看得见，
+        // 手柄在镜头下方 24 DIP，抓着它 = 只挪镜头。多选时也照画（那是那一条自己的装饰）
+        foreach (int index in selection)
+        {
+            if (index < 0 || index >= doc.Marks.Count || index == SkipIndex) continue;
+            if (doc.Marks[index] is Mark.Magnifier magnifier) DrawMagnifierChrome(dc, magnifier);
         }
 
         // 正在框选标注：蓝色虚线框（与自动打码的框选同一个观感）

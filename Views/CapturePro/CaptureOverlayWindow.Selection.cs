@@ -288,29 +288,31 @@ public partial class CaptureOverlayWindow
                     return;
                 }
 
-                // Shift + 空白拖动 = 框选标注（上游「Select 工具空白拖 = MarqueeSelect」）。
-                // LTools 的「选择」还兼着「拖整个选区窗口」，那一个留给不带修饰键的拖动。
-                if (shiftToggle)
+                // 「移动」（默认工具）：框内拖动 = 挪选区，不点选标注
+                if (_moveMode)
                 {
-                    BeginMarkMarquee(p);
-                    StartDrag(e, CrossCursor);
+                    BeginFrameChange(_sel!.Value);
+                    _handle = FrameHandle.Move;
+                    RebuildSnapLines();
+
+                    // 多块选区：默认只挪**命中的那一块**（照上游 beginMoveDrag → beginRegionMove，
+                    // regionAt 取最上面那块）；按住「移动整个选区」（默认 Space）才整体挪。
+                    // 单块选区没有「哪一块」之分，整体动也就是拖这一块。
+                    _dragRegion = SelectionSet.TopmostAt(_regions, p, _selStyle.CornerRadius);
+                    _moveEntire = CaptureShortcutTable.Held(CaptureShortcutScope.Screenshot,
+                        "move_entire_selection");
+                    _drag = SelectionSet.MovesSingleRegion(_regions.Count, _dragRegion, _moveEntire)
+                        ? DragMode.MoveRegion
+                        : DragMode.Move;
+                    StartDrag(e, Cursors.SizeAll);
                     return;
                 }
 
-                BeginFrameChange(_sel!.Value);
-                _handle = FrameHandle.Move;
-                RebuildSnapLines();
-
-                // 多块选区：默认只挪**命中的那一块**（照上游 beginMoveDrag → beginRegionMove，
-                // regionAt 取最上面那块）；按住「移动整个选区」（默认 Space）才整体挪。
-                // 单块选区没有「哪一块」之分，整体动也就是拖这一块。
-                _dragRegion = SelectionSet.TopmostAt(_regions, p, _selStyle.CornerRadius);
-                _moveEntire = CaptureShortcutTable.Held(CaptureShortcutScope.Screenshot,
-                    "move_entire_selection");
-                _drag = SelectionSet.MovesSingleRegion(_regions.Count, _dragRegion, _moveEntire)
-                    ? DragMode.MoveRegion
-                    : DragMode.Move;
-                StartDrag(e, Cursors.SizeAll);
+                // 「选择元素」空白拖动 = 框选标注（上游「Select 工具空白拖 = MarqueeSelect」）：
+                // 不带修饰键 = 只选框里的（点空白 = 清空选择），Shift = 在原有选区上加选。
+                // 「拖整个选区窗口」归默认的「移动」工具，不在这里抢。
+                BeginMarkMarquee(p, additive: shiftToggle);
+                StartDrag(e, CrossCursor);
                 return;
             }
 

@@ -311,7 +311,8 @@ internal static class ToolCatalog
 
     public static readonly ToolInfo[] All =
     {
-        new(CaptureTool.Select, "选择", "Select", "点选标注后可拖动移动，Delete 删除", None, Key.Q),
+        new(CaptureTool.Select, "选择", "Select", "空白拖动框选标注（Shift 加选），点选后拖动整组平移，Delete 删除",
+            None, Key.Q),
         new(CaptureTool.Shape, "形状", "Rect", "拖出形状（矩形 / 椭圆 / 菱形，气泡工具里还能选思考气泡），填充与圆角在参数行选",
             ShapeFamily, Key.R),
         new(CaptureTool.Arrow, "箭头", "Arrow", "从起点拖到目标（类型 / 起止端点 / 杆型 / 外描边在参数行选）",

@@ -119,7 +119,7 @@ internal static partial class CaptureProSuite
         cases.Add(new("capturePro", "文字族：字号 / 字体 / 粗斜 / 对齐 / 描边 / 背景胶囊", TextStyles));
         cases.Add(new("capturePro", "样式：选中标注后切族并写回", SelectionStyles));
         cases.Add(new("capturePro", "多选：选区切族 / 框选命中", SelectionMulti));
-        cases.Add(new("capturePro", "选区：外观 / 比例锁定 / 阴影曲线 / 导出布局", SelectionStyleRules));
+        cases.Add(new("capturePro", "选区把手：八向命中 / 角优先 / 最小尺寸 / 多选整组平移", SelectionHandles));        cases.Add(new("capturePro", "选区：外观 / 比例锁定 / 阴影曲线 / 导出布局", SelectionStyleRules));
         cases.Add(new("capturePro", "选区：比例锁定的拖动 / 框选几何", SelectionAspectGeometry));
         cases.Add(new("capturePro", "选区：圆角几何与命中", SelectionCornerGeometry));
         cases.Add(new("capturePro", "选区：圆角 / 边框 / 阴影的导出合成（逐像素）", SelectionExportLayout));

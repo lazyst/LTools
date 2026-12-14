@@ -278,6 +278,13 @@ internal static partial class Program
             return _failed == 0 ? 0 : 1;
         }
 
+        if (_only == "resizemulti")
+        {
+            ResizeMultiSection();
+            Console.WriteLine(_failed == 0 ? "resizemulti-only：通过" : $"resizemulti-only：{_failed} 条失败");
+            return _failed == 0 ? 0 : 1;
+        }
+
         if (_only == "regiondrag")
         {
             RegionDragSection();
@@ -562,7 +569,6 @@ internal static partial class Program
 
         // ============ 选区形状（P9-m：四档 / 真鼠标画 / 导出按路径裁 / 拖动整条） ============
         RegionTypeSection();
-
         // ============ 选区背景与版面压缩（P9-n：设置落盘 / 两块压缩导出 / 背景像素） ============
         SelectionExportSection();
 
@@ -781,6 +787,9 @@ internal static partial class Program
 
         // ============ 多块选区里单独拖一块 / Space 整体挪 ============
         RegionDragSection();
+
+        // ============ 默认工具拖边框 / 四角改尺寸 + 选择元素框选多枚标注整体平移 ============
+        ResizeMultiSection();
 
         // ============ 采集历史：整屏轮播 / 重新编辑入口 ============
         HistoryDisplaySection();
@@ -9749,7 +9758,7 @@ internal static partial class Program
             dragField.SetValue(window, Enum.ToObject(dragField.FieldType, 0));
         }
 
-        InvokeWith(window, "BeginMarkMarquee", new Point(240, 180));
+        InvokeWith(window, "BeginMarkMarquee", new Point(240, 180), true);
         InvokeWith(window, "UpdateMarkMarquee", new Point(430, 340));
         Pump(window);
         Check(!SurfaceProp<Rect>("MarkMarquee").IsEmpty, "拖动中画布上有框选框");
@@ -9762,7 +9771,7 @@ internal static partial class Program
         Check(SurfaceProp<Rect>("MarkMarquee").IsEmpty, "提交后框选框消失");
 
         // 加选：原有选区 + 不碰任何东西的空框 = 原样保留
-        InvokeWith(window, "BeginMarkMarquee", new Point(700, 700));
+        InvokeWith(window, "BeginMarkMarquee", new Point(700, 700), true);
         InvokeWith(window, "UpdateMarkMarquee", new Point(710, 710));
         InvokeWith(window, "CommitMarkMarquee", new Point(710, 710));
         ResetDrag();
@@ -9770,7 +9779,7 @@ internal static partial class Program
         Check(SelectedCount() == 3, "加选：空框不把已有选区清掉");
 
         // 取消（Esc / 右键）：框选框清掉，选区不动
-        InvokeWith(window, "BeginMarkMarquee", new Point(240, 180));
+        InvokeWith(window, "BeginMarkMarquee", new Point(240, 180), true);
         InvokeWith(window, "UpdateMarkMarquee", new Point(430, 340));
         InvokeWith(window, "CancelDrag");
         Pump(window);
@@ -10965,8 +10974,8 @@ internal static partial class Program
     {
         var type = typeof(CaptureOverlayWindow).Assembly
             .GetType("LTools.Features.Units.Screen.QrCodeAlgorithms")!;
-        using var bmp = (System.Drawing.Bitmap)type.GetMethod("Generate")!
-            .Invoke(null, new object[] { text, size, 4, "M" })!;
+        // 产品加了可选参数（tick）之后不能再按固定四个实参 Invoke：走 CallStatic 补 Type.Missing
+        using var bmp = (System.Drawing.Bitmap)CallStatic(type, "Generate", text, size, 4, "M")!;
 
         IntPtr handle = bmp.GetHbitmap();
         try

@@ -189,6 +189,23 @@ internal static class SelectionSet
         Combine(regions, radius) is { } geometry && geometry.FillContains(p);
 
     /// <summary>
+    /// 选区外框的把手命中：**角 &gt; 边 &gt; 框内移动 &gt; 框外不命中**。
+    /// </summary>
+    /// <param name="inGeometry">这个点在不在**真的选区几何**里（多块 / 挖洞 / 圆角都算对）。</param>
+    /// <remarks>
+    /// 「框内但不在几何里」（圆角外那四个空角、减区挖掉的洞）只影响「拖动移动」这一档：
+    /// 那里按下去等于按在框外（加区 / 减区 / 重框）。**但已经命中的边 / 角不能被它吃掉**——
+    /// 圆角选区上，四个角把手本来就落在圆角外面，以前这里一律清成「不命中」，
+    /// 于是用户抓角拖不动，一按就成了移动整框。
+    /// </remarks>
+    public static FrameHandle HandleAt(Rect frame, Point p, double tolerance, bool inGeometry)
+    {
+        FrameHandle hit = MarkGeometry.HitFrameEdge(frame, p, tolerance);
+        if (hit == FrameHandle.Move && frame.Contains(p) && !inGeometry) return FrameHandle.None;
+        return hit;
+    }
+
+    /// <summary>
     /// 在**选区外**（压暗的阴影上）按下去时，是「拖动整块选区」还是「重新框选」。
     /// </summary>
     /// <remarks>

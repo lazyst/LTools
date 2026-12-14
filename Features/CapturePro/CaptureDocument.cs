@@ -358,6 +358,29 @@ internal sealed class CaptureDocument
     }
 
     /// <summary>
+    /// 把一组标注按同一个位移搬走（多选整组拖动）：整批**只占一个撤销位**。
+    /// 空集合 / 零位移 / 下标全失效 = 什么都不做，也不留一步空撤销。
+    /// </summary>
+    /// <returns>真的动了至少一条 = true。</returns>
+    public bool MoveMarks(IReadOnlyList<int> indices, Vector delta)
+    {
+        if (indices.Count == 0 || (delta.X == 0 && delta.Y == 0)) return false;
+
+        bool moved = false;
+        EditBatch(list =>
+        {
+            foreach (int index in indices)
+            {
+                if (index < 0 || index >= list.Count) continue;
+                list[index] = list[index].MoveBy(delta);
+                moved = true;
+            }
+        });
+
+        return moved;
+    }
+
+    /// <summary>
     /// 丢掉所有标注（右键取消这次框选时用）。进撤销栈，所以误清还能 <c>Ctrl+Z</c> 找回来。
     /// </summary>
     public void ClearMarks()
