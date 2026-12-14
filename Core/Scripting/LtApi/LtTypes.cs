@@ -6,6 +6,9 @@ public sealed record LtHit(string Text, int X, int Y, int Width = 0, int Height 
 /// <summary><c>lt.Window.*</c> 的窗口信息。</summary>
 public sealed record LtWindowInfo(string Title, string Exe, bool Found, bool Active = false, long Handle = 0);
 
+/// <summary><c>lt.Window.Style</c> 读回的窗口样式：置顶 / 透明度（0–100）/ 鼠标穿透。</summary>
+public sealed record LtWindowStyle(bool Topmost, int Opacity, bool ClickThrough);
+
 /// <summary><c>lt.Apps.*</c> 的进程信息。</summary>
 public sealed record LtProcessInfo(string Name, int Pid, bool Found, int Count = 0);
 

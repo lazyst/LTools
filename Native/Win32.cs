@@ -120,6 +120,10 @@ internal static class Win32
     [DllImport("user32.dll")]
     public static extern IntPtr MonitorFromPoint(Point pt, uint dwFlags);
 
+    /// <summary>窗口所在显示器（窗口跨屏时取交集最大的那块；<see cref="MonitorDefaultToNearest"/> 兜底）。</summary>
+    [DllImport("user32.dll")]
+    public static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
+
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern bool GetMonitorInfo(IntPtr hMonitor, ref MonitorInfo lpmi);
 
@@ -231,6 +235,20 @@ internal static class Win32
 
     [DllImport("user32.dll", SetLastError = true)]
     public static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+
+    /// <summary>分层窗口的整体透明度（0–255，255 = 不透明）。窗口必须先带 <see cref="WsExLayered"/>。</summary>
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool SetLayeredWindowAttributes(IntPtr hWnd, uint colorKey, byte alpha, uint flags);
+
+    /// <summary>
+    /// 读回分层窗口的色键 / 透明度 / 标志。跨进程窗口也能读（窗口不是分层窗口时返回 false）。
+    /// </summary>
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool GetLayeredWindowAttributes(IntPtr hWnd, out uint colorKey,
+        out byte alpha, out uint flags);
+
+    /// <summary>LWA_ALPHA：按 <c>alpha</c> 整体透明（与 LWA_COLORKEY 的色键透明互不影响）。</summary>
+    public const uint LwaAlpha = 0x00000002;
 
     public const int GwlExstyle = -20;
     public const long WsExTopmost = 0x00000008;

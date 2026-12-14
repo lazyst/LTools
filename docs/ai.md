@@ -146,7 +146,7 @@ fields/              9 篇字段页：conditions / binding / browser-locators / 
                      failures / http / json-path / screen-region
 api.md               lt API 索引：17 个域 → 成员名 + 一句用途
 api/<域>.md          17 个域页：一个成员一节（签名 / 参数 / 返回 / 单元 / 示例）
-units/cards.json     99 张手写卡；只由 units 工具现取，不进上下文
+units/cards.json     102 张手写卡；只由 units 工具现取，不进上下文
 .version             程序集版本 + 单元数 + 全部生成内容的哈希
 .manifest.json       每个文件的 SHA256 + 生成时间 + 单元 / 技能 / 卡片 / 文件数
 ```
@@ -183,7 +183,7 @@ units/cards.json     99 张手写卡；只由 units 工具现取，不进上下�
 | `fields/screen-region.md` | `region` 语义与物理像素 | 整页读（无小节） |
 | `api.md` | 17 个域 → 成员名 + 一句用途 | 脚本用到 `lt` 而技能页没列的成员时整页读 |
 | `api/<域>.md` | 单个域：一个成员一节 | 先看小节清单，再按 `section` 读单成员；域不确定时先读 `api` 索引 |
-| `units/cards.json` | 99 张手写卡（别名 / 摘要 / 坑 / 引用 / 示例） | 不进上下文；只由 `units` 工具现取 |
+| `units/cards.json` | 102 张手写卡（别名 / 摘要 / 坑 / 引用 / 示例） | 不进上下文；只由 `units` 工具现取 |
 
 ### 4.2 入口：`guide.read`
 

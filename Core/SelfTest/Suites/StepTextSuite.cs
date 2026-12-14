@@ -74,7 +74,7 @@ internal static class StepTextSuite
                 ("title", StepArg.FromText("记事本")), ("target", StepArg.FromText(@"C:\temp\shot.png")),
                 ("delayMs", StepArg.FromNumber(120))),
             S("screen.info", ("index", StepArg.FromNumber(1))),
-            S("window.topmost", ("title", StepArg.FromText("记事本")), ("topmost", StepArg.FromBool(true))),
+            S("window.style", ("title", StepArg.FromText("记事本")), ("topmost", StepArg.FromText("on"))),
             S("text.initials", ("text", StepArg.FromText("计算器"))),
             S("data.dict", ("text", StepArg.FromText("a=1\nb=2"))),
             S("system.playSound", ("sound", StepArg.FromText("beep"))),
@@ -85,7 +85,7 @@ internal static class StepTextSuite
         steps[4].Out["value"] = "object";
 
         string text = StepText.Write(steps);
-        foreach (string key in new[] { "screen.captureWindow", "screen.info", "window.topmost",
+        foreach (string key in new[] { "screen.captureWindow", "screen.info", "window.style",
                      "text.initials", "data.dict", "system.playSound" })
             Check.Contains(text, key, "步骤文本应写出 " + key);
 

@@ -128,10 +128,11 @@ public sealed class ForegroundWindowUnit : IStepUnit
     }
 }
 
-/// <summary>窗口操作：切到前台 / 最大化 / 最小化 / 还原 / 调整大小。</summary>
+/// <summary>窗口操作：切到前台 / 最大化 / 最小化 / 还原 / 调整大小 / 居中到工作区。</summary>
 public sealed class OperateWindowUnit : IStepUnit
 {
-    private static readonly string[] Operations = { "activate", "maximize", "minimize", "restore", "resize" };
+    private static readonly string[] Operations =
+        { "activate", "maximize", "minimize", "restore", "resize", "center" };
 
     public UnitSpec Spec { get; } = new()
     {
@@ -139,7 +140,7 @@ public sealed class OperateWindowUnit : IStepUnit
         Name = "窗口操作",
         Category = "窗口与程序",
         Icon = "windowAction",
-        Description = "按标题 / 进程名 / 类名找到窗口后切前台、最大化、最小化、还原或调整大小；读回真实状态",
+        Description = "按标题 / 进程名 / 类名找到窗口后切前台、最大化、最小化、还原、调整位置与大小或居中；读回真实矩形",
         Inputs = new[]
         {
             new InputSpec("operation", "操作", ValueKind.text, InputEditor.enumList,
@@ -149,7 +150,8 @@ public sealed class OperateWindowUnit : IStepUnit
                     ("maximize", []),
                     ("minimize", []),
                     ("restore", []),
-                    ("resize", ["x", "y", "w", "h"]))),
+                    ("resize", ["x", "y", "w", "h"]),
+                    ("center", []))),
             new InputSpec("title", "标题包含", ValueKind.text,
                 Pickers: PickerKind.variable | PickerKind.window | PickerKind.clear),
             new InputSpec("exe", "进程名", ValueKind.text,
@@ -157,10 +159,14 @@ public sealed class OperateWindowUnit : IStepUnit
                 Description: "如 notepad 或 notepad.exe；与标题 / 类名同时填时都要满足"),
             new InputSpec("class", "类名", ValueKind.text,
                 Pickers: PickerKind.variable | PickerKind.windowClass | PickerKind.clear),
-            new InputSpec("x", "X", ValueKind.number, InputEditor.number),
-            new InputSpec("y", "Y", ValueKind.number, InputEditor.number),
-            new InputSpec("w", "宽", ValueKind.number, InputEditor.number),
-            new InputSpec("h", "高", ValueKind.number, InputEditor.number),
+            new InputSpec("x", "X", ValueKind.number, InputEditor.number,
+                Description: "目标左上角 X（物理像素）；留空 = 保持当前值"),
+            new InputSpec("y", "Y", ValueKind.number, InputEditor.number,
+                Description: "目标左上角 Y（物理像素）；留空 = 保持当前值"),
+            new InputSpec("w", "宽", ValueKind.number, InputEditor.number,
+                Description: "目标宽度；留空 = 保持当前宽度"),
+            new InputSpec("h", "高", ValueKind.number, InputEditor.number,
+                Description: "目标高度；留空 = 保持当前高度"),
         },
         Outputs = new[]
         {
@@ -188,21 +194,20 @@ public sealed class OperateWindowUnit : IStepUnit
             "minimize" => WindowActionKind.minimize,
             "restore" => WindowActionKind.restore,
             "resize" => WindowActionKind.resize,
+            "center" => WindowActionKind.center,
             _ => throw new ActionException($"未知窗口操作：{op}"),
         };
 
-        int[]? rect = null;
+        int?[]? rect = null;
         if (kind == WindowActionKind.resize)
         {
-            if (!args.Has("x") || !args.Has("y") || !args.Has("w") || !args.Has("h"))
-                throw new ActionException("调整大小需要填写 X / Y / 宽 / 高");
-
+            // 四个都可选：没填的保持当前值（WindowAction 先读当前矩形再算）。
             rect = new[]
             {
-                (int)Math.Round(args.Number("x")),
-                (int)Math.Round(args.Number("y")),
-                (int)Math.Round(args.Number("w")),
-                (int)Math.Round(args.Number("h")),
+                OptionalNumber.Of(args, "x"),
+                OptionalNumber.Of(args, "y"),
+                OptionalNumber.Of(args, "w"),
+                OptionalNumber.Of(args, "h"),
             };
         }
 
@@ -221,5 +226,21 @@ public sealed class OperateWindowUnit : IStepUnit
         ctx.SetOutput("h", Value.FromNumber(result.H ?? 0));
         ctx.SetOutput("value", UnitValues.Region(
             result.X ?? 0, result.Y ?? 0, result.W ?? 0, result.H ?? 0));
+    }
+}
+
+/// <summary>
+/// 可选数字参数：没填 / 填空都算「不动」，与「填 0」区分开（0 是一个真实的目标值）。
+/// </summary>
+internal static class OptionalNumber
+{
+    public static int? Of(StepArgs args, string key)
+    {
+        if (!args.Has(key)) return null;
+
+        Value? value = args.TryGet(key);
+        if (value == null || value.AsText().Trim().Length == 0) return null;
+
+        return (int)Math.Round(value.AsNumber(), MidpointRounding.AwayFromZero);
     }
 }

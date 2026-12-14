@@ -27,12 +27,24 @@ public sealed class LtWindow
         return true;
     }
 
-    /// <summary>置顶 / 取消置顶窗口；返回读回的当前状态。</summary>
-    [LtUnit("window.topmost", Summary = "置顶 / 取消置顶窗口，返回读回的状态", Returns = "bool")]
-    public bool Topmost(string? title = null, string? exe = null, string? className = null,
-        bool topmost = true) =>
-        _lt.Flag(_lt.Run("window.topmost",
-            ("title", title), ("exe", exe), ("class", className), ("topmost", topmost)), "topmost");
+    /// <summary>窗口样式：置顶 / 透明度 / 鼠标穿透（留空 = 不动，同一项只能有一个入口）。</summary>
+    [LtUnit("window.style", Summary = "置顶 / 透明度 / 鼠标穿透（留空 = 不动），返回读回的状态", Returns = "LtWindowStyle")]
+    public LtWindowStyle Style(string? title = null, string? exe = null, string? className = null,
+        bool? topmost = null, int? opacity = null, bool? clickThrough = null)
+    {
+        IReadOnlyDictionary<string, LTools.Core.Actions.Value> r = _lt.Run("window.style",
+            ("title", title), ("exe", exe), ("class", className),
+            ("topmost", Switch(topmost)), ("opacity", opacity), ("clickThrough", Switch(clickThrough)));
+        return new LtWindowStyle(
+            _lt.Flag(r, "topmost"), (int)Math.Round(_lt.Number(r, "opacity")), _lt.Flag(r, "clickThrough"));
+    }
+
+    private static string? Switch(bool? value) => value switch
+    {
+        true => "on",
+        false => "off",
+        null => null,
+    };
 
     /// <summary>读当前前台窗口。</summary>
     [LtUnit("window.foreground", Summary = "读当前前台窗口的标题与进程名", Returns = "LtWindowInfo")]

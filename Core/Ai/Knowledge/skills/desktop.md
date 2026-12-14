@@ -33,6 +33,7 @@ ui.uia name="确定" action="click" timeoutMs=8000
 
 - 截图：`screen.capture mode="foreground" -> file=shot`，再 `screen.ocr image=${shot}`。
 - 等窗口用 `window.wait` 的 `done` / `found`，不轮询 delay。
+- 列窗口 / 置顶 / 透明 / 穿透用 `window.list` + `window.style`；位置与居中用 `window.operate`。
 
 ## 坑与修法 {#fix}
 

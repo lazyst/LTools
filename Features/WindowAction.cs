@@ -7,7 +7,7 @@ using LTools.Native;
 namespace LTools.Features;
 
 /// <summary>
-/// 「窗口操作」动作：切到前台 / 最大化 / 最小化 / 还原 / 调整到指定大小。
+/// 「窗口操作」动作：切到前台 / 最大化 / 最小化 / 还原 / 调整到指定大小 / 居中到工作区。
 /// </summary>
 /// <remarks>
 /// <para>
@@ -18,8 +18,9 @@ namespace LTools.Features;
 /// **不假装成功**：每个操作都会读回真实状态再判断。
 /// 切前台 / 最大化 / 最小化 / 还原没达到目标状态就抛错（消息里写清原因），
 /// 由步骤的失败策略决定「继续下一步」还是「中止」——否则后面往错误的窗口里打字更难查。
-/// 「调整大小」是唯一的例外：窗口可能被应用自己的最小尺寸夹住，这里记一条警告并
+/// 「调整大小」与「居中」是例外：窗口可能被应用自己的最小尺寸夹住、或不肯挪，这里记一条警告并
 /// 把**实际矩形**作为结果返回，${变量.x/.y/.w/.h} 拿到的是窗口真实的样子。
+/// 调整大小只填一部分也能用：没填的那几项保持当前值（先读当前矩形再算）。
 /// </para>
 /// <para>
 /// 坐标系与鼠标 / 截图一致：虚拟桌面**物理像素**。目标窗口在别的显示器、别的缩放比例下也能正确落位。
@@ -73,6 +74,10 @@ internal static class WindowAction
 
             case WindowActionKind.resize:
                 Resize(hwnd, request);
+                break;
+
+            case WindowActionKind.center:
+                Center(hwnd);
                 break;
         }
 
@@ -173,19 +178,26 @@ internal static class WindowAction
 
     // ============ 调整大小 ============
 
+    /// <summary>
+    /// 调整位置与大小：只填一部分时，其余保持当前值（先读当前矩形再算）。
+    /// </summary>
     private static void Resize(IntPtr hwnd, WindowActionRequest request)
     {
-        int[]? rect = request.Rect;
-        if (rect == null || rect.Length < 4)
-            throw ActionErrors.Precondition($"「{request.Name}」还没有设置目标大小");
-
-        int x = rect[0], y = rect[1];
-        int w = Math.Max(1, rect[2]), h = Math.Max(1, rect[3]);
+        int?[]? rect = request.Rect;
+        if (rect == null || rect.Length == 0 || rect.All(value => value == null))
+            throw ActionErrors.Precondition($"「{request.Name}」调整大小至少要填 X / Y / 宽 / 高 里的一项");
 
         // 最大化 / 最小化时 SetWindowPos 改的是「还原后」的矩形，窗口状态不变；
-        // 先还原再摆位。还原会激活窗口（系统行为），这里不再抢回前台。
+        // 先还原再读当前矩形（还原会激活窗口，系统行为，这里不再抢回前台）。
         if (Win32.IsIconic(hwnd)) Win32.ShowWindow(hwnd, Win32.SwShownoactivate);
         if (Win32.IsZoomed(hwnd)) Win32.ShowWindow(hwnd, Win32.SwRestore);
+
+        var (curX, curY, curW, curH) = ReadRect(hwnd);
+        var (x, y, w, h) = Merge(curX, curY, curW, curH,
+            rect is { Length: > 0 } ? rect[0] : null,
+            rect is { Length: > 1 } ? rect[1] : null,
+            rect is { Length: > 2 } ? rect[2] : null,
+            rect is { Length: > 3 } ? rect[3] : null);
 
         Win32.SetWindowPos(hwnd, IntPtr.Zero, x, y, w, h, Win32.SwpNozorder | Win32.SwpNoactivate);
 
@@ -202,6 +214,49 @@ internal static class WindowAction
                 $"「{WindowFinder.GetText(hwnd)}」没有完全按 {x},{y} · {w}×{h} 调整，实际为 {ax},{ay} · {aw}×{ah}（窗口可能限制了最小尺寸）");
         }
     }
+
+    /// <summary>没填的那一项取当前值（宽高至少 1）。纯函数，自测直接断言。</summary>
+    internal static (int X, int Y, int W, int H) Merge(
+        int curX, int curY, int curW, int curH, int? x, int? y, int? w, int? h) =>
+        (x ?? curX, y ?? curY, Math.Max(1, w ?? curW), Math.Max(1, h ?? curH));
+
+    // ============ 居中 ============
+
+    /// <summary>把窗口居中到它所在显示器的工作区（工作区已排除任务栏）。</summary>
+    private static void Center(IntPtr hwnd)
+    {
+        if (Win32.IsIconic(hwnd)) Win32.ShowWindow(hwnd, Win32.SwShownoactivate);
+        if (Win32.IsZoomed(hwnd)) Win32.ShowWindow(hwnd, Win32.SwRestore);
+
+        var (_, _, w, h) = ReadRect(hwnd);
+
+        IntPtr monitor = Win32.MonitorFromWindow(hwnd, Win32.MonitorDefaultToNearest);
+        var info = new Win32.MonitorInfo { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<Win32.MonitorInfo>() };
+        if (monitor == IntPtr.Zero || !Win32.GetMonitorInfo(monitor, ref info))
+            throw ActionErrors.Precondition("没有读到窗口所在显示器的工作区");
+
+        var (x, y) = CenterIn(info.rcWork.Left, info.rcWork.Top,
+            info.rcWork.Right - info.rcWork.Left, info.rcWork.Bottom - info.rcWork.Top, w, h);
+
+        Win32.SetWindowPos(hwnd, IntPtr.Zero, x, y, w, h, Win32.SwpNozorder | Win32.SwpNoactivate);
+        Thread.Sleep(250);
+
+        var (ax, ay, _, _) = ReadRect(hwnd);
+        const int tolerance = 8;
+        if (Math.Abs(ax - x) > tolerance || Math.Abs(ay - y) > tolerance)
+        {
+            // 和「调整大小」同口径：窗口自己不肯挪就如实记下来，读回的矩形才是结果。
+            AppLog.Warn("Window",
+                $"「{WindowFinder.GetText(hwnd)}」没有完全居中到 {x},{y}，实际为 {ax},{ay}");
+        }
+    }
+
+    /// <summary>
+    /// 工作区里的居中坐标：<c>工作区左上 + (可用尺寸 − 窗口尺寸) / 2</c>（整数除法，
+    /// 差一个像素就取近的那一侧）。显示器原点可以是负数，这里不做任何「夹回主屏」。
+    /// </summary>
+    internal static (int X, int Y) CenterIn(int workX, int workY, int workW, int workH, int w, int h) =>
+        (workX + (workW - w) / 2, workY + (workH - h) / 2);
 
     // ============ 小工具 ============
 
@@ -248,6 +303,9 @@ internal sealed record WindowActionRequest
     /// <summary>操作（默认切到前台）。</summary>
     public WindowActionKind Op { get; init; } = WindowActionKind.activate;
 
-    /// <summary><see cref="WindowActionKind.resize"/> 的目标矩形 [x, y, w, h]（虚拟桌面物理像素）。</summary>
-    public int[]? Rect { get; init; }
+    /// <summary>
+    /// <see cref="WindowActionKind.resize"/> 的目标矩形 <c>[x, y, w, h]</c>（虚拟桌面物理像素）；
+    /// 哪一项是 <c>null</c> 就保持窗口的当前值。
+    /// </summary>
+    public int?[]? Rect { get; init; }
 }

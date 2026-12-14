@@ -49,7 +49,7 @@ UnitSpec
 
 ## 4. 单元清单
 
-以 `StepRegistry.Default` 为准（当前 181 个）；`--selftest --filter declaration` 守「键唯一 / 形状 / 声明完整」，
+以 `StepRegistry.Default` 为准（当前 182 个）；`--selftest --filter declaration` 守「键唯一 / 形状 / 声明完整」，
 `ltools_units(query)` 的回执顶部带一行分类计数，规格卡由 `ltools_units(key)` 现取；知识页改完代码后按内容哈希自动重写。
 
 - **键鼠与输入**：`input.sendKeys` 模拟按键、`input.mouse` 鼠标操作、`input.clickImage` 图片点击、
@@ -104,8 +104,13 @@ UnitSpec
 - **窗口与程序**：`app.launch` 启动程序（「程序」可从「选择应用/程序…」挑开始菜单 / 商店应用；商店应用存
   `shell:AppsFolder\…`，执行时交给 explorer）、`app.runCommand` 运行命令、`app.process` 进程操作
   （按名字或 `pid` 精确 count / exists / list / kill）、`app.processList` 进程列表（带内存 / 路径 / 标题 /
-  启动时间 / 线程 / 句柄，支持过滤 / 排序 / 条数）、`window.find` 查找窗口、`window.foreground` 前台窗口、`window.operate` 窗口操作、
-  `window.topmost` 窗口置顶（按标题 / 进程名 / 类名定位，读回 `WS_EX_TOPMOST`）、
+  启动时间 / 线程 / 句柄，支持过滤 / 排序 / 条数）、`window.list` 窗口列表（z 序：句柄 / 标题 / 进程名 /
+  类名 / 矩形，三个过滤条件取交集 + 含隐藏窗口 + 条数，与 MCP 的 `ltools_windows_list` 共用一份枚举）、
+  `window.find` 查找窗口、`window.foreground` 前台窗口、
+  `window.operate` 窗口操作（切前台 / 最大化 / 最小化 / 还原 / 调整位置与大小 / 居中到工作区；
+  调整大小四个参数都可选，没填的保持当前值）、
+  `window.style` 窗口样式（置顶 / 透明度 / 鼠标穿透，各项留空即不动，输出读回的
+  `WS_EX_TOPMOST` / alpha / `WS_EX_TRANSPARENT`；别的进程的窗口被系统拒绝时报 precondition）、
   `window.wait` 等待窗口（出现 / 消失 / 成为前台 / 最小化 / 恢复；定位条件 = 标题包含 + 进程名 + 类名
   （AND），默认只找可见窗口，可勾「包含隐藏窗口」）、`window.message`、`ui.uia` 控件操作
   （按名称 / AutomationId 找控件并点击 / 读值 / 设值；窗口可按标题 / 进程名 / 类名定位；给了进程名却没命中

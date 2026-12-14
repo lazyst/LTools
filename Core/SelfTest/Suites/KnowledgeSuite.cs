@@ -113,7 +113,7 @@ internal static class KnowledgeSuite
         Check.True((bool)first["hasMore"]!, "还有剩余时 hasMore 应为真");
     }
 
-    /// <summary>每张卡片都要有一句摘要和至少一条坑；卡片数必须等于注册单元数（当前 181）。</summary>
+    /// <summary>每张卡片都要有一句摘要和至少一条坑；卡片数必须等于注册单元数（当前 182）。</summary>
     private static void CardsHaveSummaryAndPitfalls()
     {
         var registered = StepRegistry.Default.Units.Select(unit => unit.Spec.Key)

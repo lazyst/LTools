@@ -108,10 +108,11 @@ public static class BuiltInUnits
 
         // —— 窗口 ——
         registry.Register(new FindWindowUnit());
+        registry.Register(new ListWindowsUnit());
         registry.Register(new WindowWaitUnit());
         registry.Register(new ForegroundWindowUnit());
         registry.Register(new OperateWindowUnit());
-        registry.Register(new TopmostWindowUnit());
+        registry.Register(new StyleWindowUnit());
         registry.Register(new MessageUnit());
 
         // —— 屏幕 ——

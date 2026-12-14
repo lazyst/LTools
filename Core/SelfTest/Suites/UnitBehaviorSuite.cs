@@ -145,10 +145,21 @@ internal static class UnitBehaviorSuite
         Check.False(capture.Ok, "screen.captureWindow 找不到窗口应失败");
         Check.Equal(ActionErrorKind.notFound, capture.ErrorKind, "screen.captureWindow 找不到窗口是 notFound");
 
-        ActionRunResult topmost = Run("window.topmost",
+        ActionRunResult style = Run("window.style",
+            ("title", StepArg.FromText("绝对不存在的窗口-自测")), ("topmost", StepArg.FromText("on")));
+        Check.False(style.Ok, "window.style 找不到窗口应失败");
+        Check.Equal(ActionErrorKind.notFound, style.ErrorKind, "window.style 找不到窗口是 notFound");
+
+        ActionRunResult noTarget = Run("window.style", ("topmost", StepArg.FromText("on")));
+        Check.False(noTarget.Ok, "window.style 没有句柄也没有匹配条件应失败");
+        Check.Equal(ActionErrorKind.precondition, noTarget.ErrorKind, "window.style 没有目标是 precondition");
+
+        ActionRunResult noSuchWindow = Run("window.list",
             ("title", StepArg.FromText("绝对不存在的窗口-自测")));
-        Check.False(topmost.Ok, "window.topmost 找不到窗口应失败");
-        Check.Equal(ActionErrorKind.notFound, topmost.ErrorKind, "window.topmost 找不到窗口是 notFound");
+        Check.True(noSuchWindow.Ok, "window.list 一条都没枚举到不算失败：" + noSuchWindow.Error);
+        Check.False(noSuchWindow.Variables["found"].AsBool(), "window.list 没命中 found=false");
+        Check.Equal(0, noSuchWindow.Variables["count"].AsNumber(), "window.list 没命中 count=0");
+        Check.Equal(0, noSuchWindow.Variables["handles"].AsList().Count, "window.list 没命中句柄列表为空");
 
         ActionRunResult find = Run("window.find", ("title", StepArg.FromText("绝对不存在的窗口-自测")));
         Check.True(find.Ok, "window.find 没命中不该失败：" + find.Error);
@@ -215,7 +226,7 @@ internal static class UnitBehaviorSuite
                    "state.get / clipboard.clear / file.exists / file.explorerPath / " +
                    "file.folderPath / file.hash / file.tempPath / file.write / path.parts / " +
                    "text.initials / data.dict / system.playSound（缺文件）/ screen.captureWindow / " +
-                   "window.topmost / window.find / " +
+                   "window.style / window.list / window.find / " +
                    "window.foreground / window.message / screen.pixel / screen.waitChange / " +
                    "ltools.backupNow / ui.select / ui.selectMany / image.print（无效打印机 → precondition）；" +
                    "clipboard.history / screen.pickPoint 需要真剪贴板历史 / 覆盖层，未在门禁执行；" +

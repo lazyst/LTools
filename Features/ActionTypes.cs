@@ -49,6 +49,9 @@ public enum WindowActionKind
 
     /// <summary>调整到 <see cref="ActionDto.WindowRect"/> 指定的大小与位置（物理像素）。</summary>
     resize,
+
+    /// <summary>居中到窗口所在显示器的工作区（任务栏不算）。</summary>
+    center,
 }
 
 /// <summary>sendText 发送方式。</summary>
@@ -76,6 +79,7 @@ public static class WindowActionLabel
         WindowActionKind.minimize => "最小化",
         WindowActionKind.restore => "还原",
         WindowActionKind.resize => "调整到指定大小",
+        WindowActionKind.center => "居中到显示器工作区",
         _ => kind.ToString(),
     };
 
@@ -87,6 +91,7 @@ public static class WindowActionLabel
         WindowActionKind.minimize => "最小化",
         WindowActionKind.restore => "还原",
         WindowActionKind.resize => "改尺寸",
+        WindowActionKind.center => "居中",
         _ => kind.ToString(),
     };
 }

@@ -24,59 +24,39 @@ internal static partial class AiToolHandlers
     // ============ 桌面 ============
 
     /// <summary>列出顶层窗口（z 序），给 <c>window.*</c> / <c>ui.uia</c> / 截图取参数。</summary>
+    /// <remarks>
+    /// 枚举与过滤只有 <see cref="WindowLister"/> 一份（<c>window.list</c> 用同一份）。
+    /// 这里有 <c>query</c> 这个宽松检索词（任一字段包含），是 MCP 的口径，不是窗口动作的目标条件。
+    /// </remarks>
     public static Dictionary<string, object?> WindowsList(string? query, bool includeHidden, int limit,
         string? fields = null)
     {
-        query = (query ?? "").Trim();
-        limit = Math.Clamp(limit <= 0 ? 120 : limit, 1, 500);
+        int cap = WindowLister.ClampLimit(limit, WindowLister.McpDefaultLimit);
+        List<WindowEntry> entries = WindowLister.List(
+            new WindowListFilter(Any: (query ?? "").Trim(), IncludeHidden: includeHidden), cap);
 
-        IntPtr foreground = Win32.GetForegroundWindow();
-        var rows = new List<Dictionary<string, object?>>();
-
-        Win32.EnumWindows((hwnd, _) =>
+        var rows = entries.Select(entry => SelectFields(new Dictionary<string, object?>
         {
-            if (!includeHidden && !Win32.IsWindowVisible(hwnd)) return true;
-            if (WindowFinder.IsCloaked(hwnd)) return true;
-
-            string className = WindowFinder.GetClass(hwnd);
-            if (className.Length == 0 || ForegroundApp.IsShellClassName(className)) return true;
-
-            string title = WindowFinder.GetText(hwnd);
-            string exe = WindowFinder.GetProcessName(hwnd);
-            if (query.Length > 0
-                && !title.Contains(query, StringComparison.OrdinalIgnoreCase)
-                && !exe.Contains(query, StringComparison.OrdinalIgnoreCase)
-                && !className.Contains(query, StringComparison.OrdinalIgnoreCase))
-                return true;
-
-            Win32.GetWindowThreadProcessId(hwnd, out uint pid);
-            var (x, y, w, h) = WindowFinder.GetVisibleBounds(hwnd);
-
-            rows.Add(new Dictionary<string, object?>
+            ["title"] = entry.Title,
+            ["exe"] = entry.Exe,
+            ["class"] = entry.Class,
+            ["pid"] = entry.Pid,
+            ["handle"] = entry.Handle,
+            ["foreground"] = entry.Foreground,
+            ["minimized"] = entry.Minimized,
+            ["bounds"] = new Dictionary<string, object?>
             {
-                ["title"] = title,
-                ["exe"] = exe,
-                ["class"] = className,
-                ["pid"] = pid,
-                ["handle"] = hwnd.ToInt64(),
-                ["foreground"] = hwnd == foreground,
-                ["minimized"] = Win32.IsIconic(hwnd),
-                ["bounds"] = new Dictionary<string, object?>
-                {
-                    ["left"] = x,
-                    ["top"] = y,
-                    ["width"] = w,
-                    ["height"] = h,
-                },
-            });
-
-            return rows.Count < limit;
-        }, IntPtr.Zero);
+                ["left"] = entry.X,
+                ["top"] = entry.Y,
+                ["width"] = entry.W,
+                ["height"] = entry.H,
+            },
+        }, fields)).ToList();
 
         return new Dictionary<string, object?>
         {
             ["count"] = rows.Count,
-            ["windows"] = rows.Select(row => SelectFields(row, fields)).ToList(),
+            ["windows"] = rows,
         };
     }
 

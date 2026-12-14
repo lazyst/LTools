@@ -37,8 +37,8 @@
     },
     "window.operate": {
       "aliases": ["窗口操作", "activate window"],
-      "summary": "激活 / 最大化 / 最小化 / 还原 / 调整窗口位置与大小。",
-      "pitfalls": ["只改位置或大小也要先给 operation=resize；x/y/w/h 只对 resize 生效。"],
+      "summary": "激活 / 最大化 / 最小化 / 还原 / 调整位置与大小 / 居中到工作区。",
+      "pitfalls": ["resize 的 x / y / w / h 都可选，没填的保持当前值；四项全空是 precondition。", "center 居中到窗口所在显示器的工作区（任务栏不算），不是整屏。", "输出是操作后的真实矩形；窗口被最小尺寸夹住只记警告，不失败。"],
       "refs": ["skills/desktop"],
       "example": {
         "name": "激活记事本",
@@ -47,11 +47,39 @@
         ]
       }
     },
-    "window.topmost": {
-      "aliases": ["置顶", "窗口置顶", "topmost"],
-      "summary": "置顶 / 取消置顶窗口，并读回真实状态。",
-      "pitfalls": ["找不到窗口是 notFound；不会退回前台窗口。", "输出是读回的 WS_EX_TOPMOST，不是传进去的开关。"],
-      "refs": ["skills/desktop"]
+    "window.list": {
+      "aliases": ["窗口列表", "列窗口", "list windows"],
+      "summary": "按 z 序列顶层窗口，拿句柄 / 标题 / 进程名，可过滤、可限量。",
+      "pitfalls": ["固定 z 序（最上面在前），不排序；limit 默认 50、上限 500。", "一条都没枚举到是 found=false、count=0，这一步不失败。", "跳过桌面 / 任务栏这类壳窗口与 DWM 隐身窗口；三个过滤条件是包含匹配、取交集。", "包含 LTools / UiHost 自己的窗口；要只看某个程序就按 exe 过滤。"],
+      "refs": ["skills/desktop"],
+      "example": {
+        "name": "列记事本窗口并取句柄",
+        "variables": [
+          { "key": "count", "type": "number", "default": 0 },
+          { "key": "handles", "type": "list", "default": [] }
+        ],
+        "steps": [
+          { "unit": "window.list", "in": { "exe": "notepad", "limit": 10 },
+            "out": { "count": "count", "handles": "handles" } },
+          { "unit": "ui.toast", "in": { "text": "记事本窗口：${count}" } }
+        ]
+      }
+    },
+    "window.style": {
+      "aliases": ["窗口样式", "置顶", "窗口置顶", "透明度", "鼠标穿透", "topmost", "clickThrough"],
+      "summary": "置顶 / 透明度 / 鼠标穿透，三项各自可不动；输出读回的真实状态。",
+      "pitfalls": ["留空 / keep = 不动，不是「设成默认」；只想置顶就只给 topmost。", "输出是读回的 WS_EX_TOPMOST / alpha / WS_EX_TRANSPARENT，不是回显入参。", "别的进程的窗口可能被系统拒绝（UIPI / UWP / DWM 合成）：报 precondition 并写原因，不会静默成功。", "有句柄（window.find / window.list）就只认句柄，不再按标题找。"],
+      "refs": ["skills/desktop"],
+      "example": {
+        "name": "把记事本置顶并半透明",
+        "variables": [
+          { "key": "topmost", "type": "bool", "default": false }
+        ],
+        "steps": [
+          { "unit": "window.style", "in": { "title": "记事本", "topmost": "on", "opacity": 60 },
+            "out": { "topmost": "topmost" } }
+        ]
+      }
     },
     "text.clipboard": {
       "aliases": ["剪贴板", "clipboard"],

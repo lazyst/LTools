@@ -56,6 +56,9 @@ internal static class FailureMatrix
             return Set(ActionErrorKind.notFound, ActionErrorKind.precondition, ActionErrorKind.timeout);
         if (key.StartsWith("system.", StringComparison.OrdinalIgnoreCase))
             return Set(ActionErrorKind.notFound, ActionErrorKind.precondition);
+        // 列表是纯读取：一条都没枚举到是 found=false，不抛 notFound。
+        if (key is "window.list")
+            return Set(ActionErrorKind.precondition);
         if (key.StartsWith("window.", StringComparison.OrdinalIgnoreCase)
             || key.StartsWith("ui.uia", StringComparison.OrdinalIgnoreCase)
             || key.StartsWith("app.", StringComparison.OrdinalIgnoreCase))

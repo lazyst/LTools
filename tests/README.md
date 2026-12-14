@@ -367,17 +367,25 @@ dotnet run -- --label "P1P2 后"           # 14 条 golden task；先启动 LToo
   「允许 AI 真跑」；断言 `state=ok`、`traceTotal≥2`、`outputs.y=3`），`AllowRealRun=false` 时跳过，
   真跑护栏仍由 `AiSmoke` 覆盖。
 
-### `WindowScreenSmoke`（窗口与屏幕事实：被遮挡截图 / 置顶 / 矩形 / 显示器 / 拼音 / 提示音 / 找色 / 取色）
+### `WindowScreenSmoke`（窗口与屏幕事实：被遮挡截图 / 窗口列表 / 窗口样式 / 位置 / 矩形 / 显示器 / 拼音 / 提示音 / 找色 / 取色）
 
 ```powershell
 dotnet build -p:NoWin32Manifest=true      # 先构建产品（直接引用 bin\Debug 里的 LTools.dll）
 cd tests\WindowScreenSmoke
-dotnet run                                # 61 条，约 10 秒
+dotnet run                                # 93 条，约 15 秒
 ```
 
 开一个真记事本窗口（临时 txt），再用一扇洋红 WPF 盖板把它盖住，走真 `ActionEngine`：`window.find` 的
-`x / y / width / height` 与 DWM 可见边界一致（±1px）；`window.topmost` 置顶 / 取消置顶后用
-`GetWindowLong(WS_EX_TOPMOST)` 读回；`screen.captureWindow` 截出来的图尺寸 = 可见边界、不是洋红盖板、
+`x / y / width / height` 与 DWM 可见边界一致（±1px）；`window.list` 按标题 + 进程名能列到它
+（`handles` / `titles` / `exes` 与 `count` 一一对应，`list.items` 同数），一条都没匹配到是
+`found=false`、`count=0` 且不失败；`window.style` 按句柄置顶 / 取消置顶后用 `GetWindowLong(WS_EX_TOPMOST)`
+读回、按句柄设透明度 50 + 鼠标穿透后 `GetLayeredWindowAttributes` 读到 alpha 128、
+`WindowFromPoint(窗口中心)` 落到正下方的蓝色窗口（截图里白色客户区被蓝色透出来，取样像素既不是纯白也不是纯蓝），
+恢复 100 / 关穿透后鼠标又回到记事本；给不存在的标题是 `notFound`。
+`window.operate` 改位置只填 x / y：窗口挪过去而 `1161×740` 不变；`center` 后窗口中心 = 工作区中心（±2px，
+工作区已排除任务栏）。四张验收截图在 `%TEMP%\opencode\window-units\`（`1-window-list` / `2-transparent-clickthrough` /
+`3-operate-move-only` / `4-operate-center`）。
+`screen.captureWindow` 截出来的图尺寸 = 可见边界、不是洋红盖板、
 不是纯色 / 全透明（图留在 `%TEMP%\opencode\window-screen-smoke\`）；`screen.info` 至少 1 块屏且主屏恰好 1 块、
 DPI > 0；`text.initials` 三组样例；`data.dict` → `data.jsonEncode`；`system.playSound` 缺文件 → `notFound`、
 存在的 wav / 系统声音名成功（听不听得到无法断言）。

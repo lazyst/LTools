@@ -186,6 +186,9 @@
 `ui.selectMany` 还多一档：勾 0 项点确定是**确认空选**，`found=true`、`count=0`——与取消 / 超时（`found=false`）
 分开，脚本按 `count` 判断，不会把「点了确定」读成「取消」。
 
+纯读取同样不拿「空」当失败：`window.list` 一条都没枚举到是 `found=false`、`count=0`、这一步成功，
+与 `window.find` 同口径；要当失败就 `flow.if` + `flow.stop`。
+
 命中类（`screen.findText` / `findImage` / `input.clickText` / `clickImage`）找不到 = 这一步失败（`notFound`）；
 勾「直到找到」等同 `timeoutMs=-1`，由停止热键结束。所有带循环的单元每轮走 `ctx.Wait` / `ctx.EnterIteration`，
 长任务（上传分片 / 哈希 / 二维码 / 日志行）也在循环里接入，停止热键能打断。
