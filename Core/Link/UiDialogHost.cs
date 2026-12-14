@@ -70,6 +70,7 @@ internal static class UiDialogHost
     {
         UiMethods.Input => InputAsync(request),
         UiMethods.Choice => ChoiceAsync(request),
+        UiMethods.ChoiceMany => ChoiceManyAsync(request),
         UiMethods.TextWindow => TextWindowAsync(request),
         UiMethods.SelectFile => SelectFileAsync(request),
         UiMethods.PickPoint => PickPointAsync(request),
@@ -268,6 +269,68 @@ internal static class UiDialogHost
         try
         {
             UiChoiceReply reply = await done.Task.ConfigureAwait(false);
+            return LinkMessage.Response(request, reply);
+        }
+        catch (Exception ex)
+        {
+            return LinkMessage.Response(request, error: ex.Message);
+        }
+        finally
+        {
+            Gate.Release();
+            Cancelled.TryRemove(req.DialogId, out _);
+        }
+    }
+
+    private static async Task<LinkMessage> ChoiceManyAsync(LinkMessage request)
+    {
+        UiChoiceManyRequest? req = request.Read<UiChoiceManyRequest>();
+        if (req == null) return LinkMessage.Response(request, error: "缺少参数");
+
+        string title = QueuedTitle(req.Title);
+        if (!await AcquireAsync(req.DialogId).ConfigureAwait(false))
+            return LinkMessage.Response(request, new UiChoiceManyReply(false, new List<int>(), new List<string>()));
+
+        var done = new TaskCompletionSource<UiChoiceManyReply>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        Ui.Post(() =>
+        {
+            try
+            {
+                MultiSelectWindow window = ChoiceWindowService.OpenMany(
+                    title, req.Message,
+                    req.Options ?? new List<string>(), req.Checked ?? new List<string>());
+
+                DispatcherTimer? timer = null;
+                if (req.TimeoutMs > 0)
+                {
+                    timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(req.TimeoutMs) };
+                    timer.Tick += (_, _) =>
+                    {
+                        timer!.Stop();
+                        ChoiceWindowService.Close(window);
+                    };
+                    timer.Start();
+                }
+
+                Open[req.DialogId] = () => ChoiceWindowService.Close(window);
+                window.Closed += (_, _) =>
+                {
+                    timer?.Stop();
+                    Open.TryRemove(req.DialogId, out _);
+                    done.TrySetResult(new UiChoiceManyReply(window.Accepted, window.Indexes, window.Values));
+                };
+            }
+            catch (Exception ex)
+            {
+                Open.TryRemove(req.DialogId, out _);
+                done.TrySetException(ex);
+            }
+        });
+
+        try
+        {
+            UiChoiceManyReply reply = await done.Task.ConfigureAwait(false);
             return LinkMessage.Response(request, reply);
         }
         catch (Exception ex)

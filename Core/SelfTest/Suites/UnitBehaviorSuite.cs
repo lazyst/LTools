@@ -187,6 +187,24 @@ internal static class UnitBehaviorSuite
         Check.True(select.Ok, "ui.select 超时不该失败：" + select.Error);
         Check.False(select.Variables["found"].AsBool(), "ui.select 没作答 found=false");
 
+        // 多选：超时同样是 found=false；输出三个都写掉（空列表 + count=0），不会留下上一步的值。
+        ActionRunResult selectMany = Run("ui.selectMany",
+            ("options", StepArg.FromValue(Value.FromList(
+                [Value.FromText("a"), Value.FromText("b"), Value.FromText("c")]))),
+            ("checked", StepArg.FromValue(Value.FromList([Value.FromText("b")]))),
+            ("timeoutMs", StepArg.FromNumber(1)));
+        Check.True(selectMany.Ok, "ui.selectMany 超时不该失败：" + selectMany.Error);
+        Check.False(selectMany.Variables["found"].AsBool(), "ui.selectMany 没确认 found=false");
+        Check.Equal(0, selectMany.Variables["count"].AsNumber(), "ui.selectMany 超时 count=0");
+        Check.Equal(0, selectMany.Variables["values"].AsList().Count, "ui.selectMany 超时 values 为空");
+        Check.Equal(0, selectMany.Variables["indexes"].AsList().Count, "ui.selectMany 超时 indexes 为空");
+
+        ActionRunResult selectManyEmpty = Run("ui.selectMany",
+            ("options", StepArg.FromValue(Value.FromList())), ("timeoutMs", StepArg.FromNumber(1)));
+        Check.False(selectManyEmpty.Ok, "ui.selectMany 候选为空应失败");
+        Check.Equal(ActionErrorKind.precondition, selectManyEmpty.ErrorKind,
+            "ui.selectMany 候选为空是 precondition");
+
         ActionRunResult print = Run("image.print",
             ("images", StepArg.FromValue(Value.FromList([Value.FromText(textFile)]))),
             ("printer", StepArg.FromText("绝对不存在的打印机-自测")));
@@ -199,7 +217,7 @@ internal static class UnitBehaviorSuite
                    "text.initials / data.dict / system.playSound（缺文件）/ screen.captureWindow / " +
                    "window.topmost / window.find / " +
                    "window.foreground / window.message / screen.pixel / screen.waitChange / " +
-                   "ltools.backupNow / ui.select / image.print（无效打印机 → precondition）；" +
+                   "ltools.backupNow / ui.select / ui.selectMany / image.print（无效打印机 → precondition）；" +
                    "clipboard.history / screen.pickPoint 需要真剪贴板历史 / 覆盖层，未在门禁执行；" +
                    "screen.info 与真窗口的截图 / 置顶在 tests/WindowScreenSmoke 验证");
     }

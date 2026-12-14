@@ -41,6 +41,17 @@ internal static class UiBridge
         return Ask<UiChoiceReply>(UiMethods.Choice, request, dialogId, timeoutMs, token);
     }
 
+    /// <summary>多选；<c>null</c> = 没转交。</summary>
+    public static UiChoiceManyReply? TryChoiceMany(string title, string message,
+        IReadOnlyList<string> options, IReadOnlyList<string> prechecked, int timeoutMs,
+        CancellationToken token)
+    {
+        string dialogId = NewDialogId();
+        var request = new UiChoiceManyRequest(dialogId, title, message,
+            new List<string>(options), new List<string>(prechecked), timeoutMs);
+        return Ask<UiChoiceManyReply>(UiMethods.ChoiceMany, request, dialogId, timeoutMs, token);
+    }
+
     /// <summary>
     /// 文本窗口；<c>null</c> = 没转交。<paramref name="waiting"/> = 这一步要等用户（读取 / 等关闭），
     /// 只有它会一直挂着——「显示后立刻继续」必须马上返回，不能把流程卡在窗口上。

@@ -17,6 +17,9 @@ internal static class UiMethods
     /// <summary>确认框 / 选择器（对应 <c>ui.confirm</c> / <c>ui.select</c>）。</summary>
     public const string Choice = "ui.choice";
 
+    /// <summary>多选（对应 <c>ui.selectMany</c>）。</summary>
+    public const string ChoiceMany = "ui.choiceMany";
+
     /// <summary>关掉一个还开着的交互窗口（停止热键 / 超时）。</summary>
     public const string Cancel = "ui.cancel";
 
@@ -57,6 +60,24 @@ internal sealed record UiChoiceRequest(
 
 /// <summary>选择结果：<see cref="Accepted"/> = 作答了；<see cref="Index"/> = -1 表示没作答。</summary>
 internal sealed record UiChoiceReply(bool Accepted, int Index, string Value);
+
+/// <summary>
+/// 多选。<see cref="Options"/> 是候选，<see cref="Checked"/> 是与候选逐字相同的预勾选项；
+/// <see cref="TimeoutMs"/> = 0 表示一直等。
+/// </summary>
+internal sealed record UiChoiceManyRequest(
+    string DialogId,
+    string Title,
+    string Message,
+    List<string> Options,
+    List<string> Checked,
+    int TimeoutMs);
+
+/// <summary>
+/// 多选结果：<see cref="Accepted"/> = 点了确定（取消 / 关窗 / 超时为假）；
+/// <see cref="Indexes"/> 与 <see cref="Values"/> 同序，空选确认时两者都是空表。
+/// </summary>
+internal sealed record UiChoiceManyReply(bool Accepted, List<int> Indexes, List<string> Values);
 
 /// <summary>关掉一个交互窗口（按 <see cref="DialogId"/> 找）。</summary>
 internal sealed record UiCancelRequest(string DialogId);

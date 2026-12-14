@@ -36,6 +36,18 @@ public sealed class LtUi
         return _lt.Flag(r, "found") ? _lt.Text(r, "value") : null;
     }
 
+    /// <summary>让用户从候选里勾选多项；取消 / 超时为 null（点了确定但一项没勾 = 空数组）。</summary>
+    /// <remarks><paramref name="preselect"/> 对应单元的 <c>checked</c>：与候选逐字相同的项预先勾上。</remarks>
+    [LtUnit("ui.selectMany", Summary = "让用户从候选里勾选多项；取消 / 超时为 null", Returns = "string[]?")]
+    public IReadOnlyList<string>? SelectMany(string title, IEnumerable<string> options,
+        IEnumerable<string>? preselect = null, string? text = null, int? timeoutMs = null)
+    {
+        IReadOnlyDictionary<string, LTools.Core.Actions.Value> r = _lt.Run("ui.selectMany",
+            ("title", title), ("options", options), ("checked", preselect), ("text", text),
+            ("timeoutMs", timeoutMs));
+        return _lt.Flag(r, "found") ? _lt.Items(r, "values") : null;
+    }
+
     /// <summary>在编辑器式窗口里显示文本；<paramref name="wait"/> = 等用户关窗。</summary>
     [LtUnit("ui.textWindow", Summary = "在编辑器式窗口里显示文本，可等用户关窗", Returns = "bool")]
     public bool ShowText(string text, string? title = null, bool wait = false, string? language = null) =>

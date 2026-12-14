@@ -1350,6 +1350,24 @@
         ]
       }
     },
+    "ui.selectMany": {
+      "aliases": ["用户多选", "多选", "select many", "勾选多项"],
+      "summary": "列候选让用户勾选多项（可预勾、全选）；取消 / 超时 found=false。",
+      "pitfalls": ["options 是列表（每行一项），不能为空；checked 要与候选逐字相同。", "勾 0 项点确定是确认空选：found=true、count=0，不是取消。", "需要人操作；MCP 真跑会返回 needs_human。"],
+      "refs": ["skills/forms"],
+      "example": {
+        "name": "让用户勾选要处理的项",
+        "variables": [
+          { "key": "picked", "type": "list", "default": [] },
+          { "key": "count", "type": "number", "default": 0 }
+        ],
+        "steps": [
+          { "unit": "ui.selectMany",
+            "in": { "title": "选择文件", "options": ["a.txt", "b.txt", "c.txt"], "checked": ["a.txt"] },
+            "out": { "values": "picked", "count": "count" } }
+        ]
+      }
+    },
     "input.clickText": {
       "aliases": ["文字点击", "click text", "点文字"],
       "summary": "在区域里 OCR 找文字并点击；找不到这一步失败。",

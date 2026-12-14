@@ -21,7 +21,7 @@ namespace LTools.Views;
 /// 选择器是<b>列表里选了哪一项</b>（按钮只有确定 / 取消）。
 /// </para>
 /// </remarks>
-public partial class ChoiceWindow : Window
+public partial class ChoiceWindow : Window, Features.IChoiceDialog
 {
     private readonly IReadOnlyList<string> _options;
     private readonly bool _selectMode;

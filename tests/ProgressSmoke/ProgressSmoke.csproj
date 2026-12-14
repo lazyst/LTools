@@ -1,9 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    进度窗 / 声明式表单的真机冒烟（不进 CI）：
-    - 进程内起 LinkServer + LinkWorker，UiDialogHost 作为服务端处理 ui.progress / ui.form；
-    - 真跑一段脚本：进度从 10 刷到 90 再关窗，并在 WPF 里自动填表单。
+    宿主交互窗的真机冒烟（不进 CI）：
+    - 进程内起 LinkServer + LinkWorker，UiDialogHost 作为服务端处理 ui.progress / ui.form / ui.selectMany；
+    - 真跑一段脚本：进度从 10 刷到 90 再关窗，在 WPF 里自动填表单，真点鼠标勾选多选再确定。
     前提：先构建产品（dotnet build -p:NoWin32Manifest=true）。
         cd tests\ProgressSmoke
         dotnet run

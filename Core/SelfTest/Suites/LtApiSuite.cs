@@ -76,6 +76,7 @@ internal static class LtApiSuite
             ["files"] = "list",
             ["lines"] = "text",
             ["items"] = "list",
+            ["preselect"] = "checked",
         };
 
         foreach (LtMemberSpec member in LtApiSurface.Members)
@@ -141,6 +142,13 @@ internal static class LtApiSuite
         Check.Equal("mode,value,text,title,key",
             string.Join(",", progress?.Parameters.Select(parameter => parameter.Name) ?? Array.Empty<string>()),
             "lt.Ui.Progress 参数名与单元输入一致");
+
+        LtMemberSpec? many = LtApiSurface.Find("Ui", "SelectMany");
+        Check.True(many != null && many.Unit == "ui.selectMany", "lt.Ui.SelectMany 应映射 ui.selectMany");
+        Check.Equal("string[]?", many?.Returns ?? "", "lt.Ui.SelectMany 返回 string[]?");
+        Check.Equal("title,options,preselect,text,timeoutMs",
+            string.Join(",", many?.Parameters.Select(parameter => parameter.Name) ?? Array.Empty<string>()),
+            "lt.Ui.SelectMany 的参数名（preselect 对应单元输入 checked）");
     }
 
     private static void Documentation()

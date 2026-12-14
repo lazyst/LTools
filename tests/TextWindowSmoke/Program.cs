@@ -242,11 +242,15 @@ internal static partial class Program
     {
         var confirmType = typeof(TextViewWindow).Assembly.GetType("LTools.Views.ConfirmDialog")!;
         var ctor = confirmType.GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic, null,
-            new[] { typeof(string), typeof(string), typeof(bool), typeof(bool), typeof(bool), typeof(string) },
+            new[]
+            {
+                typeof(string), typeof(string), typeof(bool), typeof(bool), typeof(bool),
+                typeof(string), typeof(string),
+            },
             null)!;
 
         var dialog = (Window)ctor.Invoke(new object?[]
-            { "冒烟 · 删除", "要删除这个动作吗？", true, false, false, null });
+            { "冒烟 · 删除", "要删除这个动作吗？", true, false, false, null, null });
         dialog.Show();
         Pump(350);
 

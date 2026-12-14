@@ -18,8 +18,9 @@ using LTools.Views;
 namespace ProgressSmoke;
 
 /// <summary>
-/// 进度窗与声明式表单的真机冒烟：进程内同时扮演宿主（<see cref="LinkServer"/> + <see cref="UiDialogHost"/>）
-/// 与执行器（<see cref="LinkWorker"/> + 动作引擎），真跑脚本里的 <c>lt.Ui.Progress</c> / <c>lt.Ui.Form</c>。
+/// 宿主交互窗的真机冒烟：进程内同时扮演宿主（<see cref="LinkServer"/> + <see cref="UiDialogHost"/>）
+/// 与执行器（<see cref="LinkWorker"/> + 动作引擎），真跑脚本里的
+/// <c>lt.Ui.Progress</c> / <c>lt.Ui.Form</c> / <c>lt.Ui.SelectMany</c>。
 /// </summary>
 internal static class Program
 {
@@ -73,6 +74,7 @@ internal static class Program
         await ProgressScenarioAsync(root);
         await FormScenarioAsync(confirm: true);
         await FormScenarioAsync(confirm: false);
+        await SelectManyScenarioAsync();
 
         Console.WriteLine($"通过 {_pass} / 失败 {_fail}");
         return _fail == 0 ? 0 : 1;
@@ -218,6 +220,164 @@ internal static class Program
         return false;
     }
 
+    // ============ 多选 ============
+
+    /// <summary>
+    /// 多选窗：预勾选回填、全选 / 清空、真点两行再点确定，脚本读回 values 与候选同序；
+    /// 结果由脚本用 <c>lt.Ui.ShowText</c> 显示，留一张截图再关掉。
+    /// </summary>
+    private static async Task SelectManyScenarioAsync()
+    {
+        const string source = """
+            string Main()
+            {
+                var picked = lt.Ui.SelectMany("多选冒烟", new[] { "甲", "乙", "丙", "丁" },
+                    preselect: new[] { "乙" }, timeoutMs: 10000);
+                if (picked == null) return "cancel";
+
+                string joined = "";
+                int count = 0;
+                foreach (var item in picked)
+                {
+                    joined += (count++ == 0 ? "" : "|") + item;
+                }
+
+                lt.Ui.ShowText("已选 " + count + " 项：" + joined.Replace("|", "、"), "多选结果");
+                return joined;
+            }
+            """;
+
+        Task<ActionRunResult> run = Task.Run(() => RunScript(source));
+        MultiSelectWindow? dialog = await WaitForWindow<MultiSelectWindow>(8000);
+        Check(dialog != null, "多选窗在宿主进程里真开了");
+        if (dialog == null)
+        {
+            await run;
+            return;
+        }
+
+        await Task.Delay(300);   // 首帧 + 数据绑定
+
+        List<CheckBox> boxes = Descendants<CheckBox>(dialog).ToList();
+        Check(boxes.Count == 4, $"候选每行一个复选框（实际 {boxes.Count} 个）");
+        Check(boxes.Count == 4 && boxes[1].IsChecked == true && boxes[0].IsChecked != true &&
+              boxes[2].IsChecked != true && boxes[3].IsChecked != true,
+            "checked 预勾选回填：只勾了「乙」");
+
+        string shotWindow = Screenshot(dialog, "ui-select-many-window.png");
+        Check(File.Exists(shotWindow) && new FileInfo(shotWindow).Length > 1000,
+            "多选窗截图写出了：" + shotWindow);
+
+        await ClickButtonAsync(dialog, "全选");
+        boxes = Descendants<CheckBox>(dialog).ToList();
+        Check(boxes.Count == 4 && boxes.All(box => box.IsChecked == true), "点「全选」四项都勾上");
+
+        await ClickButtonAsync(dialog, "清空");
+        boxes = Descendants<CheckBox>(dialog).ToList();
+        Check(boxes.Count == 4 && boxes.All(box => box.IsChecked != true), "点「清空」四项都不勾");
+
+        // 真点两行（整行点一下就是勾 / 取消）：第 1 行「甲」、第 3 行「丙」。
+        await ClickRowAsync(dialog, 0);
+        await ClickRowAsync(dialog, 2);
+        boxes = Descendants<CheckBox>(dialog).ToList();
+        Check(boxes.Count == 4 && boxes[0].IsChecked == true && boxes[2].IsChecked == true &&
+              boxes[1].IsChecked != true && boxes[3].IsChecked != true,
+            "点两行后只勾「甲」「丙」");
+
+        // 空格切换当前行（点过第 3 行，当前行就是「丙」）：取消再勾回来。
+        PressKey(VirtualKeySpace);
+        await Task.Delay(150);
+        boxes = Descendants<CheckBox>(dialog).ToList();
+        Check(boxes.Count == 4 && boxes[2].IsChecked != true && boxes[0].IsChecked == true,
+            "空格取消当前行（丙）");
+        PressKey(VirtualKeySpace);
+        await Task.Delay(150);
+        boxes = Descendants<CheckBox>(dialog).ToList();
+        Check(boxes.Count == 4 && boxes[2].IsChecked == true, "再按空格把丙勾回来");
+
+        await ClickButtonAsync(dialog, "确定");
+        Check(dialog.Accepted, "点「确定」后多选窗标记为作答");
+        Check(string.Join(",", dialog.Indexes) == "0,2" && string.Join(",", dialog.Values) == "甲,丙",
+            $"勾中的下标与文字同序（indexes={string.Join(",", dialog.Indexes)}、values={string.Join(",", dialog.Values)}）");
+
+        ActionRunResult result = await run;
+        Check(result.Ok, "多选脚本真跑成功：" + result.Error);
+        string value = result.Ok && result.Variables.TryGetValue("value", out Value? output)
+            ? output!.AsText()
+            : "<失败：" + result.Error + ">";
+        Check(value == "甲|丙", $"values 按候选顺序读回（实际 {value}）");
+
+        TextViewWindow? notice = await WaitForWindow<TextViewWindow>(5000, "多选结果");
+        Check(notice != null, "结果提示窗打开了");
+        if (notice != null)
+        {
+            await Task.Delay(200);
+            string shotResult = Screenshot(notice, "ui-select-many-result.png");
+            Check(File.Exists(shotResult) && new FileInfo(shotResult).Length > 1000,
+                "结果提示截图写出了：" + shotResult);
+            notice.Close();
+        }
+    }
+
+    /// <summary>等一扇窗口出现（可限定标题），等不到返回 null。</summary>
+    private static async Task<T?> WaitForWindow<T>(int timeoutMs, string? title = null) where T : Window
+    {
+        long started = Environment.TickCount64;
+        while (Environment.TickCount64 - started < timeoutMs)
+        {
+            T? found = app()?.Windows.OfType<T>().FirstOrDefault(window =>
+                window.IsVisible && (title == null || string.Equals(window.Title, title, StringComparison.Ordinal)));
+            if (found != null) return found;
+            await Task.Delay(30);
+        }
+
+        return null;
+    }
+
+    /// <summary>真点一下窗口里的按钮（按文字找）。</summary>
+    private static async Task ClickButtonAsync(Window window, string text)
+    {
+        Button? button = Descendants<Button>(window)
+            .FirstOrDefault(item => string.Equals(item.Content as string, text, StringComparison.Ordinal));
+        Check(button != null, $"多选窗里有「{text}」按钮");
+        if (button != null) await ClickAtAsync(CenterOf(button));
+    }
+
+    /// <summary>真点一下多选窗的一行（整行 = 复选框）。</summary>
+    private static async Task ClickRowAsync(MultiSelectWindow window, int index)
+    {
+        if (window.OptionList.ItemContainerGenerator.ContainerFromIndex(index) is not ListBoxItem row)
+        {
+            Check(false, $"第 {index + 1} 行已生成");
+            return;
+        }
+
+        await ClickAtAsync(CenterOf(row));
+    }
+
+    private static System.Windows.Point CenterOf(FrameworkElement element) =>
+        element.PointToScreen(new System.Windows.Point(element.ActualWidth / 2, element.ActualHeight / 2));
+
+    private static async Task ClickAtAsync(System.Windows.Point point)
+    {
+        SetCursorPos((int)Math.Round(point.X), (int)Math.Round(point.Y));
+        await Task.Delay(60);                 // 让鼠标消息先走完，避免按下时还没命中
+        mouse_event(MouseLeftDown, 0, 0, 0, UIntPtr.Zero);
+        await Task.Delay(30);
+        mouse_event(MouseLeftUp, 0, 0, 0, UIntPtr.Zero);
+        await Task.Delay(150);
+    }
+
+    /// <summary>窗口截图，落在 <c>%TEMP%/opencode/ui-select-many/</c>。</summary>
+    private static string Screenshot(Window window, string name)
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "opencode", "ui-select-many");
+        Directory.CreateDirectory(dir);
+        string path = Path.Combine(dir, name);
+        Capture(window, path);
+        return path;
+    }
+
     private static IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject
     {
         for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
@@ -276,6 +436,26 @@ internal static class Program
 
     [DllImport("user32.dll")]
     private static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
+
+    private const uint MouseLeftDown = 0x0002;
+    private const uint MouseLeftUp = 0x0004;
+    private const byte VirtualKeySpace = 0x20;
+
+    [DllImport("user32.dll")]
+    private static extern bool SetCursorPos(int x, int y);
+
+    [DllImport("user32.dll")]
+    private static extern void mouse_event(uint flags, int dx, int dy, uint data, UIntPtr extra);
+
+    [DllImport("user32.dll")]
+    private static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+
+    /// <summary>真按一下键（按下 + 抬起）。</summary>
+    private static void PressKey(byte key)
+    {
+        keybd_event(key, 0, 0, UIntPtr.Zero);
+        keybd_event(key, 0, 0x0002, UIntPtr.Zero);   // KEYEVENTF_KEYUP
+    }
 
     [DllImport("user32.dll")]
     private static extern bool SetProcessDpiAwarenessContext(IntPtr context);

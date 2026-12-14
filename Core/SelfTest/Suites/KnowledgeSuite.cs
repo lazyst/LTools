@@ -109,7 +109,7 @@ internal static class KnowledgeSuite
         Check.True((bool)first["hasMore"]!, "还有剩余时 hasMore 应为真");
     }
 
-    /// <summary>每张卡片都要有一句摘要和至少一条坑；卡片数必须等于注册单元数（当前 180）。</summary>
+    /// <summary>每张卡片都要有一句摘要和至少一条坑；卡片数必须等于注册单元数（当前 181）。</summary>
     private static void CardsHaveSummaryAndPitfalls()
     {
         var registered = StepRegistry.Default.Units.Select(unit => unit.Spec.Key)
@@ -1724,6 +1724,7 @@ internal static class KnowledgeSuite
         Check.True(HumanSteps.IsHuman(S("ui.confirm")), "确认框整步等人");
         Check.True(HumanSteps.IsHuman(S("ui.input")), "输入框整步等人");
         Check.True(HumanSteps.IsHuman(S("ui.select")), "选择整步等人");
+        Check.True(HumanSteps.IsHuman(S("ui.selectMany")), "多选整步等人");
         Check.True(HumanSteps.IsHuman(S("ui.form")), "声明式表单整步等人");
         Check.False(HumanSteps.IsHuman(S("ui.toast")), "提示不阻塞");
         Check.False(HumanSteps.IsHuman(S("ui.progress")), "进度窗不阻塞");
@@ -1780,6 +1781,7 @@ internal static class KnowledgeSuite
         Check.True(Human("lt.Ui.Ask(\"名字\");"), "门面 lt.Ui.Ask 会等人");
         Check.True(Human("lt.Ui.Form(\"[]\");"), "门面 lt.Ui.Form 会等人");
         Check.True(Human("lt.Ui.Confirm(\"继续吗\");"), "门面 lt.Ui.Confirm 会等人");
+        Check.True(Human("lt.Ui.SelectMany(\"选项\", new[] { \"a\" });"), "门面 lt.Ui.SelectMany 会等人");
         Check.False(Human("lt.Ui.Notify(\"完成\");"), "门面 lt.Ui.Notify 不等人");
         Check.False(Human("lt.Ui.Notify(\"完成\");\nlt.Ui.Progress(value: 50);"),
             "只写通知与进度不该误报");

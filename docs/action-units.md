@@ -49,7 +49,7 @@ UnitSpec
 
 ## 4. 单元清单
 
-以 `StepRegistry.Default` 为准（当前 180 个）；`--selftest --filter declaration` 守「键唯一 / 形状 / 声明完整」，
+以 `StepRegistry.Default` 为准（当前 181 个）；`--selftest --filter declaration` 守「键唯一 / 形状 / 声明完整」，
 `ltools_units(query)` 的回执顶部带一行分类计数，规格卡由 `ltools_units(key)` 现取；知识页改完代码后按内容哈希自动重写。
 
 - **键鼠与输入**：`input.sendKeys` 模拟按键、`input.mouse` 鼠标操作、`input.clickImage` 图片点击、
@@ -120,7 +120,9 @@ UnitSpec
   `screen.waitChange` 等待区域变化
 - **图片**：`image.transform` 图片处理、`image.compose` 拼图、`image.crop` 按比例裁剪、
   `image.print` 打印图片、`image.qrcodeGen` 生成二维码、`image.qrcodeRead` 识别二维码
-- **界面**：`ui.input` 用户输入、`ui.form` 声明式表单（JSON 字段 / 取消 found=false）、`ui.select` 用户选择、`ui.confirm` 用户确认、`ui.toast` 消息提示、
+- **界面**：`ui.input` 用户输入、`ui.form` 声明式表单（JSON 字段 / 取消 found=false）、`ui.select` 用户选择（挑一项）、
+  `ui.selectMany` 用户多选（候选可预勾、有全选 / 清空；勾 0 项点确定 = 确认空选：`found = true`、`count = 0`；
+  取消 / 超时 `found = false`）、`ui.confirm` 用户确认、`ui.toast` 消息提示、
   `ui.progress` 进度窗（同一复用键就地更新百分比，不阻塞后续步骤）、
   `system.playSound` 播放声音（系统提示音 / .wav，异步不阻塞）、
   `ui.textWindow` 文本窗口（`language` 决定高亮：`markdown` 可切预览，**可编辑时**给工具栏 / 回车续写 / Ctrl+F 查找替换 / Ctrl+G 跳行 / Ctrl+滚轮缩放 / 自动配对等编辑能力；`json` / `csharp` / `python` 等按语法高亮；图片按当前素材根解析）、`ui.xaml` 用户自定义界面
@@ -175,7 +177,7 @@ UnitSpec
 ## 6. 需要人操作
 
 `UnitSpec.RequiresHuman = true` 表示**整步**都会停下来等人：`browser.pick` / `file.select` / `ui.input` /
-`ui.confirm` / `ui.select` / `ui.form` / `screen.pickPoint`。`input.waitKey` 没写声明（它也有超时语义），
+`ui.confirm` / `ui.select` / `ui.selectMany` / `ui.form` / `screen.pickPoint`。`input.waitKey` 没写声明（它也有超时语义），
 但默认一直等用户按键，判定层同样算。MCP 的 `ltools_staging_run` 在开跑前扫一遍要执行的步骤，
 命中就返回 `needs_human`，不替用户等（否则 agent 会卡到超时）；写作面 `create` / `write` / `check` 先用 `needsHuman` 提示。
 

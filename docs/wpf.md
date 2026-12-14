@@ -246,7 +246,10 @@ CapsLock+Q 的三个参数集中在 `Page_QuickSearch` 一张卡片，写入口�
 ## 6. 对话框
 
 - `controls:DialogShell` = 标题栏 36 / `*` 滚动内容 / `Auto` 常驻按钮栏；`Footer` 放按钮栏。
-  大多数 Dialog 窗口用它；`ChoiceWindow` / `StepEditorDialog` 刻意保留手写三行。
+  大多数 Dialog 窗口用它；`ChoiceWindow` / `MultiSelectWindow` / `StepEditorDialog` 刻意保留手写三行。
+- `MultiSelectWindow`（`ui.selectMany`）与选择器同一条路：非模态 + 动作单元轮询结果。每行一个复选框，
+  整行点一下就是勾 / 取消；「全选 / 清空」与已选计数固定在列表上方；空格切当前行、方向键换行、
+  Enter 确定（焦点在按钮上时按该按钮）、Esc 取消。列表内滚（`MaxHeight`），按钮栏在窗口底部不跟着滚。
 - 别把「确定 / 取消」放进滚动区；`HorizontalScrollBarVisibility="Disabled"`。
 - 普通弹窗别强制置顶（见第 3 节）。
 

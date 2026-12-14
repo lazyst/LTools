@@ -141,7 +141,7 @@
 
 ## 7. 交互窗口串行
 
-- 宿主 `Core/Link/UiDialogHost` 一把闸：`ui.input` / `confirm` / `select` / 文本窗口读取 / 文件框 / 取点。
+- 宿主 `Core/Link/UiDialogHost` 一把闸：`ui.input` / `confirm` / `select` / `selectMany` / 文本窗口读取 / 文件框 / 取点。
 - 参数框在 `AutomationRunner.AskParameters` 另有一把闸（`ParamGate`）。
 - 排队时标题加「（等前一个输入框）」；等待期间收到 `ui.cancel` 直接给「取消」。
 - 交互窗口一律非模态；停止热键 / 超时要能关窗。
@@ -180,8 +180,11 @@
 | `input.waitClipboard` | `changed=false` |
 | `screen.waitChange` | `changed=false` |
 | `browser.wait` | `done=false` |
-| `ui.confirm` / `ui.select` | `found=false` |
+| `ui.confirm` / `ui.select` / `ui.selectMany` | `found=false` |
 | `ui.xaml` / `ui.form` | `closed=false` / `found=false` |
+
+`ui.selectMany` 还多一档：勾 0 项点确定是**确认空选**，`found=true`、`count=0`——与取消 / 超时（`found=false`）
+分开，脚本按 `count` 判断，不会把「点了确定」读成「取消」。
 
 命中类（`screen.findText` / `findImage` / `input.clickText` / `clickImage`）找不到 = 这一步失败（`notFound`）；
 勾「直到找到」等同 `timeoutMs=-1`，由停止热键结束。所有带循环的单元每轮走 `ctx.Wait` / `ctx.EnterIteration`，

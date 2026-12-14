@@ -173,6 +173,9 @@ internal static class Program
                 // 反向：提权进程 → 宿主的交互请求（宿主替它弹窗）。
                 if (request.Method == UiMethods.Choice)
                     return Task.FromResult(LinkMessage.Response(request, new UiChoiceReply(true, 2, "第三项")));
+                if (request.Method == UiMethods.ChoiceMany)
+                    return Task.FromResult(LinkMessage.Response(request,
+                        new UiChoiceManyReply(true, new List<int> { 0, 2 }, new List<string> { "甲", "丙" })));
                 if (request.Method == UiMethods.TextWindow)
                     return Task.FromResult(LinkMessage.Response(request, new UiTextWindowReply(true, "窗口内容", false)));
                 if (request.Method == UiMethods.SelectFile)
@@ -422,6 +425,15 @@ internal static class Program
             UiChoiceReply? picked = choiceReply.Read<UiChoiceReply>();
             Check("交互请求发得出去（执行器 → 宿主）", choiceReply.Ok, choiceReply.Error);
             Check("交互结果能回来", picked is { Accepted: true, Index: 2, Value: "第三项" }, picked?.ToString());
+
+            LinkMessage manyReply = await client.RequestAsync(UiMethods.ChoiceMany,
+                new UiChoiceManyRequest("d4", "多选", "勾几项",
+                    new List<string> { "甲", "乙", "丙" }, new List<string> { "丙" }, 0), timeoutMs: 2000);
+            UiChoiceManyReply? many = manyReply.Read<UiChoiceManyReply>();
+            Check("多选请求发得出去（执行器 → 宿主）", manyReply.Ok, manyReply.Error);
+            Check("多选的下标与文字同序回来",
+                many is { Accepted: true } && string.Join(",", many.Indexes) == "0,2" &&
+                string.Join(",", many.Values) == "甲,丙", many?.ToString());
 
             LinkMessage textReply = await client.RequestAsync(UiMethods.TextWindow,
                 new UiTextWindowRequest("d2", "read", "k", "标题", "原文", Append: false, Wait: true,

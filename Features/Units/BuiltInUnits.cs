@@ -39,6 +39,7 @@ public static class BuiltInUnits
         registry.Register(new UserXamlUnit());
         registry.Register(new ConfirmUnit());
         registry.Register(new SelectUnit());
+        registry.Register(new SelectManyUnit());
         registry.Register(new TextWindowUnit());
         registry.Register(new ProgressUnit());
         registry.Register(new UiaUnit());
