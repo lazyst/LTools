@@ -75,7 +75,7 @@ public sealed partial class StashPane : UserControl
         _active = active;
         if (active)
         {
-            Reload(force: true);
+            Reload(force: false);
             _timer.Start();
         }
         else
@@ -87,8 +87,6 @@ public sealed partial class StashPane : UserControl
     /// <summary>重建卡片（签名没变时直接返回，除非 <paramref name="force"/>）。</summary>
     internal void Reload(bool force)
     {
-        if (!_active && !force) return;
-
         IReadOnlyList<DraftMeta> metas;
         try { metas = DraftStore.List(); }
         catch (Exception ex)

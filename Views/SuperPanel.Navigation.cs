@@ -245,18 +245,10 @@ public partial class SuperPanelWindow
 
         StashView.SetActive(_page == PanelPage.Stash);
 
-        switch (_page)
-        {
-            case PanelPage.Stash:
-                StashView.Reload(force: true);
-                break;
-            case PanelPage.Features:
-                BuildFeaturesPage();
-                break;
-            default:
-                FocusSearch();
-                break;
-        }
+        if (_page == PanelPage.Features)
+            BuildFeaturesPage();
+        else if (_page == PanelPage.Actions)
+            FocusSearch();
     }
 
     // ============ 内置功能页 ============

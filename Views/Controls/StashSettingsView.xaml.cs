@@ -39,7 +39,7 @@ public partial class StashSettingsView : UserControl
     private readonly List<StashRow> _allRows = new();
     private readonly SearchDebounce _searchDebounce;
     private readonly DispatcherTimer _timer;
-    private string _signature = "";
+    private string? _signature;
     private bool _loaded;
     private bool _loadingFilter;
     private StashRow? _menuRow;
@@ -59,14 +59,14 @@ public partial class StashSettingsView : UserControl
 
         Loaded += (_, _) =>
         {
-            if (IsVisible) DeferredFill.AfterPaint(this, () => Reload(force: true));
+            if (IsVisible) DeferredFill.AfterPaint(this, () => Reload(force: false));
         };
         IsVisibleChanged += (_, e) =>
         {
             if (e.NewValue is true)
             {
                 _timer.Start();
-                DeferredFill.AfterPaint(this, () => Reload(force: true));
+                DeferredFill.AfterPaint(this, () => Reload(force: false));
             }
             else
             {

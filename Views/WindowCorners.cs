@@ -30,6 +30,12 @@ internal static class WindowCorners
     private const double Radius = 8;
 
     /// <summary>在 <c>App.OnStartup</c> 里调用一次。</summary>
+    private static readonly DependencyProperty StateHandlerAttachedProperty = DependencyProperty.RegisterAttached(
+        "StateHandlerAttached", typeof(bool), typeof(WindowCorners), new PropertyMetadata(false));
+
+    private static bool GetStateHandlerAttached(Window w) => (bool)w.GetValue(StateHandlerAttachedProperty);
+    private static void SetStateHandlerAttached(Window w, bool v) => w.SetValue(StateHandlerAttachedProperty, v);
+
     public static void Attach()
         => EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent,
             new RoutedEventHandler(OnWindowLoaded));
@@ -45,6 +51,8 @@ internal static class WindowCorners
         if (frame == null) return;
 
         ApplyFrame(frame, window.WindowState);
+        if (GetStateHandlerAttached(window)) return;
+        SetStateHandlerAttached(window, true);
         window.StateChanged += (_, _) => ApplyFrame(frame, window.WindowState);
     }
 

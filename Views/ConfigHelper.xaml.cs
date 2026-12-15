@@ -82,6 +82,12 @@ public partial class ConfigHelperWindow : Window
     private TriggersView? _pageTriggers;
     private AiView? _pageAi;
 
+    /// <summary>由 <see cref="Features.ConfigHelper"/> 管理的窗口在关闭时收起待命，下次打开复用。</summary>
+    internal bool ParkOnClose { get; set; }
+
+    /// <summary>用户点关闭（X / Alt+F4）请求收起窗口，由管理器决定隐藏还是销毁。</summary>
+    internal event Action? ParkRequested;
+
     public ConfigHelperWindow(string configPath)
     {
         // 诊断采样：覆盖整个构造期（XAML 解析 / 内联页 / 数据回填 / 导航恢复排队）
@@ -184,24 +190,14 @@ public partial class ConfigHelperWindow : Window
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(ScrollCheckedNavIntoView));
 
         // 初始化完成后再响应用户操作
-        Loaded += async (_, _) =>
+        Loaded += (_, _) => _ = RefreshGeneralStateAsync();
+        Closing += (_, e) =>
         {
-            _initializing = true;
-            // 开关状态
-            PopulateToggles();
-            PopulateRunNotice();
-            PopulateActionRun();
-            PopulateTrayDoubleClick();
-            // 「通用」页的页内锚点：末尾留白与高亮都依赖真实视口高，布局完量一次。
-            UpdateGeneralPad();
-            SyncGeneralNav();
-            // 自启状态：任务计划 COM 首次激活 / 一次链路往返都要百毫秒级，放线程池避免窗口白屏。
-            // 查询期间保持 _initializing，免得用户此刻点开关与查询结果互相覆盖。
-            AutoStartInfo? autoStart = null;
-            string? autoStartError = null;
-            await System.Threading.Tasks.Task.Run(() => autoStart = AppControl.Query(out autoStartError));
-            _initializing = false;
-            ApplyAutoStartState(autoStart, autoStartError);
+            if (!ParkOnClose || ParkRequested == null) return;
+            var app = Application.Current;
+            if (app == null || app.Dispatcher.HasShutdownStarted || app.Dispatcher.HasShutdownFinished) return;
+            e.Cancel = true;
+            ParkRequested.Invoke();
         };
         Closed += (_, _) =>
         {
@@ -210,13 +206,60 @@ public partial class ConfigHelperWindow : Window
             _refreshDebounce.Stop();
             _actionFilterDebounce.Cancel();
             _settingsSearchDebounce?.Cancel();
+            _logFilterDebounce?.Cancel();
+            _logPoll.Stop();
+            _pageAi?.SetActive(false);
+            _navPersistTimer.Stop();
             // 只在防抖还没落盘时补写一次：用户打开设置什么都没改就关掉，不该覆盖记住的页
             if (_navDirty)
             {
-                _navPersistTimer.Stop();
                 try { PersistNav(); } catch (Exception ex) { AppLog.Warn("Nav", "退出时写 ui.json 失败：" + ex.Message); }
             }
         };
+    }
+
+    private async Task RefreshGeneralStateAsync()
+    {
+        _initializing = true;
+        // 开关状态
+        PopulateToggles();
+        PopulateRunNotice();
+        PopulateActionRun();
+        PopulateTrayDoubleClick();
+        // 「通用」页的页内锚点：末尾留白与高亮都依赖真实视口高，布局完量一次。
+        UpdateGeneralPad();
+        SyncGeneralNav();
+        // 自启状态：任务计划 COM 首次激活 / 一次链路往返都要百毫秒级，放线程池避免窗口白屏。
+        // 查询期间保持 _initializing，免得用户此刻点开关与查询结果互相覆盖。
+        AutoStartInfo? autoStart = null;
+        string? autoStartError = null;
+        await Task.Run(() => autoStart = AppControl.Query(out autoStartError));
+        _initializing = false;
+        ApplyAutoStartState(autoStart, autoStartError);
+    }
+
+    /// <summary>收起前停掉页面轮询 / 防抖并把未落盘的导航偏好补写掉。</summary>
+    internal void PrepareForPark()
+    {
+        _refreshDebounce.Stop();
+        _actionFilterDebounce.Cancel();
+        _settingsSearchDebounce?.Cancel();
+        _logFilterDebounce?.Cancel();
+        _logPoll.Stop();
+        _pageAi?.SetActive(false);
+        _navPersistTimer.Stop();
+        if (_navDirty)
+        {
+            try { FlushNavPersist(); } catch (Exception ex) { AppLog.Warn("Nav", "收起设置时写 ui.json 失败：" + ex.Message); }
+        }
+    }
+
+    /// <summary>普通「打开设置」复用待命窗口时刷新当前页与通用状态。</summary>
+    internal void RefreshOnPlainOpen()
+    {
+        if (!_pagesReady) return;
+        if (_navApplied) ApplyNavPage(string.IsNullOrEmpty(_currentNav) ? "actions" : _currentNav);
+        _ = RefreshGeneralStateAsync();
     }
 
     /// <summary>配置文件路径（供显示/调试）。</summary>

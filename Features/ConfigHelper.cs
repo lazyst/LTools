@@ -67,8 +67,14 @@ internal static class ConfigHelper
                     ShowActivated = false,
                     ShowInTaskbar = false,
                     Topmost = false,
+                    ParkOnClose = true,
                 };
-                warm.Closed += (_, _) => _parked = null;
+                warm.ParkRequested += () => Park(warm);
+                warm.Closed += (_, _) =>
+                {
+                    if (_window == warm) _window = null;
+                    if (_parked == warm) _parked = null;
+                };
 
                 // 先真显示一次（不激活）跑完布局与首帧，再收起来待命。
                 // 同一个 Dispatcher 回调里 Show → Hide，中间不会真的呈现到屏幕上。
@@ -94,7 +100,8 @@ internal static class ConfigHelper
             Close();
             return;
         }
-        EnsureWindow();
+        ConfigHelperWindow window = EnsureWindow();
+        window.RefreshOnPlainOpen();
     }
 
     /// <summary>
@@ -107,15 +114,44 @@ internal static class ConfigHelper
         if (Remote(SettingsActions.Open)) return;
 
         // 前台锁：只 Show()/Activate() 常被压回去（第一次开窗尤其明显），统一走 WindowFront。
-        WindowFront.Bring(EnsureWindow());
+        ConfigHelperWindow window = EnsureWindow();
+        window.RefreshOnPlainOpen();
+        WindowFront.Bring(window);
     }
 
     /// <summary>关掉设置（没开就什么都不做）。</summary>
     public static void Close()
     {
         ConfigHelperWindow? window = _window;
+        if (window == null) return;
+
+        var app = Application.Current;
+        if (app == null || app.Dispatcher.HasShutdownStarted || app.Dispatcher.HasShutdownFinished)
+        {
+            _window = null;
+            window.Close();
+            return;
+        }
+
+        Park(window);
+    }
+
+    /// <summary>关闭不销毁：停掉当前页的轮询 / 防抖，隐藏后留作下一次打开复用。</summary>
+    private static void Park(ConfigHelperWindow window)
+    {
+        if (!ReferenceEquals(_window, window)) return;
         _window = null;
-        window?.Close();
+        try
+        {
+            window.PrepareForPark();
+            window.Hide();
+            _parked = window;
+        }
+        catch
+        {
+            if (ReferenceEquals(_parked, window)) _parked = null;
+            try { window.Close(); } catch { /* 窗口已经没了 */ }
+        }
     }
 
     /// <summary>
@@ -269,7 +305,6 @@ internal static class ConfigHelper
         if (parked != null)
         {
             parked.ShowInTaskbar = true;
-            parked.Closed += (_, _) => _window = null;
             _window = parked;
             SuperPanel.AdoptWindow(parked);
             WindowFront.Show(parked);
@@ -278,8 +313,13 @@ internal static class ConfigHelper
 
         // 诊断采样：把 new + Show() 整段算作「开窗」（阶段 0 量化 / 阶段 2 复测同一把尺子）
         using var perfSeg = PerfProbe.Measure("open:total");
-        var window = new ConfigHelperWindow(configPath);
-        window.Closed += (_, _) => _window = null;
+        var window = new ConfigHelperWindow(configPath) { ParkOnClose = true };
+        window.ParkRequested += () => Park(window);
+        window.Closed += (_, _) =>
+        {
+            if (_window == window) _window = null;
+            if (_parked == window) _parked = null;
+        };
         _window = window;
         SuperPanel.AdoptWindow(window);
         WindowFront.Show(window);

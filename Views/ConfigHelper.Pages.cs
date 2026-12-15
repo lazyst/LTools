@@ -61,13 +61,14 @@ public partial class ConfigHelperWindow
     private void RefreshCreatedPages()
     {
         // 动作管理是内联页（永远建着），也要跟着数据变：面板 / 别处删动作时表格与引用位置下拉即时刷新。
-        PopulateActions();
+        // 动作列表只在动作页可见时重建；隐藏页等切回去 ApplyNavPage 再按最新数据填。
+        if (Page_Actions.Visibility == Visibility.Visible) PopulateActions();
         if (_pageHotkeys != null) _pageHotkeys.Reload();
         if (_pageSuperPanel != null) _pageSuperPanel.Reload();
         if (_pageAi != null) _pageAi.Reload();
         if (_pageMacros != null) _pageMacros.Reload();
         if (_pageSubActions != null) _pageSubActions.Reload();
-        if (_pageStash != null) _pageStash.Reload();
+        if (_pageStash != null) _pageStash.Reload(force: false);
         if (_pageTrash != null) _pageTrash.Reload();
         if (_pageTray != null) _pageTray.Reload();
         if (_pageTriggers != null) _pageTriggers.Reload();
@@ -90,7 +91,7 @@ public partial class ConfigHelperWindow
     {
         Ui.Post(() =>
         {
-            if (!IsLoaded) return;   // 窗口还没显示 / 已关闭，下次开窗自然会重读新数据
+            if (!IsLoaded || !IsVisible) return;   // 窗口还没显示 / 已收起，下次打开会刷新
             _refreshDebounce.Stop();
             _refreshDebounce.Start();
         });

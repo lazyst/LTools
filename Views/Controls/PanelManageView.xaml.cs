@@ -37,6 +37,8 @@ public partial class PanelManageView : UserControl
     private TileDragSort? _tileDrag;
     private TextBox? _sceneNameBox;    // 右侧场景名输入框（右键「重命名场景」用）
     private readonly Dictionary<PanelGroupDto, TextBox> _groupNameBoxes = new();
+    private string _reloadSignature = "";
+    private string _shownPage = "";
 
     public PanelManageView()
     {
@@ -55,6 +57,7 @@ public partial class PanelManageView : UserControl
         {
             if (_tileDrag == null) EnsureTileDrag();
         };
+        Unloaded += (_, _) => _thresholdTimer.Stop();
 
         // 空白处右键（照 Quicker）：列表空白新建场景，详情空白新建分组 / 添加动作
         SceneList.ContextMenu = BuildSceneListBlankMenu();

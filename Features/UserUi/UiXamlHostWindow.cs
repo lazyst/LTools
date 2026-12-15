@@ -192,6 +192,19 @@ internal sealed class UiXamlHostWindow
         var snapshot = _state.Snapshot();
         _closedSignal.TrySetResult((_closeReason, snapshot));
         UiXamlHost.Forget(this, _closeReason);
+
+        // 窗口对象本身可能被 UIA 客户端通过 WindowAutomationPeer 持有；把内容树和绑定数据摘掉，
+        // 至少不再让整个用户 XAML 树、事件闭包和图片跟着窗口一起常驻。
+        _lastFired.Clear();
+        try
+        {
+            _window.DataContext = null;
+            _window.Content = null;
+        }
+        catch
+        {
+            // 窗口已经不可访问，忽略。
+        }
     }
 
     // ============ 事件挂接 ============

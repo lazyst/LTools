@@ -611,8 +611,18 @@ public partial class ConfigHelperWindow
     {
         if (_pagesReady)
         {
+            bool same = IsVisible && string.Equals(_currentNav, tag, StringComparison.Ordinal);
             SelectNavItem(tag);
-            ApplyNavPage(tag);
+            if (!same)
+            {
+                ApplyNavPage(tag);
+            }
+            else
+            {
+                RefreshFromExternalChange();
+                if (NavFamilyOf(tag) == FamilyLogs && SubPageOf(tag) == "recent" && IsVisible)
+                    OnLogPageChanged(true);
+            }
         }
         Activate();
         NudgeTopmost();

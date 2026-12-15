@@ -49,6 +49,7 @@ public partial class TrashView : UserControl
     private readonly ObservableCollection<TrashRow> _rows = new();
     private readonly Dictionary<string, Button> _chips = new();
     private readonly SearchDebounce _searchDebounce;
+    private string? _signature;
 
     private List<TrashEntry> _entries = new();
     private string _anchor = "";
@@ -87,9 +88,18 @@ public partial class TrashView : UserControl
     public void Reload()
     {
         _searchDebounce.Cancel();
-        _anchor = ConfigStore.Anchor;
-        _entries = TrashStore.List(_anchor, id => ActionRegistry.FindById(id)?.Name);
-        _online = TrashBridge.CanOperate;
+        string anchor = ConfigStore.Anchor;
+        var entries = TrashStore.List(anchor, id => ActionRegistry.FindById(id)?.Name);
+        bool online = TrashBridge.CanOperate;
+
+        string signature = anchor + "|" + online + "\n" + string.Join("\n", entries.Select(e =>
+            $"{e.Batch}:{e.Kind}:{e.RelativePath}:{e.Title}:{e.SizeBytes}:{e.FileCount}:{e.DeletedAt.Ticks}:{e.RemainingDays}"));
+        if (signature == _signature) return;
+        _signature = signature;
+
+        _anchor = anchor;
+        _entries = entries;
+        _online = online;
 
         UpdateKindChips();
         ApplyFilter();

@@ -374,8 +374,8 @@ public partial class SuperPanelWindow : Window
         // 待命窗口（隐藏）先只记脏：下次 Adopt 再重建，别在后台上白算几十毫秒。
         if (!IsVisible) { _dirty = true; return; }
         RebuildAll();
-        // 暂存区的增删（含从设置页 / 提权侧转发过来的操作）落盘后立刻刷新卡片与计数。
-        StashView.Reload(force: true);
+        // 暂存区的增删（含从设置页 / 提权侧转发过来的操作）落盘后刷新卡片与计数；签名没变时不重建。
+        StashView.Reload(force: false);
     }
 
     /// <summary>
@@ -415,7 +415,7 @@ public partial class SuperPanelWindow : Window
         // 内容没变（同一份配置、同一场景、同一个空搜索词）就直接复用预热时建好的磁贴。
         if (_dirty || ContentChanged()) RebuildAll();
 
-        StashView.Reload(force: true);
+        StashView.Reload(force: false);
         PlaceAtCursor(invokeX, invokeY);
         ApplyPageMode();
     }

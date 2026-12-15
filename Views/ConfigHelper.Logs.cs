@@ -58,7 +58,7 @@ public partial class ConfigHelperWindow
     /// <summary>切到「最近日志」页就开轮询；切走就停（<c>ApplyNavPage</c> 调）。</summary>
     private void OnLogPageChanged(bool recentVisible)
     {
-        if (recentVisible) _logPoll.Start();
+        if (recentVisible && IsVisible) _logPoll.Start();
         else _logPoll.Stop();
     }
 

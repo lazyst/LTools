@@ -24,15 +24,22 @@ public partial class PanelManageView : UserControl
     /// <summary>重新从 <see cref="PanelLibrary.Current"/> 回填整页。</summary>
     public void Reload()
     {
-        _loading = true;
         var prefs = PanelLibrary.Current.Preferences;
+        var fp = FloatingLibrary.Prefs;
+        string signature = $"{PanelLibrary.Revision}|{_selectedKey}|{_rulesExpanded}|" +
+                           $"{AppState.IsSuperPanelEnabled}|{AppState.SuperPanelThresholdMs}|" +
+                           $"{prefs.ShowGroupTitles}|{prefs.CompactTiles}|" +
+                           $"{fp.MiddleClickClose}|{fp.ShowTooltip}|{fp.SnapToEdges}";
+        if (signature == _reloadSignature) return;
+        _reloadSignature = signature;
+
+        _loading = true;
         EnabledBox.IsChecked = AppState.IsSuperPanelEnabled;
         ThresholdSlider.Value = Math.Clamp(AppState.SuperPanelThresholdMs, 100, 800);
         ThresholdText.Text = $"{(int)ThresholdSlider.Value} ms";
         ApplyEnabledState();
         ShowGroupTitlesBox.IsChecked = prefs.ShowGroupTitles;
         CompactTilesBox.IsChecked = prefs.CompactTiles;
-        var fp = FloatingLibrary.Prefs;
         FloatMiddleCloseBox.IsChecked = fp.MiddleClickClose;
         FloatTooltipBox.IsChecked = fp.ShowTooltip;
         FloatSnapBox.IsChecked = fp.SnapToEdges;
@@ -63,10 +70,13 @@ public partial class PanelManageView : UserControl
     {
         bool general = page == "general";
         bool blocked = page == "blocked";
+        bool changed = !string.Equals(_shownPage, page, StringComparison.Ordinal);
+        _shownPage = page;
+
         PageGeneral.Visibility = general ? Visibility.Visible : Visibility.Collapsed;
         PageBlocked.Visibility = blocked ? Visibility.Visible : Visibility.Collapsed;
         PageScenes.Visibility = general || blocked ? Visibility.Collapsed : Visibility.Visible;
-        if (PageScenes.Visibility == Visibility.Visible)
+        if (PageScenes.Visibility == Visibility.Visible && changed)
         {
             BuildSceneList();
             RenderDetail();

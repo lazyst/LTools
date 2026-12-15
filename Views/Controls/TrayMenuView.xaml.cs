@@ -29,6 +29,7 @@ namespace LTools.Views.Controls;
 public partial class TrayMenuView : UserControl
 {
     private readonly ObservableCollection<TrayRow> _rows = new();
+    private string? _signature;
 
     public TrayMenuView()
     {
@@ -45,8 +46,12 @@ public partial class TrayMenuView : UserControl
     /// <summary>从 <c>ui.json</c> 重新读菜单并铺列表（切页 / 改完 / 恢复默认后调用）。</summary>
     public void Reload()
     {
-        _rows.Clear();
         var items = TrayMenuCatalog.Normalize(UiStore.Read(ConfigStore.Anchor).TrayMenu?.Items);
+        string signature = string.Join("|", items.Select(i => $"{i.Kind}:{i.Ref}"));
+        if (signature == _signature) return;
+        _signature = signature;
+
+        _rows.Clear();
         for (int i = 0; i < items.Count; i++)
             _rows.Add(new TrayRow(items[i], i, items.Count));
 

@@ -32,6 +32,7 @@ namespace LTools.Views.Controls;
 public partial class GuideLibraryView : UserControl
 {
     private readonly ObservableCollection<GuideRow> _rows = new();
+    private string? _signature;
 
     public GuideLibraryView()
     {
@@ -48,8 +49,18 @@ public partial class GuideLibraryView : UserControl
     /// <summary>重新读一遍 <c>guides/</c>（切到这一页 / 点「刷新」时调）。</summary>
     public void Reload()
     {
-        _rows.Clear();
         var guides = GuideStore.List();
+        string signature = string.Join("\n", guides.Select(g =>
+        {
+            long dirTicks = 0, jsonTicks = 0;
+            try { dirTicks = Directory.GetLastWriteTimeUtc(GuideStore.DirOf(g.Id)).Ticks; } catch { }
+            try { jsonTicks = File.GetLastWriteTimeUtc(GuideStore.JsonPath(g.Id)).Ticks; } catch { }
+            return $"{g.Id}:{g.Title}:{g.DurationMs}:{g.Steps.Count}:{dirTicks}:{jsonTicks}";
+        }));
+        if (signature == _signature) return;
+        _signature = signature;
+
+        _rows.Clear();
         foreach (var dto in guides) _rows.Add(new GuideRow(dto));
 
         CountText.Text = guides.Count == 0 ? "" : $"共 {guides.Count} 份";

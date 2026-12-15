@@ -105,6 +105,13 @@ public static class WindowSizing
     private static bool GetWasNonNormal(Window w) => (bool)w.GetValue(WasNonNormalProperty);
     private static void SetWasNonNormal(Window w, bool v) => w.SetValue(WasNonNormalProperty, v);
 
+    /// <summary>已挂过 LocationChanged / StateChanged，避免复用窗口每次 Loaded 重复订阅。</summary>
+    private static readonly DependencyProperty HandlersAttachedProperty = DependencyProperty.RegisterAttached(
+        "HandlersAttached", typeof(bool), typeof(WindowSizing), new PropertyMetadata(false));
+
+    private static bool GetHandlersAttached(Window w) => (bool)w.GetValue(HandlersAttachedProperty);
+    private static void SetHandlersAttached(Window w, bool v) => w.SetValue(HandlersAttachedProperty, v);
+
     /// <summary>把 NaN / 无穷（未设置的尺寸）归一成 0。</summary>
     private static double Num(double v) => double.IsNaN(v) || double.IsInfinity(v) ? 0 : v;
 
@@ -157,8 +164,13 @@ public static class WindowSizing
     {
         if (sender is not Window window) return;
         // 拖动归拖动：允许一部分出界（见 Apply 的 moving）。打开时仍整块夹进工作区。
-        window.LocationChanged += (_, _) => Apply(window, moving: true);
-        window.StateChanged += (_, _) => OnStateChanged(window);
+        // 隐藏 / 复用窗口可能再次触发 Loaded：事件只挂一次，否则会累积。
+        if (!GetHandlersAttached(window))
+        {
+            SetHandlersAttached(window, true);
+            window.LocationChanged += (_, _) => Apply(window, moving: true);
+            window.StateChanged += (_, _) => OnStateChanged(window);
+        }
         CenterIfOwnerMissing(window);
         Clamp(window);
     }
