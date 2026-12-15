@@ -168,3 +168,14 @@ ocr-models/         需下载的 OCR 模型
 - 别在宿主里直接 `ConfigStore.AddAction` / `PanelLibrary.Save` 之类写动作结构（除面板结构本身就是宿主属主）。
 - 新增第八个配置域：`ConfigBundle.DomainFiles` + `DomainPaths` + `ConfigDomain` + 示例文件一起加。
 - 新增数据目录：`AppPaths` 加属性、`.gitignore` 加带前导斜杠的一行、备份白名单按需加一行。
+
+## 11. 待办（未开工）
+
+### 11.1 闲时进程内存惰性化
+
+状态：未开工，待以后考虑。
+
+- 背景：LTools 闲时主要由提权执行器 `LTools.exe` 与普通权限 `UiHost.exe` 组成；执行器还加载了 MCP/ASP.NET Core/Kestrel、Roslyn、ONNX/Skia/RapidOCR 等重库。本机实测闲时专用工作集（PWS）约 111–124 MB，私有提交约 585 MB；两套 .NET/WPF 运行时决定下限。
+- 方向：让 MCP/ASP.NET Core（Kestrel）、OCR/ONNX/Skia 等重库按需延迟加载，或隔离到按需进程 / 工作集，避免闲时随主进程常驻。
+- 预估：专用工作集约再降 20–40 MB，私有提交明显下降；预估 2–5 人日，收益需实测验证。
+- 约束：不合并提权执行器与界面宿主，不破坏进程边界（窗口都在宿主，钩子与注入在执行器）；不影响启动、响应与已有功能。先测再改。
