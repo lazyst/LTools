@@ -535,14 +535,28 @@ txt 被拒。再用真 `CommandRunner.Run` 跑 `python -X utf8 run.py`、`workdi
 
 ```powershell
 cd tests\StashAdoptSmoke
-dotnet run                                # 51 条，约 2 秒（不弹窗、不动键鼠）
+dotnet run                                # 67 条，约 2 秒（不弹窗、不动键鼠）
 ```
 
 配置与动作清单锚到 `%TEMP%`，草稿走本冒烟自己的 `bin`（`AppPaths.DataRoot`），跑完即删。
 用一个真草稿走真 `StashOps.Promote`：`采纳到场景` 会新建动作并插进分组末尾；**第二次采纳到另一个分组复用同一颗动作**
 （动作数不变、两个分组各一条引用）；不带分组的 `采纳` 只进动作库、不碰面板；卡片右键菜单三项平级
 （采纳 / 采纳到场景 / 覆盖「X」…），已采纳过时第一项叫「另存为新动作…」。另验设置「动作 · 暂存区」页：
-动作 / 子动作草稿都出现在六列列表里、行菜单覆盖全部动作（含子动作菜单与覆盖来源）、删除后 `Reload` 行消失。
+动作 / 子动作草稿都出现在七列列表（首列批量勾选，默认收起）里、行菜单覆盖全部动作（含子动作菜单与覆盖来源）、
+批量管理进入 / 全选 / 取消全选 / 取消确认不生效 / 确认删除 2 项后列表与计数刷新。
+
+### `BatchDeleteSmoke`（三页批量删除：真窗口 + 确认框 + 临时数据根）
+
+```powershell
+dotnet build -p:NoWin32Manifest=true
+cd tests\BatchDeleteSmoke
+dotnet run                                # 59 条，约 5 秒（真开窗口，截图写到 %TEMP%\opencode\batch-delete\）
+```
+
+真开设置窗、公共子动作库、暂存区页和超级面板：动作管理 / 子动作库 / 暂存区各做一次 ≥2 项批量删除，
+覆盖多选、全选当前列表 ↔ 取消全选、确认框取消不生效、确认删除、Delete 键触发、部分失败（被引用子动作草稿被守卫拦住并报告原因），
+并核对列表、页面计数、提示卡片、面板暂存卡片与左栏计数同步。数据根与草稿 / 子动作目录都在
+`%TEMP%\opencode\batch-delete\data-<id>`，跑完删除；截图与 `evidence.log` 留在该目录。
 
 ### `TableSmoke`（表格识别 `screen.table`）
 

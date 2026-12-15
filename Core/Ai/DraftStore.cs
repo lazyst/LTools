@@ -529,13 +529,8 @@ internal static class DraftStore
         if (!force && Find(id) is { Kind: DraftKind.subaction } meta)
         {
             string key = SubActionIdOf(meta);
-            List<string> users = ReferencingDrafts(key, exceptId: id);
-            if (users.Count > 0)
-            {
-                throw new ActionException(
-                    $"还有 {users.Count} 份草稿在调用这个子动作（{string.Join("、", users.Take(3))}" +
-                    (users.Count > 3 ? " 等" : "") + "）：先把它们改掉再删。");
-            }
+            var users = ReferencingDraftRefs(key, exceptId: id);
+            if (users.Count > 0) throw new ActionException(DescribeReferencingDrafts(users));
         }
 
         lock (LockOf(id))
@@ -547,12 +542,116 @@ internal static class DraftStore
     }
 
     /// <summary>
+    /// 批量删除草稿：先按依赖顺序排好（调用方先删、被调子动作后删），再逐条走
+    /// <see cref="Delete"/> 的同一道守卫；被拦住或删失败的记进结果，不静默丢。
+    /// </summary>
+    public static BatchDeleteOutcome DeleteMany(IEnumerable<string> ids)
+    {
+        BatchDeletePlan plan = PlanDelete(ids);
+        var outcome = new BatchDeleteOutcome();
+
+        foreach (string id in plan.Ordered)
+        {
+            string name = DisplayNameOf(id);
+            try
+            {
+                Delete(id);
+                outcome.RecordSuccess();
+            }
+            catch (Exception ex)
+            {
+                outcome.RecordFailure(name, ex.Message);
+            }
+        }
+
+        foreach ((string id, string reason) in plan.Blocked)
+            outcome.RecordFailure(DisplayNameOf(id), reason);
+
+        return outcome;
+    }
+
+    /// <summary>
+    /// 只读预演一次批量删除：不碰磁盘，算出哪些能按什么顺序删、哪些会被引用守卫拦住。
+    /// 宿主里（设置页在 UiHost）靠它先排好单条删除转发顺序并提前拿到失败原因。
+    /// </summary>
+    public static BatchDeletePlan PlanDelete(IEnumerable<string> ids)
+    {
+        var plan = new BatchDeletePlan();
+        var input = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (string raw in ids)
+        {
+            string id = NormalizeId(raw);
+            if (!IsValidId(id) || !seen.Add(id)) continue;
+            input.Add(id);
+        }
+
+        var metas = new Dictionary<string, DraftMeta?>(StringComparer.Ordinal);
+        var dependencies = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (string id in input)
+        {
+            DraftMeta? meta = Find(id);
+            metas[id] = meta;
+            if (meta is { Kind: DraftKind.subaction })
+            {
+                string key = SubActionIdOf(meta);
+                dependencies[id] = ReferencingDraftRefs(key, exceptId: id)
+                    .Select(u => u.Id)
+                    .ToList();
+            }
+        }
+
+        var remaining = new HashSet<string>(input, StringComparer.Ordinal);
+        var deleted = new HashSet<string>(StringComparer.Ordinal);
+        bool progressed = true;
+        while (remaining.Count > 0 && progressed)
+        {
+            progressed = false;
+            foreach (string id in input)
+            {
+                if (!remaining.Contains(id)) continue;
+                DraftMeta? meta = metas[id];
+                bool ready = meta == null || meta.Kind != DraftKind.subaction
+                             || dependencies[id].All(deleted.Contains);
+                if (!ready) continue;
+
+                plan.Ordered.Add(id);
+                remaining.Remove(id);
+                deleted.Add(id);
+                progressed = true;
+            }
+        }
+
+        foreach (string id in input)
+        {
+            if (!remaining.Contains(id)) continue;
+            DraftMeta? meta = metas[id];
+            string reason = meta is { Kind: DraftKind.subaction }
+                ? DescribeReferencingDrafts(ReferencingDraftRefs(SubActionIdOf(meta), exceptId: id))
+                : "这个草稿已被删除或无法读取";
+            plan.Blocked.Add((id, reason));
+        }
+
+        return plan;
+    }
+
+    private static string DisplayNameOf(string id)
+    {
+        DraftMeta? meta = Find(id);
+        return !string.IsNullOrWhiteSpace(meta?.Title) ? meta!.Title! : id;
+    }
+
+    private static string DescribeReferencingDrafts(IReadOnlyList<(string Id, string Name)> users) =>
+        $"还有 {users.Count} 份草稿在调用这个子动作（{string.Join("、", users.Take(3).Select(u => u.Name))}" +
+        (users.Count > 3 ? " 等" : "") + "）：先把它们改掉再删。";
+
+    /// <summary>
     /// 哪些草稿在调用这个子动作（<c>sub.run</c> / <c>tickAction</c> / <c>ui.xaml</c> 的 <c>sub:</c>）。
     /// 只看字面量 id，变量拼出来的到运行期才知道。
     /// </summary>
-    internal static List<string> ReferencingDrafts(string subActionId, string? exceptId = null)
+    internal static List<(string Id, string Name)> ReferencingDraftRefs(string subActionId, string? exceptId = null)
     {
-        var names = new List<string>();
+        var names = new List<(string Id, string Name)>();
         string key = (subActionId ?? "").Trim();
         if (key.Length == 0) return names;
 
@@ -569,12 +668,18 @@ internal static class DraftStore
             if (SubActionRefs.Of(program, FilesDir(meta.Id))
                 .Any(r => string.Equals((r.Id ?? "").Trim(), key, StringComparison.OrdinalIgnoreCase)))
             {
-                names.Add(string.IsNullOrWhiteSpace(meta.Title) ? meta.Id : meta.Title!);
+                names.Add((meta.Id, string.IsNullOrWhiteSpace(meta.Title) ? meta.Id : meta.Title!));
             }
         }
 
         return names;
     }
+
+    /// <summary>
+    /// 哪些草稿在调用这个子动作（显示名列表，给单条删除的报错文案用）。
+    /// </summary>
+    internal static List<string> ReferencingDrafts(string subActionId, string? exceptId = null) =>
+        ReferencingDraftRefs(subActionId, exceptId).Select(u => u.Name).ToList();
 
     // ============ 工作副本写入 ============
 

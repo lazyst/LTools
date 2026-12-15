@@ -113,6 +113,7 @@ internal static class SelfTestRunner
         BrowserSuite.Register(cases);
         FeatureSuite.Register(cases);
         TrayMenuSuite.Register(cases);
+        BatchDeleteSuite.Register(cases);
         // 放最后：这条用例会走一遍宿主只读初始化，会替换进程里的配置路径与动作 / 面板 / 触发快照。
         TriggerSuite.Register(cases);
 

@@ -376,6 +376,7 @@ public partial class SuperPanelWindow : Window
         RebuildAll();
         // 暂存区的增删（含从设置页 / 提权侧转发过来的操作）落盘后刷新卡片与计数；签名没变时不重建。
         if (StashView.IsActive) StashView.Reload(force: false);
+        else StashView.RefreshCount();   // 停在动作页 / 内置功能页时左栏计数也要跟上（不建卡片）
     }
 
     /// <summary>
@@ -416,6 +417,7 @@ public partial class SuperPanelWindow : Window
         if (_dirty || ContentChanged()) RebuildAll();
 
         if (StashView.IsActive) StashView.Reload(force: false);
+        else StashView.RefreshCount();   // 面板停在动作页时左栏的草稿数也要是最新的
         PlaceAtCursor(invokeX, invokeY);
         ApplyPageMode();
     }

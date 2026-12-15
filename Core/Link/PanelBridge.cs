@@ -103,6 +103,41 @@ internal static class PanelHostBridge
         return true;
     }
 
+    /// <summary>
+    /// 顺序发送一批面板操作并逐条等答复（答复到达即执行器的 UI 队列已排好这一条，保证先删调用方再删被调子动作）。
+    /// 返回与 <paramref name="ops"/> 等长的失败原因：<c>null</c> = 执行器已收下；非 null = 没发出去 / 被拒绝。
+    /// </summary>
+    public static IReadOnlyList<string?> SendActionOps(IReadOnlyList<ActionOpRequest> ops)
+    {
+        var results = new List<string?>(ops.Count);
+        if (ops.Count == 0) return results;
+
+        LinkServer? server = Volatile.Read(ref _server);
+        if (server == null || !server.IsConnected)
+        {
+            for (int i = 0; i < ops.Count; i++) results.Add("主程序没连上，操作没有执行");
+            return results;
+        }
+
+        foreach (ActionOpRequest op in ops)
+        {
+            try
+            {
+                LinkMessage reply = server.RequestAsync(LinkMethods.ActionOp, op, timeoutMs: 5000)
+                    .GetAwaiter().GetResult();
+                if (reply.Ok) results.Add(null);
+                else results.Add(reply.Error ?? "主程序拒绝了操作");
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("Link", $"面板操作失败（{op.Op}）：{ex.Message}");
+                results.Add(ex.Message);
+            }
+        }
+
+        return results;
+    }
+
     private static async Task ActionOpAsync(LinkServer server, ActionOpRequest op)
     {
         try

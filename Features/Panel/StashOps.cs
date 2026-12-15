@@ -302,18 +302,36 @@ internal static class StashOps
         return SubActionStore.Load(id)?.Name is { Length: > 0 } name ? name : id;
     }
 
-    /// <summary>删除一份草稿（先确认）。</summary>
+    /// <summary>单条删除确认框的正文（设置页与面板共用，语义只有这一份）。</summary>
+    public static string DeleteConfirmMessage(DraftMeta meta)
+    {
+        string target = meta.Kind == DraftKind.subaction ? "正式子动作" : "正式动作";
+        return $"删除草稿「{DisplayName(meta, null)}」？\n\n草稿目录（program.json / files / history）会一起删掉，" +
+               $"不可恢复；已经采纳出去的{target}不受影响。";
+    }
+
+    /// <summary>批量删除确认框的正文：列出将删的草稿与不可恢复 / 引用守卫说明。</summary>
+    public static string BatchDeleteConfirmMessage(IReadOnlyList<DraftMeta> metas)
+    {
+        var lines = new List<string>
+        {
+            $"将删除选中的 {metas.Count} 份草稿：",
+            "",
+        };
+        foreach (DraftMeta meta in metas.Take(8))
+            lines.Add($"· {DisplayName(meta, null)}（{(meta.Kind == DraftKind.subaction ? "子动作" : "动作")}）");
+        if (metas.Count > 8) lines.Add($"…还有 {metas.Count - 8} 份");
+        lines.Add("");
+        lines.Add("草稿目录（program.json / files / history）会一起删掉，不可恢复；" +
+                  "已经采纳出去的正式动作 / 正式子动作不受影响。");
+        lines.Add("仍被未选中的草稿调用的子动作草稿会被跳过，并在结果里说明原因。");
+        return string.Join("\n", lines);
+    }
+
+    /// <summary>删除一份草稿（调用方先确认）；失败时弹出原因。</summary>
     public static void Delete(string id, bool topmost = false)
     {
-        var meta = DraftStore.Find(id);
-        if (meta == null) return;
-
-        string target = meta.Kind == DraftKind.subaction ? "正式子动作" : "正式动作";
-        if (!AiUi.Confirm("删除草稿",
-                $"删除草稿「{DisplayName(meta, null)}」？\n\n草稿目录（program.json / files / history）会一起删掉，" +
-                $"不可恢复；已经采纳出去的{target}不受影响。",
-                danger: true, topmost: topmost))
-            return;
+        if (DraftStore.Find(id) == null) return;
 
         try
         {
@@ -324,6 +342,12 @@ internal static class StashOps
             ConfirmDialog.Info(null, "删除草稿失败", ex.Message, topmost);
         }
     }
+
+    /// <summary>
+    /// 批量删除草稿（调用方先确认）：逐条走 <see cref="DraftStore.DeleteMany"/> 的同一道守卫与依赖排序，
+    /// 结果汇总里带上失败原因。
+    /// </summary>
+    public static BatchDeleteOutcome DeleteMany(IReadOnlyList<string> ids) => DraftStore.DeleteMany(ids);
 
     /// <summary>清空暂存区（先确认）。</summary>
     public static void ClearAll(bool topmost = false)

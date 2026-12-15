@@ -60,8 +60,10 @@ public partial class ConfigHelperWindow
     // —— 数据模型 ——
 
     /// <summary>动作列表展示模型。</summary>
-    public sealed class ActionRow
+    public sealed class ActionRow : System.ComponentModel.INotifyPropertyChanged
     {
+        private bool _selected;
+
         public ActionRow(ActionDto a, string references = "未使用")
         {
             Id = a.Id;
@@ -78,6 +80,20 @@ public partial class ConfigHelperWindow
         public string TypeLabel { get; }
         public string Glyph { get; }
         public string Summary { get; }
+
+        /// <summary>批量管理里这一行是否被勾选（DataGrid 复选框绑定）。</summary>
+        public bool Selected
+        {
+            get => _selected;
+            set
+            {
+                if (_selected == value) return;
+                _selected = value;
+                PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(Selected)));
+            }
+        }
+
+        public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
 
         /// <summary>
         /// 「要填参数」的标记：面板 / 悬浮的悬停提示已经写了（<see cref="BindingRef.Detail"/>），

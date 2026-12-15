@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using LTools.Config;
 using LTools.Core.Actions;
 using LTools.Features;
@@ -253,9 +254,9 @@ internal static class Program
         var stashView = new StashSettingsView();
         stashView.Reload();
         var stashGrid = (DataGrid)stashView.FindName("DraftList")!;
-        Check(stashGrid.Columns.Count == 6, "设置暂存区页：列表 6 列（实际 " + stashGrid.Columns.Count + "）");
+        Check(stashGrid.Columns.Count == 7, "设置暂存区页：列表 7 列（含批量勾选列；实际 " + stashGrid.Columns.Count + "）");
         Check(stashGrid.Columns.Select(c => c.Header?.ToString() ?? "").SequenceEqual(
-                new[] { "草稿", "类型", "状态", "来源", "更新时间", "操作" }),
+                new[] { "", "草稿", "类型", "状态", "来源", "更新时间", "操作" }),
             "设置暂存区页：列标题与顺序");
 
         object? settingsRow = RowOf(stashGrid, settingsDraftId);
@@ -283,6 +284,71 @@ internal static class Program
             Check(subHeaders.Contains("删除草稿"), "设置暂存区页：子动作行菜单有「删除草稿」");
         }
 
+        // ---- ⑫ 设置「动作 · 暂存区」批量管理：进入 / 全选 / 取消不生效 / 批量删除 2 项 ----
+        string batchA = CreateDraft(drafts, createdDrafts, "批量草稿甲", copyFromActionId: actionId);
+        string batchB = CreateDraft(drafts, createdDrafts, "批量草稿乙", copyFromActionId: actionId);
+        stashView.Reload();
+
+        var batchToggle = (Button)stashView.FindName("BatchToggleButton")!;
+        var batchBar = (FrameworkElement)stashView.FindName("BatchBar")!;
+        var batchCount = (TextBlock)stashView.FindName("BatchCountText")!;
+        var batchAll = (Button)stashView.FindName("BatchAllButton")!;
+        var batchDelete = (Button)stashView.FindName("BatchDeleteButton")!;
+        var pickColumn = stashGrid.Columns[0];
+        var countText = (TextBlock)stashView.FindName("CountText")!;
+
+        Check(batchBar.Visibility == Visibility.Collapsed && pickColumn.Visibility == Visibility.Collapsed,
+            "暂存区批量管理默认收起（工具栏 / 勾选列不露出）");
+        Check(!batchDelete.IsEnabled, "未进入批量管理时「批量删除」禁用");
+
+        ClickButton(batchToggle);
+        Check((string)batchToggle.Content == "完成", "点「批量管理」进入后按钮变「完成」");
+        Check(batchBar.Visibility == Visibility.Visible && pickColumn.Visibility == Visibility.Visible,
+            "进入批量管理后露出批量栏与勾选列");
+        Check(batchCount.Text == "已选 0 项" && !batchDelete.IsEnabled, "刚进入：已选 0 项，批量删除禁用");
+
+        int totalRows = stashGrid.Items.Count;
+        ClickButton(batchAll);
+        Check(batchCount.Text == $"已选 {totalRows} 项" && (string)batchAll.Content == "取消全选",
+            "全选当前列表把当前列表全勾上，按钮变「取消全选」");
+        ClickButton(batchAll);
+        Check(batchCount.Text == "已选 0 项" && (string)batchAll.Content == "全选当前列表",
+            "再点一次取消全选");
+
+        Check(stashGrid.Items.Cast<object>().Any(r => Get<string>(r, "Id") == batchA)
+              && stashGrid.Items.Cast<object>().Any(r => Get<string>(r, "Id") == batchB),
+            "两份批量草稿都在列表里");
+
+        object rowA = RowOf(stashGrid, batchA)!;
+        object rowB = RowOf(stashGrid, batchB)!;
+        InvokeStashPick(stashView, rowA, true);
+        InvokeStashPick(stashView, rowB, true);
+        Check(batchCount.Text == "已选 2 项" && batchDelete.IsEnabled, "勾两行：已选 2 项，批量删除可用");
+
+        // 取消确认：一条都不能动，选择也还在。
+        AutoConfirm("CancelBtn");
+        ClickButton(batchDelete);
+        Check(RowOf(stashGrid, batchA) != null && RowOf(stashGrid, batchB) != null,
+            "取消确认：两份草稿都还在");
+        Check(batchCount.Text == "已选 2 项" && batchBar.Visibility == Visibility.Visible,
+            "取消确认：选择与批量态原样保留");
+
+        // 确认删除：两份都删掉，退出批量管理，计数与列表刷新。
+        int beforeCount = CountDrafts(drafts);
+        AutoConfirm("OkBtn");
+        ClickButton(batchDelete);
+        Check(RowOf(stashGrid, batchA) == null && RowOf(stashGrid, batchB) == null,
+            "批量删除：两份草稿从列表消失");
+        Check(!Directory.Exists((string)Call(drafts, "DirectoryOf", batchA)!)
+              && !Directory.Exists((string)Call(drafts, "DirectoryOf", batchB)!),
+            "批量删除：两份草稿目录也从磁盘删掉");
+        Check(batchBar.Visibility == Visibility.Collapsed && (string)batchToggle.Content == "批量管理",
+            "删完退出批量管理");
+        Check(CountDrafts(drafts) == beforeCount - 2, "批量删除后暂存区草稿数 -2");
+        Check(countText.Text.Contains($"共 {beforeCount - 2} 份草稿"), "列表计数跟着刷新：" + countText.Text);
+        createdDrafts.Remove(batchA);
+        createdDrafts.Remove(batchB);
+
         Call(drafts, "Delete", settingsDraftId, false);
         createdDrafts.Remove(settingsDraftId);
         Call(drafts, "Delete", settingsSubId, false);
@@ -290,6 +356,38 @@ internal static class Program
         stashView.Reload();
         Check(RowOf(stashGrid, settingsDraftId) == null, "设置暂存区页：删除后刷新，动作草稿行消失");
         Check(RowOf(stashGrid, settingsSubId) == null, "设置暂存区页：删除后刷新，子动作草稿行消失");
+    }
+
+    private static void ClickButton(Button button) =>
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+    private static void InvokeStashPick(StashSettingsView view, object row, bool on)
+    {
+        var method = view.GetType().GetMethod("StashPick_Click", Any)
+                     ?? throw new InvalidOperationException("没找到 StashSettingsView.StashPick_Click");
+        var box = new CheckBox { DataContext = row, IsChecked = on };
+        method.Invoke(view, new object?[] { box, new RoutedEventArgs() });
+    }
+
+    private static void AutoConfirm(string buttonName)
+    {
+        DispatcherTimer? timer = null;
+        timer = new DispatcherTimer(TimeSpan.FromMilliseconds(80), DispatcherPriority.Send, (_, _) =>
+        {
+            Window? dialog = Application.Current.Windows.OfType<Window>()
+                .FirstOrDefault(w => w.GetType().Name == "ConfirmDialog");
+            if (dialog == null) return;
+            timer!.Stop();
+            var target = (Button)dialog.FindName(buttonName);
+            target?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }, Dispatcher.CurrentDispatcher);
+        timer.Start();
+    }
+
+    private static int CountDrafts(Type drafts)
+    {
+        object list = Call(drafts, "List")!;
+        return ((System.Collections.IEnumerable)list).Cast<object>().Count();
     }
 
     private static object? RowOf(DataGrid grid, string id) =>

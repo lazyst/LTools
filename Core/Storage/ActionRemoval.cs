@@ -41,6 +41,24 @@ internal static class ActionRemoval
                "删除会一并清掉面板磁贴、快捷键绑定、触发规则、托盘菜单与悬浮项，并回收不再被引用的模板图。";
     }
 
+    /// <summary>批量删除确认框的文案：逐项列出名字与引用位置，再说明连带清理与回收站。</summary>
+    public static string ConfirmBatchMessage(IReadOnlyList<(string Id, string Name)> actions)
+    {
+        var lines = new List<string>
+        {
+            $"将删除选中的 {actions.Count} 个动作：",
+            "",
+        };
+        foreach ((string id, string name) in actions.Take(8))
+            lines.Add($"· {name}（面板引用：{PanelLibrary.DescribeReferences(id)}）");
+        if (actions.Count > 8) lines.Add($"…还有 {actions.Count - 8} 个");
+        lines.Add("");
+        lines.Add("删除会一并清掉这些动作在面板磁贴、快捷键绑定、触发规则、托盘菜单与悬浮项中的引用，" +
+                  "并回收不再被引用的模板图；动作会移入回收站（保留 30 天，可在「回收站」恢复），" +
+                  "引用需重新设置。");
+        return string.Join("\n", lines);
+    }
+
     /// <summary>删除动作；返回是否确实存在。顺序见类型注释。</summary>
     public static bool Remove(string id)
     {

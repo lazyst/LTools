@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    批量删除冒烟（不进 CI）：真开设置窗 / 子动作库 / 暂存区页 / 超级面板，真弹确认框，
+    在临时数据根上走三页的批量管理（多选 / 全选 / 取消不生效 / 确认删除 / Delete 键 / 部分失败），
+    把截图与文字证据写到 %TEMP%\opencode\batch-delete\。
+    跑之前先构建产品：
+        dotnet build -p:NoWin32Manifest=true
+        cd tests\BatchDeleteSmoke ; dotnet run
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>BatchDeleteSmoke</AssemblyName>
+    <RootNamespace>BatchDeleteSmoke</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="LTools">
+      <HintPath>..\..\bin\Debug\net10.0-windows10.0.19041.0\LTools.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+
+</Project>

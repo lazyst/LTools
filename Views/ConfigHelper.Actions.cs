@@ -30,6 +30,9 @@ public partial class ConfigHelperWindow
 {
     // ============ 动作管理 ============
 
+    private readonly BatchSelection _actionPick = new();
+    private bool _actionBatchMode;
+
     /// <summary>
     /// 数据真变时重建全量行 + 「引用位置」下拉，再投影一次。
     /// 建行很贵（<see cref="ActionReferenceIndex.DescribeAll"/> 扫全部场景分组 + 键鼠回放摘要 + 步骤数），
@@ -100,6 +103,9 @@ public partial class ConfigHelperWindow
         }
         _loadingList = false;
         if (sel >= 0 && sel < _actionRows.Count) ActionList.SelectedIndex = sel;
+
+        if (_actionBatchMode) _actionPick.Prune(_actionRows.Select(r => r.Id));
+        SyncActionBatchUi();
 
         bool filtering = filter.Length > 0 || key != ActionReferenceIndex.All;
         ActionCountText.Text = filtering
@@ -179,8 +185,90 @@ public partial class ConfigHelperWindow
 
     private void ActionList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
+        if (_actionBatchMode) return;   // 批量管理里整行点一下只切勾选，不弹编辑器
         if (VisualTree.FindAncestor<Button>(e.OriginalSource as DependencyObject) != null) return;   // 点行内图标不触发编辑
         if (ActionList.SelectedIndex >= 0) EditAction_Click(sender, e);
+    }
+
+    // ============ 批量管理 ============
+
+    private void ActionBatchToggle_Click(object sender, RoutedEventArgs e)
+    {
+        _actionBatchMode = !_actionBatchMode;
+        _actionPick.Clear();
+        if (_actionBatchMode) ActionList.SelectedIndex = -1;
+        SyncActionBatchUi();
+    }
+
+    private void ActionBatchAll_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_actionBatchMode) return;
+        _actionPick.ToggleAll(_actionRows.Select(r => r.Id).ToList());
+        SyncActionBatchUi();
+    }
+
+    private void ActionPick_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox { DataContext: ActionRow row } box) return;
+        if (!_actionBatchMode) return;
+        _actionPick.Set(row.Id, box.IsChecked == true);
+        SyncActionBatchUi();
+    }
+
+    private void ActionsPage_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Delete || !_actionBatchMode) return;
+        if (Keyboard.FocusedElement is TextBoxBase) return;
+        if (DeleteSelectedActions()) e.Handled = true;
+    }
+
+    private void ActionBatchDelete_Click(object sender, RoutedEventArgs e) => DeleteSelectedActions();
+
+    /// <summary>批量删除动作：确认一次，再逐条走 <see cref="ActionWrites.Delete"/> 的同一份写入与引用清理。</summary>
+    private bool DeleteSelectedActions()
+    {
+        if (!_actionBatchMode) return false;
+        var rows = _actionRows.Where(r => _actionPick.Contains(r.Id)).ToList();
+        if (rows.Count == 0) return false;
+
+        string detail = ActionRemoval.ConfirmBatchMessage(rows.Select(r => (r.Id, r.Name)).ToList());
+        if (!ConfirmDialog.Confirm(this, "批量删除动作", detail, danger: true, okText: "删除")) return false;
+
+        var outcome = new BatchDeleteOutcome();
+        foreach (ActionRow row in rows)
+        {
+            if (ActionWrites.Delete(row.Id, out string? error)) outcome.RecordSuccess();
+            else outcome.RecordFailure(row.Name, error ?? "删除失败");
+        }
+
+        _actionPick.Clear();
+        _actionBatchMode = false;
+        RefreshCreatedPages();   // 列表 / 计数 / 暂存区入口计数一起刷新
+        SyncActionBatchUi();
+        BatchDeleteFeedback.Show(outcome, "个动作");
+        return true;
+    }
+
+    private void SyncActionBatchUi()
+    {
+        if (ActionBatchBar == null) return;
+
+        ActionPickColumn.Visibility = _actionBatchMode ? Visibility.Visible : Visibility.Collapsed;
+        ActionBatchBar.Visibility = _actionBatchMode ? Visibility.Visible : Visibility.Collapsed;
+        ActionBatchToggleBtn.Content = _actionBatchMode ? "完成" : "批量管理";
+        ActionBatchToggleBtn.ToolTip = _actionBatchMode
+            ? "退出批量管理并清空选择"
+            : "进入批量管理：勾选多条后一起删除";
+
+        var visibleIds = _actionRows.Select(r => r.Id).ToList();
+        int picked = visibleIds.Count(_actionPick.Contains);
+        ActionBatchCountText.Text = $"已选 {picked} 项";
+        ActionBatchAllBtn.Content = _actionPick.AllSelected(visibleIds) ? "取消全选" : "全选当前列表";
+        ActionBatchAllBtn.IsEnabled = visibleIds.Count > 0;
+        ActionBatchDeleteBtn.IsEnabled = picked > 0;
+
+        foreach (ActionRow row in _allActionRows)
+            row.Selected = _actionBatchMode && _actionPick.Contains(row.Id);
     }
 
     private ActionDto? SelectedAction() =>

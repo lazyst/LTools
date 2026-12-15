@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using LTools.Core;
@@ -25,6 +27,8 @@ namespace LTools.Views.Controls;
 public partial class SubActionLibraryView : UserControl
 {
     private IReadOnlyList<SubActionRow> _rows = Array.Empty<SubActionRow>();
+    private readonly BatchSelection _pick = new();
+    private bool _batchMode;
 
     private bool _loaded;
 
@@ -88,10 +92,18 @@ public partial class SubActionLibraryView : UserControl
             ? Visibility.Visible
             : Visibility.Collapsed;
 
-        if (keep == null) return;
+        if (keep == null)
+        {
+            if (_batchMode) _pick.Prune(visible.Select(r => r.Id));
+            SyncBatchUi();
+            return;
+        }
         var target = visible.FirstOrDefault(r =>
             string.Equals(r.Id, keep, StringComparison.OrdinalIgnoreCase));
         if (target != null) List.SelectedItem = target;
+
+        if (_batchMode) _pick.Prune(visible.Select(r => r.Id));
+        SyncBatchUi();
     }
 
     private void ShowBrokenFiles()
@@ -163,8 +175,135 @@ public partial class SubActionLibraryView : UserControl
 
     private void Row_Click(object sender, RoutedEventArgs e)
     {
-        if ((sender as FrameworkElement)?.DataContext is SubActionRow row)
-            List.SelectedItem = row;
+        if ((sender as FrameworkElement)?.DataContext is not SubActionRow row) return;
+        if (_batchMode)
+        {
+            _pick.Toggle(row.Id);
+            SyncBatchUi();
+            return;
+        }
+        List.SelectedItem = row;
+    }
+
+    // ============ 批量管理 ============
+
+    private void BatchToggle_Click(object sender, RoutedEventArgs e)
+    {
+        _batchMode = !_batchMode;
+        _pick.Clear();
+        if (_batchMode) List.SelectedItem = null;
+        SyncBatchUi();
+    }
+
+    private void BatchAll_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_batchMode) return;
+        _pick.ToggleAll(VisibleRows().Select(r => r.Id).ToList());
+        SyncBatchUi();
+    }
+
+    private void BatchDelete_Click(object sender, RoutedEventArgs e) => DeleteSelectedSubActions();
+
+    private void View_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Delete || !_batchMode) return;
+        if (Keyboard.FocusedElement is TextBoxBase) return;
+        if (DeleteSelectedSubActions()) e.Handled = true;
+    }
+
+    /// <summary>批量删除子动作：确认一次（列出会坏的调用处），再逐条走 <see cref="SubActionStore.Delete"/>。</summary>
+    private bool DeleteSelectedSubActions()
+    {
+        if (!_batchMode) return false;
+        List<SubActionRow> rows = VisibleRows().Where(r => _pick.Contains(r.Id)).ToList();
+        if (rows.Count == 0) return false;
+
+        if (!ConfirmDialog.Confirm(Window.GetWindow(this), "批量删除子动作", BatchDeleteMessage(rows),
+                danger: true, okText: "删除"))
+            return false;
+
+        var outcome = new BatchDeleteOutcome();
+        foreach (SubActionRow row in rows)
+        {
+            try
+            {
+                SubActionStore.Delete(row.Id);
+                outcome.RecordSuccess();
+            }
+            catch (Exception ex)
+            {
+                outcome.RecordFailure(row.Name, ex.Message);
+            }
+        }
+
+        _pick.Clear();
+        _batchMode = false;
+        Reload();
+        BatchDeleteFeedback.Show(outcome, "个子动作");
+        return true;
+    }
+
+    private static string BatchDeleteMessage(IReadOnlyList<SubActionRow> rows)
+    {
+        var lines = new List<string>
+        {
+            $"将删除选中的 {rows.Count} 个子动作：",
+            "",
+        };
+        foreach (SubActionRow row in rows.Take(8)) lines.Add($"· {row.Name}");
+        if (rows.Count > 8) lines.Add($"…还有 {rows.Count - 8} 个");
+        lines.Add("");
+
+        var referenceLines = new List<string>();
+        foreach (SubActionRow row in rows)
+        {
+            foreach (SubActionReference reference in SubActionStore.FindReferences(row.Id))
+                referenceLines.Add($"· {row.Name}：{DescribeReference(reference)}");
+        }
+
+        if (referenceLines.Count == 0)
+        {
+            lines.Add("目前没有动作或子动作在调用它们。");
+        }
+        else
+        {
+            lines.Add($"下面 {referenceLines.Count} 处调用之后会报「找不到子动作」：");
+            lines.Add("");
+            foreach (string line in referenceLines.Take(8)) lines.Add(line);
+            if (referenceLines.Count > 8) lines.Add($"…还有 {referenceLines.Count - 8} 处");
+        }
+
+        lines.Add("");
+        lines.Add("子动作定义与素材目录会一起删除，不可恢复。");
+        return string.Join("\n", lines);
+    }
+
+    private List<SubActionRow> VisibleRows() =>
+        List.Items.Cast<SubActionRow>().ToList();
+
+    private void SyncBatchUi()
+    {
+        if (BatchBar == null) return;
+
+        BatchBar.Visibility = _batchMode ? Visibility.Visible : Visibility.Collapsed;
+        BatchToggleButton.Content = _batchMode ? "完成" : "批量管理";
+        BatchToggleButton.ToolTip = _batchMode
+            ? "退出批量管理并清空选择"
+            : "进入批量管理：勾选多条后一起删除";
+
+        List<SubActionRow> visible = VisibleRows();
+        var visibleIds = visible.Select(r => r.Id).ToList();
+        int picked = visibleIds.Count(_pick.Contains);
+        BatchCountText.Text = $"已选 {picked} 项";
+        BatchAllButton.Content = _pick.AllSelected(visibleIds) ? "取消全选" : "全选当前列表";
+        BatchAllButton.IsEnabled = visibleIds.Count > 0;
+        BatchDeleteButton.IsEnabled = picked > 0;
+
+        foreach (SubActionRow row in _rows)
+        {
+            row.PickVisibility = _batchMode ? Visibility.Visible : Visibility.Collapsed;
+            row.Selected = _batchMode && _pick.Contains(row.Id);
+        }
     }
 
     /// <summary>
@@ -177,6 +316,7 @@ public partial class SubActionLibraryView : UserControl
 
     private void List_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
+        if (_batchMode) return;
         // 双击整行 / 文字 = 编辑；只有点行内图标才不弹编辑器（那些图标自己有单击语义）。
         if (IsRowIconDoubleClick(VisualTree.FindAncestor<Button>(e.OriginalSource as DependencyObject))) return;
         if (SelectedRow() is { } row) Edit(row.Def);
@@ -189,7 +329,10 @@ public partial class SubActionLibraryView : UserControl
     private void SubActionRowAction_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement el || el.DataContext is not SubActionRow row) return;
-        List.SelectedItem = row;
+        // 行内图标也是整行卡片按钮的后代：不标 Handled 会继续冒泡触发 Row_Click，
+        // 批量管理下点一下图标就顺手切换了勾选。
+        e.Handled = true;
+        if (!_batchMode) List.SelectedItem = row;
         switch ((el as Button)?.CommandParameter as string)
         {
             case "run": Run_Click(sender, e); break;
@@ -388,9 +531,11 @@ public partial class SubActionLibraryView : UserControl
         $"· {(reference.Kind == SubActionOwnerKind.subaction ? "子动作" : "动作")}「{reference.OwnerName}」 · {reference.Where}";
 
     /// <summary>列表行；<see cref="Def"/> 保留完整定义供编辑 / 复制 / 试运行。</summary>
-    public sealed class SubActionRow
+    public sealed class SubActionRow : INotifyPropertyChanged
     {
         private readonly string _search;
+        private bool _selected;
+        private Visibility _pickVisibility = Visibility.Collapsed;
 
         public SubActionRow(SubActionDef def, IReadOnlyList<SubActionReference> references)
         {
@@ -416,6 +561,31 @@ public partial class SubActionLibraryView : UserControl
         public string Summary { get; }
         public string RefText { get; }
         public string RefTip { get; }
+
+        /// <summary>批量管理里这一行是否被勾选（整行卡片高亮 + 勾选框）。</summary>
+        public bool Selected
+        {
+            get => _selected;
+            set
+            {
+                if (_selected == value) return;
+                _selected = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Selected)));
+            }
+        }
+
+        public Visibility PickVisibility
+        {
+            get => _pickVisibility;
+            set
+            {
+                if (_pickVisibility == value) return;
+                _pickVisibility = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PickVisibility)));
+            }
+        }
+
+        public event PropertyChangedEventHandler? PropertyChanged;
 
         /// <summary>名称 / id / 输入变量名，任一处包含筛选词就算命中（大小写不敏感）。</summary>
         public bool Matches(string filter) =>

@@ -15,10 +15,19 @@
             <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
             <Setter Property="Margin" Value="2,0"/>
         </Style>
+        <Style x:Key="StashPickRowStyle" TargetType="DataGridRow"
+               BasedOn="{StaticResource {x:Type DataGridRow}}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Selected}" Value="True">
+                    <Setter Property="Background" Value="{StaticResource SelectedBgBrush}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
     </UserControl.Resources>
 
-    <Grid Margin="20,14,20,14">
+    <Grid Margin="20,14,20,14" PreviewKeyDown="View_PreviewKeyDown">
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
@@ -32,12 +41,13 @@
                        Text="AI 写好的动作草稿与公共子动作草稿停在这里，确认后再采纳进正式库。与超级面板的「暂存区」是同一份草稿。"/>
         </StackPanel>
 
-        <!-- 工具行：搜索 / 类型筛选 / 计数 / 刷新 -->
+        <!-- 工具行：搜索 / 类型筛选 / 计数 / 刷新 / 批量管理 -->
         <Grid Grid.Row="1" Margin="0,12,0,8">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
 
@@ -59,21 +69,55 @@
             <Button Grid.Column="3" x:Name="RefreshButton" Style="{StaticResource MiniBtn}"
                     Content="刷新" MinWidth="56" Click="Refresh_Click"
                     ToolTip="重新读一遍暂存区（AI 直接改文件也能看到）"/>
+            <Button Grid.Column="4" x:Name="BatchToggleButton" Style="{StaticResource MiniBtn}"
+                    Content="批量管理" MinWidth="64" Margin="6,0,0,0" Click="BatchToggle_Click"
+                    ToolTip="进入批量管理：勾选多条后一起删除"/>
         </Grid>
 
+        <!-- 批量操作栏：进入批量管理后出现 -->
+        <Border x:Name="BatchBar" Grid.Row="2" Margin="0,0,0,8" Padding="14,8"
+                Background="{StaticResource SurfaceAltBrush}"
+                BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                CornerRadius="{StaticResource CornerMd}" Visibility="Collapsed">
+            <Grid>
+                <TextBlock x:Name="BatchCountText" VerticalAlignment="Center"
+                           Foreground="{StaticResource SecondaryTextBrush}" Text="已选 0 项"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button x:Name="BatchAllButton" Style="{StaticResource MiniBtn}"
+                            Content="全选当前列表" Click="BatchAll_Click"
+                            ToolTip="只作用于当前列表（搜索 / 类型筛选后的结果）"/>
+                    <Button x:Name="BatchDeleteButton" Style="{StaticResource BtnGhostDanger}"
+                            Content="批量删除" Height="26" Padding="9,1" FontSize="12" MinWidth="0"
+                            Margin="6,0,0,0" Click="BatchDelete_Click" ToolTip="删除选中的草稿"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
         <!-- 列表：一行一份草稿 -->
-        <Grid Grid.Row="2">
+        <Grid Grid.Row="3">
             <DataGrid x:Name="DraftList"
                       AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"
                       CanUserResizeRows="False" CanUserSortColumns="False" CanUserReorderColumns="False"
                       IsReadOnly="True" HeadersVisibility="Column"
                       GridLinesVisibility="Horizontal" SelectionMode="Single" SelectionUnit="FullRow"
+                      RowStyle="{StaticResource StashPickRowStyle}"
                       ScrollViewer.HorizontalScrollBarVisibility="Auto"
                       PreviewMouseLeftButtonDown="List_PreviewMouseLeftButtonDown"
                       PreviewMouseRightButtonDown="List_PreviewMouseRightButtonDown"
                       ContextMenuOpening="List_ContextMenuOpening"
                       MouseDoubleClick="List_MouseDoubleClick">
                 <DataGrid.Columns>
+                    <DataGridTemplateColumn x:Name="StashPickColumn" Header="" Width="36" MinWidth="36"
+                                            Visibility="Collapsed">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <CheckBox HorizontalAlignment="Center" VerticalAlignment="Center"
+                                          IsChecked="{Binding Selected, Mode=TwoWay}"
+                                          Click="StashPick_Click"
+                                          ToolTip="选中这份草稿（批量管理）"/>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
                     <DataGridTemplateColumn Header="草稿" Width="1.7*" MinWidth="220">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
@@ -191,7 +235,7 @@
         </Grid>
 
         <!-- 底部操作栏：页面级操作 -->
-        <Grid Grid.Row="3" Margin="0,10,0,0">
+        <Grid Grid.Row="4" Margin="0,10,0,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>

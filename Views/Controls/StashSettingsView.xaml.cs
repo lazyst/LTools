@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
@@ -37,6 +38,8 @@ public partial class StashSettingsView : UserControl
 
     private readonly ObservableCollection<StashRow> _rows = new();
     private readonly List<StashRow> _allRows = new();
+    private readonly BatchSelection _pick = new();
+    private bool _batchMode;
     private readonly SearchDebounce _searchDebounce;
     private readonly DispatcherTimer _timer;
     private string? _signature;
@@ -188,6 +191,9 @@ public partial class StashSettingsView : UserControl
             ? "暂存区是空的。让 AI 助手写一个动作，或在超级面板里「在暂存区编辑」，草稿会出现在这里。"
             : "没有匹配的草稿：换个类型，或把搜索框清空。";
         ClearButton.IsEnabled = total > 0;
+
+        if (_batchMode) _pick.Prune(visible.Select(r => r.Id));
+        SyncBatchUi();
     }
 
     // ============ 列表交互 ============
@@ -201,6 +207,7 @@ public partial class StashSettingsView : UserControl
 
     private void List_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
+        if (_batchMode) return;   // 批量管理里不弹编辑器
         if (VisualTree.FindAncestor<Button>(e.OriginalSource as DependencyObject) != null) return;
         if ((DraftList.SelectedItem as StashRow) is { } row) OpenDraft(row);
     }
@@ -443,6 +450,10 @@ public partial class StashSettingsView : UserControl
 
     private void DeleteDraft(StashRow row)
     {
+        if (!ConfirmDialog.Confirm(Window.GetWindow(this), "删除草稿", StashOps.DeleteConfirmMessage(row.Meta),
+                danger: true, okText: "删除"))
+            return;
+
         if (HostForward)
         {
             PanelHostBridge.TryActionOp(new ActionOpRequest(PanelOps.StashDelete, Id: row.Id, Topmost: Topmost));
@@ -450,6 +461,120 @@ public partial class StashSettingsView : UserControl
         }
         StashOps.Delete(row.Id, Topmost);
         Reload(force: true);
+    }
+
+    // ============ 批量管理 ============
+
+    private void BatchToggle_Click(object sender, RoutedEventArgs e)
+    {
+        _batchMode = !_batchMode;
+        _pick.Clear();
+        if (_batchMode) DraftList.SelectedItem = null;
+        SyncBatchUi();
+    }
+
+    private void BatchAll_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_batchMode) return;
+        _pick.ToggleAll(_rows.Select(r => r.Id).ToList());
+        SyncBatchUi();
+    }
+
+    private void StashPick_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox { DataContext: StashRow row } box || !_batchMode) return;
+        _pick.Set(row.Id, box.IsChecked == true);
+        SyncBatchUi();
+    }
+
+    private void BatchDelete_Click(object sender, RoutedEventArgs e) => DeleteSelectedDrafts();
+
+    private void View_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Delete || !_batchMode) return;
+        if (Keyboard.FocusedElement is TextBoxBase) return;
+        if (DeleteSelectedDrafts()) e.Handled = true;
+    }
+
+    /// <summary>批量删除草稿：确认一次；宿主转发时按 <see cref="DraftStore.PlanDelete"/> 排好顺序逐条发单条操作。</summary>
+    private bool DeleteSelectedDrafts()
+    {
+        if (!_batchMode) return false;
+        var rows = _rows.Where(r => _pick.Contains(r.Id)).ToList();
+        if (rows.Count == 0) return false;
+
+        var metas = rows.Select(r => r.Meta).ToList();
+        if (!ConfirmDialog.Confirm(Window.GetWindow(this), "批量删除草稿",
+                StashOps.BatchDeleteConfirmMessage(metas), danger: true, okText: "删除"))
+            return false;
+
+        BatchDeleteOutcome outcome;
+        if (HostForward)
+        {
+            outcome = DeleteForwarded(rows);
+        }
+        else
+        {
+            outcome = StashOps.DeleteMany(rows.Select(r => r.Id).ToList());
+            Reload(force: true);
+        }
+
+        _pick.Clear();
+        _batchMode = false;
+        SyncBatchUi();
+        BatchDeleteFeedback.Show(outcome, "份草稿");
+        return true;
+    }
+
+    /// <summary>宿主里：先只读预演（排好调用方 → 被调子动作的顺序），再把可删的逐条转发给执行器。</summary>
+    private BatchDeleteOutcome DeleteForwarded(IReadOnlyList<StashRow> rows)
+    {
+        var outcome = new BatchDeleteOutcome();
+        var names = rows.ToDictionary(r => r.Id, r => r.Name, StringComparer.Ordinal);
+        BatchDeletePlan plan = DraftStore.PlanDelete(rows.Select(r => r.Id));
+
+        if (plan.Ordered.Count > 0)
+        {
+            var ops = plan.Ordered
+                .Select(id => new ActionOpRequest(PanelOps.StashDelete, Id: id, Topmost: Topmost))
+                .ToList();
+            IReadOnlyList<string?> errors = PanelHostBridge.SendActionOps(ops);
+            for (int i = 0; i < plan.Ordered.Count; i++)
+            {
+                string id = plan.Ordered[i];
+                string name = names.TryGetValue(id, out string? n) ? n : id;
+                string? error = i < errors.Count ? errors[i] : "发送失败";
+                if (error == null) outcome.RecordSuccess();
+                else outcome.RecordFailure(name, error);
+            }
+        }
+
+        foreach ((string id, string reason) in plan.Blocked)
+            outcome.RecordFailure(names.TryGetValue(id, out string? n) ? n : id, reason);
+
+        return outcome;
+    }
+
+    private void SyncBatchUi()
+    {
+        if (BatchBar == null) return;
+
+        StashPickColumn.Visibility = _batchMode ? Visibility.Visible : Visibility.Collapsed;
+        BatchBar.Visibility = _batchMode ? Visibility.Visible : Visibility.Collapsed;
+        BatchToggleButton.Content = _batchMode ? "完成" : "批量管理";
+        BatchToggleButton.ToolTip = _batchMode
+            ? "退出批量管理并清空选择"
+            : "进入批量管理：勾选多条后一起删除";
+
+        var visibleIds = _rows.Select(r => r.Id).ToList();
+        int picked = visibleIds.Count(_pick.Contains);
+        BatchCountText.Text = $"已选 {picked} 项";
+        BatchAllButton.Content = _pick.AllSelected(visibleIds) ? "取消全选" : "全选当前列表";
+        BatchAllButton.IsEnabled = visibleIds.Count > 0;
+        BatchDeleteButton.IsEnabled = picked > 0;
+
+        foreach (StashRow row in _allRows)
+            row.Selected = _batchMode && _pick.Contains(row.Id);
     }
 
     private void ClearAll()
@@ -507,8 +632,10 @@ public partial class StashSettingsView : UserControl
 
     // ============ 行模型 ============
 
-    private sealed class StashRow
+    private sealed class StashRow : INotifyPropertyChanged
     {
+        private bool _selected;
+
         public StashRow(DraftMeta meta, ActionProgram? program)
         {
             Meta = meta;
@@ -571,6 +698,20 @@ public partial class StashSettingsView : UserControl
         public string UpdatedTip { get; }
         public string RowTip { get; }
         public string SearchText { get; }
+
+        /// <summary>批量管理里这一行是否被勾选（DataGrid 复选框绑定）。</summary>
+        public bool Selected
+        {
+            get => _selected;
+            set
+            {
+                if (_selected == value) return;
+                _selected = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Selected)));
+            }
+        }
+
+        public event PropertyChangedEventHandler? PropertyChanged;
 
         private static string BuildStatusTip(DraftMeta meta, ActionProgram? program, int steps)
         {

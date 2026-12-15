@@ -530,6 +530,12 @@ public sealed partial class StashPane : UserControl
     {
         Features.SuperPanel.CloseForFeature();
         bool topmost = Features.SuperPanel.IsPinned;
+        DraftMeta? meta = DraftStore.Find(id);
+        if (meta == null) return;
+        if (!AiUi.Confirm("删除草稿", StashOps.DeleteConfirmMessage(meta),
+                danger: true, okText: "删除", topmost: topmost))
+            return;
+
         if (PreviewMode)
         {
             PanelHostBridge.TryActionOp(new ActionOpRequest(PanelOps.StashDelete, Id: id, Topmost: topmost));

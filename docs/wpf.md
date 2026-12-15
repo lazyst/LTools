@@ -164,6 +164,12 @@
 - **滑块 / 滚动条不接滚动动画**：`Slider` 拖 thumb 是直接取值、`ScrollBar` 拖 thumb 是直接定位（跟手握的
   是滚动内容），加动画只会让 thumb / 值落在指针后面。滑块本来就用滚轮改值，所以滚轮掠过它不滚页面；
   滚动条只是一块可以滚的表面，滚轮掠过它照常平滑滚列表。
+- **批量管理页**（动作管理 / 子动作库 / 暂存区，以及分享、贴图管理、采集历史）：工具栏「批量管理」↔「完成」；
+  进入后列表上方出同款浅底选择栏（`已选 N 项` + `全选当前列表`↔`取消全选` + 红色 `批量删除`，未选中时禁用），
+  行首勾选列 / 整行点击切换选中，选中行用 `SelectedBgBrush` 高亮；`全选当前列表` 只作用于当前筛选结果。
+  删除前一次确认（数量 / 不可恢复 / 连带影响），删完退出批量态并清空选择；逐条走既有单条删除入口，
+  部分失败汇总成「成功 N 项，失败 M 项」加原因（`Features/BatchDelete.cs` 的 `BatchSelection` / `BatchDeleteOutcome` /
+  `BatchDeleteFeedback`）。批量态下 Delete 键触发确认，但焦点在输入框（`TextBoxBase`）时不接管。
 - 双击语义抽纯判定函数便于自测（`DoubleClickEditRow` / `IsRowIconDoubleClick` / `SnapshotDoubleClickValue` …）。
 - 设置左栏是「主导航 + 二级下拉」，**分组与归属只有 `Core/SettingsNav.cs` 一张表**：
   `SettingsNav.FamilyOf / SubPageOf / TagOf / DefaultSubPage` 取代原来的四张 `switch`；
@@ -200,14 +206,19 @@ CapsLock+Q 的三个参数集中在 `Page_QuickSearch` 一张卡片，写入口�
 
 `Views/Controls/StashSettingsView`：一行一份草稿的列表，覆盖超级面板暂存区的全部能力。
 
-- 列表列：草稿 / 类型 / 状态 / 来源 / 更新时间 / 操作；顶部搜索框 + 类型筛选（全部 / 动作 / 子动作）+ 计数 + 刷新；
-  底部「打开暂存目录 / AI 接入设置 / 清空暂存区」，底部提示写明行操作与右键菜单。
+- 列表列：勾选（批量管理时才显示）/ 草稿 / 类型 / 状态 / 来源 / 更新时间 / 操作；顶部搜索框 + 类型筛选（全部 / 动作 / 子动作）
+  + 计数 + 刷新 + 批量管理；底部「打开暂存目录 / AI 接入设置 / 清空暂存区」，底部提示写明行操作与右键菜单。
 - 行右侧常驻小图标 `▶ 试运行 / ✎ 编辑 / ✓ 采纳 / ✕ 删除 / ⋯ 更多`（`CommandParameter` 分发，别用 `Tag`，
   `BtnGhost` 把 `Tag` 当悬停色）；双击整行打开编辑器；`⋯` 收复制名称 / 复制 Id / 采纳到场景 / 覆盖来源 /
   打开草稿目录 / 刷新；右键完整菜单与面板暂存区的动作 / 子动作两套菜单一致。
 - 写操作：宿主（`AppRole.IsUiHost`）经 `panel.op stash.*` 转给执行器，本地走 `StashOps`；转发时带
   `ActionOpRequest.Topmost = 设置窗.Topmost`，执行器开的确认框 / 编辑器不被置顶面板或置顶设置窗挡住。
   `actions.changed` 后宿主调 `ConfigHelper.RefreshOpen()` 刷新已建页；页面可见时按签名 1 秒轮询。
+- 批量管理：进入后行首出现勾选列，选择栏可「全选当前列表 / 取消全选」与「批量删除」，Delete 键在非输入状态触发确认。
+  确认只弹一次（单条与批量确认都在调用方，`StashOps.Delete` 本身不再确认）；本地走 `StashOps.DeleteMany` →
+  `DraftStore.DeleteMany`，宿主转发时先用 `DraftStore.PlanDelete` 按依赖排序（调用方先删、被调子动作后删，
+  仍被未选中草稿引用的子动作草稿列为 `Blocked` 并带原因），再顺序发送单条 `panel.op stash.delete` 并逐条等答复。
+  结果按「成功 N 项，失败 M 项」提示，失败项写原因；删完退出批量态并刷新列表与计数。
 - 入口：左栏「动作 → 暂存区」（`SettingsNav` tag `stash`），动作管理页右上角「暂存区（N）」按钮也跳到这一页
   （`NavigateTo("stash")`），不再打开超级面板；搜索索引含本页（`ConfigHelper.SearchIndex`）。
 
