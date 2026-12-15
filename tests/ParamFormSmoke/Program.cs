@@ -120,6 +120,8 @@ internal static partial class Program
         SwitchPerfSection();
         DrawerWidthSection();
         RunPanelSection();
+        ActionTabsHelpSection();
+        RuntimeDefaultsSection();
         AppPickerSection();
         DrawerAddSection();
         BlockDropWhileDrawerSection();

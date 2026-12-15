@@ -6,9 +6,10 @@
 
 ```text
 ActionDto          Id（ULID）/ Name / Icon / Program / SimpleKind（可空）
-ActionProgram      Description / Resident / Restart / RestartBackoffMs / Variables[] / Steps[] / SubActions[]
+ActionProgram      Description / Resident / Restart / RestartBackoffMs / StepDefaults / Variables[] / Steps[] / SubActions[]
+ActionStepDefaults OnFail / DelayMs / Retry / RetryDelayMs（动作级默认；缺省 stop / 0 / 0 / 500）
 Step               Unit / In{} / Out{} / When / Body / Then / Elif[] / Else[] / Branches[]
-                   Note / Disabled / OnFail / DelayMs / Retry / RetryDelayMs / RetryOn
+                   Note / Disabled / OnFail? / DelayMs? / Retry? / RetryDelayMs? / RetryOn
 ParallelBranch     Name / Steps[] / Out{分支变量 → 父变量}
 VariableDef        Key / Type / Default / Label / Direction（local / input / output）
 StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
@@ -30,8 +31,10 @@ StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
   （编辑器「从选中行开始」与 MCP 的分步真跑共用）。路径写错 / 在起点之前都按失败报出来，不悄悄跑空。
 - **不可见参数不解析**：先按 `VisibleWhen` 判定，不可见时不读用户写的值（残留的坏变量不拖垮这一步），
   按 `Default` 回落；只有「可见 + 必填 + 没值」才报缺参。
-- **失败重试**：`Step.Retry`（默认 0）+ `RetryDelayMs`（默认 500），最多 10 次；`RetryOn`
-  （`notFound,timeout,…`）为空 = 任何失败都重试。控制信号（停止 / `break` / `continue` / `return`）从不重试。
+- **失败重试**：有效值来自 `StepOptions.Resolve(step, 动作级默认)`（见 2.4）——`onFail` / `delayMs` / `retry` /
+  `retryDelayMs` 步骤显式设置优先，未显式设置（`null` / 省略）跟随所属动作的 `stepDefaults`（缺省 stop / 0 / 0 / 500）；
+  最多 10 次；`RetryOn`（`notFound,timeout,…`）为空 = 任何失败都重试。控制信号（停止 / `break` / `continue` / `return`）
+  从不重试。引擎、编辑器 chip / 校验器、试运行与 MCP 全走同一条解析，不另写规则。
 - **预算**：`ActionRunOptions` 的 `MaxSteps`（10 万）、`MaxLoopIterations`（2 万）、`MaxDuration`（30 分钟）。
   动作声明 `program.resident = true` 时这三项都不生效（`Unlimited`），慢步骤看门狗也关掉——见「常驻运行」。
 - **慢步骤只报告不打断**：默认 30s 一条 warning + 指示器脚注；绝不超时强杀（正在注入键鼠时强杀会失控）。
@@ -99,6 +102,25 @@ StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
   静态与运行时都拦。
 - **试运行**：试运行（含 MCP `staging_run`）里不能开并行——子运行会等父运行的独占输入闸。
 - **嵌套**：分支里还能再用并行，但受 `RunLimits.MaxRunDepth`（2 层）限制。
+
+### 2.4 动作级默认步骤选项
+
+- `ActionProgram.StepDefaults`（JSON `stepDefaults`，文本 DSL 动作头 `stepDefaults={...}`）存四个动作级默认：
+  `onFail`（stop / continue）、`delayMs`（默认 0）、`retry`（默认 0）、`retryDelayMs`（默认 500）。
+- 步骤字段 `onFail` / `delayMs` / `retry` / `retryDelayMs` 改为可空：`null` / JSON 里省略 = 跟随动作默认；
+  显式写了就覆盖对应字段（等于旧默认值也照写，保留「覆盖」与「跟随」的区别）。`retryOn` 仍只属于步骤。
+- 解析唯一入口 `StepOptions.Resolve(step, defaults)`（`ActionProgram.ResolveStepOptions` 是门面）。上下文传播：
+  - 根动作 `ActionEngine.Run` 用 `program.StepDefaults`；
+  - 内联草稿 `RunProgramInline` 用草稿自己的 `program.StepDefaults`；
+  - 子动作没有动作级默认，`RunSubAction` 用内置默认值（stop / 0 / 0 / 500）；
+  - 脚本按单元调用 `RunUnit` 继承调用方当前默认；`ForStep` 把默认跟随到循环体 / 分支子步骤。
+- 旧动作兼容：旧 `action.json` 没有 `stepDefaults` 时用默认值，旧步骤显式写着的 `onFail/delayMs/retry/retryDelayMs`
+  读成显式覆盖，运行行为不变；没有迁移层、没有别名。新保存时跟随字段为 `null`，`ConfigBundle.Options`
+  按 `WhenWritingNull` 省略它们。
+- 校验：动作级默认的 `delayMs` / `retryDelayMs` 不能为负、`retry` 在 0–10，问题路径 `/stepDefaults/...`；
+  步骤显式覆盖同样校验负值与越界；块步骤重试提醒 / `retryOn` 无次数提醒用生效的重试次数（跟随动作默认或显式覆盖）。
+- 编辑器「运行」页编辑动作级默认，步骤页四项带「跟随动作」复选框并显示继承到的动作默认值；详见
+  [action-editor.md](action-editor.md)。
 
 ## 3. 失败语义
 
@@ -230,7 +252,10 @@ flow.parallel wait=all timeoutMs=0
 - 文本用 JSON 字符串（中文不转义）；列表 / 对象写紧凑 JSON；`${名}` = 变量。
 - `branch` 只能缩进在「并行」步骤下，第一行是分支名（JSON 字符串；省掉 = 未命名），后面跟若干
   `out.键=变量`；分支体再缩进一层。`branch` 行不是步骤，不参与步号。
-- `@note` / `@disabled` / `@onFail=continue` / `@delay` / `@retry` / `@retryDelay` 是步骤附加属性。
+- `@note` / `@disabled` / `@onFail=continue` / `@delay` / `@retry` / `@retryDelay` / `@retryOn` 是步骤附加属性；
+  显式写出的四个选项属性就是覆盖动作级默认（即使值等于旧默认值也写），没写 = 跟随动作默认。
+- 整份动作文本的动作头可写 `stepDefaults={"onFail":"continue","delayMs":120,"retry":2,"retryDelayMs":700}`
+  （只写非默认字段，固定顺序 `onFail / delayMs / retry / retryDelayMs`；缺省即默认值）；见 7.1。
 - 读要宽容（公共缩进、空行、注释、顺序），但缩进与 `else` 用栈严格归属；未知单元照读照写。
 - 编辑器「复制为文本」把**引用文件的长文本**换成文件内容再写（`script.action.sourceFile` /
   `script.csharp` 等 `codeFile` / `ui.xaml.xamlFile` / `script.dotnet.file`）：粘贴到别的动作后不断链，
@@ -261,8 +286,9 @@ ui.toast text="打印 ${张数} 份"
 
 - 节头只有 `[action]` / `[variables]` / `[steps]` / `[sub 名字]`；变量一行一个
   `var 键: 类型 = 默认值 @label=… @description=… @options=… @direction=input @multiLine`。
-- 动作头只写非默认字段（`id / icon / description / resident / restart / restartBackoffMs`），
+- 动作头只写非默认字段（`id / icon / description / resident / restart / restartBackoffMs / stepDefaults`），
   所以同一份动作每次写出的文本完全一样；写出 → 解析 → 再写出必须一字不差。
+  `stepDefaults` 是非默认的动作级默认步骤选项（JSON 对象，只含 `onFail` / `delayMs` / `retry` / `retryDelayMs`）。
 - MCP 只收整份动作文本：第一个非注释行必须是 `[action]`（子动作草稿也是）。
 - `ProgramText` 不碰执行器；它只做 `ActionProgram` 与文本之间的交换。
 

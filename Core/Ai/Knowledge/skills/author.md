@@ -22,7 +22,7 @@
 1. `guide` 拿路线；`read.when` 不成立就直接写。
 2. 单元不确定才 `units(query)` 找键，再 `units(key)` 读参数与示例；一张卡只答一步，别连读。
 3. 变量先声明：`input` 用户填，`local` 中间值，`output` 只给子动作。
-4. 一个动作只建一份草稿：`staging_create(title, text=整份动作, check=true)`；标题用动作名，不带 v2 / dbg6；同名未保存回 `existingDraftId` 改那份。
+4. 动作只建一份草稿：`staging_create(title, text=整份动作, check=true)`；标题=动作名；同名未保存回 `existingDraftId` 改。
 5. 可回退版本用 `staging_save` 冻结（留 3 份），继续改同一份；error 清零后 `save`；交付前 `staging_list` 看草稿，`staging_delete` 清探针。
 6. 用户要求或静态判不了才 `run`。
 7. `text` 是整份动作文本（`[action]` / `[variables]` / `[steps]` / `[sub 名字]`）；没有 JSON 写入口。
@@ -51,7 +51,7 @@ text.clipboard operation="write" text=${clean}
 ```
 
 - 条件写在步骤行：`flow.if left=${clean} op="isEmpty"`；子步骤缩进两格。
-- 行尾属性：`@note="…"` / `@disabled` / `@onFail=continue` / `@delay=500` / `@retry=3` / `@retryOn=notFound,timeout`。
+- 属性：`@note` / `@disabled` / `@onFail=continue` / `@delay=500` / `@retry=3` / `@retryOn=…`；动作级默认 `[action] stepDefaults={…}`，步骤覆盖。
 - `->` 的输出变量在这一步前清成零值；参数在清空前求值，`${同名变量}` 可读旧值。
 - 子动作写成 `[sub 名字]` 节，跟自己的 `[variables]` / `[steps]`；`flow.return` 结束。
 - 常驻用 `[action] resident=true`；不是第四种写法，只有监控 / 服务 / 事件循环才开。

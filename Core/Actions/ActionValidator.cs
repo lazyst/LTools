@@ -374,6 +374,8 @@ internal static class ActionValidator
 
         // 常驻动作里的 C# 脚本超时规则在 CSharpScriptUnit 自己身上（IValidatingUnit）。
 
+        ValidateStepDefaults(program.StepDefaults, issues);
+
         foreach (var (step, path, label, _) in allSteps)
         {
             // 输出映射 + 设置变量的目标名（判定见 VariableWrites）。
@@ -415,6 +417,31 @@ internal static class ActionValidator
     }
 
     // ============ 单步 ============
+
+    /// <summary>动作级默认步骤选项的合法范围（与步骤级显式覆盖同一套上下界）。</summary>
+    private static void ValidateStepDefaults(ActionStepDefaults? defaults, List<ActionIssue> issues)
+    {
+        if (defaults == null) return;
+
+        const string label = "步骤默认选项";
+        if (defaults.DelayMs < 0)
+        {
+            issues.Add(new ActionIssue("/stepDefaults/delayMs", label, "", "delayMs",
+                $"执行后等待不能是负数（当前 {defaults.DelayMs} 毫秒）", IssueSeverity.error));
+        }
+
+        if (defaults.Retry < 0 || defaults.Retry > Step.MaxRetry)
+        {
+            issues.Add(new ActionIssue("/stepDefaults/retry", label, "", "retry",
+                $"重试次数要在 0–{Step.MaxRetry} 之间（当前 {defaults.Retry}）", IssueSeverity.error));
+        }
+
+        if (defaults.RetryDelayMs < 0)
+        {
+            issues.Add(new ActionIssue("/stepDefaults/retryDelayMs", label, "", "retryDelayMs",
+                $"重试间隔不能是负数（当前 {defaults.RetryDelayMs} 毫秒）", IssueSeverity.error));
+        }
+    }
 
     private static void ValidateStep(ActionProgram program, Step step, string path, string label, int depth,
         HashSet<string> produced, string? resourceRoot, bool draftCheck, bool allowReturn,
@@ -565,29 +592,39 @@ internal static class ActionValidator
             });
         }
 
-        // —— 步骤重试（retry） ——
-        // 默认 0 = 旧语义（不重试），所以这里只拦真正的错值。
-        if (step.Retry < 0)
+        // —— 步骤重试 / 执行后等待（步骤级显式覆盖；默认值校验见 ValidateStepDefaults） ——
+        if (step.Retry is int explicitRetry)
         {
-            issues.Add(new ActionIssue(path, label, step.Unit, "retry",
-                $"重试次数不能是负数（当前 {step.Retry}）", IssueSeverity.error));
+            if (explicitRetry < 0)
+            {
+                issues.Add(new ActionIssue(path, label, step.Unit, "retry",
+                    $"重试次数不能是负数（当前 {explicitRetry}）", IssueSeverity.error));
+            }
+            else if (explicitRetry > Step.MaxRetry)
+            {
+                issues.Add(new ActionIssue(path, label, step.Unit, "retry",
+                    $"重试次数最多 {Step.MaxRetry} 次（当前 {explicitRetry}）", IssueSeverity.error));
+            }
         }
-        else if (step.Retry > Step.MaxRetry)
+
+        if (step.DelayMs is int explicitDelay && explicitDelay < 0)
         {
-            issues.Add(new ActionIssue(path, label, step.Unit, "retry",
-                $"重试次数最多 {Step.MaxRetry} 次（当前 {step.Retry}）", IssueSeverity.error));
+            issues.Add(new ActionIssue(path, label, step.Unit, "delayMs",
+                $"执行后等待不能是负数（当前 {explicitDelay} 毫秒）", IssueSeverity.error));
         }
-        else if (step.Retry > 0 && spec.Body != BodyKind.none)
+
+        if (step.RetryDelayMs is int explicitRetryDelay && explicitRetryDelay < 0)
+        {
+            issues.Add(new ActionIssue(path, label, step.Unit, "retryDelayMs",
+                $"重试间隔不能是负数（当前 {explicitRetryDelay} 毫秒）", IssueSeverity.error));
+        }
+
+        ResolvedStepOptions effective = program.ResolveStepOptions(step);
+        if (effective.Retry > 0 && spec.Body != BodyKind.none)
         {
             issues.Add(new ActionIssue(path, label, step.Unit, "retry",
                 "在「如果 / 循环」这一步上重试会把整个子步骤再跑一遍；要重试里面的某一步，把重试设在那一行上",
                 IssueSeverity.warning));
-        }
-
-        if (step.RetryDelayMs < 0)
-        {
-            issues.Add(new ActionIssue(path, label, step.Unit, "retryDelayMs",
-                $"重试间隔不能是负数（当前 {step.RetryDelayMs} 毫秒）", IssueSeverity.error));
         }
 
         // —— 重试条件（retryOn）：只认 ActionErrors.Keys ——
@@ -605,7 +642,7 @@ internal static class ActionValidator
                     "重试条件写了但不含任何有效的失败类型，等于「任何失败都重试」",
                     IssueSeverity.warning));
             }
-            else if (step.Retry <= 0)
+            else if (effective.Retry <= 0)
             {
                 issues.Add(new ActionIssue(path, label, step.Unit, "retryOn",
                     "设了重试条件，但重试次数是 0（不会重试）；要生效请把「失败时重试」填上",

@@ -35,9 +35,40 @@ internal static class ProgramDiff
     public static List<DiffLine> Compare(ActionProgram? before, ActionProgram? after)
     {
         var lines = new List<DiffLine>();
+        CompareStepDefaults(before?.StepDefaults, after?.StepDefaults, lines);
         CompareVariables(before?.Variables, after?.Variables, lines);
         CompareSteps(before?.Steps ?? new List<Step>(), after?.Steps ?? new List<Step>(), 0, lines);
         return lines;
+    }
+
+    private static void CompareStepDefaults(ActionStepDefaults? before, ActionStepDefaults? after,
+        List<DiffLine> lines)
+    {
+        if (before == null || after == null) return;
+
+        if (before.OnFail != after.OnFail)
+        {
+            lines.Add(new DiffLine(DiffKind.changed, 0,
+                $"步骤默认选项：失败策略 {FailName(before.OnFail)} → {FailName(after.OnFail)}"));
+        }
+
+        if (before.DelayMs != after.DelayMs)
+        {
+            lines.Add(new DiffLine(DiffKind.changed, 0,
+                $"步骤默认选项：执行后等待 {before.DelayMs} → {after.DelayMs} 毫秒"));
+        }
+
+        if (before.Retry != after.Retry)
+        {
+            lines.Add(new DiffLine(DiffKind.changed, 0,
+                $"步骤默认选项：失败时重试 {before.Retry} → {after.Retry} 次"));
+        }
+
+        if (before.RetryDelayMs != after.RetryDelayMs)
+        {
+            lines.Add(new DiffLine(DiffKind.changed, 0,
+                $"步骤默认选项：重试间隔 {before.RetryDelayMs} → {after.RetryDelayMs} 毫秒"));
+        }
     }
 
     /// <summary>按「行」统计（不是按步骤）：新增 / 删除 / 修改各多少处。</summary>
@@ -145,20 +176,29 @@ internal static class ProgramDiff
         }
 
         if (before.OnFail != after.OnFail)
+        {
             lines.Add(new DiffLine(DiffKind.changed, depth,
                 $"{title}：失败策略 {FailName(before.OnFail)} → {FailName(after.OnFail)}"));
+        }
 
         if (before.DelayMs != after.DelayMs)
+        {
             lines.Add(new DiffLine(DiffKind.changed, depth,
-                $"{title}：延迟 {before.DelayMs} → {after.DelayMs} 毫秒"));
+                $"{title}：延迟 {Number(before.DelayMs, " 毫秒")} → {Number(after.DelayMs, " 毫秒")}"));
+        }
 
         if (before.Retry != after.Retry)
+        {
             lines.Add(new DiffLine(DiffKind.changed, depth,
-                $"{title}：失败重试 {before.Retry} → {after.Retry} 次"));
+                $"{title}：失败重试 {Number(before.Retry, " 次")} → {Number(after.Retry, " 次")}"));
+        }
 
         if (before.RetryDelayMs != after.RetryDelayMs)
+        {
             lines.Add(new DiffLine(DiffKind.changed, depth,
-                $"{title}：重试间隔 {before.RetryDelayMs} → {after.RetryDelayMs} 毫秒"));
+                $"{title}：重试间隔 {Number(before.RetryDelayMs, " 毫秒")} → " +
+                Number(after.RetryDelayMs, " 毫秒")));
+        }
 
         if (before.Disabled != after.Disabled)
             lines.Add(new DiffLine(DiffKind.changed, depth,
@@ -345,9 +385,14 @@ internal static class ProgramDiff
         _ => "本地",
     };
 
-    private static string FailName(FailMode mode) => mode switch
+    private static string FailName(FailMode? mode) => mode switch
     {
+        null => "跟随动作",
         FailMode.@continue => "继续",
         _ => "停止",
     };
+
+    private static string Number(int? value, string unit) =>
+        value is int number ? number.ToString(System.Globalization.CultureInfo.InvariantCulture) + unit
+            : "跟随动作";
 }

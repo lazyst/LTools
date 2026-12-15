@@ -88,6 +88,7 @@ public partial class StepFormView : UserControl
 
         _step = step.Clone();
         _spec = StepRegistry.Default.Get(_step.Unit).Spec;
+        _actionDefaults = program?.StepDefaults?.Clone() ?? new ActionStepDefaults();
 
         HeaderText.Text = _spec.Name;
         CategoryText.Text = _spec.Category ?? "";

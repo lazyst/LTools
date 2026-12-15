@@ -724,6 +724,69 @@ internal static class StepTextSuite
         Check.False(StepText.TryParse("test.mark @retryOn=notfound2\n", out _, out string? badOn),
             "认不出的重试条件应报错");
         Check.Contains(badOn, "@retryOn");
+
+        // 显式覆盖即使等于旧默认值也要写出来，用来区分「跟随动作」与「显式设成默认」。
+        Step explicitDefault = Step.Of("test.mark");
+        explicitDefault.OnFail = FailMode.stop;
+        explicitDefault.DelayMs = 0;
+        explicitDefault.Retry = 0;
+        explicitDefault.RetryDelayMs = Step.DefaultRetryDelayMs;
+        string explicitText = StepText.Write(new List<Step> { explicitDefault });
+        Check.Contains(explicitText, "@onFail=stop", "显式失败策略写出来");
+        Check.Contains(explicitText, "@delay=0", "显式等待写出来");
+        Check.Contains(explicitText, "@retry=0", "显式重试次数写出来");
+        Check.Contains(explicitText, "@retryDelay=500", "显式重试间隔写出来");
+        Check.True(StepText.TryParse(explicitText, out List<Step> explicitBack, out string? explicitError),
+            "显式默认值应能读回：" + explicitError);
+        Check.Equal(FailMode.stop, explicitBack[0].OnFail, "显式失败策略读回");
+        Check.Equal(0, explicitBack[0].DelayMs, "显式等待读回");
+        Check.Equal(0, explicitBack[0].Retry, "显式重试读回");
+        Check.Equal(500, explicitBack[0].RetryDelayMs, "显式重试间隔读回");
+
+        // 跟随动作的步骤没有任何属性，读回仍是 null（跟随）。
+        Check.True(StepText.TryParse("test.mark\n", out List<Step> followBack, out _), "跟随步骤应能读");
+        Check.True(followBack[0].OnFail == null && followBack[0].DelayMs == null
+                   && followBack[0].Retry == null && followBack[0].RetryDelayMs == null,
+            "省略属性 = 跟随动作");
+
+        CheckActionDefaultsText();
+    }
+
+    private static void CheckActionDefaultsText()
+    {
+        var program = new ActionProgram { Name = "动作级默认文本" };
+        program.StepDefaults.OnFail = FailMode.@continue;
+        program.StepDefaults.DelayMs = 120;
+        program.StepDefaults.Retry = 2;
+        program.StepDefaults.RetryDelayMs = 700;
+        program.Steps.Add(Step.Of("test.mark"));
+
+        string text = ProgramText.Write(program);
+        Check.Contains(text,
+            "stepDefaults={\"onFail\":\"continue\",\"delayMs\":120,\"retry\":2,\"retryDelayMs\":700}",
+            "动作头写出非默认动作级默认");
+        Check.True(ProgramText.TryParse(text, out ActionProgram back, out string? error),
+            "动作级默认文本应能读回：" + error);
+        Check.Equal(FailMode.@continue, back.StepDefaults.OnFail, "文本读回动作级失败策略");
+        Check.Equal(120, back.StepDefaults.DelayMs, "文本读回动作级等待");
+        Check.Equal(2, back.StepDefaults.Retry, "文本读回动作级重试次数");
+        Check.Equal(700, back.StepDefaults.RetryDelayMs, "文本读回动作级重试间隔");
+        Check.Equal(text, ProgramText.Write(back), "动作级默认文本往返一致");
+        Check.True(back.Steps[0].OnFail == null && back.Steps[0].DelayMs == null
+                   && back.Steps[0].Retry == null && back.Steps[0].RetryDelayMs == null,
+            "文本里省略步骤属性仍是跟随动作");
+
+        var plain = new ActionProgram { Name = "纯默认" };
+        plain.Steps.Add(Step.Of("test.mark"));
+        Check.False(ProgramText.Write(plain).Contains("stepDefaults", StringComparison.Ordinal),
+            "全默认不写 stepDefaults");
+
+        Check.False(ProgramText.TryParse("[action] name=\"坏\" stepDefaults={\"nope\":1}\n[steps]\n",
+            out _, out string? badField), "不认识的 stepDefaults 字段应报错");
+        Check.Contains(badField, "stepDefaults");
+        Check.False(ProgramText.TryParse("[action] name=\"坏\" stepDefaults={\"onFail\":\"maybe\"}\n[steps]\n",
+            out _, out string? badMode), "非法失败策略应报错");
+        Check.Contains(badMode, "onFail");
     }
 
     // ============ 工具 ============

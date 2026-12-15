@@ -62,6 +62,9 @@ internal static class EngineSuite
         cases.Add(new("engine", "重试条件：不在范围不重试", RetryOnSkips));
         cases.Add(new("engine", "重试条件：空 = 任何失败", RetryOnEmptyRetriesAny));
         cases.Add(new("engine", "上一次失败的步骤", LastErrorStepRecorded));
+        cases.Add(new("engine", "动作级默认：失败继续 / 等待 / 重试生效", StepDefaultsApplied));
+        cases.Add(new("engine", "步骤显式覆盖优先于动作级默认", StepOverridesDefaults));
+        cases.Add(new("engine", "子动作使用内置默认 / 脚本与内联草稿沿用上下文", StepDefaultsPropagation));
         cases.Add(new("engine", "等待窗口：至少填标题 / 进程名 / 类名", WindowWaitNeedsTarget));
         cases.Add(new("engine", "等待窗口：等不到不算失败", WindowWaitMissingIsNotFailure));
         cases.Add(new("engine", "等待窗口：五种条件与进程名判定", WindowWaitConditions));
@@ -1195,6 +1198,130 @@ internal static class EngineSuite
         Check.Equal("未找到", result.Variables["why"].AsText(), "失败性质");
     }
 
+
+    // ============ 动作级默认步骤选项 ============
+
+    private static void StepDefaultsApplied()
+    {
+        var contProgram = Program(
+            new Step { Unit = "test.fail", In = { ["message"] = StepArg.FromText("boom") } },
+            Step.Of("flow.lastError").Output("text", "err"));
+        contProgram.StepDefaults.OnFail = FailMode.@continue;
+
+        ActionRunResult cont = Run(contProgram);
+        Check.True(cont.Ok, "动作级默认失败继续应继续下一步：" + cont.Error);
+        Check.Equal("boom", cont.Variables["err"].AsText(), "动作级默认失败继续后能读到错误");
+
+        FakeUnit flaky = TestRegistry.Flaky(failures: 2);
+        var retryProgram = Program(Step.Of("test.flaky").WithText("message", "默认重试"));
+        retryProgram.StepDefaults.Retry = 2;
+        retryProgram.StepDefaults.RetryDelayMs = 5;
+
+        ActionRunResult retried = Run(retryProgram, TestRegistry.Create(flaky));
+        Check.True(retried.Ok, "动作级默认重试应生效：" + retried.Error);
+        Check.Equal(3, flaky.Calls, "动作级默认重试 2 次 = 共 3 次尝试");
+
+        var delayProgram = Program(Write("v", "1"));
+        delayProgram.StepDefaults.DelayMs = 150;
+        long started = Environment.TickCount64;
+        ActionRunResult delayed = Run(delayProgram);
+        long elapsed = Environment.TickCount64 - started;
+        Check.True(delayed.Ok, "动作级默认等待后应成功：" + delayed.Error);
+        Check.True(elapsed >= 120, $"动作级默认等待应真的等 150ms（实际 {elapsed}ms）");
+
+        // 循环体里的步骤同样沿用动作级默认。
+        Step loop = Step.Of("flow.repeat").With("count", StepArg.FromNumber(2));
+        loop.Body.Add(new Step { Unit = "test.fail", In = { ["message"] = StepArg.FromText("loop") } });
+        var nested = Program(loop);
+        nested.StepDefaults.OnFail = FailMode.@continue;
+        ActionRunResult nestedRun = Run(nested);
+        Check.True(nestedRun.Ok, "循环体应继承动作级失败继续：" + nestedRun.Error);
+    }
+
+    private static void StepOverridesDefaults()
+    {
+        FakeUnit flaky = TestRegistry.Flaky(failures: 99);
+        Step step = Step.Of("test.flaky").WithText("message", "显式覆盖");
+        step.OnFail = FailMode.stop;
+        step.DelayMs = 0;
+        step.Retry = 0;
+        step.RetryDelayMs = 5;
+
+        var program = Program(step);
+        program.StepDefaults.OnFail = FailMode.@continue;
+        program.StepDefaults.DelayMs = 1000;
+        program.StepDefaults.Retry = 3;
+        program.StepDefaults.RetryDelayMs = 500;
+
+        long started = Environment.TickCount64;
+        ActionRunResult result = Run(program, TestRegistry.Create(flaky));
+        long elapsed = Environment.TickCount64 - started;
+
+        Check.False(result.Ok, "显式失败停止覆盖动作默认继续");
+        Check.Equal(1, flaky.Calls, "显式重试 0 覆盖动作默认重试 3 次");
+        Check.True(elapsed < 500, $"显式等待 0 覆盖动作默认 1000ms（实际 {elapsed}ms）");
+
+        Step cont = new() { Unit = "test.fail", In = { ["message"] = StepArg.FromText("boom") } };
+        cont.OnFail = FailMode.@continue;
+        var contProgram = Program(cont, Step.Of("flow.lastError").Output("text", "err"));
+        contProgram.StepDefaults.OnFail = FailMode.stop;
+        ActionRunResult contResult = Run(contProgram);
+        Check.True(contResult.Ok, "显式失败继续覆盖动作默认停止：" + contResult.Error);
+        Check.Equal("boom", contResult.Variables["err"].AsText(), "显式覆盖后继续执行下一步");
+
+        FakeUnit flaky2 = TestRegistry.Flaky(failures: 1);
+        Step retryStep = Step.Of("test.flaky").WithText("message", "显式重试");
+        retryStep.Retry = 1;
+        retryStep.RetryDelayMs = 5;
+        var retryProgram = Program(retryStep);
+        retryProgram.StepDefaults.Retry = 0;
+        ActionRunResult retryResult = Run(retryProgram, TestRegistry.Create(flaky2));
+        Check.True(retryResult.Ok, "显式重试覆盖动作默认 0：" + retryResult.Error);
+        Check.Equal(2, flaky2.Calls, "显式重试 1 次 = 共 2 次尝试");
+    }
+
+    private static void StepDefaultsPropagation()
+    {
+        // 子动作没有动作级默认：用内置默认，不继承调用方动作的默认等待。
+        var sub = new SubActionDef { Id = "fast-sub", Name = "子动作默认" };
+        sub.Steps.Add(Echo("子动作"));
+        var program = new ActionProgram { Name = "调用子动作" };
+        program.SubActions.Add(sub);
+        Step call = Step.Of("sub.run").WithText("subAction", "fast-sub");
+        call.DelayMs = 0;
+        program.Steps.Add(call);
+        program.StepDefaults.DelayMs = 500;
+
+        long started = Environment.TickCount64;
+        ActionRunResult result = Run(program);
+        long elapsed = Environment.TickCount64 - started;
+        Check.True(result.Ok, "子动作应按内置默认跑完：" + result.Error);
+        Check.True(elapsed < 350, $"子动作不继承调用方默认等待 500ms（实际 {elapsed}ms）");
+
+        // 脚本里按单元调用（RunUnit）继承调用方上下文的默认。
+        var engine = new ActionEngine(TestRegistry.Create());
+        var state = new ActionRunState(new ActionRunOptions(), new ActionProgram { Name = "脚本调用" });
+        var caller = new StepContext(engine, state, new VariableScope(), Step.Of("test.fail"))
+        {
+            StepDefaults = new ActionStepDefaults { OnFail = FailMode.@continue },
+        };
+        Dictionary<string, Value> unitResult = engine.RunUnit(caller, "test.fail",
+            new Dictionary<string, Value> { ["message"] = Value.FromText("boom") });
+        Check.Equal(0, unitResult.Count, "RunUnit 继承上下文默认失败继续，不抛错");
+
+        // 内联草稿用草稿自己的 StepDefaults，不受调用方默认干扰。
+        var draft = new ActionProgram { Name = "内联草稿" };
+        draft.StepDefaults.OnFail = FailMode.@continue;
+        draft.Steps.Add(new Step { Unit = "test.fail", In = { ["message"] = StepArg.FromText("draft") } });
+        var stopCaller = new StepContext(engine, new ActionRunState(new ActionRunOptions(), program),
+            new VariableScope(), Step.Of("flow.stop"))
+        {
+            StepDefaults = new ActionStepDefaults { OnFail = FailMode.stop },
+        };
+        IReadOnlyDictionary<string, Value> inline = engine.RunProgramInline(stopCaller, draft, "草稿", null);
+        Check.True(inline.ContainsKey(ActionVariables.FilesDir),
+            "RunProgramInline 用草稿动作级默认继续，不按调用方默认停止");
+    }
 
     // ============ 等待窗口（window.wait，P5-B） ============
 

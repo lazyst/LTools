@@ -104,7 +104,27 @@ public static class ProgramText
         if (program.Restart != RestartMode.off) sb.Append(" restart=").Append(program.Restart);
         if (program.RestartBackoffMs != ActionProgram.DefaultRestartBackoffMs)
             sb.Append(" restartBackoffMs=").Append(program.RestartBackoffMs.ToString(CultureInfo.InvariantCulture));
+        WriteStepDefaults(sb, program.StepDefaults);
         sb.Append('\n');
+    }
+
+    /// <summary>动作级默认步骤选项写成 <c>stepDefaults={...}</c>（只写非默认字段，固定顺序）。</summary>
+    private static void WriteStepDefaults(StringBuilder sb, ActionStepDefaults? defaults)
+    {
+        if (defaults == null) return;
+
+        var parts = new List<string>();
+        if (defaults.OnFail != FailMode.stop)
+            parts.Add($"\"onFail\":{Quote(defaults.OnFail.ToString())}");
+        if (defaults.DelayMs != 0)
+            parts.Add($"\"delayMs\":{defaults.DelayMs.ToString(CultureInfo.InvariantCulture)}");
+        if (defaults.Retry != 0)
+            parts.Add($"\"retry\":{defaults.Retry.ToString(CultureInfo.InvariantCulture)}");
+        if (defaults.RetryDelayMs != Step.DefaultRetryDelayMs)
+            parts.Add($"\"retryDelayMs\":{defaults.RetryDelayMs.ToString(CultureInfo.InvariantCulture)}");
+        if (parts.Count == 0) return;
+
+        sb.Append(" stepDefaults={").Append(string.Join(",", parts)).Append('}');
     }
 
     private static void WriteSub(StringBuilder sb, SubActionDef sub)
@@ -373,6 +393,13 @@ public static class ProgramText
                     }
                     action.RestartBackoffMs = backoff;
                     break;
+                case "stepdefaults":
+                    if (!TryParseStepDefaults(raw, action.StepDefaults, out string? defaultsError))
+                    {
+                        error = defaultsError;
+                        return false;
+                    }
+                    break;
                 default:
                     error = $"动作头不认识的字段：{key}";
                     return false;
@@ -381,6 +408,72 @@ public static class ProgramText
 
         program = action;
         return true;
+    }
+
+    /// <summary>解析动作头的 <c>stepDefaults={...}</c>：只认四个步骤默认字段。</summary>
+    private static bool TryParseStepDefaults(string raw, ActionStepDefaults target, out string? error)
+    {
+        error = null;
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(raw);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                error = "stepDefaults 要写成 JSON 对象";
+                return false;
+            }
+
+            foreach (JsonProperty property in document.RootElement.EnumerateObject())
+            {
+                switch (property.Name.ToLowerInvariant())
+                {
+                    case "onfail":
+                        if (property.Value.ValueKind != JsonValueKind.String
+                            || !Enum.TryParse(property.Value.GetString(), true, out FailMode mode)
+                            || !Enum.IsDefined(mode))
+                        {
+                            error = "stepDefaults.onFail 只认 stop / continue";
+                            return false;
+                        }
+                        target.OnFail = mode;
+                        break;
+                    case "delayms":
+                        if (!property.Value.TryGetInt32(out int delay))
+                        {
+                            error = "stepDefaults.delayMs 要是整数";
+                            return false;
+                        }
+                        target.DelayMs = delay;
+                        break;
+                    case "retry":
+                        if (!property.Value.TryGetInt32(out int retry))
+                        {
+                            error = "stepDefaults.retry 要是整数";
+                            return false;
+                        }
+                        target.Retry = retry;
+                        break;
+                    case "retrydelayms":
+                        if (!property.Value.TryGetInt32(out int retryDelay))
+                        {
+                            error = "stepDefaults.retryDelayMs 要是整数";
+                            return false;
+                        }
+                        target.RetryDelayMs = retryDelay;
+                        break;
+                    default:
+                        error = $"stepDefaults 不认识的字段：{property.Name}（只有 onFail / delayMs / retry / retryDelayMs）";
+                        return false;
+                }
+            }
+
+            return true;
+        }
+        catch (JsonException ex)
+        {
+            error = "stepDefaults 不是合法 JSON：" + ex.Message;
+            return false;
+        }
     }
 
     private static bool TryParseSub(string header, string rest, out SubActionDef? sub, out string? error)

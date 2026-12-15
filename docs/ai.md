@@ -74,8 +74,10 @@
 - **文本是唯一编辑形态**：AI 只读、写这份文本；`program.json` 是落盘形态，由程序从文本生成，不手改。
   `staging_read` 读回的文本原样写回，再读一字不差。
 - **`text` 一行一步**：`unit 参数=值 -> 输出=变量`，缩进表示子步骤；参数文本写 JSON 字符串，
-  数字 / 布尔裸写，`${变量}` 是变量；属性写 `@note=` / `@disabled` / `@onFail=` / `@delay=` / `@retry=` / `@retryOn=`。
-  整份动作文本（`[action]` / `[variables]` / `[steps]` / `[sub 名字]`，变量一行一个 `var 键: 类型 = 默认值`）
+  数字 / 布尔裸写，`${变量}` 是变量；属性写 `@note=` / `@disabled` / `@onFail=` / `@delay=` / `@retry=` /
+  `@retryDelay=` / `@retryOn=`，显式写出即覆盖动作级默认。
+  整份动作文本（`[action]` / `[variables]` / `[steps]` / `[sub 名字]`，变量一行一个 `var 键: 类型 = 默认值`；
+  `[action]` 行尾 `stepDefaults={...}` 设动作级默认 `onFail` / `delayMs` / `retry` / `retryDelayMs`，无默认值不写）
   用 `staging_read` 读回，写回再读一字不差。
 - 脚本动作：`staging_create(shape="script", text="…")` 建 `script.action` 草稿并写脚本体；
   草稿的脚本步骤带 `sourceFile`（相对草稿 `files/` 的字面量路径）时写进那个文件、回执带 `sourceFile`，
@@ -177,7 +179,7 @@ units/cards.json     102 张手写卡；只由 units 工具现取，不进上下
 | `fields/browser-locators.md` | 定位器语法与探索顺序 | 定位器不稳时按节读 |
 | `fields/macro-data.md` | 键鼠录制数据的形状与边界 | 要搬录制数据时按节读 |
 | `fields/special-values.md` | `0` / `-1` / 留空的语义 | 参数取值存疑时按节读 |
-| `fields/failures.md` | 失败性质、等待类与命中类、`retryOn` | 失败归因或重试时按节读 |
+| `fields/failures.md` | 失败性质、等待类与命中类、`retryOn`、动作级默认与步骤覆盖 | 失败归因或重试时按节读 |
 | `fields/http.md` | `web.request` / `web.download` 的参数与安全 | 写 HTTP 步骤时按节读 |
 | `fields/json-path.md` | `data.json` 路径 | 整页读（无小节） |
 | `fields/screen-region.md` | `region` 语义与物理像素 | 整页读（无小节） |

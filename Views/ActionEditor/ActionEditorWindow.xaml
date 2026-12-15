@@ -337,33 +337,47 @@
 
 
 
-        <!-- 右栏的两页 tab（变量 / 参数）：选中项是「白底卡片」，未选中的只是可点的文字。
-             右栏底色是 SurfaceAlt，白底能一眼分出当前页；不加下划线动画，切页要快。 -->
+        <!-- 右栏四页 tab（基本 / 变量 / 运行 / 参数）：等宽、不换行；选中项用主色下划线 + 主色字高亮，
+             悬停未选中给浅底，键盘焦点走 SubtleFocusVisual。切页只切 Visibility，不丢输入与滚动位置。 -->
         <Style x:Key="RightTab" TargetType="RadioButton">
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Foreground" Value="{StaticResource SecondaryTextBrush}"/>
             <Setter Property="FontSize" Value="{StaticResource FontSizeSecondary}"/>
-            <Setter Property="Margin" Value="0,0,4,0"/>
+            <Setter Property="MinHeight" Value="30"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource SubtleFocusVisual}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
-                        <Border x:Name="bd" Background="Transparent" BorderThickness="1"
-                                BorderBrush="Transparent" CornerRadius="{StaticResource CornerSm}"
-                                Padding="10,2">
-                            <ContentPresenter VerticalAlignment="Center"/>
-                        </Border>
+                        <Grid Background="Transparent">
+                            <Border x:Name="Hover" Background="Transparent" CornerRadius="4,4,0,0"
+                                    IsHitTestVisible="False"/>
+                            <Border x:Name="Underline" Height="2" VerticalAlignment="Bottom"
+                                    Background="Transparent" IsHitTestVisible="False"/>
+                            <ContentPresenter x:Name="Header" ContentSource="Content"
+                                              Margin="4,0,4,2"
+                                              HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              TextBlock.Foreground="{TemplateBinding Foreground}"
+                                              TextBlock.FontSize="{TemplateBinding FontSize}"/>
+                        </Grid>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="bd" Property="Background"
+                            <MultiTrigger>
+                                <MultiTrigger.Conditions>
+                                    <Condition Property="IsMouseOver" Value="True"/>
+                                    <Condition Property="IsChecked" Value="False"/>
+                                </MultiTrigger.Conditions>
+                                <Setter TargetName="Hover" Property="Background"
                                         Value="{StaticResource NavHoverBgBrush}"/>
-                            </Trigger>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="bd" Property="Background"
-                                        Value="{StaticResource SurfaceBrush}"/>
-                                <Setter TargetName="bd" Property="BorderBrush"
-                                        Value="{StaticResource BorderBrush}"/>
                                 <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+                            </MultiTrigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter Property="Foreground" Value="{StaticResource PrimaryBrush}"/>
                                 <Setter Property="FontWeight" Value="SemiBold"/>
+                                <Setter TargetName="Underline" Property="Background"
+                                        Value="{StaticResource PrimaryBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.5"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -1090,19 +1104,67 @@
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
 
-                    <!-- 两页共用一条 tab：编辑步骤时切到「参数」，关抽屉自己切回「变量」。
+                    <!-- 四页共用一条 tab：等宽下划线高亮；编辑步骤时切到「参数」，关抽屉切回「变量」。
                          用户手动点也算数（抽屉里的表单不会被丢掉，只是暂时看不见）。 -->
-                    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="12,8,12,4">
-                        <RadioButton x:Name="VariablesTab" Style="{StaticResource RightTab}"
-                                     GroupName="righttab" Content="变量" IsChecked="True"
-                                     Checked="RightTab_Checked"/>
-                        <RadioButton x:Name="ParamsTab" Style="{StaticResource RightTab}"
-                                     GroupName="righttab" Content="参数"
-                                     Checked="RightTab_Checked"/>
-                    </StackPanel>
+                    <Border Grid.Row="0" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1"
+                            Margin="12,8,12,0">
+                        <UniformGrid Rows="1" Columns="4">
+                            <RadioButton x:Name="BasicTab" Style="{StaticResource RightTab}"
+                                         GroupName="righttab" Content="基本"
+                                         Checked="RightTab_Checked"/>
+                            <RadioButton x:Name="VariablesTab" Style="{StaticResource RightTab}"
+                                         GroupName="righttab" Content="变量" IsChecked="True"
+                                         Checked="RightTab_Checked"/>
+                            <RadioButton x:Name="RunTab" Style="{StaticResource RightTab}"
+                                         GroupName="righttab" Content="运行"
+                                         Checked="RightTab_Checked"/>
+                            <RadioButton x:Name="ParamsTab" Style="{StaticResource RightTab}"
+                                         GroupName="righttab" Content="参数"
+                                         Checked="RightTab_Checked"/>
+                        </UniformGrid>
+                    </Border>
 
+                    <!-- 基本：动作身份信息（名称 / 说明 / 子动作调用名 / 图标）。 -->
+                    <ScrollViewer x:Name="BasicPage" Grid.Row="1" Visibility="Collapsed"
+                                  VerticalScrollBarVisibility="Auto" Padding="12,10,12,8">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource SectionLabel}" Text="名称" Margin="0,0,0,4"/>
+                            <TextBox x:Name="NameBox" MinHeight="32" Margin="0,0,0,12"
+                                     TextChanged="NameBox_TextChanged"/>
+
+                            <TextBlock Style="{StaticResource SectionLabel}" Text="说明" Margin="0,0,0,4"/>
+                            <TextBox x:Name="DescriptionBox" MinHeight="52" MaxHeight="132"
+                                     AcceptsReturn="True" TextWrapping="Wrap"
+                                     VerticalScrollBarVisibility="Auto" Margin="0,0,0,12"
+                                     controls:TextBoxPlaceholder.Text="这个动作做什么、什么时候用（面板 / 悬浮的悬停提示会显示）"
+                                     ToolTip="可选。写上之后，面板磁贴与悬浮按钮的悬停提示会把这句话一起显示"/>
+
+                            <!-- 子动作的调用名（= id）：只读文本可选中，旁边的「复制」直接拷 id。 -->
+                            <DockPanel x:Name="CodeHintPanel" Visibility="Collapsed" Margin="0,0,0,12">
+                                <Button x:Name="CopyCodeHintButton" DockPanel.Dock="Right"
+                                        Style="{StaticResource BtnGhost}" Content="复制"
+                                        FontSize="11" Padding="6,0" MinHeight="22" MinWidth="0"
+                                        Margin="6,0,0,0" ToolTip="复制调用名（调用子动作时填进「子动作」参数）"
+                                        Click="CopyCodeHint_Click"/>
+                                <TextBox x:Name="CodeHint" IsReadOnly="True" MinHeight="0"
+                                         BorderThickness="0" Background="Transparent" Padding="0"
+                                         TextWrapping="Wrap" VerticalContentAlignment="Center"
+                                         Foreground="{DynamicResource HintTextBrush}"
+                                         FontSize="{StaticResource FontSizeSecondary}"
+                                         controls:TextBoxClear.Attach="False"
+                                         ToolTip="可选中复制；调用子动作时 subAction 填的就是这个名字"/>
+                            </DockPanel>
+
+                            <StackPanel x:Name="IconSection">
+                                <TextBlock Style="{StaticResource SectionLabel}" Text="图标" Margin="0,0,0,6"/>
+                                <controls:IconPicker x:Name="IconPicker" Margin="0,0,0,8"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- 变量：只有变量表（新建 / 清理无引用），不再混动作属性。 -->
                     <ScrollViewer x:Name="VariablesPage" Grid.Row="1"
-                                  VerticalScrollBarVisibility="Auto" Padding="12,4,12,8">
+                                  VerticalScrollBarVisibility="Auto" Padding="12,10,12,8">
                     <StackPanel>
                         <TextBlock Style="{StaticResource SectionLabel}" Text="变量" Margin="0,0,0,2"/>
                         <TextBlock x:Name="VariablesHint" Style="{StaticResource HintLabel}" TextWrapping="Wrap"
@@ -1125,70 +1187,156 @@
                                     Click="CleanUnusedVariables_Click"
                                     ToolTip="删除没有任何步骤读写的变量声明（可用 Ctrl+Z 撤销）"/>
                         </StackPanel>
-
-                        <Border Height="1" Background="{StaticResource BorderBrush}" Margin="0,14,0,12"/>
-
-                        <TextBlock Style="{StaticResource SectionLabel}" Text="名称" Margin="0,0,0,4"/>
-                        <TextBox x:Name="NameBox" MinHeight="32" Margin="0,0,0,12"
-                                 TextChanged="NameBox_TextChanged"/>
-
-                        <TextBlock Style="{StaticResource SectionLabel}" Text="说明" Margin="0,0,0,4"/>
-                        <TextBox x:Name="DescriptionBox" MinHeight="52" MaxHeight="132"
-                                 AcceptsReturn="True" TextWrapping="Wrap"
-                                 VerticalScrollBarVisibility="Auto" Margin="0,0,0,12"
-                                 controls:TextBoxPlaceholder.Text="这个动作做什么、什么时候用（面板 / 悬浮的悬停提示会显示）"
-                                 ToolTip="可选。写上之后，面板磁贴与悬浮按钮的悬停提示会把这句话一起显示"/>
-
-                        <StackPanel x:Name="ResidentSection" Margin="0,0,0,12">
-                            <CheckBox x:Name="ResidentBox" Content="常驻运行（不限时长 / 步数）"
-                                      Checked="Resident_Changed" Unchecked="Resident_Changed"
-                                      ToolTip="正式运行时不设 30 分钟 / 步数 / 循环轮次上限；单独登记，不占普通运行的并发与队列"/>
-                            <TextBlock Style="{StaticResource HintLabel}" TextWrapping="Wrap" Margin="0,4,0,0"
-                                       Text="停止热键同样会停它；也可以在托盘 → 运行中的动作里单独停止。试运行仍受安全预算。"/>
-
-                            <StackPanel x:Name="RestartPanel" Margin="4,10,0,0" IsEnabled="False">
-                                <TextBlock Style="{StaticResource SectionLabel}" Text="值守：结束后自动重启" Margin="0,0,0,4"/>
-                                <ComboBox x:Name="RestartCombo" MinHeight="30" Margin="0,0,0,6"
-                                          ToolTip="失败后重启 = 失败 / 预算耗尽 / 启动失败；总是重启 = 连正常结束也重启">
-                                    <ComboBoxItem Content="不自动重启"/>
-                                    <ComboBoxItem Content="失败后重启"/>
-                                    <ComboBoxItem Content="总是重启"/>
-                                </ComboBox>
-                                <TextBox x:Name="RestartBackoffBox" MinHeight="30" Width="130"
-                                         HorizontalAlignment="Left"
-                                         controls:TextBoxPlaceholder.Text="退避毫秒（默认 1000）"/>
-                                <TextBlock Style="{StaticResource HintLabel}" TextWrapping="Wrap" Margin="0,4,0,0"
-                                           Text="500–60000 毫秒；每次失败翻倍（封顶 60 秒），连续运行满 60 秒后重新从基础退避算。用户停止 / 退出不再重启。"/>
-                            </StackPanel>
-                        </StackPanel>
-
-                        <!-- 子动作的调用名（= id）：只读文本可选中，旁边的「复制」直接拷 id。 -->
-                        <DockPanel x:Name="CodeHintPanel" Visibility="Collapsed" Margin="0,-6,0,12">
-                            <Button x:Name="CopyCodeHintButton" DockPanel.Dock="Right"
-                                    Style="{StaticResource BtnGhost}" Content="复制"
-                                    FontSize="11" Padding="6,0" MinHeight="22" MinWidth="0"
-                                    Margin="6,0,0,0" ToolTip="复制调用名（调用子动作时填进「子动作」参数）"
-                                    Click="CopyCodeHint_Click"/>
-                            <TextBox x:Name="CodeHint" IsReadOnly="True" MinHeight="0"
-                                     BorderThickness="0" Background="Transparent" Padding="0"
-                                     TextWrapping="Wrap" VerticalContentAlignment="Center"
-                                     Foreground="{DynamicResource HintTextBrush}"
-                                     FontSize="{StaticResource FontSizeSecondary}"
-                                     controls:TextBoxClear.Attach="False"
-                                     ToolTip="可选中复制；调用子动作时 subAction 填的就是这个名字"/>
-                        </DockPanel>
-
-                        <StackPanel x:Name="IconSection">
-                            <TextBlock Style="{StaticResource SectionLabel}" Text="图标" Margin="0,0,0,6"/>
-                            <controls:IconPicker x:Name="IconPicker" Margin="0,0,0,8"/>
-                        </StackPanel>
                     </StackPanel>
                     </ScrollViewer>
 
+                    <!-- 运行：常驻运行（含值守）+ 步骤默认选项（动作级默认，可被步骤逐项覆盖）。 -->
+                    <ScrollViewer x:Name="RunPage" Grid.Row="1" Visibility="Collapsed"
+                                  VerticalScrollBarVisibility="Auto" Padding="12,10,12,8">
+                        <StackPanel>
+                            <StackPanel x:Name="ResidentSection">
+                                <TextBlock Style="{StaticResource SectionLabel}" Text="常驻运行" Margin="0,0,0,4"/>
+                                <StackPanel Orientation="Horizontal">
+                                    <CheckBox x:Name="ResidentBox" Content="常驻运行（不限时长 / 步数）"
+                                              Checked="Resident_Changed" Unchecked="Resident_Changed"
+                                              ToolTip="正式运行时不设 30 分钟 / 步数 / 循环轮次上限；单独登记，不占普通运行的并发与队列"/>
+                                    <controls:HelpIcon Margin="4,0,0,0" VerticalAlignment="Center"
+                                                       Tip="常驻运行：正式运行时不设时长 / 步数 / 循环轮次上限，单独登记，不占普通运行的并发与队列；停止热键同样会停它，试运行仍受安全预算。此开关作用于整个动作，不随步骤覆盖。"/>
+                                </StackPanel>
+                                <TextBlock Style="{StaticResource HintLabel}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                           Text="停止热键同样会停它；也可以在托盘 → 运行中的动作里单独停止。试运行仍受安全预算。"/>
+
+                                <StackPanel x:Name="RestartPanel" Margin="4,10,0,0" IsEnabled="False">
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                        <TextBlock Style="{StaticResource SectionLabel}" Text="值守：结束后自动重启"
+                                                   VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                        <controls:HelpIcon VerticalAlignment="Center"
+                                                           Tip="值守：常驻动作结束后的自动重启方式。失败后重启 = 失败 / 预算耗尽 / 启动失败；总是重启 = 连正常结束也重启；用户停止 / 退出不再重启。"/>
+                                    </StackPanel>
+                                    <ComboBox x:Name="RestartCombo" MinHeight="30" Margin="0,0,0,6"
+                                              ToolTip="失败后重启 = 失败 / 预算耗尽 / 启动失败；总是重启 = 连正常结束也重启">
+                                        <ComboBoxItem Content="不自动重启"/>
+                                        <ComboBoxItem Content="失败后重启"/>
+                                        <ComboBoxItem Content="总是重启"/>
+                                    </ComboBox>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBox x:Name="RestartBackoffBox" MinHeight="30" Width="130"
+                                                 controls:TextBoxPlaceholder.Text="退避毫秒（默认 1000）"/>
+                                        <controls:HelpIcon Margin="6,0,0,0" VerticalAlignment="Center"
+                                                           Tip="值守重启的基础退避毫秒数（500–60000，默认 1000）；连续失败按 2 的幂递增到 60 秒，稳定运行满 60 秒后重新算。"/>
+                                    </StackPanel>
+                                    <TextBlock Style="{StaticResource HintLabel}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                               Text="500–60000 毫秒；每次失败翻倍（封顶 60 秒），连续运行满 60 秒后重新从基础退避算。用户停止 / 退出不再重启。"/>
+                                </StackPanel>
+                            </StackPanel>
+
+                            <StackPanel x:Name="StepDefaultsGroup" Margin="0,14,0,0">
+                                <Border Height="1" Background="{StaticResource BorderBrush}" Margin="0,0,0,12"/>
+                                <TextBlock Style="{StaticResource SectionLabel}" Text="步骤默认选项" Margin="0,0,0,4"/>
+                                <TextBlock Style="{StaticResource HintLabel}" TextWrapping="Wrap"
+                                           Text="步骤没有单独设置时按这里的值运行；在步骤的「参数」页里可逐项覆盖。"
+                                           Margin="0,0,0,10"/>
+                                <StackPanel Grid.IsSharedSizeScope="True">
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" SharedSizeGroup="RunOptionLabel"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,10,0" VerticalAlignment="Center">
+                                            <TextBlock Text="失败时" VerticalAlignment="Center"
+                                                       Foreground="{StaticResource SecondaryTextBrush}"/>
+                                            <controls:HelpIcon Margin="4,0,0,0" VerticalAlignment="Center"
+                                                               Tip="动作级默认：步骤失败后是停止整个动作还是记录错误后继续下一步；步骤级的「失败时」可以覆盖它。"/>
+                                        </StackPanel>
+                                        <ComboBox x:Name="DefaultFailBox" Grid.Column="1" HorizontalAlignment="Left"
+                                                  MinWidth="130" MinHeight="28"
+                                                  SelectionChanged="StepDefault_Changed">
+                                            <ComboBoxItem Content="停止整个动作"/>
+                                            <ComboBoxItem Content="记录后继续"/>
+                                        </ComboBox>
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" SharedSizeGroup="RunOptionLabel"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,10,0" VerticalAlignment="Center">
+                                            <TextBlock Text="执行后等待" VerticalAlignment="Center"
+                                                       Foreground="{StaticResource SecondaryTextBrush}"/>
+                                            <controls:HelpIcon Margin="4,0,0,0" VerticalAlignment="Center"
+                                                               Tip="动作级默认：每步执行后等待的时长；步骤级的执行后等待可以覆盖它。"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBox x:Name="DefaultDelayBox" Width="64" MinHeight="28"
+                                                     controls:TextBoxClear.Attach="False"
+                                                     controls:TextBoxPlaceholder.Text="0"
+                                                     TextChanged="StepDefault_Changed"/>
+                                            <TextBlock Text="毫秒" VerticalAlignment="Center" Margin="6,0,0,0"
+                                                       Foreground="{StaticResource HintTextBrush}"/>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" SharedSizeGroup="RunOptionLabel"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,10,0" VerticalAlignment="Center">
+                                            <TextBlock Text="失败时重试" VerticalAlignment="Center"
+                                                       Foreground="{StaticResource SecondaryTextBrush}"/>
+                                            <controls:HelpIcon Margin="4,0,0,0" VerticalAlignment="Center"
+                                                               Tip="动作级默认：步骤失败后最多再重试几次；步骤级的「失败时重试」可以覆盖它。"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBox x:Name="DefaultRetryBox" Width="64" MinHeight="28"
+                                                     controls:TextBoxClear.Attach="False"
+                                                     controls:TextBoxPlaceholder.Text="0"
+                                                     TextChanged="StepDefault_Changed"/>
+                                            <TextBlock Text="次" VerticalAlignment="Center" Margin="6,0,0,0"
+                                                       Foreground="{StaticResource HintTextBrush}"/>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,4">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" SharedSizeGroup="RunOptionLabel"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,10,0" VerticalAlignment="Center">
+                                            <TextBlock Text="重试间隔" VerticalAlignment="Center"
+                                                       Foreground="{StaticResource SecondaryTextBrush}"/>
+                                            <controls:HelpIcon Margin="4,0,0,0" VerticalAlignment="Center"
+                                                               Tip="动作级默认：两次重试之间等待的毫秒数；步骤级的「重试间隔」可以覆盖它。"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBox x:Name="DefaultRetryDelayBox" Width="72" MinHeight="28"
+                                                     controls:TextBoxClear.Attach="False"
+                                                     controls:TextBoxPlaceholder.Text="500"
+                                                     TextChanged="StepDefault_Changed"/>
+                                            <TextBlock Text="毫秒" VerticalAlignment="Center" Margin="6,0,0,0"
+                                                       Foreground="{StaticResource HintTextBrush}"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </StackPanel>
+                            </StackPanel>
+
+                            <TextBlock x:Name="RunSubHint" Style="{StaticResource HintLabel}"
+                                       Visibility="Collapsed" TextWrapping="Wrap"
+                                       Text="子动作没有动作级默认步骤选项；步骤的失败时 / 执行后等待 / 重试等选项在「参数」页逐项设置。"/>
+                        </StackPanel>
+                    </ScrollViewer>
+
                     <!-- 步骤参数抽屉：表单本体（StepFormView）。
-                         表单与 StepEditorDialog 是同一份控件，这里只是换个宿主。 -->
+                         表单与 StepEditorDialog 是同一份控件，这里只是换个宿主；
+                         没选中步骤时显示空状态提示，不弹回别的页签。 -->
                     <Grid x:Name="ParamsPage" Grid.Row="1" Visibility="Collapsed">
                         <ContentControl x:Name="DrawerHost"/>
+                        <TextBlock x:Name="ParamsEmptyHint" Style="{StaticResource HintLabel}"
+                                   TextWrapping="Wrap" TextAlignment="Center"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   Margin="20,0" IsHitTestVisible="False"
+                                   Text="还没有选中步骤。双击左侧步骤，或点一步的 ✎ 开始编辑参数。"/>
                     </Grid>
                 </Grid>
             </Border>

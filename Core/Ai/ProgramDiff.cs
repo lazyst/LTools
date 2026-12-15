@@ -12,7 +12,7 @@ internal static class ProgramDiff
     private static readonly HashSet<string> ProgramKeys = new(StringComparer.OrdinalIgnoreCase)
     {
         "id", "name", "icon", "description", "resident", "restart", "restartBackoffMs",
-        "variables", "steps", "subActions",
+        "stepDefaults", "variables", "steps", "subActions",
     };
 
     private static readonly HashSet<string> StepKeys = new(StringComparer.OrdinalIgnoreCase)
@@ -32,6 +32,7 @@ internal static class ProgramDiff
         if (!string.Equals(from?.Description ?? "", to?.Description ?? "", StringComparison.Ordinal))
             changes.Add(Change("/description", "说明", "set", "已更新"));
 
+        CompareStepDefaults(from?.StepDefaults, to?.StepDefaults, changes);
         CompareVariables(from, to, changes);
 
         CompareSteps(from?.Steps, to?.Steps, "/steps", changes, ref added, ref removed, ref changed);
@@ -48,6 +49,24 @@ internal static class ProgramDiff
             ["changes"] = changes.Take(80).ToList(),
             ["truncated"] = changes.Count > 80,
         };
+    }
+
+    private static void CompareStepDefaults(ActionStepDefaults? before, ActionStepDefaults? after,
+        List<object> changes)
+    {
+        if (before == null || after == null) return;
+        if (before.OnFail != after.OnFail)
+            changes.Add(Change("/stepDefaults/onFail", "步骤默认选项", "set",
+                $"失败时 {before.OnFail} → {after.OnFail}"));
+        if (before.DelayMs != after.DelayMs)
+            changes.Add(Change("/stepDefaults/delayMs", "步骤默认选项", "set",
+                $"执行后等待 {before.DelayMs} → {after.DelayMs} 毫秒"));
+        if (before.Retry != after.Retry)
+            changes.Add(Change("/stepDefaults/retry", "步骤默认选项", "set",
+                $"失败时重试 {before.Retry} → {after.Retry} 次"));
+        if (before.RetryDelayMs != after.RetryDelayMs)
+            changes.Add(Change("/stepDefaults/retryDelayMs", "步骤默认选项", "set",
+                $"重试间隔 {before.RetryDelayMs} → {after.RetryDelayMs} 毫秒"));
     }
 
     private static void CompareVariables(ActionProgram? from, ActionProgram? to, List<object> changes)

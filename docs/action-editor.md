@@ -1,15 +1,24 @@
 # 动作编辑器
 
-一句话：**左工具箱、中步骤树、右「变量 / 参数」两页；所有结构改动先进撤销栈。**
+一句话：**左工具箱、中步骤树、右「基本 / 变量 / 运行 / 参数」四页；所有结构改动先进撤销栈。**
 
 ## 1. 窗口结构
 
 - XAML：`Views/ActionEditor/ActionEditorWindow.xaml`，`MinWidth 1046` / `MinHeight 560`。
 - 逻辑按职责拆 `partial`：`Toolbox` / `Steps` / `DragSort` / `Drawer` / `Panes` / `Variables` / `History` / `Dirty` /
   `Autosave` / `Diagnose` / `Search` / `Run` / `StepText` / `Templates` / `CategoryNav` / `Macro` / `Menu` /
-  `SubNav` / `Targets` / `Jump` / `Script`。
-- 右栏两页：变量表（360）与参数抽屉（打开 440，收起回 360；拖宽记 `ui.json` 的 `EditorDrawerWidth`，钳 300–720）。
-  记下的是偏好，真正设宽度一律经 `ApplyDrawerWidth()` / `MaxFittingRightWidth()` 夹到窗口内。
+  `SubNav` / `Targets` / `Jump` / `Script` / `Resident`。
+- 右栏四页签（等宽、两字标签不换行）：**基本｜变量｜运行｜参数**。
+  - 基本：名称、说明、子动作调用名（`CodeHintPanel`）、图标（子动作隐藏图标）。
+  - 变量：只有变量表、新建变量、清理无引用；不再混动作属性。
+  - 运行：分组「常驻运行」（常驻开关 + 值守）与「步骤默认选项」（动作级默认：失败时 / 执行后等待 /
+    失败时重试 / 重试间隔）；子动作没有动作级默认，隐藏这两组并显示子动作提示。
+  - 参数：步骤参数表单（`StepFormView`）；未选中步骤时显示空状态提示，不弹回别的页签。
+  - 选中页签用主色 2px 下划线 + 主色字 + SemiBold 高亮；未选中悬停浅底（`NavHoverBgBrush`），
+    键盘焦点走 `SubtleFocusVisual`。切页只切 `Visibility`：不丢输入、不丢滚动位置、不触发校验。
+    编辑步骤打开抽屉自动切「参数」，关抽屉切回「变量」；切换动作时当前页签保留（抽屉打开时先关）。
+  - 右栏宽度：基本 / 变量页 360 与参数抽屉（打开 440，收起回 360；拖宽记 `ui.json` 的 `EditorDrawerWidth`，钳 300–720）。
+    记下的是偏好，真正设宽度一律经 `ApplyDrawerWidth()` / `MaxFittingRightWidth()` 夹到窗口内。
 - 左右栏都能收起：分隔线旁的 14×44 胶囊把手，或双击分隔线；收起后留 16px 窄轨，中栏（`*`）吃满剩下的宽度。
   宽度 180ms ease-out、内容 120ms 淡出；把手悬停主色描边。状态记 `ui.json` 的
   `EditorLeftCollapsed` / `EditorRightCollapsed`，启动恢复不播动画。右栏收起时打开抽屉会自动展开右栏；
@@ -138,6 +147,11 @@
 - 打开类型：所有插入都**先落位**（缺必填也先建一步），抽屉只是随后顺手填参数；关掉抽屉步骤还在。
 - **空参数也允许保存**：必填项（标签后的红色 `*`）和空条件都不拦保存；缺什么由行首 `✕` 与「校验」列出来，
   运行前补齐即可。只有格式填错（重试次数 / 间隔）才当场拦下。
+- 步骤选项里失败时 / 执行后等待 / 失败时重试 / 重试间隔四项带「跟随动作」复选框：勾选 = 这个字段省略（`null`），
+  按「运行」页的动作级默认解析并显示灰字「跟随动作默认：…」；取消勾选 = 显式设置并覆盖动作默认
+  （即使等于旧默认值也写出属性 / JSON 字段）。只重试（`retryOn`）只属于步骤；「只重试」行按生效的重试次数显隐。
+- 步骤选项的标签旁有帮助问号图标（`HelpIcon`，悬停显示在鼠标旁、移开消失、不抢焦点），文案统一写清
+  「跟随动作默认 / 取消勾选即覆盖」。动作级默认在「运行」页改动时，已打开的表单实时刷新继承提示、占位数值与只重试行。
 - 保存统一 `TrySave()`；上一步 / 下一步由抽屉驱动；「保存并继续添加」保存后在后面再插一个同单元的空步骤。
 - 抽屉的主按钮是**「保存」而不是「确定」**：保存写回步骤后右栏不关，可以接着改（三栏面板不是弹窗）；
   标题右侧常驻 `● 未保存 / ✓ 已保存`，主按钮保存成功后短暂变绿显示 `✓ 已保存`（1.2 秒回「保存」）。
@@ -178,12 +192,20 @@
 - 步骤写出、还没声明的变量由 `EnsureOutputVariables` 补齐，走扁平的 `AllStepsFlat()` +
   `Step → StepRow` 字典拿「第几步」，别每步重扫行列表。
 
-## 5.1 常驻开关
+## 5.1 运行页：常驻开关与步骤默认选项
 
-- 右栏「说明」下方有「常驻运行（不限时长 / 步数）」，只对动作显示（子动作隐藏）。
-- 勾选写 `program.resident`；保存 / 校验 / 试运行 / 自动存盘 / 切换目标几条路径统一走 `WriteResidentSettings` 回写、`ReadResidentSettings` 回读。
-- 勾选常驻后出现「值守：结束后自动重启」：不自动重启 / 失败后重启 / 总是重启 + 退避毫秒（500–60000）。
+- 右栏「运行」页分两组：「常驻运行」（动作才显示；子动作隐藏整块）与「步骤默认选项」（动作级默认；子动作隐藏）。
+- 常驻勾选写 `program.resident`；勾选后出现「值守：结束后自动重启」（不自动重启 / 失败后重启 / 总是重启 + 退避毫秒 500–60000）。
   子动作永远写 `resident=false`、`restart=off`；取消常驻时模型里的 restart 一并归零。
+- 步骤默认选项写 `program.stepDefaults`（`onFail` / `delayMs` / `retry` / `retryDelayMs`；默认 stop / 0 / 0 / 500）。
+  子动作模式隐藏控件并显示提示，模型里保持默认值（子动作没有动作级默认）。
+- 读写统一走 `WriteRunSettings`（容错，自动存盘 / 切换目标）、`TryWriteRunSettings`（严格，确定 / 校验 / 试运行：
+  非法值弹 `ConfirmDialog.Info` 并聚焦对应输入框）与 `ReadRunSettings`（回填运行页）。
+- 输入框变动时按容错规则更新 `_program.StepDefaults`：已打开的 `StepFormView` 继承提示实时刷新，步骤行 chips
+  （`StepRowChips.Describe(step, program.StepDefaults)`）与校验问题标记一起刷新；`TryWriteRunSettings` 写回模型。
+- 运行页每个需要解释的项（常驻运行、值守、退避、失败时、执行后等待、失败时重试、重试间隔）旁都有
+  `Views/Controls/HelpIcon`：圆圈问号，悬停时在鼠标旁弹主题 `ToolTip`（`Placement=Mouse`，偏移 12px），
+  移开即关；`Tip` 文案写清含义、单位与「动作级默认、步骤级对应选项可覆盖」。纯外观字段（如名称）不放问号。
 - 勾上后校验器提醒：`script.csharp` 的超时不是 `0 / -1` 时，脚本到点会自己结束。
 - 试运行仍是普通预算；常驻只影响正式运行（见 `docs/actions.md` 的「常驻运行」）。
 
@@ -228,7 +250,7 @@
 - **新建动作先分配 Id**（`ActionEditor.Open` 里 `ActionRegistry.NextId()`）：编辑期框选 / 选图 / 粘贴的图
   才能落进 `actions/<id>/files/`，保存时这个 Id 直接被沿用。代价是「不保存」关窗要删掉本次新建的
   `files/`（`DropSessionFilesRoot`），崩溃残留由 `ActionStore.SweepEmptyActionDirs` 在启动 / 每天维护时移进 `trash/`。
-- 动作说明写在变量页名称下方，进 `Snapshot()`；悬停提示用 `BindingRef.Detail`，菜单 / 日志仍用 `Describe`。
+- 动作说明写在「基本」页名称下方，进 `Snapshot()`；悬停提示用 `BindingRef.Detail`，菜单 / 日志仍用 `Describe`。
 
 ## 8. 模板块
 

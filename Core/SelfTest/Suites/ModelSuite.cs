@@ -17,6 +17,8 @@ internal static class ModelSuite
         cases.Add(new("model", "不认识的键当对象字面量", UnknownObjectIsLiteral));
         cases.Add(new("model", "程序整体往返", ProgramRoundTrip));
         cases.Add(new("model", "重试设置随克隆复制", RetrySurvivesClone));
+        cases.Add(new("model", "动作级默认与步骤跟随 / 显式覆盖解析", StepDefaultsResolve));
+        cases.Add(new("model", "动作级默认的持久化与旧格式读取", StepDefaultsStorage));
         cases.Add(new("model", "触发器：只有启动后允许常驻", TriggerResidentPermission));
     }
 
@@ -94,6 +96,11 @@ internal static class ModelSuite
             Description = "一句话说明",
             Resident = true,
         };
+        program.StepDefaults.OnFail = FailMode.@continue;
+        program.StepDefaults.DelayMs = 15;
+        program.StepDefaults.Retry = 1;
+        program.StepDefaults.RetryDelayMs = 700;
+
         program.Variables.Add(new VariableDef
         {
             Key = "items",
@@ -151,6 +158,10 @@ internal static class ModelSuite
         Check.Equal(800, back.Steps[0].RetryDelayMs, "重试间隔");
         Check.True(back.Steps[0].Disabled, "跳过标记");
         Check.Equal("遍历", back.Steps[0].Note, "备注");
+        Check.Equal(FailMode.@continue, back.StepDefaults.OnFail, "动作级默认失败策略往返");
+        Check.Equal(15, back.StepDefaults.DelayMs, "动作级默认等待往返");
+        Check.Equal(1, back.StepDefaults.Retry, "动作级默认重试次数往返");
+        Check.Equal(700, back.StepDefaults.RetryDelayMs, "动作级默认重试间隔往返");
     }
 
     /// <summary>重试设置要随 <see cref="Step.Clone"/> 一起复制（编辑器「复制一份」/ 撤销快照都靠它）。</summary>
@@ -164,7 +175,120 @@ internal static class ModelSuite
 
         Check.Equal(3, copy.Retry, "克隆应带上重试次数");
         Check.Equal(1200, copy.RetryDelayMs, "克隆应带上重试间隔");
-        Check.Equal(Step.DefaultRetryDelayMs, Step.Of("test.echo").RetryDelayMs, "默认间隔");
+        Check.True(Step.Of("test.echo").RetryDelayMs == null, "未设置时跟随动作默认");
+        Check.Equal(Step.DefaultRetryDelayMs, Step.Of("test.echo").ResolveOptions().RetryDelayMs, "默认间隔");
+    }
+
+    private static void StepDefaultsResolve()
+    {
+        var program = new ActionProgram { Name = "默认值解析" };
+        Step follow = Step.Of("test.echo");
+        program.Steps.Add(follow);
+
+        // 缺省 = 旧行为。
+        ResolvedStepOptions defaults = program.ResolveStepOptions(follow);
+        Check.Equal(FailMode.stop, defaults.OnFail, "缺省失败策略 stop");
+        Check.Equal(0, defaults.DelayMs, "缺省等待 0");
+        Check.Equal(0, defaults.Retry, "缺省不重试");
+        Check.Equal(Step.DefaultRetryDelayMs, defaults.RetryDelayMs, "缺省重试间隔 500");
+
+        program.StepDefaults.OnFail = FailMode.@continue;
+        program.StepDefaults.DelayMs = 120;
+        program.StepDefaults.Retry = 2;
+        program.StepDefaults.RetryDelayMs = 700;
+
+        ResolvedStepOptions inherited = program.ResolveStepOptions(follow);
+        Check.Equal(FailMode.@continue, inherited.OnFail, "跟随动作级失败策略");
+        Check.Equal(120, inherited.DelayMs, "跟随动作级等待");
+        Check.Equal(2, inherited.Retry, "跟随动作级重试次数");
+        Check.Equal(700, inherited.RetryDelayMs, "跟随动作级重试间隔");
+
+        // 四个字段分别显式覆盖，只影响自己那一项。
+        Step overrideFail = Step.Of("test.echo");
+        overrideFail.OnFail = FailMode.stop;
+        ResolvedStepOptions failOnly = program.ResolveStepOptions(overrideFail);
+        Check.Equal(FailMode.stop, failOnly.OnFail, "显式覆盖失败策略");
+        Check.Equal(120, failOnly.DelayMs, "覆盖失败策略不影响等待");
+        Check.Equal(2, failOnly.Retry, "覆盖失败策略不影响重试次数");
+        Check.Equal(700, failOnly.RetryDelayMs, "覆盖失败策略不影响重试间隔");
+
+        Step overrideDelay = Step.Of("test.echo");
+        overrideDelay.DelayMs = 0;
+        ResolvedStepOptions delayOnly = program.ResolveStepOptions(overrideDelay);
+        Check.Equal(FailMode.@continue, delayOnly.OnFail, "覆盖等待不影响失败策略");
+        Check.Equal(0, delayOnly.DelayMs, "显式覆盖等待为 0");
+        Check.Equal(2, delayOnly.Retry, "覆盖等待不影响重试次数");
+        Check.Equal(700, delayOnly.RetryDelayMs, "覆盖等待不影响重试间隔");
+
+        Step overrideRetry = Step.Of("test.echo");
+        overrideRetry.Retry = 0;
+        ResolvedStepOptions retryOnly = program.ResolveStepOptions(overrideRetry);
+        Check.Equal(FailMode.@continue, retryOnly.OnFail, "覆盖重试不影响失败策略");
+        Check.Equal(120, retryOnly.DelayMs, "覆盖重试不影响等待");
+        Check.Equal(0, retryOnly.Retry, "显式覆盖重试次数为 0");
+        Check.Equal(700, retryOnly.RetryDelayMs, "覆盖重试不影响重试间隔");
+
+        Step overrideRetryDelay = Step.Of("test.echo");
+        overrideRetryDelay.RetryDelayMs = 50;
+        ResolvedStepOptions retryDelayOnly = program.ResolveStepOptions(overrideRetryDelay);
+        Check.Equal(FailMode.@continue, retryDelayOnly.OnFail, "覆盖重试间隔不影响失败策略");
+        Check.Equal(120, retryDelayOnly.DelayMs, "覆盖重试间隔不影响等待");
+        Check.Equal(2, retryDelayOnly.Retry, "覆盖重试间隔不影响重试次数");
+        Check.Equal(50, retryDelayOnly.RetryDelayMs, "显式覆盖重试间隔");
+
+        // 克隆带上动作级默认，且互不影响。
+        ActionProgram copy = program.Clone();
+        Check.Equal(2, copy.StepDefaults.Retry, "克隆带动作级默认重试");
+        copy.StepDefaults.Retry = 9;
+        Check.Equal(2, program.StepDefaults.Retry, "克隆的动作级默认不共享");
+    }
+
+    private static void StepDefaultsStorage()
+    {
+        var program = new ActionProgram { Name = "新格式" };
+        program.StepDefaults.Retry = 2;
+        program.StepDefaults.DelayMs = 80;
+        program.Steps.Add(Step.Of("test.echo"));
+
+        string json = JsonSerializer.Serialize(program, ConfigBundle.Options);
+        using (JsonDocument document = JsonDocument.Parse(json))
+        {
+            JsonElement root = document.RootElement;
+            Check.True(root.TryGetProperty("stepDefaults", out JsonElement saved), "写出动作级默认");
+            Check.Equal(2, saved.GetProperty("retry").GetInt32(), "写出动作级重试次数");
+            Check.Equal(80, saved.GetProperty("delayMs").GetInt32(), "写出动作级等待");
+            JsonElement step = root.GetProperty("steps")[0];
+            Check.False(step.TryGetProperty("onFail", out _), "跟随动作时不写步骤 onFail");
+            Check.False(step.TryGetProperty("delayMs", out _), "跟随动作时不写步骤 delayMs");
+            Check.False(step.TryGetProperty("retry", out _), "跟随动作时不写步骤 retry");
+            Check.False(step.TryGetProperty("retryDelayMs", out _), "跟随动作时不写步骤 retryDelayMs");
+        }
+
+        ActionProgram fresh = JsonSerializer.Deserialize<ActionProgram>(json, ConfigBundle.Options)!;
+        Check.True(fresh.Steps[0].OnFail == null && fresh.Steps[0].DelayMs == null
+                   && fresh.Steps[0].Retry == null && fresh.Steps[0].RetryDelayMs == null,
+            "读回仍是跟随动作（null）");
+        Check.Equal(2, fresh.StepDefaults.Retry, "读回动作级重试次数");
+        Check.Equal(80, fresh.StepDefaults.DelayMs, "读回动作级等待");
+        Check.Equal(Step.DefaultRetryDelayMs, fresh.StepDefaults.RetryDelayMs, "缺省重试间隔 500");
+
+        // 旧动作：没有 stepDefaults、每个步骤显式写着旧默认值 → 读成显式覆盖，有效行为不变。
+        const string legacy = """
+            {"id":"old","name":"旧动作","steps":[
+              {"unit":"test.echo","onFail":"stop","delayMs":0,"retry":0,"retryDelayMs":500}
+            ]}
+            """;
+        ActionProgram old = JsonSerializer.Deserialize<ActionProgram>(legacy, ConfigBundle.Options)!;
+        Check.Equal(FailMode.stop, old.StepDefaults.OnFail, "旧动作缺少 stepDefaults 用默认");
+        Check.Equal(FailMode.stop, old.Steps[0].OnFail, "旧动作显式字段读成覆盖");
+        Check.Equal(0, old.Steps[0].DelayMs, "旧动作显式等待读成覆盖");
+        Check.Equal(0, old.Steps[0].Retry, "旧动作显式重试读成覆盖");
+        Check.Equal(500, old.Steps[0].RetryDelayMs, "旧动作显式重试间隔读成覆盖");
+        ResolvedStepOptions resolved = old.ResolveStepOptions(old.Steps[0]);
+        Check.Equal(FailMode.stop, resolved.OnFail, "旧动作失败行为不变");
+        Check.Equal(0, resolved.DelayMs, "旧动作等待不变");
+        Check.Equal(0, resolved.Retry, "旧动作重试不变");
+        Check.Equal(Step.DefaultRetryDelayMs, resolved.RetryDelayMs, "旧动作重试间隔不变");
     }
 
     /// <summary>常驻动作只能被「启动后」拉起：事件 / 定时仍拒绝。</summary>

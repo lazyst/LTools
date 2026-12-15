@@ -28,11 +28,9 @@
 
 ## 重试怎么写
 
-- 步骤字段 `retry`（次数，默认 0）+ `retryDelayMs`（默认 500）+ `retryOn`（逗号分隔的性质键）。
-- `retryOn` 留空 = 任何失败都重试；写了就只重试匹配的性质。只认
-  `notFound` / `timeout` / `precondition` / `unknown`，`aborted` 永远不在里面。
-- 参数写错（`precondition`）重试没有意义；找图 / 等窗口（`notFound` / `timeout`）重试才有意义。
-- 失败性质跨普通权限脚本宿主保留：脚本抛 `ActionErrors.NotFound`，动作层仍是 `notFound`。
+- 动作级默认 `stepDefaults`：`onFail` / `delayMs` / `retry` / `retryDelayMs`（默认 stop / 0 / 0 / 500）；步骤写同名键即覆盖，省略或 null = 跟随。`retryOn` 仅步骤。
+- `retryOn` 留空 = 任何失败都重试；写了只重试匹配性质，只认 `notFound` / `timeout` / `precondition` / `unknown`，`aborted` 永不重试。
+- `precondition` 重试没意义；`notFound` / `timeout` 才值得。失败性质跨脚本宿主保留。
 
 ## 回执与状态
 

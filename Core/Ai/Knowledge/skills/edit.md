@@ -26,7 +26,7 @@
 
 ## 写法
 
-- 只改 `[action]` 行的说明：`oldText` 取那一行，`newText` 给新行。整份重写会丢 `note` / `disabled` / `retry`。
+- 只改 `[action]` 行的说明：`oldText` 取那一行，`newText` 给新行。整份重写会丢 `note` / `disabled` / 选项覆盖。
 - `check` 的 `issues[].fix.edits` 原样回喂 `staging_edit` 最快。
 
 ## 坑与修法 {#fix}

@@ -113,6 +113,7 @@ internal static class ActionSchema
                 ["resident"] = new JsonObject { ["type"] = "boolean" },
                 ["restart"] = EnumSchema(Enum.GetNames<RestartMode>()),
                 ["restartBackoffMs"] = new JsonObject { ["type"] = "integer" },
+                ["stepDefaults"] = StepDefaultsSchema(),
                 ["variables"] = VariablesSchema(),
                 ["steps"] = StepsSchema(),
                 ["subActions"] = new JsonObject
@@ -202,10 +203,10 @@ internal static class ActionSchema
             },
             ["note"] = TypeSchema("string", "null"),
             ["disabled"] = new JsonObject { ["type"] = "boolean" },
-            ["onFail"] = EnumSchema(Enum.GetNames<FailMode>()),
-            ["delayMs"] = new JsonObject { ["type"] = "integer" },
-            ["retry"] = new JsonObject { ["type"] = "integer" },
-            ["retryDelayMs"] = new JsonObject { ["type"] = "integer" },
+            ["onFail"] = NullableEnumSchema(Enum.GetNames<FailMode>()),
+            ["delayMs"] = TypeSchema("integer", "null"),
+            ["retry"] = TypeSchema("integer", "null"),
+            ["retryDelayMs"] = TypeSchema("integer", "null"),
             ["retryOn"] = TypeSchema("string", "null"),
         };
 
@@ -284,6 +285,27 @@ internal static class ActionSchema
         foreach (string value in values) array.Add(JsonValue.Create(value));
         return new JsonObject { ["enum"] = array };
     }
+
+    /// <summary>可空枚举（步骤字段 null = 跟随动作级默认）。</summary>
+    private static JsonObject NullableEnumSchema(IEnumerable<string> values)
+    {
+        JsonObject schema = EnumSchema(values);
+        schema["type"] = TypeSchema("string", "null");
+        return schema;
+    }
+
+    /// <summary>动作级默认步骤选项：四个字段都可省略，缺省即 stop / 0 / 0 / 500。</summary>
+    private static JsonObject StepDefaultsSchema() => new()
+    {
+        ["type"] = "object",
+        ["properties"] = new JsonObject
+        {
+            ["onFail"] = EnumSchema(Enum.GetNames<FailMode>()),
+            ["delayMs"] = new JsonObject { ["type"] = "integer" },
+            ["retry"] = new JsonObject { ["type"] = "integer" },
+            ["retryDelayMs"] = new JsonObject { ["type"] = "integer" },
+        },
+    };
 
     private static JsonObject TypeSchema(params string[] types)
     {

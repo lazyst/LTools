@@ -26,6 +26,9 @@ internal static class ValidatorSuite
         cases.Add(new("validator", "动作内子动作自调用成环", LocalSubActionCycle));
         cases.Add(new("validator", "重试次数超范围", RetryOutOfRange));
         cases.Add(new("validator", "块步骤上重试给提醒", RetryOnBlock));
+        cases.Add(new("validator", "动作级默认值合法通过 / 非法拒绝", StepDefaultsRules));
+        cases.Add(new("validator", "步骤显式覆盖的负数与越界", StepOverrideRules));
+        cases.Add(new("validator", "有效重试次数用于块步骤与重试条件提醒", EffectiveRetryWarnings));
         cases.Add(new("validator", "超大动作给提醒", LargeAction));
         cases.Add(new("validator", "常驻脚本超时给提醒", ResidentScriptTimeout));
         cases.Add(new("validator", "文件夹参数写成文件路径", FolderParamLooksFile));
@@ -229,6 +232,100 @@ internal static class ValidatorSuite
 
         Check.True(result.Ok, "块步骤上重试只是提醒，不该拦：" + Describe(result));
         Check.True(Has(result, IssueSeverity.warning, "/steps/0"), "位置应指向那一步：" + Describe(result));
+    }
+
+    private static void StepDefaultsRules()
+    {
+        ActionProgram ok = Program(Step.Of("flow.set").WithText("name", "v").WithText("value", "1"));
+        ok.Variables.Add(Var("v", ValueKind.text));
+        ok.StepDefaults.OnFail = FailMode.@continue;
+        ok.StepDefaults.DelayMs = 100;
+        ok.StepDefaults.Retry = 2;
+        ok.StepDefaults.RetryDelayMs = 500;
+
+        ActionValidationResult accepted = Validate(ok);
+        Check.True(accepted.Ok, "合法的动作级默认值应通过：" + Describe(accepted));
+        Check.Equal(0, accepted.Issues.Count, "普通步骤跟随动作默认不该报警：" + Describe(accepted));
+
+        ActionProgram bad = Program(Step.Of("flow.set").WithText("name", "v").WithText("value", "1"));
+        bad.Variables.Add(Var("v", ValueKind.text));
+        bad.StepDefaults.DelayMs = -1;
+        bad.StepDefaults.Retry = Step.MaxRetry + 1;
+        bad.StepDefaults.RetryDelayMs = -5;
+
+        ActionValidationResult rejected = Validate(bad);
+        Check.False(rejected.Ok, "非法的动作级默认值应是错误");
+        Check.True(Has(rejected, IssueSeverity.error, "/stepDefaults/delayMs"), "负等待报 /stepDefaults/delayMs");
+        Check.True(Has(rejected, IssueSeverity.error, "/stepDefaults/retry"), "重试越界报 /stepDefaults/retry");
+        Check.True(Has(rejected, IssueSeverity.error, "/stepDefaults/retryDelayMs"), "负间隔报 /stepDefaults/retryDelayMs");
+        Check.True(rejected.Issues.Any(i => i.Path.StartsWith("/stepDefaults", StringComparison.Ordinal)
+                                            && i.Label == "步骤默认选项"),
+            "动作级默认问题应标「步骤默认选项」");
+
+        ActionProgram negative = Program(Step.Of("flow.set").WithText("name", "v").WithText("value", "1"));
+        negative.Variables.Add(Var("v", ValueKind.text));
+        negative.StepDefaults.Retry = -1;
+        ActionValidationResult negResult = Validate(negative);
+        Check.False(negResult.Ok, "动作级默认重试不能为负");
+        Check.True(Has(negResult, IssueSeverity.error, "/stepDefaults/retry"), "负重试报 /stepDefaults/retry");
+    }
+
+    private static void StepOverrideRules()
+    {
+        Step step = Step.Of("flow.set").WithText("name", "v").WithText("value", "1");
+        step.DelayMs = -10;
+        ActionValidationResult delayResult = Validate(Program(Var("v", ValueKind.text), step));
+        Check.False(delayResult.Ok, "步骤显式负等待应是错误：" + Describe(delayResult));
+        Check.True(delayResult.Issues.Any(i => i.Path == "/steps/0" && i.Key == "delayMs"
+                                               && i.Severity == IssueSeverity.error),
+            "负等待问题应指向步骤 delayMs");
+
+        Step negativeRetry = Step.Of("flow.set").WithText("name", "v").WithText("value", "1");
+        negativeRetry.Retry = -2;
+        ActionValidationResult retryResult = Validate(Program(Var("v", ValueKind.text), negativeRetry));
+        Check.False(retryResult.Ok, "步骤显式负重试应是错误");
+        Check.True(retryResult.Issues.Any(i => i.Path == "/steps/0" && i.Key == "retry"), "负重试指向 retry");
+
+        Step zeroExplicit = Step.Of("flow.set").WithText("name", "v").WithText("value", "1");
+        zeroExplicit.DelayMs = 0;
+        ActionValidationResult zeroResult = Validate(Program(Var("v", ValueKind.text), zeroExplicit));
+        Check.True(zeroResult.Ok, "显式 0 等待合法：" + Describe(zeroResult));
+    }
+
+    private static void EffectiveRetryWarnings()
+    {
+        ActionProgram program = Program(Step.Of("flow.set").WithText("name", "v").WithText("value", "1"));
+        program.Variables.Add(Var("v", ValueKind.text));
+        program.StepDefaults.Retry = 2;
+        program.Steps[0].RetryOn = "notFound";
+
+        ActionValidationResult follow = Validate(program);
+        Check.True(follow.Ok, "动作级默认重试生效时不该有错误：" + Describe(follow));
+        Check.False(follow.Issues.Any(i => i.Path.StartsWith("/steps/0", StringComparison.Ordinal)
+                                           && i.Key == "retryOn"),
+            "有效重试次数来自动作默认时，不提醒「重试次数是 0」：" + Describe(follow));
+
+        program.StepDefaults.Retry = 0;
+        ActionValidationResult noRetry = Validate(program);
+        Check.True(noRetry.Ok, "重试条件缺次数只是提醒：" + Describe(noRetry));
+        Check.True(Has(noRetry, IssueSeverity.warning, "/steps/0"), "有效重试 0 时提醒重试条件无效");
+
+        Step loop = Step.Of("flow.repeat").With("count", StepArg.FromNumber(1));
+        loop.Body.Add(Step.Of("flow.set").WithText("name", "v").WithText("value", "1"));
+        ActionProgram block = Program(Var("v", ValueKind.text), loop);
+        block.StepDefaults.Retry = 1;
+
+        ActionValidationResult inheritedBlock = Validate(block);
+        Check.True(inheritedBlock.Ok, "块步骤继承重试只是提醒：" + Describe(inheritedBlock));
+        Check.True(inheritedBlock.Issues.Any(i => i.Path == "/steps/0" && i.Key == "retry"
+                                                  && i.Severity == IssueSeverity.warning),
+            "有效重试次数来自动作默认时提醒块步骤重试");
+
+        loop.Retry = 0;
+        ActionValidationResult overriddenBlock = Validate(block);
+        Check.False(overriddenBlock.Issues.Any(i => i.Path == "/steps/0" && i.Key == "retry"
+                                                    && i.Severity == IssueSeverity.warning),
+            "步骤显式重试 0 覆盖动作默认后不再提醒块步骤重试：" + Describe(overriddenBlock));
     }
 
     private static void LargeAction()

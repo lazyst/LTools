@@ -95,7 +95,7 @@ public partial class ActionEditorWindow
             Icon = IconPicker.SelectedIcon ?? "",
             Description = (DescriptionBox.Text ?? "").Trim(),
         };
-        WriteResidentSettings(program);
+        WriteRunSettings(program);
 
         // tolerant = true 时不会返回 null（填错的默认值按原文存），这里只是让编译器也放心。
         foreach (var variable in ReadVariables(tolerant: true) ?? new List<VariableDef>())
@@ -145,7 +145,7 @@ public partial class ActionEditorWindow
         NameBox.Text = program.Name ?? "";
         IconPicker.SelectedIcon = string.IsNullOrWhiteSpace(program.Icon) ? IconCatalog.Default : program.Icon;
         DescriptionBox.Text = program.Description ?? "";
-        ReadResidentSettings(program);
+        ReadRunSettings(program);
 
         _program.Variables.Clear();
         foreach (var variable in program.Variables) _program.Variables.Add(variable.Clone());

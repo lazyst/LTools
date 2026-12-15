@@ -21,6 +21,7 @@ internal static class PuritySuite
     public static void Register(List<SelfTestCase> cases)
     {
         cases.Add(new("purity", "步骤行 chip 矩阵", Chips));
+        cases.Add(new("purity", "动作级默认影响行 chip，步骤覆盖后回来", ChipsFromDefaults));
         cases.Add(new("purity", "chip 时长格式", ChipDuration));
         cases.Add(new("purity", "摘要最多取 3 个参数", SummaryCap));
         cases.Add(new("purity", "自动存盘写入 / 读回 / 删除", AutosaveRoundTrip));
@@ -68,6 +69,34 @@ internal static class PuritySuite
         blank.Note = "   ";
         Check.Equal(0, StepRowChips.Describe(blank).Count, "空白备注不产生 chip");
         Check.Equal("", StepNoteText.Flatten(blank.Note), "空白备注不产生行内文本");
+    }
+
+    private static void ChipsFromDefaults()
+    {
+        var defaults = new ActionStepDefaults
+        {
+            OnFail = FailMode.@continue,
+            DelayMs = 1500,
+            Retry = 2,
+            RetryDelayMs = 700,
+        };
+
+        var chips = StepRowChips.Describe(Step.Of("flow.delay"), defaults);
+        Check.Equal(3, chips.Count, "跟随动作默认时显示继续 / 重试 / 延迟 chip");
+        if (chips.Count == 3)
+        {
+            Check.Equal("失败继续", chips[0].Text, "继承失败继续");
+            Check.Equal("⟳2", chips[1].Text, "继承重试次数");
+            Check.Equal("延迟 1.5s", chips[2].Text, "继承执行后等待");
+            Check.Contains(chips[1].Tip, "700", "重试 chip 提示带动作默认间隔");
+        }
+
+        Step explicitStep = Step.Of("flow.delay");
+        explicitStep.OnFail = FailMode.stop;
+        explicitStep.DelayMs = 0;
+        explicitStep.Retry = 0;
+        Check.Equal(0, StepRowChips.Describe(explicitStep, defaults).Count,
+            "步骤显式覆盖后不再显示继承的 chip");
     }
 
     private static void ChipDuration()

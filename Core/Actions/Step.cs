@@ -186,23 +186,24 @@ public sealed class Step
     [JsonPropertyName("disabled")]
     public bool Disabled { get; set; }
 
+    /// <summary>失败时未显式覆盖（null）则跟随动作级默认。</summary>
     [JsonPropertyName("onFail")]
-    public FailMode OnFail { get; set; }
+    public FailMode? OnFail { get; set; }
 
-    /// <summary>执行完本步后等待的毫秒数（可取消）。</summary>
+    /// <summary>执行完本步后等待的毫秒数（可取消）；未显式覆盖（null）则跟随动作级默认。</summary>
     [JsonPropertyName("delayMs")]
-    public int DelayMs { get; set; }
+    public int? DelayMs { get; set; }
 
     /// <summary>
-    /// 失败后最多再试几次（0 = 不重试，默认）。只重试**这一步自己**抛的错：
-    /// 被停止、<c>flow.break</c> / <c>continue</c> / <c>return</c> 这类控制信号从不重试。
+    /// 失败后最多再试几次（0 = 不重试）；未显式覆盖（null）则跟随动作级默认。
+    /// 只重试**这一步自己**抛的错：被停止、<c>flow.break</c> / <c>continue</c> / <c>return</c> 这类控制信号从不重试。
     /// </summary>
     [JsonPropertyName("retry")]
-    public int Retry { get; set; }
+    public int? Retry { get; set; }
 
-    /// <summary>两次尝试之间等待的毫秒数（可被停止热键打断）。</summary>
+    /// <summary>两次尝试之间等待的毫秒数（可被停止热键打断）；未显式覆盖（null）则跟随动作级默认。</summary>
     [JsonPropertyName("retryDelayMs")]
-    public int RetryDelayMs { get; set; } = DefaultRetryDelayMs;
+    public int? RetryDelayMs { get; set; }
 
     /// <summary>
     /// 只重试这几类失败（逗号分隔的 <see cref="ActionErrors.Keys"/>，如 <c>notFound,timeout</c>）；
@@ -210,6 +211,10 @@ public sealed class Step
     /// </summary>
     [JsonPropertyName("retryOn")]
     public string? RetryOn { get; set; }
+
+    /// <summary>解析后的有效选项：未显式覆盖的字段跟随动作级默认。</summary>
+    public ResolvedStepOptions ResolveOptions(ActionStepDefaults? defaults = null) =>
+        StepOptions.Resolve(this, defaults);
 
     /// <summary>重试间隔的默认值（`retryDelayMs` 缺省时）。</summary>
     public const int DefaultRetryDelayMs = 500;

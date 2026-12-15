@@ -35,6 +35,7 @@ public sealed class ActionEngine
         var ctx = new StepContext(this, state, root, new Step { Unit = "<root>" })
         {
             Path = state.Options.PathPrefix ?? "",
+            StepDefaults = program.StepDefaults,
         };
 
         try
@@ -152,6 +153,7 @@ public sealed class ActionEngine
         {
             Depth = caller.Depth,
             ResourceRoot = caller.ResourceRoot,
+            StepDefaults = caller.StepDefaults,
         };
         RunSteps(new[] { step }, proxy, $"{caller.Path}/unit",
             caller.State.TryGetPosition(caller.Path, out _)
@@ -231,7 +233,8 @@ public sealed class ActionEngine
 
             long started = Environment.TickCount64;
             StepArgs? args = null;
-            int maxAttempts = Math.Clamp(step.Retry, 0, Step.MaxRetry) + 1;
+            ResolvedStepOptions options = StepOptions.Resolve(step, parent.StepDefaults);
+            int maxAttempts = Math.Clamp(options.Retry, 0, Step.MaxRetry) + 1;
             int attempt = 1;
             bool continued = false;
             parent.State.PushStep(path, label, unit);
@@ -301,7 +304,7 @@ public sealed class ActionEngine
 
                         if (attempt < maxAttempts && retryable)
                         {
-                            int wait = Math.Max(0, step.RetryDelayMs);
+                            int wait = Math.Max(0, options.RetryDelayMs);
                             parent.State.Options.Log?.Invoke(
                                 $"{label}「{unit.Spec.Name}」第 {attempt} 次失败，{wait} 毫秒后重试" +
                                 $"（最多 {maxAttempts} 次）：{ex.Message}");
@@ -318,7 +321,7 @@ public sealed class ActionEngine
                             continue;
                         }
 
-                        if (step.OnFail == FailMode.@continue)
+                        if (options.OnFail == FailMode.@continue)
                         {
                             parent.State.RecordError(unit, ex, label);
                             parent.State.FailedStepLabel ??= label;
@@ -351,7 +354,7 @@ public sealed class ActionEngine
             Trace(parent, step, unit.Spec, path, label, ctx, args,
                 StepTraceStatus.ok, started, null, attempt, maxAttempts);
 
-            if (step.DelayMs > 0 && !parent.State.Wait(step.DelayMs))
+            if (options.DelayMs > 0 && !parent.State.Wait(options.DelayMs))
                 throw new ActionAbortedException("已停止", userCancelled: true);
         }
     }
@@ -565,6 +568,7 @@ public sealed class ActionEngine
             Path = "/ui",
             Label = "界面事件",
             Depth = 1,
+            StepDefaults = state.Program.StepDefaults,
         };
 
         var values = new Dictionary<string, Value>(StringComparer.OrdinalIgnoreCase);
@@ -632,6 +636,7 @@ public sealed class ActionEngine
                         : $"{caller.Label} › 子动作「{label}」",
                 Depth = caller.Depth + 1,
                 ResourceRoot = resourceRoot,
+                StepDefaults = new ActionStepDefaults(),
             };
 
             // 「返回」是子动作自己的正常出口：吞掉信号，输出照常写回。
@@ -713,6 +718,7 @@ public sealed class ActionEngine
                 Depth = caller.Depth + 1,
                 ResourceRoot = resourceRoot,
                 ProgramOverride = program,
+                StepDefaults = program.StepDefaults,
             };
 
             try { RunSteps(program.Steps, ctx); }

@@ -181,6 +181,7 @@ public partial class ActionEditorWindow : Window
         ActionProgram? localOwner = null)
     {
         InitializeComponent();
+        UpdateRightPages();
         WindowChromeHelper.FixMaximize(this);
         _toolboxSearchDebounce = new SearchDebounce(150, BuildToolbox);
 
@@ -249,7 +250,7 @@ public partial class ActionEditorWindow : Window
         _baseTitle = Title;
         NameBox.Text = _isSubAction ? _program.Name : _draft!.Name;
         DescriptionBox.Text = _program.Description ?? "";
-        ReadResidentSettings(_program);
+        ReadRunSettings(_program);
         string? icon = _isSubAction ? _program.Icon : _draft!.Icon;
         IconPicker.SelectedIcon = string.IsNullOrWhiteSpace(icon) ? IconCatalog.Default : icon;
 
@@ -649,7 +650,9 @@ public sealed class StepRow : INotifyPropertyChanged
 
     /// <summary>状态 chip（跳过 / 失败继续 / ⟳3 / 延迟），空列表 = 不占地方。</summary>
     public IReadOnlyList<StepChip> Chips =>
-        _chips ??= Step == null ? Array.Empty<StepChip>() : StepRowChips.Describe(Step);
+        _chips ??= Step == null
+            ? Array.Empty<StepChip>()
+            : StepRowChips.Describe(Step, Program?.StepDefaults);
 
     public Visibility ChipsVisibility =>
         Chips.Count > 0 ? Visibility.Visible : Visibility.Collapsed;

@@ -164,11 +164,14 @@
 
 | 参数 / 单元 | 归谁 | 语义 |
 | --- | --- | --- |
-| `Step.DelayMs`（执行后等待） | 这一步本身 | 成功后再等；循环步骤是整段跑完后等一次 |
+| `Step.DelayMs`（执行后等待） | 这一步本身 | 成功后再等；循环步骤是整段跑完后等一次；未显式覆盖时跟随 `stepDefaults.delayMs` |
 | `intervalMs`（每轮间隔） | 循环单元 | 两轮之间等；最后一轮与「跳出」后不等 |
 | `flow.delay.ms` | 流程单元 | 无条件等 |
 | 单元 `timeoutMs` | 该单元 | `0` 只做一次 / `-1` 一直等（按停止热键）/ 其余 1–600000 ms |
-| `retryDelayMs` | 步骤重试 | 失败后到下一次重试之间等 |
+| `retryDelayMs` | 步骤重试 | 失败后到下一次重试之间等；未显式覆盖时跟随 `stepDefaults.retryDelayMs` |
+
+动作级默认 `program.stepDefaults`（`onFail` / `delayMs` / `retry` / `retryDelayMs`，缺省 stop / 0 / 0 / 500）是步骤字段
+未显式覆盖（`null` / 省略）时的来源；解析唯一入口 `StepOptions.Resolve`，子动作不继承调用方默认（用内置默认值）。
 
 **全局预算**（常驻运行不受限）：
 

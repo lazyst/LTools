@@ -67,7 +67,7 @@ public partial class ActionEditorWindow
         _program.Name = name;
         _program.Icon = IconPicker.SelectedIcon ?? "";
         _program.Description = (DescriptionBox.Text ?? "").Trim();
-        WriteResidentSettings(_program);
+        if (!TryWriteRunSettings(_program)) return false;
 
         _program.Variables.Clear();
         var variables = ReadVariables();
@@ -246,6 +246,8 @@ public partial class ActionEditorWindow
     private void StartRun(RunScope scope)
     {
         if (_running) return;
+
+        if (!TryWriteRunSettings(_program)) return;
 
         // 脚本动作：跑的是源码视图里现在的内容（不必先保存）。
         PushScriptSource();

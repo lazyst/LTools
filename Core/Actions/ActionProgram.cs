@@ -157,6 +157,22 @@ public sealed class ActionProgram
     /// <summary>值守退避的默认值。</summary>
     public const int DefaultRestartBackoffMs = 1000;
 
+    /// <summary>
+    /// 步骤没有显式覆盖时沿用的动作级默认选项（失败时 / 执行后等待 / 重试次数 / 重试间隔）。
+    /// 缺省即旧行为（stop / 0 / 0 / 500）。
+    /// </summary>
+    private ActionStepDefaults _stepDefaults = new();
+
+    [JsonPropertyName("stepDefaults")]
+    public ActionStepDefaults StepDefaults
+    {
+        get => _stepDefaults;
+        set => _stepDefaults = value ?? new ActionStepDefaults();
+    }
+
+    /// <summary>解析一步的有效选项：显式覆盖优先，否则跟随 <see cref="StepDefaults"/>。</summary>
+    public ResolvedStepOptions ResolveStepOptions(Step step) => StepOptions.Resolve(step, _stepDefaults);
+
     [JsonPropertyName("variables")]
     [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
     public List<VariableDef> Variables { get; } = new();
@@ -188,6 +204,7 @@ public sealed class ActionProgram
             Resident = Resident,
             Restart = Restart,
             RestartBackoffMs = RestartBackoffMs,
+            StepDefaults = StepDefaults.Clone(),
         };
 
         foreach (var variable in Variables) clone.Variables.Add(variable.Clone());

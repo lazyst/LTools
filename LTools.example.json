@@ -9,6 +9,12 @@
         "name": "网页标题",
         "icon": "globe",
         "description": "打开 example.com 并弹出标题；先在设置 → 连接 → 浏览器连接里启用并安装扩展",
+        "stepDefaults": {
+          "onFail": "stop",
+          "delayMs": 0,
+          "retry": 0,
+          "retryDelayMs": 500
+        },
         "variables": [
           { "key": "网页标题", "type": "text", "label": "网页标题" }
         ],
@@ -27,9 +33,7 @@
             "then": [],
             "elif": [],
             "else": [],
-            "disabled": false,
-            "onFail": "stop",
-            "delayMs": 0
+            "disabled": false
           },
           {
             "unit": "ui.toast",
@@ -43,9 +47,7 @@
             "then": [],
             "elif": [],
             "else": [],
-            "disabled": false,
-            "onFail": "stop",
-            "delayMs": 0
+            "disabled": false
           }
         ],
         "subActions": []
@@ -61,6 +63,12 @@
         "name": "ipconfig",
         "icon": "terminal",
         "description": "",
+        "stepDefaults": {
+          "onFail": "stop",
+          "delayMs": 0,
+          "retry": 0,
+          "retryDelayMs": 500
+        },
         "variables": [],
         "steps": [
           {
@@ -78,9 +86,7 @@
             "then": [],
             "elif": [],
             "else": [],
-            "disabled": false,
-            "onFail": "stop",
-            "delayMs": 0
+            "disabled": false
           }
         ],
         "subActions": []
@@ -95,6 +101,12 @@
         "name": "提示",
         "icon": "note",
         "description": "",
+        "stepDefaults": {
+          "onFail": "stop",
+          "delayMs": 0,
+          "retry": 0,
+          "retryDelayMs": 500
+        },
         "variables": [],
         "steps": [
           {
@@ -109,9 +121,7 @@
             "then": [],
             "elif": [],
             "else": [],
-            "disabled": false,
-            "onFail": "stop",
-            "delayMs": 0
+            "disabled": false
           }
         ],
         "subActions": []
@@ -129,6 +139,12 @@
         "resident": true,
         "restart": "onFailure",
         "restartBackoffMs": 1000,
+        "stepDefaults": {
+          "onFail": "stop",
+          "delayMs": 0,
+          "retry": 0,
+          "retryDelayMs": 500
+        },
         "variables": [],
         "steps": [
           {
@@ -140,9 +156,7 @@
             "then": [],
             "elif": [],
             "else": [],
-            "disabled": false,
-            "onFail": "stop",
-            "delayMs": 0
+            "disabled": false
           }
         ],
         "subActions": []

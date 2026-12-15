@@ -233,11 +233,14 @@ public static class StepText
             sb.Append(" @note=");
             WriteLiteral(Value.FromText(step.Note), sb);
         }
-        if (step.OnFail != FailMode.stop) sb.Append(" @onFail=").Append(step.OnFail);
-        if (step.DelayMs > 0) sb.Append(" @delay=").Append(step.DelayMs.ToString(CultureInfo.InvariantCulture));
-        if (step.Retry != 0) sb.Append(" @retry=").Append(step.Retry.ToString(CultureInfo.InvariantCulture));
-        if (step.RetryDelayMs != Step.DefaultRetryDelayMs)
-            sb.Append(" @retryDelay=").Append(step.RetryDelayMs.ToString(CultureInfo.InvariantCulture));
+        if (step.OnFail is { } onFail)
+            sb.Append(" @onFail=").Append(onFail);
+        if (step.DelayMs is { } delayMs)
+            sb.Append(" @delay=").Append(delayMs.ToString(CultureInfo.InvariantCulture));
+        if (step.Retry is { } retry)
+            sb.Append(" @retry=").Append(retry.ToString(CultureInfo.InvariantCulture));
+        if (step.RetryDelayMs is { } retryDelayMs)
+            sb.Append(" @retryDelay=").Append(retryDelayMs.ToString(CultureInfo.InvariantCulture));
         if (!string.IsNullOrEmpty(step.RetryOn))
             sb.Append(" @retryOn=").Append(ActionErrors.Normalize(step.RetryOn));
         if (step.Disabled) sb.Append(" @disabled");

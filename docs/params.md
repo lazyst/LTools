@@ -100,8 +100,15 @@ new InputSpec("timeoutMs", "最多等待", ValueKind.number, InputEditor.number,
 - 日常编辑：编辑器右栏抽屉（见 [action-editor.md](action-editor.md)），`StepFormView` 只回传
   `Saved` / `Cancelled` / `NavigateDelta` / `ContinueAdding`，不设 `DialogResult`、不关窗。
 - 独立使用：`StepEditorDialog` 薄壳。
-- 保存只有一条路径 `TrySave()`：写 `Out` / 失败策略 / 延迟 / 跳过 / 备注。空参数（含必填 / 空条件）
+- 保存只有一条路径 `TrySave()`：写 `Out` / 失败策略 / 延迟 / 重试 / 只重试 / 跳过 / 备注。空参数（含必填 / 空条件）
   也允许保存，只有格式填错（重试次数 / 间隔）才拦；缺什么由校验器标 error（行首 `✕`）。
+- 失败时 / 执行后等待 / 失败时重试 / 重试间隔四项各有「跟随动作」复选框：勾选 = 字段存 `null`，按动作级默认
+  （`program.stepDefaults`，见 [actions.md](actions.md#24-动作级默认步骤选项)）运行并在下方灰字显示当前继承值；
+  取消勾选 = 显式设置并覆盖动作默认（即使输入 0 / 500 也写入字段）。重试条件 `retryOn` 不属于动作级默认。
+- 表单构造时从 `Program.StepDefaults` 读默认；动作编辑器「运行」页改了默认会调 `UpdateActionDefaults` 实时刷新
+  继承提示、占位与「只重试」行显隐，不标脏。
+- 步骤选项标签旁有帮助问号图标（`Views/Controls/HelpIcon`，悬停鼠标旁说明、移开消失、不抢焦点）；
+  文案与「运行」页动作级默认说明一致，写清「跟随动作 / 取消勾选即覆盖」。
 - Enter / Esc 由表单自己收（多行框里 Enter 是换行）；**别给按钮挂 `IsDefault` / `IsCancel`**。
 - 目标步骤在编辑期间被撤销 / 删除 / 拖动过：提示「步骤已经变了」，不按旧下标写。
 

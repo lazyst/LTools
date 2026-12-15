@@ -45,7 +45,7 @@ public partial class ActionEditorWindow
 
         _program.Name = (NameBox.Text ?? "").Trim();
         _program.Icon = IconPicker.SelectedIcon ?? "";
-        WriteResidentSettings(_program);
+        if (!TryWriteRunSettings(_program)) return;
 
         ActionValidationResult result = ValidateCurrent();
 

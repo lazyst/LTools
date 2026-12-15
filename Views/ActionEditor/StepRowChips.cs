@@ -28,20 +28,22 @@ public sealed record StepChip(string Text, string Tip, bool Warn);
 internal static class StepRowChips
 {
     /// <summary>这一行要显示的全部 chip；没有就是空列表。</summary>
-    public static List<StepChip> Describe(Step step)
+    /// <param name="defaults">动作级默认步骤选项：未显式覆盖的字段按它显示。</param>
+    public static List<StepChip> Describe(Step step, ActionStepDefaults? defaults = null)
     {
         var chips = new List<StepChip>();
+        ResolvedStepOptions options = StepOptions.Resolve(step, defaults);
 
         if (step.Disabled)
             chips.Add(new StepChip("跳过", "这一步被跳过，不会执行（右键「启用步骤」恢复）", true));
 
-        if (step.OnFail == FailMode.@continue)
+        if (options.OnFail == FailMode.@continue)
             chips.Add(new StepChip("失败继续", "失败后记录错误，然后继续下一步", true));
 
-        if (step.Retry > 0)
+        if (options.Retry > 0)
         {
-            chips.Add(new StepChip($"⟳{step.Retry}",
-                $"失败后最多再试 {step.Retry} 次，每次间隔 {step.RetryDelayMs} 毫秒", true));
+            chips.Add(new StepChip($"⟳{options.Retry}",
+                $"失败后最多再试 {options.Retry} 次，每次间隔 {options.RetryDelayMs} 毫秒", true));
         }
 
         string only = ActionErrors.Describe(step.RetryOn);
@@ -51,9 +53,9 @@ internal static class StepRowChips
                 $"{only}的失败才重试，其余失败直接按失败策略处理", false));
         }
 
-        if (step.DelayMs > 0)
-            chips.Add(new StepChip($"延迟 {Duration(step.DelayMs)}",
-                $"这一步跑完后等 {step.DelayMs} 毫秒再往下", false));
+        if (options.DelayMs > 0)
+            chips.Add(new StepChip($"延迟 {Duration(options.DelayMs)}",
+                $"这一步跑完后等 {options.DelayMs} 毫秒再往下", false));
 
         return chips;
     }

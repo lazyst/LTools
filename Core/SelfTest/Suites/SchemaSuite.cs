@@ -50,6 +50,22 @@ internal static class SchemaSuite
         Check.Contains(json, "script.csharp", "schema 用注册表里的单元键");
         Check.True(json.Contains("codeFile", StringComparison.Ordinal), "script.csharp 的 codeFile 在 schema 里");
         Check.True(json.Contains("xamlFile", StringComparison.Ordinal), "ui.xaml 的 xamlFile 在 schema 里");
+
+        // 动作级默认步骤选项也在 schema 顶层，步骤的四个选项允许 null（= 跟随动作）。
+        JsonObject rootProperties = (JsonObject)schema["properties"]!;
+        Check.True(rootProperties.ContainsKey("stepDefaults"), "schema 顶层有 stepDefaults");
+        var stepProperties = (JsonObject)step["properties"]!;
+        foreach (string key in new[] { "onFail", "delayMs", "retry", "retryDelayMs" })
+        {
+            Check.True(stepProperties.ContainsKey(key), "步骤字段 " + key + " 在 schema 里");
+            string typeText = stepProperties[key]!["type"]?.ToJsonString() ?? "";
+            Check.Contains(typeText, "null", "步骤字段 " + key + " 允许 null（跟随动作）");
+        }
+
+        IReadOnlyList<SchemaIssue> draft = ActionSchema.ValidateJson(
+            """{ "name": "默认", "stepDefaults": { "onFail": "continue", "delayMs": 10, "retry": 2, "retryDelayMs": 200 }, "steps": [ { "unit": "flow.set", "in": { "name": "v", "value": "1" } } ] }""");
+        Check.False(draft.Any(i => i.Severity == IssueSeverity.error),
+            "带动作级默认的 JSON 不该有 schema error：" + string.Join(" / ", draft.Select(i => i.Message)));
     }
 
     private static void Pointers()

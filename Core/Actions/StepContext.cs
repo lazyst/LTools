@@ -35,6 +35,12 @@ public sealed class StepContext
     /// </summary>
     internal ActionProgram? ProgramOverride { get; init; }
 
+    /// <summary>
+    /// 当前执行单元沿用的动作级默认步骤选项：根动作 / 内联草稿取各自动作的 StepDefaults，
+    /// 子动作使用内置默认（<see cref="ActionStepDefaults"/> 的默认值）。
+    /// </summary>
+    public ActionStepDefaults StepDefaults { get; init; } = new();
+
     /// <summary>步骤路径（<c>/steps/2/then/0</c>）：运行轨迹与编辑器定位用，与运行时步数无关。</summary>
     public string Path { get; internal set; } = "";
 
@@ -181,6 +187,7 @@ public sealed class StepContext
         {
             ResourceRoot = ResourceRoot,
             ProgramOverride = ProgramOverride,
+            StepDefaults = StepDefaults,
         };
     }
 }

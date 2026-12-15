@@ -286,9 +286,8 @@ public partial class ActionEditorWindow
 
         DrawerHost.Content = _frame.Form;
 
-        ParamsPage.Visibility = Visibility.Visible;
-        VariablesPage.Visibility = Visibility.Collapsed;
         if (ParamsTab.IsChecked != true) ParamsTab.IsChecked = true;
+        UpdateRightPages();
 
         ApplyDrawerWidth();
     }
@@ -303,8 +302,6 @@ public partial class ActionEditorWindow
 
         _frame = null;
         DrawerHost.Content = null;
-        ParamsPage.Visibility = Visibility.Collapsed;
-        VariablesPage.Visibility = Visibility.Visible;
         if (!_rightCollapsed)
         {
             // 抽屉可能在右栏展开动画途中被关掉：先停掉旧动画再定宽度，别让 Completed 再改回去。
@@ -313,6 +310,7 @@ public partial class ActionEditorWindow
         }
 
         if (VariablesTab.IsChecked != true) VariablesTab.IsChecked = true;
+        UpdateRightPages();
     }
 
     /// <summary>
@@ -488,21 +486,27 @@ public partial class ActionEditorWindow
 
     // ============ 右栏 tab ============
 
+    /// <summary>按选中的 tab 只切换四页的显示 / 隐藏：不重建内容，输入、焦点与滚动位置都留着。</summary>
+    private void UpdateRightPages()
+    {
+        if (BasicPage == null || VariablesPage == null || RunPage == null || ParamsPage == null) return;
+
+        BasicPage.Visibility = BasicTab?.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        VariablesPage.Visibility = VariablesTab?.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        RunPage.Visibility = RunTab?.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        ParamsPage.Visibility = ParamsTab?.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        if (ParamsEmptyHint != null)
+        {
+            ParamsEmptyHint.Visibility = ParamsTab?.IsChecked == true && !DrawerOpen
+                ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
     private void RightTab_Checked(object sender, RoutedEventArgs e)
     {
-        // 构造期 XAML 还没建完，Checked 可能比字段更早到。
-        if (VariablesPage == null || ParamsPage == null || ParamsTab == null) return;
-
-        if (ParamsTab.IsChecked == true && !DrawerOpen)
-        {
-            // 没有正在编辑的步骤时「参数」页是空的：直接弹回「变量」。
-            if (VariablesTab.IsChecked != true) VariablesTab.IsChecked = true;
-            return;
-        }
-
-        bool showParams = ParamsTab.IsChecked == true;
-        VariablesPage.Visibility = showParams ? Visibility.Collapsed : Visibility.Visible;
-        ParamsPage.Visibility = showParams ? Visibility.Visible : Visibility.Collapsed;
+        // 构造期 XAML 还没建完，Checked 可能比所有页面字段更早到。
+        if (BasicPage == null || VariablesPage == null || RunPage == null || ParamsPage == null) return;
+        UpdateRightPages();
     }
 
     // ============ 窗口收尾 ============
