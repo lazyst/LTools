@@ -1,8 +1,12 @@
 using System;
 using System.ComponentModel;
+using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Media;
+using LTools.Core;
 using LTools.Core.Link;
+using LTools.Features;
 
 namespace LTools.Views;
 
@@ -18,20 +22,35 @@ namespace LTools.Views;
 /// 用户点取消 / 按 Esc / 关窗口都发一次 <c>browser.pick.cancel</c>，页面里的覆盖层立刻收尾；
 /// 主程序中途断开时 <see cref="BrowserPickBridge.Lost"/> 把窗口收成一条原因。
 /// </para>
+/// <para>
+/// 「自动跳转」默认关、开关状态记在 <c>settings.json</c> 的 <c>Browser.PickAutoJump</c>。
+/// 开启时拾取开始或中途打开开关都立刻把浏览器切前台；任何结束路径按结束时的开关状态切回发起本次取值的
+/// 编辑窗口。切换失败不报错阻塞，退回手动操作（见 <see cref="BrowserPickAutoJump"/>）。
+/// </para>
 /// </remarks>
 public partial class BrowserPickProgressWindow : Window
 {
     private readonly string _token = Guid.NewGuid().ToString("N");
+    private readonly BrowserPickAutoJump _autoJump = new();
+    private readonly IntPtr _editorHwnd;
     private BrowserPickResultDto? _picked;
     private bool _done;
+    private bool _pickStarted;
+    private bool _syncingAutoJump;
 
     private BrowserPickProgressWindow(Window? owner)
     {
         InitializeComponent();
+        _editorHwnd = ResolveEditorHandle(owner);
         if (owner != null) Owner = owner;
         Topmost = owner?.Topmost ?? false;
         ShowInTaskbar = owner == null;
         WindowSizing.CenterWhenNoOwner(this, owner);
+
+        _autoJump.Initialize(AppState.Browser.PickAutoJump);
+        _syncingAutoJump = true;
+        AutoJumpBox.IsChecked = _autoJump.Enabled;
+        _syncingAutoJump = false;
 
         BrowserPickBridge.Result += OnResult;
         BrowserPickBridge.Lost += OnLost;
@@ -76,10 +95,50 @@ public partial class BrowserPickProgressWindow : Window
         {
             _done = true;
             ShowError(error ?? "没能开始拾取");
+            SwitchBackToEditor();
             return;
         }
 
         StatusText.Text = "等待你在浏览器里点选…";
+        _pickStarted = true;
+        if (_autoJump.OnPickStarted()) RequestFocusBrowser();
+    }
+
+    private void AutoJumpBox_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_syncingAutoJump) return;
+        bool on = AutoJumpBox.IsChecked == true;
+        bool focusNow = _autoJump.SetEnabled(on);
+        Settings.SetBrowserPickAutoJump(on);
+        if (focusNow && _pickStarted) RequestFocusBrowser();
+    }
+
+    private void RequestFocusBrowser() => _ = BrowserPickBridge.FocusAsync(_token);
+
+    private void SwitchBackToEditor()
+    {
+        if (!_autoJump.OnEnded()) return;
+        IntPtr hwnd = _editorHwnd;
+        if (hwnd == IntPtr.Zero) return;
+        _ = Task.Run(() =>
+        {
+            bool ok = WindowAction.TryActivateWindow(hwnd);
+            if (ok) AppLog.Info("Browser", "自动跳转：已切回编辑窗口");
+            else AppLog.Warn("Browser", "自动跳转：切回编辑窗口失败（窗口可能已关闭）");
+        });
+    }
+
+    /// <summary>发起本次取值的窗口（编辑器 / 面板等，传入的 Owner），不是假设的主窗口。</summary>
+    private static IntPtr ResolveEditorHandle(Window? owner)
+    {
+        if (owner != null)
+        {
+            IntPtr handle = new WindowInteropHelper(owner).Handle;
+            if (handle != IntPtr.Zero) return handle;
+        }
+
+        Window? main = Application.Current?.MainWindow;
+        return main != null ? new WindowInteropHelper(main).Handle : IntPtr.Zero;
     }
 
     private void OnResult(BrowserPickEvent evt)
@@ -92,6 +151,7 @@ public partial class BrowserPickProgressWindow : Window
     {
         if (_done) return;
         _done = true;
+        SwitchBackToEditor();
 
         if (evt.Ok && evt.Result is { } result)
         {
@@ -117,6 +177,7 @@ public partial class BrowserPickProgressWindow : Window
             if (_done) return;
             _done = true;
             ShowError("主程序连接已断开，这次拾取没有结果");
+            SwitchBackToEditor();
         }));
     }
 
@@ -133,6 +194,7 @@ public partial class BrowserPickProgressWindow : Window
         if (_done) return;
         _done = true;
         BrowserPickBridge.Cancel(_token);
+        SwitchBackToEditor();
     }
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();

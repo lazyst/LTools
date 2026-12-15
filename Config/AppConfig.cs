@@ -117,6 +117,12 @@ public sealed class BrowserConfig
     /// 单个步骤仍然可以用 <c>active</c> 覆盖。
     /// </summary>
     public bool OpenInBackground { get; set; }
+
+    /// <summary>
+    /// 动作编辑器「拾取网页元素」弹窗的「自动跳转」开关（默认关）：
+    /// 开启后拾取时自动把浏览器切到前台，点选结束（成功 / 取消 / 失败 / 关闭）后自动切回编辑窗口。
+    /// </summary>
+    public bool PickAutoJump { get; set; }
 }
 
 /// <summary>

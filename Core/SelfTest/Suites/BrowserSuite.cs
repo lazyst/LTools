@@ -3,8 +3,10 @@ using System.Diagnostics;
 using System.IO.Pipes;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using LTools.Config;
 using LTools.Core.Actions;
 using LTools.Core.Link;
+using LTools.Features;
 using LTools.Features.Browser;
 using LTools.Features.Units.Browser;
 
@@ -40,6 +42,8 @@ internal static class BrowserSuite
         cases.Add(new SelfTestCase("browser", "拾取器：定位器参数契约", PickerContract));
         cases.Add(new SelfTestCase("browser", "拾取器：跨进程消息往返", PickProtocol));
         cases.Add(new SelfTestCase("browser", "拾取器：执行器开始 / 取消 / 超时", PickExecutor));
+        cases.Add(new SelfTestCase("browser", "拾取器：自动跳转偏好默认与落盘往返", PickAutoJumpPreference));
+        cases.Add(new SelfTestCase("browser", "拾取器：自动跳转开关状态与结束决策", PickAutoJumpState));
     }
 
     private static void LocatorParsing()
@@ -912,11 +916,171 @@ internal static class BrowserSuite
             PickExecutorSingleFlight(events, signal);
             PickExecutorTimeout(events, signal);
             PickExecutorOldExtension(events, signal);
+            PickExecutorFocus(events, signal);
         }
         finally
         {
             BrowserPickHost.EventObserver = null;
             BrowserPickHost.SessionResolver = null;
+            BrowserPickHost.BrowserWindowActivator = null;
+        }
+    }
+
+    private static void PickAutoJumpPreference()
+    {
+        Check.False(new BrowserConfig().PickAutoJump, "自动跳转默认关闭");
+
+        string root = TempDir("autojump");
+        string anchor = Path.Combine(root, "LTools.json");
+        try
+        {
+            SettingsStore.Modify(anchor, s =>
+            {
+                s.Browser ??= new BrowserConfig();
+                s.Browser.PickAutoJump = true;
+            });
+            Check.True(SettingsStore.Read(anchor).Browser.PickAutoJump, "打开后写入 settings.json 并能读回");
+            string json = File.ReadAllText(ConfigBundle.SettingsPath(anchor));
+            Check.Contains(json, "\"PickAutoJump\": true", "settings.json 有 PickAutoJump 字段");
+
+            SettingsStore.Modify(anchor, s =>
+            {
+                s.Browser ??= new BrowserConfig();
+                s.Browser.PickAutoJump = false;
+            });
+            Check.False(SettingsStore.Read(anchor).Browser.PickAutoJump, "关闭后写入并能读回");
+        }
+        finally
+        {
+            TryDeleteDir(root);
+        }
+    }
+
+    private static void PickAutoJumpState()
+    {
+        var defaultOff = new BrowserPickAutoJump();
+        defaultOff.Initialize(false);
+        Check.False(defaultOff.Enabled, "默认关");
+        Check.False(defaultOff.OnPickStarted(), "关闭时拾取开始不切浏览器");
+        Check.False(defaultOff.OnEnded(), "关闭时结束不切回");
+
+        var rememberedOn = new BrowserPickAutoJump();
+        rememberedOn.Initialize(true);
+        Check.True(rememberedOn.OnPickStarted(), "记住开着：拾取开始切浏览器");
+        Check.True(rememberedOn.OnEnded(), "记住开着：结束切回编辑窗口");
+        Check.False(rememberedOn.OnEnded(), "重复结束不重复切回");
+
+        var midOn = new BrowserPickAutoJump();
+        midOn.Initialize(false);
+        Check.False(midOn.OnPickStarted(), "初始关：开始不切");
+        Check.True(midOn.SetEnabled(true), "中途从关切到开：立刻切浏览器");
+        Check.False(midOn.SetEnabled(true), "已开着再点不重复切");
+        Check.True(midOn.OnEnded(), "结束时开着：切回编辑窗口");
+
+        var midOff = new BrowserPickAutoJump();
+        midOff.Initialize(false);
+        Check.True(midOff.SetEnabled(true), "中途打开 → 切浏览器");
+        midOff.SetEnabled(false);
+        Check.False(midOff.OnEnded(), "结束前关掉：按结束状态不切回");
+
+        var toggleAgain = new BrowserPickAutoJump();
+        toggleAgain.Initialize(false);
+        Check.True(toggleAgain.SetEnabled(true), "关→开切浏览器");
+        Check.False(toggleAgain.SetEnabled(false), "开→关不切");
+        Check.True(toggleAgain.SetEnabled(true), "再开→再切浏览器");
+
+        var ended = new BrowserPickAutoJump();
+        ended.Initialize(false);
+        Check.False(ended.OnEnded(), "失败 / 取消等结束路径：关着不回切");
+        Check.False(ended.SetEnabled(true), "拾取已结束后再开关不切浏览器");
+        Check.False(ended.OnEnded(), "已结束再调用不重复回切");
+    }
+
+    private static void PickExecutorFocus(
+        ConcurrentQueue<BrowserPickEvent> events, AutoResetEvent signal)
+    {
+        BrowserPickHost.BrowserWindowActivator = (_, _) => true;
+        bool focusSeen = false;
+        bool pickFlag = false;
+
+        BrowserBridge bridge = ConnectFakePick(command =>
+        {
+            string method = command["method"]?.GetValue<string>() ?? "";
+            if (method == "element.pick")
+            {
+                Thread.Sleep(120);
+                return new FakePickReply(true, new JsonObject { ["locator"] = "css=#ok" }, null, null);
+            }
+
+            if (method == "tabs.focus")
+            {
+                focusSeen = true;
+                pickFlag = command["params"]?["pick"]?.GetValue<bool>() ?? false;
+                return new FakePickReply(true, new JsonObject { ["windowId"] = 7 }, null, null);
+            }
+
+            return new FakePickReply(true, new JsonObject(), null, null);
+        }, out NamedPipeServerStream server);
+
+        try
+        {
+            BrowserPickHost.SessionResolver = (_, _) => bridge;
+            Check.True(StartPick("focus-1", 5000).Started, "开始拾取（自动跳转）");
+            LinkMessage reply = BrowserPickHost.Handle(LinkMessage.Request(3, BrowserPickMethods.Focus,
+                new BrowserPickFocusRequest("focus-1")));
+            Check.True(reply.Read<BrowserPickFocusReply>()?.Focused == true, "切浏览器请求成功");
+            Check.True(focusSeen, "假 Host 收到 tabs.focus");
+            Check.True(pickFlag, "tabs.focus 带 pick=true 命中正在拾取的标签");
+
+            BrowserPickEvent evt = WaitPick(events, signal, "focus-1");
+            Check.True(evt.Ok && evt.Result?.Locator == "css=#ok", "切浏览器后拾取仍正常返回");
+
+            LinkMessage late = BrowserPickHost.Handle(LinkMessage.Request(4, BrowserPickMethods.Focus,
+                new BrowserPickFocusRequest("focus-1")));
+            Check.False(late.Read<BrowserPickFocusReply>()?.Focused ?? true, "拾取结束后不再切浏览器");
+        }
+        finally
+        {
+            BrowserPickHost.SessionResolver = null;
+            bridge.Dispose();
+            server.Dispose();
+        }
+
+        // 旧扩展不认 tabs.focus：只回报失败，拾取照常完成（退回手动切换）。
+        bool oldFocusCalled = false;
+        BrowserBridge oldBridge = ConnectFakePick(command =>
+        {
+            string method = command["method"]?.GetValue<string>() ?? "";
+            if (method == "tabs.focus")
+            {
+                oldFocusCalled = true;
+                return new FakePickReply(true, null, "precondition", "未知命令：tabs.focus");
+            }
+
+            if (method == "element.pick")
+            {
+                Thread.Sleep(120);
+                return new FakePickReply(true, new JsonObject { ["locator"] = "css=#old" }, null, null);
+            }
+            return new FakePickReply(true, new JsonObject(), null, null);
+        }, out NamedPipeServerStream oldServer, version: "1.7.0");
+
+        try
+        {
+            BrowserPickHost.SessionResolver = (_, _) => oldBridge;
+            Check.True(StartPick("focus-old", 5000).Started, "旧扩展开始拾取");
+            LinkMessage reply = BrowserPickHost.Handle(LinkMessage.Request(5, BrowserPickMethods.Focus,
+                new BrowserPickFocusRequest("focus-old")));
+            Check.True(oldFocusCalled, "旧扩展收到 tabs.focus 但仍按未知命令拒绝");
+            Check.False(reply.Read<BrowserPickFocusReply>()?.Focused ?? true, "旧扩展切浏览器返回失败");
+            BrowserPickEvent evt = WaitPick(events, signal, "focus-old");
+            Check.True(evt.Ok && evt.Result?.Locator == "css=#old", "切浏览器失败不阻塞拾取");
+        }
+        finally
+        {
+            BrowserPickHost.SessionResolver = null;
+            oldBridge.Dispose();
+            oldServer.Dispose();
         }
     }
 

@@ -17,6 +17,12 @@ internal static class BrowserPickMethods
     /// <summary>取消拾取（宿主 → 执行器）。负载 <see cref="BrowserPickCancelRequest"/>。</summary>
     public const string Cancel = "browser.pick.cancel";
 
+    /// <summary>
+    /// 把正在拾取的浏览器标签页 / 窗口切到前台（宿主 → 执行器，自动跳转开关开启时用）。
+    /// 负载 <see cref="BrowserPickFocusRequest"/>；失败只回报原因，不打断拾取。
+    /// </summary>
+    public const string Focus = "browser.pick.focus";
+
     /// <summary>拾取结束：成功 / 取消 / 超时都用这一条推回宿主。负载 <see cref="BrowserPickEvent"/>。</summary>
     public const string EventResult = "browser.pick.event";
 }
@@ -33,6 +39,12 @@ internal sealed record BrowserPickStartReply(bool Started, string? Error = null)
 
 /// <summary>取消某个拾取（<see cref="Token"/> 是开始时的票号）。</summary>
 internal sealed record BrowserPickCancelRequest(string Token);
+
+/// <summary>把这次拾取的浏览器窗口切到前台（<see cref="Token"/> 是开始时的票号）。</summary>
+internal sealed record BrowserPickFocusRequest(string Token);
+
+/// <summary>切浏览器到前台的结果；失败时 <see cref="Error"/> 给原因，宿主只记日志不打断拾取。</summary>
+internal sealed record BrowserPickFocusReply(bool Focused, string? Error = null);
 
 /// <summary>拾取器为同一个元素生成的一套候选定位器与其当前匹配数。</summary>
 internal sealed record BrowserPickCandidateDto(string Kind, string Locator, int Matches);

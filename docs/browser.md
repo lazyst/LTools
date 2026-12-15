@@ -70,7 +70,7 @@ browser-extension/（MV3，随包，用户本地加载）
 - `content.js`：页面代理。定位、点击、填写、取值。操作同步返回，长等待由 LTools 侧轮询。
 - `popup.html/js`：显示连接状态，给用户确认扩展活着。
 
-命令面（`background.js` 的 `dispatch`）：`ping`、`cancel`、`tabs.list/create/newWindow/activate/close/info`、
+命令面（`background.js` 的 `dispatch`）：`ping`、`cancel`、`tabs.list/create/newWindow/activate/close/info/focus`、
 `page.navigate/reload/back/forward/info/capture/captureRegion/metrics/scrollTo`、`script.execute`、
 `cookies.get/set/delete`、`downloads.click/get`、`network.list/wait`、
 `element.find/click/type/press/hover/select/check/focus/scroll/getText/getHtml/getAttribute/getValue/getCount/probe/upload/uploadBegin/uploadChunk/uploadEnd/uploadAbort/extractList/fillForm/pick/cancel`。
@@ -97,9 +97,12 @@ browser-extension/（MV3，随包，用户本地加载）
 - 元素被覆盖层挡住（`pointer-events:none`、自定义控件）时，`auto` 模式会退回合成点击；
   `cdp` 模式按 `notfound` 失败，不会悄悄换实现。
 - 扩展版本：`manifest.json`、`background.js` 的 `VERSION`、`BrowserProtocol.ExtensionVersion` 三处同步为
-  `1.7.0`。本批新增的表单定位、可见优先、拾取候选与探针诊断都在 1.7.0 扩展侧；旧扩展连新程序执行任何
-  `element.*` 操作（含 `browser.pick` 与只读探针）会按 `precondition` 提示先「安装 / 修复扩展」并到扩展页
-  「重新加载」，不会静默按旧规则跑。协议新字段（拾取结果的 `candidates`）是可选字段，旧字段保持不变。
+  `1.7.1`。1.7.1 新增拾取自动跳转用的 `tabs.focus`（不进标签页命令队列，把正在拾取的标签页所在窗口切前台，
+  最小化时先还原）；1.7.0 的表单定位、可见优先、拾取候选、探针诊断与 1.7.1 的自动跳转都在扩展侧；旧扩展连新程序
+  执行任何 `element.*` 操作（含 `browser.pick` 与只读探针）会按 `precondition` 提示先「安装 / 修复扩展」并到
+  扩展页「重新加载」，不会静默按旧规则跑。1.7.0 扩展仍可正常拾取，只是自动跳转的 `tabs.focus` 会按未知命令
+  失败并退回手动切换（不阻塞拾取）；要自动跳转需升到 1.7.1。协议新字段（拾取结果的 `candidates`）是可选字段，
+  旧字段保持不变。
 
 ## 4. 定位器
 
@@ -161,6 +164,13 @@ css=.row >> nth=2  # 第 2 个，从 1 开始
 - 动作编辑器在宿主、浏览器会话在执行器：`browser.pick.start`（带 token）→ 执行器调 `element.pick` →
   `browser.pick.event` 按 token 推回；取消走 `browser.pick.cancel`，执行器转发 `element.cancel` 清覆盖层。
   这条链路不复用试运行，不占运行互斥，也不写运行记录。
+- **自动跳转开关**：等待弹窗里有一个复选框「自动跳转：切到浏览器，选完切回编辑窗口」，默认关闭；
+  开关状态记在 `configs/settings.json` 的 `Browser.PickAutoJump`，下次打开沿用。关闭时行为与旧版完全一致。
+  开启时：拾取真正开始后宿主经 `browser.pick.focus` 让执行器调扩展 `tabs.focus`，把这次拾取的标签页 / 窗口
+  切到前台（最小化先还原）；弹窗打开期间从关切到开也立刻切一次。任何结束路径（选中回填、取消按钮 / Esc、
+  超时 / 失败、主程序断开、关窗口）只处理一次，按**结束时的开关状态**决定是否把发起本次取值的编辑窗口
+  （窗口句柄在打开弹窗时记下，不假设主窗口）切回前台；结束前关掉开关就不切回。切浏览器失败 / 没连上扩展 /
+  旧扩展不认命令时只记日志、不报错不阻塞，退回手动切换；编辑窗口已关闭时切回静默跳过。
 
 ## 4.2 MCP 探索工具
 
@@ -367,6 +377,7 @@ manifest），并刷新副本里的 `browser-host.json`。刷新失败只记日�
 | `InputMode` | `auto` | `auto` = 优先真实输入，失败退回合成事件；`synthetic` = 只用合成事件；`cdp` = 只用真实输入 |
 | `AllowedHosts` | `*` | 允许操作的站点：换行分隔，`*.example.com` 含子域，`*` = 不限制；`file:` 需显式写 |
 | `OpenInBackground` | `false` | 「打开网页」默认在后台打开（不抢焦点）；单个步骤用「前台 / 后台」覆盖 |
+| `PickAutoJump` | `false` | 动作编辑器「拾取网页元素」弹窗的自动跳转开关（切到浏览器，结束切回编辑窗口）；下次打开沿用 |
 
 站点白名单由扩展按当前标签 URL 执行（每条命令随 `allowedHosts` 下发）：
 `page.navigate` / `tabs.create` 先查目标地址，导航完成后再查最终地址；标签页列表只返回白名单内的标签。

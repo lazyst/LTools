@@ -3,7 +3,7 @@
 // 协议：{ id, method, params } -> { id, ok, result } / { id, ok:false, error:{code,message} }
 
 const NATIVE_HOST = "com.lazyst.ltools.browser";
-const VERSION = "1.7.0";
+const VERSION = "1.7.1";
 
 let port = null;
 let reconnectTimer = null;
@@ -502,6 +502,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 
 // 正在执行的命令（id → {method, params}）。取消时用来找到目标标签页。
 const running = new Map();
+// 正在拾取的标签页：tabs.focus 中途切回浏览器时用它，别被用户当前所在的别的标签带偏。
+let activePickTabId = 0;
 
 async function handleCommand(msg) {
   if (!msg || typeof msg.method !== "string") {
@@ -516,6 +518,8 @@ async function handleCommand(msg) {
       params.tab = tab.id;
     } catch { /* dispatch 会给出明确错误 */ }
   }
+  const pickTabId = msg.method === "element.pick" ? Number(params.tab) || 0 : 0;
+  if (pickTabId) activePickTabId = pickTabId;
   if (msg.method !== "cancel") running.set(msg.id, { method: msg.method, params });
   try {
     const result = await dispatch(msg.method, params);
@@ -526,6 +530,7 @@ async function handleCommand(msg) {
     return errorReply(msg.id, code, message);
   } finally {
     running.delete(msg.id);
+    if (pickTabId && activePickTabId === pickTabId) activePickTabId = 0;
   }
 }
 
@@ -948,6 +953,9 @@ async function dispatchInner(method, params) {
     case "tabs.activate":
       return tabsActivate(params);
 
+    case "tabs.focus":
+      return tabsFocus(params);
+
     case "tabs.close":
       return tabsClose(params);
 
@@ -1134,6 +1142,28 @@ async function tabsActivate(params) {
   }
   const fresh = await chrome.tabs.get(tab.id);
   return { tab: summarize(fresh) };
+}
+
+// 自动跳转：把目标标签 / 窗口切到前台，最小化的窗口先还原。不进 TabScopedMethods 队列，
+// 否则拾取本身占着同一标签页的队列，中途打开开关就切不过去。
+async function tabsFocus(params) {
+  let tab = null;
+  if (params.pick === true && activePickTabId) {
+    tab = await chrome.tabs.get(activePickTabId).catch(() => null);
+  }
+  if (!tab) tab = await resolveTab(params, false);
+  if (!tab.active) {
+    try { await chrome.tabs.update(tab.id, { active: true }); } catch { /* 标签可能已关 */ }
+  }
+  try {
+    const win = await chrome.windows.get(tab.windowId);
+    if (win && win.state === "minimized") {
+      await chrome.windows.update(tab.windowId, { state: "normal" });
+    }
+  } catch { /* 窗口可能已关 */ }
+  try { await chrome.windows.update(tab.windowId, { focused: true }); } catch { /* 窗口可能已关 */ }
+  const fresh = await chrome.tabs.get(tab.id).catch(() => tab);
+  return { tab: summarize(fresh), windowId: tab.windowId };
 }
 
 async function tabsClose(params) {

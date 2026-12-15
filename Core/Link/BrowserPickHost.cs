@@ -5,9 +5,11 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using LTools.Core.Actions;
+using LTools.Features;
 using LTools.Features.Browser;
 using LTools.Features.Running;
 using LTools.Features.Units.Browser;
+using LTools.Native;
 
 namespace LTools.Core.Link;
 
@@ -30,6 +32,8 @@ internal static class BrowserPickHost
     private static readonly object Gate = new();
     private static CancellationTokenSource? _cts;
     private static string? _token;
+    private static BrowserBridge? _bridge;
+    private static TaskCompletionSource<BrowserBridge?>? _bridgeReady;
 
     /// <summary>自测 / 冒烟用：替代 <see cref="BrowserSessions.Require"/>（正式运行时为 null）。</summary>
     internal static Func<string?, int, BrowserBridge>? SessionResolver;
@@ -37,14 +41,18 @@ internal static class BrowserPickHost
     /// <summary>自测 / 冒烟用：直接观察结果事件（正式运行时为 null，结果走链路推回宿主）。</summary>
     internal static Action<BrowserPickEvent>? EventObserver;
 
-    /// <summary>这两条方法名归这里处理（同步入口与异步链路共用一张名单）。</summary>
+    /// <summary>自测用：替代 Win32 激活浏览器窗口（正式运行时为 null，走 WindowFinder + WindowAction）。</summary>
+    internal static Func<BrowserHostInfo, string, bool>? BrowserWindowActivator;
+
+    /// <summary>这些方法名归这里处理（同步入口与异步链路共用一张名单）。</summary>
     public static bool IsCommand(string method) =>
-        method is BrowserPickMethods.Start or BrowserPickMethods.Cancel;
+        method is BrowserPickMethods.Start or BrowserPickMethods.Cancel or BrowserPickMethods.Focus;
 
     /// <summary>处理一条拾取命令；不是这些方法时返回 null（调用方回「未知命令」）。</summary>
     public static Task<LinkMessage>? TryHandleAsync(LinkChannel channel, LinkMessage request)
     {
         if (!IsCommand(request.Method)) return null;
+        if (request.Method == BrowserPickMethods.Focus) return FocusAsync(request);
         return Task.FromResult(Handle(request));
     }
 
@@ -53,6 +61,7 @@ internal static class BrowserPickHost
     {
         BrowserPickMethods.Start => Start(request),
         BrowserPickMethods.Cancel => Cancel(request),
+        BrowserPickMethods.Focus => FocusAsync(request).GetAwaiter().GetResult(),
         _ => LinkMessage.Response(request, error: "未知的网页拾取命令：" + request.Method),
     };
 
@@ -73,6 +82,9 @@ internal static class BrowserPickHost
 
             _cts = cts;
             _token = req.Token;
+            _bridge = null;
+            _bridgeReady = new TaskCompletionSource<BrowserBridge?>(
+                TaskCreationOptions.RunContinuationsAsynchronously);
         }
 
         _ = Task.Run(() => RunAsync(req, cts));
@@ -98,6 +110,109 @@ internal static class BrowserPickHost
         return LinkMessage.Response(request);
     }
 
+    /// <summary>
+    /// 把这次拾取的浏览器标签页 / 窗口切到前台（自动跳转开关）。等会话解析就绪后调扩展的
+    /// <c>tabs.focus</c>；旧扩展不认识这条命令时只回报原因，拾取继续，退回手动切换。
+    /// </summary>
+    private static async Task<LinkMessage> FocusAsync(LinkMessage request)
+    {
+        BrowserPickFocusRequest? req = request.Read<BrowserPickFocusRequest>();
+        if (req == null || string.IsNullOrWhiteSpace(req.Token))
+            return LinkMessage.Response(request, new BrowserPickFocusReply(false, "切到浏览器缺参数"));
+
+        TaskCompletionSource<BrowserBridge?>? ready;
+        BrowserBridge? bridge;
+        CancellationToken token;
+        lock (Gate)
+        {
+            if (!string.Equals(_token, req.Token, StringComparison.Ordinal))
+                return LinkMessage.Response(request, new BrowserPickFocusReply(false, "没有进行中的拾取"));
+            bridge = _bridge;
+            ready = _bridgeReady;
+            token = _cts?.Token ?? CancellationToken.None;
+        }
+
+        if (bridge == null && ready != null)
+        {
+            try
+            {
+                bridge = await ready.Task.WaitAsync(TimeSpan.FromSeconds(5), token).ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                bridge = null;
+            }
+        }
+
+        if (bridge == null)
+            return LinkMessage.Response(request, new BrowserPickFocusReply(false, "浏览器会话还没就绪"));
+
+        try
+        {
+            var parameters = new JsonObject { ["pick"] = true };
+            JsonNode? focused = await Task.Run(
+                () => bridge.Call("tabs.focus", parameters, 5000, token),
+                token).ConfigureAwait(false);
+            string title = focused?["tab"]?["title"]?.GetValue<string>() ?? "";
+
+            // chrome.windows.update 受 Windows 前台锁限制时只返回成功、窗口其实没到前面；
+            // 再用仓库的窗口激活（必要时 AttachThreadInput）把浏览器窗口真正抬到前台。
+            BrowserHostInfo host = bridge.Host;
+            bool activated = await Task.Run(
+                () => ActivateBrowserWindow(host, title), token).ConfigureAwait(false);
+            if (!activated)
+                return LinkMessage.Response(request, new BrowserPickFocusReply(false, "没能把浏览器窗口切到前台"));
+            return LinkMessage.Response(request, new BrowserPickFocusReply(true));
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("Browser", "自动跳转：切到浏览器失败：" + ex.Message);
+            return LinkMessage.Response(request, new BrowserPickFocusReply(false, ex.Message));
+        }
+    }
+
+    private static bool ActivateBrowserWindow(BrowserHostInfo host, string tabTitle)
+    {
+        try
+        {
+            if (BrowserWindowActivator is { } injected) return injected(host, tabTitle);
+
+            string exe = BrowserProcessName(host.Browser);
+            string title = (tabTitle ?? "").Trim();
+            IntPtr hwnd = IntPtr.Zero;
+            if (title.Length > 0)
+                hwnd = WindowFinder.Find(new WindowQuery(title, null, exe), out _);
+            if (hwnd == IntPtr.Zero && title.Length > 0)
+                hwnd = WindowFinder.Find(title, null);
+            if (hwnd == IntPtr.Zero && exe.Length > 0)
+                hwnd = WindowFinder.Find(new WindowQuery(null, null, exe), out _);
+            if (hwnd != IntPtr.Zero && WindowAction.TryActivateWindow(hwnd)) return true;
+
+            // 标题 / 窗口没对上，但前台已经是同浏览器的窗口：扩展那一步已经切过去了。
+            IntPtr fg = Win32.GetForegroundWindow();
+            return fg != IntPtr.Zero && exe.Length > 0
+                && string.Equals(WindowFinder.NormalizeExe(WindowFinder.GetProcessName(fg)),
+                    WindowFinder.NormalizeExe(exe), StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("Browser", "自动跳转：激活浏览器窗口失败：" + ex.Message);
+            return false;
+        }
+    }
+
+    private static string BrowserProcessName(string? browser) =>
+        (browser ?? "").Trim().ToLowerInvariant() switch
+        {
+            "edge" => "msedge.exe",
+            "brave" => "brave.exe",
+            "vivaldi" => "vivaldi.exe",
+            "firefox" => "firefox.exe",
+            "opera" => "opera.exe",
+            "chrome" or "chromium" or "" => "chrome.exe",
+            _ => "chrome.exe",
+        };
+
     private static async Task RunAsync(BrowserPickStartRequest req, CancellationTokenSource cts)
     {
         BrowserPickEvent evt;
@@ -108,6 +223,15 @@ internal static class BrowserPickHost
             BrowserBridge bridge = await Task.Run(
                 () => resolver(req.Session, 5000), cts.Token).ConfigureAwait(false);
             bridge.RunScope = "";
+            lock (Gate)
+            {
+                if (string.Equals(_token, req.Token, StringComparison.Ordinal))
+                {
+                    _bridge = bridge;
+                    _bridgeReady?.TrySetResult(bridge);
+                }
+            }
+
             if (!BrowserUnitHelpers.SupportsElementV17(bridge.Host.ExtensionVersion))
             {
                 throw new BrowserException("precondition",
@@ -181,12 +305,18 @@ internal static class BrowserPickHost
 
     private static void Reset(string token)
     {
+        TaskCompletionSource<BrowserBridge?>? ready;
         lock (Gate)
         {
             if (!string.Equals(_token, token, StringComparison.Ordinal)) return;
             _cts = null;
             _token = null;
+            _bridge = null;
+            ready = _bridgeReady;
+            _bridgeReady = null;
         }
+
+        ready?.TrySetResult(null);
     }
 
     private static string Text(JsonNode? node, string key) =>

@@ -186,6 +186,18 @@ internal static class Settings
         }));
     }
 
+    /// <summary>动作编辑器「拾取网页元素」弹窗的「自动跳转」偏好（默认关）。</summary>
+    public static void SetBrowserPickAutoJump(bool enabled)
+    {
+        AppState.Browser.PickAutoJump = enabled;
+        AppLog.Info("Settings", "拾取网页元素自动跳转 = " + (enabled ? "开" : "关"));
+        Save(() => SettingsStore.Modify(s =>
+        {
+            s.Browser ??= new BrowserConfig();
+            s.Browser.PickAutoJump = enabled;
+        }));
+    }
+
     /// <summary>输入方式只认 auto / synthetic / cdp，其它值（含空）一律变回 auto。</summary>
     public static string NormalizeInputMode(string? mode) =>
         (mode ?? "").Trim().ToLowerInvariant() switch

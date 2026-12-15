@@ -176,6 +176,24 @@ internal static class WindowAction
         }
     }
 
+    /// <summary>
+    /// 把已记录句柄的窗口切回前台（拾取结束自动切回编辑窗口用）。窗口已关闭返回 false，不抛异常；
+    /// 会等待前台切换结果（最多约 800ms），调用方别压在 UI 线程上。最小化的窗口先还原。
+    /// </summary>
+    internal static bool TryActivateWindow(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return false;
+        try
+        {
+            if (!Win32.IsWindow(hwnd)) return false;
+            return Activate(hwnd);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     // ============ 调整大小 ============
 
     /// <summary>

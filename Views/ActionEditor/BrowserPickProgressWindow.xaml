@@ -28,6 +28,9 @@
                        FontWeight="SemiBold" TextWrapping="Wrap"/>
             <TextBlock x:Name="StatusText" Text="正在连接浏览器…" Margin="0,8,0,0"
                        TextWrapping="Wrap" Foreground="{StaticResource SecondaryTextBrush}"/>
+            <CheckBox x:Name="AutoJumpBox" Margin="0,12,0,0"
+                      Content="自动跳转：切到浏览器，选完切回编辑窗口"
+                      Checked="AutoJumpBox_Changed" Unchecked="AutoJumpBox_Changed"/>
             <Border x:Name="HintBox" Margin="0,12,0,0" Padding="10,8" CornerRadius="4"
                     Background="{StaticResource SurfaceAltBrush}">
                 <TextBlock x:Name="HintText"

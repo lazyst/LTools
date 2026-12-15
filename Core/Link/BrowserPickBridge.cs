@@ -21,6 +21,9 @@ internal static class BrowserPickBridge
     /// <summary>开始拾取的答复只要「有没有真的开始」，给宽一点无所谓。</summary>
     private const int StartTimeoutMs = 5_000;
 
+    /// <summary>切浏览器要等会话解析（最多 5 秒）再调扩展，给足余量但不拖住界面。</summary>
+    private const int FocusTimeoutMs = 12_000;
+
     private static LinkServer? _link;
     private static string? _token;
     private static int _busy;
@@ -108,6 +111,42 @@ internal static class BrowserPickBridge
                 AppLog.Warn("Browser", "取消网页拾取失败：" + ex.Message);
             }
         });
+    }
+
+    /// <summary>
+    /// 请求执行器把这次拾取的浏览器标签页 / 窗口切到前台。失败只记日志并返回 false，
+    /// 不抛异常、不阻塞（调用方 fire-and-forget），拾取退回手动切换。
+    /// </summary>
+    public static async Task<bool> FocusAsync(string token)
+    {
+        LinkServer? link = _link;
+        if (link == null || !link.IsConnected)
+        {
+            AppLog.Warn("Browser", "自动跳转：切到浏览器失败，界面宿主没连上主程序");
+            return false;
+        }
+
+        try
+        {
+            LinkMessage reply = await link.RequestAsync(
+                BrowserPickMethods.Focus,
+                new BrowserPickFocusRequest(token),
+                FocusTimeoutMs).ConfigureAwait(false);
+            BrowserPickFocusReply? result = reply.Read<BrowserPickFocusReply>();
+            if (reply.Ok && result is { Focused: true })
+            {
+                AppLog.Info("Browser", "自动跳转：已切到浏览器");
+                return true;
+            }
+
+            AppLog.Warn("Browser", "自动跳转：切到浏览器失败：" + (result?.Error ?? reply.Error ?? "未知原因"));
+            return false;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn("Browser", "自动跳转：切到浏览器失败：" + ex.Message);
+            return false;
+        }
     }
 
     /// <summary>执行器发来的拾取结果；不是这条方法时什么都不做。</summary>
