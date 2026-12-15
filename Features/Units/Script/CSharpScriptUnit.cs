@@ -197,11 +197,20 @@ public sealed class CSharpScriptUnit : IStepUnit, IValidatingUnit
             // 传给宿主的 filesDir 是候选路径：动作还没有 files/ 时，脚本写数据目录要能按需建出来。
             string? baseDirectory = services.FilesDir;
             string? filesDir = services.FilesPath;
-            using ScriptHostClient client = ScriptHostClient.Start(
-                Guid.NewGuid().ToString("N"), services, ctx.Token);
-            result = client.RunScript(
-                code, references, baseDirectory, filesDir, apartment, timeoutMs,
-                ctx.Scope, ctx.Token);
+            if (apartment == ScriptApartment.ui)
+            {
+                result = ScriptHostPool.Default.Run(
+                    code, references, baseDirectory, filesDir, apartment, timeoutMs,
+                    ctx.Scope, services, ctx.Token);
+            }
+            else
+            {
+                using ScriptHostClient client = ScriptHostClient.Start(
+                    Guid.NewGuid().ToString("N"), services, ctx.Token);
+                result = client.RunScript(
+                    code, references, baseDirectory, filesDir, apartment, timeoutMs,
+                    ctx.Scope, ctx.Token, services);
+            }
         }
         else
         {

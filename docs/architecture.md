@@ -195,4 +195,11 @@ Windows SDK 投影等带进启动路径）。
   - 用户显式打开「模型热启动」时仍按设置预热 OCR；用过 OCR 后 ONNX / Skia 原生模块会留在进程内（引擎空闲会
     释放会话，模块本身无法卸载），未拆独立 OCR 进程。
   - `inherit` 脚本与脚本检查仍按需在进程内加载 Roslyn，用过后不卸载；`normal` 脚本走 `LTools.ScriptHost.exe`。
-  - `normal+ui` 脚本宿主复用（下一批，未开工）。
+  - 批次 2 已落地 `normal+ui` C# 脚本宿主复用池（`Features/Script/ScriptHostPool.cs`）：
+    - 按需启动，不在启动时预热；每实例同时只跑一个脚本，最多 2 实例、超出排队；空闲 45 秒宿主自行退出。
+    - 每轮成功运行后关遗留窗口、清脚本静态字段、删临时目录，再走 `Core/MemoryTrim.AfterWork`
+      （GC×2 + `EmptyWorkingSet`）；任务管理器 PWS 回落到个位数 MB，私有提交等缓存淘汰 / 空闲退出归还。
+    - 编译缓存上限 2 条 + 128 KB 源码字节预算；1 / 2 / 3 段 35 KB 大脚本实测私有提交约 180 / 290 / 295 MB。
+    - 报错 / 编译失败 / 超时 / 取消 / 连接断开丢弃实例并杀整棵进程树；每次运行新建 STA 线程并由
+      `ScriptThread` 关闭窗口、等待线程退出；`inherit` 与其它 `normal` 线程模式不池化。
+    - 测量数字见 `docs/script.md` §4.1 / §6。

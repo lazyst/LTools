@@ -33,7 +33,8 @@ internal sealed class ProcessRunResult
 /// 再加一次随机 token 握手。
 /// </para>
 /// <para>
-/// 超时 / 取消先发 <c>cancel</c>，等 2 秒；不退就杀整棵进程树。宿主进程同时挂在 Job Object 上，
+/// 复用的会话按 <c>requestId</c> 配对多次 run / exec 与结果；超时 / 取消先发 <c>cancel</c>，
+/// 等 2 秒；不退就杀整棵进程树，并标记该会话不可复用。宿主进程同时挂在 Job Object 上，
 /// LTools 自己退出时也不会留下孤儿脚本。
 /// </para>
 /// </remarks>
@@ -42,20 +43,33 @@ internal sealed class ScriptHostClient : IDisposable
     private const int HelloTimeoutMs = 30_000;
     private const int KillGraceMs = 2_000;
 
+    private sealed class PendingRequest
+    {
+        public required int Id { get; init; }
+
+        public required string ExpectedKind { get; init; }
+
+        public required IScriptServices? Services { get; init; }
+
+        public TaskCompletionSource<ScriptMessage> Result { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
     private readonly NamedPipeClientStream _pipe;
     private readonly StreamReader _reader;
     private readonly StreamWriter _writer;
     private readonly object _writeGate = new();
+    private readonly object _requestGate = new();
     private readonly CancellationTokenSource _session = new();
     private readonly TaskCompletionSource<ScriptMessage> _hello =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private readonly TaskCompletionSource<ScriptMessage> _scriptResult =
-        new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private readonly TaskCompletionSource<ScriptMessage> _processResult =
-        new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Process? _process;
     private readonly JobObject? _job;
-    private readonly IScriptServices? _services;
+    private readonly IScriptServices? _defaultServices;
+    private PendingRequest? _pending;
+    private int _nextRequest;
+    private int _runCount;
+    private bool _broken;
     private bool _disposed;
 
     private ScriptHostClient(
@@ -64,9 +78,39 @@ internal sealed class ScriptHostClient : IDisposable
         _pipe = pipe;
         _process = process;
         _job = job;
-        _services = services;
+        _defaultServices = services;
         _reader = new StreamReader(pipe, new System.Text.UTF8Encoding(false), false, 4096, leaveOpen: true);
         _writer = new StreamWriter(pipe, new System.Text.UTF8Encoding(false), 4096, leaveOpen: true);
+    }
+
+    public int ProcessId
+    {
+        get
+        {
+            try { return _process?.Id ?? 0; }
+            catch { return 0; }
+        }
+    }
+
+    /// <summary>通过本会话发出的 run / exec 次数（诊断 / 复用日志用）。</summary>
+    public int RunCount => Volatile.Read(ref _runCount);
+
+    /// <summary>会话仍可发下一条请求：未关闭、未断开、宿主进程仍在。</summary>
+    public bool IsUsable
+    {
+        get
+        {
+            lock (_requestGate)
+                if (_disposed || _broken) return false;
+            try
+            {
+                return _process == null || !_process.HasExited;
+            }
+            catch
+            {
+                return false;
+            }
+        }
     }
 
     private void BeginReading() => _ = Task.Run(ReadLoop);
@@ -192,82 +236,139 @@ internal sealed class ScriptHostClient : IDisposable
 
     public CSharpRunResult RunScript(
         string code, IReadOnlyList<string> references, string? baseDirectory, string? filesDir,
-        ScriptApartment apartment, int timeoutMs, VariableScope scope, CancellationToken token)
+        ScriptApartment apartment, int timeoutMs, VariableScope scope, CancellationToken token,
+        IScriptServices? services = null)
     {
         Dictionary<string, Value> initial = scope.Flatten();
         string runId = Guid.NewGuid().ToString("N");
+        PendingRequest pending = BeginPending("result", services);
+        Interlocked.Increment(ref _runCount);
 
-        Send(new ScriptMessage
+        try
         {
-            kind = "run",
-            code = code,
-            references = references.ToList(),
-            baseDir = baseDirectory,
-            filesDir = filesDir,
-            apartment = apartment.ToString(),
-            timeoutMs = timeoutMs,
-            vars = initial,
-            dataRoot = AppPaths.DataRoot,
-            runId = runId,
-        });
+            Send(new ScriptMessage
+            {
+                kind = "run",
+                requestId = pending.Id,
+                code = code,
+                references = references.ToList(),
+                baseDir = baseDirectory,
+                filesDir = filesDir,
+                apartment = apartment.ToString(),
+                timeoutMs = timeoutMs,
+                vars = initial,
+                dataRoot = AppPaths.DataRoot,
+                runId = runId,
+            });
 
-        ScriptMessage? message = Wait(_scriptResult, timeoutMs, token);
-        if (message == null)
-        {
-            return token.IsCancellationRequested
-                ? new CSharpRunResult { Cancelled = true, Error = "已停止" }
-                : TimedOut(timeoutMs);
+            ScriptMessage? message = Wait(pending, timeoutMs, token);
+            if (message == null)
+            {
+                return token.IsCancellationRequested
+                    ? new CSharpRunResult { Cancelled = true, Error = "已停止" }
+                    : TimedOut(timeoutMs);
+            }
+
+            IReadOnlyList<VariableChange> changes = ApplyVariables(scope, initial, message.finalVars);
+            return new CSharpRunResult
+            {
+                Value = message.value ?? Value.Empty,
+                Printed = message.printed ?? (IReadOnlyList<string>)Array.Empty<string>(),
+                Error = message.error,
+                Kind = ActionErrors.ParseKey(message.errorKind),
+                Apartment = message.apartment ?? "",
+                TimedOut = message.timedOut == true,
+                Cancelled = message.cancelled == true,
+                Reusable = message.reusable != false,
+                VariableChanges = changes,
+            };
         }
-
-        IReadOnlyList<VariableChange> changes = ApplyVariables(scope, initial, message.finalVars);
-        return new CSharpRunResult
+        finally
         {
-            Value = message.value ?? Value.Empty,
-            Printed = message.printed ?? (IReadOnlyList<string>)Array.Empty<string>(),
-            Error = message.error,
-            Kind = ActionErrors.ParseKey(message.errorKind),
-            Apartment = message.apartment ?? "",
-            TimedOut = message.timedOut == true,
-            Cancelled = message.cancelled == true,
-            VariableChanges = changes,
-        };
+            FinishPending(pending);
+        }
     }
 
     public ProcessRunResult RunProcess(
         string exe, IReadOnlyList<string> args, string? workDirectory, int timeoutMs,
         CancellationToken token)
     {
-        Send(new ScriptMessage
+        PendingRequest pending = BeginPending("process-result", null);
+        Interlocked.Increment(ref _runCount);
+        try
         {
-            kind = "exec",
-            exe = exe,
-            args = args.ToList(),
-            workDir = workDirectory,
-            timeoutMs = timeoutMs,
-        });
+            Send(new ScriptMessage
+            {
+                kind = "exec",
+                requestId = pending.Id,
+                exe = exe,
+                args = args.ToList(),
+                workDir = workDirectory,
+                timeoutMs = timeoutMs,
+            });
 
-        ScriptMessage? message = Wait(_processResult, timeoutMs, token);
-        if (message == null)
-        {
-            return token.IsCancellationRequested
-                ? new ProcessRunResult { Cancelled = true, Error = "已停止" }
-                : new ProcessRunResult
-                {
-                    TimedOut = true,
-                    Error = $"命令执行超时（{timeoutMs} 毫秒）",
-                };
+            ScriptMessage? message = Wait(pending, timeoutMs, token);
+            if (message == null)
+            {
+                return token.IsCancellationRequested
+                    ? new ProcessRunResult { Cancelled = true, Error = "已停止" }
+                    : new ProcessRunResult
+                    {
+                        TimedOut = true,
+                        Error = $"命令执行超时（{timeoutMs} 毫秒）",
+                    };
+            }
+
+            if (message.reusable == false) MarkBroken();
+            return new ProcessRunResult
+            {
+                Stdout = message.stdout ?? "",
+                Stderr = message.stderr ?? "",
+                ExitCode = message.exitCode ?? -1,
+                TimedOut = message.timedOut == true,
+                Cancelled = message.cancelled == true,
+                Error = message.error,
+            };
         }
-
-        return new ProcessRunResult
+        finally
         {
-            Stdout = message.stdout ?? "",
-            Stderr = message.stderr ?? "",
-            ExitCode = message.exitCode ?? -1,
-            TimedOut = message.timedOut == true,
-            Cancelled = message.cancelled == true,
-            Error = message.error,
-        };
+            FinishPending(pending);
+        }
     }
+
+    private PendingRequest BeginPending(string expectedKind, IScriptServices? services)
+    {
+        lock (_requestGate)
+        {
+            if (_disposed || _broken)
+                throw ActionErrors.Precondition("脚本宿主连接已断开");
+            if (_pending != null)
+                throw ActionErrors.Precondition("脚本宿主同一时间只能处理一个请求");
+            var pending = new PendingRequest
+            {
+                Id = Interlocked.Increment(ref _nextRequest),
+                ExpectedKind = expectedKind,
+                Services = services ?? _defaultServices,
+            };
+            _pending = pending;
+            return pending;
+        }
+    }
+
+    private void FinishPending(PendingRequest pending)
+    {
+        lock (_requestGate)
+        {
+            if (ReferenceEquals(_pending, pending)) _pending = null;
+        }
+    }
+
+    private PendingRequest? CurrentPending()
+    {
+        lock (_requestGate) return _pending;
+    }
+
+    private IScriptServices? CurrentServices() => CurrentPending()?.Services ?? _defaultServices;
 
     private static string ResolveHostPath()
     {
@@ -357,47 +458,60 @@ internal sealed class ScriptHostClient : IDisposable
         return hello;
     }
 
-    private ScriptMessage? Wait(
-        TaskCompletionSource<ScriptMessage> source, int timeoutMs, CancellationToken token)
+    private ScriptMessage? Wait(PendingRequest pending, int timeoutMs, CancellationToken token)
     {
         int wait = timeoutMs > 0 ? timeoutMs + 5_000 : Timeout.Infinite;
         try
         {
-            if (!source.Task.Wait(wait, token)) return null;
-            return source.Task.GetAwaiter().GetResult();
+            if (!pending.Result.Task.Wait(wait, token))
+            {
+                Abort(pending.Id);
+                return null;
+            }
+
+            return pending.Result.Task.GetAwaiter().GetResult();
         }
         catch (OperationCanceledException)
         {
-            Abort();
+            Abort(pending.Id);
             return null;
         }
         catch (AggregateException ex)
         {
+            MarkBroken();
             throw ActionErrors.Precondition($"脚本宿主失败：{ex.GetBaseException().Message}");
         }
     }
 
     private CSharpRunResult TimedOut(int timeoutMs)
     {
-        Abort();
         return new CSharpRunResult
         {
             TimedOut = true,
+            Reusable = false,
             Error = $"脚本执行超时（{timeoutMs} 毫秒），已结束普通权限宿主",
         };
     }
 
-    private void Abort()
+    /// <summary>先发 cancel 等最多 2 秒；无论是否退出都杀整棵进程树并丢弃本会话。</summary>
+    private void Abort(int requestId)
     {
-        Send(new ScriptMessage { kind = "cancel" });
+        Send(new ScriptMessage { kind = "cancel", requestId = requestId });
         long deadline = Environment.TickCount64 + KillGraceMs;
         while (Environment.TickCount64 < deadline)
         {
-            if (_scriptResult.Task.IsCompleted || _processResult.Task.IsCompleted) return;
+            PendingRequest? pending = CurrentPending();
+            if (pending == null || pending.Result.Task.IsCompleted) break;
             Thread.Sleep(50);
         }
 
         KillHost();
+        MarkBroken();
+    }
+
+    private void MarkBroken()
+    {
+        lock (_requestGate) _broken = true;
     }
 
     private void KillHost()
@@ -420,8 +534,9 @@ internal sealed class ScriptHostClient : IDisposable
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
         {
-            _scriptResult.TrySetException(new ActionException($"脚本宿主连接已断开：{ex.Message}"));
-            _processResult.TrySetException(new ActionException($"脚本宿主连接已断开：{ex.Message}"));
+            MarkBroken();
+            PendingRequest? pending = CurrentPending();
+            pending?.Result.TrySetException(new ActionException($"脚本宿主连接已断开：{ex.Message}"));
         }
     }
 
@@ -461,9 +576,10 @@ internal sealed class ScriptHostClient : IDisposable
         }
         finally
         {
+            MarkBroken();
             _hello.TrySetException(new ActionException("脚本宿主没有发握手就退出了"));
-            _scriptResult.TrySetException(new ActionException("脚本宿主意外退出"));
-            _processResult.TrySetException(new ActionException("脚本宿主意外退出"));
+            PendingRequest? pending = CurrentPending();
+            pending?.Result.TrySetException(new ActionException("脚本宿主意外退出"));
         }
     }
 
@@ -476,15 +592,15 @@ internal sealed class ScriptHostClient : IDisposable
                 break;
 
             case "log":
-                _services?.Log(message.level ?? "info", message.message ?? "");
+                CurrentServices()?.Log(message.level ?? "info", message.message ?? "");
                 break;
 
             case "state.get":
                 AnswerState(message, () =>
                 {
                     Value stateValue = Value.Empty;
-                    bool found = _services != null
-                                 && _services.TryGetState(message.key ?? "", out stateValue);
+                    IScriptServices? services = CurrentServices();
+                    bool found = services != null && services.TryGetState(message.key ?? "", out stateValue);
                     return (found, stateValue);
                 });
                 break;
@@ -493,23 +609,31 @@ internal sealed class ScriptHostClient : IDisposable
                 // 写失败也要回 state.result（带 error），否则脚本会一直等到它的 15 秒超时。
                 AnswerState(message, () =>
                 {
-                    _services?.SetState(message.key ?? "", message.value ?? Value.Empty);
+                    CurrentServices()?.SetState(message.key ?? "", message.value ?? Value.Empty);
                     return (true, Value.Empty);
                 });
                 break;
 
             case "state.remove":
                 AnswerState(message, () =>
-                    (_services?.RemoveState(message.key ?? "") == true, Value.Empty));
+                {
+                    IScriptServices? services = CurrentServices();
+                    return (services?.RemoveState(message.key ?? "") == true, Value.Empty);
+                });
                 break;
 
             case "result":
-                _scriptResult.TrySetResult(message);
-                break;
-
             case "process-result":
-                _processResult.TrySetResult(message);
+            {
+                PendingRequest? pending = CurrentPending();
+                if (pending != null && pending.Id == message.requestId
+                    && string.Equals(pending.ExpectedKind, message.kind, StringComparison.Ordinal))
+                    pending.Result.TrySetResult(message);
+                else
+                    AppLog.Warn("Script",
+                        $"脚本宿主结果无法配对（kind={message.kind} requestId={message.requestId}）");
                 break;
+            }
         }
     }
 
@@ -540,11 +664,18 @@ internal sealed class ScriptHostClient : IDisposable
 
     public void Dispose()
     {
-        if (_disposed) return;
+        PendingRequest? pending;
+        lock (_requestGate)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _broken = true;
+            pending = _pending;
+        }
 
         Send(new ScriptMessage { kind = "shutdown" });
-        _disposed = true;
         _session.Cancel();
+        pending?.Result.TrySetException(new ActionException("脚本宿主已关闭"));
         KillHost();
         _job?.Dispose();
 

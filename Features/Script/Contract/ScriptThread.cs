@@ -3,7 +3,7 @@ using System.Windows.Threading;
 namespace LTools.Features.Script;
 
 internal readonly record struct ScriptThreadResult<T>(
-    T? Value, Exception? Error, bool TimedOut, bool Cancelled);
+    T? Value, Exception? Error, bool TimedOut, bool Cancelled, bool Abandoned = false);
 
 /// <summary>
 /// 在独立线程上跑脚本：STA 带 WPF Dispatcher，MTA 不带消息泵。
@@ -53,6 +53,7 @@ internal static class ScriptThread
                 }
                 finally
                 {
+                    CloseWindows();
                     completed = true;
                     finished.Set();
                     dispatcher.BeginInvokeShutdown(DispatcherPriority.Background);
@@ -93,8 +94,8 @@ internal static class ScriptThread
 
             thread.Join(2000);
             return completed
-                ? new ScriptThreadResult<T>(result, error, false, false)
-                : new ScriptThreadResult<T>(default, error, true, false);
+                ? new ScriptThreadResult<T>(result, error, false, false, Abandoned: thread.IsAlive)
+                : new ScriptThreadResult<T>(default, error, true, false, Abandoned: thread.IsAlive);
         }
         finally
         {
@@ -116,6 +117,28 @@ internal static class ScriptThread
         catch
         {
             // 线程已经退出 / Dispatcher 已关闭。
+        }
+    }
+
+    /// <summary>关闭本线程上由 <see cref="System.Windows.Application"/> 管理的遗留窗口；无 Application 的窗口随线程退出销毁。</summary>
+    private static void CloseWindows()
+    {
+        try
+        {
+            System.Windows.Application? app = System.Windows.Application.Current;
+            if (app == null) return;
+            foreach (System.Windows.Window window in app.Windows.Cast<System.Windows.Window>().ToArray())
+            {
+                try { window.Close(); }
+                catch
+                {
+                    // 窗口已在关闭 / 句柄已释放。
+                }
+            }
+        }
+        catch
+        {
+            // 清理是尽力而为，不影响脚本结果。
         }
     }
 
@@ -175,8 +198,8 @@ internal static class ScriptThread
 
             thread.Join(2000);
             return completed
-                ? new ScriptThreadResult<T>(result, error, false, false)
-                : new ScriptThreadResult<T>(default, error, true, false);
+                ? new ScriptThreadResult<T>(result, error, false, false, Abandoned: thread.IsAlive)
+                : new ScriptThreadResult<T>(default, error, true, false, Abandoned: thread.IsAlive);
         }
         finally
         {

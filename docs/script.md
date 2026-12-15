@@ -37,7 +37,7 @@ C# 脚本有三个动作单元：`script.csharp`（脚本层，默认在 LTools 
 | `normal` | `background` | `LTools.ScriptHost.exe` | 宿主主线程（MTA） | 能 | 不能 |
 | `normal` | `mta` | `LTools.ScriptHost.exe` | 专用 MTA 线程 | 能 | 不能 |
 | `normal` | `sta` | `LTools.ScriptHost.exe` | 专用 STA 线程 + 消息泵 | 能 | 不能 |
-| `normal` | `ui` | `LTools.ScriptHost.exe` | 专用 STA + WPF | 能 | 不能 |
+| `normal` | `ui` | `LTools.ScriptHost.exe`（复用池） | 专用 STA + WPF | 能 | 不能 |
 
 - **为什么 UI 只能在普通权限里**：`LTools.exe` 是 `requireAdministrator`，脚本窗口留在那里会变成提权窗口；
   资源管理器拖放、UiHost 自动化都会被 UIPI 挡住。UI 线程模式在独立 STA 线程上装
@@ -52,7 +52,11 @@ C# 脚本有三个动作单元：`script.csharp`（脚本层，默认在 LTools 
 - **`sta` 不按线程补 WPF**：只给消息泵；代码里出现 `System.Windows` 时仍会按内容补 WPF 引用。
   `ui` 一定补 WPF，两者都能创建窗口，区别是 `ui` 专用于 UI 场景。
 - **普通权限不是沙箱**：它只是降权。脚本仍能读写当前用户的数据，也能联网；不能操作提权窗口。
-- 普通权限模式每次运行起一个宿主进程，编译缓存只在本次会话内；大量重复脚本优先用 `inherit`。
+- **普通权限 `normal+ui` 复用宿主**：成功运行后实例留在宿主池里（最多 2 个，忙时按需再起、超出排队）；
+  同一宿主内编译缓存命中约 1–2 毫秒，再次打开窗口通常 0.3 秒量级。空闲 45 秒无任务自行退出，全部内存归零。
+  每次运行结束会关掉遗留窗口、清零脚本静态字段并 `GC×2 + EmptyWorkingSet`（PWS 回落，私有提交仍等淘汰 / 退出归还）；
+  脚本报错 / 编译失败 / 超时 / 取消 / 连接断开丢弃宿主并杀整棵进程树。其余 `normal` 模式（`background` / `mta` / `sta`）
+  与 `script.dotnet` 仍是每次新起宿主进程；大量重复脚本优先用 `inherit`。
 - **inherit 的硬超时**：纯 CPU 紧密循环只能靠 `lt.Vars.CheckStop()` / `lt.Stop.Check()` 协作退出；
   普通权限模式由父进程杀整棵进程树，能真正超时。
 
@@ -242,17 +246,22 @@ finally
 
 ## 4.1 编译缓存
 
-- 进程内 LRU（4 条）：键 = 代码 + 资源根 + 引用 DLL 的路径 / mtime / 长度 + LTools 版本。
+- 进程内缓存按 LRU 保留最近 **2 条**，另有 **128 KB 源码字节预算**（单段超过预算不缓存）；
+  键 = 代码 + 资源根 + 引用 DLL 的路径 / mtime / 长度 + LTools 版本。超出条数或字节预算时淘汰最久未用的一条。
   资源根也在键里：不同动作的 `files/` 可能有同名 DLL，不能共用一份编译结果。
-  一份 `Script` 带着自己的 `Compilation`（符号表 + 引用元数据），一段小脚本也要几十 MB；
-  循环 / 界面 tick 这类重复执行命中的是同一段代码，4 条够用。
+  一份 `Script` 带着自己的 `Compilation`（符号表 + 引用元数据），一段大脚本约百 MB；普通权限宿主复用后
+  必须靠上限兜住（实测 1 / 2 / 3 段 35 KB 大脚本稳定在约 180 / 290 / 295 MB 私有提交，2 条后淘汰不再上涨）。
 - 编译诊断随脚本一起缓存；改代码 / 换资源根 / DLL 更新后键就变，下一次重新编译。
 - 语法检查另有结果缓存（64 条，键同上）：草稿检查会把同一段源码查两遍，第二遍直接命中。
 - 带 `#load` 的脚本不缓存：被加载文件的内容不在键里，缓存会拿到旧代码。
 - 实测：冷编译约 0.3–1.4 秒（首次 JIT 偏高），缓存命中后约 1–2 毫秒（`--selftest --filter 编译耗时` 会打印）。
 - **不在启动时预热**：预热一次空脚本会让常驻内存多 250 MB 左右；首次真用脚本多等一次冷编译。
 - 每次真编译后回收一次（编译产物大多直接进 gen2，空闲时不会自己回收）；一次检查收尾、动作运行结束
-  以及启动爆发结束后再 `EmptyWorkingSet`，任务管理器里立刻能看到回落。
+  以及启动爆发结束后再 `EmptyWorkingSet`，任务管理器里立刻能看到回落。普通权限复用宿主每轮结束也走
+  `Core/MemoryTrim.AfterWork`（GC×2 + `EmptyWorkingSet`）：任务管理器口径 PWS 降到几 MB，但进程仍持有的私有提交
+  要等缓存淘汰或空闲退出才真正归还。
+- 每次成功运行后会清零脚本源码里声明的静态字段（含字段式静态事件与闭包缓存）；静态只读引用字段无法安全清零时
+  丢弃该宿主。静态状态不跨轮继承；脚本改动的外部静态事件 / 后台线程不在隔离范围内，超时 / 取消 / 报错直接杀进程兜底。
 - **不落磁盘**：磁盘缓存只在进程重启后的第一次省一次编译，却要自己 emit / 加载 / 处理集合与版本失效，
   收益与风险不成比例。进程内缓存已经覆盖循环、界面事件这类重复运行。
 
@@ -286,7 +295,9 @@ dynamic excel = Marshal.GetActiveObject("Excel.Application");
 - `timeoutMs`：0 / -1 = 不限制；其余夹到 1–600000 毫秒。**所有 `script.*` 单元同一口径**
   （`Timeouts.Script`）：`script.dotnet` 不会再把 -1 改成 0，`script.python` / `script.powershell` / `script.ahk`
   也不再有自己的 1 小时上限。
-- 停止热键：`inherit` 通过 `CancellationToken` 协作停止；`normal` 先 `cancel`，2 秒不退就杀进程树。
+- 停止热键：`inherit` 通过 `CancellationToken` 协作停止；`normal` 先 `cancel`，2 秒不退就杀进程树；
+  `normal+ui` 复用宿主无论是否配合退出都丢弃该实例（杀整棵进程树，不复用可能被中断污染的宿主），
+  不影响其它空闲实例。
 - 输出：`value`（类型保真）、`stdout`、`text`、`found`、`ok`、`mode`（`inherit` / `normal` / `ui`）、
   `apartment`（实际公寓 `STA` / `MTA`）。
 - 失败语义与其他步骤一致：编译 / 运行错误是 `ActionException`，超时是 `ActionErrors.Timeout`，
@@ -303,8 +314,13 @@ dynamic excel = Marshal.GetActiveObject("Excel.Application");
   **不会静默回退到提权**。
 - 命名管道由宿主创建（普通权限），父进程连接；`PipeOptions.CurrentUserOnly` + 随机 token 握手。
 - 握手带协议名 / 版本；对不上直接报 `precondition`（提示重装 LTools 或重新构建 `LTools.ScriptHost.exe`），
-  **不会**把新参数静默按旧语义跑。
-- 宿主一次会话只跑一个脚本或一个命令，然后退出；`mta` / `sta` / `ui` 每次都是干净的新进程。
+  **不会**把新参数静默按旧语义跑。协议 v4：同一连接按 `requestId` 连续配对 run / exec / cancel / result。
+- `normal+ui` 由 `Features/Script/ScriptHostPool.cs` 池化复用：每个实例同一时间只跑一个脚本，
+  最多 2 个实例，忙时再起新实例、超出排队（等待受步骤超时 / 停止令牌约束）。
+  成功运行后放回池；脚本抛异常 / 编译失败 / 超时 / 取消 / 连接断开或状态无法清零都丢弃实例并杀整棵进程树。
+  每次成功运行后宿主关闭遗留窗口（每次运行都是新的 STA 线程，结束时 Dispatcher 关闭并等待线程退出）、
+  清零脚本静态字段、删临时目录，再 `GC×2 + EmptyWorkingSet`；空闲 **45 秒**无新请求宿主自行退出。
+  `normal` 的 `background` / `mta` / `sta` 与 `script.dotnet` 仍是一次会话一个进程、跑完即退出。
 - 宿主挂在 Job Object 上（`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`）：LTools 退出时不会留下孤儿进程。
   Job Object 建不起来时（LTools 本身已在别的 Job 里），宿主还有一条父进程看门狗兜底。
 - 宿主临时目录：`%TEMP%/LTools/script/<runId>`；脚本结束 / 进程退出时删除。

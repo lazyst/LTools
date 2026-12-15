@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -68,11 +69,13 @@ internal sealed class ScriptCompileOptions
 internal static class ScriptCompiler
 {
     /// <summary>
-    /// 编译好的脚本缓存上限。一份 <see cref="Script{object}"/> 带着自己的 Compilation（Roslyn 的
-    /// 符号表 + 引用元数据），一段小脚本也要几十 MB；缓存太多等于常驻几百 MB。
-    /// 循环 / 重复执行只命中同一段代码，4 份足够覆盖「一个动作里几段脚本交替跑」。
+    /// 编译好的脚本缓存条数上限。一份 <see cref="Script{object}"/> 带着自己的 Compilation（Roslyn 的
+    /// 符号表 + 引用元数据），一段大脚本约百 MB；普通权限宿主复用后常驻进程必须设上限。
     /// </summary>
-    private const int MaxCachedScripts = 4;
+    internal const int MaxCachedScripts = 2;
+
+    /// <summary>缓存源码总字节预算；超出时按 LRU 淘汰，单段超过预算的脚本不缓存。</summary>
+    internal const int MaxCachedSourceBytes = 128 * 1024;
 
     private static readonly string[] Imports =
     {
@@ -123,7 +126,9 @@ internal static class ScriptCompiler
 
     private static readonly object CacheGate = new();
     private static readonly Dictionary<string, Script<object?>> ScriptCache = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, int> CacheBytes = new(StringComparer.Ordinal);
     private static readonly List<string> CacheOrder = new();
+    private static int _cachedBytes;
 
     private static readonly Lazy<IReadOnlyDictionary<string, string>> Tpa =
         new(ReadTrustedPlatformAssemblies, LazyThreadSafetyMode.ExecutionAndPublication);
@@ -182,7 +187,9 @@ internal static class ScriptCompiler
         lock (CacheGate)
         {
             ScriptCache.Clear();
+            CacheBytes.Clear();
             CacheOrder.Clear();
+            _cachedBytes = 0;
             CheckCache.Clear();
             CheckOrder.Clear();
         }
@@ -343,7 +350,7 @@ internal static class ScriptCompiler
             {
                 if (ScriptCache.TryGetValue(key, out Script<object?>? cached))
                 {
-                    Touch(key);
+                    TouchLocked(key);
                     cacheHit = true;
                     return cached;
                 }
@@ -359,27 +366,146 @@ internal static class ScriptCompiler
             return script;
         }
 
+        int bytes = Encoding.UTF8.GetByteCount(request.Code ?? "");
         lock (CacheGate)
         {
             if (ScriptCache.TryGetValue(key, out Script<object?>? raced))
             {
-                Touch(key);
+                TouchLocked(key);
                 TrimAfterCompile();
                 return raced;
             }
 
-            ScriptCache[key] = script;
-            CacheOrder.Add(key);
-            while (CacheOrder.Count > MaxCachedScripts)
+            if (bytes <= MaxCachedSourceBytes)
             {
-                string oldest = CacheOrder[0];
-                CacheOrder.RemoveAt(0);
-                ScriptCache.Remove(oldest);
+                while (CacheOrder.Count > 0
+                       && (CacheOrder.Count >= MaxCachedScripts
+                           || _cachedBytes + bytes > MaxCachedSourceBytes))
+                {
+                    string oldest = CacheOrder[0];
+                    CacheOrder.RemoveAt(0);
+                    if (ScriptCache.Remove(oldest) && CacheBytes.Remove(oldest, out int oldBytes))
+                        _cachedBytes -= oldBytes;
+                }
+
+                ScriptCache[key] = script;
+                CacheBytes[key] = bytes;
+                CacheOrder.Add(key);
+                _cachedBytes += bytes;
             }
         }
 
         TrimAfterCompile();
         return script;
+    }
+
+    /// <summary>
+    /// 重置脚本源码声明的类型里的静态字段（含字段式静态事件订阅与编译器生成的缓存闭包）。
+    /// 同一宿主复用编译缓存时，动态程序集不会卸载，静态状态必须每轮清零。
+    /// 返回 false 表示有异常，调用方应丢弃宿主。
+    /// </summary>
+    internal static bool ResetScriptStatics(Script<object?> script)
+    {
+        try
+        {
+            Compilation compilation = script.GetCompilation();
+            string? assemblyName = compilation.AssemblyName;
+            if (string.IsNullOrEmpty(assemblyName)) return true;
+
+            Assembly? runtime = null;
+            foreach (Assembly candidate in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                if (string.Equals(candidate.GetName().Name, assemblyName, StringComparison.Ordinal))
+                {
+                    runtime = candidate;
+                    break;
+                }
+            }
+
+            if (runtime == null) return true;
+
+            foreach (INamedTypeSymbol symbol in SourceTypes(compilation))
+            {
+                Type? type = Resolve(runtime, symbol);
+                if (type == null) continue;
+
+                foreach (FieldInfo field in type.GetFields(
+                             BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic
+                             | BindingFlags.DeclaredOnly))
+                {
+                    if (field.IsLiteral) continue;
+                    if (field.IsInitOnly)
+                    {
+                        // static readonly 引用字段无法用反射改写；用户类型里带可变引用时丢弃宿主。
+                        if (!type.Name.StartsWith("<", StringComparison.Ordinal)
+                            && field.FieldType != typeof(string)
+                            && !field.FieldType.IsValueType)
+                            return false;
+                        continue;
+                    }
+
+                    object? initial = field.FieldType.IsValueType
+                        ? Activator.CreateInstance(field.FieldType)
+                        : null;
+                    field.SetValue(null, initial);
+                }
+            }
+
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static IEnumerable<INamedTypeSymbol> SourceTypes(Compilation compilation)
+    {
+        var stack = new Stack<INamespaceOrTypeSymbol>();
+        stack.Push(compilation.Assembly.GlobalNamespace);
+        while (stack.Count > 0)
+        {
+            INamespaceOrTypeSymbol current = stack.Pop();
+            foreach (INamedTypeSymbol type in current.GetTypeMembers())
+            {
+                yield return type;
+                foreach (INamedTypeSymbol nested in NestedTypes(type)) yield return nested;
+            }
+
+            if (current is INamespaceSymbol ns)
+                foreach (INamespaceSymbol child in ns.GetNamespaceMembers())
+                    stack.Push(child);
+        }
+    }
+
+    private static IEnumerable<INamedTypeSymbol> NestedTypes(INamedTypeSymbol type)
+    {
+        foreach (INamedTypeSymbol nested in type.GetTypeMembers())
+        {
+            yield return nested;
+            foreach (INamedTypeSymbol deeper in NestedTypes(nested)) yield return deeper;
+        }
+    }
+
+    private static Type? Resolve(Assembly assembly, INamedTypeSymbol symbol)
+    {
+        var parts = new Stack<string>();
+        for (INamedTypeSymbol? current = symbol; current != null; current = current.ContainingType)
+            parts.Push(current.MetadataName);
+
+        var namespaceParts = new Stack<string>();
+        for (INamespaceSymbol? ns = symbol.ContainingNamespace; ns is { IsGlobalNamespace: false };
+             ns = ns.ContainingNamespace)
+            namespaceParts.Push(ns.MetadataName);
+
+        string fullName = namespaceParts.Count == 0
+            ? parts.Pop()
+            : string.Join(".", namespaceParts) + "." + parts.Pop();
+
+        Type? type = assembly.GetType(fullName, throwOnError: false);
+        while (type != null && parts.Count > 0)
+            type = type.GetNestedType(parts.Pop(), BindingFlags.Public | BindingFlags.NonPublic);
+        return type;
     }
 
     private static Script<object?> Create(ScriptCompileOptions request)
@@ -626,7 +752,7 @@ internal static class ScriptCompiler
         return Convert.ToHexString(hash);
     }
 
-    private static void Touch(string key)
+    private static void TouchLocked(string key)
     {
         CacheOrder.Remove(key);
         CacheOrder.Add(key);

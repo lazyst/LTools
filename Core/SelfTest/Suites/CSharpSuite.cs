@@ -43,6 +43,7 @@ internal static class CSharpSuite
         cases.Add(new("csharp", "独立 STA / MTA 线程", UiThread));
         cases.Add(new("csharp", "公寓键与宿主协议校验", Apartments));
         cases.Add(new("csharp", "普通权限宿主：变量 / 状态 / STA / 硬超时", Host));
+        cases.Add(new("csharp", "普通权限宿主复用：同 PID / 静态隔离 / 失败丢弃", HostReuse));
         cases.Add(new("csharp", "动作单元三种运行方式", UnitModes));
         cases.Add(new("csharp", "lt.Actions.CallSub 调当前动作的子动作", SubActionCall));
         cases.Add(new("csharp", "lt.Actions.RunStep 调动作单元", UnitCall));
@@ -837,7 +838,11 @@ internal static class CSharpSuite
                 "throw ActionErrors.NotFound(\"missing\");", Array.Empty<string>(), null, null,
                 ScriptApartment.background, 15_000, new VariableScope(), default);
             Check.Equal(ActionErrorKind.notFound, result.Kind, "宿主协议应保留错误性质");
+        }
 
+        using (var client = ScriptHostClient.Start(
+                   Guid.NewGuid().ToString("N"), services, default, deElevate: false))
+        {
             CSharpRunResult com = client.RunScript(
                 "var app = Marshal.GetActiveObject(\"LTools.SelftestComProbe\"); return app;",
                 Array.Empty<string>(), null, null, ScriptApartment.background, 15_000,
@@ -862,6 +867,56 @@ internal static class CSharpSuite
                 "while (true) { }", Array.Empty<string>(), null, null,
                 ScriptApartment.background, 1_000, new VariableScope(), default);
             Check.True(result.TimedOut, "普通权限模式超时必须硬杀");
+        }
+    }
+
+    private static void HostReuse()
+    {
+        var pool = new ScriptHostPool(deElevate: false, maxInstances: 2);
+        try
+        {
+            const string counter =
+                "class ReuseCounter { public static int N; public static event System.Action? E; }"
+                + " return Environment.ProcessId + \":\" + (++ReuseCounter.N);";
+            var services = new MemoryScriptServices(Path.GetTempPath());
+
+            CSharpRunResult first = pool.Run(
+                counter, Array.Empty<string>(), null, null, ScriptApartment.ui, 15_000,
+                new VariableScope(), services, default);
+            CSharpRunResult second = pool.Run(
+                counter, Array.Empty<string>(), null, null, ScriptApartment.ui, 15_000,
+                new VariableScope(), services, default);
+
+            string firstText = first.Value.AsText();
+            string secondText = second.Value.AsText();
+            Check.True(first.Error == null && second.Error == null,
+                $"宿主复用两次都应成功：{first.Error} / {second.Error}");
+            Check.Equal(2, firstText.Split(':').Length, "脚本应返回 pid:计数");
+            Check.Equal(firstText.Split(':')[0], secondText.Split(':')[0], "两次运行应复用同一宿主 PID");
+            Check.Equal("1", firstText.Split(':').Last(), "首次静态计数器从 0 开始");
+            Check.Equal("1", secondText.Split(':').Last(), "再次运行静态计数器仍从 0 开始");
+
+            CSharpRunResult failed = pool.Run(
+                "throw ActionErrors.NotFound(\"missing\");", Array.Empty<string>(), null, null,
+                ScriptApartment.ui, 15_000, new VariableScope(), services, default);
+            Check.Equal(ActionErrorKind.notFound, failed.Kind, "脚本抛错保留失败性质");
+            CSharpRunResult afterError = pool.Run(
+                "return 7;", Array.Empty<string>(), null, null, ScriptApartment.ui, 15_000,
+                new VariableScope(), services, default);
+            Check.Equal(7d, afterError.Value.AsNumber(), "抛错后下一个脚本仍正常");
+
+            CSharpRunResult timedOut = pool.Run(
+                "while (true) { }", Array.Empty<string>(), null, null, ScriptApartment.ui, 500,
+                new VariableScope(), services, default);
+            Check.True(timedOut.TimedOut, "复用池超时必须硬杀");
+            CSharpRunResult afterTimeout = pool.Run(
+                "return 8;", Array.Empty<string>(), null, null, ScriptApartment.ui, 15_000,
+                new VariableScope(), services, default);
+            Check.Equal(8d, afterTimeout.Value.AsNumber(), "超时丢弃后下一个脚本仍正常");
+        }
+        finally
+        {
+            pool.Shutdown();
         }
     }
 

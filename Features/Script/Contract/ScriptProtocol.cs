@@ -118,6 +118,9 @@ internal sealed class ScriptMessage
     public string? message { get; set; }
 
     // 脚本结果
+    /// <summary>宿主认为本实例仍可继续复用；false = 宿主发送结果后退出（失败 / 超时 / 状态无法清零）。</summary>
+    public bool? reusable { get; set; }
+
     public Dictionary<string, Value>? finalVars { get; set; }
 
     public List<string>? printed { get; set; }
@@ -151,8 +154,8 @@ internal static class ScriptProtocol
     /// <summary>协议名；改名 / 改字段含义时一起改 <see cref="Version"/>。</summary>
     public const string Name = "ltools-script";
 
-    /// <summary>协议版本：<c>filesDir</c> 改为「候选路径（可能不存在，宿主按需建）」后从 2 升到 3。</summary>
-    public const int Version = 3;
+    /// <summary>协议版本：<c>requestId</c> 配对多次 run / exec / cancel / result，宿主可在同一连接连续处理请求。</summary>
+    public const int Version = 4;
 
     /// <summary>握手校验：协议名或版本对不上直接拒绝，不静默按旧语义跑。</summary>
     public static void ValidateHello(ScriptMessage hello)

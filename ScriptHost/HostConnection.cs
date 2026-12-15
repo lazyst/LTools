@@ -16,8 +16,11 @@ internal sealed class HostConnection : IDisposable
     private readonly object _writeGate = new();
     private readonly Dictionary<int, TaskCompletionSource<ScriptMessage>> _pending = new();
     private readonly BlockingCollection<ScriptMessage> _control = new();
-    private readonly CancellationTokenSource _cancel = new();
+    private readonly object _requestGate = new();
     private readonly Thread _readerThread;
+    private CancellationTokenSource? _activeRequest;
+    private int _activeRequestId;
+    private int _earlyCancelId;
     private int _nextRequest;
 
     public HostConnection(string pipeName)
@@ -32,11 +35,59 @@ internal sealed class HostConnection : IDisposable
         _readerThread.Start();
     }
 
-    public CancellationToken Cancelled => _cancel.Token;
-
     public void Send(ScriptMessage message) => ScriptProtocol.Write(_writer, _writeGate, message);
 
-    public bool TryTake(out ScriptMessage message) => _control.TryTake(out message!, Timeout.Infinite);
+    /// <summary>每轮 run / exec 独立的取消令牌；父进程的 cancel 只影响当前请求。</summary>
+    public CancellationToken BeginRequest(int requestId)
+    {
+        var cts = new CancellationTokenSource();
+        lock (_requestGate)
+        {
+            _activeRequest?.Dispose();
+            _activeRequest = cts;
+            _activeRequestId = requestId;
+            if (_earlyCancelId != 0 && _earlyCancelId == requestId)
+            {
+                _earlyCancelId = 0;
+                cts.Cancel();
+            }
+        }
+
+        return cts.Token;
+    }
+
+    public void EndRequest()
+    {
+        lock (_requestGate)
+        {
+            _activeRequest?.Dispose();
+            _activeRequest = null;
+            _activeRequestId = 0;
+        }
+    }
+
+    private void CancelRequest(int? requestId)
+    {
+        lock (_requestGate)
+        {
+            if (_activeRequest == null)
+            {
+                if (requestId is int early) _earlyCancelId = early;
+                return;
+            }
+
+            if (requestId is int id && id != _activeRequestId) return;
+            try { _activeRequest.Cancel(); }
+            catch (ObjectDisposedException)
+            {
+                // 请求刚好结束。
+            }
+        }
+    }
+
+    /// <summary>空闲时按超时等待下一条控制消息；false = 超时 / 连接关闭，宿主退出。</summary>
+    public bool TryTake(out ScriptMessage message, int timeoutMs) =>
+        _control.TryTake(out message!, timeoutMs);
 
     /// <summary>向父进程要状态；脚本线程会在这里等，读线程负责收 <c>state.result</c>。</summary>
     public ScriptMessage RequestState(string kind, string key, Value? value)
@@ -89,11 +140,11 @@ internal sealed class HostConnection : IDisposable
                         break;
 
                     case "cancel":
-                        Cancel();
+                        CancelRequest(message.requestId);
                         break;
 
                     case "shutdown":
-                        Cancel();
+                        CancelRequest(null);
                         _control.Add(message);
                         break;
 
@@ -110,7 +161,7 @@ internal sealed class HostConnection : IDisposable
         }
         finally
         {
-            Cancel();
+            CancelRequest(null);
             _control.CompleteAdding();
             lock (_pending)
             {
@@ -121,17 +172,17 @@ internal sealed class HostConnection : IDisposable
         }
     }
 
-    private void Cancel()
-    {
-        try { _cancel.Cancel(); } catch (ObjectDisposedException) { }
-    }
-
     public void Dispose()
     {
-        Cancel();
+        lock (_requestGate)
+        {
+            try { _activeRequest?.Cancel(); } catch (ObjectDisposedException) { }
+            _activeRequest?.Dispose();
+            _activeRequest = null;
+        }
+
         try { _pipe.Dispose(); } catch { }
         try { _reader.Dispose(); } catch { }
         try { _writer.Dispose(); } catch { }
-        _cancel.Dispose();
     }
 }

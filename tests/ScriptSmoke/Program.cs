@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Security.Principal;
@@ -44,6 +45,10 @@ internal static class Program
         {
             Run("普通权限：令牌 / 变量", NormalHost);
             Run("普通权限 + UI：WPF 窗口", NormalUiWindow);
+            Run("普通权限 + UI：宿主复用 / 静态隔离", NormalUiReuse);
+            Run("普通权限 + UI：遗留窗口清理", NormalUiWindowCleanup);
+            Run("普通权限 + UI：并发两实例不互锁", NormalUiConcurrent);
+            Run("普通权限 + UI：失败 / 超时丢弃后恢复", NormalUiFailureRecovery);
             Run("普通权限：MTA / STA 公寓", NormalApartments);
         }
         else
@@ -111,6 +116,197 @@ internal static class Program
         Check(TextOf(scope, "apartment") == "STA", "ui 输出 STA");
         Check(BoolOf(scope, "ok"), "UI 脚本成功");
     }
+
+    private static void NormalUiReuse()
+    {
+        const string code =
+            "class ReuseCounter { public static int N; public static event System.Action? E; }"
+            + " return Environment.ProcessId + \":\" + (++ReuseCounter.N);";
+
+        string RunOnce()
+        {
+            var scope = new VariableScope();
+            StepContext ctx = Context(scope);
+            new CSharpScriptUnit().Execute(ctx, Args(
+                ("permission", "normal"),
+                ("thread", "ui"),
+                ("timeoutMs", "30000"),
+                ("code", code)));
+            Check(BoolOf(scope, "ok"), "复用脚本成功：" + TextOf(scope, "value"));
+            return TextOf(scope, "value");
+        }
+
+        string first = RunOnce();
+        string second = RunOnce();
+        string[] a = first.Split(':');
+        string[] b = second.Split(':');
+        Check(a.Length == 2 && b.Length == 2, $"返回 pid:计数：{first} / {second}");
+        Check(a[0] == b[0], $"两次应复用同一宿主 PID：{first} / {second}");
+        Check(a[^1] == "1" && b[^1] == "1", $"静态计数器每轮从 0 开始：{first} / {second}");
+    }
+
+    private static void NormalUiWindowCleanup()
+    {
+        var scope = new VariableScope();
+        StepContext ctx = Context(scope);
+        new CSharpScriptUnit().Execute(ctx, Args(
+            ("permission", "normal"),
+            ("thread", "ui"),
+            ("timeoutMs", "30000"),
+            ("code",
+                "var w = new System.Windows.Window { Width = 160, Height = 100, Title = \"reuse-leftover-window\" };"
+                + " w.Show();"
+                + " return w.IsVisible;")));
+        Check(BoolOf(scope, "value"), "遗留窗口脚本应成功返回");
+        Check(!HasVisibleWindowTitled("reuse-leftover-window"),
+            "脚本返回后不应留下可见窗口");
+    }
+
+    private static void NormalUiConcurrent()
+    {
+        const string code =
+            "var sw = Stopwatch.StartNew();" +
+            " await System.Threading.Tasks.Task.Delay(1800);" +
+            " return Environment.ProcessId + \"|\" + sw.ElapsedMilliseconds;";
+        var results = new (bool Ok, string Value, System.Exception? Error)[2];
+        var watch = Stopwatch.StartNew();
+        System.Threading.Tasks.Task[] tasks =
+        {
+            System.Threading.Tasks.Task.Run(() => results[0] = RunConcurrentUi(code)),
+            System.Threading.Tasks.Task.Run(() => results[1] = RunConcurrentUi(code)),
+        };
+        System.Threading.Tasks.Task.WaitAll(tasks);
+        watch.Stop();
+
+        Check(results[0].Ok && results[1].Ok, $"两个并发脚本都成功：{results[0].Error} / {results[1].Error}");
+        string pid0 = results[0].Value.Split('|')[0];
+        string pid1 = results[1].Value.Split('|')[0];
+        Check(pid0 != pid1 && pid0.Length > 0 && pid1.Length > 0,
+            $"并发脚本应各用独立宿主：{pid0} / {pid1}");
+        Check(watch.ElapsedMilliseconds < 3800,
+            $"并发不应串行互相阻塞，实际 {watch.ElapsedMilliseconds} ms");
+    }
+
+    private static (bool Ok, string Value, System.Exception? Error) RunConcurrentUi(string code)
+    {
+        try
+        {
+            var scope = new VariableScope();
+            StepContext ctx = Context(scope);
+            new CSharpScriptUnit().Execute(ctx, Args(
+                ("permission", "normal"),
+                ("thread", "ui"),
+                ("timeoutMs", "30000"),
+                ("code", code)));
+            return (BoolOf(scope, "ok"), TextOf(scope, "value"), null);
+        }
+        catch (System.Exception ex)
+        {
+            return (false, "", ex);
+        }
+    }
+
+    private static void NormalUiFailureRecovery()
+    {
+        try
+        {
+            new CSharpScriptUnit().Execute(Context(new VariableScope()), Args(
+                ("permission", "normal"),
+                ("thread", "ui"),
+                ("timeoutMs", "15000"),
+                ("code", "throw new System.Exception(\"reuse-boom\");")));
+            Check(false, "抛错脚本应失败");
+        }
+        catch (ActionException ex)
+        {
+            Check(ex.Message.Contains("reuse-boom", StringComparison.Ordinal),
+                "抛错消息应保留：" + ex.Message);
+        }
+
+        var normalScope = new VariableScope();
+        new CSharpScriptUnit().Execute(Context(normalScope), Args(
+            ("permission", "normal"),
+            ("thread", "ui"),
+            ("timeoutMs", "15000"),
+            ("code", "return 21 + 21;")));
+        Check(BoolOf(normalScope, "ok") && TextOf(normalScope, "value") == "42",
+            "抛错丢弃后下一次运行正常");
+
+        var timeoutScope = new VariableScope();
+        bool timedOut = false;
+        try
+        {
+            new CSharpScriptUnit().Execute(Context(timeoutScope), Args(
+                ("permission", "normal"),
+                ("thread", "ui"),
+                ("timeoutMs", "800"),
+                ("code",
+                    "lt.Vars.SetText(\"spinPid\", Environment.ProcessId.ToString());"
+                    + " while (true) { }")));
+        }
+        catch (ActionException ex) when (ex.Kind == ActionErrorKind.timeout)
+        {
+            timedOut = true;
+        }
+
+        Check(timedOut, "死循环 UI 脚本应按超时失败");
+        string spinPid = TextOf(timeoutScope, "spinPid");
+        if (int.TryParse(spinPid, out int pid) && pid > 0)
+        {
+            bool exited = false;
+            for (int i = 0; i < 40; i++)
+            {
+                try
+                {
+                    using var process = Process.GetProcessById(pid);
+                    if (process.HasExited) { exited = true; break; }
+                }
+                catch (ArgumentException)
+                {
+                    exited = true;
+                    break;
+                }
+
+                Thread.Sleep(50);
+            }
+
+            Check(exited, $"超时脚本宿主进程应被杀掉：pid={pid}");
+        }
+
+        var afterScope = new VariableScope();
+        new CSharpScriptUnit().Execute(Context(afterScope), Args(
+            ("permission", "normal"),
+            ("thread", "ui"),
+            ("timeoutMs", "15000"),
+            ("code", "return \"recovered\";")));
+        Check(BoolOf(afterScope, "ok") && TextOf(afterScope, "value") == "recovered",
+            "超时丢弃后下一次运行正常");
+    }
+
+    private static bool HasVisibleWindowTitled(string title)
+    {
+        bool found = false;
+        EnumWindows((hWnd, _) =>
+        {
+            if (!IsWindowVisible(hWnd)) return true;
+            var buffer = new System.Text.StringBuilder(256);
+            GetWindowText(hWnd, buffer, buffer.Capacity);
+            if (buffer.ToString() == title) found = true;
+            return !found;
+        }, IntPtr.Zero);
+        return found;
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr hWnd);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder text, int count);
+
+    private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
 
     /// <summary>脚本动作继承权限：源码里的 [ActionParameter] + 默认值，一条调用尾巴。</summary>
     private static void ScriptActionInherit()

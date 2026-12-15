@@ -299,6 +299,9 @@ internal sealed class CSharpRunResult
 
     public bool Cancelled { get; init; }
 
+    /// <summary>宿主在本次成功运行后仍可复用；false = 本轮结束应丢弃并重建宿主。</summary>
+    public bool Reusable { get; set; } = true;
+
     /// <summary>脚本写回变量的记录（只有打开变量捕获时才有）。</summary>
     public IReadOnlyList<VariableChange> VariableChanges { get; set; } = Array.Empty<VariableChange>();
 }

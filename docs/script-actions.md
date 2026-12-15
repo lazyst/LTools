@@ -109,6 +109,9 @@ void Reset() { … }
 
 - 自绘窗口开在 `LTools.ScriptHost.exe`（asInvoker）的专用 STA 线程上，装了
   `DispatcherSynchronizationContext`，`await` 回到同一线程；编译时强制补 WPF。
+- `normal + ui` 的宿主进程会按需复用（最多 2 个实例，每个只跑一个脚本，空闲 45 秒退出）：
+  每次运行仍是新的 STA 线程、结束时关掉遗留窗口并清零脚本静态字段；脚本报错 / 超时 / 取消杀进程树并丢弃实例，
+  不把坏状态留给下一次。`inherit` 与其它 `normal` 线程模式不参与复用。
 - 自绘模式下只剩纯函数门面：`lt.Vars` / `lt.Log` / `lt.Stop` / `lt.State` / `lt.Cache` /
   `lt.Text.Markdown*` / `lt.Files.TempDir|ActionDir|DataRoot|ActionDataDir` / `lt.Fail`。
   变量是启动时的快照、结束才写回；停止是杀宿主进程（先发 cancel，等 2 秒）。

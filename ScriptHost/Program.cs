@@ -16,8 +16,13 @@ internal static class Program
             if (options == null) return 2;
 
             if (options.ParentPid is int parent) ParentWatchdog.Start(parent);
-            using var connection = new HostConnection(options.Pipe);
-            return new HostRunner(connection, options.Token).Run();
+            int code;
+            using (var connection = new HostConnection(options.Pipe))
+                code = new HostRunner(connection, options.Token).Run();
+
+            // 脚本可能留下前台线程；空闲退出 / shutdown 必须强制结束进程，不能卡在 CLR 等待线程上。
+            Environment.Exit(code);
+            return code;
         }
         catch (Exception ex)
         {

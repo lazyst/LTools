@@ -63,6 +63,7 @@ internal static class ScriptExecutor
             lock (changes) changes.Add(change);
             request.OnVariableSet?.Invoke(change);
         };
+        bool abandoned = false;
 
         try
         {
@@ -94,6 +95,7 @@ internal static class ScriptExecutor
                     return Timeout(request.TimeoutMs, host.Printed);
                 if (run.Error != null) throw run.Error;
                 value = run.Value;
+                abandoned = run.Abandoned;
             }
             else if (request.Apartment == ScriptApartment.mta)
             {
@@ -107,6 +109,7 @@ internal static class ScriptExecutor
                     return Timeout(request.TimeoutMs, host.Printed);
                 if (run.Error != null) throw run.Error;
                 value = run.Value;
+                abandoned = run.Abandoned;
             }
             else
             {
@@ -138,10 +141,12 @@ internal static class ScriptExecutor
             }
 
             value = Unwrap(value, request.TimeoutMs, request.Token);
+            bool clean = ScriptCompiler.ResetScriptStatics(script);
             return new CSharpRunResult
             {
                 Value = ScriptValues.ToValue(value),
                 Printed = host.Printed,
+                Reusable = clean && !abandoned,
             };
         }
         catch (ActionAbortedException)

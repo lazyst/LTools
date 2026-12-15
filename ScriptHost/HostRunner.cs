@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using LTools.Core;
 using LTools.Core.Actions;
 using LTools.Features.Script;
 
@@ -115,9 +116,12 @@ internal sealed class HostScriptServices : IScriptServices
             "普通权限模式不支持 lt.Actions.RunStep：改成「继承 LTools」权限，或用动作步骤直接放单元");
 }
 
-/// <summary>宿主主循环：一次会话跑一个脚本或一个命令，然后退出。</summary>
+/// <summary>宿主主循环：同一连接连续处理 run / exec；空闲超时或 shutdown 后退出。</summary>
 internal sealed class HostRunner
 {
+    /// <summary>最后一次运行结束后空闲 45 秒无新请求，宿主自行退出并归还全部内存。</summary>
+    public const int IdleTimeoutMs = 45_000;
+
     private readonly HostConnection _connection;
     private readonly string _token;
 
@@ -140,25 +144,25 @@ internal sealed class HostRunner
             version = typeof(HostRunner).Assembly.GetName().Version?.ToString(),
         });
 
-        while (_connection.TryTake(out ScriptMessage message))
+        while (true)
         {
+            if (!_connection.TryTake(out ScriptMessage message, IdleTimeoutMs)) return 0;
+
             switch (message.kind)
             {
                 case "run":
-                    RunScript(message);
-                    return 0;
+                    if (!RunScript(message)) return 0;
+                    break;
                 case "exec":
-                    RunProcess(message);
-                    return 0;
+                    if (!RunProcess(message)) return 0;
+                    break;
                 case "shutdown":
                     return 0;
             }
         }
-
-        return 0;
     }
 
-    private void RunScript(ScriptMessage message)
+    private bool RunScript(ScriptMessage message)
     {
         string runId = string.IsNullOrWhiteSpace(message.runId)
             ? Guid.NewGuid().ToString("N")
@@ -166,7 +170,10 @@ internal sealed class HostRunner
         string tempDir = Path.Combine(Path.GetTempPath(), "LTools", "script", runId);
         Directory.CreateDirectory(tempDir);
 
+        int requestId = message.requestId ?? 0;
+        CancellationToken token = _connection.BeginRequest(requestId);
         var store = new DictionaryVariableStore(message.vars);
+        CSharpRunResult result;
         try
         {
             var services = new HostScriptServices(
@@ -175,7 +182,7 @@ internal sealed class HostRunner
                 message.filesDir,
                 tempDir);
 
-            CSharpRunResult result = ScriptExecutor.Execute(new ScriptExecution
+            result = ScriptExecutor.Execute(new ScriptExecution
             {
                 Code = message.code ?? "",
                 References = message.references ?? (IReadOnlyList<string>)Array.Empty<string>(),
@@ -184,33 +191,44 @@ internal sealed class HostRunner
                 TimeoutMs = message.timeoutMs ?? 60_000,
                 Variables = store,
                 Services = services,
-                Token = _connection.Cancelled,
+                Token = token,
             });
-
-            SendResult(result, store);
         }
         catch (Exception ex)
         {
-            _connection.Send(new ScriptMessage
+            result = new CSharpRunResult
             {
-                kind = "result",
-                error = ex.Message,
-                errorKind = ActionErrors.KeyOf(ActionErrors.KindOf(ex)),
-                finalVars = store.Snapshot(),
-                printed = new List<string>(),
-            });
+                Error = ex.Message,
+                Kind = ActionErrors.KindOf(ex),
+                Reusable = false,
+            };
         }
         finally
         {
+            _connection.EndRequest();
             TryDelete(tempDir);
         }
+
+        bool reusable = result.Error == null
+                        && !result.TimedOut
+                        && !result.Cancelled
+                        && result.Reusable
+                        && !HasWpfApplication();
+        SendResult(result, store, requestId, reusable);
+        if (!reusable) return false;
+
+        CleanupAfterRun();
+        return true;
     }
 
-    private void SendResult(CSharpRunResult result, DictionaryVariableStore store)
+    private void SendResult(
+        CSharpRunResult result, DictionaryVariableStore store, int requestId, bool reusable)
     {
         _connection.Send(new ScriptMessage
         {
             kind = "result",
+            requestId = requestId,
+            reusable = reusable,
             value = result.Value,
             finalVars = store.Snapshot(),
             printed = result.Printed.ToList(),
@@ -222,7 +240,26 @@ internal sealed class HostRunner
         });
     }
 
-    private void RunProcess(ScriptMessage message)
+    /// <summary>
+    /// 运行结束后的宿主内清理：STA 线程已关闭窗口并退出，静态字段已清零，临时目录已删除；
+    /// 这里再做一次 GC×2 + 归还工作集页，避免任务管理器长期显示峰值。
+    /// </summary>
+    private static void CleanupAfterRun() => MemoryTrim.AfterWork();
+
+    /// <summary>脚本创建过 WPF Application 后同进程不能再建第二个，这种实例不可复用。</summary>
+    private static bool HasWpfApplication()
+    {
+        try
+        {
+            return System.Windows.Application.Current != null;
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
+    private bool RunProcess(ScriptMessage message)
     {
         string stdout = "";
         string stderr = "";
@@ -231,59 +268,71 @@ internal sealed class HostRunner
         bool cancelled = false;
         string? error = null;
 
+        int requestId = message.requestId ?? 0;
+        CancellationToken token = _connection.BeginRequest(requestId);
         try
         {
-            var start = new ProcessStartInfo
+            try
             {
-                FileName = message.exe ?? "",
-                WorkingDirectory = message.workDir ?? "",
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true,
-                StandardOutputEncoding = Encoding.UTF8,
-                StandardErrorEncoding = Encoding.UTF8,
-            };
-            foreach (string arg in message.args ?? new List<string>()) start.ArgumentList.Add(arg);
-
-            using var process = Process.Start(start)
-                ?? throw new ActionException($"启动失败：{start.FileName}");
-
-            Task<string> stdoutTask = process.StandardOutput.ReadToEndAsync();
-            Task<string> stderrTask = process.StandardError.ReadToEndAsync();
-
-            int timeoutMs = message.timeoutMs ?? 0;
-            var clock = Stopwatch.StartNew();
-            while (!process.WaitForExit(100))
-            {
-                if (_connection.Cancelled.IsCancellationRequested)
+                var start = new ProcessStartInfo
                 {
-                    cancelled = true;
-                    Kill(process);
-                    break;
+                    FileName = message.exe ?? "",
+                    WorkingDirectory = message.workDir ?? "",
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    CreateNoWindow = true,
+                    StandardOutputEncoding = Encoding.UTF8,
+                    StandardErrorEncoding = Encoding.UTF8,
+                };
+                foreach (string arg in message.args ?? new List<string>()) start.ArgumentList.Add(arg);
+
+                using var process = Process.Start(start)
+                    ?? throw new ActionException($"启动失败：{start.FileName}");
+
+                Task<string> stdoutTask = process.StandardOutput.ReadToEndAsync();
+                Task<string> stderrTask = process.StandardError.ReadToEndAsync();
+
+                int timeoutMs = message.timeoutMs ?? 0;
+                var clock = Stopwatch.StartNew();
+                while (!process.WaitForExit(100))
+                {
+                    if (token.IsCancellationRequested)
+                    {
+                        cancelled = true;
+                        Kill(process);
+                        break;
+                    }
+
+                    if (timeoutMs > 0 && clock.ElapsedMilliseconds >= timeoutMs)
+                    {
+                        timedOut = true;
+                        Kill(process);
+                        break;
+                    }
                 }
 
-                if (timeoutMs > 0 && clock.ElapsedMilliseconds >= timeoutMs)
-                {
-                    timedOut = true;
-                    Kill(process);
-                    break;
-                }
+                process.WaitForExit();
+                stdout = Cap(stdoutTask.GetAwaiter().GetResult());
+                stderr = Cap(stderrTask.GetAwaiter().GetResult());
+                exitCode = process.ExitCode;
             }
-
-            process.WaitForExit();
-            stdout = Cap(stdoutTask.GetAwaiter().GetResult());
-            stderr = Cap(stderrTask.GetAwaiter().GetResult());
-            exitCode = process.ExitCode;
+            catch (Exception ex)
+            {
+                error = ex.Message;
+            }
         }
-        catch (Exception ex)
+        finally
         {
-            error = ex.Message;
+            _connection.EndRequest();
         }
 
+        bool reusable = error == null && !timedOut && !cancelled;
         _connection.Send(new ScriptMessage
         {
             kind = "process-result",
+            requestId = requestId,
+            reusable = reusable,
             stdout = stdout,
             stderr = stderr,
             exitCode = exitCode,
@@ -291,6 +340,7 @@ internal sealed class HostRunner
             cancelled = cancelled,
             error = error,
         });
+        return reusable;
     }
 
     private static void Kill(Process process)
