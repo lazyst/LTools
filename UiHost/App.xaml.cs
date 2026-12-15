@@ -495,6 +495,7 @@ public partial class App : Application
                 Features.QuickNote.Refresh();
                 Features.CapturePro.CapturePinManager.RefreshRecognition();
                 Features.SuperPanel.Refresh();
+                Features.ConfigHelper.RefreshOpen();
             });
         }
         catch (Exception ex)

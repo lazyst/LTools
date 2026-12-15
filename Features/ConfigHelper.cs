@@ -129,7 +129,7 @@ internal static class ConfigHelper
         EnsureWindow().NavigateToPanelScene(sceneId);
     }
 
-    /// <summary>打开设置并切到「AI 接入」（面板暂存区的「AI 接入设置」入口用）。</summary>
+    /// <summary>打开设置并切到「AI 接入」（面板 / 设置暂存区的「AI 接入设置」入口用）。</summary>
     public static void OpenAi()
     {
         if (Remote(SettingsActions.Open, "link-mcp")) return;
@@ -238,6 +238,9 @@ internal static class ConfigHelper
         }
     }
 
+    /// <summary>宿主里主程序改了动作 / 草稿后，刷新已打开的设置页（不新建窗口 / 页面）。</summary>
+    internal static void RefreshOpen() => _window?.RefreshFromExternalChange();
+
     /// <summary>执行器里没有设置窗口：把意图交给宿主并返回 true；宿主里返回 false，照常本地开。</summary>
     private static bool Remote(string action, string? target = null)
     {
@@ -249,7 +252,11 @@ internal static class ConfigHelper
 
     private static ConfigHelperWindow EnsureWindow()
     {
-        if (_window != null) return _window;
+        if (_window != null)
+        {
+            SuperPanel.AdoptWindow(_window);
+            return _window;
+        }
 
         // 宿主里第一次建窗：后台那次只读初始化可能还没跑完（主程序刚启动的一两秒），
         // 就地补上——否则会看到空的动作 / 面板列表。执行器里已经 Initialize 过，直接返回。
@@ -264,6 +271,7 @@ internal static class ConfigHelper
             parked.ShowInTaskbar = true;
             parked.Closed += (_, _) => _window = null;
             _window = parked;
+            SuperPanel.AdoptWindow(parked);
             WindowFront.Show(parked);
             return parked;
         }
@@ -273,6 +281,7 @@ internal static class ConfigHelper
         var window = new ConfigHelperWindow(configPath);
         window.Closed += (_, _) => _window = null;
         _window = window;
+        SuperPanel.AdoptWindow(window);
         WindowFront.Show(window);
         return window;
     }

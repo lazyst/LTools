@@ -287,6 +287,28 @@ internal static class Program
             Pump(panel);
             Check("钉住：编辑器关掉后自己回来", panel.IsVisible && (bool)Get(controller, "IsOpen")!);
 
+            // 统一功能闸门：钉住不关面板，非模态编辑器拿面板当 Owner；关面板时摘 Owner / 取消置顶。
+            Call(controller, "CloseForFeature");
+            Pump(panel);
+            Check("钉住：功能入口统一闸门不收面板", panel.IsVisible && (bool)Get(controller, "IsOpen")!);
+            var featureOwner = (Window?)Call(controller, "TakeFeatureOwner");
+            Check("钉住：二级窗口拿面板当 Owner", ReferenceEquals(featureOwner, panel));
+
+            var adopted = new Window { ShowInTaskbar = false };
+            bool adoptedOk = (bool)Call(controller, "AdoptWindow", adopted)!;
+            Check("钉住：二级窗口挂到面板并跟随置顶",
+                adoptedOk && ReferenceEquals(adopted.Owner, panel) && adopted.Topmost);
+            Call(controller, "ReleaseAdoptedWindows");
+            Check("关面板：二级窗口摘 Owner 并恢复非置顶",
+                adopted.Owner == null && !adopted.Topmost);
+
+            Call(controller, "HideForRecording");
+            Pump(panel);
+            Check("钉住：录制前临时隐藏不关面板", !panel.IsVisible && (bool)Get(controller, "IsOpen")!);
+            Call(controller, "RestoreAfterRecording");
+            Pump(panel);
+            Check("钉住：录制结束恢复面板", panel.IsVisible && (bool)Get(controller, "IsOpen")!);
+
             panelType.GetMethod("SetPinned", Any)!.Invoke(panel, new object[] { false });
             Pump(panel);
             var aside2 = (IDisposable)Call(controller, "StepAside")!;
@@ -294,6 +316,15 @@ internal static class Program
             Check("未钉住：开编辑器前面板照旧关掉",
                 !panel.IsVisible && !(bool)Get(controller, "IsOpen")!);
             aside2.Dispose();
+
+            // 未钉住对照：统一功能闸门照旧先关面板，拿 Owner 返回 null。
+            panel.Show();
+            Pump(panel);
+            controller.GetField("_window", Any)!.SetValue(null, panel);
+            var ownerUnpinned = (Window?)Call(controller, "TakeFeatureOwner");
+            Pump(panel);
+            Check("未钉住：功能入口先关面板且不交 Owner",
+                ownerUnpinned == null && !panel.IsVisible && !(bool)Get(controller, "IsOpen")!);
 
             // ---- ⑥ 真右键菜单：多级菜单往回走不能被关掉（2026-11-26 用户报）----
             panel = (Window)Activator.CreateInstance(panelType, Any, null, new object?[] { null, 0, 0 }, null)!;

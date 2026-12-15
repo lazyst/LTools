@@ -7,16 +7,17 @@ using LTools.Views;
 namespace LTools.Features.Panel;
 
 /// <summary>
-/// 暂存区的四个写操作（打开草稿 / 试运行 / 采纳 / 删除，外加清空）。
+/// 暂存区的写操作（打开草稿 / 试运行 / 采纳 / 删除 / 清空）。
 /// </summary>
 /// <remarks>
 /// <para>
-/// 面板搬家的过渡期（<c>docs/architecture.md</c>）里，暂存区页在普通权限宿主里也能看，
-/// 但草稿目录的写入、编辑器、自动化试运行都只在提权进程做。为了不写两份逻辑，
-/// 卡片背后的操作抽到这里：宿主经 <c>panel.op stash.*</c> 转给提权进程，提权侧再调同一份。
+/// 面板搬家的过渡期（<c>docs/architecture.md</c>）里，暂存区页（面板左栏与设置「动作 · 暂存区」）在普通权限
+/// 宿主里也能看，但草稿目录的写入、编辑器、自动化试运行都只在提权进程做。为了不写两份逻辑，
+/// 卡片 / 列表行背后的操作抽到这里：宿主经 <c>panel.op stash.*</c> 转给提权进程，提权侧再调同一份。
 /// </para>
 /// <para>
-/// **本类不关面板**（谁调用谁负责）：面板是 Topmost，模态框要等它先关掉，否则会闪黑。
+/// **本类不关面板**（谁调用谁负责）：未钉住由调用方先关面板；钉住时面板保留，模态框 / 编辑器由
+/// <c>topmost</c> 参数抬到置顶面板 / 置顶设置窗上面，不拿隐藏的 Topmost 面板当 Owner。
 /// </para>
 /// </remarks>
 internal static class StashOps
@@ -30,7 +31,8 @@ internal static class StashOps
     }
 
     /// <summary>在动作 / 子动作编辑器里改草稿；保存后写回 <c>staging/&lt;id&gt;/program.json</c>。</summary>
-    public static void Open(string id)
+    /// <param name="topmost">调用方宿主窗口置顶（钉住的面板 / 置顶设置窗）时，编辑器 / 提示框也置顶，不被盖住。</param>
+    public static void Open(string id, bool topmost = false)
     {
         DraftSnapshot snapshot;
         try
@@ -39,19 +41,19 @@ internal static class StashOps
             if (snapshot.Program == null)
             {
                 ConfirmDialog.Info(null, "打开草稿",
-                    snapshot.Error ?? "草稿内容不完整，先让 AI 重新写一遍。");
+                    snapshot.Error ?? "草稿内容不完整，先让 AI 重新写一遍。", topmost);
                 return;
             }
         }
         catch (Exception ex)
         {
-            ConfirmDialog.Info(null, "打开草稿", ex.Message);
+            ConfirmDialog.Info(null, "打开草稿", ex.Message, topmost);
             return;
         }
 
         if (snapshot.Meta.Kind == DraftKind.subaction)
         {
-            OpenSubAction(snapshot);
+            OpenSubAction(snapshot, topmost);
             return;
         }
 
@@ -74,12 +76,12 @@ internal static class StashOps
             }
             catch (Exception ex)
             {
-                ConfirmDialog.Info(null, "保存草稿失败", ex.Message);
+                ConfirmDialog.Info(null, "保存草稿失败", ex.Message, topmost);
             }
-        }, DraftStore.FilesDir(id));
+        }, DraftStore.FilesDir(id), topmost: topmost);
     }
 
-    private static void OpenSubAction(DraftSnapshot snapshot)
+    private static void OpenSubAction(DraftSnapshot snapshot, bool topmost)
     {
         ActionProgram program = snapshot.Program!;
         string id = DraftStore.SubActionIdOf(snapshot.Meta);
@@ -96,13 +98,13 @@ internal static class StashOps
                 }
                 catch (Exception ex)
                 {
-                    ConfirmDialog.Info(null, "保存子动作草稿失败", ex.Message);
+                    ConfirmDialog.Info(null, "保存子动作草稿失败", ex.Message, topmost);
                 }
-            }, DraftStore.FilesDir(snapshot.Meta.Id));
+            }, DraftStore.FilesDir(snapshot.Meta.Id), topmost);
     }
 
     /// <summary>试运行草稿（走 <see cref="AiRuns"/>，与 MCP 的试运行同一条路）。</summary>
-    public static void Run(string id)
+    public static void Run(string id, bool topmost = false)
     {
         DraftSnapshot snapshot;
         try
@@ -110,19 +112,19 @@ internal static class StashOps
             snapshot = DraftStore.Read(id);
             if (snapshot.Program == null)
             {
-                ConfirmDialog.Info(null, "试运行", snapshot.Error ?? "草稿内容不完整，无法试运行。");
+                ConfirmDialog.Info(null, "试运行", snapshot.Error ?? "草稿内容不完整，无法试运行。", topmost);
                 return;
             }
         }
         catch (Exception ex)
         {
-            ConfirmDialog.Info(null, "试运行", ex.Message);
+            ConfirmDialog.Info(null, "试运行", ex.Message, topmost);
             return;
         }
 
         if (snapshot.Meta.Kind == DraftKind.subaction)
         {
-            RunSubAction(snapshot);
+            RunSubAction(snapshot, topmost);
             return;
         }
 
@@ -131,7 +133,7 @@ internal static class StashOps
         string filesDir = DraftStore.FilesDir(id);
         var validation = ActionValidator.Validate(program, revision.Length > 0 ? revision : null, filesDir,
             draftCheck: true);
-        if (!validation.Ok && !ShowIssues(validation, "还不能试运行")) return;
+        if (!validation.Ok && !ShowIssues(validation, "还不能试运行", topmost: topmost)) return;
 
         string name = string.IsNullOrWhiteSpace(program.Name) ? "AI 草稿" : program.Name;
         if (AiRuns.Start(id, name, program, null, filesDir, notify: true, source: RunSource.Panel) == null)
@@ -142,18 +144,18 @@ internal static class StashOps
         ToastService.Show("试运行中（停止热键可中止）", name, 3000, ToastKind.info);
     }
 
-    private static void RunSubAction(DraftSnapshot snapshot)
+    private static void RunSubAction(DraftSnapshot snapshot, bool topmost)
     {
         var check = SubActionDraftRunner.Check(snapshot);
         if (!check.Ok)
         {
-            ShowIssues(check, "还不能试运行", allowContinue: false);
+            ShowIssues(check, "还不能试运行", allowContinue: false, topmost: topmost);
             return;
         }
 
         SubActionDef def = SubActionDraft.ToDef(snapshot.Program!, DraftStore.SubActionIdOf(snapshot.Meta));
         var inputs = ParamInputDialog.Ask(null,
-            DisplayName(snapshot.Meta, snapshot.Program) + " · 输入", def.Variables);
+            DisplayName(snapshot.Meta, snapshot.Program) + " · 输入", def.Variables, topmost: topmost);
         if (inputs == null) return;
 
         string name = string.IsNullOrWhiteSpace(snapshot.Program!.Name)
@@ -171,7 +173,7 @@ internal static class StashOps
         }
         catch (Exception ex)
         {
-            ConfirmDialog.Info(null, "试运行", ex.Message);
+            ConfirmDialog.Info(null, "试运行", ex.Message, topmost);
             return;
         }
 
@@ -183,7 +185,7 @@ internal static class StashOps
     /// <paramref name="groupId"/> 非空时顺手把动作插进那个分组（「采纳到场景」）——
     /// 已经采纳过一次的直接复用那颗动作，不再造一个同名副本。
     /// </summary>
-    public static void Promote(string id, string mode, string? groupId = null)
+    public static void Promote(string id, string mode, string? groupId = null, bool topmost = false)
     {
         var meta = DraftStore.Find(id);
         if (meta == null) return;
@@ -193,7 +195,7 @@ internal static class StashOps
 
         if (meta.Kind == DraftKind.subaction)
         {
-            PromoteSubAction(meta, replace);
+            PromoteSubAction(meta, replace, topmost);
             return;
         }
 
@@ -205,21 +207,22 @@ internal static class StashOps
             if (baseAction == null)
             {
                 ConfirmDialog.Info(null, "覆盖原动作",
-                    $"草稿的来源动作「{meta.BaseActionId}」已经不存在了，只能「采纳为新动作」。");
+                    $"草稿的来源动作「{meta.BaseActionId}」已经不存在了，只能「采纳为新动作」。", topmost);
                 return;
             }
 
             var draft = DraftStore.Read(id).Program;
             if (draft == null)
             {
-                ConfirmDialog.Info(null, "覆盖原动作", "这份草稿的内容读不出来（program.json 缺失或损坏），先刷新暂存区再试。");
+                ConfirmDialog.Info(null, "覆盖原动作",
+                    "这份草稿的内容读不出来（program.json 缺失或损坏），先刷新暂存区再试。", topmost);
                 return;
             }
 
             var diff = new ProgramDiffDialog(null,
                 "覆盖原动作",
                 $"用草稿「{title}」覆盖动作「{baseAction.Name}」：",
-                baseAction.Program, draft, "覆盖");
+                baseAction.Program, draft, "覆盖", topmost);
             if (diff.ShowDialog() != true) return;
         }
 
@@ -261,7 +264,7 @@ internal static class StashOps
     }
 
     /// <summary>采纳 / 覆盖一个公共子动作草稿。覆盖前列出所有调用方，别让用户不知道谁会一起变。</summary>
-    private static void PromoteSubAction(DraftMeta meta, bool replace)
+    private static void PromoteSubAction(DraftMeta meta, bool replace, bool topmost)
     {
         if (replace)
         {
@@ -274,7 +277,7 @@ internal static class StashOps
                       $"· {(r.Kind == SubActionOwnerKind.subaction ? "子动作" : "动作")}「{r.OwnerName}」 · {r.Where}")) +
                   (refs.Count > 8 ? $"\n…还有 {refs.Count - 8} 处" : "");
 
-            if (!ConfirmDialog.Confirm(null, "覆盖子动作", detail, okText: "覆盖")) return;
+            if (!ConfirmDialog.Confirm(null, "覆盖子动作", detail, okText: "覆盖", topmost: topmost)) return;
         }
 
         try
@@ -300,7 +303,7 @@ internal static class StashOps
     }
 
     /// <summary>删除一份草稿（先确认）。</summary>
-    public static void Delete(string id)
+    public static void Delete(string id, bool topmost = false)
     {
         var meta = DraftStore.Find(id);
         if (meta == null) return;
@@ -309,7 +312,7 @@ internal static class StashOps
         if (!AiUi.Confirm("删除草稿",
                 $"删除草稿「{DisplayName(meta, null)}」？\n\n草稿目录（program.json / files / history）会一起删掉，" +
                 $"不可恢复；已经采纳出去的{target}不受影响。",
-                danger: true))
+                danger: true, topmost: topmost))
             return;
 
         try
@@ -318,12 +321,12 @@ internal static class StashOps
         }
         catch (Exception ex)
         {
-            ConfirmDialog.Info(null, "删除草稿失败", ex.Message);
+            ConfirmDialog.Info(null, "删除草稿失败", ex.Message, topmost);
         }
     }
 
     /// <summary>清空暂存区（先确认）。</summary>
-    public static void ClearAll()
+    public static void ClearAll(bool topmost = false)
     {
         var metas = DraftStore.List();
         if (metas.Count == 0)
@@ -334,7 +337,7 @@ internal static class StashOps
 
         if (!AiUi.Confirm("清空暂存区",
                 $"删除全部 {metas.Count} 份草稿？\n\n草稿目录会一起删掉，不可恢复；已经采纳出去的正式动作不受影响。",
-                danger: true))
+                danger: true, topmost: topmost))
             return;
 
         foreach (var meta in metas)
@@ -345,7 +348,8 @@ internal static class StashOps
     }
 
     /// <summary>校验没通过时列出前几条。返回 true = 用户选择「仍然继续」。</summary>
-    private static bool ShowIssues(ActionValidationResult validation, string title, bool allowContinue = true)
+    private static bool ShowIssues(ActionValidationResult validation, string title, bool allowContinue = true,
+        bool topmost = false)
     {
         string detail = string.Join("\n", validation.Issues
             .Where(i => i.Severity == IssueSeverity.error)
@@ -354,10 +358,10 @@ internal static class StashOps
 
         if (!allowContinue)
         {
-            ConfirmDialog.Info(null, title, detail);
+            ConfirmDialog.Info(null, title, detail, topmost);
             return false;
         }
 
-        return ConfirmDialog.Confirm(null, title, $"{detail}\n\n仍然继续？", okText: "仍然继续");
+        return ConfirmDialog.Confirm(null, title, $"{detail}\n\n仍然继续？", okText: "仍然继续", topmost: topmost);
     }
 }

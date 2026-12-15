@@ -226,7 +226,7 @@
                                              Content="快速搜索/打开" Checked="Nav_Changed" Tag="quicksearch"/>
                             </StackPanel>
                         </Border>
-                        <!-- 动作：动作与子动作是同一件事的两面，放一个分组里。 -->
+                        <!-- 动作：动作、子动作与草稿暂存区是同一件事，放一个分组里。 -->
                         <RadioButton x:Name="NavAction" Style="{StaticResource NavRow}"
                                      Checked="Nav_Changed" Tag="action"
                                      PreviewMouseLeftButtonUp="NavAction_MouseUp">
@@ -247,6 +247,8 @@
                                              Content="动作管理" Checked="Nav_Changed" Tag="actions"/>
                                 <RadioButton Style="{StaticResource SubNavRow}" GroupName="subnav-action"
                                              Content="子动作库" Checked="Nav_Changed" Tag="subactions"/>
+                                <RadioButton Style="{StaticResource SubNavRow}" GroupName="subnav-action"
+                                             Content="暂存区" Checked="Nav_Changed" Tag="stash"/>
                             </StackPanel>
                         </Border>
                         <!-- 录制与回放：录下来的操作指南与键鼠回放。 -->
@@ -2249,6 +2251,9 @@
                                    Margin="12,0,0,0" Text="双击一行也能编辑；行右侧是编辑 / 复制 / 历史版本 / 删除。"/>
                     </StackPanel>
                 </Grid>
+
+                <!-- ============ 动作 · 暂存区（StashSettingsView：列表页） ============ -->
+                <ContentControl x:Name="Host_Stash" Visibility="Collapsed"/>
 
                 <!-- ============ 惰性页 ============
                      6 个重量级 UserControl 不再在 InitializeComponent() 里一次性建出来：

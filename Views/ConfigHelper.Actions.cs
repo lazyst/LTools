@@ -123,9 +123,9 @@ public partial class ConfigHelperWindow
         _actionFilterDebounce.Now();
     }
 
-    /// <summary>动作管理页顶部「暂存区（N）」：打开面板的暂存区页（草稿不在设置里）。</summary>
+    /// <summary>动作管理页顶部「暂存区（N）」：跳到同分组的设置页「暂存区」，不再拉超级面板。</summary>
     private void OpenStagingPage_Click(object sender, RoutedEventArgs e)
-        => Features.SuperPanel.ShowStash();
+        => NavigateTo("stash");
 
     private void ActionList_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {

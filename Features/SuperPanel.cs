@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
@@ -38,6 +39,9 @@ internal static class SuperPanel
     private static IntPtr _targetHwnd;
     private static bool _hiddenForRecording;
     private static bool _prewarmed;
+
+    /// <summary>钉住时挂在面板上的二级窗口（设置 / 非模态编辑器）：关面板时摘掉 Owner 与置顶。</summary>
+    private static readonly List<Window> AdoptedWindows = new();
 
     /// <summary>下一次建窗时直接停到暂存区（<see cref="ShowStash"/> 用；建好即复位）。</summary>
     private static bool _openOnStash;
@@ -216,7 +220,8 @@ internal static class SuperPanel
     {
         var w = _window;
         if (w == null) return;
-        if (!HasOpenDialog)
+        // 没钉住照旧真关；钉住时只临时隐藏（录完 RestoreAfterRecording 放回来），不算关闭面板。
+        if (!HasOpenDialog && !w.IsPinned)
         {
             Close();
             return;
@@ -250,7 +255,7 @@ internal static class SuperPanel
     public static void Show() => ShowCore(IntPtr.Zero, null, null);
 
     /// <summary>
-    /// 显示面板并直接停在「暂存区」（设置页 / 动作管理里的入口用）。
+    /// 显示面板并直接停在「暂存区」（内置功能 <c>ltools.stash</c> / 「在暂存区编辑」/ <c>panel.stash</c> 用）。
     /// </summary>
     public static void ShowStash()
     {
@@ -457,6 +462,7 @@ internal static class SuperPanel
     {
         var w = _window;
         if (w == null) return;
+        ReleaseAdoptedWindows();
         _window = null;
         _hiddenForRecording = false;
         _targetHwnd = IntPtr.Zero;   // 主动收起：不替用户还焦点（下一次唤起会重新记）
@@ -475,9 +481,79 @@ internal static class SuperPanel
     }
 
     /// <summary>
+    /// 钉住时把面板当作二级窗口的 Owner：二级窗口跟着面板置顶（<c>docs/wpf.md</c> §3），
+    /// 既不会被置顶面板挡住，也不会把面板压到它下面。没钉住 / 面板没开时什么都不做。
+    /// 关面板时统一摘掉 Owner 并恢复非置顶。
+    /// </summary>
+    internal static bool AdoptWindow(Window window)
+    {
+        var panel = _window;
+        if (panel == null || !panel.IsPinned || ReferenceEquals(window, panel)) return false;
+        if (window.Owner != null && !ReferenceEquals(window.Owner, panel)) return false;
+
+        try
+        {
+            if (window.Owner == null) window.Owner = panel;
+            window.Topmost = true;
+        }
+        catch
+        {
+            return false;
+        }
+
+        if (!AdoptedWindows.Contains(window))
+        {
+            AdoptedWindows.Add(window);
+            window.Closed += (_, _) => AdoptedWindows.Remove(window);
+        }
+        return true;
+    }
+
+    internal static void ReleaseAdoptedWindows()
+    {
+        if (AdoptedWindows.Count == 0) return;
+        Window[] windows = AdoptedWindows.ToArray();
+        AdoptedWindows.Clear();
+        foreach (Window window in windows) ReleaseWindow(window);
+    }
+
+    /// <summary>解除一个被接管的窗口：摘掉面板 Owner、恢复非置顶，并递归处理它自己开的子窗口。</summary>
+    private static void ReleaseWindow(Window window)
+    {
+        try
+        {
+            if (window.Owner is SuperPanelWindow) window.Owner = null;
+            foreach (Window owned in window.OwnedWindows) ReleaseWindow(owned);
+        }
+        catch { /* 窗口已关 */ }
+        try { window.Topmost = false; } catch { /* 窗口已关 */ }
+    }
+
+    /// <summary>
     /// 「用完即收」的判定：钉住时不收（纯函数，自测直接断言）。见 <see cref="CloseAfterUse"/>。
     /// </summary>
     internal static bool ShouldDismissAfterUse(bool pinned) => !pinned;
+
+    /// <summary>
+    /// 面板功能入口的统一「先收面板」闸门：未钉住照旧关掉；钉住时保全面板（不关、不移动）。
+    /// 打开外部窗口前要先拿 Owner 用 <see cref="TakeFeatureOwner"/>。
+    /// </summary>
+    internal static void CloseForFeature()
+    {
+        if (ShouldDismissAfterUse(IsPinned)) Close();
+    }
+
+    /// <summary>
+    /// 打开非模态二级窗口（动作编辑器 / 设置 / 对话框）前的统一入口：未钉住先关面板并返回
+    /// <c>null</c>；钉住时保留面板并返回它当 Owner（配合 <see cref="AdoptWindow"/>）。
+    /// </summary>
+    internal static Window? TakeFeatureOwner()
+    {
+        var w = _window;
+        if (!ShouldDismissAfterUse(w?.IsPinned == true)) return w;
+        Close();
+        return null;
+    }
 
     /// <summary>
     /// 用完即收：跑完一个动作 / 草稿之后收起面板。

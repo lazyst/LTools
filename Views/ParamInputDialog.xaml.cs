@@ -64,7 +64,7 @@ public partial class ParamInputDialog : Window
     /// <param name="hint">说明那一行；不给就用通用说明。</param>
     public static IReadOnlyDictionary<string, Value>? Ask(Window? owner, string title,
         IEnumerable<VariableDef> variables, IReadOnlyDictionary<string, Value>? initial = null,
-        string? hint = null)
+        string? hint = null, bool topmost = false)
     {
         var list = variables.ToList();
         bool hasInput = list.Any(v =>
@@ -84,7 +84,7 @@ public partial class ParamInputDialog : Window
             dialog.ShowInTaskbar = true;
         }
 
-        dialog.Topmost = ConfirmDialog.ShouldTopmost(owner);
+        dialog.Topmost = topmost || ConfirmDialog.ShouldTopmost(owner);
         WindowFront.Attach(dialog);
         return dialog.ShowDialog() == true ? dialog.Values : null;
     }

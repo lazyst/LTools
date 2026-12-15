@@ -77,6 +77,7 @@ public partial class ConfigHelperWindow : Window
     private GuideLibraryView? _pageGuides;
     private TrashView? _pageTrash;
     private TrayMenuView? _pageTray;
+    private StashSettingsView? _pageStash;
     private PanelManageView? _pageSuperPanel;
     private TriggersView? _pageTriggers;
     private AiView? _pageAi;

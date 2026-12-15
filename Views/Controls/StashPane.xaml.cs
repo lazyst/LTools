@@ -18,14 +18,15 @@ using LTools.Views;
 namespace LTools.Views.Controls;
 
 /// <summary>
-/// 面板左栏的「暂存区」页（照 Quicker：暂存区是面板里的一个页面，不在设置里）。
+/// 面板左栏的「暂存区」页（照 Quicker：暂存区是面板里的一个页面）。
+/// 设置「动作 · 暂存区」（<see cref="StashSettingsView"/>）是同一份草稿的列表视图。
 /// </summary>
 /// <remarks>
 /// <para>
 /// 卡片来自 <see cref="DraftStore"/>（AI / 用户写进 <c>staging/</c> 的草稿）。**单击卡片直接运行**（照 Quicker），
-/// 右键菜单才是「在编辑器中打开 / 采纳为新动作 / 覆盖原动作 / 删除」等。**会弹模态框的操作先关面板**
-/// （见 AGENTS.md：隐藏的 Topmost 面板当 Owner 会让模态框闪黑，而且面板仍算「已打开」会拦住长按右键手势）。
-/// 读草稿失败这类页内轻提示不关面板、也不拿面板当 Owner：<see cref="ConfirmDialog"/> 无 Owner 时自己置顶。
+/// 右键菜单才是「在编辑器中打开 / 采纳为新动作 / 覆盖原动作 / 删除」等。**未钉住时会弹模态框 / 编辑器
+/// 的操作先关面板**；钉住时面板保留（不算关闭），编辑器 / 确认框带置顶标记抬到面板上面。
+/// 读草稿失败这类页内轻提示不关面板、也不拿面板当 Owner。
 /// </para>
 /// <para>
 /// 刷新按「草稿元数据 + program.json / files 的写入时间」签名判断：agent 用自己的 fs 工具直接改文件时
@@ -409,7 +410,7 @@ public sealed partial class StashPane : UserControl
         Add(menu, "清空暂存区", ClearAll);
         Add(menu, "AI 接入设置", () =>
         {
-            Features.SuperPanel.Close();
+            Features.SuperPanel.CloseForFeature();
             Features.ConfigHelper.OpenAi();
         });
 
@@ -447,85 +448,93 @@ public sealed partial class StashPane : UserControl
 
     private void OpenDraft(string id)
     {
-        Features.SuperPanel.Close();
+        Features.SuperPanel.CloseForFeature();
+        bool topmost = Features.SuperPanel.IsPinned;
         if (PreviewMode)
         {
-            PanelHostBridge.TryActionOp(new ActionOpRequest(PanelOps.StashOpen, Id: id));
+            PanelHostBridge.TryActionOp(new ActionOpRequest(PanelOps.StashOpen, Id: id, Topmost: topmost));
             return;
         }
 
-        StashOps.Open(id);
+        StashOps.Open(id, topmost);
     }
 
     private void RunDraft(string id)
     {
         // 用完即收；钉住时「工具盘」不消失，见 SuperPanel.CloseAfterUse。
         Features.SuperPanel.CloseAfterUse();
+        bool topmost = Features.SuperPanel.IsPinned;
         if (PreviewMode)
         {
-            PanelHostBridge.TryActionOp(new ActionOpRequest(PanelOps.StashRun, Id: id));
+            PanelHostBridge.TryActionOp(new ActionOpRequest(PanelOps.StashRun, Id: id, Topmost: topmost));
             return;
         }
 
-        StashOps.Run(id);
+        StashOps.Run(id, topmost);
     }
 
     private void Promote(string id, string mode)
     {
-        // 覆盖原动作要弹差异确认框，面板必须先关（Topmost 的隐藏面板会让模态框闪黑）。
-        if (string.Equals(mode, "replace", StringComparison.OrdinalIgnoreCase)) Features.SuperPanel.Close();
+        // 覆盖原动作要弹差异确认框：未钉住先关面板；钉住时面板保留，确认框由 Topmost 标志抬到面板上面。
+        Features.SuperPanel.CloseForFeature();
+        bool topmost = Features.SuperPanel.IsPinned;
 
         if (PreviewMode)
         {
-            Features.SuperPanel.Close();
-            PanelHostBridge.TryActionOp(new ActionOpRequest(PanelOps.StashPromote, Id: id, Kind: mode));
+            PanelHostBridge.TryActionOp(new ActionOpRequest(PanelOps.StashPromote, Id: id, Kind: mode, Topmost: topmost));
             return;
         }
 
-        StashOps.Promote(id, mode);
+        StashOps.Promote(id, mode, topmost: topmost);
         Reload(force: true);
     }
 
     /// <summary>
-    /// 「采纳到场景」：面板先收掉（采纳完要去动作页看结果），并记成「下次打开停在那个分组」。
+    /// 「采纳到场景」：未钉住面板先收掉并记成「下次打开停在那个分组」；钉住时原地切到动作页对应分组。
     /// 已经采纳过的那一份由 <see cref="StashOps.Promote"/> 复用，不会多造一个同名动作。
     /// </summary>
     private void AdoptToScene(string id, string groupId)
     {
-        Features.SuperPanel.Close();
+        Features.SuperPanel.CloseForFeature();
         Features.SuperPanel.OpenOnGroup(groupId);
+        bool topmost = Features.SuperPanel.IsPinned;
 
         if (PreviewMode)
         {
-            PanelHostBridge.TryActionOp(new ActionOpRequest(PanelOps.StashPromote, Id: id, Kind: "new", GroupId: groupId));
+            PanelHostBridge.TryActionOp(new ActionOpRequest(PanelOps.StashPromote, Id: id, Kind: "new",
+                GroupId: groupId, Topmost: topmost));
             return;
         }
 
-        StashOps.Promote(id, "new", groupId);
+        StashOps.Promote(id, "new", groupId, topmost);
     }
 
     private void DeleteDraft(string id)
     {
-        Features.SuperPanel.Close();
+        Features.SuperPanel.CloseForFeature();
+        bool topmost = Features.SuperPanel.IsPinned;
         if (PreviewMode)
         {
-            PanelHostBridge.TryActionOp(new ActionOpRequest(PanelOps.StashDelete, Id: id));
+            PanelHostBridge.TryActionOp(new ActionOpRequest(PanelOps.StashDelete, Id: id, Topmost: topmost));
             return;
         }
 
-        StashOps.Delete(id);
+        StashOps.Delete(id, topmost);
+        Reload(force: true);
     }
 
     private void ClearAll()
     {
-        Features.SuperPanel.Close();
+        Features.SuperPanel.CloseForFeature();
+        bool topmost = Features.SuperPanel.IsPinned;
         if (PreviewMode)
         {
-            PanelHostBridge.TryActionOp(new ActionOpRequest(PanelOps.StashClear));
+            PanelHostBridge.TryActionOp(new ActionOpRequest(PanelOps.StashClear, Topmost: topmost));
             return;
         }
 
-        StashOps.ClearAll();
+        StashOps.ClearAll(topmost);
+        Reload(force: true);
     }
 
     // ============ 小工具 ============
@@ -541,8 +550,8 @@ public sealed partial class StashPane : UserControl
 
     private static void OpenPath(string path)
     {
-        // 打开的是外部资源管理器窗口：面板留着只会挡在它前面（用户预期是「打开目录」后回到桌面）。
-        Features.SuperPanel.Close();
+        // 打开外部资源管理器窗口：未钉住先收起面板（用户预期是「打开目录」后回到桌面）；钉住时保留面板。
+        Features.SuperPanel.CloseForFeature();
         try
         {
             if (!Directory.Exists(path)) Directory.CreateDirectory(path);

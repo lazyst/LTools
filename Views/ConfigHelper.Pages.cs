@@ -28,6 +28,9 @@ namespace LTools.Views;
 /// <summary>ConfigHelperWindow 的「延迟建页（B 方案）」部分。</summary>
 public partial class ConfigHelperWindow
 {
+    /// <summary>主程序改了动作 / 草稿后由宿主调一次：只刷已经建出来的页（不新建视图）。</summary>
+    internal void RefreshFromExternalChange() => RefreshCreatedPages();
+
     // ============ 惰性页（B 方案） ============
     // XAML 里 Host_* 只是空 ContentControl；首次访问 Page_* 才 new 出真正的 UserControl 并塞进宿主。
     // 这样构造期不必一次建 6 棵可视树（「从超级面板打开设置」实测卡顿的大头），且只有切到的
@@ -39,6 +42,7 @@ public partial class ConfigHelperWindow
     private GuideLibraryView Page_Guides => _pageGuides ??= Mount(Host_Guides, () => new GuideLibraryView());
     private TrashView Page_Trash => _pageTrash ??= Mount(Host_Trash, () => new TrashView());
     private TrayMenuView Page_Tray => _pageTray ??= Mount(Host_Tray, () => new TrayMenuView());
+    private StashSettingsView Page_Stash => _pageStash ??= Mount(Host_Stash, () => new StashSettingsView());
     private PanelManageView Page_SuperPanel => _pageSuperPanel ??= Mount(Host_SuperPanel, () => new PanelManageView());
     private TriggersView Page_Triggers => _pageTriggers ??= Mount(Host_Triggers, () => new TriggersView());
     private AiView Page_Ai => _pageAi ??= Mount(Host_Ai, () => new AiView());
@@ -63,6 +67,7 @@ public partial class ConfigHelperWindow
         if (_pageAi != null) _pageAi.Reload();
         if (_pageMacros != null) _pageMacros.Reload();
         if (_pageSubActions != null) _pageSubActions.Reload();
+        if (_pageStash != null) _pageStash.Reload();
         if (_pageTrash != null) _pageTrash.Reload();
         if (_pageTray != null) _pageTray.Reload();
         if (_pageTriggers != null) _pageTriggers.Reload();

@@ -29,8 +29,8 @@ namespace LTools.Views.Controls;
 /// 本进程里 `_settings` 只是执行器那份的**显示副本**，从不落盘。
 /// </para>
 /// <para>
-/// **草稿列表不在这里**：暂存区是面板左栏的一页（照 Quicker），草稿卡片、试运行、采纳都在
-/// <see cref="StashPane"/>。这一页只留连接 / 知识包 / 审计和一个「打开面板暂存区」入口。
+/// **草稿列表不在这里**：暂存区在面板左栏（<see cref="StashPane"/>）与 设置 →「动作 → 暂存区」
+/// （<see cref="StashSettingsView"/>）。这一页只留连接 / 知识包 / 审计和一个「打开面板暂存区」入口。
 /// </para>
 /// </remarks>
 public partial class AiView : UserControl

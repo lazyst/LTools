@@ -39,8 +39,10 @@ internal static class AiUi
     /// 在无 Owner 时自己置顶（见 <c>ShouldTopmost</c>），所以这里固定传 null Owner——
     /// 别拿隐藏的 Topmost 面板当 Owner，那样会闪黑并挡住长按右键手势。
     /// </remarks>
-    public static bool Confirm(string title, string message, bool danger = false, string? okText = null)
+    public static bool Confirm(string title, string message, bool danger = false, string? okText = null,
+        bool topmost = false)
     {
-        return Run(() => ConfirmDialog.Confirm(null, "LTools · " + title, message, danger, okText));
+        return Run(() => ConfirmDialog.Confirm(null, "LTools · " + title, message, danger, okText,
+            topmost: topmost));
     }
 }

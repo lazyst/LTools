@@ -218,7 +218,7 @@ public partial class SuperPanelWindow : Window
         SetPinned(false);   // 内部会推面板镜像（构造期 _window 尚未赋值 → Empty，Show 后再推有效快照）
         RebuildAll();
 
-        // 暂存区页（照 Quicker：AI 写好的草稿就在面板左栏，不在设置里）
+        // 暂存区页（照 Quicker：AI 写好的草稿在面板左栏；设置 → 动作 → 暂存区是同一份的列表视图）
         StashView.ItemsChanged += UpdateStashRail;
         StashView.Reload(force: true);   // 只为把草稿数带进左栏提示（页面还没打开）
 
@@ -347,7 +347,7 @@ public partial class SuperPanelWindow : Window
         var fg = _foreground;
         if (fg == null) return;
 
-        Features.SuperPanel.Close();
+        Features.SuperPanel.CloseForFeature();
         var scene = PanelLibrary.CreateContextScene(fg.ExeName, fg.ExeName, fg.ExePath);
         ConfigHelper.OpenPanelScene(scene.Id);
     }
@@ -374,6 +374,8 @@ public partial class SuperPanelWindow : Window
         // 待命窗口（隐藏）先只记脏：下次 Adopt 再重建，别在后台上白算几十毫秒。
         if (!IsVisible) { _dirty = true; return; }
         RebuildAll();
+        // 暂存区的增删（含从设置页 / 提权侧转发过来的操作）落盘后立刻刷新卡片与计数。
+        StashView.Reload(force: true);
     }
 
     /// <summary>

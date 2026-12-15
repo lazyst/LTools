@@ -61,7 +61,7 @@ public partial class SuperPanelWindow
         AddMenuItem(menu, "导出动作", () => ExportAction(tref));
         AddMenuItem(menu, "打开动作目录", () =>
         {
-            Features.SuperPanel.Close();
+            Features.SuperPanel.CloseForFeature();
             PanelActionOps.OpenDirectory(id);
         });
         AddMenuItem(menu, "另存为子动作", () => ToSubAction(tref));
@@ -202,10 +202,10 @@ public partial class SuperPanelWindow
         }
     }
 
-    /// <summary>「在设置中管理」：面板先收起，再打开设置并定位到那一页。</summary>
+    /// <summary>「在设置中管理」：未钉住先收起面板，再打开设置并定位到那一页；钉住时保留面板。</summary>
     private void ManageEntryInSettings(string tag)
     {
-        Features.SuperPanel.Close();
+        Features.SuperPanel.CloseForFeature();
         ConfigHelper.OpenSettingsPage(tag);
     }
 
@@ -324,8 +324,9 @@ public partial class SuperPanelWindow
     /// </summary>
     private void RecordMacro()
     {
-        // 录制要钩子 + 注入，只在提权进程里；面板本身要收起（录制期间钩子透明，面板上的点击也会被录进去）。
-        Features.SuperPanel.Close();
+        // 录制要钩子 + 注入，只在提权进程里；未钉住先收起面板，钉住时由 MacroRecording.Started
+        // 临时隐藏、停止后恢复（SuperPanel.HideForRecording），不算关闭面板。
+        Features.SuperPanel.CloseForFeature();
         if (_preview)
         {
             PanelHostBridge.TryActionOp(new ActionOpRequest(PanelOps.RecordMacro));
@@ -335,10 +336,10 @@ public partial class SuperPanelWindow
         MacroRecorder.Start();
     }
 
-    /// <summary>试放一段键鼠回放：面板先收起，回放放后台线程（失败只提示，不抛到 UI）。</summary>
+    /// <summary>试放一段键鼠回放：未钉住先收起面板，回放放后台线程（失败只提示，不抛到 UI）。</summary>
     private void PlayMacro(ActionDto action)
     {
-        Features.SuperPanel.Close();
+        Features.SuperPanel.CloseForFeature();
         if (_preview)
         {
             PanelHostBridge.TryActionOp(new ActionOpRequest(PanelOps.ReplayMacro, Id: action.Id));
@@ -655,10 +656,10 @@ public partial class SuperPanelWindow
         OpenScenePage(scene?.Id ?? PanelManageView.CommonKey);
     }
 
-    /// <summary>打开「面板管理 → 场景」（设置窗口在宿主里，和面板同一个进程）。</summary>
+    /// <summary>打开「面板管理 → 场景」（设置窗口在宿主里，和面板同一个进程）；钉住时保留面板。</summary>
     private void OpenScenePage(string? sceneId)
     {
-        Features.SuperPanel.Close();
+        Features.SuperPanel.CloseForFeature();
         ConfigHelper.OpenPanelScene(sceneId);
     }
 
@@ -891,16 +892,15 @@ public partial class SuperPanelWindow
 
     private void NewActionFor(PanelGroupDto group)
     {
-        // 编辑器是非模态的：Show 立刻返回，所以不能再用「StepAside + 关窗还原」那套。
-        // 打开前把面板收起来（钉住也收，下次唤起仍带着钉住状态），避免它挡在编辑器前面。
-        Features.SuperPanel.Close();
-        PanelActionOps.AddNew(null, group);
+        // 编辑器是非模态的：未钉住先关面板；钉住时保留面板并把面板当 Owner（编辑器跟着置顶，不挡操作）。
+        Window? owner = Features.SuperPanel.TakeFeatureOwner();
+        PanelActionOps.AddNew(owner, group);
     }
 
     private void NewScriptFor(PanelGroupDto group)
     {
-        Features.SuperPanel.Close();
-        PanelActionOps.AddNewScript(null, group);
+        Window? owner = Features.SuperPanel.TakeFeatureOwner();
+        PanelActionOps.AddNewScript(owner, group);
     }
 
     private void PickExistingFor(PanelGroupDto group)
@@ -918,16 +918,17 @@ public partial class SuperPanelWindow
     private void EditAction(PanelTileRef tref)
     {
         if (tref.ActionId == null) return;
-        Features.SuperPanel.Close();   // 非模态编辑器不会自己回来，直接收起面板
-        PanelActionOps.Edit(null, tref.ActionId, Features.SuperPanel.Refresh);
+        // 非模态编辑器：未钉住先关面板，钉住时保留面板并当 Owner。
+        Window? owner = Features.SuperPanel.TakeFeatureOwner();
+        PanelActionOps.Edit(owner, tref.ActionId, Features.SuperPanel.Refresh);
     }
 
     /// <summary>简单动作 → 组合动作：清掉预设标记后再开编辑器（取消编辑器就什么都不变）。</summary>
     private void ConvertAction(PanelTileRef tref)
     {
         if (tref.ActionId == null) return;
-        Features.SuperPanel.Close();
-        PanelActionOps.ConvertToComposite(null, tref.ActionId, Features.SuperPanel.Refresh);
+        Window? owner = Features.SuperPanel.TakeFeatureOwner();
+        PanelActionOps.ConvertToComposite(owner, tref.ActionId, Features.SuperPanel.Refresh);
     }
 
     /// <summary>

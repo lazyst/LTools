@@ -76,13 +76,13 @@ internal static partial class Program
             Check(parents.Contains(navReplay) && Equals(navReplay.Tag, "replay"), "「录制与回放」是分组父项");
             Check(parents.Contains(navAi) && Equals(navAi.Tag, "link"), "「连接」是分组父项");
 
-            Check(string.Join(",", SubTags("CommonSubNav")) == "general,tray,terminals",
+            Check(string.Join(",", SubTags("CommonSubNav")) == "general,tray,terminals,quicksearch",
                 "通用组内顺序：" + string.Join(",", SubTags("CommonSubNav")));
-            Check(string.Join(",", SubLabels("CommonSubNav")) == "常规,托盘菜单,终端路径",
+            Check(string.Join(",", SubLabels("CommonSubNav")) == "常规,托盘菜单,终端路径,快速搜索/打开",
                 "通用组内中文名：" + string.Join(",", SubLabels("CommonSubNav")));
-            Check(string.Join(",", SubTags("ActionSubNav")) == "actions,subactions",
+            Check(string.Join(",", SubTags("ActionSubNav")) == "actions,subactions,stash",
                 "动作组内顺序：" + string.Join(",", SubTags("ActionSubNav")));
-            Check(string.Join(",", SubLabels("ActionSubNav")) == "动作管理,子动作库",
+            Check(string.Join(",", SubLabels("ActionSubNav")) == "动作管理,子动作库,暂存区",
                 "动作组内中文名：" + string.Join(",", SubLabels("ActionSubNav")));
             Check(string.Join(",", SubTags("ReplaySubNav")) == "guides,macros",
                 "录制与回放组内顺序：" + string.Join(",", SubTags("ReplaySubNav")));
@@ -133,7 +133,7 @@ internal static partial class Program
             // 程序化选中（恢复上次页 / 搜索跳转 / 托盘跳转）要能点亮新分组里的子项：
             // 漏在 AllNavItems 外时页面会切过去，左栏却没有任何高亮。
             var selectNavItem = typeof(LTools.Views.ConfigHelperWindow).GetMethod("SelectNavItem", Inst)!;
-            foreach (string tag in new[] { "general", "tray", "terminals", "actions", "subactions", "guides", "macros" })
+            foreach (string tag in new[] { "general", "tray", "terminals", "actions", "subactions", "stash", "guides", "macros" })
             {
                 selectNavItem.Invoke(settings, new object[] { tag });
                 var item = navAll.First(rb => Equals(rb.Tag, tag));
@@ -183,7 +183,31 @@ internal static partial class Program
             Check(browserTitle.Text == "浏览器连接", "页面标题叫「浏览器连接」（实际 " + browserTitle.Text + "）");
             Save(RenderHi(settings), Path.Combine(_outDir, "settings-browser-connection.png"));
 
-            // 搜索关键字跟着改名：旧词搜不到、新词搜得到
+            // ============ ①c 动作 · 暂存区页：左栏入口 / 动作管理按钮跳转 / 列表与搜索 ============
+            var stashNavItem = ((StackPanel)settings.FindName("ActionSubNav")!).Children.OfType<RadioButton>()
+                .First(rb => Equals(rb.Tag, "stash"));
+            Check(stashNavItem.Content?.ToString() == "暂存区", "「动作」下有「暂存区」导航项");
+            Nav("actions");
+            var openStagingButton = Named<Button>("OpenStagingButton");
+            openStagingButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump(settings);
+            Check(Named<ContentControl>("Host_Stash").Visibility == Visibility.Visible,
+                "动作管理右上角「暂存区」按钮跳到同分组的暂存区页");
+            Check(Page("Page_Actions").Visibility == Visibility.Collapsed, "跳转后动作管理页收起");
+            Check(stashNavItem.IsChecked == true, "跳转后「暂存区」导航项高亮");
+            var stashHost = Named<ContentControl>("Host_Stash");
+            Check(stashHost.Content is LTools.Views.Controls.StashSettingsView,
+                "暂存区页挂的是 StashSettingsView（一行一份草稿的列表）");
+            var stashView = (FrameworkElement)stashHost.Content;
+            Check(stashView.FindName("DraftList") is DataGrid, "暂存区页有草稿列表 DataGrid");
+            Check(stashView.FindName("SearchBox") is TextBox && stashView.FindName("TypeFilter") is ComboBox,
+                "暂存区页有搜索框与类型筛选");
+            Check(stashView.FindName("OpenFolderButton") is Button && stashView.FindName("AiButton") is Button
+                  && stashView.FindName("ClearButton") is Button,
+                "暂存区页底部有打开暂存目录 / AI 接入设置 / 清空暂存区");
+            Save(RenderHi(settings), Path.Combine(_outDir, "settings-action-stash.png"));
+
+            // 搜索关键字跟着改名：旧词搜不到、新词搜得到；新页「暂存区」也在索引里
             var settingsSearchBox = Named<TextBox>("SettingsSearchBox");
             var settingsSearchResults = Named<ListBox>("SearchResults");
             typeof(LTools.Views.ConfigHelperWindow).GetMethod("EnsureSearchIndex", Inst)!
@@ -196,6 +220,10 @@ internal static partial class Program
             PumpFor(350);
             Check(settingsSearchResults.Items.Count > 0,
                 "搜索新名「浏览器连接」有结果（实际 " + settingsSearchResults.Items.Count + " 条）");
+            settingsSearchBox.Text = "暂存区";
+            PumpFor(350);
+            Check(settingsSearchResults.Items.Count > 0,
+                "搜索「暂存区」有结果（实际 " + settingsSearchResults.Items.Count + " 条）");
             settingsSearchBox.Text = "";
             PumpFor(50);
 

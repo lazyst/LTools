@@ -56,11 +56,12 @@ public partial class ConfirmDialog : Window
     }
 
     /// <summary>是/否确认。danger=true 时确认按钮为红色。返回是否确认。</summary>
+    /// <param name="topmost">跨进程宿主（钉住的置顶面板）传来时强制置顶，不让模态框被置顶面板盖住。</param>
     public static bool Confirm(Window? owner, string title, string message, bool danger = false,
-                               string? okText = null, string? cancelText = null)
+                               string? okText = null, string? cancelText = null, bool topmost = false)
     {
         var dlg = new ConfirmDialog(title, message, danger, false, false, okText, cancelText);
-        ApplyOwner(dlg, owner);
+        ApplyOwner(dlg, owner, topmost);
         dlg.ShowDialog();
         return dlg._ok;
     }
@@ -103,10 +104,10 @@ public partial class ConfirmDialog : Window
     }
 
     /// <summary>单按钮提示（<paramref name="message"/> 允许为空，显示成空白正文）。</summary>
-    public static void Info(Window? owner, string title, string? message)
+    public static void Info(Window? owner, string title, string? message, bool topmost = false)
     {
         var dlg = new ConfirmDialog(title, message ?? "", false, true, false, null, null);
-        ApplyOwner(dlg, owner);
+        ApplyOwner(dlg, owner, topmost);
         dlg.ShowDialog();
     }
 
@@ -129,10 +130,10 @@ public partial class ConfirmDialog : Window
     /// </summary>
     internal static bool ShouldTopmost(Window? owner) => owner?.Topmost ?? false;
 
-    private static void ApplyOwner(ConfirmDialog dlg, Window? owner)
+    private static void ApplyOwner(ConfirmDialog dlg, Window? owner, bool topmost = false)
     {
         if (owner != null) dlg.Owner = owner;
-        dlg.Topmost = ShouldTopmost(owner);
+        dlg.Topmost = topmost || ShouldTopmost(owner);
 
         // 没有宿主窗口（托盘 / MCP 回调 / 面板已关 / 流程运行）：给它任务栏按钮，
         // 用户能像普通窗口一样从任务栏切回来；居中到屏幕（CenterOwner 没 Owner 会落到左上角）。

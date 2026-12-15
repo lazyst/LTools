@@ -105,6 +105,8 @@ internal static class PanelHost
     private static void ApplyActionOp(ActionOpRequest op)
     {
         AppLog.Info("Link", $"面板操作：{op.Op}（id={op.Id} 分组={op.GroupId}）");
+        // 宿主里的面板 / 设置窗是置顶的（钉住面板）：它发来的编辑器 / 确认框也要置顶，别被挡住。
+        bool topmost = op.Topmost;
 
         switch (op.Op)
         {
@@ -133,24 +135,24 @@ internal static class PanelHost
                 break;
 
             case PanelOps.StashOpen:
-                if (!string.IsNullOrEmpty(op.Id)) StashCall(StashOps.Open, op.Id);
+                if (!string.IsNullOrEmpty(op.Id)) StashCall(id => StashOps.Open(id, topmost), op.Id);
                 break;
 
             case PanelOps.StashRun:
-                if (!string.IsNullOrEmpty(op.Id)) StashCall(StashOps.Run, op.Id);
+                if (!string.IsNullOrEmpty(op.Id)) StashCall(id => StashOps.Run(id, topmost), op.Id);
                 break;
 
             case PanelOps.StashPromote:
                 if (!string.IsNullOrEmpty(op.Id))
-                    StashCall(id => StashOps.Promote(id, op.Kind ?? "new", op.GroupId), op.Id);
+                    StashCall(id => StashOps.Promote(id, op.Kind ?? "new", op.GroupId, topmost), op.Id);
                 break;
 
             case PanelOps.StashDelete:
-                if (!string.IsNullOrEmpty(op.Id)) StashCall(StashOps.Delete, op.Id);
+                if (!string.IsNullOrEmpty(op.Id)) StashCall(id => StashOps.Delete(id, topmost), op.Id);
                 break;
 
             case PanelOps.StashClear:
-                StashCall(_ => StashOps.ClearAll(), "");
+                StashCall(_ => StashOps.ClearAll(topmost), "");
                 break;
 
             default:
@@ -167,7 +169,7 @@ internal static class PanelHost
             key: "macro:play:hint");
     }
 
-    /// <summary>暂存区的一个写操作：面板在宿主里（宿主已经收起），提权侧直接执行。</summary>
+    /// <summary>暂存区的一个写操作：面板在宿主里（未钉住宿主已经收起，钉住时保留），提权侧直接执行。</summary>
     private static void StashCall(Action<string> action, string id) => action(id);
 
     /// <summary>把动作复制进暂存区并让宿主切到暂存区页（草稿要写 <c>staging/</c>，只能在提权进程做）。</summary>

@@ -20,8 +20,8 @@ namespace LTools.Features.Panel;
 /// 面板窗口与设置「面板管理」页共用，保证两处的「新建 / 选择 / 编辑 / 删除」行为一致。
 /// </summary>
 /// <remarks>
-/// 面板窗口是「用完即收」的：调用方在打开对话框前应先关面板，并把 <c>owner</c> 传 null；
-/// 设置页则传自己的窗口，让对话框居中在设置窗口上。
+/// 面板窗口是「用完即收」的：未钉住时调用方先关面板并把 <c>owner</c> 传 null；钉住时面板保留，
+/// 把自己的窗口当 <c>owner</c> 传进来（对话框居中在面板上、置顶跟随面板）。设置页传自己的窗口。
 /// </remarks>
 internal static class PanelActionOps
 {

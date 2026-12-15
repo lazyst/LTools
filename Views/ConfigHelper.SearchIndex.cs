@@ -85,6 +85,7 @@ public partial class ConfigHelperWindow
         // 动作
         yield return ("actions", Page_Actions);
         yield return ("subactions", Page_SubActions);
+        yield return ("stash", Page_Stash);
         // 录制与回放
         yield return ("guides", Page_Guides);
         foreach (var root in Page_Macros.SearchRoots()) yield return root;

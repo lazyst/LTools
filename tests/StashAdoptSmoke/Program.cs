@@ -75,7 +75,7 @@ internal static class Program
         {
             foreach (string id in createdDrafts)
             {
-                try { Call(drafts, "Delete", id); } catch { /* 删不掉不影响结论 */ }
+                try { Call(drafts, "Delete", id, false); } catch { /* 删不掉不影响结论 */ }
             }
 
             SetStatic(configStore, "ConfigPath", oldConfig);
@@ -108,7 +108,7 @@ internal static class Program
         string draftId = CreateDraft(drafts, createdDrafts, "冒烟动作", copyFromActionId: null);
 
         // ---- ① 采纳到场景：进动作库 + 插进分组末尾 ----
-        Call(stashOps, "Promote", draftId, "new", g1.Id);
+        Call(stashOps, "Promote", draftId, "new", g1.Id, false);
         int actions = CountActions(root, configPath);
         Check(actions == 1, "采纳到场景：新建了一个动作（实际 " + actions + "）");
         Check(g1.Actions.Count == 1, "采纳到场景：分组里多了一颗磁贴");
@@ -121,14 +121,14 @@ internal static class Program
         Check(Get<string?>(meta, "PromotedActionId") == actionId, "草稿记下了「已采纳到哪个动作」");
 
         // ---- ② 再采纳到另一个场景：复用那一份，不多造同名动作 ----
-        Call(stashOps, "Promote", draftId, "new", g2.Id);
+        Call(stashOps, "Promote", draftId, "new", g2.Id, false);
         Check(CountActions(root, configPath) == 1, "第二次采纳到场景：没有再新建动作");
         Check(g2.Actions.Count == 1 && g2.Actions[0] == actionId, "第二个分组里插的是同一颗动作的引用");
         Check(g1.Actions.Count == 1, "第一个分组里的引用还在");
 
         // ---- ③ 只「采纳」：不带分组，不应该动面板 ----
         int tilesBefore = g1.Actions.Count + g2.Actions.Count;
-        Call(stashOps, "Promote", draftId, "new", null!);
+        Call(stashOps, "Promote", draftId, "new", null!, false);
         Check(CountActions(root, configPath) == 2, "不带场景的「采纳」照旧新建动作（另存为新动作）");
         Check(g1.Actions.Count + g2.Actions.Count == tilesBefore, "不带场景的「采纳」不往面板插磁贴");
 
@@ -194,7 +194,7 @@ internal static class Program
         Check(check.TryGetValue("ok", out object? ok) && ok is true,
             "带 DLL 的草稿过 staging_check");
 
-        Call(stashOps, "Promote", dllDraftId, "new", null!);
+        Call(stashOps, "Promote", dllDraftId, "new", null!, false);
         object dllMeta = Call(drafts, "Find", dllDraftId)!;
         string promotedId = Get<string?>(dllMeta, "PromotedActionId")!;
         string promotedDll = Path.Combine(root, "actions", promotedId,
@@ -243,6 +243,64 @@ internal static class Program
         object? importedTt = Call(writes, "Import", ttPack, null!);
         Check(importedTt != null && Get<string>(importedTt, "Name") == "tt",
             "删掉源动作后导入保留原名（实际 " + (importedTt == null ? "(失败)" : Get<string>(importedTt, "Name")) + "）");
+
+        // ---- ⑪ 设置「动作 · 暂存区」页：一行一份草稿的列表 + 完整行菜单 + 删除后刷新 ----
+        string settingsDraftId = CreateDraft(drafts, createdDrafts, "设置页草稿", copyFromActionId: actionId);
+        object subMeta = Call(drafts, "CreateSubAction", "设置页子动作", null, null!, "user")!;
+        string settingsSubId = Get<string>(subMeta, "Id");
+        createdDrafts.Add(settingsSubId);
+
+        var stashView = new StashSettingsView();
+        stashView.Reload();
+        var stashGrid = (DataGrid)stashView.FindName("DraftList")!;
+        Check(stashGrid.Columns.Count == 6, "设置暂存区页：列表 6 列（实际 " + stashGrid.Columns.Count + "）");
+        Check(stashGrid.Columns.Select(c => c.Header?.ToString() ?? "").SequenceEqual(
+                new[] { "草稿", "类型", "状态", "来源", "更新时间", "操作" }),
+            "设置暂存区页：列标题与顺序");
+
+        object? settingsRow = RowOf(stashGrid, settingsDraftId);
+        object? settingsSubRow = RowOf(stashGrid, settingsSubId);
+        Check(settingsRow != null, "设置暂存区页：动作草稿出现在列表里");
+        Check(settingsSubRow != null, "设置暂存区页：子动作草稿出现在列表里");
+
+        if (settingsRow != null)
+        {
+            var rowMenu = BuildRowMenu(stashView, settingsRow);
+            var rowHeaders = Headers(rowMenu);
+            Check(rowHeaders.Contains("在编辑器中打开"), "设置暂存区页：行菜单有「在编辑器中打开」");
+            Check(rowHeaders.Contains("试运行"), "设置暂存区页：行菜单有「试运行」");
+            Check(rowHeaders.Contains("采纳"), "设置暂存区页：行菜单有「采纳」");
+            Check(rowHeaders.Contains("采纳到场景"), "设置暂存区页：行菜单有「采纳到场景」");
+            Check(rowHeaders.Any(h => h == "覆盖「冒烟动作」"), "设置暂存区页：行菜单有「覆盖来源」");
+            Check(rowHeaders.Contains("打开草稿目录"), "设置暂存区页：行菜单有「打开草稿目录」");
+            Check(rowHeaders.Contains("删除草稿"), "设置暂存区页：行菜单有「删除草稿」");
+            Check(rowHeaders.Contains("刷新"), "设置暂存区页：行菜单有「刷新」");
+        }
+        if (settingsSubRow != null)
+        {
+            var subHeaders = Headers(BuildRowMenu(stashView, settingsSubRow));
+            Check(subHeaders.Contains("采纳为公共子动作"), "设置暂存区页：子动作行菜单有「采纳为公共子动作」");
+            Check(subHeaders.Contains("删除草稿"), "设置暂存区页：子动作行菜单有「删除草稿」");
+        }
+
+        Call(drafts, "Delete", settingsDraftId, false);
+        createdDrafts.Remove(settingsDraftId);
+        Call(drafts, "Delete", settingsSubId, false);
+        createdDrafts.Remove(settingsSubId);
+        stashView.Reload();
+        Check(RowOf(stashGrid, settingsDraftId) == null, "设置暂存区页：删除后刷新，动作草稿行消失");
+        Check(RowOf(stashGrid, settingsSubId) == null, "设置暂存区页：删除后刷新，子动作草稿行消失");
+    }
+
+    private static object? RowOf(DataGrid grid, string id) =>
+        grid.Items.Cast<object>().FirstOrDefault(r =>
+            r.GetType().GetProperty("Id", Any)?.GetValue(r) as string == id);
+
+    private static ContextMenu BuildRowMenu(StashSettingsView view, object row)
+    {
+        var method = view.GetType().GetMethod("BuildRowMenu", Any)
+                     ?? throw new InvalidOperationException("没找到 StashSettingsView.BuildRowMenu");
+        return (ContextMenu)method.Invoke(view, new[] { row })!;
     }
 
     private static string CreateDraft(Type drafts, List<string> created, string title, string? copyFromActionId)

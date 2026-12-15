@@ -379,6 +379,7 @@ public partial class ConfigHelperWindow
         Host_Tray.Visibility = tag == "tray" ? Visibility.Visible : Visibility.Collapsed;
         Page_Actions.Visibility = tag == "actions" ? Visibility.Visible : Visibility.Collapsed;
         Host_SubActions.Visibility = tag == "subactions" ? Visibility.Visible : Visibility.Collapsed;
+        Host_Stash.Visibility = tag == "stash" ? Visibility.Visible : Visibility.Collapsed;
         Host_Guides.Visibility = tag == "guides" ? Visibility.Visible : Visibility.Collapsed;
         // 「热键」三个同层子页：预设组（惰性 HotkeysView）/ 录制与停止热键 / 截图热键
         Host_Hotkeys.Visibility = hotkeys && page == "groups" ? Visibility.Visible : Visibility.Collapsed;
@@ -495,6 +496,7 @@ public partial class ConfigHelperWindow
         if (aiPage) Page_Ai.ShowPage(page);
         if (tag == "actions") PopulateActions();
         if (tag == "subactions") Page_SubActions.RefreshIfNeeded();
+        if (tag == "stash") Page_Stash.RefreshIfNeeded();
         if (tag == "guides") DeferredFill.AfterPaint(Page_Guides, Page_Guides.Reload);
         if (tag == "trash") DeferredFill.AfterPaint(Page_Trash, Page_Trash.Reload);
         if (tag == "tray") DeferredFill.AfterPaint(Page_Tray, Page_Tray.Reload);
@@ -565,11 +567,18 @@ public partial class ConfigHelperWindow
         }
         Page_SuperPanel.SelectScene(sceneId);
         Activate();
-        Topmost = true;
-        Topmost = false;
+        NudgeTopmost();
     }
 
-    /// <summary>从面板暂存区跳过来：直接停在「连接 → AI 助手」（MCP 设置）。</summary>
+    /// <summary>把窗口提到最前但不改变「跟随置顶 Owner」的状态（钉住面板打开设置时它本来就在置顶）。</summary>
+    private void NudgeTopmost()
+    {
+        bool topmost = Topmost;
+        Topmost = true;
+        Topmost = topmost;
+    }
+
+    /// <summary>从暂存区（面板 / 设置页）跳过来：直接停在「连接 → AI 助手」（MCP 设置）。</summary>
     public void NavigateToAi()
     {
         if (_pagesReady)
@@ -578,8 +587,7 @@ public partial class ConfigHelperWindow
             ApplyNavPage("link-mcp");
         }
         Activate();
-        Topmost = true;
-        Topmost = false;
+        NudgeTopmost();
     }
 
     /// <summary>从托盘「键鼠回放…」跳过来：直接切到「键鼠回放」页。</summary>
@@ -591,8 +599,7 @@ public partial class ConfigHelperWindow
             ApplyNavPage("macros");
         }
         Activate();
-        Topmost = true;
-        Topmost = false;
+        NudgeTopmost();
     }
 
     /// <summary>
@@ -608,8 +615,7 @@ public partial class ConfigHelperWindow
             ApplyNavPage(tag);
         }
         Activate();
-        Topmost = true;
-        Topmost = false;
+        NudgeTopmost();
     }
 
 }

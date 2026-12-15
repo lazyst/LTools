@@ -61,10 +61,11 @@ internal static class SettingsNavSuite
     /// <summary>用户定的归属与组内顺序：改动这张表时先看这里。</summary>
     private static void Placement()
     {
-        // 动作 → 动作管理 / 子动作库
+        // 动作 → 动作管理 / 子动作库 / 暂存区
         Check.Equal(SettingsNav.FamilyAction, SettingsNav.FamilyOf("actions"), "动作管理归「动作」");
         Check.Equal(SettingsNav.FamilyAction, SettingsNav.FamilyOf("subactions"), "子动作库归「动作」");
-        Check.Equal("actions,subactions", Tags(SettingsNav.FamilyAction), "「动作」组内顺序按重要性");
+        Check.Equal(SettingsNav.FamilyAction, SettingsNav.FamilyOf("stash"), "暂存区归「动作」");
+        Check.Equal("actions,subactions,stash", Tags(SettingsNav.FamilyAction), "「动作」组内顺序按重要性");
 
         // 录制与回放 → 操作指南 / 键鼠回放
         Check.Equal(SettingsNav.FamilyReplay, SettingsNav.FamilyOf("guides"), "操作指南归「录制与回放」");
@@ -89,8 +90,8 @@ internal static class SettingsNavSuite
                                                  && g.Pages.Any(p => p.Tag is "tray" or "terminals" or "quicksearch")),
             "托盘菜单 / 终端路径 / 快速搜索/打开不在别处");
         Check.False(SettingsNav.Groups.Any(g => g.Key != SettingsNav.FamilyAction
-                                                 && g.Pages.Any(p => p.Tag is "actions" or "subactions")),
-            "动作管理 / 子动作库不在别处");
+                                                 && g.Pages.Any(p => p.Tag is "actions" or "subactions" or "stash")),
+            "动作管理 / 子动作库 / 暂存区不在别处");
         Check.False(SettingsNav.Groups.Any(g => g.Key != SettingsNav.FamilyReplay
                                                  && g.Pages.Any(p => p.Tag is "guides" or "macros")),
             "操作指南 / 键鼠回放不在别处");
@@ -150,6 +151,13 @@ internal static class SettingsNavSuite
         // 翻译配置同样是新页，名字与分组都能搜到
         Check.Equal("连接 · 翻译配置", SettingsNav.TitleOf("link-translation"), "翻译配置的页面名");
         Check.True(SettingsSearch.Match(entries, "翻译配置").Count == 1, "「翻译配置」搜得到");
+
+        // 暂存区页：标题带「动作 ·」前缀，搜「暂存区」能落到这一页
+        Check.Equal("动作 · 暂存区", SettingsNav.TitleOf("stash"), "暂存区的页面名");
+        Check.True(SettingsSearch.Match(entries, "暂存区").Any(h => h.Entry.Tag == "stash"),
+            "「暂存区」搜得到动作页里的入口");
+        Check.True(SettingsSearch.Match(entries, "动作 暂存区").Any(h => h.Entry.Tag == "stash"),
+            "「动作 暂存区」按多词也能落到这一页");
     }
 
     private static string Tags(string family)

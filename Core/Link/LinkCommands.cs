@@ -453,4 +453,5 @@ internal sealed record ActionOpRequest(
     string? Id = null,
     string? GroupId = null,
     string? Kind = null,
-    string? Name = null);
+    string? Name = null,
+    bool Topmost = false);

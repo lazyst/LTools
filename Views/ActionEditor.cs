@@ -22,9 +22,11 @@ namespace LTools.Views;
 /// 一个非模态窗口没有意义。确认框 / 选择器这类本来就要先回答再继续的，也仍保持模态。
 /// </para>
 /// <para>
-/// **编辑器不置顶**（2026-11-15 按用户要求取消）：写动作常常要切到别的程序里对照 / 取坐标，
+/// **编辑器不主动置顶**（2026-11-15 按用户要求取消）：写动作常常要切到别的程序里对照 / 取坐标，
 /// 置顶的编辑器正好挡在那上面。它 <c>ShowInTaskbar</c>，被盖住也能从任务栏点回来；
 /// <c>Owner</c> 仍然传，所以它至少压在宿主之上、并随宿主最小化。
+/// 例外是宿主本身置顶（钉住的面板 / 钉住的设置窗）：此时编辑器跟随宿主置顶，否则会被盖住；
+/// 面板关掉时由 <see cref="SuperPanel.ReleaseAdoptedWindows"/> 一起摘掉 Owner 与置顶。
 /// **同一个动作只开一个编辑器**（<see cref="SingleEditor"/>）：第二个入口把已有的拉到前面，
 /// 否则两边各拿一份快照、后保存的会把对方刚改的步骤盖掉。
 /// **新建动作先分配 Id**：编辑期框选 / 粘贴的图要落在 <c>actions/&lt;id&gt;/files</c>，
@@ -43,13 +45,13 @@ internal static class ActionEditor
     /// <param name="shape">动作形态；不传就按 <see cref="ActionShapes.Of"/> 派生。
     /// 新建脚本动作时传 <see cref="ActionShape.script"/>，直接进脚本窗口并带上起始模板。</param>
     public static void Open(Window? owner, string title, ActionDto? existing, Action<ActionDto> onSaved,
-        string? resourceRoot = null, ActionShape? shape = null)
+        string? resourceRoot = null, ActionShape? shape = null, bool topmost = false)
     {
         existing ??= new ActionDto { Id = ActionRegistry.NextId(), Icon = IconCatalog.Default };
 
         if ((shape ?? ActionShapes.Of(existing.Program)) == ActionShape.script)
         {
-            OpenScript(owner, title, existing, onSaved, resourceRoot);
+            OpenScript(owner, title, existing, onSaved, resourceRoot, topmost);
             return;
         }
 
@@ -59,9 +61,11 @@ internal static class ActionEditor
         var dlg = new ActionEditorWindow(title, existing)
         {
             Owner = owner,
-            Topmost = false,
+            // 不强制置顶；跟随宿主（钉住面板是置顶的，编辑器也得在它上面）。没有宿主 / 宿主不置顶 => false。
+            Topmost = topmost || (owner?.Topmost ?? false),
             ResourceRoot = resourceRoot ?? ActionStore.EditorResourceRootFor(existing.Id),
         };
+        Features.SuperPanel.AdoptWindow(dlg);
 
         Track(key, dlg, () =>
         {
@@ -71,7 +75,7 @@ internal static class ActionEditor
 
     /// <summary>脚本动作：独立窗口，写源码就是编辑动作本体（保存走同一套签名同步）。</summary>
     private static void OpenScript(Window? owner, string title, ActionDto existing,
-        Action<ActionDto> onSaved, string? resourceRoot)
+        Action<ActionDto> onSaved, string? resourceRoot, bool topmost = false)
     {
         string? key = KeyOf(existing, resourceRoot);
         if (SingleEditor.Reveal(key)) return;
@@ -92,8 +96,9 @@ internal static class ActionEditor
         var dlg = new ScriptActionWindow(dto, program, resourceRoot ?? ActionStore.EditorResourceRootFor(dto.Id))
         {
             Owner = owner,
-            Topmost = false,
+            Topmost = topmost || (owner?.Topmost ?? false),
         };
+        Features.SuperPanel.AdoptWindow(dlg);
 
         Track(key, dlg, () =>
         {
@@ -106,7 +111,7 @@ internal static class ActionEditor
     /// </summary>
     /// <param name="resourceRoot">覆盖素材根（草稿 / 复制来源）；不传就用这个子动作自己的 <c>files/</c>。</param>
     public static void OpenSubAction(Window? owner, string title, SubActionDef? existing,
-        Action<SubActionDef> onSaved, string? resourceRoot = null)
+        Action<SubActionDef> onSaved, string? resourceRoot = null, bool topmost = false)
     {
         string? key = string.IsNullOrWhiteSpace((existing?.Id ?? "").Trim())
             ? null
@@ -115,8 +120,9 @@ internal static class ActionEditor
 
         var dlg = ActionEditorWindow.ForSubAction(title, existing);
         dlg.Owner = owner;
-        dlg.Topmost = false;
+        dlg.Topmost = topmost || (owner?.Topmost ?? false);
         if (!string.IsNullOrWhiteSpace(resourceRoot)) dlg.ResourceRoot = resourceRoot;
+        Features.SuperPanel.AdoptWindow(dlg);
 
         Track(key, dlg, () =>
         {
@@ -139,7 +145,7 @@ internal static class ActionEditor
         var dlg = new ActionEditorWindow(title, existing)
         {
             Owner = owner,
-            Topmost = false,
+            Topmost = owner?.Topmost ?? false,
             ResourceRoot = resourceRoot ?? ActionStore.EditorResourceRootFor(existing.Id),
         };
 

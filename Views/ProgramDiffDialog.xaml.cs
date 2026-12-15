@@ -17,12 +17,12 @@ public partial class ProgramDiffDialog : Window
     /// <param name="summary">一句话说明这次对比的是哪两份内容。</param>
     /// <param name="okText">确认按钮文案（「覆盖」/「恢复此版本」）。</param>
     public ProgramDiffDialog(Window? owner, string title, string summary,
-        ActionProgram? before, ActionProgram? after, string okText)
+        ActionProgram? before, ActionProgram? after, string okText, bool topmost = false)
     {
         InitializeComponent();
 
         Title = title;
-        Topmost = owner?.Topmost ?? false;
+        Topmost = topmost || (owner?.Topmost ?? false);
         WindowSizing.CenterWhenNoOwner(this, owner);
         if (owner != null)
         {

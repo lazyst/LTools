@@ -285,6 +285,15 @@ internal static class LinkSuite
         Check.False(Features.SuperPanel.HandleKey(Win32.VkEscape, true), "钉住：Esc 不吞、不关");
         Check.False(Features.SuperPanel.ShouldDismissAfterUse(true), "钉住：用完即收不收");
 
+        // 跨进程暂存区操作带置顶标记：钉住面板 / 置顶设置窗发来的编辑框、确认框要抬到宿主上面。
+        ActionOpRequest? opTop = RoundTrip(LinkMessage.Request(14, LinkMethods.ActionOp,
+            new ActionOpRequest(PanelOps.StashDelete, Id: "d1", Topmost: true))).Read<ActionOpRequest>();
+        Check.True(opTop is { Op: PanelOps.StashDelete, Id: "d1", Topmost: true },
+            "动作操作往返：暂存区删除带置顶标记");
+        ActionOpRequest? opFlat = RoundTrip(LinkMessage.Request(15, LinkMethods.ActionOp,
+            new ActionOpRequest(PanelOps.StashOpen, Id: "d1"))).Read<ActionOpRequest>();
+        Check.True(opFlat is { Op: PanelOps.StashOpen, Topmost: false }, "动作操作往返：默认不置顶");
+
         // 取消钉住：同一点又回到「外面」——钩子可以照常判「点外部关闭」。
         PanelHostBridge.ApplyPanelState(state! with { Pinned = false });
         Check.True(MouseHook.IsOutsidePanel(HookMirror.Panel, 0, 0), "未钉住：点外面算关闭");

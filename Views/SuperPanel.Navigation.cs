@@ -184,7 +184,7 @@ public partial class SuperPanelWindow
     /// </remarks>
     private void NavCapture_Click(object sender, RoutedEventArgs e)
     {
-        Features.SuperPanel.Close();
+        Features.SuperPanel.CloseAfterUse();
         ActionExecutor.RunRef("common.capture", _invokeX, _invokeY, RunSource.Panel);
     }
 
@@ -390,10 +390,11 @@ public partial class SuperPanelWindow
 
     private void Settings_Click(object sender, RoutedEventArgs e)
     {
-        Features.SuperPanel.Close();
+        Features.SuperPanel.CloseForFeature();
 
         // 和 CapsLock+\ / 托盘「设置」一致：打开设置，停在上次记住的导航页
         // （面板里的「面板设置…」才是显式跳到面板管理 → 场景）。
+        // 钉住时面板保留；ConfigHelper 打开设置窗时把它挂成面板的 Owner（置顶跟随面板）。
         ConfigHelper.Open();
     }
 

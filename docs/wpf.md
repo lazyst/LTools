@@ -43,6 +43,9 @@
   用户钉住的窗口（`Topmost=true`）直接返回。
 - **常驻 Topmost 只给工具层**：面板 / 悬浮 / 贴图 / 全屏覆盖层 / Toast / 运行指示器 / 鼠标提示 / 截图内部小窗。
   普通弹窗 `Topmost = owner?.Topmost ?? false`，无 Owner 时 `ShowInTaskbar = true`，显示后抢一次前台。
+- 钉住的面板打开的二级窗口（设置 / 非模态动作编辑器）用 `SuperPanel.AdoptWindow` 挂成面板 Owner 并
+  `Topmost = true` 跟随置顶；面板主动关闭时 `ReleaseAdoptedWindows` 摘掉 Owner、恢复非置顶（连同它自己开的子窗口）。
+  跨进程发来的暂存区对话框（宿主设置页 → 执行器）由 `ActionOpRequest.Topmost` 透传强制置顶，默认仍为 `false`。
 - 覆盖层 / Toast / 贴图这类 `WS_EX_NOACTIVATE` 窗口不要接 `WindowFront`。
 - 置顶小窗挂 `Views/StayClickable.cs`（被 `WM_ENABLE(0)` 后自愈），别靠等模态窗口关掉。
 
@@ -166,7 +169,7 @@
   `SettingsNav.FamilyOf / SubPageOf / TagOf / DefaultSubPage` 取代原来的四张 `switch`；
   子项各有 `GroupName`，切页要清另外几组；父项点击 = 进组 / 展开收起（`PreviewMouseLeftButtonUp`），
   **绝不 `e.Handled = true`**（会卡住鼠标捕获）。
-- 分组顺序 = 左栏顺序：通用（常规 / 托盘菜单 / 终端路径 / 快速搜索/打开）、动作（动作管理 / 子动作库）、
+- 分组顺序 = 左栏顺序：通用（常规 / 托盘菜单 / 终端路径 / 快速搜索/打开）、动作（动作管理 / 子动作库 / 暂存区）、
   录制与回放（操作指南 / 键鼠回放）、热键、截图 Pro、文字识别、自动触发、面板管理、
   运行日志、连接（AI 助手 / 本地接口 / 审计 / 翻译配置 / 浏览器连接）、备份与恢复、回收站、关于。
   组内顺序按重要性排，不按字母序。单项分组仍是一级页（文字识别 / 自动触发 / 备份与恢复 / 回收站 / 关于）。
@@ -192,6 +195,21 @@ CapsLock+Q 的三个参数集中在 `Page_QuickSearch` 一张卡片，写入口�
 - 不加「是否启用」：要关就关热键那一条（`Enabled`），否则按键仍被吞但什么都不做。
 - 路径判断（盘符 / UNC、成对引号）与三条分支在 `Features/QuickSearchRules` + `QuickSearch.Dispatch`，
   自测用注入的假启动器断言，不真开窗口。
+
+### 设置页：动作 · 暂存区
+
+`Views/Controls/StashSettingsView`：一行一份草稿的列表，覆盖超级面板暂存区的全部能力。
+
+- 列表列：草稿 / 类型 / 状态 / 来源 / 更新时间 / 操作；顶部搜索框 + 类型筛选（全部 / 动作 / 子动作）+ 计数 + 刷新；
+  底部「打开暂存目录 / AI 接入设置 / 清空暂存区」，底部提示写明行操作与右键菜单。
+- 行右侧常驻小图标 `▶ 试运行 / ✎ 编辑 / ✓ 采纳 / ✕ 删除 / ⋯ 更多`（`CommandParameter` 分发，别用 `Tag`，
+  `BtnGhost` 把 `Tag` 当悬停色）；双击整行打开编辑器；`⋯` 收复制名称 / 复制 Id / 采纳到场景 / 覆盖来源 /
+  打开草稿目录 / 刷新；右键完整菜单与面板暂存区的动作 / 子动作两套菜单一致。
+- 写操作：宿主（`AppRole.IsUiHost`）经 `panel.op stash.*` 转给执行器，本地走 `StashOps`；转发时带
+  `ActionOpRequest.Topmost = 设置窗.Topmost`，执行器开的确认框 / 编辑器不被置顶面板或置顶设置窗挡住。
+  `actions.changed` 后宿主调 `ConfigHelper.RefreshOpen()` 刷新已建页；页面可见时按签名 1 秒轮询。
+- 入口：左栏「动作 → 暂存区」（`SettingsNav` tag `stash`），动作管理页右上角「暂存区（N）」按钮也跳到这一页
+  （`NavigateTo("stash")`），不再打开超级面板；搜索索引含本页（`ConfigHelper.SearchIndex`）。
 
 ### 设置页：连接 · 翻译配置
 
