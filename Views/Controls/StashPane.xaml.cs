@@ -69,6 +69,39 @@ public sealed partial class StashPane : UserControl
     /// <summary>当前列出的草稿数。</summary>
     internal int Count { get; private set; }
 
+    /// <summary>页面是否在前台（在暂存区页且可见）。</summary>
+    internal bool IsActive => _active;
+
+    /// <summary>只刷新草稿计数（不建卡片）：面板预热 / 左栏提示用，卡片等真正切到暂存区页再建。</summary>
+    internal void RefreshCount()
+    {
+        IReadOnlyList<DraftMeta> metas = ListMetas();
+        Count = metas.Count;
+        CountText.Text = Count == 0 ? "" : $"（{Count}）";
+        EmptyBox.Visibility = Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ItemsChanged?.Invoke();
+    }
+
+    private static IReadOnlyList<DraftMeta> ListMetas()
+    {
+        IReadOnlyList<DraftMeta> metas;
+        try { metas = DraftStore.List(); }
+        catch (Exception ex)
+        {
+            AppLog.Warn("Stash", "读暂存目录失败：" + ex.Message);
+            metas = Array.Empty<DraftMeta>();
+        }
+
+        // 目录名不合法的（手抄 / 外部工具留下的）当坏数据跳过：否则签名 / 卡片一读就抛，整个面板打不开
+        var invalid = metas.Where(m => !DraftStore.IsValidId(m.Id)).ToList();
+        if (invalid.Count > 0)
+        {
+            AppLog.Warn("Stash", $"跳过 {invalid.Count} 个 id 不合法的暂存目录：{string.Join(", ", invalid.Select(m => m.Id))}");
+            metas = metas.Where(m => DraftStore.IsValidId(m.Id)).ToList();
+        }
+        return metas;
+    }
+
     /// <summary>页面是否在前台：决定是否轮询草稿目录。</summary>
     internal void SetActive(bool active)
     {
@@ -87,21 +120,7 @@ public sealed partial class StashPane : UserControl
     /// <summary>重建卡片（签名没变时直接返回，除非 <paramref name="force"/>）。</summary>
     internal void Reload(bool force)
     {
-        IReadOnlyList<DraftMeta> metas;
-        try { metas = DraftStore.List(); }
-        catch (Exception ex)
-        {
-            AppLog.Warn("Stash", "读暂存目录失败：" + ex.Message);
-            metas = Array.Empty<DraftMeta>();
-        }
-
-        // 目录名不合法的（手抄 / 外部工具留下的）当坏数据跳过：否则签名 / 卡片一读就抛，整个面板打不开
-        var invalid = metas.Where(m => !DraftStore.IsValidId(m.Id)).ToList();
-        if (invalid.Count > 0)
-        {
-            AppLog.Warn("Stash", $"跳过 {invalid.Count} 个 id 不合法的暂存目录：{string.Join(", ", invalid.Select(m => m.Id))}");
-            metas = metas.Where(m => DraftStore.IsValidId(m.Id)).ToList();
-        }
+        IReadOnlyList<DraftMeta> metas = ListMetas();
 
         string signature = string.Join("\n", metas.Select(Signature));
         if (!force && signature == _signature) return;

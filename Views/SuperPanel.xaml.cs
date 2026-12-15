@@ -220,7 +220,7 @@ public partial class SuperPanelWindow : Window
 
         // 暂存区页（照 Quicker：AI 写好的草稿在面板左栏；设置 → 动作 → 暂存区是同一份的列表视图）
         StashView.ItemsChanged += UpdateStashRail;
-        StashView.Reload(force: true);   // 只为把草稿数带进左栏提示（页面还没打开）
+        StashView.RefreshCount();   // 预热只为左栏计数；卡片等真正切到暂存区页再建，不挂在待命窗口上
 
         Loaded += (_, _) =>
         {
@@ -375,7 +375,7 @@ public partial class SuperPanelWindow : Window
         if (!IsVisible) { _dirty = true; return; }
         RebuildAll();
         // 暂存区的增删（含从设置页 / 提权侧转发过来的操作）落盘后刷新卡片与计数；签名没变时不重建。
-        StashView.Reload(force: false);
+        if (StashView.IsActive) StashView.Reload(force: false);
     }
 
     /// <summary>
@@ -415,7 +415,7 @@ public partial class SuperPanelWindow : Window
         // 内容没变（同一份配置、同一场景、同一个空搜索词）就直接复用预热时建好的磁贴。
         if (_dirty || ContentChanged()) RebuildAll();
 
-        StashView.Reload(force: false);
+        if (StashView.IsActive) StashView.Reload(force: false);
         PlaceAtCursor(invokeX, invokeY);
         ApplyPageMode();
     }

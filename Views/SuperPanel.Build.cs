@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -60,7 +61,7 @@ public partial class SuperPanelWindow
                     BuildGlobal();
                     GlobalScroll.ScrollToTop();
                 },
-                BuildGlobalSceneMenu(s)));
+                () => BuildGlobalSceneMenu(s)));
         }
 
         if (GlobalSceneTabs.Children.Count == 0)
@@ -71,7 +72,7 @@ public partial class SuperPanelWindow
     /// 一个场景标签：左侧竖条 + 名称。选中 = 浅底 + 描边 + 主色竖条（照 Quicker 的区头标签）。
     /// </summary>
     private Button BuildTab(string text, bool active, string tooltip, Action onClick,
-                            ContextMenu? menu = null)
+                            Func<ContextMenu>? menuFactory = null)
     {
         var content = new StackPanel
         {
@@ -106,8 +107,44 @@ public partial class SuperPanelWindow
             BorderThickness = active ? new Thickness(1) : new Thickness(0),
         };
         b.Click += (_, _) => onClick();
-        if (menu != null) b.ContextMenu = menu;
+        if (menuFactory != null) AttachLazyMenu(b, menuFactory, track: false);
         return b;
+    }
+
+    private sealed record LazyMenuSpec(Func<ContextMenu> Factory, bool Track);
+
+    // 惰性菜单工厂跟着元素走：元素被重建丢掉后由 CWT 自动回收，不在窗口上留一份强引用表。
+    private static readonly ConditionalWeakTable<FrameworkElement, LazyMenuSpec> LazyMenus = new();
+
+    /// <summary>右键菜单按需构建：首次打开时才建菜单并挂上，避免预热的隐藏窗口常驻整棵菜单树。</summary>
+    private void AttachLazyMenu(FrameworkElement target, Func<ContextMenu> factory, bool track = true)
+    {
+        LazyMenus.Add(target, new LazyMenuSpec(factory, track));
+        target.ContextMenuOpening += (_, e) =>
+        {
+            ContextMenu menu = EnsureMenu(target);
+            e.Handled = true;
+            if (menu.PlacementTarget == null) menu.PlacementTarget = target;
+            if (menu.ReadLocalValue(ContextMenu.PlacementProperty) == DependencyProperty.UnsetValue)
+            {
+                menu.Placement = e.CursorLeft >= 0 && e.CursorTop >= 0
+                    ? PlacementMode.MousePoint
+                    : PlacementMode.Center;
+            }
+            menu.IsOpen = true;
+        };
+    }
+
+    /// <summary>取出元素已挂的菜单；还没建就按工厂建一次并挂上（测试也用它把菜单物化出来）。</summary>
+    internal ContextMenu EnsureMenu(FrameworkElement target)
+    {
+        if (target.ContextMenu is { } existing) return existing;
+        if (!LazyMenus.TryGetValue(target, out LazyMenuSpec? spec))
+            throw new InvalidOperationException("该元素没有右键菜单。");
+        ContextMenu menu = spec.Factory();
+        if (spec.Track) TrackInteract(menu);
+        target.ContextMenu = menu;
+        return menu;
     }
 
     private void BuildGlobal()
@@ -240,7 +277,7 @@ public partial class SuperPanelWindow
             ToolTip = group.Name + "\n右键：分组菜单",
         };
         AutomationProperties.SetName(bar, group.Name);
-        bar.ContextMenu = BuildGroupMenu(group, global);
+        AttachLazyMenu(bar, () => BuildGroupMenu(group, global), track: false);
         return bar;
     }
 
@@ -451,7 +488,7 @@ public partial class SuperPanelWindow
                 BuildContext();
                 ContextScroll.ScrollToTop();
             },
-            BuildContextSceneMenu(null)));
+            () => BuildContextSceneMenu(null)));
 
         var current = GetContextScene();
         var scenes = PanelLibrary.Current.Context.Scenes
@@ -476,7 +513,7 @@ public partial class SuperPanelWindow
                     BuildContext();
                     ContextScroll.ScrollToTop();
                 },
-                BuildContextSceneMenu(s)));
+                () => BuildContextSceneMenu(s)));
         }
     }
 
@@ -726,9 +763,7 @@ public partial class SuperPanelWindow
             if (tref.ActionId != null) ExecuteAction(tref.ActionId);
         };
 
-        var menu = exists ? BuildFilledMenu(tref) : BuildMissingMenu(tref);
-        TrackInteract(menu);
-        btn.ContextMenu = menu;
+        AttachLazyMenu(btn, () => exists ? BuildFilledMenu(tref) : BuildMissingMenu(tref));
 
         _tiles.Add(btn);
         return btn;
@@ -768,9 +803,13 @@ public partial class SuperPanelWindow
         });
         btn.Content = content;
         // 菜单挂在格子上：左键点开、右键走 WPF 原生的 ContextMenu（以前只有左键，右键像块死格）。
-        var menu = BuildAddMenu(group, btn);
-        btn.ContextMenu = menu;
-        btn.Click += (_, _) => menu.IsOpen = true;
+        AttachLazyMenu(btn, () => BuildAddMenu(group, btn), track: false);
+        btn.Click += (_, _) =>
+        {
+            ContextMenu menu = EnsureMenu(btn);
+            menu.PlacementTarget = btn;
+            menu.IsOpen = true;
+        };
         return btn;
     }
 

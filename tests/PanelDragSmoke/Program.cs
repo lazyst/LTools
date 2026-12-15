@@ -177,7 +177,7 @@ internal static class Program
 
             // ---- ②c 磁贴右键「唤起方式」段：绑定热键 / 自动触发 / 在设置中管理（2026-12-14）----
             {
-                var contextMenu = TileButtonOf(panel, ids[2])?.ContextMenu;
+                var contextMenu = EnsureMenuOf(panel, TileButtonOf(panel, ids[2]));
                 var items = contextMenu?.Items.OfType<MenuItem>()
                     .Where(item => item.Visibility == Visibility.Visible).ToList() ?? new List<MenuItem>();
                 int copyId = items.FindIndex(item => item.Header as string == "复制 Id");
@@ -776,15 +776,20 @@ internal static class Program
                 text2?.Text ?? "null");
 
             // ---- ⑭ 「添加」格右键也要弹新建菜单（以前只有左键，右键像块死格） ----
-            // 右击能弹菜单的前提是格子自己挂了 ContextMenu（WPF 原生右键入口）；左键打开同一份。
+            // 菜单是惰性建的：右击时才建并打开；左键打开同一份。
             var addTile = AddTileOf(reopened);
             Check("⑭ 面板里有「添加」格", addTile != null);
+            Check("⑭ 「添加」格预热期不挂菜单", addTile?.ContextMenu == null);
+            if (addTile != null) RaiseContextMenuOpening(addTile);
+            Pump(reopened, 200);
             var addMenu = addTile?.ContextMenu;
-            Check("⑭ 「添加」格挂了右键菜单", addMenu != null);
+            Check("⑭ 「添加」格右键弹出菜单", addMenu != null && addMenu.IsOpen);
             Check("⑭ 菜单里有「新建组合动作」/「从动作池选择」",
                 addMenu != null
                 && addMenu.Items.OfType<MenuItem>().Any(i => i.Header?.ToString() == "新建组合动作")
                 && addMenu.Items.OfType<MenuItem>().Any(i => i.Header?.ToString() == "从动作池选择"));
+            if (addMenu != null) addMenu.IsOpen = false;
+            Pump(reopened, 120);
             if (addTile != null)
             {
                 addTile.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -804,7 +809,7 @@ internal static class Program
             Type confirmDialogType = Lt.GetType("LTools.Views.ConfirmDialog", true)!;
             Type hotkeyOpsType = Lt.GetType("LTools.Features.HotkeyOps", true)!;
             string tileAction = ids[2];
-            ContextMenu? entryMenu = TileButtonOf(reopened, tileAction)?.ContextMenu;
+            ContextMenu? entryMenu = EnsureMenuOf(reopened, TileButtonOf(reopened, tileAction));
             Check("⑮ 磁贴挂了右键菜单", entryMenu != null);
 
             // 面板先收起来：正式链路里 StepAside 会把面板让开，对话框才不被置顶面板挡住。
@@ -1421,11 +1426,28 @@ internal static class Program
     /// <summary>磁贴右键菜单里用户看得到的标题（隐藏项不算）。</summary>
     private static List<string> MenuHeaders(Window panel, string actionId)
     {
-        var menu = TileButtonOf(panel, actionId)?.ContextMenu;
+        var menu = EnsureMenuOf(panel, TileButtonOf(panel, actionId));
         return menu?.Items.OfType<MenuItem>()
             .Where(item => item.Visibility == Visibility.Visible)
             .Select(item => item.Header?.ToString() ?? "")
             .ToList() ?? new List<string>();
+    }
+
+    /// <summary>面板右键菜单惰性构建：测试直接问窗口要菜单（必要时建一次）。</summary>
+    private static ContextMenu? EnsureMenuOf(Window panel, FrameworkElement? target)
+    {
+        if (target == null) return null;
+        return (ContextMenu?)panel.GetType().GetMethod("EnsureMenu", Any)!.Invoke(panel, new object?[] { target });
+    }
+
+    /// <summary>模拟在元素上按右键：WPF 会冒泡 ContextMenuOpening，惰性菜单在这时建出来并打开。</summary>
+    private static void RaiseContextMenuOpening(FrameworkElement target)
+    {
+        var args = (ContextMenuEventArgs)Activator.CreateInstance(
+            typeof(ContextMenuEventArgs),
+            BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public,
+            null, new object?[] { target, true, 10.0, 10.0 }, null)!;
+        target.RaiseEvent(args);
     }
 
     private static void Pump(Window? window, int ms = 150)
