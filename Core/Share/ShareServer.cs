@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.IO;
 using System.Net;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -54,6 +55,7 @@ internal static class ShareServer
 
     private static WebApplication? _app;
     private static Task _stopTask = Task.CompletedTask;
+    private static volatile bool _running;
     private static ShareOptions _options = new();
     private static LanEndpoint? _endpoint;
     private static List<LanEndpoint> _endpoints = new();
@@ -67,7 +69,7 @@ internal static class ShareServer
     /// <summary>状态 / 内容变化（窗口据此刷新）。可能在 Kestrel 线程上触发。</summary>
     public static event Action? Changed;
 
-    public static bool IsRunning => _app != null;
+    public static bool IsRunning => _running;
 
     public static int RunningPort => _port;
 
@@ -107,7 +109,9 @@ internal static class ShareServer
             Task pending;
             lock (Gate)
             {
-                StopCore();
+                // 没启动过就不进 StopCore：StopCore 引用 WebApplication，JIT 一次就会把
+                // ASP.NET Core / Kestrel 带进界面宿主。共享默认关闭时这里完全不碰。
+                if (_running) StopCore();
                 pending = _stopTask;
             }
 
@@ -144,7 +148,10 @@ internal static class ShareServer
     /// <summary>只停服务（退出时用）。绝不在调用线程上等关停。</summary>
     public static void Stop()
     {
-        lock (Gate) StopCore();
+        lock (Gate)
+        {
+            if (_running) StopCore();
+        }
         RaiseChanged();
     }
 
@@ -167,8 +174,10 @@ internal static class ShareServer
         try { Changed?.Invoke(); } catch { /* 界面回调失败不影响服务 */ }
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static void StopCore()
     {
+        _running = false;
         var app = _app;
         _app = null;
         _port = 0;
@@ -274,6 +283,7 @@ internal static class ShareServer
 
         app.StartAsync().GetAwaiter().GetResult();
         _app = app;
+        _running = true;
 
         _ = app.WaitForShutdownAsync().ContinueWith(t =>
         {

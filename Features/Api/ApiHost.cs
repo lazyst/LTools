@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Threading.Channels;
 using Microsoft.AspNetCore.Builder;
@@ -46,6 +47,7 @@ internal static class ApiHost
 
     private static WebApplication? _app;
     private static int _port;
+    private static volatile bool _running;
     private static Task _stopTask = Task.CompletedTask;
 
     private static readonly ConcurrentDictionary<Guid, Channel<RunSnapshot>> Subscribers = new();
@@ -54,7 +56,7 @@ internal static class ApiHost
     private static readonly object SubGate = new();
     private static bool _subscribed;
 
-    public static bool IsRunning => _app != null;
+    public static bool IsRunning => _running;
 
     public static int RunningPort => _port;
 
@@ -68,7 +70,9 @@ internal static class ApiHost
             Task pending;
             lock (Gate)
             {
-                StopCore();
+                // 没跑过就不进 StopCore：StopCore 引用 WebApplication，JIT 一次就会加载
+                // ASP.NET Core 整套。默认关闭本地接口时不碰它。
+                if (_running) StopCore();
                 pending = _stopTask;
             }
 
@@ -370,6 +374,7 @@ internal static class ApiHost
         }
         _app = app;
         _port = settings.Port;
+        _running = true;
         LastError = null;
         Subscribe();
 
@@ -394,11 +399,16 @@ internal static class ApiHost
     /// <summary>停服务（退出 / 改端口）：只排后台，不在调用线程等。</summary>
     public static void Stop()
     {
-        lock (Gate) StopCore();
+        lock (Gate)
+        {
+            if (_running) StopCore();
+        }
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static void StopCore()
     {
+        _running = false;
         Unsubscribe();
         CloseSubscribers();
 

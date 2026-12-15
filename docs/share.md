@@ -22,6 +22,8 @@
 ## 2. 服务
 
 `Core/Share/ShareServer.cs`（Kestrel，`http://0.0.0.0:<port>`；共享就是给局域网用的，不是只绑本机）。
+默认关闭：`Running=false` 时 `Apply` / `Stop` 不进 Kestrel 启动路径，UiHost 不加载 ASP.NET Core / Kestrel；
+打开后从启动即监听。
 
 | 路由 | 作用 |
 | --- | --- |

@@ -60,7 +60,7 @@ internal static class AutomationRunner
             if (now - last < 20_000) return;
             if (Interlocked.CompareExchange(ref _lastIdleTrimTicks, now, last) != last) return;
 
-            try { LTools.Features.Script.ScriptCompiler.TrimAfterWork(); }
+            try { LTools.Core.MemoryTrim.AfterWork(); }
             catch (Exception ex) { AppLog.Warn("Flow", $"运行结束后回收内存失败：{ex.Message}"); }
         });
     }

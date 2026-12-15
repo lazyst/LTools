@@ -45,10 +45,14 @@
 2. `ConfigLocator.FindPath` → `AppConfig.Load` → `AppLog.Configure`
 3. `AppState.ApplySettings` → `ConfigStore.Initialize` → `LinkWorker.Start()`（链路服务端 + 令牌）
 4. `MacroHost.Start` → `DataBridge.Attach`（配置转发写）→ 悬浮 / 设置 / 资源 / 模板图回收
-5. 知识包、MCP、`UiHostProcess.Start`、OCR 预热排后台；`FloatingManager.Initialize`。
+5. 知识包、`UiHostProcess.Start`、`McpServer.Apply`、`ApiHost.Apply` 排后台；`FloatingManager.Initialize`。
+   MCP / 本地接口默认关闭：关着时 `Apply` / `Stop` 不进 `StopCore` / `StartCore`，不加载 ASP.NET Core / Kestrel；
+   启用后才起 Kestrel 并监听。OCR 只有同时开着「模型热启动」与常驻时才后台预热；默认不热启动，
+   连 `PaddleOcr` 的类型初始化都不触发，第一次识别才加载 RapidOcrNet / ONNX / Skia。
    Roslyn **不预热**：一次空脚本编译多占 250 MB 常驻内存，脚本只在真用时才编译。
 6. `HookDispatcher.Start()` → `ForegroundAppCache.Start()` → `TriggerService.Start`
-7. 悬浮工具条、拖拽临时目录清理等收尾
+7. 悬浮工具条、拖拽临时目录清理等收尾；启动后 20 秒的工作集回收走 `Core/MemoryTrim`（不引用
+   `ScriptCompiler` / Roslyn；运行结束的回收也走它），别让一次回收把脚本编译层带进常驻进程。
 
 **顺序有意义**：重活必须在装钩子之前做完（否则启动瞬间输入被顶住）；钩子必须在 `ForegroundAppCache` 与动作清单就绪后装。
 
@@ -133,7 +137,11 @@ ocr-models/         需下载的 OCR 模型
 ```
 
 服务都在执行器：`ApiHost`（本地接口，18767）与 `McpServer`（MCP，18766）都是进程级 Kestrel，
-按需启动、只绑 `127.0.0.1`。
+按需启动、只绑 `127.0.0.1`。两个开关默认关；关着时加载不到 ASP.NET Core / Kestrel / MCP SDK，
+启用后才加载并监听（启用期间服务必须从启动就监听，不做会拒连的懒代理）。`ShareServer` 在 UiHost 同理：
+`Running=false` 时不进 Kestrel 启动路径，打开共享才从启动监听。MCP 工具发现只扫 `AiTools` 一个类型，
+并且用到时才反射（不要扫描整个程序集的所有类型，`GetMethods` 会把 Roslyn、ASP.NET Core、
+Windows SDK 投影等带进启动路径）。
 
 日志：`AppLog` 异步写、单文件 20 MB 滚动 `.1/.2`、队列上限 2 万行；宿主写 `ltools-uihost-*.log`
 （两进程共用一份会互相锁死）。滚动 / 清理 / 尾巴只写在 `Core/LogFiles`。失败报告见 [runtime.md](runtime.md)。
@@ -169,13 +177,22 @@ ocr-models/         需下载的 OCR 模型
 - 新增第八个配置域：`ConfigBundle.DomainFiles` + `DomainPaths` + `ConfigDomain` + 示例文件一起加。
 - 新增数据目录：`AppPaths` 加属性、`.gitignore` 加带前导斜杠的一行、备份白名单按需加一行。
 
-## 11. 待办（未开工）
+## 11. 内存优化与待办
 
-### 11.1 闲时进程内存惰性化
+### 11.1 闲时进程内存惰性化（已落地 · 批次 1）
 
-状态：未开工，待以后考虑。
-
-- 背景：LTools 闲时主要由提权执行器 `LTools.exe` 与普通权限 `UiHost.exe` 组成；执行器还加载了 MCP/ASP.NET Core/Kestrel、Roslyn、ONNX/Skia/RapidOCR 等重库。本机实测闲时专用工作集（PWS）约 111–124 MB，私有提交约 585 MB；两套 .NET/WPF 运行时决定下限。
-- 方向：让 MCP/ASP.NET Core（Kestrel）、OCR/ONNX/Skia 等重库按需延迟加载，或隔离到按需进程 / 工作集，避免闲时随主进程常驻。
-- 预估：专用工作集约再降 20–40 MB，私有提交明显下降；预估 2–5 人日，收益需实测验证。
-- 约束：不合并提权执行器与界面宿主，不破坏进程边界（窗口都在宿主，钩子与注入在执行器）；不影响启动、响应与已有功能。先测再改。
+- 背景：LTools 闲时主要由提权执行器 `LTools.exe` 与普通权限 `UiHost.exe` 组成；两套 .NET/WPF 运行时决定下限。
+  批次 1 已把启动路径上的重库加载拆掉：
+  - MCP 工具发现改为只扫 `AiTools` 且懒执行，`McpServer` 的默认关闭路径不加载 MCP SDK / Roslyn /
+    Windows SDK 投影 / ASP.NET Core；
+  - `McpServer` / `ApiHost` / `ShareServer` 的 `StopCore` 加运行态守卫（未运行时不进 JIT），默认关闭时不加载
+    ASP.NET Core / Kestrel；
+  - OCR 启动预热只在「模型热启动 + 常驻」都开时调用；`PaddleOcr.OnSettingsChanged` 未加载引擎时不碰
+    `DisposeEngine`，默认关闭时不加载 RapidOcrNet / ONNX / Skia；
+  - 启动后 / 运行结束的工作集回收移到 `Core/MemoryTrim`，不再通过 `ScriptCompiler` 触发 Roslyn。
+- 仍未做 / 刻意不做：
+  - 启用 MCP / 本地接口 / 共享时，服务仍从启动就监听并加载 Kestrel（外部端点不能拒连；未做 TCP 代理式懒启动）。
+  - 用户显式打开「模型热启动」时仍按设置预热 OCR；用过 OCR 后 ONNX / Skia 原生模块会留在进程内（引擎空闲会
+    释放会话，模块本身无法卸载），未拆独立 OCR 进程。
+  - `inherit` 脚本与脚本检查仍按需在进程内加载 Roslyn，用过后不卸载；`normal` 脚本走 `LTools.ScriptHost.exe`。
+  - `normal+ui` 脚本宿主复用（下一批，未开工）。

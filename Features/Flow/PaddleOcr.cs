@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading;
 using LTools.Core;
@@ -64,6 +65,7 @@ internal static class PaddleOcr
     private static readonly SemaphoreSlim Single = new(1, 1);
 
     private static RapidOcr? _engine;
+    private static volatile bool _engineLoaded;
     private static Tier _tier;
     private static string _optionsSignature = "";
     private static DateTime _lastUseUtc;
@@ -141,7 +143,9 @@ internal static class PaddleOcr
     /// </summary>
     public static void OnSettingsChanged()
     {
-        DisposeEngine();
+        // 没加载过引擎时不碰 DisposeEngine：它引用 RapidOcr 字段，JIT 一次就会把
+        // RapidOcrNet 带进常驻执行器（默认不热启动时启动路径也会调到这里）。
+        if (_engineLoaded) DisposeEngine();
 
         if (!TextRecognitionStore.ModelHotStart || !TextRecognitionStore.ResidentProcess) return;
 
@@ -245,6 +249,7 @@ internal static class PaddleOcr
             }
 
             _engine = engine;
+            _engineLoaded = true;
             _tier = tier;
             _optionsSignature = signature;
             _lastUseUtc = DateTime.UtcNow;
@@ -265,11 +270,13 @@ internal static class PaddleOcr
             if (_engine == null) return;
             _engine.Dispose();
             _engine = null;
+            _engineLoaded = false;
             _idleTimer?.Dispose();
             _idleTimer = null;
         }
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static void DisposeEngine()
     {
         Single.Wait();

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -45,12 +46,13 @@ internal static class McpServer
 
     private static WebApplication? _app;
     private static int _port;
+    private static volatile bool _running;
 
     /// <summary>正在进行（或已完成）的后台关停任务；新实例启动前要等它释放端口。</summary>
     private static Task _stopTask = Task.CompletedTask;
 
     /// <summary>服务是否在跑（设置页状态灯 / health 用）。</summary>
-    public static bool IsRunning => _app != null;
+    public static bool IsRunning => _running;
 
     /// <summary>正在监听的端口（未运行为 0）。</summary>
     public static int RunningPort => _port;
@@ -66,7 +68,9 @@ internal static class McpServer
             Task pending;
             lock (Gate)
             {
-                StopCore();
+                // 没跑过就不进 StopCore：StopCore 里引用了 WebApplication，JIT 一次就会把
+                // ASP.NET Core 整套带进常驻执行器。默认关着服务时这里必须完全不碰。
+                if (_running) StopCore();
                 pending = _stopTask;
             }
 
@@ -105,7 +109,10 @@ internal static class McpServer
     /// </summary>
     public static void Stop()
     {
-        lock (Gate) StopCore();
+        lock (Gate)
+        {
+            if (_running) StopCore();
+        }
     }
 
     /// <summary>
@@ -116,8 +123,10 @@ internal static class McpServer
     /// <c>GetAwaiter().GetResult()</c> 会让续体排在 Dispatcher 队列里等一个正被阻塞的线程 ——
     /// 开着 MCP 服务从托盘退出会直接卡死（托盘菜单再也点不动）。见 AGENTS.md「退出卡死」。
     /// </remarks>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static void StopCore()
     {
+        _running = false;
         var app = _app;
         _app = null;
         _port = 0;
@@ -231,6 +240,7 @@ internal static class McpServer
         app.StartAsync().GetAwaiter().GetResult();
         _app = app;
         _port = settings.Port;
+        _running = true;
         LastError = null;
 
         // 上次启动失败的原因已经过时，清掉，免得设置页在服务停掉后还显示旧的错误。
@@ -259,22 +269,28 @@ internal static class McpServer
     /// </summary>
     internal static IReadOnlyList<string> ListedToolNames() => BuildTools().PrimitiveNames.ToList();
 
-    /// <summary>全量工具名（反射一次，未知工具的近似提示与自测共用它）。</summary>
-    internal static IReadOnlyList<string> AllToolNames { get; } =
+    /// <summary>全量工具名（反射一次，未知工具的近似提示与自测共用它；用到时才扫描）。</summary>
+    internal static IReadOnlyList<string> AllToolNames => AllToolNamesLazy.Value;
+
+    private static readonly Lazy<IReadOnlyList<string>> AllToolNamesLazy =
+        new(DiscoverToolNames, LazyThreadSafetyMode.ExecutionAndPublication);
+
+    private static IReadOnlyList<string> DiscoverToolNames() =>
         DiscoverToolMethods().Select(pair => pair.Name).ToList();
 
-    /// <summary>带 <see cref="McpServerToolAttribute"/> 的全部工具方法（工具面只在 <see cref="AiTools"/> 上声明）。</summary>
+    /// <summary>
+    /// 带 <see cref="McpServerToolAttribute"/> 的全部工具方法（工具面只在 <see cref="AiTools"/> 上声明）。
+    /// 只扫 <see cref="AiTools"/> 一个类型：以前扫整个程序集的所有类型，光 GetMethods 就把
+    /// Roslyn、ASP.NET Core、Windows SDK 投影（23 MB）等重库都带进了启动路径。
+    /// </summary>
     private static IEnumerable<(MethodInfo Method, string Name)> DiscoverToolMethods()
     {
-        foreach (Type type in typeof(AiTools).Assembly.GetTypes())
+        foreach (MethodInfo method in typeof(AiTools).GetMethods(
+                     BindingFlags.Public | BindingFlags.NonPublic |
+                     BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly))
         {
-            foreach (MethodInfo method in type.GetMethods(
-                         BindingFlags.Public | BindingFlags.NonPublic |
-                         BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly))
-            {
-                McpServerToolAttribute? attribute = method.GetCustomAttribute<McpServerToolAttribute>();
-                if (attribute?.Name != null) yield return (method, attribute.Name);
-            }
+            McpServerToolAttribute? attribute = method.GetCustomAttribute<McpServerToolAttribute>();
+            if (attribute?.Name != null) yield return (method, attribute.Name);
         }
     }
 

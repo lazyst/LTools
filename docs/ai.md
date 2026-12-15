@@ -17,7 +17,9 @@
 ## 2. 服务
 
 - `Core/Ai/McpServer.cs`：Kestrel 只绑 `http://127.0.0.1:<port>`，Streamable HTTP、无状态；
-  Host 校验 + Bearer 定长比较。
+  Host 校验 + Bearer 定长比较。默认关闭时 `Apply` / `Stop` 不进 `StopCore` / `StartCore`，不加载
+  ASP.NET Core / Kestrel / MCP SDK；工具发现只在真正需要时扫 `AiTools` 一个类型。
+  启用后服务从启动即监听（不拒连），首次 `initialize` / `tools/list` 时延与工具面保持原样。
 - `Stop()` **不能在调用线程上等关停**（`StopAsync` 的续体会排回 Dispatcher，UI 线程会死锁）；
   只把关停排后台。`Apply()` 也由后台线程调，先有界等旧端口释放。
 - stdio 桥：`UiHost.exe --mcp-stdio`（asInvoker）在 `OnStartup` 最前面分流，逐行转发 JSON-RPC；

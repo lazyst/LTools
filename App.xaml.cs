@@ -265,9 +265,11 @@ public partial class App : Application
         // 残片恢复与采集历史的剪枝都写 `captures/`，那一片现在归宿主（截图流程在宿主里跑），
         // 所以这两件事跟宿主启动走，这里不再重复（见 UiHost 的 BootCaptureHistory）。
 
-        // OCR 模型热启动（照上游 text_recognition/model_hot_start）：开着 + 常驻时后台预热一次，
-        // 第一次识别不必等加载；关着 / 非常驻时 OnSettingsChanged 自己直接返回，不白占内存。
-        _ = Task.Run(PaddleOcr.OnSettingsChanged);
+        // OCR 模型热启动（照上游 text_recognition/model_hot_start）：只有开着「热启动」且常驻时
+        // 才在后台预热一次；默认不热启动时连 PaddleOcr 类型都不碰，避免把 RapidOcrNet / ONNX /
+        // Skia 带进常驻执行器。第一次识别才按需加载。
+        if (TextRecognitionStore.ModelHotStart && TextRecognitionStore.ResidentProcess)
+            _ = Task.Run(PaddleOcr.OnSettingsChanged);
 
         // —— 悬浮项无状态：启动不恢复任何按钮（等用户从面板悬浮），只把偏好准备好 ——
         FloatingManager.Initialize();
@@ -322,8 +324,9 @@ public partial class App : Application
         // 启动爆发（托盘 / 钩子 / 宿主 / 知识包）结束之后把工作集交还系统：常驻托盘时
         // 任务管理器里是几十 MB，而不是把启动阶段摸过的页一直算在这个进程上。热键 / 钩子是
         // 原生代码，不依赖这些页；第一次开窗只是软缺页回来。
+        // 用不引用 Roslyn 的 MemoryTrim：别让一次工作集回收把 ScriptCompiler / 脚本层带进常驻进程。
         _ = System.Threading.Tasks.Task.Delay(TimeSpan.FromSeconds(20))
-            .ContinueWith(_ => Ui.Post(LTools.Features.Script.ScriptCompiler.TrimAfterWork));
+            .ContinueWith(_ => Ui.Post(LTools.Core.MemoryTrim.AfterWork));
     }
 
     private void BuildTray()

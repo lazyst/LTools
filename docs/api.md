@@ -97,7 +97,8 @@ curl -N http://127.0.0.1:18767/api/events \
 ## 6. 实现位置
 
 - `Core/Api/ApiSettings`：配置与令牌。
-- `Features/Api/ApiHost`：Kestrel 宿主、路由、SSE、审计。
+- `Features/Api/ApiHost`：Kestrel 宿主、路由、SSE、审计。默认关闭时 `Apply` / `Stop` 不加载
+  ASP.NET Core / Kestrel；启用后才起服务并监听 `127.0.0.1`。
 - `Core/Link/ApiLinkHost` / `ApiBridge`、`Features/Api/ApiControl`：设置页经链路读写执行器。
 - `App.xaml.cs`：启动 `ApiHost.Apply`，退出 `ApiHost.Stop`。
 - `tests/ApiSmoke`：真 Kestrel + HttpClient 的端到端冒烟（不进 CI）。
