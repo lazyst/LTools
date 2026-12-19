@@ -677,7 +677,126 @@ internal static class Program
             await Delete(stepsId);
         }
 
+        rows.Add(await RunStagedReuseProbe());
+
         return rows;
+    }
+
+    /// <summary>
+    /// 流程探针：改已有动作先查暂存区——guide 指 staging_list，同源草稿带 baseActionId 命中后
+    /// read → edit 原地改，同源草稿数不变（不重复新建）。
+    /// </summary>
+    private static async Task<ProbeRow> RunStagedReuseProbe()
+    {
+        int start = Calls.Count;
+        string? id = null;
+        try
+        {
+            JsonElement guide = await Call("ltools_guide", new() { ["task"] = "改动作", ["brief"] = true });
+            string shape = guide.TryGetProperty("shape", out JsonElement shapeElement) ? shapeElement.GetString() ?? "" : "";
+            bool nextList = guide.TryGetProperty("next", out JsonElement next) &&
+                            next.TryGetProperty("tool", out JsonElement nextTool) &&
+                            nextTool.GetString() == "ltools_staging_list";
+            bool routeEdit = guide.TryGetProperty("routes", out JsonElement routes) &&
+                             routes.ValueKind == JsonValueKind.Array && routes.GetArrayLength() > 0 &&
+                             routes[0].TryGetProperty("read", out JsonElement guideRead) &&
+                             guideRead.TryGetProperty("page", out JsonElement page) &&
+                             page.GetString() == "skills/edit";
+
+            JsonElement actions = await Call("ltools_actions_list", new() { ["limit"] = 50 });
+            string actionId = "";
+            if (actions.TryGetProperty("actions", out JsonElement actionRows) && actionRows.ValueKind == JsonValueKind.Array)
+                foreach (JsonElement action in actionRows.EnumerateArray())
+                    if (action.TryGetProperty("type", out JsonElement type) && type.GetString() == "action" &&
+                        action.TryGetProperty("id", out JsonElement actionItem))
+                    {
+                        actionId = actionItem.GetString() ?? "";
+                        break;
+                    }
+
+            if (actionId.Length == 0)
+                return new ProbeRow("改动作复用同源草稿", "动作库没有可复制的正式动作", 0, false);
+
+            JsonElement created = await Call("ltools_staging_create", new()
+            {
+                ["title"] = "Golden · 复用同源草稿探针",
+                ["description"] = "golden reuse probe",
+                ["copyFromActionId"] = actionId,
+            });
+            id = created.GetProperty("draftId").GetString();
+            if (id != null) Created.Add(id);
+            string createdNext = created.TryGetProperty("next", out JsonElement createdNextEl) &&
+                                 createdNextEl.TryGetProperty("tool", out JsonElement createdNextTool)
+                ? createdNextTool.GetString() ?? ""
+                : "";
+            bool copiedNextRead = createdNext == "ltools_staging_read";
+
+            JsonElement firstList = await Call("ltools_staging_list", new() { ["origin"] = "all" });
+            int before = CountSameSource(firstList, actionId);
+            bool found = HasSameSourceRow(firstList, id ?? "", actionId);
+
+            JsonElement read = await Call("ltools_staging_read", new() { ["draftId"] = id! });
+            string text = TextOf(read);
+            string header = text.Split('\n').First(line => line.StartsWith("[action]", StringComparison.Ordinal));
+            string headerEdit = header.Contains("description=", StringComparison.Ordinal)
+                ? header[..header.IndexOf(" description=", StringComparison.Ordinal)] + " description=\"golden reuse\""
+                : header + " description=\"golden reuse\"";
+            JsonElement edited = await Call("ltools_staging_edit", new()
+            {
+                ["draftId"] = id!,
+                ["expectedRevision"] = read.GetProperty("revision").GetString(),
+                ["edits"] = new[]
+                {
+                    new Dictionary<string, object> { ["oldText"] = header, ["newText"] = headerEdit },
+                },
+            });
+            bool applied = edited.TryGetProperty("applied", out JsonElement appliedRows) &&
+                           appliedRows.ValueKind == JsonValueKind.Array && appliedRows.GetArrayLength() == 1;
+            bool changed = (edited.GetProperty("revision").GetString() ?? "") !=
+                           (read.GetProperty("revision").GetString() ?? "");
+
+            JsonElement secondList = await Call("ltools_staging_list", new() { ["origin"] = "all" });
+            int after = CountSameSource(secondList, actionId);
+            bool sameCount = before == after;
+            bool sameId = HasSameSourceRow(secondList, id ?? "", actionId);
+            bool ok = shape == "either" && nextList && routeEdit && copiedNextRead && found &&
+                      applied && changed && sameCount && sameId;
+            long chars = Calls.Skip(start).Sum(row => (long)row.ReceiptChars);
+            string detail = $"guide shape={shape} next=staging_list；copy next={createdNext}；staging_list baseActionId 命中；原地 edit 后同源草稿数 {before}→{after}（未新建）";
+            return new ProbeRow("改动作复用同源草稿", detail, chars, ok);
+        }
+        catch (Exception ex)
+        {
+            return new ProbeRow("改动作复用同源草稿", "失败：" + ex.Message, 0, false);
+        }
+        finally
+        {
+            if (id != null) await Delete(id);
+        }
+    }
+
+    private static int CountSameSource(JsonElement list, string actionId)
+    {
+        if (!list.TryGetProperty("drafts", out JsonElement drafts) || drafts.ValueKind != JsonValueKind.Array)
+            return -1;
+        int count = 0;
+        foreach (JsonElement draft in drafts.EnumerateArray())
+            if (draft.TryGetProperty("baseActionId", out JsonElement baseId) &&
+                baseId.GetString() == actionId)
+                count++;
+        return count;
+    }
+
+    private static bool HasSameSourceRow(JsonElement list, string draftId, string actionId)
+    {
+        if (!list.TryGetProperty("drafts", out JsonElement drafts) || drafts.ValueKind != JsonValueKind.Array)
+            return false;
+        foreach (JsonElement draft in drafts.EnumerateArray())
+            if (draft.TryGetProperty("id", out JsonElement id) && id.GetString() == draftId &&
+                draft.TryGetProperty("baseActionId", out JsonElement baseId) &&
+                baseId.GetString() == actionId)
+                return true;
+        return false;
     }
 
     private static async Task<(bool Ok, string Detail, List<string> Rows)> RunActionLibraryRoundTrip()

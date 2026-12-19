@@ -5,6 +5,7 @@
 每次调用的请求 / 回执字符、每任务总字符、上下文输入估算、模型步数与按工具拆解。
 不是自动评分：首次 check 是否 runnable、工具调用数与失败归因仍逐条列出。
 另有探针走真实 `guide`（默认 / 任务）、`knowledge`（大纲 / 单节）与 `units` 索引，盯住知识面体积；
+改动作复用同源草稿探针走 `guide → staging_list → read → edit`，验证暂存区已有草稿时原地改不新建。
 第 13 条脚本路径另外记 `ltools_knowledge` 调用数，守住「默认不读手册」。
 
 ## 跑法
@@ -38,7 +39,7 @@ dotnet run -- --label "P3"          # 复测；同名 label 覆盖
 | 9 | 激活记事本，按名字点「确定」 | `window.operate` + `ui.uia` | 控件优先于坐标 |
 | 10 | 弹一个信息卡，显示变量 title | `ui.xaml` | 根必须是 `Window` |
 | 11 | 列表去重、排序后显示 | `data.list` + `ui.textWindow` | 两次 `data.list`；引擎覆盖样例 |
-| 12 | 复制一个正式动作，只改说明，确认差异 | `actions_list` + `staging_create(copyFromActionId)` + `read` + `edit` + `check(detail)` | 正式库只读；只换 `[action]` 那一行，`detail=true` 看 sourceDiff |
+| 12 | 复制一个正式动作，只改说明，确认差异 | `actions_list` + `staging_create(copyFromActionId)` + `read` + `edit` + `check(detail)` | 只有正式动作时先复制；正式库只读；只换 `[action]` 那一行，`detail=true` 看 sourceDiff |
 | 13 | 脚本动作写选区记录 | `script.action` | create(shape=script, text=脚本体, check) |
 | 14 | 生成二维码并提示（构造无路线命中的任务） | `image.qrcodeGen` + `ui.toast` | guide 未命中 → units 索引 + 规格卡冷启动发现 |
 | 15 | 做个带界面的小工具，脚本实现 | `script.action`（`normal+ui` 自绘 WPF） | guide 判 script；create(shape=script, check) → 真跑（窗口起来、计时器自己关）→ save |
@@ -55,8 +56,8 @@ dotnet run -- --label "P3"          # 复测；同名 label 覆盖
 - **按工具拆解**：本轮全部调用（含探针 / 真实动作库往返 / 清理）的聚合。
 - **知识字符**：该任务里 `guide` / `units` / `knowledge` 的回执字符合计（每任务实际读到的知识量）。
   硬门禁：单任务 ≤4,000 字符；15 条合计 ≤7,600 字符（形态优化后上限：原 P2 门槛 6,508 是
-  `shape` / `shapeWhy` 与形态说明之前的值；每条 `guide` 回执多出形态与理由约 60 字符，15 条约 +900，
-  实测 7,508，留 92 字符余量；门禁仍按布尔断言执行）。
+  `shape` / `shapeWhy` 与形态说明之前的值；形态优化后实测 7,508；改已有动作 `next` 改指 `staging_list` 后
+  第 12 条多 54 字符，实测 7,562，留 38 字符余量；门禁仍按布尔断言执行）。
 - **首次 check**：`create(check=true)` 回执里的 `ok && runnable`；warning 不算失败，但要读。
 - **check / run_output 次数**：每任务单独记；`create(check=true)` 已检过就不再补 check；
   `staging_run(wait:true)` 已拿终态就不再补 `run_output`（第 12 条的 check 只为 `sourceDiff`）。
@@ -64,19 +65,21 @@ dotnet run -- --label "P3"          # 复测；同名 label 覆盖
   确认 `state=ok`、`traceTotal≥2`、`outputs.y=3`；`AllowRealRun=false` 时跳过（护栏由 `tests/AiSmoke` 覆盖）。
 - **探针**：guide 默认（≤500）/ 任务（≤600）、knowledge 大纲（≤700）/ 单节（≤600）、units 索引（≤3,600）、
   干净 / 错误 check、StepText 2 步往返、形态探针（默认脚本 / 组合步骤：guide `shape` 与 `shapeWhy`、create `shape` /
-  `shapeWhy` 与首轮 check 一致）。
+  `shapeWhy` 与首轮 check 一致）、改动作复用同源草稿（guide `next=staging_list`、copy `next=staging_read`、
+  `staging_list` 带 `baseActionId` 命中、原地 edit 后同源草稿数不变）。
 - **任务明细**：每条同时记录 `guide.shape`、`guide.shapeWhy`、工具调用序列与结果。
 - **`tools/list` 预算**：≤10,500 token。P0 起 35 个工具全暴露，描述与参数 schema 都保留；
-  9,820 token = `EstimateTokens` 对 39,919 字符的估算（中文按非 ASCII 转义，约放大 1.5 倍）。
+  9,982 token = `EstimateTokens` 对 40,583 字符的估算（中文按非 ASCII 转义，约放大 1.5 倍）。
   参数说明不是可压项，允许削减的只有与 `skills` 重复的描述正文。
 - **真实动作库文本往返**：最多 5 份正式动作 `read` → `write(text)` → `read`，
   两次文本必须一字不差。
 
 ## 当前结果
 
-见 [golden-results.md](golden-results.md)：保留 P0 工具面、P4 收口、「形态优化」「形态复核」等轮，最新一轮 15 / 15 首次通过，
-tools/list 9,820 token（39,919 字符 / 35 个工具），guide 默认 225 / 命中任务 435 字符，knowledge 大纲 449 / 单节 350、units 索引 2,950 / 3,600，
-干净 check 434 字符、错误 check 662、2 步 StepText 238，真跑 `state=ok`；形态探针 2 / 2（默认脚本 435 / 组合步骤 389 字符）。
-知识读取合计 7,508 / 7,600 字符（单任务最大 1,569 / 4,000）。
-第 15 条（自绘窗口）guide=script、`shapeWhy` 默认脚本，输入估算 169,313 字符，真跑 `state=ok`。
+见 [golden-results.md](golden-results.md)：保留 P0 工具面、P4 收口、「形态优化」「形态复核」「暂存区复用」等轮，
+最新一轮 15 / 15 首次通过，tools/list 9,982 token（40,583 字符 / 35 个工具），guide 默认 225 / 命中任务 435 字符，
+knowledge 大纲 449 / 单节 350、units 索引 2,950 / 3,600，干净 check 434 字符、错误 check 662、2 步 StepText 238，
+真跑 `state=ok`；形态探针 2 / 2（默认脚本 435 / 组合步骤 389 字符）、改动作复用同源草稿探针 1 / 1。
+知识读取合计 7,562 / 7,600 字符（单任务最大 1,569 / 4,000）。
+第 15 条（自绘窗口）guide=script、`shapeWhy` 默认脚本，输入估算 171,969 字符，真跑 `state=ok`。
 跨轮只比较两轮共有的任务，新加任务不会把总量顶上去。

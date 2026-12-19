@@ -176,7 +176,7 @@ public sealed class AiTools
 
     [McpServerTool(Name = "ltools_actions_list"), Description(
         "列出用户的正式动作（只读）：id / 名称 / 图标 / 类型（action / macro）/ 步数；" +
-        "键鼠回放还带 macro.events / durationMs / dataChars。改动作必须先 staging_create(copyFromActionId:...) 复制到暂存区。")]
+        "键鼠回放还带 macro.events / durationMs / dataChars。改动作先 staging_list(origin=\"all\") 查同源草稿（baseActionId=id）：有就 read 后 edit 原地改，没有才 staging_create(copyFromActionId:...)。")]
     public static string ActionsList(
         [Description("可选：按名称 / Id 过滤")] string? query = null,
         [Description("最多返回多少条，默认 50")] int limit = 50,
@@ -185,7 +185,7 @@ public sealed class AiTools
 
     [McpServerTool(Name = "ltools_actions_get"), Description(
         "读一个正式动作：动作文本 + 目录 + files/ 清单（只读）。" +
-        "view=summary 给一行一步（unit / 名称 / 参数摘要）。要修改请先复制到暂存区。")]
+        "view=summary 给一行一步（unit / 名称 / 参数摘要）。改它先查暂存区同源草稿（staging_list），有就原地改，没有才复制。")]
     public static string ActionsGet(
         [Description("动作 Id，如 a3")] string id,
         [Description("可选：full（默认）/ summary")] string? view = null) =>
@@ -217,15 +217,17 @@ public sealed class AiTools
         AiToolHandlers.UiPreview(xaml, data);
 
     [McpServerTool(Name = "ltools_staging_list"), Description(
-        "列草稿：kind / 标题 / 来源 / 更新时间 / 状态。默认只列 agent 建的（origin=mcp）；origin=all 才全列。fields 可裁剪。")]
+        "列草稿：id / kind / 标题 / 来源 / 更新时间 / 状态 / baseActionId / baseSubActionId（识别同源草稿）。" +
+        "默认只列 agent 建的（origin=mcp）；origin=all 含用户草稿；改动作先查同源草稿。fields 可裁剪。")]
     public static string StagingList(
         [Description("逗号分隔字段")] string? fields = null,
-        [Description("mcp（默认）或 all")] string? origin = null) =>
+        [Description("mcp（默认）或 all（含用户草稿；改动作查同源草稿用 all）")] string? origin = null) =>
         AiToolHandlers.Call("ltools_staging_list", null, () => AiToolHandlers.StagingList(fields, origin));
 
     [McpServerTool(Name = "ltools_staging_create"), Description(
         "新建草稿：shape=script 为脚本动作（text=整段 C#），shape=steps 为组合动作（text=步骤文本）；" +
-        "新建默认脚本动作，形态按需求定，不询问用户，理由见 shapeWhy；check=true 顺带校验。")]
+        "新建默认脚本动作，形态按需求定，不询问用户，理由见 shapeWhy；check=true 顺带校验。" +
+        "改已有动作先 staging_list 查同源草稿：有就原地改，没有才 copyFromActionId。")]
     public static string StagingCreate(
         string title,
         string? description = null,

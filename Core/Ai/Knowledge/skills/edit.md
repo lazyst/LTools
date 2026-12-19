@@ -1,22 +1,21 @@
 # 改已有动作
 
-> 读法：整篇 ≤1,300 字符；读完再动手，中途只查被指向那一节。
-> 适用：改用户已有动作、回归 ｜ 不适用：从零写 → `skills/author`。
+> 读法：整篇 ≤1,400 字符；读完再动手，中途只查被指向那一节。
+> 适用：改正式动作 / 暂存区草稿、回归 ｜ 不适用：从零写 → `skills/author`。
 
 ## 何时用 / 不用
 
-- 用：用户点名改一个正式动作，或要复制后改。
+- 用：用户点名改正式动作、指定暂存区草稿，或要复制后改。
 - 不用：新建 → `skills/author`；只查参数 → `units(key)`。
 - 键鼠宏（`type=macro`）不能复制成草稿：让用户在编辑器里改。
 
 ## 开工
 
-1. `actions_list(query)` 找 id；`actions_get(id, view="summary")` 看每步一行。
-2. 需要细节再 `actions_get(id)` 拿动作文本与 `files/` 清单。
-3. `staging_create(title, copyFromActionId=id)` 复制成独立副本（动作与素材一起）。
-4. `staging_read(draftId)` 拿 `revision` 与整份文本；只要一段给 `lineStart` / `lineCount`。
-5. `staging_edit(edits)` 只换那几行；`check(detail=true)` 看 `sourceDiff`。
-6. 要回归就 `staging_run`；最后 `staging_save`，用户在暂存区采纳。
+1. 改前先 `staging_list(origin="all")` 查同源草稿（`baseActionId=id`，或同名 / 指定的 `draftId`）：命中就 `staging_read` 后原地 `staging_edit` / `staging_write`，不要 `staging_create`；目标就是暂存区草稿也直接用它。
+2. 没有同源草稿才复制：`actions_list(query)` 找 id，`actions_get(id, view="summary")` 看每步一行，再 `staging_create(title, copyFromActionId=id)`（动作与素材一起）。
+3. `staging_read` 拿 `revision` 与整份文本；只要一段给 `lineStart` / `lineCount`。
+4. `staging_edit(edits)` 只换那几行；`check(detail=true)` 看 `sourceDiff`。
+5. 要回归就 `staging_run`；最后 `staging_save`，用户在暂存区采纳。
 
 ## 写入参数 {#params}
 
@@ -27,7 +26,7 @@
 ## 写法
 
 - 只改 `[action]` 行的说明：`oldText` 取那一行，`newText` 给新行。整份重写会丢 `note` / `disabled` / 选项覆盖。
-- `check` 的 `issues[].fix.edits` 原样回喂 `staging_edit` 最快。
+- `check` 的 `issues[].fix.edits` 可原样回喂 `staging_edit`。
 
 ## 坑与修法 {#fix}
 
@@ -44,12 +43,6 @@
 
 - 需要真跑才 `staging_run`；跑通即停，不补 check。
 
-## 自检 / 停
-
-- error 清零；warning 逐条看；改动超出要求时先问。
-- 先写能跑的最小版本；warning 留到 check 后逐条看。
-
 ## 离开
 
-- 改结构像重写 → `skills/author`；脚本 → `skills/script`。
-- 本页不适用回 `guide`；没有可用单元也不值得写脚本：说不支持，不编造。
+- 改结构像重写 → `skills/author`；脚本 → `skills/script`；本页不适用回 `guide`。

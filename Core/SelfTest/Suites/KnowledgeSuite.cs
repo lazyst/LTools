@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using LTools.Core.Actions;
 using LTools.Core.Ai;
+using LTools.Features;
 using LTools.Features.Script;
 using ModelContextProtocol.Server;
 
@@ -57,6 +58,7 @@ internal static class KnowledgeSuite
         cases.Add(new("knowledge", "工具面：紧凑 JSON 回执 ≥30%", CompactReceipt));
         cases.Add(new("knowledge", "工具面：create / write / check / run 回执预算", DraftReceiptBudgets));
         cases.Add(new("knowledge", "草稿卫生：同名提示 / 默认范围 / 删除保护", DraftHygiene));
+        cases.Add(new("knowledge", "草稿复用：改动作先查暂存区同源草稿", StagedDraftReuse));
         cases.Add(new("knowledge", "工具面：next 单一形状 / rules 挂载 / fix 修法", ReceiptNextAndFix));
         cases.Add(new("knowledge", "工具面：写作面单文本表示（text / 按行读）", SingleTextRepresentation));
         cases.Add(new("knowledge", "工具面：requestId 幂等", RequestIdempotent));
@@ -2236,6 +2238,92 @@ internal static class KnowledgeSuite
             try { action(); }
             catch (AiToolException ex) { return ex.Code; }
             return "";
+        }
+    }
+
+    /// <summary>
+    /// 改已有动作先查暂存区：guide 走 edit 路线并指 staging_list，skills/edit 教复用同源草稿；
+    /// staging_list 带 baseActionId；复制来源的 next 指向 read，重复复制同源回 existingDraftId。
+    /// </summary>
+    private static void StagedDraftReuse()
+    {
+        Dictionary<string, object?> guide = AiToolHandlers.Guide("改动作", true);
+        Check.Equal("either", (string?)guide["shape"], "改已有动作应保持原形态");
+        string guideText = AiToolHandlers.Call("ltools_guide", null, () => AiToolHandlers.Guide("改动作", true));
+        Check.True(guideText.Length <= 600, $"改动作 guide 回执超过 600 字符（{guideText.Length}）");
+        Check.Contains(guideText, "\"next\":{\"tool\":\"ltools_staging_list\"",
+            "改已有动作的 guide.next 应指向 staging_list");
+        var routes = (List<Dictionary<string, object?>>)guide["routes"]!;
+        var read = (Dictionary<string, object?>)routes[0]["read"]!;
+        Check.Equal("skills/edit", (string?)read["page"], "改已有动作应指向 skills/edit");
+        Check.Contains((string)read["when"]!, "改已有", "改已有动作应总是读 skills/edit（不只改结构时）");
+
+        string edit = KnowledgePack.Read("skills/edit");
+        Check.Contains(edit, "staging_list", "skills/edit 应教先查暂存区");
+        Check.Contains(edit, "baseActionId", "skills/edit 应说明按 baseActionId 识别同源草稿");
+        Check.Contains(edit, "copyFromActionId", "skills/edit 应只在没有同源草稿时复制");
+        Check.Contains(edit, "原地", "skills/edit 应说明原地改已有同源草稿");
+
+        static string Desc(MemberInfo member) =>
+            member.GetCustomAttribute<DescriptionAttribute>()?.Description ?? "";
+        string listDesc = Desc(typeof(AiTools).GetMethod(nameof(AiTools.ActionsList))!);
+        Check.Contains(listDesc, "staging_list", "actions_list 描述应先查暂存区同源草稿");
+        Check.Contains(listDesc, "baseActionId", "actions_list 描述应给出同源字段");
+        Check.Contains(Desc(typeof(AiTools).GetMethod(nameof(AiTools.StagingList))!), "baseActionId",
+            "staging_list 描述应说明返回 baseActionId");
+        string createDesc = Desc(typeof(AiTools).GetMethod(nameof(AiTools.StagingCreate))!);
+        Check.Contains(createDesc, "staging_list", "staging_create 描述应先查暂存区同源草稿");
+        Check.Contains(createDesc, "copyFromActionId", "staging_create 描述应说明没有同源草稿才复制");
+
+        string root = Path.Combine(Path.GetTempPath(), "ltools-reuse-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(root);
+        using var staging = DraftStore.UseDirectoryForTests(root);
+        const string actionId = "a_selftest_reuse";
+        var source = new ActionDto
+        {
+            Id = actionId,
+            Name = "复用源动作",
+            Program = new ActionProgram { Id = actionId, Name = "复用源动作" },
+        };
+        source.Program.Steps.Add(Step.Of("ui.toast").WithText("text", "ok"));
+        ActionRegistry.Register(source);
+        var ids = new List<string>();
+        string? userDraftId = null;
+        try
+        {
+            Dictionary<string, object?> first = AiToolHandlers.StagingCreate("改动作草稿", null, actionId);
+            string firstId = (string)first["draftId"]!;
+            ids.Add(firstId);
+            Check.Equal("ltools_staging_read", (string?)((Dictionary<string, object?>)first["next"]!)["tool"],
+                "复制来源的 next 应指向 staging_read（不是 write）");
+
+            var mine = (List<Dictionary<string, object?>>)AiToolHandlers.StagingList()["drafts"]!;
+            Dictionary<string, object?>? row = mine.FirstOrDefault(item => (string?)item["id"] == firstId);
+            Check.True(row != null && (string?)row["baseActionId"] == actionId,
+                "staging_list 应返回 baseActionId，能识别同源草稿");
+
+            Dictionary<string, object?> second = AiToolHandlers.StagingCreate("再复制一份", null, actionId);
+            string secondId = (string)second["draftId"]!;
+            ids.Add(secondId);
+            Check.Equal(firstId, (string?)second["existingDraftId"],
+                "同源草稿已存在时复制应回 existingDraftId");
+            Check.Equal("ltools_staging_read", (string?)((Dictionary<string, object?>)second["next"]!)["tool"],
+                "同源草稿提示的 next 应指向 staging_read");
+
+            userDraftId = DraftStore.Create("用户的同源草稿", null, actionId, origin: "user").Id;
+            var all = (List<Dictionary<string, object?>>)AiToolHandlers.StagingList(null, "all")["drafts"]!;
+            Check.True(all.Any(item => (string?)item["id"] == userDraftId && (string?)item["baseActionId"] == actionId),
+                "origin=all 的 staging_list 应列出用户同源草稿及其 baseActionId");
+        }
+        finally
+        {
+            ActionRegistry.Remove(actionId);
+            if (userDraftId != null) ids.Add(userDraftId);
+            foreach (string id in ids)
+            {
+                try { DraftStore.Delete(id, force: true); } catch { /* 清理失败不影响断言 */ }
+            }
+            try { Directory.Delete(root, recursive: true); } catch { /* 留给系统 */ }
         }
     }
 

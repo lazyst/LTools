@@ -103,14 +103,23 @@ internal static partial class AiToolHandlers
 
         payload["next"] = !check
             ? text == null
-                ? Next("ltools_staging_write", "草稿是空的：先整份写入动作文本")
+                ? copied
+                    ? Next("ltools_staging_read", "已复制来源内容：先 read，再只改要改的行，别整篇重写")
+                    : Next("ltools_staging_write", "草稿是空的：先整份写入动作文本")
                 : Next("ltools_staging_check", "已写入初稿，但还没校验：先 check")
             : checkedBlocked
                 ? Next("ltools_staging_edit", "校验有 error：按 issues 的 line 与 fix 改，别整篇重写")
                 : Next("ltools_staging_save", "校验已通过：可直接保存；不改内容不必再 check");
 
-        // 同名未保存草稿只提示、不阻止：一个动作应该只留一份，版本用 staging_save 冻结。
-        DraftMeta? sibling = DraftStore.List().FirstOrDefault(item =>
+        // 同名未保存 / 同源草稿只提示、不阻止：一个动作应该只留一份，版本用 staging_save 冻结。
+        bool copiedFromAction = !string.IsNullOrWhiteSpace(copyFromActionId);
+        DraftMeta? sameSource = copiedFromAction && !string.IsNullOrWhiteSpace(meta.BaseActionId)
+            ? DraftStore.List().FirstOrDefault(item =>
+                !string.Equals(item.Id, meta.Id, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(item.BaseActionId, meta.BaseActionId, StringComparison.OrdinalIgnoreCase)
+                && string.IsNullOrWhiteSpace(item.PromotedActionId))
+            : null;
+        DraftMeta? sibling = sameSource ?? DraftStore.List().FirstOrDefault(item =>
             !string.Equals(item.Id, meta.Id, StringComparison.OrdinalIgnoreCase)
             && string.Equals(item.Origin, "mcp", StringComparison.OrdinalIgnoreCase)
             && string.IsNullOrWhiteSpace(item.SavedRevision)
@@ -119,8 +128,10 @@ internal static partial class AiToolHandlers
         if (sibling != null)
         {
             payload["existingDraftId"] = sibling.Id;
-            payload["next"] = Next("ltools_staging_write",
-                "同名未保存草稿已存在（existingDraftId）：改那一份，别再建新的；版本用 staging_save 冻结");
+            payload["next"] = Next(sameSource != null ? "ltools_staging_read" : "ltools_staging_write",
+                sameSource != null
+                    ? "同源草稿已存在（existingDraftId）：读它原地改，别再新建；刚建的这份未保存可 staging_delete 删"
+                    : "同名未保存草稿已存在（existingDraftId）：改那一份，别再建新的；版本用 staging_save 冻结");
         }
 
         Remember("ltools_staging_create", null, requestId, payload);

@@ -13,8 +13,8 @@ internal static partial class AiToolHandlers
     {
         new("新建 / 组合", "skills/author", "超过 3 个单元，或含条件、循环、子动作",
             "units(query) → units(key)"),
-        new("改已有动作 / 改动作", "skills/edit", "改结构，或要回归",
-            "actions_get(view=summary)"),
+        new("改已有动作 / 改动作", "skills/edit", "改已有动作 / 改草稿",
+            "staging_list(origin=all) / actions_get(view=summary)"),
         new("脚本 / 整段 C# / 自绘界面 / 带界面 / 文本 / 文字 / 表格 / JSON / 多分支", "skills/script",
             "有参数、返回值、菜单，或手册未列的 lt 成员", "script.action"),
         new("Python / PowerShell / AHK / dotnet / 文件", "skills/runtimes", "用解释器或文件脚本",
@@ -37,6 +37,7 @@ internal static partial class AiToolHandlers
         string text = (task ?? "").Trim();
         var matched = text.Length == 0 ? new List<Route>() : Routes.Where(route => RouteMatches(route, text)).ToList();
         bool exact = matched.Count > 0;
+        bool edit = matched.Any(route => route.Page == "skills/edit");
         string shape = RecommendShape(text, matched);
 
         var routes = matched.Take(2)
@@ -66,8 +67,11 @@ internal static partial class AiToolHandlers
             ["next"] = text.Length == 0
                 ? Next("ltools_guide", "先给任务再建草稿；默认脚本动作，单元参数不确定才 units(key)")
                 : exact
-                    ? Next("ltools_staging_create",
-                        "read.when 成立才读，是全部；否则直写；形态按 shape 与 shapeWhy（默认脚本），见 rules#shape；不问用户；不确定用 units(key)")
+                    ? edit
+                        ? Next("ltools_staging_list",
+                            "改已有动作：先读 skills/edit，staging_list(origin=all) 查同源草稿（baseActionId）；有就 read/edit 原地改，没有才 create(copyFromActionId)")
+                        : Next("ltools_staging_create",
+                            "read.when 成立才读，是全部；否则直写；形态按 shape 与 shapeWhy（默认脚本），见 rules#shape；不问用户；不确定用 units(key)")
                     : Next("ltools_units", "路线未命中：检索一次；没有就说没有，不换同义词"),
         };
     }

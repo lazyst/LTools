@@ -53,7 +53,8 @@
 - `ltools_guide(task?, brief?)`：**先调它**。命中任务给 ≤2 条路线（`when / read{page, when} / units`）、形态
   `shape`（`script / steps / either`）、选择理由 `shapeWhy` 与 `ruleIds`（`rules.md` 的 4 个 id：
   `boundary / shape / ask / stop`）。新建默认 `script`（脚本动作），仅逐步查看 / 单步重试 / 调整顺序 / 弹界面 /
-  1–2 个单元用 `steps`（组合动作）；改已有动作返回 `either`（保持原形态）与原因。`read.when` 不成立就不读；
+  1–2 个单元用 `steps`（组合动作）；改已有动作返回 `either`（保持原形态）与原因，`next` 改指
+  `ltools_staging_list`（先读 `skills/edit` 并查暂存区同源草稿：有就原地改，没有才复制）。`read.when` 不成立就不读；
   `read.page` 是这次要读的全部。没有路线命中时 `routes` 为空、`next` 指向 `units`，形态仍给默认脚本与理由。
   回执 ≤500 字符（命中 ≤600）；不复述技能正文、卡片与写作循环（分别用 `knowledge` / `units`）。
   `brief` 与默认同形。
@@ -74,6 +75,7 @@
   建草稿，`text` 是整份动作文本（`shape=steps`）或脚本体（`shape=script`）；`shape` 参数说明写清两种形态，
   新建默认脚本动作；回执带 `shape` 与 `shapeWhy` 选择理由（复制已有动作时 `shapeWhy` 是「保持原形态」）；
   `check=true` 顺带做一次 compact check。省略 `shape` 的机械默认保持现状（空草稿建 steps），不当作形态偏好。
+  复制来源后的 `next` 指向 `staging_read`（先读再改）；改已有动作要先 `staging_list(origin=all)` 复用同源草稿。
 - `ltools_staging_read(draftId, lineStart?, lineCount?)`：按行读可编辑文本；没素材时不回 `files`。
 - `ltools_staging_write(draftId, text, expectedRevision?, requestId?)` 整份替换（CAS）；
   `ltools_staging_edit(draftId, edits[], expectedRevision?, requestId?)` 按 `oldText` → `newText` 增量改
@@ -109,9 +111,11 @@
   `edits` 可原样回喂 `staging_edit`；需要人判断的语义错误不给 fix。
   读结果省略自然默认值：空 `files` / `issues` / `outputs` / `traces` 不写；`run` 没有输出 / 错误 / 轨迹时
   用 `note` 说明「本动作没有声明输出变量」这类事实，不留空对象让模型猜。
-- `staging_list` 默认只列 `origin=mcp`（`origin=all` 才含用户草稿）；`staging_delete` 只删 agent 建、未保存、
-  未采纳的草稿，其余回 `not_allowed` 并让用户在面板删；`staging_create` 遇到同名未保存草稿回
-  `existingDraftId` + `next`（只提示，不阻止）。
+- `staging_list` 回 `id / kind / title / status / baseActionId / baseSubActionId …`，默认只列 `origin=mcp`
+  （`origin=all` 才含用户草稿；改动作先查同源草稿用 `origin=all`，命中 `baseActionId` 或草稿本身就地复用）；
+  `staging_delete` 只删 agent 建、未保存、未采纳的草稿，其余回 `not_allowed` 并让用户在面板删；
+  `staging_create` 遇到同名未保存草稿或同源未采纳草稿回 `existingDraftId` + `next`（只提示，不阻止；
+  同源提示的 `next` 指 `staging_read`）。
 - `staging_history / restore / diff / export`：最近 3 份保存快照、恢复、与 saved / 来源对比、导出审阅 zip。
 - `staging_adoption_preview`：只读预检（缺素材 / 重复 Id / 需要人步骤 / 运行类步骤 / 脚本清单）；**不采纳**。
 - `apps_search`：复用开始菜单 / 商店应用 / 桌面 / 注册表目录，给 `app.launch` 取 `target`。
@@ -172,7 +176,7 @@ units/cards.json     102 张手写卡；只由 units 工具现取，不进上下
 | --- | --- | --- |
 | `rules.md` | 边界、形态、问不问、何时停 | 不整页读：`save` 回执挂 `boundary`，`create` 回执挂 `shape`，`ServerInstructions` 切 `shape` 第 1 句；`guide.ruleIds` 只给 4 个 id，按 id 取一节 |
 | `skills/author.md` | 从零写组合动作（步骤文本）：形态入口 / 开工 / 写入参数 / 写法 / 坑与修法 / 试跑 / 可直接写的单元 / 离开 | `guide.read.when` 成立才整篇读；读完就写 |
-| `skills/edit.md` | 改已有动作：复制 → 按行读 → 最小改动 → 回归 | 改结构或要回归时整篇读 |
+| `skills/edit.md` | 改已有动作 / 暂存区草稿：先查暂存区同源草稿（`baseActionId`）→ 原地 read/edit；没有才复制 → 最小改动 → 回归 | 改已有动作 / 改草稿时整篇读 |
 | `skills/script.md` | 新建脚本动作（整个动作是一段 C#）：何时用 / 边界 / `Main` / 参数 / 返回 / 菜单 / `lt` 常用域 / 脚本步骤 | 有参数、返回值、菜单，或 `lt` 成员不在本页时整篇读 |
 | `skills/runtimes.md` | Python / PowerShell / AHK / dotnet / 文件脚本与环境检查 | 用解释器或文件脚本时整篇读 |
 | `skills/browser.md` | 浏览器：会话 / 白名单 / 错误 / 探索顺序 / 登录例 | 多步、登录态或定位器不稳时整篇读 |
@@ -201,6 +205,8 @@ units/cards.json     102 张手写卡；只由 units 工具现取，不进上下
 `{when, read{page, when}, units}`：
 
 - `read.when` 不成立就不读，直接 `staging_create`；成立就读 `read.page` 整篇，**这就是这次要读的全部**。
+- 改已有动作的 `next` 是 `ltools_staging_list`：先读 `skills/edit` 并 `staging_list(origin=all)` 查同源草稿，
+  有就 `staging_read` 后 `staging_edit` 原地改，没有才 `staging_create(copyFromActionId)`；其余命中路线仍指 `staging_create`。
 - `routes` 为空表示路线未命中：`units` 检索一次；没有就说没有，不换同义词。
 - `shape` 是 `script / steps / either`，`shapeWhy` 是短理由，判定顺序：①用户显式指定形态或明确要求转换
   （如「改成脚本动作 / 改成组合动作」）按用户；②改已有 / 派生动作（编辑意图）保持原形态返回 `either`
@@ -251,42 +257,48 @@ units/cards.json     102 张手写卡；只由 units 工具现取，不进上下
   首读面（`ServerInstructions` / 工具描述 / `guide`）含两种形态与默认脚本、`guide` / `staging_create` 带 `shapeWhy`、
   链接都指向存在的页、无孤儿页、字段目录与文件一一对应、每页读法行、无小节的长页、未知页给出 3 个候选、
   卡片覆盖全部已注册单元、每个 `example` 经 `ActionValidator`、别名与引用存在、manifest 哈希与磁盘一致。
+- **暂存区复用（改已有动作）**：`guide` 改已有动作路线给 `skills/edit`（`read.when` 恒成立），`next` 指
+  `ltools_staging_list`；`skills/edit` 开工先 `staging_list(origin="all")` 查同源草稿（`baseActionId=id` 或
+  指定的 `draftId`），命中就 `staging_read` 后原地 `staging_edit`，目标本身是暂存区草稿也直接用它；没有才
+  `staging_create(copyFromActionId=id)`。`staging_list` 回 `baseActionId` / `baseSubActionId`；复制来源的回执
+  `next` 指 `staging_read`；重复复制同源草稿回 `existingDraftId` 提示。自测断言在 `KnowledgeSuite.StagedDraftReuse`，
+  Golden 流程探针「改动作复用同源草稿」走 guide → staging_list → read → edit，同源草稿数不变。
 - 详情仍按需 `units(key)`（`requiresHuman` / `probeable` / `condition.ops` / `condition.needsRight`
   来自同一份声明；`optionParams` / `specialValues` 这类字段不进卡，特殊值见 `fields/special-values`）。
 
-**形态优化后实测**（本机口径；`tests/AiGolden` 有「形态优化」一轮）：
+**暂存区复用后实测**（本机口径；`tests/AiGolden` 有「暂存区复用」一轮）：
 
-| 项 | 目标 | 形态优化后 |
+| 项 | 目标 | 暂存区复用后 |
 | --- | ---: | ---: |
 | 工具面 / 全暴露 | 35 / 35 | **35 / 35** |
-| `tools/list`（仓库口径） | ≤10,500 token | **9,820 token**（39,919 字符） |
+| `tools/list`（仓库口径） | ≤10,500 token | **9,982 token**（40,583 字符） |
 | `ServerInstructions` | ≤300 字符 | **231 字符**（入口 + `rules#shape` 第 1 句 + `boundary`） |
-| 知识页数 / 知识目录字符 | 40 / ≤150,000 | **40 / 118,121** |
-| 手写正文（不含 `api` 与卡片） | ≤33,450 | **33,225**（`rules` + 11 技能 + 9 字段，LF） |
+| 知识页数 / 知识目录字符 | 40 / ≤150,000 | **40 / 118,141** |
+| 手写正文（不含 `api` 与卡片） | ≤33,450 | **33,245**（`rules` + 11 技能 + 9 字段，LF） |
 | `guide` 默认 / `brief` / 命中任务 | ≤500 / ≤500 / ≤600 | **225 / 225 / 435 字符**（形态探针：脚本 435、组合 389） |
 | `rules.md` | ≤900 | **625 字符**（`rules#shape` 单条挂载 224） |
-| `skills/author.md` / `skills/script.md` | ≤3,400 / ≤2,600 | **3,336 / 2,597 字符** |
+| `skills/author.md` / `skills/script.md` / `skills/edit.md` | ≤3,400 / ≤2,600 / ≤1,400 | **3,336 / 2,597 / 1,396 字符** |
 | `create` 空回执 / 带 `check` 回执 | ≤620 / ≤1,100 | **617 / 1,076 字符** |
 | `units` 索引 / 单卡最大 / 五张 | 3,600 / 1,300 / 5,000 | **2,950 / 1,284 / 4,680 字符** |
 | `knowledge(api)` / 大纲 / 单节 | — | **4,555 / 449 / 350 字符** |
 | 冷启动第 14 条调用次数 / 知识字符 | ≤5 次 | **5 / 1,569**（guide + 索引 + 卡） |
-| 15 条任务知识读取合计 | ≤7,600（形态优化；单任务 ≤4,000） | **7,508 字符**（每任务 368–1,569，第 14 条 1,569） |
+| 15 条任务知识读取合计 | ≤7,600（形态优化；单任务 ≤4,000） | **7,562 字符**（每任务 368–1,569，第 14 条 1,569） |
 | 脚本参数路径知识读取 | ≤6,300 | **3,779 字符**（guide + `skills/script` + `api/clipboard` 单节） |
 | 干净 / 错误 check · 2 步文本 | 700 / 1,500 / 800 | **434 / 662 / 238 字符**（golden 探针；自测错误 check 748） |
-| `--selftest` | 0 失败 | **947 用例 / 34,553 断言**（0 失败） |
-| `tests/AiGolden` | 15 / 15 + 形态探针 | **15 / 15**（首次通过，真跑 `state=ok`，预算全 OK；形态探针 2 / 2） |
+| `--selftest` | 0 失败 | **948 用例 / 34,554 断言**（0 失败） |
+| `tests/AiGolden` | 15 / 15 + 形态探针 / 复用探针 | **15 / 15**（首次通过，真跑 `state=ok`，预算全 OK；形态探针 2 / 2、复用探针 1 / 1） |
 
 15 条任务知识读取合计的原 P2 门槛是 6,508 字符（`shape` / `shapeWhy` 与形态说明之前）；形态优化后每条
-`guide` 多出形态与理由约 60 字符，15 条约 +900，实测 7,508；上限改为 **7,600**（留 92 字符余量），
-保留布尔门禁与「单任务 ≤4,000」硬断言，不放宽其他预算。
+`guide` 多出形态与理由约 60 字符，实测 7,508；本次改已有动作的 `next` 改指 `staging_list`，第 12 条
+`guide` 多 54 字符，合计 7,562，仍在上限 **7,600** 内（余 38），保留布尔门禁与「单任务 ≤4,000」硬断言。
 
 单卡不再落盘：`units/cards.json` 是唯一卡片数据源，`units(key)` 现取（`pitfalls / example` 放得下才附，
 单卡 ≤1,300 字符）；检索仍覆盖 `units/cards.json`。技能正文用 `knowledge(name="skills/<名>")` 整页读。
 
 `tools/list` 预算从 2,200 提到 10,500：P0 起 35 个工具全暴露，隐藏工具对标准客户端不可达，只能全列。
-9,820 token 是 `EstimateTokens` 对 39,919 字符的估算（中文按非 ASCII 转义，约放大 1.5 倍）；
+9,982 token 是 `EstimateTokens` 对 40,583 字符的估算（中文按非 ASCII 转义，约放大 1.5 倍）；
 **参数说明不是可压项**——删 schema 等于让客户端不会调用，允许削减的只有与 `skills` 重复的描述正文。
-10,500 = 9,820 + 约 7% 余量，新增工具或必须补的描述在这条线内消化。
+10,500 = 9,982 + 约 5% 余量，新增工具或必须补的描述在这条线内消化。
 
 ## 5. 草稿
 
