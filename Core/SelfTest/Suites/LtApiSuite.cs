@@ -866,8 +866,8 @@ internal static class LtApiSuite
         Check.Equal("script", (string?)brief["shape"], "数据变换路线应判为 script");
         Check.False(brief.ContainsKey("more"), "brief 只给核心字段，不带隐藏工具目录");
 
-        Dictionary<string, object?> steps = AiToolHandlers.Guide("网页", true);
-        Check.Equal("steps", (string?)steps["shape"], "有现成单元的界面路线应判为 steps");
+        Dictionary<string, object?> web = AiToolHandlers.Guide("网页", true);
+        Check.Equal("script", (string?)web["shape"], "网页自动化新建默认脚本形态");
 
         // 「带界面的小工具」= 整段脚本自绘窗口；只说「界面」仍走 ui.xaml（默认组合步骤）。
         Dictionary<string, object?> tool = AiToolHandlers.Guide("做个带界面的小工具，脚本实现", true);
@@ -879,9 +879,10 @@ internal static class LtApiSuite
         Dictionary<string, object?> uiOnly = AiToolHandlers.Guide("界面", true);
         Check.Equal("steps", (string?)uiOnly["shape"], "只说「界面」仍是 ui.xaml 的 steps 形态");
 
-        Dictionary<string, object?> either = AiToolHandlers.Guide("完全不存在的任务词", true);
-        Check.Equal("either", (string?)either["shape"], "没命中路线时不应硬判形态");
-        Check.Equal(0, ((System.Collections.IList)either["routes"]!).Count, "没命中时不给路线");
+        Dictionary<string, object?> unknown = AiToolHandlers.Guide("完全不存在的任务词", true);
+        Check.Equal("script", (string?)unknown["shape"], "没命中路线时仍是默认脚本形态");
+        Check.Contains((string)unknown["shapeWhy"]!, "默认脚本", "没命中路线时也应给默认理由");
+        Check.Equal(0, ((System.Collections.IList)unknown["routes"]!).Count, "没命中时不给路线");
 
         Dictionary<string, object?> normal = AiToolHandlers.Guide("文本", false);
         Check.Equal("script", (string?)normal["shape"], "默认也判 script 形态");

@@ -7,7 +7,7 @@ namespace LTools.Core.Ai;
 /// 单一来源：正文只存在于知识页，这里只放「工具 → 页 + 小节」与切片上限。
 /// 挂哪条由回执最容易犯的错决定，不看工具名：
 /// <list type="bullet">
-/// <item><c>staging_create</c> → <c>skills/author#shape</c>：第一个决定是形态。</item>
+/// <item><c>staging_create</c> → <c>rules#shape</c>：第一个决定是形态，规则只在 rules#shape 一处。</item>
 /// <item><c>staging_write</c> → <c>skills/author#params</c>：整份写最常错在参数（省略即删、隐藏参数别省）。</item>
 /// <item><c>staging_edit</c> → <c>skills/edit#minimal</c>：增量改只说这一件事（行原文匹配、批内全成或全不落盘）。</item>
 /// <item><c>staging_check</c> → <c>skills/author#fix</c>：回执带着诊断，规则是「按 fix 改那一处」。</item>
@@ -31,7 +31,7 @@ internal static class RuleAttachments
     /// <summary>工具 → 常规挂载。</summary>
     private static readonly Dictionary<string, Mount> Mounted = new(StringComparer.Ordinal)
     {
-        ["ltools_staging_create"] = new("skills/author", "shape", "shape"),
+        ["ltools_staging_create"] = new("rules", "shape", "shape"),
         ["ltools_staging_write"] = new("skills/author", "params", "params"),
         ["ltools_staging_edit"] = new("skills/edit", "minimal", "minimal"),
         ["ltools_staging_check"] = new("skills/author", "fix", "fix"),
@@ -88,10 +88,12 @@ internal static class RuleAttachments
     internal static string ServerInstructions()
     {
         const string entry = "先调 `ltools_guide`；`read` 为空不读知识页。";
-        string text = entry + Text(new Mount("rules", "boundary", "boundary"));
+        string text = entry
+                      + Text(new Mount("rules", "shape", "shape", Sentence: 1))
+                      + Text(new Mount("rules", "boundary", "boundary"));
         if (text.Length > ServerInstructionChars)
             throw new InvalidOperationException(
-                $"ServerInstructions 超过 {ServerInstructionChars} 字符（{text.Length}）：rules#boundary 写长了");
+                $"ServerInstructions 超过 {ServerInstructionChars} 字符（{text.Length}）：rules#shape 第 1 句或 rules#boundary 写长了");
         return text;
     }
 

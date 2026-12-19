@@ -5,9 +5,9 @@
 
 ## 何时用 / 不用
 
-- 用：用户说「写个脚本 / 一段 C#」，或整段代码比步骤树清楚。
-- 逐步查看 / 单步重试 → 组合动作 + 一步 `script.csharp`。
-- 要自绘界面 → 整段脚本；此模式 `lt.Ui` / `lt.Actions.RunStep` 会 `precondition`。
+- 用（新建默认）：文本、数据、文件、网络、循环或连续操作；形态见 `rules#shape`。
+- 不用：需逐步查看、单步重试、调整顺序或弹 `ui.xaml` 界面 → 组合动作；脚本里 `RunStep("ui.xaml", …)` 为 `precondition`。
+- 脚本经 `lt.Actions.RunStep`、`lt.Window`、`lt.Screen` 调单元；自绘 `normal+ui` 下这些门面为 `precondition`。
 
 ## 形态 {#shape}
 

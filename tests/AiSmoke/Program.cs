@@ -343,7 +343,10 @@ internal static class Program
     {
         Dictionary<string, object?> guide = AiToolHandlers.Guide("网页", true);
         Ok(guide["routes"] is IList routes && routes.Count > 0, "guide 应给路线");
-        Ok(guide["ruleIds"] is IList ids && ids.Count == 3, "guide 只给 3 个规则 id");
+        Ok(guide["ruleIds"] is IList ids && ids.Count == 4 && ids.Cast<string>().Contains("shape"),
+            "guide 给 4 个规则 id 且含 shape");
+        Ok((string?)guide["shape"] == "script" && guide["shapeWhy"] is string guideWhy &&
+           guideWhy.Contains("默认脚本", StringComparison.Ordinal), "guide 给默认脚本形态与理由");
         Ok(!guide.ContainsKey("task"), "guide 不回显 task（长度随任务串）");
         Ok(!guide.ContainsKey("more"), "guide 不再带非常驻工具目录");
         var route = ((IList)guide["routes"]!).Cast<Dictionary<string, object?>>().First();
@@ -360,6 +363,7 @@ internal static class Program
                (string?)next["tool"] == "ltools_staging_write", "create.next 指向 staging_write");
             Ok(created["rules"] is IList rules && ((IList)created["rules"]!).Cast<Dictionary<string, object?>>()
                    .Any(rule => (string?)rule["id"] == "shape"), "create 回执挂 shape");
+            Ok(created["shapeWhy"] is string createWhy && createWhy.Length > 0, "create 回执带 shapeWhy");
         }
         finally
         {

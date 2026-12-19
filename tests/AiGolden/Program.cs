@@ -56,6 +56,14 @@ internal static class Program
 
     private static readonly List<CallRow> Calls = new();
     private static readonly List<string> Created = new();
+    private static readonly Dictionary<string, (string Shape, string Why)> GuideShapes = new(StringComparer.Ordinal);
+
+    private static void RememberGuide(string taskName, JsonElement guide)
+    {
+        string shape = guide.TryGetProperty("shape", out JsonElement s) ? s.GetString() ?? "" : "";
+        string why = guide.TryGetProperty("shapeWhy", out JsonElement w) ? w.GetString() ?? "" : "";
+        GuideShapes[taskName] = (shape, why);
+    }
 
     private static McpClient _client = null!;
     private static string _scope = "setup";
@@ -213,7 +221,8 @@ internal static class Program
 
     private static async Task<(bool Runnable, int Blocking, string Detail)> RunTask(GoldenTask task)
     {
-        await Call("ltools_guide", new() { ["task"] = task.Keyword, ["brief"] = true });
+        JsonElement guide = await Call("ltools_guide", new() { ["task"] = task.Keyword, ["brief"] = true });
+        RememberGuide(task.Name, guide);
 
         // 建草稿 + 写初稿 + 首次 check（1 次调用）。
         JsonElement created = await Call("ltools_staging_create", new()
@@ -238,7 +247,8 @@ internal static class Program
 
     private static async Task<(bool Runnable, int Blocking, string Detail)> RunScriptTask(GoldenTask task)
     {
-        await Call("ltools_guide", new() { ["task"] = task.Keyword, ["brief"] = true });
+        JsonElement guide = await Call("ltools_guide", new() { ["task"] = task.Keyword, ["brief"] = true });
+        RememberGuide(task.Name, guide);
 
         const string source = """
             string Main()
@@ -286,6 +296,7 @@ internal static class Program
         GoldenTask task, bool allowRealRun)
     {
         JsonElement guide = await Call("ltools_guide", new() { ["task"] = task.Keyword, ["brief"] = true });
+        RememberGuide(task.Name, guide);
         string shape = guide.TryGetProperty("shape", out JsonElement shapeElement)
             ? shapeElement.GetString() ?? ""
             : "";
@@ -347,7 +358,8 @@ internal static class Program
 
     private static async Task<(bool Runnable, int Blocking, string Detail)> RunEditTask(GoldenTask task)
     {
-        await Call("ltools_guide", new() { ["task"] = task.Keyword, ["brief"] = true });
+        JsonElement guide = await Call("ltools_guide", new() { ["task"] = task.Keyword, ["brief"] = true });
+        RememberGuide(task.Name, guide);
         JsonElement list = await Call("ltools_actions_list", new() { ["limit"] = 50 });
         JsonElement? source = null;
         if (list.TryGetProperty("actions", out JsonElement actions) && actions.ValueKind == JsonValueKind.Array)
@@ -411,14 +423,15 @@ internal static class Program
     }
 
     /// <summary>
-    /// 第 14 条：guide 未命中的冷启动。guide 只给「either」，agent 用 units 的索引与规格卡
+    /// 第 14 条：guide 未命中的冷启动。guide 给默认脚本形态与理由，agent 用 units 的索引与规格卡
     /// 找到 image.qrcodeGen，再写一份能过的草稿。
     /// </summary>
     private static async Task<(bool Runnable, int Blocking, string Detail)> RunColdStartTask(GoldenTask task)
     {
         JsonElement guide = await Call("ltools_guide", new() { ["task"] = task.Keyword, ["brief"] = true });
+        RememberGuide(task.Name, guide);
         string shape = guide.TryGetProperty("shape", out JsonElement s) ? s.GetString() ?? "" : "";
-        bool missed = shape == "either";
+        bool missed = shape == "script";
 
         JsonElement list = await Call("ltools_units", new() { ["query"] = "二维码", ["limit"] = 10 });
         bool found = HasUnit(list, "image.qrcodeGen");
@@ -449,7 +462,7 @@ internal static class Program
         bool coldRunnable = Runnable(coldCheck);
         int coldBlocking = Blocking(coldCheck);
         string coldDetail = missed && found && hasInputs && coldRunnable
-            ? "guide 未命中 → units 发现 image.qrcodeGen → create(check) 通过"
+            ? "guide 未命中（默认脚本）→ units 发现 image.qrcodeGen → create(check) 通过"
             : FirstIssues(coldCheck);
         await Save(id, Revision(created), "golden cold start task");
         return (missed && found && hasInputs && coldRunnable, coldBlocking, coldDetail);
@@ -588,6 +601,80 @@ internal static class Program
         finally
         {
             await Delete(textId);
+        }
+
+        // 形态探针：首读 guide 的 shape / shapeWhy 与实际 create(shape, text, check) 一致。
+        (string scriptTask, string scriptText) = ("把一段文本里的数字提取出来求和", """
+            string Main()
+            {
+                return "ok";
+            }
+            """);
+        JsonElement scriptGuide = await Call("ltools_guide", new() { ["task"] = scriptTask });
+        long scriptGuideChars = ReceiptChars();
+        string scriptShape = scriptGuide.TryGetProperty("shape", out JsonElement scriptShapeEl) ? scriptShapeEl.GetString() ?? "" : "";
+        string scriptWhy = scriptGuide.TryGetProperty("shapeWhy", out JsonElement scriptWhyEl) ? scriptWhyEl.GetString() ?? "" : "";
+        JsonElement scriptCreated = await Call("ltools_staging_create", new()
+        {
+            ["title"] = "Golden · 形态探针默认脚本",
+            ["shape"] = "script",
+            ["text"] = scriptText,
+            ["check"] = true,
+        });
+        long scriptCreateChars = ReceiptChars();
+        string scriptId = scriptCreated.GetProperty("draftId").GetString() ?? "";
+        if (scriptId.Length > 0) Created.Add(scriptId);
+        try
+        {
+            string createdShape = scriptCreated.TryGetProperty("shape", out JsonElement cs) ? cs.GetString() ?? "" : "";
+            string createdWhy = scriptCreated.TryGetProperty("shapeWhy", out JsonElement cw) ? cw.GetString() ?? "" : "";
+            bool runnable = scriptCreated.TryGetProperty("check", out JsonElement check) && Runnable(check);
+            bool ok = scriptShape == "script" && scriptWhy.Contains("默认脚本", StringComparison.Ordinal) &&
+                      createdShape == "script" && createdWhy.Contains("默认脚本", StringComparison.Ordinal) && runnable;
+            rows.Add(new ProbeRow("形态探针·默认脚本",
+                $"guide shape={scriptShape} why={scriptWhy}（{scriptGuideChars} 字符）；create shape={createdShape} " +
+                $"why={createdWhy}（{scriptCreateChars} 字符）runnable={runnable}",
+                scriptGuideChars + scriptCreateChars, ok));
+        }
+        finally
+        {
+            await Delete(scriptId);
+        }
+
+        (string stepsTask, string stepsText) = ("做一个逐步查看每一步、可单步重试的流程", """
+            [action] name="形态探针组合"
+            [steps]
+            ui.toast text="ok"
+            """);
+        JsonElement stepsGuide = await Call("ltools_guide", new() { ["task"] = stepsTask });
+        long stepsGuideChars = ReceiptChars();
+        string stepsShape = stepsGuide.TryGetProperty("shape", out JsonElement stepsShapeEl) ? stepsShapeEl.GetString() ?? "" : "";
+        string stepsWhy = stepsGuide.TryGetProperty("shapeWhy", out JsonElement stepsWhyEl) ? stepsWhyEl.GetString() ?? "" : "";
+        JsonElement stepsCreated = await Call("ltools_staging_create", new()
+        {
+            ["title"] = "Golden · 形态探针组合",
+            ["shape"] = "steps",
+            ["text"] = stepsText,
+            ["check"] = true,
+        });
+        long stepsCreateChars = ReceiptChars();
+        string stepsId = stepsCreated.GetProperty("draftId").GetString() ?? "";
+        if (stepsId.Length > 0) Created.Add(stepsId);
+        try
+        {
+            string createdShape = stepsCreated.TryGetProperty("shape", out JsonElement cs) ? cs.GetString() ?? "" : "";
+            string createdWhy = stepsCreated.TryGetProperty("shapeWhy", out JsonElement cw) ? cw.GetString() ?? "" : "";
+            bool runnable = stepsCreated.TryGetProperty("check", out JsonElement check) && Runnable(check);
+            bool ok = stepsShape == "steps" && stepsWhy.Contains("组合", StringComparison.Ordinal) &&
+                      createdShape == "steps" && createdWhy.Contains("组合", StringComparison.Ordinal) && runnable;
+            rows.Add(new ProbeRow("形态探针·组合步骤",
+                $"guide shape={stepsShape} why={stepsWhy}（{stepsGuideChars} 字符）；create shape={createdShape} " +
+                $"why={createdWhy}（{stepsCreateChars} 字符）runnable={runnable}",
+                stepsGuideChars + stepsCreateChars, ok));
+        }
+        finally
+        {
+            await Delete(stepsId);
         }
 
         return rows;
@@ -739,13 +826,18 @@ internal static class Program
             context += row.RequestChars + row.ReceiptChars;
         }
 
+        string guideMeta = GuideShapes.TryGetValue(name, out (string Shape, string Why) guide)
+            ? $"；guide shape={guide.Shape} shapeWhy={guide.Why}"
+            : "";
+        string tools = string.Join(" → ", rows.Select(row => row.Tool));
         return new TaskRow(name, rows.Count,
             rows.Count(row => row.Tool == "ltools_knowledge"), request, receipt, input,
             rows.Where(row => row.Tool is "ltools_guide" or "ltools_units" or "ltools_knowledge")
                 .Sum(row => (long)row.ReceiptChars),
             rows.Count(row => row.Tool == "ltools_staging_check"),
             rows.Count(row => row.Tool == "ltools_run_output"),
-            runnable, blocking, detail);
+            runnable, blocking,
+            $"{detail}{guideMeta}；工具序列：{tools}");
     }
 
     private static long ReceiptChars() =>
@@ -1274,7 +1366,7 @@ internal static class Program
             long afterInput = Sum(latest, task => task.InputChars);
 
             // 不含工具面：每次调用都扣掉 tools/list 字符。工具面只在首次请求里整份下发，之后是缓存命中，
-            // 但计量时被加进了每次调用；横比必须剔除，否则 9,512 token 会被乘成「质量回退」。
+            // 但计量时被加进了每次调用；横比必须剔除，否则 tools/list token 会被乘成「质量回退」。
             long beforeNet = Sum(baseline, task => task.InputChars - baseline.ToolChars * task.Calls);
             long afterNet = Sum(latest, task => task.InputChars - latest.ToolChars * task.Calls);
             if (single)
@@ -1303,13 +1395,19 @@ internal static class Program
             Row("第 13 条脚本路径", "不读手册", "—",
                 $"{script?.KnowledgeCalls ?? -1} 次 knowledge", script is { KnowledgeCalls: 0 });
 
-            Row("知识读取合计", "≤6,508（P2）",
-                single ? "—" : Sum(baseline, task => task.KnowledgeChars).ToString(),
-                Sum(latest, task => task.KnowledgeChars).ToString(),
-                Sum(latest, task => task.KnowledgeChars) <= 6508);
+            // 知识读取门禁按 15 条任务全量求和（不套跨轮 shared：新增任务也要计入预算）。
+            long knowledgeBefore = baseline.Tasks.Sum(task => task.KnowledgeChars);
+            long knowledgeTotal = latest.Tasks.Sum(task => task.KnowledgeChars);
+            long maxTaskKnowledge = latest.Tasks.Count == 0 ? 0 : latest.Tasks.Max(task => task.KnowledgeChars);
+            Row("单任务知识读取最大", "≤4,000", single ? "—" : baseline.Tasks.Max(task => task.KnowledgeChars).ToString(),
+                maxTaskKnowledge.ToString(), maxTaskKnowledge <= 4000);
+            Row("知识读取合计", "≤7,600（形态优化）",
+                single ? "—" : knowledgeBefore.ToString(),
+                knowledgeTotal.ToString(),
+                knowledgeTotal <= 7600);
             markdown.AppendLine();
             markdown.AppendLine("- 每任务总输入：含工具面 = 每次调用都带 `tools/list`（信息）；不含工具面 = 每次调用扣除工具面后" +
-                                "按同口径对比（信息）。工具面自 P0 全暴露后单次 38,669 字符，不剔除会被乘进每次调用，误读成「质量回退」；" +
+                                $"按同口径对比（信息）。工具面自 P0 全暴露后单次 {latest.ToolChars} 字符，不剔除会被乘进每次调用，误读成「质量回退」；" +
                                 "旧 -25% 是混合口径的 P0 前目标，剔除后两轮内容持平。");
             markdown.AppendLine();
         }

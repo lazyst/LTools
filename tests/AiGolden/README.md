@@ -54,23 +54,29 @@ dotnet run -- --label "P3"          # 复测；同名 label 覆盖
   得出「质量回退」的错误结论。
 - **按工具拆解**：本轮全部调用（含探针 / 真实动作库往返 / 清理）的聚合。
 - **知识字符**：该任务里 `guide` / `units` / `knowledge` 的回执字符合计（每任务实际读到的知识量）。
+  硬门禁：单任务 ≤4,000 字符；15 条合计 ≤7,600 字符（形态优化后上限：原 P2 门槛 6,508 是
+  `shape` / `shapeWhy` 与形态说明之前的值；每条 `guide` 回执多出形态与理由约 60 字符，15 条约 +900，
+  实测 7,508，留 92 字符余量；门禁仍按布尔断言执行）。
 - **首次 check**：`create(check=true)` 回执里的 `ok && runnable`；warning 不算失败，但要读。
 - **check / run_output 次数**：每任务单独记；`create(check=true)` 已检过就不再补 check；
   `staging_run(wait:true)` 已拿终态就不再补 `run_output`（第 12 条的 check 只为 `sourceDiff`）。
 - **真跑 / 轨迹视图**：额外建一个 `flow.set + data.calc` 的无副作用草稿，`staging_run(wait:true)` 一次，
   确认 `state=ok`、`traceTotal≥2`、`outputs.y=3`；`AllowRealRun=false` 时跳过（护栏由 `tests/AiSmoke` 覆盖）。
 - **探针**：guide 默认（≤500）/ 任务（≤600）、knowledge 大纲（≤700）/ 单节（≤600）、units 索引（≤3,600）、
-  干净 / 错误 check、StepText 2 步往返。
+  干净 / 错误 check、StepText 2 步往返、形态探针（默认脚本 / 组合步骤：guide `shape` 与 `shapeWhy`、create `shape` /
+  `shapeWhy` 与首轮 check 一致）。
+- **任务明细**：每条同时记录 `guide.shape`、`guide.shapeWhy`、工具调用序列与结果。
 - **`tools/list` 预算**：≤10,500 token。P0 起 35 个工具全暴露，描述与参数 schema 都保留；
-  9,512 token = `EstimateTokens` 对 38,669 字符的估算（中文按非 ASCII 转义，约放大 1.5 倍）。
+  9,820 token = `EstimateTokens` 对 39,919 字符的估算（中文按非 ASCII 转义，约放大 1.5 倍）。
   参数说明不是可压项，允许削减的只有与 `skills` 重复的描述正文。
 - **真实动作库文本往返**：最多 5 份正式动作 `read` → `write(text)` → `read`，
   两次文本必须一字不差。
 
 ## 当前结果
 
-见 [golden-results.md](golden-results.md)：保留 P0 工具面、P4 收口、「批1 窗口与屏幕」与「批3 系统与端点」四轮，最新一轮 15 / 15 首次通过，
-tools/list 9,512 token（38,669 字符 / 35 个工具），guide 默认 193 / 命中任务 373 字符，knowledge 大纲 453 / 单节 350、units 索引 2,950 / 3,600，
-干净 check 434 字符、错误 check 662、2 步 StepText 238，真跑 `state=ok`。
-第 15 条（自绘窗口）guide=script，输入估算 164,031 字符，真跑 `state=ok`。
+见 [golden-results.md](golden-results.md)：保留 P0 工具面、P4 收口、「形态优化」「形态复核」等轮，最新一轮 15 / 15 首次通过，
+tools/list 9,820 token（39,919 字符 / 35 个工具），guide 默认 225 / 命中任务 435 字符，knowledge 大纲 449 / 单节 350、units 索引 2,950 / 3,600，
+干净 check 434 字符、错误 check 662、2 步 StepText 238，真跑 `state=ok`；形态探针 2 / 2（默认脚本 435 / 组合步骤 389 字符）。
+知识读取合计 7,508 / 7,600 字符（单任务最大 1,569 / 4,000）。
+第 15 条（自绘窗口）guide=script、`shapeWhy` 默认脚本，输入估算 169,313 字符，真跑 `state=ok`。
 跨轮只比较两轮共有的任务，新加任务不会把总量顶上去。

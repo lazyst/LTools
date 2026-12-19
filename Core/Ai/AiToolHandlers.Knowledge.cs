@@ -37,7 +37,7 @@ internal static partial class AiToolHandlers
         string text = (task ?? "").Trim();
         var matched = text.Length == 0 ? new List<Route>() : Routes.Where(route => RouteMatches(route, text)).ToList();
         bool exact = matched.Count > 0;
-        bool scriptRoute = exact && matched.Any(route => route.Page == "skills/script");
+        string shape = RecommendShape(text, matched);
 
         var routes = matched.Take(2)
             .Select(route => new Dictionary<string, object?>
@@ -59,19 +59,92 @@ internal static partial class AiToolHandlers
         return new Dictionary<string, object?>
         {
             ["version"] = KnowledgePack.VersionText,
-            ["shape"] = !exact ? "either" : scriptRoute ? "script" : "steps",
+            ["shape"] = shape,
+            ["shapeWhy"] = ShapeWhyOf(shape),
             ["routes"] = routes,
             ["ruleIds"] = RuleIds(),
             ["next"] = text.Length == 0
-                ? Next("ltools_staging_create", "先给任务再建草稿；单元参数不确定才 units(key)")
+                ? Next("ltools_guide", "先给任务再建草稿；默认脚本动作，单元参数不确定才 units(key)")
                 : exact
                     ? Next("ltools_staging_create",
-                        "read.when 成立才读，是全部；否则直写；形态看 shape，用户指定按用户；不确定用 units(key)")
+                        "read.when 成立才读，是全部；否则直写；形态按 shape 与 shapeWhy（默认脚本），见 rules#shape；不问用户；不确定用 units(key)")
                     : Next("ltools_units", "路线未命中：检索一次；没有就说没有，不换同义词"),
         };
     }
 
-    /// <summary>rules.md 的小节锚点：guide 只回这三个 id，正文按需 `knowledge(name="rules", section=…)` 读。</summary>
+    /// <summary>
+    /// 形态判定：显式指定 / 明确转换最优先；改已有与派生动作保持原形态；其余新建默认脚本，
+    /// 组合线索或界面路线才用组合。
+    /// </summary>
+    private static string RecommendShape(string text, List<Route> matched)
+    {
+        if (text.Length == 0) return "script";
+        bool toSteps = ContainsAny(text, ToStepsCues);
+        bool toScript = ContainsAny(text, ToScriptCues);
+        if (toSteps && !toScript) return "steps";
+        if (toScript && !toSteps) return "script";
+
+        bool edit = matched.Any(route => route.Page == "skills/edit") || ContainsAny(text, EditCues);
+        bool explicitSteps = ContainsAny(text, ExplicitStepsCues);
+        bool explicitScript = ContainsAny(text, ExplicitScriptCues);
+        if (edit)
+        {
+            if (explicitSteps && !explicitScript) return "steps";
+            if (explicitScript && !explicitSteps) return "script";
+            return "either";
+        }
+
+        bool script = explicitScript || ContainsAny(text, ScriptCues);
+        bool steps = explicitSteps || ContainsAny(text, ComboCues);
+        if (steps && !script) return "steps";
+        if (script && !steps) return "script";
+        if (steps) return "steps";
+        if (matched.Any(route => route.Page is "skills/ui" or "skills/forms"))
+            return "steps";
+        return "script";
+    }
+
+    /// <summary>明确转换目标（动词 + 形态）；优先于改已有的保持原形态。</summary>
+    private static readonly string[] ToStepsCues =
+    {
+        "改成组合", "改为组合", "转成组合", "转为组合", "转换成组合", "转换为组合", "改写成组合", "改写为组合",
+    };
+
+    private static readonly string[] ToScriptCues =
+    {
+        "改成脚本", "改为脚本", "转成脚本", "转为脚本", "转换成脚本", "转换为脚本", "改写成脚本", "改写为脚本",
+    };
+
+    /// <summary>显式点名的形态；改已有动作里点名转换时按点名，否则保持原形态。</summary>
+    private static readonly string[] ExplicitStepsCues = { "组合动作", "组合步骤" };
+
+    private static readonly string[] ExplicitScriptCues = { "脚本动作", "整段 C#", "C#", "CSharp" };
+
+    private static readonly string[] ScriptCues =
+        { "脚本动作", "脚本", "整段 C#", "C#", "CSharp" };
+
+    private static readonly string[] ComboCues =
+        { "组合动作", "组合步骤", "逐步", "单步", "调整顺序", "拖顺序", "拖拽顺序", "弹界面", "弹窗", "ui.xaml", "ui.textWindow" };
+
+    private static readonly string[] EditCues =
+        { "改已有", "改动作", "修改已有", "编辑已有", "复制已有", "微调已有" };
+
+    private static bool ContainsAny(string text, string[] cues) =>
+        cues.Any(cue => text.Contains(cue, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>回执里的形态选择理由（短句；完整判据只在 <c>rules#shape</c>）。</summary>
+    internal static string ShapeWhyOf(string shape) => shape switch
+    {
+        "script" => "默认脚本：文本数据用代码",
+        "steps" => "组合：需单步或界面",
+        _ => "保持原形态",
+    };
+
+    /// <summary>新建 / 解析出的形态理由：复制已有保持原形态，其余按最终 shape。</summary>
+    internal static string ShapeWhyOf(string shape, bool copied) =>
+        copied ? ShapeWhyOf("either") : ShapeWhyOf(shape);
+
+    /// <summary>rules.md 的小节锚点：guide 只给 id 列表，正文按需 `knowledge(name="rules", section=…)` 读。</summary>
     private static List<string> RuleIds() =>
         KnowledgePack.SectionsOf(KnowledgePack.Read("rules")).Select(section => section.Id).ToList();
 

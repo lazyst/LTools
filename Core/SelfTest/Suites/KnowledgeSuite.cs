@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
@@ -51,6 +52,7 @@ internal static class KnowledgeSuite
         cases.Add(new("knowledge", "知识包：别名与知识引用都存在", AliasesAndRefsExist));
         cases.Add(new("knowledge", "知识包：体积预算", SizeBudgets));
         cases.Add(new("knowledge", "知识包：分层文档与精简指针", LayeredDocs));
+        cases.Add(new("knowledge", "知识包：形态首读与选择规则（默认脚本 / shapeWhy）", ShapeSelection));
         cases.Add(new("knowledge", "工具面：规格卡 / 批量 / guide / 知识体积", ToolTextBudgets));
         cases.Add(new("knowledge", "工具面：紧凑 JSON 回执 ≥30%", CompactReceipt));
         cases.Add(new("knowledge", "工具面：create / write / check / run 回执预算", DraftReceiptBudgets));
@@ -407,9 +409,9 @@ internal static class KnowledgeSuite
         string rules = KnowledgePack.Read("rules");
         Check.True(KnowledgePack.SectionsOf(rules).Any(section => section.Id == "boundary"),
             "rules 应保留 boundary 小节");
-        Check.Equal("boundary,ask,stop",
+        Check.Equal("boundary,shape,ask,stop",
             string.Join(",", KnowledgePack.SectionsOf(rules).Select(section => section.Id)),
-            "rules 只留边界 / 问不问 / 何时停三节");
+            "rules 应有边界 / 形态 / 问不问 / 何时停四节");
         Check.False(KnowledgePack.KnowledgeRefExists("tools"),
             "工具名单只在 tools/list：知识包不再有 tools 页");
 
@@ -445,7 +447,8 @@ internal static class KnowledgeSuite
             "索引行不该带必填 / 长文 / 坑");
 
         string cold = AiToolHandlers.Call("ltools_guide", null, () => AiToolHandlers.Guide("冷启动未知单元", true));
-        Check.Contains(cold, "\"either\"", "无路线命中的冷启动任务应是 either 形态");
+        Check.Contains(cold, "\"shape\":\"script\"", "无路线命中的冷启动任务默认脚本形态");
+        Check.Contains(cold, "\"shapeWhy\":\"默认脚本", "冷启动任务应带默认脚本的选择理由");
         Check.Contains(cold, "\"routes\":[]", "未命中时不给路线");
         Check.True(AiToolHandlers.Units("二维码", null, null, null, null, 10)["units"] is { } list &&
                    ((IEnumerable<Dictionary<string, object?>>)list).Any(item =>
@@ -453,6 +456,101 @@ internal static class KnowledgeSuite
             "guide 未命中后应能靠 units 找到 image.qrcodeGen");
 
         CheckAuthorKnownUnits();
+    }
+
+    /// <summary>首读面（ServerInstructions / 工具描述 / guide）与 create 回执都要能看见两种形态、默认脚本与理由。</summary>
+    private static void ShapeSelection()
+    {
+        KnowledgePack.KnowledgeSection? section = KnowledgePack.SectionsOf(KnowledgePack.Read("rules"))
+            .FirstOrDefault(item => item.Id == "shape");
+        Check.True(section != null, "rules 应有 shape 小节");
+        if (section != null)
+            foreach (string keyword in new[]
+                     {
+                         "脚本动作", "组合动作", "默认脚本", "lt.Actions.RunStep", "lt.Window", "lt.Screen",
+                         "ui.xaml", "不询问用户", "shapeWhy",
+                     })
+                Check.Contains(section.Content, keyword, $"rules#shape 应写明「{keyword}」");
+
+        static string Desc(MemberInfo member) =>
+            member.GetCustomAttribute<DescriptionAttribute>()?.Description ?? "";
+
+        MethodInfo guideMethod = typeof(AiTools).GetMethod(nameof(AiTools.Guide))!;
+        MethodInfo createMethod = typeof(AiTools).GetMethod(nameof(AiTools.StagingCreate))!;
+        string guideDesc = Desc(guideMethod);
+        string createDesc = Desc(createMethod);
+        foreach (string keyword in new[] { "脚本动作", "组合动作", "默认脚本" })
+        {
+            Check.Contains(guideDesc, keyword, $"ltools_guide 描述应出现「{keyword}」");
+            Check.Contains(createDesc, keyword, $"ltools_staging_create 描述应出现「{keyword}」");
+        }
+
+        Check.True(guideMethod.GetParameters()[0].GetCustomAttribute<DescriptionAttribute>()?.Description?.Contains("形态") == true,
+            "ltools_guide.task 参数应有形态说明");
+        Check.True(createMethod.GetParameters().Single(p => p.Name == "shape")
+                .GetCustomAttribute<DescriptionAttribute>()?.Description?.Contains("脚本动作") == true,
+            "ltools_staging_create.shape 参数应说明脚本动作 / 组合动作");
+        Check.True(createMethod.GetParameters().Single(p => p.Name == "text")
+                .GetCustomAttribute<DescriptionAttribute>()?.Description?.Contains("C#") == true,
+            "ltools_staging_create.text 参数应说明脚本体 / 动作文本");
+
+        var cases = new (string? Task, string Shape, string Why)[]
+        {
+            (null, "script", "默认脚本"),
+            ("新建一个处理剪贴板文本的动作", "script", "默认脚本"),
+            ("做一个逐步查看每一步、可单步重试的流程", "steps", "组合"),
+            ("用 ui.xaml 显示消息", "steps", "组合"),
+            ("做一个带界面的小工具，脚本实现", "script", "默认脚本"),
+            ("用组合动作实现", "steps", "组合"),
+            ("用脚本动作实现", "script", "默认脚本"),
+            ("改已有动作的说明", "either", "保持原形态"),
+            ("改已有动作，需要逐步查看并单步重试", "either", "保持原形态"),
+            ("改已有动作，改成脚本动作", "script", "默认脚本"),
+            ("改已有动作，改成组合动作", "steps", "组合"),
+            ("把已有脚本动作改成组合动作", "steps", "组合"),
+            ("把已有组合动作改成脚本动作", "script", "默认脚本"),
+        };
+        foreach ((string? task, string wantShape, string why) in cases)
+        {
+            Dictionary<string, object?> guide = AiToolHandlers.Guide(task, true);
+            Check.Equal(wantShape, (string?)guide["shape"], $"guide 形态（{task ?? "无任务"}）应为 {wantShape}");
+            Check.Contains((string)guide["shapeWhy"]!, why,
+                $"guide 形态理由（{task ?? "无任务"}）应含「{why}」");
+            string receipt = AiToolHandlers.Call("ltools_guide", null, () => AiToolHandlers.Guide(task, true));
+            Check.True(receipt.Length <= (task == null ? 500 : 600),
+                $"guide 形态探针回执超预算（{task ?? "无任务"}：{receipt.Length}）");
+        }
+
+        string root = Path.Combine(Path.GetTempPath(), "ltools-shape-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(root);
+        using var staging = DraftStore.UseDirectoryForTests(root);
+        string? scriptId = null, stepsId = null;
+        try
+        {
+            Dictionary<string, object?> script = AiToolHandlers.StagingCreate("形态探针脚本", "", null,
+                shape: "script");
+            scriptId = (string)script["draftId"]!;
+            Check.Equal("script", (string?)script["shape"], "create(shape=script) 回执形态");
+            Check.Contains((string)script["shapeWhy"]!, "默认脚本", "create(shape=script) 回执理由");
+
+            Dictionary<string, object?> steps = AiToolHandlers.StagingCreate("形态探针组合", "", null,
+                shape: "steps");
+            stepsId = (string)steps["draftId"]!;
+            Check.Equal("steps", (string?)steps["shape"], "create(shape=steps) 回执形态");
+            Check.Contains((string)steps["shapeWhy"]!, "组合", "create(shape=steps) 回执理由");
+            Check.Contains(AiToolHandlers.ShapeWhyOf("script", copied: true), "保持原形态",
+                "复制已有动作的理由应是保持原形态");
+        }
+        finally
+        {
+            foreach (string? id in new[] { scriptId, stepsId })
+            {
+                if (id == null) continue;
+                try { DraftStore.Delete(id, force: true); } catch { /* 清理失败不影响断言 */ }
+            }
+
+            try { Directory.Delete(root, recursive: true); } catch { /* 留给系统 */ }
+        }
     }
 
     /// <summary>
@@ -661,6 +759,7 @@ internal static class KnowledgeSuite
             string create = AiToolHandlers.Call("ltools_staging_create", null,
                 () => AiToolHandlers.StagingCreate("回执预算", "budget", null));
             Check.True(create.Length <= 620, $"create 回执超过 620 字符（{create.Length}）");
+            Check.Note($"create 空回执 {create.Length}/620");
             using JsonDocument createDoc = JsonDocument.Parse(create);
             string id = createDoc.RootElement.GetProperty("draftId").GetString()!;
             created.Add(id);
@@ -686,6 +785,7 @@ internal static class KnowledgeSuite
             string clean = AiToolHandlers.Call("ltools_staging_check", id,
                 () => AiToolHandlers.StagingCheck(id));
             Check.True(clean.Length <= 700, $"干净 check 回执超过 700 字符（{clean.Length}）");
+            Check.Note($"干净 check 回执 {clean.Length}/700");
             Check.False(clean.Contains("usedSpecs", StringComparison.Ordinal), "默认 check 不应带 usedSpecs");
             Check.False(clean.Contains("\"schema\"", StringComparison.Ordinal), "默认 check 不应带 schema");
             Check.False(clean.Contains("sourceDiff", StringComparison.Ordinal), "默认 check 不应带 sourceDiff");
@@ -712,6 +812,7 @@ internal static class KnowledgeSuite
             string broken = AiToolHandlers.Call("ltools_staging_check", id,
                 () => AiToolHandlers.StagingCheck(id));
             Check.True(broken.Length <= 1500, $"错误 check 回执超过 1,500 字符（{broken.Length}）");
+            Check.Note($"错误 check 回执 {broken.Length}/1500");
             using JsonDocument brokenDoc = JsonDocument.Parse(broken);
             Check.False(brokenDoc.RootElement.GetProperty("ok").GetBoolean(), "坏单元 check.ok=false");
             Check.True(brokenDoc.RootElement.GetProperty("blocking").GetInt32() > 0, "坏单元应有 blocking");
@@ -734,6 +835,7 @@ internal static class KnowledgeSuite
                 () => AiToolHandlers.StagingCreate("回执预算 · check", "budget", null, text: text, check: true));
             guard = combined;
             Check.True(combined.Length <= 1100, $"create(text, check=true) 回执超过 1,100 字符（{combined.Length}）");
+            Check.Note($"create(text, check) 回执 {combined.Length}/1100");
             using JsonDocument combinedDoc = JsonDocument.Parse(combined);
             string combinedId = combinedDoc.RootElement.GetProperty("draftId").GetString()!;
             created.Add(combinedId);
@@ -1362,6 +1464,9 @@ internal static class KnowledgeSuite
             $"ServerInstructions 超过 {RuleAttachments.ServerInstructionChars} 字符（{instructions.Length}）");
         Check.Contains(instructions, RuleAttachments.Slice("ltools_staging_save")[0]["text"] as string ?? "",
             "ServerInstructions 应复用 rules#boundary 切片");
+        Check.Contains(instructions, "脚本动作", "ServerInstructions 首读应出现脚本动作");
+        Check.Contains(instructions, "组合动作", "ServerInstructions 首读应出现组合动作");
+        Check.Contains(instructions, "默认脚本", "ServerInstructions 首读应说明默认脚本");
         Check.Note($"ServerInstructions {instructions.Length}/300");
     }
 
@@ -1502,8 +1607,9 @@ internal static class KnowledgeSuite
         Dictionary<string, object?> guide = AiToolHandlers.Guide("网页", true);
         Check.True(guide.ContainsKey("routes") && ((System.Collections.IList)guide["routes"]!).Count > 0,
             "guide 应给路线");
-        Check.True(guide.ContainsKey("ruleIds") && ((System.Collections.IList)guide["ruleIds"]!).Count == 3,
-            "guide 只给 3 个规则 id");
+        Check.True(guide.ContainsKey("ruleIds") && ((System.Collections.IList)guide["ruleIds"]!).Count == 4,
+            "guide 给 4 个规则 id（boundary / shape / ask / stop）");
+        Check.True(((System.Collections.IList)guide["ruleIds"]!).Contains("shape"), "guide.ruleIds 应含 shape");
 
         foreach (var skill in KnowledgePack.SkillCatalog)
         {

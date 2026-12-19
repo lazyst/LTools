@@ -51,9 +51,12 @@
 `ltools_browser_tabs`、`ltools_probe`、`ltools_http`、`ltools_ui_preview`。
 
 - `ltools_guide(task?, brief?)`：**先调它**。命中任务给 ≤2 条路线（`when / read{page, when} / units`）、形态
-  （`script / steps / either`）与 `ruleIds`（`rules.md` 的 3 个 id）。`read.when` 不成立就不读；`read.page`
-  是这次要读的全部。没有路线命中时 `routes` 为空、`next` 指向 `units`。回执 ≤500 字符（命中 ≤600）；
-  不复述技能正文、卡片与写作循环（分别用 `knowledge` / `units`）。`brief` 与默认同形。
+  `shape`（`script / steps / either`）、选择理由 `shapeWhy` 与 `ruleIds`（`rules.md` 的 4 个 id：
+  `boundary / shape / ask / stop`）。新建默认 `script`（脚本动作），仅逐步查看 / 单步重试 / 调整顺序 / 弹界面 /
+  1–2 个单元用 `steps`（组合动作）；改已有动作返回 `either`（保持原形态）与原因。`read.when` 不成立就不读；
+  `read.page` 是这次要读的全部。没有路线命中时 `routes` 为空、`next` 指向 `units`，形态仍给默认脚本与理由。
+  回执 ≤500 字符（命中 ≤600）；不复述技能正文、卡片与写作循环（分别用 `knowledge` / `units`）。
+  `brief` 与默认同形。
 - `ltools_knowledge(name?, query?, section?, regex?)`：`name` 读页（`rules / api / api/<域> / skills/<名> /
   fields/<名>`），`query` 全文检索；两者二选一。`skills/*` 与 `api` 始终整页；其余带 `##` 小节的页不给 `section`
   时回小节清单（`kind:outline`，`id / title / chars`），`section="<id>"` 只回那一节。
@@ -68,7 +71,9 @@
   requiresHuman`）；单卡 ≤1,300 字符，示例与坑放不下时按预算裁掉。索引 ≤3,600、五张卡 ≤5,000。
   别名与 `produces` / `consumes` 反查都在这里。
 - `ltools_staging_create(title, description?, kind?, shape?, copyFromActionId?, copyFromSubActionId?, text?, check?, requestId?)`：
-  建草稿，`text` 是整份动作文本（`shape=steps`）或脚本体（`shape=script`）；`check=true` 顺带做一次 compact check。
+  建草稿，`text` 是整份动作文本（`shape=steps`）或脚本体（`shape=script`）；`shape` 参数说明写清两种形态，
+  新建默认脚本动作；回执带 `shape` 与 `shapeWhy` 选择理由（复制已有动作时 `shapeWhy` 是「保持原形态」）；
+  `check=true` 顺带做一次 compact check。省略 `shape` 的机械默认保持现状（空草稿建 steps），不当作形态偏好。
 - `ltools_staging_read(draftId, lineStart?, lineCount?)`：按行读可编辑文本；没素材时不回 `files`。
 - `ltools_staging_write(draftId, text, expectedRevision?, requestId?)` 整份替换（CAS）；
   `ltools_staging_edit(draftId, edits[], expectedRevision?, requestId?)` 按 `oldText` → `newText` 增量改
@@ -96,9 +101,10 @@
   （含脚本里调 `lt.Ui.Ask` 这类单元）；只是提示，不影响 `ok` / `runnable`，没有就不写。
 - **next / rules / 省略默认值**：`create / write / edit / check / save / run` 的回执只带一个
   `next: {tool, why}`（下一步调什么、为什么）。
-  规则挂载是「页 + 小节」，每条 ≤400 字符：`create` → `skills/author#shape`，`write` → `skills/author#params`，
+  规则挂载是「页 + 小节」，每条 ≤400 字符：`create` → `rules#shape`，`write` → `skills/author#params`，
   `edit` → `skills/edit#minimal`，`check` → `skills/author#fix`，`run` → `skills/author#run`，
-  `save` → `rules#boundary`；`run` 的回执带 `stateUnknown` 时改挂 `rules#boundary` 第 3 句。正文只有一处来源。
+  `save` → `rules#boundary`；`run` 的回执带 `stateUnknown` 时改挂 `rules#boundary` 第 3 句。正文只有一处来源；
+  完整形态判据只在 `rules#shape`，`ServerInstructions` 切它的第 1 句，工具描述与回执只引用。
   机械错误（未知单元 / 未知参数 / 类型 / 枚举 / 缺必填）的 `issues[]` 带 `line` 与 `fix: {edits}`，
   `edits` 可原样回喂 `staging_edit`；需要人判断的语义错误不给 fix。
   读结果省略自然默认值：空 `files` / `issues` / `outputs` / `traces` 不写；`run` 没有输出 / 错误 / 轨迹时
@@ -144,7 +150,7 @@
 能力地图页与技能目录页，路由表只存在于 `AiToolHandlers.Knowledge.cs` 的 `Routes`。
 
 ```text
-rules.md             边界 / 问不问 / 何时停，3 节（≤900 字符）
+rules.md             边界 / 形态 / 问不问 / 何时停，4 节（≤900 字符）
 skills/              11 篇技能页：author / edit / script / runtimes / browser / ui / desktop / flows / data / forms / server
 fields/              9 篇字段页：conditions / binding / browser-locators / macro-data / special-values /
                      failures / http / json-path / screen-region
@@ -164,10 +170,10 @@ units/cards.json     102 张手写卡；只由 units 工具现取，不进上下
 
 | 文件 | 职责 | 读法 |
 | --- | --- | --- |
-| `rules.md` | 边界、问不问、何时停 | 不整页读：`save` 回执挂 `boundary`，`guide.ruleIds` 只给 3 个 id，按 id 取一节 |
-| `skills/author.md` | 从零写组合动作：形态 / 开工 / 写入参数 / 写法 / 坑与修法 / 试跑 / 可直接写的单元 / 离开 | `guide.read.when` 成立才整篇读；读完就写 |
+| `rules.md` | 边界、形态、问不问、何时停 | 不整页读：`save` 回执挂 `boundary`，`create` 回执挂 `shape`，`ServerInstructions` 切 `shape` 第 1 句；`guide.ruleIds` 只给 4 个 id，按 id 取一节 |
+| `skills/author.md` | 从零写组合动作（步骤文本）：形态入口 / 开工 / 写入参数 / 写法 / 坑与修法 / 试跑 / 可直接写的单元 / 离开 | `guide.read.when` 成立才整篇读；读完就写 |
 | `skills/edit.md` | 改已有动作：复制 → 按行读 → 最小改动 → 回归 | 改结构或要回归时整篇读 |
-| `skills/script.md` | 整个动作是一段 C#：`Main` / 参数 / 返回 / 菜单 / `lt` 常用域 / 脚本步骤 | 有参数、返回值、菜单，或 `lt` 成员不在本页时整篇读 |
+| `skills/script.md` | 新建脚本动作（整个动作是一段 C#）：何时用 / 边界 / `Main` / 参数 / 返回 / 菜单 / `lt` 常用域 / 脚本步骤 | 有参数、返回值、菜单，或 `lt` 成员不在本页时整篇读 |
 | `skills/runtimes.md` | Python / PowerShell / AHK / dotnet / 文件脚本与环境检查 | 用解释器或文件脚本时整篇读 |
 | `skills/browser.md` | 浏览器：会话 / 白名单 / 错误 / 探索顺序 / 登录例 | 多步、登录态或定位器不稳时整篇读 |
 | `skills/ui.md` | `ui.xaml`：形状 / 绑定 / 事件 / 组件 / 预览 / 安全 | 有事件、组件或预览时整篇读 |
@@ -191,13 +197,16 @@ units/cards.json     102 张手写卡；只由 units 工具现取，不进上下
 
 ### 4.2 入口：`guide.read`
 
-`guide(task?)` 回 `{version, shape, routes[≤2], ruleIds[3], next[≤1]}`。每条路线是
+`guide(task?)` 回 `{version, shape, shapeWhy, routes[≤2], ruleIds[4], next[≤1]}`。每条路线是
 `{when, read{page, when}, units}`：
 
 - `read.when` 不成立就不读，直接 `staging_create`；成立就读 `read.page` 整篇，**这就是这次要读的全部**。
 - `routes` 为空表示路线未命中：`units` 检索一次；没有就说没有，不换同义词。
-- `shape` 是 `script / steps / either`；用户指定形态时按用户。
-- `ruleIds` 只有 `boundary / ask / stop` 三个；要正文才按 id 读一节。
+- `shape` 是 `script / steps / either`，`shapeWhy` 是短理由，判定顺序：①用户显式指定形态或明确要求转换
+  （如「改成脚本动作 / 改成组合动作」）按用户；②改已有 / 派生动作（编辑意图）保持原形态返回 `either`
+  （除非第 ① 条明确转换）；③其余新建动作默认 `script`，逐步查看 / 单步重试 / 调整顺序 / 弹 `ui.xaml` 界面 /
+  仅 1–2 个单元或界面路线命中 `steps`。未指定形态时不询问用户。
+- `ruleIds` 是 `boundary / shape / ask / stop` 四个；要正文才按 id 读一节。
 - `brief` 与默认同形：回执不带工具目录，工具名单只在 `tools/list`。
 
 11 条路线各有一篇技能页（§4.1 的前 11 行）；没有路线命中时靠 `units(query)` → `units(key)` 找单元。
@@ -212,21 +221,22 @@ units/cards.json     102 张手写卡；只由 units 工具现取，不进上下
 - 未知页 / 未知小节回 `unknown_doc` / `unknown_section`，并给最近 3 个名字；不设别名，旧页名直接消失。
 - 单元规格不走知识页：`units(query)` 查索引（顶部一行分类计数），`units(key)` 取规格卡（单卡 ≤1,300 字符）。
 
-### 4.4 规则：三节与回执挂载
+### 4.4 规则：四节与回执挂载
 
-`rules.md` 只有三节，正文只有这一处来源：
+`rules.md` 只有四节，正文只有这一处来源：
 
 | 小节 | 正文 | 谁挂它 |
 | --- | --- | --- |
-| `boundary` | 正式库只读、采纳只能由用户点、真跑受开关控制、`stateUnknown` 先读回 | `staging_save`；`ServerInstructions`（一句入口 + 本节切片，≤300 字符） |
-| `ask` | 缺目标、路径、账号、不可逆确认才问；形状、命名、默认值、实现方式不问 | `guide.ruleIds` 列出 id |
+| `boundary` | 正式库只读、采纳只能由用户点、真跑受开关控制、`stateUnknown` 先读回 | `staging_save`；`ServerInstructions`（一句入口 + `shape` 第 1 句 + 本节切片，≤300 字符） |
+| `shape` | 动作两种形态（脚本动作 / 组合动作）、新建默认脚本、改已有保持、组合线索与脚本边界、不问用户与交付理由 | `staging_create`；`ServerInstructions` 切第 1 句；`guide.ruleIds` 列出 id |
+| `ask` | 缺目标、路径、账号、不可逆确认才问；形态、命名、默认值、实现方式不问 | `guide.ruleIds` 列出 id |
 | `stop` | `check` 无 error 即交付；`runnable=true` 才跑；需要人的步骤列缺口结束 | `guide.ruleIds` 列出 id |
 
 写作面回执各挂一条「页 + 小节」切片，每条 ≤400 字符，一张回执只挂一条：
 
 | 工具 | 挂载 |
 | --- | --- |
-| `staging_create` | `skills/author#shape` |
+| `staging_create` | `rules#shape` |
 | `staging_write` | `skills/author#params` |
 | `staging_edit` | `skills/edit#minimal` |
 | `staging_check` | `skills/author#fix` |
@@ -238,37 +248,45 @@ units/cards.json     102 张手写卡；只由 units 工具现取，不进上下
 - 手写源在仓库 `Core/Ai/Knowledge/`；`api` / 域页按注册表现算。`Ensure` / `Regenerate` 按内容比对重写，
   **手改运行时文件会被恢复**；退役页（含旧的 `tools.md`）在每次生成时删除，留在磁盘上不会被当成现行规则。
 - `--selftest --filter knowledge` 守住：40 个文件、目录 ≤150,000 字符、每页预算、`guide` 回执预算、规则挂载都能解析、
+  首读面（`ServerInstructions` / 工具描述 / `guide`）含两种形态与默认脚本、`guide` / `staging_create` 带 `shapeWhy`、
   链接都指向存在的页、无孤儿页、字段目录与文件一一对应、每页读法行、无小节的长页、未知页给出 3 个候选、
   卡片覆盖全部已注册单元、每个 `example` 经 `ActionValidator`、别名与引用存在、manifest 哈希与磁盘一致。
 - 详情仍按需 `units(key)`（`requiresHuman` / `probeable` / `condition.ops` / `condition.needsRight`
   来自同一份声明；`optionParams` / `specialValues` 这类字段不进卡，特殊值见 `fields/special-values`）。
 
-**P0 工具面后实测**（本机口径；`tests/AiGolden` 有「P0 工具面」一轮）：
+**形态优化后实测**（本机口径；`tests/AiGolden` 有「形态优化」一轮）：
 
-| 项 | 目标 | P0 工具面 |
+| 项 | 目标 | 形态优化后 |
 | --- | ---: | ---: |
 | 工具面 / 全暴露 | 35 / 35 | **35 / 35** |
-| `tools/list`（仓库口径） | ≤10,500 token | **9,512 token**（38,669 字符） |
-| 知识页数 / 知识目录字符 | 40 / ≤150,000 | **40 / 116,159** |
-| 手写正文（不含 `api` 与卡片） | ≤33,450 | **33,151** |
-| `guide` 默认 / `brief` / 命中任务 | ≤500 / ≤500 / ≤600 | **193 / 193 / 373 字符** |
-| `rules.md` | ≤900 | **383 字符** |
+| `tools/list`（仓库口径） | ≤10,500 token | **9,820 token**（39,919 字符） |
+| `ServerInstructions` | ≤300 字符 | **231 字符**（入口 + `rules#shape` 第 1 句 + `boundary`） |
+| 知识页数 / 知识目录字符 | 40 / ≤150,000 | **40 / 118,121** |
+| 手写正文（不含 `api` 与卡片） | ≤33,450 | **33,225**（`rules` + 11 技能 + 9 字段，LF） |
+| `guide` 默认 / `brief` / 命中任务 | ≤500 / ≤500 / ≤600 | **225 / 225 / 435 字符**（形态探针：脚本 435、组合 389） |
+| `rules.md` | ≤900 | **625 字符**（`rules#shape` 单条挂载 224） |
+| `skills/author.md` / `skills/script.md` | ≤3,400 / ≤2,600 | **3,336 / 2,597 字符** |
+| `create` 空回执 / 带 `check` 回执 | ≤620 / ≤1,100 | **617 / 1,076 字符** |
 | `units` 索引 / 单卡最大 / 五张 | 3,600 / 1,300 / 5,000 | **2,950 / 1,284 / 4,680 字符** |
-| `knowledge(api)` / 大纲 / 单节 | — | **4,544 / 453 / 350 字符** |
-| 冷启动第 14 条调用次数 / 知识字符 | ≤5 次 | **5 / 1,532**（guide + 索引 + 卡） |
-| 15 条任务知识读取合计 | 记录 | **6,146 字符**（每任务 309–476，第 14 条 1,532） |
-| 脚本参数路径知识读取 | ≤6,300 | **4,509 字符**（guide + `skills/script` + `fields/binding` 大纲与单节 + `api/text` 大纲与单节） |
-| 干净 / 错误 check · 2 步文本 | 700 / 1,500 / 800 | **434 / 662 / 238 字符** |
-| `--selftest` | 0 失败 | **916 用例 / 33,762 断言**（0 失败） |
-| `tests/AiGolden` | 15 / 15 | **15 / 15**（首次通过，真跑 `state=ok`，预算全 OK） |
+| `knowledge(api)` / 大纲 / 单节 | — | **4,555 / 449 / 350 字符** |
+| 冷启动第 14 条调用次数 / 知识字符 | ≤5 次 | **5 / 1,569**（guide + 索引 + 卡） |
+| 15 条任务知识读取合计 | ≤7,600（形态优化；单任务 ≤4,000） | **7,508 字符**（每任务 368–1,569，第 14 条 1,569） |
+| 脚本参数路径知识读取 | ≤6,300 | **3,779 字符**（guide + `skills/script` + `api/clipboard` 单节） |
+| 干净 / 错误 check · 2 步文本 | 700 / 1,500 / 800 | **434 / 662 / 238 字符**（golden 探针；自测错误 check 748） |
+| `--selftest` | 0 失败 | **947 用例 / 34,553 断言**（0 失败） |
+| `tests/AiGolden` | 15 / 15 + 形态探针 | **15 / 15**（首次通过，真跑 `state=ok`，预算全 OK；形态探针 2 / 2） |
+
+15 条任务知识读取合计的原 P2 门槛是 6,508 字符（`shape` / `shapeWhy` 与形态说明之前）；形态优化后每条
+`guide` 多出形态与理由约 60 字符，15 条约 +900，实测 7,508；上限改为 **7,600**（留 92 字符余量），
+保留布尔门禁与「单任务 ≤4,000」硬断言，不放宽其他预算。
 
 单卡不再落盘：`units/cards.json` 是唯一卡片数据源，`units(key)` 现取（`pitfalls / example` 放得下才附，
 单卡 ≤1,300 字符）；检索仍覆盖 `units/cards.json`。技能正文用 `knowledge(name="skills/<名>")` 整页读。
 
 `tools/list` 预算从 2,200 提到 10,500：P0 起 35 个工具全暴露，隐藏工具对标准客户端不可达，只能全列。
-9,512 token 是 `EstimateTokens` 对 38,669 字符的估算（中文按非 ASCII 转义，约放大 1.5 倍）；
+9,820 token 是 `EstimateTokens` 对 39,919 字符的估算（中文按非 ASCII 转义，约放大 1.5 倍）；
 **参数说明不是可压项**——删 schema 等于让客户端不会调用，允许削减的只有与 `skills` 重复的描述正文。
-10,500 = 9,512 + 约 10% 余量，新增工具或必须补的描述在这条线内消化。
+10,500 = 9,820 + 约 7% 余量，新增工具或必须补的描述在这条线内消化。
 
 ## 5. 草稿
 

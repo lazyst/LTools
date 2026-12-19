@@ -67,13 +67,16 @@ internal static partial class AiToolHandlers
         if (text != null)
             (parsed, revision) = WriteDraftText(meta.Id, text, expectedRevision: null);
 
+        bool copied = !string.IsNullOrWhiteSpace(copyFromActionId) || !string.IsNullOrWhiteSpace(copyFromSubActionId);
+        string shapeName = (parsed != null ? ActionShapes.Of(parsed) : script ? ActionShape.script : ActionShape.steps)
+            .ToString();
         var payload = new Dictionary<string, object?>
         {
             ["draftId"] = meta.Id,
             ["title"] = meta.Title,
             ["kind"] = meta.Kind.ToString(),
-            ["shape"] = (parsed != null ? ActionShapes.Of(parsed) : script ? ActionShape.script : ActionShape.steps)
-                .ToString(),
+            ["shape"] = shapeName,
+            ["shapeWhy"] = ShapeWhyOf(shapeName, copied),
             ["revision"] = revision,
             ["name"] = parsed?.Name,
             ["steps"] = parsed?.Steps.Count,

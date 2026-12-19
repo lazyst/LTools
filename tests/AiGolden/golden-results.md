@@ -4,21 +4,22 @@
 
 ## 验收数字
 
-| 项 | 目标 | P4 收口 | P0 工具面 | 结果 |
+| 项 | 目标 | P4 收口 | 形态复核 | 结果 |
 |----|------|---------:|---------:|:----:|
-| tools/list token | ≤10500 | 1845 | 9512 | ✅ |
+| tools/list token | ≤10500 | 1845 | 9820 | ✅ |
 | 快乐路径调用 | 3（含 run 4） | 3 | 3 | ✅ |
 | 干净 check 字符 | ≤700 | 451 | 434 | ✅ |
 | 错误 check 字符 | ≤1500 | 679 | 662 | ✅ |
 | 2 步 StepText 字符 | ≤800 | 238 | 238 | ✅ |
-| 每任务总输入（含工具面） | 信息 | 417942 | 1917255 | — |
-| 每任务总输入（不含工具面） | 信息（旧阈值 -25%） | 61494 | 61143（-0.6%） | — |
-| 每任务回执字符 | 下降 | 29992 | 29773 | ✅ |
+| 每任务总输入（含工具面） | 信息 | 417942 | 1980061 | — |
+| 每任务总输入（不含工具面） | 信息（旧阈值 -25%） | 61494 | 63949（+4.0%） | — |
+| 每任务回执字符 | 下降 | 29992 | 30892 | ❌ |
 | 任务全绿 | 全部 | 14/14 | 15/15 | ✅ |
 | 第 13 条脚本路径 | 不读手册 | — | 0 次 knowledge | ✅ |
-| 知识读取合计 | ≤6,508（P2） | 6323 | 6146 | ✅ |
+| 单任务知识读取最大 | ≤4,000 | 1532 | 1569 | ✅ |
+| 知识读取合计 | ≤7,600（形态优化） | 6323 | 7508 | ✅ |
 
-- 每任务总输入：含工具面 = 每次调用都带 `tools/list`（信息）；不含工具面 = 每次调用扣除工具面后按同口径对比（信息）。工具面自 P0 全暴露后单次 38,669 字符，不剔除会被乘进每次调用，误读成「质量回退」；旧 -25% 是混合口径的 P0 前目标，剔除后两轮内容持平。
+- 每任务总输入：含工具面 = 每次调用都带 `tools/list`（信息）；不含工具面 = 每次调用扣除工具面后按同口径对比（信息）。工具面自 P0 全暴露后单次 39919 字符，不剔除会被乘进每次调用，误读成「质量回退」；旧 -25% 是混合口径的 P0 前目标，剔除后两轮内容持平。
 
 ## 运行：P4 收口
 
@@ -605,4 +606,140 @@
 | ltools_staging_run | 2 | 251 | 1728 |
 | ltools_actions_list | 2 | 24 | 1198 |
 | ltools_knowledge | 2 | 59 | 803 |
+| ltools_staging_edit | 1 | 421 | 404 |
+
+## 运行：形态优化
+
+- 时间：2026-12-20 03:15:58
+- 工具：35 个 · tools/list 39919 字符 ≈9820 token · allowRealRun：True
+- 真跑 / 轨迹：✅ wait=true runId=run_b03502c4 state=ok traces=2/2 outputs=y:3 finished=True
+- 真实动作库文本往返：✅ 真实动作库 5 份逐份往返一致
+
+| # | 任务 | 工具调用 | 请求字符 | 回执字符 | 知识字符 | 输入估算 | check | run_output | blocking | 说明 |
+|---|------|---------:|---------:|---------:|---------:|---------:|:-----:|:----------:|---------:|------|
+| 1 | 等窗口出现并提示 | 3 | 704 | 1913 | 418 | 123014 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save |
+| 2 | 剪贴板去空格写回 | 3 | 710 | 1931 | 435 | 123055 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save |
+| 3 | 截前台窗口并识字 | 3 | 662 | 1913 | 418 | 122924 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save |
+| 4 | 打开网页读标题 | 3 | 726 | 1872 | 378 | 122971 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save |
+| 5 | 抓网页列表前 5 条 | 3 | 1102 | 1876 | 378 | 123727 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save |
+| 6 | 解析 JSON 取字段 | 3 | 668 | 1900 | 399 | 122904 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save |
+| 7 | 剪贴板百分比求和 | 3 | 865 | 1931 | 435 | 123365 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save |
+| 8 | 选中文件运行命令 | 3 | 903 | 1931 | 435 | 123441 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save |
+| 9 | 激活窗口并按控件名点击 | 3 | 617 | 1917 | 418 | 122838 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save |
+| 10 | 用 ui.xaml 显示信息卡 | 3 | 903 | 1868 | 368 | 123311 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过；guide shape=steps shapeWhy=组合：需单步或界面；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save |
+| 11 | 列表去重排序显示 | 3 | 810 | 1895 | 399 | 123183 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save |
+| 12 | 复制正式动作并最小改动 | 7 | 897 | 4760 | 383 | 294954 | 1 | 0 | ✅ | 0 | 复制 01m9j96kbm9pwd10ndbbaj8b9h 后只改 description，sourceDiff 可用；guide shape=either shapeWhy=保持原形态；工具序列：ltools_guide → ltools_actions_list → ltools_staging_create → ltools_staging_read → ltools_staging_edit → ltools_staging_check → ltools_staging_save |
+| 13 | 脚本动作写选区记录 | 3 | 963 | 2116 | 551 | 123885 | 0 | 0 | ✅ | 0 | create(shape=script, text, check) → contracts；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save |
+| 14 | 未知单元冷启动（二维码生成） | 5 | 811 | 3069 | 1569 | 206489 | 0 | 0 | ✅ | 0 | guide 未命中（默认脚本）→ units 发现 image.qrcodeGen → create(check) 通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_units → ltools_units → ltools_staging_create → ltools_staging_save |
+| 15 | 带界面的小工具（自绘窗口） | 4 | 1751 | 2913 | 524 | 169313 | 0 | 0 | ✅ | 0 | guide=script／skills/script；create(shape=script, check)：首次通过；真跑 state=ok traces=1 finished=True timedOut=False；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_run → ltools_staging_save |
+| | 合计 | 52 | 13092 | 33805 | 7508 | 2149374 | 1 | 0 | | | |
+
+- 任务内 check 1 次、run_output 0 次（wait=true 拿终态的不再补跑 run_output；第 12 条的 check 只为 sourceDiff）。
+
+| 指标 | 值 |
+|------|----|
+| guide 默认 | ✅ 回执 225 字符（预算 500）（225 字符） |
+| guide 任务 | ✅ 回执 435 字符（预算 600）（435 字符） |
+| knowledge 大纲 | ✅ 449 字符；sections=7（449 字符） |
+| knowledge 单节 | ✅ 350 字符；section=find（350 字符） |
+| units 索引 | ✅ 2950 字符；units=30（2950 字符） |
+| 干净 check | ✅ 434 字符（ok=True）（434 字符） |
+| 错误 check | ✅ 662 字符，blocking=1（662 字符） |
+| StepText 2 步 | ✅ 238 字符（含注释与变量声明）（238 字符） |
+| StepText 写回 | ✅ 一字不差（238 字符） |
+| 形态探针·默认脚本 | ✅ guide shape=script why=默认脚本：文本数据用代码（435 字符）；create shape=script why=默认脚本：文本数据用代码（1099 字符）runnable=True（1534 字符） |
+| 形态探针·组合步骤 | ✅ guide shape=steps why=组合：需单步或界面（389 字符）；create shape=steps why=组合：需单步或界面（1081 字符）runnable=True（1470 字符） |
+
+| 真实动作 | revision 长度 | 文本字符 | 往返一致 |
+|----------|-------------:|---------:|:--------:|
+| 01m9j96kbm9pwd10ndbbaj8b9h | 64 | 332 | ✅ |
+| 01m98azrc1jtfd8ycpfwqr5ybg | 64 | 494 | ✅ |
+| 01m9xkq7yskzdmr464tx43z9gj | 64 | 35968 | ✅ |
+| sample-image-print | 64 | 16018 | ✅ |
+| 01m9jea1pyre4chnvkywkykp31 | 64 | 575 | ✅ |
+
+### 按工具拆解
+
+| 工具 | 调用 | 请求字符 | 回执字符 |
+|------|-----:|---------:|---------:|
+| ltools_staging_read | 13 | 520 | 116306 |
+| ltools_staging_list | 1 | 2 | 32403 |
+| ltools_staging_create | 25 | 10624 | 23956 |
+| ltools_guide | 19 | 935 | 7636 |
+| ltools_staging_write | 10 | 71984 | 5707 |
+| ltools_staging_save | 15 | 2287 | 5610 |
+| ltools_units | 3 | 68 | 4306 |
+| ltools_staging_delete | 25 | 1000 | 4295 |
+| ltools_staging_check | 3 | 134 | 2761 |
+| ltools_staging_run | 2 | 251 | 1728 |
+| ltools_actions_list | 2 | 24 | 1378 |
+| ltools_knowledge | 2 | 59 | 799 |
+| ltools_staging_edit | 1 | 421 | 404 |
+
+## 运行：形态复核
+
+- 时间：2026-12-20 03:24:04
+- 工具：35 个 · tools/list 39919 字符 ≈9820 token · allowRealRun：True
+- 真跑 / 轨迹：✅ wait=true runId=run_d574b5ac state=ok traces=2/2 outputs=y:3 finished=True
+- 真实动作库文本往返：✅ 真实动作库 5 份逐份往返一致
+
+| # | 任务 | 工具调用 | 请求字符 | 回执字符 | 知识字符 | 输入估算 | check | run_output | blocking | 说明 |
+|---|------|---------:|---------:|---------:|---------:|---------:|:-----:|:----------:|---------:|------|
+| 1 | 等窗口出现并提示 | 3 | 704 | 1913 | 418 | 123014 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save |
+| 2 | 剪贴板去空格写回 | 3 | 710 | 1931 | 435 | 123055 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save |
+| 3 | 截前台窗口并识字 | 3 | 662 | 1913 | 418 | 122924 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save |
+| 4 | 打开网页读标题 | 3 | 726 | 1872 | 378 | 122971 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save |
+| 5 | 抓网页列表前 5 条 | 3 | 1102 | 1876 | 378 | 123727 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save |
+| 6 | 解析 JSON 取字段 | 3 | 668 | 1900 | 399 | 122904 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save |
+| 7 | 剪贴板百分比求和 | 3 | 865 | 1931 | 435 | 123365 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save |
+| 8 | 选中文件运行命令 | 3 | 903 | 1931 | 435 | 123441 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save |
+| 9 | 激活窗口并按控件名点击 | 3 | 617 | 1917 | 418 | 122838 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save |
+| 10 | 用 ui.xaml 显示信息卡 | 3 | 903 | 1868 | 368 | 123311 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过；guide shape=steps shapeWhy=组合：需单步或界面；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save |
+| 11 | 列表去重排序显示 | 3 | 810 | 1895 | 399 | 123183 | 0 | 0 | ✅ | 0 | create(text, check) 首次通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save |
+| 12 | 复制正式动作并最小改动 | 7 | 897 | 4760 | 383 | 294954 | 1 | 0 | ✅ | 0 | 复制 01m9j96kbm9pwd10ndbbaj8b9h 后只改 description，sourceDiff 可用；guide shape=either shapeWhy=保持原形态；工具序列：ltools_guide → ltools_actions_list → ltools_staging_create → ltools_staging_read → ltools_staging_edit → ltools_staging_check → ltools_staging_save |
+| 13 | 脚本动作写选区记录 | 3 | 963 | 2116 | 551 | 123885 | 0 | 0 | ✅ | 0 | create(shape=script, text, check) → contracts；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_save |
+| 14 | 未知单元冷启动（二维码生成） | 5 | 811 | 3069 | 1569 | 206489 | 0 | 0 | ✅ | 0 | guide 未命中（默认脚本）→ units 发现 image.qrcodeGen → create(check) 通过；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_units → ltools_units → ltools_staging_create → ltools_staging_save |
+| 15 | 带界面的小工具（自绘窗口） | 4 | 1751 | 2913 | 524 | 169313 | 0 | 0 | ✅ | 0 | guide=script／skills/script；create(shape=script, check)：首次通过；真跑 state=ok traces=1 finished=True timedOut=False；guide shape=script shapeWhy=默认脚本：文本数据用代码；工具序列：ltools_guide → ltools_staging_create → ltools_staging_run → ltools_staging_save |
+| | 合计 | 52 | 13092 | 33805 | 7508 | 2149374 | 1 | 0 | | | |
+
+- 任务内 check 1 次、run_output 0 次（wait=true 拿终态的不再补跑 run_output；第 12 条的 check 只为 sourceDiff）。
+
+| 指标 | 值 |
+|------|----|
+| guide 默认 | ✅ 回执 225 字符（预算 500）（225 字符） |
+| guide 任务 | ✅ 回执 435 字符（预算 600）（435 字符） |
+| knowledge 大纲 | ✅ 449 字符；sections=7（449 字符） |
+| knowledge 单节 | ✅ 350 字符；section=find（350 字符） |
+| units 索引 | ✅ 2950 字符；units=30（2950 字符） |
+| 干净 check | ✅ 434 字符（ok=True）（434 字符） |
+| 错误 check | ✅ 662 字符，blocking=1（662 字符） |
+| StepText 2 步 | ✅ 238 字符（含注释与变量声明）（238 字符） |
+| StepText 写回 | ✅ 一字不差（238 字符） |
+| 形态探针·默认脚本 | ✅ guide shape=script why=默认脚本：文本数据用代码（435 字符）；create shape=script why=默认脚本：文本数据用代码（1099 字符）runnable=True（1534 字符） |
+| 形态探针·组合步骤 | ✅ guide shape=steps why=组合：需单步或界面（389 字符）；create shape=steps why=组合：需单步或界面（1081 字符）runnable=True（1470 字符） |
+
+| 真实动作 | revision 长度 | 文本字符 | 往返一致 |
+|----------|-------------:|---------:|:--------:|
+| 01m9j96kbm9pwd10ndbbaj8b9h | 64 | 332 | ✅ |
+| 01m98azrc1jtfd8ycpfwqr5ybg | 64 | 494 | ✅ |
+| 01m9xkq7yskzdmr464tx43z9gj | 64 | 35968 | ✅ |
+| sample-image-print | 64 | 16018 | ✅ |
+| 01m9jea1pyre4chnvkywkykp31 | 64 | 575 | ✅ |
+
+### 按工具拆解
+
+| 工具 | 调用 | 请求字符 | 回执字符 |
+|------|-----:|---------:|---------:|
+| ltools_staging_read | 13 | 520 | 116306 |
+| ltools_staging_list | 1 | 2 | 44192 |
+| ltools_staging_create | 25 | 10624 | 23956 |
+| ltools_guide | 19 | 935 | 7636 |
+| ltools_staging_write | 10 | 71984 | 5707 |
+| ltools_staging_save | 15 | 2287 | 5610 |
+| ltools_units | 3 | 68 | 4306 |
+| ltools_staging_delete | 25 | 1000 | 4295 |
+| ltools_staging_check | 3 | 134 | 2761 |
+| ltools_staging_run | 2 | 251 | 1728 |
+| ltools_actions_list | 2 | 24 | 1378 |
+| ltools_knowledge | 2 | 59 | 799 |
 | ltools_staging_edit | 1 | 421 | 404 |

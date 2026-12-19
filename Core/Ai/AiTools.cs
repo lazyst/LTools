@@ -24,9 +24,11 @@ public sealed class AiTools
     public static string Health() => AiToolHandlers.Call("ltools_health", null, AiToolHandlers.Health);
 
     [McpServerTool(Name = "ltools_guide"), Description(
-        "先调：按任务给路线（≤2 条）与形态；brief 只回路线。")]
+        "先调：按任务给路线（≤2 条）、形态（script 脚本动作 / steps 组合动作）与选择理由 shapeWhy；" +
+        "动作分脚本动作（整段 C#）与组合动作（步骤树），新建默认脚本，需逐步查看 / 单步重试 / 调整顺序 / 弹界面才用组合；" +
+        "不询问用户。")]
     public static string Guide(
-        string? task = null,
+        [Description("可选：用户任务原文，用于路线与形态建议")] string? task = null,
         bool brief = false) =>
         AiToolHandlers.Call("ltools_guide", null, () => AiToolHandlers.Guide(task, brief));
 
@@ -222,15 +224,16 @@ public sealed class AiTools
         AiToolHandlers.Call("ltools_staging_list", null, () => AiToolHandlers.StagingList(fields, origin));
 
     [McpServerTool(Name = "ltools_staging_create"), Description(
-        "新建草稿；text = 整份动作文本（shape=steps）或脚本体（script），check=true 顺带校验。")]
+        "新建草稿：shape=script 为脚本动作（text=整段 C#），shape=steps 为组合动作（text=步骤文本）；" +
+        "新建默认脚本动作，形态按需求定，不询问用户，理由见 shapeWhy；check=true 顺带校验。")]
     public static string StagingCreate(
         string title,
         string? description = null,
         string? copyFromActionId = null,
         string? kind = null,
         string? copyFromSubActionId = null,
-        string? shape = null,
-        string? text = null,
+        [Description("script=脚本动作（整段 C#）/ steps=组合动作（步骤树）；新建默认脚本动作")] string? shape = null,
+        [Description("整份内容：脚本动作为 C# 本体，组合动作为动作文本")] string? text = null,
         bool check = false,
         string? requestId = null) =>
         AiToolHandlers.Call("ltools_staging_create", null,

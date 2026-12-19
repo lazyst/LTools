@@ -51,8 +51,8 @@ internal static class KnowledgePack
     /// <summary>技能目录（文件名 → 标题 / 何时读）。技能正文是人工维护的嵌入资源。</summary>
     internal static readonly (string Name, string Title, string When)[] SkillCatalog =
     {
-        ("author", "从 0 写一个组合动作", "新建动作 / 组合流程"),
-        ("script", "脚本动作（整个动作是一段 C#）", "Main 参数 / 返回值 / 动作菜单"),
+        ("author", "从 0 写组合动作（步骤文本、变量、子动作）", "新建组合动作 / 组合步骤"),
+        ("script", "脚本动作（整个动作是一段 C#）", "新建脚本动作 / Main 参数 / 返回 / 动作菜单"),
         ("runtimes", "运行时与文件脚本", "Python / PowerShell / AHK / dotnet / 文件脚本"),
         ("edit", "改用户已有动作", "复制正式动作 → 草稿 → 最小改动 → 回归"),
         ("browser", "网页自动化", "browser.* / 定位器 / 会话 / 白名单"),

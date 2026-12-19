@@ -1,21 +1,19 @@
 # 从零写动作
 
 > 读法：整篇 ≤3,400 字符；读完再动手，中途只查指向的那一节。
-> 适用：新建动作、组合流程、变量与子动作 ｜ 不适用：改已有动作 → `skills/edit`；整段 C# → `skills/script`。
+> 适用：新建组合动作、组合步骤、变量与子动作 ｜ 不适用：新建脚本动作 → `skills/script`；改已有动作 → `skills/edit`。
 
 ## 何时用 / 不用
 
-- 用：用户要一个新动作，以动作单元为主，要逐步查看 / 单步重试；或弹界面、组合 3 个以上单元、复用子动作。
-- 不用：只有一段文本 / 表格 / JSON 处理，直接 `script.action`，见 `skills/script`。
+- 用：新建组合动作，需逐步查看、单步重试、调整顺序，或弹 `ui.xaml` 界面、仅 1–2 个单元；或组合 3 个以上单元、复用子动作。
+- 不用：文本 / 数据 / 文件 / 网络 / 循环等默认脚本动作 → `skills/script`。
 - 不用：Python / PS / AHK / dotnet 先看 `skills/runtimes`。
 
 ## 形态 {#shape}
 
-- 组合步骤：要逐步查看、单步重试、调整顺序；要弹界面（`ui.xaml` / `ui.textWindow`）；或只 1–2 个单元。
-- 脚本：文本 / 数据 / 文件 / 网络 / 循环用代码实现；键鼠、窗口、截屏调 `lt.*` 单元。
-- 脚本不写 `permission` / `thread`，见 `skills/script`。
-- 形态以 `guide` 为准；用户指定时按用户。
-- 组合步骤返回值写 `-> value=变量名`；脚本用 `return`。
+- 形态按 `rules#shape` 选；本页写组合动作（`staging_create(shape="steps", text=步骤文本)`），脚本动作见 `skills/script`。
+- 组合步骤返回值写 `-> value=变量名`；脚本动作用 `return`。
+- 交付时按回执 `shapeWhy` 复述一句选择理由。
 
 ## 开工
 
