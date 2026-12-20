@@ -256,15 +256,20 @@ internal static partial class Program
             Wait(120);
             Check(Clip() == FullText(), "贴图文字：复制全文拿到整段文字");
 
-            // ============ 退出文字层（「显示文字」再点一次 / 指针动作的快捷键） ============
+            // ============ 退出文字层：纯原图，文字层 / 选区 / 工具条全部收起 ============
             Call("ToggleOcrMode");
             Wait(120);
             Check(!Mode(), "贴图文字：再点一次「显示文字」退出，回到可拖动的贴图");
-            // 退出文字层后若「识别结果可划选」开着（P9-d2 默认「始终」），画布会切成隐形文字层
-            // （只画选区、原图照旧），所以这里不是「画布收起」，而是「文字层不再铺」。
-            bool hiddenAfterExit = (bool)canvasType.GetProperty("SelectionOnly", Inst)!.GetValue(canvas)!;
-            Check(canvasElement.Visibility == Visibility.Collapsed || hiddenAfterExit,
-                "贴图文字：退出后文字层不再铺（收起或转成隐形划选层）");
+            Check(canvasElement.Visibility == Visibility.Collapsed,
+                "贴图文字：退出后画布收起（不再铺任何文字层）");
+            Check(!(bool)canvasType.GetProperty("AnnotationsOnly", Inst)!.GetValue(canvas)!,
+                "贴图文字：退出后不是只画标注模式（没有可划选层）");
+            Check(!(bool)type.GetProperty("AnnotationOverlayVisible", Inst)!.GetValue(pin)!,
+                "贴图文字：无注记时关闭态不铺标注覆盖层");
+            Check((string)type.GetProperty("OcrSelectionText", Inst)!.GetValue(pin)! == "",
+                "贴图文字：退出时清空选区");
+            var hiddenBar = (FrameworkElement)Field(pin, "SelectionBar")!;
+            Check(hiddenBar.Visibility == Visibility.Collapsed, "贴图文字：退出后选区工具条收起");
             var offMenu = (ContextMenu)Call("BuildMenu")!;
             var offOcrItem = Item(offMenu, "显示文字");
             Check(offOcrItem is { IsChecked: false },
@@ -272,6 +277,22 @@ internal static partial class Program
             Check(offOcrItem is { IsEnabled: true }, "贴图文字：关闭后菜单仍可点（再次开启）");
             offMenu.IsOpen = false;
 
+            // 关闭态在文字位置上起手拖动：移动的是窗口，不会选中文字
+            double closedLeft = pin.Left, closedTop = pin.Top;
+            SetCursorPos(ox + 60, oy + 54);          // 第 1 行文字所在位置
+            Wait(60);
+            mouse_event(0x0002 /* 左键按下 */, 0, 0, 0, UIntPtr.Zero);
+            Wait(40);
+            SetCursorPos(ox + 92, oy + 74);
+            Wait(80);
+            mouse_event(0x0004 /* 左键抬起 */, 0, 0, 0, UIntPtr.Zero);
+            Wait(140);
+            Check(Math.Abs(pin.Left - closedLeft) > 2 || Math.Abs(pin.Top - closedTop) > 2,
+                $"贴图文字：关闭态在文字位置拖动移动的是窗口（{closedLeft:0.#},{closedTop:0.#} -> {pin.Left:0.#},{pin.Top:0.#}）");
+            Check((string)type.GetProperty("OcrSelectionText", Inst)!.GetValue(pin)! == "",
+                "贴图文字：关闭态拖动不会选中文字");
+            ox = (int)Math.Round(pin.Left * scale);
+            oy = (int)Math.Round(pin.Top * scale);
 
             // ============ 指针动作（双击 / 中键设置）：走缓存秒开 ============
             object textRecognition = Enum.Parse(actionType, "TextRecognition");
@@ -290,6 +311,7 @@ internal static partial class Program
             if (exitItem != null) exitItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             Wait(150);
             Check(!Mode(), "贴图文字：点菜单「显示文字」能退出");
+            Check(canvasElement.Visibility == Visibility.Collapsed, "贴图文字：菜单退出后画布收起");
             var afterExitMenu = (ContextMenu)Call("BuildMenu")!;
             Check(Item(afterExitMenu, "显示文字") is { IsChecked: false },
                 "贴图文字：真菜单退出后再开菜单不勾");
@@ -303,7 +325,9 @@ internal static partial class Program
                 "贴图文字：再开后菜单重新勾上");
             reopenedMenu.IsOpen = false;
             Call("ToggleOcrMode");
+            Wait(80);
             Check(!Mode(), "贴图文字：再点一次菜单也能退出");
+            Check(canvasElement.Visibility == Visibility.Collapsed, "贴图文字：再退出后画布仍收起");
         }
         finally
         {

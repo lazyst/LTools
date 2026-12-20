@@ -120,8 +120,7 @@ internal static partial class Program
         _outDir = Path.Combine(Path.GetTempPath(), "opencode", "capture-overlay-smoke", "out");
         Directory.CreateDirectory(_outDir);
 
-        // 贴图**不做**自动文字识别：需要识别结果的段自己灌夹具（OcrFixture + ApplyOcrResult /
-        // ApplyHiddenOcrResult），不会再跑真 OCR。
+        // 贴图**不做**自动文字识别：需要识别结果的段自己灌夹具（OcrFixture + ApplyOcrResult），不会再跑真 OCR。
 
         // 只跑一段（调试用）：dotnet run --no-build -- split
         if (_only == "wait")
@@ -543,7 +542,7 @@ internal static partial class Program
         // ============ 贴图窗口设置（P9-d1：边框 / 阴影 / 滚轮 / 按钮 / 关闭确认） ============
         PinSettingsSection();
 
-        // ============ 贴图识别划选与重复内容（P9-d2：隐形文字层 / 重复动作 / 抖动 / 自动缩小） ============
+        // ============ 贴图文字层与重复内容（P9-d2：关闭态纯原图 / 显示文字文字层 / 重复动作 / 抖动 / 自动缩小） ============
         PinRecognitionSection(BuildShot(320, 240));
 
         // ============ 贴图快速文字标注（P9-d3：划选工具条 / 样式 / 导出 / 贴回指纹） ============

@@ -96,7 +96,7 @@ internal sealed record PinTextAnnotationRun(
 /// <remarks>
 /// <para>
 /// **坐标属于源文本、不属于画布**：缩放 / 平移 / 导出都不改变 run，绘制时按行框换算，
-/// 所以同一份标注在文字层、隐形文字层、导出的 png 里位置完全一致。
+/// 所以同一份标注在文字层、关闭态标注覆盖层、导出的 png 里位置完全一致。
 /// </para>
 /// <para>
 /// **指纹变了就整体作废**：源文本换了（重新识别 / 换图）时 <see cref="BindSource"/> 会清空 run，

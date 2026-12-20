@@ -82,4 +82,16 @@ internal static class PinOcr
 
     /// <summary>把识别阶段与文字层开关合成菜单展示状态（识别缓存 Ready 和文字层是否开着是两件事）。</summary>
     public static MenuState Menu(PinOcrPhase phase, bool active) => new(phase, active);
+
+    /// <summary>
+    /// 关闭「显示文字」后要不要铺只画标注的覆盖层：只有已有结果且有注记、不在任何临时形态
+    /// （缩略图 / 取景框 / 实时）、窗口可见且文字层关着时才铺。它不接鼠标、不参与选中。
+    /// </summary>
+    public static bool AnnotationOverlayEnabled(bool hasAnnotations, bool ocrMode, bool thumbnail, bool live,
+        bool viewport, bool visible, bool hasResult) =>
+        hasAnnotations && !ocrMode && !thumbnail && !live && !viewport && visible && hasResult;
+
+    /// <summary>选区旁的复制 / 标注工具条只在「显示文字」文字层里有选区时出现；关闭态一律收起。</summary>
+    public static bool SelectionBarEnabled(bool ocrMode, bool hasSelection) =>
+        ocrMode && hasSelection;
 }

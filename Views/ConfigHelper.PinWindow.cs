@@ -34,7 +34,6 @@ public partial class ConfigHelperWindow
         PinQuickAnnotateBox.IsChecked = PinSettings.QuickAnnotationForSelectedText;
 
         FillPinZoomModes();
-        FillPinTextSelectionModes();
         FillPinDuplicateActions();
 
         FillPinStepCombo(PinZoomStepCombo, PinSettings.ZoomStepPercent, new[] { 5, 10, 15, 20, 25, 50 });
@@ -64,28 +63,6 @@ public partial class ConfigHelperWindow
             if (PinWheelModeCombo.Items[i] is ComboBoxItem { Tag: string key } && key == current)
             {
                 PinWheelModeCombo.SelectedIndex = i;
-                return;
-            }
-        }
-    }
-
-    /// <summary>「识别结果可划选」两个选项（键 = 上游英文键）。</summary>
-    private void FillPinTextSelectionModes()
-    {
-        if (PinTextSelectionCombo.Items.Count != PinSettings.TextSelectionModes.Length)
-        {
-            PinTextSelectionCombo.Items.Clear();
-            foreach (var (key, label) in PinSettings.TextSelectionModes)
-                PinTextSelectionCombo.Items.Add(new ComboBoxItem { Content = label, Tag = key });
-        }
-
-        string current = PinSettings.TextSelectionMode;
-        PinTextSelectionCombo.SelectedIndex = 0;
-        for (int i = 0; i < PinTextSelectionCombo.Items.Count; i++)
-        {
-            if (PinTextSelectionCombo.Items[i] is ComboBoxItem { Tag: string key } && key == current)
-            {
-                PinTextSelectionCombo.SelectedIndex = i;
                 return;
             }
         }
@@ -161,7 +138,7 @@ public partial class ConfigHelperWindow
         PinSettings.SetAutoResizeWindow(PinAutoResizeBox.IsChecked == true);
         PinSettings.SetQuickAnnotationForSelectedText(PinQuickAnnotateBox.IsChecked == true);
 
-        // 已经贴着的图按新设置走（可划选 / 快速标注立刻生效）。
+        // 已经贴着的图按新设置走（快速标注立刻生效）。
         if (autoResize != PinSettings.AutoResizeWindow ||
             quickAnnotate != PinSettings.QuickAnnotationForSelectedText)
         {
@@ -187,14 +164,6 @@ public partial class ConfigHelperWindow
         else if (ReferenceEquals(sender, PinOpacityStepCombo))
         {
             PinSettings.SetOpacityStepPercent(PinStepOf(PinOpacityStepCombo, PinSettings.DefaultOpacityStep));
-        }
-        else if (ReferenceEquals(sender, PinTextSelectionCombo))
-        {
-            string key = PinTextSelectionCombo.SelectedItem is ComboBoxItem { Tag: string tag }
-                ? tag
-                : PinSettings.TextSelectionAlways;
-            PinSettings.SetTextSelectionMode(key);
-            CaptureWindows.Open(CaptureWindows.PinRefresh);
         }
         else if (ReferenceEquals(sender, PinDuplicateCombo))
         {

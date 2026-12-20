@@ -13,13 +13,13 @@ using LTools.Views.CapturePro;
 namespace CaptureOverlaySmoke;
 
 /// <summary>
-/// 贴图的「识别结果可划选」与「重复内容」（P9-d2，照上游 <c>pin_to_screen/*</c>）：
-/// 隐形文字层（原图不变、文字能直接拖选 + 复制）、只在文字层里可划选、重复内容四动作、
+/// 贴图「显示文字」关闭态 / 文字层与「重复内容」（P9-d2，照上游 <c>pin_to_screen/*</c>）：
+/// 关闭态纯原图（文字位置上拖动移动窗口）、开启后文字能直接拖选 + 复制、重复内容四动作、
 /// 抖动提醒、关掉自动缩小按 100% 贴出。
 /// </summary>
 /// <remarks>
 /// 识别本身不跑：夹具 <c>OcrFixture</c> 直接灌一份结果，与真识别走同一条 <c>StoreOcrResult</c> 路径。
-/// 拖选 / 点 chip 都是真鼠标。配置根指到本段临时目录，收尾恢复并删掉本段建的贴图记录。
+/// 拖选 / 点工具条都是真鼠标。配置根指到本段临时目录，收尾恢复并删掉本段建的贴图记录。
 /// </remarks>
 internal static partial class Program
 {
@@ -88,13 +88,12 @@ internal static partial class Program
 
         try
         {
-            // 回到上游默认（划选「始终」、自动缩小开、重复内容「抖一下」）
-            PinSet("SetTextSelectionMode", "always");
+            // 回到上游默认（自动缩小开、重复内容「抖一下」）
             PinSet("SetAutoResizeWindow", true);
             PinSet("SetDuplicateMode", "shake_window");
             Invalidate();
 
-            // ============ ① 隐形文字层：原图不变，文字能拖选 ============
+            // ============ ① 关闭态 = 纯原图：不铺任何文字层，拖动移动窗口 ============
             pin = manager.GetMethod("Pin")!.Invoke(null,
                     new object[] { image, new Int32Rect(300, 200, image.PixelWidth, image.PixelHeight), "screenshot", null })
                 as Window;
@@ -104,8 +103,9 @@ internal static partial class Program
 
             var type = pin.GetType();
             object Call(string name, params object[] args) => type.GetMethod(name, Inst)!.Invoke(pin, args);
-            bool Hidden() => (bool)type.GetProperty("HiddenTextSelection", Inst)!.GetValue(pin)!;
-            string HiddenText() => (string)type.GetProperty("HiddenSelectionText", Inst)!.GetValue(pin)!;
+            bool Active() => (bool)type.GetProperty("AnnotationOverlayVisible", Inst)!.GetValue(pin)!;
+            bool Mode() => (bool)type.GetProperty("OcrMode", Inst)!.GetValue(pin)!;
+            string SelectionText() => (string)type.GetProperty("OcrSelectionText", Inst)!.GetValue(pin)!;
             string Phase() => type.GetProperty("OcrPhase", Inst)!.GetValue(pin)!.ToString()!;
 
             void Wait(int ms)
@@ -137,48 +137,71 @@ internal static partial class Program
 
             var canvas = (FrameworkElement)Field(pin, "OcrCanvas")!;
             var canvasType = canvas.GetType();
-            var hiddenBar = (FrameworkElement)Field(pin, "HiddenBar")!;
+            var selectionBar = (FrameworkElement)Field(pin, "SelectionBar")!;
 
             Wait(150);
             Layout();
 
-            // 还没识别：不铺隐形层
-            Check(!Hidden(), "贴图划选：还没识别时不铺隐形层");
-            Check(hiddenBar.Visibility == Visibility.Collapsed, "贴图划选：没选区时 chip 不出现");
+            // 还没识别 / 关闭态：完全收起，没有任何可划选层
+            Check(!Mode(), "贴图关闭态：默认不在文字层");
+            Check(!Active(), "贴图关闭态：没注记就不铺标注覆盖层");
+            Check(canvas.Visibility == Visibility.Collapsed, "贴图关闭态：画布收起（纯原图）");
+            Check(selectionBar.Visibility == Visibility.Collapsed, "贴图关闭态：无选区工具条");
+            Check(SelectionText().Length == 0, "贴图关闭态：没有选中文字");
 
-            // 灌夹具：贴图不再自动识别，结果直接按「只铺隐形层」那条路进来（同一个 StoreOcrResult）
+            // 关闭态在（将来的）文字位置上起手拖动：移动窗口，不选中任何文字
+            double scale = (double)Field(pin, "_scale")!;
+            if (scale <= 0) scale = 1;
+            int ox = (int)Math.Round(pin.Left * scale);
+            int oy = (int)Math.Round(pin.Top * scale);
+            double beforeLeft = pin.Left, beforeTop = pin.Top;
+            SetCursorPos(ox + 60, oy + 54);
+            Wait(60);
+            mouse_event(0x0002 /* 左键按下 */, 0, 0, 0, UIntPtr.Zero);
+            Wait(40);
+            SetCursorPos(ox + 92, oy + 74);
+            Wait(80);
+            mouse_event(0x0004 /* 左键抬起 */, 0, 0, 0, UIntPtr.Zero);
+            Wait(150);
+            Check(Math.Abs(pin.Left - beforeLeft) > 2 || Math.Abs(pin.Top - beforeTop) > 2,
+                $"贴图关闭态：文字位置起手拖动移动的是窗口（{beforeLeft:0.#},{beforeTop:0.#} -> {pin.Left:0.#},{pin.Top:0.#}）");
+            Check(SelectionText().Length == 0, "贴图关闭态：拖动不会产生文字选区");
+            Check(selectionBar.Visibility == Visibility.Collapsed, "贴图关闭态：拖动后仍无工具条");
+
+            // 灌夹具并点「显示文字」：文字层正常铺出来、可划选
             object fixture = Fixture("第一行文字\n第二行文字\n第三行文字",
                 Line("第一行文字", 24, 40, 200, 28),
                 Line("第二行文字", 24, 90, 220, 28),
                 Line("第三行文字", 24, 140, 180, 28));
             type.GetField("OcrFixture", Inst)!.SetValue(pin, fixture);
-
-            Call("ApplyHiddenOcrResult", fixture);
+            Call("ToggleOcrMode");
             Wait(180);
             Layout();
 
-            Check(Phase() == "Ready", $"贴图划选：有了识别结果（实际 {Phase()}）");
-            Check(Hidden(), "贴图划选：识别完成后铺了隐形文字层");
-            Check(canvas.Visibility == Visibility.Visible, "贴图划选：隐形文字层画布显示出来");
-            Check((bool)canvasType.GetProperty("SelectionOnly", Inst)!.GetValue(canvas)!,
-                "贴图划选：画布切到「只画选区」模式");
-            Check(hiddenBar.Visibility == Visibility.Collapsed, "贴图划选：还没选时 chip 仍不出现");
+            Check(Mode(), "贴图文字层：点「显示文字」进入文字层");
+            Check(Phase() == "Ready", $"贴图文字层：有了识别结果（实际 {Phase()}）");
+            Check(canvas.Visibility == Visibility.Visible, "贴图文字层：画布显示出来");
+            Check(canvas.IsHitTestVisible, "贴图文字层：画布能接鼠标（要划选）");
+            Check(!(bool)canvasType.GetProperty("AnnotationsOnly", Inst)!.GetValue(canvas)!,
+                "贴图文字层：是完整文字层，不是只画标注模式");
+            Check(!Active(), "贴图文字层：开着时不铺关闭态覆盖层");
+            Check(selectionBar.Visibility == Visibility.Collapsed, "贴图文字层：还没选时无工具条");
 
-            // 原图不变：左上角是深色底（白纸页会是白的）
+            // 原图作底：左上角是深色底（白纸页会是白的）
             var shot = Render(pin);
-            Save(shot, Path.Combine(_outDir, "pin-recognition-hidden.png"));
+            Save(shot, Path.Combine(_outDir, "pin-recognition-text.png"));
             var pagePixel = new byte[4];
             shot.CopyPixels(new Int32Rect(3, 3, 1, 1), pagePixel, 4, 0);
             Check(pagePixel[2] < 120 && pagePixel[1] < 120 && pagePixel[0] < 120,
-                $"贴图划选：隐形层不换底，原图照旧（{pagePixel[2]},{pagePixel[1]},{pagePixel[0]}）");
+                $"贴图文字层：原图作底，不铺白纸（{pagePixel[2]},{pagePixel[1]},{pagePixel[0]}）");
 
             // ============ ② 真鼠标拖选文字 ============
-            double scale = (double)Field(pin, "_scale")!;
+            scale = (double)Field(pin, "_scale")!;
             if (scale <= 0) scale = 1;
-            int ox = (int)Math.Round(pin.Left * scale);
-            int oy = (int)Math.Round(pin.Top * scale);
-
-            double beforeLeft = pin.Left, beforeTop = pin.Top;
+            ox = (int)Math.Round(pin.Left * scale);
+            oy = (int)Math.Round(pin.Top * scale);
+            beforeLeft = pin.Left;
+            beforeTop = pin.Top;
             SetCursorPos(ox + 60, oy + 54);          // 第 1 行中间
             Wait(60);
             mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
@@ -189,39 +212,62 @@ internal static partial class Program
             Wait(160);
 
             Check(Math.Abs(pin.Left - beforeLeft) < 0.5 && Math.Abs(pin.Top - beforeTop) < 0.5,
-                $"贴图划选：在文字上拖动不搬窗口（{pin.Left:0.#},{pin.Top:0.#}）");
-            string selection = HiddenText();
-            Check(selection.Length > 0, $"贴图划选：真鼠标拖过之后选中了「{selection}」");
-            Check(hiddenBar.Visibility == Visibility.Visible, "贴图划选：选中后选区旁出现 chip");
-            Check(canvas.Visibility == Visibility.Visible, "贴图划选：有选区时画布仍在");
+                $"贴图文字层：文字上拖动选字不搬窗口（{pin.Left:0.#},{pin.Top:0.#}）");
+            string selection = SelectionText();
+            Check(selection.Length > 0, $"贴图文字层：真鼠标拖过之后选中了「{selection}」");
+            Check(selectionBar.Visibility == Visibility.Visible, "贴图文字层：选中后选区旁出现复制 / 标注工具条");
+            Check(canvas.Visibility == Visibility.Visible, "贴图文字层：有选区时画布仍在");
 
-            // ============ ③ chip 上的「复制 / ✕」 ============
-            var copyBtn = (Button)Field(pin, "HiddenCopyBtn")!;
-            var clearBtn = (Button)Field(pin, "HiddenClearBtn")!;
+            // ============ ③ 工具条上的「复制 / ✕」 ============
+            var copyBtn = (Button)Field(pin, "SelectionCopyBtn")!;
+            var clearBtn = (Button)Field(pin, "SelectionClearBtn")!;
 
             try { Clipboard.Clear(); } catch { /* 被别的程序占着 */ }
             copyBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Wait(120);
-            Check(Clip() == selection, $"贴图划选：点 chip「复制」拿到「{selection}」");
+            Check(Clip() == selection, $"贴图文字层：点工具条「复制」拿到「{selection}」");
 
             clearBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Wait(100);
-            Check(HiddenText().Length == 0, "贴图划选：点 ✕ 清掉选区");
-            Check(hiddenBar.Visibility == Visibility.Collapsed, "贴图划选：清掉选区后 chip 收起");
+            Check(SelectionText().Length == 0, "贴图文字层：点 ✕ 清掉选区");
+            Check(selectionBar.Visibility == Visibility.Collapsed, "贴图文字层：清掉选区后工具条收起");
 
-            // ============ ④ 只在文字层里可划选 ============
-            PinSet("SetTextSelectionMode", "only_when_displayed");
-            Invalidate();
-            Call("SyncHiddenTextLayer");
-            Wait(80);
-            Check(!Hidden(), "贴图划选：切「只在文字层里可划选」后不铺隐形层");
-            Check(canvas.Visibility == Visibility.Collapsed, "贴图划选：隐形层画布收起");
+            // ============ ④ 关闭「显示文字」：纯原图，文字位置上拖动还是移动窗口 ============
+            Call("ToggleOcrMode");
+            Wait(140);
+            Layout();
+            Check(!Mode(), "贴图关闭态：再点「显示文字」退出文字层");
+            Check(canvas.Visibility == Visibility.Collapsed, "贴图关闭态：画布收起，不再画文字");
+            Check(!(bool)canvasType.GetProperty("AnnotationsOnly", Inst)!.GetValue(canvas)!,
+                "贴图关闭态：不是只画标注模式");
+            Check(!Active(), "贴图关闭态：无注记不铺覆盖层");
+            Check(SelectionText().Length == 0, "贴图关闭态：退出时清空选区");
+            Check(selectionBar.Visibility == Visibility.Collapsed, "贴图关闭态：无工具条");
 
-            PinSet("SetTextSelectionMode", "always");
-            Invalidate();
-            Call("SyncHiddenTextLayer");
+            beforeLeft = pin.Left;
+            beforeTop = pin.Top;
+            SetCursorPos(ox + 60, oy + 54);
+            Wait(60);
+            mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
+            Wait(40);
+            SetCursorPos(ox + 92, oy + 74);
             Wait(80);
-            Check(Hidden(), "贴图划选：切回「始终」又铺回来");
+            mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+            Wait(150);
+            Check(Math.Abs(pin.Left - beforeLeft) > 2 || Math.Abs(pin.Top - beforeTop) > 2,
+                $"贴图关闭态：文字位置起手拖动移动的是窗口（{beforeLeft:0.#},{beforeTop:0.#} -> {pin.Left:0.#},{pin.Top:0.#}）");
+            Check(SelectionText().Length == 0, "贴图关闭态：不会选中到文字");
+            Check(selectionBar.Visibility == Visibility.Collapsed, "贴图关闭态：不会冒出工具条");
+
+            // 关闭态滚轮照常缩放
+            double closedZoom = (double)Field(pin, "_zoom")!;
+            SetCursorPos((int)Math.Round((pin.Left + pin.Width / 2) * scale),
+                (int)Math.Round((pin.Top + pin.Height / 2) * scale));
+            Wait(60);
+            mouse_event(0x0800 /* 滚轮 */, 0, 0, 120, UIntPtr.Zero);
+            Wait(140);
+            Check(Math.Abs((double)Field(pin, "_zoom")! - closedZoom) > 0.001,
+                "贴图关闭态：滚轮照常缩放");
 
             type.GetField("OcrFixture", Inst)!.SetValue(pin, null);
 

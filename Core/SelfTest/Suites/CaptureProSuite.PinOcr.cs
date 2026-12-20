@@ -62,5 +62,29 @@ internal static partial class CaptureProSuite
         Check.Equal(PinOcr.BusyLabel, PinOcr.Menu(PinOcrPhase.Busy, active: true).Label, "识别中仍写「正在识别…」");
         Check.False(PinOcr.Menu(PinOcrPhase.Busy, active: true).Checked, "识别中未铺出结果不勾");
         Check.False(PinOcr.Menu(PinOcrPhase.Busy, active: true).Enabled, "识别中不可点");
+
+        // 关闭态：只允许在已有注记时铺「只画标注」覆盖层；任何状态都不铺可划选文字层
+        Check.True(PinOcr.AnnotationOverlayEnabled(true, false, false, false, false, true, true),
+            "关闭文字层 + 有注记 + 有缓存结果：铺只画标注的覆盖层");
+        Check.False(PinOcr.AnnotationOverlayEnabled(false, false, false, false, false, true, true),
+            "没有注记：关闭态画布完全收起");
+        Check.False(PinOcr.AnnotationOverlayEnabled(true, true, false, false, false, true, true),
+            "文字层开着时由文字层自己画注记，不铺关闭态覆盖层");
+        Check.False(PinOcr.AnnotationOverlayEnabled(true, false, true, false, false, true, true),
+            "缩略图里不铺标注覆盖层");
+        Check.False(PinOcr.AnnotationOverlayEnabled(true, false, false, true, false, true, true),
+            "实时贴图不铺标注覆盖层");
+        Check.False(PinOcr.AnnotationOverlayEnabled(true, false, false, false, true, true, true),
+            "取景框里不铺标注覆盖层");
+        Check.False(PinOcr.AnnotationOverlayEnabled(true, false, false, false, false, false, true),
+            "窗口藏着不铺标注覆盖层");
+        Check.False(PinOcr.AnnotationOverlayEnabled(true, false, false, false, false, true, false),
+            "还没识别结果不铺标注覆盖层");
+
+        // 选区工具条只在「显示文字」里真的有选区时出现；关闭态即使模型残留选区也收起
+        Check.True(PinOcr.SelectionBarEnabled(true, true), "文字层里有选区：显示复制 / 标注工具条");
+        Check.False(PinOcr.SelectionBarEnabled(true, false), "文字层里没选区：不显示工具条");
+        Check.False(PinOcr.SelectionBarEnabled(false, true), "关闭态即使残留选区也不显示工具条");
+        Check.False(PinOcr.SelectionBarEnabled(false, false), "关闭态不显示工具条");
     }
 }

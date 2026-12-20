@@ -16,7 +16,7 @@ namespace CaptureOverlaySmoke;
 /// 贴图「快速文字标注」（P9-d3，照上游 <c>screenshotquicktextannotationtoolbar.cpp</c> /
 /// <c>screenshottextannotationrenderer.cpp</c> / <c>screenshotpinnedtextannotation.cpp</c>）：
 /// 划选后出现四个标注开关、点一下加 / 再点去掉、样式面板改默认样式并回写已有标注、
-/// 关掉「可划选」时标注照样显示（画布不接鼠标）、导出 png 带上标注、
+/// 关闭「显示文字」时标注照样显示（只画标注覆盖层、不接鼠标）、导出 png 带上标注、
 /// 历史落盘 + 贴回按指纹恢复 / 文本变了整份丢弃。
 /// </summary>
 /// <remarks>
@@ -95,7 +95,6 @@ internal static partial class Program
 
         try
         {
-            PinSet("SetTextSelectionMode", "always");
             PinSet("SetQuickAnnotationForSelectedText", true);
             Invalidate();
 
@@ -136,24 +135,29 @@ internal static partial class Program
             }
 
             var canvas = (FrameworkElement)Field(pin, "OcrCanvas")!;
-            var hiddenBar = (FrameworkElement)Field(pin, "HiddenBar")!;
-            var stylePanel = (FrameworkElement)Field(pin, "HiddenStylePanel")!;
-            var styleBody = (StackPanel)Field(pin, "HiddenStyleBody")!;
-            var copyBtn = (Button)Field(pin, "HiddenCopyBtn")!;
-            var highlightBtn = (Button)Field(pin, "HiddenHighlightBtn")!;
-            var wavyBtn = (Button)Field(pin, "HiddenWavyBtn")!;
-            var underlineBtn = (Button)Field(pin, "HiddenUnderlineBtn")!;
-            var strikeBtn = (Button)Field(pin, "HiddenStrikeBtn")!;
-            var styleBtn = (Button)Field(pin, "HiddenStyleBtn")!;
+            var canvasType = canvas.GetType();
+            var selectionBar = (FrameworkElement)Field(pin, "SelectionBar")!;
+            var stylePanel = (FrameworkElement)Field(pin, "SelectionStylePanel")!;
+            var styleBody = (StackPanel)Field(pin, "SelectionStyleBody")!;
+            var copyBtn = (Button)Field(pin, "SelectionCopyBtn")!;
+            var highlightBtn = (Button)Field(pin, "SelectionHighlightBtn")!;
+            var wavyBtn = (Button)Field(pin, "SelectionWavyBtn")!;
+            var underlineBtn = (Button)Field(pin, "SelectionUnderlineBtn")!;
+            var strikeBtn = (Button)Field(pin, "SelectionStrikeBtn")!;
+            var styleBtn = (Button)Field(pin, "SelectionStyleBtn")!;
 
             object fixture = Fixture("第一行文字\n第二行文字",
                 Line("第一行文字", 24, 40, 200, 28),
                 Line("第二行文字", 24, 90, 220, 28));
             type.GetField("OcrFixture", Inst)!.SetValue(pin, fixture);
-            Call("ApplyHiddenOcrResult", fixture);
+            // 标注在「显示文字」文字层里划选后加；先点「显示文字」进文字层
+            Call("ToggleOcrMode");
             Wait(200);
             Layout();
             Check(Phase() == "Ready", $"快速标注：识别结果就位（实际 {Phase()}）");
+            Check((bool)type.GetProperty("OcrMode", Inst)!.GetValue(pin)!, "快速标注：已进「显示文字」文字层");
+            Check(!(bool)type.GetProperty("AnnotationOverlayVisible", Inst)!.GetValue(pin)!,
+                "快速标注：文字层开着时不铺关闭态标注覆盖层");
             Check(highlightBtn.Visibility == Visibility.Collapsed, "快速标注：还没选区时四个开关不出现");
             Check(styleBtn.Visibility == Visibility.Collapsed, "快速标注：还没选区时「样式」不出现");
 
@@ -176,12 +180,12 @@ internal static partial class Program
             var selection = (System.Collections.IEnumerable)type.GetProperty("AnnotationSelection", Inst)!
                 .GetValue(pin)!;
             Check(selection.Cast<object>().Any(), "快速标注：拖过之后有选区区间");
-            Check(hiddenBar.Visibility == Visibility.Visible, "快速标注：工具栏出现");
+            Check(selectionBar.Visibility == Visibility.Visible, "快速标注：选区旁工具栏出现");
             Check(highlightBtn.Visibility == Visibility.Visible && wavyBtn.Visibility == Visibility.Visible &&
                   underlineBtn.Visibility == Visibility.Visible && strikeBtn.Visibility == Visibility.Visible,
                 "快速标注：四个标注开关都出现");
             Check(styleBtn.Visibility == Visibility.Visible, "快速标注：「样式」入口出现");
-            var barText = (TextBlock)Field(pin, "HiddenBarText")!;
+            var barText = (TextBlock)Field(pin, "SelectionBarText")!;
             Check(barText.Text.StartsWith("已选 "), $"快速标注：工具栏报字数（{barText.Text}）");
 
             // ============ ③ 点一下加、再点去掉 ============
@@ -230,26 +234,68 @@ internal static partial class Program
             Wait(80);
             Check(stylePanel.Visibility == Visibility.Collapsed, "快速标注：再点「样式」收起面板");
 
-            // ============ ⑥ 关掉「可划选」：标注照样显示，画布不接鼠标 ============
-            PinSet("SetTextSelectionMode", "only_when_displayed");
-            Invalidate();
-            Call("SyncHiddenTextLayer");
-            Wait(80);
-            Check((bool)type.GetProperty("HiddenTextSelection", Inst)!.GetValue(pin)!,
-                "快速标注：关掉可划选后隐形层仍铺着（标注要看得见）");
-            Check(canvas.Visibility == Visibility.Visible, "快速标注：标注层画布可见");
-            Check(!canvas.IsHitTestVisible, "快速标注：不能划选时画布不接鼠标（点击照旧拖动窗口）");
+            // ============ ⑥ 关闭「显示文字」：标注照样显示，画布不接鼠标，无选区 / 工具条 ============
+            string savedAnnotations = Payload();
+            Check(savedAnnotations.Length > 0, "快速标注：关闭前已有标注载荷");
+            Call("ToggleOcrMode");
+            Wait(140);
+            Layout();
+            Check(!(bool)type.GetProperty("OcrMode", Inst)!.GetValue(pin)!, "快速标注：关闭「显示文字」后退出文字层");
+            Check((bool)type.GetProperty("AnnotationOverlayVisible", Inst)!.GetValue(pin)!,
+                "快速标注：关闭后铺只画标注的覆盖层（标注不消失）");
+            Check(canvas.Visibility == Visibility.Visible, "快速标注：标注覆盖层画布可见");
+            Check((bool)canvasType.GetProperty("AnnotationsOnly", Inst)!.GetValue(canvas)!,
+                "快速标注：关闭态画布切到「只画标注」模式");
+            Check(!canvas.IsHitTestVisible, "快速标注：关闭态画布不接鼠标（点击照旧拖动窗口）");
+            Check((string)type.GetProperty("OcrSelectionText", Inst)!.GetValue(pin)! == "",
+                "快速标注：关闭后清空选区");
+            Check(selectionBar.Visibility == Visibility.Collapsed, "快速标注：关闭后选区工具条收起");
 
-            PinSet("SetTextSelectionMode", "always");
-            Invalidate();
-            Call("SyncHiddenTextLayer");
+            // 关闭态在文字上起手拖动 = 移动窗口（不会选中文字）
+            double closedLeft = pin.Left, closedTop = pin.Top;
+            SetCursorPos(ox + 60, oy + 54);
+            Wait(60);
+            mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
+            Wait(40);
+            SetCursorPos(ox + 92, oy + 74);
             Wait(80);
-            Check(canvas.IsHitTestVisible, "快速标注：切回「始终」后又能划选");
+            mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+            Wait(150);
+            Check(Math.Abs(pin.Left - closedLeft) > 2 || Math.Abs(pin.Top - closedTop) > 2,
+                $"快速标注：关闭态在文字上拖动移动的是窗口（{closedLeft:0.#},{closedTop:0.#} -> {pin.Left:0.#},{pin.Top:0.#}）");
+            Check((string)type.GetProperty("OcrSelectionText", Inst)!.GetValue(pin)! == "",
+                "快速标注：关闭态拖动不会选中文字");
+            Check(selectionBar.Visibility == Visibility.Collapsed, "快速标注：关闭态拖动不出工具条");
+
+            // 再开：回到可划选的文字层，注记仍显示
+            Call("ToggleOcrMode");
+            Wait(120);
+            Layout();
+            Check((bool)type.GetProperty("OcrMode", Inst)!.GetValue(pin)!, "快速标注：再开「显示文字」回到文字层");
+            Check(!(bool)type.GetProperty("AnnotationOverlayVisible", Inst)!.GetValue(pin)!,
+                "快速标注：文字层开着时不铺关闭态覆盖层");
+            Check(canvas.Visibility == Visibility.Visible && canvas.IsHitTestVisible,
+                "快速标注：文字层画布可见且能划选");
+            Check(!(bool)canvasType.GetProperty("AnnotationsOnly", Inst)!.GetValue(canvas)!,
+                "快速标注：文字层是完整渲染模式");
+            Check(Payload().Length > 0 && Payload() == savedAnnotations, "快速标注：开关一轮后标注仍在");
+
+            ox = (int)Math.Round(pin.Left * scale);
+            oy = (int)Math.Round(pin.Top * scale);
+            SetCursorPos(ox + 60, oy + 54);
+            Wait(60);
+            mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
+            Wait(40);
+            SetCursorPos(ox + 180, oy + 104);
+            Wait(80);
+            mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+            Wait(150);
+            Check(selectionBar.Visibility == Visibility.Visible, "快速标注：再开后拖选又能出工具栏");
 
             // ============ ⑦ 关掉快速标注：开关消失，复制仍可用 ============
             PinSet("SetQuickAnnotationForSelectedText", false);
             Invalidate();
-            type.GetMethod("RefreshHiddenBar", Inst)!.Invoke(pin, null);
+            type.GetMethod("RefreshSelectionBar", Inst)!.Invoke(pin, null);
             Wait(60);
             Check(highlightBtn.Visibility == Visibility.Collapsed, "快速标注：设置关掉后四个开关收起");
             Check(copyBtn.Visibility == Visibility.Visible, "快速标注：复制按钮仍在（与标注无关）");
@@ -257,7 +303,7 @@ internal static partial class Program
 
             PinSet("SetQuickAnnotationForSelectedText", true);
             Invalidate();
-            type.GetMethod("RefreshHiddenBar", Inst)!.Invoke(pin, null);
+            type.GetMethod("RefreshSelectionBar", Inst)!.Invoke(pin, null);
             Wait(60);
 
             // ============ ⑧ 导出带上标注（逐像素） ============
@@ -310,7 +356,7 @@ internal static partial class Program
             Window RestoreWith(string text, object[] lines)
             {
                 // 贴图不再自动识别：Show() 之后不会有真 OCR 抢跑，直接「灌夹具 → 交标注载荷 →
-                // 按真实顺序把结果铺进去」。真实贴回也是「先 Show、后交载荷、识别结果回来再校验」。
+                // 点「显示文字」触发识别结果回来再校验」。真实贴回也是「先 Show、后交载荷、识别结果回来再校验」。
                 var w = manager.GetMethod("Pin")!.Invoke(null,
                         new object[] { image, new Int32Rect(900, 200, image.PixelWidth, image.PixelHeight), "screenshot", null })
                     as Window;
@@ -321,7 +367,7 @@ internal static partial class Program
                 wt.GetField("OcrFixture", Inst)!.SetValue(w, fixture);
                 // 真实贴回顺序：先交标注载荷（还没识别），识别结果回来再校验
                 wt.GetMethod("RestoreAnnotations", Inst)!.Invoke(w, new object?[] { saved });
-                wt.GetMethod("ApplyHiddenOcrResult", Inst)!.Invoke(w, new object[] { fixture });
+                wt.GetMethod("ToggleOcrMode", Inst)!.Invoke(w, null);
                 Pump(w);
                 return w;
             }
@@ -337,8 +383,18 @@ internal static partial class Program
                 string phaseBack = rt.GetProperty("OcrPhase", Inst)!.GetValue(restored)!.ToString()!;
                 Check(payloadBack == saved,
                     $"快速标注：同一份文字 → 标注原样贴回（{payloadBack.Length} vs {saved.Length}，阶段 {phaseBack}）");
-                Check((bool)rt.GetProperty("HiddenTextSelection", Inst)!.GetValue(restored)!,
-                    "快速标注：贴回的标注画在隐形层上");
+                Check((bool)rt.GetProperty("OcrMode", Inst)!.GetValue(restored)!,
+                    "快速标注：贴回后点「显示文字」打开文字层并恢复标注");
+                rt.GetMethod("ToggleOcrMode", Inst)!.Invoke(restored, null);
+                Wait(140);
+                Check(!(bool)rt.GetProperty("OcrMode", Inst)!.GetValue(restored)! &&
+                      (bool)rt.GetProperty("AnnotationOverlayVisible", Inst)!.GetValue(restored)!,
+                    "快速标注：贴回的标注在关闭态铺到只画标注的覆盖层");
+                var rc = (FrameworkElement)Field(restored, "OcrCanvas")!;
+                Check(rc.Visibility == Visibility.Visible &&
+                      (bool)rc.GetType().GetProperty("AnnotationsOnly", Inst)!.GetValue(rc)! &&
+                      !rc.IsHitTestVisible,
+                    "快速标注：关闭态标注覆盖层可见、只画标注、不接鼠标");
                 restored.GetType().GetMethod("RequestUserClose", Inst)!.Invoke(restored, null);
             }
 

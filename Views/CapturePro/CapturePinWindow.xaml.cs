@@ -171,7 +171,7 @@ public partial class CapturePinWindow : Window
             SyncLiveLayer();
             SyncClickThroughGeometry();
             SyncShadow();
-            if (_hiddenTextSelection) RefreshHiddenBar();
+            if (_ocrMode) RefreshSelectionBar();
         };
         DpiChanged += (_, _) =>
             Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(ReflowForDisplay));
@@ -179,7 +179,7 @@ public partial class CapturePinWindow : Window
         {
             _thumbLayer?.SetShown(IsVisible);
             SyncShadow();
-            SyncHiddenTextLayer();       // 藏起来（切分组）就别留着划选层
+            SyncAnnotationOverlay();     // 藏起来（切分组）就别留着标注覆盖层
         };
     }
 

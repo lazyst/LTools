@@ -31,22 +31,16 @@ internal static partial class CaptureProSuite
     }
 
     /// <summary>
-    /// P9-d2 的四项设置：划选模式两个键、重复内容四个键、自动缩小 / 自动识别默认值。
+    /// P9-d2 的设置：重复内容四个键、自动缩小 / 快速标注默认值。
+    /// 识别结果只在「显示文字」里可划选（不再有第二个「始终可划选」口径）。
     /// </summary>
     private static void PinRecognitionSettings()
     {
-        // 划选：只认两个键，其余（含空）= 「始终」（与上游默认一致）
-        Check.Equal(PinSettings.TextSelectionAlways, PinSettings.NormalizeTextSelection("always"),
-            "always 认得出");
-        Check.Equal(PinSettings.TextSelectionOnlyWhenDisplayed,
-            PinSettings.NormalizeTextSelection(" ONLY_WHEN_DISPLAYED "), "大小写 / 空格都能认");
-        Check.Equal(PinSettings.TextSelectionAlways, PinSettings.NormalizeTextSelection(null),
-            "空 = 始终");
-        Check.Equal(PinSettings.TextSelectionAlways, PinSettings.NormalizeTextSelection("sometimes"),
-            "乱写 = 始终");
-        Check.Equal(2, PinSettings.TextSelectionModes.Length, "两个划选模式");
-        Check.Equal("始终（在图片上直接划选）",
-            PinSettings.TextSelectionLabel(PinSettings.TextSelectionAlways), "划选显示名");
+        Check.True(typeof(PinSettings).GetProperty("TextSelectionMode") == null &&
+                   typeof(PinSettings).GetMethod("SetTextSelectionMode") == null,
+            "识别结果划选模式设置已移除（只保留「显示文字」里可划选）");
+        Check.True(typeof(LTools.Config.PinToScreenFile).GetProperty("TextSelectionOnRecognitionResults") == null,
+            "配置字段 TextSelectionOnRecognitionResults 已移除（不留第二套行为）");
 
         // 重复内容：四个键，其余 = 抖一下
         Check.Equal(PinSettings.DuplicateNone, PinSettings.NormalizeDuplicateAction("none"), "none");

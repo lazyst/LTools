@@ -33,7 +33,7 @@ internal static class CaptureWindows
     public const string PinRestoreLast = "pinRestoreLast";
     public const string PinToggleAll = "pinToggleAll";
 
-    /// <summary>贴图设置变了（自动识别 / 可划选 / 快速标注）：让**已经贴着的图**按新设置走一遍。</summary>
+    /// <summary>贴图设置变了（自动缩小 / 快速标注）：让**已经贴着的图**按新设置走一遍。</summary>
     public const string PinRefresh = "pinRefresh";
 
     /// <summary>全屏画布（开着就切点击穿透）。</summary>

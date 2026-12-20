@@ -449,15 +449,16 @@ internal static class CapturePinManager
     }
 
     /// <summary>
-    /// 贴图设置里的「识别结果可划选」改了：让已经贴着的图立刻按新设置走。
+    /// 贴图设置变动（快速标注开关等）后：收起已经不该显示的标注覆盖层，文字层里刷新区旁工具条。
+    /// 贴图**不自动识别**（第一次点「显示文字」才识别），所以这里不会跑识别。
     /// </summary>
-    /// <remarks>
-    /// 贴图**不自动识别**（第一次点「显示文字」才识别），所以这里没有「补一次识别」那件事：
-    /// 还没有结果时 <see cref="CapturePinWindow.SyncHiddenTextLayer"/> 本来就不会铺。
-    /// </remarks>
     internal static void RefreshRecognition()
     {
-        foreach (var pin in Pins.ToArray()) pin.SyncHiddenTextLayer();
+        foreach (var pin in Pins.ToArray())
+        {
+            pin.SyncAnnotationOverlay();
+            pin.RefreshSelectionBar();
+        }
     }
 
     /// <summary>

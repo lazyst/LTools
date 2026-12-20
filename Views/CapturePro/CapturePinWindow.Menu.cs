@@ -211,7 +211,7 @@ public partial class CapturePinWindow
         ocr.Click += (_, _) => ToggleOcrMode();
         menu.Items.Add(ocr);
 
-        if ((_ocrMode || _hiddenTextSelection) && ocrPhase == PinOcrPhase.Ready)
+        if (OcrActive)
         {
             var copySelection = new MenuItem
             {

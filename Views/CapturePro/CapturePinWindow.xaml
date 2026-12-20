@@ -238,63 +238,62 @@
         <!-- 文字层的出口都在右键菜单与双击上（照上游：贴图上没有常驻底栏）：
              「显示文字」再点一次退出、双击一行直接复制、菜单里有复制所选 / 复制全部。 -->
 
-        <!-- 隐形文字层选区旁的工具栏（P9-d2 / P9-d3）：贴图不抢焦点，键盘 Ctrl+C
-             走不到这里，所以复制出口跟着选区走（照上游 SelectionOnly 层的复制默认项）。
-             划选后如果开着「快速文字标注」，这里还会多出高亮 / 波浪线 / 下划线 / 删除线
+        <!-- 文字层选区旁的工具栏：贴图不抢焦点，键盘 Ctrl+C 走不到这里，所以复制出口
+             跟着选区走；开着「快速文字标注」时还会多出高亮 / 波浪线 / 下划线 / 删除线
              四个开关与一个「样式」入口（照上游 screenshotquicktextannotationtoolbar）。
-             放在 Canvas 里由代码按选区定位（上方放不下翻下方）。 -->
-        <Canvas x:Name="HiddenLayerHost">
-            <Border x:Name="HiddenBar" Background="#E6101014" CornerRadius="6" Padding="6,3"
+             放在 Canvas 里由代码按选区定位（上方放不下翻下方）。关闭「显示文字」后收起。 -->
+        <Canvas x:Name="SelectionBarHost">
+            <Border x:Name="SelectionBar" Background="#E6101014" CornerRadius="6" Padding="6,3"
                     BorderBrush="#40FFFFFF" BorderThickness="1" Visibility="Collapsed">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock x:Name="HiddenBarText" Text="已选文字" FontSize="11"
+                    <TextBlock x:Name="SelectionBarText" Text="已选文字" FontSize="11"
                                Foreground="#A1A1AA" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                    <Button x:Name="HiddenCopyBtn" Style="{StaticResource PinBarBtn}"
-                            Content="复制" Click="HiddenCopy_Click"
+                    <Button x:Name="SelectionCopyBtn" Style="{StaticResource PinBarBtn}"
+                            Content="复制" Click="SelectionCopy_Click"
                             ToolTip="把选中的文字复制到剪贴板"/>
-                    <Button x:Name="HiddenHighlightBtn" Style="{StaticResource PinBarBtn}"
+                    <Button x:Name="SelectionHighlightBtn" Style="{StaticResource PinBarBtn}"
                             Width="26" Padding="0" Click="AnnotateTool_Click"
                             CommandParameter="Highlight" ToolTip="高亮选中的文字（再点一次取消）"
                             Visibility="Collapsed">
                         <Path Style="{StaticResource IconPath}" Width="14" Height="14"
                               Data="{StaticResource IconAnnotateHighlight}"/>
                     </Button>
-                    <Button x:Name="HiddenWavyBtn" Style="{StaticResource PinBarBtn}"
+                    <Button x:Name="SelectionWavyBtn" Style="{StaticResource PinBarBtn}"
                             Width="26" Padding="0" Click="AnnotateTool_Click"
                             CommandParameter="WavyUnderline" ToolTip="给选中的文字加波浪线（再点一次取消）"
                             Visibility="Collapsed">
                         <Path Style="{StaticResource IconPath}" Width="14" Height="14"
                               Data="{StaticResource IconAnnotateWavy}"/>
                     </Button>
-                    <Button x:Name="HiddenUnderlineBtn" Style="{StaticResource PinBarBtn}"
+                    <Button x:Name="SelectionUnderlineBtn" Style="{StaticResource PinBarBtn}"
                             Width="26" Padding="0" Click="AnnotateTool_Click"
                             CommandParameter="Underline" ToolTip="给选中的文字加下划线（再点一次取消）"
                             Visibility="Collapsed">
                         <Path Style="{StaticResource IconPath}" Width="14" Height="14"
                               Data="{StaticResource IconAnnotateUnderline}"/>
                     </Button>
-                    <Button x:Name="HiddenStrikeBtn" Style="{StaticResource PinBarBtn}"
+                    <Button x:Name="SelectionStrikeBtn" Style="{StaticResource PinBarBtn}"
                             Width="26" Padding="0" Click="AnnotateTool_Click"
                             CommandParameter="Strikethrough" ToolTip="给选中的文字加删除线（再点一次取消）"
                             Visibility="Collapsed">
                         <Path Style="{StaticResource IconPath}" Width="14" Height="14"
                               Data="{StaticResource IconAnnotateStrike}"/>
                     </Button>
-                    <Button x:Name="HiddenStyleBtn" Style="{StaticResource PinBarBtn}"
+                    <Button x:Name="SelectionStyleBtn" Style="{StaticResource PinBarBtn}"
                             Content="样式" Click="AnnotateStyle_Click"
                             ToolTip="改这一种标注的颜色 / 线宽 / 线型 / 笔触"
                             Visibility="Collapsed"/>
-                    <Button x:Name="HiddenClearBtn" Style="{StaticResource PinBarBtn}" Margin="0"
-                            Content="✕" Click="HiddenClear_Click"
+                    <Button x:Name="SelectionClearBtn" Style="{StaticResource PinBarBtn}" Margin="0"
+                            Content="✕" Click="SelectionClear_Click"
                             ToolTip="取消选择"/>
                 </StackPanel>
             </Border>
 
             <!-- 样式面板：贴在工具栏上方（放不下翻下方），内容由代码按当前工具建 -->
-            <Border x:Name="HiddenStylePanel" Background="#F2101014" CornerRadius="6"
+            <Border x:Name="SelectionStylePanel" Background="#F2101014" CornerRadius="6"
                     Padding="8,6" BorderBrush="#40FFFFFF" BorderThickness="1"
                     Visibility="Collapsed">
-                <StackPanel x:Name="HiddenStyleBody"/>
+                <StackPanel x:Name="SelectionStyleBody"/>
             </Border>
         </Canvas>
 

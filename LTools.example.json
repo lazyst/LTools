@@ -350,7 +350,6 @@
     "MouseWheelOpacityStep": 5,
     "MouseWheelZoomStep": 10,
     "ShowWindowButtons": true,
-    "TextSelectionOnRecognitionResults": "always",
     "DuplicateContentAction": "shake_window",
     "AutoResizeWindow": true,
     "QuickAnnotationForSelectedText": true,

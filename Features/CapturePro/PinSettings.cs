@@ -54,18 +54,6 @@ internal static class PinSettings
     public const int MinStep = 1;
     public const int MaxStep = 50;
 
-    // —— 识别结果上划选（pin_to_screen/text_selection_on_recognition_results）——
-
-    public const string TextSelectionOnlyWhenDisplayed = "only_when_displayed";
-    public const string TextSelectionAlways = "always";
-
-    /// <summary>「识别结果可直接划选」的下拉表（键 = 上游英文键）。</summary>
-    public static readonly (string Key, string Label)[] TextSelectionModes =
-    {
-        (TextSelectionOnlyWhenDisplayed, "只在「显示文字」里"),
-        (TextSelectionAlways, "始终（在图片上直接划选）"),
-    };
-
     // —— 重复内容（pin_to_screen/duplicate_content_action）——
 
     public const string DuplicateNone = "none";
@@ -215,17 +203,7 @@ internal static class PinSettings
     public static void SetConfirmBeforeClosingWindow(bool on) =>
         Save(file => file.ConfirmBeforeClosingWindow = on);
 
-    // ============ 划选 / 重复内容 / 自动缩小 ============
-
-    /// <summary>识别结果什么时候能划选（<c>only_when_displayed</c> / <c>always</c>，缺省 always）。</summary>
-    public static string TextSelectionMode =>
-        NormalizeTextSelection(Snapshot().TextSelectionOnRecognitionResults);
-
-    public static void SetTextSelectionMode(string? key) =>
-        Save(file => file.TextSelectionOnRecognitionResults = NormalizeTextSelection(key));
-
-    /// <summary>「始终」= 在图片上叠一层隐形文字层，直接拖选 + 复制。</summary>
-    public static bool SelectsOnImage => TextSelectionMode == TextSelectionAlways;
+    // ============ 重复内容 / 自动缩小 ============
 
     /// <summary>贴到重复内容时做什么（缺省 <c>shake_window</c>）。</summary>
     public static string DuplicateMode => NormalizeDuplicateAction(Snapshot().DuplicateContentAction);
@@ -332,13 +310,6 @@ internal static class PinSettings
         };
     }
 
-    /// <summary>识别结果划选只认两个键，其余一律回落到「始终」（与上游默认一致）。</summary>
-    public static string NormalizeTextSelection(string? key)
-    {
-        string value = (key ?? "").Trim().ToLowerInvariant();
-        return value == TextSelectionOnlyWhenDisplayed ? TextSelectionOnlyWhenDisplayed : TextSelectionAlways;
-    }
-
     /// <summary>重复内容动作只认四个键，其余一律回落到「抖一下」（与上游默认一致）。</summary>
     public static string NormalizeDuplicateAction(string? key)
     {
@@ -350,15 +321,6 @@ internal static class PinSettings
             DuplicateRepeatAction => DuplicateRepeatAction,
             _ => DuplicateShakeWindow,
         };
-    }
-
-    /// <summary>识别结果划选的下拉显示名。</summary>
-    public static string TextSelectionLabel(string? key)
-    {
-        string normalized = NormalizeTextSelection(key);
-        foreach (var (mode, label) in TextSelectionModes)
-            if (mode == normalized) return label;
-        return normalized;
     }
 
     /// <summary>重复内容动作的下拉显示名。</summary>
@@ -461,7 +423,6 @@ internal static class PinSettings
                 target.MouseWheelOpacityStep = next.MouseWheelOpacityStep;
                 target.ShowWindowButtons = next.ShowWindowButtons;
                 target.ConfirmBeforeClosingWindow = next.ConfirmBeforeClosingWindow;
-                target.TextSelectionOnRecognitionResults = next.TextSelectionOnRecognitionResults;
                 target.DuplicateContentAction = next.DuplicateContentAction;
                 target.AutoResizeWindow = next.AutoResizeWindow;
                 target.QuickAnnotationForSelectedText = next.QuickAnnotationForSelectedText;
@@ -492,7 +453,6 @@ internal static class PinSettings
         file.MouseWheelOpacityStep = NormalizeStep(file.MouseWheelOpacityStep, DefaultOpacityStep);
         file.ShowWindowButtons ??= true;
         file.ConfirmBeforeClosingWindow ??= false;
-        file.TextSelectionOnRecognitionResults = NormalizeTextSelection(file.TextSelectionOnRecognitionResults);
         file.DuplicateContentAction = NormalizeDuplicateAction(file.DuplicateContentAction);
         file.AutoResizeWindow ??= true;
         file.QuickAnnotationForSelectedText ??= true;
@@ -526,7 +486,6 @@ internal static class PinSettings
         MouseWheelOpacityStep = file.MouseWheelOpacityStep,
         MouseWheelZoomStep = file.MouseWheelZoomStep,
         ShowWindowButtons = file.ShowWindowButtons,
-        TextSelectionOnRecognitionResults = file.TextSelectionOnRecognitionResults,
         DuplicateContentAction = file.DuplicateContentAction,
         AutoResizeWindow = file.AutoResizeWindow,
         QuickAnnotationForSelectedText = file.QuickAnnotationForSelectedText,

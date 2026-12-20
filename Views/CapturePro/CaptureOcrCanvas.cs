@@ -67,21 +67,20 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
     public bool HighlightText { get; private set; }
 
     /// <summary>
-    /// 隐形文字层（照上游 <c>RenderingMode::SelectionOnly</c>）：不画白纸底、不画文字、不画光标，
-    /// 只把拖选中的那块高亮画出来——底下的原图看起来一点没变，但文字能直接划选。
-    /// 命中只认文字行（空白处让给窗口拖动）。
+    /// 只画文字标注（原图 / 文字 / 填充 / 选区都不画）：关闭「显示文字」后已画的注记仍看得见，
+    /// 但画布不接鼠标、不参与文字选中（拖图片 / 滚轮照常）。
     /// </summary>
-    public bool SelectionOnly { get; private set; }
+    public bool AnnotationsOnly { get; private set; }
 
-    /// <summary>切到 / 退出隐形文字层。</summary>
-    public void SetSelectionOnly(bool on)
+    /// <summary>切到 / 退出只画标注模式。</summary>
+    public void SetAnnotationsOnly(bool on)
     {
-        if (SelectionOnly == on) return;
-        SelectionOnly = on;
+        if (AnnotationsOnly == on) return;
+        AnnotationsOnly = on;
         _hoverLine = -1;
         _dragLine = -1;
         _dragging = false;
-        Cursor = on ? Cursors.IBeam : Cursors.Arrow;
+        Cursor = on ? Cursors.Arrow : Cursors.IBeam;
         InvalidateVisual();
     }
 
@@ -291,17 +290,27 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
     {
         var bounds = new Rect(0, 0, ImageWidth * Zoom, ImageHeight * Zoom);
 
+        // 关闭文字层后只留标注：不换底、不画文字 / 填充 / 选区 / 悬停，底下的原图照旧。
+        if (AnnotationsOnly)
+        {
+            if (_annotations is { Empty: false } only && _translation == null)
+            {
+                dc.PushTransform(new ScaleTransform(Zoom, Zoom));
+                PinTextAnnotationPainter.PaintHighlights(dc, only, RangeRect);
+                PinTextAnnotationPainter.PaintLines(dc, only, RangeRect);
+                dc.Pop();
+            }
+
+            return;
+        }
+
         // 译文画进原图时底图是截图本身（上游 originalImageTranslation 的画布）。
         // 文字层默认也用原图作底（上游 OcrPresentationMode::BackgroundAndText）：原图 + 每行填充 + 文字，
         // 看起来就是「同一张图，字更清楚」；没有原图才退回白纸（纯文本结果页）。
-        // 隐形文字层什么都不铺：底下的原图就是底图（照上游 SelectionOnly）。
-        if (!SelectionOnly)
-        {
-            if ((ImageBase || TranslationOnImage) && _sourceImage is ImageSource source)
-                dc.DrawImage(source, bounds);
-            else
-                dc.DrawRectangle(Brushes.White, null, bounds);
-        }
+        if ((ImageBase || TranslationOnImage) && _sourceImage is ImageSource source)
+            dc.DrawImage(source, bounds);
+        else
+            dc.DrawRectangle(Brushes.White, null, bounds);
 
         dc.PushTransform(new ScaleTransform(Zoom, Zoom));
 
@@ -314,7 +323,7 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
             PinTextAnnotationPainter.PaintHighlights(dc, annotations, RangeRect);
 
         // 1) 文字区域的底：模糊（fill_style = blur）或逐行估出来的底色（background_fill）
-        if (!SelectionOnly && FillBackground)
+        if (FillBackground)
         {
             bool blur = OcrFillStyle.IsBlur(FillStyle);
             for (int i = 0; i < layer.Count; i++)
@@ -334,15 +343,15 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         }
 
         // 2) 反向文字遮罩：整块压暗、字形区域留空（上游 setTextHighlighting 的 viewport - textRegions）
-        if (!SelectionOnly && HighlightText) DrawTextHighlight(dc, layer, text);
+        if (HighlightText) DrawTextHighlight(dc, layer, text);
 
         // 3) 悬停：整行铺一层更淡的高亮（系统文本选择的观感；虚线框像「贴纸」）。
         //    压在文字下面画，字本身不受影响。
-        if (!SelectionOnly && _translation == null && _hoverLine >= 0 && _hoverLine < layer.Count)
+        if (_translation == null && _hoverLine >= 0 && _hoverLine < layer.Count)
             dc.DrawRectangle(new SolidColorBrush(PrimaryColor(0.12)), null, BoxOf(layer[_hoverLine]));
 
         // 4) 文字
-        for (int i = 0; i < layer.Count && !SelectionOnly; i++)
+        for (int i = 0; i < layer.Count; i++)
         {
             OcrTextLine line = layer[i];
             string content = i < text.Count ? text[i] : line.Text;
@@ -364,7 +373,7 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         {
             DrawSelection(dc, text, selStartLine, selStartChar, selEndLine, selEndChar);
         }
-        else if (!SelectionOnly && _translation == null && _model != null && IsKeyboardFocusWithin)
+        else if (_translation == null && _model != null && IsKeyboardFocusWithin)
         {
             DrawCaret(dc, text);
         }
@@ -710,20 +719,8 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
     }
 
     /// <summary>
-    /// 隐形文字层只让文字行可点：空白处不命中，鼠标落到贴图窗口上照常拖动窗口。
-    /// </summary>
-    protected override HitTestResult HitTestCore(PointHitTestParameters hitTestParameters)
-    {
-        if (!SelectionOnly) return base.HitTestCore(hitTestParameters);
-
-        Point point = hitTestParameters.HitPoint;
-        if (point.X < 0 || point.Y < 0 || point.X > ActualWidth || point.Y > ActualHeight) return null!;
-        return HitTest(point).Line >= 0 ? new PointHitTestResult(this, point) : null!;
-    }
-
-    /// <summary>
     /// 当前选区在**画布 DIP**（未含 RenderTransform）里的外接矩形；没有选区返回 <c>null</c>。
-    /// 隐形文字层用它把「复制」小按钮摆在选区旁边。
+    /// 文字层用它把「复制 / 标注」工具条摆在选区旁边。
     /// </summary>
     internal Rect? SelectionBounds()
     {

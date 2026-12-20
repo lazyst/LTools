@@ -22,17 +22,20 @@ namespace LTools.Views.CapturePro;
 /// 可拖动选择、复制、双击一行直接复制。坐标 = 源图像素 × (<c>_zoom / _scale</c>)。
 /// </para>
 /// <para>
-/// **隐形文字层**（<c>text_selection_on_recognition_results = always</c>，P9-d2）：不换底、不画字，
-/// 原图看起来一点没变，但文字能直接拖选 + 复制（照上游 <c>RenderingMode::SelectionOnly</c>）。
-/// 两套形态共用同一份 <see cref="OcrTextEditModel"/>，切换时只是换画布的渲染模式。
+/// **关闭「显示文字」= 纯原图**：文字层收起、选区清空、复制 / 标注工具条收起，任何位置都不再
+/// 拦截鼠标（拖动 / 滚轮 / 菜单照旧）。识别结果留着，再点「显示文字」秒开。
+/// </para>
+/// <para>
+/// **已画注记在关闭态仍可见**：只铺一层不接鼠标、不参与选中的标注覆盖层
+/// （<see cref="CaptureOcrCanvas.SetAnnotationsOnly"/>），不影响拖动 / 缩放。
 /// </para>
 /// <para>
 /// **识别只按需跑**：贴图贴上来**不做**任何后台识别（用户要求：贴图不要自动文字识别）。
-/// 第一次点「显示文字」才去识别，结果留着，退出再进不必重跑。识别完的隐形文字层同样复用这份结果。
+/// 第一次点「显示文字」才去识别，结果留着，退出再进不必重跑。
 /// </para>
 /// <para>
 /// **鼠标可达的出口**：贴图不抢焦点（<c>WS_EX_NOACTIVATE</c>），键盘 Ctrl+C 走不到这里，
-/// 所以出口都挂在右键菜单与双击上（文字层），隐形层另有选区旁的小按钮（照上游：贴图上没有常驻底栏）。
+/// 所以出口都挂在右键菜单与双击上（文字层），选区旁另有复制 / 标注工具条。
 /// </para>
 /// </remarks>
 public partial class CapturePinWindow
@@ -52,10 +55,10 @@ public partial class CapturePinWindow
     /// <summary>识别轮次：退出 / 关窗 / 换图都会加一，在途结果回来时据此丢弃。</summary>
     private int _ocrRun;
 
-    // —— 隐形文字层（识别结果可直接划选）——
+    // —— 关闭态标注覆盖层（只画已画的注记，不接鼠标、不参与选中）——
 
-    private bool _hiddenTextSelection;
-    private string _hiddenText = "";         // 当前选中的文字（chip 显隐 / 冒烟断言用）
+    private bool _annotationOverlay;
+    private string _selectedText = "";      // 当前选中的文字（工具条字数 / 冒烟断言用）
 
     // —— 快速文字标注（P9-d3，照上游 screenshotpinnedtextannotation.cpp）——
 
@@ -83,11 +86,11 @@ public partial class CapturePinWindow
     /// <summary>文字层真的铺在贴图上（识别缓存 Ready 但已退出时是 false；菜单勾选只认它）。</summary>
     internal bool OcrActive => _ocrMode && _ocrModel != null && _ocrPhase == PinOcrPhase.Ready;
 
-    /// <summary>隐形文字层铺着没有（原图上能直接划选文字）。</summary>
-    internal bool HiddenTextSelection => _hiddenTextSelection;
+    /// <summary>关闭态标注覆盖层铺着没有（只画已画的注记，不接鼠标）。</summary>
+    internal bool AnnotationOverlayVisible => _annotationOverlay;
 
-    /// <summary>隐形文字层当前选中的文字（空串 = 没选）。</summary>
-    internal string HiddenSelectionText => _hiddenText;
+    /// <summary>文字层当前选中的文字（空串 = 没选）。</summary>
+    internal string OcrSelectionText => _ocrModel?.SelectionText() ?? "";
 
     /// <summary>菜单用的阶段（超出识别上限时直接是「尺寸过大」）。</summary>
     internal PinOcrPhase OcrPhase =>
@@ -147,7 +150,7 @@ public partial class CapturePinWindow
         ExitHideToTop();
         if (_thumb) SetThumbnail(false);
 
-        HideHiddenTextLayer();                  // 文字层接管这块画布
+        HideAnnotationOverlay();               // 文字层接管这块画布
         _ocrMode = true;
         EnsureOcrSubscribed();
         ApplyOcrChrome();
@@ -162,7 +165,7 @@ public partial class CapturePinWindow
         _ = RecognizeAsync();
     }
 
-    /// <summary>退出文字层（窗口回到可拖动 / 可缩放的贴图）。识别结果留着，下次秒开。</summary>
+    /// <summary>退出文字层：回到纯原图（拖动 / 缩放 / 菜单照旧）。识别结果留着，下次秒开。</summary>
     internal void ExitOcrMode()
     {
         if (!_ocrMode) return;
@@ -171,19 +174,23 @@ public partial class CapturePinWindow
         _ocrRun++;                              // 在途识别结果作废
         if (_ocrPhase == PinOcrPhase.Busy) _ocrPhase = PinOcrPhase.Idle;
 
-        OcrCanvas.Visibility = Visibility.Collapsed;
-        OcrCanvas.SetSelectionOnly(false);
+        _annotationStyleOpen = false;
+        _selectedText = "";
+        _ocrModel?.ClearSelection();            // 关闭态不许留选区
+        CollapseSelectionBar();
 
+        OcrCanvas.Visibility = Visibility.Collapsed;
+        OcrCanvas.SetAnnotationsOnly(false);
         ApplyCursor();
         RefreshHoverChrome();
-        SyncHiddenTextLayer();                  // 有结果就换回隐形层（设置允许时）
+        SyncAnnotationOverlay();                // 有注记就只留一层不接鼠标的标注覆盖层
     }
 
     /// <summary>换图之后文字层对不上了：退出并把缓存清干净（标注 / 拖放替换都要调）。</summary>
     private void ResetOcrCache()
     {
         ExitOcrMode();
-        HideHiddenTextLayer();
+        HideAnnotationOverlay();
         _annotationPending = "";                // 换图 = 换了源，贴回载荷也作废
         ClearAnnotations(persist: true);        // 源文本没了，标注也留不住（照上游 clearTextAnnotations）
         _ocrPhase = PinOcrPhase.Idle;
@@ -191,7 +198,8 @@ public partial class CapturePinWindow
         _ocrLayer = Array.Empty<OcrTextLine>();
         _ocrText = "";
         OcrCanvas.Visibility = Visibility.Collapsed;
-        OcrCanvas.SetSelectionOnly(false);
+        OcrCanvas.SetAnnotationsOnly(false);
+        OcrCanvas.IsHitTestVisible = true;
     }
 
     // ============ 识别 ============
@@ -230,7 +238,7 @@ public partial class CapturePinWindow
         if (!IsVisible) return;
         if (!_ocrMode) return;
 
-        StoreOcrResult(result, show: true);
+        StoreOcrResult(result);
     }
 
     /// <summary>
@@ -239,13 +247,10 @@ public partial class CapturePinWindow
     internal void ApplyOcrResult(RecognizeResult result)
     {
         if (!_ocrMode) return;
-        StoreOcrResult(result, show: true);
+        StoreOcrResult(result);
     }
 
-    /// <summary>把一份识别结果只铺进隐形文字层（冒烟夹具用：不经过异步）。</summary>
-    internal void ApplyHiddenOcrResult(RecognizeResult result) => StoreOcrResult(result, show: false);
-
-    private void StoreOcrResult(RecognizeResult result, bool show)
+    private void StoreOcrResult(RecognizeResult result)
     {
         var layer = result.TextLayer.Count > 0 ? result.TextLayer : OcrTextLayer.FromLines(result.Lines);
         if (layer.Count == 0)
@@ -254,13 +259,6 @@ public partial class CapturePinWindow
             _ocrLayer = Array.Empty<OcrTextLine>();
             _ocrText = "";
             ClearAnnotations(persist: true);    // 没有文字就没有标注
-
-            if (!show)
-            {
-                SyncHiddenTextLayer();
-                return;
-            }
-
             FailOcrLayer(PinOcrPhase.Empty);
             ToastService.Show(PinOcr.EmptyHint, "贴图文字", 2600, ToastKind.warning, key: "pin-ocr");
             return;
@@ -277,13 +275,6 @@ public partial class CapturePinWindow
         _ocrPhase = PinOcrPhase.Ready;
 
         BindAnnotations();                      // 源文本到位：绑定 / 校验标注（贴回时按指纹恢复）
-
-        if (!show)
-        {
-            SyncHiddenTextLayer();
-            return;
-        }
-
         ShowOcrLayer();
     }
 
@@ -292,11 +283,16 @@ public partial class CapturePinWindow
     {
         _ocrMode = false;
         _ocrPhase = phase;
+        _annotationStyleOpen = false;
+        _selectedText = "";
+        _ocrModel?.ClearSelection();
+        CollapseSelectionBar();
         OcrCanvas.Visibility = Visibility.Collapsed;
-        OcrCanvas.SetSelectionOnly(false);
+        OcrCanvas.SetAnnotationsOnly(false);
+        OcrCanvas.IsHitTestVisible = true;
         ApplyCursor();
         RefreshHoverChrome();
-        SyncHiddenTextLayer();
+        SyncAnnotationOverlay();
     }
 
     /// <summary>把缓存的结果铺成文字层（原图作底 + 每行填充与文字）。</summary>
@@ -304,7 +300,8 @@ public partial class CapturePinWindow
     {
         if (_ocrModel == null || _ocrLayer.Count == 0) return;
 
-        OcrCanvas.SetSelectionOnly(false);
+        OcrCanvas.SetAnnotationsOnly(false);
+        OcrCanvas.IsHitTestVisible = true;
         OcrCanvas.Attach(_ocrModel, _ocrLayer, _content.PixelWidth, _content.PixelHeight);
         OcrCanvas.SetSourceImage(_content);
         OcrCanvas.SetImageBase(true);      // 原图作底（不是白纸）：字更清楚，图还是那张图
@@ -317,105 +314,109 @@ public partial class CapturePinWindow
         OcrCanvas.InvalidateVisual();
     }
 
-    // ============ 隐形文字层 ============
+    // ============ 关闭态标注覆盖层 ============
 
     /// <summary>
-    /// 按设置铺 / 收隐形文字层（照上游 <c>synchronizeHiddenTextSelection</c>）：
-    /// 只有「始终可划选」+ 不在文字层 / 缩略图 / 取景框 / 实时贴图里 + 已有结果时才铺。
+    /// 按状态铺 / 收关闭态标注覆盖层：文字层关着、有注记、有识别缓存的源文本、且不在
+    /// 缩略图 / 取景框 / 实时贴图里时才铺。只画注记，<c>IsHitTestVisible=false</c>、无选区、无工具条。
     /// </summary>
-    /// <remarks>
-    /// 有标注时即使「可划选」关着也要铺：标注画在这层上（照上游：标注与划选是两种用途，
-    /// 关掉划选不该把已经画好的标注藏起来）。那种情况下画布不接鼠标，点击照旧拖动窗口。
-    /// </remarks>
-    internal void SyncHiddenTextLayer()
+    internal void SyncAnnotationOverlay()
     {
-        bool selectable = PinSettings.SelectsOnImage;
-        bool hasAnnotations = _annotations is { Empty: false };
-
-        bool enabled = (selectable || hasAnnotations) && !_ocrMode && !_thumb && !_live && !_viewport &&
-                       IsVisible && _ocrModel != null && _ocrPhase == PinOcrPhase.Ready &&
-                       _ocrLayer.Count > 0;
+        bool enabled = PinOcr.AnnotationOverlayEnabled(
+            hasAnnotations: _annotations is { Empty: false },
+            ocrMode: _ocrMode,
+            thumbnail: _thumb,
+            live: _live,
+            viewport: _viewport,
+            visible: IsVisible,
+            hasResult: _ocrModel != null && _ocrPhase == PinOcrPhase.Ready && _ocrLayer.Count > 0);
 
         if (!enabled)
         {
-            HideHiddenTextLayer();
+            HideAnnotationOverlay();
             return;
         }
 
         EnsureOcrSubscribed();
 
-        if (!_hiddenTextSelection)
+        if (!_annotationOverlay)
         {
-            _hiddenTextSelection = true;
+            _annotationOverlay = true;
+            _selectedText = "";
+            _ocrModel!.ClearSelection();
             OcrCanvas.Attach(_ocrModel!, _ocrLayer, _content.PixelWidth, _content.PixelHeight);
-            OcrCanvas.SetFillBackground(false);
-            OcrCanvas.SetSelectionOnly(true);
+            OcrCanvas.SetAnnotationsOnly(true);
             OcrCanvas.SetAnnotations(_annotations);
             OcrCanvas.Visibility = Visibility.Visible;
         }
 
-        OcrCanvas.IsHitTestVisible = selectable;   // 不能划选时把点击让给窗口（拖动 / 缩放）
+        OcrCanvas.SetAnnotationsOnly(true);
+        OcrCanvas.IsHitTestVisible = false;
         ApplyOcrGeometry();
-        RefreshHiddenBar();
+        CollapseSelectionBar();
     }
 
-    /// <summary>收起隐形文字层（不清识别结果）。</summary>
-    private void HideHiddenTextLayer()
+    /// <summary>收起关闭态标注覆盖层（不清识别结果与注记）。</summary>
+    private void HideAnnotationOverlay()
     {
         _annotationStyleOpen = false;
-        HiddenStylePanel.Visibility = Visibility.Collapsed;
+        SelectionStylePanel.Visibility = Visibility.Collapsed;
 
-        if (!_hiddenTextSelection)
+        if (!_annotationOverlay)
         {
-            HiddenBar.Visibility = Visibility.Collapsed;
+            CollapseSelectionBar();
             return;
         }
 
-        _hiddenTextSelection = false;
-        _hiddenText = "";
+        _annotationOverlay = false;
+        _selectedText = "";
         _ocrModel?.ClearSelection();
-        HiddenBar.Visibility = Visibility.Collapsed;
+        CollapseSelectionBar();
         OcrCanvas.IsHitTestVisible = true;
-        OcrCanvas.SetSelectionOnly(false);
+        OcrCanvas.SetAnnotationsOnly(false);
         OcrCanvas.Visibility = Visibility.Collapsed;
     }
 
-    /// <summary>
-    /// 选区变了 / 几何变了：把工具栏摆到选区右下（放不下翻上方），并按设置决定
-    /// 「复制」之外那四个标注开关显不显示（照上游 <c>screenshotquicktextannotationtoolbar</c>）。
-    /// </summary>
-    private void RefreshHiddenBar()
+    private void CollapseSelectionBar()
     {
-        if (!_hiddenTextSelection)
+        SelectionBar.Visibility = Visibility.Collapsed;
+        SelectionStylePanel.Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>
+    /// 文字层选区变了 / 几何变了：把复制 / 标注工具条摆到选区右下（放不下翻上方），
+    /// 四个标注开关只在「快速标注设置开着 + 已经有源文本」时出现。关闭态一律收起。
+    /// </summary>
+    internal void RefreshSelectionBar()
+    {
+        if (!PinOcr.SelectionBarEnabled(_ocrMode, _ocrModel is { HasSelection: true }))
         {
-            HiddenBar.Visibility = Visibility.Collapsed;
-            HiddenStylePanel.Visibility = Visibility.Collapsed;
+            _annotationStyleOpen = false;
+            CollapseSelectionBar();
             return;
         }
 
-        _hiddenText = _ocrModel?.SelectionText() ?? "";
-        Rect? bounds = _hiddenText.Length > 0 ? OcrCanvas.SelectionBounds() : null;
+        _selectedText = _ocrModel?.SelectionText() ?? "";
+        Rect? bounds = _selectedText.Length > 0 ? OcrCanvas.SelectionBounds() : null;
 
-        // 四个标注开关只在「隐形层可划选 + 设置开着 + 已经有源文本」时出现
-        bool annotate = bounds != null && _annotations != null && PinSettings.SelectsOnImage &&
-                        PinSettings.QuickAnnotationForSelectedText;
+        // 四个标注开关只在「文字层有选区 + 设置开着 + 已经有源文本」时出现
+        bool annotate = bounds != null && _annotations != null && PinSettings.QuickAnnotationForSelectedText;
 
         SetAnnotationButtonsVisible(annotate);
         if (annotate) SyncAnnotationButtons();
         else _annotationStyleOpen = false;
 
-        HiddenBarText.Text = _hiddenText.Length > 0 ? $"已选 {_hiddenText.Length} 字" : "已选文字";
+        SelectionBarText.Text = _selectedText.Length > 0 ? $"已选 {_selectedText.Length} 字" : "已选文字";
 
         if (bounds == null)
         {
-            HiddenBar.Visibility = Visibility.Collapsed;
-            HiddenStylePanel.Visibility = Visibility.Collapsed;
+            CollapseSelectionBar();
             return;
         }
 
-        HiddenBar.Visibility = Visibility.Visible;
-        HiddenBar.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        Size size = HiddenBar.DesiredSize;
+        SelectionBar.Visibility = Visibility.Visible;
+        SelectionBar.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        Size size = SelectionBar.DesiredSize;
 
         Point topLeft = OcrCanvas.TranslatePoint(new Point(bounds.Value.X, bounds.Value.Y), this);
         Point bottomRight = OcrCanvas.TranslatePoint(new Point(bounds.Value.Right, bounds.Value.Bottom), this);
@@ -426,52 +427,39 @@ public partial class CapturePinWindow
 
         x = Math.Clamp(x, 6, Math.Max(6, Width - size.Width - 6));
         y = Math.Clamp(y, 6, Math.Max(6, Height - size.Height - 6));
-        System.Windows.Controls.Canvas.SetLeft(HiddenBar, x);
-        System.Windows.Controls.Canvas.SetTop(HiddenBar, y);
+        System.Windows.Controls.Canvas.SetLeft(SelectionBar, x);
+        System.Windows.Controls.Canvas.SetTop(SelectionBar, y);
 
-        HiddenStylePanel.Visibility = annotate && _annotationStyleOpen
+        SelectionStylePanel.Visibility = annotate && _annotationStyleOpen
             ? Visibility.Visible
             : Visibility.Collapsed;
-        if (HiddenStylePanel.Visibility == Visibility.Visible) PositionAnnotationStylePanel();
+        if (SelectionStylePanel.Visibility == Visibility.Visible) PositionAnnotationStylePanel();
     }
 
-    /// <summary>样式面板贴在工具栏上方（上方放不下翻下方），左右跟着工具栏夹进窗口。</summary>
+    /// <summary>样式面板贴在工具条上方（上方放不下翻下方），左右跟着工具栏夹进窗口。</summary>
     private void PositionAnnotationStylePanel()
     {
-        HiddenStylePanel.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        Size size = HiddenStylePanel.DesiredSize;
+        SelectionStylePanel.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        Size size = SelectionStylePanel.DesiredSize;
 
-        double barX = System.Windows.Controls.Canvas.GetLeft(HiddenBar);
-        double barY = System.Windows.Controls.Canvas.GetTop(HiddenBar);
-        double barHeight = HiddenBar.ActualHeight > 0 ? HiddenBar.ActualHeight : HiddenBar.DesiredSize.Height;
+        double barX = System.Windows.Controls.Canvas.GetLeft(SelectionBar);
+        double barY = System.Windows.Controls.Canvas.GetTop(SelectionBar);
+        double barHeight = SelectionBar.ActualHeight > 0 ? SelectionBar.ActualHeight : SelectionBar.DesiredSize.Height;
 
         double x = Math.Clamp(barX, 6, Math.Max(6, Width - size.Width - 6));
         double y = barY - size.Height - 4;
         if (y < 6) y = barY + barHeight + 4;
         y = Math.Clamp(y, 6, Math.Max(6, Height - size.Height - 6));
 
-        System.Windows.Controls.Canvas.SetLeft(HiddenStylePanel, x);
-        System.Windows.Controls.Canvas.SetTop(HiddenStylePanel, y);
+        System.Windows.Controls.Canvas.SetLeft(SelectionStylePanel, x);
+        System.Windows.Controls.Canvas.SetTop(SelectionStylePanel, y);
     }
 
-    /// <summary>隐形文字层上按下去的位置是不是文字（是就让给划选，不拖动窗口）。</summary>
-    private bool HiddenTextHit(Point canvasPoint) =>
-        _hiddenTextSelection && OcrCanvas.HitTest(canvasPoint).Line >= 0;
-
-    /// <summary>复制隐形文字层里选中的那段（chip 按钮 / 右键菜单）。</summary>
-    internal void CopyHiddenSelection()
-    {
-        string text = _ocrModel?.SelectionText() ?? "";
-        if (text.Length == 0) return;
-
-        NativeClipboard.SetText(text);
-    }
-
-    /// <summary>取消隐形文字层的选区（chip 上的 ✕）。</summary>
-    internal void ClearHiddenSelection()
+    /// <summary>取消文字层选区（工具条上的 ✕）。</summary>
+    internal void ClearOcrSelection()
     {
         _ocrModel?.ClearSelection();
-        RefreshHiddenBar();
+        RefreshSelectionBar();
     }
 
     // ============ 快速文字标注（P9-d3） ============
@@ -531,7 +519,7 @@ public partial class CapturePinWindow
         _annotationTextSignature = "";
         _annotationStyleOpen = false;
         _annotationTool = null;
-        HiddenStylePanel.Visibility = Visibility.Collapsed;
+        SelectionStylePanel.Visibility = Visibility.Collapsed;
 
         if (_annotations == null || _annotations.Empty) return;
 
@@ -565,8 +553,7 @@ public partial class CapturePinWindow
         OcrCanvas.InvalidateAnnotations();
         PersistAnnotations();
         SyncAnnotationButtons();
-        RefreshHiddenBar();
-        SyncHiddenTextLayer();                 // 只有标注、不能划选时也要把画布铺出来
+        RefreshSelectionBar();
         return true;
     }
 
@@ -593,17 +580,17 @@ public partial class CapturePinWindow
 
     private IEnumerable<(Button Button, PinTextAnnotationTool Tool)> AnnotationButtons()
     {
-        yield return (HiddenHighlightBtn, PinTextAnnotationTool.Highlight);
-        yield return (HiddenWavyBtn, PinTextAnnotationTool.WavyUnderline);
-        yield return (HiddenUnderlineBtn, PinTextAnnotationTool.Underline);
-        yield return (HiddenStrikeBtn, PinTextAnnotationTool.Strikethrough);
+        yield return (SelectionHighlightBtn, PinTextAnnotationTool.Highlight);
+        yield return (SelectionWavyBtn, PinTextAnnotationTool.WavyUnderline);
+        yield return (SelectionUnderlineBtn, PinTextAnnotationTool.Underline);
+        yield return (SelectionStrikeBtn, PinTextAnnotationTool.Strikethrough);
     }
 
     private void SetAnnotationButtonsVisible(bool on)
     {
         Visibility visibility = on ? Visibility.Visible : Visibility.Collapsed;
         foreach (var (button, _) in AnnotationButtons()) button.Visibility = visibility;
-        HiddenStyleBtn.Visibility = visibility;
+        SelectionStyleBtn.Visibility = visibility;
     }
 
     /// <summary>按选区回显四个按钮的激活态（<c>Tag="Active"</c> 走 <c>PinBarBtn</c> 的模板触发器）。</summary>
@@ -621,7 +608,7 @@ public partial class CapturePinWindow
     private void BuildAnnotationStylePanel(PinTextAnnotationTool tool)
     {
         PinTextAnnotationStyle style = PinSettings.AnnotationStyle(tool);
-        var body = HiddenStyleBody;
+        var body = SelectionStyleBody;
         body.Children.Clear();
 
         body.Children.Add(new TextBlock
@@ -752,7 +739,7 @@ public partial class CapturePinWindow
     /// </summary>
     private void OnOcrLineDoubleClicked(int line)
     {
-        if (!_ocrMode || _ocrModel == null) return;      // 隐形文字层双击只是选整行，不弹窗不复制
+        if (!_ocrMode || _ocrModel == null) return;
         string text = _ocrModel.SelectionText();
         if (text.Length == 0 && line >= 0 && line < _ocrModel.LineCount) text = _ocrModel.Lines[line];
         if (text.Length == 0) return;
@@ -762,7 +749,7 @@ public partial class CapturePinWindow
 
     private void OnOcrSelectionChanged()
     {
-        RefreshHiddenBar();
+        RefreshSelectionBar();
     }
 
     private void OnOcrModelChanged()
@@ -778,7 +765,7 @@ public partial class CapturePinWindow
                 BindAnnotations();              // 指纹跟着新文本走（同一份源重复绑定是空操作）
             }
         }
-        RefreshHiddenBar();
+        RefreshSelectionBar();
     }
 
     /// <summary>文字层的显隐（阶段一变就调）。</summary>
@@ -788,11 +775,11 @@ public partial class CapturePinWindow
     }
 
     /// <summary>
-    /// 文字层 / 隐形层跟着贴图的缩放与平移走（同一套几何：源图像素 × _zoom ÷ _scale）。
+    /// 文字层 / 关闭态标注覆盖层跟着贴图的缩放与平移走（同一套几何：源图像素 × _zoom ÷ _scale）。
     /// </summary>
     private void ApplyOcrGeometry()
     {
-        if (!_ocrMode && !_hiddenTextSelection) return;
+        if (!_ocrMode && !_annotationOverlay) return;
 
         // 位置 = 与图片相同的偏移；缩放 = 物理像素 → DIP（图本身是按 _baseWidth = 像素 ÷ _scale 铺的）
         _ocrPan ??= new TranslateTransform();
@@ -801,7 +788,7 @@ public partial class CapturePinWindow
         OcrCanvas.RenderTransform = _ocrPan;
         OcrCanvas.SetZoom(_zoom / Math.Max(0.01, _scale));
 
-        if (_hiddenTextSelection) RefreshHiddenBar();
+        if (_ocrMode) RefreshSelectionBar();
     }
 
 
@@ -825,9 +812,9 @@ public partial class CapturePinWindow
     }
 
 
-    private void HiddenCopy_Click(object sender, RoutedEventArgs e) => CopyHiddenSelection();
+    private void SelectionCopy_Click(object sender, RoutedEventArgs e) => CopyOcrSelection();
 
-    private void HiddenClear_Click(object sender, RoutedEventArgs e) => ClearHiddenSelection();
+    private void SelectionClear_Click(object sender, RoutedEventArgs e) => ClearOcrSelection();
 
     /// <summary>四个标注开关：整段已有就整段去掉，否则整段加上（照上游 <c>toggle</c>）。</summary>
     private void AnnotateTool_Click(object sender, RoutedEventArgs e)
@@ -844,14 +831,14 @@ public partial class CapturePinWindow
         if (_annotationStyleOpen)
         {
             _annotationStyleOpen = false;
-            HiddenStylePanel.Visibility = Visibility.Collapsed;
+            SelectionStylePanel.Visibility = Visibility.Collapsed;
             return;
         }
 
         _annotationTool ??= PinTextAnnotationTool.Highlight;
         _annotationStyleOpen = true;
         BuildAnnotationStylePanel(_annotationTool.Value);
-        RefreshHiddenBar();
+        RefreshSelectionBar();
     }
 
     /// <summary>关窗前把在途识别作废（手柄 / 选区工具条都是本窗口的控件，不用单独收）。</summary>
@@ -859,6 +846,6 @@ public partial class CapturePinWindow
     {
         _ocrRun++;
         _ocrMode = false;
-        _hiddenTextSelection = false;
+        _annotationOverlay = false;
     }
 }

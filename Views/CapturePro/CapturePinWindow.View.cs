@@ -49,7 +49,7 @@ public partial class CapturePinWindow
         ApplyFrame();
         ApplyCursor();
         RefreshHoverChrome();
-        SyncHiddenTextLayer();          // 取景框里拖动是平移内容，文字划选先收起
+        SyncAnnotationOverlay();       // 取景框里不铺标注覆盖层（拖动是平移内容）
     }
 
     /// <summary>工作区（窗口所在显示器的 DIP 矩形）。</summary>
@@ -170,8 +170,8 @@ public partial class CapturePinWindow
     {
         Title = $"贴图 {PinMath.ZoomPercent(_zoom)}%";
 
-        // 文字层 / 隐形文字层跟着同一套几何走（源图像素 × _zoom ÷ _scale，平移共用 PanTransform）
-        if (_ocrMode || _hiddenTextSelection) ApplyOcrGeometry();
+        // 文字层 / 关闭态标注覆盖层跟着同一套几何走（源图像素 × _zoom ÷ _scale，平移共用 PanTransform）
+        if (_ocrMode || _annotationOverlay) ApplyOcrGeometry();
 
         // 圆角跟着缩放走（图里的圆角是成品图像素，窗口描边要用当前 DIP 半径）
         Frame.CornerRadius = new CornerRadius(_thumb ? 0 : _appearance.RadiusDip(_scale, _zoom));
@@ -314,7 +314,7 @@ public partial class CapturePinWindow
         ApplyCursor();
         RefreshHoverChrome();
         RefreshBadges();                              // 方块里不挂徽标
-        SyncHiddenTextLayer();                        // 83 DIP 的方块里不划选文字
+        SyncAnnotationOverlay();                        // 83 DIP 的方块里不铺标注覆盖层
     }
 
     // ============ 标注 ============

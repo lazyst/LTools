@@ -77,7 +77,11 @@ internal static partial class Program
             Check(Text("ZoomMode") == "mouse_position", "滚轮缩放锚点默认光标位置");
             Check(Number("ZoomStepPercent") == 10, "滚轮缩放步长默认 10%");
             Check(Number("OpacityStepPercent") == 5, "滚轮不透明度步长默认 5%");
-            Check(Text("TextSelectionMode") == "always", "识别结果默认「始终」可划选（上游 always）");
+            Check(pinSettingsType.GetProperty("TextSelectionMode", Stat) == null &&
+                  pinSettingsType.GetMethod("SetTextSelectionMode", Stat) == null,
+                "不再有识别结果可划选设置（只保留「显示文字」里可划选）");
+            Check(asm.GetType("LTools.Config.PinToScreenFile")!.GetProperty("TextSelectionOnRecognitionResults") == null,
+                "TextSelectionOnRecognitionResults 配置字段已删除");
             Check(Text("DuplicateMode") == "shake_window", "贴到重复内容默认「抖一下」（上游 shake_window）");
             Check(Flag("AutoResizeWindow"), "贴图超大默认自动缩小（上游 true）");
             Check(Col("BorderColor") == Color.FromArgb(0xFF, 0xDB, 0xDB, 0xDB), "边框色默认 #DBDBDB");
@@ -87,6 +91,16 @@ internal static partial class Program
             Check(Col("ShadowActiveColor") == Color.FromArgb(0xFF, 0x69, 0xB1, 0xFF), "活动阴影色默认 #69B1FF");
             Check(Col("LockedShadowColor") == Color.FromArgb(0xFF, 0xFA, 0xAD, 0x14), "锁定阴影色默认 #FAAD14");
             Check(!File.Exists(settingsFile), "只读默认值不会平白落一份 settings.json");
+
+            // 旧配置里残留已删除的 TextSelectionOnRecognitionResults：不报错、不产生第二套行为
+            File.WriteAllText(settingsFile,
+                "{\"PinToScreen\":{\"TextSelectionOnRecognitionResults\":\"only_when_displayed\",\"AutoResizeWindow\":false}}");
+            Invalidate();
+            Check(!Flag("AutoResizeWindow"), "旧配置里的其他字段照常读");
+            Check(Flag("ShowBorderByDefault"), "旧配置缺项照常回落默认");
+            File.Delete(settingsFile);
+            Invalidate();
+            Check(!File.Exists(settingsFile), "旧配置兼容检查后清掉临时 settings.json");
 
             // 阴影带宽与峰值照上游 screenshotshadowprofile.h
             double marginPhysical = (double)shadowType.GetField("MarginPhysical", Stat)!.GetValue(null)!;
@@ -115,27 +129,22 @@ internal static partial class Program
             Check(File.ReadAllText(settingsFile).Contains("\"BorderColor\": \"#010203FF\""),
                 "颜色按 #RRGGBBAA 落盘");
 
-            // P9-d2 三项：写入即落盘 + 归一化
-            Set("SetTextSelectionMode", "only_when_displayed");
+            // P9-d2 两项：写入即落盘 + 归一化
             Set("SetDuplicateMode", "restore_last_closed_window");
             Set("SetAutoResizeWindow", false);
             Invalidate();
-            Check(Text("TextSelectionMode") == "only_when_displayed", "划选模式写成 only_when_displayed");
-            Check(!Flag("SelectsOnImage"), "only_when_displayed = 不在图片上直接划选");
             Check(Text("DuplicateMode") == "restore_last_closed_window", "重复内容写成贴回最近关闭");
             Check(!Flag("AutoResizeWindow"), "关掉自动缩小存得住");
             string json2 = File.ReadAllText(settingsFile);
-            Check(json2.Contains("\"TextSelectionOnRecognitionResults\": \"only_when_displayed\""),
-                "settings.json 写着 TextSelectionOnRecognitionResults");
+            Check(!json2.Contains("TextSelectionOnRecognitionResults"),
+                "settings.json 不再写 TextSelectionOnRecognitionResults");
             Check(json2.Contains("\"DuplicateContentAction\": \"restore_last_closed_window\""),
                 "settings.json 写着 DuplicateContentAction");
             Check(json2.Contains("\"AutoResizeWindow\": false"), "settings.json 写着 AutoResizeWindow = false");
 
-            // 乱写回落：划选回「始终」、重复内容回「抖一下」
-            Set("SetTextSelectionMode", "sometimes");
+            // 乱写回落：重复内容回「抖一下」
             Set("SetDuplicateMode", "garbage");
             Invalidate();
-            Check(Text("TextSelectionMode") == "always", "认不出的划选模式回落「始终」");
             Check(Text("DuplicateMode") == "shake_window", "认不出的重复内容回落「抖一下」");
             Set("SetAutoResizeWindow", true);
             Invalidate();
@@ -192,11 +201,9 @@ internal static partial class Program
             Check(Label("PinBorderColorText")?.Text == "#DBDBDBFF", "边框色回显 #DBDBDBFF");
             Check(Label("PinLockedShadowColorText")?.Text == "#FAAD14FF", "锁定阴影色回显 #FAAD14FF");
 
-            // P9-d2 三项在设置页的控件
+            // P9-d2 两项在设置页的控件
             Check(Box("PinAutoResizeBox")?.IsChecked == true, "「贴图比屏幕大时自动缩小」回显为勾上");
-            Check(Combo("PinTextSelectionCombo")?.Items.Count == 2, "划选下拉两项");
-            Check(Combo("PinTextSelectionCombo")?.SelectedItem is ComboBoxItem { Tag: "always" },
-                "划选回显「始终」");
+            Check(settings!.FindName("PinTextSelectionCombo") == null, "设置页不再有「识别结果可划选」下拉");
             Check(Combo("PinDuplicateCombo")?.Items.Count == 4, "重复内容下拉四项");
             Check(Combo("PinDuplicateCombo")?.SelectedItem is ComboBoxItem { Tag: "shake_window" },
                 "重复内容回显「抖一下」");
@@ -206,13 +213,6 @@ internal static partial class Program
             Check(!Flag("AutoResizeWindow"), "取消「自动缩小」立刻写进设置");
             Box("PinAutoResizeBox")!.IsChecked = true;
             Pump(settings);
-
-            Combo("PinTextSelectionCombo")!.SelectedIndex = 0;      // only_when_displayed
-            Pump(settings);
-            Check(Text("TextSelectionMode") == "only_when_displayed", "下拉切「只在文字层里可划选」立刻写进设置");
-            Combo("PinTextSelectionCombo")!.SelectedIndex = 1;      // always
-            Pump(settings);
-            Check(Text("TextSelectionMode") == "always", "切回「始终」立刻写回");
 
             Combo("PinDuplicateCombo")!.SelectedIndex = 2;          // restore_last_closed_window
             Pump(settings);
