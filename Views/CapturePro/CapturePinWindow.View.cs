@@ -4,6 +4,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using LTools.Features;
 using LTools.Features.CapturePro;
+using LTools.Native;
 using LTools.Views.Controls;
 
 namespace LTools.Views.CapturePro;
@@ -32,8 +33,11 @@ public partial class CapturePinWindow
 
         if (on)
         {
-            var view = PinMath.ViewportSize(content, WindowSizing.WorkAreaOf(this));
-            ResizeCentered(view);
+            Rect work = CurrentWorkArea();
+            Size allowed = AllowedViewSize(work);
+            var frame = PinMath.ViewportSize(content,
+                new Rect(work.X, work.Y, allowed.Width, allowed.Height));
+            ResizeCentered(frame);
             _pan = PinMath.CenterPan(content, new Size(Width, Height));
         }
         else
@@ -51,24 +55,62 @@ public partial class CapturePinWindow
     /// <summary>工作区（窗口所在显示器的 DIP 矩形）。</summary>
     private Rect CurrentWorkArea() => WindowSizing.WorkAreaOf(this);
 
+    /// <summary>当前实际显示尺寸（DIP）；布局还没量出来时退回名义 Width / Height。</summary>
+    private Size ViewSize
+    {
+        get
+        {
+            double w = ActualWidth > 0.5 ? ActualWidth : Width;
+            double h = ActualHeight > 0.5 ? ActualHeight : Height;
+            return new Size(Math.Max(1, w), Math.Max(1, h));
+        }
+    }
+
+    /// <summary>当前显示器的 DIP 换算比例（拿不到变换时退回截图的屏幕缩放）。</summary>
+    private void DeviceScale(out double sx, out double sy)
+    {
+        sx = _scale;
+        sy = _scale;
+        if (PresentationSource.FromVisual(this)?.CompositionTarget is not { } target) return;
+        var transform = target.TransformToDevice;
+        if (transform.M11 > 0) sx = transform.M11;
+        if (transform.M22 > 0) sy = transform.M22;
+    }
+
+    /// <summary>系统最大跟踪尺寸（DIP）；拿不到 / 非法时返回正无穷（只按工作区夹）。</summary>
+    private Size SystemMaxView()
+    {
+        int width = Win32.GetSystemMetrics(Win32.SmCxMaxTrack);
+        int height = Win32.GetSystemMetrics(Win32.SmCyMaxTrack);
+        if (width <= 0 || height <= 0)
+            return new Size(double.PositiveInfinity, double.PositiveInfinity);
+        DeviceScale(out double sx, out double sy);
+        return new Size(width / sx, height / sy);
+    }
+
+    /// <summary>窗口所在显示器允许的最大尺寸：工作区与系统最大跟踪尺寸取小。</summary>
+    private Size AllowedViewSize(Rect work) => PinMath.AllowedView(work.Size, SystemMaxView());
+
     /// <summary>内容在当前缩放下的尺寸是否超过窗口（超过就可以拖动平移看别处）。</summary>
     internal bool ContentOverflow
     {
         get
         {
             var content = ContentSize;
-            return content.Width > Width + 0.5 || content.Height > Height + 0.5;
+            var view = ViewSize;
+            return content.Width > view.Width + 0.5 || content.Height > view.Height + 0.5;
         }
     }
 
     /// <summary>
-    /// 普通贴图回到「装得下就按内容、装不下就夹到工作区」的窗口尺寸，内容居中去中间那块；
+    /// 普通贴图回到「装得下就按内容、装不下就夹到允许的边界」的窗口尺寸，内容居中；
     /// 退出取景框 / 缩略图 / 换内容 / 缩放取消后都走这一处。
     /// </summary>
     private void FitNormalView()
     {
         var content = ContentSize;
-        var view = PinMath.FitView(content, CurrentWorkArea().Size);
+        Rect work = CurrentWorkArea();
+        var view = PinMath.FitView(content, AllowedViewSize(work));
         ResizeCentered(view);
         _pan = PinMath.CenterPan(content, new Size(Width, Height));
     }
@@ -77,8 +119,9 @@ public partial class CapturePinWindow
     private PinMath.ZoomFrame ZoomFrameTo(double zoom, Point at, string? mode)
     {
         Rect work = CurrentWorkArea();
-        return PinMath.ZoomTo(new Point(Left, Top), _pan, new Size(Width, Height), _zoom, zoom,
-            new Size(_baseWidth, _baseHeight), at, mode, work.Size, _viewport, work);
+        Size view = ViewSize;
+        return PinMath.ZoomTo(new Point(Left, Top), _pan, view, _zoom, zoom,
+            new Size(_baseWidth, _baseHeight), at, mode, AllowedViewSize(work), _viewport, work);
     }
 
     /// <summary>把缩放结果一次落到窗口与内容上（滚轮 / 菜单 / 快捷键共用，别各写一套）。</summary>
@@ -148,6 +191,93 @@ public partial class CapturePinWindow
         Shot.Height = content.Height;
         PanTransform.X = _pan.X;
         PanTransform.Y = _pan.Y;
+    }
+
+    /// <summary>
+    /// 真实窗口尺寸（actual view）和名义 Width / Height 不一致时（SizeChanged / 系统夹取）：
+    /// 把名义尺寸收回到实际尺寸，并用真实 view 重夹 / 居中平移，保证内容不会露底。
+    /// </summary>
+    internal void SyncActualView()
+    {
+        if (_syncingView) return;
+        double aw = ActualWidth, ah = ActualHeight;
+        if (aw < 1 || ah < 1) return;
+
+        _syncingView = true;
+        try
+        {
+            var actual = new Size(aw, ah);
+            if (Width > aw + 0.5) Width = aw;
+            if (Height > ah + 0.5) Height = ah;
+
+            var content = ContentSize;
+            var pan = PinMath.ClampPan(_pan, content, actual);
+            bool panChanged = Math.Abs(pan.X - _pan.X) > 0.01 || Math.Abs(pan.Y - _pan.Y) > 0.01;
+            _pan = pan;
+            if (panChanged) ApplyContent();
+            RefreshHoverChrome();
+        }
+        finally
+        {
+            _syncingView = false;
+        }
+    }
+
+    /// <summary>DPI / 所在显示器变化：按新工作区重夹窗口尺寸与落点，再把平移同步到新的实际 view。</summary>
+    private void ReflowForDisplay()
+    {
+        SyncActualView();
+        if (_live) return;
+
+        Rect work = CurrentWorkArea();
+        Size allowed = AllowedViewSize(work);
+        var content = ContentSize;
+
+        Size view;
+        if (_thumb) view = new Size(PinMath.ThumbnailSide, PinMath.ThumbnailSide);
+        else if (_viewport) view = PinMath.FitView(ViewSize, allowed);
+        else view = PinMath.FitView(content, allowed);
+
+        Point placed = PinMath.PlaceWindow(new Point(Left, Top), view, work);
+        Width = view.Width;
+        Height = view.Height;
+        Left = placed.X;
+        Top = placed.Y;
+        _pan = PinMath.ClampPan(_pan, content, view);
+        ApplyContent();
+        ApplyFrame();
+        RefreshHoverChrome();
+        SyncActualView();
+    }
+
+    /// <summary>
+    /// 按历史记录恢复普通视图：用图像原尺寸算 100% 基准，再用记录的窗口尺寸反推缩放与落点 / 平移
+    /// （<see cref="PinMath.RestoreFrame"/>）；不直接改 Width / Height 留下内容与窗口错位。
+    /// </summary>
+    /// <param name="baseContent">100% 内容尺寸（DIP）。</param>
+    /// <param name="savedWidth">记录里的窗口宽（DIP）；非正 = 没记过。</param>
+    /// <param name="savedHeight">记录里的窗口高（DIP）。</param>
+    /// <param name="savedOrigin">记录里的窗口左上角（DIP）。</param>
+    /// <param name="hasOrigin">记录里有没有可信落点；没有就保留构造时的默认落位。</param>
+    internal void RestoreGeometry(Size baseContent, double savedWidth, double savedHeight,
+        Point savedOrigin, bool hasOrigin)
+    {
+        _baseWidth = Math.Max(1, baseContent.Width);
+        _baseHeight = Math.Max(1, baseContent.Height);
+
+        Rect work = PinClipboard.WorkAreaDipFor(Area, _scale);
+        Point origin = hasOrigin ? savedOrigin : new Point(Left, Top);
+        var frame = PinMath.RestoreFrame(new Size(_baseWidth, _baseHeight),
+            savedWidth, savedHeight, origin, work, SystemMaxView());
+
+        _zoom = frame.Zoom;
+        _pan = frame.Pan;
+        Width = frame.View.Width;
+        Height = frame.View.Height;
+        Left = frame.Origin.X;
+        Top = frame.Origin.Y;
+        ApplyContent();
+        RefreshHoverChrome();
     }
 
     // ============ 缩略图模式 ============

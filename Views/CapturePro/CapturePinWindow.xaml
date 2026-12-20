@@ -167,18 +167,27 @@
             </Rectangle.Fill>
         </Rectangle>
 
-        <Image x:Name="Shot" Stretch="Fill" HorizontalAlignment="Left" VerticalAlignment="Top"
-               RenderOptions.BitmapScalingMode="HighQuality">
-            <Image.RenderTransform>
-                <TranslateTransform x:Name="PanTransform"/>
-            </Image.RenderTransform>
-        </Image>
+        <!-- 内容层必须是 Canvas：Image 按内容全尺寸（可能比窗口大）排在 Canvas 里不会拿到
+             Grid 可用尺寸的布局裁切，平移只挪内容、裁切固定在窗口边界。
+             直接放进 Grid 时 WPF 会把超出窗口的 Image 先在本地坐标裁到窗口高度，再随
+             TranslateTransform 一起上移，底部就露出 Backdrop 黑条（真机 90% 缩放复现过）。
+             文字识别层同样可能比窗口大，一起放进这个裁切宿主。 -->
+        <Canvas x:Name="ContentHost" ClipToBounds="True">
+            <Image x:Name="Shot" Canvas.Left="0" Canvas.Top="0" Stretch="Fill"
+                   HorizontalAlignment="Left" VerticalAlignment="Top"
+                   RenderOptions.BitmapScalingMode="HighQuality">
+                <Image.RenderTransform>
+                    <TranslateTransform x:Name="PanTransform"/>
+                </Image.RenderTransform>
+            </Image>
 
-        <!-- 文字识别层（P4-j）：把识别出的文字按原图行框铺回原图上（原图作底 + 每行估出的
-             底色与文字），可拖动选择、双击一行复制。贴图不抢焦点，键盘复制走不到这里，
-             所以复制 / 退出入口在右键菜单上（照上游 show_text_recognition_results）。 -->
-        <local:CaptureOcrCanvas x:Name="OcrCanvas" Visibility="Collapsed" Cursor="IBeam"
-                                HorizontalAlignment="Left" VerticalAlignment="Top"/>
+            <!-- 文字识别层（P4-j）：把识别出的文字按原图行框铺回原图上（原图作底 + 每行估出的
+                 底色与文字），可拖动选择、双击一行复制。贴图不抢焦点，键盘复制走不到这里，
+                 所以复制 / 退出入口在右键菜单上（照上游 show_text_recognition_results）。 -->
+            <local:CaptureOcrCanvas x:Name="OcrCanvas" Canvas.Left="0" Canvas.Top="0"
+                                    Visibility="Collapsed" Cursor="IBeam"
+                                    HorizontalAlignment="Left" VerticalAlignment="Top"/>
+        </Canvas>
 
         <!-- 边框画在图上而不是当外层 Border 的 BorderThickness：
              那样内容区会小 1px，局部显示里内容比取景框大一点时右下会多露一条空白。 -->

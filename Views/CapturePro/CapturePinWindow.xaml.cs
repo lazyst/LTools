@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using LTools.Features.CapturePro;
 using LTools.Native;
 
@@ -51,6 +52,7 @@ public partial class CapturePinWindow : Window
     private bool _thumb;                     // 缩略图模式（固定边长的小方块）
     private bool _hovering;
     private Vector _pan;                     // 局部显示里内容相对取景框的偏移（DIP）
+    private bool _syncingView;               // 正在按真实窗口尺寸同步平移，防止尺寸回调重入
 
     private bool _dragging;
     private bool _panning;
@@ -127,9 +129,9 @@ public partial class CapturePinWindow : Window
 
         var rect = PinMath.PlaceAt(new Rect(area.X, area.Y, area.Width, area.Height), _scale);
 
-        // 窗口不超出所在显示器工作区：内容比屏大就按工作区开窗、超出部分用平移看（见 PinMath.ZoomTo）
+        // 窗口不超出所在显示器工作区与系统最大跟踪尺寸：内容比屏大就按允许上限开窗、超出部分用平移看
         Rect work = PinClipboard.WorkAreaDipFor(area, _scale);
-        Size view = PinMath.FitView(ContentSize, work.Size);
+        Size view = PinMath.FitView(ContentSize, AllowedViewSize(work));
         Width = view.Width;
         Height = view.Height;
         _pan = PinMath.ClampPan(default, ContentSize, view);
@@ -147,8 +149,13 @@ public partial class CapturePinWindow : Window
 
         // 贴图**不**做后台文字识别：第一次点「显示文字」才去识别（用户要求：贴图不要自动识别）。
 
-        // 贴图不抢焦点，键只能由全局钩子按「指针停在这张贴图上」投递（见 PinShortcutRoute）。
-        Loaded += (_, _) => PinShortcutRoute.Register(_hwnd, PerformShortcut);
+        // 贴图不抢焦点，键只能由全局钩子按「指针停在这张贴图上」投递（见 PinShortcutRoute）；
+        // 首次显示后再按真实窗口 / 显示器工作区校一次几何（DPI、系统夹取、历史恢复都收敛到同一处）。
+        Loaded += (_, _) =>
+        {
+            ReflowForDisplay();
+            PinShortcutRoute.Register(_hwnd, PerformShortcut);
+        };
 
         // 实时贴图：本窗口一动 / 一改尺寸 / 一藏，下面那层缩略图宿主就得跟着（否则屏幕上会
         // 留下一块对不上的画面）。平时它们是空操作。点击穿透的三个控件也跟着贴图走。
@@ -160,11 +167,14 @@ public partial class CapturePinWindow : Window
         };
         SizeChanged += (_, _) =>
         {
+            SyncActualView();
             SyncLiveLayer();
             SyncClickThroughGeometry();
             SyncShadow();
             if (_hiddenTextSelection) RefreshHiddenBar();
         };
+        DpiChanged += (_, _) =>
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(ReflowForDisplay));
         IsVisibleChanged += (_, _) =>
         {
             _thumbLayer?.SetShown(IsVisible);
@@ -183,7 +193,7 @@ public partial class CapturePinWindow : Window
         _baseWidth = Math.Max(1, card.Logical.Width);
         _baseHeight = Math.Max(1, card.Logical.Height);
         Rect work = PinClipboard.WorkAreaDipFor(area, _scale);
-        Size view = PinMath.FitView(ContentSize, work.Size);
+        Size view = PinMath.FitView(ContentSize, AllowedViewSize(work));
         Width = view.Width;
         Height = view.Height;
         _pan = PinMath.ClampPan(default, ContentSize, view);
@@ -284,11 +294,14 @@ public partial class CapturePinWindow : Window
         if (_hwnd == IntPtr.Zero) return;
 
         // 物理像素落位：混合 DPI 下 WPF 的 DIP 换算可能差几个像素，
-        // 贴图要正好盖住刚才截的那块，所以再用 Win32 钉一次（与覆盖层同一套）。
-        // 尺寸取**当前**窗口尺寸而不是 100% 尺寸：剪贴板贴图出场时可能已经等比缩小。
-        int w = Math.Max(1, (int)Math.Round(Width * _scale));
-        int h = Math.Max(1, (int)Math.Round(Height * _scale));
-        Win32.SetWindowPos(_hwnd, Win32.HwndTopmost, Area.X, Area.Y, w, h, Win32.SwpNoactivate);
+        // 贴图要正好盖住刚才截的那块（或恢复记录 / 缩放后的落点），所以再用 Win32 钉一次。
+        // 用当前窗口自己的坐标与当前显示器 DPI，不拿旧的 Area 覆盖（恢复记录时位置早就不在截图那块了）。
+        DeviceScale(out double sx, out double sy);
+        int x = (int)Math.Round(Left * sx);
+        int y = (int)Math.Round(Top * sy);
+        int w = Math.Max(1, (int)Math.Round(Width * sx));
+        int h = Math.Max(1, (int)Math.Round(Height * sy));
+        Win32.SetWindowPos(_hwnd, Win32.HwndTopmost, x, y, w, h, Win32.SwpNoactivate);
         RaiseToTop();
         SyncShadow();          // 阴影窗口要等句柄建好才能插到贴图下面
 

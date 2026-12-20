@@ -79,6 +79,21 @@ internal static class PinMath
         Math.Max(1, Math.Min(content.Width, Math.Max(1, workArea.Width))),
         Math.Max(1, Math.Min(content.Height, Math.Max(1, workArea.Height))));
 
+    /// <summary>
+    /// 窗口允许的最大尺寸：工作区与系统最大跟踪尺寸取小（至少 1）。
+    /// 系统上限传非正 / 非有限值 = 不额外限制，只按工作区夹。
+    /// </summary>
+    public static Size AllowedView(Size workArea, Size systemLimit)
+    {
+        double width = Math.Max(1, workArea.Width);
+        double height = Math.Max(1, workArea.Height);
+        if (systemLimit.Width > 0 && double.IsFinite(systemLimit.Width))
+            width = Math.Min(width, systemLimit.Width);
+        if (systemLimit.Height > 0 && double.IsFinite(systemLimit.Height))
+            height = Math.Min(height, systemLimit.Height);
+        return new Size(Math.Max(1, width), Math.Max(1, height));
+    }
+
     /// <summary>把窗口左上角夹进工作区（窗口比工作区还大时贴左上，不甩出屏幕）。</summary>
     public static Point PlaceWindow(Point origin, Size view, Rect workArea)
     {
@@ -143,6 +158,46 @@ internal static class PinMath
             anchorY - (oldAnchor.Y - pan.Y) * scale);
 
         return new ZoomFrame(to, placed, nextView, ClampPan(rawPan, content, nextView));
+    }
+
+    /// <summary>
+    /// 按贴图记录恢复普通视图：记录只存了关窗时的窗口尺寸与落点，没有单独的缩放，
+    /// 所以用「100% 内容尺寸 × 缩放后的窗口 = 关窗尺寸（可能被工作区夹过）」反推缩放，
+    /// 再按当前允许范围重算窗口尺寸 / 落点 / 居中平移。
+    /// </summary>
+    /// <param name="baseContent">100% 下的内容尺寸（DIP，图片像素 ÷ 屏幕缩放）。</param>
+    /// <param name="savedWidth">记录里的窗口宽（DIP）；非正 = 没记过，按 100%。</param>
+    /// <param name="savedHeight">记录里的窗口高（DIP）。</param>
+    /// <param name="savedOrigin">记录里的窗口左上角（DIP）。</param>
+    /// <param name="workArea">窗口所在显示器工作区（DIP）。</param>
+    /// <param name="systemLimit">系统最大跟踪尺寸（DIP）；非正 = 不限。</param>
+    public static ZoomFrame RestoreFrame(
+        Size baseContent, double savedWidth, double savedHeight, Point savedOrigin,
+        Rect workArea, Size systemLimit)
+    {
+        double baseW = Math.Max(1, baseContent.Width);
+        double baseH = Math.Max(1, baseContent.Height);
+        var allowed = AllowedView(workArea.Size, systemLimit);
+
+        double zoom = 1;
+        if (savedWidth >= 1 && savedHeight >= 1)
+        {
+            bool widthUncapped = savedWidth < allowed.Width - 0.5;
+            bool heightUncapped = savedHeight < allowed.Height - 0.5;
+
+            // 被工作区夹住的那个轴不能拿来反推缩放：用没被夹的轴；两个都被夹时取能撑满两者的最小缩放。
+            if (heightUncapped) zoom = savedHeight / baseH;
+            else if (widthUncapped) zoom = savedWidth / baseW;
+            else zoom = Math.Max(savedWidth / baseW, savedHeight / baseH);
+        }
+
+        zoom = ClampZoom(zoom);
+        Size content = ContentSize(new Size(baseW, baseH), zoom);
+        Size view = FitView(content, allowed);
+        Point origin = double.IsFinite(savedOrigin.X) && double.IsFinite(savedOrigin.Y)
+            ? PlaceWindow(savedOrigin, view, workArea)
+            : PlaceWindow(default, view, workArea);
+        return new ZoomFrame(zoom, origin, view, CenterPan(content, view));
     }
 
     /// <summary>

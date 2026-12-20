@@ -233,8 +233,11 @@ public partial class CapturePinWindow
         double baseWidth = Math.Max(1, image.PixelWidth / _scale);
         double baseHeight = Math.Max(1, image.PixelHeight / _scale);
 
+        var work = CurrentWorkArea();
+        Size allowed = AllowedViewSize(work);
         var plan = PinDropRules.Plan(baseWidth, baseHeight, _zoom, Left, Top, Width, Height,
-            _locked, _viewport, _thumb, PinMath.VirtualDesktop, CurrentWorkArea());
+            _locked, _viewport, _thumb, PinMath.VirtualDesktop,
+            new Rect(work.X, work.Y, allowed.Width, allowed.Height));
 
         if (plan.Reject != PinReplaceReject.None)
         {

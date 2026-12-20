@@ -87,6 +87,10 @@ internal static class Win32
     public const int SmCxVirtualscreen = 78;
     public const int SmCyVirtualscreen = 79;
 
+    /// <summary>窗口允许被拖到的最大尺寸（含边框，物理像素；<c>SM_CXMAXTRACK</c> / <c>SM_CYMAXTRACK</c>）。</summary>
+    public const int SmCxMaxTrack = 59;
+    public const int SmCyMaxTrack = 60;
+
     [DllImport("user32.dll")]
     public static extern void mouse_event(uint dwFlags, uint dx, uint dy, uint dwData, IntPtr dwExtraInfo);
 

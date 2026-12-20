@@ -385,6 +385,80 @@ internal static partial class CaptureProSuite
             new Point(0, 0), PinSettings.ZoomTopRight, new Size(1000, 1000), false);
         Check.Equal(new Point(0, 100), corner.Origin, "右上角锚点：右上角屏幕位置不动");
         Check.Equal(new Vector(0, 0), corner.Pan, "右上角锚点：内容平铺不改偏移");
+
+        // ============ 允许尺寸：工作区与系统最大跟踪尺寸取小 ============
+        Check.Equal(new Size(100, 80),
+            PinMath.AllowedView(new Size(200, 150), new Size(100, 80)),
+            "系统上限比工作区小时按系统上限");
+        Check.Equal(new Size(200, 150),
+            PinMath.AllowedView(new Size(200, 150), new Size(double.PositiveInfinity, double.PositiveInfinity)),
+            "系统上限未知时只按工作区夹");
+
+        // ============ 真实 view 小于名义 view：旧平移按真实 view 重夹 ============
+        // 名义窗口 600×800 装得下 500×700，居中偏移 (50,50)；真实窗口缩到 480×600 后内容溢出，偏移必须重夹到 0。
+        var nominalContent = new Size(500, 700);
+        var nominalCentered = PinMath.CenterPan(nominalContent, new Size(600, 800));
+        Check.Equal(new Vector(50, 50), nominalCentered, "名义窗口装得下时内容居中");
+        Check.Equal(new Vector(0, 0),
+            PinMath.ClampPan(nominalCentered, nominalContent, new Size(480, 600)),
+            "真实 view 小于名义 view：按真实 view 重夹，不留空白");
+        // 内容比真实 view 大很多时，越界的旧偏移也要夹回可覆盖窗口的范围。
+        var overflowContent = new Size(616.8, 1348.75);
+        var smallView = new Size(480, 600);
+        Check.Equal(new Vector(smallView.Width - overflowContent.Width, smallView.Height - overflowContent.Height),
+            PinMath.ClampPan(new Vector(-9999, -9999), overflowContent, smallView),
+            "真实 view 更小：旧偏移过小夹到右下边界");
+        Check.Equal(new Vector(0, 0),
+            PinMath.ClampPan(new Vector(9999, 9999), overflowContent, smallView),
+            "真实 view 更小：旧偏移过大夹到左上边界");
+
+        // ============ 内容小于窗口：无论旧偏移是什么都居中 ============
+        Check.Equal(new Vector(100, 100),
+            PinMath.ClampPan(new Vector(-40, 30), new Size(300, 200), new Size(500, 400)),
+            "内容小于窗口：强制居中（不受旧平移影响）");
+
+        // ============ 历史恢复：按关闭时的窗口尺寸反推缩放 / 窗口 / 落点 / 平移 ============
+        var restoreBase = new Size(855 / 1.25, 1869 / 1.25);       // 684 × 1495.2 DIP
+        var restoreWork = new Rect(0, 0, 1536, 816);
+        var restoredFrame = PinMath.RestoreFrame(restoreBase, 616.8, 816,
+            new Point(443.2, 0), restoreWork, new Size(3840, 2160));
+        Check.True(Math.Abs(restoredFrame.Zoom - 616.8 / restoreBase.Width) < 0.0001,
+            "恢复尺寸：未被夹的宽轴反推出缩放");
+        Check.True(Math.Abs(restoredFrame.View.Width - 616.8) < 0.01 &&
+                   Math.Abs(restoredFrame.View.Height - 816) < 0.01,
+            "恢复尺寸：窗口尺寸回到记录值（高按工作区上限）");
+        Check.True(Math.Abs(restoredFrame.Origin.X - 443.2) < 0.01 && restoredFrame.Origin.Y == 0,
+            "恢复尺寸：落点在工作区内");
+        var restoredContent = PinMath.ContentSize(restoreBase, restoredFrame.Zoom);
+        Check.True(restoredContent.Width >= restoredFrame.View.Width - 0.01 &&
+                   restoredContent.Height > restoredFrame.View.Height,
+            "恢复尺寸：内容覆盖整个窗口，不留黑条");
+        Check.Equal(PinMath.CenterPan(restoredContent, restoredFrame.View), restoredFrame.Pan,
+            "恢复尺寸：平移按重算后的内容与窗口居中夹取");
+
+        var restoreHuge = PinMath.RestoreFrame(restoreBase, 2000, 2000,
+            new Point(3000, 3000), restoreWork, new Size(3840, 2160));
+        Check.True(restoreHuge.View.Width <= restoreWork.Width + 0.01 &&
+                   restoreHuge.View.Height <= restoreWork.Height + 0.01,
+            "恢复旧记录：窗口请求不超过工作区");
+        Check.True(restoreHuge.Origin.X >= restoreWork.Left &&
+                   restoreHuge.Origin.X + restoreHuge.View.Width <= restoreWork.Right + 0.01 &&
+                   restoreHuge.Origin.Y >= restoreWork.Top &&
+                   restoreHuge.Origin.Y + restoreHuge.View.Height <= restoreWork.Bottom + 0.01,
+            "恢复旧记录：落点夹回工作区");
+
+        var restoreNoSize = PinMath.RestoreFrame(restoreBase, 0, 0,
+            new Point(0, 0), restoreWork, new Size(3840, 2160));
+        Check.Equal(1.0, restoreNoSize.Zoom, "恢复记录没尺寸：按 100%");
+        Check.True(restoreNoSize.View.Width <= restoreBase.Width + 0.01 &&
+                   restoreNoSize.View.Height <= restoreBase.Height + 0.01,
+            "恢复记录没尺寸：窗口按内容适配");
+
+        // 两个轴都被工作区夹住时，取能撑满两个方向的最小缩放，窗口不回缩。
+        var bothCapped = PinMath.RestoreFrame(new Size(125, 125), 500, 500,
+            new Point(0, 0), new Rect(0, 0, 500, 500), new Size(1920, 1080));
+        Check.Equal(new Size(500, 500), bothCapped.View, "恢复记录双轴被夹：窗口保持上限");
+        Check.Equal(4.0, bothCapped.Zoom, "恢复记录双轴被夹：反推最小撑满缩放");
     }
 
     /// <summary>阴影带宽：16 物理像素换 DIP（缩放 125% = 12.8），太小兜底 6，峰值 0.36。</summary>

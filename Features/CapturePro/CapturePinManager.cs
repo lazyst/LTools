@@ -361,22 +361,15 @@ internal static class CapturePinManager
             var style = record.TextStyle?.ToStyle() ?? PinTextStyle.Current();
             var card = PinCardRenderer.Render(record.Text, style, scale, record.CardWidth);
 
-            double width = record.WinWidth >= 1 ? record.WinWidth : card.Logical.Width;
-            double zoom = card.Logical.Width > 0 ? PinMath.ClampZoom(width / card.Logical.Width) : 1;
-
             var textArea = new Int32Rect(record.AreaX, record.AreaY,
-                Math.Max(1, (int)Math.Round(card.Logical.Width * zoom * scale)),
-                Math.Max(1, (int)Math.Round(card.Logical.Height * zoom * scale)));
-            var textPin = new CapturePinWindow(card, textArea, scale, zoom, record.Text)
+                record.AreaW > 0 ? record.AreaW : Math.Max(1, (int)Math.Round(card.Logical.Width * scale)),
+                record.AreaH > 0 ? record.AreaH : Math.Max(1, (int)Math.Round(card.Logical.Height * scale)));
+            var textPin = new CapturePinWindow(card, textArea, scale, 1, record.Text)
             {
                 PinId = record.Id,
             };
-
-            if (record.Left != 0 || record.Top != 0)
-            {
-                textPin.Left = record.Left;
-                textPin.Top = record.Top;
-            }
+            textPin.RestoreGeometry(card.Logical, record.WinWidth, record.WinHeight,
+                new Point(record.Left, record.Top), record.Left != 0 || record.Top != 0);
 
             return FinishRestore(textPin, record, preserveFocus);
         }
@@ -384,10 +377,11 @@ internal static class CapturePinManager
         var image = PinStore.LoadAsset(record.Id);
         if (image == null) return null;
 
+        double imageScale = record.Scale > 0 ? record.Scale : 1.0;
         var area = new Int32Rect(record.AreaX, record.AreaY,
             record.AreaW > 0 ? record.AreaW : record.Width,
             record.AreaH > 0 ? record.AreaH : record.Height);
-        var pin = new CapturePinWindow(image, area, record.Scale > 0 ? record.Scale : 1.0)
+        var pin = new CapturePinWindow(image, area, imageScale)
         {
             PinId = record.Id,
         };
@@ -396,21 +390,13 @@ internal static class CapturePinManager
         string group = CapturePinManager.CreateGroup(record.Group) ?? PinGroups.Default;
         pin.SetGroup(group);
 
-        // 尺寸与落点按记录复位；从没记过落点（0,0）就用默认的「盖住源区域」
-        if (record.WinWidth >= 1 && record.WinHeight >= 1)
-        {
-            pin.Width = record.WinWidth;
-            pin.Height = record.WinHeight;
-        }
-
-        if (record.Left != 0 || record.Top != 0)
-        {
-            var box = new Rect(record.Left, record.Top, pin.Width, pin.Height);
-            Vector delta = PinMath.ConstrainGroupMove(new Vector(0, 0), new[] { box },
-                PinMath.VirtualDesktop, PinMath.KeepVisible);
-            pin.Left = record.Left + delta.X;
-            pin.Top = record.Top + delta.Y;
-        }
+        // 100% 基准取图像素 ÷ 屏幕缩放（不能用 Area / 初始缩放推，那样会把缩放过的历史图还原成小图），
+        // 再按记录里的窗口尺寸反推缩放 / 落点 / 平移；不直接赋 Width / Height 留下内容错位。
+        var baseContent = new Size(
+            Math.Max(1, image.PixelWidth / imageScale),
+            Math.Max(1, image.PixelHeight / imageScale));
+        pin.RestoreGeometry(baseContent, record.WinWidth, record.WinHeight,
+            new Point(record.Left, record.Top), record.Left != 0 || record.Top != 0);
 
         return FinishRestore(pin, record, preserveFocus);
     }

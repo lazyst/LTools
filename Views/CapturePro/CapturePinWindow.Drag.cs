@@ -223,7 +223,7 @@ public partial class CapturePinWindow
         if (_panning)
         {
             Point at = e.GetPosition(this);
-            _pan = PinMath.ClampPan(_panStart + (at - _dragStart), ContentSize, new Size(Width, Height));
+            _pan = PinMath.ClampPan(_panStart + (at - _dragStart), ContentSize, ViewSize);
             ApplyContent();
             e.Handled = true;
             return;
@@ -299,9 +299,8 @@ public partial class CapturePinWindow
         if (_thumb) SetThumbnail(false);      // 缩略图里改缩放 = 先还原（方块里缩放没有意义）
         double target = PinMath.ClampZoom(zoom);
 
-        double w = Width > 0 ? Width : ActualWidth;
-        double h = Height > 0 ? Height : ActualHeight;
-        ApplyZoomFrame(ZoomFrameTo(target, new Point(w / 2, h / 2), PinSettings.ZoomCenter));
+        var view = ViewSize;
+        ApplyZoomFrame(ZoomFrameTo(target, new Point(view.Width / 2, view.Height / 2), PinSettings.ZoomCenter));
     }
 
     private void Window_MouseEnter(object sender, MouseEventArgs e)
