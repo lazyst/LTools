@@ -80,6 +80,9 @@ public partial class CapturePinWindow
     /// <summary>文字层开着没有（贴图右键菜单里叫「显示文字」）。</summary>
     internal bool OcrMode => _ocrMode;
 
+    /// <summary>文字层真的铺在贴图上（识别缓存 Ready 但已退出时是 false；菜单勾选只认它）。</summary>
+    internal bool OcrActive => _ocrMode && _ocrModel != null && _ocrPhase == PinOcrPhase.Ready;
+
     /// <summary>隐形文字层铺着没有（原图上能直接划选文字）。</summary>
     internal bool HiddenTextSelection => _hiddenTextSelection;
 
@@ -215,7 +218,7 @@ public partial class CapturePinWindow
             if (run != _ocrRun) return;
             if (_ocrMode)
             {
-                _ocrPhase = PinOcrPhase.Empty;
+                FailOcrLayer(PinOcrPhase.Empty);
                 ToastService.Show("文字识别失败：" + ex.Message, "贴图文字", 3600, ToastKind.error,
                     key: "pin-ocr");
             }
@@ -258,8 +261,7 @@ public partial class CapturePinWindow
                 return;
             }
 
-            _ocrPhase = PinOcrPhase.Empty;
-            OcrCanvas.Visibility = Visibility.Collapsed;
+            FailOcrLayer(PinOcrPhase.Empty);
             ToastService.Show(PinOcr.EmptyHint, "贴图文字", 2600, ToastKind.warning, key: "pin-ocr");
             return;
         }
@@ -283,6 +285,18 @@ public partial class CapturePinWindow
         }
 
         ShowOcrLayer();
+    }
+
+    /// <summary>识别不到 / 失败：文字层没有可铺的内容，退出文字层状态（菜单不勾、恢复可拖动）。</summary>
+    private void FailOcrLayer(PinOcrPhase phase)
+    {
+        _ocrMode = false;
+        _ocrPhase = phase;
+        OcrCanvas.Visibility = Visibility.Collapsed;
+        OcrCanvas.SetSelectionOnly(false);
+        ApplyCursor();
+        RefreshHoverChrome();
+        SyncHiddenTextLayer();
     }
 
     /// <summary>把缓存的结果铺成文字层（原图作底 + 每行填充与文字）。</summary>

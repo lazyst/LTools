@@ -196,15 +196,17 @@ public partial class CapturePinWindow
 
         // 显示文字：在贴图上跑一次 OCR，把文字按原行框铺回原图（照上游
         // show_text_recognition_results）。尺寸过大 / 识别中不给点，也不假装有结果。
+        // 勾选看文字层是否真的开着（OcrActive），不看识别缓存是否就绪（缓存 Ready 但已关时不勾）。
         // 贴图不抢焦点、Ctrl+C 走不到这里，所以「复制所选 / 复制全文」就摆在这份菜单里。
         PinOcrPhase ocrPhase = OcrPhase;
+        PinOcr.MenuState ocrMenu = PinOcr.Menu(ocrPhase, OcrActive);
         var ocr = new MenuItem
         {
-            Header = PinShortcuts.WithChord(PinOcr.MenuLabel(ocrPhase), PinShortcutAction.Ocr),
+            Header = PinShortcuts.WithChord(ocrMenu.Label, PinShortcutAction.Ocr),
             IsCheckable = ocrPhase != PinOcrPhase.TooLarge,
-            IsChecked = PinOcr.MenuChecked(ocrPhase),
-            IsEnabled = !_live && PinOcr.MenuEnabled(ocrPhase),
-            ToolTip = "按原图行框把识别出的文字铺回去（原图作底）；双击一行可直接复制，再点一次退出",
+            IsChecked = ocrMenu.Checked,
+            IsEnabled = !_live && ocrMenu.Enabled,
+            ToolTip = "按原图行框把识别出的文字铺回去（原图作底）；双击一行可直接复制，勾上时再点一次退出",
         };
         ocr.Click += (_, _) => ToggleOcrMode();
         menu.Items.Add(ocr);

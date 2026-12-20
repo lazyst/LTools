@@ -67,6 +67,19 @@ internal static class PinOcr
     public static bool MenuEnabled(PinOcrPhase phase) =>
         phase is PinOcrPhase.Idle or PinOcrPhase.Ready or PinOcrPhase.Empty;
 
-    /// <summary>菜单项是否勾上（只有真的铺着文字层时勾）。</summary>
-    public static bool MenuChecked(PinOcrPhase phase) => phase == PinOcrPhase.Ready;
+    /// <summary>菜单展示状态：<see cref="Phase"/> 只管识别缓存 / 识别阶段，<see cref="Active"/> 才是文字层当前开着。</summary>
+    public readonly record struct MenuState(PinOcrPhase Phase, bool Active)
+    {
+        /// <summary>菜单项标题：识别中 / 尺寸过大有自己的说法，其余都是「显示文字」。</summary>
+        public string Label => MenuLabel(Phase);
+
+        /// <summary>菜单项能不能点：只有「尺寸过大」与「正在识别」不能。</summary>
+        public bool Enabled => MenuEnabled(Phase);
+
+        /// <summary>菜单项是否勾上：只认文字层真的铺着（缓存 Ready 但文字层已关时不勾）。</summary>
+        public bool Checked => Active && Phase == PinOcrPhase.Ready;
+    }
+
+    /// <summary>把识别阶段与文字层开关合成菜单展示状态（识别缓存 Ready 和文字层是否开着是两件事）。</summary>
+    public static MenuState Menu(PinOcrPhase phase, bool active) => new(phase, active);
 }

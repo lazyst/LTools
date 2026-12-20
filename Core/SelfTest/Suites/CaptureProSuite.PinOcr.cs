@@ -33,21 +33,34 @@ internal static partial class CaptureProSuite
         Check.Equal(PinOcrPhase.Ready, PinOcr.PhaseOf(true, false, true), "有结果");
         Check.Equal(PinOcrPhase.Idle, PinOcr.PhaseOf(true, false, false), "还没识别");
 
-        // 菜单：只有「尺寸过大 / 识别中」换文案且不可点；勾只在真有结果时
+        // 菜单文案 / 可用性只看识别阶段；勾选另看文字层是否真的开着
         Check.Equal(PinOcr.ShowLabel, PinOcr.MenuLabel(PinOcrPhase.Idle), "空闲写「显示文字」");
         Check.Equal(PinOcr.ShowLabel, PinOcr.MenuLabel(PinOcrPhase.Ready), "有结果仍写「显示文字」");
         Check.Equal(PinOcr.BusyLabel, PinOcr.MenuLabel(PinOcrPhase.Busy), "识别中写「正在识别…」");
         Check.Equal(PinOcr.TooLargeLabel, PinOcr.MenuLabel(PinOcrPhase.TooLarge), "超限写「图片尺寸过大」");
 
         Check.True(PinOcr.MenuEnabled(PinOcrPhase.Idle), "空闲可点（开始识别）");
-        Check.True(PinOcr.MenuEnabled(PinOcrPhase.Ready), "有结果可点（退出文字层）");
+        Check.True(PinOcr.MenuEnabled(PinOcrPhase.Ready), "有结果可点（开 / 关文字层）");
         Check.True(PinOcr.MenuEnabled(PinOcrPhase.Empty), "没找到也可点（重试）");
         Check.False(PinOcr.MenuEnabled(PinOcrPhase.Busy), "识别中不可点");
         Check.False(PinOcr.MenuEnabled(PinOcrPhase.TooLarge), "超限不可点");
 
-        Check.True(PinOcr.MenuChecked(PinOcrPhase.Ready), "铺着文字层时才勾");
-        Check.False(PinOcr.MenuChecked(PinOcrPhase.Idle), "没铺不勾");
-        Check.False(PinOcr.MenuChecked(PinOcrPhase.Empty), "没结果不勾");
-        Check.False(PinOcr.MenuChecked(PinOcrPhase.TooLarge), "超限不勾");
+        // 识别缓存 Ready 但文字层关着：菜单不勾；铺着才勾；开关可反复
+        var closed = PinOcr.Menu(PinOcrPhase.Ready, active: false);
+        var opened = PinOcr.Menu(PinOcrPhase.Ready, active: true);
+        Check.False(closed.Checked, "缓存 Ready 但文字层关闭：菜单不勾");
+        Check.True(closed.Enabled, "缓存 Ready 但文字层关闭：菜单仍可点（再开）");
+        Check.Equal(PinOcr.ShowLabel, closed.Label, "缓存 Ready 但文字层关闭：文案仍是「显示文字」");
+        Check.True(opened.Checked, "文字层开着：菜单勾上");
+        Check.Equal(PinOcr.ShowLabel, opened.Label, "文字层开着：文案仍是「显示文字」");
+        Check.True(PinOcr.Menu(PinOcrPhase.Ready, active: true).Checked, "开启后勾");
+        Check.False(PinOcr.Menu(PinOcrPhase.Ready, active: false).Checked, "关闭后不勾");
+        Check.True(PinOcr.Menu(PinOcrPhase.Ready, active: true).Checked, "再开启又勾");
+        Check.False(PinOcr.Menu(PinOcrPhase.Idle, active: true).Checked, "没结果不勾（即使误传开着）");
+        Check.False(PinOcr.Menu(PinOcrPhase.Empty, active: true).Checked, "没找到不勾");
+        Check.False(PinOcr.Menu(PinOcrPhase.TooLarge, active: true).Checked, "超限不勾");
+        Check.Equal(PinOcr.BusyLabel, PinOcr.Menu(PinOcrPhase.Busy, active: true).Label, "识别中仍写「正在识别…」");
+        Check.False(PinOcr.Menu(PinOcrPhase.Busy, active: true).Checked, "识别中未铺出结果不勾");
+        Check.False(PinOcr.Menu(PinOcrPhase.Busy, active: true).Enabled, "识别中不可点");
     }
 }

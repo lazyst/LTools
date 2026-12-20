@@ -265,6 +265,12 @@ internal static partial class Program
             bool hiddenAfterExit = (bool)canvasType.GetProperty("SelectionOnly", Inst)!.GetValue(canvas)!;
             Check(canvasElement.Visibility == Visibility.Collapsed || hiddenAfterExit,
                 "贴图文字：退出后文字层不再铺（收起或转成隐形划选层）");
+            var offMenu = (ContextMenu)Call("BuildMenu")!;
+            var offOcrItem = Item(offMenu, "显示文字");
+            Check(offOcrItem is { IsChecked: false },
+                "贴图文字：识别缓存仍在但文字层关闭时，菜单不再勾选");
+            Check(offOcrItem is { IsEnabled: true }, "贴图文字：关闭后菜单仍可点（再次开启）");
+            offMenu.IsOpen = false;
 
 
             // ============ 指针动作（双击 / 中键设置）：走缓存秒开 ============
@@ -284,10 +290,18 @@ internal static partial class Program
             if (exitItem != null) exitItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             Wait(150);
             Check(!Mode(), "贴图文字：点菜单「显示文字」能退出");
+            var afterExitMenu = (ContextMenu)Call("BuildMenu")!;
+            Check(Item(afterExitMenu, "显示文字") is { IsChecked: false },
+                "贴图文字：真菜单退出后再开菜单不勾");
+            afterExitMenu.IsOpen = false;
 
             Call("ToggleOcrMode");
             Wait(80);
             Check(Mode(), "贴图文字：再进一次（缓存秒开）");
+            var reopenedMenu = (ContextMenu)Call("BuildMenu")!;
+            Check(Item(reopenedMenu, "显示文字") is { IsChecked: true },
+                "贴图文字：再开后菜单重新勾上");
+            reopenedMenu.IsOpen = false;
             Call("ToggleOcrMode");
             Check(!Mode(), "贴图文字：再点一次菜单也能退出");
         }
