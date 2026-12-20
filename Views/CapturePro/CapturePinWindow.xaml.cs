@@ -355,6 +355,7 @@ public partial class CapturePinWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        CancelThumbnailTransition();          // 过渡定时器停掉，别再改已关窗口的几何
         StopAttentionShake();                  // 抖动定时器还在跑的话会一直改 Left
         StopLive();                            // 关掉窗口就别再抓帧（定时器不停会一直 PrintWindow）
         ShutdownOcr();                         // 在途识别作废（回来时窗口已经不在了）

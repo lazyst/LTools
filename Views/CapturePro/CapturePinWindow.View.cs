@@ -1,7 +1,10 @@
 using System;
+using System.Diagnostics;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using LTools.Features;
 using LTools.Features.CapturePro;
 using LTools.Native;
@@ -14,6 +17,16 @@ namespace LTools.Views.CapturePro;
 /// </summary>
 public partial class CapturePinWindow
 {
+    // 正常 ↔ 缩略图过渡：窗口框和窗口内图像框同步插值（纯几何 / 缓动在 PinMath）。
+    private DispatcherTimer? _thumbTimer;
+    private readonly Stopwatch _thumbClock = new();
+    private PinMath.ThumbnailFrame _thumbFrom;
+    private PinMath.ThumbnailFrame _thumbTo;
+    private PinMath.ThumbnailFrame _thumbCurrent;
+
+    /// <summary>正常 ↔ 缩略图过渡正在跑吗。</summary>
+    internal bool ThumbnailTransitioning => _thumbTimer != null;
+
     // ============ 局部显示 ============
 
     /// <summary>
@@ -26,7 +39,12 @@ public partial class CapturePinWindow
         if (on && _ocrMode) ExitOcrMode();    // 取景框里文字层拖不动也看不全：先退出文字层
         ExitHideToTop();                      // 换形态前先退出收顶部（几何要变了）
         if (_viewport == on) return;
-        if (on && _thumb) SetThumbnail(false);        // 两种特殊形态互斥
+        if (on && _thumb)
+        {
+            SetThumbnail(false);              // 两种特殊形态互斥
+            SettleThumbnailTransition();      // 紧接着要按取景框重排几何，不播过渡
+        }
+        CancelThumbnailTransition();
         _viewport = on;
 
         var content = ContentSize;
@@ -108,6 +126,7 @@ public partial class CapturePinWindow
     /// </summary>
     private void FitNormalView()
     {
+        CancelThumbnailTransition();
         var content = ContentSize;
         Rect work = CurrentWorkArea();
         var view = PinMath.FitView(content, AllowedViewSize(work));
@@ -127,6 +146,7 @@ public partial class CapturePinWindow
     /// <summary>把缩放结果一次落到窗口与内容上（滚轮 / 菜单 / 快捷键共用，别各写一套）。</summary>
     private void ApplyZoomFrame(PinMath.ZoomFrame frame)
     {
+        SettleThumbnailTransition();
         _zoom = frame.Zoom;
         _pan = frame.Pan;
         Width = frame.View.Width;
@@ -140,6 +160,7 @@ public partial class CapturePinWindow
     /// <summary>改窗口尺寸但守住中心（进入 / 退出取景框、缩小到工作区里都用它）。</summary>
     private void ResizeCentered(Size size)
     {
+        CancelThumbnailTransition();
         double cx = Left + Width / 2;
         double cy = Top + Height / 2;
 
@@ -176,21 +197,36 @@ public partial class CapturePinWindow
         // 圆角跟着缩放走（图里的圆角是成品图像素，窗口描边要用当前 DIP 半径）
         Frame.CornerRadius = new CornerRadius(_thumb ? 0 : _appearance.RadiusDip(_scale, _zoom));
 
+        if (_thumbTimer != null)
+        {
+            // 过渡中：图像框按当前插值帧显式摆（窗口左上 / 尺寸已在同一帧里写过）
+            ApplyShotRect(_thumbCurrent.Shot);
+            return;
+        }
+
         if (_thumb)
         {
-            // 缩略图：整张图等比塞进方块（按 100% 铺的话只能看见左上角一块）
-            Shot.Width = Math.Max(1, Width);
-            Shot.Height = Math.Max(1, Height);
-            PanTransform.X = 0;
-            PanTransform.Y = 0;
+            // 缩略图：整张图等比完整放进方块并居中（显式尺寸 + 左上偏移，别靠 Uniform 自己塌缩）
+            ApplyShotRect(PinMath.ThumbnailShotRect(ContentSize, new Size(Math.Max(1, Width), Math.Max(1, Height))));
             return;
         }
 
         var content = ContentSize;
-        Shot.Width = content.Width;
-        Shot.Height = content.Height;
+        ApplyShotRect(new Rect(0, 0, content.Width, content.Height));
         PanTransform.X = _pan.X;
         PanTransform.Y = _pan.Y;
+    }
+
+    /// <summary>把图像框摆到窗口内的指定矩形（Fill 正好铺满，不靠 Image 自己等比塌缩 / 居中）。</summary>
+    private void ApplyShotRect(Rect rect)
+    {
+        Shot.Stretch = Stretch.Fill;
+        Canvas.SetLeft(Shot, rect.X);
+        Canvas.SetTop(Shot, rect.Y);
+        Shot.Width = Math.Max(0.0001, rect.Width);
+        Shot.Height = Math.Max(0.0001, rect.Height);
+        PanTransform.X = 0;
+        PanTransform.Y = 0;
     }
 
     /// <summary>
@@ -199,7 +235,7 @@ public partial class CapturePinWindow
     /// </summary>
     internal void SyncActualView()
     {
-        if (_syncingView) return;
+        if (_syncingView || _thumbTimer != null) return;
         double aw = ActualWidth, ah = ActualHeight;
         if (aw < 1 || ah < 1) return;
 
@@ -209,6 +245,13 @@ public partial class CapturePinWindow
             var actual = new Size(aw, ah);
             if (Width > aw + 0.5) Width = aw;
             if (Height > ah + 0.5) Height = ah;
+
+            if (_thumb)
+            {
+                ApplyContent();              // 缩略图按当前方块尺寸重新居中（布局后实际尺寸可能差几个物理像素）
+                RefreshHoverChrome();
+                return;
+            }
 
             var content = ContentSize;
             var pan = PinMath.ClampPan(_pan, content, actual);
@@ -226,6 +269,7 @@ public partial class CapturePinWindow
     /// <summary>DPI / 所在显示器变化：按新工作区重夹窗口尺寸与落点，再把平移同步到新的实际 view。</summary>
     private void ReflowForDisplay()
     {
+        CancelThumbnailTransition();
         SyncActualView();
         if (_live) return;
 
@@ -262,6 +306,7 @@ public partial class CapturePinWindow
     internal void RestoreGeometry(Size baseContent, double savedWidth, double savedHeight,
         Point savedOrigin, bool hasOrigin)
     {
+        SettleThumbnailTransition();
         _baseWidth = Math.Max(1, baseContent.Width);
         _baseHeight = Math.Max(1, baseContent.Height);
 
@@ -283,8 +328,9 @@ public partial class CapturePinWindow
     // ============ 缩略图模式 ============
 
     /// <summary>
-    /// 缩略图模式：缩成一个 <see cref="PinMath.ThumbnailSide"/> 的小方块（图等比放进去），再点一次还原。
-    /// 与局部显示互斥（一个是「只露一块」、一个是「整张缩小」）；开关放在右键菜单里，双击也能还原。
+    /// 缩略图模式：缩成一个 <see cref="PinMath.ThumbnailSide"/> 的小方块（整张图等比居中放进去），再点一次还原。
+    /// 与局部显示互斥（一个是「只露一块」、一个是「整张缩小」）；开关放在右键菜单里，双击 / 快捷键也能切。
+    /// 两种形态之间用 <see cref="PinMath.ThumbnailTransitionMs"/> 的平滑过渡（窗口框与图像框同步）。
     /// </summary>
     public void SetThumbnail(bool on)
     {
@@ -297,24 +343,133 @@ public partial class CapturePinWindow
         {
             if (_clickThrough) SetClickThrough(false);  // 穿透态里这块方块也点不到，先退出去（照上游 setThumbnailMode）
             if (_viewport) SetViewport(false);        // 两种特殊形态互斥
+        }
+
+        // 过渡起点：正在播就从当前插值帧接着切（不闪回），否则按当前静止形态取。
+        var from = _thumbTimer != null ? _thumbCurrent : SteadyThumbnailFrame();
+
+        PinMath.ThumbnailFrame to;
+        if (on)
+        {
             _thumb = true;
-            Shot.Stretch = Stretch.Uniform;
-            ResizeCentered(new Size(PinMath.ThumbnailSide, PinMath.ThumbnailSide));
-            _pan = default;
+            Rect work = CurrentWorkArea();
+            var center = new Point(Left + Width / 2, Top + Height / 2);
+            to = PinMath.ThumbnailTarget(ContentSize, work, center);
         }
         else
         {
             _thumb = false;
-            Shot.Stretch = Stretch.Fill;
-            FitNormalView();                      // 回到整张图（缩放不变；装不下才夹到工作区）
+            Rect work = CurrentWorkArea();
+            var center = new Point(Left + Width / 2, Top + Height / 2);
+            to = PinMath.NormalTarget(ContentSize, AllowedViewSize(work), work, center);
         }
 
-        ApplyContent();
+        StartThumbnailTransition(from, to);
         ApplyChrome();
         ApplyCursor();
         RefreshHoverChrome();
         RefreshBadges();                              // 方块里不挂徽标
-        SyncAnnotationOverlay();                        // 83 DIP 的方块里不铺标注覆盖层
+        SyncAnnotationOverlay();                      // 83 DIP 的方块里不铺标注覆盖层
+    }
+
+    /// <summary>当前静止形态的窗口框与窗口内图像框（过渡起点 / 终点的统一口径）。</summary>
+    private PinMath.ThumbnailFrame SteadyThumbnailFrame()
+    {
+        var content = ContentSize;
+        var window = new Rect(Left, Top, Math.Max(1, Width), Math.Max(1, Height));
+        if (_thumb)
+        {
+            var view = new Size(window.Width, window.Height);
+            return new PinMath.ThumbnailFrame(window, PinMath.ThumbnailShotRect(content, view));
+        }
+
+        return new PinMath.ThumbnailFrame(window,
+            new Rect(_pan.X, _pan.Y, Math.Max(0.0001, content.Width), Math.Max(0.0001, content.Height)));
+    }
+
+    /// <summary>开始（或改道）正常 ↔ 缩略图过渡：窗口框与图像框同步按缓动插值。</summary>
+    private void StartThumbnailTransition(PinMath.ThumbnailFrame from, PinMath.ThumbnailFrame to)
+    {
+        StopThumbnailTransition();
+        _thumbFrom = from;
+        _thumbTo = to;
+        _thumbCurrent = from;
+        Shot.Stretch = Stretch.Fill;
+        ApplyThumbnailFrame(from);
+        _thumbClock.Restart();
+
+        var timer = new DispatcherTimer(DispatcherPriority.Render)
+        {
+            Interval = TimeSpan.FromMilliseconds(15),
+        };
+        timer.Tick += ThumbnailTransitionTick;
+        _thumbTimer = timer;
+        timer.Start();
+    }
+
+    private void ThumbnailTransitionTick(object? sender, EventArgs e)
+    {
+        if (_thumbTimer == null) return;
+
+        double progress = _thumbClock.Elapsed.TotalMilliseconds / PinMath.ThumbnailTransitionMs;
+        if (progress >= 1)
+        {
+            _thumbCurrent = _thumbTo;
+            ApplyThumbnailFrame(_thumbCurrent);
+            CompleteThumbnailTransition();
+            return;
+        }
+
+        double eased = PinMath.ThumbnailEase(progress);
+        _thumbCurrent = PinMath.InterpolateThumbnailFrame(_thumbFrom, _thumbTo, eased);
+        ApplyThumbnailFrame(_thumbCurrent);
+    }
+
+    /// <summary>把一帧过渡落到窗口几何与图像框（图像用 Canvas 定位 + Fill，不靠 Image 自己塌缩）。</summary>
+    private void ApplyThumbnailFrame(PinMath.ThumbnailFrame frame)
+    {
+        Width = Math.Max(1, frame.Window.Width);
+        Height = Math.Max(1, frame.Window.Height);
+        Left = frame.Window.X;
+        Top = frame.Window.Y;
+        ApplyShotRect(frame.Shot);
+    }
+
+    private void StopThumbnailTransition()
+    {
+        if (_thumbTimer is not { } timer) return;
+        timer.Stop();
+        timer.Tick -= ThumbnailTransitionTick;
+        _thumbTimer = null;
+        _thumbClock.Stop();
+    }
+
+    /// <summary>取消过渡但不替调用方落最终态（调用方马上要按别的形态重排几何时用）。</summary>
+    private void CancelThumbnailTransition() => StopThumbnailTransition();
+
+    /// <summary>过渡还没完就让调用方先拿到最终静止态（马上要拖动 / 缩放 / 切别的形态时用）。</summary>
+    private void SettleThumbnailTransition()
+    {
+        if (_thumbTimer != null) CompleteThumbnailTransition();
+    }
+
+    private void CompleteThumbnailTransition()
+    {
+        if (_thumbTimer == null) return;
+        StopThumbnailTransition();
+
+        // 直接落到预计算好的目标框：早停也不会按中间位置重新居中。
+        Width = Math.Max(1, _thumbTo.Window.Width);
+        Height = Math.Max(1, _thumbTo.Window.Height);
+        Left = _thumbTo.Window.X;
+        Top = _thumbTo.Window.Y;
+        _pan = _thumb ? default : new Vector(_thumbTo.Shot.X, _thumbTo.Shot.Y);
+        ApplyContent();
+        ApplyChrome();
+        ApplyCursor();
+        RefreshHoverChrome();
+        RefreshBadges();
+        SyncAnnotationOverlay();
     }
 
     // ============ 标注 ============
@@ -331,7 +486,11 @@ public partial class CapturePinWindow
 
         // 覆盖层只能把图按「像素 1:1」铺开，所以标注前先回到整张图的 100%：
         // 缩略图 / 取景框里都只看得见一部分，缩放 200% 时覆盖层与贴图本身对不上。
-        if (_thumb) SetThumbnail(false);
+        if (_thumb)
+        {
+            SetThumbnail(false);
+            SettleThumbnailTransition();
+        }
         if (_viewport) SetViewport(false);
         if (Math.Abs(_zoom - 1) > 0.001) SetZoom(1);
 
@@ -371,6 +530,7 @@ public partial class CapturePinWindow
     /// <summary>换掉贴的内容（标注之后）：回到 100% 并按新图尺寸贴合窗口（受工作区约束）。</summary>
     private void ReplaceContent(BitmapSource image)
     {
+        SettleThumbnailTransition();
         ResetOcrCache();                      // 换图之后旧的文字层对不上了
         ExitHideToTop();                      // 内容是拖放换的：先退出收顶部再重排几何
         _content = image;

@@ -149,6 +149,7 @@ public partial class CapturePinWindow
         if (_clickThrough) SetClickThrough(false);
         ExitHideToTop();
         if (_thumb) SetThumbnail(false);
+        SettleThumbnailTransition();
 
         HideAnnotationOverlay();               // 文字层接管这块画布
         _ocrMode = true;

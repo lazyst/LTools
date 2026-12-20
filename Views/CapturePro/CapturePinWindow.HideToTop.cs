@@ -134,6 +134,7 @@ public partial class CapturePinWindow
         if (_clickThrough) SetClickThrough(false);
         if (_locked) SetLocked(false);
         if (_thumb) SetThumbnail(false);
+        SettleThumbnailTransition();
 
         double dpi = CurrentDpi();
         var frame = FramePhysical(dpi);

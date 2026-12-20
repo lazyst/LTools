@@ -296,6 +296,72 @@ internal static class PinMath
     /// <summary>缩略图模式的窗口边长（DIP）：一个固定的小方块，内容等比缩进去（照 Snow Shot 的 83px）。</summary>
     public const double ThumbnailSide = 83;
 
+    /// <summary>正常 ↔ 缩略图过渡时长（毫秒）：缓入缓出，约 12 帧。</summary>
+    public const int ThumbnailTransitionMs = 200;
+
+    /// <summary>一次正常 / 缩略图形态的窗口框与内容框（都在屏幕 / 窗口 DIP 坐标）。</summary>
+    public readonly record struct ThumbnailFrame(Rect Window, Rect Shot);
+
+    /// <summary>正常 ↔ 缩略图过渡的缓动（与收顶部同一套 InOutCubic）。</summary>
+    public static double ThumbnailEase(double progress) => PinHideToTop.EaseInOutCubic(progress);
+
+    /// <summary>
+    /// 缩略图里的图像框：在 <paramref name="view"/> 里**等比完整**放下整张图并水平 / 垂直居中，
+    /// 四边留白相等（返回的是窗口内坐标；宽高保持源图比例）。
+    /// </summary>
+    public static Rect ThumbnailShotRect(Size content, Size view)
+    {
+        double cw = content.Width > 0.0001 ? content.Width : 1;
+        double ch = content.Height > 0.0001 ? content.Height : 1;
+        double vw = Math.Max(1, view.Width);
+        double vh = Math.Max(1, view.Height);
+        double scale = Math.Min(vw / cw, vh / ch);
+        double w = Math.Max(0.0001, cw * scale);
+        double h = Math.Max(0.0001, ch * scale);
+        return new Rect((vw - w) / 2, (vh - h) / 2, w, h);
+    }
+
+    /// <summary>
+    /// 进入缩略图的目标框：窗口变成 <paramref name="side"/> 方块、中心留在原窗口中心并夹进工作区；
+    /// 图像在方块里等比完整居中。
+    /// </summary>
+    public static ThumbnailFrame ThumbnailTarget(Size content, Rect workArea, Point anchorCenter,
+        double side = ThumbnailSide)
+    {
+        double s = Math.Max(1, side);
+        var view = new Size(s, s);
+        Point origin = PlaceWindow(new Point(anchorCenter.X - s / 2, anchorCenter.Y - s / 2), view, workArea);
+        Rect window = new(origin, view);
+        return new ThumbnailFrame(window, ThumbnailShotRect(content, view));
+    }
+
+    /// <summary>
+    /// 退出缩略图的目标框：回到普通贴图视图（按工作区夹窗口、内容居中），中心留在原窗口中心；
+    /// 与 <see cref="FitView"/> + <see cref="CenterPan"/> 的最终态一致。
+    /// </summary>
+    public static ThumbnailFrame NormalTarget(Size content, Size allowed, Rect workArea, Point anchorCenter)
+    {
+        Size view = FitView(content, allowed);
+        Point origin = PlaceWindow(new Point(anchorCenter.X - view.Width / 2, anchorCenter.Y - view.Height / 2),
+            view, workArea);
+        Vector pan = CenterPan(content, view);
+        return new ThumbnailFrame(new Rect(origin, view),
+            new Rect(pan.X, pan.Y, Math.Max(0.0001, content.Width), Math.Max(0.0001, content.Height)));
+    }
+
+    /// <summary>过渡中间帧：窗口框与图像框各自线性插值（调用方先做缓动；端点就是起止态）。</summary>
+    public static ThumbnailFrame InterpolateThumbnailFrame(ThumbnailFrame from, ThumbnailFrame to, double progress)
+    {
+        double t = Math.Clamp(progress, 0, 1);
+        return new ThumbnailFrame(LerpRect(from.Window, to.Window, t), LerpRect(from.Shot, to.Shot, t));
+    }
+
+    private static Rect LerpRect(Rect a, Rect b, double t) => new(
+        a.X + (b.X - a.X) * t,
+        a.Y + (b.Y - a.Y) * t,
+        a.Width + (b.Width - a.Width) * t,
+        a.Height + (b.Height - a.Height) * t);
+
     /// <summary>
     /// 悬停按钮（✕）在小窗口里会盖住内容：窗口小于这个尺寸就干脆不显示，
     /// 出口仍留着（双击 / 右键菜单）。

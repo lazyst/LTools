@@ -172,6 +172,7 @@ internal static partial class Program
             return _failed == 0 ? 0 : 1;
         }
 
+
         if (_only == "shortcuts")
         {
             ShortcutsSection();
@@ -3088,6 +3089,18 @@ internal static partial class Program
         Check(pin != null && pin.IsVisible, "贴图窗口出现在屏幕上");
         if (pin == null) return;
 
+        static void Wait(Dispatcher d, int ms)
+        {
+            var frame = new DispatcherFrame();
+            var timer = new DispatcherTimer(DispatcherPriority.Send, d)
+            {
+                Interval = TimeSpan.FromMilliseconds(Math.Max(1, ms)),
+            };
+            timer.Tick += (_, _) => { timer.Stop(); frame.Continue = false; };
+            timer.Start();
+            Dispatcher.PushFrame(frame);
+        }
+
         var type = pin.GetType();
         double expectW = image.PixelWidth / scale;
         Check(Math.Abs(pin.Width - expectW) < 1.5, $"贴图按 100% 落位：{pin.Width:0.#} DIP（期望 {expectW:0.#}）");
@@ -3133,18 +3146,36 @@ internal static partial class Program
         Check(((Vector)type.GetProperty("Pan")!.GetValue(pin)!).X == 0, "退出后偏移归零");
         Check(hint is { Visibility: Visibility.Collapsed }, "退出局部显示后提示收起来了");
 
-        // ============ 缩略图模式：83 DIP 小方块，整张图等比塞进去 ============
+        // ============ 缩略图模式：83 DIP 小方块，整张图等比居中，正常 ↔ 缩略图平滑过渡 ============
         type.GetMethod("SetZoom")!.Invoke(pin, new object[] { 1.0 });
+        var shotEl = Field(pin, "Shot") as System.Windows.Controls.Image;
+        var enterSamples = new List<double>();
         type.GetMethod("SetThumbnail")!.Invoke(pin, new object[] { true });
         Check((bool)type.GetProperty("Thumbnail")!.GetValue(pin)!, "缩略图模式打开");
+        for (int i = 0; i < 14; i++)
+        {
+            Wait(pin.Dispatcher, 16);
+            enterSamples.Add(pin.Width);
+        }
+        Wait(pin.Dispatcher, 80);
+        Check(enterSamples.Any(w => w > 84 && w < expectW - 1), "进入缩略图过渡经过中间尺寸");
+        bool enterDown = true;
+        for (int i = 1; i < enterSamples.Count; i++)
+            if (enterSamples[i] > enterSamples[i - 1] + 0.5) enterDown = false;
+        Check(enterDown, "进入缩略图窗口尺寸单调缩小（缓动不回弹）");
         Check(Math.Abs(pin.Width - 83) < 0.6 && Math.Abs(pin.Height - 83) < 0.6,
-            $"缩略图是 83×83 的小方块（{pin.Width:0.#}×{pin.Height:0.#}）");
+            $"缩略图最终是 83×83 的小方块（{pin.Width:0.#}×{pin.Height:0.#}）");
 
-        var shotEl = Field(pin, "Shot") as System.Windows.Controls.Image;
-        Check(shotEl != null && shotEl.Stretch == Stretch.Uniform,
-            "缩略图里 Stretch=Uniform（整张等比放进去，不是只露左上角）");
-        Check(shotEl != null && Math.Abs(shotEl.Width - 83) < 0.6,
-            $"图按方块大小铺开（{shotEl?.Width:0.#}）");
+        double fitScale = Math.Min(83.0 / image.PixelWidth, 83.0 / image.PixelHeight);
+        double fitW = image.PixelWidth * fitScale, fitH = image.PixelHeight * fitScale;
+        Check(shotEl != null && shotEl.Stretch == Stretch.Fill,
+            "缩略图用显式 fit 矩形（Fill 正好铺满，不靠 Uniform 塌缩到左上角）");
+        Check(shotEl != null && Math.Abs(shotEl.Width - fitW) < 0.6 && Math.Abs(shotEl.Height - fitH) < 0.6,
+            $"缩略图图像框等比完整放进 83 方块（{shotEl?.Width:0.#}×{shotEl?.Height:0.#}）");
+        Check(shotEl != null &&
+              Math.Abs(System.Windows.Controls.Canvas.GetLeft(shotEl) - (83 - fitW) / 2) < 0.6 &&
+              Math.Abs(System.Windows.Controls.Canvas.GetTop(shotEl) - (83 - fitH) / 2) < 0.6,
+            "缩略图图像水平 / 垂直居中（四边留白均匀）");
         Save(Render(pin), Path.Combine(_outDir, "pin-thumbnail.png"));
 
         // 缩略图里不给悬停按钮（会盖住内容）；出口仍在双击与右键菜单
@@ -3171,6 +3202,83 @@ internal static partial class Program
         type.GetMethod("Window_MouseEnter", Private)!.Invoke(pin, new object[] { null, null });
         Pump(pin);
         Check(closeBtn is { Visibility: Visibility.Visible }, "正常尺寸又给回悬停 ✕");
+
+        // ---- 缩略图里真实鼠标拖动 = 移动窗口（不是平移内容） ----
+        type.GetMethod("SetThumbnail")!.Invoke(pin, new object[] { true });
+        Wait(pin.Dispatcher, 280);
+        Check((bool)type.GetProperty("Thumbnail")!.GetValue(pin)!, "再次进入缩略图");
+        Point thumbAt = pin.PointToScreen(new Point(pin.Width / 2, pin.Height / 2));
+        SetCursorPos((int)Math.Round(thumbAt.X), (int)Math.Round(thumbAt.Y));
+        Wait(pin.Dispatcher, 90);
+        double dragL = pin.Left, dragT = pin.Top;
+        mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+        Wait(pin.Dispatcher, 40);
+        SetCursorPos((int)Math.Round(thumbAt.X) + 40, (int)Math.Round(thumbAt.Y) + 30);
+        Wait(pin.Dispatcher, 90);
+        mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+        Wait(pin.Dispatcher, 80);
+        Check(Math.Abs(pin.Left - (dragL + 40 / scale)) < 3.5 &&
+              Math.Abs(pin.Top - (dragT + 30 / scale)) < 3.5,
+            $"缩略图里拖动移动窗口（{dragL:0.#},{dragT:0.#} → {pin.Left:0.#},{pin.Top:0.#}）");
+        Check(Math.Abs(((Vector)type.GetProperty("Pan")!.GetValue(pin)!).X) < 0.01,
+            "缩略图拖动没有走内容平移（Pan 仍为 0）");
+
+        // ---- 双击缩略图还原：过渡中间尺寸单调变大 ----
+        Wait(pin.Dispatcher, 650);       // 跨过系统双击时限：上面拖动那一下不能算成双击的第一下
+        Point center = pin.PointToScreen(new Point(pin.Width / 2, pin.Height / 2));
+        SetCursorPos((int)Math.Round(center.X), (int)Math.Round(center.Y));
+        Wait(pin.Dispatcher, 90);
+        mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+        Wait(pin.Dispatcher, 35);
+        mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+        Wait(pin.Dispatcher, 70);
+        mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);      // 第二下按下 = 真双击触发还原，立刻开始采样
+        var exitSamples = new List<double>();
+        for (int i = 0; i < 14; i++)
+        {
+            Wait(pin.Dispatcher, 16);
+            exitSamples.Add(pin.Width);
+        }
+        mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+        Wait(pin.Dispatcher, 90);
+        Check(!(bool)type.GetProperty("Thumbnail")!.GetValue(pin)!, "双击缩略图还原成整张图");
+        Check(exitSamples.Any(w => w > 84 && w < expectW - 1), "退出缩略图过渡经过中间尺寸");
+        bool exitUp = true;
+        for (int i = 1; i < exitSamples.Count; i++)
+            if (exitSamples[i] < exitSamples[i - 1] - 0.5) exitUp = false;
+        Check(exitUp, "退出缩略图窗口尺寸单调变大（缓动不回弹）");
+        Check(Math.Abs(pin.Width - expectW) < 1.5,
+            $"双击还原后最终尺寸正确（{pin.Width:0.#} DIP）");
+
+        // ---- 再双击正常贴图回到缩略图：过渡单调变小，最终 83 ----
+        Wait(pin.Dispatcher, 650);
+        center = pin.PointToScreen(new Point(pin.Width / 2, pin.Height / 2));
+        SetCursorPos((int)Math.Round(center.X), (int)Math.Round(center.Y));
+        Wait(pin.Dispatcher, 90);
+        mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+        Wait(pin.Dispatcher, 35);
+        mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+        Wait(pin.Dispatcher, 70);
+        mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
+        var reSamples = new List<double>();
+        for (int i = 0; i < 14; i++)
+        {
+            Wait(pin.Dispatcher, 16);
+            reSamples.Add(pin.Width);
+        }
+        mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
+        Wait(pin.Dispatcher, 90);
+        Check((bool)type.GetProperty("Thumbnail")!.GetValue(pin)!, "再双击回到缩略图");
+        Check(reSamples.Any(w => w > 84 && w < expectW - 1), "再次进入缩略图过渡经过中间尺寸");
+        bool reDown = true;
+        for (int i = 1; i < reSamples.Count; i++)
+            if (reSamples[i] > reSamples[i - 1] + 0.5) reDown = false;
+        Check(reDown, "再次进入缩略图窗口尺寸单调变小");
+        Check(Math.Abs(pin.Width - 83) < 0.6, $"再次进入缩略图最终尺寸正确（{pin.Width:0.#} DIP）");
+        type.GetMethod("SetThumbnail")!.Invoke(pin, new object[] { false });
+        Wait(pin.Dispatcher, 280);
+        Check(!(bool)type.GetProperty("Thumbnail")!.GetValue(pin) && Math.Abs(pin.Width - expectW) < 1.5,
+            "还原后继续后面的普通贴图用例");
 
         // 成组移动：拖任意一张，全组走同一个位移
         var pin2 = manager.GetMethod("Pin")!.Invoke(null, new object[] { image, new Int32Rect(600, 400, image.PixelWidth, image.PixelHeight), "screenshot", null }) as Window;
@@ -3430,11 +3538,15 @@ internal static partial class Program
         Check(ThumbOf(p1) && ThumbOf(p2), "批量缩略图");
         Check(Field(p1, "SelectionBadge") is FrameworkElement { Visibility: Visibility.Collapsed },
             "缩略图方块里不挂徽标");
+        System.Threading.Thread.Sleep(260);
+        Pump(p1);
         Save(Render(p1), Path.Combine(_outDir, "pin-batch-thumbnail.png"));
         Call("SetSelectedThumbnail", false);
         Check(!ThumbOf(p1), "批量还原缩略图");
         Check(Field(p1, "SelectionBadge") is FrameworkElement { Visibility: Visibility.Visible },
             "还原后徽标回来");
+        System.Threading.Thread.Sleep(260);
+        Pump(p1);
 
         // ============ 右键菜单：分组 / 批量 ============
         var windowType = p1.GetType();

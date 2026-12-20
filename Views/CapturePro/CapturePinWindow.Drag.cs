@@ -98,6 +98,7 @@ public partial class CapturePinWindow
     /// <summary>按下后真正开始的那一下手势：取景框里平移内容，其余情况移动窗口（含成组 / 多选）。</summary>
     private void BeginGesture(Point windowPos)
     {
+        SettleThumbnailTransition();          // 过渡中开始拖：先落到最终形态，不跟动画抢 Left/Top
         StopAttentionShake();                  // 用户开始拖了：抖动让路（照上游 beginControlledInteraction）
 
         // 局部显示里拖动是「平移内容」：窗口不动，用窗口内坐标；
@@ -121,9 +122,10 @@ public partial class CapturePinWindow
     }
 
     // 局部显示一律拖动平移；普通贴图只有内容超出窗口（放大后 / 超大 100%）时才平移，
-    // 装得下时拖动仍是移动窗口（既有手势不变）。
+    // 装得下时拖动仍是移动窗口（既有手势不变）。缩略图是 83 DIP 小方块：永远拖动移动窗口，
+    // 不然内容比方块大就会被判成「平移内容」，窗口纹丝不动（2026-12 修）。
     private bool IsPanGesture() => (Keyboard.Modifiers & ModifierKeys.Control) == 0
-                                   && (_viewport || ContentOverflow);
+                                   && !_thumb && (_viewport || ContentOverflow);
 
     /// <summary>
     /// 拖到光标的这个**屏幕**位置（DIP）。位移一律是「现在 − 按下时」，
@@ -286,6 +288,7 @@ public partial class CapturePinWindow
         if (_ocrMode) return;                 // 文字层里不改缩放（同上：选中会跑位，照上游 applyScale）
         ExitHideToTop();                      // 缩放会改窗口几何：先退出收顶部
         if (_thumb) SetThumbnail(false);      // 缩略图里改缩放 = 先还原（方块里缩放没有意义）
+        SettleThumbnailTransition();
         double target = PinMath.ClampZoom(zoom);
 
         var view = ViewSize;
@@ -355,16 +358,16 @@ public partial class CapturePinWindow
         Cursor = !_clickThrough && !_locked && _viewport ? Cursors.ScrollAll : Cursors.Arrow;
 
     /// <summary>
-    /// 底色 / 棋盘格 / 描边这三层要不要露：实时贴图让给 DWM 缩略图；缩略图模式要那块不透明底；
-    /// 图自带圆角 / 阴影时不能铺不透明底（透明的地方会画成深灰），改铺棋盘格；
+    /// 底色 / 棋盘格 / 描边这三层要不要露：实时贴图让给 DWM 缩略图；透明图 / 图自带圆角、阴影、
+    /// 边框时铺棋盘格，其余（含缩略图里的不透明图）铺统一底色；
     /// 自带效果时也不再叠窗口描边。
     /// </summary>
     private void ApplyChrome()
     {
-        bool checker = !_live && !_thumb && Checkerboard;
+        bool checker = !_live && Checkerboard;
         Checker.Visibility = checker ? Visibility.Visible : Visibility.Collapsed;
 
-        bool backdrop = !_live && (_thumb || !Checkerboard);
+        bool backdrop = !_live && !Checkerboard;
         Backdrop.Visibility = backdrop ? Visibility.Visible : Visibility.Collapsed;
         ApplyFrame();
         SyncShadow();

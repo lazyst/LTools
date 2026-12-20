@@ -39,6 +39,7 @@ public partial class CapturePinWindow
 
         ExitHideToTop();
         if (_thumb) SetThumbnail(false);
+        SettleThumbnailTransition();
 
         _attentionOrigin = Left;
         _attentionClock.Restart();

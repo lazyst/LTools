@@ -103,6 +103,85 @@ internal static partial class CaptureProSuite
             "矮一点也不给");
         Check.False(PinMath.ShowsHoverButtons(PinMath.ThumbnailSide, PinMath.ThumbnailSide, true),
             "缩略图里一律不给（83 已过尺寸门槛，拦它的是「缩略图」这条）");
+
+        // ---- 缩略图内容：83 方块内等比完整、水平垂直居中（四边留白相等） ----
+        var thumbView = new Size(PinMath.ThumbnailSide, PinMath.ThumbnailSide);
+        var wide = PinMath.ThumbnailShotRect(new Size(320, 120), thumbView);
+        Check.True(Math.Abs(wide.Width - 83) < 1e-9 && Math.Abs(wide.Height - 31.125) < 1e-9,
+            $"横图按宽铺满、等比缩高：{wide.Width:0.###}×{wide.Height:0.###}");
+        Check.True(Math.Abs(wide.X - (83 - wide.Right)) < 1e-9 &&
+                   Math.Abs(wide.Y - (83 - wide.Bottom)) < 1e-9,
+            "横图左右留白相等、上下留白相等（不再贴着左上角）");
+
+        var tall = PinMath.ThumbnailShotRect(new Size(120, 320), thumbView);
+        Check.True(Math.Abs(tall.Height - 83) < 1e-9 && Math.Abs(tall.Width - 31.125) < 1e-9,
+            $"竖图按高铺满、等比缩宽：{tall.Width:0.###}×{tall.Height:0.###}");
+        Check.True(Math.Abs(tall.X - (83 - tall.Right)) < 1e-9 &&
+                   Math.Abs(tall.Y - (83 - tall.Bottom)) < 1e-9,
+            "竖图四边留白均匀");
+
+        var ultrawide = PinMath.ThumbnailShotRect(new Size(400, 50), thumbView);
+        Check.True(Math.Abs(ultrawide.Width - 83) < 1e-9 && Math.Abs(ultrawide.Height - 10.375) < 1e-9,
+            "超宽图仍在方块内完整放下（不留单边黑条）");
+        Check.True(Math.Abs(ultrawide.Y - (83 - ultrawide.Bottom)) < 1e-9, "超宽图垂直居中");
+
+        var ultratall = PinMath.ThumbnailShotRect(new Size(50, 400), thumbView);
+        Check.True(Math.Abs(ultratall.Height - 83) < 1e-9 && Math.Abs(ultratall.Width - 10.375) < 1e-9,
+            "超长图仍在方块内完整放下");
+        Check.True(Math.Abs(ultratall.X - (83 - ultratall.Right)) < 1e-9, "超长图水平居中");
+
+        var smallShot = PinMath.ThumbnailShotRect(new Size(40, 30), thumbView);
+        Check.True(Math.Abs(smallShot.Width - 83) < 1e-9 && Math.Abs(smallShot.Height - 62.25) < 1e-9,
+            "小图等比放大到贴边而不是缩在角落");
+        Check.True(Math.Abs(smallShot.Y - (83 - smallShot.Bottom)) < 1e-9, "小图垂直居中");
+
+        var transparent = PinMath.ThumbnailShotRect(new Size(120, 160), thumbView);
+        Check.True(Math.Abs(transparent.Width - 62.25) < 1e-9 &&
+                   Math.Abs(transparent.X - (83 - transparent.Right)) < 1e-9,
+            "透明图 / 竖图同口径居中");
+
+        // ---- 目标框：中心保持（除非撞工作区边）、窗口边长 83 ----
+        var work = new Rect(0, 0, 1920, 1080);
+        var enter = PinMath.ThumbnailTarget(new Size(320, 120), work, new Point(100, 100));
+        Check.True(Math.Abs(enter.Window.Width - 83) < 1e-9 && Math.Abs(enter.Window.Height - 83) < 1e-9,
+            "进缩略图目标窗口是 83×83");
+        Check.True(Math.Abs(enter.Window.X - 58.5) < 1e-9 && Math.Abs(enter.Window.Y - 58.5) < 1e-9,
+            "进缩略图中心留在原窗口中心");
+        Check.True(Math.Abs(enter.Shot.Width - 83) < 1e-9 &&
+                   Math.Abs(enter.Shot.Height - 31.125) < 1e-9, "进缩略图图像框就是居中 fit 框");
+
+        var edge = PinMath.ThumbnailTarget(new Size(320, 120), work, new Point(10, 10));
+        Check.True(edge.Window.X == 0 && edge.Window.Y == 0, "靠近左上角时窗口夹进工作区");
+
+        var exit = PinMath.NormalTarget(new Size(2000, 500), new Size(1000, 500), work,
+            new Point(600, 300));
+        Check.True(Math.Abs(exit.Window.Width - 1000) < 1e-9 && Math.Abs(exit.Window.Height - 500) < 1e-9,
+            "退出缩略图按允许尺寸回到整张图视图");
+        Check.True(Math.Abs(exit.Window.X - 100) < 1e-9 && Math.Abs(exit.Window.Y - 50) < 1e-9,
+            "退出缩略图中心保持");
+        Check.True(Math.Abs(exit.Shot.X + 500) < 1e-9 && Math.Abs(exit.Shot.Y) < 1e-9 &&
+                   Math.Abs(exit.Shot.Width - 2000) < 1e-9, "退出目标图像框与中心平移一致");
+
+        // ---- 过渡插值 / 缓动：端点对齐、中间单调、时长 150–250ms ----
+        Check.True(PinMath.ThumbnailTransitionMs >= 150 && PinMath.ThumbnailTransitionMs <= 250,
+            $"过渡时长在 150–250ms（{PinMath.ThumbnailTransitionMs}ms）");
+        Check.Equal(0.0, PinMath.ThumbnailEase(0), "缓动 0 → 0");
+        Check.Equal(0.5, PinMath.ThumbnailEase(0.5), "缓动 0.5 → 0.5");
+        Check.Equal(1.0, PinMath.ThumbnailEase(1), "缓动 1 → 1");
+        Check.True(PinMath.ThumbnailEase(0.25) < PinMath.ThumbnailEase(0.75), "缓动单调递增");
+
+        var from = new PinMath.ThumbnailFrame(new Rect(0, 0, 200, 100), new Rect(0, 0, 200, 100));
+        var to = new PinMath.ThumbnailFrame(new Rect(50, 20, 80, 80), new Rect(20, 30, 60, 40));
+        var mid = PinMath.InterpolateThumbnailFrame(from, to, 0.5);
+        Check.True(Math.Abs(mid.Window.X - 25) < 1e-9 && Math.Abs(mid.Window.Width - 140) < 1e-9 &&
+                   Math.Abs(mid.Window.Height - 90) < 1e-9, "窗口框插值中点");
+        Check.True(Math.Abs(mid.Shot.X - 10) < 1e-9 && Math.Abs(mid.Shot.Y - 15) < 1e-9 &&
+                   Math.Abs(mid.Shot.Width - 130) < 1e-9 && Math.Abs(mid.Shot.Height - 70) < 1e-9,
+            "图像框同步插值中点（尺寸与偏移一起变）");
+        var start = PinMath.InterpolateThumbnailFrame(from, to, 0);
+        var end = PinMath.InterpolateThumbnailFrame(from, to, 1);
+        Check.True(start.Window == from.Window && start.Shot == from.Shot, "进度 0 就是起始帧");
+        Check.True(end.Window == to.Window && end.Shot == to.Shot, "进度 1 就是目标帧");
     }
 
     /// <summary>
