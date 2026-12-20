@@ -1,4 +1,5 @@
 using System;
+using System.Windows;
 using LTools.Features.CapturePro;
 using LTools.Native;
 using LTools.Views.Controls;
@@ -27,8 +28,11 @@ public partial class CapturePinWindow
 
     private void InitPointerActions() => _release = new MouseReleaseGate(this);
 
-    /// <summary>按下（左键的第二下 / 中键）时按设置分派：立即做的直接做，关 / 删先武装。</summary>
-    private void InvokePointerAction(PinPointerAction action, PointerButton button)
+    /// <summary>
+    /// 按下（左键的第二下 / 中键）时按设置分派：立即做的直接做，关 / 删先武装。
+    /// 双击带 <paramref name="screenAnchor"/>（屏幕 DIP 点击点）时，缩略图以它为落位中心。
+    /// </summary>
+    private void InvokePointerAction(PinPointerAction action, PointerButton button, Point? screenAnchor = null)
     {
         if (action == PinPointerAction.None) return;
         if (_live && !PointerActions.AllowedInLive(action)) return;
@@ -37,6 +41,12 @@ public partial class CapturePinWindow
         {
             Action run = action == PinPointerAction.Close ? RequestUserClose : ConfirmDestroy;
             _release?.Arm(button, run);
+            return;
+        }
+
+        if (action == PinPointerAction.ThumbnailMode && screenAnchor is { } anchor)
+        {
+            SetThumbnailAt(!_thumb, anchor);
             return;
         }
 

@@ -41,10 +41,22 @@
   - 缩略图里拖动 = **移动窗口**（与普通贴图一样吃 `BeginMove/MoveBy` 的工作区夹取、多选 / 成组 / 抖动），
     不再被内容超出误判成「平移内容」而拖不动；双击、右键菜单、快捷键都能在缩略图与正常视图间切换。
     与局部显示、点击穿透、显示文字、收顶部互斥。
+  - **落位锚点**：双击进入缩略图时以**双击那一刻的屏幕 DIP 位置**作为 83×83 缩略图中心
+    （`SetThumbnailAt` ← `PinMath.ThumbnailTarget`，再 `PlaceWindow` 夹进所在显示器工作区）；
+    右键菜单 / 快捷键 / 批量等拿不到明确点击点的入口（`SetThumbnail(bool)`）用当前视觉窗口中心。
+    退出（双击缩略图或 `SetThumbnail(false)`）忽略传入锚点，以当前缩略图中心原地展开普通视图
+    （`PinMath.NormalTarget`，按工作区夹取），尺寸与中心都不跳。
   - 正常 ↔ 缩略图是约 200ms 的平滑过渡（`PinMath.ThumbnailTransitionMs` + `InOutCubic` 缓动，
-    `InterpolateThumbnailFrame` 同时插值窗口框与窗口内图像框），最终态与直接切换一致；过渡中重复切换从当前
-    插值帧改道、开始拖动 / 改缩放先落到最终态、关窗停表，不跟手势抢几何。纯几何 / 缓动在 `PinMath`，
-    `--selftest` 有断言。
+    `InterpolateThumbnailFrame` 同时插值窗口框与窗口内图像框）。**过渡期间顶层窗口不逐帧改尺寸 / 位置**：
+    宿主窗口固定盖住起止窗口并集（`PinMath.ThumbnailHost`），`Surface` 固定成基准普通视图布局，
+    由 `CompositionTarget.Rendering` 跟随渲染帧驱动 `Surface` 与 `Shot` 的两层 `MatrixTransform`
+    （`ThumbnailSurfaceMatrix` / `ThumbnailShotMatrix`，图像不被窗口非等比变形压扁），圆角随缓动插值；
+    阴影窗（开启时）走 `PinShadowWindow.FollowStage`：固定宿主几何、只变换模糊矩形，不逐帧重建 Effect。
+    收尾时用 `Win32.SetWindowPos` 一次性提交最终顶层几何（避免 WPF 逐属性改尺寸露出「窄条 / 挪位」残帧），
+    期间由不抢焦点、鼠标穿透的 `PinTransitionCoverWindow` 在最终矩形上短暂盖住最终帧快照，
+    等主窗把静态布局刷稳后收起；随后 `Surface` / `Shot` / `Frame.CornerRadius` / 棋盘格 / 底色 / 阴影 / 悬停 chrome
+    全部恢复为原静态口径。过渡中重复切换从当前插值帧改道、开始拖动 / 改缩放等先落到最终态再继续，
+    关窗取消过渡并连带关闭遮罩窗；纯几何 / 缓动 / 矩阵与宿主并集在 `PinMath`，`--selftest` 有断言。
 - 关闭的贴图**记录还在** `pins/pins.json`（受 `PinnedHistoryStore` 的保留策略管，默认 30 天 / 200 条），
   所以既能「恢复上一张」，也能在「贴图管理」里列出来批量贴回。
 - **贴图管理页**（2026-12-02 改版，与「采集历史」同一套骨架）：页头（标题 + 条数，右侧文字样式 / 刷新 / 清空）、

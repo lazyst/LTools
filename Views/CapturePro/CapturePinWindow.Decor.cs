@@ -99,6 +99,14 @@ public partial class CapturePinWindow
         _shadow ??= new PinShadowWindow();
         if (!_shadow.IsVisible) _shadow.Show();
 
+        if (_thumbAnimating)
+        {
+            // 过渡期间阴影窗口也固定盖住宿主并集，模糊矩形按当前帧变换（不逐帧重建 Effect / 改窗口尺寸）
+            _shadow.FollowStage(_thumbHost, _thumbBaseSize, _thumbCurrent.Window,
+                _appearance.RadiusDip(_scale, _zoom), ShadowTint(), _scale, Topmost, _hwnd);
+            return;
+        }
+
         var box = new Rect(Left, Top, Math.Max(1, Width), Math.Max(1, Height));
         _shadow.Follow(box, _thumb ? 0 : _appearance.RadiusDip(_scale, _zoom), ShadowTint(), _scale,
             Topmost, _hwnd);

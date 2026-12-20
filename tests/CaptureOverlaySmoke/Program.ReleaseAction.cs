@@ -160,8 +160,7 @@ internal static partial class Program
             Tap(LeftDown, LeftUp);
             Pump(pin1);
             Check(Thumb(pin1), "双击（默认缩略图模式）→ 缩成小方块");
-            Thread.Sleep(260);
-            Pump(pin1);
+            WaitPinIdle(pin1);
 
             PointAt(pin1);            // 方块变小了，位置要重新算
             Tap(LeftDown, LeftUp);
@@ -170,8 +169,7 @@ internal static partial class Program
             Pump(pin1);
             Check(!Thumb(pin1), "再双击一次 → 回到整张图");
             Check(pin1.IsVisible, "缩略图切换不关窗");
-            Thread.Sleep(260);
-            Pump(pin1);
+            WaitPinIdle(pin1);
 
             pin1.Close();
             Pump(pin1);

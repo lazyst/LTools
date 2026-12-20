@@ -52,7 +52,9 @@ public partial class CapturePinWindow
         if (e.ClickCount == 2)
         {
             e.Handled = true;
-            InvokePointerAction(PointerSettings.PinDoubleClick, PointerButton.Left);
+            Point windowPos = e.GetPosition(this);
+            InvokePointerAction(PointerSettings.PinDoubleClick, PointerButton.Left,
+                new Point(Left + windowPos.X, Top + windowPos.Y));
             return;
         }
 
@@ -393,7 +395,8 @@ public partial class CapturePinWindow
         }
 
         Frame.Visibility = Visibility.Visible;
-        Frame.CornerRadius = new CornerRadius(_thumb ? 0 : _appearance.RadiusDip(_scale, _zoom));
+        Frame.CornerRadius = new CornerRadius(_thumbAnimating ? _thumbCornerCurrent
+            : _thumb ? 0 : _appearance.RadiusDip(_scale, _zoom));
 
         // 2px 描边是「压在图上」画的（见 XAML 里 Frame 的注释），加粗不会挤动内容
         Frame.BorderThickness = new Thickness(DecorActive ? 2 : 1);

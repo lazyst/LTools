@@ -140,25 +140,44 @@ internal static partial class CaptureProSuite
                    Math.Abs(transparent.X - (83 - transparent.Right)) < 1e-9,
             "透明图 / 竖图同口径居中");
 
-        // ---- 目标框：中心保持（除非撞工作区边）、窗口边长 83 ----
+        // ---- 目标框：以锚点为中心（除非撞工作区边夹紧）、窗口边长 83 ----
         var work = new Rect(0, 0, 1920, 1080);
         var enter = PinMath.ThumbnailTarget(new Size(320, 120), work, new Point(100, 100));
         Check.True(Math.Abs(enter.Window.Width - 83) < 1e-9 && Math.Abs(enter.Window.Height - 83) < 1e-9,
             "进缩略图目标窗口是 83×83");
         Check.True(Math.Abs(enter.Window.X - 58.5) < 1e-9 && Math.Abs(enter.Window.Y - 58.5) < 1e-9,
-            "进缩略图中心留在原窗口中心");
+            "进缩略图以传入锚点为中心（不再固定用原窗口中心）");
         Check.True(Math.Abs(enter.Shot.Width - 83) < 1e-9 &&
                    Math.Abs(enter.Shot.Height - 31.125) < 1e-9, "进缩略图图像框就是居中 fit 框");
 
+        var clicked = PinMath.ThumbnailTarget(new Size(320, 120), work, new Point(400, 260));
+        Check.True(Math.Abs(clicked.Window.X + 41.5 - 400) < 1e-9 &&
+                   Math.Abs(clicked.Window.Y + 41.5 - 260) < 1e-9,
+            "双击位置不在图片中心时：缩略图中心 = 双击位置");
+
         var edge = PinMath.ThumbnailTarget(new Size(320, 120), work, new Point(10, 10));
         Check.True(edge.Window.X == 0 && edge.Window.Y == 0, "靠近左上角时窗口夹进工作区");
+
+        var edgeRight = PinMath.ThumbnailTarget(new Size(320, 120), work, new Point(1910, 1070));
+        Check.True(Math.Abs(edgeRight.Window.X + edgeRight.Window.Width - 1920) < 1e-9 &&
+                   Math.Abs(edgeRight.Window.Y + edgeRight.Window.Height - 1080) < 1e-9,
+            "靠近右下角时缩略图仍完整留在工作区里");
+        Check.True(edgeRight.Window.X + edgeRight.Window.Width / 2 < 1910,
+            "靠边夹紧后中心被让回工作区（不越界）");
+
+        var negativeWork = new Rect(-1920, 0, 1920, 1080);
+        var negative = PinMath.ThumbnailTarget(new Size(320, 120), negativeWork, new Point(-10, -10));
+        Check.True(negative.Window.X >= -1920 && negative.Window.Y >= 0 &&
+                   negative.Window.X + negative.Window.Width <= 0 &&
+                   negative.Window.Y + negative.Window.Height <= 1080,
+            "负坐标显示器（左屏）同样夹进对应工作区");
 
         var exit = PinMath.NormalTarget(new Size(2000, 500), new Size(1000, 500), work,
             new Point(600, 300));
         Check.True(Math.Abs(exit.Window.Width - 1000) < 1e-9 && Math.Abs(exit.Window.Height - 500) < 1e-9,
             "退出缩略图按允许尺寸回到整张图视图");
         Check.True(Math.Abs(exit.Window.X - 100) < 1e-9 && Math.Abs(exit.Window.Y - 50) < 1e-9,
-            "退出缩略图中心保持");
+            "退出缩略图以缩略图中心展开并保持中心");
         Check.True(Math.Abs(exit.Shot.X + 500) < 1e-9 && Math.Abs(exit.Shot.Y) < 1e-9 &&
                    Math.Abs(exit.Shot.Width - 2000) < 1e-9, "退出目标图像框与中心平移一致");
 
@@ -182,6 +201,32 @@ internal static partial class CaptureProSuite
         var end = PinMath.InterpolateThumbnailFrame(from, to, 1);
         Check.True(start.Window == from.Window && start.Shot == from.Shot, "进度 0 就是起始帧");
         Check.True(end.Window == to.Window && end.Shot == to.Shot, "进度 1 就是目标帧");
+
+        // ---- 固定宿主 + 矩阵变换：基准普通视图表面映射到动画窗口 / 图像框 ----
+        var host = PinMath.ThumbnailHost(new Rect(10, 20, 200, 100), new Rect(50, 60, 80, 80));
+        Check.True(host.X == 10 && host.Y == 20 && host.Width == 200 && host.Height == 120,
+            "过渡宿主窗口 = 起止窗口框并集（小方块伸出去的部分也盖住）");
+        var sm = PinMath.ThumbnailSurfaceMatrix(new Size(200, 100), new Rect(10, 20, 200, 100),
+            new Rect(50, 60, 80, 80));
+        Check.True(Math.Abs(sm.ScaleX - 0.4) < 1e-9 && Math.Abs(sm.ScaleY - 0.8) < 1e-9 &&
+                   Math.Abs(sm.OffsetX - 40) < 1e-9 && Math.Abs(sm.OffsetY - 40) < 1e-9,
+            $"表面矩阵按窗口框缩放平移：sx={sm.ScaleX:0.###} sy={sm.ScaleY:0.###}");
+        // 表面局部 (200,100) 映射到宿主内 (40+80, 40+80) = 窗口右下角
+        Check.True(Math.Abs(sm.OffsetX + 200 * sm.ScaleX - 120) < 1e-9 &&
+                   Math.Abs(sm.OffsetY + 100 * sm.ScaleY - 120) < 1e-9,
+            "表面右下角正好落在动画窗口右下角");
+        var qm = PinMath.ThumbnailShotMatrix(new Size(200, 100), new Size(200, 100),
+            new Rect(10, 20, 200, 100), new Rect(50, 60, 80, 80), new Rect(20, 30, 60, 40));
+        double sxInSurface = qm.OffsetX + 0 * qm.ScaleX;
+        double syInSurface = qm.OffsetY + 0 * qm.ScaleY;
+        double sxHost = sm.OffsetX + sxInSurface * sm.ScaleX;
+        double syHost = sm.OffsetY + syInSurface * sm.ScaleY;
+        Check.True(Math.Abs(sxHost - 60) < 1e-9 && Math.Abs(syHost - 70) < 1e-9,
+            "图像层左上经表面矩阵后 = 窗口内 shot 偏移");
+        double exHost = sm.OffsetX + (qm.OffsetX + 200 * qm.ScaleX) * sm.ScaleX;
+        double eyHost = sm.OffsetY + (qm.OffsetY + 100 * qm.ScaleY) * sm.ScaleY;
+        Check.True(Math.Abs(exHost - 120) < 1e-9 && Math.Abs(eyHost - 110) < 1e-9,
+            $"图像层右下正好落在 shot 矩形上（不随窗口非等比变形压扁：{exHost - sxHost:0.###}×{eyHost - syHost:0.###}）");
     }
 
     /// <summary>

@@ -296,14 +296,20 @@ internal static class PinMath
     /// <summary>缩略图模式的窗口边长（DIP）：一个固定的小方块，内容等比缩进去（照 Snow Shot 的 83px）。</summary>
     public const double ThumbnailSide = 83;
 
-    /// <summary>正常 ↔ 缩略图过渡时长（毫秒）：缓入缓出，约 12 帧。</summary>
+    /// <summary>正常 ↔ 缩略图过渡时长（毫秒）：按渲染帧同步推进，缓入缓出约 12 帧。</summary>
     public const int ThumbnailTransitionMs = 200;
 
-    /// <summary>一次正常 / 缩略图形态的窗口框与内容框（都在屏幕 / 窗口 DIP 坐标）。</summary>
+    /// <summary>一次正常 / 缩略图形态的窗口框与内容框（Window 屏幕 DIP；Shot 窗口内 DIP）。</summary>
     public readonly record struct ThumbnailFrame(Rect Window, Rect Shot);
+
+    /// <summary>过渡层用一个 2D 缩放 + 平移矩阵映射到固定宿主窗口里（只含 0/非 0 对角项）。</summary>
+    public readonly record struct ThumbnailMatrix(double ScaleX, double ScaleY, double OffsetX, double OffsetY);
 
     /// <summary>正常 ↔ 缩略图过渡的缓动（与收顶部同一套 InOutCubic）。</summary>
     public static double ThumbnailEase(double progress) => PinHideToTop.EaseInOutCubic(progress);
+
+    /// <summary>过渡期间固定宿主窗口要盖住的范围：起止两帧窗口框的并集（中间帧落在并集里）。</summary>
+    public static Rect ThumbnailHost(Rect fromWindow, Rect toWindow) => Rect.Union(fromWindow, toWindow);
 
     /// <summary>
     /// 缩略图里的图像框：在 <paramref name="view"/> 里**等比完整**放下整张图并水平 / 垂直居中，
@@ -322,8 +328,8 @@ internal static class PinMath
     }
 
     /// <summary>
-    /// 进入缩略图的目标框：窗口变成 <paramref name="side"/> 方块、中心留在原窗口中心并夹进工作区；
-    /// 图像在方块里等比完整居中。
+    /// 进入缩略图的目标框：窗口变成 <paramref name="side"/> 方块、以 <paramref name="anchorCenter"/> 为中心
+    /// （靠边时夹进工作区）；图像在方块里等比完整居中。
     /// </summary>
     public static ThumbnailFrame ThumbnailTarget(Size content, Rect workArea, Point anchorCenter,
         double side = ThumbnailSide)
@@ -336,7 +342,7 @@ internal static class PinMath
     }
 
     /// <summary>
-    /// 退出缩略图的目标框：回到普通贴图视图（按工作区夹窗口、内容居中），中心留在原窗口中心；
+    /// 退出缩略图的目标框：回到普通贴图视图（按工作区夹窗口、内容居中），以传入的缩略图中心展开；
     /// 与 <see cref="FitView"/> + <see cref="CenterPan"/> 的最终态一致。
     /// </summary>
     public static ThumbnailFrame NormalTarget(Size content, Size allowed, Rect workArea, Point anchorCenter)
@@ -354,6 +360,39 @@ internal static class PinMath
     {
         double t = Math.Clamp(progress, 0, 1);
         return new ThumbnailFrame(LerpRect(from.Window, to.Window, t), LerpRect(from.Shot, to.Shot, t));
+    }
+
+    /// <summary>
+    /// 固定宿主窗口里的「窗口层」矩阵：把基准普通视图大小的表面（局部 0..baseSize）
+    /// 映射到当前帧窗口在宿主里的位置与大小。
+    /// </summary>
+    public static ThumbnailMatrix ThumbnailSurfaceMatrix(Size baseSize, Rect host, Rect window)
+    {
+        double bw = Math.Max(0.0001, baseSize.Width);
+        double bh = Math.Max(0.0001, baseSize.Height);
+        return new ThumbnailMatrix(
+            Math.Max(0.0001, window.Width) / bw,
+            Math.Max(0.0001, window.Height) / bh,
+            window.X - host.X,
+            window.Y - host.Y);
+    }
+
+    /// <summary>
+    /// 固定宿主窗口里的「图像层」矩阵：基准表面里整张图按内容尺寸铺满，
+    /// 经过 <see cref="ThumbnailSurfaceMatrix"/> 之后正好落在当前帧的屏幕图像框上
+    /// （窗口非等比变化时图像仍按自己的宽高走，不被窗口压扁 / 拉长）。
+    /// </summary>
+    public static ThumbnailMatrix ThumbnailShotMatrix(
+        Size content, Size baseSize, Rect host, Rect window, Rect shot)
+    {
+        var surface = ThumbnailSurfaceMatrix(baseSize, host, window);
+        double cw = Math.Max(0.0001, content.Width);
+        double ch = Math.Max(0.0001, content.Height);
+        double lx = shot.X / surface.ScaleX;
+        double ly = shot.Y / surface.ScaleY;
+        double lw = Math.Max(0.0001, shot.Width) / surface.ScaleX;
+        double lh = Math.Max(0.0001, shot.Height) / surface.ScaleY;
+        return new ThumbnailMatrix(lw / cw, lh / ch, lx, ly);
     }
 
     private static Rect LerpRect(Rect a, Rect b, double t) => new(

@@ -416,6 +416,13 @@ internal static partial class Program
             return _failed == 0 ? 0 : 1;
         }
 
+        if (_only == "pin")
+        {
+            PinSection();
+            Console.WriteLine(_failed == 0 ? "pin-only：通过" : $"pin-only：{_failed} 条失败");
+            return _failed == 0 ? 0 : 1;
+        }
+
         if (_only == "pinhistory")
         {
             PinHistorySection();
@@ -3079,6 +3086,29 @@ internal static partial class Program
         Check(!edit.IsVisible, "交回成品后覆盖层关掉");
     }
 
+    /// <summary>贴图主流程（落位 / 缩放 / 局部显示 / 缩略图过渡与锚点 / 拖动 / 成组移动）。</summary>
+    private static void PinSection()
+    {
+        double scale;
+        var probe = new Window
+        {
+            WindowStyle = WindowStyle.None,
+            ShowInTaskbar = false,
+            ShowActivated = false,
+            Width = 100,
+            Height = 100,
+            Left = -10000,
+            Top = -10000,
+        };
+        probe.Show();
+        scale = VisualTreeHelper.GetDpi(probe).DpiScaleX;
+        probe.Close();
+
+        var image = BuildShot(640, 480);
+        Pin(image, scale);
+        PinGroupsAndBatch(image);
+    }
+
     /// <summary>贴图窗口：落位 / 缩放 / 锁定 / 右键菜单 / 全部关闭。</summary>
     private static void Pin(BitmapSource image, double scale)
     {
@@ -3155,14 +3185,14 @@ internal static partial class Program
         for (int i = 0; i < 14; i++)
         {
             Wait(pin.Dispatcher, 16);
-            enterSamples.Add(pin.Width);
+            enterSamples.Add(PinVisualWindow(pin).Width);
         }
-        Wait(pin.Dispatcher, 80);
-        Check(enterSamples.Any(w => w > 84 && w < expectW - 1), "进入缩略图过渡经过中间尺寸");
+        WaitPinIdle(pin);
+        Check(enterSamples.Any(w => w > 84 && w < expectW - 1), "进入缩略图过渡经过中间视觉尺寸");
         bool enterDown = true;
         for (int i = 1; i < enterSamples.Count; i++)
             if (enterSamples[i] > enterSamples[i - 1] + 0.5) enterDown = false;
-        Check(enterDown, "进入缩略图窗口尺寸单调缩小（缓动不回弹）");
+        Check(enterDown, "进入缩略图视觉尺寸单调缩小（逐渲染帧缓动不回弹）");
         Check(Math.Abs(pin.Width - 83) < 0.6 && Math.Abs(pin.Height - 83) < 0.6,
             $"缩略图最终是 83×83 的小方块（{pin.Width:0.#}×{pin.Height:0.#}）");
 
@@ -3205,7 +3235,7 @@ internal static partial class Program
 
         // ---- 缩略图里真实鼠标拖动 = 移动窗口（不是平移内容） ----
         type.GetMethod("SetThumbnail")!.Invoke(pin, new object[] { true });
-        Wait(pin.Dispatcher, 280);
+        WaitPinIdle(pin);
         Check((bool)type.GetProperty("Thumbnail")!.GetValue(pin)!, "再次进入缩略图");
         Point thumbAt = pin.PointToScreen(new Point(pin.Width / 2, pin.Height / 2));
         SetCursorPos((int)Math.Round(thumbAt.X), (int)Math.Round(thumbAt.Y));
@@ -3237,23 +3267,28 @@ internal static partial class Program
         for (int i = 0; i < 14; i++)
         {
             Wait(pin.Dispatcher, 16);
-            exitSamples.Add(pin.Width);
+            exitSamples.Add(PinVisualWindow(pin).Width);
         }
         mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
-        Wait(pin.Dispatcher, 90);
+        WaitPinIdle(pin);
         Check(!(bool)type.GetProperty("Thumbnail")!.GetValue(pin)!, "双击缩略图还原成整张图");
-        Check(exitSamples.Any(w => w > 84 && w < expectW - 1), "退出缩略图过渡经过中间尺寸");
+        Check(exitSamples.Any(w => w > 84 && w < expectW - 1), "退出缩略图过渡经过中间视觉尺寸");
         bool exitUp = true;
         for (int i = 1; i < exitSamples.Count; i++)
             if (exitSamples[i] < exitSamples[i - 1] - 0.5) exitUp = false;
-        Check(exitUp, "退出缩略图窗口尺寸单调变大（缓动不回弹）");
+        Check(exitUp, "退出缩略图视觉尺寸单调变大（逐渲染帧缓动不回弹）");
         Check(Math.Abs(pin.Width - expectW) < 1.5,
             $"双击还原后最终尺寸正确（{pin.Width:0.#} DIP）");
 
-        // ---- 再双击正常贴图回到缩略图：过渡单调变小，最终 83 ----
+        // ---- 再双击正常贴图的**非中心点**回缩略图：中心 = 双击点，过渡单调变小，最终 83 ----
         Wait(pin.Dispatcher, 650);
-        center = pin.PointToScreen(new Point(pin.Width / 2, pin.Height / 2));
-        SetCursorPos((int)Math.Round(center.X), (int)Math.Round(center.Y));
+        double clickLocalX = pin.Width * 0.72, clickLocalY = pin.Height * 0.28;
+        Point clickPx = pin.PointToScreen(new Point(clickLocalX, clickLocalY));
+        Point clickDip = new(clickPx.X / scale, clickPx.Y / scale);
+        double oldCx = pin.Left + pin.Width / 2, oldCy = pin.Top + pin.Height / 2;
+        Check(Math.Abs(clickDip.X - oldCx) > 20 || Math.Abs(clickDip.Y - oldCy) > 20,
+            $"双击点故意不在窗口中心（{clickDip.X:0.#},{clickDip.Y:0.#} vs 中心 {oldCx:0.#},{oldCy:0.#}）");
+        SetCursorPos((int)Math.Round(clickPx.X), (int)Math.Round(clickPx.Y));
         Wait(pin.Dispatcher, 90);
         mouse_event(LeftDown, 0, 0, 0, UIntPtr.Zero);
         Wait(pin.Dispatcher, 35);
@@ -3264,19 +3299,75 @@ internal static partial class Program
         for (int i = 0; i < 14; i++)
         {
             Wait(pin.Dispatcher, 16);
-            reSamples.Add(pin.Width);
+            reSamples.Add(PinVisualWindow(pin).Width);
         }
         mouse_event(LeftUp, 0, 0, 0, UIntPtr.Zero);
-        Wait(pin.Dispatcher, 90);
+        WaitPinIdle(pin);
         Check((bool)type.GetProperty("Thumbnail")!.GetValue(pin)!, "再双击回到缩略图");
-        Check(reSamples.Any(w => w > 84 && w < expectW - 1), "再次进入缩略图过渡经过中间尺寸");
+        Check(reSamples.Any(w => w > 84 && w < expectW - 1), "再次进入缩略图过渡经过中间视觉尺寸");
         bool reDown = true;
         for (int i = 1; i < reSamples.Count; i++)
             if (reSamples[i] > reSamples[i - 1] + 0.5) reDown = false;
-        Check(reDown, "再次进入缩略图窗口尺寸单调变小");
+        Check(reDown, "再次进入缩略图视觉尺寸单调变小");
         Check(Math.Abs(pin.Width - 83) < 0.6, $"再次进入缩略图最终尺寸正确（{pin.Width:0.#} DIP）");
+        double clickCx = pin.Left + pin.Width / 2, clickCy = pin.Top + pin.Height / 2;
+        Check(Math.Abs(clickCx - clickDip.X) < 1.6 && Math.Abs(clickCy - clickDip.Y) < 1.6,
+            $"双击位置非中心：缩略图中心 = 双击点（{clickCx:0.#},{clickCy:0.#} vs {clickDip.X:0.#},{clickDip.Y:0.#}）");
+
+        // ---- 锚点靠工作区边：夹进工作区，缩略图完整留在里面 ----
+        var work = (Rect)type.GetMethod("CurrentWorkArea", Private)!.Invoke(pin, null)!;
+        type.GetMethod("SetThumbnailAt", Private)!.Invoke(pin, new object[] { false, new Point(0, 0) });
+        WaitPinIdle(pin);
+        type.GetMethod("SetThumbnailAt", Private)!.Invoke(pin, new object[] { true, new Point(work.X + 6, work.Y + 6) });
+        WaitPinIdle(pin);
+        double edgeCx = pin.Left + pin.Width / 2, edgeCy = pin.Top + pin.Height / 2;
+        Check(pin.Left >= work.X - 0.6 && pin.Top >= work.Y - 0.6 &&
+              pin.Left + pin.Width <= work.Right + 0.6 && pin.Top + pin.Height <= work.Bottom + 0.6,
+            $"靠边锚点：缩略图完整夹进工作区（{pin.Left:0.#},{pin.Top:0.#},{pin.Width:0.#}×{pin.Height:0.#}）");
+        Check(Math.Abs(edgeCx - (work.X + 41.5)) < 1.5 && Math.Abs(edgeCy - (work.Y + 41.5)) < 1.5,
+            $"靠边锚点：中心夹到工作区内（{edgeCx:0.#},{edgeCy:0.#}）");
+        type.GetMethod("SetThumbnailAt", Private)!.Invoke(pin, new object[] { false, new Point(0, 0) });
+        WaitPinIdle(pin);
+        Check(!(bool)type.GetProperty("Thumbnail")!.GetValue(pin) &&
+              Math.Abs(pin.Width - expectW) < 1.5 && Math.Abs(pin.Height - expectH) < 2.5,
+            $"靠边缩略图退出按中心原地展开回整张图（{pin.Width:0.#}×{pin.Height:0.#}）");
+
+        // ---- 过渡中反向切换：从当前视觉帧接着走，不闪回、不抢几何 ----
+        type.GetMethod("SetThumbnail")!.Invoke(pin, new object[] { true });
+        Wait(pin.Dispatcher, 70);
+        double midVisual = PinVisualWindow(pin).Width;
+        Check(PinTransitioning(pin) && midVisual > 84 && midVisual < expectW - 1,
+            $"过渡中反向：先处于中间帧（{midVisual:0.#} DIP）");
         type.GetMethod("SetThumbnail")!.Invoke(pin, new object[] { false });
-        Wait(pin.Dispatcher, 280);
+        double afterReverse = PinVisualWindow(pin).Width;
+        Check(Math.Abs(afterReverse - midVisual) < 0.05 && PinTransitioning(pin),
+            $"过渡中反向：从当前插值帧改道不跳变（{midVisual:0.#} → {afterReverse:0.#}）");
+        WaitPinIdle(pin);
+        Check(!(bool)type.GetProperty("Thumbnail")!.GetValue(pin) &&
+              Math.Abs(pin.Width - expectW) < 1.5 && Math.Abs(pin.Height - expectH) < 2.5,
+            $"过渡中反向最终落回整张图（{pin.Width:0.#}×{pin.Height:0.#}）");
+
+        // ---- 过渡中缩放 / 关窗安全：先落最终态再继续，不跟动画抢几何 ----
+        type.GetMethod("SetThumbnail")!.Invoke(pin, new object[] { true });
+        Wait(pin.Dispatcher, 55);
+        type.GetMethod("SetZoom")!.Invoke(pin, new object[] { 1.0 });
+        WaitPinIdle(pin);
+        Check(!(bool)type.GetProperty("Thumbnail")!.GetValue(pin) && !PinTransitioning(pin) &&
+              Math.Abs(pin.Width - expectW) < 1.5,
+            $"过渡中改缩放安全落到整张图（{pin.Width:0.#} DIP）");
+        type.GetMethod("SetThumbnail")!.Invoke(pin, new object[] { true });
+        Wait(pin.Dispatcher, 50);
+        pin.Close();
+        WaitPinIdle(pin);
+        Check(!PinTransitioning(pin), "过渡中关窗安全：收掉过渡与遮罩、不抛");
+
+        // 换一张新贴图继续后面的用例（上一张已在关窗安全测试里关掉）
+        var pinAfter = manager.GetMethod("Pin")!.Invoke(null, new object[] { image, area, "screenshot", null }) as Window;
+        Check(pinAfter != null && pinAfter.IsVisible, "过渡安全用例后新贴图就绪");
+        if (pinAfter == null) return;
+        pin = pinAfter;
+        type = pin.GetType();
+        shotEl = Field(pin, "Shot") as System.Windows.Controls.Image;
         Check(!(bool)type.GetProperty("Thumbnail")!.GetValue(pin) && Math.Abs(pin.Width - expectW) < 1.5,
             "还原后继续后面的普通贴图用例");
 
@@ -3538,15 +3629,13 @@ internal static partial class Program
         Check(ThumbOf(p1) && ThumbOf(p2), "批量缩略图");
         Check(Field(p1, "SelectionBadge") is FrameworkElement { Visibility: Visibility.Collapsed },
             "缩略图方块里不挂徽标");
-        System.Threading.Thread.Sleep(260);
-        Pump(p1);
+        WaitPinIdle(p1);
         Save(Render(p1), Path.Combine(_outDir, "pin-batch-thumbnail.png"));
         Call("SetSelectedThumbnail", false);
         Check(!ThumbOf(p1), "批量还原缩略图");
         Check(Field(p1, "SelectionBadge") is FrameworkElement { Visibility: Visibility.Visible },
             "还原后徽标回来");
-        System.Threading.Thread.Sleep(260);
-        Pump(p1);
+        WaitPinIdle(p1);
 
         // ============ 右键菜单：分组 / 批量 ============
         var windowType = p1.GetType();
@@ -5582,6 +5671,7 @@ internal static partial class Program
             Check(!(bool)type.GetProperty("ClickThrough")!.GetValue(pin)!, "点穿：开缩略图会先退出穿透");
             Check((bool)type.GetProperty("Thumbnail")!.GetValue(pin)!, "点穿：缩略图接管");
             type.GetMethod("SetThumbnail")!.Invoke(pin, new object[] { false });
+            WaitPinIdle(pin);
 
             // ============ 再进一次，然后退出 ============
             type.GetMethod("SetClickThrough")!.Invoke(pin, new object[] { true });
@@ -11285,6 +11375,34 @@ internal static partial class Program
     {
         window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
         window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+    }
+
+    /// <summary>按 ms 推 Dispatcher 帧（Send 级定时器收尾，避免被渲染优先级饿死）。</summary>
+    private static void PumpFor(Window window, int ms)
+    {
+        var frame = new DispatcherFrame();
+        var timer = new DispatcherTimer(DispatcherPriority.Send, window.Dispatcher)
+        {
+            Interval = TimeSpan.FromMilliseconds(Math.Max(1, ms)),
+        };
+        timer.Tick += (_, _) => { timer.Stop(); frame.Continue = false; };
+        timer.Start();
+        Dispatcher.PushFrame(frame);
+    }
+
+    private static bool PinTransitioning(Window pin) =>
+        (bool)pin.GetType().GetProperty("ThumbnailTransitioning", Private)!.GetValue(pin)!;
+
+    private static Rect PinVisualWindow(Window pin) =>
+        (Rect)pin.GetType().GetProperty("ThumbnailVisualWindow", Private)!.GetValue(pin)!;
+
+    /// <summary>等贴图正常 ↔ 缩略图过渡（含收尾遮罩）彻底落稳，再交回给断言 / 截图。</summary>
+    private static void WaitPinIdle(Window pin, int maxMs = 1000)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (PinTransitioning(pin) && sw.ElapsedMilliseconds < maxMs)
+            PumpFor(pin, 16);
+        PumpFor(pin, 70);
     }
 
     /// <summary>

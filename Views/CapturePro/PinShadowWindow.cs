@@ -41,6 +41,7 @@ internal sealed class PinShadowWindow : Window
 
     private readonly Border _blur;
     private IntPtr _hwnd;
+    private bool _staged;                 // 过渡中：窗口固定盖住宿主并集，靠 RenderTransform 缩放平移阴影
 
     public PinShadowWindow()
     {
@@ -86,6 +87,16 @@ internal sealed class PinShadowWindow : Window
     {
         double margin = MarginDip(scale);
 
+        if (_staged)
+        {
+            _staged = false;
+            _blur.HorizontalAlignment = HorizontalAlignment.Stretch;
+            _blur.VerticalAlignment = VerticalAlignment.Stretch;
+            _blur.Width = double.NaN;
+            _blur.Height = double.NaN;
+            _blur.RenderTransform = Transform.Identity;
+        }
+
         Left = content.X - margin;
         Top = content.Y - margin;
         Width = Math.Max(1, content.Width + margin * 2);
@@ -93,20 +104,80 @@ internal sealed class PinShadowWindow : Window
 
         _blur.Margin = new Thickness(margin);
         _blur.CornerRadius = new CornerRadius(Math.Max(0, cornerRadius) + margin * 0.5);
-
-        byte alpha = (byte)Math.Round(color.A * PeakAlpha);
-        _blur.Background = new SolidColorBrush(Color.FromArgb(alpha, color.R, color.G, color.B));
-
-        // 模糊半径取带宽的一半：可见扩散范围约 2r ≈ 带宽，正好被窗口留出的边距装下
-        _blur.Effect = new BlurEffect
-        {
-            Radius = Math.Max(2, margin * 0.5),
-            KernelType = KernelType.Gaussian,
-            RenderingBias = RenderingBias.Quality,
-        };
+        SetEffect(margin, color);
 
         if (Topmost != topmost) Topmost = topmost;
         Place(above);
+    }
+
+    /// <summary>
+    /// 过渡中的阴影：窗口固定盖住宿主并集（外扩一圈阴影带），内部模糊矩形用 RenderTransform
+    /// 逐帧缩放到动画窗口框（位置和大小）；不重建 Effect、不逐帧改宿主窗口尺寸。
+    /// </summary>
+    public void FollowStage(Rect hostContent, Size baseContent, Rect animatedContent,
+        double cornerRadius, Color color, double scale, bool topmost, IntPtr above)
+    {
+        double margin = MarginDip(scale);
+        double left = hostContent.X - margin;
+        double top = hostContent.Y - margin;
+        double width = Math.Max(1, hostContent.Width + margin * 2);
+        double height = Math.Max(1, hostContent.Height + margin * 2);
+        if (Math.Abs(Left - left) > 0.5) Left = left;
+        if (Math.Abs(Top - top) > 0.5) Top = top;
+        if (Math.Abs(Width - width) > 0.5) Width = width;
+        if (Math.Abs(Height - height) > 0.5) Height = height;
+
+        double baseW = Math.Max(1, baseContent.Width);
+        double baseH = Math.Max(1, baseContent.Height);
+        if (!_staged)
+        {
+            _staged = true;
+            _blur.HorizontalAlignment = HorizontalAlignment.Left;
+            _blur.VerticalAlignment = VerticalAlignment.Top;
+            _blur.Margin = new Thickness(0);
+            _blur.Width = baseW;
+            _blur.Height = baseH;
+            _blur.RenderTransformOrigin = new Point(0, 0);
+            _blur.RenderTransform = new MatrixTransform();
+        }
+        if (Math.Abs(_blur.Width - baseW) > 0.001) _blur.Width = baseW;
+        if (Math.Abs(_blur.Height - baseH) > 0.001) _blur.Height = baseH;
+
+        _blur.CornerRadius = new CornerRadius(Math.Max(0, cornerRadius) + margin * 0.5);
+        SetEffect(margin, color);
+
+        double sx = Math.Max(0.0001, animatedContent.Width) / baseW;
+        double sy = Math.Max(0.0001, animatedContent.Height) / baseH;
+        double ox = animatedContent.X - left;
+        double oy = animatedContent.Y - top;
+        var transform = _blur.RenderTransform as MatrixTransform;
+        if (transform == null)
+        {
+            transform = new MatrixTransform();
+            _blur.RenderTransform = transform;
+        }
+        transform.Matrix = new Matrix(sx, 0, 0, sy, ox, oy);
+
+        if (Topmost != topmost) Topmost = topmost;
+        Place(above);
+    }
+
+    private void SetEffect(double margin, Color color)
+    {
+        byte alpha = (byte)Math.Round(color.A * PeakAlpha);
+        var tint = Color.FromArgb(alpha, color.R, color.G, color.B);
+        if (_blur.Background is not SolidColorBrush brush || brush.Color != tint)
+            _blur.Background = new SolidColorBrush(tint);
+
+        // 模糊半径取带宽的一半：可见扩散范围约 2r ≈ 带宽，正好被窗口留出的边距装下
+        double radius = Math.Max(2, margin * 0.5);
+        if (_blur.Effect is not BlurEffect blur || Math.Abs(blur.Radius - radius) > 0.01)
+            _blur.Effect = new BlurEffect
+            {
+                Radius = radius,
+                KernelType = KernelType.Gaussian,
+                RenderingBias = RenderingBias.Quality,
+            };
     }
 
     /// <summary>插到贴图下面（贴图抬头 / 挪动之后调；不抢焦点）。</summary>

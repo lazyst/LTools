@@ -164,6 +164,7 @@ public partial class CapturePinWindow : Window
             SyncLiveLayer();
             SyncClickThroughGeometry();
             SyncShadow();
+            SyncTransitionCoverGeometry();
         };
         SizeChanged += (_, _) =>
         {
@@ -171,6 +172,7 @@ public partial class CapturePinWindow : Window
             SyncLiveLayer();
             SyncClickThroughGeometry();
             SyncShadow();
+            SyncTransitionCoverGeometry();
             if (_ocrMode) RefreshSelectionBar();
         };
         DpiChanged += (_, _) =>
@@ -180,6 +182,7 @@ public partial class CapturePinWindow : Window
             _thumbLayer?.SetShown(IsVisible);
             SyncShadow();
             SyncAnnotationOverlay();     // 藏起来（切分组）就别留着标注覆盖层
+            if (!IsVisible) HideTransitionCover();
         };
     }
 
@@ -355,7 +358,8 @@ public partial class CapturePinWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
-        CancelThumbnailTransition();          // 过渡定时器停掉，别再改已关窗口的几何
+        CancelThumbnailTransition();          // 过渡渲染帧订阅停掉，别再改已关窗口的几何
+        CloseTransitionCover();                // 收尾遮罩也是独立窗口，一起带走
         StopAttentionShake();                  // 抖动定时器还在跑的话会一直改 Left
         StopLive();                            // 关掉窗口就别再抓帧（定时器不停会一直 PrintWindow）
         ShutdownOcr();                         // 在途识别作废（回来时窗口已经不在了）
