@@ -139,6 +139,8 @@
         "resident": true,
         "restart": "onFailure",
         "restartBackoffMs": 1000,
+        "onRepeat": "notify",
+        "onRepeatAction": "",
         "stepDefaults": {
           "onFail": "stop",
           "delayMs": 0,

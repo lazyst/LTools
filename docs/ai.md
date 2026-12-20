@@ -86,7 +86,8 @@
   数字 / 布尔裸写，`${变量}` 是变量；属性写 `@note=` / `@disabled` / `@onFail=` / `@delay=` / `@retry=` /
   `@retryDelay=` / `@retryOn=`，显式写出即覆盖动作级默认。
   整份动作文本（`[action]` / `[variables]` / `[steps]` / `[sub 名字]`，变量一行一个 `var 键: 类型 = 默认值`；
-  `[action]` 行尾 `stepDefaults={...}` 设动作级默认 `onFail` / `delayMs` / `retry` / `retryDelayMs`，无默认值不写）
+  `[action]` 行尾 `stepDefaults={...}` 设动作级默认 `onFail` / `delayMs` / `retry` / `retryDelayMs`，无默认值不写；
+  `resident=true` / `onRepeat=notify|ignore|action` / `onRepeatAction="动作Id"` 同在这一行，非默认才写）
   用 `staging_read` 读回，写回再读一字不差。
 - 脚本动作：`staging_create(shape="script", text="…")` 建 `script.action` 草稿并写脚本体；
   草稿的脚本步骤带 `sourceFile`（相对草稿 `files/` 的字面量路径）时写进那个文件、回执带 `sourceFile`，
@@ -310,7 +311,8 @@ draft.json     宿主状态（kind、来源动作 / 子动作、已采纳 Id、�
 files/         图片 / 脚本 / 文本数据 / 生成 DLL（图片 ≤ 16 MB、DLL ≤ 32 MB、其它单个 ≤ 4 MB，整夹 ≤ 64 MB）
 ```
 
-- `draft.json.kind = action | subaction`。子动作草稿的 `program` 固定 `resident=false`、`subActions=[]`；
+- `draft.json.kind = action | subaction`。子动作草稿的 `program` 固定 `resident=false`、`restart=off`、
+  `onRepeat=notify`、`onRepeatAction=""`、`subActions=[]`；
   变量用 `direction` 标 `input / output / local`。新建子动作草稿预留最终子动作 Id（草稿目录 Id 就是未来 Id），
   复制来源草稿保留源 Id，采纳为「新子动作」时改写自调用。
 - 子动作草稿走 `SubActionDraftRunner`：`ValidateSubAction`（`flow.return` 合法、输入 / 输出方向、输出赋值、成环）

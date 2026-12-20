@@ -52,7 +52,7 @@ text.clipboard operation="write" text=${clean}
 - 属性：`@note` / `@disabled` / `@onFail=continue` / `@delay=500` / `@retry=3` / `@retryOn=…`；动作级默认 `[action] stepDefaults={…}`，步骤覆盖。
 - `->` 的输出变量在这一步前清成零值；参数在清空前求值，`${同名变量}` 可读旧值。
 - 子动作写成 `[sub 名字]` 节，跟自己的 `[variables]` / `[steps]`；`flow.return` 结束。
-- 常驻用 `[action] resident=true`；不是第四种写法，只有监控 / 服务 / 事件循环才开。
+- 常驻用 `[action] resident=true`（再次运行策略 `onRepeat=notify|ignore|action`）；不是第四种写法，只有监控 / 服务 / 事件循环才开。
 
 ## 坑与修法 {#fix}
 

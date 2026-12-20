@@ -1,4 +1,6 @@
 using LTools.Core.Actions;
+using LTools.Core.Ai;
+using LTools.Features;
 
 namespace LTools.Core.SelfTest;
 
@@ -31,6 +33,7 @@ internal static class ValidatorSuite
         cases.Add(new("validator", "有效重试次数用于块步骤与重试条件提醒", EffectiveRetryWarnings));
         cases.Add(new("validator", "超大动作给提醒", LargeAction));
         cases.Add(new("validator", "常驻脚本超时给提醒", ResidentScriptTimeout));
+        cases.Add(new("validator", "再次运行策略：仅常驻可设、action 目标有效且不能是常驻 / 自己", ResidentRepeatRules));
         cases.Add(new("validator", "文件夹参数写成文件路径", FolderParamLooksFile));
         cases.Add(new("validator", "单元自带校验：专属规则与普通单元互不影响", UnitOwnedRules));
         cases.Add(new("validator", "C# 界面代码 / await 的线程权限提示", ScriptThreadRules));
@@ -442,6 +445,87 @@ internal static class ValidatorSuite
         ActionValidationResult script = Validate(resident);
         Check.True(Has(script, IssueSeverity.warning, "/steps/0/in/timeoutMs"),
             "常驻脚本有限超时应提醒：" + Describe(script));
+    }
+
+    /// <summary>再次运行策略：非常驻非 notify 报错；action 目标必填且为存在的普通非自身动作；非 action 带目标报错。</summary>
+    private static void ResidentRepeatRules()
+    {
+        const string normalId = "selftest-repeat-normal";
+        const string residentId = "selftest-repeat-resident";
+        const string selfId = "selftest-repeat-self";
+        try
+        {
+            ActionRegistry.Register(new ActionDto
+            {
+                Id = normalId,
+                Name = "普通目标",
+                Program = new ActionProgram { Id = normalId, Name = "普通目标" },
+            });
+            ActionRegistry.Register(new ActionDto
+            {
+                Id = residentId,
+                Name = "常驻目标",
+                Program = new ActionProgram { Id = residentId, Name = "常驻目标", Resident = true },
+            });
+
+            ActionProgram program = Program(Step.Of("flow.set").WithText("name", "v").WithText("value", "1"));
+            program.Id = selfId;
+            program.Resident = true;
+
+            ActionValidationResult clean = Validate(program);
+            Check.False(Has(clean, IssueSeverity.error, "/onRepeat") || Has(clean, IssueSeverity.error, "/onRepeatAction"),
+                "默认 notify 不该报错：" + Describe(clean));
+
+            ActionProgram nonresident = Program(Step.Of("flow.set").WithText("name", "v").WithText("value", "1"));
+            nonresident.Id = selfId;
+            nonresident.OnRepeat = ResidentRepeat.ignore;
+            Check.True(Has(Validate(nonresident), IssueSeverity.error, "/onRepeat"), "非常驻设非 notify 应报错");
+
+            program.OnRepeat = ResidentRepeat.ignore;
+            Check.False(Has(Validate(program), IssueSeverity.error, "/onRepeat"), "常驻 ignore 应通过");
+
+            program.OnRepeat = ResidentRepeat.action;
+            program.OnRepeatAction = "";
+            Check.True(Has(Validate(program), IssueSeverity.error, "/onRepeatAction"), "action 缺目标报错");
+
+            program.OnRepeatAction = "no-such-target";
+            Check.True(Has(Validate(program), IssueSeverity.error, "/onRepeatAction"), "目标不存在报错");
+
+            program.OnRepeatAction = selfId;
+            Check.True(Has(Validate(program), IssueSeverity.error, "/onRepeatAction"), "目标是自己报错");
+
+            program.OnRepeatAction = residentId;
+            ActionValidationResult residentTarget = Validate(program);
+            Check.True(Has(residentTarget, IssueSeverity.error, "/onRepeatAction"), "目标为常驻报错");
+            Check.Contains(string.Join(" | ", residentTarget.Issues.Select(i => i.Message)),
+                "常驻", "提示写明目标是常驻");
+
+            program.OnRepeatAction = normalId;
+            ActionValidationResult validTarget = Validate(program);
+            Check.False(Has(validTarget, IssueSeverity.error, "/onRepeat"), "有效普通目标通过");
+            Check.False(Has(validTarget, IssueSeverity.error, "/onRepeatAction"), "有效普通目标不报错");
+
+            program.OnRepeat = ResidentRepeat.ignore;
+            program.OnRepeatAction = normalId;
+            Check.True(Has(Validate(program), IssueSeverity.error, "/onRepeatAction"), "非 action 带目标报错");
+
+            var sub = new ActionProgram
+            {
+                Id = "sub",
+                Name = "子动作",
+                Resident = true,
+                OnRepeat = ResidentRepeat.action,
+                OnRepeatAction = normalId,
+            };
+            SubActionDraft.Normalize(sub, "sub");
+            Check.Equal(ResidentRepeat.notify, sub.OnRepeat, "子动作 onRepeat 固定 notify");
+            Check.Equal("", sub.OnRepeatAction, "子动作 onRepeatAction 固定空串");
+        }
+        finally
+        {
+            ActionRegistry.Remove(normalId);
+            ActionRegistry.Remove(residentId);
+        }
     }
 
     private static ActionValidationResult Validate(ActionProgram program, string? resourceRoot = null,

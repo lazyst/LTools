@@ -33,7 +33,7 @@ namespace LTools.Core.Actions;
 /// </para>
 /// <para>
 /// 往返保真：写出 → 解析 → 再写出必须一字不差。动作头只写非默认字段（id / icon / description / resident /
-/// restart / restartBackoffMs），变量只写非默认属性，所以同一份动作每次写出的文本完全一样。
+/// restart / restartBackoffMs / onRepeat / onRepeatAction），变量只写非默认属性，所以同一份动作每次写出的文本完全一样。
 /// </para>
 /// </remarks>
 public static class ProgramText
@@ -104,6 +104,9 @@ public static class ProgramText
         if (program.Restart != RestartMode.off) sb.Append(" restart=").Append(program.Restart);
         if (program.RestartBackoffMs != ActionProgram.DefaultRestartBackoffMs)
             sb.Append(" restartBackoffMs=").Append(program.RestartBackoffMs.ToString(CultureInfo.InvariantCulture));
+        if (program.OnRepeat != ResidentRepeat.notify) sb.Append(" onRepeat=").Append(program.OnRepeat);
+        if (!string.IsNullOrEmpty(program.OnRepeatAction))
+            sb.Append(" onRepeatAction=").Append(Quote(program.OnRepeatAction));
         WriteStepDefaults(sb, program.StepDefaults);
         sb.Append('\n');
     }
@@ -393,6 +396,17 @@ public static class ProgramText
                     }
                     action.RestartBackoffMs = backoff;
                     break;
+                case "onrepeat":
+                    if (!Enum.TryParse(raw, true, out ResidentRepeat repeat)
+                        || !Enum.IsDefined(repeat)
+                        || !string.Equals(raw, repeat.ToString(), StringComparison.OrdinalIgnoreCase))
+                    {
+                        error = $"onRepeat 只认 notify / ignore / action（实际是「{raw}」）";
+                        return false;
+                    }
+                    action.OnRepeat = repeat;
+                    break;
+                case "onrepeataction": action.OnRepeatAction = Text(raw); break;
                 case "stepdefaults":
                     if (!TryParseStepDefaults(raw, action.StepDefaults, out string? defaultsError))
                     {

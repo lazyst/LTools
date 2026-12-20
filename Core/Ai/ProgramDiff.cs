@@ -12,7 +12,7 @@ internal static class ProgramDiff
     private static readonly HashSet<string> ProgramKeys = new(StringComparer.OrdinalIgnoreCase)
     {
         "id", "name", "icon", "description", "resident", "restart", "restartBackoffMs",
-        "stepDefaults", "variables", "steps", "subActions",
+        "onRepeat", "onRepeatAction", "stepDefaults", "variables", "steps", "subActions",
     };
 
     private static readonly HashSet<string> StepKeys = new(StringComparer.OrdinalIgnoreCase)

@@ -374,6 +374,48 @@ internal static class ActionValidator
 
         // 常驻动作里的 C# 脚本超时规则在 CSharpScriptUnit 自己身上（IValidatingUnit）。
 
+        // 再次运行策略：只有常驻动作能设非默认策略；action 模式必须有有效的普通非自身目标。
+        string repeatTarget = (program.OnRepeatAction ?? "").Trim();
+        if (program.OnRepeat != ResidentRepeat.notify && !program.Resident)
+        {
+            issues.Add(new ActionIssue("/onRepeat", "再次运行策略", "", "",
+                "只有常驻动作才能设置「再次运行策略」", IssueSeverity.error));
+        }
+
+        if (program.OnRepeat != ResidentRepeat.action)
+        {
+            if (repeatTarget.Length > 0)
+            {
+                issues.Add(new ActionIssue("/onRepeatAction", "再次运行策略", "", "",
+                    "只有再次运行策略选了「运行指定动作」才填目标动作", IssueSeverity.error));
+            }
+        }
+        else if (repeatTarget.Length == 0)
+        {
+            issues.Add(new ActionIssue("/onRepeatAction", "再次运行策略", "", "",
+                "再次运行策略选了「运行指定动作」，要指定一个目标动作", IssueSeverity.error));
+        }
+        else if (!string.IsNullOrWhiteSpace(program.Id)
+                 && string.Equals(repeatTarget, program.Id.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            issues.Add(new ActionIssue("/onRepeatAction", "再次运行策略", "", "",
+                "再次运行策略的目标不能是这个动作自己", IssueSeverity.error));
+        }
+        else
+        {
+            ActionDto? repeatAction = ActionRegistry.FindById(repeatTarget);
+            if (repeatAction?.Program == null)
+            {
+                issues.Add(new ActionIssue("/onRepeatAction", "再次运行策略", "", "",
+                    $"再次运行要打开的动作不存在：{repeatTarget}", IssueSeverity.error));
+            }
+            else if (repeatAction.Program.Resident)
+            {
+                issues.Add(new ActionIssue("/onRepeatAction", "再次运行策略", "", "",
+                    $"再次运行的目标必须是普通动作，「{repeatAction.Name}」是常驻动作", IssueSeverity.error));
+            }
+        }
+
         ValidateStepDefaults(program.StepDefaults, issues);
 
         foreach (var (step, path, label, _) in allSteps)

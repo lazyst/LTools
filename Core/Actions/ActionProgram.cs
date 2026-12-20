@@ -158,6 +158,20 @@ public sealed class ActionProgram
     public const int DefaultRestartBackoffMs = 1000;
 
     /// <summary>
+    /// 再次运行策略：常驻动作已经在运行时又提交同一动作，这次提交怎么办。
+    /// 缺省 <see cref="ResidentRepeat.notify"/>（维持原提示 + 拒绝）。只有 <see cref="Resident"/> 为 true 时有效。
+    /// </summary>
+    [JsonPropertyName("onRepeat")]
+    public ResidentRepeat OnRepeat { get; set; }
+
+    /// <summary>
+    /// 再次运行策略 = <see cref="ResidentRepeat.action"/> 时要运行的普通动作 Id。
+    /// 只有 <see cref="Resident"/> 为 true 且 <see cref="OnRepeat"/> 为 action 时有效。
+    /// </summary>
+    [JsonPropertyName("onRepeatAction")]
+    public string OnRepeatAction { get; set; } = "";
+
+    /// <summary>
     /// 步骤没有显式覆盖时沿用的动作级默认选项（失败时 / 执行后等待 / 重试次数 / 重试间隔）。
     /// 缺省即旧行为（stop / 0 / 0 / 500）。
     /// </summary>
@@ -204,6 +218,8 @@ public sealed class ActionProgram
             Resident = Resident,
             Restart = Restart,
             RestartBackoffMs = RestartBackoffMs,
+            OnRepeat = OnRepeat,
+            OnRepeatAction = OnRepeatAction,
             StepDefaults = StepDefaults.Clone(),
         };
 

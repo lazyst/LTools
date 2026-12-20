@@ -45,6 +45,9 @@ public enum RunSource
 
     /// <summary>值守托管（常驻运行自动重启）。</summary>
     Supervisor,
+
+    /// <summary>常驻动作已在运行时再次触发，按「再次运行策略」启动的目标动作。</summary>
+    Repeat,
 }
 
 /// <summary>运行历史的一行（<c>state/run-history.jsonl</c>，见 <c>docs/action-editor.md</c>）。</summary>
@@ -319,6 +322,7 @@ internal static class RunHistory
         RunSource.Child => "child",
         RunSource.Api => "api",
         RunSource.Supervisor => "supervisor",
+        RunSource.Repeat => "repeat",
         _ => "manual",
     };
 
@@ -335,6 +339,7 @@ internal static class RunHistory
         "child" => "子运行",
         "api" => "本地接口",
         "supervisor" => "值守",
+        "repeat" => "再次触发",
         _ => "手动",
     };
 

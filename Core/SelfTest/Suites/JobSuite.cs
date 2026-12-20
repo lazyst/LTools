@@ -5,6 +5,7 @@ using System.Text.Json;
 using LTools.Core.Actions;
 using LTools.Core.Ai;
 using LTools.Core.Running;
+using LTools.Features;
 using LTools.Features.Running;
 
 namespace LTools.Core.SelfTest;
@@ -21,6 +22,7 @@ internal static class JobSuite
         cases.Add(new("job", "退避：500–60000，按 2 的幂递增，稳定 60 秒清零", Backoff));
         cases.Add(new("job", "模型：restart / restartBackoffMs 往返，克隆不丢", Model));
         cases.Add(new("job", "校验：非常驻不能重启，退避越界报错；子动作固定 off", Validation));
+        cases.Add(new("job", "再次运行策略：notify / ignore / action 与无效目标回落", RepeatPolicy));
     }
 
     // ============ 重启条件 ============
@@ -150,6 +152,78 @@ internal static class JobSuite
         SubActionDraft.Normalize(sub, "demo");
         Check.False(sub.Resident, "子动作不能常驻");
         Check.Equal(RestartMode.off, sub.Restart, "子动作不能值守");
+    }
+
+    // ============ 再次运行策略（纯判定） ============
+
+    private static void RepeatPolicy()
+    {
+        var normal = new ActionDto
+        {
+            Id = "target-normal",
+            Name = "普通目标",
+            Program = new ActionProgram { Id = "target-normal", Name = "普通目标" },
+        };
+        var resident = new ActionDto
+        {
+            Id = "target-resident",
+            Name = "常驻目标",
+            Program = new ActionProgram { Id = "target-resident", Name = "常驻目标", Resident = true },
+        };
+        var targets = new Dictionary<string, ActionDto>(StringComparer.OrdinalIgnoreCase)
+        {
+            [normal.Id] = normal,
+            [resident.Id] = resident,
+        };
+        ActionDto? Resolve(string id) => targets.TryGetValue((id ?? "").Trim(), out ActionDto? hit) ? hit : null;
+
+        ResidentRepeatDecision notify =
+            ResidentRepeatPolicy.Decide(ResidentRepeat.notify, "target-normal", Resolve, "self");
+        Check.Equal(ResidentRepeatOutcome.Notify, notify.Outcome, "notify 走原提示");
+        Check.True(notify.Warning == null, "notify 不该带回落警告");
+
+        ResidentRepeatDecision ignore =
+            ResidentRepeatPolicy.Decide(ResidentRepeat.ignore, "target-normal", Resolve, "self");
+        Check.Equal(ResidentRepeatOutcome.Ignore, ignore.Outcome, "ignore 静默忽略");
+        Check.True(ignore.Warning == null, "ignore 不看目标");
+
+        ResidentRepeatDecision action =
+            ResidentRepeatPolicy.Decide(ResidentRepeat.action, " target-normal ", Resolve, "self");
+        Check.Equal(ResidentRepeatOutcome.Action, action.Outcome, "action 运行目标");
+        Check.Equal("target-normal", action.ActionId, "action 带目标 Id");
+        Check.True(action.Warning == null, "有效目标无警告");
+
+        ResidentRepeatDecision missing =
+            ResidentRepeatPolicy.Decide(ResidentRepeat.action, "no-such", Resolve, "self");
+        Check.Equal(ResidentRepeatOutcome.Notify, missing.Outcome, "目标不存在回落提示");
+        Check.True(missing.Warning != null, "目标不存在带警告");
+
+        ResidentRepeatDecision empty =
+            ResidentRepeatPolicy.Decide(ResidentRepeat.action, " ", Resolve, "self");
+        Check.Equal(ResidentRepeatOutcome.Notify, empty.Outcome, "空目标回落提示");
+        Check.True(empty.Warning != null, "空目标带警告");
+
+        ResidentRepeatDecision self =
+            ResidentRepeatPolicy.Decide(ResidentRepeat.action, "self", Resolve, "self");
+        Check.Equal(ResidentRepeatOutcome.Notify, self.Outcome, "自指回落提示");
+        Check.True(self.Warning != null, "自指带警告");
+
+        ResidentRepeatDecision residentTarget =
+            ResidentRepeatPolicy.Decide(ResidentRepeat.action, "target-resident", Resolve, "self");
+        Check.Equal(ResidentRepeatOutcome.Notify, residentTarget.Outcome, "目标为常驻回落提示");
+        Check.True(residentTarget.Warning != null, "目标为常驻带警告");
+
+        ResidentRepeatDecision unknown =
+            ResidentRepeatPolicy.Decide((ResidentRepeat)99, "target-normal", Resolve, "self");
+        Check.Equal(ResidentRepeatOutcome.Notify, unknown.Outcome, "未知策略值回落提示");
+        Check.True(unknown.Warning != null, "未知策略带警告");
+
+        using JsonDocument repeatJson = JsonDocument.Parse(
+            """{"name":"x","resident":true,"onRepeat":"action","onRepeatAction":"target-normal"}""");
+        List<string> unknownKeys = ProgramDiff.UnknownKeys(repeatJson.RootElement);
+        Check.False(unknownKeys.Any(), "ProgramDiff 不把 onRepeat / onRepeatAction 当未知键：" + string.Join(" / ", unknownKeys));
+        Check.Equal("repeat", RunHistory.SourceKey(RunSource.Repeat), "RunSource.Repeat 存盘键");
+        Check.Equal("再次触发", RunHistory.SourceLabel("repeat"), "RunSource.Repeat 中文名");
     }
 
     private static ActionProgram Program(bool resident, RestartMode restart, int backoffMs)

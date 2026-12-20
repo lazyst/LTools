@@ -40,6 +40,9 @@ public partial class ActionPoolPicker : Window
     private ActionRow? _current;
     private readonly SearchDebounce _searchDebounce;
 
+    /// <summary>只列符合条件的动作（非 null 时同时不列内置功能）；「再次运行时」选目标动作用。</summary>
+    private readonly Func<ActionDto, bool>? _actionFilter;
+
     /// <summary>打开时指定的动作已不在池里：不自动改选，免得按一次确定就把槽位换掉。</summary>
     private bool _preselectMissing;
 
@@ -50,9 +53,12 @@ public partial class ActionPoolPicker : Window
     private bool _accepted;
 
     /// <param name="owner">可以为 null（超级面板先关面板再开选择器）；无 Owner 时是普通窗口（任务栏有按钮）。</param>
-    public ActionPoolPicker(Window? owner, string title, string? preselectId = null)
+    /// <param name="actionFilter">非 null 时只列满足条件的动作，且不列内置功能（再次运行目标用）。</param>
+    public ActionPoolPicker(Window? owner, string title, string? preselectId = null,
+        Func<ActionDto, bool>? actionFilter = null)
     {
         InitializeComponent();
+        _actionFilter = actionFilter;
         WindowChromeHelper.FixMaximize(this);
         Title = title;
         // 继承 owner 的 Topmost：从超级面板（Topmost）打开时盖住同时置顶的设置窗口，
@@ -106,6 +112,7 @@ public partial class ActionPoolPicker : Window
     {
         _all.Clear();
         foreach (var a in ActionRegistry.All
+                     .Where(a => _actionFilter == null || _actionFilter(a))
                      .OrderBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase))
         {
             ActionProgram? program = a.Program;
@@ -138,23 +145,26 @@ public partial class ActionPoolPicker : Window
         }
 
         // 内置功能（常用功能 / LTools 功能）：不是动作、不可编辑，选中后直接放进面板 / 快捷键
-        foreach (var def in FeatureCatalog.All)
+        if (_actionFilter == null)
         {
-            string group = FeatureCatalog.GroupName(def.Group);
-            var row = new ActionRow
+            foreach (var def in FeatureCatalog.All)
             {
-                Id = def.DefaultReference,
-                Name = def.Name,
-                Glyph = IconCatalog.GetGlyph(def.Icon),
-                TypeLabel = def.Category.Length > 0 ? "功能 · " + def.Category : group,
-                Description = def.Description,
-                IsFeature = true,
-                Section = def.Category.Length > 0 ? group + " · " + def.Category : group,
-            };
-            foreach (var p in def.Params) row.Params.Add($"{p.Label}：{p.Default}");
-            row.RightText = def.HasParams ? $"{def.Params.Length} 个参数" : "";
-            row.Summary = BuildSearchText(row);
-            _all.Add(row);
+                string group = FeatureCatalog.GroupName(def.Group);
+                var row = new ActionRow
+                {
+                    Id = def.DefaultReference,
+                    Name = def.Name,
+                    Glyph = IconCatalog.GetGlyph(def.Icon),
+                    TypeLabel = def.Category.Length > 0 ? "功能 · " + def.Category : group,
+                    Description = def.Description,
+                    IsFeature = true,
+                    Section = def.Category.Length > 0 ? group + " · " + def.Category : group,
+                };
+                foreach (var p in def.Params) row.Params.Add($"{p.Label}：{p.Default}");
+                row.RightText = def.HasParams ? $"{def.Params.Length} 个参数" : "";
+                row.Summary = BuildSearchText(row);
+                _all.Add(row);
+            }
         }
     }
 

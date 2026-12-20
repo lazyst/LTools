@@ -667,6 +667,65 @@ internal static class Program
 
         RunCoordinator.CancelAll();
         Check("全部停止：常驻也停", WaitFor(() => ResidentActions.Count == 0, 5000));
+
+        // 再次运行策略：ignore / action / 失效目标回落 / AllowResident 静默跳过。
+        ActionDto quiet = Make("再次忽略", 5000);
+        quiet.Program!.Resident = true;
+        quiet.Program.OnRepeat = ResidentRepeat.ignore;
+        Check("再次运行：ignore 开跑", Submit(quiet) == RunSubmission.Started);
+        Check("再次运行：ignore 已登记", WaitFor(() => ResidentActions.Count == 1));
+        Check("再次运行：ignore 重复被拒", Submit(quiet) == RunSubmission.Rejected);
+        Thread.Sleep(120);
+        Check("再次运行：ignore 不新建运行", RunningActions.Count == 0 && ResidentActions.Count == 1,
+            $"normal={RunningActions.Count} resident={ResidentActions.Count}");
+        RunCoordinator.CancelResident();
+        Check("再次运行：ignore 停止后清空", WaitFor(() => ResidentActions.Count == 0, 3000));
+
+        ActionDto target = Make("设置目标", 600);
+        ActionDto opener = Make("再次打开", 5000);
+        opener.Program!.Resident = true;
+        opener.Program.OnRepeat = ResidentRepeat.action;
+        opener.Program.OnRepeatAction = target.Id;
+        Check("再次运行：action 常驻开跑", Submit(opener) == RunSubmission.Started);
+        Check("再次运行：action 常驻已登记", WaitFor(() => ResidentActions.Count == 1));
+        Check("再次运行：action 重复提交返回拒绝", Submit(opener) == RunSubmission.Rejected);
+        Check("再次运行：action 启动目标普通动作且来源再次触发",
+            WaitFor(() => RunningActions.Snapshot().Any(s => s.ActionId == target.Id && s.Source == RunSource.Repeat), 2000),
+            string.Join(",", RunningActions.Snapshot().Select(s => s.ActionId + "/" + s.Source)));
+        Check("再次运行：常驻仍只有一份",
+            ResidentActions.Count == 1 && ResidentActions.Snapshot().Count(s => s.ActionId == opener.Id) == 1);
+        Check("再次运行：AllowResident 重复静默跳过（不跑目标）",
+            RunCoordinator.SubmitAction(opener, 0, 0, null, RunSource.Trigger, allowResident: true) == RunSubmission.Rejected);
+        Check("再次运行：目标跑完、常驻还在",
+            WaitFor(() => RunningActions.Count == 0, 3000) && ResidentActions.Count == 1);
+        RunCoordinator.CancelAll();
+        Check("再次运行：action 停止后清空", WaitFor(() => ResidentActions.Count == 0, 3000));
+
+        ActionDto dangling = Make("再次悬空", 5000);
+        dangling.Program!.Resident = true;
+        dangling.Program.OnRepeat = ResidentRepeat.action;
+        dangling.Program.OnRepeatAction = "no-such-target-" + Tag;
+        Check("再次运行：悬空目标常驻开跑", Submit(dangling) == RunSubmission.Started);
+        Check("再次运行：悬空目标已登记", WaitFor(() => ResidentActions.Count == 1));
+        Check("再次运行：悬空目标重复被拒并回落", Submit(dangling) == RunSubmission.Rejected);
+        Thread.Sleep(120);
+        Check("再次运行：悬空目标不启动任何普通动作", RunningActions.Count == 0 && ResidentActions.Count == 1);
+        RunCoordinator.CancelResident();
+        Check("再次运行：悬空目标停止后清空", WaitFor(() => ResidentActions.Count == 0, 3000));
+
+        ActionDto target2 = Make("变常驻目标", 300);
+        ActionDto pointer = Make("再次变常驻", 5000);
+        pointer.Program!.Resident = true;
+        pointer.Program.OnRepeat = ResidentRepeat.action;
+        pointer.Program.OnRepeatAction = target2.Id;
+        Check("再次运行：变常驻用例开跑", Submit(pointer) == RunSubmission.Started);
+        Check("再次运行：变常驻用例已登记", WaitFor(() => ResidentActions.Count == 1));
+        target2.Program!.Resident = true; // 目标后来被改成常驻：重复提交要回落提示、不跑目标
+        Check("再次运行：目标变常驻时重复被拒", Submit(pointer) == RunSubmission.Rejected);
+        Thread.Sleep(120);
+        Check("再次运行：目标变常驻时不启动目标", RunningActions.Count == 0 && ResidentActions.Count == 1);
+        RunCoordinator.CancelAll();
+        Check("再次运行：变常驻用例停止后清空", WaitFor(() => ResidentActions.Count == 0, 3000));
     }
 
     private static void Supervised()
@@ -742,10 +801,13 @@ internal static class Program
 
         Check("运行历史：每次运行记一行", rows.Count >= 8, $"共 {rows.Count} 行");
         Check("运行历史：同名副本能区分", rows.Any(r => r.Action.Contains("#2", StringComparison.Ordinal)));
-        Check("运行历史：来源正确", rows.All(r => r.Source is "panel" or "trigger" or "supervisor"),
+        Check("运行历史：来源正确", rows.All(r => r.Source is "panel" or "trigger" or "supervisor" or "repeat"),
             string.Join(",", rows.Select(r => r.Source).Distinct()));
         Check("运行历史：面板与触发都记",
             rows.Any(r => r.Source == "panel") && rows.Any(r => r.Source == "trigger"));
+        Check("运行历史：再次运行策略的目标来源是再次触发",
+            rows.Any(r => r.Source == "repeat" && r.Action.Contains("设置目标", StringComparison.Ordinal)),
+            string.Join(",", rows.Select(r => r.Source + ":" + r.Action)));
     }
 
     // ============ 工具 ============

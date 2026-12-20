@@ -53,6 +53,8 @@
 - 动作引用在 `AutomationRunner.IsRunning` 时丢弃并记 warning；内置功能不受该锁。
 - **常驻动作只能由「启动后」触发**：事件 / 定时在运行时被 `RunCoordinator` 拒绝并记日志，
   触发器编辑保存时也会提示。这样开机能把常驻拉起来，又不会在用户停掉后被事件反复拉起、或叠出多份常驻。
+  常驻已经在跑时事件 / 定时的重复命中走该动作的「再次运行策略」（`program.onRepeat`，默认 `notify` = 原提示；
+  `ignore` 只记日志；`action` 改为运行目标普通动作）；「启动后」重复始终静默跳过，不看策略。见 `docs/runtime.md` §2.1。
 - 作用范围走 `AppFilterMatch.AllowsScope`（名单空 = 不过滤；取不到前台程序放行）。
 - 自动触发**永不弹参数框**。
 

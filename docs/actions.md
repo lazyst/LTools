@@ -6,7 +6,7 @@
 
 ```text
 ActionDto          Id（ULID）/ Name / Icon / Program / SimpleKind（可空）
-ActionProgram      Description / Resident / Restart / RestartBackoffMs / StepDefaults / Variables[] / Steps[] / SubActions[]
+ActionProgram      Description / Resident / Restart / RestartBackoffMs / OnRepeat / OnRepeatAction / StepDefaults / Variables[] / Steps[] / SubActions[]
 ActionStepDefaults OnFail / DelayMs / Retry / RetryDelayMs（动作级默认；缺省 stop / 0 / 0 / 500）
 Step               Unit / In{} / Out{} / When / Body / Then / Elif[] / Else[] / Branches[]
                    Note / Disabled / OnFail? / DelayMs? / Retry? / RetryDelayMs? / RetryOn
@@ -60,6 +60,14 @@ StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
   失败后按 2 的幂递增、封顶 60 秒；连续运行满 60 秒视为稳定，下一次重新从基础退避算。
   用户停止会清掉该动作的值守记录，退出时先停值守再停运行。运行列表 / 托盘显示「值守中 · 第 N 次」，
   记录写在 `state/job-state.json`（最多 20 条）；它只记录 / 展示，**不会在程序启动时自动恢复**。
+- **再次运行策略**（`onRepeat` / `onRepeatAction`，术语见 `CONTEXT.md`）：常驻动作已经在跑、又提交同一个动作时：
+  `notify`（默认，提示「「X」是常驻动作，已经在运行」并拒绝）/ `ignore`（只记日志，不提示、不新起）/
+  `action`（改为运行 `onRepeatAction` 指向的普通动作，来源 `RunSource.Repeat`「再次触发」）。
+  目标必须是存在、有动作体、非自身、非常驻的普通动作；不合法时校验报 error，运行期回落提示并记 Warn。
+  只对 `resident = true` 生效（非常驻设非 `notify` 是校验错误）；「启动后」与值守重复始终静默跳过，不看策略；
+  常驻仍只有一份。纯判定在 `Features/Running/ResidentRepeatPolicy`，分派在 `RunCoordinator.SubmitResident`
+  （在 `StartGate` 锁外执行提示 / 再提交）。`/api/exec` 对常驻仍固定 409 `resident_action`，
+  `run.start` 与试运行仍按原规则拒绝。
 
 ## 2.2 步骤编号
 
@@ -286,8 +294,10 @@ ui.toast text="打印 ${张数} 份"
 
 - 节头只有 `[action]` / `[variables]` / `[steps]` / `[sub 名字]`；变量一行一个
   `var 键: 类型 = 默认值 @label=… @description=… @options=… @direction=input @multiLine`。
-- 动作头只写非默认字段（`id / icon / description / resident / restart / restartBackoffMs / stepDefaults`），
+- 动作头只写非默认字段（`id / icon / description / resident / restart / restartBackoffMs / onRepeat / onRepeatAction / stepDefaults`），
   所以同一份动作每次写出的文本完全一样；写出 → 解析 → 再写出必须一字不差。
+  `onRepeat` 只认 `notify` / `ignore` / `action`（默认 `notify` 省略，非法值解析报错）；`onRepeatAction` 只写非空值。
+  例：[action] name="常驻设置" resident=true onRepeat=action onRepeatAction="01b3k7m9p2q4r6s8t0v2w4x6y8"。
   `stepDefaults` 是非默认的动作级默认步骤选项（JSON 对象，只含 `onFail` / `delayMs` / `retry` / `retryDelayMs`）。
 - MCP 只收整份动作文本：第一个非注释行必须是 `[action]`（子动作草稿也是）。
 - `ProgramText` 不碰执行器；它只做 `ActionProgram` 与文本之间的交换。

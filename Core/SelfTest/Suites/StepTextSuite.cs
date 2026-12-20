@@ -562,6 +562,8 @@ internal static class StepTextSuite
             Resident = true,
             Restart = RestartMode.onFailure,
             RestartBackoffMs = 2500,
+            OnRepeat = ResidentRepeat.action,
+            OnRepeatAction = "target-1",
         };
         program.Variables.Add(new VariableDef
         {
@@ -594,6 +596,7 @@ internal static class StepTextSuite
 
         string text = ProgramText.Write(program);
         Check.Contains(text, "[action] name=\"程序文本\"", "动作头应带名字");
+        Check.Contains(text, "onRepeat=action onRepeatAction=\"target-1\"", "动作头写非默认再次运行策略与目标");
         Check.Contains(text, "[variables]", "应有变量节");
         Check.Contains(text, "var 向: number = 2", "变量应写类型与默认值");
         Check.Contains(text, "@direction=output", "输出方向应写出来");
@@ -609,6 +612,8 @@ internal static class StepTextSuite
         Check.True(back.Resident, "常驻");
         Check.Equal(RestartMode.onFailure, back.Restart, "值守");
         Check.Equal(2500, back.RestartBackoffMs, "退避");
+        Check.Equal(ResidentRepeat.action, back.OnRepeat, "再次运行策略");
+        Check.Equal("target-1", back.OnRepeatAction, "再次运行目标动作");
         Check.Equal(4, back.Variables.Count, "变量数");
         Check.Equal(VariableDirection.output, back.Variables[2].Direction, "变量方向");
         Check.Equal("上|1\n下|2", back.Variables[1].Options, "选项原样");
@@ -644,6 +649,21 @@ internal static class StepTextSuite
         Check.False(ProgramText.TryParse("[action] name=\"x\"\n[steps]\ntext.send text=\"a\n", out _, out string? step),
             "步骤错误应带行号");
         Check.Contains(step, "第 3 行", "步骤错误行号按整份文本算");
+
+        Check.False(ProgramText.TryParse("[action] name=\"x\" onRepeat=maybe\n[steps]\n",
+            out _, out string? repeatError), "非法 onRepeat 应报错");
+        Check.Contains(repeatError, "onRepeat");
+        Check.False(ProgramText.TryParse("[action] name=\"x\" onRepeat=1\n[steps]\n",
+            out _, out string? repeatNumber), "onRepeat 数字写法不认");
+        Check.Contains(repeatNumber, "onRepeat");
+        Check.False(ProgramText.Write(new ActionProgram { Name = "默认" }).Contains("onRepeat", StringComparison.Ordinal),
+            "默认策略不写 onRepeat");
+
+        Check.True(ProgramText.TryParse("[action] name=\"y\" onRepeat=ignore onRepeatAction=\"t\"\n[steps]\n",
+            out ActionProgram repeatBack, out string? repeatOk), "onRepeat / onRepeatAction 应能读回：" + repeatOk);
+        Check.Equal(ResidentRepeat.ignore, repeatBack.OnRepeat, "onRepeat 读回");
+        Check.Equal("t", repeatBack.OnRepeatAction, "onRepeatAction 读回");
+        Check.Contains(ProgramText.Write(repeatBack), "onRepeat=ignore onRepeatAction=\"t\"", "onRepeat 写回一致");
     }
 
     /// <summary>真实动作库：整份动作（变量 + 子动作 + 步骤）也要逐份往返。CI 里没有 actions/ 时跳过。</summary>

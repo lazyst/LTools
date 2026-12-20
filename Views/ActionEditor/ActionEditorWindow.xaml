@@ -1228,6 +1228,37 @@
                                     <TextBlock Style="{StaticResource HintLabel}" TextWrapping="Wrap" Margin="0,4,0,0"
                                                Text="500–60000 毫秒；每次失败翻倍（封顶 60 秒），连续运行满 60 秒后重新从基础退避算。用户停止 / 退出不再重启。"/>
                                 </StackPanel>
+
+                                <StackPanel x:Name="RepeatPanel" Margin="4,10,0,0" IsEnabled="False">
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                        <TextBlock Style="{StaticResource SectionLabel}" Text="再次运行时"
+                                                   VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                        <controls:HelpIcon VerticalAlignment="Center"
+                                                           Tip="再次运行策略：这个常驻动作已经在跑时，又从面板 / 热键 / 悬浮 / 托盘 / 右键菜单或自动触发再次提交它，这次提交怎么办。提示已在运行 = 原样提示并拒绝（默认）；静默忽略 = 只记日志不提示；运行指定动作 = 改为运行选中的普通动作（例如打开设置面板）。「启动后」与值守重启重复时始终静默跳过，不看这里。"/>
+                                    </StackPanel>
+                                    <ComboBox x:Name="RepeatCombo" MinHeight="30" Margin="0,0,0,6"
+                                              SelectionChanged="Repeat_Changed"
+                                              ToolTip="提示已在运行 = 原提示并拒绝（默认）；静默忽略 = 只记日志；运行指定动作 = 运行下面选中的普通动作">
+                                        <ComboBoxItem Content="提示已在运行"/>
+                                        <ComboBoxItem Content="静默忽略"/>
+                                        <ComboBoxItem Content="运行指定动作"/>
+                                    </ComboBox>
+                                    <StackPanel x:Name="RepeatActionPanel" Orientation="Horizontal" Visibility="Collapsed">
+                                        <TextBox x:Name="RepeatActionBox" MinHeight="30" Width="200" IsReadOnly="True"
+                                                 controls:TextBoxClear.Attach="False"
+                                                 ToolTip="再次运行时改为运行的普通动作（不能是常驻动作或自己）"/>
+                                        <Button x:Name="RepeatActionPickButton" Style="{StaticResource BtnGhost}"
+                                                Content="选择…" MinHeight="28" Margin="6,0,0,0"
+                                                ToolTip="从动作池选一个普通动作（不能选常驻动作或自己）"
+                                                Click="RepeatActionPick_Click"/>
+                                        <Button x:Name="RepeatActionClearButton" Style="{StaticResource BtnGhost}"
+                                                Content="清除" MinHeight="28" Margin="4,0,0,0"
+                                                ToolTip="清空再次运行时运行的目标动作"
+                                                Click="RepeatActionClear_Click"/>
+                                    </StackPanel>
+                                    <TextBlock Style="{StaticResource HintLabel}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                               Text="目标动作按普通手动运行（来源记为「再次触发」）：会走普通运行的并发 / 排队规则，有输入变量时照常弹参数框。目标被删或改成常驻后，校验报错，运行时回落提示「已经在运行」。"/>
+                                </StackPanel>
                             </StackPanel>
 
                             <StackPanel x:Name="StepDefaultsGroup" Margin="0,14,0,0">

@@ -188,35 +188,83 @@ internal static class RunCoordinator
     /// <summary>
     /// 常驻运行：不经过准入、不排队，同一个动作只允许一份。事件 / 定时触发不能拉起常驻
     ///（避免用户停了又被事件拉起来，或同一动作叠出多份常驻）。
+    /// 已经在跑时按动作级「再次运行策略」（<c>program.onRepeat</c>）在<b>锁外</b>分派：
+    /// notify = 提示并拒绝（原行为）；ignore = 只记日志；action = 运行指定的普通动作。
+    /// 「启动后」与值守（<c>AllowResident</c>）永远静默跳过，不看策略。
     /// </summary>
     private static (RunSubmission Submission, RunHandle? Handle) SubmitResident(RunJob job)
     {
+        ResidentRepeat repeat;
+        string repeatAction;
         lock (StartGate)
         {
-            if (ResidentActions.IsRunning(job.ActionId))
+            if (!ResidentActions.IsRunning(job.ActionId))
             {
-                if (job.AllowResident)
+                if (job.Source == RunSource.Trigger && !job.AllowResident)
                 {
-                    // 「启动后」规则：用户可能已经手动拉起来了，静默跳过，别在开机时弹「已在运行」。
-                    AppLog.Info("Flow", $"启动后规则：常驻「{job.Name}」已经在运行，跳过");
+                    AppLog.Warn("Flow", $"常驻动作「{job.Name}」只能由「启动后」触发拉起（事件 / 定时已拒绝）");
+                    return (RunSubmission.Rejected, null);
                 }
-                else
-                {
-                    ToastService.Show($"「{job.Name}」是常驻动作，已经在运行", "动作被拒绝",
-                        ToastService.DefaultDurationMs, ToastKind.info, key: "run:resident");
-                }
+
+                return StartNow(job, null, exclusiveInput: false);
+            }
+
+            if (job.AllowResident)
+            {
+                // 「启动后」规则 / 值守重启：用户可能已经手动拉起来了，静默跳过，别在开机时弹「已在运行」。
+                AppLog.Info("Flow", $"启动后规则：常驻「{job.Name}」已经在运行，跳过");
                 return (RunSubmission.Rejected, null);
             }
 
-            if (job.Source == RunSource.Trigger && !job.AllowResident)
+            repeat = job.Program.OnRepeat;
+            repeatAction = job.Program.OnRepeatAction ?? "";
+        }
+
+        // 锁外执行副作用：弹提示 / 提交目标动作都不占 StartGate（目标动作自己会再拿锁）。
+        DispatchResidentRepeat(job, repeat, repeatAction);
+        return (RunSubmission.Rejected, null);
+    }
+
+    /// <summary>常驻重复提交的分派（调用前已确认没有持锁）。</summary>
+    private static void DispatchResidentRepeat(RunJob job, ResidentRepeat repeat, string repeatAction)
+    {
+        ResidentRepeatDecision decision =
+            ResidentRepeatPolicy.Decide(repeat, repeatAction, ActionRegistry.FindById, job.ActionId);
+
+        switch (decision.Outcome)
+        {
+            case ResidentRepeatOutcome.Ignore:
+                AppLog.Debug("Flow", $"常驻「{job.Name}」已经在运行（再次运行策略：静默忽略）");
+                return;
+
+            case ResidentRepeatOutcome.Action:
             {
-                AppLog.Warn("Flow", $"常驻动作「{job.Name}」只能由「启动后」触发拉起（事件 / 定时已拒绝）");
-                return (RunSubmission.Rejected, null);
+                ActionDto? target = ActionRegistry.FindById(decision.ActionId);
+                if (target?.Program == null || target.Program.Resident
+                    || string.Equals(target.Id, job.ActionId, StringComparison.OrdinalIgnoreCase))
+                {
+                    AppLog.Warn("Flow", $"常驻「{job.Name}」的再次运行目标已失效：{decision.ActionId}");
+                    NotifyResidentRunning(job.Name);
+                    return;
+                }
+
+                AppLog.Info("Flow", $"常驻「{job.Name}」已经在运行：按再次运行策略运行「{target.Name}」");
+                ActionExecutor.Run(target, job.CursorX, job.CursorY, null, RunSource.Repeat);
+                return;
             }
 
-            return StartNow(job, null, exclusiveInput: false);
+            default:
+                if (!string.IsNullOrEmpty(decision.Warning))
+                    AppLog.Warn("Flow", $"常驻「{job.Name}」的再次运行策略未生效：{decision.Warning}");
+                NotifyResidentRunning(job.Name);
+                return;
         }
     }
+
+    /// <summary>常驻已在运行的默认提示（原文案与 toast key 保持不变）。</summary>
+    private static void NotifyResidentRunning(string name) =>
+        ToastService.Show($"「{name}」是常驻动作，已经在运行", "动作被拒绝",
+            ToastService.DefaultDurationMs, ToastKind.info, key: "run:resident");
 
     /// <summary>开一份新运行（准入已经判过；<paramref name="handle"/> 为空时新建，排队句柄直接复用）。</summary>
     private static (RunSubmission Submission, RunHandle? Handle) StartNow(RunJob job, RunHandle? handle, bool exclusiveInput)

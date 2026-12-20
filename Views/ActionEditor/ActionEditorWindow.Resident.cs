@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using LTools.Core.Actions;
 using LTools.Core.Running;
+using LTools.Features;
 
 namespace LTools.Views;
 
@@ -17,6 +18,9 @@ public partial class ActionEditorWindow
     /// <summary>反填 / 切页期间压住「改了就更新模型」的事件。</summary>
     private bool _syncingRunSettings;
 
+    /// <summary>再次运行策略 = 运行指定动作时选中的目标动作 Id（UI 上由选择器维护，保存时写进模型）。</summary>
+    private string _repeatActionId = "";
+
     /// <summary>容错写运行页（自动存盘 / 切目标）：填错的步骤默认值按旧默认回落，不弹框。</summary>
     private void WriteRunSettings(ActionProgram program)
     {
@@ -24,17 +28,23 @@ public partial class ActionEditorWindow
         program.StepDefaults = _isSubAction ? new ActionStepDefaults() : ReadStepDefaultsTolerant();
     }
 
-    /// <summary>严格写运行页（确定 / 校验 / 试运行）：步骤默认值填错时提示并聚焦，返回 false。</summary>
+    /// <summary>严格写运行页（确定 / 校验 / 试运行）：运行页设置不合法时提示并聚焦，返回 false。</summary>
     private bool TryWriteRunSettings(ActionProgram program)
     {
-        WriteResidentSettings(program);
+        if (!TryWriteResidentSettings(program, out Control? focus, out string? problem))
+        {
+            ConfirmDialog.Info(this, "再次运行时", problem ?? "再次运行时设置填得不对");
+            focus?.Focus();
+            return false;
+        }
+
         if (_isSubAction)
         {
             program.StepDefaults = new ActionStepDefaults();
             return true;
         }
 
-        if (!TryReadStepDefaults(out ActionStepDefaults defaults, out Control? focus, out string? problem))
+        if (!TryReadStepDefaults(out ActionStepDefaults defaults, out focus, out problem))
         {
             ConfirmDialog.Info(this, "步骤默认选项", problem ?? "步骤默认选项填得不对");
             if (focus != null)
@@ -56,24 +66,95 @@ public partial class ActionEditorWindow
         ReadStepDefaults(program);
     }
 
-    // ============ 常驻 / 值守 ============
+    // ============ 常驻 / 值守 / 再次运行时 ============
 
-    /// <summary>把右栏的常驻 / 值守设置写进动作体（子动作永远常驻 = false、值守 = off）。</summary>
+    /// <summary>把右栏的常驻 / 值守 / 再次运行设置写进动作体（子动作永远常驻 = false、值守 = off、再次运行 = notify）。</summary>
     private void WriteResidentSettings(ActionProgram program)
     {
         bool allowed = !_isSubAction;
         bool resident = allowed && ResidentBox.IsChecked == true;
+
+        ResidentRepeat repeat = resident ? SelectedRepeat() : ResidentRepeat.notify;
+        string target = resident && repeat == ResidentRepeat.action ? (_repeatActionId ?? "").Trim() : "";
+        // 容错路径（自动存盘 / 切目标）：策略值认不出或目标已失效就回落默认提示，不把半截值落盘。
+        if (repeat == ResidentRepeat.action && !IsValidRepeatTarget(target))
+        {
+            repeat = ResidentRepeat.notify;
+            target = "";
+        }
 
         program.Resident = resident;
         program.Restart = resident ? SelectedRestart() : RestartMode.off;
         program.RestartBackoffMs = resident
             ? ReadRestartBackoff()
             : ActionProgram.DefaultRestartBackoffMs;
+        program.OnRepeat = repeat;
+        program.OnRepeatAction = target;
 
         RestartPanel.IsEnabled = resident;
+        RepeatPanel.IsEnabled = resident;
     }
 
-    /// <summary>把动作体的常驻 / 值守设置灌回右栏（含子动作时隐藏整块）。</summary>
+    /// <summary>
+    /// 严格写常驻 / 值守 / 再次运行设置：再次运行策略选了运行指定动作时，目标必须是存在、
+    /// 非自身、非常驻的普通动作；不合法时给出提示控件与文案，返回 false。
+    /// </summary>
+    private bool TryWriteResidentSettings(ActionProgram program, out Control? focus, out string? problem)
+    {
+        focus = null;
+        problem = null;
+
+        bool allowed = !_isSubAction;
+        bool resident = allowed && ResidentBox.IsChecked == true;
+        ResidentRepeat repeat = resident ? SelectedRepeat() : ResidentRepeat.notify;
+        string target = resident && repeat == ResidentRepeat.action ? (_repeatActionId ?? "").Trim() : "";
+
+        if (repeat == ResidentRepeat.action)
+        {
+            if (target.Length == 0)
+            {
+                focus = RepeatActionPickButton;
+                problem = "再次运行策略选了「运行指定动作」，要选一个目标动作";
+                return false;
+            }
+
+            if (string.Equals(target, SelfActionId(), StringComparison.OrdinalIgnoreCase))
+            {
+                focus = RepeatActionPickButton;
+                problem = "再次运行策略的目标不能是这个动作自己";
+                return false;
+            }
+
+            ActionDto? targetAction = ActionRegistry.FindById(target);
+            if (targetAction?.Program == null)
+            {
+                focus = RepeatActionPickButton;
+                problem = $"再次运行要打开的动作不存在（{target}）：请重新选一个普通动作";
+                return false;
+            }
+
+            if (targetAction.Program.Resident)
+            {
+                focus = RepeatActionPickButton;
+                problem = $"再次运行的目标必须是普通动作：「{targetAction.Name}」是常驻动作";
+                return false;
+            }
+        }
+
+        program.Resident = resident;
+        program.Restart = resident ? SelectedRestart() : RestartMode.off;
+        program.RestartBackoffMs = resident
+            ? ReadRestartBackoff()
+            : ActionProgram.DefaultRestartBackoffMs;
+        program.OnRepeat = repeat;
+        program.OnRepeatAction = target;
+
+        RestartPanel.IsEnabled = resident;
+        RepeatPanel.IsEnabled = resident;
+        return true;
+    }
+
+    /// <summary>把动作体的常驻 / 值守 / 再次运行设置灌回右栏（含子动作时隐藏整块）。</summary>
     private void ReadResidentSettings(ActionProgram program)
     {
         _syncingRunSettings = true;
@@ -90,6 +171,18 @@ public partial class ActionEditorWindow
             };
             RestartBackoffBox.Text = program.RestartBackoffMs.ToString(CultureInfo.InvariantCulture);
             RestartPanel.IsEnabled = !_isSubAction && program.Resident;
+
+            ResidentRepeat repeat = program.OnRepeat;
+            RepeatCombo.SelectedIndex = repeat switch
+            {
+                ResidentRepeat.ignore => 1,
+                ResidentRepeat.action => 2,
+                _ => 0,
+            };
+            _repeatActionId = (program.OnRepeatAction ?? "").Trim();
+            RepeatActionBox.Text = DescribeRepeatAction(_repeatActionId);
+            RepeatActionPanel.Visibility = repeat == ResidentRepeat.action ? Visibility.Visible : Visibility.Collapsed;
+            RepeatPanel.IsEnabled = !_isSubAction && program.Resident;
         }
         finally
         {
@@ -104,6 +197,38 @@ public partial class ActionEditorWindow
         _ => RestartMode.off,
     };
 
+    private ResidentRepeat SelectedRepeat() => RepeatCombo.SelectedIndex switch
+    {
+        1 => ResidentRepeat.ignore,
+        2 => ResidentRepeat.action,
+        _ => ResidentRepeat.notify,
+    };
+
+    private string SelfActionId()
+    {
+        string programId = (_program?.Id ?? "").Trim();
+        return programId.Length > 0 ? programId : (_draft?.Id ?? "").Trim();
+    }
+
+    private bool IsValidRepeatTarget(string targetId)
+    {
+        string id = (targetId ?? "").Trim();
+        if (id.Length == 0) return false;
+        if (string.Equals(id, SelfActionId(), StringComparison.OrdinalIgnoreCase)) return false;
+        ActionDto? action = ActionRegistry.FindById(id);
+        return action?.Program != null && !action.Program.Resident;
+    }
+
+    private static string DescribeRepeatAction(string id)
+    {
+        string key = (id ?? "").Trim();
+        if (key.Length == 0) return "";
+        ActionDto? action = ActionRegistry.FindById(key);
+        if (action?.Program == null) return $"（已不存在）{key}";
+        string name = string.IsNullOrWhiteSpace(action.Name) ? key : action.Name;
+        return $"{name}（{key}）";
+    }
+
     private int ReadRestartBackoff()
     {
         string text = (RestartBackoffBox.Text ?? "").Trim();
@@ -117,6 +242,39 @@ public partial class ActionEditorWindow
     {
         if (RestartPanel != null)
             RestartPanel.IsEnabled = !_isSubAction && ResidentBox.IsChecked == true;
+        if (RepeatPanel != null)
+            RepeatPanel.IsEnabled = !_isSubAction && ResidentBox.IsChecked == true;
+    }
+
+    private void Repeat_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        bool actionMode = RepeatCombo.SelectedIndex == 2;
+        if (RepeatActionPanel != null)
+            RepeatActionPanel.Visibility = actionMode ? Visibility.Visible : Visibility.Collapsed;
+        // 切回非 action 模式就清掉目标 Id（模型里同样只保留 action 模式的目标）。
+        if (!actionMode && !_syncingRunSettings && RepeatActionBox != null)
+        {
+            _repeatActionId = "";
+            RepeatActionBox.Text = "";
+        }
+    }
+
+    private void RepeatActionPick_Click(object sender, RoutedEventArgs e)
+    {
+        string selfId = SelfActionId();
+        var picker = new ActionPoolPicker(this, "选择再次运行时运行的动作", _repeatActionId,
+            action => action.Program != null
+                      && !action.Program.Resident
+                      && (selfId.Length == 0 || !string.Equals(action.Id, selfId, StringComparison.OrdinalIgnoreCase)));
+        if (picker.ShowDialog() != true || string.IsNullOrWhiteSpace(picker.Result)) return;
+        _repeatActionId = picker.Result!.Trim();
+        RepeatActionBox.Text = DescribeRepeatAction(_repeatActionId);
+    }
+
+    private void RepeatActionClear_Click(object sender, RoutedEventArgs e)
+    {
+        _repeatActionId = "";
+        RepeatActionBox.Text = "";
     }
 
     // ============ 动作级默认步骤选项 ============

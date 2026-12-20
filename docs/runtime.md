@@ -33,6 +33,16 @@
 - 常驻在跑时，试运行 / MCP / 自动触发照常可以开（它们只看 `RunningActions`）。
 - 事件 / 定时不能拉起常驻动作，**「启动后」可以**（开机自动恢复常驻）；运行时会拒事件 / 定时，触发器编辑按类型放行。
 - 常驻只给**正式运行**；编辑器 / MCP / 子动作的试运行永远不是常驻，安全预算照旧。
+- **再次运行策略**（`program.onRepeat` = `notify` / `ignore` / `action`，`program.onRepeatAction` = 目标普通动作 Id）：
+  常驻已经在跑时的重复提交在 `RunCoordinator.SubmitResident` 判定，纯判定抽成 `Features/Running/ResidentRepeatPolicy`
+  （`--selftest` 直接断言）；**副作用在 `StartGate` 锁外执行**（提示 / 再提交不占锁）：
+  - `notify`（默认）：原文案「「X」是常驻动作，已经在运行」+ 拒绝（`key = run:resident`）。
+  - `ignore`：只写 Debug 日志，不提示、不新起。
+  - `action`：走普通动作的正式提交 `ActionExecutor.Run(..., RunSource.Repeat)`（来源记「再次触发」，按普通动作的
+    并发 / 排队 / 参数框规则）；目标不存在 / 已变常驻 / 自指时记 Warn 并回落 `notify` 提示。
+  - 适用范围：面板 / 热键 / 悬浮 / 托盘 / `[ActionMenu]` / 事件与定时的重复命中都按策略；`AllowResident = true`
+    （「启动后」/ 值守）永远静默跳过不看策略；`/api/exec` 固定 409 `resident_action`；`run.start` / 试运行保持拒绝。
+  - 常驻仍只有一份，目标必须是存在、非自身、非常驻的普通动作。
 - 停止常驻用**常驻停止键**（默认 `CapsLock+F4`，`AutomationRunner.StopResident` → `RunCoordinator.CancelResident`），
   只停 `ResidentActions`，不碰普通运行与队列；普通停止键（默认 `CapsLock+F3`）反过来只停普通 + 宏回放。
   常驻动作里正在放宏时，F4 也会停那段回放（`MacroPlayer.IsPlayingResident`），但不会停普通动作的宏。

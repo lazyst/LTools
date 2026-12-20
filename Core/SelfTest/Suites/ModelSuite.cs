@@ -16,6 +16,7 @@ internal static class ModelSuite
         cases.Add(new("model", "空值按空文本读", NullArgBecomesEmptyText));
         cases.Add(new("model", "不认识的键当对象字面量", UnknownObjectIsLiteral));
         cases.Add(new("model", "程序整体往返", ProgramRoundTrip));
+        cases.Add(new("model", "再次运行策略 JSON 往返与克隆", RepeatRoundTrip));
         cases.Add(new("model", "重试设置随克隆复制", RetrySurvivesClone));
         cases.Add(new("model", "动作级默认与步骤跟随 / 显式覆盖解析", StepDefaultsResolve));
         cases.Add(new("model", "动作级默认的持久化与旧格式读取", StepDefaultsStorage));
@@ -162,6 +163,38 @@ internal static class ModelSuite
         Check.Equal(15, back.StepDefaults.DelayMs, "动作级默认等待往返");
         Check.Equal(1, back.StepDefaults.Retry, "动作级默认重试次数往返");
         Check.Equal(700, back.StepDefaults.RetryDelayMs, "动作级默认重试间隔往返");
+    }
+
+    /// <summary>再次运行策略：默认 notify、非默认 JSON 往返、克隆带上；旧 JSON 缺字段读成默认。</summary>
+    private static void RepeatRoundTrip()
+    {
+        var defaults = new ActionProgram { Name = "默认" };
+        Check.Equal(ResidentRepeat.notify, defaults.OnRepeat, "默认再次运行策略 notify");
+        Check.Equal("", defaults.OnRepeatAction, "默认没有目标动作");
+
+        var program = new ActionProgram
+        {
+            Name = "常驻打开设置",
+            Resident = true,
+            OnRepeat = ResidentRepeat.action,
+            OnRepeatAction = "target-action-id",
+        };
+        string json = JsonSerializer.Serialize(program);
+        Check.Contains(json, "\"onRepeat\":\"action\"", "JSON 写出 onRepeat");
+        Check.Contains(json, "\"onRepeatAction\":\"target-action-id\"", "JSON 写出 onRepeatAction");
+
+        ActionProgram back = JsonSerializer.Deserialize<ActionProgram>(json)!;
+        Check.Equal(ResidentRepeat.action, back.OnRepeat, "再次运行策略往返");
+        Check.Equal("target-action-id", back.OnRepeatAction, "目标动作往返");
+        Check.Equal(json, JsonSerializer.Serialize(back), "再次运行策略往返 JSON 一致");
+
+        ActionProgram clone = program.Clone();
+        Check.Equal(ResidentRepeat.action, clone.OnRepeat, "克隆保留再次运行策略");
+        Check.Equal("target-action-id", clone.OnRepeatAction, "克隆保留目标动作");
+
+        ActionProgram absent = JsonSerializer.Deserialize<ActionProgram>("{\"name\":\"旧\"}")!;
+        Check.Equal(ResidentRepeat.notify, absent.OnRepeat, "旧 JSON 缺 onRepeat = notify");
+        Check.Equal("", absent.OnRepeatAction, "旧 JSON 缺 onRepeatAction = 空串");
     }
 
     /// <summary>重试设置要随 <see cref="Step.Clone"/> 一起复制（编辑器「复制一份」/ 撤销快照都靠它）。</summary>

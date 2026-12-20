@@ -47,7 +47,7 @@ internal static class SubActionDraft
         return program;
     }
 
-    /// <summary>写盘前归一化：固定 id、常驻标记、动作内子动作三项，避免 agent 写错形状。</summary>
+    /// <summary>写盘前归一化：固定 id、常驻标记、值守 / 再次运行策略、动作内子动作，避免 agent 写错形状。</summary>
     public static void Normalize(ActionProgram program, string id)
     {
         ArgumentNullException.ThrowIfNull(program);
@@ -55,6 +55,8 @@ internal static class SubActionDraft
         program.Resident = false;
         program.Restart = RestartMode.off;
         program.RestartBackoffMs = ActionProgram.DefaultRestartBackoffMs;
+        program.OnRepeat = ResidentRepeat.notify;
+        program.OnRepeatAction = "";
         program.SubActions.Clear();
     }
 

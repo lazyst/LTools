@@ -54,6 +54,18 @@ internal static class SchemaSuite
         // 动作级默认步骤选项也在 schema 顶层，步骤的四个选项允许 null（= 跟随动作）。
         JsonObject rootProperties = (JsonObject)schema["properties"]!;
         Check.True(rootProperties.ContainsKey("stepDefaults"), "schema 顶层有 stepDefaults");
+        Check.True(rootProperties.ContainsKey("onRepeat"), "schema 顶层有 onRepeat");
+        Check.Contains(rootProperties["onRepeat"]!.ToJsonString(), "notify", "onRepeat schema 含 notify");
+        Check.Contains(rootProperties["onRepeat"]!.ToJsonString(), "action", "onRepeat schema 含 action");
+        Check.True(rootProperties.ContainsKey("onRepeatAction"), "schema 顶层有 onRepeatAction");
+        IReadOnlyList<SchemaIssue> repeatBad = ActionSchema.ValidateJson(
+            """{ "name": "坏", "onRepeat": "bogus", "steps": [] }""");
+        Check.True(repeatBad.Any(i => i.Pointer == "/onRepeat" && i.Severity == IssueSeverity.error),
+            "非法 onRepeat 报 schema error：" + string.Join(" / ", repeatBad.Select(i => i.Pointer + " " + i.Message)));
+        IReadOnlyList<SchemaIssue> repeatOk = ActionSchema.ValidateJson(
+            """{ "name": "好", "resident": true, "onRepeat": "action", "onRepeatAction": "a2", "steps": [] }""");
+        Check.False(repeatOk.Any(i => i.Severity == IssueSeverity.error),
+            "合法 onRepeat / onRepeatAction 不该报 schema error：" + string.Join(" / ", repeatOk.Select(i => i.Message)));
         var stepProperties = (JsonObject)step["properties"]!;
         foreach (string key in new[] { "onFail", "delayMs", "retry", "retryDelayMs" })
         {

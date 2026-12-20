@@ -113,6 +113,8 @@ internal static class ActionSchema
                 ["resident"] = new JsonObject { ["type"] = "boolean" },
                 ["restart"] = EnumSchema(Enum.GetNames<RestartMode>()),
                 ["restartBackoffMs"] = new JsonObject { ["type"] = "integer" },
+                ["onRepeat"] = EnumSchema(Enum.GetNames<ResidentRepeat>()),
+                ["onRepeatAction"] = new JsonObject { ["type"] = "string" },
                 ["stepDefaults"] = StepDefaultsSchema(),
                 ["variables"] = VariablesSchema(),
                 ["steps"] = StepsSchema(),
