@@ -270,6 +270,10 @@ internal static class Win32
     [DllImport("user32.dll", SetLastError = true)]
     public static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint dwAffinity);
 
+    /// <summary>读窗口当前的抓帧亲和（长截图退出时按原值还原，不覆盖窗口原有的保护）。</summary>
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool GetWindowDisplayAffinity(IntPtr hWnd, out uint pdwAffinity);
+
     /// <summary>只有这个窗口本身被排除；桌面其余部分正常捕获。</summary>
     public const uint WdaExcludeFromCapture = 0x00000011;
 

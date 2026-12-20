@@ -221,6 +221,12 @@ internal static class ScreenShot
     /// （框到窗口边缘也能截）。snow-shot 的滚动抓帧同样是对「屏幕上的选区」开流，不是对窗口。
     /// </para>
     /// <para>
+    /// 屏幕抓取只允许在 <paramref name="allowScreen"/> 为 true 时走：进入长截图时先用
+    /// <see cref="ScrollCaptureShield"/> 把覆盖层（侧边预览面板 / 描边 / 提示）和本进程其他可见窗口
+    /// 设成 <c>WDA_EXCLUDEFROMCAPTURE</c>，保证屏幕帧里只有目标窗口内容；系统不支持排除窗口时
+    /// 传 false，直接走 <c>PrintWindow</c>，绝不抓带自己浮层的屏幕帧。
+    /// </para>
+    /// <para>
     /// 屏幕这一帧是纯白 / 纯黑 / 全透明（真的空白，或者选区落在了没窗户的桌面上）时，才退回
     /// <c>PrintWindow</c>：它对 UWP / 硬件加速窗口常常就画一张白纸，但屏幕被别的置顶窗挡住时
     /// 它是唯一能拿到内容的路径。这条路径要求选区整块落在窗口里，否则不接（返回 <c>null</c>）。
@@ -229,24 +235,27 @@ internal static class ScreenShot
     /// 窗口最小化 / 关掉 / 抓不到、且屏幕也没内容时返回 <c>null</c>，调用方跳过这一帧。
     /// </para>
     /// </remarks>
-    public static BitmapSource? CaptureRegion(IntPtr hwnd, Int32Rect area)
+    public static BitmapSource? CaptureRegion(IntPtr hwnd, Int32Rect area, bool allowScreen)
     {
         if (area.Width <= 0 || area.Height <= 0) return null;
 
-        // ① 屏幕：不依赖窗口矩形，透明壳下面就是页面。
-        try
+        // ① 屏幕：不依赖窗口矩形，透明壳下面就是页面（已用抓帧保护排除自己的窗口）。
+        if (allowScreen)
         {
-            using var screen = ScreenCapture.Capture(area.X, area.Y, area.Width, area.Height);
-            var shot = ScreenPicker.ToBitmapSource(screen);
-            shot.Freeze();
-            if (!LooksBlank(shot)) return shot;
-        }
-        catch (Exception ex)
-        {
-            LogMiss("屏幕抓取失败：" + ex.Message);
+            try
+            {
+                using var screen = ScreenCapture.Capture(area.X, area.Y, area.Width, area.Height);
+                var shot = ScreenPicker.ToBitmapSource(screen);
+                shot.Freeze();
+                if (!LooksBlank(shot)) return shot;
+            }
+            catch (Exception ex)
+            {
+                LogMiss("屏幕抓取失败：" + ex.Message);
+            }
         }
 
-        // ② PrintWindow 兜底：屏幕上是空白（被挡住 / 选区跨到桌面）时才走。
+        // ② PrintWindow 兜底：屏幕上是空白（被挡住 / 选区跨到桌面），或不能保证屏幕帧干净时才走。
         if (hwnd == IntPtr.Zero) return null;
         if (!Win32.IsWindow(hwnd)) { LogMiss("窗口不见了"); return null; }
         if (Win32.IsIconic(hwnd)) { LogMiss("窗口最小化了"); return null; }

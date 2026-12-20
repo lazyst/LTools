@@ -7,6 +7,7 @@ using System.Windows.Media.Imaging;
 using LTools.Core.Link;
 using LTools.Features;
 using LTools.Features.CapturePro;
+using LTools.Native;
 using LTools.Views.CapturePro;
 
 namespace LTools.Core.SelfTest;
@@ -84,6 +85,94 @@ internal static partial class CaptureProSuite
 
         ScrollCaptureHookState.RemoteInput(ScrollInputKinds.Wheel, -120);
         Check.Equal(-120, wheelDelta, "退出后送来的滚轮被丢掉");
+    }
+
+    /// <summary>
+    /// 长截图抓帧保护：只排除与选区相交的本进程可见窗口（含覆盖层 / 侧边预览面板 / 工具条），
+    /// 已在排除里的窗口不动，退出按原亲和逆序还原；任一窗口排除失败就整个退回 PrintWindow，
+    /// 绝不继续抓可能带自己浮层的屏幕帧。
+    /// </summary>
+    private static void ScrollShieldRules()
+    {
+        var area = new Int32Rect(100, 100, 800, 600);
+        var overlay = new IntPtr(0x1001);
+        var panel = new IntPtr(0x1002);
+        var outside = new IntPtr(0x1003);
+        var hidden = new IntPtr(0x1004);
+        var cloaked = new IntPtr(0x1005);
+        var minimized = new IntPtr(0x1006);
+        var already = new IntPtr(0x1007);
+        var monitorOnly = new IntPtr(0x1008);
+        var zero = new IntPtr(0x1009);
+        var windows = new[]
+        {
+            new ShieldWindow(overlay, new Int32Rect(0, 0, 1920, 1080), true, false, false, Win32.WdaNone),
+            // 侧边预览面板压在选区右侧（目标内容也在右边）：必须排除面板，不能裁结果
+            new ShieldWindow(panel, new Int32Rect(700, 420, 234, 320), true, false, false, Win32.WdaNone),
+            new ShieldWindow(outside, new Int32Rect(1000, 100, 200, 200), true, false, false, Win32.WdaNone),
+            new ShieldWindow(hidden, new Int32Rect(200, 200, 200, 200), false, false, false, Win32.WdaNone),
+            new ShieldWindow(cloaked, new Int32Rect(200, 200, 200, 200), true, true, false, Win32.WdaNone),
+            new ShieldWindow(minimized, new Int32Rect(200, 200, 200, 200), true, false, true, Win32.WdaNone),
+            new ShieldWindow(already, new Int32Rect(200, 200, 200, 200), true, false, false, Win32.WdaExcludeFromCapture),
+            new ShieldWindow(monitorOnly, new Int32Rect(300, 300, 200, 200), true, false, false, 1),
+            new ShieldWindow(zero, new Int32Rect(300, 300, 0, 0), true, false, false, Win32.WdaNone),
+        };
+
+        var plan = ScrollCaptureShield.Plan(windows, area, overlay, out bool primaryProtected);
+        Check.True(primaryProtected, "覆盖层被覆盖 → 屏幕抓帧可安全启用");
+        Check.Equal(3, plan.Count, "只改覆盖层 / 相交的预览面板 / 仅黑色保护的窗口（3 个）");
+        Check.True(plan.Any(c => c.Handle == overlay && c.PreviousAffinity == Win32.WdaNone),
+            "覆盖层原亲和 0 → 退出还原为 0");
+        Check.True(plan.Any(c => c.Handle == panel), "压在选区内的侧边预览面板要从抓帧排除");
+        Check.True(plan.Any(c => c.Handle == monitorOnly && c.PreviousAffinity == 1),
+            "WDA_MONITOR 窗口改成排除抓屏并记住原值 1");
+        Check.False(plan.Any(c => c.Handle == outside || c.Handle == hidden || c.Handle == cloaked ||
+                                 c.Handle == minimized || c.Handle == already || c.Handle == zero),
+            "不在选区的 / 不可见的 / 隐身的 / 最小化的 / 已排除的 / 零尺寸窗口都不改");
+
+        var calls = new List<(IntPtr Handle, uint Affinity)>();
+        var shield = new ScrollCaptureShield((h, a) =>
+        {
+            calls.Add((h, a));
+            return true;
+        });
+        shield.Activate(windows, overlay, area);
+        Check.Equal(ScrollShieldMode.ScreenSafe, shield.Mode, "排除全部成功 → ScreenSafe");
+        Check.True(shield.CanCaptureScreen, "ScreenSafe 时允许抓屏幕");
+        Check.Equal(3, shield.Applied.Count, "记录 3 个改过的窗口");
+
+        shield.Deactivate();
+        Check.Equal(ScrollShieldMode.Inactive, shield.Mode, "退出后回到 Inactive");
+        Check.False(shield.CanCaptureScreen, "退出后不再声称屏幕安全");
+        Check.Equal(6, calls.Count, "启用 3 次 + 退出还原 3 次");
+        Check.Equal(monitorOnly, calls[3].Handle, "逆序还原：最后改的 MONITOR 窗口最先还");
+        Check.Equal(1u, calls[3].Affinity, "MONITOR 窗口原样还原成 1，而不是一律清 0");
+        Check.Equal(0u, calls[5].Affinity, "覆盖层还原回 0");
+        shield.Deactivate();
+        Check.Equal(6, calls.Count, "重复退出不会再次还原");
+
+        calls.Clear();
+        var failing = new ScrollCaptureShield((h, a) =>
+        {
+            calls.Add((h, a));
+            return h != panel || a != Win32.WdaExcludeFromCapture;
+        });
+        failing.Activate(windows, overlay, area);
+        Check.Equal(ScrollShieldMode.PrintWindowOnly, failing.Mode, "任一窗口排除失败 → 退回 PrintWindowOnly");
+        Check.False(failing.CanCaptureScreen, "PrintWindowOnly 时禁止抓屏幕");
+        Check.Equal(0, failing.Applied.Count, "失败后不残留已改窗口");
+        Check.Equal(overlay, calls[^1].Handle, "失败时回滚已改过的覆盖层");
+        Check.Equal(0u, calls[^1].Affinity, "覆盖层回滚为原亲和 0");
+
+        ScrollCaptureShield.Plan(new[] { windows[1] }, area, overlay, out bool missingPrimary);
+        Check.False(missingPrimary, "覆盖层不在可保护列表里 → 不能抓屏幕");
+
+        var weirdPrimary = new[]
+        {
+            new ShieldWindow(overlay, new Int32Rect(0, 0, 0, 0), true, false, false, Win32.WdaNone, Required: true),
+        };
+        var weirdPlan = ScrollCaptureShield.Plan(weirdPrimary, area, overlay, out bool weirdProtected);
+        Check.True(weirdProtected && weirdPlan.Count == 1, "覆盖层矩形异常也照样排除");
     }
 
     private static BitmapSource SolidFrame(int width, int height, byte r, byte g, byte b)

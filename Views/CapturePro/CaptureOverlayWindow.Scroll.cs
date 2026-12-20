@@ -56,11 +56,13 @@ public partial class CaptureOverlayWindow
     private const int ScrollAutoDelta = 120;        // 自动滚动一次投几格（一个 WHEEL_DELTA）
     private const int ScrollAutoMaxIdleMs = 2200;   // 自动滚动：多久没有新内容就判「到底 / 抓不到」
     private const int ScrollStreamStopWaitMs = 500; // 完成时等后台那一帧收尾的上限
+    private const int ScrollStartSettleMs = 100;    // 等透明壳与「抓帧排除」被 DWM 真正应用再抓首帧
 
     private bool _scrollMode;
     private bool _scrollReady;
     private IntPtr _scrollTarget;
     private IScrollStitch _scroll = new ScrollStitch();
+    private readonly ScrollCaptureShield _scrollShield = new();
     private readonly object _scrollGate = new();
     private Rect _scrollRect;          // 选区（窗口 DIP）：小面板围着它摆
     private int _scrollView;           // 沿轴的一屏长度（物理像素）
@@ -235,12 +237,20 @@ public partial class CaptureOverlayWindow
 
         // 长截图期间：整窗透明 + 冻结画面收起（页面自己收滚轮才滚得动），小面板留在选区外面。
         FocusScrollTarget();
+
+        // 抓帧保护：把覆盖层（含侧边预览面板 / 描边 / 提示）和本进程其他可见窗口从屏幕抓取里排除。
+        // 只影响抓屏，不影响屏幕上用户照常看预览、点按钮；任何窗口排除失败就只走 PrintWindow。
+        _scrollShield.Activate(_hwnd, _doc.Area);
+        AppLog.Info("CapturePro.Scroll", _scrollShield.CanCaptureScreen
+            ? "抓帧保护：LTools 自己的窗口已从屏幕抓取排除"
+            : "抓帧保护：当前系统不支持排除窗口，改用 PrintWindow 抓目标窗口");
     }
 
     /// <summary>退出长截图：还回覆盖层原来的样子（冻结画面、压暗、光标），并让钩子恢复原状。</summary>
     private void ExitScrollShell()
     {
         ScrollCaptureHookState.Stop();
+        _scrollShield.Deactivate();
         RestoreScrollCursor();
 
         Root.Background = _scrollSavedBackground ?? Brushes.Transparent;
@@ -309,18 +319,20 @@ public partial class CaptureOverlayWindow
     /// <summary>首帧：从目标窗口取一屏，交给拼接器当起点（后台做，抓一帧可能几十毫秒）。</summary>
     private async Task LoadScrollStart(Int32Rect area)
     {
-        // 先进长截图、再抓首帧：覆盖层刚变透明壳，等它真的渲染出来（否则首帧抓到的还是压暗的冻结画面）
-        await Task.Delay(80);
+        // 先进长截图、再抓首帧：覆盖层刚变透明壳、抓帧排除也刚设上，等 DWM 真正应用再抓
+        // （否则首帧抓到的还是压暗的冻结画面 / 侧边预览面板）。
+        await Task.Delay(ScrollStartSettleMs);
 
         var hwnd = _scrollTarget;
         int gen = _scrollGen;
+        bool allowScreen = _scrollShield.CanCaptureScreen;
         BitmapSource? preview = null;
         try
         {
             preview = await Task.Run(() =>
             {
                 // 抓帧在锁外（可能几十毫秒，别把拼接器锁住），落进拼接器时再确认方向没换过
-                var frame = ScreenShot.CaptureRegion(hwnd, area);
+                var frame = ScreenShot.CaptureRegion(hwnd, area, allowScreen);
                 if (frame == null) return null;
 
                 lock (_scrollGate)
@@ -360,7 +372,7 @@ public partial class CaptureOverlayWindow
         UpdateScrollAutoChrome();
 
         // 流水线开起来：从这里开始不看滚轮，一直抓 / 一直拼，直到退出长截图
-        StartScrollStream(gen, hwnd, area);
+        StartScrollStream(gen, hwnd, area, allowScreen);
 
         // 换方向前自动滚动开着：读完首帧接着滚，别让用户再按一次空格
         if (_scrollAuto) AutoScrollKick();
@@ -449,7 +461,7 @@ public partial class CaptureOverlayWindow
     /// 开一条连续抓帧的后台任务：一直「抓一帧 → 拼一帧」，直到退出长截图 / 换方向 / 完成。
     /// 这是照 snow-shot <c>ScreenshotScrollingPipeline</c> 的做法：抓帧与滚轮解耦，帧率自适应。
     /// </summary>
-    private void StartScrollStream(int gen, IntPtr hwnd, Int32Rect area)
+    private void StartScrollStream(int gen, IntPtr hwnd, Int32Rect area, bool allowScreen)
     {
         StopScrollStream(wait: false);
         if (!_scrollMode || !_scrollReady) return;
@@ -459,9 +471,10 @@ public partial class CaptureOverlayWindow
         var stitch = _scroll;
 
         AppLog.Info("CapturePro.Scroll",
-            $"连续抓帧启动：代次 {gen}，目标 {ScrollStreamTargetMs} ms/帧（{_scrollWidth}×{_scrollView}）");
+            $"连续抓帧启动：代次 {gen}，目标 {ScrollStreamTargetMs} ms/帧（{_scrollWidth}×{_scrollView}），" +
+            (allowScreen ? "抓屏幕" : "PrintWindow"));
 
-        _scrollStreamTask = Task.Run(() => ScrollStreamLoop(gen, hwnd, area, stitch, cts.Token));
+        _scrollStreamTask = Task.Run(() => ScrollStreamLoop(gen, hwnd, area, allowScreen, stitch, cts.Token));
         _ = _scrollStreamTask.ContinueWith(task =>
         {
             if (task.IsFaulted && task.Exception != null)
@@ -513,7 +526,7 @@ public partial class CaptureOverlayWindow
     /// 周期**上限**是 30 fps（<see cref="ScrollStreamTargetMs"/>）；抓帧 + 拼接比这还慢就背靠背跑，
     /// 不额外等——但**每一帧都拼**，不会像邮箱那样丢帧、也不会漏掉快滚中间那一段。
     /// </summary>
-    private void ScrollStreamLoop(int gen, IntPtr hwnd, Int32Rect area,
+    private void ScrollStreamLoop(int gen, IntPtr hwnd, Int32Rect area, bool allowScreen,
         IScrollStitch stitch, CancellationToken token)
     {
         long lastPreview = 0;
@@ -528,7 +541,7 @@ public partial class CaptureOverlayWindow
             BitmapSource? frame = null;
             try
             {
-                frame = ScreenShot.CaptureRegion(hwnd, area);
+                frame = ScreenShot.CaptureRegion(hwnd, area, allowScreen);
             }
             catch (Exception ex)
             {
@@ -810,7 +823,7 @@ public partial class CaptureOverlayWindow
         BitmapSource? lastFrame = null;
         try
         {
-            lastFrame = ScreenShot.CaptureRegion(_scrollTarget, _doc.Area);
+            lastFrame = ScreenShot.CaptureRegion(_scrollTarget, _doc.Area, _scrollShield.CanCaptureScreen);
         }
         catch (Exception ex)
         {
@@ -869,6 +882,7 @@ public partial class CaptureOverlayWindow
 
         StopAutoTimer();
         StopScrollStream(wait: true);
+        _scrollShield.Deactivate();
         lock (_scrollGate)
         {
             _scroll.Dispose();
