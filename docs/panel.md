@@ -149,7 +149,14 @@
 「禁止弹出」页（`PanelManageView` 的 `PageBlocked`）列 `PanelConfig.Blocked`：手动填进程名（如 `game.exe`）或完整路径回车 / 点「添加」，
 也可「点选窗口…」走既有窗口点选器（`SystemPickerDialog.PickWindow` / `WindowPickOverlay`）直接取光标下窗口的 exe 文件名
 （`BlockedWindowPicker`：优先完整路径的带 `.exe` 文件名，拿不到路径退回进程名补 `.exe`，与前台 `ExeName` 同形；
-忽略大小写去重，取消 / 本产品窗口 / 没有可用进程信息时不写入），命中判定仍是 `PanelLibrary.IsBlocked`。
+忽略大小写去重，取消 / 本产品窗口 / 没有可用进程信息时不写入）。
+
+名单内窗口的行为与关闭超级面板一致：鼠标钩子（`MouseHook`）在右键按下时经 `HookMirror.Blocked` 不可变快照同步判定光标下目标
+（口径同 `SuperPanel.ShowCore`：顶层窗口 → 空 / 本产品浮层回退前台 → 解析失败再回退前台），命中则**整组右键原样放行**——
+不吞 down/up、不注入右键、不启动长按计时、不激活目标窗口，原窗口的右键菜单 / 逻辑完全不受影响。名单外窗口右键长按照旧弹面板。
+`PanelLibrary` 在加载 / 保存后发布快照（宿主保存 → `config.changed` → 执行器重载），名单为空时钩子跳过所有窗口 / 进程解析。
+匹配口径只有 `PanelLibrary.MatchesBlocked` 一份（trim、跳过空项、忽略大小写、按 `ExeName` 或 `ExePath` 命中），
+宿主 `SuperPanel.ShowCore` 仍保留名单检查拦截键盘等其它入口。
 
 ## 9. 暂存区
 

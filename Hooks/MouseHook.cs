@@ -6,6 +6,7 @@ using LTools.Features;
 using LTools.Features.CapturePro;
 using LTools.Features.Floating;
 using LTools.Features.Guide;
+using LTools.Features.Panel;
 using LTools.Features.Running;
 using LTools.Native;
 
@@ -247,12 +248,27 @@ internal static class MouseHook
                     }
                     // 裸右键长按手势：开关开 且 面板未打开时，整组吞掉 down/up。
                     // 面板开在宿主进程里，钩子这边靠宿主推来的状态（`panel.state`）判断。
-                    // 短按 → 停表 + 注入一次原生右键 down+up 还原菜单（注入事件被本钩子开头忽略）。
+                    // 禁止弹出名单内的窗口：整组原样放行（与关闭超级面板一致），不吞不注入；
+                    // 光标下句柄只查一次，名单外路径复用给 StartSuperPanelGesture。
                     if (AppState.IsSuperPanelEnabled && !panel.Open)
                     {
                         if ((int)wParam == Win32.WmRbuttondown)
                         {
-                            StartSuperPanelGesture();       // 吞 down，启动计时
+                            var blocked = HookMirror.Blocked;
+                            IntPtr cursorTop = IntPtr.Zero;
+                            bool cursorQueried = false;
+                            if (!blocked.IsEmpty)
+                            {
+                                cursorTop = Win32.TopLevelWindowAtCursor();
+                                cursorQueried = true;
+                                if (BlockedGesture.ShouldPassRightClick(blocked, cursorTop, Win32.GetForegroundWindow()))
+                                {
+                                    _rightPassUpPending = true;
+                                    break;   // down 放行；配对 up 由开头 _rightPassUpPending 分支原样放行（不注入）
+                                }
+                            }
+                            if (!cursorQueried) cursorTop = Win32.TopLevelWindowAtCursor();
+                            StartSuperPanelGesture(cursorTop);   // 吞 down，启动计时
                         }
                         else
                         {
@@ -306,10 +322,11 @@ internal static class MouseHook
     // 回调与命令在同一条线程串行执行，所以下面这些状态无需加锁 / volatile。
 
     /// <summary>右键 down 启动长按计时（吞 down，不干预短按）。每次 down 重置计时与间隔。</summary>
-    private static void StartSuperPanelGesture()
+    /// <param name="contextHwnd">按下那一刻光标下的顶层窗口（调用方只查一次并复用名单判定结果）。</param>
+    private static void StartSuperPanelGesture(IntPtr contextHwnd)
     {
         // 按下那一刻光标下的顶层窗口 = 用户要操作的对象（右键不激活后台窗口）
-        _superPanelContextHwnd = Win32.TopLevelWindowAtCursor();
+        _superPanelContextHwnd = contextHwnd;
         _gesturePending = true;
 
         int interval = ClampThreshold(AppState.SuperPanelThresholdMs);

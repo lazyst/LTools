@@ -107,6 +107,9 @@
 
 - `Features/RunHookPolicy`（纯函数）：热键是否接管、CapsLock 是否补 Esc、鼠标手势是否让路、忙提示节流。
   **别往 `KeyboardHook` / `MouseHook` 里写 `if (IsRunning)` 分支。**
+- 「禁止弹出」名单内窗口不进入右键长按手势：`MouseHook` 在右下用 `BlockedGesture` 同步查 `HookMirror.Blocked`
+  不可变快照（名单为空零解析；口径同 `SuperPanel.ShowCore`），命中即放行 down/up（不注入、不激活、面板不弹）。
+  快照由 `PanelLibrary` 加载 / 保存后发布，执行器收到 `config.changed` 重载面板配置即更新。
 - `Features/StopKeyRouter`：普通停止键（默认 `CapsLock+F3`）停普通动作 + 宏回放，常驻停止键
   （默认 `CapsLock+F4`）只停常驻；两组各一份吞键配对状态，别在两边各存「已吞 keydown」标志。
   匹配是**精确**的（修饰键 + CapsLock 必须完全一致）：`F4` 不会顶替 `CapsLock+F4`。

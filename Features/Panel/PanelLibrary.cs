@@ -70,6 +70,7 @@ internal static class PanelLibrary
         Current = cfg.Panel ?? CreateDefault();
         Normalize(Current);
         Revision++;
+        PublishBlocked();
         if (created && persist) Persist();
     }
 
@@ -100,11 +101,14 @@ internal static class PanelLibrary
         return null;
     }
 
-    /// <summary>前台进程是否在「禁止弹出」列表里。</summary>
-    public static bool IsBlocked(string? exeName, string? exePath)
+    /// <summary>黑名单匹配（纯函数）：逐项 trim、跳过空项，与前台 <paramref name="exeName"/> 或 <paramref name="exePath"/> 忽略大小写相等。</summary>
+    /// <remarks>宿主 <see cref="IsBlocked"/> 与钩子线程快照共用这一份口径，别各写一套。</remarks>
+    internal static bool MatchesBlocked(IReadOnlyList<string> blocked, string? exeName, string? exePath)
     {
-        foreach (string raw in Current.Blocked)
+        for (int i = 0; i < blocked.Count; i++)
         {
+            string? raw = blocked[i];
+            if (raw == null) continue;
             string v = raw.Trim();
             if (v.Length == 0) continue;
             if (!string.IsNullOrEmpty(exeName) && v.Equals(exeName, StringComparison.OrdinalIgnoreCase)) return true;
@@ -112,6 +116,10 @@ internal static class PanelLibrary
         }
         return false;
     }
+
+    /// <summary>前台进程是否在「禁止弹出」列表里。</summary>
+    public static bool IsBlocked(string? exeName, string? exePath) =>
+        MatchesBlocked(Current.Blocked, exeName, exePath);
 
     // —— 场景 / 分组查找 ——
 
@@ -304,8 +312,9 @@ internal static class PanelLibrary
 
     private static bool Persist()
     {
-        // 内存里的结构已经改过了，先推进版本号（写盘失败也要让界面看到真实内存态）。
+        // 内存里的结构已经改过了，先推进版本号并刷新钩子镜像（写盘失败也要让界面 / 钩子看到真实内存态）。
         Revision++;
+        PublishBlocked();
         try
         {
             PanelStore.Modify(_path, p => p.Panel = Current);
@@ -317,6 +326,10 @@ internal static class PanelLibrary
             return false;
         }
     }
+
+    /// <summary>把当前禁止列表发布成钩子线程可读的不可变快照（加载 / 保存后都走这里）。</summary>
+    private static void PublishBlocked() =>
+        HookMirror.PublishBlocked(new HookMirror.BlockedSnapshot(Current.Blocked));
 
     /// <summary>全新安装（配置里没有面板）时的默认结构：一个全局场景 + 一个上下文常用分组。</summary>
     private static PanelConfig CreateDefault()

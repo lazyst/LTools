@@ -18,6 +18,8 @@ internal static class PanelBlockedSuite
     public static void Register(List<SelfTestCase> cases)
     {
         cases.Add(new("panelBlocked", "点选窗口：解析 exe 文件名、去重、忽略本产品窗口、无进程信息不写", PickRules));
+        cases.Add(new("panelBlocked", "名单匹配：trim / 空项 / exe 名或完整路径 / 大小写 / 不可变快照", MatchRules));
+        cases.Add(new("panelBlocked", "右键判定：名单内放行、名单外起手势、own overlay 与解析失败回退前台、空名单零解析", RightClickRules));
     }
 
     private static void PickRules()
@@ -88,5 +90,106 @@ internal static class PanelBlockedSuite
         Check.True(SelectionCapture.IsOwnProcess(424242, _ => Path.Combine(selfDir, "LTools.BrowserHost.exe")),
             "同目录 BrowserHost 仍是本产品进程");
         Check.False(SelectionCapture.IsOwnExeName("notepad.exe"), "普通程序不是本产品");
+    }
+
+    private static void MatchRules()
+    {
+        var list = new List<string> { "", "   ", "  Game.EXE  ", @" C:\Apps\Tool\Run.exe " };
+        Check.True(PanelLibrary.MatchesBlocked(list, "game.exe", ""), "按 exe 名命中（忽略大小写 + 名单项首尾空白）");
+        Check.True(PanelLibrary.MatchesBlocked(list, "GAME.EXE", @"C:\Other\foo.exe"), "exe 名命中不要求路径相同");
+        Check.True(PanelLibrary.MatchesBlocked(list, "", @"c:\apps\tool\run.exe"), "按完整路径命中（忽略大小写 + 空白）");
+        Check.True(PanelLibrary.MatchesBlocked(list, "x.exe", @"C:\Apps\Tool\Run.exe"), "完整路径命中不要求 exe 名相同");
+        Check.False(PanelLibrary.MatchesBlocked(list, "other.exe", @"C:\Apps\Tool\Other.exe"), "名字与路径都不同不误命中");
+        Check.False(PanelLibrary.MatchesBlocked(new List<string> { "", "   " }, "game.exe", @"C:\game.exe"), "空项与空白项跳过，空名单不拦");
+
+        var source = new List<string> { " game.exe " };
+        var snapshot = new HookMirror.BlockedSnapshot(source);
+        source.Clear();
+        Check.False(snapshot.IsEmpty, "快照拷贝源列表，源改动不影响");
+        Check.True(PanelLibrary.MatchesBlocked(snapshot.Entries, "GAME.EXE", ""), "快照条目走同一匹配口径");
+        Check.True(HookMirror.BlockedSnapshot.Empty.IsEmpty, "空快照标记 IsEmpty");
+        Check.False(PanelLibrary.MatchesBlocked(HookMirror.BlockedSnapshot.Empty.Entries, "game.exe", @"C:\game.exe"),
+            "空快照不拦任何程序");
+    }
+
+    private static void RightClickRules()
+    {
+        var cursor = new IntPtr(0x101);
+        var fg = new IntPtr(0x202);
+        var game = new BlockedTarget(@"C:\Games\game.exe", "game.exe");
+        var other = new BlockedTarget(@"C:\Apps\other.exe", "other.exe");
+        var byName = new HookMirror.BlockedSnapshot(new[] { "  game.exe " });
+        var byPath = new HookMirror.BlockedSnapshot(new[] { @"C:\Games\Game.exe" });
+
+        int resolves = 0;
+        bool pass = BlockedGesture.ShouldPassRightClick(byName, cursor, fg, _ => false, h =>
+        {
+            resolves++;
+            return h == cursor ? game : other;
+        });
+        Check.True(pass, "名单内窗口：右键返回放行");
+        Check.Equal(1, resolves, "直接命中光标下窗口，只解析一次");
+
+        BlockedTarget? ResolveOther(IntPtr h) => h == cursor ? other : other;
+        Check.False(BlockedGesture.ShouldPassRightClick(byName, cursor, fg, _ => false, ResolveOther),
+            "名单外窗口：返回起手势");
+        Check.False(BlockedGesture.ShouldPassRightClick(byPath, cursor, fg, _ => false, ResolveOther),
+            "完整路径条目对不上别的程序：返回起手势");
+        Check.True(BlockedGesture.ShouldPassRightClick(byPath, cursor, fg, _ => false, h => game),
+            "完整路径条目命中同一路径：返回放行");
+
+        var seen = new List<IntPtr>();
+        pass = BlockedGesture.ShouldPassRightClick(byName, cursor, fg, h => h == cursor, h =>
+        {
+            seen.Add(h);
+            return h == fg ? game : other;
+        });
+        Check.True(pass, "光标下是本产品浮层（own overlay）：回退前台并命中 → 放行");
+        Check.True(seen.Count == 1 && seen[0] == fg, "own overlay 时只解析前台窗口");
+
+        seen.Clear();
+        pass = BlockedGesture.ShouldPassRightClick(byName, cursor, fg, _ => false, h =>
+        {
+            seen.Add(h);
+            return h == cursor ? null : game;
+        });
+        Check.True(pass, "目标窗口解析失败且不是前台：回退前台并命中 → 放行");
+        Check.True(seen.Count == 2 && seen[0] == cursor && seen[1] == fg, "解析失败后按 光标目标 → 前台 顺序回退");
+
+        seen.Clear();
+        pass = BlockedGesture.ShouldPassRightClick(byName, IntPtr.Zero, fg, _ => false, h =>
+        {
+            seen.Add(h);
+            return h == fg ? game : other;
+        });
+        Check.True(pass, "光标下没有顶层窗口：直接用前台判断 → 放行");
+        Check.True(seen.Count == 1 && seen[0] == fg, "句柄为空时不解析空句柄");
+
+        resolves = 0;
+        pass = BlockedGesture.ShouldPassRightClick(HookMirror.BlockedSnapshot.Empty, cursor, fg,
+            _ => { resolves++; return true; }, _ => { resolves++; return game; });
+        Check.False(pass, "名单为空：不拦（起手势）");
+        Check.Equal(0, resolves, "名单为空：不调用任何 overlay / 目标解析（零开销）");
+
+        // 目标身份解析：路径优先；无路径退回进程名 + .exe；都取不到 → null
+        BlockedTarget? withPath = BlockedGesture.ResolveTarget(cursor, _ => 77, _ => @"C:\Games\game.exe", _ => "game");
+        Check.Equal(@"C:\Games\game.exe", withPath?.ExePath, "有路径时带完整路径");
+        Check.Equal("game.exe", withPath?.ExeName, "有路径时取文件名");
+
+        BlockedTarget? nameOnly = BlockedGesture.ResolveTarget(cursor, _ => 77, _ => "", _ => "game");
+        Check.Equal("", nameOnly?.ExePath, "取不到路径时路径为空");
+        Check.Equal("game.exe", nameOnly?.ExeName, "取不到路径时退回进程名 + .exe");
+        Check.True(BlockedGesture.ShouldPassRightClick(byName, cursor, fg, _ => false,
+            h => h == cursor ? nameOnly : null), "进程名兜底解析结果也能命中名单");
+
+        BlockedTarget? alreadyExe = BlockedGesture.ResolveTarget(cursor, _ => 77, _ => throw new InvalidOperationException("boom"), _ => "game.exe");
+        Check.Equal("game.exe", alreadyExe?.ExeName, "路径查询抛异常退回进程名且已带 .exe 不重复补");
+
+        Check.True(BlockedGesture.ResolveTarget(cursor, _ => 77, _ => null, _ => throw new InvalidOperationException("boom")) == null,
+            "路径与进程名都取不到 → 解析为空");
+        Check.True(BlockedGesture.ResolveTarget(cursor, _ => 0, _ => @"C:\Games\game.exe", _ => "game") == null,
+            "PID 为 0 → 解析为空");
+        Check.True(BlockedGesture.ResolveTarget(IntPtr.Zero, _ => 77, _ => @"C:\Games\game.exe", _ => "game") == null,
+            "句柄为空 → 解析为空");
     }
 }

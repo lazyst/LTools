@@ -26,6 +26,8 @@
   录入结束由 `ResyncLight` 收拾一次灯。
 - `MouseHook` 只保留两件事：裸右键长按 = 面板；屏幕边缘滚轮 = 音量（`EdgeWheelVolume` / `EdgeWheelVolumeEdge`，
   按光标所在显示器的 `rcMonitor` 判边）。别再加写死的手势分支。
+  「禁止弹出」名单内（`HookMirror.Blocked` 快照）的窗口右键整组**原样放行**：down/up 都 `CallNextHookEx`，不吞、不注入、
+  不启动长按计时、不激活窗口；效果与关闭超级面板一致。名单外窗口保持原长按 / 短按还原手势。
 
 ## 3. 热键
 

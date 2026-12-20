@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using LTools.Native;
 
 namespace LTools.Features;
@@ -60,19 +62,46 @@ internal static class HookMirror
         public static readonly PinSnapshot Empty = new();
     }
 
+    /// <summary>「禁止弹出」名单镜像：保存一份拷贝后不再修改，钩子线程可放心遍历。</summary>
+    /// <remarks>
+    /// 由 <c>PanelLibrary</c> 在加载 / 保存后发布（宿主设置页保存 → panel.json → config.changed →
+    /// 执行器重读面板配置）。钩子回调只读这份快照，不碰配置与可变列表。
+    /// </remarks>
+    public sealed class BlockedSnapshot
+    {
+        private readonly string[] _entries;
+
+        public BlockedSnapshot(IEnumerable<string> entries)
+        {
+            var list = new List<string>(entries);
+            _entries = list.ToArray();
+        }
+
+        /// <summary>只读条目视图（含空白项，匹配时由纯函数跳过）。</summary>
+        public IReadOnlyList<string> Entries => _entries;
+
+        /// <summary>名单为空：钩子右下直接跳过所有窗口 / 进程解析（零开销）。</summary>
+        public bool IsEmpty => _entries.Length == 0;
+
+        public static readonly BlockedSnapshot Empty = new(Array.Empty<string>());
+    }
+
     private static PanelSnapshot _panel = PanelSnapshot.Empty;
     private static FloatSnapshot _float = FloatSnapshot.Empty;
     private static PinSnapshot _pin = PinSnapshot.Empty;
+    private static BlockedSnapshot _blocked = BlockedSnapshot.Empty;
 
     /// <summary>钩子线程读：一次 volatile 引用读，之后全是纯字段 / 数组访问。</summary>
     public static PanelSnapshot Panel => System.Threading.Volatile.Read(ref _panel);
     public static FloatSnapshot Float => System.Threading.Volatile.Read(ref _float);
     public static PinSnapshot Pin => System.Threading.Volatile.Read(ref _pin);
+    public static BlockedSnapshot Blocked => System.Threading.Volatile.Read(ref _blocked);
 
     /// <summary>主 UI 线程写：整份替换，绝不在原对象上改字段。</summary>
     public static void PublishPanel(PanelSnapshot s) => System.Threading.Volatile.Write(ref _panel, s);
     public static void PublishFloat(FloatSnapshot s) => System.Threading.Volatile.Write(ref _float, s);
     public static void PublishPin(PinSnapshot s) => System.Threading.Volatile.Write(ref _pin, s);
+    public static void PublishBlocked(BlockedSnapshot s) => System.Threading.Volatile.Write(ref _blocked, s);
 
     /// <summary>点是否落在面板窗口矩形内。句柄失效时 GetWindowRect 返回 false，按「不在」处理。</summary>
     public static bool PanelContains(int x, int y)
