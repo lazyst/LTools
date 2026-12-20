@@ -26,7 +26,7 @@ namespace LTools.Core.Ai;
 /// <item>只绑定回环地址，拒绝非 loopback 的远端地址；</item>
 /// <item>每个请求校验 Bearer 令牌（定长时间比较），令牌不写日志；</item>
 /// <item>请求体上限 16 MB（容纳 base64 图片）；</item>
-/// <item>写操作只能碰暂存区草稿与配置域（当前 triggers / hotkeys，经校验后落盘）；正式动作内容只读，采纳只能由用户在面板点。</item>
+/// <item>写操作只能碰暂存区草稿与八个设置域（<c>settings / ui / hotkeys / panel / floating / macros / triggers / ai</c>，经校验后落盘）；正式动作内容只读，采纳只能由用户在面板点。</item>
 /// </list>
 /// </para>
 /// <para>

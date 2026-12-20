@@ -148,6 +148,40 @@ internal sealed class AiSettings
         }
     }
 
+    /// <summary>
+    /// 严格只读 <c>ai/mcp.json</c>（MCP 配置读写用）：文件不存在返回默认实例（不生成令牌、不写盘）；
+    /// 存在但无法解析时抛 <see cref="InvalidOperationException"/>（消息以「配置文件无法解析」开头，供工具映射 config_invalid）。
+    /// </summary>
+    internal static AiSettings LoadStrict()
+    {
+        lock (Gate)
+        {
+            string path = PathOnDisk;
+            if (!File.Exists(path)) return new AiSettings { Token = "" };
+            try
+            {
+                return JsonSerializer.Deserialize<AiSettings>(File.ReadAllText(path, Encoding.UTF8), Json)
+                       ?? throw new InvalidDataException("解析结果为空");
+            }
+            catch (Exception ex)
+            {
+                throw new InvalidOperationException("配置文件无法解析：" + path, ex);
+            }
+        }
+    }
+
+    /// <summary>锁内严格读 → 改 → 原子写；回调抛错时不写盘。</summary>
+    internal static T Modify<T>(Func<AiSettings, (AiSettings Next, T Value)> change)
+    {
+        lock (Gate)
+        {
+            AiSettings current = LoadStrict();
+            (AiSettings next, T value) = change(current);
+            next.Save();
+            return value;
+        }
+    }
+
     /// <summary>写回配置（原子替换）。</summary>
     public void Save()
     {

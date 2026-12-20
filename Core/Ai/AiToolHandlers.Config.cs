@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace LTools.Core.Ai;
 
 /// <summary>
-/// MCP 工具的实际实现：配置域读写（当前支持 triggers / hotkeys）。
+/// MCP 工具的实际实现：配置域读写（<c>settings / ui / hotkeys / panel / floating / macros / triggers / ai</c>）。
 /// 统一回执 / 错误包装由 <see cref="AiToolHandlers.Call"/> 处理；域适配器见 <see cref="ConfigPatch"/>。
 /// </summary>
 internal static partial class AiToolHandlers

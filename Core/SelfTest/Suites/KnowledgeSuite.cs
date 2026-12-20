@@ -365,7 +365,8 @@ internal static class KnowledgeSuite
     /// <remarks>
     /// P2 上调理由：每页多一行读法句 + 三句引导（§4 #8 / #11 / #12），
     /// runtimes 1,600→1,720、desktop 1,600→1,700、flows / data 1,700→1,820、forms 1,600→1,710、
-    /// server 1,400→1,530、edit 1,300→1,400、browser 2,600→2,700。数字与实测只差余量，别再随手加。
+    /// server 1,400→1,530、edit 1,300→1,400、browser 2,600→2,700；
+    /// config 因开放 8 个设置域（面板 / 各域校验 / 密钥掩码 / 警告）2,000→3,000。数字与实测只差余量，别再随手加。
     /// </remarks>
     private static IEnumerable<(string Name, int Budget)> SkillBudgets()
     {
@@ -380,7 +381,7 @@ internal static class KnowledgeSuite
         yield return ("data", 1820);
         yield return ("forms", 1710);
         yield return ("server", 1530);
-        yield return ("config", 2000);
+        yield return ("config", 3000);
     }
 
     /// <summary>

@@ -84,8 +84,16 @@ internal static class McpHost
     /// <summary>重建知识包：写进 <paramref name="units"/> 个动作单元的说明。</summary>
     public static int RegenerateKnowledge() => KnowledgePack.Regenerate();
 
+    /// <summary>MCP 配置补丁写完 <c>ai/mcp.json</c> 后请求后台重启（与 <see cref="Save"/> 同一路径）。</summary>
+    internal static void RequestRestart() => Restart();
+
+    private static volatile Task _lastRestart = Task.CompletedTask;
+
+    /// <summary>最近一次后台重启任务（自测 / 冒烟等它读完配置再还原测试文件）。</summary>
+    internal static Task LastRestart => _lastRestart;
+
     /// <summary>重启服务：**永远排后台**，绝不在调用线程上等旧实例释放端口。</summary>
-    private static void Restart() => _ = Task.Run(McpServer.Apply);
+    private static void Restart() => _lastRestart = Task.Run(McpServer.Apply);
 
     private static LinkMessage Apply(LinkMessage request)
     {

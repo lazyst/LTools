@@ -87,6 +87,8 @@ internal static partial class AiToolHandlers
             new[] { "skills/config" }, false),
         "reserved_hotkey" => ("保留热键（录制 / 停止 / 常驻停止）与启用绑定冲突：先改开一边再写，别覆盖。",
             new[] { "skills/config" }, false),
+        "secret_masked" => ("密钥字段读出来是掩码：给真实新值，或省略该字段保留原值，别把掩码写回去。",
+            new[] { "skills/config" }, false),
         "real_run_disabled" => ("用户在 设置 → 连接 → AI 助手 打开「允许 AI 真跑」后才能执行；别反复重试。",
             new[] { "rules", "skills/author" }, false),
         "run_in_trial_disabled" => ("草稿含启动 / 等待 / 停止运行：保存后让用户手动运行。",

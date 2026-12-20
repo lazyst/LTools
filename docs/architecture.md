@@ -110,6 +110,7 @@
   执行器自己发起的写入走 `RemoteWriter`，宿主写、不通知。
 - 磁盘被整份换过（导入备份 / 设置「重新加载」）走 `ConfigStore.Reload()`，由它广播 `config.reload`。
 - 不做向后兼容：格式变了直接改读写代码与 `LTools.example.json`，不写迁移器、不认旧字段、不留别名。
+- MCP 配置读写（`Core/Ai/ConfigPatch*.cs` + `ConfigFieldRules.cs`）：八个设置域 `settings / ui / hotkeys / panel / floating / macros / triggers / ai`；读盘严格读并给出规范化视图（camelCase、省略计算属性、密钥字段脱敏 `***`）；写走各域属主 Store 的 `Modify`（`ai` 走 `AiSettings.Modify`），校验 / 归一在锁内完成，失败整批零落盘。CAS `expectedRevision`、`requestId` 幂等与 `assigned` 在引擎层统一处理。写后按域刷新（`ConfigStore.ReloadRuntime`；`settings` 另调 `ShareServer.Apply`；`panel` 走 `PanelLibrary.Reload` + `ConfigStore.NotifyChanged`；`ai` 走 `McpHost.RequestRestart` 后台重启）并回读校验 `revision`。新增可写域时必须同时补字段规则、只读名单、脱敏视图与刷新路径。
 
 ## 7. 数据根
 

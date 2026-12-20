@@ -105,4 +105,5 @@
 - 生命周期事件是广播、不带 token；只有 `Recorded` 带票号，认领靠票号。
 - 别在录制侧丢事件（录完改不回来）；别把回放数据另存一份（没有第二份来源）。
 - 组装回放参数只有 `MacroAction.PlaybackOf` / `MacroPlayback.Normalized` 一处。
+- MCP 配置读写 `macros` 域经 `MacroFileStore.Modify` 落盘：`hotkeyDefaultsVersion` 只读；三个热键按 `HotkeyChord.TryParse` 校验（非法 `chord_invalid`），留空回落默认并 warning `hotkey_defaulted`，互相重复只 warning `duplicate_hotkey`；与 `hotkeys.json` 启用绑定同键回 `reserved_hotkey`；范围 `countdownMs` 0–10000、`mouseSampleMs` 0–100、`mouseSamplePx` 0–20、`maxEvents` 1000–2000000、`defaultSpeed` 0.1–5、`loops` 1–99、`playbackContent` all / keyboard / mouse；录制 / 回放中写回 `busy`；写后 `ReloadRuntime`，失败不落盘。
 - 验证：`--selftest --filter macro` + `tests/MacroPlaybackSmoke` + `tests/LinkSmoke`（录制命令往返）+ 真机回放。

@@ -222,4 +222,5 @@
 - 面板结构改动（拖磁贴 / 分组改名 / 增删场景）由宿主直接落 `panel.json`；执行器改的那份走 `data.write`，
   宿主只在「对端写的」时重读，避免打断正在拖的磁贴。
 - 动作级操作走 `ActionWrites`（`action.*`）；只有悬浮 / 宏 / 暂存区仍走 `panel.op`。
+- MCP 配置读写 `panel` 域经 `PanelStore.Modify` 校验后落 `panel.json`：新增场景 / 分组用 `PanelLibrary.NewSceneId / NewGroupId`（须省略 `id`，自带新 `id` 拒 `client_id`）；上下文子场景 `parentId` 只能指向上下文根场景（不自指 / 悬空 / 成环，`parent_invalid`），删上下文场景级联删子场景并回 `cascaded:{scenes,groups}`；每个场景与 `context.common` 至少保留一个分组（删最后回 `not_allowed`）；新场景缺 `groups` 补默认组「开始」并进 `assigned`；写后 `PanelLibrary.Reload(anchor)` + `ConfigStore.NotifyChanged()` 并回读校验 `revision`。
 - 改菜单 / `MenuFx` 后跑 `tests/MenuConeSmoke` 与 `tests/PanelDragSmoke`。

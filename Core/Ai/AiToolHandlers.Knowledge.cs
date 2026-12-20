@@ -29,8 +29,8 @@ internal static partial class AiToolHandlers
             "text.* / data.*"),
         new("表单 / ui.form / 字段", "skills/forms", "多字段、分组、校验", "ui.form"),
         new("服务 / server.http / 路由", "skills/server", "路由带子动作", "server.http"),
-        new("配置 / 改设置 / 自动触发 / 热键 / 绑定 / 预设组", "skills/config",
-            "改设置 / 改自动触发 / 改热键绑定 / 改预设组", "ltools_config_get / ltools_config_patch"),
+        new("配置 / 改设置 / 自动触发 / 热键 / 面板 / 宏 / AI 接入", "skills/config",
+            "改设置 / 改自动触发 / 改热键绑定 / 改面板 / 改宏 / 改 AI 接入", "ltools_config_get / ltools_config_patch"),
     };
 
     public static Dictionary<string, object?> Guide(string? task, bool brief)
@@ -72,7 +72,7 @@ internal static partial class AiToolHandlers
                 : exact
                     ? config
                         ? Next("ltools_config_get",
-                            "配置读写前先读 skills/config 与当前快照：config_get(domain) 拿 revision，再按 issues[].path 用 config_patch 改；当前支持 triggers / hotkeys")
+                            "配置读写前先读 skills/config 与当前快照：config_get(domain) 拿 revision，再按 issues[].path 用 config_patch 改；八域见 config_get")
                         : edit
                             ? Next("ltools_staging_list",
                                 "改已有动作：先读 skills/edit，staging_list(origin=all) 查同源草稿（baseActionId）；有就 read/edit 原地改，没有才 create(copyFromActionId)")

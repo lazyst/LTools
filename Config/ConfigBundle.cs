@@ -265,6 +265,34 @@ internal static class ConfigBundle
         return Read<MacroFile>(MacrosPath(anchorPath), ctx) ?? ToMacros(ctx.GetSeed());
     }
 
+    /// <summary>严格只读 <c>configs/settings.json</c>：存在但坏掉直接抛，不备份、不拿默认值覆盖（MCP 配置读写用）。</summary>
+    internal static SettingsFile ReadSettingsStrict(string anchorPath)
+    {
+        var ctx = new LoadContext { Anchor = anchorPath, Strict = true };
+        return Read<SettingsFile>(SettingsPath(anchorPath), ctx) ?? ToSettings(ctx.GetSeed());
+    }
+
+    /// <summary>严格只读 <c>configs/ui.json</c>：存在但坏掉直接抛（MCP 配置读写用）。</summary>
+    internal static UiStateFile ReadUiStrict(string anchorPath)
+    {
+        var ctx = new LoadContext { Anchor = anchorPath, Strict = true };
+        return Read<UiStateFile>(UiPath(anchorPath), ctx) ?? ToUi(ctx.GetSeed());
+    }
+
+    /// <summary>严格只读 <c>configs/panel.json</c>：存在但坏掉直接抛（MCP 配置读写用）。</summary>
+    internal static PanelFile ReadPanelStrict(string anchorPath)
+    {
+        var ctx = new LoadContext { Anchor = anchorPath, Strict = true };
+        return Read<PanelFile>(PanelPath(anchorPath), ctx) ?? ToPanel(ctx.GetSeed());
+    }
+
+    /// <summary>严格只读 <c>configs/floating.json</c>：存在但坏掉直接抛（MCP 配置读写用）。</summary>
+    internal static FloatingFile ReadFloatingStrict(string anchorPath)
+    {
+        var ctx = new LoadContext { Anchor = anchorPath, Strict = true };
+        return Read<FloatingFile>(FloatingPath(anchorPath), ctx) ?? ToFloating(ctx.GetSeed());
+    }
+
     /// <summary>一次读取里的共享状态：严格模式、是否已回退过、惰性加载的种子。</summary>
     private sealed class LoadContext
     {

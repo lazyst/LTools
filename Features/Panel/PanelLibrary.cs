@@ -46,6 +46,13 @@ internal static class PanelLibrary
     /// <summary>重新从磁盘加载面板配置。</summary>
     public static void Reload() => Load(persist: true);
 
+    /// <summary>从指定锚点重新加载（MCP 配置补丁按当前配置锚点写后刷新用）。</summary>
+    internal static void Reload(string path)
+    {
+        _path = path;
+        Load(persist: true);
+    }
+
     /// <summary>
     /// 只读加载（普通权限宿主用）：没有面板配置时用默认值，**不落盘**（写入归主程序）。
     /// </summary>
@@ -349,23 +356,34 @@ internal static class PanelLibrary
     }
 
     /// <summary>补齐 Id / 名称 / 分组，去掉悬空的 ParentId 与重复动作。幂等。</summary>
-    internal static void Normalize(PanelConfig panel)
+    /// <param name="fillMissingGroups">场景 / 兜底区为空时是否补默认分组；MCP 补丁校验拒绝“删到零个”后传 false。</param>
+    internal static void Normalize(PanelConfig panel, bool fillMissingGroups = true)
     {
         panel.Preferences ??= new PanelPreferencesDto();
         panel.Global ??= new PanelAreaDto();
         panel.Context ??= new PanelAreaDto();
         panel.Blocked ??= new List<string>();
+        panel.Blocked = panel.Blocked
+            .Where(item => !string.IsNullOrWhiteSpace(item))
+            .Select(item => item.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
-        if (panel.Preferences.Width < 360) panel.Preferences.Width = 560;
-        if (panel.Preferences.Height < 340) panel.Preferences.Height = 620;
-        if (panel.Preferences.Width > 2400) panel.Preferences.Width = 2400;
-        if (panel.Preferences.Height > 2000) panel.Preferences.Height = 2000;
+        PanelPreferencesDto prefs = panel.Preferences;
+        if (prefs.Width < 360) prefs.Width = 560;
+        if (prefs.Height < 340) prefs.Height = 620;
+        if (prefs.Width > 2400) prefs.Width = 2400;
+        if (prefs.Height > 2000) prefs.Height = 2000;
+        prefs.GlobalRatio = Math.Clamp(prefs.GlobalRatio, 0.15, 0.85);
+        prefs.LastPage = string.Equals(prefs.LastPage, "stash", StringComparison.OrdinalIgnoreCase)
+            ? "stash"
+            : "actions";
 
-        NormalizeScenes(panel.Global);
-        NormalizeScenes(panel.Context);
+        NormalizeScenes(panel.Global, fillMissingGroups);
+        NormalizeScenes(panel.Context, fillMissingGroups);
 
-        // 上下文兜底至少一个分组，否则用户没有地方放动作
-        if (panel.Context.Common.Count == 0)
+        // 上下文兜底区在正常加载 / 新建时至少保留一个分组；MCP 补丁禁止把最后一个删掉（不隐式补组）。
+        if (fillMissingGroups && panel.Context.Common.Count == 0)
             panel.Context.Common.Add(NewGroup("常用"));
         NormalizeGroups(panel.Context.Common);
 
@@ -374,13 +392,18 @@ internal static class PanelLibrary
         foreach (var s in panel.Context.Scenes)
             if (!string.IsNullOrEmpty(s.ParentId) && !ids.Contains(s.ParentId))
                 s.ParentId = null;
+        if (!string.IsNullOrEmpty(panel.Context.ActiveSceneId)
+            && panel.Context.Scenes.All(s => s.Id != panel.Context.ActiveSceneId))
+            panel.Context.ActiveSceneId = null;
 
         if (panel.Global.Scenes.Count > 0
             && panel.Global.Scenes.All(s => s.Id != panel.Global.ActiveSceneId))
             panel.Global.ActiveSceneId = panel.Global.Scenes[0].Id;
+        else if (panel.Global.Scenes.Count == 0)
+            panel.Global.ActiveSceneId = null;
     }
 
-    private static void NormalizeScenes(PanelAreaDto area)
+    private static void NormalizeScenes(PanelAreaDto area, bool fillMissingGroups)
     {
         area.Scenes ??= new List<PanelSceneDto>();
         area.Common ??= new List<PanelGroupDto>();
@@ -393,7 +416,7 @@ internal static class PanelLibrary
             if (string.IsNullOrWhiteSpace(s.Icon)) s.Icon = "app";
             s.Match ??= new PanelMatchDto();
             s.Groups ??= new List<PanelGroupDto>();
-            if (s.Groups.Count == 0) s.Groups.Add(NewGroup());
+            if (fillMissingGroups && s.Groups.Count == 0) s.Groups.Add(NewGroup());
             NormalizeGroups(s.Groups);
         }
     }
@@ -410,8 +433,10 @@ internal static class PanelLibrary
             var unique = new List<string>(g.Actions.Count);
             var actionSeen = new HashSet<string>(StringComparer.Ordinal);
             foreach (string id in g.Actions)
-                if (!string.IsNullOrWhiteSpace(id) && actionSeen.Add(id))
-                    unique.Add(id);
+            {
+                string trimmed = (id ?? "").Trim();
+                if (trimmed.Length > 0 && actionSeen.Add(trimmed)) unique.Add(trimmed);
+            }
             g.Actions = unique;
         }
     }

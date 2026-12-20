@@ -1,12 +1,18 @@
 using System.Collections;
 using System.IO;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using LTools.Config;
 using LTools.Core;
+using LTools.Core.Actions;
 using LTools.Core.Ai;
+using LTools.Core.Link;
+using LTools.Core.Share;
 using LTools.Features;
+using LTools.Features.Floating;
+using LTools.Features.Panel;
 using ModelContextProtocol.Protocol;
 
 namespace AiSmoke;
@@ -385,31 +391,80 @@ internal static class Program
         Ok(card["pitfalls"] is IList, "规格卡应带 pitfalls");
     }
 
-    /// <summary>P1 配置读写冒烟：临时配置锚点走 config_get / config_patch、校验与冲突，结束恢复现场。</summary>
+    /// <summary>P1/P2 配置读写冒烟：临时配置锚点走八域 config_get / config_patch、校验、脱敏、面板级联与冲突，结束恢复现场。</summary>
     private static void ConfigSmoke()
     {
+        static JsonElement Ops(string json)
+        {
+            using JsonDocument document = JsonDocument.Parse(json);
+            return document.RootElement.Clone();
+        }
+
+        static object? StaticField(Type type, string name) =>
+            type.GetField(name, BindingFlags.NonPublic | BindingFlags.Static)?.GetValue(null);
+
+        static void SetStaticField(Type type, string name, object? value) =>
+            type.GetField(name, BindingFlags.NonPublic | BindingFlags.Static)?.SetValue(null, value);
+
         string anchor = Path.Combine(Path.GetTempPath(), "ltools-ai-smoke-config",
             Guid.NewGuid().ToString("N")[..8], "LTools.json");
         string oldPath = ConfigStore.ConfigPath;
         TriggersFile savedTriggers = TriggerRegistry.File.Clone();
         HotkeyFile savedHotkeys = HotkeyRegistry.File.Clone();
+        List<ActionDto> savedActions = ActionRegistry.All.ToList();
+        PanelConfig savedPanel = PanelLibrary.Current;
+        int savedPanelRevision = PanelLibrary.Revision;
+        object? savedPanelPath = StaticField(typeof(PanelLibrary), "_path");
+        FloatingConfig savedFloating = FloatingLibrary.Current;
+        object? savedFloatingPath = StaticField(typeof(FloatingLibrary), "_path");
+        string aiPath = AiSettings.PathOnDisk;
+        byte[]? savedAi = File.Exists(aiPath) ? File.ReadAllBytes(aiPath) : null;
         try
         {
             string root = Path.GetDirectoryName(anchor)!;
             Directory.CreateDirectory(ConfigBundle.ConfigDir(anchor));
             Directory.CreateDirectory(Path.Combine(root, "actions"));
-            ConfigBundle.WriteSettings(anchor, new SettingsFile());
+            ConfigBundle.WriteSettings(anchor, new SettingsFile
+            {
+                Translation = new TranslationFile
+                {
+                    Endpoint = "https://api.example.com/v1", Model = "gpt", ApiKey = "sk-smoke-secret",
+                    Target = "zh-CN", Source = "auto",
+                },
+                Share = new ShareOptions { Token = "abcdef0123456789" },
+            });
             ConfigBundle.WriteUi(anchor, new UiStateFile());
             ConfigBundle.WriteHotkeys(anchor, new HotkeyFile());
-            ConfigBundle.WritePanel(anchor, new PanelFile());
-            ConfigBundle.WriteFloating(anchor, new FloatingFile());
+            var panelSeed = new PanelFile { Panel = new PanelConfig() };
+            panelSeed.Panel.Global.Scenes.Add(new PanelSceneDto
+            {
+                Id = "g1", Name = "全局", Groups = new() { new() { Id = "gg1", Name = "开始" } },
+            });
+            panelSeed.Panel.Global.ActiveSceneId = "g1";
+            panelSeed.Panel.Context.Scenes.Add(new PanelSceneDto
+            {
+                Id = "root", Name = "根", Groups = new() { new() { Id = "rg1", Name = "开始" } },
+            });
+            panelSeed.Panel.Context.Scenes.Add(new PanelSceneDto
+            {
+                Id = "child", Name = "子", ParentId = "root", Groups = new() { new() { Id = "cg1", Name = "开始" } },
+            });
+            panelSeed.Panel.Context.ActiveSceneId = "root";
+            panelSeed.Panel.Context.Common.Add(new PanelGroupDto { Id = "common1", Name = "常用" });
+            ConfigBundle.WritePanel(anchor, panelSeed);
+            ConfigBundle.WriteFloating(anchor, new FloatingFile { Floating = new FloatingConfig() });
             ConfigBundle.WriteMacros(anchor, new MacroFile());
             ConfigBundle.WriteTriggers(anchor, new TriggersFile());
             ConfigStore.UsePathOnly(anchor);
 
+            foreach (string domain in new[] { "settings", "ui", "hotkeys", "panel", "floating", "macros", "triggers", "ai" })
+            {
+                Dictionary<string, object?> view = AiToolHandlers.ConfigGet(domain, null);
+                Ok(((string)view["revision"]!).Length == 64, $"config_get({domain}) 应回 64 位 revision");
+            }
+
             Dictionary<string, object?> got = AiToolHandlers.ConfigGet("triggers", null);
             string rev0 = (string)got["revision"]!;
-            Ok(rev0.Length == 64, "config_get(triggers) 应回 64 位 revision");
 
             Dictionary<string, object?> ruleAdded = AiToolHandlers.ConfigPatch("triggers", JsonSerializer.SerializeToElement(
                 new[] { new Dictionary<string, object?>
@@ -479,6 +534,248 @@ internal static class Program
                 Ok(invalid.RootElement.GetProperty("code").GetString() == "invalid_config"
                    && invalid.RootElement.GetProperty("issues")[0].GetProperty("code").GetString() == "cron_invalid",
                     "校验失败应回 invalid_config 且按 issues[].path 定位");
+
+            // ===== P2：settings 脱敏 / 掩码写回 / 字段校验零落盘 =====
+            string settingsPath = Path.Combine(ConfigBundle.ConfigDir(anchor), "settings.json");
+            Dictionary<string, object?> settingsGot = AiToolHandlers.ConfigGet("settings", null);
+            string settingsRev = (string)settingsGot["revision"]!;
+            string settingsView = AiToolHandlers.RenderReceipt(settingsGot);
+            Ok(settingsView.Contains("\"apiKey\":\"***\"", StringComparison.Ordinal)
+               && settingsView.Contains("\"token\":\"***\"", StringComparison.Ordinal)
+               && !settingsView.Contains("sk-smoke-secret", StringComparison.Ordinal)
+               && !settingsView.Contains("abcdef0123456789", StringComparison.Ordinal),
+                "settings 域读视图对 apiKey / share.token 脱敏");
+            Dictionary<string, object?> settingsPatched = AiToolHandlers.ConfigPatch("settings", Ops("""
+                [
+                  {"op":"replace","path":"/capsLockModifier","value":false},
+                  {"op":"replace","path":"/browser/defaultBrowser","value":"Edge"},
+                  {"op":"replace","path":"/translation/apiKey","value":"sk-smoke-new"},
+                  {"op":"replace","path":"/share/token","value":"ABCDEF0123456789"},
+                  {"op":"replace","path":"/translation/endpoint","value":"https://api.example.com/v1/"}
+                ]
+                """), settingsRev, "smoke-config-settings");
+            settingsRev = (string)settingsPatched["revision"]!;
+            SettingsFile settingsDisk = ConfigBundle.ReadSettingsStrict(anchor);
+            Ok(settingsDisk.Browser.DefaultBrowser == "edge"
+               && settingsDisk.Translation!.ApiKey == "sk-smoke-new"
+               && settingsDisk.Share!.Token == "abcdef0123456789"
+               && settingsDisk.Translation.Endpoint == "https://api.example.com/v1"
+               && settingsDisk.CapsLockModifier == false && AppState.CapsLockModifier == false,
+                "settings 域写入归一、真实密钥可写并刷新运行期");
+            Ok(!AiToolHandlers.RenderReceipt(AiToolHandlers.ConfigGet("settings", null))
+                   .Contains("sk-smoke-new", StringComparison.Ordinal),
+                "settings 新密钥仍以掩码读出");
+            byte[] settingsBefore = File.ReadAllBytes(settingsPath);
+            string maskedJson = AiToolHandlers.Call("ltools_config_patch", "settings",
+                () => AiToolHandlers.ConfigPatch("settings", Ops("""
+                    [{"op":"replace","path":"/translation/apiKey","value":"***"}]
+                    """), settingsRev, null));
+            using (JsonDocument masked = JsonDocument.Parse(maskedJson))
+                Ok(masked.RootElement.GetProperty("code").GetString() == "secret_masked",
+                    "settings 掩码写回应回 secret_masked");
+            string settingsBadJson = AiToolHandlers.Call("ltools_config_patch", "settings",
+                () => AiToolHandlers.ConfigPatch("settings", Ops("""
+                    [{"op":"replace","path":"/share/port","value":80}]
+                    """), null, null));
+            using (JsonDocument bad = JsonDocument.Parse(settingsBadJson))
+                Ok(bad.RootElement.GetProperty("code").GetString() == "invalid_config"
+                   && bad.RootElement.GetProperty("issues")[0].GetProperty("path").GetString() == "/share/port",
+                    "settings 范围校验回 invalid_config 并定位字段");
+            Ok(settingsBefore.AsSpan().SequenceEqual(File.ReadAllBytes(settingsPath))
+               && settingsRev == (string)AiToolHandlers.ConfigGet("settings", null)["revision"]!,
+                "settings 失败补丁零落盘且 revision 不变");
+
+            // ===== P2：ui 域字段校验 =====
+            Dictionary<string, object?> uiGot = AiToolHandlers.ConfigGet("ui", null);
+            string uiRev = (string)uiGot["revision"]!;
+            AiToolHandlers.ConfigPatch("ui", Ops("""
+                [
+                  {"op":"replace","path":"/editorDrawerWidth","value":520},
+                  {"op":"replace","path":"/editorRunPanelRatio","value":0.4},
+                  {"op":"replace","path":"/scriptEditorFontSize","value":14},
+                  {"op":"replace","path":"/pinPageSize","value":50},
+                  {"op":"replace","path":"/captureHistoryPageSize","value":10}
+                ]
+                """), uiRev, "smoke-config-ui");
+            UiStateFile uiDisk = ConfigBundle.ReadUiStrict(anchor);
+            Ok(uiDisk.EditorDrawerWidth == 520 && uiDisk.ScriptEditorFontSize == 14 && uiDisk.PinPageSize == 50,
+                "ui 域写入并归一");
+            string uiBadJson = AiToolHandlers.Call("ltools_config_patch", "ui",
+                () => AiToolHandlers.ConfigPatch("ui", Ops("""
+                    [{"op":"replace","path":"/pinPageSize","value":25}]
+                    """), null, null));
+            using (JsonDocument uiBad = JsonDocument.Parse(uiBadJson))
+                Ok(uiBad.RootElement.GetProperty("code").GetString() == "invalid_config",
+                    "ui 域枚举校验回 invalid_config");
+
+            // ===== P2：panel 场景/分组/级联/最后分组 =====
+            string panelRev = (string)AiToolHandlers.ConfigGet("panel", null)["revision"]!;
+            Dictionary<string, object?> panelAdded = AiToolHandlers.ConfigPatch("panel", Ops("""
+                [
+                  {"op":"add","path":"/panel/global/scenes/-","value":{"name":"冒烟场景"}},
+                  {"op":"add","path":"/panel/context/scenes/-","value":{"name":"冒烟子场景","parentId":"root"}}
+                ]
+                """), panelRev, "smoke-config-panel");
+            panelRev = (string)panelAdded["revision"]!;
+            var panelAssigned = (List<Dictionary<string, object?>>)panelAdded["assigned"]!;
+            string newSceneId = (string)panelAssigned.First(row => (string?)row["kind"] == "scene"
+                && ((string?)row["path"] ?? "").StartsWith("/panel/global/scenes/", StringComparison.Ordinal))["id"]!;
+            string newChildId = (string)panelAssigned.First(row => (string?)row["kind"] == "scene"
+                && ((string?)row["path"] ?? "").StartsWith("/panel/context/scenes/", StringComparison.Ordinal))["id"]!;
+            Ok(panelAssigned.Any(row => (string?)row["kind"] == "group"
+                    && (string?)row["parentId"] == newSceneId),
+                "panel 新场景补默认分组并带 parentId 进 assigned");
+            Ok(PanelLibrary.Current.Global.Scenes.First(scene => scene.Id == newSceneId).Groups.Single().Name == "开始",
+                "panel 新场景默认分组「开始」可读取");
+            Dictionary<string, object?> panelDeleted = AiToolHandlers.ConfigPatch("panel", Ops("""
+                [{"op":"remove","path":"/panel/context/scenes/@root"}]
+                """), panelRev, null);
+            var cascade = (Dictionary<string, object?>)panelDeleted["cascaded"]!;
+            List<string> cascadedScenes = ((IEnumerable)cascade["scenes"]!).Cast<string>().ToList();
+            Ok(cascadedScenes.Contains("child") && cascadedScenes.Contains(newChildId),
+                "panel 删上下文场景级联子场景并回 cascaded");
+            Ok(PanelLibrary.Current.Context.Scenes.All(scene =>
+                    scene.Id is not ("root" or "child") && scene.Id != newChildId)
+               && PanelLibrary.Current.Context.Common.Count == 1,
+                "panel 级联后上下文场景清空且 common 保留");
+            byte[] panelBefore = File.ReadAllBytes(Path.Combine(ConfigBundle.ConfigDir(anchor), "panel.json"));
+            string lastGroupJson = AiToolHandlers.Call("ltools_config_patch", "panel",
+                () => AiToolHandlers.ConfigPatch("panel", Ops("""
+                    [{"op":"remove","path":"/panel/context/common/@common1"}]
+                    """), null, null));
+            using (JsonDocument lastGroup = JsonDocument.Parse(lastGroupJson))
+                Ok(lastGroup.RootElement.GetProperty("code").GetString() == "not_allowed"
+                   && lastGroup.RootElement.GetProperty("issues")[0].GetProperty("code").GetString() == "last_group",
+                    "panel 删最后分组回 not_allowed(last_group)");
+            Ok(panelBefore.AsSpan().SequenceEqual(File.ReadAllBytes(Path.Combine(ConfigBundle.ConfigDir(anchor), "panel.json"))),
+                "panel 校验失败零落盘");
+
+            // ===== P2：floating 范围与运行期刷新 =====
+            FloatingLibrary.Initialize(anchor);
+            string floatRev = (string)AiToolHandlers.ConfigGet("floating", null)["revision"]!;
+            AiToolHandlers.ConfigPatch("floating", Ops("""
+                [
+                  {"op":"replace","path":"/floating/preferences/snapDistance","value":20},
+                  {"op":"replace","path":"/floating/preferences/defaultOpacity","value":0.5},
+                  {"op":"replace","path":"/floating/preferences/maxItems","value":40},
+                  {"op":"replace","path":"/floating/preferences/middleClickClose","value":false}
+                ]
+                """), floatRev, "smoke-config-floating");
+            FloatingFile floatDisk = ConfigBundle.ReadFloatingStrict(anchor);
+            Ok(floatDisk.Floating!.Preferences.SnapDistance == 20
+               && floatDisk.Floating.Preferences.MaxItems == 40
+               && FloatingLibrary.Prefs.SnapDistance == 20 && FloatingLibrary.Prefs.MiddleClickClose == false,
+                "floating 域写入并刷新运行期");
+            string floatBadJson = AiToolHandlers.Call("ltools_config_patch", "floating",
+                () => AiToolHandlers.ConfigPatch("floating", Ops("""
+                    [{"op":"replace","path":"/floating/preferences/defaultOpacity","value":2}]
+                    """), null, null));
+            using (JsonDocument floatBad = JsonDocument.Parse(floatBadJson))
+                Ok(floatBad.RootElement.GetProperty("code").GetString() == "invalid_config"
+                   && floatBad.RootElement.GetProperty("issues")[0].GetProperty("path").GetString()
+                       == "/floating/preferences/defaultOpacity",
+                    "floating 范围校验回 invalid_config 并定位字段");
+
+            // ===== P2：macros 范围 / 回落 warning / 保留热键冲突 =====
+            string macroRev = (string)AiToolHandlers.ConfigGet("macros", null)["revision"]!;
+            Dictionary<string, object?> macroPatched = AiToolHandlers.ConfigPatch("macros", Ops("""
+                [
+                  {"op":"replace","path":"/macros/countdownMs","value":500},
+                  {"op":"replace","path":"/macros/playbackContent","value":"Keyboard"},
+                  {"op":"replace","path":"/macros/enabled","value":false}
+                ]
+                """), macroRev, null);
+            macroRev = (string)macroPatched["revision"]!;
+            MacroConfig macroDisk = ConfigBundle.ReadMacrosStrict(anchor).Macros!;
+            Ok(macroDisk.CountdownMs == 500 && macroDisk.PlaybackContent == "keyboard"
+               && MacroSettings.PlaybackCountdownMs == 500 && MacroSettings.Enabled == false,
+                "macros 域写入归一并刷新运行期");
+            Dictionary<string, object?> emptyHotkey = AiToolHandlers.ConfigPatch("macros", Ops("""
+                [{"op":"replace","path":"/macros/recordHotkey","value":""}]
+                """), macroRev, null);
+            string macroEmptyRev = (string)emptyHotkey["revision"]!;
+            Ok(emptyHotkey.TryGetValue("warnings", out object? hotkeyWarnings)
+               && ((List<Dictionary<string, object?>>)hotkeyWarnings!).Any(row =>
+                   (string?)row["code"] == "hotkey_defaulted")
+               && ConfigBundle.ReadMacrosStrict(anchor).Macros!.RecordHotkey == MacroSettings.DefaultRecordHotkey,
+                "macros 空热键回落默认并回 hotkey_defaulted warning");
+            string macroPath = Path.Combine(ConfigBundle.ConfigDir(anchor), "macros.json");
+            byte[] macroBefore = File.ReadAllBytes(macroPath);
+            string macroConflictJson = AiToolHandlers.Call("ltools_config_patch", "macros",
+                () => AiToolHandlers.ConfigPatch("macros", Ops("""
+                    [{"op":"replace","path":"/macros/recordHotkey","value":"CapsLock + Alt + H"}]
+                    """), null, null));
+            using (JsonDocument macroConflict = JsonDocument.Parse(macroConflictJson))
+                Ok(macroConflict.RootElement.GetProperty("code").GetString() == "reserved_hotkey"
+                   && macroConflict.RootElement.GetProperty("issues")[0].GetProperty("code").GetString() == "reserved_hotkey",
+                    "macros 热键与启用绑定冲突回 reserved_hotkey");
+            string macroBadJson = AiToolHandlers.Call("ltools_config_patch", "macros",
+                () => AiToolHandlers.ConfigPatch("macros", Ops("""
+                    [{"op":"replace","path":"/macros/countdownMs","value":10001}]
+                    """), null, null));
+            using (JsonDocument macroBad = JsonDocument.Parse(macroBadJson))
+                Ok(macroBad.RootElement.GetProperty("code").GetString() == "invalid_config"
+                   && macroBad.RootElement.GetProperty("issues")[0].GetProperty("code").GetString() == "invalid_value",
+                    "macros 范围校验回 invalid_config");
+            Ok(macroBefore.AsSpan().SequenceEqual(File.ReadAllBytes(macroPath))
+               && macroEmptyRev == (string)AiToolHandlers.ConfigGet("macros", null)["revision"]!,
+                "macros 失败补丁零落盘且 revision 不变");
+
+            // ===== P2：ai 域只读 / 掩码 / port 校验 / 禁用 warning =====
+            Directory.CreateDirectory(Path.GetDirectoryName(aiPath)!);
+            var aiSeed = new AiSettings
+            {
+                Enabled = true, Port = 18766, AllowRealRun = true, Token = AiSettings.NewToken(),
+            };
+            aiSeed.Save();
+            byte[] aiSeededBytes = File.ReadAllBytes(aiPath);
+            Dictionary<string, object?> aiGot = AiToolHandlers.ConfigGet("ai", null);
+            string aiRev = (string)aiGot["revision"]!;
+            string aiView = AiToolHandlers.RenderReceipt(aiGot);
+            Ok(aiView.Contains("\"token\":\"***\"", StringComparison.Ordinal)
+               && !aiView.Contains(aiSeed.Token, StringComparison.Ordinal)
+               && aiView.Contains("\"allowRealRun\":true", StringComparison.Ordinal),
+                "ai 域 token 读出掩码且允许只读预览开关");
+            string aiReadonlyJson = AiToolHandlers.Call("ltools_config_patch", "ai",
+                () => AiToolHandlers.ConfigPatch("ai", Ops("""
+                    [{"op":"replace","path":"/allowRealRun","value":false}]
+                    """), null, null));
+            using (JsonDocument aiReadonly = JsonDocument.Parse(aiReadonlyJson))
+                Ok(aiReadonly.RootElement.GetProperty("code").GetString() == "invalid_config"
+                   && aiReadonly.RootElement.GetProperty("issues")[0].GetProperty("code").GetString() == "readonly_field",
+                    "ai 域 allowRealRun 只读");
+            string aiMaskedJson = AiToolHandlers.Call("ltools_config_patch", "ai",
+                () => AiToolHandlers.ConfigPatch("ai", Ops("""
+                    [{"op":"replace","path":"/token","value":"***"}]
+                    """), null, null));
+            using (JsonDocument aiMasked = JsonDocument.Parse(aiMaskedJson))
+                Ok(aiMasked.RootElement.GetProperty("code").GetString() == "secret_masked",
+                    "ai 域 token 掩码写回回 secret_masked");
+            string aiPortJson = AiToolHandlers.Call("ltools_config_patch", "ai",
+                () => AiToolHandlers.ConfigPatch("ai", Ops("""
+                    [{"op":"replace","path":"/port","value":80}]
+                    """), null, null));
+            using (JsonDocument aiPort = JsonDocument.Parse(aiPortJson))
+                Ok(aiPort.RootElement.GetProperty("code").GetString() == "invalid_config"
+                   && aiPort.RootElement.GetProperty("issues")[0].GetProperty("path").GetString() == "/port",
+                    "ai 域 port 范围校验回 invalid_config 并定位 /port");
+            Ok(aiSeededBytes.AsSpan().SequenceEqual(File.ReadAllBytes(aiPath))
+               && aiRev == (string)AiToolHandlers.ConfigGet("ai", null)["revision"]!,
+                "ai 失败补丁零落盘且 revision 不变");
+            Dictionary<string, object?> aiPatched = AiToolHandlers.ConfigPatch("ai", Ops("""
+                [
+                  {"op":"replace","path":"/enabled","value":false},
+                  {"op":"replace","path":"/port","value":18770}
+                ]
+                """), aiRev, "smoke-config-ai");
+            Ok(aiPatched.TryGetValue("warnings", out object? aiWarnings)
+               && ((List<Dictionary<string, object?>>)aiWarnings!).Any(row =>
+                   (string?)row["code"] == "service_disabled" && (string?)row["path"] == "/enabled"),
+                "ai 禁用服务先回执并带 service_disabled warning");
+            AiSettings aiDisk = AiSettings.LoadStrict();
+            Ok(aiDisk.Enabled == false && aiDisk.Port == 18770 && aiDisk.AllowRealRun && aiDisk.Token == aiSeed.Token,
+                "ai enabled / port 写入且只读字段保留");
+            Ok(McpHost.LastRestart.Wait(TimeSpan.FromSeconds(5)), "ai 写后后台重启读完禁用配置");
         }
         catch (Exception ex)
         {
@@ -489,6 +786,23 @@ internal static class Program
             ConfigStore.UsePathOnly(oldPath);
             TriggerRegistry.Load(savedTriggers);
             HotkeyRegistry.Load(savedHotkeys);
+            ActionLibrary.ReplaceAll(savedActions);
+            AppState.ApplySettings(new SettingsFile());
+            AppState.ApplySuperPanel(new SuperPanelConfig());
+            MacroSettings.Load(new AppConfig());
+            ActionLibrary.ReplaceAll(savedActions);
+            SetStaticField(typeof(PanelLibrary), "<Current>k__BackingField", savedPanel);
+            SetStaticField(typeof(PanelLibrary), "<Revision>k__BackingField", savedPanelRevision);
+            SetStaticField(typeof(PanelLibrary), "_path", savedPanelPath);
+            SetStaticField(typeof(FloatingLibrary), "<Current>k__BackingField", savedFloating);
+            SetStaticField(typeof(FloatingLibrary), "_path", savedFloatingPath);
+            try { McpHost.LastRestart.Wait(TimeSpan.FromSeconds(5)); } catch { /* 等后台读盘收尾 */ }
+            try
+            {
+                if (savedAi != null) File.WriteAllBytes(aiPath, savedAi);
+                else if (File.Exists(aiPath)) File.Delete(aiPath);
+            }
+            catch { /* 恢复 ai 文件失败由主流程报告 */ }
             try { Directory.Delete(Path.GetDirectoryName(anchor)!, recursive: true); } catch { /* 清理失败不影响结论 */ }
         }
     }

@@ -6,7 +6,7 @@ using ModelContextProtocol.Server;
 namespace LTools.Core.Ai;
 
 /// <summary>
-/// MCP 工具面：正式动作 / 子动作只读；写草稿走暂存区，设置域经配置工具读写（当前支持 triggers / hotkeys）。
+/// MCP 工具面：正式动作 / 子动作只读；写草稿走暂存区，设置域经配置工具读写（settings / ui / hotkeys / panel / floating / macros / triggers / ai）。
 /// 没有直接改正式动作内容或子动作的工具；采纳仍只能由用户在面板暂存区点。
 /// </summary>
 /// <remarks>
@@ -44,19 +44,19 @@ public sealed class AiTools
             () => AiToolHandlers.Knowledge(name, query, section, regex));
 
     [McpServerTool(Name = "ltools_config_get"), Description(
-        "读一个设置域（当前支持 triggers / hotkeys）的规范化 JSON 快照或子树（path 可选，JSON Pointer + @id）；" +
+        "读一个设置域（settings / ui / hotkeys / panel / floating / macros / triggers / ai）的规范化 JSON 快照或子树（path 可选，JSON Pointer + @id）；" +
         "回执带 revision（写时可作 expectedRevision）。只读。")]
     public static string ConfigGet(
-        [Description("设置域：triggers / hotkeys")] string domain,
+        [Description("设置域：settings / ui / hotkeys / panel / floating / macros / triggers / ai")] string domain,
         [Description("可选：JSON Pointer 路径；省略 = 整份域")] string? path = null) =>
         AiToolHandlers.Call("ltools_config_get", domain, () => AiToolHandlers.ConfigGet(domain, path));
 
     [McpServerTool(Name = "ltools_config_patch"), Description(
-        "按域打补丁（当前支持 triggers / hotkeys）：ops 1–100 项 {op:add|replace|remove|move, path, value?, from?}；" +
+        "按域打补丁（域同 config_get）：ops 1–100 项 {op:add|replace|remove|move, path, value?, from?}；" +
         "路径同 config_get，新增对象省略 id 由服务端生成并回 assigned；" +
         "expectedRevision 可选 CAS，requestId 幂等；校验失败不落盘并回 issues[]。")]
     public static string ConfigPatch(
-        [Description("设置域：triggers / hotkeys")] string domain,
+        [Description("设置域：同 config_get")] string domain,
         [Description("补丁数组：{op, path, value?, from?}")] JsonElement ops,
         [Description("可选：期望 revision（config_get 的返回值）")] string? expectedRevision = null,
         string? requestId = null) =>

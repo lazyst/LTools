@@ -25,7 +25,7 @@ internal sealed class PatchDocumentResult
 }
 
 /// <summary>
-/// MCP 配置读写（P1：<c>triggers</c> 与 <c>hotkeys</c>）的通用补丁引擎。
+/// MCP 配置读写（<c>settings / ui / hotkeys / panel / floating / macros / triggers / ai</c>）的通用补丁引擎。
 /// </summary>
 /// <remarks>
 /// <para>
@@ -114,18 +114,29 @@ internal static partial class ConfigPatch
         {
             "triggers" => PatchTriggers(domain, ConfigStore.Anchor, ops, expected),
             "hotkeys" => PatchHotkeys(domain, ConfigStore.Anchor, ops, expected),
-            _ => throw new AiToolException("invalid_inputs", $"domain 当前只支持 triggers / hotkeys：{domain}"),
+            "settings" => PatchSettings(domain, ConfigStore.Anchor, ops, expected),
+            "ui" => PatchUi(domain, ConfigStore.Anchor, ops, expected),
+            "panel" => PatchPanel(domain, ConfigStore.Anchor, ops, expected),
+            "floating" => PatchFloating(domain, ConfigStore.Anchor, ops, expected),
+            "macros" => PatchMacros(domain, ConfigStore.Anchor, ops, expected),
+            "ai" => PatchAi(domain, ops, expected),
+            _ => throw new AiToolException("invalid_inputs", $"不支持的配置域：{domain}"),
         };
     }
+
+    internal static readonly string[] Domains =
+    {
+        "settings", "ui", "hotkeys", "panel", "floating", "macros", "triggers", "ai",
+    };
 
     private static string NormalizeDomain(string domain)
     {
         string key = (domain ?? "").Trim().ToLowerInvariant();
         return key switch
         {
-            "triggers" => key,
-            "hotkeys" => key,
-            _ => throw new AiToolException("invalid_inputs", $"domain 当前只支持 triggers / hotkeys：{domain}"),
+            "settings" or "ui" or "hotkeys" or "panel" or "floating" or "macros" or "triggers" or "ai" => key,
+            _ => throw new AiToolException("invalid_inputs",
+                $"domain 只能是 {string.Join(" / ", Domains)}：{domain}"),
         };
     }
 
@@ -182,13 +193,18 @@ internal static partial class ConfigPatch
     {
         try
         {
-            object model = domain switch
+            return domain switch
             {
-                "triggers" => LoadTriggersStrict(anchor),
-                "hotkeys" => LoadHotkeysStrict(anchor),
-                _ => throw new AiToolException("invalid_inputs", $"domain 当前只支持 triggers / hotkeys：{domain}"),
+                "triggers" => View(LoadTriggersStrict(anchor)),
+                "hotkeys" => View(LoadHotkeysStrict(anchor)),
+                "settings" => SettingsView(ConfigBundle.ReadSettingsStrict(anchor)),
+                "ui" => View(ConfigBundle.ReadUiStrict(anchor)),
+                "panel" => View(ConfigBundle.ReadPanelStrict(anchor)),
+                "floating" => View(EnsureFloating(ConfigBundle.ReadFloatingStrict(anchor))),
+                "macros" => View(EnsureMacros(ConfigBundle.ReadMacrosStrict(anchor))),
+                "ai" => AiView(AiSettings.LoadStrict()),
+                _ => throw new AiToolException("invalid_inputs", $"不支持的配置域：{domain}"),
             };
-            return View(model);
         }
         catch (InvalidOperationException ex) when (IsConfigParseError(ex))
         {
@@ -586,6 +602,8 @@ internal static partial class ConfigPatch
         "rules" => "rule",
         "groups" => "group",
         "bindings" => "binding",
+        "scenes" => "scene",
+        "common" => "group",
         _ => null,
     };
 
@@ -671,7 +689,14 @@ internal static partial class ConfigPatch
         var issues = new List<ConfigIssue>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
-        void Walk(JsonNode? node, string path)
+        void Assign(string kind, string id, string path, string? parentId)
+        {
+            var row = new Dictionary<string, object?> { ["kind"] = kind, ["id"] = id, ["path"] = path };
+            if (!string.IsNullOrEmpty(parentId)) row["parentId"] = parentId;
+            result.Assigned.Add(row);
+        }
+
+        void Walk(JsonNode? node, string path, string? sceneId)
         {
             if (node is JsonObject obj)
             {
@@ -684,7 +709,7 @@ internal static partial class ConfigPatch
                         {
                             if (array[i] is not JsonObject item)
                             {
-                                Walk(array[i], childPath + "/" + i);
+                                Walk(array[i], childPath + "/" + i, sceneId);
                                 continue;
                             }
 
@@ -708,10 +733,7 @@ internal static partial class ConfigPatch
                             {
                                 id = fresh(kind);
                                 SetId(item, id);
-                                result.Assigned.Add(new Dictionary<string, object?>
-                                {
-                                    ["kind"] = kind, ["id"] = id, ["path"] = childPath + "/" + i,
-                                });
+                                Assign(kind, id, childPath + "/" + i, kind == "group" ? sceneId : null);
                             }
                             else if (!oldIds.Contains(given) && !generated.Contains(given))
                             {
@@ -723,10 +745,7 @@ internal static partial class ConfigPatch
                             {
                                 id = fresh(kind);
                                 SetId(item, id);
-                                result.Assigned.Add(new Dictionary<string, object?>
-                                {
-                                    ["kind"] = kind, ["id"] = id, ["path"] = childPath + "/" + i,
-                                });
+                                Assign(kind, id, childPath + "/" + i, kind == "group" ? sceneId : null);
                             }
                             else
                             {
@@ -734,22 +753,23 @@ internal static partial class ConfigPatch
                             }
 
                             seen.Add(id);
-                            Walk(item, childPath + "/@" + id);
+                            string? childSceneId = kind == "scene" ? id : sceneId;
+                            Walk(item, childPath + "/@" + id, childSceneId);
                         }
                     }
                     else
                     {
-                        Walk(value, childPath);
+                        Walk(value, childPath, sceneId);
                     }
                 }
             }
             else if (node is JsonArray array)
             {
-                for (int i = 0; i < array.Count; i++) Walk(array[i], path + "/" + i);
+                for (int i = 0; i < array.Count; i++) Walk(array[i], path + "/" + i, sceneId);
             }
         }
 
-        Walk(root, "");
+        Walk(root, "", null);
         if (issues.Count > 0) throw InvalidConfig("配置对象 id 校验失败：" + issues[0].Message, issues);
     }
 
@@ -759,13 +779,23 @@ internal static partial class ConfigPatch
     {
         var issues = new List<ConfigIssue>();
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (domain == "triggers")
+        switch (domain)
         {
-            names.UnionWith(new[] { "schemaVersion", "lastEditTimeUtc", "canStartResident" });
-        }
-        else
-        {
-            names.UnionWith(new[] { "schemaVersion", "seedVersion", "captureSeedVersion" });
+            case "triggers":
+                names.UnionWith(new[] { "schemaVersion", "lastEditTimeUtc", "canStartResident" });
+                break;
+            case "hotkeys":
+                names.UnionWith(new[] { "schemaVersion", "seedVersion", "captureSeedVersion" });
+                break;
+            case "macros":
+                names.UnionWith(new[] { "schemaVersion", "hotkeyDefaultsVersion" });
+                break;
+            case "ai":
+                names.UnionWith(new[] { "schemaVersion", "allowRealRun", "token" });
+                break;
+            default:
+                names.UnionWith(new[] { "schemaVersion" });
+                break;
         }
 
         void CheckValue(JsonNode? node, string path)
