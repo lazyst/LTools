@@ -67,7 +67,12 @@ internal static class TriggerRules
         var rules = file.Rules ?? new List<TriggerRule>();
         for (int i = 0; i < rules.Count; i++)
         {
-            TriggerRule rule = rules[i];
+            TriggerRule? rule = rules[i];
+            if (rule == null)
+            {
+                issues.Add(new ConfigIssue("/rules/" + i, "invalid_value", "规则不能为 null。"));
+                continue;
+            }
             string path = string.IsNullOrWhiteSpace(rule.Id) ? "/rules/" + i : "/rules/@" + rule.Id;
             issues.AddRange(ValidateRule(rule, path));
         }

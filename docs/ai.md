@@ -51,7 +51,7 @@
 `domain` 取 `settings / ui / hotkeys / panel / floating / macros / triggers / ai`；按域读规范化 JSON 快照 / 子树并给 `revision`；补丁 1–100 项（`add / replace / remove / move`），路径为 JSON Pointer + 数组 `-` / `@id`；
 新增对象省略 `id` 由服务端生成并回 `assigned`（`panel` 用场景 / 分组专用 Id 生成器）；`expectedRevision` 可做 CAS；校验失败整批不落盘并回 `invalid_config` + `issues[]`；
 未知域 / 形状错误 `invalid_inputs`，坏配置文件 `config_invalid`。写后按域刷新运行期并回读 `revision`；写 `panel` / `settings / ui / floating / macros` 先回读校验再通知，写 `ai` 后台重启 MCP 服务，`enabled true→false` 时回执先返回并带 `warnings:[service_disabled]`。
-只读字段回 `invalid_config`（`issues[].code=readonly_field`）；`settings.translation.apiKey`、`settings.share.token`、`ai.token` 读出为 `***`，把掩码（`***` / `…` / `•` / 全 `*` / 服务端掩码串）写回回 `secret_masked`，给真实新值或省略保留；
+只读字段回 `invalid_config`（`issues[].code=readonly_field`）；`settings.translation.apiKey`、`settings.share.token`、`ai.token` 读出为 `***`，把掩码（`***` / `…` / `•` / 全 `*` / 服务端掩码串）写回回 `secret_masked`，给真实新值或省略保留（整段替换 `translation / share` 时省略密钥字段也保留原值，显式 `remove` 才清空）；
 `macros` 三热键按 `HotkeyChord` 校验（非法 `chord_invalid`），空串按 `MacroSettings.Load` 回落默认并 warning `hotkey_defaulted`，与启用绑定同键回 `reserved_hotkey`，录制 / 回放中回 `busy`；各域字段范围 / 枚举见 `skills/config` 与 `ConfigFieldRules`。
 
 **探索 / 只读执行（部分需要 `AllowRealRun`）**：`ltools_health`、`ltools_screenshot`、`ltools_windows_list`、
@@ -296,9 +296,9 @@ units/cards.json     102 张手写卡；只由 units 工具现取，不进上下
 - 详情仍按需 `units(key)`（`requiresHuman` / `probeable` / `condition.ops` / `condition.needsRight`
   来自同一份声明；`optionParams` / `specialValues` 这类字段不进卡，特殊值见 `fields/special-values`）。
 
-**暂存区复用后实测**（本机口径；`tests/AiGolden` 有「暂存区复用」一轮）：
+**P4 收口后实测**（本机口径；`tests/AiGolden` 跑「P4 收口 实测」一轮）：
 
-| 项 | 目标 | 暂存区复用后 |
+| 项 | 目标 | P4 收口后 |
 | --- | ---: | ---: |
 | 工具面 / 全暴露 | 38 / 38 | **38 / 38** |
 | `tools/list`（仓库口径） | ≤11,000 token | **10,889 token**（44,284 字符 / 38 工具） |
@@ -315,7 +315,7 @@ units/cards.json     102 张手写卡；只由 units 工具现取，不进上下
 | 15 条任务知识读取合计 | ≤7,600（形态优化；单任务 ≤4,000） | **7,562 字符**（每任务 368–1,569，第 14 条 1,569） |
 | 脚本参数路径知识读取 | ≤6,300 | **3,779 字符**（guide + `skills/script` + `api/clipboard` 单节） |
 | 干净 / 错误 check · 2 步文本 | 700 / 1,500 / 800 | **434 / 662 / 238 字符**（golden 探针；自测错误 check 748） |
-| `--selftest` | 0 失败 | **971 用例**（Debug 35,619 / Release 35,630 断言；0 失败） |
+| `--selftest` | 0 失败 | **972 用例**（Debug 35,750 / Release 35,761 断言；0 失败） |
 | `tests/AiGolden` | 15 / 15 + 形态 / 复用 / 配置采纳探针 | **15 / 15**（首次通过，真跑 `state=ok`，预算全 OK；形态探针 2 / 2、复用探针 1 / 1、配置 / 采纳探针 1 / 1，2,049 / 2,200 字符） |
 
 15 条任务知识读取合计的原 P2 门槛是 6,508 字符（`shape` / `shapeWhy` 与形态说明之前）；形态优化后每条
@@ -326,7 +326,7 @@ units/cards.json     102 张手写卡；只由 units 工具现取，不进上下
 单卡 ≤1,300 字符）；检索仍覆盖 `units/cards.json`。技能正文用 `knowledge(name="skills/<名>")` 整页读。
 
 `tools/list` 预算从 2,200 提到 11,000：P0 起工具全暴露，隐藏工具对标准客户端不可达，只能全列。
-现行 38 个工具（新增 3 个：配置读写两工具 + `staging_adopt`）在 P3 采纳后实测 10,889 token（44,284 字符），
+现行 38 个工具（新增 3 个：配置读写两工具 + `staging_adopt`）在 P4 收口后实测 10,889 token（44,284 字符），
 仍在 11,000 内（余 111 token）；**参数说明不是可压项**——删 schema 等于让客户端不会调用，允许削减的只有与 `skills` 重复的描述正文。
 后续再增工具或必须补的描述超出 11,000 时，再统一调整门禁与文档。
 

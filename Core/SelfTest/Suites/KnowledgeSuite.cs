@@ -366,7 +366,7 @@ internal static class KnowledgeSuite
     /// P2 上调理由：每页多一行读法句 + 三句引导（§4 #8 / #11 / #12），
     /// runtimes 1,600→1,720、desktop 1,600→1,700、flows / data 1,700→1,820、forms 1,600→1,710、
     /// server 1,400→1,530、edit 1,300→1,400、browser 2,600→2,700；
-    /// config 因开放 8 个设置域（面板 / 各域校验 / 密钥掩码 / 警告）2,000→3,000。数字与实测只差余量，别再随手加。
+    /// config 因开放 8 个设置域（面板 / 各域校验 / 密钥掩码 / 警告）预算 3,000。数字与实测只差余量，别再随手加。
     /// </remarks>
     private static IEnumerable<(string Name, int Budget)> SkillBudgets()
     {
@@ -1695,6 +1695,9 @@ internal static class KnowledgeSuite
         Check.Contains(adoptDesc, "mode", "staging_adopt 描述应写 mode");
         Check.Contains(adoptDesc, "staging_save", "staging_adopt 描述应写保存前置");
         Check.Contains(adoptDesc, "groupId", "staging_adopt 描述应写 groupId 落位");
+        string patchDesc = Desc(typeof(AiTools).GetMethod(nameof(AiTools.ConfigPatch))!);
+        Check.Contains(patchDesc, "add", "config_patch 描述应写 JSON Patch 风格 ops");
+        Check.Contains(patchDesc, "issues", "config_patch 描述应写校验失败回 issues[]");
         string deleteDesc = Desc(typeof(AiTools).GetMethod(nameof(AiTools.StagingDelete))!);
         Check.Contains(deleteDesc, "任意草稿", "staging_delete 描述应写可删任意草稿");
         Check.Contains(deleteDesc, "referencing", "staging_delete 描述应写引用守卫");
@@ -1714,6 +1717,25 @@ internal static class KnowledgeSuite
         Check.Contains(rulesPage, "staging_adopt", "rules#boundary 应写采纳工具 staging_adopt");
         Check.Contains(configPage, "staging_adopt", "skills/config 应写采纳工具与前置");
         Check.Contains(editPage, "staging_adopt", "skills/edit 应写保存后可采纳");
+
+        // docs/ai.md 文档守卫：仓库内存在才检查（测试输出目录不在仓库时跳过）。
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            string candidate = Path.Combine(dir, "docs", "ai.md");
+            if (File.Exists(candidate))
+            {
+                string docs = File.ReadAllText(candidate);
+                Check.False(docs.Contains("采纳只能由用户", StringComparison.Ordinal),
+                    "docs/ai.md 不应再写「采纳只能由用户」");
+                Check.False(docs.Contains("只写暂存区", StringComparison.Ordinal),
+                    "docs/ai.md 不应再写「只写暂存区」");
+                Check.Contains(docs, "ltools_config_patch", "docs/ai.md 应写配置补丁工具");
+                Check.Contains(docs, "ltools_staging_adopt", "docs/ai.md 应写采纳工具");
+                break;
+            }
+            dir = Path.GetDirectoryName(dir.TrimEnd(Path.DirectorySeparatorChar));
+        }
 
         Check.True(names.Contains("ltools_browser_inspect"), "浏览器只读工具应暴露给 agent（写 browser.* 前先看页面）");
         Check.True(names.Contains("ltools_browser_open"), "浏览器导航应暴露给 agent（探索时不必建临时动作）");

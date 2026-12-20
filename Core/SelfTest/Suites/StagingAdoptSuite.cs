@@ -31,7 +31,11 @@ internal static class StagingAdoptSuite
 
     private static void Preconditions() => Run("pre", (anchor, root, groupId) =>
     {
-        // 从未保存 → draft_not_saved，零副作用。
+        // 从未保存 → draft_not_saved，零副作用；不存在的草稿 → not_found。
+        Check.Equal("not_found",
+            Check.Throws<AiToolException>(() => AiToolHandlers.StagingAdopt("no-such-draft"),
+                "不存在的草稿要拒绝").Code,
+            "草稿不存在回 not_found");
         string unsaved = CreateActionDraft("未保存", save: false);
         AiToolException notSaved = Check.Throws<AiToolException>(
             () => AiToolHandlers.StagingAdopt(unsaved), "未保存草稿不能采纳");
@@ -278,6 +282,10 @@ internal static class StagingAdoptSuite
         AiToolException pending = Check.Throws<AiToolException>(
             () => AiToolHandlers.StagingAdopt(callerDraft.Id), "引用未采纳子动作草稿要拦");
         Check.Equal("pending_subaction_adopt", pending.Code, "子动作草稿未采纳回 pending_subaction_adopt");
+        Check.True(pending.Extra != null &&
+                   pending.Extra.TryGetValue("pending", out object? pendingNames) &&
+                   pendingNames is List<string> { Count: > 0 },
+            "pending_subaction_adopt 带 pending 名单");
         Check.Equal(0, CountActions(anchor), "pending_subaction_adopt 零副作用");
 
         // 先采纳子动作草稿，再采纳调用动作。
@@ -324,8 +332,19 @@ internal static class StagingAdoptSuite
                 "子动作来源已改要拒绝").Code, "子动作来源已改回 source_changed");
 
         // 删除任意草稿：用户草稿 / 已保存 / 已采纳均可删；正式动作与子动作不受影响。
+        Check.Equal("not_found",
+            Check.Throws<AiToolException>(() => AiToolHandlers.StagingDelete("no-such-draft"),
+                "不存在的草稿不能删").Code,
+            "删草稿不存在回 not_found");
         DraftMeta userDraft = DraftStore.Create("用户草稿", origin: "user");
-        Check.True((bool)AiToolHandlers.StagingDelete(userDraft.Id)["deleted"]!, "可删用户草稿");
+        string userRevision = DraftStore.Read(userDraft.Id).Revision ?? "";
+        AiToolException deleteConflict = Check.Throws<AiToolException>(
+            () => AiToolHandlers.StagingDelete(userDraft.Id, "deadbeefdeadbeefdeadbeefdeadbeef"),
+            "删除 CAS 不符要拒绝");
+        Check.Equal("version_conflict", deleteConflict.Code, "删除 CAS 不符回 version_conflict");
+        Check.True(Directory.Exists(DraftStore.DirectoryOf(userDraft.Id)), "删除 CAS 失败时草稿保留");
+        Check.True((bool)AiToolHandlers.StagingDelete(userDraft.Id, userRevision)["deleted"]!,
+            "可删用户草稿（CAS 匹配）");
         Check.False(Directory.Exists(DraftStore.DirectoryOf(userDraft.Id)), "用户草稿目录已删");
         Check.True((bool)AiToolHandlers.StagingDelete(subDraftId)["deleted"]!, "可删已采纳的子动作草稿");
         Check.True(SubActionStore.Exists(subActionId), "删草稿不影响已采纳正式子动作");

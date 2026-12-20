@@ -34,6 +34,7 @@ internal static class ConfigPatchSuite
         cases.Add(new("config", "界面域：工具布局 / 快捷键布局 / 托盘菜单 / 样式与选区 / 范围", UiFieldsAndTray));
         cases.Add(new("config", "悬浮与宏域：偏好范围 / 热键保留冲突 / 回落 warning / 忙碌与范围", FloatingAndMacros));
         cases.Add(new("config", "AI 域：enabled/port 可写、allowRealRun/token 只读、脱敏与禁用 warning", AiFieldsAndReadonly));
+        cases.Add(new("config", "错误口径：所有错误码 hint/docs/retryable；写失败 / 刷新失败 stateUnknown", ErrorSemantics));
     }
 
     private static void EnginePathsAndIds()
@@ -336,6 +337,10 @@ internal static class ConfigPatchSuite
                   "kind":"event","eventType":"unknown.event","actionRef":"ltools.panel"}}]
                 """).Issues!.Any(issue => issue.Code == "event_type_invalid"), "未知事件类型拒绝");
             Check.True(Invalid("""
+                [{"op":"add","path":"/rules/-","value":null}]
+                """).Issues!.Any(issue => issue.Code == "invalid_value" && issue.Path == "/rules/1"),
+                "规则数组项为 null 回字段错误而不是内部异常");
+            Check.True(Invalid("""
                 [{"op":"replace","path":"/rules/@r1/lastEditTimeUtc","value":1}]
                 """).Issues!.Any(issue => issue.Code == "readonly_field"), "lastEditTimeUtc 只读");
             Check.True(Invalid("""
@@ -555,6 +560,23 @@ internal static class ConfigPatchSuite
             Check.True(Fails("""
                 [{"op":"add","path":"/groups/-","value":{"id":"client-id","name":"新组"}}]
                 """, "invalid_config").Issues!.Any(issue => issue.Code == "client_id"), "新增组不能自带 id");
+            Check.True(Fails("""
+                [{"op":"add","path":"/groups/-","value":null}]
+                """, "invalid_config").Issues!.Any(issue => issue.Code == "invalid_value"),
+                "热键组为 null 回字段错误");
+            Check.True(Fails("""
+                [{"op":"add","path":"/groups/@g1/bindings/-","value":null}]
+                """, "invalid_config").Issues!.Any(issue => issue.Code == "invalid_value"),
+                "热键绑定为 null 回字段错误");
+
+            Dictionary<string, object?> emptyChord = AiToolHandlers.ConfigPatch("hotkeys", Ops("""
+                [{"op":"add","path":"/groups/-","value":{"name":"空键组","bindings":[
+                  {"chord":"","actionId":"ltools.panel"}]}}]
+                """), null, null);
+            Check.True(emptyChord.ContainsKey("revision"), "空 chord 合法写入");
+            rev = (string)emptyChord["revision"]!;
+            Check.True(HotkeyRegistry.File.Groups.Any(group => group.Name == "空键组"
+                && group.Bindings.Single().Chord == ""), "空 chord 保留但不参与匹配");
 
             Dictionary<string, object?> conflict = AiToolHandlers.ConfigPatch("hotkeys", Ops("""
                 [
@@ -805,6 +827,10 @@ internal static class ConfigPatchSuite
             Fails("""[{"op":"replace","path":"/schemaVersion","value":99}]""", "invalid_config", "readonly_field");
             Fails("""[{"op":"add","path":"/panel/global/scenes/-","value":{"id":"bad","name":"x"}}]""",
                 "invalid_config", "client_id");
+            Fails("""[{"op":"add","path":"/panel/global/scenes/-","value":null}]""",
+                "invalid_config", "invalid_value");
+            Fails("""[{"op":"add","path":"/panel/global/scenes/@g1/groups/-","value":null}]""",
+                "invalid_config", "invalid_value");
         });
     }
 
@@ -906,6 +932,45 @@ internal static class ConfigPatchSuite
             Fails("""[{"op":"replace","path":"/translation/timeoutMs","value":100}]""");
             Fails("""[{"op":"replace","path":"/trayDoubleClick","value":"bogus"}]""");
             Fails("""[{"op":"replace","path":"/schemaVersion","value":99}]""");
+
+            // 整段替换省略密钥字段 = 保留原值；显式 remove 才清空。
+            Dictionary<string, object?> omitted = AiToolHandlers.ConfigPatch("settings", Ops("""
+                [
+                  {"op":"replace","path":"/translation","value":{
+                    "endpoint":"https://api.example.com/v1","model":"gpt-2"}},
+                  {"op":"replace","path":"/share","value":{"port":18766,"requireToken":true}}
+                ]
+                """), rev, null);
+            rev = (string)omitted["revision"]!;
+            SettingsFile kept = ConfigBundle.ReadSettingsStrict(anchor);
+            Check.Equal("sk-new-secret", kept.Translation!.ApiKey, "整段替换 translation 省略 apiKey 保留原值");
+            Check.Equal("abcdef0123456789", kept.Share!.Token, "整段替换 share 省略 token 保留原值");
+            Check.Contains(AiToolHandlers.RenderReceipt(AiToolHandlers.ConfigGet("settings", null)),
+                "\"apiKey\":\"***\"", "保留后的 apiKey 仍以掩码读出");
+
+            Dictionary<string, object?> cleared = AiToolHandlers.ConfigPatch("settings", Ops("""
+                [
+                  {"op":"remove","path":"/translation/apiKey"},
+                  {"op":"remove","path":"/share/token"}
+                ]
+                """), rev, null);
+            Check.True(cleared.ContainsKey("revision"), "显式删除密钥字段成功");
+            SettingsFile empty = ConfigBundle.ReadSettingsStrict(anchor);
+            Check.Equal("", empty.Translation!.ApiKey, "显式 remove apiKey 清空");
+            Check.Equal("", empty.Share!.Token, "显式 remove token 清空");
+
+            int changedEvents = 0;
+            void OnChanged() => changedEvents++;
+            ConfigStore.Changed += OnChanged;
+            try
+            {
+                DataHost.RefreshRuntime("settings.json");
+            }
+            finally
+            {
+                ConfigStore.Changed -= OnChanged;
+            }
+            Check.True(changedEvents > 0, "宿主收到配置写入后刷新并通知 ConfigStore.Changed");
         });
     }
 
@@ -1220,6 +1285,90 @@ internal static class ConfigPatchSuite
             if (original != null) File.WriteAllBytes(aiPath, original);
             else if (File.Exists(aiPath)) File.Delete(aiPath);
         }
+    }
+
+    private static void ErrorSemantics()
+    {
+        MethodInfo advice = typeof(AiToolHandlers).GetMethod("Advice", BindingFlags.NonPublic | BindingFlags.Static)!;
+        foreach ((string code, bool retryable) in new[]
+                 {
+                     ("invalid_config", true), ("not_found", true), ("version_conflict", true),
+                     ("secret_masked", false), ("reserved_hotkey", false), ("not_allowed", false),
+                     ("referenced_draft", false), ("draft_not_saved", false), ("adopt_blocked", true),
+                     ("pending_subaction_adopt", false), ("source_changed", false),
+                     ("config_invalid", false), ("busy", true), ("internal_error", false),
+                 })
+        {
+            var row = ((string Hint, string[] Docs, bool Retryable))advice.Invoke(null, new object?[] { code })!;
+            Check.True(row.Hint.Length > 0, $"{code} 应有 hint");
+            Check.True(row.Docs.Length > 0, $"{code} 应有 docs");
+            foreach (string doc in row.Docs)
+                Check.True(KnowledgePack.KnowledgeRefExists(doc), $"{code} 的 docs 指向存在页：{doc}");
+            Check.Equal(retryable, row.Retryable, $"{code} 的 retryable");
+        }
+
+        string readError = AiToolHandlers.Call("ltools_config_get", null,
+            () => throw new IOException("模拟只读内部错误"));
+        using (JsonDocument doc = JsonDocument.Parse(readError))
+        {
+            JsonElement root = doc.RootElement;
+            Check.False(root.GetProperty("ok").GetBoolean(), "错误回执 ok=false");
+            Check.Equal("internal_error", root.GetProperty("code").GetString(), "只读内部错误 code");
+            Check.False(root.GetProperty("stateUnknown").GetBoolean(), "非写工具不标 stateUnknown");
+            Check.True(root.GetProperty("hint").GetString()!.Length > 0, "错误回执带 hint");
+            Check.True(root.GetProperty("docs").GetArrayLength() > 0, "错误回执带 docs");
+        }
+
+        string anchor = SeedConfig("error-semantics");
+        RunAnchored(anchor, () =>
+        {
+            string settingsPath = Path.Combine(ConfigBundle.ConfigDir(anchor), "settings.json");
+            byte[] before = File.ReadAllBytes(settingsPath);
+            string rev = (string)AiToolHandlers.ConfigGet("settings", null)["revision"]!;
+            Func<string, string, bool>? savedRemote = ConfigBundle.RemoteWriter;
+            Action<string>? savedListener = ConfigBundle.LocalWriteListener;
+            try
+            {
+                ConfigBundle.RemoteWriter = (_, _) => throw new IOException("模拟写盘失败");
+                ConfigBundle.LocalWriteListener = null;
+                string writeError = AiToolHandlers.Call("ltools_config_patch", "settings",
+                    () => AiToolHandlers.ConfigPatch("settings",
+                        Ops("""[{"op":"replace","path":"/capsLockModifier","value":false}]"""), rev, null));
+                using (JsonDocument doc = JsonDocument.Parse(writeError))
+                {
+                    JsonElement root = doc.RootElement;
+                    Check.False(root.GetProperty("ok").GetBoolean(), "写失败 ok=false");
+                    Check.Equal("internal_error", root.GetProperty("code").GetString(), "写失败回 internal_error");
+                    Check.True(root.GetProperty("stateUnknown").GetBoolean(), "写失败标 stateUnknown");
+                    Check.True(root.GetProperty("hint").GetString()!.Length > 0, "写失败带 hint");
+                }
+                Check.True(before.AsSpan().SequenceEqual(File.ReadAllBytes(settingsPath)), "写失败时磁盘未变");
+                Check.Equal(rev, (string)AiToolHandlers.ConfigGet("settings", null)["revision"]!, "写失败 revision 未变");
+
+                ConfigBundle.RemoteWriter = null;
+                ConfigBundle.LocalWriteListener = _ => throw new InvalidOperationException("模拟写后刷新失败");
+                string refreshError = AiToolHandlers.Call("ltools_config_patch", "settings",
+                    () => AiToolHandlers.ConfigPatch("settings",
+                        Ops("""[{"op":"replace","path":"/capsLockModifier","value":false}]"""), rev, null));
+                using (JsonDocument doc = JsonDocument.Parse(refreshError))
+                {
+                    JsonElement root = doc.RootElement;
+                    Check.False(root.GetProperty("ok").GetBoolean(), "刷新失败 ok=false");
+                    Check.Equal("internal_error", root.GetProperty("code").GetString(), "刷新失败回 internal_error");
+                    Check.True(root.GetProperty("stateUnknown").GetBoolean(), "刷新失败标 stateUnknown");
+                    Check.True(root.GetProperty("docs").GetArrayLength() > 0, "刷新失败带 docs");
+                }
+                SettingsFile disk = ConfigBundle.ReadSettingsStrict(anchor);
+                Check.False(disk.CapsLockModifier, "刷新失败时磁盘写入已生效");
+                Check.NotEqual(rev, (string)AiToolHandlers.ConfigGet("settings", null)["revision"]!,
+                    "刷新失败后 revision 已变，需先 config_get 读回");
+            }
+            finally
+            {
+                ConfigBundle.RemoteWriter = savedRemote;
+                ConfigBundle.LocalWriteListener = savedListener;
+            }
+        });
     }
 
     // ============ 夹具 ============

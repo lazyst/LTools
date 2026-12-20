@@ -94,6 +94,7 @@ internal static class DataHost
             }
 
             RuntimeRefresh.Invalidate(name);
+            ConfigStore.NotifyChanged();
         }
         catch (Exception ex)
         {

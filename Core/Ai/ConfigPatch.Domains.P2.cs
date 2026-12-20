@@ -69,18 +69,38 @@ internal static partial class ConfigPatch
             obj[name] = "***";
     }
 
-    private static void RestoreSettingsSecrets(JsonNode view, SettingsFile before)
+    private static void RestoreSettingsSecrets(JsonNode view, SettingsFile before, IReadOnlyList<ConfigPatchOp> ops)
     {
         if (view is not JsonObject root) return;
-        if (FindChild(root, "translation") is JsonObject tr) RestoreSecret(tr, "apiKey", before.Translation?.ApiKey);
-        if (FindChild(root, "share") is JsonObject share) RestoreSecret(share, "token", before.Share?.Token);
+        if (FindChild(root, "translation") is JsonObject tr)
+            RestoreSecret(tr, "apiKey", before.Translation?.ApiKey, ReplacesProperty(ops, "translation"));
+        if (FindChild(root, "share") is JsonObject share)
+            RestoreSecret(share, "token", before.Share?.Token, ReplacesProperty(ops, "share"));
     }
 
-    private static void RestoreSecret(JsonObject obj, string key, string? original)
+    /// <summary>本次补丁是否整段 add / replace 了指定顶层段（整段省略密钥字段 = 保留原值）。</summary>
+    private static bool ReplacesProperty(IReadOnlyList<ConfigPatchOp> ops, string property)
+    {
+        foreach (ConfigPatchOp op in ops)
+        {
+            if (op.Op is not ("add" or "replace") || op.Value is not JsonObject) continue;
+            List<string> tokens = ParsePointer(op.Path);
+            if (tokens.Count == 1 && string.Equals(tokens[0], property, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
+    private static void RestoreSecret(JsonObject obj, string key, string? original, bool parentReplaced)
     {
         string? name = obj.Select(pair => pair.Key)
             .FirstOrDefault(candidate => string.Equals(candidate, key, StringComparison.OrdinalIgnoreCase));
-        if (name == null || string.IsNullOrEmpty(original)) return;
+        if (name == null)
+        {
+            if (parentReplaced && !string.IsNullOrEmpty(original)) obj[key] = original;
+            return;
+        }
+        if (string.IsNullOrEmpty(original)) return;
         if (obj[name] is JsonValue value && value.TryGetValue(out string? text) && text == "***")
             obj[name] = original;
     }
@@ -167,7 +187,7 @@ internal static partial class ConfigPatch
                 RejectSettingsSecretWrites(ops, raw);
 
                 PatchDocumentResult result = ApplyDocument(view, ops, _ => IdFactory.NewId());
-                RestoreSettingsSecrets(view, raw);
+                RestoreSettingsSecrets(view, raw, ops);
                 SettingsFile next = Deserialize<SettingsFile>(view);
 
                 List<ConfigIssue> issues = ConfigFieldRules.ValidateSettings(next);
@@ -442,7 +462,7 @@ internal static partial class ConfigPatch
                         if (area?.Scenes == null) return;
                         foreach (PanelSceneDto scene in area.Scenes)
                         {
-                            if (!newSceneIds.Contains(scene.Id)) continue;
+                            if (scene == null || !newSceneIds.Contains(scene.Id)) continue;
                             if (scene.Groups == null) scene.Groups = new List<PanelGroupDto>();
                             if (scene.Groups.Count > 0) continue;
                             PanelGroupDto group = PanelLibrary.NewGroup("开始");
@@ -504,8 +524,10 @@ internal static partial class ConfigPatch
         var groups = new List<string>();
         if (before?.Context?.Scenes == null || after.Context?.Scenes == null) return (scenes, groups);
 
-        var afterIds = after.Context.Scenes.Select(scene => scene.Id).ToHashSet(StringComparer.Ordinal);
-        var removedIds = before.Context.Scenes.Select(scene => scene.Id)
+        var afterIds = after.Context.Scenes.Where(scene => scene != null)
+            .Select(scene => scene.Id).ToHashSet(StringComparer.Ordinal);
+        var removedIds = before.Context.Scenes.Where(scene => scene != null)
+            .Select(scene => scene.Id)
             .Where(id => !string.IsNullOrEmpty(id) && !afterIds.Contains(id))
             .ToHashSet(StringComparer.Ordinal);
         var cascadedIds = new HashSet<string>(StringComparer.Ordinal);
@@ -516,6 +538,7 @@ internal static partial class ConfigPatch
             changed = false;
             foreach (PanelSceneDto scene in after.Context.Scenes.ToList())
             {
+                if (scene == null) continue;
                 string parentId = scene.ParentId ?? "";
                 if (parentId.Length == 0) continue;
                 // 只级联指向“被删父场景”的子场景；指向未知 Id 的留给校验报 parent_invalid。
@@ -528,7 +551,7 @@ internal static partial class ConfigPatch
                     scenes.Add(scene.Id);
                     if (scene.Groups != null)
                         foreach (PanelGroupDto group in scene.Groups)
-                            if (!string.IsNullOrEmpty(group.Id)) groups.Add(group.Id);
+                            if (group != null && !string.IsNullOrEmpty(group.Id)) groups.Add(group.Id);
                 }
                 changed = true;
                 break;
@@ -585,6 +608,11 @@ internal static partial class ConfigPatch
             for (int gi = 0; gi < groups.Count; gi++)
             {
                 PanelGroupDto group = groups[gi];
+                if (group == null)
+                {
+                    issues.Add(new ConfigIssue(basePath + "/" + gi, "invalid_value", "分组不能为 null。"));
+                    continue;
+                }
                 string groupPath = basePath + "/@" + group.Id + "/actions";
                 if (group.Actions == null) continue;
                 for (int ai = 0; ai < group.Actions.Count; ai++)
@@ -597,8 +625,15 @@ internal static partial class ConfigPatch
             }
         }
 
-        foreach (PanelSceneDto scene in panel.Global.Scenes ?? new List<PanelSceneDto>())
+        List<PanelSceneDto> globalScenes = panel.Global.Scenes ?? new List<PanelSceneDto>();
+        for (int i = 0; i < globalScenes.Count; i++)
         {
+            PanelSceneDto scene = globalScenes[i];
+            if (scene == null)
+            {
+                issues.Add(new ConfigIssue("/panel/global/scenes/" + i, "invalid_value", "场景不能为 null。"));
+                continue;
+            }
             string scenePath = "/panel/global/scenes/@" + scene.Id;
             if (!string.IsNullOrEmpty(scene.ParentId))
                 issues.Add(new ConfigIssue(scenePath + "/parentId", "parent_invalid",
@@ -608,12 +643,17 @@ internal static partial class ConfigPatch
         }
 
         List<PanelSceneDto> contextScenes = panel.Context.Scenes ?? new List<PanelSceneDto>();
-        var contextById = contextScenes
-            .Where(scene => !string.IsNullOrEmpty(scene.Id))
+        var contextById = contextScenes.Where(scene => scene != null && !string.IsNullOrEmpty(scene.Id))
             .GroupBy(scene => scene.Id, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
-        foreach (PanelSceneDto scene in contextScenes)
+        for (int i = 0; i < contextScenes.Count; i++)
         {
+            PanelSceneDto scene = contextScenes[i];
+            if (scene == null)
+            {
+                issues.Add(new ConfigIssue("/panel/context/scenes/" + i, "invalid_value", "场景不能为 null。"));
+                continue;
+            }
             string scenePath = "/panel/context/scenes/@" + scene.Id;
             if (!string.IsNullOrEmpty(scene.ParentId))
             {

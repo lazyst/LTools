@@ -17,8 +17,8 @@
 
 ```powershell
 cd tests\AiGolden
-dotnet run -- --label "P3 采纳 守卫"     # 本轮基线
-dotnet run -- --label "P3 采纳"          # 复测；同名 label 覆盖
+dotnet run -- --label "P4 收口 实测"     # 本轮基线
+dotnet run -- --label "P4 收口 复测"     # 复测；同名 label 覆盖
 ```
 
 3. 结果写进 `golden-results.md`（验收数字 + 每轮明细 + 前后对比）与 `golden-results.json`
@@ -80,8 +80,8 @@ dotnet run -- --label "P3 采纳"          # 复测；同名 label 覆盖
 
 ## 当前结果
 
-见 [golden-results.md](golden-results.md)：保留 P0 工具面、P4 收口、「形态优化」「形态复核」「暂存区复用」等轮，
-最新一轮「P3 采纳」15 / 15 首次通过，P3 工具面复测 tools/list 10,889 token（44,284 字符 / 38 个工具），guide 默认 225 / 命中任务 435 字符，
+见 [golden-results.md](golden-results.md)：仓库基线保留 P0 工具面、P4 收口、「形态优化」「形态复核」「暂存区复用」等历史轮；
+本轮「P4 收口 实测」15 / 15 首次通过，P4 工具面复测 tools/list 10,889 token（44,284 字符 / 38 个工具），guide 默认 225 / 命中任务 435 字符，
 knowledge 大纲 449 / 单节 350、units 索引 2,950 / 3,600，干净 check 434 字符、错误 check 662、2 步 StepText 238，
 配置 / 采纳探针 2,049 / 2,200，真跑 `state=ok`；形态探针 2 / 2（默认脚本 435 / 组合步骤 389 字符）、改动作复用同源草稿探针 1 / 1。
 知识读取合计 7,562 / 7,600 字符（单任务最大 1,569 / 4,000）。

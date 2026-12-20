@@ -139,7 +139,7 @@ dotnet run --no-build                     # 29 条
 dotnet build -p:NoWin32Manifest=true      # 先构建产品（同样直接引用 bin\Debug 里的 LTools.dll）
 cd tests\PanelClipboardSmoke
 dotnet build -v q
-dotnet run --no-build                     # 21 条，约 2 秒
+dotnet run --no-build                     # 27 条，约 2 秒
 ```
 
 用临时数据根（`%TEMP%\ltools-panel-clip-*` 下的 `configs/` + `actions/`，跑完删掉）驱动真实的
@@ -153,7 +153,7 @@ dotnet run --no-build                     # 21 条，约 2 秒
 dotnet build -p:NoWin32Manifest=true      # 先构建产品（同样直接引用 bin\Debug 里的 LTools.dll）
 cd tests\HotkeyScopeSmoke
 dotnet build -v q
-dotnet run --no-build                     # 39 条，约 2 秒
+dotnet run --no-build                     # 67 条，约 2 秒
 ```
 
 把一份带「组生效范围」的快捷键配置灌进 `HotkeyRegistry`，再真建出设置页的 `HotkeysView`：断言组行仍只有
@@ -317,7 +317,7 @@ dotnet run                                # 89 条，约 20 秒
 
 ```powershell
 cd tests\LinkSmoke
-dotnet run                                # 105 条，约 7 秒
+dotnet run                                # 114 条，约 7 秒
 ```
 
 真起一条 `LToolsLink-test-*` 管道，`LinkServer` + `LinkClient` 走完整流程：令牌不对被拒绝、
@@ -350,7 +350,7 @@ cd tests\AiSmoke
 dotnet run                                # 185 条；写作闭环 + 配置读写 + 采纳 / 删除冒烟（临时锚点 / 暂存区，建 / 查 / 删草稿）
 
 cd tests\AiGolden
-dotnet run -- --label "P1P2 后"           # 14 条 golden task；先启动 LTools（服务已启用）
+dotnet run -- --label "P4 收口 实测"       # 15 条 golden task；先启动 LTools（服务已启用）
 ```
 
 - `AiSmoke` 直接调 MCP 工具实现：guide → units → create → patch → check → save → history / diff /
@@ -431,7 +431,7 @@ dotnet run                                # 13 条，约 2 秒
 
 ```powershell
 cd tests\PanelDragSmoke
-dotnet run                                # 121 条，约 15 秒
+dotnet run                                # 183 条，约 15 秒
 ```
 
 真开一扇 `SuperPanelWindow`（临时数据根里 6 个动作塞进一个分组），用真鼠标把文件从源窗口拖到
@@ -547,7 +547,7 @@ dotnet run                                # 78 条，约 2 秒（不弹窗、不
 （采纳 / 采纳到场景 / 覆盖「X」…），已采纳过时第一项叫「另存为新动作…」。另验设置「动作 · 暂存区」页：
 动作 / 子动作草稿都出现在七列列表（首列批量勾选，默认收起）里、行菜单覆盖全部动作（含子动作菜单与覆盖来源）、
 批量管理进入 / 全选 / 取消全选 / 取消确认不生效 / 确认删除 2 项后列表与计数刷新。
-P3 扩展：`ltools_config_patch` 建全局场景 / 分组并 move 磁贴；`ltools_staging_adopt(new, groupId)` 采纳并落位，
+配置 / 采纳扩展：`ltools_config_patch` 建全局场景 / 分组并 move 磁贴；`ltools_staging_adopt(new, groupId)` 采纳并落位，
 核对 `panel.json` / `ActionRegistry` / `PromotedActionId` 与 `StashOps.Promote` 同形；同内容再采纳复用不重复加磁贴；
 真 WPF `SuperPanelWindow` 分组视图渲染出新采纳磁贴。
 

@@ -40,7 +40,12 @@ internal static class HotkeyRules
 
         for (int gi = 0; gi < afterGroups.Count; gi++)
         {
-            HotkeyGroup group = afterGroups[gi];
+            HotkeyGroup? group = afterGroups[gi];
+            if (group == null)
+            {
+                issues.Add(new ConfigIssue("/groups/" + gi, "invalid_value", "热键组不能为 null。"));
+                continue;
+            }
             string groupPath = string.IsNullOrWhiteSpace(group.Id) ? "/groups/" + gi : "/groups/@" + group.Id;
             if (!Enum.IsDefined(group.Scope))
                 issues.Add(new ConfigIssue(groupPath + "/scope", "invalid_value", "scope 只能是 inherit / all / whitelist / blacklist。"));
@@ -50,8 +55,14 @@ internal static class HotkeyRules
                 continue;
             }
 
-            foreach (HotkeyBinding binding in group.Bindings)
+            for (int bi = 0; bi < group.Bindings.Count; bi++)
             {
+                HotkeyBinding? binding = group.Bindings[bi];
+                if (binding == null)
+                {
+                    issues.Add(new ConfigIssue(groupPath + "/bindings/" + bi, "invalid_value", "热键绑定不能为 null。"));
+                    continue;
+                }
                 string bindingPath = string.IsNullOrWhiteSpace(binding.Id)
                     ? groupPath + "/bindings/-"
                     : groupPath + "/bindings/@" + binding.Id;
@@ -118,12 +129,12 @@ internal static class HotkeyRules
     {
         var issues = new List<ConfigIssue>();
         var active = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (HotkeyGroup group in hotkeys.Groups ?? new List<HotkeyGroup>())
+        foreach (HotkeyGroup? group in hotkeys.Groups ?? new List<HotkeyGroup>())
         {
-            if (!group.Enabled) continue;
-            foreach (HotkeyBinding binding in group.Bindings ?? new List<HotkeyBinding>())
+            if (group == null || !group.Enabled) continue;
+            foreach (HotkeyBinding? binding in group.Bindings ?? new List<HotkeyBinding>())
             {
-                if (!binding.Enabled || string.IsNullOrWhiteSpace(binding.Chord)) continue;
+                if (binding == null || !binding.Enabled || string.IsNullOrWhiteSpace(binding.Chord)) continue;
                 string chord = HotkeyChord.Normalize(binding.Chord);
                 if (chord.Length > 0 && !active.ContainsKey(chord))
                     active[chord] = $"/groups/@{group.Id}/bindings/@{binding.Id}/chord";
@@ -146,12 +157,12 @@ internal static class HotkeyRules
         var warnings = new List<HotkeyRuleWarning>();
         var active = new List<(HotkeyGroup Group, HotkeyBinding Binding, string Path, HotkeyChord Chord, string Canonical)>();
 
-        foreach (HotkeyGroup group in file.Groups ?? new List<HotkeyGroup>())
+        foreach (HotkeyGroup? group in file.Groups ?? new List<HotkeyGroup>())
         {
-            if (!group.Enabled) continue;
-            foreach (HotkeyBinding binding in group.Bindings ?? new List<HotkeyBinding>())
+            if (group == null || !group.Enabled) continue;
+            foreach (HotkeyBinding? binding in group.Bindings ?? new List<HotkeyBinding>())
             {
-                if (!binding.Enabled || string.IsNullOrWhiteSpace(binding.Chord)) continue;
+                if (binding == null || !binding.Enabled || string.IsNullOrWhiteSpace(binding.Chord)) continue;
                 if (!HotkeyChord.TryParse(binding.Chord, out HotkeyChord chord, out _)) continue;
                 string path = $"/groups/@{group.Id}/bindings/@{binding.Id}";
                 active.Add((group, binding, path, chord, chord.ToText()));
