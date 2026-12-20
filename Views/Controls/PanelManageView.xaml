@@ -160,21 +160,25 @@
                 <Border Style="{StaticResource PanelCard}">
                     <StackPanel>
                         <TextBlock Style="{StaticResource HintLabel}" TextWrapping="Wrap" Margin="0,0,0,10"
-                                   Text="命中下面任意一项时，超级面板不会弹出。填进程名（如 game.exe）或完整路径，回车添加。"/>
+                                   Text="命中下面任意一项时，超级面板不会弹出。填进程名（如 game.exe）或完整路径，回车添加；也可点「点选窗口…」直接选屏幕上的窗口。"/>
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*" MinWidth="120" MaxWidth="300"/>
                                 <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}" Text="程序"
                                        VerticalAlignment="Center" Margin="0,0,12,0"/>
-                            <TextBox Grid.Column="1" x:Name="BlockedInput" MinHeight="28" Width="300"
+                            <TextBox Grid.Column="1" x:Name="BlockedInput" MinHeight="28"
+                                     HorizontalAlignment="Stretch"
                                      ToolTip="进程名（如 game.exe）或完整路径，回车添加"
                                      KeyDown="BlockedInput_KeyDown"/>
                             <Button Grid.Column="2" Style="{StaticResource MiniBtn}" Content="添加"
-                                    Margin="8,0,0,0" Click="AddBlocked_Click"/>
+                                    VerticalAlignment="Center" Margin="8,0,0,0" Click="AddBlocked_Click"/>
+                            <Button Grid.Column="3" Style="{StaticResource MiniBtn}" Content="点选窗口…"
+                                    VerticalAlignment="Center" Margin="8,0,0,0" Click="PickBlockedWindow_Click"
+                                    ToolTip="点击屏幕上的窗口，把它的程序加入禁止列表"/>
                         </Grid>
                         <StackPanel x:Name="BlockedHost" Margin="0,8,0,0"/>
                     </StackPanel>

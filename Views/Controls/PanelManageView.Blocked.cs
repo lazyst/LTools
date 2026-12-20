@@ -13,6 +13,7 @@ using LTools.Features;
 using LTools.Features.Builtin;
 using LTools.Features.Floating;
 using LTools.Features.Panel;
+using LTools.Native;
 
 namespace LTools.Views.Controls;
 
@@ -22,6 +23,34 @@ public partial class PanelManageView : UserControl
     // ============ 禁止弹出 ============
 
     private void AddBlocked_Click(object sender, RoutedEventArgs e) => AddBlocked();
+
+    private void PickBlockedWindow_Click(object sender, RoutedEventArgs e)
+    {
+        SystemPickerDialog.WindowInfo? info = SystemPickerDialog.PickWindow(Window.GetWindow(this));
+        if (info == null) return;   // 取消：不动列表
+
+        uint pid = 0;
+        if (info.Handle != IntPtr.Zero) Win32.GetWindowThreadProcessId(info.Handle, out pid);
+        BlockedPickOutcome outcome = BlockedWindowPicker.Add(
+            PanelLibrary.Current.Blocked, info.ExePath, info.ProcessName, SelectionCapture.IsOwnProcess(pid));
+        switch (outcome.Result)
+        {
+            case BlockedPickResult.Unavailable:
+                SetStatus("没有读到这个窗口的进程信息，未加入禁止列表", ok: false);
+                return;
+            case BlockedPickResult.OwnProduct:
+                SetStatus("这是 LTools 自己的窗口，不需要加入禁止列表", ok: false);
+                return;
+            case BlockedPickResult.Duplicate:
+                SetStatus($"该程序已在禁止列表中：{outcome.Entry}", ok: true);
+                return;
+            case BlockedPickResult.Added:
+                PanelLibrary.Save();
+                BuildBlocked();
+                SetStatus($"已禁止在 {outcome.Entry} 上弹出面板", ok: true);
+                return;
+        }
+    }
 
     private void BlockedInput_KeyDown(object sender, KeyEventArgs e)
     {

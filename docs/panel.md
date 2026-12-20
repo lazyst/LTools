@@ -146,6 +146,11 @@
 `Views/Controls/PanelManageView`：左侧场景列表、右侧详情；匹配条件默认折叠成一行摘要；动作管理（分组 + 磁贴）常驻。
 切场景重置折叠态，新建上下文 / 子场景直接展开。分组名同样可见可编辑。
 
+「禁止弹出」页（`PanelManageView` 的 `PageBlocked`）列 `PanelConfig.Blocked`：手动填进程名（如 `game.exe`）或完整路径回车 / 点「添加」，
+也可「点选窗口…」走既有窗口点选器（`SystemPickerDialog.PickWindow` / `WindowPickOverlay`）直接取光标下窗口的 exe 文件名
+（`BlockedWindowPicker`：优先完整路径的带 `.exe` 文件名，拿不到路径退回进程名补 `.exe`，与前台 `ExeName` 同形；
+忽略大小写去重，取消 / 本产品窗口 / 没有可用进程信息时不写入），命中判定仍是 `PanelLibrary.IsBlocked`。
+
 ## 9. 暂存区
 
 - 面板左栏的卡片 = 草稿（`DraftStore.List()`），按类型分两段：**动作**在上、**子动作**在下，段标题带数量；

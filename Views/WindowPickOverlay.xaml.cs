@@ -28,9 +28,10 @@ namespace LTools.Views;
 /// 物理像素按光标所在显示器的 DPI 换成窗口 DIP——与截图框选同一套坐标系。
 /// </para>
 /// <para>
-/// 返回窗口的标题 / 类名 / 进程名三件套；<c>ProcessName</c> 由窗口句柄的 PID 解析，
-/// 所以「选进程」也走这个点选器。顶部保留「✕ 取消」与「从列表选…」两个纯鼠标出口，
-/// 给没有可见窗口的后台进程 / 精确挑窗口时用；默认交互一律是点击选取。
+/// 返回窗口的标题 / 类名 / 进程名三件套（外加点选时按 PID 解析出的可执行文件完整路径）；
+/// <c>ProcessName</c> 由窗口句柄的 PID 解析，所以「选进程」也走这个点选器。顶部保留
+/// 「✕ 取消」与「从列表选…」两个纯鼠标出口，给没有可见窗口的后台进程 / 精确挑窗口时用；
+/// 默认交互一律是点击选取。本产品自己的进程窗口（<see cref="SelectionCapture.IsOwnProcess"/>)不参与命中。
 /// </para>
 /// </remarks>
 public partial class WindowPickOverlay : Window
@@ -135,7 +136,6 @@ public partial class WindowPickOverlay : Window
     internal static IntPtr PickWindowAtPoint(IntPtr overlayHwnd, System.Drawing.Point point,
         System.Drawing.Rectangle monitor)
     {
-        uint self = (uint)Environment.ProcessId;
         IntPtr found = IntPtr.Zero;
         try
         {
@@ -143,7 +143,9 @@ public partial class WindowPickOverlay : Window
             {
                 if (hwnd == overlayHwnd) return true;
                 Win32.GetWindowThreadProcessId(hwnd, out uint pid);
-                if (pid == self || !Win32.IsWindowVisible(hwnd) || Win32.IsIconic(hwnd)) return true;
+                // 本产品所有进程（UiHost / LTools / ScriptHost / BrowserHost）都跳过，不只当前进程。
+                if (SelectionCapture.IsOwnProcess(pid) || !Win32.IsWindowVisible(hwnd) || Win32.IsIconic(hwnd))
+                    return true;
 
                 // 便宜的判断先做：ex-style / cloaked / 类名不过关的直接丢掉，
                 // 别为每个窗口都去问 DWM 要矩形。
@@ -238,7 +240,16 @@ public partial class WindowPickOverlay : Window
         Features.CapturePro.ExitInput.ReleaseMouseCapture();
 
         WantsList = wantsList;
-        if (accept) Result = new SystemPickerDialog.WindowInfo(_title, _class, _process, _current);
+        if (accept)
+        {
+            string exePath = "";
+            if (_current != IntPtr.Zero)
+            {
+                Win32.GetWindowThreadProcessId(_current, out uint pid);
+                if (Win32.TryGetProcessPath(pid, out string path)) exePath = path;
+            }
+            Result = new SystemPickerDialog.WindowInfo(_title, _class, _process, _current, exePath);
+        }
         try { DialogResult = accept; }
         catch { Close(); }
     }

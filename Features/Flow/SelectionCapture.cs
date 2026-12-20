@@ -213,6 +213,10 @@ internal static class SelectionCapture
         "LTools.exe", "UiHost.exe", "LTools.ScriptHost.exe", "LTools.BrowserHost.exe",
     };
 
+    /// <summary>可执行文件名是不是本产品自己的（LTools.exe / UiHost.exe / LTools.ScriptHost.exe / LTools.BrowserHost.exe）。</summary>
+    internal static bool IsOwnExeName(string? fileName) =>
+        !string.IsNullOrWhiteSpace(fileName) && OwnExeNames.Contains(fileName.Trim());
+
     /// <summary>
     /// 这个 pid 是不是本产品自己的进程：同安装目录下的 <see cref="OwnExeNames"/> 之一，或就是当前进程。
     /// </summary>
@@ -235,7 +239,7 @@ internal static class SelectionCapture
 
         try
         {
-            if (!OwnExeNames.Contains(Path.GetFileName(path))) return false;
+            if (!IsOwnExeName(Path.GetFileName(path))) return false;
 
             string self = Environment.ProcessPath ?? "";
             if (self.Length == 0) return false;

@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Windows;
 using System.Windows.Input;
+using LTools.Features;
 using LTools.Native;
 
 namespace LTools.Views;
@@ -18,12 +19,14 @@ namespace LTools.Views;
 /// </remarks>
 public partial class SystemPickerDialog : Window
 {
-    /// <summary>选中的窗口：标题（按包含匹配）、类名（精确匹配）、进程名、窗口句柄。</summary>
+    /// <summary>选中的窗口：标题（按包含匹配）、类名（精确匹配）、进程名、窗口句柄、可执行文件完整路径。</summary>
     /// <remarks>
     /// 句柄只给「要拿窗口本身」的调用方用（辅助工具读矩形 / 客户区 / 状态，或直接截这个窗口）；
-    /// 填配置的入口只看前三个字符串。点选器与列表两条路径都会带上它。
+    /// 填配置的入口看前三个字符串；<c>ExePath</c> 是点选窗口时顺手用 PID 解析出的完整路径（拿不到权限时为空串），
+    /// 给需要可执行文件名 / 路径的入口（如「禁止弹出」）用。点选器与列表两条路径都会带上它。
     /// </remarks>
-    public sealed record WindowInfo(string Title, string ClassName, string ProcessName, IntPtr Handle = default);
+    public sealed record WindowInfo(string Title, string ClassName, string ProcessName, IntPtr Handle = default,
+        string ExePath = "");
 
     private readonly List<PickerRow> _all;
     private List<PickerRow> _rows = new();
@@ -93,7 +96,7 @@ public partial class SystemPickerDialog : Window
             if (title.Length == 0) return true;
 
             Win32.GetWindowThreadProcessId(hwnd, out uint pid);
-            if (pid == (uint)Environment.ProcessId) return true;   // 别把 LTools 自己的窗口列进来
+            if (SelectionCapture.IsOwnProcess(pid)) return true;   // 别把 LTools 自己的窗口列进来
 
             var cls = new StringBuilder(256);
             Win32.GetClassName(hwnd, cls, cls.Capacity);
@@ -109,6 +112,8 @@ public partial class SystemPickerDialog : Window
                 Extra = className,
                 Search = title + " " + process + " " + className,
                 Handle = hwnd,
+                ProcessName = process == "?" ? "" : process,
+                ExePath = ExePathOf(pid),
             });
             return true;
         }, IntPtr.Zero);
@@ -119,7 +124,7 @@ public partial class SystemPickerDialog : Window
             "按窗口标题 / 进程 / 类名筛选",
             rows, owner);
         return dialog.ShowDialog() == true && dialog.SelectedRow is { } row
-            ? new WindowInfo(row.Value ?? "", row.Extra ?? "", "", row.Handle)
+            ? new WindowInfo(row.Value ?? "", row.Extra ?? "", row.ProcessName, row.Handle, row.ExePath)
             : null;
     }
 
@@ -257,6 +262,9 @@ public partial class SystemPickerDialog : Window
         }
     }
 
+    private static string ExePathOf(uint pid) =>
+        Win32.TryGetProcessPath(pid, out string path) ? path : "";
+
     /// <summary>列表行：主标题 + 次要说明 + 选中后的值。</summary>
     public sealed class PickerRow
     {
@@ -268,5 +276,11 @@ public partial class SystemPickerDialog : Window
 
         /// <summary>这一行对应的窗口句柄（窗口列表才有；进程列表为 <see cref="IntPtr.Zero"/>）。</summary>
         public IntPtr Handle { get; init; }
+
+        /// <summary>窗口所属进程名（不含 .exe；进程列表的 PickerRow 不填）。</summary>
+        public string ProcessName { get; init; } = "";
+
+        /// <summary>窗口所属进程的可执行文件完整路径（拿不到权限时为空串）。</summary>
+        public string ExePath { get; init; } = "";
     }
 }
