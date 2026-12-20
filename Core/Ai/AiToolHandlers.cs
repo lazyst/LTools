@@ -42,7 +42,8 @@ internal static partial class AiToolHandlers
         {
             var (code, message) = Describe(ex, tool);
             AiAudit.Write(tool, draftId, code, Environment.TickCount64 - started);
-            return Error(tool, code, message);
+            AiToolException? known = ex as AiToolException;
+            return Error(tool, code, message, known?.Issues, known?.Path);
         }
     }
 
@@ -68,17 +69,24 @@ internal static partial class AiToolHandlers
     {
         "ltools_staging_create", "ltools_staging_read", "ltools_staging_write", "ltools_staging_edit", "ltools_staging_save",
         "ltools_staging_delete", "ltools_staging_restore", "ltools_staging_run", "ltools_run_stop",
+        "ltools_config_patch",
     };
 
     /// <summary>错误码 → 下一步（hint / 该读的页 / 能不能重试）。</summary>
     private static (string Hint, string[] Docs, bool Retryable) Advice(string code) => code switch
     {
-        "version_conflict" => ("草稿内容已被改动：先 staging_read 重读 revision，再决定是否重写。",
-            new[] { "rules", "skills/edit" }, true),
+        "version_conflict" => ("草稿或配置已被改动：先 staging_read / config_get 重读 revision，再决定是否重写。",
+            new[] { "rules", "skills/edit", "skills/config" }, true),
         "unknown_unit" => ("键不在注册表：用 units 查（先试别名），别发明键。",
             new[] { "skills/author" }, true),
-        "not_found" => ("按名字没找到：确认目标存在；不要换同义词反复试。",
-            new[] { "skills/desktop" }, true),
+        "not_found" => ("按路径 / 名字没找到：先 config_get 或列表核对目标存在，别换同义词反复试。",
+            new[] { "skills/desktop", "skills/config" }, true),
+        "invalid_config" => ("按 issues[].path 修正对应字段后重试；不用整份重写。",
+            new[] { "skills/config" }, true),
+        "config_invalid" => ("原配置文件无法解析，本次没有写入；让用户修复后再试。",
+            new[] { "skills/config" }, false),
+        "reserved_hotkey" => ("保留热键（录制 / 停止 / 常驻停止）与启用绑定冲突：先改开一边再写，别覆盖。",
+            new[] { "skills/config" }, false),
         "real_run_disabled" => ("用户在 设置 → 连接 → AI 助手 打开「允许 AI 真跑」后才能执行；别反复重试。",
             new[] { "rules", "skills/author" }, false),
         "run_in_trial_disabled" => ("草稿含启动 / 等待 / 停止运行：保存后让用户手动运行。",
@@ -94,17 +102,18 @@ internal static partial class AiToolHandlers
             new[] { "skills/author" }, false),
         "invalid_path" => ("步骤路径不存在：先 staging_read 看步骤行与 staging_check 的 path。",
             new[] { "skills/author" }, true),
-        "internal_error" => ("内部错误：先 staging_read 看当前 revision 与内容，再决定是否重试。",
-            new[] { "rules" }, false),
+        "internal_error" => ("内部错误：先 staging_read / config_get 看当前 revision 与内容，再决定是否重试。",
+            new[] { "rules", "skills/config" }, false),
         "timeout" => ("超时：确认目标存在；等待类超时看 done / found，不要当异常。",
             new[] { "rules" }, true),
         "precondition" => ("前置条件不满足：按 hint 检查环境 / 参数。", new[] { "rules" }, true),
-        "not_allowed" => ("这条只能让用户在面板暂存区操作；agent 不删用户建的 / 已保存 / 已采纳的草稿。",
-            new[] { "skills/author" }, false),
+        "not_allowed" => ("目标被业务规则拒绝：看 issues[].message 先改关联项（如内置组 / 保留键 / 最后分组）。",
+            new[] { "skills/config" }, false),
         _ => ("先按 docs 读对应文档；仍不确定就把 code / message 告诉用户。", new[] { "rules" }, true),
     };
 
-    private static string Error(string tool, string code, string message)
+    private static string Error(string tool, string code, string message,
+        IReadOnlyList<LTools.Config.ConfigIssue>? issues = null, string? path = null)
     {
         var (hint, docs, retryable) = Advice(code);
         bool stateUnknown = code == "internal_error" && WriteTools.Contains(tool);
@@ -118,6 +127,8 @@ internal static partial class AiToolHandlers
             ["retryable"] = retryable,
             ["stateUnknown"] = stateUnknown,
         };
+        if (issues is { Count: > 0 }) payload["issues"] = LTools.Core.Ai.ConfigPatch.IssueRows(issues);
+        if (!string.IsNullOrWhiteSpace(path)) payload["path"] = path;
         // 只有带分支的工具（staging_run）在 stateUnknown 时改挂那一条：先 check 读回，不重试。
         if (stateUnknown && RuleAttachments.HasBranch(tool))
             RuleAttachments.Attach(payload, tool, stateUnknown: true);

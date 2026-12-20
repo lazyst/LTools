@@ -347,14 +347,15 @@ dotnet run                                # 105 条，约 7 秒
 
 ```powershell
 cd tests\AiSmoke
-dotnet run                                # 33 条；建 / 查 / 删一个临时草稿
+dotnet run                                # 117 条；写作闭环 + 配置读写冒烟（建 / 查 / 删临时草稿）
 
 cd tests\AiGolden
 dotnet run -- --label "P1P2 后"           # 14 条 golden task；先启动 LTools（服务已启用）
 ```
 
 - `AiSmoke` 直接调 MCP 工具实现：guide → units → create → patch → check → save → history / diff /
-  export / preview → restore → run / run_stop，含 revision 冲突与错误包形状；另守 `tools/list` == 全部工具名
+  export / preview → restore → run / run_stop，含 revision 冲突与错误包形状；配置读写（临时锚点走 `config_get / config_patch`，
+  校验 / 冲突 / 保留热键，结束恢复现场）；另守 `tools/list` == 全部工具名（37 个）
   （含 screenshot / windows_list / process_list / staging_list / staging_delete / ui_preview / probe / health）；
   结束时删除草稿。冒烟会在自己的数据根里临时打开真跑开关，结束恢复原文件。
 - `AiGolden` 用官方 `ModelContextProtocol` 客户端连本机 HTTP MCP，逐条执行 15 条 golden task

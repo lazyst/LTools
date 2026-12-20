@@ -1,8 +1,12 @@
 using System.Collections;
 using System.IO;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using LTools.Config;
+using LTools.Core;
 using LTools.Core.Ai;
+using LTools.Features;
 using ModelContextProtocol.Protocol;
 
 namespace AiSmoke;
@@ -41,6 +45,7 @@ internal static class Program
         {
             GuideAndUnits();
             Skills();
+            ConfigSmoke();
             ToolSurface(id);
 
             // 读：整份文本 + 按行切片。
@@ -378,6 +383,114 @@ internal static class Program
         var card = ((IList)get["units"]!).Cast<Dictionary<string, object?>>().First();
         Ok(card["example"] != null, "text.clipboard 规格卡应带 example");
         Ok(card["pitfalls"] is IList, "规格卡应带 pitfalls");
+    }
+
+    /// <summary>P1 配置读写冒烟：临时配置锚点走 config_get / config_patch、校验与冲突，结束恢复现场。</summary>
+    private static void ConfigSmoke()
+    {
+        string anchor = Path.Combine(Path.GetTempPath(), "ltools-ai-smoke-config",
+            Guid.NewGuid().ToString("N")[..8], "LTools.json");
+        string oldPath = ConfigStore.ConfigPath;
+        TriggersFile savedTriggers = TriggerRegistry.File.Clone();
+        HotkeyFile savedHotkeys = HotkeyRegistry.File.Clone();
+        try
+        {
+            string root = Path.GetDirectoryName(anchor)!;
+            Directory.CreateDirectory(ConfigBundle.ConfigDir(anchor));
+            Directory.CreateDirectory(Path.Combine(root, "actions"));
+            ConfigBundle.WriteSettings(anchor, new SettingsFile());
+            ConfigBundle.WriteUi(anchor, new UiStateFile());
+            ConfigBundle.WriteHotkeys(anchor, new HotkeyFile());
+            ConfigBundle.WritePanel(anchor, new PanelFile());
+            ConfigBundle.WriteFloating(anchor, new FloatingFile());
+            ConfigBundle.WriteMacros(anchor, new MacroFile());
+            ConfigBundle.WriteTriggers(anchor, new TriggersFile());
+            ConfigStore.UsePathOnly(anchor);
+
+            Dictionary<string, object?> got = AiToolHandlers.ConfigGet("triggers", null);
+            string rev0 = (string)got["revision"]!;
+            Ok(rev0.Length == 64, "config_get(triggers) 应回 64 位 revision");
+
+            Dictionary<string, object?> ruleAdded = AiToolHandlers.ConfigPatch("triggers", JsonSerializer.SerializeToElement(
+                new[] { new Dictionary<string, object?>
+                {
+                    ["op"] = "add", ["path"] = "/rules/-", ["value"] = new Dictionary<string, object?>
+                    {
+                        ["note"] = "冒烟规则", ["kind"] = "timer", ["intervalMs"] = 60000,
+                        ["actionRef"] = "ltools.note",
+                    },
+                } }), rev0, "smoke-config-rule");
+            string rev1 = (string)ruleAdded["revision"]!;
+            string ruleId = (string)((List<Dictionary<string, object?>>)ruleAdded["assigned"]!)[0]["id"]!;
+            Ok(rev1 != rev0 && TriggerRegistry.File.Rules.Any(rule => rule.Id == ruleId),
+                "config_patch 新增触发规则应写盘并重载 TriggerRegistry");
+            Ok(ConfigBundle.ReadTriggersStrict(anchor).Rules.Any(rule => rule.Id == ruleId),
+                "config_patch 新规则应已落盘 triggers.json");
+
+            Dictionary<string, object?> hotkeyAdded = AiToolHandlers.ConfigPatch("hotkeys", JsonSerializer.SerializeToElement(
+                new[] { new Dictionary<string, object?>
+                {
+                    ["op"] = "add", ["path"] = "/groups/-", ["value"] = new Dictionary<string, object?>
+                    {
+                        ["name"] = "冒烟预设组", ["enabled"] = true,
+                        ["bindings"] = new[] { new Dictionary<string, object?>
+                        {
+                            ["chord"] = "CapsLock + Alt + H", ["actionId"] = "ltools.note",
+                        } },
+                    },
+                } }), null, "smoke-config-hotkey");
+            var groups = (List<Dictionary<string, object?>>)hotkeyAdded["assigned"]!;
+            Ok(groups.Count == 2, "config_patch 新增预设组与绑定应由服务端各生成一个 id");
+            HotkeyGroup addedGroup = HotkeyRegistry.File.Groups.First(group => group.Id == (string)groups[0]["id"]!);
+            Ok(addedGroup.Bindings.Single().Chord == "capslock+alt+h",
+                "config_patch 热键组合键应 canonical 化落盘并重载 HotkeyRegistry");
+
+            string oldRevisionJson = AiToolHandlers.Call("ltools_config_patch", "triggers",
+                () => AiToolHandlers.ConfigPatch("triggers", JsonSerializer.SerializeToElement(
+                    new[] { new Dictionary<string, object?> { ["op"] = "replace", ["path"] = "/enabled", ["value"] = true } }),
+                    rev0, null));
+            using (JsonDocument conflict = JsonDocument.Parse(oldRevisionJson))
+                Ok(conflict.RootElement.GetProperty("code").GetString() == "version_conflict",
+                    "旧 expectedRevision 应回 version_conflict");
+
+            string reservedJson = AiToolHandlers.Call("ltools_config_patch", "hotkeys",
+                () => AiToolHandlers.ConfigPatch("hotkeys", JsonSerializer.SerializeToElement(
+                    new[] { new Dictionary<string, object?>
+                    {
+                        ["op"] = "add", ["path"] = $"/groups/@{addedGroup.Id}/bindings/-",
+                        ["value"] = new Dictionary<string, object?> { ["chord"] = "capslock+f2", ["actionId"] = "ltools.note" },
+                    } }), null, null));
+            using (JsonDocument reserved = JsonDocument.Parse(reservedJson))
+                Ok(reserved.RootElement.GetProperty("code").GetString() == "reserved_hotkey"
+                   && reserved.RootElement.GetProperty("issues")[0].GetProperty("code").GetString() == "reserved_hotkey",
+                    "保留热键冲突应回 reserved_hotkey 且带字段级 issues");
+
+            string invalidJson = AiToolHandlers.Call("ltools_config_patch", "triggers",
+                () => AiToolHandlers.ConfigPatch("triggers", JsonSerializer.SerializeToElement(
+                    new[] { new Dictionary<string, object?>
+                    {
+                        ["op"] = "add", ["path"] = "/rules/-",
+                        ["value"] = new Dictionary<string, object?>
+                        {
+                            ["kind"] = "timer", ["actionRef"] = "ltools.note", ["cron"] = "bad cron",
+                        },
+                    } }), null, null));
+            using (JsonDocument invalid = JsonDocument.Parse(invalidJson))
+                Ok(invalid.RootElement.GetProperty("code").GetString() == "invalid_config"
+                   && invalid.RootElement.GetProperty("issues")[0].GetProperty("code").GetString() == "cron_invalid",
+                    "校验失败应回 invalid_config 且按 issues[].path 定位");
+        }
+        catch (Exception ex)
+        {
+            Ok(false, "config 冒烟失败：" + ex.Message);
+        }
+        finally
+        {
+            ConfigStore.UsePathOnly(oldPath);
+            TriggerRegistry.Load(savedTriggers);
+            HotkeyRegistry.Load(savedHotkeys);
+            try { Directory.Delete(Path.GetDirectoryName(anchor)!, recursive: true); } catch { /* 清理失败不影响结论 */ }
+        }
     }
 
     private static void Skills()

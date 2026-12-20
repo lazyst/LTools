@@ -25,9 +25,9 @@ internal static class KnowledgeSuite
     /// <summary>给 agent 看的类型名（与 <c>units(key)</c> 的 <c>type</c> 字段同一套）。</summary>
     private static readonly string[] TypeNames = { "any", "bool", "list", "number", "object", "text" };
 
-    /// <summary>11 个任务族的探针词；路线页由它们现算，不另留一份页名清单。</summary>
+    /// <summary>12 个任务族的探针词；路线页由它们现算，不另留一份页名清单。</summary>
     private static readonly string[] RouteTasks =
-        { "新建", "改动作", "脚本", "Python", "网页", "界面", "桌面", "流程", "数据", "表单", "服务" };
+        { "新建", "改动作", "脚本", "Python", "网页", "界面", "桌面", "流程", "数据", "表单", "服务", "配置" };
 
     public static void Register(List<SelfTestCase> cases)
     {
@@ -289,8 +289,8 @@ internal static class KnowledgeSuite
     }
 
     /// <summary>
-    /// 体积预算：rules ≤900、11 篇技能与 9 篇字段各按单页预算、
-    /// 知识目录 ≤150,000 字符、页数 40；guide 默认 / brief ≤500、命中任务 ≤600。
+    /// 体积预算：rules ≤900、12 篇技能与 9 篇字段各按单页预算、
+    /// 知识目录 ≤150,000 字符、页数 41；guide 默认 / brief ≤500、命中任务 ≤600。
     /// </summary>
     /// <remarks>
     /// 知识文件按「检出的样子」计量：本机工作副本是 LF，CI 检出是 CRLF，同一份文件差一行 1 字节。
@@ -331,8 +331,8 @@ internal static class KnowledgeSuite
             }
 
             Check.True(total <= 150_000, $"知识目录超过 150,000 字符（{total}）");
-            Check.Equal(40, manifest.Files.Count, "知识目录应有 40 个文件（11 技能 + 9 字段 + rules / api / 17 域页 / cards）");
-            Check.Note($"知识目录 {total} 字符 / 150,000；文件 {manifest.Files.Count} / 40");
+            Check.Equal(41, manifest.Files.Count, "知识目录应有 41 个文件（12 技能 + 9 字段 + rules / api / 17 域页 / cards）");
+            Check.Note($"知识目录 {total} 字符 / 150,000；文件 {manifest.Files.Count} / 41");
         }
 
         string guide = AiToolHandlers.Call("ltools_guide", null, () => AiToolHandlers.Guide(null, false));
@@ -360,7 +360,7 @@ internal static class KnowledgeSuite
     }
 
     /// <summary>
-    /// 11 篇技能的单页预算（§3.2）。
+    /// 12 篇技能的单页预算（§3.2）。
     /// </summary>
     /// <remarks>
     /// P2 上调理由：每页多一行读法句 + 三句引导（§4 #8 / #11 / #12），
@@ -380,6 +380,7 @@ internal static class KnowledgeSuite
         yield return ("data", 1820);
         yield return ("forms", 1710);
         yield return ("server", 1530);
+        yield return ("config", 2000);
     }
 
     /// <summary>
@@ -1359,7 +1360,7 @@ internal static class KnowledgeSuite
         }
     }
 
-    /// <summary>11 个任务族都能命中路线，且每条 <c>read.page</c> 真实存在、带 when。</summary>
+    /// <summary>12 个任务族都能命中路线，且每条 <c>read.page</c> 真实存在、带 when。</summary>
     private static void GuideRoutesResolve()
     {
         var pages = new HashSet<string>(StringComparer.Ordinal);
@@ -1380,7 +1381,7 @@ internal static class KnowledgeSuite
         }
 
         Check.Equal(KnowledgePack.SkillCatalog.Length, pages.Count,
-            $"11 个任务族应各指向一篇技能页（实际 {pages.Count}）");
+            $"12 个任务族应各指向一篇技能页（实际 {pages.Count}）");
         foreach (var skill in KnowledgePack.SkillCatalog)
             Check.True(pages.Contains("skills/" + skill.Name), $"技能「{skill.Name}」不在任何 guide 路线里");
         Check.Note("路线页：" + string.Join(" / ", pages.OrderBy(page => page, StringComparer.Ordinal)));
@@ -1538,10 +1539,10 @@ internal static class KnowledgeSuite
         }
     }
 
-    /// <summary>技能页：固定 11 篇；≤120 行；有 ## 小节与「离开」。</summary>
+    /// <summary>技能页：固定 12 篇；≤120 行；有 ## 小节与「离开」。</summary>
     private static void SkillCardShape()
     {
-        Check.Equal(11, KnowledgePack.SkillCatalog.Length, "技能应固定 11 篇");
+        Check.Equal(12, KnowledgePack.SkillCatalog.Length, "技能应固定 12 篇");
 
         foreach (var skill in KnowledgePack.SkillCatalog)
         {
@@ -1650,7 +1651,7 @@ internal static class KnowledgeSuite
                      "ltools_guide", "ltools_knowledge", "ltools_units",
                      "ltools_staging_read", "ltools_staging_edit", "ltools_staging_history", "ltools_staging_restore",
                      "ltools_staging_diff", "ltools_staging_export", "ltools_staging_adoption_preview",
-                     "ltools_apps_search",
+                     "ltools_apps_search", "ltools_config_get", "ltools_config_patch",
                  })
             Check.True(names.Contains(name), $"缺少写作闭环工具：{name}");
 

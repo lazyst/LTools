@@ -244,6 +244,27 @@ internal static class ConfigBundle
         return Read<MacroFile>(MacrosPath(anchorPath), ctx) ?? ToMacros(ctx.GetSeed());
     }
 
+    /// <summary>严格只读 <c>configs/hotkeys.json</c>：存在但坏掉直接抛，不备份、不拿默认值覆盖（MCP 配置读写用）。</summary>
+    internal static HotkeyFile ReadHotkeysStrict(string anchorPath)
+    {
+        var ctx = new LoadContext { Anchor = anchorPath, Strict = true };
+        return Read<HotkeyFile>(HotkeysPath(anchorPath), ctx) ?? ToHotkeys(ctx.GetSeed());
+    }
+
+    /// <summary>严格只读 <c>configs/triggers.json</c>：存在但坏掉直接抛，不备份、不拿默认值覆盖（MCP 配置读写用）。</summary>
+    internal static TriggersFile ReadTriggersStrict(string anchorPath)
+    {
+        var ctx = new LoadContext { Anchor = anchorPath, Strict = true };
+        return Read<TriggersFile>(TriggersPath(anchorPath), ctx) ?? ToTriggers(ctx.GetSeed());
+    }
+
+    /// <summary>严格只读 <c>configs/macros.json</c>：热键校验拿保留热键时用，坏文件不静默回默认。</summary>
+    internal static MacroFile ReadMacrosStrict(string anchorPath)
+    {
+        var ctx = new LoadContext { Anchor = anchorPath, Strict = true };
+        return Read<MacroFile>(MacrosPath(anchorPath), ctx) ?? ToMacros(ctx.GetSeed());
+    }
+
     /// <summary>一次读取里的共享状态：严格模式、是否已回退过、惰性加载的种子。</summary>
     private sealed class LoadContext
     {

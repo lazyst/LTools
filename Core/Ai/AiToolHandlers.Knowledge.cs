@@ -8,7 +8,7 @@ internal static partial class AiToolHandlers
     /// <summary>一条任务路线：任务族 → 任务手册 → 什么时候才读它 → 示例单元。</summary>
     private sealed record Route(string When, string Page, string ReadWhen, string Units);
 
-    /// <summary>任务路由：11 个任务族。`Page` 是这一族唯一的手册；`ReadWhen` 不成立就不读。</summary>
+    /// <summary>任务路由：12 个任务族。`Page` 是这一族唯一的手册；`ReadWhen` 不成立就不读。</summary>
     private static readonly Route[] Routes =
     {
         new("新建 / 组合", "skills/author", "超过 3 个单元，或含条件、循环、子动作",
@@ -29,6 +29,8 @@ internal static partial class AiToolHandlers
             "text.* / data.*"),
         new("表单 / ui.form / 字段", "skills/forms", "多字段、分组、校验", "ui.form"),
         new("服务 / server.http / 路由", "skills/server", "路由带子动作", "server.http"),
+        new("配置 / 改设置 / 自动触发 / 热键 / 绑定 / 预设组", "skills/config",
+            "改设置 / 改自动触发 / 改热键绑定 / 改预设组", "ltools_config_get / ltools_config_patch"),
     };
 
     public static Dictionary<string, object?> Guide(string? task, bool brief)
@@ -38,6 +40,7 @@ internal static partial class AiToolHandlers
         var matched = text.Length == 0 ? new List<Route>() : Routes.Where(route => RouteMatches(route, text)).ToList();
         bool exact = matched.Count > 0;
         bool edit = matched.Any(route => route.Page == "skills/edit");
+        bool config = matched.Any(route => route.Page == "skills/config");
         string shape = RecommendShape(text, matched);
 
         var routes = matched.Take(2)
@@ -67,11 +70,14 @@ internal static partial class AiToolHandlers
             ["next"] = text.Length == 0
                 ? Next("ltools_guide", "先给任务再建草稿；默认脚本动作，单元参数不确定才 units(key)")
                 : exact
-                    ? edit
-                        ? Next("ltools_staging_list",
-                            "改已有动作：先读 skills/edit，staging_list(origin=all) 查同源草稿（baseActionId）；有就 read/edit 原地改，没有才 create(copyFromActionId)")
-                        : Next("ltools_staging_create",
-                            "read.when 成立才读，是全部；否则直写；形态按 shape 与 shapeWhy（默认脚本），见 rules#shape；不问用户；不确定用 units(key)")
+                    ? config
+                        ? Next("ltools_config_get",
+                            "配置读写前先读 skills/config 与当前快照：config_get(domain) 拿 revision，再按 issues[].path 用 config_patch 改；当前支持 triggers / hotkeys")
+                        : edit
+                            ? Next("ltools_staging_list",
+                                "改已有动作：先读 skills/edit，staging_list(origin=all) 查同源草稿（baseActionId）；有就 read/edit 原地改，没有才 create(copyFromActionId)")
+                            : Next("ltools_staging_create",
+                                "read.when 成立才读，是全部；否则直写；形态按 shape 与 shapeWhy（默认脚本），见 rules#shape；不问用户；不确定用 units(key)")
                     : Next("ltools_units", "路线未命中：检索一次；没有就说没有，不换同义词"),
         };
     }

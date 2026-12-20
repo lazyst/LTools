@@ -68,16 +68,16 @@ dotnet run -- --label "P3"          # 复测；同名 label 覆盖
   `shapeWhy` 与首轮 check 一致）、改动作复用同源草稿（guide `next=staging_list`、copy `next=staging_read`、
   `staging_list` 带 `baseActionId` 命中、原地 edit 后同源草稿数不变）。
 - **任务明细**：每条同时记录 `guide.shape`、`guide.shapeWhy`、工具调用序列与结果。
-- **`tools/list` 预算**：≤10,500 token。P0 起 35 个工具全暴露，描述与参数 schema 都保留；
-  9,982 token = `EstimateTokens` 对 40,583 字符的估算（中文按非 ASCII 转义，约放大 1.5 倍）。
-  参数说明不是可压项，允许削减的只有与 `skills` 重复的描述正文。
+- **`tools/list` 预算**：≤10,500 token。P0 起工具全暴露，描述与参数 schema 都保留；
+  现行 37 个工具实测 10,491 token = `EstimateTokens` 对 42,659 字符的估算（中文按非 ASCII 转义，约放大 1.5 倍），
+  仍在 10,500 内（余 9 token）。参数说明不是可压项，允许削减的只有与 `skills` 重复的描述正文。
 - **真实动作库文本往返**：最多 5 份正式动作 `read` → `write(text)` → `read`，
   两次文本必须一字不差。
 
 ## 当前结果
 
 见 [golden-results.md](golden-results.md)：保留 P0 工具面、P4 收口、「形态优化」「形态复核」「暂存区复用」等轮，
-最新一轮 15 / 15 首次通过，tools/list 9,982 token（40,583 字符 / 35 个工具），guide 默认 225 / 命中任务 435 字符，
+最新一轮 15 / 15 首次通过，P1 工具面复测 tools/list 10,491 token（42,659 字符 / 37 个工具），guide 默认 225 / 命中任务 435 字符，
 knowledge 大纲 449 / 单节 350、units 索引 2,950 / 3,600，干净 check 434 字符、错误 check 662、2 步 StepText 238，
 真跑 `state=ok`；形态探针 2 / 2（默认脚本 435 / 组合步骤 389 字符）、改动作复用同源草稿探针 1 / 1。
 知识读取合计 7,562 / 7,600 字符（单任务最大 1,569 / 4,000）。

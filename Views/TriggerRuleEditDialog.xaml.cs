@@ -9,6 +9,8 @@ using System.Windows.Media;
 using LTools.Config;
 using LTools.Features;
 using LTools.Features.Builtin;
+using ParamMode = LTools.Features.TriggerParamMode;
+using ParamSpec = LTools.Features.TriggerParamSpec;
 
 namespace LTools.Views;
 
@@ -20,51 +22,6 @@ namespace LTools.Views;
 /// </summary>
 public partial class TriggerRuleEditDialog : Window
 {
-    /// <summary>动态参数行用哪种输入控件。</summary>
-    private enum ParamMode
-    {
-        Text, Bool, WindowTitle, WindowClass, Process, Folder, FileFilter, Events, Formats,
-    }
-
-    private sealed record ParamSpec(
-        string Key, string Label, bool IsBool, string Default, string Hint,
-        ParamMode Mode = ParamMode.Text);
-
-    /// <summary>三个事件类型的参数表单。新增事件类型只改这张表，不动 XAML。</summary>
-    private static readonly Dictionary<string, ParamSpec[]> EventParams = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["window.foreground"] = new[]
-        {
-            new ParamSpec("title", "窗口标题", false, "", "包含 / regex: 前缀；分号多值", ParamMode.WindowTitle),
-            new ParamSpec("process", "进程名", false, "", "如 chrome.exe", ParamMode.Process),
-            new ParamSpec("class", "窗口类名", false, "", "精确 / 通配", ParamMode.WindowClass),
-            new ParamSpec("prevTitle", "上一个窗口标题", false, "", "用于「从 A 切到 B」；上个真实应用（跳过桌面 / 任务栏 / LTools 自己）", ParamMode.WindowTitle),
-            new ParamSpec("prevProcess", "上一个进程名", false, "", "进程真的换了才触发；如 explorer.exe", ParamMode.Process),
-            new ParamSpec("excludeOwn", "排除自己的窗口", true, "true", "LTools 自己的窗口不触发（也不污染「上一个进程」）"),
-        },
-        ["clipboard.change"] = new[]
-        {
-            new ParamSpec("text", "文本内容", false, "", "包含 / regex: 前缀；非文本格式不参与"),
-            new ParamSpec("formats", "格式", false, "", "全不选 = 全部格式", ParamMode.Formats),
-            new ParamSpec("ignoreOwnWrites", "忽略自己写入", true, "true", "LTools 写剪贴板不触发"),
-        },
-        ["file.change"] = new[]
-        {
-            new ParamSpec("path", "监听目录", false, "", "必填；点「浏览」选目录", ParamMode.Folder),
-            new ParamSpec("filter", "文件名筛选", false, "*.*", "从下拉选常用筛选，也可手填", ParamMode.FileFilter),
-            new ParamSpec("events", "事件类型", false, "created;changed", "勾选要监听的变化", ParamMode.Events),
-            new ParamSpec("includeSubdirectories", "包含子目录", true, "false", ""),
-            new ParamSpec("pathMatch", "路径匹配", false, "", "包含 / regex: 前缀"),
-        },
-    };
-
-    private static readonly Dictionary<string, string> EventVars = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["window.foreground"] = "可用变量：triggerWindowTitle / triggerWindowProcess / triggerWindowClass / triggerWindowHandle / triggerPrevWindowTitle / triggerPrevWindowProcess",
-        ["clipboard.change"] = "可用变量：triggerClipboardText / triggerClipboardFormats",
-        ["file.change"] = "可用变量：triggerFilePath / triggerFileName / triggerFileChange / triggerFileOldPath",
-    };
-
     /// <summary>每行参数配一个「怎么读当前值」的委托，复合控件（勾选组 / 下拉）也能统一收集。</summary>
     private readonly List<(ParamSpec Spec, Func<string> Read)> _paramReads = new();
     /// <summary>剪贴板「文本内容」行右侧的 ⚠ 徽章，只在「非文本时跳过」语义出现时点亮；详情挂 ToolTip。</summary>
@@ -198,7 +155,7 @@ public partial class TriggerRuleEditDialog : Window
         ParamsHost.Children.Clear();
         _textBadge = null;
         string type = SelectedEventType();
-        if (!EventParams.TryGetValue(type, out var specs)) { AvailableVarsText.Text = ""; return; }
+        if (!TriggerRules.EventParams.TryGetValue(type, out var specs)) { AvailableVarsText.Text = ""; return; }
 
         var existing = string.Equals(_rule.EventType, type, StringComparison.OrdinalIgnoreCase)
             ? _rule.Params : null;
@@ -349,7 +306,7 @@ public partial class TriggerRuleEditDialog : Window
             _paramReads.Add((spec, read));
         }
 
-        AvailableVarsText.Text = EventVars.TryGetValue(type, out string? vars)
+        AvailableVarsText.Text = TriggerRules.EventVars.TryGetValue(type, out string? vars)
             ? vars + " · triggerEventType / triggerEventTime / triggerParam"
             : "";
         RefreshSemantics();
@@ -589,7 +546,7 @@ public partial class TriggerRuleEditDialog : Window
     {
         var menu = new ContextMenu();
         var names = new List<string>();
-        if (EventVars.TryGetValue(SelectedEventType(), out string? line))
+        if (TriggerRules.EventVars.TryGetValue(SelectedEventType(), out string? line))
             names.AddRange(line.Replace("可用变量：", "")
                 .Split(new[] { " / " }, StringSplitOptions.RemoveEmptyEntries));
         names.Add("triggerEventType");
@@ -635,31 +592,12 @@ public partial class TriggerRuleEditDialog : Window
     {
         string tag = SelectedKind();
 
-        if (string.IsNullOrWhiteSpace(_actionRef) || !BindingRef.Exists(_actionRef))
-        {
-            ShowError("请选择一个存在的动作或功能。");
-            return;
-        }
-
-        if (tag != "startup" && ActionRegistry.FindById(_actionRef)?.Program?.Resident == true)
-        {
-            ShowError("这个动作是「常驻运行」，只能由「启动后」触发；事件 / 定时请手动启动或换成普通动作。");
-            return;
-        }
-
         string? eventType = null;
         Dictionary<string, string>? eventParams = null;
         if (tag == "event")
         {
             eventType = SelectedEventType();
             eventParams = CollectParams();
-            // 文件系统事件的 path 必填（：路径不存在 / 无权限时规则停用并提示，不静默失败）。
-            if (eventType == "file.change" &&
-                (eventParams == null || !eventParams.TryGetValue("path", out var p) || string.IsNullOrWhiteSpace(p)))
-            {
-                ShowError("文件系统变化规则必须填「监听目录」。");
-                return;
-            }
         }
 
         int? intervalMs = null;
@@ -672,26 +610,13 @@ public partial class TriggerRuleEditDialog : Window
 
         if (tag == "timer")
         {
-            // 三种时间源互斥且优先级 Cron > 间隔 > 每天时刻。
             string cronText = CronBox.Text.Trim();
             string intervalText = IntervalBox.Text.Trim();
             string dailyText = DailyBox.Text.Trim();
+            cron = cronText.Length > 0 ? cronText : null;
+            dailyAt = dailyText.Length > 0 ? dailyText : null;
 
-            if (cronText.Length > 0)
-            {
-                if (intervalText.Length > 0 || dailyText.Length > 0)
-                {
-                    ShowError("Cron 与间隔 / 每天时刻三选一：填了 Cron 请清空上面两项。");
-                    return;
-                }
-                if (!CronSchedule.TryParse(cronText, out string cronError))
-                {
-                    ShowError("Cron 表达式无效：" + cronError);
-                    return;
-                }
-                cron = cronText;
-            }
-            else if (intervalText.Length > 0)
+            if (intervalText.Length > 0)
             {
                 if (!double.TryParse(intervalText, NumberStyles.Float, CultureInfo.InvariantCulture, out double minutes)
                     || minutes <= 0 || minutes * 60000 > int.MaxValue)
@@ -701,37 +626,19 @@ public partial class TriggerRuleEditDialog : Window
                 }
                 intervalMs = (int)Math.Round(minutes * 60000);
             }
-            else if (dailyText.Length > 0)
-            {
-                if (!TryDaily(dailyText, out int _, out int _))
-                {
-                    ShowError("每天时刻请填 HH:mm（如 09:00），小时 0–23、分钟 0–59。");
-                    return;
-                }
-                dailyAt = dailyText;
-            }
-            else
-            {
-                ShowError("定时规则至少要填「间隔分钟」「每天时刻」或「Cron 表达式」之一。");
-                return;
-            }
         }
         else if (tag == "startup")
         {
-            if (!int.TryParse(DelaySecondsBox.Text.Trim(), out delaySeconds) || delaySeconds < 0)
+            if (!int.TryParse(DelaySecondsBox.Text.Trim(), out delaySeconds))
             {
                 ShowError("延迟请填 0 或正整数秒数。");
                 return;
             }
         }
 
-        if (!int.TryParse(DelayMsBox.Text.Trim(), out int delayMs) || delayMs < 0
-            || !int.TryParse(DebounceBox.Text.Trim(), out int debounceMs) || debounceMs < 0
-            || !int.TryParse(ThrottleBox.Text.Trim(), out int throttleMs) || throttleMs < 0)
-        {
-            ShowError("高级参数请填 0 或正整数（毫秒）。");
-            return;
-        }
+        int delayMs = ParseNonNegative(DelayMsBox.Text);
+        int debounceMs = ParseNonNegative(DebounceBox.Text);
+        int throttleMs = ParseNonNegative(ThrottleBox.Text);
 
         var scope = new AppFilter
         {
@@ -765,6 +672,14 @@ public partial class TriggerRuleEditDialog : Window
             LastEditTimeUtc = DateTime.UtcNow.Ticks,
         };
 
+        List<ConfigIssue> issues = TriggerRules.ValidateRule(Result, "/rule");
+        if (issues.Count > 0)
+        {
+            ShowError(issues[0].Message);
+            return;
+        }
+        TriggerRules.Normalize(Result);
+
         // 面板入口的额外门槛（至少一条窗口条件）：不通过就把原因留在底部，对话框不关。
         if (Check?.Invoke(Result) is { Length: > 0 } error)
         {
@@ -774,6 +689,9 @@ public partial class TriggerRuleEditDialog : Window
 
         DialogResult = true;
     }
+
+    private static int ParseNonNegative(string text) =>
+        int.TryParse(text.Trim(), out int value) ? value : -1;
 
     private void Cancel_Click(object sender, RoutedEventArgs e) => DialogResult = false;
 
@@ -789,14 +707,4 @@ public partial class TriggerRuleEditDialog : Window
         .Select(x => x.Trim())
         .Where(x => x.Length > 0)
         .ToList();
-
-    /// <summary>解析 <c>HH:mm</c>（与 TriggerScheduler.TryDaily 同规则）。</summary>
-    private static bool TryDaily(string text, out int hh, out int mm)
-    {
-        hh = mm = 0;
-        var parts = text.Split(':');
-        if (parts.Length != 2) return false;
-        if (!int.TryParse(parts[0], out hh) || !int.TryParse(parts[1], out mm)) return false;
-        return hh is >= 0 and <= 23 && mm is >= 0 and <= 59;
-    }
 }

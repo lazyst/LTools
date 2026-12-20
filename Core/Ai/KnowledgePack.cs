@@ -14,7 +14,7 @@ namespace LTools.Core.Ai;
 /// <code>
 /// ai/knowledge/
 ///   rules.md      边界 / 问不问 / 何时停
-///   skills/       11 篇任务手册
+///   skills/       12 篇任务手册
 ///   fields/       9 篇参数级合同
 ///   api.md        脚本 API 索引；api/&lt;域&gt;.md 单域成员
 ///   units/cards.json 手写卡（运行时与自动生成合并）
@@ -62,6 +62,7 @@ internal static class KnowledgePack
         ("data", "文本与数据", "正则 / JSON / 列表 / 计算 / 类型转换"),
         ("forms", "声明式表单（ui.form）", "字段 / 结果 / 分组 / 校验"),
         ("server", "本机 HTTP 服务", "server.http / 路由 / 口令 / 子动作"),
+        ("config", "配置读写（自动触发 / 热键）", "改设置 / 自动触发 / 热键绑定 / 预设组"),
     };
 
     /// <summary>复杂字段文档（运行时文件名 → 何时读）。</summary>

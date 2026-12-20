@@ -2,7 +2,7 @@
 
 ## 边界（不可越） {#boundary}
 
-正式动作与子动作只读；只写 `staging/` 草稿。采纳只能由用户在面板暂存区点；保存不是采纳。真跑受「允许 AI 真跑」控制；`real_run_disabled` 不重试；`stateUnknown` 先 `staging_check` 读回，不重试。
+正式动作内容只读；草稿与设置域（当前 triggers / hotkeys）经工具读写，写前读、校验失败不落盘、保留热键硬冲突。采纳只能由用户在面板暂存区点；保存不是采纳。真跑受「允许 AI 真跑」控制；`real_run_disabled` 不重试；`stateUnknown` 先 `staging_check` / `config_get` 读回，不重试。
 
 ## 形态 {#shape}
 

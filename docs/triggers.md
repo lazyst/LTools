@@ -90,7 +90,23 @@
 写完只 append 一条（`TriggerStore.Modify`），条件完全相同的才不重复建；总开关关着要在提示里说明暂不生效。
 管理（排序 / 启停 / 删除）只在触发页。
 
-## 9. 硬约束
+## 9. MCP 配置读写（`ltools_config_get / ltools_config_patch`）
+
+标签 `triggers`（只读 / 写整份 `triggers.json` 的规范化 camelCase 视图；写前严格读、带 `revision` 校验），写入口只走
+`Features/Triggers/TriggerRules`（编辑器与 MCP 共用校验 / 事件参数表 / 归一）与 `TriggerStore.Modify`，成功后
+`TriggerService.Reload` 立即重算排程并订阅事件，失败整批零落盘。
+
+- 可写：`/enabled` 总开关；规则用 `/rules/-` 新增、`/rules/@规则` 整条替换 / 删除、`move` 排序（保持 Id 并刷新编辑时间）；
+  规则全部可写字段（`note / enabled / kind / intervalMs / dailyAt / cron / delaySeconds / onlyFirstStartToday /
+  onlyOnAutoStart / eventType / params / actionRef / actionParam / scope / delayMs / debounceMs / throttleMs / skipFurther`）。
+- 只读：`schemaVersion`、`lastEditTimeUtc`、计算属性 `canStartResident`；写入回 `invalid_config`（`issues[].code=readonly_field`）。
+- 校验：`actionRef` 必须存在；常驻动作只允许 `kind=startup`；定时三选一互斥（`intervalMs>0`、Cron 合法、`dailyAt` 为 `HH:mm`）；
+  `eventType` 仅 `window.foreground / clipboard.change / file.change`，参数键必须在事件表内，`file.change` 必填非空 `path`；
+  `delayMs / debounceMs / throttleMs` 非负；新增规则省略 `id` 由 `TriggersFile.NewId()` 生成并回 `assigned`，自带新 Id 拒绝。
+- 同动作 / 同触发方式 / 同事件与参数的重复规则允许并存，写后只在 `warnings` 标 `duplicate_rule`（带 `existingRuleId`）。
+- 坏文件严格读失败回 `config_invalid` 且不改写原文件；`revision` 是规范化 JSON 的 SHA-256（64 位小写 hex）。
+
+## 10. 硬约束
 
 - `DomainPaths` 必须包含 `triggers.json`，否则配置每次都会整份扩写。
 - 宿主只读初始化必须 `TriggerRegistry.Load(cfg)`（照 `HotkeyRegistry.Load`）：触发页只读这份快照，

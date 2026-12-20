@@ -6,12 +6,13 @@ using ModelContextProtocol.Server;
 namespace LTools.Core.Ai;
 
 /// <summary>
-/// MCP 工具面：只有「读正式库（动作 / 子动作）」和「写草稿」，**没有一个能改正式动作或子动作的工具**。
+/// MCP 工具面：正式动作 / 子动作只读；写草稿走暂存区，设置域经配置工具读写（当前支持 triggers / hotkeys）。
+/// 没有直接改正式动作内容或子动作的工具；采纳仍只能由用户在面板暂存区点。
 /// </summary>
 /// <remarks>
 /// 工具名与参数说明是给外部 agent 看的契约；实现都在 <see cref="AiToolHandlers"/>。
-/// 返回统一为 JSON 文本：成功带 <c>ok: true</c>，失败带 <c>ok: false</c> + <c>error</c> + <c>message</c>。
-/// 采纳（草稿 → 正式动作）**只能由用户在面板里点**，这是「AI 碰不到正式库」这条规则唯一的出口。
+/// 返回统一为 JSON 文本：成功带 <c>ok: true</c>，失败带 <c>ok: false</c> + <c>code</c> + <c>message</c>。
+/// 配置写经属主 Store 校验后落盘，失败不写；采纳（草稿 → 正式动作）仍由用户操作。
 /// </remarks>
 [McpServerToolType]
 public sealed class AiTools
@@ -41,6 +42,26 @@ public sealed class AiTools
         [Description("query 按正则")] bool regex = false) =>
         AiToolHandlers.Call("ltools_knowledge", null,
             () => AiToolHandlers.Knowledge(name, query, section, regex));
+
+    [McpServerTool(Name = "ltools_config_get"), Description(
+        "读一个设置域（当前支持 triggers / hotkeys）的规范化 JSON 快照或子树（path 可选，JSON Pointer + @id）；" +
+        "回执带 revision（写时可作 expectedRevision）。只读。")]
+    public static string ConfigGet(
+        [Description("设置域：triggers / hotkeys")] string domain,
+        [Description("可选：JSON Pointer 路径；省略 = 整份域")] string? path = null) =>
+        AiToolHandlers.Call("ltools_config_get", domain, () => AiToolHandlers.ConfigGet(domain, path));
+
+    [McpServerTool(Name = "ltools_config_patch"), Description(
+        "按域打补丁（当前支持 triggers / hotkeys）：ops 1–100 项 {op:add|replace|remove|move, path, value?, from?}；" +
+        "路径同 config_get，新增对象省略 id 由服务端生成并回 assigned；" +
+        "expectedRevision 可选 CAS，requestId 幂等；校验失败不落盘并回 issues[]。")]
+    public static string ConfigPatch(
+        [Description("设置域：triggers / hotkeys")] string domain,
+        [Description("补丁数组：{op, path, value?, from?}")] JsonElement ops,
+        [Description("可选：期望 revision（config_get 的返回值）")] string? expectedRevision = null,
+        string? requestId = null) =>
+        AiToolHandlers.Call("ltools_config_patch", domain,
+            () => AiToolHandlers.ConfigPatch(domain, ops, expectedRevision, requestId));
 
     [McpServerTool(Name = "ltools_units"), Description(
         "查动作单元：query / produces / consumes 给索引（key / 摘要 / 类型）；key / keys 取规格卡。")]
@@ -377,10 +398,18 @@ public sealed class AiTools
         AiToolHandlers.Call("ltools_run_stop", null, () => AiToolHandlers.RunStop(runId));
 }
 
-/// <summary>工具层的可预期错误：<see cref="Code"/> 直接进回执。</summary>
+/// <summary>工具层的可预期错误：<see cref="Code"/> 直接进回执；配置校验问题可带字段级 <see cref="Issues"/>。</summary>
 internal sealed class AiToolException : Exception
 {
-    public AiToolException(string code, string message) : base(message) => Code = code;
+    public AiToolException(string code, string message,
+        IReadOnlyList<LTools.Config.ConfigIssue>? issues = null, string? path = null) : base(message)
+    {
+        Code = code;
+        Issues = issues;
+        Path = path;
+    }
 
     public string Code { get; }
+    public IReadOnlyList<LTools.Config.ConfigIssue>? Issues { get; }
+    public string? Path { get; }
 }

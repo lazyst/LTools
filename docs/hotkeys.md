@@ -127,7 +127,25 @@
 - `ForegroundAppCache`：`SetWinEventHook(EVENT_SYSTEM_FOREGROUND)` 只负责通知换窗口，解析在后台线程；
   按窗口句柄去重（同一窗口的补解析 / 重复事件不再通知）。
 
-## 9. 硬约束
+## 9. MCP 配置读写（`ltools_config_get / ltools_config_patch`）
+
+标签 `hotkeys`（整份 `hotkeys.json` 的规范化 camelCase 视图；写前严格读、可带 `expectedRevision` 做 CAS），写入口经
+`HotkeyStore.Modify` 与共享的 `Features/Hotkeys/HotkeyRules` 校验 / 归一，成功后 `HotkeyRegistry.Load` 立即生效并通知配置变化，
+任一失败整批零落盘。
+
+- 预设组：`/groups/-` 新建、`/groups/@组` 改删、`move` 排序；字段 `name / enabled / scope / filter`；`defaultScope / defaultFilter` 可改。
+- 绑定：`/groups/@组/bindings/-` 新建，`/groups/@组/bindings/@绑定` 改删；跨组用 `move from=/groups/@g1/bindings/@b path=/groups/@g2/bindings/-`。
+  `chord` 非空时必须可解析并 canonical 小写（空串合法但不参与匹配），`actionId` 必须 `BindingRef.Exists`；作用范围与名单按既有 `Normalize` 归一并去空。
+- 只读字段：`schemaVersion / seedVersion / captureSeedVersion / builtIn`（`add / replace / remove / move` 路径或值带 `builtIn` 均拒，
+  整组替换省略 `builtIn` 时服务端沿用旧值）；写入回 `invalid_config`（`readonly_field`）。
+- 内置组（`HotkeySeeding.IsBuiltInGroup`）不可删除（`not_allowed`，`issues[].code=built_in_group`），也不允许把绑定 `move` 进内置组
+  （`not_allowed`，`built_in_target`）；内置组内绑定可改、可删、可新增，组可改名 / 启停 / 改绑。
+- 保留热键硬冲突：与 `macros.json` 的录制 / 普通停止 / 常驻停止（默认 `capslock+f2/f3/f4`）同键且双方启用时回
+  `reserved_hotkey`（字段级定位到 `chord`）；`HotkeyRules.ValidateMacroHotkeys` 给宏侧写入同一口径的对称校验。
+- 非阻断提示进 `warnings`：启用组内启用绑定的普通同键冲突 `hotkey_conflict`（带占用者 `with`）与单键 `bare_key`，均不拦截写入。
+- 新增组 / 绑定省略 `id` 由 `HotkeyFile.NewId()` 生成并回 `assigned`，自带新 Id 拒绝 `client_id`；重复 / 歧义路径回 `invalid_config`（`ambiguous_id`）。
+
+## 10. 硬约束
 
 - 别在钩子里查进程 / 读文件 / 等锁；需要状态就用 `HookMirror` 快照。
 - 别把 CapsLock 的手势加回来；新效果 = 新动作 + 绑定。

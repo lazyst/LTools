@@ -37,6 +37,7 @@ internal static class RuleAttachments
         ["ltools_staging_check"] = new("skills/author", "fix", "fix"),
         ["ltools_staging_run"] = new("skills/author", "run", "run"),
         ["ltools_staging_save"] = new("rules", "boundary", "boundary"),
+        ["ltools_config_patch"] = new("skills/config", "patch", "patch"),
     };
 
     /// <summary>条件分支：同一工具在回执带 <c>stateUnknown</c> 时改挂哪一条（二选一）。</summary>

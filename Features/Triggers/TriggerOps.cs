@@ -106,23 +106,5 @@ internal static class TriggerOps
 
     /// <summary>已有「同一动作 + 同一触发方式 + 同一事件 + 同一组参数」的规则。</summary>
     private static bool HasSameCondition(TriggersFile file, TriggerRule rule) =>
-        file.Rules.Any(existing => SameCondition(existing, rule));
-
-    private static bool SameCondition(TriggerRule a, TriggerRule b)
-    {
-        if (a.Kind != b.Kind) return false;
-        if (!string.Equals(a.ActionRef, b.ActionRef, StringComparison.Ordinal)) return false;
-        if (!string.Equals(a.EventType ?? "", b.EventType ?? "", StringComparison.OrdinalIgnoreCase)) return false;
-
-        var left = a.Params ?? new Dictionary<string, string>();
-        var right = b.Params ?? new Dictionary<string, string>();
-        if (left.Count != right.Count) return false;
-
-        foreach (var (key, value) in left)
-        {
-            if (!right.TryGetValue(key, out string? other)) return false;
-            if (!string.Equals((value ?? "").Trim(), (other ?? "").Trim(), StringComparison.Ordinal)) return false;
-        }
-        return true;
-    }
+        file.Rules.Any(existing => TriggerRules.SameCondition(existing, rule));
 }
