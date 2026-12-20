@@ -232,6 +232,14 @@ public partial class CapturePinWindow
 
         var zoom = MenuFx.Submenu(menu, "缩放");
         zoom.IsEnabled = !_live;
+        zoom.Items.Add(new MenuItem { Header = $"当前 {PinMath.ZoomPercent(_zoom)}%", IsEnabled = false });
+        zoom.Items.Add(new Separator());
+
+        double fitZoom = PinMath.FitZoom(new Size(_baseWidth, _baseHeight), CurrentWorkArea().Size);
+        var fit = new MenuItem { Header = "适应窗口" };
+        fit.Click += (_, _) => SetZoom(fitZoom);
+        zoom.Items.Add(fit);
+
         AddZoom(zoom, "100%", 1);
         AddZoom(zoom, "50%", 0.5);
         AddZoom(zoom, "200%", 2);
@@ -365,7 +373,12 @@ public partial class CapturePinWindow
 
     private void AddZoom(ItemsControl parent, string header, double zoom)
     {
-        var item = new MenuItem { Header = header };
+        var item = new MenuItem
+        {
+            Header = header,
+            IsCheckable = true,
+            IsChecked = Math.Abs(_zoom - zoom) < 0.0005,
+        };
         item.Click += (_, _) => SetZoom(zoom);
         parent.Items.Add(item);
     }

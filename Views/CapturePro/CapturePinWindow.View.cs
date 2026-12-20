@@ -17,7 +17,7 @@ public partial class CapturePinWindow
 
     /// <summary>
     /// 开 / 关局部显示。开：窗口缩成取景框（不超过内容，也不超过工作区），内容居中；
-    /// 关：窗口回到整张图的尺寸，偏移归零。两种切换都以窗口中心为锚，图不会突然跳走。
+    /// 关：窗口回到普通视图（按内容尺寸、装不下夹到工作区），内容居中。两种切换都不跳走。
     /// </summary>
     public void SetViewport(bool on)
     {
@@ -38,8 +38,7 @@ public partial class CapturePinWindow
         }
         else
         {
-            ResizeCentered(content);
-            _pan = default;
+            FitNormalView();
         }
 
         ApplyContent();
@@ -47,6 +46,52 @@ public partial class CapturePinWindow
         ApplyCursor();
         RefreshHoverChrome();
         SyncHiddenTextLayer();          // 取景框里拖动是平移内容，文字划选先收起
+    }
+
+    /// <summary>工作区（窗口所在显示器的 DIP 矩形）。</summary>
+    private Rect CurrentWorkArea() => WindowSizing.WorkAreaOf(this);
+
+    /// <summary>内容在当前缩放下的尺寸是否超过窗口（超过就可以拖动平移看别处）。</summary>
+    internal bool ContentOverflow
+    {
+        get
+        {
+            var content = ContentSize;
+            return content.Width > Width + 0.5 || content.Height > Height + 0.5;
+        }
+    }
+
+    /// <summary>
+    /// 普通贴图回到「装得下就按内容、装不下就夹到工作区」的窗口尺寸，内容居中去中间那块；
+    /// 退出取景框 / 缩略图 / 换内容 / 缩放取消后都走这一处。
+    /// </summary>
+    private void FitNormalView()
+    {
+        var content = ContentSize;
+        var view = PinMath.FitView(content, CurrentWorkArea().Size);
+        ResizeCentered(view);
+        _pan = PinMath.CenterPan(content, new Size(Width, Height));
+    }
+
+    /// <summary>按当前窗口几何算一次缩放的框架落点（普通贴图 / 局部显示共用，见 <see cref="PinMath.ZoomTo"/>）。</summary>
+    private PinMath.ZoomFrame ZoomFrameTo(double zoom, Point at, string? mode)
+    {
+        Rect work = CurrentWorkArea();
+        return PinMath.ZoomTo(new Point(Left, Top), _pan, new Size(Width, Height), _zoom, zoom,
+            new Size(_baseWidth, _baseHeight), at, mode, work.Size, _viewport, work);
+    }
+
+    /// <summary>把缩放结果一次落到窗口与内容上（滚轮 / 菜单 / 快捷键共用，别各写一套）。</summary>
+    private void ApplyZoomFrame(PinMath.ZoomFrame frame)
+    {
+        _zoom = frame.Zoom;
+        _pan = frame.Pan;
+        Width = frame.View.Width;
+        Height = frame.View.Height;
+        Left = frame.Origin.X;
+        Top = frame.Origin.Y;
+        ApplyContent();
+        RefreshHoverChrome();
     }
 
     /// <summary>改窗口尺寸但守住中心（进入 / 退出取景框、缩小到工作区里都用它）。</summary>
@@ -59,6 +104,17 @@ public partial class CapturePinWindow
         Height = Math.Max(1, size.Height);
 
         var box = new Rect(cx - Width / 2, cy - Height / 2, Width, Height);
+        Rect work = CurrentWorkArea();
+        if (work.Width > 0 && work.Height > 0 && Width <= work.Width + 0.5 && Height <= work.Height + 0.5)
+        {
+            // 正常形态（取景框 / 缩略图 / 退出特殊形态）：窗口整块留在工作区里
+            Point placed = PinMath.PlaceWindow(new Point(box.Left, box.Top), new Size(Width, Height), work);
+            Left = placed.X;
+            Top = placed.Y;
+            return;
+        }
+
+        // 比工作区还大（标注覆盖层临时铺满整张图）：守住中心，只保证至少一块留在这个桌面里
         Vector delta = PinMath.ConstrainGroupMove(new Vector(0, 0), new[] { box },
             PinMath.VirtualDesktop, PinMath.KeepVisible);
 
@@ -69,6 +125,8 @@ public partial class CapturePinWindow
     /// <summary>把内容尺寸与偏移写到界面（缩放 / 平移 / 进出取景框 / 缩略图都只调它）。</summary>
     private void ApplyContent()
     {
+        Title = $"贴图 {PinMath.ZoomPercent(_zoom)}%";
+
         // 文字层 / 隐形文字层跟着同一套几何走（源图像素 × _zoom ÷ _scale，平移共用 PanTransform）
         if (_ocrMode || _hiddenTextSelection) ApplyOcrGeometry();
 
@@ -90,15 +148,6 @@ public partial class CapturePinWindow
         Shot.Height = content.Height;
         PanTransform.X = _pan.X;
         PanTransform.Y = _pan.Y;
-    }
-
-    /// <summary>关掉局部显示后窗口还该多大：整张图的尺寸（滚轮 / 菜单换缩放时用）。</summary>
-    private void FitWindowToContent()
-    {
-        if (_viewport || _thumb) return;
-        var content = ContentSize;
-        Width = content.Width;
-        Height = content.Height;
     }
 
     // ============ 缩略图模式 ============
@@ -127,7 +176,7 @@ public partial class CapturePinWindow
         {
             _thumb = false;
             Shot.Stretch = Stretch.Fill;
-            ResizeCentered(ContentSize);              // 回到整张图（缩放与位置都不变）
+            FitNormalView();                      // 回到整张图（缩放不变；装不下才夹到工作区）
         }
 
         ApplyContent();
@@ -156,8 +205,19 @@ public partial class CapturePinWindow
         if (_viewport) SetViewport(false);
         if (Math.Abs(_zoom - 1) > 0.001) SetZoom(1);
 
+        // 覆盖层临时要盖满整张图（物理像素 1:1），窗口在这一步铺到内容全尺寸，不受工作区上限；
+        // 取消或标完都会回到受工作区约束的普通视图（见 ReplaceContent / FitNormalView）。
+        ResizeCentered(ContentSize);
+        _pan = default;
+        ApplyContent();
+
         var result = CaptureSession.TryEdit(_content, PhysicalArea());
-        if (result == null) return;                   // 取消 = 什么都不变
+        if (result == null)
+        {
+            FitNormalView();
+            ApplyContent();
+            return;
+        }
 
         ReplaceContent(result);
     }
@@ -178,7 +238,7 @@ public partial class CapturePinWindow
             Math.Max(2, (int)Math.Round(Width * sx)), Math.Max(2, (int)Math.Round(Height * sy)));
     }
 
-    /// <summary>换掉贴的内容（标注之后）：回到 100% 并按新图尺寸贴合窗口。</summary>
+    /// <summary>换掉贴的内容（标注之后）：回到 100% 并按新图尺寸贴合窗口（受工作区约束）。</summary>
     private void ReplaceContent(BitmapSource image)
     {
         ResetOcrCache();                      // 换图之后旧的文字层对不上了
@@ -190,7 +250,8 @@ public partial class CapturePinWindow
         _baseWidth = Math.Max(1, image.PixelWidth / _scale);
         _baseHeight = Math.Max(1, image.PixelHeight / _scale);
 
-        if (!_viewport && !_thumb) ResizeCentered(ContentSize);
+        if (!_viewport && !_thumb) FitNormalView();
+        else _pan = PinMath.CenterPan(ContentSize, new Size(Width, Height));
         ApplyContent();
         ApplyCursor();
         RefreshHoverChrome();

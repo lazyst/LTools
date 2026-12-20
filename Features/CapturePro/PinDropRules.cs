@@ -89,9 +89,13 @@ internal static class PinDropRules
     /// 尺寸变了才拒——否则换一次内容贴图就跑了。
     /// </para>
     /// </remarks>
+    /// <param name="cap">
+    /// 窗口允许的最大尺寸（工作区）；普通贴图放大后窗口也不超出它，超出的内容靠平移看。
+    /// <c>null</c> = 不夹（老调用 / 测试）。
+    /// </param>
     public static PinReplacePlan Plan(double newBaseWidth, double newBaseHeight, double zoom,
         double left, double top, double width, double height,
-        bool locked, bool viewport, bool thumbnail, Rect desktop)
+        bool locked, bool viewport, bool thumbnail, Rect desktop, Rect? cap = null)
     {
         newBaseWidth = Math.Max(1, newBaseWidth);
         newBaseHeight = Math.Max(1, newBaseHeight);
@@ -105,6 +109,12 @@ internal static class PinDropRules
 
         double targetWidth = Math.Max(1, newBaseWidth * zoom);
         double targetHeight = Math.Max(1, newBaseHeight * zoom);
+        if (cap is { } max && max.Width > 0 && max.Height > 0)
+        {
+            var fitted = PinMath.FitView(new Size(targetWidth, targetHeight), max.Size);
+            targetWidth = fitted.Width;
+            targetHeight = fitted.Height;
+        }
 
         bool sameSize = Math.Abs(targetWidth - width) <= 0.5 && Math.Abs(targetHeight - height) <= 0.5;
         if (locked && !sameSize)

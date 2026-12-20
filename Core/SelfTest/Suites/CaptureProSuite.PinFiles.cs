@@ -153,6 +153,17 @@ internal static partial class CaptureProSuite
         Check.False(viewport.Resized, "取景框不跟内容变尺寸");
         Check.Equal(320.0, viewport.Width, "取景框保留窗口尺寸");
 
+        // 普通贴图窗口也受工作区上限：大图只按工作区开窗（内容超出部分靠平移看）
+        var cap = new Rect(0, 0, 1000, 800);
+        var cappedPlan = PinDropRules.Plan(3000, 2000, 1, 100, 100, 300, 200, false, false, false,
+            desktop, cap);
+        Check.Equal(1000.0, cappedPlan.Width, "替换大图：窗口宽夹到工作区");
+        Check.Equal(800.0, cappedPlan.Height, "替换大图：窗口高夹到工作区");
+        var lockedCapped = PinDropRules.Plan(3000, 2000, 1, 100, 100, 1000, 800, true, false, false,
+            desktop, cap);
+        Check.Equal(PinReplaceReject.None, lockedCapped.Reject,
+            "锁着时同尺寸大图替换不算改几何（窗口都按工作区上限）");
+
         Check.Contains(PinDropRules.Describe(PinReplaceReject.Live), "实时", "实时拒绝有说明");
         Check.Contains(PinDropRules.Describe(PinReplaceReject.Locked), "解锁", "锁定拒绝有说明");
         Check.Equal("", PinDropRules.Describe(PinReplaceReject.None), "成功没有说明");

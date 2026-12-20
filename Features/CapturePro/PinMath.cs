@@ -5,8 +5,8 @@ using System.Windows;
 namespace LTools.Features.CapturePro;
 
 /// <summary>
-/// 贴图窗口的纯计算：缩放 / 不透明度步进、滚轮缩放时的锚点换算、初始落点、
-/// 局部显示的内容偏移、成组移动的位移夹取。
+/// 贴图窗口的纯计算：缩放 / 不透明度步进、一次缩放后的框架落点与平移（<c>ZoomTo</c>）、
+/// 适配比例、初始落点、局部显示的内容偏移、成组移动的位移夹取。
 /// </summary>
 /// <remarks>
 /// 放在这里而不是窗口里，<c>--selftest</c> 才能直接断言（不用开窗口）：
@@ -63,6 +63,87 @@ internal static class PinMath
     public static double ClampZoom(double zoom) => Math.Clamp(zoom, ZoomMin, ZoomMax);
 
     public static double ClampOpacity(double opacity) => Math.Clamp(opacity, OpacityMin, OpacityMax);
+
+    /// <summary>缩放显示用的整数百分比（与 <see cref="ClampZoom"/> 同口径）。</summary>
+    public static int ZoomPercent(double zoom) => (int)Math.Round(ClampZoom(zoom) * 100);
+
+    /// <summary>内容在当前缩放下的 DIP 尺寸（至少 1）。</summary>
+    public static Size ContentSize(Size baseContent, double zoom)
+    {
+        double z = ClampZoom(zoom);
+        return new Size(Math.Max(1, baseContent.Width * z), Math.Max(1, baseContent.Height * z));
+    }
+
+    /// <summary>普通贴图的窗口尺寸：内容装得下就按内容，装不下夹到工作区（超出部分靠平移看）。</summary>
+    public static Size FitView(Size content, Size workArea) => new(
+        Math.Max(1, Math.Min(content.Width, Math.Max(1, workArea.Width))),
+        Math.Max(1, Math.Min(content.Height, Math.Max(1, workArea.Height))));
+
+    /// <summary>把窗口左上角夹进工作区（窗口比工作区还大时贴左上，不甩出屏幕）。</summary>
+    public static Point PlaceWindow(Point origin, Size view, Rect workArea)
+    {
+        if (workArea.Width <= 0 || workArea.Height <= 0) return origin;
+        double maxLeft = Math.Max(workArea.Left, workArea.Right - Math.Max(1, view.Width));
+        double maxTop = Math.Max(workArea.Top, workArea.Bottom - Math.Max(1, view.Height));
+        return new Point(
+            Math.Clamp(origin.X, workArea.Left, maxLeft),
+            Math.Clamp(origin.Y, workArea.Top, maxTop));
+    }
+
+    /// <summary>菜单「适应窗口」：装不下就等比缩到工作区，装得下保持 100%（不放大）。</summary>
+    public static double FitZoom(Size baseContent, Size workArea)
+    {
+        if (baseContent.Width <= 0 || baseContent.Height <= 0) return 1;
+        if (workArea.Width <= 0 || workArea.Height <= 0) return 1;
+        double fit = Math.Min(1, Math.Min(workArea.Width / baseContent.Width,
+            workArea.Height / baseContent.Height));
+        return ClampZoom(fit);
+    }
+
+    /// <summary>缩放后整个贴图框架的落点与平移（纯数据，自检直接断言）。</summary>
+    public readonly record struct ZoomFrame(double Zoom, Point Origin, Size View, Vector Pan);
+
+    /// <summary>
+    /// 一次缩放的完整几何：窗口左上角 / 尺寸与内容平移（普通贴图窗口不超工作区、取景框尺寸不变）。
+    /// 保证 <paramref name="at"/> 下的内容点（光标或中心）在屏幕上不跳；缩小到内容小于窗口时居中。
+    /// </summary>
+    /// <param name="origin">缩放前窗口左上角（DIP）。</param>
+    /// <param name="pan">缩放前内容相对窗口的偏移（DIP）。</param>
+    /// <param name="view">缩放前窗口尺寸（DIP）。</param>
+    /// <param name="baseContent">100% 下的内容尺寸（DIP）。</param>
+    /// <param name="maxView">普通贴图窗口的最大尺寸（工作区）。</param>
+    /// <param name="fixedView">局部显示：窗口尺寸固定不跟图走。</param>
+    /// <param name="workArea">工作区；窗口左上角夹在里面，不把图撑出屏幕。</param>
+    public static ZoomFrame ZoomTo(
+        Point origin, Vector pan, Size view, double oldZoom, double newZoom,
+        Size baseContent, Point at, string? mode, Size maxView, bool fixedView, Rect? workArea = null)
+    {
+        double from = oldZoom > 0.0001 ? oldZoom : 1;
+        double to = ClampZoom(newZoom);
+        Size content = ContentSize(baseContent, to);
+        Size nextView = fixedView
+            ? new Size(Math.Max(1, view.Width), Math.Max(1, view.Height))
+            : FitView(content, maxView);
+
+        var (rx, ry) = Ratio(view, mode, at);
+        var oldAnchor = new Point(rx * view.Width, ry * view.Height);
+        var newAnchor = new Point(rx * nextView.Width, ry * nextView.Height);
+
+        // 先按锚点算窗口该往哪挪；撞到工作区边缘就把窗口夹回去，同一屏内用平移补偿锚点
+        var tentative = new Point(
+            origin.X + oldAnchor.X - newAnchor.X,
+            origin.Y + oldAnchor.Y - newAnchor.Y);
+        Point placed = workArea is { } work ? PlaceWindow(tentative, nextView, work) : tentative;
+
+        double anchorX = newAnchor.X + (tentative.X - placed.X);
+        double anchorY = newAnchor.Y + (tentative.Y - placed.Y);
+        double scale = to / from;
+        var rawPan = new Vector(
+            anchorX - (oldAnchor.X - pan.X) * scale,
+            anchorY - (oldAnchor.Y - pan.Y) * scale);
+
+        return new ZoomFrame(to, placed, nextView, ClampPan(rawPan, content, nextView));
+    }
 
     /// <summary>
     /// 缩放后窗口左上角该放哪：让窗口里 <paramref name="at"/> 那个点（DIP）缩放前后**落在同一处屏幕位置**。

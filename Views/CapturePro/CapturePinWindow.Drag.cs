@@ -131,7 +131,10 @@ public partial class CapturePinWindow
         }
     }
 
-    private bool IsPanGesture() => _viewport && (Keyboard.Modifiers & ModifierKeys.Control) == 0;
+    // 局部显示一律拖动平移；普通贴图只有内容超出窗口（放大后 / 超大 100%）时才平移，
+    // 装得下时拖动仍是移动窗口（既有手势不变）。
+    private bool IsPanGesture() => (Keyboard.Modifiers & ModifierKeys.Control) == 0
+                                   && (_viewport || ContentOverflow);
 
     /// <summary>
     /// 拖到光标的这个**屏幕**位置（DIP）。位移一律是「现在 − 按下时」，
@@ -282,31 +285,12 @@ public partial class CapturePinWindow
         double next = PinMath.NextZoom(_zoom, e.Delta, PinSettings.ZoomStepPercent);
         if (Math.Abs(next - _zoom) < 0.0001) return;
 
+        // 普通贴图与局部显示同一条缩放几何：锚点不动、窗口不超出工作区、超出部分靠平移看
         Point at = e.GetPosition(this);
-        string mode = PinSettings.ZoomMode;
-
-        if (_viewport)
-        {
-            // 取景框不跟图走：只换内容缩放，再用锚点算出该看哪一块
-            Point anchor = PinMath.AnchorPoint(new Size(Width, Height), mode, at);
-            Vector pan = PinMath.ZoomAnchoredPan(_pan, anchor, _zoom, next);
-            ApplyZoom(next);
-            _pan = PinMath.ClampPan(pan, ContentSize, new Size(Width, Height));
-            ApplyContent();
-            return;
-        }
-
-        var origin = new Point(Left, Top);
-        var oldSize = new Size(Width, Height);
-
-        ApplyZoom(next);
-
-        Point moved = PinMath.AnchoredOrigin(origin, oldSize, new Size(Width, Height), at, mode);
-        Left = moved.X;
-        Top = moved.Y;
+        ApplyZoomFrame(ZoomFrameTo(next, at, PinSettings.ZoomMode));
     }
 
-    /// <summary>换缩放（滚轮与右键菜单共用；菜单点完按窗口中心锚定）。</summary>
+    /// <summary>换缩放（滚轮与右键菜单共用；菜单 / 快捷键按窗口中心锚定）。</summary>
     public void SetZoom(double zoom)
     {
         if (_live) return;                    // 实时那块永远 100%：缩放会让尺寸与选区对不上
@@ -315,34 +299,9 @@ public partial class CapturePinWindow
         if (_thumb) SetThumbnail(false);      // 缩略图里改缩放 = 先还原（方块里缩放没有意义）
         double target = PinMath.ClampZoom(zoom);
 
-        if (_viewport)
-        {
-            var center = new Point(Width / 2, Height / 2);
-            Vector pan = PinMath.ZoomAnchoredPan(_pan, center, _zoom, target);
-            ApplyZoom(target);
-            _pan = PinMath.ClampPan(pan, ContentSize, new Size(Width, Height));
-            ApplyContent();
-            return;
-        }
-
-        var anchor = new Point(ActualWidth / 2, ActualHeight / 2);
-        var origin = new Point(Left, Top);
-        var oldSize = new Size(Width, Height);
-
-        ApplyZoom(target);
-
-        // 菜单里的缩放固定以窗口中心为锚（滚轮才按 PinSettings.ZoomMode）
-        Point moved = PinMath.AnchoredOrigin(origin, oldSize, new Size(Width, Height), anchor,
-            PinSettings.ZoomCenter);
-        Left = moved.X;
-        Top = moved.Y;
-    }
-
-    private void ApplyZoom(double zoom)
-    {
-        _zoom = PinMath.ClampZoom(zoom);
-        FitWindowToContent();      // 局部显示里是空操作：取景框大小不跟图走
-        ApplyContent();
+        double w = Width > 0 ? Width : ActualWidth;
+        double h = Height > 0 ? Height : ActualHeight;
+        ApplyZoomFrame(ZoomFrameTo(target, new Point(w / 2, h / 2), PinSettings.ZoomCenter));
     }
 
     private void Window_MouseEnter(object sender, MouseEventArgs e)
@@ -380,9 +339,15 @@ public partial class CapturePinWindow
             ? Visibility.Visible
             : Visibility.Collapsed;
 
-        if (hover && _viewport && !_thumb)
+        string percent = PinMath.ZoomPercent(_zoom) + "%";
+        bool zoomed = Math.Abs(_zoom - 1) > 0.005;
+        if (hover && !_thumb && (_viewport || zoomed))
         {
-            ViewHintText.Text = "局部显示 · 拖动看别处 · Ctrl 拖动移窗口";
+            ViewHintText.Text = _viewport
+                ? $"局部显示 · {percent} · 拖动看别处 · Ctrl 拖动移窗口"
+                : ContentOverflow
+                    ? $"缩放 {percent} · 拖动平移 · Ctrl 拖动拖出"
+                    : $"缩放 {percent} · 拖动移动 · Ctrl 拖动拖出";
             ViewHint.Visibility = Visibility.Visible;
         }
         else

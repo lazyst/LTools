@@ -127,10 +127,15 @@ public partial class CapturePinWindow : Window
 
         var rect = PinMath.PlaceAt(new Rect(area.X, area.Y, area.Width, area.Height), _scale);
 
-        Width = Math.Max(1, _baseWidth * _zoom);
-        Height = Math.Max(1, _baseHeight * _zoom);
-        Left = rect.X;
-        Top = rect.Y;
+        // 窗口不超出所在显示器工作区：内容比屏大就按工作区开窗、超出部分用平移看（见 PinMath.ZoomTo）
+        Rect work = PinClipboard.WorkAreaDipFor(area, _scale);
+        Size view = PinMath.FitView(ContentSize, work.Size);
+        Width = view.Width;
+        Height = view.Height;
+        _pan = PinMath.ClampPan(default, ContentSize, view);
+        Point origin = PinMath.PlaceWindow(new Point(rect.X, rect.Y), view, work);
+        Left = origin.X;
+        Top = origin.Y;
         ApplyContent();
 
         Area = area;
@@ -177,8 +182,14 @@ public partial class CapturePinWindow : Window
     {
         _baseWidth = Math.Max(1, card.Logical.Width);
         _baseHeight = Math.Max(1, card.Logical.Height);
-        Width = Math.Max(1, _baseWidth * _zoom);
-        Height = Math.Max(1, _baseHeight * _zoom);
+        Rect work = PinClipboard.WorkAreaDipFor(area, _scale);
+        Size view = PinMath.FitView(ContentSize, work.Size);
+        Width = view.Width;
+        Height = view.Height;
+        _pan = PinMath.ClampPan(default, ContentSize, view);
+        Point origin = PinMath.PlaceWindow(new Point(Left, Top), view, work);
+        Left = origin.X;
+        Top = origin.Y;
         _copies = card.Copies;
         _cardKind = card.Kind;
         _cardText = text ?? "";

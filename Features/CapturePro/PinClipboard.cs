@@ -99,10 +99,28 @@ internal static class PinClipboard
     /// <summary>光标所在显示器的工作区（DIP，物理像素按 <paramref name="scale"/> 换算）。</summary>
     internal static Rect WorkAreaDip(double scale)
     {
-        double s = scale > 0 ? scale : 1;
-
         var probe = new Win32.Point();
         Win32.GetCursorPos(out probe);
+        return WorkAreaDipOf(probe, scale);
+    }
+
+    /// <summary>
+    /// 某块物理矩形所在显示器的工作区（DIP）：新贴图要按它夹窗口尺寸与落点，
+    /// 不然多屏 / 光标在别的屏时会拿错工作区。
+    /// </summary>
+    internal static Rect WorkAreaDipFor(Int32Rect physical, double scale)
+    {
+        var probe = new Win32.Point
+        {
+            X = physical.X + Math.Max(0, physical.Width) / 2,
+            Y = physical.Y + Math.Max(0, physical.Height) / 2,
+        };
+        return WorkAreaDipOf(probe, scale);
+    }
+
+    private static Rect WorkAreaDipOf(Win32.Point probe, double scale)
+    {
+        double s = scale > 0 ? scale : 1;
         IntPtr monitor = Win32.MonitorFromPoint(probe, Win32.MonitorDefaultToNearest);
         if (monitor != IntPtr.Zero)
         {

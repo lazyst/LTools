@@ -21,6 +21,7 @@ internal static partial class CaptureProSuite
         PinSettingsNormalize();
         PinWheelSteps();
         PinScaleAnchors();
+        PinZoomFrameCases();
         PinShadowGeometry();
         PinRecordDefaults();
         PinRecognitionSettings();
@@ -265,6 +266,125 @@ internal static partial class CaptureProSuite
         Check.Equal((0.5, 0.5), PinSettings.AnchorRatio(PinSettings.ZoomCenter), "中心比例");
         Check.True(PinSettings.IsMouseAnchor("mouse_position"), "认得出光标锚点");
         Check.False(PinSettings.IsMouseAnchor("center"), "中心不是光标锚点");
+    }
+
+    /// <summary>
+    /// 贴图缩放 / 平移的完整几何（<see cref="PinMath.ZoomTo"/> / FitView / FitZoom / PlaceWindow）：
+    /// 光标锚点不漂、放大后窗口夹在工作区且可平移看全四边、缩小居中、局部显示取景框不变。
+    /// </summary>
+    private static void PinZoomFrameCases()
+    {
+        // ============ 适配：窗口尺寸 / 缩放比例 ============
+        Check.Equal(new Size(400, 300),
+            PinMath.FitView(new Size(400, 300), new Size(1000, 800)), "装得下按内容尺寸");
+        Check.Equal(new Size(1000, 800),
+            PinMath.FitView(new Size(2000, 1500), new Size(1000, 800)), "装不下夹到工作区");
+        Check.Equal(new Size(1, 1),
+            PinMath.FitView(new Size(0, 0), new Size(1000, 800)), "空内容保底 1");
+        Check.Equal(1.0, PinMath.FitZoom(new Size(400, 300), new Size(1000, 800)),
+            "适应窗口：小图不放大（100%）");
+        Check.Equal(0.5, PinMath.FitZoom(new Size(2000, 400), new Size(1000, 1000)),
+            "适应窗口：大图按比例缩");
+        Check.Equal(0.1, PinMath.FitZoom(new Size(100000, 10000), new Size(1000, 1000)),
+            "适应窗口：不越过 10% 下限");
+        Check.Equal(110, PinMath.ZoomPercent(1.1), "缩放百分比按四舍五入显示");
+        Check.Equal(400, PinMath.ZoomPercent(99), "百分比也夹在上限内");
+
+        Check.Equal(new Point(40, 30),
+            PinMath.PlaceWindow(new Point(40, 30), new Size(200, 100), new Rect(0, 0, 1000, 800)),
+            "窗口在工作区里不动");
+        Check.Equal(new Point(800, 700),
+            PinMath.PlaceWindow(new Point(2000, 2000), new Size(200, 100), new Rect(0, 0, 1000, 800)),
+            "窗口右下越界夹回工作区");
+        Check.Equal(new Point(-100, -50),
+            PinMath.PlaceWindow(new Point(-500, -500), new Size(200, 100), new Rect(-100, -50, 1000, 800)),
+            "多屏负坐标工作区也按左上角夹");
+
+        // ============ 普通贴图放大：窗口长到工作区上限，超出部分靠平移 ============
+        var origin = new Point(100, 100);
+        var baseSmall = new Size(100, 50);
+        var f = PinMath.ZoomTo(origin, default, baseSmall, 1, 2, baseSmall,
+            new Point(25, 25), PinSettings.ZoomMousePosition, new Size(1000, 1000), false);
+        Check.Equal(2.0, f.Zoom, "普通放大：缩放到位");
+        Check.Equal(new Size(200, 100), f.View, "普通放大：窗口跟内容长");
+        Check.Equal(new Point(75, 75), f.Origin, "普通放大：窗口左上按光标比例让位");
+        Check.Equal(new Vector(0, 0), f.Pan, "普通放大：还没超窗口不用平移");
+        Check.Equal(f.Origin.X + 25 * 2, origin.X + 25, "普通放大：窗口挪完光标下的屏幕点不动（X）");
+        Check.Equal(f.Origin.Y + 25 * 2, origin.Y + 25, "普通放大：屏幕点不动（Y）");
+
+        // 内容超过工作区上限后窗口不再变大，只换平移；光标下的图像点仍钉在屏幕同一处
+        var baseBig = new Size(1000, 500);
+        var capped = PinMath.ZoomTo(origin, default, baseBig, 1, 2, baseBig,
+            new Point(250, 250), PinSettings.ZoomMousePosition, new Size(1500, 1000), false);
+        Check.Equal(new Size(1500, 1000), capped.View, "放大超屏幕：窗口夹在工作区上限");
+        Check.Equal(new Point(-25, -150), capped.Origin, "放大超屏幕：窗口按锚点左上移");
+        Check.Equal(new Vector(-125, 0), capped.Pan, "放大超屏幕：内容平移补偿锚点");
+        Check.Equal(capped.Origin.X + capped.Pan.X + 250 * 2, origin.X + 250,
+            "放大超屏幕：光标下的内容点屏幕 X 不动");
+        Check.Equal(capped.Origin.Y + capped.Pan.Y + 250 * 2, origin.Y + 250,
+            "放大超屏幕：光标下的内容点屏幕 Y 不动");
+
+        // 窗口被工作区边缘夹住时，用平移补偿（内容超出窗口时锚点仍精确不漂）
+        var edge = PinMath.ZoomTo(new Point(10, 10), default, new Size(400, 400), 1, 1.5,
+            new Size(400, 400), new Point(200, 200), PinSettings.ZoomMousePosition,
+            new Size(500, 500), false, new Rect(0, 0, 500, 500));
+        Check.Equal(new Size(500, 500), edge.View, "贴边放大：窗口按上限");
+        Check.Equal(new Point(0, 0), edge.Origin, "贴边放大：窗口夹进工作区不出去");
+        Check.Equal(new Vector(-90, -90), edge.Pan, "贴边放大：平移补回锚点");
+        Check.Equal(edge.Origin.X + edge.Pan.X + 200 * 1.5, 10 + 200,
+            "贴边放大：光标下的内容点仍在原屏幕位置（X）");
+        Check.Equal(edge.Origin.Y + edge.Pan.Y + 200 * 1.5, 10 + 200,
+            "贴边放大：光标下的内容点仍在原屏幕位置（Y）");
+
+        // 放大后平移夹取的四个边界都能到（左上 / 右下不困在角落）
+        var content = PinMath.ContentSize(new Size(1000, 500), 4);
+        var view = PinMath.FitView(content, new Size(1500, 1000));
+        Check.Equal(new Vector(0, 0), PinMath.ClampPan(new Vector(999, 999), content, view),
+            "放大后可拖到左上看到左边 / 上边");
+        Check.Equal(new Vector(view.Width - content.Width, view.Height - content.Height),
+            PinMath.ClampPan(new Vector(-99999, -99999), content, view),
+            "放大后可拖到右下看到右边 / 下边");
+        Check.Equal(new Vector(-500, -400),
+            PinMath.ClampPan(new Vector(-500, -400), content, view),
+            "放大后中间区域随便停");
+
+        // 缩小：窗口缩回内容尺寸，居中；取景框缩小时内容也居中
+        var shrunk = PinMath.ZoomTo(new Point(50, 50), new Vector(-125, 0), new Size(1500, 1000), 2, 0.25,
+            baseBig, new Point(750, 500), PinSettings.ZoomMousePosition,
+            new Size(1500, 1000), false, new Rect(0, 0, 1920, 1080));
+        Check.Equal(new Size(250, 125), shrunk.View, "缩小：窗口缩回内容尺寸");
+        Check.Equal(new Vector(0, 0), shrunk.Pan, "缩小：内容贴合窗口不偏移");
+
+        var viewportShrink = PinMath.ZoomTo(new Point(200, 200), new Vector(-200, -200),
+            new Size(500, 500), 2, 1, new Size(400, 400), new Point(250, 250),
+            PinSettings.ZoomCenter, new Size(1000, 1000), true);
+        Check.Equal(new Size(500, 500), viewportShrink.View, "局部显示：缩小后取景框尺寸不变");
+        Check.Equal(new Point(200, 200), viewportShrink.Origin, "局部显示：窗口位置不动");
+        Check.Equal(new Vector(50, 50), viewportShrink.Pan, "局部显示：内容比取景框小就居中");
+
+        // 局部显示放大：取景框尺寸不变，只换平移
+        var viewportZoom = PinMath.ZoomTo(new Point(200, 200), new Vector(50, 50),
+            new Size(500, 500), 1, 2, new Size(400, 400), new Point(100, 100),
+            PinSettings.ZoomMousePosition, new Size(1000, 1000), true);
+        Check.Equal(new Size(500, 500), viewportZoom.View, "局部显示：放大不改取景框尺寸");
+        Check.Equal(new Point(200, 200), viewportZoom.Origin, "局部显示：放大窗口位置不动");
+        Check.Equal(viewportZoom.Origin.X + viewportZoom.Pan.X + 50 * 2, 200 + 100,
+            "局部显示：放大后光标下内容不动（X）");
+        Check.Equal(viewportZoom.Origin.Y + viewportZoom.Pan.Y + 50 * 2, 200 + 100,
+            "局部显示：放大后光标下内容不动（Y）");
+
+        // 最大缩放夹到 400%，光标锚点仍按 4 倍算
+        var maxed = PinMath.ZoomTo(origin, default, baseSmall, 1, 99, baseSmall,
+            new Point(50, 25), PinSettings.ZoomCenter, new Size(1000, 1000), false);
+        Check.Equal(4.0, maxed.Zoom, "放大到上限 400%");
+        Check.Equal(new Size(400, 200), maxed.View, "上限下窗口按内容尺寸");
+        Check.Equal(new Point(-50, 25), maxed.Origin, "中心锚点放大：窗口中心屏幕位置不动");
+
+        // 锚点设置：固定角按自己的比例挪窗口（与 AnchoredOrigin 同一口径）
+        var corner = PinMath.ZoomTo(origin, default, baseSmall, 1, 2, baseSmall,
+            new Point(0, 0), PinSettings.ZoomTopRight, new Size(1000, 1000), false);
+        Check.Equal(new Point(0, 100), corner.Origin, "右上角锚点：右上角屏幕位置不动");
+        Check.Equal(new Vector(0, 0), corner.Pan, "右上角锚点：内容平铺不改偏移");
     }
 
     /// <summary>阴影带宽：16 物理像素换 DIP（缩放 125% = 12.8），太小兜底 6，峰值 0.36。</summary>
