@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using LTools.Config;
 using LTools.Core;
+using LTools.Core.Actions;
 using LTools.Features.Builtin;
 
 namespace LTools.Features.Panel;
@@ -90,20 +91,56 @@ internal static class PanelLibrary
     public static bool Save() => Persist();
 
     /// <summary>按 Id 在全局 / 上下文的所有场景（含 <see cref="PanelAreaDto.Common"/>）里找分组。</summary>
-    internal static PanelGroupDto? FindGroup(string? groupId)
+    internal static PanelGroupDto? FindGroup(string? groupId) => FindGroupPlacement(groupId)?.Group;
+
+    /// <summary>落位回执：动作引用插在哪个分组 / 场景的哪个下标。</summary>
+    internal sealed record TilePlacement(string GroupId, string GroupName, string Area,
+        string? SceneId, string SceneName, int Index, bool Added);
+
+    /// <summary>
+    /// 把动作引用追加到分组末尾（已有不重复加），保存并通知面板结构变了。
+    /// 暂存区「采纳到场景」与 MCP <c>ltools_staging_adopt(groupId)</c> 共用这一份。
+    /// </summary>
+    internal static TilePlacement AddTile(string groupId, string actionId)
+    {
+        (PanelGroupDto group, string area, string? sceneId, string sceneName) =
+            FindGroupPlacement(groupId)
+            ?? throw new ActionException("目标分组已经不在了（面板刚被改过？），刷新后再试");
+        if (string.IsNullOrWhiteSpace(actionId))
+            throw new ActionException("动作 Id 为空，不能落位到分组");
+
+        bool added = false;
+        if (!group.Actions.Contains(actionId))
+        {
+            group.Actions.Add(actionId);
+            added = true;
+            if (!Save())
+                throw new ActionException("保存面板配置失败（分组已改，但没写进 panel.json）");
+            ConfigStore.NotifyChanged();   // 面板结构变了，已打开的设置页要跟着刷
+        }
+
+        int index = group.Actions.IndexOf(actionId);
+        return new TilePlacement(group.Id, group.Name, area, sceneId, sceneName, index, added);
+    }
+
+    private static (PanelGroupDto Group, string Area, string? SceneId, string SceneName)? FindGroupPlacement(
+        string? groupId)
     {
         if (string.IsNullOrEmpty(groupId)) return null;
 
         foreach (PanelSceneDto scene in Current.Global.Scenes)
             foreach (PanelGroupDto group in scene.Groups)
-                if (string.Equals(group.Id, groupId, StringComparison.Ordinal)) return group;
+                if (string.Equals(group.Id, groupId, StringComparison.Ordinal))
+                    return (group, "global", scene.Id, scene.Name);
 
         foreach (PanelSceneDto scene in Current.Context.Scenes)
             foreach (PanelGroupDto group in scene.Groups)
-                if (string.Equals(group.Id, groupId, StringComparison.Ordinal)) return group;
+                if (string.Equals(group.Id, groupId, StringComparison.Ordinal))
+                    return (group, "context", scene.Id, scene.Name);
 
         foreach (PanelGroupDto group in Current.Context.Common)
-            if (string.Equals(group.Id, groupId, StringComparison.Ordinal)) return group;
+            if (string.Equals(group.Id, groupId, StringComparison.Ordinal))
+                return (group, "common", null, "通用");
 
         return null;
     }

@@ -38,7 +38,7 @@ internal static class KnowledgeSuite
         cases.Add(new("knowledge", "索引：无命中返回空表", NoMatch));
         cases.Add(new("knowledge", "索引：多词检索按词切分（任一命中）", TokenSearch));
         cases.Add(new("knowledge", "知识包：脚本形态的权限推断写清", ScriptPermissionGuidance));
-        cases.Add(new("knowledge", "工具面：只写草稿，碰不到正式库", ToolSurface));
+        cases.Add(new("knowledge", "工具面：草稿 + 设置域 + 采纳按入口开放，无直接改正式动作内容的写工具", ToolSurface));
         cases.Add(new("knowledge", "文档：顶层页都读得到（rules / api），tools 页已退役", DocsRead));
         cases.Add(new("knowledge", "文档：按小节取（默认清单 / 未知小节列可用）", DocsSections));
         cases.Add(new("knowledge", "索引：requiresHuman 与声明一致", RequiresHumanFlag));
@@ -1652,17 +1652,16 @@ internal static class KnowledgeSuite
                      "ltools_guide", "ltools_knowledge", "ltools_units",
                      "ltools_staging_read", "ltools_staging_edit", "ltools_staging_history", "ltools_staging_restore",
                      "ltools_staging_diff", "ltools_staging_export", "ltools_staging_adoption_preview",
+                     "ltools_staging_adopt", "ltools_staging_delete",
                      "ltools_apps_search", "ltools_config_get", "ltools_config_patch",
                  })
-            Check.True(names.Contains(name), $"缺少写作闭环工具：{name}");
+            Check.True(names.Contains(name), $"缺少写作 / 采纳 / 配置工具：{name}");
 
-        // 仍然没有任何能改正式库的工具。
-        Check.True(!names.Contains("ltools_staging_promote"), "不能有采纳工具");
+        Check.False(names.Contains("ltools_staging_promote"), "旧名 promote 不该出现：工具名是 staging_adopt");
     }
 
     /// <summary>
-    /// 「AI 只写草稿」这条规则的工具面守卫：没有任何工具能改正式动作 / 子动作。
-    /// 采纳只能由用户在面板点——工具面里出现 promote 就等于把这条规则作废了。
+    /// 工具面守卫：正式动作内容没有直接文本 / JSON 写入口；采纳经 <c>staging_adopt</c>（或用户点）走同一份校验与来源哈希。
     /// </summary>
     private static void ToolSurface()
     {
@@ -1678,11 +1677,43 @@ internal static class KnowledgeSuite
 
         foreach (string banned in new[]
                  {
-                     "ltools_staging_promote", "ltools_subactions_write", "ltools_subactions_delete",
+                     "ltools_actions_write", "ltools_actions_update", "ltools_actions_delete",
+                     "ltools_subactions_write", "ltools_subactions_delete",
                      "ltools_staging_write_file", "ltools_staging_read_file", "ltools_staging_delete_file",
                      "ltools_staging_reset",
                  })
-            Check.True(!names.Contains(banned), $"工具面不该再有 {banned}（正式库只有人能写）");
+            Check.True(!names.Contains(banned), $"工具面不该有直接改正式动作内容的写工具 {banned}");
+
+        Check.True(names.Contains("ltools_config_get") && names.Contains("ltools_config_patch"),
+            "八个设置域经 config_get / config_patch 读写");
+        Check.True(names.Contains("ltools_staging_adopt"), "采纳经 staging_adopt（需先 save；同 DraftPromoter / SubActionAdoption）");
+        Check.True(names.Contains("ltools_staging_delete"), "删草稿经 staging_delete（任意草稿，受引用守卫）");
+
+        static string Desc(MemberInfo member) =>
+            member.GetCustomAttribute<DescriptionAttribute>()?.Description ?? "";
+        string adoptDesc = Desc(typeof(AiTools).GetMethod(nameof(AiTools.StagingAdopt))!);
+        Check.Contains(adoptDesc, "mode", "staging_adopt 描述应写 mode");
+        Check.Contains(adoptDesc, "staging_save", "staging_adopt 描述应写保存前置");
+        Check.Contains(adoptDesc, "groupId", "staging_adopt 描述应写 groupId 落位");
+        string deleteDesc = Desc(typeof(AiTools).GetMethod(nameof(AiTools.StagingDelete))!);
+        Check.Contains(deleteDesc, "任意草稿", "staging_delete 描述应写可删任意草稿");
+        Check.Contains(deleteDesc, "referencing", "staging_delete 描述应写引用守卫");
+        string previewDesc = Desc(typeof(AiTools).GetMethod(nameof(AiTools.StagingAdoptionPreview))!);
+        Check.Contains(previewDesc, "只读预检", "adoption_preview 描述应是只读预检");
+        Check.Contains(previewDesc, "staging_adopt", "adoption_preview 描述应指向 staging_adopt");
+
+        // 知识正文不再写旧边界（「采纳只能用户点」「只写暂存区」），并写出新采纳入口。
+        string rulesPage = KnowledgePack.Read("rules");
+        string configPage = KnowledgePack.Read("skills/config");
+        string editPage = KnowledgePack.Read("skills/edit");
+        foreach ((string page, string name) in new[] { (rulesPage, "rules"), (configPage, "skills/config"), (editPage, "skills/edit") })
+        {
+            Check.False(page.Contains("采纳只能由用户", StringComparison.Ordinal), $"{name} 不应再写「采纳只能由用户」");
+            Check.False(page.Contains("只写暂存区", StringComparison.Ordinal), $"{name} 不应再写「只写暂存区」");
+        }
+        Check.Contains(rulesPage, "staging_adopt", "rules#boundary 应写采纳工具 staging_adopt");
+        Check.Contains(configPage, "staging_adopt", "skills/config 应写采纳工具与前置");
+        Check.Contains(editPage, "staging_adopt", "skills/edit 应写保存后可采纳");
 
         Check.True(names.Contains("ltools_browser_inspect"), "浏览器只读工具应暴露给 agent（写 browser.* 前先看页面）");
         Check.True(names.Contains("ltools_browser_open"), "浏览器导航应暴露给 agent（探索时不必建临时动作）");
@@ -2174,7 +2205,7 @@ internal static class KnowledgeSuite
 
     /// <summary>
     /// 草稿卫生：同名未保存草稿只提示 <c>existingDraftId</c>；<c>staging_list</c> 默认只列 agent 的；
-    /// <c>staging_delete</c> 只删 agent 建、未保存、未采纳的——其余拒绝，让用户在面板删。
+    /// <c>staging_delete</c> 可删任意草稿（含用户草稿 / 已保存 / 已采纳），被其他草稿引用的子动作草稿拒删。
     /// </summary>
     private static void DraftHygiene()
     {
@@ -2215,16 +2246,29 @@ internal static class KnowledgeSuite
             Dictionary<string, object?> all = AiToolHandlers.StagingList(null, "all");
             Check.True(all["drafts"] is List<Dictionary<string, object?>> every &&
                        every.Any(row => (string)row["id"]! == user.Id), "origin=all 才列出用户草稿");
-            Check.Equal("not_allowed", CodeOf(() => AiToolHandlers.StagingDelete(user.Id)),
-                "不能删用户的草稿");
+            Check.True((bool)AiToolHandlers.StagingDelete(user.Id)["deleted"]!, "任意草稿：用户草稿也能删");
+            ids.Remove(user.Id);
 
-            // 保存过的不许删；没保存的可以。
+            // 保存过的也能删（P3 放宽）；没保存的照常可删。
             Dictionary<string, object?> check = AiToolHandlers.StagingCheck(firstId);
             AiToolHandlers.StagingSave(firstId, (string)check["revision"]!);
-            Check.Equal("not_allowed", CodeOf(() => AiToolHandlers.StagingDelete(firstId)),
-                "不能删已保存的草稿");
+            Check.True((bool)AiToolHandlers.StagingDelete(firstId)["deleted"]!, "任意草稿：已保存草稿也能删");
+            ids.Remove(firstId);
             Check.True((bool)AiToolHandlers.StagingDelete(secondId)["deleted"]!, "未保存的 agent 草稿可以删");
             ids.Remove(secondId);
+
+            // 可选 CAS：expectedRevision 旧了回 version_conflict，草稿还在。
+            string third = (string)AiToolHandlers.StagingCreate("CAS 草稿", null, null,
+                text: text)["draftId"]!;
+            ids.Add(third);
+            string thirdRevision = DraftStore.Read(third).Revision!;
+            Check.Equal("version_conflict",
+                CodeOf(() => AiToolHandlers.StagingDelete(third, "deadbeefdeadbeefdeadbeefdeadbeef")),
+                "staging_delete 带旧 expectedRevision 回 version_conflict");
+            Check.True(DraftStore.Find(third) != null, "CAS 失败时草稿还在");
+            Check.True((bool)AiToolHandlers.StagingDelete(third, thirdRevision)["deleted"]!,
+                "staging_delete 带正确 expectedRevision 可删");
+            ids.Remove(third);
         }
         finally
         {

@@ -752,7 +752,7 @@ _不要用_：日志、历史、运行记录
 _不要用_：AI 接入（那只指其中 MCP 这一项）、集成、插件
 
 **AI 接入**：
-「连接 → AI 助手」里的本机 MCP 服务（HTTP `127.0.0.1` 或 `--mcp-stdio` 桥），工具面写暂存区与八个设置域（`settings / ui / hotkeys / panel / floating / macros / triggers / ai`），不改正式动作内容。
+「连接 → AI 助手」里的本机 MCP 服务（HTTP `127.0.0.1` 或 `--mcp-stdio` 桥），工具面写暂存区与八个设置域（`settings / ui / hotkeys / panel / floating / macros / triggers / ai`），可经 `staging_adopt`（先 `staging_save`）或用户点采纳草稿；没有直接改正式动作内容的文本 / JSON 写工具。
 _不要用_：AI 插件、助手、机器人
 
 **知识包**：
@@ -766,13 +766,13 @@ _不要用_：提示词库、技能库、规则表、文档库
 
 **草稿**：
 AI 写在 `staging/<id>/` 的候选内容（`program.json` + `files/`），有可重算的 revision。
-AI 用 `staging_read` / `staging_write` / `staging_edit` 读写它的动作文本，不手写 `program.json`。
+AI 用 `staging_read` / `staging_write` / `staging_edit` 读写它的动作文本，不手写 `program.json`；`staging_delete` 可删任意草稿（被引用子动作草稿受引用守卫）。
 `draft.json.kind` 区分**动作草稿**与**公共子动作草稿**；后者变量带方向、固定无常驻 / 动作内子动作。
 _不要用_：临时动作、导入包、草稿动作
 
 **采纳**：
 把草稿提升为正式动作或正式公共子动作：素材进各自的 `files/`，路径不改写。
-动作草稿可采纳到场景；子动作草稿只能采纳为公共子动作或覆盖来源。
+入口是用户在面板暂存区点，或 MCP `ltools_staging_adopt`（先 `staging_save`；`new` 默认新建 / 内容未变复用 / 来源变动另存；`replace` 需来源未被改；动作可给 `groupId` 落位；子动作 `replace` 回 `callers`）。
 _不要用_：导入、应用、合并、保存
 
 **动作选择器**：

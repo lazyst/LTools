@@ -19,8 +19,10 @@ internal sealed class PromoteResult
 /// </summary>
 /// <remarks>
 /// <para>
-/// 这里复刻 Quicker 的三层结构：正式动作<b>只能</b>由用户确认后的采纳产生，MCP 没有直接写正式库的工具。
-/// 写入统一走 <see cref="ConfigStore"/>（内部按需重新加载 → 改 → 保存），避免和设置页并发保存互相覆盖。
+/// 这里复刻 Quicker 的三层结构：正式动作<b>只能</b>由采纳产生（用户在面板暂存区点，或 MCP
+/// <c>ltools_staging_adopt</c> 走同一份 <c>new / replace / 复用</c> 语义）；没有直接改正式动作内容的
+/// 文本 / JSON 写工具。写入统一走 <see cref="ConfigStore"/>（内部按需重新加载 → 改 → 保存），
+/// 避免和设置页并发保存互相覆盖。
 /// </para>
 /// <para>
 /// 图片：草稿 <c>staging/&lt;id&gt;/files/</c> 整体复制进 <c>actions/&lt;actionId&gt;/files/</c>，
@@ -166,25 +168,41 @@ internal static class DraftPromoter
         }
     }
 
-    private static PromoteResult Replace(DraftMeta meta, ActionProgram program, string title, string draftFiles)
-    {
-        string? baseId = meta.BaseActionId;
-        if (string.IsNullOrWhiteSpace(baseId))
-            throw new ActionException("这个草稿不是从正式动作复制的，只能「另存为新动作」");
+    /// <summary>
+    /// 覆盖来源的前置判定：来源不存在 / 无来源哈希 / 复制后被改过都返回原因，可以覆盖返回 null。
+    /// 覆盖采纳与 MCP <c>staging_adopt(mode=replace)</c> 共用同一份比较（<see cref="DraftStore.HashActionContent"/>）。
+    /// </summary>
+    internal static string? ReplaceBlockedReason(DraftMeta meta) => EvaluateReplaceSource(meta).Reason;
 
-        var existing = AiUi.Run(() => ActionRegistry.FindById(baseId))
-            ?? throw new ActionException($"原动作已删除（{baseId}），请另存为新动作");
+    private static (string? Reason, ActionDto? Existing) EvaluateReplaceSource(DraftMeta meta)
+    {
+        string? baseId = meta.BaseActionId?.Trim();
+        if (string.IsNullOrWhiteSpace(baseId))
+            return ("这个草稿不是从正式动作复制的，只能「另存为新动作」", null);
+
+        ActionDto? existing = AiUi.Run(() => ActionRegistry.FindById(baseId));
+        if (existing == null)
+            return ($"原动作已删除（{baseId}），请另存为新动作", null);
 
         if (string.IsNullOrWhiteSpace(meta.BaseSourceHash))
-            throw new ActionException("草稿没有记录来源动作的内容哈希，请另存为新动作");
+            return ("草稿没有记录来源动作的内容哈希，请另存为新动作", null);
 
         var original = AiUi.Run(() => existing.Clone());
         string currentHash = DraftStore.HashActionContent(existing.Id, original.Program ?? new ActionProgram());
         if (!string.Equals(currentHash, meta.BaseSourceHash, StringComparison.OrdinalIgnoreCase))
-            throw new ActionException("原动作在你复制之后已被修改，覆盖会丢掉那些改动；请另存为新动作");
+            return ("原动作在你复制之后已被修改，覆盖会丢掉那些改动；请另存为新动作", null);
+
+        return (null, existing);
+    }
+
+    private static PromoteResult Replace(DraftMeta meta, ActionProgram program, string title, string draftFiles)
+    {
+        (string? reason, ActionDto? existing) = EvaluateReplaceSource(meta);
+        if (reason != null) throw new ActionException(reason);
+        ActionDto original = AiUi.Run(() => existing!.Clone());
 
         string anchor = ConfigStore.ConfigPath;
-        string actionId = existing.Id;
+        string actionId = existing!.Id;
         string actionDir = ActionStore.ActionDir(anchor, actionId);
         string currentFiles = ActionStore.FilesDir(anchor, actionId);
         string suffix = Guid.NewGuid().ToString("N")[..8];

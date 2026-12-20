@@ -2,7 +2,7 @@
 
 ## 边界（不可越） {#boundary}
 
-正式动作内容只读；草稿与八个设置域经工具读写，写前读、校验失败不落盘、保留热键硬冲突。采纳只能由用户在面板暂存区点；保存不是采纳。真跑受「允许 AI 真跑」控制；`real_run_disabled` 不重试；`stateUnknown` 先 `staging_check` / `config_get` 读回，不重试。
+设置经 `config_*` 读写，写前读、失败不落盘、保留热键硬冲突；采纳用 `staging_adopt`（先 `staging_save`；`replace` 需来源未改）。正式动作内容无直接文本/JSON 写工具；真跑受「允许 AI 真跑」控制，`real_run_disabled` 不重试。`stateUnknown` 先读回，不重试。
 
 ## 形态 {#shape}
 

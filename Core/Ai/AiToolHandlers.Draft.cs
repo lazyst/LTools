@@ -689,27 +689,6 @@ internal static partial class AiToolHandlers
         return payload;
     }
 
-    /// <summary>
-    /// 删草稿：只允许删 agent 自己建的（<c>origin=mcp</c>）、还没保存、也没采纳过的；
-    /// 其余一律拒绝并让用户在面板暂存区删——AI 不能替用户清他的东西。
-    /// </summary>
-    public static Dictionary<string, object?> StagingDelete(string draftId)
-    {
-        var meta = DraftStore.Find(draftId) ?? throw new AiToolException("not_found", $"草稿不存在：{draftId}");
-        if (!string.Equals(meta.Origin, "mcp", StringComparison.OrdinalIgnoreCase))
-            throw new AiToolException("not_allowed",
-                $"草稿 {draftId} 不是 agent 建的（origin={meta.Origin}），要删请让用户在面板暂存区删。");
-        if (!string.IsNullOrWhiteSpace(meta.PromotedActionId) || !string.IsNullOrWhiteSpace(meta.PromotedSubActionId))
-            throw new AiToolException("not_allowed",
-                $"草稿 {draftId} 已采纳，不能由 agent 删除；要删请让用户在面板暂存区删。");
-        if (!string.IsNullOrWhiteSpace(meta.SavedRevision))
-            throw new AiToolException("not_allowed",
-                $"草稿 {draftId} 已保存过版本（editVersion={meta.EditVersion}），不能由 agent 删除；要删请让用户在面板暂存区删。");
-
-        DraftStore.Delete(draftId);
-        return new Dictionary<string, object?> { ["deleted"] = true, ["draftId"] = draftId };
-    }
-
     /// <summary>试运行输入变量：JSON 对象「变量名 → 值」；不传 = 用声明里的默认值。</summary>
     private static IReadOnlyDictionary<string, Value>? ParseInputs(JsonElement? inputs)
     {

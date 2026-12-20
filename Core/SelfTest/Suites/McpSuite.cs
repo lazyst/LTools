@@ -375,9 +375,9 @@ internal static class McpSuite
             Check.False(RuleAttachments.Slice("ltools_staging_run", stateUnknown: false)[0]["id"] is "stateUnknown",
                 "常规 run 回执不挂 stateUnknown");
             Check.Contains((string)AiToolHandlers.Knowledge("rules", null, "boundary", false)["content"]!,
-                "正式动作内容只读", "rules 小节可按 id 直接读");
+                "staging_adopt", "rules 小节可按 id 直接读");
             Check.Contains((string)AiToolHandlers.Knowledge("rules", null, "boundary", false)["content"]!,
-                "设置域", "rules#boundary 说明设置域写入边界");
+                "config_*", "rules#boundary 说明设置域写入边界");
             string guide = AiToolHandlers.Call("ltools_guide", null, () => AiToolHandlers.Guide("文本", false));
             Check.False(guide.Contains("\"rules\"", StringComparison.Ordinal), "guide 只回 ruleIds，不挂规则正文");
 

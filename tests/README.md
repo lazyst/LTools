@@ -347,7 +347,7 @@ dotnet run                                # 105 条，约 7 秒
 
 ```powershell
 cd tests\AiSmoke
-dotnet run                                # 117 条；写作闭环 + 配置读写冒烟（建 / 查 / 删临时草稿）
+dotnet run                                # 185 条；写作闭环 + 配置读写 + 采纳 / 删除冒烟（临时锚点 / 暂存区，建 / 查 / 删草稿）
 
 cd tests\AiGolden
 dotnet run -- --label "P1P2 后"           # 14 条 golden task；先启动 LTools（服务已启用）
@@ -355,7 +355,9 @@ dotnet run -- --label "P1P2 后"           # 14 条 golden task；先启动 LToo
 
 - `AiSmoke` 直接调 MCP 工具实现：guide → units → create → patch → check → save → history / diff /
   export / preview → restore → run / run_stop，含 revision 冲突与错误包形状；配置读写（临时锚点走 `config_get / config_patch`，
-  校验 / 冲突 / 保留热键，结束恢复现场）；另守 `tools/list` == 全部工具名（37 个）
+  校验 / 冲突 / 保留热键，结束恢复现场）；采纳 / 删除（`staging_adopt` 的 new 新建 + 落位 / 复用 / 编辑后另存 / replace 与素材替换 /
+  来源已改 / 未保存 / 校验失败 / 子动作 new·replace + callers / pending 守卫 / 非法分组零副作用；`staging_delete` 任意草稿、
+  CAS 冲突与被引用拒删，临时锚点与暂存区目录结束恢复）；另守 `tools/list` == 全部工具名（38 个）
   （含 screenshot / windows_list / process_list / staging_list / staging_delete / ui_preview / probe / health）；
   结束时删除草稿。冒烟会在自己的数据根里临时打开真跑开关，结束恢复原文件。
 - `AiGolden` 用官方 `ModelContextProtocol` 客户端连本机 HTTP MCP，逐条执行 15 条 golden task
@@ -536,7 +538,7 @@ txt 被拒。再用真 `CommandRunner.Run` 跑 `python -X utf8 run.py`、`workdi
 
 ```powershell
 cd tests\StashAdoptSmoke
-dotnet run                                # 67 条，约 2 秒（不弹窗、不动键鼠）
+dotnet run                                # 78 条，约 2 秒（不弹窗、不动键鼠）
 ```
 
 配置与动作清单锚到 `%TEMP%`，草稿走本冒烟自己的 `bin`（`AppPaths.DataRoot`），跑完即删。
@@ -545,6 +547,9 @@ dotnet run                                # 67 条，约 2 秒（不弹窗、不
 （采纳 / 采纳到场景 / 覆盖「X」…），已采纳过时第一项叫「另存为新动作…」。另验设置「动作 · 暂存区」页：
 动作 / 子动作草稿都出现在七列列表（首列批量勾选，默认收起）里、行菜单覆盖全部动作（含子动作菜单与覆盖来源）、
 批量管理进入 / 全选 / 取消全选 / 取消确认不生效 / 确认删除 2 项后列表与计数刷新。
+P3 扩展：`ltools_config_patch` 建全局场景 / 分组并 move 磁贴；`ltools_staging_adopt(new, groupId)` 采纳并落位，
+核对 `panel.json` / `ActionRegistry` / `PromotedActionId` 与 `StashOps.Promote` 同形；同内容再采纳复用不重复加磁贴；
+真 WPF `SuperPanelWindow` 分组视图渲染出新采纳磁贴。
 
 ### `BatchDeleteSmoke`（三页批量删除：真窗口 + 确认框 + 临时数据根）
 

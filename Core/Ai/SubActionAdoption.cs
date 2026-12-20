@@ -7,10 +7,29 @@ namespace LTools.Core.Ai;
 internal sealed record SubActionAdoptionResult(string SubActionId, bool Created);
 
 /// <summary>
-/// 子动作草稿 → 正式公共子动作。只在用户点「采纳」时调用，MCP 没有入口。
+/// 子动作草稿 → 正式公共子动作。面板暂存区点「采纳」与 MCP <c>ltools_staging_adopt</c> 共用同一份语义。
 /// </summary>
 internal static class SubActionAdoption
 {
+    /// <summary>
+    /// 覆盖来源的前置判定：无来源 / 来源已不存在 / 来源哈希变了返回原因，可以覆盖返回 null。
+    /// 覆盖采纳与 MCP <c>staging_adopt(mode=replace)</c> 共用同一份比较。
+    /// </summary>
+    internal static string? ReplaceBlockedReason(DraftMeta meta)
+    {
+        string sourceId = (meta.BaseSubActionId ?? "").Trim();
+        if (sourceId.Length == 0)
+            return "这个草稿不是从已有子动作复制的，只能采纳为新子动作";
+
+        string? current = SubActionStore.Revision(sourceId);
+        if (current == null)
+            return $"来源子动作已不存在（{sourceId}），请另存为新子动作";
+        if (string.IsNullOrWhiteSpace(meta.BaseSourceHash) ||
+            !string.Equals(current, meta.BaseSourceHash, StringComparison.OrdinalIgnoreCase))
+            return "来源子动作在你复制之后已被修改，覆盖会丢掉那些改动；请另存为新子动作";
+        return null;
+    }
+
     /// <summary>
     /// <paramref name="mode"/> = <c>new</c>（新子动作 / 另存为）或 <c>replace</c>（覆盖来源）。
     /// 覆盖前用来源哈希做 CAS；新建时复制草稿 <c>files/</c>。
@@ -44,16 +63,8 @@ internal static class SubActionAdoption
 
         if (replace)
         {
-            if (sourceId.Length == 0)
-                throw new ActionException("这个草稿不是从已有子动作复制的，只能采纳为新子动作");
-
-            string? current = SubActionStore.Revision(sourceId);
-            if (current == null)
-                throw new ActionException($"来源子动作已不存在（{sourceId}），请另存为新子动作");
-            if (string.IsNullOrWhiteSpace(meta.BaseSourceHash) ||
-                !string.Equals(current, meta.BaseSourceHash, StringComparison.OrdinalIgnoreCase))
-                throw new ActionException(
-                    "来源子动作在你复制之后已被修改，覆盖会丢掉那些改动；请另存为新子动作");
+            string? blocked = ReplaceBlockedReason(meta);
+            if (blocked != null) throw new ActionException(blocked);
 
             targetId = sourceId;
             created = false;

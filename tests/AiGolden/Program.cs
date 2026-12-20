@@ -205,7 +205,7 @@ internal static class Program
                 bool budgetsOk = label.Contains("基线", StringComparison.Ordinal) || budgets;
                 Console.WriteLine($"汇总：tasks={allRunnable} run={runOk} roundtrip={roundTripOk} " +
                                   $"tools={tools.Count}/{toolTokens}t 预算={(budgets ? "OK" : "超")} " +
-                                  $"（tools≤10500t，guide≤500/600，knowledge≤700/600，units≤3600，干净 check≤700，错误 check≤1500，StepText≤800）");
+                                  $"（tools≤11000t，guide≤500/600，knowledge≤700/600，units≤3600，干净 check≤700，错误 check≤1500，配置/采纳探针≤2200，StepText≤800）");
                 return allRunnable && runOk && roundTripOk && budgetsOk ? 0 : 1;
             }
         }
@@ -677,9 +677,108 @@ internal static class Program
             await Delete(stepsId);
         }
 
+        rows.Add(await RunConfigAdoptProbe());
         rows.Add(await RunStagedReuseProbe());
 
         return rows;
+    }
+
+    /// <summary>
+    /// 配置 / 采纳探针：guide 命中配置路线 → config_get(panel, /superPanel) 读 revision →
+    /// config_patch 缺路径回 not_found 且零落盘（revision 不变）→ 临时草稿未保存 adopt 回
+    /// draft_not_saved 并清理。全程只读 / 无副作用。
+    /// </summary>
+    private static async Task<ProbeRow> RunConfigAdoptProbe()
+    {
+        int start = Calls.Count;
+        string? id = null;
+        try
+        {
+            JsonElement guide = await Call("ltools_guide", new() { ["task"] = "改设置并采纳草稿", ["brief"] = true });
+            bool routeConfig = guide.TryGetProperty("routes", out JsonElement routes) &&
+                               routes.ValueKind == JsonValueKind.Array &&
+                               routes.EnumerateArray().Any(route =>
+                                   route.TryGetProperty("read", out JsonElement read) &&
+                                   read.TryGetProperty("page", out JsonElement page) &&
+                                   page.GetString() == "skills/config");
+            string nextTool = guide.TryGetProperty("next", out JsonElement next) &&
+                              next.TryGetProperty("tool", out JsonElement nextToolEl)
+                ? nextToolEl.GetString() ?? ""
+                : "";
+            bool guideOk = routeConfig && nextTool == "ltools_config_get";
+
+            JsonElement got = await Call("ltools_config_get", new()
+            {
+                ["domain"] = "panel",
+                ["path"] = "/superPanel",
+            });
+            string revision = got.TryGetProperty("revision", out JsonElement revEl) ? revEl.GetString() ?? "" : "";
+            bool getOk = revision.Length == 64 && got.TryGetProperty("value", out _);
+
+            JsonElement bad = await Call("ltools_config_patch", new()
+            {
+                ["domain"] = "panel",
+                ["ops"] = new[]
+                {
+                    new Dictionary<string, object?>
+                    {
+                        ["op"] = "replace",
+                        ["path"] = "/superPanel/noSuchField",
+                        ["value"] = 1,
+                    },
+                },
+                ["requestId"] = "golden-config-probe-" + Guid.NewGuid().ToString("N")[..8],
+            }, allowError: true);
+            string code = bad.TryGetProperty("code", out JsonElement codeEl) ? codeEl.GetString() ?? "" : "";
+            bool badOk = bad.TryGetProperty("ok", out JsonElement badOkEl) &&
+                         badOkEl.ValueKind == JsonValueKind.False && code == "not_found";
+
+            JsonElement after = await Call("ltools_config_get", new()
+            {
+                ["domain"] = "panel",
+                ["path"] = "/superPanel",
+            });
+            string afterRevision = after.TryGetProperty("revision", out JsonElement afterRev)
+                ? afterRev.GetString() ?? ""
+                : "";
+            bool zeroSideEffect = afterRevision == revision;
+
+            JsonElement created = await Call("ltools_staging_create", new()
+            {
+                ["title"] = "Golden · 配置采纳探针",
+                ["description"] = "golden config/adopt probe",
+                ["text"] = """
+                    [action] name="Golden 配置采纳探针"
+                    [steps]
+                    ui.toast text="probe"
+                    """,
+            });
+            id = created.TryGetProperty("draftId", out JsonElement draftId) ? draftId.GetString() : null;
+            if (id != null) Created.Add(id);
+            JsonElement adopt = await Call("ltools_staging_adopt",
+                new() { ["draftId"] = id ?? "" }, allowError: true);
+            string adoptCode = adopt.TryGetProperty("code", out JsonElement adoptCodeEl)
+                ? adoptCodeEl.GetString() ?? ""
+                : "";
+            bool adoptOk = adopt.TryGetProperty("ok", out JsonElement adoptOkEl) &&
+                           adoptOkEl.ValueKind == JsonValueKind.False && adoptCode == "draft_not_saved";
+
+            long chars = Calls.Skip(start).Sum(row => (long)row.ReceiptChars);
+            string detail = $"guide→{(guideOk ? "skills/config·config_get" : "未命中或 next 不对")}；" +
+                            $"config_get panel/superPanel rev={revision.Length}位；" +
+                            $"config_patch 缺路径 code={code} 零落盘={zeroSideEffect}；" +
+                            $"未保存 adopt code={adoptCode}（{chars} 字符）";
+            return new ProbeRow("配置 / 采纳探针", detail, chars,
+                guideOk && getOk && badOk && zeroSideEffect && adoptOk);
+        }
+        catch (Exception ex)
+        {
+            return new ProbeRow("配置 / 采纳探针", "失败：" + ex.Message, 0, false);
+        }
+        finally
+        {
+            if (id != null) await Delete(id);
+        }
     }
 
     /// <summary>
@@ -1058,8 +1157,8 @@ internal static class Program
     private static bool Budgets(RunReport run, out string detail)
     {
         var parts = new List<string>();
-        bool ok = run.ToolTokens <= 10500;
-        parts.Add($"tools {run.ToolTokens}t/10500");
+        bool ok = run.ToolTokens <= 11000;
+        parts.Add($"tools {run.ToolTokens}t/11000");
 
         ProbeRow? clean = run.Probes.FirstOrDefault(probe => probe.Name == "干净 check");
         ProbeRow? bad = run.Probes.FirstOrDefault(probe => probe.Name == "错误 check");
@@ -1095,6 +1194,13 @@ internal static class Program
         {
             ok &= bad.Chars <= 1500;
             parts.Add($"错误 check {bad.Chars}/1500");
+        }
+
+        ProbeRow? configProbe = run.Probes.FirstOrDefault(probe => probe.Name == "配置 / 采纳探针");
+        if (configProbe != null)
+        {
+            ok &= configProbe is { Ok: true, Chars: <= 2200 };
+            parts.Add($"配置/采纳探针 {configProbe.Chars}/2200");
         }
 
         if (stepText is { Chars: > 0 })
@@ -1451,8 +1557,8 @@ internal static class Program
                     : $"| {name} | {target} | {before} | {after} | {status} |");
             }
 
-            Row("tools/list token", "≤10500", baseline.ToolTokens.ToString(), latest.ToolTokens.ToString(),
-                latest.ToolTokens <= 10500);
+            Row("tools/list token", "≤11000", baseline.ToolTokens.ToString(), latest.ToolTokens.ToString(),
+                latest.ToolTokens <= 11000);
 
             TaskRow? BaseTask(string name) => baseline.Tasks.FirstOrDefault(task => task.Name == name);
             TaskRow? LatestTask(string name) => latest.Tasks.FirstOrDefault(task => task.Name == name);
@@ -1471,6 +1577,11 @@ internal static class Program
                 Clean(latest)?.Chars.ToString() ?? "—", Clean(latest) is { Chars: <= 700 });
             Row("错误 check 字符", "≤1500", Bad(baseline)?.Chars.ToString() ?? "—",
                 Bad(latest)?.Chars.ToString() ?? "—", Bad(latest) is { Chars: <= 1500 });
+            ProbeRow? ConfigProbe(RunReport run) =>
+                run.Probes.FirstOrDefault(probe => probe.Name == "配置 / 采纳探针");
+            Row("配置 / 采纳探针字符", "≤2200", ConfigProbe(baseline)?.Chars.ToString() ?? "—",
+                ConfigProbe(latest)?.Chars.ToString() ?? "—",
+                ConfigProbe(latest) is { Ok: true, Chars: <= 2200 });
             Row("2 步 StepText 字符", "≤800", Text(baseline)?.Chars.ToString() ?? "—",
                 Text(latest)?.Chars.ToString() ?? "—", Text(latest) is { Chars: > 0 and <= 800 });
 

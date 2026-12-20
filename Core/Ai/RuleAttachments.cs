@@ -13,6 +13,8 @@ namespace LTools.Core.Ai;
 /// <item><c>staging_check</c> → <c>skills/author#fix</c>：回执带着诊断，规则是「按 fix 改那一处」。</item>
 /// <item><c>staging_run</c> → <c>skills/author#run</c>：真跑与传参（键是 <c>Main</c> 参数名）。</item>
 /// <item><c>staging_save</c> → <c>rules#boundary</c>：冻结后最容易把「保存」当成「采纳」。</item>
+/// <item><c>config_patch</c> → <c>skills/config#patch</c>：补丁路径与零落盘。</item>
+/// <item><c>staging_adopt</c> → <c>skills/config#adopt</c>：保存前置、new / replace / 复用与落位。</item>
 /// </list>
 /// <c>staging_run</c> 的错误回执带 <c>stateUnknown</c> 时改挂 <c>rules#boundary</c> 第 3 句，二选一。
 /// 只挂一条：两条加起来最容易顶破干净 check ≤700 / 错误 check ≤1,500 的预算。
@@ -38,6 +40,7 @@ internal static class RuleAttachments
         ["ltools_staging_run"] = new("skills/author", "run", "run"),
         ["ltools_staging_save"] = new("rules", "boundary", "boundary"),
         ["ltools_config_patch"] = new("skills/config", "patch", "patch"),
+        ["ltools_staging_adopt"] = new("skills/config", "adopt", "adopt"),
     };
 
     /// <summary>条件分支：同一工具在回执带 <c>stateUnknown</c> 时改挂哪一条（二选一）。</summary>

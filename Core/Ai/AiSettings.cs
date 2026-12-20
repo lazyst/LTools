@@ -11,13 +11,15 @@ namespace LTools.Core.Ai;
 /// </summary>
 /// <remarks>
 /// <para>
-/// 这些字段**不进** 应用配置 <c>configs/</c>：它们是一个带令牌的本机服务配置，和用户动作清单是两回事；
-/// 而且总开关只能由用户在设置窗口里改，MCP 工具没有任何写它的入口。
+/// 这些字段**不进** 应用配置 <c>configs/</c>：它们是一个带令牌的本机服务配置，和用户动作清单是两回事。
+/// 配置域 <c>ai</c> 经 <c>config_get / config_patch</c> 只能改 <see cref="Enabled"/> / <see cref="Port"/>；
+/// <see cref="AllowRealRun"/> 与 <see cref="Token"/> 只读（真跑闸门与重置令牌仍由用户在设置页操作）。
 /// </para>
 /// <para>
 /// **两个开关**：服务开关（<see cref="Enabled"/>）= agent 能连上；真跑开关（<see cref="AllowRealRun"/>）
 /// = 允许在真实环境执行（动键鼠 / 浏览器 / 命令 / 脚本）。关掉真跑时只能读正式库、写草稿、静态校验。
-/// 真正的边界是「AI 碰不到正式库」（采纳只能由用户在面板点）。
+/// 边界是「没有直接改正式动作内容的文本 / JSON 写工具」：草稿经 <c>ltools_staging_adopt</c>（先 save；
+/// replace 需来源未被改）或用户点采纳落正式库。
 /// </para>
 /// <para>
 /// 令牌只存本机、设置页可复制 / 重置、日志与 <c>health</c> 回执里永远打码。

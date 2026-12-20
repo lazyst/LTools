@@ -35,16 +35,36 @@ internal static partial class AiToolHandlers
             var payload = body();
             // 工具自己的回执可能已经带了有意义的 ok（check 的「有没有 error」），别用「调用成功」把它盖掉。
             payload.TryAdd("ok", true);
-            AiAudit.Write(tool, draftId, "ok", Environment.TickCount64 - started);
+            AiAudit.Write(tool, AuditTarget(draftId, OutputIdOf(payload)), "ok",
+                Environment.TickCount64 - started);
             return Serialize(payload);
         }
         catch (Exception ex)
         {
             var (code, message) = Describe(ex, tool);
-            AiAudit.Write(tool, draftId, code, Environment.TickCount64 - started);
             AiToolException? known = ex as AiToolException;
-            return Error(tool, code, message, known?.Issues, known?.Path);
+            AiAudit.Write(tool, AuditTarget(draftId, OutputIdOf(known?.Extra)), code,
+                Environment.TickCount64 - started);
+            return Error(tool, code, message, known?.Issues, known?.Path, known?.Extra);
         }
+    }
+
+    /// <summary>审计目标：草稿 Id，采纳 / 删除等带产物时记成 <c>draftId&gt;actionId</c>（不含空格，解析列不变）。</summary>
+    private static string? AuditTarget(string? draftId, string? outputId)
+    {
+        string draft = (draftId ?? "").Trim();
+        string output = (outputId ?? "").Trim();
+        if (output.Length == 0) return draft;
+        return draft.Length == 0 ? output : $"{draft}>{output}";
+    }
+
+    private static string? OutputIdOf(IEnumerable<KeyValuePair<string, object?>>? fields)
+    {
+        if (fields == null) return null;
+        foreach ((string key, object? value) in fields)
+            if (key is "actionId" or "subActionId" && value is string id && id.Length > 0)
+                return id;
+        return null;
     }
 
     /// <summary>异常 → 回执里的 <c>error</c> 码 + 人话。所有工具（含带图片的回执）共用这一份。</summary>
@@ -68,7 +88,7 @@ internal static partial class AiToolHandlers
     private static readonly HashSet<string> WriteTools = new(StringComparer.Ordinal)
     {
         "ltools_staging_create", "ltools_staging_read", "ltools_staging_write", "ltools_staging_edit", "ltools_staging_save",
-        "ltools_staging_delete", "ltools_staging_restore", "ltools_staging_run", "ltools_run_stop",
+        "ltools_staging_adopt", "ltools_staging_delete", "ltools_staging_restore", "ltools_staging_run", "ltools_run_stop",
         "ltools_config_patch",
     };
 
@@ -111,11 +131,22 @@ internal static partial class AiToolHandlers
         "precondition" => ("前置条件不满足：按 hint 检查环境 / 参数。", new[] { "rules" }, true),
         "not_allowed" => ("目标被业务规则拒绝：看 issues[].message 先改关联项（如内置组 / 保留键 / 最后分组）。",
             new[] { "skills/config" }, false),
+        "referenced_draft" => ("子动作草稿还被其他草稿引用（referencing[]）：先改 / 删引用方草稿再删它。",
+            new[] { "skills/config" }, false),
+        "draft_not_saved" => ("采纳前必须先保存：当前内容还没 staging_save 或保存后又改过，先 ltools_staging_save 再 ltools_staging_adopt。",
+            new[] { "skills/config" }, false),
+        "adopt_blocked" => ("采纳前静态校验有 error：按 issues[].path / message 用 staging_edit 改好，再 save 后采纳。",
+            new[] { "skills/config", "skills/edit" }, true),
+        "pending_subaction_adopt" => ("动作草稿引用了还没采纳的子动作草稿：先对该子动作草稿 staging_adopt(mode=new)，再采纳动作。",
+            new[] { "skills/config" }, false),
+        "source_changed" => ("mode=replace 的来源已被改 / 已删除 / 没有来源哈希：改用 mode=new 另存为新动作，或让用户处理。",
+            new[] { "skills/config" }, false),
         _ => ("先按 docs 读对应文档；仍不确定就把 code / message 告诉用户。", new[] { "rules" }, true),
     };
 
     private static string Error(string tool, string code, string message,
-        IReadOnlyList<LTools.Config.ConfigIssue>? issues = null, string? path = null)
+        IReadOnlyList<LTools.Config.ConfigIssue>? issues = null, string? path = null,
+        IReadOnlyDictionary<string, object?>? extra = null)
     {
         var (hint, docs, retryable) = Advice(code);
         bool stateUnknown = code == "internal_error" && WriteTools.Contains(tool);
@@ -131,6 +162,8 @@ internal static partial class AiToolHandlers
         };
         if (issues is { Count: > 0 }) payload["issues"] = LTools.Core.Ai.ConfigPatch.IssueRows(issues);
         if (!string.IsNullOrWhiteSpace(path)) payload["path"] = path;
+        if (extra != null)
+            foreach ((string key, object? value) in extra) payload[key] = value;
         // 只有带分支的工具（staging_run）在 stateUnknown 时改挂那一条：先 check 读回，不重试。
         if (stateUnknown && RuleAttachments.HasBranch(tool))
             RuleAttachments.Attach(payload, tool, stateUnknown: true);

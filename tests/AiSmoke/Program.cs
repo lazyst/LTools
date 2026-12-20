@@ -4,12 +4,14 @@ using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Windows;
 using LTools.Config;
 using LTools.Core;
 using LTools.Core.Actions;
 using LTools.Core.Ai;
 using LTools.Core.Link;
 using LTools.Core.Share;
+using LTools.Core.Storage;
 using LTools.Features;
 using LTools.Features.Floating;
 using LTools.Features.Panel;
@@ -34,9 +36,13 @@ internal static class Program
         flow.delay ms=1
         """;
 
+    [STAThread]
     private static async Task<int> Main()
     {
         Console.OutputEncoding = System.Text.Encoding.UTF8;
+        // 采纳走 DraftPromoter → AiUi.Run（真实 MCP 回调线程投递到 UI Dispatcher）；控制台冒烟也准备一个 Application。
+        if (Application.Current == null)
+            _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
 
         // 试运行 / 探针要真跑：冒烟在自己的数据根里临时打开开关，结束恢复原文件。
         string? settingsBackup = EnableRealRun();
@@ -52,6 +58,7 @@ internal static class Program
             GuideAndUnits();
             Skills();
             ConfigSmoke();
+            AdoptSmoke();
             ToolSurface(id);
 
             // 读：整份文本 + 按行切片。
@@ -174,7 +181,7 @@ internal static class Program
         {
             try
             {
-                // 清理是测试自用：主冒烟草稿已保存过，工具层的 staging_delete 会（正确地）拒绝。
+                // 清理是测试自用：主冒烟草稿已保存过，现在工具层也能删；清理走 DraftStore 避免依赖回执。
                 DraftStore.Delete(id);
                 Ok(true, "清理冒烟草稿");
             }
@@ -804,6 +811,349 @@ internal static class Program
             }
             catch { /* 恢复 ai 文件失败由主流程报告 */ }
             try { Directory.Delete(Path.GetDirectoryName(anchor)!, recursive: true); } catch { /* 清理失败不影响结论 */ }
+        }
+    }
+
+    /// <summary>
+    /// P3 采纳 / 删除冒烟：临时锚点 + 临时暂存区 / 子动作目录，走 staging_create / save / adopt（new 新建 + 落位、
+    /// 复用幂等、编辑后另存、replace 与素材替换、来源已改）、子动作 new / replace + callers、pending / 校验失败 /
+    /// 未保存守卫、非法分组零副作用、删任意草稿与被引用拒删。结束恢复现场。
+    /// </summary>
+    private static void AdoptSmoke()
+    {
+        static object? StaticField(Type type, string name) =>
+            type.GetField(name, BindingFlags.NonPublic | BindingFlags.Static)?.GetValue(null);
+
+        static void SetStaticField(Type type, string name, object? value) =>
+            type.GetField(name, BindingFlags.NonPublic | BindingFlags.Static)?.SetValue(null, value);
+
+        static void Expect(string code, Action action, string what)
+        {
+            try
+            {
+                action();
+                Ok(false, what + $"（应失败 {code}，实际没抛错）");
+            }
+            catch (AiToolException ex)
+            {
+                Ok(ex.Code == code, what + $"（{ex.Code}）");
+            }
+            catch (Exception ex)
+            {
+                Ok(false, what + $"（异常类型不对：{ex.GetType().Name}：{ex.Message}）");
+            }
+        }
+
+        static ActionProgram SubProgram(string id, string text)
+        {
+            var program = new ActionProgram { Id = id, Name = text };
+            program.Variables.Add(new VariableDef
+            {
+                Key = "out", Type = ValueKind.text, Direction = VariableDirection.output,
+            });
+            program.Steps.Add(Step.Of("flow.set").WithText("name", "out").WithText("value", text));
+            program.Steps.Add(Step.Of("flow.return"));
+            return program;
+        }
+
+        static ActionProgram CallerProgram(string id, string subActionId, string name)
+        {
+            var program = new ActionProgram { Id = id, Name = name };
+            program.Steps.Add(Step.Of("sub.run").WithText("subAction", subActionId));
+            return program;
+        }
+
+        string anchor = Path.Combine(Path.GetTempPath(), "ltools-ai-smoke-adopt",
+            Guid.NewGuid().ToString("N")[..8], "LTools.json");
+        string root = Path.GetDirectoryName(anchor)!;
+        const string groupId = "adopt-g1";
+        string oldPath = ConfigStore.ConfigPath;
+        string oldAnchor = ActionStore.Anchor;
+        List<ActionDto> savedActions = ActionRegistry.All.ToList();
+        PanelConfig savedPanel = PanelLibrary.Current;
+        int savedPanelRevision = PanelLibrary.Revision;
+        object? savedPanelPath = StaticField(typeof(PanelLibrary), "_path");
+        using IDisposable staging = DraftStore.UseDirectoryForTests(Path.Combine(root, "staging"));
+        using IDisposable subactions = SubActionStore.UseDirectoryForTests(Path.Combine(root, "subactions"));
+        try
+        {
+            ActionLibrary.ReplaceAll(Array.Empty<ActionDto>());
+            Directory.CreateDirectory(ConfigBundle.ConfigDir(anchor));
+            Directory.CreateDirectory(Path.Combine(root, "actions"));
+            ConfigBundle.WriteSettings(anchor, new SettingsFile());
+            ConfigBundle.WriteUi(anchor, new UiStateFile());
+            ConfigBundle.WriteHotkeys(anchor, new HotkeyFile());
+            var panelSeed = new PanelFile { Panel = new PanelConfig() };
+            panelSeed.Panel.Global.Scenes.Add(new PanelSceneDto
+            {
+                Id = "g1", Name = "默认", Groups = new() { new() { Id = groupId, Name = "开始" } },
+            });
+            panelSeed.Panel.Global.ActiveSceneId = "g1";
+            panelSeed.Panel.Context.Common.Add(new PanelGroupDto { Id = "common1", Name = "常用" });
+            ConfigBundle.WritePanel(anchor, panelSeed);
+            ConfigBundle.WriteFloating(anchor, new FloatingFile());
+            ConfigBundle.WriteMacros(anchor, new MacroFile());
+            ConfigBundle.WriteTriggers(anchor, new TriggersFile());
+            ConfigStore.UsePathOnly(anchor);
+            ActionStore.Anchor = anchor;
+            PanelLibrary.Initialize(anchor);
+
+            int CountActions() => Directory.Exists(Path.Combine(root, "actions"))
+                ? Directory.GetDirectories(Path.Combine(root, "actions")).Length
+                : 0;
+            void Save(string draftId) =>
+                AiToolHandlers.StagingSave(draftId, DraftStore.Read(draftId).Revision!);
+
+            // ===== 动作：未保存 → 保存 → new + 落位 =====
+            const string actionText = """
+                [action] name="冒烟采纳动作"
+                [steps]
+                ui.toast text="v1"
+                """;
+            Dictionary<string, object?> created = AiToolHandlers.StagingCreate("冒烟采纳动作", "adopt smoke", null,
+                text: actionText);
+            string id = (string)created["draftId"]!;
+            Expect("draft_not_saved", () => AiToolHandlers.StagingAdopt(id), "未保存草稿不能采纳");
+            DraftStore.WriteFile(id, "note.txt", Encoding.UTF8.GetBytes("v1"));
+            Save(id);
+
+            Dictionary<string, object?> first = AiToolHandlers.StagingAdopt(id, "new", null, groupId);
+            string actionId = (string)first["actionId"]!;
+            var placed = (Dictionary<string, object?>)first["placed"]!;
+            Ok((string?)first["kind"] == "action" && first["created"] is true && !first.ContainsKey("reused") &&
+               !first.ContainsKey("replaced") && (int)first["files"]! == 1,
+                "adopt(new) 新建动作并回 created + files=1，未发生标志不写");
+            Ok((string?)placed["groupId"] == groupId && (string?)placed["groupName"] == "开始" &&
+               (string?)placed["area"] == "global" && (string?)placed["sceneId"] == "g1" &&
+               (string?)placed["sceneName"] == "默认" && (int)placed["index"]! == 0,
+                "adopt(new, groupId) 落位回执带分组 / 场景 / 下标");
+            Ok(ActionRegistry.FindById(actionId)?.Name == "冒烟采纳动作"
+               && File.ReadAllText(Path.Combine(ActionStore.FilesDir(anchor, actionId), "note.txt")) == "v1"
+               && DraftStore.Find(id)?.PromotedActionId == actionId
+               && PanelLibrary.FindGroup(groupId)!.Actions.SequenceEqual(new[] { actionId }),
+                "adopt(new) 正式动作 / 素材 / PromotedActionId / 分组磁贴一致");
+            Ok(CountActions() == 1, "adopt(new) 只新建 1 个正式动作");
+
+            // 再次 new：内容未变复用同一动作，不重复建、不重复插磁贴。
+            Dictionary<string, object?> second = AiToolHandlers.StagingAdopt(id, "new", null, groupId);
+            Ok(second["reused"] is true && !second.ContainsKey("created") && !second.ContainsKey("replaced") &&
+               (string?)second["actionId"] == actionId && !second.ContainsKey("files"),
+                "同内容再次 adopt(new) 复用同一动作（reused=true，不报 files）");
+            Ok(CountActions() == 1 && PanelLibrary.FindGroup(groupId)!.Actions.Count == 1,
+                "复用不新建动作、同分组不重复加磁贴");
+
+            // requestId 幂等：回放同一回执。
+            Dictionary<string, object?> replay1 = AiToolHandlers.StagingAdopt(id, "new", null, null, "adopt-r1");
+            Dictionary<string, object?> replay2 = AiToolHandlers.StagingAdopt(id, "new", null, null, "adopt-r1");
+            Ok((string?)replay2["requestId"] == "adopt-r1" &&
+               AiToolHandlers.RenderReceipt(replay1) == AiToolHandlers.RenderReceipt(replay2),
+                "同 requestId 回放同一采纳回执");
+
+            // 编辑后再保存：用 new 另存为第二个动作。
+            const string editedText = """
+                [action] name="冒烟采纳改名"
+                [steps]
+                ui.toast text="v2"
+                """;
+            AiToolHandlers.StagingWrite(id, editedText, DraftStore.Read(id).Revision!);
+            Save(id);
+            Dictionary<string, object?> third = AiToolHandlers.StagingAdopt(id, "new");
+            string secondActionId = (string)third["actionId"]!;
+            Ok(third["created"] is true && secondActionId != actionId && CountActions() == 2 &&
+               DraftStore.Find(id)?.PromotedActionId == secondActionId,
+                "已采纳但内容已变 → new 另存为新动作且 PromotedActionId 指向最新");
+
+            // replace：来源复制 → 改内容与素材 → 覆盖同一动作，Id 不变、素材整目录替换。
+            Dictionary<string, object?> copy = AiToolHandlers.StagingCreate("冒烟覆盖动作", null, actionId);
+            string copyId = (string)copy["draftId"]!;
+            AiToolHandlers.StagingWrite(copyId, """
+                [action] name="冒烟覆盖后"
+                [steps]
+                ui.toast text="replaced"
+                """, DraftStore.Read(copyId).Revision!);
+            DraftStore.WriteFile(copyId, "note.txt", Encoding.UTF8.GetBytes("v2"));
+            Save(copyId);
+            Dictionary<string, object?> replaced = AiToolHandlers.StagingAdopt(copyId, "replace");
+            Ok(replaced["replaced"] is true && !replaced.ContainsKey("created") &&
+               !replaced.ContainsKey("reused") &&
+               (string?)replaced["actionId"] == actionId,
+                "adopt(replace) 覆盖来源并保留 actionId");
+            Ok(ActionRegistry.FindById(actionId)?.Name == "冒烟覆盖后" &&
+               File.ReadAllText(Path.Combine(ActionStore.FilesDir(anchor, actionId), "note.txt")) == "v2",
+                "adopt(replace) 更新动作内容并整目录替换素材");
+
+            // 来源被改 → source_changed，不改正式动作。
+            Dictionary<string, object?> copy2 = AiToolHandlers.StagingCreate("冒烟来源冲突", null, actionId);
+            string copy2Id = (string)copy2["draftId"]!;
+            AiToolHandlers.StagingWrite(copy2Id, """
+                [action] name="不该覆盖"
+                [steps]
+                ui.toast text="never"
+                """, DraftStore.Read(copy2Id).Revision!);
+            Save(copy2Id);
+            ActionDto source = ActionRegistry.FindById(actionId)!.Clone();
+            source.Program!.Description = "复制后被改";
+            ConfigStore.UpdateAction(source);
+            ConfigStore.Save();
+            Expect("source_changed", () => AiToolHandlers.StagingAdopt(copy2Id, "replace"),
+                "来源已改 → adopt(replace) 回 source_changed");
+            Ok(ActionRegistry.FindById(actionId)?.Name == "冒烟覆盖后", "source_changed 不改正式动作");
+
+            // 无来源 replace → source_changed。
+            Dictionary<string, object?> fresh = AiToolHandlers.StagingCreate("无来源动作", null, null,
+                text: actionText);
+            string freshId = (string)fresh["draftId"]!;
+            Save(freshId);
+            Expect("source_changed", () => AiToolHandlers.StagingAdopt(freshId, "replace"),
+                "无来源草稿 replace 回 source_changed");
+
+            // 非法分组预检：not_found 且零副作用（不建动作、不改 panel.json）。
+            int actionsBeforeBadGroup = CountActions();
+            byte[] panelBefore = File.ReadAllBytes(Path.Combine(ConfigBundle.ConfigDir(anchor), "panel.json"));
+            Expect("not_found", () => AiToolHandlers.StagingAdopt(freshId, "new", null, "no-such-group"),
+                "非法分组回 not_found");
+            Ok(CountActions() == actionsBeforeBadGroup && DraftStore.Find(freshId)?.PromotedActionId == null &&
+               panelBefore.AsSpan().SequenceEqual(
+                   File.ReadAllBytes(Path.Combine(ConfigBundle.ConfigDir(anchor), "panel.json"))),
+                "非法分组零副作用：不建动作、不记采纳、panel.json 字节不变");
+
+            // 校验失败（模拟已保存修订号对应的那一版内容坏）→ adopt_blocked + issues[]。
+            DraftMeta bad = DraftStore.Create("冒烟坏草稿", null, null, origin: "mcp");
+            AiToolHandlers.StagingWrite(bad.Id,
+                "[action] name=\"冒烟坏草稿\"\n[steps]\nno.such.unit x=1\n", null);
+            string metaPath = DraftStore.MetaPath(bad.Id);
+            JsonNode metaNode = JsonNode.Parse(File.ReadAllText(metaPath, Encoding.UTF8))!;
+            metaNode["savedRevision"] = DraftStore.ComputeRevision(bad.Id);
+            File.WriteAllText(metaPath, metaNode.ToJsonString(), new UTF8Encoding(false));
+            try
+            {
+                AiToolHandlers.StagingAdopt(bad.Id);
+                Ok(false, "校验失败草稿应回 adopt_blocked");
+            }
+            catch (AiToolException ex)
+            {
+                Ok(ex.Code == "adopt_blocked" && ex.Extra != null &&
+                   ex.Extra.TryGetValue("issues", out object? issueObj) &&
+                   issueObj is List<Dictionary<string, object?>> { Count: > 0 } rows &&
+                   rows[0].ContainsKey("path") && rows[0].ContainsKey("message"),
+                    "校验失败 → adopt_blocked + issues[] 带 path / message");
+            }
+
+            // ===== 子动作：未保存 → save → new；groupId 拒绝 =====
+            DraftMeta subDraft = DraftStore.CreateSubAction("冒烟子动作");
+            DraftStore.WriteProgram(subDraft.Id, SubProgram(subDraft.Id, "hi"));
+            Expect("draft_not_saved", () => AiToolHandlers.StagingAdopt(subDraft.Id), "子动作未保存不能采纳");
+            Save(subDraft.Id);
+            Expect("invalid_inputs", () => AiToolHandlers.StagingAdopt(subDraft.Id, "new", null, groupId),
+                "子动作带 groupId 回 invalid_inputs");
+            Dictionary<string, object?> subCreated = AiToolHandlers.StagingAdopt(subDraft.Id, "new");
+            string subActionId = (string)subCreated["subActionId"]!;
+            Ok((string?)subCreated["kind"] == "subaction" && subCreated["created"] is true &&
+               !subCreated.ContainsKey("files") && subActionId == subDraft.Id &&
+               SubActionStore.Exists(subActionId) &&
+               DraftStore.Find(subDraft.Id)?.PromotedSubActionId == subActionId,
+                "子动作 adopt(new) 新建正式子动作（沿用预留 Id，回 created）");
+
+            // 动作调用未采纳的子动作草稿 → pending_subaction_adopt；先采纳子动作后动作可采纳。
+            DraftMeta pendingSub = DraftStore.CreateSubAction("冒烟未采纳子动作");
+            DraftStore.WriteProgram(pendingSub.Id, SubProgram(pendingSub.Id, "pending"));
+            Save(pendingSub.Id);
+            DraftMeta callerDraft = DraftStore.Create("冒烟调用草稿");
+            DraftStore.WriteProgram(callerDraft.Id, CallerProgram(callerDraft.Id, pendingSub.Id, "冒烟调用草稿"));
+            Save(callerDraft.Id);
+            Expect("pending_subaction_adopt", () => AiToolHandlers.StagingAdopt(callerDraft.Id),
+                "引用未采纳子动作草稿 → pending_subaction_adopt");
+            AiToolHandlers.StagingAdopt(pendingSub.Id, "new");
+            Dictionary<string, object?> callerAdopted = AiToolHandlers.StagingAdopt(callerDraft.Id, "new");
+            string callerActionId = (string)callerAdopted["actionId"]!;
+            Ok(ActionRegistry.FindById(callerActionId) != null, "子动作采纳后调用动作可采纳");
+
+            // 子动作 replace + callers / callerCount。
+            DraftMeta replaceSub = DraftStore.CreateSubAction("冒烟覆盖子动作",
+                copyFromSubActionId: pendingSub.Id);
+            DraftStore.WriteProgram(replaceSub.Id, SubProgram(pendingSub.Id, "replaced"));
+            Save(replaceSub.Id);
+            Dictionary<string, object?> subReplaced = AiToolHandlers.StagingAdopt(replaceSub.Id, "replace");
+            Ok(subReplaced["replaced"] is true && !subReplaced.ContainsKey("created") &&
+               (string?)subReplaced["subActionId"] == pendingSub.Id &&
+               (int)subReplaced["callerCount"]! >= 1 &&
+               subReplaced["callers"] is List<Dictionary<string, object?>> { Count: >= 1 } callers &&
+               callers[0].ContainsKey("kind") && callers[0].ContainsKey("owner") &&
+               callers[0].ContainsKey("where") &&
+               SubActionStore.Load(pendingSub.Id)?.Name == "replaced",
+                "子动作 adopt(replace) 保留 Id + 回 callers[] / callerCount");
+
+            DraftMeta freshSub = DraftStore.CreateSubAction("无来源子动作");
+            DraftStore.WriteProgram(freshSub.Id, SubProgram(freshSub.Id, "fresh"));
+            Save(freshSub.Id);
+            Expect("source_changed", () => AiToolHandlers.StagingAdopt(freshSub.Id, "replace"),
+                "子动作无来源 replace → source_changed");
+
+            DraftMeta conflictSub = DraftStore.CreateSubAction("冒烟冲突子动作",
+                copyFromSubActionId: pendingSub.Id);
+            DraftStore.WriteProgram(conflictSub.Id, SubProgram(pendingSub.Id, "conflict"));
+            Save(conflictSub.Id);
+            SubActionDef currentSub = SubActionStore.Load(pendingSub.Id)!.Clone();
+            currentSub.Description = "别处改过";
+            SubActionStore.Save(currentSub);
+            Expect("source_changed", () => AiToolHandlers.StagingAdopt(conflictSub.Id, "replace"),
+                "子动作来源已改 → source_changed");
+
+            // ===== staging_delete：任意草稿 + CAS + 引用守卫 =====
+            DraftMeta userDraft = DraftStore.Create("冒烟用户草稿", origin: "user");
+            Expect("version_conflict",
+                () => AiToolHandlers.StagingDelete(userDraft.Id, "deadbeefdeadbeefdeadbeefdeadbeef"),
+                "staging_delete 旧 revision 回 version_conflict");
+            Ok(AiToolHandlers.StagingDelete(userDraft.Id)["deleted"] is true &&
+               !Directory.Exists(DraftStore.DirectoryOf(userDraft.Id)),
+                "staging_delete 可删用户草稿");
+            Ok(AiToolHandlers.StagingDelete(id)["deleted"] is true &&
+               ActionRegistry.FindById(actionId) != null && ActionRegistry.FindById(secondActionId) != null,
+                "staging_delete 可删已采纳 Agent 草稿且正式动作不受影响");
+
+            DraftMeta referencedSub = DraftStore.CreateSubAction("冒烟被引用子动作");
+            DraftStore.WriteProgram(referencedSub.Id, SubProgram(referencedSub.Id, "ref"));
+            Save(referencedSub.Id);
+            DraftMeta referrer = DraftStore.Create("冒烟引用方草稿");
+            DraftStore.WriteProgram(referrer.Id, CallerProgram(referrer.Id, referencedSub.Id, "冒烟引用方草稿"));
+            Save(referrer.Id);
+            try
+            {
+                AiToolHandlers.StagingDelete(referencedSub.Id);
+                Ok(false, "被引用子动作草稿应拒删");
+            }
+            catch (AiToolException ex)
+            {
+                Ok(ex.Code == "referenced_draft" && ex.Extra != null &&
+                   ex.Extra.TryGetValue("referencing", out object? refObj) &&
+                   refObj is List<Dictionary<string, object?>> { Count: 1 } rows &&
+                   (string?)rows[0]["draftId"] == referrer.Id &&
+                   (string?)rows[0]["title"] == "冒烟引用方草稿",
+                    "被引用子动作草稿拒删回 referenced_draft + referencing[]");
+            }
+            Ok(AiToolHandlers.StagingDelete(referrer.Id)["deleted"] is true &&
+               AiToolHandlers.StagingDelete(referencedSub.Id)["deleted"] is true,
+                "先删引用方后可删被引用子动作草稿");
+
+            string delOnce = AiToolHandlers.RenderReceipt(
+                AiToolHandlers.StagingDelete(freshSub.Id, null, "smoke-del-r1"));
+            string delAgain = AiToolHandlers.RenderReceipt(
+                AiToolHandlers.StagingDelete(freshSub.Id, null, "smoke-del-r1"));
+            Ok(delOnce == delAgain, "staging_delete 同 requestId 回放同一回执");
+        }
+        catch (Exception ex)
+        {
+            Ok(false, "adopt 冒烟失败：" + ex.Message);
+        }
+        finally
+        {
+            ConfigStore.UsePathOnly(oldPath);
+            ActionStore.Anchor = oldAnchor;
+            ActionLibrary.ReplaceAll(savedActions);
+            SetStaticField(typeof(PanelLibrary), "<Current>k__BackingField", savedPanel);
+            SetStaticField(typeof(PanelLibrary), "<Revision>k__BackingField", savedPanelRevision);
+            SetStaticField(typeof(PanelLibrary), "_path", savedPanelPath);
+            try { Directory.Delete(root, recursive: true); } catch { /* 清理失败不影响结论 */ }
         }
     }
 

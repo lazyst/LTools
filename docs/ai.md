@@ -1,6 +1,6 @@
 # 连接 · AI 助手（MCP）
 
-一句话：**agent 能读正式动作库、写草稿、读写八个设置域（`settings / ui / hotkeys / panel / floating / macros / triggers / ai`）、在用户允许后真实执行；正式动作内容只归人改，采纳只能由用户在面板点。**
+一句话：**agent 能读正式动作库、写草稿、经 `staging_adopt`（先 `staging_save`）或用户点采纳写入正式动作、读写八个设置域（`settings / ui / hotkeys / panel / floating / macros / triggers / ai`）、在用户允许后真实执行；没有直接改正式动作内容的文本 / JSON 写工具，设置写入经域校验、失败不落盘。**
 
 ## 1. 配置
 
@@ -12,8 +12,8 @@
   （键鼠 / 浏览器 / 只读执行 / HTTP 试探 / 命令 / 脚本）。
 - `Port`（默认 18766，避开 Quicker 的 18765）。
 - `Token`：`lt_` + 32 字节十六进制，首次读取自动生成；日志 / health 一律打码。
-- 只有这两个开关，没有「审批模式」：边界是「AI 改不到正式动作内容；设置写入经校验，失败不落盘」，草稿可丢弃；真实执行必须由用户显式允许。
-- 设置域读写（`settings / ui / hotkeys / panel / floating / macros / triggers / ai` 八域）随 MCP 服务启用直接可用；暂无第三个权限开关。写 `ai` 域也只能改 `enabled / port`，`allowRealRun / token` 只读（`token` 仅在设置页重置）。
+- 只有这两个开关，没有「审批模式」：边界是「没有直接改正式动作内容的文本 / JSON 写工具；草稿经 `staging_adopt`（先 save；replace 需来源未改）或用户点采纳写入；设置写入经域校验、失败不落盘」，草稿可丢弃；真实执行必须由用户显式允许。
+- 设置域读写（`settings / ui / hotkeys / panel / floating / macros / triggers / ai` 八域）与草稿采纳随 MCP 服务启用直接可用；暂无第三个权限开关。`AllowRealRun` 只把关真跑类工具，不拦配置读写与采纳（全量校验 + 来源哈希仍在）。写 `ai` 域也只能改 `enabled / port`，`allowRealRun / token` 只读（`token` 仅在设置页重置）。
 
 ## 2. 服务
 
@@ -29,17 +29,17 @@
 
 ## 3. 工具
 
-37 个（`Core/Ai/AiTools.cs`），按用途分组；回执是**紧凑 JSON**（`WriteIndented=false`，同一份内容比缩进少 30–40% 字符），
-统一带 `ok`，失败带 `{code, message, hint, docs, retryable, stateUnknown}`。
+38 个（`Core/Ai/AiTools.cs`），按用途分组；回执是**紧凑 JSON**（`WriteIndented=false`，同一份内容比缩进少 30–40% 字符），
+统一带 `ok`，失败带 `{code, message, hint, docs, retryable, stateUnknown}`（需要时附 `issues[]` / `referencing[]` / `actionId` / `placed` 等）。
 
-**工具面只有一层**：`tools/list` 列出全部 37 个工具，`tools/call` 按同一个集合的名字调用；没有「常驻 / 隐藏」之分，
+**工具面只有一层**：`tools/list` 列出全部 38 个工具，`tools/call` 按同一个集合的名字调用；没有「常驻 / 隐藏」之分，
 也没有第二份工具名录。会话里用到的探索工具（`health` / `windows_list` / `process_list` / `uia_tree` / `screenshot` /
 `ui_preview` / `probe`）与草稿维护工具（`staging_list` / `staging_delete` / `run_output` / `run_stop`）都直接可见。
 
 **知识（先 guide）**：`ltools_guide`、`ltools_knowledge`、`ltools_units`。
 
-**草稿（唯一写入口）**：`ltools_staging_list`、`ltools_staging_create`、`ltools_staging_read`、
-`ltools_staging_write`、`ltools_staging_edit`、`ltools_staging_check`、`ltools_staging_save`、
+**草稿 / 采纳**：`ltools_staging_list`、`ltools_staging_create`、`ltools_staging_read`、
+`ltools_staging_write`、`ltools_staging_edit`、`ltools_staging_check`、`ltools_staging_save`、`ltools_staging_adopt`、
 `ltools_staging_delete`、`ltools_staging_history`、`ltools_staging_restore`、`ltools_staging_diff`、
 `ltools_staging_export`、`ltools_staging_adoption_preview`、`ltools_staging_run`、`ltools_run_output`、
 `ltools_run_stop`。
@@ -114,7 +114,8 @@
   `next: {tool, why}`（下一步调什么、为什么）。
   规则挂载是「页 + 小节」，每条 ≤400 字符：`create` → `rules#shape`，`write` → `skills/author#params`，
   `edit` → `skills/edit#minimal`，`check` → `skills/author#fix`，`run` → `skills/author#run`，
-  `save` → `rules#boundary`，`config_patch` → `skills/config#patch`；`run` 的回执带 `stateUnknown` 时改挂 `rules#boundary` 第 3 句。正文只有一处来源；
+  `save` → `rules#boundary`，`config_patch` → `skills/config#patch`，`staging_adopt` → `skills/config#adopt`；
+  `run` 的回执带 `stateUnknown` 时改挂 `rules#boundary` 第 3 句。正文只有一处来源；
   完整形态判据只在 `rules#shape`，`ServerInstructions` 切它的第 1 句，工具描述与回执只引用。
   机械错误（未知单元 / 未知参数 / 类型 / 枚举 / 缺必填）的 `issues[]` 带 `line` 与 `fix: {edits}`，
   `edits` 可原样回喂 `staging_edit`；需要人判断的语义错误不给 fix。
@@ -122,11 +123,26 @@
   用 `note` 说明「本动作没有声明输出变量」这类事实，不留空对象让模型猜。
 - `staging_list` 回 `id / kind / title / status / baseActionId / baseSubActionId …`，默认只列 `origin=mcp`
   （`origin=all` 才含用户草稿；改动作先查同源草稿用 `origin=all`，命中 `baseActionId` 或草稿本身就地复用）；
-  `staging_delete` 只删 agent 建、未保存、未采纳的草稿，其余回 `not_allowed` 并让用户在面板删；
+  `staging_delete(draftId, expectedRevision?, requestId?)` 可删任意草稿（agent / 用户、未保存 / 已保存 / 已采纳），
+  可选 CAS 与幂等；仍被其他草稿调用的子动作草稿拒删 `referenced_draft` + `referencing:[{draftId,title}]`；
+  已采纳的正式动作 / 子动作不受影响。
   `staging_create` 遇到同名未保存草稿或同源未采纳草稿回 `existingDraftId` + `next`（只提示，不阻止；
   同源提示的 `next` 指 `staging_read`）。
+- `staging_adopt(draftId, mode?, expectedRevision?, groupId?, requestId?)`：**采纳草稿**（同 UI 采纳语义）。
+  前置：草稿存在且 `program.json` 可读；已 `staging_save` 且保存后未改（否则 `draft_not_saved`）；`expectedRevision`
+  可选 CAS（不符 `version_conflict`）；静态校验 + 素材审计有 error 回 `adopt_blocked` + `issues[]`（带 `path` /
+  `message`，能机械修时带 `line` / `fix.edits`）；动作草稿引用的子动作草稿未采纳回 `pending_subaction_adopt`；
+  `groupId` 先预检（不存在 `not_found`，零副作用）。`mode=new`（默认）：动作在 `PromotedActionId` 仍存在且与草稿
+  「Program（Id 归一为 actionId）+ files」哈希一致时幂等复用（`reused=true`），未采纳 / 来源已删新建（`created=true`，
+  `files` 为导入素材数），已采纳但内容已变按「另存为新动作」新建；子动作新建（`created=true`，沿用预留 Id）。
+  `mode=replace`：动作 / 子动作覆盖来源（`replaced=true`，Id 不变），需 `BaseSourceHash` 与当前来源一致，
+  否则 `source_changed`；子动作 replace 回 `callers[]`（≤8，`{kind,owner,where}`）+ `callerCount`。
+  动作采纳 / 复用后若给 `groupId`，追加磁贴到该分组并回 `placed:{groupId,groupName,area,sceneId?,sceneName,index}`
+  （已有不重复加）；子动作带 `groupId` 回 `invalid_inputs`；采纳已成功但落位写盘失败回 `internal_error` +
+  `actionId` + `placed:false`（不回滚正式动作）。`requestId` 幂等；审计目标记 `draftId>actionId`。
 - `staging_history / restore / diff / export`：最近 3 份保存快照、恢复、与 saved / 来源对比、导出审阅 zip。
-- `staging_adoption_preview`：只读预检（缺素材 / 重复 Id / 需要人步骤 / 运行类步骤 / 脚本清单）；**不采纳**。
+- `staging_adoption_preview`：只读预检（缺素材 / 重复 Id / 需要人步骤 / 运行类步骤 / 脚本清单）；**不采纳**，
+  采纳用 `staging_adopt`（需先保存）或用户点。
 - `apps_search`：复用开始菜单 / 商店应用 / 桌面 / 注册表目录，给 `app.launch` 取 `target`。
 - `staging_run`：`source=workingCopy / saved`、`requestId`（幂等）、运行开始快照；
   `wait=true`（`timeoutMs` 夹到 1–120000）阻塞到终态并回 `state / elapsedMs / error / traceTotal / outputs`；
@@ -195,7 +211,7 @@ units/cards.json     102 张手写卡；只由 units 工具现取，不进上下
 | `skills/data.md` | 文本 / JSON / 列表 / 计算 / 类型转换 | 类型转换、JSON 嵌套或聚合超过两步时整篇读 |
 | `skills/forms.md` | `ui.form`：字段 / 结果 / 分组 / 校验 | 多字段、分组或校验时整篇读 |
 | `skills/server.md` | `server.http`：路由 / 口令 / 子动作输出 / 范围 | 路由带子动作时整篇读 |
-| `skills/config.md` | 配置读写（八个设置域）：补丁路径与 ops、面板、各域校验 / 密钥掩码 / 警告、热键、自动触发、离开 | 改设置 / 改面板 / 改自动触发 / 热键绑定 / 改预设组 / 改宏 / AI 接入时整篇读 |
+| `skills/config.md` | 配置读写（八个设置域）与草稿采纳：补丁路径与 ops、各域校验 / 密钥掩码 / 警告、面板、热键、自动触发、`staging_adopt`（保存前置 / 模式 / 落位 / callers）/ `staging_delete`、离开 | 改设置 / 改面板 / 改自动触发 / 热键绑定 / 改预设组 / 改宏 / AI 接入 / 采纳或删除草稿时整篇读 |
 | `fields/conditions.md` | 条件组形状与运算符 | 卡片的 `refs` 或回执指向时，按节读 |
 | `fields/binding.md` | 脚本参数：`Main` 参数名、`direction`、`staging_run(inputs)`、空串覆盖默认值 | 脚本传参对不上时按节读；`skills/author#run` 指向它 |
 | `fields/browser-locators.md` | 定位器语法与探索顺序 | 定位器不稳时按节读 |
@@ -244,7 +260,7 @@ units/cards.json     102 张手写卡；只由 units 工具现取，不进上下
 
 | 小节 | 正文 | 谁挂它 |
 | --- | --- | --- |
-| `boundary` | 正式动作内容只读、设置域经配置工具、采纳只能由用户点、真跑受开关控制、`stateUnknown` 先读回 | `staging_save`；`ServerInstructions`（一句入口 + `shape` 第 1 句 + 本节切片，≤300 字符） |
+| `boundary` | 设置经 `config_*` 读写、写前读 / 失败不落盘 / 保留键硬冲突；采纳用 `staging_adopt`（先 `staging_save`；`replace` 需来源未改）；正式动作内容无直接文本 / JSON 写工具；真跑受「允许 AI 真跑」控制，`real_run_disabled` 不重试；`stateUnknown` 先读回不重试（第 3 句） | `staging_save`；`ServerInstructions`（一句入口 + `shape` 第 1 句 + 本节切片，≤300 字符）；`staging_run` 的 `stateUnknown` 分支改挂第 3 句 |
 | `shape` | 动作两种形态（脚本动作 / 组合动作）、新建默认脚本、改已有保持、组合线索与脚本边界、不问用户与交付理由 | `staging_create`；`ServerInstructions` 切第 1 句；`guide.ruleIds` 列出 id |
 | `ask` | 缺目标、路径、账号、不可逆确认才问；形态、命名、默认值、实现方式不问 | `guide.ruleIds` 列出 id |
 | `stop` | `check` 无 error 即交付；`runnable=true` 才跑；需要人的步骤列缺口结束 | `guide.ruleIds` 列出 id |
@@ -260,6 +276,7 @@ units/cards.json     102 张手写卡；只由 units 工具现取，不进上下
 | `staging_run` | `skills/author#run`；回执带 `stateUnknown` 时改挂 `rules#boundary` 第 3 句（二选一） |
 | `staging_save` | `rules#boundary` |
 | `config_patch` | `skills/config#patch` |
+| `staging_adopt` | `skills/config#adopt` |
 
 ### 4.5 生成、单一真源与自测
 
@@ -267,6 +284,7 @@ units/cards.json     102 张手写卡；只由 units 工具现取，不进上下
   **手改运行时文件会被恢复**；退役页（含旧的 `tools.md`）在每次生成时删除，留在磁盘上不会被当成现行规则。
 - `--selftest --filter knowledge` 守住：41 个文件、目录 ≤150,000 字符、每页预算、`guide` 回执预算、规则挂载都能解析、
   首读面（`ServerInstructions` / 工具描述 / `guide`）含两种形态与默认脚本、`guide` / `staging_create` 带 `shapeWhy`、
+  旧边界表述不再出现在知识页与工具描述、`staging_adopt` 描述含模式与保存前置、
   链接都指向存在的页、无孤儿页、字段目录与文件一一对应、每页读法行、无小节的长页、未知页给出 3 个候选、
   卡片覆盖全部已注册单元、每个 `example` 经 `ActionValidator`、别名与引用存在、manifest 哈希与磁盘一致。
 - **暂存区复用（改已有动作）**：`guide` 改已有动作路线给 `skills/edit`（`read.when` 恒成立），`next` 指
@@ -282,14 +300,14 @@ units/cards.json     102 张手写卡；只由 units 工具现取，不进上下
 
 | 项 | 目标 | 暂存区复用后 |
 | --- | ---: | ---: |
-| 工具面 / 全暴露 | 37 / 37 | **37 / 37** |
-| `tools/list`（仓库口径） | ≤10,500 token | **10,499 token**（42,712 字符 / 37 工具） |
-| `ServerInstructions` | ≤300 字符 | **261 字符**（入口 + `rules#shape` 第 1 句 + `boundary`） |
-| 知识页数 / 知识目录字符 | 41 / ≤150,000 | **41 / 121,043** |
-| 手写正文（不含 `api` 与卡片） | ≤37,000 | **36,147**（`rules` + 12 技能 + 9 字段，LF） |
+| 工具面 / 全暴露 | 38 / 38 | **38 / 38** |
+| `tools/list`（仓库口径） | ≤11,000 token | **10,889 token**（44,284 字符 / 38 工具） |
+| `ServerInstructions` | ≤300 字符 | **275 字符**（入口 + `rules#shape` 第 1 句 + `boundary`） |
+| 知识页数 / 知识目录字符 | 41 / ≤150,000 | **41 / 121,110** |
+| 手写正文（不含 `api` 与卡片） | ≤37,000 | **36,214**（`rules` + 12 技能 + 9 字段，LF） |
 | `guide` 默认 / `brief` / 命中任务 | ≤500 / ≤500 / ≤600 | **225 / 225 / 435 字符**（形态探针：脚本 435、组合 389） |
-| `rules.md` | ≤900 | **655 字符**（`rules#shape` 单条挂载 224） |
-| `skills/author.md` / `skills/script.md` / `skills/edit.md` / `skills/config.md` | ≤3,400 / ≤2,600 / ≤1,400 / ≤3,000 | **3,376 / 2,597 / 1,396 / 2,832 字符** |
+| `rules.md` | ≤900 | **669 字符**（`rules#shape` 单条挂载 224） |
+| `skills/author.md` / `skills/script.md` / `skills/edit.md` / `skills/config.md` | ≤3,400 / ≤2,600 / ≤1,400 / ≤3,000 | **3,376 / 2,597 / 1,397 / 2,884 字符** |
 | `create` 空回执 / 带 `check` 回执 | ≤620 / ≤1,100 | **617 / 1,076 字符** |
 | `units` 索引 / 单卡最大 / 五张 | 3,600 / 1,300 / 5,000 | **2,950 / 1,284 / 4,680 字符** |
 | `knowledge(api)` / 大纲 / 单节 | — | **4,555 / 449 / 350 字符** |
@@ -297,8 +315,8 @@ units/cards.json     102 张手写卡；只由 units 工具现取，不进上下
 | 15 条任务知识读取合计 | ≤7,600（形态优化；单任务 ≤4,000） | **7,562 字符**（每任务 368–1,569，第 14 条 1,569） |
 | 脚本参数路径知识读取 | ≤6,300 | **3,779 字符**（guide + `skills/script` + `api/clipboard` 单节） |
 | 干净 / 错误 check · 2 步文本 | 700 / 1,500 / 800 | **434 / 662 / 238 字符**（golden 探针；自测错误 check 748） |
-| `--selftest` | 0 失败 | **968 用例**（Debug 35,472 / Release 35,483 断言；0 失败） |
-| `tests/AiGolden` | 15 / 15 + 形态探针 / 复用探针 | **15 / 15**（首次通过，真跑 `state=ok`，预算全 OK；形态探针 2 / 2、复用探针 1 / 1） |
+| `--selftest` | 0 失败 | **971 用例**（Debug 35,619 / Release 35,630 断言；0 失败） |
+| `tests/AiGolden` | 15 / 15 + 形态 / 复用 / 配置采纳探针 | **15 / 15**（首次通过，真跑 `state=ok`，预算全 OK；形态探针 2 / 2、复用探针 1 / 1、配置 / 采纳探针 1 / 1，2,049 / 2,200 字符） |
 
 15 条任务知识读取合计的原 P2 门槛是 6,508 字符（`shape` / `shapeWhy` 与形态说明之前）；形态优化后每条
 `guide` 多出形态与理由约 60 字符，实测 7,508；本次改已有动作的 `next` 改指 `staging_list`，第 12 条
@@ -307,10 +325,10 @@ units/cards.json     102 张手写卡；只由 units 工具现取，不进上下
 单卡不再落盘：`units/cards.json` 是唯一卡片数据源，`units(key)` 现取（`pitfalls / example` 放得下才附，
 单卡 ≤1,300 字符）；检索仍覆盖 `units/cards.json`。技能正文用 `knowledge(name="skills/<名>")` 整页读。
 
-`tools/list` 预算从 2,200 提到 10,500：P0 起工具全暴露，隐藏工具对标准客户端不可达，只能全列。
-现行 37 个工具（新增 2 个配置工具）在 P2 八域适配后实测 10,499 token（42,712 字符），仍在 10,500 内（余 1 token）；
-**参数说明不是可压项**——删 schema 等于让客户端不会调用，允许削减的只有与 `skills` 重复的描述正文。
-后续再增工具或必须补的描述超出 10,500 时，再统一调整门禁与文档。
+`tools/list` 预算从 2,200 提到 11,000：P0 起工具全暴露，隐藏工具对标准客户端不可达，只能全列。
+现行 38 个工具（新增 3 个：配置读写两工具 + `staging_adopt`）在 P3 采纳后实测 10,889 token（44,284 字符），
+仍在 11,000 内（余 111 token）；**参数说明不是可压项**——删 schema 等于让客户端不会调用，允许削减的只有与 `skills` 重复的描述正文。
+后续再增工具或必须补的描述超出 11,000 时，再统一调整门禁与文档。
 
 ## 5. 草稿
 
@@ -350,7 +368,9 @@ files/         图片 / 脚本 / 文本数据 / 生成 DLL（图片 ≤ 16 MB、
   回执的 `next` 给下一步，`issues[].fix.edits` 可原样回喂 `staging_edit`。
 - `staging_history` 列最近 3 份保存快照；`staging_restore` 恢复（带 CAS）；`staging_diff` 与 saved / 来源对比；
   `staging_export` 导出 `program.json + files/` 的审阅 zip；`staging_adoption_preview` 只读预检
-  （缺素材 / 重复 Id / 需要人步骤 / 运行类步骤 / 脚本）。**它们都不采纳**。
+  （缺素材 / 重复 Id / 需要人步骤 / 运行类步骤 / 脚本）。**它们都不采纳**；采纳见下节。
+- `staging_delete` 可删任意草稿（agent / 用户、未保存 / 已保存 / 已采纳），可选 `expectedRevision` CAS 与 `requestId`；
+  仍被其他草稿调用的子动作草稿拒删 `referenced_draft`（回 `referencing:[{draftId,title}]`）；已采纳的正式库不受影响。
 - 写操作遇连接中断：错误回执 `stateUnknown=true`，先 `staging_read` 看 revision 再决定是否重试；不盲重试。
 - 动作单元 `ltools.stashRun` 能把一份草稿**内联**跑进正在运行的动作（不另起运行、不抢互斥，
   `ActionEngine.RunProgramInline`）；它与 `staging_run`（独立试运行）是两条路，别混。
@@ -360,11 +380,21 @@ files/         图片 / 脚本 / 文本数据 / 生成 DLL（图片 ≤ 16 MB、
   `folder` 参数（如 `file.select.initialDir`）要的是文件夹；写成完整目标文件也能跑（会拆成父目录 + 文件名），
   `staging_check` 会给 warning。静态校验不执行系统对话框 / 文件 IO，所以它只能发现结构 / 类型问题；
   静态无法判定（坐标 / 选择器 / 文案 / 视觉）时再用 `staging_run(wait:true)` 真跑必要片段。
-- 采纳动作：`DraftPromoter` 把 `files/*` 复制进 `actions/<id>/files/`，保留 `files/x.png` 引用，
-  内容相同的素材走硬链接。**采纳动作只在面板点**（工具面没有 promote）。
-- 采纳子动作：`SubActionAdoption` 新建时写 `subactions/<id>.json` + `subactions/<id>/files/`；
-  覆盖来源时用 `BaseSourceHash` 做 CAS，先校验、再整目录换素材、最后写 JSON。
-  `BaseSubActionId` / `BaseSourceHash` 在每次采纳后更新为刚写入的版本。
+- 采纳动作（`ltools_staging_adopt`）：`DraftPromoter` 把 `files/*` 复制进 `actions/<id>/files/`，保留 `files/x.png`
+  引用，内容相同的素材走硬链接。前提是已 `staging_save` 且之后未改（否则 `draft_not_saved`）；校验 / 资产审计失败回
+  `adopt_blocked` + `issues[]`；`mode=new`（默认）在 `PromotedActionId` 仍存在且与草稿「Program（Id 归一为 actionId）+ files」
+  内容哈希一致时幂等复用（`reused=true`，不新建、不重复 `files`），未采纳或来源已删新建（`created=true`），
+  已采纳但内容已变按「另存为新动作」新建；`mode=replace` 需 `BaseActionId` 有且 `BaseSourceHash` 与来源当前哈希一致
+  （否则 `source_changed`），通过则整目录替换素材并更新动作，Id 不变（`replaced=true`）。给 `groupId` 时先预检分组
+  （不存在 `not_found` 零副作用），采纳 / 复用后用共享 `PanelLibrary.AddTile` 追加磁贴并回
+  `placed:{groupId,groupName,area,sceneId?,sceneName,index}`；采纳已成功但落位写盘失败回 `internal_error` +
+  `actionId` + `placed:false`，不回滚正式动作。`requestId` 幂等；审计目标记 `draftId>actionId`。
+- 采纳子动作：`SubActionAdoption` 新建时写 `subactions/<id>.json` + `subactions/<id>/files/`（`mode=new` → `created=true`）；
+  覆盖来源（`mode=replace`）用 `BaseSourceHash` 做 CAS，先校验、再整目录换素材、最后写 JSON，成功回 `replaced=true`
+  与 `callers[]`（`SubActionStore.FindReferences`，最多 8 条 `{kind,owner,where}`）+ `callerCount`；
+  `BaseSubActionId` / `BaseSourceHash` 在每次采纳后更新为刚写入的版本；子动作草稿给 `groupId` 回 `invalid_inputs`。
+- 保存不是采纳：`staging_save` 只冻结草稿版本（回执 `next` 指 `staging_run`）；采纳只由 `staging_adopt` 或用户在暂存区点。
+  重复调 `staging_adopt(mode=new)` 且内容未变是幂等复用，不产生重复动作。
 
 ## 6. 真实执行
 
@@ -392,7 +422,7 @@ files/         图片 / 脚本 / 文本数据 / 生成 DLL（图片 ≤ 16 MB、
 - 目标文件先备份（或只对副本操作）；浏览器动作边操作边制作，用 `ltools_browser_inspect` 检查页面状态，
   不要靠固定延迟猜。
 - 知识包（`skills/author#run` 与 `rules#boundary`）写的是同一套纪律：这是给 agent 的提醒，硬边界仍是 `AllowRealRun`
-  与「正式动作只读」。
+  与「正式动作内容只经采纳写入（无直接文本 / JSON 写工具）」。
 
 ## 7. 界面
 
@@ -408,11 +438,15 @@ files/         图片 / 脚本 / 文本数据 / 生成 DLL（图片 ≤ 16 MB、
 
 ## 8. 硬约束
 
-- 新增工具不得提供「改正式动作 / 正式子动作」入口；要改就走草稿，采纳只能由用户点。设置域可经 `config_get / config_patch` 读写（八域：`settings / ui / hotkeys / panel / floating / macros / triggers / ai`），仍须域校验、失败不落盘、写后刷新；密钥字段脱敏且拒绝掩码写回。
+- 正式动作 / 子动作内容没有直接文本 / JSON 写工具；要改就走草稿 → 采纳（用户点或 `ltools_staging_adopt`：
+  先 `staging_save`；`new` 新建 / 复用 / 另存，`replace` 需 `BaseSourceHash` 一致；子动作 `replace` 回 `callers`）。
+  设置域经 `config_get / config_patch` 读写（八域：`settings / ui / hotkeys / panel / floating / macros / triggers / ai`），
+  仍须域校验、失败不落盘、写后刷新；密钥字段脱敏且拒绝掩码写回。
 - 令牌 / 日志 / health 不泄露明文；不把 `Environment.ProcessPath`（宿主里是 `UiHost.exe`）当作 `LTools.exe`，
   stdio 命令用 `AiSettings.StdioExePath`。
 - `using ModelContextProtocol.Protocol` 里也有 `LogLevel`，日志 API 要写全限定名。
-- 验证：`--selftest --filter knowledge`（卡片 / 示例 / 别名 / 体积 / manifest）、`--filter config`（八域补丁引擎 / 域校验 / 面板级联 / 脱敏掩码 / 写后刷新）、`--filter mcp`（只读执行），
-  以及 `tests/AiSmoke` 的写作闭环冒烟（guide → units → create(text) → read → edit → check → save →
-  history / diff / export / preview → restore → run 护栏，含 revision 冲突与错误包形状）。真实 MCP 客户端再连一次走完
-  「guide → units → create → edit → check → run → 采纳」。
+- 验证：`--selftest --filter knowledge`（卡片 / 示例 / 别名 / 体积 / manifest / 挂载 / 工具面）、`--filter config`（八域补丁引擎 / 域校验 / 面板级联 / 脱敏掩码 / 写后刷新 / `StagingAdoptSuite` 采纳与删除全状态矩阵）、`--filter mcp`（只读执行），
+  以及 `tests/AiSmoke` 的写作闭环与配置 / 采纳冒烟（guide → units → create(text) → read → edit → check → save →
+  history / diff / export / preview → restore → run 护栏 → config_get / config_patch → staging_adopt（new / 复用 / replace / 子动作 callers）→
+  staging_delete（任意草稿与被引用拒删），含 revision 冲突与错误包形状）。真实 MCP 客户端再连一次走完
+  「guide → units → create → edit → check → run → 采纳」。`tests/AiGolden` 15 / 15 与配置 / 采纳探针（≤2,200 字符）。

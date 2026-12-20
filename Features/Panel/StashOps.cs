@@ -233,33 +233,19 @@ internal static class StashOps
                 && !string.IsNullOrWhiteSpace(meta.PromotedActionId)
                 && ActionRegistry.FindById(meta.PromotedActionId!) != null)
             {
-                AddToGroup(groupId, meta.PromotedActionId!);
+                PanelLibrary.AddTile(groupId, meta.PromotedActionId!);
                 return;
             }
 
             string? revision = DraftStore.Read(id).Revision;
             var result = DraftPromoter.Promote(id, replace ? "replace" : "new", revision);
 
-            if (groupId != null) AddToGroup(groupId, result.ActionId);
+            if (groupId != null) PanelLibrary.AddTile(groupId, result.ActionId);
         }
         catch (Exception ex)
         {
             // 采纳失败一律用常驻提示：新建时面板还开着，模态框会被 Topmost 面板挡住；按草稿 id 去重。
             ToastService.Show(ex.Message, "采纳失败", ToastService.LongMs, ToastKind.error, key: "stash:" + id);
-        }
-    }
-
-    /// <summary>把动作引用插到分组末尾（「采纳到场景」）。</summary>
-    private static void AddToGroup(string groupId, string actionId)
-    {
-        var group = PanelLibrary.FindGroup(groupId)
-                    ?? throw new ActionException("目标分组已经不在了（面板刚被改过？），刷新后再试");
-
-        if (!group.Actions.Contains(actionId))
-        {
-            group.Actions.Add(actionId);
-            PanelLibrary.Save();
-            ConfigStore.NotifyChanged();   // 面板结构变了，已打开的设置页要跟着刷
         }
     }
 

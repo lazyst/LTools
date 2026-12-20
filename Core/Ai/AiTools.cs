@@ -6,13 +6,13 @@ using ModelContextProtocol.Server;
 namespace LTools.Core.Ai;
 
 /// <summary>
-/// MCP 工具面：正式动作 / 子动作只读；写草稿走暂存区，设置域经配置工具读写（settings / ui / hotkeys / panel / floating / macros / triggers / ai）。
-/// 没有直接改正式动作内容或子动作的工具；采纳仍只能由用户在面板暂存区点。
+/// MCP 工具面：设置域经配置工具读写（settings / ui / hotkeys / panel / floating / macros / triggers / ai）；
+/// 正式动作 / 子动作内容只经草稿 → 采纳（用户点或 <c>ltools_staging_adopt</c>）写入，没有直接改内容的文本 / JSON 写工具。
 /// </summary>
 /// <remarks>
 /// 工具名与参数说明是给外部 agent 看的契约；实现都在 <see cref="AiToolHandlers"/>。
 /// 返回统一为 JSON 文本：成功带 <c>ok: true</c>，失败带 <c>ok: false</c> + <c>code</c> + <c>message</c>。
-/// 配置写经属主 Store 校验后落盘，失败不写；采纳（草稿 → 正式动作）仍由用户操作。
+/// 配置写经属主 Store 校验后落盘，失败不写；采纳走同一份 <see cref="DraftPromoter"/> / <see cref="SubActionAdoption"/>。
 /// </remarks>
 [McpServerToolType]
 public sealed class AiTools
@@ -167,11 +167,9 @@ public sealed class AiTools
             () => AiToolHandlers.BrowserTabs(session, action, tab));
 
     [McpServerTool(Name = "ltools_probe"), Description(
-        "直接执行一个只读动作单元（需要「允许 AI 真跑」）：key + inputs，返回该单元声明的 outputs。" +
-        "写步骤前用它验证真实行为（file.read / text.regex / screen.ocr / screen.findImage / window.find …）。" +
-        "只对 units(key) 里 probeable=true 的单元开放；不写文件、不注入键鼠、不发网络、不等人。" +
-        "inputs 是 JSON 字面量，但按空变量作用域渲染：写 ${x} 会报未定义变量，字面 $ 写 $$。" +
-        "draftId 只影响图片解析（files/x.png）；读草稿文件仍要写绝对路径。超时默认 20 秒；真跑期间返回 busy。")]
+        "只读执行一个 probeable 的动作单元（需「允许 AI 真跑」）：key + inputs 返回 outputs，写步骤前验行为。" +
+        "不写文件、不注入、不发网络、不等人；inputs 按空变量作用域渲染（${x} 报未定义，$ 写 $$）；" +
+        "draftId 只解析图片 files/ 相对路径。超时默认 20 秒；真跑期间 busy。")]
     public static string Probe(
         [Description("动作单元键，如 data.calc / screen.ocr / file.read")] string key,
         [Description("可选：参数 JSON 对象，键见 units(key) 的 inputs")] JsonElement? inputs = null,
@@ -180,9 +178,8 @@ public sealed class AiTools
         AiToolHandlers.Call("ltools_probe", draftId, () => AiToolHandlers.Probe(key, inputs, draftId, timeoutMs));
 
     [McpServerTool(Name = "ltools_http"), Description(
-        "发一次 HTTP 请求试探接口（需要「允许 AI 真跑」）：返回状态码 / 响应头 / 文本片段 / JSON。" +
-        "写 web.request / web.download 之前用它确认登录态、请求头与响应形状。headers 是 JSON 对象；" +
-        "只允许 http/https；maxChars / maxBytes 控制回执大小（默认 4000 字符 / 256 KB）。")]
+        "发一次 HTTP 请求试探接口（需「允许 AI 真跑」）：回状态码 / 头 / 文本或 JSON，写 web.request / web.download 前确认登录态与形状。" +
+        "headers 是 JSON 对象；只允许 http/https；maxChars / maxBytes 控大小（默认 4000 字符 / 256 KB）。")]
     public static string Http(
         [Description("完整 http(s) 地址")] string url,
         [Description("get / post / put / patch / delete，默认 get")] string? method = null,
@@ -196,8 +193,8 @@ public sealed class AiTools
             () => AiToolHandlers.Http(url, method, headers, body, contentType, maxChars, maxBytes, timeoutMs));
 
     [McpServerTool(Name = "ltools_actions_list"), Description(
-        "列出用户的正式动作（只读）：id / 名称 / 图标 / 类型（action / macro）/ 步数；" +
-        "键鼠回放还带 macro.events / durationMs / dataChars。改动作先 staging_list(origin=\"all\") 查同源草稿（baseActionId=id）：有就 read 后 edit 原地改，没有才 staging_create(copyFromActionId:...)。")]
+        "列出正式动作（只读）：id / 名称 / 图标 / 类型 / 步数；键鼠回放还带 macro.events / durationMs / dataChars。" +
+        "改动作先 staging_list(origin=\"all\") 查同源草稿（baseActionId=id）：有就原地改，没有才 copyFromActionId。")]
     public static string ActionsList(
         [Description("可选：按名称 / Id 过滤")] string? query = null,
         [Description("最多返回多少条，默认 50")] int limit = 50,
@@ -205,8 +202,7 @@ public sealed class AiTools
         AiToolHandlers.Call("ltools_actions_list", null, () => AiToolHandlers.ActionsList(query, limit, fields));
 
     [McpServerTool(Name = "ltools_actions_get"), Description(
-        "读一个正式动作：动作文本 + 目录 + files/ 清单（只读）。" +
-        "view=summary 给一行一步（unit / 名称 / 参数摘要）。改它先查暂存区同源草稿（staging_list），有就原地改，没有才复制。")]
+        "读正式动作文本 + 目录 + files/ 清单（只读）；view=summary 一行一步。改它先 staging_list 查同源草稿，有就原地改，没有才复制。")]
     public static string ActionsGet(
         [Description("动作 Id，如 a3")] string id,
         [Description("可选：full（默认）/ summary")] string? view = null) =>
@@ -310,11 +306,28 @@ public sealed class AiTools
         AiToolHandlers.Call("ltools_staging_save", draftId,
             () => AiToolHandlers.StagingSave(draftId, expectedRevision, summary, requestId));
 
+    [McpServerTool(Name = "ltools_staging_adopt"), Description(
+        "采纳草稿（需先 staging_save 且之后未改）：动作 mode=new（默认：内容未变复用已采纳动作，否则新建 / 另存）或 " +
+        "replace（覆盖来源，需 BaseSourceHash 与来源一致）；子动作 mode=new / replace；" +
+        "groupId 仅动作草稿，采纳 / 复用后落位到面板分组；expectedRevision 可选 CAS，requestId 幂等。")]
+    public static string StagingAdopt(
+        [Description("草稿 id")] string draftId,
+        [Description("new（默认：新建 / 复用）/ replace（覆盖来源）")] string? mode = null,
+        [Description("可选：期望的草稿 revision")] string? expectedRevision = null,
+        [Description("可选：采纳后落位的面板分组 id（仅动作草稿）")] string? groupId = null,
+        string? requestId = null) =>
+        AiToolHandlers.Call("ltools_staging_adopt", draftId,
+            () => AiToolHandlers.StagingAdopt(draftId, mode, expectedRevision, groupId, requestId));
+
     [McpServerTool(Name = "ltools_staging_delete"), Description(
-        "删除一个草稿：只能删 agent 建的、未保存、未采纳的；其余让用户在面板删。")]
+        "删除任意草稿（agent / 用户、未保存 / 已保存 / 已采纳）；可选 expectedRevision CAS，requestId 幂等；" +
+        "仍被其他草稿引用的子动作草稿拒删（referencing[]）；已采纳的正式动作 / 子动作不受影响。")]
     public static string StagingDelete(
-        [Description("草稿 id")] string draftId) =>
-        AiToolHandlers.Call("ltools_staging_delete", draftId, () => AiToolHandlers.StagingDelete(draftId));
+        [Description("草稿 id")] string draftId,
+        [Description("可选：期望的草稿 revision")] string? expectedRevision = null,
+        string? requestId = null) =>
+        AiToolHandlers.Call("ltools_staging_delete", draftId,
+            () => AiToolHandlers.StagingDelete(draftId, expectedRevision, requestId));
 
     [McpServerTool(Name = "ltools_staging_history"), Description(
         "列草稿的历史快照（最近 3 份已保存版本）：快照名 / 保存时间 / revision / 摘要 / 是否当前保存版本。")]
@@ -349,7 +362,7 @@ public sealed class AiTools
 
     [McpServerTool(Name = "ltools_staging_adoption_preview"), Description(
         "采纳前只读预检：缺素材、重复 Id、需要人步骤、含启动 / 停止运行的步骤、脚本清单。" +
-        "它**不会采纳**；采纳仍只能由用户在面板暂存区点。")]
+        "它不会采纳；采纳用 ltools_staging_adopt（需先 staging_save）或用户点。")]
     public static string StagingAdoptionPreview(
         [Description("草稿 id")] string draftId) =>
         AiToolHandlers.Call("ltools_staging_adoption_preview", draftId,
@@ -398,18 +411,23 @@ public sealed class AiTools
         AiToolHandlers.Call("ltools_run_stop", null, () => AiToolHandlers.RunStop(runId));
 }
 
-/// <summary>工具层的可预期错误：<see cref="Code"/> 直接进回执；配置校验问题可带字段级 <see cref="Issues"/>。</summary>
+/// <summary>工具层的可预期错误：<see cref="Code"/> 直接进回执；配置校验问题可带字段级 <see cref="Issues"/>，附加字段进 <see cref="Extra"/>。</summary>
 internal sealed class AiToolException : Exception
 {
     public AiToolException(string code, string message,
-        IReadOnlyList<LTools.Config.ConfigIssue>? issues = null, string? path = null) : base(message)
+        IReadOnlyList<LTools.Config.ConfigIssue>? issues = null, string? path = null,
+        IReadOnlyDictionary<string, object?>? extra = null) : base(message)
     {
         Code = code;
         Issues = issues;
         Path = path;
+        Extra = extra;
     }
 
     public string Code { get; }
     public IReadOnlyList<LTools.Config.ConfigIssue>? Issues { get; }
     public string? Path { get; }
+
+    /// <summary>错误回包的附加字段（如 <c>referencing</c>、<c>actionId</c>、<c>placed:false</c>、<c>issues</c>）。</summary>
+    public IReadOnlyDictionary<string, object?>? Extra { get; }
 }

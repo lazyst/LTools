@@ -29,8 +29,9 @@ internal static partial class AiToolHandlers
             "text.* / data.*"),
         new("表单 / ui.form / 字段", "skills/forms", "多字段、分组、校验", "ui.form"),
         new("服务 / server.http / 路由", "skills/server", "路由带子动作", "server.http"),
-        new("配置 / 改设置 / 自动触发 / 热键 / 面板 / 宏 / AI 接入", "skills/config",
-            "改设置 / 改自动触发 / 改热键绑定 / 改面板 / 改宏 / 改 AI 接入", "ltools_config_get / ltools_config_patch"),
+        new("配置 / 改设置 / 自动触发 / 热键 / 面板 / 宏 / AI 接入 / 采纳 / 删除草稿", "skills/config",
+            "改设置 / 改自动触发 / 改热键绑定 / 改面板 / 改宏 / 改 AI 接入 / 采纳或删除草稿",
+            "ltools_config_get / ltools_config_patch / ltools_staging_adopt"),
     };
 
     public static Dictionary<string, object?> Guide(string? task, bool brief)

@@ -1,6 +1,7 @@
 using System.IO;
 using System.Reflection;
 using System.Text;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
@@ -356,6 +357,163 @@ internal static class Program
         stashView.Reload();
         Check(RowOf(stashGrid, settingsDraftId) == null, "设置暂存区页：删除后刷新，动作草稿行消失");
         Check(RowOf(stashGrid, settingsSubId) == null, "设置暂存区页：删除后刷新，子动作草稿行消失");
+
+        RunMcpAdopt(root, configPath, panels, drafts, stashOps, registry, handlers, createdDrafts,
+            scene.Id, g1.Id, actionId);
+    }
+
+    /// <summary>
+    /// P3 扩展：配置补丁建场景 / 分组 / 移动磁贴，MCP <c>staging_adopt</c> 采纳并落位，
+    /// 与用户侧 <c>StashOps.Promote</c> 对照，再用真 WPF 面板分组视图确认新磁贴渲染。
+    /// </summary>
+    private static void RunMcpAdopt(string root, string configPath, Type panels, Type drafts, Type stashOps,
+        Type registry, Type handlers, List<string> created, string existingSceneId, string existingGroupId,
+        string sourceActionId)
+    {
+        // ---- ① ltools_config_patch：新建全局场景（补默认组）+ 再建目标分组，把旧磁贴 move 进来 ----
+        Dictionary<string, object?> addedScene = (Dictionary<string, object?>)Call(handlers, "ConfigPatch",
+            "panel", Ops("""[{"op":"add","path":"/panel/global/scenes/-","value":{"name":"MCP 冒烟场景"}}]"""),
+            null, "stash-mcp-scene")!;
+        var sceneAssigned = (List<Dictionary<string, object?>>)addedScene["assigned"]!;
+        string newSceneId = (string)sceneAssigned.First(row => (string?)row["kind"] == "scene"
+            && ((string?)row["path"] ?? "").StartsWith("/panel/global/scenes/", StringComparison.Ordinal))["id"]!;
+        string defaultGroupId = (string)sceneAssigned.First(row => (string?)row["kind"] == "group"
+            && (string?)row["parentId"] == newSceneId)["id"]!;
+        Check(newSceneId.Length > 0 && defaultGroupId.Length > 0, "config_patch 新建场景并由服务端补默认分组");
+
+        string addGroupOps = "[{\"op\":\"add\",\"path\":\"/panel/global/scenes/@" + newSceneId +
+                             "/groups/-\",\"value\":{\"name\":\"MCP 落位分组\"}}," +
+                             "{\"op\":\"replace\",\"path\":\"/panel/global/activeSceneId\",\"value\":\"" +
+                             newSceneId + "\"}]";
+        Dictionary<string, object?> addedGroup = (Dictionary<string, object?>)Call(handlers, "ConfigPatch",
+            "panel", Ops(addGroupOps), null, "stash-mcp-group")!;
+        var groupAssigned = (List<Dictionary<string, object?>>)addedGroup["assigned"]!;
+        string targetGroupId = (string)groupAssigned.First(row => (string?)row["kind"] == "group")["id"]!;
+        Check(targetGroupId.Length > 0 && Call(panels, "FindGroup", targetGroupId) != null,
+            "config_patch 新建目标分组并重载 PanelLibrary");
+
+        string moveOps = "[{\"op\":\"move\",\"from\":\"/panel/global/scenes/@" + existingSceneId +
+                         "/groups/@" + existingGroupId + "/actions/@" + sourceActionId +
+                         "\",\"path\":\"/panel/global/scenes/@" + newSceneId +
+                         "/groups/@" + defaultGroupId + "/actions/-\"}]";
+        Call(handlers, "ConfigPatch", "panel", Ops(moveOps), null, "stash-mcp-move");
+        object movedGroup = Call(panels, "FindGroup", defaultGroupId)!;
+        object oldGroup = Call(panels, "FindGroup", existingGroupId)!;
+        Check(Get<List<string>>(movedGroup, "Actions").Contains(sourceActionId)
+              && !Get<List<string>>(oldGroup, "Actions").Contains(sourceActionId)
+              && PanelJsonContains(configPath, sourceActionId),
+            "config_patch move 把磁贴从旧分组移到新分组场景并落盘");
+
+        // ---- ② ltools_staging_adopt：新建动作并落位到目标分组 ----
+        string mcpDraftId = CreateDraft(drafts, created, "MCP 采纳动作", copyFromActionId: null);
+        string mcpRevision = (string)Call(drafts, "ComputeRevision", mcpDraftId)!;
+        Call(handlers, "StagingSave", mcpDraftId, mcpRevision, null, null);
+        int actionsBefore = CountActions(root, configPath);
+        Dictionary<string, object?> adopted = (Dictionary<string, object?>)Call(handlers, "StagingAdopt",
+            mcpDraftId, "new", null, targetGroupId, "stash-mcp-adopt")!;
+        string mcpActionId = (string)adopted["actionId"]!;
+        var placed = (Dictionary<string, object?>)adopted["placed"]!;
+        Check(adopted["kind"] as string == "action" && adopted["created"] is true
+              && (string?)placed["groupId"] == targetGroupId
+              && (string?)placed["groupName"] == "MCP 落位分组",
+            "staging_adopt(new, groupId) 新建动作并落位到配置补丁建的分组");
+        Check(CountActions(root, configPath) == actionsBefore + 1
+              && ActionName(registry, mcpActionId) == "冒烟动作"
+              && PanelJsonContains(configPath, mcpActionId),
+            "MCP 采纳后正式动作进 ActionRegistry 且 panel.json 里有磁贴");
+        object mcpMeta = Call(drafts, "Find", mcpDraftId)!;
+        Check(Get<string?>(mcpMeta, "PromotedActionId") == mcpActionId
+              && Get<string?>(mcpMeta, "PromotedAt") != null,
+            "MCP 采纳后草稿记下 PromotedActionId / PromotedAt");
+        Check(Get<List<string>>(Call(panels, "FindGroup", targetGroupId)!, "Actions").Contains(mcpActionId),
+            "目标分组引用里含 MCP 采纳的动作");
+
+        // 同内容再次 adopt(new) → 复用，不多建动作、不重复插磁贴。
+        Dictionary<string, object?> again = (Dictionary<string, object?>)Call(handlers, "StagingAdopt",
+            mcpDraftId, "new", null, targetGroupId, null)!;
+        Check(again.TryGetValue("reused", out object? againReused) && againReused is true
+              && (string?)again["actionId"] == mcpActionId
+              && CountActions(root, configPath) == actionsBefore + 1
+              && Get<List<string>>(Call(panels, "FindGroup", targetGroupId)!, "Actions")
+                  .Count(id => id == mcpActionId) == 1,
+            "同内容再次 staging_adopt 复用同一动作且不重复加磁贴");
+
+        // ---- ③ 对照用户侧 StashOps.Promote：产物形态一致（新动作 / 登记 / 落位） ----
+        string uiDraftId = CreateDraft(drafts, created, "UI 采纳动作", copyFromActionId: null);
+        Call(stashOps, "Promote", uiDraftId, "new", targetGroupId, false);
+        object uiMeta = Call(drafts, "Find", uiDraftId)!;
+        string uiActionId = Get<string?>(uiMeta, "PromotedActionId") ?? "";
+        Check(CountActions(root, configPath) == actionsBefore + 2
+              && uiActionId.Length > 0 && uiActionId != mcpActionId
+              && ActionName(registry, uiActionId) == "冒烟动作",
+            "StashOps.Promote(new) 同样新建独立动作");
+        Check(Get<string?>(uiMeta, "PromotedAt") != null
+              && Get<List<string>>(Call(panels, "FindGroup", targetGroupId)!, "Actions").Contains(uiActionId)
+              && PanelJsonContains(configPath, uiActionId),
+            "StashOps.Promote 的登记与落位和 MCP staging_adopt 同形");
+
+        // ---- ④ 真 WPF 面板分组视图：新采纳磁贴真的建出来 ----
+        Window? panelWin = null;
+        try
+        {
+            Type panelWinType = Lt.GetType("LTools.Views.SuperPanelWindow", true)!;
+            panelWin = (Window)Activator.CreateInstance(panelWinType, Any, null,
+                new object?[] { null, 0, 0 }, null)!;
+            panelWin.ShowInTaskbar = false;
+            panelWin.WindowStartupLocation = WindowStartupLocation.Manual;
+            panelWin.Left = 80;
+            panelWin.Top = 80;
+            panelWin.Width = 760;
+            panelWin.Height = 560;
+            panelWin.Show();
+            Pump(panelWin, 220);
+
+            bool tileRendered = false;
+            string? tileName = null;
+            if (panelWinType.GetField("_tiles", Any)?.GetValue(panelWin) is System.Collections.IEnumerable tiles)
+            {
+                foreach (Button button in tiles.OfType<Button>())
+                {
+                    object? tag = button.Tag;
+                    string? actionId = tag?.GetType().GetProperty("ActionId")?.GetValue(tag) as string;
+                    object? group = tag?.GetType().GetProperty("Group")?.GetValue(tag);
+                    string? groupId = group?.GetType().GetProperty("Id")?.GetValue(group) as string;
+                    if (actionId == mcpActionId && groupId == targetGroupId && button.IsVisible)
+                    {
+                        tileRendered = true;
+                        tileName = button.Content?.ToString();
+                        break;
+                    }
+                }
+            }
+            Check(tileRendered, "真 WPF 面板分组视图渲染出新采纳的磁贴" +
+                                (tileName == null ? "（没在 _tiles 里找到目标分组 / 动作的可见磁贴）" : ""));
+        }
+        finally
+        {
+            if (panelWin != null)
+            {
+                panelWin.Close();
+                Pump(null, 60);
+            }
+        }
+    }
+
+    private static JsonElement Ops(string json)
+    {
+        using JsonDocument document = JsonDocument.Parse(json);
+        return document.RootElement.Clone();
+    }
+
+    private static void Pump(Window? window, int ms)
+    {
+        Dispatcher dispatcher = window?.Dispatcher ?? Dispatcher.CurrentDispatcher;
+        var frame = new DispatcherFrame();
+        var timer = new DispatcherTimer(TimeSpan.FromMilliseconds(ms), DispatcherPriority.Background,
+            (_, _) => frame.Continue = false, dispatcher);
+        timer.Start();
+        Dispatcher.PushFrame(frame);
+        timer.Stop();
     }
 
     private static void ClickButton(Button button) =>
