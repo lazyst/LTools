@@ -93,6 +93,7 @@ internal static class TranslationLayout
                 TextColor = source.TextColor,
                 HasTextColor = source.HasTextColor,
                 BackgroundColor = source.BackgroundColor,
+                TranslationRect = source.TranslationRect,
             });
         }
 

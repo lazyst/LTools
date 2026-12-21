@@ -53,11 +53,44 @@ internal static class OcrImageRenderer
         int height = hasSource ? source!.PixelHeight : Extent(layer, false);
         if (width <= 0 || height <= 0) return null;
 
+        // #3110：原图上的译文按同一份可扩展空间 / 拟合结果排版，与屏幕画布 / 选区 / 复制口径一致。
+        IReadOnlyList<OcrTextLine> effectiveLayer = layer;
+        if (translated && hasSource && source != null)
+        {
+            OcrImage ocrImage = OcrImage.FromBitmapSource(source);
+            OcrTranslationSpace? space = OcrTranslationSpace.Analyze(ocrImage, layer);
+            if (space != null && space.Matches(layer))
+            {
+                IReadOnlyList<Rect> rects =
+                    new OcrTranslationFitter(space).Fit(layer, texts, OcrTextPaint.Measurer);
+                if (rects.Count == layer.Count)
+                {
+                    var fitted = new List<OcrTextLine>(layer.Count);
+                    bool changed = false;
+                    for (int i = 0; i < layer.Count; i++)
+                    {
+                        Rect rect = rects[i];
+                        if (!rect.IsEmpty && rect.Width > 0 && rect.Height > 0)
+                        {
+                            fitted.Add(layer[i].WithTranslationRect(rect));
+                            changed = true;
+                        }
+                        else
+                        {
+                            fitted.Add(layer[i]);
+                        }
+                    }
+
+                    if (changed) effectiveLayer = fitted;
+                }
+            }
+        }
+
         var plans = new OcrLayoutPlan[layer.Count];
         double maxRight = width, maxBottom = height;
         for (int i = 0; i < layer.Count; i++)
         {
-            OcrTextLine line = layer[i];
+            OcrTextLine line = effectiveLayer[i];
             string content = i < texts.Count ? texts[i] : line.Text;
             var avoid = NewAvoidList(layer, i);
             OcrLayoutPlan plan = OcrTextPaint.Plan(content, line, translated,
@@ -88,11 +121,13 @@ internal static class OcrImageRenderer
             height = Math.Max(1, (int)Math.Ceiling(maxBottom));
         }
 
+        OcrLuminanceRange[] blurRanges;
         BitmapSource? background = OcrBackfillRenderer.BuildBackground(source, layer, width, height,
             useSourceBase: hasSource, fillBackground, fillStyle,
-            devicePixelRatio, OcrBackfillRenderer.ContainerColor());
+            devicePixelRatio, OcrBackfillRenderer.ContainerColor(), out blurRanges);
         if (background == null) return null;
 
+        bool canBlur = hasSource && OcrFillStyle.IsBlur(fillStyle);
         var visual = new DrawingVisual();
         using (DrawingContext dc = visual.RenderOpen())
         {
@@ -112,13 +147,29 @@ internal static class OcrImageRenderer
                 }
             }
 
-            foreach (OcrLayoutPlan plan in plans) OcrTextPaint.Paint(dc, plan);
+            for (int i = 0; i < plans.Length; i++)
+            {
+                OcrTextLine line = effectiveLayer[i];
+                OcrLuminanceRange range = i < blurRanges.Length ? blurRanges[i] : OcrLuminanceRange.Empty;
+                bool solid = !canBlur || line.SmartMergeTranslation;
+                OcrTextPaint.PaintWithInk(dc, plans[i], rowColor => ResolveInk(line, rowColor, solid, range,
+                    fillBackground));
+            }
         }
 
         var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
         bitmap.Render(visual);
         bitmap.Freeze();
         return bitmap;
+    }
+
+    /// <summary>纯色底按填充底色判 3.0 对比度；模糊底按实际渲染背景的亮度范围判。</summary>
+    internal static Rgb ResolveInk(OcrTextLine line, Rgb rowColor, bool solid, OcrLuminanceRange range,
+        bool fillBackground = true)
+    {
+        if (!fillBackground) return rowColor;
+        if (solid) return OcrContrast.ContrastingTextColor(line.BackgroundColor, rowColor);
+        return range.IsEmpty ? rowColor : range.ContrastingTextColor(rowColor);
     }
 
     private static List<Rect>? NewAvoidList(IReadOnlyList<OcrTextLine> layer, int self)

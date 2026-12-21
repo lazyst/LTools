@@ -57,6 +57,38 @@ internal sealed class OcrTextLine
 
     /// <summary>估出来的底色（文字层铺在它上面）。</summary>
     public Rgb BackgroundColor { get; init; } = Rgb.White;
+
+    /// <summary>
+    /// 译文扩展目标框（#3110）：原 quad 的单位坐标矩形（0..1），空 / 零面积 = 沿用原框。
+    /// 只由译文排版分析派生，不写进持久化载荷；擦除、识别与估色仍只看 <see cref="Quad"/>。
+    /// </summary>
+    public Rect TranslationRect { get; init; } = Rect.Empty;
+
+    public bool HasTranslationRect => !TranslationRect.IsEmpty && TranslationRect.Width > 0 &&
+                                      TranslationRect.Height > 0 &&
+                                      double.IsFinite(TranslationRect.X) &&
+                                      double.IsFinite(TranslationRect.Y) &&
+                                      double.IsFinite(TranslationRect.Width) &&
+                                      double.IsFinite(TranslationRect.Height);
+
+    /// <summary>复制这一行并换一个译文目标框（其余字段原样保留）。</summary>
+    public OcrTextLine WithTranslationRect(Rect translationRect) => new()
+    {
+        Index = Index,
+        Text = Text,
+        Quad = Quad,
+        Direction = Direction,
+        Score = Score,
+        ConfidenceKnown = ConfidenceKnown,
+        SourceLineIndices = SourceLineIndices,
+        SourceLineQuads = SourceLineQuads,
+        SourceLineTextColors = SourceLineTextColors,
+        SmartMergeTranslation = SmartMergeTranslation,
+        TextColor = TextColor,
+        HasTextColor = HasTextColor,
+        BackgroundColor = BackgroundColor,
+        TranslationRect = translationRect,
+    };
 }
 
 /// <summary>
@@ -115,8 +147,10 @@ internal static class OcrTextLayer
                 continue;
             }
 
-            Rgb background = OcrPalette.EstimateBackground(image, quad, quads, token);
-            Rgb? text = OcrPalette.EstimateTextColor(image, quad, background, quads, token);
+            Rgb classificationBackground = OcrPalette.EstimateBackground(image, quad, quads, token);
+            Rgb? text = OcrPalette.EstimateTextColor(image, quad, classificationBackground, quads, token);
+            // 纯色回填在知道字色后重估：把贴近字色的粗笔画样本排除，避免字变成底色（#3039）。
+            Rgb background = OcrPalette.EstimateBackground(image, quad, quads, text, token);
 
             result.Add(new OcrTextLine
             {
@@ -128,7 +162,7 @@ internal static class OcrTextLayer
                 ConfidenceKnown = line.ConfidenceKnown,
                 SourceLineIndices = new[] { i },
                 BackgroundColor = background,
-                TextColor = text ?? (background.Luma > 150 ? Rgb.Black : Rgb.White),
+                TextColor = text ?? OcrContrast.ContrastingTextColor(background, null),
                 HasTextColor = text.HasValue,
             });
         }

@@ -427,12 +427,30 @@ internal static class OcrTypographyEngine
 
         OcrProjection localToSource = OcrProjection.FromQuad(line.Quad, quadSize.Width, quadSize.Height);
         double boxWidth = quadSize.Width, boxHeight = quadSize.Height;
+        double layoutWidth = boxWidth, layoutHeight = boxHeight;
+        OcrProjection layoutToSource = localToSource;
+        double targetOriginX = 0, targetOriginY = 0;
+        bool hasTranslationRect = options.Translated && line.HasTranslationRect;
+        if (hasTranslationRect)
+        {
+            // #3110：译文目标框是原 quad 的单位坐标矩形；文字按目标框排版，原始 quad 仍用于擦除 / 估色 / 持久化。
+            Rect target = line.TranslationRect;
+            targetOriginX = target.X * boxWidth;
+            targetOriginY = target.Y * boxHeight;
+            layoutWidth = Math.Max(1, target.Width * boxWidth);
+            layoutHeight = Math.Max(1, target.Height * boxHeight);
+            layoutToSource = localToSource.Then(OcrProjection.Translate(targetOriginX, targetOriginY));
+        }
+
         bool isParagraph = options.IsParagraph ??
                            (line.SmartMergeTranslation || line.SourceLineQuads.Count > 1 ||
                             line.Direction == OcrTextDirection.Vertical && line.SourceLineQuads.Count > 1);
+        double sourceMetricsCap = line.Direction == OcrTextDirection.Vertical
+            ? EstimateVerticalCap(text, measurer, boxWidth, boxHeight)
+            : 0;
         if (line.Direction == OcrTextDirection.Vertical)
-            return PlanVertical(text, line, measurer, options, localToSource, boxWidth, boxHeight,
-                isParagraph);
+            return PlanVertical(text, line, measurer, options, layoutToSource, layoutWidth, layoutHeight,
+                isParagraph, sourceMetricsCap);
 
         List<OcrSourceRow> sourceRows = ExtractHorizontalRows(line, localToSource, boxWidth, boxHeight);
         OcrSourceMetrics metrics = EstimateHorizontalMetrics(line, text, measurer,
@@ -446,8 +464,8 @@ internal static class OcrTypographyEngine
             return new OcrLayoutPlan
             {
                 Text = content,
-                BlockBounds = localToSource.BoundsOf(new Rect(0, 0, boxWidth, boxHeight)),
-                Bounds = localToSource.BoundsOf(new Rect(0, 0, boxWidth, boxHeight)),
+                BlockBounds = layoutToSource.BoundsOf(new Rect(0, 0, layoutWidth, layoutHeight)),
+                Bounds = layoutToSource.BoundsOf(new Rect(0, 0, layoutWidth, layoutHeight)),
                 FontSizeCap = fontSizeCap,
                 FontSize = fontSizeCap,
                 Alignment = metrics.Alignment,
@@ -460,15 +478,17 @@ internal static class OcrTypographyEngine
         }
 
         // 先按源行槽位与空格折行（原文模式 / 译文尝试保留源行节奏）；失败再按整段宽度重排 + 二分缩字。
-        if (sourceRows.Count >= 2 && TrySourceRowLayout(content, line, measurer, options, localToSource,
-                boxWidth, boxHeight, sourceRows, metrics, fontSizeCap, minFont, out OcrLayoutPlan? slotPlan)
+        // 已有扩展目标框时直接按目标框重排，才能用上左右 / 上方借来的空间。
+        if (!hasTranslationRect && sourceRows.Count >= 2 &&
+            TrySourceRowLayout(content, line, measurer, options, layoutToSource,
+                layoutWidth, layoutHeight, sourceRows, metrics, fontSizeCap, minFont, out OcrLayoutPlan? slotPlan)
             && slotPlan != null)
             return slotPlan;
 
         double horizontalIndent = metrics.Alignment == OcrTextAlignment.Left
-            ? Math.Clamp(metrics.FirstLineIndent, 0, boxWidth * 0.45)
+            ? Math.Clamp(metrics.FirstLineIndent, 0, layoutWidth * 0.45)
             : 0;
-        double sourceAdvance = metrics.LineAdvance > 0 ? metrics.LineAdvance : boxHeight;
+        double sourceAdvance = metrics.LineAdvance > 0 ? metrics.LineAdvance : layoutHeight;
         double sourceSpacing = options.Translated
             ? Math.Clamp(metrics.SpacingPx, 0, fontSizeCap * 0.12)
             : metrics.SpacingPx;
@@ -482,12 +502,12 @@ internal static class OcrTypographyEngine
             double advance = sourceRows.Count >= 2
                 ? Math.Max(naturalHeight, sourceAdvance * (fontSize / fontSizeCap))
                 : naturalHeight;
-            List<OcrWrapRow> rows = Wrap(content, fontSize, spacing, boxWidth, horizontalIndent,
+            List<OcrWrapRow> rows = Wrap(content, fontSize, spacing, layoutWidth, horizontalIndent,
                 measurer);
             if (rows.Count == 0) return null;
             foreach (OcrWrapRow row in rows)
             {
-                if (row.Width > boxWidth - (row == rows[0] ? horizontalIndent : 0) + FitEpsilon)
+                if (row.Width > layoutWidth - (row == rows[0] ? horizontalIndent : 0) + FitEpsilon)
                     return null;
             }
 
@@ -512,7 +532,7 @@ internal static class OcrTypographyEngine
             }
             else
             {
-                yStart = Math.Max(0, (boxHeight - totalHeight) / 2);
+                yStart = Math.Max(0, (layoutHeight - totalHeight) / 2);
             }
 
             var lines = new List<OcrLayoutLine>(rows.Count);
@@ -522,11 +542,11 @@ internal static class OcrTypographyEngine
                 OcrWrapRow row = rows[i];
                 double offsetX = metrics.Alignment switch
                 {
-                    OcrTextAlignment.Center => Math.Max(0, (boxWidth - row.Width) / 2),
-                    OcrTextAlignment.Right => Math.Max(0, boxWidth - row.Width),
+                    OcrTextAlignment.Center => Math.Max(0, (layoutWidth - row.Width) / 2),
+                    OcrTextAlignment.Right => Math.Max(0, layoutWidth - row.Width),
                     _ => i == 0 ? horizontalIndent : 0,
                 };
-                OcrProjection transform = localToSource.Then(OcrProjection.Translate(offsetX, y));
+                OcrProjection transform = layoutToSource.Then(OcrProjection.Translate(offsetX, y));
                 Rect sourceBounds = transform.BoundsOf(new Rect(0, 0, row.Width, row.Height));
                 lines.Add(new OcrLayoutLine
                 {
@@ -546,13 +566,13 @@ internal static class OcrTypographyEngine
                 if (i < rows.Count - 1) y += advance;
             }
 
-            Rect blockLocal = new(0, 0, boxWidth, isParagraph ? Math.Max(boxHeight, totalHeight) : boxHeight);
+            Rect blockLocal = new(0, 0, layoutWidth, isParagraph ? Math.Max(layoutHeight, totalHeight) : layoutHeight);
             return new OcrLayoutPlan
             {
                 Text = content,
                 Lines = lines,
-                Bounds = UnionLineBounds(lines, localToSource.BoundsOf(new Rect(0, 0, boxWidth, boxHeight))),
-                BlockBounds = localToSource.BoundsOf(blockLocal),
+                Bounds = UnionLineBounds(lines, layoutToSource.BoundsOf(new Rect(0, 0, layoutWidth, layoutHeight))),
+                BlockBounds = layoutToSource.BoundsOf(blockLocal),
                 FontSizeCap = fontSizeCap,
                 FontSize = fontSize,
                 LetterSpacing = spacing,
@@ -563,25 +583,25 @@ internal static class OcrTypographyEngine
                 SourceMetrics = metrics,
                 ScaleSteps = 0,
                 Expanded = false,
-                ExpandedHeight = boxHeight,
+                ExpandedHeight = layoutHeight,
             };
         }
 
         int scaleSteps = 0;
-        OcrLayoutPlan? fit = BuildAtFont(fontSizeCap, boxHeight, out _);
+        OcrLayoutPlan? fit = BuildAtFont(fontSizeCap, layoutHeight, out _);
         if (fit != null)
             return fit with { ScaleSteps = 0 };
 
         // 二分缩放：上限源字号上限，下限 6px（源字号本身更小时按源字号），最多 16 次。
         double low = minFont, high = fontSizeCap;
         OcrLayoutPlan? best = null;
-        if (BuildAtFont(minFont, boxHeight, out _) != null)
+        if (BuildAtFont(minFont, layoutHeight, out _) != null)
         {
             for (int iteration = 0; iteration < MaxScaleSteps; iteration++)
             {
                 scaleSteps++;
                 double middle = (low + high) / 2;
-                OcrLayoutPlan? candidate = BuildAtFont(middle, boxHeight, out _);
+                OcrLayoutPlan? candidate = BuildAtFont(middle, layoutHeight, out _);
                 if (candidate != null)
                 {
                     low = middle;
@@ -594,7 +614,7 @@ internal static class OcrTypographyEngine
             }
 
             if (best != null) return best with { ScaleSteps = scaleSteps };
-            OcrLayoutPlan? fallbackMin = BuildAtFont(minFont, boxHeight, out _);
+            OcrLayoutPlan? fallbackMin = BuildAtFont(minFont, layoutHeight, out _);
             if (fallbackMin != null) return fallbackMin with { ScaleSteps = scaleSteps };
         }
 
@@ -603,29 +623,31 @@ internal static class OcrTypographyEngine
         if (minLayout == null)
         {
             minLayout = BuildAtFont(minFont, double.PositiveInfinity, out minBlockHeight) ??
-                        BuildAtFont(minFont, boxHeight, out minBlockHeight);
+                        BuildAtFont(minFont, layoutHeight, out minBlockHeight);
         }
 
         if (minLayout != null)
         {
             minLayout = minLayout with { ScaleSteps = MaxScaleSteps };
-            if (options.AllowExpandDown && minBlockHeight > boxHeight + FitEpsilon)
+            if (options.AllowExpandDown && minBlockHeight > layoutHeight + FitEpsilon)
             {
-                double maxHeight = MaxExpandedLocalHeight(line.Quad, localToSource, boxWidth, boxHeight,
-                    options);
+                double maxHeight = MaxExpandedLocalHeight(line.Quad, layoutToSource, layoutWidth,
+                    layoutHeight, options);
                 if (maxHeight >= minBlockHeight - FitEpsilon)
                 {
                     OcrLayoutPlan? expanded = BuildAtFont(minFont, maxHeight, out double usedHeight);
                     if (expanded != null)
+                    {
                         return expanded with
                         {
                             ScaleSteps = MaxScaleSteps,
                             Expanded = true,
-                            ExpandedHeight = Math.Max(boxHeight, usedHeight),
+                            ExpandedHeight = Math.Max(layoutHeight, usedHeight),
                         };
+                    }
                 }
 
-                if (maxHeight > boxHeight + FitEpsilon)
+                if (maxHeight > layoutHeight + FitEpsilon)
                 {
                     // 仍放不下：保留完整文字布局（不裁剪），扩展能扩到的边界并标 Overflowed。
                     OcrLayoutPlan wide = minLayout;
@@ -746,7 +768,12 @@ internal static class OcrTypographyEngine
             if (medianAdvance > 0) lineAdvance = medianAdvance;
         }
 
-        double firstIndent = rows.Count >= 2 ? Math.Max(0, rows[0].Slot.Left) : 0;
+        double firstIndent = 0;
+        if (rows.Count >= 2)
+        {
+            double blockLeft = rows.Min(row => row.Slot.Left);
+            firstIndent = Math.Max(0, rows[0].Slot.Left - blockLeft);
+        }
         OcrTextAlignment alignment = InferAlignment(rows, boxWidth, medianRowHeight);
 
         // 译文：源字号上限只由源行几何（行高）决定，与译文长短无关；宽度由槽位 / 均衡折行与二分缩字处理。
@@ -1293,14 +1320,13 @@ internal static class OcrTypographyEngine
 
     private static OcrLayoutPlan PlanVertical(string text, OcrTextLine line, IOcrTextMeasurer measurer,
         OcrLayoutOptions options, OcrProjection localToSource, double boxWidth, double boxHeight,
-        bool isParagraph)
+        bool isParagraph, double sourceMetricsCap)
     {
         List<int> boundaries = GraphemeBoundaries(text);
         int count = Math.Max(0, boundaries.Count - 1);
         OcrTextMetrics reference = measurer.MeasureAdvance("Ag", 100, 0);
         double heightEm = reference.Height > 0 ? reference.Height / 100.0 : 1.2;
         double verticalCellEm = Math.Max(heightEm, VerticalCellAdvanceEm);
-        double sourceMetricsCap = EstimateVerticalCap(text, measurer, boxWidth, boxHeight);
         var sourceMetrics = new OcrSourceMetrics(sourceMetricsCap, sourceMetricsCap * 0.72, 0.72,
             0, 0, boxHeight, 0, OcrTextAlignment.Left);
         if (count == 0)

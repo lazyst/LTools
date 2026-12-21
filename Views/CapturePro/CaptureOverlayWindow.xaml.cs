@@ -63,6 +63,9 @@ public partial class CaptureOverlayWindow : Window
     /// <summary>完成动作选了「贴图」：覆盖层关掉之后由 <see cref="CaptureSession"/> 建贴图窗口。</summary>
     public bool PinRequested { get; private set; }
 
+    /// <summary>识别 / 翻译入口的矩形底图（#3034）；其他出口为 null。</summary>
+    public BitmapSource? RecognitionImage { get; private set; }
+
     /// <summary>完成动作选了「识别」：覆盖层关掉之后由 <see cref="CaptureSession"/> 开识别结果窗。</summary>
     public bool RecognizeRequested { get; private set; }
 
@@ -698,6 +701,10 @@ public partial class CaptureOverlayWindow : Window
     private void CloseWithResult(FinishKind kind, BitmapSource? image)
     {
         ResultImage = image;
+        RecognitionImage = image != null &&
+                          (kind is FinishKind.Recognize or FinishKind.RecognizeCopy)
+            ? _doc.RenderRectangular()
+            : null;
         Finish = kind;
         _confirmed = true;
         try { DialogResult = true; }

@@ -106,7 +106,13 @@ internal static class OcrTextPaint
     }
 
     /// <summary>画一个排版计划：每行取字形轮廓几何，套该行投影矩阵后填当前颜色。</summary>
-    public static void Paint(DrawingContext dc, OcrLayoutPlan? plan)
+    public static void Paint(DrawingContext dc, OcrLayoutPlan? plan) => PaintWithInk(dc, plan, null);
+
+    /// <summary>
+    /// 同 <see cref="Paint(DrawingContext, OcrLayoutPlan?)"/>，额外把计划的源字色映射成当前底图下的可读字色
+    /// （纯色 / 模糊底 3.0 对比度回退）。保留两参数 <c>Paint</c> 以兼容既有反射调用。
+    /// </summary>
+    public static void PaintWithInk(DrawingContext dc, OcrLayoutPlan? plan, Func<Rgb, Rgb>? inkMap)
     {
         if (plan == null) return;
         foreach (OcrLayoutLine row in plan.Lines)
@@ -114,7 +120,8 @@ internal static class OcrTextPaint
             if (string.IsNullOrEmpty(row.Text)) continue;
             Geometry geometry = ProjectedGeometry(row);
             if (geometry == null || geometry.IsEmpty()) continue;
-            dc.DrawGeometry(Brush(row.TextColor), null, geometry);
+            Rgb color = inkMap != null ? inkMap(row.TextColor) : row.TextColor;
+            dc.DrawGeometry(Brush(color), null, geometry);
         }
     }
 

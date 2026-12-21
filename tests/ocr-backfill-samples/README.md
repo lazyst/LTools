@@ -38,10 +38,15 @@ P4 指标口径（`baseline.json.definitions` 与测试注释同文，P2 / P3 �
 P4 实测（`v6small`，10 样本、19 golden 行）：coverage 1.0000、meanIoU 0.7839（IoU ≥ 0.5 匹配 16/19）、
 `backgroundResidual` 0.0000、`backgroundStain` 0.0000、行底色差最大 0、`paragraphResidual` 0.0000、
 段落色差最大 0、**段落合并误差绝对值合计 0**（P3 对照 3：`layout_columns` 2/2、`layout_table` 4/4、`layout_list` 3/3）、
-`overflowLongLines` 0、长译文排版耗时合计 735.9 ms、长译文渲染耗时合计 107.9 ms、渲底耗时合计 159.6 ms（识别 1957 ms；耗时随机器负载波动，以 `baseline.json` 当次为准）。
+`overflowLongLines` 0、长译文排版耗时合计 25.4 ms、长译文渲染耗时合计 405.6 ms、渲底耗时合计 85.4 ms（识别合计 1855 ms；耗时随机器负载 / 构建 / 首次字形预热波动，以 `baseline.json` 当次为准）。
+本轮对齐 Snow Shot v1.9.2（#2885 / #3039 / #3110 / #3034）后重跑：10 样本质量指标与基线一致（行 19/19、覆盖率 1.0000、平均 IoU 0.7839、残墨 / 底染 0.0000、行底色差 0、段落合并误差 0、长译文溢出 0），无退化；
+长译文渲染耗时包含每次导出新增的译文扩展空间分析 / 拟合（同一源图 + 行几何只分析一次），耗时上升属预期，仍以当次 `baseline.json` 为准。
 
 版面分析（P4）由 `LTools.exe --selftest --filter capturePro` 的 `OcrLayoutCases` 逐条断言（双栏 / 三栏正文、表格单元格与
 前导装饰、独立标签、列表项 / 内嵌编号列表、阅读顺序、旋转 / 竖排 / 倾斜 quad、空 / 单行、混排、源行映射与颜色、
 与 P2 回填 / P3 排版联动）；排版引擎（P3）由 `OcrTypographyCases` 用确定性假度量逐条断言
 （源字号上限 / 中英混排宽差 / 源行槽位均衡折行 / 对齐与首行缩进 / 行距 / 16 次二分缩字到 6px / 竖排 /
 四边投影 / 向下扩展边界 / 溢出保留全文 / 缓存），另用 WPF 真度量记录基准耗时。
+v1.9.2 对齐由 `OcrV192Cases` 断言：OKLab 细分箱（近黑与黑分开）、字幕底板 / 花底 / 字色排除、3.0 对比度与模糊底亮度范围、
+`OcrTranslationSpace` / `OcrTranslationFitter`（透明 / 表格线阻断、邻居等分与 pending 不借位、完成后借用、取消 / 失配、导出与命中），
+以及 #3034 矩形识别底图（不按圆角 / 阴影裁剪，截图成品仍按选区形状）。

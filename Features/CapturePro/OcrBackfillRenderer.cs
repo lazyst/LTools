@@ -27,9 +27,20 @@ internal static class OcrBackfillRenderer
     public static byte[] BuildBackgroundBgra(byte[]? sourcePixels, int sourceWidth, int sourceHeight,
         int width, int height, IReadOnlyList<OcrTextLine> lines, bool useSourceBase,
         bool fillBackground, string? fillStyle, double devicePixelRatio, Rgb containerColor,
-        CancellationToken token = default)
+        CancellationToken token = default) =>
+        BuildBackgroundBgra(sourcePixels, sourceWidth, sourceHeight, width, height, lines,
+            useSourceBase, fillBackground, fillStyle, devicePixelRatio, containerColor, out _, token);
+
+    /// <summary>同 <see cref="BuildBackgroundBgra(byte[],int,int,int,int,IReadOnlyList{OcrTextLine},bool,bool,string?,double,Rgb,CancellationToken)"/>，
+    /// 并返回模糊底图上逐行的背景亮度范围（纯色回填行保持空范围）。</summary>
+    public static byte[] BuildBackgroundBgra(byte[]? sourcePixels, int sourceWidth, int sourceHeight,
+        int width, int height, IReadOnlyList<OcrTextLine> lines, bool useSourceBase,
+        bool fillBackground, string? fillStyle, double devicePixelRatio, Rgb containerColor,
+        out OcrLuminanceRange[] blurRanges, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
+        blurRanges = new OcrLuminanceRange[lines.Count];
+        for (int i = 0; i < blurRanges.Length; i++) blurRanges[i] = OcrLuminanceRange.Empty;
         if (width < 1 || height < 1) return Array.Empty<byte>();
 
         int stride = width * 4;
@@ -73,16 +84,86 @@ internal static class OcrBackfillRenderer
             FillRegion(destination, width, height, stride, entry.Region, entry.Line.BackgroundColor, token);
         }
 
+        if (canBlur)
+        {
+            token.ThrowIfCancellationRequested();
+            for (int i = 0; i < plan.Lines.Count; i++)
+            {
+                OcrBackfillLinePlan entry = plan.Lines[i];
+                if (entry.Solid) continue;
+                blurRanges[i] = SampleLuminanceRange(destination, width, height, entry.Line.Quad);
+            }
+        }
+
         return destination;
+    }
+
+    /// <summary>
+    /// 4×4 网格采样已渲染模糊底图（含 50% 容器底色）里的亮度最小 / 最大值：
+    /// 译文只用这个范围判断原字色是否还读得清（上游 <c>ScreenshotOcrLuminanceRange::sample</c>）。
+    /// </summary>
+    public static OcrLuminanceRange SampleLuminanceRange(byte[] bgra, int width, int height,
+        TextQuad quad)
+    {
+        OcrLuminanceRange range = OcrLuminanceRange.Empty;
+        if (quad.IsEmpty || bgra.Length < (long)width * height * 4) return range;
+        const int grid = 4;
+        Point[] p = quad.Points;
+        for (int y = 0; y < grid; y++)
+        {
+            double v = (y + 0.5) / grid;
+            Point left = new(p[0].X * (1 - v) + p[3].X * v, p[0].Y * (1 - v) + p[3].Y * v);
+            Point right = new(p[1].X * (1 - v) + p[2].X * v, p[1].Y * (1 - v) + p[2].Y * v);
+            for (int x = 0; x < grid; x++)
+            {
+                double u = (x + 0.5) / grid;
+                double px = left.X + (right.X - left.X) * u;
+                double py = left.Y + (right.Y - left.Y) * u;
+                if (!(px >= 0 && px < width && py >= 0 && py < height)) continue;
+                int column = (int)px, row = (int)py;
+                int offset = (row * width + column) * 4;
+                if (bgra[offset + 3] != 255) continue;
+                var rgb = new Rgb(bgra[offset + 2], bgra[offset + 1], bgra[offset]);
+                range = range.Including(OcrContrast.RelativeLuminance(rgb));
+            }
+        }
+
+        return range;
+    }
+
+    /// <summary>从已渲染的底图位图读像素，返回逐行模糊背景亮度范围（纯色行保持空范围）。</summary>
+    public static OcrLuminanceRange[] SampleBlurRanges(BitmapSource background,
+        IReadOnlyList<OcrTextLine> lines, bool solidBackgroundFill)
+    {
+        var ranges = new OcrLuminanceRange[lines.Count];
+        for (int i = 0; i < ranges.Length; i++) ranges[i] = OcrLuminanceRange.Empty;
+        if (background == null || solidBackgroundFill) return ranges;
+        int width = background.PixelWidth, height = background.PixelHeight;
+        byte[] pixels = ReadBgra(background);
+        for (int i = 0; i < lines.Count; i++)
+        {
+            if (lines[i].SmartMergeTranslation) continue;
+            ranges[i] = SampleLuminanceRange(pixels, width, height, lines[i].Quad);
+        }
+
+        return ranges;
     }
 
     /// <summary>屏幕 / 导出共用的背景位图（含底图或白纸 + 回填）。</summary>
     public static BitmapSource? BuildBackground(BitmapSource? source,
         IReadOnlyList<OcrTextLine> lines, int width, int height, bool useSourceBase,
         bool fillBackground, string? fillStyle, double devicePixelRatio, Color containerColor,
-        CancellationToken token = default)
+        CancellationToken token = default) =>
+        BuildBackground(source, lines, width, height, useSourceBase, fillBackground, fillStyle,
+            devicePixelRatio, containerColor, out _, token);
+
+    public static BitmapSource? BuildBackground(BitmapSource? source,
+        IReadOnlyList<OcrTextLine> lines, int width, int height, bool useSourceBase,
+        bool fillBackground, string? fillStyle, double devicePixelRatio, Color containerColor,
+        out OcrLuminanceRange[] blurRanges, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
+        blurRanges = Array.Empty<OcrLuminanceRange>();
         if (width < 1 || height < 1) return null;
 
         byte[]? sourcePixels = null;
@@ -97,7 +178,8 @@ internal static class OcrBackfillRenderer
 
         token.ThrowIfCancellationRequested();
         byte[] pixels = BuildBackgroundBgra(sourcePixels, sourceWidth, sourceHeight, width, height,
-            lines, useSourceBase, fillBackground, fillStyle, devicePixelRatio, ToRgb(containerColor), token);
+            lines, useSourceBase, fillBackground, fillStyle, devicePixelRatio, ToRgb(containerColor),
+            out blurRanges, token);
         token.ThrowIfCancellationRequested();
         BitmapSource bitmap = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null,
             pixels, width * 4);

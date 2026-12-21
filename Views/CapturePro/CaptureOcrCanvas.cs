@@ -31,6 +31,11 @@ namespace LTools.Views.CapturePro;
 /// </remarks>
 internal sealed class CaptureOcrCanvas : FrameworkElement
 {
+    private OcrLuminanceRange[]? _blurRanges;
+    private int _blurRangesGeneration = -1;
+    private IReadOnlyList<OcrTextLine>? _blurRangesLayer;
+    private BitmapSource? _blurRangesBackground;
+
     private readonly OcrLruCache<LayoutKey, OcrLayoutPlan> _plans = new(64);
     private readonly OcrBackfillCache _backfillCache = new();
     private OcrBackfillCacheKey? _pendingBackfillKey;
@@ -74,12 +79,26 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
     // —— 译文选区（只读、可选可复制；与源文字层选区独立）——
     private readonly TranslationSelection _translationSelection = new();
     private IReadOnlyList<OcrTextLine>? _translationSelectionLayer;
+
+    // #3110 译文扩展空间 / 拟合（同一源图 + 同一批行几何复用；换图或换层才重新扫描）
+    private OcrImage? _translationOcrImage;
+    private BitmapSource? _translationOcrImageSource;
+    private OcrTranslationSpace? _translationSpace;
+    private BitmapSource? _translationSpaceImage;
+    private IReadOnlyList<OcrTextLine>? _translationSpaceLayer;
+    private OcrTranslationFitter? _translationFitter;
+    private IReadOnlyList<OcrTextLine>? _effectiveTranslationLayer;
+    private IReadOnlyList<OcrTextLine>? _effectiveTranslationRaw;
+    private IReadOnlyList<string>? _effectiveTranslationTexts;
+    private BitmapSource? _effectiveTranslationSource;
+    private int[]? _effectiveTranslationPendingStates;
     private bool _translationDragging;
     private bool _translationDraggingBox;
     private Point? _translationDragAnchor;
     private Rect _translationDragBox = Rect.Empty;
 
-    private readonly record struct LayoutKey(int Index, string Content, bool Translated, int Width, int Height);
+    private readonly record struct LayoutKey(int Index, string Content, bool Translated, int Width,
+        int Height, Rect TranslationRect);
 
     public CaptureOcrCanvas()
     {
@@ -247,9 +266,11 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         _translationStates = null;
         _translationSelection.Clear();
         _translationSelectionLayer = null;
+        ClearTranslationFit();
         _translationDragging = false;
         _translationDraggingBox = false;
         _translationDragBox = Rect.Empty;
+        _translationDragAnchor = null;
         ImageWidth = Math.Max(1, imageWidth);
         ImageHeight = Math.Max(1, imageHeight);
         ResetPlans();
@@ -267,8 +288,141 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
     {
         if (ReferenceEquals(_sourceImage, image)) return;
         _sourceImage = image;
+        ClearTranslationFit();
         InvalidateBackfill();
         InvalidateVisual();
+    }
+
+    private void ClearTranslationFit()
+    {
+        _translationOcrImage = null;
+        _translationOcrImageSource = null;
+        _translationSpace = null;
+        _translationSpaceImage = null;
+        _translationSpaceLayer = null;
+        _translationFitter = null;
+        _effectiveTranslationLayer = null;
+        _effectiveTranslationRaw = null;
+        _effectiveTranslationTexts = null;
+        _effectiveTranslationSource = null;
+        _effectiveTranslationPendingStates = null;
+    }
+
+    /// <summary>
+    /// 译文当前实际用于排版 / 命中 / 选区 / 绘制的行层：按 #3110 的空间分析与拟合结果附加
+    /// <see cref="OcrTextLine.TranslationRect"/>。没有源图 / 空间分析失败 / 失配时退回原始层。
+    /// </summary>
+    private IReadOnlyList<OcrTextLine> EffectiveTranslationLayer()
+    {
+        if (_translation == null) return _lines;
+        IReadOnlyList<OcrTextLine> raw = _translationLayer ?? _lines;
+        BitmapSource? source = _sourceImage as BitmapSource;
+        int[]? pendingStates = SnapshotPendingStates();
+        if (_effectiveTranslationLayer != null &&
+            ReferenceEquals(_effectiveTranslationRaw, raw) &&
+            ReferenceEquals(_effectiveTranslationTexts, _translation) &&
+            ReferenceEquals(_effectiveTranslationSource, source) &&
+            PendingEqual(_effectiveTranslationPendingStates, pendingStates))
+        {
+            return _effectiveTranslationLayer;
+        }
+
+        IReadOnlyList<OcrTextLine> effective = raw;
+        if (source != null && raw.Count > 0 && _translation.Count > 0)
+        {
+            if (_translationSpace == null || _translationFitter == null ||
+                !ReferenceEquals(_translationSpaceImage, source) ||
+                !_translationSpace.Matches(raw))
+            {
+                if (!ReferenceEquals(_translationOcrImageSource, source) || _translationOcrImage == null)
+                {
+                    _translationOcrImage = OcrImage.FromBitmapSource(source);
+                    _translationOcrImageSource = source;
+                }
+
+                OcrTranslationSpace? space = OcrTranslationSpace.Analyze(_translationOcrImage, raw);
+                if (space != null && space.Matches(raw))
+                {
+                    _translationSpace = space;
+                    _translationFitter = new OcrTranslationFitter(space);
+                }
+                else
+                {
+                    _translationSpace = null;
+                    _translationFitter = null;
+                }
+
+                _translationSpaceImage = source;
+                _translationSpaceLayer = raw;
+            }
+
+            if (_translationSpace != null && _translationFitter != null &&
+                _translationSpace.Matches(raw))
+            {
+                HashSet<int>? pending = null;
+                if (pendingStates != null)
+                {
+                    for (int i = 0; i < pendingStates.Length; i++)
+                    {
+                        if (pendingStates[i] == 0) continue;
+                        pending ??= new HashSet<int>();
+                        pending.Add(i);
+                    }
+                }
+
+                IReadOnlyList<Rect> rects = _translationFitter.Fit(raw, _translation,
+                    OcrTextPaint.Measurer, pending);
+                if (rects.Count == raw.Count)
+                {
+                    var fitted = new List<OcrTextLine>(raw.Count);
+                    bool changed = false;
+                    for (int i = 0; i < raw.Count; i++)
+                    {
+                        Rect rect = rects[i];
+                        if (!rect.IsEmpty && rect.Width > 0 && rect.Height > 0)
+                        {
+                            fitted.Add(raw[i].WithTranslationRect(rect));
+                            changed = true;
+                        }
+                        else
+                        {
+                            fitted.Add(raw[i]);
+                        }
+                    }
+
+                    if (changed) effective = fitted;
+                }
+            }
+        }
+
+        _effectiveTranslationLayer = effective;
+        _effectiveTranslationRaw = raw;
+        _effectiveTranslationTexts = _translation;
+        _effectiveTranslationSource = source;
+        _effectiveTranslationPendingStates = pendingStates;
+        return effective;
+    }
+
+    private int[]? SnapshotPendingStates()
+    {
+        if (_translationStates == null) return null;
+        var flags = new int[_translationStates.Count];
+        for (int i = 0; i < flags.Length; i++)
+        {
+            TranslationUnitState state = _translationStates[i];
+            flags[i] = state is TranslationUnitState.Pending or TranslationUnitState.Streaming ? 1 : 0;
+        }
+
+        return flags;
+    }
+
+    private static bool PendingEqual(int[]? left, int[]? right)
+    {
+        if (ReferenceEquals(left, right)) return true;
+        if (left == null || right == null || left.Length != right.Length) return false;
+        for (int i = 0; i < left.Length; i++)
+            if (left[i] != right[i]) return false;
+        return true;
     }
 
     /// <summary>文字层现在显示的是译文（照上游的 overlay translation：同一批行框换成译文）。</summary>
@@ -317,6 +471,9 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         _translationLayer = resolvedLayer;
         _translationOnImage = nowTranslation && onOriginalImage;
         _translationStates = nowTranslation ? states : null;
+        _effectiveTranslationLayer = null;
+        _effectiveTranslationTexts = null;
+        _effectiveTranslationPendingStates = null;
 
         // P6：译文层可只读划选 / 整行 / 框选；流式增量重排后夹取，不越界。
         // 源文字层选区（_model）与译文选区（_translationSelection）各自独立；切回原文保留译文选区，
@@ -344,6 +501,7 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
             _translationDragBox = Rect.Empty;
             _translationDragAnchor = null;
             Cursor = nowTranslation ? Cursors.Arrow : Cursors.IBeam;
+            ClearTranslationFit();
             ResetPlans();
             InvalidateBackfill();
             InvalidateMeasure();
@@ -377,6 +535,7 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         _translationStates = null;
         _translationSelection.Clear();
         _translationSelectionLayer = null;
+        ClearTranslationFit();
         _translationDragging = false;
         _translationDraggingBox = false;
         _translationDragBox = Rect.Empty;
@@ -488,10 +647,11 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
     private OcrLayoutPlan PlanFor(int index, string content, bool translated,
         IReadOnlyList<OcrTextLine> layer)
     {
-        var key = new LayoutKey(index, content, translated, ImageWidth, ImageHeight);
+        OcrTextLine line = layer[index];
+        Rect translationRect = translated && line.HasTranslationRect ? line.TranslationRect : Rect.Empty;
+        var key = new LayoutKey(index, content, translated, ImageWidth, ImageHeight, translationRect);
         return _plans.GetOrAdd(key, _ =>
         {
-            OcrTextLine line = layer[index];
             List<Rect>? avoid = null;
             for (int i = 0; i < layer.Count; i++)
             {
@@ -518,7 +678,10 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         {
             string content = i < text.Count ? text[i] : layer[i].Text;
             contents[i] = content;
-            keys[i] = new LayoutKey(i, content, translated, ImageWidth, ImageHeight);
+            Rect translationRect = translated && layer[i].HasTranslationRect
+                ? layer[i].TranslationRect
+                : Rect.Empty;
+            keys[i] = new LayoutKey(i, content, translated, ImageWidth, ImageHeight, translationRect);
             if (content.Length == 0) continue;
             if (_plans.TryGet(keys[i], out OcrLayoutPlan? cached))
             {
@@ -646,7 +809,7 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
     /// <summary>当前层第 index 行的排版计划（冒烟矩阵核对断行 / 字号与设备缩放无关；空行 / 越界 = null）。</summary>
     internal OcrLayoutPlan? LayoutPlanAt(int index)
     {
-        IReadOnlyList<OcrTextLine> layer = _translation != null ? _translationLayer ?? _lines : _lines;
+        IReadOnlyList<OcrTextLine> layer = _translation != null ? EffectiveTranslationLayer() : _lines;
         IReadOnlyList<string> text = _translation ?? _model?.Lines ?? Array.Empty<string>();
         if (index < 0 || index >= layer.Count || index >= text.Count) return null;
         string content = text[index];
@@ -693,7 +856,7 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
 
         dc.PushTransform(_zoomTransform);
 
-        IReadOnlyList<OcrTextLine> layer = _translation != null ? _translationLayer ?? _lines : _lines;
+        IReadOnlyList<OcrTextLine> layer = _translation != null ? EffectiveTranslationLayer() : _lines;
         IReadOnlyList<string> text = _translation ?? _model?.Lines ?? Array.Empty<string>();
         bool translated = _translation != null;
         OcrLayoutPlan?[] plans = BuildPlans(layer, text, translated);
@@ -727,9 +890,43 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         }
 
         // 4) 文字：字形轮廓几何 + 每行投影（竖排 / 旋转 / 四边投影），不裁剪。
+        //    纯色底按填充底色判对比度；模糊底按实际背景位图的逐行亮度范围判。
+        bool blurStyle = OcrFillStyle.IsBlur(FillStyle);
+        bool hasBlurBackground = FillBackground && blurStyle && _sourceImage != null && prepared != null;
+        OcrLuminanceRange[]? blurRanges = null;
+        if (hasBlurBackground)
+        {
+            if (_blurRanges == null || _blurRangesGeneration != _backfillGeneration ||
+                !ReferenceEquals(_blurRangesLayer, layer) ||
+                !ReferenceEquals(_blurRangesBackground, prepared))
+            {
+                _blurRanges = OcrBackfillRenderer.SampleBlurRanges(prepared!, layer,
+                    solidBackgroundFill: false);
+                _blurRangesGeneration = _backfillGeneration;
+                _blurRangesLayer = layer;
+                _blurRangesBackground = prepared;
+            }
+
+            blurRanges = _blurRanges;
+        }
+
         for (int i = 0; i < layer.Count; i++)
         {
-            if (plans[i] is { } plan) OcrTextPaint.Paint(dc, plan);
+            OcrLayoutPlan? plan = plans[i];
+            if (plan == null) continue;
+            if (!FillBackground || (blurStyle && _sourceImage != null && prepared == null))
+            {
+                OcrTextPaint.Paint(dc, plan);
+                continue;
+            }
+
+            OcrTextLine line = layer[i];
+            bool solid = !blurStyle || _sourceImage == null || line.SmartMergeTranslation;
+            OcrLuminanceRange range = blurRanges != null && i < blurRanges.Length
+                ? blurRanges[i]
+                : OcrLuminanceRange.Empty;
+            OcrTextPaint.PaintWithInk(dc, plan,
+                rowColor => OcrImageRenderer.ResolveInk(line, rowColor, solid, range));
         }
 
         // 4b) 译文单元状态：失败描红（可点击重试），待派发 / 流式中描淡边（进度可辨）。
@@ -806,6 +1003,10 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         _cachedKeyLayer = null;
         _cachedKeySource = null;
         _cachedKeyFillStyle = "";
+        _blurRanges = null;
+        _blurRangesGeneration = -1;
+        _blurRangesLayer = null;
+        _blurRangesBackground = null;
     }
 
     protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
@@ -975,7 +1176,7 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
     private OcrLayoutPlan?[] CurrentTranslationPlans()
     {
         if (_translation == null) return Array.Empty<OcrLayoutPlan?>();
-        IReadOnlyList<OcrTextLine> layer = _translationLayer ?? _lines;
+        IReadOnlyList<OcrTextLine> layer = EffectiveTranslationLayer();
         OcrLayoutPlan?[] plans = new OcrLayoutPlan?[layer.Count];
         for (int i = 0; i < layer.Count; i++)
         {
@@ -1084,7 +1285,7 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
     internal (int Unit, int Char) HitTestTranslation(Point point)
     {
         if (_translation == null) return (-1, 0);
-        IReadOnlyList<OcrTextLine> layer = _translationLayer ?? _lines;
+        IReadOnlyList<OcrTextLine> layer = EffectiveTranslationLayer();
         return TranslationHitTest.HitTest(_translation, layer, CurrentTranslationPlans(), point);
     }
 
@@ -1092,7 +1293,7 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
     internal (int Unit, int Char) HitTestTranslationClamped(Point point)
     {
         if (_translation == null) return (-1, 0);
-        IReadOnlyList<OcrTextLine> layer = _translationLayer ?? _lines;
+        IReadOnlyList<OcrTextLine> layer = EffectiveTranslationLayer();
         return TranslationHitTest.HitTestClamped(_translation, layer, CurrentTranslationPlans(), point);
     }
 
@@ -1100,7 +1301,7 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
     internal Rect? TranslationSelectionBounds()
     {
         if (_translation == null) return null;
-        IReadOnlyList<OcrTextLine> layer = _translationLayer ?? _lines;
+        IReadOnlyList<OcrTextLine> layer = EffectiveTranslationLayer();
         OcrLayoutPlan?[] plans = CurrentTranslationPlans();
         IReadOnlyList<TranslationTextRange> ranges = _translationSelection.Ranges(_translation, plans);
         if (ranges.Count == 0) return null;

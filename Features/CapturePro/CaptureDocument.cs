@@ -606,6 +606,29 @@ internal sealed class CaptureDocument
         return new SelectionRegion(region.Mode, box, points, region.Smooth);
     }
 
+    /// <summary>
+    /// #3034：识别输入 / 识别结果窗的矩形底图（选区外接矩形，忽略圆角 / 折线 / 曲线 / 自由绘制形状，
+    /// 也不加边框 / 阴影）。截图覆盖层的成品导出仍按选区形状裁剪，两者契约分开。
+    /// </summary>
+    public BitmapSource RenderRectangular()
+    {
+        var area = Area;
+        if (!HasArea) throw new InvalidOperationException("还没有选区，不能渲染");
+
+        double dx = area.X - Monitor.X;
+        double dy = area.Y - Monitor.Y;
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            PushContent(dc, dx, dy);
+            DrawContent(dc);
+            dc.Pop();
+            dc.Pop();
+        }
+
+        return Finish(visual, Math.Max(1, area.Width), Math.Max(1, area.Height));
+    }
+
     private BitmapSource RenderPlain(Int32Rect area)
     {
         // 选区相对这块屏的左上角（物理像素）；历史翻页时底图还整个偏了 Origin，一起抵掉

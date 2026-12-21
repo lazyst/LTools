@@ -22,6 +22,7 @@ LTools.exe --selftest --filter capturePro --verbose
 - 纯逻辑：几何、像素、归一化、解析、字节序列、序列化往返。
 - **不碰真窗口、真鼠标、真光标、剪贴板、文件系统以外的东西**（临时文件可以有）。
 - 新增功能时先在这里补断言：能变成纯函数的部分都搬成纯函数。
+- OCR 背景估色 / 3.0 对比度 / 译文扩展拟合 / 矩形识别底图对齐 Snow Shot v1.9.2 的断言在 `CaptureProSuite.OcrV192.cs`（`LTools.exe --selftest --filter capturePro`）。
 
 ## 2. 冒烟（本目录，不进 CI）
 

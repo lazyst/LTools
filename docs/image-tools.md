@@ -95,6 +95,7 @@ PDF 与图片导出共用 `CaptureSave` / `ExportSettings` / `ExportNames`。
 - 文本转换：`ConversionDocument`（Markdown / HTML / LaTeX / 纯文本）+ `DocumentExport`（docx / pdf / md / html / tex）。
 - 翻译：`TranslationClient` / `TranslationSession` / `TranslationLanguages` / `TranslationLayout`，结果窗里选语言后按单元并发流式翻译（默认并发 4、SSE 增量 + 非流式回退、429 停派 / 局部失败单单元重试、切原文保留会话）；
   译文只读但可划选 / 双击整行 / Alt 或空处框选 / 复制选中，原文与译文选区独立；`Translation.OriginalImage`（译文画进原图）默认 `true`；
+  原图译文与结果窗 / 导出共用 `OcrTranslationSpace` / `OcrTranslationFitter` 扩展拟合（按背景与邻居预留找更大的目标框，只派生不入持久化载荷）；结果窗识别底图用选区外接矩形（#3034，截图成品仍按选区形状特效）；
   只有全部翻译单元完成才允许复制 / 导出译文图片，未完成或部分失败拒绝并给出原因，文本复制缺失单元时提示（P6）。
   首个流式增量立即发布到画布（不等待 33ms 节流），后续增量按 33ms 合并；翻译缓存 LRU 上限 512（P7）。
   贴图也能右键「翻译」（`Ctrl+T`）：识别 → 翻译 → 原文 / 译文切换 → 划选复制，译文与可见状态随贴图持久化（`pins.json` v2，见 `docs/pins.md`）。

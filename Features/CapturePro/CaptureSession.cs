@@ -16,7 +16,11 @@ namespace LTools.Features.CapturePro;
 
 /// <summary>一次截图的成品：屏幕矩形（物理像素）+ 按选区重绘出来的图片 + 图里烘进的外观。</summary>
 internal sealed record CaptureResult(Int32Rect Area, BitmapSource Image,
-    PinAppearance Appearance, bool Scrolling);
+    PinAppearance Appearance, bool Scrolling)
+{
+    /// <summary>识别 / 翻译用的矩形底图（#3034；为空时退回 <see cref="Image"/>）。</summary>
+    public BitmapSource? RecognitionImage { get; init; }
+}
 
 /// <summary>
 /// 交给调用方的截图结果（与进程无关）：<see cref="File"/> 只在要图时有（<c>cache/screenshots</c> 里的 png），
@@ -287,7 +291,10 @@ internal static class CaptureSession
                     cursorImage = edit.Cursor;
 
                     result = new CaptureResult(overlay.Document.Area, captured,
-                        placement.Appearance, placement.Scrolling);
+                        placement.Appearance, placement.Scrolling)
+                    {
+                        RecognitionImage = overlay.RecognitionImage,
+                    };
                 }
             }
         }
@@ -379,7 +386,8 @@ internal static class CaptureSession
             // 「快速识别」入口（ltools.captureRecognize / captureRecognizeCopy）才认 quick_* 自动动作
             bool quick = pending is CaptureOverlayWindow.PendingAction.Recognize
                 or CaptureOverlayWindow.PendingAction.RecognizeCopy;
-            CaptureResultWindow.Show(result.Image, OcrEnginePreference.DefaultForNewProbe, entry,
+            CaptureResultWindow.Show(result.RecognitionImage ?? result.Image,
+                OcrEnginePreference.DefaultForNewProbe, entry,
                 result.Area, recognizeCopy, translate, quick, resultTab ?? (table ? "table" : null));
         }
 

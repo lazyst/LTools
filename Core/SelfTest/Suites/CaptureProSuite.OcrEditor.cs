@@ -64,10 +64,11 @@ internal static partial class CaptureProSuite
         }
 
         // ---- 花底（棋盘格）：宁可估不出，也不要把纹理当字 ----
-        using (Bitmap noise = Checkerboard(120, 32))
+        // 真实 OCR 行框不会等于整张图：留出外圈 2px 才能判定底色有花。
+        using (Bitmap noise = Checkerboard(124, 36))
         {
             OcrImage image = OcrImage.From(noise);
-            var box = TextQuad.FromRect(new Int32Rect(0, 0, 120, 32));
+            var box = TextQuad.FromRect(new Int32Rect(2, 2, 120, 32));
             Rgb background = OcrPalette.EstimateBackground(image, box, Array.Empty<TextQuad>());
             Rgb? text = OcrPalette.EstimateTextColor(image, box, background,
                 Array.Empty<TextQuad>());
