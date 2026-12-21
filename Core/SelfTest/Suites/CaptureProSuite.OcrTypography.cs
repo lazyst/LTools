@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using LTools.Features;
 using LTools.Features.CapturePro;
 using LTools.Views.CapturePro;
@@ -24,6 +25,7 @@ internal static partial class CaptureProSuite
         OcrTypographyShrinkAndOverflowCases();
         OcrTypographyVerticalProjectionCases();
         OcrTypographyCacheAndWpfCases();
+        OcrLineGeometryAndSourceInkCases();
     }
 
     private sealed class FakeOcrMeasurer : IOcrTextMeasurer
@@ -499,6 +501,142 @@ internal static partial class CaptureProSuite
         }
 
         Check.True(OcrTextPaint.GeometryCacheMisses > 0, "几何缓存统计未命中");
+    }
+
+    private static void OcrLineGeometryAndSourceInkCases()
+    {
+        // 近水平小倾角拉平（Snow Shot alignSmallTilts）：多数邻域行已对齐时把倾角行拉成水平矩形。
+        TextQuad tilted = TextQuad.FromPoints(
+            new Point(5, 6), new Point(409, 3), new Point(410, 29), new Point(6, 32));
+        TextQuad[] quads =
+        {
+            tilted,
+            TextQuad.FromRect(5, 32, 405, 23),
+            TextQuad.FromRect(5, 57, 405, 24),
+            TextQuad.FromRect(5, 82, 405, 24),
+        };
+        TextQuad[] aligned = OcrLineGeometry.PrepareDetectedLineGeometry(quads, 722, 182);
+        Check.True(Math.Abs(aligned[0].TopLeft.Y - aligned[0].TopRight.Y) < 1e-6 &&
+                   Math.Abs(aligned[0].BottomLeft.Y - aligned[0].BottomRight.Y) < 1e-6,
+            "小倾角行在多数邻域对齐时拉平成水平矩形");
+        Check.Equal(OcrTextDirection.Horizontal, aligned[0].Direction, "拉平后仍判横排");
+        Near(404.01, OcrProjection.QuadSize(aligned[0]).Width, 0.05, "拉平保持水平边长");
+        Near(26.02, OcrProjection.QuadSize(aligned[0]).Height, 0.05, "拉平保持行厚");
+        Check.Equal(quads[1], aligned[1], "原本水平的邻域行不被改写");
+
+        // 贴边（被图像边界裁过）与倾角 > 5° 的行保持原样。
+        TextQuad clipped = TextQuad.FromPoints(
+            new Point(0, 100), new Point(404, 103), new Point(405, 129), new Point(1, 132));
+        TextQuad steep = TextQuad.FromPoints(
+            new Point(5, 140), new Point(405, 185), new Point(404, 211), new Point(4, 166));
+        TextQuad[] untouched = OcrLineGeometry.PrepareDetectedLineGeometry(
+            new[] { clipped, steep, TextQuad.FromRect(5, 32, 405, 23), TextQuad.FromRect(5, 57, 405, 24),
+                TextQuad.FromRect(5, 82, 405, 24) }, 722, 182);
+        Check.Equal(clipped, untouched[0], "贴边行不参与拉平");
+        Check.Equal(steep, untouched[1], "倾角超过 5° 的行不拉平");
+
+        // 源图墨迹外接框：白底黑块量出实际墨迹范围。
+        const int width = 80, height = 40;
+        var pixels = new byte[width * height * 4];
+        for (int y = 0; y < height; y++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                int at = (y * width + x) * 4;
+                bool ink = x >= 10 && x < 50 && y >= 12 && y < 28;
+                byte v = ink ? (byte)0 : (byte)255;
+                pixels[at] = v;
+                pixels[at + 1] = v;
+                pixels[at + 2] = v;
+                pixels[at + 3] = 255;
+            }
+        }
+
+        BitmapSource source = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null,
+            pixels, width * 4);
+        source.Freeze();
+        Rect measuredInk = OcrPalette.MeasureInkBounds(OcrImage.FromBitmapSource(source),
+            TextQuad.FromRect(0, 0, width, height), Rgb.White, Rgb.Black);
+        Near(10, measuredInk.Left, 0.01, "墨迹框左 = 黑块左");
+        Near(12, measuredInk.Top, 0.01, "墨迹框上 = 黑块上");
+        Near(40, measuredInk.Width, 0.01, "墨迹框宽 = 黑块宽");
+        Near(16, measuredInk.Height, 0.01, "墨迹框高 = 黑块高");
+
+        // 单行原文按源墨迹 + 假度量定字号 / 垂直居中 / 字距撑满。
+        var fake = new FakeOcrMeasurer();
+        var synthetic = new OcrTextLine
+        {
+            Index = 0,
+            Text = "Hello",
+            Quad = TextQuad.FromRect(0, 0, 200, 40),
+            Direction = OcrTextDirection.Horizontal,
+            SourceInkBounds = new Rect(5, 8, 120, 15),
+        };
+        OcrLayoutPlan syntheticPlan = OcrTypographyEngine.Plan("Hello", synthetic, fake,
+            new OcrLayoutOptions { ImageWidth = 200, ImageHeight = 40 });
+        Near(20, syntheticPlan.FontSizeCap, 0.01, "源墨迹高 15 ÷ glyph 墨高 0.75em = 20px");
+        Near(20, syntheticPlan.FontSize, 0.01, "单行原文用源墨迹字号上限");
+        Near(18, syntheticPlan.LetterSpacing, 0.01, "字距按 1/64px 向下取整撑满源墨迹宽");
+        Near(120, syntheticPlan.Lines[0].Width, 0.01, "撑满后行宽 = 源墨迹宽");
+        Point origin = syntheticPlan.Lines[0].Transform.Map(0, 0);
+        Near(5, origin.X, 0.01, "左对齐到源墨迹左");
+        Near(3.5, origin.Y, 0.01, "垂直居中到源墨迹中线");
+
+        // 报告样例 11 行（文本 / quad / 原图墨迹框内联）：WPF 真实度量下字号约 14–17px、不溢出。
+        (string Text, TextQuad Quad, Rect Ink)[] sample =
+        {
+            ("DeepSeek V4.1 Flash auto/deepseek-v4.1-flash",
+                TextQuad.FromPoints(new Point(5, 6), new Point(409, 3), new Point(410, 29), new Point(6, 32)),
+                new Rect(5.2, 6.7, 393.2, 17.6)),
+            ("商汤 DeepSeek V4.1 Flash·免费(关闭)、OpenCode Zen Free DeepSeek V4.1 Flash Free·免费(关闭)",
+                TextQuad.FromRect(6, 32, 697, 23), new Rect(4, 5, 690, 18)),
+            ("WorkBuddy", TextQuad.FromRect(6, 57, 87, 24), new Rect(4, 6, 81, 16)),
+            ("剩余8.2/ 7,860积分", TextQuad.FromRect(355, 57, 152, 23), new Rect(5, 5, 145, 15)),
+            ("WorkBuddy Al", TextQuad.FromRect(4, 82, 109, 24), new Rect(6, 6, 99, 16)),
+            ("剩余158.78/820积分",
+                TextQuad.FromPoints(new Point(354, 82), new Point(520, 80), new Point(521, 103), new Point(355, 105)),
+                new Rect(5.2, 5.2, 159.2, 16.6)),
+            ("OpenCode Go",
+                TextQuad.FromPoints(new Point(4, 107), new Point(112, 105), new Point(113, 129), new Point(5, 131)),
+                new Rect(5.4, 7.2, 99, 15.2)),
+            ("剩余 5h 100%·7d 91%·本月 92%",
+                TextQuad.FromPoints(new Point(355, 109), new Point(600, 107), new Point(601, 127), new Point(356, 129)),
+                new Rect(4.2, 3.1, 238.2, 16.6)),
+            ("Token", TextQuad.FromRect(4, 131, 52, 25), new Rect(6, 7, 40, 12)),
+            ("剩余≈3.7M/16M4/5个账号", TextQuad.FromRect(357, 134, 222, 20), new Rect(3, 3, 217, 15)),
+            ("近7天已省$0", TextQuad.FromRect(3, 157, 112, 24), new Rect(7, 5, 101, 15)),
+        };
+        foreach ((string text, TextQuad quad, Rect ink) in sample)
+        {
+            var line = new OcrTextLine
+            {
+                Index = 0,
+                Text = text,
+                Quad = quad,
+                Direction = OcrTextDirection.Horizontal,
+                SourceInkBounds = ink,
+                TextColor = Rgb.Black,
+                BackgroundColor = Rgb.White,
+            };
+            OcrLayoutPlan plan = OcrTextPaint.Plan(text, line, translated: false,
+                imageWidth: 722, imageHeight: 182);
+            Check.True(plan.FontSize >= 13.5 && plan.FontSize <= 17.8,
+                $"样例字号在 14–17px 附近（{plan.FontSize:0.##}px，{text[..Math.Min(8, text.Length)]}）");
+            Check.False(plan.Overflowed, $"样例不溢出（{text[..Math.Min(8, text.Length)]}）");
+            Check.Equal(1, plan.Lines.Count, $"样例单行保持单行（{text[..Math.Min(8, text.Length)]}）");
+            Rect bounds = plan.Bounds, box = quad.Bounds;
+            Check.True(bounds.Left >= box.Left - 1 && bounds.Top >= box.Top - 1 &&
+                       bounds.Right <= box.Right + 1 && bounds.Bottom <= box.Bottom + 1,
+                $"样例 bounds 落在原行框内（{text[..Math.Min(8, text.Length)]}）");
+        }
+
+        OcrLayoutPlan footer = OcrTextPaint.Plan(sample[10].Text, new OcrTextLine
+        {
+            Index = 0, Text = sample[10].Text, Quad = sample[10].Quad,
+            Direction = OcrTextDirection.Horizontal, SourceInkBounds = sample[10].Ink,
+            TextColor = Rgb.Black, BackgroundColor = Rgb.White,
+        }, translated: false, imageWidth: 722, imageHeight: 182);
+        Check.True(footer.FontSize < 18.5, "底行不再放大到 18.9px");
     }
 
     private static double TotalArea(this OcrLayoutPlan plan) =>

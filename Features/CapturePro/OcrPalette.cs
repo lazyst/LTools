@@ -182,6 +182,74 @@ internal static class OcrPalette
     /// <summary>四邻域：平坦判定与字色采样共用。</summary>
     private static readonly (int X, int Y)[] Neighbors = { (-1, 0), (1, 0), (0, -1), (0, 1) };
 
+    // ============ 源行墨迹外接框 ============
+
+    /// <summary>
+    /// 量这一行在源图像素里的实际墨迹外接框（局部 quad 坐标，0..quad 宽/高）。
+    /// 只收与底色差异足够大、且更接近字色的不透明像素；量不到返回 <see cref="Rect.Empty"/>。
+    /// </summary>
+    public static Rect MeasureInkBounds(OcrImage image, TextQuad box, Rgb background, Rgb? text,
+        CancellationToken token = default)
+    {
+        token.ThrowIfCancellationRequested();
+        if (box.IsEmpty || !OcrPolygon.IntersectsImage(box, image.Width, image.Height)) return Rect.Empty;
+        System.Windows.Size size = OcrProjection.QuadSize(box);
+        if (!(size.Width >= 1) || !(size.Height >= 1) ||
+            !double.IsFinite(size.Width) || !double.IsFinite(size.Height))
+        {
+            return Rect.Empty;
+        }
+
+        OcrProjection localToSource = OcrProjection.FromQuad(box, size.Width, size.Height);
+        if (!localToSource.TryInverse(out OcrProjection sourceToLocal)) return Rect.Empty;
+        Rect bounds = box.Bounds;
+        int left = Math.Max(0, (int)Math.Floor(bounds.Left));
+        int top = Math.Max(0, (int)Math.Floor(bounds.Top));
+        int right = Math.Min(image.Width - 1, (int)Math.Ceiling(bounds.Right) - 1);
+        int bottom = Math.Min(image.Height - 1, (int)Math.Ceiling(bounds.Bottom) - 1);
+        if (right < left || bottom < top) return Rect.Empty;
+
+        Rgb ink = text ?? OcrContrast.ContrastingTextColor(background, null);
+        int contrast = Math.Max(1, background.MaxDistance(ink));
+        int threshold = Math.Max(24, (int)Math.Ceiling(contrast * 0.45));
+        bool knownInk = text.HasValue;
+        double minX = double.MaxValue, minY = double.MaxValue;
+        double maxX = double.MinValue, maxY = double.MinValue;
+        int count = 0;
+        for (int y = top; y <= bottom; y++)
+        {
+            token.ThrowIfCancellationRequested();
+            for (int x = left; x <= right; x++)
+            {
+                if (image.Alpha(x, y) != 255) continue;
+                Point local = sourceToLocal.Map(new Point(x + 0.5, y + 0.5));
+                if (!double.IsFinite(local.X) || !double.IsFinite(local.Y) ||
+                    local.X < 0 || local.X > size.Width || local.Y < 0 || local.Y > size.Height)
+                {
+                    continue;
+                }
+
+                Rgb rgb = image.Pixel(x, y);
+                int distance = rgb.MaxDistance(background);
+                if (distance < threshold) continue;
+                if (knownInk && rgb.MaxDistance(ink) >= distance) continue;
+                minX = Math.Min(minX, local.X);
+                maxX = Math.Max(maxX, local.X);
+                minY = Math.Min(minY, local.Y);
+                maxY = Math.Max(maxY, local.Y);
+                count++;
+            }
+        }
+
+        if (count < 4) return Rect.Empty;
+        double lx = Math.Max(0, minX - 0.5), ty = Math.Max(0, minY - 0.5);
+        double rx = Math.Min(size.Width, maxX + 0.5), by = Math.Min(size.Height, maxY + 0.5);
+        double width = rx - lx, height = by - ty;
+        if (!(width >= 1) || !(height >= 1) || !double.IsFinite(width) || !double.IsFinite(height))
+            return Rect.Empty;
+        return new Rect(lx, ty, width, height);
+    }
+
     // ============ 背景色 ============
 
     /// <summary>估这一行的背景色（拿不到采样时返回白色，保证预览一定有个实底）。</summary>

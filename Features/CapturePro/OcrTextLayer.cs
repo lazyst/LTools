@@ -71,6 +71,19 @@ internal sealed class OcrTextLine
                                       double.IsFinite(TranslationRect.Width) &&
                                       double.IsFinite(TranslationRect.Height);
 
+    /// <summary>
+    /// 源图像素里量到的实际墨迹外接框（局部 quad 坐标 0..宽 / 0..高；空 = 未测量）。
+    /// 字号上限与垂直居中用它代替检测框高粗估。
+    /// </summary>
+    public Rect SourceInkBounds { get; init; } = Rect.Empty;
+
+    public bool HasSourceInkBounds => !SourceInkBounds.IsEmpty && SourceInkBounds.Width > 0 &&
+                                      SourceInkBounds.Height > 0 &&
+                                      double.IsFinite(SourceInkBounds.X) &&
+                                      double.IsFinite(SourceInkBounds.Y) &&
+                                      double.IsFinite(SourceInkBounds.Width) &&
+                                      double.IsFinite(SourceInkBounds.Height);
+
     /// <summary>复制这一行并换一个译文目标框（其余字段原样保留）。</summary>
     public OcrTextLine WithTranslationRect(Rect translationRect) => new()
     {
@@ -88,6 +101,27 @@ internal sealed class OcrTextLine
         HasTextColor = HasTextColor,
         BackgroundColor = BackgroundColor,
         TranslationRect = translationRect,
+        SourceInkBounds = SourceInkBounds,
+    };
+
+    /// <summary>复制这一行并换一份源图墨迹框（其余字段原样保留）。</summary>
+    public OcrTextLine WithSourceInkBounds(Rect sourceInkBounds) => new()
+    {
+        Index = Index,
+        Text = Text,
+        Quad = Quad,
+        Direction = Direction,
+        Score = Score,
+        ConfidenceKnown = ConfidenceKnown,
+        SourceLineIndices = SourceLineIndices,
+        SourceLineQuads = SourceLineQuads,
+        SourceLineTextColors = SourceLineTextColors,
+        SmartMergeTranslation = SmartMergeTranslation,
+        TextColor = TextColor,
+        HasTextColor = HasTextColor,
+        BackgroundColor = BackgroundColor,
+        TranslationRect = TranslationRect,
+        SourceInkBounds = sourceInkBounds,
     };
 }
 
@@ -122,6 +156,9 @@ internal static class OcrTextLayer
             quads[i] = lines[i].Quad.Clamp(image.Width, image.Height);
         }
 
+        // 对齐 Snow Shot prepareDetectedLineGeometry：颜色 / 版面 / 排版前统一拉平近水平小倾角行。
+        quads = OcrLineGeometry.PrepareDetectedLineGeometry(quads, image.Width, image.Height);
+
         var result = new List<OcrTextLine>(lines.Count);
         for (int i = 0; i < lines.Count; i++)
         {
@@ -151,6 +188,8 @@ internal static class OcrTextLayer
             Rgb? text = OcrPalette.EstimateTextColor(image, quad, classificationBackground, quads, token);
             // 纯色回填在知道字色后重估：把贴近字色的粗笔画样本排除，避免字变成底色（#3039）。
             Rgb background = OcrPalette.EstimateBackground(image, quad, quads, text, token);
+            Rgb textColor = text ?? OcrContrast.ContrastingTextColor(background, null);
+            Rect sourceInk = OcrPalette.MeasureInkBounds(image, quad, background, textColor, token);
 
             result.Add(new OcrTextLine
             {
@@ -162,9 +201,33 @@ internal static class OcrTextLayer
                 ConfidenceKnown = line.ConfidenceKnown,
                 SourceLineIndices = new[] { i },
                 BackgroundColor = background,
-                TextColor = text ?? OcrContrast.ContrastingTextColor(background, null),
+                TextColor = textColor,
                 HasTextColor = text.HasValue,
+                SourceInkBounds = sourceInk,
             });
+        }
+
+        return result;
+    }
+
+    /// <summary>贴图恢复路径没有原始识别层时，用源图重新量每行的墨迹外接框。</summary>
+    public static IReadOnlyList<OcrTextLine> WithMeasuredSourceInk(IReadOnlyList<OcrTextLine> lines,
+        OcrImage image, CancellationToken token = default)
+    {
+        if (lines.Count == 0) return lines;
+        var result = new List<OcrTextLine>(lines.Count);
+        foreach (OcrTextLine line in lines)
+        {
+            token.ThrowIfCancellationRequested();
+            if (line.Quad.IsEmpty)
+            {
+                result.Add(line);
+                continue;
+            }
+
+            Rect ink = OcrPalette.MeasureInkBounds(image, line.Quad, line.BackgroundColor,
+                line.HasTextColor ? line.TextColor : null, token);
+            result.Add(line.WithSourceInkBounds(ink));
         }
 
         return result;

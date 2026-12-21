@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
 
 namespace LTools.Features;
@@ -51,7 +52,8 @@ internal readonly record struct TextQuad(
     public static TextQuad FromBounds(Rect bounds) => FromRect(bounds.X, bounds.Y, bounds.Width, bounds.Height);
 
     /// <summary>
-    /// 从四点构造：丢弃非有限值、规范成顺时针，并旋转到稳定的起点（最上、同高最左）。
+    /// 从四点构造：丢弃非有限值、规范成顺时针，并按 x 分左右、各侧按 y 定上下
+    /// （照 Snow Shot <c>order_clockwise</c>），得到稳定的 <c>[TL,TR,BR,BL]</c>。
     /// </summary>
     public static TextQuad FromPoints(Point a, Point b, Point c, Point d)
     {
@@ -248,19 +250,209 @@ internal readonly record struct TextQuad(
 
     private static TextQuad Normalize(Point a, Point b, Point c, Point d)
     {
-        if (SignedArea(a, b, c, d) < 0) (b, d) = (d, b);
+        // Snow Shot order_clockwise：按 x 分左右两对，各对按 y 定上下。
+        // 不能取「最小 Y 点」作起点——轻微上扬时右上角 Y 更小会把 quad 旋转 90°。
+        Point[] points = { a, b, c, d };
+        // 稳定排序（OrderBy 稳定，与 Rust slice::sort_by 一致）：x 相同保留输入顺序。
+        Point[] sorted = points.OrderBy(point => point.X).ToArray();
+        Point topLeft = sorted[0], bottomLeft = sorted[1];
+        Point topRight = sorted[2], bottomRight = sorted[3];
+        if (topLeft.Y > bottomLeft.Y) (topLeft, bottomLeft) = (bottomLeft, topLeft);
+        if (topRight.Y > bottomRight.Y) (topRight, bottomRight) = (bottomRight, topRight);
+        return new TextQuad(topLeft, topRight, bottomRight, bottomLeft);
+    }
+}
 
-        Point[] p = { a, b, c, d };
-        int start = 0;
-        for (int i = 1; i < 4; i++)
+/// <summary>
+/// 检测行几何：移植 Snow Shot v1.9.2 <c>prepareDetectedLineGeometry</c> / <c>alignSmallTilts</c>。
+/// 只处理源图坐标下的近水平 / 近竖直小倾角行；检测框被图像边界裁过、透视畸变或倾角过大的行保持原样。
+/// </summary>
+internal static class OcrLineGeometry
+{
+    private const double VerticalAspectRatio = 1.5;
+
+    private sealed class DetectedLine
+    {
+        public int Index;
+        public Point Center;
+        public double Length;
+        public double Thickness;
+        public double Drift;
+        public double Angle;
+        public bool Vertical;
+
+        public bool CanAlign =>
+            Drift != 0 && Math.Abs(Angle) <= 5.0 &&
+            Math.Abs(Drift) <= Math.Clamp(0.2 * Thickness, 2.0, 5.0);
+    }
+
+    private sealed class Votes
+    {
+        public int Aligned;
+        public int Total;
+
+        public void Count(DetectedLine line, int weight = 1)
         {
-            if (p[i].Y < p[start].Y - 1e-9 ||
-                (Math.Abs(p[i].Y - p[start].Y) <= 1e-9 && p[i].X < p[start].X))
-            {
-                start = i;
-            }
+            if (Math.Abs(line.Angle) <= 0.6 && Math.Abs(line.Drift) <= 1.0)
+                Aligned += weight;
+            Total += weight;
         }
 
-        return new TextQuad(p[start], p[(start + 1) % 4], p[(start + 2) % 4], p[(start + 3) % 4]);
+        public bool MostlyAligned => Aligned * 3 >= Total * 2;
+
+        public Votes Clone() => new() { Aligned = Aligned, Total = Total };
+    }
+
+    /// <summary>
+    /// 对一批源图坐标 quad 做小倾角拉平，返回新数组；方向 / 尺寸以 Snow Shot 同口径计算。
+    /// 输入 quad 应在 [0,width]×[0,height] 内（贴边 / 越界行不参与，避免裁切后每边角度不同）。
+    /// </summary>
+    public static TextQuad[] PrepareDetectedLineGeometry(IReadOnlyList<TextQuad> quads, int width, int height)
+    {
+        var result = new TextQuad[quads.Count];
+        for (int i = 0; i < quads.Count; i++) result[i] = quads[i];
+        if (quads.Count == 0 || width <= 0 || height <= 0) return result;
+
+        var rows = new List<DetectedLine>();
+        var columns = new List<DetectedLine>();
+        for (int i = 0; i < result.Length; i++)
+        {
+            DetectedLine? measured = MeasureLine(i, result[i], width, height);
+            if (measured == null) continue;
+            (measured.Vertical ? columns : rows).Add(measured);
+        }
+
+        AlignSmallTilts(result, rows, width, height);
+        AlignSmallTilts(result, columns, width, height);
+        return result;
+    }
+
+    private static DetectedLine? MeasureLine(int index, TextQuad quad, int width, int height)
+    {
+        Point[] p = quad.Points;
+        foreach (Point point in p)
+        {
+            // 被图像边界裁过的检测框每条边角度可能不同，不能拿来当同一行证据。
+            if (!(point.X > 0 && point.X < width && point.Y > 0 && point.Y < height)) return null;
+        }
+
+        Point top = new(p[1].X - p[0].X, p[1].Y - p[0].Y);
+        Point bottom = new(p[2].X - p[3].X, p[2].Y - p[3].Y);
+        Point right = new((top.X + bottom.X) / 2, (top.Y + bottom.Y) / 2);
+        Point down = new((p[2].X + p[3].X - p[0].X - p[1].X) / 2,
+            (p[2].Y + p[3].Y - p[0].Y - p[1].Y) / 2);
+        double edgeWidth = Hypot(right);
+        double edgeHeight = Hypot(down);
+        bool vertical = edgeHeight >= VerticalAspectRatio * edgeWidth;
+        double length = vertical ? edgeHeight : edgeWidth;
+        double thickness = vertical ? edgeWidth : edgeHeight;
+        if (right.X <= 0 || down.Y <= 0 || thickness < 1 || length < 1.2 * thickness ||
+            Distance(top, bottom) > 2 ||
+            Math.Abs(right.X * down.X + right.Y * down.Y) > 2 * length)
+        {
+            return null;
+        }
+
+        double drift = vertical ? down.X : right.Y;
+        double advance = vertical ? down.Y : right.X;
+        if (Math.Abs(drift) >= advance) return null;
+        return new DetectedLine
+        {
+            Index = index,
+            Center = new Point((p[0].X + p[1].X + p[2].X + p[3].X) / 4,
+                (p[0].Y + p[1].Y + p[2].Y + p[3].Y) / 4),
+            Length = length,
+            Thickness = thickness,
+            Drift = drift,
+            Angle = Math.Atan2(drift, advance) * 180.0 / Math.PI,
+            Vertical = vertical,
+        };
+    }
+
+    private static void AlignSmallTilts(TextQuad[] quads, List<DetectedLine> peers, int width, int height)
+    {
+        bool anyAlignable = false;
+        foreach (DetectedLine line in peers)
+            if (line.CanAlign) { anyAlignable = true; break; }
+        if (!anyAlignable) return;
+
+        var thicknesses = new List<double>(peers.Count);
+        var page = new Votes();
+        foreach (DetectedLine line in peers)
+        {
+            thicknesses.Add(line.Thickness);
+            if (line.Length >= 3 * line.Thickness) page.Count(line);
+        }
+
+        // nth_element(begin + size/2)：偶数取上中位数。
+        thicknesses.Sort();
+        double medianThickness = thicknesses[thicknesses.Count / 2];
+        double cellSize = Math.Max(16.0, 3 * medianThickness);
+        (int X, int Y) CellFor(Point center) =>
+            ((int)(center.X / cellSize), (int)(center.Y / cellSize));
+
+        var cells = new Dictionary<(int X, int Y), Votes>();
+        foreach (DetectedLine line in peers)
+        {
+            if (line.Length < 2 * line.Thickness) continue;
+            (int X, int Y) cell = CellFor(line.Center);
+            if (!cells.TryGetValue(cell, out Votes? votes))
+            {
+                votes = new Votes();
+                cells[cell] = votes;
+            }
+            votes.Count(line);
+        }
+
+        foreach (DetectedLine line in peers)
+        {
+            if (!line.CanAlign) continue;
+            (int X, int Y) cell = CellFor(line.Center);
+            var local = new Votes();
+            for (int y = -1; y <= 1; y++)
+            {
+                for (int x = -1; x <= 1; x++)
+                {
+                    if (!cells.TryGetValue((cell.X + x, cell.Y + y), out Votes? votes)) continue;
+                    local.Aligned += votes.Aligned;
+                    local.Total += votes.Total;
+                }
+            }
+
+            // 排除自己的投票；先信邻域，邻域无证据再看全页。
+            if (line.Length >= 2 * line.Thickness) local.Count(line, -1);
+            if (local.Total == 0)
+            {
+                local = page.Clone();
+                if (line.Length >= 3 * line.Thickness) local.Count(line, -1);
+                if (local.Total < 3) local = new Votes();
+            }
+
+            if (local.Total == 0)
+            {
+                // 窄碎片（如折行后的两字母后缀）需要独立证据，不靠页面兜底。
+                if (Math.Abs(line.Drift) > 2.0 || line.Length < 1.5 * line.Thickness) continue;
+            }
+            else if (!local.MostlyAligned)
+            {
+                continue;
+            }
+
+            double w = line.Length, h = line.Thickness;
+            if (line.Vertical) (w, h) = (h, w);
+            Rect level = new(line.Center.X - w / 2, line.Center.Y - h / 2, w, h);
+            if (level.Left < 0 || level.Top < 0 || level.Right > width || level.Bottom > height) continue;
+            quads[line.Index] = new TextQuad(
+                new Point(level.Left, level.Top), new Point(level.Right, level.Top),
+                new Point(level.Right, level.Bottom), new Point(level.Left, level.Bottom));
+        }
+    }
+
+    private static double Hypot(Point v) => Math.Sqrt(v.X * v.X + v.Y * v.Y);
+
+    private static double Distance(Point a, Point b)
+    {
+        double dx = b.X - a.X, dy = b.Y - a.Y;
+        return Math.Sqrt(dx * dx + dy * dy);
     }
 }

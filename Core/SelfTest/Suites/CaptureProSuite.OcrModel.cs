@@ -33,12 +33,46 @@ internal static partial class CaptureProSuite
             "点包含含边界");
         Check.False(rect.Contains(new Point(9.9, 20)), "边界外不算包含");
 
-        // 轮换起点 / 逆时针输入也规范成顺时针并稳定起点（最上、同高最左）
+        // 轮换起点 / 逆时针输入也规范成顺时针；按 x 分左右、各侧按 y 定上下（Snow Shot order_clockwise）
         Point[] clockwise = rect.Points;
         TextQuad rotatedStart = TextQuad.FromPoints(clockwise[2], clockwise[3], clockwise[0], clockwise[1]);
         Check.Equal(rect, rotatedStart, "轮换起点规范后与标准矩形一致");
         Check.True(TextQuad.FromPoints(clockwise[3], clockwise[2], clockwise[1], clockwise[0])
             .Equals(rect), "逆时针输入翻正为顺时针");
+        TextQuad halfTurn = TextQuad.FromPoints(clockwise[2], clockwise[1], clockwise[0], clockwise[3]);
+        Check.Equal(rect, halfTurn, "180° 旋转输入规范回标准矩形");
+
+        // 轻微上扬：TR.y < TL.y 不能把 quad 旋转 90°
+        TextQuad risingLine = TextQuad.FromPoints(
+            new Point(5, 6), new Point(409, 3), new Point(410, 29), new Point(6, 32));
+        Check.Equal(new Point(5, 6), risingLine.TopLeft, "上扬倾角 TL 取最左点");
+        Check.Equal(new Point(409, 3), risingLine.TopRight, "上扬倾角 TR 保持右侧上点");
+        Check.Equal(new Point(410, 29), risingLine.BottomRight, "上扬倾角 BR 保持右侧下点");
+        Check.Equal(new Point(6, 32), risingLine.BottomLeft, "上扬倾角 BL 保持左侧下点");
+        Check.Equal(OcrTextDirection.Horizontal, risingLine.Direction, "上扬倾角长条仍判横排");
+        Near(404.01, OcrProjection.QuadSize(risingLine).Width, 0.05, "上扬倾角水平边长 ≈404");
+        Near(26.02, OcrProjection.QuadSize(risingLine).Height, 0.05, "上扬倾角垂直边长 ≈26");
+        Near(-0.425, risingLine.AngleDegrees, 0.01, "上扬倾角角度为小负角");
+
+        // 近竖直 / 退化点 / 夹边
+        TextQuad nearVertical = TextQuad.FromPoints(
+            new Point(30, 1), new Point(29, 100), new Point(9, 99), new Point(10, 0));
+        Check.Equal(OcrTextDirection.Vertical, nearVertical.Direction, "近竖直框判竖排");
+        Check.Equal(new Point(10, 0), nearVertical.TopLeft, "近竖直框 TL 取左上点");
+        Check.Equal(new Point(29, 100), nearVertical.BottomRight, "近竖直框 BR 取右下点");
+        TextQuad degenerate = TextQuad.FromPoints(
+            new Point(3, 4), new Point(3, 4), new Point(3, 4), new Point(3, 4));
+        Check.True(degenerate.IsEmpty, "四点重合退化为空 quad");
+        Check.Equal(OcrTextDirection.Unknown, degenerate.Direction, "退化 quad 方向未知");
+        TextQuad collinear = TextQuad.FromPoints(
+            new Point(0, 0), new Point(10, 10), new Point(20, 20), new Point(30, 30));
+        Check.True(collinear.IsEmpty, "共线四点退化为空 quad");
+        TextQuad clampedTilted = risingLine.Clamp(400, 25);
+        Check.True(clampedTilted.Points.All(p => p.X >= 0 && p.X <= 400 && p.Y >= 0 && p.Y <= 25),
+            "倾角超界 quad 夹回源图后仍在界内");
+        Check.Equal(OcrTextDirection.Horizontal, clampedTilted.Direction, "夹边后长条仍判横排");
+        Check.True(OcrProjection.QuadSize(clampedTilted).Width > OcrProjection.QuadSize(clampedTilted).Height,
+            "夹边后长边仍为水平轴");
 
         // 倾斜 30° 的横排长条
         double radians = 30 * Math.PI / 180;

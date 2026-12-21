@@ -15,8 +15,12 @@ internal enum OcrTextAlignment
     Right,
 }
 
-/// <summary>一次文本度量（字号为源图像素；宽度含字距，高度是行盒高度）。</summary>
-internal readonly record struct OcrTextMetrics(double Width, double Height, double InkWidth, double InkHeight);
+/// <summary>
+/// 一次文本度量（字号为源图像素；宽度含字距，高度是行盒高度）。
+/// InkLeft / InkTop / InkBottom 是字形墨迹相对行盒左上角的偏移（像素），用于对齐源行墨迹。
+/// </summary>
+internal readonly record struct OcrTextMetrics(double Width, double Height, double InkWidth, double InkHeight,
+    double InkLeft = 0, double InkTop = 0, double InkBottom = 0);
 
 /// <summary>
 /// 度量注入接口：真实实现走 WPF <c>FormattedText</c>（<c>Views/CapturePro/OcrTextPaint</c>），
@@ -492,6 +496,8 @@ internal static class OcrTypographyEngine
         double sourceSpacing = options.Translated
             ? Math.Clamp(metrics.SpacingPx, 0, fontSizeCap * 0.12)
             : metrics.SpacingPx;
+        bool alignSourceInk = !options.Translated && sourceRows.Count == 1 &&
+                              TrySourceInk(line, boxWidth, boxHeight, out Rect sourceInk);
 
         OcrLayoutPlan? BuildAtFont(double fontSize, double targetHeight, out double blockHeight)
         {
@@ -526,7 +532,25 @@ internal static class OcrTypographyEngine
             blockHeight = totalHeight;
             if (totalHeight > targetHeight + FitEpsilon) return null;
             double yStart;
-            if (isParagraph)
+            double sourceInkOffsetX = 0;
+            if (alignSourceInk && rows.Count == 1)
+            {
+                OcrWrapRow row = rows[0];
+                OcrTextMetrics rowMetrics = measurer.Measure(row.Text, fontSize, spacing);
+                double glyphInkCenter = rowMetrics.InkBottom > rowMetrics.InkTop
+                    ? (rowMetrics.InkTop + rowMetrics.InkBottom) / 2
+                    : row.Height / 2;
+                yStart = sourceInk.Top + sourceInk.Height / 2 - glyphInkCenter;
+                yStart = totalHeight <= layoutHeight
+                    ? Math.Clamp(yStart, 0, layoutHeight - totalHeight)
+                    : Math.Max(0, yStart);
+                double inkLeft = rowMetrics.InkLeft > 0 && rowMetrics.InkLeft < row.Width
+                    ? rowMetrics.InkLeft
+                    : 0;
+                sourceInkOffsetX = Math.Clamp(sourceInk.Left - inkLeft, 0,
+                    Math.Max(0, layoutWidth - row.Width));
+            }
+            else if (isParagraph)
             {
                 yStart = 0;
             }
@@ -546,6 +570,7 @@ internal static class OcrTypographyEngine
                     OcrTextAlignment.Right => Math.Max(0, layoutWidth - row.Width),
                     _ => i == 0 ? horizontalIndent : 0,
                 };
+                if (alignSourceInk && rows.Count == 1) offsetX = sourceInkOffsetX;
                 OcrProjection transform = layoutToSource.Then(OcrProjection.Translate(offsetX, y));
                 Rect sourceBounds = transform.BoundsOf(new Rect(0, 0, row.Width, row.Height));
                 lines.Add(new OcrLayoutLine
@@ -746,6 +771,21 @@ internal static class OcrTypographyEngine
         static double Bottom(double top, double bottom) => Math.Max(0, bottom - top);
     }
 
+    private static bool TrySourceInk(OcrTextLine line, double boxWidth, double boxHeight, out Rect ink)
+    {
+        ink = Rect.Empty;
+        if (!line.HasSourceInkBounds) return false;
+        Rect clipped = Rect.Intersect(line.SourceInkBounds, new Rect(0, 0, boxWidth, boxHeight));
+        if (clipped.IsEmpty || clipped.Width < 1 || clipped.Height < 1 ||
+            !double.IsFinite(clipped.Width) || !double.IsFinite(clipped.Height))
+        {
+            return false;
+        }
+
+        ink = clipped;
+        return true;
+    }
+
     private static OcrSourceMetrics EstimateHorizontalMetrics(OcrTextLine line, string text,
         IOcrTextMeasurer measurer, OcrProjection localToSource, double boxWidth, double boxHeight,
         List<OcrSourceRow> rows, bool translated)
@@ -776,20 +816,59 @@ internal static class OcrTypographyEngine
         }
         OcrTextAlignment alignment = InferAlignment(rows, boxWidth, medianRowHeight);
 
-        // 译文：源字号上限只由源行几何（行高）决定，与译文长短无关；宽度由槽位 / 均衡折行与二分缩字处理。
+        string sourceText = string.IsNullOrEmpty(line.Text) ? text : line.Text;
+        bool hasSourceInk = rows.Count == 1 && !string.IsNullOrWhiteSpace(sourceText) &&
+                            TrySourceInk(line, boxWidth, boxHeight, out Rect sourceInk);
+        double inkCap = double.PositiveInfinity;
+        if (hasSourceInk)
+        {
+            // Snow Shot 源行字号 = min(源墨迹宽 / glyph 墨迹宽, 源墨迹高 / glyph 墨迹高)。
+            OcrTextMetrics glyph = measurer.Measure(sourceText, referenceSize, 0);
+            double glyphInkHeightEm = glyph.InkHeight > 0 ? glyph.InkHeight / referenceSize : inkHeightEm;
+            double glyphInkWidthEm = glyph.InkWidth > 0
+                ? glyph.InkWidth / referenceSize
+                : glyph.Width / referenceSize;
+            if (!(glyphInkHeightEm > 1e-6)) glyphInkHeightEm = inkHeightEm;
+            double heightCap = sourceInk.Height / Math.Max(0.1, glyphInkHeightEm);
+            double widthCap = glyphInkWidthEm > 1e-6
+                ? sourceInk.Width / glyphInkWidthEm
+                : double.PositiveInfinity;
+            double candidate = Math.Min(heightCap, widthCap);
+            if (double.IsFinite(candidate) && candidate > 0)
+            {
+                inkCap = candidate;
+                inkHeightEm = glyphInkHeightEm;
+            }
+            else
+            {
+                hasSourceInk = false;
+            }
+        }
+
+        // 译文：源字号上限只由源行墨迹 / 几何决定，与译文长短无关；宽度由槽位 / 均衡折行与二分缩字处理。
         if (translated)
         {
-            double heightCap = capByHeight > 0 && double.IsFinite(capByHeight) ? capByHeight : 12;
-            heightCap = Math.Max(1, heightCap);
-            return new OcrSourceMetrics(heightCap, Math.Max(1, heightCap * inkHeightEm), inkHeightEm,
+            double translatedCap = hasSourceInk
+                ? inkCap
+                : capByHeight > 0 && double.IsFinite(capByHeight) ? capByHeight : 12;
+            translatedCap = Math.Max(1, translatedCap);
+            return new OcrSourceMetrics(translatedCap, Math.Max(1, translatedCap * inkHeightEm), inkHeightEm,
                 0, 0, lineAdvance, firstIndent, alignment);
+        }
+
+        // 单行原文：按源图实际墨迹定字号，并按上游 expandSourceLine 撑满源行宽度（1/64px 向下取整）。
+        if (hasSourceInk)
+        {
+            double sourceCap = Math.Max(1, inkCap);
+            double sourceSpacingPx = FitSourceSpacing(sourceText, sourceCap, sourceInk.Width, measurer);
+            return new OcrSourceMetrics(sourceCap, Math.Max(1, sourceCap * inkHeightEm), inkHeightEm,
+                sourceSpacingPx, sourceSpacingPx / sourceCap, lineAdvance, firstIndent, alignment);
         }
 
         double capByWidth = double.PositiveInfinity;
         double weightedSpacing = 0, spacingWeight = 0;
         double weightedInk = 0, inkWeight = 0;
 
-        string sourceText = string.IsNullOrEmpty(line.Text) ? text : line.Text;
         List<string> segments = SplitTextAcrossRows(sourceText, rows, measurer);
         for (int i = 0; i < rows.Count && i < segments.Count; i++)
         {
@@ -835,7 +914,7 @@ internal static class OcrTypographyEngine
         }
 
         if (spacingWeight > 0) spacingPx = weightedSpacing / spacingWeight;
-        spacingPx = Math.Clamp(spacingPx, 0, cap * 0.5);
+        spacingPx = spacingPx > 0 && double.IsFinite(spacingPx) ? spacingPx : 0;
         if (inkWeight > 0) inkHeightEm = weightedInk / inkWeight;
         if (!double.IsFinite(inkHeightEm) || inkHeightEm <= 0) inkHeightEm = 0.72;
 
@@ -1191,8 +1270,34 @@ internal static class OcrTypographyEngine
         if (!(targetWidth > natural)) return 0;
         double spacing = (targetWidth - natural) / (graphemes - 1);
         spacing = Math.Floor(spacing * 64.0) / 64.0;
-        if (spacing <= 0 || spacing > fontSize * 0.5) return 0;
+        if (!(spacing >= 1.0 / 64.0) || !double.IsFinite(spacing) || targetWidth >= 1e7) return 0;
         return spacing;
+    }
+
+    /// <summary>
+    /// 照上游 <c>expandSourceLine</c>：源行按 1/64px 向下取整扩字距撑满目标宽，不超目标宽。
+    /// 上游测试允许 0.75em CJK，不设任意 em 上限。
+    /// </summary>
+    private static double FitSourceSpacing(string text, double fontSize, double targetWidth,
+        IOcrTextMeasurer measurer)
+    {
+        string trimmed = (text ?? "").Trim();
+        int graphemes = CountGraphemes(trimmed);
+        if (graphemes <= 1 || !(targetWidth > 0) || !double.IsFinite(targetWidth) || targetWidth >= 1e7)
+            return 0;
+        double natural = measurer.MeasureAdvance(trimmed, fontSize, 0).Width;
+        if (!(targetWidth > natural) || !double.IsFinite(natural)) return 0;
+        double spacing = Math.Floor((targetWidth - natural) / (graphemes - 1) * 64.0) / 64.0;
+        if (!(spacing >= 1.0 / 64.0) || !double.IsFinite(spacing)) return 0;
+        // 塑形可能改变实际前进宽度：超目标就逐档退 1/64px，保证不溢出。
+        for (int attempt = 0; attempt < 4 && spacing >= 1.0 / 64.0; attempt++)
+        {
+            double width = measurer.MeasureAdvance(trimmed, fontSize, spacing).Width;
+            if (width <= targetWidth + 1e-6) break;
+            spacing -= 1.0 / 64.0;
+        }
+
+        return spacing >= 1.0 / 64.0 ? spacing : 0;
     }
 
     // ============ 折行（按空格 / 任意字符） ============

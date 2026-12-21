@@ -412,6 +412,7 @@ internal static class OcrTextPaint
                            Math.Max(0, letterSpacing) * Math.Max(0, graphemeCount - 1);
             double inkWidth = formatted.Width;
             double inkHeight = 0;
+            double inkLeft = 0, inkTop = 0, inkBottom = 0;
             if (wantInk && !string.IsNullOrWhiteSpace(text))
             {
                 try
@@ -426,7 +427,13 @@ internal static class OcrTextPaint
                     {
                         Rect bounds = geometry.Bounds;
                         if (bounds.Width > 0) inkWidth = bounds.Width * scale;
-                        if (bounds.Height > 0) inkHeight = bounds.Height * scale;
+                        if (bounds.Height > 0)
+                        {
+                            inkHeight = bounds.Height * scale;
+                            inkLeft = bounds.Left * scale;
+                            inkTop = bounds.Top * scale;
+                            inkBottom = bounds.Bottom * scale;
+                        }
                     }
                 }
                 catch (Exception)
@@ -441,7 +448,10 @@ internal static class OcrTextPaint
                 : fontSize * 1.2;
             if (!double.IsFinite(inkWidth) || inkWidth < 0) inkWidth = width;
             if (!double.IsFinite(inkHeight) || inkHeight < 0) inkHeight = 0;
-            return new OcrTextMetrics(width, height, inkWidth, inkHeight);
+            if (!double.IsFinite(inkLeft)) inkLeft = 0;
+            if (!double.IsFinite(inkTop)) inkTop = 0;
+            if (!double.IsFinite(inkBottom)) inkBottom = 0;
+            return new OcrTextMetrics(width, height, inkWidth, inkHeight, inkLeft, inkTop, inkBottom);
         }
     }
 }

@@ -185,6 +185,17 @@ internal static class OcrTextTransform
                     ? paragraph.Text
                     : ApplyPunctuation(paragraph.Text, marks);
                 texts.Add(text);
+                Rect sourceInk = Rect.Empty;
+                if (paragraph.SourceLineIndices.Count == 1)
+                {
+                    int sourceIndex = paragraph.SourceLineIndices[0];
+                    if (sourceIndex >= 0 && sourceIndex < baselineLayer.Count &&
+                        baselineLayer[sourceIndex].Quad.Equals(paragraph.Quad))
+                    {
+                        sourceInk = baselineLayer[sourceIndex].SourceInkBounds;
+                    }
+                }
+
                 layer.Add(new OcrTextLine
                 {
                     Index = i,
@@ -200,6 +211,7 @@ internal static class OcrTextTransform
                     TextColor = paragraph.TextColor,
                     HasTextColor = paragraph.HasTextColor,
                     BackgroundColor = paragraph.BackgroundColor,
+                    SourceInkBounds = sourceInk,
                 });
             }
 
@@ -276,6 +288,7 @@ internal static class OcrTextTransform
             TextColor = textColor,
             HasTextColor = representative.HasValue,
             BackgroundColor = background,
+            SourceInkBounds = layer.Count == 1 ? first.SourceInkBounds : Rect.Empty,
         };
     }
 
@@ -299,6 +312,7 @@ internal static class OcrTextTransform
             TextColor = source.TextColor,
             HasTextColor = source.HasTextColor,
             BackgroundColor = source.BackgroundColor,
+            SourceInkBounds = source.SourceInkBounds,
         };
     }
 

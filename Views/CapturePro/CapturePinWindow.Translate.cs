@@ -601,6 +601,17 @@ public partial class CapturePinWindow
         RecognizeResult result = parsed.ToRecognizeResult();
         var layer = result.TextLayer.Count > 0 ? result.TextLayer : OcrTextLayer.FromLines(result.Lines);
         if (layer.Count == 0) return;
+        if (_content != null)
+        {
+            try
+            {
+                layer = OcrTextLayer.WithMeasuredSourceInk(layer, OcrImage.FromBitmapSource(_content));
+            }
+            catch (Exception)
+            {
+                // 源图不可用时退回按行框估算字号，不阻断恢复。
+            }
+        }
 
         if (_ocrModel != null) _ocrModel.Changed -= OnOcrModelChanged;
         var model = new OcrTextEditModel();
