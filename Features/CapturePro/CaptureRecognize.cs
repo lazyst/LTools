@@ -4,6 +4,9 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using LTools.Core;
 using LTools.Features;
@@ -54,7 +57,20 @@ internal sealed class RecognizeResult
 internal static class CaptureRecognize
 {
     /// <summary>识别一张图（<paramref name="engine"/> 同「文字识别」的引擎参数；null = 系统 OCR）。</summary>
-    public static RecognizeResult Run(BitmapSource image, string? engine)
+    public static RecognizeResult Run(BitmapSource image, string? engine) =>
+        RunCore(image, engine, ToBitmap,
+            (bitmap, selected) => OcrLayout.Read(bitmap, selected),
+            (lines, bitmap) => OcrTextLayer.Build(lines, OcrImage.From(bitmap)),
+            ReadQr);
+
+    /// <summary>
+    /// 测试接缝：解码只发生一次，OCR / 估色 / 二维码共用同一张 GDI+ 位图。
+    /// </summary>
+    internal static RecognizeResult RunCore(BitmapSource image, string? engine,
+        Func<BitmapSource, Bitmap> decode,
+        Func<Bitmap, string?, IReadOnlyList<OcrLineBox>> readOcr,
+        Func<IReadOnlyList<OcrLineBox>, Bitmap, IReadOnlyList<OcrTextLine>> buildLayer,
+        Func<Bitmap, (string Text, string Type)> readQr)
     {
         var watch = Stopwatch.StartNew();
 
@@ -62,12 +78,12 @@ internal static class CaptureRecognize
         IReadOnlyList<OcrTextLine> layer = Array.Empty<OcrTextLine>();
         string error = "";
 
-        // 一张 GDI+ 位图跑三样：OCR、二维码、文字层估色（都只读它，别重复解码三次）
-        using (Bitmap bitmap = ToBitmap(image))
+        // 一张 GDI+ 位图跑三样：OCR、文字层估色、二维码（共享同一次解码）
+        using (Bitmap bitmap = decode(image))
         {
             try
             {
-                lines = OcrLayout.Read(bitmap, engine);
+                lines = readOcr(bitmap, engine);
             }
             catch (Exception ex)
             {
@@ -78,40 +94,45 @@ internal static class CaptureRecognize
             try
             {
                 // 估色要逐像素采样，放到后台（本方法本来就在后台线程），失败只影响颜色
-                layer = OcrTextLayer.Build(lines, OcrImage.From(bitmap));
+                layer = buildLayer(lines, bitmap);
             }
             catch (Exception ex)
             {
                 AppLog.Warn("CapturePro.Recognize", "文字层估色失败：" + ex.Message);
             }
-        }
 
-        string qrText = "", qrType = "";
-        try
-        {
-            using Bitmap bitmap = ToBitmap(image);
-            var qr = QrCodeAlgorithms.Read(bitmap);
-            qrText = qr.Text ?? "";
-            qrType = qr.Text == null ? "" : qr.Type;
-        }
-        catch (Exception ex)
-        {
-            // 二维码识别失败从来不算错误（截图里没有码是常态）
-            AppLog.Warn("CapturePro.Recognize", "二维码识别失败：" + ex.Message);
-        }
+            string qrText = "", qrType = "";
+            try
+            {
+                (qrText, qrType) = readQr(bitmap);
+                qrText ??= "";
+                qrType ??= "";
+            }
+            catch (Exception ex)
+            {
+                // 二维码识别失败从来不算错误（截图里没有码是常态）
+                AppLog.Warn("CapturePro.Recognize", "二维码识别失败：" + ex.Message);
+            }
 
-        return new RecognizeResult
-        {
-            Text = string.Join("\n", lines.Select(l => l.Text)),
-            Lines = lines,
-            TextLayer = layer,
-            Table = OcrTable.Build(lines),
-            QrText = qrText,
-            QrType = qrType,
-            Engine = EngineLabel(engine),
-            ElapsedMs = watch.ElapsedMilliseconds,
-            Error = error,
-        };
+            return new RecognizeResult
+            {
+                Text = string.Join("\n", lines.Select(l => l.Text)),
+                Lines = lines,
+                TextLayer = layer,
+                Table = OcrTable.Build(lines),
+                QrText = qrText,
+                QrType = qrType,
+                Engine = EngineLabel(engine),
+                ElapsedMs = watch.ElapsedMilliseconds,
+                Error = error,
+            };
+        }
+    }
+
+    private static (string Text, string Type) ReadQr(Bitmap bitmap)
+    {
+        var qr = QrCodeAlgorithms.Read(bitmap);
+        return (qr.Text ?? "", qr.Text == null ? "" : qr.Type);
     }
 
     /// <summary>引擎参数 → 界面上的名字（与设置页、步骤下拉共用 <see cref="OcrEngines.Label"/>）。</summary>
@@ -119,19 +140,42 @@ internal static class CaptureRecognize
 
     /// <summary>
     /// 把成品位图转成 GDI+ 位图（OCR 与二维码两套底层都吃 <see cref="Bitmap"/>）。
-    /// 走 png 内存流最省事，也避免锁住 WPF 的位图。
+    /// 直接把 WPF 像素按 BGRA32 拷进 GDI+ 位图，不再走 PNG 编解码。
     /// </summary>
     public static Bitmap ToBitmap(BitmapSource image)
     {
-        var encoder = new PngBitmapEncoder();
-        encoder.Frames.Add(BitmapFrame.Create(image));
+        int width = image.PixelWidth;
+        int height = image.PixelHeight;
+        if (width <= 0 || height <= 0) throw new ArgumentException("图像尺寸无效。", nameof(image));
 
-        using var stream = new MemoryStream();
-        encoder.Save(stream);
-        stream.Position = 0;
+        int stride = checked(width * 4);
+        var pixels = new byte[checked(stride * height)];
+        BitmapSource source = image.Format == PixelFormats.Bgra32
+            ? image
+            : new FormatConvertedBitmap(image, PixelFormats.Bgra32, null, 0);
+        source.CopyPixels(pixels, stride, 0);
 
-        // Bitmap 不能在源流被释放后再读，所以这里复制一份出来
-        using var decoded = new Bitmap(stream);
-        return new Bitmap(decoded);
+        var bitmap = new Bitmap(width, height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        try
+        {
+            BitmapData data = bitmap.LockBits(new Rectangle(0, 0, width, height),
+                ImageLockMode.WriteOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            try
+            {
+                for (int y = 0; y < height; y++)
+                    Marshal.Copy(pixels, y * stride, IntPtr.Add(data.Scan0, y * data.Stride), stride);
+            }
+            finally
+            {
+                bitmap.UnlockBits(data);
+            }
+
+            return bitmap;
+        }
+        catch
+        {
+            bitmap.Dispose();
+            throw;
+        }
     }
 }

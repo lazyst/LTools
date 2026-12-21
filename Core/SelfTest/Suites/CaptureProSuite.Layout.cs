@@ -130,19 +130,22 @@ internal static partial class CaptureProSuite
     {
         // 词框只关心「横向位置 + 宽度」，纵向由 Line 统一给（模拟同一行）
         static OcrWordBox Word(string text, int x, int w = 60) =>
-            new() { Text = text, X = x, Y = 0, W = w, H = 30 };
+            new() { Text = text, Quad = TextQuad.FromRect(x, 0, w, 30) };
 
         static OcrLineBox Line(int y, params OcrWordBox[] words)
         {
             var placed = words
-                .Select(w => new OcrWordBox { Text = w.Text, X = w.X, Y = y, W = w.W, H = w.H })
+                .Select(w =>
+                {
+                    var b = w.PixelBounds;
+                    return new OcrWordBox { Text = w.Text, Quad = TextQuad.FromRect(b.X, y, b.Width, b.Height) };
+                })
                 .ToArray();
 
             return new OcrLineBox
             {
                 Text = string.Join(" ", words.Select(w => w.Text)),
-                X = placed[0].X, Y = y, W = 300, H = 30,
-                Confident = true,
+                Quad = TextQuad.FromRect(placed[0].PixelBounds.X, y, 300, 30),
                 Words = placed,
             };
         }
@@ -188,8 +191,8 @@ internal static partial class CaptureProSuite
         // 没有词框时把整行当一个格子（系统 OCR 偶尔只给行）
         var fallback = OcrTable.Build(new[]
         {
-            new OcrLineBox { Text = "第一行", X = 0, Y = 0, W = 120, H = 30, Confident = true },
-            new OcrLineBox { Text = "第二行", X = 0, Y = 40, W = 120, H = 30, Confident = true },
+            new OcrLineBox { Text = "第一行", Quad = TextQuad.FromRect(0, 0, 120, 30) },
+            new OcrLineBox { Text = "第二行", Quad = TextQuad.FromRect(0, 40, 120, 30) },
         });
         Check.Equal(2, fallback.RowCount, "整行退化成格子");
         Check.Equal("第一行", fallback.Rows[0][0], "整行文本原样进格子");

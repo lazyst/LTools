@@ -18,20 +18,14 @@ internal static partial class CaptureProSuite
         IReadOnlyList<OcrWordBox>? words = null) => new()
     {
         Text = text,
-        X = x,
-        Y = y,
-        W = w,
-        H = h,
+        Quad = TextQuad.FromRect(x, y, w, h),
         Words = words ?? Array.Empty<OcrWordBox>(),
     };
 
     private static OcrWordBox Word(string text, int x, int y, int w, int h = 20) => new()
     {
         Text = text,
-        X = x,
-        Y = y,
-        W = w,
-        H = h,
+        Quad = TextQuad.FromRect(x, y, w, h),
     };
 
     private static void ConversionBlockCases()

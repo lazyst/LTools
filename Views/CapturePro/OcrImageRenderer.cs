@@ -64,11 +64,10 @@ internal static class OcrImageRenderer
                 for (int i = 0; i < layer.Count; i++)
                 {
                     OcrTextLine line = layer[i];
-                    var box = new Rect(line.Box.X, line.Box.Y, Math.Max(1, line.Box.Width),
-                        Math.Max(1, line.Box.Height));
+                    Rect box = BoxOf(line);
 
                     BitmapSource? patch = blur
-                        ? OcrBlur.BlurRegion(source, line.Box, OcrFillStyle.DeviceSigma(1))
+                        ? OcrBlur.BlurRegion(source, line.PixelBounds, OcrFillStyle.DeviceSigma(1))
                         : null;
                     if (patch != null)
                     {
@@ -115,8 +114,7 @@ internal static class OcrImageRenderer
         {
             OcrTextLine line = layer[i];
             string content = i < texts.Count ? texts[i] : line.Text;
-            var box = new Rect(line.Box.X, line.Box.Y, Math.Max(1, line.Box.Width),
-                Math.Max(1, line.Box.Height));
+            Rect box = BoxOf(line);
 
             Rect hole;
             if (content.Length == 0)
@@ -154,11 +152,18 @@ internal static class OcrImageRenderer
         foreach (OcrTextLine line in layer)
         {
             int value = horizontal
-                ? line.Box.X + Math.Max(1, line.Box.Width)
-                : line.Box.Y + Math.Max(1, line.Box.Height);
+                ? (int)Math.Ceiling(line.Bounds.Right)
+                : (int)Math.Ceiling(line.Bounds.Bottom);
+            value = Math.Max(value, 1);
             if (value > max) max = value;
         }
 
         return max;
+    }
+
+    private static Rect BoxOf(OcrTextLine line)
+    {
+        Rect bounds = line.Bounds;
+        return new Rect(bounds.X, bounds.Y, Math.Max(1, bounds.Width), Math.Max(1, bounds.Height));
     }
 }

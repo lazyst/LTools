@@ -3,6 +3,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Media;
 using LTools.Config;
+using LTools.Features;
 using LTools.Features.CapturePro;
 
 namespace LTools.Core.SelfTest;
@@ -235,8 +236,8 @@ internal static partial class CaptureProSuite
 
         var lines = new List<OcrTextLine>
         {
-            new() { Index = 0, Text = "第一行", Box = new Int32Rect(10, 10, 100, 20) },
-            new() { Index = 1, Text = "第二行", Box = new Int32Rect(10, 40, 120, 20) },
+            new() { Index = 0, Text = "第一行", Quad = TextQuad.FromRect(10, 10, 100, 20) },
+            new() { Index = 1, Text = "第二行", Quad = TextQuad.FromRect(10, 40, 120, 20) },
         };
         var texts = new List<string> { "第一行", "第二行" };
         string fingerprint = PinTextAnnotationDocument.FingerprintOf(lines, texts);
@@ -247,8 +248,8 @@ internal static partial class CaptureProSuite
         Check.NotEqual(fingerprint,
             PinTextAnnotationDocument.FingerprintOf(new List<OcrTextLine>
             {
-                new() { Index = 0, Text = "第一行", Box = new Int32Rect(10, 11, 100, 20) },
-                new() { Index = 1, Text = "第二行", Box = new Int32Rect(10, 40, 120, 20) },
+                new() { Index = 0, Text = "第一行", Quad = TextQuad.FromRect(10, 11, 100, 20) },
+                new() { Index = 1, Text = "第二行", Quad = TextQuad.FromRect(10, 40, 120, 20) },
             }, texts), "行框挪了指纹也变");
 
         // ============ 几何（上游 amplitude / halfWave / y） ============

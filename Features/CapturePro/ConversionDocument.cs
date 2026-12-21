@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Windows;
 using LTools.Features;
 
 namespace LTools.Features.CapturePro;
@@ -146,7 +147,8 @@ internal sealed class ConversionDocument
             foreach (OcrLineBox line in lines)
             {
                 if (line == null || string.IsNullOrWhiteSpace(line.Text)) continue;
-                if (line.W <= 0 || line.H <= 0) continue;
+                Int32Rect bounds = line.PixelBounds;
+                if (bounds.Width <= 0 || bounds.Height <= 0) continue;
                 body.Add(line);
             }
         }
@@ -201,9 +203,10 @@ internal sealed class ConversionDocument
             }
 
             // 段落：把纵向贴着的普通行接起来（行高相近才算同一段）
+            Int32Rect lineBox = line.PixelBounds;
             var paragraph = new StringBuilder(text);
-            int height = line.H;
-            int bottom = line.Y + line.H;
+            int height = lineBox.Height;
+            int bottom = lineBox.Y + lineBox.Height;
             index++;
 
             while (index < body.Count)
@@ -213,13 +216,14 @@ internal sealed class ConversionDocument
                 string nextItem = StripListMark(next.Text.Trim(), out ConversionKind nextKind);
                 if (nextLevel > 0 || nextKind != ConversionKind.Paragraph) break;
 
-                int gap = next.Y - bottom;
+                Int32Rect nextBox = next.PixelBounds;
+                int gap = nextBox.Y - bottom;
                 if (gap > Math.Max(2, (int)Math.Round(median * 0.75))) break;
-                if (next.H > height * 1.6 || next.H * 1.6 < height) break;
+                if (nextBox.Height > height * 1.6 || nextBox.Height * 1.6 < height) break;
 
                 JoinText(paragraph, next.Text.Trim());
-                height = next.H;
-                bottom = next.Y + next.H;
+                height = nextBox.Height;
+                bottom = nextBox.Y + nextBox.Height;
                 index++;
             }
 
@@ -262,15 +266,17 @@ internal sealed class ConversionDocument
     /// <summary>阅读顺序：先上后下、同一行先左后右。</summary>
     private static int CompareReadingOrder(OcrLineBox a, OcrLineBox b)
     {
-        int tolerance = Math.Max(2, Math.Min(a.H, b.H) / 2);
-        if (Math.Abs(a.Y - b.Y) > tolerance) return a.Y.CompareTo(b.Y);
-        return a.X.CompareTo(b.X);
+        Int32Rect aBox = a.PixelBounds, bBox = b.PixelBounds;
+        int tolerance = Math.Max(2, Math.Min(aBox.Height, bBox.Height) / 2);
+        if (Math.Abs(aBox.Y - bBox.Y) > tolerance) return aBox.Y.CompareTo(bBox.Y);
+        return aBox.X.CompareTo(bBox.X);
     }
 
     private static bool InTableArea(OcrLineBox line, Rectangle area)
     {
-        int centerX = line.X + line.W / 2;
-        int centerY = line.Y + line.H / 2;
+        Int32Rect bounds = line.PixelBounds;
+        int centerX = bounds.X + bounds.Width / 2;
+        int centerY = bounds.Y + bounds.Height / 2;
         return centerX >= area.Left && centerX <= area.Right &&
                centerY >= area.Top && centerY <= area.Bottom;
     }
@@ -280,7 +286,7 @@ internal sealed class ConversionDocument
         if (lines.Count == 0) return 1;
 
         var heights = new List<int>(lines.Count);
-        foreach (OcrLineBox line in lines) heights.Add(line.H);
+        foreach (OcrLineBox line in lines) heights.Add(line.PixelBounds.Height);
         heights.Sort();
         return Math.Max(1, heights[heights.Count / 2]);
     }
@@ -290,7 +296,7 @@ internal sealed class ConversionDocument
     {
         if (median <= 0) return 0;
 
-        double ratio = (double)line.H / median;
+        double ratio = (double)line.PixelBounds.Height / median;
         if (ratio >= 1.9) return 1;
         if (ratio >= 1.45) return 2;
         if (ratio >= 1.2) return 3;

@@ -14,8 +14,23 @@ internal sealed class OcrTextLine
     /// <summary>原始文字（<see cref="OcrTextEditModel"/> 的编辑不写回这里）。</summary>
     public string Text { get; init; } = "";
 
-    /// <summary>这一行在源图片里的像素矩形。</summary>
-    public Int32Rect Box { get; init; }
+    /// <summary>这一行在源图片里的四边 quad；AABB 只通过 <see cref="Bounds"/> / <see cref="PixelBounds"/> 派生。</summary>
+    public TextQuad Quad { get; init; } = TextQuad.Empty;
+
+    /// <summary>方向；合并段沿用首个成员行的方向。</summary>
+    public OcrTextDirection Direction { get; init; } = OcrTextDirection.Unknown;
+
+    /// <summary>整行置信度（0..1）；系统 OCR 无置信度，恒为 0。</summary>
+    public double Score { get; init; }
+
+    /// <summary>置信度是否来自引擎（系统 OCR 为 false）。</summary>
+    public bool ConfidenceKnown { get; init; }
+
+    /// <summary>这一行由哪些源 OCR 行合并而来（单行 / 未合并时是自身序号）。</summary>
+    public IReadOnlyList<int> SourceLineIndices { get; init; } = Array.Empty<int>();
+
+    public Rect Bounds => Quad.Bounds;
+    public Int32Rect PixelBounds => Quad.PixelBounds;
 
     /// <summary>估出来的字色（估不出时取对比色）。</summary>
     public Rgb TextColor { get; init; } = Rgb.Black;
@@ -59,19 +74,16 @@ internal static class OcrTextLayer
     {
         if (lines.Count == 0) return Array.Empty<OcrTextLine>();
 
-        var boxes = new Int32Rect[lines.Count];
+        var quads = new TextQuad[lines.Count];
         for (int i = 0; i < lines.Count; i++)
-        {
-            OcrLineBox line = lines[i];
-            boxes[i] = Clip(new Int32Rect(line.X, line.Y,
-                Math.Max(1, line.W), Math.Max(1, line.H)), image.Width, image.Height);
-        }
+            quads[i] = lines[i].Quad.Clamp(image.Width, image.Height);
 
         var result = new List<OcrTextLine>(lines.Count);
         for (int i = 0; i < lines.Count; i++)
         {
-            Int32Rect box = boxes[i];
             OcrLineBox line = lines[i];
+            TextQuad quad = quads[i];
+            Int32Rect box = quad.PixelBounds;
 
             if (box.Width <= 0 || box.Height <= 0)
             {
@@ -79,21 +91,29 @@ internal static class OcrTextLayer
                 {
                     Index = i,
                     Text = line.Text,
-                    Box = new Int32Rect(line.X, line.Y, Math.Max(1, line.W), Math.Max(1, line.H)),
+                    Quad = quad.IsEmpty ? line.Quad : quad,
+                    Direction = line.Direction,
+                    Score = line.Score,
+                    ConfidenceKnown = line.ConfidenceKnown,
+                    SourceLineIndices = new[] { i },
                     BackgroundColor = Rgb.White,
                     TextColor = Rgb.Black,
                 });
                 continue;
             }
 
-            Rgb background = OcrPalette.EstimateBackground(image, box, boxes);
-            Rgb? text = OcrPalette.EstimateTextColor(image, box, background, boxes);
+            Rgb background = OcrPalette.EstimateBackground(image, quad, quads);
+            Rgb? text = OcrPalette.EstimateTextColor(image, quad, background, quads);
 
             result.Add(new OcrTextLine
             {
                 Index = i,
                 Text = line.Text,
-                Box = box,
+                Quad = quad,
+                Direction = line.Direction,
+                Score = line.Score,
+                ConfidenceKnown = line.ConfidenceKnown,
+                SourceLineIndices = new[] { i },
                 BackgroundColor = background,
                 TextColor = text ?? (background.Luma > 150 ? Rgb.Black : Rgb.White),
                 HasTextColor = text.HasValue,
@@ -116,7 +136,11 @@ internal static class OcrTextLayer
             {
                 Index = i,
                 Text = line.Text,
-                Box = new Int32Rect(line.X, line.Y, Math.Max(1, line.W), Math.Max(1, line.H)),
+                Quad = line.Quad,
+                Direction = line.Direction,
+                Score = line.Score,
+                ConfidenceKnown = line.ConfidenceKnown,
+                SourceLineIndices = new[] { i },
                 BackgroundColor = Rgb.White,
                 TextColor = Rgb.Black,
             });
@@ -138,14 +162,5 @@ internal static class OcrTextLayer
         if (measuredWidth <= 0 || availableWidth <= 0) return baseSize;
         double limit = availableWidth * 0.98;
         return measuredWidth <= limit ? baseSize : Math.Max(6, baseSize * limit / measuredWidth);
-    }
-
-    private static Int32Rect Clip(Int32Rect rect, int width, int height)
-    {
-        int x = Math.Clamp(rect.X, 0, width);
-        int y = Math.Clamp(rect.Y, 0, height);
-        int right = Math.Clamp(rect.X + rect.Width, x, width);
-        int bottom = Math.Clamp(rect.Y + rect.Height, y, height);
-        return new Int32Rect(x, y, right - x, bottom - y);
     }
 }

@@ -402,6 +402,13 @@ internal static partial class Program
             return _failed == 0 ? 0 : 1;
         }
 
+        if (_only == "ocrbaseline")
+        {
+            OcrBaselineSection();
+            Console.WriteLine(_failed == 0 ? "ocrbaseline-only：通过" : $"ocrbaseline-only：{_failed} 条失败");
+            return _failed == 0 ? 0 : 1;
+        }
+
         if (_only == "translation")
         {
             TranslationSection();
@@ -561,6 +568,9 @@ internal static partial class Program
 
         // ============ 文字识别设置（P9-e：默认值 / 落盘 / 设置卡片 / 识别后自动执行） ============
         OcrSettingsSection();
+
+        // ============ OCR 回填 P1 固定样本基线与量化指标 ============
+        OcrBaselineSection();
 
         // ============ 在线翻译设置（P9-f：端点 / 模型 / 密钥 / 超时 / 语言 / 断行 / 显示项） ============
         TranslationSection();
@@ -3822,6 +3832,7 @@ internal static partial class Program
         var asm = typeof(CaptureOverlayWindow).Assembly;
         var wordType = asm.GetType("LTools.Features.OcrWordBox")!;
         var lineType = asm.GetType("LTools.Features.OcrLineBox")!;
+        var quadType = asm.GetType("LTools.Features.TextQuad")!;
         var tableType = asm.GetType("LTools.Features.CapturePro.OcrTable")!;
         var resultType = asm.GetType("LTools.Features.CapturePro.RecognizeResult")!;
         var windowType = asm.GetType("LTools.Views.CapturePro.CaptureResultWindow")!;
@@ -3829,14 +3840,16 @@ internal static partial class Program
         static void Set(object target, string name, object value) =>
             target.GetType().GetProperty(name)!.SetValue(target, value);
 
+        object Quad(int x, int y, int w, int h) =>
+            quadType.GetMethod("FromRect", BindingFlags.Public | BindingFlags.Static, null,
+                new[] { typeof(double), typeof(double), typeof(double), typeof(double) }, null)!
+                .Invoke(null, new object[] { (double)x, (double)y, (double)w, (double)h })!;
+
         object Word(string text, int x, int y)
         {
             var word = Activator.CreateInstance(wordType)!;
             Set(word, "Text", text);
-            Set(word, "X", x);
-            Set(word, "Y", y);
-            Set(word, "W", 60);
-            Set(word, "H", 30);
+            Set(word, "Quad", Quad(x, y, 60, 30));
             return word;
         }
 
@@ -3848,11 +3861,7 @@ internal static partial class Program
 
             var line = Activator.CreateInstance(lineType)!;
             Set(line, "Text", a + " " + b);
-            Set(line, "X", 10);
-            Set(line, "Y", y);
-            Set(line, "W", 300);
-            Set(line, "H", 30);
-            Set(line, "Confident", true);
+            Set(line, "Quad", Quad(10, y, 300, 30));
             Set(line, "Words", words);
             return line;
         }

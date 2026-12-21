@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using LTools.Features;
 using LTools.Features.CapturePro;
 
 namespace LTools.Views.CapturePro;
@@ -27,7 +28,7 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
 {
     private readonly Dictionary<int, FormattedText> _textCache = new();
     private readonly Dictionary<int, double> _sizeCache = new();
-    private readonly Dictionary<int, (Int32Rect Box, ImageSource? Patch)> _blurCache = new();
+    private readonly Dictionary<int, (TextQuad Quad, ImageSource? Patch)> _blurCache = new();
     private Brush? _blendBrush;
 
     private OcrTextEditModel? _model;
@@ -256,7 +257,7 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
     public void BringIntoView(int index)
     {
         if (index < 0 || index >= _lines.Count) return;
-        Int32Rect box = _lines[index].Box;
+        Rect box = BoxOf(_lines[index]);
         var rect = new Rect(box.X * Zoom, box.Y * Zoom, Math.Max(1, box.Width * Zoom),
             Math.Max(1, box.Height * Zoom));
         InvalidateVisual();
@@ -385,8 +386,11 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         dc.Pop();
     }
 
-    private static Rect BoxOf(OcrTextLine line) =>
-        new(line.Box.X, line.Box.Y, Math.Max(1, line.Box.Width), Math.Max(1, line.Box.Height));
+    private static Rect BoxOf(OcrTextLine line)
+    {
+        Rect bounds = line.Bounds;
+        return new Rect(bounds.X, bounds.Y, Math.Max(1, bounds.Width), Math.Max(1, bounds.Height));
+    }
 
     /// <summary>
     /// 这一行的模糊底（<c>fill_style = blur</c>）：从原图裁同一块、按设备像素比模糊一次后缓存。
@@ -395,15 +399,15 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
     private ImageSource? BlurPatch(int index, OcrTextLine line)
     {
         if (_sourceImage is not BitmapSource source) return null;
-        Int32Rect box = line.Box;
+        Int32Rect box = line.PixelBounds;
         if (box.Width < 1 || box.Height < 1) return null;
 
-        if (_blurCache.TryGetValue(index, out var cached) && cached.Box.Equals(box))
+        if (_blurCache.TryGetValue(index, out var cached) && cached.Quad.Equals(line.Quad))
             return cached.Patch;
 
         double dpr = VisualTreeHelper.GetDpi(this).DpiScaleX;
         ImageSource? patch = OcrBlur.BlurRegion(source, box, OcrFillStyle.DeviceSigma(dpr));
-        _blurCache[index] = (box, patch);
+        _blurCache[index] = (line.Quad, patch);
         return patch;
     }
 
@@ -472,8 +476,7 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
 
         OcrTextLine line = _lines[range.SourceLine];
         string content = _model.Lines[range.SourceLine];
-        var box = new Rect(line.Box.X, line.Box.Y,
-            Math.Max(1, line.Box.Width), Math.Max(1, line.Box.Height));
+        Rect box = BoxOf(line);
 
         int from = Math.Clamp(range.Start, 0, content.Length);
         int to = Math.Clamp(range.End, from, content.Length);
@@ -516,8 +519,7 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         {
             OcrTextLine line = _lines[i];
             string content = i < text.Count ? text[i] : line.Text;
-            var box = new Rect(line.Box.X, line.Box.Y,
-                Math.Max(1, line.Box.Width), Math.Max(1, line.Box.Height));
+            Rect box = BoxOf(line);
 
             int from = i == startLine ? startChar : 0;
             int to = i == endLine ? endChar : content.Length;
@@ -548,15 +550,16 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         OcrTextLine line = _lines[index];
         string content = index < text.Count ? text[index] : line.Text;
         int caret = Math.Clamp(_model.CaretChar, 0, content.Length);
-        double x = line.Box.X + PrefixWidth(index, line, content, caret, PixelsPerDip);
-        double height = Math.Max(4, line.Box.Height * 0.92);
+        Rect box = BoxOf(line);
+        double x = box.X + PrefixWidth(index, line, content, caret, PixelsPerDip);
+        double height = Math.Max(4, box.Height * 0.92);
         dc.DrawRectangle(PrimaryBrush(), null,
-            new Rect(x, line.Box.Y + (line.Box.Height - height) / 2, 1.6, height));
+            new Rect(x, box.Y + (box.Height - height) / 2, 1.6, height));
     }
 
     private FormattedText TextFor(int index, string content, OcrTextLine line)
     {
-        double available = Math.Max(1, line.Box.Width);
+        double available = Math.Max(1, BoxOf(line).Width);
         if (_textCache.TryGetValue(index, out FormattedText? cached) &&
             cached.Text == content && Math.Abs(cached.MaxTextWidth - available) < 0.5)
         {
@@ -590,7 +593,7 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
 
         TextFor(index, content, line);
         if (_sizeCache.TryGetValue(index, out size)) return size;
-        return line.FontSize ?? Math.Max(1, line.Box.Height * 0.82);
+        return line.FontSize ?? Math.Max(1, BoxOf(line).Height * 0.82);
     }
 
     // ============ 命中 ============
@@ -709,10 +712,10 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
 
         for (int i = 0; i < _lines.Count; i++)
         {
-            Int32Rect box = _lines[i].Box;
-            if (ix < box.X || ix > box.X + box.Width) continue;
-            if (iy < box.Y || iy > box.Y + box.Height) continue;
-            return (i, ix - box.X);
+            OcrTextLine line = _lines[i];
+            Rect bounds = BoxOf(line);
+            if (!line.Quad.Contains(new Point(ix, iy))) continue;
+            return (i, ix - bounds.X);
         }
 
         return (-1, 0);
@@ -735,8 +738,7 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         {
             OcrTextLine line = _lines[i];
             string content = i < text.Count ? text[i] : line.Text;
-            var box = new Rect(line.Box.X, line.Box.Y,
-                Math.Max(1, line.Box.Width), Math.Max(1, line.Box.Height));
+            Rect box = BoxOf(line);
 
             int from = i == startLine ? startChar : 0;
             int to = i == endLine ? endChar : content.Length;
@@ -776,7 +778,7 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         string content = _model.Lines[line];
         if (content.Length == 0 || x <= 0) return 0;
 
-        double available = Math.Max(1, _lines[line].Box.Width);
+        double available = Math.Max(1, BoxOf(_lines[line]).Width);
         double size = BestSize(line, content, _lines[line]);
 
         // 二分：宽度随字符数单调增长

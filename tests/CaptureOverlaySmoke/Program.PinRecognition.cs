@@ -35,20 +35,23 @@ internal static partial class Program
         var store = asm.GetType("LTools.Features.CapturePro.PinStore")!;
         var resultType = asm.GetType("LTools.Features.CapturePro.RecognizeResult")!;
         var lineType = asm.GetType("LTools.Features.OcrLineBox")!;
+        var quadType = asm.GetType("LTools.Features.TextQuad")!;
         var configStoreType = asm.GetType("LTools.Features.ConfigStore")!;
         var pinType = asm.GetType("LTools.Views.CapturePro.CapturePinWindow")!;
 
         static void Set(object target, string name, object value) =>
             target.GetType().GetProperty(name)!.SetValue(target, value);
 
+        object Quad(int x, int y, int w, int h) =>
+            quadType.GetMethod("FromRect", BindingFlags.Public | BindingFlags.Static, null,
+                new[] { typeof(double), typeof(double), typeof(double), typeof(double) }, null)!
+                .Invoke(null, new object[] { (double)x, (double)y, (double)w, (double)h })!;
+
         object Line(string text, int x, int y, int w, int h)
         {
             var line = Activator.CreateInstance(lineType)!;
             Set(line, "Text", text);
-            Set(line, "X", x);
-            Set(line, "Y", y);
-            Set(line, "W", w);
-            Set(line, "H", h);
+            Set(line, "Quad", Quad(x, y, w, h));
             return line;
         }
 

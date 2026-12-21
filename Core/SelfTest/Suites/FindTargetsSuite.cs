@@ -236,8 +236,8 @@ internal static class FindTargetsSuite
     // ============ 夹具 ============
 
     private static OcrWordBox Word(string text, int x, int y, int w, int h) =>
-        new() { Text = text, X = x, Y = y, W = w, H = h };
+        new() { Text = text, Quad = TextQuad.FromRect(x, y, w, h) };
 
     private static OcrLineBox TextLine(string text, int x, int y, int w, int h, params OcrWordBox[] words) =>
-        new() { Text = text, X = x, Y = y, W = w, H = h, Words = words };
+        new() { Text = text, Quad = TextQuad.FromRect(x, y, w, h), Words = words };
 }

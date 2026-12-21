@@ -77,7 +77,11 @@ internal static class TranslationLayout
             {
                 Index = i,
                 Text = i < translated.Count ? translated[i] : "",
-                Box = source.Box,
+                Quad = source.Quad,
+                Direction = source.Direction,
+                Score = source.Score,
+                ConfidenceKnown = source.ConfidenceKnown,
+                SourceLineIndices = source.SourceLineIndices,
                 TextColor = source.TextColor,
                 HasTextColor = source.HasTextColor,
                 BackgroundColor = source.BackgroundColor,

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text;
+using System.Windows;
 using LTools.Features;
 
 namespace LTools.Features.CapturePro;
@@ -95,10 +96,11 @@ internal static class OcrTable
         int left = int.MaxValue, top = int.MaxValue, right = int.MinValue, bottom = int.MinValue;
         foreach (OcrWordBox cell in used)
         {
-            left = Math.Min(left, cell.X);
-            top = Math.Min(top, cell.Y);
-            right = Math.Max(right, cell.X + cell.W);
-            bottom = Math.Max(bottom, cell.Y + cell.H);
+            Int32Rect box = cell.PixelBounds;
+            left = Math.Min(left, box.X);
+            top = Math.Min(top, box.Y);
+            right = Math.Max(right, box.X + box.Width);
+            bottom = Math.Max(bottom, box.Y + box.Height);
         }
 
         return right > left && bottom > top
@@ -106,20 +108,39 @@ internal static class OcrTable
             : null;
     }
 
+    private readonly record struct Cell(OcrWordBox Source, Int32Rect Box)
+    {
+        public string Text => Source.Text;
+    }
+
     private static TableGrid BuildCore(IReadOnlyList<OcrLineBox> lines, out List<OcrWordBox> used)
     {
         used = new List<OcrWordBox>();
         if (lines == null || lines.Count == 0) return TableGrid.Empty;
 
-        var cells = new List<OcrWordBox>();
+        var cells = new List<Cell>();
         foreach (OcrLineBox line in lines)
         {
             foreach (OcrWordBox word in line.Words)
-                if (word.W > 0 && word.H > 0 && word.Text.Length > 0) cells.Add(word);
+            {
+                Int32Rect box = word.PixelBounds;
+                if (box.Width > 0 && box.Height > 0 && word.Text.Length > 0)
+                    cells.Add(new Cell(word, box));
+            }
 
             // 引擎只给整行、没有词框：那一行本身当一个格子
-            if (line.Words.Count == 0 && line.W > 0 && line.H > 0 && line.Text.Length > 0)
-                cells.Add(new OcrWordBox { Text = line.Text, X = line.X, Y = line.Y, W = line.W, H = line.H });
+            Int32Rect lineBox = line.PixelBounds;
+            if (line.Words.Count == 0 && lineBox.Width > 0 && lineBox.Height > 0 && line.Text.Length > 0)
+            {
+                cells.Add(new Cell(new OcrWordBox
+                {
+                    Text = line.Text,
+                    Quad = line.Quad,
+                    Direction = line.Direction,
+                    Score = line.Score,
+                    ConfidenceKnown = line.ConfidenceKnown,
+                }, lineBox));
+            }
         }
         if (cells.Count == 0) return TableGrid.Empty;
 
@@ -127,12 +148,12 @@ internal static class OcrTable
         int rowTolerance = Math.Max(2, height / 2);
         int columnTolerance = Math.Max(3, height / 3);
 
-        List<List<OcrWordBox>> rows = BuildRows(cells, rowTolerance);
+        List<List<Cell>> rows = BuildRows(cells, rowTolerance);
         List<(int Left, int Right)> columns = BuildColumns(cells, columnTolerance);
         if (columns.Count == 0) return TableGrid.Empty;
 
         var grid = new List<string[]>(rows.Count);
-        foreach (List<OcrWordBox> row in rows)
+        foreach (List<Cell> row in rows)
         {
             var values = new string[columns.Count];
             Array.Fill(values, "");
@@ -141,21 +162,21 @@ internal static class OcrTable
             var lastRight = new int[columns.Count];
             Array.Fill(lastRight, int.MinValue);
 
-            foreach (OcrWordBox word in row.OrderBy(w => w.X))
+            foreach (Cell cell in row.OrderBy(w => w.Box.X))
             {
-                int index = ColumnOf(word, columns);
+                int index = ColumnOf(cell, columns);
                 if (index < 0) continue;
 
-                string text = word.Text;
+                string text = cell.Text;
                 if (values[index].Length > 0)
                 {
-                    int gap = word.X - lastRight[index];
+                    int gap = cell.Box.X - lastRight[index];
                     bool space = gap > height * 0.7;
                     if (space && !EndsWithSpace(values[index])) values[index] += " ";
                 }
 
                 values[index] += text;
-                lastRight[index] = word.X + word.W;
+                lastRight[index] = cell.Box.X + cell.Box.Width;
             }
 
             // 整行都是空格的没意义（多半是噪点）
@@ -164,7 +185,8 @@ internal static class OcrTable
                 grid.Add(values);
 
                 // 表格区域只认「有两格以上有字」的行：单格的行多半是被误吸收进来的普通段落
-                if (values.Count(v => v.Trim().Length > 0) >= 2) used.AddRange(row);
+                if (values.Count(v => v.Trim().Length > 0) >= 2)
+                    used.AddRange(row.Select(cell => cell.Source));
             }
         }
 
@@ -173,28 +195,28 @@ internal static class OcrTable
 
     // ============ 聚类 ============
 
-    private static List<List<OcrWordBox>> BuildRows(List<OcrWordBox> cells, int tolerance)
+    private static List<List<Cell>> BuildRows(List<Cell> cells, int tolerance)
     {
-        var rows = new List<List<OcrWordBox>>();
-        List<OcrWordBox>? current = null;
+        var rows = new List<List<Cell>>();
+        List<Cell>? current = null;
         int top = 0, bottom = 0;
 
-        foreach (OcrWordBox cell in cells.OrderBy(c => c.Y).ThenBy(c => c.X))
+        foreach (Cell cell in cells.OrderBy(c => c.Box.Y).ThenBy(c => c.Box.X))
         {
-            int center = cell.Y + cell.H / 2;
+            int center = cell.Box.Y + cell.Box.Height / 2;
             bool same = current != null && center >= top - tolerance && center <= bottom + tolerance;
 
             if (!same)
             {
-                current = new List<OcrWordBox>();
+                current = new List<Cell>();
                 rows.Add(current);
-                top = cell.Y;
-                bottom = cell.Y + cell.H;
+                top = cell.Box.Y;
+                bottom = cell.Box.Y + cell.Box.Height;
             }
             else
             {
-                top = Math.Min(top, cell.Y);
-                bottom = Math.Max(bottom, cell.Y + cell.H);
+                top = Math.Min(top, cell.Box.Y);
+                bottom = Math.Max(bottom, cell.Box.Y + cell.Box.Height);
             }
 
             current!.Add(cell);
@@ -203,34 +225,35 @@ internal static class OcrTable
         return rows;
     }
 
-    private static List<(int Left, int Right)> BuildColumns(List<OcrWordBox> cells, int tolerance)
+    private static List<(int Left, int Right)> BuildColumns(List<Cell> cells, int tolerance)
     {
         var columns = new List<(int Left, int Right)>();
 
-        foreach (OcrWordBox cell in cells.OrderBy(c => c.X))
+        foreach (Cell cell in cells.OrderBy(c => c.Box.X))
         {
             if (columns.Count > 0)
             {
                 (int left, int right) = columns[^1];
-                if (cell.X <= right + tolerance)
+                if (cell.Box.X <= right + tolerance)
                 {
-                    columns[^1] = (left, Math.Max(right, cell.X + cell.W));
+                    columns[^1] = (left, Math.Max(right, cell.Box.X + cell.Box.Width));
                     continue;
                 }
             }
-            columns.Add((cell.X, cell.X + cell.W));
+            columns.Add((cell.Box.X, cell.Box.X + cell.Box.Width));
         }
 
         return columns;
     }
 
     /// <summary>这个格子落在哪一列：按横向重叠最多的那一段算，落在缝里退回最近的。</summary>
-    private static int ColumnOf(OcrWordBox cell, List<(int Left, int Right)> columns)
+    private static int ColumnOf(Cell cell, List<(int Left, int Right)> columns)
     {
         int best = -1, bestOverlap = 0;
         for (int i = 0; i < columns.Count; i++)
         {
-            int overlap = Math.Min(cell.X + cell.W, columns[i].Right) - Math.Max(cell.X, columns[i].Left);
+            int overlap = Math.Min(cell.Box.X + cell.Box.Width, columns[i].Right) -
+                          Math.Max(cell.Box.X, columns[i].Left);
             if (overlap > bestOverlap)
             {
                 bestOverlap = overlap;
@@ -239,15 +262,15 @@ internal static class OcrTable
         }
         if (best >= 0) return best;
 
-        int center = cell.X + cell.W / 2;
+        int center = cell.Box.X + cell.Box.Width / 2;
         for (int i = 0; i < columns.Count; i++)
             if (center >= columns[i].Left && center <= columns[i].Right) return i;
         return columns.Count > 0 ? (center < columns[0].Left ? 0 : columns.Count - 1) : -1;
     }
 
-    private static int MedianHeight(List<OcrWordBox> cells)
+    private static int MedianHeight(List<Cell> cells)
     {
-        var heights = cells.Select(c => c.H).OrderBy(h => h).ToList();
+        var heights = cells.Select(c => c.Box.Height).OrderBy(h => h).ToList();
         int median = heights[heights.Count / 2];
         return Math.Max(1, median);
     }

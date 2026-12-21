@@ -6,7 +6,9 @@ using System.IO;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading;
+using System.Windows;
 using LTools.Core;
+using Point = System.Windows.Point;
 using LTools.Features.CapturePro;
 using Microsoft.ML.OnnxRuntime;
 using RapidOcrNet;
@@ -48,8 +50,8 @@ internal static class PaddleOcr
         Medium,
     }
 
-    /// <summary>把一行识别结果判为「可信」的最低置信度（与 snow-apps 的过滤阈值一致）。</summary>
-    private const double ConfidentLineScore = 0.5;
+    /// <summary>把一行识别结果判为「可信」的最低置信度（与 Snow Shot 的 accepted_line 过滤阈值一致）。</summary>
+    internal const double ConfidentLineScore = 0.5;
 
     /// <summary>空闲多久后卸载引擎（毫秒）。</summary>
     private const int IdleUnloadMs = 5 * 60_000;
@@ -121,9 +123,25 @@ internal static class PaddleOcr
             var engine = GetEngine(tier, options);
             _lastUseUtc = DateTime.UtcNow;
 
-            using SKBitmap image = ToSkia(bmp);
-            OcrResult result = engine.Detect(image, options);
-            return BuildLines(result);
+            using SKBitmap origin = ToSkia(bmp);
+            DetectorInputPlan plan = OcrPreprocess.PlanDetector(origin.Width, origin.Height);
+            SKBitmap input = origin;
+            bool ownedInput = false;
+            try
+            {
+                if (plan.Width != origin.Width || plan.Height != origin.Height)
+                {
+                    input = PadDetectorInput(origin, plan);
+                    ownedInput = true;
+                }
+
+                OcrResult result = engine.Detect(input, options);
+                return BuildLines(result, origin.Width, origin.Height, plan.ContentWidth, plan.ContentHeight);
+            }
+            finally
+            {
+                if (ownedInput) input.Dispose();
+            }
         }
         catch (FlowException) { throw; }
         catch (Exception ex)
@@ -327,35 +345,45 @@ internal static class PaddleOcr
 
         var sb = new StringBuilder();
         double sum = 0;
-        bool confident = false;
 
         foreach (OcrLineBox line in lines)
         {
             if (sb.Length > 0) sb.Append('\n');
             sb.Append(line.Text);
-
             sum += line.Score;
-            if (line.Confident) confident = true;
         }
 
         return new VarValue
         {
             Text = sb.ToString(),
-            // found 的语义：PP-OCRv6 下指「至少一行识别得够可信」，避免把噪声当成识别成功
-            Flag = confident,
+            // 低置信度行已在 BuildLines 边界过滤；有行即表示至少一行通过阈值。
+            Flag = lines.Count > 0,
             Score = sum / lines.Count,
         };
     }
 
-    /// <summary>把引擎结果转成带坐标的行 / 词；空行丢掉，与文本输出的过滤保持一致。</summary>
-    private static List<OcrLineBox> BuildLines(OcrResult result)
+    /// <summary>
+    /// 把引擎结果转成带 quad 坐标的行 / 词：空文本、非有限分数与低于 0.5 的行直接过滤；
+    /// 四点先映回源图坐标并夹进源图边界。
+    /// </summary>
+    internal static List<OcrLineBox> BuildLines(OcrResult result, int width, int height) =>
+        BuildLines(result, width, height, width, height);
+
+    internal static List<OcrLineBox> BuildLines(OcrResult result, int sourceWidth, int sourceHeight,
+        int contentWidth, int contentHeight)
     {
         var lines = new List<OcrLineBox>(result.TextBlocks.Length);
+        contentWidth = Math.Max(1, contentWidth);
+        contentHeight = Math.Max(1, contentHeight);
 
         foreach (RapidTextBlock block in result.TextBlocks)
         {
             string text = OcrText.Clean(block.Text ?? "");
             if (text.Length == 0) continue;
+            if (!double.IsFinite(block.BoxScore) || block.BoxScore < ConfidentLineScore) continue;
+
+            TextQuad lineQuad = MapQuad(block.BoxPoints, sourceWidth, sourceHeight,
+                contentWidth, contentHeight);
 
             var wordBoxes = new List<OcrWordBox>();
             RapidWordBox[]? boxes = block.WordResults;
@@ -366,24 +394,28 @@ internal static class PaddleOcr
                     string wt = word.Text ?? "";
                     if (wt.Length == 0) continue;
 
-                    var (wx, wy, ww, wh) = Bounds(word.BoxPoints);
-                    if (ww <= 0 || wh <= 0) continue;
+                    TextQuad wordQuad = MapQuad(word.BoxPoints, sourceWidth, sourceHeight,
+                        contentWidth, contentHeight);
+                    Int32Rect wordBounds = wordQuad.PixelBounds;
+                    if (wordBounds.Width <= 0 || wordBounds.Height <= 0) continue;
                     wordBoxes.Add(new OcrWordBox
                     {
                         Text = wt,
-                        X = wx, Y = wy, W = ww, H = wh,
+                        Quad = wordQuad,
+                        Direction = wordQuad.Direction,
                         Score = word.Score,
+                        ConfidenceKnown = true,
                     });
                 }
             }
 
-            var (x, y, w, h) = Bounds(block.BoxPoints);
             lines.Add(new OcrLineBox
             {
                 Text = text,
-                X = x, Y = y, W = w, H = h,
+                Quad = lineQuad,
+                Direction = lineQuad.Direction,
                 Score = block.BoxScore,
-                Confident = block.BoxScore >= ConfidentLineScore,
+                ConfidenceKnown = true,
                 Words = wordBoxes,
             });
         }
@@ -391,22 +423,67 @@ internal static class PaddleOcr
         return lines;
     }
 
-    /// <summary>四点框 → 轴对齐矩形（检测框可能带一点旋转，取外接矩形）。</summary>
-    private static (int X, int Y, int W, int H) Bounds(SKPointI[]? points)
+    /// <summary>检测点（预处理内容坐标）→ 源图坐标：按内容缩放比映回并逐点夹进源图边界。</summary>
+    private static TextQuad MapQuad(SKPointI[]? points, int sourceWidth, int sourceHeight,
+        int contentWidth, int contentHeight)
     {
-        if (points == null || points.Length == 0) return (0, 0, 0, 0);
+        if (points == null || points.Length < 4) return TextQuad.Empty;
 
-        int left = int.MaxValue, top = int.MaxValue;
-        int right = int.MinValue, bottom = int.MinValue;
-        foreach (SKPointI p in points)
+        double xScale = sourceWidth / (double)Math.Max(1, contentWidth);
+        double yScale = sourceHeight / (double)Math.Max(1, contentHeight);
+        Point Map(SKPointI p) => new(
+            Math.Clamp(p.X * xScale, 0, sourceWidth),
+            Math.Clamp(p.Y * yScale, 0, sourceHeight));
+
+        return TextQuad.FromPoints(Map(points[0]), Map(points[1]), Map(points[2]), Map(points[3]));
+    }
+
+    /// <summary>
+    /// 构造检测输入：超出 map 限制时先等比缩小内容，再在右 / 下补齐到 32 的倍数，
+    /// 补边像素取内容四角均值色（照 Snow Shot / simd-paddle-ocr 的 padding 口径）。
+    /// </summary>
+    private static SKBitmap PadDetectorInput(SKBitmap origin, DetectorInputPlan plan)
+    {
+        SKBitmap? scaled = null;
+        try
         {
-            left = Math.Min(left, p.X);
-            top = Math.Min(top, p.Y);
-            right = Math.Max(right, p.X);
-            bottom = Math.Max(bottom, p.Y);
-        }
+            SKBitmap content = origin;
+            if (plan.ContentWidth != origin.Width || plan.ContentHeight != origin.Height)
+            {
+                scaled = origin.Resize(new SKSizeI(plan.ContentWidth, plan.ContentHeight),
+                    new SKSamplingOptions(SKCubicResampler.Mitchell));
+                content = scaled;
+            }
 
-        return (left, top, right - left, bottom - top);
+            SKColor c00 = content.GetPixel(0, 0);
+            SKColor c10 = content.GetPixel(content.Width - 1, 0);
+            SKColor c01 = content.GetPixel(0, content.Height - 1);
+            SKColor c11 = content.GetPixel(content.Width - 1, content.Height - 1);
+            byte fillBlue = (byte)((c00.Blue + c10.Blue + c01.Blue + c11.Blue + 2) / 4);
+            byte fillGreen = (byte)((c00.Green + c10.Green + c01.Green + c11.Green + 2) / 4);
+            byte fillRed = (byte)((c00.Red + c10.Red + c01.Red + c11.Red + 2) / 4);
+
+            var padded = new SKBitmap(new SKImageInfo(plan.Width, plan.Height,
+                SKColorType.Bgra8888, SKAlphaType.Premul));
+            try
+            {
+                using var canvas = new SKCanvas(padded);
+                canvas.Clear(new SKColor(fillRed, fillGreen, fillBlue, 255));
+                using SKImage image = SKImage.FromBitmap(content);
+                canvas.DrawImage(image, 0, 0);
+                canvas.Flush();
+                return padded;
+            }
+            catch
+            {
+                padded.Dispose();
+                throw;
+            }
+        }
+        finally
+        {
+            scaled?.Dispose();
+        }
     }
 
     /// <summary>

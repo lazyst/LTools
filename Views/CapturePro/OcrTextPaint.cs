@@ -35,7 +35,7 @@ internal static class OcrTextPaint
     public static (FormattedText Text, double Size) Fit(string content, OcrTextLine line,
         double pixelsPerDip)
     {
-        Int32Rect box = line.Box;
+        Rect box = Normalize(line.Bounds);
         double baseSize = line.FontSize is > 0
             ? line.FontSize.Value
             : Math.Clamp(box.Height * 0.82, 6, 4096);
@@ -62,8 +62,7 @@ internal static class OcrTextPaint
     public static void Draw(DrawingContext dc, OcrTextLine line, string content, bool fillBackground,
         double pixelsPerDip)
     {
-        var box = new Rect(line.Box.X, line.Box.Y, Math.Max(1, line.Box.Width),
-            Math.Max(1, line.Box.Height));
+        Rect box = Normalize(line.Bounds);
 
         if (fillBackground) dc.DrawRectangle(Brush(line.BackgroundColor), null, box);
         if (string.IsNullOrEmpty(content)) return;
@@ -75,6 +74,9 @@ internal static class OcrTextPaint
         dc.DrawText(text, new Point(box.X, box.Y + (box.Height - text.Height) / 2));
         dc.Pop();
     }
+
+    private static Rect Normalize(Rect bounds) =>
+        new(bounds.X, bounds.Y, Math.Max(1, bounds.Width), Math.Max(1, bounds.Height));
 
     /// <summary>字色 / 底色用的画刷（冻结，绘制时不必再复制）。</summary>
     public static Brush Brush(Rgb color)

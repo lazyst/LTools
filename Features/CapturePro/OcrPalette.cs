@@ -6,6 +6,8 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Media;
+using Point = System.Windows.Point;
+using Vector = System.Windows.Vector;
 
 namespace LTools.Features.CapturePro;
 
@@ -139,15 +141,15 @@ internal static class OcrPalette
     // ============ 背景色 ============
 
     /// <summary>估这一行的背景色（拿不到采样时返回白色，保证预览一定有个实底）。</summary>
-    public static Rgb EstimateBackground(OcrImage image, Int32Rect box,
-        IReadOnlyList<Int32Rect> textRegions)
+    public static Rgb EstimateBackground(OcrImage image, TextQuad box,
+        IReadOnlyList<TextQuad> textRegions)
     {
-        if (box.Width <= 0 || box.Height <= 0) return Rgb.White;
+        Rect bounds = box.Bounds;
+        if (box.IsEmpty || bounds.Width <= 0 || bounds.Height <= 0) return Rgb.White;
 
         var samples = new List<Sample>(SamplesPerSide * 12 + InteriorGrid * InteriorGrid);
         var visited = new HashSet<long>();
-        double left = box.X, top = box.Y;
-        double right = box.X + box.Width, bottom = box.Y + box.Height;
+        double boxWidth = bounds.Width, boxHeight = bounds.Height;
 
         void Sample(double fx, double fy, bool exterior)
         {
@@ -165,24 +167,18 @@ internal static class OcrPalette
             samples.Add(new Sample(rgb, Perceptual(rgb), flat ? 4 : 1));
         }
 
-        double shortEdge = Math.Min(box.Width, box.Height);
+        double shortEdge = Math.Min(boxWidth, boxHeight);
         double bandWidth = Math.Clamp(shortEdge * 0.12, 2.0, 6.0);
 
-        // 四条边朝内采样：法线一律指向矩形中心
+        // 四条边朝内采样：法线指向四边形中心；轴对齐矩形与旧路径逐点等价
         for (int side = 0; side < 4; side++)
         {
-            (double sx, double sy, double ex, double ey, double nx, double ny) edge = side switch
-            {
-                0 => (left, top, right, top, 0.0, 1.0),
-                1 => (right, top, right, bottom, -1.0, 0.0),
-                2 => (right, bottom, left, bottom, 0.0, -1.0),
-                _ => (left, bottom, left, top, 1.0, 0.0),
-            };
-
-            double dx = edge.ex - edge.sx, dy = edge.ey - edge.sy;
-            double length = Math.Sqrt(dx * dx + dy * dy);
+            Point a = box.Points[side];
+            Point b = box.Points[(side + 1) & 3];
+            double length = Distance(a, b);
             if (length <= 0) continue;
 
+            Vector normal = box.InwardNormal(side);
             int positions = (int)Math.Clamp(length / 2.0, 4.0, SamplesPerSide);
             for (int band = 0; band < 3; band++)
             {
@@ -190,8 +186,8 @@ internal static class OcrPalette
                 for (int i = 0; i < positions; i++)
                 {
                     double t = (i + 0.5) / positions;
-                    Sample(edge.sx + dx * t + edge.nx * distance,
-                        edge.sy + dy * t + edge.ny * distance, true);
+                    Sample(a.X + (b.X - a.X) * t + normal.X * distance,
+                        a.Y + (b.Y - a.Y) * t + normal.Y * distance, true);
                 }
             }
         }
@@ -207,7 +203,8 @@ internal static class OcrPalette
                 double yPhase = (Math.Min(gx, InteriorGrid - 1 - gx) + 0.5) / (InteriorGrid / 2.0);
                 double u = (gx + (gx < InteriorGrid / 2 ? xPhase : 1 - xPhase)) / InteriorGrid;
                 double v = (gy + (gy < InteriorGrid / 2 ? yPhase : 1 - yPhase)) / InteriorGrid;
-                Sample(left + (right - left) * u, top + (bottom - top) * v, false);
+                Point point = box.PointAt(u, v);
+                Sample(point.X, point.Y, false);
             }
         }
 
@@ -355,14 +352,17 @@ internal static class OcrPalette
         int Band);
 
     /// <summary>估这一行的字色；一行的底色太花（噪点 &gt; 24）或证据不足时返回 null（保持主题字色）。</summary>
-    public static Rgb? EstimateTextColor(OcrImage image, Int32Rect box, Rgb background,
-        IReadOnlyList<Int32Rect> textRegions)
+    public static Rgb? EstimateTextColor(OcrImage image, TextQuad box, Rgb background,
+        IReadOnlyList<TextQuad> textRegions)
     {
-        if (box.Width <= 0 || box.Height <= 0) return null;
+        Rect bounds = box.Bounds;
+        if (box.IsEmpty || bounds.Width <= 0 || bounds.Height <= 0) return null;
 
-        double left = box.X, top = box.Y;
-        double right = box.X + box.Width, bottom = box.Y + box.Height;
-        double centerX = (left + right) / 2, centerY = (top + bottom) / 2;
+        Point[] corners = box.Points;
+        double edgeWidth = (Distance(corners[0], corners[1]) + Distance(corners[3], corners[2])) / 2;
+        double edgeHeight = (Distance(corners[1], corners[2]) + Distance(corners[0], corners[3])) / 2;
+        int boxWidth = Math.Max(1, (int)Math.Round(edgeWidth));
+        int boxHeight = Math.Max(1, (int)Math.Round(edgeHeight));
 
         // ---- 外圈 2 px 采样：定背景与「这套底子有多花」 ----
         var exterior = new List<Rgb>(64);
@@ -372,23 +372,16 @@ internal static class OcrPalette
 
         for (int side = 0; side < 4; side++)
         {
-            (double sx, double sy, double ex, double ey, double nx, double ny) edge = side switch
-            {
-                0 => (left, top, right, top, 0.0, 1.0),
-                1 => (right, top, right, bottom, -1.0, 0.0),
-                2 => (right, bottom, left, bottom, 0.0, -1.0),
-                _ => (left, bottom, left, top, 1.0, 0.0),
-            };
-
-            double dx = edge.ex - edge.sx, dy = edge.ey - edge.sy;
-            double length = Math.Sqrt(dx * dx + dy * dy);
-            if (length <= 0) continue;
+            Point a = corners[side];
+            Point b = corners[(side + 1) & 3];
+            Vector normal = box.InwardNormal(side);
+            if (Distance(a, b) <= 0) continue;
 
             for (int i = 0; i < 16; i++)
             {
                 double t = (i + 0.5) / 16;
-                int x = (int)(edge.sx + dx * t + edge.nx * 2);
-                int y = (int)(edge.sy + dy * t + edge.ny * 2);
+                int x = (int)(a.X + (b.X - a.X) * t + normal.X * 2);
+                int y = (int)(a.Y + (b.Y - a.Y) * t + normal.Y * 2);
                 if (!image.InBounds(x, y)) continue;
                 if (InAny(textRegions, x, y)) continue;
                 if (image.Alpha(x, y) != 255) continue;
@@ -418,7 +411,6 @@ internal static class OcrPalette
 
         int threshold = Math.Max(12, noise * 2 + 4);
 
-        int boxWidth = box.Width, boxHeight = box.Height;
         int columns = Math.Clamp(
             (int)Math.Min(Math.Ceiling((double)boxWidth),
                 Math.Sqrt(TextColorSamples * (double)boxWidth / boxHeight)),
@@ -447,8 +439,9 @@ internal static class OcrPalette
             {
                 double u = (x + xPhase) / columns;
                 double v = (y + yPhases[x]) / rows;
-                int px = (int)(left + (right - left) * u);
-                int py = (int)(top + (bottom - top) * v);
+                Point samplePoint = box.PointAt(u, v);
+                int px = (int)samplePoint.X;
+                int py = (int)samplePoint.Y;
                 if (!image.InBounds(px, py)) continue;
                 if (image.Alpha(px, py) != 255) continue;
 
@@ -648,17 +641,18 @@ internal static class OcrPalette
 
     // ============ 小工具 ============
 
-    private static bool InAny(IReadOnlyList<Int32Rect> regions, int x, int y)
+    private static bool InAny(IReadOnlyList<TextQuad> regions, int x, int y)
     {
         for (int i = 0; i < regions.Count; i++)
-        {
-            Int32Rect region = regions[i];
-            if (x < region.X || y < region.Y) continue;
-            if (x >= region.X + region.Width || y >= region.Y + region.Height) continue;
-            return true;
-        }
+            if (regions[i].ContainsPixel(x, y)) return true;
 
         return false;
+    }
+
+    private static double Distance(Point a, Point b)
+    {
+        double dx = b.X - a.X, dy = b.Y - a.Y;
+        return Math.Sqrt(dx * dx + dy * dy);
     }
 
     private static int Quantile(int[] histogram, int rank)

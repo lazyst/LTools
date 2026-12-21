@@ -56,6 +56,11 @@ internal static partial class CaptureProSuite
         cases.Add(new("capturePro", "度量：测距端点 / 单位 / 系数 / 测角内角 / 花括号", MeasureStyles));
         cases.Add(new("capturePro", "样式：序号徽标 / 水印模板 / 放大镜几何", SerialWatermarkMagnifier));
         cases.Add(new("capturePro", "识别：表格聚类 / TSV / HTML", Recognize));
+        cases.Add(new("capturePro", "识别：四边几何 / 方向 / 边界夹取（P1）", OcrGeometryCases));
+        cases.Add(new("capturePro", "识别：预处理对齐 / 宽度规则（P1）", OcrPreprocessCases));
+        cases.Add(new("capturePro", "识别：Paddle 置信度过滤 / 边界映射（P1）", PaddleBoundaryCases));
+        cases.Add(new("capturePro", "识别：单次解码共享 / 像素保真（P1）", CaptureDecodeCases));
+        cases.Add(new("capturePro", "识别：逐层元数据 / 源行索引（P1）", OcrMetadataCases));
         cases.Add(new("capturePro", "识别：文字层像素估色（背景 / 字色 / 花底放弃）", OcrPaletteCases));
         cases.Add(new("capturePro", "识别：文字层构建与字号拟合", OcrTextLayerCases));
         cases.Add(new("capturePro", "识别：文字层编辑（选区 / 跨行 / 撤销）", OcrEditCases));

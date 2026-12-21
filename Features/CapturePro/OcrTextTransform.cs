@@ -184,7 +184,11 @@ internal static class OcrTextTransform
             {
                 Index = i,
                 Text = text,
-                Box = span.Box,
+                Quad = span.Quad,
+                Direction = span.Direction,
+                Score = span.Score,
+                ConfidenceKnown = span.ConfidenceKnown,
+                SourceLineIndices = span.SourceLineIndices,
                 TextColor = span.TextColor,
                 HasTextColor = span.HasTextColor,
                 BackgroundColor = span.BackgroundColor,
@@ -224,16 +228,16 @@ internal static class OcrTextTransform
     {
         int count = Math.Max(texts.Count, layer.Count);
         var sb = new StringBuilder();
-        var boxes = new List<Int32Rect>(layer.Count);
+        var quads = new List<TextQuad>(layer.Count);
         for (int i = 0; i < count; i++)
         {
             string text = i < texts.Count ? texts[i] : i < layer.Count ? layer[i].Text : "";
             if (text.Length > 0) sb.Append(text);
-            if (i < layer.Count) boxes.Add(layer[i].Box);
+            if (i < layer.Count) quads.Add(layer[i].Quad);
         }
 
-        return new Span(sb.ToString(), Union(boxes, layer), layer.Count > 0 ? layer[0] : null,
-            MedianBaseFont(layer));
+        return new Span(sb.ToString(), Union(quads, layer), layer.Count > 0 ? layer[0] : null,
+            MedianBaseFont(layer), CollectSourceIndices(layer));
     }
 
     /// <summary>
@@ -244,13 +248,13 @@ internal static class OcrTextTransform
     {
         var spans = new List<Span>();
         var heights = new List<int>(layer.Count);
-        foreach (OcrTextLine line in layer) heights.Add(Math.Max(1, line.Box.Height));
+        foreach (OcrTextLine line in layer) heights.Add(Math.Max(1, line.PixelBounds.Height));
         heights.Sort();
         int median = Math.Max(1, heights[heights.Count / 2]);
         int maxGap = Math.Max(2, (int)Math.Round(median * 0.75));
 
         var current = new StringBuilder();
-        var boxes = new List<Int32Rect>(4);
+        var quads = new List<TextQuad>(4);
         var members = new List<OcrTextLine>(4);
         OcrTextLine? first = null;
         int currentHeight = 0;
@@ -258,10 +262,11 @@ internal static class OcrTextTransform
 
         void Flush()
         {
-            if (current.Length == 0 && boxes.Count == 0) return;
-            spans.Add(new Span(current.ToString(), Union(boxes, layer), first, MedianBaseFont(members)));
+            if (current.Length == 0 && quads.Count == 0) return;
+            spans.Add(new Span(current.ToString(), Union(quads, layer), first,
+                MedianBaseFont(members), CollectSourceIndices(members)));
             current.Clear();
-            boxes.Clear();
+            quads.Clear();
             members.Clear();
             first = null;
             currentHeight = 0;
@@ -274,14 +279,15 @@ internal static class OcrTextTransform
             string text = (i < texts.Count ? texts[i] : line.Text).Trim();
             if (text.Length == 0) continue;
 
+            Int32Rect bounds = line.PixelBounds;
             bool listItem = ConversionDocument.StartsListItem(text);
-            if (boxes.Count > 0)
+            if (quads.Count > 0)
             {
-                int gap = line.Box.Y - bottom;
+                int gap = bounds.Y - bottom;
                 bool tooFar = gap > maxGap;
                 bool differentSize = currentHeight > 0 &&
-                                     (line.Box.Height > currentHeight * 1.6 ||
-                                      line.Box.Height * 1.6 < currentHeight);
+                                     (bounds.Height > currentHeight * 1.6 ||
+                                      bounds.Height * 1.6 < currentHeight);
                 if (tooFar || differentSize || listItem) Flush();
             }
 
@@ -289,10 +295,10 @@ internal static class OcrTextTransform
             else current.Append(text);
 
             first ??= line;
-            boxes.Add(line.Box);
+            quads.Add(line.Quad);
             members.Add(line);
-            currentHeight = line.Box.Height;
-            bottom = line.Box.Y + line.Box.Height;
+            currentHeight = bounds.Height;
+            bottom = bounds.Y + bounds.Height;
         }
 
         Flush();
@@ -315,38 +321,63 @@ internal static class OcrTextTransform
         foreach (OcrTextLine line in lines)
             sizes.Add(line.FontSize is > 0
                 ? line.FontSize.Value
-                : Math.Max(6, line.Box.Height * 0.82));
+                : Math.Max(6, line.PixelBounds.Height * 0.82));
 
         sizes.Sort();
         return (sizes[(sizes.Count - 1) / 2] + sizes[sizes.Count / 2]) / 2;
     }
 
-    private static Int32Rect Union(List<Int32Rect> boxes, IReadOnlyList<OcrTextLine> layer)
+    private static TextQuad Union(List<TextQuad> quads, IReadOnlyList<OcrTextLine> layer)
     {
-        if (boxes.Count == 0) return layer.Count > 0 ? layer[0].Box : default;
+        if (quads.Count == 0) return layer.Count > 0 ? layer[0].Quad : TextQuad.Empty;
 
         int left = int.MaxValue, top = int.MaxValue, right = int.MinValue, bottom = int.MinValue;
-        foreach (Int32Rect box in boxes)
+        foreach (TextQuad quad in quads)
         {
+            Int32Rect box = quad.PixelBounds;
             left = Math.Min(left, box.X);
             top = Math.Min(top, box.Y);
             right = Math.Max(right, box.X + Math.Max(1, box.Width));
             bottom = Math.Max(bottom, box.Y + Math.Max(1, box.Height));
         }
 
-        return new Int32Rect(left, top, Math.Max(1, right - left), Math.Max(1, bottom - top));
+        return TextQuad.FromRect(left, top, Math.Max(1, right - left), Math.Max(1, bottom - top));
     }
 
-    /// <summary>分组结果：合并出来的文本 + 成员行框的并集 + 取第一行的颜色 / 字号。</summary>
+    private static IReadOnlyList<int> CollectSourceIndices(IReadOnlyList<OcrTextLine> lines)
+    {
+        var indices = new List<int>();
+        foreach (OcrTextLine line in lines)
+        {
+            if (line.SourceLineIndices.Count > 0)
+            {
+                foreach (int source in line.SourceLineIndices)
+                    if (!indices.Contains(source)) indices.Add(source);
+            }
+            else if (!indices.Contains(line.Index))
+            {
+                indices.Add(line.Index);
+            }
+        }
+
+        return indices;
+    }
+
+    /// <summary>分组结果：合并出来的文本 + 成员 quad 的并集 + 取第一行的颜色 / 字号。</summary>
     private sealed class Span
     {
-        public Span(string text, Int32Rect box, OcrTextLine? first = null, double? fontSize = null)
+        public Span(string text, TextQuad quad, OcrTextLine? first, double? fontSize,
+            IReadOnlyList<int> sourceIndices)
         {
             Text = text;
-            Box = box;
+            Quad = quad;
             FontSize = fontSize;
+            SourceLineIndices = sourceIndices;
             if (first == null) return;
 
+            Direction = first.Direction;
+            Score = first.Score;
+            ConfidenceKnown = first.ConfidenceKnown;
             TextColor = first.TextColor;
             HasTextColor = first.HasTextColor;
             BackgroundColor = first.BackgroundColor;
@@ -354,17 +385,16 @@ internal static class OcrTextTransform
         }
 
         public Span(string text, OcrTextLine source)
+            : this(text, source.Quad, source, source.FontSize, CollectSourceIndices(new[] { source }))
         {
-            Text = text;
-            Box = source.Box;
-            TextColor = source.TextColor;
-            HasTextColor = source.HasTextColor;
-            BackgroundColor = source.BackgroundColor;
-            FontSize = source.FontSize;
         }
 
         public string Text { get; }
-        public Int32Rect Box { get; }
+        public TextQuad Quad { get; }
+        public OcrTextDirection Direction { get; } = OcrTextDirection.Unknown;
+        public double Score { get; }
+        public bool ConfidenceKnown { get; }
+        public IReadOnlyList<int> SourceLineIndices { get; }
         public Rgb TextColor { get; } = Rgb.Black;
         public bool HasTextColor { get; }
         public Rgb BackgroundColor { get; } = Rgb.White;

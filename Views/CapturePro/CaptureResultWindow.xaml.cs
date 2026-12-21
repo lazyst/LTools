@@ -397,7 +397,9 @@ public partial class CaptureResultWindow : Window
         int max = 1;
         foreach (OcrTextLine line in lines)
         {
-            int value = horizontal ? line.Box.X + line.Box.Width : line.Box.Y + line.Box.Height;
+            Rect bounds = line.Bounds;
+            int value = (int)Math.Ceiling(horizontal ? bounds.Right : bounds.Bottom);
+            value = Math.Max(value, 1);
             if (value > max) max = value;
         }
 

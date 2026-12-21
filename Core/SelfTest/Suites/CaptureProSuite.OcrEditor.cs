@@ -25,10 +25,10 @@ internal static partial class CaptureProSuite
         using (Bitmap plain = Bars(120, 32, Color.White, Color.Black, 4))
         {
             OcrImage image = OcrImage.From(plain);
-            var box = new Int32Rect(0, 0, 120, 32);
-            Rgb background = OcrPalette.EstimateBackground(image, box, Array.Empty<Int32Rect>());
+            var box = TextQuad.FromRect(new Int32Rect(0, 0, 120, 32));
+            Rgb background = OcrPalette.EstimateBackground(image, box, Array.Empty<TextQuad>());
             Rgb? text = OcrPalette.EstimateTextColor(image, box, background,
-                Array.Empty<Int32Rect>());
+                Array.Empty<TextQuad>());
 
             Check.True(background.Luma > 240, "白底估色应是浅色");
             Check.True(text.HasValue, "白底黑字应该估得出字色");
@@ -39,10 +39,10 @@ internal static partial class CaptureProSuite
         using (Bitmap dark = Bars(120, 32, Color.FromArgb(30, 30, 30), Color.White, 4))
         {
             OcrImage image = OcrImage.From(dark);
-            var box = new Int32Rect(0, 0, 120, 32);
-            Rgb background = OcrPalette.EstimateBackground(image, box, Array.Empty<Int32Rect>());
+            var box = TextQuad.FromRect(new Int32Rect(0, 0, 120, 32));
+            Rgb background = OcrPalette.EstimateBackground(image, box, Array.Empty<TextQuad>());
             Rgb? text = OcrPalette.EstimateTextColor(image, box, background,
-                Array.Empty<Int32Rect>());
+                Array.Empty<TextQuad>());
 
             Check.True(background.Luma < 60, "深底估色应是深色");
             Check.True(text.HasValue, "深底白字应该估得出字色");
@@ -53,10 +53,10 @@ internal static partial class CaptureProSuite
         using (Bitmap red = Bars(120, 32, Color.White, Color.FromArgb(208, 32, 32), 4))
         {
             OcrImage image = OcrImage.From(red);
-            var box = new Int32Rect(0, 0, 120, 32);
-            Rgb background = OcrPalette.EstimateBackground(image, box, Array.Empty<Int32Rect>());
+            var box = TextQuad.FromRect(new Int32Rect(0, 0, 120, 32));
+            Rgb background = OcrPalette.EstimateBackground(image, box, Array.Empty<TextQuad>());
             Rgb? text = OcrPalette.EstimateTextColor(image, box, background,
-                Array.Empty<Int32Rect>());
+                Array.Empty<TextQuad>());
 
             Check.True(text.HasValue, "红字应该估得出字色");
             Check.True(text!.Value.R > text.Value.G + 60 && text.Value.R > text.Value.B + 60,
@@ -67,10 +67,10 @@ internal static partial class CaptureProSuite
         using (Bitmap noise = Checkerboard(120, 32))
         {
             OcrImage image = OcrImage.From(noise);
-            var box = new Int32Rect(0, 0, 120, 32);
-            Rgb background = OcrPalette.EstimateBackground(image, box, Array.Empty<Int32Rect>());
+            var box = TextQuad.FromRect(new Int32Rect(0, 0, 120, 32));
+            Rgb background = OcrPalette.EstimateBackground(image, box, Array.Empty<TextQuad>());
             Rgb? text = OcrPalette.EstimateTextColor(image, box, background,
-                Array.Empty<Int32Rect>());
+                Array.Empty<TextQuad>());
             Check.True(text == null, "花底应该放弃估字色（返回 null 走对比色兜底）");
         }
 
@@ -78,9 +78,9 @@ internal static partial class CaptureProSuite
         using (Bitmap row = Bars(120, 32, Color.White, Color.Black, 4))
         {
             OcrImage image = OcrImage.From(row);
-            var box = new Int32Rect(0, 0, 120, 32);
+            var box = TextQuad.FromRect(new Int32Rect(0, 0, 120, 32));
             Rgb withExclusion = OcrPalette.EstimateBackground(image, box,
-                new[] { new Int32Rect(4, 6, 108, 20) });
+                new[] { TextQuad.FromRect(4, 6, 108, 20) });
             Check.True(withExclusion.Luma > 240, "排除文字框后仍应是白底");
         }
 
@@ -91,6 +91,30 @@ internal static partial class CaptureProSuite
             .DistanceSquared(OcrPalette.Perceptual(new Rgb(255, 255, 255)));
         Near(same, 0, 0.00001, "同色 OKLab 距离为 0");
         Check.True(apart > 0.5, "黑白在 OKLab 里差得很开");
+
+        // ---- 倾斜 quad：边采样 / 内网格 / 点包含都按四边形走（不再只认矩形） ----
+        using (var rotated = new Bitmap(120, 120))
+        {
+            using (Graphics g = Graphics.FromImage(rotated))
+            {
+                g.Clear(Color.White);
+                using var pen = new Pen(Color.Black, 18);
+                g.DrawLine(pen, 25, 95, 95, 25);
+            }
+
+            OcrImage image = OcrImage.From(rotated);
+            TextQuad tilted = TextQuad.FromPoints(
+                new System.Windows.Point(16.1, 72.7), new System.Windows.Point(72.7, 16.1),
+                new System.Windows.Point(103.9, 47.3), new System.Windows.Point(47.3, 103.9));
+            Rgb bg = OcrPalette.EstimateBackground(image, tilted, Array.Empty<TextQuad>());
+            Rgb? ink = OcrPalette.EstimateTextColor(image, tilted, bg, Array.Empty<TextQuad>());
+            Check.True(bg.Luma > 240, "倾斜 quad：外沿采样仍认出白底");
+            Check.True(ink.HasValue && ink.Value.Luma < 80, "倾斜 quad：内部采样认出黑色笔画");
+            Check.True(tilted.ContainsPixel(60, 60) && !tilted.ContainsPixel(2, 2),
+                "倾斜 quad 点包含按四边形");
+            Check.True(OcrPalette.EstimateBackground(image, tilted,
+                new[] { tilted }).Luma > 240, "倾斜 quad 作为排除区域仍能估底色");
+        }
     }
 
     private static void OcrTextLayerCases()
@@ -105,7 +129,7 @@ internal static partial class CaptureProSuite
         IReadOnlyList<OcrTextLine> layer = OcrTextLayer.FromLines(lines);
         Check.Equal(2, layer.Count, "两行就出两条");
         Check.Equal("Hello World", layer[0].Text, "文本照搬");
-        Check.True(layer[0].Box.Width > 0 && layer[0].Box.Height > 0, "框要有面积");
+        Check.True(layer[0].PixelBounds.Width > 0 && layer[0].PixelBounds.Height > 0, "框要有面积");
 
         // 有像素时：估色结果写进层里
         using (Bitmap bars = Bars(160, 80, Color.White, Color.Black, 4))
@@ -232,19 +256,19 @@ internal static partial class CaptureProSuite
             $"{what}（期望 {expected:0.###}，实际 {actual:0.###}）");
 
     private static OcrWordBox OcrWord(string text, int x) =>
-        new() { Text = text, X = x, Y = 0, W = 60, H = 30 };
+        new() { Text = text, Quad = TextQuad.FromRect(x, 0, 60, 30) };
 
     private static OcrLineBox OcrRow(int y, params OcrWordBox[] words) => new()
     {
         Text = string.Join(" ", words.Select(w => w.Text)),
-        X = words[0].X,
-        Y = y,
-        W = 300,
-        H = 30,
-        Confident = true,
-        Words = words.Select(w => new OcrWordBox
+        Quad = TextQuad.FromRect(words[0].PixelBounds.X, y, 300, 30),
+        Words = words.Select(w =>
         {
-            Text = w.Text, X = w.X, Y = y, W = w.W, H = w.H,
+            Int32Rect b = w.PixelBounds;
+            return new OcrWordBox
+            {
+                Text = w.Text, Quad = TextQuad.FromRect(b.X, y, b.Width, b.Height),
+            };
         }).ToArray(),
     };
 

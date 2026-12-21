@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Text;
 using System.Threading;
+using System.Windows;
 using LTools.Core.Actions;
 using LTools.Native;
 using LTools.Views;
@@ -224,14 +225,15 @@ internal static class TextLocator
             bool hit = exact
                 ? string.Equals(compactLine, compactNeedle, StringComparison.OrdinalIgnoreCase)
                 : compactLine.IndexOf(compactNeedle, StringComparison.OrdinalIgnoreCase) >= 0;
-            if (hit && line.W > 0 && line.H > 0)
+            Int32Rect lineBounds = line.PixelBounds;
+            if (hit && lineBounds.Width > 0 && lineBounds.Height > 0)
             {
                 into.Add(new TextHit
                 {
-                    X = line.X + line.W / 2,
-                    Y = line.Y + line.H / 2,
-                    W = line.W,
-                    H = line.H,
+                    X = lineBounds.X + lineBounds.Width / 2,
+                    Y = lineBounds.Y + lineBounds.Height / 2,
+                    W = lineBounds.Width,
+                    H = lineBounds.Height,
                     Text = line.Text,
                 });
             }
@@ -256,11 +258,11 @@ internal static class TextLocator
             int left = int.MaxValue, top = int.MaxValue, right = int.MinValue, bottom = int.MinValue;
             for (int i = first; i <= last; i++)
             {
-                OcrWordBox w = line.Words[i];
-                left = Math.Min(left, w.X);
-                top = Math.Min(top, w.Y);
-                right = Math.Max(right, w.X + w.W);
-                bottom = Math.Max(bottom, w.Y + w.H);
+                Int32Rect wordBounds = line.Words[i].PixelBounds;
+                left = Math.Min(left, wordBounds.X);
+                top = Math.Min(top, wordBounds.Y);
+                right = Math.Max(right, wordBounds.X + wordBounds.Width);
+                bottom = Math.Max(bottom, wordBounds.Y + wordBounds.Height);
             }
 
             if (right <= left || bottom <= top) continue;

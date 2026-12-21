@@ -1,0 +1,134 @@
+{
+  "version": 1,
+  "description": "P1 OCR 回填固定样本（程序化生成，无二进制原图）；坐标为源图像素，golden 由生成器按同样绘制参数给出。",
+  "samples": [
+    {
+      "id": "bg_white_h",
+      "category": "background",
+      "width": 520,
+      "height": 120,
+      "background": "#FFFFFF",
+      "textColor": "#111111",
+      "fontSize": 32,
+      "lines": [ { "text": "背景纯白横排文字", "x": 24, "y": 32, "angle": 0 } ],
+      "expectedParagraphs": 1
+    },
+    {
+      "id": "bg_dark_h",
+      "category": "background",
+      "width": 520,
+      "height": 120,
+      "background": "#1E2430",
+      "textColor": "#FFFFFF",
+      "fontSize": 32,
+      "lines": [ { "text": "深色背景白字识别", "x": 24, "y": 32, "angle": 0 } ],
+      "expectedParagraphs": 1
+    },
+    {
+      "id": "bg_blue_h",
+      "category": "background",
+      "width": 520,
+      "height": 120,
+      "background": "#DCEBFF",
+      "textColor": "#123A7A",
+      "fontSize": 32,
+      "lines": [ { "text": "彩色高亮行测试", "x": 24, "y": 32, "angle": 0 } ],
+      "expectedParagraphs": 1
+    },
+    {
+      "id": "geom_tilt5",
+      "category": "geometry",
+      "width": 520,
+      "height": 160,
+      "background": "#FFFFFF",
+      "textColor": "#111111",
+      "fontSize": 34,
+      "lines": [ { "text": "轻微倾斜五度文本", "x": 40, "y": 50, "angle": 5 } ],
+      "expectedParagraphs": 1
+    },
+    {
+      "id": "geom_tilt30",
+      "category": "geometry",
+      "width": 540,
+      "height": 240,
+      "background": "#FFFFFF",
+      "textColor": "#111111",
+      "fontSize": 30,
+      "lines": [ { "text": "Rotated Text 30", "x": 130, "y": 150, "angle": -30 } ],
+      "expectedParagraphs": 1
+    },
+    {
+      "id": "geom_vertical",
+      "category": "geometry",
+      "width": 220,
+      "height": 420,
+      "background": "#FFFFFF",
+      "textColor": "#111111",
+      "fontSize": 32,
+      "vertical": true,
+      "lines": [ { "text": "竖排中文测试文本", "x": 90, "y": 40, "angle": 0 } ],
+      "expectedParagraphs": 1
+    },
+    {
+      "id": "layout_paragraph",
+      "category": "layout",
+      "width": 640,
+      "height": 190,
+      "background": "#FFFFFF",
+      "textColor": "#111111",
+      "fontSize": 26,
+      "lines": [
+        { "text": "第一行保持紧密间距写满一段内容", "x": 24, "y": 28, "angle": 0 },
+        { "text": "第二行继续这段中文文本用于分段", "x": 24, "y": 62, "angle": 0 }
+      ],
+      "expectedParagraphs": 1
+    },
+    {
+      "id": "layout_columns",
+      "category": "layout",
+      "width": 660,
+      "height": 220,
+      "background": "#FFFFFF",
+      "textColor": "#111111",
+      "fontSize": 26,
+      "lines": [
+        { "text": "左栏第一行说明文字", "x": 24, "y": 30, "angle": 0 },
+        { "text": "左栏第二行说明文字", "x": 24, "y": 64, "angle": 0 },
+        { "text": "右栏第一行说明文字", "x": 340, "y": 30, "angle": 0 },
+        { "text": "右栏第二行说明文字", "x": 340, "y": 64, "angle": 0 }
+      ],
+      "expectedParagraphs": 2
+    },
+    {
+      "id": "layout_table",
+      "category": "layout",
+      "width": 640,
+      "height": 230,
+      "background": "#FFFFFF",
+      "textColor": "#111111",
+      "fontSize": 26,
+      "lines": [
+        { "text": "名称", "x": 30, "y": 30, "angle": 0 },
+        { "text": "数量", "x": 330, "y": 30, "angle": 0 },
+        { "text": "苹果", "x": 30, "y": 100, "angle": 0 },
+        { "text": "十二", "x": 330, "y": 100, "angle": 0 }
+      ],
+      "expectedParagraphs": 2
+    },
+    {
+      "id": "layout_list",
+      "category": "layout",
+      "width": 540,
+      "height": 210,
+      "background": "#FFFFFF",
+      "textColor": "#111111",
+      "fontSize": 26,
+      "lines": [
+        { "text": "说明文字接着看", "x": 24, "y": 28, "angle": 0 },
+        { "text": "• 项目一", "x": 24, "y": 66, "angle": 0 },
+        { "text": "• 项目二", "x": 24, "y": 104, "angle": 0 }
+      ],
+      "expectedParagraphs": 3
+    }
+  ]
+}

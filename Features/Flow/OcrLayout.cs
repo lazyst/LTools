@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Windows;
 using LTools.Core;
 using Windows.Globalization;
 using Windows.Graphics.Imaging;
@@ -11,33 +12,46 @@ using Windows.Storage.Streams;
 
 namespace LTools.Features;
 
-/// <summary>OCR 识别到的一个词 / 一个字：文字 + 它在这张图里的像素矩形。</summary>
+/// <summary>OCR 识别到的一个词 / 一个字：文字 + 它在这张图里的四边 quad。</summary>
 internal sealed class OcrWordBox
 {
     public string Text { get; init; } = "";
-    public int X { get; init; }
-    public int Y { get; init; }
-    public int W { get; init; }
-    public int H { get; init; }
 
-    /// <summary>这个词的置信度（0..1）；系统 OCR 不提供，恒为 0。</summary>
+    /// <summary>源图像素坐标的四边 quad（规范化顺时针）；矩形框仅作派生 AABB。</summary>
+    public TextQuad Quad { get; init; } = TextQuad.Empty;
+
+    /// <summary>方向；系统 OCR 恒为 <see cref="OcrTextDirection.Unknown"/>。</summary>
+    public OcrTextDirection Direction { get; init; } = OcrTextDirection.Unknown;
+
+    /// <summary>整词置信度（0..1）；系统 OCR 不提供，恒为 0。</summary>
     public double Score { get; init; }
+
+    /// <summary>置信度是否来自引擎（系统 OCR 为 false）。</summary>
+    public bool ConfidenceKnown { get; init; }
+
+    public Rect Bounds => Quad.Bounds;
+    public Int32Rect PixelBounds => Quad.PixelBounds;
 }
 
-/// <summary>OCR 识别到的一行：文字 + 行矩形 + 词框。</summary>
+/// <summary>OCR 识别到的一行：文字 + 行 quad + 方向 / 置信度 + 词框。</summary>
 internal sealed class OcrLineBox
 {
     public string Text { get; init; } = "";
-    public int X { get; init; }
-    public int Y { get; init; }
-    public int W { get; init; }
-    public int H { get; init; }
+
+    /// <summary>源图像素坐标的四边 quad；AABB 只通过 <see cref="Bounds"/> / <see cref="PixelBounds"/> 派生。</summary>
+    public TextQuad Quad { get; init; } = TextQuad.Empty;
+
+    /// <summary>行方向；系统 OCR 恒为 <see cref="OcrTextDirection.Unknown"/>。</summary>
+    public OcrTextDirection Direction { get; init; } = OcrTextDirection.Unknown;
 
     /// <summary>整行置信度（0..1）；系统 OCR 不提供，恒为 0。</summary>
     public double Score { get; init; }
 
-    /// <summary>整行是否够可信（PP-OCRv6 要求 ≥ 0.5；系统 OCR 恒为 true）。</summary>
-    public bool Confident { get; init; }
+    /// <summary>置信度是否来自引擎（系统 OCR 为 false）。</summary>
+    public bool ConfidenceKnown { get; init; }
+
+    public Rect Bounds => Quad.Bounds;
+    public Int32Rect PixelBounds => Quad.PixelBounds;
 
     /// <summary>词框，用于算出「这几个字在哪儿」；可能为空（引擎没给词级结果）。</summary>
     public IReadOnlyList<OcrWordBox> Words { get; init; } = Array.Empty<OcrWordBox>();
@@ -96,7 +110,14 @@ internal static class OcrLayout
                 int h = (int)Math.Round(r.Height);
                 if (w <= 0 || h <= 0) continue;
 
-                words.Add(new OcrWordBox { Text = wt, X = x, Y = y, W = w, H = h });
+                words.Add(new OcrWordBox
+                {
+                    Text = wt,
+                    Quad = TextQuad.FromRect(x, y, w, h),
+                    Direction = OcrTextDirection.Unknown,
+                    Score = 0,
+                    ConfidenceKnown = false,
+                });
                 left = Math.Min(left, r.X);
                 top = Math.Min(top, r.Y);
                 right = Math.Max(right, r.X + r.Width);
@@ -112,8 +133,10 @@ internal static class OcrLayout
             lines.Add(new OcrLineBox
             {
                 Text = text,
-                X = lx, Y = ly, W = lw, H = lh,
-                Confident = true,
+                Quad = TextQuad.FromRect(lx, ly, lw, lh),
+                Direction = OcrTextDirection.Unknown,
+                Score = 0,
+                ConfidenceKnown = false,
                 Words = words,
             });
         }

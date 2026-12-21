@@ -21,4 +21,10 @@
     <ProjectReference Include="..\..\LTools.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Content Include="..\ocr-backfill-samples\samples.json" Link="ocr-backfill-samples\samples.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
 </Project>

@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Linq;
 using System.Text;
 using LTools.Features;
+using Int32Rect = System.Windows.Int32Rect;
 
 namespace LTools.Features.CapturePro;
 
@@ -193,15 +194,17 @@ internal static class TableReader
         {
             if (line.Words.Count == 0)
             {
-                if (line.Text.Length > 0 && line.W > 0 && line.H > 0)
-                    yield return (line.Text, line.X, line.Y, line.W, line.H);
+                Int32Rect box = line.PixelBounds;
+                if (line.Text.Length > 0 && box.Width > 0 && box.Height > 0)
+                    yield return (line.Text, box.X, box.Y, box.Width, box.Height);
                 continue;
             }
 
             foreach (OcrWordBox word in line.Words)
             {
-                if (word.Text.Length > 0 && word.W > 0 && word.H > 0)
-                    yield return (word.Text, word.X, word.Y, word.W, word.H);
+                Int32Rect box = word.PixelBounds;
+                if (word.Text.Length > 0 && box.Width > 0 && box.Height > 0)
+                    yield return (word.Text, box.X, box.Y, box.Width, box.Height);
             }
         }
     }

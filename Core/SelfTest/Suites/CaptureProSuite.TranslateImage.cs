@@ -60,7 +60,7 @@ internal static partial class CaptureProSuite
         Check.Equal(3, original.Texts.Count, "按原行仍是 3 行");
         Check.Equal(3, original.Layer.Count, "按原行的落点也是 3 行");
         Check.Equal("world", original.Texts[1], "按原行文本原样");
-        Check.Equal(32, original.Layer[1].Box.Y, "按原行行框原样");
+        Check.Equal(32, original.Layer[1].PixelBounds.Y, "按原行行框原样");
         Check.True(original.Layer[1].FontSize == null, "单行不带合并字号");
 
         // 二、智能合并：紧挨着的两行接成一段，段框是并集，字号取成员中位
@@ -68,12 +68,12 @@ internal static partial class CaptureProSuite
         Check.Equal(2, merged.Texts.Count, "智能合并出 2 段");
         Check.Equal("Hello world", merged.Texts[0], "第一段接起来了（英文补空格）");
         Check.Equal(2, merged.Layer.Count, "落点也变 2 段");
-        Check.Equal(10, merged.Layer[0].Box.Y, "第一段从第一行开始");
-        Check.Equal(42, merged.Layer[0].Box.Height, "第一段的框 = 两行并集");
+        Check.Equal(10, merged.Layer[0].PixelBounds.Y, "第一段从第一行开始");
+        Check.Equal(42, merged.Layer[0].PixelBounds.Height, "第一段的框 = 两行并集");
         Check.True(Math.Abs((merged.Layer[0].FontSize ?? 0) - 16.4) < 0.001,
             "合并段字号 = 成员行字号（槽高 82%）的中位");
         Check.True(merged.Layer[1].FontSize == null, "单行段不带合并字号");
-        Check.Equal(80, merged.Layer[1].Box.Y, "第二段是自己的位置");
+        Check.Equal(80, merged.Layer[1].PixelBounds.Y, "第二段是自己的位置");
 
         // 三、空层不炸
         TranslationOverlay empty = TranslationLayout.Prepare(Array.Empty<string>(),
@@ -86,7 +86,7 @@ internal static partial class CaptureProSuite
             new List<string> { "你好 世界", "第三行" });
         Check.Equal("你好 世界", replaced.Texts[0], "第一段换成译文");
         Check.Equal("第三行", replaced.Texts[1], "第二段换成译文");
-        Check.Equal(merged.Layer[0].Box, replaced.Layer[0].Box, "译文落在同一个段框上");
+        Check.True(merged.Layer[0].Quad.Equals(replaced.Layer[0].Quad), "译文落在同一个段框上");
         Check.Equal(merged.Layer[0].FontSize, replaced.Layer[0].FontSize, "段字号原样带过去");
         Check.Equal(0, replaced.Layer[0].Index, "落点序号按顺序重编");
 
@@ -105,7 +105,7 @@ internal static partial class CaptureProSuite
         {
             Index = 0,
             Text = "",
-            Box = new Int32Rect(5, 5, 20, 10),
+            Quad = TextQuad.FromRect(5, 5, 20, 10),
             TextColor = Rgb.Black,
             BackgroundColor = green,
         };
@@ -138,7 +138,7 @@ internal static partial class CaptureProSuite
         // 四、合并段的字号：Fit 用给定字号，不再按单行宽度缩
         var mergedLine = new OcrTextLine
         {
-            Box = new Int32Rect(0, 0, 200, 60),
+            Quad = TextQuad.FromRect(0, 0, 200, 60),
             FontSize = 16,
             TextColor = Rgb.Black,
             BackgroundColor = Rgb.White,

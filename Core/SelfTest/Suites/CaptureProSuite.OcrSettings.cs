@@ -240,7 +240,7 @@ internal static partial class CaptureProSuite
             {
                 Index = 0,
                 Text = "A",
-                Box = new Int32Rect(0, 0, width, height),
+                Quad = TextQuad.FromRect(0, 0, width, height),
                 TextColor = Rgb.Black,
                 BackgroundColor = Rgb.White,
             },
@@ -293,7 +293,7 @@ internal static partial class CaptureProSuite
             {
                 Index = 0,
                 Text = "A",
-                Box = new Int32Rect(5, 5, 10, 8),
+                Quad = TextQuad.FromRect(5, 5, 10, 8),
                 TextColor = Rgb.Black,
                 BackgroundColor = Rgb.White,
             },

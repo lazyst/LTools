@@ -191,12 +191,13 @@ internal sealed class PinTextAnnotationDocument
         {
             OcrTextLine line = lines[i];
             string text = i < texts.Count ? texts[i] : line.Text;
+            Int32Rect bounds = line.PixelBounds;
             builder.Append(i.ToString(CultureInfo.InvariantCulture)).Append('\u001f')
                 .Append(text).Append('\u001f')
-                .Append(line.Box.X.ToString(CultureInfo.InvariantCulture)).Append(',')
-                .Append(line.Box.Y.ToString(CultureInfo.InvariantCulture)).Append(',')
-                .Append(line.Box.Width.ToString(CultureInfo.InvariantCulture)).Append(',')
-                .Append(line.Box.Height.ToString(CultureInfo.InvariantCulture)).Append('\n');
+                .Append(bounds.X.ToString(CultureInfo.InvariantCulture)).Append(',')
+                .Append(bounds.Y.ToString(CultureInfo.InvariantCulture)).Append(',')
+                .Append(bounds.Width.ToString(CultureInfo.InvariantCulture)).Append(',')
+                .Append(bounds.Height.ToString(CultureInfo.InvariantCulture)).Append('\n');
         }
 
         byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(builder.ToString()));

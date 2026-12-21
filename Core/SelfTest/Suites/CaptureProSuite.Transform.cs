@@ -102,8 +102,8 @@ internal static partial class CaptureProSuite
         Check.Equal(3, none.Lines.Count, "不排版仍是 3 行");
         Check.Equal(3, none.Layer.Count, "不排版的文字层仍是 3 行");
         Check.Equal("Hello", none.Lines[0], "不排版第一行原样");
-        Check.Equal(10, none.Layer[0].Box.X, "不排版行框不变");
-        Check.Equal(20, none.Layer[0].Box.Height, "不排版行高不变");
+        Check.Equal(10, none.Layer[0].PixelBounds.X, "不排版行框不变");
+        Check.Equal(20, none.Layer[0].PixelBounds.Height, "不排版行高不变");
 
         // 2) 保留换行 = 与不排版等价
         OcrTransformResult keep = OcrTextTransform.Apply(texts, layer, "keep", "none");
@@ -114,10 +114,10 @@ internal static partial class CaptureProSuite
         Check.Equal(1, removed.Lines.Count, "去换行合成 1 行");
         Check.Equal("HelloworldThird", removed.Lines[0], "去换行只是把 \\n 删掉（不补空格，照上游）");
         Check.Equal(1, removed.Layer.Count, "去换行的文字层也是 1 行");
-        Check.Equal(10, removed.Layer[0].Box.X, "合并后的左边界 = 最左");
-        Check.Equal(10, removed.Layer[0].Box.Y, "合并后的上边界 = 最上");
-        Check.Equal(120, removed.Layer[0].Box.Width, "合并后的宽 = 最宽那行");
-        Check.Equal(90, removed.Layer[0].Box.Height, "合并后的高 = 从最上到最下");
+        Check.Equal(10, removed.Layer[0].PixelBounds.X, "合并后的左边界 = 最左");
+        Check.Equal(10, removed.Layer[0].PixelBounds.Y, "合并后的上边界 = 最上");
+        Check.Equal(120, removed.Layer[0].PixelBounds.Width, "合并后的宽 = 最宽那行");
+        Check.Equal(90, removed.Layer[0].PixelBounds.Height, "合并后的高 = 从最上到最下");
 
         // 4) 标点只改标点，行数与行框不变
         var marks = new List<OcrLineBox> { Line("a,b", 10, 10, 100), Line("c,d", 10, 32, 100) };
@@ -127,7 +127,7 @@ internal static partial class CaptureProSuite
         Check.Equal(2, full.Lines.Count, "标点转换不改行数");
         Check.Equal("a，b", full.Lines[0], "第一行的标点换成全角");
         Check.Equal("c，d", full.Lines[1], "第二行的标点换成全角");
-        Check.Equal(10, full.Layer[0].Box.Y, "标点转换不动行框");
+        Check.Equal(10, full.Layer[0].PixelBounds.Y, "标点转换不动行框");
 
         // 5) 排版 + 标点一起：先去换行再换标点
         OcrTransformResult both = OcrTextTransform.Apply(
@@ -210,9 +210,9 @@ internal static partial class CaptureProSuite
         Check.Equal(2, smart.Lines.Count, "智能排版：两段");
         Check.Equal("Hello world", smart.Lines[0], "第一段接起来了");
         Check.Equal("Third", smart.Lines[1], "第二段是单独一行");
-        Check.Equal(10, smart.Layer[0].Box.Y, "第一段的框从第一行开始");
-        Check.Equal(42, smart.Layer[0].Box.Height, "第一段的高度 = 两行的并集");
-        Check.Equal(80, smart.Layer[1].Box.Y, "第二段的框是自己的位置");
+        Check.Equal(10, smart.Layer[0].PixelBounds.Y, "第一段的框从第一行开始");
+        Check.Equal(42, smart.Layer[0].PixelBounds.Height, "第一段的高度 = 两行的并集");
+        Check.Equal(80, smart.Layer[1].PixelBounds.Y, "第二段的框是自己的位置");
 
         // 六、空白行不参与（不产出空段）
         IReadOnlyList<string> skipped = OcrTextTransform.SmartTexts(
