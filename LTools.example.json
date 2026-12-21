@@ -301,8 +301,6 @@
     "DefaultFormatting": "none",
     "DefaultPunctuation": "none",
     "ModelType": "small",
-    "DetectorResizePolicy": "max",
-    "TextDetectionProcessing": "accuracy_first",
     "ResidentProcess": true,
     "ModelHotStart": false,
     "FillStyle": "background_fill",

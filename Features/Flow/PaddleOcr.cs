@@ -29,7 +29,7 @@ namespace LTools.Features;
 /// <para>
 /// 引擎按档位懒加载并跨步骤复用。常驻策略照上游 <c>text_recognition/resident_process</c>：
 /// 常驻（默认）时空闲 5 分钟卸载；关掉时每次识别完立刻卸载。检测输入统一走 Snow Shot Native
-/// （<see cref="OcrPreprocess.PlanDetector"/>），配置里的检测缩放 / 检测处理键仅保留，不再换引擎参数。
+/// （<see cref="OcrPreprocess.PlanDetector"/>），不再换引擎参数。
 /// </para>
 /// <para>
 /// 识别加锁串行——流程后台线程与编辑器的「测试」可能同时调用。

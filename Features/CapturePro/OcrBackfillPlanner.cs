@@ -412,10 +412,21 @@ internal static class OcrBackfillPlanner
         {
             if (solid && !OcrPolygon.IntersectsImage(line.Quad, width, height))
                 return OcrPixelRegion.Empty;
-            polygons.Add(EraseQuad(line.Quad));
+            polygons.Add(EraseQuad(InkBoundsQuad(line)));
         }
 
         return OcrPixelRegion.FromPolygons(polygons, width, height);
+    }
+
+    private static TextQuad InkBoundsQuad(OcrTextLine line)
+    {
+        if (!line.HasSourceInkBounds) return line.Quad;
+        Size size = OcrProjection.QuadSize(line.Quad);
+        if (!(size.Width > 0) || !(size.Height > 0)) return line.Quad;
+        OcrProjection projection = OcrProjection.FromQuad(line.Quad, size.Width, size.Height);
+        Point[] corners = projection.MapRectCorners(line.SourceInkBounds);
+        TextQuad ink = TextQuad.FromPoints(corners);
+        return ink.IsEmpty ? line.Quad : ink;
     }
 
     private static bool IsConvex(Point[] points)

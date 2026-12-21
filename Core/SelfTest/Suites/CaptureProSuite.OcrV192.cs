@@ -65,6 +65,19 @@ internal static partial class CaptureProSuite
 
     private static void OcrPaletteV192Cases()
     {
+        TextQuad horizontalSample = OcrPalette.TextColorSampleQuad(
+            TextQuad.FromRect(10, 20, 100, 20));
+        Near(10, horizontalSample.Bounds.Left, 1e-6, "字色采样框横向不缩左");
+        Near(110, horizontalSample.Bounds.Right, 1e-6, "字色采样框横向不缩右");
+        Near(20.5, horizontalSample.Bounds.Top, 1e-6, "字色采样框上沿收 0.5px");
+        Near(39.5, horizontalSample.Bounds.Bottom, 1e-6, "字色采样框下沿收 0.5px");
+        TextQuad verticalSample = OcrPalette.TextColorSampleQuad(
+            TextQuad.FromRect(10, 20, 20, 100));
+        Near(10.5, verticalSample.Bounds.Left, 1e-6, "竖排字色采样框左沿收 0.5px");
+        Near(29.5, verticalSample.Bounds.Right, 1e-6, "竖排字色采样框右沿收 0.5px");
+        Near(20, verticalSample.Bounds.Top, 1e-6, "竖排字色采样框纵向不缩上");
+        Near(120, verticalSample.Bounds.Bottom, 1e-6, "竖排字色采样框纵向不缩下");
+
         // ---- #2885：黑色气泡 + 近黑代码底板 + 白字，底色必须收敛到近黑面板，不能混成灰色 ----
         using (var bubble = new Bitmap(580, 120, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
         {

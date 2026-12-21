@@ -9,11 +9,11 @@ namespace LTools.Views;
 
 /// <summary>
 /// 设置「文字识别」页（一级页）：默认排版 / 标点、模型档（含下载）、
-/// 检测缩放与处理、常驻与热启动、填充样式、文字遮罩、保存结果图、原图预览。
+/// 常驻与热启动、填充样式、文字遮罩、保存结果图、原图预览。
 /// </summary>
 /// <remarks>
 /// <para>
-/// 照上游 <c>text_recognition/*</c> 那 11 项，读写与归一化全在
+/// 照上游 <c>text_recognition/*</c> 那 9 项，读写与归一化全在
 /// <see cref="TextRecognitionStore"/>（落 <c>configs/settings.json</c> 的 <c>TextRecognition</c> 段）。
 /// 这里的控件只做「回显 + 落盘」，不自己存一份。
 /// </para>
@@ -36,10 +36,6 @@ public partial class ConfigHelperWindow
         OcrModelCombo.SelectedIndex = IndexOf(TextRecognitionStore.ModelTypes,
             TextRecognitionStore.ModelType);
 
-        OcrResizeCombo.SelectedIndex =
-            TextRecognitionStore.DetectorResizePolicy == TextRecognitionStore.ResizeMin ? 1 : 0;
-        OcrProcessingCombo.SelectedIndex =
-            TextRecognitionStore.DetectionProcessing == TextRecognitionStore.ProcessingSpeedFirst ? 1 : 0;
         OcrFillCombo.SelectedIndex = OcrFillStyle.IsBlur(TextRecognitionStore.FillStyle) ? 1 : 0;
 
         OcrResidentBox.IsChecked = TextRecognitionStore.ResidentProcess;
@@ -88,12 +84,6 @@ public partial class ConfigHelperWindow
         TextRecognitionStore.SetModelType(KeyAt(TextRecognitionStore.ModelTypes,
             OcrModelCombo.SelectedIndex));
 
-        TextRecognitionStore.SetDetectorResizePolicy(OcrResizeCombo.SelectedIndex == 1
-            ? TextRecognitionStore.ResizeMin
-            : TextRecognitionStore.ResizeMax);
-        TextRecognitionStore.SetDetectionProcessing(OcrProcessingCombo.SelectedIndex == 1
-            ? TextRecognitionStore.ProcessingSpeedFirst
-            : TextRecognitionStore.ProcessingAccuracyFirst);
         TextRecognitionStore.SetFillStyle(OcrFillCombo.SelectedIndex == 1
             ? OcrFillStyle.Blur
             : OcrFillStyle.BackgroundFill);

@@ -90,8 +90,6 @@ internal static partial class Program
             Check(Text("Formatting") == "none", "默认排版 = 不排版：" + Text("Formatting"));
             Check(Text("Punctuation") == "none", "默认标点 = 不转换");
             Check(Text("ModelType") == "small", "默认模型档 = small");
-            Check(Text("DetectorResizePolicy") == "max", "默认检测缩放 = 限制长边");
-            Check(Text("DetectionProcessing") == "accuracy_first", "默认检测处理 = 精度优先");
             Check(Text("FillStyle") == "background_fill", "默认填充样式 = 背景填充");
             Check(Flag("ResidentProcess"), "默认常驻识别进程");
             Check(!Flag("ModelHotStart"), "默认不热启动");
@@ -142,8 +140,6 @@ internal static partial class Program
             Set("SetFormatting", "smart");
             Set("SetPunctuation", "full");
             Set("SetModelType", "extra_small");
-            Set("SetDetectorResizePolicy", "min");
-            Set("SetDetectionProcessing", "speed_first");
             Set("SetFillStyle", "blur");
             Set("SetResidentProcess", false);
             Set("SetModelHotStart", true);
@@ -171,8 +167,6 @@ internal static partial class Program
             Check((Combo("OcrModelCombo")?.Items[1] as ComboBoxItem)?.Content as string == "PP-OCRv6 小（随包 · 默认）",
                 "模型档第二项叫「PP-OCRv6 小（随包 · 默认）」（"
                 + ((Combo("OcrModelCombo")?.Items[1] as ComboBoxItem)?.Content as string) + "）");
-            Check(Combo("OcrResizeCombo")?.SelectedIndex == 1, "检测缩放回显「放大短边」");
-            Check(Combo("OcrProcessingCombo")?.SelectedIndex == 1, "检测处理回显「速度优先」");
             Check(Combo("OcrFillCombo")?.SelectedIndex == 1, "填充样式回显「模糊」");
             Check(Box("OcrResidentBox")?.IsChecked == false, "常驻回显为不勾");
             Check(Box("OcrHotStartBox")?.IsChecked == true, "热启动回显为勾上");

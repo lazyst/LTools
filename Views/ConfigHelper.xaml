@@ -2056,36 +2056,6 @@
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
-                                               Text="文本检测缩放" VerticalAlignment="Center"/>
-                                    <ComboBox Grid.Column="1" x:Name="OcrResizeCombo" MinHeight="32"
-                                              SelectionChanged="CaptureOcr_Changed"
-                                              ToolTip="照上游 text_recognition/detector_resize_policy">
-                                        <ComboBoxItem Content="限制长边（更快）"/>
-                                        <ComboBoxItem Content="放大短边（更细）"/>
-                                    </ComboBox>
-                                </Grid>
-
-                                <Grid Margin="0,12,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="142"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
-                                               Text="文本检测处理" VerticalAlignment="Center"/>
-                                    <ComboBox Grid.Column="1" x:Name="OcrProcessingCombo" MinHeight="32"
-                                              SelectionChanged="CaptureOcr_Changed"
-                                              ToolTip="照上游 text_recognition/text_detection_processing">
-                                        <ComboBoxItem Content="精度优先"/>
-                                        <ComboBoxItem Content="速度优先"/>
-                                    </ComboBox>
-                                </Grid>
-
-                                <Grid Margin="0,12,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="142"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
                                                Text="填充样式" VerticalAlignment="Center"/>
                                     <ComboBox Grid.Column="1" x:Name="OcrFillCombo" MinHeight="32"
                                               SelectionChanged="CaptureOcr_Changed"

@@ -720,6 +720,37 @@ internal static class OcrPalette
     // ============ 字色 ============
 
     /// <summary>
+    /// 估字色时的采样框：沿短轴两端各收 0.5 px，避开检测框外沿的底色 / 次像素边。
+    /// RapidOcrNet 的检测框通常比 Snow Shot worker 高 2–3 px，不收这半像素时
+    /// 下采样截图里的振铃暗边会被当成主色（如灰色副标题 #68686F 被估成 #4B4B53）。
+    /// </summary>
+    public static TextQuad TextColorSampleQuad(TextQuad quad)
+    {
+        if (quad.IsEmpty) return quad;
+        System.Windows.Size size = OcrProjection.QuadSize(quad);
+        if (!(size.Width > 0) || !(size.Height > 0)) return quad;
+        Point Lerp(Point a, Point b, double t) => new(a.X + (b.X - a.X) * t, a.Y + (b.Y - a.Y) * t);
+        if (size.Width >= size.Height)
+        {
+            if (size.Height <= 1.0) return quad;
+            double t = 0.5 / size.Height;
+            return new TextQuad(
+                Lerp(quad.TopLeft, quad.BottomLeft, t),
+                Lerp(quad.TopRight, quad.BottomRight, t),
+                Lerp(quad.BottomRight, quad.TopRight, t),
+                Lerp(quad.BottomLeft, quad.TopLeft, t));
+        }
+
+        if (size.Width <= 1.0) return quad;
+        double u = 0.5 / size.Width;
+        return new TextQuad(
+            Lerp(quad.TopLeft, quad.TopRight, u),
+            Lerp(quad.TopRight, quad.TopLeft, u),
+            Lerp(quad.BottomRight, quad.BottomLeft, u),
+            Lerp(quad.BottomLeft, quad.BottomRight, u));
+    }
+
+    /// <summary>
     /// 估这一行的字色（对齐 v1.9.2：外圈 / 底板判定 + 方向分族 + 核心覆盖 / 墨水均匀性 + 对比度提纯）；
     /// 没有可靠证据返回 null，由渲染侧按对比度兜底色。
     /// </summary>

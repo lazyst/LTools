@@ -6,8 +6,7 @@ namespace LTools.Config;
 /// <remarks>
 /// <para>
 /// 照 Snow Shot 的 <c>text_recognition/*</c>：默认排版 / 标点（<c>default_formatting</c> /
-/// <c>default_punctuation</c>）、模型档（<c>model_type</c>）、检测缩放（<c>detector_resize_policy</c>）、
-/// 检测处理（<c>text_detection_processing</c>）、常驻进程（<c>resident_process</c>）、
+/// <c>default_punctuation</c>）、模型档（<c>model_type</c>）、常驻进程（<c>resident_process</c>）、
 /// 模型热启动（<c>model_hot_start</c>）、填充样式（<c>fill_style</c>）、文字高亮
 /// （<c>show_text_highlighting</c>）、结果存为图片（<c>save_recognition_result_as_image</c>）、
 /// 原图预览（<c>show_original_image_preview</c>）。
@@ -31,18 +30,6 @@ public sealed class TextRecognitionFile
     /// <c>medium</c>（中 V6，按需下载）。
     /// </summary>
     public string? ModelType { get; set; } = "small";
-
-    /// <summary>
-    /// 文本检测缩放（照上游 <c>text_recognition/detector_resize_policy</c>）：
-    /// <c>max</c>（限制长边，更快）/ <c>min</c>（放大短边，更细）。
-    /// </summary>
-    public string? DetectorResizePolicy { get; set; } = "max";
-
-    /// <summary>
-    /// 文本检测处理（照上游 <c>text_recognition/text_detection_processing</c>）：
-    /// <c>accuracy_first</c>（精度优先）/ <c>speed_first</c>（速度优先）。
-    /// </summary>
-    public string? TextDetectionProcessing { get; set; } = "accuracy_first";
 
     /// <summary>
     /// 常驻识别进程（照上游 <c>text_recognition/resident_process</c>，完整版默认开）：

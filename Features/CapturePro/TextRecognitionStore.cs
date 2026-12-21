@@ -10,7 +10,7 @@ namespace LTools.Features.CapturePro;
 /// <remarks>
 /// <para>
 /// 照上游 <c>TextRecognitionSettings</c> 的 <c>text_recognition/*</c>：默认排版 / 标点、
-/// 模型档、检测缩放、检测处理、常驻进程、模型热启动、填充样式、文字高亮、
+/// 模型档、常驻进程、模型热启动、填充样式、文字高亮、
 /// 结果存为图片、原图预览。默认值逐条对齐 <c>storage/configurationschema.cpp</c>。
 /// </para>
 /// <para>
@@ -26,14 +26,6 @@ internal static class TextRecognitionStore
     public const string ModelSmall = "small";
     public const string ModelMedium = "medium";
     public const string DefaultModelType = ModelSmall;
-
-    public const string ResizeMax = "max";
-    public const string ResizeMin = "min";
-    public const string DefaultResizePolicy = ResizeMax;
-
-    public const string ProcessingAccuracyFirst = "accuracy_first";
-    public const string ProcessingSpeedFirst = "speed_first";
-    public const string DefaultDetectionProcessing = ProcessingAccuracyFirst;
 
     public const string FillBlur = OcrFillStyle.Blur;
     public const string FillBackground = OcrFillStyle.BackgroundFill;
@@ -60,13 +52,6 @@ internal static class TextRecognitionStore
 
     /// <summary>OCR 模型档（<c>extra_small</c> / <c>small</c> / <c>medium</c>）。</summary>
     public static string ModelType => NormalizeModelType(Snapshot().ModelType);
-
-    /// <summary>文本检测缩放（<c>max</c> / <c>min</c>；保留配置键，检测统一走 Native）。</summary>
-    public static string DetectorResizePolicy => NormalizeResizePolicy(Snapshot().DetectorResizePolicy);
-
-    /// <summary>文本检测处理（<c>accuracy_first</c> / <c>speed_first</c>；保留配置键，检测统一走 Native）。</summary>
-    public static string DetectionProcessing =>
-        NormalizeDetectionProcessing(Snapshot().TextDetectionProcessing);
 
     /// <summary>常驻识别引擎（关掉后每次识别完立刻卸载）。</summary>
     public static bool ResidentProcess =>
@@ -116,20 +101,6 @@ internal static class TextRecognitionStore
         PaddleOcr.OnSettingsChanged();
     }
 
-    /// <summary>存检测缩放（保留配置键，检测统一走 Native，不再驱动引擎重建）。</summary>
-    public static void SetDetectorResizePolicy(string? policy)
-    {
-        string value = NormalizeResizePolicy(policy);
-        Save(file => file.DetectorResizePolicy = value);
-    }
-
-    /// <summary>存检测处理（保留配置键，检测统一走 Native，不再驱动引擎重建）。</summary>
-    public static void SetDetectionProcessing(string? processing)
-    {
-        string value = NormalizeDetectionProcessing(processing);
-        Save(file => file.TextDetectionProcessing = value);
-    }
-
     /// <summary>存常驻开关（关掉时顺手把空闲的引擎收掉）。</summary>
     public static void SetResidentProcess(bool on)
     {
@@ -175,16 +146,6 @@ internal static class TextRecognitionStore
             _ => ModelSmall,
         };
 
-    /// <summary>检测缩放只认 <c>min</c>，其余按 <c>max</c>。</summary>
-    public static string NormalizeResizePolicy(string? key) =>
-        (key ?? "").Trim().ToLowerInvariant() == ResizeMin ? ResizeMin : ResizeMax;
-
-    /// <summary>检测处理只认 <c>speed_first</c>，其余按精度优先。</summary>
-    public static string NormalizeDetectionProcessing(string? key) =>
-        (key ?? "").Trim().ToLowerInvariant() == ProcessingSpeedFirst
-            ? ProcessingSpeedFirst
-            : ProcessingAccuracyFirst;
-
     /// <summary>填充样式只认 <c>blur</c>，其余按背景填充。</summary>
     public static string NormalizeFillStyle(string? key) => OcrFillStyle.Normalize(key);
 
@@ -228,8 +189,6 @@ internal static class TextRecognitionStore
         loaded.DefaultFormatting = OcrFormatting.Normalize(loaded.DefaultFormatting);
         loaded.DefaultPunctuation = OcrPunctuation.Normalize(loaded.DefaultPunctuation);
         loaded.ModelType = NormalizeModelType(loaded.ModelType);
-        loaded.DetectorResizePolicy = NormalizeResizePolicy(loaded.DetectorResizePolicy);
-        loaded.TextDetectionProcessing = NormalizeDetectionProcessing(loaded.TextDetectionProcessing);
         loaded.ResidentProcess ??= DefaultResidentProcess;
         loaded.ModelHotStart ??= DefaultModelHotStart;
         loaded.FillStyle = NormalizeFillStyle(loaded.FillStyle);
@@ -250,8 +209,6 @@ internal static class TextRecognitionStore
             next.DefaultFormatting = OcrFormatting.Normalize(next.DefaultFormatting);
             next.DefaultPunctuation = OcrPunctuation.Normalize(next.DefaultPunctuation);
             next.ModelType = NormalizeModelType(next.ModelType);
-            next.DetectorResizePolicy = NormalizeResizePolicy(next.DetectorResizePolicy);
-            next.TextDetectionProcessing = NormalizeDetectionProcessing(next.TextDetectionProcessing);
             next.ResidentProcess ??= DefaultResidentProcess;
             next.ModelHotStart ??= DefaultModelHotStart;
             next.FillStyle = NormalizeFillStyle(next.FillStyle);
@@ -270,8 +227,6 @@ internal static class TextRecognitionStore
                 target.DefaultFormatting = next.DefaultFormatting;
                 target.DefaultPunctuation = next.DefaultPunctuation;
                 target.ModelType = next.ModelType;
-                target.DetectorResizePolicy = next.DetectorResizePolicy;
-                target.TextDetectionProcessing = next.TextDetectionProcessing;
                 target.ResidentProcess = next.ResidentProcess;
                 target.ModelHotStart = next.ModelHotStart;
                 target.FillStyle = next.FillStyle;
@@ -291,8 +246,6 @@ internal static class TextRecognitionStore
         DefaultFormatting = file.DefaultFormatting,
         DefaultPunctuation = file.DefaultPunctuation,
         ModelType = file.ModelType,
-        DetectorResizePolicy = file.DetectorResizePolicy,
-        TextDetectionProcessing = file.TextDetectionProcessing,
         ResidentProcess = file.ResidentProcess,
         ModelHotStart = file.ModelHotStart,
         FillStyle = file.FillStyle,

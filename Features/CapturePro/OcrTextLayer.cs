@@ -185,7 +185,8 @@ internal static class OcrTextLayer
             }
 
             Rgb classificationBackground = OcrPalette.EstimateBackground(image, quad, quads, token);
-            Rgb? text = OcrPalette.EstimateTextColor(image, quad, classificationBackground, quads, token);
+            TextQuad colorQuad = OcrPalette.TextColorSampleQuad(quad);
+            Rgb? text = OcrPalette.EstimateTextColor(image, colorQuad, classificationBackground, quads, token);
             // 纯色回填在知道字色后重估：把贴近字色的粗笔画样本排除，避免字变成底色（#3039）。
             Rgb background = OcrPalette.EstimateBackground(image, quad, quads, text, token);
             Rgb textColor = text ?? OcrContrast.ContrastingTextColor(background, null);

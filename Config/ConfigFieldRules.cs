@@ -174,8 +174,6 @@ internal static class ConfigFieldRules
         ocr.DefaultFormatting = OcrFormatting.Normalize(ocr.DefaultFormatting);
         ocr.DefaultPunctuation = OcrPunctuation.Normalize(ocr.DefaultPunctuation);
         ocr.ModelType = TextRecognitionStore.NormalizeModelType(ocr.ModelType);
-        ocr.DetectorResizePolicy = TextRecognitionStore.NormalizeResizePolicy(ocr.DetectorResizePolicy);
-        ocr.TextDetectionProcessing = TextRecognitionStore.NormalizeDetectionProcessing(ocr.TextDetectionProcessing);
         ocr.ResidentProcess ??= TextRecognitionStore.DefaultResidentProcess;
         ocr.ModelHotStart ??= TextRecognitionStore.DefaultModelHotStart;
         ocr.FillStyle = TextRecognitionStore.NormalizeFillStyle(ocr.FillStyle);
@@ -353,11 +351,6 @@ internal static class ConfigFieldRules
         if (ocr.ModelType != null && !OneOf(ocr.ModelType, TextRecognitionStore.ModelExtraSmall,
                 TextRecognitionStore.ModelSmall, TextRecognitionStore.ModelMedium))
             Add(issues, "/textRecognition/modelType", "modelType 只能是 extra_small / small / medium。");
-        if (ocr.DetectorResizePolicy != null && !OneOf(ocr.DetectorResizePolicy, TextRecognitionStore.ResizeMax, TextRecognitionStore.ResizeMin))
-            Add(issues, "/textRecognition/detectorResizePolicy", "detectorResizePolicy 只能是 max / min。");
-        if (ocr.TextDetectionProcessing != null && !OneOf(ocr.TextDetectionProcessing,
-                TextRecognitionStore.ProcessingAccuracyFirst, TextRecognitionStore.ProcessingSpeedFirst))
-            Add(issues, "/textRecognition/textDetectionProcessing", "textDetectionProcessing 只能是 accuracy_first / speed_first。");
         if (ocr.FillStyle != null && !OneOf(ocr.FillStyle, OcrFillStyle.Blur, OcrFillStyle.BackgroundFill))
             Add(issues, "/textRecognition/fillStyle", "fillStyle 只能是 blur / background_fill。");
     }

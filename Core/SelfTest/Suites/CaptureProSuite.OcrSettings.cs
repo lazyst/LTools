@@ -23,14 +23,26 @@ internal static partial class CaptureProSuite
         Check.Equal("none", file.DefaultFormatting, "默认排版 = 不排版");
         Check.Equal("none", file.DefaultPunctuation, "默认标点 = 不转换");
         Check.Equal("small", file.ModelType, "默认模型档 = small");
-        Check.Equal("max", file.DetectorResizePolicy, "默认检测缩放 = 限制长边");
-        Check.Equal("accuracy_first", file.TextDetectionProcessing, "默认检测处理 = 精度优先");
         Check.Equal(true, file.ResidentProcess, "默认常驻识别进程");
         Check.Equal(false, file.ModelHotStart, "默认不热启动");
         Check.Equal("background_fill", file.FillStyle, "默认填充样式 = 背景填充");
         Check.Equal(false, file.ShowTextHighlighting, "默认不加遮罩");
         Check.Equal(true, file.SaveRecognitionResultAsImage, "默认保存结果图");
         Check.Equal(true, file.ShowOriginalImagePreview, "默认显示原图预览");
+
+        // —— 已删除的检测配置键：旧 settings.json 带着它们时按未知键忽略，不再读入或写出 ——
+        const string legacy = """
+            {"TextRecognition":{"ModelType":"small","DetectorResizePolicy":"min","TextDetectionProcessing":"speed_first","FillStyle":"blur"}}
+            """;
+        SettingsFile legacySettings = System.Text.Json.JsonSerializer.Deserialize<SettingsFile>(
+            legacy, LTools.Config.ConfigBundle.Options)!;
+        Check.Equal("small", legacySettings.TextRecognition?.ModelType, "旧配置仍读 ModelType");
+        Check.Equal("blur", legacySettings.TextRecognition?.FillStyle, "旧配置仍读 FillStyle");
+        string serialized = System.Text.Json.JsonSerializer.Serialize(legacySettings, LTools.Config.ConfigBundle.Options);
+        Check.False(serialized.Contains("DetectorResizePolicy", StringComparison.Ordinal),
+            "已删除的 DetectorResizePolicy 不再写出");
+        Check.False(serialized.Contains("TextDetectionProcessing", StringComparison.Ordinal),
+            "已删除的 TextDetectionProcessing 不再写出");
 
         // —— 模型档归一 ——
         Check.Equal("extra_small", TextRecognitionStore.NormalizeModelType("extra_small"), "extra_small 保留");
@@ -100,13 +112,6 @@ internal static partial class CaptureProSuite
         Check.Equal("v6small", TextRecognitionStore.EngineForModelType(null), "空值也落到默认档（小号）");
 
         // —— 其余枚举归一 ——
-        Check.Equal("min", TextRecognitionStore.NormalizeResizePolicy("min"), "检测缩放 min");
-        Check.Equal("min", TextRecognitionStore.NormalizeResizePolicy("MIN"), "检测缩放大小写不敏感");
-        Check.Equal("max", TextRecognitionStore.NormalizeResizePolicy(""), "检测缩放空 = max");
-        Check.Equal("speed_first", TextRecognitionStore.NormalizeDetectionProcessing("speed_first"),
-            "检测处理 speed_first");
-        Check.Equal("accuracy_first", TextRecognitionStore.NormalizeDetectionProcessing("fast"),
-            "检测处理认不出 = 精度优先");
         Check.Equal("blur", TextRecognitionStore.NormalizeFillStyle("blur"), "填充样式 blur");
         Check.Equal("background_fill", TextRecognitionStore.NormalizeFillStyle(null), "填充样式空 = 背景填充");
 

@@ -62,6 +62,20 @@ internal static partial class CaptureProSuite
         Check.True(longLine.Equals(TextQuad.FromRect(30, 50, 800, 20)),
             "eraseQuad 只读规划，不改动原 quad");
 
+        // 源墨迹框：只擦实际文字墨迹外沿，保留表线 / 进度条等紧邻背景元素。
+        var inkBounded = new OcrTextLine
+        {
+            Index = 0,
+            Text = "cell",
+            Quad = TextQuad.FromRect(20, 20, 100, 40),
+            SourceInkBounds = new Rect(10, 10, 50, 10),
+            BackgroundColor = Rgb.White,
+        };
+        OcrPixelRegion inkRegion = OcrBackfillPlanner.PlanLine(inkBounded, 160, 100, solid: true);
+        Check.True(inkRegion.Contains(50, 35), "源墨迹框中心被擦除");
+        Check.False(inkRegion.Contains(50, 23), "源墨迹框外、quad 内的表线区域保留");
+        Check.False(inkRegion.Contains(15, 35), "源墨迹框外左侧保留");
+
         TextQuad vertical = OcrBackfillPlanner.EraseQuad(TextQuad.FromRect(20, 30, 20, 800));
         Near(16, vertical.Bounds.Left, 1e-6, "竖排长行同样按短边外扩（左）");
         Near(44, vertical.Bounds.Right, 1e-6, "竖排长行同样按短边外扩（右）");
