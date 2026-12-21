@@ -253,6 +253,8 @@ public partial class CaptureResultWindow : Window
     internal void Apply(RecognizeResult result)
     {
         _result = result;
+        DiscardTranslationSession();
+        TranslationError = "";
 
         _layer = result.TextLayer.Count > 0 ? result.TextLayer : OcrTextLayer.FromLines(result.Lines);
 
@@ -260,6 +262,7 @@ public partial class CaptureResultWindow : Window
         model.Load(_layer.Select(line => line.Text));
         model.Changed += RefreshStatus;
         model.Changed += DropTransformsOnUserEdit;
+        model.Changed += OnSourceTextChangedForTranslation;
         _model = model;
 
         int width = _image?.PixelWidth ?? Extent(_layer, true);
@@ -272,6 +275,8 @@ public partial class CaptureResultWindow : Window
         OcrCanvas.SetHighlightText(TextRecognitionStore.ShowTextHighlighting);
         OcrCanvas.SelectionChanged += RefreshStatus;
         OcrCanvas.LineDoubleClicked += _ => RefreshStatus();
+        OcrCanvas.TranslationFailedLineClicked -= OnCanvasTranslationFailedClicked;
+        OcrCanvas.TranslationFailedLineClicked += OnCanvasTranslationFailedClicked;
 
         // 默认排版 / 标点先应用一次（上游 applyInitialTransforms：进文字编辑就生效）
         ApplyInitialTransforms();

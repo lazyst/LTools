@@ -93,8 +93,8 @@ PDF 与图片导出共用 `CaptureSave` / `ExportSettings` / `ExportNames`。
 
 - 表格识别见 [capture.md](capture.md) 第 9 节；表格文档 `TableDocument` 负责 Markdown / CSV / JSON / HTML / TSV 导出。
 - 文本转换：`ConversionDocument`（Markdown / HTML / LaTeX / 纯文本）+ `DocumentExport`（docx / pdf / md / html / tex）。
-- 翻译：`TranslationClient` / `TranslationLanguages` / `TranslationLayout`，结果窗里选语言后翻译；
-  端点 / 模型 / 密钥 / 超时在设置 → 连接 → 翻译配置里配，动作单元 `text.translate` 共用这一份。
+- 翻译：`TranslationClient` / `TranslationSession` / `TranslationLanguages` / `TranslationLayout`，结果窗里选语言后按单元并发流式翻译（默认并发 4、SSE 增量 + 非流式回退、429 停派 / 局部失败单单元重试、切原文保留会话）；
+  端点 / 模型 / 密钥 / 超时 / 并发上限在设置 → 连接 → 翻译配置里配，动作单元 `text.translate` 共用这一份。
 
 ## 7. 硬约束
 

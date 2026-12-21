@@ -2798,6 +2798,25 @@
                                              ToolTip="单次请求的上限，1–120 秒，默认 30；超了这一步按超时失败"/>
                                 </Grid>
 
+                                <Grid Margin="0,10,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="142"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
+                                               Text="并发上限" VerticalAlignment="Center"/>
+                                    <TextBox Grid.Column="1" x:Name="TranslationConcurrencyBox" MinHeight="32"
+                                             VerticalContentAlignment="Center" MaxWidth="120"
+                                             HorizontalAlignment="Left" MinWidth="88"
+                                             controls:TextBoxClear.Attach="False"
+                                             LostFocus="TranslationTextBox_LostFocus"
+                                             KeyDown="TranslationTextBox_KeyDown"
+                                             ToolTip="同一会话同时在途的翻译单元数，1–16，默认 4；429 时自动停派并按 Retry-After 恢复"/>
+                                </Grid>
+                                <TextBlock Style="{StaticResource HintLabel}" Margin="142,6,0,0"
+                                           TextWrapping="Wrap"
+                                           Text="按段落 / 行单元并发翻译，默认 4；端点限流（429）会停派新单元，冷却后自动恢复。"/>
+
                                 <Grid Margin="0,12,0,0">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="142"/>

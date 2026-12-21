@@ -89,6 +89,14 @@
                                   SelectionChanged="TargetBox_Changed"/>
                         <Button x:Name="TranslateBtn" Style="{StaticResource BtnGhost}" Content="翻译"
                                 MinWidth="66" Height="26" Margin="8,0,0,0" Click="Translate_Click"/>
+                        <Button x:Name="TranslationViewBtn" Style="{StaticResource BtnGhost}" Content="原文"
+                                MinWidth="56" Height="26" Margin="6,0,0,0" Visibility="Collapsed"
+                                ToolTip="流式翻译期间切换查看原文 / 译文（不取消进行中的翻译）"
+                                Click="TranslationView_Click"/>
+                        <Button x:Name="RetryFailedBtn" Style="{StaticResource BtnGhost}" Content="重试失败"
+                                MinWidth="84" Height="26" Margin="6,0,0,0" Visibility="Collapsed"
+                                ToolTip="重试失败的译文单元（也可点击画布上标红的失败单元单独重试）"
+                                Click="RetryFailed_Click"/>
                         <Button x:Name="TranslateSettingsBtn" Style="{StaticResource BtnGhost}"
                                 Content="⚙" Width="26" Height="26" Padding="0" FontSize="15"
                                 Margin="6,0,0,0" Focusable="False"

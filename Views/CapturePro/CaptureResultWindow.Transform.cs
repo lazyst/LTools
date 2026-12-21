@@ -202,6 +202,7 @@ public partial class CaptureResultWindow
         if (_model == null || _transformBaselineLines == null || _transformBaselineLayer == null)
             return;
 
+        if (_translationSession != null) DiscardTranslationSession();
         OcrTransformResult result = OcrTextTransform.Apply(_transformBaselineLines,
             _transformBaselineLayer, formatting, punctuation);
         if (result.Layer.Count == 0) return;
@@ -236,6 +237,7 @@ public partial class CaptureResultWindow
         IReadOnlyList<OcrTextLine> layer = _transformBaselineLayer;
         _transformBaselineLines = null;
         _transformBaselineLayer = null;
+        if (_translationSession != null) DiscardTranslationSession();
 
         _applyingTransform = true;
         try
@@ -262,6 +264,7 @@ public partial class CaptureResultWindow
     {
         if (_model == null || _result == null) return;
 
+        if (_translationSession != null) DiscardTranslationSession();
         _transformBaselineLines = null;
         _transformBaselineLayer = null;
 

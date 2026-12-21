@@ -4640,7 +4640,7 @@ internal static partial class Program
             saveMethod.Invoke(null, new[]
             {
                 normalizeMethod.Invoke(null,
-                    new object[] { endpoint, "ltools-test", "", "zh-CN", "auto", 10000 })!,
+                    new object[] { endpoint, "ltools-test", "", "zh-CN", "auto", 10000, 4 })!,
                 originalImage, copyAsImage, layout, "", 60,
             });
 
@@ -4690,7 +4690,8 @@ internal static partial class Program
         Pump(window);
         Check(translateBar.Visibility == Visibility.Visible, "回文字页翻译条又出来");
 
-        using var openAi = new FakeOpenAiServer("[\"Name Count\",\"Apple 12\"]", 200, openAiShape: true);
+        using var openAi = new FakeOpenAiServer("", 200, openAiShape: true,
+            translate: lines => lines.Select(l => l.Contains("苹果") ? "Apple 12" : "Name Count").ToArray());
         Configure(openAi.Url);
         Check(ConfigField("Endpoint").StartsWith("http://127.0.0.1:", StringComparison.Ordinal),
             "翻译配置写进了 settings.json：" + ConfigField("Endpoint"));
@@ -4724,8 +4725,9 @@ internal static partial class Program
             "状态行报译文行数与目标语言：" + ((TextBlock)Field(window, "StatusText")).Text);
 
         Check(openAi.Requests >= 1, "真的发了一次请求");
-        Check(openAi.LastRequest.Contains("苹果 12") && openAi.LastRequest.Contains("名称 数量"),
-            "请求体带的是当前文字层的行（含用户改过的内容）");
+        Check(openAi.AllRequests.Any(r => r.Contains("苹果 12")) &&
+              openAi.AllRequests.Any(r => r.Contains("名称 数量")),
+            "按单元请求体带上当前文字层的行（含用户改过的内容）");
         Check(openAi.LastRequest.Contains("ltools-test"), "请求体带上配置里的模型名");
 
         System.Windows.Clipboard.Clear();
@@ -4778,7 +4780,8 @@ internal static partial class Program
         Check(!(bool)originalImageProp.GetValue(null)!, "译文画进原图仍关着");
         Check((bool)copyAsImageProp.GetValue(null)!, "复制成图片已打开");
 
-        using var merged = new FakeOpenAiServer("[\"Name Count Apple 12\"]", 200, openAiShape: true);
+        using var merged = new FakeOpenAiServer("", 200, openAiShape: true,
+            translate: lines => lines.Select(_ => "Name Count Apple 12").ToArray());
         SaveTranslation(merged.Url, true, true, "smart_merge");
         Check((bool)originalImageProp.GetValue(null)!, "译文画进原图已打开");
         translateBtn.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
@@ -4837,8 +4840,8 @@ internal static partial class Program
         // 版面处理改回「按原行」→ 又是 2 行，且译文仍画在原图上
         translateBtn.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));   // 先切回原文
         Pump(window);
-        using var rowByRow = new FakeOpenAiServer("[\"Name Count\",\"Apple 12\"]", 200,
-            openAiShape: true);
+        using var rowByRow = new FakeOpenAiServer("", 200, openAiShape: true,
+            translate: lines => lines.Select(l => l.Contains("苹果") ? "Apple 12" : "Name Count").ToArray());
         SaveTranslation(rowByRow.Url, true, false, "original");
         translateBtn.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         WaitTranslation(window);
@@ -4855,6 +4858,9 @@ internal static partial class Program
         Pump(window);
         Check(windowType.GetProperty("TranslatedLines", Private)!.GetValue(window) == null,
             "收尾切回原文，后面的排版用例接着用文字层");
+
+        // ============ P5 翻译管线（流式增量 / 节流 / 切原文保留 / 局部失败重试）============
+        TranslationPipelineSection(window, windowType, canvas, translateBtn, SaveTranslation);
 
         // ============ 排版 / 标点（基线式变换，照上游 screenshotocrtexttransform）============
         var transformBar = (FrameworkElement)Field(window, "TransformBar");
@@ -5087,11 +5093,15 @@ internal static partial class Program
         private readonly Thread _thread;
         private readonly string _response;
         private readonly int _status;
+        private readonly Func<string[], string[]>? _translate;
         private volatile string _lastRequest = "";
+        private readonly List<string> _allRequests = new();
 
-        public FakeOpenAiServer(string content, int status = 200, bool openAiShape = false)
+        public FakeOpenAiServer(string content, int status = 200, bool openAiShape = false,
+            Func<string[], string[]>? translate = null)
         {
             _status = status;
+            _translate = translate;
             _response = openAiShape
                 ? "{\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":" +
                   System.Text.Json.JsonSerializer.Serialize(content) + "}}]}"
@@ -5103,10 +5113,43 @@ internal static partial class Program
             _thread.Start();
         }
 
+        private string BuildResponse(string requestBody)
+        {
+            if (_translate == null) return _response;
+            string[] sources = RequestLines(requestBody);
+            string[] translated = _translate(sources);
+            string content = System.Text.Json.JsonSerializer.Serialize(translated);
+            return "{\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":" +
+                   System.Text.Json.JsonSerializer.Serialize(content) + "}}]}";
+        }
+
+        internal static string[] RequestLines(string requestBody)
+        {
+            try
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(requestBody);
+                var messages = doc.RootElement.GetProperty("messages");
+                string user = messages[1].GetProperty("content").GetString() ?? "[]";
+                using var inner = System.Text.Json.JsonDocument.Parse(user);
+                return inner.RootElement.EnumerateArray().Select(e => e.GetString() ?? "").ToArray();
+            }
+            catch (Exception)
+            {
+                return Array.Empty<string>();
+            }
+        }
+
         public string Url => "http://127.0.0.1:" +
             ((System.Net.IPEndPoint)_listener.LocalEndpoint).Port + "/v1";
 
         public string LastRequest => _lastRequest;
+        public List<string> AllRequests
+        {
+            get
+            {
+                lock (_allRequests) return new List<string>(_allRequests);
+            }
+        }
         public int Requests { get; private set; }
 
         private void Serve()
@@ -5163,9 +5206,10 @@ internal static partial class Program
                         }
 
                         _lastRequest = System.Text.Encoding.UTF8.GetString(body, 0, read);
+                        lock (_allRequests) _allRequests.Add(_lastRequest);
                         Requests++;
 
-                        byte[] payload = System.Text.Encoding.UTF8.GetBytes(_response);
+                        byte[] payload = System.Text.Encoding.UTF8.GetBytes(BuildResponse(_lastRequest));
                         string statusText = _status == 200 ? "200 OK" : _status + " Error";
                         byte[] headBytes = System.Text.Encoding.ASCII.GetBytes(
                             "HTTP/1.1 " + statusText + "\r\n" +

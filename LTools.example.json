@@ -294,7 +294,8 @@
     "CopyAsImage": false,
     "LayoutProcessing": "smart_merge",
     "SecondaryTarget": null,
-    "DetectionThreshold": 60
+    "DetectionThreshold": 60,
+    "Concurrency": 4
   },
   "TextRecognition": {
     "DefaultFormatting": "none",

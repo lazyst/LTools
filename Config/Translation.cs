@@ -64,4 +64,10 @@ public sealed class TranslationFile
     /// 默认 60，范围 30–100）：检测置信度低于它就不换目标语言，照常译成主目标语言。
     /// </summary>
     public int DetectionThreshold { get; set; } = 60;
+
+    /// <summary>
+    /// 翻译并发上限（同一会话同时在途的请求数，默认 4，范围 1–16）：
+    /// 按段落 / 行单元调度，端点返回 429 时自动停派新单元，<c>Retry-After</c> 冷却后恢复。
+    /// </summary>
+    public int Concurrency { get; set; } = 4;
 }

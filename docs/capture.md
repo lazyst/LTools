@@ -126,9 +126,28 @@
 - 「原文预览」默认在右侧内嵌一栏（可拖），可弹出成小窗；能 1:1 就 1:1（宽度够左右并列，否则上下）。
 - 无边框窗自己量边 / 角改尺寸；最大化铺满工作区（不用 `WindowState`）；`ShowInTaskbar` 必须为 true。
 - 表格页是唯一一套可编辑表格（`CaptureTableGrid`）：单击进编辑、Tab 折行、合并 / 拆分 / 撤销 / 右键菜单。
-- 翻译 / 排版 / 标点是结果窗内的工具条；在线翻译的端点 / 模型 / 密钥 / 语言 / 断行与显示项全在
+- 翻译 / 排版 / 标点是结果窗内的工具条；在线翻译的端点 / 模型 / 密钥 / 超时 / 并发上限 / 语言 / 断行与显示项全在
   「设置 → 连接 → 翻译配置」那一张卡片里（`ConfigHelper.Translation.cs`），结果窗只留一个齿轮按钮跳过去
   （`ConfigHelper.OpenTranslation`）。没配时点「翻译」给一句可读的提示，不弹空窗、不报栈。
+- 翻译管线（P5，`Features/CapturePro/TranslationSession.cs` + `TranslationClient.cs` + `TranslationStream.cs`）：
+  - 按 P4 版面分析产出的**翻译单元**（段落 / 行）调度，默认并发 **4**（`Translation.Concurrency`，范围 1–16，
+    设置页「并发上限」）；相同文本单元合并成一个请求（去重），跨会话结果按「端点 / 模型 / 源语言 / 目标语言 + 源文本」
+    缓存（`TranslationCache`，LRU 512），配置或源文本变化即不命中。
+  - 每个单元优先 `stream=true` 走 OpenAI 兼容 SSE 增量解析（`data:` 行、`[DONE]`、`delta.content` 字符串 / 分段数组、
+    忽略 `reasoning_content` 与空 delta、跨 chunk UTF-8 字节安全、错误 chunk / 非法 JSON 记失败）；
+    解析失败或端点不支持流式时对**同一单元**回退一次非流式请求（不会整页重发）；端点直接回非流式 JSON 也照常解析。
+  - 失败按 `TranslationFailure` 分类：超时 / 网络 / 408 / 5xx / 429 指数退避重试（500ms 起、上限 8s、单单元最多 3 次尝试），
+    429 尊重 `Retry-After` 并**停派**新单元、保留已完成，冷却后自动恢复；限流时有效并发自动减半（最低 1），
+    连续成功后再逐步恢复到配置值；401/402/403 鉴权失败不重试且停止派发；其余失败只把该单元标 `Failed`，不影响其它单元。
+  - 流式增量按 **33ms**（`TranslationPublishIntervalMs`，照上游 `screenshotTranslationUpdateTimer`）合并发布到画布；
+    同一译文层只换文本 / 状态，保留 P3 排版计划与底图缓存（`CaptureOcrCanvas.SetTranslation` 只在换层 / 换底图时清缓存），
+    只重算变化单元；失败单元描红并可点击单独重试，工具条「重试失败 (N)」重试全部失败单元（只重发失败单元）。
+  - 切回原文**保留会话、译文与进行中状态**（流式继续在后台收），再切回译文立即复用已有结果 / 继续流式，0 网络请求；
+    目标语言、端点 / 模型 / 断行配置或源文本 / 排版变换变化才取消在途并让会话失效（旧代际回调丢弃）；关窗取消全部在途。
+  - `TranslationSessionSnapshot`（完成 / 失败 / 待派发 / 流式中 / 状态）与 `TranslationIncomplete` / `TranslationFailedCount`
+    供 P6 导出与 P7 验收判断部分失败 / 未完成状态。
+  - 配置字段 `Translation.Concurrency`（默认 4，范围 1–16）已进 `Config/Translation.cs`、`ConfigFieldRules`、`LTools.example.json`、
+    设置页「并发上限」文本框与 `TranslationStore.Save`（无迁移器，旧配置缺键按默认 4）；`docs/ai.md` 无新增可写字段说明。
 
 ## 6b. 复制与「图片文件也放剪贴板」
 
@@ -188,6 +207,7 @@
 - 版面分析与分组（P4）：`Features/CapturePro/OcrLayoutAnalyzer.cs` 是纯逻辑规则引擎（移植上游 `screenshotocrlayout.cpp`，不依赖 WPF），输出 `OcrParagraph`（文本、`BlockQuad` / 源行 quad、`SourceIndices`、逐源行颜色、`Alignment`、`Direction`、`Kind`、`IsParagraph`）。流程：可合并行判定（横排 / Unknown 轴对齐；竖排、旋转、倾斜、空 quad 原样保留不参与合并）→ 行聚类（同行两截合并、表格前导装饰并入同格）→ 列聚类（横向不重叠竖带；三栏正文不误判表格）→ 表格 / 网格识别（≥3 行、列起点重复、单元格保持独立块不跨列合并）→ 区域聚类（按最近引用行打分，列区域按同一水平带从左到右排阅读顺序）→ 段落合并（行距 / 行高差 1.45 倍 / 水平重叠与左边距 / 首行缩进 / 句末标点与大写开头 / 列表续行缩进 / 独立短标签与网格短词隔离；英文补空格、CJK 不补空格、断词连字符去掉）。列表记号与 `ConversionDocument.StartsListItem` 共用一份口径（项目符号 `-*+•·●▪–—` + 空白，或 `1.` / `1)` / `1、` 编号），行首记号不并入上一段；内嵌连续编号列表按行拆项。`OcrTextTransform` 的 smart 排版与 `TranslationLayout.Prepare` 的智能合并都只调用这一份分析（旧 0.75 行高 / 1.6 倍高差启发式与重复分组已删除），段落保留 `SourceLineQuads` / `SourceLineTextColors` / `SourceIndices` 给 P2 回填、P3 排版、译文替换与导出复用。
 - 背景回填（P2）：`OcrBackfillPlanner` 按 quad 短边 ×15% 夹 2–6px 再 +1px 外扩（逻辑像素，DPR 无关），智能合并段落铺整段 quad 并叠加每个 `SourceLineQuads` 外扩区；`OcrPalette` 按 quad 估背景主色、逐源行估字色（段落代表色取有效且面积最大的源行，不取首行）；`OcrBackfillRenderer` 是屏幕 `CaptureOcrCanvas` 与导出 `OcrImageRenderer` 共用的底图渲染（`background_fill` 与合并段落永远纯色，`blur` 普通行走 `OcrBlur` 降采样高斯，`DeviceSigma = 8 × max(1, DPR)`，再叠 50% 容器底色；纯色最后按行序覆盖）。屏幕在后台准备整张底图并按源图 / 几何 / 颜色 / 尺寸 / 模式 / 样式 / DPR / 容器色缓存（`OcrBackfillCacheKey`）；导出传当前 DPR，与屏幕同一口径，不再逐行裁块模糊或固定 1 像素比。
 - 排版引擎（P3）：`Features/CapturePro/OcrTypography.cs` 是纯逻辑引擎（不依赖 WPF，度量注入 `IOcrTextMeasurer`，自测用确定性假度量），输出源图像素坐标下的 `OcrLayoutPlan` / `OcrLayoutLine`（每行文本、quad 投影矩阵、字号、字距、行距、对齐、颜色、源行槽位、溢出 / 扩展标记）；屏幕画布、导出图与译文 `TranslationLayout.ReplaceTexts` 共用同一份计划。按源行槽位与均衡宽度折行（首行缩进 / 行距节奏 / 左中右对齐从源行几何推断，逐行取 `SourceLineTextColors` 代表色）；字号上限取源行度量（源行高 / 墨水厚度中位数、中英混排宽差；译文上限只由源行几何决定、不随译文长短变），放不下时最多 16 次二分缩字到 6px 下限；最小字号仍放不下允许段落向下扩展，受图片边界与相邻段 / 磁贴内容间隙（`ExpansionGap = 1`）约束，仍放不下标 `Overflowed = true` 并保留完整可复制文本，**不做静默裁剪**（旧固定 82% 行框高 / `FontSize` 路径、`PushClip` 裁剪与 `OcrTextLine.FontSize` / `OcrTextLayer.FitFontSize` / `OcrTextTransform.MedianBaseFont` 已删除）。竖排逐字成格（拉丁 / 半角旋转 90°，竖排标点换兼容表意形式）与四边投影走 3×3 单应矩阵（`OcrProjection.TryQuadToQuad` / `TryAspectFit` 等价 `aspectFitQuadTransform`）。WPF 适配 `Views/CapturePro/OcrTextPaint.cs` 用带中英文字体族 fallback 的 `FormattedText` 度量、`BuildGeometry` 字形轮廓 + 投影几何绘制（不调用 `DrawText`），字形 / 投影 / 度量 / 底图各按 LRU 缓存（`OcrLruCache`）；布局计划只依赖源图像素内容 / 几何，缩放与 DPR 只改变绘制变换，不改变断行与字号。
+- 翻译管线（P5）：`Features/CapturePro/TranslationSession.cs` 是纯逻辑单元调度 / 状态机（并发默认 4、去重、取消代际、指数退避、429 停派与 `Retry-After` 恢复、鉴权停派、局部失败与单单元重试、LRU 译文缓存）；`TranslationStream.cs` 是 SSE 增量解析器（跨 chunk UTF-8、`[DONE]`、`delta.content`、推理块忽略、错误 chunk）；`TranslationClient.TranslateUnitStreamingAsync` 先流式、解析失败 / 端点不支持流式时对同一单元回退一次非流式。结果窗按 33ms 节流把增量快照发布到 `CaptureOcrCanvas`（同一译文层保留 P3 排版计划 / 底图缓存），切原文保留会话与进行中状态、切回 0 请求；失败单元描红可点击重试，工具条「重试失败 (N)」只重发失败单元；目标语言 / 配置 / 源文本 / 排版变换变化使会话失效。自测见 `OcrTypographyCases` 旁的 `TranslationPipelineCases`（假 HTTP handler + 假单元客户端，不碰外部服务）。
 
 ## 10. 与上游（Snow Shot）的口径
 

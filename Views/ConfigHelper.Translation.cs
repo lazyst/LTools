@@ -49,6 +49,7 @@ public partial class ConfigHelperWindow
             RefreshTranslationKeyBox();
             TranslationTimeoutBox.Text = Math.Max(1, config.TimeoutMs / 1000)
                 .ToString(CultureInfo.InvariantCulture);
+            TranslationConcurrencyBox.Text = config.Concurrency.ToString(CultureInfo.InvariantCulture);
 
             SelectTag(TranslationSourceCombo, TranslationLanguages.NormalizeSource(config.Source));
             SelectTag(TranslationTargetCombo, TranslationLanguages.Normalize(config.Target));
@@ -197,8 +198,19 @@ public partial class ConfigHelperWindow
             return TranslationConfig.Empty;
         }
 
+        int concurrency = TranslationConfig.DefaultConcurrency;
+        string concurrencyText = TranslationConcurrencyBox.Text.Trim();
+        if (concurrencyText.Length > 0 &&
+            (!int.TryParse(concurrencyText, NumberStyles.Integer, CultureInfo.InvariantCulture,
+                out concurrency) ||
+             concurrency is < TranslationConfig.MinConcurrency or > TranslationConfig.MaxConcurrency))
+        {
+            error = $"并发上限请填 {TranslationConfig.MinConcurrency}–{TranslationConfig.MaxConcurrency} 的整数（默认 {TranslationConfig.DefaultConcurrency}）";
+            return TranslationConfig.Empty;
+        }
+
         return TranslationConfig.Normalize(endpoint, model, key, TagOf(TranslationTargetCombo),
-            TagOf(TranslationSourceCombo), seconds * 1000);
+            TagOf(TranslationSourceCombo), seconds * 1000, concurrency);
     }
 
     /// <summary>检测门槛（30–100，默认 60）；填错给一句人话。</summary>
@@ -244,6 +256,7 @@ public partial class ConfigHelperWindow
             threshold);
 
         TranslationThresholdBox.Text = threshold.ToString(CultureInfo.InvariantCulture);
+        TranslationConcurrencyBox.Text = config.Concurrency.ToString(CultureInfo.InvariantCulture);
         UpdateTranslationSummary(config);
     }
 

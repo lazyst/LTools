@@ -65,6 +65,7 @@ internal static partial class Program
             var target = Combo("TranslationTargetCombo");
             var secondary = Combo("TranslationSecondaryCombo");
             var threshold = Input("TranslationThresholdBox");
+            var concurrency = Input("TranslationConcurrencyBox");
             var layout = Combo("TranslationLayoutCombo");
             var original = Box("TranslationOriginalImageBox");
             var copy = Box("TranslationCopyAsImageBox");
@@ -79,6 +80,7 @@ internal static partial class Program
             Check(Equals(TagOf(secondary), ""), "第二目标语言默认不用");
             Check(threshold.Text == "60", "检测门槛默认 60");
             Check(timeout.Text == "30", "超时默认 30 秒");
+            Check(concurrency.Text == "4", "并发上限默认 4");
             Check(endpoint.Text == "" && model.Text == "", "没配过时端点与模型是空的");
             Check(Text("TranslationSummaryText").Text.Contains("还没配"), "没配服务时摘要提示去配置");
             Check(!File.Exists(settingsFile), "只回显不写盘");
@@ -95,6 +97,15 @@ internal static partial class Program
             Check(TranslationField(settingsFile, "Model") == "smoke-model", "模型落盘");
             Check(TranslationField(settingsFile, "ApiKey") == "sk-smoke-key", "密钥落盘");
             Check(TranslationField(settingsFile, "TimeoutMs") == "45000", "超时按毫秒落盘");
+
+            concurrency.Text = "6";
+            commit.Invoke(settings, null);
+            Check(TranslationField(settingsFile, "Concurrency") == "6", "并发上限 6 落盘");
+            concurrency.Text = "99";
+            commit.Invoke(settings, null);
+            Check(Text("TranslationErrorText").Visibility == Visibility.Visible, "并发上限越界显示原因");
+            Check(TranslationField(settingsFile, "Concurrency") == "6", "并发上限越界不写盘");
+            concurrency.Text = "6";
 
             keyShow.IsChecked = false;
             Check(key.Text != "sk-smoke-key" && key.IsReadOnly, "不勾「显示」时密钥遮起来且只读");
@@ -179,6 +190,7 @@ internal static partial class Program
                 "重开设置：端点还在（" + Input("TranslationEndpointBox").Text + "）");
             Check(Input("TranslationModelBox").Text == "smoke-model", "重开设置：模型还在");
             Check(Input("TranslationTimeoutBox").Text == "45", "重开设置：超时还在");
+            Check(Input("TranslationConcurrencyBox").Text == "6", "重开设置：并发上限还在");
             Check(Input("TranslationKeyBox").IsReadOnly &&
                   Input("TranslationKeyBox").Text != "sk-smoke-key",
                 "重开设置：密钥默认遮起来（只读 + 打码）");

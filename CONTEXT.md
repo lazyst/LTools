@@ -257,6 +257,13 @@ _不要用_：文本布局、字体适配、缩字规则（82% 行框高旧口�
 识别层按源图像素坐标做的规则版面分析（`Features/CapturePro/OcrLayoutAnalyzer.cs`，移植上游 `screenshotocrlayout.cpp`，不依赖 WPF）：行聚类 / 列聚类（横向不重叠竖带）、表格与网格单元格、独立短标签、列表记号（项目符号 / 编号）、区域与阅读顺序、段落合并（行距 / 行高差 / 对齐 / 首行缩进 / 标点 / 行宽 / 连字符 / 列表续行）。输出 `OcrParagraph`（合并文本、`BlockQuad`、`SourceIndices`、`SourceLineQuads`、逐源行颜色、`Alignment`、`Direction`、`Kind`、`IsParagraph`）。**smart merge**（`OcrTextTransform`）与**翻译智能合并**（`TranslationLayout.Prepare`）共用这一份结果，不再各写启发式；表格单元格保持独立块、不跨列合并，竖排 / 旋转 / 倾斜 quad 原样保留不参与横排合并。`SourceLineQuads` / 逐源行颜色继续供 P2 背景回填、P3 排版与译文替换复用。
 _不要用_：段落启发式、smart_merge 分组、0.75 行高 / 1.6 倍高差旧规则
 
+**翻译单元 / 翻译会话（`TranslationUnit` / `TranslationSession`）**：
+识别结果窗翻译管线按 P4 版面分析产出的**翻译单元**（段落或行）调度：`TranslationSession` 是纯逻辑状态机 + 调度器，默认并发 **4**（配置 `Translation.Concurrency`，范围 1–16；429 时有效并发自动减半、连续成功后逐步恢复），相同文本去重、取消代际丢弃旧回调、超时 / 网络 / 5xx / 429 指数退避重试（500ms 起、上限 8s、单单元最多 3 次尝试）、429 按 `Retry-After` 停派新单元并保留已完成、401/402/403 停派、局部失败只标该单元 `Failed` 并可单单元重试；`TranslationClient.TranslateUnitStreamingAsync` 优先 SSE 流式增量、解析失败或端点不支持流式时对同一单元回退非流式；`TranslationCache` 按「端点 / 模型 / 源语言 / 目标语言 + 源文本」缓存译文。结果窗按 33ms 节流把增量快照发布到画布（同一译文层保留 P3 排版计划与底图缓存），切回原文保留会话与进行中状态、切回译文 0 请求；语言 / 配置 / 源文本 / 排版变换变化使会话失效。
+_不要用_：翻译任务（会与后台动作任务混淆）、整页批处理翻译
+
+**翻译单元状态（`TranslationUnitState`）**：
+`Pending`（未派发）/ `Streaming`（流式进行中）/ `Completed`（完成）/ `Failed`（失败，可显式重试）/ `Cancelled`（被取消）；会话快照 `TranslationSessionSnapshot` 汇总完成 / 失败 / 待派发 / 流式中数量与整体状态（`Running` / `Completed` / `Partial` / `Failed` / `Cancelled`），供结果窗状态行、画布标红与 P6/P7 导出判断使用。
+
 **识别结果窗**：
 截图覆盖层「识别」出口打开的那个窗口：文字 / 表格 / 二维码 / 文档 / Markdown / HTML / LaTeX 七页，每页都能复制（表格还能改、能导出 xlsx）。
 识别在窗口里后台跑（先开窗再算），引擎与「文字识别」取值同一套；表格是**可编辑表格**

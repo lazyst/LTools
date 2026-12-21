@@ -21,7 +21,7 @@ internal static class TranslationStore
         {
             TranslationFile file = Load();
             return TranslationConfig.Normalize(file.Endpoint, file.Model, file.ApiKey, file.Target,
-                file.Source, file.TimeoutMs);
+                file.Source, file.TimeoutMs, file.Concurrency);
         }
     }
 
@@ -40,12 +40,15 @@ internal static class TranslationStore
     /// <summary>语言自动检测的置信度门槛（30–100，默认 60）。</summary>
     public static int DetectionThreshold => TranslationLanguages.NormalizeThreshold(Load().DetectionThreshold);
 
+    /// <summary>翻译并发上限（1–16，默认 4）。</summary>
+    public static int Concurrency => TranslationConfig.NormalizeConcurrency(Load().Concurrency);
+
     /// <summary>这次实际译成哪种语言（原文已经是主目标语言就换第二目标语言）。</summary>
     public static string ResolveTarget(string? target, string? text) =>
         TranslationLanguages.ResolveTarget(target, SecondaryTarget, DetectionThreshold, text);
 
     /// <summary>
-    /// 一次写全：端点 / 模型 / 密钥 / 超时 + 语言 + 断行 + 两个显示项 + 检测门槛
+    /// 一次写全：端点 / 模型 / 密钥 / 超时 / 并发 + 语言 + 断行 + 两个显示项 + 检测门槛
     /// （只动 <c>settings.json</c> 的 <c>Translation</c> 段）。
     /// </summary>
     /// <remarks>写入口只有这一个：设置页提交、结果窗换目标语言都走它，不另留「只写一半」的 setter。</remarks>
@@ -67,6 +70,7 @@ internal static class TranslationStore
             file.LayoutProcessing = normalizedLayout;
             file.SecondaryTarget = secondary.Length == 0 ? null : secondary;
             file.DetectionThreshold = TranslationLanguages.NormalizeThreshold(threshold);
+            file.Concurrency = TranslationConfig.NormalizeConcurrency(config.Concurrency);
         });
     }
 

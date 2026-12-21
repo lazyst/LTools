@@ -39,6 +39,7 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
     private IReadOnlyList<OcrTextLine> _lines = Array.Empty<OcrTextLine>();
     private IReadOnlyList<string>? _translation;
     private IReadOnlyList<OcrTextLine>? _translationLayer;
+    private IReadOnlyList<TranslationUnitState>? _translationStates;
     private ImageSource? _sourceImage;
     private bool _translationOnImage;
     private PinTextAnnotationDocument? _annotations;
@@ -136,6 +137,9 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
     /// <summary>双击某一行（贴图据此「选整行 + 复制」，结果窗只是刷新状态）。</summary>
     public event Action<int>? LineDoubleClicked;
 
+    /// <summary>译文模式下点中一个失败单元（结果窗据此只重试该单元）。</summary>
+    public event Action<int>? TranslationFailedLineClicked;
+
     /// <summary>用户改了选区 / 文字（界面据此刷新状态行）。</summary>
     public event Action? SelectionChanged;
 
@@ -209,32 +213,52 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
     /// <summary>译文是不是画在截图上（上游 <c>originalImageTranslation</c>：底图换成原图）。</summary>
     public bool TranslationOnImage => _translation != null && _translationOnImage;
 
+    /// <summary>译文各单元的状态（失败标红、待派发 / 流式中描边；没开翻译时为 null）。</summary>
+    public IReadOnlyList<TranslationUnitState>? TranslationStates => _translationStates;
+
     /// <summary>
     /// 把文字层换成译文 / 换回原文。译文模式下**只读**：不画选区与光标、点不中行，
     /// 这样译文不会被误编辑，划选仍交给窗口里的「复制译文」。
+    /// P5：同一译文层（同一组落点）只换文本 / 状态时保留排版计划与底图缓存，只重算变化的单元；
+    /// 失败单元描红并支持点击单独重试。
     /// </summary>
     /// <param name="lines">译文（null = 切回原文）。</param>
     /// <param name="layer">译文落在哪些行框上（null = 与文字层一一对应）。</param>
     /// <param name="onOriginalImage">译文画在截图上（底图换原图，照上游 originalImageTranslation）。</param>
+    /// <param name="states">逐单元状态（可选；失败 / 流式中给画布描边）。</param>
     public void SetTranslation(IReadOnlyList<string>? lines, IReadOnlyList<OcrTextLine>? layer = null,
-        bool onOriginalImage = false)
+        bool onOriginalImage = false, IReadOnlyList<TranslationUnitState>? states = null)
     {
         if (ReferenceEquals(_translation, lines) && ReferenceEquals(_translationLayer, layer) &&
-            _translationOnImage == onOriginalImage)
+            _translationOnImage == onOriginalImage && ReferenceEquals(_translationStates, states))
         {
             return;
         }
 
+        bool wasTranslation = _translation != null;
+        bool nowTranslation = lines != null;
+        IReadOnlyList<OcrTextLine>? resolvedLayer = nowTranslation ? layer ?? _lines : null;
+        bool sameView = wasTranslation && nowTranslation;
+        bool sameLayer = sameView && ReferenceEquals(_translationLayer, resolvedLayer);
+        bool sameOnImage = _translationOnImage == (nowTranslation && onOriginalImage);
+        bool structuralChange = !sameView || !sameLayer || !sameOnImage;
+
         _translation = lines;
-        _translationLayer = lines == null ? null : layer ?? _lines;
-        _translationOnImage = lines != null && onOriginalImage;
-        _hoverLine = -1;
-        _dragLine = -1;
-        _dragging = false;
-        Cursor = Cursors.Arrow;
-        _plans.Clear();
-        InvalidateBackfill();
-        InvalidateMeasure();
+        _translationLayer = resolvedLayer;
+        _translationOnImage = nowTranslation && onOriginalImage;
+        _translationStates = nowTranslation ? states : null;
+
+        if (structuralChange)
+        {
+            _hoverLine = -1;
+            _dragLine = -1;
+            _dragging = false;
+            Cursor = Cursors.Arrow;
+            _plans.Clear();
+            InvalidateBackfill();
+            InvalidateMeasure();
+        }
+
         InvalidateVisual();
     }
 
@@ -417,6 +441,25 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         for (int i = 0; i < layer.Count; i++)
         {
             if (plans[i] is { } plan) OcrTextPaint.Paint(dc, plan);
+        }
+
+        // 4b) 译文单元状态：失败描红（可点击重试），待派发 / 流式中描淡边（进度可辨）。
+        if (_translation != null && _translationStates != null)
+        {
+            for (int i = 0; i < layer.Count && i < _translationStates.Count; i++)
+            {
+                TranslationUnitState state = _translationStates[i];
+                if (state == TranslationUnitState.Failed)
+                {
+                    Rect box = BoxOf(layer[i]);
+                    dc.DrawRectangle(FailedFillBrush, FailedOutlinePen, box);
+                }
+                else if (state is TranslationUnitState.Pending or TranslationUnitState.Streaming)
+                {
+                    Rect box = BoxOf(layer[i]);
+                    dc.DrawRectangle(null, PendingOutlinePen, box);
+                }
+            }
         }
 
         if (_translation == null && _model != null && _model.HasSelection)
@@ -658,7 +701,18 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonDown(e);
-        if (_model == null || _translation != null) return;
+        if (_model == null) return;
+        if (_translation != null)
+        {
+            int failed = HitTestTranslationFailed(e.GetPosition(this));
+            if (failed >= 0)
+            {
+                TranslationFailedLineClicked?.Invoke(failed);
+                e.Handled = true;
+            }
+
+            return;
+        }
 
         Focus();
         Point point = e.GetPosition(this);
@@ -841,6 +895,41 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         return forward
             ? (anchorLine, anchorChar, caretLine, caretChar)
             : (caretLine, caretChar, anchorLine, anchorChar);
+    }
+
+    /// <summary>译文模式下点中的失败单元下标（画布 DIP → 源图像素；没有失败 / 没点中返回 -1）。</summary>
+    internal int HitTestTranslationFailed(Point dip)
+    {
+        if (_translationLayer == null || _translationStates == null) return -1;
+        double zoom = Zoom > 0.0001 ? Zoom : 1;
+        Point point = new(dip.X / zoom, dip.Y / zoom);
+        for (int i = 0; i < _translationLayer.Count && i < _translationStates.Count; i++)
+        {
+            if (_translationStates[i] != TranslationUnitState.Failed) continue;
+            if (_translationLayer[i].Quad.Contains(point)) return i;
+        }
+
+        return -1;
+    }
+
+    private static Brush FailedFillBrush { get; } = FreezeBrush(Color.FromArgb(36, 220, 48, 48));
+
+    private static Pen FailedOutlinePen { get; } = FreezePen(Color.FromArgb(210, 220, 48, 48), 1.5);
+
+    private static Pen PendingOutlinePen { get; } = FreezePen(Color.FromArgb(80, 43, 108, 246), 1.0);
+
+    private static Brush FreezeBrush(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
+
+    private static Pen FreezePen(Color color, double thickness)
+    {
+        var pen = new Pen(FreezeBrush(color), thickness);
+        pen.Freeze();
+        return pen;
     }
 
     private static Brush PrimaryBrush() => Theme("PrimaryBrush", Color.FromRgb(0x2B, 0x6C, 0xF6));

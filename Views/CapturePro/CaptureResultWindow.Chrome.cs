@@ -118,18 +118,8 @@ public partial class CaptureResultWindow : Window
     {
         base.OnClosed(e);
 
-        // 关窗要掐掉还在飞的翻译请求，并把画布切回原文（窗口已关，但画布对象可能还被引用）
-        try
-        {
-            _translationCts?.Cancel();
-        }
-        catch (ObjectDisposedException)
-        {
-            // 已经结束
-        }
-
-        _translationCts = null;
-        _translatedLines = null;
+        // 关窗要取消还在飞的翻译请求，并停掉增量发布定时器；不再碰界面。
+        ShutdownTranslationSession();
         ClosePreview();
     }
 }
