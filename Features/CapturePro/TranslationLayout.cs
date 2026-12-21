@@ -17,7 +17,8 @@ internal sealed record TranslationOverlay(IReadOnlyList<string> Texts, IReadOnly
 /// </summary>
 /// <remarks>
 /// 分组规则与 P4-g 的「智能排版」完全同一份（<see cref="OcrTextTransform"/> 的
-/// <see cref="OcrFormatting.Smart"/>）：纵向间距、行高差、列表记号。别再另写一套分组，
+/// <see cref="OcrFormatting.Smart"/> → <see cref="OcrLayoutAnalyzer"/>）：列聚类、表格单元格、
+/// 独立标签、列表记号、行距 / 对齐 / 缩进 / 行高 / 标点。别再另写一套分组，
 /// 否则「排版」下拉接出来的段落和翻译接出来的段落会不一样。
 /// </remarks>
 internal static class TranslationLayout

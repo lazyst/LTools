@@ -113,7 +113,7 @@
         { "text": "苹果", "x": 30, "y": 100, "angle": 0 },
         { "text": "十二", "x": 330, "y": 100, "angle": 0 }
       ],
-      "expectedParagraphs": 2
+      "expectedParagraphs": 4
     },
     {
       "id": "layout_list",

@@ -49,9 +49,9 @@ internal static partial class CaptureProSuite
     {
         var boxes = new List<OcrLineBox>
         {
-            Line("Hello", 10, 10, 100),
-            Line("world", 10, 32, 100),
-            Line("Third", 10, 80, 120),
+            Line("Hello", 10, 10, 140),
+            Line("world", 10, 32, 140),
+            Line("Third", 10, 80, 150),
         };
         IReadOnlyList<OcrTextLine> layer = OcrTextLayer.FromLines(boxes);
         var texts = new List<string> { "Hello", "world", "Third" };

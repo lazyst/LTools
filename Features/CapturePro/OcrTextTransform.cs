@@ -46,7 +46,7 @@ internal static class OcrFormatting
     {
         Keep => "原样保留 OCR 的行，不合并",
         Remove => "把所有行接成一行（适合再贴进别的编辑器）",
-        Smart => "按版面把断行的句子接回段落（按行距与字号差不合并）",
+        Smart => "按版面（列 / 表格 / 标签 / 列表 / 行距）把断行的句子接回段落",
         _ => "原样显示识别结果",
     };
 }
@@ -167,151 +167,174 @@ internal static class OcrTextTransform
         if (baselineLayer.Count == 0)
             return new OcrTransformResult(Array.Empty<string>(), Array.Empty<OcrTextLine>());
 
-        List<Span> spans = format switch
+        if (format == OcrFormatting.Remove)
         {
-            OcrFormatting.Remove => new List<Span> { All(baselineTexts, baselineLayer) },
-            OcrFormatting.Smart => Paragraphs(baselineTexts, baselineLayer),
-            _ => Individual(baselineTexts, baselineLayer),
-        };
-
-        var texts = new List<string>(spans.Count);
-        var layer = new List<OcrTextLine>(spans.Count);
-        for (int i = 0; i < spans.Count; i++)
-        {
-            Span span = spans[i];
-            string text = marks == OcrPunctuation.None ? span.Text : ApplyPunctuation(span.Text, marks);
-            texts.Add(text);
-            layer.Add(new OcrTextLine
-            {
-                Index = i,
-                Text = text,
-                Quad = span.Quad,
-                Direction = span.Direction,
-                Score = span.Score,
-                ConfidenceKnown = span.ConfidenceKnown,
-                SourceLineIndices = span.SourceLineIndices,
-                SourceLineQuads = span.SourceLineQuads,
-                SourceLineTextColors = span.SourceLineTextColors,
-                SmartMergeTranslation = span.SmartMergeTranslation,
-                TextColor = span.TextColor,
-                HasTextColor = span.HasTextColor,
-                BackgroundColor = span.BackgroundColor,
-            });
+            OcrTextLine all = AllLine(baselineTexts, baselineLayer, marks);
+            return new OcrTransformResult(new[] { all.Text }, new[] { all });
         }
 
-        return new OcrTransformResult(texts, layer);
+        if (format == OcrFormatting.Smart)
+        {
+            IReadOnlyList<OcrParagraph> paragraphs = OcrLayoutAnalyzer.Analyze(baselineTexts, baselineLayer);
+            var texts = new List<string>(paragraphs.Count);
+            var layer = new List<OcrTextLine>(paragraphs.Count);
+            for (int i = 0; i < paragraphs.Count; i++)
+            {
+                OcrParagraph paragraph = paragraphs[i];
+                string text = marks == OcrPunctuation.None
+                    ? paragraph.Text
+                    : ApplyPunctuation(paragraph.Text, marks);
+                texts.Add(text);
+                layer.Add(new OcrTextLine
+                {
+                    Index = i,
+                    Text = text,
+                    Quad = paragraph.Quad,
+                    Direction = paragraph.Direction,
+                    Score = paragraph.Score,
+                    ConfidenceKnown = paragraph.ConfidenceKnown,
+                    SourceLineIndices = paragraph.SourceLineIndices,
+                    SourceLineQuads = paragraph.SourceLineQuads,
+                    SourceLineTextColors = paragraph.SourceLineTextColors,
+                    SmartMergeTranslation = paragraph.IsParagraph,
+                    TextColor = paragraph.TextColor,
+                    HasTextColor = paragraph.HasTextColor,
+                    BackgroundColor = paragraph.BackgroundColor,
+                });
+            }
+
+            return new OcrTransformResult(texts, layer);
+        }
+
+        List<OcrTextLine> individual = Individual(baselineTexts, baselineLayer, marks);
+        var lines = new List<string>(individual.Count);
+        foreach (OcrTextLine line in individual) lines.Add(line.Text);
+        return new OcrTransformResult(lines, individual);
     }
 
-    /// <summary>智能排版只有它自己：把行接成段落的文本（自测与界面共用）。</summary>
+    /// <summary>智能排版只有它自己：把行接成段落的文本（自测与界面共用同一份版面分析）。</summary>
     public static IReadOnlyList<string> SmartTexts(IReadOnlyList<string> baselineTexts,
         IReadOnlyList<OcrTextLine> baselineLayer)
     {
         if (baselineLayer.Count == 0) return Array.Empty<string>();
-        List<Span> spans = Paragraphs(baselineTexts, baselineLayer);
-        var texts = new List<string>(spans.Count);
-        foreach (Span span in spans) texts.Add(span.Text);
-        return texts;
+        return OcrLayoutAnalyzer.ParagraphTexts(baselineTexts, baselineLayer);
     }
 
-    // ============ 分组 ============
+    // ============ 分组（smart 统一走 OcrLayoutAnalyzer，不留第二套启发式） ============
 
-    private static List<Span> Individual(IReadOnlyList<string> texts, IReadOnlyList<OcrTextLine> layer)
+    private static List<OcrTextLine> Individual(IReadOnlyList<string> texts,
+        IReadOnlyList<OcrTextLine> layer, string marks)
     {
-        var spans = new List<Span>(layer.Count);
+        var result = new List<OcrTextLine>(layer.Count);
         for (int i = 0; i < layer.Count; i++)
         {
-            OcrTextLine line = layer[i];
-            spans.Add(new Span(i < texts.Count ? texts[i] : line.Text, line));
+            OcrTextLine source = layer[i];
+            string text = i < texts.Count ? texts[i] : source.Text;
+            result.Add(Clone(source, i, marks == OcrPunctuation.None ? text : ApplyPunctuation(text, marks)));
         }
 
-        return spans;
+        return result;
     }
 
-    private static Span All(IReadOnlyList<string> texts, IReadOnlyList<OcrTextLine> layer)
+    private static OcrTextLine AllLine(IReadOnlyList<string> texts, IReadOnlyList<OcrTextLine> layer,
+        string marks)
     {
         int count = Math.Max(texts.Count, layer.Count);
         var sb = new StringBuilder();
         var quads = new List<TextQuad>(layer.Count);
+        var sourceQuads = new List<TextQuad>();
+        var sourceColors = new List<Rgb?>();
+        var indices = new List<int>();
         for (int i = 0; i < count; i++)
         {
             string text = i < texts.Count ? texts[i] : i < layer.Count ? layer[i].Text : "";
             if (text.Length > 0) sb.Append(text);
-            if (i < layer.Count) quads.Add(layer[i].Quad);
+            if (i >= layer.Count) continue;
+            OcrTextLine member = layer[i];
+            quads.Add(member.Quad);
+            AppendSource(member, sourceQuads, sourceColors);
+            AppendSourceIndices(member, indices);
         }
 
-        return Merged(sb.ToString(), Union(quads, layer), layer, layer.Count > 0 ? layer[0] : null,
-            CollectSourceIndices(layer), smart: false);
+        string mergedText = marks == OcrPunctuation.None ? sb.ToString() : ApplyPunctuation(sb.ToString(), marks);
+        OcrTextLine first = layer[0];
+        Rgb background = RepresentativeBackground(layer);
+        Rgb? representative = OcrPalette.RepresentativeTextColor(sourceQuads, sourceColors);
+        Rgb textColor = representative ?? (background.Luma > 150 ? Rgb.Black : Rgb.White);
+        return new OcrTextLine
+        {
+            Index = 0,
+            Text = mergedText,
+            Quad = UnionQuads(quads, first),
+            Direction = first.Direction,
+            Score = first.Score,
+            ConfidenceKnown = first.ConfidenceKnown,
+            SourceLineIndices = indices,
+            SourceLineQuads = sourceQuads,
+            SourceLineTextColors = sourceColors,
+            SmartMergeTranslation = false,
+            TextColor = textColor,
+            HasTextColor = representative.HasValue,
+            BackgroundColor = background,
+        };
     }
 
-    /// <summary>
-    /// 智能排版的分组：纵向间距超过中位行高的 0.75、或行高差超过 1.6 倍就另起一段；
-    /// 以列表记号开头的行自己一段（不再与上一行接起来）。
-    /// </summary>
-    private static List<Span> Paragraphs(IReadOnlyList<string> texts, IReadOnlyList<OcrTextLine> layer)
+    private static OcrTextLine Clone(OcrTextLine source, int index, string text)
     {
-        var spans = new List<Span>();
-        var heights = new List<int>(layer.Count);
-        foreach (OcrTextLine line in layer) heights.Add(Math.Max(1, line.PixelBounds.Height));
-        heights.Sort();
-        int median = Math.Max(1, heights[heights.Count / 2]);
-        int maxGap = Math.Max(2, (int)Math.Round(median * 0.75));
-
-        var current = new StringBuilder();
-        var quads = new List<TextQuad>(4);
-        var members = new List<OcrTextLine>(4);
-        OcrTextLine? first = null;
-        int currentHeight = 0;
-        int bottom = 0;
-
-        void Flush()
+        IReadOnlyList<int> indices = source.SourceLineIndices.Count > 0
+            ? source.SourceLineIndices
+            : new[] { source.Index };
+        return new OcrTextLine
         {
-            if (current.Length == 0 && quads.Count == 0) return;
-            spans.Add(Merged(current.ToString(), Union(quads, layer), members, first,
-                CollectSourceIndices(members), smart: true));
-            current.Clear();
-            quads.Clear();
-            members.Clear();
-            first = null;
-            currentHeight = 0;
-            bottom = 0;
-        }
+            Index = index,
+            Text = text,
+            Quad = source.Quad,
+            Direction = source.Direction,
+            Score = source.Score,
+            ConfidenceKnown = source.ConfidenceKnown,
+            SourceLineIndices = indices,
+            SourceLineQuads = source.SourceLineQuads,
+            SourceLineTextColors = source.SourceLineTextColors,
+            SmartMergeTranslation = source.SmartMergeTranslation,
+            TextColor = source.TextColor,
+            HasTextColor = source.HasTextColor,
+            BackgroundColor = source.BackgroundColor,
+        };
+    }
 
-        for (int i = 0; i < layer.Count; i++)
+    private static void AppendSource(OcrTextLine member, List<TextQuad> quads, List<Rgb?> colors)
+    {
+        if (member.SourceLineQuads.Count > 0)
         {
-            OcrTextLine line = layer[i];
-            string text = (i < texts.Count ? texts[i] : line.Text).Trim();
-            if (text.Length == 0) continue;
-
-            Int32Rect bounds = line.PixelBounds;
-            bool listItem = ConversionDocument.StartsListItem(text);
-            if (quads.Count > 0)
+            for (int i = 0; i < member.SourceLineQuads.Count; i++)
             {
-                int gap = bounds.Y - bottom;
-                bool tooFar = gap > maxGap;
-                bool differentSize = currentHeight > 0 &&
-                                     (bounds.Height > currentHeight * 1.6 ||
-                                      bounds.Height * 1.6 < currentHeight);
-                if (tooFar || differentSize || listItem) Flush();
+                quads.Add(member.SourceLineQuads[i]);
+                colors.Add(i < member.SourceLineTextColors.Count ? member.SourceLineTextColors[i] : null);
             }
-
-            if (current.Length > 0) ConversionDocument.JoinText(current, text);
-            else current.Append(text);
-
-            first ??= line;
-            quads.Add(line.Quad);
-            members.Add(line);
-            currentHeight = bounds.Height;
-            bottom = bounds.Y + bounds.Height;
         }
-
-        Flush();
-        return spans;
+        else
+        {
+            quads.Add(member.Quad);
+            colors.Add(member.HasTextColor ? member.TextColor : null);
+        }
     }
 
-    private static TextQuad Union(List<TextQuad> quads, IReadOnlyList<OcrTextLine> layer)
+    private static void AppendSourceIndices(OcrTextLine line, List<int> indices)
     {
-        if (quads.Count == 0) return layer.Count > 0 ? layer[0].Quad : TextQuad.Empty;
+        if (line.SourceLineIndices.Count > 0)
+        {
+            foreach (int source in line.SourceLineIndices)
+                if (!indices.Contains(source)) indices.Add(source);
+        }
+        else if (!indices.Contains(line.Index))
+        {
+            indices.Add(line.Index);
+        }
+    }
 
+    private static TextQuad UnionQuads(IReadOnlyList<TextQuad> quads, OcrTextLine fallback)
+    {
+        if (quads.Count == 0) return fallback.Quad;
         int left = int.MaxValue, top = int.MaxValue, right = int.MinValue, bottom = int.MinValue;
         foreach (TextQuad quad in quads)
         {
@@ -325,64 +348,10 @@ internal static class OcrTextTransform
         return TextQuad.FromRect(left, top, Math.Max(1, right - left), Math.Max(1, bottom - top));
     }
 
-    private static IReadOnlyList<int> CollectSourceIndices(IReadOnlyList<OcrTextLine> lines)
-    {
-        var indices = new List<int>();
-        foreach (OcrTextLine line in lines)
-        {
-            if (line.SourceLineIndices.Count > 0)
-            {
-                foreach (int source in line.SourceLineIndices)
-                    if (!indices.Contains(source)) indices.Add(source);
-            }
-            else if (!indices.Contains(line.Index))
-            {
-                indices.Add(line.Index);
-            }
-        }
-
-        return indices;
-    }
-
-    /// <summary>
-    /// 合并出来的段：收集每个源行 quad / 字色，代表字色取有效且面积最大的源行（不取首行、不混色）；
-    /// 背景色同样取面积最大的来源行，避免段落底色跟着首行跑。
-    /// </summary>
-    private static Span Merged(string text, TextQuad quad, IReadOnlyList<OcrTextLine> members,
-        OcrTextLine? first, IReadOnlyList<int> sourceIndices, bool smart)
-    {
-        var sourceQuads = new List<TextQuad>();
-        var sourceColors = new List<Rgb?>();
-        foreach (OcrTextLine member in members)
-        {
-            if (member.SourceLineQuads.Count > 0)
-            {
-                for (int i = 0; i < member.SourceLineQuads.Count; i++)
-                {
-                    sourceQuads.Add(member.SourceLineQuads[i]);
-                    sourceColors.Add(i < member.SourceLineTextColors.Count
-                        ? member.SourceLineTextColors[i]
-                        : null);
-                }
-            }
-            else
-            {
-                sourceQuads.Add(member.Quad);
-                sourceColors.Add(member.HasTextColor ? member.TextColor : null);
-            }
-        }
-
-        Rgb background = RepresentativeBackground(members);
-        Rgb? representative = OcrPalette.RepresentativeTextColor(sourceQuads, sourceColors);
-        Rgb textColor = representative ?? (background.Luma > 150 ? Rgb.Black : Rgb.White);
-        return new Span(text, quad, first, sourceIndices, sourceQuads, sourceColors,
-            smart, background, textColor, representative.HasValue);
-    }
-
     private static Rgb RepresentativeBackground(IReadOnlyList<OcrTextLine> members)
     {
         if (members.Count == 0) return Rgb.White;
-        Rgb best = members[0].BackgroundColor;
+        OcrTextLine best = members[0];
         double bestArea = -1;
         foreach (OcrTextLine member in members)
         {
@@ -392,56 +361,10 @@ internal static class OcrTextTransform
             if (area > bestArea)
             {
                 bestArea = area;
-                best = member.BackgroundColor;
+                best = member;
             }
         }
 
-        return best;
-    }
-
-    /// <summary>分组结果：合并出来的文本 + 成员 quad 的并集 + 来源行几何 / 颜色。</summary>
-    private sealed class Span
-    {
-        public Span(string text, TextQuad quad, OcrTextLine? first,
-            IReadOnlyList<int> sourceIndices, IReadOnlyList<TextQuad>? sourceLineQuads,
-            IReadOnlyList<Rgb?>? sourceLineTextColors, bool smartMergeTranslation,
-            Rgb background, Rgb textColor, bool hasTextColor)
-        {
-            Text = text;
-            Quad = quad;
-            SourceLineIndices = sourceIndices;
-            SourceLineQuads = sourceLineQuads ?? Array.Empty<TextQuad>();
-            SourceLineTextColors = sourceLineTextColors ?? Array.Empty<Rgb?>();
-            SmartMergeTranslation = smartMergeTranslation;
-            BackgroundColor = background;
-            TextColor = textColor;
-            HasTextColor = hasTextColor;
-            if (first == null) return;
-
-            Direction = first.Direction;
-            Score = first.Score;
-            ConfidenceKnown = first.ConfidenceKnown;
-        }
-
-        public Span(string text, OcrTextLine source)
-            : this(text, source.Quad, source,
-                CollectSourceIndices(new[] { source }), source.SourceLineQuads,
-                source.SourceLineTextColors, source.SmartMergeTranslation, source.BackgroundColor,
-                source.TextColor, source.HasTextColor)
-        {
-        }
-
-        public string Text { get; }
-        public TextQuad Quad { get; }
-        public OcrTextDirection Direction { get; } = OcrTextDirection.Unknown;
-        public double Score { get; }
-        public bool ConfidenceKnown { get; }
-        public IReadOnlyList<int> SourceLineIndices { get; }
-        public IReadOnlyList<TextQuad> SourceLineQuads { get; }
-        public IReadOnlyList<Rgb?> SourceLineTextColors { get; }
-        public bool SmartMergeTranslation { get; }
-        public Rgb TextColor { get; } = Rgb.Black;
-        public bool HasTextColor { get; }
-        public Rgb BackgroundColor { get; } = Rgb.White;
+        return best.BackgroundColor;
     }
 }

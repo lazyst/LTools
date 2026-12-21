@@ -145,10 +145,11 @@ internal static partial class CaptureProSuite
     private static void OcrSmartLayoutCases()
     {
         // 一、同一段：行距紧（≤ 中位行高 0.75）+ 行高一致 → 接成一段（英文补空格）
+        // 行宽 > 行高 × 6.2（不触发「独立短标签」规则），才是正文行。
         var paragraph = new List<OcrLineBox>
         {
-            Line("Hello", 10, 10, 100),
-            Line("world", 10, 32, 100),
+            Line("Hello", 10, 10, 140),
+            Line("world", 10, 32, 140),
         };
         IReadOnlyList<OcrTextLine> paragraphLayer = OcrTextLayer.FromLines(paragraph);
         IReadOnlyList<string> merged = OcrTextTransform.SmartTexts(
@@ -159,8 +160,8 @@ internal static partial class CaptureProSuite
         // 中文不补空格
         var cjk = new List<OcrLineBox>
         {
-            Line("第一句，", 10, 10, 100),
-            Line("第二句。", 10, 32, 100),
+            Line("第一句，", 10, 10, 140),
+            Line("第二句。", 10, 32, 140),
         };
         IReadOnlyList<string> cjkMerged = OcrTextTransform.SmartTexts(
             new List<string> { "第一句，", "第二句。" }, OcrTextLayer.FromLines(cjk));
@@ -170,31 +171,31 @@ internal static partial class CaptureProSuite
         // 二、竖向间距大 → 另起一段
         var spaced = new List<OcrLineBox>
         {
-            Line("第一段", 10, 10, 100),
-            Line("第二段", 10, 90, 100),
+            Line("第一段", 10, 10, 140),
+            Line("第二段", 10, 90, 140),
         };
         IReadOnlyList<string> spacedMerged = OcrTextTransform.SmartTexts(
             new List<string> { "第一段", "第二段" }, OcrTextLayer.FromLines(spaced));
         Check.Equal(2, spacedMerged.Count, "行距大就另起一段");
 
-        // 三、行高差超过 1.6 倍 → 另起一段（标题不会跟正文粘一起）
+        // 三、行高差超过 1.45 倍 → 另起一段（标题不会跟正文粘一起）
         var sizes = new List<OcrLineBox>
         {
-            Line("大标题", 10, 10, 120, 40),
-            Line("正文一行", 10, 54, 120, 20),
+            Line("大标题", 10, 10, 260, 40),
+            Line("正文一行", 10, 54, 260, 20),
         };
         IReadOnlyList<string> sizeMerged = OcrTextTransform.SmartTexts(
             new List<string> { "大标题", "正文一行" }, OcrTextLayer.FromLines(sizes));
-        Check.Equal(2, sizeMerged.Count, "字号差超 1.6 倍另起一段");
+        Check.Equal(2, sizeMerged.Count, "行高差超 1.45 倍另起一段");
 
         // 四、列表项自己一段（哪怕紧挨着上一行）
         var list = new List<OcrLineBox>
         {
-            Line("说明文字", 10, 10, 100),
-            Line("• 项目一", 10, 32, 100),
+            Line("说明文字接着看", 10, 10, 200),
+            Line("• 项目一", 10, 32, 160),
         };
         IReadOnlyList<string> listMerged = OcrTextTransform.SmartTexts(
-            new List<string> { "说明文字", "• 项目一" }, OcrTextLayer.FromLines(list));
+            new List<string> { "说明文字接着看", "• 项目一" }, OcrTextLayer.FromLines(list));
         Check.Equal(2, listMerged.Count, "列表项自己一段");
         Check.Equal("• 项目一", listMerged[1], "列表项的记号保留");
 
@@ -203,9 +204,9 @@ internal static partial class CaptureProSuite
             new List<string> { "Hello", "world", "Third" },
             OcrTextLayer.FromLines(new List<OcrLineBox>
             {
-                Line("Hello", 10, 10, 100),
-                Line("world", 10, 32, 100),
-                Line("Third", 10, 80, 120),
+                Line("Hello", 10, 10, 140),
+                Line("world", 10, 32, 140),
+                Line("Third", 10, 80, 150),
             }), "smart", "none");
         Check.Equal(2, smart.Lines.Count, "智能排版：两段");
         Check.Equal("Hello world", smart.Lines[0], "第一段接起来了");
@@ -219,9 +220,9 @@ internal static partial class CaptureProSuite
             new List<string> { "Hello", "   ", "world" },
             OcrTextLayer.FromLines(new List<OcrLineBox>
             {
-                Line("Hello", 10, 10, 100),
-                Line("   ", 10, 32, 100),
-                Line("world", 10, 82, 100),
+                Line("Hello", 10, 10, 140),
+                Line("   ", 10, 32, 140),
+                Line("world", 10, 82, 140),
             }));
         bool anyEmpty = false;
         foreach (string text in skipped)

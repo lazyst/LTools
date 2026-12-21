@@ -253,6 +253,10 @@ _不要用_：填底、底色遮盖、擦字、文字遮罩（那是反向压暗
 OCR 原文或译文在源图像素坐标下的断行与几何：纯逻辑引擎 `OcrTypographyEngine`（`Features/CapturePro/OcrTypography.cs`，不依赖 WPF，度量注入 `IOcrTextMeasurer`）产出 `OcrLayoutPlan`，每行是 `OcrLayoutLine`（文本、变形 / 投影矩阵、字号、字距、行距、对齐、颜色、源行槽位）。按源行槽位均衡折行，**源字号上限**取源行度量（行高、墨水厚度中位数、中英混排宽差）；放不下时最多 16 次二分缩字到 **6px** 下限；仍放不下允许**向下扩展**（受图片边界与相邻段 / 磁贴间隙约束）；再放不下标**溢出标记**（`Overflowed`）并保留完整可复制文本，**不做静默裁剪**。竖排逐字成格、旋转 / 四边投影走 3×3 单应矩阵；屏幕画布、导出图与译文重排共用同一份计划，缩放 / DPR 只改绘制变换不改断行与字号。
 _不要用_：文本布局、字体适配、缩字规则（82% 行框高旧口径已删除）、FitFontSize
 
+**版面分析与段落（`OcrParagraph`）**：
+识别层按源图像素坐标做的规则版面分析（`Features/CapturePro/OcrLayoutAnalyzer.cs`，移植上游 `screenshotocrlayout.cpp`，不依赖 WPF）：行聚类 / 列聚类（横向不重叠竖带）、表格与网格单元格、独立短标签、列表记号（项目符号 / 编号）、区域与阅读顺序、段落合并（行距 / 行高差 / 对齐 / 首行缩进 / 标点 / 行宽 / 连字符 / 列表续行）。输出 `OcrParagraph`（合并文本、`BlockQuad`、`SourceIndices`、`SourceLineQuads`、逐源行颜色、`Alignment`、`Direction`、`Kind`、`IsParagraph`）。**smart merge**（`OcrTextTransform`）与**翻译智能合并**（`TranslationLayout.Prepare`）共用这一份结果，不再各写启发式；表格单元格保持独立块、不跨列合并，竖排 / 旋转 / 倾斜 quad 原样保留不参与横排合并。`SourceLineQuads` / 逐源行颜色继续供 P2 背景回填、P3 排版与译文替换复用。
+_不要用_：段落启发式、smart_merge 分组、0.75 行高 / 1.6 倍高差旧规则
+
 **识别结果窗**：
 截图覆盖层「识别」出口打开的那个窗口：文字 / 表格 / 二维码 / 文档 / Markdown / HTML / LaTeX 七页，每页都能复制（表格还能改、能导出 xlsx）。
 识别在窗口里后台跑（先开窗再算），引擎与「文字识别」取值同一套；表格是**可编辑表格**

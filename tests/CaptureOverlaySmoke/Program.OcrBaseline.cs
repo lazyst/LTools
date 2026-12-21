@@ -18,12 +18,13 @@ using LTools.Views.CapturePro;
 namespace CaptureOverlaySmoke;
 
 /// <summary>
-/// P1 / P2 / P3 OCR 固定样本基线：按 <c>tests/ocr-backfill-samples/samples.json</c> 用真 WPF 渲染样本，
+/// P1 / P2 / P3 / P4 OCR 固定样本基线：按 <c>tests/ocr-backfill-samples/samples.json</c> 用真 WPF 渲染样本，
 /// 走真识别（CaptureRecognize.Run / PP-OCRv6 小），用 OcrImageRenderer 只铺底色生成预览，
 /// 量出 coverage / meanIoU / backgroundResidual / 背景污染 / 段落回填 / 颜色一致 / 渲染耗时等指标；
 /// P3 另用新排版引擎（OcrTextPaint.Plan）对每行 2× 原字符数的长译文排版，
 /// 统计溢出兜底（Overflowed）与排版耗时，并把长译文渲进原图出对比截图。
-/// 证据只写到 <c>%TEMP%\opencode\ocr-backfill-p3\</c>，不落仓库二进制。
+/// P4 的段落分组走统一版面分析 OcrLayoutAnalyzer（OcrTextTransform.SmartTexts），mergeError 按段落数核对。
+/// 证据只写到 <c>%TEMP%\opencode\ocr-backfill-p4\</c>，不落仓库二进制。
 /// </summary>
 internal static partial class Program
 {
@@ -66,7 +67,7 @@ internal static partial class Program
         }, null)!.ReturnType;
         PropertyInfo planOverflowProp = layoutPlanType.GetProperty("Overflowed", Inst)!;
 
-        string root = Path.Combine(Path.GetTempPath(), "opencode", "ocr-backfill-p3");
+        string root = Path.Combine(Path.GetTempPath(), "opencode", "ocr-backfill-p4");
         if (Directory.Exists(root)) Directory.Delete(root, true);
         string sampleDir = Path.Combine(root, "samples");
         string filledDir = Path.Combine(root, "filled");
@@ -115,7 +116,7 @@ internal static partial class Program
                 ["paragraphResidual"] = "把识别层按 OcrTextTransform smart 合成段落后只铺底色；原墨迹像素中与样本底色逐通道差仍 > 24 的比例。",
                 ["paragraphColorError"] = "合并段落的 BackgroundColor 与样本底色的最大逐通道差（无段落时为 0）。",
                 ["renderMs"] = "OcrImageRenderer 只铺底色（文本空串、DPR 固定 1）生成 filled 图的耗时（毫秒）。",
-                ["mergeError"] = "OcrTextTransform.SmartTexts 生成的段数 − 样本 expectedParagraphs（0 = 无误差；P1 只记录）。",
+                ["mergeError"] = "OcrTextTransform.SmartTexts（统一版面分析 OcrLayoutAnalyzer）生成的段数 − 样本 expectedParagraphs（0 = 无误差；P1 只记录）。",
                 ["overflowLongLines"] = "每行换成原字符数 ×2 的 W 串，用 P3 排版引擎 OcrTextPaint.Plan（translated=true，传入图片宽高与其他行框作为相邻避让）重新排版；计划标 Overflowed=true 的行数（允许在图片边界与相邻段 / 间隙内向下扩展后仍放不下的行；0 = 长译文溢出兜底已覆盖全部样本）。",
                 ["layoutMs"] = "对每行 2× 原字符数 W 长译文调用 OcrTextPaint.Plan（含 WPF 真度量与字形 / 度量缓存）的总耗时（毫秒）。",
                 ["longRenderMs"] = "用 OcrImageRenderer.Render 把 2× 原字符数 W 长译文（translated=true，底图 + 回填 + 字形投影绘制）渲进原图的耗时（毫秒）。",
@@ -693,7 +694,7 @@ internal static partial class Program
     private static string BuildBaselineMarkdown(BaselineReport report)
     {
         var sb = new StringBuilder();
-        sb.AppendLine("# P3 OCR 排版固定样本基线");
+        sb.AppendLine("# P4 OCR 版面分析与分组固定样本基线");
         sb.AppendLine();
         sb.AppendLine($"- 生成时间：{report.GeneratedAt}");
         sb.AppendLine($"- 引擎：{report.Engine}（{report.Command}）");

@@ -241,9 +241,9 @@ internal static partial class CaptureProSuite
             HasTextColor = true,
             BackgroundColor = new Rgb(30, 34, 40),
         };
-        Check.Equal(1, OcrTextTransform.SmartTexts(new[] { "A", "B" },
+        Check.Equal(1, OcrTextTransform.SmartTexts(new[] { "Alpha line", "Beta line" },
             new[] { first, second }).Count, "颜色用例两行合成一段");
-        OcrTransformResult merged = OcrTextTransform.Apply(new[] { "A", "B" },
+        OcrTransformResult merged = OcrTextTransform.Apply(new[] { "Alpha line", "Beta line" },
             new[] { first, second }, "smart", "none");
         OcrTextLine paragraph = merged.Layer[0];
         Check.Equal(2, paragraph.SourceLineQuads.Count, "合并段保留全部源行 quad");
@@ -255,7 +255,7 @@ internal static partial class CaptureProSuite
             "合并段底色取面积更大的第二行");
         Check.True(paragraph.SmartMergeTranslation, "智能合并段带 SmartMergeTranslation 标记");
 
-        TranslationOverlay overlay = TranslationLayout.Prepare(new[] { "A", "B" },
+        TranslationOverlay overlay = TranslationLayout.Prepare(new[] { "Alpha line", "Beta line" },
             new[] { first, second }, TranslationLayout.SmartMerge);
         TranslationOverlay replaced = TranslationLayout.ReplaceTexts(overlay, new[] { "译文" });
         Check.Equal(1, replaced.Layer.Count, "译文替换保持段落数");

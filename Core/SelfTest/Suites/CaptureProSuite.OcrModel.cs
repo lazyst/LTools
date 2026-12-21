@@ -327,15 +327,15 @@ internal static partial class CaptureProSuite
         {
             new OcrLineBox
             {
-                Text = "A",
-                Quad = TextQuad.FromRect(10, 10, 60, 20),
+                Text = "Alpha line",
+                Quad = TextQuad.FromRect(10, 10, 80, 20),
                 Direction = OcrTextDirection.Horizontal,
                 Score = 0.8,
                 ConfidenceKnown = true,
             },
             new OcrLineBox
             {
-                Text = "B",
+                Text = "Beta line",
                 Quad = TextQuad.FromRect(10, 32, 80, 20),
                 Direction = OcrTextDirection.Vertical,
                 Score = 0.6,
@@ -366,7 +366,8 @@ internal static partial class CaptureProSuite
         }
 
         // 保留换行：逐行保留原 quad 与源行索引
-        OcrTransformResult keep = OcrTextTransform.Apply(new[] { "A", "B" }, layer, "keep", "none");
+        OcrTransformResult keep = OcrTextTransform.Apply(new[] { "Alpha line", "Beta line" }, layer,
+            "keep", "none");
         Check.Equal(2, keep.Layer.Count, "保留换行行数不变");
         Check.True(keep.Layer[1].Quad.Equals(boxes[1].Quad), "保留换行保留原 quad");
         Check.Equal(OcrTextDirection.Vertical, keep.Layer[1].Direction, "保留换行保留方向");
@@ -375,29 +376,37 @@ internal static partial class CaptureProSuite
         Check.True(keep.Layer[1].SourceLineIndices.Count == 1 && keep.Layer[1].SourceLineIndices[0] == 1,
             "保留换行保留源行索引 = 1");
 
-        // 智能合并：并集 quad，方向/分值/置信度取首成员，源行索引汇总全部成员
-        OcrTransformResult smart = OcrTextTransform.Apply(new[] { "A", "B" }, layer, "smart", "none");
-        Check.Equal(1, smart.Layer.Count, "智能合并成一段");
-        Check.Equal(new Int32Rect(10, 10, 80, 42), smart.Layer[0].PixelBounds, "合并段框 = 成员并集");
-        Check.Equal(OcrTextDirection.Horizontal, smart.Layer[0].Direction, "合并段方向取首成员");
-        Check.Equal(0.8, smart.Layer[0].Score, "合并段分值取首成员");
-        Check.True(smart.Layer[0].ConfidenceKnown, "合并段置信度标记取首成员");
-        Check.True(smart.Layer[0].SourceLineIndices.Count == 2 &&
-                   smart.Layer[0].SourceLineIndices[0] == 0 &&
-                   smart.Layer[0].SourceLineIndices[1] == 1,
-            "合并段源行索引收集全部成员");
+        // 智能合并（P4）：水平行按版面成段；竖排行原样保留，不参与横排段落合并
+        OcrTransformResult smart = OcrTextTransform.Apply(new[] { "Alpha line", "Beta line" }, layer,
+            "smart", "none");
+        Check.Equal(2, smart.Layer.Count, "智能合并：水平行成段、竖排行原样保留");
+        Check.Equal(new Int32Rect(10, 10, 80, 20), smart.Layer[0].PixelBounds, "水平单行段框 = 自己");
+        Check.Equal(OcrTextDirection.Horizontal, smart.Layer[0].Direction, "水平段方向保留");
+        Check.Equal(0.8, smart.Layer[0].Score, "水平段分值保留");
+        Check.True(smart.Layer[0].ConfidenceKnown, "水平段置信度标记保留");
+        Check.True(smart.Layer[0].SourceLineIndices.Count == 1 &&
+                   smart.Layer[0].SourceLineIndices[0] == 0,
+            "水平段源行索引 = 0");
+        Check.Equal(new Int32Rect(10, 32, 80, 20), smart.Layer[1].PixelBounds, "竖排行保留原 quad");
+        Check.Equal(OcrTextDirection.Vertical, smart.Layer[1].Direction, "竖排行保留方向");
+        Check.Equal(0.6, smart.Layer[1].Score, "竖排行保留分值");
+        Check.True(smart.Layer[1].ConfidenceKnown, "竖排行保留置信度标记");
+        Check.True(smart.Layer[1].SourceLineIndices.Count == 1 &&
+                   smart.Layer[1].SourceLineIndices[0] == 1,
+            "竖排行保留源行索引 = 1");
 
         // 翻译排版与替换译文：quad 与元数据不丢
-        TranslationOverlay overlay = TranslationLayout.Prepare(new[] { "A", "B" }, layer,
+        TranslationOverlay overlay = TranslationLayout.Prepare(new[] { "Alpha line", "Beta line" }, layer,
             TranslationLayout.SmartMerge);
-        Check.Equal(1, overlay.Layer.Count, "翻译智能合并成一段");
+        Check.Equal(2, overlay.Layer.Count, "翻译智能合并保留水平段 + 竖排行");
         TranslationOverlay replaced = TranslationLayout.ReplaceTexts(overlay, new[] { "译文" });
         Check.Equal("译文", replaced.Layer[0].Text, "替换后文本换成译文");
         Check.True(replaced.Layer[0].Quad.Equals(overlay.Layer[0].Quad), "替换译文保留段 quad");
         Check.Equal(OcrTextDirection.Horizontal, replaced.Layer[0].Direction, "替换译文保留方向");
         Check.Equal(0.8, replaced.Layer[0].Score, "替换译文保留分值");
         Check.True(replaced.Layer[0].ConfidenceKnown, "替换译文保留置信度标记");
-        Check.True(replaced.Layer[0].SourceLineIndices.Count == 2,
+        Check.True(replaced.Layer[0].SourceLineIndices.Count == 1 &&
+                   replaced.Layer[0].SourceLineIndices[0] == 0,
             "替换译文保留源行索引");
     }
 }

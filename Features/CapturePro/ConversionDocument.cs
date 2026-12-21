@@ -303,12 +303,19 @@ internal sealed class ConversionDocument
         return 0;
     }
 
-    /// <summary>这一行是不是列表项（行首有 <c>•·-*–</c> 或 <c>1.</c> / <c>1、</c> / <c>1)</c>）。</summary>
-    /// <remarks>智能排版（<c>OcrTextTransform</c>）用它判「列表行自己一段」，别再另写一套记号表。</remarks>
+    /// <summary>
+    /// 这一行是不是列表项：沿用上游 <c>listStart</c> 口径（<c>-*+•·●▪</c> 开头且后面是空白 / 行尾，
+    /// 或 <c>1.</c> / <c>1)</c> 后跟空白、<c>1、</c> 中文顿号编号），并保留旧版也认的 <c>–—</c>；
+    /// 纯数字 / 日期不算。
+    /// </summary>
     internal static bool StartsListItem(string text)
     {
-        StripListMark((text ?? "").Trim(), out ConversionKind kind);
-        return kind != ConversionKind.Paragraph;
+        string trimmed = (text ?? "").TrimStart();
+        if (trimmed.Length == 0) return false;
+        const string bullets = "-*+•·●▪–—";
+        if (bullets.IndexOf(trimmed[0]) >= 0)
+            return trimmed.Length == 1 || char.IsWhiteSpace(trimmed[1]);
+        return OcrLayoutAnalyzer.ListNumber(trimmed) >= 0;
     }
 
     /// <summary>去掉行首列表记号；返回去掉后的正文。</summary>
