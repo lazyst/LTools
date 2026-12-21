@@ -10,6 +10,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -44,8 +45,7 @@ internal static partial class Program
         var quadType = asm.GetType("LTools.Features.TextQuad")!;
         var textLineType = asm.GetType("LTools.Features.CapturePro.OcrTextLine")!;
 
-        MethodInfo run = recognizeType.GetMethod("Run", Stat,
-            null, new[] { typeof(BitmapSource), typeof(string) }, null)!;
+        MethodInfo run = recognizeType.GetMethod("Run", Stat)!;
         MethodInfo render = rendererType.GetMethods(Stat).Single(m =>
             m.Name == "Render" && m.GetParameters().Length == 9);
         MethodInfo smartTexts = transformType.GetMethods(Stat).Single(m =>
@@ -138,7 +138,7 @@ internal static partial class Program
                 Save(image, samplePath);
 
                 // 真识别（与产品结果窗 / 贴图 OCR 同一条链）
-                object result = run.Invoke(null, new object?[] { image, "v6small" })!;
+                object result = run.Invoke(null, new object?[] { image, "v6small", CancellationToken.None })!;
                 string error = Prop<string>(result, "Error") ?? "";
                 bool ok = (bool)Prop<object>(result, "Ok")!;
                 string engine = Prop<string>(result, "Engine") ?? "";

@@ -97,7 +97,7 @@
   - **已画注记在关闭态仍可见**：只铺一层不接鼠标、不参与选中的标注覆盖层（`CaptureOcrCanvas.SetAnnotationsOnly`），
     不产生选区 / 工具条，也不影响拖动 / 缩放；再开「显示文字」照常可划选、复制、标注。
   - 识别结果**只在「显示文字」文字层里可划选**（不再有第二个「始终可划选」设置口径）。
-  - 文字层、划选命中与填底都读同一份 `TextQuad`（源图坐标四角点，方向 / 分值 / 置信度随行保存，AABB 只从四点派生）；`OcrTextLine.SourceLineIndices` 保留合并前的源 OCR 行索引，`SourceLineQuads` / `SourceLineTextColors` 保留合并段逐源行几何与字色。贴图文字层的现有交互不变。
+  - 文字层、划选命中与填底都读同一份 `TextQuad`（源图坐标四角点，方向 / 分值 / 置信度随行保存，AABB 只从四点派生）；`OcrTextLine.SourceLineIndices` 保留合并前的源 OCR 行索引，`SourceLineQuads` / `SourceLineTextColors` 保留合并段逐源行几何与字色。贴图文字层的现有交互不变。识别 / 估色 / 回填任务带取消令牌：退出「显示文字」、换图、关窗或失败时取消在途任务（P7）。
   - 底图回填（P2）：`OcrBackfillPlanner`（quad 外扩短边 ×15% 夹 2–6px 再 +1px；合并段落铺整段 quad + 各源行外扩区）、`OcrPalette`（逐源行估字色 / 按 quad 估背景色）与 `OcrBackfillRenderer` 和结果窗 / 导出同一条链；画布在后台准备整张底图并按源图 / 几何 / DPR / 样式缓存（`OcrBackfillCacheKey`），就绪后一次铺出，不再逐行裁块模糊。
   - 排版（P3）：贴图文字层与结果窗 / 导出共用纯逻辑引擎 `OcrTypographyEngine` 的 `OcrLayoutPlan`（按源行槽位均衡折行、字号不超源行上限、放不下 16 次二分缩字到 6px、再放不下在图片边界与相邻段间隙内向下扩展、仍放不下标 `Overflowed` 且保留完整可复制文本、不裁剪）；竖排 / 旋转 / 四边投影按 3×3 单应矩阵绘制字形轮廓几何，颜色取 P2 逐源行 / 段落代表色并保持同段同色。画布只做 WPF 绘制、命中与计划 / 几何 LRU 缓存，缩放与 DPR 不改变断行与字号。
   - 版面分析（P4）：`OcrLayoutAnalyzer` 统一识别层的列 / 表格单元格 / 独立标签 / 列表项 / 阅读顺序 / 段落合并；smart merge 与翻译分组（`TranslationLayout.Prepare`）共用同一份结果，段落带 `SourceIndices`、`SourceLineQuads` 与逐源行颜色供回填 / 排版 / 命中复用，表格单元格保持独立块、不跨列合并；竖排 / 旋转 / 倾斜 quad 原样保留不参与横排合并。
@@ -120,6 +120,7 @@
   指针停在工具条矩形上时先摘掉穿透位。判定只有 `GlobalCanvasLayout.MouseTransparent`，16ms 轮询。
   **别用 `WM_NCHITTEST`**（`HTTRANSPARENT` 只在同线程内生效，跨进程不透）。
 - 穿透期间 `Window.IsActive` 可能停在 true，判「不抢前台」用 `GetForegroundWindow() != 窗口句柄`。
+- 工具 / 撤销快捷键先经 `GlobalCanvasLayout.EffectiveKey` 还原 `Key.ImeProcessed` 里的 `ImeProcessedKey`：中文输入法激活时字母键照样生效；文字输入态仍提前返回，不抢输入法组字。
 
 ## 3. 悬浮工具条
 

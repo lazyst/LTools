@@ -142,9 +142,19 @@ internal sealed class OcrBackfillCacheKey : IEquatable<OcrBackfillCacheKey>
 /// <summary>一次背景准备的缓存：键相同直接复用，键变化（或清空）就失效。</summary>
 internal sealed class OcrBackfillCache
 {
+    public const int Capacity = 1;
+
     private readonly object _sync = new();
     private OcrBackfillCacheKey? _key;
     private BitmapSource? _image;
+
+    public int Count
+    {
+        get
+        {
+            lock (_sync) return _key != null ? 1 : 0;
+        }
+    }
 
     public OcrBackfillCacheKey? Key
     {

@@ -199,9 +199,10 @@ internal static partial class Program
             Pump(settings);
             Pump(settings);
 
-            var nav = (StackPanel)(settings.FindName("NavList")
-                ?? throw new InvalidOperationException("找不到导航列表"));
-            var trayNav = nav.Children.OfType<RadioButton>()
+            ForceForeground(settings);
+            Pump(settings);
+
+            var trayNav = FindAll<RadioButton>(settings)
                 .FirstOrDefault(rb => rb.Tag is string tag && tag == "tray");
             Check(trayNav != null, "左栏有「托盘菜单」导航项");
             if (trayNav == null) return;

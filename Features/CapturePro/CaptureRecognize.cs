@@ -5,6 +5,7 @@ using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -57,11 +58,11 @@ internal sealed class RecognizeResult
 internal static class CaptureRecognize
 {
     /// <summary>识别一张图（<paramref name="engine"/> 同「文字识别」的引擎参数；null = 系统 OCR）。</summary>
-    public static RecognizeResult Run(BitmapSource image, string? engine) =>
-        RunCore(image, engine, ToBitmap,
+    public static RecognizeResult Run(BitmapSource image, string? engine, CancellationToken token = default) =>
+        RunCore(image, engine, source => ToBitmap(source, token),
             (bitmap, selected) => OcrLayout.Read(bitmap, selected),
-            (lines, bitmap) => OcrTextLayer.Build(lines, OcrImage.From(bitmap)),
-            ReadQr);
+            (lines, bitmap) => OcrTextLayer.Build(lines, OcrImage.From(bitmap), token),
+            ReadQr, token);
 
     /// <summary>
     /// 测试接缝：解码只发生一次，OCR / 估色 / 二维码共用同一张 GDI+ 位图。
@@ -70,8 +71,10 @@ internal static class CaptureRecognize
         Func<BitmapSource, Bitmap> decode,
         Func<Bitmap, string?, IReadOnlyList<OcrLineBox>> readOcr,
         Func<IReadOnlyList<OcrLineBox>, Bitmap, IReadOnlyList<OcrTextLine>> buildLayer,
-        Func<Bitmap, (string Text, string Type)> readQr)
+        Func<Bitmap, (string Text, string Type)> readQr,
+        CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
         var watch = Stopwatch.StartNew();
 
         IReadOnlyList<OcrLineBox> lines = Array.Empty<OcrLineBox>();
@@ -81,9 +84,14 @@ internal static class CaptureRecognize
         // 一张 GDI+ 位图跑三样：OCR、文字层估色、二维码（共享同一次解码）
         using (Bitmap bitmap = decode(image))
         {
+            token.ThrowIfCancellationRequested();
             try
             {
                 lines = readOcr(bitmap, engine);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                throw;
             }
             catch (Exception ex)
             {
@@ -91,16 +99,22 @@ internal static class CaptureRecognize
                 error = ex.Message;
             }
 
+            token.ThrowIfCancellationRequested();
             try
             {
                 // 估色要逐像素采样，放到后台（本方法本来就在后台线程），失败只影响颜色
                 layer = buildLayer(lines, bitmap);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                throw;
             }
             catch (Exception ex)
             {
                 AppLog.Warn("CapturePro.Recognize", "文字层估色失败：" + ex.Message);
             }
 
+            token.ThrowIfCancellationRequested();
             string qrText = "", qrType = "";
             try
             {
@@ -108,12 +122,17 @@ internal static class CaptureRecognize
                 qrText ??= "";
                 qrType ??= "";
             }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                throw;
+            }
             catch (Exception ex)
             {
                 // 二维码识别失败从来不算错误（截图里没有码是常态）
                 AppLog.Warn("CapturePro.Recognize", "二维码识别失败：" + ex.Message);
             }
 
+            token.ThrowIfCancellationRequested();
             return new RecognizeResult
             {
                 Text = string.Join("\n", lines.Select(l => l.Text)),
@@ -142,8 +161,9 @@ internal static class CaptureRecognize
     /// 把成品位图转成 GDI+ 位图（OCR 与二维码两套底层都吃 <see cref="Bitmap"/>）。
     /// 直接把 WPF 像素按 BGRA32 拷进 GDI+ 位图，不再走 PNG 编解码。
     /// </summary>
-    public static Bitmap ToBitmap(BitmapSource image)
+    public static Bitmap ToBitmap(BitmapSource image, CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
         int width = image.PixelWidth;
         int height = image.PixelHeight;
         if (width <= 0 || height <= 0) throw new ArgumentException("图像尺寸无效。", nameof(image));
@@ -154,6 +174,7 @@ internal static class CaptureRecognize
             ? image
             : new FormatConvertedBitmap(image, PixelFormats.Bgra32, null, 0);
         source.CopyPixels(pixels, stride, 0);
+        token.ThrowIfCancellationRequested();
 
         var bitmap = new Bitmap(width, height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
         try
@@ -163,13 +184,17 @@ internal static class CaptureRecognize
             try
             {
                 for (int y = 0; y < height; y++)
+                {
+                    if ((y & 63) == 0) token.ThrowIfCancellationRequested();
                     Marshal.Copy(pixels, y * stride, IntPtr.Add(data.Scan0, y * data.Stride), stride);
+                }
             }
             finally
             {
                 bitmap.UnlockBits(data);
             }
 
+            token.ThrowIfCancellationRequested();
             return bitmap;
         }
         catch

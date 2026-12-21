@@ -248,12 +248,15 @@ internal static partial class Program
         private readonly TcpListener _listener;
         private readonly Thread _thread;
         private readonly Func<string, int, NetworkStream, CancellationToken, Task> _respond;
+        private readonly Action? _onAccepted;
         private readonly CancellationTokenSource _cts = new();
         private int _requests;
 
-        public FakeStreamingServer(Func<string, int, NetworkStream, CancellationToken, Task> respond)
+        public FakeStreamingServer(Func<string, int, NetworkStream, CancellationToken, Task> respond,
+            Action? onAccepted = null)
         {
             _respond = respond;
+            _onAccepted = onAccepted;
             _listener = new TcpListener(IPAddress.Loopback, 0);
             _listener.Start();
             _thread = new Thread(AcceptLoop) { IsBackground = true };
@@ -279,6 +282,7 @@ internal static partial class Program
                     return;
                 }
 
+                _onAccepted?.Invoke();
                 _ = Task.Run(() => ServeAsync(client));
             }
         }

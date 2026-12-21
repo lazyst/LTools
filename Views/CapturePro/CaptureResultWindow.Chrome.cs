@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -116,11 +117,13 @@ public partial class CaptureResultWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        // 关窗：取消在途识别与翻译，停掉增量发布定时器，释放画布缓存；不再碰界面。
+        _recognizeCts?.Cancel();
         base.OnClosed(e);
 
-        // 关窗要取消还在飞的翻译请求，并停掉增量发布定时器；不再碰界面。
         ShutdownTranslationSession();
         OcrCanvas.TranslationSelectionChanged -= OnCanvasTranslationSelectionChanged;
+        OcrCanvas.ReleaseCaches();
         ClosePreview();
     }
 }

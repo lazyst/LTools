@@ -29,12 +29,17 @@ internal static class OcrTextPaint
     private static readonly Typeface Face = new(Family, FontStyles.Normal, FontWeights.Normal,
         FontStretches.Normal);
 
+    public const int GlyphCacheCapacity = 256;
+    public const int ProjectedCacheCapacity = 384;
+    public const int MeasurerCacheCapacity = 512;
+    public const int BrushCacheCapacity = 256;
+
     private static readonly OcrLruCache<(string Text, double Size, double Spacing), Geometry> GlyphCache =
-        new(256);
+        new(GlyphCacheCapacity);
 
-    private static readonly OcrLruCache<ProjectedKey, Geometry> ProjectedCache = new(384);
+    private static readonly OcrLruCache<ProjectedKey, Geometry> ProjectedCache = new(ProjectedCacheCapacity);
 
-    private static readonly Dictionary<Rgb, SolidColorBrush> BrushCache = new();
+    private static readonly OcrLruCache<Rgb, Brush> BrushCache = new(BrushCacheCapacity);
 
     private static readonly WpfMeasurer Wpf = new();
 
@@ -47,10 +52,27 @@ internal static class OcrTextPaint
 
     public static int GeometryCacheCount => GlyphCache.Count + ProjectedCache.Count;
 
+    public static int GlyphCacheCount => GlyphCache.Count;
+
+    public static int ProjectedCacheCount => ProjectedCache.Count;
+
+    public static int BrushCacheCount => BrushCache.Count;
+
+    public static int MeasurerCacheCount => Wpf.Count;
+
     public static void ClearGeometryCache()
     {
         GlyphCache.Clear();
         ProjectedCache.Clear();
+    }
+
+    /// <summary>清掉全部静态缓存（几何 / 投影 / 画刷 / 度量；自测与极端内存回收用）。</summary>
+    public static void ClearCaches()
+    {
+        GlyphCache.Clear();
+        ProjectedCache.Clear();
+        BrushCache.Clear();
+        Wpf.Clear();
     }
 
     /// <summary>按当前行内容 / 几何 / 原文或译文标记生成排版计划（全计划在源图像素下，不依赖 DPR / 缩放）。</summary>
@@ -70,6 +92,18 @@ internal static class OcrTextPaint
             AvoidRects = avoid,
             IsParagraph = isParagraph,
         });
+
+    /// <summary>在后台线程预热计划的字形 / 投影几何与画刷（冻结后可跨线程绘制）。</summary>
+    public static void Warm(OcrLayoutPlan? plan)
+    {
+        if (plan == null) return;
+        foreach (OcrLayoutLine row in plan.Lines)
+        {
+            if (string.IsNullOrEmpty(row.Text)) continue;
+            _ = ProjectedGeometry(row);
+            _ = Brush(row.TextColor);
+        }
+    }
 
     /// <summary>画一个排版计划：每行取字形轮廓几何，套该行投影矩阵后填当前颜色。</summary>
     public static void Paint(DrawingContext dc, OcrLayoutPlan? plan)
@@ -122,15 +156,13 @@ internal static class OcrTextPaint
     public static Rect RowRectBounds(OcrLayoutLine row, Rect localRect) =>
         row.Transform.BoundsOf(localRect);
 
-    /// <summary>字色 / 底色用的画刷（冻结并缓存，绘制时不再新建）。</summary>
-    public static Brush Brush(Rgb color)
+    /// <summary>字色 / 底色用的画刷（冻结并缓存，绘制时不再新建；LRU 有上限）。</summary>
+    public static Brush Brush(Rgb color) => BrushCache.GetOrAdd(color, key =>
     {
-        if (BrushCache.TryGetValue(color, out SolidColorBrush? cached)) return cached;
-        var brush = new SolidColorBrush(color.ToColor());
+        var brush = new SolidColorBrush(key.ToColor());
         brush.Freeze();
-        BrushCache[color] = brush;
         return brush;
-    }
+    });
 
     public static FormattedText Create(string content, double size, double pixelsPerDip) =>
         new(content ?? "", CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, Face,
@@ -160,6 +192,8 @@ internal static class OcrTextPaint
         if (baseGeometry == null || baseGeometry.IsEmpty()) return Geometry.Empty;
         if (projection.IsAffine)
         {
+            Geometry? baked = TryBakeAffineGeometry(baseGeometry, projection);
+            if (baked != null) return baked;
             var group = new GeometryGroup();
             group.Children.Add(baseGeometry);
             group.Transform = new MatrixTransform(new Matrix(projection.M11, projection.M12,
@@ -169,6 +203,72 @@ internal static class OcrTextPaint
         }
 
         return ProjectPerspective(baseGeometry, projection);
+    }
+
+    /// <summary>
+    /// 把仿射投影直接烘进字形轮廓（冻结 StreamGeometry）。逐帧绘制时不再对 GeometryGroup 做变换，
+    /// 4K 多行文字缩放 / 平移能明显减少 WPF 栅格化开销；遇到无法烘焙的段类型时回退到变换组。
+    /// </summary>
+    private static Geometry? TryBakeAffineGeometry(Geometry source, OcrProjection projection)
+    {
+        PathGeometry path;
+        try
+        {
+            path = PathGeometry.CreateFromGeometry(source);
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
+
+        var stream = new StreamGeometry { FillRule = path.FillRule };
+        using (StreamGeometryContext context = stream.Open())
+        {
+            foreach (PathFigure figure in path.Figures)
+            {
+                context.BeginFigure(projection.Map(figure.StartPoint), figure.IsFilled, figure.IsClosed);
+                foreach (PathSegment segment in figure.Segments)
+                {
+                    switch (segment)
+                    {
+                        case LineSegment line:
+                            context.LineTo(projection.Map(line.Point), line.IsStroked, false);
+                            break;
+                        case PolyLineSegment polyLine:
+                            context.PolyLineTo(MapPoints(polyLine.Points, projection), polyLine.IsStroked, false);
+                            break;
+                        case BezierSegment bezier:
+                            context.BezierTo(projection.Map(bezier.Point1), projection.Map(bezier.Point2),
+                                projection.Map(bezier.Point3), bezier.IsStroked, false);
+                            break;
+                        case PolyBezierSegment polyBezier:
+                            context.PolyBezierTo(MapPoints(polyBezier.Points, projection), polyBezier.IsStroked,
+                                false);
+                            break;
+                        case QuadraticBezierSegment quadratic:
+                            context.QuadraticBezierTo(projection.Map(quadratic.Point1),
+                                projection.Map(quadratic.Point2), quadratic.IsStroked, false);
+                            break;
+                        case PolyQuadraticBezierSegment polyQuadratic:
+                            context.PolyQuadraticBezierTo(MapPoints(polyQuadratic.Points, projection),
+                                polyQuadratic.IsStroked, false);
+                            break;
+                        default:
+                            return null;
+                    }
+                }
+            }
+        }
+
+        stream.Freeze();
+        return stream;
+    }
+
+    private static Point[] MapPoints(PointCollection points, OcrProjection projection)
+    {
+        var mapped = new Point[points.Count];
+        for (int i = 0; i < points.Count; i++) mapped[i] = projection.Map(points[i]);
+        return mapped;
     }
 
     private static Geometry BaseGeometry(string text, double fontSize, double letterSpacing)
@@ -266,18 +366,32 @@ internal static class OcrTextPaint
     /// <summary>真实 WPF 度量适配：FormattedText 量宽 / 行高，BuildGeometry 取墨水厚度。</summary>
     private sealed class WpfMeasurer : IOcrTextMeasurer
     {
-        private readonly OcrLruCache<(string Text, double Size, double Spacing), OcrTextMetrics> _cache =
-            new(512);
+        private readonly OcrLruCache<(string Text, double Size, double Spacing, bool Ink), OcrTextMetrics> _cache =
+            new(MeasurerCacheCapacity);
 
-        public OcrTextMetrics Measure(string text, double fontSize, double letterSpacing)
+        public int Count => _cache.Count;
+
+        public void Clear() => _cache.Clear();
+
+        public OcrTextMetrics Measure(string text, double fontSize, double letterSpacing) =>
+            MeasureCoreCached(text, fontSize, letterSpacing, wantInk: true);
+
+        public OcrTextMetrics MeasureAdvance(string text, double fontSize, double letterSpacing) =>
+            MeasureCoreCached(text, fontSize, letterSpacing, wantInk: false);
+
+        private OcrTextMetrics MeasureCoreCached(string text, double fontSize, double letterSpacing,
+            bool wantInk)
         {
             text ??= "";
             fontSize = Math.Max(1, fontSize);
-            var key = (text, Math.Round(fontSize, 4), Math.Round(letterSpacing, 4));
-            return _cache.GetOrAdd(key, _ => MeasureCore(text, fontSize, letterSpacing));
+            // 单字符（绝大多数折行 / 前缀宽度度量）的宽度与字距无关：键里不记字距，跨行命中。
+            double keySpacing = text.Length <= 1 ? 0 : Math.Round(letterSpacing, 4);
+            var key = (text, Math.Round(fontSize, 4), keySpacing, wantInk);
+            return _cache.GetOrAdd(key, _ => MeasureCore(text, fontSize, keySpacing, wantInk));
         }
 
-        private static OcrTextMetrics MeasureCore(string text, double fontSize, double letterSpacing)
+        private static OcrTextMetrics MeasureCore(string text, double fontSize, double letterSpacing,
+            bool wantInk)
         {
             if (text.Length == 0)
             {
@@ -291,16 +405,21 @@ internal static class OcrTextPaint
                            Math.Max(0, letterSpacing) * Math.Max(0, graphemeCount - 1);
             double inkWidth = formatted.Width;
             double inkHeight = 0;
-            if (!string.IsNullOrWhiteSpace(text))
+            if (wantInk && !string.IsNullOrWhiteSpace(text))
             {
                 try
                 {
-                    Geometry? geometry = formatted.BuildGeometry(new Point(0, 0));
+                    // 墨水厚度只用于源行度量（em 比例，与字号线性相关）：用 ≤24px 的探针字号建一次
+                    // 轮廓再按比例换算，避免每行在 100px 下构建整段字形路径拖慢首帧布局。
+                    double probeSize = Math.Min(fontSize, 24.0);
+                    double scale = fontSize / probeSize;
+                    FormattedText probe = probeSize == fontSize ? formatted : Create(text, probeSize, 1.0);
+                    Geometry? geometry = probe.BuildGeometry(new Point(0, 0));
                     if (geometry != null && !geometry.IsEmpty())
                     {
                         Rect bounds = geometry.Bounds;
-                        if (bounds.Width > 0) inkWidth = bounds.Width;
-                        if (bounds.Height > 0) inkHeight = bounds.Height;
+                        if (bounds.Width > 0) inkWidth = bounds.Width * scale;
+                        if (bounds.Height > 0) inkHeight = bounds.Height * scale;
                     }
                 }
                 catch (Exception)

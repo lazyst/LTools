@@ -81,6 +81,7 @@ internal static partial class CaptureProSuite
         cases.Add(new("capturePro", "翻译：SSE 流式 / 回退 / 并发调度 / 重试 / 429 / 缓存（P5）", TranslationPipelineCases));
         cases.Add(new("capturePro", "识别：文字排版 / 标点转换（基线 / 智能分段 / 并集框）", TextTransformCases));
         cases.Add(new("capturePro", "翻译：译文交互 / 贴图翻译状态机 / 持久化载荷（P6）", TranslationInteractionCases));
+        cases.Add(new("capturePro", "性能：缓存上限 / LRU / 50 图切换 / 取消令牌（P7）", PerformanceCacheCases));
         cases.Add(new("capturePro", "翻译：版面处理 / 译文渲图（并集框 / 中位字号 / 像素）", TranslationImageCases));
         cases.Add(new("capturePro", "LaTeX：公式行识别 / 围栏 / 定界符 / 退回原文", LatexSourceCases));
         cases.Add(new("capturePro", "贴图历史：剪枝 / 缩略图 / 来源 / 摘要", PinStoreCases));

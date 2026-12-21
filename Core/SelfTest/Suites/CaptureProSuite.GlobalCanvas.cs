@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Media;
 using LTools.Features.CapturePro;
 
@@ -23,6 +24,14 @@ internal static partial class CaptureProSuite
 {
     private static void GlobalCanvasLayoutCases()
     {
+        // ============ 输入法包裹的按键还原真实键 ============
+        Check.Equal(Key.V, GlobalCanvasLayout.EffectiveKey(Key.ImeProcessed, Key.V),
+            "ImeProcessed 取 ImeProcessedKey（V）");
+        Check.Equal(Key.Z, GlobalCanvasLayout.EffectiveKey(Key.ImeProcessed, Key.Z),
+            "ImeProcessed 取 ImeProcessedKey（Z）");
+        Check.Equal(Key.P, GlobalCanvasLayout.EffectiveKey(Key.P, Key.None),
+            "非 ImeProcessed 保持原键");
+
         // ============ 缩放：exp(amount × 0.001)，夹 0.1–8 ============
         Check.Equal(1.0, GlobalCanvasLayout.ZoomAfterWheel(1, 0), "滚轮增量 0 不改缩放");
         Check.True(Math.Abs(GlobalCanvasLayout.ZoomAfterWheel(1, 120) - Math.Exp(0.12)) < 1e-9,

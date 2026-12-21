@@ -92,9 +92,8 @@ internal static partial class Program
         PumpFor(140);
         Check(window.IsActive, "全屏画布拿到前台 / 键盘焦点（真键盘注入靠它）");
 
-        // 输入法会把注入的字母吃掉（Key.ImeProcessed，中文模式下 P / V 都到不了窗口）；
-        // 这一段只按字母键、文字直接写进 TextEntry，所以关掉输入法。
-        System.Windows.Input.InputMethod.SetIsInputMethodEnabled(window, false);
+        // 这一段只按字母键 / Enter，文字直接写进 TextEntry；系统输入法即使停在中文模式
+        // （前面的真 Shift 会切中英，字母变成 Key.ImeProcessed），窗口也按 ImeProcessedKey 处理。
 
         try
         {
@@ -426,6 +425,9 @@ internal static partial class Program
             long backEx = GetWindowLongPtr(hwnd, GwlExstyle).ToInt64();
             Check((backEx & WsExNoactivate) == 0, "切回后去掉 WS_EX_NOACTIVATE");
             Check((backEx & ExTransparent) == 0, "切回后去掉 WS_EX_TRANSPARENT（画布照常吃鼠标）");
+            // 穿透探针关闭后前台可能留给终端：后面的键盘注入（Enter）要先拿回前台。
+            ForceForeground(window);
+            PumpFor(120);
 
             // ============ 11) 文字工具：就地输入 → Enter 落地 ============
             Call(window, "SetTool", Enum.Parse(toolType, "Text"));

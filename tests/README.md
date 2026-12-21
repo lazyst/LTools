@@ -63,7 +63,9 @@ dotnet run --no-build -- behavior     # 只跑一段（改哪块跑哪段）
 | `nav` | 设置左栏「截图 Pro」分组：结构 / 八个子页可见性 / **「文字识别」是一级页且与截图 Pro 互斥** / **「热键」父项 + 三个子页（预设组 / 键鼠回放 / 截图热键），全局截图热键入口已搬出截图 Pro 常规页** / **「动作」下「暂存区」页、动作管理右上角按钮跳转与搜索索引** / 记住上次子页 / 展开与当前页落盘 / **重开设置后按记录展开、点一下收起、再点一下展开** / 控件归属子页 |
 | `recapture` | 重新截图（原位重抓）：选区 / 标注 / 撤销栈保留 / 只换底图 / 覆盖层不进画面 |
 | `result` | 识别结果窗：页签与各页内容 / 最小化·最大化（铺满工作区）/ 原文栏（1:1 左右 · 上下 · 缩放 + 弹出）/ 排版 / 翻译 / 文档导出 |
-| `ocrbaseline` | OCR 回填 P1 固定样本基线：真 WPF 渲染 10 个样本 → 真识别（`v6small`）→ 量 coverage / meanIoU / backgroundResidual / mergeError / overflowLongLines；证据写 `%TEMP%\opencode\ocr-backfill-p1\`，口径见 `tests/ocr-backfill-samples/README.md` |
+| `ocrbaseline` | OCR 回填固定样本基线：真 WPF 渲染 10 个样本 → 真识别（`v6small`）→ 量 coverage / meanIoU / backgroundResidual / mergeError / overflowLongLines；证据写 `%TEMP%\opencode\ocr-backfill-p4\`，口径见 `tests/ocr-backfill-samples/README.md` |
+| `perf` | P7 性能探针：4K（3840×2160）24 行长行首次回填后台完成与 UI 心跳最大阻塞（≤50ms）、真 WPF 缩放 / 平移帧工作 p95（≤16.7ms）与合成帧间隔、本地假流式端点翻译首请求开销（≤100ms）/ 首 delta 到画布（≤50ms）、切 50 / 100 张图缓存计数封顶；证据写 `%TEMP%\opencode\ocr-backfill-p7\perf.json` 与 `perf.md` |
+| `matrix` | P7 DPI / zoom 回归矩阵：进程内 DPI 100/125/150/200 × zoom 0.5/1/1.25/2 真窗口核对断行 100% 一致、字号比例误差 ≤0.1%、缩放重新栅格非位图拉伸、暗色主题、长文 / 4K 导出；证据写 `%TEMP%\opencode\ocr-backfill-p7\matrix.json`、`matrix.md` 与 `matrix/*.png` |
 | `picker` | 取色 / 坐标卡：选择工具下跟着光标 / 11×11 放大预览 / X·Y 坐标 / 色带与字色 / 显示时机 / Shift+P 相对坐标 |
 | 不带参数 | 上面全部 + 覆盖层主链路（选区 / 标注 / 样式 / 多选 / 取色·坐标卡 / 贴图 / 识别 / 转换 / 翻译 / PDF…） |
 

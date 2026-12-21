@@ -192,10 +192,14 @@ public partial class GlobalCanvasWindow : Window
         // 正在输入文字：Enter / Shift+Enter / Esc 归输入框
         if (_textEditing) return;
 
+        // 中文输入法激活时字母 / 编辑键会变成 Key.ImeProcessed，真实按键放在 ImeProcessedKey；
+        // 工具快捷键与撤销 / 重做照常按实际键处理（输入文字时上面已提前返回，不抢输入法）。
+        Key key = GlobalCanvasLayout.EffectiveKey(e.Key, e.ImeProcessedKey);
+
         // 取色中：Esc 只退出取色（照上游 eventFilter）
         if (_pickerSampling)
         {
-            if (e.Key == Key.Escape)
+            if (key == Key.Escape)
             {
                 EndPicker();
                 if (_colorTarget != CaptureTool.Picker) SetTool(_colorTarget);
@@ -208,7 +212,7 @@ public partial class GlobalCanvasWindow : Window
         bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
         bool alt = (Keyboard.Modifiers & ModifierKeys.Alt) != 0;
 
-        if (e.Key == Key.Escape)
+        if (key == Key.Escape)
         {
             CommitText();
             CancelGesture();
@@ -217,7 +221,7 @@ public partial class GlobalCanvasWindow : Window
             return;
         }
 
-        if (e.Key is Key.Delete or Key.Back)
+        if (key is Key.Delete or Key.Back)
         {
             DeleteSelection();
             e.Handled = true;
@@ -226,16 +230,16 @@ public partial class GlobalCanvasWindow : Window
 
         if (ctrl)
         {
-            if (shift && e.Key == Key.Z) { ResetCanvas(); e.Handled = true; return; }
-            if (e.Key == Key.Z) { Undo(); e.Handled = true; return; }
-            if (e.Key == Key.Y) { Redo(); e.Handled = true; return; }
+            if (shift && key == Key.Z) { ResetCanvas(); e.Handled = true; return; }
+            if (key == Key.Z) { Undo(); e.Handled = true; return; }
+            if (key == Key.Y) { Redo(); e.Handled = true; return; }
             return;
         }
 
         if (alt) return;
 
         // 绘图工具快捷键（照上游 DrawingShortcutSettings 的默认值）
-        CaptureTool? tool = e.Key switch
+        CaptureTool? tool = key switch
         {
             Key.V => CaptureTool.Select,
             Key.D1 or Key.NumPad1 => CaptureTool.Shape,

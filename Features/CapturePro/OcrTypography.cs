@@ -25,6 +25,10 @@ internal readonly record struct OcrTextMetrics(double Width, double Height, doub
 internal interface IOcrTextMeasurer
 {
     OcrTextMetrics Measure(string text, double fontSize, double letterSpacing);
+
+    /// <summary>只量宽 / 行高（不需要墨水厚度）：默认回退 <see cref="Measure"/>，假度量无需单独实现。</summary>
+    OcrTextMetrics MeasureAdvance(string text, double fontSize, double letterSpacing) =>
+        Measure(text, fontSize, letterSpacing);
 }
 
 /// <summary>
@@ -474,7 +478,7 @@ internal static class OcrTypographyEngine
             blockHeight = 0;
             if (fontSize <= 0) return null;
             double spacing = sourceSpacing * (fontSize / fontSizeCap);
-            double naturalHeight = Math.Max(1, measurer.Measure("Ag", fontSize, 0).Height);
+            double naturalHeight = Math.Max(1, measurer.MeasureAdvance("Ag", fontSize, 0).Height);
             double advance = sourceRows.Count >= 2
                 ? Math.Max(naturalHeight, sourceAdvance * (fontSize / fontSizeCap))
                 : naturalHeight;
@@ -767,7 +771,8 @@ internal static class OcrTypographyEngine
             double weight = Math.Max(1, row.Slot.Width);
             if (segment.Length > 0)
             {
-                OcrTextMetrics metrics = measurer.Measure(segment, referenceSize, 0);
+                // 宽度只要前进宽度（不走字形轮廓）；墨水厚度沿用参考行高的 em 比例。
+                OcrTextMetrics metrics = measurer.MeasureAdvance(segment, referenceSize, 0);
                 double widthEm = metrics.Width / referenceSize;
                 if (widthEm > 1e-6 && row.Slot.Width > 0)
                 {
@@ -776,7 +781,7 @@ internal static class OcrTypographyEngine
                         capByWidth = Math.Min(capByWidth, widthCap);
                 }
 
-                double rowInk = metrics.InkHeight > 0 ? metrics.InkHeight / referenceSize : inkHeightEm;
+                double rowInk = reference.InkHeight > 0 ? reference.InkHeight / referenceSize : inkHeightEm;
                 weightedInk += rowInk * weight;
                 inkWeight += weight;
             }
@@ -793,7 +798,7 @@ internal static class OcrTypographyEngine
                 string segment = segments[i].Trim();
                 int graphemes = CountGraphemes(segment);
                 if (graphemes <= 1) continue;
-                double natural = measurer.Measure(segment, cap, 0).Width;
+                double natural = measurer.MeasureAdvance(segment, cap, 0).Width;
                 double extra = rows[i].Slot.Width - natural;
                 if (extra <= 0) continue;
                 double weight = Math.Max(1, rows[i].Slot.Width);
@@ -805,6 +810,7 @@ internal static class OcrTypographyEngine
         if (spacingWeight > 0) spacingPx = weightedSpacing / spacingWeight;
         spacingPx = Math.Clamp(spacingPx, 0, cap * 0.5);
         if (inkWeight > 0) inkHeightEm = weightedInk / inkWeight;
+        if (!double.IsFinite(inkHeightEm) || inkHeightEm <= 0) inkHeightEm = 0.72;
 
         return new OcrSourceMetrics(
             cap,
@@ -1038,7 +1044,7 @@ internal static class OcrTypographyEngine
         // 硬换行数超过源行槽数：本字号无法维持源行节奏，交给通用折行 / 二分缩字。
         if (SplitHardLines(content).Count > rowCount) return false;
         string flattened = content;
-        double remainingNatural = measurer.Measure(flattened, fontSize, spacing).Width;
+        double remainingNatural = measurer.MeasureAdvance(flattened, fontSize, spacing).Width;
         double remainingSlotWidth = rows.Sum(r => Math.Max(0, r.Slot.Width));
         int lineIndex = 0;
         int cursor = 0;
@@ -1073,7 +1079,7 @@ internal static class OcrTypographyEngine
             if (trimmed.Length > 0)
             {
                 OcrWrapRow row = MeasureRow(cursor + trimmedStart, trimmed, fontSize, spacing,
-                    measurer.Measure(trimmed, fontSize, spacing).Height, measurer);
+                    measurer.MeasureAdvance(trimmed, fontSize, spacing).Height, measurer);
                 if (row.Width > slot.Slot.Width + FitEpsilon)
                     return false;
                 result.Add(row);
@@ -1085,7 +1091,7 @@ internal static class OcrTypographyEngine
 
             cursor += take;
             remainingNatural = cursor < flattened.Length
-                ? measurer.Measure(flattened[cursor..], fontSize, spacing).Width
+                ? measurer.MeasureAdvance(flattened[cursor..], fontSize, spacing).Width
                 : 0;
             remainingSlotWidth -= slot.Slot.Width;
             lineIndex++;
@@ -1115,7 +1121,7 @@ internal static class OcrTypographyEngine
         {
             int b0 = boundaries[gi], b1 = boundaries[gi + 1];
             string grapheme = text[b0..b1];
-            double gw = measurer.Measure(grapheme, fontSize, spacing).Width;
+            double gw = measurer.MeasureAdvance(grapheme, fontSize, spacing).Width;
             double next = width + gw;
             if (gi > 0) next += spacing;
             // 至少给剩余行留出字符（不能把文本全吃光）。
@@ -1142,7 +1148,7 @@ internal static class OcrTypographyEngine
     private static OcrWrapRow MeasureRow(int start, string text, double fontSize, double letterSpacing,
         double measuredHeight, IOcrTextMeasurer measurer)
     {
-        OcrTextMetrics metrics = measurer.Measure(text, fontSize, letterSpacing);
+        OcrTextMetrics metrics = measurer.MeasureAdvance(text, fontSize, letterSpacing);
         double width = Math.Max(0, metrics.Width);
         double height = measuredHeight > 0 ? measuredHeight : Math.Max(1, metrics.Height);
         double[] prefix = ComputePrefixWidths(text, fontSize, letterSpacing, width, measurer);
@@ -1154,7 +1160,7 @@ internal static class OcrTypographyEngine
     {
         int graphemes = CountGraphemes(text);
         if (graphemes <= 1) return 0;
-        double natural = measurer.Measure(text, fontSize, 0).Width;
+        double natural = measurer.MeasureAdvance(text, fontSize, 0).Width;
         if (!(targetWidth > natural)) return 0;
         double spacing = (targetWidth - natural) / (graphemes - 1);
         spacing = Math.Floor(spacing * 64.0) / 64.0;
@@ -1209,7 +1215,7 @@ internal static class OcrTypographyEngine
                     {
                         int b0 = boundaries[gi], b1 = boundaries[gi + 1];
                         string grapheme = paragraph[b0..b1];
-                        double gw = measurer.Measure(grapheme, fontSize, spacing).Width;
+                        double gw = measurer.MeasureAdvance(grapheme, fontSize, spacing).Width;
                         double next = used + gw + (any ? spacing : 0);
                         if (next > available + FitEpsilon && any)
                         {
@@ -1239,7 +1245,7 @@ internal static class OcrTypographyEngine
                     int trimStart = local + leading;
                     int trimLength = trailing - leading;
                     string trimmed = chunk.Substring(leading, trimLength);
-                    OcrTextMetrics measured = measurer.Measure(trimmed, fontSize, spacing);
+                    OcrTextMetrics measured = measurer.MeasureAdvance(trimmed, fontSize, spacing);
                     rows.Add(MeasureRow(paragraphStart + trimStart, trimmed, fontSize, spacing,
                         measured.Height, measurer));
                     local = endLocal;
@@ -1291,7 +1297,7 @@ internal static class OcrTypographyEngine
     {
         List<int> boundaries = GraphemeBoundaries(text);
         int count = Math.Max(0, boundaries.Count - 1);
-        OcrTextMetrics reference = measurer.Measure("Ag", 100, 0);
+        OcrTextMetrics reference = measurer.MeasureAdvance("Ag", 100, 0);
         double heightEm = reference.Height > 0 ? reference.Height / 100.0 : 1.2;
         double verticalCellEm = Math.Max(heightEm, VerticalCellAdvanceEm);
         double sourceMetricsCap = EstimateVerticalCap(text, measurer, boxWidth, boxHeight);
@@ -1319,7 +1325,7 @@ internal static class OcrTypographyEngine
         {
             usedHeight = 0;
             if (fontSize <= 0) return null;
-            double cellAdvance = Math.Max(1, measurer.Measure("Ag", fontSize, 0).Height);
+            double cellAdvance = Math.Max(1, measurer.MeasureAdvance("Ag", fontSize, 0).Height);
             cellAdvance = Math.Max(cellAdvance, fontSize * VerticalCellAdvanceEm);
             double columnWidth = 0;
             var glyphs = new List<VerticalGlyph>(count);
@@ -1335,7 +1341,7 @@ internal static class OcrTypographyEngine
                 }
 
                 string display = VerticalDisplayText(grapheme, out bool rotated);
-                OcrTextMetrics metrics = measurer.Measure(display, fontSize, 0);
+                OcrTextMetrics metrics = measurer.MeasureAdvance(display, fontSize, 0);
                 double orientedWidth = rotated ? metrics.Height : Math.Max(1, metrics.Width);
                 double orientedHeight = rotated ? Math.Max(1, metrics.Width) : metrics.Height;
                 double cellWidth = Math.Max(1, orientedWidth);
@@ -1513,14 +1519,14 @@ internal static class OcrTypographyEngine
             string grapheme = text[boundaries[i]..boundaries[i + 1]];
             if (string.IsNullOrWhiteSpace(grapheme)) continue;
             string display = VerticalDisplayText(grapheme, out bool rotated);
-            OcrTextMetrics metrics = measurer.Measure(display, 100, 0);
+            OcrTextMetrics metrics = measurer.MeasureAdvance(display, 100, 0);
             double orientedWidth = rotated ? metrics.Height : metrics.Width;
             double orientedHeight = rotated ? metrics.Width : metrics.Height;
             maxWidthEm = Math.Max(maxWidthEm, orientedWidth / 100.0);
             maxHeightEm = Math.Max(maxHeightEm, orientedHeight / 100.0);
         }
 
-        OcrTextMetrics reference = measurer.Measure("Ag", 100, 0);
+        OcrTextMetrics reference = measurer.MeasureAdvance("Ag", 100, 0);
         double heightEm = reference.Height > 0 ? reference.Height / 100.0 : 1.2;
         double cellEm = Math.Max(heightEm, VerticalCellAdvanceEm);
         double capByWidth = maxWidthEm > 0 ? boxWidth / maxWidthEm : boxWidth;
@@ -1683,7 +1689,7 @@ internal static class OcrTypographyEngine
         for (int i = 1; i < boundaries.Count; i++)
         {
             string grapheme = text[boundaries[i - 1]..boundaries[i]];
-            OcrTextMetrics metrics = measurer.Measure(grapheme, fontSize, letterSpacing);
+            OcrTextMetrics metrics = measurer.MeasureAdvance(grapheme, fontSize, letterSpacing);
             cumulative += Math.Max(0, metrics.Width);
             if (i > 1) cumulative += Math.Max(0, letterSpacing);
             raw[i] = cumulative;

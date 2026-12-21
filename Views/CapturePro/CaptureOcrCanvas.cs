@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
@@ -33,7 +34,29 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
     private readonly OcrLruCache<LayoutKey, OcrLayoutPlan> _plans = new(64);
     private readonly OcrBackfillCache _backfillCache = new();
     private OcrBackfillCacheKey? _pendingBackfillKey;
+    private CancellationTokenSource? _backfillCts;
+    private CancellationTokenSource? _planCts;
+    private string? _pendingPlanSignature;
+    private int _planGeneration;
     private int _backfillGeneration;
+    private ScaleTransform _zoomTransform = FrozenZoom(1);
+    private OcrBackfillCacheKey? _cachedBackfillKey;
+    private IReadOnlyList<OcrTextLine>? _cachedKeyLayer;
+    private ImageSource? _cachedKeySource;
+    private bool _cachedKeyUseSourceBase;
+    private bool _cachedKeyFill;
+    private string _cachedKeyFillStyle = "";
+    private double _cachedKeyDpr;
+    private Color _cachedKeyContainer;
+    private int _cachedKeyWidth;
+    private int _cachedKeyHeight;
+
+    private static ScaleTransform FrozenZoom(double zoom)
+    {
+        var transform = new ScaleTransform(zoom, zoom);
+        transform.Freeze();
+        return transform;
+    }
 
     private OcrTextEditModel? _model;
     private IReadOnlyList<OcrTextLine> _lines = Array.Empty<OcrTextLine>();
@@ -127,6 +150,20 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
 
     internal int LayoutCacheCount => _plans.Count;
 
+    internal int LayoutCacheCapacity => _plans.Capacity;
+
+    /// <summary>回填缓存是否已有结果（单槽：0 / 1；换图 / 关窗释放）。</summary>
+    internal int BackfillCacheCount => _backfillCache.Key != null ? 1 : 0;
+
+    /// <summary>是否还有后台回填任务在途。</summary>
+    internal bool BackfillPending => _pendingBackfillKey != null;
+
+    /// <summary>是否还有后台排版计划 / 字形预热任务在途。</summary>
+    internal bool PlansPending => _planCts != null;
+
+    /// <summary>当前画布全部缓存条目数（排版计划 + 回填底图；冒烟 / 自测核对换图后不增长）。</summary>
+    internal int CacheEntryCount => _plans.Count + BackfillCacheCount;
+
     /// <summary>当前画布 DPR（屏幕物理像素 / DIP；传给模糊 sigma，与导出同义）。</summary>
     private double DevicePixelRatio
     {
@@ -215,7 +252,7 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         _translationDragBox = Rect.Empty;
         ImageWidth = Math.Max(1, imageWidth);
         ImageHeight = Math.Max(1, imageHeight);
-        _plans.Clear();
+        ResetPlans();
         _model.Changed += OnModelChanged;
         InvalidateBackfill();
         InvalidateMeasure();
@@ -307,7 +344,7 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
             _translationDragBox = Rect.Empty;
             _translationDragAnchor = null;
             Cursor = nowTranslation ? Cursors.Arrow : Cursors.IBeam;
-            _plans.Clear();
+            ResetPlans();
             InvalidateBackfill();
             InvalidateMeasure();
         }
@@ -324,12 +361,41 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         if (nowTranslation) { SelectionChanged?.Invoke(); TranslationSelectionChanged?.Invoke(); }
     }
 
+    /// <summary>
+    /// 释放画布持有的缓存与引用（关窗 / 换图）：取消在途回填、清排版计划与回填底图、
+    /// 清译文 / 源文字层选区与模型订阅，避免窗口切换后继续占着旧图与旧几何。
+    /// </summary>
+    internal void ReleaseCaches()
+    {
+        InvalidateBackfill();
+        ResetPlans();
+        if (_model != null) _model.Changed -= OnModelChanged;
+        _model = null;
+        _lines = Array.Empty<OcrTextLine>();
+        _translation = null;
+        _translationLayer = null;
+        _translationStates = null;
+        _translationSelection.Clear();
+        _translationSelectionLayer = null;
+        _translationDragging = false;
+        _translationDraggingBox = false;
+        _translationDragBox = Rect.Empty;
+        _translationDragAnchor = null;
+        _sourceImage = null;
+        _annotations = null;
+        _hoverLine = -1;
+        _dragLine = -1;
+        _dragging = false;
+        InvalidateVisual();
+    }
+
     /// <summary>换缩放（DPI / 窗口拟合）。布局计划只依赖源图像素，缩放不重排断行。</summary>
     public void SetZoom(double zoom)
     {
         zoom = Math.Clamp(zoom, 0.05, 8);
         if (Math.Abs(zoom - Zoom) < 0.0005) return;
         Zoom = zoom;
+        _zoomTransform = FrozenZoom(zoom);
         InvalidateMeasure();
         InvalidateVisual();
     }
@@ -390,8 +456,33 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
 
     private void OnModelChanged()
     {
+        CancelPlanPrep();
         InvalidateVisual();
         SelectionChanged?.Invoke();
+    }
+
+    private void ResetPlans()
+    {
+        CancelPlanPrep();
+        _planGeneration++;
+        _plans.Clear();
+    }
+
+    private void CancelPlanPrep()
+    {
+        _planGeneration++;
+        _pendingPlanSignature = null;
+        CancellationTokenSource? cts = _planCts;
+        _planCts = null;
+        try
+        {
+            cts?.Cancel();
+            cts?.Dispose();
+        }
+        catch (ObjectDisposedException)
+        {
+            // 已经结束
+        }
     }
 
     private OcrLayoutPlan PlanFor(int index, string content, bool translated,
@@ -418,19 +509,155 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
     private OcrLayoutPlan?[] BuildPlans(IReadOnlyList<OcrTextLine> layer, IReadOnlyList<string> text,
         bool translated)
     {
-        var plans = new OcrLayoutPlan?[layer.Count];
-        for (int i = 0; i < layer.Count; i++)
+        int count = layer.Count;
+        var plans = new OcrLayoutPlan?[count];
+        var keys = new LayoutKey[count];
+        var contents = new string[count];
+        int missing = 0, missingChars = 0;
+        for (int i = 0; i < count; i++)
         {
             string content = i < text.Count ? text[i] : layer[i].Text;
-            plans[i] = content.Length == 0 ? null : PlanFor(i, content, translated, layer);
+            contents[i] = content;
+            keys[i] = new LayoutKey(i, content, translated, ImageWidth, ImageHeight);
+            if (content.Length == 0) continue;
+            if (_plans.TryGet(keys[i], out OcrLayoutPlan? cached))
+            {
+                plans[i] = cached;
+            }
+            else
+            {
+                missing++;
+                missingChars += content.Length;
+            }
         }
 
+        if (missing == 0) return plans;
+
+        // 小改动（编辑一行 / 流式首个增量）同步算完，画布立刻更新；
+        // 首次打开长文 / 4K 多行把排版测量与字形预热放后台，避免 UI 线程一次阻塞上百毫秒。
+        if (missing <= 2 && missingChars <= 600)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                if (contents[i].Length == 0 || plans[i] != null) continue;
+                plans[i] = PlanFor(i, contents[i], translated, layer);
+            }
+
+            return plans;
+        }
+
+        StartPlanPrep(layer, contents, translated, keys);
         return plans;
+    }
+
+    private void StartPlanPrep(IReadOnlyList<OcrTextLine> layer, string[] contents, bool translated,
+        LayoutKey[] keys)
+    {
+        var signatureBuilder = new System.Text.StringBuilder();
+        signatureBuilder.Append(translated ? '1' : '0').Append('|')
+            .Append(ImageWidth).Append('x').Append(ImageHeight).Append('|').Append(layer.Count);
+        for (int i = 0; i < layer.Count; i++)
+        {
+            if (contents[i].Length == 0) continue;
+            if (_plans.TryGet(keys[i], out _)) continue;
+            signatureBuilder.Append('\u001F').Append(i).Append(':').Append(contents[i]);
+        }
+
+        string signature = signatureBuilder.ToString();
+        if (string.Equals(_pendingPlanSignature, signature, StringComparison.Ordinal)) return;
+
+        CancelPlanPrep();
+        int generation = _planGeneration;
+        int width = ImageWidth, height = ImageHeight;
+        OcrTextLine[] layerSnapshot = layer.ToArray();
+        string[] contentSnapshot = contents;
+        var cts = new CancellationTokenSource();
+        _planCts = cts;
+        _pendingPlanSignature = signature;
+        CancellationToken token = cts.Token;
+
+        _ = Task.Run(() =>
+        {
+            var built = new OcrLayoutPlan?[layerSnapshot.Length];
+            try
+            {
+                for (int i = 0; i < layerSnapshot.Length; i++)
+                {
+                    token.ThrowIfCancellationRequested();
+                    string content = contentSnapshot[i];
+                    if (content.Length == 0) continue;
+                    if (generation != _planGeneration) return;
+                    if (_plans.TryGet(keys[i], out OcrLayoutPlan? cached))
+                    {
+                        built[i] = cached;
+                        continue;
+                    }
+
+                    List<Rect>? avoid = null;
+                    for (int j = 0; j < layerSnapshot.Length; j++)
+                    {
+                        if (j == i) continue;
+                        Rect bounds = layerSnapshot[j].Bounds;
+                        if (bounds.Width <= 0 || bounds.Height <= 0) continue;
+                        avoid ??= new List<Rect>(Math.Max(0, layerSnapshot.Length - 1));
+                        avoid.Add(bounds);
+                    }
+
+                    OcrLayoutPlan plan = OcrTextPaint.Plan(content, layerSnapshot[i], translated, width, height,
+                        avoid);
+                    OcrTextPaint.Warm(plan);
+                    built[i] = plan;
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("CapturePro.OcrLayout", "后台排版计划准备失败：" + ex.Message);
+            }
+
+            if (token.IsCancellationRequested) return;
+            if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (ReferenceEquals(_planCts, cts))
+                {
+                    _planCts = null;
+                    cts.Dispose();
+                }
+
+                if (generation != _planGeneration) return;
+                _pendingPlanSignature = null;
+                bool any = false;
+                for (int i = 0; i < built.Length; i++)
+                {
+                    if (built[i] is not { } plan) continue;
+                    _ = _plans.GetOrAdd(keys[i], _ => plan);
+                    any = true;
+                }
+
+                if (any) InvalidateVisual();
+            }));
+        });
+    }
+
+    /// <summary>当前层第 index 行的排版计划（冒烟矩阵核对断行 / 字号与设备缩放无关；空行 / 越界 = null）。</summary>
+    internal OcrLayoutPlan? LayoutPlanAt(int index)
+    {
+        IReadOnlyList<OcrTextLine> layer = _translation != null ? _translationLayer ?? _lines : _lines;
+        IReadOnlyList<string> text = _translation ?? _model?.Lines ?? Array.Empty<string>();
+        if (index < 0 || index >= layer.Count || index >= text.Count) return null;
+        string content = text[index];
+        return content.Length == 0 ? null : PlanFor(index, content, _translation != null, layer);
     }
 
     // ============ 绘制 ============
 
-    protected override void OnRender(DrawingContext dc)
+    protected override void OnRender(DrawingContext dc) => RenderCore(dc);
+
+    private void RenderCore(DrawingContext dc)
     {
         var bounds = new Rect(0, 0, ImageWidth * Zoom, ImageHeight * Zoom);
 
@@ -464,7 +691,7 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
             dc.DrawRectangle(Brushes.White, null, bounds);
         }
 
-        dc.PushTransform(new ScaleTransform(Zoom, Zoom));
+        dc.PushTransform(_zoomTransform);
 
         IReadOnlyList<OcrTextLine> layer = _translation != null ? _translationLayer ?? _lines : _lines;
         IReadOnlyList<string> text = _translation ?? _model?.Lines ?? Array.Empty<string>();
@@ -562,7 +789,23 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
     {
         _backfillGeneration++;
         _pendingBackfillKey = null;
+        CancellationTokenSource? cts = _backfillCts;
+        _backfillCts = null;
+        try
+        {
+            cts?.Cancel();
+            cts?.Dispose();
+        }
+        catch (ObjectDisposedException)
+        {
+            // 已经结束
+        }
+
         _backfillCache.Clear();
+        _cachedBackfillKey = null;
+        _cachedKeyLayer = null;
+        _cachedKeySource = null;
+        _cachedKeyFillStyle = "";
     }
 
     protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
@@ -585,8 +828,34 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         double dpr = DevicePixelRatio;
         Color container = OcrBackfillRenderer.ContainerColor();
         BitmapSource? source = _sourceImage as BitmapSource;
-        OcrBackfillCacheKey key = OcrBackfillCacheKey.Create(source, layer, ImageWidth, ImageHeight,
-            useSourceBase, fillBackground: true, FillStyle, dpr, container);
+        OcrBackfillCacheKey key;
+        if (_cachedBackfillKey != null &&
+            ReferenceEquals(_cachedKeyLayer, layer) &&
+            ReferenceEquals(_cachedKeySource, source) &&
+            _cachedKeyUseSourceBase == useSourceBase &&
+            _cachedKeyFill &&
+            string.Equals(_cachedKeyFillStyle, FillStyle, StringComparison.Ordinal) &&
+            _cachedKeyDpr.Equals(dpr) &&
+            _cachedKeyContainer == container &&
+            _cachedKeyWidth == ImageWidth && _cachedKeyHeight == ImageHeight)
+        {
+            key = _cachedBackfillKey;
+        }
+        else
+        {
+            key = OcrBackfillCacheKey.Create(source, layer, ImageWidth, ImageHeight,
+                useSourceBase, fillBackground: true, FillStyle, dpr, container);
+            _cachedBackfillKey = key;
+            _cachedKeyLayer = layer;
+            _cachedKeySource = source;
+            _cachedKeyUseSourceBase = useSourceBase;
+            _cachedKeyFill = true;
+            _cachedKeyFillStyle = FillStyle;
+            _cachedKeyDpr = dpr;
+            _cachedKeyContainer = container;
+            _cachedKeyWidth = ImageWidth;
+            _cachedKeyHeight = ImageHeight;
+        }
 
         BitmapSource? cached = _backfillCache.Get(key);
         if (cached != null) return cached;
@@ -615,6 +884,9 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         double localDpr = dpr;
         Color localContainer = container;
         _pendingBackfillKey = key;
+        var cts = new CancellationTokenSource();
+        _backfillCts = cts;
+        CancellationToken token = cts.Token;
 
         _ = Task.Run(() =>
         {
@@ -622,16 +894,27 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
             try
             {
                 built = OcrBackfillRenderer.BuildBackground(snapshot, layerSnapshot, width, height,
-                    useBase, fillBackground: true, fillStyle, localDpr, localContainer);
+                    useBase, fillBackground: true, fillStyle, localDpr, localContainer, token);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
             }
             catch (Exception ex)
             {
                 AppLog.Warn("CapturePro.OcrBackfill", "背景回填准备失败：" + ex.Message);
             }
 
+            if (token.IsCancellationRequested) return;
             if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
             Dispatcher.BeginInvoke(new Action(() =>
             {
+                if (ReferenceEquals(_backfillCts, cts))
+                {
+                    _backfillCts = null;
+                    cts.Dispose();
+                }
+
                 if (generation != _backfillGeneration) return;
                 _pendingBackfillKey = null;
                 if (built == null) return;

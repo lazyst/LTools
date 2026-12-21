@@ -199,7 +199,7 @@ internal static partial class Program
                     "P6：没有选区时复制全部译文：" + copiedAll.Replace("\r\n", "/"));
 
                 // 真鼠标在译文层上拖选
-                window.Activate();
+                ForceForeground(window);
                 Pump(window);
                 double zoom = (double)canvasType.GetProperty("Zoom", Inst)!.GetValue(canvas)!;
                 object overlay = Prop("TranslationOverlay");

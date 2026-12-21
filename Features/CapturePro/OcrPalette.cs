@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows;
 using System.Windows.Media;
 using Point = System.Windows.Point;
@@ -142,8 +143,9 @@ internal static class OcrPalette
 
     /// <summary>估这一行的背景色（拿不到采样时返回白色，保证预览一定有个实底）。</summary>
     public static Rgb EstimateBackground(OcrImage image, TextQuad box,
-        IReadOnlyList<TextQuad> textRegions)
+        IReadOnlyList<TextQuad> textRegions, CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
         Rect bounds = box.Bounds;
         if (box.IsEmpty || bounds.Width <= 0 || bounds.Height <= 0) return Rgb.White;
         if (!OcrPolygon.IntersectsImage(box, image.Width, image.Height)) return Rgb.White;
@@ -174,6 +176,7 @@ internal static class OcrPalette
         // 四条边朝内采样：法线指向四边形中心；轴对齐矩形与旧路径逐点等价
         for (int side = 0; side < 4; side++)
         {
+            token.ThrowIfCancellationRequested();
             Point a = box.Points[side];
             Point b = box.Points[(side + 1) & 3];
             double length = Distance(a, b);
@@ -183,6 +186,7 @@ internal static class OcrPalette
             int positions = (int)Math.Clamp(length / 2.0, 4.0, SamplesPerSide);
             for (int band = 0; band < 3; band++)
             {
+                token.ThrowIfCancellationRequested();
                 double distance = 1.5 + band * bandWidth / 2.0;
                 for (int i = 0; i < positions; i++)
                 {
@@ -206,6 +210,7 @@ internal static class OcrPalette
 
         for (int gy = 0; gy < InteriorGrid; gy++)
         {
+            token.ThrowIfCancellationRequested();
             for (int gx = 0; gx < InteriorGrid; gx++)
             {
                 double xPhase = (Math.Min(gy, InteriorGrid - 1 - gy) + 0.5) / (InteriorGrid / 2.0);
@@ -366,8 +371,9 @@ internal static class OcrPalette
 
     /// <summary>估这一行的字色；一行的底色太花（噪点 &gt; 24）或证据不足时返回 null（保持主题字色）。</summary>
     public static Rgb? EstimateTextColor(OcrImage image, TextQuad box, Rgb background,
-        IReadOnlyList<TextQuad> textRegions)
+        IReadOnlyList<TextQuad> textRegions, CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
         Rect bounds = box.Bounds;
         if (box.IsEmpty || bounds.Width <= 0 || bounds.Height <= 0) return null;
 
@@ -385,6 +391,7 @@ internal static class OcrPalette
 
         for (int side = 0; side < 4; side++)
         {
+            token.ThrowIfCancellationRequested();
             Point a = corners[side];
             Point b = corners[(side + 1) & 3];
             Vector normal = box.InwardNormal(side);
@@ -448,6 +455,7 @@ internal static class OcrPalette
 
         for (int y = 0; y < rows; y++)
         {
+            token.ThrowIfCancellationRequested();
             double xPhase = dense ? 0.5 : 0.15 + 0.7 * ((y + 1) * 0.61803398875 % 1.0);
             for (int x = 0; x < columns; x++)
             {
@@ -665,14 +673,16 @@ internal static class OcrPalette
     /// 再用同一份排除区域估字色；某行估不出就是 <c>null</c>，不拿别行颜色硬填。
     /// </summary>
     public static IReadOnlyList<Rgb?> EstimateSourceLineTextColors(OcrImage image,
-        IReadOnlyList<TextQuad> sourceLineQuads, IReadOnlyList<TextQuad> textRegions)
+        IReadOnlyList<TextQuad> sourceLineQuads, IReadOnlyList<TextQuad> textRegions,
+        CancellationToken token = default)
     {
         var result = new Rgb?[sourceLineQuads.Count];
         for (int i = 0; i < sourceLineQuads.Count; i++)
         {
+            token.ThrowIfCancellationRequested();
             TextQuad quad = sourceLineQuads[i];
-            Rgb background = EstimateBackground(image, quad, textRegions);
-            result[i] = EstimateTextColor(image, quad, background, textRegions);
+            Rgb background = EstimateBackground(image, quad, textRegions, token);
+            result[i] = EstimateTextColor(image, quad, background, textRegions, token);
         }
 
         return result;

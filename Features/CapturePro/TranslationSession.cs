@@ -73,12 +73,17 @@ internal sealed record TranslationSessionSnapshot(
 /// <summary>译文缓存：键 = 端点 / 模型 / 源语言 / 目标语言 + 源文本（配置或文本变化即不命中）。</summary>
 internal sealed class TranslationCache
 {
-    private readonly OcrLruCache<string, string> _entries = new(512);
+    /// <summary>内存缓存容量上限（LRU；超出按最久未用淘汰）。</summary>
+    public const int Capacity = 512;
+
+    private readonly OcrLruCache<string, string> _entries = new(Capacity);
 
     /// <summary>窗口共用的一份缓存（换会话 / 重开仍能命中；键不同自动失效）。</summary>
     public static TranslationCache Shared { get; } = new();
 
     public int Count => _entries.Count;
+
+    public int MaxEntries => _entries.Capacity;
 
     public bool TryGet(string key, out string value) => _entries.TryGet(key, out value);
 

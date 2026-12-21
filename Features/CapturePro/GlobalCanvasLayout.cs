@@ -1,5 +1,6 @@
 using System;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Media;
 
 namespace LTools.Features.CapturePro;
@@ -45,6 +46,10 @@ internal static class GlobalCanvasLayout
     /// 慢一拍就会漏点（指针刚移到工具条上、点击已经落下，那一下会落到下面的程序里）。
     /// </summary>
     public const int ClickThroughPollMs = 16;
+
+    /// <summary>输入法把按键包成 <see cref="Key.ImeProcessed"/> 时取里面的真实键，其余原样返回。</summary>
+    public static Key EffectiveKey(Key key, Key imeProcessedKey) =>
+        key == Key.ImeProcessed ? imeProcessedKey : key;
 
     /// <summary>滚轮之后的缩放（不含锚点修正）。</summary>
     public static double ZoomAfterWheel(double zoom, double amount)

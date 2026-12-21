@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -52,6 +53,7 @@ public partial class CaptureResultWindow : Window
     private RecognizeResult? _result;
     private string _tab = "text";
     private bool _started;
+    private CancellationTokenSource? _recognizeCts;
     private double _scale = 1;
 
     private OcrTextEditModel? _model;
@@ -222,19 +224,34 @@ public partial class CaptureResultWindow : Window
         }
 
         RecognizeResult result;
+        var cts = new CancellationTokenSource();
+        _recognizeCts = cts;
+        CancellationToken token = cts.Token;
         try
         {
             var image = _image;
             string? engine = _engine;
-            result = await Task.Run(() => CaptureRecognize.Run(image, engine));
+            result = await Task.Run(() => CaptureRecognize.Run(image, engine, token), token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            return;
         }
         catch (Exception ex)
         {
+            if (token.IsCancellationRequested) return;
             CrashLog.Write("CapturePro.Result", ex);
             if (_entry != null) CaptureCatalog.SetText(_entry.Id, "");
             Fail(ex.Message);
             return;
         }
+        finally
+        {
+            if (ReferenceEquals(_recognizeCts, cts)) _recognizeCts = null;
+            cts.Dispose();
+        }
+
+        if (token.IsCancellationRequested) return;
 
         // 采集历史里的文字回填与窗口是否还开着无关：用户关掉结果窗也不该一直显示「识别中…」
         if (_entry != null) CaptureCatalog.SetText(_entry.Id, result.Text);

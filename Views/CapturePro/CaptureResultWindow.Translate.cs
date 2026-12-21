@@ -46,6 +46,7 @@ public partial class CaptureResultWindow
     private bool _translationDirty;
     private bool _translationViewing;
     private bool _translationPublished;
+    private bool _translationDeltaPublished;
     private bool _translationNotifiedSettled;
     private bool _translationRunning;
     private bool _translationShutdown;
@@ -282,6 +283,7 @@ public partial class CaptureResultWindow
             ? "行"
             : "段";
         _translationPublished = false;
+        _translationDeltaPublished = false;
         _translationNotifiedSettled = false;
         _translationPublishCount = 0;
         _translationChangeCount = 0;
@@ -365,8 +367,9 @@ public partial class CaptureResultWindow
                 StopPublishTimer();
                 PublishTranslation(force: true);
             }
-            else if (!_translationPublished)
+            else if (!_translationPublished || !_translationDeltaPublished)
             {
+                // 首个增量立刻上屏（≤50ms 目标）；后续增量继续按 33ms 节流合并。
                 PublishTranslation(force: true);
             }
             else
@@ -430,6 +433,8 @@ public partial class CaptureResultWindow
         _translationSnapshot = snapshot;
         _translationDirty = false;
         _translationPublished = true;
+        if (!snapshot.Settled && snapshot.Texts.Any(t => !string.IsNullOrEmpty(t)))
+            _translationDeltaPublished = true;
         _translationPublishCount++;
         _translatedLines = snapshot.Texts;
         _translationOverlay = new TranslationOverlay(snapshot.Texts, _translationLayer);
@@ -500,6 +505,7 @@ public partial class CaptureResultWindow
         _translationOverlay = null;
         _translationDirty = false;
         _translationPublished = false;
+        _translationDeltaPublished = false;
         _translationNotifiedSettled = false;
         _translationRunning = false;
         StopPublishTimer();

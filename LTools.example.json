@@ -299,7 +299,16 @@
   },
   "TextRecognition": {
     "DefaultFormatting": "none",
-    "DefaultPunctuation": "none"
+    "DefaultPunctuation": "none",
+    "ModelType": "small",
+    "DetectorResizePolicy": "max",
+    "TextDetectionProcessing": "accuracy_first",
+    "ResidentProcess": true,
+    "ModelHotStart": false,
+    "FillStyle": "background_fill",
+    "ShowTextHighlighting": false,
+    "SaveRecognitionResultAsImage": true,
+    "ShowOriginalImagePreview": true
   },
   "CaptureHistory": {
     "Enabled": true,
@@ -426,14 +435,14 @@
     "ColorPickerDisplayMode": "hide_outside_selection",
     "ColorPickerCoordinateMode": "global",
     "ColorPickerFormat": "hex",
-    "SelectionBorderColor": "#4096FFFF",
+    "SelectionBorderColor": "#4D6BFEFF",
     "SelectionMaskColor": "#00000080",
     "ShortcutHintOpacity": 100,
     "AreaTypeHintEnabled": true,
     "ShowGuidesByDefault": false,
     "AdaptiveGuideColors": true,
     "CursorGuideLineColor": "#000000FF",
-    "SelectionCenterGuideLineColor": "#4096FFFF",
+    "SelectionCenterGuideLineColor": "#4D6BFEFF",
     "MonitorCenterGuideLineColor": "#FF0000FF",
     "ColorPickerCenterGuideLineColor": "#00000000"
   },

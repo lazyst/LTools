@@ -416,6 +416,20 @@ internal static partial class Program
             return _failed == 0 ? 0 : 1;
         }
 
+        if (_only == "perf")
+        {
+            PerfSection();
+            Console.WriteLine(_failed == 0 ? "perf-only：通过" : $"perf-only：{_failed} 条失败");
+            return _failed == 0 ? 0 : 1;
+        }
+
+        if (_only == "matrix")
+        {
+            MatrixSection();
+            Console.WriteLine(_failed == 0 ? "matrix-only：通过" : $"matrix-only：{_failed} 条失败");
+            return _failed == 0 ? 0 : 1;
+        }
+
         if (_only == "translation")
         {
             TranslationSection();
@@ -581,6 +595,10 @@ internal static partial class Program
 
         // ============ OCR 回填 P1 固定样本基线与量化指标 ============
         OcrBaselineSection();
+
+        // ============ P7 性能探针与 DPI / zoom 矩阵 ============
+        PerfSection();
+        MatrixSection();
 
         // ============ 在线翻译设置（P9-f：端点 / 模型 / 密钥 / 超时 / 语言 / 断行 / 显示项） ============
         TranslationSection();
@@ -3193,8 +3211,16 @@ internal static partial class Program
 
         type.GetMethod("SetViewport")!.Invoke(pin, new object[] { false });
         Check(Math.Abs(pin.Width - expectW * 2) < 1.5, "退出局部显示：窗口回到整张图（200%）");
-        Check(((Vector)type.GetProperty("Pan")!.GetValue(pin)!).X == 0, "退出后偏移归零");
-        Check(hint is { Visibility: Visibility.Collapsed }, "退出局部显示后提示收起来了");
+        var resetPan = (Vector)type.GetProperty("Pan")!.GetValue(pin)!;
+        Check(Math.Abs(resetPan.X) < 0.5 && Math.Abs(resetPan.Y) < 0.5,
+            $"退出后偏移归零（{resetPan.X:0.##}, {resetPan.Y:0.##}）");
+        // 96f3d32 起：放大（非 100%）时悬停提示改成当前缩放百分比与平移 / 移窗提示，不收起
+        var hintText = Field(pin, "ViewHintText") as System.Windows.Controls.TextBlock;
+        Check(hint is { Visibility: Visibility.Visible } && hintText!.Text.Contains("缩放 200%"),
+            "退出局部显示但仍是 200% 时提示保留并显示当前缩放（" + hintText?.Text + "）");
+        type.GetMethod("SetZoom")!.Invoke(pin, new object[] { 1.0 });
+        Pump(pin);
+        Check(hint is { Visibility: Visibility.Collapsed }, "回到 100% 后缩放提示收起来了");
 
         // ============ 缩略图模式：83 DIP 小方块，整张图等比居中，正常 ↔ 缩略图平滑过渡 ============
         type.GetMethod("SetZoom")!.Invoke(pin, new object[] { 1.0 });
@@ -3910,6 +3936,9 @@ internal static partial class Program
             null, new object[] { result, image }, null)!;
         window.Show();
         Pump(window);
+        // 全量跑时主覆盖层还开着且是 Topmost：真鼠标要落到识别窗上，必须同层再顶一次。
+        SetTopmost(window, true);
+        Pump(window);
 
         // —— 标题栏：最小化 / 最大化（最大化铺满工作区，不盖任务栏）——
         var minBtn = (Button)Field(window, "MinBtn");
@@ -3948,7 +3977,7 @@ internal static partial class Program
         Pump(window);
         Check(window.WindowState == WindowState.Normal && !(bool)Prop("IsMaximized"),
             "从任务栏回来：还是还原态");
-        window.Activate();
+        ForceForeground(window);
         Pump(window);
 
         // 关闭按钮：悬停变红（照系统窗口）
@@ -4031,7 +4060,7 @@ internal static partial class Program
         Check(((CheckBox)Field(window, "OriginalToggle")).IsEnabled, "表格页也能开原文栏（对照表格和原图）");
 
         // —— 表格页的真鼠标交互：单击进编辑 / 拖动选一片 / 合并 / 撤销 / 重置 / 复制 ——
-        window.Activate();
+        ForceForeground(window);
         Pump(window);
 
         Point CellCenter(int row, int column)
@@ -4526,7 +4555,7 @@ internal static partial class Program
             var viewport = FindAll<ScrollViewer>(preview).FirstOrDefault();
             if (viewport != null)
             {
-                preview.Activate();
+                ForceForeground(preview);
                 Pump(preview);
                 SetCursorPos((int)(preview.Left + preview.Width / 2),
                     (int)(preview.Top + preview.Height / 2));
@@ -4584,7 +4613,7 @@ internal static partial class Program
         Save(Render(window), Path.Combine(_outDir, "result.png"));
 
         // —— 真鼠标：在文字层里从第一行拖到第二行 = 跨行选区（文字层不是只读文本框）——
-        window.Activate();
+        ForceForeground(window);
         Pump(window);
 
         double zoom = (double)Get(canvas, "Zoom");
@@ -5093,6 +5122,7 @@ internal static partial class Program
 
         configPathSet.Invoke(null, new object[] { oldConfigPath });
 
+        SetTopmost(window, false);
         window.Close();
     }
 
@@ -6882,7 +6912,7 @@ internal static partial class Program
 
         // ---- P6-a3：识别按钮（整张底图 → 结果窗）----
         var recognizeBtn = toolRow.Children.OfType<Button>()
-            .FirstOrDefault(b => (b.ToolTip?.ToString() ?? "").Contains("识别文字"));
+            .FirstOrDefault(b => (b.ToolTip?.ToString() ?? "").Contains("文本识别"));
         Check(recognizeBtn != null, "编辑窗工具条有「识别」按钮");
 
         InvokeWith(window, "OpenRecognition");
@@ -8410,7 +8440,6 @@ internal static partial class Program
         if (File.Exists(outFile)) File.Delete(outFile);
 
         object controller = Activator.CreateInstance(controllerType)!;
-        controllerType.GetMethod("Start")!.Invoke(controller, null);
         object engine = Activator.CreateInstance(engineType, AnyCtor, null,
             new object[] { ffmpeg, area, plan, outFile, controller, "libx264", null }, null)!;
 
@@ -8418,8 +8447,17 @@ internal static partial class Program
         engineType.GetField("FrameSource", Private)!.SetValue(engine,
             new Func<Int32Rect, System.Drawing.Bitmap>(MakeFrame));
 
+        // 计时从编码器真正就绪（OnReady）才开始；ffmpeg 冷启动慢时别提前把 Stop 排进 800ms 内，
+        // 否则还在初始化就已经停止，一帧都录不到（全量跑时机器忙容易撞上）。
+        using var ready = new ManualResetEventSlim(false);
+        engineType.GetProperty("OnReady", AnyCtor)!.SetValue(engine, new Action(() =>
+        {
+            controllerType.GetMethod("Start")!.Invoke(controller, null);
+            ready.Set();
+        }));
         var stopper = new Thread(() =>
         {
+            ready.Wait(10000);
             Thread.Sleep(800);
             controllerType.GetMethod("Stop")!.Invoke(controller, null);
         }) { IsBackground = true };

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -25,8 +26,10 @@ internal static class OcrBackfillRenderer
     /// <summary>按屏幕 / 导出共用的回填算法生成整张底图（纯 BGRA 版本，便于自测）。</summary>
     public static byte[] BuildBackgroundBgra(byte[]? sourcePixels, int sourceWidth, int sourceHeight,
         int width, int height, IReadOnlyList<OcrTextLine> lines, bool useSourceBase,
-        bool fillBackground, string? fillStyle, double devicePixelRatio, Rgb containerColor)
+        bool fillBackground, string? fillStyle, double devicePixelRatio, Rgb containerColor,
+        CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
         if (width < 1 || height < 1) return Array.Empty<byte>();
 
         int stride = width * 4;
@@ -39,6 +42,7 @@ internal static class OcrBackfillRenderer
             Buffer.BlockCopy(sourcePixels!, 0, destination, 0, destination.Length);
         else
             FillWhite(destination);
+        token.ThrowIfCancellationRequested();
 
         if (!fillBackground || lines.Count == 0) return destination;
 
@@ -47,6 +51,7 @@ internal static class OcrBackfillRenderer
         // 没有源图可模糊时按纯色兜底（绝不把 background_fill 退成模糊）。
         OcrBackfillPlan plan = OcrBackfillPlanner.Plan(lines, width, height,
             solidBackgroundFill: !canBlur);
+        token.ThrowIfCancellationRequested();
 
         if (canBlur)
         {
@@ -57,13 +62,15 @@ internal static class OcrBackfillRenderer
                     destination, width, height, stride, blur,
                     OcrFillStyle.DeviceSigma(devicePixelRatio), containerColor,
                     OcrFillStyle.BackgroundBlendAmount);
+                token.ThrowIfCancellationRequested();
             }
         }
 
         foreach (OcrBackfillLinePlan entry in plan.Lines)
         {
+            token.ThrowIfCancellationRequested();
             if (!entry.Solid && canBlur) continue;
-            FillRegion(destination, width, height, stride, entry.Region, entry.Line.BackgroundColor);
+            FillRegion(destination, width, height, stride, entry.Region, entry.Line.BackgroundColor, token);
         }
 
         return destination;
@@ -72,8 +79,10 @@ internal static class OcrBackfillRenderer
     /// <summary>屏幕 / 导出共用的背景位图（含底图或白纸 + 回填）。</summary>
     public static BitmapSource? BuildBackground(BitmapSource? source,
         IReadOnlyList<OcrTextLine> lines, int width, int height, bool useSourceBase,
-        bool fillBackground, string? fillStyle, double devicePixelRatio, Color containerColor)
+        bool fillBackground, string? fillStyle, double devicePixelRatio, Color containerColor,
+        CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
         if (width < 1 || height < 1) return null;
 
         byte[]? sourcePixels = null;
@@ -86,8 +95,10 @@ internal static class OcrBackfillRenderer
                 sourcePixels = ReadBgra(source);
         }
 
+        token.ThrowIfCancellationRequested();
         byte[] pixels = BuildBackgroundBgra(sourcePixels, sourceWidth, sourceHeight, width, height,
-            lines, useSourceBase, fillBackground, fillStyle, devicePixelRatio, ToRgb(containerColor));
+            lines, useSourceBase, fillBackground, fillStyle, devicePixelRatio, ToRgb(containerColor), token);
+        token.ThrowIfCancellationRequested();
         BitmapSource bitmap = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null,
             pixels, width * 4);
         bitmap.Freeze();
@@ -118,14 +129,16 @@ internal static class OcrBackfillRenderer
     }
 
     private static void FillRegion(byte[] pixels, int width, int height, int stride,
-        OcrPixelRegion region, Rgb color)
+        OcrPixelRegion region, Rgb color, CancellationToken token = default)
     {
         if (region.IsEmpty) return;
         byte red = (byte)Math.Clamp((int)color.R, 0, 255);
         byte green = (byte)Math.Clamp((int)color.G, 0, 255);
         byte blue = (byte)Math.Clamp((int)color.B, 0, 255);
+        int index = 0;
         foreach (OcrSpan span in region.Spans)
         {
+            if ((index++ & 63) == 0) token.ThrowIfCancellationRequested();
             if (span.Y < 0 || span.Y >= height) continue;
             int x1 = Math.Clamp(span.X1, 0, width);
             int x2 = Math.Clamp(span.X2, 0, width);

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -54,6 +55,9 @@ public partial class CapturePinWindow
 
     /// <summary>识别轮次：退出 / 关窗 / 换图都会加一，在途结果回来时据此丢弃。</summary>
     private int _ocrRun;
+
+    /// <summary>在途识别取消源：退出文字层 / 换图 / 关窗时取消解码与逐行估色。</summary>
+    private CancellationTokenSource? _ocrCts;
 
     // —— 关闭态标注覆盖层（只画已画的注记，不接鼠标、不参与选中）——
 
@@ -188,6 +192,7 @@ public partial class CapturePinWindow
         _pendingTranslationStart = false;
         _translationState.ExitLayer();
         if (_translationRunning) CancelPinTranslation();
+        CancelOcrRun();
         _ocrRun++;                              // 在途识别结果作废
         if (_ocrPhase == PinOcrPhase.Busy) _ocrPhase = PinOcrPhase.Idle;
 
@@ -208,6 +213,7 @@ public partial class CapturePinWindow
     private void ResetOcrCache()
     {
         ExitOcrMode();
+        CancelOcrRun();
         HideAnnotationOverlay();
         _annotationPending = "";                // 换图 = 换了源，贴回载荷也作废
         ClearAnnotations(persist: true);        // 源文本没了，标注也留不住（照上游 clearTextAnnotations）
@@ -218,9 +224,25 @@ public partial class CapturePinWindow
         _ocrModel = null;
         _ocrLayer = Array.Empty<OcrTextLine>();
         _ocrText = "";
+        OcrCanvas.ReleaseCaches();              // 换图：画布排版 / 回填 / 选区缓存整体释放
         OcrCanvas.Visibility = Visibility.Collapsed;
         OcrCanvas.SetAnnotationsOnly(false);
         OcrCanvas.IsHitTestVisible = true;
+    }
+
+    private void CancelOcrRun()
+    {
+        CancellationTokenSource? cts = _ocrCts;
+        _ocrCts = null;
+        try
+        {
+            cts?.Cancel();
+            cts?.Dispose();
+        }
+        catch (ObjectDisposedException)
+        {
+            // 已经结束
+        }
     }
 
     // ============ 识别 ============
@@ -228,8 +250,12 @@ public partial class CapturePinWindow
     /// <summary>后台跑一次识别（用的是「新建 OCR 取值」同一套引擎偏好）。只按需跑，不预取。</summary>
     private async Task RecognizeAsync()
     {
+        CancelOcrRun();
         int run = ++_ocrRun;
         _ocrPhase = PinOcrPhase.Busy;
+        var cts = new CancellationTokenSource();
+        _ocrCts = cts;
+        CancellationToken token = cts.Token;
 
         var image = _content;
         string? engine = OcrEnginePreference.DefaultForNewProbe;
@@ -238,10 +264,15 @@ public partial class CapturePinWindow
         RecognizeResult result;
         try
         {
-            result = fixture ?? await Task.Run(() => CaptureRecognize.Run(image, engine));
+            result = fixture ?? await Task.Run(() => CaptureRecognize.Run(image, engine, token), token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            return;
         }
         catch (Exception ex)
         {
+            if (token.IsCancellationRequested) return;
             // CaptureRecognize 自己说不抛，这里只是兜底：把后台异常变成一条状态，不炸窗口
             CrashLog.Write("CapturePro.PinOcr", ex);
             if (run != _ocrRun) return;
@@ -255,7 +286,16 @@ public partial class CapturePinWindow
 
             return;
         }
+        finally
+        {
+            if (ReferenceEquals(_ocrCts, cts))
+            {
+                _ocrCts = null;
+                cts.Dispose();
+            }
+        }
 
+        if (token.IsCancellationRequested) return;
         if (run != _ocrRun) return;
         if (!IsVisible) return;
         if (!_ocrMode) return;
@@ -324,6 +364,7 @@ public partial class CapturePinWindow
         _ocrMode = false;
         _ocrPhase = phase;
         _pendingTranslationStart = false;
+        CancelOcrRun();
         _translationState.ExitLayer();
         if (_translationRunning) CancelPinTranslation();
         _annotationStyleOpen = false;
@@ -941,8 +982,10 @@ public partial class CapturePinWindow
     {
         ShutdownPinTranslation();
         PersistRecognition();
+        CancelOcrRun();
         _ocrRun++;
         _ocrMode = false;
         _annotationOverlay = false;
+        OcrCanvas.ReleaseCaches();
     }
 }

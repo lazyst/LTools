@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Windows;
 using LTools.Features;
 
@@ -76,17 +77,23 @@ internal sealed class OcrTextLine
 internal static class OcrTextLayer
 {
     /// <summary>按行框估色，产出文字层数据（在后台线程跑：只碰像素，不碰 WPF）。</summary>
-    public static IReadOnlyList<OcrTextLine> Build(IReadOnlyList<OcrLineBox> lines, OcrImage image)
+    public static IReadOnlyList<OcrTextLine> Build(IReadOnlyList<OcrLineBox> lines, OcrImage image,
+        CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
         if (lines.Count == 0) return Array.Empty<OcrTextLine>();
 
         var quads = new TextQuad[lines.Count];
         for (int i = 0; i < lines.Count; i++)
+        {
+            token.ThrowIfCancellationRequested();
             quads[i] = lines[i].Quad.Clamp(image.Width, image.Height);
+        }
 
         var result = new List<OcrTextLine>(lines.Count);
         for (int i = 0; i < lines.Count; i++)
         {
+            token.ThrowIfCancellationRequested();
             OcrLineBox line = lines[i];
             TextQuad quad = quads[i];
             Int32Rect box = quad.PixelBounds;
@@ -108,8 +115,8 @@ internal static class OcrTextLayer
                 continue;
             }
 
-            Rgb background = OcrPalette.EstimateBackground(image, quad, quads);
-            Rgb? text = OcrPalette.EstimateTextColor(image, quad, background, quads);
+            Rgb background = OcrPalette.EstimateBackground(image, quad, quads, token);
+            Rgb? text = OcrPalette.EstimateTextColor(image, quad, background, quads, token);
 
             result.Add(new OcrTextLine
             {

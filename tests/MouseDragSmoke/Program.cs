@@ -291,7 +291,7 @@ internal static class Program
         {
             program.Name, program, null, null,
             new Action<ActionRunResult>(r => { result = r; _finished = true; }),
-            null, false, RunSource.Manual, null,
+            null, RunSource.Manual, null, null, null, false, null, null,
         })!;
         if (!accepted) return (null, 0);
 
