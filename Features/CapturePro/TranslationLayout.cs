@@ -89,6 +89,7 @@ internal static class TranslationLayout
                 SourceLineIndices = source.SourceLineIndices,
                 SourceLineQuads = source.SourceLineQuads,
                 SourceLineTextColors = source.SourceLineTextColors,
+                SourceLineInkBounds = source.SourceLineInkBounds,
                 SmartMergeTranslation = source.SmartMergeTranslation,
                 TextColor = source.TextColor,
                 HasTextColor = source.HasTextColor,

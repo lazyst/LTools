@@ -41,7 +41,13 @@ internal sealed class OcrTextLine
     public IReadOnlyList<Rgb?> SourceLineTextColors { get; init; } = Array.Empty<Rgb?>();
 
     /// <summary>
-    /// 这一行是智能合并出来的段落：填充整段 quad，并叠加每个 <see cref="SourceLineQuads"/> 的外扩区；
+    /// 逐源行墨迹框（局部 quad 坐标，与 <see cref="SourceLineQuads"/> 对齐；<c>Rect.Empty</c> = 该源行未测量）。
+    /// 合并行 / 键值行回填按各源行墨迹擦除，保留行间进度条 / 虚线引导线 / 表格线。
+    /// </summary>
+    public IReadOnlyList<Rect> SourceLineInkBounds { get; init; } = Array.Empty<Rect>();
+
+    /// <summary>
+    /// 这一行是智能合并出来的段落：回填按各源行墨迹擦除（见 <see cref="SourceLineInkBounds"/>），
     /// 模糊模式下仍按估出来的纯色铺底。
     /// </summary>
     public bool SmartMergeTranslation { get; init; }
@@ -77,12 +83,12 @@ internal sealed class OcrTextLine
     /// </summary>
     public Rect SourceInkBounds { get; init; } = Rect.Empty;
 
-    public bool HasSourceInkBounds => !SourceInkBounds.IsEmpty && SourceInkBounds.Width > 0 &&
-                                      SourceInkBounds.Height > 0 &&
-                                      double.IsFinite(SourceInkBounds.X) &&
-                                      double.IsFinite(SourceInkBounds.Y) &&
-                                      double.IsFinite(SourceInkBounds.Width) &&
-                                      double.IsFinite(SourceInkBounds.Height);
+    public bool HasSourceInkBounds => IsUsableInkBounds(SourceInkBounds);
+
+    public static bool IsUsableInkBounds(Rect rect) =>
+        !rect.IsEmpty && rect.Width > 0 && rect.Height > 0 &&
+        double.IsFinite(rect.X) && double.IsFinite(rect.Y) &&
+        double.IsFinite(rect.Width) && double.IsFinite(rect.Height);
 
     /// <summary>复制这一行并换一个译文目标框（其余字段原样保留）。</summary>
     public OcrTextLine WithTranslationRect(Rect translationRect) => new()
@@ -96,6 +102,7 @@ internal sealed class OcrTextLine
         SourceLineIndices = SourceLineIndices,
         SourceLineQuads = SourceLineQuads,
         SourceLineTextColors = SourceLineTextColors,
+        SourceLineInkBounds = SourceLineInkBounds,
         SmartMergeTranslation = SmartMergeTranslation,
         TextColor = TextColor,
         HasTextColor = HasTextColor,
@@ -104,8 +111,9 @@ internal sealed class OcrTextLine
         SourceInkBounds = SourceInkBounds,
     };
 
-    /// <summary>复制这一行并换一份源图墨迹框（其余字段原样保留）。</summary>
-    public OcrTextLine WithSourceInkBounds(Rect sourceInkBounds) => new()
+    /// <summary>复制这一行并换一份源图墨迹框（可同时替换逐源行墨迹框，其余字段原样保留）。</summary>
+    public OcrTextLine WithSourceInkBounds(Rect sourceInkBounds,
+        IReadOnlyList<Rect>? sourceLineInkBounds = null) => new()
     {
         Index = Index,
         Text = Text,
@@ -116,6 +124,7 @@ internal sealed class OcrTextLine
         SourceLineIndices = SourceLineIndices,
         SourceLineQuads = SourceLineQuads,
         SourceLineTextColors = SourceLineTextColors,
+        SourceLineInkBounds = sourceLineInkBounds ?? SourceLineInkBounds,
         SmartMergeTranslation = SmartMergeTranslation,
         TextColor = TextColor,
         HasTextColor = HasTextColor,
@@ -220,9 +229,41 @@ internal static class OcrTextLayer
         foreach (OcrTextLine line in lines)
         {
             token.ThrowIfCancellationRequested();
-            if (line.Quad.IsEmpty)
+            if (line.Quad.IsEmpty && line.SourceLineQuads.Count == 0)
             {
                 result.Add(line);
+                continue;
+            }
+
+            if (line.SourceLineQuads.Count > 0)
+            {
+                IReadOnlyList<TextQuad> regions = line.SourceLineQuads;
+                var rowInks = new Rect[regions.Count];
+                for (int i = 0; i < regions.Count; i++)
+                {
+                    token.ThrowIfCancellationRequested();
+                    TextQuad row = regions[i];
+                    if (row.IsEmpty)
+                    {
+                        rowInks[i] = Rect.Empty;
+                        continue;
+                    }
+
+                    Rgb? rowColor = i < line.SourceLineTextColors.Count
+                        ? line.SourceLineTextColors[i]
+                        : line.HasTextColor ? line.TextColor : null;
+                    Rgb rowBackground = OcrPalette.EstimateBackground(image, row, regions, rowColor, token);
+                    rowInks[i] = OcrPalette.MeasureInkBounds(image, row, rowBackground, rowColor, token);
+                }
+
+                Rect singleInk = line.SourceInkBounds;
+                if (regions.Count == 1 && !line.HasSourceInkBounds &&
+                    OcrTextLine.IsUsableInkBounds(rowInks[0]) && line.Quad.Equals(regions[0]))
+                {
+                    singleInk = rowInks[0];
+                }
+
+                result.Add(line.WithSourceInkBounds(singleInk, rowInks));
                 continue;
             }
 

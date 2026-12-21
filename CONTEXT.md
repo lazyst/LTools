@@ -246,7 +246,7 @@ OCR 识别到的一行或一个词在源图坐标系下的四个角点（按 Sno
 _不要用_：识别框（会与界面选区框 / 旧矩形真值混淆）
 
 **背景回填**：
-OCR 文字层 / 译文铺在原图前，把每行或合并段落底下那块先盖掉：`OcrBackfillPlanner` 优先把 `SourceInkBounds` 映射回源图后按短边 ×15% 夹 2–6px 再 +1px 外扩（无墨迹框回退 quad，保留表格线 / 进度条等紧邻背景），合并段落铺整段 `quad` 并叠加每个 `SourceLineQuads` 外扩区；`background_fill` 与合并段落铺 `OcrPalette` 估出的纯色（OKLab 细分箱 + 均值漂移、字幕底板 / 花底证据、已知字色时排除贴近字色的内部样本；估字色采样框沿短轴两端各收 0.5px 避开检测框外沿振铃边，灰色副标题恢复 `#68686F`，WorkBuddy / Token 的红褐偏色按上游同现象接受），`blur` 普通行走 `OcrBlur` 降采样高斯（`DeviceSigma = 8 × max(1, DPR)`）再叠 50% 容器底色；纯色最后按行序覆盖。文字颜色按 3.0 对比度兜底：纯色底用 sRGB 相对亮度，模糊底按实际渲染底图 4×4 网格采逐行亮度范围（`OcrLuminanceRange`）判最不利端。屏幕画布与导出共用 `OcrBackfillRenderer`，画布在后台准备整张底图并按源图 / 几何 / 颜色 / DPR / 样式等缓存（`OcrBackfillCacheKey`，单槽容量 1，换图 / 关窗释放）；栅格化循环响应取消令牌，关窗 / 换图可中止在途回填。
+OCR 文字层 / 译文铺在原图前，把每行或合并段落底下那块先盖掉：`OcrBackfillPlanner` 优先把 `SourceInkBounds` 映射回源图后按短边 ×15% 夹 2–6px 再 +1px 外扩（无墨迹框回退 quad，保留表格线 / 进度条等紧邻背景）；有 `SourceLineQuads` 的合并行 / 段落按各源行擦除，优先用对齐的 `SourceLineInkBounds`（无墨迹框回退对应源行 quad），不再整段铺满，保留行间进度条 / 虚线引导线 / 表格线；`background_fill` 与合并段落铺 `OcrPalette` 估出的纯色（OKLab 细分箱 + 均值漂移、字幕底板 / 花底证据、已知字色时排除贴近字色的内部样本；估字色采样框沿短轴两端各收 0.5px 避开检测框外沿振铃边，灰色副标题恢复 `#68686F`，WorkBuddy / Token 的红褐偏色按上游同现象接受），`blur` 普通行走 `OcrBlur` 降采样高斯（`DeviceSigma = 8 × max(1, DPR)`）再叠 50% 容器底色；纯色最后按行序覆盖。文字颜色按 3.0 对比度兜底：纯色底用 sRGB 相对亮度，模糊底按实际渲染底图 4×4 网格采逐行亮度范围（`OcrLuminanceRange`）判最不利端。屏幕画布（结果窗 / 贴图预览均以原图作底）与导出共用 `OcrBackfillRenderer`，画布在后台准备整张底图并按源图 / 几何 / 颜色 / DPR / 样式等缓存（`OcrBackfillCacheKey`，单槽容量 1，换图 / 关窗释放）；栅格化循环响应取消令牌，关窗 / 换图可中止在途回填。`SourceLineInkBounds` 随版面分析 / 排版转换 / 译文层传递，贴图恢复时按 `SourceLineQuads` + 源图逐行重算，不写载荷。
 _不要用_：填底、底色遮盖、擦字、文字遮罩（那是反向压暗留字形）
 
 **排版引擎 / 排版计划**：

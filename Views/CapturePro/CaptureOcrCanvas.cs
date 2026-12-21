@@ -104,6 +104,20 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
     {
         Focusable = true;
         ClipToBounds = true;
+        UpdateBitmapScalingMode();
+    }
+
+    /// <summary>
+    /// 画布缩放 × DPR 正好落在 1 物理像素比 1 源像素时，底图用最近邻直拷，避免 WPF 线性采样把
+    /// 进度条 / 引导线等 1px 细节抹灰；其它缩放仍用默认高质量插值。
+    /// </summary>
+    private void UpdateBitmapScalingMode()
+    {
+        BitmapScalingMode mode = Math.Abs(Zoom * DevicePixelRatio - 1.0) < 0.01
+            ? BitmapScalingMode.NearestNeighbor
+            : BitmapScalingMode.Linear;
+        if (RenderOptions.GetBitmapScalingMode(this) != mode)
+            RenderOptions.SetBitmapScalingMode(this, mode);
     }
 
     /// <summary>画布缩放：DIP / 源图像素。</summary>
@@ -555,6 +569,7 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         if (Math.Abs(zoom - Zoom) < 0.0005) return;
         Zoom = zoom;
         _zoomTransform = FrozenZoom(zoom);
+        UpdateBitmapScalingMode();
         InvalidateMeasure();
         InvalidateVisual();
     }
@@ -1012,6 +1027,7 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
     protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
     {
         base.OnDpiChanged(oldDpi, newDpi);
+        UpdateBitmapScalingMode();
         InvalidateBackfill();
         InvalidateVisual();
     }

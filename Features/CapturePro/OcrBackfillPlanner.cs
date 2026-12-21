@@ -314,8 +314,9 @@ internal static class OcrPolygon
 /// 沿四条边内法线按斜接（miter）公式偏移角点。
 /// </para>
 /// <para>
-/// <c>SmartMergeTranslation</c> 且有 <see cref="OcrTextLine.SourceLineQuads"/> 的段落：整段 quad 本身不额外外扩，
-/// 再叠加每个源行 quad 外扩后的区域，覆盖段内行间空白和探出检测框的字脚；没有源行时退化为自己的 quad 外扩。
+/// <see cref="OcrTextLine.SourceLineQuads"/> 非空的行 / 合并段：按各源行擦除，优先用对齐的
+/// <see cref="OcrTextLine.SourceLineInkBounds"/> 映射回源图，无墨迹框的源行回退对应源行 quad；
+/// 不再整段铺满，保留行间进度条 / 虚线引导线 / 表格线。没有源行时退化为自己的 quad 外扩。
 /// </para>
 /// </remarks>
 internal static class OcrBackfillPlanner
@@ -389,44 +390,42 @@ internal static class OcrBackfillPlanner
     {
         if (width < 1 || height < 1) return OcrPixelRegion.Empty;
 
-        bool hasSourceRows = line.SmartMergeTranslation && line.SourceLineQuads.Count > 0;
+        bool hasSourceRows = line.SourceLineQuads.Count > 0;
         var polygons = new List<TextQuad>();
 
         if (hasSourceRows)
         {
-            // 段落：整段 quad 不额外外扩（只作为块底）；需要纯色时先要求它真的和源图有交集，
-            // 防止完全在画布外的段落被外扩“拉”回图里。
-            if (solid && !OcrPolygon.IntersectsImage(line.Quad, width, height))
-                return OcrPixelRegion.Empty;
+            // 合并行 / 段落：整段 quad 只作为相交判定，不再整块铺满；逐源行按墨迹框（无则源行 quad）外扩。
             if (!OcrPolygon.IntersectsImage(line.Quad, width, height))
                 return OcrPixelRegion.Empty;
 
-            polygons.Add(line.Quad);
-            foreach (TextQuad row in line.SourceLineQuads)
+            for (int i = 0; i < line.SourceLineQuads.Count; i++)
             {
+                TextQuad row = line.SourceLineQuads[i];
                 if (solid && !OcrPolygon.IntersectsImage(row, width, height)) continue;
-                polygons.Add(EraseQuad(row));
+                Rect ink = i < line.SourceLineInkBounds.Count ? line.SourceLineInkBounds[i] : Rect.Empty;
+                polygons.Add(EraseQuad(InkBoundsQuad(row, ink)));
             }
         }
         else
         {
             if (solid && !OcrPolygon.IntersectsImage(line.Quad, width, height))
                 return OcrPixelRegion.Empty;
-            polygons.Add(EraseQuad(InkBoundsQuad(line)));
+            polygons.Add(EraseQuad(InkBoundsQuad(line.Quad, line.SourceInkBounds)));
         }
 
         return OcrPixelRegion.FromPolygons(polygons, width, height);
     }
 
-    private static TextQuad InkBoundsQuad(OcrTextLine line)
+    private static TextQuad InkBoundsQuad(TextQuad quad, Rect inkBounds)
     {
-        if (!line.HasSourceInkBounds) return line.Quad;
-        Size size = OcrProjection.QuadSize(line.Quad);
-        if (!(size.Width > 0) || !(size.Height > 0)) return line.Quad;
-        OcrProjection projection = OcrProjection.FromQuad(line.Quad, size.Width, size.Height);
-        Point[] corners = projection.MapRectCorners(line.SourceInkBounds);
+        if (!OcrTextLine.IsUsableInkBounds(inkBounds)) return quad;
+        Size size = OcrProjection.QuadSize(quad);
+        if (!(size.Width > 0) || !(size.Height > 0)) return quad;
+        OcrProjection projection = OcrProjection.FromQuad(quad, size.Width, size.Height);
+        Point[] corners = projection.MapRectCorners(inkBounds);
         TextQuad ink = TextQuad.FromPoints(corners);
-        return ink.IsEmpty ? line.Quad : ink;
+        return ink.IsEmpty ? quad : ink;
     }
 
     private static bool IsConvex(Point[] points)

@@ -288,6 +288,7 @@ public partial class CaptureResultWindow : Window
         _ocrHeight = height;
         OcrCanvas.Attach(model, _layer, width, height);
         OcrCanvas.SetSourceImage(_image);
+        OcrCanvas.SetImageBase(true);
         OcrCanvas.SetFillStyle(TextRecognitionStore.FillStyle);
         OcrCanvas.SetHighlightText(TextRecognitionStore.ShowTextHighlighting);
         OcrCanvas.SelectionChanged += RefreshStatus;

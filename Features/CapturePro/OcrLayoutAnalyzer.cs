@@ -50,6 +50,9 @@ internal sealed class OcrParagraph
     /// <summary>逐源行字色（来源行有效才带值，<c>null</c> = 无效）。</summary>
     public IReadOnlyList<Rgb?> SourceLineTextColors { get; init; } = Array.Empty<Rgb?>();
 
+    /// <summary>逐源行墨迹框（局部 quad 坐标，与 <see cref="SourceLineQuads"/> 对齐；空 = 未测量）。</summary>
+    public IReadOnlyList<Rect> SourceLineInkBounds { get; init; } = Array.Empty<Rect>();
+
     /// <summary>代表字色：有效且面积最大的源行（不取首行、不混色）。</summary>
     public Rgb TextColor { get; init; } = Rgb.Black;
 
@@ -302,7 +305,8 @@ internal static class OcrLayoutAnalyzer
 
     private static OcrParagraph PreservedParagraph(string text, OcrTextLine line, int layerIndex)
     {
-        (List<int> indices, List<TextQuad> quads, List<Rgb?> colors) = FlattenSource(line, layerIndex);
+        (List<int> indices, List<TextQuad> quads, List<Rgb?> colors, List<Rect> inks) =
+            FlattenSource(line, layerIndex);
         return new OcrParagraph
         {
             Text = text,
@@ -311,6 +315,7 @@ internal static class OcrLayoutAnalyzer
             SourceLineIndices = indices,
             SourceLineQuads = quads,
             SourceLineTextColors = colors,
+            SourceLineInkBounds = inks,
             Alignment = InferAlignment(quads),
             TextColor = line.TextColor,
             HasTextColor = line.HasTextColor,
@@ -357,8 +362,8 @@ internal static class OcrLayoutAnalyzer
         return OcrTextAlignment.Left;
     }
 
-    private static (List<int> Indices, List<TextQuad> Quads, List<Rgb?> Colors) FlattenSource(
-        OcrTextLine line, int layerIndex)
+    private static (List<int> Indices, List<TextQuad> Quads, List<Rgb?> Colors, List<Rect> Inks)
+        FlattenSource(OcrTextLine line, int layerIndex)
     {
         var indices = new List<int>();
         if (line.SourceLineIndices.Count > 0)
@@ -373,21 +378,24 @@ internal static class OcrLayoutAnalyzer
 
         var quads = new List<TextQuad>();
         var colors = new List<Rgb?>();
+        var inks = new List<Rect>();
         if (line.SourceLineQuads.Count > 0)
         {
             for (int i = 0; i < line.SourceLineQuads.Count; i++)
             {
                 quads.Add(line.SourceLineQuads[i]);
                 colors.Add(i < line.SourceLineTextColors.Count ? line.SourceLineTextColors[i] : null);
+                inks.Add(i < line.SourceLineInkBounds.Count ? line.SourceLineInkBounds[i] : Rect.Empty);
             }
         }
         else
         {
             quads.Add(line.Quad);
             colors.Add(line.HasTextColor ? line.TextColor : null);
+            inks.Add(line.SourceInkBounds);
         }
 
-        return (indices, quads, colors);
+        return (indices, quads, colors, inks);
     }
 
     private static double VerticalOverlap(Rect a, Rect b) =>
@@ -777,6 +785,7 @@ internal static class OcrLayoutAnalyzer
         bool paragraph = false;
         var quads = new List<TextQuad>();
         var colors = new List<Rgb?>();
+        var inks = new List<Rect>();
         var indices = new List<int>();
         var layerIndices = new List<int>();
         foreach (Segment source in group.Lines)
@@ -784,6 +793,7 @@ internal static class OcrLayoutAnalyzer
             paragraph |= source.Paragraph;
             quads.AddRange(source.SourceLineQuads);
             colors.AddRange(source.SourceLineTextColors);
+            inks.AddRange(source.SourceLineInkBounds);
             foreach (int index in source.SourceLineIndices)
                 if (!indices.Contains(index)) indices.Add(index);
             foreach (int index in source.LayerIndices)
@@ -800,6 +810,7 @@ internal static class OcrLayoutAnalyzer
         segment.Quad = group.Lines.Count > 1 ? TextQuad.FromBounds(group.Bounds) : first.Quad;
         segment.SourceLineQuads = quads;
         segment.SourceLineTextColors = colors;
+        segment.SourceLineInkBounds = inks;
         segment.SourceLineIndices = indices;
         segment.LayerIndices = layerIndices;
         segment.SourceColor = RepresentativeColor(group);
@@ -1111,6 +1122,7 @@ internal static class OcrLayoutAnalyzer
             bool legacyParagraph = group.Lines.Count > 1 || HasEmbeddedLineBreak(output.Text);
             var quads = new List<TextQuad>();
             var colors = new List<Rgb?>();
+            var inks = new List<Rect>();
             var indices = new List<int>();
             var layerIndices = new List<int>();
             string text = "";
@@ -1120,6 +1132,7 @@ internal static class OcrLayoutAnalyzer
                 text = i == 0 ? line.Text : Join(text, line.Text, paragraph: true);
                 quads.AddRange(line.SourceLineQuads);
                 colors.AddRange(line.SourceLineTextColors);
+                inks.AddRange(line.SourceLineInkBounds);
                 foreach (int source in line.SourceLineIndices)
                     if (!indices.Contains(source)) indices.Add(source);
                 foreach (int layerIndex in line.LayerIndices)
@@ -1131,6 +1144,7 @@ internal static class OcrLayoutAnalyzer
             output.Bounds = group.Bounds;
             output.SourceLineQuads = quads;
             output.SourceLineTextColors = colors;
+            output.SourceLineInkBounds = inks;
             output.SourceLineIndices = indices;
             output.LayerIndices = layerIndices;
             output.SourceColor = RepresentativeColor(group);
@@ -1194,6 +1208,7 @@ internal static class OcrLayoutAnalyzer
             SourceLineIndices = segment.SourceLineIndices,
             SourceLineQuads = segment.SourceLineQuads,
             SourceLineTextColors = segment.SourceLineTextColors,
+            SourceLineInkBounds = segment.SourceLineInkBounds,
             Alignment = InferAlignment(segment.SourceLineQuads),
             TextColor = textColor,
             HasTextColor = hasColor,
@@ -1240,7 +1255,8 @@ internal static class OcrLayoutAnalyzer
 
     private static Segment NewSegment(string text, OcrTextLine line, Rect bounds, int layerIndex)
     {
-        (List<int> indices, List<TextQuad> quads, List<Rgb?> colors) = FlattenSource(line, layerIndex);
+        (List<int> indices, List<TextQuad> quads, List<Rgb?> colors, List<Rect> inks) =
+            FlattenSource(line, layerIndex);
         return new Segment
         {
             Text = text,
@@ -1250,6 +1266,7 @@ internal static class OcrLayoutAnalyzer
             SourceLineIndices = indices,
             SourceLineQuads = quads,
             SourceLineTextColors = colors,
+            SourceLineInkBounds = inks,
             SourceColor = line.HasTextColor ? line.TextColor : null,
             Paragraph = line.SmartMergeTranslation,
             Peers = 1,
@@ -1268,6 +1285,7 @@ internal static class OcrLayoutAnalyzer
         public IReadOnlyList<int> SourceLineIndices = Array.Empty<int>();
         public IReadOnlyList<TextQuad> SourceLineQuads = Array.Empty<TextQuad>();
         public IReadOnlyList<Rgb?> SourceLineTextColors = Array.Empty<Rgb?>();
+        public IReadOnlyList<Rect> SourceLineInkBounds = Array.Empty<Rect>();
         public Rgb? SourceColor;
 
         public Segment WithText(string text, bool paragraph)
@@ -1283,6 +1301,7 @@ internal static class OcrLayoutAnalyzer
                 SourceLineIndices = new List<int>(SourceLineIndices),
                 SourceLineQuads = new List<TextQuad>(SourceLineQuads),
                 SourceLineTextColors = new List<Rgb?>(SourceLineTextColors),
+                SourceLineInkBounds = new List<Rect>(SourceLineInkBounds),
                 SourceColor = SourceColor,
                 KeyValueRow = KeyValueRow,
             };

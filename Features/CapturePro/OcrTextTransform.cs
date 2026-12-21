@@ -207,6 +207,7 @@ internal static class OcrTextTransform
                     SourceLineIndices = paragraph.SourceLineIndices,
                     SourceLineQuads = paragraph.SourceLineQuads,
                     SourceLineTextColors = paragraph.SourceLineTextColors,
+                    SourceLineInkBounds = paragraph.SourceLineInkBounds,
                     SmartMergeTranslation = paragraph.IsParagraph,
                     TextColor = paragraph.TextColor,
                     HasTextColor = paragraph.HasTextColor,
@@ -256,6 +257,7 @@ internal static class OcrTextTransform
         var quads = new List<TextQuad>(layer.Count);
         var sourceQuads = new List<TextQuad>();
         var sourceColors = new List<Rgb?>();
+        var sourceInks = new List<Rect>();
         var indices = new List<int>();
         for (int i = 0; i < count; i++)
         {
@@ -264,7 +266,7 @@ internal static class OcrTextTransform
             if (i >= layer.Count) continue;
             OcrTextLine member = layer[i];
             quads.Add(member.Quad);
-            AppendSource(member, sourceQuads, sourceColors);
+            AppendSource(member, sourceQuads, sourceColors, sourceInks);
             AppendSourceIndices(member, indices);
         }
 
@@ -284,6 +286,7 @@ internal static class OcrTextTransform
             SourceLineIndices = indices,
             SourceLineQuads = sourceQuads,
             SourceLineTextColors = sourceColors,
+            SourceLineInkBounds = sourceInks,
             SmartMergeTranslation = false,
             TextColor = textColor,
             HasTextColor = representative.HasValue,
@@ -308,6 +311,7 @@ internal static class OcrTextTransform
             SourceLineIndices = indices,
             SourceLineQuads = source.SourceLineQuads,
             SourceLineTextColors = source.SourceLineTextColors,
+            SourceLineInkBounds = source.SourceLineInkBounds,
             SmartMergeTranslation = source.SmartMergeTranslation,
             TextColor = source.TextColor,
             HasTextColor = source.HasTextColor,
@@ -316,7 +320,8 @@ internal static class OcrTextTransform
         };
     }
 
-    private static void AppendSource(OcrTextLine member, List<TextQuad> quads, List<Rgb?> colors)
+    private static void AppendSource(OcrTextLine member, List<TextQuad> quads, List<Rgb?> colors,
+        List<Rect> inks)
     {
         if (member.SourceLineQuads.Count > 0)
         {
@@ -324,12 +329,14 @@ internal static class OcrTextTransform
             {
                 quads.Add(member.SourceLineQuads[i]);
                 colors.Add(i < member.SourceLineTextColors.Count ? member.SourceLineTextColors[i] : null);
+                inks.Add(i < member.SourceLineInkBounds.Count ? member.SourceLineInkBounds[i] : Rect.Empty);
             }
         }
         else
         {
             quads.Add(member.Quad);
             colors.Add(member.HasTextColor ? member.TextColor : null);
+            inks.Add(member.SourceInkBounds);
         }
     }
 

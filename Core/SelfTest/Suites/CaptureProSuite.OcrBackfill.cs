@@ -90,7 +90,7 @@ internal static partial class CaptureProSuite
         Check.False(rectRegion.Contains(15, 22) || rectRegion.Contains(10, 23),
             "矩形外一像素不属于区域");
 
-        // —— 智能合并段落：整段 quad + 每个源行外扩区叠加 ——
+        // —— 合并行 / 段落：按各源行墨迹框外扩，不再整段铺满（保留行间进度条 / 虚线 / 表格线） ——
         var paragraph = new OcrTextLine
         {
             Index = 0,
@@ -102,17 +102,43 @@ internal static partial class CaptureProSuite
                 TextQuad.FromRect(36, 25, 70, 14),
                 TextQuad.FromRect(30, 60, 100, 15),
             },
+            SourceLineInkBounds = new[]
+            {
+                new Rect(4, 3, 60, 8),   // 局部坐标：源图 x 40..100, y 28..36
+                new Rect(5, 4, 80, 8),   // 局部坐标：源图 x 35..115, y 64..72
+            },
             BackgroundColor = Rgb.White,
         };
         OcrPixelRegion merged = OcrBackfillPlanner.PlanLine(paragraph, 160, 100, solid: true);
-        Check.True(merged.Contains(55, 50), "段落整段 quad 盖住行间空隙");
-        Check.True(merged.Contains(45, 22), "第一源行外扩盖住探出段框上沿的像素（y=22）");
-        Check.False(merged.Contains(45, 21), "源行外扩不无限上扩（y=21 不算）");
-        Check.True(merged.Contains(85, 77), "第二源行外扩盖住段框下沿外的像素（y=77）");
-        Check.False(merged.Contains(85, 78), "源行外扩不越到 y=78");
-        Check.True(merged.Contains(27, 65), "第二源行外扩覆盖段框左沿外像素（x=27）");
-        Check.False(merged.Contains(26, 65), "第二源行外扩不越到 x=26");
+        Check.True(merged.Contains(50, 31), "第一源行墨迹区被擦除");
+        Check.False(merged.Contains(55, 50), "段落中间图形（进度条 / 虚线）不再被整段 quad 擦掉");
+        Check.False(merged.Contains(105, 31), "源行 quad 内、墨迹框外像素保留（外扩约 3px）");
+        Check.False(merged.Contains(45, 22), "源行墨迹外扩不无限上扩（y=22 不算）");
+        Check.True(merged.Contains(85, 68), "第二源行墨迹区被擦除");
+        Check.False(merged.Contains(27, 65), "第二源行墨迹外扩不越到 x=27");
         Check.False(merged.Contains(29, 50), "段落外的邻像素（x=29,y=50）保持不覆盖");
+
+        // 源行没有墨迹框时回退对应源行 quad 外扩，仍不整段铺满。
+        var paragraphRowFallback = new OcrTextLine
+        {
+            Index = 0,
+            Text = "paragraph",
+            Quad = TextQuad.FromRect(30, 25, 100, 50),
+            SmartMergeTranslation = true,
+            SourceLineQuads = new[]
+            {
+                TextQuad.FromRect(36, 25, 70, 14),
+                TextQuad.FromRect(30, 60, 100, 15),
+            },
+            SourceLineInkBounds = new[] { Rect.Empty, Rect.Empty },
+            BackgroundColor = Rgb.White,
+        };
+        OcrPixelRegion rowFallback = OcrBackfillPlanner.PlanLine(paragraphRowFallback, 160, 100, true);
+        Check.True(rowFallback.Contains(34, 27), "无墨迹框的源行回退对应源行 quad 外扩（第一行左沿外）");
+        Check.False(rowFallback.Contains(32, 27), "源行 quad 外扩不越到 x=32");
+        Check.False(rowFallback.Contains(55, 50), "回退源行 quad 时仍不整段铺满");
+        Check.True(rowFallback.Contains(28, 60), "第二源行回退自身 quad 外扩（x=28）");
+        Check.False(rowFallback.Contains(26, 60), "第二源行 quad 外扩不越到 x=26");
 
         // 没有源行记录时退化为“自己的 quad 外扩”（段落短边 50 → 6+1=7）。
         var paragraphNoRows = new OcrTextLine
@@ -244,6 +270,7 @@ internal static partial class CaptureProSuite
             TextColor = new Rgb(200, 30, 30),
             HasTextColor = true,
             BackgroundColor = Rgb.White,
+            SourceInkBounds = new Rect(4, 4, 50, 12),
         };
         var second = new OcrTextLine
         {
@@ -254,6 +281,7 @@ internal static partial class CaptureProSuite
             TextColor = new Rgb(30, 40, 200),
             HasTextColor = true,
             BackgroundColor = new Rgb(30, 34, 40),
+            SourceInkBounds = new Rect(4, 4, 90, 12),
         };
         Check.Equal(1, OcrTextTransform.SmartTexts(new[] { "Alpha line", "Beta line" },
             new[] { first, second }).Count, "颜色用例两行合成一段");
@@ -264,10 +292,23 @@ internal static partial class CaptureProSuite
         Check.Equal(2, paragraph.SourceLineTextColors.Count, "合并段保留逐源行颜色");
         Check.Equal((Rgb?)first.TextColor, paragraph.SourceLineTextColors[0], "源行字色 0 保留");
         Check.Equal((Rgb?)second.TextColor, paragraph.SourceLineTextColors[1], "源行字色 1 保留");
+        Check.Equal(2, paragraph.SourceLineInkBounds.Count, "合并段保留逐源行墨迹框");
+        Check.Equal(first.SourceInkBounds, paragraph.SourceLineInkBounds[0], "源行墨迹框 0 保留");
+        Check.Equal(second.SourceInkBounds, paragraph.SourceLineInkBounds[1], "源行墨迹框 1 保留");
         Check.Equal(second.TextColor, paragraph.TextColor, "合并段字色取面积更大的第二行");
         Check.Equal(second.BackgroundColor, paragraph.BackgroundColor,
             "合并段底色取面积更大的第二行");
         Check.True(paragraph.SmartMergeTranslation, "智能合并段带 SmartMergeTranslation 标记");
+        OcrPixelRegion mergedRegion = OcrBackfillPlanner.PlanLine(paragraph, 200, 80, true);
+        Check.True(mergedRegion.Contains(30, 20), "合并段第一源行墨迹被擦除");
+        Check.False(mergedRegion.Contains(60, 31), "合并段行间图形（进度条 / 虚线）保留");
+        Check.True(mergedRegion.Contains(30, 42), "合并段第二源行墨迹被擦除");
+
+        OcrTransformResult all = OcrTextTransform.Apply(new[] { "Alpha line", "Beta line" },
+            new[] { first, second }, "remove", "none");
+        Check.Equal(2, all.Layer[0].SourceLineInkBounds.Count, "去换行合并行也保留逐源行墨迹框");
+        Check.False(OcrBackfillPlanner.PlanLine(all.Layer[0], 200, 80, true).Contains(60, 31),
+            "去换行合并行回填不整段铺满（保留行间图形）");
 
         TranslationOverlay overlay = TranslationLayout.Prepare(new[] { "Alpha line", "Beta line" },
             new[] { first, second }, TranslationLayout.SmartMerge);
@@ -275,8 +316,64 @@ internal static partial class CaptureProSuite
         Check.Equal(1, replaced.Layer.Count, "译文替换保持段落数");
         Check.Equal(2, replaced.Layer[0].SourceLineQuads.Count, "译文替换保留源行 quad");
         Check.Equal(2, replaced.Layer[0].SourceLineTextColors.Count, "译文替换保留逐源行字色");
+        Check.Equal(2, replaced.Layer[0].SourceLineInkBounds.Count, "译文替换保留逐源行墨迹框");
+        Check.Equal(second.SourceInkBounds, replaced.Layer[0].SourceLineInkBounds[1],
+            "译文替换后源行墨迹框不丢");
         Check.True(replaced.Layer[0].SmartMergeTranslation, "译文替换保留智能合并标记");
         Check.Equal(second.TextColor, replaced.Layer[0].TextColor, "译文替换保留代表字色");
+
+        // 合并行从源图重算逐源行墨迹框（贴图持久化恢复口径）：中间进度条不被吸进墨迹框。
+        using Bitmap mergedBitmap = Panel(200, 80, System.Drawing.Color.White, g =>
+        {
+            g.SmoothingMode = SmoothingMode.None;
+            using var ink = new SolidBrush(System.Drawing.Color.FromArgb(30, 30, 35));
+            using var bar = new SolidBrush(System.Drawing.Color.FromArgb(200, 200, 205));
+            for (int x = 16; x < 70; x += 6) g.FillRectangle(ink, x, 12, 3, 10);
+            g.FillRectangle(bar, 20, 28, 150, 5);
+            for (int x = 16; x < 120; x += 6) g.FillRectangle(ink, x, 44, 3, 10);
+        });
+        var mergedLine = new OcrTextLine
+        {
+            Index = 0,
+            Text = "row1 row2",
+            Quad = TextQuad.FromRect(10, 8, 170, 50),
+            SmartMergeTranslation = true,
+            SourceLineQuads = new[]
+            {
+                TextQuad.FromRect(10, 8, 170, 20),
+                TextQuad.FromRect(10, 40, 170, 20),
+            },
+            SourceLineTextColors = new Rgb?[] { new Rgb(30, 30, 35), new Rgb(30, 30, 35) },
+            TextColor = new Rgb(30, 30, 35),
+            HasTextColor = true,
+            BackgroundColor = Rgb.White,
+        };
+        OcrTextLine measured = OcrTextLayer.WithMeasuredSourceInk(new[] { mergedLine },
+            OcrImage.From(mergedBitmap))[0];
+        Check.Equal(2, measured.SourceLineInkBounds.Count, "重算合并行逐源行墨迹框数量");
+        Check.True(measured.SourceLineInkBounds[0].Height > 0 &&
+                   measured.SourceLineInkBounds[1].Height > 0, "重算合并行逐源行墨迹框非空");
+        Check.False(measured.HasSourceInkBounds, "多源行合并行不写整段 SourceInkBounds");
+        OcrPixelRegion measuredRegion = OcrBackfillPlanner.PlanLine(measured, 200, 80, true);
+        Check.True(measuredRegion.Contains(30, 17), "重算后第一源行墨迹被擦除");
+        Check.False(measuredRegion.Contains(100, 30), "重算后源行间进度条保留");
+        Check.True(measuredRegion.Contains(30, 49), "重算后第二源行墨迹被擦除");
+
+        var singleRowLine = new OcrTextLine
+        {
+            Index = 0,
+            Text = "row1",
+            Quad = TextQuad.FromRect(10, 8, 170, 20),
+            SourceLineQuads = new[] { TextQuad.FromRect(10, 8, 170, 20) },
+            SourceLineTextColors = new Rgb?[] { new Rgb(30, 30, 35) },
+            TextColor = new Rgb(30, 30, 35),
+            HasTextColor = true,
+            BackgroundColor = Rgb.White,
+        };
+        OcrTextLine singleMeasured = OcrTextLayer.WithMeasuredSourceInk(new[] { singleRowLine },
+            OcrImage.From(mergedBitmap))[0];
+        Check.True(singleMeasured.HasSourceInkBounds && singleMeasured.SourceLineInkBounds.Count == 1,
+            "单源行重算同时写回 SourceInkBounds 与逐源行墨迹框");
     }
 
     private static void OcrBackfillBlurCases()
@@ -485,7 +582,7 @@ internal static partial class CaptureProSuite
             "模糊行：黑底 + 50% 白容器 ≈ (128,128,128)（不铺绿色底）");
         Check.Equal(new Rgb(0, 0, 0), Bgr(blurred, width, 2, 2), "模糊行外保持原图");
 
-        // 3) 智能合并段落即使在 blur 模式也铺纯色，并盖住段内空隙与源行外扩区。
+        // 3) 智能合并段落即使在 blur 模式也铺纯色；无墨迹框的源行回退源行 quad 外扩区。
         var paragraph = new OcrTextLine
         {
             Index = 0,
@@ -503,7 +600,7 @@ internal static partial class CaptureProSuite
             width, height, new[] { paragraph }, useSourceBase: true, fillBackground: true,
             fillStyle: OcrFillStyle.Blur, devicePixelRatio: 1.0, Rgb.White);
         Check.Equal(new Rgb(20, 40, 200), Bgr(paragraphFill, width, 40, 22),
-            "模糊模式下的段落仍铺纯色并盖住行间空隙");
+            "模糊模式下的段落仍铺纯色并覆盖源行外扩区");
         Check.Equal(new Rgb(20, 40, 200), Bgr(paragraphFill, width, 30, 9),
             "段落源行外扩覆盖探出段框的像素");
         Check.Equal(new Rgb(0, 0, 0), Bgr(paragraphFill, width, 19, 22),
@@ -633,6 +730,22 @@ internal static partial class CaptureProSuite
                 },
             }, 4, 4, true, true, OcrFillStyle.BackgroundFill, 1.0, container);
         Check.False(key.Equals(rowsChanged), "缓存键：sourceLineQuads / 合并标记变化失效");
+
+        OcrBackfillCacheKey inksChanged = OcrBackfillCacheKey.Create(sourceA,
+            new[]
+            {
+                new OcrTextLine
+                {
+                    Index = 0,
+                    Text = "A",
+                    Quad = TextQuad.FromRect(1, 1, 2, 2),
+                    SourceLineQuads = new[] { TextQuad.FromRect(1, 1, 1, 2) },
+                    SourceLineInkBounds = new[] { new Rect(0, 0, 1, 1) },
+                    SmartMergeTranslation = true,
+                    BackgroundColor = Rgb.White,
+                },
+            }, 4, 4, true, true, OcrFillStyle.BackgroundFill, 1.0, container);
+        Check.False(key.Equals(inksChanged), "缓存键：sourceLineInkBounds 变化失效");
 
         OcrBackfillCacheKey dprChanged = OcrBackfillCacheKey.Create(sourceA, new[] { line },
             4, 4, true, true, OcrFillStyle.BackgroundFill, 2.0, container);

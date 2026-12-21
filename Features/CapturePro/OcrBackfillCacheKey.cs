@@ -67,6 +67,8 @@ internal sealed class OcrBackfillCacheKey : IEquatable<OcrBackfillCacheKey>
             AppendRgb(sb, line.BackgroundColor);
             sb.Append(line.SourceLineQuads.Count).Append('[');
             foreach (TextQuad quad in line.SourceLineQuads) AppendQuad(sb, quad);
+            sb.Append(']').Append(line.SourceLineInkBounds.Count).Append('[');
+            foreach (System.Windows.Rect ink in line.SourceLineInkBounds) AppendRect(sb, ink);
             sb.Append(']').Append(line.SourceLineTextColors.Count).Append('[');
             foreach (Rgb? color in line.SourceLineTextColors)
             {
@@ -133,6 +135,18 @@ internal sealed class OcrBackfillCacheKey : IEquatable<OcrBackfillCacheKey>
             .Append(',')
             .Append(BitConverter.DoubleToInt64Bits(point.Y).ToString("X", CultureInfo.InvariantCulture))
             .Append(',');
+    }
+
+    private static void AppendRect(StringBuilder sb, System.Windows.Rect rect)
+    {
+        sb.Append(BitConverter.DoubleToInt64Bits(rect.X).ToString("X", CultureInfo.InvariantCulture))
+            .Append(',')
+            .Append(BitConverter.DoubleToInt64Bits(rect.Y).ToString("X", CultureInfo.InvariantCulture))
+            .Append(',')
+            .Append(BitConverter.DoubleToInt64Bits(rect.Width).ToString("X", CultureInfo.InvariantCulture))
+            .Append(',')
+            .Append(BitConverter.DoubleToInt64Bits(rect.Height).ToString("X", CultureInfo.InvariantCulture))
+            .Append(';');
     }
 
     private static void AppendRgb(StringBuilder sb, Rgb color) =>
