@@ -145,6 +145,52 @@ internal static partial class CaptureProSuite
         Check.True(huge.Width <= OcrPreprocess.MaxLongSide && huge.Height <= OcrPreprocess.MaxLongSide,
             "超限后不超过检测长边上限");
 
+        // 样例 722×182 → 736×192（与 Snow Shot Native 一致）；宽扁 / 矮图 / >1600 大图不二次缩放或 letterbox。
+        DetectorInputPlan samplePlan = OcrPreprocess.PlanDetector(722, 182);
+        Check.Equal(736, samplePlan.Width, "样例 722×182 补到 736 宽");
+        Check.Equal(192, samplePlan.Height, "样例 722×182 补到 192 高");
+        Check.Equal(14, samplePlan.PadRight, "样例右补 14");
+        Check.Equal(10, samplePlan.PadBottom, "样例下补 10");
+        DetectorInputPlan widePlan = OcrPreprocess.PlanDetector(2400, 200);
+        Check.Equal(2400, widePlan.ContentWidth, "宽扁 >8:1 内容宽不变");
+        Check.Equal(200, widePlan.ContentHeight, "宽扁 >8:1 内容高不变");
+        Check.Equal(224, widePlan.Height, "宽扁图只补到 32 倍数，不加纵向 letterbox");
+        DetectorInputPlan shortPlan = OcrPreprocess.PlanDetector(800, 24);
+        Check.Equal(24, shortPlan.ContentHeight, "高度 <30 不放大短边");
+        Check.Equal(32, shortPlan.Height, "矮图只补到 32 高");
+        DetectorInputPlan largePlan = OcrPreprocess.PlanDetector(2000, 1000);
+        Check.Equal(2000, largePlan.ContentWidth, ">1600 大图不缩到 1600");
+        Check.Equal(1000, largePlan.ContentHeight, ">1600 大图高度不变");
+        Check.Equal(2016, largePlan.Width, "大图宽补到 32 倍数");
+        Check.Equal(1024, largePlan.Height, "大图高补到 32 倍数");
+
+        RapidOcrOptions native = PaddleOcr.BuildOptions();
+        Check.Equal(0, native.Padding, "RapidOcrNet 不额外加白边");
+        Check.Equal(0, native.ImgResize, "RapidOcrNet 不走旧式长边封顶");
+        Check.Equal(0, native.LimitSideLen, "RapidOcrNet 不放大短边");
+        Check.Equal(0, native.MinSideLen, "RapidOcrNet 不放大短边下限");
+        Check.Equal(OcrPreprocess.MaxLongSide, native.MaxSideLen, "RapidOcrNet 长边上限与 PlanDetector 一致");
+        Check.Equal(-1f, native.WidthHeightRatio, "RapidOcrNet 不加宽扁 letterbox");
+        Check.Equal(-1, native.MinHeight, "RapidOcrNet 不加矮图 letterbox");
+        using (var sampleBitmap = new SKBitmap(samplePlan.Width, samplePlan.Height))
+        {
+            ScaleParam scale = ScaleParam.GetAdaptiveScaleParam(sampleBitmap, native.LimitSideLen);
+            Check.Equal(samplePlan.Width, scale.DstWidth, "LimitSideLen=0 且已 32 对齐：检测宽不再缩放");
+            Check.Equal(samplePlan.Height, scale.DstHeight, "LimitSideLen=0 且已 32 对齐：检测高不再缩放");
+        }
+
+        foreach (PaddleOcr.Tier tier in new[] { PaddleOcr.Tier.Tiny, PaddleOcr.Tier.Small, PaddleOcr.Tier.Medium })
+        {
+            RapidOcrModelSet models = PaddleOcr.ModelSetOf(tier);
+            Check.True(models.DetMean.All(value => value == 127.5f) &&
+                       models.DetStd.All(value => value == 127.5f),
+                $"{tier} 检测器 mean/std = 127.5");
+            Check.True(models.DetModelPath.Contains("det_", StringComparison.Ordinal) &&
+                       models.RecModelPath.Contains("rec_", StringComparison.Ordinal) &&
+                       models.KeysPath.Contains("dict_", StringComparison.Ordinal),
+                $"{tier} 模型集路径完整");
+        }
+
         // 四角均值：(sum + 2) / 4
         const int w = 2, h = 2, stride = w * 4;
         byte[] pixels = new byte[stride * h];
@@ -193,10 +239,10 @@ internal static partial class CaptureProSuite
                 new RapidTextBlock
                 {
                     Text = "旋转",
-                    BoxScore = 0.8f,
+                    BoxScore = 0.1f,
                     BoxPoints = Pts((10, 10), (110, 20), (100, 50), (0, 40)),
                     Chars = null,
-                    CharScores = null,
+                    CharScores = new[] { 0.8f, 0.9f },
                     WordResults = new[]
                     {
                         new WordBox
@@ -211,15 +257,23 @@ internal static partial class CaptureProSuite
                 new RapidTextBlock
                 {
                     Text = "低分",
-                    BoxScore = 0.499f,
+                    BoxScore = 0.99f,
                     BoxPoints = Pts((0, 0), (10, 0), (10, 10), (0, 10)),
                     Chars = null,
-                    CharScores = null,
+                    CharScores = new[] { 0.499f },
                 },
                 new RapidTextBlock
                 {
                     Text = "非有限",
-                    BoxScore = float.NaN,
+                    BoxScore = 0.9f,
+                    BoxPoints = Pts((0, 0), (10, 0), (10, 10), (0, 10)),
+                    Chars = null,
+                    CharScores = new[] { 0.9f, float.NaN },
+                },
+                new RapidTextBlock
+                {
+                    Text = "无字符分",
+                    BoxScore = 0.99f,
                     BoxPoints = Pts((0, 0), (10, 0), (10, 10), (0, 10)),
                     Chars = null,
                     CharScores = null,
@@ -230,15 +284,15 @@ internal static partial class CaptureProSuite
                     BoxScore = 0.99f,
                     BoxPoints = Pts((0, 0), (10, 0), (10, 10), (0, 10)),
                     Chars = null,
-                    CharScores = null,
+                    CharScores = new[] { 0.99f },
                 },
                 new RapidTextBlock
                 {
                     Text = "竖排",
-                    BoxScore = 0.5f,
+                    BoxScore = 0.1f,
                     BoxPoints = Pts((20, 10), (50, 10), (50, 110), (20, 110)),
                     Chars = null,
-                    CharScores = null,
+                    CharScores = new[] { 0.5f, 0.5f },
                 },
                 new RapidTextBlock
                 {
@@ -246,15 +300,15 @@ internal static partial class CaptureProSuite
                     BoxScore = 0.9f,
                     BoxPoints = Pts((-20, 10), (100, -10), (140, 60), (-10, 80)),
                     Chars = null,
-                    CharScores = null,
+                    CharScores = new[] { 0.95f },
                 },
             },
         };
 
         List<OcrLineBox> lines = PaddleOcr.BuildLines(result, 120, 80);
-        Check.Equal(3, lines.Count, "空文本 / 低分 / 非有限分数行被过滤");
+        Check.Equal(3, lines.Count, "空文本 / 低识别分 / 非有限分数 / 缺字符分 / 检测框低分但识别分高的行按识别分过滤");
         Check.Equal("旋转", lines[0].Text, "接受行保留文本");
-        Near(0.8, lines[0].Score, 1e-6, "行置信度来自引擎");
+        Near(0.85, lines[0].Score, 1e-6, "行置信度 = 识别字符概率均值（不取检测框 BoxScore）");
         Check.True(lines[0].ConfidenceKnown, "Paddle 行置信度已知");
         Check.Equal(OcrTextDirection.Horizontal, lines[0].Direction, "横倾斜框判横排");
         Check.Equal(1, lines[0].Words.Count, "空词与退化词框被过滤");
@@ -264,9 +318,10 @@ internal static partial class CaptureProSuite
         Check.Equal(10, lines[0].Quad.PixelBounds.Y, "倾斜外接框上界派生正确");
 
         Check.Equal(OcrTextDirection.Vertical, lines[1].Direction, "高大于宽的行判竖排");
-        Check.Equal(0.5, lines[1].Score, "阈值 0.5 本身接受");
+        Near(0.5, lines[1].Score, 1e-6, "识别分阈值 0.5 本身接受");
 
         Check.Equal("越界", lines[2].Text, "边界样本保留");
+        Near(0.95, lines[2].Score, 1e-6, "单字符识别分 = 字符概率");
         Rect clipped = lines[2].Bounds;
         Check.True(clipped.Left >= 0 && clipped.Top >= 0 && clipped.Right <= 120 && clipped.Bottom <= 80,
             "输出 quad 夹回源图边界");
@@ -283,7 +338,7 @@ internal static partial class CaptureProSuite
                     BoxScore = 0.9f,
                     BoxPoints = Pts((10, 10), (40, 10), (40, 20), (10, 20)),
                     Chars = null,
-                    CharScores = null,
+                    CharScores = new[] { 0.9f },
                 },
             },
         };

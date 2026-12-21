@@ -61,10 +61,10 @@ internal static class TextRecognitionStore
     /// <summary>OCR 模型档（<c>extra_small</c> / <c>small</c> / <c>medium</c>）。</summary>
     public static string ModelType => NormalizeModelType(Snapshot().ModelType);
 
-    /// <summary>文本检测缩放（<c>max</c> / <c>min</c>）。</summary>
+    /// <summary>文本检测缩放（<c>max</c> / <c>min</c>；保留配置键，检测统一走 Native）。</summary>
     public static string DetectorResizePolicy => NormalizeResizePolicy(Snapshot().DetectorResizePolicy);
 
-    /// <summary>文本检测处理（<c>accuracy_first</c> / <c>speed_first</c>）。</summary>
+    /// <summary>文本检测处理（<c>accuracy_first</c> / <c>speed_first</c>；保留配置键，检测统一走 Native）。</summary>
     public static string DetectionProcessing =>
         NormalizeDetectionProcessing(Snapshot().TextDetectionProcessing);
 
@@ -116,20 +116,18 @@ internal static class TextRecognitionStore
         PaddleOcr.OnSettingsChanged();
     }
 
-    /// <summary>存检测缩放。</summary>
+    /// <summary>存检测缩放（保留配置键，检测统一走 Native，不再驱动引擎重建）。</summary>
     public static void SetDetectorResizePolicy(string? policy)
     {
         string value = NormalizeResizePolicy(policy);
         Save(file => file.DetectorResizePolicy = value);
-        PaddleOcr.OnSettingsChanged();
     }
 
-    /// <summary>存检测处理。</summary>
+    /// <summary>存检测处理（保留配置键，检测统一走 Native，不再驱动引擎重建）。</summary>
     public static void SetDetectionProcessing(string? processing)
     {
         string value = NormalizeDetectionProcessing(processing);
         Save(file => file.TextDetectionProcessing = value);
-        PaddleOcr.OnSettingsChanged();
     }
 
     /// <summary>存常驻开关（关掉时顺手把空闲的引擎收掉）。</summary>

@@ -35,12 +35,12 @@ P4 指标口径（`baseline.json.definitions` 与测试注释同文，P2 / P3 �
 - `layoutMs`：对每行 2× 原字符数 `W` 长译文调用 `OcrTextPaint.Plan`（含 WPF 真度量与字形 / 度量缓存）的总耗时（毫秒）。
 - `longRenderMs`：用 `OcrImageRenderer.Render` 把 2× 原字符数 `W` 长译文（`translated: true`，底图 + 回填 + 字形投影绘制）渲进原图的耗时（毫秒）。
 
-P4 实测（`v6small`，10 样本、19 golden 行）：coverage 1.0000、meanIoU 0.7839（IoU ≥ 0.5 匹配 16/19）、
+P4 实测（`v6small`，10 样本、19 golden 行）：coverage 1.0000、meanIoU 0.8274（IoU ≥ 0.5 匹配 19/19）、
 `backgroundResidual` 0.0000、`backgroundStain` 0.0000、行底色差最大 0、`paragraphResidual` 0.0000、
-段落色差最大 0、**段落合并误差绝对值合计 0**（P3 对照 3：`layout_columns` 2/2、`layout_table` 4/4、`layout_list` 3/3）、
-`overflowLongLines` 0、长译文排版耗时合计 25.4 ms、长译文渲染耗时合计 405.6 ms、渲底耗时合计 85.4 ms（识别合计 1855 ms；耗时随机器负载 / 构建 / 首次字形预热波动，以 `baseline.json` 当次为准）。
-本轮对齐 Snow Shot v1.9.2（#2885 / #3039 / #3110 / #3034）后重跑：10 样本质量指标与基线一致（行 19/19、覆盖率 1.0000、平均 IoU 0.7839、残墨 / 底染 0.0000、行底色差 0、段落合并误差 0、长译文溢出 0），无退化；
-长译文渲染耗时包含每次导出新增的译文扩展空间分析 / 拟合（同一源图 + 行几何只分析一次），耗时上升属预期，仍以当次 `baseline.json` 为准。
+段落色差最大 0、**段落合并误差绝对值合计 0**（`layout_columns` 2/2、`layout_table` 4/4、`layout_list` 3/3）、
+`overflowLongLines` 0、长译文排版耗时合计 26.45 ms、长译文渲染耗时合计 383.82 ms、渲底耗时合计 134.75 ms（识别合计 2116 ms；耗时随机器负载 / 构建 / 首次字形预热波动，以 `baseline.json` 当次为准）。
+B1 对齐 Snow Shot v1.9.2（#2885 / #3039 / #3110 / #3034 之后的识别分数 / v6 归一化 / Native 检测输入 / 近水平拉平 / 源墨迹排版 / 版面阅读顺序）后重跑：10 样本质量指标无退化（行 19/19、覆盖率 1.0000、平均 IoU 0.8274、残墨 / 底染 0.0000、行底色差 0、段落合并误差 0、长译文溢出 0），
+识别分数改为识别字符概率均值，长译文渲染耗时包含每次导出新增的译文扩展空间分析 / 拟合（同一源图 + 行几何只分析一次），耗时以当次 `baseline.json` 为准。
 
 版面分析（P4）由 `LTools.exe --selftest --filter capturePro` 的 `OcrLayoutCases` 逐条断言（双栏 / 三栏正文、表格单元格与
 前导装饰、独立标签、列表项 / 内嵌编号列表、阅读顺序、旋转 / 竖排 / 倾斜 quad、空 / 单行、混排、源行映射与颜色、

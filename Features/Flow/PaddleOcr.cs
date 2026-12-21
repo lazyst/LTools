@@ -28,8 +28,8 @@ namespace LTools.Features;
 /// </para>
 /// <para>
 /// 引擎按档位懒加载并跨步骤复用。常驻策略照上游 <c>text_recognition/resident_process</c>：
-/// 常驻（默认）时空闲 5 分钟卸载；关掉时每次识别完立刻卸载。检测缩放 / 检测处理照
-/// <c>detector_resize_policy</c> / <c>text_detection_processing</c> 换引擎参数，改设置会让引擎按新参数重建。
+/// 常驻（默认）时空闲 5 分钟卸载；关掉时每次识别完立刻卸载。检测输入统一走 Snow Shot Native
+/// （<see cref="OcrPreprocess.PlanDetector"/>），配置里的检测缩放 / 检测处理键仅保留，不再换引擎参数。
 /// </para>
 /// <para>
 /// 识别加锁串行——流程后台线程与编辑器的「测试」可能同时调用。
@@ -56,20 +56,12 @@ internal static class PaddleOcr
     /// <summary>空闲多久后卸载引擎（毫秒）。</summary>
     private const int IdleUnloadMs = 5 * 60_000;
 
-    /// <summary>
-    /// 检测缩放的两种口径（照上游 <c>detector_resize_policy</c>）：
-    /// <c>max</c> 限制长边（更快，小字可能漏检）；<c>min</c> 放大短边（更细，慢一些）。
-    /// </summary>
-    private const int LimitLongSidePixels = 1600;
-    private const int UpscaleShortSidePixels = 736;
-
     private static readonly object Gate = new();
     private static readonly SemaphoreSlim Single = new(1, 1);
 
     private static RapidOcr? _engine;
     private static volatile bool _engineLoaded;
     private static Tier _tier;
-    private static string _optionsSignature = "";
     private static DateTime _lastUseUtc;
     private static Timer? _idleTimer;
 
@@ -156,7 +148,7 @@ internal static class PaddleOcr
     }
 
     /// <summary>
-    /// 设置变了（模型档 / 检测缩放 / 检测处理 / 常驻 / 热启动）：丢掉旧引擎，下次识别按新参数重建；
+    /// 模型档 / 常驻 / 热启动设置变了：丢掉旧引擎，下次识别按新参数重建；
     /// 热启动 + 常驻时顺手在后台预热一次。
     /// </summary>
     public static void OnSettingsChanged()
@@ -196,26 +188,25 @@ internal static class PaddleOcr
         }
     }
 
-    /// <summary>引擎参数（照上游两个检测开关）。改设置后由 <see cref="OnSettingsChanged"/> 重建。</summary>
-    private static RapidOcrOptions BuildOptions()
+    /// <summary>
+    /// 引擎参数：检测预处理统一走 <see cref="OcrPreprocess.PlanDetector"/>（Snow Shot Native 口径），
+    /// RapidOcrNet 这一层不再二次缩放 / letterbox / 外扩白边。
+    /// 对照 RapidOcrNet 源码：ImgResize=0 走 ResizeImageWithinBounds（MinSideLen=0、MaxSideLen=8192
+    /// 对已对齐且未超限的输入不改尺寸）；WidthHeightRatio=-1 / MinHeight=-1 跳过 letterbox；
+    /// LimitSideLen=0 时 GetAdaptiveScaleParam 的 ratio=1，输入已是 32 倍数，RoundToMultiple32 不变。
+    /// </summary>
+    internal static RapidOcrOptions BuildOptions() => RapidOcrOptions.PPOCRv6 with
     {
-        RapidOcrOptions options = RapidOcrOptions.PPOCRv6 with { DoAngle = false, ReturnWordBox = true };
-
-        // 检测缩放：max = 限制长边（ImgResize > 0 走旧式长边封顶）；min = 放大短边（Python 式自适应）
-        options = TextRecognitionStore.DetectorResizePolicy == TextRecognitionStore.ResizeMin
-            ? options with { ImgResize = 0, LimitSideLen = UpscaleShortSidePixels }
-            : options with { ImgResize = LimitLongSidePixels };
-
-        // 检测处理：速度优先关掉宽扁图那层纵向留白（少一次放大重采样，结果可能变）
-        if (TextRecognitionStore.DetectionProcessing == TextRecognitionStore.ProcessingSpeedFirst)
-            options = options with { WidthHeightRatio = -1, MinHeight = -1 };
-
-        return options;
-    }
-
-    /// <summary>引擎参数签名（改了就重建，不必比对每个字段）。</summary>
-    private static string OptionsSignature() =>
-        TextRecognitionStore.DetectorResizePolicy + "|" + TextRecognitionStore.DetectionProcessing;
+        DoAngle = false,
+        ReturnWordBox = true,
+        Padding = 0,
+        ImgResize = 0,
+        LimitSideLen = 0,
+        MinSideLen = 0,
+        MaxSideLen = OcrPreprocess.MaxLongSide,
+        WidthHeightRatio = -1,
+        MinHeight = -1,
+    };
 
     /// <summary>模型缺失时给用户可执行的下一步，而不是一句「初始化失败」。</summary>
     private static string MissingModelMessage(Tier tier) => tier switch
@@ -227,20 +218,32 @@ internal static class PaddleOcr
         _ => "内置的 PP-OCRv6 超小档模型缺失，请重新解压完整安装包（Assets\\Ocr\\ppocrv6）。",
     };
 
+    /// <summary>档位模型集：tiny / small / medium 统一 PP-OCRv6 检测器 mean/std = 127.5。</summary>
+    internal static RapidOcrModelSet ModelSetOf(Tier tier)
+    {
+        string dir = OcrModelStore.DirOf(tier);
+        string prefix = OcrModelStore.PrefixOf(tier);
+        return new RapidOcrModelSet
+        {
+            DetModelPath = Path.Combine(dir, "det_" + prefix + ".onnx"),
+            ClsModelPath = OcrModelStore.ClsModel,
+            RecModelPath = Path.Combine(dir, "rec_" + prefix + ".onnx"),
+            KeysPath = Path.Combine(dir, "dict_" + prefix + ".txt"),
+            DetMean = new[] { 127.5f, 127.5f, 127.5f },
+            DetStd = new[] { 127.5f, 127.5f, 127.5f },
+        };
+    }
+
     private static RapidOcr GetEngine(Tier tier, RapidOcrOptions options)
     {
-        string signature = OptionsSignature();
-
         lock (Gate)
         {
-            if (_engine != null && _tier == tier && _optionsSignature == signature) return _engine;
+            if (_engine != null && _tier == tier) return _engine;
 
             _engine?.Dispose();
             _engine = null;
 
             string dir = OcrModelStore.DirOf(tier);
-            string prefix = OcrModelStore.PrefixOf(tier);
-
             var session = new SessionOptions
             {
                 // 关掉内存池与预分配：ONNX Runtime 默认会按最大张量长期占着几百 MB，
@@ -250,15 +253,11 @@ internal static class PaddleOcr
                 GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
             };
 
+            RapidOcrModelSet models = ModelSetOf(tier);
             var engine = new RapidOcr();
             try
             {
-                engine.InitModels(
-                    Path.Combine(dir, "det_" + prefix + ".onnx"),
-                    OcrModelStore.ClsModel,
-                    Path.Combine(dir, "rec_" + prefix + ".onnx"),
-                    Path.Combine(dir, "dict_" + prefix + ".txt"),
-                    session);
+                engine.InitModels(models, session);
             }
             catch
             {
@@ -269,13 +268,12 @@ internal static class PaddleOcr
             _engine = engine;
             _engineLoaded = true;
             _tier = tier;
-            _optionsSignature = signature;
             _lastUseUtc = DateTime.UtcNow;
 
             if (TextRecognitionStore.ResidentProcess)
                 _idleTimer ??= new Timer(_ => UnloadIfIdle(), null, IdleUnloadMs, 30_000);
 
-            AppLog.Info("OCR", $"{DisplayName(tier)} 引擎已加载（{dir}，{signature}，选项 {options.GetType().Name}）");
+            AppLog.Info("OCR", $"{DisplayName(tier)} 引擎已加载（{dir}，v6 检测归一化 127.5，选项 {options.GetType().Name}）");
             return engine;
         }
     }
@@ -363,8 +361,26 @@ internal static class PaddleOcr
     }
 
     /// <summary>
+    /// 识别置信度：识别器输出的有效字符概率均值（与 Snow Shot recognition_score 同口径）。
+    /// 没有字符概率或任一概率非有限时返回 NaN，由调用方过滤；不再混用检测框 BoxScore。
+    /// </summary>
+    private static double RecognitionScore(RapidTextBlock block)
+    {
+        float[]? scores = block.CharScores;
+        if (scores == null || scores.Length == 0) return double.NaN;
+        double sum = 0;
+        foreach (float score in scores)
+        {
+            if (!float.IsFinite(score)) return double.NaN;
+            sum += score;
+        }
+
+        return sum / scores.Length;
+    }
+
+    /// <summary>
     /// 把引擎结果转成带 quad 坐标的行 / 词：空文本、非有限分数与低于 0.5 的行直接过滤；
-    /// 四点先映回源图坐标并夹进源图边界。
+    /// 行分数取识别字符概率均值；四点先映回源图坐标并夹进源图边界。
     /// </summary>
     internal static List<OcrLineBox> BuildLines(OcrResult result, int width, int height) =>
         BuildLines(result, width, height, width, height);
@@ -380,7 +396,8 @@ internal static class PaddleOcr
         {
             string text = OcrText.Clean(block.Text ?? "");
             if (text.Length == 0) continue;
-            if (!double.IsFinite(block.BoxScore) || block.BoxScore < ConfidentLineScore) continue;
+            double score = RecognitionScore(block);
+            if (!double.IsFinite(score) || score < ConfidentLineScore) continue;
 
             TextQuad lineQuad = MapQuad(block.BoxPoints, sourceWidth, sourceHeight,
                 contentWidth, contentHeight);
@@ -414,7 +431,7 @@ internal static class PaddleOcr
                 Text = text,
                 Quad = lineQuad,
                 Direction = lineQuad.Direction,
-                Score = block.BoxScore,
+                Score = score,
                 ConfidenceKnown = true,
                 Words = wordBoxes,
             });

@@ -23,6 +23,7 @@ internal static partial class CaptureProSuite
         OcrLayoutReadingOrderCases();
         OcrLayoutGeometryAndEdgeCases();
         OcrLayoutIntegrationCases();
+        OcrLayoutSampleCases();
     }
 
     private static TextQuad Quad(double x, double y, double w, double h = 20) =>
@@ -548,5 +549,69 @@ internal static partial class CaptureProSuite
         Check.True(plan.Lines[1].Bounds.Top > plan.Lines[0].Bounds.Top + 20, "第二行沿源行距下移");
         Check.True(plan.Lines.Any(l => l.TextColor == red) && plan.Lines.Any(l => l.TextColor == blue),
             "P3 排版逐行使用保留的源行字色");
+    }
+
+    private static void OcrLayoutSampleCases()
+    {
+        // 报告样例 11 行（small 1x，P0-1/P0-2 后的文本 / quad 内联）：全宽标题独立、键值行同行分组、行带阅读顺序。
+        (string Text, TextQuad Quad)[] sample =
+        {
+            ("DeepSeek V4.1 Flash auto/deepseek-v4.1-flash", Quad(5.5, 4.5, 404, 26)),
+            ("商汤 DeepSeek V4.1 Flash·免费(关闭)、OpenCode Zen Free DeepSeek V4.1 Flash Free·免费(关闭)",
+                Quad(6, 32, 697, 23)),
+            ("WorkBuddy", Quad(6, 57, 87, 24)),
+            ("剩余8.2/ 7,860积分", Quad(355, 57, 152, 23)),
+            ("WorkBuddy Al", Quad(4, 82, 109, 24)),
+            ("剩余158.78/820积分", Quad(354.5, 81, 166, 23)),
+            ("OpenCode Go", Quad(4.5, 106, 108, 24)),
+            ("剩余 5h 100%·7d 91%·本月 92%", Quad(355.5, 108, 245, 20)),
+            ("Token", Quad(4, 131, 52, 25)),
+            ("剩余≈3.7M/16M4/5个账号", Quad(357, 134, 222, 20)),
+            ("近7天已省$0", Quad(3, 157, 112, 24)),
+        };
+        var sampleLayer = new List<OcrTextLine>();
+        for (int i = 0; i < sample.Length; i++)
+            sampleLayer.Add(LayoutLine(sample[i].Text, sample[i].Quad, i));
+        IReadOnlyList<OcrParagraph> sampleResult = OcrLayoutAnalyzer.Analyze(
+            sample.Select(line => line.Text).ToList(), sampleLayer);
+        Check.Equal(7, sampleResult.Count, "样例 11 行按全宽标题 + 键值行 + 底行分成 7 块");
+        Check.Equal("0|1|2,3|4,5|6,7|8,9|10",
+            string.Join("|", sampleResult.Select(p => string.Join(",", p.SourceLineIndices))),
+            "样例按行带 top→bottom、行内 left→right 输出");
+        Check.Equal(sample[1].Text, sampleResult[1].Text, "全宽副标题 [1] 独立成块");
+        Check.Equal("2,3", string.Join(",", sampleResult[2].SourceLineIndices), "第一行键值同行分组");
+        Check.Equal("WorkBuddy剩余8.2/ 7,860积分", sampleResult[2].Text, "键值行左→右拼接");
+        Check.Equal("6,7", string.Join(",", sampleResult[4].SourceLineIndices),
+            "长状态值也与左标签同行分组");
+        Check.True(sampleResult.All(p => !p.SourceLineIndices.Contains(1) || p.SourceLineIndices.Count == 1),
+            "右列不并入副标题 / 标题段");
+
+        // 全宽标题 + 双栏正文：标题独立在前，正文仍按左栏 / 右栏各成段（不退化）。
+        var titleColumns = AnalyzeLayout(new[]
+        {
+            ("全宽标题横跨两栏", Quad(0, 0, 600, 28)),
+            ("左栏第一行说明文字内容", Quad(0, 44, 240, 24)),
+            ("右栏第一行说明文字内容", Quad(360, 44, 240, 24)),
+            ("左栏第二行说明文字内容", Quad(0, 70, 240, 24)),
+            ("右栏第二行说明文字内容", Quad(360, 70, 240, 24)),
+        });
+        Check.Equal(3, titleColumns.Count, "全宽标题与双栏正文分成 3 块");
+        Check.Equal("全宽标题横跨两栏", titleColumns[0].Text, "全宽标题优先输出且独立");
+        Check.Equal("左栏第一行说明文字内容左栏第二行说明文字内容", titleColumns[1].Text, "标题下左栏仍成段");
+        Check.Equal("右栏第一行说明文字内容右栏第二行说明文字内容", titleColumns[2].Text, "标题下右栏仍成段");
+
+        // 表格长数值 / 状态文本：TableItem 放宽后仍按单元格保留、不被纵向段落吞并。
+        var numericTable = AnalyzeLayout(new[]
+        {
+            ("Model", Quad(0, 0, 100, 20)),
+            ("剩余 5h 100%·7d 91%·本月 92%", Quad(150, 0, 220, 20)),
+            ("Alpha", Quad(0, 28, 100, 20)),
+            ("剩余158.78/820积分", Quad(150, 28, 220, 20)),
+            ("Beta", Quad(0, 56, 100, 20)),
+            ("剩余≈3.7M/16M4/5个账号", Quad(150, 56, 220, 20)),
+        });
+        Check.Equal(6, numericTable.Count, "长数值表格仍保留 6 个单元格");
+        Check.True(numericTable.All(p => p.Kind == OcrParagraphKind.TableCell), "长数值单元格归类 TableCell");
+        Check.Equal("剩余 5h 100%·7d 91%·本月 92%", numericTable[3].Text, "长状态值完整保留为独立单元格");
     }
 }

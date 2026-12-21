@@ -139,11 +139,69 @@ internal static class OcrLayoutAnalyzer
         if (items.Count == 0) return preserved;
 
         double height = Math.Max(1, Median(heights));
-        var result = new List<OcrParagraph>();
-        foreach (Group region in Regions(LineSegments(items, height), height))
+        List<(double Left, double Right)> columns = ColumnBands(items, height, out double contentWidth);
+        var spanning = new HashSet<Segment>();
+        if (columns.Count >= 2)
         {
-            foreach (Segment segment in Paragraphs(region, height))
-                result.Add(BuildSegmentParagraph(segment, layer, Classify(segment, height)));
+            foreach (Segment item in items)
+                if (IsSpanning(item, columns, contentWidth)) spanning.Add(item);
+        }
+
+        var columnItems = items.Where(item => !spanning.Contains(item)).ToList();
+        if (spanning.Count > 0 || columnItems.Count > 0)
+        {
+            if (TryKeyValueRows(columnItems, columns, height, out List<Group> keyValueRows))
+            {
+                var keyValue = new List<(OcrParagraph Paragraph, bool FullWidth)>();
+                foreach (Group row in keyValueRows)
+                {
+                    Segment merged = MergeGroup(row, row.Lines.Count);
+                    merged.KeyValueRow = true;
+                    keyValue.Add((BuildSegmentParagraph(merged, layer, OcrParagraphKind.Paragraph), false));
+                }
+
+                foreach (Segment item in spanning)
+                {
+                    keyValue.Add((BuildSegmentParagraph(item, layer, OcrParagraphKind.Paragraph), true));
+                }
+
+                foreach (OcrParagraph item in preserved)
+                    keyValue.Add((item, false));
+                double tolerance = Math.Max(1, height * 0.5);
+                keyValue.Sort((a, b) =>
+                {
+                    double topA = a.Paragraph.Quad.Bounds.Top, topB = b.Paragraph.Quad.Bounds.Top;
+                    if (Math.Abs(topA - topB) <= tolerance)
+                    {
+                        if (a.FullWidth != b.FullWidth) return a.FullWidth ? -1 : 1;
+                        return a.Paragraph.Quad.Bounds.Left.CompareTo(b.Paragraph.Quad.Bounds.Left);
+                    }
+
+                    return topA.CompareTo(topB);
+                });
+                return keyValue.Select(item => item.Paragraph).ToList();
+            }
+        }
+
+        var result = new List<OcrParagraph>();
+        if (columnItems.Count > 0)
+        {
+            foreach (Group region in Regions(LineSegments(columnItems, height), height))
+            {
+                foreach (Segment segment in Paragraphs(region, height))
+                    result.Add(BuildSegmentParagraph(segment, layer, Classify(segment, height)));
+            }
+        }
+
+        if (spanning.Count > 0)
+        {
+            var wide = spanning.Select(item =>
+                    (Paragraph: BuildSegmentParagraph(item, layer, OcrParagraphKind.Paragraph),
+                        Top: item.Bounds.Top))
+                .OrderBy(item => item.Top)
+                .Select(item => item.Paragraph)
+                .ToList();
+            result.InsertRange(0, wide);
         }
 
         result.AddRange(preserved);
@@ -497,6 +555,159 @@ internal static class OcrLayoutAnalyzer
             out int value) ? value : -1;
     }
 
+    // ============ 列切分 / 全宽标题 / 键值行 ============
+
+    /// <summary>
+    /// 按 x 投影切列：排除明显跨栏的宽行后，把剩余行框的 x 区间合并成列带。
+    /// 单列版面返回空（不启用列切分）。
+    /// </summary>
+    private static List<(double Left, double Right)> ColumnBands(List<Segment> items, double height,
+        out double contentWidth)
+    {
+        contentWidth = 0;
+        var intervals = new List<(double Left, double Right)>();
+        if (items.Count == 0) return new List<(double, double)>();
+        double left = items.Min(item => item.Bounds.Left);
+        double right = items.Max(item => item.Bounds.Right);
+        contentWidth = right - left;
+        if (!(contentWidth > 1)) return new List<(double, double)>();
+
+        double wideThreshold = contentWidth * 0.55;
+        foreach (Segment item in items)
+        {
+            if (item.Bounds.Width >= wideThreshold) continue;
+            intervals.Add((item.Bounds.Left, item.Bounds.Right));
+        }
+
+        if (intervals.Count == 0) return new List<(double, double)>();
+        intervals.Sort((a, b) => a.Left.CompareTo(b.Left));
+        var merged = new List<(double Left, double Right)>();
+        double tolerance = Math.Max(1, height * 0.5);
+        foreach ((double start, double end) in intervals)
+        {
+            if (merged.Count == 0 || start > merged[^1].Right + tolerance)
+            {
+                merged.Add((start, end));
+            }
+            else if (end > merged[^1].Right)
+            {
+                merged[^1] = (merged[^1].Left, end);
+            }
+        }
+
+        return merged;
+    }
+
+    private static bool IsSpanning(Segment item, List<(double Left, double Right)> columns,
+        double contentWidth)
+    {
+        if (columns.Count >= 2)
+        {
+            for (int i = 0; i + 1 < columns.Count; i++)
+            {
+                if (item.Bounds.Left < columns[i].Right - 0.5 &&
+                    item.Bounds.Right > columns[i + 1].Left + 0.5)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return contentWidth > 1 && item.Bounds.Width >= contentWidth * 0.75;
+    }
+
+    /// <summary>
+    /// 键值 / 多列短行布局：同一视觉行有多列、行距紧（不是表格），且存在短标签列。
+    /// 命中后按视觉行合并（左→右），而不是把各列纵向拼成段落。
+    /// </summary>
+    private static bool TryKeyValueRows(List<Segment> items, List<(double Left, double Right)> columns,
+        double height, out List<Group> rows)
+    {
+        rows = new List<Group>();
+        if (columns.Count < 2 || items.Count < 2) return false;
+        List<Group> visualRows = Rows(items);
+        if (visualRows.Count < 2) return false;
+        if (RowGap(visualRows) >= height * TableRowGapRatio) return false;
+
+        int peerRows = 0;
+        foreach (Group row in visualRows)
+        {
+            var used = new HashSet<int>();
+            foreach (Segment line in row.Lines)
+            {
+                int column = ColumnOf(line, columns);
+                if (column >= 0) used.Add(column);
+            }
+
+            if (used.Count >= 2) peerRows++;
+        }
+
+        if (peerRows < 2) return false;
+
+        var columnItems = new List<Segment>[columns.Count];
+        for (int i = 0; i < columns.Count; i++) columnItems[i] = new List<Segment>();
+        foreach (Segment line in items)
+        {
+            int column = ColumnOf(line, columns);
+            if (column >= 0) columnItems[column].Add(line);
+        }
+
+        bool shortLabel = false;
+        foreach (List<Segment> column in columnItems)
+        {
+            if (column.Count == 0) continue;
+            double medianWidth = Median(column.Select(line => line.Bounds.Width).ToList());
+            double medianLength = Median(column.Select(line => (double)line.Text.Length).ToList());
+            if (medianWidth > 0 && medianWidth <= height * 6.0 && medianLength <= 18)
+            {
+                shortLabel = true;
+                break;
+            }
+        }
+
+        if (!shortLabel) return false;
+        foreach (Group row in visualRows)
+        {
+            var ordered = new Group();
+            foreach (Segment line in row.Lines.OrderBy(line => line.Bounds.Left))
+                ordered.Add(line);
+            rows.Add(ordered);
+        }
+
+        return true;
+    }
+
+    private static int ColumnOf(Segment line, List<(double Left, double Right)> columns)
+    {
+        int best = -1;
+        double bestOverlap = 0;
+        for (int i = 0; i < columns.Count; i++)
+        {
+            double overlap = Math.Min(line.Bounds.Right, columns[i].Right) -
+                             Math.Max(line.Bounds.Left, columns[i].Left);
+            if (overlap > bestOverlap)
+            {
+                bestOverlap = overlap;
+                best = i;
+            }
+        }
+
+        if (best >= 0) return best;
+        double center = (line.Bounds.Left + line.Bounds.Right) / 2;
+        double nearest = double.MaxValue;
+        for (int i = 0; i < columns.Count; i++)
+        {
+            double distance = Math.Abs(center - (columns[i].Left + columns[i].Right) / 2);
+            if (distance < nearest)
+            {
+                nearest = distance;
+                best = i;
+            }
+        }
+
+        return best;
+    }
+
     // ============ 行分段：列聚类 + 表格单元格合并 ============
 
     private static List<Segment> LineSegments(List<Segment> items, double height)
@@ -552,56 +763,80 @@ internal static class OcrLayoutAnalyzer
             }
 
             foreach (Group group in groups)
-            {
-                Segment segment = group.Lines[0];
-                var quads = new List<TextQuad>();
-                var colors = new List<Rgb?>();
-                var indices = new List<int>();
-                var layerIndices = new List<int>();
-                foreach (Segment source in group.Lines)
-                {
-                    segment.Paragraph |= source.Paragraph;
-                    quads.AddRange(source.SourceLineQuads);
-                    colors.AddRange(source.SourceLineTextColors);
-                    foreach (int index in source.SourceLineIndices)
-                        if (!indices.Contains(index)) indices.Add(index);
-                    foreach (int index in source.LayerIndices)
-                        if (!layerIndices.Contains(index)) layerIndices.Add(index);
-                }
-
-                string text = "";
-                foreach (Segment source in group.Lines)
-                    text = text.Length == 0 ? source.Text : Join(text, source.Text, paragraph: false);
-
-                segment.Text = text;
-                segment.Bounds = group.Bounds;
-                segment.Quad = group.Lines.Count > 1 ? TextQuad.FromBounds(group.Bounds) : group.Lines[0].Quad;
-                segment.SourceLineQuads = quads;
-                segment.SourceLineTextColors = colors;
-                segment.SourceLineIndices = indices;
-                segment.LayerIndices = layerIndices;
-                segment.SourceColor = RepresentativeColor(group);
-                segment.Peers = groups.Count;
-                result.Add(segment);
-            }
+                result.Add(MergeGroup(group, groups.Count));
         }
 
         result.Sort((a, b) => TopLeft(a, b) ? (TopLeft(b, a) ? 0 : -1) : 1);
         return result;
     }
 
+    private static Segment MergeGroup(Group group, int peers)
+    {
+        Segment first = group.Lines[0];
+        Segment segment = first.WithText("", false);
+        bool paragraph = false;
+        var quads = new List<TextQuad>();
+        var colors = new List<Rgb?>();
+        var indices = new List<int>();
+        var layerIndices = new List<int>();
+        foreach (Segment source in group.Lines)
+        {
+            paragraph |= source.Paragraph;
+            quads.AddRange(source.SourceLineQuads);
+            colors.AddRange(source.SourceLineTextColors);
+            foreach (int index in source.SourceLineIndices)
+                if (!indices.Contains(index)) indices.Add(index);
+            foreach (int index in source.LayerIndices)
+                if (!layerIndices.Contains(index)) layerIndices.Add(index);
+        }
+
+        string text = "";
+        foreach (Segment source in group.Lines)
+            text = text.Length == 0 ? source.Text : Join(text, source.Text, paragraph: false);
+
+        segment.Text = text;
+        segment.Paragraph = paragraph;
+        segment.Bounds = group.Bounds;
+        segment.Quad = group.Lines.Count > 1 ? TextQuad.FromBounds(group.Bounds) : first.Quad;
+        segment.SourceLineQuads = quads;
+        segment.SourceLineTextColors = colors;
+        segment.SourceLineIndices = indices;
+        segment.LayerIndices = layerIndices;
+        segment.SourceColor = RepresentativeColor(group);
+        segment.Peers = peers;
+        return segment;
+    }
+
     // ============ 表格 / 网格 ============
 
-    private static bool TableItem(Segment line, double height, int columns) =>
-        line.Peers > 1 && !IsListItem(line.Text) && !HasSentenceEnding(line.Text) &&
-        WordCount(line.Text) <= (columns >= 3 ? 6 : 3) &&
-        line.Text.Length <= (columns >= 3 ? 72 : 48) &&
-        line.Bounds.Width / Math.Max(height, 1) <= (columns >= 3 ? 18 : 12);
+    private static bool NumericOrStatusText(string text)
+    {
+        foreach (char c in text)
+        {
+            if (char.IsDigit(c) || c is '≈' or '$' or '%' or '·' or '/' or '+' or '-' or ',' or '.' or ':' or '×')
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool TableItem(Segment line, double height, int columns)
+    {
+        bool numeric = NumericOrStatusText(line.Text);
+        int maxWords = columns >= 3 ? 6 : numeric ? 6 : 3;
+        int maxLength = columns >= 3 ? 72 : numeric ? 64 : 48;
+        double maxAspect = columns >= 3 ? 18 : numeric ? 16 : 12;
+        return line.Peers > 1 && !IsListItem(line.Text) &&
+               (numeric || !HasSentenceEnding(line.Text)) &&
+               WordCount(line.Text) <= maxWords &&
+               line.Text.Length <= maxLength &&
+               line.Bounds.Width / Math.Max(height, 1) <= maxAspect;
+    }
 
     private static bool GridCell(Segment line, double height) =>
         line.Peers > 1 && !IsListItem(line.Text) && !HasSentenceEnding(line.Text) &&
         WordCount(line.Text) <= 3 && line.Text.Length <= 32 &&
-        line.Bounds.Width <= height * 7;
+        line.Bounds.Width <= height * 6;
 
     private static bool Standalone(Segment line)
     {
@@ -777,6 +1012,9 @@ internal static class OcrLayoutAnalyzer
         double overlap = HorizontalOverlap(a, b);
         double left = Math.Abs(a.Left - b.Left);
         if (overlap < ParagraphXOverlap && left > height * ParagraphLeftOffset) return -1;
+        // 同列段落行宽应稳定：行宽突变且左边界也换了列，不当同一段续行。
+        double widthRatio = Math.Max(a.Width, b.Width) / Math.Max(1.0, Math.Min(a.Width, b.Width));
+        if (widthRatio > 1.8 && left > height * ParagraphLeftSlack) return -1;
         if (Hyphenated(previous.Text, current.Text)) return 0.95;
 
         var bodyLefts = new List<double>();
@@ -1025,6 +1263,7 @@ internal static class OcrLayoutAnalyzer
         public Rect Bounds;
         public int Peers = 1;
         public bool Paragraph;
+        public bool KeyValueRow;
         public List<int> LayerIndices = new();
         public IReadOnlyList<int> SourceLineIndices = Array.Empty<int>();
         public IReadOnlyList<TextQuad> SourceLineQuads = Array.Empty<TextQuad>();
@@ -1045,6 +1284,7 @@ internal static class OcrLayoutAnalyzer
                 SourceLineQuads = new List<TextQuad>(SourceLineQuads),
                 SourceLineTextColors = new List<Rgb?>(SourceLineTextColors),
                 SourceColor = SourceColor,
+                KeyValueRow = KeyValueRow,
             };
         }
     }
