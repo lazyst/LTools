@@ -33,11 +33,21 @@ public partial class CapturePinWindow
                 return;
 
             case PinShortcutAction.SaveAs:
+                if (PinTranslationImageBlockReason() is { Length: > 0 } blockedSave)
+                {
+                    ToastService.Show(blockedSave, "贴图翻译", 3200, ToastKind.warning, key: "pin-translate");
+                    return;
+                }
+
                 CaptureSave.TrySave(null, ComposeContent());
                 return;
 
             case PinShortcutAction.Ocr:
                 ToggleOcrMode();
+                return;
+
+            case PinShortcutAction.Translate:
+                TogglePinTranslation();
                 return;
 
             case PinShortcutAction.Annotate:

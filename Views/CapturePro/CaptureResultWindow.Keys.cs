@@ -105,12 +105,21 @@ public partial class CaptureResultWindow : Window
 
         if (_model == null || !TextEditable)
         {
-            // 译文模式只读：只保留 Ctrl+C（复制译文），别的编辑键都不认
-            if (_translatedLines != null && e.Key == Key.C &&
-                (Keyboard.Modifiers & ModifierKeys.Control) != 0)
+            // 译文模式只读但可选中复制：Ctrl+A 全选译文，Ctrl+C 复制选区 / 可见译文；编辑键都不认
+            if (_translatedLines != null)
             {
-                CopyCurrent();
-                e.Handled = true;
+                bool control = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+                if (control && e.Key == Key.A)
+                {
+                    OcrCanvas.SelectAllTranslation();
+                    e.Handled = true;
+                    RefreshStatus();
+                }
+                else if (control && e.Key == Key.C)
+                {
+                    CopyCurrent();
+                    e.Handled = true;
+                }
             }
 
             return;

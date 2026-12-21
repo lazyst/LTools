@@ -4,7 +4,7 @@
 
 ## 1. 贴图
 
-- 数据：`pins/pins.json` + `assets/<id>.png` + `thumbnails/`；`PinStore.Maintain` 跟宿主启动跑。
+- 数据：`pins/pins.json`（**格式版本 2**，`PinStore.FormatVersion = 2`；记录带 `Recognition` 识别 / 翻译载荷）+ `assets/<id>.png` + `thumbnails/`；`PinStore.Maintain` 跟宿主启动跑。旧格式版本（高于当前版本或字段对不上）按空表 / 丢弃处理，不写迁移器、不认旧别名。
 - 窗口：`Views/CapturePro/CapturePinWindow.*`——查看 / 缩放 / 拖动 / 改尺寸 / 透明度 / 点击穿透 / 收顶部 /
   分组 / 文本与 OCR / 实时贴图 / 导出 / 菜单 / 快捷键。
 - **缩放 / 平移**（纯计算只在 `Features/CapturePro/PinMath.cs` 的 `ZoomTo` / `FitView` / `FitZoom` / `PlaceWindow` / `ClampPan`）：
@@ -102,6 +102,13 @@
   - 排版（P3）：贴图文字层与结果窗 / 导出共用纯逻辑引擎 `OcrTypographyEngine` 的 `OcrLayoutPlan`（按源行槽位均衡折行、字号不超源行上限、放不下 16 次二分缩字到 6px、再放不下在图片边界与相邻段间隙内向下扩展、仍放不下标 `Overflowed` 且保留完整可复制文本、不裁剪）；竖排 / 旋转 / 四边投影按 3×3 单应矩阵绘制字形轮廓几何，颜色取 P2 逐源行 / 段落代表色并保持同段同色。画布只做 WPF 绘制、命中与计划 / 几何 LRU 缓存，缩放与 DPR 不改变断行与字号。
   - 版面分析（P4）：`OcrLayoutAnalyzer` 统一识别层的列 / 表格单元格 / 独立标签 / 列表项 / 阅读顺序 / 段落合并；smart merge 与翻译分组（`TranslationLayout.Prepare`）共用同一份结果，段落带 `SourceIndices`、`SourceLineQuads` 与逐源行颜色供回填 / 排版 / 命中复用，表格单元格保持独立块、不跨列合并；竖排 / 旋转 / 倾斜 quad 原样保留不参与横排合并。
   - 识别引擎 / 填充样式 / 文字遮罩这些全局项在 `text_recognition` 设置里（`Config/TextRecognition.cs`）。
+- **贴图翻译**（P6，`CapturePinWindow.Translate.cs` + `Features/CapturePro/PinTranslation.cs` + `TranslationSelection.cs`，右键「翻译」子菜单 / 快捷键 `Ctrl+T` / `text_translation`）：
+  - 入口主按钮随状态机 `PinTranslationState` 切换：`翻译`（没识别先识别再自动接着翻）→ `取消翻译`（进行中，已完成的保留）→ `重试未完成 (N)`（部分失败 / 取消，只重发未完成单元）→ `重新翻译`（完成 / 部分失败；同配置同文本命中 `TranslationCache`，0 网络请求）；另有「显示译文」勾选项（原文 / 译文切换，切回原文保留会话、译文与进行中状态，切回译文 0 请求）、状态行与目标语言。
+  - 译文用 P3 排版 + P2 回填画在原图上（`OcrCanvas.SetTranslation(..., onOriginalImage: true, states)`，与结果窗 / 导出共用 `OcrImageRenderer` / 同一套几何）；译文只读但可划选 / 双击整行直接复制 / Alt 或空处框选 / 工具条复制 / 右键「复制所选译文」「复制全部译文」，原文选区与译文选区独立保留；双击行复制该行译文；菜单复制图片 / 另存为 / 拖出在译文未完成或部分失败时拒绝并 Toast 原因（`PinTranslationImageBlockReason()`，`ComposeContent` 未完成不输出译文图），部分失败单元描红可点击重试。
+  - 与「显示文字」/ 缩略图 / 局部显示 / 点击穿透 / 收顶部互斥按既有模式：进入翻译先退出穿透 / 收顶部 / 缩略图；退出文字层 / 换图 / 缩略图 / 局部显示 / 穿透 / 收顶部会取消在途翻译（已完成的会话与译文保留，换图时 `ResetOcrCache` 清掉并清载荷）；空识别结果不建会话；关闭窗口取消在途并落盘。
+  - 持久化（`PinStore` 记录 `Recognition` 字段 = `PinRecognitionPayload` JSON，`FormatVersion = 2`）：保存 OCR 行（文本 / quad / 方向 / 置信度 / 颜色 / 段落映射）、翻译单元（源文本 / 译文 / 状态 / 目标语言 / 版面处理）、可见视图（`source` / `translation`）与文字层可见状态；**单条载荷上限 256 KB**（`PinStore.MaxRecognitionPayloadBytes`，超限 `ToPayload()` 返回空、`UpdateRecognition` 按空串处理），`EntryBytes` 计入 `Annotations` + `Recognition` 字节。关闭重开 / 历史贴回由 `CapturePinManager.FinishRestore` → `pin.RestoreRecognition(record.Recognition)` 恢复 OCR 缓存 / 标注绑定 / 翻译会话（`TranslationSession` 恢复构造：`Pending` / `Streaming` 归一为 `Cancelled`，不重跑识别、不发网络请求），按 `View` / `Visible` 恢复显示状态（隐藏态仍保留会话，点「显示译文」重新进文字层）。
+  - 指纹校验与隐私：载荷带**源图像素指纹**、**翻译配置指纹**（端点 / 模型 / 源 / 目标 / 断行 / 第二目标 / 门槛 / 并发）、OCR 指纹与译文指纹；源图 / OCR 指纹不匹配、载荷损坏或版本不符整份丢弃；配置 / 译文指纹不匹配只丢译文、保留 OCR（`WithoutTranslation()` 回落原文视图）；换图 `UpdateContent` 清空 `Recognition`。载荷只落在本机 `pins/pins.json`（随 `pins/` 目录一起进完整备份，见 `docs/storage.md`；配置指纹只是哈希，不含 API Key / 密钥），不写日志、不上传；文本内容属于用户截图内容，与贴图记录一起受保留策略 / 孤儿回收清理（`EntryBytes` 计入载荷字节）。透明图 / 缩略图 / 多选 / 分组不受影响。
+  - 自测：`CaptureProSuite.TranslationInteraction.cs` 覆盖选区 / 导出规则 / `OriginalImage` / 载荷往返 + 指纹 + 大小限制 / 状态机；冒烟 `CaptureOverlaySmoke` 的 `pintranslate` 段（本地假流式端点：识别 → 翻译 → 切换 → 划选复制 → 关闭重开恢复原文 / 译文 / 隐藏态 → 配置 / 源图不匹配与损坏 / 超限回退 → 部分失败重试 → 空结果 / 进行中取消 / 关闭安全）。
 
 ## 2. 全屏画布
 

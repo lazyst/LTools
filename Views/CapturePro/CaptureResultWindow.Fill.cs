@@ -117,25 +117,32 @@ public partial class CaptureResultWindow : Window
             TranslationSessionSnapshot snapshot = _translationSnapshot ?? _translationSession.Snapshot();
             string target = TranslationLanguages.LabelOf(
                 _translationTarget.Length > 0 ? _translationTarget : SelectedTarget);
+            int selectedChars = OcrCanvas.TranslationSelectionRanges()
+                .Sum(range => Math.Max(0, range.End - range.Start));
+            string selectionText = selectedChars > 0
+                ? string.Format(CultureInfo.CurrentCulture, " · 已选中 {0} 个字符", selectedChars)
+                : "";
             if (snapshot.State == TranslationSessionState.Running)
             {
                 StatusText.Text = string.Format(CultureInfo.CurrentCulture,
-                    "正在翻译 · 完成 {0}/{1} {2} · 失败 {3} · 目标 {4} · 点「取消」停止",
-                    snapshot.Completed, snapshot.Texts.Count, _translationUnit, snapshot.Failed, target);
+                    "正在翻译 · 完成 {0}/{1} {2} · 失败 {3} · 目标 {4}{5} · 点「取消」停止",
+                    snapshot.Completed, snapshot.Texts.Count, _translationUnit, snapshot.Failed, target,
+                    selectionText);
                 return;
             }
 
             if (snapshot.Failed > 0)
             {
                 StatusText.Text = string.Format(CultureInfo.CurrentCulture,
-                    "译文 · 完成 {0}/{1} {2} · {3} 个失败（标红，点击或「重试失败」重试）· 目标 {4}",
-                    snapshot.Completed, snapshot.Texts.Count, _translationUnit, snapshot.Failed, target);
+                    "译文 · 完成 {0}/{1} {2} · {3} 个失败（标红，点击或「重试失败」重试）· 目标 {4}{5}",
+                    snapshot.Completed, snapshot.Texts.Count, _translationUnit, snapshot.Failed, target,
+                    selectionText);
                 return;
             }
 
             StatusText.Text = string.Format(CultureInfo.CurrentCulture,
-                "译文 · {0} {1} · 目标 {2} · 点「原文」切回",
-                snapshot.Texts.Count, _translationUnit, target);
+                "译文 · {0} {1} · 目标 {2}{3} · 点「原文」切回",
+                snapshot.Texts.Count, _translationUnit, target, selectionText);
             return;
         }
 

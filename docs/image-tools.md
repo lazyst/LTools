@@ -94,6 +94,9 @@ PDF 与图片导出共用 `CaptureSave` / `ExportSettings` / `ExportNames`。
 - 表格识别见 [capture.md](capture.md) 第 9 节；表格文档 `TableDocument` 负责 Markdown / CSV / JSON / HTML / TSV 导出。
 - 文本转换：`ConversionDocument`（Markdown / HTML / LaTeX / 纯文本）+ `DocumentExport`（docx / pdf / md / html / tex）。
 - 翻译：`TranslationClient` / `TranslationSession` / `TranslationLanguages` / `TranslationLayout`，结果窗里选语言后按单元并发流式翻译（默认并发 4、SSE 增量 + 非流式回退、429 停派 / 局部失败单单元重试、切原文保留会话）；
+  译文只读但可划选 / 双击整行 / Alt 或空处框选 / 复制选中，原文与译文选区独立；`Translation.OriginalImage`（译文画进原图）默认 `true`；
+  只有全部翻译单元完成才允许复制 / 导出译文图片，未完成或部分失败拒绝并给出原因，文本复制缺失单元时提示（P6）。
+  贴图也能右键「翻译」（`Ctrl+T`）：识别 → 翻译 → 原文 / 译文切换 → 划选复制，译文与可见状态随贴图持久化（`pins.json` v2，见 `docs/pins.md`）。
   端点 / 模型 / 密钥 / 超时 / 并发上限在设置 → 连接 → 翻译配置里配，动作单元 `text.translate` 共用这一份。
 
 ## 7. 硬约束

@@ -48,6 +48,14 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
     private int _dragLine = -1;
     private bool _dragging;
 
+    // —— 译文选区（只读、可选可复制；与源文字层选区独立）——
+    private readonly TranslationSelection _translationSelection = new();
+    private IReadOnlyList<OcrTextLine>? _translationSelectionLayer;
+    private bool _translationDragging;
+    private bool _translationDraggingBox;
+    private Point? _translationDragAnchor;
+    private Rect _translationDragBox = Rect.Empty;
+
     private readonly record struct LayoutKey(int Index, string Content, bool Translated, int Width, int Height);
 
     public CaptureOcrCanvas()
@@ -140,14 +148,33 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
     /// <summary>译文模式下点中一个失败单元（结果窗据此只重试该单元）。</summary>
     public event Action<int>? TranslationFailedLineClicked;
 
-    /// <summary>用户改了选区 / 文字（界面据此刷新状态行）。</summary>
+    /// <summary>用户改了选区 / 文字（界面据此刷新状态行）；也用于贴图工具条显隐。</summary>
     public event Action? SelectionChanged;
+
+    /// <summary>用户触发了译文选区变化（划选 / 整行 / 框选 / 清空 / 全选）；结果窗与贴图据此刷新状态与工具条。</summary>
+    public event Action? TranslationSelectionChanged;
 
     /// <summary>光标所在的行（-1 = 不在任何行上）。</summary>
     public int HoverLine => _hoverLine;
 
-    /// <summary>当前是否有选区（工具栏据此显隐）。</summary>
-    internal bool IsSelecting => _model is { HasSelection: true } && _translation == null;
+    /// <summary>当前是否有选区（工具栏据此显隐；译文层选区与源文字层选区各自独立）。</summary>
+    internal bool IsSelecting => _translation != null
+        ? _translationSelection.HasSelection(_translation, CurrentTranslationPlans())
+        : _model is { HasSelection: true };
+
+    /// <summary>当前显示的是译文选区还是源文字层选区（供窗口决定复制哪边）。</summary>
+    internal bool IsTranslationSelecting => _translation != null &&
+        _translationSelection.HasSelection(_translation, CurrentTranslationPlans());
+
+    /// <summary>译文选区文本（没有译文 / 没有选区 = 空串）。</summary>
+    internal string TranslationSelectionText => _translation != null
+        ? _translationSelection.ExtractText(_translation, CurrentTranslationPlans())
+        : "";
+
+    /// <summary>译文选区按单元拆成的字符区间（没开译文 / 没有选区 = 空表）。</summary>
+    internal IReadOnlyList<TranslationTextRange> TranslationSelectionRanges() => _translation != null
+        ? _translationSelection.Ranges(_translation, CurrentTranslationPlans())
+        : Array.Empty<TranslationTextRange>();
 
     /// <summary>挂上快速文字标注（同一份文档由窗口持有；null = 不画）。</summary>
     public void SetAnnotations(PinTextAnnotationDocument? document)
@@ -180,6 +207,12 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         _translation = null;
         _translationLayer = null;
         _translationOnImage = false;
+        _translationStates = null;
+        _translationSelection.Clear();
+        _translationSelectionLayer = null;
+        _translationDragging = false;
+        _translationDraggingBox = false;
+        _translationDragBox = Rect.Empty;
         ImageWidth = Math.Max(1, imageWidth);
         ImageHeight = Math.Max(1, imageHeight);
         _plans.Clear();
@@ -217,8 +250,8 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
     public IReadOnlyList<TranslationUnitState>? TranslationStates => _translationStates;
 
     /// <summary>
-    /// 把文字层换成译文 / 换回原文。译文模式下**只读**：不画选区与光标、点不中行，
-    /// 这样译文不会被误编辑，划选仍交给窗口里的「复制译文」。
+    /// 把文字层换成译文 / 换回原文。译文模式**只读但可交互**：划选、双击整行、框选、复制选中文本
+    /// （不能直接编辑译文）；源文字层选区与译文选区各自独立保留。
     /// P5：同一译文层（同一组落点）只换文本 / 状态时保留排版计划与底图缓存，只重算变化的单元；
     /// 失败单元描红并支持点击单独重试。
     /// </summary>
@@ -248,18 +281,47 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         _translationOnImage = nowTranslation && onOriginalImage;
         _translationStates = nowTranslation ? states : null;
 
+        // P6：译文层可只读划选 / 整行 / 框选；流式增量重排后夹取，不越界。
+        // 源文字层选区（_model）与译文选区（_translationSelection）各自独立；切回原文保留译文选区，
+        // 切回同一译文层（同一组落点）继续保留；换了一层（新会话 / 重新翻译）才清。
+        if (nowTranslation)
+        {
+            IReadOnlyList<string> translationText = lines ?? Array.Empty<string>();
+            if (_translationSelectionLayer != null &&
+                !ReferenceEquals(_translationSelectionLayer, resolvedLayer))
+            {
+                _translationSelection.Clear();
+            }
+
+            _translationSelectionLayer = resolvedLayer;
+            _translationSelection.Clamp(translationText);
+        }
+
         if (structuralChange)
         {
             _hoverLine = -1;
             _dragLine = -1;
             _dragging = false;
-            Cursor = Cursors.Arrow;
+            _translationDragging = false;
+            _translationDraggingBox = false;
+            _translationDragBox = Rect.Empty;
+            _translationDragAnchor = null;
+            Cursor = nowTranslation ? Cursors.Arrow : Cursors.IBeam;
             _plans.Clear();
             InvalidateBackfill();
             InvalidateMeasure();
         }
+        else if (_translationDragging)
+        {
+            _translationDragging = false;
+            _translationDraggingBox = false;
+            _translationDragBox = Rect.Empty;
+            _translationDragAnchor = null;
+            try { ReleaseMouseCapture(); } catch { /* 未捕获 */ }
+        }
 
         InvalidateVisual();
+        if (nowTranslation) { SelectionChanged?.Invoke(); TranslationSelectionChanged?.Invoke(); }
     }
 
     /// <summary>换缩放（DPI / 窗口拟合）。布局计划只依赖源图像素，缩放不重排断行。</summary>
@@ -470,6 +532,11 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         {
             DrawCaret(dc, layer, plans, text);
         }
+        else if (_translation != null)
+        {
+            DrawTranslationSelection(dc, layer, plans, text);
+            DrawTranslationDragBox(dc);
+        }
 
         // 线标注画在最上面（文字 / 选区之上）
         if (_annotations is { Empty: false } lines && _translation == null)
@@ -621,6 +688,190 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         return union;
     }
 
+    /// <summary>译文态的排版计划（只读缓存；没开译文 / 没落点 = 空表）。绘制与选区抽取共用同一份。</summary>
+    private OcrLayoutPlan?[] CurrentTranslationPlans()
+    {
+        if (_translation == null) return Array.Empty<OcrLayoutPlan?>();
+        IReadOnlyList<OcrTextLine> layer = _translationLayer ?? _lines;
+        OcrLayoutPlan?[] plans = new OcrLayoutPlan?[layer.Count];
+        for (int i = 0; i < layer.Count; i++)
+        {
+            string content = i < _translation.Count ? _translation[i] ?? "" : "";
+            plans[i] = content.Length == 0 ? null : PlanFor(i, content, true, layer);
+        }
+
+        return plans;
+    }
+
+    /// <summary>
+    /// 选区 / 拖动框 / 光标等在源图像素坐标下画到画布（整体已乘 <see cref="Zoom"/>）。
+    /// 译文选区高亮与源文字层同一口径；失败 / 待派发描边已在上面画过，这里不盖。
+    /// </summary>
+    private void DrawTranslationSelection(DrawingContext dc, IReadOnlyList<OcrTextLine> layer,
+        OcrLayoutPlan?[] plans, IReadOnlyList<string> text)
+    {
+        if (!_translationSelection.HasSelection(text, plans)) return;
+
+        var fill = new SolidColorBrush(PrimaryColor(0.28));
+        fill.Freeze();
+        foreach (TranslationTextRange range in _translationSelection.Ranges(text, plans))
+        {
+            if (range.Unit < 0 || range.Unit >= layer.Count || range.Unit >= text.Count) continue;
+            string content = text[range.Unit] ?? "";
+            int from = Math.Clamp(range.Start, 0, content.Length);
+            int to = Math.Clamp(range.End, from, content.Length);
+            if (to <= from) continue;
+            OcrLayoutPlan? plan = range.Unit < plans.Length ? plans[range.Unit] : null;
+            if (plan == null || plan.Lines.Count == 0)
+            {
+                Rect box = BoxOf(layer[range.Unit]);
+                dc.DrawRectangle(fill, null, new Rect(box.X, box.Y, Math.Max(3, box.Height * 0.12),
+                    Math.Max(4, box.Height)));
+                continue;
+            }
+
+            foreach (OcrLayoutLine row in plan.Lines)
+            {
+                int a = Math.Max(from, row.Start);
+                int b = Math.Min(to, row.Start + row.Length);
+                if (b <= a) continue;
+                Rect local = row.LocalRangeRect(a - row.Start, b - row.Start);
+                dc.DrawGeometry(fill, null, OcrTextPaint.RowRectGeometry(row, local));
+            }
+        }
+
+        // 线性选区在终点画一条光标（框选不画；译文只读，光标只是位置提示）。
+        if (_translationSelection.Linear() is { } linear)
+        {
+            int unit = linear.EndUnit;
+            int caret = linear.EndChar;
+            if (unit < 0 || unit >= plans.Length || unit >= text.Count) return;
+            string content = text[unit] ?? "";
+            OcrLayoutPlan? plan = plans[unit];
+            if (plan == null || plan.Lines.Count == 0) return;
+            caret = Math.Clamp(caret, 0, content.Length);
+            OcrLayoutLine row = plan.Lines.FirstOrDefault(
+                r => caret >= r.Start && caret <= r.Start + r.Length) ?? plan.Lines[^1];
+            int localIndex = Math.Clamp(caret - row.Start, 0, Math.Max(0, row.PrefixWidths.Length - 1));
+            double x = row.PrefixWidths.Length > 0 ? row.PrefixWidths[localIndex] : 0;
+            double height = Math.Max(4, row.Height);
+            dc.DrawGeometry(PrimaryBrush(), null,
+                OcrTextPaint.RowRectGeometry(row, new Rect(x, 0, 1.6, height)));
+        }
+    }
+
+    /// <summary>框选拖动中的矩形提示（源图像素；虚线描边 + 淡填充）。</summary>
+    private void DrawTranslationDragBox(DrawingContext dc)
+    {
+        if (!_translationDraggingBox || _translationDragBox.IsEmpty ||
+            _translationDragBox.Width <= 0 || _translationDragBox.Height <= 0) return;
+        var fill = new SolidColorBrush(PrimaryColor(0.10));
+        fill.Freeze();
+        var pen = new Pen(PrimaryBrush(), 1.2) { DashStyle = DashStyles.Dash };
+        pen.Freeze();
+        dc.DrawRectangle(fill, pen, _translationDragBox);
+    }
+
+    /// <summary>清空译文选区（窗口「原文 / 译文」切换或 Esc 用；不动源文字层选区）。</summary>
+    internal void ClearTranslationSelection()
+    {
+        if (_translation == null) return;
+        if (_translationSelection.Mode == TranslationSelection.ModeKind.None) return;
+        _translationSelection.Clear();
+        _translationDragging = false;
+        _translationDraggingBox = false;
+        _translationDragBox = Rect.Empty;
+        _translationDragAnchor = null;
+        InvalidateVisual();
+        TranslationSelectionChanged?.Invoke();
+        SelectionChanged?.Invoke();
+    }
+
+    /// <summary>全选当前译文（Ctrl+A 用；没译文时什么也不做）。</summary>
+    internal void SelectAllTranslation()
+    {
+        if (_translation == null || _translation.Count == 0) return;
+        _translationSelection.SelectAll(_translation);
+        InvalidateVisual();
+        TranslationSelectionChanged?.Invoke();
+        SelectionChanged?.Invoke();
+    }
+
+    /// <summary>源图像素点 → 译文（单元, 字符）命中；没开译文 / 没有译文返回 (-1, 0)。</summary>
+    internal (int Unit, int Char) HitTestTranslation(Point point)
+    {
+        if (_translation == null) return (-1, 0);
+        IReadOnlyList<OcrTextLine> layer = _translationLayer ?? _lines;
+        return TranslationHitTest.HitTest(_translation, layer, CurrentTranslationPlans(), point);
+    }
+
+    /// <summary>源图像素点 → 译文（单元, 字符），拖选到文字外时夹到最近的单元 / 字符。</summary>
+    internal (int Unit, int Char) HitTestTranslationClamped(Point point)
+    {
+        if (_translation == null) return (-1, 0);
+        IReadOnlyList<OcrTextLine> layer = _translationLayer ?? _lines;
+        return TranslationHitTest.HitTestClamped(_translation, layer, CurrentTranslationPlans(), point);
+    }
+
+    /// <summary>译文选区在画布 DIP（未含 RenderTransform）里的外接矩形；没有选区返回 null。</summary>
+    internal Rect? TranslationSelectionBounds()
+    {
+        if (_translation == null) return null;
+        IReadOnlyList<OcrTextLine> layer = _translationLayer ?? _lines;
+        OcrLayoutPlan?[] plans = CurrentTranslationPlans();
+        IReadOnlyList<TranslationTextRange> ranges = _translationSelection.Ranges(_translation, plans);
+        if (ranges.Count == 0) return null;
+
+        Rect union = Rect.Empty;
+        foreach (TranslationTextRange range in ranges)
+        {
+            Rect? piece = TranslationRangeRect(range, layer, plans);
+            if (piece == null) continue;
+            union = union.IsEmpty ? piece.Value : Rect.Union(union, piece.Value);
+            _ = range;
+        }
+
+        if (union.IsEmpty) return null;
+        union.Scale(Zoom, Zoom);
+        return union;
+    }
+
+    private static Rect? TranslationRangeRect(TranslationTextRange range, IReadOnlyList<OcrTextLine> layer,
+        OcrLayoutPlan?[] plans)
+    {
+        if (range.Unit < 0 || range.Unit >= layer.Count) return null;
+        OcrLayoutPlan? plan = range.Unit < plans.Length ? plans[range.Unit] : null;
+        string content = plan?.Text ?? "";
+        if (plan == null || plan.Lines.Count == 0)
+        {
+            Rect box = BoxOf(layer[range.Unit]);
+            return box;
+        }
+
+        int from = Math.Clamp(range.Start, 0, content.Length);
+        int to = Math.Clamp(range.End, from, content.Length);
+        Rect union = Rect.Empty;
+        foreach (OcrLayoutLine row in plan.Lines)
+        {
+            int a = Math.Max(from, row.Start);
+            int b = Math.Min(to, row.Start + row.Length);
+            if (b <= a) continue;
+            Rect local = row.LocalRangeRect(a - row.Start, b - row.Start);
+            Rect mapped = OcrTextPaint.RowRectBounds(row, local);
+            union = union.IsEmpty ? mapped : Rect.Union(union, mapped);
+        }
+
+        if (union.IsEmpty)
+        {
+            OcrLayoutLine row = plan.Lines[^1];
+            int localIndex = Math.Clamp(to - row.Start, 0, Math.Max(0, row.PrefixWidths.Length - 1));
+            double x = row.PrefixWidths.Length > 0 ? row.PrefixWidths[localIndex] : 0;
+            return OcrTextPaint.RowRectBounds(row, new Rect(x, 0, 1.5, Math.Max(2, row.Height)));
+        }
+
+        return union;
+    }
+
     /// <summary>当前选区按行拆成源文本区间（没有选区 / 译文态 = 空）。</summary>
     internal IReadOnlyList<PinTextRange> SelectionRanges()
     {
@@ -704,17 +955,10 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         if (_model == null) return;
         if (_translation != null)
         {
-            int failed = HitTestTranslationFailed(e.GetPosition(this));
-            if (failed >= 0)
-            {
-                TranslationFailedLineClicked?.Invoke(failed);
-                e.Handled = true;
-            }
-
+            OnTranslationMouseDown(e);
             return;
         }
 
-        Focus();
         Point point = e.GetPosition(this);
         (int line, int ch) = HitTest(point);
         if (line < 0)
@@ -750,13 +994,7 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         if (_model == null) return;
         if (_translation != null)
         {
-            if (_hoverLine >= 0)
-            {
-                _hoverLine = -1;
-                InvalidateVisual();
-            }
-
-            Cursor = Cursors.Arrow;
+            OnTranslationMouseMove(e);
             return;
         }
 
@@ -790,16 +1028,175 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
             _dragLine = -1;
             ReleaseMouseCapture();
         }
+
+        if (_translationDragging)
+        {
+            _translationDragging = false;
+            if (_translationDraggingBox && _translation != null)
+            {
+                // 松手时才把框选矩形交给选区模型：拖动过程中只画提示框，不反复求交
+                _translationSelection.SetBox(_translationDragBox);
+            }
+
+            _translationDraggingBox = false;
+            _translationDragBox = Rect.Empty;
+            _translationDragAnchor = null;
+            try { ReleaseMouseCapture(); } catch { /* 未捕获 */ }
+            InvalidateVisual();
+            TranslationSelectionChanged?.Invoke();
+            SelectionChanged?.Invoke();
+        }
     }
 
     protected override void OnMouseLeave(MouseEventArgs e)
     {
         base.OnMouseLeave(e);
-        if (_dragging) return;
+        if (_dragging || _translationDragging) return;
         if (_hoverLine < 0) return;
         _hoverLine = -1;
         Cursor = Cursors.Arrow;
         InvalidateVisual();
+    }
+
+    /// <summary>
+    /// 译文态（只读）：左键 = 划选 / 双击整行 / Shift 扩展；Alt+拖动 = 框选（源图像素矩形，与排版计划求交）。
+    /// 空处单击 = 清除选区；失败单元点击 = 重试该单元（不改变选区）。
+    /// </summary>
+    private void OnTranslationMouseDown(MouseButtonEventArgs e)
+    {
+        IReadOnlyList<string> text = _translation ?? Array.Empty<string>();
+        if (text.Count == 0) return;
+
+        Point dip = e.GetPosition(this);
+        double zoom = Zoom > 0.0001 ? Zoom : 1;
+        var point = new Point(dip.X / zoom, dip.Y / zoom);
+
+        bool alt = (Keyboard.Modifiers & ModifierKeys.Alt) != 0;
+        if (!alt)
+        {
+            int failedHit = HitTestTranslationFailed(dip);
+            if (failedHit >= 0)
+            {
+                TranslationFailedLineClicked?.Invoke(failedHit);
+                e.Handled = true;
+                return;
+            }
+        }
+
+        if (e.ClickCount >= 2)
+        {
+            (int hitUnit, _) = HitTestTranslation(point);
+            if (hitUnit >= 0)
+            {
+                Focus();
+                _translationSelection.SelectUnit(hitUnit, (text[hitUnit] ?? "").Length);
+                _translationDragging = false;
+                _translationDraggingBox = false;
+                InvalidateVisual();
+                TranslationSelectionChanged?.Invoke();
+                SelectionChanged?.Invoke();
+                LineDoubleClicked?.Invoke(hitUnit);
+                e.Handled = true;
+                return;
+            }
+        }
+
+        if (alt)
+        {
+            _translationDragging = true;
+            _translationDraggingBox = true;
+            _translationDragAnchor = point;
+            _translationDragBox = new Rect(point, new Size(0.5, 0.5));
+            CaptureMouse();
+            e.Handled = true;
+            return;
+        }
+
+        (int unit, int ch) = HitTestTranslation(point);
+        if (unit < 0)
+        {
+            // 空处按下：先清掉旧选区；继续拖动就是框选（与 Alt+拖动同一套矩形求交），
+            // 只是单击 / 双击空处仍然等于清选区。
+            _translationSelection.Clear();
+            _translationDragging = true;
+            _translationDraggingBox = true;
+            _translationDragAnchor = point;
+            _translationDragBox = new Rect(point, new Size(0.5, 0.5));
+            CaptureMouse();
+            InvalidateVisual();
+            TranslationSelectionChanged?.Invoke();
+            SelectionChanged?.Invoke();
+            e.Handled = true;
+            return;
+        }
+
+        Focus();
+        bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+        if (shift) _translationSelection.ExtendCaret(unit, ch);
+        else _translationSelection.SetCaret(unit, ch);
+
+        _translationDragging = true;
+        _translationDraggingBox = false;
+        _translationDragBox = Rect.Empty;
+        _translationDragAnchor = null;
+        CaptureMouse();
+        InvalidateVisual();
+        TranslationSelectionChanged?.Invoke();
+        SelectionChanged?.Invoke();
+        e.Handled = true;
+    }
+
+    private void OnTranslationMouseMove(MouseEventArgs e)
+    {
+        if (_hoverLine >= 0)
+        {
+            _hoverLine = -1;
+            InvalidateVisual();
+        }
+
+        Point dip = e.GetPosition(this);
+        double zoom = Zoom > 0.0001 ? Zoom : 1;
+        var point = new Point(dip.X / zoom, dip.Y / zoom);
+
+        if (_translationDragging)
+        {
+            if (_translationDraggingBox)
+            {
+                _translationDragBox = NormalizedBox(point);
+                InvalidateVisual();
+                return;
+            }
+
+            (int dragUnit, int dragChar) = HitTestTranslationClamped(point);
+            if (dragUnit >= 0)
+            {
+                _translationSelection.ExtendCaret(dragUnit, dragChar);
+                InvalidateVisual();
+                TranslationSelectionChanged?.Invoke();
+                SelectionChanged?.Invoke();
+            }
+
+            return;
+        }
+
+        // 鼠标悬停在译文文字 / 失败单元上显示 IBeam，其余箭头（译文只读，但可划选）
+        bool overText = HitTestTranslation(point).Unit >= 0;
+        bool overFailed = HitTestTranslationFailed(dip) >= 0;
+        Cursor = overText || overFailed ? Cursors.IBeam : Cursors.Arrow;
+    }
+
+    private Rect NormalizedBox(Point point)
+    {
+        if (_translationDraggingBox && _translationDragAnchor is { } anchor)
+        {
+            return new Rect(
+                Math.Min(anchor.X, point.X),
+                Math.Min(anchor.Y, point.Y),
+                Math.Abs(point.X - anchor.X),
+                Math.Abs(point.Y - anchor.Y));
+        }
+
+        return new Rect(point, new Size(0.5, 0.5));
     }
 
     protected override void OnGotKeyboardFocus(KeyboardFocusChangedEventArgs e)

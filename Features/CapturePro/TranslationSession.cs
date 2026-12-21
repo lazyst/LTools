@@ -162,7 +162,9 @@ internal sealed class TranslationSession
 
     public TranslationSession(TranslationConfig config, string sourceKey, IReadOnlyList<TranslationUnit> units,
         ITranslationUnitClient? client = null, TranslationCache? cache = null,
-        Action<TranslationSessionSnapshot, int?>? onChanged = null)
+        Action<TranslationSessionSnapshot, int?>? onChanged = null,
+        IReadOnlyList<TranslationUnitState>? restoredStates = null,
+        IReadOnlyList<string>? restoredTexts = null)
     {
         _config = config;
         _sourceKey = TranslationLanguages.NormalizeSource(sourceKey);
@@ -197,6 +199,24 @@ internal sealed class TranslationSession
             {
                 unit.State = TranslationUnitState.Completed;
                 unit.Text = hit;
+            }
+        }
+
+        // P6 持久化恢复：贴图重开后把上次的译文 / 状态直接装回去（不重新发请求）。
+        // Pending / Streaming 在关闭时已没有在途请求，按 Cancelled 恢复（菜单可「重试未完成」）。
+        if (restoredStates != null && restoredStates.Count == _units.Count)
+        {
+            for (int i = 0; i < _units.Count; i++)
+            {
+                TranslationUnit unit = _units[i];
+                TranslationUnitState state = restoredStates[i];
+                string text = restoredTexts != null && i < restoredTexts.Count ? restoredTexts[i] ?? "" : "";
+                if (state is TranslationUnitState.Pending or TranslationUnitState.Streaming)
+                    state = TranslationUnitState.Cancelled;
+                unit.State = state;
+                unit.Text = text;
+                unit.Error = state == TranslationUnitState.Failed ? "上次翻译未完成（可重试）" : "";
+                unit.Failure = state == TranslationUnitState.Failed ? TranslationFailure.unknown : TranslationFailure.none;
             }
         }
     }

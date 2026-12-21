@@ -381,6 +381,13 @@ internal static partial class Program
             return _failed == 0 ? 0 : 1;
         }
 
+        if (_only == "pintranslate")
+        {
+            PinTranslateSection(BuildShot(320, 240));
+            Console.WriteLine(_failed == 0 ? "pintranslate-only：通过" : $"pintranslate-only：{_failed} 条失败");
+            return _failed == 0 ? 0 : 1;
+        }
+
         if (_only == "pinannotate")
         {
             PinAnnotationSection(BuildShot(320, 240));
@@ -559,6 +566,9 @@ internal static partial class Program
 
         // ============ 贴图文字层与重复内容（P9-d2：关闭态纯原图 / 显示文字文字层 / 重复动作 / 抖动 / 自动缩小） ============
         PinRecognitionSection(BuildShot(320, 240));
+
+        // ============ 贴图翻译（P6：识别→翻译→切换→划选复制→持久化恢复→指纹不匹配回退→失败重试） ============
+        PinTranslateSection(BuildShot(320, 240));
 
         // ============ 贴图快速文字标注（P9-d3：划选工具条 / 样式 / 导出 / 贴回指纹） ============
         PinAnnotationSection(BuildShot(320, 240));
@@ -4862,6 +4872,9 @@ internal static partial class Program
         // ============ P5 翻译管线（流式增量 / 节流 / 切原文保留 / 局部失败重试）============
         TranslationPipelineSection(window, windowType, canvas, translateBtn, SaveTranslation);
 
+        // ============ P6 译文交互（可选可复制 / 未完成禁图导出 / 部分失败重试 / OriginalImage 新默认）============
+        TranslationInteractionSection(window, windowType, canvas, translateBtn);
+
         // ============ 排版 / 标点（基线式变换，照上游 screenshotocrtexttransform）============
         var transformBar = (FrameworkElement)Field(window, "TransformBar");
         var formattingBox = (ComboBox)Field(window, "FormattingBox");
@@ -7312,13 +7325,15 @@ internal static partial class Program
         {
             pinType.GetMethod("ShowPinMenuAtCursor", Any)!.Invoke(pin, null);
             Nudge(pin);
+            PumpFor(pin, 80);
 
             Check(Menu() is { IsOpen: true }, "右键菜单弹出来了");
             Check((bool)Get("IsMenuOpen"), "管理器知道有菜单开着");
             Check(published(), "菜单开着的状态推给了执行器（钩子据此送回坐标）");
 
             // 菜单里：交给菜单自己，不关
-            Check(!(bool)Call("CloseMenuOnClick", anchorX + 24, anchorY + 12), "点菜单里面不算「点外面」");
+            var rootRect = VisualRect(Menu()!);
+            Check(!(bool)Call("CloseMenuOnClick", rootRect.X + 24, rootRect.Y + 12), "点菜单里面不算「点外面」");
             Check(Menu() is { IsOpen: true }, "点菜单里菜单还开着");
             Check(published(), "点菜单里状态不变（还是开着）");
 

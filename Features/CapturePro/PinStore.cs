@@ -140,6 +140,12 @@ internal sealed class PinRecord
     /// </summary>
     public string Annotations { get; set; } = "";
 
+    /// <summary>
+    /// 贴图 OCR / 翻译结果与可见状态的载荷（JSON，<see cref="PinRecognitionPayload"/>；空串 = 没有）。
+    /// 关闭重开时按源图指纹 / 配置指纹校验后恢复；换内容（<see cref="PinStore.UpdateContent"/>）时清空。
+    /// </summary>
+    public string Recognition { get; set; } = "";
+
     /// <summary>还开着（没有关闭时间）。</summary>
     [JsonIgnore] public bool IsOpen => ClosedAt.Length == 0;
 
@@ -169,6 +175,9 @@ internal sealed class PinRecord
 /// </remarks>
 internal sealed class PinStoreFile
 {
+    /// <summary>文件格式版本（v2：记录新增 <see cref="PinRecord.Recognition"/>；读到的版本高于当前 = 不认，按空表处理）。</summary>
+    public int Version { get; set; } = PinStore.FormatVersion;
+
     public List<PinRecord> Items { get; set; } = new();
 
     /// <summary>分组 → 成员 Id（最前 → 最后）；只记当前还在历史里的 Id。</summary>
@@ -218,6 +227,12 @@ internal static class PinStore
 
     /// <summary>最多留多少天。</summary>
     public const int MaxAgeDays = 30;
+
+    /// <summary><c>pins/pins.json</c> 的当前格式版本（v2 = 记录带 OCR / 翻译载荷）。</summary>
+    public const int FormatVersion = 2;
+
+    /// <summary>单条 OCR / 翻译载荷的字节上限（超限不落盘，避免 pins.json 被一份长文撑爆）。</summary>
+    public const int MaxRecognitionPayloadBytes = 256 * 1024;
 
     /// <summary>缩略图长边像素（与管理页卡片同规格）。</summary>
     public const int ThumbSide = 240;
@@ -280,6 +295,13 @@ internal static class PinStore
             var file = JsonSerializer.Deserialize<PinStoreFile>(
                 File.ReadAllText(IndexPath, Encoding.UTF8), Opt);
             file ??= new PinStoreFile();
+            if (file.Version > FormatVersion)
+            {
+                AppLog.Warn("PinStore.Load", $"贴图历史格式版本过新（{file.Version} > {FormatVersion}），按空表处理");
+                return new PinStoreFile();
+            }
+
+            file.Version = FormatVersion;
             file.Stacking ??= new Dictionary<string, List<string>>();
             return file;
         }
@@ -495,6 +517,30 @@ internal static class PinStore
     }
 
     /// <summary>
+    /// 记贴图 OCR / 翻译结果与可见状态的载荷（识别就绪 / 翻译完成 / 切换原文译文 / 关闭时写）。
+    /// 空串 = 清掉；超过 <see cref="MaxRecognitionPayloadBytes"/> 的载荷不落盘（按空串处理）。载荷没变就不写盘。
+    /// </summary>
+    public static void UpdateRecognition(string id, string payload)
+    {
+        if (string.IsNullOrEmpty(id)) return;
+        payload ??= "";
+        if (payload.Length > 0 && Encoding.UTF8.GetByteCount(payload) > MaxRecognitionPayloadBytes)
+            payload = "";
+
+        lock (Gate)
+        {
+            var items = LoadUnsafe();
+            var record = items.FirstOrDefault(e => e.Id == id);
+            if (record == null) return;
+            if (string.Equals(record.Recognition, payload, StringComparison.Ordinal)) return;
+
+            record.Recognition = payload;
+            SaveUnsafe(items);
+            Changed?.Invoke();
+        }
+    }
+
+    /// <summary>
     /// 换掉一张贴图的内容（拖放替换 / 「加载新内容」之后）。
     /// </summary>
     /// <remarks>
@@ -521,6 +567,7 @@ internal static class PinStore
             record.CardWidth = Math.Max(0, cardWidth);
             record.TextStyle = normalized == KindImage ? null : textStyle;
             record.Annotations = "";             // 源文本换了：旧标注作废（贴图窗口那边也会清画布）
+            record.Recognition = "";             // 源图换了：旧 OCR / 翻译载荷作废
             record.Width = Math.Max(0, width);
             record.Height = Math.Max(0, height);
             record.AreaX = areaX;
@@ -822,9 +869,11 @@ internal static class PinStore
         IEnumerable<PinRecord> items, long maxBytes, Func<PinRecord, long> sizeOf) =>
         HistoryPrune.ByDisk(items, maxBytes, sizeOf, e => e.CreatedAt);
 
-    /// <summary>一条贴图记录占的字节（原图 + 缩略图）。</summary>
+    /// <summary>一条贴图记录占的字节（原图 + 缩略图 + 标注 / 识别载荷）。</summary>
     public static long EntryBytes(PinRecord record) =>
-        HistoryPrune.FileBytes(AssetPath(record.Id)) + HistoryPrune.FileBytes(ThumbPath(record.Id));
+        HistoryPrune.FileBytes(AssetPath(record.Id)) + HistoryPrune.FileBytes(ThumbPath(record.Id)) +
+        Encoding.UTF8.GetByteCount(record.Annotations ?? "") +
+        Encoding.UTF8.GetByteCount(record.Recognition ?? "");
 
     /// <summary>保留 / 丢弃怎么分：先按创建时间倒序，超龄或超量的进 discard。</summary>
     public static (List<PinRecord> Keep, List<PinRecord> Drop) PlanPrune(
@@ -927,6 +976,7 @@ internal static class PinStore
         {
             var file = new PinStoreFile
             {
+                Version = FormatVersion,
                 Items = items,
                 Stacking = order.Orders().ToDictionary(pair => pair.Key, pair => pair.Value),
             };

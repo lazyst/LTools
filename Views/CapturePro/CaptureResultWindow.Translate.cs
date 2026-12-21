@@ -83,8 +83,19 @@ public partial class CaptureResultWindow
     /// <summary>失败单元数（画布标红 / 重试按钮）。</summary>
     internal int TranslationFailedCount => _translationSnapshot?.Failed ?? 0;
 
-    /// <summary>译文还没全部完成（P6 导出 / 复制判断可见）。</summary>
-    internal bool TranslationIncomplete => _translationRunning;
+    /// <summary>译文全部单元都已完成（只有这时才允许复制 / 导出译文图片）。</summary>
+    internal bool TranslationComplete => TranslationExportRules.IsComplete(_translationSnapshot, _translationRunning);
+
+    /// <summary>译文还没全部完成（进行中 / 部分失败 / 取消；P6 导出 / 复制判断可见）。</summary>
+    internal bool TranslationIncomplete => _translationSession != null && !TranslationComplete;
+
+    /// <summary>译文图片不可复制 / 导出的原因（空串 = 可以）。</summary>
+    internal string TranslationImageBlockReason() =>
+        TranslationExportRules.ImageBlockReason(_translationSnapshot, _translationRunning,
+            _translationOverlay != null && _translatedLines != null);
+
+    /// <summary>文本复制缺单元时的提示（完整时为空串）。</summary>
+    internal string TranslationMissingHint() => TranslationExportRules.MissingHint(_translationSnapshot);
 
     private void FillTranslateTargets()
     {
@@ -439,10 +450,15 @@ public partial class CaptureResultWindow
         RefreshStatus();
     }
 
-    /// <summary>把译文渲染成一张图（复制译文图 / 冒烟断言）。没显示译文时为 null。</summary>
+    /// <summary>
+    /// 把译文渲染成一张图（复制译文图 / 冒烟断言）。
+    /// P6：只有全部翻译单元完成才允许导出图片；未完成 / 部分失败返回 null（原因见
+    /// <see cref="TranslationImageBlockReason"/>）。
+    /// </summary>
     internal BitmapSource? RenderTranslationImage()
     {
         if (_translationOverlay == null) return null;
+        if (!TranslationComplete) return null;
         bool onImage = TranslationStore.OriginalImage;
         return OcrImageRenderer.Render(_image, _translationOverlay.Layer, _translationOverlay.Texts,
             onImage, fillBackground: true,
@@ -613,7 +629,16 @@ public partial class CaptureResultWindow
             RetryFailedBtn.Content = failed > 0 ? string.Format(CultureInfo.CurrentCulture, "重试失败 ({0})", failed) : "重试失败";
             RetryFailedBtn.IsEnabled = failed > 0;
         }
+
+        if (CopyBtn != null)
+        {
+            string reason = viewing && TranslationStore.CopyAsImage ? TranslationImageBlockReason() : "";
+            CopyBtn.ToolTip = reason.Length > 0 ? reason : null;
+        }
     }
+
+    /// <summary>译文选区变化（画布发来）：状态行上的选中字数等跟着刷新。</summary>
+    private void OnCanvasTranslationSelectionChanged() => RefreshStatus();
 
     /// <summary>复制按钮在译文模式下的文案由这里决定（<see cref="UpdateTabs"/> 调）。</summary>
     private string CopyLabelForText()

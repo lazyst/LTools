@@ -120,6 +120,7 @@ internal static class CaptureShortcutTable
         new CaptureShortcutEntry(CaptureShortcutScope.PinToScreen, "copy_original_content", "复制原文", new[] { "Ctrl+Shift+C" }),
         new CaptureShortcutEntry(CaptureShortcutScope.PinToScreen, "save_as_file", "另存为", new[] { "Ctrl+S" }),
         new CaptureShortcutEntry(CaptureShortcutScope.PinToScreen, "show_text_recognition_results", "显示识别结果", new[] { "Ctrl+D" }),
+        new CaptureShortcutEntry(CaptureShortcutScope.PinToScreen, "text_translation", "翻译", new[] { "Ctrl+T" }),
         new CaptureShortcutEntry(CaptureShortcutScope.PinToScreen, "drawing_mode", "标注", new[] { "Space" }),
         new CaptureShortcutEntry(CaptureShortcutScope.PinToScreen, "thumbnail_mode", "缩略图模式", new[] { "R" }),
         new CaptureShortcutEntry(CaptureShortcutScope.PinToScreen, "hide_to_top", "收到屏幕顶部", new[] { "H" }),

@@ -408,6 +408,7 @@ internal static class CapturePinManager
         pin.SetGroup(group);
         pin.SetDecoration(record.ShowBorder, record.ShowShadow);   // 边框 / 阴影按记录恢复
         pin.RestoreAnnotations(record.Annotations);                 // 快速文字标注：识别结果回来时按指纹校验
+        pin.RestoreRecognition(record.Recognition);                 // 贴图 OCR / 翻译载荷：源图 / 配置指纹校验后恢复
 
         PinStore.Reopen(record.Id);
         Pins.Add(pin);

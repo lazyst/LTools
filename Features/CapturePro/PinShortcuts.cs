@@ -13,6 +13,7 @@ internal enum PinShortcutAction
     CopyOriginal,      // copy_original_content：文字 / 色卡贴图复制原文
     SaveAs,            // save_as_file：另存为
     Ocr,               // show_text_recognition_results：显示识别结果
+    Translate,         // text_translation：贴图翻译 / 取消 / 重试 / 重新翻译
     Annotate,          // drawing_mode：进入标注
 
     // ---- 窗口 ----
@@ -70,6 +71,7 @@ internal static class PinShortcuts
         new Entry(PinShortcutAction.CopyOriginal, "copy_original_content", "复制原文"),
         new Entry(PinShortcutAction.SaveAs, "save_as_file", "另存为"),
         new Entry(PinShortcutAction.Ocr, "show_text_recognition_results", "显示识别结果"),
+        new Entry(PinShortcutAction.Translate, "text_translation", "翻译"),
         new Entry(PinShortcutAction.Annotate, "drawing_mode", "标注"),
 
         new Entry(PinShortcutAction.Thumbnail, "thumbnail_mode", "缩略图模式"),

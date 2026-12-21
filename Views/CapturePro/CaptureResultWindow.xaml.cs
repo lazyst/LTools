@@ -275,6 +275,8 @@ public partial class CaptureResultWindow : Window
         OcrCanvas.SetHighlightText(TextRecognitionStore.ShowTextHighlighting);
         OcrCanvas.SelectionChanged += RefreshStatus;
         OcrCanvas.LineDoubleClicked += _ => RefreshStatus();
+        OcrCanvas.TranslationSelectionChanged -= OnCanvasTranslationSelectionChanged;
+        OcrCanvas.TranslationSelectionChanged += OnCanvasTranslationSelectionChanged;
         OcrCanvas.TranslationFailedLineClicked -= OnCanvasTranslationFailedClicked;
         OcrCanvas.TranslationFailedLineClicked += OnCanvasTranslationFailedClicked;
 

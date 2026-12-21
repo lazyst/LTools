@@ -280,6 +280,16 @@ public partial class CaptureResultWindow : Window
     /// </summary>
     private void SaveImage_Click(object sender, RoutedEventArgs e)
     {
+        if (_translatedLines != null)
+        {
+            string blocked = TranslationImageBlockReason();
+            if (blocked.Length > 0)
+            {
+                ToastService.Show(blocked, "保存图片", 3200, ToastKind.warning);
+                return;
+            }
+        }
+
         BitmapSource? image = BuildSavableImage();
         if (image == null)
         {
@@ -301,10 +311,16 @@ public partial class CaptureResultWindow : Window
     internal BitmapSource? BuildSavableImage()
     {
         if (_image == null) return null;
-        if (!TextRecognitionStore.SaveResultAsImage) return _image;
 
+        // 译文视图：只有全部翻译单元完成才允许导出译文图片（未完成 / 部分失败返回 null，由调用方说明原因）
         if (_translatedLines != null)
+        {
+            if (!TranslationComplete) return null;
+            if (!TextRecognitionStore.SaveResultAsImage) return _image;
             return RenderTranslationImage() ?? _image;
+        }
+
+        if (!TextRecognitionStore.SaveResultAsImage) return _image;
 
         if (_model == null || _layer.Count == 0) return _image;
 

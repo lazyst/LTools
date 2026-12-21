@@ -35,10 +35,10 @@ public sealed class TranslationFile
     public int TimeoutMs { get; set; } = 30000;
 
     /// <summary>
-    /// 译文画进原图（照上游 <c>screenshot_translation/original_image_translation</c>）：
+    /// 译文画进原图（照上游 <c>screenshot_translation/original_image_translation</c>，默认开）：
     /// 打开后译文直接铺在截图的原图上（原文字被逐行底色盖住），适合把结果当图片看 / 贴走。
     /// </summary>
-    public bool OriginalImage { get; set; }
+    public bool OriginalImage { get; set; } = true;
 
     /// <summary>
     /// 复制译文时复制成图片（照上游 <c>screenshot_translation/copy_translation_results_as_image</c>）：

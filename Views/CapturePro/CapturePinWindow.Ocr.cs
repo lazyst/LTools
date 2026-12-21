@@ -153,12 +153,25 @@ public partial class CapturePinWindow
 
         HideAnnotationOverlay();               // 文字层接管这块画布
         _ocrMode = true;
+        _translationState.EnterLayer();
         EnsureOcrSubscribed();
         ApplyOcrChrome();
 
         if (_ocrModel != null && _ocrPhase == PinOcrPhase.Ready)
         {
             ShowOcrLayer();
+            if (_translationSession != null) ApplyPinTranslationView();
+            if (_pendingTranslationStart)
+            {
+                _pendingTranslationStart = false;
+                StartPinTranslation();
+            }
+            else
+            {
+                RefreshSelectionBar();
+                PersistRecognition();
+            }
+
             return;
         }
 
@@ -172,6 +185,9 @@ public partial class CapturePinWindow
         if (!_ocrMode) return;
 
         _ocrMode = false;
+        _pendingTranslationStart = false;
+        _translationState.ExitLayer();
+        if (_translationRunning) CancelPinTranslation();
         _ocrRun++;                              // 在途识别结果作废
         if (_ocrPhase == PinOcrPhase.Busy) _ocrPhase = PinOcrPhase.Idle;
 
@@ -185,6 +201,7 @@ public partial class CapturePinWindow
         ApplyCursor();
         RefreshHoverChrome();
         SyncAnnotationOverlay();                // 有注记就只留一层不接鼠标的标注覆盖层
+        PersistRecognition();                   // 记录「文字层关着」的可见状态（缓存与译文仍留着）
     }
 
     /// <summary>换图之后文字层对不上了：退出并把缓存清干净（标注 / 拖放替换都要调）。</summary>
@@ -194,6 +211,9 @@ public partial class CapturePinWindow
         HideAnnotationOverlay();
         _annotationPending = "";                // 换图 = 换了源，贴回载荷也作废
         ClearAnnotations(persist: true);        // 源文本没了，标注也留不住（照上游 clearTextAnnotations）
+        ResetPinTranslation(clearPersisted: true);
+        _recognitionPending = "";
+        _recognitionSourceFingerprint = "";
         _ocrPhase = PinOcrPhase.Idle;
         _ocrModel = null;
         _ocrLayer = Array.Empty<OcrTextLine>();
@@ -225,6 +245,7 @@ public partial class CapturePinWindow
             // CaptureRecognize 自己说不抛，这里只是兜底：把后台异常变成一条状态，不炸窗口
             CrashLog.Write("CapturePro.PinOcr", ex);
             if (run != _ocrRun) return;
+            _pendingTranslationStart = false;
             if (_ocrMode)
             {
                 FailOcrLayer(PinOcrPhase.Empty);
@@ -259,6 +280,9 @@ public partial class CapturePinWindow
             _ocrModel = null;
             _ocrLayer = Array.Empty<OcrTextLine>();
             _ocrText = "";
+            _pendingTranslationStart = false;
+            DiscardPinTranslationSession();
+            PinStore.UpdateRecognition(PinId, "");
             ClearAnnotations(persist: true);    // 没有文字就没有标注
             FailOcrLayer(PinOcrPhase.Empty);
             ToastService.Show(PinOcr.EmptyHint, "贴图文字", 2600, ToastKind.warning, key: "pin-ocr");
@@ -277,6 +301,21 @@ public partial class CapturePinWindow
 
         BindAnnotations();                      // 源文本到位：绑定 / 校验标注（贴回时按指纹恢复）
         ShowOcrLayer();
+
+        if (_translationSession != null && _translationState.View == PinTranslationView.Translation)
+            ApplyPinTranslationView();
+        else
+            RefreshSelectionBar();
+
+        if (_pendingTranslationStart)
+        {
+            _pendingTranslationStart = false;
+            StartPinTranslation();
+        }
+        else
+        {
+            PersistRecognition();
+        }
     }
 
     /// <summary>识别不到 / 失败：文字层没有可铺的内容，退出文字层状态（菜单不勾、恢复可拖动）。</summary>
@@ -284,6 +323,9 @@ public partial class CapturePinWindow
     {
         _ocrMode = false;
         _ocrPhase = phase;
+        _pendingTranslationStart = false;
+        _translationState.ExitLayer();
+        if (_translationRunning) CancelPinTranslation();
         _annotationStyleOpen = false;
         _selectedText = "";
         _ocrModel?.ClearSelection();
@@ -390,18 +432,27 @@ public partial class CapturePinWindow
     /// </summary>
     internal void RefreshSelectionBar()
     {
-        if (!PinOcr.SelectionBarEnabled(_ocrMode, _ocrModel is { HasSelection: true }))
+        bool translationView = IsPinTranslationViewing;
+        bool hasSelection = translationView
+            ? PinTranslationHasSelection
+            : _ocrModel is { HasSelection: true };
+        if (!PinOcr.SelectionBarEnabled(_ocrMode, hasSelection))
         {
             _annotationStyleOpen = false;
             CollapseSelectionBar();
             return;
         }
 
-        _selectedText = _ocrModel?.SelectionText() ?? "";
-        Rect? bounds = _selectedText.Length > 0 ? OcrCanvas.SelectionBounds() : null;
+        _selectedText = translationView
+            ? OcrCanvas.TranslationSelectionText
+            : _ocrModel?.SelectionText() ?? "";
+        Rect? bounds = translationView
+            ? (_selectedText.Length > 0 ? OcrCanvas.TranslationSelectionBounds() : null)
+            : (_selectedText.Length > 0 ? OcrCanvas.SelectionBounds() : null);
 
-        // 四个标注开关只在「文字层有选区 + 设置开着 + 已经有源文本」时出现
-        bool annotate = bounds != null && _annotations != null && PinSettings.QuickAnnotationForSelectedText;
+        // 四个标注开关只在「原文文字层有选区 + 设置开着 + 已经有源文本」时出现（译文只读，不挂标注）
+        bool annotate = !translationView && bounds != null && _annotations != null &&
+                        PinSettings.QuickAnnotationForSelectedText;
 
         SetAnnotationButtonsVisible(annotate);
         if (annotate) SyncAnnotationButtons();
@@ -456,10 +507,11 @@ public partial class CapturePinWindow
         System.Windows.Controls.Canvas.SetTop(SelectionStylePanel, y);
     }
 
-    /// <summary>取消文字层选区（工具条上的 ✕）。</summary>
+    /// <summary>取消文字层选区（工具条上的 ✕）：原文清源选区，译文视图清译文选区（互不串）。</summary>
     internal void ClearOcrSelection()
     {
-        _ocrModel?.ClearSelection();
+        if (IsPinTranslationViewing) OcrCanvas.ClearTranslationSelection();
+        else _ocrModel?.ClearSelection();
         RefreshSelectionBar();
     }
 
@@ -731,16 +783,29 @@ public partial class CapturePinWindow
         if (_ocrSubscribed) return;
         _ocrSubscribed = true;
         OcrCanvas.SelectionChanged += OnOcrSelectionChanged;
+        OcrCanvas.TranslationSelectionChanged += OnOcrSelectionChanged;
         OcrCanvas.LineDoubleClicked += OnOcrLineDoubleClicked;
     }
 
     /// <summary>
     /// 双击一行：选中整行并**直接复制**（照上游 <c>mouseDoubleClickEvent</c> 的
     /// 「选整行 + copyVisibleContentToClipboard」）。贴图不抢焦点，这是最快的取字路径。
+    /// 译文视图里复制的是该行译文。
     /// </summary>
     private void OnOcrLineDoubleClicked(int line)
     {
-        if (!_ocrMode || _ocrModel == null) return;
+        if (!_ocrMode) return;
+        if (IsPinTranslationViewing)
+        {
+            string translated = OcrCanvas.TranslationSelectionText;
+            if (translated.Length == 0 && _translatedLines != null && line >= 0 && line < _translatedLines.Count)
+                translated = _translatedLines[line] ?? "";
+            if (translated.Length > 0) NativeClipboard.SetText(translated);
+            RefreshSelectionBar();
+            return;
+        }
+
+        if (_ocrModel == null) return;
         string text = _ocrModel.SelectionText();
         if (text.Length == 0 && line >= 0 && line < _ocrModel.LineCount) text = _ocrModel.Lines[line];
         if (text.Length == 0) return;
@@ -795,18 +860,47 @@ public partial class CapturePinWindow
 
     // ============ 复制 ============
 
-    /// <summary>复制拖选中的文字（右键菜单用）。</summary>
+    /// <summary>复制拖选中的文字（右键菜单 / 选区工具条用）；译文视图复制选中的译文。</summary>
     private void CopyOcrSelection()
     {
+        if (IsPinTranslationViewing)
+        {
+            string translated = OcrCanvas.TranslationSelectionText;
+            if (translated.Length == 0) return;
+            if (NativeClipboard.SetText(translated))
+            {
+                string missing = PinTranslationMissingHint();
+                if (missing.Length > 0)
+                    ToastService.Show(missing, "贴图翻译", 2800, ToastKind.warning, key: "pin-translate");
+            }
+
+            return;
+        }
+
         string text = _ocrModel?.SelectionText() ?? "";
         if (text.Length == 0) return;
 
         NativeClipboard.SetText(text);
     }
 
-    /// <summary>复制识别出的全部文字。</summary>
+    /// <summary>复制识别出的全部文字；译文视图复制当前可见译文（缺单元时提示）。</summary>
     private void CopyOcrAll()
     {
+        if (IsPinTranslationViewing)
+        {
+            IReadOnlyList<string>? lines = _translatedLines;
+            string translated = TranslationExportRules.VisibleText(lines);
+            if (translated.Length == 0) return;
+            if (NativeClipboard.SetText(translated))
+            {
+                string missing = PinTranslationMissingHint();
+                if (missing.Length > 0)
+                    ToastService.Show(missing, "贴图翻译", 2800, ToastKind.warning, key: "pin-translate");
+            }
+
+            return;
+        }
+
         if (_ocrText.Length == 0) return;
 
         NativeClipboard.SetText(_ocrText);
@@ -842,9 +936,11 @@ public partial class CapturePinWindow
         RefreshSelectionBar();
     }
 
-    /// <summary>关窗前把在途识别作废（手柄 / 选区工具条都是本窗口的控件，不用单独收）。</summary>
+    /// <summary>关窗前把在途识别 / 翻译作废，并把识别 / 翻译结果与可见状态落盘。</summary>
     private void ShutdownOcr()
     {
+        ShutdownPinTranslation();
+        PersistRecognition();
         _ocrRun++;
         _ocrMode = false;
         _annotationOverlay = false;

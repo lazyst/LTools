@@ -120,6 +120,7 @@ public partial class CaptureResultWindow : Window
 
         // 关窗要取消还在飞的翻译请求，并停掉增量发布定时器；不再碰界面。
         ShutdownTranslationSession();
+        OcrCanvas.TranslationSelectionChanged -= OnCanvasTranslationSelectionChanged;
         ClosePreview();
     }
 }

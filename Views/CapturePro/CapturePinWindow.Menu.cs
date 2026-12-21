@@ -132,7 +132,17 @@ public partial class CapturePinWindow
         }
 
         var save = new MenuItem { Header = PinShortcuts.WithChord("另存为…", PinShortcutAction.SaveAs) };
-        save.Click += (_, _) => CaptureSave.TrySave(null, ComposeContent());
+        save.Click += (_, _) =>
+        {
+            string blocked = PinTranslationImageBlockReason();
+            if (blocked.Length > 0)
+            {
+                ToastService.Show(blocked, "贴图翻译", 3200, ToastKind.warning, key: "pin-translate");
+                return;
+            }
+
+            CaptureSave.TrySave(null, ComposeContent());
+        };
         menu.Items.Add(save);
 
         // 标注这张贴图：覆盖层开在它上面，标完换回内容（菜单必须先收起，ShowDialog 挂在开着
@@ -213,23 +223,29 @@ public partial class CapturePinWindow
 
         if (OcrActive)
         {
+            bool translationView = IsPinTranslationViewing;
             var copySelection = new MenuItem
             {
-                Header = PinOcr.CopySelectionLabel,
-                IsEnabled = _ocrModel is { HasSelection: true },
+                Header = translationView ? "复制所选译文" : PinOcr.CopySelectionLabel,
+                IsEnabled = translationView
+                    ? PinTranslationHasSelection
+                    : _ocrModel is { HasSelection: true },
             };
             copySelection.Click += (_, _) => CopyOcrSelection();
             menu.Items.Add(copySelection);
 
             var copyAll = new MenuItem
             {
-                Header = PinOcr.CopyAllLabel,
-                IsEnabled = _ocrText.Length > 0,
+                Header = translationView ? "复制全部译文" : PinOcr.CopyAllLabel,
+                IsEnabled = translationView
+                    ? _translatedLines != null && _translatedLines.Any(line => line.Length > 0)
+                    : _ocrText.Length > 0,
             };
             copyAll.Click += (_, _) => CopyOcrAll();
             menu.Items.Add(copyAll);
         }
 
+        AddTranslationMenu(menu);
         AddLoadMenu(menu);
 
         var zoom = MenuFx.Submenu(menu, "缩放");
@@ -582,8 +598,63 @@ public partial class CapturePinWindow
         ApplyCursor();
     }
 
+    private void AddTranslationMenu(ContextMenu menu)
+    {
+        PinTranslationMenuState state = _translationState.Menu();
+        var root = MenuFx.Submenu(menu, "翻译");
+        root.IsEnabled = !_live;
+        root.ToolTip = "识别贴图上的文字并翻译；译文用原图回填 + 源版面排版，可划选复制、原文 / 译文切换";
+
+        string status = state.StatusText;
+        if (_translationTarget.Length > 0 && _translationState.HasSession)
+            status += " · 目标 " + TranslationLanguages.LabelOf(_translationTarget);
+        root.Items.Add(new MenuItem { Header = status, IsEnabled = false });
+        root.Items.Add(new Separator());
+
+        bool canStart = _translationSession != null || OcrCanRecognize;
+        var primary = new MenuItem
+        {
+            Header = PinShortcuts.WithChord(state.PrimaryLabel, PinShortcutAction.Translate),
+            IsEnabled = !_live && canStart && state.PrimaryEnabled,
+        };
+        primary.Click += (_, _) => TogglePinTranslation();
+        root.Items.Add(primary);
+
+        if (state.ShowTranslationVisible)
+        {
+            var showTranslation = new MenuItem
+            {
+                Header = "显示译文",
+                IsCheckable = true,
+                IsChecked = state.ShowTranslationChecked,
+                IsEnabled = !_live,
+                ToolTip = "切到译文层（再点一次切回原文文字层）；切回原文保留翻译结果与进行中的会话",
+            };
+            showTranslation.Click += (_, _) => TogglePinTranslationView();
+            root.Items.Add(showTranslation);
+        }
+
+        if (state.RestartVisible)
+        {
+            var restart = new MenuItem
+            {
+                Header = "重新翻译",
+                IsEnabled = !_live,
+                ToolTip = "丢弃当前译文重新请求（配置 / 源文本没变时命中缓存，不重复发请求）",
+            };
+            restart.Click += (_, _) => RestartPinTranslation();
+            root.Items.Add(restart);
+        }
+    }
+
     private void CopyImage()
     {
+        string blocked = PinTranslationImageBlockReason();
+        if (blocked.Length > 0)
+        {
+            ToastService.Show(blocked, "贴图翻译", 3200, ToastKind.warning, key: "pin-translate");
+            return;
+        }
         // 走统一的「截图输出」：勾了「复制贴图时自动保存」就顺带存一份，
         // 勾了「复制图片文件到剪贴板」就把那个文件也放进去（贴图没有抓图时的窗口名，模板里 {AN}/{WN} 回落 Unknown）。
         // 落位按**当前窗口矩形**（可能被缩放过）+ 贴图自带的外观写进元数据，

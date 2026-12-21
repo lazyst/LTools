@@ -24,8 +24,8 @@ internal static partial class CaptureProSuite
         Check.Equal(36, CaptureShortcutTable.Of(CaptureShortcutScope.Screenshot).Count(),
             "覆盖层 36 项（上游 37 项，upload_to_cloud 不注册）");
         Check.Equal(26, CaptureShortcutTable.Of(CaptureShortcutScope.Drawing).Count(), "绘图 26 项");
-        Check.Equal(24, CaptureShortcutTable.Of(CaptureShortcutScope.PinToScreen).Count(),
-            "贴图 24 项（上游 39 项，没有对应能力的 15 项不注册）");
+        Check.Equal(25, CaptureShortcutTable.Of(CaptureShortcutScope.PinToScreen).Count(),
+            "贴图 25 项（上游 39 项，没有对应能力的 14 项不注册 + 贴图翻译 1 项）");
         Check.Equal(6, CaptureShortcutTable.Of(CaptureShortcutScope.Recording).Count(), "录屏 6 项");
 
         foreach (var scope in Enum.GetValues<CaptureShortcutScope>())
@@ -104,6 +104,7 @@ internal static partial class CaptureProSuite
         Default(CaptureShortcutScope.PinToScreen, "copy_original_content", "Ctrl+Shift+C");
         Default(CaptureShortcutScope.PinToScreen, "save_as_file", "Ctrl+S");
         Default(CaptureShortcutScope.PinToScreen, "show_text_recognition_results", "Ctrl+D");
+        Default(CaptureShortcutScope.PinToScreen, "text_translation", "Ctrl+T");
         Default(CaptureShortcutScope.PinToScreen, "drawing_mode", "Space");
         Default(CaptureShortcutScope.PinToScreen, "thumbnail_mode", "R");
         Default(CaptureShortcutScope.PinToScreen, "hide_to_top", "H");
@@ -295,7 +296,7 @@ internal static partial class CaptureProSuite
             RecordShortcuts.Match(0x56, false, false, false, false, idle), "录屏 V = 选择工具");
 
         // ============ 贴图窗口动作表 ============
-        Check.Equal(24, PinShortcuts.All.Count, "贴图动作 24 个");
+        Check.Equal(25, PinShortcuts.All.Count, "贴图动作 25 个（含翻译）");
         foreach (var entry in PinShortcuts.All)
         {
             Check.Equal(entry.Action, PinShortcuts.ActionOf(entry.Id), $"{entry.Id} ↔ 动作对得上");
@@ -306,6 +307,8 @@ internal static partial class CaptureProSuite
         Check.Equal(PinShortcutAction.Copy, PinShortcuts.Match(0x43, true, false, false, false), "Ctrl+C = 复制");
         Check.Equal(PinShortcutAction.CopyOriginal,
             PinShortcuts.Match(0x43, true, true, false, false), "Ctrl+Shift+C = 复制原文");
+        Check.Equal(PinShortcutAction.Translate,
+            PinShortcuts.Match(0x54, true, false, false, false), "Ctrl+T = 贴图翻译");
         Check.Equal(PinShortcutAction.None, PinShortcuts.Match(0x43, false, false, false, false),
             "裸 C 不是贴图动作（Ctrl+C 才复制）");
         Check.Equal(PinShortcutAction.ShowBorder, PinShortcuts.Match(0x42, false, false, false, false), "B = 边框");

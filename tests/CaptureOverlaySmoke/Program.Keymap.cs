@@ -56,7 +56,7 @@ internal static partial class Program
         int pins = CountOf(pin), recs = CountOf(recording);
         Check(shots == 36, $"覆盖层 36 项（实际 {shots}；upload_to_cloud 不注册）");
         Check(draws == 26, $"绘图 26 项（实际 {draws}）");
-        Check(pins == 24, $"贴图 24 项（实际 {pins}；上游 39 项，没有对应能力的 15 项不注册）");
+        Check(pins == 25, $"贴图 25 项（实际 {pins}；上游 39 项，没有对应能力的 14 项不注册 + 贴图翻译 1 项）");
         Check(recs == 6, $"录屏 6 项（实际 {recs}）");
 
         string Describe(object scope, string id) =>
@@ -69,6 +69,8 @@ internal static partial class Program
         Check(Describe(screenshot, "toggle_guides") == "Alt", "参考线 = 裸 Alt");
         Check(Describe(recording, "export") == "Ctrl+E", "录屏导出 = Ctrl+E");
         Check(Describe(drawing, "reset_canvas") == "Ctrl+Shift+Z", "清空画布 = Ctrl+Shift+Z");
+        Check(Describe(pin, "text_translation") == "Ctrl+T", "贴图翻译 = Ctrl+T");
+        Check(Describe(pin, "show_text_recognition_results") == "Ctrl+D", "贴图显示文字 = Ctrl+D");
 
         // ---- 2) 配置写进临时目录 ----
         var configPathProp = configStoreType.GetProperty("ConfigPath")!;
@@ -184,7 +186,7 @@ internal static partial class Program
             (string)tableType.GetMethod("Describe", Any)!.Invoke(null, new[] { pinScope, id })!;
 
         var entries = ((IEnumerable)pinType.GetField("All", Any)!.GetValue(null)!).Cast<object>().ToList();
-        Check(entries.Count == 24, $"贴图表 24 项（实际 {entries.Count}）");
+        Check(entries.Count == 25, $"贴图表 25 项（实际 {entries.Count}）");
 
         object Match(ushort vk, bool ctrl, bool shift, bool alt, bool win) =>
             pinType.GetMethod("Match", Any)!.Invoke(null, new object[] { vk, ctrl, shift, alt, win })!;

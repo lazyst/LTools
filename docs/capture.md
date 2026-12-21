@@ -208,6 +208,11 @@
 - 背景回填（P2）：`OcrBackfillPlanner` 按 quad 短边 ×15% 夹 2–6px 再 +1px 外扩（逻辑像素，DPR 无关），智能合并段落铺整段 quad 并叠加每个 `SourceLineQuads` 外扩区；`OcrPalette` 按 quad 估背景主色、逐源行估字色（段落代表色取有效且面积最大的源行，不取首行）；`OcrBackfillRenderer` 是屏幕 `CaptureOcrCanvas` 与导出 `OcrImageRenderer` 共用的底图渲染（`background_fill` 与合并段落永远纯色，`blur` 普通行走 `OcrBlur` 降采样高斯，`DeviceSigma = 8 × max(1, DPR)`，再叠 50% 容器底色；纯色最后按行序覆盖）。屏幕在后台准备整张底图并按源图 / 几何 / 颜色 / 尺寸 / 模式 / 样式 / DPR / 容器色缓存（`OcrBackfillCacheKey`）；导出传当前 DPR，与屏幕同一口径，不再逐行裁块模糊或固定 1 像素比。
 - 排版引擎（P3）：`Features/CapturePro/OcrTypography.cs` 是纯逻辑引擎（不依赖 WPF，度量注入 `IOcrTextMeasurer`，自测用确定性假度量），输出源图像素坐标下的 `OcrLayoutPlan` / `OcrLayoutLine`（每行文本、quad 投影矩阵、字号、字距、行距、对齐、颜色、源行槽位、溢出 / 扩展标记）；屏幕画布、导出图与译文 `TranslationLayout.ReplaceTexts` 共用同一份计划。按源行槽位与均衡宽度折行（首行缩进 / 行距节奏 / 左中右对齐从源行几何推断，逐行取 `SourceLineTextColors` 代表色）；字号上限取源行度量（源行高 / 墨水厚度中位数、中英混排宽差；译文上限只由源行几何决定、不随译文长短变），放不下时最多 16 次二分缩字到 6px 下限；最小字号仍放不下允许段落向下扩展，受图片边界与相邻段 / 磁贴内容间隙（`ExpansionGap = 1`）约束，仍放不下标 `Overflowed = true` 并保留完整可复制文本，**不做静默裁剪**（旧固定 82% 行框高 / `FontSize` 路径、`PushClip` 裁剪与 `OcrTextLine.FontSize` / `OcrTextLayer.FitFontSize` / `OcrTextTransform.MedianBaseFont` 已删除）。竖排逐字成格（拉丁 / 半角旋转 90°，竖排标点换兼容表意形式）与四边投影走 3×3 单应矩阵（`OcrProjection.TryQuadToQuad` / `TryAspectFit` 等价 `aspectFitQuadTransform`）。WPF 适配 `Views/CapturePro/OcrTextPaint.cs` 用带中英文字体族 fallback 的 `FormattedText` 度量、`BuildGeometry` 字形轮廓 + 投影几何绘制（不调用 `DrawText`），字形 / 投影 / 度量 / 底图各按 LRU 缓存（`OcrLruCache`）；布局计划只依赖源图像素内容 / 几何，缩放与 DPR 只改变绘制变换，不改变断行与字号。
 - 翻译管线（P5）：`Features/CapturePro/TranslationSession.cs` 是纯逻辑单元调度 / 状态机（并发默认 4、去重、取消代际、指数退避、429 停派与 `Retry-After` 恢复、鉴权停派、局部失败与单单元重试、LRU 译文缓存）；`TranslationStream.cs` 是 SSE 增量解析器（跨 chunk UTF-8、`[DONE]`、`delta.content`、推理块忽略、错误 chunk）；`TranslationClient.TranslateUnitStreamingAsync` 先流式、解析失败 / 端点不支持流式时对同一单元回退一次非流式。结果窗按 33ms 节流把增量快照发布到 `CaptureOcrCanvas`（同一译文层保留 P3 排版计划 / 底图缓存），切原文保留会话与进行中状态、切回 0 请求；失败单元描红可点击重试，工具条「重试失败 (N)」只重发失败单元；目标语言 / 配置 / 源文本 / 排版变换变化使会话失效。自测见 `OcrTypographyCases` 旁的 `TranslationPipelineCases`（假 HTTP handler + 假单元客户端，不碰外部服务）。
+- 译文交互与导出（P6，`Features/CapturePro/TranslationSelection.cs` + `TranslationExportRules.cs`）：
+  - 译文层**只读但可交互**：`CaptureOcrCanvas` 支持划选（线性 / Shift 扩展）、双击整行、Alt+拖动或空处拖动框选、`Ctrl+A` 全选、`Ctrl+C` 复制选中；IBeam 光标 + 选区高亮，缩放 / 平移 / DPR 下按 P3 排版计划命中（横排 / 竖排 / 四边投影 / 段落折行）不漂移；流式增量重排后 `TranslationSelection.Clamp` 夹回合法范围，文字变短 / 变少不越界。原文选区（`OcrTextEditModel`）与译文选区（`TranslationSelection`）各自保留、互不覆盖；切原文再切回同一译文层仍保留译文选区，换层 / 新会话才清。不提供直接编辑译文。
+  - 原文 / 译文各自保留视图 / 快照 / 选区；`Translation.OriginalImage`（译文画进原图）**默认改为 `true`**（`Config/Translation.cs`、`LTools.example.json`、`ConfigFieldRules`；显式保存的 `false` 不被覆盖，不写迁移器）。
+  - 导出 / 复制图片规则（`TranslationExportRules`）：**只有全部翻译单元完成**才允许「复制译文图」/ 保存 / 导出图片；进行中、部分失败、取消时拒绝并给出原因（缺几个单元 / 可重试），部分失败保留重试入口（工具条按钮 / 画布点击标红单元）。文本复制可复制选区，否则复制当前已完成 / 可见译文；缺失单元时明确提示（「还有 N 个单元未完成或失败」）。
+  - 自测：`CaptureProSuite.TranslationInteraction.cs`（选区抽取含多行 / 竖排 / 投影 / 段落 / 框选 / 夹取、完整性规则与提示、`OriginalImage` 默认 / 归一化、`PinRecognitionPayload` 往返 / 指纹 / 大小限制、`PinTranslationState` 状态机）；真窗口冒烟 `CaptureOverlaySmoke` 的 `result` 段（译文可选可复制、未完成禁图片导出、部分失败重试、新默认）。
 
 ## 10. 与上游（Snow Shot）的口径
 
@@ -222,5 +227,5 @@
 
 - `LTools.exe --selftest --filter capturePro`（几何 / 像素 / 序列化 / 快捷键表 / 工具布局 / 标注往返）。
 - `tests/CaptureOverlaySmoke` 的段（`behavior` / `drawing` / `regiondrag` / `smart` / `recapture` / `result` /
-  `historydisplay` / `picker` / `tray` / `nav` …），全量约 10 分钟。
+  `historydisplay` / `picker` / `tray` / `nav` / `pinocr` / `pinrecognition` / `pintranslate` …），全量约 10 分钟。
 - 真机：125% / 100% 缩放、带指针截图、Esc 退出确认、另存 PDF、长截图间隔。

@@ -264,6 +264,17 @@ _不要用_：翻译任务（会与后台动作任务混淆）、整页批处理
 **翻译单元状态（`TranslationUnitState`）**：
 `Pending`（未派发）/ `Streaming`（流式进行中）/ `Completed`（完成）/ `Failed`（失败，可显式重试）/ `Cancelled`（被取消）；会话快照 `TranslationSessionSnapshot` 汇总完成 / 失败 / 待派发 / 流式中数量与整体状态（`Running` / `Completed` / `Partial` / `Failed` / `Cancelled`），供结果窗状态行、画布标红与 P6/P7 导出判断使用。
 
+**译文选区（`TranslationSelection`）**：
+译文层（只读）的选区模型：按 P3 排版计划命中（`TranslationHitTest`，横排 / 竖排 / 四边投影 / 段落折行），支持线性跨单元划选、双击整行、框选（Alt+拖动或空处拖动，按当前排版与矩形求交）、全选与 `Clamp` 夹取；只存「单元 + 字符下标」或源图像素矩形，文字抽取按当前译文实时计算，流式重排 / 缩字后不越界。与源文字层选区（`OcrTextEditModel`）各自独立保留，不直接编辑译文。
+_不要用_：文本选区（那是原文编辑层的选区）、译文编辑
+
+**贴图翻译（`PinTranslationState`）**：
+贴图窗口右键「翻译」/ 快捷键 `Ctrl+T` 的状态机与交互：`Idle / Running / Completed / Partial / Failed / Cancelled` + 视图 `Source / Translation` + 文字层可见；菜单主按钮「翻译 / 取消翻译 / 重试未完成 (N) / 重新翻译」，「显示译文」切换原文 / 译文（保留会话与进行中状态），译文用 P3 排版 + P2 回填画在原图上，支持划选 / 双击整行复制 / 框选 / 复制；未完成或部分失败禁止复制 / 导出译文图片并提示原因，部分失败可重试。结果与可见状态随贴图持久化（`PinRecognitionPayload`，`pins.json` v2，源图 / 配置指纹不匹配即丢弃）。
+_不要用_：贴图 OCR（那只是「显示文字」原文文字层）、截图翻译（那是结果窗的翻译）
+
+**贴图识别载荷（`PinRecognitionPayload` / `PinRecord.Recognition`）**：
+`pins/pins.json` v2 每条贴图记录里的 OCR + 翻译载荷 JSON（`FormatVersion = 2`）：OCR 行（文本 / quad / 方向 / 置信度 / 颜色 / 段落映射）、翻译单元（源文本 / 译文 / 状态 / 目标语言 / 版面处理）、可见视图 `source / translation` 与文字层可见状态；带源图像素指纹、翻译配置指纹、OCR 指纹与译文指纹，单条上限 256 KB（`PinStore.MaxRecognitionPayloadBytes`），超限不落盘；源图 / OCR 指纹不匹配或损坏整份丢弃，配置 / 译文指纹不匹配只丢译文保留 OCR；换图清空。关闭重开 / 贴回由 `CapturePinManager.FinishRestore` → `RestoreRecognition` 恢复，不重跑识别、不发网络请求。
+
 **识别结果窗**：
 截图覆盖层「识别」出口打开的那个窗口：文字 / 表格 / 二维码 / 文档 / Markdown / HTML / LaTeX 七页，每页都能复制（表格还能改、能导出 xlsx）。
 识别在窗口里后台跑（先开窗再算），引擎与「文字识别」取值同一套；表格是**可编辑表格**
