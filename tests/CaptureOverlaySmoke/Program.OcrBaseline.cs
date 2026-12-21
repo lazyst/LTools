@@ -18,10 +18,12 @@ using LTools.Views.CapturePro;
 namespace CaptureOverlaySmoke;
 
 /// <summary>
-/// P1 / P2 OCR 回填固定样本基线：按 <c>tests/ocr-backfill-samples/samples.json</c> 用真 WPF 渲染样本，
+/// P1 / P2 / P3 OCR 固定样本基线：按 <c>tests/ocr-backfill-samples/samples.json</c> 用真 WPF 渲染样本，
 /// 走真识别（CaptureRecognize.Run / PP-OCRv6 小），用 OcrImageRenderer 只铺底色生成预览，
-/// 量出 coverage / meanIoU / backgroundResidual / 背景污染 / 段落回填 / 颜色一致 / 渲染耗时等指标。
-/// 证据只写到 <c>%TEMP%\opencode\ocr-backfill-p2\</c>，不落仓库二进制。
+/// 量出 coverage / meanIoU / backgroundResidual / 背景污染 / 段落回填 / 颜色一致 / 渲染耗时等指标；
+/// P3 另用新排版引擎（OcrTextPaint.Plan）对每行 2× 原字符数的长译文排版，
+/// 统计溢出兜底（Overflowed）与排版耗时，并把长译文渲进原图出对比截图。
+/// 证据只写到 <c>%TEMP%\opencode\ocr-backfill-p3\</c>，不落仓库二进制。
 /// </summary>
 internal static partial class Program
 {
@@ -44,36 +46,40 @@ internal static partial class Program
         MethodInfo run = recognizeType.GetMethod("Run", Stat,
             null, new[] { typeof(BitmapSource), typeof(string) }, null)!;
         MethodInfo render = rendererType.GetMethods(Stat).Single(m =>
-            m.Name == "Render" && m.GetParameters().Length == 8);
+            m.Name == "Render" && m.GetParameters().Length == 9);
         MethodInfo smartTexts = transformType.GetMethods(Stat).Single(m =>
             m.Name == "SmartTexts" && m.GetParameters().Length == 2);
         MethodInfo smartApply = transformType.GetMethods(Stat).Single(m =>
             m.Name == "Apply" && m.GetParameters().Length == 4);
-        MethodInfo paintCreate = paintType.GetMethods(Stat).Single(m =>
-            m.Name == "Create" && m.GetParameters().Length == 3);
+        MethodInfo paintPlan = paintType.GetMethods(Stat).Single(m =>
+            m.Name == "Plan" && m.GetParameters().Length == 7);
 
-        ConstructorInfo formattedCtor = typeof(FormattedText).GetConstructor(new[]
-        {
-            typeof(string), typeof(CultureInfo), typeof(FlowDirection), typeof(Typeface),
-            typeof(double), typeof(Brush), typeof(double),
-        })!;
         PropertyInfo pointsProp = quadType.GetProperty("Points", Inst)!;
         PropertyInfo boundsProp = quadType.GetProperty("Bounds", Inst)!;
         PropertyInfo quadProp = textLineType.GetProperty("Quad", Inst)!;
         PropertyInfo lineBoundsProp = textLineType.GetProperty("Bounds", Inst)!;
         PropertyInfo lineTextProp = textLineType.GetProperty("Text", Inst)!;
-        PropertyInfo lineFontSizeProp = textLineType.GetProperty("FontSize", Inst)!;
+        Type layoutPlanType = paintType.GetMethod("Plan", Stat, null, new[]
+        {
+            typeof(string), textLineType, typeof(bool), typeof(double), typeof(double),
+            typeof(IReadOnlyList<Rect>), typeof(bool?),
+        }, null)!.ReturnType;
+        PropertyInfo planOverflowProp = layoutPlanType.GetProperty("Overflowed", Inst)!;
 
-        string root = Path.Combine(Path.GetTempPath(), "opencode", "ocr-backfill-p2");
+        string root = Path.Combine(Path.GetTempPath(), "opencode", "ocr-backfill-p3");
         if (Directory.Exists(root)) Directory.Delete(root, true);
         string sampleDir = Path.Combine(root, "samples");
         string filledDir = Path.Combine(root, "filled");
         string compareDir = Path.Combine(root, "compare");
         string paragraphDir = Path.Combine(root, "paragraph");
+        string longDir = Path.Combine(root, "long");
+        string longCompareDir = Path.Combine(root, "longcompare");
         Directory.CreateDirectory(sampleDir);
         Directory.CreateDirectory(filledDir);
         Directory.CreateDirectory(compareDir);
         Directory.CreateDirectory(paragraphDir);
+        Directory.CreateDirectory(longDir);
+        Directory.CreateDirectory(longCompareDir);
 
         string manifest = Path.Combine(AppContext.BaseDirectory, "ocr-backfill-samples", "samples.json");
         if (!File.Exists(manifest))
@@ -110,7 +116,9 @@ internal static partial class Program
                 ["paragraphColorError"] = "合并段落的 BackgroundColor 与样本底色的最大逐通道差（无段落时为 0）。",
                 ["renderMs"] = "OcrImageRenderer 只铺底色（文本空串、DPR 固定 1）生成 filled 图的耗时（毫秒）。",
                 ["mergeError"] = "OcrTextTransform.SmartTexts 生成的段数 − 样本 expectedParagraphs（0 = 无误差；P1 只记录）。",
-                ["overflowLongLines"] = "每行换成原字符数 ×2 的 W 串，按当前 OcrTextPaint 字号规则（行框高 82% 或 FontSize）排版；自然宽超出行框宽或换行后高超出行框高的行数（P1 只记录，不修排版）。",
+                ["overflowLongLines"] = "每行换成原字符数 ×2 的 W 串，用 P3 排版引擎 OcrTextPaint.Plan（translated=true，传入图片宽高与其他行框作为相邻避让）重新排版；计划标 Overflowed=true 的行数（允许在图片边界与相邻段 / 间隙内向下扩展后仍放不下的行；0 = 长译文溢出兜底已覆盖全部样本）。",
+                ["layoutMs"] = "对每行 2× 原字符数 W 长译文调用 OcrTextPaint.Plan（含 WPF 真度量与字形 / 度量缓存）的总耗时（毫秒）。",
+                ["longRenderMs"] = "用 OcrImageRenderer.Render 把 2× 原字符数 W 长译文（translated=true，底图 + 回填 + 字形投影绘制）渲进原图的耗时（毫秒）。",
             },
         };
 
@@ -171,7 +179,7 @@ internal static partial class Program
                 Array.Fill(emptyTexts, "");
                 var renderWatch = Stopwatch.StartNew();
                 BitmapSource? filled = (BitmapSource?)render.Invoke(null,
-                    new object?[] { image, layerObj, emptyTexts, true, true, null, false, 1.0 });
+                    new object?[] { image, layerObj, emptyTexts, true, true, null, false, 1.0, false });
                 renderWatch.Stop();
                 double renderMs = renderWatch.Elapsed.TotalMilliseconds;
                 string filledPath = Path.Combine(filledDir, sample.Id + ".png");
@@ -226,7 +234,7 @@ internal static partial class Program
                 var smartEmptyTexts = new string[smartLayer.Count];
                 Array.Fill(smartEmptyTexts, "");
                 BitmapSource? paragraphFilled = (BitmapSource?)render.Invoke(null,
-                    new object?[] { image, smartLayerObj, smartEmptyTexts, true, true, null, false, 1.0 });
+                    new object?[] { image, smartLayerObj, smartEmptyTexts, true, true, null, false, 1.0, false });
                 string paragraphPath = Path.Combine(paragraphDir, sample.Id + ".png");
                 if (paragraphFilled != null) Save(paragraphFilled, paragraphPath);
                 byte[] paragraphPixels = ReadBgra(paragraphFilled ?? image);
@@ -260,25 +268,50 @@ internal static partial class Program
                 object smart = smartTexts.Invoke(null, new object?[] { layerTexts, layerObj })!;
                 int mergedParagraphs = smart is IEnumerable enumerable ? enumerable.Cast<object>().Count() : 0;
 
-                // 长译文溢出：按当前行框 / 字号度量
-                int overflowLines = 0;
-                foreach (object lineBox in layer)
+                // 长译文（2× 原字符数的 W 串）：P3 排版引擎计划 + 溢出兜底 / 排版耗时
+                var longTexts = new string[layer.Count];
+                var layerBounds = new Rect[layer.Count];
+                for (int i = 0; i < layer.Count; i++)
                 {
-                    string text = (string?)lineTextProp.GetValue(lineBox) ?? "";
-                    string longText = new string('W', Math.Max(1, text.Length * 2));
-                    Rect box = (Rect)lineBoundsProp.GetValue(lineBox)!;
-                    double? declaredSize = lineFontSizeProp.GetValue(lineBox) as double?;
-                    double size = declaredSize is > 0
-                        ? declaredSize.Value
-                        : Math.Clamp(box.Height * 0.82, 6, 4096);
-                    var probe = (FormattedText)paintCreate.Invoke(null,
-                        new object?[] { longText, size, 1.0 })!;
-                    double naturalWidth = probe.WidthIncludingTrailingWhitespace;
-                    probe.MaxTextWidth = Math.Max(1, box.Width);
-                    double wrappedHeight = probe.Height;
-                    if (naturalWidth > box.Width + 0.5 || wrappedHeight > box.Height + 0.5)
-                        overflowLines++;
+                    string sourceText = (string?)lineTextProp.GetValue(layer[i]) ?? "";
+                    longTexts[i] = new string('W', Math.Max(1, sourceText.Length * 2));
+                    layerBounds[i] = (Rect)lineBoundsProp.GetValue(layer[i])!;
                 }
+
+                int overflowLines = 0;
+                var layoutWatch = Stopwatch.StartNew();
+                for (int i = 0; i < layer.Count; i++)
+                {
+                    List<Rect>? avoid = null;
+                    for (int j = 0; j < layer.Count; j++)
+                    {
+                        if (j == i) continue;
+                        if (layerBounds[j].Width <= 0 || layerBounds[j].Height <= 0) continue;
+                        avoid ??= new List<Rect>(Math.Max(0, layer.Count - 1));
+                        avoid.Add(layerBounds[j]);
+                    }
+
+                    object plan = paintPlan.Invoke(null, new object?[]
+                    {
+                        longTexts[i], layer[i], true, (double)sample.Width, (double)sample.Height,
+                        avoid, null,
+                    })!;
+                    if ((bool)planOverflowProp.GetValue(plan)!) overflowLines++;
+                }
+
+                layoutWatch.Stop();
+                double layoutMs = layoutWatch.Elapsed.TotalMilliseconds;
+
+                // 长译文渲进原图（translated=true）：溢出兜底 / 竖排 / 投影 / 缩字的成品对比图
+                var longWatch = Stopwatch.StartNew();
+                BitmapSource? longRendered = (BitmapSource?)render.Invoke(null,
+                    new object?[] { image, layerObj, longTexts, true, true, null, false, 1.0, true });
+                longWatch.Stop();
+                double longRenderMs = longWatch.Elapsed.TotalMilliseconds;
+                string longPath = Path.Combine(longDir, sample.Id + ".png");
+                if (longRendered != null) Save(longRendered, longPath);
+                string longComparePath = Path.Combine(longCompareDir, sample.Id + ".png");
+                if (longRendered != null) Save(SideBySide(image, longRendered), longComparePath);
 
                 var sampleReport = new BaselineSampleReport
                 {
@@ -306,10 +339,14 @@ internal static partial class Program
                     MergedParagraphs = mergedParagraphs,
                     MergeError = mergedParagraphs - sample.ExpectedParagraphs,
                     OverflowLongLines = overflowLines,
+                    LayoutMs = Math.Round(layoutMs, 2),
+                    LongRenderMs = Math.Round(longRenderMs, 2),
                     SampleFile = "samples/" + sample.Id + ".png",
                     FilledFile = filled != null ? "filled/" + sample.Id + ".png" : null,
                     CompareFile = filled != null ? "compare/" + sample.Id + ".png" : null,
                     ParagraphFilledFile = paragraphFilled != null ? "paragraph/" + sample.Id + ".png" : null,
+                    LongFile = longRendered != null ? "long/" + sample.Id + ".png" : null,
+                    LongCompareFile = longRendered != null ? "longcompare/" + sample.Id + ".png" : null,
                     RecognizedText = string.Join("\n", detected.Select(d => d.Text)),
                     Golden = golden.Select(g => new BaselineQuadReport
                     {
@@ -332,7 +369,7 @@ internal static partial class Program
                     $"IoU {meanIoU:0.000}，残墨 {backgroundResidual:0.000}，底染 {backgroundStain:0.000}，" +
                     $"底色差 {maxLineBackgroundError}，段落残墨 {paragraphResidual:0.000} / 色差 {paragraphColorError}（{smartLayer.Count} 段），" +
                     $"合并 {mergedParagraphs}（期望 {sample.ExpectedParagraphs}），溢出 {overflowLines}，" +
-                    $"渲底 {renderMs:0.0}ms，识别 {elapsedMs}ms");
+                    $"排版 {layoutMs:0.0}ms，长译文渲 {longRenderMs:0.0}ms，渲底 {renderMs:0.0}ms，识别 {elapsedMs}ms");
 
                 Check(ok && detected.Count > 0,
                     $"基线 {sample.Id}：真识别成功且有行（{detected.Count} 行，{engine}，{error}）");
@@ -350,8 +387,9 @@ internal static partial class Program
                 Check(paragraphColorError <= ColorTolerance,
                     $"基线 {sample.Id}：段落色块与样本底色一致（差 {paragraphColorError} ≤ {ColorTolerance}）");
                 Check(File.Exists(samplePath) && filled != null && File.Exists(filledPath) &&
-                      File.Exists(comparePath) && paragraphFilled != null && File.Exists(paragraphPath),
-                    $"基线 {sample.Id}：样本 / 填底 / 对比 / 段落预览已写出");
+                      File.Exists(comparePath) && paragraphFilled != null && File.Exists(paragraphPath)
+                      && longRendered != null && File.Exists(longPath) && File.Exists(longComparePath),
+                    $"基线 {sample.Id}：样本 / 填底 / 对比 / 段落预览 / 长译文对比已写出");
             }
         report.Summary = new BaselineSummary
         {
@@ -368,6 +406,8 @@ internal static partial class Program
             MeanParagraphResidual = Math.Round(report.Samples.Average(s => s.ParagraphResidual), 4),
             MaxParagraphColorError = report.Samples.Count == 0 ? 0 : report.Samples.Max(s => s.ParagraphColorError),
             TotalRenderMs = Math.Round(report.Samples.Sum(s => s.RenderMs), 2),
+            TotalLayoutMs = Math.Round(report.Samples.Sum(s => s.LayoutMs), 2),
+            TotalLongRenderMs = Math.Round(report.Samples.Sum(s => s.LongRenderMs), 2),
             MergeErrors = report.Samples.Sum(s => Math.Abs(s.MergeError)),
             TotalOverflowLongLines = report.Samples.Sum(s => s.OverflowLongLines),
             TotalElapsedMs = report.Samples.Sum(s => s.ElapsedMs),
@@ -383,6 +423,7 @@ internal static partial class Program
             $"平均残墨 {report.Summary.MeanBackgroundResidual:0.000}，平均底染 {report.Summary.MeanBackgroundStain:0.000}，" +
             $"行底色最大差 {report.Summary.MaxBackgroundColorError}，段落平均残墨 {report.Summary.MeanParagraphResidual:0.000} / " +
             $"色差最大 {report.Summary.MaxParagraphColorError}，渲底合计 {report.Summary.TotalRenderMs:0.0} ms，" +
+            $"长译文排版合计 {report.Summary.TotalLayoutMs:0.0} ms，长译文渲染合计 {report.Summary.TotalLongRenderMs:0.0} ms，" +
             $"合并误差绝对值合计 {report.Summary.MergeErrors}，长译文溢出 {report.Summary.TotalOverflowLongLines}");
     }
 
@@ -652,14 +693,14 @@ internal static partial class Program
     private static string BuildBaselineMarkdown(BaselineReport report)
     {
         var sb = new StringBuilder();
-        sb.AppendLine("# P2 OCR 回填固定样本基线");
+        sb.AppendLine("# P3 OCR 排版固定样本基线");
         sb.AppendLine();
         sb.AppendLine($"- 生成时间：{report.GeneratedAt}");
         sb.AppendLine($"- 引擎：{report.Engine}（{report.Command}）");
         sb.AppendLine($"- 样本清单：{report.Manifest}；墨迹阈值：>{report.Threshold}");
         sb.AppendLine();
-        sb.AppendLine("| 样本 | 类别 | 行（识别/golden/匹配） | coverage | meanIoU | backgroundResidual | backgroundStain | 底色差 | 段落数 | 段落残墨 | 段落色差 | 段落（合并/期望） | mergeError | overflowLongLines | 渲底 ms | 识别 ms |");
-        sb.AppendLine("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
+        sb.AppendLine("| 样本 | 类别 | 行（识别/golden/匹配） | coverage | meanIoU | backgroundResidual | backgroundStain | 底色差 | 段落数 | 段落残墨 | 段落色差 | 段落（合并/期望） | mergeError | overflowLongLines | 排版 ms | 长译文渲 ms | 渲底 ms | 识别 ms |");
+        sb.AppendLine("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
         foreach (BaselineSampleReport s in report.Samples)
         {
             sb.AppendLine($"| {s.Id} | {s.Category} | {s.DetectedLines}/{s.GoldenLines}/{s.MatchedLines} | " +
@@ -667,7 +708,7 @@ internal static partial class Program
                 $"{s.BackgroundStain:0.0000} | {s.BackgroundColorError} | {s.ParagraphCount} | " +
                 $"{s.ParagraphResidual:0.0000} | {s.ParagraphColorError} | " +
                 $"{s.MergedParagraphs}/{s.ExpectedParagraphs} | {s.MergeError} | {s.OverflowLongLines} | " +
-                $"{s.RenderMs:0.0} | {s.ElapsedMs} |");
+                $"{s.LayoutMs:0.0} | {s.LongRenderMs:0.0} | {s.RenderMs:0.0} | {s.ElapsedMs} |");
         }
 
         BaselineSummary sum = report.Summary;
@@ -677,6 +718,7 @@ internal static partial class Program
             $"平均 backgroundResidual {sum.MeanBackgroundResidual:0.0000}；平均 backgroundStain {sum.MeanBackgroundStain:0.0000}；" +
             $"底色最大差 {sum.MaxBackgroundColorError}；平均段落残墨 {sum.MeanParagraphResidual:0.0000}；段落色差最大 {sum.MaxParagraphColorError}；" +
             $"段落合并误差绝对值合计 {sum.MergeErrors}；overflowLongLines 合计 {sum.TotalOverflowLongLines}；" +
+            $"长译文排版耗时合计 {sum.TotalLayoutMs:0.0} ms；长译文渲染耗时合计 {sum.TotalLongRenderMs:0.0} ms；" +
             $"渲底耗时合计 {sum.TotalRenderMs:0.0} ms；识别耗时合计 {sum.TotalElapsedMs} ms。");
         sb.AppendLine();
         sb.AppendLine("口径：");
@@ -759,6 +801,8 @@ internal static partial class Program
         public double ParagraphResidual { get; set; }
         public int ParagraphColorError { get; set; }
         public double RenderMs { get; set; }
+        public double LayoutMs { get; set; }
+        public double LongRenderMs { get; set; }
         public int ExpectedParagraphs { get; set; }
         public int MergedParagraphs { get; set; }
         public int MergeError { get; set; }
@@ -767,6 +811,8 @@ internal static partial class Program
         public string? FilledFile { get; set; }
         public string? CompareFile { get; set; }
         public string? ParagraphFilledFile { get; set; }
+        public string? LongFile { get; set; }
+        public string? LongCompareFile { get; set; }
         public string RecognizedText { get; set; } = "";
         public List<BaselineQuadReport> Golden { get; set; } = new();
         public List<BaselineDetectionReport> Detections { get; set; } = new();
@@ -803,6 +849,8 @@ internal static partial class Program
         public double MeanParagraphResidual { get; set; }
         public int MaxParagraphColorError { get; set; }
         public double TotalRenderMs { get; set; }
+        public double TotalLayoutMs { get; set; }
+        public double TotalLongRenderMs { get; set; }
         public int MergeErrors { get; set; }
         public int TotalOverflowLongLines { get; set; }
         public long TotalElapsedMs { get; set; }

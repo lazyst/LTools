@@ -65,7 +65,11 @@ internal static class TranslationLayout
         return new TranslationOverlay(merged.Lines, merged.Layer);
     }
 
-    /// <summary>把译文换进同一批行框（行数必须与 <paramref name="overlay"/> 对齐）。</summary>
+    /// <summary>
+    /// 把译文换进同一批行框（行数必须与 <paramref name="overlay"/> 对齐）。
+    /// 译文替换保留源行 quad / 颜色 / 段落标记；绘制与导出时由排版引擎按新文本重新跑同一布局
+    /// （不再沿用旧行框的固定字号 / 位置，也不静默裁剪）。
+    /// </summary>
     public static TranslationOverlay ReplaceTexts(TranslationOverlay overlay,
         IReadOnlyList<string> translated)
     {
@@ -88,7 +92,6 @@ internal static class TranslationLayout
                 TextColor = source.TextColor,
                 HasTextColor = source.HasTextColor,
                 BackgroundColor = source.BackgroundColor,
-                FontSize = source.FontSize,
             });
         }
 

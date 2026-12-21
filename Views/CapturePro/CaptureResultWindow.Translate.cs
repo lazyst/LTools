@@ -216,7 +216,8 @@ public partial class CaptureResultWindow
             onImage, fillBackground: true,
             fillStyle: onImage ? TextRecognitionStore.FillStyle : null,
             highlight: onImage && TextRecognitionStore.ShowTextHighlighting,
-            devicePixelRatio: VisualTreeHelper.GetDpi(this).DpiScaleX);
+            devicePixelRatio: VisualTreeHelper.GetDpi(this).DpiScaleX,
+            translated: true);
     }
 
     /// <summary>切回原文（译文缓存丢掉；再点「翻译」重新请求）。</summary>

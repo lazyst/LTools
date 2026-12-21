@@ -56,16 +56,6 @@ internal sealed class OcrTextLine
 
     /// <summary>估出来的底色（文字层铺在它上面）。</summary>
     public Rgb BackgroundColor { get; init; } = Rgb.White;
-
-    /// <summary>
-    /// 起始字号（源图像素）；<c>null</c> = 按槽高的 82% 算。
-    /// </summary>
-    /// <remarks>
-    /// 排版 / 翻译把多行合并成一段时，段框比单行高得多，再按槽高给字号会大得离谱
-    /// （上游用 <c>fontSizeCapRatio</c> 取成员行字号的中位数，并在段框里折行）。这里就是那个中位数：
-    /// 设了它之后行内文字按这个字号排版并在框里折行，不再按单行宽度缩。
-    /// </remarks>
-    public double? FontSize { get; init; }
 }
 
 /// <summary>
@@ -74,8 +64,8 @@ internal sealed class OcrTextLine
 /// <remarks>
 /// <para>
 /// 上游 <c>screenshotocrvisuals.cpp</c> 是「逐行拟合并估算颜色」重排文字，本文件只负责
-/// **数据**（槽位 + 颜色）；字号拟合在界面层（<c>CaptureOcrCanvas</c>）用真实
-/// <see cref="System.Windows.Media.FormattedText"/> 量宽，因为字体度量必须跑在 UI 线程。
+/// **数据**（槽位 + 颜色）；排版由 P3 的纯逻辑引擎 <see cref="OcrTypographyEngine"/> 统一计算
+/// （真实度量走 WPF <c>OcrTextPaint</c>，自测用假度量）。
 /// </para>
 /// <para>
 /// 颜色估算失败（花底 / 证据不足）不报错：字色退回「浅底黑字、深底白字」的对比色，
@@ -163,20 +153,5 @@ internal static class OcrTextLayer
         }
 
         return result;
-    }
-
-    /// <summary>
-    /// 一行的**起始字号**（源图像素）：槽高的 82%，再按量出来的宽度收回。
-    /// </summary>
-    /// <remarks>
-    /// 上游是「整段行内缩放 + 保持行距」，本项目的识别结果没有段落信息（只有逐行框），
-    /// 所以逐行拟合：字号先按槽高给，量出来太宽就等比缩，最小 6 px。
-    /// </remarks>
-    public static double FitFontSize(double baseSize, double measuredWidth, double availableWidth)
-    {
-        if (baseSize <= 0) return 6;
-        if (measuredWidth <= 0 || availableWidth <= 0) return baseSize;
-        double limit = availableWidth * 0.98;
-        return measuredWidth <= limit ? baseSize : Math.Max(6, baseSize * limit / measuredWidth);
     }
 }

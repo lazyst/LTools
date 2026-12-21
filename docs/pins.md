@@ -99,6 +99,7 @@
   - 识别结果**只在「显示文字」文字层里可划选**（不再有第二个「始终可划选」设置口径）。
   - 文字层、划选命中与填底都读同一份 `TextQuad`（源图坐标四角点，方向 / 分值 / 置信度随行保存，AABB 只从四点派生）；`OcrTextLine.SourceLineIndices` 保留合并前的源 OCR 行索引，`SourceLineQuads` / `SourceLineTextColors` 保留合并段逐源行几何与字色。贴图文字层的现有交互不变。
   - 底图回填（P2）：`OcrBackfillPlanner`（quad 外扩短边 ×15% 夹 2–6px 再 +1px；合并段落铺整段 quad + 各源行外扩区）、`OcrPalette`（逐源行估字色 / 按 quad 估背景色）与 `OcrBackfillRenderer` 和结果窗 / 导出同一条链；画布在后台准备整张底图并按源图 / 几何 / DPR / 样式缓存（`OcrBackfillCacheKey`），就绪后一次铺出，不再逐行裁块模糊。
+  - 排版（P3）：贴图文字层与结果窗 / 导出共用纯逻辑引擎 `OcrTypographyEngine` 的 `OcrLayoutPlan`（按源行槽位均衡折行、字号不超源行上限、放不下 16 次二分缩字到 6px、再放不下在图片边界与相邻段间隙内向下扩展、仍放不下标 `Overflowed` 且保留完整可复制文本、不裁剪）；竖排 / 旋转 / 四边投影按 3×3 单应矩阵绘制字形轮廓几何，颜色取 P2 逐源行 / 段落代表色并保持同段同色。画布只做 WPF 绘制、命中与计划 / 几何 LRU 缓存，缩放与 DPR 不改变断行与字号。
   - 识别引擎 / 填充样式 / 文字遮罩这些全局项在 `text_recognition` 设置里（`Config/TextRecognition.cs`）。
 
 ## 2. 全屏画布

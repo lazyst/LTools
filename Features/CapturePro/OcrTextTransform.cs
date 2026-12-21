@@ -196,7 +196,6 @@ internal static class OcrTextTransform
                 TextColor = span.TextColor,
                 HasTextColor = span.HasTextColor,
                 BackgroundColor = span.BackgroundColor,
-                FontSize = span.FontSize,
             });
         }
 
@@ -241,7 +240,7 @@ internal static class OcrTextTransform
         }
 
         return Merged(sb.ToString(), Union(quads, layer), layer, layer.Count > 0 ? layer[0] : null,
-            MedianBaseFont(layer), CollectSourceIndices(layer), smart: false);
+            CollectSourceIndices(layer), smart: false);
     }
 
     /// <summary>
@@ -268,7 +267,7 @@ internal static class OcrTextTransform
         {
             if (current.Length == 0 && quads.Count == 0) return;
             spans.Add(Merged(current.ToString(), Union(quads, layer), members, first,
-                MedianBaseFont(members), CollectSourceIndices(members), smart: true));
+                CollectSourceIndices(members), smart: true));
             current.Clear();
             quads.Clear();
             members.Clear();
@@ -307,28 +306,6 @@ internal static class OcrTextTransform
 
         Flush();
         return spans;
-    }
-
-    /// <summary>
-    /// 合并出来的段用哪个起始字号：成员行字号（槽高 82%）的中位数。
-    /// </summary>
-    /// <remarks>
-    /// 照上游 <c>setScreenshotOcrTranslationFontCaps</c>（<c>fontSizeCapRatio</c> = 成员行字号的
-    /// 中位数）：段框比单行高得多，按框高给字号会把一段字撑成一两行巨字。
-    /// 单行段返回 <c>null</c>，仍按槽高算（与不合并时完全一致）。
-    /// </remarks>
-    private static double? MedianBaseFont(IReadOnlyList<OcrTextLine> lines)
-    {
-        if (lines.Count <= 1) return null;
-
-        var sizes = new List<double>(lines.Count);
-        foreach (OcrTextLine line in lines)
-            sizes.Add(line.FontSize is > 0
-                ? line.FontSize.Value
-                : Math.Max(6, line.PixelBounds.Height * 0.82));
-
-        sizes.Sort();
-        return (sizes[(sizes.Count - 1) / 2] + sizes[sizes.Count / 2]) / 2;
     }
 
     private static TextQuad Union(List<TextQuad> quads, IReadOnlyList<OcrTextLine> layer)
@@ -372,7 +349,7 @@ internal static class OcrTextTransform
     /// 背景色同样取面积最大的来源行，避免段落底色跟着首行跑。
     /// </summary>
     private static Span Merged(string text, TextQuad quad, IReadOnlyList<OcrTextLine> members,
-        OcrTextLine? first, double? fontSize, IReadOnlyList<int> sourceIndices, bool smart)
+        OcrTextLine? first, IReadOnlyList<int> sourceIndices, bool smart)
     {
         var sourceQuads = new List<TextQuad>();
         var sourceColors = new List<Rgb?>();
@@ -398,7 +375,7 @@ internal static class OcrTextTransform
         Rgb background = RepresentativeBackground(members);
         Rgb? representative = OcrPalette.RepresentativeTextColor(sourceQuads, sourceColors);
         Rgb textColor = representative ?? (background.Luma > 150 ? Rgb.Black : Rgb.White);
-        return new Span(text, quad, first, fontSize, sourceIndices, sourceQuads, sourceColors,
+        return new Span(text, quad, first, sourceIndices, sourceQuads, sourceColors,
             smart, background, textColor, representative.HasValue);
     }
 
@@ -425,14 +402,13 @@ internal static class OcrTextTransform
     /// <summary>分组结果：合并出来的文本 + 成员 quad 的并集 + 来源行几何 / 颜色。</summary>
     private sealed class Span
     {
-        public Span(string text, TextQuad quad, OcrTextLine? first, double? fontSize,
+        public Span(string text, TextQuad quad, OcrTextLine? first,
             IReadOnlyList<int> sourceIndices, IReadOnlyList<TextQuad>? sourceLineQuads,
             IReadOnlyList<Rgb?>? sourceLineTextColors, bool smartMergeTranslation,
             Rgb background, Rgb textColor, bool hasTextColor)
         {
             Text = text;
             Quad = quad;
-            FontSize = fontSize;
             SourceLineIndices = sourceIndices;
             SourceLineQuads = sourceLineQuads ?? Array.Empty<TextQuad>();
             SourceLineTextColors = sourceLineTextColors ?? Array.Empty<Rgb?>();
@@ -445,11 +421,10 @@ internal static class OcrTextTransform
             Direction = first.Direction;
             Score = first.Score;
             ConfidenceKnown = first.ConfidenceKnown;
-            FontSize ??= first.FontSize;
         }
 
         public Span(string text, OcrTextLine source)
-            : this(text, source.Quad, source, source.FontSize,
+            : this(text, source.Quad, source,
                 CollectSourceIndices(new[] { source }), source.SourceLineQuads,
                 source.SourceLineTextColors, source.SmartMergeTranslation, source.BackgroundColor,
                 source.TextColor, source.HasTextColor)
@@ -468,6 +443,5 @@ internal static class OcrTextTransform
         public Rgb TextColor { get; } = Rgb.Black;
         public bool HasTextColor { get; }
         public Rgb BackgroundColor { get; } = Rgb.White;
-        public double? FontSize { get; }
     }
 }

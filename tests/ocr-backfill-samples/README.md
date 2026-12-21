@@ -1,7 +1,7 @@
-# OCR 回填固定样本（P2）
+# OCR 回填 / 排版固定样本（P2 / P3）
 
-`samples.json` 是 P1 定下的固定样本定义（P2 原样复用）：坐标、字号、方向与 golden 期望由生成器按同一组参数画出，
-不往仓库放图片二进制或版权素材。样本覆盖回填基线所需的背景（白 / 深 / 彩）、几何（水平 / 倾斜 / 竖排）、
+`samples.json` 是 P1 定下的固定样本定义（P2 / P3 原样复用）：坐标、字号、方向与 golden 期望由生成器按同一组参数画出，
+不往仓库放图片二进制或版权素材。样本覆盖回填与排版基线所需的背景（白 / 深 / 彩）、几何（水平 / 倾斜 / 竖排）、
 版面（单栏段落 / 双栏 / 表格 / 列表）。
 
 真机基线与指标在 `tests/CaptureOverlaySmoke` 的 `ocrbaseline` 段执行（真 WPF 渲染 + 真识别 `v6small`）：
@@ -12,12 +12,12 @@ dotnet build -v q
 dotnet run --no-build -- ocrbaseline
 ```
 
-- 输出目录：`%TEMP%\opencode\ocr-backfill-p2\`（只放证据，不入库）
+- 输出目录：`%TEMP%\opencode\ocr-backfill-p3\`（只放证据，不入库）
 - 原始样本图：`samples\<id>.png`；填底预览：`filled\<id>.png`；左右对比：`compare\<id>.png`；
-  段落回填预览：`paragraph\<id>.png`
+  段落回填预览：`paragraph\<id>.png`；长译文渲染：`long\<id>.png`；长译文左右对比：`longcompare\<id>.png`
 - 汇总指标：`baseline.json` 与 `baseline.md`（含每样本识别 quad / 文本 / 行数）
 
-P2 指标口径（`baseline.json.definitions` 与测试注释同文）：
+P3 指标口径（`baseline.json.definitions` 与测试注释同文，P2 字段保留）：
 
 - `coverage`：源图非背景（与样本底色逐通道差 > 24）的墨迹像素中，像素中心落在任一识别行 quad 内的比例（0–1，越高越好）。
 - `meanIoU`：每个 golden 行四边形与所有识别行 quad 的 IoU 取最大，再对 golden 行求平均（0–1；另记 IoU ≥ 0.5 的匹配行数）。
@@ -28,8 +28,15 @@ P2 指标口径（`baseline.json.definitions` 与测试注释同文）：
 - `paragraphColorError`：合并段落的 `BackgroundColor` 与样本底色的最大逐通道差（无段落时为 0）。
 - `renderMs`：`OcrImageRenderer` 只铺底色（文本空串、DPR 固定 1）生成 `filled` 图的耗时（毫秒）。
 - `mergeError`：`OcrTextTransform.SmartTexts` 生成的段数 − 样本 `expectedParagraphs`（0 = 没有误合并 / 漏合并；仍只记录）。
-- `overflowLongLines`：把每行替换为原字符数 ×2 的 `W` 串，按当前 `OcrTextPaint` 字号规则（行框高 82% 或 `FontSize`）度量；自然宽超出行框宽或换行后高超出行框高的行数（仍只记录，不在此阶段修排版）。
+- `overflowLongLines`：每行换成原字符数 ×2 的 `W` 串，用 P3 排版引擎 `OcrTextPaint.Plan`（`translated: true`，传入图片宽高与其他行框作相邻避让）重新排版；计划标 `Overflowed = true` 的行数。最小 6px 仍放不下时允许在图片边界与相邻段 / 间隙内向下扩展，扩展后仍放不下才标溢出（不裁剪、保留完整文本）；0 = 长译文溢出兜底覆盖全部样本。
+- `layoutMs`：对每行 2× 原字符数 `W` 长译文调用 `OcrTextPaint.Plan`（含 WPF 真度量与字形 / 度量缓存）的总耗时（毫秒）。
+- `longRenderMs`：用 `OcrImageRenderer.Render` 把 2× 原字符数 `W` 长译文（`translated: true`，底图 + 回填 + 字形投影绘制）渲进原图的耗时（毫秒）。
 
-P2 实测（`v6small`，10 样本、19 golden 行）：coverage 1.0000、meanIoU 0.7839（IoU ≥ 0.5 匹配 16/19）、
+P3 实测（`v6small`，10 样本、19 golden 行）：coverage 1.0000、meanIoU 0.7839（IoU ≥ 0.5 匹配 16/19）、
 `backgroundResidual` 0.0000、`backgroundStain` 0.0000、行底色差最大 0、`paragraphResidual` 0.0000、
-段落色差最大 0、段落合并误差绝对值合计 3、`overflowLongLines` 19、渲底耗时合计 55.2 ms（识别 1989 ms）。
+段落色差最大 0、段落合并误差绝对值合计 3、`overflowLongLines` 0（P2 对照 19）、
+长译文排版耗时合计 740.3 ms、长译文渲染耗时合计 114.2 ms、渲底耗时合计 154.8 ms（识别 1964 ms）。
+
+排版引擎本身由 `LTools.exe --selftest --filter capturePro` 的 `OcrTypographyCases` 用确定性假度量逐条断言
+（源字号上限 / 中英混排宽差 / 源行槽位均衡折行 / 对齐与首行缩进 / 行距 / 16 次二分缩字到 6px / 竖排 /
+四边投影 / 向下扩展边界 / 溢出保留全文 / 缓存），另用 WPF 真度量记录基准耗时。

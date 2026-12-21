@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
@@ -23,13 +23,14 @@ namespace LTools.Views.CapturePro;
 /// </para>
 /// <para>
 /// 画布坐标 = **源图像素**，整体乘一个 <see cref="Zoom"/>（DPI 与窗口宽高的拟合），
-/// 所以文字与原始行框永远对得上，缩放只改变观感。
+/// 所以文字与原始行框永远对得上，缩放只改变观感。P3：文字几何 / 断行 / 缩字 / 竖排 / 投影
+/// 由 <see cref="OcrTypographyEngine"/> 统一生成 <see cref="OcrLayoutPlan"/>，本画布只做
+/// WPF 绘制、命中与缓存；不再在 <c>OnRender</c> 里直接构造 <c>FormattedText</c> 或裁剪文字。
 /// </para>
 /// </remarks>
 internal sealed class CaptureOcrCanvas : FrameworkElement
 {
-    private readonly Dictionary<int, FormattedText> _textCache = new();
-    private readonly Dictionary<int, double> _sizeCache = new();
+    private readonly OcrLruCache<LayoutKey, OcrLayoutPlan> _plans = new(64);
     private readonly OcrBackfillCache _backfillCache = new();
     private OcrBackfillCacheKey? _pendingBackfillKey;
     private int _backfillGeneration;
@@ -45,6 +46,8 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
     private int _hoverLine = -1;
     private int _dragLine = -1;
     private bool _dragging;
+
+    private readonly record struct LayoutKey(int Index, string Content, bool Translated, int Width, int Height);
 
     public CaptureOcrCanvas()
     {
@@ -108,6 +111,13 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
     /// <summary>后台背景回填是否已经准备好（冒烟等它出现再截屏；纯逻辑缓存键由自测覆盖）。</summary>
     internal bool BackfillReady => _backfillCache.Key != null;
 
+    /// <summary>排版计划缓存命中 / 未命中计数（避免绘制帧里重复构造布局）。</summary>
+    internal int LayoutCacheHits => (int)_plans.Hits;
+
+    internal int LayoutCacheMisses => (int)_plans.Misses;
+
+    internal int LayoutCacheCount => _plans.Count;
+
     /// <summary>当前画布 DPR（屏幕物理像素 / DIP；传给模糊 sigma，与导出同义）。</summary>
     private double DevicePixelRatio
     {
@@ -168,9 +178,9 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         _translationOnImage = false;
         ImageWidth = Math.Max(1, imageWidth);
         ImageHeight = Math.Max(1, imageHeight);
+        _plans.Clear();
         _model.Changed += OnModelChanged;
         InvalidateBackfill();
-        ResetMeasure();
         InvalidateMeasure();
         InvalidateVisual();
     }
@@ -222,12 +232,13 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         _dragLine = -1;
         _dragging = false;
         Cursor = Cursors.Arrow;
+        _plans.Clear();
         InvalidateBackfill();
-        ResetMeasure();
+        InvalidateMeasure();
         InvalidateVisual();
     }
 
-    /// <summary>换缩放（DPI / 窗口拟合）。</summary>
+    /// <summary>换缩放（DPI / 窗口拟合）。布局计划只依赖源图像素，缩放不重排断行。</summary>
     public void SetZoom(double zoom)
     {
         zoom = Math.Clamp(zoom, 0.05, 8);
@@ -291,17 +302,44 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
     protected override Size ArrangeOverride(Size finalSize) => new(ImageWidth * Zoom,
         ImageHeight * Zoom);
 
-    private void ResetMeasure()
-    {
-        _textCache.Clear();
-        _sizeCache.Clear();
-    }
-
     private void OnModelChanged()
     {
-        _textCache.Clear();
         InvalidateVisual();
         SelectionChanged?.Invoke();
+    }
+
+    private OcrLayoutPlan PlanFor(int index, string content, bool translated,
+        IReadOnlyList<OcrTextLine> layer)
+    {
+        var key = new LayoutKey(index, content, translated, ImageWidth, ImageHeight);
+        return _plans.GetOrAdd(key, _ =>
+        {
+            OcrTextLine line = layer[index];
+            List<Rect>? avoid = null;
+            for (int i = 0; i < layer.Count; i++)
+            {
+                if (i == index) continue;
+                Rect bounds = layer[i].Bounds;
+                if (bounds.Width <= 0 || bounds.Height <= 0) continue;
+                avoid ??= new List<Rect>(Math.Max(0, layer.Count - 1));
+                avoid.Add(bounds);
+            }
+
+            return OcrTextPaint.Plan(content, line, translated, ImageWidth, ImageHeight, avoid);
+        });
+    }
+
+    private OcrLayoutPlan?[] BuildPlans(IReadOnlyList<OcrTextLine> layer, IReadOnlyList<string> text,
+        bool translated)
+    {
+        var plans = new OcrLayoutPlan?[layer.Count];
+        for (int i = 0; i < layer.Count; i++)
+        {
+            string content = i < text.Count ? text[i] : layer[i].Text;
+            plans[i] = content.Length == 0 ? null : PlanFor(i, content, translated, layer);
+        }
+
+        return plans;
     }
 
     // ============ 绘制 ============
@@ -316,17 +354,16 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
             if (_annotations is { Empty: false } only && _translation == null)
             {
                 dc.PushTransform(new ScaleTransform(Zoom, Zoom));
-                PinTextAnnotationPainter.PaintHighlights(dc, only, RangeRect);
-                PinTextAnnotationPainter.PaintLines(dc, only, RangeRect);
+                PinTextAnnotationPainter.PaintHighlights(dc, only, range => RangeRect(range, 1));
+                PinTextAnnotationPainter.PaintLines(dc, only, range => RangeRect(range, 1));
                 dc.Pop();
             }
 
             return;
         }
 
-        // 译文画进原图时底图是截图本身（上游 originalImageTranslation 的画布）。
-        // 文字层默认也用原图作底（上游 OcrPresentationMode::BackgroundAndText）：原图 + 回填 + 文字；
-        // 没有原图才退回白纸（纯文本结果页）。P2：底图 + 回填走同一张后台准备好的缓存位图。
+        // 译文画进原图时底图是截图本身；文字层默认也用原图作底（上游 BackgroundAndText）；
+        // 没有原图才退回白纸。P2：底图 + 回填走同一张后台准备好的缓存位图。
         BitmapSource? prepared = FillBackground ? EnsureBackfill() : null;
         if (prepared != null)
         {
@@ -345,55 +382,64 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
 
         IReadOnlyList<OcrTextLine> layer = _translation != null ? _translationLayer ?? _lines : _lines;
         IReadOnlyList<string> text = _translation ?? _model?.Lines ?? Array.Empty<string>();
+        bool translated = _translation != null;
+        OcrLayoutPlan?[] plans = BuildPlans(layer, text, translated);
         var (selStartLine, selStartChar, selEndLine, selEndChar) = Selection();
 
         // 高亮压在文字**下面**：WPF 没有 Multiply，只能靠半透明色 + 先画来近似（见绘制器注释）
         if (_annotations is { Empty: false } annotations && _translation == null)
-            PinTextAnnotationPainter.PaintHighlights(dc, annotations, RangeRect);
+            PinTextAnnotationPainter.PaintHighlights(dc, annotations, range => RangeRect(range, 1));
 
         // 1) 文字区域的底已在上面按整张缓存位图画完（纯色 / 降采样模糊 + 段落回填）。
 
-        // 2) 反向文字遮罩：整块压暗、字形区域留空（上游 setTextHighlighting 的 viewport - textRegions）
-        if (HighlightText) DrawTextHighlight(dc, layer, text);
+        // 2) 反向文字遮罩：整块压暗、字形区域留空（同一份 LayoutPlan）
+        if (HighlightText)
+        {
+            Color mask = OverlayUiSettings.SelectionMaskColor;
+            if (mask.A != 0)
+            {
+                Geometry geometry = OcrTextPaint.HighlightGeometry(
+                    plans.OfType<OcrLayoutPlan>(), new Rect(0, 0, ImageWidth, ImageHeight));
+                dc.DrawGeometry(new SolidColorBrush(mask), null, geometry);
+            }
+        }
 
-        // 3) 悬停：整行铺一层更淡的高亮（系统文本选择的观感；虚线框像「贴纸」）。
-        //    压在文字下面画，字本身不受影响。
+        // 3) 悬停：整行铺一层更淡的高亮（压在文字下面画，字本身不受影响）。
         if (_translation == null && _hoverLine >= 0 && _hoverLine < layer.Count)
-            dc.DrawRectangle(new SolidColorBrush(PrimaryColor(0.12)), null, BoxOf(layer[_hoverLine]));
+        {
+            Rect hover = plans[_hoverLine] is { Lines.Count: > 0 } plan
+                ? UnionLineBounds(plan, BoxOf(layer[_hoverLine]))
+                : BoxOf(layer[_hoverLine]);
+            dc.DrawRectangle(new SolidColorBrush(PrimaryColor(0.12)), null, hover);
+        }
 
-        // 4) 文字
+        // 4) 文字：字形轮廓几何 + 每行投影（竖排 / 旋转 / 四边投影），不裁剪。
         for (int i = 0; i < layer.Count; i++)
         {
-            OcrTextLine line = layer[i];
-            string content = i < text.Count ? text[i] : line.Text;
-            Rect box = BoxOf(line);
-
-            if (content.Length == 0) continue;
-
-            FormattedText formatted = TextFor(i, content, line);
-            formatted.SetForegroundBrush(OcrTextPaint.Brush(line.TextColor));
-            double top = box.Y + (box.Height - formatted.Height) / 2;
-            var origin = new Point(box.X, top);
-
-            dc.PushClip(new RectangleGeometry(box));
-            dc.DrawText(formatted, origin);
-            dc.Pop();
+            if (plans[i] is { } plan) OcrTextPaint.Paint(dc, plan);
         }
 
         if (_translation == null && _model != null && _model.HasSelection)
         {
-            DrawSelection(dc, text, selStartLine, selStartChar, selEndLine, selEndChar);
+            DrawSelection(dc, layer, plans, text, selStartLine, selStartChar, selEndLine, selEndChar);
         }
         else if (_translation == null && _model != null && IsKeyboardFocusWithin)
         {
-            DrawCaret(dc, text);
+            DrawCaret(dc, layer, plans, text);
         }
 
         // 线标注画在最上面（文字 / 选区之上）
         if (_annotations is { Empty: false } lines && _translation == null)
-            PinTextAnnotationPainter.PaintLines(dc, lines, RangeRect);
+            PinTextAnnotationPainter.PaintLines(dc, lines, range => RangeRect(range, 1));
 
         dc.Pop();
+    }
+
+    private static Rect UnionLineBounds(OcrLayoutPlan plan, Rect fallback)
+    {
+        Rect bounds = plan.Bounds;
+        if (bounds.IsEmpty || bounds.Width <= 0 || bounds.Height <= 0) return fallback;
+        return bounds;
     }
 
     private static Rect BoxOf(OcrTextLine line)
@@ -457,7 +503,7 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         string fillStyle = FillStyle;
         int generation = _backfillGeneration;
         double localDpr = dpr;
-        System.Windows.Media.Color localContainer = container;
+        Color localContainer = container;
         _pendingBackfillKey = key;
 
         _ = Task.Run(() =>
@@ -487,70 +533,49 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         return null;
     }
 
-    /// <summary>
-    /// 反向文字遮罩：整块画布铺遮罩色，字形矩形挖空（EvenOdd）。
-    /// 与上游 <c>viewport.subtracted(textRegions)</c> 同一个形状。
-    /// </summary>
-    private void DrawTextHighlight(DrawingContext dc, IReadOnlyList<OcrTextLine> layer,
-        IReadOnlyList<string> text)
-    {
-        Color mask = OverlayUiSettings.SelectionMaskColor;
-        if (mask.A == 0) return;
-
-        var geometry = new GeometryGroup { FillRule = FillRule.EvenOdd };
-        geometry.Children.Add(new RectangleGeometry(new Rect(0, 0, ImageWidth, ImageHeight)));
-
-        for (int i = 0; i < layer.Count; i++)
-        {
-            OcrTextLine line = layer[i];
-            string content = i < text.Count ? text[i] : line.Text;
-            Rect box = BoxOf(line);
-
-            Rect hole;
-            if (content.Length == 0)
-            {
-                hole = new Rect(box.X, box.Y, Math.Max(1, box.Width * 0.1), box.Height);
-            }
-            else
-            {
-                FormattedText formatted = TextFor(i, content, line);
-                double top = box.Y + (box.Height - formatted.Height) / 2;
-                double width = Math.Min(box.Width,
-                    Math.Max(1, formatted.WidthIncludingTrailingWhitespace));
-                hole = new Rect(box.X, top, width, Math.Max(1, formatted.Height));
-            }
-
-            geometry.Children.Add(new RectangleGeometry(hole));
-        }
-
-        dc.DrawGeometry(new SolidColorBrush(mask), null, geometry);
-    }
-
     /// <summary>一段源文本在画布坐标（源图像素）里的矩形；越界 / 空行返回 <c>null</c>。</summary>
     private Rect? RangeRect(PinTextRange range) => RangeRect(range, PixelsPerDip);
+
     /// <summary>
-    /// 同上，但文字度量按 <paramref name="pixelsPerDip"/> 算：导出 png 时传 1，
-    /// 保证标注落点与**源图像素**一致（屏幕上那个像素比是显示器给的）。
+    /// 同上，但按 <see cref="OcrLayoutPlan"/> 的源图像素几何换算（忽略旧文字度量像素比参数，
+    /// 保证导出 png 与屏幕上落点完全一致）。
     /// </summary>
     private Rect? RangeRect(PinTextRange range, double pixelsPerDip)
     {
-        if (_model == null || range.SourceLine < 0 || range.SourceLine >= _lines.Count) return null;
-        if (range.SourceLine >= _model.LineCount) return null;
+        _ = pixelsPerDip;
+        if (_model == null || _translation != null || range.SourceLine < 0 ||
+            range.SourceLine >= _lines.Count || range.SourceLine >= _model.LineCount)
+            return null;
 
-        OcrTextLine line = _lines[range.SourceLine];
         string content = _model.Lines[range.SourceLine];
-        Rect box = BoxOf(line);
+        OcrLayoutPlan? plan = content.Length == 0
+            ? null
+            : PlanFor(range.SourceLine, content, false, _lines);
+        if (plan == null || plan.Lines.Count == 0)
+            return BoxOf(_lines[range.SourceLine]);
 
         int from = Math.Clamp(range.Start, 0, content.Length);
         int to = Math.Clamp(range.End, from, content.Length);
+        Rect union = Rect.Empty;
+        foreach (OcrLayoutLine row in plan.Lines)
+        {
+            int a = Math.Max(from, row.Start);
+            int b = Math.Min(to, row.Start + row.Length);
+            if (b <= a) continue;
+            Rect local = row.LocalRangeRect(a - row.Start, b - row.Start);
+            Rect mapped = OcrTextPaint.RowRectBounds(row, local);
+            union = union.IsEmpty ? mapped : Rect.Union(union, mapped);
+        }
 
-        double x1 = box.X + PrefixWidth(range.SourceLine, line, content, from, pixelsPerDip);
-        double x2 = box.X + PrefixWidth(range.SourceLine, line, content, to, pixelsPerDip);
-        if (x2 - x1 < 1.5) x2 = x1 + 1.5;
+        if (union.IsEmpty)
+        {
+            OcrLayoutLine row = plan.Lines[^1];
+            int localIndex = Math.Clamp(to - row.Start, 0, Math.Max(0, row.PrefixWidths.Length - 1));
+            double x = row.PrefixWidths.Length > 0 ? row.PrefixWidths[localIndex] : 0;
+            return OcrTextPaint.RowRectBounds(row, new Rect(x, 0, 1.5, Math.Max(2, row.Height)));
+        }
 
-        double height = Math.Max(4, box.Height);
-        double top = box.Y + (box.Height - height) / 2;
-        return new Rect(x1, top, x2 - x1, height);
+        return union;
     }
 
     /// <summary>当前选区按行拆成源文本区间（没有选区 / 译文态 = 空）。</summary>
@@ -574,90 +599,59 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         return ranges;
     }
 
-    private void DrawSelection(DrawingContext dc, IReadOnlyList<string> text, int startLine,
-        int startChar, int endLine, int endChar)
+    private void DrawSelection(DrawingContext dc, IReadOnlyList<OcrTextLine> layer,
+        OcrLayoutPlan?[] plans, IReadOnlyList<string> text, int startLine, int startChar,
+        int endLine, int endChar)
     {
         var fill = new SolidColorBrush(PrimaryColor(0.28));
-        for (int i = startLine; i <= endLine && i < _lines.Count; i++)
+        fill.Freeze();
+        for (int i = startLine; i <= endLine && i < layer.Count; i++)
         {
-            OcrTextLine line = _lines[i];
-            string content = i < text.Count ? text[i] : line.Text;
-            Rect box = BoxOf(line);
-
+            string content = i < text.Count ? text[i] : layer[i].Text;
             int from = i == startLine ? startChar : 0;
             int to = i == endLine ? endChar : content.Length;
             from = Math.Clamp(from, 0, content.Length);
             to = Math.Clamp(to, from, content.Length);
-
-            double height = Math.Max(4, box.Height);
-            double top = box.Y + (box.Height - height) / 2;
-            if (content.Length == 0)
+            OcrLayoutPlan? plan = plans[i];
+            if (plan == null || plan.Lines.Count == 0)
             {
-                dc.DrawRectangle(fill, null, new Rect(box.X, top, Math.Max(3, box.Height * 0.12),
-                    height));
+                Rect box = BoxOf(layer[i]);
+                dc.DrawRectangle(fill, null, new Rect(box.X, box.Y, Math.Max(3, box.Height * 0.12),
+                    Math.Max(4, box.Height)));
                 continue;
             }
 
-            double x1 = box.X + PrefixWidth(i, line, content, from, PixelsPerDip);
-            double x2 = box.X + PrefixWidth(i, line, content, to, PixelsPerDip);
-            if (x2 - x1 < 1.5) x2 = x1 + 1.5;
-            dc.DrawRectangle(fill, null, new Rect(x1, top, x2 - x1, height));
+            foreach (OcrLayoutLine row in plan.Lines)
+            {
+                int a = Math.Max(from, row.Start);
+                int b = Math.Min(to, row.Start + row.Length);
+                if (b <= a) continue;
+                Rect local = row.LocalRangeRect(a - row.Start, b - row.Start);
+                dc.DrawGeometry(fill, null, OcrTextPaint.RowRectGeometry(row, local));
+            }
         }
     }
 
-    private void DrawCaret(DrawingContext dc, IReadOnlyList<string> text)
+    private void DrawCaret(DrawingContext dc, IReadOnlyList<OcrTextLine> layer,
+        OcrLayoutPlan?[] plans, IReadOnlyList<string> text)
     {
-        if (_model == null || _model.CaretLine >= _lines.Count) return;
-
+        if (_model == null || _model.CaretLine < 0 || _model.CaretLine >= layer.Count) return;
         int index = _model.CaretLine;
-        OcrTextLine line = _lines[index];
-        string content = index < text.Count ? text[index] : line.Text;
+        string content = index < text.Count ? text[index] : layer[index].Text;
         int caret = Math.Clamp(_model.CaretChar, 0, content.Length);
-        Rect box = BoxOf(line);
-        double x = box.X + PrefixWidth(index, line, content, caret, PixelsPerDip);
-        double height = Math.Max(4, box.Height * 0.92);
-        dc.DrawRectangle(PrimaryBrush(), null,
-            new Rect(x, box.Y + (box.Height - height) / 2, 1.6, height));
-    }
+        OcrLayoutPlan? plan = plans[index];
+        if (plan == null || plan.Lines.Count == 0) return;
 
-    private FormattedText TextFor(int index, string content, OcrTextLine line)
-    {
-        double available = Math.Max(1, BoxOf(line).Width);
-        if (_textCache.TryGetValue(index, out FormattedText? cached) &&
-            cached.Text == content && Math.Abs(cached.MaxTextWidth - available) < 0.5)
-        {
-            return cached;
-        }
-
-        (FormattedText text, double fitted) = OcrTextPaint.Fit(content, line, PixelsPerDip);
-        _textCache[index] = text;
-        _sizeCache[index] = fitted;
-        return text;
+        OcrLayoutLine row = plan.Lines.FirstOrDefault(
+            r => caret >= r.Start && caret <= r.Start + r.Length) ?? plan.Lines[^1];
+        int localIndex = Math.Clamp(caret - row.Start, 0, Math.Max(0, row.PrefixWidths.Length - 1));
+        double x = row.PrefixWidths.Length > 0 ? row.PrefixWidths[localIndex] : 0;
+        double height = Math.Max(4, row.Height);
+        dc.DrawGeometry(PrimaryBrush(), null,
+            OcrTextPaint.RowRectGeometry(row, new Rect(x, 0, 1.6, height)));
     }
 
     private double PixelsPerDip => VisualTreeHelper.GetDpi(this).PixelsPerDip;
-
-    /// <summary>前 <paramref name="count"/> 个字符的宽度（源图像素）。</summary>
-    private double PrefixWidth(int index, OcrTextLine line, string content, int count,
-        double pixelsPerDip)
-    {
-        if (count <= 0) return 0;
-        double size = BestSize(index, content, line);
-        if (count >= content.Length)
-            return OcrTextPaint.Create(content, size, pixelsPerDip).WidthIncludingTrailingWhitespace;
-
-        return OcrTextPaint.Create(content[..count], size, pixelsPerDip)
-            .WidthIncludingTrailingWhitespace;
-    }
-
-    private double BestSize(int index, string content, OcrTextLine line)
-    {
-        if (_sizeCache.TryGetValue(index, out double size)) return size;
-
-        TextFor(index, content, line);
-        if (_sizeCache.TryGetValue(index, out size)) return size;
-        return line.FontSize ?? Math.Max(1, BoxOf(line).Height * 0.82);
-    }
 
     // ============ 命中 ============
 
@@ -668,7 +662,7 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
 
         Focus();
         Point point = e.GetPosition(this);
-        (int line, double x) = HitTest(point);
+        (int line, int ch) = HitTest(point);
         if (line < 0)
         {
             _model.ClearSelection();
@@ -686,7 +680,6 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
             return;
         }
 
-        int ch = CharAt(line, x);
         bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
         if (shift) _model.ExtendCaret(line, ch);
         else _model.SetCaret(line, ch);
@@ -717,11 +710,11 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
 
         if (_dragging && _dragLine >= 0)
         {
-            (int line, double x) = HitTest(point);
+            (int line, int ch) = HitTest(point);
             if (line < 0) line = point.Y < 0 ? 0 : _lines.Count - 1;
             if (line >= 0 && line < _lines.Count)
             {
-                _model.ExtendCaret(line, CharAt(line, x));
+                _model.ExtendCaret(line, ch);
             }
 
             return;
@@ -767,22 +760,35 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         InvalidateVisual();
     }
 
-    /// <summary>DIP 点 → (行号, 行内 x)。不在任何行上时行号为 -1。</summary>
-    internal (int Line, double X) HitTest(Point point)
+    /// <summary>源图像素点 → (所在行, 行内字符下标)。不在任何行上时行号为 -1。</summary>
+    internal (int Line, int Char) HitTest(Point point)
     {
-        double ix = point.X / Zoom;
-        double iy = point.Y / Zoom;
-
-        for (int i = 0; i < _lines.Count; i++)
+        if (_model == null || _translation != null || _lines.Count == 0) return (-1, 0);
+        string content = "";
+        for (int i = 0; i < _lines.Count && i < _model.LineCount; i++)
         {
-            OcrTextLine line = _lines[i];
-            Rect bounds = BoxOf(line);
-            if (!line.Quad.Contains(new Point(ix, iy))) continue;
-            return (i, ix - bounds.X);
+            content = _model.Lines[i];
+            if (content.Length == 0) continue;
+            OcrLayoutPlan plan = PlanFor(i, content, false, _lines);
+            if (plan.TryHit(point, out int charIndex))
+                return (i, Math.Clamp(charIndex, 0, content.Length));
+        }
+
+        for (int i = 0; i < _lines.Count && i < _model.LineCount; i++)
+        {
+            if (!_lines[i].Quad.Contains(point)) continue;
+            content = _model.Lines[i];
+            int ch = content.Length == 0
+                ? 0
+                : Math.Clamp(PlanFor(i, content, false, _lines).NearestChar(point), 0, content.Length);
+            return (i, ch);
         }
 
         return (-1, 0);
     }
+
+    /// <summary>源图像素点 → (行号, 行内字符下标)，兼容旧调用；<see cref="HitTest(Point)"/> 的别名。</summary>
+    internal (int Line, int Char) Locate(Point point) => HitTest(point);
 
     /// <summary>
     /// 当前选区在**画布 DIP**（未含 RenderTransform）里的外接矩形；没有选区返回 <c>null</c>。
@@ -793,38 +799,12 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         if (_model == null || _translation != null || !_model.HasSelection || _lines.Count == 0)
             return null;
 
-        var (startLine, startChar, endLine, endChar) = Selection();
-        var text = _model.Lines;
         Rect union = Rect.Empty;
-
-        for (int i = startLine; i <= endLine && i < _lines.Count; i++)
+        foreach (PinTextRange range in SelectionRanges())
         {
-            OcrTextLine line = _lines[i];
-            string content = i < text.Count ? text[i] : line.Text;
-            Rect box = BoxOf(line);
-
-            int from = i == startLine ? startChar : 0;
-            int to = i == endLine ? endChar : content.Length;
-            from = Math.Clamp(from, 0, content.Length);
-            to = Math.Clamp(to, from, content.Length);
-
-            double height = Math.Max(4, box.Height);
-            double top = box.Y + (box.Height - height) / 2;
-
-            Rect piece;
-            if (content.Length == 0)
-            {
-                piece = new Rect(box.X, top, Math.Max(3, box.Height * 0.12), height);
-            }
-            else
-            {
-                double x1 = box.X + PrefixWidth(i, line, content, from, PixelsPerDip);
-                double x2 = box.X + PrefixWidth(i, line, content, to, PixelsPerDip);
-                if (x2 - x1 < 1.5) x2 = x1 + 1.5;
-                piece = new Rect(x1, top, x2 - x1, height);
-            }
-
-            union = union.IsEmpty ? piece : Rect.Union(union, piece);
+            Rect? piece = RangeRect(range, 1);
+            if (piece == null) continue;
+            union = union.IsEmpty ? piece.Value : Rect.Union(union, piece.Value);
         }
 
         if (union.IsEmpty) return null;
@@ -832,36 +812,12 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         return union;
     }
 
-    /// <summary>行内 x（源图像素）→ 字符下标。</summary>
-    internal int CharAt(int line, double x)
-    {
-        if (_model == null || line < 0 || line >= _lines.Count) return 0;
-        if (line >= _model.LineCount) return 0;
-
-        string content = _model.Lines[line];
-        if (content.Length == 0 || x <= 0) return 0;
-
-        double available = Math.Max(1, BoxOf(_lines[line]).Width);
-        double size = BestSize(line, content, _lines[line]);
-
-        // 二分：宽度随字符数单调增长
-        int low = 0, high = content.Length;
-        while (low < high)
-        {
-            int middle = (low + high + 1) / 2;
-            var prefix = OcrTextPaint.Create(content[..middle], size, PixelsPerDip);
-            if (prefix.WidthIncludingTrailingWhitespace <= x) low = middle;
-            else high = middle - 1;
-        }
-
-        return low;
-    }
-
-    /// <summary>纯函数版命中：<paramref name="prefixWidths"/>[k] = 前 k 个字符的宽度。</summary>
+    /// <summary>旧版按字符前缀宽度命中；新布局保留静态换算工具供选区 / 自测复用。</summary>
     internal static int CharIndexAt(IReadOnlyList<double> prefixWidths, double x)
     {
         if (prefixWidths.Count == 0) return 0;
         if (x <= 0) return 0;
+        if (x >= prefixWidths[^1]) return prefixWidths.Count - 1;
         int low = 0, high = prefixWidths.Count - 1;
         while (low < high)
         {

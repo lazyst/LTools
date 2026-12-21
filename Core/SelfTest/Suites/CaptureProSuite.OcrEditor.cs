@@ -140,11 +140,7 @@ internal static partial class CaptureProSuite
             Check.True(estimated[0].BackgroundColor.Luma > 200, "白底行估出浅底");
         }
 
-        // 字号拟合：超高给 82%，太宽等比缩，最小 6
-        Near(OcrTextLayer.FitFontSize(40, 100, 400), 40, 0.001, "放得下就用起始字号");
-        Near(OcrTextLayer.FitFontSize(40, 400, 200), 19.6, 0.001, "超宽按比例缩到 98% 槽宽");
-        Near(OcrTextLayer.FitFontSize(4, 1000, 10), 6, 0.001, "再窄也不小于 6 px");
-        Near(OcrTextLayer.FitFontSize(40, 0, 0), 40, 0.001, "量不出宽度就用起始字号");
+        // 字号 / 折行 / 对齐等排版口径由 P3 的 OcrTypographyEngine 自测覆盖（旧固定 82% 拟合已删除）。
     }
 
     private static void OcrEditCases()

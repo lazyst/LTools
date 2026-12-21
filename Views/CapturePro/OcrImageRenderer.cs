@@ -18,10 +18,10 @@ namespace LTools.Views.CapturePro;
 /// <c>false</c> 是上游的 <c>translationDocumentImage()</c>（只把文字排版渲成一张图）。
 /// </para>
 /// <para>
-/// P2：背景 / 颜色走与屏幕画布同一套 <see cref="OcrBackfillRenderer"/>（quad 外扩规划、源行估色、
-/// 降采样高斯 + 50% 容器底色），不再按矩形逐行填、也不再固定按 1 像素比模糊。
-/// <see cref="devicePixelRatio"/> 与画布传入的屏幕 DPR 同义：导出在源图像素坐标下用同一 sigma。
-/// 文字画法与画布共用 <see cref="OcrTextPaint"/>。
+/// P2：背景 / 颜色走与屏幕画布同一套 <see cref="OcrBackfillRenderer"/>。
+/// P3：文字排版与屏幕共用 <see cref="OcrTypographyEngine"/> 的同一份 <see cref="OcrLayoutPlan"/>
+/// （源行槽位 / 缩字到 6px / 对齐 / 竖排 / 四边投影 / 向下扩展 / 溢出不裁剪），绘制走字形轮廓几何；
+/// 导出与屏幕同口径。
 /// </para>
 /// </remarks>
 internal static class OcrImageRenderer
@@ -40,18 +40,56 @@ internal static class OcrImageRenderer
     /// </param>
     /// <param name="highlight">是否叠反向文字遮罩（整块压暗、字形区域留空）。</param>
     /// <param name="devicePixelRatio">屏幕 DPR（与画布一致；夹到 ≥1 后乘逻辑 sigma 8）。</param>
+    /// <param name="translated">true = 译文（受源字号上限约束并按源行节奏重排）；false = 原文。</param>
     public static BitmapSource? Render(BitmapSource? source, IReadOnlyList<OcrTextLine> layer,
         IReadOnlyList<string> texts, bool includeSource, bool fillBackground,
-        string? fillStyle = null, bool highlight = false, double devicePixelRatio = 1.0)
+        string? fillStyle = null, bool highlight = false, double devicePixelRatio = 1.0,
+        bool translated = false)
     {
         if (layer.Count == 0) return null;
 
-        int width = includeSource && source != null ? source.PixelWidth : Extent(layer, true);
-        int height = includeSource && source != null ? source.PixelHeight : Extent(layer, false);
+        bool hasSource = includeSource && source != null;
+        int width = hasSource ? source!.PixelWidth : Extent(layer, true);
+        int height = hasSource ? source!.PixelHeight : Extent(layer, false);
         if (width <= 0 || height <= 0) return null;
 
+        var plans = new OcrLayoutPlan[layer.Count];
+        double maxRight = width, maxBottom = height;
+        for (int i = 0; i < layer.Count; i++)
+        {
+            OcrTextLine line = layer[i];
+            string content = i < texts.Count ? texts[i] : line.Text;
+            var avoid = NewAvoidList(layer, i);
+            OcrLayoutPlan plan = OcrTextPaint.Plan(content, line, translated,
+                hasSource ? source!.PixelWidth : 0,
+                hasSource ? source!.PixelHeight : 0,
+                avoid);
+            plans[i] = plan;
+            if (!hasSource)
+            {
+                if (plan.Bounds.Right > maxRight) maxRight = plan.Bounds.Right;
+                if (plan.Bounds.Bottom > maxBottom) maxBottom = plan.Bounds.Bottom;
+                if (plan.Overflowed)
+                {
+                    // 纯文字导出图：溢出时也不裁剪，按完整排版实际外接框扩画布。
+                    Rect bounds = plan.Bounds;
+                    if (bounds.Width > 0 && bounds.Height > 0)
+                    {
+                        maxRight = Math.Max(maxRight, bounds.Right);
+                        maxBottom = Math.Max(maxBottom, bounds.Bottom);
+                    }
+                }
+            }
+        }
+
+        if (!hasSource)
+        {
+            width = Math.Max(1, (int)Math.Ceiling(maxRight));
+            height = Math.Max(1, (int)Math.Ceiling(maxBottom));
+        }
+
         BitmapSource? background = OcrBackfillRenderer.BuildBackground(source, layer, width, height,
-            useSourceBase: includeSource && source != null, fillBackground, fillStyle,
+            useSourceBase: hasSource, fillBackground, fillStyle,
             devicePixelRatio, OcrBackfillRenderer.ContainerColor());
         if (background == null) return null;
 
@@ -60,17 +98,21 @@ internal static class OcrImageRenderer
         {
             dc.DrawImage(background, new Rect(0, 0, width, height));
 
-            // 反向文字遮罩（导出图与屏幕上同一形状）
-            if (highlight) DrawHighlight(dc, layer, texts, width, height);
-
-            // 文字
-            for (int i = 0; i < layer.Count; i++)
+            // 反向文字遮罩（导出图与屏幕上同一份排版计划 / 同一形状）
+            if (highlight)
             {
-                OcrTextLine line = layer[i];
-                string content = i < texts.Count ? texts[i] : line.Text;
-                // 导出图是 1 源像素 = 1 像素，PixelsPerDip 固定 1（与屏幕缩放无关）
-                OcrTextPaint.Draw(dc, line, content, fillBackground: false, 1.0);
+                Color mask = OverlayUiSettings.SelectionMaskColor;
+                if (mask.A != 0)
+                {
+                    var brush = new SolidColorBrush(mask);
+                    brush.Freeze();
+                    Geometry maskGeometry = OcrTextPaint.HighlightGeometry(plans,
+                        new Rect(0, 0, width, height));
+                    dc.DrawGeometry(brush, null, maskGeometry);
+                }
             }
+
+            foreach (OcrLayoutPlan plan in plans) OcrTextPaint.Paint(dc, plan);
         }
 
         var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
@@ -79,39 +121,19 @@ internal static class OcrImageRenderer
         return bitmap;
     }
 
-    /// <summary>反向文字遮罩：整块铺遮罩色、字形矩形挖空（与画布同一个形状）。</summary>
-    private static void DrawHighlight(DrawingContext dc, IReadOnlyList<OcrTextLine> layer,
-        IReadOnlyList<string> texts, int width, int height)
+    private static List<Rect>? NewAvoidList(IReadOnlyList<OcrTextLine> layer, int self)
     {
-        Color mask = OverlayUiSettings.SelectionMaskColor;
-        if (mask.A == 0) return;
-
-        var geometry = new GeometryGroup { FillRule = FillRule.EvenOdd };
-        geometry.Children.Add(new RectangleGeometry(new Rect(0, 0, width, height)));
-
+        List<Rect>? avoid = null;
         for (int i = 0; i < layer.Count; i++)
         {
-            OcrTextLine line = layer[i];
-            string content = i < texts.Count ? texts[i] : line.Text;
-            Rect box = BoxOf(line);
-
-            Rect hole;
-            if (content.Length == 0)
-            {
-                hole = new Rect(box.X, box.Y, Math.Max(1, box.Width * 0.1), box.Height);
-            }
-            else
-            {
-                (FormattedText text, _) = OcrTextPaint.Fit(content, line, 1.0);
-                double top = box.Y + (box.Height - text.Height) / 2;
-                double w = Math.Min(box.Width, Math.Max(1, text.WidthIncludingTrailingWhitespace));
-                hole = new Rect(box.X, top, w, Math.Max(1, text.Height));
-            }
-
-            geometry.Children.Add(new RectangleGeometry(hole));
+            if (i == self) continue;
+            Rect bounds = layer[i].Bounds;
+            if (bounds.Width <= 0 || bounds.Height <= 0) continue;
+            avoid ??= new List<Rect>(Math.Max(0, layer.Count - 1));
+            avoid.Add(bounds);
         }
 
-        dc.DrawGeometry(new SolidColorBrush(mask), null, geometry);
+        return avoid;
     }
 
     private static int Extent(IReadOnlyList<OcrTextLine> layer, bool horizontal)
@@ -127,11 +149,5 @@ internal static class OcrImageRenderer
         }
 
         return max;
-    }
-
-    private static Rect BoxOf(OcrTextLine line)
-    {
-        Rect bounds = line.Bounds;
-        return new Rect(bounds.X, bounds.Y, Math.Max(1, bounds.Width), Math.Max(1, bounds.Height));
     }
 }

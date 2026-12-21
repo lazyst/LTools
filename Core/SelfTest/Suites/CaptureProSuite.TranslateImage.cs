@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -61,7 +62,7 @@ internal static partial class CaptureProSuite
         Check.Equal(3, original.Layer.Count, "按原行的落点也是 3 行");
         Check.Equal("world", original.Texts[1], "按原行文本原样");
         Check.Equal(32, original.Layer[1].PixelBounds.Y, "按原行行框原样");
-        Check.True(original.Layer[1].FontSize == null, "单行不带合并字号");
+        Check.True(original.Layer[1].SourceLineQuads.Count == 0, "单行不带源行几何列表");
 
         // 二、智能合并：紧挨着的两行接成一段，段框是并集，字号取成员中位
         TranslationOverlay merged = TranslationLayout.Prepare(texts, layer, "smart_merge");
@@ -70,9 +71,8 @@ internal static partial class CaptureProSuite
         Check.Equal(2, merged.Layer.Count, "落点也变 2 段");
         Check.Equal(10, merged.Layer[0].PixelBounds.Y, "第一段从第一行开始");
         Check.Equal(42, merged.Layer[0].PixelBounds.Height, "第一段的框 = 两行并集");
-        Check.True(Math.Abs((merged.Layer[0].FontSize ?? 0) - 16.4) < 0.001,
-            "合并段字号 = 成员行字号（槽高 82%）的中位");
-        Check.True(merged.Layer[1].FontSize == null, "单行段不带合并字号");
+        Check.Equal(2, merged.Layer[0].SourceLineQuads.Count, "合并段落保留源行 quad");
+        Check.True(merged.Layer[0].SmartMergeTranslation, "合并段落带智能合并标记");
         Check.Equal(80, merged.Layer[1].PixelBounds.Y, "第二段是自己的位置");
 
         // 三、空层不炸
@@ -81,13 +81,16 @@ internal static partial class CaptureProSuite
         Check.Equal(0, empty.Texts.Count, "空层不产出文本");
         Check.Equal(0, empty.Layer.Count, "空层不产出落点");
 
-        // 四、ReplaceTexts：换字不换框，颜色 / 字号跟着走
+        // 四、ReplaceTexts：换字保留落点 / 颜色 / 源行元数据（排版由引擎按译文重新算）
         TranslationOverlay replaced = TranslationLayout.ReplaceTexts(merged,
             new List<string> { "你好 世界", "第三行" });
         Check.Equal("你好 世界", replaced.Texts[0], "第一段换成译文");
         Check.Equal("第三行", replaced.Texts[1], "第二段换成译文");
         Check.True(merged.Layer[0].Quad.Equals(replaced.Layer[0].Quad), "译文落在同一个段框上");
-        Check.Equal(merged.Layer[0].FontSize, replaced.Layer[0].FontSize, "段字号原样带过去");
+        Check.Equal(merged.Layer[0].SourceLineQuads.Count, replaced.Layer[0].SourceLineQuads.Count,
+            "合并段源行 quad 原样带过去");
+        Check.Equal(merged.Layer[0].BackgroundColor, replaced.Layer[0].BackgroundColor,
+            "段落底色原样带过去");
         Check.Equal(0, replaced.Layer[0].Index, "落点序号按顺序重编");
 
         // 五、译文比落点少（模型少给一行）：多出来的段落画空，不越界
@@ -135,18 +138,30 @@ internal static partial class CaptureProSuite
             Array.Empty<string>(), includeSource: true, fillBackground: true) == null,
             "空层渲不出图");
 
-        // 四、合并段的字号：Fit 用给定字号，不再按单行宽度缩
+        // 四、合并段按源行度量上限排版，长译文在段框内折行（新引擎，不再固定字号 / 裁剪）
         var mergedLine = new OcrTextLine
         {
             Quad = TextQuad.FromRect(0, 0, 200, 60),
-            FontSize = 16,
+            Text = "合并段落",
             TextColor = Rgb.Black,
             BackgroundColor = Rgb.White,
+            SmartMergeTranslation = true,
+            SourceLineQuads = new[]
+            {
+                TextQuad.FromRect(0, 0, 200, 26),
+                TextQuad.FromRect(0, 34, 200, 26),
+            },
         };
-        (FormattedText fitted, double size) = OcrTextPaint.Fit(
-            "一段很长的译文，需要在这个段框里折行，字号保持不变。", mergedLine, 1.0);
-        Check.True(Math.Abs(size - 16) < 0.001, "合并段按给的字号排版");
-        Check.True(Math.Abs(fitted.MaxTextWidth - 200) < 0.001, "合并在段框宽度里折行");
+        OcrLayoutPlan plan = OcrTextPaint.Plan(
+            "一段很长的译文，需要在这个段框里折行，字号不超过源字号上限，也不裁剪文字。",
+            mergedLine, translated: true, imageWidth: 200, imageHeight: 60);
+        Check.True(plan.FontSizeCap > 6 && plan.FontSize > 0 && plan.FontSize <= plan.FontSizeCap + 0.001,
+            $"合并段字号不超过源字号上限（cap {plan.FontSizeCap:0.##}，实际 {plan.FontSize:0.##}）");
+        Check.True(plan.Lines.Count > 1, $"长译文在段框里折行（{plan.Lines.Count} 行）");
+        Check.True(plan.ScaleSteps <= OcrTypographyEngine.MaxScaleSteps, "缩字二分次数不超过 16");
+        string joined = string.Concat(plan.Lines.Select(l => l.Text));
+        Check.True(joined.Contains("不裁剪文字") && joined.Contains("一段很长的译文"),
+            "折行保留完整译文（无静默裁剪）");
     }
 
     private static Color PixelAt(BitmapSource image, int x, int y)
