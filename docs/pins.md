@@ -97,7 +97,8 @@
   - **已画注记在关闭态仍可见**：只铺一层不接鼠标、不参与选中的标注覆盖层（`CaptureOcrCanvas.SetAnnotationsOnly`），
     不产生选区 / 工具条，也不影响拖动 / 缩放；再开「显示文字」照常可划选、复制、标注。
   - 识别结果**只在「显示文字」文字层里可划选**（不再有第二个「始终可划选」设置口径）。
-  - 文字层、划选命中与填底都读同一份 `TextQuad`（源图坐标四角点，方向 / 分值 / 置信度随行保存，AABB 只从四点派生）；`OcrTextLine.SourceLineIndices` 保留合并前的源 OCR 行索引。贴图文字层的现有交互不变。
+  - 文字层、划选命中与填底都读同一份 `TextQuad`（源图坐标四角点，方向 / 分值 / 置信度随行保存，AABB 只从四点派生）；`OcrTextLine.SourceLineIndices` 保留合并前的源 OCR 行索引，`SourceLineQuads` / `SourceLineTextColors` 保留合并段逐源行几何与字色。贴图文字层的现有交互不变。
+  - 底图回填（P2）：`OcrBackfillPlanner`（quad 外扩短边 ×15% 夹 2–6px 再 +1px；合并段落铺整段 quad + 各源行外扩区）、`OcrPalette`（逐源行估字色 / 按 quad 估背景色）与 `OcrBackfillRenderer` 和结果窗 / 导出同一条链；画布在后台准备整张底图并按源图 / 几何 / DPR / 样式缓存（`OcrBackfillCacheKey`），就绪后一次铺出，不再逐行裁块模糊。
   - 识别引擎 / 填充样式 / 文字遮罩这些全局项在 `text_recognition` 设置里（`Config/TextRecognition.cs`）。
 
 ## 2. 全屏画布

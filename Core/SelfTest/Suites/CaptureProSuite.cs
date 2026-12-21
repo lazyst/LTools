@@ -62,6 +62,7 @@ internal static partial class CaptureProSuite
         cases.Add(new("capturePro", "识别：单次解码共享 / 像素保真（P1）", CaptureDecodeCases));
         cases.Add(new("capturePro", "识别：逐层元数据 / 源行索引（P1）", OcrMetadataCases));
         cases.Add(new("capturePro", "识别：文字层像素估色（背景 / 字色 / 花底放弃）", OcrPaletteCases));
+        cases.Add(new("capturePro", "识别：背景回填（quad 外扩 / 段落 sourceLineQuads / 降采样模糊 / DPR / 缓存键）", OcrBackfillCases));
         cases.Add(new("capturePro", "识别：文字层构建与字号拟合", OcrTextLayerCases));
         cases.Add(new("capturePro", "识别：文字层编辑（选区 / 跨行 / 撤销）", OcrEditCases));
         cases.Add(new("capturePro", "识别：文字层命中（行内字符）", OcrCanvasHitCases));

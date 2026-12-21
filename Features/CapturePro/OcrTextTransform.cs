@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using System.Windows;
 
@@ -189,6 +190,9 @@ internal static class OcrTextTransform
                 Score = span.Score,
                 ConfidenceKnown = span.ConfidenceKnown,
                 SourceLineIndices = span.SourceLineIndices,
+                SourceLineQuads = span.SourceLineQuads,
+                SourceLineTextColors = span.SourceLineTextColors,
+                SmartMergeTranslation = span.SmartMergeTranslation,
                 TextColor = span.TextColor,
                 HasTextColor = span.HasTextColor,
                 BackgroundColor = span.BackgroundColor,
@@ -236,8 +240,8 @@ internal static class OcrTextTransform
             if (i < layer.Count) quads.Add(layer[i].Quad);
         }
 
-        return new Span(sb.ToString(), Union(quads, layer), layer.Count > 0 ? layer[0] : null,
-            MedianBaseFont(layer), CollectSourceIndices(layer));
+        return Merged(sb.ToString(), Union(quads, layer), layer, layer.Count > 0 ? layer[0] : null,
+            MedianBaseFont(layer), CollectSourceIndices(layer), smart: false);
     }
 
     /// <summary>
@@ -263,8 +267,8 @@ internal static class OcrTextTransform
         void Flush()
         {
             if (current.Length == 0 && quads.Count == 0) return;
-            spans.Add(new Span(current.ToString(), Union(quads, layer), first,
-                MedianBaseFont(members), CollectSourceIndices(members)));
+            spans.Add(Merged(current.ToString(), Union(quads, layer), members, first,
+                MedianBaseFont(members), CollectSourceIndices(members), smart: true));
             current.Clear();
             quads.Clear();
             members.Clear();
@@ -363,29 +367,92 @@ internal static class OcrTextTransform
         return indices;
     }
 
-    /// <summary>分组结果：合并出来的文本 + 成员 quad 的并集 + 取第一行的颜色 / 字号。</summary>
+    /// <summary>
+    /// 合并出来的段：收集每个源行 quad / 字色，代表字色取有效且面积最大的源行（不取首行、不混色）；
+    /// 背景色同样取面积最大的来源行，避免段落底色跟着首行跑。
+    /// </summary>
+    private static Span Merged(string text, TextQuad quad, IReadOnlyList<OcrTextLine> members,
+        OcrTextLine? first, double? fontSize, IReadOnlyList<int> sourceIndices, bool smart)
+    {
+        var sourceQuads = new List<TextQuad>();
+        var sourceColors = new List<Rgb?>();
+        foreach (OcrTextLine member in members)
+        {
+            if (member.SourceLineQuads.Count > 0)
+            {
+                for (int i = 0; i < member.SourceLineQuads.Count; i++)
+                {
+                    sourceQuads.Add(member.SourceLineQuads[i]);
+                    sourceColors.Add(i < member.SourceLineTextColors.Count
+                        ? member.SourceLineTextColors[i]
+                        : null);
+                }
+            }
+            else
+            {
+                sourceQuads.Add(member.Quad);
+                sourceColors.Add(member.HasTextColor ? member.TextColor : null);
+            }
+        }
+
+        Rgb background = RepresentativeBackground(members);
+        Rgb? representative = OcrPalette.RepresentativeTextColor(sourceQuads, sourceColors);
+        Rgb textColor = representative ?? (background.Luma > 150 ? Rgb.Black : Rgb.White);
+        return new Span(text, quad, first, fontSize, sourceIndices, sourceQuads, sourceColors,
+            smart, background, textColor, representative.HasValue);
+    }
+
+    private static Rgb RepresentativeBackground(IReadOnlyList<OcrTextLine> members)
+    {
+        if (members.Count == 0) return Rgb.White;
+        Rgb best = members[0].BackgroundColor;
+        double bestArea = -1;
+        foreach (OcrTextLine member in members)
+        {
+            double area = member.SourceLineQuads.Count > 0
+                ? member.SourceLineQuads.Max(q => q.Bounds.Width * q.Bounds.Height)
+                : member.Bounds.Width * member.Bounds.Height;
+            if (area > bestArea)
+            {
+                bestArea = area;
+                best = member.BackgroundColor;
+            }
+        }
+
+        return best;
+    }
+
+    /// <summary>分组结果：合并出来的文本 + 成员 quad 的并集 + 来源行几何 / 颜色。</summary>
     private sealed class Span
     {
         public Span(string text, TextQuad quad, OcrTextLine? first, double? fontSize,
-            IReadOnlyList<int> sourceIndices)
+            IReadOnlyList<int> sourceIndices, IReadOnlyList<TextQuad>? sourceLineQuads,
+            IReadOnlyList<Rgb?>? sourceLineTextColors, bool smartMergeTranslation,
+            Rgb background, Rgb textColor, bool hasTextColor)
         {
             Text = text;
             Quad = quad;
             FontSize = fontSize;
             SourceLineIndices = sourceIndices;
+            SourceLineQuads = sourceLineQuads ?? Array.Empty<TextQuad>();
+            SourceLineTextColors = sourceLineTextColors ?? Array.Empty<Rgb?>();
+            SmartMergeTranslation = smartMergeTranslation;
+            BackgroundColor = background;
+            TextColor = textColor;
+            HasTextColor = hasTextColor;
             if (first == null) return;
 
             Direction = first.Direction;
             Score = first.Score;
             ConfidenceKnown = first.ConfidenceKnown;
-            TextColor = first.TextColor;
-            HasTextColor = first.HasTextColor;
-            BackgroundColor = first.BackgroundColor;
             FontSize ??= first.FontSize;
         }
 
         public Span(string text, OcrTextLine source)
-            : this(text, source.Quad, source, source.FontSize, CollectSourceIndices(new[] { source }))
+            : this(text, source.Quad, source, source.FontSize,
+                CollectSourceIndices(new[] { source }), source.SourceLineQuads,
+                source.SourceLineTextColors, source.SmartMergeTranslation, source.BackgroundColor,
+                source.TextColor, source.HasTextColor)
         {
         }
 
@@ -395,6 +462,9 @@ internal static class OcrTextTransform
         public double Score { get; }
         public bool ConfidenceKnown { get; }
         public IReadOnlyList<int> SourceLineIndices { get; }
+        public IReadOnlyList<TextQuad> SourceLineQuads { get; }
+        public IReadOnlyList<Rgb?> SourceLineTextColors { get; }
+        public bool SmartMergeTranslation { get; }
         public Rgb TextColor { get; } = Rgb.Black;
         public bool HasTextColor { get; }
         public Rgb BackgroundColor { get; } = Rgb.White;

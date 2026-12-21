@@ -117,6 +117,19 @@ internal static partial class Program
 
         var canvas = Field(pin, "OcrCanvas")!;
         var canvasType = canvas.GetType();
+        bool BackfillReady() =>
+            (bool)canvasType.GetProperty("BackfillReady", Inst)!.GetValue(canvas)!;
+        bool WaitBackfill(int maxMs = 2000)
+        {
+            long until = Environment.TickCount64 + maxMs;
+            while (Environment.TickCount64 < until)
+            {
+                if (BackfillReady()) return true;
+                Wait(20);
+            }
+
+            return BackfillReady();
+        }
 
         double scale = (double)Field(pin, "_scale")!;
         if (scale <= 0) scale = 1;
@@ -151,6 +164,7 @@ internal static partial class Program
             Check(Phase() == "Ready", $"贴图文字：识别结果已就绪（实际 {Phase()}）");
             Check(LineCount() == 3, $"贴图文字：铺了 3 行（实际 {LineCount()}）");
             Check(FullText() == "第一行文字\n第二行文字\n第三行文字", "贴图文字：全文按行拼起来");
+            Check(WaitBackfill(), "贴图文字：文字层背景回填已就绪（后台整张底图）");
             // 照上游：贴图上的文字层没有常驻底栏（出口在右键菜单与双击上）
             Check(pin.FindName("OcrBar") == null, "贴图文字：文字层没有常驻底栏");
 
@@ -305,6 +319,7 @@ internal static partial class Program
             Check(Mode(), "贴图文字：双击动作「显示文字识别结果」能进文字层");
             Check(Phase() == "Ready" && LineCount() == 3,
                 $"贴图文字：再进时直接用缓存（{Phase()} / {LineCount()} 行）");
+            Check(WaitBackfill(), "贴图文字：再次进入文字层时背景回填就绪");
 
             // ============ 真鼠标右键菜单里退出（贴图不抢焦点，右键菜单是主出口） ============
             Call("BuildMenu");

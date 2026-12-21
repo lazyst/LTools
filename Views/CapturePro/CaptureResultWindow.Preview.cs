@@ -311,7 +311,8 @@ public partial class CaptureResultWindow : Window
         return OcrImageRenderer.Render(_image, _layer, _model.Lines, includeSource: true,
                    fillBackground: FillToggle.IsChecked == true,
                    fillStyle: TextRecognitionStore.FillStyle,
-                   highlight: TextRecognitionStore.ShowTextHighlighting)
+                   highlight: TextRecognitionStore.ShowTextHighlighting,
+                   devicePixelRatio: VisualTreeHelper.GetDpi(this).DpiScaleX)
                ?? _image;
     }
 

@@ -3971,6 +3971,9 @@ internal static partial class Program
 
         var canvas = Field(window, "OcrCanvas");
         var model = Prop("EditModel");
+        Check(WaitUntil(() => (bool)canvas.GetType()
+                .GetProperty("BackfillReady", Private)!.GetValue(canvas)!, 2000),
+            "结果窗：文字层背景回填后台就绪（整张底图缓存）");
 
         Check(((TextBlock)Field(window, "StatusText")).Text.Contains("共 2 行"),
             "状态行报出文字层行数：" + ((TextBlock)Field(window, "StatusText")).Text);
@@ -4788,8 +4791,17 @@ internal static partial class Program
             "智能合并后只翻 1 段：" + (mergedTexts == null ? "null" : string.Join(" / ", mergedTexts)));
         Check(merged.LastRequest.Contains("名称 数量苹果 12"),
             "请求体里是合并后的整段（不是两行）");
-        Check(((System.Collections.IEnumerable)Get(canvas, "TranslationLayer")).Cast<object>()
-            .Count() == 1, "译文落点也变 1 段");
+        var translationLayer = ((System.Collections.IEnumerable)Get(canvas, "TranslationLayer"))
+            .Cast<object>().ToList();
+        Check(translationLayer.Count == 1, "译文落点也变 1 段");
+        if (translationLayer.Count == 1)
+        {
+            object paragraph = translationLayer[0];
+            Check((bool)Get(paragraph, "SmartMergeTranslation"),
+                "合并段译文带 SmartMergeTranslation 标记");
+            int sourceQuads = ((System.Collections.IEnumerable)Get(paragraph, "SourceLineQuads")).Cast<object>().Count();
+            Check(sourceQuads == 2, $"合并段保留 2 个源行 quad（实际 {sourceQuads}）");
+        }
         Check((bool)Get(canvas, "TranslationOnImage"), "译文画进原图（画布底图换原图）");
         Check((string)((Button)Field(window, "CopyBtn")).Content == "复制译文图",
             "复制按钮文案变「复制译文图」");
@@ -4803,6 +4815,8 @@ internal static partial class Program
             "段框外的像素仍是原图");
         Check(PixelAt(renderImage!, 298, 68) == Colors.White,
             "段框内铺的是行底色（白），实际 " + PixelAt(renderImage!, 298, 68));
+        Check(PixelAt(renderImage!, 298, 35) == Colors.White,
+            "段落整段回填盖住行间空隙（y=35 也是白），实际 " + PixelAt(renderImage!, 298, 35));
 
         System.Windows.Clipboard.Clear();
         ((Button)Field(window, "CopyBtn")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));

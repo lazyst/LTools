@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using LTools.Core;
 using LTools.Features;
 using LTools.Features.CapturePro;
 
@@ -28,8 +30,9 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
 {
     private readonly Dictionary<int, FormattedText> _textCache = new();
     private readonly Dictionary<int, double> _sizeCache = new();
-    private readonly Dictionary<int, (TextQuad Quad, ImageSource? Patch)> _blurCache = new();
-    private Brush? _blendBrush;
+    private readonly OcrBackfillCache _backfillCache = new();
+    private OcrBackfillCacheKey? _pendingBackfillKey;
+    private int _backfillGeneration;
 
     private OcrTextEditModel? _model;
     private IReadOnlyList<OcrTextLine> _lines = Array.Empty<OcrTextLine>();
@@ -95,11 +98,25 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
     {
         if (ImageBase == on) return;
         ImageBase = on;
+        InvalidateBackfill();
         InvalidateVisual();
     }
 
     /// <summary>文字层的底图是不是原图（否则白纸）。</summary>
     public bool ImageBase { get; private set; }
+
+    /// <summary>后台背景回填是否已经准备好（冒烟等它出现再截屏；纯逻辑缓存键由自测覆盖）。</summary>
+    internal bool BackfillReady => _backfillCache.Key != null;
+
+    /// <summary>当前画布 DPR（屏幕物理像素 / DIP；传给模糊 sigma，与导出同义）。</summary>
+    private double DevicePixelRatio
+    {
+        get
+        {
+            double dpr = VisualTreeHelper.GetDpi(this).DpiScaleX;
+            return double.IsFinite(dpr) && dpr > 0 ? dpr : 1.0;
+        }
+    }
 
     /// <summary>源图像素宽高（决定画布大小）。</summary>
     public int ImageWidth { get; private set; } = 1;
@@ -152,7 +169,7 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         ImageWidth = Math.Max(1, imageWidth);
         ImageHeight = Math.Max(1, imageHeight);
         _model.Changed += OnModelChanged;
-        _blurCache.Clear();
+        InvalidateBackfill();
         ResetMeasure();
         InvalidateMeasure();
         InvalidateVisual();
@@ -166,7 +183,7 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
     {
         if (ReferenceEquals(_sourceImage, image)) return;
         _sourceImage = image;
-        _blurCache.Clear();
+        InvalidateBackfill();
         InvalidateVisual();
     }
 
@@ -205,6 +222,7 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         _dragLine = -1;
         _dragging = false;
         Cursor = Cursors.Arrow;
+        InvalidateBackfill();
         ResetMeasure();
         InvalidateVisual();
     }
@@ -224,6 +242,7 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
     {
         if (FillBackground == fill) return;
         FillBackground = fill;
+        InvalidateBackfill();
         InvalidateVisual();
     }
 
@@ -233,7 +252,7 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         string next = OcrFillStyle.Normalize(style);
         if (next == FillStyle) return;
         FillStyle = next;
-        _blurCache.Clear();
+        InvalidateBackfill();
         InvalidateVisual();
     }
 
@@ -306,12 +325,21 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         }
 
         // 译文画进原图时底图是截图本身（上游 originalImageTranslation 的画布）。
-        // 文字层默认也用原图作底（上游 OcrPresentationMode::BackgroundAndText）：原图 + 每行填充 + 文字，
-        // 看起来就是「同一张图，字更清楚」；没有原图才退回白纸（纯文本结果页）。
-        if ((ImageBase || TranslationOnImage) && _sourceImage is ImageSource source)
+        // 文字层默认也用原图作底（上游 OcrPresentationMode::BackgroundAndText）：原图 + 回填 + 文字；
+        // 没有原图才退回白纸（纯文本结果页）。P2：底图 + 回填走同一张后台准备好的缓存位图。
+        BitmapSource? prepared = FillBackground ? EnsureBackfill() : null;
+        if (prepared != null)
+        {
+            dc.DrawImage(prepared, bounds);
+        }
+        else if ((ImageBase || TranslationOnImage) && _sourceImage is ImageSource source)
+        {
             dc.DrawImage(source, bounds);
+        }
         else
+        {
             dc.DrawRectangle(Brushes.White, null, bounds);
+        }
 
         dc.PushTransform(new ScaleTransform(Zoom, Zoom));
 
@@ -323,25 +351,7 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         if (_annotations is { Empty: false } annotations && _translation == null)
             PinTextAnnotationPainter.PaintHighlights(dc, annotations, RangeRect);
 
-        // 1) 文字区域的底：模糊（fill_style = blur）或逐行估出来的底色（background_fill）
-        if (FillBackground)
-        {
-            bool blur = OcrFillStyle.IsBlur(FillStyle);
-            for (int i = 0; i < layer.Count; i++)
-            {
-                OcrTextLine line = layer[i];
-                Rect box = BoxOf(line);
-                if (blur && BlurPatch(i, line) is { } patch)
-                {
-                    dc.DrawImage(patch, box);
-                    dc.DrawRectangle(BlendBrush(), null, box);
-                }
-                else
-                {
-                    dc.DrawRectangle(OcrTextPaint.Brush(line.BackgroundColor), null, box);
-                }
-            }
-        }
+        // 1) 文字区域的底已在上面按整张缓存位图画完（纯色 / 降采样模糊 + 段落回填）。
 
         // 2) 反向文字遮罩：整块压暗、字形区域留空（上游 setTextHighlighting 的 viewport - textRegions）
         if (HighlightText) DrawTextHighlight(dc, layer, text);
@@ -392,36 +402,89 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
         return new Rect(bounds.X, bounds.Y, Math.Max(1, bounds.Width), Math.Max(1, bounds.Height));
     }
 
-    /// <summary>
-    /// 这一行的模糊底（<c>fill_style = blur</c>）：从原图裁同一块、按设备像素比模糊一次后缓存。
-    /// 没有原图 / 裁不出像素时返回 <c>null</c>，调用方退回估出来的底色。
-    /// </summary>
-    private ImageSource? BlurPatch(int index, OcrTextLine line)
+    private void InvalidateBackfill()
     {
-        if (_sourceImage is not BitmapSource source) return null;
-        Int32Rect box = line.PixelBounds;
-        if (box.Width < 1 || box.Height < 1) return null;
-
-        if (_blurCache.TryGetValue(index, out var cached) && cached.Quad.Equals(line.Quad))
-            return cached.Patch;
-
-        double dpr = VisualTreeHelper.GetDpi(this).DpiScaleX;
-        ImageSource? patch = OcrBlur.BlurRegion(source, box, OcrFillStyle.DeviceSigma(dpr));
-        _blurCache[index] = (line.Quad, patch);
-        return patch;
+        _backfillGeneration++;
+        _pendingBackfillKey = null;
+        _backfillCache.Clear();
     }
 
-    /// <summary>模糊块上面叠的 50% 容器底色（上游 <c>kBackgroundBlendAmount = 0.5</c>）。</summary>
-    private Brush BlendBrush()
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
     {
-        if (_blendBrush != null) return _blendBrush;
+        base.OnDpiChanged(oldDpi, newDpi);
+        InvalidateBackfill();
+        InvalidateVisual();
+    }
 
-        Color color = ThemeColor("SurfaceBrush", Colors.White);
-        var brush = new SolidColorBrush(Color.FromArgb(
-            (byte)Math.Round(OcrFillStyle.BackgroundBlendAmount * 255), color.R, color.G, color.B));
-        brush.Freeze();
-        _blendBrush = brush;
-        return brush;
+    /// <summary>
+    /// 取当前文字层的背景缓存；没命中就在后台准备整张底图（构造 / 切样式 / DPR 变化都换键），
+    /// 完成后回到 UI 线程换掉缓存并重绘。等待期间当前帧只画底图，不阻塞 UI。
+    /// </summary>
+    private BitmapSource? EnsureBackfill()
+    {
+        if (!FillBackground || _model == null) return null;
+
+        bool useSourceBase = (ImageBase || TranslationOnImage) && _sourceImage != null;
+        IReadOnlyList<OcrTextLine> layer = _translation != null ? _translationLayer ?? _lines : _lines;
+        double dpr = DevicePixelRatio;
+        Color container = OcrBackfillRenderer.ContainerColor();
+        BitmapSource? source = _sourceImage as BitmapSource;
+        OcrBackfillCacheKey key = OcrBackfillCacheKey.Create(source, layer, ImageWidth, ImageHeight,
+            useSourceBase, fillBackground: true, FillStyle, dpr, container);
+
+        BitmapSource? cached = _backfillCache.Get(key);
+        if (cached != null) return cached;
+        if (_pendingBackfillKey != null && _pendingBackfillKey.Equals(key)) return null;
+
+        // 源图不在后台线程碰 WPF 非冻结对象：不是冻结的就先拷一份冻结快照。
+        if (source != null && !source.IsFrozen)
+        {
+            try
+            {
+                source = source.Clone();
+                source.Freeze();
+            }
+            catch (InvalidOperationException)
+            {
+                source = null;
+            }
+        }
+
+        BitmapSource? snapshot = source;
+        IReadOnlyList<OcrTextLine> layerSnapshot = layer;
+        int width = ImageWidth, height = ImageHeight;
+        bool useBase = useSourceBase;
+        string fillStyle = FillStyle;
+        int generation = _backfillGeneration;
+        double localDpr = dpr;
+        System.Windows.Media.Color localContainer = container;
+        _pendingBackfillKey = key;
+
+        _ = Task.Run(() =>
+        {
+            BitmapSource? built = null;
+            try
+            {
+                built = OcrBackfillRenderer.BuildBackground(snapshot, layerSnapshot, width, height,
+                    useBase, fillBackground: true, fillStyle, localDpr, localContainer);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("CapturePro.OcrBackfill", "背景回填准备失败：" + ex.Message);
+            }
+
+            if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (generation != _backfillGeneration) return;
+                _pendingBackfillKey = null;
+                if (built == null) return;
+                _backfillCache.Store(key, built);
+                InvalidateVisual();
+            }));
+        });
+
+        return null;
     }
 
     /// <summary>
@@ -835,7 +898,4 @@ internal sealed class CaptureOcrCanvas : FrameworkElement
 
     private static Brush Theme(string key, Color fallback) =>
         Application.Current?.TryFindResource(key) as Brush ?? new SolidColorBrush(fallback);
-
-    private static Color ThemeColor(string key, Color fallback) =>
-        (Application.Current?.TryFindResource(key) as SolidColorBrush)?.Color ?? fallback;
 }

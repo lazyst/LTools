@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using LTools.Core;
 using LTools.Features.CapturePro;
@@ -214,7 +215,8 @@ public partial class CaptureResultWindow
         return OcrImageRenderer.Render(_image, _translationOverlay.Layer, _translationOverlay.Texts,
             onImage, fillBackground: true,
             fillStyle: onImage ? TextRecognitionStore.FillStyle : null,
-            highlight: onImage && TextRecognitionStore.ShowTextHighlighting);
+            highlight: onImage && TextRecognitionStore.ShowTextHighlighting,
+            devicePixelRatio: VisualTreeHelper.GetDpi(this).DpiScaleX);
     }
 
     /// <summary>切回原文（译文缓存丢掉；再点「翻译」重新请求）。</summary>

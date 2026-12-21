@@ -29,6 +29,22 @@ internal sealed class OcrTextLine
     /// <summary>这一行由哪些源 OCR 行合并而来（单行 / 未合并时是自身序号）。</summary>
     public IReadOnlyList<int> SourceLineIndices { get; init; } = Array.Empty<int>();
 
+    /// <summary>
+    /// 智能合并 / 翻译段落里的逐源行 quad（原始 OCR 行没有合并时为空）。
+    /// </summary>
+    public IReadOnlyList<TextQuad> SourceLineQuads { get; init; } = Array.Empty<TextQuad>();
+
+    /// <summary>
+    /// 逐源行估出来的字色（与 <see cref="SourceLineQuads"/> 对齐；<c>null</c> = 该源行没估出可靠字色）。
+    /// </summary>
+    public IReadOnlyList<Rgb?> SourceLineTextColors { get; init; } = Array.Empty<Rgb?>();
+
+    /// <summary>
+    /// 这一行是智能合并出来的段落：填充整段 quad，并叠加每个 <see cref="SourceLineQuads"/> 的外扩区；
+    /// 模糊模式下仍按估出来的纯色铺底。
+    /// </summary>
+    public bool SmartMergeTranslation { get; init; }
+
     public Rect Bounds => Quad.Bounds;
     public Int32Rect PixelBounds => Quad.PixelBounds;
 

@@ -146,6 +146,7 @@ internal static class OcrPalette
     {
         Rect bounds = box.Bounds;
         if (box.IsEmpty || bounds.Width <= 0 || bounds.Height <= 0) return Rgb.White;
+        if (!OcrPolygon.IntersectsImage(box, image.Width, image.Height)) return Rgb.White;
 
         var samples = new List<Sample>(SamplesPerSide * 12 + InteriorGrid * InteriorGrid);
         var visited = new HashSet<long>();
@@ -153,8 +154,8 @@ internal static class OcrPalette
 
         void Sample(double fx, double fy, bool exterior)
         {
+            if (fx < 0 || fy < 0 || fx >= image.Width || fy >= image.Height) return;
             int x = (int)fx, y = (int)fy;
-            if (!image.InBounds(x, y)) return;
             if (exterior && InAny(textRegions, x, y)) return;
             long key = ((long)y << 32) | (uint)x;
             if (!visited.Add(key)) return;
@@ -194,7 +195,15 @@ internal static class OcrPalette
 
         int exteriorCount = samples.Count;
 
-        // 行内网格：行列相位错开，别让采样点整条压在字形笔画上
+        // 行内网格：行列相位错开，别让采样点整条压在字形笔画上；被图边裁掉时在可见并集里铺网格。
+        bool clipped = bounds.Left < 0 || bounds.Top < 0 || bounds.Right > image.Width ||
+                       bounds.Bottom > image.Height;
+        Rect interiorBounds = clipped
+            ? OcrPolygon.Bounds(OcrPolygon.ClipToRect(box, image.Width, image.Height))
+            : bounds;
+        if (clipped && interiorBounds.Width <= 0 && interiorBounds.Height <= 0)
+            return exteriorCount > 0 ? Dominant(samples, Array.Empty<Sample>()) : Rgb.White;
+
         for (int gy = 0; gy < InteriorGrid; gy++)
         {
             for (int gx = 0; gx < InteriorGrid; gx++)
@@ -203,8 +212,12 @@ internal static class OcrPalette
                 double yPhase = (Math.Min(gx, InteriorGrid - 1 - gx) + 0.5) / (InteriorGrid / 2.0);
                 double u = (gx + (gx < InteriorGrid / 2 ? xPhase : 1 - xPhase)) / InteriorGrid;
                 double v = (gy + (gy < InteriorGrid / 2 ? yPhase : 1 - yPhase)) / InteriorGrid;
-                Point point = box.PointAt(u, v);
-                Sample(point.X, point.Y, false);
+                Point point = clipped
+                    ? new Point(interiorBounds.X + u * interiorBounds.Width,
+                        interiorBounds.Y + v * interiorBounds.Height)
+                    : box.PointAt(u, v);
+                if (!clipped || box.Contains(point))
+                    Sample(point.X, point.Y, false);
             }
         }
 
@@ -380,9 +393,10 @@ internal static class OcrPalette
             for (int i = 0; i < 16; i++)
             {
                 double t = (i + 0.5) / 16;
-                int x = (int)(a.X + (b.X - a.X) * t + normal.X * 2);
-                int y = (int)(a.Y + (b.Y - a.Y) * t + normal.Y * 2);
-                if (!image.InBounds(x, y)) continue;
+                double sx = a.X + (b.X - a.X) * t + normal.X * 2;
+                double sy = a.Y + (b.Y - a.Y) * t + normal.Y * 2;
+                if (sx < 0 || sy < 0 || sx >= image.Width || sy >= image.Height) continue;
+                int x = (int)sx, y = (int)sy;
                 if (InAny(textRegions, x, y)) continue;
                 if (image.Alpha(x, y) != 255) continue;
 
@@ -440,9 +454,14 @@ internal static class OcrPalette
                 double u = (x + xPhase) / columns;
                 double v = (y + yPhases[x]) / rows;
                 Point samplePoint = box.PointAt(u, v);
+                if (samplePoint.X < 0 || samplePoint.Y < 0 ||
+                    samplePoint.X >= image.Width || samplePoint.Y >= image.Height)
+                {
+                    continue;
+                }
+
                 int px = (int)samplePoint.X;
                 int py = (int)samplePoint.Y;
-                if (!image.InBounds(px, py)) continue;
                 if (image.Alpha(px, py) != 255) continue;
 
                 opaqueCount++;
@@ -637,6 +656,50 @@ internal static class OcrPalette
         }
 
         return representative;
+    }
+
+    // ============ 逐源行字色 ============
+
+    /// <summary>
+    /// 按每个源行 quad 估字色（<c>prepareScreenshotOcrTextColors</c> 口径）：每个源行先估自己的背景，
+    /// 再用同一份排除区域估字色；某行估不出就是 <c>null</c>，不拿别行颜色硬填。
+    /// </summary>
+    public static IReadOnlyList<Rgb?> EstimateSourceLineTextColors(OcrImage image,
+        IReadOnlyList<TextQuad> sourceLineQuads, IReadOnlyList<TextQuad> textRegions)
+    {
+        var result = new Rgb?[sourceLineQuads.Count];
+        for (int i = 0; i < sourceLineQuads.Count; i++)
+        {
+            TextQuad quad = sourceLineQuads[i];
+            Rgb background = EstimateBackground(image, quad, textRegions);
+            result[i] = EstimateTextColor(image, quad, background, textRegions);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// 段落的代表字色：有效且外接框面积最大的源行；面积并列取先出现的源行（不取首行、不混色）。
+    /// </summary>
+    public static Rgb? RepresentativeTextColor(IReadOnlyList<TextQuad> sourceLineQuads,
+        IReadOnlyList<Rgb?> sourceLineTextColors)
+    {
+        Rgb? best = null;
+        double bestArea = -1;
+        int count = Math.Min(sourceLineQuads.Count, sourceLineTextColors.Count);
+        for (int i = 0; i < count; i++)
+        {
+            if (sourceLineTextColors[i] is not Rgb color) continue;
+            Rect bounds = sourceLineQuads[i].Bounds;
+            double area = bounds.Width * bounds.Height;
+            if (area > bestArea)
+            {
+                bestArea = area;
+                best = color;
+            }
+        }
+
+        return best;
     }
 
     // ============ 小工具 ============
