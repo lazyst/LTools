@@ -15,6 +15,7 @@ internal static class StructureSuite
         cases.Add(new("structure", "可见性：声明自检拦坏声明", VisibilityLint));
         cases.Add(new("structure", "条件：右值只给二元比较", ConditionRight));
         cases.Add(new("structure", "子步骤：声明之外的子列表", BodyRules));
+        cases.Add(new("structure", "子步骤：步骤组规则与分组链", GroupRules));
         cases.Add(new("structure", "子步骤：位置与首条问题", BodyFirstProblem));
         cases.Add(new("structure", "步骤位置：扁平步号 + 分支链", LocatorPositions));
         cases.Add(new("structure", "子步骤：步骤文本解析拒绝", BodyStepText));
@@ -154,6 +155,52 @@ internal static class StructureSuite
         var unknown = Step.Of("nope.nothing");
         unknown.Body.Add(Step.Of("flow.delay"));
         Check.True(StepBody.Problem(unknown) == null, "未知单元不判子步骤");
+    }
+
+    private static void GroupRules()
+    {
+        StepRegistry.Default.TryGet("flow.group", out var groupUnit);
+        UnitSpec? spec = groupUnit?.Spec;
+        Check.True(spec != null, "flow.group 应已注册");
+        if (spec != null)
+        {
+            Check.Equal("步骤组", spec.Name, "名称");
+            Check.Equal(BodyKind.group, spec.Body, "只带可读性分组体");
+            Check.False(spec.Conditioned, "步骤组不带条件");
+            InputSpec title = spec.Inputs.Single(i => i.Key == "title");
+            Check.False(title.Required, "组名可选");
+            Check.True(title.Raw, "组名原样保存、不求值 ${…}");
+        }
+
+        var group = Step.Of("flow.group");
+        Check.True(StepBody.Problem(group) == null, "步骤组可空");
+        group.Body.Add(Step.Of("flow.delay"));
+        Check.True(StepBody.Problem(group) == null, "步骤组带 body 合规");
+
+        var strayThen = Step.Of("flow.group");
+        strayThen.Then.Add(Step.Of("flow.delay"));
+        Check.Contains(StepBody.Problem(strayThen), "只有步骤组", "步骤组带 then 应报错");
+
+        var strayBranch = Step.Of("flow.group");
+        strayBranch.Branches.Add(new ParallelBranch { Name = "A" });
+        Check.Contains(StepBody.Problem(strayBranch), "只有步骤组", "步骤组带 branches 应报错");
+
+        // 位置链：步骤组的 body 链写「分组」，路径仍是 /body。
+        Step titled = Step.Of("flow.group").WithText("title", "准备");
+        titled.Body.Add(Step.Of("flow.delay"));
+        Step after = Step.Of("ui.toast");
+        List<StepLocation> located = StepLocator.Locate(new List<Step> { titled, after });
+        Check.Equal("#2 · 分组 › 第 1 个", located[1].Position.Display, "分组子步骤链");
+        Check.Equal("/steps/0/body/0", located[1].Path, "分组子步骤路径");
+        Check.Equal("#3", located[2].Position.Display, "分组之后的顶层步骤号不被分组影响");
+
+        // 嵌套问题位置：步骤组里的子步骤用「分组」链。
+        var bad = Step.Of("flow.set").WithText("name", "x");
+        bad.Then.Add(Step.Of("flow.delay"));
+        var outer = Step.Of("flow.group");
+        outer.Body.Add(bad);
+        string? problem = StepBody.FirstProblem(new List<Step> { outer });
+        Check.Contains(problem, "第 1 个 › 分组 › 第 1 个", "嵌套位置带分组链");
     }
 
     /// <summary>唯一遍历：顺序 Then → Elif → Else → Body，禁用 / 折叠不影响号。</summary>

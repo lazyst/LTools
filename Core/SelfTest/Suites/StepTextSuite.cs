@@ -17,6 +17,7 @@ internal static class StepTextSuite
         cases.Add(new("steptext", "批 3 新单元往返", BatchThreeUnitsRoundTrip));
         cases.Add(new("steptext", "进度窗：省略可选参数与显式给值", ProgressUnitRoundTrip));
         cases.Add(new("steptext", "否则如果往返与顺序", ElifRoundTrip));
+        cases.Add(new("steptext", "步骤组往返与缩进归属", GroupRoundTrip));
         cases.Add(new("steptext", "多行条件与 and / or", ConditionsRoundTrip));
         cases.Add(new("steptext", "缩进错误报行号", IndentError));
         cases.Add(new("steptext", "孤立的否则", OrphanElse));
@@ -387,6 +388,63 @@ internal static class StepTextSuite
     }
 
     /// <summary>多行条件：and / or 连同条件行、取反、以及和普通参数共存。</summary>
+    /// <summary>步骤组：写出 → 解析 → 写出一致；非法 else / elif / branch 与缩进错误都指出来。</summary>
+    private static void GroupRoundTrip()
+    {
+        Step group = Step.Of("flow.group").WithText("title", "准备 ${不是变量}");
+        var innerIf = Step.Of("flow.if");
+        innerIf.When.Rows.Add(ConditionRow.Of(StepArg.FromText("a"), "equals", StepArg.FromText("b")));
+        innerIf.Then.Add(Step.Of("ui.toast").WithText("text", "命中"));
+        group.Body.Add(Step.Of("ui.toast").WithText("text", "开始"));
+        group.Body.Add(innerIf);
+        group.Body.Add(Step.Of("flow.delay").With("ms", StepArg.FromNumber(10)));
+
+        string text = StepText.Write(new[] { group });
+        Check.Contains(text, "flow.group title=\"准备 ${不是变量}\"", "组名是普通文本原样写出");
+        Check.Contains(text, "\n  ui.toast", "分组子步骤缩进两格");
+        Check.True(StepText.TryParse(text, out List<Step> back, out string? error), "步骤组应能读回：" + error);
+        Check.Equal(text, StepText.Write(back), "步骤组写 → 读 → 写一致");
+        Check.Equal(1, back.Count, "解析出一个顶层步骤组");
+        Check.Equal("flow.group", back[0].Unit, "单元键保留");
+        Check.Equal("准备 ${不是变量}", back[0].In["title"].Literal.AsText(), "组名原样保留");
+        Check.Equal(3, back[0].Body.Count, "三条子步骤都在分组体里");
+        Check.Equal("flow.if", back[0].Body[1].Unit, "组内嵌套如果保留");
+        Check.Equal(1, back[0].Body[1].Then.Count, "嵌套如果的子步骤不串到组里");
+
+        // 步骤组不是如果 / 并行：这些头行不能挂在步骤组上。
+        Check.False(StepText.TryParse("flow.group title=\"x\"\nelse", out _, out string? elseError),
+            "步骤组后面不能写 else");
+        Check.Contains(elseError, "否则", "else 错误说明");
+        Check.False(StepText.TryParse("flow.group\nelif left=${a} op=equals right=1", out _, out string? elifError),
+            "步骤组后面不能写 elif");
+        Check.Contains(elifError, "否则如果", "elif 错误说明");
+        Check.False(StepText.TryParse("flow.group\nbranch A", out _, out string? branchError),
+            "步骤组下面不能写 branch");
+        Check.Contains(branchError, "并行分支", "branch 错误说明");
+
+        // 无子步骤的普通单元不接受缩进；只有如果 / 循环 / 步骤组能带子步骤。
+        Check.False(StepText.TryParse("flow.delay ms=10\n  flow.group", out _, out string? indentError),
+            "给普通步骤缩进子步骤仍应失败");
+        Check.Contains(indentError, "不能带子步骤", "缩进错误说明");
+
+        // 嵌套步骤组也能解析，缩进只按层级归属。
+        Check.True(StepText.TryParse(
+                "flow.group\n  flow.delay ms=10\n  flow.group title=\"内层\"\n    ui.toast text=\"x\"",
+                out List<Step> nested, out string? nestedError), "嵌套步骤组应能解析：" + nestedError);
+        Check.Equal(2, nested[0].Body.Count, "外层两条子步骤");
+        Check.Equal("flow.group", nested[0].Body[1].Unit, "第二条是内层步骤组");
+        Check.Equal(1, nested[0].Body[1].Body.Count, "内层一条子步骤");
+
+        // 空步骤组：只有头行，没有子步骤，写 → 读 → 写一致。
+        Check.True(StepText.TryParse("flow.group", out List<Step> emptyGroup, out string? emptyError),
+            "空步骤组应能解析：" + emptyError);
+        Check.Equal(0, emptyGroup[0].Body.Count, "空步骤组没有子步骤");
+        string emptyText = StepText.Write(emptyGroup);
+        Check.True(StepText.TryParse(emptyText, out List<Step> emptyAgain, out string? emptyAgainError),
+            "空步骤组写出后应能读回：" + emptyAgainError);
+        Check.Equal(emptyText, StepText.Write(emptyAgain), "空步骤组写 → 读 → 写一致");
+    }
+
     private static void ConditionsRoundTrip()
     {
         string text = string.Join('\n',

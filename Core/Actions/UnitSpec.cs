@@ -70,6 +70,9 @@ public enum BodyKind
 
     /// <summary>并行分支（<c>branches</c>）：每一支是一个子运行，只有 <c>flow.parallel</c> 用。</summary>
     branches,
+
+    /// <summary>可读性分组（<c>body</c>）：纯容器、不改变执行，只有 <c>flow.group</c> 用。</summary>
+    group,
 }
 
 /// <summary>

@@ -112,6 +112,13 @@ internal static class DeclarationSuite
                 continue;
             }
 
+            if (spec.Body == BodyKind.group)
+            {
+                Check.Equal("flow.group", spec.Key, $"{where}：只有「步骤组」用 group");
+                Check.Equal(UnitKind.action, spec.Kind, $"{where}：带分组的单元不该是取值单元");
+                continue;
+            }
+
             Check.True(BodyUnits.Contains(spec.Key, StringComparer.OrdinalIgnoreCase),
                 $"{where}：带循环体的单元不在允许清单里（新加循环单元时同步这里与 ActionValidator）");
             Check.Equal(UnitKind.action, spec.Kind, $"{where}：带循环体的单元不该是取值单元");

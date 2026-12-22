@@ -95,19 +95,20 @@ public sealed class StepContext
     /// <summary>该输出是否映射到了变量（循环动作单元可用它避免无意义的赋值）。</summary>
     public bool HasOutput(string key) => _outputMap.ContainsKey(key);
 
-    /// <summary>执行当前步骤的子步骤（循环体 / 分支体）。子步骤的路径挂在当前步骤下面。</summary>
+    /// <summary>执行当前步骤的子步骤（循环体 / 分组 / 分支体）。子步骤的路径挂在当前步骤下面。</summary>
     public void RunBody(IReadOnlyList<Step> steps)
     {
         string branch = ReferenceEquals(steps, Step.Body) ? "body"
             : ReferenceEquals(steps, Step.Then) ? "then"
             : ReferenceEquals(steps, Step.Else) ? "else"
-            : throw new ActionException("RunBody 只接受循环体 / 满足时 / 否则；并行分支由子运行执行");
+            : throw new ActionException("RunBody 只接受循环体 / 分组 / 满足时 / 否则；并行分支由子运行执行");
 
+        bool group = Engine.Registry.TryGet(Step.Unit, out var unit) && unit.Spec.Body == BodyKind.group;
         string branchLabel = branch switch
         {
             "then" => "满足时",
             "else" => "否则",
-            _ => "循环体",
+            _ => group ? "分组" : "循环体",
         };
 
         Engine.RunSteps(steps, this,

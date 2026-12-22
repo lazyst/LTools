@@ -665,7 +665,7 @@ internal static class ActionValidator
         if (effective.Retry > 0 && spec.Body != BodyKind.none)
         {
             issues.Add(new ActionIssue(path, label, step.Unit, "retry",
-                "在「如果 / 循环」这一步上重试会把整个子步骤再跑一遍；要重试里面的某一步，把重试设在那一行上",
+                "在「如果 / 循环 / 步骤组」这一步上重试会把整个子步骤再跑一遍；要重试里面的某一步，把重试设在那一行上",
                 IssueSeverity.warning));
         }
 

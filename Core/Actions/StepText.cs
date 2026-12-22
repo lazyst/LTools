@@ -520,7 +520,7 @@ public static class StepText
                 string previous = lastStep == null
                     ? "上一行"
                     : $"第 {lastLine} 行「{Title(lastStep)}」";
-                error = $"第 {no} 行：缩进比 {previous} 深，但那一步不能带子步骤（只有「如果」和循环能带）";
+                error = $"第 {no} 行：缩进比 {previous} 深，但那一步不能带子步骤（只有「如果」、循环和「步骤组」能带）";
                 return false;
             }
 
@@ -540,7 +540,8 @@ public static class StepText
             if (children == BodyKind.thenElse) stack.Add(new Frame(indent, step.Then, step));
             else if (children == BodyKind.branches)
                 stack.Add(new Frame(indent, new List<Step>(), step) { IsParallel = true });
-            else if (children == BodyKind.body || children == null) stack.Add(new Frame(indent, step.Body, step));
+            else if (children is BodyKind.body or BodyKind.group or null)
+                stack.Add(new Frame(indent, step.Body, step));
         }
 
         return true;

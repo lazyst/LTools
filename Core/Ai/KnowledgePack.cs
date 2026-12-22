@@ -768,6 +768,8 @@ internal static class KnowledgePack
 
         if (spec.Body == BodyKind.body)
             pitfalls.Add("循环体放 body；每轮走执行器的等待 / 迭代检查，停止热键能打断。");
+        if (spec.Body == BodyKind.group)
+            pitfalls.Add("步骤组是纯可读分组：子步骤放 body，按顺序原样执行；不是循环、不用等迭代，不分作用域也不改变控制流。");
         if (spec.Conditioned)
             pitfalls.Add("条件是步骤字段 when（条件组），不是 in 里的 left / op / right。");
         if (spec.DynamicInputs)

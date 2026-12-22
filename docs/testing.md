@@ -40,7 +40,7 @@ dotnet run --no-build -- <段名>     # 只跑一段
 | `PanelDragSmoke` / `PanelClipboardSmoke` / `PanelHostSmoke` / `StashAdoptSmoke` | 面板拖放 / 复制粘贴 / 宿主只读 / 采纳（含生成 DLL 的草稿 → 动作 → `.ltact` 导出 / 导入链路） |
 | `PanelManageDragSmoke` | 面板管理：分组手柄重排 / 同组磁贴 / 拖拽滚轮与边缘自动滚动 / 悬停切场景跨场景落位 / 重开与超级面板顺序 |
 | `MenuConeSmoke` | 右键菜单预测锥 |
-| `ParamFormSmoke` | 参数表单两态 / 来源弹层 / 长文本框高亮与格式化 / 子动作页新建 / 试运行面板高度与变量占位 / 应用选择器搜索与图标 |
+| `ParamFormSmoke` | 参数表单两态 / 来源弹层 / 长文本框高亮与格式化 / 子动作页新建 / 试运行面板高度与变量占位 / 应用选择器搜索与图标 / 步骤组折叠·拖动·复制粘贴·撤销重做·运行选中 |
 | `TextWindowSmoke` | 文本窗口置前 / 最小化 / 居中兜底 / 参数编辑器模态回填 / Markdown 工具栏·续写·查找替换·预览跳回·跳行·缩放·自动配对 |
 | `HotkeyScopeSmoke` | 热键生效范围与对话框 |
 | `MacroPlaybackSmoke` | 键鼠回放内容与设置初值（真注入 + 真钩子） |

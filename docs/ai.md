@@ -207,7 +207,7 @@ units/cards.json     102 张手写卡；只由 units 工具现取，不进上下
 | `skills/browser.md` | 浏览器：会话 / 白名单 / 错误 / 探索顺序 / 登录例 | 多步、登录态或定位器不稳时整篇读 |
 | `skills/ui.md` | `ui.xaml`：形状 / 绑定 / 事件 / 组件 / 预览 / 安全 | 有事件、组件或预览时整篇读 |
 | `skills/desktop.md` | 窗口 / 控件 / 截图 / 取字 / 坐标 / 等待 | 坐标换算、UIA 策略或等待拿不准时整篇读 |
-| `skills/flows.md` | 条件 / 循环 / 并行 / 等待的选择与边界 | 并行、嵌套或跨动作时整篇读 |
+| `skills/flows.md` | 条件 / 循环 / 并行 / 步骤组 / 等待的选择与边界 | 并行、嵌套或跨动作时整篇读 |
 | `skills/data.md` | 文本 / JSON / 列表 / 计算 / 类型转换 | 类型转换、JSON 嵌套或聚合超过两步时整篇读 |
 | `skills/forms.md` | `ui.form`：字段 / 结果 / 分组 / 校验 | 多字段、分组或校验时整篇读 |
 | `skills/server.md` | `server.http`：路由 / 口令 / 子动作输出 / 范围 | 路由带子动作时整篇读 |

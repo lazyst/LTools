@@ -19,6 +19,7 @@ internal static class FlowUnits
         registry.Register(new ContinueUnit());
         registry.Register(new StopUnit());
         registry.Register(new ReturnUnit());
+        registry.Register(new GroupUnit());
         registry.Register(new DelayUnit());
         registry.Register(new SubRunUnit());
         registry.Register(new CommentUnit());
@@ -462,6 +463,37 @@ internal static class FlowUnits
         }
 
         public void Execute(StepContext ctx, StepArgs args) => throw new ReturnSignal();
+    }
+
+    /// <summary>
+    /// 可读性分组：<c>flow.group</c>。子步骤放 <c>body</c>，按顺序原样执行；
+    /// 不分作用域、不捕获控制信号、不改变流程，只用于阅读 / 折叠 / 整组移动。
+    /// </summary>
+    private sealed class GroupUnit : IStepUnit, IValidatingUnit
+    {
+        public UnitSpec Spec { get; } = new()
+        {
+            Key = "flow.group",
+            Name = "步骤组",
+            Category = "流程",
+            Icon = "folder",
+            Description = "把一组步骤包在一起，方便阅读 / 折叠 / 整组移动；按顺序原样执行子步骤，不分作用域、不改变流程",
+            Body = BodyKind.group,
+            Inputs = new[]
+            {
+                new InputSpec("title", "组名", ValueKind.text, InputEditor.text,
+                    Raw: true,
+                    Description: "可选的分组说明，只用于阅读；原样保存，不解析 ${变量}"),
+            },
+        };
+
+        void IValidatingUnit.ValidateStep(StepValidationContext ctx)
+        {
+            if (ctx.Step.Body.Count == 0)
+                ctx.Warning("", "步骤组是空的：空组只占位，运行时什么都不做");
+        }
+
+        public void Execute(StepContext ctx, StepArgs args) => ctx.RunBody(ctx.Step.Body);
     }
 
     /// <summary>调用一个全局子动作：按输入变量名传值，输出按 out 映射写回。</summary>

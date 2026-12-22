@@ -117,7 +117,7 @@ internal static class KnowledgeSuite
         Check.True((bool)first["hasMore"]!, "还有剩余时 hasMore 应为真");
     }
 
-    /// <summary>每张卡片都要有一句摘要和至少一条坑；卡片数必须等于注册单元数（当前 182）。</summary>
+    /// <summary>每张卡片都要有一句摘要和至少一条坑；卡片数必须等于注册单元数（当前 183）。</summary>
     private static void CardsHaveSummaryAndPitfalls()
     {
         var registered = StepRegistry.Default.Units.Select(unit => unit.Spec.Key)
@@ -145,6 +145,12 @@ internal static class KnowledgeSuite
         Check.True(KnowledgePack.Cards.TryGetValue("script.dotnet", out var dotnet) &&
                    dotnet.Pitfalls.Count > 0 && dotnet.Example != null,
             "script.dotnet 应有卡（含 pitfalls 与 example）");
+        Check.True(KnowledgePack.Cards.TryGetValue("flow.group", out var groupCard) &&
+                   groupCard.Pitfalls.Any(pitfall => pitfall.Contains("纯可读分组", StringComparison.Ordinal) &&
+                                                     pitfall.Contains("不是循环", StringComparison.Ordinal) &&
+                                                     pitfall.Contains("body", StringComparison.Ordinal)) &&
+                   groupCard.KnowledgeRefs.Contains("skills/flows", StringComparer.OrdinalIgnoreCase),
+            "flow.group 卡应写明纯可读分组 / 子步骤放 body / 不是循环，并引用 skills/flows");
     }
 
 

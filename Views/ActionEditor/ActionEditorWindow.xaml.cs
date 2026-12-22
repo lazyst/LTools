@@ -455,7 +455,7 @@ public sealed class StepRow : INotifyPropertyChanged
 
     public int Depth { get; init; }
 
-    /// <summary>带子步骤的块（如果 / 循环 / 并行）才有折叠箭头。</summary>
+    /// <summary>带子步骤的块（如果 / 循环 / 并行 / 步骤组）才有折叠箭头。</summary>
     public bool HasChildren { get; init; }
 
     /// <summary>这个块现在是折叠的（子步骤不占行）。</summary>
@@ -550,7 +550,7 @@ public sealed class StepRow : INotifyPropertyChanged
     /// <summary>标记行的内容（否则 / 否则如果 / 结束如果…）；连接符由行模板单独画。</summary>
     public IReadOnlyList<StepSegment> MarkerSegments { get; init; } = Array.Empty<StepSegment>();
 
-    /// <summary>带子步骤的块（如果 / 循环 / 并行）：块头有流程色关键字与淡色底。</summary>
+    /// <summary>带子步骤的块（如果 / 循环 / 并行 / 步骤组）：块头有流程色关键字与淡色底。</summary>
     public bool IsBlock { get; init; }
 
     /// <summary>编辑器专用步骤（注释）：行首 <c>//</c>、次要色斜体。</summary>

@@ -76,7 +76,12 @@ internal static class StepLocator
                     Append(chain, $"否则如果 {b + 1}"), output, ref number);
 
             Walk(step.Else, path + "/else", depth + 1, Append(chain, "否则"), output, ref number);
-            Walk(step.Body, path + "/body", depth + 1, Append(chain, "循环体"), output, ref number);
+
+            string bodyLabel = StepRegistry.Default.TryGet(step.Unit, out var unit)
+                               && unit.Spec.Body == BodyKind.group
+                ? "分组"
+                : "循环体";
+            Walk(step.Body, path + "/body", depth + 1, Append(chain, bodyLabel), output, ref number);
 
             for (int b = 0; b < step.Branches.Count; b++)
             {

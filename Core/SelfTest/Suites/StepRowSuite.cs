@@ -146,6 +146,14 @@ internal static class StepRowSuite
         List<StepSegment> placeholder = StepSummary.PlaceholderSegments("这一支为空");
         Check.Equal(1, placeholder.Count, "占位行只有提示文字");
         Check.Equal(StepTone.Muted, placeholder[0].Tone, "占位行用提示色");
+
+        // 步骤组：流程关键字语气 + 组名（可选），不新增流程色。
+        var group = Step.Of("flow.group").WithText("title", "准备阶段");
+        List<StepSegment> groupParts = StepSummary.Segments(group);
+        Check.Equal("步骤组", groupParts[0].Text, "步骤组块头");
+        Check.Equal(StepTone.Keyword, groupParts[0].Tone, "步骤组名用流程关键字语气");
+        Check.True(groupParts.Any(p => p.Text.Contains("准备阶段", StringComparison.Ordinal)),
+            "组名进到行内容里");
     }
 
     private static void NoteText()
@@ -181,6 +189,7 @@ internal static class StepRowSuite
         Check.Equal(FlowKind.none, FlowPalette.KindOf("flow.comment"), "注释不参与流程色");
         Check.Equal(FlowKind.none, FlowPalette.KindOf("flow.set"), "设置变量不参与流程色");
         Check.Equal(FlowKind.none, FlowPalette.KindOf("flow.delay"), "等待不参与流程色");
+        Check.Equal(FlowKind.none, FlowPalette.KindOf("flow.group"), "步骤组中性不参与流程色");
         Check.Equal(FlowKind.none, FlowPalette.KindOf("ui.toast"), "普通步骤不参与流程色");
         Check.Equal(FlowKind.condition, FlowPalette.KindOf("FLOW.IF"), "单元键大小写不敏感");
 

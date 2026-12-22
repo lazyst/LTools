@@ -25,6 +25,8 @@ internal static class EngineSuite
         cases.Add(new("engine", "跳出与继续下一次", BreakContinue));
         cases.Add(new("engine", "顶层跳出循环报错", BreakAtTop));
         cases.Add(new("engine", "跳过的步骤不执行", DisabledStep));
+        cases.Add(new("engine", "步骤组：顺序执行 / 步数与轨迹 / Raw 组名", GroupExecution));
+        cases.Add(new("engine", "步骤组：控制信号传播 / 跳过 / 失败与重试 / RunUnit 拒绝", GroupSemantics));
         cases.Add(new("engine", "失败继续与上一步错误", FailContinue));
         cases.Add(new("engine", "失败中止带位置", FailLabel));
         cases.Add(new("engine", "嵌套失败不重复前缀", NestedLabel));
@@ -333,6 +335,162 @@ internal static class EngineSuite
         Check.True(result.Ok, "结果应成功：" + result.Error);
         Check.Equal(0, mark.Calls, "跳过的步骤不该执行");
         Check.Equal(0, result.Steps, "跳过的步骤不该计入步数");
+    }
+
+    private static void GroupExecution()
+    {
+        VariableDef[] variables = { Var("x", ValueKind.text, Value.FromText("hi")) };
+        FakeUnit mark = TestRegistry.Mark();
+        var traces = new List<StepTrace>();
+        var options = new ActionRunOptions { StepTrace = t => { lock (traces) traces.Add(t); } };
+
+        Step group = Step.Of("flow.group").WithText("title", "${x}");
+        group.Body.Add(Write("a", "1"));
+        group.Body.Add(Step.Of("test.mark"));
+        group.Body.Add(Write("b", "2"));
+
+        ActionRunResult result = Run(Program(variables, group, Write("c", "3")), TestRegistry.Create(mark), options);
+
+        Check.True(result.Ok, "步骤组应成功：" + result.Error);
+        Check.Equal("1", result.Variables["a"].AsText(), "组内第一步写入");
+        Check.Equal("2", result.Variables["b"].AsText(), "组内第二步写入");
+        Check.Equal("3", result.Variables["c"].AsText(), "组后步骤继续执行");
+        Check.Equal(1, mark.Calls, "组内假单元执行一次");
+        Check.Equal(5, result.Steps, "组本身占 1 步 + 组内 3 步 + 组后 1 步");
+        Check.Equal(5, traces.Count, "组本身记 1 条轨迹，组内各记 1 条");
+
+        StepTrace? groupTrace = traces.FirstOrDefault(t => t.UnitKey == "flow.group");
+        Check.True(groupTrace != null, "组的轨迹存在");
+        if (groupTrace != null)
+        {
+            Check.Equal("/steps/0", groupTrace.Path, "组轨迹路径");
+            Check.Equal("#1", groupTrace.Label, "组轨迹标签");
+            Check.Equal("${x}", groupTrace.Inputs["title"].AsText(), "Raw 组名不求值 ${变量}");
+            Check.Equal(StepTraceStatus.ok, groupTrace.Status, "组轨迹状态");
+        }
+
+        StepTrace? child = traces.FirstOrDefault(t => t.Path == "/steps/0/body/0");
+        Check.True(child != null, "组内第一步轨迹存在");
+        if (child != null)
+        {
+            Check.Equal("#2 · 分组 › 第 1 个", child.Label, "组内步骤标签带分组链");
+            Check.Equal(StepTraceStatus.ok, child.Status, "组内步骤状态");
+        }
+
+        // 轨迹后序：组内步骤先到，组本身后到，再到组后的步骤。
+        Check.Equal("test.scope", traces[0].UnitKey, "第一条是组内第一步");
+        Check.Equal("flow.group", traces[3].UnitKey, "组轨迹在组内步骤之后");
+        Check.Equal("/steps/1", traces[4].Path, "组后的顶层步骤路径");
+
+        // 空的步骤组：运行什么都不做，但仍占 1 步 / 1 条轨迹。
+        var emptyTraces = new List<StepTrace>();
+        ActionRunResult empty = Run(Program(Step.Of("flow.group")), null,
+            new ActionRunOptions { StepTrace = t => { lock (emptyTraces) emptyTraces.Add(t); } });
+        Check.True(empty.Ok, "空步骤组应正常跑完：" + empty.Error);
+        Check.Equal(1, empty.Steps, "空组仍占 1 个执行步数");
+        Check.Equal(1, emptyTraces.Count, "空组仍发 1 条轨迹");
+    }
+
+    private static void GroupSemantics()
+    {
+        VariableDef[] variables = { Var("items", ValueKind.list, Value.FromList(new[] { Value.FromText("a"), Value.FromText("b") })) };
+
+        // break 穿过组，由外层循环收掉：组不捕获控制信号。
+        FakeUnit broken = TestRegistry.Mark();
+        Step breakGroup = Step.Of("flow.group");
+        breakGroup.Body.Add(Step.Of("test.mark"));
+        breakGroup.Body.Add(Step.Of("flow.break"));
+        breakGroup.Body.Add(Step.Of("test.mark"));
+        Step loop = Step.Of("flow.repeat").With("count", StepArg.FromNumber(3));
+        loop.Body.Add(breakGroup);
+        ActionRunResult breakRun = Run(Program(loop), TestRegistry.Create(broken));
+        Check.True(breakRun.Ok, "组内跳出循环应正常结束：" + breakRun.Error);
+        Check.Equal(1, broken.Calls, "跳出循环只执行了前一步");
+
+        // continue 穿过组，跳过本轮剩余步骤。
+        FakeUnit skipped = TestRegistry.Mark();
+        Step continueGroup = Step.Of("flow.group");
+        continueGroup.Body.Add(Step.Of("flow.continue"));
+        continueGroup.Body.Add(Step.Of("test.mark"));
+        Step each = Step.Of("flow.forEach").WithVar("items", "items");
+        each.Body.Add(continueGroup);
+        ActionRunResult continueRun = Run(Program(variables, each), TestRegistry.Create(skipped));
+        Check.True(continueRun.Ok, "组内继续下一次应正常结束：" + continueRun.Error);
+        Check.Equal(0, skipped.Calls, "「继续下一次」之后不执行");
+
+        // stop 穿过组：停止整个动作，后续（包括组内）都不执行。
+        Step stopGroup = Step.Of("flow.group");
+        stopGroup.Body.Add(Write("a", "1"));
+        stopGroup.Body.Add(Step.Of("flow.stop"));
+        stopGroup.Body.Add(Write("b", "2"));
+        ActionRunResult stopRun = Run(Program(stopGroup, Write("c", "3")));
+        Check.True(stopRun.Stopped, "组内停止应记为已停止");
+        Check.False(stopRun.Ok, "已停止不算成功");
+        Check.Equal("1", stopRun.Variables["a"].AsText(), "停止前组内步骤已执行");
+        Check.False(stopRun.Variables.ContainsKey("b"), "停止后组内步骤不执行");
+        Check.False(stopRun.Variables.ContainsKey("c"), "停止后组外步骤不执行");
+
+        // return 穿过组，由子动作成功收尾；顶层仍按原规则失败。
+        Step returnGroup = Step.Of("flow.group");
+        returnGroup.Body.Add(Write("a", "1"));
+        returnGroup.Body.Add(Step.Of("flow.return"));
+        returnGroup.Body.Add(Write("b", "2"));
+        ActionRunResult returnRun = Run(Program(returnGroup, Write("c", "3")), null,
+            new ActionRunOptions { AllowReturn = true });
+        Check.True(returnRun.Ok, "子动作里组内返回应成功：" + returnRun.Error);
+        Check.Equal("1", returnRun.Variables["a"].AsText(), "返回前执行");
+        Check.False(returnRun.Variables.ContainsKey("b"), "返回后组内不执行");
+        Check.False(returnRun.Variables.ContainsKey("c"), "返回后组外不执行");
+
+        ActionRunResult topReturn = Run(Program(returnGroup));
+        Check.False(topReturn.Ok, "顶层组内返回仍应失败");
+        Check.Contains(topReturn.Error, "只能出现在子动作里");
+
+        // 跳过整组：组本身与组内步骤都不执行、不计步数。
+        FakeUnit skippedMark = TestRegistry.Mark();
+        Step disabled = Step.Of("flow.group");
+        disabled.Disabled = true;
+        disabled.Body.Add(Step.Of("test.mark"));
+        ActionRunResult disabledRun = Run(Program(disabled, Write("c", "1")), TestRegistry.Create(skippedMark));
+        Check.True(disabledRun.Ok, "跳过的步骤组应正常跑完：" + disabledRun.Error);
+        Check.Equal(0, skippedMark.Calls, "禁用的组不执行组内步骤");
+        Check.Equal(1, disabledRun.Steps, "禁用的组不占步数，只有组后一步");
+
+        // 组内失败：定位带分组链，且不重复前缀。
+        Step failGroup = Step.Of("flow.group");
+        failGroup.Body.Add(Step.Of("test.fail").WithText("message", "boom"));
+        ActionRunResult failed = Run(Program(failGroup, Step.Of("flow.delay")));
+        Check.False(failed.Ok, "组内失败应中止");
+        Check.Equal("#2 · 分组 › 第 1 个", failed.FailedStepLabel, "失败位置带分组链");
+        Check.Contains(failed.Error, "#2 · 分组 › 第 1 个「失败测试」失败：boom");
+        Check.Equal(2, failed.Error!.Split("失败：").Length, "失败前缀只出现一次");
+
+        // onFail / retry 作用在整组上：retry = 1 会再把整个组跑一遍。
+        FakeUnit flaky = TestRegistry.Flaky(failures: 1);
+        Step retryGroup = Step.Of("flow.group");
+        retryGroup.Retry = 1;
+        retryGroup.RetryDelayMs = 5;
+        retryGroup.Body.Add(Step.Of("test.flaky").WithText("message", "再来一次"));
+        ActionRunResult retried = Run(Program(retryGroup), TestRegistry.Create(flaky));
+        Check.True(retried.Ok, "步骤组重试后应成功：" + retried.Error);
+        Check.Equal(2, flaky.Calls, "组重试 1 次会把组内步骤再跑一遍");
+
+        Step continueGroupFail = Step.Of("flow.group");
+        continueGroupFail.OnFail = FailMode.@continue;
+        continueGroupFail.Body.Add(Step.Of("test.fail").WithText("message", "boom"));
+        ActionRunResult continued = Run(Program(continueGroupFail, Write("tail", "ok")));
+        Check.True(continued.Ok, "步骤组失败继续后应接着跑：" + continued.Error);
+        Check.Equal("ok", continued.Variables["tail"].AsText(), "组失败继续后执行下一步");
+        Check.Equal(3, continued.Steps, "组 + 组内失败步 + 组后一步");
+
+        // 脚本单步调用：带 body 的单元一律拒绝（flow.group 也走同一条规则）。
+        var engine = new ActionEngine(TestRegistry.Create());
+        var state = new ActionRunState(new ActionRunOptions(), new ActionProgram { Name = "rununit" });
+        var caller = new StepContext(engine, state, new VariableScope(), Step.Of("test.mark"));
+        ActionException ex = Check.Throws<ActionException>(
+            () => engine.RunUnit(caller, "flow.group", new Dictionary<string, Value>()),
+            "RunUnit 不能单步调用步骤组");
+        Check.Contains(ex.Message, "带子步骤");
     }
 
     private static void FailContinue()

@@ -385,6 +385,12 @@ internal static class LtApiSuite
             .ToList();
         Check.True(flow.Count == 1 && flow[0].Severity == IssueSeverity.error,
             "flow.parallel 应在 check 期报 error");
+
+        List<ActionIssue> groupRun = AiToolHandlers.RunUnitIssues(
+                "lt.Actions.RunStep(\"flow.group\");", "/steps/0", "测试", "script.action")
+            .ToList();
+        Check.True(groupRun.Count == 1 && groupRun[0].Severity == IssueSeverity.error,
+            "flow.group 也应在 check 期拒绝单步调用");
     }
 
     /// <summary>

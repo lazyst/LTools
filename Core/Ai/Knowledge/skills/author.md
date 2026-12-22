@@ -71,7 +71,7 @@ text.clipboard operation="write" text=${clean}
 
 ## 可直接写的单元
 
-- 下列键直接写，不查卡、不重读目录：`text.clipboard` `text.process` `text.regex` `data.json` `data.jsonEncode` `data.list` `data.calc` `data.number` `flow.if` `flow.forEach` `flow.while` `flow.set` `flow.delay` `ui.toast` `ui.textWindow` `window.wait` `window.operate` `ui.uia` `screen.capture` `screen.ocr` `screen.findText` `input.mouse` `file.read` `file.write` `file.list` `app.launch` `app.runCommand`。
+- 下列键直接写，不查卡、不重读目录：`text.clipboard` `text.process` `text.regex` `data.json` `data.jsonEncode` `data.list` `data.calc` `data.number` `flow.if` `flow.forEach` `flow.while` `flow.set` `flow.group` `flow.delay` `ui.toast` `ui.textWindow` `window.wait` `window.operate` `ui.uia` `screen.capture` `screen.ocr` `screen.findText` `input.mouse` `file.read` `file.write` `file.list` `app.launch` `app.runCommand`。
 
 ## 最小改动 {#minimal}
 

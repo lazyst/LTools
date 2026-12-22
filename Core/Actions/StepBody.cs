@@ -14,7 +14,7 @@ namespace LTools.Core.Actions;
 /// <para>
 /// 规则：<see cref="BodyKind.none"/> 一个子列表都不能有；<see cref="BodyKind.body"/>
 /// 只认 <c>body</c>；<see cref="BodyKind.thenElse"/> 只认 <c>then</c> / <c>elif</c> / <c>else</c>；
-/// <see cref="BodyKind.branches"/> 只认 <c>branches</c>。
+/// <see cref="BodyKind.branches"/> 只认 <c>branches</c>；<see cref="BodyKind.group"/> 也只认 <c>body</c>。
 /// 未知动作单元不判定（照读照写，交给「未知的动作单元」那条错误）。
 /// </para>
 /// </remarks>
@@ -42,6 +42,13 @@ internal static class StepBody
                 int stray = then + otherwise + elif + step.Branches.Count;
                 if (stray == 0) return null;
                 return $"「{spec.Name}」只有循环体，不认「满足时 / 否则如果 / 否则 / 并行分支」，这里有 {stray} 步没地方执行";
+            }
+
+            case BodyKind.group:
+            {
+                int stray = then + otherwise + elif + step.Branches.Count;
+                if (stray == 0) return null;
+                return $"「{spec.Name}」只有步骤组（body），不认「满足时 / 否则如果 / 否则 / 并行分支」，这里有 {stray} 步没地方执行";
             }
 
             case BodyKind.branches:
@@ -93,7 +100,8 @@ internal static class StepBody
     /// <summary>这种步骤实际支持哪几个子列表（顺序固定，报错时用它的中文名）。</summary>
     private static IEnumerable<(IReadOnlyList<Step> Steps, string Branch)> Branches(Step step)
     {
-        if (step.Body.Count > 0) yield return (step.Body, "循环体");
+        BodyKind? kind = StepRegistry.Default.TryGet(step.Unit, out var unit) ? unit.Spec.Body : null;
+        if (step.Body.Count > 0) yield return (step.Body, kind == BodyKind.group ? "分组" : "循环体");
         if (step.Then.Count > 0) yield return (step.Then, "满足时");
         for (int i = 0; i < step.Elif.Count; i++)
         {

@@ -24,7 +24,7 @@ public partial class ActionEditorWindow
 {
     // ============ 步骤列表 ============
 
-    /// <summary>被折叠的块（如果 / 循环 / 并行）。按步骤对象记，重建列表后仍然有效；只在本次编辑期间有效。</summary>
+    /// <summary>被折叠的块（如果 / 循环 / 并行 / 步骤组）。按步骤对象记，重建列表后仍然有效；只在本次编辑期间有效。</summary>
     private readonly HashSet<Step> _collapsed = new();
 
     private void ReloadRows(Step? select = null, bool refreshIssues = true)
@@ -268,6 +268,14 @@ public partial class ActionEditorWindow
             into.Add(MarkerRow("结束循环", depth, list, i + 1,
                 rails: rails, connected: true, closing: true, connectorBrush: ownRail,
                 segments: StepSummary.ClosingSegments("结束循环")));
+        }
+        else if (body == BodyKind.group)
+        {
+            AddBranch(step.Body, depth + 1, "分组为空 · 选中这一行后从左侧添加",
+                numbers, childRails, into);
+            into.Add(MarkerRow("结束分组", depth, list, i + 1,
+                rails: rails, connected: true, closing: true, connectorBrush: ownRail,
+                segments: StepSummary.ClosingSegments("结束分组")));
         }
         else if (body == BodyKind.branches)
         {

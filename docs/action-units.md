@@ -14,7 +14,7 @@ UnitSpec
   Icon          IconCatalog 里的图标键
   Description   一句话说明
   Kind          action（有副作用）| pure（取值 / 计算）
-  Body          none | body（循环体）| thenElse（分支）| branches（并行分支）
+  Body          none | body（循环体）| thenElse（分支）| branches（并行分支）| group（步骤组）
   Conditioned   是否带条件组（flow.if / flow.while）
   DynamicInputs 参数随数据变化（如「调用子动作」）
   RequiresHuman 整步都要人操作（拾取 / 选文件 / 输入框 / 确认框 / 取点）
@@ -49,14 +49,14 @@ UnitSpec
 
 ## 4. 单元清单
 
-以 `StepRegistry.Default` 为准（当前 182 个）；`--selftest --filter declaration` 守「键唯一 / 形状 / 声明完整」，
+以 `StepRegistry.Default` 为准（当前 183 个）；`--selftest --filter declaration` 守「键唯一 / 形状 / 声明完整」，
 `ltools_units(query)` 的回执顶部带一行分类计数，规格卡由 `ltools_units(key)` 现取；知识页改完代码后按内容哈希自动重写。
 
 - **键鼠与输入**：`input.sendKeys` 模拟按键、`input.mouse` 鼠标操作、`input.clickImage` 图片点击、
   `input.clickText` 文字点击、`input.cursor` 光标位置、`input.waitKey` 等待按键、
   `input.keyState` 按键状态（读某个键当前是否按着，键名与「模拟按键」同一份；只读，不注入、不吞键）、
   `input.macro` 键鼠回放、`text.send` 发送文本、`text.selection` 读取选中文本
-- **流程**：`flow.set` 设置变量、`flow.if` 如果、`flow.repeat` 重复、`flow.forEach` 遍历列表、
+- **流程**：`flow.set` 设置变量、`flow.if` 如果、`flow.group` 步骤组（纯可读分组，子步骤放 `body` 按顺序原样执行）、`flow.repeat` 重复、`flow.forEach` 遍历列表、
   `flow.while` 条件循环、`flow.break` 跳出循环、`flow.continue` 跳到下一次、`flow.stop` 停止、
   `flow.return` 结束子动作、`flow.delay` 等待、`flow.comment` 注释（只在编辑器显示，运行跳过）、`flow.parallel` 并行分支、`sub.run` 调用子动作、`run.start` 启动动作（不等待）、
   `run.wait` 等待运行、`run.stop` 停止运行、`flow.lastError` 最近一次错误、

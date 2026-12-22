@@ -36,6 +36,7 @@ internal static class ValidatorSuite
         cases.Add(new("validator", "再次运行策略：仅常驻可设、action 目标有效且不能是常驻 / 自己", ResidentRepeatRules));
         cases.Add(new("validator", "文件夹参数写成文件路径", FolderParamLooksFile));
         cases.Add(new("validator", "单元自带校验：专属规则与普通单元互不影响", UnitOwnedRules));
+        cases.Add(new("validator", "步骤组：空组提醒 / 重试提醒 / out 报错 / 深度 / 并行分支", StepGroupRules));
         cases.Add(new("validator", "C# 界面代码 / await 的线程权限提示", ScriptThreadRules));
     }
 
@@ -445,6 +446,86 @@ internal static class ValidatorSuite
         ActionValidationResult script = Validate(resident);
         Check.True(Has(script, IssueSeverity.warning, "/steps/0/in/timeoutMs"),
             "常驻脚本有限超时应提醒：" + Describe(script));
+    }
+
+    /// <summary>步骤组：空组只提醒、重试提醒覆盖步骤组、out 按普通块报错、嵌套深度与并行分支后代扫描不变。</summary>
+    private static void StepGroupRules()
+    {
+        ActionValidationResult empty = Validate(Program(Step.Of("flow.group")));
+        Check.True(empty.Ok, "空步骤组允许通过：" + Describe(empty));
+        Check.True(Has(empty, IssueSeverity.warning, "/steps/0"), "空步骤组给 warning：" + Describe(empty));
+        Check.True(empty.Issues.Any(i => i.Severity == IssueSeverity.warning
+                                         && i.Message.Contains("空", StringComparison.Ordinal)),
+            "空组说明写明空组只占位：" + Describe(empty));
+
+        Step cleanGroup = Step.Of("flow.group").WithText("title", "准备");
+        cleanGroup.Body.Add(Step.Of("flow.set").WithText("name", "v").WithText("value", "1"));
+        ActionValidationResult clean = Validate(Program(Var("v", ValueKind.text), cleanGroup));
+        Check.True(clean.Ok, "非空步骤组通过：" + Describe(clean));
+        Check.Equal(0, clean.Issues.Count, "非空步骤组不该有警告：" + Describe(clean));
+
+        Step retryGroup = Step.Of("flow.group");
+        retryGroup.Retry = 1;
+        retryGroup.Body.Add(Step.Of("flow.set").WithText("name", "v").WithText("value", "1"));
+        ActionValidationResult retry = Validate(Program(Var("v", ValueKind.text), retryGroup));
+        Check.True(retry.Ok, "步骤组重试只是提醒：" + Describe(retry));
+        Check.True(retry.Issues.Any(i => i.Severity == IssueSeverity.warning
+                                         && i.Path == "/steps/0"
+                                         && i.Key == "retry"
+                                         && i.Message.Contains("步骤组", StringComparison.Ordinal)),
+            "块步骤重试提醒覆盖步骤组：" + Describe(retry));
+
+        Step stray = Step.Of("flow.group");
+        stray.Then.Add(Step.Of("flow.delay"));
+        ActionValidationResult strayResult = Validate(Program(stray));
+        Check.False(strayResult.Ok, "步骤组带 then 是错误");
+        Check.True(Has(strayResult, IssueSeverity.error, "/steps/0"), "错误挂在步骤组上：" + Describe(strayResult));
+
+        Step badOut = Step.Of("flow.group");
+        badOut.Body.Add(Step.Of("flow.delay"));
+        badOut.Output("bogus", "v");
+        ActionValidationResult outResult = Validate(Program(badOut));
+        Check.False(outResult.Ok, "步骤组写不存在的 out 是错误");
+        Check.True(Has(outResult, IssueSeverity.error, "/steps/0/out/bogus"), "out 错误路径：" + Describe(outResult));
+
+        // 嵌套深度沿用 DeepNesting = 8：第 9 层起给 warning，不拦运行。
+        Step root = Step.Of("flow.group");
+        Step cursor = root;
+        for (int i = 0; i < 8; i++)
+        {
+            var inner = Step.Of("flow.group");
+            cursor.Body.Add(inner);
+            cursor = inner;
+        }
+        cursor.Body.Add(Step.Of("flow.delay"));
+        ActionValidationResult deep = Validate(Program(root));
+        Check.Equal(0, deep.Errors, "嵌套深的步骤组不该报 error：" + Describe(deep));
+        Check.True(deep.Issues.Any(i => i.Severity == IssueSeverity.warning
+                                        && i.Message.Contains("嵌套层数较深", StringComparison.Ordinal)
+                                        && i.Message.Contains("第 9 层", StringComparison.Ordinal)),
+            "深度超过 8 层给 warning：" + Describe(deep));
+
+        // 并行分支里允许步骤组；控制信号按后代扫描，组里的 continue 仍被拦。
+        Step parallelOk = Step.Of("flow.parallel");
+        var okBranch = new ParallelBranch { Name = "组" };
+        Step okGroup = Step.Of("flow.group");
+        okGroup.Body.Add(Step.Of("flow.delay"));
+        okBranch.Steps.Add(okGroup);
+        parallelOk.Branches.Add(okBranch);
+        ActionValidationResult branchOk = Validate(Program(parallelOk));
+        Check.Equal(0, branchOk.Errors, "并行分支内可用步骤组：" + Describe(branchOk));
+
+        Step parallelBad = Step.Of("flow.parallel");
+        var badBranch = new ParallelBranch { Name = "组" };
+        Step signalGroup = Step.Of("flow.group");
+        signalGroup.Body.Add(Step.Of("flow.continue"));
+        badBranch.Steps.Add(signalGroup);
+        parallelBad.Branches.Add(badBranch);
+        ActionValidationResult branchBad = Validate(Program(parallelBad));
+        Check.True(branchBad.Issues.Any(i => i.Severity == IssueSeverity.error
+                                             && i.Path.StartsWith("/steps/0/branches/1", StringComparison.Ordinal)
+                                             && i.Message.Contains("继续下一次", StringComparison.Ordinal)),
+            "组内控制信号按后代扫描仍被并行分支规则拦住：" + Describe(branchBad));
     }
 
     /// <summary>再次运行策略：非常驻非 notify 报错；action 目标必填且为存在的普通非自身动作；非 action 带目标报错。</summary>
