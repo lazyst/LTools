@@ -456,6 +456,16 @@ public partial class PanelManageView : UserControl
         Grid.SetColumn(add, 1);
         head.Children.Add(add);
         DetailHost.Children.Add(head);
+        if (groups.Count > 1)
+        {
+            DetailHost.Children.Add(new TextBlock
+            {
+                Text = "按住分组左侧手柄拖动可调整顺序，松开立即保存",
+                FontSize = (double)FindResource("FontSizeHint"),
+                Foreground = (Brush)FindResource("HintTextBrush"),
+                Margin = new Thickness(0, -2, 0, 7),
+            });
+        }
 
         foreach (var group in groups.ToList())
             DetailHost.Children.Add(BuildGroupCard(groups, group));
@@ -471,6 +481,7 @@ public partial class PanelManageView : UserControl
             CornerRadius = new CornerRadius(6),
             Padding = new Thickness(10, 8, 10, 8),
             Margin = new Thickness(0, 0, 0, 8),
+            Tag = group,
         };
 
         var stack = new StackPanel();
@@ -539,8 +550,33 @@ public partial class PanelManageView : UserControl
             name.SelectAll();
         };
 
+        // 名字 + 铅笔放一起；拖动排序只认左侧手柄，避免抢 TextBox 的选字 / 重命名
+        var grip = new Border
+        {
+            Width = 20,
+            Height = 24,
+            CornerRadius = new CornerRadius(4),
+            Background = (Brush)FindResource("SurfaceAltBrush"),
+            BorderBrush = (Brush)FindResource("BorderBrush"),
+            BorderThickness = new Thickness(1),
+            Margin = new Thickness(0, 0, 4, 0),
+            Cursor = Cursors.SizeAll,
+            ToolTip = "按住拖动调整分组顺序",
+            Child = new TextBlock
+            {
+                Text = "\uE76F",
+                FontFamily = new FontFamily("Segoe MDL2 Assets"),
+                FontSize = 11,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Foreground = (Brush)FindResource("SecondaryTextBrush"),
+            },
+        };
+        grip.PreviewMouseLeftButtonDown += (_, e) => BeginGroupDrag(card, group, groups, e);
+
         // 名字 + 铅笔放一起；右边留白把「删除分组」推到最右
         var nameRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left };
+        nameRow.Children.Add(grip);
         nameRow.Children.Add(name);
         nameRow.Children.Add(rename);
         Grid.SetColumn(nameRow, 0);

@@ -224,7 +224,7 @@
 
             <!-- 场景详情：规则默认折叠成一行，动作管理常驻 -->
             <Border Grid.Column="2" Style="{StaticResource PanelCard}" Padding="0">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="12,10,12,12">
+                <ScrollViewer x:Name="DetailScroll" VerticalScrollBarVisibility="Auto" Padding="12,10,12,12">
                     <StackPanel x:Name="DetailHost"/>
                 </ScrollViewer>
             </Border>

@@ -21,17 +21,45 @@ public partial class PanelManageView : UserControl
 {
     // ============ 辅助 ============
 
-    /// <summary>拖动实例只建一次：构造时窗口还没挂上，首次 Loaded / 首次建磁贴时补建。</summary>
+    /// <summary>
+    /// 拖动实例只建一次：构造时窗口还没挂上，首次 Loaded / 首次建磁贴 / 首次按下分组手柄时补建。
+    /// 三种拖动共用同一窗口输入会话与右侧滚动容器（自动滚动 + 滚轮）。
+    /// </summary>
     private void EnsureTileDrag()
     {
-        if (_tileDrag != null) return;
         var win = Window.GetWindow(this);
-        if (win == null) return;   // 还没挂到窗口上：等下一次 Reload
-        _tileDrag = new TileDragSort(win, GhostLayer, DetailHost)
+        if (win == null) return;   // 还没挂到窗口上：等 Loaded / 下一次 Reload
+
+        if (_tileDrag == null)
         {
-            GhostBody = tref => TileContent(tref.ActionId),
-            Finished = RefreshAll,
-        };
+            _tileDrag = new TileDragSort(win, GhostLayer, DetailHost)
+            {
+                GhostBody = tref => TileContent(tref.ActionId),
+                AutoScrollHost = DetailScroll,
+                PointerMoved = p => _sceneHover?.Update(p),
+                Finished = OnTileDragFinished,
+            };
+        }
+
+        if (_groupDrag == null)
+        {
+            _groupDrag = new GroupDragSort(win, GhostLayer, DetailHost)
+            {
+                AutoScrollHost = DetailScroll,
+                Finished = RefreshAll,
+            };
+        }
+
+        if (_sceneHover == null)
+        {
+            _sceneHover = new SceneHoverDragSwitch(win, SceneList)
+            {
+                CurrentKey = () => _selectedKey,
+                IsDragging = () => _tileDrag?.IsDragging == true,
+                TargetChanged = OnSceneHoverTargetChanged,
+                SwitchRequested = OnSceneHoverSwitch,
+            };
+        }
     }
 
     /// <summary>磁贴拖动：与动作面板同一套（快照幽灵 + 虚线占位 + 实时让位 + Esc 取消）。</summary>
@@ -40,6 +68,88 @@ public partial class PanelManageView : UserControl
         EnsureTileDrag();
         if (_tileDrag == null) return;   // 还没挂到窗口上：等下一次 Reload
         _tileDrag.Attach(btn);
+    }
+
+    /// <summary>分组手柄按下：进入分组拖动（松手落位时写回顺序并刷新）。</summary>
+    private void BeginGroupDrag(Border card, PanelGroupDto group, List<PanelGroupDto> groups,
+        MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Left) return;
+        EnsureTileDrag();
+        var win = Window.GetWindow(this);
+        if (win == null || _groupDrag == null) return;
+        _groupDrag.Begin(card, group, groups, e.GetPosition(win));
+        e.Handled = true;
+    }
+
+    private void OnTileDragFinished()
+    {
+        _sceneHover?.Reset();
+        RefreshAll();
+    }
+
+    private void OnSceneHoverTargetChanged(string? key)
+    {
+        HighlightSceneRow(key);
+        if (key == null)
+        {
+            if (_sceneHoverHintShown)
+            {
+                _sceneHoverHintShown = false;
+                StatusText.Text = "";
+            }
+            return;
+        }
+
+        string name = SceneDisplayName(key);
+        if (name.Length == 0) return;
+        _sceneHoverHintShown = true;
+        SetStatus($"停留片刻切换到场景「{name}」…", ok: true);
+    }
+
+    private void OnSceneHoverSwitch(string key)
+    {
+        if (_tileDrag?.IsDragging != true)
+        {
+            _sceneHover?.Reset();
+            return;
+        }
+        if (string.IsNullOrEmpty(key) || string.Equals(key, _selectedKey, StringComparison.Ordinal)) return;
+
+        string name = SceneDisplayName(key);
+        if (name.Length == 0) return;
+
+        _selectedKey = key;
+        _rulesExpanded = false;
+        _sceneHover?.Reset();
+        BuildSceneList();
+        RenderDetail();
+        DetailScroll.UpdateLayout();
+        _tileDrag.ResetTargetAfterRebuild();
+        _sceneHoverHintShown = false;
+        SetStatus($"已切换到场景「{name}」，移到右侧分组后松手落位", ok: true);
+    }
+
+    private static string SceneDisplayName(string key)
+    {
+        if (key == CommonKey) return "通用";
+        return PanelLibrary.FindScene(key)?.Name ?? "";
+    }
+
+    /// <summary>悬停待切换的场景行：显式改 Background（捕获鼠标时 IsMouseOver 不会更新）。</summary>
+    private void HighlightSceneRow(string? key)
+    {
+        foreach (var btn in SceneList.Children.OfType<Button>())
+        {
+            if (btn.CommandParameter is not string k) continue;
+            bool selected = string.Equals(k, _selectedKey, StringComparison.Ordinal);
+            bool hover = key != null && string.Equals(k, key, StringComparison.Ordinal) && !selected;
+            btn.Background = selected
+                ? (Brush)FindResource("BorderBrush")
+                : hover
+                    ? (Brush)FindResource("HoverBgBrush")
+                    : Brushes.Transparent;
+        }
     }
 
     private void RefreshAll()

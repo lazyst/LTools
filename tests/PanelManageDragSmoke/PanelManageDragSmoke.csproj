@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    面板管理拖动增强的冒烟（仓库外跑，不进 CI）：
+    - 真开一扇 PanelManageView 窗口（临时数据根），用真鼠标 / 滚轮 / 真键盘事件走：
+      分组手柄拖动排序、同组磁贴拖动排序、拖动中滚轮 + 下边缘自动滚动 + Esc 取消、
+      拖动磁贴悬停左侧场景栏自动切换 + 跨场景落位、落盘重读 + 超级面板分组顺序同步；
+    - 证据截图写到 %TEMP%\opencode\ocr-parity\panel-manage-drag\。
+    跑之前先构建产品：
+        dotnet build LTools.csproj -p:NoWin32Manifest=true
+        cd tests\PanelManageDragSmoke；dotnet run
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>PanelManageDragSmoke</AssemblyName>
+    <RootNamespace>PanelManageDragSmoke</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="LTools">
+      <HintPath>..\..\bin\Debug\net10.0-windows10.0.19041.0\LTools.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+
+</Project>

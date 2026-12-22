@@ -1,0 +1,564 @@
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using LTools.Config;
+using LTools.Core.Actions;
+using LTools.Features;
+using LTools.Views.Controls;
+
+namespace PanelManageDragSmoke;
+
+/// <summary>
+/// 面板管理拖动增强真窗口冒烟：分组重排 / 同组磁贴 / 滚轮 + 边缘自动滚动 / 左栏悬停跨场景落位 / 落盘与超级面板同步。
+/// </summary>
+internal static class Program
+{
+    private const BindingFlags Any =
+        BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
+
+    private const uint LeftDown = 0x0002;
+    private const uint LeftUp = 0x0004;
+    private const uint Wheel = 0x0800;
+
+    private static readonly Assembly Lt = typeof(PanelConfig).Assembly;
+
+    private static int _pass, _fail;
+    private static string _shotDir = "";
+
+    [STAThread]
+    private static int Main()
+    {
+        Console.OutputEncoding = Encoding.UTF8;
+        _shotDir = Path.Combine(Path.GetTempPath(), "opencode", "ocr-parity", "panel-manage-drag");
+        Directory.CreateDirectory(_shotDir);
+
+        string root = Path.Combine(Path.GetTempPath(), "ltools-panelmanagedrag-" + Guid.NewGuid().ToString("N")[..8]);
+        string configPath = Path.Combine(root, "LTools.json");
+
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        app.Resources.MergedDictionaries.Add(new ResourceDictionary
+        {
+            Source = new Uri("pack://application:,,,/LTools;component/Themes/Modern.xaml", UriKind.Absolute),
+        });
+
+        try
+        {
+            Directory.CreateDirectory(root);
+            Type store = Lt.GetType("LTools.Features.ConfigStore", true)!;
+            Type panels = Lt.GetType("LTools.Features.Panel.PanelLibrary", true)!;
+            Call(store, "Initialize", configPath);
+
+            var ids = new List<string>();
+            for (int i = 0; i < 36; i++)
+            {
+                var action = new ActionDto { Name = $"拖拽动作 {i:00}", Icon = "app" };
+                Call(store, "AddAction", action);
+                ids.Add(action.Id);
+            }
+            Call(store, "Save");
+
+            var config = (PanelConfig)Get(panels, "Current")!;
+            config.Preferences.Width = 720;
+            config.Preferences.Height = 600;
+            config.Preferences.ShowGroupTitles = true;
+            config.Global.Scenes.Clear();
+            config.Context.Scenes.Clear();
+            config.Context.Common.Clear();
+
+            var scene1 = new PanelSceneDto
+            {
+                Id = "s1",
+                Name = "场景一",
+                Icon = "app",
+                Groups = new List<PanelGroupDto>
+                {
+                    Group("g1", "分组甲", ids.Skip(0).Take(4).ToArray()),
+                    Group("g2", "分组乙", ids.Skip(4).Take(4).ToArray()),
+                    Group("g3", "分组丙（长列表）", ids.Skip(8).Take(24).ToArray()),
+                    Group("g4", "分组丁", ids.Skip(32).Take(1).ToArray()),
+                },
+            };
+            var scene2 = new PanelSceneDto
+            {
+                Id = "s2",
+                Name = "场景二",
+                Icon = "app",
+                Groups = new List<PanelGroupDto>
+                {
+                    Group("g20", "目标分组", ids.Skip(33).Take(2).ToArray()),
+                },
+            };
+            config.Global.Scenes.Add(scene1);
+            config.Global.Scenes.Add(scene2);
+            config.Global.ActiveSceneId = "s1";
+            config.Context.Common.Add(Group("common1", "通用", new[] { ids[35] }));
+            Call(panels, "Save");
+
+            var view = new PanelManageView();
+            var win = new Window
+            {
+                WindowStyle = WindowStyle.None,
+                ResizeMode = ResizeMode.NoResize,
+                ShowInTaskbar = false,
+                Topmost = true,
+                Left = 50,
+                Top = 40,
+                Width = 720,
+                Height = 600,
+                Background = Brushes.White,
+                Content = view,
+            };
+            win.Show();
+            win.Activate();
+            Pump(win, 120);
+            view.SelectScene("s1");
+            view.Reload();
+            win.UpdateLayout();
+            Pump(win, 320);
+
+            var scroll = (ScrollViewer)view.FindName("DetailScroll")!;
+            var sceneList = (StackPanel)view.FindName("SceneList")!;
+            var ghost = (Canvas)view.FindName("GhostLayer")!;
+
+            Check("面板管理页打开且右侧详情可见", scroll.IsVisible && scroll.ActualHeight > 200,
+                $"actual={scroll.ActualHeight:F0}");
+            Check("初始分组顺序 g1,g2,g3,g4", CardOrder(view) == "g1,g2,g3,g4", CardOrder(view));
+            Check("详情内容够长（可滚动）", scroll.ScrollableHeight > 60, $"scrollable={scroll.ScrollableHeight:F0}");
+            SaveShot(win, Path.Combine(_shotDir, "00-panel-manage-initial.png"));
+
+            // ============ ① 分组手柄拖动重排：g1 下移到 g2 后 ============
+            var card1 = Card(view, "g1");
+            var card2 = Card(view, "g2");
+            var grip = card1 == null ? null : Descendants<Border>(card1)
+                .FirstOrDefault(b => b.ToolTip is string tip && tip.Contains("拖动"));
+            Check("分组卡片有拖动手柄（SizeAll 光标 + 提示）",
+                grip != null && grip.Cursor == Cursors.SizeAll && grip.ToolTip is string tipText && tipText.Contains("拖动"),
+                grip?.ToolTip?.ToString() ?? "未找到手柄");
+            if (card1 != null && grip != null && card2 != null)
+            {
+                Point from = Center(Rect(grip));
+                Rect g2Rect = Rect(card2);
+                Point to = new(g2Rect.Left + g2Rect.Width / 2, g2Rect.Top + g2Rect.Height * 0.82);
+                MoveTo(from);
+                Pump(win, 120);
+                MouseDown(win);
+                MoveSteps(win, from, to, steps: 18);
+                Pump(win, 180);
+                bool indicator = ghost.Children.OfType<Border>()
+                    .Any(b => b.Visibility == Visibility.Visible && Math.Abs(b.Height - 3) < 0.2);
+                Check("拖动分组时显示插入指示线", indicator,
+                    string.Join(",", ghost.Children.OfType<Border>().Select(b => $"{b.Height:F0}/{b.Visibility}")));
+                Check("拖动中源分组卡片半透明", card1.Opacity < 0.9, card1.Opacity.ToString("F2"));
+                SaveShot(win, Path.Combine(_shotDir, "01-group-drag-indicator.png"));
+                MouseUp(win);
+                Pump(win, 260);
+            }
+
+            Check("分组拖动后内存顺序 g2,g1,g3,g4", CurrentGroupOrder(panels, "s1") == "g2,g1,g3,g4",
+                CurrentGroupOrder(panels, "s1"));
+            Check("分组拖动后界面顺序 g2,g1,g3,g4", CardOrder(view) == "g2,g1,g3,g4", CardOrder(view));
+            Check("分组顺序已立即写入 panel.json", DiskGroupOrder(configPath, "s1") == "g2,g1,g3,g4",
+                DiskGroupOrder(configPath, "s1"));
+            Check("落位后指示线已清理", !ghost.Children.OfType<Border>().Any(b => Math.Abs(b.Height - 3) < 0.2));
+
+            // ============ ② 同组磁贴拖动重排：ids[0] 拖到 ids[2] 后面 ============
+            var g1Card = Card(view, "g1");
+            var sourceTile = g1Card == null ? null : Tile(g1Card, ids[0]);
+            var ontoTile = g1Card == null ? null : Tile(g1Card, ids[2]);
+            Check("g1 磁贴可见", sourceTile != null && ontoTile != null);
+            if (sourceTile != null && ontoTile != null)
+            {
+                Point from = Center(Rect(sourceTile));
+                Rect target = Rect(ontoTile);
+                Point to = new(target.Left + target.Width * 0.78, target.Top + target.Height / 2);
+                MoveTo(from);
+                Pump(win, 120);
+                MouseDown(win);
+                MoveSteps(win, from, to, steps: 14);
+                Pump(win, 120);
+                MouseUp(win);
+                Pump(win, 260);
+            }
+            Check("同组磁贴重排：a1 到 a3 后",
+                CurrentGroupActions(panels, "s1", "g1") == $"{ids[1]},{ids[2]},{ids[0]},{ids[3]}",
+                CurrentGroupActions(panels, "s1", "g1"));
+            Check("同组重排不改分组顺序", CardOrder(view) == "g2,g1,g3,g4", CardOrder(view));
+
+            // ============ ③ 拖动中滚轮滚动 + 下边缘自动滚动 + Esc 取消不写 ============
+            scroll.ScrollToTop();
+            win.UpdateLayout();
+            Pump(win, 160);
+            var g2Card = Card(view, "g2");
+            var wheelSource = g2Card == null ? null : Tile(g2Card, ids[4]);
+            Check("滚轮测试源磁贴可见", wheelSource != null);
+            if (wheelSource != null)
+            {
+                Point from = Center(Rect(wheelSource));
+                Rect detailRect = Rect(scroll);
+                Point mid = new(detailRect.Left + detailRect.Width * 0.55, detailRect.Top + detailRect.Height * 0.42);
+                MoveTo(from);
+                Pump(win, 100);
+                MouseDown(win);
+                MoveSteps(win, from, mid, steps: 14);
+                Pump(win, 120);
+
+                double beforeWheel = scroll.VerticalOffset;
+                MoveTo(mid);
+                Pump(win, 60);
+                mouse_event(Wheel, 0, 0, unchecked((uint)-120), IntPtr.Zero);
+                Pump(win, 180);
+                mouse_event(Wheel, 0, 0, unchecked((uint)-120), IntPtr.Zero);
+                Pump(win, 200);
+                double afterWheel = scroll.VerticalOffset;
+                Check("拖动中滚轮滚动右侧容器", afterWheel > beforeWheel + 10, $"offset {beforeWheel:F1} -> {afterWheel:F1}");
+                Check("滚轮滚动后幽灵仍在", ghost.Children.Count > 0, ghost.Children.Count.ToString());
+
+                Point edge = new(detailRect.Left + detailRect.Width * 0.55, detailRect.Bottom - 18);
+                MoveTo(edge);
+                Pump(win, 100);
+                double beforeAuto = scroll.VerticalOffset;
+                Pump(win, 520);
+                double afterAuto = scroll.VerticalOffset;
+                Check("靠近下边缘自动向下滚动", afterAuto > beforeAuto + 10, $"offset {beforeAuto:F1} → {afterAuto:F1}");
+
+                SaveShot(win, Path.Combine(_shotDir, "02-auto-scroll-dragging.png"));
+                RaiseEscape(win);
+                Pump(win, 180);
+                Check("Esc 取消不写模型", CurrentGroupActions(panels, "s1", "g2") == $"{ids[4]},{ids[5]},{ids[6]},{ids[7]}",
+                    CurrentGroupActions(panels, "s1", "g2"));
+                Check("Esc 取消后幽灵已清理", ghost.Children.Count == 0, ghost.Children.Count.ToString());
+
+                double stopped = scroll.VerticalOffset;
+                Pump(win, 360);
+                Check("Esc 取消后自动滚动计时器停止", Math.Abs(scroll.VerticalOffset - stopped) < 1.0,
+                    $"{stopped:F1} → {scroll.VerticalOffset:F1}");
+            }
+
+            // ============ ④ 悬停左侧场景栏自动切换 + 跨场景落位 ============
+            scroll.ScrollToTop();
+            win.UpdateLayout();
+            Pump(win, 160);
+            var scene2Row = sceneList.Children.OfType<Button>().FirstOrDefault(b => b.CommandParameter as string == "s2");
+            var crossSource = Card(view, "g2") is { } g2First ? Tile(g2First, ids[4]) : null;
+            Check("悬停测试的场景行 / 源磁贴都在", scene2Row != null && crossSource != null);
+            if (scene2Row != null && crossSource != null)
+            {
+                Point from = Center(Rect(crossSource));
+                Point row = Center(Rect(scene2Row));
+                MoveTo(from);
+                Pump(win, 100);
+                MouseDown(win);
+                MoveSteps(win, from, row, steps: 20);
+                Pump(win, 120);
+
+                double hoverOffset = scroll.VerticalOffset;
+                Check("悬停左侧场景栏不会触发右侧自动滚动", Math.Abs(scroll.VerticalOffset - hoverOffset) < 0.5,
+                    $"{hoverOffset:F1} → {scroll.VerticalOffset:F1}");
+
+                // 刚到 0.3s：还没到 0.65s 阈值，仍在原场景。
+                Pump(win, 260);
+                Check("悬停未到阈值不切换场景", SelectedKey(view) == "s1", SelectedKey(view));
+                Check("悬停左侧时右侧详情未误滚动", Math.Abs(scroll.VerticalOffset - hoverOffset) < 0.5,
+                    $"{hoverOffset:F1} → {scroll.VerticalOffset:F1}");
+
+                Pump(win, 480);
+                Check("悬停约 0.65s 后切到场景二", SelectedKey(view) == "s2", SelectedKey(view));
+                Check("切换后右侧显示场景二的目标分组", CardOrder(view) == "g20", CardOrder(view));
+                Check("切换后幽灵仍在（拖动未中断）", ghost.Children.Count > 0, ghost.Children.Count.ToString());
+                SaveShot(win, Path.Combine(_shotDir, "03-scene-hover-switched.png"));
+
+                var targetCard = Card(view, "g20");
+                var targetGrid = targetCard == null ? null : Descendants<TileGridPanel>(targetCard).FirstOrDefault();
+                Check("切换后目标分组网格可见", targetGrid != null);
+                if (targetGrid != null)
+                {
+                    Rect gridRect = Rect(targetGrid);
+                    Point drop = new(gridRect.Left + Math.Min(24, gridRect.Width * 0.08),
+                        gridRect.Top + Math.Min(30, gridRect.Height * 0.5));
+                    MoveSteps(win, row, drop, steps: 16);
+                    Pump(win, 180);
+                    MouseUp(win);
+                    Pump(win, 320);
+                }
+            }
+
+            Check("跨场景落盘：源分组移除了动作",
+                CurrentGroupActions(panels, "s1", "g2") == $"{ids[5]},{ids[6]},{ids[7]}",
+                CurrentGroupActions(panels, "s1", "g2"));
+            Check("跨场景落盘：目标分组插入到开头",
+                CurrentGroupActions(panels, "s2", "g20") == $"{ids[4]},{ids[33]},{ids[34]}",
+                CurrentGroupActions(panels, "s2", "g20"));
+            Check("跨场景落位后当前仍是场景二", SelectedKey(view) == "s2", SelectedKey(view));
+            SaveShot(win, Path.Combine(_shotDir, "04-cross-scene-dropped.png"));
+
+            // ============ ⑤ 重读配置 + 重新打开面板管理 + 超级面板顺序同步 ============
+            win.Close();
+            Pump(null, 120);
+
+            Call(panels, "Reload");
+            Check("从 panel.json 重读后分组顺序一致", CurrentGroupOrder(panels, "s1") == "g2,g1,g3,g4",
+                CurrentGroupOrder(panels, "s1"));
+            Check("从 panel.json 重读后跨场景移动仍在",
+                CurrentGroupActions(panels, "s2", "g20") == $"{ids[4]},{ids[33]},{ids[34]}",
+                CurrentGroupActions(panels, "s2", "g20"));
+
+            var reopenView = new PanelManageView();
+            var reopen = new Window
+            {
+                WindowStyle = WindowStyle.None,
+                ResizeMode = ResizeMode.NoResize,
+                ShowInTaskbar = false,
+                Topmost = true,
+                Left = 50,
+                Top = 40,
+                Width = 720,
+                Height = 600,
+                Background = Brushes.White,
+                Content = reopenView,
+            };
+            reopen.Show();
+            Pump(reopen, 100);
+            reopenView.SelectScene("s1");
+            reopenView.Reload();
+            reopen.UpdateLayout();
+            Pump(reopen, 260);
+            Check("重开面板管理分组顺序一致", CardOrder(reopenView) == "g2,g1,g3,g4", CardOrder(reopenView));
+            reopen.Close();
+            Pump(null, 100);
+
+            Type panelType = Lt.GetType("LTools.Views.SuperPanelWindow", true)!;
+            var super = (Window)Activator.CreateInstance(panelType, Any, null, new object?[] { null, 0, 0 }, null)!;
+            super.WindowStartupLocation = WindowStartupLocation.Manual;
+            super.Left = 120;
+            super.Top = 80;
+            super.Width = 760;
+            super.Height = 560;
+            super.Show();
+            Pump(super, 360);
+            var globalGroups = (StackPanel)GetField(super, "GlobalGroups")!;
+            string superOrder = string.Join(",", globalGroups.Children.OfType<StackPanel>()
+                .Where(block => block.Tag is PanelGroupDto)
+                .Select(block => ((PanelGroupDto)block.Tag).Id));
+            Check("超级面板按新顺序显示分组", superOrder == "g2,g1,g3,g4", superOrder);
+            SaveShot(super, Path.Combine(_shotDir, "05-superpanel-order.png"));
+            super.Close();
+            Pump(null, 120);
+            _ = app;
+        }
+        catch (Exception ex)
+        {
+            Check("未抛异常", false, ex.ToString());
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { /* 临时目录 */ }
+        }
+
+        Console.WriteLine();
+        Console.WriteLine($"结果：pass={_pass} fail={_fail}");
+        try
+        {
+            File.WriteAllText(Path.Combine(_shotDir, "smoke-result.txt"),
+                $"pass={_pass} fail={_fail} at {DateTime.Now:yyyy-MM-dd HH:mm:ss}\n", Encoding.UTF8);
+        }
+        catch { /* 证据写失败不影响退出码 */ }
+        return _fail == 0 ? 0 : 1;
+    }
+
+    private static PanelGroupDto Group(string id, string name, string[] actions) =>
+        new() { Id = id, Name = name, Actions = actions.ToList() };
+
+    private static string CardOrder(PanelManageView view)
+    {
+        var host = (StackPanel)view.FindName("DetailHost")!;
+        return string.Join(",", host.Children.OfType<Border>()
+            .Where(b => b.Tag is PanelGroupDto)
+            .Select(b => ((PanelGroupDto)b.Tag).Id));
+    }
+
+    private static Border? Card(PanelManageView view, string groupId)
+    {
+        var host = (StackPanel)view.FindName("DetailHost")!;
+        return host.Children.OfType<Border>()
+            .FirstOrDefault(b => b.Tag is PanelGroupDto g && g.Id == groupId);
+    }
+
+    private static Button? Tile(Border card, string actionId)
+    {
+        var grid = Descendants<TileGridPanel>(card).FirstOrDefault();
+        if (grid == null) return null;
+        foreach (var btn in grid.Children.OfType<Button>())
+        {
+            if (btn.Tag?.GetType().GetProperty("ActionId")?.GetValue(btn.Tag) as string == actionId)
+                return btn;
+        }
+        return null;
+    }
+
+    private static string SelectedKey(PanelManageView view) =>
+        (string)view.GetType().GetField("_selectedKey", Any)!.GetValue(view)!;
+
+    private static string CurrentGroupOrder(Type panels, string sceneId)
+    {
+        var config = (PanelConfig)Get(panels, "Current")!;
+        var scene = config.Global.Scenes.FirstOrDefault(s => s.Id == sceneId);
+        return string.Join(",", scene?.Groups.Select(g => g.Id) ?? Array.Empty<string>());
+    }
+
+    private static string CurrentGroupActions(Type panels, string sceneId, string groupId)
+    {
+        var config = (PanelConfig)Get(panels, "Current")!;
+        var scene = config.Global.Scenes.Concat(config.Context.Scenes).FirstOrDefault(s => s.Id == sceneId);
+        var group = scene?.Groups.FirstOrDefault(g => g.Id == groupId);
+        return string.Join(",", group?.Actions ?? new List<string>());
+    }
+
+    private static string DiskGroupOrder(string configPath, string sceneId)
+    {
+        string file = Path.Combine(Path.GetDirectoryName(configPath)!, "configs", "panel.json");
+        using var doc = JsonDocument.Parse(File.ReadAllText(file, Encoding.UTF8));
+        var scenes = doc.RootElement.GetProperty("Panel").GetProperty("Global").GetProperty("Scenes");
+        foreach (var scene in scenes.EnumerateArray())
+        {
+            if (scene.GetProperty("Id").GetString() != sceneId) continue;
+            return string.Join(",", scene.GetProperty("Groups").EnumerateArray()
+                .Select(g => g.GetProperty("Id").GetString()));
+        }
+        return "";
+    }
+
+    private static IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject
+    {
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T match) yield return match;
+            foreach (var nested in Descendants<T>(child)) yield return nested;
+        }
+    }
+
+    // ============ 真鼠标 / 键盘 / 截图 / 泵 ============
+
+    private static void MouseDown(Window win)
+    {
+        mouse_event(LeftDown, 0, 0, 0, IntPtr.Zero);
+        Pump(win, 160);
+    }
+
+    private static void MouseUp(Window win)
+    {
+        mouse_event(LeftUp, 0, 0, 0, IntPtr.Zero);
+        Pump(win, 220);
+    }
+
+    private static void MoveSteps(Window win, Point from, Point to, int steps)
+    {
+        for (int i = 1; i <= steps; i++)
+        {
+            double t = i / (double)steps;
+            MoveTo(new Point(from.X + (to.X - from.X) * t, from.Y + (to.Y - from.Y) * t));
+            Pump(win, 24);
+        }
+        MoveTo(to);
+        Pump(win, 90);
+    }
+
+    private static void RaiseEscape(Window win)
+    {
+        var source = PresentationSource.FromVisual(win)!;
+        var args = new KeyEventArgs(Keyboard.PrimaryDevice, source, Environment.TickCount, Key.Escape)
+        {
+            RoutedEvent = Keyboard.PreviewKeyDownEvent,
+        };
+        win.RaiseEvent(args);
+    }
+
+    private static void Pump(Window? window, int ms)
+    {
+        Dispatcher dispatcher = window?.Dispatcher ?? Dispatcher.CurrentDispatcher;
+        var frame = new DispatcherFrame();
+        var stop = new DispatcherTimer(TimeSpan.FromMilliseconds(ms), DispatcherPriority.Background,
+            (_, _) => frame.Continue = false, dispatcher);
+        stop.Start();
+        Dispatcher.PushFrame(frame);
+        stop.Stop();
+    }
+
+    private static void SaveShot(Window window, string path)
+    {
+        try
+        {
+            var dpi = VisualTreeHelper.GetDpi(window);
+            var bmp = new RenderTargetBitmap(
+                (int)Math.Ceiling(window.ActualWidth * dpi.DpiScaleX),
+                (int)Math.Ceiling(window.ActualHeight * dpi.DpiScaleY),
+                96 * dpi.DpiScaleX, 96 * dpi.DpiScaleY, PixelFormats.Pbgra32);
+            bmp.Render(window);
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(bmp));
+            using var file = File.Create(path);
+            encoder.Save(file);
+            Console.WriteLine("截图：" + path);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("截图失败：" + ex.Message);
+        }
+    }
+
+    // ============ 反射 / 断言 / Win32 ============
+
+    private static object? Call(Type type, string name, params object?[] args) =>
+        Find(type, name, args.Length).Invoke(null, args);
+
+    private static object? Get(Type type, string name) => type.GetProperty(name, Any)!.GetValue(null);
+
+    private static object? GetField(object instance, string name) =>
+        instance.GetType().GetField(name, Any)?.GetValue(instance);
+
+    private static MethodInfo Find(Type type, string name, int count) =>
+        type.GetMethods(Any).FirstOrDefault(m => m.Name == name && m.GetParameters().Length == count)
+        ?? throw new MissingMethodException(type.Name + "." + name + "/" + count);
+
+    private static void Check(string name, bool ok, string? detail = null)
+    {
+        if (ok) _pass++;
+        else _fail++;
+        Console.WriteLine($"{(ok ? "PASS" : "FAIL")} {name}{(string.IsNullOrEmpty(detail) ? "" : $"  [{detail}]")}");
+    }
+
+    private static void MoveTo(Point p) => SetCursorPos((int)Math.Round(p.X), (int)Math.Round(p.Y));
+
+    /// <summary>元素在屏幕上的物理像素矩形（PointToScreen 是物理像素，尺寸按 DPI 换算）。</summary>
+    private static Rect Rect(FrameworkElement e)
+    {
+        try
+        {
+            var origin = e.PointToScreen(new Point(0, 0));
+            var scale = VisualTreeHelper.GetDpi(e);
+            return new Rect(origin, new Size(e.ActualWidth * scale.DpiScaleX, e.ActualHeight * scale.DpiScaleY));
+        }
+        catch
+        {
+            return System.Windows.Rect.Empty;
+        }
+    }
+
+    private static Point Center(Rect r) => new(r.Left + r.Width / 2, r.Top + r.Height / 2);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetCursorPos(int x, int y);
+
+    [DllImport("user32.dll")]
+    private static extern void mouse_event(uint flags, int dx, int dy, uint data, IntPtr extra);
+}

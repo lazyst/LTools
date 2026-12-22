@@ -35,6 +35,9 @@ public partial class PanelManageView : UserControl
     private bool _loading = true;      // 构造期间 XAML 设 Minimum/Maximum 也会触发 ValueChanged
     private bool _rulesExpanded;       // 匹配条件默认折叠（方案 3：规则折叠、动作管理常驻）
     private TileDragSort? _tileDrag;
+    private GroupDragSort? _groupDrag;
+    private SceneHoverDragSwitch? _sceneHover;
+    private bool _sceneHoverHintShown;
     private TextBox? _sceneNameBox;    // 右侧场景名输入框（右键「重命名场景」用）
     private readonly Dictionary<PanelGroupDto, TextBox> _groupNameBoxes = new();
     private string _reloadSignature = "";
@@ -55,9 +58,15 @@ public partial class PanelManageView : UserControl
         // 首次 Loaded 只补建拖动实例，不重建详情区（切页 / 导入由 Reload 重建，避免首次建页刷两遍）。
         Loaded += (_, _) =>
         {
-            if (_tileDrag == null) EnsureTileDrag();
+            if (_tileDrag == null || _groupDrag == null || _sceneHover == null) EnsureTileDrag();
         };
-        Unloaded += (_, _) => _thresholdTimer.Stop();
+        Unloaded += (_, _) =>
+        {
+            _thresholdTimer.Stop();
+            _sceneHover?.Reset();
+            if (_tileDrag?.IsActive == true) _tileDrag.Cancel();
+            if (_groupDrag?.IsActive == true) _groupDrag.Cancel();
+        };
 
         // 空白处右键（照 Quicker）：列表空白新建场景，详情空白新建分组 / 添加动作
         SceneList.ContextMenu = BuildSceneListBlankMenu();

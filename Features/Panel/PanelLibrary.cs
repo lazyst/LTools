@@ -317,26 +317,54 @@ internal static class PanelLibrary
             : $"{r.Area} · {r.SceneName} · {r.GroupName}"));
     }
 
-    /// <summary>移动磁贴（同一分组内重排 / 跨分组移动）。</summary>
-    public static void MoveAction(PanelGroupDto from, int fromIndex, PanelGroupDto to, int toIndex)
+    /// <summary>
+    /// 移动磁贴（同一分组内重排 / 跨分组 / 跨场景移动）。
+    /// 目标分组已有同一个动作引用时不重复添加（只移除源引用，保持目标里那一处的位置）。
+    /// </summary>
+    /// <returns>模型是否发生改动（无变化 / 越界返回 false）。</returns>
+    public static bool MoveAction(PanelGroupDto from, int fromIndex, PanelGroupDto to, int toIndex)
     {
-        if (fromIndex < 0 || fromIndex >= from.Actions.Count) return;
+        if (from == null || to == null) return false;
+        if (fromIndex < 0 || fromIndex >= from.Actions.Count) return false;
         string id = from.Actions[fromIndex];
         int insert = Math.Clamp(toIndex, 0, to.Actions.Count);
 
         if (ReferenceEquals(from, to))
         {
-            if (fromIndex == insert || fromIndex + 1 == insert) return;
+            if (fromIndex == insert || fromIndex + 1 == insert) return false;
             from.Actions.RemoveAt(fromIndex);
             if (insert > fromIndex) insert--;
             from.Actions.Insert(Math.Clamp(insert, 0, from.Actions.Count), id);
         }
         else
         {
+            bool alreadyThere = to.Actions.Exists(a => string.Equals(a, id, StringComparison.Ordinal));
             from.Actions.RemoveAt(fromIndex);
-            to.Actions.Insert(insert, id);
+            if (!alreadyThere)
+                to.Actions.Insert(Math.Clamp(insert, 0, to.Actions.Count), id);
         }
         Save();
+        ConfigStore.NotifyChanged();   // 面板结构变了：已打开的面板 / 设置页跟着刷新
+        return true;
+    }
+
+    /// <summary>
+    /// 调整同一场景内的分组顺序（<paramref name="toIndex"/> 是移除源分组后的最终下标）。
+    /// 原地改列表并立即保存；超级面板按 <see cref="Revision"/> 重建后顺序一致。
+    /// </summary>
+    /// <returns>顺序是否发生改动。</returns>
+    public static bool MoveGroup(List<PanelGroupDto> groups, int fromIndex, int toIndex)
+    {
+        if (groups == null || fromIndex < 0 || fromIndex >= groups.Count) return false;
+        int insert = Math.Clamp(toIndex, 0, groups.Count - 1);
+        if (insert == fromIndex) return false;
+
+        var group = groups[fromIndex];
+        groups.RemoveAt(fromIndex);
+        groups.Insert(Math.Clamp(insert, 0, groups.Count), group);
+        Save();
+        ConfigStore.NotifyChanged();   // 分组顺序变了：超级面板 / 其它设置页跟着刷新
+        return true;
     }
 
     // —— 内部 ——

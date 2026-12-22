@@ -96,13 +96,28 @@
 
 ## 4. 拖动排序
 
-`Views/Controls/TileDragSort.cs` + `DragFx` / `DragVisuals`：4px 起拖、源位置虚线占位、幽灵跟随、实时插入、
-220ms 让位、Esc 取消。面板与面板管理共用一套。
+`Views/Controls/DragSortBase.cs` 统一输入会话（4px 起拖、Window 鼠标捕获、Esc 取消、拖拽中滚轮、右侧容器上下边缘自动滚动、结束停表清理）；
+子类只算几何与提交：`TileDragSort`（磁贴：虚线占位 + 幽灵 + 220ms 让位 + `TileLayout.InsertIndex`）、
+`GroupDragSort`（面板管理分组手柄：半透明源卡 + 主色插入指示线 + `PanelDragLayout.GroupDrop`）。
+`DragFx` / `DragVisuals` 提供幽灵与让位动画。面板与面板管理共用 `TileDragSort`。
 
 - `ReleaseMouseCapture()` 会同步派发挂起的 MouseMove：清理状态必须在释放**之前**，提交要有重入保护。
-- 幽灵不要用 `RenderTargetBitmap` 快照（个别环境空白），由 `TileGhostBody` 现建同款内容。
+- 幽灵不要用 `RenderTargetBitmap` 快照（个别环境空白），磁贴由 `TileGhostBody` 现建同款内容；分组卡用快照。
 - 落点按容器矩形算（`ContainsPoint`），别用 `InputHitTest` / `IsMouseOver`（占位是 `IsHitTestVisible=false`，
   会穿过去导致占位闪）。
+- 拖拽中滚轮与自动滚动封装在 `DragAutoScroll`（纯计算 `DragScrollMath` / `EdgeScrollState`）：窗口
+  `PreviewMouseWheel` 仅在拖动中、指针位于 `AutoScrollHost` 内时接管并滚动该容器，滚完立刻重算落点；
+  指针进入容器上 / 下 `EdgeZone` 后按距离渐进滚动，带 `Hysteresis` 滞回，到顶 / 到底 / 离开容器 / 横向移出
+  （如左侧场景栏）即停。面板管理把 `DetailScroll` 设为 `AutoScrollHost`；超级面板不设，保留原生滚轮。
+- 分组卡片左侧手柄起拖（不抢名称 TextBox）；`PanelLibrary.MoveGroup` 原地改场景分组列表并立即 `Save` +
+  `ConfigStore.NotifyChanged`，`Revision` 让超级面板显示顺序同步。
+- 拖动磁贴悬停左侧场景栏：`SceneHoverState.SwitchDelayMs`（650ms，0.5–0.8s 区间唯一常量）到点后
+  `SceneHoverDragSwitch` 请求切场景；切换重建详情后 `TileDragSort.ResetTargetAfterRebuild` 丢掉旧占位，
+  下一次鼠标移动按新场景网格重新找槽位，幽灵不中断。指针在左侧栏不算右侧容器范围，不触发自动滚动。
+- 移动语义（`PanelLibrary.MoveAction`）：同组重排 / 跨组 / 跨场景移动引用；目标分组已有同一个动作引用时
+  只移除源引用、不重复添加（与 `Normalize` 的组内唯一口径一致）。
+- 纯逻辑在 `--selftest --filter panelDrag`（分组几何 / 滚轮与边缘状态机 / 悬停阈值 / 移动落盘）；
+  真鼠标轨迹与落盘同步靠 `tests/PanelManageDragSmoke`（原超级面板拖放回归仍是 `tests/PanelDragSmoke`）。
 
 ## 5. 复制 / 粘贴
 
@@ -145,6 +160,13 @@
 
 `Views/Controls/PanelManageView`：左侧场景列表、右侧详情；匹配条件默认折叠成一行摘要；动作管理（分组 + 磁贴）常驻。
 切场景重置折叠态，新建上下文 / 子场景直接展开。分组名同样可见可编辑。
+
+- **分组排序**：分组卡片左侧手柄按住拖动（SizeAll 光标 + 幽灵 + 主色插入指示线），松手立即写回并重建；
+  提示行写明「按住分组左侧手柄拖动可调整顺序，松开立即保存」。名输入框、铅笔、删除按钮不参与起拖。
+- **磁贴跨场景**：拖动磁贴到左侧场景行停留约 0.65s 自动切换（行先浅灰高亮 + 底部提示），右侧详情切到
+  该场景后继续拖动、松手按目标分组落位；切场景不写模型，Esc / 落在无效区域不写。
+- **滚动**：拖动磁贴 / 分组时右侧 `DetailScroll` 支持滚轮滚动与上下边缘自动滚动（详见 §4）。
+- 右边场景名、匹配条件折叠 / 展开、分组重命名 / 右键菜单 / 删除、添加分组 / 磁贴、`.ltact` 拖入等原入口不变。
 
 「禁止弹出」页（`PanelManageView` 的 `PageBlocked`）列 `PanelConfig.Blocked`：手动填进程名（如 `game.exe`）或完整路径回车 / 点「添加」，
 也可「点选窗口…」走既有窗口点选器（`SystemPickerDialog.PickWindow` / `WindowPickOverlay`）直接取光标下窗口的 exe 文件名

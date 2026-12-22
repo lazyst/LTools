@@ -184,6 +184,19 @@ internal static class DragFx
         overlay.Visibility = Visibility.Visible;
     }
 
+    /// <summary>元素相对窗口的矩形（自动滚动判断指针是否落在容器内用）；不在可视树里返回 null。</summary>
+    public static Rect? BoundsInWindow(FrameworkElement target, Visual window)
+    {
+        if (!target.IsVisible || target.ActualWidth <= 0 || target.ActualHeight <= 0) return null;
+        try
+        {
+            var topLeft = target.TransformToAncestor(window).Transform(new Point(0, 0));
+            return new Rect(topLeft, target.RenderSize);
+        }
+        catch (InvalidOperationException) { return null; }
+        catch (ArgumentException) { return null; }
+    }
+
     /// <summary>元素在 <paramref name="layer"/> 坐标系里的矩形；元素不在可视树里返回 null。</summary>
     public static Rect? BoundsIn(FrameworkElement target, Canvas layer, Visual window)
     {

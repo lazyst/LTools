@@ -22,37 +22,36 @@ internal sealed class PanelTileRef
 /// <summary>
 /// 磁贴拖动排序（照 Quicker 面板）：位移超过 4px 才进入拖动；源磁贴变成虚线占位，
 /// 快照幽灵居中跟随光标；光标移到哪个槽位就实时把占位插到那里，其余磁贴做 220ms 让位动画；
-/// 松手提交（同组重排 / 跨组移动），Esc 取消并还原。
+/// 松手提交（同组重排 / 跨组 / 跨场景移动），Esc 取消并还原。
 /// </summary>
 /// <remarks>
+/// <para>
 /// 纯视觉重排：拖动期间只移动 <see cref="Panel.Children"/> 里的占位，不写模型；
 /// 松手时按占位所在分组与位置调用 <see cref="PanelLibrary.MoveAction"/>，然后由调用方重建磁贴
 /// （源磁贴拖动开始时就被摘掉，必须重建才能恢复）。
+/// </para>
+/// <para>
+/// 输入会话（4px 阈值 / 捕获 / 滚轮 / 自动滚动 / Esc）来自 <see cref="DragSortBase"/>；
+/// 面板管理页把右侧滚动容器交给 <see cref="DragSortBase.AutoScrollHost"/>，
+/// 跨场景悬停切换由调用方订阅 <see cref="PointerMoved"/> 驱动。
+/// </para>
 /// </remarks>
-internal sealed class TileDragSort
+internal sealed class TileDragSort : DragSortBase
 {
-    private const double DragThreshold = 4;
     private const double DeadZone = 10;
 
-    private readonly Window _window;
-    private readonly Canvas _layer;
     private readonly FrameworkElement _root;
-    private readonly DragVisuals _visuals;
 
     private Button? _source;
     private PanelTileRef? _sourceRef;
     private PanelGroupDto? _sourceGroup;
     private int _sourceIndex;
-    private Point _origin;
-    private bool _pending;
-    private bool _dragging;
-    private bool _overNothing;
+    private double _holeWidth = 1;
+    private double _holeHeight = 1;
 
     private Rectangle? _hole;
     private TileGridPanel? _holePanel;
-
-    /// <summary>是否允许开始拖动（例如面板搜索中禁止拖动）。</summary>
-    public Func<bool>? AllowDrag { get; set; }
+    private bool _overNothing;
 
     /// <summary>
     /// 幽灵内容工厂：给磁贴生成「和原磁贴一样的内容」，幽灵直接用它而不是栅格化快照
@@ -60,25 +59,12 @@ internal sealed class TileDragSort
     /// </summary>
     public Func<PanelTileRef, FrameworkElement?>? GhostBody { get; set; }
 
-    /// <summary>拖动结束（提交或取消）后调用；调用方应重建磁贴。</summary>
-    public Action? Finished { get; set; }
+    /// <summary>拖动中指针移动（窗口坐标）；面板管理页用它做左侧场景栏悬停切换。</summary>
+    public Action<Point>? PointerMoved { get; set; }
 
-    public bool IsDragging => _dragging;
-
-    public bool IsPending => _pending;
-
-    public bool IsActive => _pending || _dragging;
-
-    public TileDragSort(Window window, Canvas layer, FrameworkElement root)
+    public TileDragSort(Window window, Canvas layer, FrameworkElement root) : base(window, layer)
     {
-        _window = window;
-        _layer = layer;
         _root = root;
-        _visuals = new DragVisuals(window, layer);
-
-        window.PreviewMouseMove += OnMouseMove;
-        window.PreviewMouseLeftButtonUp += OnMouseUp;
-        window.PreviewKeyDown += OnKeyDown;
     }
 
     /// <summary>给一个可拖动磁贴挂上按下处理（不吞事件，未拖动时按钮照常触发 Click）。</summary>
@@ -94,97 +80,109 @@ internal sealed class TileDragSort
         if (e.ChangedButton != MouseButton.Left) return;
         if (sender is not Button tile || tile.Tag is not PanelTileRef r) return;
         if (AllowDrag?.Invoke() == false) return;
+        if (IsActive) return;
 
         _source = tile;
         _sourceRef = r;
         _sourceGroup = r.Group;
         _sourceIndex = r.Index;
-        _origin = e.GetPosition(_window);
-        _pending = true;
-        _dragging = false;
+        Arm(e.GetPosition(Window));
         // 不设 Handled：按住没动时交给 Button 走 Click
-    }
-
-    private void OnMouseMove(object sender, MouseEventArgs e)
-    {
-        if (!IsActive) return;
-
-        // 拖动中左键已松开但还没收到 MouseUp：什么都不做，等 MouseUp。
-        // （窗口持有鼠标捕获，松手事件一定会送到；在这里抢着提交会因为
-        //   ReleaseMouseCapture 派发的挂起 MouseMove 而重入，提交两次。）
-        if (e.LeftButton != MouseButtonState.Pressed)
-        {
-            if (!_dragging) ClearPending();
-            return;
-        }
-
-        var p = e.GetPosition(_window);
-        if (!_dragging)
-        {
-            if (Math.Abs(p.X - _origin.X) < DragThreshold && Math.Abs(p.Y - _origin.Y) < DragThreshold)
-                return;
-            if (!StartDrag(p)) return;
-        }
-
-        _visuals.MoveGhost(p);
-        UpdateHole(p);
-        e.Handled = true;
-    }
-
-    private void OnMouseUp(object sender, MouseButtonEventArgs e)
-    {
-        if (e.ChangedButton != MouseButton.Left) return;
-        if (_dragging)
-        {
-            Commit();
-            e.Handled = true;
-        }
-        else
-        {
-            ClearPending();
-        }
-    }
-
-    private void OnKeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Key != Key.Escape || !IsActive) return;
-        Cancel();
-        e.Handled = true;
     }
 
     // ============ 拖动 ============
 
-    private bool StartDrag(Point p)
+    protected override bool TryStartDrag(Point p)
     {
         if (_source == null || _sourceRef == null || _sourceGroup == null) return false;
         var panel = VisualTree.FindAncestor<TileGridPanel>(_source);
-        if (panel == null) { ClearPending(); return false; }
+        if (panel == null)
+        {
+            ClearPendingCore();
+            return false;
+        }
 
         // 快照必须在源磁贴还在可视树里、且未被摘掉之前做
-        _visuals.ShowGhost(_source, p, GhostBody?.Invoke(_sourceRef));
+        _holeWidth = Math.Max(1, _source.ActualWidth);
+        _holeHeight = Math.Max(1, _source.ActualHeight);
+        Visuals.ShowGhost(_source, p, GhostBody?.Invoke(_sourceRef));
 
-        _hole = DragFx.CreateHole();
-        _hole.Width = Math.Max(1, _source.ActualWidth);
-        _hole.Height = Math.Max(1, _source.ActualHeight);
+        var hole = DragFx.CreateHole();
+        hole.Width = _holeWidth;
+        hole.Height = _holeHeight;
 
         int childIndex = panel.Children.IndexOf(_source);
-        if (childIndex < 0) { _visuals.End(); ClearPending(); return false; }
-        panel.Children.Remove(_source);
-        panel.Children.Insert(childIndex, _hole);
+        if (childIndex < 0)
+        {
+            Visuals.End();
+            ClearPendingCore();
+            return false;
+        }
 
+        panel.Children.Remove(_source);
+        panel.Children.Insert(childIndex, hole);
+        _hole = hole;
         _holePanel = panel;
         _overNothing = false;
-        _pending = false;
-        _dragging = true;
-        _window.CaptureMouse();
-        _window.UpdateLayout();
         return true;
+    }
+
+    protected override void UpdateDragCore(Point p) => UpdateHole(p);
+
+    protected override void OnPointerMoved(Point p) => PointerMoved?.Invoke(p);
+
+    protected override void CommitDragCore()
+    {
+        if (_overNothing || _hole == null || _holePanel?.Tag is not PanelGroupDto targetGroup) return;
+        if (!_root.IsAncestorOf(_holePanel) || !_holePanel.Children.Contains(_hole)) return;
+
+        int k = _holePanel.Children.IndexOf(_hole);   // 源磁贴已被摘掉，k = 去掉源后的插入位置
+        if (k < 0) return;
+
+        // 同一分组内 k 已经是「去掉源后」的下标；MoveAction 对同组按「源还在列表」的插入语义换算。
+        if (ReferenceEquals(targetGroup, _sourceGroup) && k == _sourceIndex) return;
+
+        int to = ReferenceEquals(targetGroup, _sourceGroup)
+            ? (k >= _sourceIndex ? k + 1 : k)
+            : k;
+        PanelLibrary.MoveAction(_sourceGroup!, _sourceIndex, targetGroup, to);
+    }
+
+    protected override void CleanupDragCore()
+    {
+        RemoveHole();
+        _overNothing = false;
+        _source = null;
+        _sourceRef = null;
+        _sourceGroup = null;
+    }
+
+    protected override void ClearPendingCore()
+    {
+        _source = null;
+        _sourceRef = null;
+        _sourceGroup = null;
+    }
+
+    /// <summary>
+    /// 右侧详情整表重建（例如拖动中悬停左侧场景自动切换）后调用：
+    /// 旧占位已随旧详情一起摘掉，丢掉旧可视引用；下一次鼠标移动会按新场景的网格重新找槽位。
+    /// </summary>
+    public void ResetTargetAfterRebuild()
+    {
+        if (!IsActive) return;
+        RemoveHole();
+        _overNothing = false;
     }
 
     private void UpdateHole(Point p)
     {
-        if (_hole == null || _holePanel == null) return;
-        if (IsInDeadZone(p)) return;
+        if (_hole == null || _holePanel == null
+            || !_root.IsAncestorOf(_holePanel)
+            || !_holePanel.Children.Contains(_hole))
+            RemoveHole();
+        else if (IsInDeadZone(p))
+            return;
 
         var target = FindPanel(p);
         if (target == null)
@@ -195,7 +193,23 @@ internal sealed class TileDragSort
 
         _overNothing = false;
         int index = InsertIndexAt(target, p);
-        MoveHole(target, index);
+        if (_hole == null || _holePanel == null)
+            InsertHole(target, index);
+        else
+            MoveHole(target, index);
+    }
+
+    private void InsertHole(TileGridPanel target, int index)
+    {
+        RemoveHole();
+        var hole = DragFx.CreateHole();
+        hole.Width = _holeWidth;
+        hole.Height = _holeHeight;
+        index = Math.Clamp(index, 0, target.Children.Count);
+        target.Children.Insert(index, hole);
+        _hole = hole;
+        _holePanel = target;
+        Window.UpdateLayout();
     }
 
     private void MoveHole(TileGridPanel target, int index)
@@ -204,7 +218,7 @@ internal sealed class TileDragSort
         if (ReferenceEquals(target, _holePanel) && index == _holePanel.Children.IndexOf(_hole)) return;
 
         var affected = new HashSet<TileGridPanel> { _holePanel, target };
-        var old = DragFx.CapturePositions(affected.SelectMany(ActionTiles), _window);
+        var old = DragFx.CapturePositions(affected.SelectMany(ActionTiles), Window);
 
         _holePanel.Children.Remove(_hole);
         index = Math.Clamp(index, 0, target.Children.Count);
@@ -218,83 +232,26 @@ internal sealed class TileDragSort
         }
 
         _holePanel = target;
-        _window.UpdateLayout();
-        DragFx.AnimateFrom(old, _window);
+        Window.UpdateLayout();
+        DragFx.AnimateFrom(old, Window);
+    }
+
+    private void RemoveHole()
+    {
+        if (_hole != null && _hole.Parent is Panel parent)
+            parent.Children.Remove(_hole);
+        _hole = null;
+        _holePanel = null;
     }
 
     private bool IsInDeadZone(Point p)
     {
         if (_hole == null) return false;
-        var rect = DragFx.BoundsIn(_hole, _layer, _window);
+        var rect = DragFx.BoundsIn(_hole, Layer, Window);
         if (rect is not { } r) return false;
         // 光标还在源槽位附近 ±10px：不重排，避免抖动
         return p.X >= r.X - DeadZone && p.X <= r.Right + DeadZone
                && p.Y >= r.Y - DeadZone && p.Y <= r.Bottom + DeadZone;
-    }
-
-    private bool _finishing;
-
-    private void Commit()
-    {
-        // 收敛保护：Cleanup 里的 ReleaseMouseCapture() 会同步派发挂起的 MouseMove，
-        // 重入时不能再提交一次（否则会把后面那个磁贴也挪走）。
-        if (_finishing) return;
-        _finishing = true;
-        try
-        {
-            if (!_overNothing && _hole != null && _holePanel?.Tag is PanelGroupDto targetGroup)
-            {
-                int k = _holePanel.Children.IndexOf(_hole);   // 源磁贴已被摘掉，k = 去掉源后的插入位置
-                if (k >= 0 && (!ReferenceEquals(targetGroup, _sourceGroup) || k != _sourceIndex))
-                {
-                    int to = ReferenceEquals(targetGroup, _sourceGroup)
-                        ? (k >= _sourceIndex ? k + 1 : k)    // 换回「源还在列表里」的插入语义
-                        : k;
-                    PanelLibrary.MoveAction(_sourceGroup!, _sourceIndex, targetGroup, to);
-                }
-            }
-
-            Cleanup();
-            Finished?.Invoke();   // 源磁贴已被摘掉，任何一次拖动结束都要重建
-        }
-        finally
-        {
-            _finishing = false;
-        }
-    }
-
-    /// <summary>取消拖动（Esc）：不写模型，重建后源磁贴回到原位。</summary>
-    public void Cancel()
-    {
-        if (!IsActive || _finishing) return;
-        Cleanup();
-        Finished?.Invoke();
-    }
-
-    private void ClearPending()
-    {
-        _pending = false;
-        _source = null;
-        _sourceRef = null;
-    }
-
-    private void Cleanup()
-    {
-        // 先落状态再放鼠标捕获：释放捕获会同步重入鼠标事件，那时 IsActive 必须已是 false
-        _pending = false;
-        _dragging = false;
-        _source = null;
-        _sourceRef = null;
-        _holePanel = null;
-        _overNothing = false;
-
-        _window.ReleaseMouseCapture();
-        if (_hole != null)
-        {
-            (_hole.Parent as Panel)?.Children.Remove(_hole);
-            _hole = null;
-        }
-        _visuals.End();
     }
 
     // ============ 命中 / 槽位 ============
@@ -331,7 +288,7 @@ internal sealed class TileDragSort
     {
         try
         {
-            var topLeft = _root.TransformToAncestor(_window).Transform(new Point(0, 0));
+            var topLeft = _root.TransformToAncestor(Window).Transform(new Point(0, 0));
             var r = new Rect(topLeft, _root.RenderSize);
             r.Inflate(12, 12);
             return !r.Contains(p);
@@ -344,7 +301,7 @@ internal sealed class TileDragSort
         if (!panel.IsVisible || panel.ActualWidth <= 0) return null;
         try
         {
-            var topLeft = panel.TransformToAncestor(_window).Transform(new Point(0, 0));
+            var topLeft = panel.TransformToAncestor(Window).Transform(new Point(0, 0));
             return new Rect(topLeft, panel.RenderSize);
         }
         catch (InvalidOperationException) { return null; }
@@ -367,7 +324,7 @@ internal sealed class TileDragSort
         var tiles = ActionTiles(panel).ToList();
         if (tiles.Count == 0) return 0;
 
-        var pt = _window.TranslatePoint(windowPoint, panel);
+        var pt = Window.TranslatePoint(windowPoint, panel);
         var rects = new List<Rect>(tiles.Count);
         foreach (var t in tiles)
             rects.Add(t.TransformToAncestor(panel).TransformBounds(new Rect(t.RenderSize)));

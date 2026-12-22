@@ -54,6 +54,7 @@ public partial class PanelManageView : UserControl
         var btn = new Button
         {
             Style = (Style)FindResource("SceneRowBtn"),
+            CommandParameter = scene.Id,
             // 选中实底；悬停时保持实底，未选中用浅灰
             Tag = FindResource(selected ? "BorderBrush" : "HoverBgBrush"),
             Background = selected ? (Brush)FindResource("BorderBrush") : Brushes.Transparent,
@@ -131,6 +132,7 @@ public partial class PanelManageView : UserControl
         var btn = new Button
         {
             Style = (Style)FindResource("SceneRowBtn"),
+            CommandParameter = CommonKey,
             Tag = FindResource(selected ? "BorderBrush" : "HoverBgBrush"),
             Background = selected ? (Brush)FindResource("BorderBrush") : Brushes.Transparent,
             FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal,
