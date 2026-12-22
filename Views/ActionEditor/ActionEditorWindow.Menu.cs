@@ -4,6 +4,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Threading;
 using LTools.Core.Actions;
 using LTools.Features;
 using LTools.Views.Controls;
@@ -34,6 +35,21 @@ public partial class ActionEditorWindow
     private void StepList_ContextMenuOpening(object sender, ContextMenuEventArgs e) =>
         StepList.ContextMenu = BuildStepMenu(RowAt(e.OriginalSource as DependencyObject));
 
+    /// <summary>当前正在打开 / 正在淡出的编辑器右键菜单（用来判断点击后是否还要等 Closed）。</summary>
+    private ContextMenu? _openEditorMenu;
+
+    /// <summary>建一份编辑器菜单，并记住它的开 / 关状态（点击延后要靠这个判断菜单是否还在收）。</summary>
+    private ContextMenu NewEditorMenu()
+    {
+        var menu = new ContextMenu();
+        menu.Opened += (_, _) => _openEditorMenu = menu;
+        menu.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_openEditorMenu, menu)) _openEditorMenu = null;
+        };
+        return menu;
+    }
+
     /// <summary>按当前行现建一份菜单（冒烟也直接调它，不用伪造右键事件）。</summary>
     private ContextMenu BuildStepMenu(StepRow? row)
     {
@@ -43,7 +59,7 @@ public partial class ActionEditorWindow
             StepList.SelectedItem = row;
         }
 
-        var menu = new ContextMenu();
+        var menu = NewEditorMenu();
         List<StepRow> selected = SelectedRows();
         bool multi = row?.Step != null && selected.Count > 1 && selected.Contains(row);
 
@@ -58,8 +74,8 @@ public partial class ActionEditorWindow
             Item(menu, AllDisabled(selected) ? $"启用选中的 {count} 步" : $"跳过选中的 {count} 步",
                 ToggleDisabledSelected, "Space");
             menu.Items.Add(new Separator());
-            menu.Items.Add(InsertUnitMenu("在上方插入动作单元", row!.Owner!, row.Index));
-            menu.Items.Add(InsertUnitMenu("在下方插入动作单元", row.Owner!, row.Index + 1));
+            menu.Items.Add(InsertUnitMenu(menu, "在上方插入动作单元", row!.Owner!, row.Index));
+            menu.Items.Add(InsertUnitMenu(menu, "在下方插入动作单元", row.Owner!, row.Index + 1));
             menu.Items.Add(new Separator());
             Item(menu, $"删除选中的 {count} 步", DeleteSelected);
         }
@@ -81,8 +97,8 @@ public partial class ActionEditorWindow
             Item(menu, "粘贴步骤（文本）", PasteStepsFromText,
                 "Ctrl+Shift+V", ClipboardHasText());
             menu.Items.Add(new Separator());
-            menu.Items.Add(InsertUnitMenu("在上方插入动作单元", row.Owner, row.Index));
-            menu.Items.Add(InsertUnitMenu("在下方插入动作单元", row.Owner, row.Index + 1));
+            menu.Items.Add(InsertUnitMenu(menu, "在上方插入动作单元", row.Owner, row.Index));
+            menu.Items.Add(InsertUnitMenu(menu, "在下方插入动作单元", row.Owner, row.Index + 1));
             menu.Items.Add(new Separator());
             Item(menu, "只运行这一步", RunSelected);
             Item(menu, "从此行试运行", () =>
@@ -132,7 +148,7 @@ public partial class ActionEditorWindow
                 "Ctrl+V", _stepClipboard.Count > 0);
             Item(menu, "粘贴步骤（文本）到此处", PasteStepsFromText,
                 "Ctrl+Shift+V", ClipboardHasText());
-            menu.Items.Add(InsertUnitMenu("插入动作单元到此处", row.Owner, row.Index));
+            menu.Items.Add(InsertUnitMenu(menu, "插入动作单元到此处", row.Owner, row.Index));
         }
         else
         {
@@ -142,7 +158,7 @@ public partial class ActionEditorWindow
                 "Ctrl+Shift+V", ClipboardHasText());
             Item(menu, "复制整份动作为文本", CopyStepsAsText, "Ctrl+Shift+C",
                 _program.Steps.Count > 0);
-            menu.Items.Add(InsertUnitMenu("在末尾插入动作单元", _program.Steps, _program.Steps.Count));
+            menu.Items.Add(InsertUnitMenu(menu, "在末尾插入动作单元", _program.Steps, _program.Steps.Count));
             menu.Items.Add(new Separator());
             Item(menu, "全部展开", ExpandAll, enabled: _collapsed.Count > 0);
             Item(menu, "折叠所有块", CollapseAll, enabled: _program.Steps.Count > 0);
@@ -154,7 +170,7 @@ public partial class ActionEditorWindow
     /// <summary>工具箱里某个动作单元的小菜单：插入并填参数 / 只插入默认参数。</summary>
     private ContextMenu BuildUnitMenu(UnitSpec spec)
     {
-        var menu = new ContextMenu();
+        var menu = NewEditorMenu();
         Item(menu, "插入并填参数", () => AddStep(spec.Key));
         Item(menu, "只插入（默认参数）", () =>
         {
@@ -171,7 +187,7 @@ public partial class ActionEditorWindow
     }
 
     /// <summary>按分类列全部可插步骤的单元，点了就插到 <paramref name="list"/> 的第 <paramref name="index"/> 项之前。</summary>
-    private static MenuItem InsertUnitMenu(string header, List<Step> list, int index)
+    private MenuItem InsertUnitMenu(ContextMenu menu, string header, List<Step> list, int index)
     {
         var root = MenuFx.Create(header);
 
@@ -182,7 +198,7 @@ public partial class ActionEditorWindow
         {
             var category = MenuFx.Create(group.Key.Length == 0 ? "其它" : group.Key);
             foreach (var unit in group.OrderBy(u => u.Spec.Name, StringComparer.CurrentCulture))
-                category.Items.Add(UnitItem(unit.Spec, list, index));
+                category.Items.Add(UnitItem(menu, unit.Spec, list, index));
 
             root.Items.Add(category);
         }
@@ -190,15 +206,15 @@ public partial class ActionEditorWindow
         return root;
     }
 
-    private static MenuItem UnitItem(UnitSpec spec, List<Step> list, int index)
+    private MenuItem UnitItem(ContextMenu menu, UnitSpec spec, List<Step> list, int index)
     {
         var item = new MenuItem { Header = spec.Name, ToolTip = spec.Key };
-        item.Click += (_, _) => ((ActionEditorWindow)Window.GetWindow(item)!)
-            .AddStepAt(spec.Key, list, index, openDrawer: true);
+        item.Click += (_, _) => InvokeAfterMenuClosed(menu,
+            () => AddStepAt(spec.Key, list, index, openDrawer: true));
         return item;
     }
 
-    private static void Item(ContextMenu menu, string header, Action click,
+    private void Item(ContextMenu menu, string header, Action click,
         string? gesture = null, bool enabled = true)
     {
         var item = new MenuItem
@@ -207,9 +223,73 @@ public partial class ActionEditorWindow
             IsEnabled = enabled,
         };
         if (!string.IsNullOrEmpty(gesture)) item.InputGestureText = gesture;
-        item.Click += (_, _) => click();
+        item.Click += (_, _) => InvokeAfterMenuClosed(menu, click);
         menu.Items.Add(item);
     }
+
+    /// <summary>
+    /// 菜单项点击后先等菜单真的收起来，再执行命令（下一 Dispatcher 周期）。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 不能拿 <see cref="ContextMenu.IsOpen"/> 判断「已经收好」：真实点击时 WPF 在
+    /// <c>PreviewClick</c> 里就把 IsOpen 置 false 去启动关闭，Popup 还要淡出
+    /// （<c>SystemParameters.MenuPopupAnimationKey</c>，通常 150–250ms）才真正收起、
+    /// 才触发 <c>Closed</c>。以前添加步骤 / 打开对话框 / 重建列表都同步跑在 Click 里，
+    /// 会卡住这段关闭动画，用户看到的就是「点了菜单不立刻收、不跟手」。
+    /// </para>
+    /// <para>
+    /// 所以这里等 <c>Closed</c>（菜单没开时直接排到后台），再在 Dispatcher 后台优先级执行；
+    /// 同时记住点击时的动作 / 目标 / 子动作上下文，关窗或期间切了目标就丢弃这次过期请求。
+    /// </para>
+    /// </remarks>
+    private void InvokeAfterMenuClosed(ContextMenu menu, Action action)
+    {
+        ActionProgram program = _program;
+        EditorTarget target = _target;
+        SubActionDef? subDef = _subDef;
+        bool local = _isLocalSub;
+
+        void Run()
+        {
+            if (_closed || !IsLoaded) return;
+            if (!ReferenceEquals(_program, program) || _target != target
+                || !ReferenceEquals(_subDef, subDef) || _isLocalSub != local) return;
+            action();
+        }
+
+        if (!ReferenceEquals(_openEditorMenu, menu))
+        {
+            // 菜单本来就没开，或已经彻底收完了：没有关闭过程可等。
+            DeferMenuAction(Run);
+            return;
+        }
+
+        bool done = false;
+        DispatcherTimer? timeout = null;
+
+        void Finish()
+        {
+            if (done) return;
+            done = true;
+            menu.Closed -= OnClosed;
+            timeout?.Stop();
+            DeferMenuAction(Run);
+        }
+
+        void OnClosed(object? sender, EventArgs e) => Finish();
+
+        menu.Closed += OnClosed;
+        if (menu.IsOpen) menu.IsOpen = false;
+
+        // 兜底：Closed 理论上一定来；万一被别处摘掉 / 没触发，别把命令吞了。
+        timeout = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromSeconds(1) };
+        timeout.Tick += (_, _) => Finish();
+        timeout.Start();
+    }
+
+    private void DeferMenuAction(Action action) =>
+        Dispatcher.BeginInvoke(action, DispatcherPriority.Background);
 
     // ============ 复制 / 粘贴 / 复制一份 / 批量删除与跳过 ============
 

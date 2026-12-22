@@ -88,7 +88,9 @@
 - 多选：`SelectionMode=Extended`；按住已选中行拖动 = 整组移动；`DragRowsFor` 是唯一判定；
   落位统一 `MoveStepsTo`（保持相对顺序、拒绝拖进自己分支、顺序没变不记撤销）。
 - 删除跳过「被另一个选中步骤包含」的后代；行内按钮按 `DataContext` 认行，不能只看选中项。
-- 右键菜单在 `PreviewMouseRightButtonDown` 里装好（在 `ContextMenuOpening` 里现赋第一次不会弹）。
+- 右键菜单在 `PreviewMouseRightButtonDown` 里装好（在 `ContextMenuOpening` 里现赋第一次不会弹）；
+  菜单项点击后先让菜单收完（等 `Closed`，再排到 Dispatcher 后台）才执行添加 / 打开抽屉 / 重建列表，
+  避免重活卡住菜单关闭动画（`InvokeAfterMenuClosed`）；关窗或期间切了目标就丢弃过期请求。
 - 起拖时先落定状态再 `Mouse.Capture(null)`（释放会同步派发挂起的 MouseMove）。
 
 ### 3.1 视觉语言（步骤行）

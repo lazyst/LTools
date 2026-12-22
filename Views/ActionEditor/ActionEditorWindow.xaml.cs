@@ -117,6 +117,8 @@ public partial class ActionEditorWindow : Window
     private Border? _insertLine;
     private (List<Step> List, int Index)? _dropTarget;
 
+    private bool _closed;
+
     // 从工具箱拖动作单元进步骤列表（松手按默认参数直接插入）
     private UnitSpec? _unitSpec;
     private FrameworkElement? _unitSource;
@@ -278,6 +280,7 @@ public partial class ActionEditorWindow : Window
         // 关窗时别把正在跑的试运行留在后台（它会继续操作键鼠）。
         Closed += (_, _) =>
         {
+            _closed = true;
             _toolboxSearchDebounce.Cancel();
             StopCategoryNavTimers();   // 别让「等布局再滚」的一次性计时器去碰已经关掉的窗口
             _traceFlush?.Stop();

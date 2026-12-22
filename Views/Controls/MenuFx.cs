@@ -68,8 +68,12 @@ internal static class MenuFx
     internal static MenuItem Create(object header)
     {
         var mi = new MenuItem { Header = header };
-        mi.Click += (_, _) =>
+        mi.Click += (_, e) =>
         {
+            // 只认这一项自己：子菜单里叶子项的 Click 会沿逻辑树冒泡到父项，
+            // 不拦住会把父菜单重新展开一遍（同步布局几十毫秒，正好卡住菜单关闭）。
+            if (!ReferenceEquals(e.OriginalSource, mi)) return;
+
             // 点击优先于预测锥：用户在通道里明确点了一项，就让它展开，别被 Tick / Arm 收回去
             MenuCone.Override(mi);
             mi.IsSubmenuOpen = true;

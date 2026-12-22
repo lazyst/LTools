@@ -131,6 +131,7 @@ internal static partial class Program
         StepRowVisualSection();
         StepGroupSection();
         ParallelOutSection();
+        StepMenuSection();
         SubActionJumpSection();
         MouseDragSection();
         SpecialValuesSection();
