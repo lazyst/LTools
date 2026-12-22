@@ -90,6 +90,7 @@ internal static class ActionSchema
                     ["out"] = new JsonObject
                     {
                         ["type"] = "object",
+                        ["description"] = "父变量 → 分支变量（键 = 父运行变量，值 = 分支变量；写法 父变量 = 分支变量）",
                         ["additionalProperties"] = new JsonObject { ["type"] = "string" },
                     },
                 },

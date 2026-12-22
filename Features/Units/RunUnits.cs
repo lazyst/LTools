@@ -421,10 +421,10 @@ internal static class RunUnits
 
                 foreach (var pair in branches[i].Out)
                 {
-                    string key = (pair.Key ?? "").Trim();
-                    string target = (pair.Value ?? "").Trim();
-                    if (key.Length == 0 || target.Length == 0) continue;
-                    if (result.Variables.TryGetValue(key, out Value? value) && value != null)
+                    string target = (pair.Key ?? "").Trim();
+                    string source = (pair.Value ?? "").Trim();
+                    if (target.Length == 0 || source.Length == 0) continue;
+                    if (result.Variables.TryGetValue(source, out Value? value) && value != null)
                         ctx.Scope.Set(target, value);
                 }
             }

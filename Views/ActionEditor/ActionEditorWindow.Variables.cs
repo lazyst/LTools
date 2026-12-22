@@ -546,8 +546,8 @@ public partial class ActionEditorWindow
             count++;
         }
 
-        // 并行分支的输出映射：`out.分支变量=父变量`。两个方向都可能被改：
-        // 键是分支里写的变量（也在变量表里），值是合并到的父变量；只改值会留下取不到的空结果。
+        // 并行分支的输出映射：`out.父变量=分支变量`。两个方向都可能被改：
+        // 键是合并到的父变量，值是分支里写的变量；只改一端会留下取不到或写不进的结果。
         foreach (ParallelBranch branch in step.Branches)
         {
             foreach (string key in branch.Out.Keys.ToList())

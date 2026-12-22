@@ -54,7 +54,7 @@ public static class StepText
     /// <summary><c>elif</c> 关键字：「否则如果」那一支的头。</summary>
     public const string ElifKeyword = "elif";
 
-    /// <summary><c>branch</c> 关键字：并行分支的头（名称 + <c>out.键=变量</c>）。</summary>
+    /// <summary><c>branch</c> 关键字：并行分支的头（名称 + <c>out.父变量=分支变量</c>）。</summary>
     public const string BranchKeyword = "branch";
 
     // ============ 写 ============
@@ -160,11 +160,11 @@ public static class StepText
                 }
                 foreach (var pair in branch.Out.OrderBy(p => p.Key, StringComparer.Ordinal))
                 {
-                    // 空键 / 空目标都不写：写出来是 `out.k=`，再解析会当成语法错误，文本往返就断了。
-                    string key = (pair.Key ?? "").Trim();
-                    string value = (pair.Value ?? "").Trim();
-                    if (key.Length == 0 || value.Length == 0) continue;
-                    sb.Append(" out.").Append(key).Append('=').Append(value);
+                    // 空父变量 / 空分支变量都不写：写出来是 `out.k=`，再解析会当成语法错误，文本往返就断了。
+                    string parent = (pair.Key ?? "").Trim();
+                    string source = (pair.Value ?? "").Trim();
+                    if (parent.Length == 0 || source.Length == 0) continue;
+                    sb.Append(" out.").Append(parent).Append('=').Append(source);
                 }
                 sb.Append('\n');
                 line++;
@@ -511,7 +511,7 @@ public static class StepText
             Frame target = stack[^1];
             if (target.IsParallel)
             {
-                error = $"第 {no} 行：「{target.Owner?.Unit}」的子步骤要先写 branch（每支一行 branch 名称 out.键=变量）";
+                error = $"第 {no} 行：「{target.Owner?.Unit}」的子步骤要先写 branch（每支一行 branch 名称 out.父变量=分支变量）";
                 return false;
             }
             if (target.ItemIndent < 0) target.ItemIndent = indent;
@@ -760,7 +760,7 @@ public static class StepText
         return true;
     }
 
-    /// <summary>解析 <c>branch</c> 头：JSON 字符串名称（或裸词）+ 若干 <c>out.键=变量</c>。</summary>
+    /// <summary>解析 <c>branch</c> 头：JSON 字符串名称（或裸词）+ 若干 <c>out.父变量=分支变量</c>。</summary>
     private static bool TryParseBranchHead(string text, out ParallelBranch branch, out string? error)
     {
         branch = new ParallelBranch();
@@ -781,7 +781,7 @@ public static class StepText
             }
             else
             {
-                // 裸词名称；`out.键=变量` 不是名称（未命名分支带 out 时接着往下读）。
+                // 裸词名称；`out.父变量=分支变量` 不是名称（未命名分支带 out 时接着往下读）。
                 int start = i;
                 string token = ReadToken(text, ref i);
                 if (token.StartsWith("out.", StringComparison.OrdinalIgnoreCase)) i = start;
@@ -797,15 +797,17 @@ public static class StepText
             string token = ReadToken(text, ref i);
             if (!token.StartsWith("out.", StringComparison.OrdinalIgnoreCase))
             {
-                error = $"分支头只认 out.键=变量（不认识「{token}」）";
+                error = $"分支头只认 out.父变量=分支变量（不认识「{token}」）";
                 return false;
             }
 
             string pair = token[4..];
             int eq = pair.IndexOf('=');
-            if (eq <= 0 || eq == pair.Length - 1)
+            if (eq <= 0 || eq == pair.Length - 1 || pair.IndexOf('=', eq + 1) >= 0
+                || pair.Contains("->", StringComparison.Ordinal)
+                || pair.Contains("→", StringComparison.Ordinal))
             {
-                error = "分支输出要写成 out.键=变量";
+                error = "分支输出要写成 out.父变量=分支变量";
                 return false;
             }
 

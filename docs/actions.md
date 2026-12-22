@@ -10,7 +10,7 @@ ActionProgram      Description / Resident / Restart / RestartBackoffMs / OnRepea
 ActionStepDefaults OnFail / DelayMs / Retry / RetryDelayMs（动作级默认；缺省 stop / 0 / 0 / 500）
 Step               Unit / In{} / Out{} / When / Body / Then / Elif[] / Else[] / Branches[]
                    Note / Disabled / OnFail? / DelayMs? / Retry? / RetryDelayMs? / RetryOn
-ParallelBranch     Name / Steps[] / Out{分支变量 → 父变量}
+ParallelBranch     Name / Steps[] / Out{父变量 = 分支变量}
 VariableDef        Key / Type / Default / Label / Direction（local / input / output）
 StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
 ```
@@ -104,8 +104,8 @@ StepArg            literal（含 ${变量} 模板）或 {"var":"a.b[0]"}
 - **等待**：`wait=all` 等全部；`wait=any` 任一支完成就继续（其余支继续跑，不取消）；
   `timeoutMs` 到点停掉未完成的支，写 `state=timeout`，按等待类处理（不算步骤失败）。
 - **失败**：任一支失败 = 整组失败，停掉其余支，错误指明是哪一支。
-- **输出**：每支 `Out` 是「分支里的变量 → 父运行变量」，全部结束后合并；同一父变量被两支写 = 校验 error；
-  左边不是这一支写过的变量 = warning（分支里有 `script.*` / 动态参数单元时静态判不出，整支不提醒）。
+- **输出**：每支 `Out` 是「父变量 = 分支变量」（键 = 父运行变量，值 = 分支里的变量），全部结束后合并；
+  同一父变量被两支写 = 校验 error；右边不是这一支写过的变量 = warning（分支里有 `script.*` / 动态参数单元时静态判不出，整支不提醒）。
 - **控制信号**：分支里禁用 `flow.break / continue / return / stop`（独立运行，作用不到父运行），
   静态与运行时都拦。
 - **试运行**：试运行（含 MCP `staging_run`）里不能开并行——子运行会等父运行的独占输入闸。
@@ -259,7 +259,7 @@ else
 
 ```text
 flow.parallel wait=all timeoutMs=0
-    branch "登录" out.token=savedToken
+    branch "登录" out.savedToken=token
         flow.set name=token value="abc"
     branch "等待"
         flow.delay ms=1000
@@ -268,7 +268,7 @@ flow.parallel wait=all timeoutMs=0
 - 参数按 `InputSpec` 顺序写；声明外的键按名字排序；输出按键排序 → 同一份动作每次写出来完全一样。
 - 文本用 JSON 字符串（中文不转义）；列表 / 对象写紧凑 JSON；`${名}` = 变量。
 - `branch` 只能缩进在「并行」步骤下，第一行是分支名（JSON 字符串；省掉 = 未命名），后面跟若干
-  `out.键=变量`；分支体再缩进一层。`branch` 行不是步骤，不参与步号。
+  `out.父变量=分支变量`；分支体再缩进一层。`branch` 行不是步骤，不参与步号。
 - `@note` / `@disabled` / `@onFail=continue` / `@delay` / `@retry` / `@retryDelay` / `@retryOn` 是步骤附加属性；
   显式写出的四个选项属性就是覆盖动作级默认（即使值等于旧默认值也写），没写 = 跟随动作默认。
 - 整份动作文本的动作头可写 `stepDefaults={"onFail":"continue","delayMs":120,"retry":2,"retryDelayMs":700}`

@@ -18,6 +18,7 @@ internal static class StepTextSuite
         cases.Add(new("steptext", "进度窗：省略可选参数与显式给值", ProgressUnitRoundTrip));
         cases.Add(new("steptext", "否则如果往返与顺序", ElifRoundTrip));
         cases.Add(new("steptext", "步骤组往返与缩进归属", GroupRoundTrip));
+        cases.Add(new("steptext", "并行分支 out 往返（父变量=分支变量）", ParallelBranchRoundTrip));
         cases.Add(new("steptext", "多行条件与 and / or", ConditionsRoundTrip));
         cases.Add(new("steptext", "缩进错误报行号", IndentError));
         cases.Add(new("steptext", "孤立的否则", OrphanElse));
@@ -443,6 +444,29 @@ internal static class StepTextSuite
         Check.True(StepText.TryParse(emptyText, out List<Step> emptyAgain, out string? emptyAgainError),
             "空步骤组写出后应能读回：" + emptyAgainError);
         Check.Equal(emptyText, StepText.Write(emptyAgain), "空步骤组写 → 读 → 写一致");
+    }
+
+    /// <summary>并行分支 out：写成 out.父变量=分支变量，读回按新方向，旧箭头 / 多等号拒绝。</summary>
+    private static void ParallelBranchRoundTrip()
+    {
+        Step parallel = Step.Of("flow.parallel").WithText("wait", "all");
+        var branch = new ParallelBranch { Name = "登录" };
+        branch.Steps.Add(Step.Of("flow.set").WithText("name", "token").WithText("value", "abc"));
+        branch.Out["savedToken"] = "token";
+        parallel.Branches.Add(branch);
+
+        string text = StepText.Write(new[] { parallel });
+        Check.Contains(text, "branch \"登录\" out.savedToken=token", "分支 out 写成 out.父变量=分支变量");
+        Check.True(StepText.TryParse(text, out List<Step> back, out string? error), "分支 out 应能读回：" + error);
+        Check.Equal("token", back[0].Branches[0].Out["savedToken"], "读回方向是父变量 = 分支变量");
+        Check.Equal(text, StepText.Write(back), "并行分支 out 写 → 读 → 写一致");
+
+        Check.False(StepText.TryParse("flow.parallel\n  branch A out.x=y=z", out _, out string? multiError),
+            "分支 out 多写等号应报错");
+        Check.Contains(multiError, "out.父变量=分支变量", "多等号错误说明新方向");
+        Check.False(StepText.TryParse("flow.parallel\n  branch A out.x->y", out _, out string? arrowError),
+            "分支 out 用旧箭头应报错");
+        Check.Contains(arrowError, "out.父变量=分支变量", "旧箭头错误说明只认新写法");
     }
 
     private static void ConditionsRoundTrip()

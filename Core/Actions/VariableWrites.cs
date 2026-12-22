@@ -34,10 +34,10 @@ internal static class VariableWrites
         foreach (var pair in step.Out)
             yield return new WrittenVariable(pair.Value ?? "", pair.Key, IsOutput: true);
 
-        // 并行分支的输出映射（分支变量 → 父变量）也是这一步写出的变量。
+        // 并行分支的输出映射（父变量 → 分支变量）也是这一步写出的父变量。
         foreach (ParallelBranch branch in step.Branches)
             foreach (var pair in branch.Out)
-                yield return new WrittenVariable(pair.Value ?? "", pair.Key, IsOutput: true);
+                yield return new WrittenVariable(pair.Key ?? "", pair.Value ?? "", IsOutput: true);
 
         if (!step.Unit.Equals(SetUnitKey, StringComparison.OrdinalIgnoreCase)) yield break;
 

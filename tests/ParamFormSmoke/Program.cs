@@ -130,6 +130,7 @@ internal static partial class Program
         ElifSection();
         StepRowVisualSection();
         StepGroupSection();
+        ParallelOutSection();
         SubActionJumpSection();
         MouseDragSection();
         SpecialValuesSection();

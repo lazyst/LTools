@@ -312,7 +312,7 @@ internal static class ProgramDiff
 
     private static string BranchOut(ParallelBranch branch) =>
         string.Join(", ", branch.Out.OrderBy(p => p.Key, StringComparer.Ordinal)
-            .Select(p => $"{p.Key}={p.Value}"));
+            .Select(p => ParallelBranchOut.Line(p.Key, p.Value)));
 
     private static void AddStepLine(Step step, int depth, DiffKind kind, List<DiffLine> lines)
     {

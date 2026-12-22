@@ -136,12 +136,17 @@ internal static class StepRowSuite
         Check.True(elseif.Any(p => p.Tone == StepTone.Muted && p.Text == "（未设置条件）"),
             "否则如果没条件时明确提示");
 
-        List<StepSegment> branchRow = StepSummary.BranchSegments("抓取", 1, new[] { "a", "b" });
+        List<StepSegment> branchRow = StepSummary.BranchSegments("抓取", 1,
+            new[] { "savedToken = token", "savedCount = count" });
         Check.True(branchRow.Any(p => p.Tone == StepTone.MarkerStrong && p.Text == "分支"),
             "并行分支显示「分支」");
         Check.True(branchRow.Any(p => p.Text == "「抓取」"), "并行分支显示名字");
-        Check.True(branchRow.Any(p => p.Tone == StepTone.Variable && p.Text == "a、b"),
-            "分支输出用变量语气");
+        Check.True(branchRow.Any(p => p.Tone == StepTone.Variable
+                                      && p.Text == "savedToken = token、savedCount = count"),
+            "分支输出用父变量 = 分支变量，变量语气");
+        Check.False(branchRow.Any(p => p.Text.Contains("→", StringComparison.Ordinal)
+                                       || p.Text.Contains("->", StringComparison.Ordinal)),
+            "分支输出不再出现方向相反的箭头");
 
         List<StepSegment> placeholder = StepSummary.PlaceholderSegments("这一支为空");
         Check.Equal(1, placeholder.Count, "占位行只有提示文字");

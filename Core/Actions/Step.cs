@@ -312,8 +312,9 @@ public sealed class Branch
 /// 「并行」的一支：名称 + 子步骤 + 输出映射。每支是一个独立子运行（<c>flow.parallel</c>）。
 /// </summary>
 /// <remarks>
-/// <see cref="Out"/> 是「分支里的变量名 → 父运行的变量名」。只有等这一支跑完（不是超时取消 /
-/// 任一分支收尾后还在跑）才把这个变量带回父运行；未声明的输出丢弃。
+/// <see cref="Out"/> 是「父运行的变量名 → 分支里的变量名」（父变量 = 分支变量）。
+/// 只有等这一支跑完（不是超时取消 / 任一分支收尾后还在跑）才把这个变量带回父运行；
+/// 未声明的输出丢弃。
 /// </remarks>
 public sealed class ParallelBranch
 {
@@ -325,7 +326,7 @@ public sealed class ParallelBranch
     [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
     public List<Step> Steps { get; } = new();
 
-    /// <summary>分支变量名 → 父运行变量名（不写则这一支什么都不带回）。</summary>
+    /// <summary>父运行变量名 → 分支变量名（键是父变量、值是分支变量；不写则这一支什么都不带回）。</summary>
     [JsonPropertyName("out")]
     [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
     public Dictionary<string, string> Out { get; } = new(StringComparer.OrdinalIgnoreCase);

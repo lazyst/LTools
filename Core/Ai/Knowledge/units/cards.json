@@ -998,7 +998,7 @@
     "flow.parallel": {
       "aliases": ["并行", "parallel", "同时跑"],
       "summary": "几段步骤各自在子运行里同时跑；wait=all/any，超时 state=timeout 不算失败。",
-      "pitfalls": ["分支里不能用 flow.break / continue / return / stop，也不能再嵌套 run.start 的父运行。", "两支写同一个父变量是校验错误；要合并结果先在分支里写自己的变量，再在分支 out 里映射。", "试运行里不能开并行；只在「并发运行」档可用。"],
+      "pitfalls": ["分支里不能用 flow.break / continue / return / stop，也不能再嵌套 run.start 的父运行。", "分支 out 写成父变量 = 分支变量（JSON 键是父变量、值是分支变量）；两支写同一个父变量是校验错误，先在分支里写自己的变量再映射。", "试运行里不能开并行；只在「并发运行」档可用。"],
       "refs": ["fields/conditions", "skills/flows"],
       "example": {
         "name": "两支同时跑",
@@ -1015,8 +1015,8 @@
                 { "unit": "flow.delay", "in": { "ms": 300 } },
                 { "unit": "ui.toast", "in": { "text": "分支一完成" } }
               ] },
-              { "name": "取前台窗口", "steps": [
-                { "unit": "window.foreground", "out": { "title": "activeTitle" } }
+              { "name": "取前台窗口", "out": { "activeTitle": "branchTitle" }, "steps": [
+                { "unit": "window.foreground", "out": { "title": "branchTitle" } }
               ] }
             ] },
           { "unit": "ui.toast",

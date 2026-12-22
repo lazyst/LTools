@@ -1,56 +1,36 @@
 namespace LTools.Core.Actions;
 
 /// <summary>
-/// 并行分支输出映射的一行写法：<c>分支变量 → 父变量</c>。
-/// 对话框回显 / 步骤行头 / 解析共用同一套名字，方向不会读反。
+/// 并行分支输出映射的一行写法：<c>父变量 = 分支变量</c>。
+/// 对话框回显 / 步骤行头 / 解析共用同一套名字，只认一种分隔符 <c>=</c>，方向不会读反。
 /// </summary>
 internal static class ParallelBranchOut
 {
-    /// <summary>界面与步骤行头用的箭头。</summary>
-    public const string Arrow = "→";
-
     /// <summary>一行要写成的样子（提示 / 报错文案用）。</summary>
-    public const string Shape = "分支变量 → 父变量";
+    public const string Shape = "父变量 = 分支变量";
 
-    /// <summary>一行里认的分隔符：<c>=</c>（旧写法）、<c>-&gt;</c>、<c>→</c>。</summary>
-    private static readonly string[] Separators = { "->", Arrow, "=" };
-
-    /// <summary>把一处映射写成一行：<c>a1 → a</c>。</summary>
-    public static string Line(string? key, string? target) =>
-        $"{(key ?? "").Trim()} {Arrow} {(target ?? "").Trim()}";
+    /// <summary>把一处映射写成一行：<c>savedToken = token</c>。</summary>
+    public static string Line(string? parent, string? source) =>
+        $"{(parent ?? "").Trim()} = {(source ?? "").Trim()}";
 
     /// <summary>
-    /// 解析一行映射。一行里只许出现一个分隔符，两侧都不能空。
+    /// 解析一行映射：只认一个 <c>=</c>，两侧都不能空；旧箭头写法 <c>-&gt;</c> / <c>→</c> 不再接受。
     /// </summary>
-    public static bool TryParseLine(string? line, out string key, out string target)
+    public static bool TryParseLine(string? line, out string parent, out string source)
     {
-        key = "";
-        target = "";
+        parent = "";
+        source = "";
         string text = (line ?? "").Trim();
         if (text.Length == 0) return false;
+        if (text.Contains("->", StringComparison.Ordinal)
+            || text.Contains("→", StringComparison.Ordinal)) return false;
 
-        int at = -1;
-        int length = 0;
-        foreach (string separator in Separators)
-        {
-            int index = text.IndexOf(separator, StringComparison.Ordinal);
-            if (index < 0) continue;
-            if (at < 0 || index < at || (index == at && separator.Length > length))
-            {
-                at = index;
-                length = separator.Length;
-            }
-        }
-        if (at <= 0) return false;
+        int eq = text.IndexOf('=');
+        if (eq <= 0 || eq == text.Length - 1) return false;
+        if (text.IndexOf('=', eq + 1) >= 0) return false;
 
-        string rest = text[(at + length)..];
-        foreach (string separator in Separators)
-        {
-            if (rest.Contains(separator, StringComparison.Ordinal)) return false;
-        }
-
-        key = text[..at].Trim();
-        target = rest.Trim();
-        return key.Length > 0 && target.Length > 0;
+        parent = text[..eq].Trim();
+        source = text[(eq + 1)..].Trim();
+        return parent.Length > 0 && source.Length > 0;
     }
 }

@@ -792,29 +792,29 @@ internal static class ActionValidator
 
             foreach (var pair in branch.Out)
             {
-                string key = (pair.Key ?? "").Trim();
-                string target = (pair.Value ?? "").Trim();
-                if (key.Length == 0 || target.Length == 0)
+                string parent = (pair.Key ?? "").Trim();
+                string source = (pair.Value ?? "").Trim();
+                if (parent.Length == 0 || source.Length == 0)
                 {
-                    issues.Add(new ActionIssue($"{branchPath}/out/{key}", where, step.Unit, key,
-                        "分支输出要写成「分支里的变量 → 父运行的变量」，不能空着",
+                    issues.Add(new ActionIssue($"{branchPath}/out/{parent}", where, step.Unit, parent,
+                        "分支输出要写成「父变量 = 分支变量」，不能空着",
                         IssueSeverity.error));
                     continue;
                 }
 
-                if (!targets.Add(target))
+                if (!targets.Add(parent))
                 {
-                    issues.Add(new ActionIssue($"{branchPath}/out/{key}", where, step.Unit, target,
-                        $"变量「{target}」被两个分支（或这一步自己的 out）同时写；并行时谁后完成谁覆盖，" +
-                        "结果不确定，换一个目标变量",
+                    issues.Add(new ActionIssue($"{branchPath}/out/{parent}", where, step.Unit, parent,
+                        $"父变量「{parent}」被两个分支（或这一步自己的 out）同时写；并行时谁后完成谁覆盖，" +
+                        "结果不确定，换一个父变量",
                         IssueSeverity.error));
                 }
 
-                // 左边必须是这一支真的写过的变量；拼错时映射永远匹配不上，运行起来静默不带回。
-                if (staticWrites && !written.Contains(key))
+                // 右边必须是这一支真的写过的变量；拼错时映射永远匹配不上，运行起来静默不带回。
+                if (staticWrites && !written.Contains(source))
                 {
-                    issues.Add(new ActionIssue($"{branchPath}/out/{key}", where, step.Unit, key,
-                        $"「{key}」不是这一支写过的变量，这一支不会带回任何值",
+                    issues.Add(new ActionIssue($"{branchPath}/out/{parent}", where, step.Unit, parent,
+                        $"分支输出要写成「父变量 = 分支变量」：分支变量「{source}」不是这一支写过的变量，这一支不会带回任何值",
                         IssueSeverity.warning));
                 }
             }

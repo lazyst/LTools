@@ -37,6 +37,7 @@ internal static class ValidatorSuite
         cases.Add(new("validator", "文件夹参数写成文件路径", FolderParamLooksFile));
         cases.Add(new("validator", "单元自带校验：专属规则与普通单元互不影响", UnitOwnedRules));
         cases.Add(new("validator", "步骤组：空组提醒 / 重试提醒 / out 报错 / 深度 / 并行分支", StepGroupRules));
+        cases.Add(new("validator", "并行分支输出：父变量 = 分支变量 的路径 / 重复 / 来源提醒", ParallelOutRules));
         cases.Add(new("validator", "C# 界面代码 / await 的线程权限提示", ScriptThreadRules));
     }
 
@@ -526,6 +527,60 @@ internal static class ValidatorSuite
                                              && i.Path.StartsWith("/steps/0/branches/1", StringComparison.Ordinal)
                                              && i.Message.Contains("继续下一次", StringComparison.Ordinal)),
             "组内控制信号按后代扫描仍被并行分支规则拦住：" + Describe(branchBad));
+    }
+
+    /// <summary>并行分支输出：键 = 父变量、值 = 分支变量；错误与警告都挂在父变量路径并写明方向。</summary>
+    private static void ParallelOutRules()
+    {
+        static ParallelBranch Branch(string name, string parent, string source)
+        {
+            var branch = new ParallelBranch { Name = name };
+            branch.Out[parent] = source;
+            branch.Steps.Add(Step.Of("flow.delay").WithText("ms", "1"));
+            return branch;
+        }
+
+        Step valid = Step.Of("flow.parallel");
+        ParallelBranch okBranch = Branch("A", "savedToken", "token");
+        okBranch.Steps.Add(Step.Of("flow.set").WithText("name", "token").WithText("value", "x"));
+        valid.Branches.Add(okBranch);
+        ActionValidationResult ok = Validate(Program(Var("savedToken", ValueKind.text), valid));
+        Check.True(ok.Ok && ok.Issues.Count == 0,
+            "父变量 = 分支变量且来源写过：零问题：" + Describe(ok));
+
+        Step emptySource = Step.Of("flow.parallel");
+        emptySource.Branches.Add(Branch("A", "savedToken", ""));
+        ActionValidationResult empty = Validate(Program(Var("savedToken", ValueKind.text), emptySource));
+        Check.True(Has(empty, IssueSeverity.error, "/steps/0/branches/1/out/savedToken"),
+            "空来源报在父变量路径：" + Describe(empty));
+        Check.True(empty.Issues.Any(i => i.Severity == IssueSeverity.error
+                                         && i.Message.Contains("父变量 = 分支变量", StringComparison.Ordinal)),
+            "空来源错误写明父变量 = 分支变量：" + Describe(empty));
+
+        Step duplicate = Step.Of("flow.parallel");
+        duplicate.Branches.Add(Branch("A", "savedToken", "token"));
+        duplicate.Branches.Add(Branch("B", "savedToken", "token"));
+        ActionValidationResult dup = Validate(Program(Var("savedToken", ValueKind.text), duplicate));
+        Check.True(dup.Issues.Any(i => i.Severity == IssueSeverity.error
+                                       && i.Path == "/steps/0/branches/2/out/savedToken"
+                                       && i.Message.Contains("父变量「savedToken」", StringComparison.Ordinal)),
+            "两支写同一父变量按键比较并报在第二支路径：" + Describe(dup));
+
+        Step ownConflict = Step.Of("flow.parallel");
+        ownConflict.Out["state"] = "savedToken";
+        ownConflict.Branches.Add(Branch("A", "savedToken", "token"));
+        ActionValidationResult own = Validate(Program(Var("savedToken", ValueKind.text), ownConflict));
+        Check.True(Has(own, IssueSeverity.error, "/steps/0/branches/1/out/savedToken"),
+            "步骤自身 out 与分支父变量冲突报在分支路径：" + Describe(own));
+
+        Step typo = Step.Of("flow.parallel");
+        typo.Branches.Add(Branch("A", "savedToken", "missing"));
+        ActionValidationResult warning = Validate(Program(Var("savedToken", ValueKind.text), typo));
+        Check.True(warning.Issues.Any(i => i.Severity == IssueSeverity.warning
+                                           && i.Path == "/steps/0/branches/1/out/savedToken"
+                                           && i.Message.Contains("分支变量「missing」", StringComparison.Ordinal)
+                                           && i.Message.Contains("父变量 = 分支变量", StringComparison.Ordinal)),
+            "来源不是这一支写过的变量：按值检查并报在父变量路径：" + Describe(warning));
     }
 
     /// <summary>再次运行策略：非常驻非 notify 报错；action 目标必填且为存在的普通非自身动作；非 action 带目标报错。</summary>

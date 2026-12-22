@@ -151,6 +151,11 @@ internal static class KnowledgeSuite
                                                      pitfall.Contains("body", StringComparison.Ordinal)) &&
                    groupCard.KnowledgeRefs.Contains("skills/flows", StringComparer.OrdinalIgnoreCase),
             "flow.group 卡应写明纯可读分组 / 子步骤放 body / 不是循环，并引用 skills/flows");
+        Check.True(KnowledgePack.Cards.TryGetValue("flow.parallel", out var parallelCard) &&
+                   parallelCard.Pitfalls.Any(pitfall => pitfall.Contains("父变量 = 分支变量", StringComparison.Ordinal)) &&
+                   parallelCard.Example?.ToJsonString().Contains("\"activeTitle\":\"branchTitle\"",
+                       StringComparison.Ordinal) == true,
+            "flow.parallel 卡应写明父变量 = 分支变量并给出分支 out 示例");
     }
 
 

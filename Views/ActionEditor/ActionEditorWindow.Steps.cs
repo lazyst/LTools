@@ -294,7 +294,8 @@ public partial class ActionEditorWindow
                     string name = (branch.Name ?? "").Trim();
                     string title = name.Length == 0 ? $"分支 {b + 1}（未命名）" : $"分支「{name}」";
                     List<string> outputs = branch.Out
-                        .Where(pair => !string.IsNullOrWhiteSpace(pair.Value))
+                        .Where(pair => !string.IsNullOrWhiteSpace(pair.Key)
+                                       && !string.IsNullOrWhiteSpace(pair.Value))
                         .Select(pair => ParallelBranchOut.Line(pair.Key, pair.Value))
                         .ToList();
                     if (outputs.Count > 0) title += " · 输出 " + string.Join("、", outputs);
@@ -695,38 +696,38 @@ public partial class ActionEditorWindow
             return false;
         }
 
-        var outs = new List<(string Key, string Target)>();
+        var outs = new List<(string Parent, string Source)>();
         for (int i = 1; i < typed.Length; i++)
         {
             string line = typed[i].Trim();
             if (line.Length == 0) continue;
 
-            if (!ParallelBranchOut.TryParseLine(line, out string key, out string target))
+            if (!ParallelBranchOut.TryParseLine(line, out string parent, out string source))
             {
                 ToastService.Show(
-                    $"第 {i + 1} 行要写成「{ParallelBranchOut.Shape}」（=、->、→ 都可以）",
+                    $"第 {i + 1} 行要写成「{ParallelBranchOut.Shape}」",
                     "并行分支", 3500, ToastKind.error);
                 return false;
             }
 
-            bool taken = outs.Any(o => string.Equals(o.Target, target, StringComparison.OrdinalIgnoreCase))
-                || owner.Out.Values.Any(v => string.Equals((v ?? "").Trim(), target, StringComparison.OrdinalIgnoreCase))
+            bool taken = outs.Any(o => string.Equals(o.Parent, parent, StringComparison.OrdinalIgnoreCase))
+                || owner.Out.Values.Any(v => string.Equals((v ?? "").Trim(), parent, StringComparison.OrdinalIgnoreCase))
                 || owner.Branches.Any(b => !ReferenceEquals(b, branch)
-                    && b.Out.Values.Any(v => string.Equals((v ?? "").Trim(), target, StringComparison.OrdinalIgnoreCase)));
+                    && b.Out.Keys.Any(k => string.Equals((k ?? "").Trim(), parent, StringComparison.OrdinalIgnoreCase)));
             if (taken)
             {
-                ToastService.Show($"父变量「{target}」被写了两遍（并行时后完成的会覆盖）",
+                ToastService.Show($"父变量「{parent}」被写了两遍（并行时后完成的会覆盖）",
                     "并行分支", 3500, ToastKind.error);
                 return false;
             }
 
-            outs.Add((key, target));
+            outs.Add((parent, source));
         }
 
         if (attached) PushUndo("修改并行分支");
         branch.Name = name;
         branch.Out.Clear();
-        foreach (var (key, target) in outs) branch.Out[key] = target;
+        foreach (var (parent, source) in outs) branch.Out[parent] = source;
         if (attached) ReloadRows();
         return true;
     }

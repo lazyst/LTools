@@ -401,12 +401,12 @@ internal static class Program
         var left = new ParallelBranch { Name = "左" };
         left.Steps.Add(DelayStep(1000));
         left.Steps.Add(SetStep("branchLeft", "L"));
-        left.Out["branchLeft"] = "left";
+        left.Out["left"] = "branchLeft";
 
         var right = new ParallelBranch { Name = "右" };
         right.Steps.Add(DelayStep(1000));
         right.Steps.Add(SetStep("branchRight", "R"));
-        right.Out["branchRight"] = "right";
+        right.Out["right"] = "branchRight";
 
         parallel.Branches.Add(left);
         parallel.Branches.Add(right);

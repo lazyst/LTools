@@ -50,6 +50,9 @@ internal static class SchemaSuite
         Check.Contains(json, "script.csharp", "schema 用注册表里的单元键");
         Check.True(json.Contains("codeFile", StringComparison.Ordinal), "script.csharp 的 codeFile 在 schema 里");
         Check.True(json.Contains("xamlFile", StringComparison.Ordinal), "ui.xaml 的 xamlFile 在 schema 里");
+        var parallelOut = (JsonObject)defs["parallelBranch"]!["properties"]!["out"]!;
+        Check.Contains(parallelOut["description"]?.GetValue<string>() ?? "", "父变量",
+            "并行分支 out 描述写明父变量 = 分支变量");
 
         // 动作级默认步骤选项也在 schema 顶层，步骤的四个选项允许 null（= 跟随动作）。
         JsonObject rootProperties = (JsonObject)schema["properties"]!;
