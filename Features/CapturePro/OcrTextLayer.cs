@@ -41,6 +41,12 @@ internal sealed class OcrTextLine
     public IReadOnlyList<Rgb?> SourceLineTextColors { get; init; } = Array.Empty<Rgb?>();
 
     /// <summary>
+    /// 逐源行原文（与 <see cref="SourceLineQuads"/> 对齐；<c>""</c> = 该源行没有原文）。
+    /// 翻译换字后仍保留源文字，P3 用它按源行量字号上限（不拿译文长度反推源字号）。
+    /// </summary>
+    public IReadOnlyList<string> SourceLineTexts { get; init; } = Array.Empty<string>();
+
+    /// <summary>
     /// 逐源行墨迹框（局部 quad 坐标，与 <see cref="SourceLineQuads"/> 对齐；<c>Rect.Empty</c> = 该源行未测量）。
     /// 合并行 / 键值行回填按各源行墨迹擦除，保留行间进度条 / 虚线引导线 / 表格线。
     /// </summary>
@@ -102,6 +108,7 @@ internal sealed class OcrTextLine
         SourceLineIndices = SourceLineIndices,
         SourceLineQuads = SourceLineQuads,
         SourceLineTextColors = SourceLineTextColors,
+        SourceLineTexts = SourceLineTexts,
         SourceLineInkBounds = SourceLineInkBounds,
         SmartMergeTranslation = SmartMergeTranslation,
         TextColor = TextColor,
@@ -124,6 +131,7 @@ internal sealed class OcrTextLine
         SourceLineIndices = SourceLineIndices,
         SourceLineQuads = SourceLineQuads,
         SourceLineTextColors = SourceLineTextColors,
+        SourceLineTexts = SourceLineTexts,
         SourceLineInkBounds = sourceLineInkBounds ?? SourceLineInkBounds,
         SmartMergeTranslation = SmartMergeTranslation,
         TextColor = TextColor,

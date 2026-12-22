@@ -207,6 +207,7 @@ internal static class OcrTextTransform
                     SourceLineIndices = paragraph.SourceLineIndices,
                     SourceLineQuads = paragraph.SourceLineQuads,
                     SourceLineTextColors = paragraph.SourceLineTextColors,
+                    SourceLineTexts = paragraph.SourceLineTexts,
                     SourceLineInkBounds = paragraph.SourceLineInkBounds,
                     SmartMergeTranslation = paragraph.IsParagraph,
                     TextColor = paragraph.TextColor,
@@ -257,6 +258,7 @@ internal static class OcrTextTransform
         var quads = new List<TextQuad>(layer.Count);
         var sourceQuads = new List<TextQuad>();
         var sourceColors = new List<Rgb?>();
+        var sourceTexts = new List<string>();
         var sourceInks = new List<Rect>();
         var indices = new List<int>();
         for (int i = 0; i < count; i++)
@@ -266,7 +268,7 @@ internal static class OcrTextTransform
             if (i >= layer.Count) continue;
             OcrTextLine member = layer[i];
             quads.Add(member.Quad);
-            AppendSource(member, sourceQuads, sourceColors, sourceInks);
+            AppendSource(member, sourceQuads, sourceColors, sourceInks, sourceTexts, text);
             AppendSourceIndices(member, indices);
         }
 
@@ -286,6 +288,7 @@ internal static class OcrTextTransform
             SourceLineIndices = indices,
             SourceLineQuads = sourceQuads,
             SourceLineTextColors = sourceColors,
+            SourceLineTexts = sourceTexts,
             SourceLineInkBounds = sourceInks,
             SmartMergeTranslation = false,
             TextColor = textColor,
@@ -311,6 +314,7 @@ internal static class OcrTextTransform
             SourceLineIndices = indices,
             SourceLineQuads = source.SourceLineQuads,
             SourceLineTextColors = source.SourceLineTextColors,
+            SourceLineTexts = source.SourceLineTexts,
             SourceLineInkBounds = source.SourceLineInkBounds,
             SmartMergeTranslation = source.SmartMergeTranslation,
             TextColor = source.TextColor,
@@ -321,7 +325,7 @@ internal static class OcrTextTransform
     }
 
     private static void AppendSource(OcrTextLine member, List<TextQuad> quads, List<Rgb?> colors,
-        List<Rect> inks)
+        List<Rect> inks, List<string> texts, string fallbackText)
     {
         if (member.SourceLineQuads.Count > 0)
         {
@@ -330,6 +334,9 @@ internal static class OcrTextTransform
                 quads.Add(member.SourceLineQuads[i]);
                 colors.Add(i < member.SourceLineTextColors.Count ? member.SourceLineTextColors[i] : null);
                 inks.Add(i < member.SourceLineInkBounds.Count ? member.SourceLineInkBounds[i] : Rect.Empty);
+                texts.Add(i < member.SourceLineTexts.Count && !string.IsNullOrEmpty(member.SourceLineTexts[i])
+                    ? member.SourceLineTexts[i]
+                    : i == 0 ? fallbackText : "");
             }
         }
         else
@@ -337,6 +344,7 @@ internal static class OcrTextTransform
             quads.Add(member.Quad);
             colors.Add(member.HasTextColor ? member.TextColor : null);
             inks.Add(member.SourceInkBounds);
+            texts.Add(fallbackText);
         }
     }
 

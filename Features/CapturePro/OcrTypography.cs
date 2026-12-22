@@ -816,11 +816,13 @@ internal static class OcrTypographyEngine
         }
         OcrTextAlignment alignment = InferAlignment(rows, boxWidth, medianRowHeight);
 
-        string sourceText = string.IsNullOrEmpty(line.Text) ? text : line.Text;
-        bool hasSourceInk = rows.Count == 1 && !string.IsNullOrWhiteSpace(sourceText) &&
-                            TrySourceInk(line, boxWidth, boxHeight, out Rect sourceInk);
+        string sourceText = !string.IsNullOrEmpty(line.Text) ? line.Text : text;
+        if (line.SourceLineTexts.Count == 1 && !string.IsNullOrEmpty(line.SourceLineTexts[0]))
+            sourceText = line.SourceLineTexts[0];
+        bool singleSourceInk = rows.Count == 1 && !string.IsNullOrWhiteSpace(sourceText) &&
+                               TrySourceInk(line, boxWidth, boxHeight, out Rect sourceInk);
         double inkCap = double.PositiveInfinity;
-        if (hasSourceInk)
+        if (singleSourceInk)
         {
             // Snow Shot 源行字号 = min(源墨迹宽 / glyph 墨迹宽, 源墨迹高 / glyph 墨迹高)。
             OcrTextMetrics glyph = measurer.Measure(sourceText, referenceSize, 0);
@@ -841,15 +843,24 @@ internal static class OcrTypographyEngine
             }
             else
             {
-                hasSourceInk = false;
+                singleSourceInk = false;
             }
+        }
+
+        // 合并段落：逐源行按各自原文 + 源墨迹框量字号，按源行宽度加权中位（上游 sourceTextMetrics 口径）。
+        double translatedInkCap = singleSourceInk ? inkCap : double.PositiveInfinity;
+        if (!singleSourceInk && translated &&
+            TrySourceRowInkCap(line, measurer, referenceSize, inkHeightEm, out double rowCap, out double rowInkEm))
+        {
+            translatedInkCap = rowCap;
+            inkHeightEm = rowInkEm;
         }
 
         // 译文：源字号上限只由源行墨迹 / 几何决定，与译文长短无关；宽度由槽位 / 均衡折行与二分缩字处理。
         if (translated)
         {
-            double translatedCap = hasSourceInk
-                ? inkCap
+            double translatedCap = double.IsFinite(translatedInkCap) && translatedInkCap > 0
+                ? translatedInkCap
                 : capByHeight > 0 && double.IsFinite(capByHeight) ? capByHeight : 12;
             translatedCap = Math.Max(1, translatedCap);
             return new OcrSourceMetrics(translatedCap, Math.Max(1, translatedCap * inkHeightEm), inkHeightEm,
@@ -857,7 +868,7 @@ internal static class OcrTypographyEngine
         }
 
         // 单行原文：按源图实际墨迹定字号，并按上游 expandSourceLine 撑满源行宽度（1/64px 向下取整）。
-        if (hasSourceInk)
+        if (singleSourceInk)
         {
             double sourceCap = Math.Max(1, inkCap);
             double sourceSpacingPx = FitSourceSpacing(sourceText, sourceCap, sourceInk.Width, measurer);
@@ -927,6 +938,65 @@ internal static class OcrTypographyEngine
             lineAdvance,
             firstIndent,
             alignment);
+    }
+
+    private static bool TrySourceRowInkCap(OcrTextLine line, IOcrTextMeasurer measurer,
+        double referenceSize, double fallbackInkHeightEm, out double cap, out double inkHeightEm)
+    {
+        cap = 0;
+        inkHeightEm = fallbackInkHeightEm;
+        int count = Math.Min(line.SourceLineQuads.Count, line.SourceLineTexts.Count);
+        if (count < 2) return false;
+        var caps = new List<(double Value, double Weight)>(count);
+        var inks = new List<(double Value, double Weight)>(count);
+        for (int i = 0; i < count; i++)
+        {
+            string text = line.SourceLineTexts[i];
+            if (string.IsNullOrWhiteSpace(text)) continue;
+            Rect ink = i < line.SourceLineInkBounds.Count ? line.SourceLineInkBounds[i] : Rect.Empty;
+            if (!OcrTextLine.IsUsableInkBounds(ink)) continue;
+            OcrTextMetrics glyph = measurer.Measure(text, referenceSize, 0);
+            double glyphInkHeightEm = glyph.InkHeight > 0 ? glyph.InkHeight / referenceSize : fallbackInkHeightEm;
+            double glyphInkWidthEm = glyph.InkWidth > 0
+                ? glyph.InkWidth / referenceSize
+                : glyph.Width / referenceSize;
+            if (!(glyphInkHeightEm > 1e-6)) glyphInkHeightEm = fallbackInkHeightEm;
+            double heightCap = ink.Height / Math.Max(0.1, glyphInkHeightEm);
+            double widthCap = glyphInkWidthEm > 1e-6
+                ? ink.Width / glyphInkWidthEm
+                : double.PositiveInfinity;
+            double rowCap = Math.Min(heightCap, widthCap);
+            if (!double.IsFinite(rowCap) || rowCap <= 0) continue;
+            double weight = Math.Max(1, line.SourceLineQuads[i].Bounds.Width);
+            caps.Add((rowCap, weight));
+            inks.Add((ink.Height, weight));
+        }
+
+        if (caps.Count == 0) return false;
+        cap = WeightedMedian(caps);
+        double medianInk = WeightedMedian(inks);
+        if (cap > 0 && medianInk > 0) inkHeightEm = medianInk / cap;
+        return cap > 0;
+    }
+
+    private static double WeightedMedian(List<(double Value, double Weight)> samples)
+    {
+        if (samples.Count == 0) return 0;
+        samples.Sort((a, b) => a.Value.CompareTo(b.Value));
+        double total = 0;
+        foreach ((double _, double weight) in samples) total += Math.Max(0, weight);
+        if (!(total > 0)) return samples[samples.Count / 2].Value;
+        double cumulative = 0;
+        for (int i = 0; i + 1 < samples.Count; i++)
+        {
+            cumulative += Math.Max(0, samples[i].Weight);
+            if (cumulative >= total / 2)
+                return cumulative == total / 2
+                    ? (samples[i].Value + samples[i + 1].Value) / 2
+                    : samples[i].Value;
+        }
+
+        return samples[^1].Value;
     }
 
     private static List<string> SplitTextAcrossRows(string text, List<OcrSourceRow> rows,
@@ -1003,7 +1073,14 @@ internal static class OcrTypographyEngine
         plan = null;
         int rowCount = rows.Count;
         double sourceAdvance = metrics.LineAdvance > 0 ? metrics.LineAdvance : boxHeight;
-        double minAcceptedFont = Math.Min(fontSizeCap, Math.Max(minFont, fontSizeCap * SourceRowMinimumScale));
+        // 上游 fitSourceRows：缩到理想行高字号（槽位高 ÷ 行高）的 65% 以下就放弃槽位，
+        // 让长译文按整段宽度重排，而不是硬塞进某个很短的最后源行。
+        OcrTextMetrics reference = measurer.MeasureAdvance("Ag", 100, 0);
+        double lineHeightEm = reference.Height > 0 ? reference.Height / 100.0 : 1.2;
+        double idealFont = rows.Min(r => r.Slot.Height) / Math.Max(0.1, lineHeightEm);
+        double minimumSlotFont = Math.Max(minFont, idealFont * SourceRowMinimumScale);
+        if (fontSizeCap < minimumSlotFont - FitEpsilon) return false;
+        double minAcceptedFont = Math.Min(fontSizeCap, minimumSlotFont);
         double spacingAtCap = options.Translated
             ? Math.Clamp(metrics.SpacingPx, 0, fontSizeCap * 0.12)
             : metrics.SpacingPx;
@@ -1305,6 +1382,36 @@ internal static class OcrTypographyEngine
     private sealed record OcrWrapRow(int Start, int Length, string Text, double FontSize,
         double LetterSpacing, double Width, double Height, double[] PrefixWidths);
 
+    private static bool IsClosingPunctuation(string grapheme)
+    {
+        if (string.IsNullOrEmpty(grapheme)) return false;
+        char c = grapheme[0];
+        return "，。！？；：、）】》」』”’…,.!?;:)]}".IndexOf(c) >= 0;
+    }
+
+    private static bool IsOpeningPunctuation(string grapheme)
+    {
+        if (string.IsNullOrEmpty(grapheme)) return false;
+        char c = grapheme[0];
+        return "（【《「『“‘([{".IndexOf(c) >= 0;
+    }
+
+    private static bool IsBreakOpportunity(string grapheme, string nextGrapheme)
+    {
+        if (string.IsNullOrEmpty(grapheme)) return false;
+        char c = grapheme[^1];
+        bool breakable = char.IsWhiteSpace(c) || c == '-' ||
+                         (c >= 0x3400 && c <= 0x9fff) ||
+                         (c >= 0x3040 && c <= 0x30ff) ||
+                         (c >= 0xac00 && c <= 0xd7af) ||
+                         (c >= 0xf900 && c <= 0xfaff) ||
+                         "，。！？；：、）】》」』”’…".IndexOf(c) >= 0;
+        if (!breakable || IsOpeningPunctuation(grapheme)) return false;
+        if (!string.IsNullOrEmpty(nextGrapheme) && IsClosingPunctuation(nextGrapheme))
+            return false;
+        return true;
+    }
+
     private static List<OcrWrapRow> Wrap(string text, double fontSize, double spacing,
         double width, double firstIndent, IOcrTextMeasurer measurer)
     {
@@ -1340,7 +1447,7 @@ internal static class OcrTypographyEngine
                     int graphemeCount = Math.Max(0, boundaries.Count - 1);
                     if (graphemeCount <= 0) break;
                     int endLocal = local;
-                    int lastSpaceBreak = -1;
+                    int lastBreak = -1;
                     double used = 0;
                     bool any = false;
                     for (int gi = 0; gi < graphemeCount; gi++)
@@ -1351,17 +1458,19 @@ internal static class OcrTypographyEngine
                         double next = used + gw + (any ? spacing : 0);
                         if (next > available + FitEpsilon && any)
                         {
-                            if (lastSpaceBreak > local)
-                                endLocal = lastSpaceBreak;
-                            else
-                                endLocal = b0;
+                            // 优先在空格 / CJK 字间断开（对齐 Qt WrapAtWordBoundaryOrAnywhere）；
+                            // 收尾标点不放到行首，break 机会已跳过它前面的字。
+                            endLocal = lastBreak > local ? lastBreak : b0;
                             break;
                         }
 
                         used = next;
                         endLocal = b1;
                         any = true;
-                        if (char.IsWhiteSpace(grapheme, 0)) lastSpaceBreak = b1;
+                        string nextGrapheme = gi + 1 < graphemeCount
+                            ? paragraph[b1..boundaries[gi + 2]]
+                            : "";
+                        if (IsBreakOpportunity(grapheme, nextGrapheme)) lastBreak = b1;
                     }
 
                     if (endLocal <= local)

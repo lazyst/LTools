@@ -54,3 +54,7 @@ B2 观感收尾：回填优先用 `SourceInkBounds` 紧框外扩（保留表格�
 另用深色底 / 小字灰字 / 表格 / 长行 / 倾斜图标混排 5 张真实样本对照 Snow worker，行数与文本基本一致，10 样本基线仍无退化。
 B3 合并行 / 段落保留与 `SourceLineQuads` 对齐的 `SourceLineInkBounds`，回填按各源行墨迹擦除、无墨迹框回退对应源行 quad，不再整段铺满；
 结果窗预览文字层改为原图作底，缩放 × DPR = 1 时底图最近邻直拷，左预览进度条 / 引导线与原图 ROI 逐像素一致。
+B5 翻译单元按 Snow Shot v1.9.3 口径做语义合并：换行同一句 / 段合成一个单元，标题 / 徽标 / 按钮 / 列表项 / 表格单元格 / 键值左右列 / 多栏不误合并；
+合并段保留 `SourceLineQuads` / `SourceLineTextColors` / `SourceLineInkBounds` / `SourceLineTexts`，译文按逐源行墨迹定字号上限并在原多行区域重绘（短尾行不把字号拖小，按整段宽度折行，收尾标点不落行首）；
+固定 10 样本 `ocrbaseline` 重跑指标无退化（行 19/19、覆盖率 1.0000、平均 IoU 0.8274、残墨 / 底染 0、段落合并误差 0、长译文溢出 0；`layout_paragraph` 2→1、`layout_columns` 4→2、`layout_table` 4、`layout_list` 3 不变）；
+自测由 `OcrSemanticMergeCases` 断言语义规则 / 源行映射 / 字号上限 / 折行 / 回填 / 导出，真窗口由 `CaptureOverlaySmoke` 的 `b5merge` 段（并随 `result` 段）覆盖流式翻译 → 合并整句原位重绘 → 划选 / 复制 / 导出 / 切原文。

@@ -507,6 +507,13 @@ internal static partial class Program
             return _failed == 0 ? 0 : 1;
         }
 
+        if (_only == "b5merge")
+        {
+            B5MergeSection();
+            Console.WriteLine(_failed == 0 ? "b5merge-only：通过" : $"b5merge-only：{_failed} 项失败");
+            return _failed == 0 ? 0 : 1;
+        }
+
         if (_only == "tray")
         {
             TraySection();
@@ -5122,6 +5129,9 @@ internal static partial class Program
 
         // B4：真鼠标划选命中（不同 zoom / 合并行左右列 / 译文 / 拖出画布释放安全）
         ResultSelectionParitySection();
+
+        // B5：GitHub 卡片样例语义合并 → 流式整句原位重绘 → 划选 / 复制 / 导出 / 切原文
+        B5MergeSection();
 
         configPathSet.Invoke(null, new object[] { oldConfigPath });
 
