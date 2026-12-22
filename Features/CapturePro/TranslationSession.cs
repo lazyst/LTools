@@ -830,10 +830,10 @@ internal sealed class TranslationSession
     private string CacheKey(string sourceText) =>
         string.Concat(_cacheScope, "\u001f", sourceText);
 
-    /// <summary>缓存作用域（端点 / 模型 / 源语言 / 目标语言）；同一作用域下再按源文本区分。</summary>
+    /// <summary>缓存作用域（服务 / 端点 / 模型 / 源语言 / 目标语言）；同一作用域下再按源文本区分。</summary>
     public static string CacheScope(TranslationConfig config, string sourceKey) =>
-        string.Join("\u001e", config.Endpoint, config.Model, TranslationLanguages.NormalizeSource(sourceKey),
-            config.Target);
+        string.Join("\u001e", TranslationProviders.Normalize(config.Provider), config.Endpoint, config.Model,
+            TranslationLanguages.NormalizeSource(sourceKey), config.Target);
 
     /// <summary>会话签名：配置作用域 + 全部单元源文本；语言 / 配置 / 版面 / 源文本变化即不同。</summary>
     public static string Signature(TranslationConfig config, string sourceKey, IReadOnlyList<string> texts) =>

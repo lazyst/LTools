@@ -284,6 +284,7 @@
     "Token": ""
   },
   "Translation": {
+    "Provider": "openai",
     "Endpoint": null,
     "Model": null,
     "ApiKey": null,

@@ -89,7 +89,7 @@ internal static partial class Program
         void SaveTranslation(string endpoint, bool originalImage, bool copyAsImage, string layout, string model) =>
             saveTranslation.Invoke(null, new[]
             {
-                normalize.Invoke(null, new object[] { endpoint, model, "", "zh-CN", "auto", 10000, 4 })!,
+                normalize.Invoke(null, new object[] { endpoint, model, "", "zh-CN", "auto", 10000, 4, "openai" })!,
                 originalImage, copyAsImage, layout, "en", 60,
             });
 

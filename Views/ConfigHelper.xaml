@@ -2704,6 +2704,20 @@
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
+                                               Text="翻译服务" VerticalAlignment="Center"/>
+                                    <ComboBox Grid.Column="1" x:Name="TranslationProviderCombo" MinHeight="32"
+                                              SelectionChanged="TranslationProvider_Changed"
+                                              ToolTip="选择翻译服务：OpenAI 兼容端点（自备密钥）或微软翻译（免费）"/>
+                                </Grid>
+                                <TextBlock x:Name="TranslationProviderHint" Style="{StaticResource HintLabel}"
+                                           Margin="142,6,0,0" TextWrapping="Wrap"/>
+
+                                <Grid Margin="0,10,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="142"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Style="{StaticResource SectionLabel}"
                                                Text="服务端点" VerticalAlignment="Center"/>
                                     <TextBox Grid.Column="1" x:Name="TranslationEndpointBox" MinHeight="32"
                                              VerticalContentAlignment="Center"
@@ -2713,7 +2727,7 @@
                                 </Grid>
                                 <TextBlock Style="{StaticResource HintLabel}" Margin="142,6,0,0"
                                            TextWrapping="Wrap"
-                                           Text="例 https://api.openai.com/v1；本地网关填 http://127.0.0.1:端口/v1。端点或模型留空 = 还没配翻译服务。"/>
+                                           Text="仅 OpenAI 兼容服务需要：例 https://api.openai.com/v1；本地网关填 http://127.0.0.1:端口/v1。端点或模型留空 = 还没配该服务。"/>
 
                                 <Grid Margin="0,10,0,0">
                                     <Grid.ColumnDefinitions>
@@ -2783,9 +2797,9 @@
                                              KeyDown="TranslationTextBox_KeyDown"
                                              ToolTip="同一会话同时在途的翻译单元数，1–16，默认 4；429 时自动停派并按 Retry-After 恢复"/>
                                 </Grid>
-                                <TextBlock Style="{StaticResource HintLabel}" Margin="142,6,0,0"
-                                           TextWrapping="Wrap"
-                                           Text="按段落 / 行单元并发翻译，默认 4；端点限流（429）会停派新单元，冷却后自动恢复。"/>
+                                <TextBlock x:Name="TranslationConcurrencyHint" Style="{StaticResource HintLabel}"
+                                           Margin="142,6,0,0" TextWrapping="Wrap"
+                                           Text="按段落 / 行单元并发翻译，默认 4，上限 16；端点限流（429）会停派新单元，冷却后自动恢复。"/>
 
                                 <Grid Margin="0,12,0,0">
                                     <Grid.ColumnDefinitions>

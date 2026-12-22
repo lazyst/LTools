@@ -21,7 +21,7 @@ internal static class TranslationStore
         {
             TranslationFile file = Load();
             return TranslationConfig.Normalize(file.Endpoint, file.Model, file.ApiKey, file.Target,
-                file.Source, file.TimeoutMs, file.Concurrency);
+                file.Source, file.TimeoutMs, file.Concurrency, file.Provider);
         }
     }
 
@@ -40,8 +40,15 @@ internal static class TranslationStore
     /// <summary>语言自动检测的置信度门槛（30–100，默认 60）。</summary>
     public static int DetectionThreshold => TranslationLanguages.NormalizeThreshold(Load().DetectionThreshold);
 
-    /// <summary>翻译并发上限（1–16，默认 4）。</summary>
-    public static int Concurrency => TranslationConfig.NormalizeConcurrency(Load().Concurrency);
+    /// <summary>翻译并发上限（按 provider 上限夹取，默认 4）。</summary>
+    public static int Concurrency
+    {
+        get
+        {
+            TranslationFile file = Load();
+            return TranslationConfig.NormalizeConcurrency(file.Concurrency, file.Provider);
+        }
+    }
 
     /// <summary>这次实际译成哪种语言（原文已经是主目标语言就换第二目标语言）。</summary>
     public static string ResolveTarget(string? target, string? text) =>
@@ -59,6 +66,7 @@ internal static class TranslationStore
         string secondary = TranslationLanguages.NormalizeSecondary(secondaryTarget);
         Modify(file =>
         {
+            file.Provider = TranslationProviders.Normalize(config.Provider);
             file.Endpoint = config.Endpoint;
             file.Model = config.Model;
             file.ApiKey = config.ApiKey;
@@ -70,7 +78,7 @@ internal static class TranslationStore
             file.LayoutProcessing = normalizedLayout;
             file.SecondaryTarget = secondary.Length == 0 ? null : secondary;
             file.DetectionThreshold = TranslationLanguages.NormalizeThreshold(threshold);
-            file.Concurrency = TranslationConfig.NormalizeConcurrency(config.Concurrency);
+            file.Concurrency = TranslationConfig.NormalizeConcurrency(config.Concurrency, file.Provider);
         });
     }
 

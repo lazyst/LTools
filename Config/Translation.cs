@@ -7,15 +7,20 @@ namespace LTools.Config;
 /// <para>
 /// 照 Snow Shot 的 <c>screenshot_translation/*</c> 设置（源语言 / 目标语言 / 模型 / 端点）：
 /// 上游自带多家翻译服务（DeepL / DeepLX / 百度 / 有道）与私有云的快速翻译，
-/// 这里只留**一个 OpenAI 兼容的 chat completions 端点**（自建网关、代理、本地模型都走它）。
+/// 这里支持一个 OpenAI 兼容的 chat completions 端点（自建网关、代理、本地模型都走它）
+/// 和内置的免费翻译服务（微软 Edge 翻译端点，无需密钥）。
 /// </para>
 /// <para>
-/// 空 <see cref="Endpoint"/> / <see cref="Model"/> = 没配，翻译按钮不假装能翻：
-/// 点它直接弹设置框。密钥不写进日志、不进备份之外的地方，只落这一个字段。
+/// <see cref="Provider"/> = <c>openai</c> 时，空 <see cref="Endpoint"/> / <see cref="Model"/> = 没配，
+/// 翻译按钮不假装能翻；<see cref="Provider"/> = <c>microsoft-free</c> 时不需要端点与模型。
+/// 密钥不写进日志、不进备份之外的地方，只落这一个字段。
 /// </para>
 /// </remarks>
 public sealed class TranslationFile
 {
+    /// <summary>翻译服务：<c>openai</c>（默认，OpenAI 兼容端点）/ <c>microsoft-free</c>（微软免费）。</summary>
+    public string? Provider { get; set; } = "openai";
+
     /// <summary>OpenAI 兼容端点（<c>https://api.openai.com/v1</c>；带不带 <c>/chat/completions</c> 都认）。</summary>
     public string? Endpoint { get; set; }
 

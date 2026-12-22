@@ -309,7 +309,7 @@ public partial class CapturePinWindow
         TranslationConfig rawConfig = TranslationStore.Config;
         if (!rawConfig.IsReady)
         {
-            const string hint = "翻译需要先在「设置 → 连接 → 翻译配置」里配置端点与模型";
+            const string hint = "翻译需要先在「设置 → 连接 → 翻译配置」里配置端点与模型，或切换到「微软翻译（免费）」";
             ToastService.Show(hint, "贴图翻译", 3200, ToastKind.warning, key: "pin-translate");
             return;
         }

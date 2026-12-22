@@ -51,7 +51,7 @@ public sealed class TranslateUnit : IStepUnit
         Name = "翻译文本",
         Category = "文本与数据",
         Icon = "text",
-        Description = "把一段文本译成目标语言；端点 / 模型 / 密钥在设置 → 文字识别里配，多行按行对齐",
+        Description = "把一段文本译成目标语言；服务在设置 → 连接 → 翻译配置里配（可选微软免费翻译），多行按行对齐",
         Inputs = new[]
         {
             new InputSpec("text", "文本", ValueKind.text, InputEditor.multiline, Required: true,
@@ -80,7 +80,7 @@ public sealed class TranslateUnit : IStepUnit
         TranslationConfig config = TranslationStore.Config;
         if (!config.IsReady)
             throw ActionErrors.Precondition(
-                "还没配置翻译服务：在设置 → 连接 → 翻译配置里填端点与模型");
+                "还没配置翻译服务：在设置 → 连接 → 翻译配置里填端点与模型，或切换到「微软翻译（免费）」");
 
         string target = args.Text("target").Trim();
         if (target.Length > 0 && !target.Equals("auto", StringComparison.OrdinalIgnoreCase))

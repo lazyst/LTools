@@ -4693,7 +4693,7 @@ internal static partial class Program
             saveMethod.Invoke(null, new[]
             {
                 normalizeMethod.Invoke(null,
-                    new object[] { endpoint, "ltools-test", "", "zh-CN", "auto", 10000, 4 })!,
+                    new object[] { endpoint, "ltools-test", "", "zh-CN", "auto", 10000, 4, "openai" })!,
                 originalImage, copyAsImage, layout, "", 60,
             });
 

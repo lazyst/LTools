@@ -126,13 +126,21 @@
 - 「原文预览」默认在右侧内嵌一栏（可拖），可弹出成小窗；能 1:1 就 1:1（宽度够左右并列，否则上下）。
 - 无边框窗自己量边 / 角改尺寸；最大化铺满工作区（不用 `WindowState`）；`ShowInTaskbar` 必须为 true。
 - 表格页是唯一一套可编辑表格（`CaptureTableGrid`）：单击进编辑、Tab 折行、合并 / 拆分 / 撤销 / 右键菜单。
-- 翻译 / 排版 / 标点是结果窗内的工具条；在线翻译的端点 / 模型 / 密钥 / 超时 / 并发上限 / 语言 / 断行与显示项全在
+- 翻译 / 排版 / 标点是结果窗内的工具条；在线翻译的服务（OpenAI 兼容端点 / 微软免费）/ 端点 / 模型 / 密钥 / 超时 / 并发上限 / 语言 / 断行与显示项全在
   「设置 → 连接 → 翻译配置」那一张卡片里（`ConfigHelper.Translation.cs`），结果窗只留一个齿轮按钮跳过去
-  （`ConfigHelper.OpenTranslation`）。没配时点「翻译」给一句可读的提示，不弹空窗、不报栈。
+  （`ConfigHelper.OpenTranslation`）。没配时点「翻译」给一句可读的提示（并提示可切换到微软免费），不弹空窗、不报栈。
+- 翻译服务（`TranslationProviders` + `Features/CapturePro/TranslationClient.cs` 分发 `ITranslationProvider`）：
+  - `Provider` 默认 `openai`（既有配置缺键按 `openai` 归一化，不写迁移器）：OpenAI 兼容 `/chat/completions`，端点与模型都填才算配好。
+  - `microsoft-free`：Edge 浏览器翻译端点 `POST https://edge.microsoft.com/translate/translatetext?to=…&isEnterpriseClient=false`
+    （源语言非 auto 时加 `from`），JSON 字符串数组，无 Authorization / Cookie，不伪造 UA（只带诚实的 `LTools/<版本>`：
+    真机实测端点拒绝没有 User-Agent 的请求，但接受 LTools 标识），复用共享 `HttpClient`；
+    `zh-CN→zh-Hans`、`zh-TW/zh-HK→zh-Hant`；单请求 ≤1800 字符 / ≤50 条，长行按段落 / 句末 / 空白切分并保留分隔拼回；
+    非 2xx 按状态映射（429 提示限流并交调度器退避，401/403/解析失败提示切换服务）；无流式，整条返回。
+    不复制扩展内嵌 key、不读 Edge Cookie / token；不做跨厂商静默回退，失败只报错并提示切换。
 - 翻译管线（P5，`Features/CapturePro/TranslationSession.cs` + `TranslationClient.cs` + `TranslationStream.cs`）：
-  - 按 P4 版面分析产出的**翻译单元**（段落 / 行）调度，默认并发 **4**（`Translation.Concurrency`，范围 1–16，
-    设置页「并发上限」）；相同文本单元合并成一个请求（去重），跨会话结果按「端点 / 模型 / 源语言 / 目标语言 + 源文本」
-    缓存（`TranslationCache`，LRU 512），配置或源文本变化即不命中。
+  - 按 P4 版面分析产出的**翻译单元**（段落 / 行）调度，默认并发 **4**（`Translation.Concurrency`，OpenAI 1–16 / 微软免费 1–8，
+    设置页「并发上限」）；相同文本单元合并成一个请求（去重），跨会话结果按「服务 / 端点 / 模型 / 源语言 / 目标语言 + 源文本」
+    缓存（`TranslationCache`，LRU 512），配置或源文本变化即不命中；贴图配置指纹同样含服务。
   - 每个单元优先 `stream=true` 走 OpenAI 兼容 SSE 增量解析（`data:` 行、`[DONE]`、`delta.content` 字符串 / 分段数组、
     忽略 `reasoning_content` 与空 delta、跨 chunk UTF-8 字节安全、错误 chunk / 非法 JSON 记失败）；
     解析失败或端点不支持流式时对**同一单元**回退一次非流式请求（不会整页重发）；端点直接回非流式 JSON 也照常解析。
@@ -149,8 +157,8 @@
     `OcrBackfillRenderer` 栅格化都带 `CancellationToken`；结果窗关窗、贴图退出文字层 / 换图 / 关窗取消在途识别与回填。
   - `TranslationSessionSnapshot`（完成 / 失败 / 待派发 / 流式中 / 状态）与 `TranslationIncomplete` / `TranslationFailedCount`
     供 P6 导出与 P7 验收判断部分失败 / 未完成状态。
-  - 配置字段 `Translation.Concurrency`（默认 4，范围 1–16）已进 `Config/Translation.cs`、`ConfigFieldRules`、`LTools.example.json`、
-    设置页「并发上限」文本框与 `TranslationStore.Save`（无迁移器，旧配置缺键按默认 4）；`docs/ai.md` 无新增可写字段说明。
+  - 配置字段 `Translation.Provider`（默认 `openai`；`microsoft-free` 微软免费）与 `Translation.Concurrency`（OpenAI 默认 4 / 1–16，微软免费默认 4 / 1–8）已进 `Config/Translation.cs`、`ConfigFieldRules`、`LTools.example.json`、
+    设置页「翻译服务 / 并发上限」控件与 `TranslationStore.Save`（无迁移器，旧配置缺键按默认值归一化）；`docs/ai.md` 无新增可写字段说明。
 
 ## 6b. 复制与「图片文件也放剪贴板」
 

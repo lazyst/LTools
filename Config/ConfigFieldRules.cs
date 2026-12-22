@@ -157,6 +157,7 @@ internal static class ConfigFieldRules
         };
 
         TranslationFile tr = file.Translation ?? new TranslationFile();
+        tr.Provider = TranslationProviders.Normalize(tr.Provider);
         tr.Endpoint = (tr.Endpoint ?? "").Trim().TrimEnd('/');
         tr.Model = (tr.Model ?? "").Trim();
         tr.ApiKey = (tr.ApiKey ?? "").Trim();
@@ -167,7 +168,7 @@ internal static class ConfigFieldRules
         string secondary = TranslationLanguages.NormalizeSecondary(tr.SecondaryTarget);
         tr.SecondaryTarget = secondary.Length == 0 ? null : secondary;
         tr.DetectionThreshold = TranslationLanguages.NormalizeThreshold(tr.DetectionThreshold);
-        tr.Concurrency = TranslationConfig.NormalizeConcurrency(tr.Concurrency);
+        tr.Concurrency = TranslationConfig.NormalizeConcurrency(tr.Concurrency, tr.Provider);
         file.Translation = tr;
 
         TextRecognitionFile ocr = file.TextRecognition ?? new TextRecognitionFile();
@@ -310,6 +311,10 @@ internal static class ConfigFieldRules
     private static void ValidateTranslation(TranslationFile? tr, List<ConfigIssue> issues)
     {
         if (tr == null) return;
+        string provider = (tr.Provider ?? "").Trim();
+        if (provider.Length > 0 && !TranslationProviders.IsKnown(provider))
+            Add(issues, "/translation/provider", "translation.provider 只能是 openai / microsoft-free。");
+        TranslationProviderInfo info = TranslationProviders.Get(provider);
         string endpoint = (tr.Endpoint ?? "").Trim();
         if (endpoint.Length > 0)
         {
@@ -337,8 +342,8 @@ internal static class ConfigFieldRules
             Add(issues, "/translation/layoutProcessing", "translation.layoutProcessing 只能是 smart_merge / original。");
         if (!Range(tr.DetectionThreshold, TranslationLanguages.MinThreshold, TranslationLanguages.MaxThreshold))
             Add(issues, "/translation/detectionThreshold", $"translation.detectionThreshold 必须在 {TranslationLanguages.MinThreshold}–{TranslationLanguages.MaxThreshold} 之间。");
-        if (!Range(tr.Concurrency, TranslationConfig.MinConcurrency, TranslationConfig.MaxConcurrency))
-            Add(issues, "/translation/concurrency", $"translation.concurrency 必须在 {TranslationConfig.MinConcurrency}–{TranslationConfig.MaxConcurrency} 之间。");
+        if (!Range(tr.Concurrency, TranslationConfig.MinConcurrency, info.MaxConcurrency))
+            Add(issues, "/translation/concurrency", $"translation.concurrency 必须在 {TranslationConfig.MinConcurrency}–{info.MaxConcurrency} 之间。");
     }
 
     private static void ValidateTextRecognition(TextRecognitionFile? ocr, List<ConfigIssue> issues)

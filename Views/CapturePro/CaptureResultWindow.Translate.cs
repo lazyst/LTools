@@ -246,7 +246,7 @@ public partial class CaptureResultWindow
         config = TranslationStore.Config;
         if (!config.IsReady)
         {
-            StatusText.Text = "翻译需要先在「设置 → 连接 → 翻译配置」里配置端点与模型";
+            StatusText.Text = "翻译需要先在「设置 → 连接 → 翻译配置」里配置端点与模型，或切换到「微软翻译（免费）」";
             ToastService.Show(StatusText.Text, "识别结果", 2600, ToastKind.warning);
             return false;
         }

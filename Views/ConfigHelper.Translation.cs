@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Globalization;
 using System.Threading;
 using System.Windows;
@@ -41,6 +42,7 @@ public partial class ConfigHelperWindow
             if (TranslationSourceCombo.Items.Count == 0) BuildTranslationChoices();
 
             TranslationConfig config = TranslationStore.Config;
+            SelectTag(TranslationProviderCombo, config.Provider);
             TranslationEndpointBox.Text = config.Endpoint;
             TranslationModelBox.Text = config.Model;
             _translationKey = config.ApiKey;
@@ -61,6 +63,7 @@ public partial class ConfigHelperWindow
             TranslationCopyAsImageBox.IsChecked = TranslationStore.CopyAsImage;
             TranslationThresholdBox.Text = TranslationStore.DetectionThreshold
                 .ToString(CultureInfo.InvariantCulture);
+            ApplyTranslationProviderState(config.Provider, clampConcurrency: false);
 
             TranslationTestText.Text = "";
             ShowTranslationError("");
@@ -69,9 +72,16 @@ public partial class ConfigHelperWindow
         finally { _translationLoading = false; }
     }
 
-    /// <summary>语言 / 断行下拉的选项：叫法与键只有 <see cref="TranslationLanguages"/> 与 <see cref="TranslationLayout"/> 一份。</summary>
+    /// <summary>服务 / 语言 / 断行下拉的选项：叫法与键只有 <see cref="TranslationProviders"/>、<see cref="TranslationLanguages"/> 与 <see cref="TranslationLayout"/> 一份。</summary>
     private void BuildTranslationChoices()
     {
+        foreach (TranslationProviderInfo provider in TranslationProviders.All)
+            TranslationProviderCombo.Items.Add(new ComboBoxItem
+            {
+                Content = provider.Label,
+                Tag = provider.Id,
+            });
+
         TranslationSourceCombo.Items.Add(new ComboBoxItem
         {
             Content = "自动判断",
@@ -111,10 +121,14 @@ public partial class ConfigHelperWindow
     /// <summary>摘要一行：配好就给服务与语言链路，没配就说清楚这一份配置给谁用。</summary>
     private void UpdateTranslationSummary(TranslationConfig config)
     {
+        TranslationProviderInfo info = TranslationProviders.Get(config.Provider);
         if (!config.IsReady)
         {
             TranslationSummaryText.Text =
-                "还没配翻译服务：填上「服务端点」与「模型」。识别结果窗的翻译与动作步骤 text.translate 都用这一份。";
+                "还没配翻译服务：选择「" + TranslationProviders.Get(TranslationProviders.OpenAi).Label +
+                "」并填上「服务端点」与「模型」，或切换到「" +
+                TranslationProviders.Get(TranslationProviders.MicrosoftFree).Label +
+                "」。识别结果窗的翻译与动作步骤 text.translate 都用这一份。";
             return;
         }
 
@@ -124,10 +138,46 @@ public partial class ConfigHelperWindow
         string target = TranslationLanguages.LabelOf(config.Target);
         string secondary = TranslationStore.SecondaryTarget;
         string secondText = secondary.Length == 0 ? "不换" : TranslationLanguages.LabelOf(secondary);
+        string service = info.RequiresEndpoint
+            ? string.Format(CultureInfo.CurrentCulture, "{0} · {1} @ {2}", info.Label, config.Model, config.Endpoint)
+            : string.Format(CultureInfo.CurrentCulture, "{0} · 内置端点，无需密钥", info.Label);
 
         TranslationSummaryText.Text = string.Format(CultureInfo.CurrentCulture,
-            "服务：{0} · {1}；{2} → {3}（原文已是{3}时译成 {4}）。",
-            config.Model, config.Endpoint, source, target, secondText);
+            "服务：{0}；{1} → {2}（原文已是{2}时译成 {3}）。",
+            service, source, target, secondText);
+    }
+
+    // ============ 服务切换 ============
+
+    /// <summary>免费服务不需要端点 / 模型 / 密钥：禁用但保留控件里的值，切回 OpenAI 时原样恢复。</summary>
+    private void ApplyTranslationProviderState(string providerId, bool clampConcurrency)
+    {
+        TranslationProviderInfo info = TranslationProviders.Get(providerId);
+        TranslationProviderHint.Text = info.Hint;
+        bool editable = info.RequiresEndpoint;
+        TranslationEndpointBox.IsEnabled = editable;
+        TranslationModelBox.IsEnabled = editable;
+        TranslationKeyBox.IsEnabled = editable;
+        TranslationKeyShowBox.IsEnabled = editable;
+        TranslationConcurrencyHint.Text = string.Format(CultureInfo.CurrentCulture,
+            "按段落 / 行单元并发翻译，默认 {0}，上限 {1}；端点限流（429）会停派新单元，冷却后自动恢复。",
+            info.DefaultConcurrency, info.MaxConcurrency);
+
+        if (!clampConcurrency) return;
+        if (int.TryParse(TranslationConcurrencyBox.Text.Trim(), NumberStyles.Integer,
+                CultureInfo.InvariantCulture, out int value) && value > info.MaxConcurrency)
+        {
+            TranslationConcurrencyBox.Text = info.MaxConcurrency.ToString(CultureInfo.InvariantCulture);
+        }
+    }
+
+    private void TranslationProvider_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_translationLoading) return;
+        string providerId = TagOf(TranslationProviderCombo) ?? TranslationProviders.OpenAi;
+        ApplyTranslationProviderState(providerId, clampConcurrency: true);
+        TranslationTestText.Text = "";
+        CommitTranslation();
     }
 
     // ============ 密钥显隐 ============
@@ -174,18 +224,28 @@ public partial class ConfigHelperWindow
     private TranslationConfig ReadTranslationConfig(out string error)
     {
         error = "";
+        string providerId = TranslationProviders.Normalize(TagOf(TranslationProviderCombo));
+        TranslationProviderInfo info = TranslationProviders.Get(providerId);
         string endpoint = TranslationEndpointBox.Text.Trim().TrimEnd('/');
         string model = TranslationModelBox.Text.Trim();
         string key = _translationKeyShown ? TranslationKeyBox.Text.Trim() : _translationKey;
         _translationKey = key;
 
-        if (endpoint.Length > 0 && !TranslationClient.ValidateEndpoint(endpoint, out error))
-            return TranslationConfig.Empty;
-
-        if (endpoint.Length > 0 && model.Length == 0)
+        if (info.RequiresEndpoint)
         {
-            error = "请填模型名（例如 gpt-4o-mini）";
-            return TranslationConfig.Empty;
+            if (endpoint.Length > 0 && !TranslationClient.ValidateEndpoint(endpoint, out error))
+                return TranslationConfig.Empty;
+
+            if (endpoint.Length > 0 && model.Length == 0)
+            {
+                error = "请填模型名（例如 gpt-4o-mini）";
+                return TranslationConfig.Empty;
+            }
+        }
+        else if (endpoint.Length > 0 && !TranslationClient.ValidateEndpoint(endpoint, out _))
+        {
+            // 免费服务禁用端点框；若切过来前输入过没提交的非法地址，不把坏值写进配置。
+            endpoint = "";
         }
 
         int seconds = 30;
@@ -198,19 +258,19 @@ public partial class ConfigHelperWindow
             return TranslationConfig.Empty;
         }
 
-        int concurrency = TranslationConfig.DefaultConcurrency;
+        int concurrency = info.DefaultConcurrency;
         string concurrencyText = TranslationConcurrencyBox.Text.Trim();
         if (concurrencyText.Length > 0 &&
             (!int.TryParse(concurrencyText, NumberStyles.Integer, CultureInfo.InvariantCulture,
                 out concurrency) ||
-             concurrency is < TranslationConfig.MinConcurrency or > TranslationConfig.MaxConcurrency))
+             concurrency < TranslationConfig.MinConcurrency || concurrency > info.MaxConcurrency))
         {
-            error = $"并发上限请填 {TranslationConfig.MinConcurrency}–{TranslationConfig.MaxConcurrency} 的整数（默认 {TranslationConfig.DefaultConcurrency}）";
+            error = $"并发上限请填 {TranslationConfig.MinConcurrency}–{info.MaxConcurrency} 的整数（默认 {info.DefaultConcurrency}）";
             return TranslationConfig.Empty;
         }
 
         return TranslationConfig.Normalize(endpoint, model, key, TagOf(TranslationTargetCombo),
-            TagOf(TranslationSourceCombo), seconds * 1000, concurrency);
+            TagOf(TranslationSourceCombo), seconds * 1000, concurrency, providerId);
     }
 
     /// <summary>检测门槛（30–100，默认 60）；填错给一句人话。</summary>
@@ -288,21 +348,28 @@ public partial class ConfigHelperWindow
         }
 
         ShowTranslationError("");
+        TranslationProviderInfo providerInfo = TranslationProviders.Get(config.Provider);
         TranslationTestText.Foreground = (Brush)FindResource("SecondaryTextBrush");
-        TranslationTestText.Text = "正在测试 " + TranslationClient.ChatUrl(config.Endpoint) + " …";
+        TranslationTestText.Text = "正在测试 " +
+            (providerInfo.RequiresEndpoint ? TranslationClient.ChatUrl(config.Endpoint) : providerInfo.Label) +
+            " …";
         TranslationTestButton.IsEnabled = false;
         _translationTesting = true;
 
         try
         {
+            var watch = Stopwatch.StartNew();
             TranslationResult result = await TranslationClient.TranslateAsync(config,
                 new[] { "Hello, world!" }, TranslationLanguages.Detect("Hello, world!"),
                 CancellationToken.None).ConfigureAwait(true);
+            watch.Stop();
 
             if (result.Ok)
             {
                 TranslationTestText.Foreground = (Brush)FindResource("SuccessBrush");
-                TranslationTestText.Text = "连接成功：" + (result.Lines.Count > 0 ? result.Lines[0] : "（空）");
+                TranslationTestText.Text = string.Format(CultureInfo.CurrentCulture,
+                    "连接成功（{0} ms）：{1}", watch.ElapsedMilliseconds,
+                    result.Lines.Count > 0 ? result.Lines[0] : "（空）");
             }
             else
             {

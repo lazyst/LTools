@@ -47,7 +47,7 @@ internal static partial class Program
         void SaveP6(string endpoint, bool originalImage, bool copyAsImage, string layout, string model) =>
             save.Invoke(null, new[]
             {
-                normalize.Invoke(null, new object[] { endpoint, model, "", "zh-CN", "auto", 10000, 4 })!,
+                normalize.Invoke(null, new object[] { endpoint, model, "", "zh-CN", "auto", 10000, 4, "openai" })!,
                 originalImage, copyAsImage, layout, "", 60,
             });
 

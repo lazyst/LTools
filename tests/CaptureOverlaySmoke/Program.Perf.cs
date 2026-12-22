@@ -1025,7 +1025,7 @@ internal static partial class Program
                 MethodInfo save = translationStoreType.GetMethod("Save", ProbeStatic)!;
                 save.Invoke(null, new[]
                 {
-                    normalize.Invoke(null, new object[] { server.Url, "ltools-test", "", "zh-CN", "auto", 10000, 4 })!,
+                    normalize.Invoke(null, new object[] { server.Url, "ltools-test", "", "zh-CN", "auto", 10000, 4, "openai" })!,
                     false, false, "original", "", 60,
                 });
 

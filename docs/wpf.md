@@ -228,14 +228,18 @@ CapsLock+Q 的三个参数集中在 `Page_QuickSearch` 一张卡片，写入口�
 识别结果窗只留一颗指路齿轮（`ConfigHelper.OpenTranslation()` 跳到 `link-translation`），不再自带编辑器。
 文字识别页只管模型 / 排版 / 标点。
 
-- 字段 = `TranslationClient` 真正用到的那些：服务端点、模型、API Key、超时（秒）、并发上限（1–16，默认 4）、
+- 字段 = `TranslationClient` 真正用到的那些：翻译服务（`Provider`：`openai` 兼容端点（默认）/ `microsoft-free` 微软免费）、服务端点、模型、API Key、超时（秒）、并发上限（OpenAI 默认 4、1–16；微软免费默认 4、1–8）、
   源语言、目标语言、第二目标语言、语言检测门槛，加上断行处理（`layout_processing`）与两个显示项（译文画进原图 / 复制成图片）。
+- 微软免费：内置 `edge.microsoft.com/translate/translatetext`，无需密钥（带诚实的 `User-Agent: LTools/<版本>`，不伪装 Edge / Chrome）；设置页在服务下拉下方常驻提示「文本会发送给 Microsoft；非官方接口，可能限流或失效，失败时请切换其他翻译服务」，不弹首次确认。
+  选中免费服务时端点 / 模型 / API Key 禁用但保留值，切回 OpenAI 原样恢复。
 - 落盘：文本框失焦 / 回车、下拉与勾选当场写；唯一写入口是 `TranslationStore.Save`（`configs/settings.json`
   的 `Translation` 段），没有「保存」按钮。
-- 校验：端点非空必须是 http(s) 绝对地址且不带 `#fragment`、有端点就得有模型、超时 1–120 秒、门槛 30–100、
-  并发上限 1–16。填错时把原因写在卡片底部且**不写盘**（半截值不覆盖好配置）。
+- 校验：端点非空必须是 http(s) 绝对地址且不带 `#fragment`、OpenAI 有端点就得有模型、超时 1–120 秒、门槛 30–100、
+  并发上限按服务上限（OpenAI 1–16 / 微软免费 1–8）。填错时把原因写在卡片底部且**不写盘**（半截值不覆盖好配置）。
 - 密钥默认遮起来（`TokenUtil.Mask`，只读），勾「显示」才显示明文并可编辑。
-- 端点或模型为空 = 还没配：卡片摘要、识别结果窗点「翻译」、`text.translate` 都按这个事实给一句人话。
+- OpenAI 端点或模型为空 = 还没配（免费服务不需要端点与模型）：卡片摘要、识别结果窗点「翻译」、`text.translate`
+  都按这个事实给一句人话，并提示可切换到免费翻译。摘要显示当前服务与语言链路；「测试连接」按当前服务真发一条
+  `Hello, world!`，成功显示 `连接成功（N ms）：译文`。
 
 ## 5.1 打开 / 切页：两段式加载
 

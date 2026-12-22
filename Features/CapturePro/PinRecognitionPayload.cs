@@ -139,10 +139,11 @@ internal sealed class PinRecognitionPayload
         }
     }
 
-    /// <summary>翻译配置指纹（端点 / 模型 / 源语言 / 目标语言 / 断行 / 第二目标 / 门槛 / 并发）。</summary>
+    /// <summary>翻译配置指纹：服务 / 端点 / 模型 / 源语言 / 目标语言 / 断行 / 第二目标 / 门槛 / 并发。</summary>
     public static string ConfigFingerprintOf(TranslationConfig config, string layout)
     {
         string raw = string.Join("\u001e",
+            TranslationProviders.Normalize(config.Provider),
             (config.Endpoint ?? "").Trim().TrimEnd('/'),
             (config.Model ?? "").Trim(),
             TranslationLanguages.NormalizeSource(config.Source),
@@ -150,7 +151,7 @@ internal sealed class PinRecognitionPayload
             TranslationLayout.Normalize(layout),
             TranslationStore.SecondaryTarget,
             TranslationStore.DetectionThreshold.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            TranslationConfig.NormalizeConcurrency(config.Concurrency)
+            TranslationConfig.NormalizeConcurrency(config.Concurrency, config.Provider)
                 .ToString(System.Globalization.CultureInfo.InvariantCulture));
         return ShortHash(raw);
     }

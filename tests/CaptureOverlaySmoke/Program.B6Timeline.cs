@@ -152,7 +152,7 @@ internal static partial class Program
         void SaveB6(string endpoint, string layout) =>
             save.Invoke(null, new[]
             {
-                normalize.Invoke(null, new object[] { endpoint, "b6-timeline", "", "zh-CN", "auto", 10000, 4 })!,
+                normalize.Invoke(null, new object[] { endpoint, "b6-timeline", "", "zh-CN", "auto", 10000, 4, "openai" })!,
                 true, false, layout, "", 60,
             });
 
