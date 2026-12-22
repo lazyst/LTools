@@ -129,7 +129,7 @@ public partial class SuperPanelWindow
     private void ExecuteSelected()
     {
         if (_selected < 0 || _selected >= _tiles.Count) return;
-        if (_tiles[_selected].Tag is not PanelTileRef tref || tref.ActionId == null) return;
+        if (_tiles[_selected].Tag is not PanelTileRef tref) return;
         ExecuteAction(tref.ActionId);
     }
 
@@ -263,7 +263,7 @@ public partial class SuperPanelWindow
 
         FeaturesList.Children.Add(new TextBlock
         {
-            Text = "点一行就打开。想把它放到磁贴 / 快捷键，用右键「添加」里的同一份目录。",
+            Text = "点一行就打开。想把它放到磁贴 / 快捷键，用分组右键菜单里的同一份目录。",
             FontSize = (double)FindResource("FontSizeHint"),
             Foreground = Res("HintTextBrush"),
             TextWrapping = TextWrapping.Wrap,

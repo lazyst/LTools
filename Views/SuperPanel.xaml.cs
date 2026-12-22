@@ -440,7 +440,7 @@ public partial class SuperPanelWindow : Window
 
         foreach ((Button button, Border badge) in _runBadges)
         {
-            if (button.Tag is not PanelTileRef tile || tile.ActionId == null) continue;
+            if (button.Tag is not PanelTileRef tile) continue;
 
             UpdateRunBadge(badge, RunCountOf(tile.ActionId));
             // 右键菜单里「停止运行」的可见性也要跟着运行表走：菜单是建磁贴时缓存的，

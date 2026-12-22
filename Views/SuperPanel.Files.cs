@@ -140,7 +140,7 @@ public partial class SuperPanelWindow
     private int InsertIndexAt(TileGridPanel grid, Point windowPoint)
     {
         var rects = new List<Rect>(grid.Children.Count);
-        foreach (Button tile in grid.Children.OfType<Button>().Where(b => b.Tag is PanelTileRef { ActionId: not null }))
+        foreach (Button tile in grid.Children.OfType<Button>())
         {
             Point local = tile.TranslatePoint(new Point(0, 0), grid);
             rects.Add(new Rect(local, tile.RenderSize));
@@ -178,7 +178,7 @@ public partial class SuperPanelWindow
 
         var hole = _dropHole ?? DragFx.CreateHole();
         double w = 72, h = PanelLibrary.Current.Preferences.CompactTiles ? 56 : 72;
-        Button? sample = grid.Children.OfType<Button>().FirstOrDefault(b => b.Tag is PanelTileRef { ActionId: not null });
+        Button? sample = grid.Children.OfType<Button>().FirstOrDefault();
         if (sample is { ActualWidth: > 0 }) { w = sample.ActualWidth; h = sample.ActualHeight; }
         hole.Width = w;
         hole.Height = h;

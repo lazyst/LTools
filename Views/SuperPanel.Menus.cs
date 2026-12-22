@@ -32,7 +32,7 @@ public partial class SuperPanelWindow
 
     private ContextMenu BuildFilledMenu(PanelTileRef tref)
     {
-        string id = tref.ActionId!;
+        string id = tref.ActionId;
         if (FeatureCatalog.IsFeatureRef(id)) return BuildFeatureMenu(tref);
 
         var menu = new ContextMenu();
@@ -80,7 +80,7 @@ public partial class SuperPanelWindow
         AddMenuItem(menu, label, () => ToggleFloat(id));
         menu.Items.Add(new Separator());
         AddMenuItem(menu, "从此组移除", () => RemoveFromGroup(tref));
-        AddMenuItem(menu, "删除动作", () => DeleteAction(tref.ActionId!), danger: true);
+        AddMenuItem(menu, "删除动作", () => DeleteAction(tref.ActionId), danger: true);
         return menu;
     }
 
@@ -135,7 +135,7 @@ public partial class SuperPanelWindow
     /// <summary>内置功能的磁贴菜单：功能只读，能改的只有参数与悬浮 / 移除。</summary>
     private ContextMenu BuildFeatureMenu(PanelTileRef tref)
     {
-        string id = tref.ActionId!;
+        string id = tref.ActionId;
         var def = FeatureCatalog.Find(FeatureRef.IdOf(id));
         var menu = new ContextMenu();
 
@@ -274,7 +274,6 @@ public partial class SuperPanelWindow
     /// <summary>改功能参数：面板让开（钉住时只隐藏，改完回来），改完写回槽位引用。</summary>
     private void EditFeatureParams(PanelTileRef tref)
     {
-        if (tref.ActionId == null) return;
         string oldRef = tref.ActionId;
         using var aside = Features.SuperPanel.StepAside();
 
@@ -372,35 +371,15 @@ public partial class SuperPanelWindow
         return menu;
     }
 
-    private ContextMenu BuildAddMenu(PanelGroupDto group, UIElement? target)
-    {
-        var menu = new ContextMenu();
-        AddSimpleMenu(menu, group);
-        AddMenuItem(menu, "新建组合动作", () => NewActionFor(group));
-        AddMenuItem(menu, "新建脚本动作", () => NewScriptFor(group));
-        AddMenuItem(menu, "从动作池选择", () => PickExistingFor(group));
-        AddMenuItem(menu, "导入动作", () => ImportActionFor(group));
-        AddMenuItem(menu, "● 录制键鼠回放", RecordMacro);
-        menu.Items.Add(new Separator());
-        AddFeatureMenus(menu, group);
-        TrackInteract(menu);
-        menu.PlacementTarget = target;
-        menu.Placement = target != null ? PlacementMode.Bottom : PlacementMode.MousePoint;
-        return menu;
-    }
-
     /// <summary>「新建简单动作 ▸」：点一种预设，只问它自己的那一两个参数。</summary>
-    private void AddSimpleMenu(ItemsControl menu, PanelGroupDto group)
+    private void AddSimpleMenu(ContextMenu menu, PanelGroupDto group)
     {
         var simple = MenuFx.Submenu(menu, "新建简单动作");
         foreach (var kind in SimpleActions.Catalog)
         {
             var item = new MenuItem { Header = kind.Name, ToolTip = kind.Description };
             SimpleActions.Kind captured = kind;
-            if (menu is ContextMenu root)
-                item.Click += (_, _) => InvokeAfterMenuClosed(root, () => NewSimpleFor(group, captured));
-            else
-                item.Click += (_, _) => Defer(() => NewSimpleFor(group, captured));
+            item.Click += (_, _) => InvokeAfterMenuClosed(menu, () => NewSimpleFor(group, captured));
             simple.Items.Add(item);
         }
     }
@@ -465,7 +444,7 @@ public partial class SuperPanelWindow
     /// <summary>分组菜单（分组标题 / 左缘导航条）：新建动作、重命名、删除、去设置里管理。</summary>
     private ContextMenu BuildGroupMenu(PanelGroupDto group, bool global)
     {
-        var menu = NewTrackedMenu();
+        var menu = new ContextMenu();
         AddSimpleMenu(menu, group);
         AddMenuItem(menu, "新建组合动作", () => NewActionFor(group));
         AddMenuItem(menu, "新建脚本动作", () => NewScriptFor(group));
@@ -563,7 +542,7 @@ public partial class SuperPanelWindow
 
     private ContextMenu BuildGlobalSceneMenu(PanelSceneDto scene)
     {
-        var menu = NewTrackedMenu();
+        var menu = new ContextMenu();
         AddMenuItem(menu, "编辑场景", () => OpenScenePage(scene.Id));
         AddMenuItem(menu, "新建全局场景", NewGlobalSceneFromPanel);
         menu.Items.Add(new Separator());
@@ -573,7 +552,7 @@ public partial class SuperPanelWindow
 
     private ContextMenu BuildContextSceneMenu(PanelSceneDto? scene)
     {
-        var menu = NewTrackedMenu();
+        var menu = new ContextMenu();
         if (scene == null)
         {
             AddMenuItem(menu, "编辑通用分组", () => OpenScenePage(PanelManageView.CommonKey));
@@ -917,7 +896,6 @@ public partial class SuperPanelWindow
 
     private void EditAction(PanelTileRef tref)
     {
-        if (tref.ActionId == null) return;
         // 非模态编辑器：未钉住先关面板，钉住时保留面板并当 Owner。
         Window? owner = Features.SuperPanel.TakeFeatureOwner();
         PanelActionOps.Edit(owner, tref.ActionId, Features.SuperPanel.Refresh);
@@ -926,7 +904,6 @@ public partial class SuperPanelWindow
     /// <summary>简单动作 → 组合动作：清掉预设标记后再开编辑器（取消编辑器就什么都不变）。</summary>
     private void ConvertAction(PanelTileRef tref)
     {
-        if (tref.ActionId == null) return;
         Window? owner = Features.SuperPanel.TakeFeatureOwner();
         PanelActionOps.ConvertToComposite(owner, tref.ActionId, Features.SuperPanel.Refresh);
     }
@@ -981,7 +958,6 @@ public partial class SuperPanelWindow
     /// <summary>导出一个动作（<c>.ltact</c>）：先让开面板再开保存对话框。</summary>
     private void ExportAction(PanelTileRef tref)
     {
-        if (tref.ActionId == null) return;
         using var aside = Features.SuperPanel.StepAside();
         PanelActionOps.Export(null, tref.ActionId);
     }
@@ -989,7 +965,6 @@ public partial class SuperPanelWindow
     /// <summary>动作另存为子动作：同样先让开面板，再开子动作编辑器让用户标输入 / 输出。</summary>
     private void ToSubAction(PanelTileRef tref)
     {
-        if (tref.ActionId == null) return;
         using var aside = Features.SuperPanel.StepAside();
         PanelActionOps.ToSubAction(null, tref.ActionId);
     }

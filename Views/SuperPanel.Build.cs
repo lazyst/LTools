@@ -107,19 +107,17 @@ public partial class SuperPanelWindow
             BorderThickness = active ? new Thickness(1) : new Thickness(0),
         };
         b.Click += (_, _) => onClick();
-        if (menuFactory != null) AttachLazyMenu(b, menuFactory, track: false);
+        if (menuFactory != null) AttachLazyMenu(b, menuFactory);
         return b;
     }
 
-    private sealed record LazyMenuSpec(Func<ContextMenu> Factory, bool Track);
-
     // 惰性菜单工厂跟着元素走：元素被重建丢掉后由 CWT 自动回收，不在窗口上留一份强引用表。
-    private static readonly ConditionalWeakTable<FrameworkElement, LazyMenuSpec> LazyMenus = new();
+    private static readonly ConditionalWeakTable<FrameworkElement, Func<ContextMenu>> LazyMenus = new();
 
     /// <summary>右键菜单按需构建：首次打开时才建菜单并挂上，避免预热的隐藏窗口常驻整棵菜单树。</summary>
-    private void AttachLazyMenu(FrameworkElement target, Func<ContextMenu> factory, bool track = true)
+    private void AttachLazyMenu(FrameworkElement target, Func<ContextMenu> factory)
     {
-        LazyMenus.Add(target, new LazyMenuSpec(factory, track));
+        LazyMenus.Add(target, factory);
         target.ContextMenuOpening += (_, e) =>
         {
             ContextMenu menu = EnsureMenu(target);
@@ -139,10 +137,10 @@ public partial class SuperPanelWindow
     internal ContextMenu EnsureMenu(FrameworkElement target)
     {
         if (target.ContextMenu is { } existing) return existing;
-        if (!LazyMenus.TryGetValue(target, out LazyMenuSpec? spec))
+        if (!LazyMenus.TryGetValue(target, out Func<ContextMenu>? factory))
             throw new InvalidOperationException("该元素没有右键菜单。");
-        ContextMenu menu = spec.Factory();
-        if (spec.Track) TrackInteract(menu);
+        ContextMenu menu = factory();
+        TrackInteract(menu);
         target.ContextMenu = menu;
         return menu;
     }
@@ -277,7 +275,7 @@ public partial class SuperPanelWindow
             ToolTip = group.Name + "\n右键：分组菜单",
         };
         AutomationProperties.SetName(bar, group.Name);
-        AttachLazyMenu(bar, () => BuildGroupMenu(group, global), track: false);
+        AttachLazyMenu(bar, () => BuildGroupMenu(group, global));
         return bar;
     }
 
@@ -573,8 +571,6 @@ public partial class SuperPanelWindow
                 if (index >= 0) grid.Children.Add(BuildTile(group, index, id, drag));
             }
 
-            if (query.Length == 0) grid.Children.Add(BuildAddTile(group));
-
             block.Children.Add(grid);
             host.Children.Add(block);
             anchors.Add(block);
@@ -663,11 +659,8 @@ public partial class SuperPanelWindow
     }
 
     /// <summary>拖动幽灵的内容：按拖动中的磁贴临时造一份同样的内容（不依赖截图快照）。</summary>
-    private static FrameworkElement? TileGhostBody(PanelTileRef tref)
-    {
-        if (tref.ActionId == null) return null;
-        return TileContent(tref.ActionId, PanelLibrary.Current.Preferences.CompactTiles);
-    }
+    private static FrameworkElement TileGhostBody(PanelTileRef tref) =>
+        TileContent(tref.ActionId, PanelLibrary.Current.Preferences.CompactTiles);
 
     /// <summary>
     /// 磁贴内容 = 图标 + 标题 + 图标右上角运行角标。角标跟着图标走，所以不再需要把内容层撑满按钮。
@@ -758,58 +751,11 @@ public partial class SuperPanelWindow
 
         var tref = (PanelTileRef)btn.Tag;
         drag.Attach(btn);
-        btn.Click += (_, _) =>
-        {
-            if (tref.ActionId != null) ExecuteAction(tref.ActionId);
-        };
+        btn.Click += (_, _) => ExecuteAction(tref.ActionId);
 
         AttachLazyMenu(btn, () => exists ? BuildFilledMenu(tref) : BuildMissingMenu(tref));
 
         _tiles.Add(btn);
-        return btn;
-    }
-
-    private Button BuildAddTile(PanelGroupDto group)
-    {
-        bool compact = PanelLibrary.Current.Preferences.CompactTiles;
-        var btn = new Button
-        {
-            Style = (Style)FindResource("TileBtn"),
-            Height = compact ? 56 : 72,
-            Margin = new Thickness(0),
-            Tag = new PanelTileRef { Group = group, Index = group.Actions.Count, ActionId = null },
-            Opacity = 0.75,
-        };
-        var content = new StackPanel
-        {
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        content.Children.Add(new TextBlock
-        {
-            Text = "\uE710",
-            FontFamily = new FontFamily("Segoe MDL2 Assets"),
-            FontSize = compact ? 16 : 20,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            Foreground = Res("HintTextBrush"),
-        });
-        content.Children.Add(new TextBlock
-        {
-            Text = "添加",
-            Margin = new Thickness(0, 4, 0, 0),
-            FontSize = compact ? 11 : 11,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            Foreground = Res("HintTextBrush"),
-        });
-        btn.Content = content;
-        // 菜单挂在格子上：左键点开、右键走 WPF 原生的 ContextMenu（以前只有左键，右键像块死格）。
-        AttachLazyMenu(btn, () => BuildAddMenu(group, btn), track: false);
-        btn.Click += (_, _) =>
-        {
-            ContextMenu menu = EnsureMenu(btn);
-            menu.PlacementTarget = btn;
-            menu.IsOpen = true;
-        };
         return btn;
     }
 

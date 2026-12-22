@@ -145,6 +145,9 @@ internal static class Program
             TileGridPanel? grid = FindGrid(panel);
             Check("磁贴网格里有 6 个磁贴", grid != null && Tiles(grid).Count == 6,
                 grid == null ? "没找到网格" : Tiles(grid).Count.ToString());
+            Check("② 分组末尾不再有「＋ 添加」磁贴",
+                grid != null && grid.Children.OfType<Button>().Count() == 6,
+                grid == null ? "没找到网格" : grid.Children.OfType<Button>().Count().ToString());
             if (grid == null) return Finish();
 
             // ---- ②b 运行角标：1 份圆点 / 多份数字 / 没在跑不亮；右键多出「停止运行」----
@@ -775,29 +778,12 @@ internal static class Program
                 && text2?.Text == "尚未为“noscene2”添加专用设置",
                 text2?.Text ?? "null");
 
-            // ---- ⑭ 「添加」格右键也要弹新建菜单（以前只有左键，右键像块死格） ----
-            // 菜单是惰性建的：右击时才建并打开；左键打开同一份。
-            var addTile = AddTileOf(reopened);
-            Check("⑭ 面板里有「添加」格", addTile != null);
-            Check("⑭ 「添加」格预热期不挂菜单", addTile?.ContextMenu == null);
-            if (addTile != null) RaiseContextMenuOpening(addTile);
-            Pump(reopened, 200);
-            var addMenu = addTile?.ContextMenu;
-            Check("⑭ 「添加」格右键弹出菜单", addMenu != null && addMenu.IsOpen);
-            Check("⑭ 菜单里有「新建组合动作」/「从动作池选择」",
-                addMenu != null
-                && addMenu.Items.OfType<MenuItem>().Any(i => i.Header?.ToString() == "新建组合动作")
-                && addMenu.Items.OfType<MenuItem>().Any(i => i.Header?.ToString() == "从动作池选择"));
-            if (addMenu != null) addMenu.IsOpen = false;
-            Pump(reopened, 120);
-            if (addTile != null)
-            {
-                addTile.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Pump(reopened, 200);
-            }
-            Check("⑭ 左键打开的是同一份菜单", addMenu?.IsOpen == true);
-            if (addMenu != null) addMenu.IsOpen = false;
-            Pump(reopened, 120);
+            // ---- ⑭ 分组末尾不再有「添加」格（只保留动作磁贴；添加入口走右键菜单 / 面板管理 / 拖入） ----
+            TileGridPanel? reopenedGrid = FindGrid(reopened);
+            Check("⑭ 分组末尾没有「添加」格",
+                reopenedGrid != null
+                && reopenedGrid.Children.OfType<Button>().All(b => b.Tag?.GetType().GetProperty("ActionId")?.GetValue(b.Tag) is string),
+                reopenedGrid == null ? "没找到网格" : reopenedGrid.Children.OfType<Button>().Count().ToString());
 
             // ---- ⑮ 磁贴右键「绑定热键」/「自动触发」：真弹对话框，真写盘，真进匹配表 ----
             // 钩子忽略注入事件（键盘 / 鼠标都一样），所以「真按一次」验不了；这里断言绑定进了
@@ -1369,7 +1355,7 @@ internal static class Program
         return null;
     }
 
-    /// <summary>真磁贴（排除「＋」加号格：它的 <c>ActionId</c> 是 null）。</summary>
+    /// <summary>真磁贴（按 <c>PanelTileRef.ActionId</c> 找）。</summary>
     private static List<Button> Tiles(TileGridPanel grid) =>
         grid.Children.OfType<Button>()
             .Where(b => b.Tag?.GetType().GetProperty("ActionId")?.GetValue(b.Tag) is string && b.IsVisible)
@@ -1385,21 +1371,6 @@ internal static class Program
             object? tref = button.Tag;
             if (tref?.GetType().GetProperty("ActionId")?.GetValue(tref) is string id && id == actionId)
                 return button;
-        }
-        return null;
-    }
-
-    /// <summary>分组末尾的「添加」格（按钮内容里带「添加」字样；它不进 <c>_tiles</c>）。</summary>
-    private static Button? AddTileOf(DependencyObject root)
-    {
-        if (root is Button button && button.Content is StackPanel content
-            && content.Children.OfType<TextBlock>().Any(t => t.Text == "添加"))
-            return button;
-
-        int count = VisualTreeHelper.GetChildrenCount(root);
-        for (int i = 0; i < count; i++)
-        {
-            if (AddTileOf(VisualTreeHelper.GetChild(root, i)) is { } found) return found;
         }
         return null;
     }
@@ -1438,16 +1409,6 @@ internal static class Program
     {
         if (target == null) return null;
         return (ContextMenu?)panel.GetType().GetMethod("EnsureMenu", Any)!.Invoke(panel, new object?[] { target });
-    }
-
-    /// <summary>模拟在元素上按右键：WPF 会冒泡 ContextMenuOpening，惰性菜单在这时建出来并打开。</summary>
-    private static void RaiseContextMenuOpening(FrameworkElement target)
-    {
-        var args = (ContextMenuEventArgs)Activator.CreateInstance(
-            typeof(ContextMenuEventArgs),
-            BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public,
-            null, new object?[] { target, true, 10.0, 10.0 }, null)!;
-        target.RaiseEvent(args);
     }
 
     private static void Pump(Window? window, int ms = 150)

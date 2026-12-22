@@ -6,7 +6,7 @@ using LTools.Features.Builtin;
 namespace LTools.Core.SelfTest;
 
 /// <summary>
-/// 内置功能目录的分组（<see cref="FeatureDef.Category"/>）：面板右键 / 「＋」添加菜单的层级全靠它，
+/// 内置功能目录的分组（<see cref="FeatureDef.Category"/>）：面板右键菜单的层级全靠它，
 /// 分类写漏了、写重了、或者同组内同一分类被拆成两段，菜单里立刻就能看出来。
 /// </summary>
 /// <remarks>真菜单结构由 <c>tests/PanelDragSmoke</c> 覆盖，这里只断言数据。</remarks>

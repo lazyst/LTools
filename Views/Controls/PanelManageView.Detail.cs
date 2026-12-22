@@ -759,7 +759,6 @@ public partial class PanelManageView : UserControl
         var btn = new Button
         {
             Style = (Style)FindResource("PanelTileBtn"),
-            Tag = new PanelTileRef { Group = group, Index = group.Actions.Count, ActionId = null },
             Opacity = 0.8,
         };
         var content = new StackPanel
@@ -785,7 +784,7 @@ public partial class PanelManageView : UserControl
         });
         btn.Content = content;
 
-        // 菜单挂在格子上：左键点开、右键走 WPF 原生的 ContextMenu（和面板里的「＋」一致）。
+        // 菜单挂在格子上：左键点开、右键走 WPF 原生的 ContextMenu。
         var menu = new ContextMenu();
         var owner = Window.GetWindow(this);
         void Add(string header, Action act)

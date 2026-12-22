@@ -489,7 +489,7 @@ internal static class Program
 
         Button? tile = Descendants(panel)
             .OfType<Button>()
-            .FirstOrDefault(b => b.Tag is PanelTileRef { ActionId: not null } tref
+            .FirstOrDefault(b => b.Tag is PanelTileRef tref
                                  && string.Equals(tref.ActionId, actionId, StringComparison.Ordinal));
         if (tile == null || tile.ActualWidth <= 0 || tile.ActualHeight <= 0) return false;
 

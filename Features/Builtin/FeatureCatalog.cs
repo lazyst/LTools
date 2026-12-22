@@ -24,7 +24,7 @@ namespace LTools.Features.Builtin;
 /// 动作里想用同样的效果，请用对应的动作单元（截图 / 等待 / 模拟按键…）自己拼。
 /// </para>
 /// <para>
-/// 每条都带 <see cref="FeatureDef.Category"/>：面板与「＋」的菜单在「常用功能 ▸ / LTools 功能 ▸」
+/// 每条都带 <see cref="FeatureDef.Category"/>：面板右键菜单在「常用功能 ▸ / LTools 功能 ▸」
 /// 下面再按它分一层（和设置左栏一样按模块走）。**同组内同一分类必须连续写**——菜单顺序就是这个数组的顺序，
 /// 中间插一条会让同一分类在菜单里出现两次（<c>--selftest --filter features</c> 守着）。
 /// </para>

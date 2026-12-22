@@ -11,12 +11,12 @@ using LTools.Features.Panel;
 
 namespace LTools.Views.Controls;
 
-/// <summary>面板磁贴引用（面板 / 面板管理共用）。<see cref="ActionId"/> 为 null 表示「＋」磁贴。</summary>
+/// <summary>面板磁贴引用（面板 / 面板管理共用）。</summary>
 internal sealed class PanelTileRef
 {
     public PanelGroupDto Group { get; init; } = null!;
     public int Index { get; init; }
-    public string? ActionId { get; init; }
+    public required string ActionId { get; init; }
 }
 
 /// <summary>
@@ -92,7 +92,7 @@ internal sealed class TileDragSort
     private void OnTileMouseDown(object sender, MouseButtonEventArgs e)
     {
         if (e.ChangedButton != MouseButton.Left) return;
-        if (sender is not Button tile || tile.Tag is not PanelTileRef { ActionId: not null } r) return;
+        if (sender is not Button tile || tile.Tag is not PanelTileRef r) return;
         if (AllowDrag?.Invoke() == false) return;
 
         _source = tile;
@@ -356,7 +356,7 @@ internal sealed class TileDragSort
     }
 
     private static IEnumerable<Button> ActionTiles(TileGridPanel panel)
-        => panel.Children.OfType<Button>().Where(b => b.Tag is PanelTileRef { ActionId: not null });
+        => panel.Children.OfType<Button>().Where(b => b.Tag is PanelTileRef);
 
     /// <summary>
     /// 光标在目标网格里的插入位置（0..动作磁贴数）。几何本身是 <see cref="TileLayout.InsertIndex"/> 的：

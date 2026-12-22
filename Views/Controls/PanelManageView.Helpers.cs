@@ -29,9 +29,7 @@ public partial class PanelManageView : UserControl
         if (win == null) return;   // 还没挂到窗口上：等下一次 Reload
         _tileDrag = new TileDragSort(win, GhostLayer, DetailHost)
         {
-            GhostBody = tref => tref.ActionId == null
-                ? null
-                : TileContent(tref.ActionId),
+            GhostBody = tref => TileContent(tref.ActionId),
             Finished = RefreshAll,
         };
     }
