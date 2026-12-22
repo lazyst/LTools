@@ -112,6 +112,18 @@ internal static class OcrLayoutAnalyzer
     private const double ParagraphConfidence = 0.48;
     private const double ListIndentSlack = 0.8;
 
+    // 样式 / 时间线 / 列表条目的分组阈值：
+    // - 颜色亮度差（0–255）达到 30 视为标签 / 链接与正文的样式切换（灰字元信息 vs 深色正文）；
+    // - 短行（宽 <= 行高 × 7）与相邻行墨迹高度比 >= 1.22 视为字号切换（有高字母 / 数字 / CJK 时）；
+    // - 行距大于 max(0.45 × 行高, 常规行距 + 0.25 × 行高) 视为条目间空隙；
+    // - 短标签行宽 <= 下一行宽 × 0.55 时按标签 + 正文拆开，不并入正文。
+    private const double StyleLumaGap = 30.0;
+    private const double StyleInkRatio = 1.22;
+    private const double StyleShortAspect = 7.0;
+    private const double ParagraphLooseGap = 0.45;
+    private const double ParagraphLooseSlack = 0.25;
+    private const double ParagraphLabelWidth = 0.55;
+
     private static readonly Regex ListNumberPattern =
         new(@"^\s*(\d+)(?:[.)]\s+|[、]\s*)", RegexOptions.CultureInvariant);
 
@@ -295,6 +307,50 @@ internal static class OcrLayoutAnalyzer
 
     private static int WordCount(string text) =>
         text.Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).Length;
+
+    private static double Luma(Rgb color) =>
+        0.2126 * color.R + 0.7152 * color.G + 0.0722 * color.B;
+
+    private static bool HasTallGlyph(string text)
+    {
+        foreach (char c in text)
+        {
+            if (char.IsDigit(c) || c is >= 'A' and <= 'Z') return true;
+            if (IsCjk(c)) return true;
+            if (c is 'b' or 'd' or 'f' or 'h' or 'k' or 'l' or 't' or
+                'g' or 'j' or 'p' or 'q' or 'y') return true;
+        }
+
+        return false;
+    }
+
+    private static double InkHeight(Segment line)
+    {
+        double height = 0;
+        foreach (Rect ink in line.SourceLineInkBounds)
+            if (ink.Height > height) height = ink.Height;
+        return height > 0 ? height : line.Bounds.Height;
+    }
+
+    private static bool IsShortLine(Segment line, double height) =>
+        line.Bounds.Width <= height * StyleShortAspect;
+
+    /// <summary>
+    /// 样式切换：颜色亮度明显不同（灰字元信息 / 链接 vs 正文），或短标签行与相邻行墨迹高度差明显。
+    /// 只比较有高字母 / 数字 / CJK 的行，避免「one.」这类纯 x-height 短尾行被误判成小字号。
+    /// </summary>
+    private static bool StyleBreak(Segment previous, Segment current, double height)
+    {
+        if (previous.SourceColor is { } previousColor && current.SourceColor is { } currentColor &&
+            Math.Abs(Luma(previousColor) - Luma(currentColor)) >= StyleLumaGap)
+            return true;
+        if (!HasTallGlyph(previous.Text) || !HasTallGlyph(current.Text)) return false;
+        if (!IsShortLine(previous, height) && !IsShortLine(current, height)) return false;
+        double previousInk = InkHeight(previous);
+        double currentInk = InkHeight(current);
+        if (previousInk <= 0 || currentInk <= 0) return false;
+        return Math.Max(previousInk, currentInk) / Math.Min(previousInk, currentInk) >= StyleInkRatio;
+    }
 
     // ============ 可合并判定 / 行聚类 / 列 ============
 
@@ -848,7 +904,9 @@ internal static class OcrLayoutAnalyzer
         segment.SourceLineInkBounds = inks;
         segment.SourceLineIndices = indices;
         segment.LayerIndices = layerIndices;
-        segment.SourceColor = RepresentativeColor(group);
+        segment.SourceColor = group.Lines.Any(line => line.SourceColor.HasValue)
+            ? RepresentativeColor(group)
+            : null;
         segment.Peers = peers;
         return segment;
     }
@@ -1046,7 +1104,8 @@ internal static class OcrLayoutAnalyzer
 
     // ============ 段落合并 ============
 
-    private static double AppendConfidence(Group paragraph, Segment current, double height, double normal)
+    private static double AppendConfidence(Group paragraph, Segment current, double height, double normal,
+        bool looseStart)
     {
         Segment previous = paragraph.Lines[^1];
         Rect a = previous.Bounds;
@@ -1058,10 +1117,17 @@ internal static class OcrLayoutAnalyzer
         double overlap = HorizontalOverlap(a, b);
         double left = Math.Abs(a.Left - b.Left);
         if (overlap < ParagraphXOverlap && left > height * ParagraphLeftOffset) return -1;
+        if (Hyphenated(previous.Text, current.Text)) return 0.95;
+        if (StyleBreak(previous, current, height)) return -1;
         // 同列段落行宽应稳定：行宽突变且左边界也换了列，不当同一段续行。
         double widthRatio = Math.Max(a.Width, b.Width) / Math.Max(1.0, Math.Min(a.Width, b.Width));
         if (widthRatio > 1.8 && left > height * ParagraphLeftSlack) return -1;
-        if (Hyphenated(previous.Text, current.Text)) return 0.95;
+        // 短标签行（时间 / 元信息 / 小标题）后紧跟宽正文：标签独立成单元，不并进正文。
+        if (!IsListItem(previous.Text) && !IsListItem(current.Text) &&
+            IsShortLine(previous, height) &&
+            previous.Bounds.Width <= current.Bounds.Width * ParagraphLabelWidth &&
+            overlap >= 0.35)
+            return -1;
 
         var bodyLefts = new List<double>();
         var widths = new List<double>();
@@ -1081,6 +1147,10 @@ internal static class OcrLayoutAnalyzer
         bool firstIndent = indent >= height * ParagraphIndentMin && indent <= height * ParagraphIndentMax;
         if (!IsListItem(previous.Text) && !IsListItem(current.Text))
         {
+            // 条目间空隙：新行前比常规行距明显更松，且新行是短行（时间 / 链接 / 按钮）或上一行收句 / 新行大写开头。
+            if (looseStart && (IsShortLine(current, height) || EndsSentence(previous.Text) ||
+                               StartsUpper(current.Text)))
+                return -1;
             if (shortLine && a.Left <= bodyLeft + height * ParagraphGapSlack && firstIndent &&
                 overlap >= 0.35) return -1;
             // 同一行带并列徽标的短标题（如标题 + 右侧 New）与下一行正文不是同一段。
@@ -1120,12 +1190,22 @@ internal static class OcrLayoutAnalyzer
     private static List<Segment> Paragraphs(Group region, double height)
     {
         double normal = NormalGap(region.Lines, height);
+        double looseThreshold = Math.Max(height * ParagraphLooseGap,
+            normal + height * ParagraphLooseSlack);
         int columns = 1;
         foreach (Segment line in region.Lines) columns = Math.Max(columns, line.Peers);
         bool table = TableRegion(region, height, columns);
         var groups = new List<Group>();
-        foreach (Segment line in region.Lines)
+        for (int lineIndex = 0; lineIndex < region.Lines.Count; lineIndex++)
         {
+            Segment line = region.Lines[lineIndex];
+            bool looseStart = false;
+            if (lineIndex > 0)
+            {
+                Segment predecessor = region.Lines[lineIndex - 1];
+                looseStart = Gap(predecessor.Bounds, line.Bounds) > looseThreshold;
+            }
+
             int best = -1;
             double bestScore = -1;
             for (int i = 0; i < groups.Count; i++)
@@ -1134,7 +1214,7 @@ internal static class OcrLayoutAnalyzer
                 if (line.Bounds.Top < previous.Bounds.Top) continue;
                 if (table && TableItem(previous, height, columns) && TableItem(line, height, columns))
                     continue;
-                double confidence = AppendConfidence(groups[i], line, height, normal);
+                double confidence = AppendConfidence(groups[i], line, height, normal, looseStart);
                 if (confidence < 0) continue;
                 double score = HorizontalOverlap(previous.Bounds, line.Bounds) * 3 + 1 -
                                Math.Min(1, Math.Abs(previous.Bounds.Left - line.Bounds.Left) / height) +

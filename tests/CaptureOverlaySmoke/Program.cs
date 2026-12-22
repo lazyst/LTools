@@ -514,6 +514,13 @@ internal static partial class Program
             return _failed == 0 ? 0 : 1;
         }
 
+        if (_only == "b6timeline")
+        {
+            B6TimelineSection();
+            Console.WriteLine(_failed == 0 ? "b6timeline-only：通过" : $"b6timeline-only：{_failed} 项失败");
+            return _failed == 0 ? 0 : 1;
+        }
+
         if (_only == "tray")
         {
             TraySection();
@@ -5132,6 +5139,9 @@ internal static partial class Program
 
         // B5：GitHub 卡片样例语义合并 → 流式整句原位重绘 → 划选 / 复制 / 导出 / 切原文
         B5MergeSection();
+
+        // B6：时间线 / 列表条目分组 → 每条时间 / 正文 / 链接原位重绘 → 导出 / 复制 / 切原文
+        B6TimelineSection();
 
         configPathSet.Invoke(null, new object[] { oldConfigPath });
 

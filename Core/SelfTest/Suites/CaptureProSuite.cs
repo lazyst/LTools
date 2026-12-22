@@ -66,6 +66,7 @@ internal static partial class CaptureProSuite
         cases.Add(new("capturePro", "识别：排版引擎（源度量 / 槽位 / 缩字 / 对齐 / 竖排 / 投影 / 溢出）", OcrTypographyCases));
         cases.Add(new("capturePro", "识别：版面分析与分组（列 / 表格 / 标签 / 列表 / 阅读顺序 / 段落）", OcrLayoutCases));
         cases.Add(new("capturePro", "识别：翻译单元语义合并与译文原位重绘（B5）", OcrSemanticMergeCases));
+        cases.Add(new("capturePro", "识别：时间线 / 列表条目分组与译文原位重绘（B6）", OcrTimelineMergeCases));
         cases.Add(new("capturePro", "识别：文字层构建与字号拟合", OcrTextLayerCases));
         cases.Add(new("capturePro", "识别：文字层编辑（选区 / 跨行 / 撤销）", OcrEditCases));
         cases.Add(new("capturePro", "识别：文字层命中（行内字符）", OcrCanvasHitCases));

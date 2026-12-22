@@ -58,3 +58,7 @@ B5 翻译单元按 Snow Shot v1.9.3 口径做语义合并：换行同一句 / �
 合并段保留 `SourceLineQuads` / `SourceLineTextColors` / `SourceLineInkBounds` / `SourceLineTexts`，译文按逐源行墨迹定字号上限并在原多行区域重绘（短尾行不把字号拖小，按整段宽度折行，收尾标点不落行首）；
 固定 10 样本 `ocrbaseline` 重跑指标无退化（行 19/19、覆盖率 1.0000、平均 IoU 0.8274、残墨 / 底染 0、段落合并误差 0、长译文溢出 0；`layout_paragraph` 2→1、`layout_columns` 4→2、`layout_table` 4、`layout_list` 3 不变）；
 自测由 `OcrSemanticMergeCases` 断言语义规则 / 源行映射 / 字号上限 / 折行 / 回填 / 导出，真窗口由 `CaptureOverlaySmoke` 的 `b5merge` 段（并随 `result` 段）覆盖流式翻译 → 合并整句原位重绘 → 划选 / 复制 / 导出 / 切原文。
+B6 时间线 / 列表条目分组：按样式切换（颜色亮度差 / 短标签墨迹高度）、条目间空隙 + 短行、短标签后接宽正文分开时间 / 元信息 / 正文 / 链接，
+每条时间与正文各自成单元、正文折行仍合并；时间线卡片 13 行 → 10 单元，真窗口译文按各自源行原位重绘（时间小字灰色、正文整句、圆点竖线保留）；
+固定 10 样本 `ocrbaseline` 指标不变（行 19/19、覆盖率 1.0000、平均 IoU 0.8274、段落合并误差 0、长译文溢出 0）；
+自测由 `OcrTimelineMergeCases` 断言时间线 / 列表 / 深色标签 / 多栏 / 排版 / 回填 / 导出，真窗口由 `CaptureOverlaySmoke` 的 `b6timeline` 段（并随 `result` 段）覆盖 10 单元流式翻译 → 每条原位重绘 → 导出圆点保留 → 切原文 / 复制。
